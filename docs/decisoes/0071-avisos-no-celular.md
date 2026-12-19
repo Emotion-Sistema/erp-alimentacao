@@ -55,18 +55,43 @@ O que já existia (lido antes de construir):
    - **No aparelho:** a ligação "inscrição -> link" dos pedidos da conta sai do aparelho e os avisos da conta que ainda estão
      na bandeja são fechados, no mesmo ponto em que os links da conta saem (`esquecerPedidosDaConta`). A ligação de pedido de
      convidado fica (como o link dele em "Meu pedido").
+   - **Aviso atrasado da conta depois do "Sair"** (revisão do PR 363, item 5): um aviso que o servidor de push ainda
+     guardava (até 1 hora) pode chegar depois da saída. Antes de mostrar, o service worker confere se o aparelho ainda tem
+     a ligação DA CONTA daquela inscrição, gravada na geração de agora (a página copia a geração nova para o cache dos
+     avisos a cada saída da conta, `/__avisos/geracao`: o service worker não lê o localStorage). Sem ela, **não mostra o
+     nome nem a etapa**: mostra só "Você tem uma atualização de pedido." (título "E-MOTION"; o toque abre "Meu pedido").
+     **Escolha registrada:** mostrar esse aviso genérico em vez de nada, porque o Chrome exige mostrar algo a cada aviso
+     que chega (`userVisibleOnly`): sem isso ele mostra um aviso genérico dele ("Este site foi atualizado em segundo
+     plano") e pode cortar os avisos do site. O de pedido de convidado não muda (o link dele fica no aparelho). Na
+     dúvida (erro ao ler o cache), o genérico.
 4. **O envio é do worker** (H4), num temporizador próprio de 5 s, fora do laço da entrega (nunca atrasa ticket), a partir
    do que já está gravado ("leitura das mudanças", não outbox): a cada volta, para cada pedido com inscrição ativa, LÊ o
    passo do pedido com a MESMA conta da página do link (`lerEtapaDoPedido`, separada do acompanhamento sem mudar o que ele
    faz) e cria o aviso da etapa nova. **Um aviso por etapa e por inscrição**: chave única no banco
-   (`loja_aviso_envio (inscricao_id, etapa)`); reinício, voltas juntas e dois workers não repetem (teste com 4 voltas ao
-   mesmo tempo e voltas repetidas). Regras:
+   (`loja_aviso_envio (inscricao_id, etapa)`, sem contar os avisos "superados"); reinício, voltas juntas e dois workers não
+   repetem (teste com 4 voltas ao mesmo tempo e voltas repetidas). **Dois workers na etapa final** (revisão do PR 363,
+   item 1): cada inscrição é preparada numa transação que TRAVA a linha dela (`FOR UPDATE`) e só depois lê o que já foi
+   avisado e o que está pendente; e o fim "pedido terminou" só é gravado se a MESMA consulta não achar aviso pendente.
+   Antes, dois workers liam "nenhum pendente", um criava o último aviso e o outro gravava o fim: o último aviso nunca
+   saía (o revisor reproduziu 15 de 15). Cada uma das duas proteções sozinha já segura a corrida (mutações). Regras:
    - nunca avisa o que a pessoa já viu (a etapa do toque), nem para trás (a cozinha desfez um "pronto"), nem uma etapa
      pulada (o pedido foi de "pago" direto a "pronto": só "pronto");
    - o aviso pendente de uma etapa que ficou para trás vira "superado" (não sai um "em preparo" velho depois do "pronto");
+   - **na hora de enviar**, a etapa do aviso é conferida de novo com a do pedido (revisão do PR 363, item 2): se o pedido
+     VOLTOU para antes dela (a cozinha desfez o "pronto" enquanto o aviso esperava nova tentativa) ou não anda mais
+     (cancelado), o aviso não sai e vira "superado". O aviso superado não conta como etapa avisada: quando o pedido chega
+     de novo à etapa, nasce outro aviso dela (uma vez só);
    - **novas tentativas** com espera de 15 s, 1 min, 5 min e 15 min; depois de 5 tentativas, "desistiu" (o link continua);
+     o contador tem teto no banco (20): o aviso que chegou nele (o worker caiu no meio do envio muitas vezes) não é mais
+     pego e vira "desistiu" (revisão do PR 363, item 4; sem o filtro, pegar o aviso passaria do teto e a consulta inteira
+     falharia, sem nenhum aviso sair);
    - **404 ou 410** do servidor de push (o navegador desinstalou, o cliente bloqueou): a inscrição termina
      ("servidor_recusou");
+   - **401 ou 403** (o servidor de push não aceita a CHAVE deste servidor: o par foi trocado, ex.: servidor restaurado sem o
+     kit): a inscrição termina com motivo próprio ("chave_recusada"), sem 5 tentativas a cada etapa; o log do worker marca
+     como erro (revisão do PR 363, item 3). No aparelho, ao abrir o link, a página compara a chave pública da inscrição do
+     navegador com a do servidor: diferente (ou sem inscrição), a ligação sai e a página oferece de novo "Avisar no
+     celular", com a mensagem "Os avisos deste pedido pararam neste aparelho...";
    - cada aviso é "pego" antes de sair (mais uma tentativa e a próxima vez em 2 min), numa consulta que pula o que outro
      worker pegou. Se o worker cair entre o envio e a gravação, o aviso pode sair de novo depois de 2 min: no aparelho ele
      **substitui** o anterior sem tocar de novo (mesma etiqueta), e o servidor de push troca o ainda não entregue pelo mais
@@ -93,6 +118,12 @@ O que já existia (lido antes de construir):
    - **Desenvolvimento:** o `pnpm dev` gera um par novo a cada início (nunca gravado). **Testes:** gerado na hora.
    - O worker confere que a pública é a da privada. Nada de chave em Git, log, documento ou cérebro (o ensaio da
      homologação confere que nenhuma das duas aparece nos registros e que a privada não chega à loja).
+   - **Kit de recuperação** (revisão do PR 363, item 3): o par vai no kit, do mesmo jeito que a `ERP_CHAVE_SEGREDOS`
+     (`erp backup kit` mostra as três linhas; `infra/backup/kit.sh`). No servidor novo, `erp backup colar-kit` troca as três
+     linhas que o preparo criou pelas do kit (só elas; recusa qualquer outra linha e o par pela metade). Sem o par, nada se
+     perde do banco: os aparelhos inscritos param de receber (401/403, inscrição encerrada) e o cliente liga de novo pelo
+     link. O ensaio de restauração cria o servidor novo com chaves novas, cola o kit do original e confere que a loja
+     restaurada mostra a pública do original; o `conferir-variaveis.sh` (CI, sem Docker) confere o kit e o colar.
    - **Treino** (H8): sem chaves por enquanto (o botão não aparece no treino).
 9. **Biblioteca `web-push` 4.0.0** (npm, MPL-2.0, publicada em 06/11/2026; dependências `http_ece`, `jws`, `asn1.js`,
    `https-proxy-agent`). A 0010 diz "nada de criptografia escrita à mão": a cifra do RFC 8291 e a assinatura do RFC 8292
@@ -179,11 +210,17 @@ O que já existia (lido antes de construir):
   sai com o aviso pendente; endereço fora da lista gravado por fora; gatilhos; sem chaves; a cifra.
 - `apps/loja/testes/avisos-api.teste.ts`: a chave pública, Origin, corpo, 404 igual ao do link, limites por código e por
   IP (o código fora da tabela de limites), conta dona, "Sair", "Sair de todos" e "Apagar".
+- Revisão do PR 363 (mesmo arquivo): corrida de 4 preparos juntos na etapa final (6 pedidos seguidos); o "pronto" esperando
+  nova tentativa não sai depois do "desfazer" e volta a avisar uma vez quando o pedido fica pronto de novo; 401 e 403
+  encerram com "chave_recusada" depois de UMA chamada; o teto de 20 tentativas (o do teto desiste, o de 19 sai, o resto da
+  volta sai); a conferência da hora de enviar (cancelado não vale).
 - `apps/loja/testes/service-worker.teste.ts`: o aviso na bandeja (etiqueta, a etapa anterior sai, conteúdo estranho vira
-  genérico) e o toque (abre o link guardado, "Meu pedido" sem a ligação, só caminho da loja, página aberta vem para a frente).
+  genérico) e o toque (abre o link guardado, "Meu pedido" sem a ligação, só caminho da loja, página aberta vem para a frente);
+  o aviso da conta só com a ligação da conta na geração de agora, senão o genérico sem nome (o de convidado não muda).
 - `apps/gestao/testes-tela/loja-avisos.spec.ts` (Chromium): abrir não pede permissão; o navegador nega; permitido, com a
   chave deste servidor, a ligação guardada, o worker manda cifrado e o service worker mostra na bandeja; parar; conta:
-  "Sair" tira a ligação e o aviso da bandeja e o servidor para; iPhone sem o aplicativo.
+  "Sair" tira a ligação e o aviso da bandeja e o servidor para, e o aviso atrasado da conta chega sem o nome; a inscrição
+  do navegador com outra chave (ou desfeita): a página oferece de novo "Avisar no celular"; iPhone sem o aplicativo.
 - `infra/homologacao/ensaio-local.sh` e `conferir-variaveis.sh`: o atualizador e o preparo criam as chaves; a loja mostra
   só a pública; o worker liga os avisos; nenhuma chave nos registros; os papéis com o mínimo.
 - Mutações (uma por regra) fazem algum teste falhar (registradas no relatório da sessão).

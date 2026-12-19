@@ -16,7 +16,7 @@
  * - E28 parte 3 (decisão 0071): a ligação dos avisos no celular com o link do pedido (`avisos.ts`) segue a mesma regra.
  */
 import type { PedidoDeNovo } from "@erp/dominio/loja-acompanhar";
-import { esquecerAvisosDaConta } from "./avisos";
+import { esquecerAvisosDaConta, marcarGeracaoDosAvisos } from "./avisos";
 
 const CHAVE = "emotion-loja-pedidos-v1";
 /** O carrinho deste aparelho (o mesmo nome que a loja usa): itens, endereço, nome, telefone e a chave do carrinho. */
@@ -87,6 +87,8 @@ function novaGeracao() {
     esquecerAvisosDaConta({ tudo: true });
   }
   daAba = lerGeracao();
+  // O service worker dos avisos também fica sabendo (revisão do PR 363, item 5).
+  marcarGeracaoDosAvisos(daAba);
 }
 /**
  * Uma recarga por página. O "Sair" sobe a geração 2 ou 3 vezes seguidas (antes e depois do servidor, e ao reler a conta):

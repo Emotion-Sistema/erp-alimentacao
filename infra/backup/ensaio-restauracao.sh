@@ -5,8 +5,10 @@
 #   2. Movimento de verdade (pedidos, baixa de estoque pela ficha, outbox, foto), backup completo, mais movimento.
 #   3. Marca um PONTO no tempo e guarda a "impressão digital" do banco nele (contagens, dinheiro, estoque, outbox, fotos).
 #   4. Continua gravando; o vigia confere que está tudo em dia; e o servidor "some" (docker kill, sem desligar direito).
-#   5. "Outro servidor" (rede, volume e contêineres próprios; só o destino S3 em comum): restaura até o PONTO com
-#      infra/backup/restaurar.sh, liga o sistema e confere: impressão digital igual, migrações em dia, saúde, login.
+#   5. "Outro servidor" (rede, volume e contêineres próprios; só o destino S3 em comum): o preparo dele criou chaves
+#      NOVAS (a dos segredos e o par do Web Push) e o kit de recuperação do original é colado por cima (colar_kit, o do
+#      "erp backup colar-kit"); restaura até o PONTO com infra/backup/restaurar.sh, liga o sistema e confere: impressão
+#      digital igual, migrações em dia, saúde, login, e a loja com a chave pública do Web Push do original.
 #   6. Reconciliação: o que aconteceu entre o PONTO e a falha (lido do disco do original, que aqui ainda existe).
 #   7. Terceiro servidor: restaura até o ÚLTIMO dado que chegou ao destino e mede a perda real (RPO).
 # Uso: bash infra/backup/ensaio-restauracao.sh   (na sessão: ERP_CA_EXTRA=/root/.ccr/ca-bundle.crt)
@@ -98,6 +100,16 @@ ok "falha simulada em $FALHA_UTC UTC; $CONFIRMADOS pedido(s) confirmados depois 
 
 titulo "5. Outro servidor: restaurar até o ponto, ligar e conferir"
 novo_servidor "$RESTAURADO"
+# O preparo do servidor novo cria a chave dos segredos e o par do Web Push NOVOS; o kit do original ("erp backup kit")
+# volta com o "erp backup colar-kit" (revisão do PR 363, item 3: sem o par, os avisos dos aparelhos inscritos param).
+KIT_ORIGINAL="$(linhas_do_kit "$ERP_SEGREDOS")"
+[ "$(wc -l <<<"$KIT_ORIGINAL")" = 3 ] || falha "o kit do original não tem as três linhas (chave dos segredos e o par do Web Push)"
+sed -i -E '/^(ERP_CHAVE_SEGREDOS|ERP_WEB_PUSH_CHAVE_PRIVADA|ERP_WEB_PUSH_CHAVE_PUBLICA)=/d' "$ERP_SEGREDOS"
+{ echo "ERP_CHAVE_SEGREDOS=$(openssl rand -base64 32)"; chaves_web_push; } >>"$ERP_SEGREDOS"
+[ "$(linhas_do_kit "$ERP_SEGREDOS")" != "$KIT_ORIGINAL" ] || falha "o servidor novo devia nascer com chaves novas"
+{ echo "----- só estas linhas de /opt/erp/segredos/erp.env -----"; echo "$KIT_ORIGINAL"; echo "-----"; } | colar_kit "$ERP_SEGREDOS" 2>/dev/null || falha "colar o kit do original no servidor novo"
+[ "$(linhas_do_kit "$ERP_SEGREDOS")" = "$KIT_ORIGINAL" ] || falha "depois de colar o kit, as chaves do servidor novo não são as do original"
+ok "servidor novo com chaves novas; kit do original colado (chave dos segredos e par do Web Push iguais aos do original)"
 T0_RTO=$(agora_s)
 ERP_RESTAURAR_TEMPOS="$TEMP/tempos-ponto" medir restaurar_ate_o_ponto script_no "$RESTAURADO" restaurar.sh --ate "$PONTO_LOJA" --ligar --sim
 DIGITAL_RESTAURADO="$(sql_no "$RESTAURADO" "$DIGITAL")"
@@ -144,6 +156,11 @@ grep -qE '"worker":"(parado|sem_sinal)"' <<<"$saude_logado" || { echo "$saude_lo
 ok "worker parado até o proteger; saúde do restaurado (logado): $(sed -E 's/"versao":"[0-9a-f]+"/"versao":"…"/' <<<"$saude_logado"); para quem é de fora só ok e versão"
 [ -f "$TEMP/raiz-$RESTAURADO/estado/restauracao-pendente" ] || falha "a restauração não deixou a trava (atualização automática e backup diário esperando o proteger)"
 ok "trava de restauração pendente no restaurado: $(cat "$TEMP/raiz-$RESTAURADO/estado/restauracao-pendente")"
+# A loja restaurada mostra aos navegadores a MESMA chave pública do Web Push do original (os aparelhos inscritos lá
+# continuam aceitando os avisos assinados por este servidor).
+publica_loja="$(no "$RESTAURADO" exec -T loja printenv ERP_WEB_PUSH_CHAVE_PUBLICA)" || falha "a loja restaurada sem a chave pública do Web Push"
+[ "$publica_loja" = "$(sed -n 's/^ERP_WEB_PUSH_CHAVE_PUBLICA=//p' <<<"$KIT_ORIGINAL")" ] || falha "a loja restaurada não usa a chave pública do Web Push do original"
+ok "loja restaurada com a chave pública do Web Push do original (os avisos dos aparelhos já inscritos continuam)"
 
 titulo "6. Reconciliação: o que ficou entre o ponto e a falha"
 # Aqui o disco do original ainda existe (num desastre de verdade, não): sobe só o banco dele, sem mandar registro.

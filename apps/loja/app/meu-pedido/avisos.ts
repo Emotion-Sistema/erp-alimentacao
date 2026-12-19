@@ -6,8 +6,12 @@
  * Segue a geração do aparelho (PR 353): a ligação de um pedido da CONTA leva a geração e sai com a conta ("Sair", "Sair
  * de todos", "Apagar a conta", sessão terminada por fora), junto com os avisos da conta que ainda estão na bandeja. A de
  * pedido de convidado fica (como o link dele em "Meu pedido").
+ *
+ * Revisão do PR 363, item 5: a cada saída da conta, a página também grava a geração NOVA no cache dos avisos
+ * (`CAMINHO_DA_GERACAO`): o service worker não lê o localStorage, e só mostra o aviso de um pedido da conta se a ligação
+ * dele ainda está aqui e é desta geração (um aviso atrasado depois do "Sair" aparece sem nome nem etapa).
  */
-import { CACHE_DOS_AVISOS, caminhoDoAviso } from "@erp/dominio/loja-avisos";
+import { CACHE_DOS_AVISOS, CAMINHO_DA_GERACAO, caminhoDoAviso } from "@erp/dominio/loja-avisos";
 
 type Ligacao = { url: string; daConta: boolean; g: string | null; em: string };
 
@@ -22,6 +26,7 @@ async function ligacoes(): Promise<{ chave: Request; ref: string; l: Ligacao }[]
     const c = await abrir();
     const saida: { chave: Request; ref: string; l: Ligacao }[] = [];
     for (const chave of await c.keys()) {
+      if (new URL(chave.url).pathname === CAMINHO_DA_GERACAO) continue;
       const r = await c.match(chave);
       const l = (await r?.json().catch(() => null)) as Ligacao | null;
       const ref = new URL(chave.url).pathname.split("/").pop() ?? "";
@@ -63,6 +68,18 @@ export async function esquecerLigacaoDoAviso(segredo: string): Promise<void> {
   } catch {
     /* nada guardado */
   }
+}
+
+/** A geração do aparelho subiu (a conta saiu): o service worker passa a recusar as ligações da conta de antes. */
+export function marcarGeracaoDosAvisos(g: string): void {
+  if (!temCache()) return;
+  void (async () => {
+    try {
+      await (await abrir()).put(CAMINHO_DA_GERACAO, new Response(JSON.stringify({ g }), { headers: { "content-type": "application/json" } }));
+    } catch {
+      /* sem cache: nenhuma ligação guardada, nenhum aviso da conta com nome */
+    }
+  })();
 }
 
 /**

@@ -40,9 +40,32 @@ done < <(exigidas "$AQUI/compose.yml")
 # nada mais para), então não entram na lista acima; mas o atualizador e o preparo do servidor têm de criá-las.
 for v in ERP_WEB_PUSH_CHAVE_PRIVADA:43 ERP_WEB_PUSH_CHAVE_PUBLICA:87; do
   valor="$(sed -n "s/^${v%%:*}=//p" "$TEMP/homologacao/segredos/erp.env")"
-  [ "${#valor}" = "${v##*:}" ] || falha "${v%%:*}: o atualizar.sh não criou (ou criou com outro tamanho) num servidor antigo"
+  [ "${#valor}" = "${v##*:}" ] || falta "${v%%:*}: o atualizar.sh não criou (ou criou com outro tamanho) num servidor antigo"
 done
-grep -q 'chaves_web_push >> "$RAIZ/segredos/erp.env"' "$AQUI/preparar-servidor.sh" || falha "ERP_WEB_PUSH_CHAVE_*: o preparar-servidor.sh não cria"
+grep -q 'chaves_web_push >> "$RAIZ/segredos/erp.env"' "$AQUI/preparar-servidor.sh" || falta "ERP_WEB_PUSH_CHAVE_*: o preparar-servidor.sh não cria"
+
+# 1b. O kit de recuperação (revisão do PR 363, item 3): leva a chave dos segredos e o par do Web Push; colado num servidor
+#     novo (que o preparo criou com chaves novas), deixa as três iguais às do original e não mexe em mais nada.
+# shellcheck source=infra/backup/kit.sh
+. "$PWD/infra/backup/kit.sh"
+original="$TEMP/homologacao/segredos/erp.env"
+for v in ERP_CHAVE_SEGREDOS ERP_WEB_PUSH_CHAVE_PRIVADA ERP_WEB_PUSH_CHAVE_PUBLICA; do
+  linhas_do_kit "$original" | grep -q "^$v=" || falta "$v: não vai no kit de recuperação (infra/backup/kit.sh)"
+done
+grep -q 'linhas_do_kit "$RAIZ/segredos/erp.env"' "$AQUI/erp" || falta "o 'erp backup kit' não mostra as linhas do kit (infra/backup/kit.sh)"
+novo="$TEMP/novo.env"
+# shellcheck source=infra/homologacao/chaves-web-push.sh
+. "$AQUI/chaves-web-push.sh"
+{ echo "ERP_DOMINIO=novo.exemplo"; echo "ERP_SENHA_POSTGRES=senha-do-novo"; echo "ERP_CHAVE_SEGREDOS=chave-do-novo"; chaves_web_push; } >"$novo"
+{ echo "----- só estas linhas -----"; linhas_do_kit "$original"; echo "-----"; } | colar_kit "$novo" 2>/dev/null || falta "colar_kit recusou o kit do original"
+[ "$(linhas_do_kit "$novo")" = "$(linhas_do_kit "$original")" ] || falta "colar_kit: as chaves do servidor novo não ficaram iguais às do original"
+grep -qx 'ERP_SENHA_POSTGRES=senha-do-novo' "$novo" && grep -qx 'ERP_DOMINIO=novo.exemplo' "$novo" || falta "colar_kit mexeu no que não é do kit"
+[ "$(stat -c %a "$novo")" = 600 ] || falta "colar_kit: o erp.env ficou sem a permissão 600"
+antes="$(sha256sum "$novo")"
+for ruim in "ERP_SENHA_POSTGRES=trocada" "ERP_WEB_PUSH_CHAVE_PRIVADA=$(linhas_do_kit "$original" | sed -n 's/^ERP_WEB_PUSH_CHAVE_PRIVADA=//p')" 'ERP_CHAVE_SEGREDOS=x;rm -rf /' "texto qualquer"; do
+  printf '%s\n' "$ruim" | colar_kit "$novo" 2>/dev/null && falta "colar_kit aceitou uma linha que não devia: ${ruim%%=*}"
+done
+[ "$(sha256sum "$novo")" = "$antes" ] || falta "colar_kit mexeu no arquivo ao recusar"
 
 # 2. Treino antigo: o treino.sh cria as senhas antes de qualquer compose; o docker de mentira só diz que a rede existe
 #    e recusa o resto, e o treino.sh para logo depois das senhas.

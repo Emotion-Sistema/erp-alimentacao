@@ -21,6 +21,8 @@ REDES=()
 . infra/homologacao/ensaio-comum.sh
 # shellcheck source=infra/homologacao/chaves-web-push.sh
 . infra/homologacao/chaves-web-push.sh
+# shellcheck source=infra/backup/kit.sh
+. infra/backup/kit.sh
 
 porta_livre() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
 ok() { echo "ok: $*"; }

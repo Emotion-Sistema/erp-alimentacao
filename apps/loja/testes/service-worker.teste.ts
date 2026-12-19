@@ -132,6 +132,36 @@ describe("avisos no celular no service worker (E28 parte 3, decisão 0071)", () 
     expect(b!.opcoes.body).toBe("Tem novidade no seu pedido.");
   });
 
+  it("aviso de pedido da CONTA: só com a ligação da conta neste aparelho, na geração de agora; sem ela, um aviso genérico sem nome nem etapa (revisão do PR 363, item 5)", async () => {
+    const conteudo = (conta: boolean) => ({ titulo: "E-MOTION", texto: "Pedido de Bruna: em preparo", etapa: "em_preparo", ref, conta, etiqueta: `${ref}:em_preparo` });
+    const chegar = async (ligacoes: Record<string, unknown>, conta = true) => {
+      const sw = montar(ligacoes);
+      await sw.disparar("push", { data: { json: () => conteudo(conta) } });
+      return sw.mostradas.map((m) => [m.titulo, m.opcoes.body, m.opcoes.tag, m.opcoes.data]);
+    };
+    const daConta = { url: `/pedido/${segredo}`, daConta: true, g: "3" };
+    const comNome = [["E-MOTION", "Pedido de Bruna: em preparo", `${ref}:em_preparo`, { ref, conta: true }]];
+    const generico = [["E-MOTION", "Você tem uma atualização de pedido.", "pedido-sem-ligacao", { ref: null, conta: false }]];
+    // A ligação da conta está aqui: na geração de agora, ou sem a marca da geração (a conta nunca saiu deste aparelho).
+    expect(await chegar({ [`/__avisos/${ref}`]: daConta, "/__avisos/geracao": { g: "3" } })).toEqual(comNome);
+    expect(await chegar({ [`/__avisos/${ref}`]: daConta })).toEqual(comNome);
+    // A conta saiu ("Sair"): a ligação foi apagada, ou ficou de uma geração antiga, ou não é da conta, ou está fora do formato.
+    expect(await chegar({})).toEqual(generico);
+    expect(await chegar({ "/__avisos/geracao": { g: "4" } })).toEqual(generico);
+    expect(await chegar({ [`/__avisos/${ref}`]: daConta, "/__avisos/geracao": { g: "4" } })).toEqual(generico);
+    expect(await chegar({ [`/__avisos/${ref}`]: { ...daConta, g: null }, "/__avisos/geracao": { g: "3" } })).toEqual(generico);
+    expect(await chegar({ [`/__avisos/${ref}`]: { ...daConta, daConta: false } })).toEqual(generico);
+    expect(await chegar({ [`/__avisos/${ref}`]: { ...daConta, url: "/conta" } })).toEqual(generico);
+    expect(await chegar({ [`/__avisos/${ref}`]: daConta, "/__avisos/geracao": { g: 3 } })).toEqual(generico);
+    // O genérico não tira da bandeja os avisos de outros pedidos e o toque nele abre "Meu pedido".
+    const sw = montar({});
+    await sw.disparar("push", { data: { json: () => conteudo(true) } });
+    await sw.disparar("notificationclick", { notification: { data: sw.mostradas[0]!.opcoes.data, close: () => undefined } });
+    expect(sw.abriu).toEqual(["/meu-pedido"]);
+    // Pedido de convidado: não depende da ligação (o link dele fica no aparelho depois do "Sair").
+    expect(await chegar({}, false)).toEqual([["E-MOTION", "Pedido de Bruna: em preparo", `${ref}:em_preparo`, { ref, conta: false }]]);
+  });
+
   it("o toque abre o link do pedido guardado neste aparelho; sem a ligação, 'Meu pedido'; só caminho da loja; a página já aberta vem para a frente", async () => {
     const tocar = async (ligacoes: Record<string, unknown>, dataRef: unknown, abertas: { url: string; focus: () => Promise<unknown> }[] = []) => {
       const sw = montar(ligacoes, abertas);

@@ -59,6 +59,7 @@ import {
   type ChavesDoWebPush,
 } from "../src/index";
 import { conteudoDoAviso, enviarAvisosPendentes, montarAviso, rodarAvisosDaLoja, TENTATIVAS } from "../src/loja-avisos-envio";
+import { avisoAindaVale, prepararAvisos, type PassoDoAviso } from "../src/loja-avisos";
 import { entrarNaEstacao } from "../src/estacao";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "./apoio";
 import { aparelhoFalso, decifrar, ServidorDePushFalso, type AparelhoFalso } from "./servidor-de-push-falso";
@@ -220,6 +221,16 @@ const tocar = async (pedidoId: number, para: "fila" | "preparo" | "pronto") => t
 async function retirada(pedidoId: number): Promise<number> {
   await abrirRetiradas(db, { pedidoIds: [pedidoId] });
   return (await sql<{ id: number }>`SELECT id FROM retirada WHERE pedido_id = ${pedidoId} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.id;
+}
+/** A cozinha desfaz o "pronto" de todos os itens do pedido (o pedido volta a "em preparo"). */
+async function desfazerPronto(pedidoId: number, segredo: string) {
+  const prontos = (
+    await sql<{ id: number }>`SELECT x.id::int AS id FROM producao_item_evento x WHERE x.ticket_item_id IN (${sql.join(await ticketItens(pedidoId))})
+      AND x.situacao = 'pronto' AND NOT EXISTS (SELECT 1 FROM producao_item_evento d WHERE d.desfaz = x.id)`.execute(db)
+  ).rows;
+  expect(prontos.length).toBeGreaterThan(0);
+  for (const ev of prontos) await desfazerToque(db, cozinha.token, { eventoId: ev.id });
+  expect((await verPedidoOnline(loja, segredo, { simulacao: true, env: DURANTE }))!.acompanhamento!.etapa).toBe("em_preparo");
 }
 /** Uma volta do worker, no papel dele, com o servidor de push falso. */
 const volta = (banco: Banco = worker) => rodarAvisosDaLoja(banco, chaves, { enviar: push.enviar });
@@ -541,6 +552,28 @@ describe("o envio pelo worker (um aviso por etapa e por inscrição)", () => {
     expect(await efeitos(p.pedidoId)).toEqual(antes);
   });
 
+  it("corrida na ETAPA FINAL: 4 workers preparando juntos não encerram a inscrição antes do último aviso sair (revisão do PR 363, item 1)", async () => {
+    for (let vez = 0; vez < 6; vez++) {
+      const p = await pagar({ receber: "retirada" });
+      const { ref, aparelho } = await inscrever(p.segredo);
+      await confirmar(p.segredo);
+      // Pago direto a pronto (na retirada, o "pronto" da cozinha não avisa): nenhum aviso ainda.
+      await tocar(p.pedidoId, "pronto");
+      await prepararAvisos(worker);
+      expect(await envios(ref), `vez ${vez}`).toEqual([]);
+      // O Peguei: "pronto para retirada", a ÚLTIMA etapa que avisa. Quatro preparos ao mesmo tempo (dois workers, duas
+      // voltas cada): um cria o aviso; nenhum pode gravar "pedido terminou" com o aviso ainda pendente.
+      await pegarRetirada(db, atendente, { retiradaId: await retirada(p.pedidoId) });
+      await Promise.all([prepararAvisos(worker), prepararAvisos(worker), prepararAvisos(soAvisos), prepararAvisos(soAvisos)]);
+      expect(await envios(ref), `vez ${vez}`).toEqual([{ etapa: "pronto_para_retirada", situacao: "pendente", tentativas: 0, resposta: null }]);
+      expect((await inscricao(ref)).motivo, `vez ${vez}`).toBeNull();
+      await volta();
+      expect(push.textosDe(aparelho), `vez ${vez}`).toEqual(["Pedido de Ana: pronto para retirada"]);
+      await volta();
+      expect((await inscricao(ref)).motivo, `vez ${vez}`).toBe("pedido_terminou");
+    }
+  });
+
   it("etapa pulada (pago direto a pronto): só a de agora; aviso pendente que ficou para trás vira 'superado'; a cozinha desfez: nada para trás", async () => {
     const p = await pagar({ receber: "entrega" });
     const { ref, aparelho } = await inscrever(p.segredo);
@@ -560,19 +593,63 @@ describe("o envio pelo worker (um aviso por etapa e por inscrição)", () => {
       ["pronto", "enviado"],
     ]);
     // A cozinha desfaz o "pronto" (o item volta a "em preparo"): nenhum aviso para trás; pronto de novo: não repete.
-    const prontos = (
-      await sql<{ id: number }>`SELECT x.id::int AS id FROM producao_item_evento x WHERE x.ticket_item_id IN (${sql.join(await ticketItens(p.pedidoId))})
-        AND x.situacao = 'pronto' AND NOT EXISTS (SELECT 1 FROM producao_item_evento d WHERE d.desfaz = x.id)`.execute(db)
-    ).rows;
-    expect(prontos.length).toBeGreaterThan(0);
-    for (const ev of prontos) await desfazerToque(db, cozinha.token, { eventoId: ev.id });
-    expect((await verPedidoOnline(loja, p.segredo, { simulacao: true, env: DURANTE }))!.acompanhamento!.etapa).toBe("em_preparo");
+    await desfazerPronto(p.pedidoId, p.segredo);
     await volta();
     expect(push.textosDe(aparelho)).toEqual(["Pedido de Ana: pronto"]);
     expect((await envios(ref)).map((e) => e.etapa)).toEqual(["pago", "pronto"]);
     await tocar(p.pedidoId, "pronto");
     await volta();
     expect(push.textosDe(aparelho)).toEqual(["Pedido de Ana: pronto"]);
+  });
+
+  it("o 'pronto' esperando nova tentativa NÃO sai depois que a cozinha desfaz: vira 'superado'; pronto de novo: avisa uma vez (revisão do PR 363, item 2)", async () => {
+    const p = await pagar({ receber: "entrega" });
+    const { ref, aparelho } = await inscrever(p.segredo);
+    await confirmar(p.segredo);
+    await volta();
+    await tocar(p.pedidoId, "preparo");
+    await volta();
+    // O servidor de push falha no "pronto": ele fica esperando a nova tentativa.
+    push.responder = () => 503;
+    await tocar(p.pedidoId, "pronto");
+    await volta();
+    expect((await envios(ref))[2]).toMatchObject({ etapa: "pronto", situacao: "pendente", tentativas: 1, resposta: 503 });
+    push.responder = () => 201;
+    // A cozinha desfaz o "pronto" antes da nova tentativa: na hora de enviar, o pedido está em preparo; o aviso não sai.
+    await desfazerPronto(p.pedidoId, p.segredo);
+    await tentarJa(ref);
+    await volta();
+    await volta();
+    expect(push.textosDe(aparelho)).toEqual(["Pedido de Ana: pagamento confirmado", "Pedido de Ana: em preparo"]);
+    expect((await envios(ref)).map((e) => [e.etapa, e.situacao])).toEqual([
+      ["pago", "enviado"],
+      ["em_preparo", "enviado"],
+      ["pronto", "superado"],
+    ]);
+    // Pronto de novo: agora o aviso vale (um novo, uma vez só, mesmo com voltas juntas).
+    await tocar(p.pedidoId, "pronto");
+    await Promise.all([volta(), volta(), volta(soAvisos)]);
+    await volta();
+    expect(push.textosDe(aparelho)).toEqual(["Pedido de Ana: pagamento confirmado", "Pedido de Ana: em preparo", "Pedido de Ana: pronto"]);
+    expect((await envios(ref)).map((e) => [e.etapa, e.situacao])).toEqual([
+      ["pago", "enviado"],
+      ["em_preparo", "enviado"],
+      ["pronto", "superado"],
+      ["pronto", "enviado"],
+    ]);
+    // O banco não aceita dois avisos da mesma etapa que não foram superados.
+    const i = await inscricao(ref);
+    await expect(sql`INSERT INTO loja_aviso_envio (inscricao_id, etapa) VALUES (${i.id}, 'pronto')`.execute(worker)).rejects.toThrow(/loja_aviso_envio_uma_vez/);
+  });
+
+  it("a conferência da hora de enviar: vale na etapa ou depois dela; o pedido que voltou ou não anda mais (cancelado): não vale", () => {
+    const em = (passo: PassoDoAviso | null) => ({ passo, terminou: passo === null, naFatura: false });
+    expect(avisoAindaVale(em("pronto"), "pronto")).toBe(true);
+    expect(avisoAindaVale(em("pronto_para_retirada"), "pronto")).toBe(true);
+    expect(avisoAindaVale(em("em_preparo"), "pronto")).toBe(false);
+    expect(avisoAindaVale(em("pago"), "em_preparo")).toBe(false);
+    expect(avisoAindaVale(em("aguardando"), "pago")).toBe(false);
+    expect(avisoAindaVale(em(null), "pago")).toBe(false);
   });
 
   it("novas tentativas com espera; sem resposta conta como falha; depois de 5 tentativas, desiste; o worker que caiu no meio não repete o que já saiu", async () => {
@@ -620,6 +697,52 @@ describe("o envio pelo worker (um aviso por etapa e por inscrição)", () => {
       await volta();
       expect(push.textosDe(aparelho)).toEqual([]);
     }
+  });
+
+  it("o servidor de push recusa a CHAVE deste servidor (401 ou 403: o par foi trocado): a inscrição termina com motivo próprio, sem novas tentativas (revisão do PR 363, item 3)", async () => {
+    for (const codigo of [401, 403]) {
+      const p = await pagar({ receber: "retirada" });
+      const { ref, aparelho } = await inscrever(p.segredo);
+      await confirmar(p.segredo);
+      let chamadas = 0;
+      push.responder = () => (chamadas++, codigo);
+      await volta();
+      expect(chamadas).toBe(1);
+      expect(await envios(ref)).toEqual([{ etapa: "pago", situacao: "sem_inscricao", tentativas: 1, resposta: codigo }]);
+      expect(await inscricao(ref)).toMatchObject({ motivo: "chave_recusada", endpoint: null, p256dh: null, auth: null });
+      // As etapas seguintes não criam aviso nem chamam o servidor de push de novo.
+      push.responder = () => 201;
+      await tocar(p.pedidoId, "preparo");
+      await tentarJa(ref);
+      await volta();
+      await volta();
+      expect(chamadas).toBe(1);
+      expect(push.textosDe(aparelho)).toEqual([]);
+      expect(await envios(ref)).toHaveLength(1);
+    }
+  });
+
+  it("o contador de tentativas tem teto (20): o aviso no teto não é pego e vira 'desistiu'; os outros saem na mesma volta (revisão do PR 363, item 4)", async () => {
+    const p = await pagar({ receber: "retirada" });
+    const q = await pagar({ receber: "retirada" });
+    const r = await pagar({ receber: "retirada" });
+    const noTeto = await inscrever(p.segredo);
+    const quase = await inscrever(q.segredo);
+    const comum = await inscrever(r.segredo);
+    for (const x of [p, q, r]) await confirmar(x.segredo);
+    await prepararSomente();
+    // Um worker que caiu no meio do envio muitas vezes: 20 tentativas (o teto do banco) e 19.
+    await sql`UPDATE loja_aviso_envio e SET tentativas = 20 FROM loja_aviso_inscricao i WHERE i.id = e.inscricao_id AND i.ref = ${noTeto.ref}`.execute(db);
+    await sql`UPDATE loja_aviso_envio e SET tentativas = 19 FROM loja_aviso_inscricao i WHERE i.id = e.inscricao_id AND i.ref = ${quase.ref}`.execute(db);
+    const v = await enviarAvisosPendentes(worker, chaves, { enviar: push.enviar });
+    expect(v).toMatchObject({ enviados: 2, desistiu: 1 });
+    expect(push.textosDe(noTeto.aparelho)).toEqual([]);
+    expect(push.textosDe(quase.aparelho)).toEqual(["Pedido de Ana: pagamento confirmado"]);
+    expect(push.textosDe(comum.aparelho)).toEqual(["Pedido de Ana: pagamento confirmado"]);
+    expect(await envios(noTeto.ref)).toEqual([{ etapa: "pago", situacao: "desistiu", tentativas: 20, resposta: null }]);
+    expect(await envios(quase.ref)).toEqual([{ etapa: "pago", situacao: "enviado", tentativas: 20, resposta: 201 }]);
+    await volta();
+    expect(push.textosDe(noTeto.aparelho)).toEqual([]);
   });
 
   it("o link vence (7 dias): a inscrição termina e os dados saem; o cliente para: termina e nada mais sai", async () => {

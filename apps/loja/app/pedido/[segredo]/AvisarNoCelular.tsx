@@ -10,10 +10,14 @@
  *   ao pedido (e, no pedido da conta, à sessão da conta dona: sai com a conta).
  * - O aparelho guarda a ligação "inscrição -> link" (`../../meu-pedido/avisos.ts`) para o toque no aviso abrir o pedido.
  * - "Parar os avisos": só este aparelho e só este pedido (a inscrição do navegador continua para os outros pedidos).
+ * - Ao abrir a página com os avisos ligados, o aparelho confere a inscrição do navegador: se ela não existe mais, ou foi
+ *   feita com outra chave do servidor (o par foi trocado, ex.: servidor restaurado sem o kit; o servidor de push recusa e
+ *   o worker encerra a inscrição, motivo "chave_recusada"), a ligação sai e a página oferece de novo "Avisar no celular"
+ *   (revisão do PR 363, item 3).
  */
 import { useEffect, useState } from "react";
 import type { PedidoOnlinePublico } from "@erp/dominio/loja-pagamento";
-import { AVISOS_BLOQUEADOS, AVISOS_FALHARAM, AVISOS_LIGADOS, AVISOS_NAO_PERMITIDOS, AVISOS_NO_IPHONE, AVISOS_PARADOS, pedidoAindaAvisa } from "@erp/dominio/loja-avisos";
+import { AVISOS_ACABARAM, AVISOS_BLOQUEADOS, AVISOS_FALHARAM, AVISOS_LIGADOS, AVISOS_NAO_PERMITIDOS, AVISOS_NO_IPHONE, AVISOS_PARADOS, pedidoAindaAvisa } from "@erp/dominio/loja-avisos";
 import { esquecerLigacaoDoAviso, guardarLigacaoDoAviso, ligacaoDoAviso } from "../../meu-pedido/avisos";
 import { geracaoDaAba, podeGravar } from "../../meu-pedido/guardados";
 
@@ -35,6 +39,18 @@ async function servicoPronto(): Promise<ServiceWorkerRegistration> {
     navigator.serviceWorker.ready,
     new Promise<never>((_, nao) => setTimeout(() => nao(new Error("service worker sem resposta")), 10_000)),
   ]);
+}
+
+/** O navegador ainda tem a inscrição dos avisos, feita com a chave pública de agora do servidor. */
+async function inscricaoComEstaChave(chave: string): Promise<boolean> {
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const inscricao = await reg?.pushManager.getSubscription();
+    return !!inscricao && mesmaChave(inscricao.options.applicationServerKey, deBase64url(chave));
+  } catch {
+    // Não deu para conferir: fica como estava (o worker encerra a inscrição se o servidor de push recusar).
+    return true;
+  }
 }
 
 export function AvisarNoCelular({ segredo, pedido }: { segredo: string; pedido: PedidoOnlinePublico }) {
@@ -59,7 +75,15 @@ export function AvisarNoCelular({ segredo, pedido }: { segredo: string; pedido: 
         if (parado) return;
         if (!r.ok || typeof j.chave !== "string") return setEstado("escondido");
         setChave(j.chave);
-        setEstado((await ligacaoDoAviso(segredo, geracaoDaAba())) ? "ligado" : "desligado");
+        let ligado = !!(await ligacaoDoAviso(segredo, geracaoDaAba()));
+        if (ligado && !(await inscricaoComEstaChave(j.chave))) {
+          // A inscrição deste navegador acabou ou é de outra chave do servidor: os avisos não chegam mais aqui.
+          await esquecerLigacaoDoAviso(segredo);
+          ligado = false;
+          if (!parado) setMensagem(AVISOS_ACABARAM);
+        }
+        if (parado) return;
+        setEstado(ligado ? "ligado" : "desligado");
       } catch {
         if (!parado) setEstado("escondido");
       }

@@ -9,13 +9,13 @@
  * - **Envio** (o worker, `loja-avisos-envio.ts`): a cada poucos segundos, LÊ a etapa de cada pedido com inscrição (a mesma
  *   conta da página do link, decisão 0068) e cria UM aviso por etapa e por inscrição (chave única no banco): reinício,
  *   duas voltas juntas ou dois workers não repetem. Tenta de novo com espera crescente; o servidor de push que diz 404 ou
- *   410 encerra a inscrição.
+ *   410 (a inscrição não existe mais) ou 401/403 (não aceita a chave deste servidor) encerra a inscrição.
  * - **Limpeza**: a inscrição terminada (o cliente parou, saiu da conta, o link venceu, o pedido terminou, o servidor
- *   recusou) perde o endereço e as chaves do aparelho; ficam só a hora e o motivo.
+ *   recusou a inscrição ou a chave) perde o endereço e as chaves do aparelho; ficam só a hora e o motivo.
  * - **RC-01**: nada aqui mexe em pedido, estoque, ticket, pagamento ou entrega. Só as três tabelas dos avisos (migração 0087).
  * - **As chaves do Web Push (VAPID)**: a privada é segredo do servidor (só o worker recebe); a pública vai ao navegador.
  *   Geradas no servidor pelo `atualizar.sh` (homologação), como as outras senhas; no desenvolvimento, pelo `pnpm dev`; nos
- *   testes, na hora. Nunca em Git, log, documento ou cérebro.
+ *   testes, na hora. Nunca em Git, log, documento ou cérebro. Vão no kit de recuperação (`infra/backup/kit.sh`).
  * - **Para onde o worker manda**: só para os servidores de push dos navegadores (lista fechada, `SERVIDORES_DE_PUSH`), por
  *   HTTPS na porta padrão. O endereço vem do navegador do cliente: sem a lista, alguém poderia fazer o worker chamar um
  *   endereço interno.
@@ -160,6 +160,14 @@ export async function passoDoPedido(db: Banco, o: LinhaDoPedido): Promise<PassoD
   // Depois da saída (entrega) ou do "pronto para retirada" (retirada), nenhuma etapa avisa mais.
   return { passo, terminou: ORDEM_DO_PASSO[passo] >= ORDEM_DO_PASSO.saiu_para_entrega, naFatura: situacao === "na_fatura" };
 }
+
+/**
+ * Na hora de enviar (revisão do PR 363, item 2): o aviso da `etapa` ainda vale se o pedido está nela ou já passou dela (a
+ * etapa que ficou para trás o `prepararAvisos` já marca como superada). Se o pedido VOLTOU para antes dela (a cozinha
+ * desfez o "pronto") ou não anda mais (cancelado), não vale: vira "superado", e só um aviso novo, quando o pedido chegar de
+ * novo à etapa, avisa.
+ */
+export const avisoAindaVale = (agora: PassoDoPedido, etapa: EtapaComAviso): boolean => agora.passo !== null && ORDEM_DO_PASSO[agora.passo] >= ORDEM_DO_PASSO[etapa];
 
 const DADOS_DO_PEDIDO = sql`o.pedido_id, p.unidade_id, o.receber, lp.estado, lp.motivo, f.situacao AS fim`;
 const JUNTAR_O_PEDIDO = sql`JOIN pedido p ON p.id = o.pedido_id LEFT JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id LEFT JOIN pedido_fim f ON f.pedido_id = o.pedido_id`;
@@ -313,18 +321,25 @@ export async function encerrarELimparAvisos(db: Banco, agora: Date | null = null
 const etapasAntesDe = (passo: PassoDoAviso) => ETAPAS_COM_AVISO.filter((e) => ORDEM_DO_PASSO[e] < ORDEM_DO_PASSO[passo]);
 
 /**
- * Lê o passo de cada pedido com inscrição ativa e cria o aviso da etapa nova (um por etapa e por inscrição; a chave única
- * do banco segura duas voltas juntas). Nunca avisa o que a pessoa já viu (a etapa do toque), nem para trás (a cozinha
- * desfez um "pronto"), nem uma etapa pulada (o pedido foi de "pago" direto a "pronto": só "pronto"). O aviso pendente de
- * uma etapa que ficou para trás vira "superado". Sem mais nada a avisar, a inscrição termina ("pedido terminou").
- * `limite`: quantos pedidos por volta.
+ * Lê o passo de cada pedido com inscrição ativa e cria o aviso da etapa nova (um por etapa e por inscrição: a chave única
+ * do banco e a trava da inscrição seguram duas voltas juntas). Nunca avisa o que a pessoa já viu (a etapa do toque), nem
+ * para trás (a cozinha desfez um "pronto"), nem uma etapa pulada (o pedido foi de "pago" direto a "pronto": só "pronto").
+ * O aviso pendente de uma etapa que ficou para trás vira "superado". Sem mais nada a avisar, a inscrição termina ("pedido
+ * terminou"). `limite`: quantos pedidos por volta.
+ *
+ * Revisão do PR 363, item 1 (dois workers): cada inscrição é preparada numa transação que TRAVA a linha dela (`FOR
+ * UPDATE`) e só DEPOIS lê as etapas já avisadas e os avisos pendentes. Sem isso, dois workers liam "nenhum pendente", um
+ * criava o último aviso, o outro esbarrava na chave única e gravava "pedido terminou": o último aviso nunca saía. O fim,
+ * além disso, só é gravado se a mesma consulta não achar aviso pendente.
+ *
+ * Revisão do PR 363, item 2: o aviso "superado" porque o pedido VOLTOU (a cozinha desfez o "pronto" que esperava nova
+ * tentativa; `enviarAvisosPendentes` confere na hora de enviar) não conta como etapa avisada: quando o pedido chega de
+ * novo à etapa, nasce outro aviso dela (a chave única vale só para os avisos que não foram superados).
  */
 export async function prepararAvisos(db: Banco, limite = 200): Promise<{ criados: number; superados: number; terminadas: number }> {
   const inscricoes = (
-    await sql<{ id: number; loja_pedido_id: number; etapa_inicial: PassoDoAviso; etapas: EtapaComAviso[] | null; pendentes: number } & LinhaDoPedido>`
-      SELECT i.id, i.loja_pedido_id, i.etapa_inicial, ${DADOS_DO_PEDIDO},
-        (SELECT array_agg(e.etapa) FROM loja_aviso_envio e WHERE e.inscricao_id = i.id) AS etapas,
-        (SELECT count(*)::int FROM loja_aviso_envio e WHERE e.inscricao_id = i.id AND e.situacao = 'pendente') AS pendentes
+    await sql<{ id: number; loja_pedido_id: number; etapa_inicial: PassoDoAviso } & LinhaDoPedido>`
+      SELECT i.id, i.loja_pedido_id, i.etapa_inicial, ${DADOS_DO_PEDIDO}
       FROM loja_aviso_inscricao i JOIN loja_pedido o ON o.id = i.loja_pedido_id ${JUNTAR_O_PEDIDO}
       WHERE ${semFim} AND i.limpa_em IS NULL
         AND i.loja_pedido_id IN (SELECT DISTINCT x.loja_pedido_id FROM loja_aviso_inscricao x
@@ -338,35 +353,60 @@ export async function prepararAvisos(db: Banco, limite = 200): Promise<{ criados
   let terminadas = 0;
   for (const i of inscricoes) {
     let agora = passos.get(i.loja_pedido_id);
+    // O passo é lido FORA da transação (o pool do worker é pequeno: a transação usa só a conexão dela).
     if (!agora) passos.set(i.loja_pedido_id, (agora = await passoDoPedido(db, i)));
-    const ja = Math.max(ORDEM_DO_PASSO[i.etapa_inicial], ...(i.etapas ?? []).map((e) => ORDEM_DO_PASSO[e]));
-    let pendentes = i.pendentes;
-    if (agora.passo !== null) {
-      if (etapaAvisa(i.receber, agora.passo) && ORDEM_DO_PASSO[agora.passo] > ja) {
-        const r = await sql`INSERT INTO loja_aviso_envio (inscricao_id, etapa) VALUES (${i.id}, ${agora.passo}) ON CONFLICT DO NOTHING`.execute(db);
-        if (Number(r.numAffectedRows ?? 0) > 0) {
-          criados++;
-          pendentes++;
-        }
-      }
-      const velhas = etapasAntesDe(agora.passo);
-      if (velhas.length) {
-        const r = await sql`
-          UPDATE loja_aviso_envio SET situacao = 'superado', terminado_em = clock_timestamp()
-          WHERE inscricao_id = ${i.id} AND situacao = 'pendente' AND etapa IN (${sql.join(velhas)})`.execute(db);
-        superados += Number(r.numAffectedRows ?? 0);
-        pendentes -= Number(r.numAffectedRows ?? 0);
-      }
-    } else {
-      // O pedido não anda mais (cancelado, devolvido...): nada pendente sai.
-      const r = await sql`UPDATE loja_aviso_envio SET situacao = 'superado', terminado_em = clock_timestamp() WHERE inscricao_id = ${i.id} AND situacao = 'pendente'`.execute(db);
-      superados += Number(r.numAffectedRows ?? 0);
-      pendentes = 0;
-    }
-    if (agora.terminou && pendentes <= 0) {
-      const r = await sql`INSERT INTO loja_aviso_inscricao_fim (inscricao_id, motivo) VALUES (${i.id}, 'pedido_terminou') ON CONFLICT DO NOTHING`.execute(db);
-      terminadas += Number(r.numAffectedRows ?? 0);
-    }
+    const passo = agora;
+    const r = await db.transaction().execute((trx) => prepararUmaInscricao(trx, i, passo));
+    criados += r.criados;
+    superados += r.superados;
+    terminadas += r.terminadas;
   }
   return { criados, superados, terminadas };
+}
+
+/** Uma inscrição, dentro da transação, com a linha dela travada (item 1 da revisão do PR 363). */
+async function prepararUmaInscricao(
+  trx: Banco,
+  i: { id: number; etapa_inicial: PassoDoAviso; receber: "entrega" | "retirada" },
+  agora: PassoDoPedido,
+): Promise<{ criados: number; superados: number; terminadas: number }> {
+  const r = { criados: 0, superados: 0, terminadas: 0 };
+  // A trava: outro worker preparando esta inscrição espera aqui. O que decide vem na consulta SEGUINTE (lida depois da
+  // trava, já com o que o outro gravou).
+  await sql`SELECT 1 FROM loja_aviso_inscricao WHERE id = ${i.id} FOR UPDATE`.execute(trx);
+  const estado = (
+    await sql<{ etapas: EtapaComAviso[] | null; viva: boolean }>`
+      SELECT (SELECT array_agg(e.etapa) FROM loja_aviso_envio e WHERE e.inscricao_id = i.id AND e.situacao <> 'superado') AS etapas,
+        (i.limpa_em IS NULL AND ${semFim}) AS viva
+      FROM loja_aviso_inscricao i WHERE i.id = ${i.id}`.execute(trx)
+  ).rows[0];
+  if (!estado?.viva) return r;
+  const ja = Math.max(ORDEM_DO_PASSO[i.etapa_inicial], ...(estado.etapas ?? []).map((e) => ORDEM_DO_PASSO[e]));
+  if (agora.passo !== null) {
+    if (etapaAvisa(i.receber, agora.passo) && ORDEM_DO_PASSO[agora.passo] > ja) {
+      const x = await sql`INSERT INTO loja_aviso_envio (inscricao_id, etapa) VALUES (${i.id}, ${agora.passo}) ON CONFLICT DO NOTHING`.execute(trx);
+      r.criados += Number(x.numAffectedRows ?? 0);
+    }
+    const velhas = etapasAntesDe(agora.passo);
+    if (velhas.length) {
+      const x = await sql`
+        UPDATE loja_aviso_envio SET situacao = 'superado', terminado_em = clock_timestamp()
+        WHERE inscricao_id = ${i.id} AND situacao = 'pendente' AND etapa IN (${sql.join(velhas)})`.execute(trx);
+      r.superados += Number(x.numAffectedRows ?? 0);
+    }
+  } else {
+    // O pedido não anda mais (cancelado, devolvido...): nada pendente sai.
+    const x = await sql`UPDATE loja_aviso_envio SET situacao = 'superado', terminado_em = clock_timestamp() WHERE inscricao_id = ${i.id} AND situacao = 'pendente'`.execute(trx);
+    r.superados += Number(x.numAffectedRows ?? 0);
+  }
+  if (agora.terminou) {
+    // Só termina sem aviso pendente, conferido NA MESMA consulta que grava o fim.
+    const x = await sql`
+      INSERT INTO loja_aviso_inscricao_fim (inscricao_id, motivo)
+      SELECT ${i.id}, 'pedido_terminou'
+      WHERE NOT EXISTS (SELECT 1 FROM loja_aviso_envio e WHERE e.inscricao_id = ${i.id} AND e.situacao = 'pendente')
+      ON CONFLICT DO NOTHING`.execute(trx);
+    r.terminadas += Number(x.numAffectedRows ?? 0);
+  }
+  return r;
 }

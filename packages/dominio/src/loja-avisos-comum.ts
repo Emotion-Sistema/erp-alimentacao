@@ -74,6 +74,20 @@ export const CACHE_DOS_AVISOS = "emotion-avisos-v1";
 export const caminhoDoAviso = (ref: string) => `/__avisos/${ref}`;
 /** Sem a ligação (apagada, ou outro aparelho), o toque no aviso abre "Meu pedido". */
 export const ABRIR_SEM_LIGACAO = "/meu-pedido";
+/**
+ * A geração do aparelho (guardados.ts, PR 353), copiada pela página para o cache dos avisos a cada saída da conta: o
+ * service worker não lê o localStorage. A ligação de um pedido da conta de outra geração não vale (revisão do PR 363,
+ * item 5). Não é uma `ref` (não tem o formato de uma): nunca se confunde com uma ligação.
+ */
+export const CAMINHO_DA_GERACAO = "/__avisos/geracao";
+/**
+ * O aviso de um pedido da CONTA que chega depois de a conta sair do aparelho (um aviso atrasado no servidor de push): o
+ * Chrome exige mostrar algo a cada aviso que chega (`userVisibleOnly`), então aparece este, sem nome nem etapa, e o toque
+ * abre "Meu pedido" (revisão do PR 363, item 5; decisão 0071).
+ */
+export const AVISO_SEM_LIGACAO = "Você tem uma atualização de pedido.";
+/** A etiqueta do aviso genérico (um só na bandeja, por mais que cheguem). */
+export const ETIQUETA_SEM_LIGACAO = "pedido-sem-ligacao";
 
 /** As mensagens da tela. */
 export const AVISOS_BLOQUEADOS =
@@ -85,6 +99,8 @@ export const AVISOS_PARADOS = "Os avisos deste pedido foram desligados neste apa
 export const AVISOS_FALHARAM = "Não deu para ligar os avisos agora. O link continua atualizando sozinho; tente de novo daqui a pouco.";
 export const AVISOS_SO_NA_CONTA = "Para receber avisos deste pedido, entre na conta que fez o pedido.";
 export const AVISOS_TERMINADOS = "Este pedido não tem mais etapas para avisar.";
+/** A inscrição deste aparelho acabou (o servidor trocou de chave ou o navegador desfez a inscrição; PR 363, item 3). */
+export const AVISOS_ACABARAM = "Os avisos deste pedido pararam neste aparelho. Para receber de novo, toque em “Avisar no celular”.";
 
 /**
  * A página do link oferece "Avisar no celular" enquanto ainda há etapa para avisar: esperando o pagamento, ou confirmado e

@@ -41,10 +41,21 @@ case "${1:-ajuda}" in
         echo "KIT DE RECUPERAÇÃO: guarde TUDO abaixo no gerenciador de senhas dos sócios e numa folha impressa em"
         echo "envelope lacrado no cofre. Não mande por chat nem e-mail. Sem isto, o backup não pode ser lido."
         echo; echo "----- arquivo inteiro: /opt/erp/segredos/backup.env -----"; cat "$RAIZ/segredos/backup.env"
-        # Do erp.env, só a chave que cifra o segundo fator e o Pix no banco. As senhas do banco e o ERP_DOMINIO ficam
-        # as do servidor novo (a restauração acerta a do superusuário; LEIA-ME.md).
-        echo; echo "----- só esta linha de /opt/erp/segredos/erp.env -----"; grep '^ERP_CHAVE_SEGREDOS=' "$RAIZ/segredos/erp.env"; echo "-----" ;;
-      *) echo "uso: erp backup situacao | agora [completo|diferencial] | verificar | restaurar --ultimo|--ate \"AAAA-MM-DD HH:MM\" [...] | proteger | ligar | kit"; exit 1 ;;
+        # Do erp.env, só as chaves que o servidor restaurado precisa iguais (infra/backup/kit.sh): a que cifra o segundo
+        # fator, o Pix e os CPFs no banco, e o par do Web Push dos avisos no celular. As senhas do banco e o ERP_DOMINIO
+        # ficam as do servidor novo (a restauração acerta a do superusuário; LEIA-ME.md).
+        # shellcheck source=infra/backup/kit.sh
+        . "$CODIGO/infra/backup/kit.sh"
+        echo; echo "----- só estas linhas de /opt/erp/segredos/erp.env (no servidor novo: erp backup colar-kit) -----"
+        linhas_do_kit "$RAIZ/segredos/erp.env"; echo "-----" ;;
+      # Servidor novo (LEIA-ME.md do backup, situação A, passo 3): cola as linhas do kit no erp.env, trocando as que o
+      # preparo criou. Lê da entrada até uma linha vazia.
+      colar-kit)
+        # shellcheck source=infra/backup/kit.sh
+        . "$CODIGO/infra/backup/kit.sh"
+        echo "Cole as linhas do kit (ERP_CHAVE_SEGREDOS e as duas ERP_WEB_PUSH_CHAVE_*) e aperte Enter numa linha vazia:"
+        colar_kit "$RAIZ/segredos/erp.env" </dev/tty ;;
+      *) echo "uso: erp backup situacao | agora [completo|diferencial] | verificar | restaurar --ultimo|--ate \"AAAA-MM-DD HH:MM\" [...] | proteger | ligar | kit | colar-kit"; exit 1 ;;
     esac ;;
   vigia) bash "$CODIGO/infra/backup/vigia.sh" ;;
   # Ambiente de treino (E24, decisão 0050): projeto próprio, banco próprio. Passo a passo: docs/treinamento/servidor.md.

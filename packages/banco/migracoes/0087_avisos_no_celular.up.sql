@@ -8,10 +8,13 @@
 --      só a hora e o motivo). No pedido de uma conta, a inscrição leva a sessão da conta que pediu: quando a sessão termina
 --      ("Sair", "Sair de todos", "Apagar a conta", sessão vencida), os avisos param (a "geração do aparelho", PR 353).
 --   2. loja_aviso_inscricao_fim: quando e por que a inscrição terminou (o cliente parou, saiu da conta, o link venceu, o
---      pedido terminou, o servidor de push disse que a inscrição não existe mais). Uma linha por inscrição, nunca muda.
+--      pedido terminou, o servidor de push disse que a inscrição não existe mais ou recusou a chave do servidor). Uma
+--      linha por inscrição, nunca muda.
 --   3. loja_aviso_envio: cada aviso, UM por etapa e por inscrição (chave única): é isso que impede o aviso repetido quando
---      o worker reinicia ou tenta de novo. Guarda a situação (pendente, enviado, superado por uma etapa mais nova, sem
---      inscrição, desistiu depois das tentativas), as tentativas e a próxima tentativa. Nenhum texto do aviso, nome ou
+--      o worker reinicia ou tenta de novo. Guarda a situação (pendente, enviado, superado por uma etapa mais nova ou
+--      porque o pedido voltou, sem inscrição, desistiu depois das tentativas), as tentativas e a próxima tentativa.
+--      A chave única não conta o aviso "superado": se a cozinha desfez o "pronto" antes de o aviso sair, quando o pedido
+--      fica pronto de novo nasce outro aviso dessa etapa (revisão do PR 363, item 2). Nenhum texto do aviso, nome ou
 --      endereço é gravado aqui: o texto é montado na hora do envio, do que o link do pedido já mostra.
 --
 -- RC-01: nada aqui mexe em pedido, estoque, ticket, pagamento ou entrega. Os avisos só LEEM a etapa (a mesma conta da
@@ -26,7 +29,8 @@
 --
 -- Quem pode o quê (papeis-regras.ts, aplicado a cada implantação): a loja (erp_loja) só INSERE inscrição e fim e lê
 -- poucas colunas (nunca o endereço nem as chaves do aparelho; nunca os envios); o worker lê, insere e muda (apaga os dados
--- do aparelho); a gestão (erp_app) não tem nada nestas tabelas.
+-- do aparelho); a gestão (erp_app) só lê o número e a sessão da inscrição e INSERE o fim (encerra os avisos na exclusão
+-- da conta a pedido, LGPD): nunca lê o endereço, as chaves nem os envios, e nunca muda a inscrição.
 --
 -- Reverter: o .down.sql apaga as três tabelas e as funções dos gatilhos. Só perde as inscrições (os avisos param; o
 -- link do pedido continua atualizando sozinho).
@@ -58,7 +62,9 @@ CREATE INDEX loja_aviso_inscricao_com_dados ON loja_aviso_inscricao (id) WHERE l
 
 CREATE TABLE loja_aviso_inscricao_fim (
   inscricao_id bigint PRIMARY KEY REFERENCES loja_aviso_inscricao (id),
-  motivo       text NOT NULL CHECK (motivo IN ('cliente', 'saiu_da_conta', 'link_vencido', 'pedido_terminou', 'servidor_recusou')),
+  -- servidor_recusou: 404/410 (a inscrição não existe mais no servidor de push); chave_recusada: 401/403 (o servidor de
+  -- push não aceita a chave deste servidor: o par de chaves foi trocado, ex.: servidor restaurado sem o kit).
+  motivo       text NOT NULL CHECK (motivo IN ('cliente', 'saiu_da_conta', 'link_vencido', 'pedido_terminou', 'servidor_recusou', 'chave_recusada')),
   em           timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 
@@ -73,9 +79,10 @@ CREATE TABLE loja_aviso_envio (
   -- O código HTTP da última resposta do servidor de push (0: não respondeu). Nada do corpo da resposta.
   resposta     smallint CHECK (resposta BETWEEN 0 AND 999),
   terminado_em timestamptz,
-  CONSTRAINT loja_aviso_envio_uma_vez UNIQUE (inscricao_id, etapa),
   CONSTRAINT loja_aviso_envio_fim CHECK ((situacao = 'pendente') = (terminado_em IS NULL))
 );
+-- Um aviso por etapa e por inscrição, sem contar os superados (ver o item 3 do cabeçalho).
+CREATE UNIQUE INDEX loja_aviso_envio_uma_vez ON loja_aviso_envio (inscricao_id, etapa) WHERE situacao <> 'superado';
 CREATE INDEX loja_aviso_envio_pendente ON loja_aviso_envio (proxima_em) WHERE situacao = 'pendente';
 
 -- A inscrição nasce coerente com o pedido.

@@ -2,7 +2,16 @@ import { createECDH, randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
-import { AVISOS_BLOQUEADOS, AVISOS_LIGADOS, AVISOS_NAO_PERMITIDOS, AVISOS_NO_IPHONE, AVISOS_PARADOS } from "../../../packages/dominio/src/loja-avisos-comum";
+import {
+  AVISO_SEM_LIGACAO,
+  AVISOS_ACABARAM,
+  AVISOS_BLOQUEADOS,
+  AVISOS_LIGADOS,
+  AVISOS_NAO_PERMITIDOS,
+  AVISOS_NO_IPHONE,
+  AVISOS_PARADOS,
+  ETIQUETA_SEM_LIGACAO,
+} from "../../../packages/dominio/src/loja-avisos-comum";
 import { BANCO, CODIGO_DO_SIMULADOR, URL_LOJA } from "./playwright.config";
 import { abrirLojaParaOTeste, consultar, sql, voltarHorarioDaLoja } from "./ajudas";
 
@@ -14,7 +23,10 @@ import { abrirLojaParaOTeste, consultar, sql, voltarHorarioDaLoja } from "./ajud
  *   ligação "inscrição -> link"; o worker (uma volta de verdade, com o servidor de push falso que decifra) manda
  *   "Pedido de X: pagamento confirmado"; entregue ao service worker do navegador (pelo protocolo de depuração do Chromium,
  *   como o servidor de push faria), o aviso aparece na bandeja com o texto e a etiqueta; "Parar os avisos" encerra;
- * - pedido da conta: "Sair deste aparelho" tira a ligação e o aviso da conta da bandeja, e o servidor para os avisos;
+ * - pedido da conta: "Sair deste aparelho" tira a ligação e o aviso da conta da bandeja, e o servidor para os avisos; um
+ *   aviso atrasado da conta que chega depois aparece sem nome nem etapa (revisão do PR 363, item 5);
+ * - a inscrição do navegador feita com outra chave do servidor (servidor restaurado sem o kit): ao abrir, a página oferece
+ *   de novo "Avisar no celular" (revisão do PR 363, item 3);
  * - iPhone sem o aplicativo na Tela de Início: só a explicação.
  * O servidor de push de verdade (FCM etc.) não existe aqui: a inscrição do navegador é trocada por uma de mentira, com as
  * chaves de um aparelho gerado pelo teste (o resto é o caminho de verdade).
@@ -108,15 +120,21 @@ async function prepararNavegador(context: BrowserContext, aparelho: Aparelho | n
     }) as typeof Notification.requestPermission;
     if (!a) return;
     const b64 = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (s.length % 4)) % 4)), (c) => c.charCodeAt(0)).buffer;
-    let chave: ArrayBuffer | null = null;
+    // A chave com que o navegador se inscreveu: o navegador de verdade guarda (sobrevive à recarga da página).
+    const chave = () => {
+      const k = localStorage.getItem("__chave_teste");
+      return k ? b64(k) : null;
+    };
     const inscricao = () => ({
       endpoint: a.endpoint,
       expirationTime: null,
-      options: { applicationServerKey: chave, userVisibleOnly: true },
+      options: { applicationServerKey: chave(), userVisibleOnly: true },
       getKey: (n: string) => b64(n === "p256dh" ? a.p256dh : a.auth),
       toJSON: () => ({ endpoint: a.endpoint, expirationTime: null, keys: { p256dh: a.p256dh, auth: a.auth } }),
       unsubscribe: async () => {
         w.__inscrito = false;
+        localStorage.removeItem("__inscrito_teste");
+        localStorage.removeItem("__chave_teste");
         return true;
       },
     });
@@ -125,10 +143,10 @@ async function prepararNavegador(context: BrowserContext, aparelho: Aparelho | n
     };
     PushManager.prototype.subscribe = async function (o?: PushSubscriptionOptionsInit) {
       const k = o?.applicationServerKey as Uint8Array;
-      chave = k.buffer.slice(k.byteOffset, k.byteOffset + k.byteLength) as ArrayBuffer;
-      w.__chaveUsada = btoa(String.fromCharCode(...new Uint8Array(chave))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      w.__chaveUsada = btoa(String.fromCharCode(...k)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
       w.__inscrito = true;
       localStorage.setItem("__inscrito_teste", "1");
+      localStorage.setItem("__chave_teste", w.__chaveUsada);
       return inscricao() as unknown as PushSubscription;
     };
   }, aparelho);
@@ -149,7 +167,14 @@ const inscricaoDoBanco = (endpoint: string) =>
 const ligacoesNoAparelho = (page: Page) =>
   page.evaluate(async () => {
     const c = await caches.open("emotion-avisos-v1");
-    return Promise.all((await c.keys()).map(async (k) => ({ chave: new URL(k.url).pathname, ...((await (await c.match(k))!.json()) as { url: string; daConta: boolean }) })));
+    const ligacoes = (await c.keys()).filter((k) => new URL(k.url).pathname !== "/__avisos/geracao");
+    return Promise.all(ligacoes.map(async (k) => ({ chave: new URL(k.url).pathname, ...((await (await c.match(k))!.json()) as { url: string; daConta: boolean }) })));
+  });
+/** A geração do aparelho que a página copiou para o cache dos avisos (nula: a conta nunca saiu deste aparelho). */
+const geracaoNoCacheDosAvisos = (page: Page) =>
+  page.evaluate(async () => {
+    const r = await (await caches.open("emotion-avisos-v1")).match("/__avisos/geracao");
+    return r ? ((await r.json()) as { g: string }).g : null;
   });
 const naBandeja = (page: Page) =>
   page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map((n) => ({ titulo: n.title, texto: n.body, etiqueta: n.tag, conta: (n.data as { conta: boolean }).conta })));
@@ -267,6 +292,44 @@ test("pedido da conta: 'Sair deste aparelho' tira a ligação e o aviso da conta
   await expect.poll(() => ligacoesNoAparelho(page)).toEqual([]);
   await expect.poll(() => naBandeja(page)).toEqual([]);
   expect(inscricaoDoBanco(aparelho.endpoint)).toMatch(/^saiu_da_conta\|/);
+  // A geração nova foi copiada para o service worker.
+  await expect.poll(() => geracaoNoCacheDosAvisos(page)).toBe(await page.evaluate(() => localStorage.getItem("emotion-loja-geracao-v1")));
+
+  // Um aviso atrasado no servidor de push (saiu antes do "Sair") chega agora: sem o nome nem a etapa (revisão do PR 363,
+  // item 5). O Chrome exige mostrar algo; o toque abre "Meu pedido".
+  await entregarAoServiceWorker(page, recebidos[0]!.conteudo);
+  await expect.poll(() => naBandeja(page)).toEqual([{ titulo: "E-MOTION", texto: AVISO_SEM_LIGACAO, etiqueta: ETIQUETA_SEM_LIGACAO, conta: false }]);
+});
+
+test("a inscrição do navegador é de outra chave do servidor (servidor restaurado sem o kit): ao abrir, a página oferece de novo 'Avisar no celular'", async ({ page, context }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await context.grantPermissions(["notifications"], { origin: URL_LOJA });
+  const aparelho = aparelhoDeMentira();
+  await prepararNavegador(context, aparelho);
+  const segredo = await pedir(page, "Sara Chave Trocada");
+  await page.getByTestId("avisar-no-celular").click();
+  await expect(page.getByTestId("avisos-ligados")).toBeVisible();
+  // Recarregou com a mesma chave: continua ligado.
+  await page.reload();
+  await expect(page.getByTestId("avisos-ligados")).toBeVisible();
+  // A inscrição do navegador foi feita com a chave ANTIGA do servidor (o servidor agora tem outro par).
+  const antiga = createECDH("prime256v1");
+  antiga.generateKeys();
+  await page.evaluate((k) => localStorage.setItem("__chave_teste", k), antiga.getPublicKey().toString("base64url"));
+  await page.reload();
+  await expect(page.getByTestId("avisar-no-celular")).toBeVisible();
+  await expect(page.getByTestId("avisos-mensagem")).toHaveText(AVISOS_ACABARAM);
+  expect(await ligacoesNoAparelho(page)).toEqual([]);
+  // Ligar de novo: refaz a inscrição do navegador com a chave de agora e liga.
+  await page.getByTestId("avisar-no-celular").click();
+  await expect(page.getByTestId("avisos-ligados")).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { __chaveUsada: string | null }).__chaveUsada)).toBe(process.env.ERP_WEB_PUSH_CHAVE_PUBLICA);
+  expect((await ligacoesNoAparelho(page)).map((l) => l.url)).toEqual([`/pedido/${segredo}`]);
+  // O navegador sem inscrição nenhuma (desfeita por fora): o mesmo.
+  await page.evaluate(() => localStorage.removeItem("__inscrito_teste"));
+  await page.reload();
+  await expect(page.getByTestId("avisar-no-celular")).toBeVisible();
+  await expect(page.getByTestId("avisos-mensagem")).toHaveText(AVISOS_ACABARAM);
 });
 
 test("iPhone sem o aplicativo na Tela de Início (o Safari não dá avisos ao site): só a explicação, sem botão", async ({ browser }) => {

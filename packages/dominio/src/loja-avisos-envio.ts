@@ -13,19 +13,29 @@
  *   mesmo aviso pode sair de novo depois de alguns minutos: no aparelho ele SUBSTITUI o anterior, sem tocar de novo (a
  *   mesma etiqueta), e o servidor de push troca o que ainda não entregou pelo mais novo (cabeçalho Topic, RFC 8030 §5.4).
  * - Respostas: 2xx, enviado; 404 ou 410, a inscrição não existe mais (o navegador desinstalou, o cliente bloqueou): termina
- *   e os dados do aparelho saem; o resto (429, 5xx, sem resposta, tempo esgotado, outro 4xx), nova tentativa com espera
- *   crescente, até `TENTATIVAS` (depois, "desistiu").
+ *   e os dados do aparelho saem; 401 ou 403, o servidor de push não aceita a CHAVE deste servidor (o par foi trocado, ex.:
+ *   servidor restaurado sem o kit de recuperação; a inscrição do aparelho foi feita com a pública antiga): termina com o
+ *   motivo "chave_recusada", sem 5 tentativas a cada etapa (revisão do PR 363, item 3); o resto (429, 5xx, sem resposta,
+ *   tempo esgotado, outro 4xx), nova tentativa com espera crescente, até `TENTATIVAS` (depois, "desistiu").
+ * - Na hora de enviar, a etapa do aviso é conferida de novo com a do pedido: se o pedido VOLTOU (a cozinha desfez o
+ *   "pronto" enquanto o aviso esperava nova tentativa), o aviso não sai e vira "superado"; quando o pedido chega de novo à
+ *   etapa, nasce outro aviso dela (revisão do PR 363, item 2).
+ * - O contador de tentativas tem teto no banco (20, migração 0087): o aviso que chegou nele (só se o worker caiu muitas
+ *   vezes no meio do envio) não é mais pego e vira "desistiu" (revisão do PR 363, item 4). Sem o filtro, pegar o aviso
+ *   passaria do teto e a consulta inteira falharia: nenhum aviso sairia mais.
  * - Nada do endereço, das chaves ou do conteúdo vai para o log.
  */
 import { generateRequestDetails } from "web-push";
 import { sql, type Banco } from "@erp/banco";
-import { linkVale } from "./loja-acompanhar";
+import { linkVale, type EstadoDoPagamentoOnline } from "./loja-acompanhar";
 import { primeiroNome } from "./loja-acompanhar-comum";
-import { encerrarELimparAvisos, endpointPermitido, prepararAvisos, type ChavesDoWebPush } from "./loja-avisos";
+import { avisoAindaVale, encerrarELimparAvisos, endpointPermitido, passoDoPedido, prepararAvisos, type ChavesDoWebPush } from "./loja-avisos";
 import { textoDoAviso, TITULO_DO_AVISO, type ConteudoDoAviso, type EtapaComAviso } from "./loja-avisos-comum";
 
 /** Quantas vezes cada aviso tenta sair. */
 export const TENTATIVAS = 5;
+/** O teto do contador de tentativas no banco (CHECK da migração 0087): daí para cima o aviso não é mais pego. */
+export const TETO_DAS_TENTATIVAS = 20;
 /** A espera depois de cada tentativa que falhou (segundos): 15 s, 1 min, 5 min, 15 min. */
 export const ESPERA_ENTRE_TENTATIVAS_S = [15, 60, 300, 900] as const;
 /** Por quanto tempo o aviso pego fica com este worker antes de outro poder tentar (se este cair no meio). */
@@ -56,6 +66,13 @@ type Pego = {
   conta: boolean;
   nome: string | null;
   na_fatura: boolean;
+  // A etapa do pedido de agora (conferida na hora de enviar).
+  pedido_id: number;
+  unidade_id: number;
+  receber: "entrega" | "retirada";
+  estado: EstadoDoPagamentoOnline | null;
+  motivo: string | null;
+  fim: "fechado" | "cancelado" | null;
 };
 
 /** O pedido HTTP de um aviso (cifrado para o aparelho e assinado com a chave do servidor). */
@@ -88,8 +105,9 @@ export async function enviarAvisosPendentes(
   db: Banco,
   chaves: ChavesDoWebPush,
   opcoes: { enviar?: Enviar; limite?: number } = {},
-): Promise<{ enviados: number; falhas: number; recusados: number; desistiu: number }> {
+): Promise<{ enviados: number; falhas: number; recusados: number; chaveRecusada: number; voltaram: number; desistiu: number }> {
   const enviar = opcoes.enviar ?? enviarDeVerdade;
+  const r = { enviados: 0, falhas: 0, recusados: 0, chaveRecusada: 0, voltaram: 0, desistiu: 0 };
   // Pega: mais uma tentativa, e a próxima vez daqui a PEGO_POR_S (se este worker cair, outro tenta depois). Só o que tem
   // inscrição ativa, com o link valendo e, no pedido da conta, a sessão valendo (sai com a conta).
   const pegos = (
@@ -100,7 +118,7 @@ export async function enviarAvisosPendentes(
           SELECT x.id FROM loja_aviso_envio x
             JOIN loja_aviso_inscricao i ON i.id = x.inscricao_id
             JOIN loja_pedido o ON o.id = i.loja_pedido_id
-          WHERE x.situacao = 'pendente' AND x.proxima_em <= clock_timestamp() AND i.limpa_em IS NULL
+          WHERE x.situacao = 'pendente' AND x.proxima_em <= clock_timestamp() AND x.tentativas < ${TETO_DAS_TENTATIVAS} AND i.limpa_em IS NULL
             AND NOT EXISTS (SELECT 1 FROM loja_aviso_inscricao_fim f WHERE f.inscricao_id = i.id)
             AND (i.sessao_id IS NULL OR EXISTS (SELECT 1 FROM cliente_sessao s WHERE s.id = i.sessao_id AND s.encerrada_em IS NULL AND s.expira_em > now()))
             AND ${linkVale()}
@@ -108,12 +126,12 @@ export async function enviarAvisosPendentes(
           FOR UPDATE OF x SKIP LOCKED)
         RETURNING e.id, e.inscricao_id, e.etapa, e.tentativas)
       SELECT pg.id, pg.inscricao_id, pg.etapa, pg.tentativas, i.ref, i.endpoint, i.p256dh, i.auth, i.sessao_id IS NOT NULL AS conta,
-        p.nome, (lp.id IS NULL) AS na_fatura
+        p.nome, (lp.id IS NULL) AS na_fatura, o.pedido_id, p.unidade_id, o.receber, lp.estado, lp.motivo, f.situacao AS fim
       FROM pegos pg JOIN loja_aviso_inscricao i ON i.id = pg.inscricao_id JOIN loja_pedido o ON o.id = i.loja_pedido_id
         JOIN pedido p ON p.id = o.pedido_id LEFT JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id
+        LEFT JOIN pedido_fim f ON f.pedido_id = o.pedido_id
       ORDER BY pg.id`.execute(db)
   ).rows;
-  const r = { enviados: 0, falhas: 0, recusados: 0, desistiu: 0 };
   for (const a of pegos) {
     const terminar = (situacao: "enviado" | "sem_inscricao" | "desistiu", resposta: number) =>
       sql`UPDATE loja_aviso_envio SET situacao = ${situacao}, resposta = ${resposta}, terminado_em = clock_timestamp() WHERE id = ${a.id} AND situacao = 'pendente'`.execute(db);
@@ -122,6 +140,12 @@ export async function enviarAvisosPendentes(
       await sql`INSERT INTO loja_aviso_inscricao_fim (inscricao_id, motivo) VALUES (${a.inscricao_id}, 'servidor_recusou') ON CONFLICT DO NOTHING`.execute(db);
       await terminar("desistiu", 0);
       r.desistiu++;
+      continue;
+    }
+    // O pedido voltou (a cozinha desfez a etapa do aviso) ou não anda mais: o aviso não sai (item 2 da revisão do PR 363).
+    if (!avisoAindaVale(await passoDoPedido(db, a), a.etapa)) {
+      await sql`UPDATE loja_aviso_envio SET situacao = 'superado', terminado_em = clock_timestamp() WHERE id = ${a.id} AND situacao = 'pendente'`.execute(db);
+      r.voltaram++;
       continue;
     }
     // Sem resposta (rede, tempo esgotado, erro ao montar): 0.
@@ -141,6 +165,12 @@ export async function enviarAvisosPendentes(
       await sql`INSERT INTO loja_aviso_inscricao_fim (inscricao_id, motivo) VALUES (${a.inscricao_id}, 'servidor_recusou') ON CONFLICT DO NOTHING`.execute(db);
       await terminar("sem_inscricao", status);
       r.recusados++;
+    } else if (status === 401 || status === 403) {
+      // A chave deste servidor não é a da inscrição (o par foi trocado): tentar de novo não adianta. A inscrição termina;
+      // o aparelho, ao abrir o link, vê que a chave mudou e oferece de novo "Avisar no celular".
+      await sql`INSERT INTO loja_aviso_inscricao_fim (inscricao_id, motivo) VALUES (${a.inscricao_id}, 'chave_recusada') ON CONFLICT DO NOTHING`.execute(db);
+      await terminar("sem_inscricao", status);
+      r.chaveRecusada++;
     } else if (a.tentativas >= TENTATIVAS) {
       await terminar("desistiu", status);
       r.desistiu++;
@@ -150,6 +180,11 @@ export async function enviarAvisosPendentes(
       r.falhas++;
     }
   }
+  // No teto do contador (o worker caiu no meio do envio muitas vezes): a consulta acima não pega mais; desiste.
+  const noTeto = await sql`
+    UPDATE loja_aviso_envio SET situacao = 'desistiu', terminado_em = clock_timestamp()
+    WHERE situacao = 'pendente' AND tentativas >= ${TETO_DAS_TENTATIVAS}`.execute(db);
+  r.desistiu += Number(noTeto.numAffectedRows ?? 0);
   return r;
 }
 
@@ -159,7 +194,7 @@ export async function enviarAvisosPendentes(
  */
 export async function rodarAvisosDaLoja(db: Banco, chaves: ChavesDoWebPush | null, opcoes: { enviar?: Enviar } = {}) {
   const limpeza = await encerrarELimparAvisos(db);
-  if (!chaves) return { ...limpeza, criados: 0, superados: 0, terminadas: 0, enviados: 0, falhas: 0, recusados: 0, desistiu: 0 };
+  if (!chaves) return { ...limpeza, criados: 0, superados: 0, terminadas: 0, enviados: 0, falhas: 0, recusados: 0, chaveRecusada: 0, voltaram: 0, desistiu: 0 };
   const preparo = await prepararAvisos(db);
   const envio = await enviarAvisosPendentes(db, chaves, opcoes);
   // As que terminaram nesta volta (o servidor recusou, o pedido terminou) já saem limpas.
