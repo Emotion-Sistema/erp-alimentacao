@@ -109,6 +109,9 @@ services:
       # Cartão da loja online (E27 parte 2, decisão 0058): o "cartão de teste" (formulário fictício, sem número de cartão)
       # com o mesmo segredo e o mesmo código de teste do simulador. Mesma trava: conferir-sem-simulador.sh.
       ERP_CARTAO_PROVEDOR: simulador
+      # Avisos no celular (E28 parte 3, decisão 0071): só a chave PÚBLICA do Web Push (vai ao navegador). A privada fica
+      # só no worker. Gerada pelo atualizar.sh; sem ela, o botão "Avisar no celular" não aparece.
+      ERP_WEB_PUSH_CHAVE_PUBLICA: ${ERP_WEB_PUSH_CHAVE_PUBLICA:-}
 
   site:
     <<: *app
@@ -137,6 +140,11 @@ services:
       ERP_FISCAL_PROVEDOR: simulador
       # Conferência e devolução automática do cartão da loja online (E27 parte 2, decisão 0058), contra o simulador.
       ERP_CARTAO_PROVEDOR: simulador
+      # Avisos no celular da loja online (E28 parte 3, decisão 0071): o par de chaves do Web Push (gerado pelo atualizar.sh,
+      # nunca no Git) e o contato que vai na assinatura (RFC 8292). Sem as chaves, os avisos ficam desligados (o log diz).
+      ERP_WEB_PUSH_CHAVE_PRIVADA: ${ERP_WEB_PUSH_CHAVE_PRIVADA:-}
+      ERP_WEB_PUSH_CHAVE_PUBLICA: ${ERP_WEB_PUSH_CHAVE_PUBLICA:-}
+      ERP_WEB_PUSH_CONTATO: https://loja.${ERP_DOMINIO:?}
 
   caddy:
     image: ${ERP_ENSAIO_ESPELHO:-}caddy:2   # espelho só nos ensaios (veja o banco)

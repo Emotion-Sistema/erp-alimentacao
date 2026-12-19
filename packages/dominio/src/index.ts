@@ -43,6 +43,7 @@ export * from "./loja-codigo-funcionario";
 export * from "./funcionario-desconto";
 export * from "./loja-pagamento";
 export * from "./loja-acompanhar";
+export * from "./loja-avisos";
 export * from "./loja-pedir-de-novo";
 export * from "./loja-estorno";
 export * from "./cartao-provedor";

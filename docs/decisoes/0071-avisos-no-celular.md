@@ -1,0 +1,189 @@
+# 0071: avisos no celular do pedido online (E28 parte 3)
+
+- Data: 19/12/2026
+- Status: **proposta** (H1 a H10 esperam o "ok" do responsável). Branch `feat/e28-avisos`. **Migração 0087** (três tabelas
+  novas; nada muda nas que existem). **Biblioteca nova: `web-push` 4.0.0** (justificativa abaixo).
+- Assunto da sessão: E28 parte 3, os avisos por notificação (o responsável pediu "faça todas as partes do E28"). RC-08
+  "Aplicativo do cliente": "Avisos por notificação a cada mudança de etapa [...] No Android funcionam direto; no iPhone do
+  cliente, só para quem instalar o aplicativo na tela inicial. Por isso o link de acompanhamento é o canal garantido."
+  Continua a 0068 (o link e a etapa calculada) e a 0070 (o aplicativo instalável, o service worker e a geração do aparelho).
+
+## Contexto
+O que já existia (lido antes de construir):
+- **O link do pedido** (`/pedido/<segredo>`, 0057 e 0068): o banco guarda só o resumo do segredo; a etapa é CALCULADA do
+  que já está gravado (pagamento, toques da cozinha, Peguei, Entregue, fim do pedido); a página pergunta a cada 5 s.
+- **O aplicativo instalável** (0070): o service worker `/sw.js` da loja e a "geração do aparelho" (PR 353): tudo que o
+  aparelho guarda de uma conta leva a geração e sai com a conta.
+- **O worker** (0003): processo separado, com temporizadores próprios fora do laço da entrega à produção; fila e outbox no
+  PostgreSQL, sem Redis.
+- **Os segredos da homologação** (0014, 0057, 0059): o `atualizar.sh` gera no servidor, uma vez, as senhas e segredos que
+  faltam (`ERP_SENHA_LOJA`, `ERP_PIX_SIMULADOR_*`), só no arquivo de segredos (só root lê).
+- **Web Push** é o padrão dos navegadores: o navegador do cliente se inscreve num servidor de push DELE (Google para Chrome
+  e Android, Mozilla para Firefox, Apple para Safari e iPhone, Microsoft para Edge no Windows); o nosso servidor manda o
+  aviso cifrado para esse endereço (RFC 8030), cifrado para o aparelho (RFC 8291) e assinado com um par de chaves nosso
+  (VAPID, RFC 8292). Não há conta, cadastro nem custo em nenhum desses servidores.
+- **Não há eventos de etapa na outbox** (a etapa nunca foi um estado gravado: 0068, item 2). Os toques da cozinha, a
+  retirada e o pagamento gravam cada um a sua tabela.
+
+## Decisão
+1. **Inscrição só com o toque** (H1). A página do link mostra o cartão **"Avisos no celular"** com o botão **"Avisar no
+   celular"** enquanto o pedido ainda tem etapa para avisar (esperando o pagamento, ou confirmado antes de sair para
+   entrega / ficar pronto para retirada). A permissão do navegador só é pedida no toque; abrir ou recarregar a página
+   nunca pede (teste de tela conta as perguntas). Permissão negada: "Os avisos estão bloqueados neste navegador. Para
+   receber, permita as notificações deste site nas configurações do navegador. O link continua atualizando sozinho."
+   Navegador sem suporte: o cartão não aparece. **iPhone no Safari sem o aplicativo na Tela de Início**: só a explicação
+   (o Safari só dá avisos ao aplicativo instalado). Com os avisos ligados: "Avisos ligados neste aparelho" e o botão
+   **"Parar os avisos"** (só este aparelho, só este pedido).
+2. **A inscrição fica no banco** (migração 0087, `loja_aviso_inscricao`): o pedido, o endereço do servidor de push do
+   navegador, as duas chaves públicas do aparelho, o resumo do endereço (para achar a do mesmo aparelho sem a loja ler o
+   endereço), a etapa que a página mostrava no toque (não avisa o que a pessoa já viu) e, no pedido da conta, a **sessão da
+   conta dona**. Um número público (`ref`) vai dentro do aviso.
+   - **Convidado:** quem tem o link liga (o link é a chave do pedido, como na 0068).
+   - **Pedido da conta:** só a conta dona logada liga; a inscrição leva a sessão. Sem a conta, ou com outra: "Para receber
+     avisos deste pedido, entre na conta que fez o pedido." (o link já diz se o pedido é de uma conta: `logado`).
+   - **Prazo:** vale enquanto o link do pedido vale (a mesma regra `linkVale` da 0068: 24 h depois do fim, 7 dias no
+     máximo, conta apagada invalida na hora). Depois, termina sozinha.
+   - **No máximo 5 aparelhos por pedido** ao mesmo tempo (H5); o mesmo aparelho pedindo de novo recebe a mesma inscrição.
+   - **Só servidores de push conhecidos** (H6): `fcm.googleapis.com`, `updates.push.services.mozilla.com`, `*.push.apple.com`,
+     `*.notify.windows.com`, por HTTPS na porta padrão, sem usuário nem senha. O endereço vem do navegador do cliente: sem
+     a lista, alguém poderia fazer o worker chamar um endereço interno (banco, painel). A loja confere ao gravar e o worker
+     confere de novo antes de mandar.
+3. **Sai com a conta** (a geração do aparelho, PR 353):
+   - **No servidor:** "Sair" encerra os avisos da sessão deste aparelho; "Sair de todos" e "Apagar a conta", os de todas as
+     sessões da conta, na mesma hora (`encerrarAvisosDaConta`). E o worker confere a sessão a cada envio: a sessão vencida
+     ou encerrada por qualquer caminho para os avisos do mesmo jeito.
+   - **No aparelho:** a ligação "inscrição -> link" dos pedidos da conta sai do aparelho e os avisos da conta que ainda estão
+     na bandeja são fechados, no mesmo ponto em que os links da conta saem (`esquecerPedidosDaConta`). A ligação de pedido de
+     convidado fica (como o link dele em "Meu pedido").
+4. **O envio é do worker** (H4), num temporizador próprio de 5 s, fora do laço da entrega (nunca atrasa ticket), a partir
+   do que já está gravado ("leitura das mudanças", não outbox): a cada volta, para cada pedido com inscrição ativa, LÊ o
+   passo do pedido com a MESMA conta da página do link (`lerEtapaDoPedido`, separada do acompanhamento sem mudar o que ele
+   faz) e cria o aviso da etapa nova. **Um aviso por etapa e por inscrição**: chave única no banco
+   (`loja_aviso_envio (inscricao_id, etapa)`); reinício, voltas juntas e dois workers não repetem (teste com 4 voltas ao
+   mesmo tempo e voltas repetidas). Regras:
+   - nunca avisa o que a pessoa já viu (a etapa do toque), nem para trás (a cozinha desfez um "pronto"), nem uma etapa
+     pulada (o pedido foi de "pago" direto a "pronto": só "pronto");
+   - o aviso pendente de uma etapa que ficou para trás vira "superado" (não sai um "em preparo" velho depois do "pronto");
+   - **novas tentativas** com espera de 15 s, 1 min, 5 min e 15 min; depois de 5 tentativas, "desistiu" (o link continua);
+   - **404 ou 410** do servidor de push (o navegador desinstalou, o cliente bloqueou): a inscrição termina
+     ("servidor_recusou");
+   - cada aviso é "pego" antes de sair (mais uma tentativa e a próxima vez em 2 min), numa consulta que pula o que outro
+     worker pegou. Se o worker cair entre o envio e a gravação, o aviso pode sair de novo depois de 2 min: no aparelho ele
+     **substitui** o anterior sem tocar de novo (mesma etiqueta), e o servidor de push troca o ainda não entregue pelo mais
+     novo (cabeçalho `Topic`, RFC 8030 §5.4). É o mínimo possível sem o servidor de push confirmar a entrega.
+   - Sem nada mais a avisar (saiu para entrega, pronto para retirada, cancelado, devolvido), a inscrição termina
+     ("pedido_terminou").
+5. **Limpeza:** toda inscrição terminada perde o endereço e as chaves do aparelho (o worker apaga; ficam a hora e o
+   motivo). O gatilho só deixa a inscrição mudar para isso, uma vez, e só depois do fim; o fim nunca muda; o aviso só anda
+   para a frente. Nada é apagado (RC-17): só os dados do aparelho são esvaziados.
+6. **O conteúdo do aviso** (H3): título "E-MOTION" e o texto **"Pedido de Ana: saiu para entrega"** (o primeiro nome, o
+   mesmo que o link mostra para qualquer pessoa que o tenha, e a etapa). Nunca endereço, telefone, valores, itens, número
+   do pedido ou nome de funcionário (teste confere o texto e a lista fechada de campos). No pedido da conta, o mesmo: nada
+   além do que o link mostra a quem não está logado. Convênio: "pedido confirmado"; sem nome: "Seu pedido: ...".
+7. **O toque no aviso abre o link do pedido.** O banco não guarda o segredo do link (0068), então o APARELHO guarda, no
+   toque em "Avisar no celular", a ligação `ref -> /pedido/<segredo>` no cache dos avisos do navegador (o service worker lê
+   de lá). Sem a ligação (apagada ao sair da conta, ou outro aparelho): abre "Meu pedido". Só abre caminho da própria loja
+   (`/pedido/<segredo>`); se a página já está aberta, só a traz para a frente.
+8. **As chaves do Web Push (VAPID)** são segredo:
+   - **Homologação:** o `atualizar.sh` gera o par uma vez, só com o `openssl` (P-256, formato conferido byte a byte), no
+     arquivo de segredos do servidor, como as outras senhas: `ERP_WEB_PUSH_CHAVE_PRIVADA` (só o **worker** recebe) e
+     `ERP_WEB_PUSH_CHAVE_PUBLICA` (a **loja** recebe e mostra ao navegador). O `preparar-servidor.sh` também (servidor
+     novo). O contato da assinatura é `https://loja.<domínio>`. Sem as chaves, os avisos ficam desligados (o log do worker
+     diz por quê, sem a chave) e nada mais para.
+   - **Desenvolvimento:** o `pnpm dev` gera um par novo a cada início (nunca gravado). **Testes:** gerado na hora.
+   - O worker confere que a pública é a da privada. Nada de chave em Git, log, documento ou cérebro (o ensaio da
+     homologação confere que nenhuma das duas aparece nos registros e que a privada não chega à loja).
+   - **Treino** (H8): sem chaves por enquanto (o botão não aparece no treino).
+9. **Biblioteca `web-push` 4.0.0** (npm, MPL-2.0, publicada em 06/11/2026; dependências `http_ece`, `jws`, `asn1.js`,
+   `https-proxy-agent`). A 0010 diz "nada de criptografia escrita à mão": a cifra do RFC 8291 e a assinatura do RFC 8292
+   são exatamente isso, então usamos a biblioteca de referência do Web Push para Node (`generateRequestDetails`, que só
+   monta o pedido). O envio é nosso (`fetch`, sem seguir redirecionamento, 10 s no máximo, só para os servidores da lista).
+   Ela não traz tipos: um arquivo de tipos só com o que usamos (`packages/dominio/src/web-push.d.ts`). Só o worker carrega
+   (o módulo de envio fica fora do `index.ts`: a loja e a gestão não carregam a biblioteca).
+10. **Quem pode o quê no banco** (papeis-regras.ts, a cada implantação): a **loja** só INSERE a inscrição e o fim e lê
+    poucas colunas (id, ref, pedido, sessão, resumo do endereço; do fim, só o id): nunca o endereço nem as chaves do
+    aparelho, nunca os avisos enviados; não muda nem apaga. O **worker** lê, insere e muda (sem apagar). A **gestão**
+    (`erp_app`) também só ENCERRA (lê o id e a sessão da inscrição e grava o fim), para a exclusão a pedido da conta
+    (LGPD) funcionar com o papel do aplicativo; nunca lê o endereço, as chaves nem os avisos. Um gatilho recusa a inscrição incoerente: pedido de convidado com sessão, ou
+    pedido da conta sem uma sessão ativa da conta dona (uma loja comprometida não liga os avisos de um pedido da conta a
+    outra pessoa).
+11. **Rotas públicas novas** (H9), todas sem cache e fora da busca, erro sem detalhe interno:
+    - `GET /api/loja/avisos`: a chave pública (ou nula). Limite por IP (120/min) e fusível.
+    - `POST /api/loja/pedido/<segredo>/avisos` (o corpo é a inscrição do navegador, até 4 KB) e
+      `POST /api/loja/pedido/<segredo>/avisos/parar` (`{ endpoint }`): Origin obrigatório e da própria loja; limite por IP
+      (20/min), **por código** (10/min; no banco, só o resumo) e fusível; link errado ou vencido: **a mesma resposta 404 do
+      link**.
+12. **RC-01:** nenhum aviso gera baixa, ticket, pagamento, entrega ou escrita fora das três tabelas dos avisos. Teste: a
+    volta do worker roda num papel que lê tudo e só grava nessas três tabelas (qualquer outra escrita daria "permissão
+    negada"), e as contagens de tickets, baixas, movimentos de estoque, pagamentos, fins e retiradas não mudam.
+
+## Hipóteses (para o "ok" do responsável)
+- **H1.** O cartão "Avisos no celular" fica na página do link do pedido (onde a pessoa já está depois de pagar), e aparece
+  também enquanto o Pix espera (para avisar o "pagamento confirmado").
+- **H2.** **Quais etapas avisam:** na **entrega**, pagamento confirmado, em preparo, pronto e saiu para entrega; na
+  **retirada**, pagamento confirmado, em preparo e **pronto para retirada** (o "pronto" da cozinha vira "pronto para
+  retirada" no Peguei do balcão, logo depois; dois avisos seguidos seriam barulho). "Na fila" não avisa (é logo depois do
+  pagamento). "Entregue" na retirada não avisa (a pessoa está no balcão).
+- **H3.** O texto é "Pedido de <primeiro nome>: <etapa>", título "E-MOTION". Nada de previsão no aviso.
+- **H4.** **"Quando a previsão muda" (RC-08) fica fora desta parte:** a previsão muda o tempo todo (de 5 em 5 minutos no
+  relógio), e um aviso a cada mudança seria barulho; o link mostra "A previsão mudou" quando a cozinha atrasa. Se quiser,
+  um aviso único quando a cozinha passar do prometido (o mesmo critério do aviso ao atendente) entra num PR próprio.
+- **H5.** No máximo **5 aparelhos** recebendo os avisos do mesmo pedido.
+- **H6.** **Só os servidores de push dos navegadores conhecidos** (Chrome, Edge, Samsung, Opera, Firefox, Safari).
+  Navegador com outro servidor: o botão responde "Não deu para ligar os avisos neste navegador." (o link continua).
+- **H7.** **Cancelamento e devolução não avisam** (o pedido cancelado com o Pix devolvido): a pessoa vê no link. Se quiser,
+  "Pedido de Ana: cancelado, o pagamento volta sozinho" entra depois.
+- **H8.** **O treino fica sem avisos** por enquanto (o botão não aparece lá). Ligar é só gerar o par no `treino.sh`.
+- **H9.** Limites: 10 por minuto por link e 20 por IP para ligar ou parar.
+- **H10.** O aviso vale **1 hora** no servidor de push (celular desligado por mais tempo não recebe aviso velho; RFC 8030
+  `TTL`); "pronto", "pronto para retirada" e "saiu para entrega" vão com urgência alta.
+
+## Alternativas descartadas
+- **Eventos de etapa na outbox, gravados por quem toca** (tablet, Peguei, Entregue, pagamento): obrigaria a mexer em todas
+  essas transações (RC-01: a baixa e o ticket estão nelas) para gravar um estado que hoje é calculado (0068, item 2). A
+  leitura das mudanças pelo worker usa a mesma conta da página e não toca em nada disso.
+- **Guardar o segredo do link (ou cifrado) para pôr no aviso:** a 0068 descartou (o banco com o segredo puro abriria todos
+  os pedidos; cifrado, a chave teria de ir à loja pública). O aparelho já sabia o link: guarda ele.
+- **Escrever a cifra e a assinatura à mão com `node:crypto`:** contraria a 0010. (O TESTE tem uma decifragem própria, de
+  propósito independente da biblioteca, para provar que a cifra está certa.)
+- **Serviço pago de notificações (OneSignal, Firebase Cloud Messaging com conta):** custo, conta nova e dados do cliente
+  fora da casa; o Web Push padrão não precisa de nada disso.
+- **Deixar a biblioteca mandar (`sendNotification`):** ela só fala HTTPS, segue a configuração de proxy dela e não deixa
+  limitar o destino; o `fetch` nosso, sem redirecionamento e com a lista, fecha o caminho para endereço interno.
+- **Avisar sem o toque (pedir permissão ao abrir a página):** os navegadores bloqueiam ou escondem; e o pedido do
+  responsável é só com o toque.
+
+## Consequências
+- Mais uma tarefa no worker (5 s, leve: só os pedidos com inscrição ativa). Sem chaves, só limpa.
+- O worker passa a chamar servidores de fora (Google, Mozilla, Apple, Microsoft), pela internet do servidor. Na
+  homologação, nada muda no Caddy nem nas portas.
+- O iPhone só recebe com o aplicativo instalado na Tela de Início (limite do Safari; o RC-08 já previa). O link continua
+  sendo o canal garantido.
+- Um aviso pode, raramente, sair duas vezes (worker caiu no meio): no aparelho ele substitui o anterior sem tocar de novo.
+- A página de Privacidade (provisória desde a E25.7, para revisar com o jurídico) deve passar a citar os avisos no celular:
+  o endereço do servidor de push do navegador e as chaves do aparelho ficam guardados só enquanto o link do pedido vale e
+  são apagados quando a inscrição termina. Anotado para a revisão do texto (nenhum texto jurídico mudou aqui).
+- **Fica para antes do "Publique tudo" da loja online:** gerar as chaves da PRODUÇÃO no servidor de produção (o mesmo
+  `atualizar.sh`/preparo, quando a E23 existir) e conferir, num celular Android de verdade e num iPhone com o aplicativo
+  instalado, que o aviso chega e que o toque abre o pedido (os testes daqui usam um servidor de push falso e o protocolo de
+  depuração do Chromium).
+
+## Critério de aceite e evidência
+- `packages/dominio/testes/loja-avisos.teste.ts` (PostgreSQL real; loja no papel `erp_loja`, worker no `erp_worker`, um
+  papel que só grava nas tabelas dos avisos para o RC-01; servidor de push falso que confere o VAPID e decifra): chaves e
+  lista de servidores; inscrição só com o link certo (o mesmo 404), só a conta dona no pedido da conta, pedido terminado
+  recusado, mesmo aparelho uma vez, teto de 5, base64 comum aceito; o banco recusa a inscrição incoerente e a loja não lê
+  endereço nem chaves; retirada e entrega com as etapas certas e o conteúdo mínimo; idempotência (voltas juntas e
+  repetidas, dois aparelhos); etapa pulada, superada e para trás; novas tentativas, sem resposta e desistência; o worker
+  que caiu no meio; 410 e 404; link vencido; parar; "Sair", "Sair de todos", "Apagar a conta" e sessão vencida; sessão que
+  sai com o aviso pendente; endereço fora da lista gravado por fora; gatilhos; sem chaves; a cifra.
+- `apps/loja/testes/avisos-api.teste.ts`: a chave pública, Origin, corpo, 404 igual ao do link, limites por código e por
+  IP (o código fora da tabela de limites), conta dona, "Sair", "Sair de todos" e "Apagar".
+- `apps/loja/testes/service-worker.teste.ts`: o aviso na bandeja (etiqueta, a etapa anterior sai, conteúdo estranho vira
+  genérico) e o toque (abre o link guardado, "Meu pedido" sem a ligação, só caminho da loja, página aberta vem para a frente).
+- `apps/gestao/testes-tela/loja-avisos.spec.ts` (Chromium): abrir não pede permissão; o navegador nega; permitido, com a
+  chave deste servidor, a ligação guardada, o worker manda cifrado e o service worker mostra na bandeja; parar; conta:
+  "Sair" tira a ligação e o aviso da bandeja e o servidor para; iPhone sem o aplicativo.
+- `infra/homologacao/ensaio-local.sh` e `conferir-variaveis.sh`: o atualizador e o preparo criam as chaves; a loja mostra
+  só a pública; o worker liga os avisos; nenhuma chave nos registros; os papéis com o mínimo.
+- Mutações (uma por regra) fazem algum teste falhar (registradas no relatório da sessão).

@@ -19,6 +19,8 @@ REDES=()
 . infra/backup/comum.sh
 # shellcheck source=infra/homologacao/ensaio-comum.sh
 . infra/homologacao/ensaio-comum.sh
+# shellcheck source=infra/homologacao/chaves-web-push.sh
+. infra/homologacao/chaves-web-push.sh
 
 porta_livre() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
 ok() { echo "ok: $*"; }
@@ -82,6 +84,7 @@ ERP_SENHA_LOJA=$(openssl rand -hex 24)
 ERP_CHAVE_SEGREDOS=$(openssl rand -base64 32)
 ERP_PIX_SIMULADOR_SEGREDO=$(openssl rand -hex 32)
 ERP_PIX_SIMULADOR_CODIGO=$(openssl rand -hex 8)
+$(chaves_web_push)
 ERP_CADDY_EXTRA=$TEMP/caddy
 ERP_PORTA_HTTP=$(porta_livre)
 ERP_PORTA_HTTPS=$PORTA_HTTPS

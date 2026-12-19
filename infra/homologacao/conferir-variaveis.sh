@@ -36,6 +36,13 @@ while read -r v; do
   grep -q "^$v=" "$TEMP/homologacao/segredos/erp.env" || falta "$v: exigida em infra/homologacao/compose.yml e o atualizar.sh não cria num servidor antigo"
   grep -qE "^$v=|'\^$v='" "$AQUI/preparar-servidor.sh" || falta "$v: exigida em infra/homologacao/compose.yml e o preparar-servidor.sh não cria"
 done < <(exigidas "$AQUI/compose.yml")
+# Avisos no celular (decisão 0071): as chaves do Web Push são opcionais no compose (sem elas, os avisos ficam desligados e
+# nada mais para), então não entram na lista acima; mas o atualizador e o preparo do servidor têm de criá-las.
+for v in ERP_WEB_PUSH_CHAVE_PRIVADA:43 ERP_WEB_PUSH_CHAVE_PUBLICA:87; do
+  valor="$(sed -n "s/^${v%%:*}=//p" "$TEMP/homologacao/segredos/erp.env")"
+  [ "${#valor}" = "${v##*:}" ] || falha "${v%%:*}: o atualizar.sh não criou (ou criou com outro tamanho) num servidor antigo"
+done
+grep -q 'chaves_web_push >> "$RAIZ/segredos/erp.env"' "$AQUI/preparar-servidor.sh" || falha "ERP_WEB_PUSH_CHAVE_*: o preparar-servidor.sh não cria"
 
 # 2. Treino antigo: o treino.sh cria as senhas antes de qualquer compose; o docker de mentira só diz que a rede existe
 #    e recusa o resto, e o treino.sh para logo depois das senhas.

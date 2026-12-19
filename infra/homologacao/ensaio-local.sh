@@ -19,6 +19,9 @@ trap 'ERP_VERSAO="$VERSAO" docker compose -p "$PROJETO" --env-file "$TEMP/erp.en
 porta_livre() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
 PORTA_HTTP=$(porta_livre)
 PORTA_HTTPS=$(porta_livre)
+# Avisos no celular (decisão 0071): o par de chaves do Web Push gerado na hora, como o atualizar.sh faz no servidor.
+# shellcheck source=infra/homologacao/chaves-web-push.sh
+. infra/homologacao/chaves-web-push.sh
 cat > "$TEMP/erp.env" <<FIM
 ERP_DOMINIO=localhost
 ERP_SENHA_POSTGRES=$(openssl rand -hex 24)
@@ -31,6 +34,7 @@ ERP_SENHA_LOJA=$(openssl rand -hex 24)
 ERP_CHAVE_SEGREDOS=$(openssl rand -base64 32)
 ERP_PIX_SIMULADOR_SEGREDO=$(openssl rand -hex 32)
 ERP_PIX_SIMULADOR_CODIGO=$(openssl rand -hex 8)
+$(chaves_web_push)
 ERP_CADDY_EXTRA=$TEMP/caddy
 ERP_PORTA_HTTP=$PORTA_HTTP
 ERP_PORTA_HTTPS=$PORTA_HTTPS
@@ -142,6 +146,17 @@ for t in estacao estacao_presenca estacao_tela; do
   como_loja "SELECT * FROM $t LIMIT 1" 2>/dev/null && falha "a loja leu $t (quem está nos tablets)"
 done
 como_loja "SELECT count(*) FROM capacidade_por_quem_entrou(1)" >/dev/null || falha "a loja não conta quem entrou nos tablets (previsão)"
+# Avisos no celular (migração 0087, decisão 0071): a loja liga e encerra a inscrição, mas não lê o endereço nem as chaves do
+# aparelho, nem os avisos enviados; não muda nem apaga. A gestão só encerra (a exclusão a pedido da conta).
+como_loja "SELECT id, ref, loja_pedido_id, sessao_id, endpoint_resumo FROM loja_aviso_inscricao LIMIT 1" >/dev/null || falha "a loja não acha a inscrição dos avisos"
+for coluna in endpoint p256dh auth etapa_inicial; do
+  como_loja "SELECT $coluna FROM loja_aviso_inscricao LIMIT 1" 2>/dev/null && falha "a loja leu $coluna da inscrição dos avisos"
+done
+como_loja "SELECT * FROM loja_aviso_envio LIMIT 1" 2>/dev/null && falha "a loja leu os avisos enviados"
+como_loja "UPDATE loja_aviso_inscricao SET limpa_em = now() WHERE false" 2>/dev/null && falha "a loja conseguiu mudar a inscrição dos avisos"
+como_loja "DELETE FROM loja_aviso_inscricao_fim WHERE false" 2>/dev/null && falha "a loja conseguiu apagar o fim de uma inscrição"
+como_app "SELECT endpoint, p256dh, auth FROM loja_aviso_inscricao LIMIT 1" 2>/dev/null && falha "a gestão leu o endereço ou as chaves do aparelho"
+como_app "SELECT * FROM loja_aviso_envio LIMIT 1" 2>/dev/null && falha "a gestão leu os avisos enviados"
 ok "loja pública (erp_loja) lê o cardápio, mas não lê as tabelas internas, o login, a senha, o segundo fator, a matrícula nem o CPF da equipe, os códigos do funcionário, a chave do desconto nem a lista do convênio; não grava vínculo nem chave direto, não apaga, não trunca, não muda preço"
 
 # Funções (migração 0053 e papeis.ts): PUBLIC não executa nenhuma; aplicativo e worker executam todas; cada
@@ -239,4 +254,19 @@ for _ in $(seq 1 60); do
 done
 sql "SELECT count(*) FROM fila.job" >/dev/null || falha "worker não criou a fila"
 ok "worker de pé com a fila no esquema próprio"
+# Avisos no celular (decisão 0071): a loja mostra só a chave pública (a mesma do arquivo de segredos), a privada não chega à
+# loja, o worker liga os avisos com o par e nenhuma das duas chaves aparece nos registros.
+publica="$(grep '^ERP_WEB_PUSH_CHAVE_PUBLICA=' "$TEMP/erp.env" | cut -d= -f2)"
+privada="$(grep '^ERP_WEB_PUSH_CHAVE_PRIVADA=' "$TEMP/erp.env" | cut -d= -f2)"
+[ "${#publica}" = 87 ] && [ "${#privada}" = 43 ] || falha "as chaves do Web Push não foram geradas"
+grep -q "\"chave\":\"$publica\"" <<<"$(curlk loja.localhost https://loja.localhost/api/loja/avisos)" || falha "a loja não mostrou a chave pública do Web Push"
+compose exec -T loja printenv ERP_WEB_PUSH_CHAVE_PRIVADA >/dev/null 2>&1 && falha "a chave privada do Web Push chegou à loja"
+for _ in $(seq 1 30); do
+  compose logs worker 2>/dev/null | grep -q "avisos no celular ligados" && break
+  sleep 2
+done
+compose logs worker 2>/dev/null | grep -q "avisos no celular ligados" || falha "o worker não ligou os avisos no celular"
+compose logs 2>/dev/null | grep -qF -e "$privada" -e "$publica" && falha "uma chave do Web Push apareceu nos registros"
+unset privada
+ok "avisos no celular: a loja só tem a chave pública, o worker liga com o par, nenhuma chave nos registros"
 echo "ENSAIO DA HOMOLOGAÇÃO: tudo certo."

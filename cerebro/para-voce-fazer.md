@@ -4,6 +4,20 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 
 ## Agora (para começar)
 
+- [ ] 👉 (19/12) Responder às hipóteses da decisão 0071 (avisos no celular do pedido online, E28 parte 3): "ok" ou o
+  número que quer mudar. (H1) o cartão "Avisos no celular" fica na página do link do pedido, também enquanto o Pix espera;
+  (H2) avisam: na entrega, pagamento confirmado, em preparo, pronto e saiu para entrega; na retirada, pagamento confirmado,
+  em preparo e pronto para retirada ("na fila" e "entregue" não avisam); (H3) o texto é "Pedido de Ana: saiu para
+  entrega", só o primeiro nome e a etapa; (H4) "a previsão mudou" NÃO vira aviso por agora (mudaria toda hora; o link já
+  mostra); (H5) no máximo 5 aparelhos por pedido; (H6) só os navegadores conhecidos (Chrome, Edge, Samsung, Opera,
+  Firefox, Safari); (H7) cancelamento e devolução não avisam (aparecem no link); (H8) o treino fica sem avisos por
+  enquanto; (H9) limites de 10 por minuto por link e 20 por IP; (H10) o aviso vale 1 hora no celular desligado.
+- [ ] 👉 (19/12) Depois de juntar a E28 parte 3, testar na homologação com o celular Android: (1) fazer um pedido, na
+  página do pedido tocar "Avisar no celular" e permitir; (2) pagar com "Simular pagamento (teste)" e fechar a página:
+  chega "Pedido de (seu nome): pagamento confirmado"; (3) na gestão, tocar no tablet da cozinha Em preparo, depois Pronto
+  e, no atendimento, Peguei: chegam os avisos; (4) tocar no aviso: abre o pedido; (5) no iPhone, só com o aplicativo na
+  Tela de Início (Compartilhar, Adicionar à Tela de Início) e aberto pelo ícone.
+
 - [ ] 👉 (18/12) Responder às hipóteses da decisão 0070 (aplicativo instalável da loja, E28 parte 2): "ok" ou o
   número que quer mudar. H5 e H6 já respondidas em 18/12 ("Ok, usar o botão": o endereço do convidado não preenche
   sozinho, o botão "Usar o último endereço (bairro Y)" mostra só o bairro e a rua aparece depois do toque; fica 30 dias).

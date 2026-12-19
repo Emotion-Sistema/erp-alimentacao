@@ -1,3 +1,4 @@
+import { createECDH } from "node:crypto";
 import { existsSync } from "node:fs";
 import { defineConfig } from "@playwright/test";
 import { senhaLocalDaLoja, senhaLocalDoOrcamento, senhaLocalDoSite } from "../../../packages/banco/src/papel-do-site";
@@ -26,6 +27,15 @@ process.env.ERP_SENHA_LOJA ||= senhaLocalDaLoja();
 // funcionário (decisão 0063) é cifrado e resumido com ela; com chaves diferentes, a tela mostraria "CPF ilegível".
 export const CHAVE_DE_TESTE = Buffer.alloc(32, 7).toString("base64");
 process.env.ERP_CHAVE_SEGREDOS ||= CHAVE_DE_TESTE;
+// Avisos no celular (E28 parte 3, decisão 0071): um par de chaves do Web Push gerado NA HORA, a cada rodada (nunca o de um
+// servidor). Fica no ambiente do processo: os testes (outro processo, que herda o ambiente) usam o mesmo par. A loja recebe só
+// a pública; a privada fica com o teste, que faz o papel do worker (o worker não roda nos testes de tela).
+if (!process.env.ERP_WEB_PUSH_CHAVE_PRIVADA) {
+  let e = createECDH("prime256v1");
+  while (e.generateKeys() && e.getPrivateKey().length !== 32) e = createECDH("prime256v1");
+  process.env.ERP_WEB_PUSH_CHAVE_PRIVADA = e.getPrivateKey().toString("base64url");
+  process.env.ERP_WEB_PUSH_CHAVE_PUBLICA = e.getPublicKey().toString("base64url");
+}
 const comPapel = (papel: string, senha: string) => {
   const u = new URL(BANCO);
   u.username = papel;
@@ -100,6 +110,8 @@ export default defineConfig({
         ERP_CARTAO_PROVEDOR: "simulador",
         ERP_PIX_SIMULADOR_SEGREDO: "segredo-de-mentira-do-simulador-so-para-teste-de-tela",
         ERP_PIX_SIMULADOR_CODIGO: CODIGO_DO_SIMULADOR,
+        // Avisos no celular: só a chave pública (a privada fica com o teste, no papel do worker).
+        ERP_WEB_PUSH_CHAVE_PUBLICA: process.env.ERP_WEB_PUSH_CHAVE_PUBLICA!,
         // Como no servidor (atrás do Caddy): a loja usa o IP do cabeçalho. Em produção, sem IP, o "Pagar" fica
         // indisponível (decisão 0057); os testes que pagam mandam um IP fictício.
         CONFIAR_PROXY: "1",
