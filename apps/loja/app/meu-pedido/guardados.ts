@@ -75,7 +75,15 @@ function novaGeracao() {
   }
   daAba = lerGeracao();
 }
+/**
+ * Uma recarga por página. O "Sair" sobe a geração 2 ou 3 vezes seguidas (antes e depois do servidor, e ao reler a conta):
+ * cada evento `storage` chamava de novo o reload, que cancelava o anterior, e o Chromium às vezes derrubava a aba
+ * (testado: 3 reloads seguidos, 11 quedas em 150; 1 reload, nenhuma). A página nova lê a geração de agora.
+ */
+let recarregando = false;
 function recarregar() {
+  if (recarregando) return;
+  recarregando = true;
   window.location.reload();
 }
 /**
@@ -98,7 +106,10 @@ export function vigiarAparelho(): () => void {
     if ((e.key === GERACAO || e.key === null) && abaDesatualizada()) recarregar();
   };
   const aoVoltar = (e: PageTransitionEvent) => {
-    if (e.persisted && abaDesatualizada()) recarregar();
+    if (!e.persisted) return;
+    // Voltou da memória do navegador: uma recarga pedida antes (e que não aconteceu) não vale mais.
+    recarregando = false;
+    if (abaDesatualizada()) recarregar();
   };
   window.addEventListener("storage", aoMudar);
   window.addEventListener("pageshow", aoVoltar);
