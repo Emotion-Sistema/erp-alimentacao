@@ -1,7 +1,7 @@
 # 0070: aplicativo instalável da loja online (E28 parte 2)
 
 - Data: 18/12/2026
-- Status: **proposta** (hipóteses H1 a H12 esperam o "ok" do responsável). Branch `feat/e28-aplicativo`. **Sem migração**
+- Status: **proposta** (H5 e H6 **respondidas** pelo responsável em 18/12/2026; H1 a H4 e H7 a H12 esperam o "ok"). Branch `feat/e28-aplicativo`. **Sem migração**
   (nenhuma tabela, coluna, função ou permissão nova no banco; o papel `erp_loja` não muda).
 - Assunto da sessão: E28 parte 2, o aplicativo instalável da loja (o responsável pediu "faça todas as partes do E28").
   RC-08 "Aplicativo do cliente (instalável)": "Ícone, tela cheia, abertura rápida, último endereço e 'pedir de novo'";
@@ -52,12 +52,17 @@ O que já existia (lido antes de construir):
    - **Conta: no servidor**, como já era (o último endereço revisado com a conta logada; preenche o carrinho vazio em
      qualquer aparelho em que a conta entrar). Nada do endereço da conta fica guardado à parte no aparelho.
    - **Convidado: só neste aparelho**, gravado no "Pagar" que deu certo de uma entrega SEM conta (nem neste "Pagar", nem no
-     pedido): bairro, rua, número, complemento, referência e CEP. **Nome e telefone não** (H5). Preenche o próximo carrinho
-     sem endereço, só quando o aparelho sabe que não há conta logada.
+     pedido): bairro, rua, número, complemento, referência e CEP. **Nome e telefone não** (H5).
+   - **Não preenche sozinho** (H5, resposta de 18/12/2026). No carrinho sem rua, e só quando o aparelho sabe que não há
+     conta logada, a tela mostra o botão **"Usar o último endereço (bairro Y)"**: só o bairro aparece; a rua, o número e o
+     complemento só aparecem nos campos depois do toque. Motivo: o **celular emprestado** (ou de mais de uma pessoa). A
+     pessoa A pede sem conta; a pessoa B, também sem conta, abre o cardápio no mesmo celular e não pode encontrar a rua e o
+     número de A já preenchidos. Pelo botão, B vê no máximo o bairro de A. Se o bairro deixou de ser atendido, o botão
+     não aparece.
    - **Segue a geração** (PR 353): gravado com a geração da aba (aba de antes da saída de uma conta não grava e
      recarrega), descartado na leitura se a geração mudou, e **sai com a conta** ("Sair", "Sair de todos", "Apagar a conta",
      sessão terminada por fora com uma conta no aparelho) e com "Apagar o carrinho e o endereço deste aparelho". Some
-     sozinho depois de **90 dias** sem um pedido novo (H6).
+     sozinho depois de **30 dias** sem um pedido novo (H6, resposta de 18/12/2026; era 90).
 5. **"Pedir de novo"** (H7 a H10), em "Meu pedido" (cada pedido deste aparelho) e em "Seus pedidos" (na página "Meu
    pedido" e em "Sua conta"):
    - O servidor devolve os itens do pedido (produto, quantidade, escolha e observação) **conferidos agora pela mesma
@@ -71,6 +76,11 @@ O que já existia (lido antes de construir):
      (`sessionStorage`), com a geração e no máximo 10 minutos, e vale uma vez.
    - Resposta mínima: nada de endereço, nome, telefone, valores do pedido anterior nem ids internos; o item indisponível
      vai só com o nome (o do pedido: a pessoa já o viu), a quantidade e o motivo. Um teste fecha a lista de campos.
+   - **A observação do item** (texto livre de até 140 letras: a pessoa pode ter escrito o apartamento ou o telefone) segue
+     a regra do endereço no link (0068, resposta de 18/12/2026; revisão do PR 358, item 1). **Pelo link**, ela só volta no
+     pedido de convidado ou quando o cookie do aparelho é da **conta dona** do pedido; num pedido da conta, quem tem só o
+     link (sem sessão, outra conta, o mesmo celular depois do "Sair") recebe os itens sem a observação. **Pela conta**
+     ("Seus pedidos"), ela volta sempre: a conta só pede de novo os próprios pedidos.
    - **Só leitura** (RC-01): nenhum pedido, reserva, ticket, baixa, movimento de estoque ou evento; o teste confere as
      contagens depois de pedir de novo várias vezes.
    - Vale para os pedidos com o **link valendo** (a mesma regra `linkVale` da 0068: até 24 h depois do fim, 7 dias no
@@ -95,16 +105,25 @@ O que já existia (lido antes de construir):
   responde (o celular "acha" que tem internet, mas não chega nada).
 - **H4.** A rede tem **3,5 s** para responder antes de o cardápio guardado aparecer; com rede, a loja tenta de novo a cada
   5 s.
-- **H5.** Convidado: o aparelho lembra **só o endereço** (com bairro, referência e CEP). Nome e telefone, não: num celular
-  emprestado, o próximo não vê o telefone de quem pediu antes. Se quiser, dá para lembrar também.
-- **H6.** O endereço do convidado fica **90 dias** sem um pedido novo (o mesmo tempo da sessão da conta) e sai com a saída
-  de qualquer conta no aparelho e com "Apagar o carrinho e o endereço deste aparelho".
+- **H5. RESPONDIDA (18/12/2026, "Ok, usar o botão").** Convidado: o aparelho lembra **só o endereço** (com bairro,
+  referência e CEP); nome e telefone, não. E o endereço **não preenche sozinho**: o botão "Usar o último endereço (bairro
+  Y)" mostra só o bairro, e a rua aparece depois do toque. Cenário do **celular emprestado**: A pede sem conta; B, também
+  sem conta, abre o cardápio no mesmo celular. Antes, B encontrava a rua e o número de A já preenchidos; agora B vê só o
+  botão com o bairro, e a rua só aparece se tocar. (Proposta original: preencher sozinho; mudou na revisão do PR 358.)
+- **H6. RESPONDIDA (18/12/2026).** O endereço do convidado fica **30 dias** sem um pedido novo (era 90, o tempo da sessão
+  da conta: num celular compartilhado, menos tempo guardado é menos exposição) e sai com a saída de qualquer conta no
+  aparelho e com "Apagar o carrinho e o endereço deste aparelho".
 - **H7.** "Pedir de novo" **substitui** o carrinho (não soma ao que já estava).
 - **H8.** "Pedir de novo" vale para os pedidos que aparecem em "Meu pedido" e "Seus pedidos" (link valendo: até 24 h
   depois do fim, 7 dias no máximo). Para pedidos mais antigos, a conta tem o "Último carrinho". Uma lista mais longa de
   pedidos na conta seria decisão própria.
-- **H9.** Volta a quantidade **pedida** (se a cozinha cancelou um item depois, por falta, ele volta inteiro) e o jeito de
-  receber do pedido anterior.
+- **H9.** Volta a quantidade **pedida** e o jeito de receber do pedido anterior. Como fica no código (conferido na revisão
+  do PR 358, item 3): no pedido online, a equipe não tira nem cancela item por item (a regra `recusarPedidoOnline`); ela
+  cancela o pedido inteiro ("Cancelar pedido online pago", por falta ou outro motivo), e esse cancelamento é um registro à
+  parte (`pedido_item_cancelamento`), que não marca o item como tirado. Por isso o item cancelado depois volta inteiro,
+  na quantidade pedida. Só fica de fora o que foi tirado ANTES de ir para a produção (`removido_em`: o "–" da comanda e o
+  envio por partes), o que o pedido online não tem. Teste: pedido pago, cancelado por falta, "Pedir de novo" com os 3
+  itens nas quantidades pedidas.
 - **H10.** Pedido **não pago** (o Pix venceu, o cartão foi recusado) também pode ser pedido de novo.
 - **H11.** Limites: pelo link, 10 por minuto por código e 30 por IP; pela conta, 30 por aparelho e por IP.
 - **H12.** O bloco da conta vira "Último carrinho" ("Montar o último carrinho").
@@ -127,6 +146,10 @@ O que já existia (lido antes de construir):
 - Mais uma página pública (`/sem-internet`) e duas rotas (com limite). O service worker guarda também as imagens da marca.
 - "Pedir de novo" faz a revisão inteira (preço e disponibilidade de cada item): por isso os limites próprios.
 - A troca de versão (publicação nova) continua apagando o cache antigo ao ativar o service worker novo.
+- Observação técnica (revisão do PR 358, item 4; não corrigida aqui, fica para outro PR): quando o provedor não responde,
+  o worker de conferência dos pagamentos não atualiza `conferida_em` (`packages/dominio/src/loja-pagamento.ts`, a volta
+  da conferência). A volta trata até 20 por vez, do mais antigo: até 20 pagamentos sem resposta ficam sempre na frente da
+  fila e os de trás esperam. Anotado em `cerebro/para-voce-fazer.md` como item técnico.
 - Fica para depois: a parte 3 da E28 (avisos por notificação); publicar nas lojas de aplicativos (RC-08: "evolução e só se
   fizer falta"); uma lista mais longa de pedidos na conta (H8).
 
@@ -134,16 +157,20 @@ O que já existia (lido antes de construir):
 - `packages/dominio/testes/loja-pedir-de-novo.teste.ts` (PostgreSQL real, papel `erp_loja`): os mesmos itens com o preço
   de agora; preço mudado avisado; o que acabou, o delivery pausado e o produto fora do cardápio não entram; o carrinho
   montado assim é recalculado e o total antigo é recusado; nada de pedido, reserva, ticket, estoque ou evento (5 leituras);
-  link errado ou vencido; a conta só pede de novo os próprios pedidos; a conta apagada invalida na hora.
+  link errado ou vencido; a conta só pede de novo os próprios pedidos; a conta apagada invalida na hora; no pedido da conta,
+  pelo link, sem sessão e com outra conta os itens voltam sem a observação (lista fechada de campos sem ela) e com a conta
+  dona, com ela; o pedido cancelado depois de pago volta inteiro (H9).
 - `apps/loja/testes/pedir-de-novo-api.teste.ts`: a mesma resposta 404 do link; o limite por código (padrão 10, de IPs
-  diferentes e sem IP) e por IP; o código nunca na tabela dos limites; pela conta: Origin, outra conta, sem conta, formato e
-  o limite próprio.
+  diferentes e sem IP) e por IP; o código nunca na tabela dos limites; a observação pelo cookie (sem cookie, outra conta,
+  cookie inválido: sem ela; conta dona e convidado: com ela); pela conta: Origin, outra conta, sem conta, formato e o
+  limite próprio.
 - `apps/loja/testes/service-worker.teste.ts`: o que é guardado (nada de conta, revisão, pagar, link), a página "Sem
   internet", a espera de 3,5 s, a marca do cardápio guardado, o manifesto.
 - `apps/gestao/testes-tela/loja-aplicativo.spec.ts` (celular claro e computador escuro): o manifesto e os ícones (tamanho
   conferido no arquivo); sem internet, o cardápio abre com o aviso, o "Pagar" não chama o servidor, as outras páginas
   mostram "Sem internet", a internet volta e tudo volta; a rede que não responde e a rede lenta; o último endereço do
-  convidado (preenche, geração antiga descartada, sai com a conta, não guarda o da conta); "Pedir de novo" em "Meu pedido"
+  convidado (não preenche sozinho: o botão com o bairro, a rua só depois do toque; 29 dias aparece, 31 não; geração antiga
+  descartada; sai com a conta; a conta não vê o botão; não guarda o da conta); "Pedir de novo" em "Meu pedido"
   (preço de agora avisado, o que acabou fora, vale uma vez, geração antiga descartada) e em "Seus pedidos" (sem internet,
   avisa e fica na página).
 - Mutações: cada regra quebrada de propósito deixa algum teste vermelho (lista no relatório da sessão e no cérebro).

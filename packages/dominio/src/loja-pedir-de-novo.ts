@@ -11,6 +11,14 @@
  *   tudo de novo, como qualquer carrinho.
  * - Só leitura: nada aqui grava pedido, reserva, ticket ou estoque (RC-01). Nada de endereço, nome, telefone ou valores do
  *   pedido anterior na resposta (o endereço vem do "último endereço": a conta no servidor, o convidado no aparelho).
+ * - A observação do item (texto livre: a pessoa pode ter escrito o apartamento ou o telefone) segue a regra do endereço no
+ *   link (decisão 0068, resposta de 18/12/2026): pelo link, só volta no pedido de convidado ou para a conta dona do pedido
+ *   (o cookie dela, conferido no servidor). Quem tem só o link de um pedido da conta recebe os itens sem a observação.
+ *   Pela rota da conta, a observação volta sempre (a conta só pede de novo os próprios pedidos).
+ * - Os itens tirados ANTES de ir para a produção (`removido_em`: o "–" da comanda e o envio por partes) não entram. O
+ *   pedido online não tem isso: a equipe não tira nem cancela item por item (`recusarPedidoOnline`); ela cancela o pedido
+ *   inteiro, e esse cancelamento é um registro à parte (`pedido_item_cancelamento`), que não toca em `removido_em`. Por
+ *   isso o item cancelado depois (por falta, por exemplo) volta inteiro (H9 da 0070).
  */
 import { sql, type Banco } from "@erp/banco";
 import { contaDaSessao } from "./cliente-conta";
@@ -30,11 +38,13 @@ export const precoMudou = (antes: number, agora: number) => `O preço mudou: era
 type LinhaDoPedido = { nome: string; produto_id: number; quantidade: number; escolha: unknown; observacao: string | null; unitario: number | null };
 
 /** Os itens do pedido `pedidoId`, conferidos agora. Só leitura. */
-async function conferirItens(db: Banco, pedidoId: number, receber: "entrega" | "retirada"): Promise<PedidoDeNovo> {
+async function conferirItens(db: Banco, pedidoId: number, receber: "entrega" | "retirada", comObservacao: boolean): Promise<PedidoDeNovo> {
   const linhas = (
     await sql<LinhaDoPedido>`
-      SELECT pr.nome, i.produto_id, i.quantidade, i.escolha, i.observacao, i.unitario_centavos AS unitario
+      SELECT pr.nome, i.produto_id, i.quantidade, i.escolha, CASE WHEN ${comObservacao}::boolean THEN i.observacao END AS observacao,
+        i.unitario_centavos AS unitario
       FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id JOIN produto pr ON pr.id = i.produto_id
+      -- Só o tirado ANTES da produção fica de fora; o cancelado depois (outro registro) volta inteiro (H9 da 0070).
       WHERE r.pedido_id = ${pedidoId} AND i.removido_em IS NULL
         -- Envio por partes: a cópia que seguiu na rodada seguinte é o mesmo item (conta uma vez só).
         AND NOT EXISTS (SELECT 1 FROM pedido_item c WHERE c.veio_de = i.id)
@@ -87,16 +97,20 @@ async function conferirItens(db: Banco, pedidoId: number, receber: "entrega" | "
 
 /**
  * "Pedir de novo" pelo link do pedido ("Meu pedido" deste aparelho). Sem o segredo certo, ou com o link vencido: nulo (a
- * mesma resposta de "não achei" do link). `agora`: só nos testes.
+ * mesma resposta de "não achei" do link). `contaId`: a conta logada de QUEM LÊ (o cookie do aparelho; nulo: ninguém). No
+ * pedido da conta, a observação dos itens só vai para a conta dona (a mesma regra do endereço, decisão 0068).
+ * `agora`: só nos testes.
  */
-export async function pedirDeNovoPeloLink(db: Banco, segredo: unknown, opcoes: { agora?: Date } = {}): Promise<PedidoDeNovo | null> {
+export async function pedirDeNovoPeloLink(db: Banco, segredo: unknown, opcoes: { agora?: Date; contaId?: number | null } = {}): Promise<PedidoDeNovo | null> {
   if (typeof segredo !== "string" || !FORMATO_DO_SEGREDO.test(segredo)) return null;
   const o = (
-    await sql<{ pedido_id: number; receber: "entrega" | "retirada" }>`
-      SELECT o.pedido_id, o.receber FROM loja_pedido_link l JOIN loja_pedido o ON o.id = l.loja_pedido_id
+    await sql<{ pedido_id: number; receber: "entrega" | "retirada"; conta_id: number | null }>`
+      SELECT o.pedido_id, o.receber, o.conta_id FROM loja_pedido_link l JOIN loja_pedido o ON o.id = l.loja_pedido_id
       WHERE l.resumo = ${resumoDoSegredo(segredo)} AND ${linkVale(opcoes.agora ?? null)}`.execute(db)
   ).rows[0];
-  return o ? conferirItens(db, o.pedido_id, o.receber) : null;
+  if (!o) return null;
+  const comObservacao = o.conta_id === null || (typeof opcoes.contaId === "number" && opcoes.contaId === o.conta_id);
+  return conferirItens(db, o.pedido_id, o.receber, comObservacao);
 }
 
 const esquemaRef = z.object({ ref: z.number({ error: "Pedido inválido." }).int().positive().max(2_147_483_647) }, { error: "Pedido inválido." }).strict();
@@ -113,7 +127,8 @@ export async function pedirDeNovoDaConta(db: Banco, contaId: number, dados: unkn
       SELECT o.pedido_id, o.receber FROM loja_pedido o WHERE o.id = ${v.data.ref} AND o.conta_id = ${contaId} AND ${linkVale(opcoes.agora ?? null)}`.execute(db)
   ).rows[0];
   if (!o) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
-  return conferirItens(db, o.pedido_id, o.receber);
+  // A própria conta dona: a observação volta.
+  return conferirItens(db, o.pedido_id, o.receber, true);
 }
 
 /** A rota da conta: confere a sessão do aparelho (o cookie) e chama `pedirDeNovoDaConta`. */

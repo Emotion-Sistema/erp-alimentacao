@@ -221,13 +221,15 @@ export async function verPedido(req: Request, segredo: string): Promise<Response
 
 /**
  * GET /api/loja/pedido/<segredo>/pedir-de-novo: os itens do pedido conferidos agora (E28 parte 2, decisão 0070). Só
- * leitura. Sem o segredo certo, ou vencido: a mesma resposta 404 do link.
+ * leitura. Sem o segredo certo, ou vencido: a mesma resposta 404 do link. No pedido da conta, a observação dos itens só
+ * vai para a conta dona (o cookie deste aparelho).
  */
 export async function pedirDeNovo(req: Request, segredo: string): Promise<Response> {
   try {
     const db = obterBanco();
     await limitar(db, "pedirDeNovo", req, null, segredo);
-    const p = await pedirDeNovoPeloLink(db, segredo);
+    // A conta logada deste aparelho (pelo cookie): no pedido da conta, a observação dos itens só vai para a conta dona.
+    const p = await pedirDeNovoPeloLink(db, segredo, { contaId: await contaDoAparelho(db, req) });
     return p ? json(p) : json({ erro: "nao_encontrado", mensagem: PEDIDO_NAO_ENCONTRADO }, 404);
   } catch (e) {
     return respostaDeErro(e, ERRO_INTERNO);

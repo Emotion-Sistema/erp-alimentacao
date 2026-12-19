@@ -1,7 +1,8 @@
 /**
  * "Pedir de novo" pela API da loja (E28 parte 2, decisão 0070). Contra PostgreSQL real, só dados fictícios, com a loja no
  * papel restrito dela (`erp_loja`). Cobre: pelo link, a mesma resposta 404 do link para todo "não achei", sem cache e fora
- * da busca; o limite por CÓDIGO e por IP; o código nunca na tabela dos limites; pela conta, só a própria conta, com Origin.
+ * da busca; o limite por CÓDIGO e por IP; o código nunca na tabela dos limites; no pedido da conta, a observação pelo link só
+ * para o cookie da conta dona; pela conta, só a própria conta, com Origin.
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -69,7 +70,7 @@ function req(caminho: string, opcoes: { metodo?: string; corpo?: unknown; cookie
   if (opcoes.corpo !== undefined) headers["content-type"] = "application/json";
   return new Request(`${BASE}${caminho}`, { method: metodo, headers, body: opcoes.corpo === undefined ? undefined : JSON.stringify(opcoes.corpo) });
 }
-const deNovo = (segredo: string, ip?: string) => api.pedirDeNovo(req(`/api/loja/pedido/${segredo}/pedir-de-novo`, { metodo: "GET", ip }), segredo);
+const deNovo = (segredo: string, ip?: string, cookie?: string) => api.pedirDeNovo(req(`/api/loja/pedido/${segredo}/pedir-de-novo`, { metodo: "GET", ip, cookie }), segredo);
 const agir = (acao: string, opcoes: Parameters<typeof req>[1] = {}) => conta.agirNaConta(req(`/api/loja/conta/${acao}`, opcoes), { params: Promise.resolve({ acao }) });
 async function atrasDoProxy<T>(fn: () => Promise<T>): Promise<T> {
   const antes = process.env.CONFIAR_PROXY;
@@ -125,6 +126,25 @@ describe("pedir de novo pelo link (E28 parte 2, decisão 0070)", () => {
     }
     expect(new Set(respostas.map((x) => JSON.stringify(x))).size).toBe(1);
     expect(respostas[0]).toEqual({ status: 404, corpo: JSON.stringify({ erro: "nao_encontrado", mensagem: api.PEDIDO_NAO_ENCONTRADO }) });
+  });
+
+  it("pedido feito COM conta: pelo link, sem cookie ou com o de OUTRA conta, sem a observação; com o cookie da conta dona, com ela", async () => {
+    const eu = await entrarPelaApi();
+    const outra = await entrarPelaApi();
+    const segredo = await pedido(eu);
+    const semObs = { situacao: "igual", produtoId, nome: `Prato de novo API ${s}`, quantidade: 2, detalhe: [], unitarioCentavos: 3000, aviso: null };
+    for (const cookie of [undefined, outra, `${conta.COOKIE_CLIENTE}=${"x".repeat(43)}`]) {
+      const r = await deNovo(segredo, undefined, cookie);
+      expect(r.status).toBe(200);
+      const texto = await r.text();
+      expect(JSON.parse(texto)).toEqual({ receber: "retirada", itens: [semObs] });
+      expect(texto).not.toContain("bem passado");
+    }
+    const dona = await deNovo(segredo, undefined, eu);
+    expect(await dona.json()).toEqual({ receber: "retirada", itens: [{ ...semObs, observacao: "bem passado" }] });
+    // Pedido de convidado: com qualquer cookie (ou nenhum), a observação volta.
+    const convidado = await pedido();
+    expect((await (await deNovo(convidado, undefined, outra)).json()).itens[0].observacao).toBe("bem passado");
   });
 
   it("limite por CÓDIGO (mesmo de IPs diferentes e sem IP) e por IP (quem tenta adivinhar); o código não vai para a tabela dos limites", async () => {

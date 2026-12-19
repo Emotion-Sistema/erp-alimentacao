@@ -10,7 +10,10 @@
  * Aplicativo (E28 parte 2, decisão 0070):
  * - sem internet (ou com o cardápio que veio guardado no aparelho porque a rede não respondeu), o aviso aparece e o
  *   "Pagar" não sai do aparelho; preço e disponibilidade valem só os do servidor, na revisão e no "Pagar";
- * - o último endereço do convidado fica neste aparelho (a conta guarda o dela no servidor) e preenche o carrinho vazio;
+ * - o último endereço do convidado fica neste aparelho por 30 dias (a conta guarda o dela no servidor). Ele NÃO preenche
+ *   sozinho: num celular emprestado ou de mais de uma pessoa, quem abre o cardápio depois não pode encontrar o endereço de
+ *   quem pediu antes. A tela oferece o botão "Usar o último endereço (bairro Y)", só com o bairro; a rua e o número
+ *   aparecem nos campos depois do toque (H5 e H6 da 0070, resposta do responsável em 18/12/2026);
  * - "Pedir de novo" (de "Meu pedido" e de "Seus pedidos"): o carrinho é montado com o que o servidor devolveu, com o aviso
  *   do que mudou de preço e do que não entrou.
  */
@@ -42,6 +45,7 @@ import {
   pegarPedidoDeNovo,
   podeGravar,
   vigiarAparelho,
+  type EnderecoGuardado,
 } from "../meu-pedido/guardados";
 import { marcarCardapioDoAparelho, PAGAR_SEM_INTERNET, useSemInternet } from "../rede";
 
@@ -135,12 +139,12 @@ function guardar(c: Carrinho) {
 /** O carrinho sem os dados pessoais (endereço, nome, telefone): os itens e a chave ficam. */
 const semDadosPessoais = (c: Carrinho): Carrinho => ({ ...c, bairroId: null, endereco: { ...ENDERECO_VAZIO }, cliente: { nome: "", telefone: "" } });
 
-/** Convidado (sem conta neste aparelho): o último endereço guardado AQUI preenche o carrinho sem endereço (E28 parte 2). */
-function comEnderecoDoConvidado(c: Carrinho): Carrinho {
-  if (c.endereco.rua || c.bairroId !== null) return c;
-  const e = enderecoDoConvidado();
-  return e ? { ...c, bairroId: e.bairroId, endereco: { rua: e.rua, numero: e.numero, complemento: e.complemento, referencia: e.referencia, cep: e.cep } } : c;
-}
+/** O carrinho com o último endereço do convidado (só depois do toque em "Usar o último endereço"; E28 parte 2, H5). */
+const comEndereco = (c: Carrinho, e: EnderecoGuardado): Carrinho => ({
+  ...c,
+  bairroId: e.bairroId,
+  endereco: { rua: e.rua, numero: e.numero, complemento: e.complemento, referencia: e.referencia, cep: e.cep },
+});
 
 /** O que o "Pedir de novo" mostra no carrinho: o que mudou de preço e o que não entrou (o servidor disse). */
 type AvisoDoPedirDeNovo = { entraram: number; mudou: { nome: string; aviso: string }[]; fora: { nome: string; quantidade: number; aviso: string }[] };
@@ -188,6 +192,8 @@ export function Loja() {
   const [codigoDeTeste, setCodigoDeTeste] = useState("");
   const [conta, setConta] = useState<SituacaoDaConta | null>(null);
   const [deNovo, setDeNovo] = useState<AvisoDoPedirDeNovo | null>(null);
+  // O último endereço do convidado neste aparelho: só OFERECIDO (o botão mostra o bairro), nunca preenchido sozinho (H5).
+  const [ultimoEndereco, setUltimoEndereco] = useState<EnderecoGuardado | null>(null);
   const semInternet = useSemInternet();
   const jaPediuDeNovo = useRef(false);
   const ultimaRevisao = useRef(0);
@@ -225,10 +231,10 @@ export function Loja() {
         // com o endereço e a chave, não fica para o próximo (3ª rodada da revisão do PR 344, item 4). O último endereço
         // guardado no aparelho também saiu (E28 parte 2).
         if (contaSaiuDoAparelho()) setCarrinho(carrinhoNovo());
-        // Convidado: o último endereço deste aparelho preenche o carrinho sem endereço (E28 parte 2, decisão 0070).
-        else setCarrinho((c) => c && comEnderecoDoConvidado(c));
+        // Convidado: o último endereço deste aparelho fica OFERECIDO no botão (não preenche sozinho; decisão 0070, H5).
+        else setUltimoEndereco(enderecoDoConvidado());
       } else if (havia) setCarrinho(semDadosPessoais(lerGuardado())); // sem resposta: nada do endereço, do nome e do telefone
-      else setCarrinho((c) => c && comEnderecoDoConvidado(c)); // sem resposta e nenhuma conta esteve aqui: o convidado
+      else setUltimoEndereco(enderecoDoConvidado()); // sem resposta e nenhuma conta esteve aqui: o convidado
       setConta(r.ok && r.dados ? r.dados : { conta: null, entrarDisponivel: false });
     });
     // O cardápio (situação dos produtos e da loja) se atualiza sozinho a cada minuto, e na hora em que a internet volta.
@@ -478,6 +484,8 @@ export function Loja() {
   const vistos = cardapio.itens.filter((p) => (categoria === "todas" || p.categoria.id === categoria) && (!termo || semAcento(p.nome).includes(termo)));
   const quantos = carrinho.linhas.reduce((t, l) => t + l.quantidade, 0);
   const bairro = cardapio.bairros.find((b) => b.id === carrinho.bairroId) ?? null;
+  // O botão do último endereço: convidado, com os campos ainda sem rua, e o bairro ainda atendido (o servidor confere de novo).
+  const bairroDoUltimo = ultimoEndereco && !conta?.conta && !carrinho.endereco.rua.trim() ? (cardapio.bairros.find((b) => b.id === ultimoEndereco.bairroId) ?? null) : null;
   const formas = (["entrega", "retirada"] as const).filter((f) => (f === "entrega" ? loja.aceitaEntrega : loja.aceitaRetirada));
   const naRevisao = (i: number) => (revisao && revisao.itens.length === carrinho.linhas.length ? revisao.itens[i] : undefined);
 
@@ -655,6 +663,12 @@ export function Loja() {
                     </select>
                   </label>
                   <p className="lo-suave">Seu bairro não está na lista? Ainda não entregamos aí: escolha retirar na loja.</p>
+                  {bairroDoUltimo && (
+                    // Só o bairro no botão: a rua e o número aparecem nos campos depois do toque (celular emprestado, H5).
+                    <button type="button" className="lo-link" data-testid="usar-ultimo-endereco" onClick={() => mudarCarrinho((c) => comEndereco(c, ultimoEndereco!))}>
+                      Usar o último endereço (bairro {bairroDoUltimo.nome})
+                    </button>
+                  )}
                   {(
                     [
                       ["rua", "Rua", "street-address", 120],
@@ -853,6 +867,7 @@ export function Loja() {
               }
               // O último endereço do convidado também (E28 parte 2).
               esquecerEnderecoDoConvidado();
+              setUltimoEndereco(null);
               setDeNovo(null);
               setAviso("Carrinho e endereço apagados deste aparelho.");
             }}

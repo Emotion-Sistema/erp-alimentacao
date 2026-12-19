@@ -221,8 +221,12 @@ export function contaSaiuDoAparelho(): boolean {
 
 /** O endereço como o carrinho usa (o servidor confere de novo a cada revisão). */
 export type EnderecoGuardado = { bairroId: number; rua: string; numero: string; complemento: string; referencia: string; cep: string };
-/** Por quanto tempo o endereço do convidado fica no aparelho sem um pedido novo (H6 da decisão 0070): o da sessão da conta. */
-const ENDERECO_DIAS = 90;
+/**
+ * Por quanto tempo o endereço do convidado fica no aparelho sem um pedido novo (H6 da decisão 0070, resposta do responsável
+ * em 18/12/2026): 30 dias. O aparelho pode ser emprestado ou de mais de uma pessoa; por isso também o endereço nunca
+ * preenche sozinho: a tela oferece "Usar o último endereço (bairro Y)" e só mostra a rua depois do toque (H5).
+ */
+const ENDERECO_DIAS = 30;
 
 /**
  * Guarda o endereço da última entrega do CONVIDADO (com a conta logada, quem guarda é a conta, no servidor). Com a geração

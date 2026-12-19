@@ -3,14 +3,16 @@
  * Contra PostgreSQL real, só dados fictícios, com a loja no papel restrito dela (`erp_loja`, decisão 0059) e o Pix de
  * SIMULAÇÃO. Cobre: os mesmos itens (escolha e observação) com o preço de AGORA; o que mudou de preço é avisado e o que não
  * está à venda não entra; o carrinho montado assim é recalculado no "Pagar" (o total antigo é recusado); o link errado ou
- * vencido não devolve nada; a conta só pede de novo os próprios pedidos; e pedir de novo só lê (RC-01: nada de pedido,
- * reserva, ticket ou estoque).
+ * vencido não devolve nada; a conta só pede de novo os próprios pedidos; pelo link de um pedido da conta, a observação só
+ * volta para a conta dona (a regra do endereço, decisão 0068); o pedido cancelado depois de pago volta inteiro (H9); e pedir
+ * de novo só lê (RC-01: nada de pedido, reserva, ticket ou estoque).
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
   apagarContaDoCliente,
+  cancelarPedidoOnlinePago,
   conferirEstoque,
   contaDaSessao,
   entrarComCodigo,
@@ -180,11 +182,17 @@ function chavesDe(x: unknown, saida = new Set<string>()): Set<string> {
     }
   return saida;
 }
-/** As únicas chaves da resposta (campo novo só de propósito): nada de endereço, nome, telefone, valores do pedido ou ids. */
-const CHAVES_PERMITIDAS = [
+/**
+ * As únicas chaves da resposta (campo novo só de propósito): nada de endereço, nome, telefone, valores do pedido ou ids.
+ * `observacao` só para quem pode vê-la (convidado pelo link, ou a conta dona); para quem tem só o link de um pedido da conta,
+ * a lista sem ela.
+ */
+const CHAVES_SEM_OBSERVACAO = [
   "receber", "itens", "situacao", "produtoId", "nome", "quantidade", "escolha", "tamanhoId", "adicionais", "id", "combo", "parteId", "opcaoId",
-  "observacao", "detalhe", "unitarioCentavos", "aviso",
+  "detalhe", "unitarioCentavos", "aviso",
 ].sort();
+const CHAVES_PERMITIDAS = [...CHAVES_SEM_OBSERVACAO, "observacao"].sort();
+const foraDaLista = (x: unknown, lista: string[]) => [...chavesDe(x)].sort().filter((k) => !lista.includes(k));
 
 const doCarrinho = (itens: ItemParaPedirDeNovo[]) =>
   itens.flatMap((i) => (i.situacao === "indisponivel" ? [] : [{ produtoId: i.produtoId, quantidade: i.quantidade, ...(i.escolha ? { escolha: i.escolha } : {}), ...(i.observacao ? { observacao: i.observacao } : {}) }]));
@@ -212,13 +220,64 @@ describe("pedir de novo pelo link (Meu pedido deste aparelho)", () => {
       { situacao: "igual", produtoId: batata, nome: expect.stringMatching(/^Batata /), quantidade: 3, detalhe: [], unitarioCentavos: 1200, aviso: null },
     ]);
     // Nada de endereço, nome, telefone, valores do pedido anterior, chave do carrinho ou ids internos.
-    expect([...chavesDe(x)].sort().filter((k) => !CHAVES_PERMITIDAS.includes(k))).toEqual([]);
+    expect(foraDaLista(x, CHAVES_PERMITIDAS)).toEqual([]);
     const texto = JSON.stringify(x);
     // (O número do pedido não tem campo próprio: a lista de chaves acima já o deixa de fora.)
     for (const proibido of [ENDERECO.rua, ENDERECO.complemento, "Paula", "Pedido Anterior", `"${p.total}"`, `:${p.total}`]) expect(texto, proibido).not.toContain(proibido);
     // Pedir de novo 5 vezes também não mexe em nada.
     for (let i = 0; i < 5; i++) await pedirDeNovoPeloLink(loja, p.segredo);
     expect(await efeitos()).toEqual(antes);
+  });
+
+  it("pedido feito COM conta: pelo link, sem sessão ou com OUTRA conta, os itens voltam sem a observação; com a conta dona, com ela", async () => {
+    const a = await novaConta();
+    const b = await novaConta();
+    const p = await pagar({ contaId: a.contaId, receber: "entrega" });
+    const escolha = { tamanhoId: lanche.tamanhos[1]!.id, adicionais: [{ id: bacon, quantidade: 2 }] };
+    // 1. Só o link (outro aparelho, o mesmo celular depois do "Sair"): sem a observação, o resto igual.
+    // 2. Logado em OUTRA conta: o mesmo.
+    for (const contaId of [undefined, null, b.contaId]) {
+      const x = (await pedirDeNovoPeloLink(loja, p.segredo, { contaId }))!;
+      expect(x.itens[0]).toEqual({ situacao: "igual", produtoId: lanche.id, nome: expect.stringMatching(/^Lanche /), quantidade: 2, escolha, detalhe: expect.arrayContaining(["G"]), unitarioCentavos: 1500 + 700 + 2 * 400, aviso: null });
+      expect(x.itens.map((i) => i.situacao)).toEqual(["igual", "igual", "igual"]);
+      // A lista fechada SEM a observação, e o texto dela em lugar nenhum.
+      expect(foraDaLista(x, CHAVES_SEM_OBSERVACAO), String(contaId)).toEqual([]);
+      expect(JSON.stringify(x)).not.toContain("sem cebola");
+    }
+    // 3. A conta dona (o cookie dela): com a observação.
+    const dona = (await pedirDeNovoPeloLink(loja, p.segredo, { contaId: a.contaId }))!;
+    expect(dona.itens[0]).toMatchObject({ produtoId: lanche.id, escolha, observacao: "sem cebola" });
+    expect(foraDaLista(dona, CHAVES_PERMITIDAS)).toEqual([]);
+    // Pela rota da conta (a dona), a observação continua.
+    expect((await pedirDeNovoNaConta(loja, a.segredo, { ref: p.ref })).itens[0]).toMatchObject({ observacao: "sem cebola" });
+    // Pedido de convidado: a observação volta para quem tem o link, logado em qualquer conta ou em nenhuma.
+    const convidado = await pagar();
+    for (const contaId of [null, a.contaId]) expect((await pedirDeNovoPeloLink(loja, convidado.segredo, { contaId }))!.itens[0]).toMatchObject({ observacao: "sem cebola" });
+  });
+
+  it("pedido cancelado depois de pago (a equipe cancela o pedido inteiro, por falta): os itens voltam inteiros, na quantidade pedida (H9)", async () => {
+    const p = await pagar();
+    const r = await cancelarPedidoOnlinePago(db, gerente, { pedidoId: p.pedidoId, motivo: "Acabou o pão do lanche", materialServe: true, chave: `canc-de-novo-${randomUUID()}` }, { pix, cartao: null });
+    expect(r.pedidoId).toBe(p.pedidoId);
+    // O cancelamento é outro registro: nenhum item ganhou `removido_em` (o filtro do "Pedir de novo" não o tira).
+    const itens = (
+      await sql<{ removido: boolean; cancelado: number; quantidade: number }>`
+        SELECT i.removido_em IS NOT NULL AS removido, i.quantidade,
+          (SELECT coalesce(sum(c.quantidade), 0)::int FROM pedido_item_cancelamento c WHERE c.pedido_item_id = i.id) AS cancelado
+        FROM pedido_item i JOIN pedido_rodada x ON x.id = i.rodada_id WHERE x.pedido_id = ${p.pedidoId} ORDER BY i.id`.execute(db)
+    ).rows;
+    expect(itens).toEqual([
+      { removido: false, quantidade: 2, cancelado: 2 },
+      { removido: false, quantidade: 1, cancelado: 1 },
+      { removido: false, quantidade: 3, cancelado: 3 },
+    ]);
+    const x = (await pedirDeNovoPeloLink(loja, p.segredo))!;
+    expect(x.itens.map((i) => [i.situacao, i.quantidade])).toEqual([
+      ["igual", 2],
+      ["igual", 1],
+      ["igual", 3],
+    ]);
+    expect(x.itens[0]).toMatchObject({ observacao: "sem cebola" });
   });
 
   it("preço mudou: entra com o preço de AGORA e avisa; o que acabou ou saiu do cardápio não entra; o 'Pagar' recalcula e recusa o total antigo", async () => {

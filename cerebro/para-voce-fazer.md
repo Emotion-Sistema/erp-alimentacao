@@ -4,19 +4,27 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 
 ## Agora (para começar)
 
-- [ ] 👉 (18/12) Responder às hipóteses H1 a H12 da decisão 0070 (aplicativo instalável da loja, E28 parte 2): "ok" ou o
-  número que quer mudar. Resumo: (H1) tela cheia sem a barra do navegador, a do celular fica; (H2) ícones da marca do site
+- [ ] 👉 (18/12) Responder às hipóteses da decisão 0070 (aplicativo instalável da loja, E28 parte 2): "ok" ou o
+  número que quer mudar. H5 e H6 já respondidas em 18/12 ("Ok, usar o botão": o endereço do convidado não preenche
+  sozinho, o botão "Usar o último endereço (bairro Y)" mostra só o bairro e a rua aparece depois do toque; fica 30 dias).
+  Faltam: (H1) tela cheia sem a barra do navegador, a do celular fica; (H2) ícones da marca do site
   e atalhos Cardápio e Meu pedido; (H3) o aviso sem internet e o "Pagar" travado também quando a rede não responde; (H4)
-  3,5 s de espera pela rede, nova tentativa a cada 5 s; (H5) convidado: o aparelho lembra só o endereço, não nome e
-  telefone; (H6) por 90 dias, e sai com a saída de qualquer conta; (H7) "Pedir de novo" troca o carrinho, não soma; (H8)
-  vale para os pedidos de "Meu pedido" e "Seus pedidos" (até 7 dias); (H9) a quantidade pedida e o mesmo jeito de receber;
+  3,5 s de espera pela rede, nova tentativa a cada 5 s; (H7) "Pedir de novo" troca o carrinho, não soma; (H8)
+  vale para os pedidos de "Meu pedido" e "Seus pedidos" (até 7 dias); (H9) a quantidade pedida e o mesmo jeito de receber (o pedido cancelado depois volta inteiro);
   (H10) pedido não pago também; (H11) limites 10 por minuto por link e 30 por aparelho; (H12) o bloco da conta vira
   "Último carrinho".
 - [ ] 👉 (18/12) Depois de juntar a E28 parte 2, testar na homologação com o celular: (1) abrir a loja, tocar Instalar (ou,
   no iPhone, Compartilhar e Adicionar à Tela de Início) e abrir pelo ícone; (2) pôr o celular em modo avião e abrir o
   ícone: o cardápio aparece com o aviso "Sem internet" e o "Pagar" não funciona; tocar "Meu pedido": aparece "Sem
-  internet"; (3) tirar o modo avião: o aviso some sozinho; (4) fazer um pedido de entrega sem conta e, no próximo, ver o
-  endereço já preenchido; (5) em "Meu pedido", tocar "Pedir de novo".
+  internet"; (3) tirar o modo avião: o aviso some sozinho; (4) fazer um pedido de entrega sem conta e, no próximo, ver que
+  o endereço NÃO vem preenchido, só o botão "Usar o último endereço (bairro ...)"; tocar nele e ver a rua aparecer;
+  (5) em "Meu pedido", tocar "Pedir de novo".
+
+### Itens técnicos para outro PR (do Claude; nada para você fazer)
+- [ ] (18/12, revisão do PR 358, item 4) Conferência dos pagamentos online: quando o provedor não responde, o worker não
+  atualiza `conferida_em` (`packages/dominio/src/loja-pagamento.ts`, `conferirUmPagamentoOnline`, o `catch` que devolve
+  "sem_resposta"). A volta trata até 20 por vez, do mais antigo: até 20 pagamentos sem resposta ficam sempre na frente da
+  fila e os de trás esperam. Corrigir em PR próprio (marcar a tentativa também sem resposta) com teste contra PostgreSQL.
 
 - [ ] 👉 (18/12) Responder à H8 da decisão 0069 na página: esconder também fundo, troco e dinheiro recebido até a recontagem? "ok" ou "não esconder".
 - [ ] 👉 (18/12) Testar na homologação o acompanhamento do pedido (E28 parte 1): pedido pelo celular, página do link aberta, tablet da cozinha, Peguei e Entregue.

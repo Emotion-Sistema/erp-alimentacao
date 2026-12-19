@@ -14,8 +14,9 @@ import { abrirLojaParaOTeste, consultar, semEstouroDeLargura, sql, voltarHorario
  *   a internet volta e o aviso some sozinho;
  * - REDE QUE NÃO RESPONDE (o navegador acha que tem rede): o cardápio guardado aparece marcado, com o mesmo aviso e o
  *   "Pagar" travado; a rede volta e tudo volta;
- * - o último endereço do convidado fica no aparelho, preenche o próximo carrinho e sai com a conta (a geração); o da conta,
- *   no servidor;
+ * - o último endereço do convidado fica no aparelho por 30 dias e NÃO preenche sozinho (celular emprestado): o botão
+ *   "Usar o último endereço (bairro Y)" mostra só o bairro, e a rua aparece depois do toque; sai com a conta (a geração);
+ *   o da conta, no servidor;
  * - "Pedir de novo" em "Meu pedido" (convidado) e em "Seus pedidos" (conta): os mesmos itens, o preço de agora avisado, o
  *   que acabou fora do carrinho.
  */
@@ -262,7 +263,20 @@ test("celular: a rede não responde (o navegador acha que tem rede): o cardápio
   await expect(page.getByTestId("sem-conexao")).toHaveCount(0, { timeout: 15_000 });
 });
 
-test("celular: o último endereço do convidado fica no aparelho, preenche o próximo carrinho e sai com a conta; o da conta fica no servidor", async ({ page }) => {
+/** O bairro de exemplo da semente (o botão só aparece para um bairro que a loja ainda atende). */
+const centro = () => Number(consultar(`SELECT bairro_id FROM loja_online_bairro_versao WHERE nome = 'Centro (exemplo)' ORDER BY id DESC LIMIT 1`));
+/** O endereço do convidado gravado no aparelho com `dias` de idade (na geração atual, salvo outra), no bairro de exemplo. */
+const enderecoComIdade = (page: Page, rua: string, dias: number, geracao?: string) =>
+  page.evaluate(
+    ([k, rua, dias, g, bairroId]) => {
+      const em = new Date(Date.now() - (dias as number) * 24 * 3600_000).toISOString();
+      localStorage.setItem(k as string, JSON.stringify({ bairroId, rua, numero: "1", complemento: "", referencia: "", cep: "", em, g: g ?? localStorage.getItem("emotion-loja-geracao-v1") ?? "0" }));
+    },
+    [ENDERECO_DO_APARELHO, rua, dias, geracao, centro()] as const,
+  );
+const usarUltimo = (page: Page) => page.getByTestId("usar-ultimo-endereco");
+
+test("celular: o último endereço do convidado fica no aparelho, NÃO preenche sozinho (o botão mostra só o bairro), vale 30 dias e sai com a conta; o da conta fica no servidor", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(URL_LOJA + "/cardapio");
   await adicionarXBacon(page);
@@ -279,33 +293,67 @@ test("celular: o último endereço do convidado fica no aparelho, preenche o pr�
   expect(guardado).toMatchObject({ rua: "Rua do Convidado Lembrado", numero: "808", complemento: "Fundos", g: "0" });
   expect(JSON.stringify(guardado)).not.toContain("Lia");
 
-  // Próximo pedido: o endereço já vem preenchido (o nome e o telefone, não).
+  // Celular emprestado: a pessoa B, também sem conta, abre o cardápio depois de A. Nada vem preenchido: só o botão, com o
+  // bairro; a rua e o número de A não aparecem em lugar nenhum da tela antes do toque.
   await page.goto(URL_LOJA + "/cardapio");
   await produto(page, "Refrigerante lata").getByRole("button", { name: "Adicionar Refrigerante lata" }).click();
   await verOPedido(page);
+  await expect(usarUltimo(page)).toHaveText("Usar o último endereço (bairro Centro (exemplo))");
+  await expect(page.getByLabel("Rua")).toHaveValue("");
+  await expect(page.getByLabel("Número (ou S/N)")).toHaveValue("");
+  await expect(page.getByLabel("Complemento (opcional)")).toHaveValue("");
+  await expect(page.getByLabel("Bairro")).toHaveValue("");
+  await expect(page.getByLabel("Seu nome")).toHaveValue("");
+  expect(await page.locator("body").innerText()).not.toContain("Convidado Lembrado");
+  expect(await page.locator("body").innerText()).not.toContain("Fundos");
+  await semEstouroDeLargura(page);
+  // A pessoa toca: agora sim a rua aparece (e o botão sai).
+  await usarUltimo(page).click();
   await expect(page.getByLabel("Rua")).toHaveValue("Rua do Convidado Lembrado");
   await expect(page.getByLabel("Número (ou S/N)")).toHaveValue("808");
+  await expect(page.getByLabel("Complemento (opcional)")).toHaveValue("Fundos");
   await expect(page.getByLabel("Bairro")).toHaveValue(/\d+/);
   await expect(page.getByLabel("Seu nome")).toHaveValue("");
-  await semEstouroDeLargura(page);
-  // "Apagar o carrinho e o endereço deste aparelho" leva o endereço guardado junto.
+  await expect(usarUltimo(page)).toHaveCount(0);
+  // "Apagar o carrinho e o endereço deste aparelho" leva o endereço guardado junto (e o botão).
   await page.getByRole("button", { name: "Apagar o carrinho e o endereço deste aparelho" }).click();
   expect(await page.evaluate((k) => localStorage.getItem(k), ENDERECO_DO_APARELHO)).toBeNull();
-
-  // Endereço de uma geração antiga (gravado junto com a saída de uma conta em outra aba): não preenche nada.
-  await page.evaluate((k) => localStorage.setItem(k, JSON.stringify({ bairroId: 1, rua: "Rua de Antes da Saida", numero: "1", complemento: "", referencia: "", cep: "", em: new Date().toISOString(), g: "99" })), ENDERECO_DO_APARELHO);
+  await expect(usarUltimo(page)).toHaveCount(0);
   await page.reload();
   await produto(page, "Refrigerante lata").getByRole("button", { name: "Adicionar Refrigerante lata" }).click();
   await verOPedido(page);
+  await expect(page.getByLabel("Bairro")).toBeVisible();
+  await expect(usarUltimo(page)).toHaveCount(0);
+
+  // 30 dias: com 29 dias o botão aparece; com 31, o endereço venceu (nem botão).
+  await enderecoComIdade(page, "Rua Com Vinte E Nove Dias", 29);
+  await page.reload();
+  await verOPedido(page);
+  await expect(usarUltimo(page)).toBeVisible();
+  await enderecoComIdade(page, "Rua Com Trinta E Um Dias", 31);
+  await page.reload();
+  await verOPedido(page);
+  await expect(page.getByLabel("Bairro")).toBeVisible();
+  await expect(usarUltimo(page)).toHaveCount(0);
+  await expect(page.getByLabel("Rua")).toHaveValue("");
+
+  // Endereço de uma geração antiga (gravado junto com a saída de uma conta em outra aba): nem botão.
+  await enderecoComIdade(page, "Rua de Antes da Saida", 0, "99");
+  await page.reload();
+  await verOPedido(page);
+  await expect(page.getByLabel("Bairro")).toBeVisible();
+  await expect(usarUltimo(page)).toHaveCount(0);
   await expect(page.getByLabel("Rua")).toHaveValue("");
 
   // De novo um endereço do convidado; uma conta entra neste aparelho e sai: o endereço sai junto (a geração sobe).
-  await page.evaluate((k) => localStorage.setItem(k, JSON.stringify({ bairroId: 1, rua: "Rua Que Sai Com A Conta", numero: "2", complemento: "", referencia: "", cep: "", em: new Date().toISOString(), g: localStorage.getItem("emotion-loja-geracao-v1") ?? "0" })), ENDERECO_DO_APARELHO);
+  await enderecoComIdade(page, "Rua Que Sai Com A Conta", 0);
   await criarConta(page, `tela.endereco.${Date.now()}@exemplo.com`);
-  // Logada, a conta paga uma entrega: o endereço fica na CONTA (servidor), não no aparelho.
+  // Logada, a conta não vê o botão do convidado; paga uma entrega: o endereço fica na CONTA (servidor), não no aparelho.
   await page.goto(URL_LOJA + "/cardapio");
   await produto(page, "Refrigerante lata").getByRole("button", { name: "Adicionar Refrigerante lata" }).click();
   await verOPedido(page);
+  await expect(page.getByTestId("quem-pede")).toContainText("pela sua conta");
+  await expect(usarUltimo(page)).toHaveCount(0);
   await page.getByLabel("Bairro").selectOption({ label: "Centro (exemplo) (R$ 5,00)" });
   await page.getByLabel("Rua").fill("Rua Da Conta No Servidor");
   await page.getByLabel("Número (ou S/N)").fill("909");
@@ -314,6 +362,7 @@ test("celular: o último endereço do convidado fica no aparelho, preenche o pr�
   await page.goto(URL_LOJA + "/cardapio");
   await produto(page, "Refrigerante lata").getByRole("button", { name: "Adicionar Refrigerante lata" }).click();
   await verOPedido(page);
+  // A conta (logada, no aparelho dela) continua com o endereço preenchido pelo servidor.
   await expect(page.getByLabel("Rua")).toHaveValue("Rua Da Conta No Servidor");
   await page.goto(URL_LOJA + "/entrar");
   await page.getByRole("button", { name: "Sair deste aparelho" }).click();
@@ -323,6 +372,7 @@ test("celular: o último endereço do convidado fica no aparelho, preenche o pr�
   await produto(page, "Refrigerante lata").getByRole("button", { name: "Adicionar Refrigerante lata" }).click();
   await verOPedido(page);
   await expect(page.getByLabel("Rua")).toHaveValue("");
+  await expect(usarUltimo(page)).toHaveCount(0);
 });
 
 test("celular, claro: 'Pedir de novo' em Meu pedido (convidado): os mesmos itens, o preço de agora avisado, o que acabou fica de fora", async ({ page }) => {

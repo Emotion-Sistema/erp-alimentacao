@@ -1,8 +1,16 @@
 # Estado atual do projeto
 
-Atualizado em: 17/12/2026
+Atualizado em: 18/12/2026
 
 ## Em que pé estamos
+- **18/12/2026: PR 358 (E28 parte 2), ajustes da revisão (APROVADO COM AJUSTES) feitos na `feat/e28-aplicativo`**, com a
+  main (PR 359) juntada por merge. (1) "Pedir de novo" pelo link: no pedido da conta, a observação do item só volta para o
+  cookie da conta dona (a regra do endereço do PR 359); sem sessão ou com outra conta, os itens voltam sem ela; convidado e
+  rota da conta, com ela. (2) **H5 e H6 da 0070 respondidas** ("Ok, usar o botão"): o endereço do convidado não preenche
+  sozinho (celular emprestado); o botão "Usar o último endereço (bairro Y)" mostra só o bairro, a rua aparece depois do
+  toque; fica 30 dias (era 90). (3) H9 conferida: o pedido online só é cancelado inteiro, num registro à parte
+  (`pedido_item_cancelamento`), sem `removido_em`; o item volta inteiro; teste novo. (4) `conferida_em` sem resposta do
+  provedor: só anotado (`para-voce-fazer.md`, itens técnicos; 0070, Consequências). Sem migração. Não juntado.
 - **18/12/2026: E28 PARTE 2 (aplicativo instalável da loja) PRONTA NA BRANCH `feat/e28-aplicativo`** (decisão **0070**, **sem
   migração**, papel `erp_loja` sem mudança; PR ainda não aberto). Manifesto completo (id, atalhos Cardápio e Meu pedido, os
   3 ícones da marca que já existiam, tela cheia `standalone`; no iPhone, as marcas de tela cheia). Sem internet: o aviso
