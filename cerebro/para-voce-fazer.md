@@ -6,10 +6,11 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 
 - [x] (19/12) Hipóteses H1 a H10 da decisão 0071 (avisos no celular): respondidas em 19/12, "de resto tudo ok", com a H8
   mudada ("Treino deve simular tudo": o treino passa a ter os avisos no celular, com chaves só dele).
-- [ ] 👉 (19/12) Responder à H11 da decisão 0071 (nova): "ok" ou o que quer mudar. Se o servidor de push recusar a chave
-  do nosso servidor, a inscrição só é encerrada na segunda recusa seguida, 15 min depois; se a recusa vier em mais da
-  metade das inscrições ao mesmo tempo, nenhuma é encerrada e os sócios recebem o alerta "Avisos no celular recusados"
-  (no máximo a cada 6 h).
+- [ ] 👉 (19/12) Responder à H11 da decisão 0071 (nova): "ok" ou o que quer mudar. Se o Google (ou Apple, Mozilla,
+  Microsoft) recusar a chave do nosso servidor para o celular de um cliente, o sistema tenta de novo 15 min depois. Na
+  segunda recusa, só desliga os avisos desse celular se outro aviso tiver saído normalmente nos últimos 30 min (prova de
+  que a nossa chave funciona). Sem essa prova, não desliga nenhum e avisa os sócios, o gerente geral e o administrador
+  com o alerta "Avisos no celular recusados" (no máximo a cada 6 h).
 - [ ] 👉 (19/12) Depois de juntar a E28 parte 3, testar na homologação com o celular Android: (1) fazer um pedido, na
   página do pedido tocar "Avisar no celular" e permitir; (2) pagar com "Simular pagamento (teste)" e fechar a página:
   chega "Pedido de (seu nome): pagamento confirmado"; (3) na gestão, tocar no tablet da cozinha Em preparo, depois Pronto

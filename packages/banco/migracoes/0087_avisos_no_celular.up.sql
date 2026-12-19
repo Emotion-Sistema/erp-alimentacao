@@ -18,7 +18,8 @@
 --      endereço é gravado aqui: o texto é montado na hora do envio, do que o link do pedido já mostra.
 --
 -- RC-01: nada aqui mexe em pedido, estoque, ticket, pagamento ou entrega. Os avisos só LEEM a etapa (a mesma conta da
--- página do link, decisão 0068) e só gravam nestas três tabelas.
+-- página do link, decisão 0068) e só gravam nestas três tabelas (e, quando a chave do servidor é recusada sem a prova de
+-- que funciona, o alerta da operação na tabela aviso, que já existe).
 --
 -- Gatilhos (todos com o caminho de busca fixo, como a 0083 pede para o que a loja alcança; nenhum SECURITY DEFINER):
 --   - a inscrição nasce coerente com o pedido: pedido de convidado sem sessão; pedido de conta só com uma sessão ATIVA
@@ -78,12 +79,17 @@ CREATE TABLE loja_aviso_envio (
   proxima_em   timestamptz NOT NULL DEFAULT clock_timestamp(),
   -- O código HTTP da última resposta do servidor de push (0: não respondeu). Nada do corpo da resposta.
   resposta     smallint CHECK (resposta BETWEEN 0 AND 999),
+  -- Quando chegou essa resposta. A recusa da chave (401/403) só encerra a inscrição se OUTRA inscrição recebeu um aviso
+  -- (2xx) DEPOIS da recusa anterior deste aviso (revisão do PR 363, rodada 3, item 1; decisão 0071).
+  resposta_em  timestamptz,
   terminado_em timestamptz,
   CONSTRAINT loja_aviso_envio_fim CHECK ((situacao = 'pendente') = (terminado_em IS NULL))
 );
 -- Um aviso por etapa e por inscrição, sem contar os superados (ver o item 3 do cabeçalho).
 CREATE UNIQUE INDEX loja_aviso_envio_uma_vez ON loja_aviso_envio (inscricao_id, etapa) WHERE situacao <> 'superado';
 CREATE INDEX loja_aviso_envio_pendente ON loja_aviso_envio (proxima_em) WHERE situacao = 'pendente';
+-- O último aviso que saiu (a prova de que a chave deste servidor funciona, para a recusa da chave).
+CREATE INDEX loja_aviso_envio_enviado ON loja_aviso_envio (terminado_em) WHERE situacao = 'enviado';
 
 -- A inscrição nasce coerente com o pedido.
 CREATE FUNCTION loja_aviso_inscricao_confere() RETURNS trigger LANGUAGE plpgsql

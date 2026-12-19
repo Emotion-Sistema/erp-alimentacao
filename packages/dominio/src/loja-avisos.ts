@@ -10,10 +10,13 @@
  *   conta da página do link, decisão 0068) e cria UM aviso por etapa e por inscrição (chave única no banco): reinício,
  *   duas voltas juntas ou dois workers não repetem. Tenta de novo com espera crescente; o servidor de push que diz 404 ou
  *   410 (a inscrição não existe mais) encerra a inscrição; 401/403 (não aceita a chave deste servidor), só duas vezes
- *   seguidas com 15 min entre elas, e nunca quando é a maioria das inscrições (aí alerta a operação).
+ *   seguidas com 15 min entre elas e com a prova de que a chave funciona (outro aviso saiu depois); sem a prova, alerta a
+ *   operação.
  * - **Limpeza**: a inscrição terminada (o cliente parou, saiu da conta, o link venceu, o pedido terminou, o servidor
  *   recusou a inscrição ou a chave) perde o endereço e as chaves do aparelho; ficam só a hora e o motivo.
- * - **RC-01**: nada aqui mexe em pedido, estoque, ticket, pagamento ou entrega. Só as três tabelas dos avisos (migração 0087).
+ * - **RC-01**: nada aqui mexe em pedido, estoque, ticket, pagamento ou entrega. Só as três tabelas dos avisos (migração 0087)
+ *   e, quando a chave do servidor é recusada sem a prova de que funciona, o alerta da operação na tabela `aviso`
+ *   (`loja-avisos-envio.ts`).
  * - **As chaves do Web Push (VAPID)**: a privada é segredo do servidor (só o worker recebe); a pública vai ao navegador.
  *   Geradas no servidor pelo `atualizar.sh` (homologação), como as outras senhas; no desenvolvimento, pelo `pnpm dev`; nos
  *   testes, na hora. Nunca em Git, log, documento ou cérebro. Vão no kit de recuperação (`infra/backup/kit.sh`).

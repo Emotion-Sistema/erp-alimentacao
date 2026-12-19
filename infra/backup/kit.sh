@@ -22,14 +22,27 @@ linhas_do_kit() {
 # troca, no erp.env, cada uma pela do kit. As linhas "-----" do kit são puladas. O nome tem de ser EXATAMENTE um dos três
 # (revisão do PR 363, rodada 2, item 1: "ERP_CHAVE_SEGREDOS ERP_WEB_PUSH_CHAVE_PRIVADA=x" não passa). Qualquer outra
 # linha, valor com caractere estranho, o mesmo nome duas vezes ou o par do Web Push pela metade: recusa sem mexer em nada,
-# com o número da linha (nada do valor vai para a tela). A leitura é sem eco (read -s): no terminal, o que se cola não
-# aparece; para cada linha aceita, só o NOME vai para a tela. O arquivo novo é montado num temporário ao lado (mesma
+# com o número da linha (nada do valor vai para a tela). A leitura é sem eco: no terminal, o eco é desligado UMA vez para
+# o laço inteiro (stty -echo; rodada 3 da revisão, item 3: com só o "read -s", o eco voltava entre uma linha e a
+# seguinte) e o estado do terminal é guardado e devolvido no fim, também no Ctrl+C e no kill (trap só enquanto lê, e só
+# se a entrada for um terminal; depois voltam os traps de quem chamou). Para cada linha aceita, só o NOME vai para a tela. O arquivo novo é montado num temporário ao lado (mesma
 # pasta, permissão 600) que sai em qualquer saída antes da troca (erro, Ctrl+C, kill), e a troca é um "mv" (o erp.env
 # nunca fica pela metade). A confirmação lista só o que foi conferido no arquivo gravado.
 colar_kit() {
   local arq="$1" linha nome valor padrao n=0 v conhecido gravadas=""
   local -A novas=()
   [ -f "$arq" ] || { echo "falta o arquivo $arq" >&2; return 1; }
+  local erro="" tty_antes="" traps_antes=""
+  if [ -t 0 ] && tty_antes="$(stty -g 2>/dev/null)" && [ -n "$tty_antes" ]; then
+    traps_antes="$(trap -p EXIT INT TERM HUP)"
+    _KIT_TTY_ANTES="$tty_antes"
+    trap 'stty "$_KIT_TTY_ANTES" 2>/dev/null' EXIT
+    trap 'stty "$_KIT_TTY_ANTES" 2>/dev/null; exit 130' INT
+    trap 'stty "$_KIT_TTY_ANTES" 2>/dev/null; exit 143' TERM HUP
+    stty -echo
+  else
+    tty_antes=""
+  fi
   while IFS= read -rs linha || [ -n "$linha" ]; do
     n=$((n + 1))
     linha="${linha%$'\r'}"
@@ -42,16 +55,22 @@ colar_kit() {
       for v in $VARIAVEIS_DO_KIT; do [ "$nome" = "$v" ] && conhecido=1; done
     fi
     if [ "$conhecido" != 1 ] || ! [[ "$valor" =~ ^[A-Za-z0-9+/=_-]+$ ]]; then
-      echo "a linha $n não é uma linha do kit (só ${VARIAVEIS_DO_KIT// /, }, cada uma como NOME=valor). Nada foi trocado." >&2
-      return 1
+      erro="a linha $n não é uma linha do kit (só ${VARIAVEIS_DO_KIT// /, }, cada uma como NOME=valor). Nada foi trocado."
+      break
     fi
     if [ -n "${novas[$nome]:-}" ]; then
-      echo "a linha $n repete $nome. Nada foi trocado." >&2
-      return 1
+      erro="a linha $n repete $nome. Nada foi trocado."
+      break
     fi
     novas[$nome]="$valor"
     if [ -t 0 ]; then echo "  recebida: $nome" >&2; fi
   done
+  if [ -n "$tty_antes" ]; then
+    stty "$tty_antes" 2>/dev/null
+    trap - EXIT INT TERM HUP
+    eval "$traps_antes"
+  fi
+  [ -z "$erro" ] || { echo "$erro" >&2; return 1; }
   [ "${#novas[@]}" -gt 0 ] || { echo "nenhuma linha do kit colada. Nada foi trocado." >&2; return 1; }
   local privada=0 publica=0
   if [ -n "${novas[ERP_WEB_PUSH_CHAVE_PRIVADA]:-}" ]; then privada=1; fi

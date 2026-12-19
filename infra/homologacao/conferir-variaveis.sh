@@ -98,27 +98,65 @@ echo "ERP_CHAVE_SEGREDOS=b3V0cmE=" | PATH="$TEMP/chmod-mata:$PATH" colar_kit "$n
 [ "$(sha256sum "$novo")" = "$antes" ] || falta "colar_kit mexeu no erp.env sem conseguir trocar"
 sobras="$(find "$TEMP" -maxdepth 1 -name 'novo.env.*' | wc -l)"
 [ "$sobras" = 0 ] || falta "colar_kit deixou $sobras temporário(s) do erp.env para trás"
-# Item 2: no terminal, nada do que se cola aparece (read -s); só "recebida: NOME". Um terminal de mentira (pty).
-python3 - "$PWD/infra/backup/kit.sh" "$novo" "$(linhas_do_kit "$original")" "$privada_do_kit" <<'PY' || falta "colar_kit mostrou no terminal o que foi colado (ou não leu do terminal)"
-import os, pty, sys, time
+# Item 2 (e rodada 3, itens 2 e 3): no terminal, nada do que se cola aparece; o eco fica desligado no laço INTEIRO
+# (também entre uma linha e a seguinte) e volta no fim; só "recebida: NOME". Um terminal de mentira (pty), sem espera fixa:
+# cada passo espera, com prazo, o estado do terminal (termios) ou a resposta na tela.
+python3 - "$PWD/infra/backup/kit.sh" "$novo" "$(linhas_do_kit "$original")" "$privada_do_kit" <<'PY' || falta "colar_kit: no terminal, o eco não ficou desligado o tempo todo, o que foi colado apareceu, ou o terminal não voltou ao normal"
+import os, pty, re, select, sys, termios, threading, time
 kit, arq, linhas, segredo = sys.argv[1:5]
 pid, fd = pty.fork()
 if pid == 0:
-    os.execvp("bash", ["bash", "-c", '. "$0"; colar_kit "$1"', kit, arq])
-time.sleep(0.5)
-os.write(fd, (linhas + "\n\n").encode())
+    os.execvp("bash", ["bash", "-c", '. "$0"; colar_kit "$1"; echo "codigo=$?"; stty -a', kit, arq])
 saida = b""
-while True:
-    try:
-        b = os.read(fd, 4096)
-    except OSError:
+def ler(ate):
+    global saida
+    r, _, _ = select.select([fd], [], [], max(0, ate - time.time()))
+    if r:
+        try:
+            saida += os.read(fd, 4096)
+        except OSError:
+            return False
+    return True
+def esperar(condicao, prazo=10):
+    ate = time.time() + prazo
+    while time.time() < ate:
+        if condicao():
+            return True
+        if not ler(min(ate, time.time() + 0.05)):
+            return condicao()
+    return condicao()
+sem_eco = lambda: not (termios.tcgetattr(fd)[3] & termios.ECHO)
+ok = esperar(sem_eco)
+# Enquanto as linhas são lidas, alguém olha o terminal sem parar: o eco não pode voltar nem por um instante (entre uma
+# linha e a seguinte é onde o "read -s" sozinho o religava).
+vigiando, eco_voltou = True, []
+def vigiar():
+    while vigiando:
+        if not sem_eco():
+            eco_voltou.append(1)
+            return
+vigia = threading.Thread(target=vigiar)
+vigia.start()
+for linha in linhas.split("\n"):
+    os.write(fd, (linha + "\n").encode())
+    nome = linha.split("=", 1)[0]
+    ok = ok and esperar(lambda: f"recebida: {nome}".encode() in saida)
+time.sleep(0.2)
+vigiando = False
+vigia.join()
+ok = ok and not eco_voltou
+os.write(fd, b"\n")
+esperar(lambda: b"codigo=" in saida and re.search(rb"\n.*speed", saida.split(b"codigo=")[-1]) is not None)
+while ler(time.time() + 1):
+    if not select.select([fd], [], [], 0.2)[0]:
         break
-    if not b:
-        break
-    saida += b
-_, codigo = os.waitpid(pid, 0)
+try:
+    os.waitpid(pid, 0)
+except ChildProcessError:
+    pass
 texto = saida.decode(errors="replace")
-ok = codigo == 0 and segredo not in texto and "recebida: ERP_WEB_PUSH_CHAVE_PRIVADA" in texto and "kit colado" in texto
+depois = texto.split("codigo=")[-1]
+ok = ok and segredo not in texto and "kit colado" in texto and depois.startswith("0") and re.search(r"(?<![-\w])echo(?![\w])", depois) is not None
 sys.exit(0 if ok else 1)
 PY
 

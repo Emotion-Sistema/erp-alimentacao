@@ -2,7 +2,7 @@
 
 - Data: 19/12/2026
 - Status: **aceita** (19/12/2026: o responsável aprovou H1 a H10, "de resto tudo ok", com UMA mudança, a **H8**: "Treino
-  deve simular tudo", o treino passa a ter os avisos no celular). A **H11** (nova, da rodada 2 da revisão do PR 363) espera
+  deve simular tudo", o treino passa a ter os avisos no celular). A **H11** (nova, das rodadas 2 e 3 da revisão do PR 363) espera
   o "ok". Branch `feat/e28-avisos`. **Migração 0087** (três tabelas
   novas; nada muda nas que existem). **Biblioteca nova: `web-push` 4.0.0** (justificativa abaixo).
 - Assunto da sessão: E28 parte 3, os avisos por notificação (o responsável pediu "faça todas as partes do E28"). RC-08
@@ -97,17 +97,26 @@ O que já existia (lido antes de construir):
    - **404 ou 410** do servidor de push (o navegador desinstalou, o cliente bloqueou): a inscrição termina
      ("servidor_recusou");
    - **401 ou 403** (o servidor de push não aceita a CHAVE deste servidor: o par foi trocado, ex.: servidor restaurado sem o
-     kit; revisão do PR 363, item 3, e rodada 2, item 4). Uma resposta só não encerra nada: uma versão que assine errado ou
-     um relógio desandado encerraria todas as inscrições numa volta. Regra:
-     - o **primeiro** 401/403 de um aviso vira nova tentativa daqui a **15 min** (outra volta, com intervalo); a inscrição
-       só termina ("chave_recusada") se a resposta **seguinte** do mesmo aviso for 401/403 de novo. Outra resposta no
-       meio (ex.: 401, 503, 403) zera a conta;
-     - se, numa volta, **mais da metade das inscrições ativas** recebeu 401/403, **nenhuma** termina: o problema é do
-       servidor, não das inscrições. A volta que pegou o limite (50 avisos) não vê todas: aí conta mais da metade das
-       inscrições que ela tentou (com 200 ativas, 50 de 50 recusadas também é "em massa"). O log do worker marca erro e os sócios e o administrador recebem o alerta da operação
-       **"Avisos no celular recusados"** (no máximo a cada 6 h por pessoa; o texto diz para conferir o par
-       `ERP_WEB_PUSH_CHAVE_*` do kit de recuperação). Cada aviso segue tentando a cada 15 min até as 5 tentativas;
-     - com uma inscrição ativa só, um 401/403 dela já é "mais da metade": não termina e alerta (H11);
+     kit; revisão do PR 363, item 3, e rodadas 2 e 3). Uma resposta só não encerra nada: uma versão que assine errado, um
+     relógio desandado ou o servidor restaurado sem o kit encerrariam todas as inscrições. Regra (H11):
+     - o **primeiro** 401/403 de um aviso vira nova tentativa daqui a **15 min**. Outra resposta no meio (ex.: 401, 503,
+       403) zera a conta;
+     - a **segunda** recusa seguida só encerra a inscrição ("chave_recusada") com a **prova de que a chave deste servidor
+       funciona**: um aviso de OUTRA inscrição saiu (2xx) **depois da recusa anterior deste aviso e nos últimos 30 min**
+       (`JANELA_DA_PROVA_S`; a hora de cada resposta fica em `loja_aviso_envio.resposta_em`). 30 min é o dobro da espera
+       entre as recusas: mais curta, uma loja com pouco movimento quase nunca teria a prova; mais longa, um aviso que saiu
+       antes de uma troca de versão valeria de prova. "Depois da recusa anterior" fecha o caso do servidor restaurado
+       (os avisos que saíram no servidor antigo vêm no backup, mas são de antes) e o da versão nova que assina errado (os
+       de antes da troca não contam). Aviso da MESMA inscrição não é prova;
+     - **sem a prova**, nenhuma inscrição termina: o aviso segue tentando a cada 15 min (até as 5 tentativas), o log do
+       worker marca erro e os **sócios, o gerente geral e o administrador** (os cargos da operação, `CARGOS_DA_OPERACAO`)
+       recebem o alerta da operação **"Avisos no celular recusados"** (no máximo a cada 6 h por pessoa; o texto diz para
+       conferir o par `ERP_WEB_PUSH_CHAVE_*` do kit de recuperação);
+     - a rodada 2 decidia pela volta ("mais da metade das inscrições ativas na mesma volta"). A rodada 3 da revisão mostrou
+       que isso falha no dia a dia: cada volta vê 1 ou 2 recusas, e 4 inscrições recusadas uma por volta foram encerradas
+       sem alerta. A conta da volta saiu: a prova por janela de tempo cobre o caso em massa (sem nenhum aviso saindo, não
+       há prova) e o espalhado. Limite conhecido: a prova vale de qualquer servidor de push (um aviso que saiu pelo Google
+       prova a chave para uma inscrição da Apple);
      - no aparelho, ao abrir o link, a página compara a chave pública da inscrição do navegador com a do servidor E
        pergunta ao servidor se a inscrição de agora do navegador (o endereço dela) está ligada a ESTE pedido (rodada 2,
        item 7: a inscrição do navegador pode ter sido refeita com outro endereço, para outro pedido, ou terminada no
@@ -185,9 +194,11 @@ O que já existia (lido antes de construir):
       `{ "ligados": true|false }` (a inscrição com esse endereço está ativa para ESTE pedido?), comparando o resumo do
       endereço. Origin obrigatório; limite próprio (60/min por IP, 30/min por código), para abrir a página várias vezes
       não tirar o "Avisar no celular"; a mesma resposta 404 do link.
-12. **RC-01:** nenhum aviso gera baixa, ticket, pagamento, entrega ou escrita fora das três tabelas dos avisos. Teste: a
-    volta do worker roda num papel que lê tudo e só grava nessas três tabelas (qualquer outra escrita daria "permissão
-    negada"), e as contagens de tickets, baixas, movimentos de estoque, pagamentos, fins e retiradas não mudam.
+12. **RC-01:** nenhum aviso gera baixa, ticket, pagamento, entrega ou escrita fora das três tabelas dos avisos e, só
+    quando a chave é recusada sem a prova (item 4), do alerta da operação na tabela `aviso` (a central de alertas da
+    gestão). Teste: a volta do worker roda num papel que lê tudo e só grava nessas três tabelas (qualquer outra escrita
+    daria "permissão negada"; nessas voltas nenhuma chave é recusada), e as contagens de tickets, baixas, movimentos de
+    estoque, pagamentos, fins e retiradas não mudam.
 
 ## Hipóteses (H1 a H10 aprovadas em 19/12/2026, com a H8 revista; H11 espera o "ok")
 - **H1.** O cartão "Avisos no celular" fica na página do link do pedido (onde a pessoa já está depois de pagar), e aparece
@@ -210,9 +221,11 @@ O que já existia (lido antes de construir):
 - **H9.** Limites: 10 por minuto por link e 20 por IP para ligar ou parar.
 - **H10.** O aviso vale **1 hora** no servidor de push (celular desligado por mais tempo não recebe aviso velho; RFC 8030
   `TTL`); "pronto", "pronto para retirada" e "saiu para entrega" vão com urgência alta.
-- **H11.** 401/403: **15 min** entre a primeira e a segunda resposta antes de encerrar, e "em massa" é **mais da metade**
-  das inscrições ativas na mesma volta (com uma só ativa, ela sozinha já é a maioria: alerta, não encerra). O alerta é
-  "normal" (não urgente: o link do pedido continua atualizando) e repete no máximo a cada 6 h por pessoa.
+- **H11.** 401/403 (o servidor de push recusa a chave do nosso servidor): **15 min** entre a primeira e a segunda recusa;
+  a segunda só encerra a inscrição se **outro aviso saiu nos últimos 30 min, depois da primeira recusa** (prova de que a
+  nossa chave funciona). Sem essa prova, nenhuma inscrição é encerrada e recebem o alerta "Avisos no celular recusados"
+  os **sócios, o gerente geral e o administrador**. O alerta é "normal" (não urgente: o link do pedido continua
+  atualizando) e repete no máximo a cada 6 h por pessoa.
 
 ## Alternativas descartadas
 - **Eventos de etapa na outbox, gravados por quem toca** (tablet, Peguei, Entregue, pagamento): obrigaria a mexer em todas
@@ -259,13 +272,18 @@ O que já existia (lido antes de construir):
   nova tentativa não sai depois do "desfazer" e volta a avisar uma vez quando o pedido fica pronto de novo; o teto de 20
   tentativas (o do teto desiste, o de 19 sai, o resto da volta sai); a conferência da hora de enviar (cancelado não vale).
 - Rodada 2 da revisão do PR 363 (mesmo arquivo): 401 e 403 só encerram na segunda resposta seguida, 15 min depois (a
-  primeira deixa a inscrição ativa; 401, 503, 403 não encerra); em massa (2 de 3 inscrições), nenhuma encerra, o resultado
-  marca o erro e cada pessoa da operação recebe UM alerta, sem endereço nem chave, que não repete na volta seguinte; a
-  volta cheia (2 de 2 tentadas com 4 ativas) também é em massa; o
+  primeira deixa a inscrição ativa; 401, 503, 403 não encerra); o
   "desistiu" do teto não pega o aviso em envio por outro worker (pega depois do prazo); a trava da inscrição (o worker com
   a etapa velha espera o outro e não cria o aviso velho; só passa com a trava). Em `avisos-api.teste.ts`: o "conferir"
   (só `ligados`; outro endereço ou outro pedido, não; depois de parar, não; Origin; o 404 do link). Na tela: a inscrição
   refeita com outro endereço para outro pedido e a terminada no servidor não dizem "ligado".
+- Rodada 3 da revisão do PR 363 (mesmo arquivo): a segunda recusa encerra só com a prova (um aviso de outra inscrição que
+  saiu depois da primeira recusa); 4 inscrições recusadas uma por volta (o caso que o revisor reproduziu) terminam com
+  nenhuma encerrada e UM alerta por pessoa da operação, sem endereço nem chave, que não repete; prova de antes da
+  primeira recusa, de mais de 30 min, ou da mesma inscrição não vale. Em `avisos-api.teste.ts`: o limite do "conferir"
+  (30 por minuto por código, 60 por IP, separado do ligar e parar; o código fora da tabela de limites). No
+  `conferir-variaveis.sh`: o terminal de mentira espera o eco desligado (sem espera fixa), vigia que o eco não volta entre
+  as linhas e confere que o terminal volta ao normal no fim.
 - `apps/loja/testes/service-worker.teste.ts`: o aviso na bandeja (etiqueta, a etapa anterior sai, conteúdo estranho vira
   genérico) e o toque (abre o link guardado, "Meu pedido" sem a ligação, só caminho da loja, página aberta vem para a frente);
   o aviso da conta só com a ligação da conta na geração de agora, senão o genérico sem nome (o de convidado não muda).

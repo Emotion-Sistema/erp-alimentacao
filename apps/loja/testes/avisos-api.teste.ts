@@ -215,6 +215,34 @@ describe("avisos no celular pela API da loja (decisão 0071)", () => {
     expect(chaves.some((c) => c.includes(segredo) || c.includes(segredo.slice(0, 20)))).toBe(false);
   });
 
+  it("conferir: limite próprio por código (30 por minuto, de IPs diferentes) e por IP (60); o código nunca vai para a tabela dos limites (revisão do PR 363, rodada 3, item 4)", async () => {
+    const segredo = await pedido();
+    const a = aparelhoFalso().inscricao;
+    expect((await ligar(segredo, { corpo: a })).status).toBe(200);
+    const status: number[] = [];
+    await atrasDoProxy(async () => {
+      for (let i = 0; i < 31; i++) status.push((await conferir(segredo, { corpo: { endpoint: a.endpoint }, ip: ipNovo() })).status);
+    });
+    expect(status.slice(0, 30).every((x) => x === 200)).toBe(true);
+    expect(status[30]).toBe(429);
+    // O limite do conferir é dele: ligar e parar o mesmo pedido continuam valendo.
+    expect((await parar(segredo, { corpo: { endpoint: a.endpoint } })).status).toBe(200);
+    // Por IP: 60 por minuto (códigos no formato certo, de pedidos que não existem: contam do mesmo jeito).
+    const ip = ipNovo();
+    const porIp: number[] = [];
+    await atrasDoProxy(async () => {
+      for (let i = 0; i < 61; i++) {
+        const outro = randomUUID().replace(/-/g, "").padEnd(43, "A").slice(0, 43);
+        porIp.push((await conferir(outro, { corpo: { endpoint: a.endpoint }, ip })).status);
+      }
+    });
+    expect(porIp.slice(0, 60).every((x) => x === 404)).toBe(true);
+    expect(porIp[60]).toBe(429);
+    const chaves = (await sql<{ chave: string }>`SELECT chave FROM limite_publico WHERE chave LIKE 'loja:conferirAvisos:%'`.execute(db)).rows.map((r) => r.chave);
+    expect(chaves.length).toBeGreaterThan(0);
+    expect(chaves.some((c) => c.includes(segredo) || c.includes(segredo.slice(0, 20)))).toBe(false);
+  });
+
   it("pedido da conta: sem cookie ou com outra conta, recusado; com a conta dona, liga; 'Sair' para os avisos na hora", async () => {
     const dona = await entrarPelaApi();
     const outra = await entrarPelaApi();
