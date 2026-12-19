@@ -1,8 +1,9 @@
 import { sql, type Banco } from "@erp/banco";
 import { z } from "zod";
 import { auditar } from "./auditoria";
+import { criarAlerta } from "./avisos";
 import { ErroDeRegra } from "./erros";
-import { CARGOS, CARGOS_COM_SEGUNDO_FATOR, pode, podeAtribuir } from "./permissoes";
+import { CARGOS, CARGOS_COM_SEGUNDO_FATOR, NOME_DO_CARGO, pode, podeAtribuir, type Cargo } from "./permissoes";
 import { hashSenha, SENHA_MINIMO } from "./senha";
 import { ajustarAtivas, naOrdemDosTablets } from "./estacao";
 import { cpfDoCadastro, cpfsVigentes, decifrarCpf, donoDoCpf, gravarCpf, resumoDoCpf } from "./funcionario-cpf";
@@ -224,14 +225,122 @@ class RecusaNaTransacao extends Error {
     readonly alvoId: number | undefined,
     readonly motivo: string,
     readonly mensagem: string,
+    /** A recusa é de uma tentativa contra um sócio investidor (H1, H2, H5): os sócios investidores são avisados (H5). */
+    readonly avisoAosSocios: { cargo?: string } | null = null,
   ) {
     super(mensagem);
   }
 }
 
-/** Se a transação foi desfeita por uma `RecusaNaTransacao`, registra a recusa e responde 403; senão, segue o erro. */
+/**
+ * Se a transação foi desfeita por uma `RecusaNaTransacao`, registra a recusa e responde 403; senão, segue o erro. A
+ * tentativa recusada contra um sócio investidor também vai ao sino dos sócios investidores (H5), já fora da transação.
+ */
 async function registrarSeRecusa(db: Banco, quem: Ator, e: unknown): Promise<void> {
-  if (e instanceof RecusaNaTransacao) await recusar(db, quem, e.operacao, e.alvoId, e.motivo, e.mensagem);
+  if (!(e instanceof RecusaNaTransacao)) return;
+  try {
+    // Primeiro a auditoria (sempre); `recusar` termina lançando o 403.
+    await recusar(db, quem, e.operacao, e.alvoId, e.motivo, e.mensagem);
+  } catch (resposta) {
+    if (e.avisoAosSocios && e.alvoId !== undefined) await avisarSociosInvestidores(db, quem, { operacao: e.operacao, alvoId: e.alvoId, cargo: e.avisoAosSocios.cargo, recusada: true });
+    throw resposta;
+  }
+}
+
+// ---------------------------------------------------------------- H5: aviso e quarentena do sócio investidor
+
+/** Padrão da quarentena do sócio investidor (H5 da decisão 0011), em horas. */
+export const QUARENTENA_DO_SOCIO_PADRAO_HORAS = 24;
+
+/**
+ * Horas da quarentena do sócio investidor (H5 da decisão 0011): `ERP_QUARENTENA_SOCIO_HORAS`, configuração do SERVIDOR
+ * (não é uma tela do sistema: nem o programador a muda por dentro). Vazio, inválido, menor que 1 ou maior que 720 (30
+ * dias): o padrão de 24 h, o lado seguro.
+ */
+export function horasDaQuarentenaDoSocio(env: { ERP_QUARENTENA_SOCIO_HORAS?: string } = process.env as { ERP_QUARENTENA_SOCIO_HORAS?: string }): number {
+  const valor = env.ERP_QUARENTENA_SOCIO_HORAS?.trim();
+  if (!valor || !/^\d+$/.test(valor)) return QUARENTENA_DO_SOCIO_PADRAO_HORAS;
+  const n = Number(valor);
+  return n >= 1 && n <= 720 ? n : QUARENTENA_DO_SOCIO_PADRAO_HORAS;
+}
+
+/**
+ * O cargo de sócio investidor (`p`, uma linha de `usuario_perfil`) já passou da quarentena: foi dado há pelo menos
+ * `horas` horas, ou nasceu fora do sistema, sem autor (`criado_por` vazio: o primeiro acesso pelo terminal do servidor e os
+ * dados fictícios). Todo cargo dado pelo sistema (criar, dar cargo, readmitir) grava quem deu, então sempre passa pela
+ * quarentena. `now()` é a hora do começo da transação.
+ */
+const foraDaQuarentena = (horas: number) => sql<boolean>`(p.criado_por IS NULL OR p.criado_em <= now() - make_interval(hours => ${horas}::int))`;
+
+/** Quem age é sócio investidor fora da quarentena (algum cargo de sócio investidor vigente dele já passou dela). */
+async function socioForaDaQuarentena(trx: Banco, usuarioId: number, horas: number): Promise<boolean> {
+  const r = await sql<{ ok: boolean }>`
+    SELECT EXISTS (SELECT 1 FROM usuario_perfil p WHERE p.usuario_id = ${usuarioId} AND p.perfil_codigo = 'dono'
+      AND p.removido_em IS NULL AND ${foraDaQuarentena(horas)}) AS ok`.execute(trx);
+  return r.rows[0]!.ok;
+}
+
+/** Tipo do aviso dos sócios investidores (catálogo em `central-de-alertas-comum.ts`). */
+export const TIPO_DO_AVISO_DO_SOCIO = "usuarios.socio_investidor";
+
+const quandoDoAviso = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" });
+const nomeDoCargo = (c: string | null | undefined) => (c && c in NOME_DO_CARGO ? NOME_DO_CARGO[c as Cargo] : (c ?? "sem cargo"));
+
+/** O que aconteceu, no texto do aviso (feito; ou, recusado, o que tentou). */
+function oQueFoiFeito(operacao: string, alvo: string, cargo: string | undefined, recusada: boolean): string {
+  const c = cargo ? nomeDoCargo(cargo) : null;
+  const feito: Record<string, [string, string]> = {
+    criar: [`cadastrou ${alvo}${c ? ` com o cargo de ${c}` : ""}`, `tentou cadastrar ou trazer de volta ${alvo}`],
+    readmitir: [`readmitiu ${alvo}${c ? ` com o cargo de ${c}` : ""}`, `tentou readmitir ${alvo}`],
+    dar_cargo: [`deu o cargo de ${c} a ${alvo}`, `tentou dar o cargo de ${c} a ${alvo}`],
+    tirar_cargo: [`tirou o cargo de ${c} de ${alvo}`, `tentou tirar o cargo de ${c} de ${alvo}`],
+    desligar: [`desligou ${alvo}`, `tentou desligar ${alvo}`],
+  };
+  const [sim, nao] = feito[operacao] ?? [`mexeu em ${alvo}`, `tentou mexer em ${alvo}`];
+  return recusada ? `${nao}, e o sistema recusou` : sim;
+}
+
+/**
+ * Aviso imediato aos sócios investidores (H5 da decisão 0011): criar alguém como sócio investidor, dar esse cargo, dar ou
+ * tirar cargo de um sócio investidor, desligá-lo e readmitir quem é ou foi sócio investidor (e cada tentativa dessas
+ * recusada por H1, H2 ou a quarentena) avisa, no sino, TODOS os sócios investidores ativos, de qualquer unidade, e também a
+ * pessoa mexida (o sócio investidor desligado ou que perdeu o cargo), com quem fez, o quê e quando. Um aviso por pessoa,
+ * na primeira unidade em que ela tem o cargo de sócio investidor (a pessoa mexida: a primeira unidade em que tem cargo),
+ * para qualquer cargo com que ela entre, por 7 dias (os alertas da loja). Feito: na mesma transação da mudança (o aviso
+ * só existe se a mudança existe). Recusado: depois, pela conexão comum. Não há envio de e-mail no sistema (nenhum serviço
+ * contratado; o código do cliente usa só o simulador): o aviso é só o do sino.
+ */
+async function avisarSociosInvestidores(exec: Banco, quem: Ator, ev: { operacao: string; alvoId: number; cargo?: string; recusada?: boolean }): Promise<void> {
+  const alvo = await exec.selectFrom("usuario").select(["nome", "login", "matricula"]).where("id", "=", ev.alvoId).executeTakeFirst();
+  if (!alvo) return;
+  const destinos = (
+    await sql<{ usuario_id: number; unidade_id: number }>`
+      WITH socios AS (
+        SELECT p.usuario_id, min(p.unidade_id) AS unidade_id FROM usuario_perfil p JOIN usuario u ON u.id = p.usuario_id
+        WHERE u.ativo AND p.perfil_codigo = 'dono' AND p.removido_em IS NULL GROUP BY p.usuario_id)
+      SELECT usuario_id, unidade_id FROM socios
+      UNION ALL
+      SELECT p.usuario_id, min(p.unidade_id) FROM usuario_perfil p
+      WHERE p.usuario_id = ${ev.alvoId} AND p.removido_em IS NULL AND p.usuario_id NOT IN (SELECT usuario_id FROM socios)
+      GROUP BY p.usuario_id
+      ORDER BY usuario_id`.execute(exec)
+  ).rows;
+  const quando = new Date();
+  const nomeDoAlvo = `${alvo.nome} (matrícula ${formatarMatricula(alvo.matricula)})`;
+  const texto =
+    `Sócio investidor: ${quem.nome} (usuário ${quem.login}, cargo ${nomeDoCargo(quem.cargoAtivo)}) ${oQueFoiFeito(ev.operacao, nomeDoAlvo, ev.cargo, !!ev.recusada)} ` +
+    `em ${quandoDoAviso.format(quando)}. Se você não reconhece isso, fale com os outros sócios agora.`;
+  for (const d of destinos) {
+    await criarAlerta(exec, {
+      unidadeId: d.unidade_id,
+      paraUsuarioId: d.usuario_id,
+      paraCargos: CARGOS,
+      tipo: TIPO_DO_AVISO_DO_SOCIO,
+      prioridade: "urgente",
+      texto,
+      dados: { operacao: ev.operacao, alvoId: ev.alvoId, autorId: quem.usuarioId, cargoDoAutor: quem.cargoAtivo, cargo: ev.cargo ?? null, recusada: !!ev.recusada, quando: quando.toISOString() },
+    });
+  }
 }
 
 /**
@@ -245,10 +354,13 @@ async function registrarSeRecusa(db: Banco, quem: Ator, e: unknown): Promise<voi
 const TRAVA_DAS_MUDANCAS_DE_CARGO = "usuarios:mudancas_de_cargo";
 
 /**
- * Toma a trava das mudanças de cargo e confere, já com ela, que quem age ainda pode agir (hipótese H3): continua ativo
- * e continua com o cargo com que está agindo. A sessão foi conferida no começo do pedido, mas, entre a conferência e a
- * escrita, outra pessoa pode ter desligado quem age ou tirado o cargo dele. (A unidade não entra aqui: o alcance já exige
- * que a pessoa mexida seja da unidade de quem age.)
+ * Toma a trava das mudanças de cargo e confere, já com ela, que quem age ainda pode agir (hipótese H3): continua ativo,
+ * continua com o cargo com que está agindo e a sessão dele ainda vale (não foi encerrada nem venceu; o segundo fator
+ * confirmado nunca volta a "pendente" numa sessão aberta: zerá-lo encerra as sessões, e é isso que se confere). A sessão foi conferida no começo do pedido, mas, entre a conferência e a
+ * escrita, outra pessoa pode ter desligado quem age, tirado o cargo dele ou zerado o segundo fator dele (o que encerra as
+ * sessões). (A unidade não entra aqui: o alcance já exige que a pessoa mexida seja da unidade de quem age.) Sem sessão:
+ * a estação da cozinha nunca muda cargo (recusa); só quem chama o domínio direto, sem a API (testes e scripts do
+ * servidor), não tem sessão nem estação.
  */
 async function travarMudancaDeCargo(trx: Banco, quem: Ator, operacao: string, alvoId: number | undefined): Promise<void> {
   await sql`SELECT pg_advisory_xact_lock(hashtext(${TRAVA_DAS_MUDANCAS_DE_CARGO}))`.execute(trx);
@@ -257,28 +369,60 @@ async function travarMudancaDeCargo(trx: Banco, quem: Ator, operacao: string, al
   const aindaTem = cargos.some((c) => c.cargo === quem.cargoAtivo);
   if (!eu?.ativo || !aindaTem)
     throw new RecusaNaTransacao(operacao, alvoId, "quem_age_saiu", "Seu acesso mudou agora há pouco (você foi desligado ou perdeu este cargo). Nada foi feito.");
+  if (quem.sessaoId) {
+    const s = await sql<{ ok: boolean }>`
+      SELECT EXISTS (SELECT 1 FROM sessao WHERE id = ${quem.sessaoId} AND usuario_id = ${quem.usuarioId} AND revogada_em IS NULL
+        AND expira_em > clock_timestamp()) AS ok`.execute(trx);
+    if (!s.rows[0]!.ok) throw new RecusaNaTransacao(operacao, alvoId, "sessao_encerrada", "Sua sessão foi encerrada agora há pouco. Entre de novo. Nada foi feito.");
+  } else if (quem.estacaoId !== null) {
+    throw new RecusaNaTransacao(operacao, alvoId, "sem_sessao", "A estação da cozinha não muda cargos. Entre com seu usuário. Nada foi feito.");
+  }
 }
 
 /**
- * As duas travas do sócio investidor (decisão 0011, seção 2, hipóteses H1 e H2), conferidas DENTRO da transação, já com
- * a trava das mudanças de cargo e a pessoa travada:
- * - H1, o último: ninguém desliga nem tira o cargo de sócio investidor do ÚLTIMO sócio investidor ativo da empresa (de
- *   qualquer unidade), nem o programador. A empresa nunca fica sem quem dá todos os cargos.
- * - H2, quem mexe nele: só outro sócio investidor (agindo como sócio investidor) desliga, tira cargo ou readmite quem é
- *   ou foi sócio investidor. O programador continua dando o cargo de sócio investidor a outra pessoa e mexendo no sócio
- *   gerente; mas não tira do ar o sócio investidor (nem fica com a conta dele readmitindo-o com usuário e senha seus).
+ * As travas do sócio investidor (decisão 0011, seção 2, hipóteses H1, H2 e H5), conferidas DENTRO da transação, já com a
+ * trava das mudanças de cargo e a pessoa travada. Só valem quando a mudança mexe em quem é (ou, na volta, foi) sócio
+ * investidor (`ehOuFoi`):
+ * - H5, a quarentena: o sócio investidor que recebeu o cargo há menos de `horasDaQuarentenaDoSocio()` horas (24 h) ainda
+ *   não é "outro sócio investidor": não desliga, não dá nem tira cargo e não readmite outro sócio investidor, e não conta
+ *   para H1. Assim uma conta de sócio investidor criada agora (por exemplo, pelo programador) espera 24 h antes de mexer
+ *   no sócio investidor de verdade, que já foi avisado no sino quando ela nasceu.
+ * - H1, o último: ninguém desliga nem tira o cargo de sócio investidor do ÚLTIMO sócio investidor ativo e fora da
+ *   quarentena da empresa (de qualquer unidade), nem o programador. A empresa nunca fica sem quem dá todos os cargos.
+ * - H2, quem mexe nele: só outro sócio investidor (agindo como sócio investidor, fora da quarentena) desliga, dá ou tira
+ *   cargo ou readmite quem é ou foi sócio investidor. O programador continua dando o cargo de sócio investidor a outra
+ *   pessoa e mexendo no sócio gerente; mas não tira do ar o sócio investidor (nem fica com a conta dele readmitindo-o com
+ *   usuário e senha seus), nem muda os cargos dele (o cargo de contador, por exemplo, tiraria o desconto dele).
  * `tiraSocio`: a mudança tira a pessoa da conta dos sócios investidores ativos (desligar quem é, ou tirar o cargo dele).
+ * Cada recusa daqui também vai ao sino dos sócios investidores (`avisoAosSocios`). `cargo`: o cargo dado ou tirado.
  */
-async function conferirSocioInvestidor(trx: Banco, quem: Ator, operacao: string, alvoId: number, ehOuFoi: boolean, tiraSocio: boolean): Promise<void> {
+async function conferirSocioInvestidor(trx: Banco, quem: Ator, operacao: string, alvoId: number, ehOuFoi: boolean, tiraSocio: boolean, cargo?: string): Promise<void> {
+  if (!ehOuFoi && !tiraSocio) return;
+  const horas = horasDaQuarentenaDoSocio();
+  const aviso = { cargo };
+  if (quem.cargoAtivo === "dono" && !(await socioForaDaQuarentena(trx, quem.usuarioId, horas)))
+    throw new RecusaNaTransacao(
+      operacao,
+      alvoId,
+      "socio_investidor_em_quarentena",
+      `Você recebeu o cargo de sócio investidor há menos de ${horas} horas. Até completar ${horas} horas, você não desliga, não dá nem tira cargo e não readmite outro sócio investidor.`,
+      aviso,
+    );
   if (tiraSocio) {
     const outros = await sql<{ n: number }>`
       SELECT count(DISTINCT u.id)::int AS n FROM usuario u JOIN usuario_perfil p ON p.usuario_id = u.id
-      WHERE u.ativo AND p.perfil_codigo = 'dono' AND p.removido_em IS NULL AND u.id <> ${alvoId}`.execute(trx);
+      WHERE u.ativo AND p.perfil_codigo = 'dono' AND p.removido_em IS NULL AND u.id <> ${alvoId} AND ${foraDaQuarentena(horas)}`.execute(trx);
     if (outros.rows[0]!.n === 0)
-      throw new RecusaNaTransacao(operacao, alvoId, "ultimo_socio_investidor", "Esta pessoa é o único sócio investidor ativo da empresa. Ninguém desliga nem tira o cargo dele.");
+      throw new RecusaNaTransacao(
+        operacao,
+        alvoId,
+        "ultimo_socio_investidor",
+        `Esta pessoa é o único sócio investidor ativo da empresa (quem recebeu o cargo há menos de ${horas} horas ainda não conta). Ninguém desliga nem tira o cargo dele.`,
+        aviso,
+      );
   }
-  if (ehOuFoi && quem.cargoAtivo !== "dono")
-    throw new RecusaNaTransacao(operacao, alvoId, "socio_investidor", "Só outro sócio investidor desliga, tira cargo ou readmite quem é ou foi sócio investidor.");
+  if (quem.cargoAtivo !== "dono")
+    throw new RecusaNaTransacao(operacao, alvoId, "socio_investidor", "Só outro sócio investidor desliga, dá ou tira cargo ou readmite quem é ou foi sócio investidor.", aviso);
 }
 
 /** A pessoa já teve o cargo de sócio investidor alguma vez (vigente ou no histórico). */
@@ -334,6 +478,8 @@ export async function criarUsuario(db: Banco, ator: Ator | null, dados: unknown)
         detalhes: { operacao: "criar", login: d.login, cargo: d.cargo, matricula: u.matricula, cpf: "informado" },
         ip: quem.ip,
       });
+      // H5 (decisão 0011): nasceu um sócio investidor; todos os sócios investidores sabem na hora.
+      if (d.cargo === "dono") await avisarSociosInvestidores(trx, quem, { operacao: "criar", alvoId: u.id, cargo: d.cargo });
       return {
         ...u,
         cargos: [d.cargo],
@@ -386,8 +532,13 @@ async function readmitir(
   if (semAlcance(quem, alvo.login, antigos)) throw new CpfDeQuemNaoAlcanca(d.readmitir ? "readmitir" : "criar");
   if (alvo.ativo) throw new ErroDeRegra("conflito", `Este CPF já é de ${alvo.nome} (matrícula ${matricula}), que está ativo(a). Cada pessoa tem um CPF só.`);
   // H2 (decisão 0011): quem é ou foi sócio investidor só volta pelas mãos de outro sócio investidor. Antes do aviso com o
-  // nome, para nem o aviso nem a volta passarem (a volta troca o usuário e a senha e zera o segundo fator).
-  await conferirSocioInvestidor(trx, quem, d.readmitir ? "readmitir" : "criar", usuarioId, await foiSocioInvestidor(trx, usuarioId), false);
+  // nome, para nem o aviso nem a volta passarem (a volta troca o usuário e a senha e zera o segundo fator). Quem nem dá o
+  // cargo de sócio investidor (o sócio gerente, o administrador, o gerente) recebe a resposta genérica do CPF (decisão
+  // 0063, sem nome), como para quem não alcança: a recusa específica diria que a pessoa foi sócia. A específica fica para
+  // quem já poderia saber (quem dá o cargo: o programador e o sócio investidor em quarentena).
+  const foi = await foiSocioInvestidor(trx, usuarioId);
+  if (foi && !podeAtribuir(quem.cargoAtivo, ["dono"])) throw new CpfDeQuemNaoAlcanca(d.readmitir ? "readmitir" : "criar");
+  await conferirSocioInvestidor(trx, quem, d.readmitir ? "readmitir" : "criar", usuarioId, foi, false, d.cargo);
   const desligadoEm = alvo.desligado_em ? dataDoDesligamento.format(alvo.desligado_em) : null;
   if (!d.readmitir) {
     // Hipótese H11 (decisão 0063): antes de confirmar, a gestão vê como a chave "Desconto de funcionário" fica na volta
@@ -443,6 +594,8 @@ async function readmitir(
     },
     ip: quem.ip,
   });
+  // H5 (decisão 0011): voltou quem foi sócio investidor, ou alguém voltou como sócio investidor.
+  if (foi || d.cargo === "dono") await avisarSociosInvestidores(trx, quem, { operacao: "readmitir", alvoId: usuarioId, cargo: d.cargo });
   const cifrado = (await cpfsVigentes(trx, [usuarioId])).get(usuarioId);
   // A chave do desconto (decisão 0062; H11 da 0063, respondida em 17/12/2026): dar o cargo não mexe nela. Quem já tinha
   // chave volta com ela como estava (a gerência muda, se quiser); quem não tinha (desligado antes da 0080) ganha o padrão
@@ -513,9 +666,15 @@ export async function darCargo(db: Banco, ator: Ator | null, usuarioId: number, 
       // A chave do desconto antes da pessoa (decisão 0062, item 4): dar o cargo de contador tira o desconto (migração
       // 0084), então espera o "Pagar" e o caixa que já conferiram a chave.
       await travarChaveDoDesconto(trx, usuarioId);
-      await travarEConferir(trx, quem, usuarioId, alvo.cargosAlvo, cargo);
+      const atuais = await travarEConferir(trx, quem, usuarioId, alvo.cargosAlvo, cargo);
+      // H2 (decisão 0011): dar cargo a quem é sócio investidor só outro sócio investidor (o programador daria, por
+      // exemplo, o cargo de contador, que tira o desconto dele). Dar o cargo de sócio investidor a quem não é, o
+      // programador continua dando.
+      const ehSocio = atuais.includes("dono");
+      await conferirSocioInvestidor(trx, quem, "dar_cargo", usuarioId, ehSocio, false, cargo);
       await trx.insertInto("usuario_perfil").values({ usuario_id: usuarioId, perfil_codigo: cargo, unidade_id: unidadeId, criado_por: quem.usuarioId }).execute();
       await auditar(trx, { usuarioId: quem.usuarioId, acao: "usuarios.gerenciar", resultado: "permitido", alvoTipo: "usuario", alvoId: usuarioId, detalhes: { operacao: "dar_cargo", cargo }, ip: quem.ip });
+      if (ehSocio || cargo === "dono") await avisarSociosInvestidores(trx, quem, { operacao: "dar_cargo", alvoId: usuarioId, cargo });
     });
   } catch (e) {
     await registrarSeRecusa(db, quem, e);
@@ -544,7 +703,8 @@ export async function tirarCargo(db: Banco, ator: Ator | null, usuarioId: number
     async (trx) => {
       const atuais = await travarEConferir(trx, quem, usuarioId, alvo.cargosAlvo, cargo);
       if (atuais.length <= 1) throw new ErroDeRegra("conflito", "Este é o único cargo da pessoa. Para tirar o acesso, desligue o usuário.");
-      await conferirSocioInvestidor(trx, quem, "tirar_cargo", usuarioId, atuais.includes("dono"), cargo === "dono");
+      const ehSocio = atuais.includes("dono");
+      await conferirSocioInvestidor(trx, quem, "tirar_cargo", usuarioId, ehSocio, cargo === "dono", cargo);
       const agora = new Date();
       await trx
         .updateTable("usuario_perfil")
@@ -564,6 +724,7 @@ export async function tirarCargo(db: Banco, ator: Ator | null, usuarioId: number
         .execute();
       await ajustarAtivas(trx, saidas.map((x) => x.estacao_id));
       await auditar(trx, { usuarioId: quem.usuarioId, acao: "usuarios.gerenciar", resultado: "permitido", alvoTipo: "usuario", alvoId: usuarioId, detalhes: { operacao: "tirar_cargo", cargo }, ip: quem.ip });
+      if (ehSocio) await avisarSociosInvestidores(trx, quem, { operacao: "tirar_cargo", alvoId: usuarioId, cargo });
     },
     [],
     { primeiro: (trx) => travarMudancaDeCargo(trx, quem, "tirar_cargo", usuarioId), antesDaPessoa: (trx) => travarChaveDoDesconto(trx, usuarioId) },
@@ -602,6 +763,7 @@ export async function desligarUsuario(db: Banco, ator: Ator | null, usuarioId: n
         .execute();
       await ajustarAtivas(trx, saidas.map((x) => x.estacao_id));
       await auditar(trx, { usuarioId: quem.usuarioId, acao: "usuarios.gerenciar", resultado: "permitido", alvoTipo: "usuario", alvoId: usuarioId, detalhes: { operacao: "desligar" }, ip: quem.ip });
+      if (ehSocio) await avisarSociosInvestidores(trx, quem, { operacao: "desligar", alvoId: usuarioId });
     },
     [],
     { primeiro: (trx) => travarMudancaDeCargo(trx, quem, "desligar", usuarioId), antesDaPessoa: (trx) => travarChaveDoDesconto(trx, usuarioId) },
