@@ -32,7 +32,8 @@ não tem acesso ao financeiro: vê só a movimentação do próprio dia.
   Regras completas (centavo exato, divisão de item entre clientes, aceite pelo celular, parte paga
   não muda): `RC-20-comanda-compartilhada-pela-mesa.md`, seção 5b (responsável, 19/11/2026).
 - Taxa de serviço opcional, mostrada separada (pendência 45).
-- **Só o caixa marca Pago.**
+- **Só o caixa (ou o Programador) marca Pago.** (ou o Programador: decisão do responsável de 19/12/2026, "Programador pode fazer tudo!!!"; decisão 0011) Quem abre um caixa é o operador
+  dele: fecha às cegas e não confere o próprio fechamento, como qualquer operador.
 - **Maquininha avulsa (situação atual, um caixa):** a baixa é manual. O operador passa o
   cartão na maquininha, e no sistema escolhe a forma (débito, crédito, vale), a bandeira,
   digita o número do comprovante e marca Pago. O sistema não tem como saber se o cartão
@@ -79,7 +80,7 @@ desconto nos produtos da loja.** O sistema já nasce com essa regra (E17).
   a comparação é pelo pedido inteiro (não item a item); resgate de prêmio do Clube (S12) não é
   desconto, é prêmio, e pode ser usado junto.
 - **Conta do funcionário:** em vez de pagar na hora, o caixa escolhe a forma "Conta do
-  funcionário" (só o caixa marca, como todo Pago; o funcionário confirma com o código dele). O
+  funcionário" (só o caixa ou o Programador marca, como todo Pago; o funcionário confirma com o código dele). O
   pedido fica pago para a loja e o valor vai para o saldo devedor daquele funcionário, com extrato
   (data, itens, desconto, valor). O funcionário vê o próprio extrato no aplicativo dele. A conta é
   quitada no caixa (dinheiro, Pix, cartão), por inteiro ou em partes, ou na data combinada.

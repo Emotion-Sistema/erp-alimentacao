@@ -74,8 +74,10 @@ monorepositório com `apps/`, `packages/`, `infra/`, `docs/` e `cerebro/`.
 - Pedido pago online só vai para a cozinha depois da confirmação autenticada do provedor
   de pagamento, nunca pelo retorno da tela do cliente.
 - Estados separados: pedido, produção, pagamento, entrega e documento fiscal.
-- Atendente marca Entregue; **só o caixa marca Pago** (ou o provedor, no pagamento
-  online). Pedido só é concluído com as duas coisas.
+- Atendente marca Entregue; **só o caixa (ou o Programador) marca Pago** (ou o provedor, no
+  pagamento online). O Programador entrou por decisão do responsável de 19/12/2026 ("Programador
+  pode fazer tudo!!!"; decisão 0011): quem abre um caixa é o operador dele. Pedido só é concluído
+  com as duas coisas.
 - Tudo é registrado com autor e horário; nada é apagado (RC-17).
 - Permissões por cargo (RC-12): caixa e gerente (não sócio) não acessam o financeiro; sócios (investidor e gerente) acessam tudo (decisão 0041).
 - Histórico imutável: ajuste e cancelamento geram movimentos compensatórios.

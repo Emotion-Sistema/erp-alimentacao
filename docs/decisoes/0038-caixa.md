@@ -5,7 +5,7 @@
 - Assunto da sessão: E17, caixa (RC-13; RC-20 §5b; desconto de funcionário RC-13 §3a)
 
 ## Contexto
-O caixa recebe tudo da loja. Regras inegociáveis: só o caixa marca Pago; dinheiro em centavos inteiros;
+O caixa recebe tudo da loja. Regras inegociáveis: só o caixa marca Pago (desde 19/12/2026, também o Programador: decisão do responsável, 0011); dinheiro em centavos inteiros;
 nada se apaga (RC-17); pedido só é concluído com Entregue e Pago. Hoje a casa usa maquininha avulsa
 (baixa manual) e o Pix integrado é a E19; o fechamento completo (comparação, maquininha, aprovação,
 relatório) é a E18.

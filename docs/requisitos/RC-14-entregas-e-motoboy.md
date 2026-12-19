@@ -52,5 +52,5 @@ horário). O pedido do iFood é lançado manualmente até a integração (evolu�
 2. Código de confirmação errado não conclui a entrega; com o código certo, o cliente e o
    caixa veem "Entregue" na hora.
 3. Toque em "Entregue" sem sinal é enviado ao reconectar, uma única vez.
-4. Prestação de contas bate com os pedidos de pagamento na entrega; só o caixa marca Pago.
+4. Prestação de contas bate com os pedidos de pagamento na entrega; só o caixa (ou o Programador, decisão do responsável de 19/12/2026) marca Pago.
 5. Entrega não realizada volta para a fila do caixa com o motivo.

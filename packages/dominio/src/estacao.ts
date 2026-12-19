@@ -94,8 +94,8 @@ export async function definirCodigo(db: Banco, ator: Ator | null, usuarioId: num
   }
   // O código de OUTRA pessoa: quem define passa a saber o código dela e o antigo deixa de valer (ela não entra no tablet
   // até receber o novo; quem definiu entra no tablet como ela). De quem é sócio investidor, segue a H2 da decisão 0011
-  // (3ª rodada da revisão do PR 357): só outro sócio investidor, fora da quarentena; dentro da trava única (H4, com H3),
-  // com a pessoa travada e os cargos relidos, e o aviso urgente aos sócios investidores.
+  // (3ª rodada da revisão do PR 357): só outro sócio investidor, fora da quarentena, ou o programador (19/12/2026); dentro
+  // da trava única (H4, com H3), com a pessoa travada e os cargos relidos, e o aviso urgente aos sócios investidores.
   try {
     await db.transaction().execute(async (trx) => {
       await travarMudancaDeCargo(trx, quem, "definir_codigo", usuarioId);

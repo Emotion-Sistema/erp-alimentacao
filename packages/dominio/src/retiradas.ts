@@ -11,7 +11,7 @@
  *   nasce outro (a vez seguinte).
  * - Uma retirada por rodada e parte, e cada "subiu", "Peguei" e "Entregue" uma vez só (chaves únicas
  *   no banco): toque duplo, dois tablets e o worker repetido não avisam em dobro (critério 6).
- * - "Entregue" encerra o atendimento, não a conta: só o caixa marca Pago (E17).
+ * - "Entregue" encerra o atendimento, não a conta: só o caixa (ou o programador, 19/12/2026) marca Pago (E17).
  * - Nada aqui mexe no estoque nem cria ticket (RC-01).
  */
 import { z } from "zod";

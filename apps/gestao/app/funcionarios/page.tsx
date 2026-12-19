@@ -29,6 +29,7 @@ export default async function PaginaFuncionarios({ searchParams }: { searchParam
           podeGerenciar={pode(ator.cargoAtivo, "usuarios.gerenciar")}
           podeDesbloquear={pode(ator.cargoAtivo, "codigos.desbloquear")}
           podeMudarDesconto={pode(ator.cargoAtivo, "funcionarios.desconto")}
+          podeDefinirSenha={pode(ator.cargoAtivo, "usuarios.nova_senha")}
           verUltimoAcesso={pode(ator.cargoAtivo, "auditoria.ver")}
           tabela={tabelaDeCargos()}
         />

@@ -188,7 +188,7 @@ export async function travarPedido(trx: Banco, quem: { unidadeId: number; usuari
   return { ...p, fechado: false };
 }
 
-/** A conta do pedido está paga (só o caixa marca; o estorno reabre)? Chamar com o pedido travado. */
+/** A conta do pedido está paga (só o caixa ou o programador marca; o estorno reabre)? Chamar com o pedido travado. */
 export async function contaQuitada(trx: Banco, pedidoId: number): Promise<boolean> {
   const r = await sql<{ tipo: string }>`SELECT tipo FROM pedido_conta_evento WHERE pedido_id = ${pedidoId} ORDER BY id DESC LIMIT 1`.execute(trx);
   return r.rows[0]?.tipo === "quitada";

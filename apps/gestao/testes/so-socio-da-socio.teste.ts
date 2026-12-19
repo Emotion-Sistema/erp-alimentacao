@@ -18,8 +18,9 @@
  *   auditoria); o programador não mexe nos próprios cargos nem se desliga; não zera o próprio segundo fator; o
  *   administrador não define o código nem vê o CPF de um programador (403); dois programadores mexem um no outro;
  * - as travas de segurança (decisão 0011, seção 2, H1 a H4, a confirmar): ninguém desliga nem tira o cargo do ÚLTIMO
- *   sócio investidor ativo, nem o programador; só outro sócio investidor desliga, tira cargo ou readmite quem é (ou, na
- *   volta, foi) sócio investidor; quem foi desligado ou perdeu o cargo no meio do pedido não age (dois programadores, ou
+ *   sócio investidor ativo, nem o programador; só outro sócio investidor (fora da quarentena) ou o programador (fora da H2
+ *   desde 19/12/2026: "Programador mexe em tudo!") desliga, tira cargo ou readmite quem é (ou, na volta, foi) sócio
+ *   investidor; as recusas desde então são provocadas pela conta em quarentena (`contaEmQuarentena`); quem foi desligado ou perdeu o cargo no meio do pedido não age (dois programadores, ou
  *   dois sócios investidores, que se desligam ao mesmo tempo: só um sai). Cada recusa é 403, nada muda e fica na auditoria.
  * - H5 e a 2ª rodada da revisão: a conta "fantoche" (aviso imediato no sino de todos os sócios investidores e quarentena
  *   de 24 h, configurável), a sessão encerrada no meio do pedido, a resposta genérica na volta de quem foi sócio, H2 no
@@ -380,11 +381,10 @@ describe("cargo Programador (responsável, 18/12/2026; decisão 0011)", () => {
     expect(await cargosDe(caixa)).toEqual(["caixa", "gerente_geral", "programador"]);
     for (const cargo of ["gerente_geral", "programador"]) expect((await tirar(prog.cookie, caixa, cargo)).status, `tira ${cargo}`).toBe(200);
     expect(await cargosDe(caixa)).toEqual(["caixa"]);
-    // O cargo de sócio investidor ele DÁ; tirar, só outro sócio investidor (H2 da decisão 0011).
+    // O cargo de sócio investidor ele dá e tira (fora da H2 desde 19/12/2026: "Programador mexe em tudo!").
     expect((await dar(prog.cookie, caixa, "dono")).status).toBe(200);
-    expect((await tirar(prog.cookie, caixa, "dono")).status).toBe(403);
     expect(await cargosDe(caixa)).toEqual(["caixa", "dono"]);
-    expect((await tirar(dono.cookie, caixa, "dono")).status).toBe(200);
+    expect((await tirar(prog.cookie, caixa, "dono")).status).toBe(200);
     expect(await cargosDe(caixa)).toEqual(["caixa"]);
 
     // Um sócio gerente que também atende: o programador tira o outro cargo e o desliga.
@@ -401,8 +401,8 @@ describe("cargo Programador (responsável, 18/12/2026; decisão 0011)", () => {
     expect(volta.resp.status).toBe(201);
     expect(await cargosDe(exSocio)).toEqual(["gerente_geral"]);
 
-    // Só o "tirar o cargo de sócio investidor" foi recusado.
-    expect(await recusasDesde(desde, prog.id)).toEqual([{ alvoId: String(caixa), operacao: "tirar_cargo", motivo: "socio_investidor" }]);
+    // Nada foi recusado.
+    expect(await recusasDesde(desde, prog.id)).toEqual([]);
   });
 
   it("o programador zera o segundo fator, define o código e vê o CPF de um sócio gerente (ele alcança quem tem cargo de sócio)", async () => {
@@ -491,6 +491,15 @@ const SENHA_DO_CADASTRO = "uma-senha-longa-socio";
 async function cargoDeSocioHa(id: number, horas: number) {
   await sql`UPDATE usuario_perfil SET criado_em = now() - make_interval(hours => ${horas}::int) WHERE usuario_id = ${id} AND perfil_codigo = 'dono' AND removido_em IS NULL`.execute(db);
 }
+/**
+ * Uma conta de sócio investidor AINDA na quarentena de 24 h (H5 da decisão 0011), já com a sessão aberta: criada pelo
+ * sócio investidor da semente (todo cargo dado pelo sistema começa a quarentena). Desde 19/12/2026 o programador está fora
+ * da H2 e passa; é esta conta que os testes usam para provocar as recusas (e os avisos de recusa agrupados).
+ */
+async function contaEmQuarentena(): Promise<{ cookie: string; id: number }> {
+  const f = await pessoaCom("dono");
+  return entrarComo(f.login, SENHA_DO_CADASTRO);
+}
 
 describe("cargo Programador: o que faltava testar (revisão do PR 357)", () => {
   it("o programador não zera o próprio segundo fator: 403, nada muda, recusa na auditoria", async () => {
@@ -546,7 +555,7 @@ describe("cargo Programador: o que faltava testar (revisão do PR 357)", () => {
 });
 
 describe("travas de segurança do sócio investidor (decisão 0011, seção 2, H1 a H4)", () => {
-  it("H2: o programador não desliga, não tira cargo nem readmite quem é ou foi sócio investidor; o sócio investidor sim", async () => {
+  it("H2 (19/12/2026): o programador desliga, tira cargo e readmite quem é ou foi sócio investidor, sem quarentena e com aviso; a conta em quarentena não", async () => {
     const prog = await entrarComo("programador");
     // Um sócio investidor que também atende (o sócio investidor da semente continua ativo: não é o último).
     const x = await pessoaCom("atendente", "dono");
@@ -559,41 +568,53 @@ describe("travas de segurança do sócio investidor (decisão 0011, seção 2, H
     const loginDe = async (id: number) => (await db.selectFrom("usuario").select("login").where("id", "=", id).executeTakeFirstOrThrow()).login;
     const [loginY, loginZ] = [await loginDe(y.id), await loginDe(z.id)];
 
+    // A conta em quarentena (sócio investidor de menos de 24 h) continua recusada em tudo isso.
+    const f = await contaEmQuarentena();
+    const desdeF = await ultimoIdDaAuditoria();
+    expect((await desligar(f.cookie, x.id)).status).toBe(403);
+    expect((await tirar(f.cookie, x.id, "atendente")).status).toBe(403);
+    expect((await criar(f.cookie, "caixa", { cpf: y.cpf, readmitir: true })).resp.status).toBe(403);
+    expect(await recusasDesde(desdeF, f.id)).toEqual([
+      { alvoId: String(x.id), operacao: "desligar", motivo: "socio_investidor_em_quarentena" },
+      { alvoId: String(x.id), operacao: "tirar_cargo", motivo: "socio_investidor_em_quarentena" },
+      { alvoId: String(y.id), operacao: "readmitir", motivo: "socio_investidor_em_quarentena" },
+    ]);
+    expect([await ativo(x.id), await ativo(y.id), await loginDe(y.id)]).toEqual([true, false, loginY]);
+
+    // O programador faz tudo, sem quarentena, e cada mudança avisa os sócios investidores e a pessoa mexida.
     const desde = await ultimoIdDaAuditoria();
-    expect((await desligar(prog.cookie, x.id)).status).toBe(403);
-    expect((await tirar(prog.cookie, x.id, "dono")).status).toBe(403);
-    expect((await tirar(prog.cookie, x.id, "atendente")).status).toBe(403);
-    expect(await cargosDe(x.id)).toEqual(["atendente", "dono"]);
-    expect(await ativo(x.id)).toBe(true);
-    // A volta (e o aviso antes dela, que mostraria o nome): recusadas, com usuário e senha dele.
+    const desdeAviso = await ultimoIdDoAviso();
+    expect((await tirar(prog.cookie, x.id, "atendente")).status).toBe(200);
+    expect(await cargosDe(x.id)).toEqual(["dono"]);
+    expect((await dar(prog.cookie, x.id, "atendente")).status).toBe(200);
+    expect((await tirar(prog.cookie, x.id, "dono")).status).toBe(200);
+    expect(await cargosDe(x.id)).toEqual(["atendente"]);
+    expect((await dar(prog.cookie, x.id, "dono")).status).toBe(200);
+    expect((await desligar(prog.cookie, x.id)).status).toBe(200);
+    expect(await ativo(x.id)).toBe(false);
+    // A volta (o aviso "já trabalhou aqui" e a readmissão) de quem é ou foi sócio investidor.
     for (const ex of [y, z]) {
       const aviso = await criar(prog.cookie, "caixa", { cpf: ex.cpf });
-      expect(aviso.resp.status).toBe(403);
+      expect(aviso.resp.status).toBe(409);
+      expect(((await aviso.resp.json()) as { mensagem: string }).mensagem).toContain("Esta pessoa já trabalhou aqui");
       const volta = await criar(prog.cookie, "caixa", { cpf: ex.cpf, readmitir: true });
-      expect(volta.resp.status).toBe(403);
-      expect(await ativo(ex.id)).toBe(false);
+      expect(volta.resp.status).toBe(201);
+      expect(await ativo(ex.id)).toBe(true);
+      expect(await cargosDe(ex.id)).toEqual(["caixa"]);
     }
-    expect([await loginDe(y.id), await loginDe(z.id)]).toEqual([loginY, loginZ]);
-    expect(await recusasDesde(desde, prog.id)).toEqual([
-      { alvoId: String(x.id), operacao: "desligar", motivo: "socio_investidor" },
-      { alvoId: String(x.id), operacao: "tirar_cargo", motivo: "socio_investidor" },
-      { alvoId: String(x.id), operacao: "tirar_cargo", motivo: "socio_investidor" },
-      { alvoId: String(y.id), operacao: "criar", motivo: "socio_investidor" },
-      { alvoId: String(y.id), operacao: "readmitir", motivo: "socio_investidor" },
-      { alvoId: String(z.id), operacao: "criar", motivo: "socio_investidor" },
-      { alvoId: String(z.id), operacao: "readmitir", motivo: "socio_investidor" },
+    expect([await loginDe(y.id), await loginDe(z.id)]).not.toEqual([loginY, loginZ]);
+    expect(await recusasDesde(desde, prog.id)).toEqual([]);
+    // Cada mudança feita tem o seu aviso, sem agrupar, para o sócio investidor da semente e para quem foi mexido.
+    expect(resumo(await avisosDoSocioDesde(desdeAviso, dono.id))).toEqual([
+      ["tirar_cargo", false, prog.id, x.id],
+      ["dar_cargo", false, prog.id, x.id],
+      ["tirar_cargo", false, prog.id, x.id],
+      ["dar_cargo", false, prog.id, x.id],
+      ["desligar", false, prog.id, x.id],
+      ["readmitir", false, prog.id, y.id],
+      ["readmitir", false, prog.id, z.id],
     ]);
-
-    // O programador continua mexendo no sócio gerente e dando o cargo de sócio investidor (o teste acima).
-    const ss = await pessoaCom("atendente", "gerente_geral");
-    expect((await desligar(prog.cookie, ss.id)).status).toBe(200);
-
-    // Outro sócio investidor faz tudo isso.
-    expect((await tirar(dono.cookie, x.id, "atendente")).status).toBe(200);
-    expect((await desligar(dono.cookie, x.id)).status).toBe(200);
-    const volta = await criar(dono.cookie, "caixa", { cpf: z.cpf, readmitir: true });
-    expect(volta.resp.status).toBe(201);
-    expect(await cargosDe(z.id)).toEqual(["caixa"]);
+    expect(resumo(await avisosDoSocioDesde(desdeAviso, z.id))).toEqual([["readmitir", false, prog.id, z.id]]);
   });
 
   it("H1: ninguém desliga nem tira o cargo do ÚLTIMO sócio investidor ativo da empresa, nem o programador", async () => {
@@ -954,7 +975,7 @@ describe("H5: aviso e quarentena do sócio investidor (decisão 0011, revisão d
     expect(await recusasDesde(desde, p.id)).toEqual([{ alvoId: String(caixa.id), operacao: "dar_cargo", motivo: "sessao_encerrada" }]);
   });
 
-  it("a volta de quem foi sócio investidor: para quem não dá esse cargo, a resposta genérica do CPF (decisão 0063), sem nome nem 'sócio'; o programador recebe a específica", async () => {
+  it("a volta de quem foi sócio investidor: para quem não dá esse cargo, a resposta genérica do CPF (decisão 0063), sem nome nem 'sócio'; a conta em quarentena recebe a específica; o programador readmite", async () => {
     // Deixou de ser sócio investidor e foi desligado como caixa: o sócio gerente, o administrador e o gerente alcançam o
     // caixa, mas não podem saber que ele foi sócio investidor.
     const z = await pessoaCom("caixa", "dono");
@@ -980,28 +1001,37 @@ describe("H5: aviso e quarentena do sócio investidor (decisão 0011, revisão d
       ]);
       expect(await ativo(z.id)).toBe(false);
     }
-    // O programador, que dá o cargo de sócio investidor, recebe a recusa específica (H2).
-    const prog = await entrarComo("programador");
-    const t = await criar(prog.cookie, "caixa", { cpf: z.cpf, readmitir: true });
+    // A conta de sócio investidor em quarentena, que dá o cargo de sócio investidor, recebe a recusa específica (H5).
+    const f = await contaEmQuarentena();
+    const t = await criar(f.cookie, "caixa", { cpf: z.cpf, readmitir: true });
     expect(t.resp.status).toBe(403);
-    expect(((await t.resp.json()) as { mensagem: string }).mensagem).toContain("Só outro sócio investidor");
+    expect(((await t.resp.json()) as { mensagem: string }).mensagem).toContain("há menos de 24 horas");
+    // O programador, fora da H2 desde 19/12/2026, readmite.
+    const prog = await entrarComo("programador");
+    expect((await criar(prog.cookie, "caixa", { cpf: z.cpf, readmitir: true })).resp.status).toBe(201);
+    expect(await ativo(z.id)).toBe(true);
   });
 
-  it("H2 no dar cargo: só outro sócio investidor dá cargo a quem é sócio investidor (o programador dá contador e é recusado; o sócio investidor dá)", async () => {
+  it("H2 no dar cargo (19/12/2026): o programador dá cargo a quem é sócio investidor, com aviso; a conta em quarentena não", async () => {
     const x = await pessoaCom("atendente", "dono");
+    const f = await contaEmQuarentena();
+    const desdeF = await ultimoIdDaAuditoria();
+    for (const cargo of ["contador", "gerente", "programador"]) expect((await dar(f.cookie, x.id, cargo)).status, cargo).toBe(403);
+    expect(await cargosDe(x.id)).toEqual(["atendente", "dono"]);
+    expect(await recusasDesde(desdeF, f.id)).toEqual(
+      ["contador", "gerente", "programador"].map(() => ({ alvoId: String(x.id), operacao: "dar_cargo", motivo: "socio_investidor_em_quarentena" })),
+    );
     const prog = await entrarComo("programador");
     const desde = await ultimoIdDaAuditoria();
-    for (const cargo of ["contador", "gerente", "programador"]) expect((await dar(prog.cookie, x.id, cargo)).status, cargo).toBe(403);
-    expect(await cargosDe(x.id)).toEqual(["atendente", "dono"]);
-    expect(await recusasDesde(desde, prog.id)).toEqual(
-      ["contador", "gerente", "programador"].map(() => ({ alvoId: String(x.id), operacao: "dar_cargo", motivo: "socio_investidor" })),
-    );
-    // O programador continua dando o cargo de sócio investidor a quem não é.
-    const c = await pessoaCom("caixa");
-    expect((await dar(prog.cookie, c.id, "dono")).status).toBe(200);
-    // Outro sócio investidor (fora da quarentena) dá.
-    expect((await dar(dono.cookie, x.id, "contador")).status).toBe(200);
-    expect(await cargosDe(x.id)).toEqual(["atendente", "contador", "dono"]);
+    const desdeAviso = await ultimoIdDoAviso();
+    for (const cargo of ["contador", "gerente", "programador"]) expect((await dar(prog.cookie, x.id, cargo)).status, cargo).toBe(200);
+    expect(await cargosDe(x.id)).toEqual(["atendente", "contador", "dono", "gerente", "programador"]);
+    expect(await recusasDesde(desde, prog.id)).toEqual([]);
+    expect(resumo(await avisosDoSocioDesde(desdeAviso, x.id))).toEqual(["contador", "gerente", "programador"].map(() => ["dar_cargo", false, prog.id, x.id]));
+    // Outro sócio investidor (fora da quarentena) também dá.
+    const c = await pessoaCom("caixa", "dono");
+    expect((await dar(dono.cookie, c.id, "contador")).status).toBe(200);
+    expect(await cargosDe(c.id)).toEqual(["caixa", "contador", "dono"]);
   });
 
   it("H1 conta o sócio investidor de outra unidade (fora da quarentena e ativo)", async () => {
@@ -1011,13 +1041,10 @@ describe("H5: aviso e quarentena do sócio investidor (decisão 0011, revisão d
     const filial = (await db.insertInto("unidade").values({ empresa_id: empresa.empresa_id, nome: `Filial sócio ${s}` }).returning("id").executeTakeFirstOrThrow()).id;
     const w = (await db.insertInto("usuario").values({ nome: `Sócio da filial ${s}`, login: `filial.${s}`, senha_hash: "x" }).returning("id").executeTakeFirstOrThrow()).id;
     await db.insertInto("usuario_perfil").values({ usuario_id: w, perfil_codigo: "dono", unidade_id: filial, criado_por: dono.id }).execute();
-    await cargoDeSocioHa(w, 24 * 10);
     const prog = await entrarComo("programador");
     await comSoEstesSocios([x.id, w], async () => {
       const desde = await ultimoIdDaAuditoria();
-      // Com w (outra unidade) fora da quarentena, x não é o último: o programador é recusado por H2, não por H1.
-      expect((await desligar(prog.cookie, x.id)).status).toBe(403);
-      // w em quarentena: x passa a ser o último.
+      // w em quarentena: x é o último (o programador é recusado por H1, que vale também para ele).
       await cargoDeSocioHa(w, 1);
       expect((await desligar(prog.cookie, x.id)).status).toBe(403);
       // w desligado: também.
@@ -1025,8 +1052,11 @@ describe("H5: aviso e quarentena do sócio investidor (decisão 0011, revisão d
       await db.updateTable("usuario").set({ ativo: false, desligado_em: new Date() }).where("id", "=", w).execute();
       expect((await desligar(prog.cookie, x.id)).status).toBe(403);
       expect(await ativo(x.id)).toBe(true);
+      // w (outra unidade) ativo e fora da quarentena: x não é o último, e o programador (fora da H2) desliga.
+      await db.updateTable("usuario").set({ ativo: true, desligado_em: null }).where("id", "=", w).execute();
+      expect((await desligar(prog.cookie, x.id)).status).toBe(200);
+      expect(await ativo(x.id)).toBe(false);
       expect(await recusasDesde(desde, prog.id)).toEqual([
-        { alvoId: String(x.id), operacao: "desligar", motivo: "socio_investidor" },
         { alvoId: String(x.id), operacao: "desligar", motivo: "ultimo_socio_investidor" },
         { alvoId: String(x.id), operacao: "desligar", motivo: "ultimo_socio_investidor" },
       ]);
@@ -1051,42 +1081,48 @@ async function noSino(cookie: string) {
 }
 const sessaoVale = async (cookie: string) => (await r.verAvisos(req("/api/avisos", "GET", cookie))).status === 200;
 
-describe("3ª rodada: zerar o segundo fator e trocar o código de quem é sócio investidor seguem a H2 (decisão 0011)", () => {
-  it("P1: o programador não zera o segundo fator do sócio investidor (nem repetindo): 403, o segredo e as sessões ficam, recusa na auditoria e aviso urgente; outro sócio investidor zera, e todos são avisados", async () => {
+describe("3ª rodada: zerar o segundo fator e trocar o código de quem é sócio investidor seguem a H2 (decisão 0011; o programador fora dela desde 19/12/2026)", () => {
+  it("P1: a conta em quarentena não zera o segundo fator do sócio investidor (nem repetindo): 403, o segredo e as sessões ficam, recusa na auditoria e aviso urgente; o programador zera (19/12/2026), e todos são avisados", async () => {
     const x = await pessoaCom("atendente", "dono");
     const outro = await pessoaCom("dono");
     const ex = await entrarComo(x.login, SENHA_DO_CADASTRO);
     const antes = await totpDe(x.id);
     expect(antes).not.toBeNull();
-    const prog = await entrarComo("programador");
+    const f = await contaEmQuarentena();
     const desde = await ultimoIdDaAuditoria();
     const desdeAviso = await ultimoIdDoAviso();
     for (let i = 0; i < 3; i++) {
-      const z = await zerarSegundoFator(prog.cookie, x.id);
+      const z = await zerarSegundoFator(f.cookie, x.id);
       expect(z.status).toBe(403);
-      expect(((await z.json()) as { mensagem: string }).mensagem).toContain("Só outro sócio investidor");
+      expect(((await z.json()) as { mensagem: string }).mensagem).toContain("há menos de 24 horas");
     }
     expect(await totpDe(x.id)).toBe(antes);
     expect(await sessaoVale(ex.cookie)).toBe(true);
-    expect(await auditoriaDesde(desde, prog.id, "segundo_fator.reiniciar")).toEqual(
-      [1, 2, 3].map(() => ({ alvoId: String(x.id), resultado: "recusado", operacao: "reiniciar_segundo_fator", motivo: "socio_investidor" })),
+    expect(await auditoriaDesde(desde, f.id, "segundo_fator.reiniciar")).toEqual(
+      [1, 2, 3].map(() => ({ alvoId: String(x.id), resultado: "recusado", operacao: "reiniciar_segundo_fator", motivo: "socio_investidor_em_quarentena" })),
     );
     // Um aviso urgente (as três tentativas juntas), ao sócio investidor mexido e a todos os outros.
     for (const p of [x.id, outro.id]) {
       const l = await avisosComRepeticoes(desdeAviso, p);
-      expect(l.map((a) => [a.resumo, a.repeticoes])).toEqual([[["reiniciar_segundo_fator", true, prog.id, x.id], 2]]);
+      expect(l.map((a) => [a.resumo, a.repeticoes])).toEqual([[["reiniciar_segundo_fator", true, f.id, x.id], 2]]);
     }
     const sino = await noSino(ex.cookie);
     expect(sino.find((t) => t.includes("tentou zerar o segundo fator"))).toMatch(/e o sistema recusou .* Até agora: tentou 3 vezes desde as \d{2}h\d{2}/);
 
-    // Outro sócio investidor (o da semente, fora da quarentena) zera: as sessões caem e todos sabem, sem agrupar.
-    expect((await zerarSegundoFator(dono.cookie, x.id)).status).toBe(200);
+    // O programador (fora da H2 e sem quarentena, 19/12/2026) zera: as sessões caem e todos sabem, sem agrupar.
+    const prog = await entrarComo("programador");
+    expect((await zerarSegundoFator(prog.cookie, x.id)).status).toBe(200);
     expect(await totpDe(x.id)).toBeNull();
     expect(await sessaoVale(ex.cookie)).toBe(false);
+    expect(await auditoriaDesde(desde, prog.id, "segundo_fator.reiniciar")).toEqual([{ alvoId: String(x.id), resultado: "permitido" }]);
+    // E outro sócio investidor (o da semente, fora da quarentena) também zera.
+    await db.updateTable("usuario").set({ totp_segredo: `segredo-de-teste-${s}-${x.id}` }).where("id", "=", x.id).execute();
+    expect((await zerarSegundoFator(dono.cookie, x.id)).status).toBe(200);
     for (const p of [x.id, outro.id]) {
       const l = await avisosComRepeticoes(desdeAviso, p);
       expect(l.map((a) => a.resumo)).toEqual([
-        ["reiniciar_segundo_fator", true, prog.id, x.id],
+        ["reiniciar_segundo_fator", true, f.id, x.id],
+        ["reiniciar_segundo_fator", false, prog.id, x.id],
         ["reiniciar_segundo_fator", false, dono.id, x.id],
       ]);
     }
@@ -1126,33 +1162,58 @@ describe("3ª rodada: zerar o segundo fator e trocar o código de quem é sócio
     ]);
   });
 
-  it("P6: o programador tenta zerar de novo enquanto o sócio investidor configura o segundo fator: 403, e o sócio termina de entrar", async () => {
+  it("P6: a conta em quarentena tenta zerar de novo enquanto o sócio investidor configura o segundo fator: 403, e o sócio termina de entrar", async () => {
     const x = await pessoaCom("dono");
     const e = await r.entrarNaSessao(req("/api/sessao", "POST", undefined, { login: x.login, senha: SENHA_DO_CADASTRO }));
     const cookie = (e.headers.get("set-cookie") ?? "").split(";")[0]!;
     expect(((await e.json()) as { segundoFator: string }).segundoFator).toBe("pendente");
     const { segredo } = (await (await r.novoSegundoFator(req("/api/segundo-fator", "POST", cookie, {}))).json()) as { segredo: string };
-    const prog = await entrarComo("programador");
-    expect((await zerarSegundoFator(prog.cookie, x.id)).status).toBe(403);
+    const f = await contaEmQuarentena();
+    expect((await zerarSegundoFator(f.cookie, x.id)).status).toBe(403);
     const ok = await r.confirmarSegundo(req("/api/sessao/segundo-fator", "POST", cookie, { codigo: TOTP.generate({ secret: new TOTP({ secret: segredo }).secret }) }));
     expect(ok.status).toBe(200);
     expect(await totpDe(x.id)).not.toBeNull();
     expect(await sessaoVale(cookie)).toBe(true);
   });
 
-  it("H4 no zerar: quem vira sócio investidor enquanto o zerar do programador espera a trava é conferido de novo (403, nada muda)", async () => {
-    const x = await pessoaCom("atendente");
+  it("celular perdido do ÚLTIMO sócio investidor (19/12/2026): o programador zera o segundo fator dele, com aviso; desligar e tirar o cargo continuam recusados (H1)", async () => {
+    const x = await pessoaCom("atendente", "dono");
     await db.updateTable("usuario").set({ totp_segredo: `segredo-de-teste-${s}-${x.id}` }).where("id", "=", x.id).execute();
     const prog = await entrarComo("programador");
+    await comSoEstesSocios([x.id], async () => {
+      const desde = await ultimoIdDaAuditoria();
+      const desdeAviso = await ultimoIdDoAviso();
+      expect((await zerarSegundoFator(prog.cookie, x.id)).status).toBe(200);
+      expect(await totpDe(x.id)).toBeNull();
+      expect((await desligar(prog.cookie, x.id)).status).toBe(403);
+      expect((await tirar(prog.cookie, x.id, "dono")).status).toBe(403);
+      expect(await ativo(x.id)).toBe(true);
+      expect(await cargosDe(x.id)).toEqual(["atendente", "dono"]);
+      expect(await recusasDesde(desde, prog.id)).toEqual([
+        { alvoId: String(x.id), operacao: "desligar", motivo: "ultimo_socio_investidor" },
+        { alvoId: String(x.id), operacao: "tirar_cargo", motivo: "ultimo_socio_investidor" },
+      ]);
+      expect((await avisosComRepeticoes(desdeAviso, x.id)).map((a) => a.resumo)).toEqual([
+        ["reiniciar_segundo_fator", false, prog.id, x.id],
+        ["desligar", true, prog.id, x.id],
+        ["tirar_cargo", true, prog.id, x.id],
+      ]);
+    });
+  });
+
+  it("H4 no zerar: quem vira sócio investidor enquanto o zerar da conta em quarentena espera a trava é conferido de novo (403, nada muda)", async () => {
+    const x = await pessoaCom("atendente");
+    await db.updateTable("usuario").set({ totp_segredo: `segredo-de-teste-${s}-${x.id}` }).where("id", "=", x.id).execute();
+    const f = await contaEmQuarentena();
     const desde = await ultimoIdDaAuditoria();
     const [rDar, rZerar] = await aoMesmoTempo(
       () => dar(dono.cookie, x.id, "dono"),
-      () => zerarSegundoFator(prog.cookie, x.id),
+      () => zerarSegundoFator(f.cookie, x.id),
     );
     expect([rDar!.status, rZerar!.status]).toEqual([200, 403]);
     expect(await totpDe(x.id)).toBe(`segredo-de-teste-${s}-${x.id}`);
-    expect(await auditoriaDesde(desde, prog.id, "segundo_fator.reiniciar")).toEqual([
-      { alvoId: String(x.id), resultado: "recusado", operacao: "reiniciar_segundo_fator", motivo: "socio_investidor" },
+    expect(await auditoriaDesde(desde, f.id, "segundo_fator.reiniciar")).toEqual([
+      { alvoId: String(x.id), resultado: "recusado", operacao: "reiniciar_segundo_fator", motivo: "socio_investidor_em_quarentena" },
     ]);
   });
 
@@ -1180,27 +1241,32 @@ describe("3ª rodada: zerar o segundo fator e trocar o código de quem é sócio
     expect(await recusasDesde(desde, p.id)).toEqual([{ alvoId: String(c2.id), operacao: "dar_cargo", motivo: "sessao_encerrada" }]);
   });
 
-  it("o código do tablet: o programador não troca o código de quem é sócio investidor (403, nada muda, aviso); outro sócio investidor troca, com aviso", async () => {
+  it("o código do tablet: a conta em quarentena não troca o código de quem é sócio investidor (403, nada muda, aviso); o programador (19/12/2026) e outro sócio investidor trocam, com aviso", async () => {
     // Um sócio investidor que também atende (o atendente usa código na tela da cafeteria).
     const x = await pessoaCom("atendente", "dono");
+    const f = await contaEmQuarentena();
     const prog = await entrarComo("programador");
     const desde = await ultimoIdDaAuditoria();
     const desdeAviso = await ultimoIdDoAviso();
-    expect((await definirCodigoDe(prog.cookie, x.id, "4827")).status).toBe(403);
+    expect((await definirCodigoDe(f.cookie, x.id, "4827")).status).toBe(403);
     expect((await codigoDe(x.id)).codigo_hash).toBeNull();
-    expect(await auditoriaDesde(desde, prog.id, "codigo.definir")).toEqual([
-      { alvoId: String(x.id), resultado: "recusado", operacao: "definir_codigo", motivo: "socio_investidor" },
+    expect(await auditoriaDesde(desde, f.id, "codigo.definir")).toEqual([
+      { alvoId: String(x.id), resultado: "recusado", operacao: "definir_codigo", motivo: "socio_investidor_em_quarentena" },
     ]);
-    expect((await definirCodigoDe(dono.cookie, x.id, "4827")).status).toBe(200);
-    expect((await codigoDe(x.id)).codigo_hash).not.toBeNull();
+    expect((await definirCodigoDe(prog.cookie, x.id, "4827")).status).toBe(200);
+    const doProgramador = (await codigoDe(x.id)).codigo_hash;
+    expect(doProgramador).not.toBeNull();
+    expect((await definirCodigoDe(dono.cookie, x.id, "5938")).status).toBe(200);
+    expect((await codigoDe(x.id)).codigo_hash).not.toBe(doProgramador);
     expect((await avisosComRepeticoes(desdeAviso, x.id)).map((a) => a.resumo)).toEqual([
-      ["definir_codigo", true, prog.id, x.id],
+      ["definir_codigo", true, f.id, x.id],
+      ["definir_codigo", false, prog.id, x.id],
       ["definir_codigo", false, dono.id, x.id],
     ]);
     const textos = (await avisosDoSocioDesde(desdeAviso, x.id)).map((a) => a.texto);
     expect(textos[0]).toContain("tentou trocar o código pessoal do tablet de ");
     expect(textos[1]).toContain("trocou o código pessoal do tablet de ");
-    for (const t of textos) expect(t).not.toContain("4827");
+    for (const t of textos) for (const c of ["4827", "5938"]) expect(t).not.toContain(c);
     // Quem não é sócio investidor continua como antes: o programador troca o código de um atendente, sem aviso.
     const a = await pessoaCom("atendente");
     const desdeAviso2 = await ultimoIdDoAviso();
@@ -1213,19 +1279,19 @@ describe("3ª rodada: avisos de recusa agrupados (no máximo um por autor e por 
   it("trinta recusas viram um aviso só, com 'tentou 30 vezes desde as ...'; outro tipo tem o seu; o aviso de cada mudança feita nunca é agrupado", async () => {
     const x = await pessoaCom("atendente", "dono");
     const outro = await pessoaCom("dono");
-    const prog = await entrarComo("programador");
+    const f = await contaEmQuarentena();
     const desdeAviso = await ultimoIdDoAviso();
-    for (let i = 0; i < 30; i++) expect((await desligar(prog.cookie, x.id)).status).toBe(403);
-    for (let i = 0; i < 3; i++) expect((await tirar(prog.cookie, x.id, "atendente")).status).toBe(403);
+    for (let i = 0; i < 30; i++) expect((await desligar(f.cookie, x.id)).status).toBe(403);
+    for (let i = 0; i < 3; i++) expect((await tirar(f.cookie, x.id, "atendente")).status).toBe(403);
     // Duas mudanças feitas do mesmo tipo, pelo mesmo autor, no meio das recusas: dois avisos.
     expect((await dar(dono.cookie, x.id, "caixa")).status).toBe(200);
     expect((await dar(dono.cookie, x.id, "gerente")).status).toBe(200);
-    expect((await desligar(prog.cookie, x.id)).status).toBe(403);
+    expect((await desligar(f.cookie, x.id)).status).toBe(403);
     for (const p of [x.id, outro.id]) {
       const l = await avisosComRepeticoes(desdeAviso, p);
       expect(l.map((a) => [a.resumo, a.repeticoes]), String(p)).toEqual([
-        [["desligar", true, prog.id, x.id], 30],
-        [["tirar_cargo", true, prog.id, x.id], 2],
+        [["desligar", true, f.id, x.id], 30],
+        [["tirar_cargo", true, f.id, x.id], 2],
         [["dar_cargo", false, dono.id, x.id], 0],
         [["dar_cargo", false, dono.id, x.id], 0],
       ]);
@@ -1245,8 +1311,8 @@ describe("3ª rodada: avisos de recusa agrupados (no máximo um por autor e por 
   it("passados 10 minutos, a próxima recusa abre outro aviso; outro autor tem o seu; dez recusas ao mesmo tempo viram um aviso e nove repetições; contra outra pessoa, outro aviso", async () => {
     const x = await pessoaCom("atendente", "dono");
     const y = await pessoaCom("atendente", "dono");
-    const p2 = await pessoaCom("programador");
-    const e2 = await entrarComo(p2.login, SENHA_DO_CADASTRO);
+    const e2 = await contaEmQuarentena();
+    const p2 = e2;
     const desdeAviso = await ultimoIdDoAviso();
     // Um aviso de recusa de p2 a x de 11 minutos atrás (direto no banco: o aviso é só de inserção).
     const velho = (
@@ -1274,8 +1340,8 @@ describe("3ª rodada: avisos de recusa agrupados (no máximo um por autor e por 
     expect((await noSino(ex.cookie)).find((t) => t.includes("Até agora:"))).toMatch(/Até agora: tentou 2 vezes desde as \d{2}h\d{2} \(a última às \d{2}h\d{2}\)\.$/);
 
     // Outro autor: o aviso dele.
-    const p3 = await pessoaCom("programador");
-    const e3 = await entrarComo(p3.login, SENHA_DO_CADASTRO);
+    const e3 = await contaEmQuarentena();
+    const p3 = e3;
     const desdeAviso3 = await ultimoIdDoAviso();
     const respostas = await Promise.all(Array.from({ length: 10 }, () => desligar(e3.cookie, x.id)));
     expect(respostas.map((q) => q.status)).toEqual(Array(10).fill(403));
@@ -1286,8 +1352,8 @@ describe("3ª rodada: avisos de recusa agrupados (no máximo um por autor e por 
 describe("3ª rodada: avisos de recusa ao mesmo tempo", () => {
   it("duas recusas que chegam juntas ao aviso esperam a trava do agrupamento e viram um aviso e uma repetição", async () => {
     const x = await pessoaCom("atendente", "dono");
-    const p4 = await pessoaCom("programador");
-    const e4 = await entrarComo(p4.login, SENHA_DO_CADASTRO);
+    const e4 = await contaEmQuarentena();
+    const p4 = e4;
     const desdeAviso = await ultimoIdDoAviso();
     const chave = `aviso_do_socio:recusa:${p4.id}:desligar`;
     const respostas = await db.connection().execute(async (c) => {
@@ -1320,9 +1386,9 @@ describe("3ª rodada: o aviso chega em todas as unidades em que a pessoa tem car
     const x = await pessoaCom("dono");
     await db.insertInto("usuario_perfil").values({ usuario_id: x.id, perfil_codigo: "gerente", unidade_id: filial, criado_por: dono.id }).execute();
     const z = await pessoaCom("atendente", "dono");
-    const prog = await entrarComo("programador");
+    const f = await contaEmQuarentena();
     const desdeAviso = await ultimoIdDoAviso();
-    expect((await desligar(prog.cookie, z.id)).status).toBe(403);
+    expect((await desligar(f.cookie, z.id)).status).toBe(403);
     expect((await criar(dono.cookie, "dono")).resp.status).toBe(201);
     expect((await avisosComRepeticoes(desdeAviso, x.id)).map((a) => [a.resumo[0], a.unidadeId])).toEqual([
       ["desligar", unidadeId],
@@ -1421,22 +1487,23 @@ describe("4ª rodada: o agrupamento só junta no aviso que o destinatário ainda
     const x = await pessoaCom("atendente", "dono");
     const outro = await pessoaCom("dono");
     const eo = await entrarComo(outro.login, SENHA_DO_CADASTRO);
-    // Os avisos de antes (o cadastro do próprio outro como sócio investidor) já vistos.
+    // Quem tenta: a conta em quarentena (o programador passa desde 19/12/2026). Criada antes de ver os avisos.
+    const f = await contaEmQuarentena();
+    // Os avisos de antes (o cadastro do próprio outro e o da conta em quarentena como sócio investidor) já vistos.
     await verTodosOsAvisos(eo.cookie);
-    const prog = await entrarComo("programador");
     const desdeAviso = await ultimoIdDoAviso();
-    expect((await desligar(prog.cookie, x.id)).status).toBe(403);
+    expect((await desligar(f.cookie, x.id)).status).toBe(403);
     expect(await naoVistos(eo.cookie)).toBe(1);
     await verTodosOsAvisos(eo.cookie);
     expect(await naoVistos(eo.cookie)).toBe(0);
     // O outro sócio já viu: a próxima tentativa (dentro dos 10 minutos) é um aviso novo para ele; x não viu: repetição.
-    expect((await desligar(prog.cookie, x.id)).status).toBe(403);
-    expect((await desligar(prog.cookie, x.id)).status).toBe(403);
+    expect((await desligar(f.cookie, x.id)).status).toBe(403);
+    expect((await desligar(f.cookie, x.id)).status).toBe(403);
     expect((await avisosComRepeticoes(desdeAviso, outro.id)).map((a) => [a.resumo, a.repeticoes])).toEqual([
-      [["desligar", true, prog.id, x.id], 0],
-      [["desligar", true, prog.id, x.id], 1],
+      [["desligar", true, f.id, x.id], 0],
+      [["desligar", true, f.id, x.id], 1],
     ]);
-    expect((await avisosComRepeticoes(desdeAviso, x.id)).map((a) => [a.resumo, a.repeticoes])).toEqual([[["desligar", true, prog.id, x.id], 2]]);
+    expect((await avisosComRepeticoes(desdeAviso, x.id)).map((a) => [a.resumo, a.repeticoes])).toEqual([[["desligar", true, f.id, x.id], 2]]);
     expect(await naoVistos(eo.cookie)).toBe(1);
     expect((await noSino(eo.cookie)).find((t) => t.includes("Até agora:"))).toContain("Até agora: tentou 2 vezes desde as ");
   });
@@ -1445,16 +1512,16 @@ describe("4ª rodada: o agrupamento só junta no aviso que o destinatário ainda
     const x = await pessoaCom("atendente", "dono");
     const y = await pessoaCom("atendente", "dono");
     const nomeDe = async (id: number) => (await db.selectFrom("usuario").select("nome").where("id", "=", id).executeTakeFirstOrThrow()).nome;
-    const prog = await entrarComo("programador");
+    const f = await contaEmQuarentena();
     const desdeAviso = await ultimoIdDoAviso();
-    expect((await desligar(prog.cookie, x.id)).status).toBe(403);
-    expect((await desligar(prog.cookie, y.id)).status).toBe(403);
-    expect((await desligar(prog.cookie, y.id)).status).toBe(403);
+    expect((await desligar(f.cookie, x.id)).status).toBe(403);
+    expect((await desligar(f.cookie, y.id)).status).toBe(403);
+    expect((await desligar(f.cookie, y.id)).status).toBe(403);
     // x e y são sócios investidores: cada um recebe os dois avisos, um por pessoa mexida.
     for (const p of [x.id, y.id])
       expect((await avisosComRepeticoes(desdeAviso, p)).map((a) => [a.resumo, a.repeticoes]), String(p)).toEqual([
-        [["desligar", true, prog.id, x.id], 0],
-        [["desligar", true, prog.id, y.id], 1],
+        [["desligar", true, f.id, x.id], 0],
+        [["desligar", true, f.id, y.id], 1],
       ]);
     const ey = await entrarComo(y.login, SENHA_DO_CADASTRO);
     const nomeY = await nomeDe(y.id);
@@ -1466,8 +1533,8 @@ describe("4ª rodada: o agrupamento só junta no aviso que o destinatário ainda
 
   it("o painel Hoje mostra o aviso encurtado COM o contador", async () => {
     const x = await pessoaCom("dono");
-    const prog = await entrarComo("programador");
-    for (let i = 0; i < 4; i++) expect((await desligar(prog.cookie, x.id)).status).toBe(403);
+    const f = await contaEmQuarentena();
+    for (let i = 0; i < 4; i++) expect((await desligar(f.cookie, x.id)).status).toBe(403);
     const ex = await entrarComo(x.login, SENHA_DO_CADASTRO);
     const token = decodeURIComponent(ex.cookie.split("=").slice(1).join("="));
     const quem = await atorDaSessao(db, token);

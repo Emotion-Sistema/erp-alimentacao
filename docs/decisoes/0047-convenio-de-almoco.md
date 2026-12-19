@@ -50,7 +50,7 @@ Fatos (definição do responsável, 09/12/2026):
    financeiro nem o cadastro dos convênios lê só "Convênio de empresa". O vigia do caixa conta os convênios à parte (alerta
    com 20 no dia do mesmo operador, hipótese), sem a empresa nem a pessoa no texto.
 4. **Pagamento**: "a pessoa paga" = recebe como sempre, com o desconto. "A empresa paga" = a forma **Fatura da empresa**
-   aparece na conta (já escolhida, no valor que cabe nela: os itens marcados com o desconto) e **só o caixa marca Pago**
+   aparece na conta (já escolhida, no valor que cabe nela: os itens marcados com o desconto) e **só o caixa marca Pago** (ou o Programador, 19/12/2026, decisão 0011)
    (regra do CLAUDE.md; nem o dono). O pedido fica pago para a loja e o valor vai para a fatura do mês. Com pagamento na
    fatura, o desconto da conta não muda (estorne antes). Conta com convênio não se divide (tire o convênio antes) e a
    fatura recusa conta dividida. Tirar um item da pessoa depois de pagar na fatura (cancelar o item enviado, inteiro ou

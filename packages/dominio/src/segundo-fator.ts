@@ -131,8 +131,9 @@ export async function confirmarSegundoFator(db: Banco, ator: Ator | null, dados:
 /**
  * Outro gestor apaga o segundo fator de alguém (celular perdido). Encerra as sessões dele: até configurar de novo, a
  * pessoa não entra. Por isso, de quem é sócio investidor, segue a H2 da decisão 0011 (3ª rodada da revisão do PR 357):
- * só outro sócio investidor, fora da quarentena, zera; o programador e a conta "fantoche" em quarentena, não (antes
- * zeravam quantas vezes quisessem, sem aviso, e o sócio investidor nunca terminava de entrar). Dentro da trava única das
+ * só outro sócio investidor, fora da quarentena, ou o programador zera; a conta "fantoche" em quarentena, não. O
+ * programador voltou a zerar com a resposta do responsável de 19/12/2026 ("Programador pode conseguir excluir qualquer
+ * um, inclusive em casos de perda de celular ou senha"), sem quarentena e sempre com o aviso. Dentro da trava única das
  * mudanças de cargo (H4, com H3: quem age ainda vale), com a pessoa travada e os cargos dela relidos; o aviso urgente vai
  * aos sócios investidores na mesma transação (feito) ou depois (recusado, agrupado).
  */
