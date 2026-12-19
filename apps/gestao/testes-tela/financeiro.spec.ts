@@ -221,7 +221,7 @@ test.describe("quem pode", () => {
     });
 });
 
-test.describe("Configurações, Caixa: o valor do aviso da conta do funcionário (só os sócios mudam)", () => {
+test.describe("Configurações, Caixa: o valor do aviso da conta do funcionário (só os sócios e o programador mudam)", () => {
   test("o sócio gerente salva o valor, os sócios e o administrador recebem o alerta, e volta", async ({ page }) => {
     await entrar(page, loginDoCargo("gerente_geral"), true);
     await page.goto("/configuracoes?secao=caixa");
@@ -245,7 +245,7 @@ test.describe("Configurações, Caixa: o valor do aviso da conta do funcionário
     await expect(page.getByTestId("configuracoes-salvas")).toBeVisible();
   });
 
-  test("o gerente e o administrador veem só para ler; a API recusa quem não é sócio", async ({ page }) => {
+  test("o gerente e o administrador veem só para ler; a API recusa quem não é sócio nem programador", async ({ page }) => {
     for (const [cargo, doisFatores] of [
       ["gerente", false],
       ["administrador", true],
@@ -253,7 +253,7 @@ test.describe("Configurações, Caixa: o valor do aviso da conta do funcionário
       await entrar(page, loginDoCargo(cargo), doisFatores);
       await page.goto("/configuracoes?secao=caixa");
       const bloco = page.getByTestId("aviso-conta-funcionario");
-      await expect(bloco.getByTestId("aviso-conta-so-leitura")).toContainText("Quem muda: Sócio investidor ou Sócio gerente.");
+      await expect(bloco.getByTestId("aviso-conta-so-leitura")).toContainText("Quem muda: Sócio investidor, Sócio gerente ou Programador.");
       await expect(bloco.getByTestId("limite-aviso-conta")).toHaveCount(0);
       expect((await page.request.post("/api/caixa/conta-funcionario/aviso", { data: { limiteCentavos: 5000 } })).status()).toBe(403);
       await page.context().clearCookies();

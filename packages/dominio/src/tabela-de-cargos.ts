@@ -116,13 +116,15 @@ export type TabelaDeCargos = {
 };
 
 /**
- * A nota da ação exclusiva: "Só os sócios" quando os únicos que têm são os dois sócios (o valor do aviso da conta do
- * funcionário, decisão 0044); senão, "Só quem faz o trabalho (nem os sócios)", como marcar Pago.
+ * A nota da ação exclusiva: "Só os sócios e o programador" quando os únicos que têm são os dois sócios e o programador (o
+ * valor do aviso da conta do funcionário, decisão 0044); senão, "Só quem faz o trabalho (nem os sócios)", como marcar Pago.
  */
 function notaDaExclusiva(a: Acao): { curta: string; longa: string } | null {
   const quem = ACOES_EXCLUSIVAS[a];
   if (!quem) return null;
-  if (quem.length > 0 && quem.every((c) => c === "dono" || c === "gerente_geral")) return { curta: "Só os sócios", longa: "Só os sócios (nem o administrador)" };
+  // O programador (18/12/2026: "pode fazer tudo no sistema") entra junto com os sócios.
+  if (quem.length > 0 && quem.every((c) => c === "dono" || c === "gerente_geral" || c === "programador"))
+    return { curta: "Só os sócios e o programador", longa: "Só os sócios e o programador (nem o administrador)" };
   // A tela da cafeteria (decisão 0064): quem trabalha nela, entre eles o sócio gerente, mas não todos os sócios.
   if (quem.includes("dono") || quem.includes("gerente_geral")) return { curta: "Só os cargos marcados", longa: "Só os cargos marcados (nem todos os sócios)" };
   return { curta: "Só quem faz o trabalho", longa: "Só quem faz o trabalho (nem os sócios)" };

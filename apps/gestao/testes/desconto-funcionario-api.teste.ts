@@ -60,7 +60,7 @@ describe("POST /api/usuarios/[id]/desconto, cada cargo", () => {
 
     const cookie = await entrarComo(cargo.replace("_", "."));
     const quem = (await sql<{ id: number }>`SELECT id FROM usuario WHERE login = ${cargo.replace("_", ".")}`.execute(db)).rows[0]!.id;
-    const permitido = ["dono", "administrador", "gerente_geral"].includes(cargo);
+    const permitido = ["dono", "administrador", "gerente_geral", "programador"].includes(cargo);
     expect(pode(cargo, "funcionarios.desconto")).toBe(permitido);
     const resposta = await mudar(cookie, false);
     if (permitido) {

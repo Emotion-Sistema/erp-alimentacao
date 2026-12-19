@@ -64,7 +64,7 @@ describe("configurações num lugar só (decisão 0042, parte 8)", () => {
   });
 
   it("quem muda o desconto de funcionário e quem é avisado da tolerância: os nomes reais dos cargos", () => {
-    expect(quemPode("configuracao.gerenciar")).toBe("Sócio investidor, Administrador ou Sócio gerente");
+    expect(quemPode("configuracao.gerenciar")).toBe("Sócio investidor, Administrador, Sócio gerente ou Programador");
     expect(nomesDosCargos(CARGOS_AVISADOS_DA_TOLERANCIA)).toBe("Sócio investidor, Sócio gerente e Administrador");
   });
 

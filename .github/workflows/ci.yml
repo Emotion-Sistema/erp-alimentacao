@@ -190,6 +190,7 @@ jobs:
           bash infra/homologacao/confere-colar.sh
           bash infra/homologacao/conferir-variaveis.sh
           bash infra/homologacao/conferir-atualizador.sh
+          bash infra/homologacao/conferir-zerar-segundo-fator.sh
       - name: Imagem, migrações com papéis separados, HTTPS, login pelo proxy
         run: bash infra/homologacao/ensaio-local.sh
       # A mesma imagem do ensaio acima (o "commit" de mentira dele): o erp treino zerar de verdade (E24, decisão 0050).

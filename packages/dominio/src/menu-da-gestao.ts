@@ -34,8 +34,8 @@ export type GrupoDoMenu = {
   itens: readonly ItemDoMenuAgrupado[];
 };
 
-/** Quem vê o menu agrupado: quem usa a gestão inteira (pedido do responsável, layout novo). */
-export const CARGOS_DO_MENU_AGRUPADO: readonly Cargo[] = ["dono", "gerente_geral", "administrador", "gerente", "supervisor"];
+/** Quem vê o menu agrupado: quem usa a gestão inteira (pedido do responsável, layout novo; o programador desde 18/12/2026). */
+export const CARGOS_DO_MENU_AGRUPADO: readonly Cargo[] = ["dono", "gerente_geral", "administrador", "gerente", "supervisor", "programador"];
 
 export function usaMenuAgrupado(cargoAtivo: string | null | undefined): boolean {
   return !!cargoAtivo && (CARGOS_DO_MENU_AGRUPADO as readonly string[]).includes(cargoAtivo);

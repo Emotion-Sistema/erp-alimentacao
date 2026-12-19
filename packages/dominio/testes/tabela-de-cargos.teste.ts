@@ -84,9 +84,10 @@ describe("tabela de cargos: bate com a matriz", () => {
     expect(CARGOS.filter((c) => pago.pode[coluna(c)])).toEqual(["caixa"]);
     expect(pago.soQuemFaz).toBe(true);
     expect(pago.nota).toEqual({ curta: "Só quem faz o trabalho", longa: "Só quem faz o trabalho (nem os sócios)" });
-    // O valor do aviso da conta do funcionário: só os sócios (decisão 0044), não "quem faz o trabalho".
+    // O valor do aviso da conta do funcionário: só os sócios (decisão 0044) e o programador (18/12/2026), não "quem faz o trabalho".
     const aviso = linha("funcionarios.aviso_conta");
-    expect(aviso.nota).toEqual({ curta: "Só os sócios", longa: "Só os sócios (nem o administrador)" });
+    expect(aviso.nota).toEqual({ curta: "Só os sócios e o programador", longa: "Só os sócios e o programador (nem o administrador)" });
+    expect(CARGOS.filter((c) => aviso.pode[coluna(c)])).toEqual(["dono", "gerente_geral", "programador"]);
     // O gerente (não sócio) não vê o faturamento do mês; os sócios veem (decisão 0041).
     const fat = linha("faturamento.ver");
     expect(fat.pode[coluna("gerente")]).toBe(false);

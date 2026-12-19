@@ -23,7 +23,7 @@ const nomes = (cargo: string) => menuAgrupadoDoCargo(cargo).flatMap((g) => g.ite
 
 describe("menu agrupado (decisão 0042)", () => {
   it("só os cargos de quem usa a gestão inteira", () => {
-    expect(CARGOS.filter(usaMenuAgrupado)).toEqual(["dono", "administrador", "gerente_geral", "gerente", "supervisor"]);
+    expect(CARGOS.filter(usaMenuAgrupado)).toEqual(["dono", "administrador", "gerente_geral", "gerente", "supervisor", "programador"]);
     for (const c of ["caixa", "atendente", "cozinheira", "auxiliar_cozinha", "motoboy", "financeiro", "contador", null, "", "inventado"])
       expect(menuAgrupadoDoCargo(c), String(c)).toEqual([]);
   });
