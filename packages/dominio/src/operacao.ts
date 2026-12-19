@@ -40,8 +40,12 @@ export const LIMITES_DA_OPERACAO = {
 } as const;
 export type LimitesDaOperacao = { [K in keyof typeof LIMITES_DA_OPERACAO]: number };
 
-/** Quem recebe os alertas da operação: os sócios (dono), o gerente geral e o administrador (decisão 0049, H7). */
-export const CARGOS_DA_OPERACAO: readonly Cargo[] = ["dono", "gerente_geral", "administrador"];
+/**
+ * Quem recebe os alertas da operação: os sócios (dono), o gerente geral e o administrador (decisão 0049, H7) e o
+ * programador, o responsável técnico pelo sistema (HIPÓTESE de 18/12/2026, decisão 0011: worker parado, backup e disco
+ * são o trabalho dele).
+ */
+export const CARGOS_DA_OPERACAO: readonly Cargo[] = ["dono", "gerente_geral", "administrador", "programador"];
 
 export async function baterCoracao(db: Banco, processo: string, iniciadoEm: Date, versao?: string | null): Promise<void> {
   const v = versao && /^[0-9a-f]{40}$/.test(versao) ? versao : null;

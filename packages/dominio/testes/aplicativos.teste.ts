@@ -18,6 +18,8 @@ const ESPERADO: Record<Cargo, string[]> = {
   auxiliar_cozinha: ["producao"],
   motoboy: ["entregas"],
   contador: ["financeiro"],
+  // Programador (18/12/2026, decisão 0011): as ações do administrador, os mesmos aplicativos.
+  programador: ["caixa", "atendimento", "producao", "estoque", "gestao", "cadastros", "financeiro"],
 };
 
 describe("aplicativos por cargo", () => {

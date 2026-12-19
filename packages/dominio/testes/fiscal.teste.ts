@@ -643,9 +643,9 @@ describe("rejeição, correção e reenvio", () => {
     expect(a).toHaveLength(1);
     expect(a[0]!.texto).toMatch(/SIMULADO-REJEICAO/);
     // O alerta vai só para a gerência (quem cancela; decisão 0048, H2 e H3 de 18/12/2026), escrito à mão: o supervisor e o
-    // caixa reenviam, mas não recebem os alertas do fiscal.
-    expect([...a[0]!.para_cargos].sort()).toEqual(["administrador", "dono", "gerente", "gerente_geral"]);
-    expect([...CARGOS_DO_FISCAL].sort()).toEqual(["administrador", "dono", "gerente", "gerente_geral"]);
+    // caixa reenviam, mas não recebem os alertas do fiscal. O programador cancela como o administrador (18/12/2026).
+    expect([...a[0]!.para_cargos].sort()).toEqual(["administrador", "dono", "gerente", "gerente_geral", "programador"]);
+    expect([...CARGOS_DO_FISCAL].sort()).toEqual(["administrador", "dono", "gerente", "gerente_geral", "programador"]);
     const id = await docId(p.pedidoId);
     const antes = await verNota(db, gerente, { id }, emissor);
     expect(antes).toMatchObject({ situacao: "rejeitada", podeReenviar: true, podeCancelar: false, simulacao: true });

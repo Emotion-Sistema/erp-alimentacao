@@ -156,6 +156,14 @@ export interface AvisoDestinoTabela {
   resolvido_em: Instante | null;
 }
 
+/** Repetições de um aviso (migração 0088): as tentativas recusadas agrupadas num aviso só; só inserção. */
+export interface AvisoRepeticaoTabela {
+  id: Generated<string>;
+  aviso_id: string;
+  em: Instante;
+  dados: ColumnType<Record<string, unknown>, string | undefined, never>;
+}
+
 /** "Resolver" e "Desfazer" da central de alertas (migração 0057): só inserção; vale a última linha da pessoa. */
 export interface AvisoResolucaoTabela {
   id: Generated<string>;
@@ -1010,6 +1018,7 @@ export interface BancoTabelas {
   estacao_presenca: EstacaoPresencaTabela;
   aviso: AvisoTabela;
   aviso_destino: AvisoDestinoTabela;
+  aviso_repeticao: AvisoRepeticaoTabela;
   aviso_subida: AvisoSubidaTabela;
   aviso_resolucao: AvisoResolucaoTabela;
   aviso_ciencia: AvisoCienciaTabela;

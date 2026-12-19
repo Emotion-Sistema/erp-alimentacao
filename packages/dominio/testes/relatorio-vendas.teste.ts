@@ -359,7 +359,7 @@ describe("permissão por bloco e por cargo (decisões 0041 e 0042)", () => {
 
   it("lucro bruto e margem: só quem tem custos.ver E faturamento.ver (o gerente fica de fora); nenhuma permissão mudou", () => {
     const veem = CARGOS.filter((c) => podeVerLucroBruto(c));
-    expect(veem).toEqual(["dono", "administrador", "gerente_geral", "financeiro"]);
+    expect(veem).toEqual(["dono", "administrador", "gerente_geral", "financeiro", "programador"]);
     expect(podeVerLucroBruto("gerente")).toBe(false);
     // O gerente tem custos.ver (custo do prato da área dele), mas não o faturamento.
     expect(PERMISSOES.gerente).toContain("custos.ver");

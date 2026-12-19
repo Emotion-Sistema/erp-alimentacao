@@ -21,7 +21,8 @@
     "treino:documentos": "tsx scripts/treino-documentos.ts",
     "build": "pnpm -r --filter './apps/*' build",
     "verificar": "pnpm lint && pnpm tipos && pnpm teste",
-    "primeiro-acesso": "tsx scripts/primeiro-acesso.ts"
+    "primeiro-acesso": "tsx scripts/primeiro-acesso.ts",
+    "zerar-segundo-fator": "tsx scripts/zerar-segundo-fator.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

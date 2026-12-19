@@ -27,6 +27,11 @@ case "${1:-ajuda}" in
     bash "$CODIGO/infra/homologacao/ssh-so-chave.sh" || true
     sshd -T -C user=root,host=localhost,addr=127.0.0.1 2>/dev/null | grep -E '^(passwordauthentication|permitrootlogin) ' || true ;;
   primeiro-acesso) compose run --rm -it ferramentas pnpm -s primeiro-acesso </dev/tty ;;
+  # Sócio investidor único que perdeu o celular (H6 da decisão 0011): zera o segundo fator pelo terminal do servidor, com
+  # auditoria e aviso aos sócios investidores. Só o login (letras, números, ponto, hífen e sublinhado), uma pessoa por vez.
+  zerar-segundo-fator)
+    if [ "$#" -ne 2 ] || ! [[ "$2" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$ ]]; then echo "uso: erp zerar-segundo-fator <login>   (ex.: erp zerar-segundo-fator maria.silva)"; exit 1; fi
+    compose run --rm -T ferramentas pnpm -s zerar-segundo-fator "$2" ;;
   # Backup contínuo (E22, decisão 0049; manual: infra/backup/LEIA-ME.md).
   backup)
     shift
@@ -62,5 +67,5 @@ case "${1:-ajuda}" in
   vigia) bash "$CODIGO/infra/backup/vigia.sh" ;;
   # Ambiente de treino (E24, decisão 0050): projeto próprio, banco próprio. Passo a passo: docs/treinamento/servidor.md.
   treino) shift; bash "$CODIGO/infra/homologacao/treino/treino.sh" "$@" ;;
-  *) echo "uso: erp situacao | registros [linhas] | atualizar [--de-novo] | ssh-senha ligar|desligar | primeiro-acesso | backup ... | vigia | treino ligar|zerar|atualizar|desligar|situacao" ;;
+  *) echo "uso: erp situacao | registros [linhas] | atualizar [--de-novo] | ssh-senha ligar|desligar | primeiro-acesso | zerar-segundo-fator <login> | backup ... | vigia | treino ligar|zerar|atualizar|desligar|situacao" ;;
 esac

@@ -20,6 +20,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   Tela de Início (Compartilhar, Adicionar à Tela de Início) e aberto pelo ícone; (6) o mesmo no treino (loja-treino),
   que agora também tem os avisos.
 
+- [ ] 👉 (19/12) Responder a H11 da 0071 quando o texto final aparecer na página de andamento.
 - [ ] 👉 (18/12) Responder às hipóteses da decisão 0070 (aplicativo instalável da loja, E28 parte 2): "ok" ou o
   número que quer mudar. H5 e H6 já respondidas em 18/12 ("Ok, usar o botão": o endereço do convidado não preenche
   sozinho, o botão "Usar o último endereço (bairro Y)" mostra só o bairro e a rua aparece depois do toque; fica 30 dias).

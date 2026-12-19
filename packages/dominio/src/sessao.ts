@@ -82,6 +82,16 @@ async function acharParaEntrar(db: Banco, digitado: string) {
 }
 
 /**
+ * O login acaba de ser bloqueado por senhas erradas: se é de um sócio investidor ou de um programador, os sócios
+ * investidores ficam sabendo (4ª rodada da revisão do PR 357; H6 da decisão 0011). Chamado por quem marcou o bloqueio
+ * (só um pedido marca cada bloqueio). Import tardio: socio-investidor.ts importa este arquivo.
+ */
+async function avisarDoBloqueio(db: Banco, usuarioId: number): Promise<void> {
+  const { avisarBloqueioDoLogin } = await import("./socio-investidor");
+  await avisarBloqueioDoLogin(db, usuarioId, SENHA_BLOQUEIO_MIN);
+}
+
+/**
  * Confere login (ou matrícula) e senha com o mesmo controle de tentativas do login (5 erros bloqueiam 15 minutos;
  * a contagem é a mesma do login, por pessoa, pelos dois caminhos). Usada para entrar e para a liberação na hora (supervisor
  * ou gerente digita a própria senha no aparelho de outra pessoa). A auditoria vai com `acao`.
@@ -106,11 +116,14 @@ export async function conferirLoginESenha(
   // Reserva a tentativa ANTES de conferir a senha, de forma atômica: com rajada de pedidos
   // simultâneos, no máximo SENHA_MAX_ERROS conferências acontecem até o bloqueio.
   if (contavel) {
-    // Contagem presa no limite sem bloqueio marcado (pedido que caiu no meio): bloqueia agora.
-    await sql`
+    // Contagem presa no limite sem bloqueio marcado (pedido que caiu no meio, ou o 5º erro de uma rajada que ainda não
+    // marcou o bloqueio): bloqueia agora, e avisa como o bloqueio do fim (um dos dois marca; nunca os dois).
+    const presa = await sql<{ id: number }>`
       UPDATE usuario SET senha_erros = 0, senha_bloqueada_ate = now() + make_interval(mins => ${SENHA_BLOQUEIO_MIN})
       WHERE id = ${usuario!.id} AND senha_erros >= ${SENHA_MAX_ERROS}
-        AND (senha_bloqueada_ate IS NULL OR senha_bloqueada_ate <= now())`.execute(db);
+        AND (senha_bloqueada_ate IS NULL OR senha_bloqueada_ate <= now())
+      RETURNING id`.execute(db);
+    if (presa.rows.length > 0) await avisarDoBloqueio(db, usuario!.id);
     const reserva = await sql<{ id: number }>`
       UPDATE usuario SET senha_erros = senha_erros + 1
       WHERE id = ${usuario!.id} AND senha_erros < ${SENHA_MAX_ERROS}
@@ -147,7 +160,10 @@ export async function conferirLoginESenha(
         : { ...contexto, via, motivo: "login_inexistente", tamanho: login.length },
       ip: origem.ip,
     });
-    if (bloqueou) throw new ErroDeRegra("bloqueado", mensagemBloqueio);
+    if (bloqueou) {
+      await avisarDoBloqueio(db, usuario!.id);
+      throw new ErroDeRegra("bloqueado", mensagemBloqueio);
+    }
     // Mesma mensagem nos outros casos: não revela se o usuário existe.
     throw new ErroDeRegra("nao_autenticado", "Usuário ou senha incorretos.");
   }

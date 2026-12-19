@@ -224,9 +224,9 @@ describe("a chave no cadastro", () => {
     expect((await erroDe(mudarChaveDoDesconto(db, dono, tecnico, { ligado: true }))).codigo).toMatch(/sem_permissao|nao_encontrado/);
   });
 
-  it("só sócio investidor, administrador e sócio gerente mudam (cada cargo da matriz); cada mudança no histórico e na auditoria", async () => {
+  it("só sócio investidor, administrador, sócio gerente e programador mudam (cada cargo da matriz); cada mudança no histórico e na auditoria", async () => {
     const alvo = await funcionario("atendente");
-    const podem: Cargo[] = ["dono", "administrador", "gerente_geral"];
+    const podem: Cargo[] = ["dono", "administrador", "gerente_geral", "programador"];
     expect(CARGOS.filter((c) => PERMISSOES[c].includes("funcionarios.desconto"))).toEqual(podem);
     for (const cargo of CARGOS) {
       const ator = cargo === "dono" ? dono : cargo === "administrador" ? admin : cargo === "gerente_geral" ? socio : await atorDoCargo(db, cargo);
@@ -298,7 +298,7 @@ describe("direto no banco, pelo papel do aplicativo (erp_app): o autor, a origem
       await sql`UPDATE funcionario_desconto_chave SET ligado = ${ligado}, origem = 'gerencia', mudado_por = ${autor} WHERE usuario_id = ${alvo}`.execute(trx);
       throw new Error("desfaz");
     });
-  const SO_GERENCIA = /só muda por sócio investidor, administrador ou sócio gerente ativo da unidade/;
+  const SO_GERENCIA = /só muda por sócio investidor, administrador, sócio gerente ou programador ativo da unidade/;
 
   it("o autor forjado é recusado: o caixa, cada cargo sem a ação, a própria pessoa por outro autor e a gerência de outra unidade ou desligada", async () => {
     const alvo = await funcionario("atendente");

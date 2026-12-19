@@ -19,6 +19,9 @@ export const CARGOS = [
   "auxiliar_cozinha",
   "motoboy",
   "contador",
+  // Decisão 0011 (responsável, 18/12/2026): o responsável técnico pelo sistema, que não é sócio. No fim da lista para não
+  // mudar a ordem (e os dados fictícios) dos outros cargos.
+  "programador",
 ] as const;
 export type Cargo = (typeof CARGOS)[number];
 
@@ -36,6 +39,7 @@ export const NOME_DO_CARGO: Readonly<Record<Cargo, string>> = {
   auxiliar_cozinha: "Auxiliar de cozinha",
   motoboy: "Motoboy próprio",
   contador: "Contador externo",
+  programador: "Programador",
 };
 
 /**
@@ -206,9 +210,27 @@ export const ACOES_EXCLUSIVAS: Readonly<Partial<Record<Acao, readonly Cargo[]>>>
   "pedidos.marcar_entregue": ["atendente", "motoboy"],
   "entregas.proprias": ["motoboy"],
   // Só os sócios definem o valor do aviso da conta do funcionário (responsável, 08/12/2026; decisão 0044): nem o
-  // administrador, que dá o cargo de sócio gerente (por isso fica entre as exclusivas, como as de quem faz o trabalho).
-  "funcionarios.aviso_conta": ["dono", "gerente_geral"],
+  // administrador (fica entre as exclusivas, como as de quem faz o trabalho, para não ir ao administrador pelo TUDO). O
+  // programador também define (responsável, 18/12/2026: "Programador pode fazer tudo no sistema").
+  "funcionarios.aviso_conta": ["dono", "gerente_geral", "programador"],
 };
+
+/**
+ * O que o programador NÃO tem pelo cargo: só as ações de quem faz o trabalho, que nem os sócios têm pelo cargo (marcar
+ * Pago e operar o caixa, operar a cozinha e a cafeteria, marcar Entregue, as próprias entregas). Responsável, 18/12/2026:
+ * "Programador pode fazer tudo no sistema"; a regra inegociável "só o caixa marca Pago" (e a de cada registro dizer quem
+ * de fato recebeu, produziu ou entregou) continua: para isso ele usa o cargo de quem faz o trabalho, como os sócios.
+ * Todo o resto do catálogo, de agora e de amanhã, vai sozinho ao programador (a lista dele é calculada de ACOES).
+ */
+export const ACOES_DE_QUEM_FAZ_O_TRABALHO: readonly Acao[] = [
+  "pagamento.marcar_pago",
+  "caixa.operar",
+  "producao.operar",
+  "producao.sensivel",
+  "producao.cafeteria",
+  "pedidos.marcar_entregue",
+  "entregas.proprias",
+];
 
 const ehExclusiva = (a: Acao) => a in ACOES_EXCLUSIVAS;
 const TUDO: readonly Acao[] = ACOES.filter((a) => !ehExclusiva(a));
@@ -272,16 +294,33 @@ export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
   // As notas fiscais só para ver (decisão 0048, hipótese). Sem "Ligar minha conta da loja online" (decisão 0062, H7:
   // o contador externo nunca tem o desconto de funcionário; responsável, 17/12/2026).
   contador: ["contabil.ver", "fiscal.ver"],
+  // Programador (responsável, 18/12/2026; decisão 0011): o responsável técnico pelo sistema, que não é sócio. "Programador
+  // pode fazer tudo no sistema": TODAS as ações do catálogo, inclusive as de dinheiro que só os sócios têm, calculadas de
+  // ACOES (ação nova vai sozinha para ele). Fora só as de quem faz o trabalho (ACOES_DE_QUEM_FAZ_O_TRABALHO), que nem os
+  // sócios têm pelo cargo.
+  programador: ACOES.filter((a) => !ACOES_DE_QUEM_FAZ_O_TRABALHO.includes(a)),
 };
 
+/** Os cargos de sócio (decisão 0041): o sócio investidor e o sócio gerente. */
+export const CARGOS_DE_SOCIO: readonly Cargo[] = ["dono", "gerente_geral"];
+
 /**
- * Quem pode dar cada cargo (criar alguém com ele, acrescentar, tirar ou desligar quem o
- * tem). Lista explícita, decidida na E03 (decisão 0011), no lugar da comparação de ações.
+ * Quem pode dar cada cargo (criar alguém com ele, acrescentar, tirar, readmitir ou desligar
+ * quem o tem). Lista explícita, decidida na E03 (decisão 0011), no lugar da comparação de ações.
+ * Responsável, 18/12/2026, ao rever a H11 da decisão 0069: "O sócio investidor e eu, programador, podemos dar o cargo de
+ * sócio que quisermos. Os outros sócios não podem dar cargo de sócio, só cargos que não são de sócio." Por isso:
+ * - cargo de sócio (e o de programador) só o sócio investidor e o programador dão: o sócio gerente, o administrador e os
+ *   gerentes não dão, não tiram nem mexem em quem tem esses cargos;
+ * - o programador dá, tira, readmite e desliga qualquer cargo, inclusive os de sócio e o próprio cargo Programador, menos
+ *   mexer em si mesmo (a regra de sempre: ninguém mexe nos próprios cargos nem se desliga).
+ * Vale pelo cargo ATIVO, que é sempre um cargo vigente da pessoa na unidade em que ela age.
  */
+const SEM_SOCIO_NEM_PROGRAMADOR: readonly Cargo[] = CARGOS.filter((c) => !CARGOS_DE_SOCIO.includes(c) && c !== "programador");
 export const QUEM_ATRIBUI: Readonly<Record<Cargo, readonly Cargo[]>> = {
   dono: CARGOS,
-  administrador: CARGOS.filter((c) => c !== "dono"),
-  gerente_geral: CARGOS.filter((c) => c !== "dono"), // o mesmo que o administrador (decisão 0041)
+  administrador: SEM_SOCIO_NEM_PROGRAMADOR,
+  // Sócio gerente: os mesmos cargos que o administrador, nenhum de sócio (18/12/2026; antes da resposta, dava o de sócio gerente).
+  gerente_geral: SEM_SOCIO_NEM_PROGRAMADOR,
   gerente: ["supervisor", "atendente", "caixa", "cozinheira", "auxiliar_cozinha", "motoboy"],
   financeiro: [],
   supervisor: [],
@@ -291,10 +330,14 @@ export const QUEM_ATRIBUI: Readonly<Record<Cargo, readonly Cargo[]>> = {
   auxiliar_cozinha: [],
   motoboy: [],
   contador: [],
+  programador: CARGOS,
 };
 
-/** Cargos que exigem segundo fator (código do aplicativo autenticador) ao entrar. */
-export const CARGOS_COM_SEGUNDO_FATOR: readonly Cargo[] = ["dono", "administrador", "gerente_geral"];
+/**
+ * Cargos que exigem segundo fator (código do aplicativo autenticador) ao entrar. O programador entra junto (18/12/2026):
+ * tem o poder do administrador e ainda dá cargo de sócio.
+ */
+export const CARGOS_COM_SEGUNDO_FATOR: readonly Cargo[] = ["dono", "administrador", "gerente_geral", "programador"];
 
 /** Cargos que entram na estação da cozinha com o código pessoal. */
 export const CARGOS_DA_ESTACAO: readonly Cargo[] = ["cozinheira", "auxiliar_cozinha"];

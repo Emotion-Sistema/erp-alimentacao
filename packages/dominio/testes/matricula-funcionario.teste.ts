@@ -409,7 +409,8 @@ describe("o CPF não aparece em registro nem na lista", () => {
 
   it("quem só vê funcionários (supervisor) não recebe nada do CPF; o gerente só de quem ele pode mexer", async () => {
     const atd = await novaPessoa("atendente");
-    const socio = await novaPessoa("gerente_geral");
+    // Só sócio dá cargo de sócio (H11 da decisão 0069): quem cria o sócio gerente é o sócio investidor.
+    const socio = await novaPessoa("gerente_geral", cpfFicticio(), await atorDoCargo(db, "dono"));
     const sup = await atorDoCargo(db, "supervisor");
     for (const u of await listarUsuarios(db, sup)) expect(u).not.toHaveProperty("cpf");
     const gerente = await atorDoCargo(db, "gerente");
