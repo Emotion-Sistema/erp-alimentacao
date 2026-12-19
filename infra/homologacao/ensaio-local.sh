@@ -176,6 +176,21 @@ compose run --rm -T ferramentas node_modules/.bin/tsx -e '
   })' || falha "primeiro acesso"
 ok "primeiro acesso criou o dono"
 
+# H6 da decisão 0011: o sócio investidor único que perdeu o celular. O que "erp zerar-segundo-fator <login>" roda
+# (conferir-zerar-segundo-fator.sh confere a chamada), aqui de verdade, no contêiner de ferramentas, com o papel do
+# aplicativo: o segredo sai, a sessão aberta cai, a auditoria registra (sem autor, pelo terminal) e o sócio é avisado.
+sql "UPDATE usuario SET totp_segredo = 'segredo-do-ensaio' WHERE login = 'dono.ensaio'" >/dev/null
+sql "INSERT INTO sessao (id, usuario_id, expira_em) SELECT 'sessao-do-ensaio', id, now() + interval '1 hour' FROM usuario WHERE login = 'dono.ensaio'" >/dev/null
+zerar="$(compose run --rm -T ferramentas pnpm -s zerar-segundo-fator dono.ensaio 2>&1)" || { echo "$zerar"; falha "zerar o segundo fator pelo terminal"; }
+grep -qF 'Pronto: o segundo fator de Dono do ensaio (login "dono.ensaio") foi zerado' <<<"$zerar" || { echo "$zerar"; falha "zerar: sem a mensagem de pronto"; }
+[ "$(sql "SELECT totp_segredo IS NULL FROM usuario WHERE login = 'dono.ensaio'")" = t ] || falha "zerar: o segredo ficou"
+[ "$(sql "SELECT revogada_em IS NOT NULL FROM sessao WHERE id = 'sessao-do-ensaio'")" = t ] || falha "zerar: a sessão aberta não caiu"
+[ "$(sql "SELECT count(*) FROM auditoria WHERE acao = 'segundo_fator.reiniciar' AND resultado = 'permitido' AND usuario_id IS NULL AND detalhes->>'via' = 'terminal_do_servidor'")" = 1 ] || falha "zerar: sem a auditoria"
+[ "$(sql "SELECT count(*) FROM aviso WHERE tipo = 'usuarios.socio_investidor' AND prioridade = 'urgente' AND texto LIKE '%pelo terminal do servidor%' AND para_usuario_id = (SELECT id FROM usuario WHERE login = 'dono.ensaio')")" = 1 ] || falha "zerar: sem o aviso ao sócio"
+nao="$(compose run --rm -T ferramentas pnpm -s zerar-segundo-fator ninguem.aqui 2>&1)" && { echo "$nao"; falha "zerar: aceitou um login que não existe"; }
+grep -qF 'Não há ninguém com o login "ninguem.aqui"' <<<"$nao" || { echo "$nao"; falha "zerar: outra mensagem para o login que não existe"; }
+ok "erp zerar-segundo-fator no contêiner: segredo zerado, sessão encerrada, auditoria e aviso; login inexistente recusado"
+
 # Decisão 0063 (revisão do PR 320), com o papel do aplicativo: o autor técnico da loja não vira pessoa (sem senha, sem
 # cargo, sem CPF, sem mudar de login), não há login só de números (é a matrícula) e o worker não lê o CPF da equipe.
 recusado() { # $1 = trecho esperado no erro; $2 = comando SQL como o aplicativo

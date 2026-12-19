@@ -6,6 +6,16 @@
  * (preço, adicionais, taxa do bairro, frete grátis, mínimo, horário, pausa, limite e previsão) e a tela mostra o que o
  * servidor devolveu. "Pagar" fica desligado: o pagamento online chega na E27, e nenhum pedido online vai para a
  * cozinha antes disso.
+ *
+ * Aplicativo (E28 parte 2, decisão 0070):
+ * - sem internet (ou com o cardápio que veio guardado no aparelho porque a rede não respondeu), o aviso aparece e o
+ *   "Pagar" não sai do aparelho; preço e disponibilidade valem só os do servidor, na revisão e no "Pagar";
+ * - o último endereço do convidado fica neste aparelho por 30 dias (a conta guarda o dela no servidor). Ele NÃO preenche
+ *   sozinho: num celular emprestado ou de mais de uma pessoa, quem abre o cardápio depois não pode encontrar o endereço de
+ *   quem pediu antes. A tela oferece o botão "Usar o último endereço (bairro Y)", só com o bairro; a rua e o número
+ *   aparecem nos campos depois do toque (H5 e H6 da 0070, resposta do responsável em 18/12/2026);
+ * - "Pedir de novo" (de "Meu pedido" e de "Seus pedidos"): o carrinho é montado com o que o servidor devolveu, com o aviso
+ *   do que mudou de preço e do que não entrou.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { precoDaEscolha, type EscolhaNaTela, type SituacaoDoProduto } from "@erp/dominio/cardapio";
@@ -22,7 +32,22 @@ import { textoDosCentavos } from "@erp/dominio/produtos";
 import type { ContaDoCliente } from "@erp/dominio/cliente-conta";
 import type { RespostaDoPagar } from "@erp/dominio/loja-pagamento";
 import { MOTIVO_CARRINHO_ENCERRADO } from "@erp/dominio/loja-acompanhar";
-import { contaSaiuDoAparelho, geracaoAtual, geracaoDaAba, guardarPedido, haviaContaNoAparelho, marcarContaNoAparelho, podeGravar, vigiarAparelho } from "../meu-pedido/guardados";
+import {
+  contaSaiuDoAparelho,
+  enderecoDoConvidado,
+  esquecerEnderecoDoConvidado,
+  geracaoAtual,
+  geracaoDaAba,
+  guardarEnderecoDoConvidado,
+  guardarPedido,
+  haviaContaNoAparelho,
+  marcarContaNoAparelho,
+  pegarPedidoDeNovo,
+  podeGravar,
+  vigiarAparelho,
+  type EnderecoGuardado,
+} from "../meu-pedido/guardados";
+import { marcarCardapioDoAparelho, PAGAR_SEM_INTERNET, useSemInternet } from "../rede";
 
 const GUARDADO = "emotion-loja-carrinho-v1";
 const ESPERA_REVISAO_MS = 400;
@@ -114,6 +139,16 @@ function guardar(c: Carrinho) {
 /** O carrinho sem os dados pessoais (endereço, nome, telefone): os itens e a chave ficam. */
 const semDadosPessoais = (c: Carrinho): Carrinho => ({ ...c, bairroId: null, endereco: { ...ENDERECO_VAZIO }, cliente: { nome: "", telefone: "" } });
 
+/** O carrinho com o último endereço do convidado (só depois do toque em "Usar o último endereço"; E28 parte 2, H5). */
+const comEndereco = (c: Carrinho, e: EnderecoGuardado): Carrinho => ({
+  ...c,
+  bairroId: e.bairroId,
+  endereco: { rua: e.rua, numero: e.numero, complemento: e.complemento, referencia: e.referencia, cep: e.cep },
+});
+
+/** O que o "Pedir de novo" mostra no carrinho: o que mudou de preço e o que não entrou (o servidor disse). */
+type AvisoDoPedirDeNovo = { entraram: number; mudou: { nome: string; aviso: string }[]; fora: { nome: string; quantidade: number; aviso: string }[] };
+
 /** O endereço só vai ao servidor quando está no formato certo (o servidor confere de novo). */
 function enderecoParaEnviar(e: Endereco) {
   const rua = e.rua.trim().replace(/\s+/g, " ");
@@ -156,16 +191,28 @@ export function Loja() {
   const [cartaoDeTeste, setCartaoDeTeste] = useState<"A" | "R">("A");
   const [codigoDeTeste, setCodigoDeTeste] = useState("");
   const [conta, setConta] = useState<SituacaoDaConta | null>(null);
+  const [deNovo, setDeNovo] = useState<AvisoDoPedirDeNovo | null>(null);
+  // O último endereço do convidado neste aparelho: só OFERECIDO (o botão mostra o bairro), nunca preenchido sozinho (H5).
+  const [ultimoEndereco, setUltimoEndereco] = useState<EnderecoGuardado | null>(null);
+  const semInternet = useSemInternet();
+  const jaPediuDeNovo = useRef(false);
   const ultimaRevisao = useRef(0);
   const ultimoGuardado = useRef("");
   const jaPreencheu = useRef(false);
 
   const carregar = useCallback(async () => {
-    const r = await chamar<CardapioOnline>("/api/loja/cardapio");
-    if (r.ok && r.dados) {
-      setCardapio(r.dados);
-      setErroGeral("");
-    } else setErroGeral(r.mensagem);
+    try {
+      const r = await fetch("/api/loja/cardapio", { cache: "no-store" });
+      const j = (await r.json().catch(() => ({}))) as CardapioOnline & { mensagem?: string };
+      if (r.ok) {
+        setCardapio(j);
+        setErroGeral("");
+        // Veio guardado no aparelho (sem rede, ou a rede não respondeu a tempo): "pode estar desatualizado" e sem "Pagar".
+        marcarCardapioDoAparelho(r.headers.get("x-loja-do-aparelho") === "1");
+      } else setErroGeral(j.mensagem ?? "Algo deu errado. Tente de novo.");
+    } catch {
+      setErroGeral("Sem internet, e este aparelho ainda não tem o cardápio guardado. Confira a internet e tente de novo.");
+    }
   }, []);
   useEffect(() => {
     const desligar = vigiarAparelho();
@@ -181,18 +228,36 @@ export function Loja() {
         if (havia) setCarrinho(lerGuardado());
       } else if (r.ok && r.dados) {
         // A conta saiu deste aparelho por fora (outro aparelho tocou "Sair de todos", a sessão venceu): o carrinho dela,
-        // com o endereço e a chave, não fica para o próximo (3ª rodada da revisão do PR 344, item 4).
+        // com o endereço e a chave, não fica para o próximo (3ª rodada da revisão do PR 344, item 4). O último endereço
+        // guardado no aparelho também saiu (E28 parte 2).
         if (contaSaiuDoAparelho()) setCarrinho(carrinhoNovo());
+        // Convidado: o último endereço deste aparelho fica OFERECIDO no botão (não preenche sozinho; decisão 0070, H5).
+        else setUltimoEndereco(enderecoDoConvidado());
       } else if (havia) setCarrinho(semDadosPessoais(lerGuardado())); // sem resposta: nada do endereço, do nome e do telefone
+      else setUltimoEndereco(enderecoDoConvidado()); // sem resposta e nenhuma conta esteve aqui: o convidado
       setConta(r.ok && r.dados ? r.dados : { conta: null, entrarDisponivel: false });
     });
-    // O cardápio (situação dos produtos e da loja) se atualiza sozinho a cada minuto.
+    // O cardápio (situação dos produtos e da loja) se atualiza sozinho a cada minuto, e na hora em que a internet volta.
     const relogio = setInterval(() => void carregar(), 60_000);
+    const voltou = () => void carregar();
+    window.addEventListener("online", voltou);
     return () => {
       clearInterval(relogio);
+      window.removeEventListener("online", voltou);
       desligar();
     };
   }, [carregar]);
+
+  // Com o cardápio guardado e o aparelho com rede (rede lenta, ou a internet acabou de voltar e a primeira leitura ainda
+  // falhou), tenta a rede de novo a cada 5 s: voltando, o aviso some e o "Pagar" volta a funcionar. Sem rede nenhuma, não
+  // tenta (o evento `online` chama na hora em que ela voltar).
+  useEffect(() => {
+    if (!semInternet) return;
+    const t = setInterval(() => {
+      if (navigator.onLine) void carregar();
+    }, 5_000);
+    return () => clearInterval(t);
+  }, [semInternet, carregar]);
 
   const mudarCarrinho = useCallback((f: (c: Carrinho) => Carrinho) => {
     setCarrinho((c) => {
@@ -237,6 +302,45 @@ export function Loja() {
     }
   }, [cardapio, carrinho, conta, mudarCarrinho]);
 
+  /**
+   * "Pedir de novo" (E28 parte 2, decisão 0070): chegou de "Meu pedido" ou de "Seus pedidos" (?pedirDeNovo=pedido) com os
+   * itens que o servidor conferiu agora. O carrinho passa a ter SÓ esses itens (o que não está à venda fica de fora) e a
+   * revisão do servidor dá o preço de agora, como sempre. O endereço é o de sempre (o último: da conta ou do aparelho).
+   */
+  useEffect(() => {
+    if (!cardapio || !carrinho || jaPediuDeNovo.current) return;
+    jaPediuDeNovo.current = true;
+    if (new URLSearchParams(window.location.search).get("pedirDeNovo") !== "pedido") return;
+    const p = pegarPedidoDeNovo();
+    try {
+      window.history.replaceState(null, "", "/cardapio");
+    } catch {
+      /* sem histórico: só não limpa o endereço */
+    }
+    if (!p) {
+      setAviso("Não deu para pedir de novo aqui. Abra Meu pedido e toque em Pedir de novo outra vez.");
+      return;
+    }
+    const entram = p.itens.flatMap((i) => (i.situacao === "indisponivel" ? [] : [i])).slice(0, LINHAS_NO_CARRINHO);
+    const linhas: Linha[] = entram.map((i) => ({
+      id: sorteio(),
+      produtoId: i.produtoId,
+      nome: i.nome,
+      quantidade: Math.min(Math.max(1, i.quantidade), QUANTIDADE_POR_LINHA),
+      ...(i.escolha ? { escolha: i.escolha as EscolhaNaTela } : {}),
+      detalhe: i.detalhe,
+      ...(i.observacao ? { observacao: i.observacao } : {}),
+    }));
+    const aceita = p.receber === "entrega" ? cardapio.loja.aceitaEntrega : cardapio.loja.aceitaRetirada;
+    mudarCarrinho((c) => ({ ...c, linhas, ...(aceita ? { receber: p.receber } : {}) }));
+    setDeNovo({
+      entraram: linhas.length,
+      mudou: entram.flatMap((i) => (i.aviso ? [{ nome: i.nome, aviso: i.aviso }] : [])),
+      fora: p.itens.flatMap((i) => (i.situacao === "indisponivel" ? [{ nome: i.nome, quantidade: i.quantidade, aviso: i.aviso }] : [])),
+    });
+    setVendo("pedido");
+  }, [cardapio, carrinho, mudarCarrinho]);
+
   // A cada mudança do carrinho, o servidor refaz a conta (com uma pequena espera para juntar os toques).
   const logado = !!conta?.conta;
   const corpoDaRevisao = useMemo(() => {
@@ -279,7 +383,8 @@ export function Loja() {
       } else setErroRevisao(r.mensagem);
     }, ESPERA_REVISAO_MS);
     return () => clearTimeout(t);
-  }, [textoDaRevisao, logado]);
+    // A internet voltou (ou caiu): revisa de novo (a revisão que falhou sem rede não fica na tela).
+  }, [textoDaRevisao, logado, semInternet]);
 
   /**
    * "Pagar com Pix" (E27, decisão 0057): o servidor confere tudo de novo, reserva e gera o Pix; o total que a tela mostrou
@@ -288,6 +393,11 @@ export function Loja() {
    */
   async function pagar() {
     setPagarTocado(true);
+    // Sem internet (ou com o cardápio guardado no aparelho): nada sai daqui. Pedir é sempre com o servidor (E28 parte 2).
+    if (semInternet) {
+      setErroPagar(PAGAR_SEM_INTERNET);
+      return;
+    }
     if (!revisao?.podePagar || !corpoDaRevisao || pagando || revisando) return;
     setPagando(true);
     setErroPagar("");
@@ -309,6 +419,10 @@ export function Loja() {
       return;
     }
     mudarCarrinho((c) => ({ ...c, chave: novaChave() }));
+    // Convidado: o endereço desta entrega fica neste aparelho para a próxima (E28 parte 2, decisão 0070). Pedido da conta:
+    // quem guarda é a conta, no servidor (nada no aparelho).
+    const entregaDoConvidado = carrinho && !r.dados.logado && !r.dados.pedido.logado && carrinho.receber === "entrega" && carrinho.bairroId !== null;
+    if (entregaDoConvidado && enderecoParaEnviar(carrinho.endereco)) guardarEnderecoDoConvidado({ bairroId: carrinho.bairroId!, ...carrinho.endereco });
     // O link fica em "Meu pedido"; ligado a uma conta, ele sai do aparelho junto com ela. Quem diz é o SERVIDOR (a conta que
     // ele usou no Pagar), não o que esta tela leu ao abrir: a conta pode ter entrado em outra aba (3ª rodada, item 3).
     guardarPedido(r.dados.acompanhar, { daConta: r.dados.pedido.logado });
@@ -322,6 +436,11 @@ export function Loja() {
     }
     window.location.assign(`/pedido/${r.dados.acompanhar}`);
   }
+
+  // A internet voltou: o "sem internet" do último toque em Pagar sai da tela.
+  useEffect(() => {
+    if (!semInternet) setErroPagar((e) => (e === PAGAR_SEM_INTERNET ? "" : e));
+  }, [semInternet]);
 
   useEffect(() => {
     if (!aviso) return;
@@ -365,6 +484,8 @@ export function Loja() {
   const vistos = cardapio.itens.filter((p) => (categoria === "todas" || p.categoria.id === categoria) && (!termo || semAcento(p.nome).includes(termo)));
   const quantos = carrinho.linhas.reduce((t, l) => t + l.quantidade, 0);
   const bairro = cardapio.bairros.find((b) => b.id === carrinho.bairroId) ?? null;
+  // O botão do último endereço: convidado, com os campos ainda sem rua, e o bairro ainda atendido (o servidor confere de novo).
+  const bairroDoUltimo = ultimoEndereco && !conta?.conta && !carrinho.endereco.rua.trim() ? (cardapio.bairros.find((b) => b.id === ultimoEndereco.bairroId) ?? null) : null;
   const formas = (["entrega", "retirada"] as const).filter((f) => (f === "entrega" ? loja.aceitaEntrega : loja.aceitaRetirada));
   const naRevisao = (i: number) => (revisao && revisao.itens.length === carrinho.linhas.length ? revisao.itens[i] : undefined);
 
@@ -443,6 +564,38 @@ export function Loja() {
               Voltar ao cardápio
             </button>
           </div>
+          {deNovo && (
+            <div className="lo-de-novo" role="status" data-testid="pedir-de-novo-avisos">
+              <p>
+                <strong>{deNovo.entraram > 0 ? "Pedido anterior no carrinho." : "Nenhum item do pedido anterior está à venda agora."}</strong>{" "}
+                {deNovo.entraram > 0 && "Os preços são os de agora; confira antes de pagar."}
+              </p>
+              {deNovo.mudou.length > 0 && (
+                <ul aria-label="Preço que mudou" data-testid="pedir-de-novo-mudou">
+                  {deNovo.mudou.map((m, i) => (
+                    <li key={i}>
+                      {m.nome}: {m.aviso}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {deNovo.fora.length > 0 && (
+                <>
+                  <p>Não entraram (não estão à venda agora):</p>
+                  <ul aria-label="Não entraram" data-testid="pedir-de-novo-fora">
+                    {deNovo.fora.map((f, i) => (
+                      <li key={i}>
+                        {f.quantidade}x {f.nome}: {f.aviso}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              <button type="button" className="lo-link" onClick={() => setDeNovo(null)}>
+                Entendi
+              </button>
+            </div>
+          )}
           {carrinho.linhas.length === 0 ? (
             <p className="lo-suave" data-testid="carrinho-vazio">
               O carrinho está vazio. Toque em Adicionar nos produtos.
@@ -510,6 +663,12 @@ export function Loja() {
                     </select>
                   </label>
                   <p className="lo-suave">Seu bairro não está na lista? Ainda não entregamos aí: escolha retirar na loja.</p>
+                  {bairroDoUltimo && (
+                    // Só o bairro no botão: a rua e o número aparecem nos campos depois do toque (celular emprestado, H5).
+                    <button type="button" className="lo-link" data-testid="usar-ultimo-endereco" onClick={() => mudarCarrinho((c) => comEndereco(c, ultimoEndereco!))}>
+                      Usar o último endereço (bairro {bairroDoUltimo.nome})
+                    </button>
+                  )}
                   {(
                     [
                       ["rua", "Rua", "street-address", 120],
@@ -666,7 +825,7 @@ export function Loja() {
                 <button
                   type="button"
                   className="lo-botao lo-botao--largo"
-                  aria-disabled={!revisao?.podePagar || pagando || revisando}
+                  aria-disabled={!revisao?.podePagar || pagando || revisando || semInternet}
                   aria-describedby="lo-aviso-pagar"
                   onClick={() => void pagar()}
                   data-testid="botao-pagar"
@@ -687,6 +846,7 @@ export function Loja() {
                 </button>
                 <p id="lo-aviso-pagar" className="lo-aviso" role={pagarTocado ? "status" : undefined} data-testid="aviso-pagar">
                   {erroPagar ||
+                    (semInternet ? PAGAR_SEM_INTERNET : "") ||
                     loja.avisoPagamento ||
                     (revisao && !revisao.podePagar && pagarTocado ? "Resolva o que falta acima para pagar." : loja.simulacao ? "Ambiente de teste: o pagamento é simulado e nada é cobrado." : "")}
                 </p>
@@ -705,6 +865,10 @@ export function Loja() {
               } catch {
                 /* sem memória: nada guardado */
               }
+              // O último endereço do convidado também (E28 parte 2).
+              esquecerEnderecoDoConvidado();
+              setUltimoEndereco(null);
+              setDeNovo(null);
               setAviso("Carrinho e endereço apagados deste aparelho.");
             }}
           >

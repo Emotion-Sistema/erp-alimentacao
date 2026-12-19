@@ -180,6 +180,8 @@ export type AvisoDaCaixa = {
   prioridade: Prioridade;
   natureza: "operacional" | "comunicado" | "alerta";
   autorNome: string | null;
+  /** O contador das vezes agrupadas, já no fim de `texto` ('' se não há): o painel Hoje encurta o texto e mantém o contador. */
+  contador: string;
   situacao: SituacaoDoAviso;
   vistoEm: Date | null;
   resolvidoEm: Date | null;
@@ -207,7 +209,8 @@ export async function caixaDeAvisos(db: Banco, ator: Ator | null, filtro: { ante
       "a.id",
       "a.criado_em as criadoEm",
       "a.tipo",
-      "a.texto",
+      TEXTO_DO_AVISO.as("texto"),
+      CONTADOR_DO_AVISO.as("contador"),
       "a.prioridade",
       "a.natureza",
       "autor.nome as autorNome",
@@ -265,6 +268,25 @@ export const RESOLVIDO_EM = sql`(CASE
   THEN (SELECT CASE WHEN r.resolvido THEN r.em END FROM aviso_resolucao r
         WHERE r.aviso_id = d.aviso_id AND r.usuario_id = d.usuario_id ORDER BY r.id DESC LIMIT 1)
   ELSE d.resolvido_em END)`;
+
+/**
+ * O contador de um aviso que agrupou vezes repetidas (migração 0088: as recusas contra um sócio investidor e os logins
+ * bloqueados, H5 e H6 da decisão 0011), ou '' se não agrupou nenhuma: " Até agora: tentou 30 vezes desde as 14h02 (a
+ * última às 14h09)."; no login bloqueado, " Até agora: bloqueado 5 vezes desde 19/12 às 14h02 (o último em 19/12 às
+ * 15h17)." (a janela é de 24 h). Desde a 4ª rodada da revisão do PR 357 a pessoa mexida faz parte da chave do
+ * agrupamento: todas as vezes de um aviso são contra a mesma pessoa (saiu o "contra 2 pessoas"). O aviso não muda (só
+ * inserção); o contador sai das repetições. Usa o apelido `a` para aviso.
+ */
+export const CONTADOR_DO_AVISO = sql<string>`coalesce((
+  SELECT CASE WHEN a.dados->>'operacao' = 'login_bloqueado'
+    THEN ' Até agora: bloqueado ' || (count(*) + 1) || ' vezes desde ' || to_char(a.criado_em AT TIME ZONE 'America/Sao_Paulo', 'DD/MM "às" HH24"h"MI')
+      || ' (o último em ' || to_char(max(r.em) AT TIME ZONE 'America/Sao_Paulo', 'DD/MM "às" HH24"h"MI') || ').'
+    ELSE ' Até agora: tentou ' || (count(*) + 1) || ' vezes desde as ' || to_char(a.criado_em AT TIME ZONE 'America/Sao_Paulo', 'HH24"h"MI')
+      || ' (a última às ' || to_char(max(r.em) AT TIME ZONE 'America/Sao_Paulo', 'HH24"h"MI') || ').' END
+  FROM aviso_repeticao r WHERE r.aviso_id = a.id HAVING count(*) > 0), '')`;
+
+/** O texto do aviso como a caixa de avisos, o painel Hoje e a central de alertas mostram: o gravado e o contador. */
+export const TEXTO_DO_AVISO = sql<string>`(a.texto || ${CONTADOR_DO_AVISO})`;
 
 /** Compatível com a E03 (lançador e testes antigos): a mesma caixa de avisos. */
 export const avisosDoCargo = (db: Banco, ator: Ator | null) => caixaDeAvisos(db, ator);

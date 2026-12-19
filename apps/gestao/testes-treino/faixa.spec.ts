@@ -2,7 +2,7 @@
  * Ambiente de treino (E24, decisão 0050): a faixa "AMBIENTE DE TREINO" e a moldura aparecem em TODAS as telas (cada tela
  * do catálogo, visitada pelo primeiro cargo que a enxerga, como no cascas.spec.ts), na entrada, no tablet da cozinha e na
  * loja do cliente; a aba do navegador começa com "TREINO". Pix e nota fiscal: só o simulador.
- * Os sócios e o administrador passam pelo segundo fator aqui; no fim ele é zerado, para os roteiros (roteiros.spec.ts)
+ * Os sócios, o administrador e o programador passam pelo segundo fator aqui; no fim ele é zerado, para os roteiros (roteiros.spec.ts)
  * fazerem a "primeira vez" como a pessoa faria.
  */
 import { execFileSync } from "node:child_process";
@@ -16,7 +16,7 @@ import { BANCO_TREINO, URL_LOJA_TREINO } from "./playwright.config";
 test.describe.configure({ mode: "serial" });
 test.use({ viewport: { width: 1280, height: 900 } });
 
-const COM_SEGUNDO_FATOR = ["dono", "administrador", "gerente.geral"];
+const COM_SEGUNDO_FATOR = ["dono", "administrador", "gerente.geral", "programador"];
 function zerarSegundoFator() {
   execFileSync("psql", [BANCO_TREINO, "-v", "ON_ERROR_STOP=1", "-c", `UPDATE usuario SET totp_segredo = NULL, totp_pendente = NULL, totp_ultimo_passo = NULL WHERE login IN ('${COM_SEGUNDO_FATOR.join("','")}')`], { stdio: "pipe" });
 }

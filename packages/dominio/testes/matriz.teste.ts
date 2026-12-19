@@ -4,7 +4,7 @@
  * `matriz-de-permissoes`). O teste pela API, cargo por cargo, está em apps/gestao/testes.
  */
 import { describe, expect, it } from "vitest";
-import { ACOES, ACOES_EXCLUSIVAS, ACOES_FINANCEIRAS, CARGOS, PERMISSOES, QUEM_ATRIBUI, exigeSegundoFator, pode, podeAtribuir, type Acao, type Cargo } from "../src/index";
+import { ACOES, ACOES_DE_QUEM_FAZ_O_TRABALHO, ACOES_EXCLUSIVAS, ACOES_FINANCEIRAS, CARGOS, CARGOS_DE_SOCIO, PERMISSOES, QUEM_ATRIBUI, exigeSegundoFator, pode, podeAtribuir, type Acao, type Cargo } from "../src/index";
 
 const GESTAO_SEM_FINANCEIRO: Acao[] = [
   "usuarios.ver", "usuarios.gerenciar", "codigos.desbloquear", "estacoes.gerenciar", "estacoes.ver", "auditoria.ver",
@@ -44,6 +44,9 @@ const FINANCEIRO: Acao[] = ["financeiro.ver", "financeiro.gerenciar", "faturamen
 /** Decisão 0062 (responsável, 15/12/2026): a chave "Desconto de funcionário" só pelos sócios e pelo administrador. */
 const CHAVE: Acao = "funcionarios.desconto";
 
+/** Só quem faz o trabalho, nem os sócios nem o programador pelo cargo (marcar Pago, caixa, cozinha, cafeteria, entregas). */
+const SO_DE_QUEM_FAZ: Acao[] = ["pagamento.marcar_pago", "caixa.operar", "producao.operar", "producao.sensivel", "producao.cafeteria", "pedidos.marcar_entregue", "entregas.proprias"];
+
 const ESPERADO: Record<Cargo, Acao[]> = {
   // Decisão 0044 (responsável, 08/12/2026): só os sócios definem o valor do aviso da conta do funcionário.
   // Decisão 0047 (hipótese): o cadastro dos convênios de empresas é dos sócios e do administrador.
@@ -67,6 +70,11 @@ const ESPERADO: Record<Cargo, Acao[]> = {
   motoboy: ["entregas.proprias", "pedidos.marcar_entregue", LOJA],
   // Decisão 0062, H7 (responsável, 17/12/2026): sem "Ligar minha conta da loja online" (LOJA).
   contador: ["contabil.ver", "fiscal.ver"],
+  // Programador (responsável, 18/12/2026: "Programador pode fazer tudo no sistema"; decisão 0011): TODA ação do catálogo,
+  // menos as 7 de quem faz o trabalho, escritas à mão aqui (SO_DE_QUEM_FAZ). Se a lista do código deixar de fora qualquer
+  // outra ação (escrita à mão, montada de TUDO ou com uma exclusão a mais), este teste falha. Ação nova entra sozinha nas
+  // duas listas; a decisão consciente para ação exclusiva nova fica no teste "programador: toda ação do catálogo".
+  programador: ACOES.filter((a) => !SO_DE_QUEM_FAZ.includes(a)),
 };
 
 describe("matriz de permissões", () => {
@@ -103,7 +111,7 @@ describe("matriz de permissões", () => {
   });
 
   it("Custos do estoque só para ler: o financeiro vê sem nenhuma área do estoque (decisão 0064)", () => {
-    expect(CARGOS.filter((c) => pode(c, "custos.ver_estoque"))).toEqual(["dono", "administrador", "gerente_geral", "gerente", "financeiro"]);
+    expect(CARGOS.filter((c) => pode(c, "custos.ver_estoque"))).toEqual(["dono", "administrador", "gerente_geral", "gerente", "financeiro", "programador"]);
     for (const a of ["estoque.cozinha", "estoque.salao", "estoque.desfazer", "compras.gerenciar", "cadastros.gerenciar"] as const) expect(pode("financeiro", a), a).toBe(false);
   });
 
@@ -118,9 +126,9 @@ describe("matriz de permissões", () => {
   });
 
   it("nota fiscal: emitem a gerência, o supervisor e o caixa; cancelar e descartar só a gerência; ver a lista inteira, sem o supervisor e o caixa (decisão 0048, H2)", () => {
-    expect(CARGOS.filter((c) => pode(c, "fiscal.emitir"))).toEqual(["dono", "administrador", "gerente_geral", "gerente", "supervisor", "caixa"]);
-    expect(CARGOS.filter((c) => pode(c, "fiscal.cancelar"))).toEqual(["dono", "administrador", "gerente_geral", "gerente"]);
-    expect(CARGOS.filter((c) => pode(c, "fiscal.ver"))).toEqual(["dono", "administrador", "gerente_geral", "gerente", "financeiro", "contador"]);
+    expect(CARGOS.filter((c) => pode(c, "fiscal.emitir"))).toEqual(["dono", "administrador", "gerente_geral", "gerente", "supervisor", "caixa", "programador"]);
+    expect(CARGOS.filter((c) => pode(c, "fiscal.cancelar"))).toEqual(["dono", "administrador", "gerente_geral", "gerente", "programador"]);
+    expect(CARGOS.filter((c) => pode(c, "fiscal.ver"))).toEqual(["dono", "administrador", "gerente_geral", "gerente", "financeiro", "contador", "programador"]);
     for (const a of ["fiscal.emitir", "fiscal.cancelar", "fiscal.ver"] as const) expect(ACOES_FINANCEIRAS, a).not.toContain(a);
   });
 
@@ -141,23 +149,67 @@ describe("matriz de permissões", () => {
   it("sócio gerente tem exatamente o mesmo que o sócio investidor (decisão 0041), mais a tela da cafeteria (decisão 0064)", () => {
     expect(PERMISSOES.gerente_geral.filter((a) => a !== "producao.cafeteria").sort()).toEqual([...PERMISSOES.dono].sort());
     expect(pode("dono", "producao.cafeteria")).toBe(false);
+    // Dar cargos: o sócio gerente dá o mesmo que o administrador, nenhum cargo de sócio (responsável, 18/12/2026).
     expect([...QUEM_ATRIBUI.gerente_geral].sort()).toEqual([...QUEM_ATRIBUI.administrador].sort());
   });
 
   it("quem atribui cada cargo", () => {
-    expect(CARGOS.filter((c) => podeAtribuir(c, ["dono"]))).toEqual(["dono"]);
-    for (const alvo of ["administrador", "financeiro", "contador", "gerente_geral", "gerente"]) {
-      expect(CARGOS.filter((c) => podeAtribuir(c, [alvo])), alvo).toEqual(["dono", "administrador", "gerente_geral"]);
+    // Cargo de sócio e o de programador: só o sócio investidor e o programador (responsável, 18/12/2026; H11 da decisão
+    // 0069 e a resposta seguinte).
+    for (const alvo of ["dono", "gerente_geral", "programador"]) expect(CARGOS.filter((c) => podeAtribuir(c, [alvo])), alvo).toEqual(["dono", "programador"]);
+    for (const alvo of ["administrador", "financeiro", "contador", "gerente"]) {
+      expect(CARGOS.filter((c) => podeAtribuir(c, [alvo])), alvo).toEqual(["dono", "administrador", "gerente_geral", "programador"]);
     }
     for (const alvo of ["supervisor", "atendente", "caixa", "cozinheira", "auxiliar_cozinha", "motoboy"]) {
-      expect(CARGOS.filter((c) => podeAtribuir(c, [alvo])), alvo).toEqual(["dono", "administrador", "gerente_geral", "gerente"]);
+      expect(CARGOS.filter((c) => podeAtribuir(c, [alvo])), alvo).toEqual(["dono", "administrador", "gerente_geral", "gerente", "programador"]);
     }
   });
 
-  it("segundo fator: obrigatório para os sócios e o administrador, mesmo agindo com outro cargo; o gerente não", () => {
+  it("só o sócio investidor e o programador dão, tiram ou mexem em quem tem cargo de sócio (18/12/2026), também junto com outro cargo", () => {
+    expect([...CARGOS_DE_SOCIO]).toEqual(["dono", "gerente_geral"]);
+    for (const quem of CARGOS) {
+      const podeSocio = quem === "dono" || quem === "programador";
+      for (const alvo of ["dono", "gerente_geral", "programador"] as const) expect(QUEM_ATRIBUI[quem].includes(alvo), `${quem} dá ${alvo}`).toBe(podeSocio);
+      expect(podeAtribuir(quem, ["gerente_geral", "caixa"]), `${quem} mexe em sócio gerente que também é caixa`).toBe(podeSocio);
+      expect(podeAtribuir(quem, ["programador", "caixa"]), `${quem} mexe em programador que também é caixa`).toBe(podeSocio);
+    }
+    // O sócio investidor e o programador dão todos os cargos.
+    expect([...QUEM_ATRIBUI.dono]).toEqual([...CARGOS]);
+    expect([...QUEM_ATRIBUI.programador]).toEqual([...CARGOS]);
+  });
+
+  it("programador: toda ação do catálogo, inclusive as de dinheiro dos sócios; fora só as de quem faz o trabalho (18/12/2026)", () => {
+    // Nenhuma ação do catálogo fica fora da lista do programador, além das 7 de quem faz o trabalho, escritas à mão AQUI
+    // (não saem de ACOES_DE_QUEM_FAZ_O_TRABALHO): uma exclusão a mais no código, ou uma lista montada de outro jeito que
+    // esqueça uma ação (ex.: de TUDO, sem as exclusivas como o valor do aviso da conta), faz este teste falhar.
+    const fora = ACOES.filter((a) => !PERMISSOES.programador.includes(a));
+    expect([...fora].sort()).toEqual(
+      ["caixa.operar", "entregas.proprias", "pagamento.marcar_pago", "pedidos.marcar_entregue", "producao.cafeteria", "producao.operar", "producao.sensivel"],
+    );
+    // E a lista dele só tem ações do catálogo, sem repetição.
+    expect(new Set(PERMISSOES.programador).size).toBe(PERMISSOES.programador.length);
+    expect(PERMISSOES.programador.length).toBe(ACOES.length - 7);
+    for (const a of ACOES) expect(pode("programador", a), a).toBe(!SO_DE_QUEM_FAZ.includes(a));
+    // As de quem faz o trabalho são exatamente as exclusivas que nem o sócio investidor tem: uma ação exclusiva nova que nem o sócio
+    // investidor tem (e que iria sozinha para o programador) faz este teste falhar até alguém decidir se é de quem faz o trabalho.
+    expect([...ACOES_DE_QUEM_FAZ_O_TRABALHO].sort()).toEqual([...SO_DE_QUEM_FAZ].sort());
+    expect(Object.keys(ACOES_EXCLUSIVAS).filter((a) => !pode("dono", a as Acao)).sort()).toEqual([...SO_DE_QUEM_FAZ].sort());
+    // Tudo o que um sócio ou o administrador pode, o programador pode (fora a tela da cafeteria, trabalho do sócio gerente).
+    for (const c of ["dono", "gerente_geral", "administrador"] as const)
+      for (const a of PERMISSOES[c]) if (!SO_DE_QUEM_FAZ.includes(a)) expect(pode("programador", a), `${c} ${a}`).toBe(true);
+    for (const a of ACOES_FINANCEIRAS) expect(pode("programador", a), a).toBe(true);
+    expect(pode("programador", "funcionarios.aviso_conta")).toBe(true);
+    // A regra inegociável continua: só o caixa marca Pago.
+    expect(pode("programador", "pagamento.marcar_pago")).toBe(false);
+    expect(CARGOS_DE_SOCIO).not.toContain("programador");
+  });
+
+  it("segundo fator: obrigatório para os sócios, o administrador e o programador, mesmo agindo com outro cargo; o gerente não", () => {
     expect(exigeSegundoFator(["dono"])).toBe(true);
     expect(exigeSegundoFator(["caixa", "administrador"])).toBe(true);
     expect(exigeSegundoFator(["gerente_geral", "caixa"])).toBe(true);
     expect(exigeSegundoFator(["gerente", "caixa"])).toBe(false);
+    // O programador também (18/12/2026): tem o poder do administrador e dá cargo de sócio.
+    expect(exigeSegundoFator(["caixa", "programador"])).toBe(true);
   });
 });

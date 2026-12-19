@@ -149,8 +149,9 @@ describe("permissão cargo por cargo (site.editar e site.publicar)", () => {
   });
 
   it("a matriz: editam sócios, administrador e gerente; publicam só sócios e administrador", () => {
-    expect(CARGOS.filter((c) => pode(c, "site.editar"))).toEqual(["dono", "administrador", "gerente_geral", "gerente"]);
-    expect(CARGOS.filter((c) => pode(c, "site.publicar"))).toEqual(["dono", "administrador", "gerente_geral"]);
+    // O programador tem o mesmo que o administrador (18/12/2026).
+    expect(CARGOS.filter((c) => pode(c, "site.editar"))).toEqual(["dono", "administrador", "gerente_geral", "gerente", "programador"]);
+    expect(CARGOS.filter((c) => pode(c, "site.publicar"))).toEqual(["dono", "administrador", "gerente_geral", "programador"]);
   });
 
   it("a recusa fica na auditoria", async () => {

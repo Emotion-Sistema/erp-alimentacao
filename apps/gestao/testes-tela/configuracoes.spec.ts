@@ -22,9 +22,9 @@ test("gerente: as 5 seções (com a Loja online, decisão 0051), o desconto só 
   await expect(page.getByTestId("secao-caixa")).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { name: "Caixa", level: 2 })).toBeVisible();
 
-  // Desconto de funcionário: o gerente não é sócio. Só lê, com o nome de quem muda (da matriz).
+  // Desconto de funcionário: o gerente não é sócio. Só lê, com o nome de quem muda (da matriz; o programador desde 18/12/2026).
   const desconto = page.getByTestId("desconto-funcionario");
-  await expect(desconto.getByTestId("desconto-so-leitura")).toContainText("Quem muda: Sócio investidor, Administrador ou Sócio gerente.");
+  await expect(desconto.getByTestId("desconto-so-leitura")).toContainText("Quem muda: Sócio investidor, Administrador, Sócio gerente ou Programador.");
   await expect(desconto.getByTestId("porcento-funcionario")).toHaveCount(0);
 
   // Mexer mostra a barra; voltar ao valor de antes tira a barra; Descartar volta tudo.

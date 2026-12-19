@@ -78,7 +78,8 @@ test("o aviso do pedido chega ao sino do gerente", async ({ page }) => {
   const empresa = `Empresa Sino ${Math.random().toString(36).slice(2, 8)}`;
   const id = pedidoDoSite(empresa);
   expect(consultar(`SELECT array_to_string(para_cargos, ',') FROM aviso WHERE tipo = 'empresas.orcamento' AND dados->>'orcamentoId' = '${id}'`)).toBe(
-    "dono,administrador,gerente_geral,gerente",
+    // O programador também (18/12/2026, migração 0086): tem `empresas.ver`.
+    "dono,administrador,gerente_geral,gerente,programador",
   );
   await entrar(page, "gerente");
   await page.goto("/avisos");

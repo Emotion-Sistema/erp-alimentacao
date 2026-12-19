@@ -319,8 +319,14 @@ async function pendencias(db: Banco, quem: Ator & { unidadeId: number }): Promis
   const coberto = (tipo: string) => !!ALERTA_COBERTO[tipo] && linhaPropria[ALERTA_COBERTO[tipo]!];
   // A caixa de avisos já vem só com o que o cargo abre (a mesma regra da central de alertas, parte 3).
   const alertas = (await caixaDeAvisos(db, quem)).filter((a) => a.prioridade === "urgente" && a.situacao === "novo" && !coberto(a.tipo));
+  // O texto vem com o contador das vezes agrupadas no fim (TEXTO_DO_AVISO): encurta só o texto gravado e mantém o contador
+  // (4ª rodada da revisão do PR 357: o aviso de sócio investidor passa de 140 letras e o corte levava o contador junto).
+  const curto = (a: (typeof alertas)[number]) => {
+    const gravado = a.texto.slice(0, a.texto.length - a.contador.length);
+    return (gravado.length > 140 ? `${gravado.slice(0, 137)}...` : gravado) + a.contador;
+  };
   for (const a of alertas.slice(0, LINHAS_POR_TIPO))
-    lista.push({ chave: `aviso-${a.id}`, situacao: "urgente", selo: "Urgente", texto: a.texto.length > 140 ? `${a.texto.slice(0, 137)}...` : a.texto, botao: "Ver", caminho: "/avisos" });
+    lista.push({ chave: `aviso-${a.id}`, situacao: "urgente", selo: "Urgente", texto: curto(a), botao: "Ver", caminho: "/avisos" });
   mais("avisos-mais", alertas.length - LINHAS_POR_TIPO, `Mais ${alertas.length - LINHAS_POR_TIPO} alerta(s) urgente(s)`, "Ver", "/avisos", "urgente");
 
   const peso = { urgente: 0, atencao: 1, info: 2 } as const;

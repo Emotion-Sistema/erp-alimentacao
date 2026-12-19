@@ -4,17 +4,46 @@
  * "Meu pedido" (E28 parte 1, decisão 0068): os pedidos feitos NESTE aparelho (o link fica guardado no navegador) e, com a
  * conta logada, os pedidos da conta. O servidor não guarda o segredo puro do link: na conta, "Acompanhar" pede um link
  * novo (só para pedido da própria conta) e o guarda aqui, para não pedir outro da próxima vez.
+ *
+ * "Pedir de novo" (E28 parte 2, decisão 0070), nos dois: o servidor devolve os itens do pedido conferidos AGORA (o que
+ * acabou não entra; o que mudou de preço entra com o preço de agora, avisado) e o cardápio monta o carrinho com eles.
  */
 import { useEffect, useState } from "react";
 import type { ContaDoCliente } from "@erp/dominio/cliente-conta";
-import type { PedidoDaConta } from "@erp/dominio/loja-acompanhar";
+import type { PedidoDaConta, PedidoDeNovo } from "@erp/dominio/loja-acompanhar";
 import { textoDosCentavos } from "@erp/dominio/produtos";
-import { contaSaiuDoAparelho, guardarPedido, marcarContaNoAparelho, pedidosGuardados, vigiarAparelho, type PedidoGuardado } from "./guardados";
+import { contaSaiuDoAparelho, guardarPedido, levarParaPedirDeNovo, marcarContaNoAparelho, pedidosGuardados, vigiarAparelho, type PedidoGuardado } from "./guardados";
+
+/** O cardápio monta o carrinho com o "Pedir de novo" que chegou (só desta aba). */
+export const CARDAPIO_PEDIR_DE_NOVO = "/cardapio?pedirDeNovo=pedido";
+const SEM_INTERNET_PEDIR_DE_NOVO = "Sem internet: para pedir de novo, conecte-se.";
+
+/**
+ * Pede ao servidor os itens de um pedido anterior (pelo link deste aparelho ou pela `ref` da conta) e vai para o cardápio.
+ * Devolve a mensagem de erro (vazia: foi para o cardápio).
+ */
+async function pedirDeNovo(origem: { segredo: string } | { ref: number }): Promise<string> {
+  try {
+    const r =
+      "segredo" in origem
+        ? await fetch(`/api/loja/pedido/${origem.segredo}/pedir-de-novo`, { cache: "no-store" })
+        : await fetch("/api/loja/conta/pedir-de-novo", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ref: origem.ref }) });
+    const j = (await r.json().catch(() => ({}))) as Partial<PedidoDeNovo> & { mensagem?: string };
+    if (!r.ok || !Array.isArray(j.itens)) return j.mensagem ?? "Não deu para pedir de novo. Tente de novo.";
+    if (!levarParaPedirDeNovo(j as PedidoDeNovo)) return "";
+    window.location.assign(CARDAPIO_PEDIR_DE_NOVO);
+    return "";
+  } catch {
+    return SEM_INTERNET_PEDIR_DE_NOVO;
+  }
+}
 
 const quando = (iso: string) => new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 export function MeusPedidos() {
   const [deste, setDeste] = useState<PedidoGuardado[] | null>(null);
+  const [erro, setErro] = useState("");
+  const [pedindo, setPedindo] = useState<string | null>(null);
   const [conta, setConta] = useState<ContaDoCliente | null | undefined>(undefined);
   useEffect(() => vigiarAparelho(), []);
   useEffect(() => {
@@ -51,12 +80,33 @@ export function MeusPedidos() {
             {soDeste.map((p) => (
               <li key={p.segredo}>
                 <span>Pedido de {quando(p.em)}</span>
-                <a className="lo-botao lo-botao--secundario" href={`/pedido/${p.segredo}`}>
-                  Acompanhar
-                </a>
+                <span className="lo-lista-pedidos__botoes">
+                  <a className="lo-botao lo-botao--secundario" href={`/pedido/${p.segredo}`}>
+                    Acompanhar
+                  </a>
+                  <button
+                    type="button"
+                    className="lo-botao lo-botao--secundario"
+                    disabled={pedindo !== null}
+                    data-testid="pedir-de-novo-deste"
+                    onClick={async () => {
+                      setPedindo(p.segredo);
+                      setErro("");
+                      setErro(await pedirDeNovo({ segredo: p.segredo }));
+                      setPedindo(null);
+                    }}
+                  >
+                    {pedindo === p.segredo ? "Conferindo…" : "Pedir de novo"}
+                  </button>
+                </span>
               </li>
             ))}
           </ul>
+          {erro && (
+            <p className="lo-erro" role="alert">
+              {erro}
+            </p>
+          )}
         </section>
       )}
       {nada && (
@@ -83,6 +133,7 @@ export function MeusPedidos() {
 export function PedidosDaConta({ pedidos }: { pedidos: PedidoDaConta[] }) {
   const [erro, setErro] = useState("");
   const [abrindo, setAbrindo] = useState<number | null>(null);
+  const [pedindo, setPedindo] = useState<number | null>(null);
   async function acompanhar(ref: number) {
     const ja = pedidosGuardados().find((x) => x.ref === ref);
     if (ja) return window.location.assign(`/pedido/${ja.segredo}`);
@@ -113,9 +164,25 @@ export function PedidosDaConta({ pedidos }: { pedidos: PedidoDaConta[] }) {
               {quando(p.em)} · {p.receber === "entrega" ? "Entrega" : "Retirada"} · {textoDosCentavos(p.totalCentavos)}
               <span className="lo-suave lo-lista-pedidos__texto">{p.texto}</span>
             </span>
-            <button type="button" className="lo-botao lo-botao--secundario" disabled={abrindo !== null} onClick={() => void acompanhar(p.ref)}>
-              Acompanhar
-            </button>
+            <span className="lo-lista-pedidos__botoes">
+              <button type="button" className="lo-botao lo-botao--secundario" disabled={abrindo !== null} onClick={() => void acompanhar(p.ref)}>
+                Acompanhar
+              </button>
+              <button
+                type="button"
+                className="lo-botao lo-botao--secundario"
+                disabled={pedindo !== null}
+                data-testid="pedir-de-novo-da-conta"
+                onClick={async () => {
+                  setPedindo(p.ref);
+                  setErro("");
+                  setErro(await pedirDeNovo({ ref: p.ref }));
+                  setPedindo(null);
+                }}
+              >
+                {pedindo === p.ref ? "Conferindo…" : "Pedir de novo"}
+              </button>
+            </span>
           </li>
         ))}
       </ul>

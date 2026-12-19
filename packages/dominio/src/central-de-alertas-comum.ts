@@ -182,6 +182,9 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   "site.google": { icone: "sino", titulo: "Atualize também no Google", comoSai: "mao", destinos: [] },
   "site.publicada": { icone: "recibo", titulo: "Página do site publicada", comoSai: "mao", destinos: [{ texto: "Ver", caminho: "/site", exige: ["site.editar"] }] },
   codigo_bloqueado: { icone: "pessoa", titulo: "Código pessoal bloqueado", comoSai: "mao", destinos: [{ texto: "Ver", caminho: "/funcionarios", exige: ["usuarios.ver"] }] },
+  // H5 da decisão 0011: alguém mexeu (ou tentou mexer) num sócio investidor ou deu esse cargo. Vai a cada sócio
+  // investidor e à pessoa mexida, com qualquer cargo com que ela entre; sem tela de destino (o que fazer está no texto).
+  "usuarios.socio_investidor": { icone: "escudo", titulo: "Mudança em sócio investidor", comoSai: "mao", destinos: [] },
   // Saúde da operação (E22, decisão 0049): vigia do servidor, para os sócios e o administrador. Sem tela de destino: o
   // que fazer está no texto e no manual infra/backup/LEIA-ME.md.
   "operacao.restauracao": { icone: "escudo", titulo: "Restauração do banco pendente", comoSai: "mao", destinos: [] },

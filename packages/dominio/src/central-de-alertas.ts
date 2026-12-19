@@ -14,7 +14,7 @@
  */
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
-import { entregarAvisos, exigirQuemEntrou, RESOLVIDO_EM, TEXTO_ANTIGO_DA_QUITACAO, TIPOS_DA_CONTA_DO_FUNCIONARIO } from "./avisos";
+import { entregarAvisos, exigirQuemEntrou, RESOLVIDO_EM, TEXTO_ANTIGO_DA_QUITACAO, TEXTO_DO_AVISO, TIPOS_DA_CONTA_DO_FUNCIONARIO } from "./avisos";
 import {
   aparenciaDoAviso,
   comoSaiDoAviso,
@@ -149,7 +149,7 @@ async function lerAvisos(db: Banco, quem: Quem, agora: Date, antesDe: string | n
   const limite = antesDe === null ? MAXIMO_DE_AVISOS : POR_PAGINA;
   const linhas = (
     await sql<LinhaDoAviso>`
-      SELECT a.id::text AS id, a.criado_em, a.tipo, a.texto, a.prioridade, a.natureza, a.expira_em, a.dados, d.visto_em, ${RESOLVIDO_EM} AS resolvido_em
+      SELECT a.id::text AS id, a.criado_em, a.tipo, ${TEXTO_DO_AVISO} AS texto, a.prioridade, a.natureza, a.expira_em, a.dados, d.visto_em, ${RESOLVIDO_EM} AS resolvido_em
       FROM aviso_destino d JOIN aviso a ON a.id = d.aviso_id
       WHERE ${filtro} AND ${recorte}
       ORDER BY a.id DESC LIMIT ${limite}`.execute(db)

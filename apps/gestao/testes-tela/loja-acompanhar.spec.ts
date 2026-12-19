@@ -13,7 +13,31 @@ import { abrirLojaParaOTeste, consultar, semEstouroDeLargura, sql, voltarHorario
  * computador (entrega, escuro). Também: link errado, "Meu pedido" e o "Acompanhar" da conta.
  */
 test.describe.configure({ mode: "serial" });
-test.use({ extraHTTPHeaders: { "x-forwarded-for": "198.51.100.68" } });
+
+/**
+ * Um IP e um telefone fictícios NOVOS a cada uso. A loja limita "Receber o código" a 10 por minuto por IP
+ * (LIMITES_DA_CONTA.codigo.ip) e aceita só 2 pedidos esperando o Pix por telefone, por conta e por IP (abertosPorCliente;
+ * cada um espera até 15 minutos). Com todos os testes no mesmo IP, os 11 "Entrar" dos testes de conta (em uns 45 s) às
+ * vezes caíam no mesmo minuto e o 11º recebia "Muitos toques seguidos": a corrida do 'Sair' falhava no CI antes de chegar
+ * à corrida (PRs 352 e 358). Com o mesmo telefone e o mesmo IP, os pedidos deixados esperando o Pix (a conta em OUTRA
+ * aba, a chave vencida) barravam o "Pagar" ao repetir o arquivo. O número do processo entra na conta: um processo novo
+ * (depois de uma falha) não repete o IP nem o telefone do anterior. IP em 198.18.0.0/15 (faixa reservada para testes;
+ * nenhum outro arquivo usa).
+ */
+let usados = 0;
+const numeroNovo = () => test.info().workerIndex * 4096 + ++usados;
+const ipNovo = () => {
+  const n = numeroNovo();
+  return `198.${18 + ((n >> 16) & 1)}.${(n >> 8) & 255}.${n & 255}`;
+};
+const telefoneNovo = () => {
+  const d = String(70_000_000 + numeroNovo());
+  return `(32) 9${d.slice(0, 4)}-${d.slice(4)}`;
+};
+// Cada teste no seu IP (a página e as outras abas do mesmo navegador).
+test.beforeEach(async ({ context }) => {
+  await context.setExtraHTTPHeaders({ "x-forwarded-for": ipNovo() });
+});
 
 // A configuração da loja online com o pagamento ligado ou desligado (a última linha vale; num banco novo, sem nenhuma, nasce
 // a padrão da loja: revisão do PR 344, B1).
@@ -28,7 +52,8 @@ const ligarPagamento = (ligado: boolean) =>
        WHERE NOT EXISTS (SELECT 1 FROM loja_online_config)`);
 /**
  * Lê o armazenamento da página. Desde a revisão do PR 353, a aba recarrega sozinha quando a conta sai em outra aba (ou a
- * geração muda): a leitura que cai no meio da recarga espera a página e tenta de novo.
+ * geração muda): a leitura que cai no meio da recarga espera a página e tenta de novo. A espera tem prazo e o erro
+ * aparece: antes, o erro era engolido e uma aba que não terminava de carregar (ou caía) consumia os 60 s sem dizer nada.
  */
 async function noArmazenamento<T>(page: Page, ler: () => T): Promise<T> {
   for (let i = 0; ; i++) {
@@ -36,7 +61,7 @@ async function noArmazenamento<T>(page: Page, ler: () => T): Promise<T> {
       return await page.evaluate(ler);
     } catch (e) {
       if (i >= 20 || !/context was destroyed|navigat/i.test(String(e))) throw e;
-      await page.waitForLoadState().catch(() => undefined);
+      await page.waitForLoadState("load", { timeout: 15_000 });
     }
   }
 }
@@ -105,7 +130,7 @@ for (const t of [
     await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: URL_LOJA });
     await page.emulateMedia({ colorScheme: t.tema === "escuro" ? "dark" : "light" });
     await page.setViewportSize({ width: t.width, height: t.height });
-    const telefone = t.nome === "celular" ? "(32) 99876-1234" : "(32) 98765-4321";
+    const telefone = telefoneNovo();
     const pedidoId = await pedirEPagar(page, { receber: t.receber, nome: "Gabriela Tela Sobrenome", telefone });
 
     // Confirmado: o primeiro nome, a etapa, a previsão, cada item e o link para guardar.
@@ -204,12 +229,17 @@ async function entrarNaConta(page: Page, email: string, criar: boolean) {
   await page.goto(URL_LOJA + "/entrar");
   await page.getByLabel("E-mail").fill(email);
   await page.getByRole("button", { name: "Receber o código" }).click();
-  const codigo = (await page.getByTestId("codigo-de-teste").locator("strong").textContent())!.trim();
+  // O código ou o erro da tela (ex.: o limite por minuto): com erro, o teste para na hora e diz qual foi.
+  const codigoNaTela = page.getByTestId("codigo-de-teste").locator("strong");
+  const erro = page.locator(".lo-erro[role=alert]");
+  await expect(codigoNaTela.or(erro).first()).toBeVisible();
+  if (await erro.count()) throw new Error(`"Receber o código" recusado: ${await erro.first().innerText()}`);
+  const codigo = (await codigoNaTela.textContent())!.trim();
   await page.getByLabel("Código").fill(codigo);
   await page.getByRole("button", { name: "Entrar" }).click();
   if (criar) {
     await page.getByRole("textbox", { name: "Nome", exact: true }).fill("Helena Conta Tela");
-    await page.getByLabel("Telefone com DDD").fill("(32) 97777-1234");
+    await page.getByLabel("Telefone com DDD").fill(telefoneNovo());
     await page.getByRole("checkbox", { name: /Autorizo a E-MOTION/ }).check();
     await page.getByRole("button", { name: "Criar a conta" }).click();
   }
@@ -220,7 +250,7 @@ test("conta: 'Seus pedidos' em Sua conta e em Meu pedido; 'Acompanhar' de outro 
   await page.setViewportSize({ width: 390, height: 844 });
   const email = `tela.acompanhar.${Date.now()}@exemplo.com`;
   await entrarNaConta(page, email, true);
-  await pedirEPagar(page, { receber: "retirada", nome: "Helena", telefone: "(32) 97777-1234" });
+  await pedirEPagar(page, { receber: "retirada", nome: "Helena", telefone: telefoneNovo() });
   const link = page.url();
   // Pago com a conta logada: o link fica guardado neste aparelho, marcado como da conta.
   expect(await guardados(page)).toEqual([expect.objectContaining({ segredo: link.split("/").at(-1), daConta: true })]);
@@ -235,7 +265,7 @@ test("conta: 'Seus pedidos' em Sua conta e em Meu pedido; 'Acompanhar' de outro 
   await expect(page.getByTestId("pedidos-deste-aparelho")).toHaveCount(0);
 
   // Outro aparelho, que entra na mesma conta e não tem o link: "Acompanhar" pede um link novo do mesmo pedido.
-  const outro = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": "198.51.100.69" } });
+  const outro = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": ipNovo() } });
   const p2 = await outro.newPage();
   await p2.setViewportSize({ width: 1440, height: 900 });
   await entrarNaConta(p2, email, false);
@@ -272,11 +302,11 @@ test("conta: a sessão termina por fora (Sair de todos em outro aparelho) e os l
   await page.setViewportSize({ width: 390, height: 844 });
   const email = `tela.acompanhar.fora.${Date.now()}@exemplo.com`;
   await entrarNaConta(page, email, true);
-  await pedirEPagar(page, { receber: "entrega", nome: "Helena", telefone: "(32) 97777-1234" });
+  await pedirEPagar(page, { receber: "entrega", nome: "Helena", telefone: telefoneNovo() });
   const segredo = page.url().split("/").at(-1)!;
   expect(await guardados(page)).toEqual([expect.objectContaining({ segredo, daConta: true })]);
   // Outro aparelho, na mesma conta, toca "Sair de todos os aparelhos": a sessão deste termina sem ninguém tocar aqui.
-  const outro = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": "198.51.100.70" } });
+  const outro = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": ipNovo() } });
   const p2 = await outro.newPage();
   await entrarNaConta(p2, email, false);
   await p2.getByRole("button", { name: "Sair de todos os aparelhos" }).click();
@@ -289,7 +319,7 @@ test("conta: a sessão termina por fora (Sair de todos em outro aparelho) e os l
 
   // De novo na conta, outro pedido; o servidor responde com erro ao "Sair": o link sai do aparelho do mesmo jeito.
   await entrarNaConta(page, email, false);
-  await pedirEPagar(page, { receber: "retirada", nome: "Helena", telefone: "(32) 97777-1234" });
+  await pedirEPagar(page, { receber: "retirada", nome: "Helena", telefone: telefoneNovo() });
   expect(await guardados(page)).toHaveLength(1);
   await page.goto(URL_LOJA + "/entrar");
   await page.route("**/api/loja/conta/sair", (r) => r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ erro: "interno", mensagem: "Algo deu errado." }) }));
@@ -329,7 +359,7 @@ const chaveDoCarrinho = (page: Page) =>
 
 test("'Pagar' com a chave de um carrinho cujo pedido já não vale: aviso, a loja troca a chave e o próximo 'Pagar' faz outro pedido", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  const chave = await carrinhoComChaveVencida(page, "Ivo Tela", "(32) 96666-1234");
+  const chave = await carrinhoComChaveVencida(page, "Ivo Tela", telefoneNovo());
   const pedidos = () => consultar(`SELECT count(*) FROM loja_pedido`);
   const antes = pedidos();
   await page.getByTestId("botao-pagar").click();
@@ -348,7 +378,7 @@ test("'Pagar' com a chave de um carrinho cujo pedido já não vale: aviso, a loj
 
 test("a troca da chave usa o CÓDIGO da resposta, não o texto: com outra mensagem e o mesmo motivo, a chave troca", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  const chave = await carrinhoComChaveVencida(page, "Joana Tela", "(32) 95555-1234");
+  const chave = await carrinhoComChaveVencida(page, "Joana Tela", telefoneNovo());
   // A resposta 409 de verdade, com o texto trocado (o motivo fica).
   await page.route("**/api/loja/pedir", async (rota) => {
     const r = await rota.fetch();
@@ -370,7 +400,7 @@ test("conta entra em OUTRA aba e esta paga: o link fica marcado como da conta (p
   await page.getByTestId("barra-do-carrinho").click();
   await page.getByLabel("Retirar na loja").check();
   await page.getByLabel("Seu nome").fill("Karen Aba");
-  await page.getByLabel("Telefone com DDD").fill("(32) 94444-1234");
+  await page.getByLabel("Telefone com DDD").fill(telefoneNovo());
   await expect(page.getByText("Tudo certo com o pedido.")).toBeVisible();
   // Aba 2 (mesmo navegador): entra na conta A.
   const aba2 = await page.context().newPage();
@@ -426,7 +456,7 @@ test("sair da conta limpa o carrinho inteiro (endereço, nome e a chave); a sess
   // 2. De novo na conta; outro aparelho toca "Sair de todos": ao abrir o cardápio aqui, o carrinho dela some.
   await entrarNaConta(page, email, false);
   const chave2 = await montarComEndereco();
-  const outro = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": "198.51.100.71" } });
+  const outro = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": ipNovo() } });
   const p2 = await outro.newPage();
   await entrarNaConta(p2, email, false);
   await p2.getByRole("button", { name: "Sair de todos os aparelhos" }).click();
@@ -485,8 +515,6 @@ test("pedido da conta: o endereço só com a conta dona; depois do 'Sair', o 'Vo
   // Resposta do responsável (18/12/2026, decisão 0068): num celular emprestado, quem pega o aparelho depois do "Sair" não vê
   // a rua e o número de quem pediu com a conta.
   await page.setViewportSize({ width: 390, height: 844 });
-  // Um IP fictício só deste teste: os pedidos dos testes anteriores (esperando o Pix) contam no teto por IP.
-  await page.setExtraHTTPHeaders({ "x-forwarded-for": "198.51.100.84" });
   await entrarNaConta(page, `tela.acompanhar.endereco.${Date.now()}@exemplo.com`, true);
   await pedirEPagar(page, { receber: "entrega", nome: "", telefone: "" });
   const link = page.url();
@@ -607,6 +635,37 @@ test("só a conferência na gravação (sem evento storage): a geração sobe na
   expect(await carrinhoGuardado(page)).toBe(antes);
 });
 
+test("a geração sobe 3 vezes seguidas (o 'Sair' faz isso): a aba recarrega UMA vez só, sem cancelar a própria recarga", async ({ page }) => {
+  // Antes, cada evento storage chamava o reload de novo, que cancelava o anterior; no Chromium, isso às vezes derrubava a aba.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(URL_LOJA + "/cardapio");
+  await expect(page.getByTestId("loja-situacao")).toBeVisible();
+  const recargas: string[] = [];
+  page.on("request", (r) => r.isNavigationRequest() && r.frame() === page.mainFrame() && recargas.push(r.url()));
+  let caiu = false;
+  page.on("crash", () => (caiu = true));
+  // A página nova demora 300 ms a chegar: a de antes fica viva e recebe os 3 eventos (sem isso, às vezes ela já saiu).
+  await page.route(URL_LOJA + "/cardapio", async (r) => {
+    await new Promise((ok) => setTimeout(ok, 300));
+    await r.continue().catch(() => undefined); // a recarga cancelada (o defeito) já não tem a quem responder
+  });
+  // Como outra aba: a geração sobe e o evento storage chega, 3 vezes, a cada 15 ms (sem esperar: a página vai recarregar).
+  await page.evaluate(() => {
+    const k = "emotion-loja-geracao-v1";
+    for (let i = 0; i < 3; i++)
+      setTimeout(() => {
+        localStorage.setItem(k, String((Number(localStorage.getItem(k)) || 0) + 1));
+        window.dispatchEvent(new StorageEvent("storage", { key: k }));
+      }, i * 15);
+  });
+  await expect.poll(() => recargas.length).toBeGreaterThan(0);
+  await page.waitForTimeout(1_500);
+  await expect(page.getByTestId("loja-situacao")).toBeVisible();
+  expect(caiu).toBe(false);
+  expect(recargas).toEqual([URL_LOJA + "/cardapio"]);
+  await page.unroute(URL_LOJA + "/cardapio");
+});
+
 test("a corrida do 'Sair': a outra aba recebe a conta (pedida antes da saída) só depois de o servidor confirmar; nada da conta fica", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await entrarNaConta(page, `tela.acompanhar.corrida.${Date.now()}@exemplo.com`, true);
@@ -633,7 +692,14 @@ test("a corrida do 'Sair': a outra aba recebe a conta (pedida antes da saída) s
     await jaPerguntou;
     await r.continue();
   });
-  const marca = () => noArmazenamento(page, () => localStorage.getItem("emotion-loja-conta-no-aparelho-v1"));
+  // A marca "uma conta esteve aqui" só vale na geração em que foi posta (guardados.ts). A aba 1 de antes pode gravá-la com
+  // a geração velha um instante depois da subida (a mudança ainda não tinha chegado à aba); a loja a ignora. Medido numa
+  // falha: {"marca":"g:1","g":"2"}. O que importa: nenhuma marca valendo agora.
+  const marca = () =>
+    noArmazenamento(page, () => {
+      const m = localStorage.getItem("emotion-loja-conta-no-aparelho-v1");
+      return m === `g:${localStorage.getItem("emotion-loja-geracao-v1") ?? "0"}` ? m : null;
+    });
   await aba2.getByRole("button", { name: "Sair deste aparelho" }).click();
   await expect(aba2.getByText("Você saiu da conta neste aparelho.")).toBeVisible({ timeout: 15_000 });
   // Agora chega à aba 1 a resposta de antes ("conta A"): ela tenta marcar o aparelho e mostrar o carrinho de A.
