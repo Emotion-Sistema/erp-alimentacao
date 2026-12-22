@@ -31,6 +31,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   (com o valor que os sócios definirem, H14) precisam aparecer na contabilidade? (22/12: o PDF para o jurídico está sendo
   preparado por outra frente; os textos no código não mudam até a resposta.)
 - [ ] 👉 (22/12) Clube (PR 365): mandar ao jurídico o PDF com os 3 textos de aceite (o PDF está sendo preparado).
+- [ ] 👉 (22/12) Jurídico: arquivo único no fim do sistema; o dossiê fica em `docs/juridico` (começa pelo Clube).
 - [ ] 👉 (22/12) Clube (PR 365): perguntar ao contador como fica a nota com o desconto do Clube e com o prêmio por pontos.
 - [ ] 👉 (18/12) Responder às hipóteses da decisão 0070 (aplicativo instalável da loja, E28 parte 2): "ok" ou o
   número que quer mudar. H5 e H6 já respondidas em 18/12 ("Ok, usar o botão": o endereço do convidado não preenche
@@ -114,6 +115,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 - [x] ✔ 18/12/2026: Totens ligados à conta do app (ideia nº 21): H11 a H16 aprovadas.
 - [ ] 👉 (sem resposta por agora, 18/12/2026) Sorveteria no totem (ideia nº 22): perguntar à franqueadora se a E-MOTION pode vender o sorvete pelo próprio totem/sistema, qual é o modelo exato da balança do self-service e se ela imprime etiqueta com código de barras.
 - [ ] 👉 Totens: perguntar ao dono qual maquininha a loja usa (operadora e modelo) e se aceita uma que se ligue ao sistema (mesmas perguntas 13 a 15 de `docs/testes/roteiro-de-testes-e11-a-e16.md`). Sem isso, o totem começa só com Pix.
+- [ ] 👉 Totens (sobremesa depois, H23): perguntar ao contador se a nota pode sair no pagamento já com a sobremesa que será entregue depois.
 - [ ] 👉 Totens: perguntar ao contador como a nota deve ser entregue ao cliente no totem (impressa ou na tela) e se pede CPF na nota.
 - [x] 👉 Novo visual: escolhido o A (Balcão) em 25/11/2026.
 - [ ] 👉 Dar o "ok" (ou ajustar) o plano de implantação do novo visual (`cerebro/frentes/visual-limpo.md`, 25/11/2026).
