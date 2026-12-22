@@ -20,7 +20,7 @@ import {
   VERSAO_DO_ACEITE,
   type Ator,
 } from "@erp/dominio";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, encerrarOsAbertos, prepararDados } from "../../../packages/dominio/testes/apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, encerrarOsAbertos, naMesmaJanela, prepararDados } from "../../../packages/dominio/testes/apoio";
 import * as conta from "../src/servidor/conta";
 import * as api from "../src/servidor/loja-online";
 
@@ -148,39 +148,54 @@ describe("pedir de novo pelo link (E28 parte 2, decisão 0070)", () => {
   });
 
   it("limite por CÓDIGO (mesmo de IPs diferentes e sem IP) e por IP (quem tenta adivinhar); o código não vai para a tabela dos limites", async () => {
-    const a = await pedido();
-    const b = await pedido();
-    await atrasDoProxy(() =>
-      comLimites({ link: 3 }, async () => {
-        const s1: number[] = [];
-        for (let i = 0; i < 4; i++) s1.push((await deNovo(a, ipNovo())).status);
-        expect(s1).toEqual([200, 200, 200, 429]);
-        expect((await deNovo(b, ipNovo())).status).toBe(200);
-      }),
-    );
-    const c = await pedido();
-    await comLimites({ link: 2 }, async () => {
-      expect([(await deNovo(c)).status, (await deNovo(c)).status, (await deNovo(c)).status]).toEqual([200, 200, 429]);
+    // Cada rajada numa janela só do limite (minuto fixo, pelo relógio do banco), com pedidos e IPs novos: atravessando a
+    // virada, a contagem recomeçava e o 429 esperado virava 200 (suíte de 22/12/2026, a 11ª do limite padrão).
+    const usados: string[] = [];
+    await naMesmaJanela(db, ["minuto"], async () => {
+      const a = await pedido();
+      const b = await pedido();
+      usados.push(a, b);
+      await atrasDoProxy(() =>
+        comLimites({ link: 3 }, async () => {
+          const s1: number[] = [];
+          for (let i = 0; i < 4; i++) s1.push((await deNovo(a, ipNovo())).status);
+          expect(s1).toEqual([200, 200, 200, 429]);
+          expect((await deNovo(b, ipNovo())).status).toBe(200);
+        }),
+      );
     });
-    const certo = await pedido();
-    await atrasDoProxy(() =>
-      comLimites({ ip: 3 }, async () => {
-        const ip = ipNovo();
-        const s1: number[] = [];
-        for (let i = 0; i < 4; i++) s1.push((await deNovo(randomBytes(32).toString("base64url"), ip)).status);
-        expect(s1).toEqual([404, 404, 404, 429]);
-        expect((await deNovo(certo, ip)).status).toBe(429);
-        expect((await deNovo(certo, ipNovo())).status).toBe(200);
-      }),
-    );
+    await naMesmaJanela(db, ["minuto"], async () => {
+      const c = await pedido();
+      usados.push(c);
+      await comLimites({ link: 2 }, async () => {
+        expect([(await deNovo(c)).status, (await deNovo(c)).status, (await deNovo(c)).status]).toEqual([200, 200, 429]);
+      });
+    });
+    await naMesmaJanela(db, ["minuto"], async () => {
+      const certo = await pedido();
+      usados.push(certo);
+      await atrasDoProxy(() =>
+        comLimites({ ip: 3 }, async () => {
+          const ip = ipNovo();
+          const s1: number[] = [];
+          for (let i = 0; i < 4; i++) s1.push((await deNovo(randomBytes(32).toString("base64url"), ip)).status);
+          expect(s1).toEqual([404, 404, 404, 429]);
+          expect((await deNovo(certo, ip)).status).toBe(429);
+          expect((await deNovo(certo, ipNovo())).status).toBe(200);
+        }),
+      );
+    });
     // Com o limite padrão (10 por código por minuto), de IPs diferentes: o 11º é barrado.
-    const d = await pedido();
-    await atrasDoProxy(async () => {
-      const s1: number[] = [];
-      for (let i = 0; i < 11; i++) s1.push((await deNovo(d, ipNovo())).status);
-      expect(s1).toEqual([...Array<number>(10).fill(200), 429]);
+    await naMesmaJanela(db, ["minuto"], async () => {
+      const d = await pedido();
+      usados.push(d);
+      await atrasDoProxy(async () => {
+        const s1: number[] = [];
+        for (let i = 0; i < 11; i++) s1.push((await deNovo(d, ipNovo())).status);
+        expect(s1).toEqual([...Array<number>(10).fill(200), 429]);
+      });
     });
-    for (const segredo of [a, b, c, certo, d]) expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM limite_publico WHERE chave LIKE ${`%${segredo}%`}`.execute(db)).rows[0]!.n).toBe(0);
+    for (const segredo of usados) expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM limite_publico WHERE chave LIKE ${`%${segredo}%`}`.execute(db)).rows[0]!.n).toBe(0);
   });
 });
 
@@ -205,7 +220,12 @@ describe("pedir de novo pela conta (E28 parte 2, decisão 0070)", () => {
     const original = { ...conta.LIMITES_DA_CONTA.pedirDeNovo };
     Object.assign(conta.LIMITES_DA_CONTA.pedirDeNovo, { aparelho: 1 });
     try {
-      expect((await agir("pedir-de-novo", { corpo: { ref }, cookie: eu })).status).toBe(429);
+      // Duas na mesma janela do minuto (pelo relógio do banco): a segunda passa do 1 por aparelho.
+      const segunda = await naMesmaJanela(db, ["minuto"], async () => {
+        await agir("pedir-de-novo", { corpo: { ref }, cookie: eu });
+        return (await agir("pedir-de-novo", { corpo: { ref }, cookie: eu })).status;
+      });
+      expect(segunda).toBe(429);
     } finally {
       Object.assign(conta.LIMITES_DA_CONTA.pedirDeNovo, original);
     }

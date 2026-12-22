@@ -8,7 +8,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import { CARRINHO_JA_VIROU_PEDIDO, enviadorSimulado, salvarBairroDaLojaOnline, ProvedorPixSimulado, salvarCategoria, salvarConfigDaLojaOnline, salvarFicha, salvarIngrediente, salvarProduto, salvarTipoDeProducao, registrarEntrada, VERSAO_DO_ACEITE, type Ator } from "@erp/dominio";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "../../../packages/dominio/testes/apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, naMesmaJanela, prepararDados } from "../../../packages/dominio/testes/apoio";
 import { ErroDeRegra } from "@erp/dominio";
 import * as conta from "../src/servidor/conta";
 import { respostaDeErro } from "../src/servidor/http";
@@ -127,30 +127,39 @@ describe("o link de acompanhamento pela API (E28, decisão 0068)", () => {
   });
 
   it("limite por CÓDIGO: o mesmo link passa do teto e recebe 429 (mesmo de IPs diferentes); outro link continua; o código não vai para o banco", async () => {
-    const a = await pedidoPago();
-    const b = await pedidoPago();
-    await atrasDoProxy(() =>
-      comLimites({ link: 3 }, async () => {
-        const s1: number[] = [];
-        // Cada leitura de um IP diferente: só o limite por código segura.
-        for (let i = 0; i < 4; i++) s1.push((await ver(a, ipNovo())).status);
-        expect(s1).toEqual([200, 200, 200, 429]);
-        expect(await (await ver(a, ipNovo())).json()).toEqual({ erro: "bloqueado", mensagem: expect.stringContaining("Espere um minuto") });
-        expect((await ver(b, ipNovo())).status).toBe(200);
-      }),
-    );
+    // Cada rajada numa janela só do limite (minuto fixo, pelo relógio do banco), com pedidos novos: atravessando a
+    // virada, a contagem recomeçava e o 429 esperado virava 200.
+    const usados: string[] = [];
+    await naMesmaJanela(db, ["minuto"], async () => {
+      const a = await pedidoPago();
+      const b = await pedidoPago();
+      usados.push(a, b);
+      await atrasDoProxy(() =>
+        comLimites({ link: 3 }, async () => {
+          const s1: number[] = [];
+          // Cada leitura de um IP diferente: só o limite por código segura.
+          for (let i = 0; i < 4; i++) s1.push((await ver(a, ipNovo())).status);
+          expect(s1).toEqual([200, 200, 200, 429]);
+          expect(await (await ver(a, ipNovo())).json()).toEqual({ erro: "bloqueado", mensagem: expect.stringContaining("Espere um minuto") });
+          expect((await ver(b, ipNovo())).status).toBe(200);
+        }),
+      );
+    });
     // Sem o IP (fora do proxy) o limite por código vale do mesmo jeito.
-    const c = await pedidoPago();
-    await comLimites({ link: 2 }, async () => {
-      expect([(await ver(c)).status, (await ver(c)).status, (await ver(c)).status]).toEqual([200, 200, 429]);
+    await naMesmaJanela(db, ["minuto"], async () => {
+      const c = await pedidoPago();
+      usados.push(c);
+      await comLimites({ link: 2 }, async () => {
+        expect([(await ver(c)).status, (await ver(c)).status, (await ver(c)).status]).toEqual([200, 200, 429]);
+      });
     });
     // Na tabela dos limites, só um resumo (nunca o código).
-    for (const segredo of [a, b, c]) expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM limite_publico WHERE chave LIKE ${`%${segredo}%`}`.execute(db)).rows[0]!.n).toBe(0);
+    for (const segredo of usados) expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM limite_publico WHERE chave LIKE ${`%${segredo}%`}`.execute(db)).rows[0]!.n).toBe(0);
   });
 
   it("limite por IP: quem tenta adivinhar códigos (todos errados) para no teto do IP; outro IP continua", async () => {
     const certo = await pedidoPago();
-    await atrasDoProxy(() =>
+    await naMesmaJanela(db, ["minuto"], () => atrasDoProxy(() =>
       comLimites({ ip: 3 }, async () => {
         const ip = ipNovo();
         const s1: number[] = [];
@@ -160,7 +169,7 @@ describe("o link de acompanhamento pela API (E28, decisão 0068)", () => {
         expect((await ver(certo, ip)).status).toBe(429);
         expect((await ver(certo, ipNovo())).status).toBe(200);
       }),
-    );
+    ));
   });
 
   it("'Pagar' repetido depois que o link do pedido deixou de valer (conta apagada): 409 com a frase do carrinho que já virou pedido, sem link novo", async () => {
