@@ -44,19 +44,27 @@ Ao terminar cada tarefa, marque **Fiz esta tarefa** na tela **Meu treino** (toqu
 
 ## 3. Conferir um fechamento de caixa com diferença
 
-**Antes:** um fechamento com diferença (o treino já começa com um: Caixa 2, falta de R$ 20,00).
+**Antes:** um fechamento com diferença (o treino já começa com um: Caixa do treino, falta de R$ 20,00; nenhum aluno abre esse terminal).
 
-1. Abra **Fechamentos do caixa** no menu.
-2. Na aba **Para conferir**, toque no fechamento (no treino: **Caixa 2**).
-3. Veja o esperado, o contado e a diferença (no treino: **Falta R$ 20,00**).
-4. Em **Justificativa**, escreva **Troco dado a mais (treino)**.
-5. Toque em **Conferir o fechamento**.
+1. Primeiro o envelope: enquanto ele espera no cofre, o fechamento não mostra o esperado, o contado nem a diferença (com eles daria para saber o valor do envelope).
+2. Abra **Cofre** no menu.
+3. Na aba **Para recontar**, toque no envelope do **Caixa do treino**.
+4. Conte o envelope cédula por cédula (no treino: **1** de R$ 50, **1** de R$ 20 e **1** de R$ 10).
+5. Em **Contei: quantas de R$ 20**, escreva **1**.
+6. Em **Contei: quantas de R$ 10**, escreva **1**.
+7. Toque em **Gravar a recontagem**.
+8. Abra **Fechamentos do caixa** no menu.
+9. Na aba **Para conferir**, toque no fechamento (no treino: **Caixa do treino**).
+10. Veja o esperado, o contado e a diferença (no treino: **Falta R$ 20,00**).
+11. Em **Justificativa**, escreva **Troco dado a mais (treino)**.
+12. Toque em **Conferir o fechamento**.
 
 **Como saber que deu certo:** Aparece **Fechamento conferido.** e ele entra sozinho no faturamento.
 
 **Erros comuns**
 
 - **Não aparece o botão Conferir.** Quem fechou o caixa nunca confere o próprio fechamento.
+- **Aparece "Recontar o envelope antes".** A janela diz o motivo: um envelope deste caixa ainda no cofre (reconte no Cofre), um envelope do caixa anterior do mesmo terminal, ou o caixa seguinte do terminal ainda aberto ou com envelope no cofre (também depois de caixas que não mandaram nada ao cofre e ainda não foram conferidos: o troco passa por eles até o caixa aberto). Quem autorizou a sangria ou já viu o valor dela pede a outro gerente. Um sócio pode ter conferido antes, quando só o caixa seguinte segura: a conferência dele aparece para você quando o caixa seguinte fechar e tiver os envelopes recontados.
 
 ## 4. Ver o que precisa comprar
 
