@@ -25,6 +25,9 @@
   --escura-texto: #F6DD8C; --marca: #E77019; --ambar: #F6A52B;
   --sucesso: #2F6B3A; --sucesso-fundo: #E3F0DF; --aviso: #7F5300; --aviso-fundo: #FBEBC4;
   --erro: #A3261A; --erro-fundo: #FBE1DA; --info: #2E5E7E; --info-fundo: #E1ECF3;
+  /* Superfícies da tela final (escura) e do alto contraste (H27: branco puro e preto). */
+  --escura-cartao: #2A201B; --escura-apoio: #CDB8A3; --escura-borda: #4A382E; --escura-ok: #8FCB98;
+  --contraste-fundo: #FFFFFF; --contraste-texto: #000000;
   --titulo: "Fraunces", Georgia, serif; --texto-f: "Figtree", system-ui, sans-serif;
 }
 * { box-sizing: border-box; }
@@ -48,6 +51,7 @@ button:focus-visible { outline: 6px solid var(--marca); outline-offset: 4px; }
 .painel input { width: 18px; height: 18px; accent-color: #F6A52B; }
 .painel .simular { display: grid; gap: 6px; }
 .painel .simular button { background: #2A201B; border: 1px solid #4A382E; color: #F6EADB; border-radius: 8px; padding: 8px 10px; text-align: left; }
+.painel .simular button[aria-pressed="true"] { background: #F6A52B; color: #2A1710; font-weight: 700; }
 .nota { background: #2A201B; border-left: 3px solid #F6A52B; border-radius: 6px; padding: 10px 12px; color: #F6EADB; min-height: 64px; }
 .nota b { color: #F6DD8C; }
 
@@ -59,11 +63,42 @@ button:focus-visible { outline: 6px solid var(--marca); outline-offset: 4px; }
 .tela { position: absolute; inset: 0; display: none; flex-direction: column; background: var(--fundo); }
 .tela.ativa { display: flex; animation: entrar .28s ease-out; }
 @keyframes entrar { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
-.totem.alcance .tela:not(#t-descanso) .conteudo { padding-top: 420px; }
+.totem.letra-maior .topo .tecla-topo { font-size: 20px; }
+/* Tela mais baixa (H27, modo alcance): tudo o que se toca desce para a metade de baixo; a faixa de cima fica vazia. */
+.totem.alcance .tela:not(#t-descanso):not(#t-pronto) { padding-top: 760px; }
+.totem.alcance .tela:not(#t-descanso):not(#t-pronto)::before { content: "Tela mais baixa ligada: tudo o que você precisa tocar está aqui embaixo"; position: absolute; top: 0; left: 0; right: 0; height: 760px; box-sizing: border-box; display: flex; align-items: flex-end; justify-content: center; padding: 0 80px 40px; text-align: center; font-size: 28px; color: var(--apoio); background: var(--faixa); border-bottom: 2px solid var(--borda-suave); }
+.totem.alcance .conteudo { overflow-y: auto; }
+.totem.alcance .veu { align-items: flex-end; }
+
+/* Alto contraste (H27): fundo branco puro, texto preto, bordas fortes e botões com contorno. Só troca as variáveis. */
+.totem.contraste {
+  --fundo: var(--contraste-fundo); --faixa: var(--contraste-fundo); --cartao: var(--contraste-fundo);
+  --borda-suave: var(--contraste-texto); --borda: var(--contraste-texto); --texto: var(--contraste-texto); --apoio: var(--contraste-texto);
+  --botao: var(--contraste-texto); --botao-texto: var(--contraste-fundo); --botao-tocar: var(--contraste-texto);
+  --preco: var(--contraste-texto); --selo-fundo: var(--contraste-fundo); --selo-texto: var(--contraste-texto); --ouro: var(--contraste-fundo);
+  --escura: var(--contraste-texto); --escura-texto: var(--contraste-fundo); --marca: var(--contraste-texto); --ambar: var(--contraste-fundo);
+  --escura-cartao: var(--contraste-texto); --escura-apoio: var(--contraste-fundo); --escura-borda: var(--contraste-fundo);
+  --aviso-fundo: var(--contraste-fundo); --info-fundo: var(--contraste-fundo); --sucesso-fundo: var(--contraste-fundo);
+}
+.totem.contraste .botao, .totem.contraste .chip { outline: 4px solid var(--contraste-texto); outline-offset: 3px; }
+.totem.contraste .tecla-topo { border: 4px solid var(--contraste-texto); }
+.totem.contraste .barra .botao, .totem.contraste #t-pronto .botao { outline-color: var(--contraste-fundo); }
+.totem.contraste .selo, .totem.contraste .aviso, .totem.contraste .faixa-cheia, .totem.contraste .previsao, .totem.contraste .alergeno { box-shadow: inset 0 0 0 3px var(--contraste-texto); }
+.totem.contraste .produto, .totem.contraste .mini, .totem.contraste .escolha, .totem.contraste .forma, .totem.contraste .opcao, .totem.contraste .repetir { box-shadow: inset 0 0 0 4px var(--contraste-texto); border-color: var(--contraste-texto); }
+.totem.contraste .opcao[aria-pressed="true"] { background: var(--contraste-fundo); }
+.totem.contraste .trilho button[aria-pressed="true"] { box-shadow: inset 10px 0 0 var(--contraste-texto), inset 0 0 0 3px var(--contraste-texto); }
+.totem.contraste .selo--foto { box-shadow: none; }
 
 /* Topo comum */
-.topo { flex: none; height: 132px; display: flex; align-items: center; gap: 12px; padding: 0 28px; background: var(--cartao); border-bottom: 2px solid var(--borda-suave); }
-.topo img { height: 56px; }
+.topo { flex: none; height: 132px; display: flex; align-items: center; gap: 8px; padding: 0 20px; background: var(--cartao); border-bottom: 2px solid var(--borda-suave); }
+.topo > img { height: 44px; }
+/* Teclas do topo (ícone em cima, nome embaixo): cabem o modo, a conta, acessibilidade, chamar atendente (H25) e recomeçar. */
+.tecla-topo { min-height: 108px; min-width: 108px; padding: 8px 12px; border-radius: 22px; border: 2px solid var(--borda-suave); background: var(--cartao); display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: 19px; font-weight: 700; line-height: 1.1; white-space: nowrap; flex: none; }
+.tecla-topo svg { width: 36px; height: 36px; }
+.tecla-topo--ouro { background: var(--ouro); border-color: var(--ouro); }
+.tecla-topo--conta { background: var(--sucesso-fundo); border-color: var(--sucesso); color: var(--sucesso); }
+.tecla-topo--chamar { border-color: var(--botao); color: var(--botao); }
+.tecla-topo:active { transform: scale(.97); }
 .topo .chip { min-height: 72px; padding: 0 16px; font-size: 24px; gap: 8px; }
 .topo .chip svg { width: 30px; height: 30px; }
 .topo .espaco { flex: 1; }
@@ -311,16 +346,16 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
 
 /* ===== 9. Pronto ===== */
 #t-pronto { background: var(--escura); color: #FFFDF9; }
-.pronto { padding: 90px 64px 56px; align-items: center; text-align: center; gap: 26px; }
+.pronto { padding: 60px 56px 36px; align-items: center; text-align: center; gap: 24px; }
 .check { width: 170px; height: 170px; border-radius: 50%; background: var(--sucesso-fundo); color: var(--sucesso); display: flex; align-items: center; justify-content: center; animation: surgir .5s cubic-bezier(.2,1.6,.4,1); }
 .check svg { width: 100px; height: 100px; }
 @keyframes surgir { from { transform: scale(.3); opacity: 0; } }
 .pronto h2.titulo { color: #FFFDF9; font-size: 80px; }
-.senha { background: var(--ouro); color: var(--texto); border-radius: 40px; padding: 30px 90px 40px; margin-top: 10px; }
+.senha { background: var(--ouro); color: var(--texto); border-radius: 40px; padding: 22px 90px 30px; }
 .senha span { display: block; font-size: 30px; font-weight: 700; letter-spacing: .2em; text-transform: uppercase; }
-.senha b { display: block; font-family: var(--titulo); font-size: 260px; line-height: .9; font-variant-numeric: tabular-nums; }
-.pronto-info { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; width: 100%; margin-top: 16px; }
-.pronto-info div { background: #2A201B; border-radius: 26px; padding: 26px; text-align: left; }
+.senha b { display: block; font-family: var(--titulo); font-size: 210px; line-height: .9; font-variant-numeric: tabular-nums; }
+.pronto-info { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; width: 100%; }
+.pronto-info div { background: var(--escura-cartao); border-radius: 26px; padding: 26px; text-align: left; }
 .pronto-info small { display: block; color: #CDB8A3; font-size: 24px; }
 .pronto-info b { font-size: 36px; }
 .pontos { background: #1F3324; color: #8FCB98; border-radius: 26px; padding: 22px 28px; width: 100%; font-size: 28px; display: flex; align-items: center; gap: 18px; text-align: left; }
@@ -386,6 +421,85 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
 .celular-pedido { border-top: 1px solid var(--borda-suave); padding-top: 14px; display: grid; gap: 6px; font-size: 16px; }
 .celular-pedido div { display: flex; justify-content: space-between; }
 
+/* ===== Padrão alto (H24 a H34, 22/12/2026) ===== */
+/* Etapas no topo: Pedido · Pagamento · Pronto (discreto, sem caixa alta) */
+.etapas { flex: none; display: flex; align-items: center; justify-content: center; gap: 16px; height: 66px; background: var(--fundo); border-bottom: 1px solid var(--borda-suave); font-size: 24px; color: var(--apoio); }
+.etapa { display: inline-flex; align-items: center; gap: 10px; }
+.etapa i { font-style: normal; width: 36px; height: 36px; border-radius: 50%; border: 2px solid var(--borda-suave); display: inline-flex; align-items: center; justify-content: center; font-size: 19px; font-weight: 700; }
+.etapa.feita { color: var(--sucesso); }
+.etapa.feita i { background: var(--sucesso-fundo); border-color: var(--sucesso); }
+.etapa.atual { color: var(--texto); font-weight: 700; }
+.etapa.atual i { background: var(--escura); border-color: var(--escura); color: var(--escura-texto); }
+.etapas .traco { width: 56px; height: 2px; background: var(--borda-suave); }
+
+/* Chamar atendente fora do topo (tela do produto e telas de problema) */
+.ajuda-canto { position: absolute; top: 28px; right: 28px; display: flex; gap: 12px; z-index: 2; }
+.ajuda-canto .chip { min-height: 88px; font-size: 26px; padding: 0 24px; }
+.chip--chamar { color: var(--botao); border-color: var(--botao); }
+
+/* Aviso de cozinha cheia */
+.faixa-cheia { flex: none; display: flex; align-items: center; justify-content: center; gap: 14px; padding: 14px 28px; background: var(--aviso-fundo); color: var(--aviso); font-size: 25px; font-weight: 600; border-bottom: 1px solid var(--borda-suave); }
+.faixa-cheia[hidden] { display: none; }
+.faixa-cheia svg { width: 34px; height: 34px; flex: none; }
+.selo--demora { background: var(--aviso-fundo); color: var(--aviso); }
+.selo--fechado { background: var(--faixa); color: var(--apoio); box-shadow: inset 0 0 0 2px var(--borda-suave); }
+.trilho small { display: block; font-size: 18px; font-weight: 600; color: var(--aviso); line-height: 1.15; }
+
+/* Atalho do almoço e repetir o último pedido */
+.atalho { margin-bottom: 48px; }
+.atalho-grade { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+.atalho-cartao { position: relative; height: 330px; border: 0; padding: 0; border-radius: 28px; overflow: hidden; text-align: left; color: var(--botao-texto); background: var(--escura); box-shadow: 0 8px 26px rgba(53,30,23,.14); }
+.atalho-cartao img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.atalho-cartao::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 22%, color-mix(in srgb, var(--escura) 70%, transparent) 55%, color-mix(in srgb, var(--escura) 94%, transparent) 100%); }
+.atalho-cartao > span { position: absolute; left: 26px; right: 26px; bottom: 22px; z-index: 1; display: flex; flex-direction: column; gap: 4px; }
+.atalho-cartao b { font-family: var(--titulo); font-size: 46px; line-height: 1.02; }
+.atalho-cartao small { font-size: 24px; color: var(--botao-texto); }
+.atalho-cartao .preco-atalho { font-family: var(--titulo); font-size: 30px; line-height: 1.1; color: var(--escura-texto); white-space: nowrap; }
+.atalho-cartao:active { transform: scale(.985); }
+.repetir { display: grid; grid-template-columns: 1fr auto; gap: 24px; align-items: center; background: var(--sucesso-fundo); border-radius: 28px; padding: 26px 30px; margin-bottom: 44px; }
+.repetir b { font-family: var(--titulo); font-size: 38px; line-height: 1.1; display: block; color: var(--texto); }
+.repetir ul { margin: 8px 0 0; padding: 0; list-style: none; font-size: 25px; color: var(--apoio); }
+.repetir .botao { min-height: 108px; background: var(--sucesso); padding: 0 34px; }
+
+/* Alérgenos e informações do prato (H34) */
+.alergenos { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 8px; }
+.alergeno { display: inline-flex; align-items: center; gap: 8px; padding: 6px 18px; border-radius: 999px; border: 2px solid var(--borda-suave); background: var(--cartao); color: var(--apoio); font-size: 22px; font-weight: 600; }
+.alergeno--veg { border-color: var(--sucesso); color: var(--sucesso); }
+.alergenos-fonte { font-size: 20px; color: var(--apoio); margin: 0 0 24px; }
+
+/* Talheres e guardanapo (só para levar) */
+.talheres { margin-top: 36px; }
+.talheres .grupo-cabeca b { font-size: 38px; }
+
+/* Folha rápida: quantidade numa linha; "Não, obrigado" do mesmo tamanho de "Adicionar" (H31) */
+.folha-qtd { display: flex; align-items: center; justify-content: space-between; gap: 24px; font-weight: 600; }
+.folha-botoes { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.folha-botoes .botao { width: 100%; padding: 0 24px; }
+
+/* Janelas novas: acessibilidade e chamar atendente */
+.janela .lista-acess { display: grid; gap: 16px; width: 100%; }
+.janela .lista-acess .opcao { min-height: 116px; }
+.opcao .opcao-txt small { color: var(--apoio); font-weight: 400; }
+.acess-celular { display: grid; grid-template-columns: 250px 1fr; gap: 30px; align-items: center; text-align: left; background: var(--faixa); border-radius: 26px; padding: 24px 28px; width: 100%; }
+.acess-celular[hidden] { display: none; }
+.acess-celular p { font-size: 28px; color: var(--texto); }
+.janela .icone-janela { width: 150px; height: 150px; border-radius: 50%; background: var(--sucesso-fundo); color: var(--sucesso); display: flex; align-items: center; justify-content: center; }
+.janela .icone-janela svg { width: 84px; height: 84px; }
+
+/* Tela final: comprovante (H26) e acompanhar pelo celular */
+.pronto-cabeca { display: flex; align-items: center; gap: 26px; }
+.pronto-cabeca .check { width: 116px; height: 116px; }
+.pronto-cabeca .check svg { width: 70px; height: 70px; }
+.cartao-escuro { background: var(--escura-cartao); border-radius: 26px; padding: 24px 26px; width: 100%; text-align: left; display: flex; flex-direction: column; gap: 20px; }
+.qr-linha { display: grid; grid-template-columns: 196px 1fr; gap: 28px; align-items: center; }
+.qr-linha .qr { padding: 10px; border-radius: 14px; box-shadow: none; }
+.qr-linha h4 { font-family: var(--titulo); font-size: 38px; line-height: 1.05; margin: 0 0 8px; color: var(--botao-texto); }
+.qr-linha p { margin: 0; font-size: 25px; color: var(--escura-apoio); }
+.receber { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.botao--fantasma { background: transparent; color: var(--escura-texto); border: 2px solid var(--escura-borda); min-height: 108px; font-size: 25px; line-height: 1.15; padding: 0 16px; gap: 12px; text-align: left; justify-content: flex-start; }
+.botao--fantasma svg { width: 40px; height: 40px; flex: none; }
+.botao--fantasma:active { background: var(--escura-borda); }
+
 /* Tela pequena: o painel vai para cima */
 .abre-painel { display: none; }
 @media (max-width: 900px) {
@@ -411,8 +525,13 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
   <label><input type="checkbox" id="op-conta"> Cliente entrou pelo app (Ana)</label>
   <label><input type="checkbox" id="op-cartao" checked> Com maquininha integrada</label>
   <label><input type="checkbox" id="op-letra"> Letra maior</label>
+  <label><input type="checkbox" id="op-contraste"> Alto contraste</label>
   <label><input type="checkbox" id="op-alcance"> Tela mais baixa (cadeirante, criança)</label>
   <label><input type="checkbox" id="op-inatividade"> Inatividade de verdade (90 s)</label>
+  <h2>Horário simulado</h2>
+  <label><input type="radio" name="horario" value="manha"> Manhã (antes das 11h)</label>
+  <label><input type="radio" name="horario" value="almoco"> Almoço (11h às 14h30)</label>
+  <label><input type="radio" name="horario" value="noite"> Noite (depois das 14h30)</label>
   <h2>Simular</h2>
   <div class="simular">
     <button data-sim="pago">Pagamento aprovado</button>
@@ -421,6 +540,7 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
     <button data-sim="acabou">Item acabou antes de pagar</button>
     <button data-sim="inativo">Cliente parou de tocar</button>
     <button data-sim="semrede">Totem sem internet</button>
+    <button data-sim="cheia" id="sim-cheia" aria-pressed="false">Cozinha cheia: desligado</button>
   </div>
   <p style="margin-top:18px">Preços do cardápio de 18/11/2026. Fotos do site (imagem ilustrativa). Desconto e pontos do Clube são exemplo: quem define são os sócios.</p>
 </aside>
@@ -487,7 +607,7 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
           </div>
           <div class="inicio-rodape">
             <button class="link" data-ir="descanso">‹ Voltar</button>
-            <span class="suave" style="font-size:24px">Precisa de ajuda? Chame alguém da equipe.</span>
+            <span class="suave" style="font-size:24px">Prefere pedir no caixa? Ele está sempre aberto.</span>
           </div>
         </div>
       </section>
@@ -495,6 +615,7 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
       <!-- 3. Cardápio -->
       <section class="tela" id="t-cardapio" aria-label="Cardápio">
         <header class="topo" data-topo></header>
+        <div class="faixa-cheia" data-cheia hidden></div>
         <div class="conteudo cardapio">
           <nav class="trilho" id="trilho" aria-label="Categorias"></nav>
           <div class="vitrine" id="vitrine"></div>
@@ -505,12 +626,15 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
       <!-- 4. Produto -->
       <section class="tela" id="t-produto" aria-label="Escolher o produto">
         <div class="conteudo produto-tela" id="produto-tela"></div>
+        <div class="ajuda-canto" data-ajuda></div>
         <div class="acao-fixa" id="produto-acao"></div>
       </section>
 
       <!-- 5. Pedido -->
       <section class="tela" id="t-pedido" aria-label="Seu pedido">
         <header class="topo" data-topo></header>
+        <div class="etapas" data-etapas></div>
+        <div class="faixa-cheia" data-cheia hidden></div>
         <div class="conteudo pedido" id="pedido"></div>
         <div class="barra" data-barra-pedido></div>
       </section>
@@ -518,6 +642,7 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
       <!-- 6. Nome -->
       <section class="tela" id="t-nome" aria-label="Nome para chamar">
         <header class="topo" data-topo></header>
+        <div class="etapas" data-etapas></div>
         <div class="conteudo">
           <div class="nome">
             <p class="sobre">Quase lá</p>
@@ -537,6 +662,7 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
       <!-- 7. Pagamento -->
       <section class="tela" id="t-pagamento" aria-label="Como pagar">
         <header class="topo" data-topo></header>
+        <div class="etapas" data-etapas></div>
         <div class="conteudo pagar">
           <div>
             <p class="sobre">Pagamento</p>
@@ -566,6 +692,7 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
       <!-- 8. Pix -->
       <section class="tela" id="t-pix" aria-label="Pagar com Pix">
         <header class="topo" data-topo></header>
+        <div class="etapas" data-etapas></div>
         <div class="conteudo pix">
           <h2 class="titulo">Pague com Pix</h2>
           <div class="pix-valor" id="pix-valor"></div>
@@ -587,6 +714,7 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
       <!-- 8b. Cartão -->
       <section class="tela" id="t-cartao" aria-label="Pagar com cartão">
         <header class="topo" data-topo></header>
+        <div class="etapas" data-etapas></div>
         <div class="conteudo cartao-tela" id="cartao-tela"></div>
       </section>
 
@@ -597,6 +725,7 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
 
       <!-- Problemas -->
       <section class="tela" id="t-vencido" aria-label="Pix venceu">
+        <div class="ajuda-canto" data-ajuda></div>
         <div class="conteudo problema">
           <div class="icone-grande" style="background:var(--aviso-fundo);color:var(--aviso)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg></div>
           <h2 class="titulo">O tempo do Pix acabou</h2>
@@ -610,6 +739,7 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
       </section>
 
       <section class="tela" id="t-devolucao" aria-label="Pago, mas um item acabou">
+        <div class="ajuda-canto" data-ajuda></div>
         <div class="conteudo problema">
           <div class="icone-grande" style="background:var(--info-fundo);color:var(--info)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></div>
           <h2 class="titulo">Não conseguimos fazer seu pedido</h2>
@@ -623,6 +753,7 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
       </section>
 
       <section class="tela" id="t-cancelado" aria-label="Pedido cancelado">
+        <div class="ajuda-canto" data-ajuda></div>
         <div class="conteudo problema">
           <div class="icone-grande" style="background:var(--faixa);color:var(--apoio)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></div>
           <h2 class="titulo">Pedido cancelado</h2>
@@ -671,6 +802,26 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
             <button class="botao botao--claro" id="sair-nao">Continuar conectado</button>
             <button class="botao" id="sair-sim">Sair</button>
           </div>
+        </div>
+      </div>
+      <div class="veu" id="v-acess">
+        <div class="janela">
+          <h3>Acessibilidade</h3>
+          <p>Toque para ligar ou desligar. Vale até o fim do seu pedido.</p>
+          <div class="lista-acess" id="lista-acess"></div>
+          <div class="acess-celular" id="acess-celular" hidden>
+            <div class="qr" id="qr-acess"></div>
+            <p>Aponte a câmera: o pedido continua no seu celular, com o leitor de tela dele.</p>
+          </div>
+          <button class="botao botao--largo" id="acess-ok">Pronto</button>
+        </div>
+      </div>
+      <div class="veu" id="v-chamar">
+        <div class="janela">
+          <div class="icone-janela"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg></div>
+          <h3>Já avisamos a equipe</h3>
+          <p>Alguém vem até você. Seu pedido continua aqui.</p>
+          <button class="botao botao--largo" id="chamar-ok">Ok</button>
         </div>
       </div>
       <div class="veu" id="v-rapido"><div class="folha" id="folha"></div></div>
@@ -723,28 +874,30 @@ const CATEGORIAS = [
   { id: "bebidas", nome: "Bebidas", texto: "Sucos naturais de 300 ml e mais.", icone: '<path d="M7 3h10l-1.5 18h-7z"/><path d="M7.5 8h9M14 3l2-2"/>' },
 ];
 const PRODUTOS = [
-  { id: 1, cat: "burger", nome: "Cheddar E-MOTION Bacon", preco: 3490, foto: "cheddar", desc: "Brioche, bife 150 g, cama de bacon, barbecue, cheddar, picles e geleia de bacon.", tipo: "burger", tirar: ["Picles", "Barbecue", "Geleia de bacon"], selo: "Mais pedido" },
-  { id: 2, cat: "burger", nome: "Mr. Catra", preco: 4290, foto: "catra", desc: "Brioche, tiras de alcatra, peito de peru, bacon, muçarela, cream cheese e anel de cebola.", tipo: "burger", tirar: ["Peito de peru", "Anel de cebola", "Cream cheese"] },
-  { id: 3, cat: "burger", nome: "Hambúrguer Especial", preco: 1990, desc: "Brioche, bife artesanal 100 g, maionese caseira, alface, tomate e batata palha.", tipo: "burger", tirar: ["Alface", "Tomate", "Maionese", "Batata palha"] },
-  { id: 4, cat: "burger", nome: "Cheese Bacon", preco: 2490, desc: "Brioche, bife 100 g, muçarela, bacon, maionese caseira, alface, tomate e batata palha.", tipo: "burger", tirar: ["Alface", "Tomate", "Maionese", "Batata palha"] },
-  { id: 5, cat: "burger", nome: "Australian BBQ", preco: 3490, desc: "Pão australiano, bife 150 g, duplo cheddar, cama de bacon, cebola caramelizada e barbecue.", tipo: "burger", tirar: ["Cebola caramelizada", "Barbecue"], selo: "Últimas unidades" },
-  { id: 10, cat: "almoco", nome: "Prato do dia: Strogonoff de frango", preco: 2300, foto: "strogonoff", desc: "Arroz, batata palha e salada. O prato do dia muda todo dia.", tipo: "simples" },
-  { id: 11, cat: "almoco", nome: "Monte seu executivo", preco: 3990, foto: "picanha", desc: "Arroz, acompanhamento, salada e a proteína que você escolher.", tipo: "executivo", aPartir: true },
-  { id: 20, cat: "porcoes", nome: "Trio Mineiro", preco: 4990, foto: "trio", desc: "300 g de torresmo, 300 g de mandioca frita e 200 g de linguiça.", tipo: "simples" },
-  { id: 21, cat: "porcoes", nome: "Batata frita com queijo e bacon", preco: 2990, desc: "400 g de batata, queijo derretido e bacon.", tipo: "simples" },
-  { id: 22, cat: "porcoes", nome: "Bolinhos de bacalhau", preco: 2490, desc: "12 unidades.", tipo: "simples" },
-  { id: 23, cat: "porcoes", nome: "Bolinho de feijoada", preco: 2490, desc: "12 unidades.", tipo: "simples", esgotado: true },
-  { id: 30, cat: "cafe", nome: "Cappuccino da casa", preco: 1190, foto: "cappuccino", desc: "Espresso, leite vaporizado e a espuma da casa.", tipo: "simples" },
-  { id: 31, cat: "cafe", nome: "Café coado", preco: 490, foto: "cafe2", desc: "Feito na hora.", tipo: "simples" },
-  { id: 32, cat: "cafe", nome: "Café com leite", preco: 590, foto: "cafe3", desc: "Café coado com leite quente.", tipo: "simples" },
-  { id: 33, cat: "cafe", nome: "Pão de queijo", preco: 200, desc: "Por unidade, saindo do forno.", tipo: "simples" },
-  { id: 34, cat: "cafe", nome: "Coxinha com catupiry", preco: 850, desc: "Massa da casa, frango e catupiry.", tipo: "simples" },
-  { id: 40, cat: "doces", nome: "Fatia de torta Red Velvet", preco: 1890, foto: "redvelvet", desc: "Massa aveludada e recheio cremoso.", tipo: "torta", selo: "Últimas unidades" },
-  { id: 41, cat: "doces", nome: "Fatia de torta de chocolate", preco: 1890, foto: "tortachoc", desc: "Chocolate intenso. Fica ótima com sorvete.", tipo: "torta" },
-  { id: 42, cat: "doces", nome: "Brownie com Nutella", preco: 1250, desc: "Com amendoim ou morango.", tipo: "simples" },
-  { id: 50, cat: "bebidas", nome: "Limonada suíça", preco: 1390, foto: "limonada", desc: "300 ml, natural.", tipo: "simples" },
-  { id: 51, cat: "bebidas", nome: "Suco natural de laranja", preco: 1190, foto: "suco", desc: "300 ml, espremido na hora.", tipo: "simples" },
-  { id: 52, cat: "bebidas", nome: "Vitamina de açaí", preco: 1690, desc: "Batida com leite.", tipo: "simples" },
+  { id: 1, cat: "burger", nome: "Cheddar E-MOTION Bacon", preco: 3490, foto: "cheddar", desc: "Brioche, bife 150 g, cama de bacon, barbecue, cheddar, picles e geleia de bacon.", tipo: "burger", tirar: ["Picles", "Barbecue", "Geleia de bacon"], selo: "Mais pedido", alergenos: ["gluten", "lactose"] },
+  { id: 2, cat: "burger", nome: "Mr. Catra", preco: 4290, foto: "catra", desc: "Brioche, tiras de alcatra, peito de peru, bacon, muçarela, cream cheese e anel de cebola.", tipo: "burger", tirar: ["Peito de peru", "Anel de cebola", "Cream cheese"], alergenos: ["gluten", "lactose"], longo: true },
+  { id: 3, cat: "burger", nome: "Hambúrguer Especial", preco: 1990, desc: "Brioche, bife artesanal 100 g, maionese caseira, alface, tomate e batata palha.", tipo: "burger", tirar: ["Alface", "Tomate", "Maionese", "Batata palha"], alergenos: ["gluten"] },
+  { id: 4, cat: "burger", nome: "Cheese Bacon", preco: 2490, desc: "Brioche, bife 100 g, muçarela, bacon, maionese caseira, alface, tomate e batata palha.", tipo: "burger", tirar: ["Alface", "Tomate", "Maionese", "Batata palha"], alergenos: ["gluten", "lactose"] },
+  { id: 5, cat: "burger", nome: "Australian BBQ", preco: 3490, desc: "Pão australiano, bife 150 g, duplo cheddar, cama de bacon, cebola caramelizada e barbecue.", tipo: "burger", tirar: ["Cebola caramelizada", "Barbecue"], selo: "Últimas unidades", alergenos: ["gluten", "lactose"] },
+  { id: 10, cat: "almoco", nome: "Prato do dia: Strogonoff de frango", preco: 2300, foto: "strogonoff", desc: "Arroz, batata palha e salada. O prato do dia muda todo dia.", tipo: "simples", alergenos: ["lactose"] },
+  { id: 11, cat: "almoco", nome: "Monte seu executivo", preco: 3990, foto: "picanha", desc: "Arroz, acompanhamento, salada e a proteína que você escolher.", tipo: "executivo", aPartir: true, alergenos: null, alergenosNota: "Depende das escolhas: o nhoque tem glúten; o purê e os legumes na manteiga têm lactose", longo: true },
+  { id: 20, cat: "porcoes", nome: "Trio Mineiro", preco: 4990, foto: "trio", desc: "300 g de torresmo, 300 g de mandioca frita e 200 g de linguiça.", tipo: "simples", alergenos: [], longo: true },
+  { id: 21, cat: "porcoes", nome: "Batata frita com queijo e bacon", preco: 2990, desc: "400 g de batata, queijo derretido e bacon.", tipo: "simples", alergenos: ["lactose"] },
+  { id: 22, cat: "porcoes", nome: "Bolinhos de bacalhau", preco: 2490, desc: "12 unidades.", tipo: "simples", alergenos: ["gluten"] },
+  { id: 23, cat: "porcoes", nome: "Bolinho de feijoada", preco: 2490, desc: "12 unidades.", tipo: "simples", esgotado: true, alergenos: ["gluten"] },
+  { id: 30, cat: "cafe", nome: "Cappuccino da casa", preco: 1190, foto: "cappuccino", desc: "Espresso, leite vaporizado e a espuma da casa.", tipo: "simples", alergenos: ["lactose"] },
+  { id: 31, cat: "cafe", nome: "Café coado", preco: 490, foto: "cafe2", desc: "Feito na hora.", tipo: "simples", alergenos: [] },
+  { id: 32, cat: "cafe", nome: "Café com leite", preco: 590, foto: "cafe3", desc: "Café coado com leite quente.", tipo: "simples", alergenos: ["lactose"] },
+  { id: 33, cat: "cafe", nome: "Pão de queijo", preco: 200, desc: "Por unidade, saindo do forno.", tipo: "simples", alergenos: ["lactose"], veg: true },
+  { id: 34, cat: "cafe", nome: "Coxinha com catupiry", preco: 850, desc: "Massa da casa, frango e catupiry.", tipo: "simples", alergenos: ["gluten", "lactose"] },
+  { id: 40, cat: "doces", nome: "Fatia de torta Red Velvet", preco: 1890, foto: "redvelvet", desc: "Massa aveludada e recheio cremoso.", tipo: "torta", selo: "Últimas unidades", alergenos: ["gluten", "lactose"], veg: true },
+  { id: 41, cat: "doces", nome: "Fatia de torta de chocolate", preco: 1890, foto: "tortachoc", desc: "Chocolate intenso. Fica ótima com sorvete.", tipo: "torta", alergenos: ["gluten", "lactose"], veg: true },
+  { id: 42, cat: "doces", nome: "Brownie com Nutella", preco: 1250, desc: "Com amendoim ou morango.", tipo: "simples", alergenos: ["gluten", "lactose"], veg: true },
+  { id: 50, cat: "bebidas", nome: "Limonada suíça", preco: 1390, foto: "limonada", desc: "300 ml, natural.", tipo: "simples", alergenos: ["lactose"] },
+  { id: 51, cat: "bebidas", nome: "Suco natural de laranja", preco: 1190, foto: "suco", desc: "300 ml, espremido na hora.", tipo: "simples", alergenos: [] },
+  /* Opção leve das sugestões (H31). Preço de EXEMPLO: confirmar no cardápio. */
+  { id: 53, cat: "bebidas", nome: "Água mineral 500 ml", preco: 450, desc: "Sem gás, gelada.", tipo: "simples", leve: true, alergenos: [] },
+  { id: 52, cat: "bebidas", nome: "Vitamina de açaí", preco: 1690, desc: "Batida com leite.", tipo: "simples", alergenos: ["lactose"] },
 ];
 const EXECUTIVO = [
   { nome: "Arroz", regra: "Escolha 1", tipo: 1, opcoes: [["Arroz ao alho", 0], ["Arroz branco", 0], ["Arroz com brócolis", 0], ["Arroz piamontese", 0]] },
@@ -754,10 +907,20 @@ const EXECUTIVO = [
   { nome: "Quer acrescentar?", regra: "Opcional", tipo: 9, opcoes: [["Feijão", 400], ["Salada extra", 400], ["Arroz especial", 400], ["Proteína simples extra", 1200]] },
 ];
 const TORTA = [{ nome: "Acompanhar com", regra: "Opcional, até 2", tipo: 2, opcoes: [["Sorvete (60 g)", 690], ["Calda quente", 690], ["Licor", 690]] }];
-const COMBINA = [21, 50, 40];
+/* Sugestões pelos mais pedidos juntos (sem IA). H31: no máximo 3 cartões, sempre com uma opção leve (a água). */
+const COMBINA = [50, 40, 21, 53];
+/* Alérgenos de EXEMPLO (H34). No sistema, quem cadastra e confere é a cozinha, na ficha do produto. */
+const NOME_ALERGENO = { gluten: "glúten", lactose: "lactose" };
+/* Último pedido da Ana (exemplo). No sistema, vem do histórico da conta (E28), com o preço de hoje. */
+const ULTIMO = [[1, 1], [50, 1]];
+/* Cardápio por horário (H30): ordem das categorias no trilho. Almoço só vende das 11h às 14h30 (H2). */
+const ORDEM = { manha: ["cafe", "doces", "bebidas", "burger", "porcoes", "almoco"], almoco: ["almoco", "burger", "porcoes", "cafe", "doces", "bebidas"], noite: ["burger", "porcoes", "bebidas", "doces", "cafe", "almoco"] };
+const prod = (id) => PRODUTOS.find((x) => x.id === id);
 
 /* ===== Estado ===== */
-const E = { tela: "descanso", modo: "aqui", conta: false, cartao: true, carrinho: [], nome: "", cpf: "", produto: null, escolhas: {}, tirar: [], obs: "", qtd: 1, forma: "pix", cartaoTipo: null, senha: 47, avisoAcabou: false };
+const E = { tela: "descanso", modo: "aqui", conta: false, cartao: true, carrinho: [], nome: "", cpf: "", produto: null, escolhas: {}, tirar: [], obs: "", qtd: 1, forma: "pix", cartaoTipo: null, senha: 47, avisoAcabou: false,
+  horario: horarioReal(), cheia: false, talheres: false, repetido: false, acess: { letra: false, contraste: false, alcance: false, celular: false } };
+function horarioReal() { const d = new Date(), m = d.getHours() * 60 + d.getMinutes(); return m < 660 ? "manha" : m < 870 ? "almoco" : "noite"; }
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const real = (c) => "R$ " + (c / 100).toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, ".");
@@ -768,21 +931,21 @@ const fotoHtml = (p, selo = true) => p.foto ? `<img src="${FOTOS[p.foto]}" alt="
 
 /* ===== Notas do painel (o que cada tela segue) ===== */
 const TELAS = [
-  ["descanso", "Descanso", "Fica rodando enquanto ninguém usa: fotos do cardápio, um prato em destaque e o convite <b>Toque para começar</b>. Mostra as formas de pagar aceitas."],
-  ["inicio", "Início: comer aqui ou levar", "<b>H3</b>: Comer aqui ou Levar. <b>H4</b>: pedir sem cadastro é o caminho normal. <b>H11</b>: QR do app que muda a cada uso (2 min, uma vez só). Quem não tem app não precisa fazer nada além de escolher. <b>Quem entra pelo QR</b> volta para esta mesma tela, já conectado, e escolhe Comer aqui ou Levar; dá para trocar depois no topo e na revisão do pedido."],
+  ["descanso", "Descanso", "Fica rodando enquanto ninguém usa: fotos do cardápio, um prato em destaque e o convite <b>Toque para começar</b>. Mostra as formas de pagar aceitas. <b>H24</b>: o caixa continua sempre aberto; o totem nunca é obrigatório."],
+  ["inicio", "Início: comer aqui ou levar", "<b>H3</b>: Comer aqui ou Levar. <b>H4</b>: pedir sem cadastro é o caminho normal. <b>H11</b>: QR do app que muda a cada uso (2 min, uma vez só). Quem não tem app não precisa fazer nada além de escolher. <b>Quem entra pelo QR</b> volta para esta mesma tela, já conectado, e escolhe Comer aqui ou Levar; dá para trocar depois no topo e na revisão do pedido. <b>H24</b>: o rodapé lembra que o caixa está sempre aberto. No topo: <b>Acessibilidade</b> (H27) e <b>Chamar atendente</b> (H25), em todas as telas do cliente."],
   ["celular", "No celular do cliente", "<b>Ideia 21 / H11-H12</b>: ao apontar a câmera, o app pergunta se a pessoa quer conectar ao totem. Nada se digita no totem. O mesmo pedido aparece no app."],
-  ["cardapio", "Cardápio", "Categorias à esquerda, fotos grandes. <b>RC-09</b>: o que acabou aparece apagado com <b>Esgotado</b>; pouco estoque mostra <b>Últimas unidades</b>, tudo decidido pelo servidor. <b>H1/H2</b>: preço e horário da loja. Barra escura com o total, sempre à vista."],
-  ["produto", "Escolher e personalizar", "Grupos com regra (Escolha 1, Opcional), tirar ingredientes, observação (até 200 letras) e <b>Combina com</b> (sugestão pelos mais pedidos, sem IA): tocar numa sugestão abre uma janela por cima e o cliente <b>não sai</b> do produto que está montando. O preço mostrado vem do servidor."],
-  ["pedido", "Seu pedido", "Revisão com quantidade, desconto (<b>H13</b>: vale o maior entre funcionário e Clube; convênio nunca) e a <b>previsão de tempo</b> da cozinha. Com o app: pontos que vai ganhar (<b>H14</b>)."],
-  ["nome", "Nome para chamar", "<b>H4</b>: opcional, com teclado na tela. Com o app, já vem o primeiro nome (<b>H15</b>)."],
+  ["cardapio", "Cardápio", "Categorias à esquerda, fotos grandes. <b>RC-09</b>: o que acabou aparece apagado com <b>Esgotado</b>; pouco estoque mostra <b>Últimas unidades</b>, tudo decidido pelo servidor. <b>H30</b>: muda com o horário (troque em <b>Horário simulado</b>): manhã com Cafeteria primeiro; almoço com atalho para <b>Prato do dia</b> e <b>Monte seu executivo</b>; noite com Hambúrgueres e Porções primeiro e o Almoço apagado (<b>Volta amanhã às 11h</b>). Com o app: <b>repetir o último pedido</b> (histórico da conta, E28). Com <b>Cozinha cheia</b>: faixa de aviso e selo <b>Demora mais agora</b> nos pratos de preparo longo. Barra escura com o total, sempre à vista."],
+  ["produto", "Escolher e personalizar", "<b>H34</b>: logo abaixo da descrição, os alérgenos (Contém glúten, Contém lactose, Vegetariano) com a linha <b>Informação cadastrada pela cozinha</b>. Grupos com regra (Escolha 1, Opcional), tirar ingredientes, observação (até 200 letras) e <b>Combina com</b> (sugestão pelos mais pedidos, sem IA). <b>H31</b>: no máximo 3 cartões, sempre com uma opção leve; a janela da sugestão tem <b>Não, obrigado</b> do mesmo tamanho de <b>Adicionar</b>, e o cliente <b>não sai</b> do produto que está montando. O preço mostrado vem do servidor."],
+  ["pedido", "Seu pedido", "Etapas no topo: <b>Pedido · Pagamento · Pronto</b>. Revisão com quantidade, desconto (<b>H13</b>: vale o maior entre funcionário e Clube; convênio nunca) e a <b>previsão de tempo</b> da cozinha (com <b>Cozinha cheia</b>, passa para 30 a 40 min). Para <b>Levar</b>: pergunta se quer talheres e guardanapo (padrão: não preciso). <b>H31</b>: <b>Que tal acompanhar?</b> é a segunda e última sugestão do pedido. Com o app: pontos que vai ganhar (<b>H14</b>)."],
+  ["nome", "Nome para chamar", "Etapa 2 de 3. <b>H4</b>: opcional, com teclado na tela. Com o app, já vem o primeiro nome (<b>H15</b>)."],
   ["pagamento", "Como pagar", "<b>H10</b>: a 1ª versão é só Pix; o cartão entra com a maquininha integrada (desmarque no painel para ver). CPF na nota: depende da resposta do contador."],
   ["pix", "Pix", "QR dinâmico com validade de 15 min. Só segue quando o <b>banco confirma</b> (nunca pela tela). Use o painel para simular aprovado ou vencido."],
   ["cartao", "Cartão", "Valor enviado para a maquininha ao lado; o totem nunca vê o cartão. Depende do adquirente escolhido (porta nova de cartão presencial)."],
-  ["pronto", "Pedido confirmado", "Senha grande do dia, previsão e onde retirar. Com o app: pontos ganhos e acompanhamento no celular. Volta sozinho ao descanso em 20 s (<b>H16</b>: desconecta a conta)."],
-  ["vencido", "Pix venceu", "Nada cobrado; o pedido continua guardado para gerar outro código."],
+  ["pronto", "Pedido confirmado", "Senha grande do dia, previsão e onde retirar. <b>H26</b>: comprovante sempre, com a nota por QR na tela, <b>Receber por WhatsApp</b> ou <b>por e-mail</b> (no sistema, pede o número ou o e-mail; depende do contador) e impressão para quem quiser. Sem o app: QR <b>Acompanhe pelo celular</b>, sem cadastro. Com o app: pontos ganhos e acompanhamento no app. Volta sozinho ao descanso em 20 s (<b>H16</b>: desconecta a conta)."],
+  ["vencido", "Pix venceu", "Nada cobrado; o pedido continua guardado para gerar outro código. No canto de cima: acessibilidade e <b>Chamar atendente</b> (H25)."],
   ["devolucao", "Pago, mas acabou", "Caso raro: o item acabou no instante do pagamento. A <b>devolução é automática</b> (já existe no pedido online)."],
   ["cancelado", "Cancelado", "Nada cobrado. A reserva do estoque é solta sozinha."],
-  ["semrede", "Sem internet", "<b>H6</b>: sem internet o totem não vende; avisa a equipe e manda ao caixa."],
+  ["semrede", "Sem internet", "<b>H6</b>: sem internet o totem não vende; avisa a equipe e manda ao caixa (<b>H24</b>: o caixa está sempre aberto). Aqui não há <b>Chamar atendente</b>: sem internet o aviso não chegaria."],
 ];
 
 /* ===== Navegação ===== */
@@ -791,7 +954,7 @@ function ir(t) {
   mostrarCelular(false);
   E.tela = t;
   if (t !== "cardapio") $("#toast").classList.remove("aberta");
-  $("#v-rapido").classList.remove("aberta");
+  ["#v-rapido", "#v-acess", "#v-chamar"].forEach((v) => $(v).classList.remove("aberta"));
   $$(".tela").forEach((s) => s.classList.toggle("ativa", s.id === "t-" + t));
   ({ inicio: montarInicio, descanso: montarDescanso, cardapio: montarCardapio, produto: montarProduto, pedido: montarPedido, nome: montarNome, pagamento: montarPagamento, pix: montarPix, cartao: montarCartao, pronto: montarPronto })[t]?.();
   montarTopos(); montarBarras(); marcarLista(t); tocar();
@@ -807,15 +970,35 @@ function mostrarCelular(sim) {
 }
 
 /* ===== Topo e barra ===== */
+const IC = {
+  app: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>',
+  conta: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  acess: '<circle cx="12" cy="4.5" r="1.8"/><path d="M5 8l7 1.5L19 8M12 9.5V14l-3 7M12 14l3 7"/>',
+  chamar: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/>',
+  recomecar: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
+  aqui: '<path d="M4 11h16M6 11l1.5 9M18 11l-1.5 9M8 11a4 4 0 0 1 8 0"/>',
+  levar: '<path d="M5 8h14l-1 13H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
+  alerta: '<path d="M12 3l10 18H2z"/><path d="M12 10v4M12 17h.01"/>',
+};
+const PASSO = { pedido: 0, nome: 1, pagamento: 1, pix: 1, cartao: 1 };
 function montarTopos() {
   const conta = E.conta
-    ? `<button class="chip chip--conta" id="chip-conta">${icone('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>')}Ana · 320 pts · Sair</button>`
-    : `<button class="chip" data-ir="inicio" title="Entrar com o app">${icone('<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>')}Tenho o app</button>`;
-  const modo = `<button class="chip chip--ouro" id="chip-modo">${E.modo === "aqui" ? "Comer aqui" : "Levar"} ${icone('<path d="M7 10l5 5 5-5"/>')}</button>`;
+    ? `<button class="tecla-topo tecla-topo--conta" id="chip-conta" title="Sua conta: toque para sair">${icone(IC.conta)}Ana · 320 pts</button>`
+    : `<button class="tecla-topo" data-ir="inicio" title="Entrar com o app">${icone(IC.app)}Tenho o app</button>`;
+  const modo = `<button class="tecla-topo tecla-topo--ouro" id="chip-modo" title="Trocar entre comer aqui e levar">${icone(E.modo === "aqui" ? IC.aqui : IC.levar)}${E.modo === "aqui" ? "Comer aqui" : "Levar"} ▾</button>`;
+  const ajuda = `<button class="tecla-topo" id="chip-acess" data-acessibilidade>${icone(IC.acess)}Acessibilidade</button><button class="tecla-topo tecla-topo--chamar" data-chamar>${icone(IC.chamar)}Chamar atendente</button>`;
   $$("[data-topo]").forEach((h) => {
     const noInicio = h.closest("#t-inicio");
-    h.innerHTML = `<img src="${LOGO_H}" alt="E-MOTION"><span class="espaco"></span>${noInicio ? "" : modo}${noInicio && E.conta ? conta : noInicio ? "" : conta}<button class="chip" id="chip-acess" title="Acessibilidade">${icone('<circle cx="12" cy="4.5" r="1.8"/><path d="M5 8l7 1.5L19 8M12 9.5V14l-3 7M12 14l3 7"/>')}</button><button class="chip" data-ir="cancelado">Recomeçar</button>`;
+    h.innerHTML = `<img src="${LOGO_H}" alt="E-MOTION"><span class="espaco"></span>${noInicio ? "" : modo}${noInicio && !E.conta ? "" : conta}${ajuda}<button class="tecla-topo" data-ir="cancelado">${icone(IC.recomecar)}Recomeçar</button>`;
   });
+  /* Fora do topo (produto e telas de problema): acessibilidade e chamar atendente no canto de cima. */
+  $$("[data-ajuda]").forEach((d) => { d.innerHTML = `<button class="chip" data-acessibilidade title="Acessibilidade">${icone(IC.acess)}</button><button class="chip chip--chamar" data-chamar>${icone(IC.chamar)}Chamar atendente</button>`; });
+  /* Etapas: Pedido · Pagamento · Pronto (o atual em destaque, os feitos com ✓). */
+  $$("[data-etapas]").forEach((d) => {
+    const n = PASSO[d.closest(".tela").id.slice(2)];
+    d.innerHTML = ["Pedido", "Pagamento", "Pronto"].map((nome, i) => `<span class="etapa ${i < n ? "feita" : i === n ? "atual" : ""}" ${i === n ? 'aria-current="step"' : ""}><i>${i < n ? "✓" : i + 1}</i>${nome}</span>`).join('<span class="traco"></span>');
+  });
+  $$("[data-cheia]").forEach((d) => { d.hidden = !E.cheia; d.innerHTML = `${icone(IC.alerta)}<span>Cozinha cheia agora: pedidos levando <b>30 a 40 min</b></span>`; });
 }
 function totais() {
   const sub = E.carrinho.reduce((s, l) => s + l.unit * l.qtd, 0);
@@ -844,8 +1027,8 @@ function montarDescanso() {
     if (velha && velha !== imgs[i]) { velha.classList.replace("ativa", "saindo"); clearTimeout(velha._t); velha._t = setTimeout(() => velha.classList.toggle("saindo", false), 1500); }
     imgs[i].classList.add("ativa"); $("#descanso-prato").innerHTML = `<b>${SLIDES[i][1]}</b><span>${SLIDES[i][2]} · imagem ilustrativa</span>`; i = (i + 1) % SLIDES.length; };
   clearInterval(slideTimer); mostra(); slideTimer = setInterval(mostra, 6000);
-  $("#pag-descanso").textContent = E.cartao ? "Aceitamos Pix, crédito e débito" : "Pagamento por Pix";
-  E.carrinho = []; E.nome = ""; E.cpf = ""; E.conta = $("#op-conta").checked; E.avisoAcabou = false;
+  $("#pag-descanso").textContent = (E.cartao ? "Aceitamos Pix, crédito e débito" : "Pagamento por Pix") + " · Prefere o caixa? Ele está sempre aberto";
+  E.carrinho = []; E.nome = ""; E.cpf = ""; E.conta = $("#op-conta").checked; E.avisoAcabou = false; E.talheres = false; E.repetido = false;
 }
 
 /* ===== 2. Início ===== */
@@ -856,18 +1039,32 @@ function montarInicio() {
 }
 
 /* ===== 3. Cardápio ===== */
+function fechadoMsg(cat) { return cat !== "almoco" || E.horario === "almoco" ? "" : E.horario === "noite" ? "Volta amanhã às 11h" : "Começa às 11h"; }
+const demora = (p) => E.cheia && p.longo ? '<span class="selo selo--demora">Demora mais agora</span>' : "";
 function montarCardapio() {
-  $("#trilho").innerHTML = CATEGORIAS.map((c, i) => `<button data-cat="${c.id}" aria-pressed="${i === 0}">${icone(c.icone, 1.8)}${c.nome}</button>`).join("");
-  $("#vitrine").innerHTML = CATEGORIAS.map((c) => `<section id="sec-${c.id}"><h3>${c.nome}</h3><p class="secao-texto">${c.texto}</p><div class="grade">${PRODUTOS.filter((p) => p.cat === c.id).map(cartao).join("")}</div></section>`).join("");
+  const cats = ORDEM[E.horario].map((id) => CATEGORIAS.find((c) => c.id === id));
+  $("#trilho").innerHTML = cats.map((c, i) => { const f = fechadoMsg(c.id); return `<button data-cat="${c.id}" aria-pressed="${i === 0}">${icone(c.icone, 1.8)}${c.nome}${f ? `<small>${f}</small>` : ""}</button>`; }).join("");
+  let h = "";
+  if (E.conta && !E.repetido) {
+    const itens = ULTIMO.map(([id, q]) => `<li>${q}× ${prod(id).nome}</li>`).join("");
+    h += `<div class="repetir"><div><b>Ana, repetir seu último pedido?</b><ul>${itens}</ul></div><button class="botao" id="repetir">${icone('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>', 2.4).replace("<svg", '<svg width="40" height="40"')}Repetir</button></div>`;
+  }
+  if (E.horario === "almoco") {
+    const d = prod(10), x = prod(11);
+    h += `<div class="atalho"><p class="sobre">Hora do almoço</p><div class="atalho-grade"><button class="atalho-cartao" data-prod="10"><img src="${FOTOS[d.foto]}" alt=""><span><b>Prato do dia</b><small>Strogonoff de frango</small><b class="preco-atalho">${real(d.preco)}</b></span></button><button class="atalho-cartao" data-prod="11"><img src="${FOTOS[x.foto]}" alt=""><span>${demora(x) ? `<span>${demora(x)}</span>` : ""}<b>Monte seu executivo</b><small>a partir de <b class="preco-atalho">${real(x.preco)}</b></small></span></button></div></div>`;
+  }
+  h += cats.map((c) => { const f = fechadoMsg(c.id); return `<section id="sec-${c.id}"><h3>${c.nome}${f ? ` <span class="selo selo--fechado" style="vertical-align:middle;font-size:22px;font-family:var(--texto-f)">${f}</span>` : ""}</h3><p class="secao-texto">${c.texto}</p><div class="grade">${PRODUTOS.filter((p) => p.cat === c.id).map(cartao).join("")}</div></section>`; }).join("");
+  $("#vitrine").innerHTML = h;
 }
 function cartao(p) {
-  const selos = p.esgotado ? '<span class="selo selo--esgotado">Esgotado</span>' : p.selo ? `<span class="selo">${p.selo}</span>` : "";
-  return `<button class="produto" data-prod="${p.id}" ${p.esgotado ? 'aria-disabled="true"' : ""}><div class="produto-foto">${fotoHtml(p)}<div class="produto-selos">${selos}</div></div><div class="produto-corpo"><div class="produto-nome">${p.nome}</div><div class="produto-desc">${p.desc}</div><div class="produto-pe"><span class="preco">${p.aPartir ? '<small style="font-size:.6em;font-family:var(--texto-f)">a partir de </small>' : ""}${real(p.preco)}</span>${p.esgotado ? '<span class="suave" style="font-size:22px">Volta logo</span>' : `<span class="mais">${SVG_MAIS}</span>`}</div></div></button>`;
+  const f = fechadoMsg(p.cat), fora = p.esgotado || f;
+  const selos = f ? `<span class="selo selo--fechado">${f}</span>` : p.esgotado ? '<span class="selo selo--esgotado">Esgotado</span>' : (p.selo ? `<span class="selo">${p.selo}</span>` : "") + demora(p);
+  return `<button class="produto" data-prod="${p.id}" ${fora ? 'aria-disabled="true"' : ""}><div class="produto-foto">${fotoHtml(p)}<div class="produto-selos">${selos}</div></div><div class="produto-corpo"><div class="produto-nome">${p.nome}</div><div class="produto-desc">${p.desc}</div><div class="produto-pe"><span class="preco">${p.aPartir ? '<small style="font-size:.6em;font-family:var(--texto-f)">a partir de </small>' : ""}${real(p.preco)}</span>${p.esgotado && !f ? '<span class="suave" style="font-size:22px">Volta logo</span>' : f ? "" : `<span class="mais">${SVG_MAIS}</span>`}</div></div></button>`;
 }
 
 /* ===== 4. Produto ===== */
 function abrirProduto(id) {
-  const p = PRODUTOS.find((x) => x.id === id); if (!p || p.esgotado) return;
+  const p = PRODUTOS.find((x) => x.id === id); if (!p || p.esgotado || fechadoMsg(p.cat)) return;
   E.produto = p; E.escolhas = {}; E.tirar = []; E.obs = ""; E.qtd = 1;
   if (p.tipo === "executivo") { E.escolhas = { 0: [0], 1: [0], 2: [0] }; }
   ir("produto");
@@ -882,17 +1079,31 @@ function montarProduto() {
   const p = E.produto; if (!p) return;
   const gs = grupos(p);
   let h = `<div class="produto-capa">${p.foto ? `<img class="foto" src="${FOTOS[p.foto]}" alt="${p.nome}"><span class="selo selo--foto" style="font-size:22px">Imagem ilustrativa</span>` : `<div class="sem-foto"><img src="${SIMBOLO}" alt="" style="width:220px"></div>`}<button class="chip voltar" data-ir="cardapio">${icone('<path d="M15 5l-7 7 7 7"/>', 2.6)}Voltar</button></div>`;
-  h += `<div class="produto-info"><h2 class="titulo">${p.nome}</h2><p class="desc">${p.desc}</p><span class="preco" id="preco-prod">${real(precoAtual())}</span></div>`;
+  h += `<div class="produto-info"><h2 class="titulo">${p.nome}</h2><p class="desc">${p.desc}</p>${alergenosHtml(p)}<span class="preco" id="preco-prod">${real(precoAtual())}</span>${demora(p) ? `<span style="margin-left:18px;vertical-align:10px">${demora(p)}</span>` : ""}</div>`;
   gs.forEach((g, gi) => {
     const ok = g.tipo === 1 ? (E.escolhas[gi] || []).length === 1 : true;
     h += `<fieldset class="grupo"><div class="grupo-cabeca"><b>${g.nome}</b><span class="selo ${ok ? "selo--ok" : ""}">${ok && g.tipo === 1 ? "✓ " : ""}${g.regra}</span></div><div class="opcoes">${g.opcoes.map((o, oi) => `<button class="opcao ${g.tipo !== 1 ? "quadrada" : ""} ${o[2] ? "esgotada" : ""}" data-g="${gi}" data-o="${oi}" aria-pressed="${(E.escolhas[gi] || []).includes(oi)}" ${o[2] ? "disabled" : ""}><span class="marca">${SVG_CHECK}</span><span>${o[0]}${o[2] ? '<small style="color:var(--apoio)">Esgotado agora</small>' : o[1] ? `<small>${g.base ? real(o[1]) : "+ " + real(o[1])}</small>` : ""}</span></button>`).join("")}</div></fieldset>`;
   });
   if (p.tirar) h += `<fieldset class="grupo"><div class="grupo-cabeca"><b>Quer tirar algum ingrediente?</b><span class="selo">Opcional</span></div><div class="opcoes">${p.tirar.map((t, i) => `<button class="opcao quadrada" data-tirar="${i}" aria-pressed="${E.tirar.includes(i)}"><span class="marca">${SVG_CHECK}</span>Sem ${t.toLowerCase()}</button>`).join("")}</div></fieldset>`;
   h += `<button class="obs" id="obs">${icone('<path d="M4 20h4L19 9l-4-4L4 16z"/>')}${E.obs ? "<b style='color:var(--texto)'>" + E.obs + "</b>" : "Alguma observação? (ex.: ponto da carne, bem passado)"}</button>`;
-  const comb = COMBINA.filter((id) => id !== p.id).map((id) => PRODUTOS.find((x) => x.id === id));
+  const comb = sugestoes(p.id, false);
   h += `<div class="combina"><div class="grupo-cabeca"><b>Combina com</b><span class="suave" style="font-size:22px">os mais pedidos juntos</span></div><div class="combina-lista">${comb.map((c) => `<button class="mini" data-rapido="${c.id}"><div class="foto">${fotoHtml(c, false)}${noPedido(c.id)}</div><div class="txt">${c.nome}<span class="preco">${real(c.preco)}</span></div></button>`).join("")}</div></div>`;
   $("#produto-tela").innerHTML = h;
   montarAcaoProduto();
+}
+/* Alérgenos (H34): selos discretos logo abaixo da descrição. */
+function alergenosHtml(p, curto) {
+  let sel = p.alergenos === null ? ['<span class="alergeno">Varia com o que você escolher</span>']
+    : p.alergenos.length ? p.alergenos.map((a) => `<span class="alergeno">Contém ${NOME_ALERGENO[a]}</span>`) : ['<span class="alergeno">Sem glúten e sem lactose</span>'];
+  if (p.veg) sel.push('<span class="alergeno alergeno--veg">Vegetariano</span>');
+  return `<div class="alergenos">${sel.join("")}</div>` + (curto ? "" : `<p class="alergenos-fonte">Informação cadastrada pela cozinha.${p.alergenosNota ? " " + p.alergenosNota + "." : ""} Tem alergia? Chame a equipe antes de pedir.</p>`);
+}
+/* Sugestões (H31): até 3 cartões, sempre com a opção leve. No pedido, some o que já está no carrinho. */
+function sugestoes(excluir, tirarCarrinho) {
+  const fora = (id) => id === excluir || (tirarCarrinho && E.carrinho.some((l) => l.id === id));
+  const lista = COMBINA.map(prod).filter((x) => !fora(x.id) && !fechadoMsg(x.cat));
+  const leve = lista.filter((x) => x.leve).slice(0, 1);
+  return [...lista.filter((x) => !x.leve).slice(0, 3 - leve.length), ...leve];
 }
 function montarAcaoProduto() {
   const faltaG = grupos(E.produto).find((g, gi) => g.tipo === 1 && (E.escolhas[gi] || []).length !== 1); const falta = !!faltaG;
@@ -913,12 +1124,12 @@ function adicionar() {
 function noPedido(id) { const n = E.carrinho.filter((l) => l.id === id).reduce((s, l) => s + l.qtd, 0); return n ? `<span class="no-pedido">✓ ${n} no pedido</span>` : ""; }
 function abrirRapido(id) {
   const p = PRODUTOS.find((x) => x.id === id); if (!p) return;
-  E.rapido = { p, qtd: 1, sel: [] }; desenharRapido(); $("#v-rapido").classList.add("aberta");
+  E.rapido = { p, qtd: 1, sel: [] }; desenharRapido(); $("#toast").classList.remove("aberta"); $("#v-rapido").classList.add("aberta");
 }
 function precoRapido() { const R = E.rapido; return R.p.preco + R.sel.reduce((s, oi) => s + TORTA[0].opcoes[oi][1], 0); }
 function desenharRapido() {
   const R = E.rapido, p = R.p, g = p.tipo === "torta" ? TORTA[0] : null;
-  $("#folha").innerHTML = `<div class="folha-alca"></div><div class="folha-cabeca"><div class="folha-foto">${fotoHtml(p, false)}</div><div><h3>${p.nome}</h3><p>${p.desc}</p><span class="preco">${real(p.preco)}</span></div></div>${g ? `<fieldset class="grupo"><div class="grupo-cabeca"><b>${g.nome}</b><span class="selo">${g.regra}</span></div><div class="opcoes">${g.opcoes.map((o, oi) => `<button class="opcao quadrada" data-rg="${oi}" aria-pressed="${R.sel.includes(oi)}"><span class="marca">${SVG_CHECK}</span><span>${o[0]}<small>+ ${real(o[1])}</small></span></button>`).join("")}</div></fieldset>` : ""}<div class="folha-acoes"><div class="qtd"><button id="r-menos" ${R.qtd <= 1 ? "disabled" : ""} aria-label="Menos">−</button><output>${R.qtd}</output><button id="r-mais" aria-label="Mais">+</button></div><button class="botao" id="r-adicionar">Adicionar · ${real(precoRapido() * R.qtd)}</button></div><button class="link" id="r-fechar">Agora não</button>`;
+  $("#folha").innerHTML = `<div class="folha-alca"></div><div class="folha-cabeca"><div class="folha-foto">${fotoHtml(p, false)}</div><div><h3>${p.nome}</h3><p>${p.desc}</p>${alergenosHtml(p, true)}<span class="preco">${real(p.preco)}</span></div></div>${g ? `<fieldset class="grupo"><div class="grupo-cabeca"><b>${g.nome}</b><span class="selo">${g.regra}</span></div><div class="opcoes">${g.opcoes.map((o, oi) => `<button class="opcao quadrada" data-rg="${oi}" aria-pressed="${R.sel.includes(oi)}"><span class="marca">${SVG_CHECK}</span><span>${o[0]}<small>+ ${real(o[1])}</small></span></button>`).join("")}</div></fieldset>` : ""}<div class="folha-qtd"><span>Quantidade</span><div class="qtd"><button id="r-menos" ${R.qtd <= 1 ? "disabled" : ""} aria-label="Menos">−</button><output>${R.qtd}</output><button id="r-mais" aria-label="Mais">+</button></div></div><div class="folha-botoes"><button class="botao botao--claro" id="r-fechar">Não, obrigado</button><button class="botao" id="r-adicionar">Adicionar · ${real(precoRapido() * R.qtd)}</button></div>`;
 }
 function adicionarRapido() {
   const R = E.rapido, p = R.p;
@@ -936,14 +1147,19 @@ function montarPedido() {
   if (E.avisoAcabou) h += `<div class="aviso aviso--alerta">${icone('<path d="M12 3l10 18H2z"/><path d="M12 10v4M12 17h.01"/>')}<span><b>Enquanto você escolhia, acabou: Fatia de torta Red Velvet.</b> Tiramos do pedido e o total já foi ajustado.</span></div>`;
   if (E.conta) h += `<div class="aviso aviso--ok">${icone('<path d="M12 2l3 6.5 7 1-5 5 1.2 7L12 18l-6.2 3.5L7 14.5l-5-5 7-1z"/>')}<span><b>Olá, Ana!</b> Este pedido também aparece no seu app. Você pode acrescentar itens ou pagar pelo celular.</span></div>`;
   h += `<ul class="linhas">${E.carrinho.map((l, i) => `<li class="linha"><div class="foto">${l.foto ? `<img src="${FOTOS[l.foto]}" alt="">` : `<div class="sem-foto"><img src="${SIMBOLO}" alt=""></div>`}</div><div><div class="linha-nome">${l.nome}</div>${l.det ? `<div class="linha-detalhe">${l.det}</div>` : ""}<div class="linha-acoes"><div class="qtd"><button data-menos="${i}" aria-label="Menos">${l.qtd > 1 ? "−" : icone('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>').replace("<svg", '<svg width="34" height="34"')}</button><output>${l.qtd}</output><button data-mais="${i}" aria-label="Mais">+</button></div></div></div><span class="preco">${real(l.unit * l.qtd)}</span></li>`).join("")}</ul>`;
+  if (E.modo === "levar") h += `<fieldset class="grupo talheres" style="margin:36px 0 0"><div class="grupo-cabeca"><b>Precisa de talheres e guardanapo?</b></div><div class="opcoes"><button class="opcao" data-talheres="sim" aria-pressed="${E.talheres}"><span class="marca">${SVG_CHECK}</span>Quero talheres e guardanapo</button><button class="opcao" data-talheres="nao" aria-pressed="${!E.talheres}"><span class="marca">${SVG_CHECK}</span>Não preciso</button></div></fieldset>`;
   h += `<dl class="contas"><dt>Produtos</dt><dd>${real(t.sub)}</dd>${t.desc ? `<dt class="desconto">Desconto do Clube (exemplo: 10%)</dt><dd class="desconto">− ${real(t.desc)}</dd>` : ""}<dt class="total">Total</dt><dd class="total">${real(t.total)}</dd></dl>`;
   if (E.conta) h += `<div class="aviso aviso--ok" style="margin-top:20px">${icone('<circle cx="12" cy="12" r="9"/><path d="M12 7v10M9 9.5c0-1 1.3-1.8 3-1.8s3 .8 3 2-1.3 1.6-3 2-3 1-3 2.2 1.3 2 3 2 3-.8 3-1.8"/>')}<span>Você vai ganhar <b>${t.pontos} pontos</b> com este pedido (exemplo: 1 ponto por real).</span></div>`;
-  const agora = new Date(Date.now() + 18 * 60000);
-  h += `<div class="previsao">${icone('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>')}<span>Cozinha agora: <b>15 a 20 min</b><br><span class="suave">previsto para ${agora.getHours()}:${String(agora.getMinutes() - (agora.getMinutes() % 5)).padStart(2, "0")}, contando a partir do pagamento</span></span></div>`;
-  const sug = COMBINA.map((id) => PRODUTOS.find((x) => x.id === id)).filter((s) => !E.carrinho.some((l) => l.id === s.id));
+  const pv = previsao();
+  h += `<div class="previsao">${icone('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>')}<span>Cozinha agora: <b>${pv.faixa}</b><br><span class="suave">previsto para ${horaDaqui(pv.min)}, contando a partir do pagamento</span></span></div>`;
+  const sug = sugestoes(null, true);
   if (sug.length) h += `<div style="margin-top:44px"><div class="grupo-cabeca"><b style="font-family:var(--titulo);font-size:44px">Que tal acompanhar?</b></div><div class="combina-lista">${sug.map((c) => `<button class="mini" data-rapido="${c.id}"><div class="foto">${fotoHtml(c, false)}${noPedido(c.id)}</div><div class="txt">${c.nome}<span class="preco">${real(c.preco)}</span></div></button>`).join("")}</div></div>`;
   $("#pedido").innerHTML = h;
 }
+
+/* Previsão da cozinha (no sistema, vem da fila de produção). Cozinha cheia: 30 a 40 min. */
+function previsao() { return E.cheia ? { faixa: "30 a 40 min", min: 35 } : { faixa: "15 a 20 min", min: 18 }; }
+function horaDaqui(min) { const d = new Date(Date.now() + min * 60000); return `${d.getHours()}:${String(d.getMinutes() - (d.getMinutes() % 5)).padStart(2, "0")}`; }
 
 /* ===== 6. Nome e teclado ===== */
 const FILAS = ["QWERTYUIOP", "ASDFGHJKLÇ", "ZXCVBNM"];
@@ -975,9 +1191,10 @@ function abrirObs() {
   $("#resumo-nome").style.display = "none"; desenharCampo(); desenharTeclado("Salvar");
 }
 
-function resumoHtml() {
-  const t = totais();
-  return E.carrinho.map((l) => `<div><span>${l.qtd}× ${l.nome}</span><span>${real(l.unit * l.qtd)}</span></div>`).join("") + (t.desc ? `<div style="color:var(--sucesso)"><span>Desconto do Clube</span><span>− ${real(t.desc)}</span></div>` : "") + `<div style="border-top:2px solid var(--borda-suave);padding-top:10px"><b>Total</b><b>${real(t.total)}</b></div>`;
+function resumoHtml(max) {
+  const t = totais(); const linhas = max && E.carrinho.length > max ? E.carrinho.slice(0, max - 1) : E.carrinho;
+  const resto = E.carrinho.slice(linhas.length).reduce((s, l) => s + l.qtd, 0);
+  return linhas.map((l) => `<div><span>${l.qtd}× ${l.nome}</span><span>${real(l.unit * l.qtd)}</span></div>`).join("") + (resto ? `<div><span>+ ${resto} ${resto > 1 ? "itens" : "item"}</span><span></span></div>` : "") + (E.modo === "levar" && E.talheres ? `<div><span>Com talheres e guardanapo</span><span></span></div>` : "") + (t.desc ? `<div style="color:var(--sucesso)"><span>Desconto do Clube</span><span>− ${real(t.desc)}</span></div>` : "") + `<div style="border-top:2px solid var(--borda-suave);padding-top:10px"><b>Total</b><b>${real(t.total)}</b></div>`;
 }
 
 /* ===== 7. Pagamento ===== */
@@ -1015,9 +1232,16 @@ function montarCartao() {
 /* ===== 9. Pronto ===== */
 let voltaTimer;
 function montarPronto() {
-  const t = totais(); const pronto = new Date(Date.now() + 18 * 60000);
-  const hora = `${pronto.getHours()}:${String(pronto.getMinutes() - (pronto.getMinutes() % 5)).padStart(2, "0")}`;
-  $("#pronto").innerHTML = `<div class="check">${SVG_CHECK}</div><h2 class="titulo">Pedido confirmado!</h2><p style="margin:0;font-size:32px;color:#CDB8A3">${E.nome ? E.nome + ", guarde" : "Guarde"} sua senha</p><div class="senha"><span>Senha</span><b>${String(E.senha).padStart(3, "0")}</b></div><div class="pronto-info"><div><small>Fica pronto por volta de</small><b>${hora}</b></div><div><small>${E.modo === "aqui" ? "Comer aqui" : "Para levar"}</small><b>${E.modo === "aqui" ? "Chamamos na TV e no balcão" : "Retire no balcão"}</b></div></div><div class="resumo-mini" style="width:100%;background:#2A201B;color:#F6EADB;text-align:left">${resumoHtml().replace(/var\(--sucesso\)/g, "#8FCB98").replace("border-top:2px solid var(--borda-suave)", "border-top:2px solid #4A382E")}<div style="color:#CDB8A3;font-size:24px"><span>Pago com ${E.forma === "pix" ? "Pix" : E.cartaoTipo === "debito" ? "cartão de débito" : "cartão de crédito"}</span><span>${new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span></div></div>${E.conta ? `<div class="pontos">${icone('<path d="M12 2l3 6.5 7 1-5 5 1.2 7L12 18l-6.2 3.5L7 14.5l-5-5 7-1z"/>')}<span><b>+${t.pontos} pontos</b> na sua conta. Acompanhe o pedido e o aviso de pronto no app.</span></div>` : ""}<div class="volta"><button class="botao botao--claro" style="background:transparent;color:#F6DD8C;border-color:#6B4A3A;min-width:520px" id="comprovante">${icone('<path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>').replace("<svg", '<svg width="44" height="44"')}Imprimir comprovante</button><div class="barrinha"><i></i></div><button class="link" data-ir="descanso">Novo pedido</button></div>`;
+  const t = totais(); const hora = horaDaqui(previsao().min);
+  const ic = (d) => icone(d).replace("<svg", '<svg width="40" height="40"');
+  const resumo = resumoHtml(3).replace(/var\(--sucesso\)/g, "var(--escura-ok)").replace("border-top:2px solid var(--borda-suave)", "border-top:2px solid var(--escura-borda)");
+  const pago = `<div style="color:var(--escura-apoio);font-size:24px"><span>Pago com ${E.forma === "pix" ? "Pix" : E.cartaoTipo === "debito" ? "cartão de débito" : "cartão de crédito"}</span><span>${new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span></div>`;
+  /* H26: comprovante sempre (nota por QR, WhatsApp ou e-mail como opção, impressão para quem quiser). QRs de exemplo. */
+  const comprovante = `<div class="cartao-escuro"><div class="qr-linha"><div class="qr">${qr(25, 4000 + E.senha)}</div><div><h4>Seu comprovante</h4><p>Aponte a câmera para ver a nota.</p></div></div><div class="receber"><button class="botao botao--fantasma" id="receber-whats">${ic('<path d="M4 20l1.3-4A8 8 0 1 1 8 18.7z"/><path d="M9 9.5c.5 2.5 2.5 4.5 5 5l1.2-1.2 2 1-.6 1.7c-3.6.4-8.5-4.5-8.1-8.1L10.2 7l1 2z"/>')}<span>Receber por WhatsApp</span></button><button class="botao botao--fantasma" id="receber-email">${ic('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>')}<span>Receber por <span style="white-space:nowrap">e-mail</span></span></button><button class="botao botao--fantasma" id="comprovante">${ic('<path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>')}<span>Imprimir comprovante</span></button></div></div>`;
+  const acompanhar = E.conta
+    ? `<div class="pontos">${icone('<path d="M12 2l3 6.5 7 1-5 5 1.2 7L12 18l-6.2 3.5L7 14.5l-5-5 7-1z"/>')}<span><b>+${t.pontos} pontos</b> na sua conta. Acompanhe o pedido e o aviso de pronto no app.</span></div>`
+    : `<div class="cartao-escuro"><div class="qr-linha"><div class="qr">${qr(25, 900 + E.senha)}</div><div><h4>Acompanhe pelo celular</h4><p>Veja quando ficar pronto, sem precisar do app.</p></div></div></div>`;
+  $("#pronto").innerHTML = `<div class="pronto-cabeca"><div class="check">${SVG_CHECK}</div><h2 class="titulo">Pedido confirmado!</h2></div><p style="margin:0;font-size:32px;color:var(--escura-apoio)">${E.nome ? E.nome + ", guarde" : "Guarde"} sua senha</p><div class="senha"><span>Senha</span><b>${String(E.senha).padStart(3, "0")}</b></div><div class="pronto-info"><div><small>Fica pronto por volta de</small><b>${hora}</b></div><div><small>${E.modo === "aqui" ? "Comer aqui" : "Para levar"}</small><b>${E.modo === "aqui" ? "Chamamos na TV e no balcão" : "Retire no balcão"}</b></div></div><div class="resumo-mini" style="width:100%;margin:0;background:var(--escura-cartao);color:var(--escura-texto);text-align:left">${resumo}${pago}</div>${comprovante}${acompanhar}<div class="volta"><div class="barrinha"><i></i></div><button class="link" data-ir="descanso">Novo pedido</button></div>`;
   const b = $("#pronto .barrinha i"); requestAnimationFrame(() => b.classList.add("correndo"));
   clearTimeout(voltaTimer); voltaTimer = setTimeout(() => { if (E.tela === "pronto") ir("descanso"); }, 20000);
 }
@@ -1047,6 +1271,18 @@ function abrirInativo() {
   clearInterval(contaTimer); contaTimer = setInterval(() => { s--; $("#contagem").textContent = s; if (s <= 0) { fecharInativo(); ir("descanso"); } }, 1000);
 }
 function fecharInativo() { clearInterval(contaTimer); $("#v-inativo").classList.remove("aberta"); tocar(); }
+
+/* ===== Acessibilidade (H27) ===== */
+const OPCOES_ACESS = [["letra", "Letra maior", "Textos maiores na tela"], ["contraste", "Alto contraste", "Fundo branco, letras pretas e bordas fortes"], ["alcance", "Tela mais baixa", "Tudo o que se toca desce para a parte de baixo"], ["celular", "Continuar no meu celular", "Use o leitor de tela do seu celular"]];
+function desenharAcess() {
+  $("#lista-acess").innerHTML = OPCOES_ACESS.map(([k, n, d]) => `<button class="opcao quadrada" data-acess="${k}" aria-pressed="${!!E.acess[k]}"><span class="marca">${SVG_CHECK}</span><span class="opcao-txt">${n}<small>${d}</small></span></button>`).join("");
+  $("#acess-celular").hidden = !E.acess.celular;
+  if (E.acess.celular && !$("#qr-acess").innerHTML) $("#qr-acess").innerHTML = qr(25, 555);
+}
+function aplicarAcess() {
+  ["letra", "contraste", "alcance"].forEach((k) => { $("#op-" + k).checked = !!E.acess[k]; });
+  const t = $("#totem"); t.classList.toggle("letra-maior", !!E.acess.letra); t.classList.toggle("contraste", !!E.acess.contraste); t.classList.toggle("alcance", !!E.acess.alcance);
+}
 
 function fecharPainelCelular() { if (innerWidth <= 900) { $("#painel").classList.remove("aberta"); $("#abre-painel").setAttribute("aria-expanded", "false"); $("#abre-painel").textContent = "☰ Telas e simulações"; } }
 function avisar(html) { const t = $("#toast"); t.innerHTML = html; t.classList.add("aberta"); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove("aberta"), 2200); }
@@ -1090,7 +1326,19 @@ document.addEventListener("click", (ev) => {
   if (el.id === "chip-conta") return $("#v-sair").classList.add("aberta");
   if (el.id === "sair-nao") return $("#v-sair").classList.remove("aberta");
   if (el.id === "sair-sim") { $("#v-sair").classList.remove("aberta"); E.conta = false; $("#op-conta").checked = false; if (E.nome === "Ana") E.nome = ""; ir(E.tela); return avisar("Você saiu da sua conta"); }
-  if (el.id === "chip-acess") { const on = !$("#totem").classList.contains("letra-maior"); $("#op-letra").checked = on; $("#totem").classList.toggle("letra-maior", on); return avisar(on ? "Letra maior ligada" : "Letra normal"); }
+  if ("acessibilidade" in el.dataset) { desenharAcess(); return $("#v-acess").classList.add("aberta"); }
+  if (el.dataset.acess) { const k = el.dataset.acess; E.acess[k] = !E.acess[k]; aplicarAcess(); return desenharAcess(); }
+  if (el.id === "acess-ok") return $("#v-acess").classList.remove("aberta");
+  if ("chamar" in el.dataset) return $("#v-chamar").classList.add("aberta"); /* no sistema, avisa a equipe (H25) */
+  if (el.id === "chamar-ok") return $("#v-chamar").classList.remove("aberta");
+  if (el.dataset.talheres) { E.talheres = el.dataset.talheres === "sim"; const y = $("#pedido").scrollTop; montarPedido(); $("#pedido").scrollTop = y; return; }
+  if (el.id === "repetir") {
+    ULTIMO.forEach(([id, q]) => { const p = prod(id); E.carrinho.push({ id, nome: p.nome, foto: p.foto, unit: p.preco, qtd: q, det: "" }); });
+    E.repetido = true; montarCardapio(); montarBarras();
+    return avisar(`${SVG_CHECK.replace("<svg", '<svg width="36" height="36"')} Seu último pedido foi para o pedido`);
+  }
+  if (el.id === "receber-whats") return avisar("No sistema, aqui o totem pede o seu WhatsApp");
+  if (el.id === "receber-email") return avisar("No sistema, aqui o totem pede o seu e-mail");
   if (el.id === "continuar") return fecharInativo();
   if (el.id === "recomecar") { fecharInativo(); return ir("descanso"); }
   if (el.id === "abrir-cpf") { $("#teclas-num").innerHTML = [1, 2, 3, 4, 5, 6, 7, 8, 9, "⌫", 0, ""].map((k) => `<button data-num="${k}" ${k === "" ? "disabled style='visibility:hidden'" : ""}>${k}</button>`).join(""); $("#cpf-campo").textContent = mascararCpf(E.cpf) || "___.___.___-__"; return $("#v-cpf").classList.add("aberta"); }
@@ -1118,14 +1366,18 @@ function simular(s) {
   if (s === "acabou") { garantirCarrinho(); E.carrinho = E.carrinho.filter((l) => l.id !== 40); E.avisoAcabou = true; return ir("pedido"); }
   if (s === "inativo") { if (["descanso", "pronto"].includes(E.tela)) ir("cardapio"); return abrirInativo(); }
   if (s === "semrede") return ir("semrede");
+  if (s === "cheia") {
+    E.cheia = !E.cheia; const b = $("#sim-cheia"); b.setAttribute("aria-pressed", E.cheia); b.textContent = "Cozinha cheia: " + (E.cheia ? "ligado" : "desligado");
+    return ir(["cardapio", "pedido", "produto"].includes(E.tela) ? E.tela : "cardapio");
+  }
 }
 
 /* ===== Painel ===== */
 $("#lista").innerHTML = TELAS.map((t, i) => `<li><button data-t="${t[0]}"><span>${i + 1}</span>${t[1]}</button></li>`).join("");
 $("#op-conta").addEventListener("change", (e) => { E.conta = e.target.checked; if (!E.conta && E.nome === "Ana") E.nome = ""; ir(E.tela === "descanso" ? "inicio" : E.tela); });
 $("#op-cartao").addEventListener("change", (e) => { E.cartao = e.target.checked; ir(E.tela); });
-$("#op-letra").addEventListener("change", (e) => $("#totem").classList.toggle("letra-maior", e.target.checked));
-$("#op-alcance").addEventListener("change", (e) => $("#totem").classList.toggle("alcance", e.target.checked));
+["letra", "contraste", "alcance"].forEach((k) => $("#op-" + k).addEventListener("change", (e) => { E.acess[k] = e.target.checked; aplicarAcess(); if ($("#v-acess").classList.contains("aberta")) desenharAcess(); }));
+$$('input[name="horario"]').forEach((r) => { r.checked = r.value === E.horario; r.addEventListener("change", () => { E.horario = r.value; ir("cardapio"); }); });
 $("#op-inatividade").addEventListener("change", tocar);
 $("#qr-app").innerHTML = qr(25, 311);
 
@@ -1139,6 +1391,8 @@ function ajustar() {
 }
 addEventListener("resize", ajustar);
 const inicial = new URLSearchParams(location.search).get("tela");
+const horarioUrl = new URLSearchParams(location.search).get("horario"); /* ex.: ?horario=almoco */
+if (ORDEM[horarioUrl]) { E.horario = horarioUrl; $$('input[name="horario"]').forEach((r) => { r.checked = r.value === E.horario; }); }
 ajustar(); ir(inicial && TELAS.some((t) => t[0] === inicial) ? inicial : "descanso");
 if (inicial && ["pedido", "nome", "pagamento", "pix", "cartao", "pronto"].includes(inicial)) { garantirCarrinho(); ir(inicial); }
 </script>
