@@ -531,7 +531,8 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
   <h2>Horário simulado</h2>
   <label><input type="radio" name="horario" value="manha"> Manhã (antes das 11h)</label>
   <label><input type="radio" name="horario" value="almoco"> Almoço (11h às 14h30)</label>
-  <label><input type="radio" name="horario" value="noite"> Noite (depois das 14h30)</label>
+  <label><input type="radio" name="horario" value="tarde"> Tarde (14h30 às 18h)</label>
+  <label><input type="radio" name="horario" value="noite"> Noite (a partir das 18h)</label>
   <h2>Simular</h2>
   <div class="simular">
     <button data-sim="pago">Pagamento aprovado</button>
@@ -556,7 +557,7 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
         <div class="descanso-topo"><div class="logo-caixa"><img src="__MARCA_logo-completa__" alt="E-MOTION Coffee, Grill, Express"></div></div>
         <div class="descanso-prato" id="descanso-prato"></div>
         <div class="descanso-texto">
-          <p class="sobre">Autoatendimento</p>
+          <p class="sobre" id="descanso-turno">Autoatendimento</p>
           <h2>Peça aqui.<br><em>Sem fila.</em></h2>
           <p>Escolha, pague e acompanhe sua senha.</p>
         </div>
@@ -914,13 +915,13 @@ const NOME_ALERGENO = { gluten: "glúten", lactose: "lactose" };
 /* Último pedido da Ana (exemplo). No sistema, vem do histórico da conta (E28), com o preço de hoje. */
 const ULTIMO = [[1, 1], [50, 1]];
 /* Cardápio por horário (H30): ordem das categorias no trilho. Almoço só vende das 11h às 14h30 (H2). */
-const ORDEM = { manha: ["cafe", "doces", "bebidas", "burger", "porcoes", "almoco"], almoco: ["almoco", "burger", "porcoes", "cafe", "doces", "bebidas"], noite: ["burger", "porcoes", "bebidas", "doces", "cafe", "almoco"] };
+const ORDEM = { manha: ["cafe", "doces", "bebidas", "burger", "porcoes", "almoco"], almoco: ["almoco", "burger", "porcoes", "cafe", "doces", "bebidas"], tarde: ["cafe", "doces", "bebidas", "burger", "porcoes", "almoco"], noite: ["burger", "porcoes", "bebidas", "doces", "cafe", "almoco"] };
 const prod = (id) => PRODUTOS.find((x) => x.id === id);
 
 /* ===== Estado ===== */
 const E = { tela: "descanso", modo: "aqui", conta: false, cartao: true, carrinho: [], nome: "", cpf: "", produto: null, escolhas: {}, tirar: [], obs: "", qtd: 1, forma: "pix", cartaoTipo: null, senha: 47, avisoAcabou: false,
   horario: horarioReal(), cheia: false, talheres: false, repetido: false, acess: { letra: false, contraste: false, alcance: false, celular: false } };
-function horarioReal() { const d = new Date(), m = d.getHours() * 60 + d.getMinutes(); return m < 660 ? "manha" : m < 870 ? "almoco" : "noite"; }
+function horarioReal() { const d = new Date(), m = d.getHours() * 60 + d.getMinutes(); return m < 660 ? "manha" : m < 870 ? "almoco" : m < 1080 ? "tarde" : "noite"; }
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const real = (c) => "R$ " + (c / 100).toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, ".");
@@ -931,7 +932,7 @@ const fotoHtml = (p, selo = true) => p.foto ? `<img src="${FOTOS[p.foto]}" alt="
 
 /* ===== Notas do painel (o que cada tela segue) ===== */
 const TELAS = [
-  ["descanso", "Descanso", "Fica rodando enquanto ninguém usa: fotos do cardápio, um prato em destaque e o convite <b>Toque para começar</b>. Mostra as formas de pagar aceitas. <b>H24</b>: o caixa continua sempre aberto; o totem nunca é obrigatório."],
+  ["descanso", "Descanso", "Fica rodando enquanto ninguém usa. <b>Muda com o horário, como o site</b>: manhã (café), almoço (prato do dia e executivos), tarde (café e doces) e noite (hambúrgueres e porções), com o momento em destaque; troque em <b>Horário simulado</b>. Convite <b>Toque para começar</b>. Mostra as formas de pagar aceitas. <b>H24</b>: o caixa continua sempre aberto; o totem nunca é obrigatório."],
   ["inicio", "Início: comer aqui ou levar", "<b>H3</b>: Comer aqui ou Levar. <b>H4</b>: pedir sem cadastro é o caminho normal. <b>H11</b>: QR do app que muda a cada uso (2 min, uma vez só). Quem não tem app não precisa fazer nada além de escolher. <b>Quem entra pelo QR</b> volta para esta mesma tela, já conectado, e escolhe Comer aqui ou Levar; dá para trocar depois no topo e na revisão do pedido. <b>H24</b>: o rodapé lembra que o caixa está sempre aberto. No topo: <b>Acessibilidade</b> (H27) e <b>Chamar atendente</b> (H25), em todas as telas do cliente."],
   ["celular", "No celular do cliente", "<b>Ideia 21 / H11-H12</b>: ao apontar a câmera, o app pergunta se a pessoa quer conectar ao totem. Nada se digita no totem. O mesmo pedido aparece no app."],
   ["cardapio", "Cardápio", "Categorias à esquerda, fotos grandes. <b>RC-09</b>: o que acabou aparece apagado com <b>Esgotado</b>; pouco estoque mostra <b>Últimas unidades</b>, tudo decidido pelo servidor. <b>H30</b>: muda com o horário (troque em <b>Horário simulado</b>): manhã com Cafeteria primeiro; almoço com atalho para <b>Prato do dia</b> e <b>Monte seu executivo</b>; noite com Hambúrgueres e Porções primeiro e o Almoço apagado (<b>Volta amanhã às 11h</b>). Com o app: <b>repetir o último pedido</b> (histórico da conta, E28). Com <b>Cozinha cheia</b>: faixa de aviso e selo <b>Demora mais agora</b> nos pratos de preparo longo. Barra escura com o total, sempre à vista."],
@@ -1017,15 +1018,25 @@ function montarBarras() {
 
 /* ===== 1. Descanso ===== */
 let slideTimer;
-const SLIDES = [["cheddar", "Cheddar E-MOTION Bacon", "R$ 34,90"], ["cappuccino", "Cappuccino da casa", "R$ 11,90"], ["trio", "Trio Mineiro", "R$ 49,90"], ["redvelvet", "Torta Red Velvet", "R$ 18,90 a fatia"], ["strogonoff", "Prato do dia", "das 11h às 14h30"], ["limonada", "Limonada suíça", "R$ 13,90"]];
+/* Descanso por horário (pedido do responsável, 22/12/2026, "semelhante ao site"): mostra só os produtos do momento,
+   com o momento em destaque. Mesmos turnos do site (apps/site/app/conteudo.ts: manhã, almoço, tarde, noite); no
+   sistema, as janelas vêm dos horários de venda cadastrados (H2), não deste quadro. */
+const SLIDES = {
+  manha: { titulo: "Bom dia · cafeteria aberta", fotos: [["cappuccino", "Cappuccino da casa", "R$ 11,90"], ["cafe2", "Café coado", "R$ 4,90"], ["suco", "Suco natural de laranja", "R$ 11,90"], ["cafe3", "Café com leite", "R$ 5,90"]] },
+  almoco: { titulo: "Almoço · servido até 14h30", fotos: [["strogonoff", "Prato do dia: Strogonoff de frango", "R$ 23,00"], ["picanha", "Monte seu executivo", "a partir de R$ 39,90"], ["limonada", "Limonada suíça", "R$ 13,90"]] },
+  tarde: { titulo: "Tarde · café e doces", fotos: [["redvelvet", "Fatia de torta Red Velvet", "R$ 18,90"], ["cappuccino", "Cappuccino da casa", "R$ 11,90"], ["tortachoc", "Fatia de torta de chocolate", "R$ 18,90"], ["limonada", "Limonada suíça", "R$ 13,90"]] },
+  noite: { titulo: "Noite · hambúrgueres e porções", fotos: [["cheddar", "Cheddar E-MOTION Bacon", "R$ 34,90"], ["catra", "Mr. Catra", "R$ 42,90"], ["trio", "Trio Mineiro", "R$ 49,90"]] },
+};
 function montarDescanso() {
   const c = $("#slides");
-  if (!c.children.length) c.innerHTML = SLIDES.map((s) => `<img src="${FOTOS[s[0]]}" alt="">`).join("");
+  const turno = SLIDES[E.horario] || SLIDES.almoco, lista = turno.fotos;
+  if (c.dataset.turno !== E.horario) { c.dataset.turno = E.horario; c.innerHTML = lista.map((s) => `<img src="${FOTOS[s[0]]}" alt="">`).join(""); }
+  $("#descanso-turno").textContent = turno.titulo;
   let i = 0; const mostra = () => {
     const imgs = $$("#slides img"), velha = imgs.find((im) => im.classList.contains("ativa"));
     imgs.forEach((im) => im.classList.toggle("saindo", false));
     if (velha && velha !== imgs[i]) { velha.classList.replace("ativa", "saindo"); clearTimeout(velha._t); velha._t = setTimeout(() => velha.classList.toggle("saindo", false), 1500); }
-    imgs[i].classList.add("ativa"); $("#descanso-prato").innerHTML = `<b>${SLIDES[i][1]}</b><span>${SLIDES[i][2]} · imagem ilustrativa</span>`; i = (i + 1) % SLIDES.length; };
+    imgs[i].classList.add("ativa"); $("#descanso-prato").innerHTML = `<b>${lista[i][1]}</b><span>${lista[i][2]} · imagem ilustrativa</span>`; i = (i + 1) % lista.length; };
   clearInterval(slideTimer); mostra(); slideTimer = setInterval(mostra, 6000);
   $("#pag-descanso").textContent = (E.cartao ? "Aceitamos Pix, crédito e débito" : "Pagamento por Pix") + " · Prefere o caixa? Ele está sempre aberto";
   E.carrinho = []; E.nome = ""; E.cpf = ""; E.conta = $("#op-conta").checked; E.avisoAcabou = false; E.talheres = false; E.repetido = false;
@@ -1039,7 +1050,7 @@ function montarInicio() {
 }
 
 /* ===== 3. Cardápio ===== */
-function fechadoMsg(cat) { return cat !== "almoco" || E.horario === "almoco" ? "" : E.horario === "noite" ? "Volta amanhã às 11h" : "Começa às 11h"; }
+function fechadoMsg(cat) { return cat !== "almoco" || E.horario === "almoco" ? "" : E.horario === "manha" ? "Começa às 11h" : "Volta amanhã às 11h"; }
 const demora = (p) => E.cheia && p.longo ? '<span class="selo selo--demora">Demora mais agora</span>' : "";
 function montarCardapio() {
   const cats = ORDEM[E.horario].map((id) => CATEGORIAS.find((c) => c.id === id));
@@ -1376,7 +1387,7 @@ $("#lista").innerHTML = TELAS.map((t, i) => `<li><button data-t="${t[0]}"><span>
 $("#op-conta").addEventListener("change", (e) => { E.conta = e.target.checked; if (!E.conta && E.nome === "Ana") E.nome = ""; ir(E.tela === "descanso" ? "inicio" : E.tela); });
 $("#op-cartao").addEventListener("change", (e) => { E.cartao = e.target.checked; ir(E.tela); });
 ["letra", "contraste", "alcance"].forEach((k) => $("#op-" + k).addEventListener("change", (e) => { E.acess[k] = e.target.checked; aplicarAcess(); if ($("#v-acess").classList.contains("aberta")) desenharAcess(); }));
-$$('input[name="horario"]').forEach((r) => { r.checked = r.value === E.horario; r.addEventListener("change", () => { E.horario = r.value; ir("cardapio"); }); });
+$$('input[name="horario"]').forEach((r) => { r.checked = r.value === E.horario; r.addEventListener("change", () => { E.horario = r.value; fecharPainelCelular(); ir(E.tela === "descanso" ? "descanso" : "cardapio"); }); });
 $("#op-inatividade").addEventListener("change", tocar);
 $("#qr-app").innerHTML = qr(25, 311);
 
