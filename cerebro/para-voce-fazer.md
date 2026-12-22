@@ -4,6 +4,32 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 
 ## Agora (para começar)
 
+- [x] ✔ 22/12/2026: Clube (0072) respondido: H1 a H12, H16, H18 a H24, H26 e H27 "ok"; H3 (5% e teto de R$ 10,00) fica
+  como sugestão, os sócios mudam; H13 a H15 "Sócios decidem, deixe para ser manual" (sem valor padrão; pontos desligados
+  até os sócios definirem; parte 3); H17 mudou: pontos usados num pedido devolvido não voltam, e o regulamento diz isso
+  (parte 3); H25 mudou: os sócios veem a lista e a ficha dos membros numa aba própria (parte 7, não construída agora);
+  ideia nova da H11: perguntar se o pedido é para o titular ou para outra pessoa antes do alerta de alergia (parte 5).
+- [ ] 👉 (22/12) Clube, hipóteses novas da decisão 0072 (responder "ok" ou o número que quer mudar):
+  **Parte 7 (aba de membros dos sócios):** ✔ 22/12: só consulta; nome, endereço, telefone, compras, pontos e carrinhos
+  sem compra (sem CPF inteiro e sem alergias); carrinhos guardados 6 meses (H28 respondida); quem apaga a conta sai de
+  tudo; quem sai do Clube continua com a marca "saiu" **só se o jurídico aceitar (H35; até lá, sair do Clube apaga o
+  cadastro, como hoje)**; ✔ H17 complemento "A": pontos já gastos de um pedido devolvido deixam o saldo negativo, e os
+  próximos pontos cobrem. Abertas: (H29) apagar a conta também apaga os carrinhos; (H30) só sócio
+  investidor, sócio gerente e programador veem, cada ficha aberta fica registrada, o CPF sempre mascarado e as alergias
+  nunca aparecem na aba; (H31) o aceite do Clube ganha um texto novo dizendo que os sócios veem compras, pontos e
+  carrinhos (vai ao jurídico; quem já é membro aceita de novo).
+  **Parte 5 (alergia de quem pede para outra pessoa):** (H32) a pergunta é por item do carrinho ("para mim" ou "para outra
+  pessoa"), com o atalho "tudo para mim", e na dúvida fica "para mim" (a cozinha é avisada); (H33) a cozinha vê só nos
+  itens do titular "ALERGIA: glúten, ovos" (nunca o nome da pessoa), e "outra alergia" vira "ALERGIA: perguntar ao
+  cliente"; (H34) a escolha fica gravada no item do pedido, com a hora, e não muda depois de ir para a cozinha.
+- [ ] (19/12, do Claude; nada para você fazer) **Trava de publicação: não publicar a migração 0090 / parte 1 do Clube sem a parte 2 (só sócios e programador mudam o Clube).** Até a parte 2, cinco cargos
+  (sócio investidor, administrador, sócio gerente, gerente e programador) mudam o percentual do Clube, que já mexe em
+  dinheiro. Anotado na skill `publicar`.
+- [ ] 👉 (19/12) Clube: mandar ao jurídico os 3 textos provisórios (aceite do Clube, das alergias e das ofertas, versão
+  2026-12-19, em `packages/dominio/src/clube-membro-comum.ts` ou na tela "Sua conta" da loja) e perguntar ao contador:
+  (1) o desconto do Clube e o prêmio trocado por pontos aparecem na nota como desconto no item? (2) os pontos em aberto
+  (com o valor que os sócios definirem, H14) precisam aparecer na contabilidade? (22/12: o PDF para o jurídico está sendo
+  preparado por outra frente; os textos no código não mudam até a resposta.)
 - [ ] 👉 (22/12, tarde) Depois que o PR 363 (E28 parte 3, avisos no celular) entrar na main, testar os avisos num
   celular Android de verdade, na homologação.
 - [ ] 👉 (22/12, tarde) No fim do sistema, mandar ao jurídico o arquivo único com o dossiê de `docs/juridico/` (PR 370;

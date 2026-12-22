@@ -134,7 +134,7 @@ export async function calcularConta(
   ).rows[0];
   const desconto: DescontoDaConta | null = online
     ? itensCentavos > 0 && online.desconto > 0
-      ? { tipo: "valor", centavos: online.desconto, motivo: online.tipo === "convenio" ? "Convênio de empresa (loja online)" : "Desconto de funcionário (loja online)", autorizadoPor: "Loja online (sistema)" }
+      ? { tipo: "valor", centavos: online.desconto, motivo: online.tipo === "convenio" ? "Convênio de empresa (loja online)" : online.tipo === "clube" ? "Clube E-MOTION (loja online)" : "Desconto de funcionário (loja online)", autorizadoPor: "Loja online (sistema)" }
       : null
     : await descontoAtual(db, pedidoId, linhas, itensCentavos, opcoes.semPessoaDoConvenio === true);
   const entregaCentavos = online && itensCentavos > 0 ? online.entrega : 0;

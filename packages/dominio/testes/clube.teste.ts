@@ -191,7 +191,9 @@ describe("permissões do Clube", () => {
 
   it("nada de dado de cliente: o painel só tem regras, catálogo e campanhas", async () => {
     const p = await verClube(db, gerente);
-    expect(Object.keys(p).sort()).toEqual(["campanhas", "categorias", "premios", "presentes", "produtos", "regras", "unidades"]);
+    // Decisão 0072: a versão das regras em vigor e só o NÚMERO de membros (nunca a lista nem dado de cliente).
+    expect(Object.keys(p).sort()).toEqual(["agendada", "campanhas", "categorias", "membros", "premios", "presentes", "produtos", "regras", "unidades", "versao"]);
+    expect(typeof p.membros).toBe("number");
   });
 });
 

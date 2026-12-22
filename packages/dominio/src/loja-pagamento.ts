@@ -122,12 +122,16 @@ async function avisarPrecoDivergente(db: Banco, unidadeId: number, precos: { pro
  * vale mais. Nada foi gravado nem cobrado.
  */
 export const TOTAL_MUDOU_AGORA = "O total mudou agora. Confira o pedido e toque em Pagar de novo.";
-/** A recusa do banco ao desconto de funcionário do pedido online (gatilho loja_pedido_desconto_funcionario, migração 0080). */
+/**
+ * A recusa do banco ao desconto da conta do pedido online: o de funcionário (gatilho loja_pedido_desconto_funcionario,
+ * migração 0080) e o do Clube (loja_pedido_desconto_clube, migração 0090: a pessoa saiu do Clube ou a regra mudou entre a
+ * revisão e a gravação).
+ */
 export const descontoDeFuncionarioRecusado = (e: unknown): boolean =>
   !!e &&
   typeof e === "object" &&
   (e as { code?: unknown }).code === "23514" &&
-  /^Desconto de funcionário (sem a chave|acima do percentual)/.test(String((e as { message?: unknown }).message));
+  /^Desconto (de funcionário (sem a chave|acima do percentual)|do Clube )/.test(String((e as { message?: unknown }).message));
 /** A recusa do banco quando o preço gravado no item não é o do cardápio do delivery (migração 0078, decisão 0060). */
 export const precoForaDoCardapio = (e: unknown): boolean =>
   !!e && typeof e === "object" && (e as { code?: unknown }).code === "23514" && /não é o do cardápio do delivery/.test(String((e as { message?: unknown }).message));
@@ -260,8 +264,11 @@ export async function pagarPedidoOnline(
     // 2b. Os convênios aprovados da conta (decisão 0059): a trava da pessoa (a mesma do caixa) antes de ler o limite. Dois
     // "Pagar" da mesma pessoa, ou um "Pagar" e o caixa, nunca passam juntos do limite.
     if (opcoes.contaId) await travarConveniosDaConta(trx, opcoes.contaId);
+    // 2c. As regras do Clube (decisão 0072): a trava compartilhada que a gestão pega exclusiva ao salvar. Uma troca de regra
+    // espera este "Pagar" terminar, ou este "Pagar" espera a troca e já revisa com a versão nova.
+    if (opcoes.contaId) await sql`SELECT pg_advisory_xact_lock_shared(hashtext('clube_regras'))`.execute(trx);
     // 3. Tudo de novo, dentro da transação e sem a memória da revisão (o limite do convênio também, sob a trava).
-    const { revisao: rev, convenio } = await revisarComConvenio(trx, paraRevisar, { contaId: opcoes.contaId, pagamentoNoAmbiente: true, simulacao: provedor.simulacao });
+    const { revisao: rev, convenio, clube } = await revisarComConvenio(trx, paraRevisar, { contaId: opcoes.contaId, pagamentoNoAmbiente: true, simulacao: provedor.simulacao });
     if (!rev.podePagar) throw new ErroDeRegra("conflito", rev.impedimentos[0] ?? rev.avisoPagamento ?? "O pedido não pode ser pago agora.");
     if (rev.totalCentavos !== totalVistoCentavos)
       throw new ErroDeRegra("conflito", `O total mudou para ${reais(rev.totalCentavos)}. Confira o pedido e toque em Pagar de novo.`);
@@ -325,10 +332,11 @@ export async function pagarPedidoOnline(
     const lojaPedidoId = (
       await sql<{ id: number }>`
         INSERT INTO loja_pedido (pedido_id, chave, ip_resumo, conta_id, receber, bairro_id, subtotal_centavos, taxa_entrega_centavos,
-          desconto_centavos, desconto_tipo, total_centavos, convenio_id, convenio_pessoa_id, fatura_centavos)
+          desconto_centavos, desconto_tipo, total_centavos, convenio_id, convenio_pessoa_id, fatura_centavos, clube_versao_id)
         VALUES (${pedidoId}, ${d.chave}, ${ipResumo}, ${opcoes.contaId}, ${rev.receber}, ${rev.receber === "entrega" ? rev.bairro!.id : null},
           ${rev.subtotalCentavos}, ${rev.taxaEntregaCentavos}, ${rev.descontoCentavos}, ${rev.desconto?.tipo ?? null}, ${rev.totalCentavos},
-          ${convenio?.convenioId ?? null}, ${convenio?.pessoaId ?? null}, ${rev.faturaEmpresaCentavos})
+          ${convenio?.convenioId ?? null}, ${convenio?.pessoaId ?? null}, ${rev.faturaEmpresaCentavos},
+          ${rev.desconto?.tipo === "clube" ? (clube?.versaoId ?? null) : null})
         RETURNING id`.execute(trx)
     ).rows[0]!.id;
     await sql`INSERT INTO loja_pedido_link (resumo, loja_pedido_id) VALUES (${resumoDoSegredo(acompanhar)}, ${lojaPedidoId})`.execute(trx);

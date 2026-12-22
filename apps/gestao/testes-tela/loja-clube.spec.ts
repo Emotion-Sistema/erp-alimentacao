@@ -1,0 +1,142 @@
+import { expect, test, type Page } from "@playwright/test";
+import { cpfFicticio } from "../../../packages/dominio/src/matricula-comum";
+import { URL_LOJA } from "./playwright.config";
+import { abrirLojaParaOTeste, avisoNaTela, consultar, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
+
+/**
+ * Clube E-MOTION na conta da loja (decisão 0072, parte 1). No celular claro (390) e no computador escuro (1440): entrar no
+ * Clube pela conta (CPF, nascimento, CEP com "Buscar endereço" pelo simulador, alergia com o aceite próprio e o aceite do
+ * Clube), o CPF só mascarado, o desconto do app no resumo do pedido, tirar as alergias e sair do Clube (apaga). Menor de 18
+ * e CEP que não existe mostram a mensagem do servidor. As regras do Clube deste arquivo são uma versão gravada no começo
+ * (5%, ligado) e desligada no fim. Só dados fictícios.
+ */
+test.describe.configure({ mode: "serial" });
+
+const TODO_DIA = JSON.stringify([1, 2, 3, 4, 5, 6, 7].map((dia) => ({ dia, modo: "todo_horario", inicio: null, fim: null })));
+const versao = (ligado: boolean, pb: number) =>
+  sql(`INSERT INTO clube_regras_versao (ligado, desconto_pb, todas_as_categorias, categorias, pontos_por_real, horarios)
+       VALUES (${ligado}, ${pb}, true, '{}', 1, '${TODO_DIA}'::jsonb)`);
+
+test.beforeAll(() => {
+  abrirLojaParaOTeste();
+  versao(true, 500);
+});
+// Cada teste no seu IP: a loja aceita 10 códigos de entrada por minuto por IP, e sem o cabeçalho todas as telas saem do
+// mesmo IP. Com o IP próprio, as contas criadas aqui não gastam o limite das telas seguintes (loja-conta.spec.ts).
+let ip = 0;
+test.beforeEach(async ({ context }) => {
+  await context.setExtraHTTPHeaders({ "x-forwarded-for": `198.18.72.${(Date.now() + ++ip) % 250}` });
+});
+test.afterAll(() => {
+  versao(false, 1000);
+  voltarHorarioDaLoja();
+});
+
+const produto = (page: Page, nome: string) => page.locator(".lo-produto", { has: page.getByText(nome, { exact: true }) });
+
+async function criarConta(page: Page, email: string) {
+  await page.goto(URL_LOJA + "/entrar");
+  await page.getByLabel("E-mail").fill(email);
+  await page.getByRole("button", { name: "Receber o código" }).click();
+  const codigo = (await page.getByTestId("codigo-de-teste").locator("strong").textContent())!.trim();
+  await page.getByLabel("Código").fill(codigo);
+  await page.getByRole("button", { name: "Entrar" }).click();
+  await page.getByRole("textbox", { name: "Nome", exact: true }).fill("Cliente do Clube");
+  await page.getByLabel("Telefone com DDD").fill("(32) 98888-4321");
+  await page.getByRole("checkbox", { name: /Autorizo a E-MOTION a guardar meu nome/ }).check();
+  await page.getByRole("button", { name: "Criar a conta" }).click();
+  await expect(page.getByRole("heading", { name: "Olá, Cliente do Clube" })).toBeVisible();
+}
+
+for (const t of [
+  { nome: "celular", tema: "claro", width: 390, height: 844 },
+  { nome: "computador", tema: "escuro", width: 1440, height: 900 },
+] as const) {
+  test(`Clube no ${t.nome}, ${t.tema}: entra, vê o desconto no pedido, tira as alergias e sai`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: t.tema === "escuro" ? "dark" : "light" });
+    await page.setViewportSize({ width: t.width, height: t.height });
+    const email = `tela.clube.${t.nome}.${Date.now()}@exemplo.com`;
+    await criarConta(page, email);
+    const clube = page.getByTestId("conta-clube");
+    await expect(clube.getByRole("heading", { name: "Clube E-MOTION" })).toBeVisible();
+    await expect(clube.getByTestId("desconto-do-clube")).toHaveText("5% no app");
+
+    const cpf = cpfFicticio();
+    await clube.getByLabel("CPF", { exact: true }).fill(cpf);
+    // Menor de 18: a mensagem do servidor, e nada gravado.
+    const ontem18 = new Date();
+    ontem18.setFullYear(ontem18.getFullYear() - 17);
+    await clube.getByLabel("Data de nascimento", { exact: true }).fill(ontem18.toISOString().slice(0, 10));
+    // CEP que não existe: a busca avisa e a pessoa pode digitar.
+    await clube.getByLabel("CEP", { exact: true }).fill("01001-000");
+    await clube.getByRole("button", { name: "Buscar endereço" }).click();
+    await expect(clube.getByTestId("aviso-do-cep")).toHaveText("Não achamos este CEP. Confira os números ou digite o endereço.");
+    await clube.getByLabel("CEP", { exact: true }).fill("36010-123");
+    await clube.getByRole("button", { name: "Buscar endereço" }).click();
+    await expect(clube.getByLabel("Rua", { exact: true })).toHaveValue("Rua do Teste");
+    await expect(clube.getByLabel("Bairro", { exact: true })).toHaveValue("Bairro 123");
+    await expect(clube.getByLabel("Cidade", { exact: true })).toHaveValue("Juiz de Fora");
+    await clube.getByLabel("Número", { exact: true }).fill("45");
+    // A alergia (dado sensível): com ela marcada, o aceite próprio aparece e o botão espera os dois aceites.
+    await expect(clube.getByTestId("aceite-alergias")).toHaveCount(0);
+    await clube.getByTestId("alergias").getByLabel("Glúten").check();
+    await expect(clube.getByTestId("aceite-alergias")).toBeVisible();
+    const entrarNoClube = clube.getByRole("button", { name: "Entrar no Clube" });
+    await clube.getByTestId("aceite-clube").check();
+    await expect(entrarNoClube).toBeDisabled();
+    await clube.getByTestId("aceite-alergias").check();
+    await expect(entrarNoClube).toBeEnabled();
+    await entrarNoClube.click();
+    await expect(avisoNaTela(page)).toHaveText("O Clube é para quem tem 18 anos ou mais. Você pode pedir normalmente, sem o Clube.");
+    expect(consultar(`SELECT count(*) FROM clube_membro m JOIN cliente_dados d ON d.conta_id = m.conta_id WHERE d.email = '${email}'`)).toBe("0");
+
+    await clube.getByLabel("Data de nascimento", { exact: true }).fill("1990-05-10");
+    await entrarNoClube.click();
+    await expect(page.getByText("Pronto: você está no Clube E-MOTION.")).toBeVisible();
+    // O CPF só mascarado; o número inteiro nunca na tela.
+    await expect(clube.getByTestId("cpf-do-membro")).toHaveText(`***.${cpf.slice(3, 6)}.${cpf.slice(6, 9)}-**`);
+    await expect(page.locator("body")).not.toContainText(cpf);
+    await expect(clube.getByTestId("endereco-do-membro")).toContainText("Rua do Teste, 45");
+    await expect(clube.getByTestId("alergias-do-membro")).toHaveText("Glúten");
+    await semEstouroDeLargura(page);
+
+    // No pedido, o desconto do app (calculado no servidor).
+    await page.goto(URL_LOJA + "/cardapio");
+    await produto(page, "Refrigerante lata").getByRole("button", { name: "Adicionar Refrigerante lata" }).click();
+    if (t.width < 1000) await page.getByTestId("barra-do-carrinho").click();
+    await page.getByLabel("Retirar na loja").check();
+    await expect(page.getByText("Clube E-MOTION (5% no app)")).toBeVisible();
+    await expect(page.getByTestId("resumo-desconto")).toHaveText(/^− R\$\s?\d+,\d{2}$/);
+    await semEstouroDeLargura(page);
+
+    // Tirar as alergias: apaga na hora.
+    await page.goto(URL_LOJA + "/entrar");
+    await clube.getByRole("button", { name: "Tirar minhas alergias" }).click();
+    await expect(page.getByText("Alergias apagadas.")).toBeVisible();
+    await expect(clube.getByTestId("alergias-do-membro")).toHaveText("Nenhuma guardada");
+    expect(consultar(`SELECT count(*) FROM clube_membro_alergia a JOIN cliente_dados d ON d.conta_id = a.conta_id WHERE d.email = '${email}'`)).toBe("0");
+
+    // Sair do Clube: pede a confirmação; o cadastro do Clube some, a conta fica.
+    const sair = clube.getByRole("button", { name: "Sair do Clube" });
+    await expect(sair).toBeDisabled();
+    await clube.getByTestId("confirmar-sair-do-clube").check();
+    await sair.click();
+    await expect(page.getByText("Você saiu do Clube.")).toBeVisible();
+    await expect(clube.getByRole("button", { name: "Entrar no Clube" })).toBeVisible();
+    expect(consultar(`SELECT count(*) FROM clube_membro_dados c JOIN cliente_dados d ON d.conta_id = c.conta_id WHERE d.email = '${email}'`)).toBe("0");
+    await expect(page.getByRole("heading", { name: "Olá, Cliente do Clube" })).toBeVisible();
+    await semEstouroDeLargura(page);
+  });
+}
+
+test("com o Clube desligado, a conta diz que ainda não começou e não mostra o formulário", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  versao(false, 500);
+  try {
+    await criarConta(page, `tela.clube.fechado.${Date.now()}@exemplo.com`);
+    await expect(page.getByTestId("clube-fechado")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Entrar no Clube" })).toHaveCount(0);
+  } finally {
+    versao(true, 500);
+  }
+});

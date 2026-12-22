@@ -10,22 +10,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ENDERECO_DA_PRIVACIDADE, telefoneNaTela, TEXTO_DO_ACEITE, VERSAO_DO_ACEITE, type ContaDoCliente } from "@erp/dominio/cliente-conta";
 import { PedidosDaConta } from "../meu-pedido/MeusPedidos";
+import { chamar, type Resposta } from "./chamar";
+import { ClubeNaConta } from "./Clube";
 import { contaSaiuDoAparelho, limparDadosDaConta, marcarContaNoAparelho, vigiarAparelho } from "../meu-pedido/guardados";
 
 /** O carrinho, o endereço e o nome guardados neste navegador (o mesmo nome que a loja usa). */
 
-type Resposta<T> = { ok: boolean; status: number; dados?: T; mensagem: string };
 type Situacao = { conta: ContaDoCliente | null; entrarDisponivel: boolean; simulacao: boolean };
-
-async function chamar<T>(url: string, corpo?: unknown): Promise<Resposta<T>> {
-  try {
-    const r = await fetch(url, corpo === undefined ? { cache: "no-store" } : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(corpo) });
-    const j = (await r.json().catch(() => ({}))) as { mensagem?: string };
-    return { ok: r.ok, status: r.status, dados: r.ok ? (j as T) : undefined, mensagem: r.ok ? "" : (j.mensagem ?? "Algo deu errado. Tente de novo.") };
-  } catch {
-    return { ok: false, status: 0, mensagem: "Sem conexão. Confira a internet e tente de novo." };
-  }
-}
 
 export function Conta() {
   const [situacao, setSituacao] = useState<Situacao | null>(null);
@@ -101,7 +92,7 @@ export function Conta() {
   );
 }
 
-type Agir = <T>(acao: string, corpo: unknown, sucesso?: string, erroFixo?: string) => Promise<Resposta<T>>;
+export type Agir = <T>(acao: string, corpo: unknown, sucesso?: string, erroFixo?: string) => Promise<Resposta<T>>;
 /** O "Sair" não chegou ao servidor (sem rede, erro): o cookie continua valendo neste aparelho (revisão do PR 353, item 4). */
 export const NAO_SAIU = "Não conseguimos sair da conta. Você continua conectado neste aparelho; tente de novo.";
 
@@ -227,6 +218,9 @@ function Logado({ conta, ocupado, agir }: { conta: ContaDoCliente; ocupado: bool
           </button>
         </form>
       </section>
+
+      {/* O Clube E-MOTION (decisão 0072): entrar, o cadastro (CPF mascarado), alergias, ofertas e sair. */}
+      <ClubeNaConta clube={conta.clube} ocupado={ocupado} agir={agir} />
 
       {/* Os pedidos online da conta, com o "Acompanhar" (E28, decisão 0068). */}
       {conta.pedidos.length > 0 && <PedidosDaConta pedidos={conta.pedidos} />}
@@ -387,7 +381,7 @@ function Logado({ conta, ocupado, agir }: { conta: ContaDoCliente; ocupado: bool
         </div>
         <label className="lo-opcao lo-opcao--texto">
           <input type="checkbox" checked={apagar} onChange={(e) => setApagar(e.target.checked)} data-testid="confirmar-apagar" />
-          Quero apagar a minha conta: nome, e-mail, telefone, endereço e carrinho somem para sempre.
+          Quero apagar a minha conta: nome, e-mail, telefone, endereço, carrinho e o cadastro do Clube somem para sempre.
         </label>
         <button
           type="button"
