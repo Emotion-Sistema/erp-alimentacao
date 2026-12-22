@@ -25,7 +25,11 @@ describe("service worker da loja", () => {
     expect([...PAGINAS_GUARDADAS]).toEqual(["/cardapio", "/sem-internet"]);
     expect(PAGINA_SEM_INTERNET).toBe("/sem-internet");
     expect(CARDAPIO_GUARDADO).toBe("/api/loja/cardapio");
-    const s = scriptDoServiceWorker("v");
+    const todo = scriptDoServiceWorker("v");
+    // A parte dos avisos no celular (decisão 0071) só ABRE o link ao tocar no aviso: não guarda nem busca nada.
+    const [s, avisos] = todo.split("// ---------------------------------------------------------------- avisos no celular") as [string, string];
+    expect(avisos).toBeTruthy();
+    expect(avisos).not.toMatch(/cache\.put|cache\.add|fetch\(/);
     expect(s).not.toMatch(/\/api\/loja\/(conta|revisar|pedir|pedido)/);
     expect(s).not.toMatch(/meu-pedido|entrar|\/pedido\//);
     expect(s).toContain('if (req.method !== "GET") return;');
@@ -65,5 +69,115 @@ describe("manifesto do aplicativo (E28 parte 2, decisão 0070)", () => {
       ["/marca/icone-maskable-512.png", "512x512", "maskable"],
     ]);
     expect(m.shortcuts?.map((x) => x.url)).toEqual(["/cardapio", "/meu-pedido"]);
+  });
+});
+
+describe("avisos no celular no service worker (E28 parte 3, decisão 0071)", () => {
+  /** O service worker rodando num "navegador" de mentira: o cache, as notificações e as janelas. */
+  function montar(ligacoes: Record<string, unknown> = {}, abertas: { url: string; focus: () => Promise<unknown> }[] = []) {
+    const ouvintes: Record<string, (e: unknown) => void> = {};
+    const mostradas: { titulo: string; opcoes: { body: string; tag: string; data: { ref: string | null; conta: boolean } }; fechada: boolean; close: () => void }[] = [];
+    const abriu: string[] = [];
+    const caches = {
+      open: async (nome: string) => ({
+        match: async (chave: string) => {
+          expect(nome).toBe("emotion-avisos-v1");
+          const v = ligacoes[chave];
+          return v === undefined ? undefined : { json: async () => v };
+        },
+      }),
+    };
+    const self = {
+      location: { origin: "https://loja.exemplo" },
+      addEventListener: (tipo: string, fn: (e: unknown) => void) => (ouvintes[tipo] = fn),
+      registration: {
+        showNotification: async (titulo: string, opcoes: (typeof mostradas)[number]["opcoes"]) => {
+          const n = { titulo, opcoes, fechada: false, close: () => (n.fechada = true), get data() { return opcoes.data; }, get tag() { return opcoes.tag; } };
+          mostradas.push(n);
+        },
+        getNotifications: async () => mostradas.filter((m) => !m.fechada),
+      },
+      clients: {
+        matchAll: async () => abertas,
+        openWindow: async (url: string) => abriu.push(url),
+      },
+    };
+    new Function("self", "caches", scriptDoServiceWorker("v"))(self, caches);
+    const disparar = async (tipo: string, e: Record<string, unknown>) => {
+      let espera: Promise<unknown> = Promise.resolve();
+      ouvintes[tipo]!({ ...e, waitUntil: (p: Promise<unknown>) => (espera = p) });
+      await espera;
+    };
+    return { disparar, mostradas, abriu };
+  }
+  const ref = "0a1b2c3d-1111-4222-8333-444455556666";
+  const segredo = "S".repeat(43);
+
+  it("o aviso que chega mostra o título e o texto; a etapa anterior do mesmo pedido sai da bandeja; o repetido usa a mesma etiqueta", async () => {
+    const sw = montar();
+    const dados = (etapa: string, texto: string) => ({ data: { json: () => ({ titulo: "E-MOTION", texto, etapa, ref, conta: false, etiqueta: `${ref}:${etapa}` }) } });
+    await sw.disparar("push", dados("pago", "Pedido de Ana: pagamento confirmado"));
+    await sw.disparar("push", dados("em_preparo", "Pedido de Ana: em preparo"));
+    expect(sw.mostradas.map((m) => [m.titulo, m.opcoes.body, m.opcoes.tag, m.fechada])).toEqual([
+      ["E-MOTION", "Pedido de Ana: pagamento confirmado", `${ref}:pago`, true],
+      ["E-MOTION", "Pedido de Ana: em preparo", `${ref}:em_preparo`, false],
+    ]);
+    expect(sw.mostradas[1]!.opcoes.data).toEqual({ ref, conta: false });
+    // Conteúdo estranho (sem dados, texto enorme, ref inventada): um aviso genérico, curto, sem ref.
+    await sw.disparar("push", { data: { json: () => ({ texto: "x".repeat(500), ref: "../../conta" }) } });
+    await sw.disparar("push", { data: null });
+    const [a, b] = sw.mostradas.slice(-2);
+    expect(a!.opcoes.body).toHaveLength(120);
+    expect(a!.opcoes.data.ref).toBeNull();
+    expect(b!.opcoes.body).toBe("Tem novidade no seu pedido.");
+  });
+
+  it("aviso de pedido da CONTA: só com a ligação da conta neste aparelho, na geração de agora; sem ela, um aviso genérico sem nome nem etapa (revisão do PR 363, item 5)", async () => {
+    const conteudo = (conta: boolean) => ({ titulo: "E-MOTION", texto: "Pedido de Bruna: em preparo", etapa: "em_preparo", ref, conta, etiqueta: `${ref}:em_preparo` });
+    const chegar = async (ligacoes: Record<string, unknown>, conta = true) => {
+      const sw = montar(ligacoes);
+      await sw.disparar("push", { data: { json: () => conteudo(conta) } });
+      return sw.mostradas.map((m) => [m.titulo, m.opcoes.body, m.opcoes.tag, m.opcoes.data]);
+    };
+    const daConta = { url: `/pedido/${segredo}`, daConta: true, g: "3" };
+    const comNome = [["E-MOTION", "Pedido de Bruna: em preparo", `${ref}:em_preparo`, { ref, conta: true }]];
+    const generico = [["E-MOTION", "Você tem uma atualização de pedido.", "pedido-sem-ligacao", { ref: null, conta: false }]];
+    // A ligação da conta está aqui: na geração de agora, ou sem a marca da geração (a conta nunca saiu deste aparelho).
+    expect(await chegar({ [`/__avisos/${ref}`]: daConta, "/__avisos/geracao": { g: "3" } })).toEqual(comNome);
+    expect(await chegar({ [`/__avisos/${ref}`]: daConta })).toEqual(comNome);
+    // A conta saiu ("Sair"): a ligação foi apagada, ou ficou de uma geração antiga, ou não é da conta, ou está fora do formato.
+    expect(await chegar({})).toEqual(generico);
+    expect(await chegar({ "/__avisos/geracao": { g: "4" } })).toEqual(generico);
+    expect(await chegar({ [`/__avisos/${ref}`]: daConta, "/__avisos/geracao": { g: "4" } })).toEqual(generico);
+    expect(await chegar({ [`/__avisos/${ref}`]: { ...daConta, g: null }, "/__avisos/geracao": { g: "3" } })).toEqual(generico);
+    expect(await chegar({ [`/__avisos/${ref}`]: { ...daConta, daConta: false } })).toEqual(generico);
+    expect(await chegar({ [`/__avisos/${ref}`]: { ...daConta, url: "/conta" } })).toEqual(generico);
+    expect(await chegar({ [`/__avisos/${ref}`]: daConta, "/__avisos/geracao": { g: 3 } })).toEqual(generico);
+    // O genérico não tira da bandeja os avisos de outros pedidos e o toque nele abre "Meu pedido".
+    const sw = montar({});
+    await sw.disparar("push", { data: { json: () => conteudo(true) } });
+    await sw.disparar("notificationclick", { notification: { data: sw.mostradas[0]!.opcoes.data, close: () => undefined } });
+    expect(sw.abriu).toEqual(["/meu-pedido"]);
+    // Pedido de convidado: não depende da ligação (o link dele fica no aparelho depois do "Sair").
+    expect(await chegar({}, false)).toEqual([["E-MOTION", "Pedido de Bruna: em preparo", `${ref}:em_preparo`, { ref, conta: false }]]);
+  });
+
+  it("o toque abre o link do pedido guardado neste aparelho; sem a ligação, 'Meu pedido'; só caminho da loja; a página já aberta vem para a frente", async () => {
+    const tocar = async (ligacoes: Record<string, unknown>, dataRef: unknown, abertas: { url: string; focus: () => Promise<unknown> }[] = []) => {
+      const sw = montar(ligacoes, abertas);
+      let fechou = false;
+      await sw.disparar("notificationclick", { notification: { data: { ref: dataRef }, close: () => (fechou = true) } });
+      expect(fechou).toBe(true);
+      return sw.abriu;
+    };
+    expect(await tocar({ [`/__avisos/${ref}`]: { url: `/pedido/${segredo}` } }, ref)).toEqual([`/pedido/${segredo}`]);
+    expect(await tocar({}, ref)).toEqual(["/meu-pedido"]);
+    expect(await tocar({ [`/__avisos/${ref}`]: { url: "https://outro.exemplo/pedido/x" } }, ref)).toEqual(["/meu-pedido"]);
+    expect(await tocar({ [`/__avisos/${ref}`]: { url: "/conta" } }, ref)).toEqual(["/meu-pedido"]);
+    expect(await tocar({ "/__avisos/../x": { url: `/pedido/${segredo}` } }, "../x")).toEqual(["/meu-pedido"]);
+    let focou = 0;
+    const aberta = { url: `https://loja.exemplo/pedido/${segredo}`, focus: async () => focou++ };
+    expect(await tocar({ [`/__avisos/${ref}`]: { url: `/pedido/${segredo}` } }, ref, [aberta])).toEqual([]);
+    expect(focou).toBe(1);
   });
 });

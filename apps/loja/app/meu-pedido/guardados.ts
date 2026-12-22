@@ -13,8 +13,10 @@
  *   Os links de pedido de convidado não levam geração: continuam depois da saída da conta.
  * - E28 parte 2 (decisão 0070): o ÚLTIMO ENDEREÇO do convidado (a conta guarda o dela no servidor) e a passagem do "Pedir
  *   de novo" para o cardápio seguem a MESMA geração: gravados com ela, descartados se ela mudou, e saem com a conta.
+ * - E28 parte 3 (decisão 0071): a ligação dos avisos no celular com o link do pedido (`avisos.ts`) segue a mesma regra.
  */
 import type { PedidoDeNovo } from "@erp/dominio/loja-acompanhar";
+import { esquecerAvisosDaConta, marcarGeracaoDosAvisos } from "./avisos";
 
 const CHAVE = "emotion-loja-pedidos-v1";
 /** O carrinho deste aparelho (o mesmo nome que a loja usa): itens, endereço, nome, telefone e a chave do carrinho. */
@@ -81,8 +83,12 @@ function novaGeracao() {
     apagar(CHAVE);
     apagar(CONTA_NO_APARELHO);
     apagar(ENDERECO);
+    // E28 parte 3 (decisão 0071): as ligações dos avisos no celular também, todas.
+    esquecerAvisosDaConta({ tudo: true });
   }
   daAba = lerGeracao();
+  // O service worker dos avisos também fica sabendo (revisão do PR 363, item 5).
+  marcarGeracaoDosAvisos(daAba);
 }
 /**
  * Uma recarga por página. O "Sair" sobe a geração 2 ou 3 vezes seguidas (antes e depois do servidor, e ao reler a conta):
@@ -176,9 +182,13 @@ export function guardarPedido(segredo: string, o: { ref?: number; daConta?: bool
 /** Este link está guardado neste aparelho? */
 export const pedidoGuardado = (segredo: string) => ler().some((x) => x.segredo === segredo);
 
-/** Os links que vieram da conta ou são de uma conta saem (os pedidos de convidado feitos aqui ficam). */
+/**
+ * Os links que vieram da conta ou são de uma conta saem (os pedidos de convidado feitos aqui ficam). Os avisos no celular
+ * dos pedidos da conta também (a ligação com o link e os que estão na bandeja; E28 parte 3, decisão 0071).
+ */
 export function esquecerPedidosDaConta() {
   regravar(ler().filter((x) => x.ref === undefined && !x.daConta));
+  esquecerAvisosDaConta();
 }
 
 /** O link não vale mais (venceu, ou a conta foi apagada): sai da lista. */

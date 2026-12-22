@@ -150,7 +150,7 @@ O que já existia (lido antes de construir):
   o worker de conferência dos pagamentos não atualiza `conferida_em` (`packages/dominio/src/loja-pagamento.ts`, a volta
   da conferência). A volta trata até 20 por vez, do mais antigo: até 20 pagamentos sem resposta ficam sempre na frente da
   fila e os de trás esperam. Anotado em `cerebro/para-voce-fazer.md` como item técnico.
-- Fica para depois: a parte 3 da E28 (avisos por notificação); publicar nas lojas de aplicativos (RC-08: "evolução e só se
+- Fica para depois: a parte 3 da E28 (avisos por notificação, decisão **0071**); publicar nas lojas de aplicativos (RC-08: "evolução e só se
   fizer falta"); uma lista mais longa de pedidos na conta (H8).
 
 ## Critério de aceite e evidência

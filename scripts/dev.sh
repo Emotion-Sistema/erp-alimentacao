@@ -36,6 +36,16 @@ export ERP_PIX_PROVEDOR="${ERP_PIX_PROVEDOR:-simulador}"
 export ERP_CARTAO_PROVEDOR="${ERP_CARTAO_PROVEDOR:-simulador}"
 # Emissor fiscal de simulação (E20 parte 1, decisão 0048): só aqui, nos testes e na homologação; nunca em produção.
 export ERP_FISCAL_PROVEDOR="${ERP_FISCAL_PROVEDOR:-simulador}"
+# Avisos no celular da loja online (E28 parte 3, decisão 0071): um par de chaves do Web Push gerado agora, a cada `pnpm dev`
+# (nunca gravado). Os avisos ligados num `pnpm dev` anterior deixam de chegar (outra chave): ligue de novo na página.
+if [ -z "${ERP_WEB_PUSH_CHAVE_PRIVADA:-}" ]; then
+  # shellcheck source=infra/homologacao/chaves-web-push.sh
+  . infra/homologacao/chaves-web-push.sh
+  if par="$(chaves_web_push)"; then
+    while IFS= read -r linha; do export "${linha?}"; done <<<"$par"
+  fi
+  unset par
+fi
 # Busca do CEP do Clube (decisão 0072): o simulador, sem sair da máquina (nunca em produção). A chave do Clube, no
 # desenvolvimento, é a de mentira do código (ERP_CHAVE_CLUBE vazia).
 export ERP_CEP_PROVEDOR="${ERP_CEP_PROVEDOR:-simulador}"

@@ -35,6 +35,12 @@ export const PERMISSOES_DAS_TABELAS = `
     -- Histórico da chave do desconto de funcionário (migração 0080, decisão 0062): só o gatilho da chave grava (SECURITY
     -- DEFINER); o aplicativo e o worker só leem. Fica AQUI porque o GRANT geral acima devolveria o INSERT a cada implantação.
     REVOKE INSERT, UPDATE ON funcionario_desconto_chave_mudanca FROM erp_app, erp_worker;
+    -- Avisos no celular da loja online (migração 0087, decisão 0071): o endereço e as chaves do aparelho do cliente. A gestão
+    -- nunca lê o endereço, as chaves nem os avisos enviados; só pode ENCERRAR a inscrição (como a loja), para a exclusão a
+    -- pedido da conta (LGPD) rodar com o papel do aplicativo também. O worker lê, cria os avisos e apaga os dados do aparelho.
+    REVOKE ALL ON loja_aviso_inscricao, loja_aviso_inscricao_fim, loja_aviso_envio FROM erp_app;
+    GRANT SELECT (id, sessao_id) ON loja_aviso_inscricao TO erp_app;
+    GRANT SELECT (inscricao_id), INSERT ON loja_aviso_inscricao_fim TO erp_app;
     -- Funções (migração 0053): o aplicativo e o worker executam todas. Fica AQUI (e não só no papeis.ts) para os testes
     -- que aplicam estas permissões terem o mesmo que a implantação: num PostgreSQL novo (o CI), os papéis nascem depois
     -- das migrações, e as funções novas (como as da 0079, decisão 0061) ficavam sem EXECUTE para eles.
@@ -117,6 +123,10 @@ export const TABELAS_DA_LOJA = {
   soInserir: [
     "auditoria", "aviso", "cliente_aceite", "cliente_evento", "estoque_reposicao_evento", "outbox_evento",
     "pedido_rodada_evento",
+    // Avisos no celular (migração 0087, decisão 0071): a loja liga o aparelho ao pedido e encerra (o cliente parou, saiu da
+    // conta). Nunca lê o endereço nem as chaves do aparelho, nem os avisos enviados; nunca muda nem apaga (quem limpa é o
+    // worker).
+    "loja_aviso_inscricao", "loja_aviso_inscricao_fim",
   ],
   /**
    * Apagar: os contadores de limite e os dados pessoais na exclusão a pedido da conta do cliente (LGPD, decisão 0053). Os
@@ -147,6 +157,10 @@ export const TABELAS_DA_LOJA = {
     // nem o valor, nem o identificador do pagamento ou da devolução no provedor.
     loja_estorno: ["loja_pagamento_id", "estado", "estornado_em"],
     fiscal_documento: ["pedido_id"],
+    // Avisos no celular (decisão 0071): só o que a inscrição precisa para achar a do mesmo aparelho (pelo resumo do
+    // endereço) e saber se terminou. Nem o endereço, nem as chaves.
+    loja_aviso_inscricao: ["id", "ref", "loja_pedido_id", "sessao_id", "endpoint_resumo"],
+    loja_aviso_inscricao_fim: ["inscricao_id"],
   } as Record<string, string[]>,
 };
 
