@@ -4,8 +4,6 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 
 ## Agora (para começar)
 
-- [ ] 👉 (19/12) Responder à H7 da decisão 0011 (revisão do PR 366): o Programador novo espera 24 h antes de poder mexer
-  no sócio investidor? Recomendação: "ok" (o programador de hoje já passou desse prazo).
 - [ ] 👉 (22/12) Clube (PR 365): mandar ao jurídico o PDF com os 3 textos de aceite (o PDF está sendo preparado).
 - [ ] 👉 (22/12) Clube (PR 365): perguntar ao contador como fica a nota com o desconto do Clube e com o prêmio por pontos.
 - [ ] 👉 (18/12) Responder às hipóteses da decisão 0070 (aplicativo instalável da loja, E28 parte 2): "ok" ou o

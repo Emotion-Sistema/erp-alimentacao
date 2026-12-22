@@ -11,7 +11,7 @@ import { cpfFormatado, cpfMascarado, formatarMatricula } from "./matricula-comum
 import { cargosVigentes, exigir, type Ator } from "./sessao";
 import { LOGINS_TECNICOS } from "./usuarios-tecnicos";
 import { chaveDoDesconto, chavesDoDesconto, travarChaveDoDesconto, type ChaveDoDesconto } from "./funcionario-desconto";
-import { avisarSociosInvestidores, conferirQuarentenaDeQuemAge, conferirQuemDaProgramador, conferirSocioInvestidor, foiSocioInvestidor, registrarSeRecusa, travarMudancaDeCargo } from "./socio-investidor";
+import { avisarSociosInvestidores, cargosQueJaTeve, conferirQuarentenaDeQuemAge, conferirQuarentenaSobreProtegido, conferirQuemDaProgramador, conferirSocioInvestidor, foiSocioInvestidor, registrarSeRecusa, travarMudancaDeCargo } from "./socio-investidor";
 
 /** Unidade do cargo ATIVO de quem age: só mexe em gente dessa unidade. */
 function unidadesDe(quem: Ator): Set<number> {
@@ -326,6 +326,8 @@ async function readmitir(
   // sócio investidor em quarentena).
   const foi = await foiSocioInvestidor(trx, usuarioId);
   if (foi && !podeAtribuir(quem.cargoAtivo, ["dono"])) throw new CpfDeQuemNaoAlcanca(d.readmitir ? "readmitir" : "criar");
+  // H7 (2ª rodada da revisão do PR 366): quem está em quarentena não traz de volta quem é ou foi sócio ou Programador.
+  await conferirQuarentenaSobreProtegido(trx, quem, d.readmitir ? "readmitir" : "criar", usuarioId, await cargosQueJaTeve(trx, usuarioId), d.cargo);
   await conferirSocioInvestidor(trx, quem, d.readmitir ? "readmitir" : "criar", usuarioId, foi, false, d.cargo);
   if (d.cargo === "programador") await conferirQuemDaProgramador(trx, quem, d.readmitir ? "readmitir" : "criar", usuarioId);
   const desligadoEm = alvo.desligado_em ? dataDoDesligamento.format(alvo.desligado_em) : null;
@@ -461,6 +463,7 @@ export async function darCargo(db: Banco, ator: Ator | null, usuarioId: number, 
       // H2 (decisão 0011): dar cargo a quem é sócio investidor só outro sócio investidor fora da quarentena ou o
       // programador (fora da H2 desde 19/12/2026: "Programador mexe em tudo!"). Sempre com o aviso aos sócios investidores.
       const ehSocio = atuais.includes("dono");
+      await conferirQuarentenaSobreProtegido(trx, quem, "dar_cargo", usuarioId, atuais, cargo);
       await conferirSocioInvestidor(trx, quem, "dar_cargo", usuarioId, ehSocio, false, cargo);
       if (cargo === "programador") await conferirQuemDaProgramador(trx, quem, "dar_cargo", usuarioId);
       await trx.insertInto("usuario_perfil").values({ usuario_id: usuarioId, perfil_codigo: cargo, unidade_id: unidadeId, criado_por: quem.usuarioId }).execute();
@@ -495,6 +498,7 @@ export async function tirarCargo(db: Banco, ator: Ator | null, usuarioId: number
       const atuais = await travarEConferir(trx, quem, usuarioId, alvo.cargosAlvo, cargo);
       if (atuais.length <= 1) throw new ErroDeRegra("conflito", "Este é o único cargo da pessoa. Para tirar o acesso, desligue o usuário.");
       const ehSocio = atuais.includes("dono");
+      await conferirQuarentenaSobreProtegido(trx, quem, "tirar_cargo", usuarioId, atuais, cargo);
       await conferirSocioInvestidor(trx, quem, "tirar_cargo", usuarioId, ehSocio, cargo === "dono", cargo);
       const agora = new Date();
       await trx
@@ -540,6 +544,7 @@ export async function desligarUsuario(db: Banco, ator: Ator | null, usuarioId: n
     async (trx) => {
       const atuais = await travarEConferir(trx, quem, usuarioId, alvo.cargosAlvo);
       const ehSocio = atuais.includes("dono");
+      await conferirQuarentenaSobreProtegido(trx, quem, "desligar", usuarioId, atuais);
       await conferirSocioInvestidor(trx, quem, "desligar", usuarioId, ehSocio, ehSocio);
       const agora = new Date();
       const r = await trx.updateTable("usuario").set({ ativo: false, desligado_em: agora }).where("id", "=", usuarioId).where("ativo", "=", true).executeTakeFirst();
@@ -607,8 +612,8 @@ export async function definirNovaSenha(db: Banco, ator: Ator | null, usuarioId: 
     await db.transaction().execute(async (trx) => {
       await travarMudancaDeCargo(trx, quem, "definir_senha", usuarioId);
       const atuais = await travarEConferir(trx, quem, usuarioId, vigentes.map((c) => c.cargo));
-      // A quarentena do sócio investidor vale para qualquer pessoa aqui (a senha nova entrega a conta a quem define);
-      // H2 e H1 como nas outras operações (o programador e o sócio investidor fora da quarentena passam).
+      // A quarentena (do sócio investidor e do Programador novo, H5 e H7) vale para qualquer pessoa aqui: a senha nova
+      // entrega a conta a quem define. H2 e H1 como nas outras operações (quem já passou da quarentena define).
       await conferirQuarentenaDeQuemAge(trx, quem, "definir_senha", usuarioId);
       await conferirSocioInvestidor(trx, quem, "definir_senha", usuarioId, atuais.includes("dono"), false);
       const r = await trx

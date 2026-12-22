@@ -11,7 +11,7 @@ import { ErroDeRegra } from "./erros";
 import { podeAtribuir } from "./permissoes";
 import { cifrar, decifrar } from "./segredos";
 import { cargosVigentes, exigir, type Ator } from "./sessao";
-import { avisarSociosInvestidores, conferirSocioInvestidor, registrarSeRecusa, travarMudancaDeCargo } from "./socio-investidor";
+import { avisaAoMexerNoAcesso, avisarSociosInvestidores, conferirQuarentenaSobreProtegido, conferirSocioInvestidor, registrarSeRecusa, travarMudancaDeCargo } from "./socio-investidor";
 
 export const SEGUNDO_FATOR_MAX_ERROS = 5;
 export const SEGUNDO_FATOR_BLOQUEIO_MIN = 15;
@@ -153,6 +153,7 @@ export async function reiniciarSegundoFator(db: Banco, ator: Ator | null, usuari
       const agora = (await cargosVigentes(trx, usuarioId)).map((c) => c.cargo);
       if (!podeAtribuir(quem.cargoAtivo, agora)) throw new ErroDeRegra("conflito", "Os cargos dessa pessoa mudaram agora há pouco. Atualize a tela e tente de novo.");
       const ehSocio = agora.includes("dono");
+      await conferirQuarentenaSobreProtegido(trx, quem, "reiniciar_segundo_fator", usuarioId, agora);
       await conferirSocioInvestidor(trx, quem, "reiniciar_segundo_fator", usuarioId, ehSocio, false);
       await trx
         .updateTable("usuario")
@@ -161,7 +162,9 @@ export async function reiniciarSegundoFator(db: Banco, ator: Ator | null, usuari
         .execute();
       await trx.updateTable("sessao").set({ revogada_em: new Date() }).where("usuario_id", "=", usuarioId).where("revogada_em", "is", null).execute();
       await auditar(trx, { usuarioId: quem.usuarioId, acao: "segundo_fator.reiniciar", resultado: "permitido", alvoTipo: "usuario", alvoId: usuarioId, ip: quem.ip });
-      if (ehSocio) await avisarSociosInvestidores(trx, quem, { operacao: "reiniciar_segundo_fator", alvoId: usuarioId });
+      // H7 (2ª rodada da revisão do PR 366): zerar o segundo fator de um sócio (investidor ou gerente) ou de um Programador
+      // avisa todos os sócios investidores e a pessoa (antes, só o do sócio investidor).
+      if (avisaAoMexerNoAcesso(agora)) await avisarSociosInvestidores(trx, quem, { operacao: "reiniciar_segundo_fator", alvoId: usuarioId });
     });
   } catch (e) {
     await registrarSeRecusa(db, quem, e, "segundo_fator.reiniciar");

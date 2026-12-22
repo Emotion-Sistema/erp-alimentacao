@@ -309,7 +309,8 @@ describe("Definir nova senha (decisão 0011, 19/12/2026)", () => {
       try {
         pedido = novaSenha(ep.cookie, c.id);
         for (let i = 0; ; i++) {
-          const esperando = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`.execute(conexao)).rows[0]!.n;
+          const esperando = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+            AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`.execute(conexao)).rows[0]!.n;
           if (esperando >= 1) break;
           if (i > 200) throw new Error("o pedido devia estar esperando a trava das mudanças de cargo");
           await new Promise((ok) => setTimeout(ok, 25));
@@ -390,10 +391,20 @@ async function comAPessoaTravada(
     const feitos: Promise<Response>[] = [];
     try {
       await sql`SELECT id FROM usuario WHERE id = ${id} ${sql.raw(modo)}`.execute(conexao);
+      // Só as esperas por ESTA trava (revisão do PR 366): a linha da tabela usuario neste banco, ou a transação do teste
+      // que a segura. Outros bancos (outros testes ao lado) e outras tabelas não contam.
+      const xid = (await sql<{ x: string }>`SELECT pg_current_xact_id()::text AS x`.execute(conexao)).rows[0]!.x;
       for (const [i, pedido] of pedidos.entries()) {
         feitos.push(pedido());
         for (let k = 0; ; k++) {
-          const n = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted`.execute(db)).rows[0]!.n;
+          const n = (
+            await sql<{ n: number }>`
+              SELECT count(DISTINCT l.pid)::int AS n FROM pg_locks l
+              WHERE NOT l.granted AND (
+                (l.locktype = 'tuple' AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                  AND l.relation = 'usuario'::regclass)
+                OR (l.locktype = 'transactionid' AND l.transactionid::text = ${xid}))`.execute(db)
+          ).rows[0]!.n;
           if (n >= i + 1) break;
           if (k > 400) throw new Error(`o pedido ${i + 1} devia estar esperando a pessoa travada`);
           await new Promise((ok) => setTimeout(ok, 25));

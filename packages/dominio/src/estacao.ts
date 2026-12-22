@@ -16,7 +16,7 @@ import { ErroDeRegra } from "./erros";
 import { CARGOS_COM_CODIGO, CARGOS_DA_CAFETERIA, CARGOS_DA_ESTACAO, pode, podeAtribuir, type Acao, type Cargo } from "./permissoes";
 import { conferirSenha, hashParaTempoConstante, hashSenha } from "./senha";
 import { cargosVigentes, exigir, hashToken, novoToken, type Ator } from "./sessao";
-import { avisarSociosInvestidores, conferirSocioInvestidor, registrarSeRecusa, travarMudancaDeCargo } from "./socio-investidor";
+import { avisarSociosInvestidores, conferirQuarentenaSobreProtegido, conferirSocioInvestidor, registrarSeRecusa, travarMudancaDeCargo } from "./socio-investidor";
 
 export const CODIGO_MAX_ERROS = 3;
 /** A cozinha pode estender o turno no próprio tablet: 30 minutos por vez, no máximo 4 vezes. */
@@ -104,6 +104,7 @@ export async function definirCodigo(db: Banco, ator: Ator | null, usuarioId: num
       if (!podeAtribuir(quem.cargoAtivo, agora) || !agora.some(temCodigo))
         throw new ErroDeRegra("conflito", "Os cargos dessa pessoa mudaram agora há pouco. Atualize a tela e tente de novo.");
       const ehSocio = agora.includes("dono");
+      await conferirQuarentenaSobreProtegido(trx, quem, "definir_codigo", usuarioId, agora);
       await conferirSocioInvestidor(trx, quem, "definir_codigo", usuarioId, ehSocio, false);
       const r = await trx.updateTable("usuario").set({ codigo_hash: h, codigo_erros: 0, codigo_bloqueado_em: null }).where("id", "=", usuarioId).where("ativo", "=", true).executeTakeFirst();
       if (r.numUpdatedRows === 0n) throw new ErroDeRegra("nao_encontrado", "Usuário não encontrado.");
