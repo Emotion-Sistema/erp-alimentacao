@@ -8,12 +8,28 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   mudada ("Treino deve simular tudo": o treino passa a ter os avisos no celular, com chaves só dele).
 - [x] (22/12) H11 da decisão 0071 (a chave recusada pelo serviço de push): "ok" ao texto final, com o programador entre
   quem recebe o alerta.
-- [ ] 👉 (19/12) Depois de juntar a E28 parte 3, testar na homologação com o celular Android: (1) fazer um pedido, na
-  página do pedido tocar "Avisar no celular" e permitir; (2) pagar com "Simular pagamento (teste)" e fechar a página:
-  chega "Pedido de (seu nome): pagamento confirmado"; (3) na gestão, tocar no tablet da cozinha Em preparo, depois Pronto
-  e, no atendimento, Peguei: chegam os avisos; (4) tocar no aviso: abre o pedido; (5) no iPhone, só com o aplicativo na
-  Tela de Início (Compartilhar, Adicionar à Tela de Início) e aberto pelo ícone; (6) o mesmo no treino (loja-treino),
-  que agora também tem os avisos.
+- [ ] 👉 (22/12, noite) A E28 parte 3 (avisos no celular, PR 363) já está na homologação. Testar num celular Android de
+  verdade, no Chrome:
+  1. Abrir a loja da homologação e fazer um pedido para **retirada**.
+  2. Na página do pedido, no cartão "Avisos no celular", tocar **"Avisar no celular"**. O celular pergunta se pode mostrar
+     notificações: tocar **Permitir**. Deve aparecer "Pronto: você vai receber um aviso neste aparelho a cada etapa do
+     pedido." (Abrir a página não pode perguntar nada; a pergunta só vem no toque.)
+  3. Digitar o "Código de teste da homologação" (o mesmo do teste do pagamento online; ele fica no servidor), tocar
+     "Simular pagamento (teste)" e fechar a página. Chega o aviso "E-MOTION" com "Pedido de (seu primeiro nome):
+     pagamento confirmado".
+  4. Na gestão, no tablet da cozinha, tocar **Iniciar** no item: chega "... em preparo". Tocar **Pronto** e, no
+     atendimento, **Peguei**: chega "... pronto para retirada".
+  5. Tocar no aviso: abre a página do pedido.
+  6. Fazer outro pedido, agora para **entrega**, e ligar os avisos de novo. Os avisos são: pagamento confirmado, em
+     preparo, pronto e, quando o atendente tocar **Entregue**, saiu para entrega.
+  7. Num terceiro pedido, ligar os avisos e tocar **"Parar os avisos"**: aparece "Os avisos deste pedido foram desligados
+     neste aparelho." e não chega mais nada desse pedido.
+  8. Se quiser, repetir no treino (loja-treino), que tem os avisos com chaves só dele.
+  - As chaves do Web Push da homologação **não são tarefa sua**: o `atualizar.sh` cria as duas sozinho, uma vez, no
+    arquivo de segredos do servidor (o treino cria as dele do mesmo jeito). Se o cartão "Avisos no celular" não aparecer
+    no Android, as chaves estão faltando: me avise, sem mandar nenhuma chave nem senha no chat.
+  - No iPhone, os avisos só funcionam com o aplicativo na Tela de Início (Compartilhar, Adicionar à Tela de Início) e
+    aberto pelo ícone.
 
 - [x] ✔ 22/12/2026: Clube (0072) respondido: H1 a H12, H16, H18 a H24, H26 e H27 "ok"; H3 (5% e teto de R$ 10,00) fica
   como sugestão, os sócios mudam; H13 a H15 "Sócios decidem, deixe para ser manual" (sem valor padrão; pontos desligados
@@ -33,20 +49,13 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   pessoa"), com o atalho "tudo para mim", e na dúvida fica "para mim" (a cozinha é avisada); (H33) a cozinha vê só nos
   itens do titular "ALERGIA: glúten, ovos" (nunca o nome da pessoa), e "outra alergia" vira "ALERGIA: perguntar ao
   cliente"; (H34) a escolha fica gravada no item do pedido, com a hora, e não muda depois de ir para a cozinha.
-- [ ] (19/12, do Claude; nada para você fazer) **Trava de publicação: não publicar a migração 0090 / parte 1 do Clube sem a parte 2 (só sócios e programador mudam o Clube).** Até a parte 2, cinco cargos
-  (sócio investidor, administrador, sócio gerente, gerente e programador) mudam o percentual do Clube, que já mexe em
-  dinheiro. Anotado na skill `publicar`.
 - [ ] 👉 (19/12) Clube: mandar ao jurídico os 3 textos provisórios (aceite do Clube, das alergias e das ofertas, versão
   2026-12-19, em `packages/dominio/src/clube-membro-comum.ts` ou na tela "Sua conta" da loja) e perguntar ao contador:
   (1) o desconto do Clube e o prêmio trocado por pontos aparecem na nota como desconto no item? (2) os pontos em aberto
   (com o valor que os sócios definirem, H14) precisam aparecer na contabilidade? (22/12: o PDF para o jurídico está sendo
   preparado por outra frente; os textos no código não mudam até a resposta.)
-- [ ] 👉 (22/12, tarde) Depois que o PR 363 (E28 parte 3, avisos no celular) entrar na main, testar os avisos num
-  celular Android de verdade, na homologação.
-- [ ] 👉 (22/12, tarde) No fim do sistema, mandar ao jurídico o arquivo único com o dossiê de `docs/juridico/` (PR 370;
-  hoje tem o PDF do Clube, 20 páginas e 24 perguntas, inclusive a H35: quem sai do Clube fica no relatório com "saiu").
-- [x] (substituído em 22/12: o responsável decidiu mandar ao jurídico um arquivo único no fim do sistema; item acima) 👉 (22/12) Clube (PR 365): mandar ao jurídico o PDF com os 3 textos de aceite (o PDF está sendo preparado).
-- [ ] 👉 (22/12) Jurídico: arquivo único no fim do sistema; o dossiê fica em `docs/juridico` (começa pelo Clube).
+- [ ] 👉 (22/12) Jurídico: no final do sistema, enviar ao jurídico um arquivo único com todas as seções de
+  `docs/juridico/`. O PDF do Clube já foi enviado a ele como prévia.
 - [ ] 👉 (22/12) Clube (PR 365): perguntar ao contador como fica a nota com o desconto do Clube e com o prêmio por pontos.
 - [ ] 👉 (18/12) Responder às hipóteses da decisão 0070 (aplicativo instalável da loja, E28 parte 2): "ok" ou o
   número que quer mudar. H5 e H6 já respondidas em 18/12 ("Ok, usar o botão": o endereço do convidado não preenche
