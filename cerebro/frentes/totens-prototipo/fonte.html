@@ -1,0 +1,1139 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Protótipo do totem E-MOTION</title>
+<meta name="claude:search" content="Protótipo navegável de um totem de autoatendimento de restaurante, em tela de toque em pé. Mostra o caminho do cliente, da tela de descanso ao cardápio com fotos, montagem do prato, pedido, pagamento por Pix ou cartão e a senha final. Um painel ao lado lista as telas e simula casos como pagamento aprovado, Pix vencido ou totem sem internet. Parecido com um quiosque de pedidos de lanchonete.">
+<!--
+  Protótipo do totem de autoatendimento (decisão 0066, ideias 20 e 21; hipóteses H1 a H16 aprovadas).
+  Só visual e navegação: nenhum preço, estoque ou pagamento aqui é de verdade. No sistema, tudo isso
+  vem do servidor (a tela do totem não calcula nada). Edite ESTE arquivo (fonte.html) e rode montar.py.
+-->
+<style>
+@font-face { font-family: "Fraunces"; font-weight: 600; src: url(__LETRA_Fraunces-SemiBold__) format("truetype"); }
+@font-face { font-family: "Fraunces"; font-weight: 700; src: url(__LETRA_Fraunces-Bold__) format("truetype"); }
+@font-face { font-family: "Figtree"; font-weight: 400; src: url(__LETRA_Figtree-Regular__) format("truetype"); }
+@font-face { font-family: "Figtree"; font-weight: 600; src: url(__LETRA_Figtree-SemiBold__) format("truetype"); }
+@font-face { font-family: "Figtree"; font-weight: 700; src: url(__LETRA_Figtree-Bold__) format("truetype"); }
+
+/* Paleta Espuma e Brasa (cerebro/empresa/paleta-da-marca). O totem fica sempre no claro (aparelho da loja). */
+:root {
+  --fundo: #FDF8F0; --faixa: #F6ECDC; --cartao: #FFFDF9; --borda-suave: #E9DAC4; --borda: #8F7663;
+  --texto: #351E17; --apoio: #6B4A3A; --botao: #B8470E; --botao-texto: #FFFDF9; --botao-tocar: #9C3B0A;
+  --preco: #9A4410; --selo-fundo: #FBE6C2; --selo-texto: #6B3410; --ouro: #F6DD8C; --escura: #351E17;
+  --escura-texto: #F6DD8C; --marca: #E77019; --ambar: #F6A52B;
+  --sucesso: #2F6B3A; --sucesso-fundo: #E3F0DF; --aviso: #7F5300; --aviso-fundo: #FBEBC4;
+  --erro: #A3261A; --erro-fundo: #FBE1DA; --info: #2E5E7E; --info-fundo: #E1ECF3;
+  --titulo: "Fraunces", Georgia, serif; --texto-f: "Figtree", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { font-family: var(--texto-f); color: var(--texto); background: #2a201b; display: flex; min-height: 100vh; }
+button { font: inherit; color: inherit; cursor: pointer; }
+button:focus-visible { outline: 6px solid var(--marca); outline-offset: 4px; }
+
+/* ===== Painel de revisão (fora do totem) ===== */
+.painel { width: 340px; flex: none; background: #1B1411; color: #F6EADB; padding: 20px 18px; overflow-y: auto; height: 100vh; position: sticky; top: 0; font-size: 14px; line-height: 1.45; }
+.painel h1 { font-family: var(--titulo); font-size: 22px; margin: 0 0 4px; color: #F6DD8C; }
+.painel p { margin: 0 0 10px; color: #CDB8A3; }
+.painel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #F6A52B; margin: 18px 0 8px; }
+.painel ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
+.painel ol button { width: 100%; text-align: left; background: none; border: 0; color: #F6EADB; padding: 7px 10px; border-radius: 8px; display: flex; gap: 8px; }
+.painel ol button span { color: #CDB8A3; min-width: 22px; font-variant-numeric: tabular-nums; }
+.painel ol button:hover { background: #2A201B; }
+.painel ol button[aria-current="true"] { background: #F6A52B; color: #2A1710; font-weight: 700; }
+.painel ol button[aria-current="true"] span { color: #2A1710; }
+.painel label { display: flex; align-items: center; gap: 10px; padding: 5px 0; cursor: pointer; }
+.painel input { width: 18px; height: 18px; accent-color: #F6A52B; }
+.painel .simular { display: grid; gap: 6px; }
+.painel .simular button { background: #2A201B; border: 1px solid #4A382E; color: #F6EADB; border-radius: 8px; padding: 8px 10px; text-align: left; }
+.nota { background: #2A201B; border-left: 3px solid #F6A52B; border-radius: 6px; padding: 10px 12px; color: #F6EADB; min-height: 64px; }
+.nota b { color: #F6DD8C; }
+
+/* ===== Palco e moldura do totem (1080 x 1920, tela em pé) ===== */
+.palco { flex: 1; display: flex; align-items: center; justify-content: center; padding: 16px; min-width: 0; }
+.moldura { width: 1080px; height: 1920px; flex: none; transform-origin: center center; border-radius: 28px; box-shadow: 0 0 0 14px #131111, 0 0 0 16px #4A382E, 0 30px 80px rgba(0,0,0,.6); overflow: hidden; position: relative; background: var(--fundo); isolation: isolate; }
+.totem { position: absolute; inset: 0; font-size: 30px; line-height: 1.35; }
+.totem.letra-maior { font-size: 36px; }
+.tela { position: absolute; inset: 0; display: none; flex-direction: column; background: var(--fundo); }
+.tela.ativa { display: flex; animation: entrar .28s ease-out; }
+@keyframes entrar { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+.totem.alcance .tela:not(#t-descanso) .conteudo { padding-top: 420px; }
+
+/* Topo comum */
+.topo { flex: none; height: 132px; display: flex; align-items: center; gap: 12px; padding: 0 28px; background: var(--cartao); border-bottom: 2px solid var(--borda-suave); }
+.topo img { height: 56px; }
+.topo .chip { min-height: 72px; padding: 0 16px; font-size: 24px; gap: 8px; }
+.topo .chip svg { width: 30px; height: 30px; }
+.topo .espaco { flex: 1; }
+.chip { min-height: 76px; padding: 0 26px; border-radius: 999px; border: 2px solid var(--borda); background: var(--cartao); display: inline-flex; align-items: center; gap: 12px; font-weight: 600; font-size: .9em; white-space: nowrap; }
+.chip--ouro { background: var(--ouro); border-color: var(--ouro); }
+.chip--conta { background: var(--sucesso-fundo); border-color: var(--sucesso); color: var(--sucesso); }
+.chip svg { width: 34px; height: 34px; }
+.conteudo { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+/* Botões */
+.botao { min-height: 120px; border: 0; border-radius: 24px; background: var(--botao); color: var(--botao-texto); font-weight: 700; font-size: 1.1em; padding: 0 40px; display: inline-flex; align-items: center; justify-content: center; gap: 16px; }
+.botao:active { background: var(--botao-tocar); transform: scale(.985); }
+.botao--claro { background: var(--cartao); color: var(--texto); border: 3px solid var(--borda); }
+.botao--escuro { background: var(--escura); color: var(--escura-texto); }
+.botao--largo { width: 100%; }
+.botao:disabled { opacity: .45; }
+.link { background: none; border: 0; color: var(--apoio); text-decoration: underline; font-weight: 600; min-height: 76px; padding: 0 12px; }
+.preco { font-family: var(--titulo); font-weight: 700; color: var(--preco); font-variant-numeric: tabular-nums; }
+.suave { color: var(--apoio); }
+.selo { display: inline-flex; align-items: center; padding: 4px 16px; border-radius: 999px; font-size: .7em; font-weight: 700; background: var(--selo-fundo); color: var(--selo-texto); }
+.selo--esgotado { background: #EFE5D8; color: var(--apoio); }
+.selo--foto { position: absolute; left: 14px; bottom: 14px; background: rgba(53,30,23,.78); color: #FFFDF9; font-weight: 600; font-size: 18px; padding: 4px 12px; }
+h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; margin: 0; letter-spacing: -.01em; }
+.sobre { font-size: .82em; letter-spacing: .14em; text-transform: uppercase; color: var(--marca); font-weight: 700; margin: 0 0 12px; }
+
+/* ===== 1. Descanso ===== */
+#t-descanso { background: #120D0B; color: #FFFDF9; cursor: pointer; }
+/* Fotos paradas (sem zoom), trocando só por transparência: a nova entra POR CIMA da que sai, então o fundo escuro
+   nunca aparece. As fotos ficam numa camada própria (z-index 0), sempre ATRÁS dos textos e do botão. */
+.slides { position: absolute; inset: 0; z-index: 0; isolation: isolate; }
+.slides img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 1.2s ease; }
+.slides img.ativa { opacity: 1; z-index: 2; }
+.slides img.saindo { opacity: 1; z-index: 1; transition: none; }
+.descanso-veu { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(18,13,11,.55) 0%, rgba(18,13,11,0) 28%, rgba(18,13,11,.15) 50%, rgba(18,13,11,.92) 78%, #120D0B 100%); }
+/* Logo do descanso: placa pendurada (escolhida pelo responsável em 22/12/2026). Dois fios dourados descem do alto da
+   tela até uma placa creme com a logo para fundo claro; a logo não briga com as fotos e mantém o tamanho (210 px). */
+.descanso-topo { position: absolute; top: 0; left: 0; right: 0; display: flex; justify-content: center; z-index: 1; }
+.logo-caixa { position: relative; display: flex; justify-content: center; }
+.logo-caixa img { height: 210px; position: relative; }
+/* B. Arco (em teste, pedido do responsável em 22/12/2026): painel creme que desce do topo com a base arredondada. */
+/* Versão "mais clean, menos brusca" (22/12/2026): o arco não tem borda recortada nem sombra; o creme desce do topo e
+   se desfaz aos poucos na foto, em forma de arco. */
+#t-descanso[data-logo="arco"] .logo-caixa { padding: 84px 0 0; }
+#t-descanso[data-logo="arco"] .logo-caixa::before { content: ""; position: absolute; left: 50%; top: 0; width: 820px; height: 440px; transform: translateX(-50%); background: radial-gradient(ellipse 50% 100% at 50% 0%, var(--fundo) 0%, var(--fundo) 66%, rgba(253,248,240,.85) 76%, rgba(253,248,240,.4) 88%, rgba(253,248,240,0) 100%); }
+/* C. Placa pendurada */
+#t-descanso[data-logo="placa"] .logo-caixa { margin-top: 150px; background: var(--fundo); padding: 34px 54px 30px; border-radius: 36px; box-shadow: 0 18px 44px rgba(18,13,11,.45); }
+#t-descanso[data-logo="placa"] .logo-caixa::before, #t-descanso[data-logo="placa"] .logo-caixa::after { content: ""; position: absolute; top: -150px; height: 150px; width: 5px; border-radius: 4px; background: linear-gradient(var(--ouro), var(--fundo)); }
+#t-descanso[data-logo="placa"] .logo-caixa::before { left: 90px; }
+#t-descanso[data-logo="placa"] .logo-caixa::after { right: 90px; }
+/* D. Degradê do topo (em teste, pedido do responsável em 22/12/2026): o creme desce do alto em toda a largura e se
+   desfaz logo abaixo da logo. */
+#t-descanso[data-logo="degrade"] .descanso-topo::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 520px; background: linear-gradient(180deg, var(--fundo) 0%, rgba(253,248,240,.97) 52%, rgba(253,248,240,.75) 70%, rgba(253,248,240,0) 100%); }
+#t-descanso[data-logo="degrade"] .logo-caixa img { margin-top: 84px; }
+.descanso-texto { position: absolute; left: 72px; right: 72px; bottom: 300px; }
+.descanso-texto .sobre { color: var(--ambar); }
+.descanso-texto h2 { font-family: var(--titulo); font-size: 120px; line-height: .98; margin: 0 0 24px; color: #FFFDF9; }
+.descanso-texto h2 em { font-style: normal; color: var(--ouro); }
+.descanso-texto p { font-size: 38px; margin: 0; color: #F6EADB; }
+.descanso-prato { position: absolute; right: 56px; bottom: 790px; text-align: right; background: rgba(18,13,11,.72); padding: 18px 26px; border-radius: 22px; }
+.descanso-prato b { display: block; font-family: var(--titulo); font-size: 40px; }
+.descanso-prato span { font-size: 26px; color: #CDB8A3; }
+.toque { position: absolute; left: 72px; right: 72px; bottom: 90px; height: 150px; border-radius: 999px; background: var(--ambar); color: #2A1710; display: flex; align-items: center; justify-content: center; gap: 22px; font-weight: 700; font-size: 44px; box-shadow: 0 12px 34px rgba(0,0,0,.35); }
+/* Convite sem brilho piscando na borda: só a mão faz um toque suave. */
+.toque svg { width: 62px; height: 62px; animation: dedo 2.6s ease-in-out infinite; }
+@keyframes dedo { 0%, 60%, 100% { transform: none; } 75% { transform: translateY(6px) scale(.94); } }
+@media (prefers-reduced-motion: reduce) { .slides img.ativa, .slides img.saindo, .toque svg { animation: none; } .slides img { transition: none; } }
+.pagamentos-descanso { position: absolute; left: 0; right: 0; bottom: 34px; text-align: center; font-size: 24px; color: #CDB8A3; }
+
+/* ===== 2. Início ===== */
+.inicio { padding: 72px 64px 48px; gap: 40px; }
+.inicio h2.titulo { font-size: 96px; }
+.escolhas { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
+.escolha { min-height: 560px; border-radius: 36px; border: 3px solid var(--borda-suave); background: var(--cartao); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; padding: 32px; text-align: center; box-shadow: 0 10px 30px rgba(53,30,23,.07); }
+.escolha:active { border-color: var(--botao); transform: scale(.99); }
+.escolha svg { width: 190px; height: 190px; }
+.escolha b { font-family: var(--titulo); font-size: 64px; line-height: 1; }
+.escolha span { color: var(--apoio); font-size: 30px; }
+.app-cartao { display: grid; grid-template-columns: 250px 1fr; gap: 40px; align-items: center; background: var(--faixa); border-radius: 36px; padding: 36px 40px; }
+.app-cartao h3 { font-family: var(--titulo); font-size: 50px; line-height: 1.05; margin: 0 0 12px; }
+.app-cartao p { margin: 0 0 6px; color: var(--apoio); }
+.qr { background: #FFFDF9; border-radius: 18px; padding: 16px; box-shadow: inset 0 0 0 3px var(--borda-suave); }
+.qr svg { display: block; width: 100%; height: auto; }
+.qr-renova { display: flex; align-items: center; gap: 10px; font-size: 22px; color: var(--apoio); margin-top: 10px; }
+.qr-renova i { flex: 1; height: 8px; border-radius: 8px; background: var(--borda-suave); overflow: hidden; }
+.qr-renova i::after { content: ""; display: block; height: 100%; width: 100%; background: var(--ambar); animation: esvaziar 120s linear forwards; transform-origin: left; }
+@keyframes esvaziar { to { transform: scaleX(0); } }
+.inicio-rodape { margin-top: auto; display: flex; justify-content: space-between; align-items: center; }
+
+/* ===== 3. Cardápio ===== */
+.cardapio { flex-direction: row; }
+.trilho { width: 268px; flex: none; background: var(--faixa); border-right: 2px solid var(--borda-suave); overflow-y: auto; padding: 22px 16px 200px; display: flex; flex-direction: column; gap: 10px; }
+.trilho button { min-height: 132px; border-radius: 22px; border: 0; background: transparent; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; font-weight: 700; font-size: 24px; text-align: center; padding: 10px; color: var(--apoio); }
+.trilho button svg { width: 56px; height: 56px; }
+.trilho button[aria-pressed="true"] { background: var(--cartao); color: var(--texto); box-shadow: inset 6px 0 0 var(--botao), 0 4px 14px rgba(53,30,23,.08); }
+.vitrine { flex: 1; min-width: 0; overflow-y: auto; padding: 36px 36px 230px; scroll-behavior: smooth; }
+.vitrine h3 { font-family: var(--titulo); font-size: 54px; margin: 0 0 8px; }
+.vitrine .secao-texto { margin: 0 0 24px; color: var(--apoio); font-size: 26px; }
+.vitrine section + section { margin-top: 56px; }
+.grade { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; }
+.produto { border: 0; padding: 0; background: var(--cartao); border-radius: 28px; overflow: hidden; text-align: left; display: flex; flex-direction: column; box-shadow: 0 6px 22px rgba(53,30,23,.08), inset 0 0 0 2px var(--borda-suave); }
+.produto:active { transform: scale(.985); }
+.produto[aria-disabled="true"] { opacity: .55; }
+.produto-foto { position: relative; height: 300px; background: var(--faixa); }
+.produto-foto img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sem-foto { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle at 30% 20%, #FBE6C2, #F6ECDC 60%); }
+.sem-foto img { width: 120px; height: auto; opacity: .55; object-fit: contain; }
+.produto-corpo { padding: 22px 24px 26px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
+.produto-nome { font-family: var(--titulo); font-weight: 600; font-size: 36px; line-height: 1.1; }
+.produto-desc { font-size: 23px; color: var(--apoio); line-height: 1.3; flex: 1; }
+.produto-pe { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; }
+.produto-pe .preco { font-size: 38px; }
+.mais { width: 72px; height: 72px; border-radius: 50%; background: var(--botao); color: #FFFDF9; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.mais svg { width: 40px; height: 40px; }
+.produto-selos { position: absolute; top: 14px; left: 14px; display: flex; gap: 8px; }
+
+/* Barra do pedido (embaixo) */
+.barra { position: absolute; left: 0; right: 0; bottom: 0; height: 196px; background: var(--escura); color: var(--escura-texto); display: flex; align-items: center; gap: 28px; padding: 0 36px; z-index: 3; }
+.barra-info { flex: 1; min-width: 0; }
+.barra-info b { display: block; font-family: var(--titulo); font-size: 52px; color: #FFFDF9; font-variant-numeric: tabular-nums; }
+.barra-info span { font-size: 26px; color: #CDB8A3; }
+.barra .botao { background: var(--ambar); color: #2A1710; min-width: 400px; }
+.barra .botao:disabled { opacity: .35; }
+.barra .link { color: #CDB8A3; }
+
+/* ===== 4. Produto ===== */
+.produto-tela { overflow-y: auto; padding-bottom: 230px; }
+.produto-capa { position: relative; height: 640px; flex: none; background: var(--faixa); }
+.produto-capa img.foto { width: 100%; height: 100%; object-fit: cover; }
+.produto-capa .voltar { position: absolute; top: 28px; left: 28px; }
+.produto-info { padding: 40px 56px 0; }
+.produto-info h2.titulo { font-size: 76px; margin-bottom: 14px; }
+.produto-info .desc { font-size: 30px; color: var(--apoio); margin: 0 0 20px; }
+.produto-info .preco { font-size: 52px; }
+.grupo { margin: 40px 56px 0; padding: 0; border: 0; }
+.grupo-cabeca { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; margin-bottom: 18px; }
+.grupo-cabeca b { font-family: var(--titulo); font-size: 44px; }
+.grupo-cabeca .selo { font-size: 22px; }
+.selo--ok { background: var(--sucesso-fundo); color: var(--sucesso); }
+.opcoes { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.opcao { min-height: 110px; border-radius: 22px; border: 3px solid var(--borda-suave); background: var(--cartao); display: flex; align-items: center; gap: 18px; padding: 16px 22px; text-align: left; font-weight: 600; font-size: 28px; }
+.opcao small { display: block; font-weight: 600; color: var(--preco); font-size: 24px; }
+.opcao .marca { width: 48px; height: 48px; border-radius: 50%; border: 3px solid var(--borda); flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.opcao.quadrada .marca { border-radius: 12px; }
+.opcao[aria-pressed="true"] { border-color: var(--botao); background: #FFF6EC; }
+.opcao[aria-pressed="true"] .marca { background: var(--botao); border-color: var(--botao); color: #FFFDF9; }
+.opcao .marca svg { width: 30px; height: 30px; opacity: 0; }
+.opcao[aria-pressed="true"] .marca svg { opacity: 1; }
+.opcao.esgotada { opacity: .5; }
+.obs { margin: 40px 56px 0; width: calc(100% - 112px); min-height: 110px; border-radius: 22px; border: 3px dashed var(--borda); background: var(--cartao); text-align: left; padding: 0 28px; color: var(--apoio); display: flex; align-items: center; gap: 16px; font-size: 28px; }
+.obs svg { width: 40px; height: 40px; flex: none; }
+.combina { margin: 48px 56px 0; }
+.combina-lista { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+.mini { border: 0; padding: 0; background: var(--cartao); border-radius: 22px; overflow: hidden; text-align: left; box-shadow: inset 0 0 0 2px var(--borda-suave); }
+.mini .foto { height: 170px; background: var(--faixa); position: relative; }
+.mini .foto img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.mini .foto .sem-foto img, .linha .foto .sem-foto img { width: 80px; height: auto; object-fit: contain; }
+.mini div.txt { padding: 14px 16px 18px; font-size: 24px; font-weight: 600; line-height: 1.2; }
+.mini .preco { display: block; font-size: 28px; margin-top: 6px; }
+.acao-fixa { position: absolute; left: 0; right: 0; bottom: 0; background: var(--cartao); border-top: 2px solid var(--borda-suave); padding: 30px 40px 36px; display: flex; gap: 24px; align-items: center; z-index: 3; }
+.qtd { display: flex; align-items: center; gap: 6px; background: var(--faixa); border-radius: 999px; padding: 8px; flex: none; }
+.qtd button { width: 100px; height: 100px; border-radius: 50%; border: 0; background: var(--cartao); font-size: 56px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; box-shadow: inset 0 0 0 2px var(--borda-suave); }
+.qtd button:disabled { opacity: .4; }
+.qtd output { min-width: 80px; text-align: center; font-family: var(--titulo); font-size: 52px; font-weight: 700; }
+.acao-fixa .botao { flex: 1; }
+
+/* ===== 5. Pedido (carrinho) ===== */
+.pedido { padding: 44px 48px 0; overflow-y: auto; padding-bottom: 300px; }
+.pedido h2.titulo { margin-bottom: 8px; }
+.aviso { border-radius: 22px; padding: 22px 26px; display: flex; gap: 18px; align-items: flex-start; font-size: 27px; margin-top: 26px; }
+.aviso svg { width: 44px; height: 44px; flex: none; }
+.aviso--alerta { background: var(--aviso-fundo); color: var(--aviso); }
+.aviso--info { background: var(--info-fundo); color: var(--info); }
+.aviso--ok { background: var(--sucesso-fundo); color: var(--sucesso); }
+.linhas { list-style: none; margin: 30px 0 0; padding: 0; display: flex; flex-direction: column; }
+.linha { display: grid; grid-template-columns: 140px 1fr auto; gap: 24px; align-items: center; padding: 22px 0; border-bottom: 2px solid var(--borda-suave); }
+.linha .foto { width: 140px; height: 140px; border-radius: 20px; overflow: hidden; background: var(--faixa); }
+.linha .foto img { width: 100%; height: 100%; object-fit: cover; }
+.linha .foto .sem-foto img { width: 64px; }
+.linha-nome { font-family: var(--titulo); font-weight: 600; font-size: 34px; line-height: 1.1; }
+.linha-detalhe { font-size: 23px; color: var(--apoio); margin-top: 4px; }
+.linha-acoes { display: flex; align-items: center; gap: 18px; margin-top: 12px; }
+.linha-acoes .qtd { padding: 4px; }
+.linha-acoes .qtd button { width: 72px; height: 72px; font-size: 40px; }
+.linha-acoes .qtd output { min-width: 56px; font-size: 36px; }
+.linha .preco { font-size: 36px; align-self: start; padding-top: 6px; }
+.contas { margin: 30px 0 0; display: grid; grid-template-columns: 1fr auto; gap: 12px 0; font-size: 30px; }
+.contas dd { padding-left: 24px; }
+.contas dt, .contas dd { margin: 0; }
+.contas dd { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.contas .desconto { color: var(--sucesso); }
+.contas .total { font-family: var(--titulo); font-size: 56px; font-weight: 700; padding-top: 12px; border-top: 3px solid var(--texto); }
+.previsao { display: flex; gap: 18px; align-items: center; background: var(--faixa); border-radius: 22px; padding: 22px 26px; margin-top: 28px; font-size: 28px; }
+.previsao svg { width: 50px; height: 50px; flex: none; color: var(--marca); }
+.previsao b { font-size: 34px; }
+.vazio { text-align: center; padding: 120px 40px; color: var(--apoio); }
+
+/* ===== 6. Nome e teclado ===== */
+.nome { padding: 56px 56px 0; }
+.campo-grande { margin-top: 36px; min-height: 140px; border-radius: 26px; border: 4px solid var(--botao); background: var(--cartao); display: flex; align-items: center; padding: 0 34px; font-family: var(--titulo); font-size: 72px; font-weight: 600; }
+.campo-grande .cursor { width: 5px; height: 76px; background: var(--botao); margin-left: 6px; animation: piscar 1s steps(1) infinite; }
+.campo-grande .vazio-txt { color: #B9A592; font-family: var(--texto-f); font-weight: 400; font-size: 44px; }
+@keyframes piscar { 50% { opacity: 0; } }
+.resumo-mini { margin-top: 40px; background: var(--faixa); border-radius: 26px; padding: 26px 30px; display: grid; gap: 10px; font-size: 27px; }
+.resumo-mini div { display: flex; justify-content: space-between; gap: 20px; }
+.resumo-mini b { font-family: var(--titulo); }
+.teclado { margin-top: auto; background: var(--faixa); padding: 26px 22px 34px; display: flex; flex-direction: column; gap: 14px; border-top: 2px solid var(--borda-suave); }
+.teclado .fila { display: flex; gap: 12px; justify-content: center; }
+.teclado button { height: 112px; flex: 1; max-width: 92px; border-radius: 16px; border: 0; background: var(--cartao); font-size: 40px; font-weight: 600; box-shadow: 0 3px 0 var(--borda-suave); }
+.teclado button:active { background: var(--selo-fundo); }
+.teclado .largo { max-width: 520px; flex: 6; }
+.teclado .medio { max-width: 200px; flex: 2; font-size: 28px; }
+.teclado .ok { background: var(--botao); color: #FFFDF9; }
+
+/* ===== 7. Pagamento ===== */
+.pagar { padding: 56px 56px 0; gap: 28px; }
+.pagar-total { display: flex; justify-content: space-between; align-items: baseline; background: var(--faixa); border-radius: 26px; padding: 30px 36px; }
+.pagar-total b { font-family: var(--titulo); font-size: 80px; color: var(--texto); font-variant-numeric: tabular-nums; }
+.formas { display: grid; gap: 26px; }
+.forma { min-height: 280px; border-radius: 32px; border: 3px solid var(--borda-suave); background: var(--cartao); display: grid; grid-template-columns: 170px 1fr 60px; align-items: center; gap: 30px; padding: 30px 40px; text-align: left; box-shadow: 0 8px 26px rgba(53,30,23,.07); }
+.forma:active { border-color: var(--botao); }
+.forma svg.icone { width: 150px; height: 150px; }
+.forma b { font-family: var(--titulo); font-size: 58px; display: block; line-height: 1.05; }
+.forma span { color: var(--apoio); font-size: 28px; }
+.forma .seta { width: 56px; height: 56px; color: var(--botao); }
+.forma[aria-disabled="true"] { opacity: .5; }
+.cpf { display: flex; justify-content: space-between; align-items: center; border: 2px solid var(--borda-suave); border-radius: 22px; padding: 18px 26px; font-size: 27px; }
+
+/* ===== 8. Pix ===== */
+.pix { padding: 48px 56px 0; align-items: center; text-align: center; gap: 22px; }
+.pix .qr { width: 660px; padding: 30px; border-radius: 30px; box-shadow: 0 10px 40px rgba(53,30,23,.12), inset 0 0 0 3px var(--borda-suave); }
+.pix-valor { font-family: var(--titulo); font-size: 84px; font-weight: 700; }
+.relogio { display: inline-flex; gap: 14px; align-items: center; background: var(--aviso-fundo); color: var(--aviso); padding: 12px 28px; border-radius: 999px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.passos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; width: 100%; text-align: left; margin-top: 8px; }
+.passo { background: var(--faixa); border-radius: 22px; padding: 22px; font-size: 25px; }
+.passo b { display: inline-flex; width: 52px; height: 52px; border-radius: 50%; background: var(--escura); color: var(--escura-texto); align-items: center; justify-content: center; font-size: 28px; margin-bottom: 10px; }
+.esperando { display: flex; align-items: center; gap: 18px; font-weight: 700; color: var(--info); font-size: 32px; }
+.giro { width: 46px; height: 46px; border-radius: 50%; border: 6px solid var(--info-fundo); border-top-color: var(--info); animation: girar 1s linear infinite; }
+@keyframes girar { to { transform: rotate(360deg); } }
+
+/* ===== 8b. Cartão ===== */
+.cartao-tela { padding: 56px; align-items: center; text-align: center; gap: 30px; }
+.maquininha { width: 520px; height: 640px; position: relative; margin-top: 20px; }
+.maquininha svg { width: 100%; height: 100%; }
+.seta-maq { position: absolute; right: -230px; bottom: -40px; width: 180px; animation: apontar 1.4s ease-in-out infinite; color: var(--marca); }
+@keyframes apontar { 50% { transform: translate(18px, 18px); } }
+.tipos { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; width: 100%; }
+
+/* ===== 9. Pronto ===== */
+#t-pronto { background: var(--escura); color: #FFFDF9; }
+.pronto { padding: 90px 64px 56px; align-items: center; text-align: center; gap: 26px; }
+.check { width: 170px; height: 170px; border-radius: 50%; background: var(--sucesso-fundo); color: var(--sucesso); display: flex; align-items: center; justify-content: center; animation: surgir .5s cubic-bezier(.2,1.6,.4,1); }
+.check svg { width: 100px; height: 100px; }
+@keyframes surgir { from { transform: scale(.3); opacity: 0; } }
+.pronto h2.titulo { color: #FFFDF9; font-size: 80px; }
+.senha { background: var(--ouro); color: var(--texto); border-radius: 40px; padding: 30px 90px 40px; margin-top: 10px; }
+.senha span { display: block; font-size: 30px; font-weight: 700; letter-spacing: .2em; text-transform: uppercase; }
+.senha b { display: block; font-family: var(--titulo); font-size: 260px; line-height: .9; font-variant-numeric: tabular-nums; }
+.pronto-info { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; width: 100%; margin-top: 16px; }
+.pronto-info div { background: #2A201B; border-radius: 26px; padding: 26px; text-align: left; }
+.pronto-info small { display: block; color: #CDB8A3; font-size: 24px; }
+.pronto-info b { font-size: 36px; }
+.pontos { background: #1F3324; color: #8FCB98; border-radius: 26px; padding: 22px 28px; width: 100%; font-size: 28px; display: flex; align-items: center; gap: 18px; text-align: left; }
+.pontos svg { width: 54px; height: 54px; flex: none; }
+.volta { margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: 18px; width: 100%; }
+.volta .barrinha { width: 100%; height: 10px; border-radius: 10px; background: #4A382E; overflow: hidden; }
+.volta .barrinha i { display: block; height: 100%; background: var(--ambar); width: 100%; transform-origin: left; }
+.volta .barrinha i.correndo { animation: esvaziar 20s linear forwards; }
+#t-pronto .link { color: #CDB8A3; }
+
+/* ===== Telas de problema ===== */
+.problema { padding: 110px 64px 56px; align-items: center; text-align: center; gap: 30px; }
+.problema .icone-grande { width: 200px; height: 200px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+.problema .icone-grande svg { width: 110px; height: 110px; }
+.problema p { font-size: 34px; color: var(--apoio); margin: 0; max-width: 860px; }
+.problema .acoes { margin-top: auto; display: grid; gap: 22px; width: 100%; }
+
+/* Janelas (inatividade, app, CPF) */
+.veu { position: absolute; inset: 0; background: rgba(53,30,23,.55); display: none; align-items: center; justify-content: center; z-index: 10; padding: 56px; }
+.veu.aberta { display: flex; }
+.janela { background: var(--cartao); border-radius: 36px; padding: 56px; width: 100%; text-align: center; display: flex; flex-direction: column; gap: 26px; align-items: center; animation: entrar .25s ease-out; }
+.janela h3 { font-family: var(--titulo); font-size: 64px; margin: 0; line-height: 1.05; }
+.janela p { margin: 0; color: var(--apoio); font-size: 32px; }
+.contagem { font-family: var(--titulo); font-size: 150px; font-weight: 700; color: var(--botao); line-height: 1; font-variant-numeric: tabular-nums; }
+.janela .acoes { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; width: 100%; }
+.teclas-num { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; width: 100%; }
+.teclas-num button { height: 120px; border-radius: 20px; border: 0; background: var(--faixa); font-size: 48px; font-weight: 600; }
+
+/* Folha rápida: acrescentar uma sugestão sem sair da tela (Combina com / Que tal acompanhar?) */
+#v-rapido { align-items: flex-end; padding: 0; }
+.folha { background: var(--cartao); border-radius: 44px 44px 0 0; width: 100%; padding: 22px 48px 48px; display: flex; flex-direction: column; gap: 28px; animation: subir .28s ease-out; box-shadow: 0 -20px 60px rgba(0,0,0,.25); }
+@keyframes subir { from { transform: translateY(100%); } to { transform: none; } }
+.folha-alca { width: 120px; height: 10px; border-radius: 10px; background: var(--borda-suave); align-self: center; }
+.folha-cabeca { display: grid; grid-template-columns: 240px 1fr; gap: 32px; align-items: center; }
+.folha-foto { width: 240px; height: 240px; border-radius: 28px; overflow: hidden; background: var(--faixa); position: relative; }
+.folha-foto img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.folha-foto .sem-foto img { width: 110px; height: auto; object-fit: contain; }
+.folha-cabeca h3 { font-family: var(--titulo); font-size: 56px; line-height: 1.05; margin: 0 0 10px; }
+.folha-cabeca p { margin: 0 0 12px; color: var(--apoio); font-size: 27px; }
+.folha-cabeca .preco { font-size: 46px; }
+.folha .grupo { margin: 0; }
+.folha-acoes { display: flex; gap: 24px; align-items: center; }
+.folha-acoes .botao { flex: 1; }
+.no-pedido { position: absolute; top: 10px; right: 10px; background: var(--sucesso); color: #FFFDF9; font-weight: 700; font-size: 20px; padding: 4px 12px; border-radius: 999px; }
+
+/* Aviso rápido (toast) */
+.toast { position: absolute; left: 50%; bottom: 250px; transform: translateX(-50%); background: var(--sucesso); color: #FFFDF9; padding: 24px 40px; border-radius: 999px; font-weight: 700; font-size: 30px; z-index: 12; display: none; align-items: center; gap: 14px; white-space: nowrap; box-shadow: 0 10px 30px rgba(0,0,0,.25); }
+.toast.aberta { display: flex; animation: entrar .25s ease-out; }
+
+/* ===== Celular do cliente (fora do totem) ===== */
+.celular { width: 430px; height: 880px; border-radius: 60px; background: #131111; padding: 16px; flex: none; box-shadow: 0 30px 80px rgba(0,0,0,.6), 0 0 0 2px #4A382E; display: none; }
+.celular.aberta { display: block; }
+.celular-tela { width: 100%; height: 100%; border-radius: 46px; overflow: hidden; background: var(--fundo); display: flex; flex-direction: column; font-size: 17px; }
+.celular-topo { height: 88px; background: var(--escura); color: var(--escura-texto); display: flex; align-items: flex-end; justify-content: center; padding-bottom: 14px; }
+.celular-topo img { height: 34px; }
+.celular-corpo { padding: 26px 24px; display: flex; flex-direction: column; gap: 16px; flex: 1; }
+.celular-corpo h3 { font-family: var(--titulo); font-size: 30px; margin: 0; line-height: 1.1; }
+.celular-corpo p { margin: 0; color: var(--apoio); }
+.celular-totem { display: flex; gap: 14px; align-items: center; background: var(--faixa); border-radius: 18px; padding: 16px; }
+.celular-totem svg { width: 54px; height: 54px; color: var(--marca); flex: none; }
+.celular .botao { min-height: 60px; border-radius: 14px; font-size: 18px; padding: 0 18px; }
+.celular .botao--claro { border-width: 2px; }
+.celular-pedido { border-top: 1px solid var(--borda-suave); padding-top: 14px; display: grid; gap: 6px; font-size: 16px; }
+.celular-pedido div { display: flex; justify-content: space-between; }
+
+/* Tela pequena: o painel vai para cima */
+.abre-painel { display: none; }
+@media (max-width: 900px) {
+  body { display: block; }
+  .painel { position: fixed; top: 0; left: 0; bottom: 0; width: 86vw; max-width: 360px; height: 100vh; z-index: 50; transform: translateX(-105%); transition: transform .25s ease; box-shadow: 10px 0 40px rgba(0,0,0,.5); padding-top: 64px; }
+  .painel.aberta { transform: none; }
+  .palco { height: 100vh; height: 100dvh; padding: 6px; }
+  .abre-painel { display: inline-flex; position: fixed; top: 10px; left: 10px; z-index: 60; align-items: center; gap: 8px; background: #1B1411; color: #F6DD8C; border: 1px solid #4A382E; border-radius: 999px; padding: 8px 14px; font-weight: 700; font-size: 14px; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
+}
+</style>
+</head>
+<body>
+
+<button class="abre-painel" id="abre-painel" aria-expanded="false">☰ Telas e simulações</button>
+<aside class="painel" id="painel" aria-label="Painel de revisão do protótipo">
+  <h1>Totem E-MOTION</h1>
+  <p>Protótipo de navegação. Toque na tela do totem como o cliente faria, ou pule direto para uma tela.</p>
+  <h2>Telas</h2>
+  <ol id="lista"></ol>
+  <h2>Sobre esta tela</h2>
+  <div class="nota" id="nota"></div>
+  <h2>Ver como</h2>
+  <label><input type="checkbox" id="op-conta"> Cliente entrou pelo app (Ana)</label>
+  <label><input type="checkbox" id="op-cartao" checked> Com maquininha integrada</label>
+  <label><input type="checkbox" id="op-letra"> Letra maior</label>
+  <label><input type="checkbox" id="op-alcance"> Tela mais baixa (cadeirante, criança)</label>
+  <label><input type="checkbox" id="op-inatividade"> Inatividade de verdade (90 s)</label>
+  <h2>Logo no descanso</h2>
+  <label><input type="radio" name="logo" value="arco" checked> B. Arco (em teste)</label>
+  <label><input type="radio" name="logo" value="placa"> C. Placa pendurada</label>
+  <label><input type="radio" name="logo" value="degrade"> D. Degradê do topo</label>
+  <h2>Simular</h2>
+  <div class="simular">
+    <button data-sim="pago">Pagamento aprovado</button>
+    <button data-sim="vencido">Pix venceu sem pagar</button>
+    <button data-sim="devolucao">Pago, mas um item acabou</button>
+    <button data-sim="acabou">Item acabou antes de pagar</button>
+    <button data-sim="inativo">Cliente parou de tocar</button>
+    <button data-sim="semrede">Totem sem internet</button>
+  </div>
+  <p style="margin-top:18px">Preços do cardápio de 18/11/2026. Fotos do site (imagem ilustrativa). Desconto e pontos do Clube são exemplo: quem define são os sócios.</p>
+</aside>
+
+<main class="palco" id="palco">
+  <div class="moldura" id="moldura">
+    <div class="totem" id="totem">
+
+      <!-- 1. Descanso -->
+      <section class="tela" id="t-descanso" aria-label="Tela de descanso">
+        <div class="slides" id="slides"></div>
+        <div class="descanso-veu"></div>
+        <div class="descanso-topo"><div class="logo-caixa"><img src="__MARCA_logo-completa__" alt="E-MOTION Coffee, Grill, Express"></div></div>
+        <div class="descanso-prato" id="descanso-prato"></div>
+        <div class="descanso-texto">
+          <p class="sobre">Autoatendimento</p>
+          <h2>Peça aqui.<br><em>Sem fila.</em></h2>
+          <p>Escolha, pague e acompanhe sua senha.</p>
+        </div>
+        <div class="toque">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V10"/><path d="M12 10V8.5a1.5 1.5 0 0 1 3 0V11"/><path d="M15 10.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1a6 6 0 0 1-5-2.7L3.6 14.6a1.6 1.6 0 0 1 2.5-2L9 15"/></svg>
+          Toque para começar
+        </div>
+        <div class="pagamentos-descanso" id="pag-descanso"></div>
+      </section>
+
+      <!-- 2. Início -->
+      <section class="tela" id="t-inicio" aria-label="Início">
+        <header class="topo" data-topo></header>
+        <div class="conteudo inicio">
+          <div>
+            <p class="sobre">Olá!</p>
+            <h2 class="titulo">Onde você vai comer?</h2>
+          </div>
+          <div class="escolhas">
+            <button class="escolha" data-modo="aqui">
+              <svg viewBox="0 0 64 64" fill="none" stroke="#B8470E" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M8 26h48"/><path d="M14 26l4 28M50 26l-4 28"/><path d="M24 40h16"/><path d="M22 26c0-8 4-14 10-14s10 6 10 14"/><path d="M32 8v4"/></svg>
+              <b>Comer aqui</b><span>Chamamos pela senha</span>
+            </button>
+            <button class="escolha" data-modo="levar">
+              <svg viewBox="0 0 64 64" fill="none" stroke="#B8470E" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M14 22h36l-3 34H17z"/><path d="M24 22v-4a8 8 0 0 1 16 0v4"/><path d="M26 36c2 3 10 3 12 0"/></svg>
+              <b>Levar</b><span>Embalado para viagem</span>
+            </button>
+          </div>
+          <div class="app-cartao" id="app-cartao">
+            <div>
+              <div class="qr" id="qr-app"></div>
+              <div class="qr-renova"><i></i>muda a cada uso</div>
+            </div>
+            <div>
+              <h3>Tem o app E-MOTION?</h3>
+              <p>Aponte a câmera do celular para este código e ganhe pontos e descontos neste pedido.</p>
+              <p><b>Não tem? Sem problema:</b> é só escolher acima e pedir sem cadastro.</p>
+              <button class="link" style="padding-left:0" data-ir="celular">Ver o que aparece no celular</button>
+            </div>
+          </div>
+          <div class="inicio-rodape">
+            <button class="link" data-ir="descanso">‹ Voltar</button>
+            <span class="suave" style="font-size:24px">Precisa de ajuda? Chame alguém da equipe.</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. Cardápio -->
+      <section class="tela" id="t-cardapio" aria-label="Cardápio">
+        <header class="topo" data-topo></header>
+        <div class="conteudo cardapio">
+          <nav class="trilho" id="trilho" aria-label="Categorias"></nav>
+          <div class="vitrine" id="vitrine"></div>
+        </div>
+        <div class="barra" data-barra></div>
+      </section>
+
+      <!-- 4. Produto -->
+      <section class="tela" id="t-produto" aria-label="Escolher o produto">
+        <div class="conteudo produto-tela" id="produto-tela"></div>
+        <div class="acao-fixa" id="produto-acao"></div>
+      </section>
+
+      <!-- 5. Pedido -->
+      <section class="tela" id="t-pedido" aria-label="Seu pedido">
+        <header class="topo" data-topo></header>
+        <div class="conteudo pedido" id="pedido"></div>
+        <div class="barra" data-barra-pedido></div>
+      </section>
+
+      <!-- 6. Nome -->
+      <section class="tela" id="t-nome" aria-label="Nome para chamar">
+        <header class="topo" data-topo></header>
+        <div class="conteudo">
+          <div class="nome">
+            <p class="sobre">Quase lá</p>
+            <h2 class="titulo">Como podemos te chamar?</h2>
+            <p class="suave" style="margin:14px 0 0">Opcional. Aparece junto com a senha na TV e no balcão.</p>
+            <div class="campo-grande" id="campo-nome"></div>
+            <div style="display:flex;justify-content:space-between;margin-top:22px">
+              <button class="link" data-ir="pedido">‹ Voltar ao pedido</button>
+              <button class="link" id="pular-nome">Pular, só a senha</button>
+            </div>
+            <div class="resumo-mini" id="resumo-nome"></div>
+          </div>
+          <div class="teclado" id="teclado"></div>
+        </div>
+      </section>
+
+      <!-- 7. Pagamento -->
+      <section class="tela" id="t-pagamento" aria-label="Como pagar">
+        <header class="topo" data-topo></header>
+        <div class="conteudo pagar">
+          <div>
+            <p class="sobre">Pagamento</p>
+            <h2 class="titulo">Como você quer pagar?</h2>
+          </div>
+          <div class="pagar-total"><span class="suave">Total do pedido</span><b id="pagar-total"></b></div>
+          <div class="formas">
+            <button class="forma" data-forma="pix">
+              <svg class="icone" viewBox="0 0 64 64"><g fill="#2F6B3A"><path d="M32 6l10 10-10 10-10-10z" opacity=".95"/><path d="M48 22l10 10-10 10-10-10z" opacity=".75"/><path d="M32 38l10 10-10 10-10-10z" opacity=".95"/><path d="M16 22l10 10-10 10L6 32z" opacity=".75"/></g></svg>
+              <div><b>Pix</b><span>Aponte a câmera do app do seu banco para o QR Code</span></div>
+              <svg class="seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M9 5l7 7-7 7"/></svg>
+            </button>
+            <button class="forma" data-forma="cartao" id="forma-cartao">
+              <svg class="icone" viewBox="0 0 64 64" fill="none" stroke="#B8470E" stroke-width="3" stroke-linejoin="round"><rect x="6" y="14" width="52" height="36" rx="6"/><path d="M6 24h52"/><path d="M14 40h12"/></svg>
+              <div><b>Cartão</b><span id="cartao-texto">Crédito ou débito, na maquininha ao lado do totem</span></div>
+              <svg class="seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M9 5l7 7-7 7"/></svg>
+            </button>
+          </div>
+          <div class="cpf"><span>CPF na nota? <span class="suave">(opcional)</span> <b id="cpf-valor"></b></span><button class="botao botao--claro" style="min-height:84px" id="abrir-cpf">Informar CPF</button></div>
+          <div style="margin-top:auto;padding-bottom:40px;display:flex;justify-content:space-between">
+            <button class="link" data-ir="nome">‹ Voltar</button>
+            <span class="suave" style="font-size:24px">Pagamento protegido. O totem não guarda dados do cartão.</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 8. Pix -->
+      <section class="tela" id="t-pix" aria-label="Pagar com Pix">
+        <header class="topo" data-topo></header>
+        <div class="conteudo pix">
+          <h2 class="titulo">Pague com Pix</h2>
+          <div class="pix-valor" id="pix-valor"></div>
+          <div class="qr" id="qr-pix"></div>
+          <div class="relogio"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg>Vence em <span id="pix-relogio">15:00</span></div>
+          <div class="passos">
+            <div class="passo"><b>1</b><br>Abra o app do seu banco e escolha <b style="all:unset;font-weight:700">Pagar com Pix</b></div>
+            <div class="passo"><b>2</b><br>Aponte a câmera para o QR Code acima</div>
+            <div class="passo"><b>3</b><br>Confirme no banco. Aqui aparece sozinho</div>
+          </div>
+          <div class="esperando"><div class="giro"></div>Aguardando a confirmação do banco…</div>
+          <div style="margin-top:auto;padding-bottom:40px;display:flex;gap:20px;width:100%;justify-content:space-between">
+            <button class="link" data-ir="pagamento">‹ Trocar a forma de pagar</button>
+            <button class="link" data-ir="cancelado">Cancelar pedido</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 8b. Cartão -->
+      <section class="tela" id="t-cartao" aria-label="Pagar com cartão">
+        <header class="topo" data-topo></header>
+        <div class="conteudo cartao-tela" id="cartao-tela"></div>
+      </section>
+
+      <!-- 9. Pronto -->
+      <section class="tela" id="t-pronto" aria-label="Pedido confirmado">
+        <div class="conteudo pronto" id="pronto"></div>
+      </section>
+
+      <!-- Problemas -->
+      <section class="tela" id="t-vencido" aria-label="Pix venceu">
+        <div class="conteudo problema">
+          <div class="icone-grande" style="background:var(--aviso-fundo);color:var(--aviso)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg></div>
+          <h2 class="titulo">O tempo do Pix acabou</h2>
+          <p><b>Nada foi cobrado.</b> Seu pedido continua guardado aqui. Quer gerar um novo código?</p>
+          <div class="acoes">
+            <button class="botao botao--largo" data-ir="pix">Gerar novo Pix</button>
+            <button class="botao botao--claro botao--largo" data-ir="pagamento">Pagar de outro jeito</button>
+            <button class="link" data-ir="cancelado">Cancelar pedido</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="tela" id="t-devolucao" aria-label="Pago, mas um item acabou">
+        <div class="conteudo problema">
+          <div class="icone-grande" style="background:var(--info-fundo);color:var(--info)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></div>
+          <h2 class="titulo">Não conseguimos fazer seu pedido</h2>
+          <p>Um item acabou no instante em que o pagamento chegou. <b>O valor volta sozinho</b> para a mesma conta ou cartão, sem você fazer nada.</p>
+          <div class="aviso aviso--info" style="text-align:left;max-width:900px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><span>Pix: costuma voltar em poucos minutos. Cartão: aparece na fatura conforme o banco. Se precisar, a equipe do balcão consulta pelo número <b>D-1042</b>.</span></div>
+          <div class="acoes">
+            <button class="botao botao--largo" data-ir="cardapio">Fazer outro pedido</button>
+            <button class="link" data-ir="descanso">Encerrar</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="tela" id="t-cancelado" aria-label="Pedido cancelado">
+        <div class="conteudo problema">
+          <div class="icone-grande" style="background:var(--faixa);color:var(--apoio)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></div>
+          <h2 class="titulo">Pedido cancelado</h2>
+          <p>Nada foi cobrado. Quando quiser, é só começar de novo.</p>
+          <div class="acoes"><button class="botao botao--largo" data-ir="descanso">Voltar ao início</button></div>
+        </div>
+      </section>
+
+      <section class="tela" id="t-semrede" aria-label="Totem sem internet">
+        <div class="conteudo problema" style="justify-content:center">
+          <img src="__MARCA_logo-completa__" alt="E-MOTION" style="height:220px;margin-bottom:30px">
+          <div class="icone-grande" style="background:var(--erro-fundo);color:var(--erro)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 8.5a15 15 0 0 1 20 0M5 12a10 10 0 0 1 14 0M8.5 15.5a5 5 0 0 1 7 0"/><path d="M12 19h.01M3 3l18 18"/></svg></div>
+          <h2 class="titulo">Este totem está fora do ar agora</h2>
+          <p>Faça seu pedido no caixa. Já avisamos a equipe.</p>
+        </div>
+      </section>
+
+      <!-- Janelas -->
+      <div class="veu" id="v-inativo">
+        <div class="janela">
+          <h3>Ainda está aí?</h3>
+          <p>Por segurança, seu pedido será apagado em</p>
+          <div class="contagem" id="contagem">15</div>
+          <div class="acoes">
+            <button class="botao botao--claro" id="recomecar">Recomeçar</button>
+            <button class="botao" id="continuar">Continuar</button>
+          </div>
+        </div>
+      </div>
+      <div class="veu" id="v-cpf">
+        <div class="janela">
+          <h3>CPF na nota</h3>
+          <div class="campo-grande" style="width:100%;margin:0;justify-content:center;letter-spacing:.06em" id="cpf-campo"></div>
+          <div class="teclas-num" id="teclas-num"></div>
+          <div class="acoes">
+            <button class="botao botao--claro" id="cpf-cancelar">Sem CPF</button>
+            <button class="botao" id="cpf-ok">Confirmar</button>
+          </div>
+        </div>
+      </div>
+      <div class="veu" id="v-sair">
+        <div class="janela">
+          <h3>Sair da sua conta?</h3>
+          <p>O pedido continua aqui, mas sem pontos nem desconto do Clube.</p>
+          <div class="acoes">
+            <button class="botao botao--claro" id="sair-nao">Continuar conectado</button>
+            <button class="botao" id="sair-sim">Sair</button>
+          </div>
+        </div>
+      </div>
+      <div class="veu" id="v-rapido"><div class="folha" id="folha"></div></div>
+      <div class="toast" id="toast"></div>
+    </div>
+  </div>
+
+  <!-- Celular do cliente (ideia 21) -->
+  <div class="celular" id="celular" aria-label="Celular do cliente">
+    <div class="celular-tela">
+      <div class="celular-topo"><img src="__MARCA_logo-horizontal-fundo-escuro__" alt="E-MOTION"></div>
+      <div class="celular-corpo">
+        <p class="sobre" style="font-size:13px;margin:0">App E-MOTION</p>
+        <h3>Conectar ao totem?</h3>
+        <div class="celular-totem">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="6" y="2" width="12" height="16" rx="2"/><path d="M9 22h6M12 18v4"/></svg>
+          <div><b>Totem 2 · Salão</b><br><span class="suave">E-MOTION Coffee, Grill, Express</span></div>
+        </div>
+        <p>Você vai entrar como <b style="color:var(--texto)">Ana</b>. O totem mostra só seu primeiro nome e seus pontos.</p>
+        <p>Depois, o mesmo pedido aparece aqui no app: você pode acrescentar itens e até pagar pelo celular.</p>
+        <button class="botao" id="cel-conectar">Conectar</button>
+        <button class="botao botao--claro" data-ir="inicio">Não sou eu</button>
+        <div class="celular-pedido" id="cel-pedido"></div>
+        <p style="font-size:14px;margin-top:auto">Ainda não tem conta? Cadastre-se aqui mesmo em 1 minuto (código no seu e-mail).</p>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script>
+/* ======================================================================
+   Dados de EXEMPLO (cardápio de 18/11/2026). No sistema, vem do servidor:
+   preço, esgotado e horário (RC-09) nunca são decididos pela tela.
+   ====================================================================== */
+const FOTOS = {
+  cheddar: "__FOTO_cheddar-emotion-bacon__", catra: "__FOTO_mr-catra__", picanha: "__FOTO_picanha-executivo__",
+  strogonoff: "__FOTO_strogonoff__", trio: "__FOTO_trio-mineiro__", cappuccino: "__FOTO_cappuccino__",
+  cafe2: "__FOTO_cafe-2__", cafe3: "__FOTO_cafe-3__", limonada: "__FOTO_limonada-suica__", suco: "__FOTO_suco-4__",
+  redvelvet: "__FOTO_torta-red-velvet__", tortachoc: "__FOTO_torta-chocolate-sorvete__",
+};
+const SIMBOLO = "__MARCA_simbolo__";
+const LOGO_H = "__MARCA_logo-horizontal__";
+
+const CATEGORIAS = [
+  { id: "burger", nome: "Hambúrgueres", texto: "Todos com 150 g de batata frita.", icone: '<path d="M4 10a8 5 0 0 1 16 0z"/><path d="M3 14h18M5 17.5h14a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 17.5z"/><path d="M4 14c1.5-1.5 3-1.5 4.5 0s3 1.5 4.5 0 3-1.5 4.5 0"/>' },
+  { id: "almoco", nome: "Almoço", texto: "Das 11h às 14h30. Prato do dia e executivos.", icone: '<circle cx="12" cy="13" r="7"/><path d="M12 9v4M3 4v6a2 2 0 0 0 2 2M5 4v16M21 4c-2 0-3 2-3 5s1 4 3 4v7"/>' },
+  { id: "porcoes", nome: "Porções", texto: "Para dividir.", icone: '<path d="M3 13h18l-2 6H5z"/><path d="M7 13c0-3 2-5 5-5s5 2 5 5M12 5v3"/>' },
+  { id: "cafe", nome: "Cafeteria", texto: "Cafés, salgados e lanches.", icone: '<path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M16 11h2a2 2 0 0 1 0 4h-2M8 3c0 2 2 2 2 4M12 3c0 2 2 2 2 4"/>' },
+  { id: "doces", nome: "Sobremesas", texto: "Tortas, brownies e cookies.", icone: '<path d="M4 20h16M5 20l2-9h10l2 9"/><path d="M7 11c0-3 2-6 5-6s5 3 5 6M12 5V3"/>' },
+  { id: "bebidas", nome: "Bebidas", texto: "Sucos naturais de 300 ml e mais.", icone: '<path d="M7 3h10l-1.5 18h-7z"/><path d="M7.5 8h9M14 3l2-2"/>' },
+];
+const PRODUTOS = [
+  { id: 1, cat: "burger", nome: "Cheddar E-MOTION Bacon", preco: 3490, foto: "cheddar", desc: "Brioche, bife 150 g, cama de bacon, barbecue, cheddar, picles e geleia de bacon.", tipo: "burger", tirar: ["Picles", "Barbecue", "Geleia de bacon"], selo: "Mais pedido" },
+  { id: 2, cat: "burger", nome: "Mr. Catra", preco: 4290, foto: "catra", desc: "Brioche, tiras de alcatra, peito de peru, bacon, muçarela, cream cheese e anel de cebola.", tipo: "burger", tirar: ["Peito de peru", "Anel de cebola", "Cream cheese"] },
+  { id: 3, cat: "burger", nome: "Hambúrguer Especial", preco: 1990, desc: "Brioche, bife artesanal 100 g, maionese caseira, alface, tomate e batata palha.", tipo: "burger", tirar: ["Alface", "Tomate", "Maionese", "Batata palha"] },
+  { id: 4, cat: "burger", nome: "Cheese Bacon", preco: 2490, desc: "Brioche, bife 100 g, muçarela, bacon, maionese caseira, alface, tomate e batata palha.", tipo: "burger", tirar: ["Alface", "Tomate", "Maionese", "Batata palha"] },
+  { id: 5, cat: "burger", nome: "Australian BBQ", preco: 3490, desc: "Pão australiano, bife 150 g, duplo cheddar, cama de bacon, cebola caramelizada e barbecue.", tipo: "burger", tirar: ["Cebola caramelizada", "Barbecue"], selo: "Últimas unidades" },
+  { id: 10, cat: "almoco", nome: "Prato do dia: Strogonoff de frango", preco: 2300, foto: "strogonoff", desc: "Arroz, batata palha e salada. O prato do dia muda todo dia.", tipo: "simples" },
+  { id: 11, cat: "almoco", nome: "Monte seu executivo", preco: 3990, foto: "picanha", desc: "Arroz, acompanhamento, salada e a proteína que você escolher.", tipo: "executivo", aPartir: true },
+  { id: 20, cat: "porcoes", nome: "Trio Mineiro", preco: 4990, foto: "trio", desc: "300 g de torresmo, 300 g de mandioca frita e 200 g de linguiça.", tipo: "simples" },
+  { id: 21, cat: "porcoes", nome: "Batata frita com queijo e bacon", preco: 2990, desc: "400 g de batata, queijo derretido e bacon.", tipo: "simples" },
+  { id: 22, cat: "porcoes", nome: "Bolinhos de bacalhau", preco: 2490, desc: "12 unidades.", tipo: "simples" },
+  { id: 23, cat: "porcoes", nome: "Bolinho de feijoada", preco: 2490, desc: "12 unidades.", tipo: "simples", esgotado: true },
+  { id: 30, cat: "cafe", nome: "Cappuccino da casa", preco: 1190, foto: "cappuccino", desc: "Espresso, leite vaporizado e a espuma da casa.", tipo: "simples" },
+  { id: 31, cat: "cafe", nome: "Café coado", preco: 490, foto: "cafe2", desc: "Feito na hora.", tipo: "simples" },
+  { id: 32, cat: "cafe", nome: "Café com leite", preco: 590, foto: "cafe3", desc: "Café coado com leite quente.", tipo: "simples" },
+  { id: 33, cat: "cafe", nome: "Pão de queijo", preco: 200, desc: "Por unidade, saindo do forno.", tipo: "simples" },
+  { id: 34, cat: "cafe", nome: "Coxinha com catupiry", preco: 850, desc: "Massa da casa, frango e catupiry.", tipo: "simples" },
+  { id: 40, cat: "doces", nome: "Fatia de torta Red Velvet", preco: 1890, foto: "redvelvet", desc: "Massa aveludada e recheio cremoso.", tipo: "torta", selo: "Últimas unidades" },
+  { id: 41, cat: "doces", nome: "Fatia de torta de chocolate", preco: 1890, foto: "tortachoc", desc: "Chocolate intenso. Fica ótima com sorvete.", tipo: "torta" },
+  { id: 42, cat: "doces", nome: "Brownie com Nutella", preco: 1250, desc: "Com amendoim ou morango.", tipo: "simples" },
+  { id: 50, cat: "bebidas", nome: "Limonada suíça", preco: 1390, foto: "limonada", desc: "300 ml, natural.", tipo: "simples" },
+  { id: 51, cat: "bebidas", nome: "Suco natural de laranja", preco: 1190, foto: "suco", desc: "300 ml, espremido na hora.", tipo: "simples" },
+  { id: 52, cat: "bebidas", nome: "Vitamina de açaí", preco: 1690, desc: "Batida com leite.", tipo: "simples" },
+];
+const EXECUTIVO = [
+  { nome: "Arroz", regra: "Escolha 1", tipo: 1, opcoes: [["Arroz ao alho", 0], ["Arroz branco", 0], ["Arroz com brócolis", 0], ["Arroz piamontese", 0]] },
+  { nome: "Acompanhamento", regra: "Escolha 1", tipo: 1, opcoes: [["Batata frita", 0], ["Batata rústica", 0], ["Nhoque ao molho da casa", 0], ["Purê", 0, true]] },
+  { nome: "Salada", regra: "Escolha 1", tipo: 1, opcoes: [["Alface, tomate e cebola", 0], ["Legumes na manteiga", 0]] },
+  { nome: "Proteína", regra: "Escolha 1", tipo: 1, base: true, opcoes: [["Filé de frango · Simples", 3990], ["Picanha suína · Simples", 3990], ["Contrafilé · Especial", 4990], ["Medalhão de alcatra com bacon · Especial", 4990], ["Filé mignon · Premium", 5990], ["Picanha · Premium", 5990]] },
+  { nome: "Quer acrescentar?", regra: "Opcional", tipo: 9, opcoes: [["Feijão", 400], ["Salada extra", 400], ["Arroz especial", 400], ["Proteína simples extra", 1200]] },
+];
+const TORTA = [{ nome: "Acompanhar com", regra: "Opcional, até 2", tipo: 2, opcoes: [["Sorvete (60 g)", 690], ["Calda quente", 690], ["Licor", 690]] }];
+const COMBINA = [21, 50, 40];
+
+/* ===== Estado ===== */
+const E = { tela: "descanso", modo: "aqui", conta: false, cartao: true, carrinho: [], nome: "", cpf: "", produto: null, escolhas: {}, tirar: [], obs: "", qtd: 1, forma: "pix", cartaoTipo: null, senha: 47, avisoAcabou: false };
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const real = (c) => "R$ " + (c / 100).toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+const icone = (d, w = 2) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const SVG_MAIS = icone('<path d="M12 5v14M5 12h14"/>', 2.6);
+const SVG_CHECK = icone('<path d="M5 12.5l4.5 4.5L19 7"/>', 3);
+const fotoHtml = (p, selo = true) => p.foto ? `<img src="${FOTOS[p.foto]}" alt="${p.nome}">${selo ? '<span class="selo selo--foto">Imagem ilustrativa</span>' : ""}` : `<div class="sem-foto"><img src="${SIMBOLO}" alt=""></div>`;
+
+/* ===== Notas do painel (o que cada tela segue) ===== */
+const TELAS = [
+  ["descanso", "Descanso", "Fica rodando enquanto ninguém usa: fotos do cardápio, um prato em destaque e o convite <b>Toque para começar</b>. Mostra as formas de pagar aceitas."],
+  ["inicio", "Início: comer aqui ou levar", "<b>H3</b>: Comer aqui ou Levar. <b>H4</b>: pedir sem cadastro é o caminho normal. <b>H11</b>: QR do app que muda a cada uso (2 min, uma vez só). Quem não tem app não precisa fazer nada além de escolher."],
+  ["celular", "No celular do cliente", "<b>Ideia 21 / H11-H12</b>: ao apontar a câmera, o app pergunta se a pessoa quer conectar ao totem. Nada se digita no totem. O mesmo pedido aparece no app."],
+  ["cardapio", "Cardápio", "Categorias à esquerda, fotos grandes. <b>RC-09</b>: o que acabou aparece apagado com <b>Esgotado</b>; pouco estoque mostra <b>Últimas unidades</b>, tudo decidido pelo servidor. <b>H1/H2</b>: preço e horário da loja. Barra escura com o total, sempre à vista."],
+  ["produto", "Escolher e personalizar", "Grupos com regra (Escolha 1, Opcional), tirar ingredientes, observação (até 200 letras) e <b>Combina com</b> (sugestão pelos mais pedidos, sem IA): tocar numa sugestão abre uma janela por cima e o cliente <b>não sai</b> do produto que está montando. O preço mostrado vem do servidor."],
+  ["pedido", "Seu pedido", "Revisão com quantidade, desconto (<b>H13</b>: vale o maior entre funcionário e Clube; convênio nunca) e a <b>previsão de tempo</b> da cozinha. Com o app: pontos que vai ganhar (<b>H14</b>)."],
+  ["nome", "Nome para chamar", "<b>H4</b>: opcional, com teclado na tela. Com o app, já vem o primeiro nome (<b>H15</b>)."],
+  ["pagamento", "Como pagar", "<b>H10</b>: a 1ª versão é só Pix; o cartão entra com a maquininha integrada (desmarque no painel para ver). CPF na nota: depende da resposta do contador."],
+  ["pix", "Pix", "QR dinâmico com validade de 15 min. Só segue quando o <b>banco confirma</b> (nunca pela tela). Use o painel para simular aprovado ou vencido."],
+  ["cartao", "Cartão", "Valor enviado para a maquininha ao lado; o totem nunca vê o cartão. Depende do adquirente escolhido (porta nova de cartão presencial)."],
+  ["pronto", "Pedido confirmado", "Senha grande do dia, previsão e onde retirar. Com o app: pontos ganhos e acompanhamento no celular. Volta sozinho ao descanso em 20 s (<b>H16</b>: desconecta a conta)."],
+  ["vencido", "Pix venceu", "Nada cobrado; o pedido continua guardado para gerar outro código."],
+  ["devolucao", "Pago, mas acabou", "Caso raro: o item acabou no instante do pagamento. A <b>devolução é automática</b> (já existe no pedido online)."],
+  ["cancelado", "Cancelado", "Nada cobrado. A reserva do estoque é solta sozinha."],
+  ["semrede", "Sem internet", "<b>H6</b>: sem internet o totem não vende; avisa a equipe e manda ao caixa."],
+];
+
+/* ===== Navegação ===== */
+function ir(t) {
+  if (t === "celular") { mostrarCelular(true); marcarLista(t); return; }
+  mostrarCelular(false);
+  E.tela = t;
+  if (t !== "cardapio") $("#toast").classList.remove("aberta");
+  $("#v-rapido").classList.remove("aberta");
+  $$(".tela").forEach((s) => s.classList.toggle("ativa", s.id === "t-" + t));
+  ({ descanso: montarDescanso, cardapio: montarCardapio, produto: montarProduto, pedido: montarPedido, nome: montarNome, pagamento: montarPagamento, pix: montarPix, cartao: montarCartao, pronto: montarPronto })[t]?.();
+  montarTopos(); montarBarras(); marcarLista(t); tocar();
+  const a = $("#t-" + t + " .vitrine, #t-" + t + " .produto-tela, #t-" + t + " .pedido"); if (a) a.scrollTop = 0;
+}
+function marcarLista(t) {
+  $$("#lista button").forEach((b) => b.setAttribute("aria-current", b.dataset.t === t));
+  const n = TELAS.find((x) => x[0] === t); $("#nota").innerHTML = n ? n[2] : "";
+}
+function mostrarCelular(sim) {
+  $("#celular").classList.toggle("aberta", sim); $("#moldura").style.display = sim ? "none" : "";
+  if (sim) { $("#cel-pedido").innerHTML = ""; ajustar(); }
+}
+
+/* ===== Topo e barra ===== */
+function montarTopos() {
+  const conta = E.conta
+    ? `<button class="chip chip--conta" id="chip-conta">${icone('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>')}Ana · 320 pts · Sair</button>`
+    : `<button class="chip" data-ir="inicio" title="Entrar com o app">${icone('<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>')}Tenho o app</button>`;
+  const modo = `<button class="chip chip--ouro" id="chip-modo">${E.modo === "aqui" ? "Comer aqui" : "Levar"} ${icone('<path d="M7 10l5 5 5-5"/>')}</button>`;
+  $$("[data-topo]").forEach((h) => {
+    const noInicio = h.closest("#t-inicio");
+    h.innerHTML = `<img src="${LOGO_H}" alt="E-MOTION"><span class="espaco"></span>${noInicio ? "" : modo}${noInicio && E.conta ? conta : noInicio ? "" : conta}<button class="chip" id="chip-acess" title="Acessibilidade">${icone('<circle cx="12" cy="4.5" r="1.8"/><path d="M5 8l7 1.5L19 8M12 9.5V14l-3 7M12 14l3 7"/>')}</button><button class="chip" data-ir="cancelado">Recomeçar</button>`;
+  });
+}
+function totais() {
+  const sub = E.carrinho.reduce((s, l) => s + l.unit * l.qtd, 0);
+  const desc = E.conta ? Math.floor((sub * 10) / 100) : 0; /* exemplo: Clube 10% (sócios definem) */
+  return { sub, desc, total: sub - desc, itens: E.carrinho.reduce((s, l) => s + l.qtd, 0), pontos: E.conta ? Math.floor((sub - desc) / 100) : 0 };
+}
+function montarBarras() {
+  const t = totais();
+  $$("[data-barra]").forEach((b) => {
+    b.innerHTML = `<div class="barra-info"><b>${t.itens ? real(t.total) : "Seu pedido"}</b><span>${t.itens ? t.itens + (t.itens > 1 ? " itens" : " item") + (t.desc ? " · com desconto do Clube" : "") : "Toque num produto para começar"}</span></div><button class="botao" data-ir="pedido" ${t.itens ? "" : "disabled"}>Ver pedido ${icone('<path d="M9 5l7 7-7 7"/>', 2.6).replace("<svg", '<svg width="44" height="44"')}</button>`;
+  });
+  $$("[data-barra-pedido]").forEach((b) => {
+    b.innerHTML = `<button class="link" data-ir="cardapio">‹ Pedir mais</button><div class="barra-info" style="text-align:right"><b>${real(t.total)}</b><span>${t.itens} ${t.itens > 1 ? "itens" : "item"}</span></div><button class="botao" data-ir="nome" ${t.itens ? "" : "disabled"}>Continuar</button>`;
+  });
+}
+
+/* ===== 1. Descanso ===== */
+let slideTimer;
+const SLIDES = [["cheddar", "Cheddar E-MOTION Bacon", "R$ 34,90"], ["cappuccino", "Cappuccino da casa", "R$ 11,90"], ["trio", "Trio Mineiro", "R$ 49,90"], ["redvelvet", "Torta Red Velvet", "R$ 18,90 a fatia"], ["strogonoff", "Prato do dia", "das 11h às 14h30"], ["limonada", "Limonada suíça", "R$ 13,90"]];
+function montarDescanso() {
+  const c = $("#slides");
+  if (!c.children.length) c.innerHTML = SLIDES.map((s) => `<img src="${FOTOS[s[0]]}" alt="">`).join("");
+  let i = 0; const mostra = () => {
+    const imgs = $$("#slides img"), velha = imgs.find((im) => im.classList.contains("ativa"));
+    imgs.forEach((im) => im.classList.toggle("saindo", false));
+    if (velha && velha !== imgs[i]) { velha.classList.replace("ativa", "saindo"); clearTimeout(velha._t); velha._t = setTimeout(() => velha.classList.toggle("saindo", false), 1500); }
+    imgs[i].classList.add("ativa"); $("#descanso-prato").innerHTML = `<b>${SLIDES[i][1]}</b><span>${SLIDES[i][2]} · imagem ilustrativa</span>`; i = (i + 1) % SLIDES.length; };
+  clearInterval(slideTimer); mostra(); slideTimer = setInterval(mostra, 6000);
+  $("#pag-descanso").textContent = E.cartao ? "Aceitamos Pix, crédito e débito" : "Pagamento por Pix";
+  E.carrinho = []; E.nome = ""; E.cpf = ""; E.conta = $("#op-conta").checked; E.avisoAcabou = false;
+}
+
+/* ===== 3. Cardápio ===== */
+function montarCardapio() {
+  $("#trilho").innerHTML = CATEGORIAS.map((c, i) => `<button data-cat="${c.id}" aria-pressed="${i === 0}">${icone(c.icone, 1.8)}${c.nome}</button>`).join("");
+  $("#vitrine").innerHTML = CATEGORIAS.map((c) => `<section id="sec-${c.id}"><h3>${c.nome}</h3><p class="secao-texto">${c.texto}</p><div class="grade">${PRODUTOS.filter((p) => p.cat === c.id).map(cartao).join("")}</div></section>`).join("");
+}
+function cartao(p) {
+  const selos = p.esgotado ? '<span class="selo selo--esgotado">Esgotado</span>' : p.selo ? `<span class="selo">${p.selo}</span>` : "";
+  return `<button class="produto" data-prod="${p.id}" ${p.esgotado ? 'aria-disabled="true"' : ""}><div class="produto-foto">${fotoHtml(p)}<div class="produto-selos">${selos}</div></div><div class="produto-corpo"><div class="produto-nome">${p.nome}</div><div class="produto-desc">${p.desc}</div><div class="produto-pe"><span class="preco">${p.aPartir ? '<small style="font-size:.6em;font-family:var(--texto-f)">a partir de </small>' : ""}${real(p.preco)}</span>${p.esgotado ? '<span class="suave" style="font-size:22px">Volta logo</span>' : `<span class="mais">${SVG_MAIS}</span>`}</div></div></button>`;
+}
+
+/* ===== 4. Produto ===== */
+function abrirProduto(id) {
+  const p = PRODUTOS.find((x) => x.id === id); if (!p || p.esgotado) return;
+  E.produto = p; E.escolhas = {}; E.tirar = []; E.obs = ""; E.qtd = 1;
+  if (p.tipo === "executivo") { E.escolhas = { 0: [0], 1: [0], 2: [0] }; }
+  ir("produto");
+}
+function grupos(p) { return p.tipo === "executivo" ? EXECUTIVO : p.tipo === "torta" ? TORTA : []; }
+function precoAtual() {
+  const p = E.produto; let base = p.preco, extra = 0;
+  grupos(p).forEach((g, gi) => (E.escolhas[gi] || []).forEach((oi) => { const o = g.opcoes[oi]; if (g.base) base = o[1]; else extra += o[1]; }));
+  return base + extra;
+}
+function montarProduto() {
+  const p = E.produto; if (!p) return;
+  const gs = grupos(p);
+  let h = `<div class="produto-capa">${p.foto ? `<img class="foto" src="${FOTOS[p.foto]}" alt="${p.nome}"><span class="selo selo--foto" style="font-size:22px">Imagem ilustrativa</span>` : `<div class="sem-foto"><img src="${SIMBOLO}" alt="" style="width:220px"></div>`}<button class="chip voltar" data-ir="cardapio">${icone('<path d="M15 5l-7 7 7 7"/>', 2.6)}Voltar</button></div>`;
+  h += `<div class="produto-info"><h2 class="titulo">${p.nome}</h2><p class="desc">${p.desc}</p><span class="preco" id="preco-prod">${real(precoAtual())}</span></div>`;
+  gs.forEach((g, gi) => {
+    const ok = g.tipo === 1 ? (E.escolhas[gi] || []).length === 1 : true;
+    h += `<fieldset class="grupo"><div class="grupo-cabeca"><b>${g.nome}</b><span class="selo ${ok ? "selo--ok" : ""}">${ok && g.tipo === 1 ? "✓ " : ""}${g.regra}</span></div><div class="opcoes">${g.opcoes.map((o, oi) => `<button class="opcao ${g.tipo !== 1 ? "quadrada" : ""} ${o[2] ? "esgotada" : ""}" data-g="${gi}" data-o="${oi}" aria-pressed="${(E.escolhas[gi] || []).includes(oi)}" ${o[2] ? "disabled" : ""}><span class="marca">${SVG_CHECK}</span><span>${o[0]}${o[2] ? '<small style="color:var(--apoio)">Esgotado agora</small>' : o[1] ? `<small>${g.base ? real(o[1]) : "+ " + real(o[1])}</small>` : ""}</span></button>`).join("")}</div></fieldset>`;
+  });
+  if (p.tirar) h += `<fieldset class="grupo"><div class="grupo-cabeca"><b>Quer tirar algum ingrediente?</b><span class="selo">Opcional</span></div><div class="opcoes">${p.tirar.map((t, i) => `<button class="opcao quadrada" data-tirar="${i}" aria-pressed="${E.tirar.includes(i)}"><span class="marca">${SVG_CHECK}</span>Sem ${t.toLowerCase()}</button>`).join("")}</div></fieldset>`;
+  h += `<button class="obs" id="obs">${icone('<path d="M4 20h4L19 9l-4-4L4 16z"/>')}${E.obs ? "<b style='color:var(--texto)'>" + E.obs + "</b>" : "Alguma observação? (ex.: ponto da carne, bem passado)"}</button>`;
+  const comb = COMBINA.filter((id) => id !== p.id).map((id) => PRODUTOS.find((x) => x.id === id));
+  h += `<div class="combina"><div class="grupo-cabeca"><b>Combina com</b><span class="suave" style="font-size:22px">os mais pedidos juntos</span></div><div class="combina-lista">${comb.map((c) => `<button class="mini" data-rapido="${c.id}"><div class="foto">${fotoHtml(c, false)}${noPedido(c.id)}</div><div class="txt">${c.nome}<span class="preco">${real(c.preco)}</span></div></button>`).join("")}</div></div>`;
+  $("#produto-tela").innerHTML = h;
+  montarAcaoProduto();
+}
+function montarAcaoProduto() {
+  const faltaG = grupos(E.produto).find((g, gi) => g.tipo === 1 && (E.escolhas[gi] || []).length !== 1); const falta = !!faltaG;
+  $("#produto-acao").innerHTML = `<div class="qtd"><button id="menos" ${E.qtd <= 1 ? "disabled" : ""} aria-label="Menos">−</button><output>${E.qtd}</output><button id="mais" aria-label="Mais">+</button></div><button class="botao" id="adicionar" ${falta ? "disabled" : ""}>${falta ? "Escolha: " + faltaG.nome.toLowerCase() : "Adicionar · " + real(precoAtual() * E.qtd)}</button>`;
+  const pp = $("#preco-prod"); if (pp) pp.textContent = real(precoAtual());
+}
+function adicionar() {
+  const p = E.produto, gs = grupos(p), det = [];
+  gs.forEach((g, gi) => (E.escolhas[gi] || []).forEach((oi) => det.push(g.opcoes[oi][0].replace(" · ", " ("). replace(/ \((Simples|Especial|Premium)$/, " ($1)"))));
+  E.tirar.forEach((i) => det.push("sem " + p.tirar[i].toLowerCase()));
+  if (E.obs) det.push("“" + E.obs + "”");
+  E.carrinho.push({ id: p.id, nome: p.nome, foto: p.foto, unit: precoAtual(), qtd: E.qtd, det: det.join(" · ") });
+  avisar(`${icone('<path d="M5 12.5l4.5 4.5L19 7"/>', 3).replace("<svg", '<svg width="36" height="36"')} ${E.qtd}× ${p.nome} no pedido`);
+  ir("cardapio");
+}
+
+/* ===== Folha rápida (sugestões) ===== */
+function noPedido(id) { const n = E.carrinho.filter((l) => l.id === id).reduce((s, l) => s + l.qtd, 0); return n ? `<span class="no-pedido">✓ ${n} no pedido</span>` : ""; }
+function abrirRapido(id) {
+  const p = PRODUTOS.find((x) => x.id === id); if (!p) return;
+  E.rapido = { p, qtd: 1, sel: [] }; desenharRapido(); $("#v-rapido").classList.add("aberta");
+}
+function precoRapido() { const R = E.rapido; return R.p.preco + R.sel.reduce((s, oi) => s + TORTA[0].opcoes[oi][1], 0); }
+function desenharRapido() {
+  const R = E.rapido, p = R.p, g = p.tipo === "torta" ? TORTA[0] : null;
+  $("#folha").innerHTML = `<div class="folha-alca"></div><div class="folha-cabeca"><div class="folha-foto">${fotoHtml(p, false)}</div><div><h3>${p.nome}</h3><p>${p.desc}</p><span class="preco">${real(p.preco)}</span></div></div>${g ? `<fieldset class="grupo"><div class="grupo-cabeca"><b>${g.nome}</b><span class="selo">${g.regra}</span></div><div class="opcoes">${g.opcoes.map((o, oi) => `<button class="opcao quadrada" data-rg="${oi}" aria-pressed="${R.sel.includes(oi)}"><span class="marca">${SVG_CHECK}</span><span>${o[0]}<small>+ ${real(o[1])}</small></span></button>`).join("")}</div></fieldset>` : ""}<div class="folha-acoes"><div class="qtd"><button id="r-menos" ${R.qtd <= 1 ? "disabled" : ""} aria-label="Menos">−</button><output>${R.qtd}</output><button id="r-mais" aria-label="Mais">+</button></div><button class="botao" id="r-adicionar">Adicionar · ${real(precoRapido() * R.qtd)}</button></div><button class="link" id="r-fechar">Agora não</button>`;
+}
+function adicionarRapido() {
+  const R = E.rapido, p = R.p;
+  E.carrinho.push({ id: p.id, nome: p.nome, foto: p.foto, unit: precoRapido(), qtd: R.qtd, det: R.sel.map((oi) => "com " + TORTA[0].opcoes[oi][0].toLowerCase()).join(" · ") });
+  $("#v-rapido").classList.remove("aberta");
+  if (E.tela === "produto") { const y = $("#produto-tela").scrollTop; montarProduto(); $("#produto-tela").scrollTop = y; avisar(`${SVG_CHECK.replace("<svg", '<svg width="36" height="36"')} ${p.nome} foi para o pedido. Continue escolhendo.`); }
+  else { montarPedido(); montarBarras(); avisar(`${SVG_CHECK.replace("<svg", '<svg width="36" height="36"')} ${R.qtd}× ${p.nome} no pedido`); }
+}
+
+/* ===== 5. Pedido ===== */
+function montarPedido() {
+  const t = totais();
+  if (!E.carrinho.length) { $("#pedido").innerHTML = `<div class="vazio"><h2 class="titulo">Seu pedido está vazio</h2><p>Volte ao cardápio e escolha o que quiser.</p><button class="botao" data-ir="cardapio">Ver o cardápio</button></div>`; return; }
+  let h = `<p class="sobre">${E.modo === "aqui" ? "Comer aqui" : "Para levar"}</p><h2 class="titulo">Seu pedido</h2>`;
+  if (E.avisoAcabou) h += `<div class="aviso aviso--alerta">${icone('<path d="M12 3l10 18H2z"/><path d="M12 10v4M12 17h.01"/>')}<span><b>Enquanto você escolhia, acabou: Fatia de torta Red Velvet.</b> Tiramos do pedido e o total já foi ajustado.</span></div>`;
+  if (E.conta) h += `<div class="aviso aviso--ok">${icone('<path d="M12 2l3 6.5 7 1-5 5 1.2 7L12 18l-6.2 3.5L7 14.5l-5-5 7-1z"/>')}<span><b>Olá, Ana!</b> Este pedido também aparece no seu app. Você pode acrescentar itens ou pagar pelo celular.</span></div>`;
+  h += `<ul class="linhas">${E.carrinho.map((l, i) => `<li class="linha"><div class="foto">${l.foto ? `<img src="${FOTOS[l.foto]}" alt="">` : `<div class="sem-foto"><img src="${SIMBOLO}" alt=""></div>`}</div><div><div class="linha-nome">${l.nome}</div>${l.det ? `<div class="linha-detalhe">${l.det}</div>` : ""}<div class="linha-acoes"><div class="qtd"><button data-menos="${i}" aria-label="Menos">${l.qtd > 1 ? "−" : icone('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>').replace("<svg", '<svg width="34" height="34"')}</button><output>${l.qtd}</output><button data-mais="${i}" aria-label="Mais">+</button></div></div></div><span class="preco">${real(l.unit * l.qtd)}</span></li>`).join("")}</ul>`;
+  h += `<dl class="contas"><dt>Produtos</dt><dd>${real(t.sub)}</dd>${t.desc ? `<dt class="desconto">Desconto do Clube (exemplo: 10%)</dt><dd class="desconto">− ${real(t.desc)}</dd>` : ""}<dt class="total">Total</dt><dd class="total">${real(t.total)}</dd></dl>`;
+  if (E.conta) h += `<div class="aviso aviso--ok" style="margin-top:20px">${icone('<circle cx="12" cy="12" r="9"/><path d="M12 7v10M9 9.5c0-1 1.3-1.8 3-1.8s3 .8 3 2-1.3 1.6-3 2-3 1-3 2.2 1.3 2 3 2 3-.8 3-1.8"/>')}<span>Você vai ganhar <b>${t.pontos} pontos</b> com este pedido (exemplo: 1 ponto por real).</span></div>`;
+  const agora = new Date(Date.now() + 18 * 60000);
+  h += `<div class="previsao">${icone('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>')}<span>Cozinha agora: <b>15 a 20 min</b><br><span class="suave">previsto para ${agora.getHours()}:${String(agora.getMinutes() - (agora.getMinutes() % 5)).padStart(2, "0")}, contando a partir do pagamento</span></span></div>`;
+  const sug = COMBINA.map((id) => PRODUTOS.find((x) => x.id === id)).filter((s) => !E.carrinho.some((l) => l.id === s.id));
+  if (sug.length) h += `<div style="margin-top:44px"><div class="grupo-cabeca"><b style="font-family:var(--titulo);font-size:44px">Que tal acompanhar?</b></div><div class="combina-lista">${sug.map((c) => `<button class="mini" data-rapido="${c.id}"><div class="foto">${fotoHtml(c, false)}${noPedido(c.id)}</div><div class="txt">${c.nome}<span class="preco">${real(c.preco)}</span></div></button>`).join("")}</div></div>`;
+  $("#pedido").innerHTML = h;
+}
+
+/* ===== 6. Nome e teclado ===== */
+const FILAS = ["QWERTYUIOP", "ASDFGHJKLÇ", "ZXCVBNM"];
+let alvoTeclado = "nome";
+function montarNome() {
+  if (E.conta && !E.nome) E.nome = "Ana";
+  alvoTeclado = "nome"; desenharCampo(); desenharTeclado("Continuar");
+  $("#t-nome .sobre").textContent = "Quase lá"; $("#t-nome h2").textContent = "Como podemos te chamar?"; $("#t-nome .suave").textContent = "Opcional. Aparece junto com a senha na TV e no balcão.";
+  $("#resumo-nome").style.display = ""; $("#resumo-nome").innerHTML = resumoHtml();
+}
+function desenharCampo() {
+  const v = alvoTeclado === "nome" ? E.nome : E.obs;
+  $("#campo-nome").innerHTML = (v ? v : `<span class="vazio-txt">${alvoTeclado === "nome" ? "Seu nome ou apelido" : "Escreva aqui"}</span>`) + '<span class="cursor"></span>';
+}
+function desenharTeclado(ok) {
+  $("#teclado").innerHTML = FILAS.map((f, i) => `<div class="fila">${[...f].map((l) => `<button data-tecla="${l}">${l}</button>`).join("")}${i === 2 ? '<button class="medio" data-tecla="⌫" aria-label="Apagar">⌫ Apagar</button>' : ""}</div>`).join("") + `<div class="fila"><button class="largo" data-tecla=" ">espaço</button><button class="medio ok" data-tecla="OK" style="max-width:300px;flex:3">${ok}</button></div>`;
+}
+function tecla(k) {
+  const campo = alvoTeclado === "nome" ? "nome" : "obs";
+  if (k === "OK") { if (alvoTeclado === "nome") ir("pagamento"); else { alvoTeclado = "nome"; ir("produto"); } return; }
+  let v = E[campo];
+  if (k === "⌫") v = v.slice(0, -1); else if (v.length < (campo === "nome" ? 20 : 200)) v += v.length && v[v.length - 1] !== " " ? k.toLowerCase() : k;
+  E[campo] = v; desenharCampo();
+}
+function abrirObs() {
+  alvoTeclado = "obs";
+  $$(".tela").forEach((s) => s.classList.toggle("ativa", s.id === "t-nome"));
+  $("#t-nome .sobre").textContent = E.produto.nome; $("#t-nome h2").textContent = "Sua observação"; $("#t-nome .suave").textContent = "Vai direto para a cozinha, junto com o item.";
+  $("#resumo-nome").style.display = "none"; desenharCampo(); desenharTeclado("Salvar");
+}
+
+function resumoHtml() {
+  const t = totais();
+  return E.carrinho.map((l) => `<div><span>${l.qtd}× ${l.nome}</span><span>${real(l.unit * l.qtd)}</span></div>`).join("") + (t.desc ? `<div style="color:var(--sucesso)"><span>Desconto do Clube</span><span>− ${real(t.desc)}</span></div>` : "") + `<div style="border-top:2px solid var(--borda-suave);padding-top:10px"><b>Total</b><b>${real(t.total)}</b></div>`;
+}
+
+/* ===== 7. Pagamento ===== */
+function montarPagamento() {
+  $("#pagar-total").textContent = real(totais().total);
+  const f = $("#forma-cartao"); f.setAttribute("aria-disabled", !E.cartao);
+  $("#cartao-texto").textContent = E.cartao ? "Crédito ou débito, na maquininha ao lado do totem" : "Em breve. Por enquanto, pague com Pix ou no caixa";
+  $("#cpf-valor").textContent = E.cpf ? " " + mascararCpf(E.cpf) : "";
+}
+const mascararCpf = (c) => c.replace(/^(\d{0,3})(\d{0,3})(\d{0,3})(\d{0,2}).*/, (m, a, b, d, e) => [a, b, d].filter(Boolean).join(".") + (e ? "-" + e : ""));
+
+/* ===== 8. Pix ===== */
+let pixTimer, pixAuto;
+function montarPix() {
+  $("#pix-valor").textContent = real(totais().total);
+  $("#qr-pix").innerHTML = qr(29, Date.now() % 997);
+  let s = 15 * 60; clearInterval(pixTimer); clearTimeout(pixAuto);
+  const r = () => { $("#pix-relogio").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; s--; };
+  r(); pixTimer = setInterval(r, 1000);
+  pixAuto = setTimeout(() => { if (E.tela === "pix") confirmar(); }, 9000);
+}
+function confirmar() { clearInterval(pixTimer); clearTimeout(pixAuto); E.senha = 40 + Math.floor(Math.random() * 60); ir("pronto"); }
+
+/* ===== 8b. Cartão ===== */
+function montarCartao() {
+  const maq = `<svg viewBox="0 0 200 250"><rect x="30" y="10" width="140" height="230" rx="22" fill="#351E17"/><rect x="46" y="28" width="108" height="78" rx="8" fill="#F6DD8C"/><text x="100" y="62" text-anchor="middle" font-family="Fraunces" font-size="17" font-weight="700" fill="#351E17">${real(totais().total)}</text><text x="100" y="86" text-anchor="middle" font-family="Figtree" font-size="11" fill="#6B4A3A">${E.cartaoTipo === "debito" ? "DÉBITO" : "CRÉDITO"}</text>${[0, 1, 2, 3].map((r) => [0, 1, 2].map((c) => `<rect x="${52 + c * 34}" y="${120 + r * 26}" width="26" height="18" rx="5" fill="#4A382E"/>`).join("")).join("")}<rect x="60" y="0" width="80" height="16" rx="4" fill="#E9DAC4"/><g transform="translate(150 190)" fill="none" stroke="#F6A52B" stroke-width="4" stroke-linecap="round"><path d="M0 -14a20 20 0 0 1 0 28"/><path d="M10 -24a34 34 0 0 1 0 48"/></g></svg>`;
+  if (!E.cartaoTipo) {
+    $("#cartao-tela").innerHTML = `<h2 class="titulo">Crédito ou débito?</h2><p class="suave" style="margin:0">Total: <b class="preco" style="font-size:44px">${real(totais().total)}</b></p><div class="tipos" style="margin-top:30px"><button class="escolha" data-tipo="credito" style="min-height:360px">${icone('<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20"/>', 1.6).replace("<svg", '<svg style="color:#B8470E"')}<b>Crédito</b><span>à vista</span></button><button class="escolha" data-tipo="debito" style="min-height:360px">${icone('<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 15h4"/>', 1.6).replace("<svg", '<svg style="color:#B8470E"')}<b>Débito</b><span>na hora</span></button></div><div style="margin-top:auto;width:100%;display:flex;justify-content:space-between"><button class="link" data-ir="pagamento">‹ Trocar a forma de pagar</button><button class="link" data-ir="cancelado">Cancelar pedido</button></div>`;
+    return;
+  }
+  $("#cartao-tela").innerHTML = `<h2 class="titulo">Use a maquininha ao lado</h2><p class="suave" style="margin:0;font-size:34px">Aproxime, insira ou passe o cartão e siga as instruções dela.</p><div class="maquininha">${maq}<svg class="seta-maq" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 10 C 50 10, 80 30, 80 80"/><path d="M60 64l20 18 18-22"/></svg></div><div class="esperando"><div class="giro"></div>Esperando a maquininha…</div><div style="margin-top:auto;width:100%;display:flex;justify-content:space-between"><button class="link" id="cartao-voltar">‹ Trocar crédito ou débito</button><button class="link" data-ir="cancelado">Cancelar pedido</button></div>`;
+  clearTimeout(pixAuto); pixAuto = setTimeout(() => { if (E.tela === "cartao") confirmar(); }, 7000);
+}
+
+/* ===== 9. Pronto ===== */
+let voltaTimer;
+function montarPronto() {
+  const t = totais(); const pronto = new Date(Date.now() + 18 * 60000);
+  const hora = `${pronto.getHours()}:${String(pronto.getMinutes() - (pronto.getMinutes() % 5)).padStart(2, "0")}`;
+  $("#pronto").innerHTML = `<div class="check">${SVG_CHECK}</div><h2 class="titulo">Pedido confirmado!</h2><p style="margin:0;font-size:32px;color:#CDB8A3">${E.nome ? E.nome + ", guarde" : "Guarde"} sua senha</p><div class="senha"><span>Senha</span><b>${String(E.senha).padStart(3, "0")}</b></div><div class="pronto-info"><div><small>Fica pronto por volta de</small><b>${hora}</b></div><div><small>${E.modo === "aqui" ? "Comer aqui" : "Para levar"}</small><b>${E.modo === "aqui" ? "Chamamos na TV e no balcão" : "Retire no balcão"}</b></div></div><div class="resumo-mini" style="width:100%;background:#2A201B;color:#F6EADB;text-align:left">${resumoHtml().replace(/var\(--sucesso\)/g, "#8FCB98").replace("border-top:2px solid var(--borda-suave)", "border-top:2px solid #4A382E")}<div style="color:#CDB8A3;font-size:24px"><span>Pago com ${E.forma === "pix" ? "Pix" : E.cartaoTipo === "debito" ? "cartão de débito" : "cartão de crédito"}</span><span>${new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span></div></div>${E.conta ? `<div class="pontos">${icone('<path d="M12 2l3 6.5 7 1-5 5 1.2 7L12 18l-6.2 3.5L7 14.5l-5-5 7-1z"/>')}<span><b>+${t.pontos} pontos</b> na sua conta. Acompanhe o pedido e o aviso de pronto no app.</span></div>` : ""}<div class="volta"><button class="botao botao--claro" style="background:transparent;color:#F6DD8C;border-color:#6B4A3A;min-width:520px" id="comprovante">${icone('<path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>').replace("<svg", '<svg width="44" height="44"')}Imprimir comprovante</button><div class="barrinha"><i></i></div><button class="link" data-ir="descanso">Novo pedido</button></div>`;
+  const b = $("#pronto .barrinha i"); requestAnimationFrame(() => b.classList.add("correndo"));
+  clearTimeout(voltaTimer); voltaTimer = setTimeout(() => { if (E.tela === "pronto") ir("descanso"); }, 20000);
+}
+
+/* ===== QR de mentira (desenho com cara de QR; não lê nada) ===== */
+function qr(n, semente) {
+  let x = semente || 7; const rnd = () => ((x = (x * 9301 + 49297) % 233280) / 233280);
+  const cel = []; const finder = (r, c) => { for (let i = 0; i < 7; i++) for (let j = 0; j < 7; j++) { const borda = i === 0 || i === 6 || j === 0 || j === 6, meio = i >= 2 && i <= 4 && j >= 2 && j <= 4; cel.push([r + i, c + j, borda || meio]); } };
+  finder(0, 0); finder(0, n - 7); finder(n - 7, 0);
+  const ocupado = (r, c) => (r < 8 && c < 8) || (r < 8 && c >= n - 8) || (r >= n - 8 && c < 8);
+  let d = "";
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (!ocupado(r, c) && rnd() > 0.52) d += `M${c} ${r}h1v1h-1z`;
+  cel.forEach(([r, c, on]) => { if (on) d += `M${c} ${r}h1v1h-1z`; });
+  const meio = Math.floor(n / 2) - 2;
+  return `<svg viewBox="-1 -1 ${n + 2} ${n + 2}" shape-rendering="crispEdges"><path d="${d}" fill="#351E17"/><rect x="${meio - 0.5}" y="${meio - 0.5}" width="5" height="5" rx="1" fill="#FFFDF9"/><image href="${SIMBOLO}" x="${meio}" y="${meio}" width="4" height="4"/></svg>`;
+}
+
+/* ===== Inatividade (H8: 90 s parado, aviso de 15 s) ===== */
+let inatTimer, contaTimer;
+function tocar() {
+  clearTimeout(inatTimer);
+  if (!$("#op-inatividade").checked || ["descanso", "pronto", "semrede", "cancelado"].includes(E.tela)) return;
+  inatTimer = setTimeout(abrirInativo, 75000);
+}
+function abrirInativo() {
+  let s = 15; $("#contagem").textContent = s; $("#v-inativo").classList.add("aberta");
+  clearInterval(contaTimer); contaTimer = setInterval(() => { s--; $("#contagem").textContent = s; if (s <= 0) { fecharInativo(); ir("descanso"); } }, 1000);
+}
+function fecharInativo() { clearInterval(contaTimer); $("#v-inativo").classList.remove("aberta"); tocar(); }
+
+function fecharPainelCelular() { if (innerWidth <= 900) { $("#painel").classList.remove("aberta"); $("#abre-painel").setAttribute("aria-expanded", "false"); $("#abre-painel").textContent = "☰ Telas e simulações"; } }
+function avisar(html) { const t = $("#toast"); t.innerHTML = html; t.classList.add("aberta"); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove("aberta"), 2200); }
+
+/* ===== Cliques ===== */
+document.addEventListener("click", (ev) => {
+  const el = ev.target.closest("button, #t-descanso"); if (!el) return;
+  if (el.id === "t-descanso") return ir("inicio");
+  if (el.dataset.ir) return ir(el.dataset.ir);
+  if (el.dataset.t || el.dataset.sim) fecharPainelCelular();
+  if (el.dataset.t) return ir(el.dataset.t);
+  if (el.dataset.modo) { E.modo = el.dataset.modo; return ir("cardapio"); }
+  if (el.dataset.cat) { $$("#trilho button").forEach((b) => b.setAttribute("aria-pressed", b === el)); $("#sec-" + el.dataset.cat).scrollIntoView({ behavior: "smooth", block: "start" }); return; }
+  if (el.dataset.prod) return abrirProduto(+el.dataset.prod);
+  if (el.dataset.rapido) return abrirRapido(+el.dataset.rapido);
+  if (el.dataset.rg !== undefined) { const oi = +el.dataset.rg, R = E.rapido; R.sel = R.sel.includes(oi) ? R.sel.filter((x) => x !== oi) : R.sel.length < 2 ? [...R.sel, oi] : R.sel; return desenharRapido(); }
+  if (el.id === "r-menos") { E.rapido.qtd = Math.max(1, E.rapido.qtd - 1); return desenharRapido(); }
+  if (el.id === "r-mais") { E.rapido.qtd = Math.min(20, E.rapido.qtd + 1); return desenharRapido(); }
+  if (el.id === "r-adicionar") return adicionarRapido();
+  if (el.id === "r-fechar") return $("#v-rapido").classList.remove("aberta");
+  if (el.id === "abre-painel") { const a = $("#painel").classList.toggle("aberta"); el.setAttribute("aria-expanded", a); el.textContent = a ? "✕ Fechar" : "☰ Telas e simulações"; return; }
+  if (el.dataset.g !== undefined) {
+    const gi = +el.dataset.g, oi = +el.dataset.o, g = grupos(E.produto)[gi]; let sel = E.escolhas[gi] || [];
+    if (g.tipo === 1) sel = [oi]; else if (sel.includes(oi)) sel = sel.filter((x) => x !== oi); else if (sel.length < g.tipo) sel = [...sel, oi];
+    E.escolhas[gi] = sel; const y = $("#produto-tela").scrollTop; montarProduto(); $("#produto-tela").scrollTop = y; return;
+  }
+  if (el.dataset.tirar !== undefined) { const i = +el.dataset.tirar; E.tirar = E.tirar.includes(i) ? E.tirar.filter((x) => x !== i) : [...E.tirar, i]; el.setAttribute("aria-pressed", E.tirar.includes(i)); return; }
+  if (el.id === "menos") { E.qtd = Math.max(1, E.qtd - 1); return montarAcaoProduto(); }
+  if (el.id === "mais") { E.qtd = Math.min(20, E.qtd + 1); return montarAcaoProduto(); }
+  if (el.id === "adicionar") return adicionar();
+  if (el.id === "obs") return abrirObs();
+  if (el.dataset.menos !== undefined) { const l = E.carrinho[+el.dataset.menos]; l.qtd--; if (!l.qtd) E.carrinho.splice(+el.dataset.menos, 1); montarPedido(); return montarBarras(); }
+  if (el.dataset.mais !== undefined) { E.carrinho[+el.dataset.mais].qtd++; montarPedido(); return montarBarras(); }
+  if (el.dataset.tecla) return tecla(el.dataset.tecla);
+  if (el.id === "pular-nome") { E.nome = ""; return ir("pagamento"); }
+  if (el.dataset.forma) { if (el.getAttribute("aria-disabled") === "true") return; E.forma = el.dataset.forma; E.cartaoTipo = null; return ir(E.forma); }
+  if (el.dataset.tipo) { E.cartaoTipo = el.dataset.tipo; return montarCartao(); }
+  if (el.id === "cartao-voltar") { E.cartaoTipo = null; return montarCartao(); }
+  if (el.id === "chip-modo") { E.modo = E.modo === "aqui" ? "levar" : "aqui"; avisar(E.modo === "aqui" ? "Agora é para comer aqui" : "Agora é para levar"); return montarTopos(); }
+  if (el.id === "chip-conta") return $("#v-sair").classList.add("aberta");
+  if (el.id === "sair-nao") return $("#v-sair").classList.remove("aberta");
+  if (el.id === "sair-sim") { $("#v-sair").classList.remove("aberta"); E.conta = false; $("#op-conta").checked = false; if (E.nome === "Ana") E.nome = ""; ir(E.tela); return avisar("Você saiu da sua conta"); }
+  if (el.id === "chip-acess") { const on = !$("#totem").classList.contains("letra-maior"); $("#op-letra").checked = on; $("#totem").classList.toggle("letra-maior", on); return avisar(on ? "Letra maior ligada" : "Letra normal"); }
+  if (el.id === "continuar") return fecharInativo();
+  if (el.id === "recomecar") { fecharInativo(); return ir("descanso"); }
+  if (el.id === "abrir-cpf") { $("#teclas-num").innerHTML = [1, 2, 3, 4, 5, 6, 7, 8, 9, "⌫", 0, ""].map((k) => `<button data-num="${k}" ${k === "" ? "disabled style='visibility:hidden'" : ""}>${k}</button>`).join(""); $("#cpf-campo").textContent = mascararCpf(E.cpf) || "___.___.___-__"; return $("#v-cpf").classList.add("aberta"); }
+  if (el.dataset.num !== undefined) { E.cpf = el.dataset.num === "⌫" ? E.cpf.slice(0, -1) : (E.cpf + el.dataset.num).slice(0, 11); $("#cpf-campo").textContent = mascararCpf(E.cpf) || "___.___.___-__"; return; }
+  if (el.id === "cpf-ok" || el.id === "cpf-cancelar") { if (el.id === "cpf-cancelar") E.cpf = ""; $("#v-cpf").classList.remove("aberta"); return montarPagamento(); }
+  if (el.id === "comprovante") return avisar("Imprimindo… (depende da impressora do totem)");
+  if (el.id === "cel-conectar") { E.conta = true; $("#op-conta").checked = true; ir("cardapio"); return avisar(`${SVG_CHECK.replace("<svg", '<svg width="36" height="36"')} Olá, Ana! Conectado ao seu app`); }
+  if (el.dataset.sim) return simular(el.dataset.sim);
+});
+document.addEventListener("pointerdown", tocar);
+
+function garantirCarrinho() {
+  if (E.carrinho.length) return;
+  E.carrinho = [
+    { id: 1, nome: "Cheddar E-MOTION Bacon", foto: "cheddar", unit: 3490, qtd: 1, det: "sem picles" },
+    { id: 50, nome: "Limonada suíça", foto: "limonada", unit: 1390, qtd: 2, det: "" },
+    { id: 40, nome: "Fatia de torta Red Velvet", foto: "redvelvet", unit: 1890, qtd: 1, det: "" },
+  ];
+}
+function simular(s) {
+  if ($("#celular").classList.contains("aberta")) ir(E.tela);
+  if (s === "pago") { garantirCarrinho(); return confirmar(); }
+  if (s === "vencido") { garantirCarrinho(); clearInterval(pixTimer); clearTimeout(pixAuto); return ir("vencido"); }
+  if (s === "devolucao") { clearTimeout(pixAuto); return ir("devolucao"); }
+  if (s === "acabou") { garantirCarrinho(); E.carrinho = E.carrinho.filter((l) => l.id !== 40); E.avisoAcabou = true; return ir("pedido"); }
+  if (s === "inativo") { if (["descanso", "pronto"].includes(E.tela)) ir("cardapio"); return abrirInativo(); }
+  if (s === "semrede") return ir("semrede");
+}
+
+/* ===== Painel ===== */
+$("#lista").innerHTML = TELAS.map((t, i) => `<li><button data-t="${t[0]}"><span>${i + 1}</span>${t[1]}</button></li>`).join("");
+$("#op-conta").addEventListener("change", (e) => { E.conta = e.target.checked; if (!E.conta && E.nome === "Ana") E.nome = ""; ir(E.tela === "descanso" ? "inicio" : E.tela); });
+$("#op-cartao").addEventListener("change", (e) => { E.cartao = e.target.checked; ir(E.tela); });
+$("#op-letra").addEventListener("change", (e) => $("#totem").classList.toggle("letra-maior", e.target.checked));
+$("#op-alcance").addEventListener("change", (e) => $("#totem").classList.toggle("alcance", e.target.checked));
+$("#op-inatividade").addEventListener("change", tocar);
+const estiloDaLogo = () => { $("#t-descanso").dataset.logo = ($('input[name="logo"]:checked') || {}).value || "arco"; };
+$$('input[name="logo"]').forEach((r) => r.addEventListener("change", () => { estiloDaLogo(); fecharPainelCelular(); ir("descanso"); }));
+estiloDaLogo();
+$("#qr-app").innerHTML = qr(25, 311);
+
+/* Encaixa a moldura de 1080 x 1920 no espaço disponível */
+function ajustar() {
+  const p = $("#palco"), m = $("#moldura"), c = $("#celular");
+  const w = p.clientWidth - 40, h = p.clientHeight - 40;
+  const esc = Math.min(w / 1080, h / 1920, 1);
+  m.style.transform = `scale(${esc})`; m.style.margin = `${(1920 * esc - 1920) / 2}px ${(1080 * esc - 1080) / 2}px`;
+  const ec = Math.min(w / 430, h / 880, 1); c.style.transform = `scale(${ec})`; c.style.margin = `${(880 * ec - 880) / 2}px ${(430 * ec - 430) / 2}px`;
+}
+addEventListener("resize", ajustar);
+const inicial = new URLSearchParams(location.search).get("tela");
+ajustar(); ir(inicial && TELAS.some((t) => t[0] === inicial) ? inicial : "descanso");
+if (inicial && ["pedido", "nome", "pagamento", "pix", "cartao", "pronto"].includes(inicial)) { garantirCarrinho(); ir(inicial); }
+</script>
+</body>
+</html>
