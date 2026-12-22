@@ -150,6 +150,14 @@ describe("agendar a troca das regras", () => {
     expect(await msg({ descontoPb: 900, valeAPartirDe: await daquiA(91 * 24 * 60) })).toMatch(/no máximo 90 dias/);
     expect(await msg({ descontoPb: 900, valeAPartirDe: "2026-02-30T10:00" })).toMatch(/inválidos/);
     expect(await msg({ campanhasPorSemana: 2, valeAPartirDe: await daquiA(60) })).toMatch(/Só dá para agendar/);
+    // Agendar junto com o limite de campanhas: recusado, e nada muda (nem o limite, nem a auditoria, nem uma versão nova).
+    const limite = (await verClube(db, socio)).regras.campanhasPorSemana;
+    const versoes = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM clube_regras_versao`.execute(db)).rows[0]!.n;
+    const auditoria = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE alvo_tipo = 'clube_regras'`.execute(db)).rows[0]!.n;
+    expect(await msg({ descontoPb: 900, campanhasPorSemana: limite === 7 ? 6 : limite + 1, valeAPartirDe: await daquiA(60) })).toMatch(/O limite de campanhas não se agenda/);
+    expect((await verClube(db, socio)).regras.campanhasPorSemana).toBe(limite);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM clube_regras_versao`.execute(db)).rows[0]!.n).toBe(versoes);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE alvo_tipo = 'clube_regras'`.execute(db)).rows[0]!.n).toBe(auditoria);
     expect((await verClube(db, socio)).agendada).toBeNull();
   });
 

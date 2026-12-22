@@ -474,6 +474,10 @@ export async function salvarRegrasDoClube(db: Banco, ator: Ator | null, dados: u
   const quando = validar(z.object({ valeAPartirDe }), { valeAPartirDe: (dados as { valeAPartirDe?: unknown } | null)?.valeAPartirDe }).valeAPartirDe ?? null;
   const mexeNaVersao = CAMPOS_DA_VERSAO.some((c) => d[c] !== undefined);
   if (quando && !mexeNaVersao) throw new ErroDeRegra("dados_invalidos", "Só dá para agendar uma troca do desconto, dos pontos ou do horário.");
+  // O limite de campanhas não é versão (vale na hora); numa troca agendada ele seria desfeito junto com a linha das regras
+  // e a auditoria diria que mudou (revisão do PR 371). Agendada, só os campos da versão; o limite se salva à parte.
+  if (quando && d.campanhasPorSemana !== undefined)
+    throw new ErroDeRegra("dados_invalidos", "O limite de campanhas não se agenda: salve o limite à parte e agende só a troca do desconto, dos pontos ou do horário.");
   if (d.horarios) {
     const dias = new Set(d.horarios.map((h) => h.dia));
     if (dias.size !== 7) throw new ErroDeRegra("dados_invalidos", "Mande cada dia da semana uma vez.");

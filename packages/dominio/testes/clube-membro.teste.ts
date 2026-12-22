@@ -636,19 +636,27 @@ describe("o banco confere o desconto do Clube (uma loja comprometida)", () => {
 
   it("revisão do PR 371, item 2: o horário vale no fuso da LOJA (uma janela curta em volta da hora local de agora, fora dela em UTC)", async () => {
     const m = await membro();
-    const agora = (await sql<{ dia: number; min: number; fuso: string }>`SELECT extract(isodow FROM now() AT TIME ZONE u.fuso_horario)::int AS dia,
-      (extract(hour FROM now() AT TIME ZONE u.fuso_horario) * 60 + extract(minute FROM now() AT TIME ZONE u.fuso_horario))::int AS min, u.fuso_horario AS fuso
-      FROM site_unidade u`.execute(db)).rows[0]!;
-    // A loja fica a 3 horas de UTC: uma janela de 6 minutos em volta da hora local nunca contém a hora UTC.
-    expect(agora.fuso).toBe("America/Sao_Paulo");
+    const unidade = (await sql<{ fuso: string }>`SELECT fuso_horario AS fuso FROM site_unidade`.execute(db)).rows[0]!.fuso;
+    expect(unidade).toBe("America/Sao_Paulo");
+    const relogio = async (fuso: string) =>
+      (await sql<{ dia: number; min: number }>`SELECT extract(isodow FROM now() AT TIME ZONE ${fuso})::int AS dia,
+        (extract(hour FROM now() AT TIME ZONE ${fuso}) * 60 + extract(minute FROM now() AT TIME ZONE ${fuso}))::int AS min`.execute(db)).rows[0]!;
+    // Perto da meia-noite em São Paulo (a janela não caberia no dia), o pedido sai de uma loja no fuso de Manaus (uma hora
+    // antes; numa transação desfeita): o teste sempre confere. Os dois fusos ficam a 3 ou 4 horas de UTC, então uma janela de
+    // 6 minutos em volta da hora local nunca contém a hora UTC.
+    const perto = (await relogio(unidade)).min >= 23 * 60 + 50 || (await relogio(unidade)).min < 10;
+    const fuso = perto ? "America/Manaus" : unidade;
+    const agora = await relogio(fuso);
     const hhmm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
-    const inicio = Math.max(0, agora.min - 2);
-    const fim = Math.min(23 * 60 + 59, agora.min + 4);
-    if (agora.min >= fim) return; // 23:59 em ponto: a janela não cabe no dia (o caso de fronteira está no teste da função)
-    const horarios = TODO_DIA.map((h) => (h.dia === agora.dia ? { dia: h.dia, modo: "janela", inicio: hhmm(inicio), fim: hhmm(fim) } : { dia: h.dia, modo: "sem_desconto", inicio: null, fim: null }));
+    const horarios = TODO_DIA.map((h) =>
+      h.dia === agora.dia ? { dia: h.dia, modo: "janela", inicio: hhmm(agora.min - 2), fim: hhmm(agora.min + 4) } : { dia: h.dia, modo: "sem_desconto", inicio: null, fim: null },
+    );
+    const noFuso = async (trx: Banco) => {
+      if (perto) await sql`UPDATE unidade SET fuso_horario = ${fuso} WHERE id = (SELECT id FROM site_unidade)`.execute(trx);
+    };
     try {
       await salvarRegrasDoClube(db, socio, { ...REGRAS_DO_CLUBE, horarios });
-      expect(await recusa(forjar(m.contaId, { desconto: 100, versao: await vigente() }))).toBe("desfaz");
+      expect(await recusa(forjar(m.contaId, { desconto: 100, versao: await vigente(), antes: noFuso }, db))).toBe("desfaz");
     } finally {
       await salvarRegrasDoClube(db, socio, REGRAS_DO_CLUBE);
     }
@@ -938,8 +946,9 @@ describe("revisão do PR 365", () => {
     expect((await revisar(m, itens)).totalCentavos).toBe(1900);
     const b = corpo(itens, 1900);
     const item = (await sql<{ id: number }>`SELECT id FROM estoque_item WHERE ingrediente_id = ${carne}`.execute(db)).rows[0]!.id;
-    // A troca (10%) começa a valer daqui a 1,5 s; o "Pagar" revisa já (com a versão de agora, 5%) e para na reserva.
-    const nova = await versaoDoClubeDaquiA(db, 1.5, { descontoPb: 1000, horarios: TODO_DIA });
+    // O "Pagar" revisa com a versão de agora (5%) e para na reserva; ENQUANTO ele espera, uma troca (10%) passa a valer
+    // (gravada com a hora de agora, como uma troca agendada cuja hora chegou; sem depender de relógio).
+    let nova = 0;
     let soltar!: () => void;
     const segurando = new Promise<void>((ok) => (soltar = ok));
     let travou!: () => void;
@@ -961,8 +970,7 @@ describe("revisão do PR 365", () => {
         if (!esperou) await new Promise((ok) => setTimeout(ok, 25));
       }
       expect(esperou, "o Pagar precisa estar parado na reserva antes de a troca valer").toBe(true);
-      // Espera a troca valer e solta o "Pagar".
-      for (let i = 0; i < 100 && (await vigente()) !== nova; i++) await new Promise((ok) => setTimeout(ok, 50));
+      nova = await versaoDoClubeDaquiA(db, 0, { descontoPb: 1000, horarios: TODO_DIA });
       expect(await vigente()).toBe(nova);
       soltar();
       await trava;
