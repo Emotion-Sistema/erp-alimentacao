@@ -103,30 +103,11 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
 .descanso-topo { position: absolute; top: 0; left: 0; right: 0; display: flex; justify-content: center; z-index: 1; }
 .logo-caixa { position: relative; display: flex; justify-content: center; }
 .logo-caixa img { height: 210px; position: relative; }
-.logo-caixa .logo-clara { display: none; }
-/* E. Adesivo (22/12/2026, depois de "arco muito grande"): a própria logo vira um adesivo recortado. Contorno creme justo
-   no formato dela e uma sombra curta, sem nenhuma forma em volta. Tudo parado. */
-#t-descanso[data-logo="adesivo"] .logo-caixa { margin-top: 64px; }
-#t-descanso[data-logo="adesivo"] .logo-caixa img { filter: drop-shadow(0 0 1.5px #FDF8F0) drop-shadow(0 0 1.5px #FDF8F0) drop-shadow(0 0 2px #FDF8F0) drop-shadow(0 0 2px #FDF8F0) drop-shadow(0 0 3px #FDF8F0) drop-shadow(0 0 3px #FDF8F0) drop-shadow(0 0 4px #FDF8F0) drop-shadow(0 8px 14px rgba(53,30,23,.4)); }
-/* F. Selo de café: carimbo redondo no café da marca, com aro dourado, justo na logo (versão clara da logo). */
-#t-descanso[data-logo="selo"] .logo-caixa { margin-top: 56px; width: 360px; height: 360px; border-radius: 50%; align-items: center; background: #351E17; box-shadow: inset 0 0 0 10px #351E17, inset 0 0 0 13px #F6DD8C, 0 10px 26px rgba(18,13,11,.4); }
-#t-descanso[data-logo="selo"] .logo-caixa img { height: 196px; }
-#t-descanso[data-logo="selo"] .logo-caixa .logo-escura { display: none; }
-#t-descanso[data-logo="selo"] .logo-caixa .logo-clara { display: block; }
-/* B. Arco (em teste, pedido do responsável em 22/12/2026): painel creme que desce do topo com a base arredondada. */
-/* Versão "mais clean, menos brusca" (22/12/2026): o arco não tem borda recortada nem sombra; o creme desce do topo e
-   se desfaz aos poucos na foto, em forma de arco. */
-#t-descanso[data-logo="arco"] .logo-caixa { padding: 84px 0 0; }
-#t-descanso[data-logo="arco"] .logo-caixa::before { content: ""; position: absolute; left: 50%; top: 0; width: 820px; height: 440px; transform: translateX(-50%); background: radial-gradient(ellipse 50% 100% at 50% 0%, var(--fundo) 0%, var(--fundo) 66%, rgba(253,248,240,.85) 76%, rgba(253,248,240,.4) 88%, rgba(253,248,240,0) 100%); }
-/* C. Placa pendurada */
-#t-descanso[data-logo="placa"] .logo-caixa { margin-top: 150px; background: var(--fundo); padding: 34px 54px 30px; border-radius: 36px; box-shadow: 0 18px 44px rgba(18,13,11,.45); }
-#t-descanso[data-logo="placa"] .logo-caixa::before, #t-descanso[data-logo="placa"] .logo-caixa::after { content: ""; position: absolute; top: -150px; height: 150px; width: 5px; border-radius: 4px; background: linear-gradient(var(--ouro), var(--fundo)); }
-#t-descanso[data-logo="placa"] .logo-caixa::before { left: 90px; }
-#t-descanso[data-logo="placa"] .logo-caixa::after { right: 90px; }
-/* D. Degradê do topo (em teste, pedido do responsável em 22/12/2026): o creme desce do alto em toda a largura e se
-   desfaz logo abaixo da logo. */
-#t-descanso[data-logo="degrade"] .descanso-topo::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 520px; background: linear-gradient(180deg, var(--fundo) 0%, rgba(253,248,240,.97) 52%, rgba(253,248,240,.75) 70%, rgba(253,248,240,0) 100%); }
-#t-descanso[data-logo="degrade"] .logo-caixa img { margin-top: 84px; }
+/* Logo do descanso: ADESIVO (escolhido pelo responsável em 22/12/2026, depois de testar bandeirola, arco, placa,
+   degradê e selo). A própria logo vira um adesivo recortado: contorno creme justo no formato dela e uma sombra curta,
+   sem nenhuma forma em volta; mesmo tamanho (210 px). Tudo parado. */
+.logo-caixa { margin-top: 64px; }
+.logo-caixa img { filter: drop-shadow(0 0 1.5px #FDF8F0) drop-shadow(0 0 1.5px #FDF8F0) drop-shadow(0 0 2px #FDF8F0) drop-shadow(0 0 2px #FDF8F0) drop-shadow(0 0 3px #FDF8F0) drop-shadow(0 0 3px #FDF8F0) drop-shadow(0 0 4px #FDF8F0) drop-shadow(0 8px 14px rgba(53,30,23,.4)); }
 .descanso-texto { position: absolute; left: 72px; right: 72px; bottom: 300px; }
 .descanso-texto .sobre { color: var(--ambar); }
 .descanso-texto h2 { font-family: var(--titulo); font-size: 120px; line-height: .98; margin: 0 0 24px; color: #FFFDF9; }
@@ -425,12 +406,6 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
   <label><input type="checkbox" id="op-letra"> Letra maior</label>
   <label><input type="checkbox" id="op-alcance"> Tela mais baixa (cadeirante, criança)</label>
   <label><input type="checkbox" id="op-inatividade"> Inatividade de verdade (90 s)</label>
-  <h2>Logo no descanso</h2>
-  <label><input type="radio" name="logo" value="adesivo" checked> E. Adesivo (novo)</label>
-  <label><input type="radio" name="logo" value="selo"> F. Selo de café (novo)</label>
-  <label><input type="radio" name="logo" value="arco"> B. Arco suave</label>
-  <label><input type="radio" name="logo" value="placa"> C. Placa pendurada</label>
-  <label><input type="radio" name="logo" value="degrade"> D. Degradê do topo</label>
   <h2>Simular</h2>
   <div class="simular">
     <button data-sim="pago">Pagamento aprovado</button>
@@ -451,7 +426,7 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
       <section class="tela" id="t-descanso" aria-label="Tela de descanso">
         <div class="slides" id="slides"></div>
         <div class="descanso-veu"></div>
-        <div class="descanso-topo"><div class="logo-caixa"><img class="logo-escura" src="__MARCA_logo-completa__" alt="E-MOTION Coffee, Grill, Express"><img class="logo-clara" src="__MARCA_logo-completa-fundo-escuro__" alt="E-MOTION Coffee, Grill, Express"></div></div>
+        <div class="descanso-topo"><div class="logo-caixa"><img src="__MARCA_logo-completa__" alt="E-MOTION Coffee, Grill, Express"></div></div>
         <div class="descanso-prato" id="descanso-prato"></div>
         <div class="descanso-texto">
           <p class="sobre">Autoatendimento</p>
@@ -1129,9 +1104,6 @@ $("#op-cartao").addEventListener("change", (e) => { E.cartao = e.target.checked;
 $("#op-letra").addEventListener("change", (e) => $("#totem").classList.toggle("letra-maior", e.target.checked));
 $("#op-alcance").addEventListener("change", (e) => $("#totem").classList.toggle("alcance", e.target.checked));
 $("#op-inatividade").addEventListener("change", tocar);
-const estiloDaLogo = () => { $("#t-descanso").dataset.logo = ($('input[name="logo"]:checked') || {}).value || "adesivo"; };
-$$('input[name="logo"]').forEach((r) => r.addEventListener("change", () => { estiloDaLogo(); fecharPainelCelular(); ir("descanso"); }));
-estiloDaLogo();
 $("#qr-app").innerHTML = qr(25, 311);
 
 /* Encaixa a moldura de 1080 x 1920 no espaço disponível */
