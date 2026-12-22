@@ -28,6 +28,12 @@ export type PainelDoClube = {
   categorias: { id: number; nome: string; ativo: boolean }[];
   produtos: { id: number; nome: string; ativo: boolean }[];
   unidades: { id: number; nome: string }[];
+  /** A versão das regras que vale agora (decisão 0072). */
+  versao?: { numero: number; valeDesde: string } | null;
+  /** A troca agendada que ainda não vale (decisão 0072, parte 2). */
+  agendada?: { versaoId: number; numero: number; valeDesde: string; regras: Pick<RegrasDoClube, "ligado" | "descontoPb" | "todasAsCategorias" | "categorias" | "tetoDescontoCentavos" | "pontosPorReal" | "horarios"> } | null;
+  /** Quantos membros o Clube tem (só o número). */
+  membros?: number;
 };
 
 /** Um dia do horário do desconto como a tela edita (horas em texto). */

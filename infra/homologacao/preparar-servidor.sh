@@ -72,6 +72,7 @@ ERP_SENHA_LOJA=$(openssl rand -hex 24)
 ERP_CHAVE_SEGREDOS=$(openssl rand -base64 32)
 ERP_PIX_SIMULADOR_SEGREDO=$(openssl rand -hex 32)
 ERP_PIX_SIMULADOR_CODIGO=$(openssl rand -hex 8)
+ERP_CHAVE_CLUBE=$(openssl rand -base64 32)
 FIM
   umask 022
 fi
@@ -84,6 +85,8 @@ grep -q '^ERP_SENHA_LOJA=' "$RAIZ/segredos/erp.env" || echo "ERP_SENHA_LOJA=$(op
 # Simulador do Pix da loja online (E27): o mesmo, para servidor mais antigo.
 grep -q '^ERP_PIX_SIMULADOR_SEGREDO=' "$RAIZ/segredos/erp.env" || echo "ERP_PIX_SIMULADOR_SEGREDO=$(openssl rand -hex 32)" >> "$RAIZ/segredos/erp.env"
 grep -q '^ERP_PIX_SIMULADOR_CODIGO=' "$RAIZ/segredos/erp.env" || echo "ERP_PIX_SIMULADOR_CODIGO=$(openssl rand -hex 8)" >> "$RAIZ/segredos/erp.env"
+# Chave própria do Clube E-MOTION (decisão 0072): o mesmo, para servidor mais antigo.
+grep -q '^ERP_CHAVE_CLUBE=' "$RAIZ/segredos/erp.env" || echo "ERP_CHAVE_CLUBE=$(openssl rand -base64 32)" >> "$RAIZ/segredos/erp.env"
 chmod 600 "$RAIZ/segredos/erp.env"
 dominio="$(grep '^ERP_DOMINIO=' "$RAIZ/segredos/erp.env" | cut -d= -f2)"
 

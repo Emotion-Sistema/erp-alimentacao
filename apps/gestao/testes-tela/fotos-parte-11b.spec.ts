@@ -7,7 +7,7 @@ import { consultar, entrar, sql } from "./ajudas";
  * Fotos de antes e depois da parte 11b do layout novo (decisão 0042): Alterações de pedidos, Auditoria, Clube (as abas Desconto,
  * Pontos e prêmios, Campanhas), Comunicados, Empresas e Minha conta. Só roda quando pedido:
  *   FOTOS_LAYOUT=<pasta> pnpm teste:tela fotos-parte-11b.spec.ts
- * Computador (1440), tablet (1280) e celular (390), no claro e no escuro, com o gerente. As mesmas fotos nas duas versões: a
+ * Computador (1440), tablet (1280) e celular (390), no claro e no escuro, com o sócio gerente. As mesmas fotos nas duas versões: a
  * tela e, quando dá, um item aberto (antes, a janela ou o detalhe da tela; agora, a gaveta). As telas Contas, Pacote contábil
  * e Compras de materiais continuam "em construção" (sem dado nem rota): não mudaram e não entram nas fotos.
  */
@@ -49,7 +49,8 @@ test("parte 11b: as telas e um item aberto", async ({ page }) => {
     sql(`SELECT registrar_orcamento(gen_random_uuid(), 'coffee_break', 'Completo', current_date + 12, '09:00', 25, 'na_empresa',
       'Sem lactose para 2 pessoas.', '${EMPRESA}', '11222333000181', 'Pessoa de Teste', 'teste@exemplo.com.br', '32988880000',
       (SELECT texto FROM empresa_consentimento ORDER BY id DESC LIMIT 1), 2)`);
-  await entrar(page, "gerente");
+  // O sócio gerente: desde a parte 2 da decisão 0072, só os sócios (e o programador) mudam o Clube (o prêmio e a gaveta).
+  await entrar(page, "gerente.geral", true);
   await page.request.post("/api/comunicados", { data: { texto: RECADO, cargos: ["caixa", "atendente"], prioridade: "urgente" } });
   await page.request.post("/api/clube/premios", { data: { nome: PREMIO, pontos: 120, descricao: "Um café expresso por conta da casa.", produtoId: null } });
   for (const tema of ["claro", "escuro"] as const) {

@@ -36,6 +36,9 @@ export ERP_PIX_PROVEDOR="${ERP_PIX_PROVEDOR:-simulador}"
 export ERP_CARTAO_PROVEDOR="${ERP_CARTAO_PROVEDOR:-simulador}"
 # Emissor fiscal de simulação (E20 parte 1, decisão 0048): só aqui, nos testes e na homologação; nunca em produção.
 export ERP_FISCAL_PROVEDOR="${ERP_FISCAL_PROVEDOR:-simulador}"
+# Busca do CEP do Clube (decisão 0072): o simulador, sem sair da máquina (nunca em produção). A chave do Clube, no
+# desenvolvimento, é a de mentira do código (ERP_CHAVE_CLUBE vazia).
+export ERP_CEP_PROVEDOR="${ERP_CEP_PROVEDOR:-simulador}"
 
 echo
 echo "Gestão: http://localhost:3000   Loja: http://localhost:3001   Site: http://localhost:3002"

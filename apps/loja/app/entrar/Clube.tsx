@@ -1,0 +1,336 @@
+"use client";
+
+/**
+ * O Clube E-MOTION na conta da loja (decisão 0072; RC-21 §5a). Entrar é opcional e nunca obrigatório para pedir.
+ * - Entrar: CPF, nascimento (18 anos ou mais), CEP com "Buscar endereço" (o servidor pergunta só o CEP ao serviço
+ *   público; sem resposta, a pessoa digita), endereço, alergias (opcional, com o aceite próprio e destacado: é informação
+ *   de saúde), ofertas por notificação (opcional) e o aceite do Clube, com o link da política de privacidade.
+ * - Membro: o CPF só mascarado, o nascimento, o endereço (corrigir), as alergias (mudar ou tirar), as ofertas (ligar ou
+ *   desligar em um toque) e sair do Clube (apaga o cadastro do Clube).
+ * Toda regra é do servidor; a tela só mostra.
+ */
+import { useState, type FormEvent } from "react";
+import { ENDERECO_DA_PRIVACIDADE } from "@erp/dominio/cliente-conta";
+import {
+  cepNaTela,
+  TEXTO_DO_ACEITE_DAS_ALERGIAS,
+  TEXTO_DO_ACEITE_DAS_OFERTAS,
+  TEXTO_DO_ACEITE_DO_CLUBE,
+  TEXTOS_PROVISORIOS,
+  UFS,
+  VERSAO_DO_ACEITE_DAS_ALERGIAS,
+  VERSAO_DO_ACEITE_DAS_OFERTAS,
+  VERSAO_DO_ACEITE_DO_CLUBE,
+  type AlergiasDoMembro,
+  type ClubeDaConta,
+  type EnderecoDoMembro,
+} from "@erp/dominio/clube-membro";
+import { chamar } from "./chamar";
+import type { Agir } from "./Conta";
+
+type Endereco = { rua: string; numero: string; complemento: string; bairro: string; cidade: string; uf: string };
+const VAZIO: Endereco = { rua: "", numero: "", complemento: "", bairro: "", cidade: "", uf: "MG" };
+const doMembro = (e: EnderecoDoMembro): Endereco => ({ ...e, complemento: e.complemento ?? "" });
+const paraEnviar = (e: Endereco) => ({ rua: e.rua, numero: e.numero, ...(e.complemento.trim() ? { complemento: e.complemento } : {}), bairro: e.bairro, cidade: e.cidade, uf: e.uf });
+const dataNaTela = (iso: string) => iso.split("-").reverse().join("/");
+
+export function ClubeNaConta({ clube, ocupado, agir }: { clube: ClubeDaConta; ocupado: boolean; agir: Agir }) {
+  return (
+    <section className="lo-cartao" aria-labelledby="lo-clube-titulo" data-testid="conta-clube">
+      <h2 id="lo-clube-titulo">Clube E-MOTION</h2>
+      {clube.membro ? (
+        <Membro clube={clube} membro={clube.membro} ocupado={ocupado} agir={agir} />
+      ) : clube.aberto ? (
+        <EntrarNoClube clube={clube} ocupado={ocupado} agir={agir} />
+      ) : (
+        <p className="lo-suave" data-testid="clube-fechado">
+          O Clube E-MOTION ainda não começou. Quando começar, você entra por aqui.
+        </p>
+      )}
+    </section>
+  );
+}
+
+/** CEP e endereço, com a busca pelo CEP (o servidor responde; sem resposta, a pessoa digita). */
+function CamposDoEndereco({ cep, setCep, end, setEnd, buscaDeCep, ocupado }: { cep: string; setCep: (v: string) => void; end: Endereco; setEnd: (e: Endereco) => void; buscaDeCep: boolean; ocupado: boolean }) {
+  const [buscando, setBuscando] = useState(false);
+  const [aviso, setAviso] = useState("");
+  async function buscar() {
+    setBuscando(true);
+    setAviso("");
+    const r = await chamar<{ rua: string; bairro: string; cidade: string; uf: string }>("/api/loja/conta/cep", { cep });
+    setBuscando(false);
+    if (r.ok && r.dados) setEnd({ ...end, rua: r.dados.rua || end.rua, bairro: r.dados.bairro || end.bairro, cidade: r.dados.cidade, uf: r.dados.uf });
+    else setAviso(r.mensagem);
+  }
+  const campo = (rotulo: string, k: keyof Endereco, extra: { maxLength: number; autoComplete?: string; obrigatorio?: boolean }) => (
+    <label className="lo-campo">
+      {rotulo}
+      <input className="lo-entrada" maxLength={extra.maxLength} autoComplete={extra.autoComplete} required={extra.obrigatorio !== false} value={end[k]} onChange={(e) => setEnd({ ...end, [k]: e.target.value })} />
+    </label>
+  );
+  return (
+    <fieldset className="lo-grupo">
+      <legend>Endereço</legend>
+      <div className="lo-clube-cep">
+        <label className="lo-campo">
+          CEP
+          <input className="lo-entrada" inputMode="numeric" autoComplete="postal-code" maxLength={9} required value={cep} onChange={(e) => setCep(e.target.value)} />
+        </label>
+        {buscaDeCep && (
+          <button type="button" className="lo-botao lo-botao--secundario" disabled={ocupado || buscando || cep.replace(/\D/g, "").length !== 8} onClick={() => void buscar()}>
+            {buscando ? "Buscando…" : "Buscar endereço"}
+          </button>
+        )}
+      </div>
+      {aviso && (
+        <p className="lo-aviso" role="status" data-testid="aviso-do-cep">
+          {aviso}
+        </p>
+      )}
+      {campo("Rua", "rua", { maxLength: 120, autoComplete: "address-line1" })}
+      {campo("Número", "numero", { maxLength: 10 })}
+      {campo("Complemento (opcional)", "complemento", { maxLength: 60, autoComplete: "address-line2", obrigatorio: false })}
+      {campo("Bairro", "bairro", { maxLength: 80 })}
+      {campo("Cidade", "cidade", { maxLength: 80, autoComplete: "address-level2" })}
+      <label className="lo-campo">
+        Estado (UF)
+        <select className="lo-entrada" value={end.uf} onChange={(e) => setEnd({ ...end, uf: e.target.value })}>
+          {UFS.map((u) => (
+            <option key={u} value={u}>
+              {u}
+            </option>
+          ))}
+        </select>
+      </label>
+    </fieldset>
+  );
+}
+
+/** As alergias (dado sensível): a lista da casa e "outra"; com alguma marcada, o aceite próprio aparece destacado. */
+function CamposDasAlergias({ clube, marcadas, setMarcadas, outra, setOutra, aceite, setAceite }: {
+  clube: ClubeDaConta;
+  marcadas: string[];
+  setMarcadas: (v: string[]) => void;
+  outra: boolean;
+  setOutra: (v: boolean) => void;
+  aceite: boolean;
+  setAceite: (v: boolean) => void;
+}) {
+  const alguma = marcadas.length > 0 || outra;
+  return (
+    <fieldset className="lo-grupo" data-testid="alergias">
+      <legend>Alergias (opcional)</legend>
+      <p className="lo-suave">Marque o que você evita. Serve só para avisar você no cardápio e a equipe no preparo do seu pedido.</p>
+      <div className="lo-clube-alergias">
+        {clube.alergenicosDaCasa.map((a) => (
+          <label key={a.codigo} className="lo-opcao">
+            <input type="checkbox" checked={marcadas.includes(a.codigo)} onChange={(e) => setMarcadas(e.target.checked ? [...marcadas, a.codigo] : marcadas.filter((c) => c !== a.codigo))} />
+            {a.nome}
+          </label>
+        ))}
+        <label className="lo-opcao">
+          <input type="checkbox" checked={outra} onChange={(e) => setOutra(e.target.checked)} />
+          Outra alergia
+        </label>
+      </div>
+      {alguma && (
+        <div className="lo-clube-sensivel">
+          <label className="lo-opcao lo-opcao--texto">
+            <input type="checkbox" checked={aceite} onChange={(e) => setAceite(e.target.checked)} data-testid="aceite-alergias" />
+            {TEXTO_DO_ACEITE_DAS_ALERGIAS}
+          </label>
+          <p className="lo-suave">{TEXTOS_PROVISORIOS}</p>
+        </div>
+      )}
+    </fieldset>
+  );
+}
+
+function EntrarNoClube({ clube, ocupado, agir }: { clube: ClubeDaConta; ocupado: boolean; agir: Agir }) {
+  const [cpf, setCpf] = useState("");
+  const [nascimento, setNascimento] = useState("");
+  const [cep, setCep] = useState("");
+  const [end, setEnd] = useState<Endereco>(VAZIO);
+  const [marcadas, setMarcadas] = useState<string[]>([]);
+  const [outra, setOutra] = useState(false);
+  const [aceiteAlergias, setAceiteAlergias] = useState(false);
+  const [ofertas, setOfertas] = useState(false);
+  const [aceite, setAceite] = useState(false);
+  const alergias: AlergiasDoMembro | null = marcadas.length || outra ? { alergenicos: marcadas, outra } : null;
+
+  function enviar(e: FormEvent) {
+    e.preventDefault();
+    void agir(
+      "clube-entrar",
+      {
+        cpf,
+        nascimento,
+        cep,
+        endereco: paraEnviar(end),
+        ...(alergias ? { alergias } : {}),
+        aceites: {
+          clube: VERSAO_DO_ACEITE_DO_CLUBE,
+          ...(alergias && aceiteAlergias ? { alergias: VERSAO_DO_ACEITE_DAS_ALERGIAS } : {}),
+          ...(ofertas ? { ofertas: VERSAO_DO_ACEITE_DAS_OFERTAS } : {}),
+        },
+      },
+      "Pronto: você está no Clube E-MOTION.",
+    );
+  }
+
+  return (
+    <form className="lo-form" onSubmit={enviar} data-testid="entrar-no-clube">
+      <p>
+        {clube.desconto ? (
+          <>
+            Membro do Clube tem <strong data-testid="desconto-do-clube">{clube.desconto}</strong> nos pedidos feitos aqui, logado.
+          </>
+        ) : (
+          "Membro do Clube junta benefícios nos pedidos feitos aqui, logado."
+        )}{" "}
+        É opcional: sem o Clube você pede normalmente.
+      </p>
+      <label className="lo-campo">
+        CPF
+        <input className="lo-entrada" inputMode="numeric" autoComplete="off" maxLength={14} required value={cpf} onChange={(e) => setCpf(e.target.value)} />
+      </label>
+      <label className="lo-campo">
+        Data de nascimento
+        <input className="lo-entrada" type="date" required value={nascimento} onChange={(e) => setNascimento(e.target.value)} />
+      </label>
+      <p className="lo-suave">O Clube é para quem tem 18 anos ou mais.</p>
+      <CamposDoEndereco cep={cep} setCep={setCep} end={end} setEnd={setEnd} buscaDeCep={clube.buscaDeCep} ocupado={ocupado} />
+      <CamposDasAlergias clube={clube} marcadas={marcadas} setMarcadas={setMarcadas} outra={outra} setOutra={setOutra} aceite={aceiteAlergias} setAceite={setAceiteAlergias} />
+      <label className="lo-opcao lo-opcao--texto">
+        <input type="checkbox" checked={ofertas} onChange={(e) => setOfertas(e.target.checked)} data-testid="aceite-ofertas" />
+        {TEXTO_DO_ACEITE_DAS_OFERTAS} (opcional)
+      </label>
+      <label className="lo-opcao lo-opcao--texto">
+        <input type="checkbox" checked={aceite} onChange={(e) => setAceite(e.target.checked)} data-testid="aceite-clube" />
+        {TEXTO_DO_ACEITE_DO_CLUBE}
+      </label>
+      <p className="lo-suave">
+        {TEXTOS_PROVISORIOS}{" "}
+        <a href={ENDERECO_DA_PRIVACIDADE} target="_blank" rel="noopener noreferrer">
+          Política de privacidade
+        </a>
+      </p>
+      <button type="submit" className="lo-botao" disabled={ocupado || !aceite || (!!alergias && !aceiteAlergias)}>
+        Entrar no Clube
+      </button>
+    </form>
+  );
+}
+
+function Membro({ clube, membro, ocupado, agir }: { clube: ClubeDaConta; membro: NonNullable<ClubeDaConta["membro"]>; ocupado: boolean; agir: Agir }) {
+  const [cep, setCep] = useState(cepNaTela(membro.cep));
+  const [end, setEnd] = useState<Endereco>(doMembro(membro.endereco));
+  const [marcadas, setMarcadas] = useState<string[]>(membro.alergias?.alergenicos ?? []);
+  const [outra, setOutra] = useState(membro.alergias?.outra ?? false);
+  const [aceiteAlergias, setAceiteAlergias] = useState(false);
+  const [sair, setSair] = useState(false);
+  const nomes = new Map(clube.alergenicosDaCasa.map((a) => [a.codigo, a.nome]));
+  const alergiasNaTela = membro.alergias ? [...membro.alergias.alergenicos.map((c) => nomes.get(c) ?? c), ...(membro.alergias.outra ? ["outra alergia"] : [])] : [];
+
+  return (
+    <div className="lo-form" data-testid="membro-do-clube">
+      <p>
+        Você está no Clube desde {dataNaTela(membro.entrouEm.slice(0, 10))}.{" "}
+        {clube.aberto && clube.desconto ? (
+          <>
+            Desconto de <strong data-testid="desconto-do-clube">{clube.desconto}</strong>: aparece no resumo do pedido.
+          </>
+        ) : (
+          "O Clube está pausado agora: o desconto volta quando a loja ligar de novo."
+        )}
+      </p>
+      <dl className="lo-clube-dados">
+        <dt>CPF</dt>
+        <dd data-testid="cpf-do-membro">{membro.cpf}</dd>
+        <dt>Nascimento</dt>
+        <dd>{dataNaTela(membro.nascimento)}</dd>
+        <dt>Endereço</dt>
+        <dd data-testid="endereco-do-membro">
+          {membro.endereco.rua}, {membro.endereco.numero}
+          {membro.endereco.complemento ? `, ${membro.endereco.complemento}` : ""} · {membro.endereco.bairro} · {membro.endereco.cidade}/{membro.endereco.uf} · CEP {cepNaTela(membro.cep)}
+        </dd>
+        <dt>Alergias</dt>
+        <dd data-testid="alergias-do-membro">{alergiasNaTela.length ? alergiasNaTela.join(", ") : "Nenhuma guardada"}</dd>
+        <dt>Ofertas por notificação</dt>
+        <dd data-testid="ofertas-do-membro">{membro.ofertas ? "Ligadas" : "Desligadas"}</dd>
+      </dl>
+      <p className="lo-suave">Para corrigir o CPF ou a data de nascimento, saia do Clube e entre de novo.</p>
+
+      <details className="lo-clube-detalhe">
+        <summary>Corrigir o endereço</summary>
+        <form
+          className="lo-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void agir("clube-endereco", { cep, endereco: paraEnviar(end) }, "Endereço do Clube salvo.");
+          }}
+        >
+          <CamposDoEndereco cep={cep} setCep={setCep} end={end} setEnd={setEnd} buscaDeCep={clube.buscaDeCep} ocupado={ocupado} />
+          <button type="submit" className="lo-botao lo-botao--secundario" disabled={ocupado}>
+            Salvar o endereço
+          </button>
+        </form>
+      </details>
+
+      <details className="lo-clube-detalhe">
+        <summary>{membro.alergias ? "Mudar as alergias" : "Guardar alergias"}</summary>
+        <form
+          className="lo-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void agir("clube-alergias", { alergias: { alergenicos: marcadas, outra }, versao: VERSAO_DO_ACEITE_DAS_ALERGIAS }, "Alergias salvas.").then((r) => r.ok && setAceiteAlergias(false));
+          }}
+        >
+          <CamposDasAlergias clube={clube} marcadas={marcadas} setMarcadas={setMarcadas} outra={outra} setOutra={setOutra} aceite={aceiteAlergias} setAceite={setAceiteAlergias} />
+          <button type="submit" className="lo-botao lo-botao--secundario" disabled={ocupado || !(marcadas.length || outra) || !aceiteAlergias}>
+            Salvar as alergias
+          </button>
+        </form>
+      </details>
+      {membro.alergias && (
+        <button
+          type="button"
+          className="lo-botao lo-botao--secundario"
+          disabled={ocupado}
+          onClick={() =>
+            void agir("clube-alergias", { alergias: null }, "Alergias apagadas.").then((r) => {
+              if (r.ok) {
+                setMarcadas([]);
+                setOutra(false);
+              }
+            })
+          }
+        >
+          Tirar minhas alergias
+        </button>
+      )}
+
+      {membro.ofertas ? (
+        <button type="button" className="lo-botao lo-botao--secundario" disabled={ocupado} onClick={() => void agir("clube-ofertas", { ofertas: false }, "Ofertas desligadas.")}>
+          Desligar as ofertas
+        </button>
+      ) : (
+        <div className="lo-form">
+          <p className="lo-suave">{TEXTO_DO_ACEITE_DAS_OFERTAS}</p>
+          <button type="button" className="lo-botao lo-botao--secundario" disabled={ocupado} onClick={() => void agir("clube-ofertas", { ofertas: true, versao: VERSAO_DO_ACEITE_DAS_OFERTAS }, "Ofertas ligadas.")}>
+            Ligar as ofertas
+          </button>
+        </div>
+      )}
+
+      <label className="lo-opcao lo-opcao--texto">
+        <input type="checkbox" checked={sair} onChange={(e) => setSair(e.target.checked)} data-testid="confirmar-sair-do-clube" />
+        Quero sair do Clube: CPF, nascimento, endereço do Clube e alergias são apagados. A conta continua.
+      </label>
+      <button type="button" className="lo-botao lo-botao--perigo" disabled={ocupado || !sair} onClick={() => void agir("clube-sair", { confirmar: true }, "Você saiu do Clube.")}>
+        Sair do Clube
+      </button>
+    </div>
+  );
+}

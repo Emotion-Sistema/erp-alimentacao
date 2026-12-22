@@ -12,26 +12,34 @@ import { type Banco } from "@erp/banco";
 import { bancoDaLoja } from "./banco";
 import {
   apagarContaDoCliente,
+  buscadorDoAmbiente,
+  buscarCepDaConta,
   chaveDoLimite,
   contaDaSessao,
   desligarContaDoConvenio,
   desligarContaDoFuncionario,
   enviadorDoAmbiente,
   entrarComCodigo,
+  entrarNoClube,
   ErroDeRegra,
   guardarNaContaDoCliente,
   ligarContaAoConvenio,
   ligarContaAoFuncionario,
   linkDoPedidoDaConta,
   limitarRequisicoes,
+  mudarAlergiasDoClube,
   mudarDadosDoCliente,
+  mudarEnderecoDoClube,
+  mudarOfertasDoClube,
   pedirCodigoDeEntrada,
   pedirDeNovoNaConta,
   resumoCurtoDoEmail,
   SESSAO_DIAS,
   sairDaContaDoCliente,
   sairDeTodosOsAparelhos,
+  sairDoClube,
   verContaDoCliente,
+  type BuscadorDeCep,
   type EnviadorDeCodigo,
 } from "@erp/dominio";
 import { conferirOrigem, corpoJson, ipDe, json, respostaDeErro } from "./http";
@@ -43,7 +51,11 @@ const ERRO_INTERNO = "Algo deu errado. Tente de novo daqui a pouco.";
 
 let obterBanco: () => Banco = bancoDaLoja;
 let obterEnviador: () => EnviadorDeCodigo | null = () => enviadorDoAmbiente().enviador;
-/** Permite trocar o banco e o envio do código nos testes. */
+let obterBuscador: () => BuscadorDeCep | null = () => buscadorDoAmbiente().buscador;
+/** Permite trocar o banco, o envio do código e a busca do CEP nos testes. */
+export function usarBuscadorDeCep(fn: () => BuscadorDeCep | null) {
+  obterBuscador = fn;
+}
 export function usarBanco(fn: () => Banco) {
   obterBanco = fn;
 }
@@ -85,6 +97,10 @@ export const LIMITES_DA_CONTA = {
   convenio: { ip: 10, aparelho: 10, email: 0, todos: 120 },
   // "Pedir de novo" de um pedido da conta (E28 parte 2, decisão 0070): a revisão inteira de cada item.
   pedirDeNovo: { ip: 30, aparelho: 30, email: 0, todos: 6_000 },
+  // Clube E-MOTION (decisão 0072, H21): entrar no Clube (os tetos por conta e por IP, por 10 minutos e por dia, ficam no
+  // domínio, contados antes de conferir o CPF) e a busca do CEP (que pergunta a um serviço de fora: fusível baixo).
+  clube: { ip: 10, aparelho: 10, email: 0, todos: 600 },
+  cep: { ip: 30, aparelho: 30, email: 0, todos: 1_200 },
 } as const;
 type Grupo = keyof typeof LIMITES_DA_CONTA;
 
@@ -108,7 +124,7 @@ export async function verConta(req: Request): Promise<Response> {
     const segredo = lerCookieDoCliente(req);
     await limitar(db, "ver", req, { segredo });
     const enviador = obterEnviador();
-    const conta = await verContaDoCliente(db, segredo);
+    const conta = await verContaDoCliente(db, segredo, { buscaDeCep: !!obterBuscador() });
     // Cookie que não vale mais (saiu de todos, apagou, venceu): o navegador esquece.
     return json({ conta, entrarDisponivel: !!enviador, simulacao: !!enviador?.simulacao }, 200, segredo && !conta ? { "set-cookie": cookieApagado() } : {});
   } catch (e) {
@@ -116,7 +132,11 @@ export async function verConta(req: Request): Promise<Response> {
   }
 }
 
-const ACOES = ["codigo", "entrar", "dados", "guardar", "sair", "sair-de-todos", "apagar", "funcionario", "funcionario-desligar", "convenio", "convenio-desligar", "acompanhar", "pedir-de-novo"] as const;
+const ACOES = [
+  "codigo", "entrar", "dados", "guardar", "sair", "sair-de-todos", "apagar", "funcionario", "funcionario-desligar", "convenio",
+  "convenio-desligar", "acompanhar", "pedir-de-novo", "clube-entrar", "clube-endereco", "clube-alergias", "clube-ofertas",
+  "clube-sair", "cep",
+] as const;
 type AcaoDaConta = (typeof ACOES)[number];
 const GRUPO: Record<AcaoDaConta, Grupo> = {
   codigo: "codigo",
@@ -134,6 +154,13 @@ const GRUPO: Record<AcaoDaConta, Grupo> = {
   acompanhar: "mexer",
   // Os itens de um pedido da conta, conferidos agora (E28 parte 2, decisão 0070).
   "pedir-de-novo": "pedirDeNovo",
+  // Clube E-MOTION (decisão 0072).
+  "clube-entrar": "clube",
+  "clube-endereco": "mexer",
+  "clube-alergias": "mexer",
+  "clube-ofertas": "mexer",
+  "clube-sair": "mexer",
+  cep: "cep",
 };
 
 /** POST /api/loja/conta/<ação>. */
@@ -180,6 +207,19 @@ export async function agirNaConta(req: Request, { params }: { params: Promise<{ 
         return json(await linkDoPedidoDaConta(db, segredo, corpo));
       case "pedir-de-novo":
         return json(await pedirDeNovoNaConta(db, segredo, corpo));
+      // O Clube volta como a própria pessoa vê (CPF só mascarado; nunca o resumo nem o cifrado).
+      case "clube-entrar":
+        return json(await entrarNoClube(db, segredo, corpo, { ip: ipDe(req) }));
+      case "clube-endereco":
+        return json(await mudarEnderecoDoClube(db, segredo, corpo));
+      case "clube-alergias":
+        return json(await mudarAlergiasDoClube(db, segredo, corpo));
+      case "clube-ofertas":
+        return json(await mudarOfertasDoClube(db, segredo, corpo));
+      case "clube-sair":
+        return json(await sairDoClube(db, segredo, corpo));
+      case "cep":
+        return json(await buscarCepDaConta(db, segredo, corpo, obterBuscador()));
     }
   } catch (e) {
     return respostaDeErro(e, ERRO_INTERNO);
