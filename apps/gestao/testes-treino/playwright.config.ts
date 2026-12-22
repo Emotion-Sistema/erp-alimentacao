@@ -2,6 +2,9 @@ import { existsSync } from "node:fs";
 import { defineConfig } from "@playwright/test";
 import { senhaLocalDaLoja } from "../../../packages/banco/src/papel-do-site";
 
+/** O Chromium da sessão na nuvem (ou o de CHROMIUM_PATH); sem ele, o que o Playwright instala. */
+const NAVEGADOR = process.env.CHROMIUM_PATH || (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
+
 /**
  * Conferência automática do TREINO (E24, decisão 0050): `pnpm teste:treino`. Sobe a gestão e a loja como o servidor de
  * treino (ERP_AMBIENTE=treino, banco de treino zerado pelo próprio `scripts/treino.ts zerar`) e:
@@ -52,8 +55,15 @@ export default defineConfig({
     timezoneId: "America/Sao_Paulo",
     trace: "off",
     screenshot: "only-on-failure",
+    // O Chromium INTEIRO, em todo lugar (22/12/2026): sem `channel`, o Playwright roda os testes sem janela no "headless
+    // shell", em que a permissão de notificações não vale (Notification.permission diz "denied" mesmo dada e o service
+    // worker não consegue mostrar o aviso). Era só no CI (a sessão na nuvem usa o Chromium inteiro pelo caminho abaixo):
+    // os testes dos avisos no celular nunca passavam lá. Na sessão, CHROMIUM_PATH=/opt/pw-browsers/chromium_headless_shell
+    // reproduz o CI antigo.
+    ...(NAVEGADOR ? {} : { channel: "chromium" }),
     launchOptions: {
-      executablePath: process.env.CHROMIUM_PATH ?? (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined),
+      // Na sessão na nuvem usa o Chromium já instalado; no CI, o que o Playwright instala (o inteiro, pelo `channel`).
+      executablePath: NAVEGADOR,
       args: ["--no-sandbox"],
     },
   },
