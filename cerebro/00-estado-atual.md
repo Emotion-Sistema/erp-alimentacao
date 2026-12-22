@@ -1,8 +1,22 @@
 # Estado atual do projeto
 
-Atualizado em: 19/12/2026
+Atualizado em: 22/12/2026
 
 ## Em que pé estamos
+- **22/12 (vale sobre os itens abaixo): respostas do responsável.**
+  - **Sangria H13b:** "A" (manter o limite N1, com a descrição correta). O PR 352 está corrigindo os textos.
+  - **Programador no caixa:** "A", aceito.
+  - **H11 da 0071:** "ok". O PR 363 está nos ajustes finais.
+  - **Clube, decisão 0072:**
+    - aprovadas H1 a H12, H16, H18 a H24, H26 e H27;
+    - H13, H14 e H15 ficam manuais: os sócios definem e não há valor padrão;
+    - H17: pontos usados num pedido devolvido não voltam;
+    - H25 mudou: os sócios veem quem são os membros e um relatório completo de compras, pontos e carrinhos
+      abandonados, numa aba própria. Vira a "parte 7" do Clube (ideia nº 24);
+    - ideia da alergia: perguntar se o pedido é para o titular ou para outra pessoa. Vai para a parte 5 (ideia nº 25).
+  - **CI:** limite da base de 15 para 25 min (PR 368). Causa: a suíte passou de 2.400 testes e o PR 367 foi cancelado
+    com todos os testes verdes.
+  - **Limite semanal de uso** atingido em 19/12 e liberado em 22/12. Os agentes retomaram.
 - **19/12, noite (vale sobre os itens abaixo): PR 352 (sangria às cegas).** Commit 7e1c678, CI verde. Rodada 7 do
   revisor: APROVADO COM AJUSTES, só de texto.
   - O caso N1 da H13 é mais largo que "raro": vale sempre que, entre dois caixas com envelope, houver um caixa sem

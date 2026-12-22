@@ -4,16 +4,8 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 
 ## Agora (para começar)
 
-- [ ] 👉 (19/12, noite) Responder na página de andamento a escolha `hip-0069-h13b` (sangria às cegas, PR 352): "A"
-  (manter; recomendada) ou "B" (fechar o caminho; os fechamentos seguintes ficam escondidos até a recontagem).
-- [ ] 👉 (19/12, noite) Responder na página de andamento a escolha `programador-caixa-cego` (PR 366): "A" (aceitar que o
-  fechamento às cegas do programador não é cego de verdade; recomendada) ou "B" (esconder as telas enquanto ele tiver
-  caixa aberto).
-- [ ] 👉 (19/12, noite) Responder na página de andamento as escolhas H1 a H27 do Clube (decisão 0072, PR 365): "ok" ou o
-  número que quer mudar.
-- [ ] 👉 (19/12, noite) Clube (PR 365): mandar os 3 textos de aceite ao jurídico e perguntar ao contador como fica a nota
-  com o desconto do Clube e com o prêmio por pontos.
-- [ ] 👉 (19/12) Responder a H11 da 0071 quando o texto final aparecer na página de andamento.
+- [ ] 👉 (22/12) Clube (PR 365): mandar ao jurídico o PDF com os 3 textos de aceite (o PDF está sendo preparado).
+- [ ] 👉 (22/12) Clube (PR 365): perguntar ao contador como fica a nota com o desconto do Clube e com o prêmio por pontos.
 - [ ] 👉 (18/12) Responder às hipóteses da decisão 0070 (aplicativo instalável da loja, E28 parte 2): "ok" ou o
   número que quer mudar. H5 e H6 já respondidas em 18/12 ("Ok, usar o botão": o endereço do convidado não preenche
   sozinho, o botão "Usar o último endereço (bairro Y)" mostra só o bairro e a rua aparece depois do toque; fica 30 dias).
