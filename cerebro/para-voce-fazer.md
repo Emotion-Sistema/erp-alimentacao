@@ -88,6 +88,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 - [x] ✔ 18/12/2026: Totens ligados à conta do app (ideia nº 21): H11 a H16 aprovadas.
 - [ ] 👉 (sem resposta por agora, 18/12/2026) Sorveteria no totem (ideia nº 22): perguntar à franqueadora se a E-MOTION pode vender o sorvete pelo próprio totem/sistema, qual é o modelo exato da balança do self-service e se ela imprime etiqueta com código de barras.
 - [ ] 👉 Totens: perguntar ao dono qual maquininha a loja usa (operadora e modelo) e se aceita uma que se ligue ao sistema (mesmas perguntas 13 a 15 de `docs/testes/roteiro-de-testes-e11-a-e16.md`). Sem isso, o totem começa só com Pix.
+- [ ] 👉 Totens (sobremesa depois, H23): perguntar ao contador se a nota pode sair no pagamento já com a sobremesa que será entregue depois.
 - [ ] 👉 Totens: perguntar ao contador como a nota deve ser entregue ao cliente no totem (impressa ou na tela) e se pede CPF na nota.
 - [x] 👉 Novo visual: escolhido o A (Balcão) em 25/11/2026.
 - [ ] 👉 Dar o "ok" (ou ajustar) o plano de implantação do novo visual (`cerebro/frentes/visual-limpo.md`, 25/11/2026).
