@@ -3,7 +3,26 @@
 Atualizado em: 22/12/2026
 
 ## Em que pé estamos
-- **22/12, tarde (vale sobre os itens abaixo).**
+- **22/12, noite (vale sobre os itens abaixo).**
+  - **Juntados na main:** PR 372 (cérebro) e PR 374 (testes instáveis, `fix/testes-instaveis-2212`): apoio
+    `naMesmaJanela` para testes de limite de janela fixa; `convenios.ts` calcula os resumos scrypt 3 de cada vez, com
+    marca de parar se um falhar. O revisor deu APROVADO COM AJUSTES; ajustes em d1fdfee.
+    - Pendência de causa raiz: `apps/site` `cms.teste.ts` deu 503 uma vez na suíte; está com o mesmo agente.
+  - **PR 366 (Programador pode tudo):** a rodada 3 do revisor aprovou a segurança da quarentena H7 (não achou caminho
+    para tomar conta privilegiada). Reprovou só pelo CI vermelho: `telas-faltantes.spec.ts:567` esperava o texto sem
+    "Programador". O agente corrige isso e mais 2 itens:
+    - aviso ao trocar o código do tablet de Programador ou sócio gerente (`estacao.ts:113`);
+    - auditoria de 2 recusas: definir senha de pessoa desligada; senha nova curta ou igual à provisória.
+  - **PR 363 (E28 parte 3, avisos no celular):** auto-merge ligado. O CI em b509a65 falhou em `loja-avisos.spec.ts:221`
+    ("avisos-ligados" não apareceu). O agente está achando a causa.
+  - **Clube, PRs 365 e 371 (partes 1 e 2):** o revisor aprovou o código, mas o "Ensaio da homologação" está vermelho:
+    `infra/homologacao/ensaio-local.sh:159-160` não lista `clube_membro_ativo`, `clube_versao_vigente` e
+    `loja_conta_apagar_clube`, que a 0090 dá ao `erp_loja`. Ajuste baixo em `clube.ts:507-591` (campanhas +
+    agendamento no mesmo pedido). O agente está corrigindo. Os dois PRs entram juntos.
+  - **Próxima ordem:** (1) fechar PRs 363, 366, 365 e 371; (2) depois do 366, o PR pequeno pondo `programador` em
+    `CARGOS_QUE_VEEM_TUDO` (`caixa-cego.ts`) e em `caixa_ve_tudo`; (3) E29 Entregas, com a ideia nº 23 (antes,
+    pesquisar serviços de mapa e preços; nunca contratar); (4) Portão 3.
+- **22/12, tarde.**
   - **Juntados na main:** PR 352 (sangria às cegas, migração 0085; o responsável escolheu "A" e os textos da 0069
     foram corrigidos), PR 368 (limite da base do CI de 15 para 25 min) e PR 367 (cérebro).
   - **PR 363 (E28 parte 3, avisos no celular, migração 0087):** 5 rodadas do revisor; H11 da 0071 aprovada em 22/12.
@@ -289,6 +308,7 @@ Tudo sobre um núcleo único. Detalhes em `docs/01-visao-e-escopo.md`.
 ## Histórico de sessões
 | Data | Assunto | Resultado | Diário |
 |---|---|---|---|
+| 22/12/2026 | Fechamento de PRs (E28, Programador, Clube, testes instáveis) | PRs 372 e 374 juntados; 363, 366, 365 e 371 em correção do CI/ensaio | `diario/2026-12-22-fechamento-de-prs.md` |
 | 16/12/2026 | Totens de autoatendimento (auditoria e arquitetura) | Auditoria só de leitura com evidências; ideia nº 20; decisão 0066 proposta; frente `totens.md`; sem código | `diario/2026-12-16-totens-auditoria.md` |
 | 03/12/2026 | E12 disponibilidade | PR 186: disponibilidade calculada, Acabou/Voltou, horário no servidor, margem do delivery, telas; revisor aprovou na 3ª | `diario/2026-12-03-e12-disponibilidade.md` |
 | 03/12/2026 | Falhas do CI e trabalho em vários chats | Causas achadas; decisão 0032 (maestro e obras), skills `abrir-obra` e `conferencia-geral`, quadro e prompts | `diario/2026-12-03-maestro-e-obras.md` |

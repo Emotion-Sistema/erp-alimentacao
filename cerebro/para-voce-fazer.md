@@ -6,10 +6,8 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 
 - [ ] 👉 (22/12, tarde) Depois que o PR 363 (E28 parte 3, avisos no celular) entrar na main, testar os avisos num
   celular Android de verdade, na homologação.
-- [ ] 👉 (22/12, tarde) No fim do sistema, mandar ao jurídico o arquivo único com o dossiê de `docs/juridico/` (PR 370;
-  hoje tem o PDF do Clube, 20 páginas e 24 perguntas, inclusive a H35: quem sai do Clube fica no relatório com "saiu").
-- [x] (substituído em 22/12: o responsável decidiu mandar ao jurídico um arquivo único no fim do sistema; item acima) 👉 (22/12) Clube (PR 365): mandar ao jurídico o PDF com os 3 textos de aceite (o PDF está sendo preparado).
-- [ ] 👉 (22/12) Jurídico: arquivo único no fim do sistema; o dossiê fica em `docs/juridico` (começa pelo Clube).
+- [ ] 👉 (22/12) Jurídico: no final do sistema, enviar ao jurídico um arquivo único com todas as seções de
+  `docs/juridico/`. O PDF do Clube já foi enviado a ele como prévia.
 - [ ] 👉 (22/12) Clube (PR 365): perguntar ao contador como fica a nota com o desconto do Clube e com o prêmio por pontos.
 - [ ] 👉 (18/12) Responder às hipóteses da decisão 0070 (aplicativo instalável da loja, E28 parte 2): "ok" ou o
   número que quer mudar. H5 e H6 já respondidas em 18/12 ("Ok, usar o botão": o endereço do convidado não preenche
