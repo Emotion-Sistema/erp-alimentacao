@@ -275,6 +275,7 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/caixa/autorizacoes/situacao", acao: "caixa.operar", chamar: (c) => r.verAutorizacaoDoCaixa(req("/api/caixa/autorizacoes/situacao?id=x", "GET", c)) },
   { metodo: "GET", caminho: "/api/caixa/autorizacoes/pendentes", acao: "caixa.autorizar", chamar: (c) => r.verAutorizacoesPendentes(req("/api/caixa/autorizacoes/pendentes", "GET", c)) },
   { metodo: "POST", caminho: "/api/caixa/autorizacoes/responder", acao: "caixa.autorizar", chamar: (c) => r.responderAutorizacaoDoCaixa(req("/api/caixa/autorizacoes/responder", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/caixa/autorizacoes/ver-valor", acao: "caixa.autorizar", chamar: (c) => r.verValorDaAutorizacaoDoCaixa(req("/api/caixa/autorizacoes/ver-valor", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/caixa/desbloquear", acao: "caixa.operar", chamar: (c) => r.desbloquearOCaixa(req("/api/caixa/desbloquear", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/caixa/resumo", acao: "caixa.fechamentos_ver", chamar: (c) => r.verResumoDoDia(req("/api/caixa/resumo?dia=x", "GET", c)) },
   { metodo: "GET", caminho: "/api/caixa/abertos", acao: "caixa.fechamentos_ver", chamar: (c) => r.verCaixasAbertos(req("/api/caixa/abertos", "GET", c)) },

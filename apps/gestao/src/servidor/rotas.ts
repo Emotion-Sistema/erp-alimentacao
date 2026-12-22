@@ -210,7 +210,7 @@ import {
   type Ator,
 } from "@erp/dominio";
 import QRCode from "qrcode";
-import { listarAutorizacoes, pedirAutorizacao, responderAutorizacao, verMinhaAutorizacao } from "@erp/dominio";
+import { listarAutorizacoes, pedirAutorizacao, responderAutorizacao, verMinhaAutorizacao, verValorDaAutorizacao } from "@erp/dominio";
 import { desbloquearCaixa, iniciarContagemSurpresa, resumoDoDia } from "@erp/dominio";
 import { mudarPrecoNoSite, verPrecosNoSite } from "@erp/dominio";
 import { saudeDoBanco, saudePublica } from "@erp/dominio";
@@ -1330,6 +1330,8 @@ export const verAutorizacaoDoCaixa = seguro(async (req) => {
 });
 export const verAutorizacoesPendentes = seguro(async (req) => json(await listarAutorizacoes(obterBanco(), await ator(req))));
 export const responderAutorizacaoDoCaixa = seguro(async (req) => json(await responderAutorizacao(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
+// "Ver o valor" de uma sangria para aprovar (decisão 0069): fica gravado quem viu, e essa pessoa não reconta o envelope.
+export const verValorDaAutorizacaoDoCaixa = seguro(async (req) => json(await verValorDaAutorizacao(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
 // ---------- caixa: parte 4 da E18 (surpresa e estorno de quitação) ----------
 export const desbloquearOCaixa = seguro(async (req) => json(await desbloquearCaixa(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
 export const verResumoDoDia = seguro(async (req) => {

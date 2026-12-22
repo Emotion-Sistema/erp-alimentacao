@@ -22,6 +22,11 @@ export const NOME_DE_BANCO_DE_TREINO = /^[a-z0-9_]*treino(_teste)?$/;
 
 /** Senha de todas as pessoas fictícias do treino (impressa nos roteiros; o treino não tem nada de verdade). */
 export const SENHA_DO_TREINO = "treino1234";
+/**
+ * O terminal do fechamento semeado para o gerente conferir (decisão 0069): só do treino e desativado depois da semente,
+ * para nenhum aluno abrir nele (o caixa seguinte de um terminal deixa o anterior cego).
+ */
+export const TERMINAL_DO_FECHAMENTO_DO_TREINO = "Caixa do treino";
 /** Código pessoal do tablet da cozinha no treino (cozinheiras e auxiliares). */
 export const CODIGO_DO_TREINO = "2580";
 

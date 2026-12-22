@@ -383,11 +383,27 @@ export type ConsumoDoFuncionario = {
 
 // ---------------------------------------------------------------- fechamento e conferência (E18)
 
-export type SituacaoDoFechamento = "conferido" | "conferido_pelo_gerente" | "para_conferir";
+/**
+ * `esperando_recontagem` (decisão 0069): há envelope deste caixa (sangria ou fechamento) esperando a recontagem no cofre.
+ * Até lá ninguém vê os números da gaveta e o fechamento não é conferido (nem pelo sistema).
+ */
+export type SituacaoDoFechamento = "conferido" | "conferido_pelo_gerente" | "para_conferir" | "esperando_recontagem";
 export const NOME_DA_SITUACAO_DO_FECHAMENTO: Record<SituacaoDoFechamento, string> = {
   conferido: "Conferido pelo sistema",
   conferido_pelo_gerente: "Conferido pelo gerente",
   para_conferir: "Para conferir",
+  esperando_recontagem: "Recontar o envelope antes",
+};
+
+/** Por que um caixa está cego (decisão 0069; regra do banco `caixa_motivo_cego`). */
+export type MotivoDoCaixaCego = "aberto" | "proprio" | "anterior" | "seguinte_aberto" | "seguinte";
+/** O que fazer para o caixa deixar de estar cego, conforme o motivo (a tela e as recusas usam o mesmo texto). */
+export const MOTIVO_DO_CAIXA_CEGO: Record<MotivoDoCaixaCego, string> = {
+  aberto: "Este caixa ainda está aberto: os números aparecem depois do fechamento e da recontagem dos envelopes.",
+  proprio: "Reconte antes, no Cofre, os envelopes deste caixa.",
+  anterior: "Reconte antes, no Cofre, os envelopes do caixa anterior deste terminal (o troco dele é o fundo deste; ou de um caixa antes dele, se os do meio não mandaram nada ao cofre).",
+  seguinte_aberto: "O caixa seguinte deste terminal ainda está aberto (o troco deste é o fundo dele; ou um caixa depois dele, se os do meio não mandaram nada ao cofre): espere ele fechar e ter os envelopes recontados.",
+  seguinte: "Reconte antes, no Cofre, os envelopes do caixa seguinte deste terminal (o troco deste é o fundo dele; ou de um caixa depois dele, se os do meio não mandaram nada ao cofre).",
 };
 
 export type FechamentoNaLista = {
@@ -396,30 +412,45 @@ export type FechamentoNaLista = {
   operador: string;
   abertaEm: string;
   fechadaEm: string;
-  esperadoCentavos: number;
-  contadoCentavos: number;
-  diferencaCentavos: number;
+  /**
+   * Esperado, contado e diferença vêm `null` enquanto algum envelope deste caixa espera a recontagem (decisão 0069): com
+   * eles dava para deduzir o valor declarado dos envelopes (contado menos o troco; o esperado desconta as sangrias).
+   */
+  esperadoCentavos: number | null;
+  contadoCentavos: number | null;
+  diferencaCentavos: number | null;
   toleranciaCentavos: number;
   situacao: SituacaoDoFechamento;
+  /** Por que o caixa está cego (para todos os que não são sócios), ou nulo (decisão 0069). */
+  motivoDaEspera: MotivoDoCaixaCego | null;
 };
 
-export type TotalPorForma = { forma: FormaDePagamento; bandeira: string | null; quantidade: number; centavos: number };
+/** `centavos` nulo: dinheiro em espécie de um caixa com envelope esperando a recontagem (decisão 0069, H8). */
+export type TotalPorForma = { forma: FormaDePagamento; bandeira: string | null; quantidade: number; centavos: number | null };
 
+/**
+ * Decisão 0069 (H8): para quem não é sócio, enquanto algum envelope deste caixa (ou do caixa anterior do mesmo terminal,
+ * cujo troco é o fundo deste) espera a recontagem, os números de dinheiro em espécie vêm `null` (`numerosEscondidos`):
+ * fundo, troco, recebido e quitações em dinheiro, estornos em dinheiro, suprimentos, sangrias, o declarado e a recontagem
+ * dos envelopes. Com eles dava para calcular o envelope (fundo + recebido + suprimentos − estornos + quitações − troco −
+ * diferença). Pix e cartão continuam.
+ */
 export type RelatorioDoFechamento = FechamentoNaLista & {
-  fundoCentavos: number;
-  fundoDetalhe: Record<string, number>;
+  fundoCentavos: number | null;
+  fundoDetalhe: Record<string, number> | null;
   /** O que o fechamento anterior do terminal deixou, e o motivo se o fundo foi diferente. */
   anteriorCentavos: number | null;
   justificativaDaAbertura: string | null;
-  contadoDetalhe: Record<string, number>;
-  deixadoCentavos: number;
-  deixadoDetalhe: Record<string, number>;
+  /** `null` enquanto algum envelope deste caixa espera a recontagem (decisão 0069). */
+  contadoDetalhe: Record<string, number> | null;
+  deixadoCentavos: number | null;
+  deixadoDetalhe: Record<string, number> | null;
   /** Recebido nos pedidos nesta sessão, por forma e bandeira (antes dos estornos, que vêm à parte). */
   recebido: TotalPorForma[];
   /** Conta de funcionário quitada nesta sessão, por forma. */
   quitacoes: TotalPorForma[];
   /** Estornos feitos nesta sessão (o pagamento pode ser de outra; o dinheiro sai desta gaveta). */
-  estornos: { pedidoId: number; forma: FormaDePagamento; centavos: number; motivo: string; autorizadoPor: string; em: string }[];
+  estornos: { pedidoId: number; forma: FormaDePagamento; centavos: number | null; motivo: string; autorizadoPor: string; em: string }[];
   descontos: { pedidoId: number; tipo: string; motivo: string; autorizadoPor: string; em: string }[];
   /**
    * Sangrias e suprimentos. A sangria leva o número do envelope (parte 2), o suprimento vem com `null`. Recontagem cega:
@@ -435,16 +466,20 @@ export type RelatorioDoFechamento = FechamentoNaLista & {
     paraRecontar: boolean;
   }[];
   conferencia: { automatica: boolean; justificativa: string | null; por: string | null; em: string } | null;
-  /** Contagens surpresa feitas pelo gerente com o caixa aberto (E18 parte 4). */
-  surpresas: { contadoCentavos: number; esperadoCentavos: number; diferencaCentavos: number; por: string; em: string }[];
+  /** Contagens surpresa feitas pelo gerente com o caixa aberto (E18 parte 4). Os números vêm `null` até a recontagem (0069). */
+  surpresas: { contadoCentavos: number | null; esperadoCentavos: number | null; diferencaCentavos: number | null; por: string; em: string }[];
   /** Contas pela metade deixadas como pendência ao fechar (E18 parte 4). */
   pendencia: { pedidos: number[]; motivo: string } | null;
   /** Quitações da conta do funcionário estornadas neste caixa (E18 parte 4). */
-  estornosDeQuitacao: { funcionario: string; forma: string; centavos: number; motivo: string; autorizadoPor: string; em: string }[];
+  estornosDeQuitacao: { funcionario: string; forma: string; centavos: number | null; motivo: string; autorizadoPor: string; em: string }[];
   /** Envelopes deste caixa (sangrias e fechamento) e a recontagem do gerente. O declarado só vem depois da recontagem. */
   envelopes: { numero: string; origem: "sangria" | "fechamento"; declaradoCentavos: number | null; recontagem: RecontagemDoEnvelope | null }[];
-  /** Quem está vendo pode conferir este (tem a ação, não é o operador e ele espera conferência). */
+  /** Quem está vendo pode conferir este (tem a ação, não é o operador, os envelopes já foram recontados e ele espera conferência). */
   podeConferir: boolean;
+  /** Algum envelope deste caixa espera a recontagem (decisão 0069): o fechamento não é conferido até lá. */
+  esperandoRecontagem: boolean;
+  /** Quem lê não vê os números de dinheiro deste caixa agora (decisão 0069, H8; os sócios veem sempre). */
+  numerosEscondidos: boolean;
 };
 
 // ---------------------------------------------------------------- cofre e envelopes (E18 parte 2)
@@ -459,12 +494,18 @@ export type EnvelopeDoCofre = {
   operador: string;
   em: string;
   recontagem: RecontagemDoEnvelope | null;
+  /** Só para os sócios (veem tudo sobre dinheiro, decisão 0069): o valor declarado, mesmo antes da recontagem. */
+  declaradoCentavos?: number;
 };
+/**
+ * Os números (e a observação, que pode citar valores) vêm `null` para quem não é sócio enquanto outro envelope do mesmo
+ * caixa espera a recontagem (decisão 0069, H8).
+ */
 export type RecontagemDoEnvelope = {
   encontrado: boolean;
-  declaradoCentavos: number;
-  contadoCentavos: number;
-  diferencaCentavos: number;
+  declaradoCentavos: number | null;
+  contadoCentavos: number | null;
+  diferencaCentavos: number | null;
   observacao: string | null;
   por: string;
   em: string;
@@ -482,7 +523,29 @@ export type PedidoDeAutorizacao = {
   expiraEm: string;
   situacao: "esperando" | "aprovada" | "recusada" | "vencida" | "usada";
   respondidoPor: string | null;
+  /**
+   * Sangria com o valor escondido (decisão 0069): quem lê pode recontar o envelope e ainda não viu o valor. Esperando, quem
+   * aprova toca em "Ver o valor" (`/api/caixa/autorizacoes/ver-valor`): fica gravado, e a pessoa não reconta esse envelope.
+   */
+  valorEscondido: boolean;
 };
+
+/** Texto da sangria sem o valor (decisão 0069). */
+export const SANGRIA_SEM_VALOR = "Sangria";
+/** Tira o valor da sangria, do suprimento e do estorno em dinheiro de um texto já gravado (alertas antigos do pedido de autorização; decisão 0069). */
+export const semValorDaSangria = (texto: string) =>
+  texto
+    .replace(/Sangria de R\$\s?[\d.]+,\d{2}/g, SANGRIA_SEM_VALOR)
+    .replace(/Suprimento de R\$\s?[\d.]+,\d{2}/g, "Suprimento")
+    .replace(/Estorno de Dinheiro R\$\s?[\d.]+,\d{2}/g, "Estorno em dinheiro")
+    .replace(/(Estorno da quitação[^,]*,) R\$\s?[\d.]+,\d{2}/g, "$1 valor escondido");
+/**
+ * Tira "sobra/falta de R$ X" de um alerta do caixa (diferença do fechamento ou da contagem surpresa) gravado antes da
+ * decisão 0069, enquanto aquele caixa espera a recontagem e quem lê não é sócio.
+ */
+export const semValorDaDiferenca = (texto: string) => texto.replace(/(sobra|falta) de R\$\s?[\d.]+,\d{2}/g, "$1 (o valor aparece depois da recontagem dos envelopes)");
+/** Tipos de alerta do caixa que trazem a diferença de um caixa no texto. */
+export const ALERTAS_COM_A_DIFERENCA = ["caixa.diferenca", "caixa.surpresa"];
 
 /** Caixa aberto agora, para a contagem surpresa do gerente (E18 parte 4). */
 export type CaixaAberto = {
@@ -504,15 +567,19 @@ export const MINUTOS_PARA_BLOQUEAR_O_CAIXA = 5;
 export type ResumoDoDia = {
   dia: string;
   recebido: TotalPorForma[];
-  /** O que entrou de verdade: pagamentos não estornados (sem o fiado) mais quitações não estornadas. */
-  recebidoCentavos: number;
+  /**
+   * O que entrou de verdade: pagamentos não estornados (sem o fiado) mais quitações não estornadas. `null` (e o dinheiro em
+   * `recebido`, e o estornado) para quem não é sócio enquanto algum envelope do dia espera a recontagem (decisão 0069, H8).
+   */
+  recebidoCentavos: number | null;
   /** Vendido na conta do funcionário (fiado; não entrou dinheiro). */
   naContaDoFuncionarioCentavos: number;
   estornos: number;
-  estornadoCentavos: number;
+  estornadoCentavos: number | null;
   descontos: number;
   fechamentos: number;
-  diferencaCentavos: number;
+  /** `null` para quem não é sócio enquanto algum envelope do dia espera a recontagem (decisão 0069). */
+  diferencaCentavos: number | null;
   paraConferir: number;
   envelopesParaRecontar: number;
 };
