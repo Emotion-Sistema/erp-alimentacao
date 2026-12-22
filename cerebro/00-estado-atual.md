@@ -3,6 +3,14 @@
 Atualizado em: 22/12/2026
 
 ## Em que pé estamos
+- **22/12, noite: Clube partes 1 e 2 na `main` (PR 365, bfb9d93). Parte 3 (pontos) pronta na branch
+  `feat/s12-clube-p3`** (migração **0094**; a 0092 é do PR 377 e a 0093 fica reservada para a sangria): extrato de pontos só
+  de inserção, gravado e conferido pelo banco; pontos desligados até os sócios escolherem pontos por real e a validade
+  (1 a 36 meses, nova na aba "Pontos e prêmios"); o pedido grava os pontos no "Pagar"; o ganho entra uma vez na confirmação
+  do pagamento; cancelar tira o que o pedido deu e não venceu (saldo pode ficar negativo, H17 "A"); vencimento por lote
+  (worker de hora em hora e ao abrir a conta); sair do Clube deixa os pontos parados; apagar a conta zera. Na loja: "Seus
+  pontos" (saldo, extrato, regras) e os pontos no resumo do pedido. H36 a H43 esperam o "ok" (`para-voce-fazer.md`).
+  Dossiê do jurídico: seção `docs/juridico/clube-pontos/` (P1 a P6).
 - **19/12, S12 Clube E-MOTION (autorizado: "Posso começar o S12 Clube? SIM!"):** decisão **0072** (desenho completo,
   6 partes, H1 a H27 esperando o "ok"; lista em `para-voce-fazer.md`). **Parte 1 pronta na branch `feat/s12-clube`**
   (migração **0090**; a 0089 foi avisada como de outra branch), **PR 365**: entrar no Clube pela conta da loja (CPF cifrado e

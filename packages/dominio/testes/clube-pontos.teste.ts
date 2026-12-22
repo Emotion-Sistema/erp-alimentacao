@@ -449,9 +449,12 @@ describe("cancelamento e devolução (H16, H17)", () => {
 describe("validade por lote (H15, H38)", () => {
   it("o worker vence sozinho o lote que passou da data (sem a pessoa abrir a conta), uma vez só", async () => {
     const m = await membro();
-    await pagarEConfirmar(m);
+    const p = await pagarEConfirmar(m);
     const lote = (await extrato(m.contaId))[0]!.id;
     expect((await vencerPontosDoClube(app)).pontos).toBe(0);
+    // O banco recusa o vencimento antes da data, mesmo gravado direto (pelo superusuário).
+    const antes = await erroDoBanco(sql`INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, lote_id, por) VALUES (${m.contaId}, 'vencimento', -114, ${lote}, ${await autorTecnico()})`.execute(db));
+    expect(antes.message).toMatch(/Vencimento de pontos do Clube que não confere/);
     await envelhecerLote(lote);
     const r = await vencerPontosDoClube(app);
     expect(r.pontos).toBeGreaterThanOrEqual(114);
@@ -462,6 +465,13 @@ describe("validade por lote (H15, H38)", () => {
     ]);
     await vencerPontosDoClube(app);
     expect(await saldo(m.contaId)).toBe(0);
+    // O pedido cancelado depois de os pontos vencerem: nada a tirar (o gatilho não grava; gravado direto, o banco recusa).
+    await cancelar(p.pedido_id);
+    expect((await extrato(m.contaId)).map((x) => x.tipo)).toEqual(["ganho", "vencimento"]);
+    const estorno = await erroDoBanco(
+      sql`INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, loja_pedido_id, lote_id, por) VALUES (${m.contaId}, 'estorno', -114, ${p.id}, ${lote}, ${gerente.usuarioId})`.execute(db),
+    );
+    expect(estorno.message).toMatch(/Estorno de pontos do Clube com valor que não confere/);
   });
 
   it("o lote vencido sai pelo que sobrou; os mais antigos primeiro; vencer de novo, pelo worker ou ao mesmo tempo não tira de novo", async () => {

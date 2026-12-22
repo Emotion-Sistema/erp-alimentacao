@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Clube E-MOTION: regras dos pontos para revisão jurídica</title>
+<style>
+:root {
+  --tinta: #1e2833; --tinta-suave: #4a5663; --tinta-fraca: #75808c; --fundo: #ffffff; --fundo-suave: #f4f6f8;
+  --linha: #d3d9df; --linha-forte: #9aa5b0; --destaque: #1f4e5c; --destaque-suave: #e3edf0;
+  --aviso: #8a5a12; --aviso-fundo: #fbf3e4; --aviso-linha: #e2c48d;
+}
+@page {
+  size: A4;
+  margin: 20mm 18mm 18mm 18mm;
+  @top-left { content: "Clube E-MOTION · regras dos pontos"; font-family: Inter, sans-serif; font-size: 7.5pt; color: #75808c; }
+  @top-right { content: "MINUTA · NÃO USAR SEM REVISÃO"; font-family: Inter, sans-serif; font-size: 7.5pt; font-weight: 600; letter-spacing: 0.06em; color: #8a5a12; }
+  @bottom-left { content: "Versão de 22/12/2026 · documento para revisão jurídica"; font-family: Inter, sans-serif; font-size: 7.5pt; color: #75808c; }
+  @bottom-right { content: "Página " counter(page) " de " counter(pages); font-family: Inter, sans-serif; font-size: 8pt; color: #4a5663; }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body { background: var(--fundo); color: var(--tinta); font-family: Inter, "Liberation Sans", sans-serif; font-size: 9.6pt; line-height: 1.5; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+p { margin: 0 0 0.6em; }
+h1 { font-size: 22pt; font-weight: 800; letter-spacing: -0.01em; margin: 0 0 4pt; }
+h1 span { display: block; font-size: 13pt; font-weight: 500; color: var(--destaque); margin-top: 4pt; }
+h2.secao { font-size: 15pt; font-weight: 700; padding-bottom: 5pt; border-bottom: 2px solid var(--destaque); margin: 18pt 0 10pt; }
+h2.secao .num { color: var(--destaque); margin-right: 6pt; }
+h3 { font-size: 11pt; font-weight: 600; margin: 12pt 0 5pt; color: var(--destaque); }
+ul, ol { margin: 0 0 0.6em; padding-left: 1.3em; }
+li { margin-bottom: 0.25em; }
+.quebra { break-before: page; }
+.suave { color: var(--tinta-suave); }
+.pequeno { font-size: 8.4pt; }
+.carimbo { display: inline-block; margin: 6pt 0 10pt; border: 2px solid var(--aviso); color: var(--aviso); background: var(--aviso-fundo); padding: 3pt 7pt; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+.quadro { background: var(--fundo-suave); border: 1px solid var(--linha); border-radius: 3pt; padding: 9pt 11pt; margin: 8pt 0 10pt; break-inside: avoid; }
+.quadro.aviso { background: var(--aviso-fundo); border-color: var(--aviso-linha); }
+.texto-cliente { font-family: Caladea, "Liberation Serif", serif; font-size: 10.6pt; line-height: 1.5; border: 1px solid var(--linha-forte); border-left: 4px solid var(--aviso); padding: 9pt 12pt; margin: 6pt 0 10pt; }
+.texto-cliente li { margin-bottom: 0.45em; }
+.lacuna { font-family: Inter, sans-serif; font-size: 8.6pt; font-weight: 600; color: var(--destaque); background: var(--destaque-suave); padding: 0 3pt; border-radius: 2pt; }
+table.simples { width: 100%; border-collapse: collapse; margin: 6pt 0 10pt; font-size: 8.8pt; }
+table.simples th, table.simples td { border: 1px solid var(--linha); padding: 4pt 6pt; vertical-align: top; text-align: left; }
+table.simples th { background: var(--fundo-suave); font-weight: 600; }
+ol.perguntas { list-style: none; counter-reset: q; padding-left: 0; }
+ol.perguntas > li { counter-increment: q; position: relative; padding-left: 30pt; margin-bottom: 8pt; break-inside: avoid; }
+ol.perguntas > li::before { content: "P" counter(q); position: absolute; left: 0; top: 0; font-weight: 700; color: var(--destaque); }
+.tema { display: block; font-weight: 600; }
+.resposta { border: 1px solid var(--linha); border-radius: 3pt; margin: 0 0 9pt; break-inside: avoid; }
+.resposta .topo { background: var(--fundo-suave); padding: 3pt 8pt; font-weight: 600; font-size: 8.6pt; border-bottom: 1px solid var(--linha); }
+.resposta .linhas { height: 62pt; background: repeating-linear-gradient(to bottom, transparent 0, transparent 19pt, var(--linha) 19pt, var(--linha) 20pt); margin: 6pt 8pt; }
+</style>
+</head>
+<body>
+
+<section>
+  <h1>Clube E-MOTION: regras dos pontos <span>Seção do dossiê para o jurídico (decisão 0072, parte 3)</span></h1>
+  <div class="carimbo">Minuta · textos provisórios</div>
+  <p>Esta seção complementa a seção “Clube E-MOTION: textos de aceite e regulamento” (pasta <code>docs/juridico/clube/</code>), que já traz a proposta de regulamento com os pontos (itens 6, 7, 9 e 12) e as perguntas 14 a 17. Aqui estão os textos dos pontos <strong>como aparecem hoje no aplicativo</strong>, o que o sistema faz com os pontos e as perguntas novas. Nada aqui está no ar: os textos aparecem só na homologação, marcados como provisórios.</p>
+
+  <h2 class="secao"><span class="num">1</span>Resumo</h2>
+  <ul>
+    <li><strong>Os números são dos sócios.</strong> Quantos pontos cada R$ 1,00 vale e por quantos meses os pontos valem são escolhidos pelos sócios na gestão. Enquanto não escolherem os dois, os pontos ficam desligados e o aplicativo diz que ainda não começaram.</li>
+    <li><strong>Quando entram:</strong> só quando o pagamento online do pedido é confirmado pelo provedor de pagamento. O resumo do pedido mostra antes de pagar quantos pontos ele vai dar.</li>
+    <li><strong>Sobre o quê:</strong> o que a pessoa paga em produtos, depois do desconto, sem a taxa de entrega e sem a parte paga pela empresa do convênio. Só reais inteiros contam.</li>
+    <li><strong>Cancelamento e devolução:</strong> saem os pontos que o pedido deu, mesmo que já usados (o saldo pode ficar negativo). Os pontos que a pessoa <em>usou</em> num pedido devolvido não voltam (decisão do responsável, 22/12/2026).</li>
+    <li><strong>Validade:</strong> cada grupo de pontos (os de um pedido) vence na sua data; os mais antigos são usados primeiro. Mudar a validade vale só para os pontos ganhos depois.</li>
+    <li><strong>Sair do Clube:</strong> os pontos ficam parados. <strong>Apagar a conta:</strong> os pontos são zerados.</li>
+    <li>A troca de pontos por prêmios ainda não existe no sistema (próxima etapa). As regras que falam de “usar pontos” já valem para quando ela existir.</li>
+  </ul>
+
+  <h2 class="secao"><span class="num">2</span>Os textos atuais no aplicativo</h2>
+  <p class="pequeno suave">Transcritos do código (versão {{VERSAO}}). Os trechos em destaque são preenchidos pelo aplicativo com os números em vigor. Os textos aparecem na conta do cliente, em “Clube E-MOTION”: antes de entrar (“Regras dos pontos”) e, para o membro, junto do saldo e do extrato. Logo abaixo, aparece: “{{TEXTOS_DOS_PONTOS_PROVISORIOS}}”</p>
+  <h3>Com os pontos ligados</h3>
+  <div class="texto-cliente">
+    <ul>
+      <li>{{TEXTO_DOS_PONTOS_COMO_GANHA}}</li>
+      <li>{{TEXTO_DOS_PONTOS_QUANDO_ENTRAM}}</li>
+      <li>{{TEXTO_DOS_PONTOS_VALIDADE}}</li>
+      <li>{{TEXTO_DOS_PONTOS_CANCELADO}}</li>
+      <li>{{TEXTO_DOS_PONTOS_USADOS_NAO_VOLTAM}}</li>
+      <li>{{TEXTO_DO_SALDO_NEGATIVO}}</li>
+      <li>{{TEXTO_DOS_PONTOS_AO_SAIR}}</li>
+      <li>{{TEXTO_DOS_PONTOS_NAO_SAO_DINHEIRO}}</li>
+      <li>{{TEXTO_DA_MUDANCA_DOS_PONTOS}}</li>
+    </ul>
+  </div>
+  <h3>Com os pontos desligados</h3>
+  <div class="texto-cliente"><p>{{TEXTO_DOS_PONTOS_DESLIGADOS}}</p></div>
+  <div class="quadro">
+    <p><strong>No resumo do pedido</strong> (antes de pagar), para o membro: “Este pedido dá [N pontos] do Clube E-MOTION, quando o pagamento for confirmado.”</p>
+    <p style="margin:0"><strong>No extrato</strong> o membro vê cada movimento com o dia: “Ganhou no pedido N” (com a data em que vencem), “Pedido cancelado ou devolvido”, “Pontos vencidos”, “Conta apagada” e, na próxima etapa, “Troca por prêmio”; o saldo; e quantos pontos vencem primeiro, e quando.</p>
+  </div>
+
+  <h2 class="secao"><span class="num">3</span>O dado novo: o extrato de pontos</h2>
+  <table class="simples">
+    <thead><tr><th>Dado</th><th>Para quê</th><th>Quem vê</th><th>Por quanto tempo</th><th>Como apagar</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>Cada movimento de pontos: o número da conta, o tipo (ganho, cancelamento, vencimento, conta apagada), a quantidade, o número do pedido, a data e quando vence. Sem nome, CPF ou contato.</td>
+        <td>Mostrar o saldo e o extrato ao membro; não dar pontos duas vezes; tirar os pontos de pedido cancelado; vencer os pontos na data.</td>
+        <td>O próprio membro, na conta. A gestão não vê o extrato de ninguém nesta etapa (a lista de membros para os sócios é uma etapa futura, ver a seção do Clube).</td>
+        <td>Enquanto a conta existir. Depois da exclusão da conta, o extrato fica zerado e ligado só ao número da conta, sem nada que identifique a pessoa.</td>
+        <td>Não se apaga: é um registro de valor (como um extrato bancário), só de inserção; correções são movimentos novos. A exclusão da conta zera o saldo por um movimento “conta apagada”.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2 class="secao quebra"><span class="num">4</span>Perguntas para o advogado</h2>
+  <p>Numeradas P1 a P6 (as perguntas 14 a 17 da seção do Clube continuam valendo: mudança de regras, validade, devolução e fraude).</p>
+  <ol class="perguntas">
+    <li><span class="tema">Base dos pontos</span>Os pontos contam o que a pessoa paga em produtos, depois do desconto, sem a taxa de entrega e sem a parte que a empresa do convênio paga. O funcionário da casa que é membro também ganha pontos no pedido com o desconto de funcionário. A redação “Você ganha [N pontos] a cada R$ 1,00 pago em produtos…” deixa isso claro o bastante?</li>
+    <li><span class="tema">Pontos já vencidos e devolução</span>Se um pedido é devolvido depois que os pontos dele já venceram, sai só a parte que ainda não tinha vencido. É preciso dizer isso no regulamento?</li>
+    <li><span class="tema">Validade escolhida pelos sócios</span>Os sócios escolhem a validade entre 1 e 36 meses; a validade nova vale só para os pontos ganhos depois da mudança (os já ganhos mantêm a data). Isso responde à preocupação da pergunta 15 (“reduzir a validade pode atingir pontos já ganhos?”)? Há prazo mínimo recomendado?</li>
+    <li><span class="tema">Onde ficam as regras</span>As regras dos pontos aparecem dentro do aplicativo (antes de entrar no Clube e junto do saldo). Basta, ou o regulamento completo precisa de um endereço público (fora da conta), com as versões anteriores?</li>
+    <li><span class="tema">Extrato depois da exclusão</span>Depois que a pessoa apaga a conta, o extrato fica zerado e ligado só a um número de conta, sem nome nem contato. Isso é suficiente para não identificar a pessoa? Podemos mantê-lo como registro de valor?</li>
+    <li><span class="tema">Pontos e pedido pago à parte</span>Os pontos só entram com o pagamento confirmado pelo provedor (nunca pelo aviso da tela do cliente). Se o pagamento for confirmado depois de a pessoa sair do Clube, os pontos entram e ficam parados. Algum cuidado a mais com esse caso?</li>
+  </ol>
+
+  <h2 class="secao"><span class="num">5</span>Respostas do advogado</h2>
+  {{RESPOSTAS}}
+</section>
+</body>
+</html>

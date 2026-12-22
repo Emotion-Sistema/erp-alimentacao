@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { avisoNaTela, entrar, janelaNoCentro, janelaSemEstouro, loginDoCargo, mostrarColuna, nomesDoMenu, semEstouroDeLargura, sql } from "./ajudas";
+import { avisoNaTela, consultar, entrar, janelaNoCentro, janelaSemEstouro, loginDoCargo, mostrarColuna, nomesDoMenu, semEstouroDeLargura, sql } from "./ajudas";
 
 // Base do Clube E-MOTION na gestão (RC-21 seção 2, decisão 0024): o sócio gerente muda o percentual
 // e vê a prévia; marca só uma categoria; cria e desativa um prêmio; liga um presente com produto
@@ -161,6 +161,9 @@ test("cria e desativa um prêmio", async ({ page }) => {
   await expect(page.getByTestId("frase-dos-pontos")).toHaveText("R$ 25,90 pago = 0 pontos");
   await page.getByLabel("Pontos por real pago").fill("2");
   await expect(page.getByTestId("frase-dos-pontos")).toHaveText("R$ 25,90 pago = 50 pontos");
+  // Sem a validade, os pontos continuam desligados (decisão 0072, parte 3).
+  await expect(page.getByTestId("situacao-dos-pontos")).toContainText(/desligad/);
+  await expect(page.getByLabel("Os pontos valem por (meses)")).toHaveValue("");
 
   await page.getByRole("button", { name: "Adicionar prêmio" }).click();
   const janela = page.getByRole("dialog", { name: "Novo prêmio" });
@@ -221,7 +224,21 @@ test("cria e desativa um prêmio", async ({ page }) => {
   await expect(edicao).toBeHidden();
   // Os pontos digitados e não salvos ficam na tela; salva agora.
   await page.getByRole("button", { name: "Salvar pontos" }).click();
-  await expect(page.getByTestId("aviso-rapido")).toContainText("Pontos por real salvos.");
+  // Pontos por real sem a validade: a tela explica e nada é gravado.
+  await expect(avisoNaTela(page)).toHaveText("Para ligar os pontos, escolha também por quantos meses eles valem.");
+  await page.getByLabel("Os pontos valem por (meses)").fill("40");
+  await page.getByRole("button", { name: "Salvar pontos" }).click();
+  await expect(avisoNaTela(page)).toHaveText("Validade: um número inteiro de 1 a 36 meses (ou vazio para deixar os pontos desligados).");
+  await page.getByLabel("Os pontos valem por (meses)").fill("12");
+  await page.getByRole("button", { name: "Salvar pontos" }).click();
+  await expect(page.getByTestId("aviso-rapido")).toContainText("Pontos salvos.");
+  const v = JSON.parse(consultar("SELECT row_to_json(x) FROM (SELECT pontos_por_real AS p, pontos_validade_meses AS m FROM clube_regras_versao WHERE id = clube_versao_vigente()) x"));
+  expect(v).toEqual({ p: 2, m: 12 });
+  // De volta aos pontos desligados (os outros testes de tela contam com isso).
+  await page.getByLabel("Pontos por real pago").fill("0");
+  await page.getByLabel("Os pontos valem por (meses)").fill("");
+  await page.getByRole("button", { name: "Salvar pontos" }).click();
+  await expect(page.getByTestId("situacao-dos-pontos")).toContainText(/desligad/);
 });
 
 test("liga um presente com produto grátis", async ({ page }) => {

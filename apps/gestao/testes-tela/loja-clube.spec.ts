@@ -8,18 +8,20 @@ import { abrirLojaParaOTeste, avisoNaTela, consultar, semEstouroDeLargura, sql, 
  * Clube pela conta (CPF, nascimento, CEP com "Buscar endereço" pelo simulador, alergia com o aceite próprio e o aceite do
  * Clube), o CPF só mascarado, o desconto do app no resumo do pedido, tirar as alergias e sair do Clube (apaga). Menor de 18
  * e CEP que não existe mostram a mensagem do servidor. As regras do Clube deste arquivo são uma versão gravada no começo
- * (5%, ligado) e desligada no fim. Só dados fictícios.
+ * (5%, ligado, 2 pontos por real valendo 12 meses) e desligada no fim. Os pontos (parte 3): as regras antes de entrar, o
+ * saldo do membro e os pontos no resumo do pedido. Só dados fictícios.
  */
 test.describe.configure({ mode: "serial" });
 
 const TODO_DIA = JSON.stringify([1, 2, 3, 4, 5, 6, 7].map((dia) => ({ dia, modo: "todo_horario", inicio: null, fim: null })));
-const versao = (ligado: boolean, pb: number) =>
-  sql(`INSERT INTO clube_regras_versao (ligado, desconto_pb, todas_as_categorias, categorias, pontos_por_real, horarios)
-       VALUES (${ligado}, ${pb}, true, '{}', 1, '${TODO_DIA}'::jsonb)`);
+/** Uma versão das regras; com pontos (parte 3 da 0072), 2 por real valendo 12 meses. */
+const versao = (ligado: boolean, pb: number, pontos = false) =>
+  sql(`INSERT INTO clube_regras_versao (ligado, desconto_pb, todas_as_categorias, categorias, pontos_por_real, pontos_validade_meses, horarios)
+       VALUES (${ligado}, ${pb}, true, '{}', ${pontos ? 2 : 0}, ${pontos ? 12 : "NULL"}, '${TODO_DIA}'::jsonb)`);
 
 test.beforeAll(() => {
   abrirLojaParaOTeste();
-  versao(true, 500);
+  versao(true, 500, true);
 });
 // Cada teste no seu IP: a loja aceita 10 códigos de entrada por minuto por IP, e sem o cabeçalho todas as telas saem do
 // mesmo IP. Com o IP próprio, as contas criadas aqui não gastam o limite das telas seguintes (loja-conta.spec.ts).
@@ -61,6 +63,14 @@ for (const t of [
     await expect(clube.getByRole("heading", { name: "Clube E-MOTION" })).toBeVisible();
     await expect(clube.getByTestId("desconto-do-clube")).toHaveText("5% no app");
 
+    // As regras dos pontos antes de entrar, com o que acontece na devolução (H17).
+    const regras = clube.getByTestId("regras-dos-pontos-antes");
+    await regras.locator("summary").click();
+    await expect(regras).toContainText("Você ganha 2 pontos a cada R$ 1,00 pago em produtos");
+    await expect(regras).toContainText("Os pontos valem por 12 meses");
+    await expect(regras).toContainText("os pontos usados não voltam");
+    await expect(regras).toContainText("o seu saldo fica negativo");
+
     const cpf = cpfFicticio();
     await clube.getByLabel("CPF", { exact: true }).fill(cpf);
     // Menor de 18: a mensagem do servidor, e nada gravado.
@@ -98,6 +108,9 @@ for (const t of [
     await expect(page.locator("body")).not.toContainText(cpf);
     await expect(clube.getByTestId("endereco-do-membro")).toContainText("Rua do Teste, 45");
     await expect(clube.getByTestId("alergias-do-membro")).toHaveText("Glúten");
+    // Os pontos do membro: saldo, nenhum movimento ainda, e as regras.
+    await expect(clube.getByTestId("saldo-de-pontos")).toHaveText("0 pontos");
+    await expect(clube.getByTestId("pontos-do-clube")).toContainText("Nenhum movimento ainda.");
     await semEstouroDeLargura(page);
 
     // No pedido, o desconto do app (calculado no servidor).
@@ -107,6 +120,8 @@ for (const t of [
     await page.getByLabel("Retirar na loja").check();
     await expect(page.getByText("Clube E-MOTION (5% no app)")).toBeVisible();
     await expect(page.getByTestId("resumo-desconto")).toHaveText(/^− R\$\s?\d+,\d{2}$/);
+    // Os pontos que o pedido vai dar, antes de pagar.
+    await expect(page.getByTestId("resumo-pontos")).toHaveText(/^Este pedido dá \d+ pontos? do Clube E-MOTION, quando o pagamento for confirmado\.$/);
     await semEstouroDeLargura(page);
 
     // Tirar as alergias: apaga na hora.

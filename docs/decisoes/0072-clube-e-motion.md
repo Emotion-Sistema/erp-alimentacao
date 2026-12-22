@@ -1,10 +1,9 @@
 # 0072: Clube E-MOTION (S12, RC-21): membro, desconto do app, pontos e o resto, em partes
 
 - Data: 19/12/2026
-- Status: proposta. Autorizada pelo responsável em 19/12/2026 ("Posso começar o S12 Clube? SIM!"). **Parte 1 construída
-  na branch `feat/s12-clube` (migração 0090, PR 365). Respostas do responsável em 22/12/2026 (seção própria); H28 a H34
-  aguardam o "ok".** Nada no ar. **Não publicar a 0090 sem a
-  parte 2.**
+- Status: proposta. Autorizada pelo responsável em 19/12/2026 ("Posso começar o S12 Clube? SIM!"). **Partes 1 e 2 na
+  `main` (migrações 0090 e 0091, PRs 365 e 371). Parte 3 (os pontos) construída na branch `feat/s12-clube-p3` (migração
+  0094). Respostas do responsável em 22/12/2026 (seção própria); H28 a H34 e H36 a H43 aguardam o "ok".** Nada no ar.
 - Assunto da sessão: S12 Clube E-MOTION (RC-21; RC-07 S12; RC-13 §3a; RC-17; RC-06; ideias 12 e 21)
 - Continua: 0024 (base do Clube e o adendo de 17/12: só os sócios mudam, cada troca vale daqui para frente), 0053 (conta
   do cliente), 0057 a 0060 (pagamento online, convênio e papel da loja), 0061 e 0062 (desconto de funcionário), 0066
@@ -70,7 +69,7 @@ Fatos (código em `main`, 1cd148f):
 |---|---|---|
 | **1 (esta)** | Cadastro do membro (CPF cifrado, nascimento, CEP, alergias com aceite, ofertas), entrar e sair do Clube, desconto do app no servidor com "vale o maior", versões das regras, banco conferindo o desconto, exclusão LGPD estendida, porta do CEP (BrasilAPI + simulador) | 0090 |
 | 2 | **Só os sócios mudam o Clube** (`clube.gerenciar` para sócio investidor, sócio gerente e programador; a tela fica só leitura para os outros), **agendar** uma versão ("vale a partir de" no futuro) e o **horário do desconto no gatilho** do banco (revisão do PR 365, rodada 2). Fica à parte porque é regra de permissão (RC-12) e não se junta com regra de dinheiro no mesmo PR | pequena ou nenhuma |
-| 3 | **Pontos**: extrato, ganho no pagamento confirmado, compensatório, validade, saldo na conta, idempotência, concorrência | sim |
+| **3 (construída)** | **Pontos**: extrato, ganho no pagamento confirmado, compensatório, validade, saldo na conta, idempotência, concorrência | 0094 |
 | 4 | **Prêmios e resgate** (preço do dia), **presentes automáticos** (boas-vindas, aniversário, sentimos sua falta), versões dos prêmios | sim |
 | 5 | **Mesa** (faixa "Entrar no Clube", desconto só nos itens que o membro marca, alerta de alergia na comanda, sair ao pagar), cardápio marcando o que a pessoa evita, baixar uma cópia dos dados; **totem T3** junto da frente dos totens | sim |
 | 6 | **Campanhas** por notificação (depende da 0071, Web Push) e "Novidades". Mandar mensagem a clientes pede confirmação específica do responsável | sim |
@@ -272,6 +271,92 @@ Pendentes:
   recusa com cancelamento, ida) e a tela `clube.spec.ts` (sócio gerente com dois fatores; administrador e gerente só leem e
   recebem 403; agendar e cancelar pela tela).
 
+## Parte 3 em detalhe (construída na branch `feat/s12-clube-p3`, migração 0094)
+Regras do responsável (22/12/2026) que esta parte segue: os pontos são **manuais e começam desligados** até um sócio
+definir (H13 a H15); **pontos usados num pedido devolvido não voltam**, dito com clareza nas regras mostradas ao cliente
+(H17); **o saldo pode ficar negativo** (H17, resposta "A"); H16 e H18 (entram no pagamento confirmado, saem por
+compensatório; sair do Clube congela, apagar a conta zera).
+- **Ligar os pontos:** na aba "Pontos e prêmios" da gestão, os sócios escolhem **pontos por real** (0 a 100) e a
+  **validade em meses** (1 a 36, nova). Os pontos só valem com o Clube ligado, pontos por real acima de 0 **e** a validade
+  escolhida; sem a validade, a gestão recusa ("Para ligar os pontos, escolha também por quantos meses eles valem.") e o
+  banco também (versão nova com pontos e sem validade não entra). Versões antigas com pontos e sem validade não dão pontos.
+- **Banco (migração 0094, reversível):**
+  - `clube_regras.pontos_validade_meses` e `clube_regras_versao.pontos_validade_meses` (a versão guarda a validade).
+  - `loja_pedido.clube_pontos` e `clube_pontos_versao_id`: o que o pedido vai dar e a versão que valeu. O gatilho
+    `loja_pedido_pontos_clube` recusa o pedido cujos pontos não são exatamente os da conta (membro ativo) pela versão que
+    vale agora: reais inteiros de (total - parte da empresa - taxa de entrega) x pontos por real. O pedido online já é
+    imutável (0074).
+  - `clube_ponto_movimento`, o extrato, **só de inserção** (RC-17), sem dado pessoal: `ganho` (o lote de um pedido, com
+    quando vence), `estorno` (pedido cancelado ou devolvido), `vencimento` (o que sobrou de um lote na data), `conta_apagada`
+    (zera) e `resgate` (parte 4; o banco ainda recusa). Chaves únicas: um ganho por pedido, um estorno e um vencimento por
+    lote, uma conta apagada por conta. O autor é o técnico da loja online nos automáticos e quem cancelou no estorno.
+  - **Quem grava é o banco:** o ganho, pelo gatilho da cobrança online que passa a "pago" (o aviso do provedor, a consulta
+    do worker ou a confirmação do cartão), na mesma transação; o estorno, pelo gatilho do cancelamento gravado; o
+    vencimento, pela função `clube_pontos_vencer(conta)`; o zerar, pela função da exclusão. Todos SECURITY DEFINER e com a
+    conta travada; a gestão e o worker não inserem nem mudam o extrato (permissão retirada), a loja só lê. O gatilho
+    `clube_ponto_movimento_confere` confere cada movimento (o pedido pago e o número; o cancelamento e o valor; o lote
+    vencido e o que sobrou; a conta apagada e o saldo) e recusa qualquer movimento numa conta apagada.
+  - `clube_pontos_lotes(conta)`: o que sobra de cada lote, **os mais antigos primeiro**. O lote estornado depois de usado
+    deixa de segurar o uso, que passa para o lote seguinte: é assim que "os próximos pontos cobrem a diferença" do saldo
+    negativo.
+- **Domínio:** `clube-pontos.ts` (os pontos do pedido para o resumo e o "Pagar", o saldo, a conta, o vencimento do worker)
+  e `clube-pontos-comum.ts` (os textos das regras dos pontos, presos à versão 2026-12-22 por teste, e os tipos). O resumo
+  do pedido ganha `pontosDoClube`; o "Pagar" grava os pontos com a versão, sob a mesma trava compartilhada das regras.
+- **Loja:** na conta, "Seus pontos" (saldo, o próximo vencimento, o extrato com o número do pedido e "Regras dos pontos");
+  antes de entrar no Clube, as mesmas regras; no resumo do pedido, "Este pedido dá N pontos do Clube E-MOTION, quando o
+  pagamento for confirmado.". Quem saiu do Clube continua vendo os pontos parados.
+- **Worker:** de hora em hora (e ao subir), vence os lotes que passaram da data. A conta da pessoa também vence ao abrir.
+- **Gestão:** a aba "Pontos e prêmios" mostra se os pontos estão ligados, com os pontos por real e a validade. A gestão
+  não vê saldo nem extrato de ninguém nesta parte (H41).
+- **Textos para o cliente:** provisórios, no dossiê do jurídico (`docs/juridico/clube-pontos/`, com as perguntas P1 a P6).
+- **Saldo negativo nesta parte:** como a troca por prêmios só vem na parte 4, nada nesta parte usa pontos; o banco já faz
+  a conta do saldo negativo (H17 "A") e o teste confere com um uso gravado à parte, só no banco de teste.
+
+### Hipóteses da parte 3 (para o "ok" do responsável)
+- **H36. Quem ganha e sobre o quê:** todo pedido online pago de quem é membro ativo no "Pagar", **seja qual for o desconto
+  que valeu** (Clube, funcionário ou convênio); a base é o que a pessoa paga online menos a taxa de entrega inteira (a parte
+  da empresa nunca conta). É o que o regulamento enviado ao jurídico já diz. **Recomendação:** sim. **Alternativa:** sem
+  pontos quando vale o desconto de funcionário (o funcionário já tem o desconto maior).
+- **H37. A regra do pedido é a do "Pagar":** o número de pontos e a versão ficam gravados no pedido quando ele é feito; os
+  pontos entram na confirmação do pagamento, mesmo que nesse meio tempo a regra mude ou a pessoa saia do Clube (aí ficam
+  parados). Conta apagada antes da confirmação: não entram. **Recomendação:** sim.
+- **H38. Validade:** os sócios escolhem de 1 a 36 meses, obrigatória para ligar os pontos (não há "nunca vencem"). A data
+  de cada lote fica fixa no ganho: mudar a validade vale só para os pontos ganhos depois. **Recomendação:** sim.
+- **H39. Aviso antes de vencer:** não nesta parte (depende da pergunta 15 ao jurídico e das notificações da parte 6); a
+  conta mostra "N pontos vencem em DD/MM/AAAA". **Recomendação:** sim.
+- **H40. Cancelamento depois do vencimento:** sai só o que o pedido deu e ainda não venceu (o que venceu já saiu). Só a
+  gerência cancela pedido online pago (0058); a loja online não tem devolução parcial. **Recomendação:** sim.
+- **H41. Gestão:** nesta parte a gestão não vê saldo nem extrato de ninguém (a lista vem na parte 7); o valor de
+  referência do ponto (H14) e o "devido aos membros" ficam para a parte 4, com os prêmios. **Recomendação:** sim.
+- **H42. Sem retroativo:** pedidos feitos antes de os sócios ligarem os pontos não dão pontos depois. **Recomendação:** sim.
+- **H43. Mesa e totem:** os pontos desta parte são só da loja online; a mesa e o totem usam o mesmo extrato quando
+  chegarem (parte 5 e a frente dos totens). **Recomendação:** sim.
+
+### Evidência da parte 3 (22/12/2026)
+- `packages/dominio/testes/clube-pontos.teste.ts` (PostgreSQL real; o "Pagar" e a conta pelo papel `erp_loja`; a
+  confirmação, o cancelamento e o vencimento pelo `erp_app`; duas conexões nas disputas): os textos presos à versão;
+  desligados (0 por real, Clube desligado, quem não é membro, o convidado, versão antiga sem validade); o número no resumo
+  e no pedido (reais inteiros, sem a taxa); o ganho só na confirmação, com a validade da versão; aviso repetido, dois
+  avisos ao mesmo tempo e a conferência do worker (um ganho só); a troca de regra no meio do "Pagar"; o banco recusando o
+  forjado (pedido e ganho); a loja e a gestão sem gravar no extrato; o extrato só de inserção; o cancelamento (dois toques,
+  outra chave); o saldo negativo e o lote seguinte cobrindo a diferença; o vencimento por lote, os mais antigos primeiro,
+  duas conferências ao mesmo tempo, o worker sozinho; sair do Clube (parados) e voltar; apagar a conta (zerados, nada mais
+  entra), também ao mesmo tempo que a confirmação do pagamento.
+- `packages/banco/testes/migracao-0094.teste.ts`: ida, volta letra por letra da função da exclusão, recusa com validade
+  nas regras, com pedido que gravou pontos e com movimento, e ida de novo.
+- Ajustados: `clube.teste.ts` (a validade obrigatória), `clube-socios.teste.ts`, `clube-membro.teste.ts`,
+  `migracao-0090.teste.ts`, `loja-papel.teste.ts` (as funções novas da loja) e o ensaio da homologação (as listas).
+- Telas: `clube.spec.ts` (a validade na aba dos pontos: sem ela recusa, fora de 1 a 36 recusa, salva e volta a desligar),
+  `ajuda-nos-campos.spec.ts` e `loja-clube.spec.ts` (os pontos na conta e as regras antes de entrar).
+- 29 mutações, cada uma deixou ao menos um teste vermelho: no banco, o ganho sem conferir a conta apagada, sem o número,
+  sem o pagamento confirmado; o extrato sem bloquear a conta apagada; o estorno sem descontar o vencido (no gatilho e na
+  conferência); o cancelamento sem tirar; o vencimento antes da data (na função e na conferência); os lotes sem a ordem dos
+  usos; o pedido sem conferir os pontos, contando a taxa, sem exigir a validade ou o membro; a exclusão sem zerar; sem o
+  ganho único; a validade fixa; o resgate aceito antes da parte 4; a gestão gravando no extrato; versão nova com pontos e
+  sem validade; no domínio, os pontos com a taxa, o "Pagar" gravando 0, a conta sem vencer ao abrir, sem exigir a validade,
+  a gestão salvando pontos sem validade, o worker sem vencer, a versão sem a validade, o Clube desligado dando pontos e as
+  regras sem a frase do saldo negativo.
+
 ## Revisão do PR 365 (rodada 1, APROVADO COM AJUSTES), corrigido na mesma branch
 1. Endereço contado em letras no servidor e em bytes no banco: um endereço válido com letras de 3 bytes dava erro 500 e o
    PostgreSQL gravava a linha inteira (endereço, nascimento) no registro dele. Agora o servidor confere em bytes (teto de
@@ -321,9 +406,10 @@ Pendentes:
 
 ## Pendências
 - Envio real do e-mail do código (0053).
-- Revisão jurídica dos textos (H12) e perguntas ao contador (H14, H19).
+- Revisão jurídica dos textos (H12, e as regras dos pontos: dossiê `docs/juridico/clube-pontos/`) e perguntas ao contador
+  (H14, H19).
 - Ferramenta do encarregado de dados na gestão (CPF tomado por outra pessoa, exclusão por outro canal).
-- Partes 2 a 6.
+- Partes 4 a 7.
 
 ## Critério de aceite e evidência (parte 1)
 - `packages/dominio/testes/clube-membro.teste.ts` (PostgreSQL real, papel `erp_loja`): entrar (CPF inválido, menor de
