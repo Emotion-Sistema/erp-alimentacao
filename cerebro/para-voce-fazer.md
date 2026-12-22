@@ -138,7 +138,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 - [x] ✔ 16/12/2026: Totens (decisão 0066): H1 a H10 aprovadas pelo responsável.
 - [x] ✔ 18/12/2026: Totens ligados à conta do app (ideia nº 21): H11 a H16 aprovadas.
 - [ ] 👉 (sem resposta por agora, 18/12/2026) Sorveteria no totem (ideia nº 22): perguntar à franqueadora se a E-MOTION pode vender o sorvete pelo próprio totem/sistema, qual é o modelo exato da balança do self-service e se ela imprime etiqueta com código de barras.
-- [ ] 👉 Totens: dar o "ok" (ou ajustar) às hipóteses H24 a H34 do padrão alto (decisão 0066, último adendo).
+- [x] ✔ 22/12/2026: Totens: H24 a H34 do padrão alto aprovadas ("Aprovo H24 a H34").
 - [ ] 👉 Totens: mandar `cerebro/frentes/totens-pesquisa/perguntas-para-adquirentes.md` ao comercial de 2 ou 3 adquirentes (sugestão: Mercado Pago e Cielo) e trazer as respostas por escrito, com os links da documentação.
 - [ ] 👉 Totens (relatório de alto padrão, 22/12/2026): ler `cerebro/frentes/totens-pesquisa/reports/Totem de alto padrão no Brasil.md` e decidir: adquirente (Mercado Pago Point ou Cielo Conecta têm documentação pública de totem), vale-refeição, piloto só com Pix fora do almoço ou esperar o cartão, nível de acessibilidade, nota impressa ou por QR, "pagar no caixa" pelo totem, quantos totens e quem cadastra alérgenos.
 - [ ] 👉 Totens: perguntar ao dono qual maquininha a loja usa (operadora e modelo) e se aceita uma que se ligue ao sistema (mesmas perguntas 13 a 15 de `docs/testes/roteiro-de-testes-e11-a-e16.md`). Sem isso, o totem começa só com Pix.
