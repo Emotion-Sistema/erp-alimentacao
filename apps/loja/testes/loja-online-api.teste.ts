@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import { provedorCartaoDoAmbiente, provedorPixDoAmbiente, salvarBairroDaLojaOnline, salvarCategoria, salvarConfigDaLojaOnline, salvarProduto, salvarTipoDeProducao, type Ator } from "@erp/dominio";
-import { atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "../../../packages/dominio/testes/apoio";
+import { atorDoCargo, bancoDaLoja, bancoDeTeste, naMesmaJanela, prepararDados } from "../../../packages/dominio/testes/apoio";
 import * as api from "../src/servidor/loja-online";
 
 let db: Banco;
@@ -229,13 +229,16 @@ describe("API pública da loja online", () => {
   });
 
   it("limite por carrinho: passou de 40 revisões no minuto, 429", async () => {
-    const corpo = pedido();
-    const status: number[] = [];
-    for (let i = 0; i < api.LIMITES.revisar.carrinho + 1; i++) status.push((await chamar(api.revisar, "/api/loja/revisar", { corpo })).status);
+    // Numa janela só do limite (minuto fixo, pelo relógio do banco), com um carrinho novo a cada tentativa.
+    const [status, depois] = await naMesmaJanela(db, ["minuto"], async () => {
+      const corpo = pedido();
+      const st: number[] = [];
+      for (let i = 0; i < api.LIMITES.revisar.carrinho + 1; i++) st.push((await chamar(api.revisar, "/api/loja/revisar", { corpo })).status);
+      return [st, await (await chamar(api.revisar, "/api/loja/revisar", { corpo })).json()] as const;
+    });
     expect(status.slice(0, -1).every((s) => s === 200)).toBe(true);
     expect(status.at(-1)).toBe(429);
-    const r = await chamar(api.revisar, "/api/loja/revisar", { corpo });
-    expect(await r.json()).toEqual({ erro: "bloqueado", mensagem: expect.stringContaining("Espere um minuto") });
+    expect(depois).toEqual({ erro: "bloqueado", mensagem: expect.stringContaining("Espere um minuto") });
   });
 
   it("limite por IP (atrás do nosso proxy) e o teto geral de cada rota", async () => {
@@ -243,17 +246,22 @@ describe("API pública da loja online", () => {
     process.env.CONFIAR_PROXY = "1";
     const original = { ...api.LIMITES.cardapio };
     try {
-      const ip = `10.26.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`;
-      api.LIMITES.cardapio.ip = 3;
-      const s: number[] = [];
-      for (let i = 0; i < 4; i++) s.push((await chamar(api.verCardapio, "/api/loja/cardapio", { metodo: "GET", ip })).status);
+      // Numa janela só do limite (minuto fixo, pelo relógio do banco), com IPs novos a cada tentativa.
+      const [s, outroIp, geral] = await naMesmaJanela(db, ["minuto"], async () => {
+        const ip = `10.26.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`;
+        Object.assign(api.LIMITES.cardapio, original, { ip: 3 });
+        const st: number[] = [];
+        for (let i = 0; i < 4; i++) st.push((await chamar(api.verCardapio, "/api/loja/cardapio", { metodo: "GET", ip })).status);
+        // Outro IP continua entrando.
+        const outro = (await chamar(api.verCardapio, "/api/loja/cardapio", { metodo: "GET", ip: `10.99.${Math.floor(Math.random() * 250)}.1` })).status;
+        // Teto geral: vale mesmo sem IP (todos juntos).
+        api.LIMITES.cardapio.ip = original.ip;
+        api.LIMITES.cardapio.todos = 1;
+        return [st, outro, (await chamar(api.verCardapio, "/api/loja/cardapio", { metodo: "GET" })).status] as const;
+      });
       expect(s).toEqual([200, 200, 200, 429]);
-      // Outro IP continua entrando.
-      expect((await chamar(api.verCardapio, "/api/loja/cardapio", { metodo: "GET", ip: "10.99.0.1" })).status).toBe(200);
-      // Teto geral: vale mesmo sem IP (todos juntos).
-      api.LIMITES.cardapio.ip = original.ip;
-      api.LIMITES.cardapio.todos = 1;
-      expect((await chamar(api.verCardapio, "/api/loja/cardapio", { metodo: "GET" })).status).toBe(429);
+      expect(outroIp).toBe(200);
+      expect(geral).toBe(429);
     } finally {
       Object.assign(api.LIMITES.cardapio, original);
       if (antes === undefined) delete process.env.CONFIAR_PROXY;
@@ -267,12 +275,16 @@ describe("API pública da loja online", () => {
     const original = api.LIMITES.cardapio.ip;
     try {
       api.LIMITES.cardapio.ip = 2;
-      const faixa = `2001:db8:${Math.floor(Math.random() * 60000).toString(16)}:26`;
-      const s: number[] = [];
-      for (const fim of ["::1", ":ffff::9", "::abcd"]) s.push((await chamar(api.verCardapio, "/api/loja/cardapio", { metodo: "GET", ip: `${faixa}${fim}` })).status);
+      // Numa janela só do limite (minuto fixo, pelo relógio do banco), com uma faixa nova a cada tentativa.
+      const [s, outraFaixa] = await naMesmaJanela(db, ["minuto"], async () => {
+        const faixa = `2001:db8:${Math.floor(Math.random() * 60000).toString(16)}:26`;
+        const st: number[] = [];
+        for (const fim of ["::1", ":ffff::9", "::abcd"]) st.push((await chamar(api.verCardapio, "/api/loja/cardapio", { metodo: "GET", ip: `${faixa}${fim}` })).status);
+        // Outra faixa /64 continua entrando.
+        return [st, (await chamar(api.verCardapio, "/api/loja/cardapio", { metodo: "GET", ip: `${faixa.slice(0, -2)}27::1` })).status] as const;
+      });
       expect(s).toEqual([200, 200, 429]);
-      // Outra faixa /64 continua entrando.
-      expect((await chamar(api.verCardapio, "/api/loja/cardapio", { metodo: "GET", ip: `${faixa.slice(0, -2)}27::1` })).status).toBe(200);
+      expect(outraFaixa).toBe(200);
     } finally {
       api.LIMITES.cardapio.ip = original;
       if (antes === undefined) delete process.env.CONFIAR_PROXY;
@@ -302,16 +314,20 @@ describe("API pública da loja online", () => {
     process.env.CONFIAR_PROXY = "1";
     const original = { ...api.LIMITES.cardapio };
     try {
-      const rodada = Math.floor(Math.random() * 200) + 20;
       api.LIMITES.cardapio.ip = 3;
-      // O fusível geral, contando o que já houve neste minuto, com folga só para 5 a mais.
-      const geral = Number((await sql<{ c: number }>`SELECT coalesce(max(contagem), 0)::int AS c FROM limite_publico WHERE chave = 'loja:cardapio:todos' AND janela = date_trunc('minute', now())`.execute(db)).rows[0]!.c);
-      api.LIMITES.cardapio.todos = geral + 5;
-      const s1: number[] = [];
-      for (let i = 0; i < 10; i++) s1.push((await chamar(api.verCardapio, "/api/loja/cardapio", { metodo: "GET", ip: `10.${rodada}.1.1` })).status);
+      // A conta do fusível e a rajada na MESMA janela do minuto (pelo relógio do banco), com IPs novos a cada tentativa.
+      const [s1, outroIp] = await naMesmaJanela(db, ["minuto"], async () => {
+        const rodada = Math.floor(Math.random() * 200) + 20;
+        // O fusível geral, contando o que já houve neste minuto, com folga só para 5 a mais.
+        const geral = Number((await sql<{ c: number }>`SELECT coalesce(max(contagem), 0)::int AS c FROM limite_publico WHERE chave = 'loja:cardapio:todos' AND janela = date_trunc('minute', now())`.execute(db)).rows[0]!.c);
+        api.LIMITES.cardapio.todos = geral + 5;
+        const st: number[] = [];
+        for (let i = 0; i < 10; i++) st.push((await chamar(api.verCardapio, "/api/loja/cardapio", { metodo: "GET", ip: `10.${rodada}.1.1` })).status);
+        // O IP barrado não gastou o geral: outro IP ainda entra.
+        return [st, (await chamar(api.verCardapio, "/api/loja/cardapio", { metodo: "GET", ip: `10.${rodada}.2.2` })).status] as const;
+      });
       expect(s1).toEqual([200, 200, 200, 429, 429, 429, 429, 429, 429, 429]);
-      // O IP barrado não gastou o geral: outro IP ainda entra.
-      expect((await chamar(api.verCardapio, "/api/loja/cardapio", { metodo: "GET", ip: `10.${rodada}.2.2` })).status).toBe(200);
+      expect(outroIp).toBe(200);
     } finally {
       Object.assign(api.LIMITES.cardapio, original);
       if (antes === undefined) delete process.env.CONFIAR_PROXY;

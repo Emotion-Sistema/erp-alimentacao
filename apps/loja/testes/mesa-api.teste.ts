@@ -19,6 +19,7 @@ import {
   atorDoCargo,
   bancoDaLoja,
   bancoDeTeste,
+  naMesmaJanela,
   prepararDados,
 } from "../../../packages/dominio/testes/apoio";
 import * as api from "../src/servidor/mesa";
@@ -201,21 +202,15 @@ describe("API pública da mesa", () => {
   });
 
   it("limite de requisições por mesa: passou do máximo, 429", async () => {
-    const codigo = codigoQualquer();
-    const status: number[] = [];
     // O limite conta por janela de minuto fixa (date_trunc no relógio do banco): se as 21 chamadas atravessassem a virada
     // do minuto, a contagem recomeçava e a 21ª dava 404 (falhou assim na suíte de 16/12/2026; reproduzido começando a 20 ms
-    // da virada). Perto da virada, espera o minuto novo.
-    const segundo = (await sql<{ s: number }>`SELECT extract(second FROM clock_timestamp())::float8 AS s`.execute(db)).rows[0]!.s;
-    if (segundo > 57) await new Promise((ok) => setTimeout(ok, Math.ceil((60.2 - segundo) * 1000)));
-    for (let i = 0; i < 21; i++)
-      status.push(
-        (
-          await chamar(api.chamar, codigo, {
-            corpo: JSON.stringify({ motivo: "conta" }),
-          })
-        ).status,
-      );
+    // da virada). Perto da virada espera o minuto novo, e se mesmo assim virar no meio, de novo com outra mesa.
+    const status = await naMesmaJanela(db, ["minuto"], async () => {
+      const codigo = codigoQualquer();
+      const st: number[] = [];
+      for (let i = 0; i < 21; i++) st.push((await chamar(api.chamar, codigo, { corpo: JSON.stringify({ motivo: "conta" }) })).status);
+      return st;
+    });
     expect(status.slice(0, 20).every((s) => s === 404)).toBe(true);
     expect(status[20]).toBe(429);
   });
