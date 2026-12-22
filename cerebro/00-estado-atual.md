@@ -8,20 +8,24 @@ Atualizado em: 22/12/2026
     `naMesmaJanela` para testes de limite de janela fixa; `convenios.ts` calcula os resumos scrypt 3 de cada vez, com
     marca de parar se um falhar. O revisor deu APROVADO COM AJUSTES; ajustes em d1fdfee.
     - Pendência de causa raiz: `apps/site` `cms.teste.ts` deu 503 uma vez na suíte; está com o mesmo agente.
-  - **PR 366 (Programador pode tudo):** a rodada 3 do revisor aprovou a segurança da quarentena H7 (não achou caminho
-    para tomar conta privilegiada). Reprovou só pelo CI vermelho: `telas-faltantes.spec.ts:567` esperava o texto sem
-    "Programador". O agente corrige isso e mais 2 itens:
-    - aviso ao trocar o código do tablet de Programador ou sócio gerente (`estacao.ts:113`);
+  - **PR 366 (Programador pode tudo, migração 0089): JUNTADO na main (c94f695).** A rodada 3 do revisor aprovou a
+    segurança da quarentena H7 (não achou caminho para tomar conta privilegiada) e reprovou só pelo CI. Entraram os
+    ajustes:
+    - texto da tela de autorizações (`telas-faltantes.spec.ts:567`);
+    - aviso ao trocar o código do tablet de sócio ou Programador (`estacao.ts:113`);
     - auditoria de 2 recusas: definir senha de pessoa desligada; senha nova curta ou igual à provisória.
+  - **PR 377 (`fix/programador-ve-tudo-caixa`, migração 0092):** o Programador vê tudo no fechamento às cegas
+    (`CARGOS_QUE_VEEM_TUDO` e `caixa_ve_tudo`). Aberto, sem auto-merge, no revisor. **Próxima migração livre: 0093.**
   - **PR 363 (E28 parte 3, avisos no celular):** auto-merge ligado. O CI em b509a65 falhou em `loja-avisos.spec.ts:221`
-    ("avisos-ligados" não apareceu). O agente está achando a causa.
-  - **Clube, PRs 365 e 371 (partes 1 e 2):** o revisor aprovou o código, mas o "Ensaio da homologação" está vermelho:
-    `infra/homologacao/ensaio-local.sh:159-160` não lista `clube_membro_ativo`, `clube_versao_vigente` e
-    `loja_conta_apagar_clube`, que a 0090 dá ao `erp_loja`. Ajuste baixo em `clube.ts:507-591` (campanhas +
-    agendamento no mesmo pedido). O agente está corrigindo. Os dois PRs entram juntos.
-  - **Próxima ordem:** (1) fechar PRs 363, 366, 365 e 371; (2) depois do 366, o PR pequeno pondo `programador` em
-    `CARGOS_QUE_VEEM_TUDO` (`caixa-cego.ts`) e em `caixa_ve_tudo`; (3) E29 Entregas, com a ideia nº 23 (antes,
-    pesquisar serviços de mapa e preços; nunca contratar); (4) Portão 3.
+    ("avisos-ligados" não apareceu). A falha foi reproduzida localmente; a correção está em andamento.
+  - **Clube, PR 365 (partes 1 e 2):** o PR 371 (parte 2) foi juntado dentro da `feat/s12-clube` (3e034dd); o 365
+    leva agora as duas partes. O revisor aprovou o código. O "Ensaio da homologação" ficou verde: as 3 funções do Clube
+    que a 0090 dá ao `erp_loja` (`clube_membro_ativo`, `clube_versao_vigente`, `loja_conta_apagar_clube`) entraram na
+    lista do `ensaio-local.sh`. Falta encaixar a main (com o 366) na 365 e esperar o CI verde para juntar.
+  - **17h40 UTC:** o limite de 5 h de uso parou todos os agentes. Eles voltaram por SendMessage, e o PostgreSQL precisou
+    de `service postgresql start`.
+  - **Próxima ordem:** (1) fechar PRs 363, 365 e 377; (2) E29 Entregas, com a ideia nº 23 (antes, pesquisar serviços
+    de mapa e preços; nunca contratar); (3) Portão 3.
 - **22/12, tarde.**
   - **Juntados na main:** PR 352 (sangria às cegas, migração 0085; o responsável escolheu "A" e os textos da 0069
     foram corrigidos), PR 368 (limite da base do CI de 15 para 25 min) e PR 367 (cérebro).
@@ -308,7 +312,7 @@ Tudo sobre um núcleo único. Detalhes em `docs/01-visao-e-escopo.md`.
 ## Histórico de sessões
 | Data | Assunto | Resultado | Diário |
 |---|---|---|---|
-| 22/12/2026 | Fechamento de PRs (E28, Programador, Clube, testes instáveis) | PRs 372 e 374 juntados; 363, 366, 365 e 371 em correção do CI/ensaio | `diario/2026-12-22-fechamento-de-prs.md` |
+| 22/12/2026 | Fechamento de PRs (E28, Programador, Clube, testes instáveis) | PRs 372, 374 e 366 juntados; 371 dentro do 365; 377 (programador na sangria, 0092) no revisor; 363 e 365 esperando CI | `diario/2026-12-22-fechamento-de-prs.md` |
 | 16/12/2026 | Totens de autoatendimento (auditoria e arquitetura) | Auditoria só de leitura com evidências; ideia nº 20; decisão 0066 proposta; frente `totens.md`; sem código | `diario/2026-12-16-totens-auditoria.md` |
 | 03/12/2026 | E12 disponibilidade | PR 186: disponibilidade calculada, Acabou/Voltou, horário no servidor, margem do delivery, telas; revisor aprovou na 3ª | `diario/2026-12-03-e12-disponibilidade.md` |
 | 03/12/2026 | Falhas do CI e trabalho em vários chats | Causas achadas; decisão 0032 (maestro e obras), skills `abrir-obra` e `conferencia-geral`, quadro e prompts | `diario/2026-12-03-maestro-e-obras.md` |
