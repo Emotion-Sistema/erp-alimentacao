@@ -364,9 +364,17 @@ compensatório; sair do Clube congela, apagar a conta zera).
   com teste da cobrança mudada para "pago" à mão pela gestão e pela loja; (3) testes de cancelar e vencer ao mesmo tempo, do
   worker sem gravar no extrato e, no ensaio da homologação, da gestão e do worker tentando gravar direto; (4) e (5) acima,
   na H40 e na ordem dos lotes.
-- 34 mutações (29 + 5 da revisão: o worker sem filtrar o que sobra, o ganho sem conferir o Pago no gatilho e na
-  conferência, o worker gravando no extrato, o cancelamento sem a trava da conta), cada uma deixou ao menos um teste
-  vermelho. As 29 primeiras: no banco, o ganho sem conferir a conta apagada, sem o número,
+- **Revisão 2 do PR 381 (APROVADO COM AJUSTES, só testes):** três mutações do revisor passavam com a suíte verde (a
+  conferência sem exigir o Pago do pedido, a conferência sem exigir o pedido liberado e o gatilho do ganho sem exigir o
+  pedido liberado), porque o teste da cobrança forjada faltava as duas coisas ao mesmo tempo. Entraram o caso A (cobrança
+  "pago" com o Pago do pedido gravado e o pedido não liberado) e o caso B (pedido liberado e cobrança "pago" sem o Pago),
+  montados pelo superusuário com os gatilhos desligados só na montagem; nos dois, o banco recusa o ganho gravado direto e o
+  gatilho do fim da transação não dá pontos. O teste de cancelar e vencer ao mesmo tempo agora espera ver as duas conexões
+  paradas na trava da conta (`pg_locks`), em vez de um tempo fixo.
+- 37 mutações, cada uma deixou ao menos um teste vermelho: 29 da construção, 5 da revisão 1 (o worker sem filtrar o que
+  sobra, o gatilho do ganho sem conferir o Pago, a conferência só com o estado "pago", o worker gravando no extrato, o
+  cancelamento sem a trava da conta) e 3 da revisão 2 (a conferência sem o Pago do pedido, a conferência sem o pedido
+  liberado e o gatilho sem o pedido liberado). As 29 da construção: no banco, o ganho sem conferir a conta apagada, sem o número,
   sem o pagamento confirmado; o extrato sem bloquear a conta apagada; o estorno sem descontar o vencido (no gatilho e na
   conferência); o cancelamento sem tirar; o vencimento antes da data (na função e na conferência); os lotes sem a ordem dos
   usos; o pedido sem conferir os pontos, contando a taxa, sem exigir a validade ou o membro; a exclusão sem zerar; sem o

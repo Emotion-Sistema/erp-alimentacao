@@ -431,6 +431,51 @@ describe("só o pagamento confirmado de verdade dá pontos (revisão do PR 381, 
     await pagarEConfirmar(m);
     expect(await saldo(m.contaId)).toBe(114);
   });
+
+  /** A cobrança passa a "pago" com os gatilhos ligados (o gatilho do fim da transação roda). */
+  const marcarPago = (pagamentoId: number) =>
+    sql`UPDATE loja_pagamento SET estado = 'pago', motivo = 'pago', id_pagamento = ${`FORJADO${pagamentoId}`}, valor_pago_centavos = valor_centavos,
+      pago_em = clock_timestamp(), encerrado_em = clock_timestamp() WHERE id = ${pagamentoId}`.execute(db);
+  const ganhoDireto = async (contaId: number, p: Awaited<ReturnType<typeof pagar>>) =>
+    erroDoBanco(
+      sql`INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, loja_pedido_id, versao_id, expira_em, por)
+        VALUES (${contaId}, 'ganho', 114, ${p.id}, ${p.clube_pontos_versao_id}, now(), ${await autorTecnico()})`.execute(db),
+    );
+  const liberada = async (pedidoId: number) =>
+    (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_rodada WHERE pedido_id = ${pedidoId} AND estado = 'enviada'`.execute(db)).rows[0]!.n > 0;
+
+  it("caso A (revisão 2): cobrança 'pago' COM o Pago do pedido gravado, mas o pedido NÃO liberado: nenhum ponto", async () => {
+    const m = await membro();
+    const p = await pagar(m);
+    // Montagem, só no banco de teste e pelo superusuário, com os gatilhos desligados só aqui: o Pago do pedido gravado.
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, valor_centavos, chave, por, loja_pagamento_id)
+        SELECT ${p.pedido_id}, NULL, 'pix', valor_centavos, ${`forjado-a-${p.pagamento_id}`}, NULL, id FROM loja_pagamento WHERE id = ${p.pagamento_id}`.execute(trx);
+    });
+    await marcarPago(p.pagamento_id);
+    expect(await liberada(p.pedido_id)).toBe(false);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_pagamento WHERE loja_pagamento_id = ${p.pagamento_id}`.execute(db)).rows[0]!.n).toBe(1);
+    expect((await ganhoDireto(m.contaId, p)).message).toMatch(/não confere com o pedido pago/);
+    expect(await extrato(m.contaId)).toEqual([]);
+  });
+
+  it("caso B (revisão 2): pedido liberado e cobrança 'pago' SEM o Pago do pedido: nenhum ponto", async () => {
+    const m = await membro();
+    const p = await pagar(m);
+    // Montagem, só no banco de teste e pelo superusuário, com os gatilhos desligados só aqui: o pedido marcado como
+    // liberado para a cozinha sem o Pago (o banco não deixa liberar assim pelo caminho de sempre: gatilho da 0078).
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`UPDATE pedido_rodada SET estado = 'enviada', enviada_por = ${await autorTecnico()}, enviada_em = clock_timestamp() WHERE pedido_id = ${p.pedido_id}`.execute(trx);
+    });
+    // Com os gatilhos ligados: a cobrança passa a "pago" (o gatilho do fim da transação roda).
+    await marcarPago(p.pagamento_id);
+    expect(await liberada(p.pedido_id)).toBe(true);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_pagamento WHERE loja_pagamento_id = ${p.pagamento_id}`.execute(db)).rows[0]!.n).toBe(0);
+    expect((await ganhoDireto(m.contaId, p)).message).toMatch(/não confere com o pedido pago/);
+    expect(await extrato(m.contaId)).toEqual([]);
+  });
 });
 
 describe("cancelamento e devolução (H16, H17)", () => {
@@ -491,6 +536,19 @@ describe("validade por lote (H15, H38)", () => {
     expect(await vencerPontosDoClube(app, 1)).toEqual({ contas: 0, pontos: 0 });
   });
 
+  /** Espera até `n` conexões estarem paradas na trava (consultiva) de alguma conta de pontos, no máximo 10 s. */
+  async function esperarNaTrava(n: number) {
+    for (let i = 0; i < 200; i++) {
+      const r = (
+        await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+          WHERE l.locktype = 'advisory' AND NOT l.granted AND a.wait_event_type = 'Lock' AND a.datname = current_database()`.execute(db)
+      ).rows[0]!.n;
+      if (r >= n) return;
+      await new Promise((ok) => setTimeout(ok, 50));
+    }
+    throw new Error(`não vi ${n} conexões esperando a trava da conta`);
+  }
+
   it("cancelar e vencer ao mesmo tempo na mesma conta: sai uma vez só, o saldo fica 0", async () => {
     const m = await membro();
     const p = await pagarEConfirmar(m);
@@ -502,9 +560,10 @@ describe("validade por lote (H15, H38)", () => {
     await outroDb.transaction().execute(async (trx) => {
       await sql`SELECT pg_advisory_xact_lock(hashtext(${`clube_pontos:${m.contaId}`}))`.execute(trx);
       vencendo = sql`SELECT clube_pontos_vencer(${m.contaId})`.execute(outroApp);
-      await new Promise((ok) => setTimeout(ok, 300));
+      await esperarNaTrava(1);
       cancelando = cancelar(p.pedido_id);
-      await new Promise((ok) => setTimeout(ok, 300));
+      // A disputa de verdade (revisão 2 do PR 381): as duas conexões esperando a trava da conta, vistas no pg_locks.
+      await esperarNaTrava(2);
     });
     await Promise.all([vencendo, cancelando]);
     const saem = (await extrato(m.contaId)).filter((x) => x.tipo !== "ganho");
