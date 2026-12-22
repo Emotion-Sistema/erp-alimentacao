@@ -891,8 +891,10 @@ describe("revisão do PR 365", () => {
     const segurando = new Promise<void>((ok) => (soltar = ok));
     let travou!: () => void;
     const travada = new Promise<void>((ok) => (travou = ok));
+    let pidDaTrava = 0;
     const trava = outroDb.transaction().execute(async (trx) => {
       await sql`SELECT id FROM estoque_item WHERE id = ${item} FOR UPDATE`.execute(trx);
+      pidDaTrava = (await sql<{ pid: number }>`SELECT pg_backend_pid() AS pid`.execute(trx)).rows[0]!.pid;
       travou();
       await segurando;
       await sql`UPDATE categoria SET ativo = false WHERE id = ${doces}`.execute(trx);
@@ -900,12 +902,16 @@ describe("revisão do PR 365", () => {
     try {
       await travada;
       const pagamento = erroDe(pagar(m, b));
-      for (let i = 0; i < 200; i++) {
-        // Alguém deste banco parado esperando uma trava de linha (o "Pagar" na reserva).
-        const r = await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`.execute(db);
-        if (r.rows[0]!.n > 0) break;
-        await new Promise((ok) => setTimeout(ok, 25));
+      // Revisão da rodada 3 (item 0): espera até ver o PRÓPRIO "Pagar" parado na reserva, isto é, uma sessão travada por
+      // ESTA trava (pg_blocking_pids) no "FOR UPDATE" do estoque; só então desativa a categoria e solta.
+      let esperou = false;
+      for (let i = 0; i < 400 && !esperou; i++) {
+        const r = await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_stat_activity
+          WHERE datname = current_database() AND ${pidDaTrava}::int = ANY(pg_blocking_pids(pid)) AND query ILIKE '%FROM estoque_item%FOR UPDATE%'`.execute(db);
+        esperou = r.rows[0]!.n > 0;
+        if (!esperou) await new Promise((ok) => setTimeout(ok, 25));
       }
+      expect(esperou, "o Pagar precisa estar parado na reserva antes de a categoria ser desativada").toBe(true);
       soltar();
       await trava;
       expect((await pagamento).message).toBe("O total mudou agora. Confira o pedido e toque em Pagar de novo.");
