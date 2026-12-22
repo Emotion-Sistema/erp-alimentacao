@@ -166,3 +166,30 @@ cancelar, tocar "Sair" ou 90 segundos sem toque.
 - **Clube:** só os sócios mudam, e cada troca vale daqui para frente (adendo da decisão 0024; RC-21 §6).
 - **18/12/2026:** H11 a H16 aprovadas ("Tudo ok"); a regra do resgate de prêmio pelo preço do dia foi confirmada (0024).
   As perguntas à franqueadora (ideia nº 22) ficam sem resposta por agora: o totem começa só com os produtos da E-MOTION.
+
+## Adendo (22/12/2026): sobremesa agora ou depois, pelo app (ideia nº 26, proposta)
+Pedido do responsável: com sobremesa junto de lanches ou porções, o cliente escolhe receber a sobremesa agora ou depois de
+terminar; no app, um botão para pedir a sobremesa ou chamar o atendente. Só com o app.
+
+Fatos (código em `main`, 7a9c5a9):
+- O envio por partes já existe: cada envio é uma rodada (`pedido_rodada`), e a baixa acontece uma vez, no envio
+  (`enviarRodadaNaTrx`). Mas o banco aceita **só uma rodada não enviada por pedido** (índice `pedido_rodada_uma_aberta`,
+  migração 0031).
+- A conta do pedido soma **só as rodadas enviadas** (`calcularConta`, `caixa-conta.ts:122`). No pedido pago antes, a
+  confirmação confere conta = valor pago; com a sobremesa guardada, daria "conta mudou" e devolução automática.
+- A reserva de estoque dura **no máximo 1 hora** (migração 0035). Não existe devolução parcial (0058, H4).
+- O app já acompanha o pedido (E28, decisão 0068) e a mesa já tem "Chamar o atendente" com motivo (`chamarPelaMesa`,
+  `mesa-qr.ts:431`). Aviso no celular com o app fechado ainda não existe (E28 parte 3).
+
+Proposta: no "Pagar", a parte "para depois" vira uma rodada **guardada** (já paga, preço congelado, estoque reservado). A
+conta passa a contar a rodada guardada, só no pedido pago antes. O toque "Pode preparar a sobremesa" no app envia a rodada
+guardada (uma baixa, ticket, outbox; o toque repetido não faz nada). É regra de dinheiro e estoque: PR próprio, revisor e
+testes contra PostgreSQL (toque duplo, toque junto com o prazo, falta de estoque, cancelamento).
+
+Hipóteses (para o "ok"): **H17** Só com a conta do app ligada; sem app, tudo vai junto. **H18** O que pode ficar para
+depois é marcado por categoria (começa com Sobremesas), configurável na gestão. **H19** A sobremesa é paga junto, no
+totem, e o estoque fica reservado até ir para a cozinha. **H20** No app: "Pode preparar a sobremesa", que vale uma vez, e
+a previsão aparece na hora. **H21** Sem o toque em 45 minutos, a sobremesa vai sozinha para a cozinha (a reserva dura no
+máximo 1 hora) e o app avisa. **H22** "Chamar o atendente" no app pede o número da mesa na primeira vez; o atendente recebe
+"Mesa 12 · senha 047 · Ana". **H23** A nota sai no pagamento, com a sobremesa (confirmar com o contador).
+
