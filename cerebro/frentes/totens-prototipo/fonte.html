@@ -329,8 +329,25 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
 .teclas-num { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; width: 100%; }
 .teclas-num button { height: 120px; border-radius: 20px; border: 0; background: var(--faixa); font-size: 48px; font-weight: 600; }
 
+/* Folha rápida: acrescentar uma sugestão sem sair da tela (Combina com / Que tal acompanhar?) */
+#v-rapido { align-items: flex-end; padding: 0; }
+.folha { background: var(--cartao); border-radius: 44px 44px 0 0; width: 100%; padding: 22px 48px 48px; display: flex; flex-direction: column; gap: 28px; animation: subir .28s ease-out; box-shadow: 0 -20px 60px rgba(0,0,0,.25); }
+@keyframes subir { from { transform: translateY(100%); } to { transform: none; } }
+.folha-alca { width: 120px; height: 10px; border-radius: 10px; background: var(--borda-suave); align-self: center; }
+.folha-cabeca { display: grid; grid-template-columns: 240px 1fr; gap: 32px; align-items: center; }
+.folha-foto { width: 240px; height: 240px; border-radius: 28px; overflow: hidden; background: var(--faixa); position: relative; }
+.folha-foto img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.folha-foto .sem-foto img { width: 110px; height: auto; object-fit: contain; }
+.folha-cabeca h3 { font-family: var(--titulo); font-size: 56px; line-height: 1.05; margin: 0 0 10px; }
+.folha-cabeca p { margin: 0 0 12px; color: var(--apoio); font-size: 27px; }
+.folha-cabeca .preco { font-size: 46px; }
+.folha .grupo { margin: 0; }
+.folha-acoes { display: flex; gap: 24px; align-items: center; }
+.folha-acoes .botao { flex: 1; }
+.no-pedido { position: absolute; top: 10px; right: 10px; background: var(--sucesso); color: #FFFDF9; font-weight: 700; font-size: 20px; padding: 4px 12px; border-radius: 999px; }
+
 /* Aviso rápido (toast) */
-.toast { position: absolute; left: 50%; bottom: 236px; transform: translateX(-50%); background: var(--sucesso); color: #FFFDF9; padding: 24px 40px; border-radius: 999px; font-weight: 700; font-size: 30px; z-index: 12; display: none; align-items: center; gap: 14px; white-space: nowrap; box-shadow: 0 10px 30px rgba(0,0,0,.25); }
+.toast { position: absolute; left: 50%; bottom: 250px; transform: translateX(-50%); background: var(--sucesso); color: #FFFDF9; padding: 24px 40px; border-radius: 999px; font-weight: 700; font-size: 30px; z-index: 12; display: none; align-items: center; gap: 14px; white-space: nowrap; box-shadow: 0 10px 30px rgba(0,0,0,.25); }
 .toast.aberta { display: flex; animation: entrar .25s ease-out; }
 
 /* ===== Celular do cliente (fora do totem) ===== */
@@ -350,16 +367,20 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
 .celular-pedido div { display: flex; justify-content: space-between; }
 
 /* Tela pequena: o painel vai para cima */
+.abre-painel { display: none; }
 @media (max-width: 900px) {
-  body { flex-direction: column; }
-  .painel { width: auto; height: auto; position: static; max-height: 46vh; }
-  .palco { min-height: 54vh; }
+  body { display: block; }
+  .painel { position: fixed; top: 0; left: 0; bottom: 0; width: 86vw; max-width: 360px; height: 100vh; z-index: 50; transform: translateX(-105%); transition: transform .25s ease; box-shadow: 10px 0 40px rgba(0,0,0,.5); padding-top: 64px; }
+  .painel.aberta { transform: none; }
+  .palco { height: 100vh; height: 100dvh; padding: 6px; }
+  .abre-painel { display: inline-flex; position: fixed; top: 10px; left: 10px; z-index: 60; align-items: center; gap: 8px; background: #1B1411; color: #F6DD8C; border: 1px solid #4A382E; border-radius: 999px; padding: 8px 14px; font-weight: 700; font-size: 14px; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
 }
 </style>
 </head>
 <body>
 
-<aside class="painel" aria-label="Painel de revisão do protótipo">
+<button class="abre-painel" id="abre-painel" aria-expanded="false">☰ Telas e simulações</button>
+<aside class="painel" id="painel" aria-label="Painel de revisão do protótipo">
   <h1>Totem E-MOTION</h1>
   <p>Protótipo de navegação. Toque na tela do totem como o cliente faria, ou pule direto para uma tela.</p>
   <h2>Telas</h2>
@@ -624,6 +645,7 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
           </div>
         </div>
       </div>
+      <div class="veu" id="v-rapido"><div class="folha" id="folha"></div></div>
       <div class="toast" id="toast"></div>
     </div>
   </div>
@@ -722,7 +744,7 @@ const TELAS = [
   ["inicio", "Início: comer aqui ou levar", "<b>H3</b>: Comer aqui ou Levar. <b>H4</b>: pedir sem cadastro é o caminho normal. <b>H11</b>: QR do app que muda a cada uso (2 min, uma vez só). Quem não tem app não precisa fazer nada além de escolher."],
   ["celular", "No celular do cliente", "<b>Ideia 21 / H11-H12</b>: ao apontar a câmera, o app pergunta se a pessoa quer conectar ao totem. Nada se digita no totem. O mesmo pedido aparece no app."],
   ["cardapio", "Cardápio", "Categorias à esquerda, fotos grandes. <b>RC-09</b>: o que acabou aparece apagado com <b>Esgotado</b>; pouco estoque mostra <b>Últimas unidades</b>, tudo decidido pelo servidor. <b>H1/H2</b>: preço e horário da loja. Barra escura com o total, sempre à vista."],
-  ["produto", "Escolher e personalizar", "Grupos com regra (Escolha 1, Opcional), tirar ingredientes, observação (até 200 letras) e <b>Combina com</b> (sugestão pelos mais pedidos, sem IA). O preço mostrado vem do servidor."],
+  ["produto", "Escolher e personalizar", "Grupos com regra (Escolha 1, Opcional), tirar ingredientes, observação (até 200 letras) e <b>Combina com</b> (sugestão pelos mais pedidos, sem IA): tocar numa sugestão abre uma janela por cima e o cliente <b>não sai</b> do produto que está montando. O preço mostrado vem do servidor."],
   ["pedido", "Seu pedido", "Revisão com quantidade, desconto (<b>H13</b>: vale o maior entre funcionário e Clube; convênio nunca) e a <b>previsão de tempo</b> da cozinha. Com o app: pontos que vai ganhar (<b>H14</b>)."],
   ["nome", "Nome para chamar", "<b>H4</b>: opcional, com teclado na tela. Com o app, já vem o primeiro nome (<b>H15</b>)."],
   ["pagamento", "Como pagar", "<b>H10</b>: a 1ª versão é só Pix; o cartão entra com a maquininha integrada (desmarque no painel para ver). CPF na nota: depende da resposta do contador."],
@@ -741,6 +763,7 @@ function ir(t) {
   mostrarCelular(false);
   E.tela = t;
   if (t !== "cardapio") $("#toast").classList.remove("aberta");
+  $("#v-rapido").classList.remove("aberta");
   $$(".tela").forEach((s) => s.classList.toggle("ativa", s.id === "t-" + t));
   ({ descanso: montarDescanso, cardapio: montarCardapio, produto: montarProduto, pedido: montarPedido, nome: montarNome, pagamento: montarPagamento, pix: montarPix, cartao: montarCartao, pronto: montarPronto })[t]?.();
   montarTopos(); montarBarras(); marcarLista(t); tocar();
@@ -828,7 +851,7 @@ function montarProduto() {
   if (p.tirar) h += `<fieldset class="grupo"><div class="grupo-cabeca"><b>Quer tirar algum ingrediente?</b><span class="selo">Opcional</span></div><div class="opcoes">${p.tirar.map((t, i) => `<button class="opcao quadrada" data-tirar="${i}" aria-pressed="${E.tirar.includes(i)}"><span class="marca">${SVG_CHECK}</span>Sem ${t.toLowerCase()}</button>`).join("")}</div></fieldset>`;
   h += `<button class="obs" id="obs">${icone('<path d="M4 20h4L19 9l-4-4L4 16z"/>')}${E.obs ? "<b style='color:var(--texto)'>" + E.obs + "</b>" : "Alguma observação? (ex.: ponto da carne, bem passado)"}</button>`;
   const comb = COMBINA.filter((id) => id !== p.id).map((id) => PRODUTOS.find((x) => x.id === id));
-  h += `<div class="combina"><div class="grupo-cabeca"><b>Combina com</b><span class="suave" style="font-size:22px">os mais pedidos juntos</span></div><div class="combina-lista">${comb.map((c) => `<button class="mini" data-prod="${c.id}"><div class="foto">${fotoHtml(c, false)}</div><div class="txt">${c.nome}<span class="preco">${real(c.preco)}</span></div></button>`).join("")}</div></div>`;
+  h += `<div class="combina"><div class="grupo-cabeca"><b>Combina com</b><span class="suave" style="font-size:22px">os mais pedidos juntos</span></div><div class="combina-lista">${comb.map((c) => `<button class="mini" data-rapido="${c.id}"><div class="foto">${fotoHtml(c, false)}${noPedido(c.id)}</div><div class="txt">${c.nome}<span class="preco">${real(c.preco)}</span></div></button>`).join("")}</div></div>`;
   $("#produto-tela").innerHTML = h;
   montarAcaoProduto();
 }
@@ -847,6 +870,25 @@ function adicionar() {
   ir("cardapio");
 }
 
+/* ===== Folha rápida (sugestões) ===== */
+function noPedido(id) { const n = E.carrinho.filter((l) => l.id === id).reduce((s, l) => s + l.qtd, 0); return n ? `<span class="no-pedido">✓ ${n} no pedido</span>` : ""; }
+function abrirRapido(id) {
+  const p = PRODUTOS.find((x) => x.id === id); if (!p) return;
+  E.rapido = { p, qtd: 1, sel: [] }; desenharRapido(); $("#v-rapido").classList.add("aberta");
+}
+function precoRapido() { const R = E.rapido; return R.p.preco + R.sel.reduce((s, oi) => s + TORTA[0].opcoes[oi][1], 0); }
+function desenharRapido() {
+  const R = E.rapido, p = R.p, g = p.tipo === "torta" ? TORTA[0] : null;
+  $("#folha").innerHTML = `<div class="folha-alca"></div><div class="folha-cabeca"><div class="folha-foto">${fotoHtml(p, false)}</div><div><h3>${p.nome}</h3><p>${p.desc}</p><span class="preco">${real(p.preco)}</span></div></div>${g ? `<fieldset class="grupo"><div class="grupo-cabeca"><b>${g.nome}</b><span class="selo">${g.regra}</span></div><div class="opcoes">${g.opcoes.map((o, oi) => `<button class="opcao quadrada" data-rg="${oi}" aria-pressed="${R.sel.includes(oi)}"><span class="marca">${SVG_CHECK}</span><span>${o[0]}<small>+ ${real(o[1])}</small></span></button>`).join("")}</div></fieldset>` : ""}<div class="folha-acoes"><div class="qtd"><button id="r-menos" ${R.qtd <= 1 ? "disabled" : ""} aria-label="Menos">−</button><output>${R.qtd}</output><button id="r-mais" aria-label="Mais">+</button></div><button class="botao" id="r-adicionar">Adicionar · ${real(precoRapido() * R.qtd)}</button></div><button class="link" id="r-fechar">Agora não</button>`;
+}
+function adicionarRapido() {
+  const R = E.rapido, p = R.p;
+  E.carrinho.push({ id: p.id, nome: p.nome, foto: p.foto, unit: precoRapido(), qtd: R.qtd, det: R.sel.map((oi) => "com " + TORTA[0].opcoes[oi][0].toLowerCase()).join(" · ") });
+  $("#v-rapido").classList.remove("aberta");
+  if (E.tela === "produto") { const y = $("#produto-tela").scrollTop; montarProduto(); $("#produto-tela").scrollTop = y; avisar(`${SVG_CHECK.replace("<svg", '<svg width="36" height="36"')} ${p.nome} foi para o pedido. Continue escolhendo.`); }
+  else { montarPedido(); montarBarras(); avisar(`${SVG_CHECK.replace("<svg", '<svg width="36" height="36"')} ${R.qtd}× ${p.nome} no pedido`); }
+}
+
 /* ===== 5. Pedido ===== */
 function montarPedido() {
   const t = totais();
@@ -860,7 +902,7 @@ function montarPedido() {
   const agora = new Date(Date.now() + 18 * 60000);
   h += `<div class="previsao">${icone('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>')}<span>Cozinha agora: <b>15 a 20 min</b><br><span class="suave">previsto para ${agora.getHours()}:${String(agora.getMinutes() - (agora.getMinutes() % 5)).padStart(2, "0")}, contando a partir do pagamento</span></span></div>`;
   const sug = COMBINA.map((id) => PRODUTOS.find((x) => x.id === id)).filter((s) => !E.carrinho.some((l) => l.id === s.id));
-  if (sug.length) h += `<div style="margin-top:44px"><div class="grupo-cabeca"><b style="font-family:var(--titulo);font-size:44px">Que tal acompanhar?</b></div><div class="combina-lista">${sug.map((c) => `<button class="mini" data-prod="${c.id}"><div class="foto">${fotoHtml(c, false)}</div><div class="txt">${c.nome}<span class="preco">${real(c.preco)}</span></div></button>`).join("")}</div></div>`;
+  if (sug.length) h += `<div style="margin-top:44px"><div class="grupo-cabeca"><b style="font-family:var(--titulo);font-size:44px">Que tal acompanhar?</b></div><div class="combina-lista">${sug.map((c) => `<button class="mini" data-rapido="${c.id}"><div class="foto">${fotoHtml(c, false)}${noPedido(c.id)}</div><div class="txt">${c.nome}<span class="preco">${real(c.preco)}</span></div></button>`).join("")}</div></div>`;
   $("#pedido").innerHTML = h;
 }
 
@@ -967,6 +1009,7 @@ function abrirInativo() {
 }
 function fecharInativo() { clearInterval(contaTimer); $("#v-inativo").classList.remove("aberta"); tocar(); }
 
+function fecharPainelCelular() { if (innerWidth <= 900) { $("#painel").classList.remove("aberta"); $("#abre-painel").setAttribute("aria-expanded", "false"); $("#abre-painel").textContent = "☰ Telas e simulações"; } }
 function avisar(html) { const t = $("#toast"); t.innerHTML = html; t.classList.add("aberta"); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove("aberta"), 2200); }
 
 /* ===== Cliques ===== */
@@ -974,10 +1017,18 @@ document.addEventListener("click", (ev) => {
   const el = ev.target.closest("button, #t-descanso"); if (!el) return;
   if (el.id === "t-descanso") return ir("inicio");
   if (el.dataset.ir) return ir(el.dataset.ir);
+  if (el.dataset.t || el.dataset.sim) fecharPainelCelular();
   if (el.dataset.t) return ir(el.dataset.t);
   if (el.dataset.modo) { E.modo = el.dataset.modo; return ir("cardapio"); }
   if (el.dataset.cat) { $$("#trilho button").forEach((b) => b.setAttribute("aria-pressed", b === el)); $("#sec-" + el.dataset.cat).scrollIntoView({ behavior: "smooth", block: "start" }); return; }
   if (el.dataset.prod) return abrirProduto(+el.dataset.prod);
+  if (el.dataset.rapido) return abrirRapido(+el.dataset.rapido);
+  if (el.dataset.rg !== undefined) { const oi = +el.dataset.rg, R = E.rapido; R.sel = R.sel.includes(oi) ? R.sel.filter((x) => x !== oi) : R.sel.length < 2 ? [...R.sel, oi] : R.sel; return desenharRapido(); }
+  if (el.id === "r-menos") { E.rapido.qtd = Math.max(1, E.rapido.qtd - 1); return desenharRapido(); }
+  if (el.id === "r-mais") { E.rapido.qtd = Math.min(20, E.rapido.qtd + 1); return desenharRapido(); }
+  if (el.id === "r-adicionar") return adicionarRapido();
+  if (el.id === "r-fechar") return $("#v-rapido").classList.remove("aberta");
+  if (el.id === "abre-painel") { const a = $("#painel").classList.toggle("aberta"); el.setAttribute("aria-expanded", a); el.textContent = a ? "✕ Fechar" : "☰ Telas e simulações"; return; }
   if (el.dataset.g !== undefined) {
     const gi = +el.dataset.g, oi = +el.dataset.o, g = grupos(E.produto)[gi]; let sel = E.escolhas[gi] || [];
     if (g.tipo === 1) sel = [oi]; else if (sel.includes(oi)) sel = sel.filter((x) => x !== oi); else if (sel.length < g.tipo) sel = [...sel, oi];
