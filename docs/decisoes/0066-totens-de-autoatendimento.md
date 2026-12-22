@@ -1,7 +1,7 @@
 # 0066: totens de autoatendimento como novo ponto de venda do canal loja
 
 - Data: 16/12/2026
-- Status: proposta. Nenhum código. **H1 a H10 APROVADAS pelo responsável (16/12/2026); H11 a H16 (adendo) APROVADAS (18/12/2026).** A escolha da maquininha
+- Status: proposta. Nenhum código. **H1 a H10 APROVADAS pelo responsável (16/12/2026); H11 a H16 (adendo) APROVADAS (18/12/2026); H17 a H23 (sobremesa agora ou depois) APROVADAS (22/12/2026).** A escolha da maquininha
   integrada (adquirente, modalidade e aparelho) e a forma de entregar a nota no totem aguardam o dono e o contador.
 - Assunto da sessão: auditoria do sistema e arquitetura dos totens (ideia nº 20; RC-03, linha "Totem de autoatendimento")
 
@@ -186,7 +186,7 @@ conta passa a contar a rodada guardada, só no pedido pago antes. O toque "Pode 
 guardada (uma baixa, ticket, outbox; o toque repetido não faz nada). É regra de dinheiro e estoque: PR próprio, revisor e
 testes contra PostgreSQL (toque duplo, toque junto com o prazo, falta de estoque, cancelamento).
 
-Hipóteses (para o "ok"): **H17** Só com a conta do app ligada; sem app, tudo vai junto. **H18** O que pode ficar para
+Hipóteses (**aprovadas pelo responsável em 22/12/2026**, "Ok para tudo"): **H17** Só com a conta do app ligada; sem app, tudo vai junto. **H18** O que pode ficar para
 depois é marcado por categoria (começa com Sobremesas), configurável na gestão. **H19** A sobremesa é paga junto, no
 totem, e o estoque fica reservado até ir para a cozinha. **H20** No app: "Pode preparar a sobremesa", que vale uma vez, e
 a previsão aparece na hora. **H21** Sem o toque em 45 minutos, a sobremesa vai sozinha para a cozinha (a reserva dura no
