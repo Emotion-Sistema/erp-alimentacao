@@ -17,21 +17,29 @@ Atualizado em: 22/12/2026
   - **Alertas do Programador (0011, hipótese (b)):** o responsável respondeu "A, continua assim" (22/12). Ele recebe os
     alertas da operação e os que saem de uma ação (fiscal, site, orçamento); não recebe os da rotina da loja com lista
     escrita à mão (caixa, Pix, devolução online, tolerância, aviso da conta, limite de códigos).
-  - **PR 377 (`fix/programador-ve-tudo-caixa`, migração 0092):** o Programador vê tudo no fechamento às cegas
-    (`CARGOS_QUE_VEEM_TUDO` e `caixa_ve_tudo`). Aprovado pelo revisor; textos ajustados (4d91426); auto-merge ligado.
-  - **Migrações:** 0093 reservada para a `fix/sangria-desempenho`; 0094 na `feat/s12-clube-p3`. Próxima livre: 0095.
-  - **PR 363 (E28 parte 3, avisos no celular):** auto-merge ligado. Causa da falha de `loja-avisos.spec.ts:221`: o
-    navegador "headless shell" do CI não tem notificações. Agora as telas usam `channel: "chromium"`.
+  - **E28 COMPLETA na homologação.** A parte 3 (avisos no celular, Web Push) é o **PR 363, JUNTADO na main (36d493a)**,
+    migração 0087. A falha do CI (`loja-avisos.spec.ts:221`) era o navegador "headless shell" do Chromium, que não tem
+    notificações. Correção: `channel: "chromium"` nas configurações do Playwright. Falta o teste do responsável num
+    Android de verdade (`para-voce-fazer.md`).
+  - **PR 377 (`fix/programador-ve-tudo-caixa`, migração 0092): JUNTADO na main.** No caixa, o Programador vê tudo no
+    fechamento às cegas, como os sócios (`CARGOS_QUE_VEEM_TUDO` e `caixa_ve_tudo`).
+  - **PR 379 (934e3c3): JUNTADO na main.** Teste `sangria-cega-desempenho`: a falha era barulho da máquina do CI, não a
+    consulta (EXPLAIN: 73 ms). O limite de 500 ms continua; agora o teste mede de novo até 3 vezes, com 2 s entre elas, e
+    fica com o melhor resultado. Uma lentidão de verdade continua falhando. No mesmo PR: o teste `estoque-validade`
+    falhava por acaso quando o final sorteado tinha "800".
+  - **PR 378 (6bdb72c): JUNTADO na main.** Registra no log a falha das fotos do site. O registro usa `mensagemSegura`,
+    sem endereço do servidor nem IP, e conta as linhas omitidas. Também impede que os testes do site esgotem o limite de
+    conexões do `erp_site`.
   - **Clube, PR 365 (partes 1 e 2): JUNTADO na main (bfb9d93).** O PR 371 (parte 2) tinha entrado dentro da
     `feat/s12-clube` (3e034dd). O ensaio da homologação ficou verde: as 3 funções do Clube que a 0090 dá ao `erp_loja`
-    entraram na lista do `ensaio-local.sh`. **A parte 3 (pontos) começou** na `feat/s12-clube-p3`, com a migração 0094.
-  - **PR 378 (conexões do site e registro das fotos):** APROVADO COM AJUSTES; em correção.
-  - **Falha de desempenho:** `sangria-cega-desempenho.teste.ts:238` (548 ms contra 500) acontece também na main. Em
-    investigação na `fix/sangria-desempenho` (0093 reservada).
+    entraram na lista do `ensaio-local.sh`. A trava "não publicar a parte 1 sem a parte 2" acabou: as duas entraram juntas.
+  - **Em andamento agora: Clube parte 3 (pontos)**, migração 0094, branch `feat/s12-clube-p3`.
+  - **Migrações:** a 0093 voltou a ficar livre (a correção da sangria não precisou de migração). 0094 na
+    `feat/s12-clube-p3`. Próxima livre depois da 0094: **0095**.
   - **17h40 UTC:** o limite de 5 h de uso parou todos os agentes. Eles voltaram por SendMessage, e o PostgreSQL precisou
     de `service postgresql start`.
-  - **Próxima ordem:** (1) fechar PRs 363, 377 e 378 e a falha de desempenho; Clube parte 3 em construção; (2) E29
-    Entregas, com a ideia nº 23 (antes, pesquisar serviços de mapa e preços; nunca contratar); (3) Portão 3.
+  - **Próxima ordem:** (1) Clube parte 3 (pontos); (2) E29 Entregas, com a ideia nº 23 (antes, pesquisar serviços de mapa
+    e preços; nunca contratar); (3) Portão 3.
 - **19/12, S12 Clube E-MOTION (autorizado: "Posso começar o S12 Clube? SIM!"):** decisão **0072** (desenho completo,
   6 partes, H1 a H27 esperando o "ok"; lista em `para-voce-fazer.md`). **Parte 1 pronta na branch `feat/s12-clube`**
   (migração **0090**; a 0089 foi avisada como de outra branch), **PR 365**: entrar no Clube pela conta da loja (CPF cifrado e

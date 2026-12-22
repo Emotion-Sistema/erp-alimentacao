@@ -49,3 +49,15 @@ Seguir a ordem: fechar E28 parte 3, Programador pode tudo e Clube partes 1 e 2.
 
 ## Skills usadas / skill que valeria criar
 - `encerrar-sessao` (modo compactar).
+
+## Continuação (22/12, noite): PRs fechados
+- Juntados na main: PR 363 (E28 parte 3, 36d493a, migração 0087; a E28 está completa na homologação), PR 377
+  (Programador vê tudo no caixa, 0092), PR 378 (6bdb72c, falha das fotos do site no log com `mensagemSegura` e
+  conexões do `erp_site` nos testes) e PR 379 (934e3c3, desempenho da sangria e o "800" do `estoque-validade`).
+- Sangria: era barulho da máquina do CI (EXPLAIN 73 ms). O limite de 500 ms ficou; o teste mede até 3 vezes, com 2 s
+  entre elas, e fica com o melhor. A 0093 voltou a ficar livre; a próxima depois da 0094 é a 0095.
+- Cérebro (PR 375): saiu a trava "parte 1 do Clube sem a parte 2" (as duas entraram juntas no PR 365); o teste dos
+  avisos num Android virou um item só, com o passo a passo tirado do código.
+- Agora: Clube parte 3 (pontos, 0094, `feat/s12-clube-p3`). Depois: E29 Entregas e Portão 3.
+- Pendência a confirmar: a skill `publicar` ainda descreve a trava do Clube (0090 sem a 0091); com as duas na main, ela
+  não trava mais nada.
