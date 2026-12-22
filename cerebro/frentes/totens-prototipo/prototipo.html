@@ -145,6 +145,8 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
 .logo-caixa img { filter: drop-shadow(0 0 1.5px #FDF8F0) drop-shadow(0 0 1.5px #FDF8F0) drop-shadow(0 0 2px #FDF8F0) drop-shadow(0 0 2px #FDF8F0) drop-shadow(0 0 3px #FDF8F0) drop-shadow(0 0 3px #FDF8F0) drop-shadow(0 0 4px #FDF8F0) drop-shadow(0 8px 14px rgba(53,30,23,.4)); }
 .descanso-texto { position: absolute; left: 72px; right: 72px; bottom: 300px; }
 .descanso-texto .sobre { color: var(--ambar); }
+/* O momento do dia (manhã, almoço, tarde, noite): em letras normais, numa linha, convidando a conhecer. */
+#descanso-turno { text-transform: none; letter-spacing: 0; font-size: 36px; font-weight: 700; margin: 0 0 18px; }
 .descanso-texto h2 { font-family: var(--titulo); font-size: 120px; line-height: .98; margin: 0 0 24px; color: #FFFDF9; }
 .descanso-texto h2 em { font-style: normal; color: var(--ouro); }
 .descanso-texto p { font-size: 38px; margin: 0; color: #F6EADB; }
@@ -1022,10 +1024,10 @@ let slideTimer;
    com o momento em destaque. Mesmos turnos do site (apps/site/app/conteudo.ts: manhã, almoço, tarde, noite); no
    sistema, as janelas vêm dos horários de venda cadastrados (H2), não deste quadro. */
 const SLIDES = {
-  manha: { titulo: "Bom dia · cafeteria aberta", fotos: [["cappuccino", "Cappuccino da casa", "R$ 11,90"], ["cafe2", "Café coado", "R$ 4,90"], ["suco", "Suco natural de laranja", "R$ 11,90"], ["cafe3", "Café com leite", "R$ 5,90"]] },
-  almoco: { titulo: "Almoço · servido até 14h30", fotos: [["strogonoff", "Prato do dia: Strogonoff de frango", "R$ 23,00"], ["picanha", "Monte seu executivo", "a partir de R$ 39,90"], ["limonada", "Limonada suíça", "R$ 13,90"]] },
-  tarde: { titulo: "Tarde · café e doces", fotos: [["redvelvet", "Fatia de torta Red Velvet", "R$ 18,90"], ["cappuccino", "Cappuccino da casa", "R$ 11,90"], ["tortachoc", "Fatia de torta de chocolate", "R$ 18,90"], ["limonada", "Limonada suíça", "R$ 13,90"]] },
-  noite: { titulo: "Noite · hambúrgueres e porções", fotos: [["cheddar", "Cheddar E-MOTION Bacon", "R$ 34,90"], ["catra", "Mr. Catra", "R$ 42,90"], ["trio", "Trio Mineiro", "R$ 49,90"]] },
+  manha: { titulo: "Manhã – Conheça nossos cafés e salgados", fotos: [["cappuccino", "Cappuccino da casa", "R$ 11,90"], ["cafe2", "Café coado", "R$ 4,90"], ["suco", "Suco natural de laranja", "R$ 11,90"], ["cafe3", "Café com leite", "R$ 5,90"]] },
+  almoco: { titulo: "Almoço – Conheça nossos pratos do dia", fotos: [["strogonoff", "Prato do dia: Strogonoff de frango", "R$ 23,00"], ["picanha", "Monte seu executivo", "a partir de R$ 39,90"], ["limonada", "Limonada suíça", "R$ 13,90"]] },
+  tarde: { titulo: "Tarde – Conheça nossos cafés e doces", fotos: [["redvelvet", "Fatia de torta Red Velvet", "R$ 18,90"], ["cappuccino", "Cappuccino da casa", "R$ 11,90"], ["tortachoc", "Fatia de torta de chocolate", "R$ 18,90"], ["limonada", "Limonada suíça", "R$ 13,90"]] },
+  noite: { titulo: "Noite – Conheça nossos hambúrgueres e porções", fotos: [["cheddar", "Cheddar E-MOTION Bacon", "R$ 34,90"], ["catra", "Mr. Catra", "R$ 42,90"], ["trio", "Trio Mineiro", "R$ 49,90"]] },
 };
 function montarDescanso() {
   const c = $("#slides");
