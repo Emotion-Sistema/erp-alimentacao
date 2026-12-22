@@ -948,7 +948,6 @@ describe("revisão do PR 365", () => {
     const item = (await sql<{ id: number }>`SELECT id FROM estoque_item WHERE ingrediente_id = ${carne}`.execute(db)).rows[0]!.id;
     // O "Pagar" revisa com a versão de agora (5%) e para na reserva; ENQUANTO ele espera, uma troca (10%) passa a valer
     // (gravada com a hora de agora, como uma troca agendada cuja hora chegou; sem depender de relógio).
-    let nova = 0;
     let soltar!: () => void;
     const segurando = new Promise<void>((ok) => (soltar = ok));
     let travou!: () => void;
@@ -970,7 +969,7 @@ describe("revisão do PR 365", () => {
         if (!esperou) await new Promise((ok) => setTimeout(ok, 25));
       }
       expect(esperou, "o Pagar precisa estar parado na reserva antes de a troca valer").toBe(true);
-      nova = await versaoDoClubeDaquiA(db, 0, { descontoPb: 1000, horarios: TODO_DIA });
+      const nova = await versaoDoClubeDaquiA(db, 0, { descontoPb: 1000, horarios: TODO_DIA });
       expect(await vigente()).toBe(nova);
       soltar();
       await trava;
