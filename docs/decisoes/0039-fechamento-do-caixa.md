@@ -86,6 +86,9 @@ O trabalho é dividido em quatro partes, um PR cada.
     - **O alerta de sangria além do esperado** não traz o valor.
     - **"Para recontar"** mostra os mais antigos primeiro já na consulta.
 16. **Limite conhecido, para o responsável decidir.** A recontagem é cega na tela do Cofre, mas o gerente geral pode ver o valor declarado no relatório do fechamento e na auditoria. A auditoria guarda o valor de cada sangria e também o da conferência da senha de quem autoriza. Esconder isso é possível sem perder nada, porque o valor fica guardado em `caixa_movimento` e `caixa_envelope`: a auditoria passaria a gravar só o número do movimento, ou a tela esconderia o valor até a recontagem. Hoje a regra é de processo: recontar antes de abrir o relatório. A escolha vai ao responsável junto com as perguntas 16 e 17 do roteiro.
+    - **Respondida (17/12/2026): ESCONDER.** Ver a decisão 0069: ninguém que possa recontar vê o valor declarado antes da
+      recontagem (Autorizações com "Ver o valor" para quem aprova, auditoria, relatório e totais); a conferência do
+      fechamento passa a esperar a recontagem dos envelopes.
 
 ### Parte 3: autorização pelo celular e alertas de padrão (migração 0050)
 17. **Pedir ao gerente pelo celular.**

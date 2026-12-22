@@ -23,6 +23,13 @@ import {
   provedorPixDoAmbiente,
   ROTEIROS,
   SENHA_DO_TREINO,
+  TERMINAL_DO_FECHAMENTO_DO_TREINO,
+  abrirCaixa,
+  conferirFechamento,
+  fecharCaixa,
+  recontarEnvelope,
+  relatorioDoFechamento,
+  situacaoDoCaixa,
   type Ator,
 } from "../src/index";
 import { semearTreino } from "../src/semente-treino";
@@ -170,6 +177,28 @@ describe("o treino num banco separado", () => {
     const nomes = (await sql<{ nome: string }>`SELECT nome FROM usuario WHERE login <> ALL(${[...LOGINS_TECNICOS]}::text[]) ORDER BY id`.execute(treino)).rows.map((x) => x.nome);
     expect(nomes.every((n) => / Treino( \d)?$/.test(n))).toBe(true);
     expect((await sql`SELECT 1 FROM caixa_sessao WHERE fechada_em IS NULL`.execute(treino)).rows).toHaveLength(0);
+  }, 120_000);
+
+  it("treino em grupo (decisão 0069): dois alunos abrem e fecham o Caixa 1 e o Caixa 2 com envelope; o gerente ainda reconta e confere o fechamento semeado", async () => {
+    const entrarComo = async (login: string) => (await entrar(treino, { login, senha: SENHA_DO_TREINO }, { ip: null, agente: "teste do treino" })).ator;
+    const terminais = async (a: Ator) => (await situacaoDoCaixa(treino, a)).terminais;
+    const [aluno1, aluno2] = [await entrarComo("caixa"), await entrarComo("caixa2")];
+    // O terminal do fechamento semeado não aparece para os alunos (desativado).
+    expect((await terminais(aluno1)).map((t) => t.nome)).not.toContain(TERMINAL_DO_FECHAMENTO_DO_TREINO);
+    for (const [aluno, nome] of [[aluno1, "Caixa 1"], [aluno2, "Caixa 2"]] as const) {
+      const t = (await terminais(aluno)).find((x) => x.nome === nome)!;
+      await abrirCaixa(treino, aluno, { terminalId: t.id, fundo: { "5000": 2 }, checklist: (await situacaoDoCaixa(treino, aluno)).checklist, justificativa: "Treino em grupo", chave: `grupo-${nome}-${Date.now()}` });
+      await fecharCaixa(treino, aluno, { contado: { "5000": 2 }, deixado: {}, envelope: `G${nome.slice(-1)}${Date.now().toString(36)}`.slice(-20), chave: `grupo-f-${nome}-${Date.now()}` });
+    }
+    const gerente = await entrarComo("gerente");
+    const semeado = (
+      await sql<{ sessao_id: number; envelope_id: number }>`SELECT en.sessao_id, en.id AS envelope_id FROM caixa_envelope en JOIN caixa_sessao s ON s.id = en.sessao_id
+        JOIN caixa_terminal t ON t.id = s.terminal_id WHERE t.nome = ${TERMINAL_DO_FECHAMENTO_DO_TREINO}`.execute(treino)
+    ).rows[0]!;
+    await recontarEnvelope(treino, gerente, { envelopeId: semeado.envelope_id, encontrado: true, contado: { "5000": 1, "2000": 1, "1000": 1 } });
+    const r = await relatorioDoFechamento(treino, gerente, { sessaoId: semeado.sessao_id });
+    expect(r).toMatchObject({ situacao: "para_conferir", podeConferir: true, diferencaCentavos: -2000, numerosEscondidos: false });
+    expect((await conferirFechamento(treino, gerente, { sessaoId: semeado.sessao_id, justificativa: "Troco dado a mais (treino)" })).situacao).toBe("conferido_pelo_gerente");
   }, 120_000);
 
   it("a loja (papel erp_loja, sem ler o login da equipe) liga no banco de treino marcado", async () => {

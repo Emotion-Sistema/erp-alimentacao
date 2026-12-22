@@ -21,7 +21,9 @@ jobs:
   base:
     name: Base (lint, tipos, testes e build)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # 25 min (era 15): em 19/12/2026 a suíte passou de 2.400 testes e a base levou 14 a 15 min; o PR 367
+    # foi cancelado pelo limite com todos os testes verdes, no meio do build. Os testes sozinhos levam ~11 min.
+    timeout-minutes: 25
     services:
       postgres:
         # Pelo espelho do Google (mirror.gcr.io), não pelo Docker Hub: em 16/12/2026 o Docker Hub recusou os runners

@@ -725,6 +725,8 @@ Nenhuma rota nova e nenhuma migração.
   fechamento: fica para o responsável decidir.
   O mesmo vale para um caminho que já existia antes desta parte: a auditoria e a lista de Autorizações mostram "Sangria de
   R$ X" com o caixa e a hora, e quem vê uma delas pode cruzar pelo horário com o envelope do Cofre.
+  *Respondida pelo responsável em 17/12/2026 ("ESCONDER"): decisão 0069. Os totais da gaveta, a auditoria e as Autorizações
+  não mostram o valor a quem pode recontar até a recontagem, e a conferência espera a recontagem dos envelopes.*
 - A imagem tinha "Caixa 1 · Balcão" (nome do terminal e local); o terminal tem só o nome. O ponto do meio não entra no texto
   da gestão (decisão 0012).
 - Fechamentos: a lista traz os 100 mais novos (como antes); a busca por dia continua só no Resumo do dia.

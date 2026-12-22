@@ -81,9 +81,15 @@ test("o caixa abre com o troco contado, faz uma sangria autorizada e fecha às c
   expect(bloqueio.status()).toBe(403);
 });
 
-test("o gerente vê o fechamento com diferença, confere com justificativa e o sistema já conferiu o exato", async ({ page, browser }) => {
+test("o gerente reconta os envelopes, vê o fechamento com diferença e confere com justificativa (decisão 0069)", async ({ page, browser }) => {
   // Um caixa abre com R$ 70,00, faz uma sangria de R$ 20,00 (envelope) e fecha contando R$ 30,00: esperado R$ 50,00,
   // falta R$ 20,00 (acima da tolerância).
+  // Decisão 0069 (H8): o fundo deste caixa é o troco do anterior do mesmo terminal; se um envelope daquele ainda estiver no
+  // cofre, os números deste também esperam. Só no teste: os envelopes que já estavam no cofre (dos testes de antes e da
+  // semente) ficam recontados, direto no banco, pelo administrador.
+  sql(`INSERT INTO caixa_envelope_recontagem (envelope_id, encontrado, contado_centavos, contado_detalhe, diferenca_centavos, por)
+    SELECT en.id, true, en.valor_centavos, '{}', 0, (SELECT id FROM usuario WHERE login = 'administrador') FROM caixa_envelope en
+    WHERE NOT EXISTS (SELECT 1 FROM caixa_envelope_recontagem r WHERE r.envelope_id = en.id)`);
   const ctx = await browser.newContext();
   const caixa = await ctx.newPage();
   await entrar(caixa, "caixa");
@@ -105,6 +111,7 @@ test("o gerente vê o fechamento com diferença, confere com justificativa e o s
   await ctx.close();
 
   // O financeiro vê o relatório, mas não confere (sem `caixa.conferir`): a gaveta não tem justificativa nem botão.
+  // Decisão 0069: com os envelopes no cofre, ninguém vê esperado, contado nem diferença.
   const ctxFin = await browser.newContext();
   const fin = await ctxFin.newPage();
   await entrar(fin, "financeiro");
@@ -112,7 +119,8 @@ test("o gerente vê o fechamento com diferença, confere com justificativa e o s
   await fin.getByTestId(`fechamento-${sessaoId}`).getByRole("button", { name: /^Ver o fechamento/ }).click();
   const janelaFin = fin.getByTestId("janela-fechamento");
   await expect(janelaFin.getByTestId("relatorio")).toBeVisible();
-  await expect(janelaFin.getByTestId("espera-conferencia")).toContainText("nunca de quem fechou");
+  await expect(janelaFin.getByTestId("gaveta-cega")).toBeVisible();
+  await expect(janelaFin.getByTestId("espera-recontagem")).toContainText("Reconte antes, no Cofre, os envelopes deste caixa.");
   await expect(janelaFin.getByTestId("justificativa")).toHaveCount(0);
   await expect(janelaFin.getByTestId("conferir")).toHaveCount(0);
   await ctxFin.close();
@@ -121,36 +129,30 @@ test("o gerente vê o fechamento com diferença, confere com justificativa e o s
   await page.goto("/fechamentos-do-caixa");
   // Layout novo (decisão 0042, parte 7): a aba inicial é "Para conferir", com o número.
   await expect(page.getByRole("tab", { name: /^Para conferir/ })).toHaveAttribute("aria-selected", "true");
-  const linha = page.getByTestId(`fechamento-${sessaoId}`);
-  await expect(linha).toContainText("Para conferir");
-  await expect(linha).toContainText("Falta R$ 20,00");
-  await expect(linha).toContainText("R$ 50,00"); // esperado
-  await expect(linha).toContainText("R$ 30,00"); // contado
-  await linha.getByRole("button", { name: /^Ver o fechamento/ }).click();
-  const janela = page.getByTestId("janela-fechamento");
-  await expect(janela.getByTestId("diferenca")).toHaveText("Falta R$ 20,00");
-  await expect(janela.getByTestId("esperado")).toHaveText("R$ 50,00");
-  await expect(janela.getByTestId("contado")).toHaveText("R$ 30,00");
+  // Antes da recontagem (decisão 0069): na lista, "Recontar o envelope antes" e nenhum número da gaveta.
+  const cega = page.getByTestId(`fechamento-${sessaoId}`);
+  await expect(cega).toContainText("Recontar o envelope antes");
+  await expect(cega).toContainText("Depois da recontagem");
+  await expect(cega).not.toContainText("R$");
+  await cega.getByRole("button", { name: /^Ver o fechamento/ }).click();
+  const janelaCega = page.getByTestId("janela-fechamento");
+  await expect(janelaCega.getByTestId("gaveta-cega")).toContainText("depois que os envelopes deste caixa forem recontados");
+  await expect(janelaCega.getByTestId("esperado")).toHaveCount(0);
+  await expect(janelaCega.getByTestId("diferenca")).toHaveCount(0);
+  await expect(janelaCega.getByTestId("conferir")).toHaveCount(0);
   // O envelope do fechamento, com a situação da recontagem (e sem o valor declarado).
-  const envelopeDoFechamento = janela.getByTestId("envelope-do-fechamento");
+  const envelopeDoFechamento = janelaCega.getByTestId("envelope-do-fechamento");
   await expect(envelopeDoFechamento).toContainText(`Envelope ${numero}`);
-  await expect(janela.getByTestId(`recontagem-${numero}`)).toHaveText("Para recontar");
+  await expect(janelaCega.getByTestId(`recontagem-${numero}`)).toHaveText("Para recontar");
   await expect(envelopeDoFechamento).not.toContainText("R$");
   // Recontagem cega: a sangria com o envelope no cofre aparece sem o número do envelope e sem o valor.
-  const sangrias = janela.getByTestId("sangrias");
+  const sangrias = janelaCega.getByTestId("sangrias");
   await expect(sangrias.getByTestId("sangria-para-recontar")).toContainText("Sangria (envelope no cofre, para recontar)");
   await expect(sangrias.getByTestId("sangria-para-recontar")).toContainText("Para recontar");
   await expect(sangrias).not.toContainText("R$");
   await expect(sangrias).not.toContainText(daSangria);
-  // O botão fica no rodapé fixo da gaveta, sempre à vista (o relatório rola por cima dele).
-  await expect(janela.getByTestId("conferir")).toBeInViewport();
-  await janela.getByTestId("justificativa").fill("Teste de tela: troco dado a mais");
-  await janela.getByTestId("conferir").click();
-  await expect(page.getByText("Fechamento conferido.")).toBeVisible();
-  await expect(page.getByTestId(`fechamento-${sessaoId}`)).toHaveCount(0);
-  await page.getByRole("tab", { name: /^Todos/ }).click();
-  await expect(page.getByTestId(`fechamento-${sessaoId}`)).toContainText("Conferido pelo gerente");
-  await semEstouroDeLargura(page);
+  await page.keyboard.press("Escape");
+  await expect(janelaCega).toBeHidden();
 
   // Cofre (parte 2): o gerente reconta o envelope às cegas; o valor só aparece depois de gravar.
   await page.goto("/cofre");
@@ -165,7 +167,8 @@ test("o gerente vê o fechamento com diferença, confere com justificativa e o s
   await expect(recontar.locator(".janela__cabeca")).not.toContainText("R$");
   await recontar.getByTestId("recontado-1000").fill("3");
   await recontar.getByTestId("gravar-recontagem").click();
-  await expect(page.getByText(`Envelope ${numero} conferido: R$ 30,00, igual ao declarado.`)).toBeVisible();
+  // Decisão 0069 (H8): com a sangria ainda no cofre, o resultado deste envelope também espera (não revela o outro).
+  await expect(page.getByText(`Envelope ${numero} recontado. O resultado aparece quando todos os envelopes deste caixa forem recontados.`)).toBeVisible();
   // O envelope da sangria também, às cegas.
   await page.getByTestId(`envelope-${daSangria}`).getByRole("button", { name: `Recontar o envelope ${daSangria}` }).click();
   await expect(recontar).toBeVisible();
@@ -187,17 +190,33 @@ test("o gerente vê o fechamento com diferença, confere com justificativa e o s
   await expect(verEnvelope).toBeHidden();
   await semEstouroDeLargura(page);
 
-  // O relatório do fechamento passa a mostrar a recontagem do envelope.
+  // Com os envelopes recontados, a gaveta aparece e o gerente confere.
   await page.goto("/fechamentos-do-caixa");
+  const linha = page.getByTestId(`fechamento-${sessaoId}`);
+  await expect(linha).toContainText("Para conferir");
+  await expect(linha).toContainText("Falta R$ 20,00");
+  await expect(linha).toContainText("R$ 50,00"); // esperado
+  await expect(linha).toContainText("R$ 30,00"); // contado
+  await linha.getByRole("button", { name: /^Ver o fechamento/ }).click();
+  const janela = page.getByTestId("janela-fechamento");
+  await expect(janela.getByTestId("diferenca")).toHaveText("Falta R$ 20,00");
+  await expect(janela.getByTestId("esperado")).toHaveText("R$ 50,00");
+  await expect(janela.getByTestId("contado")).toHaveText("R$ 30,00");
+  // O relatório mostra a recontagem; a sangria, recontada, mostra o número do envelope, o valor e o selo.
+  await expect(janela.getByTestId(`recontagem-${numero}`)).toHaveText("Sem diferença");
+  await expect(janela.getByTestId(`sangria-${daSangria}`)).toContainText(`Sangria, envelope ${daSangria}`);
+  await expect(janela.getByTestId(`sangria-${daSangria}`)).toContainText("R$ 20,00");
+  await expect(janela.getByTestId(`recontagem-${daSangria}`)).toHaveText("Sem diferença");
+  await expect(janela.getByTestId("sangria-para-recontar")).toHaveCount(0);
+  // O botão fica no rodapé fixo da gaveta, sempre à vista (o relatório rola por cima dele).
+  await expect(janela.getByTestId("conferir")).toBeInViewport();
+  await janela.getByTestId("justificativa").fill("Teste de tela: troco dado a mais");
+  await janela.getByTestId("conferir").click();
+  await expect(page.getByText("Fechamento conferido.")).toBeVisible();
+  await expect(page.getByTestId(`fechamento-${sessaoId}`)).toHaveCount(0);
   await page.getByRole("tab", { name: /^Todos/ }).click();
-  await page.getByTestId(`fechamento-${sessaoId}`).getByRole("button", { name: /^Ver o fechamento/ }).click();
-  const depois = page.getByTestId("janela-fechamento");
-  await expect(depois.getByTestId(`recontagem-${numero}`)).toHaveText("Sem diferença");
-  // Recontada, a sangria mostra o número do envelope, o valor e o selo.
-  await expect(depois.getByTestId(`sangria-${daSangria}`)).toContainText(`Sangria, envelope ${daSangria}`);
-  await expect(depois.getByTestId(`sangria-${daSangria}`)).toContainText("R$ 20,00");
-  await expect(depois.getByTestId(`recontagem-${daSangria}`)).toHaveText("Sem diferença");
-  await expect(depois.getByTestId("sangria-para-recontar")).toHaveCount(0);
+  await expect(page.getByTestId(`fechamento-${sessaoId}`)).toContainText("Conferido pelo gerente");
+  await semEstouroDeLargura(page);
 });
 
 test("fechamentos e cofre no celular: cartões e a gaveta de baixo para cima", async ({ page }) => {
@@ -457,9 +476,18 @@ test("sem ninguém ao lado: o caixa pede a sangria pelo sistema e o gerente apro
   const gerente = await ctx.newPage();
   await entrar(gerente, "gerente");
   await gerente.goto("/autorizacoes");
-  // Cartões com ação (decisão 0042, "Telas faltantes"): o pedido e os botões no cartão.
-  const pedido = gerente.getByTestId("tela-de-autorizacoes").locator('[data-testid^="autorizacao-"]', { hasText: "Sangria de R$ 12,00" }).first();
+  // Cartões com ação (decisão 0042, "Telas faltantes"): o pedido e os botões no cartão. Decisão 0069: o gerente pode
+  // recontar envelopes, então a sangria chega sem o valor; ele toca em "Ver o valor" (fica gravado) e só então aprova.
+  const lista = (await (await gerente.request.get("/api/caixa/autorizacoes/pendentes")).json()) as { id: number; situacao: string; resumo: string; valorEscondido: boolean }[];
+  const meu = lista.filter((x) => x.situacao === "esperando" && x.valorEscondido).sort((x, y) => y.id - x.id)[0]!;
+  expect(meu.resumo).toBe("Sangria");
+  const pedido = gerente.getByTestId(`autorizacao-${meu.id}`);
   await expect(pedido).toBeVisible();
+  await expect(pedido).not.toContainText("R$");
+  await expect(gerente.getByTestId(`valor-escondido-${meu.id}`)).toContainText("não reconta o envelope dela");
+  await expect(pedido.getByRole("button", { name: /^Aprovar/ })).toHaveCount(0);
+  await gerente.getByTestId(`ver-valor-${meu.id}`).click();
+  await expect(pedido).toContainText("Sangria de R$ 12,00");
   await pedido.getByRole("button", { name: /^Aprovar/ }).click();
   await expect(gerente.getByText(/Aprovado: Sangria de R\$ 12,00/)).toBeVisible();
   await semEstouroDeLargura(gerente);

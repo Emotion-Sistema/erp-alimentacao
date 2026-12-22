@@ -11,12 +11,12 @@
  */
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { Aviso, Botao, Icone } from "@erp/interface";
-import { reais, type EnvelopeDoCofre } from "@erp/dominio/caixa";
+import type { EnvelopeDoCofre } from "@erp/dominio/caixa";
 import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
 import { ContagemDeDinheiro, contagemParaEnviar, type Quantidades } from "../caixa/ContagemDeDinheiro";
 import { chamar } from "../chamar";
 import { AjudaRecolhida, AreaDeTexto, Marcador } from "../Campo";
-import { diaDe, horaDe, quandoDe, Selo, seloDaRecontagem, textoDaDiferenca } from "../fechamentos-do-caixa/comum";
+import { diaDe, horaDe, quandoDe, reaisOu, Selo, seloDaRecontagem, textoDaDiferenca } from "../fechamentos-do-caixa/comum";
 import {
   AbasDeVisoes,
   BarraDaLista,
@@ -217,9 +217,11 @@ export function Cofre({ podeRecontar, usuarioId }: { podeRecontar: boolean; usua
               setAberto(null);
               const x = r.recontagem!;
               setOk(
-                x.diferencaCentavos === 0
-                  ? `Envelope ${r.numero} conferido: ${reais(x.contadoCentavos)}, igual ao declarado.`
-                  : `Envelope ${r.numero}: declarado ${reais(x.declaradoCentavos)}, contado ${reais(x.contadoCentavos)} (${textoDaDiferenca(x.diferencaCentavos).toLowerCase()}). O dono foi alertado.`,
+                x.diferencaCentavos === null
+                  ? `Envelope ${r.numero} recontado. O resultado aparece quando todos os envelopes deste caixa forem recontados.`
+                  : x.diferencaCentavos === 0
+                  ? `Envelope ${r.numero} conferido: ${reaisOu(x.contadoCentavos)}, igual ao declarado.`
+                  : `Envelope ${r.numero}: declarado ${reaisOu(x.declaradoCentavos)}, contado ${reaisOu(x.contadoCentavos)} (${textoDaDiferenca(x.diferencaCentavos).toLowerCase()}). O dono foi alertado.`,
               );
               void carregar();
             }}
@@ -284,11 +286,11 @@ function GavetaDoEnvelope({ envelope: e, aoFechar }: { envelope: EnvelopeDoCofre
                   Por {r.por}, em {quandoDe(r.em)}
                 </span>
               </span>
-              {r.encontrado && <span className="fc-numero">{reais(r.contadoCentavos)}</span>}
+              {r.encontrado && <span className="fc-numero">{reaisOu(r.contadoCentavos)}</span>}
             </li>
             <li className="fc-linha">
               <span className="fc-linha__texto">Declarado pelo caixa</span>
-              <span className="fc-numero">{reais(r.declaradoCentavos)}</span>
+              <span className="fc-numero">{reaisOu(r.declaradoCentavos)}</span>
             </li>
           </ul>
           {r.observacao && <p className="fc-nota">Observação: {r.observacao}</p>}
@@ -348,7 +350,14 @@ function GavetaDeRecontar({ envelope, aoFechar, aoGravar }: { envelope: Envelope
     >
       <AjudaRecolhida>
         <form id={idDoForm} className="hor-form" onSubmit={(e) => void gravar(e)}>
-          <p className="fc-nota">Abra o envelope e conte cédula por cédula. O valor que o caixa declarou só aparece depois de gravar.</p>
+          {envelope.declaradoCentavos !== undefined ? (
+            // Decisão 0069: os sócios veem tudo sobre dinheiro; a recontagem deles não é às cegas.
+            <p className="fc-nota" data-testid="declarado-para-socio">
+              O caixa declarou {reaisOu(envelope.declaradoCentavos)} (os sócios veem o valor). Conte cédula por cédula mesmo assim.
+            </p>
+          ) : (
+            <p className="fc-nota">Abra o envelope e conte cédula por cédula. O valor que o caixa declarou só aparece depois de gravar.</p>
+          )}
           <Marcador
             rotulo="O envelope não está no cofre"
             explicacao="Marque só se procurou e não achou. O dono é alertado na hora."

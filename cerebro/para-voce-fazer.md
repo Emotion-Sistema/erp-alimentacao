@@ -6,7 +6,8 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 
 - [ ] 👉 (19/12) Responder à H7 da decisão 0011 (revisão do PR 366): o Programador novo espera 24 h antes de poder mexer
   no sócio investidor? Recomendação: "ok" (o programador de hoje já passou desse prazo).
-- [ ] 👉 (19/12) Responder a H11 da 0071 quando o texto final aparecer na página de andamento.
+- [ ] 👉 (22/12) Clube (PR 365): mandar ao jurídico o PDF com os 3 textos de aceite (o PDF está sendo preparado).
+- [ ] 👉 (22/12) Clube (PR 365): perguntar ao contador como fica a nota com o desconto do Clube e com o prêmio por pontos.
 - [ ] 👉 (18/12) Responder às hipóteses da decisão 0070 (aplicativo instalável da loja, E28 parte 2): "ok" ou o
   número que quer mudar. H5 e H6 já respondidas em 18/12 ("Ok, usar o botão": o endereço do convidado não preenche
   sozinho, o botão "Usar o último endereço (bairro Y)" mostra só o bairro e a rua aparece depois do toque; fica 30 dias).
@@ -52,7 +53,10 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 - [ ] 👉 Confirmar as autorizações de imagem de quem aparece nas fotos do site (por exemplo, o braço tatuado em `evento-3`).
 - [ ] 👉 Testar os cargos novos (06/12/2026, decisão 0041): entrar como `gerente.geral` (configura o autenticador, aparece "Sócio gerente", o financeiro abre) e como `gerente` (sem financeiro).
 - [ ] 👉 Testar o fechamento do caixa (E18) na homologação (05/12/2026): (1) como caixa, sangria com número de envelope e fechar contando R$ 20,00 a menos; (2) como gerente geral, ver o alerta, Gestão → Fechamentos do caixa → conferir com justificativa, e Gestão → Cofre → recontar o envelope; (3) caixa pede uma sangria "pelo celular" e o gerente aprova em Atendimento → Autorizações; (4) Fechamentos do caixa → Caixas abertos → Contagem surpresa; (5) deixar o caixa parado 5 minutos e ver o bloqueio.
-- [x] (respondido 17/12: "Esconder o valor"; obra `fix/sangria-cega`) 👉 Decidir (E18, decisão 0039 item 16): o gerente geral pode ver o valor das sangrias na auditoria e no relatório antes de recontar o envelope. Esconder até a recontagem, ou deixar como está?
+- [x] Decidir (E18, decisão 0039 item 16): o gerente pode ver o valor das sangrias antes de recontar o envelope? **Respondido em 17/12/2026: esconder.** Feito na branch `fix/sangria-cega` (decisão 0069, migração 0085). Hipóteses H1 a H7 aprovadas pelo responsável em 18/12/2026 ("ok para tudo").
+- [x] H8 e H9 da decisão 0069 respondidas em 18/12/2026 ("ok"; "Administrador às cegas"); sócios veem tudo sobre dinheiro.
+- [x] (respondidas em 18/12/2026) H10 da decisão 0069 aceita como limite ("faça o que você recomendar"); H11: "somente sócio pode dar cargo de sócio" (ajuste no PR da branch `fix/so-socio-da-socio`).
+- [ ] 👉 Depois de juntada a decisão 0069 (sangria cega) na homologação, testar: (1) como caixa, pedir uma sangria "pelo celular"; (2) como gerente, em Atendimento → Autorizações, ver "Sangria" sem valor, tocar em "Ver o valor" e aprovar; (3) fechar o caixa; (4) como outro gerente, conferir que Fechamentos do caixa mostra "Recontar o envelope antes", sem os números de dinheiro (só Pix e cartão); (5) como sócio gerente, ver o mesmo fechamento com todos os números; (6) recontar no Cofre e ver os números aparecerem para o gerente.
 - [ ] 👉 Conferir (E18) as hipóteses: tolerância R$ 2,00; alertas (3 diferenças em 30 dias, 5 descontos/estornos no dia, estorno até 10 min, caixa aberto 12 h, conta pedida 30 min sem pagar); bloqueio com 5 min parado; autorização pelo celular vale 10 min e vai a supervisor e gerente.
 - [ ] 👉 Testar o caixa (E17) na homologação: criar um funcionário Caixa, abrir o caixa, receber um pedido (Pix + dinheiro com troco), dividir uma conta e dar o desconto de funcionário (passos nos PRs 202 a 205 e na decisão 0038).
 - [ ] 👉 Fazer o roteiro de testes da E11 à E16 (04/12/2026): `docs/testes/roteiro-de-testes-e11-a-e16.md` (usuários, aparelhos, passo a passo e perguntas para a gerência). Substitui os itens "Testar a E12... E16" abaixo.

@@ -1,6 +1,6 @@
 import { criarBanco, sql, type Banco } from "@erp/banco";
 import { TOTP } from "otpauth";
-import { confirmarSegundoFator, encerrarSemPagamento, entrar, exigeSegundoFator, iniciarSegundoFator, semear, SENHA_DE_TESTE, type Ator } from "../src/index";
+import { confirmarSegundoFator, DINHEIRO, encerrarSemPagamento, entrar, exigeSegundoFator, iniciarSegundoFator, recontarEnvelope, semear, SENHA_DE_TESTE, type Ator } from "../src/index";
 import { LOGINS_TECNICOS } from "../src/usuarios-tecnicos";
 
 export function bancoDeTeste(): Banco {
@@ -118,6 +118,32 @@ export async function zerarJanelaDoCodigoDaLoja(db: Banco) {
     await sql`UPDATE loja_codigo_tentativa SET criada_em = criada_em - interval '16 minutes' WHERE criada_em > now() - interval '16 minutes'`.execute(trx);
     await sql`UPDATE aviso SET criado_em = criado_em - interval '16 minutes' WHERE tipo = 'loja_online.codigo_limite_total' AND criado_em > now() - interval '16 minutes'`.execute(trx);
   });
+}
+
+/** Cédulas e moedas que somam o valor (a maior primeiro). */
+export function emCedulas(centavos: number): Record<string, number> {
+  const r: Record<string, number> = {};
+  let resto = centavos;
+  for (const v of [...DINHEIRO].sort((x, y) => y - x)) {
+    const q = Math.floor(resto / v);
+    if (q > 0) {
+      r[String(v)] = q;
+      resto -= q * v;
+    }
+  }
+  return r;
+}
+
+/**
+ * Reconta no cofre, sem diferença, todos os envelopes do caixa que ainda esperam (decisão 0069: antes disso não há
+ * números da gaveta nem conferência do fechamento). O valor vem direto do banco, só para o teste contar certo.
+ */
+export async function recontarEnvelopesDoCaixa(db: Banco, quem: Ator, sessaoId: number): Promise<void> {
+  const envs = (
+    await sql<{ id: number; valor: number }>`SELECT en.id, en.valor_centavos AS valor FROM caixa_envelope en WHERE en.sessao_id = ${sessaoId}
+      AND NOT EXISTS (SELECT 1 FROM caixa_envelope_recontagem r WHERE r.envelope_id = en.id) ORDER BY en.id`.execute(db)
+  ).rows;
+  for (const e of envs) await recontarEnvelope(db, quem, { envelopeId: e.id, encontrado: true, contado: emCedulas(e.valor) });
 }
 
 /**
