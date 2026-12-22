@@ -4,35 +4,29 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 
 ## Agora (para começar)
 
-- [ ] 👉 (19/12) **Clube E-MOTION (S12), decisão 0072: responder às hipóteses H1 a H27** com "ok" ou o número que quer
-  mudar. A parte 1 (entrar no Clube e desconto do app) está pronta na branch `feat/s12-clube` (migração 0090), ainda sem PR.
-  Já decididas antes, só confirmar: (H1) código de entrada por e-mail; (H2) Clube a partir de 18 anos. Pendentes, com a
-  recomendação:
-  (H3) desconto para começar: **5%** em todas as categorias, teto de **R$ 10,00** por pedido, todo o horário (os sócios
-  mudam na gestão); (H4) o desconto do Clube vale só nos produtos, não na entrega; (H5) empate no "vale o maior": fica o
-  de funcionário ou convênio; (H6) Clube desligado: ninguém entra e o membro fica sem desconto; (H7) CPF e nascimento não
-  mudam pela loja (para corrigir: sair e entrar de novo); (H8) CPF já usado em outra conta: "Este CPF já está no Clube em
-  outra conta. Entre nela ou fale com a loja."; (H9) chave própria do Clube no cofre (`ERP_CHAVE_CLUBE`), só na loja;
-  (H10) CEP pela BrasilAPI (gratuita), 3 s de espera, sem resposta a pessoa digita; (H11) alergias da lista de alergênicos
-  da casa e "outra", sem texto livre; (H12) textos dos aceites **provisórios**, para o jurídico revisar antes do ar;
-  (H13) pontos: 1 ponto por R$ 1,00 pago em produtos (sem a entrega e sem a parte da empresa do convênio); (H14) valor de
-  referência do ponto: R$ 0,05; (H15) pontos valem 12 meses, por lote, o resgate gasta os mais antigos; (H16) pontos
-  entram no pagamento confirmado e saem na devolução; (H17) saldo pode ficar negativo (sem resgate até voltar); (H18) sair
-  do Clube congela os pontos, apagar a conta zera; (H19) nota fiscal: pergunta ao contador (abaixo); (H20) totem e mesa
-  com o mesmo desconto e os mesmos pontos; (H21) limites: entrar no Clube 5 por 10 min e 10 por dia por conta, 20 por dia
-  por IP, CEP 30 por minuto e 60 por hora por conta; (H22) cada troca das regras vale a partir de agora (agendar vem na
-  parte 2); (H23) só os sócios mudam o Clube: entra na parte 2, antes do ar; (H24) baixar uma cópia dos dados vem na
-  parte 5; (H25) a gestão vê só o número de membros; (H26) quem sai pode voltar com o mesmo CPF (o presente de
-  boas-vindas uma vez por CPF se decide na parte 4); (H27, revisão do PR 365) quem tem convênio pago pela empresa fica
-  sempre com o convênio: o Clube não o substitui, mesmo que dê mais desconto (senão a pessoa pagaria tudo online e perderia
-  a parte que a empresa paga). Já feito assim; muda fácil se você preferir outra regra.
+- [x] ✔ 22/12/2026: Clube (0072) respondido: H1 a H12, H16, H18 a H24, H26 e H27 "ok"; H3 (5% e teto de R$ 10,00) fica
+  como sugestão, os sócios mudam; H13 a H15 "Sócios decidem, deixe para ser manual" (sem valor padrão; pontos desligados
+  até os sócios definirem; parte 3); H17 mudou: pontos usados num pedido devolvido não voltam, e o regulamento diz isso
+  (parte 3); H25 mudou: os sócios veem a lista e a ficha dos membros numa aba própria (parte 7, não construída agora);
+  ideia nova da H11: perguntar se o pedido é para o titular ou para outra pessoa antes do alerta de alergia (parte 5).
+- [ ] 👉 (22/12) Clube, hipóteses novas da decisão 0072 (responder "ok" ou o número que quer mudar):
+  **Parte 7 (aba de membros dos sócios):** (H28) o carrinho que não virou compra fica guardado 90 dias e depois é apagado;
+  (H29) apagar a conta ou sair do Clube apaga também os carrinhos e tira a pessoa da lista na hora; (H30) só sócio
+  investidor, sócio gerente e programador veem, cada ficha aberta fica registrada, o CPF sempre mascarado e as alergias
+  nunca aparecem na aba; (H31) o aceite do Clube ganha um texto novo dizendo que os sócios veem compras, pontos e
+  carrinhos (vai ao jurídico; quem já é membro aceita de novo).
+  **Parte 5 (alergia de quem pede para outra pessoa):** (H32) a pergunta é por item do carrinho ("para mim" ou "para outra
+  pessoa"), com o atalho "tudo para mim", e na dúvida fica "para mim" (a cozinha é avisada); (H33) a cozinha vê só nos
+  itens do titular "ALERGIA: glúten, ovos" (nunca o nome da pessoa), e "outra alergia" vira "ALERGIA: perguntar ao
+  cliente"; (H34) a escolha fica gravada no item do pedido, com a hora, e não muda depois de ir para a cozinha.
 - [ ] (19/12, do Claude; nada para você fazer) **Trava de publicação: não publicar a migração 0090 / parte 1 do Clube sem a parte 2 (só sócios e programador mudam o Clube).** Até a parte 2, cinco cargos
   (sócio investidor, administrador, sócio gerente, gerente e programador) mudam o percentual do Clube, que já mexe em
   dinheiro. Anotado na skill `publicar`.
 - [ ] 👉 (19/12) Clube: mandar ao jurídico os 3 textos provisórios (aceite do Clube, das alergias e das ofertas, versão
   2026-12-19, em `packages/dominio/src/clube-membro-comum.ts` ou na tela "Sua conta" da loja) e perguntar ao contador:
   (1) o desconto do Clube e o prêmio trocado por pontos aparecem na nota como desconto no item? (2) os pontos em aberto
-  (valor de referência R$ 0,05 cada) precisam aparecer na contabilidade?
+  (com o valor que os sócios definirem, H14) precisam aparecer na contabilidade? (22/12: o PDF para o jurídico está sendo
+  preparado por outra frente; os textos no código não mudam até a resposta.)
 - [ ] 👉 (19/12) Responder a H11 da 0071 quando o texto final aparecer na página de andamento.
 - [ ] 👉 (18/12) Responder às hipóteses da decisão 0070 (aplicativo instalável da loja, E28 parte 2): "ok" ou o
   número que quer mudar. H5 e H6 já respondidas em 18/12 ("Ok, usar o botão": o endereço do convidado não preenche

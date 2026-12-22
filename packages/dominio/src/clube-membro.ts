@@ -69,7 +69,12 @@ export function chaveDoClube(env: Partial<Record<"ERP_CHAVE_CLUBE" | "ERP_AMBIEN
     console.error(JSON.stringify({ nivel: "erro", mensagem: "ERP_CHAVE_CLUBE precisa ter 32 bytes em base64: o Clube fica indisponível." }));
     return null;
   }
-  if (!ambientePermiteChaveDeMentiraDoClube(env)) return null;
+  if (!ambientePermiteChaveDeMentiraDoClube(env)) {
+    // Fora dos testes e do desenvolvimento, sem a chave: o Clube fica indisponível, e o registro diz por quê (revisão do PR
+    // 365, rodada 2). Nunca o valor da chave.
+    console.error(JSON.stringify({ nivel: "erro", mensagem: "ERP_CHAVE_CLUBE vazia: o Clube fica indisponível (a chave vem do cofre)." }));
+    return null;
+  }
   return createHash("sha256").update("chave-do-clube-de-desenvolvimento-nao-usar-em-producao").digest();
 }
 function exigirChave(): Buffer {
@@ -433,10 +438,10 @@ export async function mudarAlergiasDoClube(db: Banco, segredo: unknown, dados: u
 }
 
 /**
- * Apaga o cadastro do Clube da conta (dentro da transação de quem chama): as alergias, o CPF, o nascimento e o endereço,
- * e grava o fim do membro. Usado ao sair do Clube e na exclusão da conta (LGPD). Sem membro ativo: nada.
+ * Sai do Clube (dentro da transação de quem chama): apaga as alergias, o CPF, o nascimento e o endereço e grava o fim do
+ * membro. Sem membro ativo: nada. Na exclusão da conta, quem apaga é a função do banco loja_conta_apagar_clube.
  */
-export async function apagarClubeDaConta(trx: Banco, contaId: number, motivo: "cliente" | "conta_apagada"): Promise<boolean> {
+async function apagarClubeDaConta(trx: Banco, contaId: number, motivo: "cliente"): Promise<boolean> {
   await travarConta(trx, contaId);
   const ativo = (
     await sql<{ id: number }>`SELECT m.id FROM clube_membro m WHERE m.conta_id = ${contaId} AND NOT EXISTS (SELECT 1 FROM clube_membro_fim x WHERE x.membro_id = m.id)`.execute(trx)

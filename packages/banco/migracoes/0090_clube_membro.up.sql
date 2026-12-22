@@ -163,6 +163,26 @@ REVOKE ALL ON FUNCTION clube_membro_alergia_confere() FROM PUBLIC;
 CREATE TRIGGER clube_membro_alergia_confere BEFORE INSERT OR UPDATE ON clube_membro_alergia FOR EACH ROW EXECUTE FUNCTION clube_membro_alergia_confere();
 CREATE TRIGGER clube_membro_alergia_sem_truncate BEFORE TRUNCATE ON clube_membro_alergia FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
+-- 4b. A exclusão a pedido (LGPD) apaga o cadastro do Clube e as alergias da conta JÁ apagada (o fim gravado e sem os dados
+--     pessoais), e grava o fim do membro. Função estreita, como loja_conta_apagar_vinculos (0079): a gestão (erp_app) não
+--     tem nenhum acesso às duas tabelas (revisão do PR 365, rodada 2), e nem a loja apaga por aqui o cadastro de quem só
+--     saiu do Clube (isso é o "sair", com o evento).
+CREATE FUNCTION loja_conta_apagar_clube(p_conta integer) RETURNS void
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM cliente_conta_fim f WHERE f.conta_id = p_conta)
+     OR EXISTS (SELECT 1 FROM cliente_dados d WHERE d.conta_id = p_conta) THEN
+    RAISE EXCEPTION 'O cadastro do Clube só se apaga por aqui com a conta apagada a pedido.' USING ERRCODE = 'check_violation';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtext('clube_membro:' || p_conta));
+  DELETE FROM clube_membro_alergia WHERE conta_id = p_conta;
+  DELETE FROM clube_membro_dados WHERE conta_id = p_conta;
+  INSERT INTO clube_membro_fim (membro_id, motivo)
+  SELECT m.id, 'conta_apagada' FROM clube_membro m
+  WHERE m.conta_id = p_conta AND NOT EXISTS (SELECT 1 FROM clube_membro_fim x WHERE x.membro_id = m.id);
+END $$;
+REVOKE ALL ON FUNCTION loja_conta_apagar_clube(integer) FROM PUBLIC;
+
 -- 5. Aceites e eventos da conta (sem o dado): os do Clube.
 ALTER TABLE cliente_aceite DROP CONSTRAINT cliente_aceite_tipo_check;
 ALTER TABLE cliente_aceite ADD CONSTRAINT cliente_aceite_tipo_check CHECK (tipo IN ('conta', 'clube', 'alergias', 'ofertas'));
@@ -215,11 +235,11 @@ CREATE TRIGGER loja_pedido_desconto_clube BEFORE INSERT ON loja_pedido FOR EACH 
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN
     GRANT SELECT, INSERT, UPDATE ON clube_regras_versao, clube_membro, clube_membro_fim TO erp_app;
-    -- O cadastro do Clube e as alergias: a gestão não lê nem grava (revisão do PR 365, item 5); só apaga na exclusão a
-    -- pedido, achando a linha pelo número da conta.
+    -- O cadastro do Clube e as alergias: a gestão não tem NENHUM acesso (revisão do PR 365, rodadas 1 e 2; nem o número da
+    -- conta, que cruzado com cliente_dados daria a lista de quem tem alergia). A exclusão a pedido apaga pela função
+    -- loja_conta_apagar_clube.
     REVOKE ALL ON clube_membro_dados, clube_membro_alergia FROM erp_app;
-    GRANT SELECT (conta_id) ON clube_membro_dados, clube_membro_alergia TO erp_app;
-    GRANT DELETE ON clube_membro_dados, clube_membro_alergia TO erp_app;
+    REVOKE SELECT (conta_id) ON clube_membro_dados, clube_membro_alergia FROM erp_app;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN
     REVOKE ALL ON clube_membro_dados, clube_membro_alergia FROM erp_worker;

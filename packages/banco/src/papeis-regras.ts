@@ -23,12 +23,12 @@ export const PERMISSOES_DAS_TABELAS = `
     -- Clube E-MOTION (migração 0090, decisão 0072): o cadastro do membro e as alergias são dado pessoal, apagados quando a
     -- pessoa sai do Clube ou apaga a conta. O worker não precisa deles (nem para ler). As versões das regras e o membro
     -- são só de inserção (gatilhos).
-    -- A gestão (erp_app) não lê nem grava o cadastro do Clube nem as alergias (revisão do PR 365, item 5): conta os membros
-    -- pela marca (clube_membro sem fim). Só apaga na exclusão a pedido, achando a linha pelo número da conta.
-    REVOKE ALL ON clube_membro_dados, clube_membro_alergia FROM erp_app;
-    GRANT SELECT (conta_id) ON clube_membro_dados, clube_membro_alergia TO erp_app;
-    GRANT DELETE ON clube_membro_dados, clube_membro_alergia TO erp_app;
-    REVOKE ALL ON clube_membro_dados, clube_membro_alergia FROM erp_worker;
+    -- A gestão (erp_app) e o worker não têm NENHUM acesso ao cadastro do Clube nem às alergias (revisão do PR 365, rodadas 1
+    -- e 2: nem o número da conta, que cruzado com cliente_dados daria a lista de quem tem alergia). A gestão conta os
+    -- membros pela marca (clube_membro sem fim); a exclusão a pedido apaga pela função loja_conta_apagar_clube, só com a
+    -- conta já apagada.
+    REVOKE ALL ON clube_membro_dados, clube_membro_alergia FROM erp_app, erp_worker;
+    REVOKE SELECT (conta_id) ON clube_membro_dados, clube_membro_alergia FROM erp_app;
     -- CPF do funcionário (migração 0081, decisão 0063): só a gestão (quem cadastra funcionários) lê e grava. O worker não
     -- precisa do CPF para nada: sem nenhuma permissão na tabela (revisão do PR 320).
     REVOKE ALL ON usuario_cpf FROM erp_worker;
@@ -170,6 +170,8 @@ export const FUNCOES_DA_LOJA: string[] = [
   // outra transação: sim ou não e o vínculo).
   "loja_codigo_tentar(integer, text)",
   "loja_codigo_usar(bigint, integer)",
+  // A exclusão a pedido (LGPD): o cadastro do Clube e as alergias da conta já apagada (decisão 0072; revisão do PR 365).
+  "loja_conta_apagar_clube(integer)",
   // A exclusão a pedido (LGPD): os vínculos da conta já apagada (revisão da 0061).
   "loja_conta_apagar_vinculos(integer)",
   "loja_convenio_para_conferir(integer, text)",

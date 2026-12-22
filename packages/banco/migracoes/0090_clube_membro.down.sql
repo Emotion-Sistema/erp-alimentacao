@@ -32,6 +32,7 @@ ALTER TABLE cliente_evento ADD CONSTRAINT cliente_evento_tipo_check CHECK (tipo 
 ALTER TABLE cliente_aceite DROP CONSTRAINT cliente_aceite_tipo_check;
 ALTER TABLE cliente_aceite ADD CONSTRAINT cliente_aceite_tipo_check CHECK (tipo IN ('conta'));
 
+DROP FUNCTION loja_conta_apagar_clube(integer);
 DROP TABLE clube_membro_alergia;
 DROP FUNCTION clube_membro_alergia_confere();
 DROP TABLE clube_membro_dados;

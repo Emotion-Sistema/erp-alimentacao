@@ -94,12 +94,11 @@ describe("migração 0090: membro do Clube e versões das regras, ida, volta e i
     expect((await q<{ id: number }>("SELECT clube_versao_vigente() AS id"))[0]!.id).toBe(v1.id);
     // As permissões da loja e do worker.
     const priv = async (papel: string, t: string, a: string) => (await q<{ p: boolean }>("SELECT has_table_privilege($1, $2, $3) AS p", [papel, t, a]))[0]!.p;
-    expect(await priv("erp_app", "clube_membro_dados", "DELETE")).toBe(true);
-    // A gestão não lê nem grava o cadastro nem as alergias (revisão do PR 365, item 5): só o número da conta, para apagar.
-    for (const t of ["clube_membro_dados", "clube_membro_alergia"])
-      for (const a of ["SELECT", "INSERT", "UPDATE"]) expect(await priv("erp_app", t, a), `${t} ${a}`).toBe(false);
-    expect((await q<{ p: boolean }>("SELECT has_column_privilege('erp_app', 'clube_membro_dados', 'nascimento', 'SELECT') AS p"))[0]!.p).toBe(false);
-    expect((await q<{ p: boolean }>("SELECT has_column_privilege('erp_app', 'clube_membro_dados', 'conta_id', 'SELECT') AS p"))[0]!.p).toBe(true);
+    // A gestão não tem NENHUM acesso ao cadastro nem às alergias (revisão do PR 365, rodadas 1 e 2), nem ao número da conta.
+    for (const t of ["clube_membro_dados", "clube_membro_alergia"]) {
+      for (const a of ["SELECT", "INSERT", "UPDATE", "DELETE"]) expect(await priv("erp_app", t, a), `${t} ${a}`).toBe(false);
+      expect((await q<{ p: boolean }>("SELECT has_any_column_privilege('erp_app', $1, 'SELECT') AS p", [t]))[0]!.p, t).toBe(false);
+    }
     expect(await priv("erp_worker", "clube_membro_dados", "SELECT")).toBe(false);
     // As versões não mudam.
     await expect(q("UPDATE clube_regras_versao SET desconto_pb = 1")).rejects.toThrow(/não pode ser/);
@@ -107,7 +106,7 @@ describe("migração 0090: membro do Clube e versões das regras, ida, volta e i
     await volta();
     expect(await existem()).toEqual([]);
     expect(await antes()).toEqual(semClube);
-    expect((await q("SELECT 1 FROM pg_proc WHERE proname IN ('clube_versao_vigente', 'clube_membro_ativo', 'loja_pedido_confere_desconto_clube')"))).toEqual([]);
+    expect((await q("SELECT 1 FROM pg_proc WHERE proname IN ('clube_versao_vigente', 'clube_membro_ativo', 'loja_pedido_confere_desconto_clube', 'loja_conta_apagar_clube')"))).toEqual([]);
 
     await ida();
     expect(await existem()).toEqual(TABELAS);

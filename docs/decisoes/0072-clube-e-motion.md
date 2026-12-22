@@ -2,7 +2,8 @@
 
 - Data: 19/12/2026
 - Status: proposta. Autorizada pelo responsável em 19/12/2026 ("Posso começar o S12 Clube? SIM!"). **Parte 1 construída
-  na branch `feat/s12-clube` (migração 0090, PR 365); H1 a H27 aguardam o "ok".** Nada no ar. **Não publicar a 0090 sem a
+  na branch `feat/s12-clube` (migração 0090, PR 365). Respostas do responsável em 22/12/2026 (seção própria); H28 a H34
+  aguardam o "ok".** Nada no ar. **Não publicar a 0090 sem a
   parte 2.**
 - Assunto da sessão: S12 Clube E-MOTION (RC-21; RC-07 S12; RC-13 §3a; RC-17; RC-06; ideias 12 e 21)
 - Continua: 0024 (base do Clube e o adendo de 17/12: só os sócios mudam, cada troca vale daqui para frente), 0053 (conta
@@ -68,11 +69,12 @@ Fatos (código em `main`, 1cd148f):
 | Parte | O que entra | Migração |
 |---|---|---|
 | **1 (esta)** | Cadastro do membro (CPF cifrado, nascimento, CEP, alergias com aceite, ofertas), entrar e sair do Clube, desconto do app no servidor com "vale o maior", versões das regras, banco conferindo o desconto, exclusão LGPD estendida, porta do CEP (BrasilAPI + simulador) | 0090 |
-| 2 | **Só os sócios mudam o Clube** (`clube.gerenciar` para sócio investidor, sócio gerente e programador; a tela fica só leitura para os outros) e **agendar** uma versão ("vale a partir de" no futuro). Fica à parte porque é regra de permissão (RC-12) e não se junta com regra de dinheiro no mesmo PR | pequena ou nenhuma |
+| 2 | **Só os sócios mudam o Clube** (`clube.gerenciar` para sócio investidor, sócio gerente e programador; a tela fica só leitura para os outros), **agendar** uma versão ("vale a partir de" no futuro) e o **horário do desconto no gatilho** do banco (revisão do PR 365, rodada 2). Fica à parte porque é regra de permissão (RC-12) e não se junta com regra de dinheiro no mesmo PR | pequena ou nenhuma |
 | 3 | **Pontos**: extrato, ganho no pagamento confirmado, compensatório, validade, saldo na conta, idempotência, concorrência | sim |
 | 4 | **Prêmios e resgate** (preço do dia), **presentes automáticos** (boas-vindas, aniversário, sentimos sua falta), versões dos prêmios | sim |
 | 5 | **Mesa** (faixa "Entrar no Clube", desconto só nos itens que o membro marca, alerta de alergia na comanda, sair ao pagar), cardápio marcando o que a pessoa evita, baixar uma cópia dos dados; **totem T3** junto da frente dos totens | sim |
 | 6 | **Campanhas** por notificação (depende da 0071, Web Push) e "Novidades". Mandar mensagem a clientes pede confirmação específica do responsável | sim |
+| 7 | **Aba de membros para os sócios** (decisão do responsável, 22/12/2026, que muda a H25): lista dos membros e a ficha de cada um com compras, uso de pontos e carrinhos que não viraram compra; só `dono`, `gerente_geral` e `programador`; toda abertura de ficha na auditoria; o carrinho passa a ficar guardado no servidor; o aceite tem de dizer isso (texto ao jurídico). Não construída agora | sim |
 
 Por que esta ordem: o desconto (parte 1) é a base do motivo para instalar e não depende de pontos. A permissão (parte 2)
 vem logo depois e antes de qualquer coisa ir ao ar. Os pontos (parte 3) são a regra crítica seguinte, sozinha num PR.
@@ -111,6 +113,40 @@ vem logo depois e antes de qualquer coisa ir ao ar. Os pontos (parte 3) são a r
   app)".
 - **Gestão:** o salvar das regras grava a versão; a tela do Clube mostra "Vale desde ... (versão N)" e o número de
   membros (só o número).
+
+## Respostas do responsável (22/12/2026)
+- **"ok":** H1 a H12, H16, H18 a H24, H26 e H27. A H3 continua como **sugestão inicial** (5% e teto de R$ 10,00); quem
+  define e muda são os sócios, na gestão.
+- **H13, H14 e H15 (pontos por real, valor do ponto, validade): "Sócios decidem, deixe para ser manual".** Não há valor
+  padrão: os sócios definem na gestão e, **enquanto não definirem, os pontos ficam desligados**. Entra na parte 3. As
+  partes 1 e 2 não gravam pontos nem usam valor de pontos; o padrão antigo "1 ponto por real" das regras (migração 0018,
+  decisão 0024) sai na parte 2 (os pontos começam em 0 = desligados, até os sócios definirem).
+- **H17 mudou: "Pedido devolvido usando pontos, os pontos não voltam (deixar claro nas regras)".** Na parte 3: os pontos
+  USADOS num pedido que depois é devolvido se perdem (não voltam ao saldo), e o regulamento do Clube diz isso com clareza.
+  (Os pontos GANHOS com um pedido devolvido continuam saindo por movimento compensatório, H16.)
+- **H25 mudou: "Sócios poderão ver quem são as pessoas e um relatório com toda a movimentação delas: compras, uso de
+  pontos, itens que estavam no carrinho e não viraram compra. Com uma aba só para isso".** Vira a **parte 7** (tabela
+  acima). Até ela, a gestão continua vendo só o número de membros. Hipóteses novas da parte 7, para o "ok":
+  - **H28. Prazo de guarda do carrinho abandonado:** 90 dias no servidor, depois apagado de vez (o resumo "quantos
+    carrinhos não viraram compra" pode ficar sem os itens). **Recomendação:** 90 dias.
+  - **H29. Exclusão a pedido:** apagar a conta (ou sair do Clube) apaga também os carrinhos guardados e tira a pessoa da
+    lista dos sócios na hora; as compras ficam só como pedidos sem nome (como hoje, 0053). **Recomendação:** sim.
+  - **H30. Quem vê e o registro:** só `dono`, `gerente_geral` e `programador`, com cada abertura de ficha na auditoria
+    (quem, quando, de quem, sem o dado). A lista mostra nome, e-mail e telefone; o CPF sempre mascarado; as alergias
+    nunca aparecem na aba (só como alerta na comanda, RC-21 §5a). **Recomendação:** sim.
+  - **H31. Aceite:** o aceite do Clube passa a dizer que os sócios veem as compras, os pontos e os carrinhos (versão
+    nova do texto, revisada pelo jurídico; os membros antigos aceitam de novo ao entrar). **Recomendação:** sim.
+- **Ideia nova sobre a H11 (alergias), para a parte 5 ("algo completo"):** uma pessoa pode pedir para outras. Antes de
+  fechar o pedido, se a conta tem alergia registrada, o sistema pergunta se o pedido é para o titular ou para outra
+  pessoa; para outra pessoa, o alerta de alergia não vai para a cozinha. Hipóteses da parte 5:
+  - **H32. Pergunta por item ou pelo pedido:** por item (cada linha do carrinho: "para mim" ou "para outra pessoa"), com
+    o atalho "tudo para mim"; padrão marcado "para mim" (na dúvida, a cozinha é avisada). **Recomendação:** por item.
+  - **H33. O que a cozinha vê:** no ticket, só nos itens do titular, "ALERGIA: glúten, ovos" (os nomes, nunca o nome da
+    pessoa nem o resto do cadastro); "outra alergia" aparece como "ALERGIA: perguntar ao cliente". **Recomendação:** sim.
+  - **H34. Registro da resposta:** a escolha fica gravada no item do pedido (para quem foi cada item, sem dado de saúde
+    da outra pessoa), com a hora, e não muda depois de enviada à cozinha. **Recomendação:** sim.
+- **Textos dos aceites:** o PDF para o jurídico está sendo preparado por outra frente; os textos no código não mudam até a
+  resposta do jurídico.
 
 ## Hipóteses para o "ok" do responsável
 Já decididas antes (só confirmar que continuam):
@@ -171,11 +207,14 @@ Pendentes:
   de ir ao ar. **Recomendação:** sim.
 - **H24. Direitos do titular:** ver e corrigir (feito: na conta), tirar alergias, sair do Clube, apagar a conta (feito);
   baixar uma cópia vem na parte 5. **Recomendação:** sim.
-- **H25.** A gestão vê **só o número** de membros, sem lista (como a 0053). **Recomendação:** sim.
-- **H27 (revisão do PR 365). Clube contra convênio pago pela empresa:** quem tem convênio **pago pela empresa** valendo
-  na compra fica sempre com o convênio; o Clube não o substitui, mesmo que dê mais desconto. Sem isso, o Clube venceria
-  e a pessoa pagaria tudo online, perdendo a parte que a empresa paga na fatura. Com convênio pago pela própria pessoa,
-  segue o "vale o maior". **Recomendação:** sim (já construído assim; reversível).
+- **H25.** A gestão vê **só o número** de membros, sem lista (como a 0053). **Recomendação:** sim. **Mudou em 22/12: os
+  sócios vão ver a lista e a ficha de cada membro (parte 7, acima).**
+- **H27 (revisão do PR 365, rodadas 1 e 2). Clube contra convênio pago pela empresa:** primeiro se escolhe entre o
+  desconto de funcionário e o do convênio, sem o Clube (vale o maior). Se vencer o convênio **pago pela empresa**, o Clube
+  não entra, mesmo que dê mais, e o membro vê o aviso "Neste pedido vale o convênio da sua empresa: o desconto do Clube
+  não entra junto." (sem isso, a pessoa pagaria tudo online e perderia a parte que a empresa paga na fatura). Se vencer o
+  funcionário, ou se não houver convênio da empresa (ou o convênio for pago pela própria pessoa), o Clube disputa e vale o
+  maior. **Recomendação:** sim (já construído assim; reversível).
 - **H26.** Quem sai do Clube pode entrar de novo (com o mesmo CPF). O presente de boas-vindas da parte 4 vai uma vez por
   CPF, o que pede guardar um resumo do CPF depois da saída: fica para decidir na parte 4. **Recomendação:** decidir lá.
 
@@ -194,6 +233,19 @@ Pendentes:
 7. Categoria desativada sai do desconto mesmo guardada na versão, no cálculo e no gatilho; o gatilho agora soma os itens do
    próprio pedido que participam (categoria ativa e da versão), em vez do subtotal inteiro. O risco da seção
    "Consequências" fica só no horário.
+
+### Rodada 2 do revisor (APROVADO COM AJUSTES), corrigida na mesma branch
+1. A gestão (`erp_app`) ficou sem NENHUM acesso a `clube_membro_dados` e `clube_membro_alergia` (o `SELECT (conta_id)`
+   cruzado com `cliente_dados` dava a lista de nome, e-mail e telefone de quem tem alergia; o DELETE apagava sem registrar a
+   saída). A exclusão a pedido apaga pela função estreita `loja_conta_apagar_clube`, que só age com a conta já apagada (como
+   `loja_conta_apagar_vinculos`) e grava o fim "conta_apagada".
+2. H27 com os três descontos (acima), com o aviso ao membro.
+3. Teste do "Pagar" de verdade com a categoria desativada no meio: o banco recusa, a pessoa lê "O total mudou", nada é
+   gravado nem cobrado.
+4. **O horário do desconto no gatilho do banco fica para a parte 2** (o gatilho ainda não confere o dia e a janela do
+   desconto; o domínio confere).
+5. Sem a chave do Clube fora dos testes e do desenvolvimento, o servidor grava um registro de erro (sem o valor).
+6. O teste do papel do aplicativo não dá mais o papel ao usuário dos testes (ele é superusuário e entra no papel direto).
 
 ## Alternativas descartadas
 - **CPF com a chave geral do cofre:** a loja pública não recebe a chave geral (0059). Uma chave só do Clube limita o

@@ -20,6 +20,7 @@ import {
   conferirEstoque,
   contaDaSessao,
   cpfFicticio,
+  CLUBE_FICA_COM_O_CONVENIO,
   CPF_EM_OUTRA_CONTA,
   criarUsuario,
   decidirPedidoDeVinculo,
@@ -82,6 +83,8 @@ let suco: number;
 /** Uma categoria a mais, com um bolo (R$ 20,00): a que é desativada no teste da categoria (item 7 da revisão). */
 let doces: number;
 let bolo: number;
+/** O ingrediente de todos os produtos deste arquivo (1 g cada). */
+let carne: number;
 let centro: number;
 const s = randomUUID().slice(0, 6).replace(/[^a-z0-9]/g, "x");
 let n = 0;
@@ -126,7 +129,7 @@ beforeAll(async () => {
   almoco = (await salvarCategoria(db, socio, { nome: `Almoço Clube ${s}` })).id;
   bebidas = (await salvarCategoria(db, socio, { nome: `Bebidas Clube ${s}` })).id;
   const chapa = (await salvarTipoDeProducao(db, socio, { nome: `Chapa Clube ${s}`, area: "cozinha" })).id;
-  const carne = (await salvarIngrediente(db, socio, { nome: nome("Carne Clube"), unidadeBase: "g", area: "cozinha" })).id;
+  carne = (await salvarIngrediente(db, socio, { nome: nome("Carne Clube"), unidadeBase: "g", area: "cozinha" })).id;
   await registrarEntrada(db, socio, { itens: [{ ingredienteId: carne, quantidade: "1000", local: "em_uso", valorCentavos: 1000 }] });
   prato = (await salvarProduto(db, socio, { nome: nome("Prato Clube"), categoriaId: almoco, precoCentavos: 2500, tipoProducaoId: chapa, tempoPreparoMin: 10 })).id;
   suco = (await salvarProduto(db, socio, { nome: nome("Suco Clube"), categoriaId: bebidas, precoCentavos: 1000, tipoProducaoId: chapa, tempoPreparoMin: 2 })).id;
@@ -738,76 +741,159 @@ describe("revisão do PR 365", () => {
     expect(chaveDoClube({ NODE_ENV: "production", ERP_AMBIENTE: "producao", ERP_CHAVE_CLUBE: certa.toString("base64") })).toEqual(certa);
   });
 
-  it("item 4 (H27): convênio pago pela empresa sempre vence o Clube; pago pela pessoa, vale o maior", async () => {
-    await salvarRegrasDoClube(db, socio, { ...REGRAS_DO_CLUBE, descontoPb: 2000 });
+  /** Uma conta da loja ligada (aprovada) a um convênio novo: desconto em %, quem paga, no almoço. */
+  async function ligarConvenio(c: Conta, porcento: number, quemPaga: "empresa" | "pessoa") {
+    const cpf = cpfFicticio();
+    const convenioId = (
+      await salvarConvenio(db, dono, {
+        regras: {
+          empresa: nome("Empresa Clube"), cnpj: null, contato: null, ativo: true, vigenciaInicio: "2026-01-01", vigenciaFim: null,
+          desconto: { tipo: "porcento", porcento }, categorias: [almoco], dias: [0, 1, 2, 3, 4, 5, 6], horario: null,
+          identificacao: "cpf", quemPaga, limite: { periodo: "mes", tipo: "valor", valor: 10_000_000 }, canais: ["salao", "balcao", "delivery"], unidadesOnline: 5,
+        },
+      })
+    ).id;
+    await salvarPessoaDoConvenio(db, dono, { convenioId, nome: nome("Pessoa Clube"), cpf });
+    await ligarContaAoConvenio(loja, c.segredo, { cpf });
+    const pedido = (await sql<{ id: number; codigo: string }>`SELECT id, codigo FROM cliente_convenio_pedido WHERE conta_id = ${c.contaId} AND pessoa_id IS NOT NULL`.execute(db)).rows[0]!;
+    await decidirPedidoDeVinculo(db, dono, { pedidoId: pedido.id, aprovar: true, codigo: pedido.codigo });
+  }
+  /** Liga a conta ao cadastro de um funcionário novo (código de uso único gerado na gestão). */
+  async function ligarFuncionario(c: Conta) {
+    await zerarJanelaDoCodigoDaLoja(db);
+    const login = `clube.func.${s}.${++n}`;
+    await criarUsuario(db, dono, { cpf: cpfFicticio(), nome: `Funcionário Clube ${s}`, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
+    const g = await gerarMeuCodigoDaLoja(db, await atorDoCargo(db, "atendente", login), {});
+    await ligarContaAoFuncionario(loja, c.segredo, { codigo: g.codigo }, { ip: null });
+  }
+
+  it("H27 com os três descontos: convênio pago pela empresa que vence o funcionário tira o Clube (com aviso); se vence o funcionário, o Clube disputa", async () => {
+    const dois = [{ produtoId: prato, quantidade: 2 }];
     try {
-      for (const quemPaga of ["empresa", "pessoa"] as const) {
-        const cpf = cpfFicticio();
-        const convenioId = (
-          await salvarConvenio(db, dono, {
-            regras: {
-              empresa: nome("Empresa Clube"), cnpj: null, contato: null, ativo: true, vigenciaInicio: "2026-01-01", vigenciaFim: null,
-              desconto: { tipo: "porcento", porcento: 10 }, categorias: [almoco], dias: [0, 1, 2, 3, 4, 5, 6], horario: null,
-              identificacao: "cpf", quemPaga, limite: { periodo: "mes", tipo: "valor", valor: 10_000_000 }, canais: ["salao", "balcao", "delivery"], unidadesOnline: 5,
-            },
-          })
-        ).id;
-        await salvarPessoaDoConvenio(db, dono, { convenioId, nome: nome("Pessoa Clube"), cpf });
-        const m = await membro();
-        await ligarContaAoConvenio(loja, m.segredo, { cpf });
-        const pedido = (await sql<{ id: number; codigo: string }>`SELECT id, codigo FROM cliente_convenio_pedido WHERE conta_id = ${m.contaId} AND pessoa_id IS NOT NULL`.execute(db)).rows[0]!;
-        await decidirPedidoDeVinculo(db, dono, { pedidoId: pedido.id, aprovar: true, codigo: pedido.codigo });
-        const r = await revisar(m, [{ produtoId: prato, quantidade: 2 }]);
-        if (quemPaga === "empresa") {
-          // Convênio de R$ 5,00 contra Clube de R$ 10,00: fica o convênio, e a empresa paga R$ 45,00 na fatura.
-          expect([r.desconto?.tipo, r.descontoCentavos, r.faturaEmpresaCentavos, r.aPagarCentavos]).toEqual(["convenio", 500, 4500, 0]);
-        } else expect([r.desconto?.tipo, r.descontoCentavos, r.faturaEmpresaCentavos]).toEqual(["clube", 1000, 0]);
-      }
+      // Funcionário 15% (R$ 7,50), convênio da empresa 30% (R$ 15,00), Clube 40% (R$ 20,00): fica o convênio; o Clube não
+      // entra e o membro vê o aviso; a empresa paga a parte dela na fatura.
+      await salvarRegrasDoClube(db, socio, { ...REGRAS_DO_CLUBE, descontoPb: 4000 });
+      const a = await membro();
+      await ligarFuncionario(a);
+      await ligarConvenio(a, 30, "empresa");
+      const ra = await revisar(a, dois);
+      expect([ra.desconto?.tipo, ra.descontoCentavos, ra.faturaEmpresaCentavos, ra.aPagarCentavos]).toEqual(["convenio", 1500, 3500, 0]);
+      expect(ra.avisos).toContain(CLUBE_FICA_COM_O_CONVENIO);
+      // Funcionário 15% (R$ 7,50) vence o convênio da empresa 10% (R$ 5,00): o Clube disputa e, com 20% (R$ 10,00), vence.
+      await salvarRegrasDoClube(db, socio, { ...REGRAS_DO_CLUBE, descontoPb: 2000 });
+      const b = await membro();
+      await ligarFuncionario(b);
+      await ligarConvenio(b, 10, "empresa");
+      const rb = await revisar(b, dois);
+      expect([rb.desconto?.tipo, rb.descontoCentavos, rb.faturaEmpresaCentavos]).toEqual(["clube", 1000, 0]);
+      expect(rb.avisos).not.toContain(CLUBE_FICA_COM_O_CONVENIO);
+      // O mesmo, com o Clube de 12% (R$ 6,00): fica o funcionário (o maior dos três).
+      await salvarRegrasDoClube(db, socio, { ...REGRAS_DO_CLUBE, descontoPb: 1200 });
+      expect((await revisar(b, dois)).desconto?.tipo).toBe("funcionario");
+      // Só convênio da empresa (sem funcionário) contra Clube maior: fica o convênio, com o aviso.
+      await salvarRegrasDoClube(db, socio, { ...REGRAS_DO_CLUBE, descontoPb: 2000 });
+      const c = await membro();
+      await ligarConvenio(c, 10, "empresa");
+      const rc = await revisar(c, dois);
+      expect([rc.desconto?.tipo, rc.descontoCentavos, rc.avisos.includes(CLUBE_FICA_COM_O_CONVENIO)]).toEqual(["convenio", 500, true]);
+      // Convênio pago pela PESSOA contra Clube maior: vale o maior (o Clube), sem o aviso.
+      const d = await membro();
+      await ligarConvenio(d, 10, "pessoa");
+      const rd = await revisar(d, dois);
+      expect([rd.desconto?.tipo, rd.descontoCentavos, rd.faturaEmpresaCentavos, rd.avisos.includes(CLUBE_FICA_COM_O_CONVENIO)]).toEqual(["clube", 1000, 0, false]);
     } finally {
       await salvarRegrasDoClube(db, socio, REGRAS_DO_CLUBE);
     }
   });
 
-  it("item 5: a gestão (erp_app) não lê nem grava o cadastro do Clube nem as alergias; conta os membros e apaga na exclusão", async () => {
+  it("item 5: a gestão (erp_app) não tem NENHUM acesso ao cadastro do Clube nem às alergias; conta os membros; a exclusão apaga pela função", async () => {
     await sql`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN CREATE ROLE erp_app NOLOGIN; END IF;
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN CREATE ROLE erp_worker NOLOGIN; END IF; END $$`.execute(db);
-    await sql`GRANT erp_app TO CURRENT_USER WITH INHERIT FALSE, SET TRUE`.execute(db);
     await sql.raw(PERMISSOES_DAS_TABELAS).execute(db);
+    // Sem GRANT do papel ao usuário dos testes (revisão do PR 365, rodada 2): ele é superusuário e entra no papel direto.
     const u = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
     u.searchParams.set("options", "-c role=erp_app");
     const app = criarBanco(u.href, 2);
     try {
       const m = await membro({ alergias: { alergenicos: ["ovos"], outra: false }, aceites: { clube: VERSAO_DO_ACEITE_DO_CLUBE, alergias: VERSAO_DO_ACEITE_DAS_ALERGIAS } });
       for (const q of [
+        sql`SELECT conta_id FROM clube_membro_dados LIMIT 1`,
+        sql`SELECT conta_id FROM clube_membro_alergia LIMIT 1`,
+        sql`SELECT count(*) FROM clube_membro_alergia`,
         sql`SELECT nascimento FROM clube_membro_dados LIMIT 1`,
-        sql`SELECT endereco FROM clube_membro_dados LIMIT 1`,
-        sql`SELECT cpf_cifrado FROM clube_membro_dados LIMIT 1`,
-        sql`SELECT * FROM clube_membro_dados LIMIT 1`,
         sql`SELECT alergenicos FROM clube_membro_alergia LIMIT 1`,
         sql`UPDATE clube_membro_dados SET ofertas = true WHERE conta_id = ${m.contaId}`,
         sql`UPDATE clube_membro_alergia SET outra = true WHERE conta_id = ${m.contaId}`,
         sql`INSERT INTO clube_membro_alergia (conta_id, alergenicos) VALUES (${m.contaId}, ARRAY['soja'])`,
+        sql`DELETE FROM clube_membro_dados WHERE conta_id = ${m.contaId}`,
+        sql`DELETE FROM clube_membro_alergia WHERE conta_id = ${m.contaId}`,
+        sql`DELETE FROM clube_membro_alergia`,
       ])
         await expect(q.execute(app)).rejects.toThrow(negado);
-      // O número de membros sai da marca do membro, sem tocar no cadastro: funciona mesmo sem NENHUMA permissão no cadastro
-      // (numa transação desfeita, como erp_app e sem o número da conta).
-      const total = await membrosDoClube(db);
-      const comoApp = await db
-        .transaction()
-        .execute(async (trx) => {
-          await sql`REVOKE ALL ON clube_membro_dados, clube_membro_alergia FROM erp_app`.execute(trx);
-          await sql`REVOKE SELECT (conta_id) ON clube_membro_dados, clube_membro_alergia FROM erp_app`.execute(trx);
-          await sql`SET LOCAL ROLE erp_app`.execute(trx);
-          throw { n: await membrosDoClube(trx) };
-        })
-        .catch((x: { n?: number }) => x.n ?? x);
-      expect(comoApp).toBe(total);
-      // A exclusão a pedido pelo erp_app apaga (acha a linha pelo número da conta).
+      // O número de membros sai da marca do membro (sem tocar no cadastro).
+      expect(await membrosDoClube(app)).toBe(await membrosDoClube(db));
+      // A função da exclusão não apaga o cadastro de conta viva (nem pela loja nem pela gestão).
+      for (const b of [app, loja]) expect((await erroDoBanco(sql`SELECT loja_conta_apagar_clube(${m.contaId})`.execute(b))).message).toMatch(/conta apagada a pedido/);
+      // A exclusão a pedido pelo erp_app: apaga o cadastro e as alergias e grava o fim "conta_apagada".
       await apagarContaDoCliente(app, m.segredo, { confirmar: true });
       for (const t of ["clube_membro_dados", "clube_membro_alergia"])
         expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM ${sql.table(t)} WHERE conta_id = ${m.contaId}`.execute(db)).rows[0]!.n, t).toBe(0);
+      expect((await sql<{ motivo: string }>`SELECT f.motivo FROM clube_membro_fim f JOIN clube_membro x ON x.id = f.membro_id WHERE x.conta_id = ${m.contaId}`.execute(db)).rows).toEqual([{ motivo: "conta_apagada" }]);
     } finally {
       await app.destroy();
+    }
+  });
+
+  it("item 5 da rodada 2: sem a chave fora dos testes e do desenvolvimento, o registro de erro diz por quê (sem o valor)", () => {
+    const erros: string[] = [];
+    const original = console.error;
+    console.error = (m: unknown) => void erros.push(String(m));
+    try {
+      expect(chaveDoClube({ NODE_ENV: "production", ERP_AMBIENTE: "homologacao", ERP_CHAVE_CLUBE: "" })).toBeNull();
+      expect(chaveDoClube({ NODE_ENV: "test" })).toHaveLength(32);
+    } finally {
+      console.error = original;
+    }
+    expect(erros).toEqual([JSON.stringify({ nivel: "erro", mensagem: "ERP_CHAVE_CLUBE vazia: o Clube fica indisponível (a chave vem do cofre)." })]);
+  });
+
+  it("Pagar de verdade: a categoria desativada no meio do Pagar faz o banco recusar o desconto: 'o total mudou', nada gravado nem cobrado", async () => {
+    const m = await membro();
+    const itens = [{ produtoId: bolo, quantidade: 2 }];
+    expect((await revisar(m, itens)).totalCentavos).toBe(3800);
+    const b = corpo(itens, 3800);
+    const item = (await sql<{ id: number }>`SELECT id FROM estoque_item WHERE ingrediente_id = ${carne}`.execute(db)).rows[0]!.id;
+    const cobrancasAntes = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pix_simulador_cobranca`.execute(db)).rows[0]!.n;
+    // Outra conexão trava o item de estoque do bolo: o "Pagar" revisa (com a categoria ativa), lança os itens e para na
+    // reserva. Enquanto ele espera, a categoria é desativada; solta a trava e o "Pagar" segue até o gatilho do pedido.
+    let soltar!: () => void;
+    const segurando = new Promise<void>((ok) => (soltar = ok));
+    let travou!: () => void;
+    const travada = new Promise<void>((ok) => (travou = ok));
+    const trava = outroDb.transaction().execute(async (trx) => {
+      await sql`SELECT id FROM estoque_item WHERE id = ${item} FOR UPDATE`.execute(trx);
+      travou();
+      await segurando;
+      await sql`UPDATE categoria SET ativo = false WHERE id = ${doces}`.execute(trx);
+    });
+    try {
+      await travada;
+      const pagamento = erroDe(pagar(m, b));
+      for (let i = 0; i < 200; i++) {
+        // Alguém deste banco parado esperando uma trava de linha (o "Pagar" na reserva).
+        const r = await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`.execute(db);
+        if (r.rows[0]!.n > 0) break;
+        await new Promise((ok) => setTimeout(ok, 25));
+      }
+      soltar();
+      await trava;
+      expect((await pagamento).message).toBe("O total mudou agora. Confira o pedido e toque em Pagar de novo.");
+      expect(await doPedido(b.chave as string)).toBeUndefined();
+      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pix_simulador_cobranca`.execute(db)).rows[0]!.n).toBe(cobrancasAntes);
+    } finally {
+      soltar();
+      await trava.catch(() => undefined);
+      await sql`UPDATE categoria SET ativo = true WHERE id = ${doces}`.execute(db);
     }
   });
 

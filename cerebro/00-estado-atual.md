@@ -14,6 +14,13 @@ Atualizado em: 19/12/2026
   **PR 365** aberto; revisão rodada 1 APROVADO COM AJUSTES, 7 itens corrigidos na mesma branch. **TRAVA: não publicar a migração 0090 / parte 1 do Clube sem a parte 2 (só sócios e programador mudam o Clube)**
   (até lá cinco cargos têm `clube.gerenciar`, e isso já mexe em dinheiro; anotado na skill `publicar`). H27 nova: convênio
   pago pela empresa sempre vence o Clube.
+  **22/12:** rodada 2 do revisor (APROVADO COM AJUSTES) corrigida: o `erp_app` sem nenhum acesso ao cadastro do Clube e às
+  alergias (exclusão pela função `loja_conta_apagar_clube`), H27 com os três descontos e aviso ao membro, "Pagar" real com a
+  categoria desativada no meio. A 365 só entra na main junto com a parte 2 (branch `feat/s12-clube-p2`: só sócios e
+  programador mudam o Clube, agendar regra, horário no gatilho). **Respostas do responsável à 0072 (22/12):** H1-H12, H16,
+  H18-H24, H26, H27 ok; H13-H15 os sócios definem (pontos desligados até lá); H17 pontos usados em pedido devolvido não
+  voltam; H25 vira a parte 7 (aba de membros só para sócios); ideia nova de alergia "pedido para outra pessoa" na parte 5;
+  H28-H34 novas esperam o "ok".
 - **19/12, tarde (vale sobre os itens abaixo): respostas do responsável.**
   - **Sangria H13:** "aceitar o limite". O agente está revertendo, no PR 352, a regra da corrente para frente.
   - **Programador:** "programador pode fazer tudo". Inclui marcar Pago, operar caixa e cozinha, desligar, zerar o código
