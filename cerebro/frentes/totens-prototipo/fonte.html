@@ -99,7 +99,10 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
 .slides img.saindo { opacity: 1; z-index: 1; transition: none; }
 .descanso-veu { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(18,13,11,.55) 0%, rgba(18,13,11,0) 28%, rgba(18,13,11,.15) 50%, rgba(18,13,11,.92) 78%, #120D0B 100%); }
 .descanso-topo { position: absolute; top: 70px; left: 0; right: 0; display: flex; justify-content: center; }
-.descanso-topo img { height: 210px; }
+/* Logo sempre legível sobre qualquer foto, sem crescer: uma "sombra" escura e macia atrás dela e um contorno de sombra
+   nas letras. Nada pisca: tudo parado. */
+.descanso-topo::before { content: ""; position: absolute; left: 50%; top: 50%; width: 760px; height: 420px; transform: translate(-50%, -50%); background: radial-gradient(closest-side, rgba(18,13,11,.88) 0%, rgba(18,13,11,.7) 45%, rgba(18,13,11,0) 100%); pointer-events: none; }
+.descanso-topo img { position: relative; height: 210px; filter: drop-shadow(0 2px 3px rgba(0,0,0,.9)) drop-shadow(0 0 14px rgba(0,0,0,.65)); }
 .descanso-texto { position: absolute; left: 72px; right: 72px; bottom: 300px; }
 .descanso-texto .sobre { color: var(--ambar); }
 .descanso-texto h2 { font-family: var(--titulo); font-size: 120px; line-height: .98; margin: 0 0 24px; color: #FFFDF9; }
