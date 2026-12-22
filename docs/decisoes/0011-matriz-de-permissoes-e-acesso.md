@@ -363,7 +363,8 @@ rara; a espera não pesa na loja. Só
   Programador ANTIGO (sem aviso), entrava como ele, cadastrava o próprio celular e mexia no sócio investidor na hora. Agora:
   - **Aviso:** criar alguém como Programador, dar o cargo de Programador ou readmitir alguém com ele avisa na hora, no
     sino, todos os sócios investidores e a pessoa, como o cargo de sócio investidor. **Zerar o segundo fator** ou
-    **definir a senha nova** de um sócio (investidor ou gerente) ou de um Programador também avisa sempre.
+    **definir a senha nova** de um sócio (investidor ou gerente) ou de um Programador também avisa sempre, e, desde a 3ª
+    rodada da revisão, **trocar o código do tablet** dele também (sem o código no texto).
   - **O sócio investidor em quarentena não dá o cargo de Programador** (criar, dar ou readmitir com ele): 403, nada
     muda, auditoria (motivo `socio_investidor_em_quarentena`) e, quando há pessoa mexida, aviso da tentativa.
   - **O Programador novo também espera as 24 h** (as mesmas de `ERP_QUARENTENA_SOCIO_HORAS`, contadas de quando recebeu o
@@ -510,6 +511,11 @@ Mutações conferidas, cada uma derruba ao menos um teste: os protegidos sem o P
 quarentena só para o sócio investidor; a senha nova sem a quarentena do Programador; zerar, desligar, dar cargo, tirar
 cargo, trocar o código e readmitir sem a trava do protegido; zerar o segundo fator do Programador sem aviso; a volta
 olhando só os cargos de agora.
+Da 3ª rodada: trocar o código de um sócio gerente ou de um Programador avisa os sócios investidores e a pessoa (o de uma
+cozinheira, não); e ficam na auditoria (RC-17), sem senha nenhuma, duas recusas que não ficavam: "Definir nova senha" de
+pessoa desligada (motivo `desligado`) e a senha nova curta ou igual à provisória na entrada (`sessao.trocar_senha`,
+motivos `senha_nova_invalida` e `senha_nova_igual_a_provisoria`). Mutações conferidas, cada uma derruba um teste: o código
+sem esse aviso; as duas recusas sem auditoria.
 
 Para mexer em alguém é preciso poder dar **todos** os cargos dele. Por isso o sócio gerente, o administrador e o gerente
 também não tiram o outro cargo de quem é sócio, não o desligam e não o readmitem: para readmitir quem era sócio, com

@@ -1954,3 +1954,22 @@ describe("2ª rodada da revisão do PR 366: H7 protege também o Programador e o
     ]);
   });
 });
+
+describe("revisão do PR 366, rodada 3: trocar o código do tablet de um sócio gerente ou de um Programador avisa", () => {
+  it("o código de um sócio gerente e o de um Programador avisam todos os sócios investidores e a pessoa (sem o código no texto); o de uma cozinheira, não", async () => {
+    const ss = await pessoaCom("atendente", "gerente_geral");
+    const p = await pessoaCom("programador");
+    const coz = await pessoaCom("cozinheira");
+    const prog = await entrarComo("programador");
+    const desdeAviso = await ultimoIdDoAviso();
+    for (const id of [ss.id, p.id, coz.id]) expect((await definirCodigoDe(prog.cookie, id, "4827")).status, String(id)).toBe(200);
+    expect(resumo(await avisosDoSocioDesde(desdeAviso, dono.id))).toEqual([
+      ["definir_codigo", false, prog.id, ss.id],
+      ["definir_codigo", false, prog.id, p.id],
+    ]);
+    expect(resumo(await avisosDoSocioDesde(desdeAviso, ss.id))).toEqual([["definir_codigo", false, prog.id, ss.id]]);
+    expect(resumo(await avisosDoSocioDesde(desdeAviso, p.id))).toEqual([["definir_codigo", false, prog.id, p.id]]);
+    expect(await avisosDoSocioDesde(desdeAviso, coz.id)).toEqual([]);
+    for (const a of await avisosDoSocioDesde(desdeAviso, dono.id)) expect(a.texto).not.toContain("4827");
+  });
+});

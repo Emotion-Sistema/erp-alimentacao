@@ -174,7 +174,12 @@ describe("Definir nova senha (decisão 0011, 19/12/2026)", () => {
     // Auditoria: as recusas por "trocar_senha", a troca (sem senha nenhuma) e as entradas.
     const entradas = await auditoriaDesde(desde, "sessao.entrar");
     expect(entradas.filter((a) => a.resultado === "recusado").map((a) => a.motivo)).toEqual(["trocar_senha", "trocar_senha"]);
-    expect(await auditoriaDesde(desde, "sessao.trocar_senha")).toEqual([{ quem: c.id, alvo: null, resultado: "permitido", via: "usuario" }]);
+    // As duas senhas novas recusadas (curta e igual à provisória) também ficam, com o motivo (RC-17; revisão do PR 366).
+    expect(await auditoriaDesde(desde, "sessao.trocar_senha")).toEqual([
+      { quem: c.id, alvo: null, resultado: "recusado", via: "usuario", motivo: "senha_nova_invalida" },
+      { quem: c.id, alvo: null, resultado: "recusado", via: "usuario", motivo: "senha_nova_igual_a_provisoria" },
+      { quem: c.id, alvo: null, resultado: "permitido", via: "usuario" },
+    ]);
     expect(JSON.stringify(await sql`SELECT * FROM auditoria WHERE id > ${desde}::bigint`.execute(db))).not.toMatch(new RegExp(`${senhaProvisoria}|minha-senha-nova`));
   });
 
@@ -272,7 +277,10 @@ describe("Definir nova senha (decisão 0011, 19/12/2026)", () => {
     const d = await pessoaCom("caixa");
     expect((await r.desligar(req(`/api/usuarios/${d.id}/desligar`, "POST", dono.cookie, {}), { id: String(d.id) })).status).toBe(200);
     const antesD = await linha(d.id);
+    const desdeD = await ultimoId("auditoria");
     expect((await novaSenha(prog.cookie, d.id)).status).toBe(409);
+    // A recusa da desligada fica na auditoria (RC-17; revisão do PR 366).
+    expect(await auditoriaDesde(desdeD, "usuarios.nova_senha")).toEqual([{ quem: prog.id, alvo: String(d.id), resultado: "recusado", operacao: "definir_senha", motivo: "desligado" }]);
     expect(await linha(d.id)).toEqual(antesD);
     // Outra unidade (direto no banco: ninguém daqui cria gente lá).
     const empresa = await db.selectFrom("unidade").select("empresa_id").where("id", "=", unidadeId).executeTakeFirstOrThrow();

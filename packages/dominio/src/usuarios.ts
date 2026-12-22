@@ -605,7 +605,11 @@ export async function definirNovaSenha(db: Banco, ator: Ator | null, usuarioId: 
   const vigentes = await cargosVigentes(db, usuarioId);
   const motivo = semAlcance(quem, pessoa.login, vigentes);
   if (motivo) await recusarAqui(motivo, MENSAGEM_SEM_ALCANCE[motivo]);
-  if (!pessoa.ativo) throw new ErroDeRegra("conflito", "Esta pessoa está desligada. Para ela voltar, use a readmissão (a volta já define a senha).");
+  if (!pessoa.ativo) {
+    // RC-17 (revisão do PR 366, rodada 3): a recusa fica na auditoria (a senha não, nem existe ainda).
+    await auditar(db, { usuarioId: quem.usuarioId, acao: "usuarios.nova_senha", resultado: "recusado", alvoTipo: "usuario", alvoId: usuarioId, detalhes: { operacao: "definir_senha", motivo: "desligado" }, ip: quem.ip });
+    throw new ErroDeRegra("conflito", "Esta pessoa está desligada. Para ela voltar, use a readmissão (a volta já define a senha).");
+  }
   const senhaProvisoria = gerarSenhaProvisoria();
   const hash = await hashSenha(senhaProvisoria);
   try {

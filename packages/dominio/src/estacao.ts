@@ -16,7 +16,7 @@ import { ErroDeRegra } from "./erros";
 import { CARGOS_COM_CODIGO, CARGOS_DA_CAFETERIA, CARGOS_DA_ESTACAO, pode, podeAtribuir, type Acao, type Cargo } from "./permissoes";
 import { conferirSenha, hashParaTempoConstante, hashSenha } from "./senha";
 import { cargosVigentes, exigir, hashToken, novoToken, type Ator } from "./sessao";
-import { avisarSociosInvestidores, conferirQuarentenaSobreProtegido, conferirSocioInvestidor, registrarSeRecusa, travarMudancaDeCargo } from "./socio-investidor";
+import { avisaAoMexerNoAcesso, avisarSociosInvestidores, conferirQuarentenaSobreProtegido, conferirSocioInvestidor, registrarSeRecusa, travarMudancaDeCargo } from "./socio-investidor";
 
 export const CODIGO_MAX_ERROS = 3;
 /** A cozinha pode estender o turno no próprio tablet: 30 minutos por vez, no máximo 4 vezes. */
@@ -110,7 +110,9 @@ export async function definirCodigo(db: Banco, ator: Ator | null, usuarioId: num
       if (r.numUpdatedRows === 0n) throw new ErroDeRegra("nao_encontrado", "Usuário não encontrado.");
       // O código nunca vai para a auditoria nem para o aviso.
       await auditar(trx, { usuarioId: quem.usuarioId, acao: "codigo.definir", resultado: "permitido", alvoTipo: "usuario", alvoId: usuarioId, ip: quem.ip });
-      if (ehSocio) await avisarSociosInvestidores(trx, quem, { operacao: "definir_codigo", alvoId: usuarioId });
+      // Revisão do PR 366 (rodada 3): trocar o código de um sócio (investidor ou gerente) ou de um Programador avisa todos
+      // os sócios investidores e a pessoa (antes, só o do sócio investidor), como zerar o segundo fator e a senha nova.
+      if (avisaAoMexerNoAcesso(agora)) await avisarSociosInvestidores(trx, quem, { operacao: "definir_codigo", alvoId: usuarioId });
     });
   } catch (e) {
     await registrarSeRecusa(db, quem, e, "codigo.definir");

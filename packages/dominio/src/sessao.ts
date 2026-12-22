@@ -221,9 +221,14 @@ async function trocarSenhaProvisoria(db: Banco, usuario: { id: number; login: st
     await auditar(db, { usuarioId: usuario.id, acao: "sessao.entrar", resultado: "recusado", detalhes: { login: usuario.login, via: usuario.via, motivo: "trocar_senha" }, ip });
     throw new ErroDeRegra("trocar_senha", "Esta senha é provisória (outra pessoa definiu para você). Crie agora a sua senha nova para entrar.", { trocarSenha: true });
   }
+  // RC-17 (revisão do PR 366, rodada 3): a senha nova recusada fica na auditoria, com o motivo; nenhuma senha vai junto.
+  const recusarSenhaNova = async (motivo: string, mensagem: string): Promise<never> => {
+    await auditar(db, { usuarioId: usuario.id, acao: "sessao.trocar_senha", resultado: "recusado", detalhes: { via: usuario.via, motivo }, ip });
+    throw new ErroDeRegra("dados_invalidos", mensagem, { trocarSenha: true });
+  };
   const parse = dadosSenhaNova.safeParse({ novaSenha });
-  if (!parse.success) throw new ErroDeRegra("dados_invalidos", parse.error.issues.map((i) => i.message).join(" "), { trocarSenha: true });
-  if (parse.data.novaSenha === senha) throw new ErroDeRegra("dados_invalidos", "A senha nova precisa ser diferente da provisória.", { trocarSenha: true });
+  if (!parse.success) return recusarSenhaNova("senha_nova_invalida", parse.error.issues.map((i) => i.message).join(" "));
+  if (parse.data.novaSenha === senha) return recusarSenhaNova("senha_nova_igual_a_provisoria", "A senha nova precisa ser diferente da provisória.");
   const hash = await hashSenha(parse.data.novaSenha);
   const motivo = await db.transaction().execute(async (trx) => {
     const u = (
