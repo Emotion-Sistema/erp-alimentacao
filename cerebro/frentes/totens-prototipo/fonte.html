@@ -104,7 +104,10 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
 .logo-caixa { position: relative; display: flex; justify-content: center; }
 .logo-caixa img { height: 210px; position: relative; }
 /* B. Arco (em teste, pedido do responsável em 22/12/2026): painel creme que desce do topo com a base arredondada. */
-#t-descanso[data-logo="arco"] .logo-caixa { background: var(--fundo); padding: 84px 76px 64px; border-radius: 0 0 260px 260px; box-shadow: 0 18px 44px rgba(18,13,11,.42); }
+/* Versão "mais clean, menos brusca" (22/12/2026): o arco não tem borda recortada nem sombra; o creme desce do topo e
+   se desfaz aos poucos na foto, em forma de arco. */
+#t-descanso[data-logo="arco"] .logo-caixa { padding: 84px 0 0; }
+#t-descanso[data-logo="arco"] .logo-caixa::before { content: ""; position: absolute; left: 50%; top: 0; width: 820px; height: 440px; transform: translateX(-50%); background: radial-gradient(ellipse 50% 100% at 50% 0%, var(--fundo) 0%, var(--fundo) 66%, rgba(253,248,240,.85) 76%, rgba(253,248,240,.4) 88%, rgba(253,248,240,0) 100%); }
 /* C. Placa pendurada */
 #t-descanso[data-logo="placa"] .logo-caixa { margin-top: 150px; background: var(--fundo); padding: 34px 54px 30px; border-radius: 36px; box-shadow: 0 18px 44px rgba(18,13,11,.45); }
 #t-descanso[data-logo="placa"] .logo-caixa::before, #t-descanso[data-logo="placa"] .logo-caixa::after { content: ""; position: absolute; top: -150px; height: 150px; width: 5px; border-radius: 4px; background: linear-gradient(var(--ouro), var(--fundo)); }
