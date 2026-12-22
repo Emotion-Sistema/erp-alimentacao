@@ -261,6 +261,8 @@ encadeados) e, se o seguinte nunca fechasse, o alerta nunca saía, também para 
 `caixa-cego.ts`, de onde saem também as listas de destino dos alertas em dois: `paraQuemVeTudo` e `paraQuemNaoVeTudo`) e
 única no banco (`caixa_ve_tudo(usuário, loja)`, usada pela regra da recontagem e pela da conferência). Um teste confere que
 as duas batem, cargo por cargo. Um cargo novo que veja tudo (o `programador`, do PR 357) entra nas duas, numa linha cada.
+**O Programador vê tudo, como os sócios** (decisão do responsável: "Programador pode fazer tudo"; decisão 0011): entrou em
+`CARGOS_QUE_VEEM_TUDO` e em `caixa_ve_tudo` (migração 0092); o caixa continua não vendo.
 
 Outros lugares:
 - **Resumo do dia:** para quem não é sócio, enquanto algum caixa que esteve aberto em algum momento do dia (também o que
