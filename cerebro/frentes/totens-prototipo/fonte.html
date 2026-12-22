@@ -101,11 +101,17 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
 /* Logo do descanso: placa pendurada (escolhida pelo responsável em 22/12/2026). Dois fios dourados descem do alto da
    tela até uma placa creme com a logo para fundo claro; a logo não briga com as fotos e mantém o tamanho (210 px). */
 .descanso-topo { position: absolute; top: 0; left: 0; right: 0; display: flex; justify-content: center; z-index: 1; }
-.logo-caixa { position: relative; display: flex; justify-content: center; margin-top: 150px; background: var(--fundo); padding: 34px 54px 30px; border-radius: 36px; box-shadow: 0 18px 44px rgba(18,13,11,.45); }
+.logo-caixa { position: relative; display: flex; justify-content: center; }
 .logo-caixa img { height: 210px; position: relative; }
-.logo-caixa::before, .logo-caixa::after { content: ""; position: absolute; top: -150px; height: 150px; width: 5px; border-radius: 4px; background: linear-gradient(var(--ouro), var(--fundo)); }
-.logo-caixa::before { left: 90px; }
-.logo-caixa::after { right: 90px; }
+/* C. Placa pendurada */
+#t-descanso[data-logo="placa"] .logo-caixa { margin-top: 150px; background: var(--fundo); padding: 34px 54px 30px; border-radius: 36px; box-shadow: 0 18px 44px rgba(18,13,11,.45); }
+#t-descanso[data-logo="placa"] .logo-caixa::before, #t-descanso[data-logo="placa"] .logo-caixa::after { content: ""; position: absolute; top: -150px; height: 150px; width: 5px; border-radius: 4px; background: linear-gradient(var(--ouro), var(--fundo)); }
+#t-descanso[data-logo="placa"] .logo-caixa::before { left: 90px; }
+#t-descanso[data-logo="placa"] .logo-caixa::after { right: 90px; }
+/* D. Degradê do topo (em teste, pedido do responsável em 22/12/2026): o creme desce do alto em toda a largura e se
+   desfaz logo abaixo da logo. */
+#t-descanso[data-logo="degrade"] .descanso-topo::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 520px; background: linear-gradient(180deg, var(--fundo) 0%, rgba(253,248,240,.97) 52%, rgba(253,248,240,.75) 70%, rgba(253,248,240,0) 100%); }
+#t-descanso[data-logo="degrade"] .logo-caixa img { margin-top: 84px; }
 .descanso-texto { position: absolute; left: 72px; right: 72px; bottom: 300px; }
 .descanso-texto .sobre { color: var(--ambar); }
 .descanso-texto h2 { font-family: var(--titulo); font-size: 120px; line-height: .98; margin: 0 0 24px; color: #FFFDF9; }
@@ -404,6 +410,9 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
   <label><input type="checkbox" id="op-letra"> Letra maior</label>
   <label><input type="checkbox" id="op-alcance"> Tela mais baixa (cadeirante, criança)</label>
   <label><input type="checkbox" id="op-inatividade"> Inatividade de verdade (90 s)</label>
+  <h2>Logo no descanso</h2>
+  <label><input type="radio" name="logo" value="degrade" checked> D. Degradê do topo (em teste)</label>
+  <label><input type="radio" name="logo" value="placa"> C. Placa pendurada</label>
   <h2>Simular</h2>
   <div class="simular">
     <button data-sim="pago">Pagamento aprovado</button>
@@ -1102,6 +1111,9 @@ $("#op-cartao").addEventListener("change", (e) => { E.cartao = e.target.checked;
 $("#op-letra").addEventListener("change", (e) => $("#totem").classList.toggle("letra-maior", e.target.checked));
 $("#op-alcance").addEventListener("change", (e) => $("#totem").classList.toggle("alcance", e.target.checked));
 $("#op-inatividade").addEventListener("change", tocar);
+const estiloDaLogo = () => { $("#t-descanso").dataset.logo = ($('input[name="logo"]:checked') || {}).value || "degrade"; };
+$$('input[name="logo"]').forEach((r) => r.addEventListener("change", () => { estiloDaLogo(); fecharPainelCelular(); ir("descanso"); }));
+estiloDaLogo();
 $("#qr-app").innerHTML = qr(25, 311);
 
 /* Encaixa a moldura de 1080 x 1920 no espaço disponível */
