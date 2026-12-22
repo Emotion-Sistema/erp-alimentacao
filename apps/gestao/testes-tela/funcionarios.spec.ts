@@ -1,7 +1,8 @@
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { ACOES, CARGOS, NOME_DO_CARGO, PERMISSOES, QUEM_ATRIBUI, type Cargo } from "../../../packages/dominio/src/permissoes";
-import { entrar, semEstouroDeLargura } from "./ajudas";
+import { cpfFicticio } from "../../../packages/dominio/src/matricula-comum";
+import { aguardarInicio, entrar, SENHA, semEstouroDeLargura } from "./ajudas";
 
 // Funcionários e cargos (decisão 0042, parte 9; imagens `funcionarios-v1` e `cargos-v1`): lista padrão com visões,
 // busca, chip Cargo, Colunas, ordem, a gaveta da pessoa (Dados, Cargos, Acesso), o celular com cartões e a folha, e a
@@ -206,6 +207,66 @@ test("programador (18/12/2026): dá todos os cargos, inclusive os de sócio e o 
   await expect(gaveta.getByRole("button", { name: /^Tirar/ })).toHaveCount(0);
   await expect(gaveta.getByRole("button", { name: "Desligar" })).toHaveCount(0);
   await semEstouroDeLargura(page);
+});
+
+test("programador (19/12/2026): Definir nova senha na gaveta da pessoa (aba Acesso); a pessoa entra com a provisória e cria a dela; o sócio gerente não tem o botão", async ({ page, browser }) => {
+  await entrar(page, "programador", true);
+  const login = `senha.tela.${Date.now() % 1_000_000}`;
+  const nome = `Pessoa Senha Tela ${login.slice(-6)}`;
+  const criada = await page.request.post("/api/usuarios", { data: { nome, login, senha: SENHA, cargo: "atendente", cpf: cpfFicticio() } });
+  expect(criada.status()).toBe(201);
+  await abrirFuncionarios(page);
+  await page.getByRole("searchbox", { name: /Buscar funcionário/ }).fill(login);
+  await page.getByTestId(`linha-${login}`).click();
+  const gaveta = page.getByTestId("gaveta-da-pessoa");
+  await gaveta.getByRole("tab", { name: "Acesso" }).click();
+  const secao = gaveta.getByTestId("nova-senha-da-pessoa");
+  await expect(secao).toBeVisible();
+  // Pede confirmação; Cancelar não faz nada.
+  await secao.getByRole("button", { name: "Definir nova senha" }).click();
+  await expect(secao.getByRole("alertdialog", { name: "Confirmar a senha nova" })).toContainText("sai de todos os aparelhos");
+  await secao.getByRole("button", { name: "Cancelar" }).click();
+  await expect(secao.getByTestId("senha-provisoria")).toHaveCount(0);
+  await secao.getByRole("button", { name: "Definir nova senha" }).click();
+  await secao.getByRole("button", { name: `Sim, definir nova senha de ${nome}` }).click();
+  const provisoria = (await secao.getByTestId("senha-provisoria").innerText()).trim();
+  expect(provisoria).toMatch(/^[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}$/);
+  await expect(secao).toContainText("aparece só agora");
+  await semEstouroDeLargura(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await semEstouroDeLargura(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // Fechada e aberta de novo, a gaveta não mostra mais a senha.
+  await gaveta.getByRole("button", { name: "Fechar", exact: true }).click();
+  await page.getByTestId(`linha-${login}`).click();
+  await gaveta.getByRole("tab", { name: "Acesso" }).click();
+  await expect(gaveta.getByTestId("senha-provisoria")).toHaveCount(0);
+
+  // A pessoa entra com a provisória: a tela pede a senha nova; com as duas iguais, entra.
+  const outra = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+  await outra.goto("/entrar");
+  await outra.getByLabel("Usuário").fill(login);
+  await outra.getByLabel("Senha").fill(provisoria);
+  await outra.getByRole("button", { name: "Entrar" }).click();
+  const criar = outra.getByRole("form", { name: "Criar a sua senha" });
+  await expect(criar).toContainText("senha provisória");
+  await criar.getByLabel("Sua senha nova").fill("minha-senha-nova-da-tela");
+  await criar.getByLabel("Repita a senha nova").fill("outra-coisa-qualquer");
+  await criar.getByRole("button", { name: "Salvar a senha e entrar" }).click();
+  await expect(criar.getByText("As duas senhas novas não são iguais")).toBeVisible();
+  await criar.getByLabel("Repita a senha nova").fill("minha-senha-nova-da-tela");
+  await criar.getByRole("button", { name: "Salvar a senha e entrar" }).click();
+  await aguardarInicio(outra);
+  await semEstouroDeLargura(outra);
+  await outra.context().close();
+
+  // O sócio gerente não tem o botão (só o sócio investidor e o programador; o servidor também recusa).
+  await entrar(page, "gerente.geral", true);
+  await abrirFuncionarios(page);
+  await page.getByRole("searchbox", { name: /Buscar funcionário/ }).fill(login);
+  await page.getByTestId(`linha-${login}`).click();
+  await gaveta.getByRole("tab", { name: "Acesso" }).click();
+  await expect(gaveta.getByTestId("nova-senha-da-pessoa")).toHaveCount(0);
 });
 
 test("desconto de funcionário (decisão 0062): coluna e selo; o sócio gerente liga e desliga na gaveta; não muda o próprio", async ({ page }) => {

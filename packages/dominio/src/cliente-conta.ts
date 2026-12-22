@@ -21,6 +21,7 @@ import { sql, type Banco } from "@erp/banco";
 import { parteEmCentavos } from "./caixa-comum";
 import { porcentoDoFuncionario } from "./caixa-conta";
 import type { EnviadorDeCodigo } from "./cliente-codigo-envio";
+import { avisoDoClube, clubeDaConta, descontoDoClubeDaConta } from "./clube-membro";
 import {
   CODIGO_VALE_MINUTOS,
   CODIGOS_ACEITOS,
@@ -285,7 +286,7 @@ const pedidosAguardando = (db: Banco, contaId: number) =>
     GROUP BY p.codigo ORDER BY max(p.id) DESC`.execute(db);
 
 /** A conta, como a própria pessoa vê (só ela, pelo cookie do aparelho). */
-export async function verContaDoCliente(db: Banco, segredo: unknown): Promise<ContaDoCliente | null> {
+export async function verContaDoCliente(db: Banco, segredo: unknown, opcoes: { buscaDeCep?: boolean } = {}): Promise<ContaDoCliente | null> {
   const c = await contaDaSessao(db, segredo);
   if (!c) return null;
   const d = (
@@ -303,6 +304,7 @@ export async function verContaDoCliente(db: Banco, segredo: unknown): Promise<Co
     funcionario: (await funcionarioAtivo(db, c.contaId)).rows.length > 0,
     convenios: { empresas, codigosAguardando: (await pedidosAguardando(db, c.contaId)).rows.map((p) => p.codigo) },
     pedidos: await pedidosDaConta(db, c.contaId),
+    clube: await clubeDaConta(db, c.contaId, opcoes.buscaDeCep ?? false),
   };
 }
 
@@ -407,6 +409,9 @@ export async function apagarContaDoCliente(db: Banco, segredo: unknown, dados: u
     // Com a conta já apagada (dados fora, fim gravado): os vínculos (funcionário e convênio, com as decisões e os fins) e,
     // nas tentativas do código de funcionário, o número da conta (o resto fica; o limite total continua contando).
     await sql`SELECT loja_conta_apagar_vinculos(${contaId})`.execute(trx);
+    // O cadastro do Clube (CPF, nascimento, endereço) e as alergias (decisão 0072): apagados pela função do banco, que só
+    // age com a conta já apagada; o membro ganha o fim "conta_apagada".
+    await sql`SELECT loja_conta_apagar_clube(${contaId})`.execute(trx);
     await evento(trx, contaId, "apagada");
   });
   return { apagada: true };
@@ -552,7 +557,17 @@ export type ConvenioNaCompra = {
 export const DESCONTO_DE_FUNCIONARIO_NAO_VALE =
   "O desconto de funcionário não vale agora: o cadastro está sem o desconto ou não está ativo. Fale com a gerência.";
 
-export type DescontoDaContaDoCliente = { tipo: "funcionario" | "convenio"; texto: string; centavos: number; convenio?: ConvenioNaCompra };
+/** O aviso ao membro quando o Clube não entra porque vale o convênio pago pela empresa (H27 da 0072). */
+export const CLUBE_FICA_COM_O_CONVENIO = "Neste pedido vale o convênio da sua empresa: o desconto do Clube não entra junto.";
+
+export type DescontoDaContaDoCliente = {
+  tipo: "funcionario" | "convenio" | "clube";
+  texto: string;
+  centavos: number;
+  convenio?: ConvenioNaCompra;
+  /** O desconto do Clube (decisão 0072): a versão das regras usada, gravada no pedido. */
+  clube?: { versaoId: number };
+};
 
 /**
  * As travas dos convênios aprovados da conta, na ordem (o convênio compartilhado, como no caixa, e a pessoa exclusiva):
@@ -579,7 +594,7 @@ export async function descontoDaConta(
   unidadeId: number,
   contaId: number,
   a: { itens: { indice: number; categoriaId: number; quantidade: number; unitarioCentavos: number }[]; subtotalCentavos: number; taxaCentavos: number },
-  opcoes: { convenio: boolean } = { convenio: true },
+  opcoes: { convenio: boolean; clube?: boolean } = { convenio: true },
 ): Promise<{ desconto: DescontoDaContaDoCliente | null; avisos: string[] }> {
   const avisos: string[] = [];
   const candidatos: DescontoDaContaDoCliente[] = [];
@@ -634,6 +649,30 @@ export async function descontoDaConta(
       });
     }
   }
+  // Clube E-MOTION (decisão 0072): o desconto do app do membro ativo, só sobre os produtos que participam, pela versão das
+  // regras que vale agora (gravada no pedido). Terceiro candidato: num empate, vence quem veio antes (H5).
+  // H27 da 0072 (revisão do PR 365, rodada 2): primeiro, funcionário contra convênio, sem o Clube (vale o maior). Se vencer o
+  // convênio PAGO PELA EMPRESA, o Clube não entra (senão a pessoa pagaria tudo online e perderia a parte que a empresa
+  // paga), e o membro vê o aviso. Se vencer o funcionário, ou não houver convênio da empresa, o Clube disputa: vale o maior.
+  const semClube = [...candidatos].sort((x, y) => y.centavos - x.centavos)[0];
+  const venceConvenioDaEmpresa = semClube?.tipo === "convenio" && semClube.convenio?.regras.quemPaga === "empresa";
+  if (opcoes.clube !== false) {
+    const c = await descontoDoClubeDaConta(
+      db,
+      unidadeId,
+      contaId,
+      a.itens.map((i) => ({ categoriaId: i.categoriaId, totalCentavos: i.unitarioCentavos * i.quantidade })),
+    );
+    if (c) {
+      const aviso = avisoDoClube(c.resultado);
+      if (aviso) avisos.push(aviso);
+      if (c.resultado.descontoCentavos > 0) {
+        if (venceConvenioDaEmpresa) avisos.push(CLUBE_FICA_COM_O_CONVENIO);
+        else candidatos.push({ tipo: "clube", texto: c.texto, centavos: c.resultado.descontoCentavos, clube: { versaoId: c.versaoId } });
+      }
+    }
+  }
+  // Ordenação estável: no empate fica a ordem de entrada (funcionário, convênio, Clube).
   const desconto = candidatos.sort((x, y) => y.centavos - x.centavos)[0] ?? null;
   return { desconto: desconto && desconto.centavos > 0 ? desconto : null, avisos };
 }

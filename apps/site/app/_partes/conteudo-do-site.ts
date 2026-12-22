@@ -11,6 +11,7 @@
  * registro), nunca desenhada pela metade.
  */
 import { arrumarConteudo, type ConteudoQualquer, type Modelo, NOMES_DOS_MODELOS } from "@erp/dominio/site-cms";
+import { registrarErroDoSite } from "./registro";
 import { conferirPapel, pools, produtosDoPainel, type ProdutosDoPainel } from "./vitrine";
 
 /** `provisorios`: as seções que ainda têm o selo de provisório (o site mostra a nota "Texto provisório." nelas). */
@@ -36,7 +37,7 @@ const estado = (g.__conteudoDoSite ??= { ultima: null, lendo: null, erroEm: 0, f
 function registrar(mensagem: string, erro?: unknown) {
   if (Date.now() - estado.erroEm < 60_000) return;
   estado.erroEm = Date.now();
-  console.error(JSON.stringify({ processo: "site", nivel: "erro", mensagem, ...(erro ? { erro: erro instanceof Error ? erro.message : String(erro) } : {}) }));
+  registrarErroDoSite(mensagem, erro ? erro : undefined);
 }
 
 /** Fuso de reserva, só quando o banco nunca respondeu (o de verdade vem da unidade). */

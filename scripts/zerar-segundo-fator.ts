@@ -1,5 +1,6 @@
 // Zerar o segundo fator de alguém pelo terminal do servidor (H6 da decisão 0011): o caminho do sócio investidor único
-// que perdeu o celular. Só quem tem acesso ao servidor usa; não há tela. Registra na auditoria e avisa os sócios
+// que perdeu o celular quando não há outro sócio investidor nem o programador (que zera pela tela desde 19/12/2026). Só
+// quem tem acesso ao servidor usa; não há tela. Registra na auditoria e avisa os sócios
 // investidores. Uso (no servidor): erp zerar-segundo-fator <login>   (chama este arquivo dentro do contêiner)
 import { criarBanco } from "../packages/banco/src/index";
 import { ErroDeRegra, zerarSegundoFatorPeloServidor } from "../packages/dominio/src/index";

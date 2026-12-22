@@ -105,6 +105,9 @@ services:
       ERP_PIX_SIMULADOR_SEGREDO: ${ERP_TREINO_PIX_SIMULADOR_SEGREDO:?}
       # Avisos no celular (decisão 0071, H8 revista em 19/12): só a pública do par DO TREINO (o treino.sh gera).
       ERP_WEB_PUSH_CHAVE_PUBLICA: ${ERP_TREINO_WEB_PUSH_CHAVE_PUBLICA:-}
+      # Clube E-MOTION do treino (decisão 0072): a chave própria do Clube do treino (gerada pelo treino.sh, outra que a da
+      # homologação). A busca do CEP no treino é a de simulação (ERP_AMBIENTE=treino), sem sair da máquina.
+      ERP_CHAVE_CLUBE: ${ERP_TREINO_CHAVE_CLUBE:-}
 
   worker-treino:
     <<: *app

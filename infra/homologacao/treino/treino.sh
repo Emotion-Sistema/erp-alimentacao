@@ -79,6 +79,10 @@ senhas() {
       echo "não consegui gerar as chaves do Web Push do treino agora (avisos no celular desligados no treino); tento de novo no próximo ligar ou atualizar" >&2
     fi
   fi
+  # A chave própria do Clube do treino (decisão 0072). Também num treino.env antigo.
+  if [ -z "$(valor ERP_TREINO_CHAVE_CLUBE)" ]; then
+    echo "ERP_TREINO_CHAVE_CLUBE=$(openssl rand -base64 32)" >> "$SEGREDOS"
+  fi
 }
 
 volume_existe() { docker volume inspect "$VOLUME" >/dev/null 2>&1; }

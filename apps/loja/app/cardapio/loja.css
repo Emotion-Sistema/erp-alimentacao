@@ -148,3 +148,17 @@ a.lo-botao { display: inline-flex; align-items: center; justify-content: center;
 .lo-de-novo { border-left: 4px solid var(--cor-atencao); background: var(--cor-superficie); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
 .lo-de-novo ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
 .lo-de-novo p { margin: 0; }
+
+/* Clube E-MOTION na conta (decisão 0072). */
+.lo-clube-cep { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.lo-clube-cep .lo-campo { flex: 1 1 160px; min-width: 0; }
+.lo-clube-alergias { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0 12px; }
+.lo-clube-sensivel { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; border-radius: 10px; border-left: 4px solid var(--cor-marca); background: var(--selo-alerta-fundo, var(--cor-brasa-suave)); color: var(--selo-alerta-texto, var(--cor-texto)); }
+.lo-clube-sensivel .lo-suave { color: inherit; }
+.lo-clube-dados { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); gap: 4px 12px; margin: 0; }
+.lo-clube-dados dt { font-weight: 600; }
+.lo-clube-dados dd { margin: 0; overflow-wrap: anywhere; }
+.lo-clube-detalhe { border: 1px solid var(--cor-borda-suave); border-radius: 10px; padding: 8px 12px; min-width: 0; }
+.lo-clube-detalhe summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
+.lo-clube-detalhe summary:focus-visible { outline: 3px solid var(--cor-marca); outline-offset: 2px; }
+@media (max-width: 420px) { .lo-clube-dados { grid-template-columns: minmax(0, 1fr); } .lo-clube-dados dd { margin-bottom: 6px; } }

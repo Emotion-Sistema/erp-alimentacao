@@ -99,6 +99,12 @@ if [ -f "$SEGREDOS" ] && ! grep -q "^ERP_WEB_PUSH_CHAVE_PRIVADA=" "$SEGREDOS"; t
   fi
   unset par
 fi
+# Chave própria do Clube E-MOTION (decisão 0072): o CPF do membro, cifrado e resumido só com ela. Gerada uma vez; nunca
+# trocar à toa (os CPFs gravados ficariam ilegíveis e o "um CPF por conta" deixaria de reconhecer os antigos).
+if [ -f "$SEGREDOS" ] && ! grep -q "^ERP_CHAVE_CLUBE=" "$SEGREDOS"; then
+  echo "ERP_CHAVE_CLUBE=$(openssl rand -base64 32)" >> "$SEGREDOS"
+  log "chave ERP_CHAVE_CLUBE criada"
+fi
 
 # Backup contínuo ligado (E22, decisão 0049): o banco vem com a peça infra/backup/compose.yml. Sem o arquivo, nada muda.
 BACKUP_ENV="$RAIZ/segredos/backup.env"

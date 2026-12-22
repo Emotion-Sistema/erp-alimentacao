@@ -71,6 +71,7 @@ let gerente: Ator;
 let gerente2: Ator;
 let supervisor: Ator;
 let financeiro: Ator;
+let programador: Ator;
 const sufixo = randomUUID().slice(0, 6);
 let n = 0;
 const ch = () => `teste-cega-${sufixo}-${++n}`;
@@ -195,6 +196,7 @@ beforeAll(async () => {
   socioGerente = await atorDoCargo(db, "gerente_geral");
   gerente = await atorDoCargo(db, "gerente");
   financeiro = await atorDoCargo(db, "financeiro");
+  programador = await atorDoCargo(db, "programador");
   const g2 = `cega.ger.${sufixo}`;
   await criarUsuario(db, admin, { cpf: cpfFicticio(), nome: `Gerente dois ${sufixo}`, login: g2, senha: SENHA_DE_TESTE, cargo: "gerente" });
   gerente2 = await atorDoCargo(db, "gerente", g2);
@@ -1895,5 +1897,40 @@ describe("rodada 6 da revisão do PR 352 (sonda N1, limite aceito na H13; fundo 
       await db2.destroy();
       await trava.destroy();
     }
+  });
+});
+
+describe("o Programador vê tudo, como os sócios (decisões 0011 e 0069, migração 0092)", () => {
+  it("antes da recontagem, o Programador vê a sangria, os envelopes e o valor esperado do fechamento, igual aos sócios; o administrador e o caixa continuam sem ver", async () => {
+    const { ator: caixa, sessaoId } = await caixaAberto();
+    const VALOR = 4242; // R$ 42,42
+    const p = await pedirAutorizacao(db, caixa, { contexto: { operacao: "sangria", valorCentavos: VALOR }, chave: ch() });
+    // Como os sócios: o valor direto, sem "Ver o valor" e sem ficar gravado como quem viu.
+    for (const [nome, quem] of Object.entries({ dono, programador }))
+      expect((await listarAutorizacoes(db, quem)).find((y) => y.id === p.id), nome).toMatchObject({ resumo: "Sangria de R$ 42,42", valorEscondido: false });
+    expect((await sql`SELECT 1 FROM caixa_autorizacao_visto WHERE pedido_id = ${p.id} AND usuario_id = ${programador.usuarioId}`.execute(db)).rows).toHaveLength(0);
+    expect((await listarAutorizacoes(db, admin)).find((y) => y.id === p.id)).toMatchObject({ resumo: "Sangria", valorEscondido: true });
+    await responderAutorizacao(db, socioGerente, { id: p.id, aprovado: true });
+    const envSangria = env();
+    await lancarMovimentoDoCaixa(db, caixa, { tipo: "sangria", valorCentavos: VALOR, motivo: "Cofre", envelope: envSangria, autorizacao: { autorizacaoId: p.id }, chave: ch() });
+    // Fundo 100,00 - 42,42 = 57,58. Conta tudo e deixa 50,00: o envelope do fechamento é de 7,58.
+    await fecharCaixa(db, caixa, { contado: emCedulas(5758), deixado: { "5000": 1 }, envelope: env(), chave: ch() });
+
+    for (const [nome, quem] of Object.entries({ dono, programador })) {
+      const r = await relatorioDoFechamento(db, quem, { sessaoId });
+      expect(r, nome).toMatchObject({ esperadoCentavos: 5758, contadoCentavos: 5758, diferencaCentavos: 0, fundoCentavos: 10000, deixadoCentavos: 5000, numerosEscondidos: false, situacao: "esperando_recontagem" });
+      expect(r.envelopes.map((e) => e.declaradoCentavos), nome).toEqual([VALOR, 758]);
+      expect((await listarEnvelopes(db, quem)).find((e) => e.numero === envSangria)?.declaradoCentavos, nome).toBe(VALOR);
+    }
+    // O administrador (não é sócio) continua sem ver antes da recontagem.
+    expect(await relatorioDoFechamento(db, admin, { sessaoId })).toMatchObject({ esperadoCentavos: null, contadoCentavos: null, fundoCentavos: null, numerosEscondidos: true });
+    // O caixa continua não vendo: não abre os fechamentos, e a tela dele não diz o esperado nem o envelope.
+    expect((await erroDe(relatorioDoFechamento(db, caixa, { sessaoId }))).codigo).toBe("sem_permissao");
+    expect((await erroDe(listarFechamentos(db, caixa, { situacao: "todos" }))).codigo).toBe("sem_permissao");
+    expect(vazou("situação do caixa", await situacaoDoCaixa(db, caixa), [5758, 758], ["R$ 57,58", "R$ 7,58"])).toEqual([]);
+    // No banco, a mesma regra: o programador vê tudo nesta loja; o caixa, não.
+    const veTudo = async (id: number) => (await sql<{ v: boolean }>`SELECT caixa_ve_tudo(${id}, ${gerente.unidadeId}) AS v`.execute(db)).rows[0]!.v;
+    expect(await veTudo(programador.usuarioId)).toBe(true);
+    expect(await veTudo(caixa.usuarioId)).toBe(false);
   });
 });

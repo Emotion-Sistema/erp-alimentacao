@@ -112,6 +112,11 @@ services:
       # Avisos no celular (E28 parte 3, decisão 0071): só a chave PÚBLICA do Web Push (vai ao navegador). A privada fica
       # só no worker. Gerada pelo atualizar.sh; sem ela, o botão "Avisar no celular" não aparece.
       ERP_WEB_PUSH_CHAVE_PUBLICA: ${ERP_WEB_PUSH_CHAVE_PUBLICA:-}
+      # Clube E-MOTION (decisão 0072): a chave PRÓPRIA do Clube (CPF do membro cifrado e resumido), gerada no servidor em
+      # segredos/erp.env (atualizar.sh), só na loja; sem ela, o Clube fica indisponível (a loja continua). A busca do CEP
+      # pela BrasilAPI (serviço público e gratuito; só o CEP sai do servidor). Sem resposta, o cliente digita o endereço.
+      ERP_CHAVE_CLUBE: ${ERP_CHAVE_CLUBE:-}
+      ERP_CEP_PROVEDOR: brasilapi
 
   site:
     <<: *app

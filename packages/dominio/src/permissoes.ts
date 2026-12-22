@@ -50,6 +50,11 @@ export const ACOES = [
   // Pessoas e acesso
   "usuarios.ver",
   "usuarios.gerenciar", // criar, dar ou tirar cargo, definir código, desligar
+  // "Definir nova senha" de OUTRA pessoa (senha perdida; responsável, 19/12/2026: "Programador pode conseguir excluir
+  // qualquer um, inclusive em casos de perda de celular ou senha"; decisão 0011, seção 2): o sistema gera uma senha
+  // provisória, mostrada uma vez só; a pessoa cria a dela no próximo login. Só o sócio investidor (fora da quarentena) e o
+  // programador.
+  "usuarios.nova_senha",
   "codigos.desbloquear",
   "estacoes.gerenciar", // cadastrar e revogar tablets da cozinha
   "estacoes.ver", // tela Geral: quem está em cada estação
@@ -196,31 +201,39 @@ export const ACOES_FINANCEIRAS: readonly Acao[] = [
 /**
  * Ações exclusivas de quem faz o trabalho. Nem o dono as tem pelo próprio cargo: quem
  * quiser marcar Pago precisa ter o cargo de caixa ATIVO. Assim cada registro diz quem
- * de fato recebeu, produziu ou entregou.
+ * de fato recebeu, produziu ou entregou. A exceção é o programador (responsável, 19/12/2026, "Programador pode fazer
+ * tudo!!!", ao ser perguntado se ele marca Pago e opera o caixa e a cozinha; decisão 0011): ele tem todas, pelo próprio
+ * cargo. O registro continua dizendo quem fez: o nome e o cargo ativo dele (quem abre um caixa é o operador daquele caixa).
  */
 export const ACOES_EXCLUSIVAS: Readonly<Partial<Record<Acao, readonly Cargo[]>>> = {
-  "pagamento.marcar_pago": ["caixa"], // só o caixa marca Pago (regra inegociável)
-  "caixa.operar": ["caixa"],
-  "producao.operar": ["cozinheira", "auxiliar_cozinha"], // supervisor não opera a produção
-  "producao.sensivel": ["cozinheira"],
+  "pagamento.marcar_pago": ["caixa", "programador"], // só o caixa (ou o programador) marca Pago (regra inegociável, 19/12/2026)
+  "caixa.operar": ["caixa", "programador"],
+  "producao.operar": ["cozinheira", "auxiliar_cozinha", "programador"], // supervisor não opera a produção
+  "producao.sensivel": ["cozinheira", "programador"],
   // Decisão 0064: a tela da cafeteria é da cozinha, do atendente, do supervisor e dos gerentes (gerente e sócio gerente).
   // Fica entre as exclusivas para não ir sozinha ao sócio investidor nem ao administrador. O supervisor entrou com a
   // resposta do responsável de 16/12/2026 ("Supervisor também pode atuar na cafeteria"); a cozinha continua sem ele.
-  "producao.cafeteria": ["cozinheira", "auxiliar_cozinha", "atendente", "supervisor", "gerente", "gerente_geral"],
-  "pedidos.marcar_entregue": ["atendente", "motoboy"],
-  "entregas.proprias": ["motoboy"],
+  "producao.cafeteria": ["cozinheira", "auxiliar_cozinha", "atendente", "supervisor", "gerente", "gerente_geral", "programador"],
+  "pedidos.marcar_entregue": ["atendente", "motoboy", "programador"],
+  "entregas.proprias": ["motoboy", "programador"],
   // Só os sócios definem o valor do aviso da conta do funcionário (responsável, 08/12/2026; decisão 0044): nem o
   // administrador (fica entre as exclusivas, como as de quem faz o trabalho, para não ir ao administrador pelo TUDO). O
   // programador também define (responsável, 18/12/2026: "Programador pode fazer tudo no sistema").
   "funcionarios.aviso_conta": ["dono", "gerente_geral", "programador"],
+  // Só os sócios mudam o Clube (responsável, 16 e 17/12/2026; adendo da 0024; decisão 0072, parte 2): percentual, pontos,
+  // prêmios, presentes e campanhas mexem em dinheiro. Nem o administrador nem o gerente (não sócio); o programador também
+  // ("Programador pode fazer tudo no sistema"). Ver (`clube.ver`) continua com a gerência.
+  "clube.gerenciar": ["dono", "gerente_geral", "programador"],
+  // Definir nova senha de outra pessoa (19/12/2026, decisão 0011): só o sócio investidor e o programador (nem o
+  // administrador nem o sócio gerente, que não mexem em quem é sócio investidor).
+  "usuarios.nova_senha": ["dono", "programador"],
 };
 
 /**
- * O que o programador NÃO tem pelo cargo: só as ações de quem faz o trabalho, que nem os sócios têm pelo cargo (marcar
- * Pago e operar o caixa, operar a cozinha e a cafeteria, marcar Entregue, as próprias entregas). Responsável, 18/12/2026:
- * "Programador pode fazer tudo no sistema"; a regra inegociável "só o caixa marca Pago" (e a de cada registro dizer quem
- * de fato recebeu, produziu ou entregou) continua: para isso ele usa o cargo de quem faz o trabalho, como os sócios.
- * Todo o resto do catálogo, de agora e de amanhã, vai sozinho ao programador (a lista dele é calculada de ACOES).
+ * As ações de quem faz o trabalho, que nem os sócios têm pelo cargo: marcar Pago e operar o caixa, operar a cozinha e a
+ * cafeteria, a ação sensível da cozinha, marcar Entregue e as próprias entregas. Até 19/12/2026 o programador também não
+ * as tinha; desde a resposta do responsável ("Programador pode fazer tudo!!!") ele tem todas (a lista dele é o catálogo
+ * inteiro). Fica a lista para o teste da matriz conferir que nenhum sócio as ganha pelo cargo.
  */
 export const ACOES_DE_QUEM_FAZ_O_TRABALHO: readonly Acao[] = [
   "pagamento.marcar_pago",
@@ -240,10 +253,10 @@ const sem = (lista: readonly Acao[], ...tirar: (readonly Acao[] | Acao)[]) => {
 };
 
 export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
-  dono: [...TUDO, "funcionarios.aviso_conta"], // Sócio investidor
+  dono: [...TUDO, "funcionarios.aviso_conta", "clube.gerenciar", "usuarios.nova_senha"], // Sócio investidor
   administrador: TUDO,
   // Sócio gerente: o mesmo que o sócio investidor (decisão 0041), mais a tela da cafeteria (decisão 0064).
-  gerente_geral: [...TUDO, "funcionarios.aviso_conta", "producao.cafeteria"],
+  gerente_geral: [...TUDO, "funcionarios.aviso_conta", "clube.gerenciar", "producao.cafeteria"],
   // Gerente que não é sócio: tudo, exceto financeiro (RC-12, decisão 0008) e configuração do sistema.
   // É o que o gerente geral tinha até a decisão 0041.
   // Decisão 0048 (hipótese): nem a configuração fiscal da loja nem o cadastro fiscal dos produtos.
@@ -295,10 +308,10 @@ export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
   // o contador externo nunca tem o desconto de funcionário; responsável, 17/12/2026).
   contador: ["contabil.ver", "fiscal.ver"],
   // Programador (responsável, 18/12/2026; decisão 0011): o responsável técnico pelo sistema, que não é sócio. "Programador
-  // pode fazer tudo no sistema": TODAS as ações do catálogo, inclusive as de dinheiro que só os sócios têm, calculadas de
-  // ACOES (ação nova vai sozinha para ele). Fora só as de quem faz o trabalho (ACOES_DE_QUEM_FAZ_O_TRABALHO), que nem os
-  // sócios têm pelo cargo.
-  programador: ACOES.filter((a) => !ACOES_DE_QUEM_FAZ_O_TRABALHO.includes(a)),
+  // pode fazer tudo no sistema" e, em 19/12/2026, "Programador pode fazer tudo!!!" (marca Pago, opera o caixa e a cozinha):
+  // TODAS as ações do catálogo, inclusive as de dinheiro que só os sócios têm e as de quem faz o trabalho. A lista é o
+  // próprio catálogo (ACOES): ação nova vai sozinha para ele.
+  programador: ACOES,
 };
 
 /** Os cargos de sócio (decisão 0041): o sócio investidor e o sócio gerente. */
@@ -339,8 +352,11 @@ export const QUEM_ATRIBUI: Readonly<Record<Cargo, readonly Cargo[]>> = {
  */
 export const CARGOS_COM_SEGUNDO_FATOR: readonly Cargo[] = ["dono", "administrador", "gerente_geral", "programador"];
 
-/** Cargos que entram na estação da cozinha com o código pessoal. */
-export const CARGOS_DA_ESTACAO: readonly Cargo[] = ["cozinheira", "auxiliar_cozinha"];
+/**
+ * Cargos que entram na estação da cozinha com o código pessoal. O programador entrou em 19/12/2026 (opera a cozinha,
+ * decisão 0011): sem isso, `producao.operar` não teria onde ser usado (a fila da cozinha é só no tablet).
+ */
+export const CARGOS_DA_ESTACAO: readonly Cargo[] = ["cozinheira", "auxiliar_cozinha", "programador"];
 
 /**
  * Cargos que operam a tela da cafeteria (decisão 0064): os da cozinha, o atendente e os gerentes. Quem não é da cozinha

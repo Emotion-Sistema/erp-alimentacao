@@ -121,6 +121,10 @@ export default defineConfig({
         ERP_PIX_SIMULADOR_CODIGO: CODIGO_DO_SIMULADOR,
         // Avisos no celular: só a chave pública (a privada fica com o teste, no papel do worker).
         ERP_WEB_PUSH_CHAVE_PUBLICA: process.env.ERP_WEB_PUSH_CHAVE_PUBLICA!,
+        // Clube E-MOTION (decisão 0072): a chave própria do Clube (de mentira, só para teste; a loja roda como produção e
+        // sem ela o Clube fica indisponível) e a busca do CEP de simulação, como na homologação de teste.
+        ERP_CHAVE_CLUBE: Buffer.alloc(32, 8).toString("base64"),
+        ERP_CEP_PROVEDOR: "simulador",
         // Como no servidor (atrás do Caddy): a loja usa o IP do cabeçalho. Em produção, sem IP, o "Pagar" fica
         // indisponível (decisão 0057); os testes que pagam mandam um IP fictício.
         CONFIAR_PROXY: "1",

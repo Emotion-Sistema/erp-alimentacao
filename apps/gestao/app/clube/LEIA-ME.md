@@ -36,3 +36,8 @@ Gravações (todas pedem `clube.gerenciar`; erro volta como `{ mensagem }` e apa
 A prévia do desconto usa o relógio do aparelho como "agora" e o que está na tela (mesmo antes de
 salvar); com o Clube desligado, mostra quanto daria quando for ligado.
 Teste de tela: `apps/gestao/testes-tela/clube.spec.ts` (e a ajuda nos campos em `ajuda-nos-campos.spec.ts`).
+
+Versões das regras (decisão 0072): cada `POST /api/clube/regras` grava também uma versão só de inserção
+(`clube_regras_versao`), que vale desde a hora do salvar; o pedido online da loja grava a versão que usou. A faixa
+"Regras em vigor: versão N, desde ... · N membros" (`versao-do-clube`) mostra a versão em vigor e só o NÚMERO de membros.
+O cliente entra no Clube pela conta da loja (`apps/loja/app/entrar/Clube.tsx`; teste de tela `loja-clube.spec.ts`).

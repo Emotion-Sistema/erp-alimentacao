@@ -143,6 +143,7 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/clube/presentes", acao: "clube.gerenciar", chamar: (c) => r.gravarPresenteDoClube(req("/api/clube/presentes", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/clube/campanhas", acao: "clube.gerenciar", chamar: (c) => r.gravarCampanhaDoClube(req("/api/clube/campanhas", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/clube/campanhas/cancelar", acao: "clube.gerenciar", chamar: (c) => r.cancelarCampanhaDoClube(req("/api/clube/campanhas/cancelar", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/clube/regras/cancelar", acao: "clube.gerenciar", chamar: (c) => r.cancelarTrocaDoClube(req("/api/clube/regras/cancelar", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/cadastros/adicionais", acao: "cadastros.ver", chamar: (c) => r.verGruposDeAdicionais(req("/api/cadastros/adicionais", "GET", c)) },
   { metodo: "POST", caminho: "/api/cadastros/adicionais", acao: "cadastros.gerenciar", chamar: (c) => r.gravarGrupoDeAdicionais(req("/api/cadastros/adicionais", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/cadastros/tipos-producao", acao: "cadastros.ver", chamar: (c) => r.verTiposDeProducao(req("/api/cadastros/tipos-producao", "GET", c)) },
@@ -326,6 +327,8 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/usuarios/[id]/cpf", acao: "usuarios.gerenciar", chamar: (c) => r.definirCpfDoFuncionario(req(`/api/usuarios/${INEXISTENTE}/cpf`, "POST", c, {}), { id: INEXISTENTE }) },
   // Decisão 0062: a chave "Desconto de funcionário" (alvo inexistente: nada muda).
   { metodo: "POST", caminho: "/api/usuarios/[id]/desconto", acao: "funcionarios.desconto", chamar: (c) => r.descontoDoUsuario(req(`/api/usuarios/${INEXISTENTE}/desconto`, "POST", c, { ligado: true }), { id: INEXISTENTE }) },
+  // Definir nova senha de outra pessoa (decisão 0011, 19/12/2026): só o sócio investidor e o programador.
+  { metodo: "POST", caminho: "/api/usuarios/[id]/nova-senha", acao: "usuarios.nova_senha", chamar: (c) => r.definirNovaSenhaDoUsuario(req(`/api/usuarios/${INEXISTENTE}/nova-senha`, "POST", c, {}), { id: INEXISTENTE }) },
   { metodo: "POST", caminho: "/api/usuarios/[id]/reiniciar-segundo-fator", acao: "usuarios.gerenciar", chamar: (c) => r.reiniciarSegundoFatorDoUsuario(req(`/api/usuarios/${INEXISTENTE}/reiniciar-segundo-fator`, "POST", c, {}), { id: INEXISTENTE }) },
   { metodo: "GET", caminho: "/api/auditoria", acao: "auditoria.ver", chamar: (c) => r.verAuditoria(req("/api/auditoria?limite=1", "GET", c)) },
   { metodo: "GET", caminho: "/api/estacoes", acao: "estacoes.ver", chamar: (c) => r.verEstacoes(req("/api/estacoes", "GET", c)) },

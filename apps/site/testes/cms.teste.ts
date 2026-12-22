@@ -8,10 +8,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import type { Banco } from "@erp/banco";
+import { sql, type Banco } from "@erp/banco";
 import { criarPaginaDoSite, criarPreviaDoSite, enviarFotoDoSite, FOTOS_DA_CASA, publicarVersaoDoSite, salvarRascunhoDoSite, secoesDoModelo, type Ator } from "@erp/dominio";
 import { atorDoCargo } from "../../../packages/dominio/testes/apoio";
-import { URL_MORTA, prepararSite } from "./apoio-site";
+import { URL_MORTA, prepararSite, fecharConexoesDoSite } from "./apoio-site";
 
 // Fora do Next não há pedido: connection() só marca a página como feita a cada visita.
 vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), connection: async () => undefined }));
@@ -30,6 +30,7 @@ const sufixo = randomUUID().slice(0, 8).replace(/[0-9]/g, (c) => "abcdefghij"[Nu
 
 type Pagina = (p?: unknown) => Promise<Parameters<typeof renderToStaticMarkup>[0]>;
 async function carregar() {
+  await fecharConexoesDoSite();
   vi.resetModules();
   delete (globalThis as { __vitrine?: unknown }).__vitrine;
   delete (globalThis as { __conteudoDoSite?: unknown }).__conteudoDoSite;
@@ -62,7 +63,10 @@ beforeAll(async () => {
   socio = await atorDoCargo(db, "dono");
   process.env.VITRINE_CACHE_SEGUNDOS = "0";
 });
-afterAll(() => db.destroy());
+afterAll(async () => {
+  await fecharConexoesDoSite();
+  await db.destroy();
+});
 
 describe("o site mostra o que está publicado no painel", () => {
   it("as páginas fixas vêm do painel (a versão 1 da migração), sem nenhum dado interno", async () => {
@@ -152,6 +156,21 @@ describe("o site mostra o que está publicado no painel", () => {
     expect(visite).toContain("Esta página está sendo atualizada");
     expect(visite).toContain("(32) 98511-6507");
     expect((await s.foto(FOTOS_DA_CASA[0]!.codigo)).status).toBe(503);
+  });
+});
+
+describe("conexões do site (o papel erp_site tem limite de 10 para o PostgreSQL inteiro)", () => {
+  it("recarregar o site várias vezes não deixa conexões do erp_site para trás: no máximo as 4 dos pools de agora", async () => {
+    process.env.DATABASE_URL_SITE = urlDoSite;
+    const conexoes = async () =>
+      Number((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE usename = 'erp_site' AND datname = current_database()`.execute(db)).rows[0]!.n);
+    for (let i = 0; i < 6; i++) {
+      const s = await carregar();
+      expect(await s.lerConteudoDoSite()).not.toBeNull();
+      // A foto da casa não abre o pool das fotos; a página livre e a prévia usam o dos dados.
+      await s.visite();
+    }
+    expect(await conexoes()).toBeLessThanOrEqual(4);
   });
 });
 
