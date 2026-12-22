@@ -11,6 +11,43 @@ Atualizado em: 22/12/2026
   (worker de hora em hora e ao abrir a conta); sair do Clube deixa os pontos parados; apagar a conta zera. Na loja: "Seus
   pontos" (saldo, extrato, regras) e os pontos no resumo do pedido. H36 a H43 esperam o "ok" (`para-voce-fazer.md`).
   Dossiê do jurídico: seção `docs/juridico/clube-pontos/` (P1 a P6).
+- **22/12, noite (vale sobre os itens abaixo).**
+  - **Juntados na main:** PR 372 (cérebro) e PR 374 (testes instáveis, `fix/testes-instaveis-2212`): apoio
+    `naMesmaJanela` para testes de limite de janela fixa; `convenios.ts` calcula os resumos scrypt 3 de cada vez, com
+    marca de parar se um falhar. O revisor deu APROVADO COM AJUSTES; ajustes em d1fdfee.
+    - Pendência de causa raiz: `apps/site` `cms.teste.ts` deu 503 uma vez na suíte; está com o mesmo agente.
+  - **PR 366 (Programador pode tudo, migração 0089): JUNTADO na main (c94f695).** A rodada 3 do revisor aprovou a
+    segurança da quarentena H7 (não achou caminho para tomar conta privilegiada) e reprovou só pelo CI. Entraram os
+    ajustes:
+    - texto da tela de autorizações (`telas-faltantes.spec.ts:567`);
+    - aviso ao trocar o código do tablet de sócio ou Programador (`estacao.ts:113`);
+    - auditoria de 2 recusas: definir senha de pessoa desligada; senha nova curta ou igual à provisória.
+  - **Alertas do Programador (0011, hipótese (b)):** o responsável respondeu "A, continua assim" (22/12). Ele recebe os
+    alertas da operação e os que saem de uma ação (fiscal, site, orçamento); não recebe os da rotina da loja com lista
+    escrita à mão (caixa, Pix, devolução online, tolerância, aviso da conta, limite de códigos).
+  - **E28 COMPLETA na homologação.** A parte 3 (avisos no celular, Web Push) é o **PR 363, JUNTADO na main (36d493a)**,
+    migração 0087. A falha do CI (`loja-avisos.spec.ts:221`) era o navegador "headless shell" do Chromium, que não tem
+    notificações. Correção: `channel: "chromium"` nas configurações do Playwright. Falta o teste do responsável num
+    Android de verdade (`para-voce-fazer.md`).
+  - **PR 377 (`fix/programador-ve-tudo-caixa`, migração 0092): JUNTADO na main.** No caixa, o Programador vê tudo no
+    fechamento às cegas, como os sócios (`CARGOS_QUE_VEEM_TUDO` e `caixa_ve_tudo`).
+  - **PR 379 (934e3c3): JUNTADO na main.** Teste `sangria-cega-desempenho`: a falha era barulho da máquina do CI, não a
+    consulta (EXPLAIN: 73 ms). O limite de 500 ms continua; agora o teste mede de novo até 3 vezes, com 2 s entre elas, e
+    fica com o melhor resultado. Uma lentidão de verdade continua falhando. No mesmo PR: o teste `estoque-validade`
+    falhava por acaso quando o final sorteado tinha "800".
+  - **PR 378 (6bdb72c): JUNTADO na main.** Registra no log a falha das fotos do site. O registro usa `mensagemSegura`,
+    sem endereço do servidor nem IP, e conta as linhas omitidas. Também impede que os testes do site esgotem o limite de
+    conexões do `erp_site`.
+  - **Clube, PR 365 (partes 1 e 2): JUNTADO na main (bfb9d93).** O PR 371 (parte 2) tinha entrado dentro da
+    `feat/s12-clube` (3e034dd). O ensaio da homologação ficou verde: as 3 funções do Clube que a 0090 dá ao `erp_loja`
+    entraram na lista do `ensaio-local.sh`. A trava "não publicar a parte 1 sem a parte 2" acabou: as duas entraram juntas.
+  - **Em andamento agora: Clube parte 3 (pontos)**, migração 0094, branch `feat/s12-clube-p3`.
+  - **Migrações:** a 0093 voltou a ficar livre (a correção da sangria não precisou de migração). 0094 na
+    `feat/s12-clube-p3`. Próxima livre depois da 0094: **0095**.
+  - **17h40 UTC:** o limite de 5 h de uso parou todos os agentes. Eles voltaram por SendMessage, e o PostgreSQL precisou
+    de `service postgresql start`.
+  - **Próxima ordem:** (1) Clube parte 3 (pontos); (2) E29 Entregas, com a ideia nº 23 (antes, pesquisar serviços de mapa
+    e preços; nunca contratar); (3) Portão 3.
 - **19/12, S12 Clube E-MOTION (autorizado: "Posso começar o S12 Clube? SIM!"):** decisão **0072** (desenho completo,
   6 partes, H1 a H27 esperando o "ok"; lista em `para-voce-fazer.md`). **Parte 1 pronta na branch `feat/s12-clube`**
   (migração **0090**; a 0089 foi avisada como de outra branch), **PR 365**: entrar no Clube pela conta da loja (CPF cifrado e
@@ -33,7 +70,7 @@ Atualizado em: 22/12/2026
   `dono`, `gerente_geral` e `programador` mudam o Clube (administrador e gerente só leem, 403 na API), agendar uma troca
   (5 min a 90 dias; uma por vez; cancelar com motivo), horário no gatilho do pedido, pontos começando em 0 (desligados).
   A 365 entra na main junto com a parte 2.
-- **22/12, tarde (vale sobre os itens abaixo).**
+- **22/12, tarde.**
   - **Juntados na main:** PR 352 (sangria às cegas, migração 0085; o responsável escolheu "A" e os textos da 0069
     foram corrigidos), PR 368 (limite da base do CI de 15 para 25 min) e PR 367 (cérebro).
   - **PR 363 (E28 parte 3, avisos no celular, migração 0087):** 5 rodadas do revisor; H11 da 0071 aprovada em 22/12.
@@ -319,6 +356,7 @@ Tudo sobre um núcleo único. Detalhes em `docs/01-visao-e-escopo.md`.
 ## Histórico de sessões
 | Data | Assunto | Resultado | Diário |
 |---|---|---|---|
+| 22/12/2026 | Fechamento de PRs (E28, Programador, Clube, testes instáveis) | PRs 372, 374, 366 e 365 (Clube 1 e 2) juntados; 377 aprovado, auto-merge; 363 com a causa achada; 378 em ajustes; Clube parte 3 começou | `diario/2026-12-22-fechamento-de-prs.md` |
 | 16/12/2026 | Totens de autoatendimento (auditoria e arquitetura) | Auditoria só de leitura com evidências; ideia nº 20; decisão 0066 proposta; frente `totens.md`; sem código | `diario/2026-12-16-totens-auditoria.md` |
 | 03/12/2026 | E12 disponibilidade | PR 186: disponibilidade calculada, Acabou/Voltou, horário no servidor, margem do delivery, telas; revisor aprovou na 3ª | `diario/2026-12-03-e12-disponibilidade.md` |
 | 03/12/2026 | Falhas do CI e trabalho em vários chats | Causas achadas; decisão 0032 (maestro e obras), skills `abrir-obra` e `conferencia-geral`, quadro e prompts | `diario/2026-12-03-maestro-e-obras.md` |

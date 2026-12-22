@@ -182,9 +182,10 @@ continua sem dar cargo de sócio nem o de programador.
 - Banco (migração 0086): o cargo entra no catálogo `perfil`; o aviso de orçamento pelo site vai também ao programador
   (tem `empresas.ver`); e a regra do banco da chave "Desconto de funcionário" aceita o programador (tem
   `funcionarios.desconto`). Nada é apagado; a reversão recusa se o cargo já foi usado.
-- **HIPÓTESES (a confirmar):** (a) os alertas da operação (worker parado, backup, disco; `CARGOS_DA_OPERACAO`) vão também
-  ao programador, porque são o trabalho dele; (b) os alertas que saem de uma ação (fiscal, site, orçamento) vão a ele
-  como a quem tem a ação; os que têm lista escrita à mão (caixa, Pix, devolução online, tolerância, aviso da conta,
+- **HIPÓTESES ((a) e (c) a confirmar; (b) aprovada):** (a) os alertas da operação (worker parado, backup, disco;
+  `CARGOS_DA_OPERACAO`) vão também ao programador, porque são o trabalho dele; (b) **aprovada pelo responsável em
+  22/12/2026 ("A, continua assim"):** os alertas que saem de uma ação (fiscal, site, orçamento) vão a ele como a quem
+  tem a ação; os que têm lista escrita à mão (caixa, Pix, devolução online, tolerância, aviso da conta,
   limite de códigos da loja) continuam sem ele, para não encher a tela dele com a rotina da loja; (c) a chave "Desconto
   de funcionário" do programador nasce "sim", como a de todos os cargos menos o contador, e quem a muda é a gerência.
 - **Pendência resolvida (PR 377, migração 0092, 22/12/2026):** na sangria às cegas (0069), o programador conta como
