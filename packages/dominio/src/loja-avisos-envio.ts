@@ -24,7 +24,7 @@
  *   Apple, Mozilla, Microsoft) recebeu um aviso (2xx) depois da recusa anterior deste aviso e nos últimos
  *   `JANELA_DA_PROVA_S` (30 min). Sem a prova, o problema é do servidor, não da
  *   inscrição: nenhuma termina, o aviso segue tentando a cada 15 min e o worker marca erro no log e alerta a operação
- *   (os sócios, o gerente geral e o administrador: "Avisos no celular recusados", no máximo a cada 6 h por pessoa). Com
+ *   (os sócios, o gerente geral, o administrador e o programador: "Avisos no celular recusados", no máximo a cada 6 h por pessoa). Com
  *   isso a volta deixou de contar (a conta "mais da metade da volta" falhava no dia a dia, com 1 recusa por volta).
  * - Na hora de enviar, a etapa do aviso é conferida de novo com a do pedido: se o pedido VOLTOU (a cozinha desfez o
  *   "pronto" enquanto o aviso esperava nova tentativa), o aviso não sai e vira "superado"; quando o pedido chega de novo à
@@ -275,8 +275,9 @@ async function decidirChaveRecusada(db: Banco, lista: { a: Pego; status: number 
       tipo: ALERTA_DA_CHAVE_RECUSADA,
       prioridade: "normal",
       texto:
-        "Avisos no celular: o servidor de push recusou duas vezes seguidas a chave deste servidor e, desde a primeira recusa, " +
-        "nenhum aviso saiu pelo mesmo serviço (Google, Apple...) para provar que ela funciona. Nenhuma inscrição foi " +
+        "Avisos no celular: o servidor de push recusou duas vezes seguidas a chave deste servidor e, nos últimos 30 minutos, " +
+        "depois da primeira recusa, nenhum aviso saiu pelo mesmo serviço (Google, Apple...) para provar que ela funciona. " +
+        "Nenhuma inscrição foi " +
         "encerrada, mas os avisos não estão chegando. " +
         "Confira se o erp.env tem o par ERP_WEB_PUSH_CHAVE_* do kit de recuperação (infra/backup/LEIA-ME.md). O link do " +
         "pedido continua atualizando sozinho.",

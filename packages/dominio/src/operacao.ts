@@ -6,7 +6,7 @@
  *   (pg_stat_archiver). A rota /api/saude mostra só "ok/parado/atrasada", sem números (é pública).
  * - Fatos do servidor: o vigia (infra/backup/vigia.sh, timer do systemd a cada 5 min) junta o que só o servidor sabe
  *   (backup no destino, WAL esperando para sair, disco, contêiner do worker) e chama `vigiarOperacao`.
- * - Alertas: para os sócios, o gerente geral e o administrador (CARGOS_DA_OPERACAO), pela central de alertas da gestão (o que o sistema já tem). Cada
+ * - Alertas: para os sócios, o gerente geral, o administrador e o programador (CARGOS_DA_OPERACAO), pela central de alertas da gestão (o que o sistema já tem). Cada
  *   problema alerta uma vez e repete a cada 6 h enquanto durar; quando volta ao normal, um aviso informativo.
  *
  * Limites são hipóteses da decisão 0049 (H6), em LIMITES_DA_OPERACAO.
@@ -337,7 +337,7 @@ export async function alertarOperacao(
 
 /**
  * Um alerta da operação que nasce fora do vigia (ex.: o worker dos avisos no celular, quando o servidor de push recusa a
- * chave deste servidor sem a prova de que ela funciona; decisão 0071). As mesmas pessoas (sócios, gerente geral e administrador, uma
+ * chave deste servidor sem a prova de que ela funciona; decisão 0071). As mesmas pessoas (sócios, gerente geral, administrador e programador, uma
  * vez cada) e sem repetir antes de `repetirHoras`. Não tem "voltou ao normal" (o vigia não sabe dele). Devolve quantas
  * pessoas foram alertadas agora.
  */

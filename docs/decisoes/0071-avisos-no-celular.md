@@ -2,9 +2,10 @@
 
 - Data: 19/12/2026
 - Status: **aceita** (19/12/2026: o responsável aprovou H1 a H10, "de resto tudo ok", com UMA mudança, a **H8**: "Treino
-  deve simular tudo", o treino passa a ter os avisos no celular). A **H11** (nova, das rodadas 2 e 3 da revisão do PR 363) espera
-  o "ok". Branch `feat/e28-avisos`. **Migração 0087** (três tabelas
-  novas; nada muda nas que existem). **Biblioteca nova: `web-push` 4.0.0** (justificativa abaixo).
+  deve simular tudo", o treino passa a ter os avisos no celular). A **H11** (nova, das rodadas 2 a 5 da revisão do PR
+  363) foi **aprovada pelo responsável em 22/12/2026** ("ok" ao texto final, com o programador entre quem recebe o
+  alerta). Branch `feat/e28-avisos`. **Migração 0087** (três tabelas novas; nada muda nas que existem). **Biblioteca
+  nova: `web-push` 4.0.0** (justificativa abaixo).
 - Assunto da sessão: E28 parte 3, os avisos por notificação (o responsável pediu "faça todas as partes do E28"). RC-08
   "Aplicativo do cliente": "Avisos por notificação a cada mudança de etapa [...] No Android funcionam direto; no iPhone do
   cliente, só para quem instalar o aplicativo na tela inicial. Por isso o link de acompanhamento é o canal garantido."
@@ -114,7 +115,8 @@ O que já existia (lido antes de construir):
        de antes da troca não contam). Aviso da MESMA inscrição não é prova;
      - **sem a prova**, nenhuma inscrição termina: o aviso segue tentando a cada 15 min (até as 5 tentativas; na 5ª,
        "desistiu", contado como "sem prova"), o log do
-       worker marca erro e os **sócios, o gerente geral e o administrador** (os cargos da operação, `CARGOS_DA_OPERACAO`)
+       worker marca erro e os **sócios, o gerente geral, o administrador e o programador** (os cargos da operação,
+       `CARGOS_DA_OPERACAO`)
        recebem o alerta da operação **"Avisos no celular recusados"** (no máximo a cada 6 h por pessoa; o texto diz para
        conferir o par `ERP_WEB_PUSH_CHAVE_*` do kit de recuperação);
      - a rodada 2 decidia pela volta ("mais da metade das inscrições ativas na mesma volta"). A rodada 3 da revisão mostrou
@@ -207,7 +209,7 @@ O que já existia (lido antes de construir):
     daria "permissão negada"; nessas voltas nenhuma chave é recusada), e as contagens de tickets, baixas, movimentos de
     estoque, pagamentos, fins e retiradas não mudam.
 
-## Hipóteses (H1 a H10 aprovadas em 19/12/2026, com a H8 revista; H11 espera o "ok")
+## Hipóteses (H1 a H10 aprovadas em 19/12/2026, com a H8 revista; H11 aprovada em 22/12/2026)
 - **H1.** O cartão "Avisos no celular" fica na página do link do pedido (onde a pessoa já está depois de pagar), e aparece
   também enquanto o Pix espera (para avisar o "pagamento confirmado").
 - **H2.** **Quais etapas avisam:** na **entrega**, pagamento confirmado, em preparo, pronto e saiu para entrega; na
@@ -228,11 +230,11 @@ O que já existia (lido antes de construir):
 - **H9.** Limites: 10 por minuto por link e 20 por IP para ligar ou parar.
 - **H10.** O aviso vale **1 hora** no servidor de push (celular desligado por mais tempo não recebe aviso velho; RFC 8030
   `TTL`); "pronto", "pronto para retirada" e "saiu para entrega" vão com urgência alta.
-- **H11.** 401/403 (o servidor de push recusa a chave do nosso servidor): **15 min** entre a primeira e a segunda recusa;
+- **H11** (aprovada em 22/12/2026). 401/403 (o servidor de push recusa a chave do nosso servidor): **15 min** entre a primeira e a segunda recusa;
   a segunda só encerra a inscrição se **outro aviso, pelo MESMO serviço de push (Google, Apple, Mozilla ou Microsoft),
   saiu depois da primeira recusa e nos últimos 30 min** (prova de que a nossa chave funciona naquele serviço). Sem essa
-  prova, nenhuma inscrição é encerrada e recebem o alerta "Avisos no celular recusados" os **sócios, o gerente geral e o
-  administrador**. O alerta é "normal" (não urgente: o link do pedido continua atualizando) e repete no máximo a cada 6 h
+  prova, nenhuma inscrição é encerrada e recebem o alerta "Avisos no celular recusados" os **sócios, o gerente geral, o
+  administrador e o programador**. O alerta é "normal" (não urgente: o link do pedido continua atualizando) e repete no máximo a cada 6 h
   por pessoa. **Com uma única inscrição ativa** (ou a única daquele serviço), nunca há prova: ela nunca é encerrada por
   isso, e o alerta pode repetir a cada 6 h enquanto o pedido estiver vivo.
 

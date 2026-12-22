@@ -158,6 +158,19 @@ depois = texto.split("codigo=")[-1]
 ok = ok and segredo not in texto and "kit colado" in texto and depois.startswith("0") and re.search(r"(?<![-\w])echo(?![\w])", depois) is not None
 sys.exit(0 if ok else 1)
 PY
+# Rodada 5, item 4: a leitura cortada no meio (código acima de 128: aqui, um sinal com trap no modo POSIX, em que o read
+# volta na hora) não grava o kit pela metade, mesmo com uma linha boa já lida.
+antes="$(sha256sum "$novo")"
+mkfifo "$TEMP/kit.fifo"
+{ echo "ERP_CHAVE_SEGREDOS=bGlkYS1hbnRlcy1kby1jb3J0ZQ=="; sleep 4; } >"$TEMP/kit.fifo" &
+escritor=$!
+if bash -c 'set -o posix; . "$1"; trap ":" USR1; { sleep 1; kill -USR1 $$; } & colar_kit "$2" <"$3"' _ "$PWD/infra/backup/kit.sh" "$novo" "$TEMP/kit.fifo" 2>"$TEMP/cortada.txt"; then
+  falta "colar_kit gravou depois de a leitura ser cortada: $(cat "$TEMP/cortada.txt")"
+fi
+kill "$escritor" 2>/dev/null || true
+wait "$escritor" 2>/dev/null || true
+grep -q "a leitura foi cortada (código 138)" "$TEMP/cortada.txt" || falta "colar_kit não disse que a leitura foi cortada: $(cat "$TEMP/cortada.txt")"
+[ "$(sha256sum "$novo")" = "$antes" ] || falta "colar_kit mexeu no erp.env com a leitura cortada"
 # Rodada 4, item 4: Ctrl+C e kill no meio da colagem. O terminal volta com eco, o trap EXIT de quem chamou roda, o
 # processo morre pelo MESMO sinal (não segue como se nada fosse) e o erp.env não muda.
 antes="$(sha256sum "$novo")"

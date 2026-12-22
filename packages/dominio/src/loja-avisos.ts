@@ -107,7 +107,20 @@ export const chavePublicaDoWebPush = (env: Ambiente = process.env): string | nul
  * Samsung Internet e Opera no Android: FCM; Firefox: Mozilla; Safari (Mac e iPhone com o aplicativo instalado): Apple;
  * Edge no Windows: WNS. Navegador com outro servidor não liga os avisos (o link continua atualizando sozinho).
  */
-export const SERVIDORES_DE_PUSH = ["fcm.googleapis.com", "updates.push.services.mozilla.com", ".push.apple.com", ".notify.windows.com"] as const;
+export type ServicoDePush = "google" | "mozilla" | "apple" | "microsoft";
+/**
+ * O mapa ÚNICO de servidor de push para o serviço (revisão do PR 363, rodada 5, item 3): a lista do que é permitido e o
+ * serviço gravado em cada aviso (a prova da chave é por serviço) saem daqui.
+ */
+export const SERVICO_DO_SERVIDOR: Readonly<Record<string, ServicoDePush>> = {
+  "fcm.googleapis.com": "google",
+  "updates.push.services.mozilla.com": "mozilla",
+  ".push.apple.com": "apple",
+  ".notify.windows.com": "microsoft",
+};
+export const SERVIDORES_DE_PUSH = Object.keys(SERVICO_DO_SERVIDOR);
+/** O servidor da lista que atende este host (exato, ou terminado em quando começa com "."), ou nulo. */
+const servidorDoHost = (h: string) => SERVIDORES_DE_PUSH.find((s) => (s.startsWith(".") ? h.endsWith(s) && h.length > s.length : h === s)) ?? null;
 
 /** O endereço é de um servidor de push conhecido, por HTTPS na porta padrão, sem usuário nem senha. */
 export function endpointPermitido(endpoint: unknown): endpoint is string {
@@ -116,19 +129,14 @@ export function endpointPermitido(endpoint: unknown): endpoint is string {
   if (u.protocol !== "https:" || u.username || u.password || (u.port !== "" && u.port !== "443")) return false;
   if (!/^https:\/\/[^/?#@\s]+\//.test(endpoint)) return false;
   const h = u.hostname.toLowerCase();
-  return SERVIDORES_DE_PUSH.some((s) => (s.startsWith(".") ? h.endsWith(s) && h.length > s.length : h === s));
+  return servidorDoHost(h) !== null;
 }
 
-/** O serviço de push do endereço (um da lista `SERVIDORES_DE_PUSH`), ou nulo se não for de nenhum. */
-export type ServicoDePush = "google" | "mozilla" | "apple" | "microsoft";
+/** O serviço de push do endereço (pelo mapa `SERVICO_DO_SERVIDOR`), ou nulo se não for de nenhum. */
 export function servicoDePush(endpoint: string): ServicoDePush | null {
   if (!endpointPermitido(endpoint)) return null;
-  const h = new URL(endpoint).hostname.toLowerCase();
-  if (h === "fcm.googleapis.com") return "google";
-  if (h === "updates.push.services.mozilla.com") return "mozilla";
-  if (h.endsWith(".push.apple.com")) return "apple";
-  if (h.endsWith(".notify.windows.com")) return "microsoft";
-  return null;
+  const s = servidorDoHost(new URL(endpoint).hostname.toLowerCase());
+  return s ? SERVICO_DO_SERVIDOR[s]! : null;
 }
 
 export const resumoDoEndpoint = (endpoint: string) => createHash("sha256").update(`loja-aviso:${endpoint}`, "utf8").digest();

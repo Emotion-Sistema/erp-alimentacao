@@ -22,6 +22,7 @@ import {
   AVISOS_SO_NA_CONTA,
   AVISOS_TERMINADOS,
   cadastrarEstacao,
+  CARGOS_DA_OPERACAO,
   chavePublicaDoWebPush,
   chavesDoWebPush,
   CODIGO_DE_TESTE,
@@ -61,7 +62,7 @@ import {
   type ChavesDoWebPush,
 } from "../src/index";
 import { consultaDaProva, conteudoDoAviso, enviarAvisosPendentes, montarAviso, rodarAvisosDaLoja, TENTATIVAS } from "../src/loja-avisos-envio";
-import { avisoAindaVale, prepararAvisos, type PassoDoAviso } from "../src/loja-avisos";
+import { avisoAindaVale, prepararAvisos, servicoDePush, SERVICO_DO_SERVIDOR, SERVIDORES_DE_PUSH, type PassoDoAviso } from "../src/loja-avisos";
 import { entrarNaEstacao } from "../src/estacao";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "./apoio";
 import { aparelhoFalso, decifrar, ServidorDePushFalso, type AparelhoFalso } from "./servidor-de-push-falso";
@@ -301,6 +302,18 @@ describe("as chaves do Web Push e para onde o worker pode mandar", () => {
       expect(r.motivo).not.toContain(a.privada);
     }
     for (const errada of [undefined, "", a.privada, a.publica.slice(1), `${a.publica}A`, "B".repeat(87)]) expect(chavePublicaDoWebPush({ ERP_WEB_PUSH_CHAVE_PUBLICA: errada })).toBeNull();
+  });
+
+  it("o serviço de cada servidor de push sai do mapa único (Google, Apple, Mozilla, Microsoft); fora da lista, nenhum (revisão do PR 363, rodada 5, item 3)", () => {
+    expect(servicoDePush("https://fcm.googleapis.com/fcm/send/abc")).toBe("google");
+    expect(servicoDePush("https://web.push.apple.com/QGx")).toBe("apple");
+    expect(servicoDePush("https://api.push.apple.com/QGx")).toBe("apple");
+    expect(servicoDePush("https://updates.push.services.mozilla.com/wpush/v2/abc")).toBe("mozilla");
+    expect(servicoDePush("https://wns2-par02p.notify.windows.com/w/?token=abc")).toBe("microsoft");
+    for (const fora of ["https://push.apple.com/x", "https://fcm.googleapis.com.exemplo.com/x", "https://interno.exemplo/x", "http://fcm.googleapis.com/x"])
+      expect(servicoDePush(fora), fora).toBeNull();
+    // Cada servidor permitido tem o seu serviço (a lista e o mapa são a mesma coisa).
+    expect(SERVIDORES_DE_PUSH.map((x) => SERVICO_DO_SERVIDOR[x])).toEqual(["google", "mozilla", "apple", "microsoft"]);
   });
 
   it("só os servidores de push dos navegadores, por HTTPS na porta padrão; endereço interno, IP, outra porta, usuário ou parecido: nunca", () => {
@@ -796,7 +809,7 @@ describe("o envio pelo worker (um aviso por etapa e por inscrição)", () => {
     const antes = (await sql<{ id: string | null }>`SELECT max(id) AS id FROM aviso`.execute(db)).rows[0]!.id ?? "0";
     const alertas = async () =>
       (await sql<{ para: number; texto: string; dados: { recusadas: number } }>`SELECT para_usuario_id AS para, texto, dados FROM aviso WHERE id > ${antes} AND tipo = 'operacao.avisos_chave' ORDER BY id`.execute(db)).rows;
-    const pessoas = (await sql<{ n: number }>`SELECT count(DISTINCT usuario_id)::int AS n FROM usuario_perfil WHERE removido_em IS NULL AND perfil_codigo IN ('dono', 'gerente_geral', 'administrador')`.execute(db)).rows[0]!.n;
+    const pessoas = (await sql<{ n: number }>`SELECT count(DISTINCT usuario_id)::int AS n FROM usuario_perfil WHERE removido_em IS NULL AND perfil_codigo = ANY(${sql.val([...CARGOS_DA_OPERACAO])}::text[])`.execute(db)).rows[0]!.n;
     expect(pessoas).toBeGreaterThan(0);
     // Um aviso que saiu ANTES de tudo (de outra inscrição): não prova nada sobre a chave de depois.
     const velho = await pagar({ receber: "retirada" });
@@ -819,7 +832,7 @@ describe("o envio pelo worker (um aviso por etapa e por inscrição)", () => {
     for (const x of xs) expect((await inscricao(x.ref)).motivo).toBeNull();
     const a1 = await alertas();
     expect(a1).toHaveLength(pessoas);
-    expect(a1[0]!.texto).toMatch(/recusou duas vezes seguidas a chave deste servidor e, desde a primeira recusa, nenhum aviso saiu pelo mesmo serviço/);
+    expect(a1[0]!.texto).toMatch(/recusou duas vezes seguidas a chave deste servidor e, nos últimos 30 minutos, depois da primeira recusa, nenhum aviso saiu pelo mesmo serviço/);
     for (const x of xs) expect(JSON.stringify(a1)).not.toContain(x.aparelho.inscricao.endpoint);
     // Prova depois da recusa mas de mais de 30 min: a primeira recusa foi há 2 h (o worker ficou parado) e um aviso saiu há
     // 1 h; nenhum nos últimos 30 min (os avisos que saíram antes, neste banco de teste, ficam 3 h mais velhos: só aqui, sem
@@ -907,16 +920,33 @@ describe("o envio pelo worker (um aviso por etapa e por inscrição)", () => {
     expect((await inscricao(x.ref)).motivo).toBeNull();
   });
 
-  it("a consulta da prova usa o índice dos avisos enviados (por serviço e hora), sem ler a tabela inteira (revisão do PR 363, rodada 4, item 1)", async () => {
-    const plano = await db.transaction().execute(async (trx) => {
-      // Tabela pequena no teste: sem isto o PostgreSQL leria tudo de qualquer jeito. Com o índice inutilizável (o relógio
-      // que anda a cada linha), ele faria uma varredura do índice inteiro e a hora iria para o "Filter".
-      await sql`SET LOCAL enable_seqscan = off`.execute(trx);
-      const q = consultaDaProva({ inscricaoId: 1, servico: "apple", desde: new Date(Date.now() - 600_000) });
-      return (await sql<{ "QUERY PLAN": string }>`EXPLAIN ${q}`.execute(trx)).rows.map((r) => r["QUERY PLAN"]).join("\n");
-    });
-    expect(plano).toMatch(/Index (Only )?Scan using loja_aviso_envio_enviado/);
+  it("a consulta da prova usa o índice dos avisos enviados (por serviço e hora), sem ler a tabela inteira (revisão do PR 363, rodadas 4 e 5)", async () => {
+    const p = await pagar({ receber: "retirada" });
+    const a = aparelhoFalso().inscricao;
+    // Uma tabela de tamanho real (5 mil avisos enviados em 30 dias, pelos 4 serviços), só dentro desta transação (desfeita
+    // no fim), com as estatísticas em dia: o plano não depende do que os outros testes deixaram nem do autovacuum.
+    const DESFAZER = new Error("desfazer");
+    let plano = "";
+    await db
+      .transaction()
+      .execute(async (trx) => {
+        await sql`INSERT INTO loja_aviso_inscricao (loja_pedido_id, endpoint, p256dh, auth, endpoint_resumo, etapa_inicial)
+          SELECT ${p.lojaPedidoId}, 'https://fcm.googleapis.com/fcm/send/plano-' || g, ${a.keys.p256dh}, ${a.keys.auth}, sha256(convert_to('plano-' || g, 'UTF8')), 'aguardando'
+          FROM generate_series(1, 5000) g`.execute(trx);
+        await sql`INSERT INTO loja_aviso_envio (inscricao_id, etapa, situacao, tentativas, resposta, resposta_em, servico, terminado_em)
+          SELECT i.id, 'pago', 'enviado', 1, 201, t, (ARRAY['google', 'apple', 'mozilla', 'microsoft'])[1 + i.id % 4], t
+          FROM (SELECT id, clock_timestamp() - random() * interval '30 days' AS t FROM loja_aviso_inscricao WHERE endpoint LIKE 'https://fcm.googleapis.com/fcm/send/plano-%') i`.execute(trx);
+        await sql`ANALYZE loja_aviso_envio`.execute(trx);
+        const q = consultaDaProva({ inscricaoId: 1, servico: "apple", desde: new Date(Date.now() - 600_000) });
+        plano = (await sql<{ "QUERY PLAN": string }>`EXPLAIN ${q}`.execute(trx)).rows.map((r) => r["QUERY PLAN"]).join("\n");
+        throw DESFAZER;
+      })
+      .catch((e: unknown) => {
+        if (e !== DESFAZER) throw e;
+      });
+    expect(plano).toMatch(/Index (Only )?Scan using loja_aviso_envio_enviado|Bitmap Index Scan on loja_aviso_envio_enviado/);
     expect(plano).toMatch(/Index Cond: .*servico.*terminado_em|Index Cond: .*terminado_em.*servico/);
+    expect(plano).not.toMatch(/Seq Scan/);
   });
 
   it("o contador de tentativas tem teto (20): o aviso no teto não é pego e vira 'desistiu'; os outros saem na mesma volta (revisão do PR 363, item 4)", async () => {

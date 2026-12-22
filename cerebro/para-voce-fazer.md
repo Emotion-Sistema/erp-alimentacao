@@ -6,13 +6,8 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 
 - [x] (19/12) Hipóteses H1 a H10 da decisão 0071 (avisos no celular): respondidas em 19/12, "de resto tudo ok", com a H8
   mudada ("Treino deve simular tudo": o treino passa a ter os avisos no celular, com chaves só dele).
-- [ ] 👉 (19/12) Responder à H11 da decisão 0071 (nova): "ok" ou o que quer mudar. Se o Google (ou Apple, Mozilla,
-  Microsoft) recusar a chave do nosso servidor para o celular de um cliente, o sistema tenta de novo 15 min depois. Na
-  segunda recusa, só desliga os avisos desse celular se outro aviso, pelo MESMO serviço (ex.: outro iPhone pela Apple),
-  tiver saído normalmente depois da primeira recusa e nos últimos 30 min (prova de que a nossa chave funciona ali). Sem
-  essa prova, não desliga nenhum e avisa os sócios, o gerente geral e o administrador com o alerta "Avisos no celular
-  recusados" (no máximo a cada 6 h). Se houver um único cliente com avisos ligados, ele nunca é desligado por isso e o
-  alerta pode repetir a cada 6 h enquanto o pedido dele estiver em andamento.
+- [x] (22/12) H11 da decisão 0071 (a chave recusada pelo serviço de push): "ok" ao texto final, com o programador entre
+  quem recebe o alerta.
 - [ ] 👉 (19/12) Depois de juntar a E28 parte 3, testar na homologação com o celular Android: (1) fazer um pedido, na
   página do pedido tocar "Avisar no celular" e permitir; (2) pagar com "Simular pagamento (teste)" e fechar a página:
   chega "Pedido de (seu nome): pagamento confirmado"; (3) na gestão, tocar no tablet da cozinha Em preparo, depois Pronto
@@ -20,7 +15,6 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   Tela de Início (Compartilhar, Adicionar à Tela de Início) e aberto pelo ícone; (6) o mesmo no treino (loja-treino),
   que agora também tem os avisos.
 
-- [ ] 👉 (19/12) Responder a H11 da 0071 quando o texto final aparecer na página de andamento.
 - [ ] 👉 (18/12) Responder às hipóteses da decisão 0070 (aplicativo instalável da loja, E28 parte 2): "ok" ou o
   número que quer mudar. H5 e H6 já respondidas em 18/12 ("Ok, usar o botão": o endereço do convidado não preenche
   sozinho, o botão "Usar o último endereço (bairro Y)" mostra só o bairro e a rua aparece depois do toque; fica 30 dias).

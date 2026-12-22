@@ -65,7 +65,20 @@ colar_kit() {
   else
     tty_antes=""
   fi
-  while IFS= read -rs linha || [ -n "$linha" ]; do
+  local lido fim=0
+  while [ "$fim" = 0 ]; do
+    # A leitura cortada (código acima de 128: um sinal com trap, um tempo esgotado) nunca grava o kit pela metade
+    # (revisão do PR 363, rodada 5, item 4). Código 1 é o fim da entrada: a última linha sem quebra ainda vale.
+    linha="" lido=0
+    IFS= read -rs linha || lido=$?
+    if [ "$lido" -gt 128 ]; then
+      erro="a leitura foi cortada (código $lido) antes do fim do kit. Nada foi trocado."
+      break
+    fi
+    if [ "$lido" != 0 ]; then
+      [ -n "$linha" ] || break
+      fim=1
+    fi
     n=$((n + 1))
     linha="${linha%$'\r'}"
     [ -z "$linha" ] && break

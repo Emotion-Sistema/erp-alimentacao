@@ -195,7 +195,7 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   "operacao.normal": { icone: "sino", titulo: "Voltou ao normal", comoSai: "mao", destinos: [] },
   // Avisos no celular da loja online (decisão 0071): o servidor de push recusou duas vezes a chave deste servidor sem
   // nenhum aviso saindo para provar que ela funciona (o par do Web Push não é o do kit de recuperação?). Vem do worker, não
-  // do vigia; vai para os mesmos cargos da operação (sócios, gerente geral e administrador).
+  // do vigia; vai para os mesmos cargos da operação (sócios, gerente geral, administrador e programador).
   "operacao.avisos_chave": { icone: "escudo", titulo: "Avisos no celular recusados", comoSai: "mao", destinos: [] },
 };
 
