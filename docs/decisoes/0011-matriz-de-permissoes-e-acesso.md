@@ -35,6 +35,10 @@
   revisão do PR 366 a H7 ficou mais dura (quem está em quarentena também não mexe em quem é sócio gerente ou Programador e
   não define a senha de ninguém), sem mudar o sentido do que foi aprovado (seção 2, H7).
 
+- Atualizada em 22/12/2026 (decisão 0072, parte 2; adendo da 0024, responsável em 16 e 17/12/2026): **mudar o Clube
+  (`clube.gerenciar`) passa a ser só dos sócios (sócio investidor e sócio gerente) e do programador**. O administrador e o
+  gerente (não sócio) continuam vendo o Clube, só para ler.
+
 ## Decisão
 
 ### 1. Matriz (fonte: `packages/dominio/src/permissoes.ts`)
@@ -55,7 +59,8 @@ A permissão vem **só do cargo ativo**. O que não está listado é recusado e 
 | Horários: turnos e margem de troca (E05, decisão 0013) | ✓ | ✓ | | | | | | | | |
 | Ver cadastros: ingredientes, fornecedores (E07, decisão 0015) | ✓ | ✓ | ✓ | ✓ | | | ✓ | | | |
 | Mudar cadastros (E07, decisão 0015) | ✓ | ✓ | | | | | | | | |
-| Ver e mudar as regras do Clube E-MOTION: desconto, pontos, prêmios, presentes, campanhas (decisão 0024) | ✓ | ✓ | | | | | | | | |
+| Ver as regras do Clube E-MOTION (`clube.ver`; decisão 0024) | ✓ | ✓ | | | | | | | | |
+| Mudar as regras do Clube E-MOTION: desconto, pontos, prêmios, presentes, campanhas, agendar e cancelar uma troca (`clube.gerenciar`; adendo da 0024, decisão 0072 parte 2): **só os sócios (investidor e gerente) e o programador**; o administrador só vê | ✓ (sócios; adm. não) | | | | | | | | | |
 | Lançar pedido (inclui ler o cardápio para lançar, `GET /api/cardapio`: nome, categoria, preço da loja, foto e tempo; nunca custo; 25/11/2026) | ✓ | ✓ | | ✓ | ✓ | | | | | |
 | Ver os próprios pedidos / todos | ✓ | ✓ | | – / ✓ | ✓ / – | – / ✓ | | | | |
 | Alterar pedido | ✓ | ✓ | | ✓ | ✓ (avisa os supervisores) | | | | | |
@@ -182,9 +187,8 @@ continua sem dar cargo de sócio nem o de programador.
   como a quem tem a ação; os que têm lista escrita à mão (caixa, Pix, devolução online, tolerância, aviso da conta,
   limite de códigos da loja) continuam sem ele, para não encher a tela dele com a rotina da loja; (c) a chave "Desconto
   de funcionário" do programador nasce "sim", como a de todos os cargos menos o contador, e quem a muda é a gerência.
-- **Pendência (depois que este PR e o PR 352 entrarem na `main`):** na sangria às cegas (0069), o programador conta como
-  sócio. Lá os sócios veem tudo (`CARGOS_QUE_VEEM_TUDO`, hoje só `dono` e `gerente_geral`); o programador também deve
-  ver. O ajuste vai num PR depois dos dois.
+- **Pendência resolvida (PR 377, migração 0092, 22/12/2026):** na sangria às cegas (0069), o programador conta como
+  sócio. Ele entrou em `CARGOS_QUE_VEEM_TUDO` (junto de `dono` e `gerente_geral`) e na função do banco `caixa_ve_tudo`.
 
 **Travas de segurança do sócio investidor (H1 a H6, 19/12/2026; respondidas pelo responsável no mesmo dia: "Programador
 mexe em tudo! Ok para o que falou. Programador pode conseguir excluir qualquer um, inclusive em casos de perda de celular

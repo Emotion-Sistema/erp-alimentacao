@@ -264,7 +264,7 @@ export async function revisarComConvenio(
   db: Banco,
   dados: unknown,
   opcoes: { contaId?: number | null } & PagamentoNoAmbiente = {},
-): Promise<{ revisao: RevisaoDoPedidoOnline; convenio: ConvenioNaCompra | null }> {
+): Promise<{ revisao: RevisaoDoPedidoOnline; convenio: ConvenioNaCompra | null; clube: { versaoId: number } | null }> {
   const d = validar(esquemaRevisar, dados);
   const contaId = opcoes.contaId ?? null;
   const u = await unidadeDaLojaOnline(db);
@@ -426,7 +426,9 @@ export async function revisarComConvenio(
     podePagar: impedimentos.length === 0 && pagamentoLigado(config, opcoes),
     avisoPagamento: pagamentoLigado(config, opcoes) ? null : AVISO_DO_PAGAMENTO,
   };
-  return { revisao, convenio };
+  // O desconto do Clube que venceu (decisão 0072): a versão das regras vai gravada no pedido.
+  const clube = daConta.desconto?.clube && contas.descontoCentavos > 0 ? daConta.desconto.clube : null;
+  return { revisao, convenio, clube };
 }
 
 // ---------------------------------------------------------------- gestão

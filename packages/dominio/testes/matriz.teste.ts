@@ -8,7 +8,7 @@ import { ACOES, ACOES_DE_QUEM_FAZ_O_TRABALHO, ACOES_EXCLUSIVAS, ACOES_FINANCEIRA
 
 const GESTAO_SEM_FINANCEIRO: Acao[] = [
   "usuarios.ver", "usuarios.gerenciar", "codigos.desbloquear", "estacoes.gerenciar", "estacoes.ver", "auditoria.ver",
-  "comunicados.enviar", "horarios.gerenciar", "cadastros.ver", "cadastros.gerenciar", "clube.ver", "clube.gerenciar",
+  "comunicados.enviar", "horarios.gerenciar", "cadastros.ver", "cadastros.gerenciar", "clube.ver",
   "pedidos.lancar", "mesas.numerar", "pedidos.ver_proprios", "pedidos.ver_todos", "pedidos.alterar", "pedidos.cancelar",
   "producao.ver", "estoque.cozinha", "estoque.salao", "sorveteria.lancar", "compras.gerenciar", "compras.materiais", "custos.ver",
   "estoque.desfazer", "caixa.autorizar", "caixa.configurar", "motoboys.organizar",
@@ -43,6 +43,8 @@ const EMITIR: Acao = "fiscal.emitir";
 const FINANCEIRO: Acao[] = ["financeiro.ver", "financeiro.gerenciar", "faturamento.ver", "contabil.ver", "funcionarios.consumo"];
 /** Decisão 0062 (responsável, 15/12/2026): a chave "Desconto de funcionário" só pelos sócios e pelo administrador. */
 const CHAVE: Acao = "funcionarios.desconto";
+/** Só os sócios (e o programador) mudam o Clube (adendo da 0024; decisão 0072, parte 2): o administrador e o gerente só veem. */
+const CLUBE: Acao = "clube.gerenciar";
 
 /**
  * Só quem faz o trabalho, nem os sócios pelo cargo (marcar Pago, caixa, cozinha, cafeteria, entregas). O programador tem
@@ -55,11 +57,11 @@ const ESPERADO: Record<Cargo, Acao[]> = {
   // Decisão 0047 (hipótese): o cadastro dos convênios de empresas é dos sócios e do administrador.
   // Decisão 0048 (hipótese): a configuração fiscal e o cadastro fiscal dos produtos, só sócios e administrador.
   // Decisão 0011 (responsável, 19/12/2026): "Definir nova senha" de outra pessoa, só o sócio investidor e o programador.
-  dono: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", ...FINANCEIRO, "funcionarios.aviso_conta", "convenios.gerenciar", CHAVE, "usuarios.nova_senha"],
+  dono: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", ...FINANCEIRO, "funcionarios.aviso_conta", "convenios.gerenciar", CHAVE, CLUBE, "usuarios.nova_senha"],
   administrador: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", ...FINANCEIRO, "convenios.gerenciar", CHAVE],
   // Decisão 0041: o sócio gerente tem o mesmo que o sócio investidor; o gerente (não sócio), o que o
   // gerente geral tinha antes.
-  gerente_geral: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", ...FINANCEIRO, "funcionarios.aviso_conta", "convenios.gerenciar", CAFE, CHAVE],
+  gerente_geral: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", ...FINANCEIRO, "funcionarios.aviso_conta", "convenios.gerenciar", CAFE, CHAVE, CLUBE],
   // Decisão 0044: a conta do funcionário é dado do financeiro; o gerente (não sócio) não vê.
   gerente: [...GESTAO_SEM_FINANCEIRO, CAFE],
   // Decisão 0048 (hipótese): o financeiro e o contador veem as notas fiscais, sem reenviar nem cancelar.

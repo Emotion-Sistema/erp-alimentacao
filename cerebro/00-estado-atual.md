@@ -3,6 +3,28 @@
 Atualizado em: 22/12/2026
 
 ## Em que pé estamos
+- **19/12, S12 Clube E-MOTION (autorizado: "Posso começar o S12 Clube? SIM!"):** decisão **0072** (desenho completo,
+  6 partes, H1 a H27 esperando o "ok"; lista em `para-voce-fazer.md`). **Parte 1 pronta na branch `feat/s12-clube`**
+  (migração **0090**; a 0089 foi avisada como de outra branch), **PR 365**: entrar no Clube pela conta da loja (CPF cifrado e
+  resumido com a chave própria `ERP_CHAVE_CLUBE`, um por conta; nascimento 18+; CEP pela BrasilAPI ou simulador; alergias
+  só com aceite próprio, "tirar" apaga; ofertas; sair apaga), regras do Clube em versões (cada salvar vale desde agora; o
+  pedido grava a versão), desconto do app no "vale o maior" (só produtos), conferido pelo banco no "Pagar" (gatilho
+  `loja_pedido_desconto_clube`) e trava `clube_regras` entre gestão e "Pagar". Próximas: parte 2 (só sócios mudam o
+  Clube + agendar), 3 (pontos), 4 (prêmios e presentes), 5 (mesa, alergia na comanda, totem T3), 6 (campanhas).
+  **PR 365** aberto; revisão rodada 1 APROVADO COM AJUSTES, 7 itens corrigidos na mesma branch. **TRAVA: não publicar a migração 0090 / parte 1 do Clube sem a parte 2 (só sócios e programador mudam o Clube)**
+  (até lá cinco cargos têm `clube.gerenciar`, e isso já mexe em dinheiro; anotado na skill `publicar`). H27 nova: convênio
+  pago pela empresa sempre vence o Clube.
+  **22/12:** rodada 2 do revisor (APROVADO COM AJUSTES) corrigida: o `erp_app` sem nenhum acesso ao cadastro do Clube e às
+  alergias (exclusão pela função `loja_conta_apagar_clube`), H27 com os três descontos e aviso ao membro, "Pagar" real com a
+  categoria desativada no meio. A 365 só entra na main junto com a parte 2 (branch `feat/s12-clube-p2`: só sócios e
+  programador mudam o Clube, agendar regra, horário no gatilho). **Respostas do responsável à 0072 (22/12):** H1-H12, H16,
+  H18-H24, H26, H27 ok; H13-H15 os sócios definem (pontos desligados até lá); H17 pontos usados em pedido devolvido não
+  voltam; H25 vira a parte 7 (aba de membros só para sócios); ideia nova de alergia "pedido para outra pessoa" na parte 5;
+  H28-H34 novas esperam o "ok".
+  **22/12: parte 2 pronta na branch `feat/s12-clube-p2`** (a partir da `feat/s12-clube`; migração **0091**; sem PR): só
+  `dono`, `gerente_geral` e `programador` mudam o Clube (administrador e gerente só leem, 403 na API), agendar uma troca
+  (5 min a 90 dias; uma por vez; cancelar com motivo), horário no gatilho do pedido, pontos começando em 0 (desligados).
+  A 365 entra na main junto com a parte 2.
 - **22/12, tarde (vale sobre os itens abaixo).**
   - **Juntados na main:** PR 352 (sangria às cegas, migração 0085; o responsável escolheu "A" e os textos da 0069
     foram corrigidos), PR 368 (limite da base do CI de 15 para 25 min) e PR 367 (cérebro).

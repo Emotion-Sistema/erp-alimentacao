@@ -376,12 +376,17 @@ test.describe("telas internas do administrador", () => {
   });
 
   test("Clube E-MOTION: as quatro abas e as janelas", async ({ page }) => {
+    // Desde a parte 2 da decisão 0072, só os sócios (e o programador) mudam o Clube: o administrador vê só para ler, sem
+    // os campos de gravar. Os campos com ajuda são conferidos com o sócio gerente.
+    await page.context().clearCookies();
+    await entrar(page, "gerente.geral", true);
     await page.goto("/clube");
     await expect(page.getByTestId("aba-desconto")).toBeVisible();
     // "Só nas categorias escolhidas" mostra as caixas das categorias.
     await page.getByLabel("Só nas categorias escolhidas").check();
     await page.getByTestId("desconto-dia-2").getByLabel("Só das ... às ...").check();
-    await conferirAjuda(page, "clube (desconto)", 12);
+    // 13 com o "Começa a valer em" (agendar a troca, decisão 0072, parte 2).
+    await conferirAjuda(page, "clube (desconto)", 13);
     await page.getByRole("tab", { name: "Pontos e prêmios" }).click();
     await conferirAjuda(page, "clube (pontos)", 1);
     await page.getByRole("button", { name: "Adicionar prêmio" }).click();
