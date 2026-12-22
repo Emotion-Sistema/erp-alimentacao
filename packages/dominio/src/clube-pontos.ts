@@ -95,18 +95,23 @@ export async function pontosDaConta(db: Banco, contaId: number, membro: boolean)
 export const CONTAS_POR_VOLTA_DO_VENCIMENTO = 500;
 
 /**
- * O vencimento dos pontos (worker, de hora em hora e ao subir): cada conta com lote vencido e ainda não vencido nem
- * estornado ganha o movimento de vencimento (o banco confere e grava, uma conta por transação). Devolve quantas contas e
- * quantos pontos venceram.
+ * O vencimento dos pontos (worker, de hora em hora e ao subir): cada conta com lote vencido que AINDA TEM pontos (o que
+ * sobra dele, pelos lotes na ordem de uso) ganha o movimento de vencimento (o banco confere e grava, uma conta por
+ * transação). A conta cujo lote vencido já foi todo usado ou estornado não entra (revisão do PR 381, item 1: ela não
+ * gravaria nada e voltaria toda hora, e com `limite` delas as outras contas nunca chegariam a vencer). Devolve quantas
+ * contas e quantos pontos venceram.
  */
-export async function vencerPontosDoClube(db: Banco): Promise<{ contas: number; pontos: number }> {
+export async function vencerPontosDoClube(db: Banco, limite = CONTAS_POR_VOLTA_DO_VENCIMENTO): Promise<{ contas: number; pontos: number }> {
   const contas = (
     await sql<{ conta_id: number }>`
-      SELECT DISTINCT g.conta_id FROM clube_ponto_movimento g
-      WHERE g.tipo = 'ganho' AND g.expira_em <= clock_timestamp()
-        AND NOT EXISTS (SELECT 1 FROM clube_ponto_movimento x WHERE x.lote_id = g.id AND x.tipo IN ('vencimento', 'estorno'))
-        AND NOT EXISTS (SELECT 1 FROM cliente_conta_fim f WHERE f.conta_id = g.conta_id)
-      ORDER BY g.conta_id LIMIT ${CONTAS_POR_VOLTA_DO_VENCIMENTO}`.execute(db)
+      SELECT c.conta_id FROM (
+        SELECT DISTINCT g.conta_id FROM clube_ponto_movimento g
+        WHERE g.tipo = 'ganho' AND g.expira_em <= clock_timestamp()
+          AND NOT EXISTS (SELECT 1 FROM clube_ponto_movimento x WHERE x.lote_id = g.id AND x.tipo IN ('vencimento', 'estorno'))
+          AND NOT EXISTS (SELECT 1 FROM cliente_conta_fim f WHERE f.conta_id = g.conta_id)
+      ) c
+      WHERE EXISTS (SELECT 1 FROM clube_pontos_lotes(c.conta_id) l WHERE l.expira_em <= clock_timestamp() AND l.restante > 0)
+      ORDER BY c.conta_id LIMIT ${limite}`.execute(db)
   ).rows;
   let pontos = 0;
   let n = 0;

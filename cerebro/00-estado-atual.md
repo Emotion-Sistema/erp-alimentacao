@@ -4,7 +4,8 @@ Atualizado em: 22/12/2026
 
 ## Em que pé estamos
 - **22/12, noite: Clube partes 1 e 2 na `main` (PR 365, bfb9d93). Parte 3 (pontos) pronta na branch
-  `feat/s12-clube-p3`** (migração **0094**; a 0092 é do PR 377 e a 0093 fica reservada para a sangria): extrato de pontos só
+  `feat/s12-clube-p3`** (migração **0094**; a 0092 é do PR 377; **0093 não usar**: a 0094 já existe e ela rodaria fora de ordem; a próxima livre
+  é a **0095**): extrato de pontos só
   de inserção, gravado e conferido pelo banco; pontos desligados até os sócios escolherem pontos por real e a validade
   (1 a 36 meses, nova na aba "Pontos e prêmios"); o pedido grava os pontos no "Pagar"; o ganho entra uma vez na confirmação
   do pagamento; cancelar tira o que o pedido deu e não venceu (saldo pode ficar negativo, H17 "A"); vencimento por lote
@@ -42,8 +43,8 @@ Atualizado em: 22/12/2026
     `feat/s12-clube` (3e034dd). O ensaio da homologação ficou verde: as 3 funções do Clube que a 0090 dá ao `erp_loja`
     entraram na lista do `ensaio-local.sh`. A trava "não publicar a parte 1 sem a parte 2" acabou: as duas entraram juntas.
   - **Em andamento agora: Clube parte 3 (pontos)**, migração 0094, branch `feat/s12-clube-p3`.
-  - **Migrações:** a 0093 voltou a ficar livre (a correção da sangria não precisou de migração). 0094 na
-    `feat/s12-clube-p3`. Próxima livre depois da 0094: **0095**.
+  - **Migrações:** **0093 não usar** (a 0094 já existe na `feat/s12-clube-p3`; a 0093 rodaria fora de ordem); a próxima
+    livre é a **0095**.
   - **17h40 UTC:** o limite de 5 h de uso parou todos os agentes. Eles voltaram por SendMessage, e o PostgreSQL precisou
     de `service postgresql start`.
   - **Próxima ordem:** (1) Clube parte 3 (pontos); (2) E29 Entregas, com a ideia nº 23 (antes, pesquisar serviços de mapa

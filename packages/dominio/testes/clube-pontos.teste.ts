@@ -63,6 +63,7 @@ let outroDb: Banco;
 let loja: Banco;
 let app: Banco;
 let outroApp: Banco;
+let worker: Banco;
 let socio: Ator;
 let gerente: Ator;
 let pix: ProvedorPixSimulado;
@@ -89,10 +90,10 @@ async function erroDoBanco(p: Promise<unknown>): Promise<{ code?: string; messag
   throw new Error("era esperado um erro do banco");
 }
 
-/** A gestão (`erp_app`), com as permissões da implantação (sem GRANT ao usuário dos testes: ele entra no papel direto). */
-function bancoDoApp(): Banco {
+/** A gestão (`erp_app`) ou o worker, com as permissões da implantação (sem GRANT ao usuário dos testes: ele entra no papel direto). */
+function bancoDoApp(papel: "erp_app" | "erp_worker" = "erp_app"): Banco {
   const u = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
-  u.searchParams.set("options", "-c role=erp_app");
+  u.searchParams.set("options", `-c role=${papel}`);
   return criarBanco(u.href, 3);
 }
 
@@ -106,6 +107,7 @@ beforeAll(async () => {
   await sql.raw(PERMISSOES_DAS_TABELAS).execute(db);
   app = bancoDoApp();
   outroApp = bancoDoApp();
+  worker = bancoDoApp("erp_worker");
   socio = await atorDoCargo(db, "gerente_geral");
   gerente = await atorDoCargo(db, "gerente");
   loja = await bancoDaLoja(db);
@@ -130,7 +132,7 @@ afterAll(async () => {
   await salvarRegrasDoClube(db, socio, { ...REGRAS, ligado: false, pontosPorReal: 0 });
   await salvarConfigDaLojaOnline(db, socio, { ...REGRAS_DA_LOJA, pagamentoOnline: false, porcentoDoLivre: 50, porcentoGeralDoLivre: 80 });
   await abrirSempre(db);
-  for (const b of [loja, app, outroApp, outroDb]) await b.destroy();
+  for (const b of [loja, app, outroApp, worker, outroDb]) await b.destroy();
   await db.destroy();
 });
 
@@ -382,7 +384,7 @@ describe("o banco recusa o forjado", () => {
     expect(e.message).toMatch(/não confere com o pedido pago/);
   });
 
-  it("o ganho gravado direto: de outra conta, outro número, repetido; o resgate (parte 4); a loja e a gestão não gravam no extrato", async () => {
+  it("o ganho gravado direto: de outra conta, outro número, repetido; o resgate (parte 4); a loja, a gestão e o worker não gravam no extrato", async () => {
     const m = await membro();
     const outra = await membro();
     const p = await pagarEConfirmar(m);
@@ -394,16 +396,39 @@ describe("o banco recusa o forjado", () => {
     expect((await erroDoBanco(ganho(m.contaId, 115).execute(db))).message).toMatch(/não confere com o pedido pago/);
     expect((await erroDoBanco(ganho(m.contaId, 114).execute(db))).code).toBe("23505");
     expect((await erroDoBanco(sql`INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, por) VALUES (${m.contaId}, 'resgate', -10, ${por})`.execute(db))).message).toMatch(/parte 4/);
-    for (const b of [loja, app]) {
+    for (const b of [loja, app, worker]) {
       expect((await erroDoBanco(ganho(m.contaId, 114).execute(b))).message).toMatch(negado);
       expect((await erroDoBanco(sql`UPDATE clube_ponto_movimento SET pontos = 1000 WHERE conta_id = ${m.contaId}`.execute(b))).message).toMatch(negado);
     }
-    // A loja e a gestão leem (só números).
-    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM clube_ponto_movimento WHERE conta_id = ${m.contaId}`.execute(loja)).rows[0]!.n).toBe(1);
-    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM clube_ponto_movimento WHERE conta_id = ${m.contaId}`.execute(app)).rows[0]!.n).toBe(1);
+    // A loja, a gestão e o worker leem (só números).
+    for (const b of [loja, app, worker])
+      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM clube_ponto_movimento WHERE conta_id = ${m.contaId}`.execute(b)).rows[0]!.n).toBe(1);
     // Só de inserção (RC-17), mesmo para o superusuário.
     expect((await erroDoBanco(sql`UPDATE clube_ponto_movimento SET pontos = 1 WHERE conta_id = ${m.contaId}`.execute(db))).message).toMatch(/não pode|recus|imut|alter/i);
     expect((await erroDoBanco(sql`DELETE FROM clube_ponto_movimento WHERE conta_id = ${m.contaId}`.execute(db))).message).toMatch(/não pode|recus|imut|alter/i);
+    expect(await saldo(m.contaId)).toBe(114);
+  });
+});
+
+describe("só o pagamento confirmado de verdade dá pontos (revisão do PR 381, item 2)", () => {
+  it("a cobrança mudada para 'pago' sem o Pago do pedido e sem liberar o pedido (pela gestão ou pela loja): nenhum ponto", async () => {
+    const m = await membro();
+    for (const b of [app, loja]) {
+      const p = await pagar(m);
+      expect(p.clube_pontos).toBe(114);
+      await sql`UPDATE loja_pagamento SET estado = 'pago', motivo = 'pago', id_pagamento = ${`FORJADO${p.pagamento_id}`}, valor_pago_centavos = valor_centavos,
+        pago_em = clock_timestamp(), encerrado_em = clock_timestamp() WHERE id = ${p.pagamento_id}`.execute(b);
+      expect((await sql<{ e: string }>`SELECT estado AS e FROM loja_pagamento WHERE id = ${p.pagamento_id}`.execute(db)).rows[0]!.e).toBe("pago");
+      // Nem gravado direto (pelo superusuário): o banco confere o Pago do pedido e o pedido liberado.
+      const e = await erroDoBanco(
+        sql`INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, loja_pedido_id, versao_id, expira_em, por)
+          VALUES (${m.contaId}, 'ganho', 114, ${p.id}, ${p.clube_pontos_versao_id}, now(), ${await autorTecnico()})`.execute(db),
+      );
+      expect(e.message).toMatch(/não confere com o pedido pago/);
+    }
+    expect(await extrato(m.contaId)).toEqual([]);
+    // A confirmação de verdade (o Pago e o pedido na cozinha) dá os pontos.
+    await pagarEConfirmar(m);
     expect(await saldo(m.contaId)).toBe(114);
   });
 });
@@ -447,6 +472,48 @@ describe("cancelamento e devolução (H16, H17)", () => {
 });
 
 describe("validade por lote (H15, H38)", () => {
+  it("o worker não fica preso em conta sem nada a vencer: com o limite de 1, a conta zerada (menor) é pulada e a outra vence", async () => {
+    // Antes: tudo o que já estava para vencer, vencido (o teste só conta com as duas contas abaixo).
+    await vencerPontosDoClube(app);
+    const zerada = await membro();
+    const comPontos = await membro();
+    expect(zerada.contaId).toBeLessThan(comPontos.contaId);
+    await pagarEConfirmar(zerada);
+    await usoDaParte4(zerada.contaId, 114);
+    await pagarEConfirmar(comPontos);
+    for (const c of [zerada, comPontos]) await envelhecerLote((await extrato(c.contaId))[0]!.id);
+    expect(await vencerPontosDoClube(app, 1)).toEqual({ contas: 1, pontos: 114 });
+    expect((await extrato(comPontos.contaId)).map((x) => [x.tipo, x.pontos])).toEqual([
+      ["ganho", 114],
+      ["vencimento", -114],
+    ]);
+    expect((await extrato(zerada.contaId)).map((x) => x.tipo)).toEqual(["ganho", "resgate"]);
+    expect(await vencerPontosDoClube(app, 1)).toEqual({ contas: 0, pontos: 0 });
+  });
+
+  it("cancelar e vencer ao mesmo tempo na mesma conta: sai uma vez só, o saldo fica 0", async () => {
+    const m = await membro();
+    const p = await pagarEConfirmar(m);
+    await envelhecerLote((await extrato(m.contaId))[0]!.id);
+    // Uma terceira conexão segura a trava da conta; o vencimento chega primeiro e o cancelamento logo depois, os dois
+    // esperando. Solta a trava: o vencimento leva os 114 e o cancelamento, que relê a conta depois da trava, não tira nada.
+    let vencendo: Promise<unknown> | null = null;
+    let cancelando: Promise<unknown> | null = null;
+    await outroDb.transaction().execute(async (trx) => {
+      await sql`SELECT pg_advisory_xact_lock(hashtext(${`clube_pontos:${m.contaId}`}))`.execute(trx);
+      vencendo = sql`SELECT clube_pontos_vencer(${m.contaId})`.execute(outroApp);
+      await new Promise((ok) => setTimeout(ok, 300));
+      cancelando = cancelar(p.pedido_id);
+      await new Promise((ok) => setTimeout(ok, 300));
+    });
+    await Promise.all([vencendo, cancelando]);
+    const saem = (await extrato(m.contaId)).filter((x) => x.tipo !== "ganho");
+    expect(saem.map((x) => [x.tipo, x.pontos])).toEqual([["vencimento", -114]]);
+    expect(await saldo(m.contaId)).toBe(0);
+    // O pedido ficou cancelado do mesmo jeito.
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido_cancelamento WHERE loja_pedido_id = ${p.id}`.execute(db)).rows[0]!.n).toBe(1);
+  });
+
   it("o worker vence sozinho o lote que passou da data (sem a pessoa abrir a conta), uma vez só", async () => {
     const m = await membro();
     const p = await pagarEConfirmar(m);

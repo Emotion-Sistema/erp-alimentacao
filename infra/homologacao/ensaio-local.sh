@@ -226,7 +226,14 @@ recusado usuario_login_com_letra "INSERT INTO usuario (nome, login) VALUES ('Ens
 como_worker() { compose exec -T -e PGPASSWORD="$(grep '^ERP_SENHA_WORKER=' "$TEMP/erp.env" | cut -d= -f2)" banco psql -h 127.0.0.1 -U erp_worker -d erp -tA -v ON_ERROR_STOP=1 -c "$1"; }
 como_worker "SELECT count(*) FROM usuario" >/dev/null || falha "worker não lê a equipe"
 como_worker "SELECT count(*) FROM usuario_cpf" 2>/dev/null && falha "o worker leu o CPF da equipe"
-ok "autor técnico da loja sem senha, cargo nem CPF; login só de números recusado; worker sem o CPF da equipe"
+# Decisão 0072, parte 3 (revisão do PR 381): o extrato de pontos do Clube só pelas funções e gatilhos do banco (SECURITY
+# DEFINER); o aplicativo e o worker só leem.
+for papel in como_app como_worker; do
+  "$papel" "SELECT count(*) FROM clube_ponto_movimento" >/dev/null || falha "$papel: não lê o extrato de pontos do Clube"
+  "$papel" "INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, por) SELECT 1, 'resgate', -1, 1 WHERE false" 2>/dev/null && falha "$papel: gravou direto no extrato de pontos do Clube"
+  "$papel" "UPDATE clube_ponto_movimento SET pontos = 1 WHERE false" 2>/dev/null && falha "$papel: mudou o extrato de pontos do Clube"
+done
+ok "autor técnico da loja sem senha, cargo nem CPF; login só de números recusado; worker sem o CPF da equipe; extrato de pontos só lido pelo aplicativo e pelo worker"
 
 compose up -d gestao loja site worker caddy
 curlk() { curl -sk --connect-to "$1:443:127.0.0.1:$PORTA_HTTPS" "${@:2}"; }

@@ -291,7 +291,8 @@ compensatório; sair do Clube congela, apagar a conta zera).
     (zera) e `resgate` (parte 4; o banco ainda recusa). Chaves únicas: um ganho por pedido, um estorno e um vencimento por
     lote, uma conta apagada por conta. O autor é o técnico da loja online nos automáticos e quem cancelou no estorno.
   - **Quem grava é o banco:** o ganho, pelo gatilho da cobrança online que passa a "pago" (o aviso do provedor, a consulta
-    do worker ou a confirmação do cartão), na mesma transação; o estorno, pelo gatilho do cancelamento gravado; o
+    do worker ou a confirmação do cartão), **adiado para o fim da mesma transação** e só com o Pago do pedido gravado e o
+    pedido liberado para a cozinha (revisão do PR 381: mudar só o estado da cobrança não dá pontos); o estorno, pelo gatilho do cancelamento gravado; o
     vencimento, pela função `clube_pontos_vencer(conta)`; o zerar, pela função da exclusão. Todos SECURITY DEFINER e com a
     conta travada; a gestão e o worker não inserem nem mudam o extrato (permissão retirada), a loja só lê. O gatilho
     `clube_ponto_movimento_confere` confere cada movimento (o pedido pago e o número; o cancelamento e o valor; o lote
@@ -326,9 +327,18 @@ compensatório; sair do Clube congela, apagar a conta zera).
   conta mostra "N pontos vencem em DD/MM/AAAA". **Recomendação:** sim.
 - **H40. Cancelamento depois do vencimento:** sai só o que o pedido deu e ainda não venceu (o que venceu já saiu). Só a
   gerência cancela pedido online pago (0058); a loja online não tem devolução parcial. **Recomendação:** sim.
+  **Texto (revisão do PR 381, item 4):** se a H40 for aprovada (e a pergunta P2 do jurídico não pedir outra coisa), o texto
+  `TEXTO_DOS_PONTOS_CANCELADO` (`clube-pontos-comum.ts`) passa a dizer "Se um pedido for cancelado ou devolvido, os pontos
+  que ele deu e que ainda não venceram saem do seu saldo.", com a versão nova das regras dos pontos (o teste do resumo do
+  texto obriga). Até lá o texto fica como está.
 - **H41. Gestão:** nesta parte a gestão não vê saldo nem extrato de ninguém (a lista vem na parte 7); o valor de
   referência do ponto (H14) e o "devido aos membros" ficam para a parte 4, com os prêmios. **Recomendação:** sim.
 - **H42. Sem retroativo:** pedidos feitos antes de os sócios ligarem os pontos não dão pontos depois. **Recomendação:** sim.
+- **Ordem dos lotes (decisão para a parte 4; revisão do PR 381, item 5):** os pontos são usados na ordem em que foram
+  **ganhos** (o lote mais antigo primeiro, pela data do ganho), não pela data em que vencem. Hoje dá no mesmo enquanto a
+  validade não muda; com uma validade menor para os pontos novos, um lote mais novo pode vencer antes de um mais antigo.
+  A parte 4 (o resgate) decide se continua assim ou passa a usar primeiro o que vence primeiro (melhor para o cliente),
+  com teste e, se mudar, o texto da validade ("ao usar pontos, os mais antigos vão primeiro") com versão nova.
 - **H43. Mesa e totem:** os pontos desta parte são só da loja online; a mesa e o totem usam o mesmo extrato quando
   chegarem (parte 5 e a frente dos totens). **Recomendação:** sim.
 
@@ -348,7 +358,15 @@ compensatório; sair do Clube congela, apagar a conta zera).
   `migracao-0090.teste.ts`, `loja-papel.teste.ts` (as funções novas da loja) e o ensaio da homologação (as listas).
 - Telas: `clube.spec.ts` (a validade na aba dos pontos: sem ela recusa, fora de 1 a 36 recusa, salva e volta a desligar),
   `ajuda-nos-campos.spec.ts` e `loja-clube.spec.ts` (os pontos na conta e as regras antes de entrar).
-- 29 mutações, cada uma deixou ao menos um teste vermelho: no banco, o ganho sem conferir a conta apagada, sem o número,
+- **Revisão do PR 381 (APROVADO COM AJUSTES), corrigida na mesma branch:** (1) o worker só pega conta com lote vencido que
+  ainda tem pontos (antes, uma conta com o lote vencido já todo usado voltava toda hora e 500 delas travavam as outras),
+  com o limite por volta como parâmetro e teste; (2) o ganho exige o Pago do pedido e o pedido liberado (gatilho adiado),
+  com teste da cobrança mudada para "pago" à mão pela gestão e pela loja; (3) testes de cancelar e vencer ao mesmo tempo, do
+  worker sem gravar no extrato e, no ensaio da homologação, da gestão e do worker tentando gravar direto; (4) e (5) acima,
+  na H40 e na ordem dos lotes.
+- 34 mutações (29 + 5 da revisão: o worker sem filtrar o que sobra, o ganho sem conferir o Pago no gatilho e na
+  conferência, o worker gravando no extrato, o cancelamento sem a trava da conta), cada uma deixou ao menos um teste
+  vermelho. As 29 primeiras: no banco, o ganho sem conferir a conta apagada, sem o número,
   sem o pagamento confirmado; o extrato sem bloquear a conta apagada; o estorno sem descontar o vencido (no gatilho e na
   conferência); o cancelamento sem tirar; o vencimento antes da data (na função e na conferência); os lotes sem a ordem dos
   usos; o pedido sem conferir os pontos, contando a taxa, sem exigir a validade ou o membro; a exclusão sem zerar; sem o

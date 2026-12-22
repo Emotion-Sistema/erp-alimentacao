@@ -3,7 +3,8 @@
 --   - Desligados até um sócio definir (respostas do responsável de 22/12/2026, H13 a H15: "Sócios decidem, deixe para ser
 --     manual"): só valem com o Clube ligado, pontos por real acima de 0 E a validade (em meses) escolhida.
 --   - O pedido online grava, no "Pagar", quantos pontos vai dar e a versão das regras (o gatilho confere a conta).
---   - O ganho entra UMA vez, quando o pagamento online é confirmado (a cobrança passa a "pago"), na mesma transação.
+--   - O ganho entra UMA vez, quando o pagamento online é confirmado (a cobrança passa a "pago", com o Pago do pedido gravado
+--     e o pedido liberado), no fim da mesma transação.
 --   - O pedido cancelado ou devolvido tira por movimento compensatório o que deu e ainda não venceu (H16); se os pontos já
 --     foram usados, o saldo fica negativo (H17, resposta "A": os próximos pontos cobrem a diferença).
 --   - Validade por lote (grupo de pontos de um pedido), contada do ganho; os mais antigos são usados primeiro; vencer é um
@@ -114,9 +115,13 @@ BEGIN
     RAISE EXCEPTION 'Pontos do Clube em conta apagada: nada é gravado.' USING ERRCODE = 'check_violation';
   END IF;
   IF NEW.tipo = 'ganho' THEN
-    SELECT x.id, x.conta_id, x.clube_pontos, x.clube_pontos_versao_id INTO o FROM loja_pedido x WHERE x.id = NEW.loja_pedido_id;
+    SELECT x.id, x.pedido_id, x.conta_id, x.clube_pontos, x.clube_pontos_versao_id INTO o FROM loja_pedido x WHERE x.id = NEW.loja_pedido_id;
+    -- Pago de verdade (revisão do PR 381, item 2): a cobrança "pago" COM o Pago gravado no pedido e o pedido liberado para
+    -- a cozinha. Só mudar o estado da cobrança não basta.
     IF o.id IS NULL OR o.conta_id IS DISTINCT FROM NEW.conta_id OR o.clube_pontos <> NEW.pontos OR o.clube_pontos_versao_id IS DISTINCT FROM NEW.versao_id
-       OR NOT EXISTS (SELECT 1 FROM loja_pagamento lp WHERE lp.loja_pedido_id = o.id AND lp.estado = 'pago')
+       OR NOT EXISTS (SELECT 1 FROM loja_pagamento lp JOIN pedido_pagamento p ON p.loja_pagamento_id = lp.id AND p.pedido_id = o.pedido_id
+                      WHERE lp.loja_pedido_id = o.id AND lp.estado = 'pago')
+       OR NOT EXISTS (SELECT 1 FROM pedido_rodada r WHERE r.pedido_id = o.pedido_id AND r.estado = 'enviada')
        OR EXISTS (SELECT 1 FROM loja_pedido_cancelamento c WHERE c.loja_pedido_id = o.id) THEN
       RAISE EXCEPTION 'Ganho de pontos do Clube que não confere com o pedido pago: nada é gravado.' USING ERRCODE = 'check_violation';
     END IF;
@@ -184,14 +189,21 @@ REVOKE ALL ON FUNCTION loja_pedido_confere_pontos_clube() FROM PUBLIC;
 CREATE TRIGGER loja_pedido_pontos_clube BEFORE INSERT ON loja_pedido FOR EACH ROW EXECUTE FUNCTION loja_pedido_confere_pontos_clube();
 -- Os pontos do pedido não mudam depois: o pedido online inteiro já é imutável (gatilho loja_pedido_imutavel, 0074).
 
--- 7. O ganho: na confirmação do pagamento (a cobrança online passa a "pago", uma vez só: a cobrança não volta de "pago"),
---    na mesma transação. Conta apagada no meio: não entra. A chave única segura qualquer repetição.
+-- 7. O ganho: na confirmação do pagamento (a cobrança online passa a "pago", uma vez só: a cobrança não volta de "pago").
+--    Gatilho ADIADO para o fim da transação (revisão do PR 381, item 2): só então a confirmação já gravou o Pago do pedido
+--    (pedido_pagamento da cobrança) e liberou o pedido para a cozinha; sem os dois (alguém só mudou o estado da cobrança),
+--    nenhum ponto entra. Conta apagada no meio: não entra. A chave única segura qualquer repetição.
 CREATE FUNCTION loja_pagamento_ganha_pontos() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE o record;
 BEGIN
-  SELECT x.id, x.conta_id, x.clube_pontos, x.clube_pontos_versao_id INTO o FROM loja_pedido x WHERE x.id = NEW.loja_pedido_id;
+  SELECT x.id, x.pedido_id, x.conta_id, x.clube_pontos, x.clube_pontos_versao_id INTO o FROM loja_pedido x WHERE x.id = NEW.loja_pedido_id;
   IF o.clube_pontos = 0 OR o.conta_id IS NULL THEN
+    RETURN NULL;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM loja_pagamento lp JOIN pedido_pagamento p ON p.loja_pagamento_id = lp.id AND p.pedido_id = o.pedido_id
+                 WHERE lp.id = NEW.id AND lp.estado = 'pago')
+     OR NOT EXISTS (SELECT 1 FROM pedido_rodada r WHERE r.pedido_id = o.pedido_id AND r.estado = 'enviada') THEN
     RETURN NULL;
   END IF;
   PERFORM pg_advisory_xact_lock(hashtext('clube_pontos:' || o.conta_id));
@@ -204,7 +216,7 @@ BEGIN
   RETURN NULL;
 END $$;
 REVOKE ALL ON FUNCTION loja_pagamento_ganha_pontos() FROM PUBLIC;
-CREATE TRIGGER loja_pagamento_ganha_pontos AFTER UPDATE OF estado ON loja_pagamento FOR EACH ROW
+CREATE CONSTRAINT TRIGGER loja_pagamento_ganha_pontos AFTER UPDATE OF estado ON loja_pagamento DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
   WHEN (NEW.estado = 'pago' AND OLD.estado <> 'pago') EXECUTE FUNCTION loja_pagamento_ganha_pontos();
 
 -- 8. O cancelamento (e a devolução) do pedido online pago pela gerência: sai o que o lote deu e ainda não venceu, por quem
