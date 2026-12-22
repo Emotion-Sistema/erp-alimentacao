@@ -7,6 +7,7 @@
 import { siteDaVisita } from "../../_partes/site";
 import { lerFoto } from "../../_partes/vitrine";
 import { lerVitrineDoSite } from "../../_partes/vitrine-do-site";
+import { registrarFalhaDaFoto } from "../../_partes/registro";
 
 const SLUG = /^[a-z0-9-]{1,80}$/;
 const SEM_FOTO = () => new Response("Foto não encontrada.", { status: 404, headers: { "Cache-Control": "public, max-age=60" } });
@@ -29,7 +30,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ produto:
   let foto: Awaited<ReturnType<typeof lerFoto>>;
   try {
     foto = await lerFoto(produto, versao);
-  } catch {
+  } catch (e) {
+    registrarFalhaDaFoto("cardapio-foto", e);
     return FORA();
   }
   if (!foto) return SEM_FOTO();

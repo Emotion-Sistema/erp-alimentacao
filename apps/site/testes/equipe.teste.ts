@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import { cpfFicticio, criarUsuario, desligarUsuario, registrarAutorizacaoDaEquipe, retirarAutorizacaoDaEquipe, verEquipeDoSite, type Ator } from "@erp/dominio";
 import { atorDoCargo } from "../../../packages/dominio/testes/apoio";
-import { URL_MORTA, prepararSite } from "./apoio-site";
+import { URL_MORTA, prepararSite, fecharConexoesDoSite } from "./apoio-site";
 
 vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), connection: async () => undefined }));
 
@@ -21,12 +21,8 @@ let adm: Ator;
 let socio: Ator;
 const marca = randomUUID().slice(0, 6).replace(/[0-9]/g, (c) => "abcdefghij"[Number(c)]!);
 
-async function fecharConexoes() {
-  const p = (globalThis as { __vitrine?: { pools: Record<"dados" | "fotos" | "previa", { end: () => Promise<void> }> | null } }).__vitrine?.pools;
-  if (p) await Promise.all([p.dados.end(), p.fotos.end(), p.previa.end()].map((x) => x.catch(() => undefined)));
-}
 async function carregar() {
-  await fecharConexoes();
+  await fecharConexoesDoSite();
   vi.resetModules();
   delete (globalThis as { __vitrine?: unknown }).__vitrine;
   delete (globalThis as { __conteudoDoSite?: unknown }).__conteudoDoSite;
@@ -64,7 +60,7 @@ beforeAll(async () => {
   process.env.DATABASE_URL_SITE = urlDoSite;
 });
 afterAll(async () => {
-  await fecharConexoes();
+  await fecharConexoesDoSite();
   await db.destroy();
 });
 
