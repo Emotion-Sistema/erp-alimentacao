@@ -3,6 +3,7 @@
 Atualizado em: 22/12/2026
 
 ## Em que pé estamos
+- **22/12: dossiê do jurídico em `docs/juridico/`** (decisão do responsável: um arquivo só, enviado no fim do sistema). Começa pelo Clube (3 aceites, regulamento, dados, 24 perguntas; `node docs/juridico/clube/gerar.js`). Toda etapa com texto para o cliente ou dado pessoal novo acrescenta uma seção.
 - **22/12 (vale sobre os itens abaixo): respostas do responsável.**
   - **Sangria H13b:** "A" (manter o limite N1, com a descrição correta). O PR 352 está corrigindo os textos.
   - **Programador no caixa:** "A", aceito.
