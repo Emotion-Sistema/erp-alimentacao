@@ -54,10 +54,15 @@ describe("menu agrupado (decisão 0042)", () => {
     }
   });
 
-  it("item nunca depende de ação exclusiva (o menu agrupado não é o aplicativo do caixa, da cozinha ou do motoboy)", () => {
+  it("item que depende de ação exclusiva (caixa, entregas) só aparece, no menu agrupado, para o programador (19/12/2026)", () => {
     const exclusivas = Object.keys(ACOES_EXCLUSIVAS) as Acao[];
     const acoes = (a: (typeof ITENS_DO_MENU_AGRUPADO)[number]["acao"]): Acao[] => (a === null ? [] : typeof a === "string" ? [a] : [...a]);
-    expect(ITENS_DO_MENU_AGRUPADO.filter((i) => acoes(i.acao).some((a) => exclusivas.includes(a)))).toEqual([]);
+    const deQuemFaz = ITENS_DO_MENU_AGRUPADO.filter((i) => acoes(i.acao).some((a) => exclusivas.includes(a))).map((i) => i.caminho);
+    expect(deQuemFaz).toEqual(["/caixa", "/caixa/receber", "/caixa/funcionario", "/entregas"]);
+    for (const cargo of CARGOS.filter(usaMenuAgrupado)) {
+      const caminhos = menuAgrupadoDoCargo(cargo).flatMap((g) => g.itens.map((i) => i.caminho));
+      for (const c of deQuemFaz) expect(caminhos.includes(c), `${cargo} ${c}`).toBe(cargo === "programador");
+    }
   });
 
   it("cada cargo vê só o que a matriz deixa; grupo vazio some", () => {

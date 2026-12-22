@@ -172,7 +172,7 @@ export type ContaNoCaixa = {
   pagoCentavos: number;
   saldoCentavos: number;
   pagamentos: PagamentoDaConta[];
-  /** Pago (só o caixa marca): a conta inteira quitada. */
+  /** Pago (só o caixa ou o programador marca, 19/12/2026): a conta inteira quitada. */
   quitada: boolean;
   /** Todas as partes enviadas já foram entregues (o pedido só fecha com Pago e Entregue). */
   entregue: boolean;

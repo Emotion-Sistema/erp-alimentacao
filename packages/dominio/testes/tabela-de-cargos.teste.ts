@@ -79,11 +79,15 @@ describe("tabela de cargos: bate com a matriz", () => {
   });
 
   it("as regras que a imagem tinha erradas saem certas da matriz", () => {
-    // Só o caixa marca Pago (nem os sócios).
+    // Só o caixa marca Pago (nem os sócios); o programador também (responsável, 19/12/2026: "Programador pode fazer tudo!!!").
     const pago = linha("pagamento.marcar_pago");
-    expect(CARGOS.filter((c) => pago.pode[coluna(c)])).toEqual(["caixa"]);
+    expect(CARGOS.filter((c) => pago.pode[coluna(c)])).toEqual(["caixa", "programador"]);
     expect(pago.soQuemFaz).toBe(true);
-    expect(pago.nota).toEqual({ curta: "Só quem faz o trabalho", longa: "Só quem faz o trabalho (nem os sócios)" });
+    expect(pago.nota).toEqual({ curta: "Só quem faz o trabalho", longa: "Só quem faz o trabalho e o programador (nem os sócios)" });
+    // Definir nova senha de outra pessoa (decisão 0011, 19/12/2026): só o sócio investidor e o programador.
+    const senha = linha("usuarios.nova_senha");
+    expect(CARGOS.filter((c) => senha.pode[coluna(c)])).toEqual(["dono", "programador"]);
+    expect(senha.nota).toEqual({ curta: "Só o sócio investidor e o programador", longa: "Só o sócio investidor e o programador (nem o sócio gerente nem o administrador)" });
     // O valor do aviso da conta do funcionário: só os sócios (decisão 0044) e o programador (18/12/2026), não "quem faz o trabalho".
     const aviso = linha("funcionarios.aviso_conta");
     expect(aviso.nota).toEqual({ curta: "Só os sócios e o programador", longa: "Só os sócios e o programador (nem o administrador)" });
@@ -94,7 +98,7 @@ describe("tabela de cargos: bate com a matriz", () => {
     expect(fat.pode[coluna("dono")]).toBe(true);
     expect(fat.pode[coluna("gerente_geral")]).toBe(true);
     // Só a cozinha marca pronto.
-    expect(CARGOS.filter((c) => linha("producao.operar").pode[coluna(c)])).toEqual(["cozinheira", "auxiliar_cozinha"]);
+    expect(CARGOS.filter((c) => linha("producao.operar").pode[coluna(c)])).toEqual(["cozinheira", "auxiliar_cozinha", "programador"]);
     // O sócio gerente dá todos os cargos menos o de sócio investidor.
     expect(linha("dar:dono").pode[coluna("gerente_geral")]).toBe(false);
     expect(linha("dar:gerente").pode[coluna("gerente_geral")]).toBe(true);

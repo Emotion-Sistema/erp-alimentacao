@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { abrirLojaParaOTeste, entrar, SENHA, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
+import { abrirLojaParaOTeste, consultar, entrar, itensDoMenuAgrupado, SENHA, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
 
 // Caixa (E17 parte 1, decisão 0038): o caixa confere a lista, conta o troco, abre, faz uma sangria com a
 // senha do supervisor e fecha às cegas. O gerente muda o limite da gaveta. Só dados fictícios.
@@ -313,6 +313,66 @@ test("o atendente pede a conta; o caixa recebe em dinheiro com troco e a conta f
   // Fecha o caixa do teste (às cegas).
   await caixa.request.post("/api/caixa/fechar", { data: { contado: {}, deixado: {}, chave: `tela-fechar-${Date.now()}` } });
   await caixa.context().close();
+});
+
+test("o programador (19/12/2026: \"Programador pode fazer tudo!!!\") abre o caixa pelo menu, recebe e marca Pago; o pagamento fica em nome dele; fecha às cegas", async ({ page, browser }) => {
+  await entrar(page, "atendente");
+  await page.goto("/atendimento/novo-pedido");
+  await page.getByRole("button", { name: /^Lançar Café expresso,/ }).click();
+  await page.getByTestId("enviar-cozinha").click();
+  await expect(page.getByRole("status")).toContainText("Enviado para a cozinha");
+  const resposta = page.waitForResponse((r) => r.url().endsWith("/api/pedidos/pedir-conta"));
+  await page.getByTestId("pedir-conta").click();
+  const pedidoId = ((await (await resposta).json()) as { pedidoId: number }).pedidoId;
+
+  const prog = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
+  await entrar(prog, "programador", true);
+  // No menu agrupado, as telas do caixa (só o programador as tem entre os cargos do menu agrupado).
+  const menu = await itensDoMenuAgrupado(prog);
+  for (const item of ["Caixa: início do turno", "Receber", "Conta do funcionário"]) expect(menu).toContain(item);
+  // Repetição do teste: o caixa do programador pode ter ficado aberto.
+  sql(`INSERT INTO caixa_fechamento (sessao_id, contado_centavos, contado_detalhe, deixado_centavos, deixado_detalhe, chave, por)
+    SELECT id, 0, '{}', 0, '{}', 'tela-prog-' || id, operador_id FROM caixa_sessao WHERE fechada_em IS NULL AND operador_id = (SELECT id FROM usuario WHERE login = 'programador')`);
+  sql(`UPDATE caixa_sessao SET fechada_em = clock_timestamp() WHERE fechada_em IS NULL AND operador_id = (SELECT id FROM usuario WHERE login = 'programador')`);
+  const lado = prog.locator(".menu-g__lado");
+  await lado.getByRole("button", { name: "Vendas e caixa" }).click();
+  await lado.getByRole("link", { name: "Caixa: início do turno" }).click();
+  await expect(prog).toHaveURL(/\/caixa$/);
+  const sit = await (await prog.request.get("/api/caixa")).json();
+  const r = await prog.request.post("/api/caixa/abrir", { data: { terminalId: sit.terminais.find((t: { ocupadoPor: string | null }) => !t.ocupadoPor).id, fundo: { "5000": 1 }, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-prog-abrir-${Date.now()}` } });
+  expect(r.ok()).toBeTruthy();
+  await prog.reload();
+  await expect(prog.getByTestId("caixa-aberto")).toBeVisible();
+  // Às cegas, como qualquer operador: depois de aberto, nada de valor na tela do caixa.
+  await expect(prog.getByTestId("caixa-aberto")).not.toContainText("R$");
+
+  await prog.goto("/caixa/receber");
+  const linha = prog.getByTestId(`conta-${pedidoId}`);
+  await expect(linha).toContainText("Conta pedida");
+  await linha.getByRole("button", { name: /^Receber/ }).click();
+  const janela = prog.getByTestId("janela-conta");
+  await expect(janela.getByTestId("itens-da-conta")).toContainText("Café expresso");
+  await janela.getByRole("button", { name: "Dinheiro" }).click();
+  await janela.getByTestId("valor-recebido").fill("100,00");
+  await janela.getByTestId("confirmar-receber").click();
+  await expect(prog.getByText(/conta paga/)).toBeVisible();
+  await semEstouroDeLargura(prog);
+  // O pagamento e a sessão ficam em nome do programador (o operador daquele caixa).
+  expect(consultar(`SELECT u.login FROM pedido_pagamento p JOIN usuario u ON u.id = p.por WHERE p.pedido_id = ${pedidoId}`)).toBe("programador");
+  expect(consultar(`SELECT u.login FROM pedido_pagamento p JOIN caixa_sessao s ON s.id = p.sessao_id JOIN usuario u ON u.id = s.operador_id WHERE p.pedido_id = ${pedidoId}`)).toBe("programador");
+
+  // Fecha às cegas pela tela: em nenhum momento diz quanto deveria haver.
+  await prog.goto("/caixa");
+  await prog.getByRole("button", { name: "Fechar o caixa" }).click();
+  const fechar = prog.getByTestId("janela-fechar");
+  await fechar.getByTestId("contado-5000").fill("1");
+  await fechar.getByTestId("deixado-5000").fill("1");
+  const envelope = fechar.getByTestId("envelope-fechar");
+  if (await envelope.isVisible()) await envelope.fill(`P${Date.now() % 1000000000}`);
+  await fechar.getByTestId("confirmar-fechar").click();
+  await expect(prog.getByText("Caixa fechado.")).toBeVisible();
+  await expect(prog.getByText(/esperado|deveria haver R\$/i)).toHaveCount(0);
+  await prog.context().close();
 });
 
 test("o caixa divide a conta em partes iguais e recebe a parte de cada um", async ({ page, browser }) => {

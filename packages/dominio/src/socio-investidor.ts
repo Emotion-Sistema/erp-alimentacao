@@ -68,13 +68,19 @@ export function horasDaQuarentenaDoSocio(env: { ERP_QUARENTENA_SOCIO_HORAS?: str
  */
 const foraDaQuarentena = (horas: number) => sql<boolean>`(p.criado_por IS NULL OR p.criado_em <= now() - make_interval(hours => ${horas}::int))`;
 
-/** Quem age é sócio investidor fora da quarentena (algum cargo de sócio investidor vigente dele já passou dela). */
-async function socioForaDaQuarentena(trx: Banco, usuarioId: number, horas: number): Promise<boolean> {
+/**
+ * Quem age já passou da quarentena no cargo `cargo` (algum cargo vigente dele com esse código já passou dela). Vale para o
+ * sócio investidor (H5) e, desde a revisão do PR 366, para o programador (H7 da decisão 0011): o mesmo `criado_em`, a
+ * mesma isenção do cargo sem autor (o programador da semente e o que nasceu fora do sistema) e as mesmas horas.
+ */
+async function cargoForaDaQuarentena(trx: Banco, usuarioId: number, cargo: "dono" | "programador", horas: number): Promise<boolean> {
   const r = await sql<{ ok: boolean }>`
-    SELECT EXISTS (SELECT 1 FROM usuario_perfil p WHERE p.usuario_id = ${usuarioId} AND p.perfil_codigo = 'dono'
+    SELECT EXISTS (SELECT 1 FROM usuario_perfil p WHERE p.usuario_id = ${usuarioId} AND p.perfil_codigo = ${cargo}
       AND p.removido_em IS NULL AND ${foraDaQuarentena(horas)}) AS ok`.execute(trx);
   return r.rows[0]!.ok;
 }
+/** Quem age é sócio investidor fora da quarentena (algum cargo de sócio investidor vigente dele já passou dela). */
+const socioForaDaQuarentena = (trx: Banco, usuarioId: number, horas: number) => cargoForaDaQuarentena(trx, usuarioId, "dono", horas);
 
 /** Tipo do aviso dos sócios investidores (catálogo em `central-de-alertas-comum.ts`). */
 export const TIPO_DO_AVISO_DO_SOCIO = "usuarios.socio_investidor";
@@ -109,6 +115,10 @@ function oQueFoiFeito(operacao: string, alvo: string, cargo: string | undefined,
       `tentou zerar o segundo fator (o aplicativo autenticador) de ${alvo}`,
     ],
     definir_codigo: [`trocou o código pessoal do tablet de ${alvo}`, `tentou trocar o código pessoal do tablet de ${alvo}`],
+    definir_senha: [
+      `definiu uma senha provisória nova para ${alvo}: as sessões abertas dele foram encerradas e ele cria a senha dele no próximo login`,
+      `tentou definir uma senha nova para ${alvo}`,
+    ],
   };
   const [sim, nao] = feito[operacao] ?? [`mexeu em ${alvo}`, `tentou mexer em ${alvo}`];
   return recusada ? `${nao}, e o sistema recusou` : sim;
@@ -251,7 +261,8 @@ export async function avisarBloqueioDoLogin(db: Banco, usuarioId: number, minuto
 
 /**
  * Zera o segundo fator de alguém PELO TERMINAL DO SERVIDOR (`erp zerar-segundo-fator <login>`, H6 da decisão 0011): o
- * caminho do sócio investidor único que perdeu o celular (H2: só outro sócio investidor zera pelo sistema). Só quem tem
+ * caminho do sócio investidor único que perdeu o celular sem programador no sistema (H2: pelo sistema, só outro sócio
+ * investidor ou o programador zera, desde 19/12/2026). Só quem tem
  * acesso ao servidor chega aqui, como no primeiro acesso: não há rota nem tela. Faz o mesmo que o zerar pela tela (o
  * segredo sai, as sessões abertas caem), na trava das mudanças de cargo, registra na auditoria (sem autor, com
  * `via: "terminal_do_servidor"`) e avisa na hora, sem agrupar, todos os sócios investidores ativos e a própria pessoa.
@@ -337,6 +348,100 @@ export async function travarMudancaDeCargo(trx: Banco, quem: Ator, operacao: str
 
 // ---------------------------------------------------------------- H1, H2 e a quarentena
 
+const mensagemDaQuarentena = (horas: number) =>
+  `Você recebeu o cargo de sócio investidor há menos de ${horas} horas. Até completar ${horas} horas, você não desliga, não dá nem tira cargo, não readmite, não zera o segundo fator, não troca o código nem define senha nova de outro sócio investidor.`;
+
+/**
+ * Os cargos que a quarentena protege (H7 da decisão 0011, 2ª rodada da revisão do PR 366): os de sócio (investidor e
+ * gerente) e o de Programador. Quem está em quarentena não mexe em quem tem (ou, na volta, teve) um deles: tomar a conta de
+ * um Programador antigo (zerando o segundo fator e definindo a senha dele) era o caminho para mexer no sócio investidor na
+ * hora, e a quarentena não servia para nada.
+ */
+export const CARGOS_PROTEGIDOS_PELA_QUARENTENA: readonly string[] = ["dono", "gerente_geral", "programador"];
+
+/**
+ * Em que quarentena quem age está agora, pelo cargo ATIVO: "dono" (recebeu o cargo de sócio investidor há menos de
+ * `horas`), "programador" (recebeu o de Programador há menos de `horas`) ou nenhuma. O cargo sem autor (primeiro acesso e
+ * dados fictícios) nunca está em quarentena.
+ */
+async function quarentenaDeQuemAge(trx: Banco, quem: Ator, horas: number): Promise<"dono" | "programador" | null> {
+  if (quem.cargoAtivo !== "dono" && quem.cargoAtivo !== "programador") return null;
+  return (await cargoForaDaQuarentena(trx, quem.usuarioId, quem.cargoAtivo, horas)) ? null : quem.cargoAtivo;
+}
+const motivoDaQuarentena = (q: "dono" | "programador") => (q === "dono" ? "socio_investidor_em_quarentena" : "programador_em_quarentena");
+const nomeNaQuarentena = (q: "dono" | "programador") => (q === "dono" ? "sócio investidor" : "Programador");
+
+/**
+ * A quarentena de quem AGE (sócio investidor ou Programador novo; H5 e H7 da decisão 0011) para "Definir nova senha", que
+ * vale sobre QUALQUER pessoa: a senha nova entrega a conta de quem a recebe a quem define. O programador e o sócio
+ * investidor que já passaram da quarentena definem.
+ */
+export async function conferirQuarentenaDeQuemAge(trx: Banco, quem: Ator, operacao: string, alvoId: number): Promise<void> {
+  const horas = horasDaQuarentenaDoSocio();
+  const q = await quarentenaDeQuemAge(trx, quem, horas);
+  if (q)
+    throw new RecusaNaTransacao(
+      operacao,
+      alvoId,
+      motivoDaQuarentena(q),
+      `Você recebeu o cargo de ${nomeNaQuarentena(q)} há menos de ${horas} horas. Até completar ${horas} horas, você não define senha nova para ninguém.`,
+      {},
+    );
+}
+
+/**
+ * H7 (2ª rodada da revisão do PR 366): quem está em quarentena (sócio investidor ou Programador novo) não desliga, não dá
+ * nem tira cargo, não readmite, não zera o segundo fator e não troca o código de quem tem cargo de sócio (investidor ou
+ * gerente) ou de Programador (`cargosDoAlvo`: os cargos de agora; na volta, também os que a pessoa já teve). Nas outras
+ * pessoas, age normalmente. A recusa vai à auditoria e ao sino dos sócios investidores.
+ */
+export async function conferirQuarentenaSobreProtegido(trx: Banco, quem: Ator, operacao: string, alvoId: number, cargosDoAlvo: readonly string[], cargo?: string): Promise<void> {
+  if (!cargosDoAlvo.some((c) => CARGOS_PROTEGIDOS_PELA_QUARENTENA.includes(c))) return;
+  const horas = horasDaQuarentenaDoSocio();
+  const q = await quarentenaDeQuemAge(trx, quem, horas);
+  if (q)
+    throw new RecusaNaTransacao(
+      operacao,
+      alvoId,
+      motivoDaQuarentena(q),
+      `Você recebeu o cargo de ${nomeNaQuarentena(q)} há menos de ${horas} horas. Até completar ${horas} horas, você não desliga, não dá nem tira cargo, não readmite, não zera o segundo fator, não troca o código nem define senha nova de quem é sócio ou Programador.`,
+      { cargo },
+    );
+}
+
+/** Os cargos que a pessoa tem ou já teve (vigentes e no histórico), para a volta (readmitir). */
+export async function cargosQueJaTeve(trx: Banco, usuarioId: number): Promise<string[]> {
+  const r = await sql<{ perfil_codigo: string }>`SELECT DISTINCT perfil_codigo FROM usuario_perfil WHERE usuario_id = ${usuarioId}`.execute(trx);
+  return r.rows.map((x) => x.perfil_codigo);
+}
+
+/** Merecem o aviso urgente aos sócios investidores quando alguém zera o segundo fator ou define a senha (H7). */
+export const avisaAoMexerNoAcesso = (cargos: readonly string[]) => cargos.some((c) => CARGOS_PROTEGIDOS_PELA_QUARENTENA.includes(c));
+
+const mensagemDaQuarentenaDoProgramador = (horas: number) =>
+  `Você recebeu o cargo de Programador há menos de ${horas} horas. Até completar ${horas} horas, você não desliga, não dá nem tira cargo, não readmite, não zera o segundo fator, não troca o código nem define senha nova de quem é sócio investidor.`;
+
+/**
+ * Quem pode DAR o cargo de Programador agora (revisão do PR 366; H7 da decisão 0011): o sócio investidor em quarentena
+ * (recebeu o cargo há menos de 24 h) não cria, não dá e não readmite ninguém com o cargo de Programador. Sem isso, a conta
+ * de sócio investidor em quarentena criava um Programador, que (fora da H2) mexia no sócio investidor de verdade na hora.
+ * O programador novo pode dar o cargo (quem ele cria também nasce em quarentena, e todos os sócios são avisados); o que ele
+ * não faz, até passar a quarentena, é mexer em quem é sócio investidor (`conferirSocioInvestidor`). A recusa vai à
+ * auditoria e, quando há pessoa mexida, ao sino dos sócios.
+ */
+export async function conferirQuemDaProgramador(trx: Banco, quem: Ator, operacao: string, alvoId: number | undefined): Promise<void> {
+  if (quem.cargoAtivo !== "dono") return;
+  const horas = horasDaQuarentenaDoSocio();
+  if (await socioForaDaQuarentena(trx, quem.usuarioId, horas)) return;
+  throw new RecusaNaTransacao(
+    operacao,
+    alvoId,
+    "socio_investidor_em_quarentena",
+    `Você recebeu o cargo de sócio investidor há menos de ${horas} horas. Até completar ${horas} horas, você não dá o cargo de Programador a ninguém.`,
+    { cargo: "programador" },
+  );
+}
+
 /**
  * As travas do sócio investidor (decisão 0011, seção 2, hipóteses H1, H2 e H5), conferidas DENTRO da transação, já com a
  * trava das mudanças de cargo e a pessoa travada. Só valem quando a mudança mexe em quem é (ou, na volta, foi) sócio
@@ -344,15 +449,16 @@ export async function travarMudancaDeCargo(trx: Banco, quem: Ator, operacao: str
  * - H5, a quarentena: o sócio investidor que recebeu o cargo há menos de `horasDaQuarentenaDoSocio()` horas (24 h) ainda
  *   não é "outro sócio investidor": não mexe em outro sócio investidor e não conta para H1. Assim uma conta de sócio
  *   investidor criada agora (por exemplo, pelo programador) espera 24 h antes de mexer no sócio investidor de verdade, que
- *   já foi avisado no sino quando ela nasceu.
+ *   já foi avisado no sino quando ela nasceu. Desde a revisão do PR 366 (H7), o programador NOVO também espera as mesmas
+ *   horas para mexer em quem é sócio investidor (motivo `programador_em_quarentena`); passadas elas, ele age sem esperar.
  * - H1, o último: ninguém desliga nem tira o cargo de sócio investidor do ÚLTIMO sócio investidor ativo e fora da
  *   quarentena da empresa (de qualquer unidade), nem o programador. A empresa nunca fica sem quem dá todos os cargos.
- * - H2, quem mexe nele: só outro sócio investidor (agindo como sócio investidor, fora da quarentena) desliga, dá ou tira
- *   cargo, readmite, zera o segundo fator ou troca o código do tablet de quem é (ou, na volta, foi) sócio investidor. O
- *   programador continua dando o cargo de sócio investidor a outra pessoa e mexendo no sócio gerente; mas não tira do ar
- *   o sócio investidor (nem fica com a conta dele readmitindo-o com usuário e senha seus, nem zera o segundo fator dele,
- *   o que o deixaria fora até configurar de novo), nem muda os cargos dele (o cargo de contador, por exemplo, tiraria o
- *   desconto dele).
+ * - H2, quem mexe nele: só outro sócio investidor (agindo como sócio investidor, fora da quarentena) ou o PROGRAMADOR
+ *   desliga, dá ou tira cargo, readmite, zera o segundo fator, troca o código do tablet ou define senha nova de quem é
+ *   (ou, na volta, foi) sócio investidor. O programador ficou fora da H2 com a resposta do responsável de 19/12/2026:
+ *   "Programador mexe em tudo! Ok para o que falou. Programador pode conseguir excluir qualquer um, inclusive em casos de
+ *   perda de celular ou senha." ("Ok para o que falou": H1, a trava única, H3, o aviso e ninguém mexer em si mesmo
+ *   continuam valendo para ele.)
  * `tiraSocio`: a mudança tira a pessoa da conta dos sócios investidores ativos (desligar quem é, ou tirar o cargo dele).
  * Cada recusa daqui também vai ao sino dos sócios investidores (`avisoAosSocios`). `cargo`: o cargo dado ou tirado.
  */
@@ -361,13 +467,11 @@ export async function conferirSocioInvestidor(trx: Banco, quem: Ator, operacao: 
   const horas = horasDaQuarentenaDoSocio();
   const aviso = { cargo };
   if (quem.cargoAtivo === "dono" && !(await socioForaDaQuarentena(trx, quem.usuarioId, horas)))
-    throw new RecusaNaTransacao(
-      operacao,
-      alvoId,
-      "socio_investidor_em_quarentena",
-      `Você recebeu o cargo de sócio investidor há menos de ${horas} horas. Até completar ${horas} horas, você não desliga, não dá nem tira cargo, não readmite, não zera o segundo fator e não troca o código de outro sócio investidor.`,
-      aviso,
-    );
+    throw new RecusaNaTransacao(operacao, alvoId, "socio_investidor_em_quarentena", mensagemDaQuarentena(horas), aviso);
+  // H7 (revisão do PR 366): o programador novo também espera a quarentena para mexer em quem é sócio investidor. O
+  // programador que já passou dela (e o que nasceu sem autor) segue fora da H2.
+  if (quem.cargoAtivo === "programador" && !(await cargoForaDaQuarentena(trx, quem.usuarioId, "programador", horas)))
+    throw new RecusaNaTransacao(operacao, alvoId, "programador_em_quarentena", mensagemDaQuarentenaDoProgramador(horas), aviso);
   if (tiraSocio) {
     const outros = await sql<{ n: number }>`
       SELECT count(DISTINCT u.id)::int AS n FROM usuario u JOIN usuario_perfil p ON p.usuario_id = u.id
@@ -377,16 +481,16 @@ export async function conferirSocioInvestidor(trx: Banco, quem: Ator, operacao: 
         operacao,
         alvoId,
         "ultimo_socio_investidor",
-        `Esta pessoa é o único sócio investidor ativo da empresa (quem recebeu o cargo há menos de ${horas} horas ainda não conta). Ninguém desliga nem tira o cargo dele.`,
+        `Esta pessoa é o único sócio investidor ativo da empresa (quem recebeu o cargo há menos de ${horas} horas ainda não conta). Ninguém desliga nem tira o cargo dele, nem o programador.`,
         aviso,
       );
   }
-  if (quem.cargoAtivo !== "dono")
+  if (quem.cargoAtivo !== "dono" && quem.cargoAtivo !== "programador")
     throw new RecusaNaTransacao(
       operacao,
       alvoId,
       "socio_investidor",
-      "Só outro sócio investidor desliga, dá ou tira cargo, readmite, zera o segundo fator ou troca o código de quem é ou foi sócio investidor.",
+      "Só outro sócio investidor ou o programador desliga, dá ou tira cargo, readmite, zera o segundo fator, troca o código ou define senha nova de quem é ou foi sócio investidor.",
       aviso,
     );
 }
