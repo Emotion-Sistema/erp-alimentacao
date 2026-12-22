@@ -1,4 +1,5 @@
 /** Textos da tela "Clube E-MOTION" (português simples, sem " · "). RC-21 seção 2; decisão 0024. */
+import { textoDoPercentual } from "@erp/dominio/clube";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 
 export const TC = {
@@ -6,7 +7,22 @@ export const TC = {
     titulo: "Clube E-MOTION",
     intro: "Benefícios para quem pede pelo aplicativo do cliente: desconto, pontos, prêmios, presentes e campanhas.",
     faixa:
-      "O Clube começa a funcionar para os clientes junto com o aplicativo do cliente (delivery próprio). Aqui a equipe já deixa as regras prontas.",
+      "O cliente entra no Clube pela conta da loja online. Cada troca nas regras vale a partir da hora em que é salva: os pedidos já feitos não mudam.",
+    /** "Regras em vigor: versão 3, desde 19/12/2026 14:05 · 12 membros" (decisão 0072; só o número de membros). */
+    /** A troca agendada (decisão 0072, parte 2). */
+    agendada: (numero: number, quando: string) => `Troca agendada: a versão ${numero} começa a valer em ${quando}.`,
+    cancelarAgendada: "Cancelar a troca agendada",
+    /** "Com a troca: desconto de 17%, em todas as categorias, sem teto, 0 ponto por real, Clube ligado." */
+    regrasDaAgendada: (r: { ligado: boolean; descontoPb: number; todasAsCategorias: boolean; categorias: number[]; tetoDescontoCentavos: number | null; pontosPorReal: number }) =>
+      `Com a troca: desconto de ${textoDoPercentual(r.descontoPb)}, ${r.todasAsCategorias ? "em todas as categorias" : `em ${r.categorias.length === 1 ? "1 categoria" : `${r.categorias.length} categorias`}`}, ${
+        r.tetoDescontoCentavos === null ? "sem teto" : `teto de ${textoDosCentavos(r.tetoDescontoCentavos)} por pedido`
+      }, ${r.pontosPorReal === 1 ? "1 ponto" : `${r.pontosPorReal} pontos`} por real, Clube ${r.ligado ? "ligado" : "desligado"}. O que está nas abas é o que vale agora.`,
+    motivoDoCancelamento: "Motivo do cancelamento",
+    motivoDoCancelamentoAjuda: "Fica registrado com o seu nome e a hora. A troca não chega a valer; as regras de agora continuam.",
+    motivoDoCancelamentoExemplo: "A promoção foi adiada.",
+    agendadaCancelada: "Troca agendada cancelada. Continuam as regras de agora.",
+    versao: (numero: number, desde: string, membros: number) =>
+      `Regras em vigor: versão ${numero}, desde ${desde} · ${membros === 1 ? "1 membro" : `${membros} membros`}`,
     // O título da página fica no topo (o h1 é só do leitor de tela): o selo diz de quê ("Clube desligado").
     ligado: "Clube ligado",
     desligado: "Clube desligado",
@@ -27,6 +43,11 @@ export const TC = {
     ligadoAjuda: "Desmarcado, ninguém recebe desconto nem pontos. Dá para deixar tudo pronto e ligar depois.",
     ligadoExemplo: "Deixe desmarcado até o aplicativo do cliente ficar pronto.",
     percentual: "Desconto (%)",
+    // Agendar a troca (decisão 0072, parte 2).
+    valeAPartirDe: "Começa a valer em (opcional)",
+    valeAPartirDeAjuda: "Vazio: a troca vale assim que você salvar. Com dia e hora (no relógio da loja), vale só a partir daí; de 5 minutos a 90 dias à frente.",
+    valeAPartirDeExemplo: "Sábado às 10:00, para a promoção do fim de semana.",
+    salvoAgendado: "Troca agendada. Até a hora marcada, valem as regras de agora.",
     percentualAjuda: "Quanto o membro ganha de desconto nos itens que participam. De 0 a 50%. Pode ter vírgula.",
     percentualExemplo: "10 (dez por cento); 7,5 (sete e meio por cento).",
     onde: "Onde vale",

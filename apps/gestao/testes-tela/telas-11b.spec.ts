@@ -480,11 +480,12 @@ test.describe("Empresas", () => {
 // ---------------------------------------------------------------- Clube (prêmios e campanhas)
 
 test.describe("Clube: prêmios e campanhas na lista padrão", () => {
+  // Desde a parte 2 da decisão 0072, só os sócios (e o programador) mudam o Clube: entra o sócio gerente.
   const PREMIO_A = `Pão de queijo ${SUFIXO}`;
   const PREMIO_B = `Suco ${SUFIXO}`;
 
   test("prêmios: visões que somam, busca sem acento, Colunas guardadas e a gaveta", async ({ page }) => {
-    await entrar(page, "gerente");
+    await entrar(page, "gerente.geral", true);
     for (const nome of [PREMIO_A, PREMIO_B]) expect((await page.request.post("/api/clube/premios", { data: { nome, pontos: 80, descricao: "", produtoId: null } })).status()).toBeLessThan(300);
     await page.goto("/clube");
     await page.getByRole("tab", { name: "Pontos e prêmios" }).click();
@@ -519,14 +520,14 @@ test.describe("Clube: prêmios e campanhas na lista padrão", () => {
   });
 
   test("carregando e erro com \"Tentar de novo\"", async ({ page }) => {
-    await entrar(page, "gerente");
+    await entrar(page, "gerente.geral", true);
     await carregandoEErro(page, "/clube", "/api/clube");
     await expect(page.getByTestId("aba-desconto")).toBeVisible();
   });
 
   test("celular: prêmios e campanhas em cartões, sem estouro", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await entrar(page, "gerente");
+    await entrar(page, "gerente.geral", true);
     await page.goto("/clube");
     await page.getByRole("tab", { name: "Pontos e prêmios" }).click();
     await expect(page.locator("ul#lista-de-premios")).toBeVisible();

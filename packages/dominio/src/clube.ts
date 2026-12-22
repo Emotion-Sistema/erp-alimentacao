@@ -19,10 +19,12 @@ import {
   TETO_MAXIMO_CENTAVOS,
   TIPOS_DE_PRESENTE,
   type Campanha,
+  type ModoDoHorario,
   type Premio,
   type Presente,
   type RegrasDoClube,
 } from "./clube-comum";
+import { membrosDoClube } from "./clube-membro";
 import { ErroDeRegra } from "./erros";
 import { horaValida } from "./horarios-comum";
 import { exigir, type Ator } from "./sessao";
@@ -124,6 +126,24 @@ const dataHoraLocal = z.string({ error: "Dia e hora do envio: AAAA-MM-DDTHH:MM."
   return a >= 2000 && a <= 2999 && t.getUTCMonth() === me - 1 && t.getUTCDate() === d && h < 24 && mi < 60;
 }, "Dia e hora do envio inválidos.");
 
+/** "Começa a valer em" de uma troca das regras (parte 2 da decisão 0072): hora local da loja; vazio = agora. */
+const valeAPartirDe = z
+  .string({ error: "Começa a valer em: dia e hora (AAAA-MM-DDTHH:MM)." })
+  .refine((v) => dataHoraLocal.safeParse(v).success, "Começa a valer em: dia e hora inválidos.")
+  .nullable()
+  .optional();
+
+/** Os campos das regras que vão para a versão (o limite de campanhas por semana não é do desconto nem dos pontos). */
+const CAMPOS_DA_VERSAO = ["ligado", "descontoPb", "todasAsCategorias", "categorias", "tetoDescontoCentavos", "pontosPorReal", "horarios"] as const;
+
+/** Troca agendada: pelo menos 5 minutos à frente e no máximo 90 dias (como as campanhas). */
+export const TROCA_ANTECEDENCIA_MINUTOS = 5;
+export const TROCA_PRAZO_DIAS = 90;
+
+const esquemaCancelarTroca = z
+  .object({ versaoId: id("Troca agendada não encontrada."), motivo: texto("o motivo", 3, 200) }, { error: "Cancelamento em formato inválido." })
+  .strict();
+
 const esquemaCampanha = z.object(
   {
     id: id("Campanha não encontrada.").optional(),
@@ -155,7 +175,69 @@ export const CAMPANHA_PRAZO_DIAS = 90;
 
 const horaCurta = (v: string | null) => (v ? v.slice(0, 5) : null);
 
+type LinhaDaVersao = {
+  ligado: boolean;
+  desconto_pb: number;
+  todas_as_categorias: boolean;
+  categorias: number[];
+  teto_desconto_centavos: number | null;
+  pontos_por_real: number;
+  horarios: { dia: number; modo: ModoDoHorario; inicio: string | null; fim: string | null }[];
+};
+const versaoPorId = async (db: Banco, onde: "vigente" | number) =>
+  (
+    await sql<LinhaDaVersao>`SELECT ligado, desconto_pb, todas_as_categorias, categorias, teto_desconto_centavos, pontos_por_real, horarios
+      FROM clube_regras_versao WHERE id = ${onde === "vigente" ? sql`clube_versao_vigente()` : sql`${onde}`}`.execute(db)
+  ).rows[0];
+
+/**
+ * As regras que VALEM AGORA (revisão do PR 371, item 4): os campos do desconto, dos pontos e do horário vêm da versão
+ * vigente (uma troca agendada não aparece aqui até valer; ela vem à parte, em `agendada`); o limite de campanhas e a hora
+ * da última mudança, da linha das regras. Só as categorias ativas no cadastro (uma desativada sai do Clube sozinha).
+ */
 async function carregarRegras(db: Banco): Promise<RegrasDoClube> {
+  const linha = await carregarDaLinha(db);
+  const v = await versaoPorId(db, "vigente");
+  if (!v) return linha;
+  return { ...linha, ...await regrasDaVersao(db, v) };
+}
+
+/** Os campos de uma versão como a tela usa (categorias só as ativas no cadastro, em ordem). */
+async function regrasDaVersao(db: Banco, v: LinhaDaVersao) {
+  const ativas = v.categorias.length
+    ? (await sql<{ id: number }>`SELECT id FROM categoria WHERE id = ANY(${v.categorias}::int[]) AND ativo ORDER BY id`.execute(db)).rows.map((c) => c.id)
+    : [];
+  return {
+    ligado: v.ligado,
+    descontoPb: v.desconto_pb,
+    todasAsCategorias: v.todas_as_categorias,
+    categorias: ativas,
+    tetoDescontoCentavos: v.teto_desconto_centavos,
+    pontosPorReal: v.pontos_por_real,
+    horarios: v.horarios.map((h) => ({ dia: h.dia, modo: h.modo, inicio: h.inicio, fim: h.fim })),
+  };
+}
+
+/**
+ * A linha das regras (a que o salvar escreve) volta ao retrato da versão vigente, antes de aplicar uma mudança: uma troca
+ * agendada que começou a valer depois do último salvar entra na linha, e uma mudança parcial (só os pontos, por exemplo)
+ * nunca desfaz o que a troca agendada trouxe. Dentro da transação, sob a trava das regras.
+ */
+async function alinharComAVigente(trx: Banco): Promise<void> {
+  const v = await versaoPorId(trx, "vigente");
+  if (!v) return;
+  await sql`UPDATE clube_regras SET ligado = ${v.ligado}, desconto_pb = ${v.desconto_pb}, todas_as_categorias = ${v.todas_as_categorias},
+    teto_desconto_centavos = ${v.teto_desconto_centavos}, pontos_por_real = ${v.pontos_por_real} WHERE id = 1`.execute(trx);
+  await sql`UPDATE clube_categoria SET ativo = (categoria_id = ANY(${v.categorias}::int[])) WHERE ativo IS DISTINCT FROM (categoria_id = ANY(${v.categorias}::int[]))`.execute(trx);
+  for (const c of v.categorias)
+    await sql`INSERT INTO clube_categoria (categoria_id, ativo) VALUES (${c}, true) ON CONFLICT (categoria_id) DO UPDATE SET ativo = true`.execute(trx);
+  for (const h of v.horarios)
+    await sql`UPDATE clube_horario_desconto SET modo = ${h.modo}, inicio = ${h.modo === "janela" ? h.inicio : null}::time, fim = ${h.modo === "janela" ? h.fim : null}::time
+      WHERE dia = ${h.dia}`.execute(trx);
+}
+
+/** As regras como estão na linha (o rascunho que o salvar escreve), antes de virar versão. */
+async function carregarDaLinha(db: Banco): Promise<RegrasDoClube> {
   const r = await db.selectFrom("clube_regras").selectAll().where("id", "=", 1).executeTakeFirstOrThrow();
   // Só as categorias ativas no cadastro: uma categoria desativada depois sai do Clube sozinha.
   const categorias = await db
@@ -177,6 +259,105 @@ async function carregarRegras(db: Banco): Promise<RegrasDoClube> {
     campanhasPorSemana: r.campanhas_por_semana,
     horarios: horarios.map((h) => ({ dia: h.dia, modo: h.modo, inicio: horaCurta(h.inicio), fim: horaCurta(h.fim) })),
     atualizadoEm: new Date(r.atualizado_em).toISOString(),
+  };
+}
+
+/**
+ * Grava a versão das regras (o retrato salvo), que vale desde já ou, agendada, a partir de `instante` (parte 2 da 0072).
+ * Dentro da transação de quem salvou.
+ */
+async function gravarVersaoDasRegras(trx: Banco, r: RegrasDoClube, por: number, instante: Date | null = null): Promise<void> {
+  await sql`INSERT INTO clube_regras_versao (vale_desde, ligado, desconto_pb, todas_as_categorias, categorias, teto_desconto_centavos, pontos_por_real, horarios, criada_por)
+    VALUES (coalesce(${instante}::timestamptz, clock_timestamp()), ${r.ligado}, ${r.descontoPb}, ${r.todasAsCategorias}, ${r.categorias}::int[],
+      ${r.tetoDescontoCentavos}, ${r.pontosPorReal}, ${JSON.stringify(r.horarios)}::jsonb, ${por})`.execute(trx);
+}
+
+/** O fuso da loja (o Clube é da empresa: a hora da troca é a do relógio da loja online). */
+const fusoDaLoja = async (db: Banco) => (await sql<{ f: string }>`SELECT fuso_horario AS f FROM site_unidade`.execute(db)).rows[0]?.f ?? "America/Sao_Paulo";
+
+/** A troca agendada que ainda não começou a valer (e não foi cancelada), com a hora local da loja. */
+async function trocaAgendada(db: Banco): Promise<{ versaoId: number; numero: number; valeDesde: Date; local: string } | null> {
+  const fuso = await fusoDaLoja(db);
+  const v = (
+    await sql<{ id: number; numero: number; vale_desde: Date; local: string }>`
+      SELECT v.id, (SELECT count(*)::int FROM clube_regras_versao x WHERE x.id <= v.id) AS numero, v.vale_desde,
+        to_char(v.vale_desde AT TIME ZONE ${fuso}, 'DD/MM/YYYY "às" HH24:MI') AS local
+      FROM clube_regras_versao v
+      WHERE v.vale_desde > clock_timestamp() AND NOT EXISTS (SELECT 1 FROM clube_regras_versao_cancelada c WHERE c.versao_id = v.id)
+      ORDER BY v.vale_desde, v.id LIMIT 1`.execute(db)
+  ).rows[0];
+  return v ? { versaoId: v.id, numero: v.numero, valeDesde: new Date(v.vale_desde), local: v.local } : null;
+}
+
+/** O instante de "Começa a valer em" (hora local da loja): existe no relógio, de 5 minutos a 90 dias à frente. */
+async function instanteDaTroca(trx: Banco, local: string): Promise<Date> {
+  const fuso = await fusoDaLoja(trx);
+  const c = (
+    await sql<{ instante: Date; volta: string; cedo: boolean; longe: boolean }>`
+      WITH x AS (SELECT (${local}::timestamp AT TIME ZONE ${fuso}) AS instante)
+      SELECT x.instante, to_char(x.instante AT TIME ZONE ${fuso}, 'YYYY-MM-DD"T"HH24:MI') AS volta,
+        x.instante < clock_timestamp() + make_interval(mins => ${TROCA_ANTECEDENCIA_MINUTOS}) AS cedo,
+        x.instante > clock_timestamp() + make_interval(days => ${TROCA_PRAZO_DIAS}) AS longe
+      FROM x`.execute(trx)
+  ).rows[0]!;
+  if (c.volta !== local) throw new ErroDeRegra("dados_invalidos", "Esse horário não existe no relógio da loja (troca de horário). Escolha outro.");
+  if (c.cedo) throw new ErroDeRegra("dados_invalidos", `Agende com pelo menos ${TROCA_ANTECEDENCIA_MINUTOS} minutos de antecedência (ou deixe vazio para valer agora).`);
+  if (c.longe) throw new ErroDeRegra("dados_invalidos", `Agende para no máximo ${TROCA_PRAZO_DIAS} dias à frente.`);
+  return new Date(c.instante);
+}
+
+/**
+ * Cancela a troca agendada antes de ela valer (parte 2 da 0072): grava quem, quando e por quê (só inserção) e devolve à
+ * tela as regras que valem agora (a linha das regras volta ao retrato da versão vigente). O passado nunca muda.
+ */
+export async function cancelarTrocaAgendada(db: Banco, ator: Ator | null, dados: unknown): Promise<RegrasDoClube> {
+  const quem = await exigir(db, ator, "clube.gerenciar", { tipo: "clube_regras" });
+  const d = validar(esquemaCancelarTroca, dados);
+  try {
+    return await db.transaction().execute(async (trx) => {
+      await sql`SELECT pg_advisory_xact_lock(hashtext('clube_regras'))`.execute(trx);
+      await trx.selectFrom("clube_regras").select("id").where("id", "=", 1).forUpdate().executeTakeFirstOrThrow();
+      const pendente = await trocaAgendada(trx);
+      if (!pendente || pendente.versaoId !== d.versaoId) throw new ErroDeRegra("nao_encontrado", "Essa troca não está agendada (já começou a valer ou foi cancelada).");
+      const antes = await carregarRegras(trx);
+      await sql`INSERT INTO clube_regras_versao_cancelada (versao_id, por, motivo) VALUES (${d.versaoId}, ${quem.usuarioId}, ${d.motivo})`.execute(trx);
+      // A linha das regras volta ao que vale agora (já está, pois o agendar não a muda; fica por garantia).
+      await alinharComAVigente(trx);
+      const depois = await carregarRegras(trx);
+      await auditar(trx, {
+        usuarioId: quem.usuarioId,
+        acao: "clube.gerenciar",
+        resultado: "permitido",
+        alvoTipo: "clube_regras",
+        alvoId: 1,
+        detalhes: { operacao: "cancelar_troca_agendada", versaoId: d.versaoId, motivo: d.motivo, antes, depois },
+        ip: quem.ip,
+      });
+      return depois;
+    });
+  } catch (e) {
+    traduzirErro(e);
+  }
+}
+
+/** A versão das regras que vale agora (o número e desde quando) e quantos membros o Clube tem (só o número). */
+async function versaoEMembros(db: Banco): Promise<{
+  versao: { numero: number; valeDesde: string } | null;
+  agendada: { versaoId: number; numero: number; valeDesde: string; regras: AgendadaNoPainel } | null;
+  membros: number;
+}> {
+  const v = (
+    await sql<{ numero: number; vale_desde: Date }>`
+      SELECT (SELECT count(*)::int FROM clube_regras_versao x WHERE x.id <= v.id) AS numero, v.vale_desde
+      FROM clube_regras_versao v WHERE v.id = clube_versao_vigente()`.execute(db)
+  ).rows[0];
+  const a = await trocaAgendada(db);
+  // Pela marca do membro sem fim: a gestão não lê o cadastro do Clube (revisão do PR 365, item 5).
+  const membros = await membrosDoClube(db);
+  return {
+    versao: v ? { numero: v.numero, valeDesde: new Date(v.vale_desde).toISOString() } : null,
+    agendada: a ? { versaoId: a.versaoId, numero: a.numero, valeDesde: a.valeDesde.toISOString(), regras: await regrasDaVersao(db, (await versaoPorId(db, a.versaoId))!) } : null,
+    membros,
   };
 }
 
@@ -237,6 +418,9 @@ async function carregarCampanhas(db: Banco, ids?: number[]): Promise<Campanha[]>
   return linhas.map((c) => ({ ...c, criadaEm: new Date(c.criadaEm).toISOString() }));
 }
 
+/** As regras de uma troca agendada, para o painel mostrar ao lado das que valem agora. */
+export type AgendadaNoPainel = Pick<RegrasDoClube, "ligado" | "descontoPb" | "todasAsCategorias" | "categorias" | "tetoDescontoCentavos" | "pontosPorReal" | "horarios">;
+
 export type PainelDoClube = {
   regras: RegrasDoClube;
   premios: Premio[];
@@ -245,12 +429,18 @@ export type PainelDoClube = {
   categorias: { id: number; nome: string; ativo: boolean }[];
   produtos: { id: number; nome: string; ativo: boolean }[];
   unidades: { id: number; nome: string }[];
+  /** A versão das regras que vale agora (decisão 0072): o número e desde quando. */
+  versao: { numero: number; valeDesde: string } | null;
+  /** A troca agendada que ainda não vale (parte 2 da 0072), se houver, com as regras dela (separadas das que valem agora). */
+  agendada: { versaoId: number; numero: number; valeDesde: string; regras: AgendadaNoPainel } | null;
+  /** Quantos membros o Clube tem (só o número, nunca a lista; H25 da 0072). */
+  membros: number;
 };
 
 /** Tudo o que a tela do Clube mostra. */
 export async function verClube(db: Banco, ator: Ator | null): Promise<PainelDoClube> {
   await exigir(db, ator, "clube.ver", { tipo: "clube" });
-  const [regras, premios, presentes, campanhas, categorias, produtos, unidades] = await Promise.all([
+  const [regras, premios, presentes, campanhas, categorias, produtos, unidades, vm] = await Promise.all([
     carregarRegras(db),
     carregarPremios(db),
     carregarPresentes(db),
@@ -258,8 +448,9 @@ export async function verClube(db: Banco, ator: Ator | null): Promise<PainelDoCl
     db.selectFrom("categoria").select(["id", "nome", "ativo"]).orderBy("ativo", "desc").orderBy("ordem").orderBy("nome").execute(),
     db.selectFrom("produto").select(["id", "nome", "ativo"]).orderBy("ativo", "desc").orderBy("nome").orderBy("id").execute(),
     db.selectFrom("unidade").select(["id", "nome"]).orderBy("id").execute(),
+    versaoEMembros(db),
   ]);
-  return { regras, premios, presentes, campanhas, categorias, produtos, unidades };
+  return { regras, premios, presentes, campanhas, categorias, produtos, unidades, ...vm };
 }
 
 function traduzirErro(e: unknown): never {
@@ -280,6 +471,13 @@ function traduzirErro(e: unknown): never {
 export async function salvarRegrasDoClube(db: Banco, ator: Ator | null, dados: unknown): Promise<RegrasDoClube> {
   const quem = await exigir(db, ator, "clube.gerenciar", { tipo: "clube_regras" });
   const d = validar(esquemaRegras, dados);
+  const quando = validar(z.object({ valeAPartirDe }), { valeAPartirDe: (dados as { valeAPartirDe?: unknown } | null)?.valeAPartirDe }).valeAPartirDe ?? null;
+  const mexeNaVersao = CAMPOS_DA_VERSAO.some((c) => d[c] !== undefined);
+  if (quando && !mexeNaVersao) throw new ErroDeRegra("dados_invalidos", "Só dá para agendar uma troca do desconto, dos pontos ou do horário.");
+  // O limite de campanhas não é versão (vale na hora); numa troca agendada ele seria desfeito junto com a linha das regras
+  // e a auditoria diria que mudou (revisão do PR 371). Agendada, só os campos da versão; o limite se salva à parte.
+  if (quando && d.campanhasPorSemana !== undefined)
+    throw new ErroDeRegra("dados_invalidos", "O limite de campanhas não se agenda: salve o limite à parte e agende só a troca do desconto, dos pontos ou do horário.");
   if (d.horarios) {
     const dias = new Set(d.horarios.map((h) => h.dia));
     if (dias.size !== 7) throw new ErroDeRegra("dados_invalidos", "Mande cada dia da semana uma vez.");
@@ -293,9 +491,24 @@ export async function salvarRegrasDoClube(db: Banco, ator: Ator | null, dados: u
     throw new ErroDeRegra("dados_invalidos", "A mesma categoria veio duas vezes.");
   try {
     return await db.transaction().execute(async (trx) => {
+      // A trava das regras do Clube (decisão 0072): o "Pagar" da loja pega a mesma, compartilhada, antes de reler a versão.
+      await sql`SELECT pg_advisory_xact_lock(hashtext('clube_regras'))`.execute(trx);
+      // Uma troca agendada por vez (parte 2 da 0072): com uma esperando a hora, salvar outra troca é recusado (senão a
+      // agendada viria depois e desfaria esta sem ninguém ver). O limite de campanhas não é versão: segue livre.
+      let instante: Date | null = null;
+      if (mexeNaVersao) {
+        const pendente = await trocaAgendada(trx);
+        if (pendente)
+          throw new ErroDeRegra("conflito", `Já há uma troca agendada para ${pendente.local}. Cancele a troca agendada antes de salvar outra.`);
+        if (quando) instante = await instanteDaTroca(trx, quando);
+      }
       // FOR UPDATE: quem agenda campanha lê o limite com FOR SHARE e espera esta gravação.
       await trx.selectFrom("clube_regras").select("id").where("id", "=", 1).forUpdate().executeTakeFirstOrThrow();
       const antes = await carregarRegras(trx);
+      // A linha parte do que vale agora (revisão do PR 371, item 4). Agendada: a linha é mudada só para montar o retrato da
+      // versão e depois volta (ponto de salvamento): o que vale agora não muda até a hora marcada.
+      if (mexeNaVersao) await alinharComAVigente(trx);
+      if (instante) await sql`SAVEPOINT clube_agendar`.execute(trx);
       const valores = {
         ...(d.ligado === undefined ? {} : { ligado: d.ligado }),
         ...(d.descontoPb === undefined ? {} : { desconto_pb: d.descontoPb }),
@@ -354,7 +567,7 @@ export async function salvarRegrasDoClube(db: Banco, ator: Ator | null, dados: u
             .where("dia", "=", h.dia)
             .execute();
 
-      const depois = await carregarRegras(trx);
+      const depois = await carregarDaLinha(trx);
       // Só confere quando esta gravação mexe nisso (uma categoria desativada no cadastro não
       // impede mudar outro campo; a tela avisa).
       const mexeuNasCategorias = d.ligado !== undefined || d.todasAsCategorias !== undefined || d.categorias !== undefined;
@@ -369,16 +582,21 @@ export async function salvarRegrasDoClube(db: Banco, ator: Ator | null, dados: u
         if (!ativas.length)
           throw new ErroDeRegra("dados_invalidos", "Escolha pelo menos uma categoria que participa, ou marque todas.");
       }
+      // Cada troca vale a partir de agora (adendo da 0024; decisão 0072): uma versão nova, só de inserção, com o retrato
+      // completo. Os pedidos já feitos guardam a versão que usaram e nunca são recalculados.
+      if (instante) await sql`ROLLBACK TO SAVEPOINT clube_agendar`.execute(trx);
+      if (mexeNaVersao) await gravarVersaoDasRegras(trx, depois, quem.usuarioId, instante);
       await auditar(trx, {
         usuarioId: quem.usuarioId,
         acao: "clube.gerenciar",
         resultado: "permitido",
         alvoTipo: "clube_regras",
         alvoId: 1,
-        detalhes: { operacao: "alterar", antes, depois },
+        detalhes: { operacao: instante ? "agendar" : "alterar", antes, depois, ...(instante ? { valeDesde: instante.toISOString() } : {}) },
         ip: quem.ip,
       });
-      return depois;
+      // As regras que valem agora (agendada: as de antes; a troca aparece à parte, no painel).
+      return instante ? carregarRegras(trx) : depois;
     });
   } catch (e) {
     traduzirErro(e);

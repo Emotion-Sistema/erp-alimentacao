@@ -109,6 +109,11 @@ services:
       # Cartão da loja online (E27 parte 2, decisão 0058): o "cartão de teste" (formulário fictício, sem número de cartão)
       # com o mesmo segredo e o mesmo código de teste do simulador. Mesma trava: conferir-sem-simulador.sh.
       ERP_CARTAO_PROVEDOR: simulador
+      # Clube E-MOTION (decisão 0072): a chave PRÓPRIA do Clube (CPF do membro cifrado e resumido), gerada no servidor em
+      # segredos/erp.env (atualizar.sh), só na loja; sem ela, o Clube fica indisponível (a loja continua). A busca do CEP
+      # pela BrasilAPI (serviço público e gratuito; só o CEP sai do servidor). Sem resposta, o cliente digita o endereço.
+      ERP_CHAVE_CLUBE: ${ERP_CHAVE_CLUBE:-}
+      ERP_CEP_PROVEDOR: brasilapi
 
   site:
     <<: *app

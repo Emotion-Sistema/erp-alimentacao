@@ -1,7 +1,7 @@
 # 22/12/2026: fechamento de PRs (E28, Programador, Clube, testes instáveis)
 
 - Assunto da sessão: levar à main os PRs em revisão.
-- Branch / PR: PRs 363, 366, 365, 371, 374 e 377; cérebro no PR 375 (`docs/cerebro-2212c`).
+- Branch / PR: PRs 363, 366, 365, 371, 374, 377 e 378; cérebro no PR 375 (`docs/cerebro-2212c`).
 
 ## O que foi pedido
 Seguir a ordem: fechar E28 parte 3, Programador pode tudo e Clube partes 1 e 2.
@@ -11,21 +11,30 @@ Seguir a ordem: fechar E28 parte 3, Programador pode tudo e Clube partes 1 e 2.
   vez, com marca de parar se um falhar; ajustes do revisor em d1fdfee).
 - PR 366 JUNTADO na main (c94f695) depois da rodada 3 (segurança da quarentena H7 aprovada), com os ajustes: texto da
   tela de autorizações; aviso ao trocar o código do tablet de sócio ou Programador; auditoria de 2 recusas.
-- PR 377 (`fix/programador-ve-tudo-caixa`, migração 0092) aberto, sem auto-merge, no revisor: o Programador vê tudo no
-  fechamento às cegas. Próxima migração livre: 0093.
-- Clube: PR 371 juntado dentro da `feat/s12-clube` (3e034dd); o PR 365 leva as partes 1 e 2. Ensaio da homologação
-  verde (as 3 funções do Clube da 0090 entraram na lista do `ensaio-local.sh`).
-- PR 363: falha do `loja-avisos.spec.ts:221` reproduzida localmente.
+- PR 377 (`fix/programador-ve-tudo-caixa`, migração 0092): o Programador vê tudo no fechamento às cegas. Aprovado
+  pelo revisor, textos ajustados (4d91426), auto-merge ligado.
+- Clube: PR 371 juntado dentro da `feat/s12-clube` (3e034dd); ensaio da homologação verde (as 3 funções do Clube da
+  0090 entraram na lista do `ensaio-local.sh`); PR 365 (partes 1 e 2) JUNTADO na main (bfb9d93). A parte 3 (pontos)
+  começou na `feat/s12-clube-p3`, com a migração 0094.
+- PR 363: causa da falha do `loja-avisos.spec.ts:221` achada: o navegador "headless shell" do CI não tem notificações;
+  agora as telas usam `channel: "chromium"`.
+- PR 378 (conexões do site e registro das fotos): APROVADO COM AJUSTES, em correção.
+- Decisão 0011, hipótese (b) dos alertas do Programador: aprovada pelo responsável ("A, continua assim").
 
 ## O que foi decidido (e por quê)
+- Alertas do Programador (0011, (b)): recebe os da operação e os que saem de uma ação (fiscal, site, orçamento); não
+  recebe os da rotina da loja com lista escrita à mão (caixa, Pix, devolução online, tolerância, aviso da conta, limite
+  de códigos), para não encher a tela dele.
 - As partes 1 e 2 do Clube entram juntas (trava de 19/12: é a parte 2 que deixa só sócios e programador mudarem o
   Clube).
 - O PR do cérebro só entra depois do PR 363, para não causar outro conflito nele.
 
 ## O que ficou pendente
-- PR 363: correção do `loja-avisos.spec.ts:221` em andamento.
-- PR 365: encaixar a main (com o 366) e esperar o CI verde para juntar.
-- PR 377: revisão.
+- PR 363 e PR 377: CI e auto-merge.
+- PR 378: ajustes da revisão.
+- `sangria-cega-desempenho.teste.ts:238` (548 ms contra 500) falha também na main; investigação na
+  `fix/sangria-desempenho` (0093 reservada). Próxima migração livre: 0095.
+- Clube parte 3 (pontos) em construção.
 - `apps/site` `cms.teste.ts`: 503 uma vez na suíte; causa raiz em investigação.
 - Depois: E29 Entregas (ideia nº 23; pesquisar mapas e preços, nunca contratar) e Portão 3.
 

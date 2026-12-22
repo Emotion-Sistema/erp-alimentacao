@@ -14,18 +14,46 @@ Atualizado em: 22/12/2026
     - texto da tela de autorizações (`telas-faltantes.spec.ts:567`);
     - aviso ao trocar o código do tablet de sócio ou Programador (`estacao.ts:113`);
     - auditoria de 2 recusas: definir senha de pessoa desligada; senha nova curta ou igual à provisória.
+  - **Alertas do Programador (0011, hipótese (b)):** o responsável respondeu "A, continua assim" (22/12). Ele recebe os
+    alertas da operação e os que saem de uma ação (fiscal, site, orçamento); não recebe os da rotina da loja com lista
+    escrita à mão (caixa, Pix, devolução online, tolerância, aviso da conta, limite de códigos).
   - **PR 377 (`fix/programador-ve-tudo-caixa`, migração 0092):** o Programador vê tudo no fechamento às cegas
-    (`CARGOS_QUE_VEEM_TUDO` e `caixa_ve_tudo`). Aberto, sem auto-merge, no revisor. **Próxima migração livre: 0093.**
-  - **PR 363 (E28 parte 3, avisos no celular):** auto-merge ligado. O CI em b509a65 falhou em `loja-avisos.spec.ts:221`
-    ("avisos-ligados" não apareceu). A falha foi reproduzida localmente; a correção está em andamento.
-  - **Clube, PR 365 (partes 1 e 2):** o PR 371 (parte 2) foi juntado dentro da `feat/s12-clube` (3e034dd); o 365
-    leva agora as duas partes. O revisor aprovou o código. O "Ensaio da homologação" ficou verde: as 3 funções do Clube
-    que a 0090 dá ao `erp_loja` (`clube_membro_ativo`, `clube_versao_vigente`, `loja_conta_apagar_clube`) entraram na
-    lista do `ensaio-local.sh`. Falta encaixar a main (com o 366) na 365 e esperar o CI verde para juntar.
+    (`CARGOS_QUE_VEEM_TUDO` e `caixa_ve_tudo`). Aprovado pelo revisor; textos ajustados (4d91426); auto-merge ligado.
+  - **Migrações:** 0093 reservada para a `fix/sangria-desempenho`; 0094 na `feat/s12-clube-p3`. Próxima livre: 0095.
+  - **PR 363 (E28 parte 3, avisos no celular):** auto-merge ligado. Causa da falha de `loja-avisos.spec.ts:221`: o
+    navegador "headless shell" do CI não tem notificações. Agora as telas usam `channel: "chromium"`.
+  - **Clube, PR 365 (partes 1 e 2): JUNTADO na main (bfb9d93).** O PR 371 (parte 2) tinha entrado dentro da
+    `feat/s12-clube` (3e034dd). O ensaio da homologação ficou verde: as 3 funções do Clube que a 0090 dá ao `erp_loja`
+    entraram na lista do `ensaio-local.sh`. **A parte 3 (pontos) começou** na `feat/s12-clube-p3`, com a migração 0094.
+  - **PR 378 (conexões do site e registro das fotos):** APROVADO COM AJUSTES; em correção.
+  - **Falha de desempenho:** `sangria-cega-desempenho.teste.ts:238` (548 ms contra 500) acontece também na main. Em
+    investigação na `fix/sangria-desempenho` (0093 reservada).
   - **17h40 UTC:** o limite de 5 h de uso parou todos os agentes. Eles voltaram por SendMessage, e o PostgreSQL precisou
     de `service postgresql start`.
-  - **Próxima ordem:** (1) fechar PRs 363, 365 e 377; (2) E29 Entregas, com a ideia nº 23 (antes, pesquisar serviços
-    de mapa e preços; nunca contratar); (3) Portão 3.
+  - **Próxima ordem:** (1) fechar PRs 363, 377 e 378 e a falha de desempenho; Clube parte 3 em construção; (2) E29
+    Entregas, com a ideia nº 23 (antes, pesquisar serviços de mapa e preços; nunca contratar); (3) Portão 3.
+- **19/12, S12 Clube E-MOTION (autorizado: "Posso começar o S12 Clube? SIM!"):** decisão **0072** (desenho completo,
+  6 partes, H1 a H27 esperando o "ok"; lista em `para-voce-fazer.md`). **Parte 1 pronta na branch `feat/s12-clube`**
+  (migração **0090**; a 0089 foi avisada como de outra branch), **PR 365**: entrar no Clube pela conta da loja (CPF cifrado e
+  resumido com a chave própria `ERP_CHAVE_CLUBE`, um por conta; nascimento 18+; CEP pela BrasilAPI ou simulador; alergias
+  só com aceite próprio, "tirar" apaga; ofertas; sair apaga), regras do Clube em versões (cada salvar vale desde agora; o
+  pedido grava a versão), desconto do app no "vale o maior" (só produtos), conferido pelo banco no "Pagar" (gatilho
+  `loja_pedido_desconto_clube`) e trava `clube_regras` entre gestão e "Pagar". Próximas: parte 2 (só sócios mudam o
+  Clube + agendar), 3 (pontos), 4 (prêmios e presentes), 5 (mesa, alergia na comanda, totem T3), 6 (campanhas).
+  **PR 365** aberto; revisão rodada 1 APROVADO COM AJUSTES, 7 itens corrigidos na mesma branch. **TRAVA: não publicar a migração 0090 / parte 1 do Clube sem a parte 2 (só sócios e programador mudam o Clube)**
+  (até lá cinco cargos têm `clube.gerenciar`, e isso já mexe em dinheiro; anotado na skill `publicar`). H27 nova: convênio
+  pago pela empresa sempre vence o Clube.
+  **22/12:** rodada 2 do revisor (APROVADO COM AJUSTES) corrigida: o `erp_app` sem nenhum acesso ao cadastro do Clube e às
+  alergias (exclusão pela função `loja_conta_apagar_clube`), H27 com os três descontos e aviso ao membro, "Pagar" real com a
+  categoria desativada no meio. A 365 só entra na main junto com a parte 2 (branch `feat/s12-clube-p2`: só sócios e
+  programador mudam o Clube, agendar regra, horário no gatilho). **Respostas do responsável à 0072 (22/12):** H1-H12, H16,
+  H18-H24, H26, H27 ok; H13-H15 os sócios definem (pontos desligados até lá); H17 pontos usados em pedido devolvido não
+  voltam; H25 vira a parte 7 (aba de membros só para sócios); ideia nova de alergia "pedido para outra pessoa" na parte 5;
+  H28-H34 novas esperam o "ok".
+  **22/12: parte 2 pronta na branch `feat/s12-clube-p2`** (a partir da `feat/s12-clube`; migração **0091**; sem PR): só
+  `dono`, `gerente_geral` e `programador` mudam o Clube (administrador e gerente só leem, 403 na API), agendar uma troca
+  (5 min a 90 dias; uma por vez; cancelar com motivo), horário no gatilho do pedido, pontos começando em 0 (desligados).
+  A 365 entra na main junto com a parte 2.
 - **22/12, tarde.**
   - **Juntados na main:** PR 352 (sangria às cegas, migração 0085; o responsável escolheu "A" e os textos da 0069
     foram corrigidos), PR 368 (limite da base do CI de 15 para 25 min) e PR 367 (cérebro).
@@ -312,7 +340,7 @@ Tudo sobre um núcleo único. Detalhes em `docs/01-visao-e-escopo.md`.
 ## Histórico de sessões
 | Data | Assunto | Resultado | Diário |
 |---|---|---|---|
-| 22/12/2026 | Fechamento de PRs (E28, Programador, Clube, testes instáveis) | PRs 372, 374 e 366 juntados; 371 dentro do 365; 377 (programador na sangria, 0092) no revisor; 363 e 365 esperando CI | `diario/2026-12-22-fechamento-de-prs.md` |
+| 22/12/2026 | Fechamento de PRs (E28, Programador, Clube, testes instáveis) | PRs 372, 374, 366 e 365 (Clube 1 e 2) juntados; 377 aprovado, auto-merge; 363 com a causa achada; 378 em ajustes; Clube parte 3 começou | `diario/2026-12-22-fechamento-de-prs.md` |
 | 16/12/2026 | Totens de autoatendimento (auditoria e arquitetura) | Auditoria só de leitura com evidências; ideia nº 20; decisão 0066 proposta; frente `totens.md`; sem código | `diario/2026-12-16-totens-auditoria.md` |
 | 03/12/2026 | E12 disponibilidade | PR 186: disponibilidade calculada, Acabou/Voltou, horário no servidor, margem do delivery, telas; revisor aprovou na 3ª | `diario/2026-12-03-e12-disponibilidade.md` |
 | 03/12/2026 | Falhas do CI e trabalho em vários chats | Causas achadas; decisão 0032 (maestro e obras), skills `abrir-obra` e `conferencia-geral`, quadro e prompts | `diario/2026-12-03-maestro-e-obras.md` |
