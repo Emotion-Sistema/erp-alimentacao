@@ -157,3 +157,76 @@ export async function encerrarOsAbertos(db: Banco, prefixo: string): Promise<voi
     WHERE o.chave LIKE ${`${prefixo.replace(/[%_\\]/g, (c) => `\\${c}`)}%`} AND lp.estado IN ('criando', 'aguardando')`.execute(db);
   for (const x of abertos.rows) await encerrarSemPagamento(db, x.id, "expirado");
 }
+
+/** As janelas fixas dos limites: `limite_publico` (minuto) e `limite_tentativa` (10 minutos, hora, dia). */
+export type JanelaDoLimite = "minuto" | "10min" | "hora" | "dia";
+
+const INICIO_DA_JANELA: Record<JanelaDoLimite, string> = {
+  minuto: "date_trunc('minute', now())",
+  "10min": "date_bin(interval '10 minutes', now(), timestamptz '2000-01-01 00:00:00+00')",
+  hora: "date_trunc('hour', now())",
+  dia: "date_trunc('day', now())",
+};
+const TAMANHO_DA_JANELA: Record<JanelaDoLimite, string> = { minuto: "1 minute", "10min": "10 minutes", hora: "1 hour", dia: "1 day" };
+
+async function janelasDoBanco(db: Banco, janelas: readonly JanelaDoLimite[]): Promise<{ chave: string; faltamS: number }> {
+  const partes = janelas.map((j) => `(${INICIO_DA_JANELA[j]})::text || ' ' || extract(epoch FROM (${INICIO_DA_JANELA[j]}) + interval '${TAMANHO_DA_JANELA[j]}' - clock_timestamp())::text`);
+  const linha = (await sql.raw<{ v: string[] }>(`SELECT ARRAY[${partes.join(", ")}] AS v`).execute(db)).rows[0]!.v;
+  const chave = linha.map((x) => x.slice(0, x.lastIndexOf(" "))).join("|");
+  const faltamS = Math.min(...linha.map((x) => Number(x.slice(x.lastIndexOf(" ") + 1))));
+  return { chave, faltamS };
+}
+
+/**
+ * Uma rajada contra um limite de janela FIXA (a contagem recomeça na virada do minuto, dos 10 minutos, da hora ou do
+ * dia, pelo relógio do BANCO). Se a rajada atravessa a virada, o pedido que devia dar 429 passa (visto em 16 e 22/12/2026
+ * nas suítes com a máquina carregada). Então: perto da virada (faltando menos de `margemS`), espera a janela nova; roda;
+ * e, se mesmo assim a janela virou no meio (máquina muito lenta), roda de novo, até 3 vezes. Por isso a rajada tem de
+ * começar do zero a cada vez: código, IP ou pedido NOVOS dentro dela. Um erro dentro da rajada só sobe se a janela não
+ * virou (com a virada, é a contagem que recomeçou, não o sistema que errou).
+ */
+export async function naMesmaJanela<T>(db: Banco, janelas: readonly JanelaDoLimite[], rajada: () => Promise<T>, margemS = 5): Promise<T> {
+  for (let vez = 1; ; vez++) {
+    let antes = await janelasDoBanco(db, janelas);
+    if (antes.faltamS < margemS) {
+      await new Promise((ok) => setTimeout(ok, Math.ceil(antes.faltamS * 1000) + 200));
+      antes = await janelasDoBanco(db, janelas);
+    }
+    let resultado: T | undefined;
+    let erro: unknown = null;
+    let falhou = false;
+    try {
+      resultado = await rajada();
+    } catch (e) {
+      erro = e;
+      falhou = true;
+    }
+    const depois = await janelasDoBanco(db, janelas);
+    if (depois.chave === antes.chave || vez >= 3) {
+      if (falhou) throw erro;
+      return resultado as T;
+    }
+  }
+}
+
+/** O mesmo, para um limite que conta em memória pelo relógio do PROCESSO, por minuto cheio (a saúde da gestão). */
+export async function noMesmoMinutoDoRelogio<T>(rajada: () => Promise<T>, margemS = 5): Promise<T> {
+  for (let vez = 1; ; vez++) {
+    const faltamMs = 60_000 - (Date.now() % 60_000);
+    if (faltamMs < margemS * 1000) await new Promise((ok) => setTimeout(ok, faltamMs + 200));
+    const antes = Math.floor(Date.now() / 60_000);
+    let resultado: T | undefined;
+    let erro: unknown = null;
+    let falhou = false;
+    try {
+      resultado = await rajada();
+    } catch (e) {
+      erro = e;
+      falhou = true;
+    }
+    if (Math.floor(Date.now() / 60_000) === antes || vez >= 3) {
+      if (falhou) throw erro;
+      return resultado as T;
+    }
+  }
+}
