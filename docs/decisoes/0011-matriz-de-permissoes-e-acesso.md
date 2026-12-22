@@ -182,9 +182,8 @@ continua sem dar cargo de sócio nem o de programador.
   como a quem tem a ação; os que têm lista escrita à mão (caixa, Pix, devolução online, tolerância, aviso da conta,
   limite de códigos da loja) continuam sem ele, para não encher a tela dele com a rotina da loja; (c) a chave "Desconto
   de funcionário" do programador nasce "sim", como a de todos os cargos menos o contador, e quem a muda é a gerência.
-- **Pendência (depois que este PR e o PR 352 entrarem na `main`):** na sangria às cegas (0069), o programador conta como
-  sócio. Lá os sócios veem tudo (`CARGOS_QUE_VEEM_TUDO`, hoje só `dono` e `gerente_geral`); o programador também deve
-  ver. O ajuste vai num PR depois dos dois.
+- **Pendência resolvida (PR 377, migração 0092, 22/12/2026):** na sangria às cegas (0069), o programador conta como
+  sócio. Ele entrou em `CARGOS_QUE_VEEM_TUDO` (junto de `dono` e `gerente_geral`) e na função do banco `caixa_ve_tudo`.
 
 **Travas de segurança do sócio investidor (H1 a H6, 19/12/2026; respondidas pelo responsável no mesmo dia: "Programador
 mexe em tudo! Ok para o que falou. Programador pode conseguir excluir qualquer um, inclusive em casos de perda de celular
