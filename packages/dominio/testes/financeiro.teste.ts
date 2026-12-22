@@ -55,7 +55,7 @@ import {
   type Ator,
   type LinhaDoLancamento,
 } from "../src/index";
-import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
+import { atorDoCargo, recontarEnvelopesDoCaixa, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
 let db2: Banco;
@@ -111,7 +111,7 @@ async function fechamentoSimples(valor: number): Promise<number> {
   const { ator, sessaoId } = await caixaAberto();
   const pedidoId = await pedidoEnviado(valor);
   await receberPagamento(db, ator, { pedidoId, forma: "pix", valorCentavos: valor, chave: ch() });
-  await fecharCaixa(db, ator, { contado: { "5000": 2 }, deixado: {}, envelope: env(), chave: ch() });
+  await recontarEnvelopesDoCaixa(db, gerente, (await fecharCaixa(db, ator, { contado: { "5000": 2 }, deixado: {}, envelope: env(), chave: ch() })).sessaoId);
   return sessaoId;
 }
 
@@ -178,7 +178,7 @@ describe("o fechamento conferido entra no financeiro sozinho", () => {
     await quitarContaDoFuncionario(db, cx.ator, { funcionarioId: anaId, forma: "dinheiro", valorCentavos: 400, recebidoCentavos: 400, chave: ch() });
     await estornarPagamento(db, cx.ator, { pagamentoId: pix.pagamentos[0]!.id, motivo: "Pix lançado errado", autorizacao: sup });
     // Esperado: 100 + 30 + 4 = 134,00. Contado 135,00: sobra de R$ 1,00, dentro da tolerância (confere sozinho).
-    await fecharCaixa(db, cx.ator, { contado: { "10000": 1, "2000": 1, "1000": 1, "500": 1 }, deixado: {}, envelope: env(), chave: ch() });
+    await recontarEnvelopesDoCaixa(db, gerente, (await fecharCaixa(db, cx.ator, { contado: { "10000": 1, "2000": 1, "1000": 1, "500": 1 }, deixado: {}, envelope: env(), chave: ch() })).sessaoId);
     expect((await relatorioDoFechamento(db, gerente, { sessaoId })).situacao).toBe("conferido");
 
     // O worker lança (sem digitação).
@@ -200,16 +200,18 @@ describe("o fechamento conferido entra no financeiro sozinho", () => {
 
     // A soma bate com o relatório do fechamento (RC-15 critério 3).
     const r = await relatorioDoFechamento(db, gerente, { sessaoId });
-    const soma = (xs: { centavos: number }[]) => xs.reduce((t, x) => t + x.centavos, 0);
+    // Depois da recontagem (decisão 0069), nenhum número do relatório vem escondido.
+    expect(r.numerosEscondidos).toBe(false);
+    const soma = (xs: { centavos: number | null }[]) => xs.reduce((t, x) => t + x.centavos!, 0);
     const f = await faturamentoDoPeriodo(db, financeiro, { de: hoje, ate: hoje });
     const meu = f.fechamentos.find((x) => x.sessaoId === sessaoId)!;
     expect(meu).toMatchObject({ faturamentoCentavos: soma(r.recebido) - soma(r.estornos), diferencaCentavos: r.diferencaCentavos, conferidoPeloGerente: false, compensacoes: 0 });
     const conta = r.recebido.filter((x) => x.forma === "conta_funcionario");
-    expect(meu.totalCentavos).toBe(soma(r.recebido) - soma(conta) - soma(r.estornos) + soma(r.quitacoes) - soma(r.estornosDeQuitacao) + r.diferencaCentavos);
+    expect(meu.totalCentavos).toBe(soma(r.recebido) - soma(conta) - soma(r.estornos) + soma(r.quitacoes) - soma(r.estornosDeQuitacao) + r.diferencaCentavos!);
     expect(meu.totalCentavos).toBe(11500);
     // "Dinheiro contado": o dinheiro registrado mais a diferença é o que o caixa contou menos o fundo.
     const dinheiro = await origemDoFaturamento(db, financeiro, { de: hoje, ate: hoje, grupo: "recebido", forma: "dinheiro", sessaoId });
-    expect(dinheiro.totalCentavos).toBe(r.contadoCentavos - r.fundoCentavos);
+    expect(dinheiro.totalCentavos).toBe(r.contadoCentavos! - r.fundoCentavos!);
   });
 
   it("evento repetido 2 e 10 vezes, reprocessado e ao mesmo tempo: um lançamento só", async () => {
@@ -277,7 +279,7 @@ describe("casos do caixa que entram no lançamento", () => {
     await simularPagamentoPix(db, ator, { id: c.id }, provedor);
     const pg = (await sql<{ por: number | null; forma: string; sessao_id: number }>`SELECT por, forma, sessao_id FROM pedido_pagamento WHERE pedido_id = ${pedidoId}`.execute(db)).rows;
     expect(pg).toEqual([{ por: null, forma: "pix", sessao_id: sessaoId }]);
-    await fecharCaixa(db, ator, { contado: { "5000": 2 }, deixado: {}, envelope: env(), chave: ch() });
+    await recontarEnvelopesDoCaixa(db, gerente, (await fecharCaixa(db, ator, { contado: { "5000": 2 }, deixado: {}, envelope: env(), chave: ch() })).sessaoId);
     await lancarFechamentosConferidos(db);
     expect(await lancado(sessaoId)).toEqual([l(hoje, "venda", "pix", null, "balcao", 1, 2750)]);
     const o = await origemDoFaturamento(db, financeiro, { de: hoje, ate: hoje, grupo: "faturamento", forma: "pix", sessaoId });
@@ -289,7 +291,7 @@ describe("casos do caixa que entram no lançamento", () => {
     const a = await caixaAberto();
     const pa = await pedidoEnviado(1100);
     const pix = await receberPagamento(db, a.ator, { pedidoId: pa, forma: "pix", valorCentavos: 1100, chave: ch() });
-    await fecharCaixa(db, a.ator, { contado: { "5000": 2 }, deixado: {}, envelope: env(), chave: ch() });
+    await recontarEnvelopesDoCaixa(db, gerente, (await fecharCaixa(db, a.ator, { contado: { "5000": 2 }, deixado: {}, envelope: env(), chave: ch() })).sessaoId);
     await lancarFechamento(db, a.sessaoId);
     const deA = await lancado(a.sessaoId);
     expect(deA).toEqual([l(hoje, "venda", "pix", null, "balcao", 1, 1100)]);
@@ -307,7 +309,7 @@ describe("casos do caixa que entram no lançamento", () => {
     await estornarQuitacao(db, b.ator, { quitacaoId: q.id, motivo: "Valor digitado errado", autorizacao: sup });
     await estornarPagamento(db, b.ator, { pagamentoId: pix.pagamentos[0]!.id, motivo: "Pix devolvido ao cliente", autorizacao: sup });
     // Esperado: 100 + 20 + 3 - 3 = 120,00.
-    await fecharCaixa(db, b.ator, { contado: { "10000": 1, "2000": 1 }, deixado: {}, envelope: env(), chave: ch() });
+    await recontarEnvelopesDoCaixa(db, gerente, (await fecharCaixa(db, b.ator, { contado: { "10000": 1, "2000": 1 }, deixado: {}, envelope: env(), chave: ch() })).sessaoId);
     await lancarFechamento(db, b.sessaoId);
     expect(await lancado(b.sessaoId)).toEqual([
       l(hoje, "estorno_quitacao", "dinheiro", null, null, 1, -300),
@@ -342,7 +344,7 @@ describe("casos do caixa que entram no lançamento", () => {
     const novo = await pedidoEnviado(900);
     await receberPagamento(db, ator, { pedidoId: novo, forma: "pix", valorCentavos: 900, chave: ch() });
     // Sobra de R$ 1,00 (dentro da tolerância). O pedido de ontem ficou pela metade para o caixa: vai com a pendência.
-    await fecharCaixa(db, ator, { contado: { "5000": 2, "100": 1 }, deixado: {}, envelope: env(), pendencia: "Teste da virada do dia", chave: ch() });
+    await recontarEnvelopesDoCaixa(db, gerente, (await fecharCaixa(db, ator, { contado: { "5000": 2, "100": 1 }, deixado: {}, envelope: env(), pendencia: "Teste da virada do dia", chave: ch() })).sessaoId);
     await lancarFechamento(db, sessaoId);
     expect(await lancado(sessaoId)).toEqual([
       l(ontem, "venda", "pix", null, "balcao", 1, 800),
@@ -363,7 +365,7 @@ describe("fechamento não conferido", () => {
     const p = await pedidoEnviado(5000);
     await receberPagamento(db, ator, { pedidoId: p, forma: "debito", valorCentavos: 5000, bandeira: "Visa", comprovante: "4444", chave: ch() });
     // Falta R$ 20,00 no dinheiro: espera o gerente.
-    await fecharCaixa(db, ator, { contado: { "5000": 1, "1000": 3 }, deixado: {}, envelope: env(), chave: ch() });
+    await recontarEnvelopesDoCaixa(db, gerente, (await fecharCaixa(db, ator, { contado: { "5000": 1, "1000": 3 }, deixado: {}, envelope: env(), chave: ch() })).sessaoId);
     expect((await erroDe(lancarFechamento(db, sessaoId))).codigo).toBe("conflito");
     await lancarFechamentosConferidos(db);
     expect(await lancamentos(sessaoId)).toEqual([]);
@@ -602,6 +604,6 @@ describe("contas a receber dos funcionários", () => {
     await desligarUsuario(db, gerente, bia.id);
     const depois = (await contasAReceberDosFuncionarios(db, financeiro, { mes })).contas.find((x) => x.funcionarioId === bia.id)!;
     expect(depois).toMatchObject({ desligado: true, saldoCentavos: 2900, desligadoEm: expect.any(String) });
-    await fecharCaixa(db, ator, { contado: { "5000": 2 }, deixado: {}, envelope: env(), chave: ch() });
+    await recontarEnvelopesDoCaixa(db, gerente, (await fecharCaixa(db, ator, { contado: { "5000": 2 }, deixado: {}, envelope: env(), chave: ch() })).sessaoId);
   });
 });

@@ -10,11 +10,13 @@
  *   quem pode conferir (`caixa.conferir`, nunca quem fechou: o servidor diz em `podeConferir` e recusa de novo), a
  *   justificativa e "Conferir o fechamento" (POST /api/caixa/fechamentos/conferir).
  * - Embaixo, "Caixas abertos agora" com a contagem surpresa (E18 parte 4) e o resumo do dia.
+ * - Sangria cega (decisão 0069): enquanto algum envelope do caixa espera a recontagem no Cofre, o servidor não manda
+ *   esperado, contado nem diferença (vêm `null`); a tela escreve "Depois da recontagem" e não oferece "Conferir".
  * O caixa não vê esta tela (a casca e a API conferem `caixa.fechamentos_ver`).
  */
 import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { Aviso, Botao, Icone } from "@erp/interface";
-import { NOME_DA_FORMA, reais, type FechamentoNaLista, type RelatorioDoFechamento, type TotalPorForma } from "@erp/dominio/caixa";
+import { MOTIVO_DO_CAIXA_CEGO, NOME_DA_FORMA, reais, type FechamentoNaLista, type RelatorioDoFechamento, type TotalPorForma } from "@erp/dominio/caixa";
 import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
 import { chamar } from "../chamar";
 import { AjudaRecolhida, AreaDeTexto } from "../Campo";
@@ -33,7 +35,7 @@ import {
   type Ordem,
 } from "../lista-padrao";
 import { CaixasAbertos } from "./CaixasAbertos";
-import { diaDe, horaDe, quandoDe, Selo, seloDaDiferenca, seloDaRecontagem, seloDoFechamento, somar } from "./comum";
+import { DEPOIS_DA_RECONTAGEM, diaDe, horaDe, quandoDe, reaisOu, Selo, seloDaDiferenca, seloDaRecontagem, seloDoFechamento, somarOu } from "./comum";
 import { ResumoDoDia } from "./ResumoDoDia";
 
 type Visao = "para_conferir" | "todos";
@@ -102,7 +104,7 @@ export function FechamentosDoCaixa({ podeConferir = false, usuarioId }: { podeCo
   const linhas = filtrar(daVisao);
   const abrir = (f: FechamentoNaLista) => (setOk(""), setAberto(f));
 
-  const numero = (v: number) => <span className="fc-numero">{reais(v)}</span>;
+  const numero = (v: number | null) => (v === null ? <span className="fc-suave">{DEPOIS_DA_RECONTAGEM}</span> : <span className="fc-numero">{reais(v)}</span>);
   const todasAsColunas: ColunaDaLista<FechamentoNaLista>[] = [
     {
       id: "terminal",
@@ -131,7 +133,7 @@ export function FechamentosDoCaixa({ podeConferir = false, usuarioId }: { podeCo
     { id: "esperado", titulo: "Esperado", alinhar: "fim", celula: (f) => numero(f.esperadoCentavos), ordenar: (f) => f.esperadoCentavos },
     { id: "contado", titulo: "Contado", alinhar: "fim", celula: (f) => numero(f.contadoCentavos), ordenar: (f) => f.contadoCentavos },
     { id: "diferenca", titulo: "Diferença", fixa: true, celula: (f) => <Selo s={seloDaDiferenca(f.diferencaCentavos)} />, ordenar: (f) => f.diferencaCentavos },
-    { id: "situacao", titulo: "Situação", celula: (f) => <Selo s={seloDoFechamento(f.situacao)} />, ordenar: (f) => ({ para_conferir: 0, conferido_pelo_gerente: 1, conferido: 2 })[f.situacao] },
+    { id: "situacao", titulo: "Situação", celula: (f) => <Selo s={seloDoFechamento(f.situacao)} />, ordenar: (f) => ({ esperando_recontagem: 0, para_conferir: 1, conferido_pelo_gerente: 2, conferido: 3 })[f.situacao] },
   ];
   const escondidas = new Set(prefs.escondidas);
   const colunas = todasAsColunas.filter((c) => c.fixa || !escondidas.has(c.id));
@@ -144,7 +146,7 @@ export function FechamentosDoCaixa({ podeConferir = false, usuarioId }: { podeCo
       : termo
         ? "Nenhum fechamento com esse terminal ou operador."
         : visao === "para_conferir"
-          ? "Nenhum fechamento esperando conferência. Os que passarem da tolerância aparecem aqui e chegam como alerta."
+          ? "Nenhum fechamento esperando você. Os que têm envelope para recontar ou passaram da tolerância aparecem aqui."
           : "Nenhum caixa foi fechado ainda.";
 
   return (
@@ -207,8 +209,14 @@ export function FechamentosDoCaixa({ podeConferir = false, usuarioId }: { podeCo
                   {f.operador}, {quandoDe(f.fechadaEm)}
                 </span>
                 <span className="fc-cartao__numeros">
-                  <span>Esperado {reais(f.esperadoCentavos)}</span>
-                  <span>Contado {reais(f.contadoCentavos)}</span>
+                  {f.esperadoCentavos === null || f.contadoCentavos === null ? (
+                    <span>Números {DEPOIS_DA_RECONTAGEM.toLocaleLowerCase("pt-BR")}</span>
+                  ) : (
+                    <>
+                      <span>Esperado {reais(f.esperadoCentavos)}</span>
+                      <span>Contado {reais(f.contadoCentavos)}</span>
+                    </>
+                  )}
                 </span>
                 <Selo s={seloDoFechamento(f.situacao)} />
               </button>
@@ -281,14 +289,14 @@ function Totais({ linhas, total }: { linhas: TotalPorForma[]; total?: boolean })
     <>
       <ul className="fc-linhas">
         {linhas.map((l) => (
-          <Linha key={`${l.forma}-${l.bandeira ?? ""}`} rotulo={`${NOME_DA_FORMA[l.forma]}${l.bandeira ? ` ${l.bandeira}` : ""} (${l.quantidade})`} valor={reais(l.centavos)} />
+          <Linha key={`${l.forma}-${l.bandeira ?? ""}`} rotulo={`${NOME_DA_FORMA[l.forma]}${l.bandeira ? ` ${l.bandeira}` : ""} (${l.quantidade})`} valor={reaisOu(l.centavos)} />
         ))}
       </ul>
       {total && linhas.length > 1 && (
         <p className="fc-total">
           <span>Total recebido</span>
           <strong className="fc-numero" data-testid="total-recebido">
-            {reais(somar(linhas.map((l) => l.centavos)))}
+            {reaisOu(somarOu(linhas.map((l) => l.centavos)))}
           </strong>
         </p>
       )}
@@ -374,25 +382,33 @@ function GavetaDoFechamento({ linha, aoFechar, aoConferir }: { linha: Fechamento
         <div className="fc-relatorio" data-testid="relatorio">
           <Bloco titulo="Dinheiro na gaveta">
             <ul className="fc-linhas">
-              <Linha rotulo="Fundo de troco" apoio={`Aberto em ${quandoDe(r.abertaEm)}`} valor={reais(r.fundoCentavos)} />
-              <Linha rotulo="Ficou de troco" apoio="Para o próximo caixa" valor={reais(r.deixadoCentavos)} />
+              <Linha rotulo="Fundo de troco" apoio={`Aberto em ${quandoDe(r.abertaEm)}`} valor={reaisOu(r.fundoCentavos)} />
+              <Linha rotulo="Ficou de troco" apoio="Para o próximo caixa" valor={reaisOu(r.deixadoCentavos)} />
             </ul>
             {r.anteriorCentavos !== null && r.anteriorCentavos !== r.fundoCentavos && (
               <p className="fc-nota">
                 O fechamento anterior deixou {reais(r.anteriorCentavos)}. Motivo da diferença na abertura: {r.justificativaDaAbertura}
               </p>
             )}
-            <div className="fc-apuracao">
-              <span className="fc-apuracao__item">
-                <span className="fc-suave">Esperado</span>
-                <strong data-testid="esperado">{reais(r.esperadoCentavos)}</strong>
-              </span>
-              <span className="fc-apuracao__item">
-                <span className="fc-suave">Contado</span>
-                <strong data-testid="contado">{reais(r.contadoCentavos)}</strong>
-              </span>
-              <Selo s={seloDaDiferenca(r.diferencaCentavos)} testid="diferenca" />
-            </div>
+            {r.esperadoCentavos === null || r.contadoCentavos === null ? (
+              <p className="fc-nota" data-testid="gaveta-cega">
+                Esperado, contado, diferença e o dinheiro em espécie (fundo, troco, recebido em dinheiro, suprimentos, sangrias e
+                estornos) aparecem depois que os envelopes deste caixa forem recontados no Cofre. Até lá só os sócios veem esses números
+                (com eles daria para saber o valor dos envelopes), e o fechamento não é conferido.
+              </p>
+            ) : (
+              <div className="fc-apuracao">
+                <span className="fc-apuracao__item">
+                  <span className="fc-suave">Esperado</span>
+                  <strong data-testid="esperado">{reais(r.esperadoCentavos)}</strong>
+                </span>
+                <span className="fc-apuracao__item">
+                  <span className="fc-suave">Contado</span>
+                  <strong data-testid="contado">{reais(r.contadoCentavos)}</strong>
+                </span>
+                <Selo s={seloDaDiferenca(r.diferencaCentavos)} testid="diferenca" />
+              </div>
+            )}
             <p className="fc-nota">
               O esperado é a conta do sistema no fechamento: fundo, mais suprimentos e o recebido em dinheiro, menos sangrias e estornos em dinheiro,
               mais contas de funcionário quitadas em dinheiro. Tolerância da loja: {reais(r.toleranciaCentavos)}.
@@ -469,7 +485,7 @@ function GavetaDoFechamento({ linha, aoFechar, aoConferir }: { linha: Fechamento
                     key={`e${i}`}
                     rotulo={`Estorno ${NOME_DA_FORMA[x.forma]}, comanda ${x.pedidoId}`}
                     apoio={`${horaDe(x.em)}. ${x.motivo}. ${autorizou(x.autorizadoPor)}`}
-                    valor={reais(x.centavos)}
+                    valor={reaisOu(x.centavos)}
                   />
                 ))}
                 {r.descontos.map((x, i) => (
@@ -486,7 +502,7 @@ function GavetaDoFechamento({ linha, aoFechar, aoConferir }: { linha: Fechamento
                   <Linha
                     key={i}
                     rotulo={`${quandoDe(x.em)}, por ${x.por}`}
-                    apoio={`Contou ${reais(x.contadoCentavos)}, esperado ${reais(x.esperadoCentavos)}`}
+                    apoio={x.contadoCentavos === null || x.esperadoCentavos === null ? `Números: ${DEPOIS_DA_RECONTAGEM.toLocaleLowerCase("pt-BR")}` : `Contou ${reais(x.contadoCentavos)}, esperado ${reais(x.esperadoCentavos)}`}
                     selo={<Selo s={seloDaDiferenca(x.diferencaCentavos)} />}
                   />
                 ))}
@@ -498,7 +514,7 @@ function GavetaDoFechamento({ linha, aoFechar, aoConferir }: { linha: Fechamento
             <Bloco titulo="Quitações de funcionário estornadas">
               <ul className="fc-linhas">
                 {r.estornosDeQuitacao.map((x, i) => (
-                  <Linha key={i} rotulo={`${x.funcionario}, ${x.forma}`} apoio={`${horaDe(x.em)}. ${x.motivo}. ${autorizou(x.autorizadoPor)}`} valor={reais(x.centavos)} />
+                  <Linha key={i} rotulo={`${x.funcionario}, ${x.forma}`} apoio={`${horaDe(x.em)}. ${x.motivo}. ${autorizou(x.autorizadoPor)}`} valor={reaisOu(x.centavos)} />
                 ))}
               </ul>
             </Bloco>
@@ -522,6 +538,13 @@ function GavetaDoFechamento({ linha, aoFechar, aoConferir }: { linha: Fechamento
             </Bloco>
           )}
 
+          {r.podeConferir && r.esperandoRecontagem && (
+            <p className="fc-nota" data-testid="socio-antes-do-seguinte">
+              {/* Decisão 0069, H12: só o sócio chega aqui com o caixa ainda cego (só o seguinte do terminal segura). */}
+              {r.motivoDaEspera ? MOTIVO_DO_CAIXA_CEGO[r.motivoDaEspera] : null} Como sócio, você pode conferir já. A gerência e o
+              financeiro veem a conferência depois que o caixa seguinte fechar e tiver os envelopes recontados.
+            </p>
+          )}
           {r.podeConferir ? (
             <AjudaRecolhida>
               <form id={idDoForm} className="hor-form fc-conferir" onSubmit={(e) => void conferir(e)}>
@@ -537,6 +560,13 @@ function GavetaDoFechamento({ linha, aoFechar, aoConferir }: { linha: Fechamento
                 />
               </form>
             </AjudaRecolhida>
+          ) : r.esperandoRecontagem || r.numerosEscondidos ? (
+            <p className="fc-nota" data-testid="espera-recontagem">
+              {/* O motivo certo vem do servidor (decisão 0069): este caixa, o anterior ou o seguinte do terminal. */}
+              {r.motivoDaEspera ? MOTIVO_DO_CAIXA_CEGO[r.motivoDaEspera] : "Primeiro reconte no Cofre os envelopes deste caixa."} Quem fechou,
+              fez ou autorizou a sangria, ou já viu o valor, não reconta. Depois o sistema confere sozinho, se a diferença ficar na
+              tolerância, ou o fechamento espera a sua conferência.
+            </p>
           ) : (
             r.situacao === "para_conferir" && (
               <p className="fc-nota" data-testid="espera-conferencia">

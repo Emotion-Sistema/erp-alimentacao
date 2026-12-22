@@ -102,6 +102,7 @@ export * from "./pedidos-historico";
 export * from "./estimativa";
 export * from "./caixa-comum";
 export * from "./caixa";
+export * from "./caixa-cego";
 export * from "./caixa-conta";
 export * from "./caixa-funcionario";
 export * from "./convenios";

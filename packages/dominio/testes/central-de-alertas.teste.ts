@@ -226,12 +226,16 @@ describe("dinheiro e autorização: só saem quando a ação é feita", () => {
   let caixa1: Ator;
   let caixa2: Ator;
   let sessao1: number;
+  let sessaoDoEnvelope: number;
 
   beforeAll(async () => {
     u = await loja();
-    // Caixa 1 fecha com R$ 50,00 a menos: alerta da diferença e envelope para recontar.
+    // Caixa 1 fecha com R$ 50,00 a menos, tudo de troco (sem envelope): o alerta da diferença sai na hora.
     caixa1 = await caixaAberto(u);
-    sessao1 = (await fecharCaixa(db, caixa1, { contado: { "5000": 1 }, deixado: {}, envelope: `C${Date.now().toString(36)}`.slice(-20), chave: ch() })).sessaoId;
+    sessao1 = (await fecharCaixa(db, caixa1, { contado: { "5000": 1 }, deixado: { "5000": 1 }, chave: ch() })).sessaoId;
+    // Outro caixa fecha certo, com o envelope para recontar (decisão 0069: a conferência dele espera a recontagem).
+    const caixaDoEnvelope = await caixaAberto(u);
+    sessaoDoEnvelope = (await fecharCaixa(db, caixaDoEnvelope, { contado: { "5000": 2 }, deixado: {}, envelope: `C${Date.now().toString(36)}`.slice(-20), chave: ch() })).sessaoId;
     caixa2 = await caixaAberto(u);
   });
 
@@ -250,8 +254,8 @@ describe("dinheiro e autorização: só saem quando a ação é feita", () => {
     const antes = (await central(gerente, u)).cartoes.find((x) => x.chave === "envelopes")!;
     expect(antes).toMatchObject({ estado: "aberto", comoSai: "acao", acao: { texto: "Recontar", caminho: "/cofre" } });
     expect(antes.texto).not.toMatch(/R\$/); // a recontagem é cega
-    const env = (await sql<{ id: number }>`SELECT id FROM caixa_envelope WHERE sessao_id = ${sessao1}`.execute(db)).rows[0]!.id;
-    await recontarEnvelope(db, na(socioGerente, u), { envelopeId: env, encontrado: true, contado: { "5000": 1 } });
+    const env = (await sql<{ id: number }>`SELECT id FROM caixa_envelope WHERE sessao_id = ${sessaoDoEnvelope}`.execute(db)).rows[0]!.id;
+    await recontarEnvelope(db, na(socioGerente, u), { envelopeId: env, encontrado: true, contado: { "5000": 2 } });
     expect((await central(gerente, u)).cartoes.some((x) => x.chave === "envelopes")).toBe(false);
   });
 

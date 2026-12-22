@@ -131,7 +131,14 @@ function roteiroDosSocios(cargo: "dono" | "gerente_geral", nome: string, arquivo
           { dica: "Nada é digitado aqui: cada fechamento de caixa conferido pelo gerente entra sozinho. Fechamento ainda não conferido aparece no aviso do alto." },
         ],
         deuCerto: { texto: "Aparecem **Faturamento** e **Recebido nos caixas** do período.", ver: ["Recebido nos caixas"] },
-        erros: [{ problema: "O faturamento está zerado.", solucao: "Normal no começo do treino: ele só soma depois que o gerente confere o fechamento do caixa." }],
+        erros: [
+          { problema: "O faturamento está zerado.", solucao: "Normal no começo do treino: ele só soma depois que o gerente confere o fechamento do caixa." },
+          {
+            problema: "Alerta de diferença no fechamento antes da recontagem.",
+            solucao:
+              "Os sócios recebem na hora o alerta de um caixa que fechou com diferença acima da tolerância, com o valor (a gerência recebe depois que os envelopes forem recontados). Se o fechamento só espera o caixa seguinte do mesmo terminal fechar, você pode conferir já em **Fechamentos do caixa**; ele entra no faturamento quando o caixa seguinte fechar e tiver os envelopes recontados. Se o caixa seguinte ficar aberto mais de 12 horas, chega o aviso \"Fechamento do caixa ... esperando o caixa seguinte fechar\".",
+          },
+        ],
       },
       {
         codigo: `${p}-relatorio`,
@@ -611,16 +618,32 @@ export const ROTEIROS: readonly Roteiro[] = [
       {
         codigo: "gerente-conferir",
         titulo: "Conferir um fechamento de caixa com diferença",
-        antes: "um fechamento com diferença (o treino já começa com um: Caixa 2, falta de R$ 20,00).",
+        antes: "um fechamento com diferença (o treino já começa com um: Caixa do treino, falta de R$ 20,00; nenhum aluno abre esse terminal).",
         passos: [
+          {
+            dica: "Primeiro o envelope: enquanto ele espera no cofre, o fechamento não mostra o esperado, o contado nem a diferença (com eles daria para saber o valor do envelope).",
+          },
+          { abrir: "Cofre", caminho: "/cofre" },
+          { tocar: "Recontar o envelope", linha: "Caixa do treino", texto: "Na aba **Para recontar**, toque no envelope do **Caixa do treino**." },
+          { escrever: "1", em: "Contei: quantas de R$ 50", texto: "Conte o envelope cédula por cédula (no treino: **1** de R$ 50, **1** de R$ 20 e **1** de R$ 10)." },
+          { escrever: "1", em: "Contei: quantas de R$ 20" },
+          { escrever: "1", em: "Contei: quantas de R$ 10" },
+          { tocar: "Gravar a recontagem" },
           { abrir: "Fechamentos do caixa", caminho: "/fechamentos-do-caixa" },
-          { tocar: "Ver o fechamento do Caixa 2", texto: "Na aba **Para conferir**, toque no fechamento (no treino: **Caixa 2**)." },
+          { tocar: "Ver o fechamento do Caixa do treino", texto: "Na aba **Para conferir**, toque no fechamento (no treino: **Caixa do treino**)." },
           { ver: "Falta R$ 20,00", texto: "Veja o esperado, o contado e a diferença (no treino: **Falta R$ 20,00**)." },
           { escrever: "Troco dado a mais (treino)", em: "Justificativa" },
           { tocar: "Conferir o fechamento" },
         ],
         deuCerto: { texto: "Aparece **Fechamento conferido.** e ele entra sozinho no faturamento.", ver: ["Fechamento conferido."] },
-        erros: [{ problema: "Não aparece o botão Conferir.", solucao: "Quem fechou o caixa nunca confere o próprio fechamento." }],
+        erros: [
+          { problema: "Não aparece o botão Conferir.", solucao: "Quem fechou o caixa nunca confere o próprio fechamento." },
+          {
+            problema: "Aparece \"Recontar o envelope antes\".",
+            solucao:
+              "A janela diz o motivo: um envelope deste caixa ainda no cofre (reconte no Cofre), um envelope do caixa anterior do mesmo terminal, ou o caixa seguinte do terminal ainda aberto ou com envelope no cofre (também depois de caixas que não mandaram nada ao cofre e ainda não foram conferidos: o troco passa por eles até o caixa aberto). Quem autorizou a sangria ou já viu o valor dela pede a outro gerente. Um sócio pode ter conferido antes, quando só o caixa seguinte segura: a conferência dele aparece para você quando o caixa seguinte fechar e tiver os envelopes recontados.",
+          },
+        ],
       },
       {
         codigo: "gerente-repor",
@@ -698,10 +721,13 @@ export const ROTEIROS: readonly Roteiro[] = [
         passos: [
           { abrir: "Fechamentos do caixa", caminho: "/fechamentos-do-caixa" },
           { tocar: "Todos" },
-          { tocar: "Ver o fechamento do Caixa 2", texto: "Toque num fechamento (no treino: **Caixa 2**)." },
+          { tocar: "Ver o fechamento do Caixa do treino", texto: "Toque num fechamento (no treino: **Caixa do treino**)." },
           { ver: "Esperado" },
         ],
-        deuCerto: { texto: "A janela mostra o esperado, o contado, a diferença e o envelope.", ver: ["Esperado", "Contado"] },
+        deuCerto: {
+          texto: "A janela mostra o relatório: o esperado, o contado e a diferença (antes da recontagem dos envelopes no Cofre, o aviso de que eles aparecem depois).",
+          ver: ["Esperado"],
+        },
         erros: [{ problema: "Não aparece o botão para conferir.", solucao: "Normal: quem confere é o gerente. O financeiro só vê." }],
       },
       {

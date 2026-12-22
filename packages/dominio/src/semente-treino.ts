@@ -9,7 +9,8 @@
  *   - loja aberta o dia todo e turnos cobrindo as 24 horas (treina-se a qualquer hora);
  *   - cardápio da semente com ficha técnica em cada produto e estoque (em uso e guardado), com o queijo abaixo do
  *     mínimo (aparece na reposição);
- *   - caixas "Caixa 1" e "Caixa 2" e um fechamento com R$ 20,00 a menos, para o gerente conferir;
+ *   - caixas "Caixa 1" e "Caixa 2" e um fechamento com R$ 20,00 a menos, para o gerente conferir, num terminal só do
+ *     treino ("Caixa do treino", desativado: nenhum aluno abre nele);
  *   - pedidos em andamento, lançados e enviados pelas regras de verdade (baixa pela ficha, tickets da cozinha): alguns
  *     esperando na cozinha, alguns prontos para buscar e algumas mesas já entregues, com a conta para o caixa receber.
  * Os pedidos são lançados por atendente2 e atendente3: o login `atendente` começa sem nada, para o roteiro.
@@ -23,6 +24,7 @@ import {
   abrirPedido,
   abrirRetiradas,
   cadastrarEstacao,
+  ativarTerminal,
   criarTerminal,
   definirLinhas,
   enviarRodada,
@@ -43,7 +45,7 @@ import {
 import { gravarCpf } from "./funcionario-cpf";
 import { cpfFicticio } from "./matricula-comum";
 import { CARGOS_DA_ESTACAO } from "./permissoes";
-import { CODIGO_DO_TREINO, exigirBancoDoTreino, marcarBancoDeTreino, PESSOAS_DO_TREINO, SENHA_DO_TREINO, type AmbienteDoTreino } from "./treino";
+import { CODIGO_DO_TREINO, exigirBancoDoTreino, marcarBancoDeTreino, PESSOAS_DO_TREINO, SENHA_DO_TREINO, TERMINAL_DO_FECHAMENTO_DO_TREINO, type AmbienteDoTreino } from "./treino";
 
 export type ResumoDoTreino = { pessoas: number; produtosComFicha: number; pedidos: number };
 
@@ -204,17 +206,22 @@ async function cardapioComFichaEEstoque(db: Banco, gerente: Ator): Promise<numbe
 }
 
 /**
- * Os dois caixas e um fechamento para o gerente conferir: caixa3 abriu o Caixa 2 com R$ 100,00 e fechou contando
- * R$ 80,00 (R$ 20,00 a menos, com o envelope). Nenhum caixa fica aberto: cada pessoa abre o seu no roteiro.
+ * Os dois caixas dos alunos ("Caixa 1" e "Caixa 2") e um fechamento para o gerente conferir, num terminal só do treino
+ * ("Caixa do treino"): caixa3 abriu com R$ 100,00 e fechou contando R$ 80,00 (R$ 20,00 a menos, com o envelope). O
+ * terminal fica desativado depois: nenhum aluno abre nele, e o fechamento nunca fica cego pelo caixa seguinte do
+ * terminal (decisão 0069). Nenhum caixa fica aberto: cada pessoa abre o seu no roteiro.
  */
 async function caixasDoTreino(db: Banco, gerente: Ator): Promise<void> {
   const caixa = await atorDoTreino(db, "caixa3");
   // O "Caixa 1" nasce sozinho na primeira vez que a tela do caixa abre.
   await situacaoDoCaixa(db, caixa);
-  const segundo = (await sql<{ id: number }>`SELECT id FROM caixa_terminal WHERE nome = 'Caixa 2'`.execute(db)).rows[0]?.id ?? (await criarTerminal(db, gerente, { nome: "Caixa 2" })).id;
+  const terminal = async (nome: string) => (await sql<{ id: number }>`SELECT id FROM caixa_terminal WHERE nome = ${nome}`.execute(db)).rows[0]?.id ?? (await criarTerminal(db, gerente, { nome })).id;
+  await terminal("Caixa 2");
+  const doTreino = await terminal(TERMINAL_DO_FECHAMENTO_DO_TREINO);
   const chave = () => `treino-${randomBytes(6).toString("hex")}`;
-  await abrirCaixa(db, caixa, { terminalId: segundo, fundo: { "5000": 2 }, checklist: (await situacaoDoCaixa(db, caixa)).checklist, chave: chave() });
+  await abrirCaixa(db, caixa, { terminalId: doTreino, fundo: { "5000": 2 }, checklist: (await situacaoDoCaixa(db, caixa)).checklist, chave: chave() });
   await fecharCaixa(db, caixa, { contado: { "5000": 1, "2000": 1, "1000": 1 }, deixado: {}, envelope: `TR${Date.now().toString(36)}`.slice(-20).toUpperCase(), chave: chave() });
+  await ativarTerminal(db, gerente, { terminalId: doTreino, ativo: false });
 }
 
 type PedidoDoTreino = { onde: { mesa: string } | { retirada: string }; por: "atendente2" | "atendente3"; itens: [string, number][]; ate: "cozinha" | "pronto" | "entregue" };
