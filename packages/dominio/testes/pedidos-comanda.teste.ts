@@ -313,17 +313,25 @@ describe("ver a comanda, a lista e as mesas", () => {
   });
 
   it("lista: o atendente vê os que abriu ou em que lançou; o supervisor vê todos", async () => {
+    // Numa unidade só deste teste: a lista mostra os 300 abertos mais antigos da unidade, e a suíte inteira deixa mais de
+    // 300 pedidos de balcão abertos na unidade dividida (dependendo da ordem dos arquivos, os deste teste ficavam de fora;
+    // CI do PR 381, semente 1797968610044). Aberta o dia todo, com um turno de 24 h: roda a qualquer hora.
+    const u = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, ${nome("Loja lista")} FROM unidade WHERE id = ${gerente.unidadeId} RETURNING id`.execute(db)).rows[0]!.id;
+    await sql`INSERT INTO horario_unidade (unidade_id, dia, aberta, abre, ultimo_pedido, fecha)
+      SELECT ${u}, d, true, '00:00', '24:00', '24:00' FROM generate_series(1, 7) d
+      ON CONFLICT (unidade_id, dia) DO UPDATE SET aberta = true, abre = '00:00', ultimo_pedido = '24:00', fecha = '24:00'`.execute(db);
+    await sql`INSERT INTO turno (unidade_id, nome, inicio, fim) VALUES (${u}, 'Dia todo', '00:00', '24:00')`.execute(db);
+    const at: Ator = { ...atendente, unidadeId: u };
+    const sup: Ator = { ...supervisor, unidadeId: u };
     const a = await produto(1000);
-    const doSupervisor = await balcao(supervisor);
-    const doAtendente = await balcao(atendente);
-    const ajudou = await balcao(supervisor);
-    await lancarItem(db, atendente, { pedidoId: ajudou, produtoId: a.id, quantidade: 3 });
-    const meus = (await listarPedidosAbertos(db, atendente)).map((p) => p.id);
-    expect(meus).toContain(doAtendente);
-    expect(meus).toContain(ajudou);
-    expect(meus).not.toContain(doSupervisor);
-    const todos = await listarPedidosAbertos(db, supervisor);
-    expect(todos.map((p) => p.id)).toEqual(expect.arrayContaining([doSupervisor, doAtendente, ajudou]));
+    const doSupervisor = await balcao(sup);
+    const doAtendente = await balcao(at);
+    const ajudou = await balcao(sup);
+    await lancarItem(db, at, { pedidoId: ajudou, produtoId: a.id, quantidade: 3 });
+    const meus = (await listarPedidosAbertos(db, at)).map((p) => p.id);
+    expect(meus.sort((x, y) => x - y)).toEqual([doAtendente, ajudou].sort((x, y) => x - y));
+    const todos = await listarPedidosAbertos(db, sup);
+    expect(todos.map((p) => p.id).sort((x, y) => x - y)).toEqual([doSupervisor, doAtendente, ajudou].sort((x, y) => x - y));
     expect(todos.find((p) => p.id === ajudou)).toMatchObject({ enviados: 0, esperando: 3, enviadoCentavos: 0 });
     expect((await erroDe(listarPedidosAbertos(db, cozinheira))).codigo).toBe("sem_permissao");
   });
