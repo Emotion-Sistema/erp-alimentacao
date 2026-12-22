@@ -5,7 +5,9 @@
   revisão): **"ok"**, o ajuste feito fica. Rodada 5 (19/12/2026): regra da cadeia do terminal e desempenho. Rodada 6
   (19/12/2026): fundo ou troco zero não param a cadeia, e do 101º caixa em diante para trás fica cego (conservador).
   H13 (rodada 6): **"aceitar o limite"**: a cadeia para frente volta a parar no conferido à vista de todos (a regra da
-  rodada 5), e o caso raro N1 fica como limite conhecido (rodada 7, 19/12/2026). Branch
+  rodada 5), e o caso N1 fica como limite conhecido (rodada 7, 19/12/2026). Em 22/12/2026, depois de receber a descrição
+  correta do N1 (vale para qualquer caixa conferido sem envelope entre W e Y, também com vendas), o responsável escolheu
+  **"A"**: manter a regra e aceitar o limite. Branch
   `fix/sangria-cega` (migração 0085), PR 352 (refeito depois de duas rodadas de revisão). Responde à decisão 0039, item 16, e às pendências da parte 7 da decisão 0042 ("valor do
   envelope deduzível pelos totais" e "Sangria de R$ X" na auditoria e nas Autorizações).
 - Assunto da sessão: E18, fechamento do caixa (o que o gerente vê antes de recontar o envelope)
@@ -150,17 +152,24 @@ terminal que fecha sem envelope, enquanto um caixa estava aberto, quem não é s
 100 fechamentos de antes (cerca de um mês de turnos), nem o Resumo dos dias deles, e o gerente só conferia um desses
 fechamentos quando nenhum caixa estivesse aberto no terminal. O responsável escolheu **aceitar o limite** e voltar à regra
 da rodada 5 para frente (a conferência à vista de todos para a cadeia também para frente). Fica como **limite conhecido**,
-igual à H10, o caso raro **N1**:
+igual à H10, o caso **N1** (descrição corrigida na revisão da rodada 7; o responsável escolheu **"A"**, manter a regra e
+aceitar o limite, em 22/12/2026, depois de receber esta descrição):
 1. **A sequência de turnos necessária, no mesmo terminal:** W fecha com envelope (por exemplo, troco R$ 30,00 e R$ 70,00
-   no cofre) e o envelope de W é recontado; X abre com os R$ 30,00, **não vende nada em dinheiro** e passa os R$ 30,00
-   adiante sem envelope (passagem de caixa), e é **conferido à vista de todos** ao fechar (dentro da tolerância, nada
-   cego); Y abre com os R$ 30,00 e depois fecha com um envelope que **espera a recontagem**.
+   no cofre) e o envelope de W é recontado; X abre com os R$ 30,00, fecha **sem envelope** e é **conferido à vista de
+   todos** ao fechar (nada cego naquela hora); Y abre com o troco de X e depois fecha com um envelope que **espera a
+   recontagem**. Vale para **qualquer** caixa X assim, não só para a passagem sem vendas: X pode ter vendido em
+   dinheiro. A palavra "raro" saiu: o que limita o dano é que o troco de W **já tinha aparecido** antes (W esteve à vista,
+   com nada cego, entre o fechamento de X e a abertura de Y), então esconder W depois não tirava o número de quem já o
+   tinha visto.
 2. **O que o gerente vê:** com Y aberto (e depois, com o envelope de Y no cofre), W continua à vista: o relatório e a
    auditoria mostram o troco de W (R$ 30,00). X (o anterior imediato de Y) e Y ficam escondidos: o gerente não vê o fundo
    de Y, nem o recebido em dinheiro, nem o troco, e a conta do envelope de Y não fecha por nenhuma tela.
-3. **O que ainda falta para ele chegar ao envelope:** saber que X não vendeu em dinheiro e **somar à mão** as vendas em
-   dinheiro de Y, nota por nota ou pedido por pedido (H10; nenhuma tela mostra a soma). Com isso, troco de W + vendas em
-   dinheiro de Y − troco de Y = envelope de Y. Fica rastro de quem abriu cada nota e cada pedido.
+3. **O que ainda falta para ele chegar ao envelope:** **somar à mão** as vendas em dinheiro de X e de Y, nota por nota ou
+   pedido por pedido (H10; nenhuma tela mostra a soma). Troco de W + vendas em dinheiro de X ≈ fundo de Y: o único erro
+   desta parte é a **diferença de X** (a sobra ou falta dele, que fica escondida; com um suprimento ou estorno em dinheiro
+   em X, também esses); sem vendas em X, ela é exata. Daí, fundo de Y + vendas em dinheiro de Y − troco de Y ≈ envelope
+   de Y, com o troco de Y (escondido; o de costume) e a diferença de Y, como em qualquer caixa (H10). Fica rastro de quem
+   abriu cada nota e cada pedido.
 
 Ver o troco de W não impede o gerente de recontar Y (o sistema não sabe se ele somou as vendas). O teste da sonda N1
 (`sangria-cega.teste.ts`, nas duas ordens) afirma esse limite: o troco de W fica à vista nesse cenário.
@@ -337,12 +346,19 @@ A regra é **por loja**, como no banco e no relatório: quem é sócio em outra 
   meio com vendas em dinheiro e sem envelope também prolonga a cadeia (conta conservadora: as vendas dá para somar à mão,
   H10); um caixa do meio com envelope a interrompe (os números dele ficam escondidos enquanto ele está cego, e o troco dele
   não é o do anterior). O conferido à vista de todos também a interrompe, nos dois sentidos: para trás, nenhum envelope
-  esperava atrás dele, e os de trás não mudam mais; para frente, é o limite aceito da H13 (caso N1, acima). Quem anotou o troco de um caixa no intervalo entre o fechamento
+  esperava atrás dele, e os de trás não mudam mais; para frente, é o limite aceito da H13 (caso N1, acima).
+  Do mesmo jeito, quando o caixa do meio (M, entre W e Y) fechou **com envelope** e o envelope já foi recontado, W fica à
+  vista (a cadeia de W para em M): o troco de W + as vendas em dinheiro de M somadas à mão − o valor recontado do envelope
+  de M dão aproximadamente o fundo de Y (o erro é a diferença de M), e com as vendas de Y, o envelope de Y. O valor
+  recontado fica escondido enquanto M está cego, mas quem recontou sabe o que contou. É a mesma conta da H10 e do N1:
+  fica como limite.
+  Quem anotou o troco de um caixa no intervalo entre o fechamento
   dele e a abertura do seguinte (às vezes poucos segundos, quando nada estava cego) sabe o fundo do seguinte: isso fica
   como limite, porque o sistema mostrou o número quando ainda não havia envelope nenhum a proteger.
-- **Caso N1 (H13, aceito em 19/12/2026):** uma passagem sem vendas, conferida à vista de todos, entre W (à vista) e Y
-  (aberto, ou com envelope esperando): o troco de W dá o fundo de Y, e com as vendas em dinheiro de Y somadas à mão, o
-  envelope de Y. Detalhes na H13, acima.
+- **Caso N1 (H13, aceito em 19/12/2026; "A" em 22/12/2026, com a descrição correta):** qualquer caixa X sem envelope,
+  conferido à vista de todos, entre W (à vista) e Y (aberto, ou com envelope esperando), também com vendas em dinheiro: o
+  troco de W mais as vendas em dinheiro de X somadas à mão dá o fundo de Y (o único erro é a diferença de X), e com as
+  vendas de Y, o envelope de Y (H10). O troco de W já tinha aparecido antes. Detalhes na H13, acima.
 - **Cadeia para frente com mais de 100 passos:** um caixa com mais de 100 caixas sem envelope e sem conferência depois
   dele no terminal volta a aparecer, mesmo com um caixa aberto ou um envelope esperando lá na frente. O troco dele só dá o fundo do caixa de
   lá somado às vendas em dinheiro dos 100 do meio (H10), ou exato se forem todos passagens sem vendas. A regra conservadora

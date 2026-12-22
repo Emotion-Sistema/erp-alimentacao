@@ -110,10 +110,11 @@ END $$;
 -- Para TRÁS: conferido assim, nenhum envelope esperava atrás dele, e os de trás não mudam mais (só caixa aberto faz
 -- envelope, e recontagem não se desfaz): esconder os caixas de antes dele não protege nada.
 -- Para FRENTE: conferido assim, ele esteve à vista (nada cego) em algum momento, e o troco dele já apareceu. Limite aceito
--- pelo responsável (H13, 19/12/2026, "aceitar o limite"; sonda N1): numa passagem de caixa sem vendas, conferida, entre W
--- (à vista) e Y (aberto, ou com envelope esperando), o troco de W dá o fundo de Y, e com as vendas em dinheiro de Y
--- somadas à mão (H10), o envelope dele. A regra que fechava isso (rodada 6) deixava cegos, com um caixa
--- aberto, até 100 fechamentos de antes num terminal sem envelope.
+-- pelo responsável (H13, 19/12/2026, "aceitar o limite"; "A" em 22/12/2026, com a descrição correta; sonda N1): com
+-- qualquer caixa X sem envelope e conferido entre W (à vista) e Y (aberto, ou com envelope esperando), também com vendas
+-- em dinheiro em X, o troco de W mais as vendas em dinheiro de X somadas à mão (H10) dá o fundo de Y (o único erro é a
+-- diferença de X), e com as vendas de Y, o envelope de Y. O troco de W já tinha aparecido antes de Y abrir. A regra que fechava isso (rodada 6)
+-- deixava cegos, com um caixa aberto, até 100 fechamentos de antes num terminal sem envelope.
 CREATE FUNCTION caixa_passa_adiante_sem_conferencia(p_sessao integer) RETURNS boolean
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
