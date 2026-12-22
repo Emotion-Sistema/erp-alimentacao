@@ -11,7 +11,7 @@ import { cpfFormatado, cpfMascarado, formatarMatricula } from "./matricula-comum
 import { cargosVigentes, exigir, type Ator } from "./sessao";
 import { LOGINS_TECNICOS } from "./usuarios-tecnicos";
 import { chaveDoDesconto, chavesDoDesconto, travarChaveDoDesconto, type ChaveDoDesconto } from "./funcionario-desconto";
-import { avisarSociosInvestidores, conferirQuarentenaDeQuemAge, conferirSocioInvestidor, foiSocioInvestidor, registrarSeRecusa, travarMudancaDeCargo } from "./socio-investidor";
+import { avisarSociosInvestidores, conferirQuarentenaDeQuemAge, conferirQuemDaProgramador, conferirSocioInvestidor, foiSocioInvestidor, registrarSeRecusa, travarMudancaDeCargo } from "./socio-investidor";
 
 /** Unidade do cargo ATIVO de quem age: só mexe em gente dessa unidade. */
 function unidadesDe(quem: Ator): Set<number> {
@@ -245,6 +245,8 @@ export async function criarUsuario(db: Banco, ator: Ator | null, dados: unknown)
       await travarMudancaDeCargo(trx, quem, d.readmitir ? "readmitir" : "criar", undefined);
       const dono = await donoDoCpf(trx, resumoDoCpf(cpf));
       if (dono) return readmitir(trx, quem, dono.usuarioId, { ...d, unidadeId, senhaHash });
+      // H7 (revisão do PR 366): quem está em quarentena não cria ninguém com o cargo de Programador.
+      if (d.cargo === "programador") await conferirQuemDaProgramador(trx, quem, "criar", undefined);
       const u = await trx
         .insertInto("usuario")
         .values({ nome: d.nome, login: d.login, senha_hash: senhaHash })
@@ -262,8 +264,9 @@ export async function criarUsuario(db: Banco, ator: Ator | null, dados: unknown)
         detalhes: { operacao: "criar", login: d.login, cargo: d.cargo, matricula: u.matricula, cpf: "informado" },
         ip: quem.ip,
       });
-      // H5 (decisão 0011): nasceu um sócio investidor; todos os sócios investidores sabem na hora.
-      if (d.cargo === "dono") await avisarSociosInvestidores(trx, quem, { operacao: "criar", alvoId: u.id, cargo: d.cargo });
+      // H5 (decisão 0011): nasceu um sócio investidor (ou, desde a revisão do PR 366, um Programador, que mexe no sócio
+      // investidor); todos os sócios investidores sabem na hora.
+      if (d.cargo === "dono" || d.cargo === "programador") await avisarSociosInvestidores(trx, quem, { operacao: "criar", alvoId: u.id, cargo: d.cargo });
       return {
         ...u,
         cargos: [d.cargo],
@@ -324,6 +327,7 @@ async function readmitir(
   const foi = await foiSocioInvestidor(trx, usuarioId);
   if (foi && !podeAtribuir(quem.cargoAtivo, ["dono"])) throw new CpfDeQuemNaoAlcanca(d.readmitir ? "readmitir" : "criar");
   await conferirSocioInvestidor(trx, quem, d.readmitir ? "readmitir" : "criar", usuarioId, foi, false, d.cargo);
+  if (d.cargo === "programador") await conferirQuemDaProgramador(trx, quem, d.readmitir ? "readmitir" : "criar", usuarioId);
   const desligadoEm = alvo.desligado_em ? dataDoDesligamento.format(alvo.desligado_em) : null;
   if (!d.readmitir) {
     // Hipótese H11 (decisão 0063): antes de confirmar, a gestão vê como a chave "Desconto de funcionário" fica na volta
@@ -382,7 +386,7 @@ async function readmitir(
     ip: quem.ip,
   });
   // H5 (decisão 0011): voltou quem foi sócio investidor, ou alguém voltou como sócio investidor.
-  if (foi || d.cargo === "dono") await avisarSociosInvestidores(trx, quem, { operacao: "readmitir", alvoId: usuarioId, cargo: d.cargo });
+  if (foi || d.cargo === "dono" || d.cargo === "programador") await avisarSociosInvestidores(trx, quem, { operacao: "readmitir", alvoId: usuarioId, cargo: d.cargo });
   const cifrado = (await cpfsVigentes(trx, [usuarioId])).get(usuarioId);
   // A chave do desconto (decisão 0062; H11 da 0063, respondida em 17/12/2026): dar o cargo não mexe nela. Quem já tinha
   // chave volta com ela como estava (a gerência muda, se quiser); quem não tinha (desligado antes da 0080) ganha o padrão
@@ -458,9 +462,10 @@ export async function darCargo(db: Banco, ator: Ator | null, usuarioId: number, 
       // programador (fora da H2 desde 19/12/2026: "Programador mexe em tudo!"). Sempre com o aviso aos sócios investidores.
       const ehSocio = atuais.includes("dono");
       await conferirSocioInvestidor(trx, quem, "dar_cargo", usuarioId, ehSocio, false, cargo);
+      if (cargo === "programador") await conferirQuemDaProgramador(trx, quem, "dar_cargo", usuarioId);
       await trx.insertInto("usuario_perfil").values({ usuario_id: usuarioId, perfil_codigo: cargo, unidade_id: unidadeId, criado_por: quem.usuarioId }).execute();
       await auditar(trx, { usuarioId: quem.usuarioId, acao: "usuarios.gerenciar", resultado: "permitido", alvoTipo: "usuario", alvoId: usuarioId, detalhes: { operacao: "dar_cargo", cargo }, ip: quem.ip });
-      if (ehSocio || cargo === "dono") await avisarSociosInvestidores(trx, quem, { operacao: "dar_cargo", alvoId: usuarioId, cargo });
+      if (ehSocio || cargo === "dono" || cargo === "programador") await avisarSociosInvestidores(trx, quem, { operacao: "dar_cargo", alvoId: usuarioId, cargo });
     });
   } catch (e) {
     await registrarSeRecusa(db, quem, e);

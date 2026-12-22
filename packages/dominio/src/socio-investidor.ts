@@ -68,13 +68,19 @@ export function horasDaQuarentenaDoSocio(env: { ERP_QUARENTENA_SOCIO_HORAS?: str
  */
 const foraDaQuarentena = (horas: number) => sql<boolean>`(p.criado_por IS NULL OR p.criado_em <= now() - make_interval(hours => ${horas}::int))`;
 
-/** Quem age é sócio investidor fora da quarentena (algum cargo de sócio investidor vigente dele já passou dela). */
-async function socioForaDaQuarentena(trx: Banco, usuarioId: number, horas: number): Promise<boolean> {
+/**
+ * Quem age já passou da quarentena no cargo `cargo` (algum cargo vigente dele com esse código já passou dela). Vale para o
+ * sócio investidor (H5) e, desde a revisão do PR 366, para o programador (H7 da decisão 0011): o mesmo `criado_em`, a
+ * mesma isenção do cargo sem autor (o programador da semente e o que nasceu fora do sistema) e as mesmas horas.
+ */
+async function cargoForaDaQuarentena(trx: Banco, usuarioId: number, cargo: "dono" | "programador", horas: number): Promise<boolean> {
   const r = await sql<{ ok: boolean }>`
-    SELECT EXISTS (SELECT 1 FROM usuario_perfil p WHERE p.usuario_id = ${usuarioId} AND p.perfil_codigo = 'dono'
+    SELECT EXISTS (SELECT 1 FROM usuario_perfil p WHERE p.usuario_id = ${usuarioId} AND p.perfil_codigo = ${cargo}
       AND p.removido_em IS NULL AND ${foraDaQuarentena(horas)}) AS ok`.execute(trx);
   return r.rows[0]!.ok;
 }
+/** Quem age é sócio investidor fora da quarentena (algum cargo de sócio investidor vigente dele já passou dela). */
+const socioForaDaQuarentena = (trx: Banco, usuarioId: number, horas: number) => cargoForaDaQuarentena(trx, usuarioId, "dono", horas);
 
 /** Tipo do aviso dos sócios investidores (catálogo em `central-de-alertas-comum.ts`). */
 export const TIPO_DO_AVISO_DO_SOCIO = "usuarios.socio_investidor";
@@ -363,6 +369,30 @@ export async function conferirQuarentenaDeQuemAge(trx: Banco, quem: Ator, operac
     );
 }
 
+const mensagemDaQuarentenaDoProgramador = (horas: number) =>
+  `Você recebeu o cargo de Programador há menos de ${horas} horas. Até completar ${horas} horas, você não desliga, não dá nem tira cargo, não readmite, não zera o segundo fator, não troca o código nem define senha nova de quem é sócio investidor.`;
+
+/**
+ * Quem pode DAR o cargo de Programador agora (revisão do PR 366; H7 da decisão 0011): o sócio investidor em quarentena
+ * (recebeu o cargo há menos de 24 h) não cria, não dá e não readmite ninguém com o cargo de Programador. Sem isso, a conta
+ * de sócio investidor em quarentena criava um Programador, que (fora da H2) mexia no sócio investidor de verdade na hora.
+ * O programador novo pode dar o cargo (quem ele cria também nasce em quarentena, e todos os sócios são avisados); o que ele
+ * não faz, até passar a quarentena, é mexer em quem é sócio investidor (`conferirSocioInvestidor`). A recusa vai à
+ * auditoria e, quando há pessoa mexida, ao sino dos sócios.
+ */
+export async function conferirQuemDaProgramador(trx: Banco, quem: Ator, operacao: string, alvoId: number | undefined): Promise<void> {
+  if (quem.cargoAtivo !== "dono") return;
+  const horas = horasDaQuarentenaDoSocio();
+  if (await socioForaDaQuarentena(trx, quem.usuarioId, horas)) return;
+  throw new RecusaNaTransacao(
+    operacao,
+    alvoId,
+    "socio_investidor_em_quarentena",
+    `Você recebeu o cargo de sócio investidor há menos de ${horas} horas. Até completar ${horas} horas, você não dá o cargo de Programador a ninguém.`,
+    { cargo: "programador" },
+  );
+}
+
 /**
  * As travas do sócio investidor (decisão 0011, seção 2, hipóteses H1, H2 e H5), conferidas DENTRO da transação, já com a
  * trava das mudanças de cargo e a pessoa travada. Só valem quando a mudança mexe em quem é (ou, na volta, foi) sócio
@@ -370,7 +400,8 @@ export async function conferirQuarentenaDeQuemAge(trx: Banco, quem: Ator, operac
  * - H5, a quarentena: o sócio investidor que recebeu o cargo há menos de `horasDaQuarentenaDoSocio()` horas (24 h) ainda
  *   não é "outro sócio investidor": não mexe em outro sócio investidor e não conta para H1. Assim uma conta de sócio
  *   investidor criada agora (por exemplo, pelo programador) espera 24 h antes de mexer no sócio investidor de verdade, que
- *   já foi avisado no sino quando ela nasceu. A quarentena não vale para o programador (responsável, 19/12/2026).
+ *   já foi avisado no sino quando ela nasceu. Desde a revisão do PR 366 (H7), o programador NOVO também espera as mesmas
+ *   horas para mexer em quem é sócio investidor (motivo `programador_em_quarentena`); passadas elas, ele age sem esperar.
  * - H1, o último: ninguém desliga nem tira o cargo de sócio investidor do ÚLTIMO sócio investidor ativo e fora da
  *   quarentena da empresa (de qualquer unidade), nem o programador. A empresa nunca fica sem quem dá todos os cargos.
  * - H2, quem mexe nele: só outro sócio investidor (agindo como sócio investidor, fora da quarentena) ou o PROGRAMADOR
@@ -388,6 +419,10 @@ export async function conferirSocioInvestidor(trx: Banco, quem: Ator, operacao: 
   const aviso = { cargo };
   if (quem.cargoAtivo === "dono" && !(await socioForaDaQuarentena(trx, quem.usuarioId, horas)))
     throw new RecusaNaTransacao(operacao, alvoId, "socio_investidor_em_quarentena", mensagemDaQuarentena(horas), aviso);
+  // H7 (revisão do PR 366): o programador novo também espera a quarentena para mexer em quem é sócio investidor. O
+  // programador que já passou dela (e o que nasceu sem autor) segue fora da H2.
+  if (quem.cargoAtivo === "programador" && !(await cargoForaDaQuarentena(trx, quem.usuarioId, "programador", horas)))
+    throw new RecusaNaTransacao(operacao, alvoId, "programador_em_quarentena", mensagemDaQuarentenaDoProgramador(horas), aviso);
   if (tiraSocio) {
     const outros = await sql<{ n: number }>`
       SELECT count(DISTINCT u.id)::int AS n FROM usuario u JOIN usuario_perfil p ON p.usuario_id = u.id

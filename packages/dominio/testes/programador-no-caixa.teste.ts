@@ -6,7 +6,8 @@
  * - RC-01: receber não gera baixa de estoque nem ticket novo (a baixa foi uma vez só, no envio);
  * - fechamento às cegas (decisão 0039): o fechamento dele não devolve o esperado; ele não confere o próprio fechamento nem
  *   faz a contagem surpresa do próprio caixa (como qualquer operador); outra pessoa da gerência confere;
- * - a cozinha: ele entra no tablet com o código (CARGOS_DA_ESTACAO) e conta na capacidade (migração 0089).
+ * - a cozinha: ele entra no tablet com o código (CARGOS_DA_ESTACAO); não conta na capacidade da estimativa (revisão do
+ *   PR 366: ele entra para testar ou dar suporte).
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";

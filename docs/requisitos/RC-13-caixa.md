@@ -32,7 +32,7 @@ não tem acesso ao financeiro: vê só a movimentação do próprio dia.
   Regras completas (centavo exato, divisão de item entre clientes, aceite pelo celular, parte paga
   não muda): `RC-20-comanda-compartilhada-pela-mesa.md`, seção 5b (responsável, 19/11/2026).
 - Taxa de serviço opcional, mostrada separada (pendência 45).
-- **Só o caixa (ou o Programador) marca Pago.** (ou o Programador: decisão do responsável de 19/12/2026, "Programador pode fazer tudo!!!"; decisão 0011) Quem abre um caixa é o operador
+- **Só o caixa (ou o Programador) marca Pago.** O Programador entrou por decisão do responsável de 19/12/2026 ("Programador pode fazer tudo!!!"; decisão 0011). Quem abre um caixa é o operador
   dele: fecha às cegas e não confere o próprio fechamento, como qualquer operador.
 - **Maquininha avulsa (situação atual, um caixa):** a baixa é manual. O operador passa o
   cartão na maquininha, e no sistema escolhe a forma (débito, crédito, vale), a bandeira,

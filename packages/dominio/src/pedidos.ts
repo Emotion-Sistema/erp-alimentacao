@@ -446,9 +446,11 @@ async function jaEnviada(db: Banco, quem: Ator & { unidadeId: number }, d: z.inf
 
 /**
  * Quem libera venda sem saldo e aprova as autorizações do caixa (decisão do responsável, 03/12/2026):
- * supervisor ou gerência (sócio gerente e gerente, decisão 0041).
+ * supervisor ou gerência (sócio gerente e gerente, decisão 0041). O programador entrou na revisão do PR 366 ("Programador
+ * pode fazer tudo!!!", decisão 0011); a separação de funções continua por PESSOA: quem opera o caixa nunca autoriza a si
+ * mesmo, e quem tem segundo fator (o programador tem) só libera na própria sessão.
  */
-export const CARGOS_QUE_LIBERAM = ["supervisor", "gerente_geral", "gerente"] as const;
+export const CARGOS_QUE_LIBERAM = ["supervisor", "gerente_geral", "gerente", "programador"] as const;
 
 /**
  * Quem libera a venda sem saldo digita login e senha (mesmo controle de tentativas do login) e tem de

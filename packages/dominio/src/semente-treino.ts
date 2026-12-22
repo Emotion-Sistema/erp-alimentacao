@@ -81,7 +81,7 @@ async function pessoasDoTreino(db: Banco, unidadeId: number): Promise<void> {
     const daCozinha = (CARGOS_DA_ESTACAO as readonly string[]).includes(p.cargo);
     const existe = (await sql<{ id: number }>`SELECT id FROM usuario WHERE login = ${p.login}`.execute(db)).rows[0];
     let id = existe?.id;
-    if (existe) await sql`UPDATE usuario SET nome = ${p.nome}, senha_hash = ${senha}, codigo_hash = ${daCozinha ? codigo : null} WHERE id = ${existe.id}`.execute(db);
+    if (existe) await sql`UPDATE usuario SET nome = ${p.nome}, senha_hash = ${senha}, senha_provisoria = false, codigo_hash = ${daCozinha ? codigo : null} WHERE id = ${existe.id}`.execute(db);
     else {
       id = (
         await sql<{ id: number }>`INSERT INTO usuario (nome, login, senha_hash, codigo_hash) VALUES (${p.nome}, ${p.login}, ${senha}, ${daCozinha ? codigo : null}) RETURNING id`.execute(db)

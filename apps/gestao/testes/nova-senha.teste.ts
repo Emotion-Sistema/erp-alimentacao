@@ -325,4 +325,85 @@ describe("Definir nova senha (decisão 0011, 19/12/2026)", () => {
     expect(await linha(c.id)).toEqual(antes);
     expect(await auditoriaDesde(desde, "usuarios.nova_senha")).toEqual([{ quem: p.id, alvo: String(c.id), resultado: "recusado", operacao: "definir_senha", motivo: "quem_age_saiu" }]);
   });
+
+  it("revisão do PR 366: login no mesmo instante de \"Definir nova senha\": a sessão não nasce (401, recusa na auditoria)", async () => {
+    const c = await pessoaCom("caixa");
+    const desde = await ultimoId("auditoria");
+    const [def, login] = await comAPessoaTravada(c.id, [() => novaSenha(prog.cookie, c.id), () => entrar(c.login, SENHA_DO_CADASTRO)]);
+    expect(def!.status).toBe(200);
+    expect(login!.status).toBe(401);
+    expect(login!.headers.get("set-cookie")).toBeNull();
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM sessao WHERE usuario_id = ${c.id} AND revogada_em IS NULL`.execute(db)).rows[0]!.n).toBe(0);
+    expect((await auditoriaDesde(desde, "sessao.entrar")).map((a) => [a.quem, a.resultado, a.motivo])).toEqual([[c.id, "recusado", "senha_mudou"]]);
+  });
+
+  it("revisão do PR 366: a sessão só nasce com a pessoa travada, e confere de novo a senha depois da trava (a senha mudou enquanto esperava: 401)", async () => {
+    const c = await pessoaCom("caixa");
+    // FOR KEY SHARE: a conferência da senha (que só muda a contagem de erros) passa; a abertura da sessão (FOR UPDATE)
+    // espera. Enquanto ela espera, a senha muda (como "Definir nova senha"); solta, e a sessão não pode nascer.
+    const [login] = await comAPessoaTravada(
+      c.id,
+      [() => entrar(c.login, SENHA_DO_CADASTRO)],
+      (conexao) => sql`UPDATE usuario SET senha_hash = ${"hash-de-uma-provisoria"}, senha_provisoria = true WHERE id = ${c.id}`.execute(conexao).then(() => undefined),
+      "FOR KEY SHARE",
+    );
+    expect(login!.status).toBe(401);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM sessao WHERE usuario_id = ${c.id}`.execute(db)).rows[0]!.n).toBe(0);
+  });
+
+  it("revisão do PR 366: a sessão de quem está com a senha provisória não vale (nem a que já estava aberta)", async () => {
+    const c = await pessoaCom("caixa");
+    const ec = await entrarComo(c.login, SENHA_DO_CADASTRO);
+    expect(await sessaoVale(ec.cookie)).toBe(true);
+    await db.updateTable("usuario").set({ senha_provisoria: true }).where("id", "=", c.id).execute();
+    expect(await sessaoVale(ec.cookie)).toBe(false);
+  });
+
+  it("revisão do PR 366: a provisória que muda no meio da troca: 401 e a recusa na auditoria com o motivo", async () => {
+    const c = await pessoaCom("caixa");
+    const { senhaProvisoria } = (await (await novaSenha(prog.cookie, c.id)).json()) as { senhaProvisoria: string };
+    const desde = await ultimoId("auditoria");
+    const [login] = await comAPessoaTravada(
+      c.id,
+      [() => entrar(c.login, senhaProvisoria, { novaSenha: "senha-nova-que-nao-entra" })],
+      (conexao) => sql`UPDATE usuario SET senha_hash = ${"hash-de-outra-provisoria"} WHERE id = ${c.id}`.execute(conexao).then(() => undefined),
+    );
+    expect(login!.status).toBe(401);
+    expect((await linha(c.id)).senha_provisoria).toBe(true);
+    expect(await auditoriaDesde(desde, "sessao.trocar_senha")).toEqual([{ quem: c.id, alvo: null, resultado: "recusado", via: "usuario", motivo: "provisoria_mudou" }]);
+  });
 });
+
+/**
+ * A linha da pessoa fica travada por uma conexão do teste (como um pedido que chegou antes); os pedidos chegam um depois do
+ * outro e ficam esperando por ela; `noMeio` roda com a trava ainda presa (na mesma conexão); solta, e os pedidos seguem
+ * na ordem de chegada.
+ */
+async function comAPessoaTravada(
+  id: number,
+  pedidos: (() => Promise<Response>)[],
+  noMeio?: (conexao: Banco) => Promise<void>,
+  modo: "FOR UPDATE" | "FOR KEY SHARE" = "FOR UPDATE",
+): Promise<(Response | undefined)[]> {
+  return db.connection().execute(async (conexao) => {
+    await sql`BEGIN`.execute(conexao);
+    const feitos: Promise<Response>[] = [];
+    try {
+      await sql`SELECT id FROM usuario WHERE id = ${id} ${sql.raw(modo)}`.execute(conexao);
+      for (const [i, pedido] of pedidos.entries()) {
+        feitos.push(pedido());
+        for (let k = 0; ; k++) {
+          const n = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted`.execute(db)).rows[0]!.n;
+          if (n >= i + 1) break;
+          if (k > 400) throw new Error(`o pedido ${i + 1} devia estar esperando a pessoa travada`);
+          await new Promise((ok) => setTimeout(ok, 25));
+        }
+      }
+      if (noMeio) await noMeio(conexao);
+    } finally {
+      await sql`COMMIT`.execute(conexao);
+    }
+    return Promise.all(feitos);
+  });
+}
+
