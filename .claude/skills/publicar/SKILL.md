@@ -23,11 +23,8 @@ termine com: `👉 Para publicar, envie: Publique tudo`.
    /opt/erp/segredos/erp.env` (ele precisa declarar `ERP_AMBIENTE=producao`; com isso o código recusa o simulador
    sempre). Se qualquer um falhar, não publique. **Na E23:** criar `infra/producao/` com `ERP_AMBIENTE=producao` nos
    serviços (sem essa pasta, a exigência não tem arquivo a conferir no repositório).
-   **Clube E-MOTION (decisão 0072; revisão do PR 365): não publicar a migração 0090 / parte 1 do Clube sem a parte 2 (só sócios e programador mudam o Clube).** Até a parte 2, cinco cargos têm
-   `clube.gerenciar` (sócio investidor, administrador, sócio gerente, gerente e programador), e com a parte 1 o percentual
-   do Clube já mexe em dinheiro (desconto no pedido online). Se a `main` tiver a 0090 e não tiver a parte 2 (migração 0091,
-   `clube.gerenciar` só de `dono`, `gerente_geral` e `programador`), não publique. Por isso o PR 365 (parte 1) só é
-   juntado junto com a parte 2 (`feat/s12-clube-p2`).
+   **Clube E-MOTION (decisão 0072):** a antiga trava (não publicar a parte 1 sem a parte 2) já está cumprida: as duas
+   entraram juntas na `main` no PR 365 (migrações 0090 e 0091). Só confira que a 0091 está na `main` junto da 0090.
    **Loja online (decisão 0057):** o serviço da loja no ar tem `CONFIAR_PROXY: "1"` (atrás do Caddy). Sem ele, a loja não
    sabe o IP de quem pede, o teto de pedidos por IP some e, em produção, o "Pagar" fica indisponível (o log diz "sem o IP de
    quem pede"). Confira no compose da produção e, depois de publicar, que um "Pagar" de teste não é recusado por isso.
