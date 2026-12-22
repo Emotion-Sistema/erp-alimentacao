@@ -16,7 +16,7 @@ import { ErroDeRegra } from "./erros";
 import { CARGOS_COM_CODIGO, CARGOS_DA_CAFETERIA, CARGOS_DA_ESTACAO, pode, podeAtribuir, type Acao, type Cargo } from "./permissoes";
 import { conferirSenha, hashParaTempoConstante, hashSenha } from "./senha";
 import { cargosVigentes, exigir, hashToken, novoToken, type Ator } from "./sessao";
-import { avisarSociosInvestidores, conferirSocioInvestidor, registrarSeRecusa, travarMudancaDeCargo } from "./socio-investidor";
+import { avisaAoMexerNoAcesso, avisarSociosInvestidores, conferirQuarentenaSobreProtegido, conferirSocioInvestidor, registrarSeRecusa, travarMudancaDeCargo } from "./socio-investidor";
 
 export const CODIGO_MAX_ERROS = 3;
 /** A cozinha pode estender o turno no próprio tablet: 30 minutos por vez, no máximo 4 vezes. */
@@ -94,8 +94,8 @@ export async function definirCodigo(db: Banco, ator: Ator | null, usuarioId: num
   }
   // O código de OUTRA pessoa: quem define passa a saber o código dela e o antigo deixa de valer (ela não entra no tablet
   // até receber o novo; quem definiu entra no tablet como ela). De quem é sócio investidor, segue a H2 da decisão 0011
-  // (3ª rodada da revisão do PR 357): só outro sócio investidor, fora da quarentena; dentro da trava única (H4, com H3),
-  // com a pessoa travada e os cargos relidos, e o aviso urgente aos sócios investidores.
+  // (3ª rodada da revisão do PR 357): só outro sócio investidor, fora da quarentena, ou o programador (19/12/2026); dentro
+  // da trava única (H4, com H3), com a pessoa travada e os cargos relidos, e o aviso urgente aos sócios investidores.
   try {
     await db.transaction().execute(async (trx) => {
       await travarMudancaDeCargo(trx, quem, "definir_codigo", usuarioId);
@@ -104,12 +104,15 @@ export async function definirCodigo(db: Banco, ator: Ator | null, usuarioId: num
       if (!podeAtribuir(quem.cargoAtivo, agora) || !agora.some(temCodigo))
         throw new ErroDeRegra("conflito", "Os cargos dessa pessoa mudaram agora há pouco. Atualize a tela e tente de novo.");
       const ehSocio = agora.includes("dono");
+      await conferirQuarentenaSobreProtegido(trx, quem, "definir_codigo", usuarioId, agora);
       await conferirSocioInvestidor(trx, quem, "definir_codigo", usuarioId, ehSocio, false);
       const r = await trx.updateTable("usuario").set({ codigo_hash: h, codigo_erros: 0, codigo_bloqueado_em: null }).where("id", "=", usuarioId).where("ativo", "=", true).executeTakeFirst();
       if (r.numUpdatedRows === 0n) throw new ErroDeRegra("nao_encontrado", "Usuário não encontrado.");
       // O código nunca vai para a auditoria nem para o aviso.
       await auditar(trx, { usuarioId: quem.usuarioId, acao: "codigo.definir", resultado: "permitido", alvoTipo: "usuario", alvoId: usuarioId, ip: quem.ip });
-      if (ehSocio) await avisarSociosInvestidores(trx, quem, { operacao: "definir_codigo", alvoId: usuarioId });
+      // Revisão do PR 366 (rodada 3): trocar o código de um sócio (investidor ou gerente) ou de um Programador avisa todos
+      // os sócios investidores e a pessoa (antes, só o do sócio investidor), como zerar o segundo fator e a senha nova.
+      if (avisaAoMexerNoAcesso(agora)) await avisarSociosInvestidores(trx, quem, { operacao: "definir_codigo", alvoId: usuarioId });
     });
   } catch (e) {
     await registrarSeRecusa(db, quem, e, "codigo.definir");

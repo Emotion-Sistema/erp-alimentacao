@@ -36,7 +36,7 @@ Desenho e motivos: `docs/decisoes/0014-homologacao-na-vps.md`.
 | `erp atualizar --de-novo` | Tentar de novo uma versão que tinha falhado |
 | `erp ssh-senha ligar` | Voltar a aceitar a senha do root no SSH (o padrão é só chave; mostra no fim como ficou) |
 | `erp ssh-senha desligar` | SSH de novo só com chave |
-| `erp zerar-segundo-fator <login>` | Zerar o segundo fator (o aplicativo autenticador) de alguém que perdeu o celular e não tem outro sócio investidor para zerar pela tela (H6 da decisão 0011). Ex.: `erp zerar-segundo-fator maria.silva`. As sessões abertas da pessoa caem, fica na auditoria e todos os sócios investidores recebem um aviso urgente no sino. No próximo acesso, ela configura o autenticador de novo. Só o nome de usuário (não a matrícula) |
+| `erp zerar-segundo-fator <login>` | Zerar o segundo fator (o aplicativo autenticador) de alguém que perdeu o celular e não tem outro sócio investidor nem o programador para zerar pela tela (H6 da decisão 0011; o programador zera pela tela desde 19/12/2026). Ex.: `erp zerar-segundo-fator maria.silva`. As sessões abertas da pessoa caem, fica na auditoria e todos os sócios investidores recebem um aviso urgente no sino. No próximo acesso, ela configura o autenticador de novo. Só o nome de usuário (não a matrícula) |
 | `erp treino ligar \| zerar \| atualizar \| desligar \| situacao` | Ambiente de treino ao lado da homologação, com banco próprio (E24, decisão 0050; passo a passo em `docs/treinamento/servidor.md`) |
 
 ## O que fica no servidor

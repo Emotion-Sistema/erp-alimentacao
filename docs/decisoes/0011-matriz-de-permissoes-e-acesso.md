@@ -20,6 +20,20 @@
 - Atualizada em 18/12/2026 com o **cargo novo `programador` ("Programador")**, resposta do responsável à pergunta "com
   que cargo o programador entra": um cargo só para ele, o responsável técnico pelo sistema, que não é sócio. Na mesma
   noite ele corrigiu o alcance: **"Programador pode fazer tudo no sistema"** (seções 1 e 2). Migração 0086.
+- Atualizada em 19/12/2026 com três respostas do responsável (literais):
+  1. Se o programador marca Pago e opera caixa e cozinha: **"Programador pode fazer tudo!!!"** O programador passa a ter
+     o catálogo inteiro, inclusive as 7 ações de quem faz o trabalho (seção 1, "Programador").
+  2. Sobre as travas do sócio investidor: **"Programador mexe em tudo! Ok para o que falou. Programador pode conseguir
+     excluir qualquer um, inclusive em casos de perda de celular ou senha."** O programador sai da H2 e da quarentena (o programador NOVO cumpre a quarentena, H7, aprovada em 22/12/2026); H1,
+     H3, H4, o aviso e "ninguém mexe em si mesmo" continuam (o "ok para o que falou"); e nasce "Definir nova senha"
+     (seção 2, H2, H5, H6 e "Definir nova senha"). Migração 0089.
+  3. A chave "Desconto de funcionário" de um sócio: **"deixar como está"** (seção 2, pergunta respondida).
+- Atualizada em 22/12/2026: o responsável respondeu **"A"** à pendência "programador-caixa-cego": aceita que o fechamento
+  às cegas do programador não seja totalmente cego; o que continua protegendo é a conferência feita por outra pessoa da
+  gerência (seção 1, "Caixa").
+- Atualizada em 22/12/2026: o responsável respondeu **"ok"** à H7 (o Programador novo espera 24 h). Na 2ª rodada da
+  revisão do PR 366 a H7 ficou mais dura (quem está em quarentena também não mexe em quem é sócio gerente ou Programador e
+  não define a senha de ninguém), sem mudar o sentido do que foi aprovado (seção 2, H7).
 
 ## Decisão
 
@@ -87,22 +101,40 @@ A permissão vem **só do cargo ativo**. O que não está listado é recusado e 
 
 **Em negrito: ações exclusivas de quem faz o trabalho.** Nem o dono as tem pelo próprio
 cargo: quem quiser marcar Pago precisa ter o cargo de caixa **ativo**. Assim cada registro
-diz quem de fato recebeu, produziu ou entregou (regra "só o caixa marca Pago").
+diz quem de fato recebeu, produziu ou entregou (regra "só o caixa marca Pago"). Desde 19/12/2026 a exceção é o
+**Programador**, que tem todas pelo próprio cargo (a regra virou "só o caixa, ou o Programador, marca Pago"; abaixo).
 
-**Programador (`programador`, 18/12/2026).** O responsável técnico pelo sistema, que não é sócio. Responsável: **"Programador
-pode fazer tudo no sistema."** Tem ✓ em **todas** as linhas da tabela acima, inclusive as de dinheiro que só os sócios
-têm (financeiro, faturamento, pacote contábil, conta dos funcionários e o valor do aviso da conta, `funcionarios.aviso_conta`,
-decisão 0044), **menos as linhas em negrito**: marcar Pago e operar o caixa, operar a cozinha e a tela da cafeteria,
-a ação sensível da cozinha, marcar Entregue e as entregas próprias (`ACOES_DE_QUEM_FAZ_O_TRABALHO`). Essas seguem a regra
-de cima, como para os sócios: a regra "só o caixa marca Pago" é inegociável (CLAUDE.md) e cada registro precisa dizer quem
-de fato recebeu, produziu ou entregou. Para fazer esse trabalho o programador usa o cargo de quem faz (dado por outra
-pessoa: ninguém mexe nos próprios cargos). **Pergunta ao responsável (aberta):** "tudo" inclui marcar Pago e operar
-caixa e cozinha pelo cargo de programador? Isso mudaria uma regra inegociável e pede decisão própria; até a resposta,
-fica de fora.
-A lista do programador é **calculada do catálogo** (`ACOES`), não escrita à mão: ação nova vai sozinha para ele. O teste
-da matriz confere, ação por ação, que ele tem toda ação existente fora as de quem faz o trabalho; e uma ação exclusiva
-nova sem ele na lista faz o teste "ações exclusivas" falhar (decisão consciente). Segundo fator obrigatório, como os
-sócios e o administrador.
+**Programador (`programador`, 18/12/2026; atualizado em 19/12/2026).** O responsável técnico pelo sistema, que não é
+sócio. Responsável, 18/12/2026: **"Programador pode fazer tudo no sistema."** E, em 19/12/2026, perguntado se isso inclui
+marcar Pago e operar caixa e cozinha: **"Programador pode fazer tudo!!!"** Tem ✓ em **todas** as linhas da tabela acima,
+inclusive as de dinheiro que só os sócios têm e as **linhas em negrito**: marcar Pago e operar o caixa, operar a cozinha e
+a tela da cafeteria, a ação sensível da cozinha, marcar Entregue e as entregas próprias. A lista dele é o **catálogo
+inteiro** (`ACOES`): ação nova vai sozinha para ele, e toda lista de `ACOES_EXCLUSIVAS` tem o programador. A regra
+inegociável do CLAUDE.md virou **"só o caixa (ou o Programador) marca Pago"** (o mesmo texto nos requisitos RC-03, RC-12,
+RC-13, RC-14, `modulos.md`, `01-visao-e-escopo.md` e nas decisões 0038, 0041 e 0047). Os sócios continuam sem essas 7
+ações pelo cargo. Segundo fator obrigatório, como os sócios e o administrador.
+O que isso muda (19/12/2026):
+- **Caixa.** Quem abre um caixa é o **operador** daquele caixa, também o programador: a sessão, cada pagamento e a
+  auditoria ficam em nome dele; ele fecha às cegas (a tela e a resposta do fechamento não dizem o esperado) e, como
+  qualquer operador, não confere o próprio fechamento, não reconta o próprio envelope, não faz a contagem surpresa do
+  próprio caixa e não autoriza a própria sangria (essas regras já comparavam a pessoa, não o cargo). **Limite aceito
+  pelo responsável em 22/12/2026 (resposta "A" à pendência "programador-caixa-cego"):** o fechamento cego do programador
+  não é cego de verdade: pelo mesmo cargo ele vê os fechamentos, o movimento do dia e o relatório de vendas
+  (`caixa.fechamentos_ver`) e pode deduzir quanto deveria haver na gaveta. O que continua protegendo é a conferência
+  feita por outra pessoa da gerência. As telas não são escondidas dele (a opção B, recusada).
+- **Cozinha e cafeteria.** O programador entra no tablet da cozinha e no da cafeteria com o código pessoal
+  (`CARGOS_DA_ESTACAO`; por isso ele aparece nas fotos dos tablets da unidade dele e tem código de 4 números). Ele **não
+  conta** na capacidade da estimativa de tempo (função `capacidade_por_quem_entrou`, 0082, sem mudança; revisão do PR
+  366): ele entra no tablet para testar ou dar suporte, e contá-lo deixaria a previsão otimista. A ação sensível
+  ("acabou" e "voltou") pede o código de novo no tablet, como para a cozinheira.
+- **Liberação e autorizações do caixa** (revisão do PR 366). O programador também libera a venda sem saldo e aprova as
+  autorizações do caixa (`CARGOS_QUE_LIBERAM`; migração 0089 na regra do banco da liberação). A separação de funções
+  continua por **pessoa**: quem opera o caixa nunca autoriza a si mesmo, e quem tem segundo fator (ele tem) só libera na
+  própria sessão, nunca digitando a senha no aparelho de outra pessoa.
+- **Menu.** No menu agrupado (que só o programador, entre os cargos dele, tem com essas ações) entram "Caixa: início do
+  turno", "Receber", "Conta do funcionário" e "Minhas entregas"; o aplicativo Entregas também aparece para ele.
+- **RC-01 não muda:** marcar Pago, iniciar o preparo e reimprimir continuam sem baixa nova nem ticket novo (teste
+  `packages/dominio/testes/programador-no-caixa.teste.ts`).
 
 ### 2. Quem dá cada cargo (lista explícita, no lugar da comparação de ações da 0010)
 Dar, aqui, vale para tudo: criar alguém já com o cargo, dar o cargo a quem já trabalha, tirar o cargo, readmitir com
@@ -110,7 +142,7 @@ ele e desligar quem o tem. Quem dá um cargo é também quem pode tirá-lo.
 
 | Cargo | Quem pode dar, tirar, readmitir com ele ou desligar quem o tem |
 |---|---|
-| Sócio investidor (`dono`) | dar: sócio investidor e programador; tirar, dar outro cargo a quem é sócio investidor, desligar e readmitir quem é (ou foi) sócio investidor, zerar o segundo fator e trocar o código do tablet de quem é sócio investidor: só outro sócio investidor fora da quarentena de 24 h, e nunca o último (hipóteses H1, H2 e H5, abaixo) |
+| Sócio investidor (`dono`) | dar: sócio investidor e programador; tirar, dar outro cargo a quem é sócio investidor, desligar e readmitir quem é (ou foi) sócio investidor, zerar o segundo fator, trocar o código do tablet e definir senha nova de quem é sócio investidor: outro sócio investidor fora da quarentena de 24 h ou o programador (fora da H2 desde 19/12/2026), e nunca desligar nem tirar o cargo do último (H1, H2 e H5, abaixo) |
 | Sócio gerente (`gerente_geral`) | sócio investidor e programador (18/12/2026, H11 da 0069 e a resposta seguinte) |
 | Programador (`programador`, 18/12/2026) | sócio investidor e programador |
 | Administrador, gerente, financeiro, contador | sócio investidor, administrador, sócio gerente e programador |
@@ -130,9 +162,10 @@ unidade desse cargo.
 sócio"; e depois: **"Programador pode fazer tudo no sistema."** Por isso o programador dá, tira, readmite e desliga
 **qualquer** cargo, inclusive os de sócio e o próprio cargo Programador (de outra pessoa). O cargo Programador só o sócio
 investidor e o programador dão. As exceções são a regra de sempre (**ninguém mexe nos próprios cargos nem se desliga**,
-nem o programador) e as travas de segurança do sócio investidor (H1 a H6, logo abaixo, a confirmar): o programador DÁ o
-cargo de sócio investidor, mas não desliga, não dá nem tira cargo, não readmite, não zera o segundo fator e não troca o
-código do tablet de quem é sócio investidor. O administrador
+nem o programador) e as travas de segurança do sócio investidor que continuam valendo para ele (H1, H3, H4 e o aviso,
+logo abaixo): desde 19/12/2026 ("Programador mexe em tudo!") o programador desliga, dá e tira cargo, readmite, zera o
+segundo fator, troca o código do tablet e define a senha nova de **qualquer** pessoa, inclusive do sócio investidor, sem
+quarentena; só não desliga nem tira o cargo do **último** sócio investidor ativo (H1). O administrador
 continua sem dar cargo de sócio nem o de programador.
 - Como o programador alcança quem tem cargo de sócio, ele também zera o segundo fator, define o código da cozinha e vê
   ou muda o CPF de um sócio gerente; o sócio gerente, o administrador e o gerente não fazem nada disso com quem é
@@ -153,33 +186,40 @@ continua sem dar cargo de sócio nem o de programador.
   sócio. Lá os sócios veem tudo (`CARGOS_QUE_VEEM_TUDO`, hoje só `dono` e `gerente_geral`); o programador também deve
   ver. O ajuste vai num PR depois dos dois.
 
-**Travas de segurança do sócio investidor (HIPÓTESES H1 a H6, 19/12/2026, a confirmar pelo responsável).** A revisão do
+**Travas de segurança do sócio investidor (H1 a H6, 19/12/2026; respondidas pelo responsável no mesmo dia: "Programador
+mexe em tudo! Ok para o que falou. Programador pode conseguir excluir qualquer um, inclusive em casos de perda de celular
+ou senha." O programador saiu da H2 e da quarentena, menos o programador novo, que espera as 24 h (H7, revisão do PR
+366); o resto ficou como estava).** A revisão do
 PR 357 achou um caminho para o programador tirar do ar o sócio investidor e ficar com a conta dele: desligar o único
 sócio investidor e readmiti-lo pelo CPF, com usuário e senha escolhidos pelo programador e o segundo fator zerado (a volta
 troca os dois). Até a resposta, valem estas regras, no servidor (`packages/dominio/src/socio-investidor.ts`, usado por
 `usuarios.ts`, `segundo-fator.ts` e `estacao.ts`), com o banco travando para não haver corrida. Cada recusa é 403, nada
 muda e a recusa fica na auditoria (`usuarios.gerenciar`; ao zerar o segundo fator, `segundo_fator.reiniciar`; ao trocar o
 código do tablet, `codigo.definir`; sempre com a operação e o motivo):
-- **H1, o último sócio investidor:** ninguém desliga nem tira o cargo de sócio investidor do **último** sócio investidor
-  ativo da empresa (de qualquer unidade), nem o programador. Quem está na quarentena (H5) não conta: uma conta de sócio
+- **H1, o último sócio investidor (continua, também para o programador):** ninguém desliga nem tira o cargo de sócio
+  investidor do **último** sócio investidor ativo da empresa (de qualquer unidade), nem o programador. Vale só para
+  desligar e tirar o cargo: zerar o segundo fator, trocar o código e definir a senha nova do último, o programador faz
+  (é o caso do celular ou da senha perdidos). Quem está na quarentena (H5) não conta: uma conta de sócio
   investidor criada agora não faz o de verdade deixar de ser "o último". Motivo `ultimo_socio_investidor`.
 - **H2, quem mexe no sócio investidor:** só **outro sócio investidor** (agindo com esse cargo e fora da quarentena, H5)
+  **ou o programador** (respondida em 19/12/2026: "Programador mexe em tudo!"; o programador saiu da H2, sem quarentena)
   desliga, dá ou tira cargo (qualquer cargo) de quem é sócio investidor, e só ele readmite quem é ou **já foi** sócio
   investidor (o histórico de cargos conta, mesmo que o cargo tenha saído antes do desligamento; o aviso "Esta pessoa já
   trabalhou aqui", que mostra o nome, também é recusado). Motivo `socio_investidor`. "Dar cargo" entrou na 2ª rodada da
-  revisão: o programador dava, por exemplo, o cargo de contador ao sócio investidor, e o desconto dele caía. O programador
-  continua **dando** o cargo de sócio investidor a quem ainda não é e mexendo no sócio gerente. Leitura adotada: "é ou era"
+  revisão (dar o cargo de contador ao sócio investidor tira o desconto dele). Desde 19/12/2026 a H2, na prática, só
+  recusa a conta de sócio investidor em quarentena (os únicos cargos que alcançam o sócio investidor são o sócio
+  investidor e o programador): o programador faz tudo isso, sempre com o aviso urgente (H5). Leitura adotada: "é ou era"
   vale para a volta; para desligar e dar ou tirar cargo, vale quem é sócio investidor hoje (uma pessoa que deixou de ser
   sócia e hoje é caixa é desligada pela gerência, como qualquer caixa). **Na volta, a recusa não entrega que a pessoa foi
   sócia:** quem nem dá o cargo de sócio investidor (sócio gerente, administrador, gerente) recebe a mesma resposta genérica
-  do CPF de quem não se alcança (decisão 0063, 409, sem nome; na auditoria, `sem_alcance`). A recusa específica ("Só outro
-  sócio investidor...") só aparece para quem já poderia saber: quem dá o cargo de sócio investidor (o programador e o sócio
-  investidor em quarentena).
+  do CPF de quem não se alcança (decisão 0063, 409, sem nome; na auditoria, `sem_alcance`). A recusa específica só aparece
+  para quem já poderia saber: o sócio investidor em quarentena (a mensagem da quarentena); o programador readmite.
   **3ª rodada da revisão do PR 357: zerar o segundo fator e trocar o código do tablet também.** O programador (e até a
   conta fantoche em quarentena) zerava o segundo fator do sócio investidor quantas vezes quisesse: as sessões dele caíam,
   não saía aviso e, zerando de novo enquanto ele configurava o celular, ele nunca terminava de entrar. Agora zerar o
   segundo fator de quem é sócio investidor (`reiniciarSegundoFator` em `packages/dominio/src/segundo-fator.ts`, operação
-  `reiniciar_segundo_fator`) segue H2: só outro sócio investidor fora da quarentena; dentro da mesma trava (H4, com H3), com
+  `reiniciar_segundo_fator`) segue H2: só outro sócio investidor fora da quarentena (e, desde 19/12/2026, o programador);
+  dentro da mesma trava (H4, com H3), com
   a pessoa travada e os cargos relidos (quem vira sócio investidor enquanto o pedido espera é conferido de novo); e com o
   aviso urgente (H5), feito ou recusado. O mesmo para **trocar o código do tablet** de quem é sócio investidor
   (`definirCodigo` em `packages/dominio/src/estacao.ts`, operação `definir_codigo`): quem troca passa a saber o código e o
@@ -194,7 +234,7 @@ código do tablet, `codigo.definir`; sempre com a operação e o motivo):
   Caso típico: dois programadores (ou dois sócios investidores, ou dois administradores) que se desligam um ao outro no
   mesmo instante: só um sai, o outro é recusado. A estação da cozinha nunca muda cargo nem acesso (motivo `sem_sessao`,
 com teste desde a 3ª rodada).
-- **H4, a trava:** essas sete operações tomam, logo no começo da transação, uma trava única da empresa
+- **H4, a trava:** essas operações (e, desde 19/12/2026, "Definir nova senha") tomam, logo no começo da transação, uma trava única da empresa
   (`pg_advisory_xact_lock`, chave `usuarios:mudancas_de_cargo`) e só então conferem H1 a H3 e H5. Duas mudanças de cargo nunca
   correm juntas: a segunda espera a primeira e já vê o que ela fez (zerar o segundo fator de quem tem um pedido de mudança
 de cargo esperando passa depois dele; se chegar antes, encerra a sessão e o pedido é recusado por H3). Mudança de cargo é
@@ -237,20 +277,26 @@ rara; a espera não pesa na loja. Só
     (`usuario_perfil.criado_em`; vale o cargo de sócio investidor mais antigo que a pessoa ainda tem). O cargo que nasceu
     fora do sistema, sem autor (o primeiro acesso pelo terminal do servidor e os dados fictícios), não tem quarentena:
     quem chega lá já tem o servidor. O tempo é configurável no servidor, `ERP_QUARENTENA_SOCIO_HORAS` (de 1 a 720 horas;
-    vazio ou inválido, 24), e não por uma tela: nem o programador o muda por dentro do sistema.
+    vazio ou inválido, 24), e não por uma tela: nem o programador o muda por dentro do sistema. **A quarentena não vale
+    para o programador que já passou dela** (19/12/2026): ele age sem esperar; o programador **novo** espera as mesmas
+    horas para mexer em quem é sócio ou Programador e para definir a senha de qualquer pessoa (H7, revisão do PR 366). Ela continua valendo para o sócio investidor novo que age como
+    "outro sócio investidor" (e, em "Definir nova senha", para qualquer pessoa: a senha nova entrega a conta de quem a
+    recebe) e para a conta dos sócios investidores na H1 (o recém-chegado não tira do outro a condição de "último").
   - **Dito com honestidade:** um cargo que "pode fazer tudo" sempre consegue, com tempo, tomar o sistema. Passadas as 24 h,
     a conta fantoche desliga e readmite o sócio investidor de verdade (o teste confere que passa). O aviso e a quarentena
     tornam isso **visível e lento**, não impossível: o sócio investidor fica sabendo na hora e tem 24 h para desligar a
     conta nova (ele pode: está fora da quarentena) e falar com o programador. Fechar de vez só tirando do programador o
     poder de dar o cargo de sócio investidor (ou exigindo a confirmação de um sócio investidor para isso), o que muda a
-    decisão do responsável. **Pergunta ao responsável (H5):** fica assim (aviso + 24 h), ou o cargo de sócio investidor
-    passa a precisar da confirmação de um sócio investidor?
+    decisão do responsável. **Respondida (19/12/2026):** "Programador mexe em tudo! Ok para o que falou." Fica assim
+    (aviso + 24 h para a conta nova), e o próprio programador nem precisa da conta fantoche: ele age direto, sempre com o
+    aviso na hora a todos os sócios investidores e à pessoa mexida, e só não desliga nem tira o cargo do último (H1).
 - **O que fica como estava, e por quê** (revisão de todas as operações que atingem outra pessoa, 3ª rodada da revisão do
   PR 357). Seguem H2 as que podem **tirar o acesso** do sócio investidor: desligar, tirar ou dar cargo, readmitir (troca
   usuário e senha), zerar o segundo fator (encerra as sessões) e trocar o código do tablet. Ficam como estavam:
   - **Encerrar as sessões de outra pessoa:** não há rota para isso. Só desligar e zerar o segundo fator encerram as
     sessões de outra pessoa, e as duas seguem H2. "Sair" encerra só a própria sessão.
-  - **Trocar a senha de outra pessoa:** não há rota. A senha de outra pessoa só muda na volta (readmitir), que segue H2.
+  - **Trocar a senha de outra pessoa:** desde 19/12/2026, "Definir nova senha" (abaixo), do sócio investidor fora da
+    quarentena e do programador, com aviso. Antes não havia rota; a senha de outra pessoa só mudava na volta (readmitir).
   - **Bloquear ou desbloquear o login de outra pessoa:** não há rota (desligar é o único jeito, e segue H2). O bloqueio de
     15 minutos depois de 5 senhas erradas (ou 5 códigos errados do autenticador, inclusive no caixa, no desconto de
     funcionário) pode ser provocado por qualquer um que saiba o usuário ou a matrícula: é a proteção contra adivinhar a
@@ -262,12 +308,12 @@ rara; a espera não pesa na loja. Só
   - **Ver ou corrigir o CPF:** o programador continua vendo e corrigindo o CPF do sócio investidor (fica na auditoria). Não
     tira o acesso: a entrada é por usuário ou matrícula, senha e segundo fator; o CPF só liga a pessoa à matrícula na
     volta, que segue H2.
-  - **A chave "Desconto de funcionário":** não tira o acesso (a pergunta aberta sobre ela está mais abaixo).
+  - **A chave "Desconto de funcionário":** não tira o acesso (respondida em 19/12/2026: "deixar como está", mais abaixo).
   - **Desligar um tablet da cozinha** (`estacoes.gerenciar`): tira do tablet todo mundo que estava nele, não a pessoa; ela
     entra de novo em outro tablet com o mesmo código.
   - **Dar o cargo de sócio investidor a uma pessoa de confiança do programador:** continua (decisão do responsável), com
     o aviso imediato e a quarentena de H5.
-- **H6, limites que o responsável precisa conhecer (3ª rodada da revisão do PR 357; a confirmar):**
+- **H6, limites que o responsável precisa conhecer (3ª rodada da revisão do PR 357; "ok" em 19/12/2026):**
   - **O aviso só aparece no sino.** Não há e-mail nem mensagem no celular (nenhum serviço contratado). Se o sócio
     investidor não abrir o aplicativo nas 24 h da quarentena, a conta fantoche passa: depois disso ela é "outro sócio
     investidor" e pode desligar e readmitir o de verdade. Fechar isso pede um canal fora do sistema (e-mail ou mensagem),
@@ -275,9 +321,10 @@ rara; a espera não pesa na loja. Só
   - **Quem tem acesso ao servidor pode mudar `ERP_QUARENTENA_SOCIO_HORAS`** (por exemplo, para 1 hora) e encurtar a
     quarentena. Não há tela para isso, nem o programador muda por dentro do sistema; mas quem entra no servidor (o painel
     da hospedagem ou o terminal) muda essa e qualquer outra configuração. A defesa aqui é quem tem o acesso ao servidor.
-  - **Se houver um só sócio investidor e ele perder o celular, ninguém no sistema zera o segundo fator dele** (H2: só outro
-    sócio investidor zera; antes, o programador zerava). **Caminho pelo terminal do servidor (4ª rodada, recomendação a
-    confirmar pelo responsável):** `erp zerar-segundo-fator <login>`, como o `erp primeiro-acesso`. Roda no contêiner de
+  - **Se houver um só sócio investidor e ele perder o celular ou a senha:** desde 19/12/2026 o **programador** zera o
+    segundo fator dele e define a senha nova pelo sistema, com aviso (o programador saiu da H2; H1 não vale para isso).
+    Sem programador no sistema (ou com o programador também sem acesso), fica o caminho pelo terminal do servidor
+    (4ª rodada): `erp zerar-segundo-fator <login>`, como o `erp primeiro-acesso`. Roda no contêiner de
     ferramentas da homologação (`scripts/zerar-segundo-fator.ts`, `zerarSegundoFatorPeloServidor` em
     `packages/dominio/src/socio-investidor.ts`): na trava das mudanças de cargo, o segredo do autenticador sai, as sessões
     abertas da pessoa caem, a auditoria registra (`segundo_fator.reiniciar`, sem autor, `via: terminal_do_servidor`) e
@@ -308,10 +355,72 @@ rara; a espera não pesa na loja. Só
       liberação no caixa, e pede uma tabela nova de tentativas (migração), regra crítica que não vai junto neste PR
       (roteiro: duas regras críticas não vão no mesmo PR). Com o aviso, o sócio investidor fica sabendo na hora; quem tem
       o servidor vê na auditoria de onde vêm as tentativas.
-- A tela Funcionários ainda mostra ao programador os botões "Dar cargo", "Tirar" e "Desligar" na linha de um sócio
-  investidor (e ao sócio investidor em quarentena), e também os de zerar o segundo fator e definir o código; o servidor
-  recusa com a mensagem certa. Esconder os botões fica para
-  depois da resposta.
+- **H7, a quarentena também para o Programador novo (revisão do PR 366, 19/12/2026; APROVADA pelo responsável em
+  22/12/2026: "ok", o Programador novo espera 24 h; endurecida na 2ª rodada da revisão, abaixo).**
+  O revisor achou um caminho: a conta de sócio investidor em quarentena criava um Programador (sem nenhum aviso) e esse
+  Programador, fora da H2, zerava o segundo fator e definia a senha nova do sócio investidor de verdade na mesma hora; a
+  quarentena não servia para nada. Na 2ª rodada, outro: o Programador novo zerava o segundo fator e definia a senha do
+  Programador ANTIGO (sem aviso), entrava como ele, cadastrava o próprio celular e mexia no sócio investidor na hora. Agora:
+  - **Aviso:** criar alguém como Programador, dar o cargo de Programador ou readmitir alguém com ele avisa na hora, no
+    sino, todos os sócios investidores e a pessoa, como o cargo de sócio investidor. **Zerar o segundo fator** ou
+    **definir a senha nova** de um sócio (investidor ou gerente) ou de um Programador também avisa sempre, e, desde a 3ª
+    rodada da revisão, **trocar o código do tablet** dele também (sem o código no texto).
+  - **O sócio investidor em quarentena não dá o cargo de Programador** (criar, dar ou readmitir com ele): 403, nada
+    muda, auditoria (motivo `socio_investidor_em_quarentena`) e, quando há pessoa mexida, aviso da tentativa.
+  - **O Programador novo também espera as 24 h** (as mesmas de `ERP_QUARENTENA_SOCIO_HORAS`, contadas de quando recebeu o
+    cargo; quem é desligado e readmitido como Programador começa a contar de novo).
+  - **Quem está em quarentena (o sócio investidor novo e o Programador novo) tem a mesma restrição:** não define senha
+    nova para **ninguém**; e não desliga, não dá nem tira cargo, não readmite, não zera o segundo fator e não troca o
+    código de quem tem (ou, na volta, teve) cargo de **sócio** (investidor ou gerente) ou de **Programador**
+    (`CARGOS_PROTEGIDOS_PELA_QUARENTENA`). Recusa 403 com auditoria (motivo `socio_investidor_em_quarentena` ou
+    `programador_em_quarentena`) e aviso aos sócios. Nas outras pessoas, age desde o primeiro dia. O programador que nasceu
+    fora do sistema (sem autor) não tem quarentena, e o programador atual (o responsável) já passou dela: para ele nada
+    muda.
+  - Em linguagem simples: **quem acabou de ganhar o cargo de Programador (ou de sócio investidor) espera um dia antes de
+    poder mexer nos sócios e nos outros Programadores, e nesse dia não define a senha de ninguém; todos os sócios
+    investidores já sabem que ele existe e podem desfazer.**
+- A tela Funcionários mostra os botões "Dar cargo", "Tirar", "Desligar", zerar o segundo fator, definir o código e
+  "Definir nova senha" na linha de um sócio investidor; para o programador eles funcionam (19/12/2026; o programador
+  novo, só depois da quarentena, H7). Ao sócio
+  investidor em quarentena também aparecem, e o servidor recusa com a mensagem da quarentena (esconder para ele fica para
+  depois; a quarentena dura 24 h).
+
+**Definir nova senha (19/12/2026; perda de senha).** Responsável: "Programador pode conseguir excluir qualquer um,
+inclusive em casos de perda de celular ou senha." Antes não havia rota para a senha de outra pessoa (só a readmissão
+trocava). Agora, na tela Funcionários, gaveta da pessoa, aba Acesso, seção "Senha": **"Definir nova senha"**, com
+confirmação (`POST /api/usuarios/<id>/nova-senha`, `definirNovaSenha` em `packages/dominio/src/usuarios.ts`, ação nova
+`usuarios.nova_senha`, exclusiva do **sócio investidor** e do **programador**; nem o sócio gerente nem o administrador,
+que não mexem em quem é sócio investidor). O servidor:
+- confere a ação, o alcance de sempre (todos os cargos da pessoa, da unidade de quem age; nunca a conta técnica), que não
+  é a própria pessoa e que ela está ativa (a desligada volta pela readmissão, que já define a senha);
+- dentro da trava única (H4, com H3: quem age ainda vale), relê os cargos; o sócio investidor em **quarentena** é recusado
+  para **qualquer** pessoa (a senha nova entrega a conta de quem a recebe); o Programador novo também (H7, 2ª rodada da
+  revisão do PR 366); o programador que já passou da quarentena não espera;
+- sorteia uma **senha provisória** (12 letras e números sem os que se confundem, em três grupos de 4, como
+  `k7m2-q9xa-4tfr`), devolvida **uma vez só** na resposta (sem cache) e mostrada só ali na tela; só o hash fica no banco;
+  nunca vai para a auditoria nem para o aviso;
+- liga a marca `usuario.senha_provisoria` (migração 0089), zera o bloqueio por senhas erradas e **encerra as sessões**
+  da pessoa; o segundo fator não muda (celular perdido é o "Reiniciar segundo fator", à parte);
+- grava a auditoria (`usuarios.nova_senha`, com quantas sessões caíram) e manda o **aviso urgente** (sino) a todos os
+  sócios investidores ativos e à própria pessoa ("definiu uma senha provisória nova para ...").
+**No próximo login** a provisória não abre sessão: a resposta é 409 `trocar_senha` e a tela de entrada pede "Sua senha
+nova" e "Repita a senha nova" (pelo menos 10 caracteres, diferente da provisória). O segundo envio leva a provisória e a
+senha nova: com a pessoa travada, a provisória é conferida de novo (se outra provisória foi definida no meio, 401), a
+senha nova entra, a marca desliga e a entrada segue (com o segundo fator, para quem tem). Cada passo fica na auditoria
+(`sessao.entrar` recusado com `trocar_senha`; `sessao.trocar_senha`). Enquanto a senha é provisória, ela **não autoriza
+nada** no aparelho de outra pessoa (a liberação do caixa e da venda sem saldo; motivo `senha_provisoria`): quem a definiu
+a conhece. Não existia "trocar a senha no primeiro acesso" para reaproveitar: o cadastro novo continua com a senha que a
+gestão digita (o limite da seção 5 continua). Testes: `apps/gestao/testes/nova-senha.teste.ts`.
+**Login no mesmo instante** (revisão do PR 366): a sessão só nasce numa transação que trava a pessoa e confere de novo,
+já com a trava, que ela está ativa, sem senha provisória e com o mesmo hash que a senha conferiu. "Definir nova senha" e
+"Desligar" travam a mesma linha: ou a sessão nasce antes (e eles a encerram), ou eles vêm antes (e a entrada é recusada,
+401, com a recusa `senha_mudou` na auditoria). E nenhuma sessão vale enquanto a pessoa está com a senha provisória. A
+troca recusada (a provisória mudou no meio, a pessoa foi desligada ou já trocou) também fica na auditoria, com o motivo.
+**Limite conhecido:** quem define a senha provisória sabe qual é. Numa conta **sem segundo fator** (caixa, atendente,
+cozinha...), essa pessoa pode entrar antes do dono da conta, criar ela mesma a "senha nova" e ficar com a conta até ele
+reclamar. O aviso urgente vai aos sócios investidores e à própria pessoa, e tudo fica na auditoria; nas contas com
+segundo fator (sócios, administrador, programador), a senha sozinha não basta. A defesa é entregar a provisória em mãos
+e a pessoa trocar na hora.
 
 Testes: `apps/gestao/testes/so-socio-da-socio.teste.ts` ("travas de segurança do sócio investidor"), contra o PostgreSQL:
 cada regra com a recusa (403), nada mudado e a linha na auditoria com o motivo; as corridas (dois programadores, dois
@@ -357,6 +466,56 @@ a janela de 10 minutos no bloqueio; o painel cortando o contador; o zerar pelo s
 sessões, sem dizer na auditoria que foi pelo terminal ou aceitando quem está desligado; o contador do bloqueio com o texto
 da recusa; o aviso de bloqueio sem a trava; e, em `infra/homologacao/conferir-zerar-segundo-fator.sh`, o comando `erp`
 sem conferir o login. O ensaio da homologação roda o comando de verdade no contêiner.
+Das respostas de 19/12/2026 ("Programador pode fazer tudo!!!", "Programador mexe em tudo! Ok para o que falou..."):
+matriz (o programador tem o catálogo inteiro, inclusive marcar Pago; toda lista de exclusivas tem o programador; "Definir
+nova senha" só do sócio investidor e do programador; os sócios continuam sem as 7 de quem faz o trabalho); API contra o
+PostgreSQL (`so-socio-da-socio.teste.ts`: o programador desliga, tira e dá cargo, readmite, zera o segundo fator e troca o
+código do sócio investidor, sem quarentena e com um aviso para cada mudança; não desliga nem tira o cargo do último, mas
+zera o segundo fator dele; as recusas, agora provocadas pela conta em quarentena, continuam com auditoria e aviso
+agrupado; `nova-senha.teste.ts`: a senha provisória uma vez só, sessões encerradas, bloqueio zerado, auditoria e aviso sem
+a senha, o login que pede a senha nova, a troca, a provisória que não autoriza no caixa, a quarentena, os outros cargos
+com 403, a própria pessoa, a desligada, outra unidade, a readmissão e H3 com a trava; `programador-no-caixa.teste.ts`: o
+programador opera o caixa, marca Pago, sem pagar duas vezes, sem baixa nem ticket novo, fecha às cegas e não confere o
+próprio fechamento nem faz a contagem surpresa do próprio caixa); telas (`funcionarios.spec.ts`: "Definir nova senha" na
+gaveta, a provisória uma vez só, a pessoa cria a senha na entrada, o sócio gerente sem o botão; `caixa.spec.ts`: o
+programador abre o caixa pelo menu, recebe e marca Pago, o pagamento em nome dele, fecha às cegas; `cargos.spec.ts`: o
+menu dele com Caixa, Receber e Minhas entregas). Mutações conferidas, cada uma derruba ao menos um teste: o programador
+sem marcar Pago; o programador de volta na H2; H1 sem valer para o programador; a quarentena também para o programador;
+"Definir nova senha" sem a quarentena do sócio investidor, sem encerrar as sessões, sem a marca de provisória, sem aviso,
+sem a trava única, da própria pessoa, sem zerar o bloqueio; o login com a provisória abrindo sessão; a senha nova igual à
+provisória; a provisória autorizando no caixa; a troca sem desligar a marca; a readmissão mantendo a marca; a nova senha
+fora das exclusivas (iria ao sócio gerente e ao administrador); o programador fora da estação; o menu sem "Receber" para
+ele; o programador sem a exclusiva da cafeteria; a recusa da quarentena na nova senha sem aviso.
+Da revisão do PR 366 (rodada 1): a conta em quarentena não cria, não dá nem readmite com o cargo de Programador (403,
+auditoria, aviso; passadas as 24 h, dá); criar, dar e readmitir com o cargo de Programador avisam todos os sócios
+investidores e a pessoa; o Programador novo recebe 403 (motivo `programador_em_quarentena`, auditoria e aviso) ao zerar o
+segundo fator, definir a senha, trocar o código, tirar e dar cargo e desligar um sócio investidor, age nas outras pessoas
+e, passadas as 24 h, age também no sócio investidor; o login no mesmo instante de "Definir nova senha" (a pessoa travada
+por uma conexão do teste, os dois pedidos esperando) não abre sessão; a sessão só nasce com a pessoa travada (com a
+trava só para escrita da chave, a conferência da senha passa e a abertura da sessão espera; a senha muda no meio: 401);
+a sessão de quem está com a senha provisória não vale; a provisória que muda no meio da troca: 401 e a recusa na
+auditoria com o motivo; o programador entre os que aprovam as autorizações do caixa; o programador fora da capacidade.
+Mutações conferidas, cada uma derruba ao menos um teste: sem o aviso ao criar, ao dar e ao readmitir com o cargo de
+Programador; a conta em quarentena criando, dando e readmitindo com ele; o Programador novo sem quarentena; a quarentena
+do Programador sem olhar a hora; a quarentena do Programador olhando o cargo de sócio; a sessão sem conferir de novo a
+senha; a sessão sem travar a pessoa; a sessão valendo com a provisória; a troca recusada sem auditoria; a entrada
+recusada sem auditoria.
+Da 2ª rodada da revisão do PR 366: os passos do revisor (o Programador novo tenta zerar o segundo fator e definir a senha
+do Programador antigo: 403 nos dois; também desligar, dar e tirar cargo e trocar o código de um Programador ou de um
+sócio gerente: 403, nada muda, auditoria e aviso; nas outras pessoas age; passadas as 24 h, zera, com aviso a todos os
+sócios investidores e ao antigo); o sócio investidor em quarentena com a mesma restrição; zerar o segundo fator de um
+sócio gerente ou de um Programador avisa (o de um administrador, não); quem está em quarentena não traz de volta quem
+já foi Programador (mesmo com o cargo já tirado); a contagem recomeça para o Programador desligado e readmitido. A espera
+dos testes de corrida conta só a trava da linha da tabela usuario neste banco (ou a transação do teste que a segura).
+Mutações conferidas, cada uma derruba ao menos um teste: os protegidos sem o Programador; sem o sócio gerente; a
+quarentena só para o sócio investidor; a senha nova sem a quarentena do Programador; zerar, desligar, dar cargo, tirar
+cargo, trocar o código e readmitir sem a trava do protegido; zerar o segundo fator do Programador sem aviso; a volta
+olhando só os cargos de agora.
+Da 3ª rodada: trocar o código de um sócio gerente ou de um Programador avisa os sócios investidores e a pessoa (o de uma
+cozinheira, não); e ficam na auditoria (RC-17), sem senha nenhuma, duas recusas que não ficavam: "Definir nova senha" de
+pessoa desligada (motivo `desligado`) e a senha nova curta ou igual à provisória na entrada (`sessao.trocar_senha`,
+motivos `senha_nova_invalida` e `senha_nova_igual_a_provisoria`). Mutações conferidas, cada uma derruba um teste: o código
+sem esse aviso; as duas recusas sem auditoria.
 
 Para mexer em alguém é preciso poder dar **todos** os cargos dele. Por isso o sócio gerente, o administrador e o gerente
 também não tiram o outro cargo de quem é sócio, não o desligam e não o readmitem: para readmitir quem era sócio, com
@@ -380,11 +539,11 @@ outro sócio gerente nem o administrador conseguem (403). Ninguém zera o própr
 inclusive o do sócio gerente; o gerente e o administrador também. O desbloqueio não compara cargos; ninguém desbloqueia
 o próprio.
 
-**Pergunta ao responsável (aberta; o código não mudou):** o administrador continua ligando e desligando a chave
+**Respondida pelo responsável (19/12/2026): "deixar como está".** O código não mudou. O administrador continua ligando e desligando a chave
 "Desconto de funcionário" de um sócio (`funcionarios.desconto`, decisão 0062); o sócio gerente também, inclusive a do
 sócio investidor. A regra da chave (`mudarChaveDoDesconto` em `packages/dominio/src/funcionario-desconto.ts`) confere a
 ação, a unidade, que não é a própria chave, que a pessoa não foi desligada e o caso do contador; não compara cargos.
-Pergunta: fica assim, ou a chave de um sócio passa a ser só do sócio investidor? Até a resposta, fica como está.
+A pergunta era se a chave de um sócio passaria a ser só do sócio investidor: fica como está.
 
 Testes destas operações: `apps/gestao/testes/so-socio-da-socio.teste.ts` (sócio gerente, administrador e gerente recebem
 403 ao zerar o segundo fator, definir o código e ver ou mudar o CPF de um sócio gerente; o sócio investidor consegue; o
@@ -427,8 +586,8 @@ por 15 minutos e encerram as sessões. Entrar de novo com a senha não dá mais 
 Celular perdido: zera o segundo fator quem pode dar todos os cargos da pessoa, nunca a própria pessoa (seção 2). O do
 administrador: **outro** administrador, o sócio gerente ou o sócio investidor. O do sócio gerente: **só o sócio
 investidor** ou o programador (nem outro sócio gerente nem o administrador, desde 18/12/2026). O do sócio investidor:
-só outro sócio investidor fora da quarentena (H2, desde a 3ª rodada da revisão do PR 357; o programador não); se houver
-um só, ninguém pelo sistema (H6). O do programador: o sócio
+outro sócio investidor fora da quarentena ou o programador (H2; o programador voltou a zerar em 19/12/2026, também o do
+último sócio investidor, com aviso); sem nenhum dos dois, pelo terminal do servidor (H6). O do programador: o sócio
 investidor ou outro programador; o sócio gerente e o administrador não (403). O programador também tem o segundo fator
 obrigatório (18/12/2026) e não zera o próprio, como ninguém.
 Limite conhecido: no primeiro acesso, quem tem a senha configura o segundo fator. Por isso

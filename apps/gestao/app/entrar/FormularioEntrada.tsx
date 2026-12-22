@@ -6,30 +6,79 @@ import { BotaoExemplos, Campo } from "../Campo";
 import { chamar } from "../chamar";
 import { ConfirmarCodigoDoAplicativo } from "../CampoCodigo6";
 
-type RespostaEntrada = { segundoFator?: string; segundoFatorConfigurado?: boolean };
+type RespostaEntrada = { segundoFator?: string; segundoFatorConfigurado?: boolean; erro?: string };
 
 export function FormularioEntrada() {
   const [erro, setErro] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const [pedirCodigo, setPedirCodigo] = useState(false);
+  // Senha provisória ("Definir nova senha", decisão 0011): o servidor não abre a sessão e pede a senha nova; o usuário e a
+  // provisória ficam só na memória da página, para o segundo envio.
+  const [provisoria, setProvisoria] = useState<{ login: string; senha: string } | null>(null);
 
-  async function enviar(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
+  async function entrarCom(corpo: { login: unknown; senha: unknown; novaSenha?: string }) {
     setErro(null);
     setEnviando(true);
-    const dados = new FormData(e.currentTarget);
-    const r = await chamar<RespostaEntrada>("/api/sessao", "POST", { login: dados.get("login"), senha: dados.get("senha") });
+    const r = await chamar<RespostaEntrada>("/api/sessao", "POST", corpo);
     setEnviando(false);
     if (!r.ok) {
+      if (r.dados?.erro === "trocar_senha" && typeof corpo.login === "string" && typeof corpo.senha === "string") {
+        setProvisoria({ login: corpo.login, senha: corpo.senha });
+        return;
+      }
       setErro(r.mensagem); // inclui o bloqueio por tentativas (429)
       return;
     }
+    setProvisoria(null);
     if (r.dados?.segundoFator === "pendente") {
       if (r.dados.segundoFatorConfigurado) setPedirCodigo(true);
       else window.location.assign("/segundo-fator");
       return;
     }
     window.location.assign("/");
+  }
+
+  async function enviar(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const dados = new FormData(e.currentTarget);
+    await entrarCom({ login: dados.get("login"), senha: dados.get("senha") });
+  }
+
+  async function criarSenha(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!provisoria) return;
+    const dados = new FormData(e.currentTarget);
+    const nova = String(dados.get("novaSenha") ?? "");
+    if (nova !== String(dados.get("repetir") ?? "")) {
+      setErro("As duas senhas novas não são iguais. Digite de novo.");
+      return;
+    }
+    await entrarCom({ ...provisoria, novaSenha: nova });
+  }
+
+  if (provisoria) {
+    return (
+      <form onSubmit={criarSenha} noValidate aria-label="Criar a sua senha">
+        {erro && <Aviso tipo="perigo">{erro}</Aviso>}
+        <Aviso tipo="info">Você entrou com uma senha provisória. Crie agora a sua senha: só você deve saber.</Aviso>
+        <Campo
+          rotulo="Sua senha nova"
+          explicacao="Pelo menos 10 letras, números ou símbolos, diferente da provisória. Ninguém mais deve saber."
+          exemplo="Uma frase que só você lembra, como cafe-com-pao-na-esquina."
+          name="novaSenha"
+          type="password"
+          autoComplete="new-password"
+          required
+        />
+        <Campo rotulo="Repita a senha nova" explicacao="Digite a mesma senha de novo, para conferir." exemplo="A mesma de cima." name="repetir" type="password" autoComplete="new-password" required />
+        <Botao type="submit" variante="primario" disabled={enviando}>
+          {enviando ? "Salvando..." : "Salvar a senha e entrar"}
+        </Botao>
+        <Botao type="button" variante="secundario" onClick={() => { setProvisoria(null); setErro(null); }}>
+          Voltar
+        </Botao>
+      </form>
+    );
   }
 
   if (pedirCodigo) {

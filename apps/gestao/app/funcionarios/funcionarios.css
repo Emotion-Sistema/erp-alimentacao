@@ -67,6 +67,13 @@
 .casca .janela__rodape .erp-botao.fun-desligar { color: var(--situacao-urgente-texto); }
 .fun-confirmar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--espaco-2); flex: 1 1 100%; }
 .fun-confirmar p { margin: 0; flex: 1 1 100%; font-weight: var(--peso-forte); }
+/* Definir nova senha (decisão 0011): a senha provisória aparece uma vez, em letra de máquina para ditar sem errar. */
+.fun-senha { display: grid; gap: var(--espaco-2); justify-items: start; }
+.fun-senha > * { margin: 0; }
+.fun-senha > .fun-confirmar, .fun-senha > .erp-aviso { justify-self: stretch; }
+.fun-senha__provisoria { display: grid; gap: var(--espaco-1); justify-items: start; }
+.fun-senha__provisoria > p { margin: 0; }
+.fun-senha__provisoria code { font-size: 1.0625rem; font-weight: var(--peso-forte); letter-spacing: 0.04em; user-select: all; }
 
 /* Aba Cargos: a tabela "Pode / Não pode" */
 .fun-permissoes__topo { display: grid; gap: var(--espaco-1); }

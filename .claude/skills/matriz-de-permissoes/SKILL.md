@@ -21,7 +21,8 @@ Fonte única: `packages/dominio/src/permissoes.ts`. Decisão: `docs/decisoes/001
    propósito: duas mudanças conscientes).
 3. Atualize a tabela da decisão 0011 (ou crie decisão nova se mudar regra do RC-12).
 4. Nunca dê ação de `ACOES_FINANCEIRAS` a caixa ou gerente (o que não é sócio; decisão 0041); nunca tire
-   `pagamento.marcar_pago` da exclusividade do caixa (regras inegociáveis).
+   `pagamento.marcar_pago` da exclusividade do caixa e do programador (regras inegociáveis; o programador
+   entrou com a decisão do responsável de 19/12/2026, decisão 0011).
 5. Mudança que o responsável não pediu: registre como hipótese e pergunte.
 
 ## Quem dá cada cargo

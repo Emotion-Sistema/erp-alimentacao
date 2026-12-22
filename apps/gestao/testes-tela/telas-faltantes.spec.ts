@@ -564,7 +564,7 @@ test.describe("Autorizações em cartões com ação", () => {
     const adm = await (await browser.newContext()).newPage();
     await entrar(adm, "administrador", true);
     await adm.goto("/autorizacoes");
-    await expect(adm.getByText("O caixa pede e quem libera (Supervisor, Sócio gerente ou Gerente) aprova ou recusa.", { exact: false })).toBeVisible();
+    await expect(adm.getByText("O caixa pede e quem libera (Supervisor, Sócio gerente, Gerente ou Programador) aprova ou recusa.", { exact: false })).toBeVisible();
     await expect(adm.locator('#lista-de-autorizacoes > li[data-situacao="esperando"]').first()).toContainText("Esperando resposta");
     await expect(adm.locator('[data-testid^="aprovar-"]')).toHaveCount(0);
     await expect(fortes(adm)).toHaveCount(0);

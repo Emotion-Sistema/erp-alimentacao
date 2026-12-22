@@ -151,6 +151,7 @@ import {
   NOME_DO_CARGO,
   pode,
   reiniciarSegundoFator,
+  definirNovaSenha,
   revogarEstacao,
   sair,
   sairDaEstacao,
@@ -447,6 +448,12 @@ export const reiniciarSegundoFatorDoUsuario = seguroComId(async (req, p) => {
   await reiniciarSegundoFator(obterBanco(), await ator(req), idDe(p));
   return json({ ok: true });
 });
+
+/**
+ * "Definir nova senha" de outra pessoa (decisão 0011, 19/12/2026): a senha provisória vai só nesta resposta (sem cache),
+ * uma vez. O domínio confere a ação (`usuarios.nova_senha`), o alcance, as travas e avisa os sócios investidores.
+ */
+export const definirNovaSenhaDoUsuario = seguroComId(async (req, p) => json(await definirNovaSenha(obterBanco(), await ator(req), idDe(p))));
 
 // ---------- auditoria e avisos ----------
 

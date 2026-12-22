@@ -93,6 +93,8 @@ type Props = {
   podeDesbloquear: boolean;
   /** Muda a chave "Desconto de funcionário" (funcionarios.desconto, decisão 0062); a API confere de novo. */
   podeMudarDesconto: boolean;
+  /** "Definir nova senha" de outra pessoa (`usuarios.nova_senha`, decisão 0011, 19/12/2026); a API confere de novo. */
+  podeDefinirSenha: boolean;
   /** Último acesso é dado de auditoria: só com `auditoria.ver` (o servidor manda `null` para os outros). */
   verUltimoAcesso: boolean;
   tabela: TabelaDeCargos;
@@ -679,6 +681,7 @@ function GavetaDaPessoa({
   podeGerenciar,
   podeDesbloquear,
   podeMudarDesconto,
+  podeDefinirSenha,
   recarregar,
 }: Props & { u: Usuario; nomeDoCargo: (c: string) => string; agir: Agir; recarregar: () => Promise<void>; aoFechar: () => void }) {
   const [aba, setAba] = useState<AbaDaPessoa>("dados");
@@ -897,10 +900,67 @@ function GavetaDaPessoa({
               )}
             </>
           )}
+          {podeDefinirSenha && podeMexer && <NovaSenhaDaPessoa u={u} rota={rota} />}
           {propria && <p className="fun-nota">Para trocar o seu código da cozinha, use Minha conta.</p>}
         </PainelDaAba>
       </AjudaRecolhida>
     </JanelaModal>
+  );
+}
+
+// ---------------------------------------------------------------- Definir nova senha (decisão 0011, 19/12/2026)
+
+/**
+ * "Definir nova senha" na aba Acesso da gaveta da pessoa (quem perdeu a senha). Só para o sócio investidor e o
+ * programador (`usuarios.nova_senha`; o servidor confere de novo, com a quarentena e as travas). Pede confirmação; a
+ * senha provisória vem do servidor e aparece UMA vez, só aqui (não volta na lista nem fica guardada na tela depois de
+ * fechar a gaveta). A pessoa sai de todos os aparelhos e cria a senha dela no próximo login.
+ */
+function NovaSenhaDaPessoa({ u, rota }: { u: Usuario; rota: string }) {
+  const [confirmando, setConfirmando] = useState(false);
+  const [ocupado, setOcupado] = useState(false);
+  const [erro, setErro] = useState("");
+  const [senha, setSenha] = useState<string | null>(null);
+
+  async function definir() {
+    setOcupado(true);
+    setErro("");
+    const r = await chamar<{ senhaProvisoria: string }>(`${rota}/nova-senha`, "POST", {});
+    setOcupado(false);
+    setConfirmando(false);
+    if (r.ok && r.dados?.senhaProvisoria) setSenha(r.dados.senhaProvisoria);
+    else setErro(r.mensagem);
+  }
+
+  return (
+    <section className="fun-senha" aria-label="Senha" data-testid="nova-senha-da-pessoa">
+      <h3 className="fun-gaveta__secao">Senha</h3>
+      <p className="fun-suave">Perdeu a senha? O sistema cria uma senha provisória, que aparece uma vez só. A pessoa sai de todos os aparelhos e, ao entrar com ela, cria a senha dela.</p>
+      {erro && <Aviso tipo="perigo">{erro}</Aviso>}
+      {senha ? (
+        <div className="fun-senha__provisoria" role="status">
+          <SeloDeSituacao situacao="atencao">Senha provisória</SeloDeSituacao>
+          <p>
+            Senha provisória de {u.nome}: <code data-testid="senha-provisoria">{senha}</code>
+          </p>
+          <p className="fun-nota">Ela aparece só agora: anote e entregue em mãos. Ao fechar, não dá para ver de novo (se perder, defina outra). Os sócios investidores e {u.nome} foram avisados no sino.</p>
+        </div>
+      ) : confirmando ? (
+        <div className="fun-confirmar" role="alertdialog" aria-label="Confirmar a senha nova">
+          <p>{u.nome} sai de todos os aparelhos agora e os sócios investidores são avisados. Confirmar?</p>
+          <Botao variante="secundario" onClick={() => setConfirmando(false)}>
+            Cancelar
+          </Botao>
+          <Botao variante="primario" disabled={ocupado} onClick={() => void definir()}>
+            {ocupado ? "Definindo..." : `Sim, definir nova senha de ${u.nome}`}
+          </Botao>
+        </div>
+      ) : (
+        <Botao variante="secundario" onClick={() => setConfirmando(true)}>
+          Definir nova senha
+        </Botao>
+      )}
+    </section>
   );
 }
 

@@ -11,7 +11,7 @@ import { ErroDeRegra } from "./erros";
 import { podeAtribuir } from "./permissoes";
 import { cifrar, decifrar } from "./segredos";
 import { cargosVigentes, exigir, type Ator } from "./sessao";
-import { avisarSociosInvestidores, conferirSocioInvestidor, registrarSeRecusa, travarMudancaDeCargo } from "./socio-investidor";
+import { avisaAoMexerNoAcesso, avisarSociosInvestidores, conferirQuarentenaSobreProtegido, conferirSocioInvestidor, registrarSeRecusa, travarMudancaDeCargo } from "./socio-investidor";
 
 export const SEGUNDO_FATOR_MAX_ERROS = 5;
 export const SEGUNDO_FATOR_BLOQUEIO_MIN = 15;
@@ -131,8 +131,9 @@ export async function confirmarSegundoFator(db: Banco, ator: Ator | null, dados:
 /**
  * Outro gestor apaga o segundo fator de alguém (celular perdido). Encerra as sessões dele: até configurar de novo, a
  * pessoa não entra. Por isso, de quem é sócio investidor, segue a H2 da decisão 0011 (3ª rodada da revisão do PR 357):
- * só outro sócio investidor, fora da quarentena, zera; o programador e a conta "fantoche" em quarentena, não (antes
- * zeravam quantas vezes quisessem, sem aviso, e o sócio investidor nunca terminava de entrar). Dentro da trava única das
+ * só outro sócio investidor, fora da quarentena, ou o programador zera; a conta "fantoche" em quarentena, não. O
+ * programador voltou a zerar com a resposta do responsável de 19/12/2026 ("Programador pode conseguir excluir qualquer
+ * um, inclusive em casos de perda de celular ou senha"), sem quarentena e sempre com o aviso. Dentro da trava única das
  * mudanças de cargo (H4, com H3: quem age ainda vale), com a pessoa travada e os cargos dela relidos; o aviso urgente vai
  * aos sócios investidores na mesma transação (feito) ou depois (recusado, agrupado).
  */
@@ -152,6 +153,7 @@ export async function reiniciarSegundoFator(db: Banco, ator: Ator | null, usuari
       const agora = (await cargosVigentes(trx, usuarioId)).map((c) => c.cargo);
       if (!podeAtribuir(quem.cargoAtivo, agora)) throw new ErroDeRegra("conflito", "Os cargos dessa pessoa mudaram agora há pouco. Atualize a tela e tente de novo.");
       const ehSocio = agora.includes("dono");
+      await conferirQuarentenaSobreProtegido(trx, quem, "reiniciar_segundo_fator", usuarioId, agora);
       await conferirSocioInvestidor(trx, quem, "reiniciar_segundo_fator", usuarioId, ehSocio, false);
       await trx
         .updateTable("usuario")
@@ -160,7 +162,9 @@ export async function reiniciarSegundoFator(db: Banco, ator: Ator | null, usuari
         .execute();
       await trx.updateTable("sessao").set({ revogada_em: new Date() }).where("usuario_id", "=", usuarioId).where("revogada_em", "is", null).execute();
       await auditar(trx, { usuarioId: quem.usuarioId, acao: "segundo_fator.reiniciar", resultado: "permitido", alvoTipo: "usuario", alvoId: usuarioId, ip: quem.ip });
-      if (ehSocio) await avisarSociosInvestidores(trx, quem, { operacao: "reiniciar_segundo_fator", alvoId: usuarioId });
+      // H7 (2ª rodada da revisão do PR 366): zerar o segundo fator de um sócio (investidor ou gerente) ou de um Programador
+      // avisa todos os sócios investidores e a pessoa (antes, só o do sócio investidor).
+      if (avisaAoMexerNoAcesso(agora)) await avisarSociosInvestidores(trx, quem, { operacao: "reiniciar_segundo_fator", alvoId: usuarioId });
     });
   } catch (e) {
     await registrarSeRecusa(db, quem, e, "segundo_fator.reiniciar");
