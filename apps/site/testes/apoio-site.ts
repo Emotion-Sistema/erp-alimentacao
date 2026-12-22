@@ -27,3 +27,17 @@ export async function prepararSite(): Promise<{ db: Banco; urlDoSite: string; pr
   const urlDoSite = await ligarPapelDoSite(URL_TESTE, senhaLocalDoSite());
   return { db, urlDoSite, produto: { ...slugs, nome, versao: sha.slice(0, 16), bytes } };
 }
+
+/**
+ * Fecha as conexões do site carregado antes de recarregar os módulos (vi.resetModules + apagar o globalThis). O papel
+ * erp_site tem LIMITE DE 10 CONEXÕES (papeis.ts, migração 0052), e o papel vale para o PostgreSQL inteiro, não para um
+ * banco: as suítes de outras sessões na mesma máquina dividem as mesmas 10. Sem fechar, cada recarga deixava os pools
+ * velhos com conexões paradas por até 30 s (o cms.teste.ts chegava a 8 de uma vez), e a 11ª, de quem fosse, levava
+ * "too many connections for role erp_site": a página caía no aviso de fora do ar e a foto respondia 503 (visto em
+ * 22/12/2026 no registro do PostgreSQL, com outra suíte rodando junto). Fechando antes, cada arquivo usa no máximo 4.
+ */
+export async function fecharConexoesDoSite(): Promise<void> {
+  const g = globalThis as { __vitrine?: { pools: Record<"dados" | "fotos" | "previa", { end: () => Promise<void> }> | null } };
+  const p = g.__vitrine?.pools;
+  if (p) await Promise.all([p.dados.end(), p.fotos.end(), p.previa.end()].map((x) => x.catch(() => undefined)));
+}

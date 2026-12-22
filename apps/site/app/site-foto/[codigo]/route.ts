@@ -6,6 +6,7 @@
  * (decisão 0052; antes era guardada por 1 ano). A foto que veio com o site manda para o arquivo fixo (public/fotos).
  */
 import { lerConteudoDoSite, lerFotoDoSite } from "../../_partes/conteudo-do-site";
+import { registrarFalhaDaFoto } from "../../_partes/registro";
 
 const CODIGO = /^[0-9a-f]{20}$/;
 const SEM_FOTO = () => new Response("Foto não encontrada.", { status: 404, headers: { "Cache-Control": "public, max-age=60" } });
@@ -23,7 +24,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ codigo: 
   let conteudo: Buffer | null;
   try {
     conteudo = await lerFotoDoSite(codigo);
-  } catch {
+  } catch (e) {
+    registrarFalhaDaFoto("site-foto", e);
     return FORA();
   }
   if (!conteudo) return SEM_FOTO();

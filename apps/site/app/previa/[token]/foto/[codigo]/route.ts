@@ -3,6 +3,7 @@
  * cache público (é de um rascunho).
  */
 import { lerFotoDaPrevia } from "../../../../_partes/conteudo-do-site";
+import { registrarFalhaDaFoto } from "../../../../_partes/registro";
 
 const CODIGO = /^[0-9a-f]{20}$/;
 
@@ -13,7 +14,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ token: 
   let conteudo: Buffer | null;
   try {
     conteudo = await lerFotoDaPrevia(token, codigo);
-  } catch {
+  } catch (e) {
+    registrarFalhaDaFoto("previa-foto", e);
     return new Response("Foto indisponível agora.", { status: 503, headers: { "Retry-After": "60", "Cache-Control": "no-store" } });
   }
   if (!conteudo) return sem();

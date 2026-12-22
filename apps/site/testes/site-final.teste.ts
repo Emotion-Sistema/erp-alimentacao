@@ -12,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ligarPapelDoSite, senhaLocalDoOrcamento, sql, type Banco } from "@erp/banco";
 import { cancelarDataEspecial, PRIVACIDADE_MEDICAO_DE_VISITAS, publicarVersaoDoSite, salvarDataDaUnidade, salvarRascunhoDoSite, verPaginaDoSite, type Ator, type ConteudoDe } from "@erp/dominio";
 import { atorDoCargo } from "../../../packages/dominio/testes/apoio";
-import { prepararSite, URL_TESTE } from "./apoio-site";
+import { prepararSite, URL_TESTE, fecharConexoesDoSite } from "./apoio-site";
 
 vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), connection: async () => undefined }));
 vi.mock("next/navigation", () => ({
@@ -25,12 +25,8 @@ let db: Banco;
 let socio: Ator;
 let produto: Awaited<ReturnType<typeof prepararSite>>["produto"];
 
-async function fecharConexoes() {
-  const p = (globalThis as { __vitrine?: { pools: Record<"dados" | "fotos" | "previa", { end: () => Promise<void> }> | null } }).__vitrine?.pools;
-  if (p) await Promise.all([p.dados.end(), p.fotos.end(), p.previa.end()].map((x) => x.catch(() => undefined)));
-}
 async function carregar() {
-  await fecharConexoes();
+  await fecharConexoesDoSite();
   vi.resetModules();
   for (const k of ["__vitrine", "__conteudoDoSite", "__kit", "__medicao"]) delete (globalThis as Record<string, unknown>)[k];
   const html = async (p: Promise<Parameters<typeof renderToStaticMarkup>[0]>) => renderToStaticMarkup(await p);
@@ -99,7 +95,7 @@ beforeAll(async () => {
   hojeNaLoja = (await sql<{ d: string }>`SELECT to_char((now() AT TIME ZONE 'America/Sao_Paulo')::date, 'YYYY-MM-DD') AS d`.execute(db)).rows[0]!.d;
 });
 afterAll(async () => {
-  await fecharConexoes();
+  await fecharConexoesDoSite();
   await db.destroy();
 });
 
