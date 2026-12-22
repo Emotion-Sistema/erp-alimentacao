@@ -142,7 +142,9 @@ describe("D1: aviso de lote perto do vencimento", () => {
     expect(a).toHaveLength(1);
     expect(a[0]).toMatchObject({ prioridade: "normal", para_cargos: ["cozinheira", "gerente_geral", "gerente"] });
     expect(a[0]!.texto).toMatch(new RegExp(`^Perto do vencimento: ".*Presunto.*" \\(([A-Z][A-Z0-9]{1,4}-\\d{3})\\) vence em 2 dias \\(${ddmm(mais(hoje, 5))}\\), em Alimentos da cozinha\\. Use primeiro o \\1 ou registre o descarte\\.$`));
-    expect(a[0]!.texto).not.toMatch(/800/);
+    // Sem a quantidade (800): conferido fora do nome entre aspas (que leva um sufixo sorteado, que pode ter "800": a main
+    // falhou assim em 22/12/2026, com o sufixo "a48007") e do código do lote (3 algarismos sorteados).
+    expect(a[0]!.texto.replace(/"[^"]*"/, '""').replace(/\([A-Z][A-Z0-9]{1,4}-\d{3}\)/g, "()")).not.toMatch(/800/);
     expect(a[0]!.dados).toMatchObject({ itemId: item, area: "cozinha", validade: mais(hoje, 5), codigo: "L77", acao: "usar_primeiro" });
   });
 
