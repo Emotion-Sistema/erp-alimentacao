@@ -53,7 +53,7 @@ button:focus-visible { outline: 6px solid var(--marca); outline-offset: 4px; }
 
 /* ===== Palco e moldura do totem (1080 x 1920, tela em pé) ===== */
 .palco { flex: 1; display: flex; align-items: center; justify-content: center; padding: 16px; min-width: 0; }
-.moldura { width: 1080px; height: 1920px; flex: none; transform-origin: center center; border-radius: 28px; box-shadow: 0 0 0 14px #131111, 0 0 0 16px #4A382E, 0 30px 80px rgba(0,0,0,.6); overflow: hidden; position: relative; background: var(--fundo); }
+.moldura { width: 1080px; height: 1920px; flex: none; transform-origin: center center; border-radius: 28px; box-shadow: 0 0 0 14px #131111, 0 0 0 16px #4A382E, 0 30px 80px rgba(0,0,0,.6); overflow: hidden; position: relative; background: var(--fundo); isolation: isolate; }
 .totem { position: absolute; inset: 0; font-size: 30px; line-height: 1.35; }
 .totem.letra-maior { font-size: 36px; }
 .tela { position: absolute; inset: 0; display: none; flex-direction: column; background: var(--fundo); }
@@ -91,12 +91,12 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
 
 /* ===== 1. Descanso ===== */
 #t-descanso { background: #120D0B; color: #FFFDF9; cursor: pointer; }
-.slides { position: absolute; inset: 0; }
-.slides img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 1.4s ease; transform: scale(1.06); }
-/* A foto nova aparece POR CIMA da que sai; a que sai fica inteira e segue o mesmo zoom (sem pulo nem fundo escuro). */
-.slides img.ativa { opacity: 1; z-index: 2; animation: zoom 9s linear forwards; }
-.slides img.saindo { opacity: 1; z-index: 1; animation: zoom 9s linear forwards; transition: none; }
-@keyframes zoom { from { transform: scale(1.06); } to { transform: scale(1.16); } }
+/* Fotos paradas (sem zoom), trocando só por transparência: a nova entra POR CIMA da que sai, então o fundo escuro
+   nunca aparece. As fotos ficam numa camada própria (z-index 0), sempre ATRÁS dos textos e do botão. */
+.slides { position: absolute; inset: 0; z-index: 0; isolation: isolate; }
+.slides img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 1.2s ease; }
+.slides img.ativa { opacity: 1; z-index: 2; }
+.slides img.saindo { opacity: 1; z-index: 1; transition: none; }
 .descanso-veu { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(18,13,11,.55) 0%, rgba(18,13,11,0) 28%, rgba(18,13,11,.15) 50%, rgba(18,13,11,.92) 78%, #120D0B 100%); }
 .descanso-topo { position: absolute; top: 70px; left: 0; right: 0; display: flex; justify-content: center; }
 .descanso-topo img { height: 210px; }
@@ -105,7 +105,7 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
 .descanso-texto h2 { font-family: var(--titulo); font-size: 120px; line-height: .98; margin: 0 0 24px; color: #FFFDF9; }
 .descanso-texto h2 em { font-style: normal; color: var(--ouro); }
 .descanso-texto p { font-size: 38px; margin: 0; color: #F6EADB; }
-.descanso-prato { position: absolute; right: 56px; bottom: 790px; text-align: right; background: rgba(18,13,11,.62); padding: 18px 26px; border-radius: 22px; backdrop-filter: blur(4px); }
+.descanso-prato { position: absolute; right: 56px; bottom: 790px; text-align: right; background: rgba(18,13,11,.72); padding: 18px 26px; border-radius: 22px; }
 .descanso-prato b { display: block; font-family: var(--titulo); font-size: 40px; }
 .descanso-prato span { font-size: 26px; color: #CDB8A3; }
 .toque { position: absolute; left: 72px; right: 72px; bottom: 90px; height: 150px; border-radius: 999px; background: var(--ambar); color: #2A1710; display: flex; align-items: center; justify-content: center; gap: 22px; font-weight: 700; font-size: 44px; box-shadow: 0 12px 34px rgba(0,0,0,.35); }
