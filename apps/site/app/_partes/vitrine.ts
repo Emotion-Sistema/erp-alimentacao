@@ -10,6 +10,7 @@
 import { Pool } from "pg";
 import type { DiaDoHorario, JanelaDaCategoria } from "./agora";
 import type { Turno } from "../conteudo";
+import { registrarErroDoSite } from "./registro";
 
 export type PaginaComPreco = "inicio" | "cardapio" | "produto";
 
@@ -210,7 +211,7 @@ export async function lerVitrine(): Promise<Vitrine | null> {
       // Uma linha no registro por minuto, sem a URL nem a senha.
       if (Date.now() - estado.erroEm > 60_000) {
         estado.erroEm = Date.now();
-        console.error(JSON.stringify({ processo: "site", nivel: "erro", mensagem: "vitrine fora do ar; usando a última versão", erro: e instanceof Error ? e.message : String(e) }));
+        registrarErroDoSite("vitrine fora do ar; usando a última versão", e);
       }
       return estado.ultima;
     })
