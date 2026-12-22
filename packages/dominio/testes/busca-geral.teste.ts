@@ -19,7 +19,7 @@ import {
   type Ator,
   type RespostaDaBusca,
 } from "../src/index";
-import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
+import { atorDoCargo, bancoDeTeste, naMesmaJanela, prepararDados } from "./apoio";
 
 let db: Banco;
 let dono: Ator;
@@ -266,14 +266,16 @@ describe("limites", () => {
   });
 
   it(`até ${BUSCAS_POR_MINUTO} buscas por minuto por pessoa`, async () => {
-    const login = `busca.limite.${sufixo}`;
-    await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Limite ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
-    const a = await atorDoCargo(db, "supervisor", login);
-    // Começa numa janela nova do minuto, para não cortar a contagem no meio.
-    const segundos = new Date().getSeconds();
-    if (segundos > 45) await new Promise((ok) => setTimeout(ok, (61 - segundos) * 1000));
-    for (let i = 0; i < BUSCAS_POR_MINUTO; i++) await buscar(a, "zz");
-    expect((await erroDe(buscar(a, "zz"))).codigo).toBe("bloqueado");
+    // Numa janela só do limite (minuto fixo, pelo relógio do BANCO, não o do processo), com uma pessoa nova a cada
+    // tentativa (o limite é por pessoa).
+    const barrada = await naMesmaJanela(db, ["minuto"], async () => {
+      const login = `busca.limite.${sufixo}.${Math.floor(Math.random() * 1e6)}`;
+      await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Limite ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
+      const a = await atorDoCargo(db, "supervisor", login);
+      for (let i = 0; i < BUSCAS_POR_MINUTO; i++) await buscar(a, "zz");
+      return (await erroDe(buscar(a, "zz"))).codigo;
+    }, 15);
+    expect(barrada).toBe("bloqueado");
     // Outra pessoa não é afetada.
     await expect(buscar(supervisor, "zz")).resolves.toBeTruthy();
   }, 40_000);

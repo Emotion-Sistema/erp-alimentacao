@@ -22,7 +22,7 @@ import {
   VERSAO_DO_ACEITE,
   type Ator,
 } from "@erp/dominio";
-import { atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "../../../packages/dominio/testes/apoio";
+import { atorDoCargo, bancoDaLoja, bancoDeTeste, naMesmaJanela, prepararDados } from "../../../packages/dominio/testes/apoio";
 import * as conta from "../src/servidor/conta";
 import { blocoV6, enderecoDoLimite } from "../src/servidor/http";
 import * as loja from "../src/servidor/loja-online";
@@ -103,9 +103,13 @@ describe("API da conta do cliente", () => {
   });
 
   it("limite por e-mail: 3 pedidos de código por minuto para o mesmo endereço", async () => {
-    const email = `api.${s}.limite@exemplo.com`;
-    const status: number[] = [];
-    for (let i = 0; i < 4; i++) status.push((await agir("codigo", { corpo: { email } })).status);
+    // Numa janela só do limite (minuto fixo, pelo relógio do banco), com um e-mail novo a cada tentativa.
+    const status = await naMesmaJanela(db, ["minuto"], async () => {
+      const email = `api.${s}.limite.${randomUUID().slice(0, 6)}@exemplo.com`;
+      const st: number[] = [];
+      for (let i = 0; i < 4; i++) st.push((await agir("codigo", { corpo: { email } })).status);
+      return st;
+    });
     expect(status).toEqual([200, 200, 200, 429]);
   });
 
@@ -159,8 +163,13 @@ describe("código ligado ao aparelho que o pediu", () => {
     expect(cookie).not.toContain(corpo.codigoDeTeste);
     // Outros IPs gastam o teto do e-mail (30 por hora), sem o cookie.
     const errado = corpo.codigoDeTeste === "000000" ? "000001" : "000000";
-    await sql`INSERT INTO limite_tentativa (chave, janela, contagem) VALUES (${`entrar:em:${resumoCurtoDoEmail(email)}`}, date_trunc('hour', now()), ${ENTRADAS_POR_EMAIL})`.execute(db);
-    expect((await agir("entrar", { corpo: { email, codigo: errado }, ip: "198.51.100.77" })).status).toBe(429);
+    // O teto preenchido e a tentativa na MESMA hora (a janela fixa do limite; pelo relógio do banco).
+    const barrado = await naMesmaJanela(db, ["hora"], async () => {
+      await sql`INSERT INTO limite_tentativa (chave, janela, contagem) VALUES (${`entrar:em:${resumoCurtoDoEmail(email)}`}, date_trunc('hour', now()), ${ENTRADAS_POR_EMAIL})
+        ON CONFLICT (chave, janela) DO UPDATE SET contagem = ${ENTRADAS_POR_EMAIL}`.execute(db);
+      return (await agir("entrar", { corpo: { email, codigo: errado }, ip: "198.51.100.77" })).status;
+    });
+    expect(barrado).toBe(429);
     // A dona, com o cookie do aparelho onde pediu, de outro IP: entra.
     const entrou = await agir("entrar", {
       corpo: { email, codigo: corpo.codigoDeTeste, cadastro: { nome: "Dona API", telefone: "32999992222", aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } },
@@ -179,14 +188,18 @@ describe("limites e convênio pela API", () => {
     const original = { ...conta.LIMITES_DA_CONTA.ver };
     const limites = conta.LIMITES_DA_CONTA.ver as { ip: number; todos: number };
     try {
-      const rodada = Math.floor(Math.random() * 200) + 20;
-      const geral = Number((await sql<{ c: number }>`SELECT coalesce(max(contagem), 0)::int AS c FROM limite_publico WHERE chave = 'cliente:ver:todos' AND janela = date_trunc('minute', now())`.execute(db)).rows[0]!.c);
-      limites.ip = 2;
-      limites.todos = geral + 4;
-      const s1: number[] = [];
-      for (let i = 0; i < 8; i++) s1.push((await conta.verConta(req("/api/loja/conta", { metodo: "GET", ip: `10.${rodada}.3.3` }))).status);
+      // A conta do "todos" e a rajada na MESMA janela do minuto (pelo relógio do banco), com IPs novos a cada tentativa.
+      const [s1, outroIp] = await naMesmaJanela(db, ["minuto"], async () => {
+        const rodada = Math.floor(Math.random() * 200) + 20;
+        const geral = Number((await sql<{ c: number }>`SELECT coalesce(max(contagem), 0)::int AS c FROM limite_publico WHERE chave = 'cliente:ver:todos' AND janela = date_trunc('minute', now())`.execute(db)).rows[0]!.c);
+        limites.ip = 2;
+        limites.todos = geral + 4;
+        const st: number[] = [];
+        for (let i = 0; i < 8; i++) st.push((await conta.verConta(req("/api/loja/conta", { metodo: "GET", ip: `10.${rodada}.3.3` }))).status);
+        return [st, (await conta.verConta(req("/api/loja/conta", { metodo: "GET", ip: `10.${rodada}.4.4` }))).status] as const;
+      });
       expect(s1).toEqual([200, 200, 429, 429, 429, 429, 429, 429]);
-      expect((await conta.verConta(req("/api/loja/conta", { metodo: "GET", ip: `10.${rodada}.4.4` }))).status).toBe(200);
+      expect(outroIp).toBe(200);
     } finally {
       Object.assign(conta.LIMITES_DA_CONTA.ver, original);
       if (antes === undefined) delete process.env.CONFIAR_PROXY;

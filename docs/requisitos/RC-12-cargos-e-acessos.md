@@ -13,7 +13,7 @@ pode fazer vem do cargo. Permissão é verificada no servidor em cada ação.
 | **Financeiro** | Financeiro completo | Da compra ao pagamento, conciliação e documentos para a contabilidade externa (RC-15) |
 | **Supervisor** | Atendimento, salão e funcionários de salão; cozinha **só para ver**; alterar e corrigir pedidos; estoque dos freezers de bebida do salão, da cafeteria e dos potes de sorvete (RC-11) | Turno do salão; autorizações do caixa e do atendimento |
 | **Atendente** | Atendimento: mesas, pedidos, acompanhamento, entrega; **altera pedido** (não cancela) | Lança o pedido e marca **Entregue**. Cada alteração feita por atendente avisa os supervisores e aparece para o gerente numa aba de alterações, com motivo (lançado errado ou cliente trocou) |
-| **Caixa** | Frente de caixa e a própria movimentação do dia (RC-13) | Recebe; **só o caixa marca Pago**; organiza motoboys |
+| **Caixa** | Frente de caixa e a própria movimentação do dia (RC-13) | Recebe; **só o caixa (ou o Programador) marca Pago** (decisão do responsável de 19/12/2026, 0011); organiza motoboys |
 | **Cozinheira** | Telas de produção; estoque de alimentos da cozinha: abastecer a linha, contagem, perda, "acabou" | Produção e controle do estoque que usa |
 | **Auxiliar de cozinha** | Telas de produção (fila, iniciar, pronto); contagem quando designado | Apoio à produção |
 | **Motoboy próprio** | Aplicativo de entregas (RC-14): só as entregas atribuídas a ele | Entrega e prestação de contas |
@@ -30,7 +30,7 @@ mais de um cargo, com o cargo ativo sempre visível na tela.
 | **Supervisor e cozinha** | Não toca nas telas de produção. Para corrigir um pedido, ele **altera o pedido** no aplicativo de atendimento; a cozinha recebe a alteração destacada, com som (RC-10). Assim a produção continua sendo registrada só por quem produz |
 | **Caixa e financeiro** | O caixa vê a própria sessão e a movimentação do dia. O fechamento alimenta o financeiro automaticamente, sem o caixa ter acesso a ele |
 | **Estoque por área** | Cozinha: alimentos da cozinha. Supervisor: bebidas do salão, cafeteria e potes de sorvete. Cada um vê e movimenta só a sua área. Compras de todas: gerência (sócio gerente e gerente) |
-| **Entregue x Pago** | Atendente marca Entregue (o atendimento se encerra). Só o caixa marca Pago. Nada é apagado |
+| **Entregue x Pago** | Atendente marca Entregue (o atendimento se encerra). Só o caixa (ou o Programador, decisão do responsável de 19/12/2026) marca Pago. Nada é apagado |
 
 ## Login na cozinha (tablets compartilhados)
 Problema: o tablet é da estação, não da pessoa, e as mãos estão ocupadas e sujas.

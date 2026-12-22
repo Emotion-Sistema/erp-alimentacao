@@ -3,7 +3,7 @@ import { sql, type Banco } from "@erp/banco";
 import { z } from "zod";
 import { auditar } from "./auditoria";
 import { ErroDeRegra } from "./erros";
-import { conferirSenha, hashParaTempoConstante } from "./senha";
+import { conferirSenha, hashParaTempoConstante, hashSenha, SENHA_MINIMO } from "./senha";
 import { CARGOS, exigeSegundoFator, pode, type Acao } from "./permissoes";
 import { matriculaDigitada } from "./matricula-comum";
 
@@ -67,7 +67,7 @@ export async function cargosVigentes(db: Banco, usuarioId: number): Promise<{ ca
  * MESMA linha da pessoa: a contagem de erros e o bloqueio (na linha) são por pessoa. `via` só vai para a auditoria.
  */
 async function acharParaEntrar(db: Banco, digitado: string) {
-  const colunas = ["id", "nome", "login", "senha_hash", "ativo", "senha_bloqueada_ate"] as const;
+  const colunas = ["id", "nome", "login", "senha_hash", "ativo", "senha_bloqueada_ate", "senha_provisoria"] as const;
   if (/^[0-9]+$/.test(digitado.trim())) {
     const matricula = matriculaDigitada(digitado);
     const u = matricula === null ? undefined : await db.selectFrom("usuario").select(colunas).where("matricula", "=", matricula).executeTakeFirst();
@@ -104,7 +104,21 @@ export async function conferirLoginESenha(
   /** Vai junto em toda auditoria desta conferência (ex.: quem pediu a liberação e qual pedido). */
   contexto: Record<string, unknown> = {},
   alvo?: { tipo: string; id: number },
-): Promise<{ id: number; nome: string; login: string; via: "matricula" | "usuario" }> {
+  /**
+   * Senha provisória (migração 0089, "Definir nova senha"): só a entrada (`entrar`) aceita, para a pessoa criar a dela.
+   * Nos outros usos (a liberação no aparelho de outra pessoa, o desbloqueio da tela do caixa) é recusada: quem definiu a
+   * senha provisória sabe qual é, e ela não autoriza nada em nome da pessoa.
+   */
+  opcoes: { aceitarSenhaProvisoria?: boolean } = {},
+): Promise<{
+  id: number;
+  nome: string;
+  login: string;
+  via: "matricula" | "usuario";
+  senhaProvisoria: boolean;
+  /** O hash que a senha digitada conferiu (só para `entrar` conferir de novo, com a pessoa travada; nunca sai do servidor). */
+  hashConferido: string;
+}> {
   const parse = dadosEntrada.safeParse(dados);
   if (!parse.success) throw new ErroDeRegra("dados_invalidos", "Informe usuário e senha.");
   const { login, senha } = parse.data;
@@ -177,8 +191,64 @@ export async function conferirLoginESenha(
     await auditar(db, { usuarioId: usuario.id, acao, resultado: "recusado", alvoTipo: alvo?.tipo, alvoId: alvo?.id, detalhes: { ...contexto, login: usuario.login, via, motivo: "bloqueado" }, ip: origem.ip });
     throw new ErroDeRegra("bloqueado", mensagemBloqueio);
   }
+  if (usuario.senha_provisoria && !opcoes.aceitarSenhaProvisoria) {
+    await auditar(db, { usuarioId: usuario.id, acao, resultado: "recusado", alvoTipo: alvo?.tipo, alvoId: alvo?.id, detalhes: { ...contexto, login: usuario.login, via, motivo: "senha_provisoria" }, ip: origem.ip });
+    throw new ErroDeRegra("sem_permissao", "Esta pessoa está com uma senha provisória. Ela entra no sistema, cria a senha dela e então pode autorizar.");
+  }
 
-  return { id: usuario.id, nome: usuario.nome, login: usuario.login, via };
+  return { id: usuario.id, nome: usuario.nome, login: usuario.login, via, senhaProvisoria: usuario.senha_provisoria, hashConferido: usuario.senha_hash };
+}
+
+/** A senha nova que a pessoa cria no lugar da provisória (no mesmo pedido da entrada). */
+const dadosSenhaNova = z.object({
+  novaSenha: z
+    .string({ error: `Crie a sua senha nova, com pelo menos ${SENHA_MINIMO} caracteres.` })
+    .min(SENHA_MINIMO, `A senha nova precisa de pelo menos ${SENHA_MINIMO} caracteres.`)
+    .max(200, "A senha nova pode ter até 200 caracteres."),
+});
+
+/**
+ * A pessoa entrou com a senha PROVISÓRIA ("Definir nova senha", decisão 0011): nenhuma sessão é aberta com ela. Sem
+ * `novaSenha` no pedido, a resposta pede a senha nova (`trocar_senha`; a tela de entrada mostra os campos). Com ela, a
+ * senha nova (diferente da provisória, com o tamanho mínimo) entra no lugar, a marca desliga e a entrada segue. Tudo com a
+ * pessoa travada e a provisória conferida de novo: se, no meio, alguém definiu outra provisória (ou a pessoa foi
+ * desligada), nada muda.
+ */
+async function trocarSenhaProvisoria(db: Banco, usuario: { id: number; login: string; via: string }, dados: unknown, ip: string | null): Promise<string> {
+  const senha = (dados as { senha?: unknown }).senha as string;
+  const novaSenha = (dados as { novaSenha?: unknown } | null)?.novaSenha;
+  if (novaSenha === undefined || novaSenha === null || novaSenha === "") {
+    await auditar(db, { usuarioId: usuario.id, acao: "sessao.entrar", resultado: "recusado", detalhes: { login: usuario.login, via: usuario.via, motivo: "trocar_senha" }, ip });
+    throw new ErroDeRegra("trocar_senha", "Esta senha é provisória (outra pessoa definiu para você). Crie agora a sua senha nova para entrar.", { trocarSenha: true });
+  }
+  // RC-17 (revisão do PR 366, rodada 3): a senha nova recusada fica na auditoria, com o motivo; nenhuma senha vai junto.
+  const recusarSenhaNova = async (motivo: string, mensagem: string): Promise<never> => {
+    await auditar(db, { usuarioId: usuario.id, acao: "sessao.trocar_senha", resultado: "recusado", detalhes: { via: usuario.via, motivo }, ip });
+    throw new ErroDeRegra("dados_invalidos", mensagem, { trocarSenha: true });
+  };
+  const parse = dadosSenhaNova.safeParse({ novaSenha });
+  if (!parse.success) return recusarSenhaNova("senha_nova_invalida", parse.error.issues.map((i) => i.message).join(" "));
+  if (parse.data.novaSenha === senha) return recusarSenhaNova("senha_nova_igual_a_provisoria", "A senha nova precisa ser diferente da provisória.");
+  const hash = await hashSenha(parse.data.novaSenha);
+  const motivo = await db.transaction().execute(async (trx) => {
+    const u = (
+      await sql<{ senha_hash: string | null; senha_provisoria: boolean; ativo: boolean }>`
+        SELECT senha_hash, senha_provisoria, ativo FROM usuario WHERE id = ${usuario.id} FOR UPDATE`.execute(trx)
+    ).rows[0];
+    if (!u?.ativo) return "desligado";
+    if (!u.senha_provisoria) return "senha_ja_trocada";
+    if (!u.senha_hash || !(await conferirSenha(u.senha_hash, senha))) return "provisoria_mudou";
+    await trx.updateTable("usuario").set({ senha_hash: hash, senha_provisoria: false }).where("id", "=", usuario.id).execute();
+    // A senha (nem a provisória nem a nova) nunca vai para a auditoria.
+    await auditar(trx, { usuarioId: usuario.id, acao: "sessao.trocar_senha", resultado: "permitido", detalhes: { via: usuario.via }, ip });
+    return null;
+  });
+  if (motivo) {
+    // Revisão do PR 366: a recusa fica na auditoria, com o motivo (fora da transação, já desfeita).
+    await auditar(db, { usuarioId: usuario.id, acao: "sessao.trocar_senha", resultado: "recusado", detalhes: { via: usuario.via, motivo }, ip });
+    throw new ErroDeRegra("nao_autenticado", "Usuário ou senha incorretos.");
+  }
+  return hash;
 }
 
 export async function entrar(
@@ -186,12 +256,25 @@ export async function entrar(
   dados: unknown,
   origem: { ip: string | null; agente: string | null },
 ): Promise<{ token: string; expiraEm: Date; ator: Ator }> {
-  const usuario = await conferirLoginESenha(db, dados, origem, "sessao.entrar");
+  const usuario = await conferirLoginESenha(db, dados, origem, "sessao.entrar", {}, undefined, { aceitarSenhaProvisoria: true });
+  // O hash que tem de estar gravado na hora de abrir a sessão: o que a senha conferiu, ou o da senha nova que a pessoa
+  // acabou de criar no lugar da provisória.
+  const hashEsperado = usuario.senhaProvisoria ? await trocarSenhaProvisoria(db, usuario, dados, origem.ip) : usuario.hashConferido;
 
   const cargos = await cargosVigentes(db, usuario.id);
   const token = novoToken();
   const expiraEm = new Date(Date.now() + DURACAO_SESSAO_MS);
-  await db.transaction().execute(async (trx) => {
+  // Revisão do PR 366: entre conferir a senha e gravar a sessão, alguém pode ter definido uma senha nova (que encerra as
+  // sessões), desligado a pessoa ou trocado a senha dela. A sessão só nasce com a pessoa TRAVADA e, já com a trava, ainda
+  // ativa, sem senha provisória e com o mesmo hash que a senha conferiu. "Definir nova senha" e "desligar" travam a mesma
+  // linha: ou a sessão nasce antes (e eles a encerram), ou eles vêm antes (e a sessão não nasce).
+  const recusa = await db.transaction().execute(async (trx) => {
+    const u = (
+      await sql<{ senha_hash: string | null; senha_provisoria: boolean; ativo: boolean }>`
+        SELECT senha_hash, senha_provisoria, ativo FROM usuario WHERE id = ${usuario.id} FOR UPDATE`.execute(trx)
+    ).rows[0];
+    if (!u?.ativo) return "desligado";
+    if (u.senha_provisoria || u.senha_hash !== hashEsperado) return "senha_mudou";
     await trx
       .insertInto("sessao")
       .values({
@@ -204,7 +287,12 @@ export async function entrar(
       })
       .execute();
     await auditar(trx, { usuarioId: usuario.id, acao: "sessao.entrar", resultado: "permitido", detalhes: { cargoAtivo: cargos[0]?.cargo ?? null, via: usuario.via }, ip: origem.ip });
+    return null;
   });
+  if (recusa) {
+    await auditar(db, { usuarioId: usuario.id, acao: "sessao.entrar", resultado: "recusado", detalhes: { login: usuario.login, via: usuario.via, motivo: recusa }, ip: origem.ip });
+    throw new ErroDeRegra("nao_autenticado", "Usuário ou senha incorretos.");
+  }
 
   const ator = await atorDaSessao(db, token, origem.ip);
   if (!ator) throw new Error("Sessão recém-criada não encontrada.");
@@ -231,6 +319,9 @@ export async function atorDaSessao(db: Banco, token: string | undefined | null, 
     .where("sessao.revogada_em", "is", null)
     .where("sessao.expira_em", ">", new Date())
     .where("usuario.ativo", "=", true)
+    // Senha provisória (revisão do PR 366): nenhuma sessão vale enquanto ela não for trocada (a troca acontece na entrada,
+    // antes de a sessão nascer).
+    .where("usuario.senha_provisoria", "=", false)
     .executeTakeFirst();
   if (!linha) return null;
   const vigentes = await cargosVigentes(db, linha.usuarioId);

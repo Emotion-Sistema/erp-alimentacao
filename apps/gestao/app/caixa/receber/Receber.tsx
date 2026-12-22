@@ -4,7 +4,7 @@
  * Receber (E17 parte 2; RC-13 §2 e §3; decisão 0038): painel de contas da loja (quem espera pagamento há
  * mais tempo no topo, mudando de cor) e a janela da conta: itens, desconto, serviço, pagamentos e
  * receber em dinheiro (com troco), Pix, cartão ou vale (maquininha avulsa: bandeira e comprovante).
- * Pagamento misto: vários até quitar. Só o caixa marca Pago; o servidor confere tudo de novo.
+ * Pagamento misto: vários até quitar. Só o caixa (ou o programador) marca Pago; o servidor confere tudo de novo.
  *
  * Layout novo (decisão 0042, parte 12a), com o menu simples do aplicativo de função: as visões em abas com a contagem
  * (Esperando pagamento, Em atendimento, Pagas, Todas), a busca sem acento, a tabela (no celular, cartões) com a situação

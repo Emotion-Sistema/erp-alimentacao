@@ -31,7 +31,7 @@ Uma empresa/CNPJ e uma unidade. Hipótese de 5 a 15 dispositivos simultâneos, a
 | Cadastros e estoque | Produtos, ingredientes, unidades, receitas e adicionais, movimentos, inventário básico; estoque em uso e guardado; disponibilidade automática para venda; linhas saudável e de emergência; notificações ao responsável (RC-09) |
 | Pedido e produção | Registro pelo atendimento/caixa, mesas e comandas básicas, fila por setor, status e notificações, envio automático e consumo por ficha técnica (RC-01) |
 | Cargos e acessos | Um login por funcionário, permissões por cargo, login por código nos tablets da cozinha (RC-12) |
-| Caixa | Abertura, painel de contas, recebimento, fechamento cego, segurança, expedição (RC-13). Só o caixa marca Pago |
+| Caixa | Abertura, painel de contas, recebimento, fechamento cego, segurança, expedição (RC-13). Só o caixa (ou o Programador, 19/12/2026) marca Pago |
 | Registro e busca | Tudo registrado; busca de pedido com linha do tempo e tempos (RC-17) |
 | Comunicação | Aviso no aparelho e central interna em todos os aplicativos (RC-18) |
 | Financeiro | Básico na primeira entrega; completo com pacote para a contabilidade externa depois (RC-15) |

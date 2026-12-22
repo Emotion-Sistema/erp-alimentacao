@@ -252,7 +252,8 @@ describe("estação da cozinha e código pessoal", () => {
     let tela = await telaDaEstacao(db, e.token);
     // Outros testes também criam gente da cozinha: confere as duas da semente e que só a cozinha aparece.
     expect(tela.pessoas.map((p) => p.id)).toEqual(expect.arrayContaining([coz, aux]));
-    expect(new Set(tela.pessoas.map((p) => p.cargo))).toEqual(new Set(["auxiliar_cozinha", "cozinheira"]));
+    // O programador também é da estação desde 19/12/2026 (decisão 0011: "Programador pode fazer tudo!!!").
+    expect(new Set(tela.pessoas.map((p) => p.cargo))).toEqual(new Set(["auxiliar_cozinha", "cozinheira", "programador"]));
     expect(tela.pessoas.some((p) => p.cargo === "caixa")).toBe(false); // só quem é da cozinha aparece
 
     await entrarNaEstacao(db, e.token, { usuarioId: coz, codigo: CODIGO_DE_TESTE });

@@ -27,6 +27,7 @@ export const FRASE_DA_ACAO: Readonly<Record<Acao, { grupo: GrupoDaTabelaDeCargos
   // Pessoas e acesso
   "usuarios.ver": { grupo: "Pessoas e acesso", frase: "Ver os funcionários e os cargos" },
   "usuarios.gerenciar": { grupo: "Pessoas e acesso", frase: "Cadastrar funcionário, dar ou tirar cargo, definir o código do tablet (cozinha e cafeteria) e desligar" },
+  "usuarios.nova_senha": { grupo: "Pessoas e acesso", frase: "Definir uma senha nova (provisória) para outra pessoa que perdeu a senha" },
   "codigos.desbloquear": { grupo: "Pessoas e acesso", frase: "Desbloquear o código do tablet (cozinha e cafeteria) de outra pessoa" },
   "loja_online.ligar_minha_conta": { grupo: "Pessoas e acesso", frase: "Gerar o código que liga o desconto de funcionário na própria conta da loja online" },
   "funcionarios.desconto": { grupo: "Pessoas e acesso", frase: "Ligar ou desligar o desconto de funcionário de cada pessoa (caixa e loja online)" },
@@ -122,12 +123,16 @@ export type TabelaDeCargos = {
 function notaDaExclusiva(a: Acao): { curta: string; longa: string } | null {
   const quem = ACOES_EXCLUSIVAS[a];
   if (!quem) return null;
+  // Definir nova senha de outra pessoa (19/12/2026): só o sócio investidor e o programador.
+  if (quem.length > 0 && quem.every((c) => c === "dono" || c === "programador"))
+    return { curta: "Só o sócio investidor e o programador", longa: "Só o sócio investidor e o programador (nem o sócio gerente nem o administrador)" };
   // O programador (18/12/2026: "pode fazer tudo no sistema") entra junto com os sócios.
   if (quem.length > 0 && quem.every((c) => c === "dono" || c === "gerente_geral" || c === "programador"))
     return { curta: "Só os sócios e o programador", longa: "Só os sócios e o programador (nem o administrador)" };
   // A tela da cafeteria (decisão 0064): quem trabalha nela, entre eles o sócio gerente, mas não todos os sócios.
   if (quem.includes("dono") || quem.includes("gerente_geral")) return { curta: "Só os cargos marcados", longa: "Só os cargos marcados (nem todos os sócios)" };
-  return { curta: "Só quem faz o trabalho", longa: "Só quem faz o trabalho (nem os sócios)" };
+  // O programador tem também as de quem faz o trabalho (responsável, 19/12/2026: "Programador pode fazer tudo!!!").
+  return { curta: "Só quem faz o trabalho", longa: "Só quem faz o trabalho e o programador (nem os sócios)" };
 }
 
 /** Grupo da tabela com a regra de quem dá cada cargo (`QUEM_ATRIBUI`), depois dos grupos das ações. */
