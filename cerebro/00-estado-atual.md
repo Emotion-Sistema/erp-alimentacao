@@ -3,6 +3,35 @@
 Atualizado em: 22/12/2026
 
 ## Em que pé estamos
+- **22/12, tarde (vale sobre os itens abaixo).**
+  - **Juntados na main:** PR 352 (sangria às cegas, migração 0085; o responsável escolheu "A" e os textos da 0069
+    foram corrigidos), PR 368 (limite da base do CI de 15 para 25 min) e PR 367 (cérebro).
+  - **PR 363 (E28 parte 3, avisos no celular, migração 0087):** 5 rodadas do revisor; H11 da 0071 aprovada em 22/12.
+    Auto-merge ligado, CI rodando. Depois do merge, o responsável testa num Android de verdade.
+  - **PR 366 (Programador pode tudo, migração 0089 `senha_provisoria_e_programador_libera`):**
+    - a rodada 1 reprovou por dois motivos: um Programador novo contornava a quarentena, e havia corrida entre o login
+      e o "Definir nova senha". Os dois foram corrigidos no commit eb787ef;
+    - H7 da 0011 aprovada em 22/12: o Programador novo espera 24 h antes de mexer no Sócio investidor;
+    - rodada 2 do revisor em andamento;
+    - pendência para o PR seguinte: pôr `programador` em `CARGOS_QUE_VEEM_TUDO` e em `caixa_ve_tudo`, para ele ver tudo
+      na sangria.
+  - **Clube:**
+    - PR 365 (parte 1, migração 0090): ajustes da rodada 2 no commit cc06c58;
+    - PR 371 (parte 2, migração 0091), empilhado sobre o 365: só sócios e programador mudam o Clube; dá para agendar a
+      troca de regras; o gatilho confere o horário; os pontos começam em 0;
+    - os dois entram juntos na main;
+    - revisão em andamento: rodada 3 da parte 1 e rodada 1 da parte 2;
+    - respostas de 22/12: H17 "A" (saldo negativo). Relatório dos sócios: só consulta, com nome, endereço, telefone,
+      compras, pontos e carrinhos guardados por 6 meses. Quem sai do Clube continua no relatório com a marca "saiu"
+      (depende do jurídico, H35). Quem apaga a conta sai de tudo.
+  - **Jurídico:** o responsável decidiu mandar um arquivo único no fim do sistema. O dossiê fica em `docs/juridico/`
+    (PR 370): PDF do Clube com 20 páginas e 24 perguntas. A cada etapa com texto para o cliente ou dado pessoal novo,
+    acrescentar uma seção.
+  - **Três botões diferentes (combinado com o responsável):** "Sair"/"Sair de todos" só desconecta; "Sair do Clube"
+    mantém a conta e deixa a pessoa no relatório com a marca "saiu"; "Apagar a minha conta" apaga tudo.
+  - **Próxima ordem:** (1) fechar E28 (PR 363), PR 366 e Clube partes 1 e 2 (PRs 365 e 371); (2) o pequeno PR do
+    programador na sangria; (3) E29 Entregas, com a ideia nº 23 (cronometrar e calcular rota; antes, pesquisar serviço
+    de mapas e preço); (4) Portão 3.
 - **22/12 (vale sobre os itens abaixo): respostas do responsável.**
   - **Sangria H13b:** "A" (manter o limite N1, com a descrição correta). O PR 352 está corrigindo os textos.
   - **Programador no caixa:** "A", aceito.
