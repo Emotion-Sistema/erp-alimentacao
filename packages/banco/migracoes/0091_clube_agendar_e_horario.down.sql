@@ -7,6 +7,18 @@ DO $$ BEGIN
   END IF;
 END $$;
 
+DROP TRIGGER clube_regras_versao_confere ON clube_regras_versao;
+DROP FUNCTION clube_regras_versao_confere();
+-- A versão de 0 ponto que a 0091 criou (sem autor, depois da versão 1): sai, se nenhum pedido a usou (com pedido, recusa).
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM loja_pedido p JOIN clube_regras_versao v ON v.id = p.clube_versao_id
+             WHERE v.criada_por IS NULL AND v.vale_desde > timestamptz '2000-01-02 00:00:00+00') THEN
+    RAISE EXCEPTION 'Há pedido online com a versão de 0 ponto da 0091: a 0091 não volta.';
+  END IF;
+END $$;
+ALTER TABLE clube_regras_versao DISABLE TRIGGER clube_regras_versao_so_insercao;
+DELETE FROM clube_regras_versao WHERE criada_por IS NULL AND vale_desde > timestamptz '2000-01-02 00:00:00+00';
+ALTER TABLE clube_regras_versao ENABLE TRIGGER clube_regras_versao_so_insercao;
 UPDATE clube_regras SET pontos_por_real = 1 WHERE atualizado_por IS NULL AND pontos_por_real = 0;
 ALTER TABLE clube_regras ALTER COLUMN pontos_por_real SET DEFAULT 1;
 
@@ -42,4 +54,5 @@ CREATE OR REPLACE FUNCTION clube_versao_vigente() RETURNS integer LANGUAGE sql V
 $$;
 
 DROP TABLE clube_regras_versao_cancelada;
+DROP FUNCTION clube_horario_vale(jsonb, timestamp);
 DROP FUNCTION clube_regras_versao_cancelada_confere();

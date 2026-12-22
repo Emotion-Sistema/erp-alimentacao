@@ -157,3 +157,24 @@ export async function encerrarOsAbertos(db: Banco, prefixo: string): Promise<voi
     WHERE o.chave LIKE ${`${prefixo.replace(/[%_\\]/g, (c) => `\\${c}`)}%`} AND lp.estado IN ('criando', 'aguardando')`.execute(db);
   for (const x of abertos.rows) await encerrarSemPagamento(db, x.id, "expirado");
 }
+
+/**
+ * Clube (decisão 0072, parte 2): uma versão das regras que começa a valer daqui a `segundos` (pode ser poucos segundos,
+ * para o teste ver a hora chegar). O banco só aceita troca agendada de 5 minutos a 90 dias (gatilho da 0091); aqui, só no
+ * banco de teste e só pelo usuário dos testes (superusuário), os gatilhos ficam desligados NESTA inserção. Devolve o id.
+ */
+export async function versaoDoClubeDaquiA(
+  db: Banco,
+  segundos: number,
+  r: { ligado?: boolean; descontoPb: number; horarios: { dia: number; modo: string; inicio: string | null; fim: string | null }[]; pontosPorReal?: number },
+): Promise<number> {
+  if (!/_teste(\?|$)/.test(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste")) throw new Error("Só no banco de teste.");
+  return db.transaction().execute(async (trx) => {
+    await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+    return (
+      await sql<{ id: number }>`INSERT INTO clube_regras_versao (vale_desde, ligado, desconto_pb, todas_as_categorias, categorias, pontos_por_real, horarios)
+        VALUES (clock_timestamp() + make_interval(secs => ${segundos}), ${r.ligado ?? true}, ${r.descontoPb}, true, '{}', ${r.pontosPorReal ?? 0},
+          ${JSON.stringify(r.horarios)}::jsonb) RETURNING id`.execute(trx)
+    ).rows[0]!.id;
+  });
+}

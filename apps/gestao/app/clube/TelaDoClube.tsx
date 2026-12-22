@@ -119,8 +119,8 @@ export function TelaDoClube({ podeGerenciar, usuarioId }: { podeGerenciar: boole
             </div>
             <div role="tabpanel" id={`${base}-painel`} aria-labelledby={`${base}-aba-${aba}`} className="hor-abas__painel clube__painel">
               <BotaoExemplos />
-              {aba === "desconto" && <AbaDesconto key={painel.regras.atualizadoEm} painel={painel} {...props} />}
-              {aba === "pontos" && <AbaPontos key={painel.regras.atualizadoEm} painel={painel} {...props} />}
+              {aba === "desconto" && <AbaDesconto key={chaveDasRegras(painel)} painel={painel} {...props} />}
+              {aba === "pontos" && <AbaPontos key={chaveDasRegras(painel)} painel={painel} {...props} />}
               {aba === "presentes" && <AbaPresentes painel={painel} {...props} />}
               {aba === "campanhas" && <AbaCampanhas key={painel.regras.atualizadoEm} painel={painel} {...props} />}
             </div>
@@ -133,6 +133,12 @@ export function TelaDoClube({ podeGerenciar, usuarioId }: { podeGerenciar: boole
 }
 
 export type PropsDaAba = { painel: PainelDoClube; podeGerenciar: boolean; avisar: Avisar; recarregar: () => Promise<void>; usuarioId: number };
+
+/**
+ * A chave das abas de regras: muda quando muda o que vale agora ou a troca agendada, e a aba recomeça do que vale agora (o
+ * formulário nunca fica com os valores de uma troca agendada; revisão do PR 371, item 4).
+ */
+const chaveDasRegras = (p: PainelDoClube) => `${p.regras.atualizadoEm}|${p.versao?.numero ?? 0}|${p.agendada?.versaoId ?? 0}`;
 
 /** A troca das regras agendada para depois (decisão 0072, parte 2): o aviso e, para quem muda o Clube, o cancelar com motivo. */
 function TrocaAgendada({ agendada, podeGerenciar, avisar, recarregar }: {
@@ -157,6 +163,9 @@ function TrocaAgendada({ agendada, podeGerenciar, avisar, recarregar }: {
   return (
     <div className="clube__agendada" data-testid="troca-agendada">
       <Aviso tipo="atencao">{TC.pagina.agendada(agendada.numero, formatarDataHora(agendada.valeDesde))}</Aviso>
+      <p className="clube__versao" data-testid="regras-da-agendada">
+        {TC.pagina.regrasDaAgendada(agendada.regras)}
+      </p>
       {podeGerenciar && (
         <div className="clube__agendada-cancelar">
           <Campo

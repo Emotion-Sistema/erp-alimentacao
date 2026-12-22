@@ -377,6 +377,9 @@ test("sócio gerente agenda uma troca do desconto e cancela antes de valer", asy
   await page.getByRole("button", { name: "Salvar desconto" }).click();
   await expect(page.getByTestId("aviso-rapido")).toContainText("Troca agendada. Até a hora marcada, valem as regras de agora.");
   await expect(page.getByTestId("troca-agendada")).toContainText(/Troca agendada: a versão \d+ começa a valer em/);
+  // Separado (revisão do PR 371, item 4): a caixa mostra a troca; as abas, o que vale agora.
+  await expect(page.getByTestId("regras-da-agendada")).toContainText("Com a troca: desconto de 17%");
+  await expect(page.getByLabel("Desconto (%)")).toHaveValue(String(antes / 100).replace(".", ","));
   // Outra troca com uma agendada esperando: a mensagem do servidor.
   await page.getByLabel("Desconto (%)").fill("18");
   await page.getByRole("button", { name: "Salvar desconto" }).click();

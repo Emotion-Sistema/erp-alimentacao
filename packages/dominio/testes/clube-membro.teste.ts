@@ -67,7 +67,7 @@ import {
   VERSAO_DO_ACEITE_DO_CLUBE,
   type Ator,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, encerrarOsAbertos, prepararDados, zerarJanelaDoCodigoDaLoja } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, encerrarOsAbertos, prepararDados, versaoDoClubeDaquiA, zerarJanelaDoCodigoDaLoja } from "./apoio";
 
 let db: Banco;
 let outroDb: Banco;
@@ -634,6 +634,49 @@ describe("o banco confere o desconto do Clube (uma loja comprometida)", () => {
     }
   });
 
+  it("revisão do PR 371, item 2: o horário vale no fuso da LOJA (uma janela curta em volta da hora local de agora, fora dela em UTC)", async () => {
+    const m = await membro();
+    const agora = (await sql<{ dia: number; min: number; fuso: string }>`SELECT extract(isodow FROM now() AT TIME ZONE u.fuso_horario)::int AS dia,
+      (extract(hour FROM now() AT TIME ZONE u.fuso_horario) * 60 + extract(minute FROM now() AT TIME ZONE u.fuso_horario))::int AS min, u.fuso_horario AS fuso
+      FROM site_unidade u`.execute(db)).rows[0]!;
+    // A loja fica a 3 horas de UTC: uma janela de 6 minutos em volta da hora local nunca contém a hora UTC.
+    expect(agora.fuso).toBe("America/Sao_Paulo");
+    const hhmm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
+    const inicio = Math.max(0, agora.min - 2);
+    const fim = Math.min(23 * 60 + 59, agora.min + 4);
+    if (agora.min >= fim) return; // 23:59 em ponto: a janela não cabe no dia (o caso de fronteira está no teste da função)
+    const horarios = TODO_DIA.map((h) => (h.dia === agora.dia ? { dia: h.dia, modo: "janela", inicio: hhmm(inicio), fim: hhmm(fim) } : { dia: h.dia, modo: "sem_desconto", inicio: null, fim: null }));
+    try {
+      await salvarRegrasDoClube(db, socio, { ...REGRAS_DO_CLUBE, horarios });
+      expect(await recusa(forjar(m.contaId, { desconto: 100, versao: await vigente() }))).toBe("desfaz");
+    } finally {
+      await salvarRegrasDoClube(db, socio, REGRAS_DO_CLUBE);
+    }
+  });
+
+  it("revisão do PR 371, itens 2 e 5: a regra do horário no banco, em qualquer dia e hora (domingo, fronteira da janela, janela sem início ou fim)", async () => {
+    const vale = async (horarios: unknown, momento: string) =>
+      (await sql<{ v: boolean }>`SELECT clube_horario_vale(${JSON.stringify(horarios)}::jsonb, ${momento}::timestamp) AS v`.execute(db)).rows[0]!.v;
+    const so = (dia: number, h: { modo: string; inicio?: string | null; fim?: string | null }) =>
+      TODO_DIA.map((x) => (x.dia === dia ? { dia, modo: h.modo, inicio: h.inicio ?? null, fim: h.fim ?? null } : { dia: x.dia, modo: "sem_desconto", inicio: null, fim: null }));
+    // 27/12/2026 é domingo (dia 7 na conta ISO; 0 na outra) e 28/12/2026, segunda.
+    expect(await vale(so(7, { modo: "todo_horario" }), "2026-12-27 12:00")).toBe(true);
+    expect(await vale(so(7, { modo: "todo_horario" }), "2026-12-28 12:00")).toBe(false);
+    expect(await vale(so(1, { modo: "todo_horario" }), "2026-12-28 00:00")).toBe(true);
+    // A janela: o início vale, o fim não (como o domínio).
+    const janela = so(7, { modo: "janela", inicio: "10:00", fim: "12:00" });
+    expect(await vale(janela, "2026-12-27 09:59:59")).toBe(false);
+    expect(await vale(janela, "2026-12-27 10:00")).toBe(true);
+    expect(await vale(janela, "2026-12-27 11:59:59")).toBe(true);
+    expect(await vale(janela, "2026-12-27 12:00")).toBe(false);
+    // Janela sem início ou sem fim (dado quebrado): não vale.
+    expect(await vale(so(7, { modo: "janela", inicio: null, fim: "12:00" }), "2026-12-27 11:00")).toBe(false);
+    expect(await vale(so(7, { modo: "janela", inicio: "10:00", fim: null }), "2026-12-27 11:00")).toBe(false);
+    expect(await vale(so(7, { modo: "sem_desconto" }), "2026-12-27 11:00")).toBe(false);
+    // Um dia que não está na lista (horário quebrado): não vale (nunca vazio).
+    expect(await vale(so(7, { modo: "todo_horario" }).filter((h) => h.dia !== 1), "2026-12-28 11:00")).toBe(false);
+  });
+
   it("as versões das regras não mudam nem se apagam; a loja só lê", async () => {
     const v = await vigente();
     await expect(sql`UPDATE clube_regras_versao SET desconto_pb = 5000 WHERE id = ${v}`.execute(db)).rejects.toThrow(/não pode ser/);
@@ -762,18 +805,26 @@ describe("revisão do PR 365", () => {
     expect(chaveDoClube({ NODE_ENV: "production", ERP_AMBIENTE: "producao", ERP_CHAVE_CLUBE: certa.toString("base64") })).toEqual(certa);
   });
 
+  /**
+   * Os convênios criados aqui, desligados no fim do teste: a busca do convênio pelo CPF é lenta de propósito (um resumo
+   * lento para CADA convênio de delivery ativo), e o banco de teste é dividido com a suíte inteira. Cada convênio que
+   * sobra ativo deixa mais lenta toda busca seguinte (com a suíte inteira, o teste da H27 passou de 20 s).
+   */
+  const conveniosDoTeste: { id: number; regras: Record<string, unknown> }[] = [];
+  async function desligarConveniosDoTeste() {
+    for (const c of conveniosDoTeste.splice(0))
+      await salvarConvenio(db, dono, { id: c.id, regras: { ...c.regras, ativo: false }, motivo: "Fim do teste do Clube" });
+  }
   /** Uma conta da loja ligada (aprovada) a um convênio novo: desconto em %, quem paga, no almoço. */
   async function ligarConvenio(c: Conta, porcento: number, quemPaga: "empresa" | "pessoa") {
     const cpf = cpfFicticio();
-    const convenioId = (
-      await salvarConvenio(db, dono, {
-        regras: {
-          empresa: nome("Empresa Clube"), cnpj: null, contato: null, ativo: true, vigenciaInicio: "2026-01-01", vigenciaFim: null,
-          desconto: { tipo: "porcento", porcento }, categorias: [almoco], dias: [0, 1, 2, 3, 4, 5, 6], horario: null,
-          identificacao: "cpf", quemPaga, limite: { periodo: "mes", tipo: "valor", valor: 10_000_000 }, canais: ["salao", "balcao", "delivery"], unidadesOnline: 5,
-        },
-      })
-    ).id;
+    const regras = {
+      empresa: nome("Empresa Clube"), cnpj: null, contato: null, ativo: true, vigenciaInicio: "2026-01-01", vigenciaFim: null,
+      desconto: { tipo: "porcento", porcento }, categorias: [almoco], dias: [0, 1, 2, 3, 4, 5, 6], horario: null,
+      identificacao: "cpf", quemPaga, limite: { periodo: "mes", tipo: "valor", valor: 10_000_000 }, canais: ["salao", "balcao", "delivery"], unidadesOnline: 5,
+    };
+    const convenioId = (await salvarConvenio(db, dono, { regras })).id;
+    conveniosDoTeste.push({ id: convenioId, regras });
     await salvarPessoaDoConvenio(db, dono, { convenioId, nome: nome("Pessoa Clube"), cpf });
     await ligarContaAoConvenio(loja, c.segredo, { cpf });
     const pedido = (await sql<{ id: number; codigo: string }>`SELECT id, codigo FROM cliente_convenio_pedido WHERE conta_id = ${c.contaId} AND pessoa_id IS NOT NULL`.execute(db)).rows[0]!;
@@ -824,8 +875,11 @@ describe("revisão do PR 365", () => {
       expect([rd.desconto?.tipo, rd.descontoCentavos, rd.faturaEmpresaCentavos, rd.avisos.includes(CLUBE_FICA_COM_O_CONVENIO)]).toEqual(["clube", 1000, 0, false]);
     } finally {
       await salvarRegrasDoClube(db, socio, REGRAS_DO_CLUBE);
+      await desligarConveniosDoTeste();
     }
-  });
+    // Quatro buscas lentas de propósito (CPF do convênio) e dois funcionários: mais tempo que o padrão de 20 s, porque o
+    // custo cresce com os convênios que a suíte inteira deixa no banco dividido.
+  }, 60_000);
 
   it("item 5: a gestão (erp_app) não tem NENHUM acesso ao cadastro do Clube nem às alergias; conta os membros; a exclusão apaga pela função", async () => {
     await sql`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN CREATE ROLE erp_app NOLOGIN; END IF;
@@ -876,6 +930,49 @@ describe("revisão do PR 365", () => {
       console.error = original;
     }
     expect(erros).toEqual([JSON.stringify({ nivel: "erro", mensagem: "ERP_CHAVE_CLUBE vazia: o Clube fica indisponível (a chave vem do cofre)." })]);
+  });
+
+  it("revisão do PR 371, item 8: uma troca agendada que começa a valer no meio do Pagar faz o banco recusar: 'o total mudou', nada gravado", async () => {
+    const m = await membro();
+    const itens = [{ produtoId: suco, quantidade: 2 }];
+    expect((await revisar(m, itens)).totalCentavos).toBe(1900);
+    const b = corpo(itens, 1900);
+    const item = (await sql<{ id: number }>`SELECT id FROM estoque_item WHERE ingrediente_id = ${carne}`.execute(db)).rows[0]!.id;
+    // A troca (10%) começa a valer daqui a 1,5 s; o "Pagar" revisa já (com a versão de agora, 5%) e para na reserva.
+    const nova = await versaoDoClubeDaquiA(db, 1.5, { descontoPb: 1000, horarios: TODO_DIA });
+    let soltar!: () => void;
+    const segurando = new Promise<void>((ok) => (soltar = ok));
+    let travou!: () => void;
+    const travada = new Promise<void>((ok) => (travou = ok));
+    let pidDaTrava = 0;
+    const trava = outroDb.transaction().execute(async (trx) => {
+      await sql`SELECT id FROM estoque_item WHERE id = ${item} FOR UPDATE`.execute(trx);
+      pidDaTrava = (await sql<{ pid: number }>`SELECT pg_backend_pid() AS pid`.execute(trx)).rows[0]!.pid;
+      travou();
+      await segurando;
+    });
+    try {
+      await travada;
+      const pagamento = erroDe(pagar(m, b));
+      let esperou = false;
+      for (let i = 0; i < 400 && !esperou; i++) {
+        esperou = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_stat_activity
+          WHERE datname = current_database() AND ${pidDaTrava}::int = ANY(pg_blocking_pids(pid)) AND query ILIKE '%FROM estoque_item%FOR UPDATE%'`.execute(db)).rows[0]!.n > 0;
+        if (!esperou) await new Promise((ok) => setTimeout(ok, 25));
+      }
+      expect(esperou, "o Pagar precisa estar parado na reserva antes de a troca valer").toBe(true);
+      // Espera a troca valer e solta o "Pagar".
+      for (let i = 0; i < 100 && (await vigente()) !== nova; i++) await new Promise((ok) => setTimeout(ok, 50));
+      expect(await vigente()).toBe(nova);
+      soltar();
+      await trava;
+      expect((await pagamento).message).toBe("O total mudou agora. Confira o pedido e toque em Pagar de novo.");
+      expect(await doPedido(b.chave as string)).toBeUndefined();
+    } finally {
+      soltar();
+      await trava.catch(() => undefined);
+      await salvarRegrasDoClube(db, socio, REGRAS_DO_CLUBE);
+    }
   });
 
   it("Pagar de verdade: a categoria desativada no meio do Pagar faz o banco recusar o desconto: 'o total mudou', nada gravado nem cobrado", async () => {

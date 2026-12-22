@@ -249,6 +249,23 @@ Pendentes:
   instante que o domínio usa (o começo da transação do "Pagar"). O risco aceito da 0072 sobre o horário acabou.
 - **Pontos desligados** (respostas de 22/12, H13 a H15): o padrão das regras passa a 0 ponto por real, e a linha que ninguém
   salvou fica com 0. Nenhum pedido usa pontos ainda (parte 3).
+- **Revisão do PR 371 (APROVADO COM AJUSTES), corrigida na mesma branch:**
+  - a troca cancelada nunca vale (teste que agenda para daqui a 2 s, cancela e espera a hora);
+  - a regra do horário virou a função do banco `clube_horario_vale(horarios, momento)` (dia ISO, janela com início
+    incluído e fim não; **janela sem início ou sem fim não vale**), testada em qualquer dia e hora (domingo, as fronteiras);
+    o gatilho passa o momento no fuso da loja do pedido (teste com uma janela curta em volta da hora local, fora dela em UTC);
+  - **pontos desligados de verdade:** se nenhuma pessoa salvou as regras, a 0091 grava uma versão nova igual à vigente
+    com 0 ponto. **A parte 3 trata os pontos como desligados até um sócio salvar** um valor de pontos;
+  - o painel mostra separado o que **vale agora** (as abas, lidas da versão vigente) e a **troca agendada** (a caixa, com
+    as regras dela); agendar não mexe mais na linha das regras, e todo salvar parte da versão vigente (uma troca que
+    começou a valer nunca é desfeita por uma mudança parcial depois);
+  - o banco confere o agendamento em toda versão nova (gatilho `clube_regras_versao_confere`): nada antes do começo da
+    transação, ou vale já, ou de 5 minutos a 90 dias, e uma troca pendente por vez;
+  - corridas testadas: duas trocas agendadas ao mesmo tempo (uma entra) e uma troca que começa a valer no meio de um
+    "Pagar" (o banco recusa: "O total mudou").
+  - **Fuso (anotado para rever com mais de uma unidade):** a hora da troca agendada usa o fuso da **primeira unidade**
+    (`site_unidade`, a da loja online); o gatilho do pedido usa o fuso da **unidade do pedido**. Hoje há uma unidade só, e
+    os dois coincidem; com mais de uma, decidir se o Clube (que é da empresa) agenda pelo relógio de uma unidade só.
 - **Testes:** `clube-socios.teste.ts` (cada cargo, agendar, uma por vez, cancelar, prazos, a hora chegando, o banco
   recusando cancelar o passado, o padrão dos pontos), `clube-membro.teste.ts` (o horário no gatilho), `matriz.teste.ts`,
   `matriz-api.teste.ts` (a rota nova; 403 para quem não é sócio), `migracao-0091.teste.ts` (ida, volta letra por letra,

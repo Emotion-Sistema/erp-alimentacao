@@ -1,4 +1,5 @@
 /** Textos da tela "Clube E-MOTION" (português simples, sem " · "). RC-21 seção 2; decisão 0024. */
+import { textoDoPercentual } from "@erp/dominio/clube";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 
 export const TC = {
@@ -11,6 +12,11 @@ export const TC = {
     /** A troca agendada (decisão 0072, parte 2). */
     agendada: (numero: number, quando: string) => `Troca agendada: a versão ${numero} começa a valer em ${quando}.`,
     cancelarAgendada: "Cancelar a troca agendada",
+    /** "Com a troca: desconto de 17%, em todas as categorias, sem teto, 0 ponto por real, Clube ligado." */
+    regrasDaAgendada: (r: { ligado: boolean; descontoPb: number; todasAsCategorias: boolean; categorias: number[]; tetoDescontoCentavos: number | null; pontosPorReal: number }) =>
+      `Com a troca: desconto de ${textoDoPercentual(r.descontoPb)}, ${r.todasAsCategorias ? "em todas as categorias" : `em ${r.categorias.length === 1 ? "1 categoria" : `${r.categorias.length} categorias`}`}, ${
+        r.tetoDescontoCentavos === null ? "sem teto" : `teto de ${textoDosCentavos(r.tetoDescontoCentavos)} por pedido`
+      }, ${r.pontosPorReal === 1 ? "1 ponto" : `${r.pontosPorReal} pontos`} por real, Clube ${r.ligado ? "ligado" : "desligado"}. O que está nas abas é o que vale agora.`,
     motivoDoCancelamento: "Motivo do cancelamento",
     motivoDoCancelamentoAjuda: "Fica registrado com o seu nome e a hora. A troca não chega a valer; as regras de agora continuam.",
     motivoDoCancelamentoExemplo: "A promoção foi adiada.",
