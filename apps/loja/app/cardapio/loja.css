@@ -162,3 +162,10 @@ a.lo-botao { display: inline-flex; align-items: center; justify-content: center;
 .lo-clube-detalhe summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
 .lo-clube-detalhe summary:focus-visible { outline: 3px solid var(--cor-marca); outline-offset: 2px; }
 @media (max-width: 420px) { .lo-clube-dados { grid-template-columns: minmax(0, 1fr); } .lo-clube-dados dd { margin-bottom: 6px; } }
+/* Extrato de pontos do Clube (decisão 0072, parte 3): tabela simples que cabe no celular. */
+.lo-extrato { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+.lo-extrato caption { text-align: left; padding-bottom: 4px; }
+.lo-extrato th, .lo-extrato td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--cor-borda-suave); vertical-align: top; }
+.lo-extrato th:last-child, .lo-extrato td:last-child { text-align: right; white-space: nowrap; }
+.lo-extrato__entra { color: var(--cor-sucesso, inherit); font-weight: 600; }
+.lo-extrato__sai { font-weight: 600; }

@@ -161,6 +161,11 @@ export type RevisaoDoPedidoOnline = {
   faturaEmpresaCentavos: number;
   /** O que o cliente paga online (total menos a parte da empresa). Zero: o pedido é confirmado sem cobrança online. */
   aPagarCentavos: number;
+  /**
+   * Os pontos do Clube que este pedido vai dar à conta logada, quando o pagamento for confirmado (parte 3 da 0072). Nulo: a
+   * conta não é membro ou os pontos estão desligados.
+   */
+  pontosDoClube: number | null;
   faltaParaMinimoCentavos: number;
   bairro: { id: number; nome: string } | null;
   /** O endereço como o servidor entendeu (texto limpo). */

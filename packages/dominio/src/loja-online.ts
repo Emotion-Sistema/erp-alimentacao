@@ -18,6 +18,7 @@ import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { cardapioDaUnidade } from "./cardapio";
 import { vendavel, type SituacaoDoProduto } from "./cardapio-comum";
+import { pontosDoClubeNoPedido } from "./clube-pontos";
 import { calcularDisponibilidade } from "./disponibilidade";
 import { ErroDeRegra } from "./erros";
 import { faixaEHorario, lerCenario, preverNoCenario, unidadesDasPartes } from "./estimativa";
@@ -264,7 +265,13 @@ export async function revisarComConvenio(
   db: Banco,
   dados: unknown,
   opcoes: { contaId?: number | null } & PagamentoNoAmbiente = {},
-): Promise<{ revisao: RevisaoDoPedidoOnline; convenio: ConvenioNaCompra | null; clube: { versaoId: number } | null }> {
+): Promise<{
+  revisao: RevisaoDoPedidoOnline;
+  convenio: ConvenioNaCompra | null;
+  clube: { versaoId: number } | null;
+  /** Os pontos do Clube que o pedido vai dar e a versão das regras (para o "Pagar" gravar); nulo sem pontos. */
+  pontos: { pontos: number; versaoId: number } | null;
+}> {
   const d = validar(esquemaRevisar, dados);
   const contaId = opcoes.contaId ?? null;
   const u = await unidadeDaLojaOnline(db);
@@ -407,6 +414,9 @@ export async function revisarComConvenio(
     estimativa = { texto: f.texto, previstoPara: f.previstoPara };
   }
 
+  // Os pontos do Clube (parte 3 da 0072): do que a pessoa paga online em produtos, pela versão que vale agora.
+  const aPagarCentavos = contas.totalCentavos - faturaEmpresaCentavos;
+  const pontos = contaId ? await pontosDoClubeNoPedido(db, contaId, { aPagarCentavos, taxaEntregaCentavos: contas.taxaEntregaCentavos }) : null;
   const revisao: RevisaoDoPedidoOnline = {
     chave: d.chave,
     receber: d.receber,
@@ -414,7 +424,8 @@ export async function revisarComConvenio(
     subtotalCentavos: subtotal,
     ...contas,
     faturaEmpresaCentavos,
-    aPagarCentavos: contas.totalCentavos - faturaEmpresaCentavos,
+    aPagarCentavos,
+    pontosDoClube: pontos?.pontos ?? null,
     desconto: daConta.desconto && contas.descontoCentavos > 0 ? { tipo: daConta.desconto.tipo, texto: daConta.desconto.texto } : null,
     avisos: daConta.avisos,
     identificacao,
@@ -428,7 +439,7 @@ export async function revisarComConvenio(
   };
   // O desconto do Clube que venceu (decisão 0072): a versão das regras vai gravada no pedido.
   const clube = daConta.desconto?.clube && contas.descontoCentavos > 0 ? daConta.desconto.clube : null;
-  return { revisao, convenio, clube };
+  return { revisao, convenio, clube, pontos: pontos && pontos.pontos > 0 ? pontos : null };
 }
 
 // ---------------------------------------------------------------- gestão

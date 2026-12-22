@@ -166,15 +166,15 @@ export async function encerrarOsAbertos(db: Banco, prefixo: string): Promise<voi
 export async function versaoDoClubeDaquiA(
   db: Banco,
   segundos: number,
-  r: { ligado?: boolean; descontoPb: number; horarios: { dia: number; modo: string; inicio: string | null; fim: string | null }[]; pontosPorReal?: number },
+  r: { ligado?: boolean; descontoPb: number; horarios: { dia: number; modo: string; inicio: string | null; fim: string | null }[]; pontosPorReal?: number; pontosValidadeMeses?: number | null },
 ): Promise<number> {
   if (!/_teste(\?|$)/.test(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste")) throw new Error("Só no banco de teste.");
   return db.transaction().execute(async (trx) => {
     await sql`SET LOCAL session_replication_role = replica`.execute(trx);
     return (
-      await sql<{ id: number }>`INSERT INTO clube_regras_versao (vale_desde, ligado, desconto_pb, todas_as_categorias, categorias, pontos_por_real, horarios)
+      await sql<{ id: number }>`INSERT INTO clube_regras_versao (vale_desde, ligado, desconto_pb, todas_as_categorias, categorias, pontos_por_real, pontos_validade_meses, horarios)
         VALUES (clock_timestamp() + make_interval(secs => ${segundos}), ${r.ligado ?? true}, ${r.descontoPb}, true, '{}', ${r.pontosPorReal ?? 0},
-          ${JSON.stringify(r.horarios)}::jsonb) RETURNING id`.execute(trx)
+          ${r.pontosValidadeMeses ?? null}, ${JSON.stringify(r.horarios)}::jsonb) RETURNING id`.execute(trx)
     ).rows[0]!.id;
   });
 }

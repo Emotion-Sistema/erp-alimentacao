@@ -177,6 +177,8 @@ describe("o papel da loja pública (erp_loja)", () => {
     expect(executa.filter((f) => f.definidor).map((f) => f.nome).sort()).toEqual([
       // Decisão 0065 (migração 0082): só números (quantas pessoas em cada tipo), para a previsão do carrinho.
       "capacidade_por_quem_entrou(integer)",
+      // Decisão 0072, parte 3 (migração 0094): o vencimento dos pontos da conta, estreito (só o devido, conferido pelo banco).
+      "clube_pontos_vencer(integer)",
       "loja_autor_tecnico()",
       "loja_codigo_tentar(integer,text)",
       "loja_codigo_usar(bigint,integer)",
@@ -192,6 +194,9 @@ describe("o papel da loja pública (erp_loja)", () => {
       "capacidade_por_quem_entrou(integer)",
       // Clube E-MOTION (decisão 0072): a versão que vale agora e o membro ativo da conta (não são SECURITY DEFINER).
       "clube_membro_ativo(integer)",
+      // Parte 3 (migração 0094): os lotes de pontos da conta (só lê o extrato) e o vencimento (acima).
+      "clube_pontos_lotes(integer)",
+      "clube_pontos_vencer(integer)",
       "clube_versao_vigente()",
       "fim_do_aviso(integer,timestamp with time zone)",
       "hoje_na_loja()",

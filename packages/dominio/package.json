@@ -14,6 +14,7 @@
     "./importar": "./src/importar-comum.ts",
     "./clube": "./src/clube-comum.ts",
     "./clube-membro": "./src/clube-membro-comum.ts",
+    "./clube-pontos": "./src/clube-pontos-comum.ts",
     "./fichas": "./src/fichas-comum.ts",
     "./mesas": "./src/mesas.ts",
     "./cardapio": "./src/cardapio-comum.ts",

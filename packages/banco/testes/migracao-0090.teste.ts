@@ -118,7 +118,7 @@ describe("migração 0090: membro do Clube e versões das regras, ida, volta e i
     const versoesAntes = (await q<{ n: number }>("SELECT count(*)::int AS n FROM clube_regras_versao"))[0]!.n;
     await q("BEGIN");
     try {
-      await q("INSERT INTO clube_regras_versao (ligado, desconto_pb, todas_as_categorias, pontos_por_real, horarios) SELECT ligado, 900, true, 1, horarios FROM clube_regras_versao LIMIT 1");
+      await q("INSERT INTO clube_regras_versao (ligado, desconto_pb, todas_as_categorias, pontos_por_real, horarios) SELECT ligado, 900, true, 0, horarios FROM clube_regras_versao LIMIT 1");
       await expect(q(textoDaVolta)).rejects.toThrow(/versão das regras do Clube salva depois da 0090/);
     } finally {
       await q("ROLLBACK");

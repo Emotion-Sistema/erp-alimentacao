@@ -37,7 +37,7 @@ import { conferirCobrancasPix, provedorPixDoAmbiente } from "@erp/dominio";
 import { emissorFiscalDoAmbiente, rodarFiscal } from "@erp/dominio";
 import { BATIDA_A_CADA_MS, baterCoracao, PROCESSO_WORKER } from "@erp/dominio";
 import { conferirTreinoAoLigar } from "@erp/dominio";
-import { conferirPagamentosOnline, limparDadosCurtosDaLoja, marcarCodigosDaLojaVencidos, processarDevolucoesOnline, provedorCartaoDoAmbiente } from "@erp/dominio";
+import { conferirPagamentosOnline, limparDadosCurtosDaLoja, marcarCodigosDaLojaVencidos, processarDevolucoesOnline, provedorCartaoDoAmbiente, vencerPontosDoClube } from "@erp/dominio";
 
 const log = (nivel: string, mensagem: string, extra: Record<string, unknown> = {}) =>
   console.log(JSON.stringify({ quando: new Date().toISOString(), processo: "worker", nivel, mensagem, ...extra }));
@@ -399,6 +399,21 @@ function voltaDosCodigosDaLoja() {
 }
 voltaDosCodigosDaLoja();
 const relogioDosCodigosDaLoja = setInterval(voltaDosCodigosDaLoja, CODIGOS_DA_LOJA_A_CADA_MS);
+// Pontos do Clube (decisão 0072, parte 3): de hora em hora (e ao subir), cada lote vencido ganha o movimento de vencimento
+// (o banco confere e grava; a conta da pessoa também confere ao abrir). Erro não para o worker.
+const PONTOS_A_CADA_MS = 60 * 60 * 1000;
+let pontosEmAndamento: Promise<void> | null = null;
+function voltaDosPontos() {
+  if (saindo || pontosEmAndamento) return;
+  pontosEmAndamento = vencerPontosDoClube(db)
+    .then((r) => {
+      if (r.pontos > 0) log("info", "pontos do Clube vencidos", r);
+    })
+    .catch((erro: unknown) => log("erro", "falha ao vencer os pontos do Clube", { erro: erro instanceof Error ? erro.message : String(erro) }))
+    .finally(() => (pontosEmAndamento = null));
+}
+voltaDosPontos();
+const relogioDosPontos = setInterval(voltaDosPontos, PONTOS_A_CADA_MS);
 log("info", "worker no ar", { fuso });
 
 for (const sinal of ["SIGINT", "SIGTERM"] as const) {
@@ -415,6 +430,7 @@ for (const sinal of ["SIGINT", "SIGTERM"] as const) {
     clearInterval(relogioDoFiscal);
     clearInterval(relogioDaLimpezaDaLoja);
     clearInterval(relogioDosCodigosDaLoja);
+    clearInterval(relogioDosPontos);
     await Promise.all([
       boss.stop({ graceful: true, timeout: 20000 }),
       voltaEmAndamento,
@@ -427,6 +443,7 @@ for (const sinal of ["SIGINT", "SIGTERM"] as const) {
       fiscalEmAndamento,
       limpezaEmAndamento,
       codigosEmAndamento,
+      pontosEmAndamento,
     ]);
     await db.destroy();
     process.exit(0);
