@@ -1,0 +1,750 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Clube E-MOTION: textos de aceite e regulamento para revisão jurídica</title>
+ <style>
+@font-face { font-family: "InterTT"; src: url("fontes/Inter-Regular.ttf") format("truetype"), local("Inter Regular"), local("Inter-Regular"); font-weight: 400; font-style: normal; }
+@font-face { font-family: "InterTT"; src: url("fontes/Inter-Medium.ttf") format("truetype"), local("Inter Medium"), local("Inter-Medium"); font-weight: 500; font-style: normal; }
+@font-face { font-family: "InterTT"; src: url("fontes/Inter-SemiBold.ttf") format("truetype"), local("Inter SemiBold"), local("Inter-SemiBold"); font-weight: 600; font-style: normal; }
+@font-face { font-family: "InterTT"; src: url("fontes/Inter-Bold.ttf") format("truetype"), local("Inter Bold"), local("Inter-Bold"); font-weight: 700; font-style: normal; }
+@font-face { font-family: "InterTT"; src: url("fontes/Inter-ExtraBold.ttf") format("truetype"), local("Inter ExtraBold"), local("Inter-ExtraBold"); font-weight: 800; font-style: normal; }
+@font-face { font-family: "InterTT"; src: url("fontes/Inter-Italic.ttf") format("truetype"), local("Inter Italic"), local("Inter-Italic"); font-weight: 400; font-style: italic; }
+:root {
+  --tinta: #1e2833;
+  --tinta-suave: #4a5663;
+  --tinta-fraca: #75808c;
+  --fundo: #ffffff;
+  --fundo-suave: #f4f6f8;
+  --fundo-quadro: #eef2f5;
+  --linha: #d3d9df;
+  --linha-forte: #9aa5b0;
+  --destaque: #1f4e5c;
+  --destaque-suave: #e3edf0;
+  --aviso: #8a5a12;
+  --aviso-fundo: #fbf3e4;
+  --aviso-linha: #e2c48d;
+  --sensivel: #7a2d2d;
+  --sensivel-fundo: #f8ecec;
+  --novo: #2c5a35;
+  --novo-fundo: #eaf3ec;
+}
+@page {
+  size: A4;
+  margin: 20mm 18mm 18mm 18mm;
+  @top-left { content: "Clube E-MOTION · textos de aceite e regulamento"; font-family: InterTT, sans-serif; font-size: 7.5pt; color: #75808c; }
+  @top-right { content: "MINUTA · NÃO USAR SEM REVISÃO"; font-family: InterTT, sans-serif; font-size: 7.5pt; font-weight: 600; letter-spacing: 0.06em; color: #8a5a12; }
+  @bottom-left { content: "Versão de 22/12/2026 · documento para revisão jurídica"; font-family: InterTT, sans-serif; font-size: 7.5pt; color: #75808c; }
+  @bottom-right { content: "Página " counter(page) " de " counter(pages); font-family: InterTT, sans-serif; font-size: 8pt; color: #4a5663; }
+}
+@page :first {
+  margin: 0;
+  @top-left { content: none; } @top-right { content: none; } @bottom-left { content: none; } @bottom-right { content: none; }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: var(--fundo);
+  color: var(--tinta);
+  font-family: InterTT, "Liberation Sans", sans-serif;
+  font-size: 9.6pt;
+  line-height: 1.5;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+  font-feature-settings: "tnum" 0;
+}
+p { margin: 0 0 0.6em; }
+h1, h2, h3, h4 { font-family: InterTT, sans-serif; color: var(--tinta); line-height: 1.2; margin: 0; }
+h2.secao {
+  font-size: 18pt; font-weight: 700; letter-spacing: -0.01em;
+  padding-bottom: 6pt; border-bottom: 2px solid var(--destaque); margin-bottom: 12pt;
+}
+h2.secao .num { color: var(--destaque); margin-right: 6pt; }
+h3 { font-size: 12pt; font-weight: 600; margin: 16pt 0 6pt; color: var(--destaque); }
+h4 { font-size: 10pt; font-weight: 600; margin: 10pt 0 4pt; }
+.quebra { break-before: page; }
+.sem-quebra { break-inside: avoid; }
+ul, ol { margin: 0 0 0.6em; padding-left: 1.3em; }
+li { margin-bottom: 0.25em; }
+strong { font-weight: 600; }
+.suave { color: var(--tinta-suave); }
+.pequeno { font-size: 8.4pt; }
+
+/* ---------- capa ---------- */
+.capa {
+  height: 297mm; width: 210mm; position: relative; overflow: hidden;
+  padding: 34mm 24mm 24mm 24mm;
+  background: var(--fundo);
+  display: flex; flex-direction: column;
+}
+.capa .faixa { position: absolute; left: 0; top: 0; bottom: 0; width: 9mm; background: var(--destaque); }
+.capa .rotulo { font-size: 9pt; letter-spacing: 0.16em; text-transform: uppercase; color: var(--tinta-suave); font-weight: 600; }
+.capa h1 { font-size: 34pt; font-weight: 800; letter-spacing: -0.02em; margin: 14mm 0 6mm; color: var(--tinta); }
+.capa h1 span { display: block; font-size: 19pt; font-weight: 500; letter-spacing: -0.005em; color: var(--destaque); margin-top: 5mm; line-height: 1.25; }
+.capa .carimbo {
+  display: inline-block; margin-top: 10mm; align-self: flex-start;
+  border: 2px solid var(--aviso); color: var(--aviso); background: var(--aviso-fundo);
+  padding: 4mm 6mm; font-weight: 700; font-size: 13pt; letter-spacing: 0.04em; text-transform: uppercase;
+}
+.capa .dados { margin-top: auto; border-top: 1px solid var(--linha); padding-top: 6mm; display: grid; grid-template-columns: 38mm 1fr; row-gap: 2.5mm; font-size: 9.5pt; }
+.capa .dados dt { color: var(--tinta-fraca); }
+.capa .dados dd { margin: 0; color: var(--tinta); }
+
+/* ---------- quadros ---------- */
+.quadro { background: var(--fundo-suave); border: 1px solid var(--linha); border-radius: 3pt; padding: 9pt 11pt; margin: 8pt 0 10pt; break-inside: avoid; }
+.quadro h4:first-child { margin-top: 0; }
+.quadro.aviso { background: var(--aviso-fundo); border-color: var(--aviso-linha); }
+.quadro.sensivel { background: var(--sensivel-fundo); border-color: #dfb9b9; }
+.quadro.novo { background: var(--novo-fundo); border-color: #b9d4be; }
+.quadro.destaque { background: var(--destaque-suave); border-color: #b8ced4; }
+.etiqueta {
+  display: inline-block; font-size: 7.4pt; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase;
+  padding: 1.5pt 5pt; border-radius: 2pt; vertical-align: 1pt; margin-right: 4pt;
+}
+.etiqueta.atual { background: var(--aviso-fundo); color: var(--aviso); border: 1px solid var(--aviso-linha); }
+.etiqueta.proposta { background: var(--novo-fundo); color: var(--novo); border: 1px solid #b9d4be; }
+.etiqueta.sensivel { background: var(--sensivel-fundo); color: var(--sensivel); border: 1px solid #dfb9b9; }
+.etiqueta.construir { background: var(--fundo-quadro); color: var(--tinta-suave); border: 1px solid var(--linha); }
+.etiqueta.feito { background: var(--destaque-suave); color: var(--destaque); border: 1px solid #b8ced4; }
+
+/* texto dirigido ao cliente */
+.texto-cliente {
+  font-family: Caladea, "Liberation Serif", serif; font-size: 10.6pt; line-height: 1.5;
+  background: var(--fundo); border: 1px solid var(--linha-forte); border-left: 4px solid var(--destaque);
+  padding: 10pt 13pt; margin: 6pt 0 10pt;
+}
+.texto-cliente.atual { border-left-color: var(--aviso); background: var(--fundo); font-size: 10.5pt; padding: 8pt 12pt; }
+.texto-cliente p { margin: 0 0 0.55em; }
+.texto-cliente p:last-child { margin-bottom: 0; }
+.texto-cliente ul { margin: 0.2em 0 0.55em; }
+.texto-cliente h5 { font-family: InterTT, sans-serif; font-size: 9.2pt; font-weight: 600; margin: 8pt 0 3pt; color: var(--destaque); text-transform: none; }
+.texto-cliente h5:first-child { margin-top: 0; }
+.texto-cliente h5, .regulamento h5 { break-after: avoid; }
+.cabeca-texto { break-after: avoid; break-inside: avoid; display: flex; justify-content: space-between; align-items: baseline; gap: 8pt; margin-top: 12pt; }
+.cabeca-texto h4 { margin: 0; font-size: 10.5pt; }
+.cabeca-texto .ver { font-size: 8pt; color: var(--tinta-fraca); font-family: "JetBrains Mono", monospace; }
+.def { background: var(--aviso-fundo); border-bottom: 1px dashed var(--aviso); padding: 0 2pt; font-family: InterTT, sans-serif; font-size: 0.82em; color: var(--aviso); }
+
+/* tabela */
+table { width: 100%; border-collapse: collapse; margin: 6pt 0 10pt; font-size: 8pt; line-height: 1.38; }
+thead th { background: var(--destaque); color: #ffffff; text-align: left; font-weight: 600; padding: 5pt 5pt; font-size: 7.8pt; vertical-align: bottom; }
+tbody td { border-bottom: 1px solid var(--linha); padding: 5pt 5pt; vertical-align: top; }
+tbody tr { break-inside: avoid; }
+tbody tr:nth-child(even) td { background: var(--fundo-suave); }
+tr.grupo td { background: var(--fundo-quadro) !important; font-weight: 700; color: var(--destaque); font-size: 8pt; letter-spacing: 0.03em; text-transform: uppercase; padding-top: 6pt; }
+tr.sensivel td { background: var(--sensivel-fundo) !important; }
+tr.novo td { background: var(--novo-fundo) !important; }
+td.dado { font-weight: 600; width: 15%; }
+table.dados td:nth-child(2) { width: 20%; }
+table.dados td:nth-child(3) { width: 21%; }
+table.dados td:nth-child(4) { width: 15%; }
+table.dados td:nth-child(5) { width: 29%; }
+
+table.simples td, table.simples th { font-size: 8.6pt; }
+table.simples td:first-child { font-weight: 600; width: 30%; }
+
+/* perguntas */
+ol.perguntas { padding-left: 0; list-style: none; counter-reset: q; margin: 0; }
+ol.perguntas > li { counter-increment: q; position: relative; padding: 6pt 0 6pt 30pt; border-bottom: 1px solid var(--linha); break-inside: avoid; margin: 0; }
+ol.perguntas > li::before {
+  content: counter(q); position: absolute; left: 0; top: 6pt; width: 21pt; height: 17pt; line-height: 17pt;
+  text-align: center; background: var(--destaque); color: #ffffff; font-weight: 700; font-size: 8.5pt; border-radius: 2pt;
+}
+ol.perguntas .tema { font-size: 7.5pt; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--tinta-fraca); display: block; margin-bottom: 1pt; }
+h3.grupo-perg { break-after: avoid; margin-top: 14pt; padding-bottom: 3pt; border-bottom: 1px solid var(--linha-forte); }
+
+/* respostas */
+.resposta { border: 1px solid var(--linha-forte); border-radius: 3pt; margin: 0 0 7pt; break-inside: avoid; }
+.resposta .topo { background: var(--fundo-quadro); padding: 3pt 8pt; font-size: 8.4pt; font-weight: 600; border-bottom: 1px solid var(--linha); display: flex; justify-content: space-between; }
+.resposta .topo span { font-weight: 400; color: var(--tinta-fraca); }
+.resposta .linhas { height: 52pt; background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 16.5pt, var(--linha) 16.5pt, var(--linha) 17.3pt); margin: 2pt 8pt 4pt; }
+.resposta.grande .linhas { height: 112pt; }
+.marcar { display: inline-flex; gap: 10pt; font-weight: 400; }
+.marcar i { font-style: normal; }
+.marcar i::before { content: ""; display: inline-block; width: 7pt; height: 7pt; border: 1px solid var(--tinta-suave); margin-right: 3pt; vertical-align: -0.5pt; }
+
+.assinatura { display: grid; grid-template-columns: 1fr 1fr; gap: 14pt 24pt; margin-top: 14pt; break-inside: avoid; }
+.assinatura div { border-top: 1px solid var(--tinta-suave); padding-top: 3pt; font-size: 8.4pt; color: var(--tinta-suave); margin-top: 26pt; }
+
+.acoes table { margin: 2pt 0 0; } .acoes td { background: transparent !important; } .acoes td:first-child { width: 32%; }
+.duas { display: grid; grid-template-columns: 1fr 1fr; gap: 10pt; }
+.duas .quadro { margin: 0; }
+.mudou { font-size: 8.6pt; }
+.mudou ul { margin-bottom: 0; }
+.legenda { display: flex; flex-wrap: wrap; gap: 6pt 14pt; font-size: 8pt; color: var(--tinta-suave); margin: 4pt 0 6pt; }
+.regulamento h5 { font-size: 9.6pt; }
+.regulamento p, .regulamento li { font-size: 10.6pt; }
+.sumario { columns: 2; column-gap: 18pt; font-size: 9pt; margin: 4pt 0 10pt; padding-left: 1.2em; }
+</style>
+</head>
+<body>
+
+<!-- ============================ CAPA ============================ -->
+<section class="capa">
+  <div class="faixa"></div>
+  <div class="rotulo">Documento para o jurídico · Aplicativo de delivery próprio</div>
+  <h1>Clube E-MOTION
+    <span>Textos de aceite e regulamento para revisão jurídica</span>
+  </h1>
+  <p class="suave" style="font-size:11pt; max-width:140mm; margin:0">
+    Os três textos de aceite do clube de benefícios do aplicativo, como estão hoje no sistema, as propostas de texto novo,
+    uma proposta de regulamento e as perguntas que precisam de resposta antes de o Clube ir para o ar.
+  </p>
+  <div class="carimbo">Minuta, não usar sem revisão</div>
+  <dl class="dados">
+    <dt>Data</dt><dd>22/12/2026</dd>
+    <dt>Situação</dt><dd>Minuta. Nada disto está no ar: o Clube existe só no ambiente de testes, com dados fictícios.</dd>
+    <dt>Para quem</dt><dd>Advogado(a) da empresa, para revisão e resposta às perguntas da seção 6</dd>
+    <dt>Base</dt><dd>Requisito RC-21, decisão 0072 (Clube E-MOTION) e o código do sistema na versão de 19/12/2026, com as respostas da empresa de 22/12/2026</dd>
+    <dt>Como devolver</dt><dd>Preencher a seção 7 (respostas) ou anotar à mão neste documento</dd>
+  </dl>
+</section>
+
+<!-- ============================ 1. RESUMO ============================ -->
+<section class="quebra">
+  <h2 class="secao"><span class="num">1</span>Resumo</h2>
+
+  <h3 style="margin-top:0">O que é o Clube E-MOTION</h3>
+  <p>É o clube de benefícios do aplicativo da empresa (o mesmo aplicativo do delivery, da retirada e do pedido pela mesa).
+  Quem entra no Clube e pede pelo aplicativo, logado, tem um <strong>desconto nos produtos</strong> e <strong>junta pontos</strong>
+  que viram prêmios. Os <strong>sócios da empresa</strong> definem na área de gestão o percentual do desconto, os pontos por real,
+  o valor de referência do ponto, a validade e os prêmios. Não há número fixo: as regras em vigor ficam publicadas no
+  aplicativo e cada mudança vale dali para frente. Entrar no Clube é <strong>opcional</strong>: quem não entra pede normalmente,
+  como convidado ou com a conta comum.</p>
+
+  <h3>Quem pode entrar</h3>
+  <ul>
+    <li>Pessoa com <strong>18 anos ou mais</strong> (conferido pela data de nascimento informada, no servidor). Quem tem menos pede sem o Clube.</li>
+    <li>Com uma <strong>conta no aplicativo</strong>, sem senha: a pessoa entra com um código de 6 números enviado ao e-mail.</li>
+    <li>Com <strong>CPF</strong> válido, <strong>um CPF por conta</strong>, data de nascimento e endereço (preenchido pelo CEP).</li>
+    <li>Marcando o <strong>aceite do Clube</strong>. Os aceites das <strong>alergias</strong> e das <strong>ofertas</strong> são separados e opcionais.</li>
+  </ul>
+
+  <h3>O que mudou em 22/12/2026 e afeta os textos</h3>
+  <ol>
+    <li><strong>Números do Clube:</strong> percentual, pontos por real, valor do ponto e validade são definidos pelos sócios na gestão; o texto remete às regras publicadas no aplicativo.</li>
+    <li><strong>Devolução:</strong> num pedido devolvido em que a pessoa usou pontos, <strong>os pontos usados não voltam</strong>. Se os pontos que o pedido devolvido deu já tiverem sido gastos, <strong>o saldo fica negativo</strong> e os próximos pontos cobrem a diferença.</li>
+    <li><strong>Relatório dos sócios (novo):</strong> os sócios poderão ver quem são os membros e, de cada um, nome, endereço, telefone, compras, pontos e carrinhos sem compra (sem CPF inteiro, sem e-mail e sem alergias). É <strong>apenas para consulta</strong>, para ter uma ideia do que os membros fazem no aplicativo e pensar melhorias. Os carrinhos sem compra ficam <strong>6 meses</strong>. Quem sai do Clube <strong>continua no relatório, com a marca de que saiu</strong>; quem <strong>apaga a conta</strong> sai do relatório por inteiro. Até aqui, a gestão via só o número de membros.</li>
+    <li><strong>Alergias:</strong> a cada pedido, o aplicativo pergunta se ele é para o titular da conta ou para outra pessoa.</li>
+  </ol>
+
+  <div class="quadro destaque">
+    <h4>O que pedimos ao advogado</h4>
+    <ol style="margin-bottom:0">
+      <li>Revisar os <strong>três textos de aceite</strong> (seção 4) e as <strong>propostas novas</strong> (seção 5).</li>
+      <li>Revisar a <strong>proposta de Regulamento do Clube</strong> (seção 5.4).</li>
+      <li>Conferir se a <strong>tabela de dados</strong> (seção 3) está completa e adequada à LGPD (Lei 13.709/2018), com atenção às <strong>alergias</strong>, que são dado de saúde e, portanto, dado pessoal sensível.</li>
+      <li>Responder às <strong>perguntas da seção 6</strong>, em especial: a base legal do relatório dos sócios e do carrinho; manter no relatório quem saiu do Clube; o consentimento das alergias; os prazos de guarda; a necessidade de encarregado (DPO); a idade mínima.</li>
+      <li>Indicar o que a <strong>política de privacidade</strong> do site precisa ganhar por causa do Clube.</li>
+    </ol>
+  </div>
+  <p class="pequeno suave">Trechos entre <span class="def">[colchetes e destacados]</span> nas propostas são pontos que a empresa ainda precisa definir ou que dependem da resposta do advogado. Nenhum dado real de pessoas aparece neste documento; os exemplos (como o CPF mascarado) são fictícios.</p>
+</section>
+
+<!-- ============================ 2. COMO FUNCIONA ============================ -->
+<section class="quebra">
+  <h2 class="secao"><span class="num">2</span>Como o Clube funciona no sistema</h2>
+  <p>Esta seção descreve o que o sistema faz de fato, para o advogado avaliar os textos contra a realidade. O Clube é construído
+  em partes. A parte 1 já está pronta no ambiente de testes; as demais ainda serão construídas e só vão ao ar depois da revisão jurídica.</p>
+
+  <table class="simples">
+    <thead><tr><th>Parte</th><th>O que faz</th><th>Situação</th></tr></thead>
+    <tbody>
+      <tr><td>1. Cadastro do membro e desconto</td><td>Entrar e sair do Clube; CPF, nascimento, CEP e endereço; alergias e ofertas com aceites próprios; desconto do aplicativo calculado no servidor; regras em versões; exclusão de dados</td><td><span class="etiqueta feito">pronto em testes</span></td></tr>
+      <tr><td>2. Só os sócios mudam o Clube</td><td>Permissão: só os sócios (e o programador, para manutenção) alteram as regras; agendar uma versão para começar depois</td><td><span class="etiqueta construir">a construir</span></td></tr>
+      <tr><td>3. Pontos</td><td>Extrato de pontos, ganho no pagamento confirmado, retirada em cancelamento e devolução, validade</td><td><span class="etiqueta construir">a construir</span></td></tr>
+      <tr><td>4. Prêmios e presentes</td><td>Resgate de prêmios pelo preço em pontos do dia; presentes de boas-vindas, aniversário e "sentimos sua falta"</td><td><span class="etiqueta construir">a construir</span></td></tr>
+      <tr><td>5. Mesa, cardápio e cópia dos dados</td><td>Clube no pedido pela mesa e no totem; alerta de alergia no preparo; cardápio marcando o que a pessoa evita; pergunta "o pedido é para você ou para outra pessoa?"; baixar uma cópia dos dados</td><td><span class="etiqueta construir">a construir</span></td></tr>
+      <tr><td>6. Ofertas</td><td>Campanhas por notificação do aplicativo, só para quem aceitou</td><td><span class="etiqueta construir">a construir</span></td></tr>
+      <tr><td>Relatório dos sócios (novo)</td><td>Lista de membros e movimentação de cada um: compras, pontos e itens deixados no carrinho</td><td><span class="etiqueta construir">a construir</span></td></tr>
+    </tbody>
+  </table>
+
+  <h3>Como os aceites aparecem para o cliente</h3>
+  <ul>
+    <li>Na tela "Sua conta", o bloco "Clube E-MOTION" mostra o formulário com <strong>três caixas de marcação separadas</strong>: alergias (só aparece se a pessoa marcar alguma alergia), ofertas (opcional) e o aceite do Clube (obrigatório). Nenhuma vem marcada.</li>
+    <li>O botão "Entrar no Clube" só funciona com o aceite do Clube marcado e, se houver alergia marcada, com o aceite das alergias também. O servidor confere de novo: sem o aceite, recusa.</li>
+    <li>Cada aceite fica gravado com <strong>o tipo, a versão do texto, a data e a hora</strong>. O texto fica preso à versão: se o texto mudar, a versão muda, e a tela antiga deixa de ser aceita ("o texto mudou: recarregue a página").</li>
+    <li>Ao lado dos aceites há o link para a <strong>política de privacidade</strong> do site e o aviso "Texto provisório, em revisão pelo jurídico."</li>
+    <li>Guardar ou trocar as alergias depois pede o aceite das alergias <strong>de novo</strong>, a cada vez. Ligar as ofertas depois também grava um aceite novo.</li>
+  </ul>
+
+  <h3>Proteções que o sistema já tem</h3>
+  <ul>
+    <li><strong>CPF cifrado</strong> no banco, com uma chave própria do Clube guardada no cofre de segredos e usada só pelo aplicativo da loja. A área de gestão da empresa não consegue ler o CPF. Para conferir "um CPF por conta", o banco guarda um resumo com chave, que não deixa voltar ao número. Na tela, só mascarado (ex. fictício: ***.456.789-**).</li>
+    <li><strong>Alergias</strong> só de uma lista fechada (os mesmos alergênicos do cardápio: glúten, crustáceos, ovos, peixes, amendoim, soja, leite, castanhas, látex, lactose) e "outra", <strong>sem texto livre</strong>. A gestão não tem acesso a essa tabela.</li>
+    <li><strong>CEP:</strong> para preencher o endereço, só o CEP sai do servidor (para a BrasilAPI, serviço público gratuito), nunca junto com nome ou CPF. Se o serviço não responder, a pessoa digita o endereço.</li>
+    <li><strong>Limites de tentativas</strong> para entrar no Clube e buscar CEP, contra abuso (por exemplo, testar CPFs de outras pessoas).</li>
+    <li><strong>Histórico:</strong> tudo fica registrado com hora; os registros de eventos guardam só o tipo do evento ("entrou no Clube", "mudou as alergias"), nunca o dado.</li>
+    <li><strong>Regras em versões:</strong> cada mudança das regras pelos sócios vira uma versão nova com "vale desde"; cada pedido grava a versão que usou; o passado nunca é recalculado.</li>
+  </ul>
+
+  <div class="quadro aviso">
+    <h4>Pontos de atenção para a revisão</h4>
+    <ul style="margin-bottom:0">
+      <li>A <strong>pergunta "para você ou para outra pessoa?"</strong> e o <strong>alerta de alergia no preparo</strong> ainda não existem; os textos propostos já os descrevem.</li>
+      <li>Hoje a conta guarda <strong>só o último carrinho</strong> (para "pedir de novo"). Registrar os itens que ficaram no carrinho sem compra, para o relatório dos sócios, é <strong>coleta nova</strong>.</li>
+      <li><strong>Conflito a resolver:</strong> hoje, sair do Clube apaga o cadastro do Clube (CPF, nascimento, endereço do Clube e alergias). A empresa quer que quem sai continue no relatório dos sócios, identificado e com a marca de que saiu, enquanto tiver a conta (pergunta 4).</li>
+      <li>O <strong>envio real do código por e-mail</strong> ainda não está contratado; em testes, o código aparece na tela.</li>
+      <li>Ninguém é membro de verdade ainda: não há base real a migrar para os textos novos.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ============================ 3. DADOS ============================ -->
+<section class="quebra">
+  <h2 class="secao"><span class="num">3</span>Os dados tratados</h2>
+  <p>Tabela de cada dado ligado ao Clube, do jeito que o sistema trata (ou vai tratar, quando marcado "a construir"). A conta do
+  cliente já existia antes do Clube e entra aqui porque o Clube depende dela e porque o relatório dos sócios usará esses dados.</p>
+  <div class="legenda">
+    <span><span class="etiqueta sensivel">sensível</span>dado de saúde</span>
+    <span><span class="etiqueta proposta">novo</span>decidido em 22/12/2026</span>
+    <span><span class="etiqueta construir">a construir</span>ainda não existe no sistema</span>
+  </div>
+
+  <table class="dados">
+    <thead><tr><th>Dado</th><th>Para quê</th><th>Quem vê</th><th>Por quanto tempo</th><th>Como apagar / observações</th></tr></thead>
+    <tbody>
+      <tr class="grupo"><td colspan="5">A. Conta do cliente (já existe; base do Clube)</td></tr>
+      <tr>
+        <td class="dado">Nome, e-mail e telefone</td>
+        <td>Entrar na conta (o código chega no e-mail); identificar o pedido; contato na entrega</td>
+        <td>A própria pessoa. Quem prepara e entrega, junto do pedido pago. <strong>Novo:</strong> os sócios veem o nome e o telefone no relatório do Clube (o e-mail não)</td>
+        <td>Enquanto a conta existir</td>
+        <td>"Apagar a minha conta", na própria conta: apaga na hora e encerra todos os aparelhos. O mesmo e-mail pode criar uma conta nova depois</td>
+      </tr>
+      <tr>
+        <td class="dado">Último endereço de entrega e último carrinho</td>
+        <td>"Pedir de novo" e preencher a próxima entrega</td>
+        <td>A própria pessoa</td>
+        <td>Até ser trocado pelo seguinte, ou até apagar a conta</td>
+        <td>Apagar a conta (também limpa o que ficou guardado no navegador do aparelho)</td>
+      </tr>
+      <tr>
+        <td class="dado">Sessão do aparelho</td>
+        <td>Manter a pessoa logada</td>
+        <td>Ninguém (no banco fica só um resumo do segredo do cookie)</td>
+        <td>90 dias, ou até sair</td>
+        <td>"Sair deste aparelho" ou "Sair de todos os aparelhos"</td>
+      </tr>
+
+      <tr class="grupo"><td colspan="5">B. Cadastro do Clube</td></tr>
+      <tr>
+        <td class="dado">CPF</td>
+        <td>Garantir um CPF por conta (evita contas repetidas para repetir benefícios). No futuro, "CPF na nota", se a pessoa pedir</td>
+        <td>A própria pessoa, mascarado. Ninguém da equipe vê o número inteiro; a gestão não consegue decifrar</td>
+        <td>Enquanto for membro</td>
+        <td>Sair do Clube ou apagar a conta: apagado. Cifrado com chave própria do Clube; resumo com chave para o "um por conta". Não muda pela loja (para corrigir: sair e entrar de novo, ou pedir à loja). <span class="def">[Ver pergunta 13: guardar o resumo após a saída para o presente de boas-vindas]</span></td>
+      </tr>
+      <tr>
+        <td class="dado">Data de nascimento</td>
+        <td>Conferir 18 anos ou mais; presente de aniversário <span class="etiqueta construir">a construir</span></td>
+        <td>A própria pessoa</td>
+        <td>Enquanto for membro</td>
+        <td>Sair do Clube ou apagar a conta: apagada. Não muda pela loja (evita trocar a data para repetir o presente)</td>
+      </tr>
+      <tr>
+        <td class="dado">CEP e endereço do Clube</td>
+        <td>Entregas; o CEP preenche rua, bairro, cidade e UF</td>
+        <td>A própria pessoa; o endereço de cada pedido vai para quem entrega</td>
+        <td>Enquanto for membro</td>
+        <td>A pessoa corrige quando quiser. Sair ou apagar a conta: apagado. Só o CEP é enviado à BrasilAPI</td>
+      </tr>
+      <tr class="sensivel">
+        <td class="dado">Alergias <span class="etiqueta sensivel">sensível</span></td>
+        <td>Só avisar: marcar no cardápio o que a pessoa evita e alertar a equipe no preparo, <strong>quando o pedido for para o titular</strong> <span class="etiqueta construir">aviso a construir</span></td>
+        <td>A própria pessoa; a equipe, só como alerta no pedido. <strong>Nunca</strong> em lista de clientes, no relatório dos sócios ou em ofertas</td>
+        <td>Até a pessoa tirar</td>
+        <td>"Tirar minhas alergias" apaga na hora; sair do Clube ou apagar a conta também. Aceite próprio e destacado, repetido a cada mudança. Lista fechada, sem texto livre. A gestão não tem acesso à tabela</td>
+      </tr>
+      <tr>
+        <td class="dado">Escolha de receber ofertas (sim ou não)</td>
+        <td>Mandar ou não as ofertas por notificação do aplicativo <span class="etiqueta construir">envio a construir</span></td>
+        <td>A própria pessoa</td>
+        <td>Enquanto for membro</td>
+        <td>Desligar em um toque, a qualquer hora. Sair ou apagar a conta: apagada</td>
+      </tr>
+
+      <tr class="grupo"><td colspan="5">C. Movimentação (compras e pontos)</td></tr>
+      <tr>
+        <td class="dado">Pedidos, descontos e a versão das regras usada</td>
+        <td>Cobrar, preparar, entregar, emitir nota fiscal e provar o desconto dado</td>
+        <td>A própria pessoa ("Meus pedidos"); a equipe conforme o cargo; <strong>novo:</strong> os sócios, no relatório</td>
+        <td><span class="def">[Prazo legal e fiscal: pergunta 9]</span></td>
+        <td>Não se apagam (registro de venda e fiscal). Ao apagar a conta, deixam de identificar a pessoa</td>
+      </tr>
+      <tr>
+        <td class="dado">Pontos (extrato) <span class="etiqueta construir">a construir</span></td>
+        <td>Ganhar, usar e vencer pontos</td>
+        <td>A própria pessoa; <strong>novo:</strong> os sócios, no relatório</td>
+        <td>Cada lote vale pela validade definida pelos sócios; o extrato é só de inserção</td>
+        <td>Sair do Clube: os pontos ficam congelados e voltam se a pessoa entrar de novo dentro da validade. Apagar a conta: zerados por um movimento "conta apagada". Pedido devolvido: os pontos usados nele não voltam; se os pontos que ele deu já foram gastos, o saldo fica negativo e os próximos pontos cobrem a diferença</td>
+      </tr>
+      <tr class="novo">
+        <td class="dado">Itens deixados no carrinho sem compra <span class="etiqueta proposta">novo</span></td>
+        <td>Relatório dos sócios: apenas consulta, para ter uma ideia do que os membros fazem no aplicativo e pensar melhorias</td>
+        <td>Só os sócios</td>
+        <td><strong>6 meses</strong></td>
+        <td><span class="etiqueta construir">a construir</span> Coleta nova: hoje só o último carrinho fica guardado, para "pedir de novo". Apagados sozinhos depois de 6 meses; apagar a conta apaga todos na hora. Ver perguntas 2 e 9</td>
+      </tr>
+      <tr class="novo">
+        <td class="dado">Relatório de membros e da movimentação de cada um <span class="etiqueta proposta">novo</span></td>
+        <td>Apenas consulta: ter uma ideia do que os membros fazem no aplicativo e pensar melhorias</td>
+        <td>Só os sócios. Mostra nome, endereço, telefone, compras, pontos e carrinhos sem compra. Nunca o CPF inteiro, o e-mail nem as alergias</td>
+        <td>Enquanto a conta existir, também depois de sair do Clube (carrinhos sem compra: 6 meses)</td>
+        <td><span class="etiqueta construir">a construir</span> Hoje a gestão vê só o número de membros. Quem sai do Clube continua no relatório, com a marca de que saiu (<strong>pergunta 4</strong>: conflita com o que a saída apaga hoje). <strong>Apagar a conta tira a pessoa do relatório por inteiro</strong></td>
+      </tr>
+
+      <tr class="grupo"><td colspan="5">D. Registros que ficam (sem identificar a pessoa depois da exclusão)</td></tr>
+      <tr>
+        <td class="dado">Aceites</td>
+        <td>Provar que a pessoa aceitou, qual texto e quando</td>
+        <td>Ninguém na tela; registro interno</td>
+        <td>Ficam mesmo depois de apagar a conta, ligados só ao número da conta</td>
+        <td>Não se apagam. Guardam tipo (Clube, alergias, ofertas), versão, data e hora; não guardam nome, CPF nem a alergia</td>
+      </tr>
+      <tr>
+        <td class="dado">Eventos da conta</td>
+        <td>Histórico do que aconteceu ("entrou no Clube", "tirou as alergias")</td>
+        <td>Registro interno</td>
+        <td>Ficam</td>
+        <td>Não se apagam; guardam só o tipo e a hora, nunca o dado</td>
+      </tr>
+      <tr>
+        <td class="dado">Marca de membro</td>
+        <td>Contar membros; saber quando entrou e saiu</td>
+        <td>A gestão vê o número total; <strong>novo:</strong> os sócios veem no relatório se a pessoa saiu</td>
+        <td>Fica</td>
+        <td>Sem dado pessoal: só o número da conta, as datas e o motivo da saída (a pessoa saiu ou apagou a conta)</td>
+      </tr>
+      <tr>
+        <td class="dado">Contagens de tentativas</td>
+        <td>Segurança: limitar tentativas de entrar, de buscar CEP etc.</td>
+        <td>Ninguém</td>
+        <td>2 dias (os códigos de entrada, 1 dia)</td>
+        <td>Apagadas sozinhas por uma tarefa automática, a cada hora. O IP entra só como resumo</td>
+      </tr>
+      <tr>
+        <td class="dado">Cópias de segurança</td>
+        <td>Recuperar o sistema em caso de falha</td>
+        <td>Ninguém no dia a dia</td>
+        <td>Cerca de 4 semanas</td>
+        <td>Vencem sozinhas. Se uma cópia for restaurada, as exclusões feitas depois dela são refeitas</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="quadro destaque acoes">
+    <h4>As três ações da tela “Sua conta” e o relatório dos sócios</h4>
+    <table class="simples acoes-t"><tbody>
+      <tr><td>“Sair” / “Sair de todos os aparelhos”</td><td>Só desconecta o aparelho. A pessoa continua cliente e membro; nada muda no relatório.</td></tr>
+      <tr><td>“Sair do Clube”</td><td>A conta continua. A pessoa perde o desconto, os pontos ficam congelados e ela continua no relatório com a marca “saiu”, <strong>se o advogado confirmar</strong> (pergunta 4). Hoje essa ação apaga o cadastro do Clube (CPF, nascimento, endereço do Clube e alergias).</td></tr>
+      <tr><td>“Apagar a minha conta”</td><td>Apaga tudo para sempre, inclusive do relatório. Ficam só os registros que a lei exige, sem identificar a pessoa.</td></tr>
+    </tbody></table>
+  </div>
+
+  <div class="quadro sensivel">
+    <h4>Alergias: dado pessoal sensível</h4>
+    <p>Alergia é informação de saúde. Pela LGPD (Lei 13.709/2018), dado referente à saúde é <strong>dado pessoal sensível</strong>, com
+    regras mais rigorosas. Por isso o sistema trata alergia à parte: é opcional, tem aceite próprio e destacado (repetido a cada mudança),
+    serve só para avisar, nunca entra em ofertas, em listas ou no relatório dos sócios, não tem texto livre e é apagada na hora quando
+    a pessoa pede. A base legal adequada e a forma do consentimento estão nas perguntas 5 a 8.</p>
+  </div>
+
+  <div class="duas">
+    <div class="quadro">
+      <h4>Quem recebe dados fora da empresa</h4>
+      <ul style="margin-bottom:0">
+        <li><strong>BrasilAPI</strong> (serviço público de CEP): só o CEP, sem nome nem CPF.</li>
+        <li><strong>Serviço de envio de e-mail</strong> do código de entrada: ainda não contratado; receberá o e-mail e o código.</li>
+        <li><strong>Provedor de pagamento online</strong> e <strong>hospedagem</strong> dos servidores: tratam dados para o serviço funcionar.</li>
+        <li><span class="def">[A lista completa deve constar da política de privacidade: pergunta 22]</span></li>
+      </ul>
+    </div>
+    <div class="quadro">
+      <h4>Direitos do cliente no aplicativo</h4>
+      <ul style="margin-bottom:0">
+        <li>Ver e corrigir os dados (na conta) <span class="etiqueta feito">pronto</span></li>
+        <li>Tirar as alergias, desligar ofertas, sair do Clube <span class="etiqueta feito">pronto</span></li>
+        <li>Apagar a conta <span class="etiqueta feito">pronto</span></li>
+        <li>Baixar uma cópia dos dados <span class="etiqueta construir">a construir</span></li>
+        <li>Pedido por outro canal (e-mail, loja): ferramenta interna <span class="etiqueta construir">a construir</span></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ 4. TEXTOS ATUAIS ============================ -->
+<section class="quebra">
+  <h2 class="secao"><span class="num">4</span>Os três textos atuais</h2>
+  <p>Transcritos <strong>exatamente</strong> como estão no código do sistema (arquivo <span style="font-family:'JetBrains Mono',monospace;font-size:8.4pt">packages/dominio/src/clube-membro-comum.ts</span>, versão de 19/12/2026).
+  São os textos que aparecem hoje ao lado de cada caixa de marcação, no ambiente de testes. Todos estão marcados no sistema como provisórios;
+  na tela, logo abaixo deles, aparece: “{{TEXTOS_PROVISORIOS}}”</p>
+
+  <div class="cabeca-texto"><h4><span class="etiqueta atual">versão atual (provisória)</span>4.1 Aceite do Clube <span class="suave" style="font-weight:400">(obrigatório para entrar)</span></h4><span class="ver">versão {{VERSAO_CLUBE}}</span></div>
+  <div class="texto-cliente atual"><p>{{TEXTO_CLUBE}}</p></div>
+
+  <div class="cabeca-texto"><h4><span class="etiqueta atual">versão atual (provisória)</span>4.2 Aceite das alergias <span class="suave" style="font-weight:400">(opcional; só aparece se marcar alergia)</span></h4><span class="ver">versão {{VERSAO_ALERGIAS}}</span></div>
+  <div class="texto-cliente atual"><p>{{TEXTO_ALERGIAS}}</p></div>
+
+  <div class="cabeca-texto"><h4><span class="etiqueta atual">versão atual (provisória)</span>4.3 Aceite das ofertas <span class="suave" style="font-weight:400">(opcional)</span></h4><span class="ver">versão {{VERSAO_OFERTAS}}</span></div>
+  <div class="texto-cliente atual"><p>{{TEXTO_OFERTAS}}</p></div>
+
+  <div class="quadro aviso">
+    <h4>Por que os textos atuais precisam mudar</h4>
+    <ul style="margin-bottom:0">
+      <li>O aceite do Clube não fala do <strong>relatório dos sócios</strong> (lista de membros, compras, pontos e carrinho) nem do <strong>regulamento</strong>; e diz que os dados são “só para o Clube” nas finalidades listadas.</li>
+      <li>O aceite das alergias não explica o <strong>pedido feito para outra pessoa</strong>.</li>
+      <li>Nenhum texto remete às <strong>regras do Clube publicadas no aplicativo</strong> (desconto, pontos, validade) nem diz que elas podem mudar dali para frente.</li>
+      <li>O aceite da conta diz “nada vai para propaganda”; convém conferir se continua coerente com as ofertas do Clube e com o relatório.</li>
+    </ul>
+  </div>
+  <div class="quadro">
+    <h4>Para contexto: o aceite da conta do cliente (já existente, fora do Clube)</h4>
+    <p class="pequeno">Quem cria a conta no aplicativo (antes de entrar no Clube) aceita este texto, transcrito do código (versão {{VERSAO_CONTA}}). Não é objeto principal desta revisão, mas o relatório dos sócios usará dados desta conta (nome e contatos) e o advogado pode querer ajustá-lo junto.</p>
+    <div class="texto-cliente atual" style="font-size:9.4pt; margin-bottom:0"><p>{{TEXTO_CONTA}}</p></div>
+  </div>
+
+</section>
+
+<!-- ============================ 5. PROPOSTAS ============================ -->
+<section style="margin-top:22pt">
+  <h2 class="secao"><span class="num">5</span>Propostas de texto novo</h2>
+  <p>Textos já com as respostas da empresa de 22/12/2026, em linguagem simples para o cliente. Cada um continua numa caixa de marcação
+  separada, com versão, data e hora gravadas. Na tela, um resumo curto pode ficar ao lado da caixa, com “Ler o texto completo” abrindo o texto
+  inteiro <span class="def">[forma de exibição: pergunta 21]</span>. Ao aprovar, cada texto ganha uma versão nova no sistema.</p>
+
+  <!-- 5.1 -->
+  <div class="cabeca-texto"><h4><span class="etiqueta proposta">proposta</span>5.1 Aceite do Clube <span class="suave" style="font-weight:400">(obrigatório para entrar no Clube)</span></h4><span class="ver">minuta 22/12/2026</span></div>
+  <div class="texto-cliente">
+    <p><strong>Quero entrar no Clube E-MOTION.</strong> Li e aceito o Regulamento do Clube e li a Política de privacidade.</p>
+    <h5>O que a E-MOTION guarda e para quê</h5>
+    <ul>
+      <li><strong>CPF</strong>, guardado cifrado, para conferir que cada pessoa tem uma conta só no Clube. Na tela ele aparece mascarado, e ninguém da equipe vê o número inteiro.</li>
+      <li><strong>Data de nascimento</strong>, para conferir que tenho 18 anos ou mais e para o presente de aniversário.</li>
+      <li><strong>CEP e endereço</strong>, para as entregas. Para preencher o endereço, só o CEP é consultado num serviço público de CEP, sem o meu nome e sem o meu CPF.</li>
+    </ul>
+    <h5>O que os sócios da E-MOTION veem</h5>
+    <p>Os sócios da E-MOTION podem ver que sou membro do Clube e um relatório com o meu nome, endereço e telefone, o que comprei e quando, os descontos que recebi, os pontos que ganhei e usei, e os itens que coloquei no carrinho e não comprei. O relatório é <strong>apenas para consulta</strong>: serve para os sócios terem uma ideia do que os membros fazem no aplicativo e pensarem melhorias. Só os sócios veem esse relatório. Nele nunca aparecem o meu CPF inteiro, o meu e-mail nem as minhas alergias.</p>
+    <p>Os itens que deixei no carrinho sem comprar ficam guardados por 6 meses. O resto do relatório fica enquanto eu tiver a conta, mesmo que eu saia do Clube: nesse caso continuo nele, com a marca de que saí. Se eu apagar a minha conta, saio do relatório por inteiro.</p>
+    <h5>Pontos em pedido devolvido</h5>
+    <p>Se eu usar pontos num pedido que depois for devolvido, os pontos usados não voltam. Se um pedido que me deu pontos for devolvido depois de eu já ter gastado esses pontos, o meu saldo fica negativo, e os próximos pontos que eu ganhar cobrem a diferença.</p>
+    <h5>Meus direitos e como sair</h5>
+    <p>Posso ver e corrigir o meu endereço quando quiser e baixar uma cópia dos meus dados. Posso sair do Clube a qualquer hora: ao sair, o CPF, a data de nascimento, o endereço do Clube e as alergias são apagados, e meus pontos ficam parados, voltando se eu entrar de novo antes de vencerem. Se eu apagar a minha conta, os pontos também são zerados e saio do relatório dos sócios. Ficam só os registros que a lei exige, como as vendas e as notas fiscais, e os registros que não me identificam (que a conta existiu e quando aceitei cada texto).</p>
+    <p>As regras de desconto, pontos e prêmios são definidas pelos sócios, ficam publicadas no aplicativo e podem mudar; cada mudança vale dali para frente.</p>
+  </div>
+  <div class="quadro mudou">
+    <h4>O que mudou em relação ao texto atual</h4>
+    <ul>
+      <li>Remete ao <strong>Regulamento</strong> e às regras publicadas no aplicativo.</li>
+      <li>Informa o <strong>relatório dos sócios</strong> (H25 nova): os campos (nome, endereço, telefone, compras, pontos e carrinhos sem compra), quem vê (só os sócios), para quê (apenas consulta, para pensar melhorias) e por quanto tempo (carrinhos sem compra, 6 meses; o resto, enquanto a conta existir). CPF inteiro, e-mail e alergias nunca entram.</li>
+      <li>Diz que quem <strong>sai do Clube</strong> continua no relatório, com a marca de que saiu, e que quem <strong>apaga a conta</strong> sai dele por inteiro.</li>
+      <li>Explica o <strong>pedido devolvido</strong>: os pontos usados não voltam, e o saldo pode ficar negativo até os próximos pontos cobrirem a diferença.</li>
+      <li>Diz o que acontece com os <strong>pontos</strong> ao sair e ao apagar a conta, e menciona a <strong>cópia dos dados</strong> e o que fica guardado por lei.</li>
+      <li>Explica que só o CEP vai ao serviço de CEP. Tira o "presente de aniversário" e "entregas" de uma frase só e separa cada dado com a sua finalidade.</li>
+    </ul>
+  </div>
+
+  <!-- 5.2 -->
+  <div class="cabeca-texto"><h4><span class="etiqueta proposta">proposta</span>5.2 Aceite das alergias <span class="suave" style="font-weight:400">(opcional, destacado; só aparece se marcar alergia)</span></h4><span class="ver">minuta 22/12/2026</span></div>
+  <div class="texto-cliente" style="border-left-color: var(--sensivel)">
+    <p><strong>Autorizo a E-MOTION a guardar as alergias que eu marcar.</strong> Alergia é informação de saúde e tem proteção especial na lei. Por isso este aceite é separado e não é obrigatório: posso ficar no Clube sem informar alergias.</p>
+    <h5>Para que servem</h5>
+    <p>Só para me avisar e avisar a equipe. O cardápio marca os itens que têm o que eu evito e, quando o pedido é para mim, a equipe que prepara recebe um alerta com as minhas alergias.</p>
+    <h5>Pedido para outra pessoa</h5>
+    <p>A cada pedido, o aplicativo pergunta se ele é <strong>para mim</strong> ou <strong>para outra pessoa</strong>. Se for para mim, o alerta das minhas alergias vai junto com o pedido. Se for para outra pessoa, o alerta das minhas alergias não vai, porque quem vai comer não sou eu. As alergias de outra pessoa não ficam guardadas na minha conta: se quem vai comer tiver alergia, eu aviso a equipe antes de confirmar o pedido <span class="def">[como avisar: a definir; ver pergunta 7]</span>.</p>
+    <h5>Quem vê</h5>
+    <p>Eu, na minha conta. A equipe, só como alerta no pedido. As alergias nunca são usadas para ofertas e nunca aparecem em lista de clientes nem no relatório dos sócios.</p>
+    <h5>Um cuidado importante</h5>
+    <p>O alerta ajuda, mas não substitui a minha atenção. Na dúvida sobre ingredientes ou traços de algum alimento, falo com a equipe antes de pedir <span class="def">[redação a revisar: pergunta 8]</span>.</p>
+    <h5>Por quanto tempo</h5>
+    <p>Até eu tirar. O botão “Tirar minhas alergias” apaga na hora. Sair do Clube ou apagar a conta também apaga. Toda vez que eu mudar as alergias, este aceite é pedido de novo.</p>
+  </div>
+  <div class="quadro mudou">
+    <h4>O que mudou em relação ao texto atual</h4>
+    <ul>
+      <li>Explica o <strong>pedido para outra pessoa</strong> e quando o alerta vai ou não vai para a cozinha.</li>
+      <li>Diz que o aceite é <strong>opcional</strong> e que a alergia é informação de saúde com proteção especial.</li>
+      <li>Acrescenta o <strong>cuidado</strong> de que o alerta não substitui a conferência da pessoa (para o advogado avaliar).</li>
+      <li>Diz que as alergias não aparecem no <strong>relatório dos sócios</strong>.</li>
+    </ul>
+  </div>
+
+  <!-- 5.3 -->
+  <div class="cabeca-texto"><h4><span class="etiqueta proposta">proposta</span>5.3 Aceite das ofertas <span class="suave" style="font-weight:400">(opcional)</span></h4><span class="ver">minuta 22/12/2026</span></div>
+  <div class="texto-cliente">
+    <p><strong>Quero receber ofertas e novidades do Clube.</strong> Elas chegam só por notificação do aplicativo e ficam guardadas em “Novidades”, dentro dele. Nunca por WhatsApp, SMS ou e-mail. As ofertas podem ser escolhidas pelo que eu compro no aplicativo <span class="def">[a confirmar pela empresa: ver pergunta 18]</span>; as minhas alergias nunca são usadas para isso. Posso desligar a qualquer hora, em um toque, na minha conta. No iPhone, as notificações só chegam com o aplicativo instalado na tela de início.</p>
+  </div>
+  <div class="quadro mudou">
+    <h4>O que mudou em relação ao texto atual</h4>
+    <ul>
+      <li>Diz onde as ofertas ficam guardadas (“Novidades”) e onde desligar; avisa o limite do iPhone.</li>
+      <li>Deixa em aberto, para decisão, se as ofertas usam o histórico de compras (ligado ao relatório dos sócios).</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ============================ 5.4 REGULAMENTO ============================ -->
+<section class="quebra regulamento">
+  <h2 class="secao"><span class="num">5.4</span>Proposta de Regulamento do Clube E-MOTION</h2>
+  <p class="pequeno suave">Texto para o cliente, publicado no aplicativo e ligado no aceite do Clube. Os números (percentual, pontos por real, validade) não aparecem aqui de propósito: os sócios os definem na gestão e o aplicativo mostra os que estão em vigor, com a data desde quando valem.</p>
+
+  <div class="texto-cliente">
+    <h5>1. O que é</h5>
+    <p>O Clube E-MOTION é o clube de benefícios do aplicativo da E-MOTION. Quem é membro tem desconto e junta pontos nos pedidos feitos pelo aplicativo, logado na própria conta. Participar é gratuito e opcional: sem o Clube, você pede normalmente.</p>
+
+    <h5>2. Quem pode participar</h5>
+    <ul>
+      <li>Pessoas com 18 anos ou mais.</li>
+      <li>Com conta no aplicativo, confirmada pelo código enviado ao e-mail.</li>
+      <li>Com CPF próprio e válido. Cada CPF só pode estar em uma conta, e cada conta só pode ter um CPF.</li>
+    </ul>
+
+    <h5>3. Como entrar</h5>
+    <p>Na sua conta, em “Clube E-MOTION”, informe CPF, data de nascimento e endereço e marque o aceite do Clube. Informar alergias e receber ofertas é opcional, cada um com o seu próprio aceite.</p>
+
+    <h5>4. Desconto do aplicativo</h5>
+    <ul>
+      <li>O percentual, os produtos que participam, os dias e horários e o limite de desconto por pedido são definidos pelos sócios da E-MOTION e ficam publicados no aplicativo.</li>
+      <li>O desconto vale só sobre os produtos, não sobre a taxa de entrega.</li>
+      <li>O desconto aparece no resumo do pedido, antes de pagar. Vale a regra em vigor no momento em que você vê o total do pedido.</li>
+      <li>Com o Clube pausado pela E-MOTION, ninguém entra e o desconto não vale até o Clube voltar.</li>
+    </ul>
+
+    <h5>5. Descontos não se somam</h5>
+    <p>O desconto do Clube não se soma com desconto de funcionário, convênio de empresa, cupom ou promoção: vale o maior. Se o seu pedido usar um convênio pago pela sua empresa, vale o convênio e o desconto do Clube não entra junto; o aplicativo avisa quando isso acontecer.</p>
+
+    <h5>6. Pontos</h5>
+    <ul>
+      <li>Você ganha pontos pelo valor pago em produtos, depois do desconto, sem a taxa de entrega e sem a parte paga pela empresa do convênio. Quantos pontos cada real vale é definido pelos sócios e fica publicado no aplicativo.</li>
+      <li>Os pontos entram quando o pagamento é confirmado. Você vê o saldo e o extrato na sua conta.</li>
+      <li>Pedidos na mesa, no totem e no delivery somam no mesmo saldo, na mesma conta.</li>
+      <li>Pontos não são dinheiro: não podem ser trocados por dinheiro nem passados para outra pessoa <span class="def">[a confirmar: pergunta 16]</span>.</li>
+    </ul>
+
+    <h5>7. Validade dos pontos</h5>
+    <p>Os pontos valem pelo prazo definido pelos sócios e publicado no aplicativo, contado a partir do dia em que foram ganhos. Cada grupo de pontos vence na sua data. Ao usar pontos, os mais antigos são usados primeiro. <span class="def">[Aviso antes de vencer: pergunta 15]</span></p>
+
+    <h5>8. Prêmios</h5>
+    <p>Os prêmios e o preço de cada um em pontos ficam no aplicativo. Vale o preço em pontos do dia em que você resgata. Os pontos que você já ganhou não mudam quando um prêmio muda de preço.</p>
+
+    <h5>9. Cancelamento e devolução</h5>
+    <ul>
+      <li>Se um pedido for cancelado ou devolvido, os pontos que ele deu saem do seu saldo.</li>
+      <li><strong>Se você usou pontos num pedido que depois foi devolvido, os pontos usados não voltam.</strong></li>
+      <li><strong>Se os pontos que um pedido deu já tiverem sido usados quando ele for devolvido, o seu saldo fica negativo.</strong> Os próximos pontos que você ganhar cobrem a diferença primeiro. Enquanto o saldo estiver negativo, não dá para trocar pontos por prêmios.</li>
+    </ul>
+
+    <h5>10. Presentes</h5>
+    <p>A E-MOTION pode oferecer presentes, como boas-vindas, aniversário e “sentimos sua falta”. Quais presentes existem e as condições de cada um ficam no aplicativo e podem ser ligados ou desligados pelos sócios.</p>
+
+    <h5>11. Mudança das regras</h5>
+    <p>Os sócios da E-MOTION podem mudar as regras do Clube (desconto, pontos, validade, prêmios e presentes). Cada mudança é publicada no aplicativo com a data desde quando vale e <strong>vale dali para frente</strong>: pedidos já feitos, descontos já dados, pontos já ganhos e prêmios já resgatados não são recalculados. <span class="def">[Aviso prévio antes de mudança desfavorável: pergunta 14]</span></p>
+
+    <h5>12. Sair do Clube e voltar</h5>
+    <ul>
+      <li>Você pode sair do Clube a qualquer hora, na sua conta. Ao sair, o CPF, a data de nascimento, o endereço do Clube e as alergias são apagados, e você deixa de ter o desconto.</li>
+      <li>Seus pontos ficam parados na conta e voltam se você entrar de novo antes de vencerem.</li>
+      <li>Você pode voltar ao Clube quando quiser, com o mesmo CPF.</li>
+      <li>Enquanto você tiver a conta, continua no relatório dos sócios, com a marca de que saiu do Clube (veja o aceite do Clube).</li>
+      <li>Se você apagar a sua conta, os pontos são zerados e não podem ser recuperados, e você sai do relatório dos sócios por inteiro.</li>
+    </ul>
+
+    <h5>13. Uso indevido</h5>
+    <p><span class="def">[A definir pela empresa com o advogado: o que acontece se alguém usar o CPF de outra pessoa ou tentar fraudar descontos e pontos; pergunta 17]</span></p>
+
+    <h5>14. Fim do Clube</h5>
+    <p><span class="def">[A definir: se o Clube acabar, com quanta antecedência os membros são avisados e o que acontece com os pontos; pergunta 17]</span></p>
+
+    <h5>15. Seus dados</h5>
+    <p>Os dados do Clube são tratados conforme o aceite do Clube, o aceite das alergias, o aceite das ofertas e a Política de privacidade. Para dúvidas ou pedidos sobre seus dados, fale com a E-MOTION pelo contato da Política de privacidade <span class="def">[encarregado de dados: pergunta 11]</span>.</p>
+  </div>
+</section>
+
+<!-- ============================ 6. PERGUNTAS ============================ -->
+<section class="quebra">
+  <h2 class="secao"><span class="num">6</span>Perguntas para o advogado</h2>
+  <p>Numeradas para facilitar a resposta na seção 7. Onde a lei não está clara para nós, preferimos perguntar a supor. As questões fiscais (como o desconto do Clube e o resgate de prêmios aparecem na nota, e se o ponto precisa de registro contábil) estão com o contador e ficaram fora deste documento.</p>
+
+  <h3 class="grupo-perg">Relatório dos sócios e carrinho</h3>
+  <ol class="perguntas">
+    <li><span class="tema">Base legal</span>Qual a base legal adequada para os sócios verem a lista de membros e o relatório de movimentação de cada um (compras, descontos, pontos): o consentimento dado no aceite do Clube, o legítimo interesse, a execução do contrato do Clube, ou outra? Isso muda o texto?</li>
+    <li><span class="tema">Carrinho sem compra</span>Registrar os itens que a pessoa colocou no carrinho e não comprou, para o relatório, pode ficar no mesmo aceite do Clube ou precisa de aceite separado e opcional? A pessoa precisa poder recusar só essa parte e continuar no Clube?</li>
+    <li><span class="tema">Transparência</span>O trecho “O que os sócios da E-MOTION veem” (seção 5.1) informa com clareza suficiente a finalidade, quem vê e por quanto tempo? O que falta? A finalidade definida pela empresa (“apenas consulta, para ter uma ideia do que os membros fazem no app e pensar melhorias”) é clara e específica o bastante?</li>
+    <li><span class="tema">Quem saiu do Clube</span>A empresa quer que quem sai do Clube, mas mantém a conta, continue no relatório dos sócios <strong>identificado</strong> (nome, endereço, telefone, compras, pontos e carrinhos sem compra), com a marca de que saiu. Isso conflita com o que o sistema faz hoje: sair do Clube apaga o cadastro do Clube (CPF, nascimento, endereço do Clube e alergias). <strong>(a)</strong> Pode manter essa pessoa no relatório, identificada, e com qual base legal? <strong>(b)</strong> Por quanto tempo isso pode durar? <strong>(c)</strong> Que endereço mostrar depois da saída? <strong>Recomendação da empresa:</strong> mostrar o último endereço de entrega da conta, que continua existindo enquanto a conta existir; o endereço do Clube não fica guardado depois da saída. Isso é adequado? Quando a pessoa <strong>apaga a conta</strong>, ela sai do relatório por inteiro.</li>
+  </ol>
+  <div class="quadro destaque acoes" style="margin-left:30pt">
+    <h4>As três ações da tela “Sua conta” e o relatório dos sócios</h4>
+    <table class="simples acoes-t"><tbody>
+      <tr><td>“Sair” / “Sair de todos os aparelhos”</td><td>Só desconecta o aparelho. A pessoa continua cliente e membro; nada muda no relatório.</td></tr>
+      <tr><td>“Sair do Clube”</td><td>A conta continua. A pessoa perde o desconto, os pontos ficam congelados e ela continua no relatório com a marca “saiu”, <strong>se o advogado confirmar</strong> (pergunta 4). Hoje essa ação apaga o cadastro do Clube (CPF, nascimento, endereço do Clube e alergias).</td></tr>
+      <tr><td>“Apagar a minha conta”</td><td>Apaga tudo para sempre, inclusive do relatório. Ficam só os registros que a lei exige, sem identificar a pessoa.</td></tr>
+    </tbody></table>
+  </div>
+
+  <h3 class="grupo-perg">Alergias (dado sensível)</h3>
+  <ol class="perguntas" start="5" style="counter-reset: q 4">
+    <li><span class="tema">Consentimento</span>O aceite próprio, destacado, opcional, gravado com versão, data e hora e repetido a cada mudança atende ao consentimento específico exigido para dado sensível? Há outra base legal mais adequada para guardar alergias com a finalidade de proteger a saúde do cliente?</li>
+    <li><span class="tema">Alerta à equipe</span>Mostrar as alergias à equipe como alerta no pedido (sem lista de clientes) precisa ser dito de outra forma no texto? Há cuidados de acesso da equipe que devemos acrescentar?</li>
+    <li><span class="tema">Outra pessoa</span>Quando o pedido é para outra pessoa: a empresa pode oferecer um campo para o titular informar a alergia de quem vai comer, só naquele pedido, sem guardar na conta? Se sim, precisa de consentimento e de quem? E no pedido misto (para mim e para outras pessoas), como deve funcionar o aviso?</li>
+    <li><span class="tema">Responsabilidade</span>A frase “o alerta ajuda, mas não substitui a minha atenção” é adequada e suficiente diante do Código de Defesa do Consumidor? Que redação o senhor(a) recomenda para traços e contaminação cruzada?</li>
+  </ol>
+
+  <h3 class="grupo-perg">Prazos, registros e encarregado</h3>
+  <ol class="perguntas" start="9" style="counter-reset: q 8">
+    <li><span class="tema">Prazo de guarda</span>A empresa decidiu guardar os carrinhos sem compra por 6 meses e manter o resto do relatório enquanto a conta existir. Esses prazos são adequados? Por quanto tempo podemos (ou devemos) guardar os pedidos ligados à pessoa e os aceites?</li>
+    <li><span class="tema">O que fica</span>Depois de apagar a conta ficam os aceites, os eventos (só o tipo e a hora), a marca de membro e as vendas, ligados só a um número de conta, sem nome. Isso é suficiente para dizer que não identificam a pessoa? Podemos manter os aceites como prova do consentimento?</li>
+    <li><span class="tema">Encarregado (DPO)</span>A empresa precisa indicar um encarregado de dados? Quem pode ser e como deve aparecer no aplicativo e na política de privacidade?</li>
+    <li><span class="tema">Pedidos do titular</span>Há prazo para responder a um pedido de cópia, correção ou exclusão feito por outro canal (e-mail, balcão)? Em que formato a cópia dos dados deve ser entregue?</li>
+    <li><span class="tema">CPF após a saída</span>Para dar o presente de boas-vindas uma vez só por CPF, podemos guardar o resumo do CPF (que não deixa voltar ao número) depois que a pessoa sai do Clube? Por quanto tempo, e o texto precisa dizer?</li>
+  </ol>
+
+  <h3 class="grupo-perg">Regulamento</h3>
+  <ol class="perguntas" start="14" style="counter-reset: q 13">
+    <li><span class="tema">Mudança de regras</span>Os sócios mudam as regras a qualquer momento, valendo dali para frente e publicadas no aplicativo. É preciso aviso prévio antes de uma mudança desfavorável (desconto menor, validade menor, prêmio mais caro)? Com quantos dias e por qual meio?</li>
+    <li><span class="tema">Validade</span>Os pontos podem vencer pelo prazo definido pelos sócios? É preciso avisar antes de vencer? Reduzir a validade pode atingir pontos já ganhos?</li>
+    <li><span class="tema">Pontos e devolução</span>As regras “pontos usados num pedido devolvido não voltam” e “se os pontos que o pedido deu já foram gastos, o saldo fica negativo e os próximos pontos cobrem a diferença” são válidas diante do Código de Defesa do Consumidor, inclusive no direito de arrependimento da compra pela internet? E “pontos não são dinheiro, não se trocam nem se transferem”?</li>
+    <li><span class="tema">Fraude e fim</span>O que o regulamento deve prever para uso do CPF de outra pessoa, fraude e para o encerramento do Clube (aviso aos membros, prazo para usar os pontos)?</li>
+  </ol>
+
+  <h3 class="grupo-perg">Ofertas, idade, política e forma do aceite</h3>
+  <ol class="perguntas" start="18" style="counter-reset: q 17">
+    <li><span class="tema">Ofertas pelo histórico</span>Escolher as ofertas pelo que a pessoa compra (sem usar alergias) pode ficar no aceite das ofertas, ou precisa de aceite próprio? Cada notificação precisa trazer o jeito de desligar?</li>
+    <li><span class="tema">Menores de idade</span>Basta conferir os 18 anos pela data de nascimento informada pela própria pessoa? O que fazer se descobrirmos depois que um membro é menor? O menor que pede sem o Clube (com nome e telefone, ou com a conta comum) exige algum cuidado a mais?</li>
+    <li><span class="tema">CPF obrigatório</span>Exigir o CPF para entrar no Clube, com a finalidade de garantir um CPF por conta, é proporcional? O texto precisa dizer mais?</li>
+    <li><span class="tema">Forma do aceite</span>Caixa de marcação não marcada, com versão, data e hora gravadas, serve como prova do aceite? Podemos mostrar um resumo curto ao lado da caixa, com “Ler o texto completo”?</li>
+    <li><span class="tema">Política de privacidade</span>O que a política de privacidade do site precisa ganhar por causa do Clube (dados, finalidades, relatório dos sócios, alergias, quem recebe dados como o serviço de CEP, o de e-mail, o de pagamento e a hospedagem, prazos)?</li>
+    <li><span class="tema">Quem vê</span>O texto diz “os sócios”. É preciso dizer também que o programador do sistema pode ter acesso técnico para manutenção? Como dizer isso?</li>
+    <li><span class="tema">Aceite da conta</span>O aceite da conta comum diz “nada vai para propaganda”. Com as ofertas do Clube e o relatório dos sócios, ele precisa mudar?</li>
+  </ol>
+</section>
+
+<!-- ============================ 7. RESPOSTAS ============================ -->
+<section class="quebra">
+  <h2 class="secao"><span class="num">7</span>Respostas do advogado</h2>
+  <p>Espaço para responder a cada pergunta da seção 6 e para comentar os textos. Pode responder à mão, por comentário no PDF ou num documento à parte citando o número.</p>
+  {{RESPOSTAS}}
+
+  <div class="resposta grande">
+    <div class="topo">Textos de aceite (seções 4 e 5.1 a 5.3) <span class="marcar"><i>aprovados</i><i>aprovados com ajustes</i><i>refazer</i></span></div>
+    <div class="linhas"></div>
+  </div>
+  <div class="resposta grande">
+    <div class="topo">Regulamento (seção 5.4) <span class="marcar"><i>aprovado</i><i>aprovado com ajustes</i><i>refazer</i></span></div>
+    <div class="linhas"></div>
+  </div>
+  <div class="resposta grande">
+    <div class="topo">Parecer geral e outras observações <span></span></div>
+    <div class="linhas"></div>
+  </div>
+
+  <div class="assinatura">
+    <div>Revisado por</div>
+    <div>Registro profissional</div>
+    <div>Data da revisão</div>
+    <div>Assinatura</div>
+  </div>
+</section>
+
+</body>
+</html>
