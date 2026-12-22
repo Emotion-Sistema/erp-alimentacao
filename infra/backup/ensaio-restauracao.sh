@@ -5,8 +5,12 @@
 #   2. Movimento de verdade (pedidos, baixa de estoque pela ficha, outbox, foto), backup completo, mais movimento.
 #   3. Marca um PONTO no tempo e guarda a "impressão digital" do banco nele (contagens, dinheiro, estoque, outbox, fotos).
 #   4. Continua gravando; o vigia confere que está tudo em dia; e o servidor "some" (docker kill, sem desligar direito).
-#   5. "Outro servidor" (rede, volume e contêineres próprios; só o destino S3 em comum): restaura até o PONTO com
-#      infra/backup/restaurar.sh, liga o sistema e confere: impressão digital igual, migrações em dia, saúde, login.
+#   5. "Outro servidor" (rede, volume e contêineres próprios; só o destino S3 em comum), com o erp.env DELE (senhas,
+#      chave dos segredos e par do Web Push novos, como o preparo criaria) e o kit de recuperação do original colado por
+#      cima (colar_kit, o do "erp backup colar-kit"); restaura até o PONTO com infra/backup/restaurar.sh, liga o sistema
+#      e confere: impressão digital igual, migrações em dia, saúde, login, a loja com a chave pública do Web Push do
+#      original, e o worker e a gestão com a chave privada e a chave dos segredos do original (por um resumo: a pública
+#      que sai da privada e o SHA-256 da chave dos segredos; nenhuma chave vai para a tela).
 #   6. Reconciliação: o que aconteceu entre o PONTO e a falha (lido do disco do original, que aqui ainda existe).
 #   7. Terceiro servidor: restaura até o ÚLTIMO dado que chegou ao destino e mede a perda real (RPO).
 # Uso: bash infra/backup/ensaio-restauracao.sh   (na sessão: ERP_CA_EXTRA=/root/.ccr/ca-bundle.crt)
@@ -98,6 +102,23 @@ ok "falha simulada em $FALHA_UTC UTC; $CONFIRMADOS pedido(s) confirmados depois 
 
 titulo "5. Outro servidor: restaurar até o ponto, ligar e conferir"
 novo_servidor "$RESTAURADO"
+# O servidor novo tem o erp.env DELE: o preparo sorteou senhas, a chave dos segredos e o par do Web Push NOVOS (revisão
+# do PR 363, rodada 2, item 8: antes o ensaio usava o mesmo arquivo do original). O kit do original ("erp backup kit")
+# volta com o "erp backup colar-kit" (sem o par, os avisos dos aparelhos inscritos param). O original fica com o dele
+# (a reconciliação e o terceiro servidor, abaixo, voltam a ele).
+KIT_ORIGINAL="$(linhas_do_kit "$ERP_SEGREDOS")"
+[ "$(wc -l <<<"$KIT_ORIGINAL")" = 3 ] || falha "o kit do original não tem as três linhas (chave dos segredos e o par do Web Push)"
+SEGREDOS_DO_ORIGINAL="$ERP_SEGREDOS"
+SEGREDOS_DO_RESTAURADO="$TEMP/erp-restaurado.env"
+escrever_segredos "$SEGREDOS_DO_RESTAURADO"
+[ "$(linhas_do_kit "$SEGREDOS_DO_RESTAURADO" | grep -cxFf <(echo "$KIT_ORIGINAL"))" = 0 ] || falha "o servidor novo devia nascer com chaves novas"
+for v in ERP_SENHA_POSTGRES ERP_SENHA_APP ERP_SENHA_WORKER ERP_SENHA_LOJA; do
+  [ "$(grep "^$v=" "$SEGREDOS_DO_RESTAURADO")" != "$(grep "^$v=" "$SEGREDOS_DO_ORIGINAL")" ] || falha "o servidor novo devia nascer com a senha $v nova"
+done
+{ echo "----- só estas linhas de /opt/erp/segredos/erp.env -----"; echo "$KIT_ORIGINAL"; echo "-----"; } | colar_kit "$SEGREDOS_DO_RESTAURADO" 2>/dev/null || falha "colar o kit do original no servidor novo"
+[ "$(linhas_do_kit "$SEGREDOS_DO_RESTAURADO")" = "$KIT_ORIGINAL" ] || falha "depois de colar o kit, as chaves do servidor novo não são as do original"
+export ERP_SEGREDOS="$SEGREDOS_DO_RESTAURADO"
+ok "servidor novo com o erp.env dele (senhas e chaves novas); kit do original colado (chave dos segredos e par do Web Push iguais aos do original)"
 T0_RTO=$(agora_s)
 ERP_RESTAURAR_TEMPOS="$TEMP/tempos-ponto" medir restaurar_ate_o_ponto script_no "$RESTAURADO" restaurar.sh --ate "$PONTO_LOJA" --ligar --sim
 DIGITAL_RESTAURADO="$(sql_no "$RESTAURADO" "$DIGITAL")"
@@ -144,6 +165,27 @@ grep -qE '"worker":"(parado|sem_sinal)"' <<<"$saude_logado" || { echo "$saude_lo
 ok "worker parado até o proteger; saúde do restaurado (logado): $(sed -E 's/"versao":"[0-9a-f]+"/"versao":"…"/' <<<"$saude_logado"); para quem é de fora só ok e versão"
 [ -f "$TEMP/raiz-$RESTAURADO/estado/restauracao-pendente" ] || falha "a restauração não deixou a trava (atualização automática e backup diário esperando o proteger)"
 ok "trava de restauração pendente no restaurado: $(cat "$TEMP/raiz-$RESTAURADO/estado/restauracao-pendente")"
+# A loja restaurada mostra aos navegadores a MESMA chave pública do Web Push do original (os aparelhos inscritos lá
+# continuam aceitando os avisos assinados por este servidor).
+publica_loja="$(no "$RESTAURADO" exec -T loja printenv ERP_WEB_PUSH_CHAVE_PUBLICA)" || falha "a loja restaurada sem a chave pública do Web Push"
+[ "$publica_loja" = "$(sed -n 's/^ERP_WEB_PUSH_CHAVE_PUBLICA=//p' <<<"$KIT_ORIGINAL")" ] || falha "a loja restaurada não usa a chave pública do Web Push do original"
+ok "loja restaurada com a chave pública do Web Push do original (os avisos dos aparelhos já inscritos continuam)"
+# O worker restaurado (parado até o proteger: roda só uma conta, sem ligar o worker) recebe a chave PRIVADA do original. Sem
+# imprimir a chave: a pública que sai dela (curva P-256) tem de ser a pública do original. E a gestão, a chave dos segredos
+# do original (pelo SHA-256).
+publica_do_original="$(sed -n 's/^ERP_WEB_PUSH_CHAVE_PUBLICA=//p' <<<"$KIT_ORIGINAL")"
+derivada="$(no "$RESTAURADO" run --rm --no-deps -T --entrypoint node worker -e '
+  const p = process.env.ERP_WEB_PUSH_CHAVE_PRIVADA || "";
+  const e = require("node:crypto").createECDH("prime256v1");
+  try { e.setPrivateKey(Buffer.from(p, "base64url")); process.stdout.write(e.getPublicKey("base64url")); } catch { process.stdout.write("invalida"); }')" \
+  || falha "o worker restaurado não rodou a conferência da chave do Web Push"
+[ "$derivada" = "$publica_do_original" ] || falha "o worker restaurado não recebeu a chave privada do Web Push do original"
+resumo_esperado="$(sed -n 's/^ERP_CHAVE_SEGREDOS=//p' <<<"$KIT_ORIGINAL" | tr -d '\n' | sha256sum | cut -d' ' -f1)"
+resumo_gestao="$(no "$RESTAURADO" exec -T gestao sh -c 'printf %s "$ERP_CHAVE_SEGREDOS" | sha256sum | cut -d" " -f1')" || falha "a gestão restaurada não respondeu"
+[ "$resumo_gestao" = "$resumo_esperado" ] || falha "a gestão restaurada não recebeu a chave dos segredos do original"
+ok "worker restaurado com a chave privada do Web Push do original (a pública que sai dela é a do original) e gestão com a chave dos segredos do original (mesmo SHA-256)"
+# A reconciliação e o terceiro servidor voltam ao erp.env do original.
+export ERP_SEGREDOS="$SEGREDOS_DO_ORIGINAL"
 
 titulo "6. Reconciliação: o que ficou entre o ponto e a falha"
 # Aqui o disco do original ainda existe (num desastre de verdade, não): sobe só o banco dele, sem mandar registro.

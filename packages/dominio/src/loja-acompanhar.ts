@@ -101,14 +101,13 @@ export type FornecedorDeCenario = (unidadeId: number, fresco: boolean) => Promis
 const ETAPAS_DA_PRODUCAO: EtapaDoPedido[] = ["recebido", "na_fila", "em_preparo"];
 
 /**
- * O acompanhamento de um pedido online JÁ CONFIRMADO (pago, ou na fatura). Quem chama já achou o pedido pelo segredo do
- * link (e conferiu que o link vale).
+ * A etapa de um pedido online JÁ CONFIRMADO (pago, ou na fatura), pelo que já está gravado: a mesma conta da página do
+ * link e dos avisos no celular (E28 parte 3, decisão 0071). Só leitura.
  */
-export async function acompanhamentoDoPedido(
+export async function lerEtapaDoPedido(
   db: Banco,
-  p: { pedidoId: number; unidadeId: number; receber: "entrega" | "retirada"; fechado: boolean; minutosDeEntrega: number; prazoExtraMin: number },
-  cenario: FornecedorDeCenario = (u) => lerCenario(db, u),
-): Promise<AcompanhamentoDoPedido> {
+  p: { pedidoId: number; unidadeId: number; receber: "entrega" | "retirada"; fechado: boolean },
+): Promise<{ etapa: EtapaDoPedido; itens: AcompanhamentoDoPedido["itens"]; agora: Date; rodadas: number[]; saidaEm: number | null }> {
   const [base, entregas, itensDoPedido] = await Promise.all([
     sql<{ agora: Date; rodadas: number[] | null; peguei: boolean }>`
       SELECT now() AS agora,
@@ -152,7 +151,19 @@ export async function acompanhamentoDoPedido(
       producao.push(situacao);
     }
   }
-  const etapa = etapaDoPedido({ receber: p.receber, producao, peguei, entregue });
+  return { etapa: etapaDoPedido({ receber: p.receber, producao, peguei, entregue }), itens, agora, rodadas, saidaEm };
+}
+
+/**
+ * O acompanhamento de um pedido online JÁ CONFIRMADO (pago, ou na fatura). Quem chama já achou o pedido pelo segredo do
+ * link (e conferiu que o link vale).
+ */
+export async function acompanhamentoDoPedido(
+  db: Banco,
+  p: { pedidoId: number; unidadeId: number; receber: "entrega" | "retirada"; fechado: boolean; minutosDeEntrega: number; prazoExtraMin: number },
+  cenario: FornecedorDeCenario = (u) => lerCenario(db, u),
+): Promise<AcompanhamentoDoPedido> {
+  const { etapa, itens, agora, rodadas, saidaEm } = await lerEtapaDoPedido(db, p);
 
   let previsao: AcompanhamentoDoPedido["previsao"] = null;
   let pedidosAFrente: number | null = null;

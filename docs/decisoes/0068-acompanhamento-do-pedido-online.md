@@ -128,7 +128,7 @@ O que já existia (lido antes de construir):
   como da conta e sai do aparelho quando a conta sai).
 - Pendência que continua: a exclusão a pedido do **convidado** (sem conta) não existe ainda (0057); o link dele vence
   sozinho em 24 h depois do fim.
-- A parte 2 (aplicativo instalável) está na decisão **0070**; a parte 3 (avisos por notificação) vem depois.
+- A parte 2 (aplicativo instalável) está na decisão **0070**; a parte 3 (avisos por notificação) está na decisão **0071**.
 
 ## Critério de aceite e evidência
 - `packages/dominio/testes/loja-acompanhar.teste.ts` (no papel `erp_loja`): o link certo mostra o pedido com só os
