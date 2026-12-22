@@ -103,6 +103,8 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
 .descanso-topo { position: absolute; top: 0; left: 0; right: 0; display: flex; justify-content: center; z-index: 1; }
 .logo-caixa { position: relative; display: flex; justify-content: center; }
 .logo-caixa img { height: 210px; position: relative; }
+/* B. Arco (em teste, pedido do responsável em 22/12/2026): painel creme que desce do topo com a base arredondada. */
+#t-descanso[data-logo="arco"] .logo-caixa { background: var(--fundo); padding: 84px 76px 64px; border-radius: 0 0 260px 260px; box-shadow: 0 18px 44px rgba(18,13,11,.42); }
 /* C. Placa pendurada */
 #t-descanso[data-logo="placa"] .logo-caixa { margin-top: 150px; background: var(--fundo); padding: 34px 54px 30px; border-radius: 36px; box-shadow: 0 18px 44px rgba(18,13,11,.45); }
 #t-descanso[data-logo="placa"] .logo-caixa::before, #t-descanso[data-logo="placa"] .logo-caixa::after { content: ""; position: absolute; top: -150px; height: 150px; width: 5px; border-radius: 4px; background: linear-gradient(var(--ouro), var(--fundo)); }
@@ -411,8 +413,9 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
   <label><input type="checkbox" id="op-alcance"> Tela mais baixa (cadeirante, criança)</label>
   <label><input type="checkbox" id="op-inatividade"> Inatividade de verdade (90 s)</label>
   <h2>Logo no descanso</h2>
-  <label><input type="radio" name="logo" value="degrade" checked> D. Degradê do topo (em teste)</label>
+  <label><input type="radio" name="logo" value="arco" checked> B. Arco (em teste)</label>
   <label><input type="radio" name="logo" value="placa"> C. Placa pendurada</label>
+  <label><input type="radio" name="logo" value="degrade"> D. Degradê do topo</label>
   <h2>Simular</h2>
   <div class="simular">
     <button data-sim="pago">Pagamento aprovado</button>
@@ -1111,7 +1114,7 @@ $("#op-cartao").addEventListener("change", (e) => { E.cartao = e.target.checked;
 $("#op-letra").addEventListener("change", (e) => $("#totem").classList.toggle("letra-maior", e.target.checked));
 $("#op-alcance").addEventListener("change", (e) => $("#totem").classList.toggle("alcance", e.target.checked));
 $("#op-inatividade").addEventListener("change", tocar);
-const estiloDaLogo = () => { $("#t-descanso").dataset.logo = ($('input[name="logo"]:checked') || {}).value || "degrade"; };
+const estiloDaLogo = () => { $("#t-descanso").dataset.logo = ($('input[name="logo"]:checked') || {}).value || "arco"; };
 $$('input[name="logo"]').forEach((r) => r.addEventListener("change", () => { estiloDaLogo(); fecharPainelCelular(); ir("descanso"); }));
 estiloDaLogo();
 $("#qr-app").innerHTML = qr(25, 311);

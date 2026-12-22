@@ -196,3 +196,4 @@ celular (E28). Dependências: envio real do e-mail do código, respostas do Club
 - 22/12/2026: o responsável escolheu a **C. Placa pendurada** (dois fios dourados descem do alto até uma placa creme com a logo para fundo claro, no mesmo tamanho). As outras três saíram do protótipo; a comparação fica em `logo-alternativas.png`. Regra para o sistema: a logo do descanso vai nessa placa.
 - 22/12/2026: H17 a H23 (sobremesa agora ou depois) aprovadas pelo responsável ("Ok para tudo"). Construção só quando ele der a vez ao totem; a H23 depende do contador.
 - 22/12/2026: o responsável pediu para testar a **D. Degradê do topo**. Ela voltou ao protótipo e abre por padrão; a C (placa pendurada) segue no painel "Logo no descanso" para comparar. Aguarda a escolha final.
+- 22/12/2026: o responsável pediu para testar a **B. Arco**. Ela voltou e abre por padrão; C (placa) e D (degradê) seguem no painel "Logo no descanso" para comparar. Aguarda a escolha final.
