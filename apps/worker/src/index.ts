@@ -98,7 +98,7 @@ const FILA_VIGIA_CAIXA = "caixa-vigia";
 await boss.createQueue(FILA_VIGIA_CAIXA, { policy: "stately" });
 await boss.work(FILA_VIGIA_CAIXA, async () => {
   const r = await vigiarCaixa(db);
-  if (r.caixas + r.contas > 0) log("info", "alertas do caixa", r);
+  if (r.caixas + r.contas + r.esperando > 0) log("info", "alertas do caixa", r);
 });
 await boss.schedule(FILA_VIGIA_CAIXA, "*/5 * * * *", null, { tz: fuso });
 // Resumo do caixa do dia para gerente e dono (E18 parte 4): 23h40 no fuso da loja, uma vez por dia e loja.

@@ -428,7 +428,9 @@ export async function faturamentoDoPeriodo(db: Banco, ator: Ator | null, dados: 
   const esperando: FechamentoEsperando[] = (
     await sql<{ id: number; terminal: string; operador: string; fechada_em: Date; conferido: boolean }>`
       SELECT s.id, t.nome AS terminal, u.nome AS operador, s.fechada_em,
-        EXISTS (SELECT 1 FROM caixa_conferencia c WHERE c.sessao_id = s.id) AS conferido
+        -- "Lançando" só com o evento do financeiro: a conferência guardada de um sócio (decisão 0069, H12) espera o caixa
+        -- deixar de estar cego, e até lá aparece como "para conferir".
+        EXISTS (SELECT 1 FROM outbox_evento e WHERE e.tipo = 'caixa.fechamento_conferido' AND e.agregado = 'caixa_sessao' AND e.agregado_id = s.id::text) AS conferido
       FROM caixa_sessao s JOIN caixa_terminal t ON t.id = s.terminal_id JOIN usuario u ON u.id = s.operador_id
       JOIN unidade un ON un.id = s.unidade_id
       WHERE s.unidade_id = ${quem.unidadeId} AND s.fechada_em IS NOT NULL

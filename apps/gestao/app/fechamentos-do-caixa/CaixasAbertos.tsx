@@ -173,7 +173,10 @@ function GavetaDaSurpresa({ caixa, aoFechar, aoContar }: { caixa: CaixaAberto; a
       data-testid="janela-surpresa"
     >
       <form id={idDoForm} className="hor-form" onSubmit={(e) => void contar(e)}>
-        <p className="fc-nota">Conte o dinheiro da gaveta agora, cédula por cédula. O esperado só aparece depois de gravar.</p>
+        <p className="fc-nota">
+          Conte o dinheiro da gaveta agora, cédula por cédula. O esperado só aparece depois de gravar. Quem vê o esperado não reconta os
+          envelopes das sangrias que este caixa já fez (o esperado já as descontou).
+        </p>
         <ContagemDeDinheiro legenda="Contagem da gaveta" colunas={[{ titulo: "Contei", valores: contado, aoMudar: setContado, testid: "surpresa" }]} />
       </form>
     </JanelaModal>
