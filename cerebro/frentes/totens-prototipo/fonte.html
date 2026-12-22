@@ -93,7 +93,9 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
 #t-descanso { background: #120D0B; color: #FFFDF9; cursor: pointer; }
 .slides { position: absolute; inset: 0; }
 .slides img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 1.4s ease; transform: scale(1.06); }
-.slides img.ativa { opacity: 1; animation: zoom 9s linear forwards; }
+/* A foto nova aparece POR CIMA da que sai; a que sai fica inteira e segue o mesmo zoom (sem pulo nem fundo escuro). */
+.slides img.ativa { opacity: 1; z-index: 2; animation: zoom 9s linear forwards; }
+.slides img.saindo { opacity: 1; z-index: 1; animation: zoom 9s linear forwards; transition: none; }
 @keyframes zoom { from { transform: scale(1.06); } to { transform: scale(1.16); } }
 .descanso-veu { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(18,13,11,.55) 0%, rgba(18,13,11,0) 28%, rgba(18,13,11,.15) 50%, rgba(18,13,11,.92) 78%, #120D0B 100%); }
 .descanso-topo { position: absolute; top: 70px; left: 0; right: 0; display: flex; justify-content: center; }
@@ -106,9 +108,11 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
 .descanso-prato { position: absolute; right: 56px; bottom: 790px; text-align: right; background: rgba(18,13,11,.62); padding: 18px 26px; border-radius: 22px; backdrop-filter: blur(4px); }
 .descanso-prato b { display: block; font-family: var(--titulo); font-size: 40px; }
 .descanso-prato span { font-size: 26px; color: #CDB8A3; }
-.toque { position: absolute; left: 72px; right: 72px; bottom: 90px; height: 150px; border-radius: 999px; background: var(--ambar); color: #2A1710; display: flex; align-items: center; justify-content: center; gap: 22px; font-weight: 700; font-size: 44px; box-shadow: 0 0 0 0 rgba(246,165,43,.6); animation: pulsar 2.2s ease-out infinite; }
-@keyframes pulsar { 0% { box-shadow: 0 0 0 0 rgba(246,165,43,.55); } 70% { box-shadow: 0 0 0 36px rgba(246,165,43,0); } 100% { box-shadow: 0 0 0 0 rgba(246,165,43,0); } }
-.toque svg { width: 62px; height: 62px; }
+.toque { position: absolute; left: 72px; right: 72px; bottom: 90px; height: 150px; border-radius: 999px; background: var(--ambar); color: #2A1710; display: flex; align-items: center; justify-content: center; gap: 22px; font-weight: 700; font-size: 44px; box-shadow: 0 12px 34px rgba(0,0,0,.35); }
+/* Convite sem brilho piscando na borda: só a mão faz um toque suave. */
+.toque svg { width: 62px; height: 62px; animation: dedo 2.6s ease-in-out infinite; }
+@keyframes dedo { 0%, 60%, 100% { transform: none; } 75% { transform: translateY(6px) scale(.94); } }
+@media (prefers-reduced-motion: reduce) { .slides img.ativa, .slides img.saindo, .toque svg { animation: none; } .slides img { transition: none; } }
 .pagamentos-descanso { position: absolute; left: 0; right: 0; bottom: 34px; text-align: center; font-size: 24px; color: #CDB8A3; }
 
 /* ===== 2. Início ===== */
@@ -811,7 +815,11 @@ const SLIDES = [["cheddar", "Cheddar E-MOTION Bacon", "R$ 34,90"], ["cappuccino"
 function montarDescanso() {
   const c = $("#slides");
   if (!c.children.length) c.innerHTML = SLIDES.map((s) => `<img src="${FOTOS[s[0]]}" alt="">`).join("");
-  let i = 0; const mostra = () => { $$("#slides img").forEach((im, k) => im.classList.toggle("ativa", k === i)); $("#descanso-prato").innerHTML = `<b>${SLIDES[i][1]}</b><span>${SLIDES[i][2]} · imagem ilustrativa</span>`; i = (i + 1) % SLIDES.length; };
+  let i = 0; const mostra = () => {
+    const imgs = $$("#slides img"), velha = imgs.find((im) => im.classList.contains("ativa"));
+    imgs.forEach((im) => im.classList.toggle("saindo", false));
+    if (velha && velha !== imgs[i]) { velha.classList.replace("ativa", "saindo"); clearTimeout(velha._t); velha._t = setTimeout(() => velha.classList.toggle("saindo", false), 1500); }
+    imgs[i].classList.add("ativa"); $("#descanso-prato").innerHTML = `<b>${SLIDES[i][1]}</b><span>${SLIDES[i][2]} · imagem ilustrativa</span>`; i = (i + 1) % SLIDES.length; };
   clearInterval(slideTimer); mostra(); slideTimer = setInterval(mostra, 6000);
   $("#pag-descanso").textContent = E.cartao ? "Aceitamos Pix, crédito e débito" : "Pagamento por Pix";
   E.carrinho = []; E.nome = ""; E.cpf = ""; E.conta = $("#op-conta").checked; E.avisoAcabou = false;
