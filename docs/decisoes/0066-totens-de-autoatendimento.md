@@ -1,7 +1,7 @@
 # 0066: totens de autoatendimento como novo ponto de venda do canal loja
 
 - Data: 16/12/2026
-- Status: proposta. Nenhum código. **H1 a H10 APROVADAS pelo responsável (16/12/2026); H11 a H16 (adendo) APROVADAS (18/12/2026); H17 a H23 (sobremesa agora ou depois) APROVADAS (22/12/2026).** H24 a H34 (padrão alto, pesquisa de mercado) registradas em 22/12/2026, aguardando o "ok". A escolha da maquininha
+- Status: proposta. Nenhum código. **H1 a H10 APROVADAS pelo responsável (16/12/2026); H11 a H16 (adendo) APROVADAS (18/12/2026); H17 a H23 (sobremesa agora ou depois) APROVADAS (22/12/2026).** H24 a H34 (padrão alto, pesquisa de mercado) APROVADAS (22/12/2026). A escolha da maquininha
   integrada (adquirente, modalidade e aparelho) e a forma de entregar a nota no totem aguardam o dono e o contador.
 - Assunto da sessão: auditoria do sistema e arquitetura dos totens (ideia nº 20; RC-03, linha "Totem de autoatendimento")
 
@@ -194,7 +194,7 @@ máximo 1 hora) e o app avisa. **H22** "Chamar o atendente" no app pede o númer
 "Mesa 12 · senha 047 · Ana". **H23** A nota sai no pagamento, com a sobremesa (confirmar com o contador).
 
 
-## Adendo (22/12/2026): padrão alto, a partir da pesquisa de mercado (H24 a H34, aguardando o "ok")
+## Adendo (22/12/2026): padrão alto, a partir da pesquisa de mercado (H24 a H34, APROVADAS em 22/12/2026)
 Base: `cerebro/frentes/totens-pesquisa/reports/Totem de alto padrão no Brasil.md` (pesquisa de 22/12/2026, fontes nas
 notas). Registradas a pedido do responsável ("Pode fazer os dois", 22/12/2026); o protótipo já mostra cada uma.
 
