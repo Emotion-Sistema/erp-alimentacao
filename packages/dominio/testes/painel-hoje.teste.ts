@@ -374,9 +374,13 @@ describe("Precisa de você: pendências reais, cada uma só para quem tem a aç�
   beforeAll(async () => {
     u = await loja();
     const novoCaixa = () => caixaAberto(u);
-    // Caixa 1 fecha com R$ 50,00 a menos: fechamento para conferir e o envelope para recontar.
+    // Caixa 1 fecha com R$ 50,00 a menos, tudo de troco (sem envelope): fechamento para conferir.
     const caixa1 = await novoCaixa();
-    await fecharCaixa(db, caixa1, { contado: { "5000": 1 }, deixado: {}, envelope: `P${Date.now().toString(36)}`.slice(-20), chave: ch() });
+    await fecharCaixa(db, caixa1, { contado: { "5000": 1 }, deixado: { "5000": 1 }, chave: ch() });
+    // Caixa 3 fecha certo, com o envelope para recontar. Decisão 0069: o fechamento dele espera a recontagem (sem a
+    // diferença), e a linha dos envelopes pede a recontagem.
+    const caixa3 = await novoCaixa();
+    await fecharCaixa(db, caixa3, { contado: { "5000": 2 }, deixado: {}, envelope: `P${Date.now().toString(36)}`.slice(-20), chave: ch() });
     // Caixa 2 continua aberto e pede autorização de sangria.
     caixa2 = await novoCaixa();
     await pedirAutorizacao(db, caixa2, { contexto: { operacao: "sangria", valorCentavos: 2000 }, chave: ch() });

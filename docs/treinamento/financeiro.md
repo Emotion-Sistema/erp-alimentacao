@@ -28,10 +28,10 @@ Ao terminar cada tarefa, marque **Fiz esta tarefa** na tela **Meu treino** (toqu
 
 1. Abra **Fechamentos do caixa** no menu.
 2. Toque em **Todos**.
-3. Toque num fechamento (no treino: **Caixa 2**).
+3. Toque num fechamento (no treino: **Caixa do treino**).
 4. Confira que aparece **Esperado**.
 
-**Como saber que deu certo:** A janela mostra o esperado, o contado, a diferença e o envelope.
+**Como saber que deu certo:** A janela mostra o relatório: o esperado, o contado e a diferença (antes da recontagem dos envelopes no Cofre, o aviso de que eles aparecem depois).
 
 **Erros comuns**
 

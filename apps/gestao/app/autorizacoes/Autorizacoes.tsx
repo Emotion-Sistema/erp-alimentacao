@@ -12,6 +12,9 @@
  *   na tela, com o aviso).
  * As mesmas rotas e corpos (GET /api/caixa/autorizacoes/pendentes; POST /api/caixa/autorizacoes/responder { id, aprovado });
  * o servidor confere tudo de novo (caixa.autorizar, quem libera, quem pediu não responde, uma resposta por pedido).
+ * - Sangria cega (decisão 0069): para quem pode recontar envelopes, a sangria vem sem o valor (`valorEscondido`). Esperando, o
+ *   cartão mostra só "Ver o valor" (POST /api/caixa/autorizacoes/ver-valor { id }); o servidor grava quem viu, e essa pessoa
+ *   não reconta o envelope dessa sangria. Depois de ver, aparecem Recusar e Aprovar.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Aviso, Botao, SeloDeSituacao, type Situacao } from "@erp/interface";
@@ -79,6 +82,15 @@ export function Autorizacoes({ podeResponder, quemLibera }: { podeResponder: boo
     return () => clearInterval(t);
   }, [carregar]);
 
+  async function verValor(p: PedidoDeAutorizacao) {
+    setGravando(p.id);
+    setResposta(null);
+    const r = await chamar<PedidoDeAutorizacao>("/api/caixa/autorizacoes/ver-valor", "POST", { id: p.id });
+    setGravando(null);
+    if (!r.ok) setResposta({ ok: false, texto: r.mensagem });
+    void carregar();
+  }
+
   async function responder(p: PedidoDeAutorizacao, aprovado: boolean) {
     setGravando(p.id);
     setResposta(null);
@@ -123,7 +135,19 @@ export function Autorizacoes({ podeResponder, quemLibera }: { podeResponder: boo
       rotulo={p.resumo}
       lado={<SeloDeSituacao situacao={SITUACAO[p.situacao]}>{p.situacao === "esperando" ? (podeResponder ? "Esperando você" : "Esperando resposta") : NOME[p.situacao]}</SeloDeSituacao>}
       depois={
-        p.situacao === "esperando" && podeResponder ? (
+        p.situacao === "esperando" && podeResponder && p.valorEscondido ? (
+          <div className="aut-acoes">
+            <Botao
+              variante={p.id === forte ? "primario" : "secundario"}
+              disabled={travado || gravando === p.id}
+              onClick={() => void verValor(p)}
+              aria-label={`Ver o valor: ${p.resumo}, ${p.pedidoPor}`}
+              data-testid={`ver-valor-${p.id}`}
+            >
+              Ver o valor
+            </Botao>
+          </div>
+        ) : p.situacao === "esperando" && podeResponder ? (
           <div className="aut-acoes">
             <Botao variante="secundario" disabled={travado || gravando === p.id} onClick={() => void responder(p, false)} aria-label={`Recusar: ${p.resumo}`}>
               Recusar
@@ -138,6 +162,13 @@ export function Autorizacoes({ podeResponder, quemLibera }: { podeResponder: boo
       <span>
         {p.pedidoPor} no {p.terminal}, às {formatarDataHora(p.criadoEm)}.
       </span>
+      {p.valorEscondido && (
+        <span className="aut-vence" data-testid={`valor-escondido-${p.id}`}>
+          {p.situacao === "esperando" && podeResponder
+            ? "O valor fica escondido até a recontagem dos envelopes deste caixa. Quem vê o valor de uma sangria para aprovar não reconta o envelope dela."
+            : "O valor aparece depois da recontagem dos envelopes deste caixa."}
+        </span>
+      )}
       {p.situacao === "esperando" ? (
         <span className="aut-vence">Vence às {formatarDataHora(p.expiraEm)}.</span>
       ) : p.respondidoPor ? (
