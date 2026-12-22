@@ -21,11 +21,12 @@ export const envelopeEsperando = (sessao: ReturnType<typeof sql>) => sql`caixa_e
 /**
  * Os sócios (sócio investidor = `dono`, sócio gerente = `gerente_geral`) veem tudo sobre dinheiro, sempre (responsável,
  * 18/12/2026): o valor das sangrias e dos envelopes e os números da gaveta, sem "Ver o valor" e sem registro de quem viu.
+ * O programador também, como os sócios (responsável: "Programador pode fazer tudo"; decisões 0011 e 0069, migração 0092).
  * O administrador não é sócio (hipótese H9 da decisão 0069).
- * A lista ÚNICA do aplicativo; a do banco é a função `caixa_ve_tudo` (migração 0085). Um cargo novo que veja tudo entra
- * nas duas (o teste "quem vê tudo: aplicativo e banco" em sangria-cega.teste.ts confere que batem).
+ * A lista ÚNICA do aplicativo; a do banco é a função `caixa_ve_tudo` (migrações 0085 e 0092). Um cargo novo que veja tudo
+ * entra nas duas (o teste "quem vê tudo: aplicativo e banco" em sangria-cega.teste.ts confere que batem).
  */
-export const CARGOS_QUE_VEEM_TUDO = ["dono", "gerente_geral"] as const;
+export const CARGOS_QUE_VEEM_TUDO = ["dono", "gerente_geral", "programador"] as const;
 
 /** Alertas de dinheiro do caixa (a gerência inteira); `paraQuemVeTudo` e `paraQuemNaoVeTudo` são as duas metades. */
 export const PARA_A_GERENCIA = ["gerente_geral", "gerente", "dono", "administrador"] as const;

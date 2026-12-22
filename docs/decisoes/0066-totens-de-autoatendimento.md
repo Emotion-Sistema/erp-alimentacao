@@ -1,7 +1,7 @@
 # 0066: totens de autoatendimento como novo ponto de venda do canal loja
 
 - Data: 16/12/2026
-- Status: proposta. Nenhum código. **H1 a H10 APROVADAS pelo responsável (16/12/2026); H11 a H16 (adendo) APROVADAS (18/12/2026); H17 a H23 (sobremesa agora ou depois) APROVADAS (22/12/2026).** A escolha da maquininha
+- Status: proposta. Nenhum código. **H1 a H10 APROVADAS pelo responsável (16/12/2026); H11 a H16 (adendo) APROVADAS (18/12/2026); H17 a H23 (sobremesa agora ou depois) APROVADAS (22/12/2026).** H24 a H34 (padrão alto, pesquisa de mercado) registradas em 22/12/2026, aguardando o "ok". A escolha da maquininha
   integrada (adquirente, modalidade e aparelho) e a forma de entregar a nota no totem aguardam o dono e o contador.
 - Assunto da sessão: auditoria do sistema e arquitetura dos totens (ideia nº 20; RC-03, linha "Totem de autoatendimento")
 
@@ -193,3 +193,30 @@ a previsão aparece na hora. **H21** Sem o toque em 45 minutos, a sobremesa vai 
 máximo 1 hora) e o app avisa. **H22** "Chamar o atendente" no app pede o número da mesa na primeira vez; o atendente recebe
 "Mesa 12 · senha 047 · Ana". **H23** A nota sai no pagamento, com a sobremesa (confirmar com o contador).
 
+
+## Adendo (22/12/2026): padrão alto, a partir da pesquisa de mercado (H24 a H34, aguardando o "ok")
+Base: `cerebro/frentes/totens-pesquisa/reports/Totem de alto padrão no Brasil.md` (pesquisa de 22/12/2026, fontes nas
+notas). Registradas a pedido do responsável ("Pode fazer os dois", 22/12/2026); o protótipo já mostra cada uma.
+
+- **H24** O caixa humano fica sempre aberto; o totem nunca é obrigatório. (Reclamação pública de "totem obrigatório";
+  a Lei Brasileira de Inclusão pede atendimento em igualdade.)
+- **H25** "Chamar atendente" aparece em todas as telas do cliente e avisa a equipe (usa os avisos que já existem).
+- **H26** Comprovante sempre: número do pedido na tela, nota por QR na tela (WhatsApp ou e-mail como opção) e impressão
+  para quem quiser. A forma da nota depende do contador (MG permite envio eletrônico por opção do cliente).
+- **H27** Acessibilidade mínima em todos os totens: modo alcance, alto contraste, letra grande, chamar atendente e
+  "continuar no meu celular". Áudio com fone e teclado tátil entram quando o aparelho for escolhido (PL 6997/25 ainda não
+  é lei).
+- **H28** Conferência diária de tudo o que o totem recebeu contra o extrato do banco e da adquirente, com alerta de
+  diferença (fase T6).
+- **H29** O aviso de totem parado cobre também papel acabando, impressora parada e maquininha desligada (fase T1).
+- **H30** O cardápio do totem muda com o horário: manhã com cafeteria primeiro; almoço com atalho para prato do dia e
+  executivos; noite com hambúrgueres e porções. Usa os horários de venda que já existem (H2).
+- **H31** No máximo duas sugestões por pedido (uma no produto, uma no fim), com "Não, obrigado" do mesmo tamanho de
+  "Adicionar"; sempre uma opção leve entre as sugestões.
+- **H32** Nada de reconhecimento facial; a câmera do aparelho, se houver, fica desligada (LGPD, art. 11).
+- **H33** Se o piloto começar só com Pix (H10), ele acontece fora do horário do almoço.
+- **H34** Os alérgenos e as informações do prato aparecem no totem antes de adicionar; quem cadastra e confere é a
+  cozinha.
+
+Também no protótipo, sem hipótese própria: "repetir meu último pedido" para quem entra pelo app (depende do histórico
+da conta, E28), aviso de cozinha cheia com previsão maior e talheres/sacola perguntados só para quem leva.

@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Banco } from "@erp/banco";
-import { URL_MORTA, prepararSite } from "./apoio-site";
+import { URL_MORTA, prepararSite, fecharConexoesDoSite } from "./apoio-site";
 
 // Fora do Next não há pedido: connection() só marca a página como feita a cada visita.
 vi.mock("next/server", () => ({ connection: async () => undefined }));
@@ -16,6 +16,7 @@ let urlDoSite: string;
 
 type Pagina = (p: { searchParams: Promise<Record<string, string>> }) => Promise<Parameters<typeof renderToStaticMarkup>[0]>;
 async function carregar() {
+  await fecharConexoesDoSite();
   vi.resetModules();
   delete (globalThis as { __vitrine?: unknown }).__vitrine;
   const vitrine = await import("../app/_partes/vitrine");
@@ -34,7 +35,10 @@ beforeAll(async () => {
   ({ db, urlDoSite, produto } = await prepararSite());
   process.env.VITRINE_CACHE_SEGUNDOS = "0";
 });
-afterAll(() => db.destroy());
+afterAll(async () => {
+  await fecharConexoesDoSite();
+  await db.destroy();
+});
 
 describe("site com o banco fora", () => {
   it("depois de uma leitura boa: a vitrine e o cardápio continuam com a última versão", async () => {
