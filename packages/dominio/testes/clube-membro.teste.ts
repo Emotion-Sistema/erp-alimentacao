@@ -93,7 +93,7 @@ const telefone = () => `329${String(10_000_000 + Math.floor(Math.random() * 89_9
 const REGRAS_DA_LOJA = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, limitePorFaixa: null, faixaMinutos: 30, prazoExtraMin: 0 };
 const TODO_DIA = [1, 2, 3, 4, 5, 6, 7].map((dia) => ({ dia, modo: "todo_horario", inicio: null, fim: null }));
 /** As regras do Clube destes testes: ligado, 5% em todas as categorias, sem teto, todo o horário. */
-const REGRAS_DO_CLUBE = { ligado: true, descontoPb: 500, todasAsCategorias: true, categorias: [], tetoDescontoCentavos: null, horarios: TODO_DIA };
+const REGRAS_DO_CLUBE = { ligado: true, descontoPb: 500, todasAsCategorias: true, categorias: [], tetoDescontoCentavos: null, pontosPorReal: 0, horarios: TODO_DIA };
 const ENDERECO = { rua: "Rua das Flores", numero: "123", complemento: "Apto 4", bairro: "Centro", cidade: "Juiz de Fora", uf: "MG" };
 const negado = /permission denied|permissão negada/;
 
@@ -718,7 +718,7 @@ describe("a troca de regra disputando com o Pagar", () => {
       await sql`SELECT pg_advisory_xact_lock(hashtext('clube_regras'))`.execute(trx);
       travou();
       await sql`INSERT INTO clube_regras_versao (ligado, desconto_pb, todas_as_categorias, categorias, pontos_por_real, horarios)
-        VALUES (true, 1000, true, '{}', 1, ${JSON.stringify(TODO_DIA)}::jsonb)`.execute(trx);
+        VALUES (true, 1000, true, '{}', 0, ${JSON.stringify(TODO_DIA)}::jsonb)`.execute(trx);
       await segurando;
     });
     // Só depois de a troca ter a trava: o "Pagar" chega e espera.

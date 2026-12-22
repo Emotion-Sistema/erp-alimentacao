@@ -49,6 +49,16 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   pessoa"), com o atalho "tudo para mim", e na dúvida fica "para mim" (a cozinha é avisada); (H33) a cozinha vê só nos
   itens do titular "ALERGIA: glúten, ovos" (nunca o nome da pessoa), e "outra alergia" vira "ALERGIA: perguntar ao
   cliente"; (H34) a escolha fica gravada no item do pedido, com a hora, e não muda depois de ir para a cozinha.
+- [ ] 👉 (22/12) Clube, **parte 3 (pontos)**, hipóteses H36 a H43 da decisão 0072 (responder "ok" ou o número que quer
+  mudar): (H36) ganha pontos todo pedido online pago de membro, seja qual for o desconto que valeu (inclusive o de
+  funcionário), sobre o que a pessoa paga em produtos, sem a entrega e sem a parte da empresa; alternativa: funcionário com
+  o desconto dele não ganha pontos; (H37) vale a regra do momento do "Pagar", e os pontos entram na confirmação do
+  pagamento; (H38) validade de 1 a 36 meses, obrigatória para ligar os pontos, e mudar a validade só vale para os pontos
+  novos; (H39) sem aviso antes de vencer por enquanto (a conta mostra quando vencem); (H40) pedido cancelado depois do
+  vencimento tira só o que não venceu; (H41) a gestão não vê saldo de ninguém nesta parte, e o valor de referência do
+  ponto fica para a parte 4; (H42) sem pontos retroativos; (H43) mesa e totem usam o mesmo extrato quando chegarem.
+- [ ] (22/12, do Claude; nada para você fazer) Dossiê do jurídico ganhou a seção dos pontos (`docs/juridico/clube-pontos/`,
+  perguntas P1 a P6), para ir no arquivo único do fim do sistema.
 - [ ] 👉 (19/12) Clube: mandar ao jurídico os 3 textos provisórios (aceite do Clube, das alergias e das ofertas, versão
   2026-12-19, em `packages/dominio/src/clube-membro-comum.ts` ou na tela "Sua conta" da loja) e perguntar ao contador:
   (1) o desconto do Clube e o prêmio trocado por pontos aparecem na nota como desconto no item? (2) os pontos em aberto

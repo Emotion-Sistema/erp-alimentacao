@@ -35,6 +35,10 @@ export const PERMISSOES_DAS_TABELAS = `
     -- Histórico da chave do desconto de funcionário (migração 0080, decisão 0062): só o gatilho da chave grava (SECURITY
     -- DEFINER); o aplicativo e o worker só leem. Fica AQUI porque o GRANT geral acima devolveria o INSERT a cada implantação.
     REVOKE INSERT, UPDATE ON funcionario_desconto_chave_mudanca FROM erp_app, erp_worker;
+    -- Extrato de pontos do Clube (migração 0094, decisão 0072, parte 3): pontos são dinheiro. Só os gatilhos e as funções
+    -- do banco gravam (SECURITY DEFINER: o ganho na confirmação do pagamento, o estorno no cancelamento, o vencimento e a
+    -- conta apagada); o aplicativo e o worker só leem (só números, sem dado pessoal).
+    REVOKE INSERT, UPDATE ON clube_ponto_movimento FROM erp_app, erp_worker;
     -- Avisos no celular da loja online (migração 0087, decisão 0071): o endereço e as chaves do aparelho do cliente. A gestão
     -- nunca lê o endereço, as chaves nem os avisos enviados; só pode ENCERRAR a inscrição (como a loja), para a exclusão a
     -- pedido da conta (LGPD) rodar com o papel do aplicativo também. O worker lê, cria os avisos e apaga os dados do aparelho.
@@ -78,7 +82,7 @@ export const TABELAS_DA_LOJA = {
    */
   ler: [
     "adicional", "alergenico", "categoria", "cliente_convenio_decisao", "clube_regras_versao", "clube_regras_versao_cancelada", "combo_opcao", "combo_parte",
-    "cliente_funcionario", "convenio_versao", "embalagem_modelo", "estimativa_config", "estoque_contagem", "estoque_contagem_fim",
+    "cliente_funcionario", "clube_ponto_movimento", "convenio_versao", "embalagem_modelo", "estimativa_config", "estoque_contagem", "estoque_contagem_fim",
     "estoque_contagem_item", "estoque_linha", "estoque_lote", "estoque_margem_online", "ficha", "ficha_config",
     "ficha_item", "ficha_pendencia", "ficha_versao", "fiscal_config", "funcionario_desconto_config",
     "grupo_adicional", "horario_unidade", "horario_unidade_data", "horario_venda", "horario_venda_data",
@@ -174,6 +178,11 @@ export const FUNCOES_DA_LOJA: string[] = [
   // Clube E-MOTION (migração 0090, decisão 0072): a versão das regras que vale agora e o membro ativo da conta (só leem o
   // que a loja já lê; não são SECURITY DEFINER).
   "clube_membro_ativo(integer)",
+  // Os pontos do Clube (migração 0094, parte 3): os lotes da conta (só leem o extrato, que a loja já lê) e o vencimento da
+  // conta ao abrir "Sua conta" (SECURITY DEFINER, estreita: só grava o vencimento devido daquela conta, conferido pelo
+  // banco; a loja não insere no extrato).
+  "clube_pontos_lotes(integer)",
+  "clube_pontos_vencer(integer)",
   "clube_versao_vigente()",
   "fim_do_aviso(integer, timestamp with time zone)",
   "hoje_na_loja()",

@@ -13,10 +13,12 @@ export const TC = {
     agendada: (numero: number, quando: string) => `Troca agendada: a versão ${numero} começa a valer em ${quando}.`,
     cancelarAgendada: "Cancelar a troca agendada",
     /** "Com a troca: desconto de 17%, em todas as categorias, sem teto, 0 ponto por real, Clube ligado." */
-    regrasDaAgendada: (r: { ligado: boolean; descontoPb: number; todasAsCategorias: boolean; categorias: number[]; tetoDescontoCentavos: number | null; pontosPorReal: number }) =>
+    regrasDaAgendada: (r: { ligado: boolean; descontoPb: number; todasAsCategorias: boolean; categorias: number[]; tetoDescontoCentavos: number | null; pontosPorReal: number; pontosValidadeMeses: number | null }) =>
       `Com a troca: desconto de ${textoDoPercentual(r.descontoPb)}, ${r.todasAsCategorias ? "em todas as categorias" : `em ${r.categorias.length === 1 ? "1 categoria" : `${r.categorias.length} categorias`}`}, ${
         r.tetoDescontoCentavos === null ? "sem teto" : `teto de ${textoDosCentavos(r.tetoDescontoCentavos)} por pedido`
-      }, ${r.pontosPorReal === 1 ? "1 ponto" : `${r.pontosPorReal} pontos`} por real, Clube ${r.ligado ? "ligado" : "desligado"}. O que está nas abas é o que vale agora.`,
+      }, ${r.pontosPorReal === 1 ? "1 ponto" : `${r.pontosPorReal} pontos`} por real${
+        r.pontosValidadeMeses === null ? "" : ` (valem ${r.pontosValidadeMeses === 1 ? "1 mês" : `${r.pontosValidadeMeses} meses`})`
+      }, Clube ${r.ligado ? "ligado" : "desligado"}. O que está nas abas é o que vale agora.`,
     motivoDoCancelamento: "Motivo do cancelamento",
     motivoDoCancelamentoAjuda: "Fica registrado com o seu nome e a hora. A troca não chega a valer; as regras de agora continuam.",
     motivoDoCancelamentoExemplo: "A promoção foi adiada.",
@@ -90,8 +92,19 @@ export const TC = {
     porRealExemplo: "1 (um pedido de R$ 25,90 dá 25 pontos).",
     erro: "Pontos por real: um número inteiro de 0 a 100.",
     frase: (pago: string, pontos: number) => `${pago} pago = ${pontos.toLocaleString("pt-BR")} ponto${pontos === 1 ? "" : "s"}`,
+    // A validade (decisão 0072, parte 3): os sócios escolhem; sem ela, os pontos não valem.
+    validade: "Os pontos valem por (meses)",
+    validadeAjuda:
+      "Contados do dia em que os pontos entram na conta do membro. De 1 a 36 meses. Vazio: os pontos ficam desligados. Mudar a validade vale só para os pontos ganhos depois.",
+    validadeExemplo: "12 (os pontos ganhos hoje vencem daqui a um ano).",
+    erroValidade: "Validade: um número inteiro de 1 a 36 meses (ou vazio para deixar os pontos desligados).",
+    semValidade: "Para ligar os pontos, escolha também por quantos meses eles valem.",
+    ligados: (porReal: number, meses: number) =>
+      `Pontos ligados: ${porReal === 1 ? "1 ponto" : `${porReal} pontos`} por real, valendo ${meses === 1 ? "1 mês" : `${meses} meses`}. Entram quando o pagamento online é confirmado; o pedido cancelado tira os pontos que deu.`,
+    desligados: "Pontos desligados: nenhum pedido dá pontos. Para ligar, escolha os pontos por real e a validade (e deixe o Clube ligado).",
+    clubeDesligado: "O Clube está desligado: nenhum pedido dá pontos, mesmo com os números abaixo.",
     salvar: "Salvar pontos",
-    salvo: "Pontos por real salvos.",
+    salvo: "Pontos salvos.",
     premios: "Prêmios",
     premiosIntro: "O que o membro pode trocar pelos pontos. Nada se apaga: prêmio que sai fica desativado.",
     novo: "Adicionar prêmio",

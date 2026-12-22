@@ -20,6 +20,7 @@ const painel: PainelDoClube = {
     categorias: [],
     tetoDescontoCentavos: null,
     pontosPorReal: 1,
+    pontosValidadeMeses: 12,
     campanhasPorSemana: 2,
     horarios: [1, 2, 3, 4, 5, 6, 7].map((dia) => ({ dia, modo: "todo_horario" as const, inicio: null, fim: null })),
     atualizadoEm: "2026-12-01T12:00:00.000Z",

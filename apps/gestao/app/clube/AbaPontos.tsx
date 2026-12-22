@@ -2,7 +2,8 @@
 
 /**
  * Aba "Pontos e prêmios": pontos por real pago (0 a 100, com a frase "R$ 25,90 pago = 25 pontos" calculada pela regra do
- * servidor, `pontosDoPagamento`) e o catálogo de prêmios na LISTA PADRÃO (decisão 0042, parte 11b): visões Todos, Ativos e
+ * servidor, `pontosDoPagamento`), a validade dos pontos em meses (decisão 0072, parte 3: sem ela, os pontos ficam
+ * desligados) e o catálogo de prêmios na LISTA PADRÃO (decisão 0042, parte 11b): visões Todos, Ativos e
  * Desativados com a contagem, busca sem acento, Colunas guardadas neste aparelho, a linha abre a gaveta do prêmio
  * (`JanelaDoPremio`) e o interruptor "Ativo" é o Desativar/Reativar de antes (`POST /api/clube/premios { id, ativo }`),
  * com "Desfazer". Nada se apaga: inativos ficam esmaecidos no fim. No celular, cartões.
@@ -10,6 +11,7 @@
 import { useState } from "react";
 import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
 import { PONTOS_POR_REAL_MAXIMO, pontosDoPagamento, type Premio } from "@erp/dominio/clube";
+import { PONTOS_VALIDADE_MAXIMA_MESES, PONTOS_VALIDADE_MINIMA_MESES } from "@erp/dominio/clube-pontos";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import { chamar } from "../chamar";
 import { Campo } from "../Campo";
@@ -48,6 +50,7 @@ const naVisao = (p: Premio, v: VisaoDePremios) => v === "todos" || (v === "ativo
 
 export function AbaPontos({ painel, podeGerenciar, avisar, recarregar, usuarioId }: PropsDaAba) {
   const [porReal, setPorReal] = useState(String(painel.regras.pontosPorReal));
+  const [validade, setValidade] = useState(painel.regras.pontosValidadeMeses === null ? "" : String(painel.regras.pontosValidadeMeses));
   const [erro, setErro] = useState("");
   const [erroPremio, setErroPremio] = useState("");
   const [gravando, setGravando] = useState(false);
@@ -57,15 +60,25 @@ export function AbaPontos({ painel, podeGerenciar, avisar, recarregar, usuarioId
   const [prefs, setPrefs] = usarPreferenciaDaLista(`clube-premios.${usuarioId}`, PADRAO, validar);
   const celular = usarCelular();
   const n = inteiroDoTexto(porReal, 0, PONTOS_POR_REAL_MAXIMO);
-  const mudou = n !== painel.regras.pontosPorReal;
+  // Vazio: sem validade (os pontos ficam desligados). Indefinido: escrito errado.
+  const meses = validade.trim() === "" ? null : (inteiroDoTexto(validade, PONTOS_VALIDADE_MINIMA_MESES, PONTOS_VALIDADE_MAXIMA_MESES) ?? undefined);
+  const mudou = n !== painel.regras.pontosPorReal || meses !== painel.regras.pontosValidadeMeses;
+  const r = painel.regras;
+  const situacaoDosPontos = !r.ligado
+    ? TC.pontos.clubeDesligado
+    : r.pontosPorReal > 0 && r.pontosValidadeMeses !== null
+      ? TC.pontos.ligados(r.pontosPorReal, r.pontosValidadeMeses)
+      : TC.pontos.desligados;
   const premios = [...painel.premios.filter((p) => p.ativo), ...painel.premios.filter((p) => !p.ativo)];
   const nomeDoProduto = (id: number | null) => (id === null ? null : (painel.produtos.find((p) => p.id === id)?.nome ?? null));
 
   async function salvarPontos() {
     setErro("");
     if (n === null) return setErro(TC.pontos.erro);
+    if (meses === undefined) return setErro(TC.pontos.erroValidade);
+    if (n > 0 && meses === null) return setErro(TC.pontos.semValidade);
     setGravando(true);
-    const r = await chamar("/api/clube/regras", "POST", { pontosPorReal: n });
+    const r = await chamar("/api/clube/regras", "POST", { pontosPorReal: n, pontosValidadeMeses: meses });
     setGravando(false);
     if (!r.ok) return setErro(r.mensagem);
     avisar(TC.pontos.salvo);
@@ -124,6 +137,9 @@ export function AbaPontos({ painel, podeGerenciar, avisar, recarregar, usuarioId
       <section className="hor-secao" aria-labelledby="clube-pontos-titulo" data-testid="aba-pontos">
         <h2 id="clube-pontos-titulo">{TC.pontos.titulo}</h2>
         <p className="hor-secao__intro">{TC.pontos.intro}</p>
+        <Aviso tipo={r.ligado && r.pontosPorReal > 0 && r.pontosValidadeMeses !== null ? "sucesso" : "info"}>
+          <span data-testid="situacao-dos-pontos">{situacaoDosPontos}</span>
+        </Aviso>
         <div className="hor-form">
           <Campo
             rotulo={TC.pontos.porReal}
@@ -140,6 +156,18 @@ export function AbaPontos({ painel, podeGerenciar, avisar, recarregar, usuarioId
           <p className="clube__previa-frase" aria-live="polite" data-testid="frase-dos-pontos">
             {n === null ? TC.pontos.erro : TC.pontos.frase(textoDosCentavos(EXEMPLO_PAGO), pontosDoPagamento({ ligado: true, pontosPorReal: n }, EXEMPLO_PAGO))}
           </p>
+          <Campo
+            rotulo={TC.pontos.validade}
+            explicacao={TC.pontos.validadeAjuda}
+            exemplo={TC.pontos.validadeExemplo}
+            value={validade}
+            inputMode="numeric"
+            maxLength={2}
+            autoComplete="off"
+            className="linha-editavel__numero"
+            disabled={!podeGerenciar}
+            onChange={(e) => setValidade(e.target.value)}
+          />
           <div aria-live="polite">{erro && <Aviso tipo="perigo">{erro}</Aviso>}</div>
           {podeGerenciar && (
             <div className="hor-secao__botoes">

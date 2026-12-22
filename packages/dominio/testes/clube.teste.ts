@@ -12,6 +12,7 @@ import {
   ErroDeRegra,
   percentualDoTexto,
   pontosDoPagamento,
+  PONTOS_SEM_VALIDADE,
   regrasDoClube,
   salvarCategoria,
   salvarPremio,
@@ -55,7 +56,11 @@ beforeAll(async () => {
   cat = (await salvarCategoria(db, gerente, { nome: `Clube A ${sufixo}` })).id;
   cat2 = (await salvarCategoria(db, gerente, { nome: `Clube B ${sufixo}` })).id;
 });
-afterAll(() => db.destroy());
+afterAll(async () => {
+  // Os pontos desligados para os outros arquivos (parte 3 da 0072: um Clube ligado com pontos daria pontos aos pedidos).
+  await salvarRegrasDoClube(db, gerente, { ligado: false, pontosPorReal: 0 });
+  await db.destroy();
+});
 
 async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
   try {
@@ -86,6 +91,7 @@ const regrasBase = (extra: Partial<RegrasDoClube> = {}): RegrasDoClube => ({
   categorias: [],
   tetoDescontoCentavos: null,
   pontosPorReal: 1,
+  pontosValidadeMeses: 12,
   campanhasPorSemana: 2,
   horarios: TODO_DIA.map((h) => ({ ...h, inicio: null, fim: null })),
   atualizadoEm: "",
@@ -206,9 +212,26 @@ describe("regras gerais", () => {
       categorias: [],
       tetoDescontoCentavos: null,
       pontosPorReal: 1,
+      pontosValidadeMeses: 12,
       campanhasPorSemana: 2,
       horarios: TODO_DIA,
     });
+  });
+
+  it("pontos ligados pedem a validade (parte 3 da 0072): sem ela, recusa; de 1 a 36 meses; nada muda na recusa", async () => {
+    await salvarRegrasDoClube(db, gerente, { pontosPorReal: 0, pontosValidadeMeses: null });
+    const e = await erroDe(salvarRegrasDoClube(db, gerente, { pontosPorReal: 3 }));
+    expect(e.message).toBe(PONTOS_SEM_VALIDADE);
+    expect((await regrasDoClube(db)).pontosPorReal).toBe(0);
+    for (const m of [0, 37, 1.5]) expect((await erroDe(salvarRegrasDoClube(db, gerente, { pontosPorReal: 3, pontosValidadeMeses: m }))).codigo, String(m)).toBe("dados_invalidos");
+    const r = await salvarRegrasDoClube(db, gerente, { pontosPorReal: 3, pontosValidadeMeses: 6 });
+    expect(r).toMatchObject({ pontosPorReal: 3, pontosValidadeMeses: 6 });
+    const v = (await sql<{ p: number; m: number | null }>`SELECT pontos_por_real AS p, pontos_validade_meses AS m FROM clube_regras_versao WHERE id = clube_versao_vigente()`.execute(db)).rows[0]!;
+    expect(v).toEqual({ p: 3, m: 6 });
+    // O banco recusa sozinho uma versão nova com pontos e sem validade.
+    await expect(
+      sql`INSERT INTO clube_regras_versao (ligado, desconto_pb, todas_as_categorias, pontos_por_real, horarios) VALUES (false, 0, true, 2, ${JSON.stringify(TODO_DIA)}::jsonb)`.execute(db),
+    ).rejects.toThrow(/clube_regras_versao_pontos_validade/);
   });
 
   it("campo ausente fica como está; null limpa o teto; auditoria com antes e depois", async () => {

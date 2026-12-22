@@ -25,6 +25,7 @@ import {
   type RegrasDoClube,
 } from "./clube-comum";
 import { membrosDoClube } from "./clube-membro";
+import { PONTOS_VALIDADE_MAXIMA_MESES, PONTOS_VALIDADE_MINIMA_MESES } from "./clube-pontos-comum";
 import { ErroDeRegra } from "./erros";
 import { horaValida } from "./horarios-comum";
 import { exigir, type Ator } from "./sessao";
@@ -84,6 +85,8 @@ const esquemaRegras = z.object(
     categorias: z.array(id("Categoria não encontrada."), { error: "Categorias em formato inválido." }).max(200).optional(),
     tetoDescontoCentavos: inteiro("Teto do desconto (em centavos)", 1, TETO_MAXIMO_CENTAVOS).nullable().optional(),
     pontosPorReal: inteiro("Pontos por real", 0, PONTOS_POR_REAL_MAXIMO).optional(),
+    /** Validade dos pontos em meses (parte 3 da 0072); nula: ainda não escolhida (os pontos não valem). */
+    pontosValidadeMeses: inteiro("Validade dos pontos (meses)", PONTOS_VALIDADE_MINIMA_MESES, PONTOS_VALIDADE_MAXIMA_MESES).nullable().optional(),
     campanhasPorSemana: inteiro("Campanhas por semana", 1, 7).optional(),
     /** Os 7 dias juntos. */
     horarios: z.array(esquemaHorario, { error: "Horários do desconto em formato inválido." }).length(7, "Mande os 7 dias da semana.").optional(),
@@ -134,7 +137,10 @@ const valeAPartirDe = z
   .optional();
 
 /** Os campos das regras que vão para a versão (o limite de campanhas por semana não é do desconto nem dos pontos). */
-const CAMPOS_DA_VERSAO = ["ligado", "descontoPb", "todasAsCategorias", "categorias", "tetoDescontoCentavos", "pontosPorReal", "horarios"] as const;
+const CAMPOS_DA_VERSAO = ["ligado", "descontoPb", "todasAsCategorias", "categorias", "tetoDescontoCentavos", "pontosPorReal", "pontosValidadeMeses", "horarios"] as const;
+
+/** Pontos por real acima de 0 sem a validade escolhida (parte 3 da 0072). */
+export const PONTOS_SEM_VALIDADE = "Para ligar os pontos, escolha também por quantos meses eles valem.";
 
 /** Troca agendada: pelo menos 5 minutos à frente e no máximo 90 dias (como as campanhas). */
 export const TROCA_ANTECEDENCIA_MINUTOS = 5;
@@ -182,11 +188,12 @@ type LinhaDaVersao = {
   categorias: number[];
   teto_desconto_centavos: number | null;
   pontos_por_real: number;
+  pontos_validade_meses: number | null;
   horarios: { dia: number; modo: ModoDoHorario; inicio: string | null; fim: string | null }[];
 };
 const versaoPorId = async (db: Banco, onde: "vigente" | number) =>
   (
-    await sql<LinhaDaVersao>`SELECT ligado, desconto_pb, todas_as_categorias, categorias, teto_desconto_centavos, pontos_por_real, horarios
+    await sql<LinhaDaVersao>`SELECT ligado, desconto_pb, todas_as_categorias, categorias, teto_desconto_centavos, pontos_por_real, pontos_validade_meses, horarios
       FROM clube_regras_versao WHERE id = ${onde === "vigente" ? sql`clube_versao_vigente()` : sql`${onde}`}`.execute(db)
   ).rows[0];
 
@@ -214,6 +221,7 @@ async function regrasDaVersao(db: Banco, v: LinhaDaVersao) {
     categorias: ativas,
     tetoDescontoCentavos: v.teto_desconto_centavos,
     pontosPorReal: v.pontos_por_real,
+    pontosValidadeMeses: v.pontos_validade_meses,
     horarios: v.horarios.map((h) => ({ dia: h.dia, modo: h.modo, inicio: h.inicio, fim: h.fim })),
   };
 }
@@ -227,7 +235,8 @@ async function alinharComAVigente(trx: Banco): Promise<void> {
   const v = await versaoPorId(trx, "vigente");
   if (!v) return;
   await sql`UPDATE clube_regras SET ligado = ${v.ligado}, desconto_pb = ${v.desconto_pb}, todas_as_categorias = ${v.todas_as_categorias},
-    teto_desconto_centavos = ${v.teto_desconto_centavos}, pontos_por_real = ${v.pontos_por_real} WHERE id = 1`.execute(trx);
+    teto_desconto_centavos = ${v.teto_desconto_centavos}, pontos_por_real = ${v.pontos_por_real}, pontos_validade_meses = ${v.pontos_validade_meses}
+    WHERE id = 1`.execute(trx);
   await sql`UPDATE clube_categoria SET ativo = (categoria_id = ANY(${v.categorias}::int[])) WHERE ativo IS DISTINCT FROM (categoria_id = ANY(${v.categorias}::int[]))`.execute(trx);
   for (const c of v.categorias)
     await sql`INSERT INTO clube_categoria (categoria_id, ativo) VALUES (${c}, true) ON CONFLICT (categoria_id) DO UPDATE SET ativo = true`.execute(trx);
@@ -256,6 +265,7 @@ async function carregarDaLinha(db: Banco): Promise<RegrasDoClube> {
     categorias: categorias.map((c) => c.categoria_id),
     tetoDescontoCentavos: r.teto_desconto_centavos,
     pontosPorReal: r.pontos_por_real,
+    pontosValidadeMeses: r.pontos_validade_meses,
     campanhasPorSemana: r.campanhas_por_semana,
     horarios: horarios.map((h) => ({ dia: h.dia, modo: h.modo, inicio: horaCurta(h.inicio), fim: horaCurta(h.fim) })),
     atualizadoEm: new Date(r.atualizado_em).toISOString(),
@@ -267,9 +277,10 @@ async function carregarDaLinha(db: Banco): Promise<RegrasDoClube> {
  * Dentro da transação de quem salvou.
  */
 async function gravarVersaoDasRegras(trx: Banco, r: RegrasDoClube, por: number, instante: Date | null = null): Promise<void> {
-  await sql`INSERT INTO clube_regras_versao (vale_desde, ligado, desconto_pb, todas_as_categorias, categorias, teto_desconto_centavos, pontos_por_real, horarios, criada_por)
+  await sql`INSERT INTO clube_regras_versao (vale_desde, ligado, desconto_pb, todas_as_categorias, categorias, teto_desconto_centavos, pontos_por_real,
+      pontos_validade_meses, horarios, criada_por)
     VALUES (coalesce(${instante}::timestamptz, clock_timestamp()), ${r.ligado}, ${r.descontoPb}, ${r.todasAsCategorias}, ${r.categorias}::int[],
-      ${r.tetoDescontoCentavos}, ${r.pontosPorReal}, ${JSON.stringify(r.horarios)}::jsonb, ${por})`.execute(trx);
+      ${r.tetoDescontoCentavos}, ${r.pontosPorReal}, ${r.pontosValidadeMeses}, ${JSON.stringify(r.horarios)}::jsonb, ${por})`.execute(trx);
 }
 
 /** O fuso da loja (o Clube é da empresa: a hora da troca é a do relógio da loja online). */
@@ -419,7 +430,7 @@ async function carregarCampanhas(db: Banco, ids?: number[]): Promise<Campanha[]>
 }
 
 /** As regras de uma troca agendada, para o painel mostrar ao lado das que valem agora. */
-export type AgendadaNoPainel = Pick<RegrasDoClube, "ligado" | "descontoPb" | "todasAsCategorias" | "categorias" | "tetoDescontoCentavos" | "pontosPorReal" | "horarios">;
+export type AgendadaNoPainel = Pick<RegrasDoClube, "ligado" | "descontoPb" | "todasAsCategorias" | "categorias" | "tetoDescontoCentavos" | "pontosPorReal" | "pontosValidadeMeses" | "horarios">;
 
 export type PainelDoClube = {
   regras: RegrasDoClube;
@@ -515,6 +526,7 @@ export async function salvarRegrasDoClube(db: Banco, ator: Ator | null, dados: u
         ...(d.todasAsCategorias === undefined ? {} : { todas_as_categorias: d.todasAsCategorias }),
         ...(d.tetoDescontoCentavos === undefined ? {} : { teto_desconto_centavos: d.tetoDescontoCentavos }),
         ...(d.pontosPorReal === undefined ? {} : { pontos_por_real: d.pontosPorReal }),
+        ...(d.pontosValidadeMeses === undefined ? {} : { pontos_validade_meses: d.pontosValidadeMeses }),
         ...(d.campanhasPorSemana === undefined ? {} : { campanhas_por_semana: d.campanhasPorSemana }),
       };
       await trx
@@ -568,6 +580,9 @@ export async function salvarRegrasDoClube(db: Banco, ator: Ator | null, dados: u
             .execute();
 
       const depois = await carregarDaLinha(trx);
+      // Pontos ligados pedem a validade (parte 3 da 0072, H38): sem ela, nenhum ponto teria data para vencer.
+      if (mexeNaVersao && depois.pontosPorReal > 0 && depois.pontosValidadeMeses === null)
+        throw new ErroDeRegra("dados_invalidos", PONTOS_SEM_VALIDADE);
       // Só confere quando esta gravação mexe nisso (uma categoria desativada no cadastro não
       // impede mudar outro campo; a tela avisa).
       const mexeuNasCategorias = d.ligado !== undefined || d.todasAsCategorias !== undefined || d.categorias !== undefined;

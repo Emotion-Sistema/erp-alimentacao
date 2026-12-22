@@ -28,6 +28,7 @@ import {
   type ItemDoCardapioOnline,
   type RevisaoDoPedidoOnline,
 } from "@erp/dominio/loja-online";
+import { textoDosPontos } from "@erp/dominio/clube-pontos";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import type { ContaDoCliente } from "@erp/dominio/cliente-conta";
 import type { RespostaDoPagar } from "@erp/dominio/loja-pagamento";
@@ -771,6 +772,11 @@ export function Loja() {
                         </>
                       )}
                     </dl>
+                    {revisao.pontosDoClube !== null && revisao.pontosDoClube > 0 && (
+                      <p className="lo-previsao" data-testid="resumo-pontos">
+                        Este pedido dá {textoDosPontos(revisao.pontosDoClube)} do Clube E-MOTION, quando o pagamento for confirmado.
+                      </p>
+                    )}
                     {revisao.estimativa && (
                       <p className="lo-previsao" data-testid="resumo-previsao">
                         {revisao.receber === "entrega" ? "Chega em" : "Pronto para retirar em"} {revisao.estimativa.texto}, previsto para {hora(revisao.estimativa.previstoPara)}.

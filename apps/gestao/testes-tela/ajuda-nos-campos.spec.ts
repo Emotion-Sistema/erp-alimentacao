@@ -388,7 +388,8 @@ test.describe("telas internas do administrador", () => {
     // 13 com o "Começa a valer em" (agendar a troca, decisão 0072, parte 2).
     await conferirAjuda(page, "clube (desconto)", 13);
     await page.getByRole("tab", { name: "Pontos e prêmios" }).click();
-    await conferirAjuda(page, "clube (pontos)", 1);
+    // 2 com a validade dos pontos (decisão 0072, parte 3).
+    await conferirAjuda(page, "clube (pontos)", 2);
     await page.getByRole("button", { name: "Adicionar prêmio" }).click();
     await conferirAjuda(page, "clube (novo prêmio)", 4);
     await page.getByRole("button", { name: "Cancelar" }).click();

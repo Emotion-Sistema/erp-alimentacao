@@ -7,6 +7,8 @@
  *   de saúde), ofertas por notificação (opcional) e o aceite do Clube, com o link da política de privacidade.
  * - Membro: o CPF só mascarado, o nascimento, o endereço (corrigir), as alergias (mudar ou tirar), as ofertas (ligar ou
  *   desligar em um toque) e sair do Clube (apaga o cadastro do Clube).
+ * - Pontos (decisão 0072, parte 3): o saldo, o próximo vencimento, o extrato e as regras dos pontos em vigor (com o que
+ *   acontece no cancelamento e na devolução). Quem saiu do Clube continua vendo os pontos parados.
  * Toda regra é do servidor; a tela só mostra.
  */
 import { useState, type FormEvent } from "react";
@@ -25,6 +27,7 @@ import {
   type ClubeDaConta,
   type EnderecoDoMembro,
 } from "@erp/dominio/clube-membro";
+import { NOME_DO_MOVIMENTO, TEXTOS_DOS_PONTOS_PROVISORIOS, textoDosPontos, type PontosDaConta } from "@erp/dominio/clube-pontos";
 import { chamar } from "./chamar";
 import type { Agir } from "./Conta";
 
@@ -47,7 +50,63 @@ export function ClubeNaConta({ clube, ocupado, agir }: { clube: ClubeDaConta; oc
           O Clube E-MOTION ainda não começou. Quando começar, você entra por aqui.
         </p>
       )}
+      {clube.pontos && <PontosNaConta pontos={clube.pontos} membro={clube.membro !== null} />}
     </section>
+  );
+}
+
+/** Os pontos da conta: saldo, o próximo vencimento, o extrato e as regras em vigor (só mostra; quem conta é o servidor). */
+function PontosNaConta({ pontos, membro }: { pontos: PontosDaConta; membro: boolean }) {
+  return (
+    <div className="lo-form" data-testid="pontos-do-clube">
+      <h3>Seus pontos</h3>
+      <p>
+        Saldo: <strong data-testid="saldo-de-pontos">{textoDosPontos(pontos.saldo)}</strong>
+        {pontos.saldo < 0 && <span className="lo-suave"> (os próximos pontos que você ganhar cobrem a diferença)</span>}
+      </p>
+      {!membro && pontos.saldo > 0 && <p className="lo-suave" data-testid="pontos-parados">Você saiu do Clube: os pontos ficam parados e voltam a valer se você entrar de novo antes de vencerem.</p>}
+      {pontos.proximoVencimento && (
+        <p className="lo-suave" data-testid="proximo-vencimento">
+          {textoDosPontos(pontos.proximoVencimento.pontos)} vencem em {pontos.proximoVencimento.em}.
+        </p>
+      )}
+      {pontos.extrato.length > 0 ? (
+        <table className="lo-extrato" data-testid="extrato-de-pontos">
+          <caption className="lo-suave">Últimos movimentos{pontos.extratoCortado ? " (os mais antigos não aparecem aqui)" : ""}</caption>
+          <thead>
+            <tr>
+              <th scope="col">Dia</th>
+              <th scope="col">O quê</th>
+              <th scope="col">Pontos</th>
+            </tr>
+          </thead>
+          <tbody>
+            {pontos.extrato.map((m, i) => (
+              <tr key={i} data-testid={`movimento-${m.tipo}`}>
+                <td>{m.em}</td>
+                <td>
+                  {NOME_DO_MOVIMENTO[m.tipo]}
+                  {m.pedidoId !== null && ` ${m.pedidoId}`}
+                  {m.venceEm && <span className="lo-suave"> (vencem em {m.venceEm})</span>}
+                </td>
+                <td className={m.pontos < 0 ? "lo-extrato__sai" : "lo-extrato__entra"}>{m.pontos > 0 ? `+${m.pontos.toLocaleString("pt-BR")}` : m.pontos.toLocaleString("pt-BR")}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="lo-suave">Nenhum movimento ainda.</p>
+      )}
+      <details className="lo-clube-detalhe" data-testid="regras-dos-pontos">
+        <summary>Regras dos pontos</summary>
+        <ul>
+          {pontos.regras.map((t) => (
+            <li key={t}>{t}</li>
+          ))}
+        </ul>
+        <p className="lo-suave">{TEXTOS_DOS_PONTOS_PROVISORIOS}</p>
+      </details>
+    </div>
   );
 }
 
@@ -206,6 +265,15 @@ function EntrarNoClube({ clube, ocupado, agir }: { clube: ClubeDaConta; ocupado:
         <input type="checkbox" checked={ofertas} onChange={(e) => setOfertas(e.target.checked)} data-testid="aceite-ofertas" />
         {TEXTO_DO_ACEITE_DAS_OFERTAS} (opcional)
       </label>
+      <details className="lo-clube-detalhe" data-testid="regras-dos-pontos-antes">
+        <summary>Regras dos pontos</summary>
+        <ul>
+          {clube.regrasDosPontos.map((t) => (
+            <li key={t}>{t}</li>
+          ))}
+        </ul>
+        <p className="lo-suave">{TEXTOS_DOS_PONTOS_PROVISORIOS}</p>
+      </details>
       <label className="lo-opcao lo-opcao--texto">
         <input type="checkbox" checked={aceite} onChange={(e) => setAceite(e.target.checked)} data-testid="aceite-clube" />
         {TEXTO_DO_ACEITE_DO_CLUBE}

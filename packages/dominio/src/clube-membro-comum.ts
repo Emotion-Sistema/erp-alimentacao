@@ -3,6 +3,7 @@
  * (`@erp/dominio/clube-membro`). Os textos dos aceites andam presos às versões (o teste `clube-membro.teste.ts` confere o
  * resumo de cada texto): mudou o texto, mude a versão. **Textos provisórios (H12): a revisar pelo jurídico antes do ar.**
  */
+import type { PontosDaConta } from "./clube-pontos-comum";
 
 /** Clube a partir de 18 anos (RC-21 §5a, decidido em 19/11/2026), pela data da loja. */
 export const IDADE_MINIMA_DO_CLUBE = 18;
@@ -50,6 +51,13 @@ export type ClubeDaConta = {
   alergenicosDaCasa: AlergenicoDaCasa[];
   /** A busca do endereço pelo CEP está ligada neste servidor. */
   buscaDeCep: boolean;
+  /**
+   * Os pontos da conta (parte 3 da 0072): saldo, extrato e as regras em vigor. Nulo só para quem não é membro e nunca teve
+   * pontos (quem saiu do Clube continua vendo os pontos parados).
+   */
+  pontos: PontosDaConta | null;
+  /** As regras dos pontos em vigor (para quem vai entrar ler antes; a mesma lista de `pontos.regras`). */
+  regrasDosPontos: string[];
   membro: null | {
     entrouEm: string;
     cpf: string;

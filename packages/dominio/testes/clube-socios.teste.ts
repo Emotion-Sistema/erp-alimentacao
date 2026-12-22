@@ -192,7 +192,7 @@ describe("revisão do PR 371", () => {
     await new Promise((ok) => setTimeout(ok, 1300));
     expect((await vigente()).id).toBe(v);
     expect((await verClube(db, socio)).regras.descontoPb).toBe(1900);
-    await salvarRegrasDoClube(db, socio, { pontosPorReal: 2 });
+    await salvarRegrasDoClube(db, socio, { pontosPorReal: 2, pontosValidadeMeses: 12 });
     const r = (await sql<{ desconto_pb: number; pontos_por_real: number }>`SELECT desconto_pb, pontos_por_real FROM clube_regras_versao WHERE id = clube_versao_vigente()`.execute(db)).rows[0]!;
     expect(r).toEqual({ desconto_pb: 1900, pontos_por_real: 2 });
     await salvarRegrasDoClube(db, socio, { ...REGRAS, pontosPorReal: 0 });

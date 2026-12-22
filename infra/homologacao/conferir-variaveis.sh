@@ -256,7 +256,9 @@ pt="$(sed -n 's/^ERP_TREINO_WEB_PUSH_CHAVE_PUBLICA=//p' "$TEMP/treino/segredos/t
 vt="$(sed -n 's/^ERP_TREINO_WEB_PUSH_CHAVE_PRIVADA=//p' "$TEMP/treino/segredos/treino.env")"
 [ "${#vt}" = 43 ] && [ "${#pt}" = 87 ] || falta "ERP_TREINO_WEB_PUSH_CHAVE_*: o treino.sh não criou o par (ou criou com outro tamanho) num treino.env antigo"
 if [ "${#vt}" = 43 ]; then
-  derivada="$(node -e 'const e = require("node:crypto").createECDH("prime256v1"); e.setPrivateKey(Buffer.from(process.argv[1], "base64url")); console.log(e.getPublicKey("base64url"))' "$vt")"
+  # "--" antes da chave: a privada é sorteada em base64url e pode começar com "-", que o node leria como opção ("bad
+  # option"; CI do PR 381, 22/12/2026).
+  derivada="$(node -e 'const e = require("node:crypto").createECDH("prime256v1"); e.setPrivateKey(Buffer.from(process.argv[1], "base64url")); console.log(e.getPublicKey("base64url"))' -- "$vt")"
   [ "$derivada" = "$pt" ] || falta "ERP_TREINO_WEB_PUSH_CHAVE_*: a pública do treino não é a da privada"
 fi
 [ "$(grep -c "^ERP_TREINO_WEB_PUSH_CHAVE_PRIVADA=" "$TEMP/treino/segredos/treino.env")" = 1 ] || falta "o treino.sh gravou o par do Web Push mais de uma vez"

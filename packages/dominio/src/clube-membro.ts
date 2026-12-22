@@ -26,6 +26,7 @@ import {
   type ClubeDaConta,
   type EnderecoDoMembro,
 } from "./clube-membro-comum";
+import { pontosDaConta, regrasDosPontos, regrasDosPontosAgora } from "./clube-pontos";
 import { cpfValido, somenteDigitos } from "./convenios-comum";
 import { ErroDeRegra } from "./erros";
 import { CODIGO_DE_ALERGENICO } from "./fichas-comum";
@@ -284,8 +285,16 @@ export function avisoDoClube(r: ResultadoDoDesconto): string | null {
 /** O Clube como a própria pessoa vê (só ela). O CPF só mascarado. */
 export async function clubeDaConta(db: Banco, contaId: number, buscaDeCep = false): Promise<ClubeDaConta> {
   const [v, casa] = await Promise.all([versaoDoClubeAgora(db), alergenicosDaCasa(db)]);
-  const base = { aberto: aberto(v), desconto: textoDoDesconto(v), alergenicosDaCasa: casa, buscaDeCep };
   const m = await membroAtivo(db, contaId);
+  const pontos = await pontosDaConta(db, contaId, m !== null);
+  const base = {
+    aberto: aberto(v),
+    desconto: textoDoDesconto(v),
+    alergenicosDaCasa: casa,
+    buscaDeCep,
+    pontos,
+    regrasDosPontos: pontos?.regras ?? regrasDosPontos(await regrasDosPontosAgora(db)),
+  };
   if (!m) return { ...base, membro: null };
   const d = (
     await sql<{ entrou_em: Date; cpf_cifrado: string; nascimento: string; cep: string; endereco: EnderecoDoMembro; ofertas: boolean; alergenicos: string[] | null; outra: boolean | null }>`

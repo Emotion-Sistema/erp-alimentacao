@@ -502,6 +502,8 @@ export interface ClubeRegrasTabela {
   todas_as_categorias: Generated<boolean>;
   teto_desconto_centavos: number | null;
   pontos_por_real: Generated<number>;
+  /** Validade dos pontos em meses (migração 0094); nula: os sócios ainda não escolheram (pontos desligados). */
+  pontos_validade_meses: number | null;
   campanhas_por_semana: Generated<number>;
   atualizado_em: Instante;
   atualizado_por: number | null;

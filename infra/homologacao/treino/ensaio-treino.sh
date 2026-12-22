@@ -90,7 +90,7 @@ ok "gestão, loja e worker do treino de pé, com a faixa e o banco conferido"
 publica_treino="$(sed -n 's/^ERP_TREINO_WEB_PUSH_CHAVE_PUBLICA=//p' "$TEMP/segredos/treino.env")"
 [ "${#publica_treino}" = 87 ] || falha "o ligar não gerou o par do Web Push do treino"
 compose exec -T loja-treino node -e '
-  fetch("http://127.0.0.1:3001/api/loja/avisos").then(r=>r.json()).then(j=>process.exit(j.chave === process.argv[1] ? 0 : 1)).catch(()=>process.exit(1))' "$publica_treino" \
+  fetch("http://127.0.0.1:3001/api/loja/avisos").then(r=>r.json()).then(j=>process.exit(j.chave === process.argv[1] ? 0 : 1)).catch(()=>process.exit(1))' -- "$publica_treino" \
   || falha "a loja do treino não mostra a chave pública do Web Push do treino (o botão não apareceria)"
 [ -z "$(compose exec -T loja-treino printenv ERP_WEB_PUSH_CHAVE_PRIVADA 2>/dev/null || true)" ] || falha "a loja do treino recebeu a chave privada do Web Push"
 derivada="$(compose exec -T worker-treino node -e '

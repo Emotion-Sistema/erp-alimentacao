@@ -60,6 +60,11 @@ export type RegrasDoClube = {
   categorias: number[];
   tetoDescontoCentavos: number | null;
   pontosPorReal: number;
+  /**
+   * Validade dos pontos em meses (parte 3 da 0072; H38): nula enquanto os sócios não escolhem. Os pontos só valem com o
+   * Clube ligado, pontos por real acima de 0 E a validade escolhida.
+   */
+  pontosValidadeMeses: number | null;
   campanhasPorSemana: number;
   /** Os 7 dias, de segunda (1) a domingo (7). */
   horarios: HorarioDoDesconto[];
