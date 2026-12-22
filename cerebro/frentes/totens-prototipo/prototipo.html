@@ -141,6 +141,13 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
 .qr-renova i { flex: 1; height: 8px; border-radius: 8px; background: var(--borda-suave); overflow: hidden; }
 .qr-renova i::after { content: ""; display: block; height: 100%; width: 100%; background: var(--ambar); animation: esvaziar 120s linear forwards; transform-origin: left; }
 @keyframes esvaziar { to { transform: scaleX(0); } }
+.app-cartao[hidden] { display: none; }
+.app-ok { background: var(--sucesso-fundo); grid-template-columns: 150px 1fr; }
+.app-ok h3 { color: var(--sucesso); }
+.app-ok-marca { width: 130px; height: 130px; border-radius: 50%; background: var(--sucesso); color: #FFFDF9; display: flex; align-items: center; justify-content: center; }
+.app-ok-marca svg { width: 74px; height: 74px; }
+.modo-linha { display: flex; align-items: center; gap: 14px; margin: 0 0 6px; font-weight: 700; color: var(--marca); }
+.modo-linha .link { min-height: 60px; font-size: 26px; }
 .inicio-rodape { margin-top: auto; display: flex; justify-content: space-between; align-items: center; }
 
 /* ===== 3. Cardápio ===== */
@@ -445,8 +452,8 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
         <header class="topo" data-topo></header>
         <div class="conteudo inicio">
           <div>
-            <p class="sobre">Olá!</p>
-            <h2 class="titulo">Onde você vai comer?</h2>
+            <p class="sobre" id="inicio-ola">Olá!</p>
+            <h2 class="titulo" id="inicio-titulo">Onde você vai comer?</h2>
           </div>
           <div class="escolhas">
             <button class="escolha" data-modo="aqui">
@@ -468,6 +475,14 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
               <p>Aponte a câmera do celular para este código e ganhe pontos e descontos neste pedido.</p>
               <p><b>Não tem? Sem problema:</b> é só escolher acima e pedir sem cadastro.</p>
               <button class="link" style="padding-left:0" data-ir="celular">Ver o que aparece no celular</button>
+            </div>
+          </div>
+          <div class="app-cartao app-ok" id="app-conectado" hidden>
+            <div class="app-ok-marca"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7"/></svg></div>
+            <div>
+              <h3>Conectado ao seu app</h3>
+              <p>Você vai ganhar pontos neste pedido. Agora é só escolher acima onde vai comer.</p>
+              <button class="link" style="padding-left:0" id="chip-conta">Não é você? Sair</button>
             </div>
           </div>
           <div class="inicio-rodape">
@@ -754,7 +769,7 @@ const fotoHtml = (p, selo = true) => p.foto ? `<img src="${FOTOS[p.foto]}" alt="
 /* ===== Notas do painel (o que cada tela segue) ===== */
 const TELAS = [
   ["descanso", "Descanso", "Fica rodando enquanto ninguém usa: fotos do cardápio, um prato em destaque e o convite <b>Toque para começar</b>. Mostra as formas de pagar aceitas."],
-  ["inicio", "Início: comer aqui ou levar", "<b>H3</b>: Comer aqui ou Levar. <b>H4</b>: pedir sem cadastro é o caminho normal. <b>H11</b>: QR do app que muda a cada uso (2 min, uma vez só). Quem não tem app não precisa fazer nada além de escolher."],
+  ["inicio", "Início: comer aqui ou levar", "<b>H3</b>: Comer aqui ou Levar. <b>H4</b>: pedir sem cadastro é o caminho normal. <b>H11</b>: QR do app que muda a cada uso (2 min, uma vez só). Quem não tem app não precisa fazer nada além de escolher. <b>Quem entra pelo QR</b> volta para esta mesma tela, já conectado, e escolhe Comer aqui ou Levar; dá para trocar depois no topo e na revisão do pedido."],
   ["celular", "No celular do cliente", "<b>Ideia 21 / H11-H12</b>: ao apontar a câmera, o app pergunta se a pessoa quer conectar ao totem. Nada se digita no totem. O mesmo pedido aparece no app."],
   ["cardapio", "Cardápio", "Categorias à esquerda, fotos grandes. <b>RC-09</b>: o que acabou aparece apagado com <b>Esgotado</b>; pouco estoque mostra <b>Últimas unidades</b>, tudo decidido pelo servidor. <b>H1/H2</b>: preço e horário da loja. Barra escura com o total, sempre à vista."],
   ["produto", "Escolher e personalizar", "Grupos com regra (Escolha 1, Opcional), tirar ingredientes, observação (até 200 letras) e <b>Combina com</b> (sugestão pelos mais pedidos, sem IA): tocar numa sugestão abre uma janela por cima e o cliente <b>não sai</b> do produto que está montando. O preço mostrado vem do servidor."],
@@ -778,7 +793,7 @@ function ir(t) {
   if (t !== "cardapio") $("#toast").classList.remove("aberta");
   $("#v-rapido").classList.remove("aberta");
   $$(".tela").forEach((s) => s.classList.toggle("ativa", s.id === "t-" + t));
-  ({ descanso: montarDescanso, cardapio: montarCardapio, produto: montarProduto, pedido: montarPedido, nome: montarNome, pagamento: montarPagamento, pix: montarPix, cartao: montarCartao, pronto: montarPronto })[t]?.();
+  ({ inicio: montarInicio, descanso: montarDescanso, cardapio: montarCardapio, produto: montarProduto, pedido: montarPedido, nome: montarNome, pagamento: montarPagamento, pix: montarPix, cartao: montarCartao, pronto: montarPronto })[t]?.();
   montarTopos(); montarBarras(); marcarLista(t); tocar();
   const a = $("#t-" + t + " .vitrine, #t-" + t + " .produto-tela, #t-" + t + " .pedido"); if (a) a.scrollTop = 0;
 }
@@ -831,6 +846,13 @@ function montarDescanso() {
   clearInterval(slideTimer); mostra(); slideTimer = setInterval(mostra, 6000);
   $("#pag-descanso").textContent = E.cartao ? "Aceitamos Pix, crédito e débito" : "Pagamento por Pix";
   E.carrinho = []; E.nome = ""; E.cpf = ""; E.conta = $("#op-conta").checked; E.avisoAcabou = false;
+}
+
+/* ===== 2. Início ===== */
+function montarInicio() {
+  $("#inicio-ola").hidden = E.conta;
+  $("#inicio-titulo").textContent = E.conta ? "Olá, Ana! Onde você vai comer?" : "Onde você vai comer?";
+  $("#app-cartao").hidden = E.conta; $("#app-conectado").hidden = !E.conta;
 }
 
 /* ===== 3. Cardápio ===== */
@@ -910,7 +932,7 @@ function adicionarRapido() {
 function montarPedido() {
   const t = totais();
   if (!E.carrinho.length) { $("#pedido").innerHTML = `<div class="vazio"><h2 class="titulo">Seu pedido está vazio</h2><p>Volte ao cardápio e escolha o que quiser.</p><button class="botao" data-ir="cardapio">Ver o cardápio</button></div>`; return; }
-  let h = `<p class="sobre">${E.modo === "aqui" ? "Comer aqui" : "Para levar"}</p><h2 class="titulo">Seu pedido</h2>`;
+  let h = `<p class="modo-linha">${E.modo === "aqui" ? "Comer aqui" : "Para levar"} <button class="link" id="trocar-modo">trocar para ${E.modo === "aqui" ? "levar" : "comer aqui"}</button></p><h2 class="titulo">Seu pedido</h2>`;
   if (E.avisoAcabou) h += `<div class="aviso aviso--alerta">${icone('<path d="M12 3l10 18H2z"/><path d="M12 10v4M12 17h.01"/>')}<span><b>Enquanto você escolhia, acabou: Fatia de torta Red Velvet.</b> Tiramos do pedido e o total já foi ajustado.</span></div>`;
   if (E.conta) h += `<div class="aviso aviso--ok">${icone('<path d="M12 2l3 6.5 7 1-5 5 1.2 7L12 18l-6.2 3.5L7 14.5l-5-5 7-1z"/>')}<span><b>Olá, Ana!</b> Este pedido também aparece no seu app. Você pode acrescentar itens ou pagar pelo celular.</span></div>`;
   h += `<ul class="linhas">${E.carrinho.map((l, i) => `<li class="linha"><div class="foto">${l.foto ? `<img src="${FOTOS[l.foto]}" alt="">` : `<div class="sem-foto"><img src="${SIMBOLO}" alt=""></div>`}</div><div><div class="linha-nome">${l.nome}</div>${l.det ? `<div class="linha-detalhe">${l.det}</div>` : ""}<div class="linha-acoes"><div class="qtd"><button data-menos="${i}" aria-label="Menos">${l.qtd > 1 ? "−" : icone('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>').replace("<svg", '<svg width="34" height="34"')}</button><output>${l.qtd}</output><button data-mais="${i}" aria-label="Mais">+</button></div></div></div><span class="preco">${real(l.unit * l.qtd)}</span></li>`).join("")}</ul>`;
@@ -1063,6 +1085,7 @@ document.addEventListener("click", (ev) => {
   if (el.dataset.forma) { if (el.getAttribute("aria-disabled") === "true") return; E.forma = el.dataset.forma; E.cartaoTipo = null; return ir(E.forma); }
   if (el.dataset.tipo) { E.cartaoTipo = el.dataset.tipo; return montarCartao(); }
   if (el.id === "cartao-voltar") { E.cartaoTipo = null; return montarCartao(); }
+  if (el.id === "trocar-modo") { E.modo = E.modo === "aqui" ? "levar" : "aqui"; montarTopos(); montarPedido(); return avisar(E.modo === "aqui" ? "Agora é para comer aqui" : "Agora é para levar"); }
   if (el.id === "chip-modo") { E.modo = E.modo === "aqui" ? "levar" : "aqui"; avisar(E.modo === "aqui" ? "Agora é para comer aqui" : "Agora é para levar"); return montarTopos(); }
   if (el.id === "chip-conta") return $("#v-sair").classList.add("aberta");
   if (el.id === "sair-nao") return $("#v-sair").classList.remove("aberta");
@@ -1074,7 +1097,7 @@ document.addEventListener("click", (ev) => {
   if (el.dataset.num !== undefined) { E.cpf = el.dataset.num === "⌫" ? E.cpf.slice(0, -1) : (E.cpf + el.dataset.num).slice(0, 11); $("#cpf-campo").textContent = mascararCpf(E.cpf) || "___.___.___-__"; return; }
   if (el.id === "cpf-ok" || el.id === "cpf-cancelar") { if (el.id === "cpf-cancelar") E.cpf = ""; $("#v-cpf").classList.remove("aberta"); return montarPagamento(); }
   if (el.id === "comprovante") return avisar("Imprimindo… (depende da impressora do totem)");
-  if (el.id === "cel-conectar") { E.conta = true; $("#op-conta").checked = true; ir("cardapio"); return avisar(`${SVG_CHECK.replace("<svg", '<svg width="36" height="36"')} Olá, Ana! Conectado ao seu app`); }
+  if (el.id === "cel-conectar") { E.conta = true; $("#op-conta").checked = true; ir("inicio"); return avisar(`${SVG_CHECK.replace("<svg", '<svg width="36" height="36"')} Olá, Ana! Agora escolha onde vai comer`); }
   if (el.dataset.sim) return simular(el.dataset.sim);
 });
 document.addEventListener("pointerdown", tocar);
