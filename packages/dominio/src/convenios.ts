@@ -876,22 +876,31 @@ export async function pessoasDoConvenioNoDelivery(
   const candidatos = (await versoesAtuais(db, unidadeId))
     .map((v) => ({ v, r: regrasDaVersao(v) }))
     .filter(({ r }) => situacaoDoConvenio(r, agora.data) === "vigente" && r.canais.includes("delivery") && r.identificacao === tipo);
-  const achadas: { convenioId: number; pessoaId: number }[] = [];
   // Pelas funções estreitas do banco (revisão da 0059): a loja recebe o sal e os parâmetros, calcula o resumo lento e
   // pergunta se alguém ativo tem aquele resumo. Os resumos e os nomes da lista não saem do banco.
-  for (const { v } of candidatos) {
-    const partes = (await sql<{ sal: string; parametros: string }>`SELECT sal, parametros FROM loja_convenio_para_conferir(${v.convenio_id}, ${tipo})`.execute(db)).rows;
+  const umConvenio = async (convenioId: number): Promise<number | null> => {
+    const partes = (await sql<{ sal: string; parametros: string }>`SELECT sal, parametros FROM loja_convenio_para_conferir(${convenioId}, ${tipo})`.execute(db)).rows;
     for (const { sal, parametros } of partes) {
       const h = await resumo(sal, `${tipo}:${valor}`, parametros);
-      const p = (await sql<{ id: number | null }>`SELECT loja_convenio_pessoa_do_resumo(${v.convenio_id}, ${tipo}, ${parametros}, ${h}) AS id`.execute(db)).rows[0]?.id ?? null;
-      if (p !== null) {
-        achadas.push({ convenioId: v.convenio_id, pessoaId: p });
-        break;
-      }
+      const p = (await sql<{ id: number | null }>`SELECT loja_convenio_pessoa_do_resumo(${convenioId}, ${tipo}, ${parametros}, ${h}) AS id`.execute(db)).rows[0]?.id ?? null;
+      if (p !== null) return p;
     }
-  }
-  return achadas;
+    return null;
+  };
+  // Um resumo lento (scrypt, ~0,1 s) por convênio: um depois do outro, 50 convênios eram 5 s por pedido. Em paralelo,
+  // RESUMOS_EM_PARALELO de cada vez (o scrypt roda nas linhas do libuv, 4 por padrão: sobra linha para o resto do processo).
+  const ids = candidatos.map(({ v }) => v.convenio_id);
+  const pessoas: (number | null)[] = new Array(ids.length).fill(null);
+  let proximo = 0;
+  const trabalhar = async () => {
+    for (let i = proximo++; i < ids.length; i = proximo++) pessoas[i] = await umConvenio(ids[i]!);
+  };
+  await Promise.all(Array.from({ length: Math.min(RESUMOS_EM_PARALELO, ids.length) }, trabalhar));
+  return ids.flatMap((convenioId, i) => (pessoas[i] === null ? [] : [{ convenioId, pessoaId: pessoas[i]! }]));
 }
+
+/** Quantos resumos lentos de convênio a busca do delivery calcula ao mesmo tempo (as linhas do libuv são 4). */
+const RESUMOS_EM_PARALELO = 3;
 
 /**
  * A regra de agora do convênio de uma pessoa ligada à conta do cliente, no delivery: nulo se o convênio não existe mais,

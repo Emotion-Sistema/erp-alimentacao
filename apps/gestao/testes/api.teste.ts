@@ -5,6 +5,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { criarBanco, type Banco } from "@erp/banco";
 import { cpfFicticio, semear, SENHA_DE_TESTE } from "@erp/dominio";
+import { noMesmoMinutoDoRelogio } from "../../../packages/dominio/testes/apoio";
 import { entrarNaSessao, esquecerSaudeGuardada, novoUsuario, quemSouEu, sairDaSessao, saude, SAUDE_POR_MINUTO, usarBanco, verUsuarios } from "../src/servidor/rotas";
 
 const BASE = "http://gestao.teste";
@@ -57,12 +58,17 @@ describe("API da gestão", () => {
     process.env.CONFIAR_PROXY = "1";
     try {
       const de = (ip: string) => req("/api/saude", { headers: { "x-forwarded-for": ip } });
-      for (let i = 0; i < SAUDE_POR_MINUTO; i++) expect((await saude(de("203.0.113.7"))).status).toBe(200);
-      const r = await saude(de("203.0.113.7"));
-      expect(r.status).toBe(429);
-      expect(await r.json()).toEqual({ erro: "muitas_requisicoes" });
-      // Outro endereço segue respondendo.
-      expect((await saude(de("203.0.113.8"))).status).toBe(200);
+      // O contador da saúde é em memória, por minuto cheio do relógio do PROCESSO: a rajada fica num minuto só (perto da
+      // virada espera o novo; se virar no meio, de novo com a contagem zerada).
+      await noMesmoMinutoDoRelogio(async () => {
+        esquecerSaudeGuardada();
+        for (let i = 0; i < SAUDE_POR_MINUTO; i++) expect((await saude(de("203.0.113.7"))).status).toBe(200);
+        const r = await saude(de("203.0.113.7"));
+        expect(r.status).toBe(429);
+        expect(await r.json()).toEqual({ erro: "muitas_requisicoes" });
+        // Outro endereço segue respondendo.
+        expect((await saude(de("203.0.113.8"))).status).toBe(200);
+      });
     } finally {
       if (antes === undefined) delete process.env.CONFIAR_PROXY;
       else process.env.CONFIAR_PROXY = antes;

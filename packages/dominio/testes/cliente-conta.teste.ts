@@ -62,7 +62,7 @@ import {
   verLojaOnline,
   type Ator,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDeTeste, prepararDados, zerarJanelaDoCodigoDaLoja } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDeTeste, naMesmaJanela, prepararDados, zerarJanelaDoCodigoDaLoja } from "./apoio";
 
 let db: Banco;
 /** Outra conexão para as rajadas em paralelo. */
@@ -200,85 +200,94 @@ describe("entrar sem senha (código no e-mail, pelo simulador)", () => {
   });
 
   it("um código novo NÃO derruba o anterior; só os 2 últimos valem; 5 por hora e 10 por dia por e-mail; vencido não entra", async () => {
-    const e = email();
-    const velho = await pedirCodigoDeEntrada(db, { email: e }, enviadorSimulado);
-    const segundo = await pedirCodigoDeEntrada(db, { email: e }, enviadorSimulado);
-    // Pedir um código novo não tira a entrada pelo anterior: os 2 últimos valem.
-    expect(await entrarComCodigo(db, { email: e, codigo: velho.codigoDeTeste })).toEqual({ entrou: false, precisaCadastro: true });
-    // O terceiro tira o primeiro (só os 2 últimos); o segundo continua valendo.
-    const terceiro = await pedirCodigoDeEntrada(db, { email: e }, enviadorSimulado);
-    if (velho.codigoDeTeste !== segundo.codigoDeTeste && velho.codigoDeTeste !== terceiro.codigoDeTeste)
-      expect((await erroDe(entrarComCodigo(db, { email: e, codigo: velho.codigoDeTeste }))).codigo).toBe("nao_autenticado");
-    expect(await entrarComCodigo(db, { email: e, codigo: segundo.codigoDeTeste })).toEqual({ entrou: false, precisaCadastro: true });
-    for (let i = 3; i < CODIGOS_POR_HORA; i++) await pedirCodigoDeEntrada(db, { email: e }, enviadorSimulado);
-    expect((await erroDe(pedirCodigoDeEntrada(db, { email: e }, enviadorSimulado))).codigo).toBe("bloqueado");
-    // O teto do dia (10): passa a hora, sobra o do dia.
-    const h = resumoCurtoDoEmail(e);
-    await sql`UPDATE limite_tentativa SET contagem = 0 WHERE chave = ${`codigo:em:${h}`}`.execute(db);
-    await sql`UPDATE limite_tentativa SET contagem = ${CODIGOS_POR_DIA} WHERE chave = ${`codigo:em-dia:${h}`}`.execute(db);
-    expect((await erroDe(pedirCodigoDeEntrada(db, { email: e }, enviadorSimulado))).codigo).toBe("bloqueado");
-    // Vencido não entra.
-    const outro = email();
-    const c = await pedirCodigoDeEntrada(db, { email: outro }, enviadorSimulado);
-    await sql`UPDATE cliente_codigo SET criado_em = now() - interval '20 minutes', expira_em = now() - interval '10 minutes'
-      WHERE email_resumo = sha256(convert_to(${`email:${outro}`}, 'UTF8'))`.execute(db);
-    expect((await erroDe(entrarComCodigo(db, { email: outro, codigo: c.codigoDeTeste }))).message).toMatch(/vencido/);
+    // Os tetos por hora e por dia são janelas fixas (pelo relógio do banco): a rajada fica numa só (e-mail novo a cada vez).
+    await naMesmaJanela(db, ["hora", "dia"], async () => {
+      const e = email();
+      const velho = await pedirCodigoDeEntrada(db, { email: e }, enviadorSimulado);
+      const segundo = await pedirCodigoDeEntrada(db, { email: e }, enviadorSimulado);
+      // Pedir um código novo não tira a entrada pelo anterior: os 2 últimos valem.
+      expect(await entrarComCodigo(db, { email: e, codigo: velho.codigoDeTeste })).toEqual({ entrou: false, precisaCadastro: true });
+      // O terceiro tira o primeiro (só os 2 últimos); o segundo continua valendo.
+      const terceiro = await pedirCodigoDeEntrada(db, { email: e }, enviadorSimulado);
+      if (velho.codigoDeTeste !== segundo.codigoDeTeste && velho.codigoDeTeste !== terceiro.codigoDeTeste)
+        expect((await erroDe(entrarComCodigo(db, { email: e, codigo: velho.codigoDeTeste }))).codigo).toBe("nao_autenticado");
+      expect(await entrarComCodigo(db, { email: e, codigo: segundo.codigoDeTeste })).toEqual({ entrou: false, precisaCadastro: true });
+      for (let i = 3; i < CODIGOS_POR_HORA; i++) await pedirCodigoDeEntrada(db, { email: e }, enviadorSimulado);
+      expect((await erroDe(pedirCodigoDeEntrada(db, { email: e }, enviadorSimulado))).codigo).toBe("bloqueado");
+      // O teto do dia (10): passa a hora, sobra o do dia.
+      const h = resumoCurtoDoEmail(e);
+      await sql`UPDATE limite_tentativa SET contagem = 0 WHERE chave = ${`codigo:em:${h}`}`.execute(db);
+      await sql`UPDATE limite_tentativa SET contagem = ${CODIGOS_POR_DIA} WHERE chave = ${`codigo:em-dia:${h}`}`.execute(db);
+      expect((await erroDe(pedirCodigoDeEntrada(db, { email: e }, enviadorSimulado))).codigo).toBe("bloqueado");
+      // Vencido não entra.
+      const outro = email();
+      const c = await pedirCodigoDeEntrada(db, { email: outro }, enviadorSimulado);
+      await sql`UPDATE cliente_codigo SET criado_em = now() - interval '20 minutes', expira_em = now() - interval '10 minutes'
+        WHERE email_resumo = sha256(convert_to(${`email:${outro}`}, 'UTF8'))`.execute(db);
+      expect((await erroDe(entrarComCodigo(db, { email: outro, codigo: c.codigoDeTeste }))).message).toMatch(/vencido/);
+    });
   });
 
   it("força bruta em paralelo: do mesmo IP, só 5 tentativas chegam a conferir; de muitos IPs, só 30 no total", async () => {
-    const e = email();
-    const { codigoDeTeste } = await pedirCodigoDeEntrada(db, { email: e }, enviadorSimulado);
-    const errados = Array.from({ length: 40 }, (_, i) => String((Number(codigoDeTeste) + 1 + i) % 1_000_000).padStart(6, "0"));
-    const doMesmoIp = await Promise.all(errados.map((codigo) => erroDe(entrarComCodigo(outroDb, { email: e, codigo }, { ip: "203.0.113.7" }))));
-    expect(doMesmoIp.filter((x) => x.codigo === "nao_autenticado")).toHaveLength(ENTRADAS_POR_EMAIL_E_IP);
-    expect(doMesmoIp.filter((x) => x.codigo === "bloqueado")).toHaveLength(40 - ENTRADAS_POR_EMAIL_E_IP);
-    // De 40 IPs diferentes (já são 5 tentativas do e-mail): só 25 a mais chegam a conferir (30 por hora no total).
-    const deMuitos = await Promise.all(errados.map((codigo, i) => erroDe(entrarComCodigo(outroDb, { email: e, codigo }, { ip: `198.51.100.${i + 1}` }))));
-    expect(deMuitos.filter((x) => x.codigo === "nao_autenticado")).toHaveLength(ENTRADAS_POR_EMAIL - ENTRADAS_POR_EMAIL_E_IP);
-    // Passou do teto do e-mail: fora do aparelho que pediu o código, nem o código certo entra nesta hora.
-    expect((await erroDe(entrarComCodigo(db, { email: e, codigo: codigoDeTeste }, { ip: "192.0.2.1" }))).codigo).toBe("bloqueado");
-    // O teto do dia por e-mail (fora do aparelho que pediu): passa a hora, sobra o do dia.
-    const h = resumoCurtoDoEmail(e);
-    await sql`UPDATE limite_tentativa SET contagem = 0 WHERE chave = ${`entrar:em:${h}`}`.execute(db);
-    await sql`UPDATE limite_tentativa SET contagem = ${ENTRADAS_POR_EMAIL_DIA} WHERE chave = ${`entrar:em-dia:${h}`}`.execute(db);
-    expect((await erroDe(entrarComCodigo(db, { email: e, codigo: codigoDeTeste }, { ip: "192.0.2.2" }))).codigo).toBe("bloqueado");
+    // Os tetos por hora e por dia são janelas fixas (pelo relógio do banco): a rajada fica numa só (e-mail novo a cada vez).
+    await naMesmaJanela(db, ["hora", "dia"], async () => {
+      const e = email();
+      const { codigoDeTeste } = await pedirCodigoDeEntrada(db, { email: e }, enviadorSimulado);
+      const errados = Array.from({ length: 40 }, (_, i) => String((Number(codigoDeTeste) + 1 + i) % 1_000_000).padStart(6, "0"));
+      const doMesmoIp = await Promise.all(errados.map((codigo) => erroDe(entrarComCodigo(outroDb, { email: e, codigo }, { ip: "203.0.113.7" }))));
+      expect(doMesmoIp.filter((x) => x.codigo === "nao_autenticado")).toHaveLength(ENTRADAS_POR_EMAIL_E_IP);
+      expect(doMesmoIp.filter((x) => x.codigo === "bloqueado")).toHaveLength(40 - ENTRADAS_POR_EMAIL_E_IP);
+      // De 40 IPs diferentes (já são 5 tentativas do e-mail): só 25 a mais chegam a conferir (30 por hora no total).
+      const deMuitos = await Promise.all(errados.map((codigo, i) => erroDe(entrarComCodigo(outroDb, { email: e, codigo }, { ip: `198.51.100.${i + 1}` }))));
+      expect(deMuitos.filter((x) => x.codigo === "nao_autenticado")).toHaveLength(ENTRADAS_POR_EMAIL - ENTRADAS_POR_EMAIL_E_IP);
+      // Passou do teto do e-mail: fora do aparelho que pediu o código, nem o código certo entra nesta hora.
+      expect((await erroDe(entrarComCodigo(db, { email: e, codigo: codigoDeTeste }, { ip: "192.0.2.1" }))).codigo).toBe("bloqueado");
+      // O teto do dia por e-mail (fora do aparelho que pediu): passa a hora, sobra o do dia.
+      const h = resumoCurtoDoEmail(e);
+      await sql`UPDATE limite_tentativa SET contagem = 0 WHERE chave = ${`entrar:em:${h}`}`.execute(db);
+      await sql`UPDATE limite_tentativa SET contagem = ${ENTRADAS_POR_EMAIL_DIA} WHERE chave = ${`entrar:em-dia:${h}`}`.execute(db);
+      expect((await erroDe(entrarComCodigo(db, { email: e, codigo: codigoDeTeste }, { ip: "192.0.2.2" }))).codigo).toBe("bloqueado");
+    });
   });
 
   it("caso do revisor: 30 erros de 6 IPs esgotam o e-mail, mas a dona entra de outro IP pelo aparelho onde pediu o código", async () => {
-    const e = email();
-    const dona = await pedirCodigoDeEntrada(db, { email: e }, enviadorSimulado);
-    // O atacante também pede códigos (para empurrar o da dona para fora dos 2 últimos do e-mail).
-    const atacante = await pedirCodigoDeEntrada(db, { email: e }, enviadorSimulado);
-    await pedirCodigoDeEntrada(db, { email: e }, enviadorSimulado, atacante.aparelho);
-    const errados = Array.from({ length: 30 }, (_, i) => String((Number(dona.codigoDeTeste) + 1 + i) % 1_000_000).padStart(6, "0"));
-    const r = await Promise.all(errados.map((codigo, i) => erroDe(entrarComCodigo(outroDb, { email: e, codigo }, { ip: `203.0.113.${10 + (i % 6)}` }))));
-    expect(r.filter((x) => x.codigo === "nao_autenticado")).toHaveLength(ENTRADAS_POR_EMAIL);
-    // O e-mail está esgotado para quem não pediu o código neste aparelho.
-    expect((await erroDe(entrarComCodigo(db, { email: e, codigo: dona.codigoDeTeste }, { ip: "203.0.113.99" }))).codigo).toBe("bloqueado");
-    // A dona, de outro IP, no aparelho onde pediu: entra (o limite dela é só dela).
-    const entrou = await entrarComCodigo(
-      db,
-      { email: e, codigo: dona.codigoDeTeste, cadastro: { nome: `Dona ${s}`, telefone: telefone(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } },
-      { ip: "198.51.100.200", aparelho: dona.aparelho },
-    );
-    expect(entrou).toMatchObject({ entrou: true, criada: true });
-    // No aparelho, também há teto (5 por hora): força bruta por ali para em 5.
-    const outro = email();
-    const meu = await pedirCodigoDeEntrada(db, { email: outro }, enviadorSimulado);
-    const noAparelho = await Promise.all(
-      errados.slice(0, 12).map((codigo) => erroDe(entrarComCodigo(outroDb, { email: outro, codigo: codigo === meu.codigoDeTeste ? "000000" : codigo }, { ip: null, aparelho: meu.aparelho }))),
-    );
-    expect(noAparelho.filter((x) => x.codigo === "nao_autenticado")).toHaveLength(ENTRADAS_NO_APARELHO_HORA);
-    // Os 2 últimos códigos do aparelho: o terceiro pedido no mesmo aparelho tira o primeiro.
-    const x = email();
-    const a1 = await pedirCodigoDeEntrada(db, { email: x }, enviadorSimulado);
-    const a2 = await pedirCodigoDeEntrada(db, { email: x }, enviadorSimulado, a1.aparelho);
-    const a3 = await pedirCodigoDeEntrada(db, { email: x }, enviadorSimulado, a1.aparelho);
-    expect(a2.aparelho).toBe(a1.aparelho);
-    expect(a3.aparelho).toBe(a1.aparelho);
-    if (a1.codigoDeTeste !== a2.codigoDeTeste && a1.codigoDeTeste !== a3.codigoDeTeste)
-      expect((await erroDe(entrarComCodigo(db, { email: x, codigo: a1.codigoDeTeste }, { ip: null, aparelho: a1.aparelho }))).codigo).toBe("nao_autenticado");
-    expect(await entrarComCodigo(db, { email: x, codigo: a2.codigoDeTeste }, { ip: null, aparelho: a1.aparelho })).toEqual({ entrou: false, precisaCadastro: true });
+    // Os tetos por hora e por dia são janelas fixas (pelo relógio do banco): a rajada fica numa só (e-mail novo a cada vez).
+    await naMesmaJanela(db, ["hora", "dia"], async () => {
+      const e = email();
+      const dona = await pedirCodigoDeEntrada(db, { email: e }, enviadorSimulado);
+      // O atacante também pede códigos (para empurrar o da dona para fora dos 2 últimos do e-mail).
+      const atacante = await pedirCodigoDeEntrada(db, { email: e }, enviadorSimulado);
+      await pedirCodigoDeEntrada(db, { email: e }, enviadorSimulado, atacante.aparelho);
+      const errados = Array.from({ length: 30 }, (_, i) => String((Number(dona.codigoDeTeste) + 1 + i) % 1_000_000).padStart(6, "0"));
+      const r = await Promise.all(errados.map((codigo, i) => erroDe(entrarComCodigo(outroDb, { email: e, codigo }, { ip: `203.0.113.${10 + (i % 6)}` }))));
+      expect(r.filter((x) => x.codigo === "nao_autenticado")).toHaveLength(ENTRADAS_POR_EMAIL);
+      // O e-mail está esgotado para quem não pediu o código neste aparelho.
+      expect((await erroDe(entrarComCodigo(db, { email: e, codigo: dona.codigoDeTeste }, { ip: "203.0.113.99" }))).codigo).toBe("bloqueado");
+      // A dona, de outro IP, no aparelho onde pediu: entra (o limite dela é só dela).
+      const entrou = await entrarComCodigo(
+        db,
+        { email: e, codigo: dona.codigoDeTeste, cadastro: { nome: `Dona ${s}`, telefone: telefone(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } },
+        { ip: "198.51.100.200", aparelho: dona.aparelho },
+      );
+      expect(entrou).toMatchObject({ entrou: true, criada: true });
+      // No aparelho, também há teto (5 por hora): força bruta por ali para em 5.
+      const outro = email();
+      const meu = await pedirCodigoDeEntrada(db, { email: outro }, enviadorSimulado);
+      const noAparelho = await Promise.all(
+        errados.slice(0, 12).map((codigo) => erroDe(entrarComCodigo(outroDb, { email: outro, codigo: codigo === meu.codigoDeTeste ? "000000" : codigo }, { ip: null, aparelho: meu.aparelho }))),
+      );
+      expect(noAparelho.filter((x) => x.codigo === "nao_autenticado")).toHaveLength(ENTRADAS_NO_APARELHO_HORA);
+      // Os 2 últimos códigos do aparelho: o terceiro pedido no mesmo aparelho tira o primeiro.
+      const x = email();
+      const a1 = await pedirCodigoDeEntrada(db, { email: x }, enviadorSimulado);
+      const a2 = await pedirCodigoDeEntrada(db, { email: x }, enviadorSimulado, a1.aparelho);
+      const a3 = await pedirCodigoDeEntrada(db, { email: x }, enviadorSimulado, a1.aparelho);
+      expect(a2.aparelho).toBe(a1.aparelho);
+      expect(a3.aparelho).toBe(a1.aparelho);
+      if (a1.codigoDeTeste !== a2.codigoDeTeste && a1.codigoDeTeste !== a3.codigoDeTeste)
+        expect((await erroDe(entrarComCodigo(db, { email: x, codigo: a1.codigoDeTeste }, { ip: null, aparelho: a1.aparelho }))).codigo).toBe("nao_autenticado");
+      expect(await entrarComCodigo(db, { email: x, codigo: a2.codigoDeTeste }, { ip: null, aparelho: a1.aparelho })).toEqual({ entrou: false, precisaCadastro: true });
+    });
   });
 
   it("limpeza curta (o worker roda de hora em hora): códigos com mais de um dia e contagens com mais de 2 dias somem", async () => {
@@ -402,9 +411,13 @@ describe("desconto de funcionário no delivery (RC-13 §3a)", () => {
     // O contador de erros do login da gestão não muda (a loja nem sabe o login).
     const erros = async () => (await sql<{ senha_erros: number }>`SELECT senha_erros FROM usuario WHERE login = ${login}`.execute(db)).rows[0]!.senha_erros;
     const antes = await erros();
-    const c = await novaConta();
-    const resultados: string[] = [];
-    for (let i = 0; i < LIMITES_DO_FUNCIONARIO.conta10min + 1; i++) resultados.push((await erroDe(ligarContaAoFuncionario(db, c.segredo, { codigo: `ABCDEFGHJ${"23456789"[i]}` }, { ip: null }))).codigo);
+    // O teto de 10 minutos da rota é janela fixa (pelo relógio do banco): a rajada fica numa só (conta nova a cada vez).
+    const { c, resultados } = await naMesmaJanela(db, ["10min", "dia"], async () => {
+      const c = await novaConta();
+      const resultados: string[] = [];
+      for (let i = 0; i < LIMITES_DO_FUNCIONARIO.conta10min + 1; i++) resultados.push((await erroDe(ligarContaAoFuncionario(db, c.segredo, { codigo: `ABCDEFGHJ${"23456789"[i]}` }, { ip: null }))).codigo);
+      return { c, resultados };
+    });
     // As 5 primeiras chegam ao banco e erram; a 6ª é recusada pela rota ANTES do banco (nenhuma tentativa a mais).
     expect(resultados).toEqual(["sem_permissao", "sem_permissao", "sem_permissao", "sem_permissao", "sem_permissao", "bloqueado"]);
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_codigo_tentativa WHERE conta_id = ${c.contaId}`.execute(db)).rows[0]!.n).toBe(5);
@@ -412,7 +425,12 @@ describe("desconto de funcionário no delivery (RC-13 §3a)", () => {
   });
 });
 
-describe("convênio no delivery: pedido pendente, a gestão decide (decisão 0047)", () => {
+// Tempo maior (60 s) só aqui, e é lentidão de propósito: cada pedido por CPF ou código calcula um resumo lento (scrypt,
+// ~0,1 s, contra adivinhação) para CADA convênio vigente no delivery do banco, e o banco da suíte inteira junta os
+// convênios de todos os arquivos (51 na suíte de 22/12/2026). Um depois do outro, cada pedido levava 5,3 s e o primeiro
+// teste daqui (5 pedidos) estourou os 20 s; agora os resumos saem 3 de cada vez (1,8 s por pedido; convenios.ts), e a
+// folga cobre a máquina carregada. O segundo teste usa a conta ligada no primeiro: quando o primeiro cai, ele cai junto.
+describe("convênio no delivery: pedido pendente, a gestão decide (decisão 0047)", { timeout: 60_000 }, () => {
   const CPF = cpfSorteado();
   const OUTRO_CPF = cpfSorteado();
   const CODIGO = `CRACHA${s.toUpperCase()}`;
@@ -544,14 +562,18 @@ describe("convênio no delivery: pedido pendente, a gestão decide (decisão 004
   });
 
   it("toda tentativa conta: 20 em paralelo na mesma conta, só 5 chegam à busca; o CPF nunca é guardado", async () => {
-    const c = await novaConta();
-    const r = await Promise.allSettled(Array.from({ length: 20 }, () => ligarContaAoConvenio(outroDb, c.segredo, { cpf: cpfSorteado() }, { ip: "203.0.113.50" })));
-    expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(LIMITES_DO_CONVENIO_NA_LOJA.conta10min);
-    expect(r.filter((x) => x.status === "rejected" && (x.reason as ErroDeRegra).codigo === "bloqueado")).toHaveLength(20 - LIMITES_DO_CONVENIO_NA_LOJA.conta10min);
-    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM cliente_evento WHERE conta_id = ${c.contaId} AND tipo = 'convenio_pedido'`.execute(db)).rows[0]!.n).toBe(LIMITES_DO_CONVENIO_NA_LOJA.conta10min);
-    // Nenhum CPF em texto no banco (pedidos, eventos, auditoria, limites).
-    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM cliente_convenio_pedido p WHERE p::text LIKE ${`%${CPF}%`}`.execute(db)).rows[0]!.n).toBe(0);
-    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM limite_tentativa t WHERE t::text LIKE ${`%${CPF}%`}`.execute(db)).rows[0]!.n).toBe(0);
+    // O teto de 10 minutos e o do dia são janelas fixas (pelo relógio do banco): a rajada fica numa só (conta e IP novos a cada vez).
+    await naMesmaJanela(db, ["10min", "dia"], async () => {
+      const c = await novaConta();
+      const ip = `203.0.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`;
+      const r = await Promise.allSettled(Array.from({ length: 20 }, () => ligarContaAoConvenio(outroDb, c.segredo, { cpf: cpfSorteado() }, { ip })));
+      expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(LIMITES_DO_CONVENIO_NA_LOJA.conta10min);
+      expect(r.filter((x) => x.status === "rejected" && (x.reason as ErroDeRegra).codigo === "bloqueado")).toHaveLength(20 - LIMITES_DO_CONVENIO_NA_LOJA.conta10min);
+      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM cliente_evento WHERE conta_id = ${c.contaId} AND tipo = 'convenio_pedido'`.execute(db)).rows[0]!.n).toBe(LIMITES_DO_CONVENIO_NA_LOJA.conta10min);
+      // Nenhum CPF em texto no banco (pedidos, eventos, auditoria, limites).
+      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM cliente_convenio_pedido p WHERE p::text LIKE ${`%${CPF}%`}`.execute(db)).rows[0]!.n).toBe(0);
+      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM limite_tentativa t WHERE t::text LIKE ${`%${CPF}%`}`.execute(db)).rows[0]!.n).toBe(0);
+    });
   });
 });
 
@@ -581,11 +603,16 @@ describe("exclusão a pedido (LGPD): o que fica guardado", () => {
     // Varredura do banco inteiro (todas as tabelas, inclusive a auditoria, os vínculos e os limites).
     const h = resumoCurtoDoEmail(c.email);
     const tabelas = (await sql<{ t: string }>`SELECT tablename AS t FROM pg_tables WHERE schemaname = 'public'`.execute(db)).rows.map((r) => r.t);
-    for (const procurado of [c.email, nome, tel, `Rua Secreta ${s}`, h]) {
-      for (const t of tabelas) {
-        const achou = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM ${sql.table(t)} x WHERE x::text ILIKE ${`%${procurado}%`}`.execute(db)).rows[0]!.n;
-        expect(achou, `${procurado} em ${t}`).toBe(0);
-      }
+    // Uma leitura por tabela, com os 5 textos de uma vez (cada linha vira texto uma vez só): eram 5 leituras de cada
+    // tabela, e no banco da suíte inteira (100 mil linhas só em producao_item_evento) isto chegava a 10 s.
+    const procurados = [c.email, nome, tel, `Rua Secreta ${s}`, h];
+    const padroes = procurados.map((x) => `%${x}%`);
+    for (const t of tabelas) {
+      const n = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM ${sql.table(t)} x WHERE x::text ILIKE ANY (${sql.val(padroes)}::text[])`.execute(db)).rows[0]!.n;
+      if (n === 0) continue;
+      // Achou: diz qual (só no caso de falha).
+      for (const procurado of procurados)
+        expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM ${sql.table(t)} x WHERE x::text ILIKE ${`%${procurado}%`}`.execute(db)).rows[0]!.n, `${procurado} em ${t}`).toBe(0);
     }
     // Nenhum vínculo da conta sobrou; nenhuma linha da auditoria liga a conta a uma pessoa.
     for (const t of ["cliente_funcionario", "cliente_convenio_pedido"])
