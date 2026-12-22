@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { avisoNaTela, entrar, janelaNoCentro, janelaSemEstouro, loginDoCargo, mostrarColuna, nomesDoMenu, semEstouroDeLargura, sql } from "./ajudas";
 
-// Base do Clube E-MOTION na gestão (RC-21 seção 2, decisão 0024): o gerente muda o percentual
+// Base do Clube E-MOTION na gestão (RC-21 seção 2, decisão 0024): o sócio gerente muda o percentual
 // e vê a prévia; marca só uma categoria; cria e desativa um prêmio; liga um presente com produto
 // grátis; agenda uma campanha numa terça às 15h da semana que vem, edita e cancela com motivo;
 // segunda-feira (casa fechada) é recusada com a mensagem do servidor; atendente e supervisor não veem
@@ -60,8 +60,8 @@ test.beforeAll(() => {
   sql(`UPDATE horario_unidade_data SET ativo = false WHERE ativo`);
 });
 
-test("gerente muda o percentual e vê a prévia", async ({ page }) => {
-  await entrar(page, "gerente");
+test("sócio gerente muda o percentual e vê a prévia", async ({ page }) => {
+  await entrar(page, "gerente.geral", true);
   await page.goto("/gestao");
   expect(await nomesDoMenu(page)).toContain("Clube E-MOTION");
   await page.goto("/clube");
@@ -108,7 +108,7 @@ test("gerente muda o percentual e vê a prévia", async ({ page }) => {
 });
 
 test("marca só uma categoria e muda o horário de um dia", async ({ page }) => {
-  await entrar(page, "gerente");
+  await entrar(page, "gerente.geral", true);
   await page.goto("/clube");
   const cafeteria = (await painel(page)).categorias.find((c) => c.nome === "Cafeteria" && c.ativo)!;
   expect(cafeteria).toBeTruthy();
@@ -154,10 +154,11 @@ test("marca só uma categoria e muda o horário de um dia", async ({ page }) => 
 });
 
 test("cria e desativa um prêmio", async ({ page }) => {
-  await entrar(page, "gerente");
+  await entrar(page, "gerente.geral", true);
   await page.goto("/clube");
   await abrirAba(page, "Pontos e prêmios");
-  await expect(page.getByTestId("frase-dos-pontos")).toHaveText("R$ 25,90 pago = 25 pontos");
+  // Os pontos começam desligados (0 por real) até os sócios definirem (respostas do responsável de 22/12/2026, H13 a H15).
+  await expect(page.getByTestId("frase-dos-pontos")).toHaveText("R$ 25,90 pago = 0 pontos");
   await page.getByLabel("Pontos por real pago").fill("2");
   await expect(page.getByTestId("frase-dos-pontos")).toHaveText("R$ 25,90 pago = 50 pontos");
 
@@ -224,7 +225,7 @@ test("cria e desativa um prêmio", async ({ page }) => {
 });
 
 test("liga um presente com produto grátis", async ({ page }) => {
-  await entrar(page, "gerente");
+  await entrar(page, "gerente.geral", true);
   await page.goto("/clube");
   await abrirAba(page, "Presentes");
   const cartao = page.getByTestId("presente-aniversario");
@@ -250,7 +251,7 @@ test("liga um presente com produto grátis", async ({ page }) => {
 });
 
 test("agenda uma campanha na terça às 15h, edita e cancela com motivo; segunda é recusada", async ({ page }) => {
-  await entrar(page, "gerente");
+  await entrar(page, "gerente.geral", true);
   await page.goto("/clube");
   await abrirAba(page, "Campanhas");
   await expect(page.getByTestId("aviso-das-campanhas")).toHaveText(
@@ -348,6 +349,48 @@ test("agenda uma campanha na terça às 15h, edita e cancela com motivo; segunda
   expect(((await painel(page)).regras as unknown as { campanhasPorSemana: number }).campanhasPorSemana).toBe(3);
 });
 
+// Parte 2 da decisão 0072 (adendo da 0024): só os sócios e o programador mudam o Clube. O administrador e o gerente (não
+// sócio) veem tudo só para ler, sem botão de gravar, e a API responde 403.
+for (const [cargo, login, doisFatores] of [["administrador", "administrador", true], ["gerente", "gerente", false]] as const) {
+  test(`${cargo} vê o Clube só para ler e recebe 403 ao mudar`, async ({ page }) => {
+    await entrar(page, login, doisFatores);
+    await page.goto("/clube");
+    await expect(page.getByRole("heading", { name: "Clube E-MOTION", level: 1 })).toBeVisible();
+    await expect(page.getByTestId("so-ler")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Salvar desconto" })).toHaveCount(0);
+    await expect(page.getByLabel("Começa a valer em (opcional)")).toHaveCount(0);
+    expect((await page.request.get("/api/clube")).status()).toBe(200);
+    for (const [rota, corpo] of [["/api/clube/regras", { descontoPb: 100 }], ["/api/clube/regras/cancelar", { versaoId: 1, motivo: "teste" }], ["/api/clube/premios", {}]] as const)
+      expect((await page.request.post(rota, { data: corpo })).status(), rota).toBe(403);
+  });
+}
+
+test("sócio gerente agenda uma troca do desconto e cancela antes de valer", async ({ page }) => {
+  await entrar(page, "gerente.geral", true);
+  await page.goto("/clube");
+  const antes = (await painel(page)).regras.descontoPb;
+  const daquiADuasHoras = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })
+    .format(new Date(Date.now() + 2 * 60 * 60 * 1000))
+    .replace(" ", "T");
+  await page.getByLabel("Desconto (%)").fill("17");
+  await page.getByLabel("Começa a valer em (opcional)").fill(daquiADuasHoras);
+  await page.getByRole("button", { name: "Salvar desconto" }).click();
+  await expect(page.getByTestId("aviso-rapido")).toContainText("Troca agendada. Até a hora marcada, valem as regras de agora.");
+  await expect(page.getByTestId("troca-agendada")).toContainText(/Troca agendada: a versão \d+ começa a valer em/);
+  // Outra troca com uma agendada esperando: a mensagem do servidor.
+  await page.getByLabel("Desconto (%)").fill("18");
+  await page.getByRole("button", { name: "Salvar desconto" }).click();
+  await expect(avisoNaTela(page)).toContainText("Já há uma troca agendada para");
+  // Cancelar pede o motivo; depois a tela volta às regras de agora.
+  const cancelar = page.getByRole("button", { name: "Cancelar a troca agendada" });
+  await expect(cancelar).toBeDisabled();
+  await page.getByLabel("Motivo do cancelamento").fill("Promoção adiada");
+  await cancelar.click();
+  await expect(page.getByTestId("aviso-rapido")).toContainText("Troca agendada cancelada.");
+  await expect(page.getByTestId("troca-agendada")).toHaveCount(0);
+  expect((await painel(page)).regras.descontoPb).toBe(antes);
+});
+
 for (const cargo of ["atendente", "supervisor"] as const) {
   test(`${cargo} não vê o item e recebe o bloqueio`, async ({ page }) => {
     await entrar(page, loginDoCargo(cargo));
@@ -368,7 +411,7 @@ test.describe("celular", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
   test("todas as abas e a janela da campanha sem rolagem de lado", async ({ page }) => {
-    await entrar(page, "gerente");
+    await entrar(page, "gerente.geral", true);
     await page.goto("/clube");
     await expect(page.getByTestId("aba-desconto")).toBeVisible();
     await semEstouroDeLargura(page);

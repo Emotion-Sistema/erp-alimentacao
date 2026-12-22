@@ -124,16 +124,31 @@ vem logo depois e antes de qualquer coisa ir ao ar. Os pontos (parte 3) são a r
 - **H17 mudou: "Pedido devolvido usando pontos, os pontos não voltam (deixar claro nas regras)".** Na parte 3: os pontos
   USADOS num pedido que depois é devolvido se perdem (não voltam ao saldo), e o regulamento do Clube diz isso com clareza.
   (Os pontos GANHOS com um pedido devolvido continuam saindo por movimento compensatório, H16.)
+  **Complemento (22/12/2026, opção "A"):** se os pontos ganhos num pedido devolvido já foram gastos, o compensatório entra
+  inteiro, **o saldo fica negativo** e os próximos pontos ganhos cobrem a diferença (sem resgate enquanto negativo). Parte 3.
 - **H25 mudou: "Sócios poderão ver quem são as pessoas e um relatório com toda a movimentação delas: compras, uso de
   pontos, itens que estavam no carrinho e não viraram compra. Com uma aba só para isso".** Vira a **parte 7** (tabela
-  acima). Até ela, a gestão continua vendo só o número de membros. Hipóteses novas da parte 7, para o "ok":
-  - **H28. Prazo de guarda do carrinho abandonado:** 90 dias no servidor, depois apagado de vez (o resumo "quantos
-    carrinhos não viraram compra" pode ficar sem os itens). **Recomendação:** 90 dias.
-  - **H29. Exclusão a pedido:** apagar a conta (ou sair do Clube) apaga também os carrinhos guardados e tira a pessoa da
-    lista dos sócios na hora; as compras ficam só como pedidos sem nome (como hoje, 0053). **Recomendação:** sim.
+  acima). Até ela, a gestão continua vendo só o número de membros.
+  **Detalhes do responsável (22/12/2026), decididos:**
+  - **Finalidade:** apenas consulta, para entender o uso do app e pensar melhorias (nada de campanha ou contato a partir
+    daí).
+  - **Campos:** nome, endereço, telefone, compras, pontos e carrinhos sem compra. **Sem CPF inteiro e sem alergias.**
+  - **Carrinhos sem compra:** guardados por **6 meses** (responde a H28, que sugeria 90 dias).
+  - **Quem sai do Clube:** continua no relatório, com a marca "saiu".
+  - **Quem apaga a conta:** sai de tudo do relatório (como a exclusão da 0053).
+  - **H35 (depende do jurídico; a pergunta já está no PDF):** manter no relatório quem SAIU do Clube conflita com a parte
+    1, que apaga o cadastro do Clube na saída (CPF, nascimento, endereço do Clube, alergias). Se o jurídico aceitar, a
+    parte 7 guarda, para quem saiu, só o que o relatório usa (nome, endereço, telefone da conta, compras, pontos e
+    carrinhos) com a marca "saiu", e o aceite diz isso. **Até a resposta, a parte 1 continua apagando na saída.**
+  Hipóteses da parte 7 que seguem abertas (a H28 foi respondida acima: 6 meses):
+  - **H28. Prazo de guarda do carrinho abandonado:** ~~90 dias~~ **respondida: 6 meses** (22/12/2026); depois, apagado
+    de vez.
+  - **H29. Exclusão a pedido:** apagar a conta apaga também os carrinhos guardados e tira a pessoa do relatório na hora
+    (decidido em 22/12); as compras ficam só como pedidos sem nome (como hoje, 0053). Sair do Clube: ver a H35.
   - **H30. Quem vê e o registro:** só `dono`, `gerente_geral` e `programador`, com cada abertura de ficha na auditoria
     (quem, quando, de quem, sem o dado). A lista mostra nome, e-mail e telefone; o CPF sempre mascarado; as alergias
-    nunca aparecem na aba (só como alerta na comanda, RC-21 §5a). **Recomendação:** sim.
+    nunca aparecem na aba (só como alerta na comanda, RC-21 §5a). **Recomendação:** sim. (Os campos e a ausência do CPF
+    inteiro e das alergias foram confirmados em 22/12; segue aberto só o registro de cada abertura de ficha.)
   - **H31. Aceite:** o aceite do Clube passa a dizer que os sócios veem as compras, os pontos e os carrinhos (versão
     nova do texto, revisada pelo jurídico; os membros antigos aceitam de novo ao entrar). **Recomendação:** sim.
 - **Ideia nova sobre a H11 (alergias), para a parte 5 ("algo completo"):** uma pessoa pode pedir para outras. Antes de
@@ -218,6 +233,28 @@ Pendentes:
 - **H26.** Quem sai do Clube pode entrar de novo (com o mesmo CPF). O presente de boas-vindas da parte 4 vai uma vez por
   CPF, o que pede guardar um resumo do CPF depois da saída: fica para decidir na parte 4. **Recomendação:** decidir lá.
 
+## Parte 2 em detalhe (construída na branch `feat/s12-clube-p2`, migração 0091)
+- **Só os sócios mudam o Clube:** `clube.gerenciar` fica entre as ações exclusivas, só para `dono` (sócio investidor),
+  `gerente_geral` (sócio gerente) e `programador`. O administrador e o gerente (não sócio) continuam com `clube.ver`: a tela
+  fica só leitura (sem botões de gravar) e a API responde 403, com a recusa na auditoria. Tabela da 0011 atualizada.
+- **Agendar uma troca:** "Começa a valer em" (opcional) na aba do desconto, no relógio da loja, de 5 minutos a 90 dias à
+  frente (como as campanhas). A versão nasce com `vale_desde` no futuro; até lá valem as regras de agora. **Uma troca
+  agendada por vez:** com uma esperando a hora, salvar outra troca (agora ou agendada) é recusado com "Já há uma troca
+  agendada para ... Cancele a troca agendada antes de salvar outra." O limite de campanhas por semana não é versão e segue
+  livre. Só se agenda troca do desconto, dos pontos ou do horário.
+- **Cancelar a troca agendada** antes de valer, com motivo obrigatório (`clube_regras_versao_cancelada`, só inserção: quem,
+  quando e por quê; o banco recusa cancelar o que já começou). A tela volta às regras de agora. Rota `POST
+  /api/clube/regras/cancelar`. A versão vigente ignora as canceladas.
+- **Horário no gatilho:** o gatilho do pedido online confere agora o dia e a janela da versão no relógio da loja, no mesmo
+  instante que o domínio usa (o começo da transação do "Pagar"). O risco aceito da 0072 sobre o horário acabou.
+- **Pontos desligados** (respostas de 22/12, H13 a H15): o padrão das regras passa a 0 ponto por real, e a linha que ninguém
+  salvou fica com 0. Nenhum pedido usa pontos ainda (parte 3).
+- **Testes:** `clube-socios.teste.ts` (cada cargo, agendar, uma por vez, cancelar, prazos, a hora chegando, o banco
+  recusando cancelar o passado, o padrão dos pontos), `clube-membro.teste.ts` (o horário no gatilho), `matriz.teste.ts`,
+  `matriz-api.teste.ts` (a rota nova; 403 para quem não é sócio), `migracao-0091.teste.ts` (ida, volta letra por letra,
+  recusa com cancelamento, ida) e a tela `clube.spec.ts` (sócio gerente com dois fatores; administrador e gerente só leem e
+  recebem 403; agendar e cancelar pela tela).
+
 ## Revisão do PR 365 (rodada 1, APROVADO COM AJUSTES), corrigido na mesma branch
 1. Endereço contado em letras no servidor e em bytes no banco: um endereço válido com letras de 3 bytes dava erro 500 e o
    PostgreSQL gravava a linha inteira (endereço, nascimento) no registro dele. Agora o servidor confere em bytes (teto de
@@ -262,9 +299,8 @@ Pendentes:
 - Novo segredo `ERP_CHAVE_CLUBE` no cofre, na loja (homologação: gerado no servidor como os outros).
 - `ERP_CEP_PROVEDOR` na loja; sem ele, a busca do CEP fica indisponível e a pessoa digita.
 - O "Pagar" pega mais uma trava (compartilhada) e, com o desconto do Clube, o gatilho a mais.
-- Risco aceito: o gatilho confere o percentual sobre os itens do pedido que participam (categoria ativa e da versão) e o
-  teto, mas não o horário do desconto. Uma loja comprometida poderia dar o desconto fora do horário, nunca acima do
-  percentual dos itens que participam.
+- O gatilho confere o percentual sobre os itens do pedido que participam (categoria ativa e da versão), o teto e, desde a
+  parte 2, o horário do desconto.
 
 ## Pendências
 - Envio real do e-mail do código (0053).

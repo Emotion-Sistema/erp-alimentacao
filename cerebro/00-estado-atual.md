@@ -21,6 +21,10 @@ Atualizado em: 19/12/2026
   H18-H24, H26, H27 ok; H13-H15 os sócios definem (pontos desligados até lá); H17 pontos usados em pedido devolvido não
   voltam; H25 vira a parte 7 (aba de membros só para sócios); ideia nova de alergia "pedido para outra pessoa" na parte 5;
   H28-H34 novas esperam o "ok".
+  **22/12: parte 2 pronta na branch `feat/s12-clube-p2`** (a partir da `feat/s12-clube`; migração **0091**; sem PR): só
+  `dono`, `gerente_geral` e `programador` mudam o Clube (administrador e gerente só leem, 403 na API), agendar uma troca
+  (5 min a 90 dias; uma por vez; cancelar com motivo), horário no gatilho do pedido, pontos começando em 0 (desligados).
+  A 365 entra na main junto com a parte 2.
 - **19/12, tarde (vale sobre os itens abaixo): respostas do responsável.**
   - **Sangria H13:** "aceitar o limite". O agente está revertendo, no PR 352, a regra da corrente para frente.
   - **Programador:** "programador pode fazer tudo". Inclui marcar Pago, operar caixa e cozinha, desligar, zerar o código

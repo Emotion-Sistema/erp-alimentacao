@@ -71,7 +71,7 @@ export const TABELAS_DA_LOJA = {
    * marca do banco de treino (a loja do treino confere ao ligar).
    */
   ler: [
-    "adicional", "alergenico", "categoria", "cliente_convenio_decisao", "clube_regras_versao", "combo_opcao", "combo_parte",
+    "adicional", "alergenico", "categoria", "cliente_convenio_decisao", "clube_regras_versao", "clube_regras_versao_cancelada", "combo_opcao", "combo_parte",
     "cliente_funcionario", "convenio_versao", "embalagem_modelo", "estimativa_config", "estoque_contagem", "estoque_contagem_fim",
     "estoque_contagem_item", "estoque_linha", "estoque_lote", "estoque_margem_online", "ficha", "ficha_config",
     "ficha_item", "ficha_pendencia", "ficha_versao", "fiscal_config", "funcionario_desconto_config",

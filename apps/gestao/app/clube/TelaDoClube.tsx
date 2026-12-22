@@ -7,9 +7,9 @@
  * O servidor confere a permissão e as regras de novo em cada gravação.
  */
 import { useCallback, useEffect, useId, useState } from "react";
-import { Aviso, SeloDeSituacao } from "@erp/interface";
+import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
 import { chamar } from "../chamar";
-import { BotaoExemplos } from "../Campo";
+import { BotaoExemplos, Campo } from "../Campo";
 import { AvisoComDesfazer, type AvisoRapido } from "../cadastros/embalagens/AvisoComDesfazer";
 import { AbaCampanhas } from "./AbaCampanhas";
 import { AbaDesconto } from "./AbaDesconto";
@@ -79,6 +79,9 @@ export function TelaDoClube({ podeGerenciar, usuarioId }: { podeGerenciar: boole
           )}
         </p>
       )}
+      {painel?.agendada && (
+        <TrocaAgendada agendada={painel.agendada} podeGerenciar={podeGerenciar} avisar={avisar} recarregar={() => recarregar()} />
+      )}
       {/* Antes de ler: carregando, ou o erro com "Tentar de novo" (lista padrão, decisão 0042, parte 11b). Depois, um erro de
           uma nova leitura aparece em cima das abas, sem esconder o que já está na tela. */}
       {!painel && <EstadoDaLista carregando={!erro} erro={erro} vazio={null} textoCarregando={TC.pagina.carregando} aoTentarDeNovo={() => void recarregar()}>{null}</EstadoDaLista>}
@@ -130,3 +133,46 @@ export function TelaDoClube({ podeGerenciar, usuarioId }: { podeGerenciar: boole
 }
 
 export type PropsDaAba = { painel: PainelDoClube; podeGerenciar: boolean; avisar: Avisar; recarregar: () => Promise<void>; usuarioId: number };
+
+/** A troca das regras agendada para depois (decisão 0072, parte 2): o aviso e, para quem muda o Clube, o cancelar com motivo. */
+function TrocaAgendada({ agendada, podeGerenciar, avisar, recarregar }: {
+  agendada: NonNullable<PainelDoClube["agendada"]>;
+  podeGerenciar: boolean;
+  avisar: Avisar;
+  recarregar: () => Promise<void>;
+}) {
+  const [motivo, setMotivo] = useState("");
+  const [erro, setErro] = useState("");
+  const [gravando, setGravando] = useState(false);
+  async function cancelar() {
+    setErro("");
+    setGravando(true);
+    const r = await chamar("/api/clube/regras/cancelar", "POST", { versaoId: agendada.versaoId, motivo });
+    setGravando(false);
+    if (!r.ok) return setErro(r.mensagem);
+    setMotivo("");
+    avisar(TC.pagina.agendadaCancelada);
+    await recarregar();
+  }
+  return (
+    <div className="clube__agendada" data-testid="troca-agendada">
+      <Aviso tipo="atencao">{TC.pagina.agendada(agendada.numero, formatarDataHora(agendada.valeDesde))}</Aviso>
+      {podeGerenciar && (
+        <div className="clube__agendada-cancelar">
+          <Campo
+            rotulo={TC.pagina.motivoDoCancelamento}
+            explicacao={TC.pagina.motivoDoCancelamentoAjuda}
+            exemplo={TC.pagina.motivoDoCancelamentoExemplo}
+            value={motivo}
+            maxLength={200}
+            onChange={(e) => setMotivo(e.target.value)}
+          />
+          <Botao variante="secundario" onClick={() => void cancelar()} disabled={gravando || motivo.trim().length < 3}>
+            {TC.pagina.cancelarAgendada}
+          </Botao>
+          <div aria-live="polite">{erro && <Aviso tipo="perigo">{erro}</Aviso>}</div>
+        </div>
+      )}
+    </div>
+  );
+}

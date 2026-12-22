@@ -613,6 +613,27 @@ describe("o banco confere o desconto do Clube (uma loja comprometida)", () => {
     expect(await recusa(forjar(m.contaId, { desconto: 100, versao: await vigente() }))).toMatch(/sem membro ativo/);
   });
 
+  it("parte 2: o banco confere o horário do desconto (dia sem desconto e fora da janela recusados; dentro, aceito)", async () => {
+    const m = await membro();
+    const agora = (await sql<{ dia: number; min: number }>`SELECT extract(isodow FROM now() AT TIME ZONE u.fuso_horario)::int AS dia,
+      (extract(hour FROM now() AT TIME ZONE u.fuso_horario) * 60 + extract(minute FROM now() AT TIME ZONE u.fuso_horario))::int AS min FROM site_unidade u`.execute(db)).rows[0]!;
+    const hoje = (h: { modo: string; inicio: string | null; fim: string | null }) => TODO_DIA.map((x) => (x.dia === agora.dia ? { dia: x.dia, ...h } : x));
+    const fora = agora.min >= 120 ? { inicio: "00:00", fim: "01:00" } : { inicio: "22:00", fim: "23:00" };
+    const dentro = agora.min < 1438 ? { inicio: "00:00", fim: "23:59" } : null;
+    try {
+      await salvarRegrasDoClube(db, socio, { ...REGRAS_DO_CLUBE, horarios: hoje({ modo: "sem_desconto", inicio: null, fim: null }) });
+      expect(await recusa(forjar(m.contaId, { desconto: 100, versao: await vigente() }))).toMatch(/fora do horário do desconto/);
+      await salvarRegrasDoClube(db, socio, { ...REGRAS_DO_CLUBE, horarios: hoje({ modo: "janela", ...fora }) });
+      expect(await recusa(forjar(m.contaId, { desconto: 100, versao: await vigente() }))).toMatch(/fora do horário do desconto/);
+      if (dentro) {
+        await salvarRegrasDoClube(db, socio, { ...REGRAS_DO_CLUBE, horarios: hoje({ modo: "janela", ...dentro }) });
+        expect(await recusa(forjar(m.contaId, { desconto: 100, versao: await vigente() }))).toBe("desfaz");
+      }
+    } finally {
+      await salvarRegrasDoClube(db, socio, REGRAS_DO_CLUBE);
+    }
+  });
+
   it("as versões das regras não mudam nem se apagam; a loja só lê", async () => {
     const v = await vigente();
     await expect(sql`UPDATE clube_regras_versao SET desconto_pb = 5000 WHERE id = ${v}`.execute(db)).rejects.toThrow(/não pode ser/);

@@ -21,6 +21,10 @@
   que cargo o programador entra": um cargo só para ele, o responsável técnico pelo sistema, que não é sócio. Na mesma
   noite ele corrigiu o alcance: **"Programador pode fazer tudo no sistema"** (seções 1 e 2). Migração 0086.
 
+- Atualizada em 22/12/2026 (decisão 0072, parte 2; adendo da 0024, responsável em 16 e 17/12/2026): **mudar o Clube
+  (`clube.gerenciar`) passa a ser só dos sócios (sócio investidor e sócio gerente) e do programador**. O administrador e o
+  gerente (não sócio) continuam vendo o Clube, só para ler.
+
 ## Decisão
 
 ### 1. Matriz (fonte: `packages/dominio/src/permissoes.ts`)
@@ -41,7 +45,8 @@ A permissão vem **só do cargo ativo**. O que não está listado é recusado e 
 | Horários: turnos e margem de troca (E05, decisão 0013) | ✓ | ✓ | | | | | | | | |
 | Ver cadastros: ingredientes, fornecedores (E07, decisão 0015) | ✓ | ✓ | ✓ | ✓ | | | ✓ | | | |
 | Mudar cadastros (E07, decisão 0015) | ✓ | ✓ | | | | | | | | |
-| Ver e mudar as regras do Clube E-MOTION: desconto, pontos, prêmios, presentes, campanhas (decisão 0024) | ✓ | ✓ | | | | | | | | |
+| Ver as regras do Clube E-MOTION (`clube.ver`; decisão 0024) | ✓ | ✓ | | | | | | | | |
+| Mudar as regras do Clube E-MOTION: desconto, pontos, prêmios, presentes, campanhas, agendar e cancelar uma troca (`clube.gerenciar`; adendo da 0024, decisão 0072 parte 2): **só os sócios (investidor e gerente) e o programador**; o administrador só vê | ✓ (sócios; adm. não) | | | | | | | | | |
 | Lançar pedido (inclui ler o cardápio para lançar, `GET /api/cardapio`: nome, categoria, preço da loja, foto e tempo; nunca custo; 25/11/2026) | ✓ | ✓ | | ✓ | ✓ | | | | | |
 | Ver os próprios pedidos / todos | ✓ | ✓ | | – / ✓ | ✓ / – | – / ✓ | | | | |
 | Alterar pedido | ✓ | ✓ | | ✓ | ✓ (avisa os supervisores) | | | | | |

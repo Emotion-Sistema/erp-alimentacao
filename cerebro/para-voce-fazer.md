@@ -10,8 +10,11 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   (parte 3); H25 mudou: os sócios veem a lista e a ficha dos membros numa aba própria (parte 7, não construída agora);
   ideia nova da H11: perguntar se o pedido é para o titular ou para outra pessoa antes do alerta de alergia (parte 5).
 - [ ] 👉 (22/12) Clube, hipóteses novas da decisão 0072 (responder "ok" ou o número que quer mudar):
-  **Parte 7 (aba de membros dos sócios):** (H28) o carrinho que não virou compra fica guardado 90 dias e depois é apagado;
-  (H29) apagar a conta ou sair do Clube apaga também os carrinhos e tira a pessoa da lista na hora; (H30) só sócio
+  **Parte 7 (aba de membros dos sócios):** ✔ 22/12: só consulta; nome, endereço, telefone, compras, pontos e carrinhos
+  sem compra (sem CPF inteiro e sem alergias); carrinhos guardados 6 meses (H28 respondida); quem apaga a conta sai de
+  tudo; quem sai do Clube continua com a marca "saiu" **só se o jurídico aceitar (H35; até lá, sair do Clube apaga o
+  cadastro, como hoje)**; ✔ H17 complemento "A": pontos já gastos de um pedido devolvido deixam o saldo negativo, e os
+  próximos pontos cobrem. Abertas: (H29) apagar a conta também apaga os carrinhos; (H30) só sócio
   investidor, sócio gerente e programador veem, cada ficha aberta fica registrada, o CPF sempre mascarado e as alergias
   nunca aparecem na aba; (H31) o aceite do Clube ganha um texto novo dizendo que os sócios veem compras, pontos e
   carrinhos (vai ao jurídico; quem já é membro aceita de novo).

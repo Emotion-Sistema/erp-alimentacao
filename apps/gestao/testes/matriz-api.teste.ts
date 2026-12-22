@@ -143,6 +143,7 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/clube/presentes", acao: "clube.gerenciar", chamar: (c) => r.gravarPresenteDoClube(req("/api/clube/presentes", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/clube/campanhas", acao: "clube.gerenciar", chamar: (c) => r.gravarCampanhaDoClube(req("/api/clube/campanhas", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/clube/campanhas/cancelar", acao: "clube.gerenciar", chamar: (c) => r.cancelarCampanhaDoClube(req("/api/clube/campanhas/cancelar", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/clube/regras/cancelar", acao: "clube.gerenciar", chamar: (c) => r.cancelarTrocaDoClube(req("/api/clube/regras/cancelar", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/cadastros/adicionais", acao: "cadastros.ver", chamar: (c) => r.verGruposDeAdicionais(req("/api/cadastros/adicionais", "GET", c)) },
   { metodo: "POST", caminho: "/api/cadastros/adicionais", acao: "cadastros.gerenciar", chamar: (c) => r.gravarGrupoDeAdicionais(req("/api/cadastros/adicionais", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/cadastros/tipos-producao", acao: "cadastros.ver", chamar: (c) => r.verTiposDeProducao(req("/api/cadastros/tipos-producao", "GET", c)) },

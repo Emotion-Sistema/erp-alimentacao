@@ -8,6 +8,13 @@ export const TC = {
     faixa:
       "O cliente entra no Clube pela conta da loja online. Cada troca nas regras vale a partir da hora em que é salva: os pedidos já feitos não mudam.",
     /** "Regras em vigor: versão 3, desde 19/12/2026 14:05 · 12 membros" (decisão 0072; só o número de membros). */
+    /** A troca agendada (decisão 0072, parte 2). */
+    agendada: (numero: number, quando: string) => `Troca agendada: a versão ${numero} começa a valer em ${quando}.`,
+    cancelarAgendada: "Cancelar a troca agendada",
+    motivoDoCancelamento: "Motivo do cancelamento",
+    motivoDoCancelamentoAjuda: "Fica registrado com o seu nome e a hora. A troca não chega a valer; as regras de agora continuam.",
+    motivoDoCancelamentoExemplo: "A promoção foi adiada.",
+    agendadaCancelada: "Troca agendada cancelada. Continuam as regras de agora.",
     versao: (numero: number, desde: string, membros: number) =>
       `Regras em vigor: versão ${numero}, desde ${desde} · ${membros === 1 ? "1 membro" : `${membros} membros`}`,
     // O título da página fica no topo (o h1 é só do leitor de tela): o selo diz de quê ("Clube desligado").
@@ -30,6 +37,11 @@ export const TC = {
     ligadoAjuda: "Desmarcado, ninguém recebe desconto nem pontos. Dá para deixar tudo pronto e ligar depois.",
     ligadoExemplo: "Deixe desmarcado até o aplicativo do cliente ficar pronto.",
     percentual: "Desconto (%)",
+    // Agendar a troca (decisão 0072, parte 2).
+    valeAPartirDe: "Começa a valer em (opcional)",
+    valeAPartirDeAjuda: "Vazio: a troca vale assim que você salvar. Com dia e hora (no relógio da loja), vale só a partir daí; de 5 minutos a 90 dias à frente.",
+    valeAPartirDeExemplo: "Sábado às 10:00, para a promoção do fim de semana.",
+    salvoAgendado: "Troca agendada. Até a hora marcada, valem as regras de agora.",
     percentualAjuda: "Quanto o membro ganha de desconto nos itens que participam. De 0 a 50%. Pode ter vírgula.",
     percentualExemplo: "10 (dez por cento); 7,5 (sete e meio por cento).",
     onde: "Onde vale",

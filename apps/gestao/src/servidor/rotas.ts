@@ -92,6 +92,7 @@ import {
   salvarAlergenico,
   salvarAlergenicosDoIngrediente,
   salvarRegrasDoClube,
+  cancelarTrocaAgendada,
   salvarPremio,
   salvarPresente,
   agendarCampanha,
@@ -721,6 +722,8 @@ export const gravarPremioDoClube = seguro(async (req) => json(await salvarPremio
 export const gravarPresenteDoClube = seguro(async (req) => json(await salvarPresente(obterBanco(), await ator(req), await corpoJson(req))));
 export const gravarCampanhaDoClube = seguro(async (req) => json(await agendarCampanha(obterBanco(), await ator(req), await corpoJson(req))));
 export const cancelarCampanhaDoClube = seguro(async (req) => json(await cancelarCampanha(obterBanco(), await ator(req), await corpoJson(req))));
+// A troca das regras agendada para depois (decisão 0072, parte 2): cancelar antes de valer.
+export const cancelarTrocaDoClube = seguro(async (req) => json(await cancelarTrocaAgendada(obterBanco(), await ator(req), await corpoJson(req))));
 
 // Foto do produto (decisão 0022). Confere a permissão ANTES de ler o arquivo.
 const LIMITE_DA_FOTO = Math.ceil(FOTO_BYTES_MAXIMO / 3) * 4 + 16 * 1024;

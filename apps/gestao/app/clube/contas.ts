@@ -30,6 +30,8 @@ export type PainelDoClube = {
   unidades: { id: number; nome: string }[];
   /** A versão das regras que vale agora (decisão 0072). */
   versao?: { numero: number; valeDesde: string } | null;
+  /** A troca agendada que ainda não vale (decisão 0072, parte 2). */
+  agendada?: { versaoId: number; numero: number; valeDesde: string } | null;
   /** Quantos membros o Clube tem (só o número). */
   membros?: number;
 };
