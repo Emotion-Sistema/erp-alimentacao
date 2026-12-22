@@ -37,6 +37,9 @@ dominio="$(sed -n 's/^ERP_DOMINIO=//p' "$SEGREDOS_DA_HOMOLOGACAO")"
 compose() { ERP_VERSAO="$versao" ERP_REDE_DO_TREINO="$REDE" docker compose -p erp-treino --env-file "$SEGREDOS" -f "$CODIGO/infra/homologacao/treino/compose.yml" "$@"; }
 compose_da_homologacao() { ERP_VERSAO="$versao" docker compose -p erp --env-file "$SEGREDOS_DA_HOMOLOGACAO" -f "$CODIGO/infra/homologacao/compose.yml" "$@"; }
 valor() { sed -n "s/^$1=//p" "$SEGREDOS"; }
+# O par de chaves do Web Push (o mesmo gerador da homologação: só o openssl, formato conferido byte a byte).
+# shellcheck source=infra/homologacao/chaves-web-push.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../chaves-web-push.sh"
 
 # Senhas próprias do treino e a porta: geradas aqui uma vez, só root lê. Nenhuma é a da homologação.
 senhas() {
@@ -61,6 +64,20 @@ senhas() {
   # O segredo só do simulador do Pix da loja do treino (E27, decisão 0057). Também num treino.env antigo.
   if [ -z "$(valor ERP_TREINO_PIX_SIMULADOR_SEGREDO)" ]; then
     echo "ERP_TREINO_PIX_SIMULADOR_SEGREDO=$(openssl rand -hex 32)" >> "$SEGREDOS"
+  fi
+  # Avisos no celular da loja do treino (E28 parte 3, decisão 0071; H8 revista pelo responsável em 19/12/2026: "Treino
+  # deve simular tudo"): um par do Web Push SÓ do treino (nunca o da homologação; o banco e as inscrições são outros). A
+  # privada vai só para o worker do treino; a pública, para a loja do treino (o botão "Avisar no celular" aparece). Também
+  # num treino.env antigo. Não vai no kit de recuperação: o treino é descartável (o "zerar" recria tudo).
+  if [ -z "$(valor ERP_TREINO_WEB_PUSH_CHAVE_PRIVADA)" ]; then
+    local par
+    if par="$(chaves_web_push)"; then
+      # Uma pública sozinha (sem a privada) não serve: sai antes de gravar o par novo.
+      sed -i '/^ERP_TREINO_WEB_PUSH_CHAVE_PUBLICA=/d' "$SEGREDOS"
+      sed 's/^ERP_WEB_PUSH_/ERP_TREINO_WEB_PUSH_/' <<<"$par" >> "$SEGREDOS"
+    else
+      echo "não consegui gerar as chaves do Web Push do treino agora (avisos no celular desligados no treino); tento de novo no próximo ligar ou atualizar" >&2
+    fi
   fi
   # A chave própria do Clube do treino (decisão 0072). Também num treino.env antigo.
   if [ -z "$(valor ERP_TREINO_CHAVE_CLUBE)" ]; then

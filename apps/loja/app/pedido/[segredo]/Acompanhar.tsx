@@ -9,12 +9,16 @@
  * resolve, a cada 5 s enquanto o pedido anda, a cada 60 s com dinheiro a devolver; para quando o pedido termina (entregue,
  * ou saiu para entrega, até a E29). Aba escondida não pergunta (volta na hora quando reaparece); "muitos toques" espera 1
  * minuto.
+ *
+ * Avisos no celular (E28 parte 3, decisão 0071): o cartão "Avisar no celular" liga, só com o toque do cliente, um aviso a
+ * cada etapa neste aparelho (Web Push), para acompanhar sem a página aberta.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PedidoOnlinePublico } from "@erp/dominio/loja-pagamento";
 import { LINK_NAO_ENCONTRADO, NOME_DA_ETAPA, proximaLeituraEmMs, NOME_DA_SITUACAO_DO_ITEM, TEXTO_DA_ETAPA, type EtapaDoPedido } from "@erp/dominio/loja-acompanhar";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import { esquecerPedido, guardarPedido, pedidoGuardado, podeGravar, vigiarAparelho } from "../../meu-pedido/guardados";
+import { AvisarNoCelular } from "./AvisarNoCelular";
 
 const CARRINHO = "emotion-loja-carrinho-v1";
 const ESPERA_DO_LIMITE_MS = 60_000;
@@ -199,6 +203,9 @@ export function Acompanhar({ segredo }: { segredo: string }) {
       </section>
 
       {a && <Etapas a={a} receber={pedido.receber} />}
+
+      {/* Avisos no celular (E28 parte 3, decisão 0071): só com o toque do cliente. */}
+      <AvisarNoCelular segredo={segredo} pedido={pedido} />
 
       {confirmado && <LinkDoPedido segredo={segredo} copiar={copiar} entrega={pedido.receber === "entrega"} daConta={pedido.logado} />}
 

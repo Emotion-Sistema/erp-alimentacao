@@ -4,6 +4,17 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 
 ## Agora (para começar)
 
+- [x] (19/12) Hipóteses H1 a H10 da decisão 0071 (avisos no celular): respondidas em 19/12, "de resto tudo ok", com a H8
+  mudada ("Treino deve simular tudo": o treino passa a ter os avisos no celular, com chaves só dele).
+- [x] (22/12) H11 da decisão 0071 (a chave recusada pelo serviço de push): "ok" ao texto final, com o programador entre
+  quem recebe o alerta.
+- [ ] 👉 (19/12) Depois de juntar a E28 parte 3, testar na homologação com o celular Android: (1) fazer um pedido, na
+  página do pedido tocar "Avisar no celular" e permitir; (2) pagar com "Simular pagamento (teste)" e fechar a página:
+  chega "Pedido de (seu nome): pagamento confirmado"; (3) na gestão, tocar no tablet da cozinha Em preparo, depois Pronto
+  e, no atendimento, Peguei: chegam os avisos; (4) tocar no aviso: abre o pedido; (5) no iPhone, só com o aplicativo na
+  Tela de Início (Compartilhar, Adicionar à Tela de Início) e aberto pelo ícone; (6) o mesmo no treino (loja-treino),
+  que agora também tem os avisos.
+
 - [x] ✔ 22/12/2026: Clube (0072) respondido: H1 a H12, H16, H18 a H24, H26 e H27 "ok"; H3 (5% e teto de R$ 10,00) fica
   como sugestão, os sócios mudam; H13 a H15 "Sócios decidem, deixe para ser manual" (sem valor padrão; pontos desligados
   até os sócios definirem; parte 3); H17 mudou: pontos usados num pedido devolvido não voltam, e o regulamento diz isso
@@ -116,6 +127,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 - [x] ✔ 16/12/2026: Totens (decisão 0066): H1 a H10 aprovadas pelo responsável.
 - [x] ✔ 18/12/2026: Totens ligados à conta do app (ideia nº 21): H11 a H16 aprovadas.
 - [ ] 👉 (sem resposta por agora, 18/12/2026) Sorveteria no totem (ideia nº 22): perguntar à franqueadora se a E-MOTION pode vender o sorvete pelo próprio totem/sistema, qual é o modelo exato da balança do self-service e se ela imprime etiqueta com código de barras.
+- [ ] 👉 Totens: dar o "ok" (ou ajustar) às hipóteses H24 a H34 do padrão alto (decisão 0066, último adendo).
 - [ ] 👉 Totens: mandar `cerebro/frentes/totens-pesquisa/perguntas-para-adquirentes.md` ao comercial de 2 ou 3 adquirentes (sugestão: Mercado Pago e Cielo) e trazer as respostas por escrito, com os links da documentação.
 - [ ] 👉 Totens (relatório de alto padrão, 22/12/2026): ler `cerebro/frentes/totens-pesquisa/reports/Totem de alto padrão no Brasil.md` e decidir: adquirente (Mercado Pago Point ou Cielo Conecta têm documentação pública de totem), vale-refeição, piloto só com Pix fora do almoço ou esperar o cartão, nível de acessibilidade, nota impressa ou por QR, "pagar no caixa" pelo totem, quantos totens e quem cadastra alérgenos.
 - [ ] 👉 Totens: perguntar ao dono qual maquininha a loja usa (operadora e modelo) e se aceita uma que se ligue ao sistema (mesmas perguntas 13 a 15 de `docs/testes/roteiro-de-testes-e11-a-e16.md`). Sem isso, o totem começa só com Pix.

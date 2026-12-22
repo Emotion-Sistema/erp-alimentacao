@@ -5,6 +5,7 @@
  * pelo ETag, que também passa por essa conferência).
  */
 import { REGRA_DO_CODIGO_DA_EQUIPE, lerFotoDaEquipe } from "../../_partes/conteudo-do-site";
+import { registrarFalhaDaFoto } from "../../_partes/registro";
 
 const SEM_FOTO = () => new Response("Foto não encontrada.", { status: 404, headers: { "Cache-Control": "no-store" } });
 const FORA = () => new Response("Foto indisponível agora.", { status: 503, headers: { "Retry-After": "60", "Cache-Control": "no-store" } });
@@ -15,7 +16,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ codigo: 
   let conteudo: Buffer | null;
   try {
     conteudo = await lerFotoDaEquipe(codigo);
-  } catch {
+  } catch (e) {
+    registrarFalhaDaFoto("equipe-foto", e);
     return FORA();
   }
   if (!conteudo) return SEM_FOTO();

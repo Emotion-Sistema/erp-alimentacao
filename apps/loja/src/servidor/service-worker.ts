@@ -15,7 +15,21 @@
  *   a loja mostra o aviso e não deixa pagar até o cardápio voltar da rede.
  * - **Outras páginas sem internet:** "Meu pedido", "Sua conta", o link do pedido... não são guardados (têm dado pessoal); sem
  *   rede, aparece a página "Sem internet", com o caminho para o cardápio guardado.
+ *
+ * E28 parte 3 (decisão 0071), avisos no celular (Web Push):
+ * - **Chegou um aviso** (`push`): mostra o título e o texto que vieram cifrados para este aparelho (só o primeiro nome e a
+ *   etapa). A etiqueta é da inscrição e da etapa: o mesmo aviso repetido substitui o anterior sem tocar de novo; uma etapa
+ *   nova toca e tira da bandeja a etapa anterior do mesmo pedido.
+ * - **Aviso de pedido da CONTA depois do "Sair"** (revisão do PR 363, item 5): antes de mostrar, confere se este aparelho
+ *   ainda tem a ligação da conta para aquela inscrição, na geração de agora (a página apaga a ligação e grava a geração
+ *   nova no cache dos avisos a cada saída da conta). Se não tem, NÃO mostra o nome nem a etapa: mostra só "Você tem uma
+ *   atualização de pedido" (o Chrome exige mostrar algo a cada aviso que chega; sem isso, ele mesmo mostra um aviso
+ *   genérico dele e pode cortar os avisos do site). O aviso de pedido de convidado não muda (o link dele fica no aparelho).
+ * - **Tocou no aviso** (`notificationclick`): abre o link do pedido, que só ESTE aparelho sabe (a página guardou a ligação
+ *   "inscrição -> link" no cache dos avisos, quando o cliente ligou os avisos). Sem a ligação (apagada ao sair da conta):
+ *   "Meu pedido". Se a página já está aberta, só a traz para a frente. Só abre caminho da própria loja (`/pedido/<segredo>`).
  */
+import { ABRIR_SEM_LIGACAO, AVISO_SEM_LIGACAO, CACHE_DOS_AVISOS, CAMINHO_DA_GERACAO, caminhoDoAviso, ETIQUETA_SEM_LIGACAO, TITULO_DO_AVISO } from "@erp/dominio/loja-avisos";
 
 /** Caminhos que o service worker guarda (o teste confere que nada mais entra no cache). */
 export const PAGINAS_GUARDADAS = ["/cardapio", "/sem-internet"] as const;
@@ -133,6 +147,97 @@ self.addEventListener("fetch", (e) => {
   else if (url.pathname.startsWith("/_next/static/")) e.respondWith(primeiroOGuardado(req));
   // As imagens da marca (o logo da casca): da rede, com o guardado sem rede.
   else if (url.pathname.startsWith("/marca/")) e.respondWith(primeiroARede(e, url.pathname, false));
+});
+
+// ---------------------------------------------------------------- avisos no celular (decisão 0071)
+
+const AVISOS = ${JSON.stringify(CACHE_DOS_AVISOS)};
+const CAMINHO_DO_AVISO = ${JSON.stringify(caminhoDoAviso(""))};
+const SEM_LIGACAO = ${JSON.stringify(ABRIR_SEM_LIGACAO)};
+const GERACAO = ${JSON.stringify(CAMINHO_DA_GERACAO)};
+const TITULO = ${JSON.stringify(TITULO_DO_AVISO)};
+const GENERICO = ${JSON.stringify(AVISO_SEM_LIGACAO)};
+const ETIQUETA_GENERICA = ${JSON.stringify(ETIQUETA_SEM_LIGACAO)};
+const REF = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const texto = (v, max) => (typeof v === "string" ? v.slice(0, max) : "");
+
+/** A ligação "inscrição -> link" guardada pela página neste aparelho (nula: não há, ou fora do formato). */
+async function ligacaoGuardada(ref) {
+  if (typeof ref !== "string" || !REF.test(ref)) return null;
+  const r = await (await caches.open(AVISOS)).match(CAMINHO_DO_AVISO + ref);
+  if (!r) return null;
+  const j = await r.json().catch(() => null);
+  return j && typeof j.url === "string" && /^\\/pedido\\/[A-Za-z0-9_-]{43}$/.test(j.url) ? j : null;
+}
+
+/**
+ * Aviso de pedido da conta: só com a ligação DA CONTA para esta inscrição, gravada na geração de agora (sem a marca da
+ * geração, que a página grava a cada saída da conta, vale a ligação). Na dúvida (erro ao ler), não.
+ */
+async function contaAindaNoAparelho(ref) {
+  const l = await ligacaoGuardada(ref);
+  if (!l || l.daConta !== true) return false;
+  const marca = await (await caches.open(AVISOS)).match(GERACAO);
+  if (!marca) return true;
+  const g = await marca.json().catch(() => null);
+  return !!g && typeof g.g === "string" && g.g === l.g;
+}
+
+self.addEventListener("push", (e) => {
+  let d = null;
+  try {
+    d = e.data ? e.data.json() : null;
+  } catch (erro) {
+    d = null;
+  }
+  const ref = d && REF.test(d.ref) ? d.ref : null;
+  const corpo = texto(d && d.texto, 120) || "Tem novidade no seu pedido.";
+  const etiqueta = ref ? texto(d.etiqueta, 80) || ref : "pedido";
+  e.waitUntil((async () => {
+    // Pedido da conta que saiu deste aparelho (aviso atrasado no servidor de push): nada do nome nem da etapa.
+    if (d && d.conta && !(await contaAindaNoAparelho(ref).catch(() => false))) {
+      await self.registration.showNotification(TITULO, {
+        body: GENERICO,
+        tag: ETIQUETA_GENERICA,
+        icon: "/marca/icone-192.png",
+        badge: "/marca/icone-192.png",
+        lang: "pt-BR",
+        data: { ref: null, conta: false },
+      });
+      return;
+    }
+    // A etapa anterior do mesmo pedido sai da bandeja (fica só a de agora).
+    if (ref) {
+      const antigos = await self.registration.getNotifications();
+      for (const n of antigos) if (n.data && n.data.ref === ref && n.tag !== etiqueta) n.close();
+    }
+    await self.registration.showNotification(texto(d && d.titulo, 40) || TITULO, {
+      body: corpo,
+      tag: etiqueta,
+      icon: "/marca/icone-192.png",
+      badge: "/marca/icone-192.png",
+      lang: "pt-BR",
+      data: { ref, conta: !!(d && d.conta) },
+    });
+  })());
+});
+
+/** O link do pedido desta inscrição, guardado pela página neste aparelho (nulo: não há). Só caminho da própria loja. */
+async function linkDoAviso(ref) {
+  const l = await ligacaoGuardada(ref);
+  return l ? l.url : null;
+}
+
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  e.waitUntil((async () => {
+    const destino = (await linkDoAviso(e.notification.data && e.notification.data.ref).catch(() => null)) || SEM_LIGACAO;
+    const abertas = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const c of abertas) {
+      if (new URL(c.url).pathname === destino && "focus" in c) return c.focus();
+    }
+    return self.clients.openWindow(destino);
+  })());
 });
 `;
 }

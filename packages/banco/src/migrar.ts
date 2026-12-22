@@ -118,12 +118,23 @@ async function criarBancoSeFaltar(url: string): Promise<void> {
 export async function recriarBancoDeTeste(url: string): Promise<void> {
   if (!/_teste(\?|$)/.test(url)) throw new Error("Por segurança, o banco de teste precisa terminar em _teste.");
   await criarBancoSeFaltar(url);
-  const c = new pg.Client({ connectionString: url });
-  await c.connect();
-  try {
-    await c.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
-  } finally {
-    await c.end();
+  // Apagar o esquema trava cada objeto dele numa transação só (perto de 2 mil travas). A tabela de travas do PostgreSQL é
+  // UMA para o servidor inteiro (max_locks_per_transaction x max_connections; 6.400 no padrão): na máquina com várias
+  // obras ao mesmo tempo, cada uma recriando o seu banco de teste, as travas de todas somadas passam disso e o PostgreSQL
+  // recusa com "out of shared memory" (53200; visto em 19/12/2026 com três sessões juntas). Não é erro do banco de teste:
+  // espera as outras soltarem e tenta de novo (até 6 vezes, com espera crescente). Outro erro sobe na hora.
+  for (let tentativa = 1; ; tentativa++) {
+    const c = new pg.Client({ connectionString: url });
+    await c.connect();
+    try {
+      await c.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+      break;
+    } catch (e) {
+      if ((e as { code?: string }).code !== "53200" || tentativa >= 6) throw e;
+      await new Promise((ok) => setTimeout(ok, 1000 * tentativa));
+    } finally {
+      await c.end();
+    }
   }
   await migrar(url, () => undefined);
 }

@@ -22,6 +22,11 @@ import { bancoDaLoja } from "./banco";
 import {
   cardapioOnline,
   chaveDoLimite,
+  chavePublicaDoWebPush,
+  contaDaSessao,
+  avisosLigadosNoAparelho,
+  inscreverParaAvisos,
+  pararAvisos,
   FORMATO_DO_SEGREDO,
   lerCenario,
   LINK_NAO_ENCONTRADO,
@@ -40,7 +45,7 @@ import {
   type ProvedorPix,
   type RevisaoDoPedidoOnline,
 } from "@erp/dominio";
-import { contaDoAparelho } from "./conta";
+import { contaDoAparelho, lerCookieDoCliente } from "./conta";
 import { conferirOrigem, corpoJson, ipDe, json, respostaDeErro } from "./http";
 
 /** Carrinho com 30 linhas, cada uma com escolhas e observação, cabe com folga. */
@@ -109,6 +114,13 @@ export const LIMITES = {
   // disponibilidade de cada item). Por código: 10 por minuto; por IP: 30.
   pedirDeNovo: { ip: 30, carrinho: 0, link: 10, todos: 6_000 },
   simular: { ip: 10, carrinho: 0, todos: 600 },
+  // Avisos no celular (E28 parte 3, decisão 0071): ligar e parar são toques raros. Por código: 10 por minuto (uns 3
+  // aparelhos, cada um tentando de novo); por IP: 20. A chave pública é lida uma vez por página.
+  avisos: { ip: 20, carrinho: 0, link: 10, todos: 3_000 },
+  chaveDosAvisos: { ip: 120, carrinho: 0, todos: 60_000 },
+  // "Os avisos estão ligados aqui?" (revisão do PR 363, rodada 2, item 7): uma vez a cada página aberta com os avisos
+  // ligados. Separado do ligar e parar (abrir a página várias vezes não tira o "Avisar no celular").
+  conferirAvisos: { ip: 60, carrinho: 0, link: 30, todos: 30_000 },
 } satisfies Record<string, Limites>;
 
 async function limitar(db: Banco, rota: keyof typeof LIMITES, req: Request, chave: unknown, link: string | null = null) {
@@ -246,6 +258,72 @@ export async function simularPagamento(req: Request, segredo: string): Promise<R
     const corpo = await corpoJson(req, 1024).catch(() => null);
     const codigo = corpo && typeof corpo === "object" && "codigo" in corpo ? (corpo as { codigo: unknown }).codigo : null;
     return json(await simularPagamentoOnline(db, segredo, obterPix(db), codigo, undefined, await contaDoAparelho(db, req)));
+  } catch (e) {
+    return respostaDeErro(e, ERRO_INTERNO);
+  }
+}
+
+// ---------------------------------------------------------------- avisos no celular (E28 parte 3, decisão 0071)
+
+/** O corpo da inscrição do navegador (endereço de até 1 KB e duas chaves) cabe com folga. */
+const CORPO_DOS_AVISOS = 4 * 1024;
+/** A chave pública do Web Push (a única que a loja recebe; a privada fica só no worker). Os testes trocam. */
+let obterChavePublica: () => string | null = () => chavePublicaDoWebPush();
+export function usarChavePublica(fn: () => string | null) {
+  obterChavePublica = fn;
+}
+
+/** GET /api/loja/avisos: a chave pública do Web Push (nula: avisos desligados neste servidor; o botão não aparece). */
+export async function verChaveDosAvisos(req: Request): Promise<Response> {
+  try {
+    await limitar(obterBanco(), "chaveDosAvisos", req, null);
+    return json({ chave: obterChavePublica() });
+  } catch (e) {
+    return respostaDeErro(e, ERRO_INTERNO);
+  }
+}
+
+/**
+ * POST /api/loja/pedido/<segredo>/avisos: liga os avisos deste aparelho (o corpo é a inscrição do navegador). Só depois do
+ * toque do cliente (a página nunca pede sozinha). Link errado ou vencido: a mesma resposta 404 do link.
+ */
+export async function inscreverAvisos(req: Request, segredo: string): Promise<Response> {
+  try {
+    conferirOrigem(req, { exigir: true });
+    const db = obterBanco();
+    await limitar(db, "avisos", req, null, segredo);
+    if (!obterChavePublica()) return json({ erro: "conflito", mensagem: "Os avisos no celular não estão disponíveis agora." }, 409);
+    const corpo = await corpoJson(req, CORPO_DOS_AVISOS);
+    // A conta logada deste aparelho (pelo cookie): no pedido da conta, só a dona liga os avisos, e eles saem com a sessão.
+    const sessao = await contaDaSessao(db, lerCookieDoCliente(req));
+    return json(await inscreverParaAvisos(db, segredo, corpo, { contaId: sessao?.contaId ?? null, sessaoId: sessao?.sessaoId ?? null }));
+  } catch (e) {
+    return respostaDeErro(e, ERRO_INTERNO);
+  }
+}
+
+/**
+ * POST /api/loja/pedido/<segredo>/avisos/conferir: os avisos deste aparelho (o corpo traz o endereço da inscrição de agora
+ * do navegador) estão ligados para este pedido? Só `{ ligados: true|false }`.
+ */
+export async function conferirAvisosDoAparelho(req: Request, segredo: string): Promise<Response> {
+  try {
+    conferirOrigem(req, { exigir: true });
+    const db = obterBanco();
+    await limitar(db, "conferirAvisos", req, null, segredo);
+    return json(await avisosLigadosNoAparelho(db, segredo, await corpoJson(req, CORPO_DOS_AVISOS)));
+  } catch (e) {
+    return respostaDeErro(e, ERRO_INTERNO);
+  }
+}
+
+/** POST /api/loja/pedido/<segredo>/avisos/parar: desliga os avisos deste aparelho (o corpo traz o endereço da inscrição). */
+export async function pararAvisosDoAparelho(req: Request, segredo: string): Promise<Response> {
+  try {
+    conferirOrigem(req, { exigir: true });
+    const db = obterBanco();
+    await limitar(db, "avisos", req, null, segredo);
+    return json(await pararAvisos(db, segredo, await corpoJson(req, CORPO_DOS_AVISOS)));
   } catch (e) {
     return respostaDeErro(e, ERRO_INTERNO);
   }

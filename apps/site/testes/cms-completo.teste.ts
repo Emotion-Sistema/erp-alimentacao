@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import { cancelarDataEspecial, criarPreviaDoSite, escolherAlmocoDoDia, publicarVersaoDoSite, salvarDataDaUnidade, salvarRascunhoDoSite, verPaginaDoSite, type Ator, type ConteudoDe, type Modelo } from "@erp/dominio";
 import { atorDoCargo } from "../../../packages/dominio/testes/apoio";
-import { prepararSite } from "./apoio-site";
+import { prepararSite, fecharConexoesDoSite } from "./apoio-site";
 
 vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), connection: async () => undefined }));
 vi.mock("next/navigation", () => ({
@@ -29,17 +29,9 @@ let hoje: string;
 type Elemento = Parameters<typeof renderToStaticMarkup>[0];
 const html = async (p: Promise<Elemento> | Elemento) => renderToStaticMarkup(await p);
 
-/**
- * Fecha as conexões do site carregado antes: o papel erp_site tem limite de 10 conexões (papeis.ts) e cada carga nova
- * dos módulos abriria outras sem fechar as velhas.
- */
-async function fecharConexoes() {
-  const p = (globalThis as { __vitrine?: { pools: Record<"dados" | "fotos" | "previa", { end: () => Promise<void> }> | null } }).__vitrine?.pools;
-  if (p) await Promise.all([p.dados.end(), p.fotos.end(), p.previa.end()].map((x) => x.catch(() => undefined)));
-}
 
 async function carregar() {
-  await fecharConexoes();
+  await fecharConexoesDoSite();
   vi.resetModules();
   delete (globalThis as { __vitrine?: unknown }).__vitrine;
   delete (globalThis as { __conteudoDoSite?: unknown }).__conteudoDoSite;
@@ -105,7 +97,7 @@ beforeAll(async () => {
   hoje = (await sql<{ d: string }>`SELECT to_char((now() AT TIME ZONE u.fuso_horario)::date, 'YYYY-MM-DD') AS d FROM site_unidade u`.execute(db)).rows[0]!.d;
 });
 afterAll(async () => {
-  await fecharConexoes();
+  await fecharConexoesDoSite();
   await db.destroy();
 });
 

@@ -6,7 +6,7 @@
  *   (pg_stat_archiver). A rota /api/saude mostra só "ok/parado/atrasada", sem números (é pública).
  * - Fatos do servidor: o vigia (infra/backup/vigia.sh, timer do systemd a cada 5 min) junta o que só o servidor sabe
  *   (backup no destino, WAL esperando para sair, disco, contêiner do worker) e chama `vigiarOperacao`.
- * - Alertas: para os sócios e o administrador, pela central de alertas da gestão (o que o sistema já tem). Cada
+ * - Alertas: para os sócios, o gerente geral, o administrador e o programador (CARGOS_DA_OPERACAO), pela central de alertas da gestão (o que o sistema já tem). Cada
  *   problema alerta uma vez e repete a cada 6 h enquanto durar; quando volta ao normal, um aviso informativo.
  *
  * Limites são hipóteses da decisão 0049 (H6), em LIMITES_DA_OPERACAO.
@@ -41,8 +41,9 @@ export const LIMITES_DA_OPERACAO = {
 export type LimitesDaOperacao = { [K in keyof typeof LIMITES_DA_OPERACAO]: number };
 
 /**
- * Quem recebe os alertas da operação: os sócios e o administrador (decisão 0049, H7) e o programador, o responsável técnico
- * pelo sistema (HIPÓTESE de 18/12/2026, decisão 0011: worker parado, backup e disco são o trabalho dele).
+ * Quem recebe os alertas da operação: os sócios (dono), o gerente geral e o administrador (decisão 0049, H7) e o
+ * programador, o responsável técnico pelo sistema (HIPÓTESE de 18/12/2026, decisão 0011: worker parado, backup e disco
+ * são o trabalho dele).
  */
 export const CARGOS_DA_OPERACAO: readonly Cargo[] = ["dono", "gerente_geral", "administrador", "programador"];
 
@@ -332,6 +333,37 @@ export async function alertarOperacao(
     }
   });
   return r;
+}
+
+/**
+ * Um alerta da operação que nasce fora do vigia (ex.: o worker dos avisos no celular, quando o servidor de push recusa a
+ * chave deste servidor sem a prova de que ela funciona; decisão 0071). As mesmas pessoas (sócios, gerente geral, administrador e programador, uma
+ * vez cada) e sem repetir antes de `repetirHoras`. Não tem "voltou ao normal" (o vigia não sabe dele). Devolve quantas
+ * pessoas foram alertadas agora.
+ */
+export async function alertarOperacaoAvulsa(
+  db: Banco,
+  a: { tipo: `operacao.${string}`; texto: string; prioridade: Prioridade; dados?: Record<string, unknown> },
+  limites: LimitesDaOperacao = LIMITES_DA_OPERACAO,
+): Promise<number> {
+  let alertadas = 0;
+  const emTransacao = (fn: (trx: Banco) => Promise<void>) => (db.isTransaction ? fn(db) : db.transaction().execute(fn));
+  await emTransacao(async (trx) => {
+    await sql`SELECT pg_advisory_xact_lock(4922000049)`.execute(trx);
+    const pessoas = (
+      await sql<{ usuario: number; unidade: number }>`
+        SELECT up.usuario_id AS usuario, min(up.unidade_id) AS unidade FROM usuario_perfil up
+        WHERE up.removido_em IS NULL AND up.perfil_codigo = ANY(${sql.val([...CARGOS_DA_OPERACAO])}::text[])
+          AND NOT EXISTS (SELECT 1 FROM aviso x WHERE x.para_usuario_id = up.usuario_id AND x.tipo = ${a.tipo}
+                            AND x.criado_em > clock_timestamp() - make_interval(hours => ${limites.repetirHoras}))
+        GROUP BY up.usuario_id ORDER BY up.usuario_id`.execute(trx)
+    ).rows;
+    for (const { usuario, unidade } of pessoas) {
+      await criarAlerta(trx, { unidadeId: unidade, paraUsuarioId: usuario, paraCargos: CARGOS_DA_OPERACAO, tipo: a.tipo, texto: a.texto, prioridade: a.prioridade, dados: a.dados ?? {} });
+      alertadas++;
+    }
+  });
+  return alertadas;
 }
 
 /**
