@@ -878,9 +878,14 @@ export async function pessoasDoConvenioNoDelivery(
     .filter(({ r }) => situacaoDoConvenio(r, agora.data) === "vigente" && r.canais.includes("delivery") && r.identificacao === tipo);
   // Pelas funções estreitas do banco (revisão da 0059): a loja recebe o sal e os parâmetros, calcula o resumo lento e
   // pergunta se alguém ativo tem aquele resumo. Os resumos e os nomes da lista não saem do banco.
+  // Um cálculo que falhou (parâmetro gravado inválido, banco fora) faz a resposta sair com erro na hora (Promise.all);
+  // a marca `parar` faz os outros trabalhadores não pegarem mais convênio nem começarem mais resumo depois disso (revisão
+  // do PR 374): sem ela, seguiam gastando CPU e banco para uma resposta que já tinha saído.
+  let parar = false;
   const umConvenio = async (convenioId: number): Promise<number | null> => {
     const partes = (await sql<{ sal: string; parametros: string }>`SELECT sal, parametros FROM loja_convenio_para_conferir(${convenioId}, ${tipo})`.execute(db)).rows;
     for (const { sal, parametros } of partes) {
+      if (parar) return null;
       const h = await resumo(sal, `${tipo}:${valor}`, parametros);
       const p = (await sql<{ id: number | null }>`SELECT loja_convenio_pessoa_do_resumo(${convenioId}, ${tipo}, ${parametros}, ${h}) AS id`.execute(db)).rows[0]?.id ?? null;
       if (p !== null) return p;
@@ -888,18 +893,28 @@ export async function pessoasDoConvenioNoDelivery(
     return null;
   };
   // Um resumo lento (scrypt, ~0,1 s) por convênio: um depois do outro, 50 convênios eram 5 s por pedido. Em paralelo,
-  // RESUMOS_EM_PARALELO de cada vez (o scrypt roda nas linhas do libuv, 4 por padrão: sobra linha para o resto do processo).
+  // RESUMOS_EM_PARALELO de cada vez, POR pedido. O scrypt roda nas linhas do libuv (4 por padrão, para o processo
+  // inteiro): com um pedido só, sobra uma linha para o resto; com 2 ou mais pedidos ao mesmo tempo, as 4 ficam ocupadas e
+  // o resto do que usa as linhas (arquivos, nomes de endereço) espera a vez, como já esperava com o cálculo em série.
   const ids = candidatos.map(({ v }) => v.convenio_id);
   const pessoas: (number | null)[] = new Array(ids.length).fill(null);
   let proximo = 0;
   const trabalhar = async () => {
-    for (let i = proximo++; i < ids.length; i = proximo++) pessoas[i] = await umConvenio(ids[i]!);
+    try {
+      for (let i = proximo++; i < ids.length && !parar; i = proximo++) pessoas[i] = await umConvenio(ids[i]!);
+    } catch (e) {
+      parar = true;
+      throw e;
+    }
   };
   await Promise.all(Array.from({ length: Math.min(RESUMOS_EM_PARALELO, ids.length) }, trabalhar));
   return ids.flatMap((convenioId, i) => (pessoas[i] === null ? [] : [{ convenioId, pessoaId: pessoas[i]! }]));
 }
 
-/** Quantos resumos lentos de convênio a busca do delivery calcula ao mesmo tempo (as linhas do libuv são 4). */
+/**
+ * Quantos resumos lentos de convênio UM pedido do delivery calcula ao mesmo tempo. As linhas do libuv são 4 para o
+ * processo inteiro: dois pedidos juntos já as ocupam todas (cada um espera a sua vez na fila delas).
+ */
 const RESUMOS_EM_PARALELO = 3;
 
 /**

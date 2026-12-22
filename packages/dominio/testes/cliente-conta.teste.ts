@@ -6,7 +6,7 @@
  * pendente e a gestão decide; a resposta é sempre a mesma), sem acumular (vale o maior). Rajadas em paralelo.
  */
 import { createHash, randomUUID } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
   apagarContaDoCliente,
@@ -41,6 +41,7 @@ import {
   LIMITES_DO_CONVENIO_NA_LOJA,
   LIMITES_DO_FUNCIONARIO,
   mudarDadosDoCliente,
+  PARAMETROS_DO_RESUMO,
   PEDIDO_DE_CONVENIO_ENVIADO,
   pedidosDeVinculo,
   pedirCodigoDeEntrada,
@@ -63,6 +64,32 @@ import {
   type Ator,
 } from "../src/index";
 import { abrirSempre, atorDoCargo, bancoDeTeste, naMesmaJanela, prepararDados, zerarJanelaDoCodigoDaLoja } from "./apoio";
+
+// O scrypt e o banco de verdade, só observados: o teste do cálculo que falha (convênio no delivery) anota cada convênio
+// pego, cada resumo que começa e a falha, na ordem (revisão do PR 374). Fora daquele teste, nada é anotado.
+const resumos = vi.hoisted(() => ({ anotar: false, eventos: [] as string[] }));
+vi.mock("node:crypto", async (original) => {
+  const m = await original<typeof import("node:crypto")>();
+  const scrypt = ((...args: Parameters<typeof m.scrypt>) => {
+    if (resumos.anotar) resumos.eventos.push("começou");
+    try {
+      return m.scrypt(...args);
+    } catch (e) {
+      if (resumos.anotar) resumos.eventos.push("falhou");
+      throw e;
+    }
+  }) as typeof m.scrypt;
+  return { ...m, default: { ...m, scrypt }, scrypt };
+});
+// E cada convênio que a busca do delivery PEGA (a consulta do sal), na mesma lista: depois da falha, nenhum.
+vi.mock("@erp/banco", async (original) => {
+  const m = await original<typeof import("@erp/banco")>();
+  const sql = Object.assign((partes: TemplateStringsArray, ...valores: unknown[]) => {
+    if (resumos.anotar && partes.join("").includes("loja_convenio_para_conferir")) resumos.eventos.push("pegou");
+    return m.sql(partes, ...valores);
+  }, m.sql) as typeof m.sql;
+  return { ...m, sql };
+});
 
 let db: Banco;
 /** Outra conexão para as rajadas em paralelo. */
@@ -559,6 +586,55 @@ describe("convênio no delivery: pedido pendente, a gestão decide (decisão 004
     const certo = await pedidoDe(c.contaId);
     expect((await pedidosDeVinculo(db, dono)).find((p) => p.id === certo)).toMatchObject({ situacao: "pendente", pessoa: `Pessoa Código ${s}` });
     expect((await verContaDoCliente(db, c.segredo))!.convenios.codigosAguardando).toHaveLength(6);
+  });
+
+  it("um cálculo que falha (parâmetro gravado inválido): o erro sobe, nada é gravado e, depois da falha, nenhum convênio novo é pego nem resumo novo começa (revisão do PR 374)", async () => {
+    // O convênio com o parâmetro estragado é o PRIMEIRO da busca (a ordem é pelo nome da empresa) e há mais 6 depois dele:
+    // sem a marca de parar, os outros trabalhadores seguiam calculando os 6.
+    const quebrado = (await salvarConvenio(db, dono, { regras: regras({ empresa: `AAAA Quebrado ${s}` }) })).id;
+    await salvarPessoaDoConvenio(db, dono, { convenioId: quebrado, nome: `Pessoa Quebrada ${s}`, cpf: cpfSorteado() });
+    const outros: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      const id = (await salvarConvenio(db, dono, { regras: regras({ empresa: `AAAB Depois ${i} ${s}` }) })).id;
+      await salvarPessoaDoConvenio(db, dono, { convenioId: id, nome: `Pessoa Depois ${i} ${s}`, cpf: cpfSorteado() });
+      outros.push(id);
+    }
+    // N=3 (não é potência de 2): o formato passa, o scrypt recusa. Gravado por fora (as versões não mudam pelo sistema).
+    const estragar = (parametros: string) =>
+      db.transaction().execute(async (trx) => {
+        await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+        await sql`UPDATE convenio_pessoa_versao v SET resumo_parametros = ${parametros} FROM convenio_pessoa p WHERE p.id = v.pessoa_id AND p.convenio_id = ${quebrado}`.execute(trx);
+      });
+    await estragar("scrypt:N=3,r=8,p=1");
+    try {
+      const c = await novaConta();
+      resumos.eventos = [];
+      resumos.anotar = true;
+      let erro: unknown = null;
+      try {
+        await ligarContaAoConvenio(db, c.segredo, { cpf: CPF });
+      } catch (e) {
+        erro = e;
+      }
+      // Espera os trabalhadores que já estavam no meio terminarem (nada novo começa depois).
+      await new Promise((ok) => setTimeout(ok, 1500));
+      resumos.anotar = false;
+      expect(erro).toBeInstanceOf(Error);
+      expect(erro).not.toBeInstanceOf(ErroDeRegra);
+      // Nada gravado: nem pedido de vínculo, nem evento da conta.
+      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM cliente_convenio_pedido WHERE conta_id = ${c.contaId}`.execute(db)).rows[0]!.n).toBe(0);
+      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM cliente_evento WHERE conta_id = ${c.contaId} AND tipo = 'convenio_pedido'`.execute(db)).rows[0]!.n).toBe(0);
+      // A falha foi anotada e, depois dela, nenhum convênio foi pego e nenhum resumo começou.
+      const falha = resumos.eventos.indexOf("falhou");
+      expect(falha).toBeGreaterThanOrEqual(0);
+      expect(resumos.eventos.slice(0, falha)).toContain("pegou");
+      expect(resumos.eventos.slice(falha + 1)).toEqual([]);
+    } finally {
+      resumos.anotar = false;
+      // Os outros testes (e os outros arquivos) não podem esbarrar no convênio estragado.
+      await estragar(PARAMETROS_DO_RESUMO);
+      for (const id of [quebrado, ...outros]) await salvarConvenio(db, dono, { id, regras: regras({ empresa: `Desligado ${id} ${s}`, ativo: false }), motivo: "Fim do teste do cálculo que falha" });
+    }
   });
 
   it("toda tentativa conta: 20 em paralelo na mesma conta, só 5 chegam à busca; o CPF nunca é guardado", async () => {
