@@ -12,7 +12,7 @@ em segundo plano.
 ## Experiências
 | Experiência | Faz | Não faz | Versão |
 |---|---|---|---|
-| Caixa | Abertura, painel de contas, recebimento, sangria, fechamento cego, emissão fiscal, expedição e motoboys (RC-13). Só o caixa marca Pago | Acessar o financeiro; alterar custo, receita, tributo ou permissão | Primeira |
+| Caixa | Abertura, painel de contas, recebimento, sangria, fechamento cego, emissão fiscal, expedição e motoboys (RC-13). Só o caixa (ou o Programador, 19/12/2026) marca Pago | Acessar o financeiro; alterar custo, receita, tributo ou permissão | Primeira |
 | Atendimento | Abrir mesa, lançar itens, perguntar "tudo junto ou por partes", ver estimativa de tempo e a situação de cada item, receber com som e tela cheia o aviso de pronto com a mesa e o ponto de retirada, confirmar "Peguei" (RC-10) | Desconto, estorno e reabertura sem autorização | Primeira |
 | Produção (cozinha: telas Geral, Hambúrgueres, Pratos e grelhados, Elevador; cafeteria: tela própria) | Colocar na fila, iniciar preparo, temporizador com cores, marcar pronto, enviar ao salão, botão "acabou", perda (RC-10) | Ver salários, contas ou relatórios globais | Primeira |
 | Gestor/dono | Operação em tempo real, resultado, aprovações, exceções | Receber credencial de servidor ou banco | Primeira |

@@ -103,10 +103,11 @@ const MENU: Record<string, Esperado> = {
     auditoria: false,
   },
   // Programador (responsável, 18/12/2026: "Programador pode fazer tudo no sistema"; decisão 0011): o menu da gestão inteira,
-  // com o dinheiro da empresa; sem o trabalho de quem faz (receber, início do turno, entregas).
+  // com o dinheiro da empresa; desde 19/12/2026 ("Programador pode fazer tudo!!!") também o trabalho de quem faz (caixa,
+  // receber e as próprias entregas).
   programador: {
     nome: "Programador",
-    menu: { grupos: GRUPOS, tem: ["Contas", "Faturamento", "Pacote contábil", "Auditoria", "Configurações", "Produtos"], naoTem: ["Receber", "Início do turno", "Minhas entregas"] },
+    menu: { grupos: GRUPOS, tem: ["Contas", "Faturamento", "Pacote contábil", "Auditoria", "Configurações", "Produtos", "Caixa: início do turno", "Receber", "Conta do funcionário", "Minhas entregas"], naoTem: ["Início do turno"] },
     funcionarios: true,
     auditoria: true,
   },

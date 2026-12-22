@@ -327,6 +327,8 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/usuarios/[id]/cpf", acao: "usuarios.gerenciar", chamar: (c) => r.definirCpfDoFuncionario(req(`/api/usuarios/${INEXISTENTE}/cpf`, "POST", c, {}), { id: INEXISTENTE }) },
   // Decisão 0062: a chave "Desconto de funcionário" (alvo inexistente: nada muda).
   { metodo: "POST", caminho: "/api/usuarios/[id]/desconto", acao: "funcionarios.desconto", chamar: (c) => r.descontoDoUsuario(req(`/api/usuarios/${INEXISTENTE}/desconto`, "POST", c, { ligado: true }), { id: INEXISTENTE }) },
+  // Definir nova senha de outra pessoa (decisão 0011, 19/12/2026): só o sócio investidor e o programador.
+  { metodo: "POST", caminho: "/api/usuarios/[id]/nova-senha", acao: "usuarios.nova_senha", chamar: (c) => r.definirNovaSenhaDoUsuario(req(`/api/usuarios/${INEXISTENTE}/nova-senha`, "POST", c, {}), { id: INEXISTENTE }) },
   { metodo: "POST", caminho: "/api/usuarios/[id]/reiniciar-segundo-fator", acao: "usuarios.gerenciar", chamar: (c) => r.reiniciarSegundoFatorDoUsuario(req(`/api/usuarios/${INEXISTENTE}/reiniciar-segundo-fator`, "POST", c, {}), { id: INEXISTENTE }) },
   { metodo: "GET", caminho: "/api/auditoria", acao: "auditoria.ver", chamar: (c) => r.verAuditoria(req("/api/auditoria?limite=1", "GET", c)) },
   { metodo: "GET", caminho: "/api/estacoes", acao: "estacoes.ver", chamar: (c) => r.verEstacoes(req("/api/estacoes", "GET", c)) },

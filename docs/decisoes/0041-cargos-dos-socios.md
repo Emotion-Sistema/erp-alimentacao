@@ -53,7 +53,7 @@ gerente contratado, que não é sócio e não deve ver o financeiro.
      10 minutos, uso único, gasta na transação da operação. No caixa, a própria sessão não serve,
      porque o operador nunca autoriza a si mesmo (separação de funções); e no desconto e na conta de
      funcionário quem se identifica é quem compra, que nunca aplica na própria compra.
-7. **Continuam valendo:** ações exclusivas (só o caixa marca Pago etc.), separação de funções
+7. **Continuam valendo:** ações exclusivas (só o caixa marca Pago etc.; desde 19/12/2026 o Programador também, decisão 0011), separação de funções
    (ninguém confere o próprio fechamento; quem pede não aprova), tudo registrado com autor e hora.
 8. **Fica para depois** (novo layout da gestão, personalizar o menu): "cada sócio pode esconder do
    menu o que não usa". Nada foi feito agora.
