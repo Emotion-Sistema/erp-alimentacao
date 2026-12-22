@@ -21,6 +21,10 @@ Atualizado em: 22/12/2026
   H18-H24, H26, H27 ok; H13-H15 os sócios definem (pontos desligados até lá); H17 pontos usados em pedido devolvido não
   voltam; H25 vira a parte 7 (aba de membros só para sócios); ideia nova de alergia "pedido para outra pessoa" na parte 5;
   H28-H34 novas esperam o "ok".
+  **22/12: parte 2 pronta na branch `feat/s12-clube-p2`** (a partir da `feat/s12-clube`; migração **0091**; sem PR): só
+  `dono`, `gerente_geral` e `programador` mudam o Clube (administrador e gerente só leem, 403 na API), agendar uma troca
+  (5 min a 90 dias; uma por vez; cancelar com motivo), horário no gatilho do pedido, pontos começando em 0 (desligados).
+  A 365 entra na main junto com a parte 2.
 - **22/12, tarde (vale sobre os itens abaixo).**
   - **Juntados na main:** PR 352 (sangria às cegas, migração 0085; o responsável escolheu "A" e os textos da 0069
     foram corrigidos), PR 368 (limite da base do CI de 15 para 25 min) e PR 367 (cérebro).

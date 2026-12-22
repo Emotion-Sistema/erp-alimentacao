@@ -25,6 +25,8 @@ export function AbaDesconto({ painel, podeGerenciar, avisar, recarregar }: Props
   const [erro, setErro] = useState("");
   const [gravando, setGravando] = useState(false);
   const [agora, setAgora] = useState<Date | null>(null);
+  // "Começa a valer em" (decisão 0072, parte 2): vazio = agora; o valor do datetime-local, na hora da loja.
+  const [quando, setQuando] = useState("");
   const original = JSON.stringify(formDoDesconto(painel.regras));
   const mudou = JSON.stringify(f) !== original;
   const ativas = painel.categorias.filter((c) => c.ativo);
@@ -49,10 +51,11 @@ export function AbaDesconto({ painel, podeGerenciar, avisar, recarregar }: Props
     );
     if ("erro" in r) return setErro(r.erro);
     setGravando(true);
-    const resp = await chamar("/api/clube/regras", "POST", r.corpo);
+    const resp = await chamar("/api/clube/regras", "POST", { ...r.corpo, ...(quando ? { valeAPartirDe: quando } : {}) });
     setGravando(false);
     if (!resp.ok) return setErro(resp.mensagem);
-    avisar(TC.desconto.salvo);
+    avisar(quando ? TC.desconto.salvoAgendado : TC.desconto.salvo);
+    setQuando("");
     await recarregar();
   }
 
@@ -208,6 +211,16 @@ export function AbaDesconto({ painel, podeGerenciar, avisar, recarregar }: Props
             {frase}
           </p>
         </div>
+        {podeGerenciar && (
+          <Campo
+            rotulo={TC.desconto.valeAPartirDe}
+            explicacao={TC.desconto.valeAPartirDeAjuda}
+            exemplo={TC.desconto.valeAPartirDeExemplo}
+            type="datetime-local"
+            value={quando}
+            onChange={(e) => setQuando(e.target.value)}
+          />
+        )}
         <div aria-live="polite">{erro && <Aviso tipo="perigo">{erro}</Aviso>}</div>
         {podeGerenciar && (
           <div className="hor-secao__botoes">

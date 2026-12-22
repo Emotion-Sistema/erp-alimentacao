@@ -213,6 +213,10 @@ export const ACOES_EXCLUSIVAS: Readonly<Partial<Record<Acao, readonly Cargo[]>>>
   // administrador (fica entre as exclusivas, como as de quem faz o trabalho, para não ir ao administrador pelo TUDO). O
   // programador também define (responsável, 18/12/2026: "Programador pode fazer tudo no sistema").
   "funcionarios.aviso_conta": ["dono", "gerente_geral", "programador"],
+  // Só os sócios mudam o Clube (responsável, 16 e 17/12/2026; adendo da 0024; decisão 0072, parte 2): percentual, pontos,
+  // prêmios, presentes e campanhas mexem em dinheiro. Nem o administrador nem o gerente (não sócio); o programador também
+  // ("Programador pode fazer tudo no sistema"). Ver (`clube.ver`) continua com a gerência.
+  "clube.gerenciar": ["dono", "gerente_geral", "programador"],
 };
 
 /**
@@ -240,10 +244,10 @@ const sem = (lista: readonly Acao[], ...tirar: (readonly Acao[] | Acao)[]) => {
 };
 
 export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
-  dono: [...TUDO, "funcionarios.aviso_conta"], // Sócio investidor
+  dono: [...TUDO, "funcionarios.aviso_conta", "clube.gerenciar"], // Sócio investidor
   administrador: TUDO,
   // Sócio gerente: o mesmo que o sócio investidor (decisão 0041), mais a tela da cafeteria (decisão 0064).
-  gerente_geral: [...TUDO, "funcionarios.aviso_conta", "producao.cafeteria"],
+  gerente_geral: [...TUDO, "funcionarios.aviso_conta", "clube.gerenciar", "producao.cafeteria"],
   // Gerente que não é sócio: tudo, exceto financeiro (RC-12, decisão 0008) e configuração do sistema.
   // É o que o gerente geral tinha até a decisão 0041.
   // Decisão 0048 (hipótese): nem a configuração fiscal da loja nem o cadastro fiscal dos produtos.

@@ -86,12 +86,14 @@ describe("migração 0090: membro do Clube e versões das regras, ida, volta e i
     await ida();
     expect(await existem()).toEqual(TABELAS);
     const v1 = (await q<{ id: number; ligado: boolean; desconto_pb: number; todas_as_categorias: boolean; categorias: number[]; teto_desconto_centavos: number; pontos_por_real: number; horarios: { dia: number; modo: string; inicio: string | null; fim: string | null }[]; criada_por: number | null }>(
-      "SELECT * FROM clube_regras_versao",
+      "SELECT * FROM clube_regras_versao ORDER BY id LIMIT 1",
     ))[0]!;
     expect(v1).toMatchObject({ ligado: true, desconto_pb: 750, todas_as_categorias: false, categorias: [cat], teto_desconto_centavos: 900, pontos_por_real: 2, criada_por: null });
     expect(v1.horarios.find((h) => h.dia === 2)).toEqual({ dia: 2, modo: "janela", inicio: "14:00", fim: "17:00" });
     expect(v1.horarios.find((h) => h.dia === 3)).toEqual({ dia: 3, modo: "todo_horario", inicio: null, fim: null });
-    expect((await q<{ id: number }>("SELECT clube_versao_vigente() AS id"))[0]!.id).toBe(v1.id);
+    // A vigente: a versão 1, ou (com a 0091 junto, que desliga os pontos quando ninguém salvou) a cópia dela com 0 ponto.
+    const vig = (await q<{ id: number; desconto_pb: number; pontos_por_real: number }>("SELECT id, desconto_pb, pontos_por_real FROM clube_regras_versao WHERE id = clube_versao_vigente()"))[0]!;
+    expect(vig.id === v1.id || (vig.desconto_pb === 750 && vig.pontos_por_real === 0)).toBe(true);
     // As permissões da loja e do worker.
     const priv = async (papel: string, t: string, a: string) => (await q<{ p: boolean }>("SELECT has_table_privilege($1, $2, $3) AS p", [papel, t, a]))[0]!.p;
     // A gestão não tem NENHUM acesso ao cadastro nem às alergias (revisão do PR 365, rodadas 1 e 2), nem ao número da conta.
@@ -113,6 +115,7 @@ describe("migração 0090: membro do Clube e versões das regras, ida, volta e i
     // Revisão do PR 365, item 6: com uma versão das regras salva depois da migração, a volta é recusada (o histórico das
     // regras se perderia). O texto da volta roda numa transação desfeita no fim (a versão não se apaga).
     const textoDaVolta = readFileSync(join(import.meta.dirname, "..", "migracoes", "0090_clube_membro.down.sql"), "utf8");
+    const versoesAntes = (await q<{ n: number }>("SELECT count(*)::int AS n FROM clube_regras_versao"))[0]!.n;
     await q("BEGIN");
     try {
       await q("INSERT INTO clube_regras_versao (ligado, desconto_pb, todas_as_categorias, pontos_por_real, horarios) SELECT ligado, 900, true, 1, horarios FROM clube_regras_versao LIMIT 1");
@@ -120,7 +123,7 @@ describe("migração 0090: membro do Clube e versões das regras, ida, volta e i
     } finally {
       await q("ROLLBACK");
     }
-    expect((await q<{ n: number }>("SELECT count(*)::int AS n FROM clube_regras_versao"))[0]!.n).toBe(1);
+    expect((await q<{ n: number }>("SELECT count(*)::int AS n FROM clube_regras_versao"))[0]!.n).toBe(versoesAntes);
     // Com um membro gravado, a volta é recusada e nada muda.
     const conta = (await q<{ id: number }>("INSERT INTO cliente_conta DEFAULT VALUES RETURNING id"))[0]!.id;
     await q("INSERT INTO cliente_dados (conta_id, nome, email, telefone) VALUES ($1, 'Cliente M90', 'm90@exemplo.com', '32999990090')", [conta]);
