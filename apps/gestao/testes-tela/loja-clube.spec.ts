@@ -119,14 +119,14 @@ for (const t of [
     sql(`INSERT INTO clube_premio (nome, pontos, produto_id, atualizado_por) SELECT '${premio}', 150, p.id, (SELECT id FROM usuario WHERE login = 'gerente.geral')
          FROM produto p WHERE p.nome = 'Refrigerante lata'`);
     sql(`SET session_replication_role = replica; INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, expira_em, presente, presente_ref, por)
-         SELECT d.conta_id, 'presente', 200, now() + interval '30 days', 'boas_vindas', 'conta', (SELECT id FROM usuario WHERE login = 'sistema.loja_online')
+         SELECT d.conta_id, 'presente', 200, now() + interval '30 days', 'aniversario', '2026', (SELECT id FROM usuario WHERE login = 'sistema.loja_online')
          FROM cliente_dados d WHERE d.email = '${email}'`);
     await page.reload();
     await expect(clube.getByTestId("saldo-de-pontos")).toHaveText("200 pontos");
     await expect(clube.getByTestId("premios-do-clube")).toContainText(premio);
     await expect(clube.getByTestId("premios-do-clube")).toContainText("(dá para trocar no carrinho)");
     await expect(clube.getByTestId("regras-dos-premios")).toContainText("os pontos usados não voltam");
-    await expect(clube.getByTestId("extrato-de-pontos")).toContainText("Presente de boas-vindas");
+    await expect(clube.getByTestId("extrato-de-pontos")).toContainText("Presente de aniversário");
     await semEstouroDeLargura(page);
 
     // No pedido, o desconto do app (calculado no servidor).

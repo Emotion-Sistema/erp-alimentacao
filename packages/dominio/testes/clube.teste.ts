@@ -202,7 +202,7 @@ describe("permissões do Clube", () => {
     expect(Object.keys(p).sort()).toEqual(["agendada", "campanhas", "categorias", "membros", "pontos", "premios", "presentes", "produtos", "regras", "unidades", "versao"]);
     expect(typeof p.membros).toBe("number");
     // Parte 4 da 0072 (H41): dos pontos, só números (o valor de referência, o total em aberto e os preços do delivery).
-    expect(Object.keys(p.pontos).sort()).toEqual(["pontosEmAberto", "precos", "referencia", "referenciaEm", "referenciaPor", "valorEmAbertoCentavos"]);
+    expect(Object.keys(p.pontos).sort()).toEqual(["financeiro", "pontosEmAberto", "precos", "referencia", "referenciaEm", "referenciaPor", "valorEmAbertoCentavos"]);
     expect(typeof p.pontos.pontosEmAberto).toBe("number");
   });
 });
