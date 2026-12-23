@@ -3,23 +3,35 @@
 Atualizado em: 23/12/2026
 
 ## Em que pé estamos
-- **23/12, parte d (vale sobre os itens abaixo): Clube, ajustes das respostas do responsável à parte 4 (H44 a H59
-  DECIDIDAS).** Branch `feat/s12-clube-ajustes-h44`, migração **0097** (a 0096 é do PR 394, fotos da loja; a próxima livre é
-  a **0098**). O que entrou:
-  - **H44, cadastro repetido:** a entrada no Clube com o CPF de uma conta do Clube, ou com 2 entre nascimento, endereço (CEP
-    + número + complemento) e telefone (o da conta) iguais aos de uma mesma conta do Clube, fica **para conferir**. Na loja,
-    sempre "Não conseguimos confirmar sua entrada no Clube. Fale com o gerente da loja." (mesmo tempo, 1 s, para qualquer
-    motivo). Na gestão, a tela nova **Entradas no Clube para conferir** (`/clube/entradas`; `clube.conferir_entradas`:
-    sócios, gerente e programador): liberar ou recusar, com motivo, autor e horário. O cadastro guardado espera 30 dias.
-  - **H55:** o presente de aniversário vale na semana do aniversário (do dia até 6 dias depois, no relógio da loja); regras
-    dos prêmios versão 2026-12-23b. **H45:** presente em R$ proibido para sempre (gatilho no banco); desconto em produto fica
-    para a parte 6. **H57:** conferido que nenhum texto do cliente fala em dinheiro.
-  - **Aceite do Clube versão 2026-12-23** (uma frase sobre a conferência). Jurídico: `docs/juridico/clube-premios/`, P1 a P9.
-  - Hipóteses novas **H60 a H72** esperam o "ok" (`para-voce-fazer.md`).
-  - **PR 396**; o revisor devolveu APROVADO COM AJUSTES, corrigidos na mesma branch (seção "Revisão do PR 396" da 0072):
-    a entrada no Clube só pela função do banco (a loja não insere mais o membro), as tarefas do worker independentes, a
-    liberação recusada com o Clube desligado, a função estreita da espera, o motivo até 120 letras sem dado pessoal. O item 3
-    (trocar o endereço ou o telefone depois de entrar) é decisão do responsável.
+- **23/12, parte d (vale sobre os itens abaixo): fotos na loja e ajustes do Clube JUNTADOS.** A próxima migração livre é a
+  **0098**.
+  - **PR 394 (fotos dos produtos na loja online): JUNTADO (d4f3815)**; o revisor aprovou na 2ª rodada. A migração 0096
+    criou a visão `loja_foto`, que liga a foto pelo **id** do produto (pelo slug havia colisão: "Xås" e "Xas 2" geram o
+    mesmo slug). Rota `/api/loja/foto/<id>`; o limite em memória e a memória de fotos são compartilhados com o site, em
+    `packages/dominio`; fila própria de 1 conexão e teto geral de 6.000 por minuto. A 0051 H13 passou a dizer "fotos na
+    loja". **Pendências:** (1) o site tem a mesma colisão (`vitrine_foto` pelo slug); correção proposta: `base--id` quando o
+    slug repetir e exigir uma linha só; os endereços desses produtos mudam, então avisar o responsável antes; (2)
+    `conteudo-do-site.ts` ainda tem cópia própria da memória de fotos; (3) não há miniatura (o celular baixa a foto inteira,
+    50 a 200 KB); miniatura é regra nova e precisa do "ok" do responsável.
+  - **H44 a H59 respondidas pelo responsável:** aprovadas H46 a H54, H56, H58 e H59; H57 mantida (valor de referência só na
+    gestão); H45 nunca dinheiro, só pontos ou desconto em produto (o desconto vai para a parte 6); H55 aniversário do dia até
+    6 dias depois; H44 recomendação aprovada: vai para a conferência do gerente o CPF igual, ou 2 entre nascimento, endereço e
+    telefone; a entrada no Clube é bloqueada, mas a conta continua comprando; compara só com quem tem os dados hoje (guardar
+    dados de quem saiu depende da P1 do jurídico).
+  - **PR 396 (ajustes do Clube): JUNTADO (141afde)**; o revisor aprovou na 2ª rodada, ajustes baixos corrigidos. Migração
+    0097: conferência de cadastro repetido; `clube_entrada_conferir` (SECURITY DEFINER) é a única porta de entrada no Clube e
+    confere se o Clube está ligado e a versão do aceite (`clube_versao_do_aceite`). Gestão: lista "Entradas no Clube para
+    conferir" (`clube.conferir_entradas`: sócios, gerente e programador). Cadastro guardado apagado em 30 dias; no worker cada
+    tarefa tem o próprio catch. Aceite do Clube versão 2026-12-23; presente em R$ proibido para sempre; aniversário na
+    semana, e quem nasceu em 29/02 recebe em 28/02. Jurídico: `docs/juridico/clube-premios/` com a P1 reescrita e as novas P8
+    e P9.
+    - **Atenção:** mudar o texto de um aceite agora pede versão nova no código **e** uma migração que troque
+      `clube_versao_do_aceite`.
+  - **Esperando o responsável:** H60 a H72 (página de andamento e 0072); e a reconferência: hoje, se o membro troca o
+    endereço ou o telefone, o sistema não confere de novo, e a regra dos 2 entre 3 pode ser contornada. Recomendação:
+    conferir de novo e mandar para a lista do gerente como "alteração para conferir", sem bloquear.
+  - **Próximo:** E29 Entregas (ideia nº 23, tempo de rota; pesquisar serviços de mapa sem contratar nada; a opção grátis é
+    um tempo fixo por bairro). Depois o Portão 3. Clube partes 5, 6 e 7 depois.
 - **23/12, parte c (vale sobre os itens abaixo).**
   - **PR 385 (S12 Clube parte 4): JUNTADO na main (d427db4)**; o revisor aprovou na 3ª rodada. Migração **0095**; a
     próxima livre é a **0096** (0093 continua sem uso). O que entrou: prêmios em versões (só sócios e programador;
@@ -424,7 +436,7 @@ Tudo sobre um núcleo único. Detalhes em `docs/01-visao-e-escopo.md`.
 ## Histórico de sessões
 | Data | Assunto | Resultado | Diário |
 |---|---|---|---|
-| 23/12/2026 | Clube parte 4, backup ligado, pessoas de teste | PRs 385 (Clube 4, 3ª rodada), 393, 389, 391, 392 e 390 juntados; backup contínuo ligado na homologação; guia de testes publicado; fotos na loja começou | `diario/2026-12-23-clube-p4-e-backup.md` |
+| 23/12/2026 | Clube parte 4, backup ligado, pessoas de teste, fotos na loja, ajustes do Clube | PRs 385 (Clube 4, 3ª rodada), 393, 389, 391, 392, 390, 394 (fotos na loja) e 396 (H44 a H59) juntados; backup contínuo ligado na homologação; guia de testes publicado | `diario/2026-12-23-clube-p4-e-backup.md` |
 | 22/12/2026 | Fechamento de PRs (E28, Programador, Clube, testes instáveis) | PRs 372, 374, 366 e 365 (Clube 1 e 2) juntados; 377 aprovado, auto-merge; 363 com a causa achada; 378 em ajustes; Clube parte 3 começou | `diario/2026-12-22-fechamento-de-prs.md` |
 | 16/12/2026 | Totens de autoatendimento (auditoria e arquitetura) | Auditoria só de leitura com evidências; ideia nº 20; decisão 0066 proposta; frente `totens.md`; sem código | `diario/2026-12-16-totens-auditoria.md` |
 | 03/12/2026 | E12 disponibilidade | PR 186: disponibilidade calculada, Acabou/Voltou, horário no servidor, margem do delivery, telas; revisor aprovou na 3ª | `diario/2026-12-03-e12-disponibilidade.md` |

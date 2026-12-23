@@ -63,7 +63,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   novos; (H39) sem aviso antes de vencer por enquanto (a conta mostra quando vencem); (H40) pedido cancelado depois do
   vencimento tira só o que não venceu; (H41) a gestão não vê saldo de ninguém nesta parte, e o valor de referência do
   ponto fica para a parte 4; (H42) sem pontos retroativos; (H43) mesa e totem usam o mesmo extrato quando chegarem.
-- [ ] 👉 (23/12, branch `feat/s12-clube-ajustes-h44`) Clube, **hipóteses novas H60 a H72** da decisão 0072 (responder "ok" ou o
+- [ ] 👉 (23/12, na main pelo PR 396) Clube, **hipóteses novas H60 a H72** da decisão 0072 (responder "ok" ou o
   número que quer mudar). As principais: (H60) quem nasceu em 29/02 ganha o presente em 28/02 nos anos sem esse dia;
   (H61) o endereço comparado é CEP + número + complemento, ignorando também a pontuação; (H62) o telefone comparado é o da
   conta, pelo DDD e os últimos 8 números (com ou sem o 9); (H63) compara só com quem está no Clube agora, e só na entrada;
@@ -73,11 +73,16 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   administrador não); (H69) liberada, a pessoa vira membro na hora; (H70) o aceite do Clube ganhou uma frase (versão
   2026-12-23) e quem já é membro não aceita de novo; (H71) entrar na semana do aniversário dá o presente na hora; (H72) o
   presente em R$ guardado do cadastro antigo fica desligado e só vira pontos.
+- [ ] 👉 (23/12) Clube, **reconferência**: hoje, se o membro troca o endereço ou o telefone depois de entrar, o sistema não
+  confere de novo, e a regra dos 2 entre 3 pode ser contornada. Recomendação: conferir de novo e mandar para a lista do
+  gerente como "alteração para conferir", sem bloquear. Responder "ok" ou o que prefere.
+- [ ] 👉 (23/12) Testar as **fotos na loja** na homologação (PR 394): abrir o cardápio da loja no celular e ver se os
+  produtos com foto cadastrada mostram a foto com "Imagem ilustrativa", e os sem foto ficam como antes.
 - [x] ✔ 23/12/2026: Clube parte 4, H44 a H59 DECIDIDAS: aprovadas H46 a H54, H56, H58 e H59; H57 mantida (valor de
   referência só na gestão; "não existe prêmio em dinheiro"); H45 "nunca prêmio em dinheiro, sempre em pontos ou desconto em
   produtos" (desconto em produto na parte 6; R$ proibido para sempre); H55 aniversário na semana do aniversário; H44
   proteção contra cadastro repetido (CPF, ou 2 entre nascimento, endereço e telefone; a entrada fica para o gerente
-  conferir). Feito na branch `feat/s12-clube-ajustes-h44` (migração 0097).
+  conferir). Juntado na main pelo PR 396 (141afde, migração 0097).
 - [x] (era) 👉 (22/12; parte 4 na main desde 23/12, PR 385) Clube, **parte 4 (prêmios, troca de pontos e presentes)**, hipóteses H44 a H59 da decisão 0072
   (responder "ok" ou o número que quer mudar). As principais: (H44) o presente de boas-vindas vai uma vez por conta e nada
   do CPF fica guardado depois que a pessoa sai do Clube, até o jurídico responder (risco: quem sai, cria outra conta com o

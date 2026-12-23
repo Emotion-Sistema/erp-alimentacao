@@ -1,7 +1,7 @@
 # 2026-12-23: Clube parte 4 juntado e backup ligado (parte c)
 
 - Assunto da sessão: fechar o Clube parte 4 e os PRs do dia; continua o diário `2026-12-23-guia-e-pessoas-de-teste.md`.
-- Branch / PR: PRs 385, 393, 389, 391, 392 e 390 juntados; em andamento `feat/loja-fotos`.
+- Branch / PR: PRs 385, 393, 389, 391, 392 e 390 juntados; na parte d, 394 e 396.
 
 ## O que foi pedido
 Terminar a revisão do Clube parte 4, juntar os PRs prontos e ligar o backup da homologação.
@@ -38,3 +38,16 @@ teste.programador; H44 a H59; avisos num Android real (A1); usar o guia; mensage
 
 ## Skills usadas / skill que valeria criar
 `encerrar-sessao` (modo compactar).
+
+## Parte d: fotos na loja e ajustes do Clube
+- PR 394 (fotos na loja) juntado em d4f3815, 2ª rodada do revisor. Migração 0096, visão `loja_foto` pelo id do produto
+  (o slug colidia: "Xås" e "Xas 2"). Rota `/api/loja/foto/<id>`; limite e memória de fotos compartilhados com o site em
+  `packages/dominio`.
+- H44 a H59 respondidas e aplicadas no PR 396 (141afde, 2ª rodada do revisor, migração 0097): conferência de cadastro
+  repetido pelo gerente, `clube_entrada_conferir` como única porta de entrada, aceite 2026-12-23, R$ proibido, aniversário
+  na semana (29/02 recebe em 28/02). Jurídico: P1 reescrita, P8 e P9 novas.
+- Surpresa: mudar o texto de um aceite agora pede versão nova no código e migração que troque `clube_versao_do_aceite`.
+- Pendente: colisão de slug no site (`vitrine_foto`; muda endereços, avisar antes); cópia da memória de fotos em
+  `conteudo-do-site.ts`; miniatura (regra nova, precisa do "ok"); H60 a H72; reconferência ao trocar endereço ou telefone.
+- Próximo: E29 Entregas, depois o Portão 3.
+- 👉 Novos: responder a reconferência e H60 a H72; testar as fotos da loja na homologação.
