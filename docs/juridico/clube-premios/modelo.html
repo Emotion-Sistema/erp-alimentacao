@@ -14,7 +14,7 @@
   margin: 20mm 18mm 18mm 18mm;
   @top-left { content: "Clube E-MOTION · prêmios e presentes"; font-family: Inter, sans-serif; font-size: 7.5pt; color: #75808c; }
   @top-right { content: "MINUTA · NÃO USAR SEM REVISÃO"; font-family: Inter, sans-serif; font-size: 7.5pt; font-weight: 600; letter-spacing: 0.06em; color: #8a5a12; }
-  @bottom-left { content: "Versão de 22/12/2026 · documento para revisão jurídica"; font-family: Inter, sans-serif; font-size: 7.5pt; color: #75808c; }
+  @bottom-left { content: "Versão de 23/12/2026 · documento para revisão jurídica"; font-family: Inter, sans-serif; font-size: 7.5pt; color: #75808c; }
   @bottom-right { content: "Página " counter(page) " de " counter(pages); font-family: Inter, sans-serif; font-size: 8pt; color: #4a5663; }
 }
 * { box-sizing: border-box; }
@@ -52,7 +52,7 @@ ol.perguntas > li::before { content: "P" counter(q); position: absolute; left: 0
 <body>
 
 <section>
-  <h1>Clube E-MOTION: prêmios e presentes <span>Seção do dossiê para o jurídico (decisão 0072, parte 4)</span></h1>
+  <h1>Clube E-MOTION: prêmios e presentes <span>Seção do dossiê para o jurídico (decisão 0072, parte 4; ajustes de 23/12/2026)</span></h1>
   <div class="carimbo">Minuta · textos provisórios</div>
   <p>Esta seção complementa “Clube E-MOTION: textos de aceite e regulamento” (<code>docs/juridico/clube/</code>, itens 8 e 10 do regulamento) e “regras dos pontos” (<code>docs/juridico/clube-pontos/</code>). Aqui estão os textos da troca de pontos por prêmios e dos presentes <strong>como aparecem hoje no aplicativo</strong>, o que o sistema faz e as perguntas novas. Nada aqui está no ar: os textos aparecem só na homologação, marcados como provisórios.</p>
 
@@ -62,8 +62,10 @@ ol.perguntas > li::before { content: "P" counter(q); position: absolute; left: 0
     <li><strong>Onde se troca:</strong> no carrinho do pedido pelo aplicativo, logado e membro do Clube, junto com pelo menos um item pago (até 3 prêmios por pedido). O prêmio entra no pedido sem custo e vai para a cozinha como os outros itens.</li>
     <li><strong>Quando os pontos saem:</strong> no “Pagar”. Se o pedido não chega a ser feito (o pagamento venceu, não foi confirmado ou a loja não conseguiu fazer o pedido), os pontos voltam. Se o pedido foi feito e depois cancelado ou devolvido, os pontos usados <strong>não voltam</strong> (decisão do responsável, 22/12/2026, H17).</li>
     <li><strong>Desconto:</strong> o prêmio não muda o desconto do pedido. O desconto do Clube, de funcionário ou de convênio vale sobre os itens pagos; o prêmio sai inteiro pelos pontos.</li>
-    <li><strong>Presentes:</strong> só em pontos, e só quando um sócio liga: boas-vindas (no primeiro pedido pago depois de entrar no Clube, um de pé por conta; se esse pedido for cancelado ou devolvido, o presente sai junto e volta a valer no próximo pedido pago), aniversário (no mês do aniversário, uma vez por ano) e “sentimos sua falta” (depois de um número de dias sem pedir). Cada presente tem a própria validade, em dias.</li>
+    <li><strong>Presentes:</strong> só em pontos, e só quando um sócio liga: boas-vindas (no primeiro pedido pago depois de entrar no Clube, um de pé por conta; se esse pedido for cancelado ou devolvido, o presente sai junto e volta a valer no próximo pedido pago), aniversário (na semana do aniversário: do dia até 6 dias depois, uma vez por ano; decisão do responsável de 23/12/2026, H55) e “sentimos sua falta” (depois de um número de dias sem pedir). Cada presente tem a própria validade, em dias.</li>
     <li><strong>Valor de referência do ponto:</strong> só para a gestão (sugerir o preço dos prêmios e saber quanto valem os pontos em aberto). O cliente nunca vê o ponto em dinheiro.</li>
+    <li><strong>Nunca prêmio em dinheiro</strong> (responsável, 23/12/2026, H45 e H57): presente só em pontos; o presente “desconto em R$” do cadastro antigo não pode mais ser escolhido nem ligado, para sempre. Um presente de desconto em produto fica para a parte das campanhas.</li>
+    <li><strong>Cadastro repetido</strong> (responsável, 23/12/2026, H44): a entrada no Clube que bate com outra conta do Clube fica para o gerente conferir (seção 4).</li>
   </ul>
 
   <h2 class="secao"><span class="num">2</span>Os textos atuais no aplicativo</h2>
@@ -94,24 +96,49 @@ ol.perguntas > li::before { content: "P" counter(q); position: absolute; left: 0
     <thead><tr><th>Dado</th><th>Para quê</th><th>Quem vê</th><th>Por quanto tempo</th><th>Como apagar</th></tr></thead>
     <tbody>
       <tr><td>Trocas, trocas desfeitas e presentes no extrato (só números, ligados ao número da conta)</td><td>Saldo e extrato do membro; não dar duas vezes</td><td>O próprio membro; a gestão só vê o total de pontos em aberto de todos</td><td>Enquanto a conta existir; depois, zerado e sem nome (como o extrato dos pontos)</td><td>Apagar a conta zera o saldo; o extrato fica sem dado pessoal (pergunta P5 da seção dos pontos)</td></tr>
-      <tr><td>Data de nascimento (já guardada desde a parte 1)</td><td>Presente de aniversário (finalidade que o aceite do Clube já diz)</td><td>Ninguém da equipe; só o banco, para achar o mês</td><td>Enquanto a pessoa estiver no Clube</td><td>Sair do Clube ou apagar a conta</td></tr>
+      <tr><td>Data de nascimento (já guardada desde a parte 1)</td><td>Presente de aniversário (finalidade que o aceite do Clube já diz)</td><td>Ninguém da equipe; só o banco, para achar a semana do aniversário</td><td>Enquanto a pessoa estiver no Clube</td><td>Sair do Clube ou apagar a conta</td></tr>
       <tr><td>CPF (já guardado, cifrado, desde a parte 1)</td><td>Uma conta por CPF entre os membros; boas-vindas uma vez</td><td>Ninguém da equipe (mascarado)</td><td>Enquanto a pessoa estiver no Clube: <strong>nada do CPF fica depois da saída</strong> (ver P1)</td><td>Sair do Clube ou apagar a conta</td></tr>
     </tbody>
   </table>
 
-  <h2 class="secao"><span class="num">4</span>Perguntas</h2>
-  <p>Numeradas P1 a P7 desta seção.</p>
+  <h2 class="secao"><span class="num">4</span>Proteção contra cadastro repetido (respostas do responsável, 23/12/2026; H44)</h2>
+  <p>Para evitar que a mesma pessoa abra várias contas no Clube (por exemplo, para ganhar o presente de boas-vindas de novo), a entrada no Clube agora compara o cadastro novo com o das <strong>outras contas que estão no Clube hoje</strong>:</p>
+  <ul>
+    <li><strong>CPF igual</strong> ao de uma conta do Clube: bloqueia sozinho (já era um CPF por conta).</li>
+    <li><strong>Pelo menos 2 entre data de nascimento, endereço e telefone</strong> iguais aos de uma mesma conta do Clube: bloqueia. O endereço é comparado pelo CEP, o número e o complemento, sem diferença de maiúscula, acento, espaço ou pontuação; o telefone é o da conta, só os dígitos (o DDD e os últimos 8). O e-mail fica de fora (já é um por conta).</li>
+    <li><strong>Bloqueia a entrada no Clube, não a conta</strong>: a pessoa continua comprando normalmente. Na loja ela lê sempre a mesma frase, “{{ENTRADA_PARA_CONFERIR}}”, no mesmo tempo de resposta, qualquer que seja o motivo, sem saber qual dado bateu nem nada da outra pessoa (para a tela não virar um jeito de descobrir se um CPF ou telefone é cliente). As tentativas continuam limitadas, e com uma entrada esperando nada é conferido de novo.</li>
+    <li><strong>Na gestão</strong>, o gerente, os sócios e o programador veem a lista “Entradas no Clube para conferir”: quem pediu e com qual conta bateu (nome e e-mail mascarado, como “an***@exemplo.com”) e qual critério bateu (“Data de nascimento e telefone”), nunca o dado. Ele libera (a pessoa entra no Clube e recebe as boas-vindas normalmente) ou recusa (a conta continua sem o Clube e pode pedir de novo), com motivo opcional; fica registrado quem decidiu e quando, e nada se apaga.</li>
+    <li><strong>Enquanto espera</strong>, o cadastro que a pessoa mandou (CPF cifrado, nascimento, endereço e, se marcou, as alergias com o aceite próprio) fica guardado à parte, só para a conferência, e é apagado na decisão, em no máximo {{PRAZO_DA_CONFERENCIA_DIAS}} dias sem decisão, ou se a pessoa apagar a conta.</li>
+    <li><strong>Quem saiu do Clube</strong> não entra na comparação: o aceite diz que sair apaga esses dados, e nada é guardado depois da saída (ver P1).</li>
+  </ul>
+  <h3>O aceite do Clube mudou (versão {{VERSAO_DO_ACEITE_DO_CLUBE}})</h3>
+  <p>A verificação nova usa o telefone da conta, faz uma pessoa da equipe conferir e guarda o cadastro antes de a pessoa virar membro; nada disso estava escrito. Por isso o texto do aceite ganhou uma frase e uma versão nova. Texto atual, transcrito do código:</p>
+  <div class="texto-cliente">{{TEXTO_DO_ACEITE_DO_CLUBE}}</div>
+  <p class="pequeno suave">A versão anterior (2026-12-19) dizia: “Quero entrar no Clube E-MOTION. Autorizo a E-MOTION a guardar meu CPF (cifrado), minha data de nascimento e meu endereço só para o Clube: conferir que cada pessoa tem uma conta só, que tenho 18 anos ou mais, o presente de aniversário e as entregas. O CPF aparece mascarado e ninguém da equipe vê o número inteiro. Posso corrigir o endereço e sair do Clube quando quiser: ao sair, esses dados são apagados. Li a política de privacidade.” Quem já é membro não precisa aceitar de novo para continuar no Clube (ver P8).</p>
+  <table class="simples">
+    <thead><tr><th>Dado</th><th>Para quê</th><th>Quem vê</th><th>Por quanto tempo</th><th>Como apagar</th></tr></thead>
+    <tbody>
+      <tr><td>CPF (resumo), nascimento, endereço (CEP, número e complemento) dos membros e telefone das contas deles</td><td>Comparar com quem pede para entrar (não guarda nada a mais: compara na hora)</td><td>Ninguém da equipe; só o banco</td><td>Os que já existem, enquanto a pessoa estiver no Clube</td><td>Sair do Clube ou apagar a conta</td></tr>
+      <tr><td>O cadastro de quem ficou para conferir (CPF cifrado, nascimento, endereço, alergias se marcadas)</td><td>Liberar a entrada sem pedir tudo de novo</td><td>Ninguém da equipe (o gerente vê só o critério)</td><td>Até a decisão; no máximo {{PRAZO_DA_CONFERENCIA_DIAS}} dias</td><td>Na decisão, no prazo ou ao apagar a conta (sozinho)</td></tr>
+      <tr><td>A entrada para conferir: as duas contas, qual critério bateu, quando, a decisão, quem decidiu e o motivo</td><td>Histórico da conferência (RC-17)</td><td>Gerente, sócios e programador (nome e e-mail mascarado das duas contas)</td><td>Sempre (sem dado pessoal além do número da conta)</td><td>Não se apaga; com a conta apagada, a lista mostra “Conta apagada”</td></tr>
+    </tbody>
+  </table>
+
+  <h2 class="secao"><span class="num">5</span>Perguntas</h2>
+  <p>Numeradas P1 a P9 desta seção.</p>
   <ol class="perguntas">
-    <li><span class="tema">Boas-vindas uma vez por CPF e o resumo do CPF depois da saída</span>Hoje o aceite do Clube diz: “{{TEXTO_DO_ACEITE_DO_CLUBE}}” Por isso, ao sair do Clube nada do CPF fica guardado, e as boas-vindas valem uma vez por conta (uma pessoa que sai, cria outra conta com outro e-mail e entra com o mesmo CPF ganha de novo). Para valer uma vez por CPF, seria preciso guardar, depois da saída, um resumo do CPF (um código que não deixa ler o número, sem nome, e-mail nem conta), só para isso. Podemos guardar esse resumo? Por quanto tempo? Qual texto novo do aceite (os membros atuais aceitariam de novo)? E na exclusão da conta a pedido, ele também precisa sair?</li>
+    <li><span class="tema">Cadastro repetido depois da saída: guardar um resumo dos dados (atualizada em 23/12/2026)</span>A regra nova (seção 4) bloqueia a entrada no Clube quando o CPF é igual ao de uma conta do Clube, ou quando batem pelo menos 2 entre data de nascimento, endereço e telefone com uma mesma conta; a entrada fica para o gerente conferir. Ela compara só com quem <strong>está</strong> no Clube, porque o aceite diz que sair apaga esses dados e nada fica guardado depois da saída. Então quem sai, cria outra conta (outro e-mail) e entra de novo com os mesmos dados não é pego, e ganha as boas-vindas de novo. Para fechar isso, seria preciso guardar, depois da saída, só um <strong>resumo</strong> (um código que não deixa ler o dado de volta) do CPF, da data de nascimento, do endereço (CEP, número e complemento) e do telefone, sem nome, e-mail nem número da conta, só para essa comparação. Podemos guardar esse resumo? Por quanto tempo? Qual frase o aceite precisa ter (os membros atuais aceitariam de novo)? Na exclusão da conta a pedido, o resumo também precisa sair (o que reabre a brecha para quem apaga a conta)?</li>
     <li><span class="tema">Textos dos presentes</span>As frases dos presentes (boas-vindas, aniversário, sentimos sua falta) com os números preenchidos pelos sócios bastam como regra? Precisa avisar antes de desligar um presente ou de mudar os números?</li>
     <li><span class="tema">Preço do dia</span>O preço em pontos de cada prêmio pode mudar a qualquer hora pelos sócios; vale o do momento do “Pagar”, e a tela mostra o número antes. É preciso aviso prévio para aumentar o preço de um prêmio, ou um prazo de transição?</li>
     <li><span class="tema">Pontos usados não voltam</span>Se o pedido com prêmio for feito e depois cancelado ou devolvido, os pontos usados não voltam (decisão do responsável). Isso vale mesmo quando a devolução é por falha da loja (produto errado, atraso)? Precisa de exceção no texto?</li>
     <li><span class="tema">Troca desfeita depois do vencimento</span>Se o pagamento de um pedido com prêmio não se confirma e, nesse meio tempo (minutos), o grupo de pontos de onde a troca saiu venceu, os pontos voltam e vencem logo em seguida. Precisa dizer isso no regulamento, ou é melhor dar alguns dias a mais nesse caso?</li>
     <li><span class="tema">Prêmio com desconto e convênio</span>O prêmio sai inteiro pelos pontos e não entra no desconto do Clube, de funcionário nem de convênio (que valem só sobre os itens pagos). O texto “{{TEXTO_DOS_PREMIOS_NAO_ACUMULA}}” está claro?</li>
-    <li><span class="tema">Aniversário</span>O presente de aniversário usa a data de nascimento que a pessoa informou ao entrar (o aceite já cita o presente de aniversário). Quem entra no Clube já no mês do aniversário recebe no mesmo mês. Algum cuidado a mais (a pessoa pode digitar outra data ao entrar)?</li>
+    <li><span class="tema">Aniversário (atualizada em 23/12/2026)</span>O presente de aniversário usa a data de nascimento que a pessoa informou ao entrar (o aceite já cita o presente de aniversário). Desde 23/12/2026 ele vale na <strong>semana do aniversário</strong>: entra no dia do aniversário e vence no fim do sexto dia depois, no relógio da loja; quem entra no Clube dentro dessa semana ganha na hora, com a mesma validade. Quem nasceu em 29/02 ganha em 28/02 nos anos sem esse dia. O texto da seção 2 está claro? Algum cuidado a mais (a pessoa pode digitar outra data ao entrar; a nova regra de cadastro repetido dificulta abrir outra conta para isso)?</li>
+    <li><span class="tema">Comparar os dados de quem já é membro</span>Para conferir quem pede para entrar, o sistema compara com o CPF, a data de nascimento e o endereço de quem já está no Clube e com o telefone das contas deles. Quem entrou com o aceite antigo (2026-12-19) autorizou “conferir que cada pessoa tem uma conta só”, mas o texto não falava do telefone nem da conferência por uma pessoa da equipe. Isso basta (prevenção de fraude), ou os membros atuais precisam aceitar a versão nova? Que base legal usar para guardar o cadastro de quem ficou para conferir, antes de ser membro (até 30 dias)?</li>
+    <li><span class="tema">O que o gerente vê e o que o cliente lê</span>Na lista da gestão, o gerente vê o nome e o e-mail mascarado das duas contas (a de quem pediu e a que já estava no Clube) e qual critério bateu, sem o dado. Mostrar o nome da outra pessoa ao gerente é aceitável? E a frase única para o cliente (“{{ENTRADA_PARA_CONFERIR}}”), sem dizer o motivo, é adequada, ou ele tem direito a saber qual dado bateu (e como, sem revelar nada da outra pessoa)?</li>
   </ol>
 
-  <h2 class="secao"><span class="num">5</span>Respostas do advogado</h2>
+  <h2 class="secao"><span class="num">6</span>Respostas do advogado</h2>
   {{RESPOSTAS}}
 </section>
 </body>

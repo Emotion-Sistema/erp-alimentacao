@@ -1,10 +1,10 @@
 # 0072: Clube E-MOTION (S12, RC-21): membro, desconto do app, pontos e o resto, em partes
 
 - Data: 19/12/2026
-- Status: proposta. Autorizada pelo responsável em 19/12/2026 ("Posso começar o S12 Clube? SIM!"). **Partes 1 a 3 na
-  `main` (migrações 0090, 0091 e 0094, PRs 365, 371 e 381). Parte 4 (prêmios, troca e presentes) construída na branch
-  `feat/s12-clube-p4` (migração 0095). Respostas do responsável em 22/12/2026 (seção própria; H36 a H43 "todas OK");
-  H28 a H34 e H44 a H59 aguardam o "ok" (a H59 é decisão do coordenador, 23/12/2026).** Nada no ar.
+- Status: proposta. Autorizada pelo responsável em 19/12/2026 ("Posso começar o S12 Clube? SIM!"). **Partes 1 a 4 na
+  `main` (migrações 0090, 0091, 0094 e 0095, PRs 365, 371, 381, 385 e 393). Respostas do responsável em 22/12/2026 (H36 a
+  H43 "todas OK") e em 23/12/2026 (H44 a H59 DECIDIDAS; seção "Respostas do responsável à parte 4"); os ajustes delas na
+  branch `feat/s12-clube-ajustes-h44` (migração 0097). H28 a H34 e H60 a H72 aguardam o "ok".** Nada no ar.
 - Assunto da sessão: S12 Clube E-MOTION (RC-21; RC-07 S12; RC-13 §3a; RC-17; RC-06; ideias 12 e 21)
 - Continua: 0024 (base do Clube e o adendo de 17/12: só os sócios mudam, cada troca vale daqui para frente), 0053 (conta
   do cliente), 0057 a 0060 (pagamento online, convênio e papel da loja), 0061 e 0062 (desconto de funcionário), 0066
@@ -73,7 +73,7 @@ Fatos (código em `main`, 1cd148f):
 | **3 (construída)** | **Pontos**: extrato, ganho no pagamento confirmado, compensatório, validade, saldo na conta, idempotência, concorrência | 0094 |
 | **4 (construída)** | **Prêmios e resgate** (preço do dia), **presentes automáticos** (boas-vindas, aniversário, sentimos sua falta), versões dos prêmios | 0095 |
 | 5 | **Mesa** (faixa "Entrar no Clube", desconto só nos itens que o membro marca, alerta de alergia na comanda, sair ao pagar), cardápio marcando o que a pessoa evita, baixar uma cópia dos dados; **totem T3** junto da frente dos totens | sim |
-| 6 | **Campanhas** por notificação (depende da 0071, Web Push) e "Novidades". Mandar mensagem a clientes pede confirmação específica do responsável | sim |
+| 6 | **Campanhas** por notificação (depende da 0071, Web Push) e "Novidades". Mandar mensagem a clientes pede confirmação específica do responsável. **Presente "desconto em % ou em produto"** entra aqui (H45, responsável, 23/12/2026); **presente ou desconto em R$ nunca** (proibido para sempre) | sim |
 | 7 | **Aba de membros para os sócios** (decisão do responsável, 22/12/2026, que muda a H25): lista dos membros e a ficha de cada um com compras, uso de pontos e carrinhos que não viraram compra; só `dono`, `gerente_geral` e `programador`; toda abertura de ficha na auditoria; o carrinho passa a ficar guardado no servidor; o aceite tem de dizer isso (texto ao jurídico). Não construída agora | sim |
 
 Por que esta ordem: o desconto (parte 1) é a base do motivo para instalar e não depende de pontos. A permissão (parte 2)
@@ -185,6 +185,8 @@ Pendentes:
 - **H8. CPF já em outra conta:** a resposta é "Este CPF já está no Clube em outra conta. Entre nela ou fale com a loja."
   Isso diz que o CPF tem conta, por isso as tentativas são poucas (H21). **Risco:** quem usou o CPF de outra pessoa
   primeiro trava a dona; a loja resolve à mão (pendência). **Recomendação:** aceitar.
+  **Mudou em 23/12/2026 (H44, H64):** a frase é a única da conferência ("Não conseguimos confirmar sua entrada no Clube.
+  Fale com o gerente da loja."), e a entrada fica na lista "Entradas no Clube para conferir", onde o gerente resolve.
 - **H9. Chave própria do Clube** (`ERP_CHAVE_CLUBE`, 32 bytes, no cofre), só na loja; a gestão não decifra o CPF nesta
   etapa. Sem a chave, a loja diz que o Clube não está disponível. **Recomendação:** sim; o "CPF na nota" (RC-06) usa a
   mesma chave quando vier.
@@ -232,7 +234,9 @@ Pendentes:
   maior. **Recomendação:** sim (já construído assim; reversível).
 - **H26.** Quem sai do Clube pode entrar de novo (com o mesmo CPF). O presente de boas-vindas da parte 4 vai uma vez por
   CPF, o que pede guardar um resumo do CPF depois da saída: fica para decidir na parte 4. **Recomendação:** decidir lá.
-  **Decidida na parte 4 (H44):** uma vez por conta, sem guardar nada do CPF depois da saída, até o jurídico responder.
+  **Decidida na parte 4 (H44):** uma vez por conta, sem guardar nada do CPF depois da saída, até o jurídico responder. **Em
+  23/12/2026 (H44 decidida):** além disso, a entrada que bate com outra conta do Clube (CPF, ou 2 entre nascimento, endereço e
+  telefone) fica para o gerente conferir; guardar um resumo depois da saída continua com o jurídico (P1).
 
 ## Parte 2 em detalhe (construída na branch `feat/s12-clube-p2`, migração 0091)
 - **Só os sócios mudam o Clube:** `clube.gerenciar` fica entre as ações exclusivas, só para `dono` (sócio investidor),
@@ -487,6 +491,118 @@ Regras do responsável que esta parte segue: prêmios, o preço em pontos de cad
   conta). O texto do presente diz isso (regras dos prêmios, versão 2026-12-23). Se os pontos do presente já foram usados,
   o saldo fica negativo e os próximos pontos cobrem (H17 "A"). **Recomendação:** sim.
 
+### Respostas do responsável à parte 4 (23/12/2026): DECIDIDAS
+- **Aprovadas como estavam:** H46, H47, H48, H49, H50, H51, H52, H53, H54, H56, H58 e H59.
+- **H57 (mantida):** o valor de referência do ponto é só interno, na gestão; o cliente nunca vê. O responsável lembrou que
+  "não existe prêmio em dinheiro", e isso já é verdade. Conferido: nenhum texto do Clube para o cliente fala em valor do
+  ponto ou em prêmio em dinheiro (teste nas regras dos prêmios e presentes); os únicos "R$" das regras são o de quanto da
+  compra vira ponto (H13/H36: "a cada R$ 1,00 pago em produtos") e o "Pontos não são dinheiro". A linha "Troca de pontos
+  (N pontos) − R$ X" do carrinho é o preço do cardápio do item que o prêmio cobre (H48, aprovada), não um valor do ponto.
+- **H45: "nunca prêmio em dinheiro, sempre em pontos ou desconto em produtos".** Os presentes continuam só em pontos. O
+  presente "desconto em produto" (e em %) fica para a **parte 6 (campanhas)**, sem implementar agora. **"Desconto em R$"
+  é proibido para sempre:** o banco recusa que um presente passe a ser em R$ (gatilho `clube_presente_sem_reais`, migração
+  0097) e a gestão também (`PRESENTE_SEM_DINHEIRO`); ligar fora de pontos continua recusado (`clube_presente_so_pontos`,
+  0095). O que estiver guardado em R$ do cadastro antigo (0018) fica como está, desligado, e só muda para pontos (nada se
+  apaga, RC-17). Conferido: nada no sistema dá presente em dinheiro, crédito ou desconto em R$ no pedido (o desconto do
+  pedido online só é de funcionário, de convênio ou do Clube em %, e o prêmio é um produto pago com pontos).
+- **H55: o presente de aniversário vale na semana do aniversário.** Fica disponível do dia do aniversário até 6 dias depois
+  e vence no fim do 6º dia, no relógio da loja (o fuso de `hoje_na_loja`). Aparece no dia do aniversário (o worker, de hora
+  em hora; quem entra no Clube dentro da semana ganha na hora, na entrada ou na liberação da conferência, com a validade até
+  o fim da semana). Uma vez por ano por conta: a referência é o ano do dia do aniversário (a semana de 28/12 a 03/01 conta
+  no ano em que começou). A validade em dias do presente não vale para o aniversário (a gestão mostra a semana). Texto das
+  regras dos prêmios: versão **2026-12-23b**. Funções do banco: `clube_aniversario_no_ano`, `clube_aniversario_inicio`,
+  `clube_fim_do_dia_na_loja`, `clube_presente_aniversario` (uma conta) e `clube_presentes_dar` e
+  `clube_ponto_movimento_confere` trocadas.
+- **H44 (a mudança maior): proteção contra cadastro repetido no Clube.** Decidido:
+  1. **CPF igual** ao de uma conta do Clube bloqueia sozinho (já era único entre os ativos; quem saiu não tem mais o CPF
+     guardado).
+  2. **Pelo menos 2 entre data de nascimento, endereço e telefone** iguais aos de uma mesma outra conta do Clube bloqueiam. O
+     e-mail fica de fora (já é um por conta).
+  3. **Bloqueia a entrada no Clube, não a conta.** Na loja: "Não conseguimos confirmar sua entrada no Clube. Fale com o
+     gerente da loja." Sem dizer o que bateu nem nada da outra pessoa: a mesma frase, o mesmo código (409) e o mesmo tempo
+     mínimo (1 s) para qualquer motivo, com os limites de tentativas de sempre (H21).
+  4. **Na gestão:** a lista "Entradas no Clube para conferir" (`/clube/entradas`, lista padrão + gaveta) mostra qual
+     critério bateu e com qual conta (nome e e-mail mascarado; nunca o dado). O gerente **libera** ou **recusa**, com motivo
+     opcional; fica a decisão com autor e horário (RC-17) e a auditoria; nada se apaga. Liberar: a pessoa entra no Clube com
+     o cadastro que mandou e recebe as boas-vindas normalmente. Recusar: a conta continua sem o Clube e pode pedir de novo.
+  5. **Quem já saiu do Clube:** nada é guardado depois da saída (o aceite diz que sair apaga); a comparação é só com os
+     dados que existem hoje. A pergunta P1 do jurídico (`docs/juridico/clube-premios/`) foi reescrita: a regra dos 2 entre
+     3 e o pedido de ok para guardar um resumo (hash) desses dados depois da saída, só para isso.
+  6. **Aceite do Clube:** versão nova **2026-12-23** (ver H70).
+  Construção: migração **0097**. Tabelas `clube_entrada_conferencia` (a conta e quando), `clube_entrada_conferencia_conta`
+  (com quais contas e critérios), `clube_entrada_decisao` (liberada, recusada, vencida ou conta apagada; quem, quando,
+  motivo), as três só de inserção e sem dado pessoal, e `clube_entrada_conferencia_dados` (o cadastro guardado só para a
+  conferência, apagado na decisão, no prazo e na exclusão; ninguém lê, só as funções). Funções: `clube_entrada_conferir`
+  (a loja; trava os critérios até o fim da transação, compara e, se bater, grava a entrada para conferir),
+  `clube_entrada_liberar` e `clube_entrada_recusar` (a gestão), `clube_entradas_vencer` (o worker) e a exclusão
+  `loja_conta_apagar_clube` (trocada). Permissão nova `clube.conferir_entradas` (decisão 0011).
+
+#### Hipóteses novas desta rodada (para o "ok" do responsável; todas reversíveis)
+- **H60. 29/02 em ano que não é bissexto:** o aniversário é **28/02** (a semana vai de 28/02 a 06/03). Fica no mês do
+  nascimento. **Alternativa:** 01/03.
+- **H61. Endereço que se compara:** o do cadastro do Clube, que já é estruturado: **CEP + número + complemento**. A rua, o
+  bairro e a cidade não contam (vêm do CEP). Além de maiúscula, acento e espaço, a **pontuação** também é ignorada ("Apto.
+  4-B" = "apto 4b"). Sem complemento é igual a sem complemento (a mesma casa). "Apto" e "Apartamento" contam como diferentes
+  (não há dicionário de abreviações).
+- **H62. Telefone que se compara:** o **da conta** (`cliente_dados`, obrigatório, já só com dígitos; o Clube não tem
+  telefone próprio, e nenhum campo novo foi criado). Comparado pelo **DDD + os últimos 8 dígitos**, sem o 55 do país e o 0:
+  o celular com e sem o 9 da frente é o mesmo telefone.
+- **H63. Com quem se compara, e quando:** só com as contas que **estão no Clube agora** (não com outras entradas que
+  esperam a conferência), e só na **entrada** (corrigir o endereço ou o telefone depois não confere de novo). Até 20 contas
+  que bateram ficam anotadas por entrada.
+- **H64. CPF igual também vai para a lista:** o gerente vê que alguém tentou com o CPF de um membro (ajuda o caso da H8:
+  quem usou o CPF de outra pessoa primeiro). **Liberar fica travado enquanto o CPF estiver em outra conta do Clube** (um CPF
+  por conta); se a outra conta sair, dá para liberar. A frase antiga da H8 ("Este CPF já está no Clube em outra conta...")
+  deixou de existir: vale a frase única.
+- **H65. Uma entrada esperando por conta:** com uma entrada esperando, uma nova tentativa recebe a mesma resposta e **não
+  confere nada** (quem tenta descobrir se um CPF ou telefone é cliente tem uma chance por conta até o gerente decidir),
+  além dos limites de tentativas da H21.
+- **H66. O mesmo tempo:** toda entrada bloqueada responde depois de pelo menos **1 segundo** (contado do começo do pedido),
+  bem acima do que a conferência leva.
+- **H67. Prazo da conferência:** o cadastro guardado espera **30 dias**; depois, a entrada vence (o worker, de hora em hora),
+  o cadastro sai e a pessoa pode pedir de novo. Apagar a conta também tira o cadastro guardado.
+- **H68. Quem confere:** `clube.conferir_entradas` para sócio investidor, sócio gerente, **gerente** e programador (a
+  hipótese do responsável); o **administrador não**. A tela fica no menu "Cardápio", logo abaixo do Clube.
+- **H69. Liberar:** o membro nasce na hora da liberação (as boas-vindas valem no primeiro pedido pago depois dela; o
+  aniversário, se estiver na semana). Os aceites são os gravados no pedido de entrada (o do Clube, o das ofertas e, se
+  marcou, o das alergias).
+- **H70. Aceite do Clube, versão 2026-12-23:** a verificação nova usa o telefone da conta, faz uma pessoa da equipe conferir
+  e guarda o cadastro antes de a pessoa virar membro; o texto de 2026-12-19 não dizia isso. Frase acrescentada: "Para
+  conferir a conta única, o CPF, a data de nascimento, o endereço e o telefone da minha conta são comparados com os de quem
+  já está no Clube; se houver coincidência, minha entrada fica para o gerente da loja conferir, e esses dados ficam
+  guardados só até a conferência (no máximo 30 dias)." Quem já é membro **não** precisa aceitar de novo (pergunta P8 ao
+  jurídico). O texto continua provisório (H12).
+- **H71. Aniversário: entrar ou ser liberado dentro da semana dá o presente na hora** (além do worker de hora em hora), para
+  quem entra no último dia da semana não ficar sem.
+- **H72. R$ proibido:** o presente "desconto em R$" guardado do cadastro antigo fica guardado e desligado (não se apaga),
+  só pode mudar para pontos; nenhum caminho cria ou liga um presente em R$.
+
+### Evidência dos ajustes de 23/12/2026 (migração 0097)
+- `packages/dominio/testes/clube-entradas.teste.ts` (18 testes; PostgreSQL real; a entrada pelo `erp_loja`, a conferência pelo
+  `erp_app`, o prazo pelo `erp_worker`): o CPF sozinho; cada par (nascimento e endereço, nascimento e telefone, endereço e
+  telefone) e os três; um critério só não bloqueia (nem um critério com cada uma de duas contas); quem saiu entra de novo; a
+  normalização do endereço e do telefone (com e sem o 9); a mesma resposta e o mesmo tempo para o CPF, o par e a entrada já
+  esperando; os limites; a lista sem dado pessoal; liberar (membro com o cadastro mandado, decisão, auditoria, eventos, só
+  inserção, uma vez só) e recusar (pode pedir de novo; motivo conferido); o CPF ainda em outra conta (liberar travado até
+  ela sair); cada cargo (sócios, gerente e programador sim; administrador e caixa não, com a recusa na auditoria); dois
+  gerentes decidindo ao mesmo tempo; **duas entradas ao mesmo tempo com dados que colidem (uma terceira conexão segura a
+  trava do nascimento até as duas esperarem): só uma passa direto, a outra cai na conferência**, três voltas; o prazo de 30
+  dias; a conta apagada; os papéis.
+- `packages/dominio/testes/clube-premios.teste.ts`: a H55 (o dia, 6 dias depois, 7 dias depois, amanhã, quem saiu, uma vez
+  por ano, o forjado fora da semana, a troca e o vencimento no fim do 6º dia), entrar dentro da semana, o calendário (virada
+  do ano 28/12 a 03/01, 29/02 em 2027, 2028, 2100 e 2000) e o fuso (a loja num fuso 12 h atrás ou 14 h à frente de UTC: o
+  dia é o da loja e o fim da semana é a meia-noite do fuso da loja); a liberada ganha as boas-vindas e o aniversário; H45
+  (nem a gestão nem o banco deixam um presente passar a R$; o guardado não liga); H57 (nenhuma regra fala em dinheiro).
+- `apps/loja/testes/clube-api.teste.ts`: a mesma resposta HTTP (status, corpo, cabeçalhos) para os três motivos; a conta
+  mostra só a espera. `apps/gestao/testes/matriz-api.teste.ts`: as 3 rotas novas, cargo por cargo.
+- `packages/banco/testes/migracao-0097.teste.ts`: ida, volta letra por letra das 3 funções trocadas, recusa com entrada
+  para conferir (ou só o evento dela) e ida de novo.
+- Telas: `apps/gestao/testes-tela/clube-entradas.spec.ts` (o gerente libera e recusa pela gaveta; o administrador e o caixa
+  recebem o bloqueio; celular) e `loja-clube.spec.ts` (a segunda conta com os mesmos dados vê só a mensagem e, liberada,
+  vira membro).
+- Testes antigos ajustados: os cadastros de teste do Clube passam a ter telefone e complemento únicos
+  (`telefoneDeTeste`, `complementoDeTeste` em `testes/apoio.ts`), senão cairiam na conferência por acaso.
+
 ### Revisão do PR 385 (APROVADO COM AJUSTES, 23/12/2026), corrigida na mesma branch
 1. **Lotes (MÉDIO):** `clube_pontos_lotes` espalhava o total usado pelos lotes a cada leitura, então um lote criado DEPOIS
    que vence antes "pagava" trocas antigas (180 pontos de 12 meses, troca de 100, presente de 50 por 1 dia: o presente
@@ -652,7 +768,8 @@ B. **O custo da conta dos lotes crescia mais que o extrato (MÉDIO):** a conta p
   (H14, H19).
 - Ferramenta do encarregado de dados na gestão (CPF tomado por outra pessoa, exclusão por outro canal).
 - Partes 5 a 7.
-- Jurídico da parte 4 (`docs/juridico/clube-premios/`, P1 a P7), com a H44 (CPF depois da saída).
+- Jurídico da parte 4 (`docs/juridico/clube-premios/`, P1 a P9): o resumo dos dados depois da saída (P1, H44), o aceite
+  2026-12-23 e os membros atuais (P8) e o que o gerente vê e o cliente lê (P9).
 
 ## Critério de aceite e evidência (parte 1)
 - `packages/dominio/testes/clube-membro.teste.ts` (PostgreSQL real, papel `erp_loja`): entrar (CPF inválido, menor de

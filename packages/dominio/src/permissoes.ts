@@ -70,6 +70,8 @@ export const ACOES = [
   // Clube E-MOTION (RC-21, decisão 0024): regras do desconto, pontos, prêmios, presentes e campanhas
   "clube.ver",
   "clube.gerenciar",
+  // Entradas no Clube para conferir (decisão 0072, H44, 23/12/2026): liberar ou recusar a entrada que bateu com outra conta.
+  "clube.conferir_entradas",
   // Pedido e atendimento
   "pedidos.lancar",
   "mesas.numerar", // escolher o número de cada mesa do mapa (supervisor e acima, 25/11/2026)
@@ -224,6 +226,10 @@ export const ACOES_EXCLUSIVAS: Readonly<Partial<Record<Acao, readonly Cargo[]>>>
   // prêmios, presentes e campanhas mexem em dinheiro. Nem o administrador nem o gerente (não sócio); o programador também
   // ("Programador pode fazer tudo no sistema"). Ver (`clube.ver`) continua com a gerência.
   "clube.gerenciar": ["dono", "gerente_geral", "programador"],
+  // Conferir as entradas no Clube que bateram com outra conta (H44 da 0072, hipótese do responsável de 23/12/2026: gerente,
+  // sócios e programador). Fica entre as exclusivas para não ir ao administrador pelo TUDO. É quem atende a pessoa na loja
+  // ("Fale com o gerente da loja").
+  "clube.conferir_entradas": ["dono", "gerente_geral", "gerente", "programador"],
   // Definir nova senha de outra pessoa (19/12/2026, decisão 0011): só o sócio investidor e o programador (nem o
   // administrador nem o sócio gerente, que não mexem em quem é sócio investidor).
   "usuarios.nova_senha": ["dono", "programador"],
@@ -253,17 +259,17 @@ const sem = (lista: readonly Acao[], ...tirar: (readonly Acao[] | Acao)[]) => {
 };
 
 export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
-  dono: [...TUDO, "funcionarios.aviso_conta", "clube.gerenciar", "usuarios.nova_senha"], // Sócio investidor
+  dono: [...TUDO, "funcionarios.aviso_conta", "clube.gerenciar", "clube.conferir_entradas", "usuarios.nova_senha"], // Sócio investidor
   administrador: TUDO,
   // Sócio gerente: o mesmo que o sócio investidor (decisão 0041), mais a tela da cafeteria (decisão 0064).
-  gerente_geral: [...TUDO, "funcionarios.aviso_conta", "clube.gerenciar", "producao.cafeteria"],
+  gerente_geral: [...TUDO, "funcionarios.aviso_conta", "clube.gerenciar", "clube.conferir_entradas", "producao.cafeteria"],
   // Gerente que não é sócio: tudo, exceto financeiro (RC-12, decisão 0008) e configuração do sistema.
   // É o que o gerente geral tinha até a decisão 0041.
   // Decisão 0048 (hipótese): nem a configuração fiscal da loja nem o cadastro fiscal dos produtos.
   // Decisão 0052 (RC-07 §4.2, 18/11/2026): edita o site, mas não publica.
   // Decisão 0062 (15/12/2026): a chave do desconto de funcionário é só dos sócios e do administrador.
   // Decisão 0064: opera a tela da cafeteria.
-  gerente: [...sem(TUDO, ACOES_FINANCEIRAS, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", "funcionarios.desconto"), "producao.cafeteria"],
+  gerente: [...sem(TUDO, ACOES_FINANCEIRAS, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", "funcionarios.desconto"), "producao.cafeteria", "clube.conferir_entradas"],
   financeiro: [
     "financeiro.ver",
     "financeiro.gerenciar",

@@ -167,7 +167,14 @@ function CartaoDoPresente({
           />
         )}
         <div className="linha-editavel__numeros">
-          <Campo rotulo={TC.presentes.validade} explicacao={TC.presentes.validadeAjuda} exemplo={TC.presentes.validadeExemplo} value={validade} inputMode="numeric" maxLength={2} autoComplete="off" className="linha-editavel__numero" disabled={leitura} onChange={(e) => setValidade(e.target.value)} />
+          {p.tipo === "aniversario" ? (
+            // H55 (responsável, 23/12/2026): a validade do aniversário é a semana dele, fixa; a de dias não vale aqui.
+            <p className="clube__previa-frase" data-testid="validade-do-aniversario">
+              {TC.presentes.semanaDoAniversario}
+            </p>
+          ) : (
+            <Campo rotulo={TC.presentes.validade} explicacao={TC.presentes.validadeAjuda} exemplo={TC.presentes.validadeExemplo} value={validade} inputMode="numeric" maxLength={2} autoComplete="off" className="linha-editavel__numero" disabled={leitura} onChange={(e) => setValidade(e.target.value)} />
+          )}
           {p.tipo === "sentimos_falta" && (
             <Campo rotulo={TC.presentes.dias} explicacao={TC.presentes.diasAjuda} exemplo={TC.presentes.diasExemplo} value={dias} inputMode="numeric" maxLength={3} autoComplete="off" className="linha-editavel__numero" disabled={leitura} onChange={(e) => setDias(e.target.value)} />
           )}

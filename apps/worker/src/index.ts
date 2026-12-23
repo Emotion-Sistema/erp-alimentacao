@@ -41,7 +41,7 @@ import { conferirCobrancasPix, provedorPixDoAmbiente } from "@erp/dominio";
 import { emissorFiscalDoAmbiente, rodarFiscal } from "@erp/dominio";
 import { BATIDA_A_CADA_MS, baterCoracao, PROCESSO_WORKER } from "@erp/dominio";
 import { conferirTreinoAoLigar } from "@erp/dominio";
-import { conferirPagamentosOnline, limparDadosCurtosDaLoja, marcarCodigosDaLojaVencidos, processarDevolucoesOnline, provedorCartaoDoAmbiente, vencerPontosDoClube, darPresentesDoClube } from "@erp/dominio";
+import { conferirPagamentosOnline, limparDadosCurtosDaLoja, marcarCodigosDaLojaVencidos, processarDevolucoesOnline, provedorCartaoDoAmbiente, vencerPontosDoClube, darPresentesDoClube, vencerEntradasDoClube } from "@erp/dominio";
 import { chavesDoWebPush } from "@erp/dominio";
 import { rodarAvisosDaLoja } from "@erp/dominio/loja-avisos-envio";
 
@@ -448,7 +448,13 @@ function voltaDosPontos() {
     .then((n) => {
       if (n > 0) log("info", "presentes do Clube dados", { presentes: n });
     })
-    .catch((erro: unknown) => log("erro", "falha ao vencer os pontos ou dar os presentes do Clube", { erro: erro instanceof Error ? erro.message : String(erro) }))
+    // As entradas no Clube que esperam a conferência há mais de 30 dias vencem (decisão 0072, H44): o cadastro guardado para
+    // a conferência sai, e a pessoa pode pedir de novo. Só o número no registro.
+    .then(() => vencerEntradasDoClube(db))
+    .then((n) => {
+      if (n > 0) log("info", "entradas no Clube vencidas sem conferência", { entradas: n });
+    })
+    .catch((erro: unknown) => log("erro", "falha ao vencer os pontos, dar os presentes ou vencer as entradas do Clube", { erro: erro instanceof Error ? erro.message : String(erro) }))
     .finally(() => (pontosEmAndamento = null));
 }
 voltaDosPontos();

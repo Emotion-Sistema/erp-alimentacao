@@ -43,6 +43,7 @@ export * from "./combos";
 export * from "./importar";
 export * from "./clube";
 export * from "./clube-comum";
+export * from "./clube-entradas";
 export * from "./clube-membro";
 export * from "./clube-pontos";
 export * from "./clube-premios";

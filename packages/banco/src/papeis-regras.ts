@@ -48,6 +48,12 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE INSERT, UPDATE ON clube_premio, clube_presente FROM erp_worker;
     REVOKE UPDATE ON clube_ponto_referencia FROM erp_app;
     REVOKE ALL ON clube_ponto_referencia FROM erp_worker;
+    -- Entradas no Clube para conferir (migração 0097, decisão 0072, H44): a gestão só lê (a entrada, as contas que bateram e
+    -- os critérios, sem dado pessoal) e decide pelas funções do banco; o cadastro guardado para a conferência ninguém lê
+    -- (só as funções). O worker não lê nada delas: só vence as antigas pela função.
+    REVOKE INSERT, UPDATE ON clube_entrada_conferencia, clube_entrada_conferencia_conta, clube_entrada_decisao FROM erp_app;
+    REVOKE ALL ON clube_entrada_conferencia, clube_entrada_conferencia_conta, clube_entrada_decisao FROM erp_worker;
+    REVOKE ALL ON clube_entrada_conferencia_dados FROM erp_app, erp_worker;
     -- Avisos no celular da loja online (migração 0087, decisão 0071): o endereço e as chaves do aparelho do cliente. A gestão
     -- nunca lê o endereço, as chaves nem os avisos enviados; só pode ENCERRAR a inscrição (como a loja), para a exclusão a
     -- pedido da conta (LGPD) rodar com o papel do aplicativo também. O worker lê, cria os avisos e apaga os dados do aparelho.
@@ -58,6 +64,11 @@ export const PERMISSOES_DAS_TABELAS = `
     -- que aplicam estas permissões terem o mesmo que a implantação: num PostgreSQL novo (o CI), os papéis nascem depois
     -- das migrações, e as funções novas (como as da 0079, decisão 0061) ficavam sem EXECUTE para eles.
     GRANT EXECUTE ON ALL ROUTINES IN SCHEMA public TO erp_app, erp_worker;
+    -- Menos as do Clube que são de um caminho só (migração 0097): entrar no Clube (e o presente de aniversário de uma conta)
+    -- é da loja; liberar e recusar a entrada, da gestão; vencer as entradas sem conferência, do worker.
+    REVOKE EXECUTE ON FUNCTION clube_entrada_conferir(integer, text, text, date, text, jsonb, boolean, text[], boolean), clube_presente_aniversario(integer) FROM erp_app, erp_worker;
+    REVOKE EXECUTE ON FUNCTION clube_entrada_liberar(bigint, integer, text), clube_entrada_recusar(bigint, integer, text) FROM erp_worker;
+    REVOKE EXECUTE ON FUNCTION clube_entradas_vencer(integer) FROM erp_app;
 `;
 
 /**
@@ -180,6 +191,10 @@ export const TABELAS_DA_LOJA = {
     // (para as regras na conta). Nem o valor de referência do ponto (só da gestão), nem a mensagem do presente.
     clube_premio_versao: ["id", "premio_id", "nome", "descricao", "pontos", "produto_id", "ativo"],
     clube_presente: ["tipo", "ligado", "beneficio", "valor", "validade_dias", "dias_sem_pedir"],
+    // Entrada no Clube para conferir (migração 0097, H44): só se a própria conta tem uma entrada esperando (a conta mostra
+    // "fale com o gerente"). Nem as outras contas que bateram, nem os critérios, nem o cadastro guardado.
+    clube_entrada_conferencia: ["id", "conta_id"],
+    clube_entrada_decisao: ["conferencia_id"],
   } as Record<string, string[]>,
 };
 
@@ -196,8 +211,14 @@ export const FUNCOES_DA_LOJA: string[] = [
   // Os pontos do Clube (migração 0094, parte 3): os lotes da conta (só leem o extrato, que a loja já lê) e o vencimento da
   // conta ao abrir "Sua conta" (SECURITY DEFINER, estreita: só grava o vencimento devido daquela conta, conferido pelo
   // banco; a loja não insere no extrato).
+  // A entrada no Clube com a conferência do cadastro repetido (migração 0097, H44; SECURITY DEFINER, estreita: compara com
+  // as outras contas do Clube sem devolver nada delas, e grava só a entrada para conferir desta conta) e o presente de
+  // aniversário de quem entra na semana do aniversário (H55; SECURITY DEFINER: só o presente desta conta, conferido pelo
+  // banco).
+  "clube_entrada_conferir(integer, text, text, date, text, jsonb, boolean, text[], boolean)",
   "clube_pontos_lotes(integer)",
   "clube_pontos_vencer(integer)",
+  "clube_presente_aniversario(integer)",
   "clube_versao_vigente()",
   "fim_do_aviso(integer, timestamp with time zone)",
   "hoje_na_loja()",

@@ -5,6 +5,8 @@
  * - Entrar: CPF, nascimento (18 anos ou mais), CEP com "Buscar endereço" (o servidor pergunta só o CEP ao serviço
  *   público; sem resposta, a pessoa digita), endereço, alergias (opcional, com o aceite próprio e destacado: é informação
  *   de saúde), ofertas por notificação (opcional) e o aceite do Clube, com o link da política de privacidade.
+ * - Entrada para conferir (H44): quando o cadastro bate com outra conta do Clube, a conta mostra só "Não conseguimos
+ *   confirmar sua entrada no Clube. Fale com o gerente da loja." até a gestão decidir.
  * - Membro: o CPF só mascarado, o nascimento, o endereço (corrigir), as alergias (mudar ou tirar), as ofertas (ligar ou
  *   desligar em um toque) e sair do Clube (apaga o cadastro do Clube).
  * - Pontos (decisão 0072, parte 3): o saldo, o próximo vencimento, o extrato e as regras dos pontos em vigor (com o que
@@ -15,6 +17,7 @@ import { useState, type FormEvent } from "react";
 import { ENDERECO_DA_PRIVACIDADE } from "@erp/dominio/cliente-conta";
 import {
   cepNaTela,
+  ENTRADA_PARA_CONFERIR,
   TEXTO_DO_ACEITE_DAS_ALERGIAS,
   TEXTO_DO_ACEITE_DAS_OFERTAS,
   TEXTO_DO_ACEITE_DO_CLUBE,
@@ -44,6 +47,11 @@ export function ClubeNaConta({ clube, ocupado, agir }: { clube: ClubeDaConta; oc
       <h2 id="lo-clube-titulo">Clube E-MOTION</h2>
       {clube.membro ? (
         <Membro clube={clube} membro={clube.membro} ocupado={ocupado} agir={agir} />
+      ) : clube.conferencia ? (
+        // A entrada espera a conferência do gerente (H44 da 0072): só a frase, sem o formulário e sem dizer o motivo.
+        <p className="lo-aviso" role="status" data-testid="clube-em-conferencia">
+          {ENTRADA_PARA_CONFERIR}
+        </p>
       ) : clube.aberto ? (
         <EntrarNoClube clube={clube} ocupado={ocupado} agir={agir} />
       ) : (

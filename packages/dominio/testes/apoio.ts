@@ -1,4 +1,5 @@
 import { criarBanco, sql, type Banco } from "@erp/banco";
+import { randomUUID } from "node:crypto";
 import { TOTP } from "otpauth";
 import { confirmarSegundoFator, DINHEIRO, encerrarSemPagamento, entrar, exigeSegundoFator, iniciarSegundoFator, recontarEnvelope, semear, SENHA_DE_TESTE, type Ator } from "../src/index";
 import { LOGINS_TECNICOS } from "../src/usuarios-tecnicos";
@@ -251,3 +252,14 @@ export async function noMesmoMinutoDoRelogio<T>(rajada: () => Promise<T>, margem
     }
   }
 }
+
+/**
+ * Telefone fictício que não se repete na rodada (DDD 32, celular): a entrada no Clube compara o telefone da conta com o das
+ * outras contas do Clube (decisão 0072, H44), e dois testes com o mesmo telefone sorteado cairiam na conferência por acaso.
+ * A base vem do relógio (cada arquivo começa num milissegundo diferente, segundos depois do anterior) e anda de 1 em 1.
+ */
+let telefoneDaRodada = (Date.now() % 10_000_000) * 9;
+export const telefoneDeTeste = () => `329${String(++telefoneDaRodada % 100_000_000).padStart(8, "0")}`;
+/** Um complemento de endereço único (o endereço do Clube é comparado pelo CEP, número e complemento, H44). */
+let complementoDaRodada = 0;
+export const complementoDeTeste = () => `Apto ${randomUUID().slice(0, 8)}-${++complementoDaRodada}`;

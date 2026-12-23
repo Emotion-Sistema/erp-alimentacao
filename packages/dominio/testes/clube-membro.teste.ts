@@ -21,7 +21,7 @@ import {
   contaDaSessao,
   cpfFicticio,
   CLUBE_FICA_COM_O_CONVENIO,
-  CPF_EM_OUTRA_CONTA,
+  ENTRADA_PARA_CONFERIR,
   criarUsuario,
   decidirPedidoDeVinculo,
   descontoDoClubeDaConta,
@@ -67,7 +67,7 @@ import {
   VERSAO_DO_ACEITE_DO_CLUBE,
   type Ator,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, encerrarOsAbertos, prepararDados, versaoDoClubeDaquiA, zerarJanelaDoCodigoDaLoja } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, encerrarOsAbertos, prepararDados, versaoDoClubeDaquiA, zerarJanelaDoCodigoDaLoja, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
 let outroDb: Banco;
@@ -89,7 +89,8 @@ let centro: number;
 const s = randomUUID().slice(0, 6).replace(/[^a-z0-9]/g, "x");
 let n = 0;
 const nome = (b: string) => `${b} ${s} ${++n}`;
-const telefone = () => `329${String(10_000_000 + Math.floor(Math.random() * 89_999_999)).slice(0, 8)}`;
+// Telefone e complemento únicos: a entrada no Clube compara com as outras contas do Clube (H44).
+const telefone = telefoneDeTeste;
 const REGRAS_DA_LOJA = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, limitePorFaixa: null, faixaMinutos: 30, prazoExtraMin: 0 };
 const TODO_DIA = [1, 2, 3, 4, 5, 6, 7].map((dia) => ({ dia, modo: "todo_horario", inicio: null, fim: null }));
 /** As regras do Clube destes testes: ligado, 5% em todas as categorias, sem teto, todo o horário. */
@@ -168,7 +169,7 @@ const cadastro = (extra: Record<string, unknown> = {}) => ({
   cpf: cpfFicticio(),
   nascimento: "1990-05-10",
   cep: "36010-010",
-  endereco: ENDERECO,
+  endereco: { ...ENDERECO, complemento: complementoDeTeste() },
   aceites: { clube: VERSAO_DO_ACEITE_DO_CLUBE },
   ...extra,
 });
@@ -209,7 +210,7 @@ const DOIS_PRATOS_E_SUCO = () => [
 describe("os textos dos aceites", () => {
   it("cada texto está preso à sua versão (mudou o texto, mude a versão)", () => {
     const resumo = (t: string) => createHash("sha256").update(t).digest("hex").slice(0, 16);
-    expect({ v: VERSAO_DO_ACEITE_DO_CLUBE, r: resumo(TEXTO_DO_ACEITE_DO_CLUBE) }).toEqual({ v: "2026-12-19", r: "57ccb098fe56c4de" });
+    expect({ v: VERSAO_DO_ACEITE_DO_CLUBE, r: resumo(TEXTO_DO_ACEITE_DO_CLUBE) }).toEqual({ v: "2026-12-23", r: "51fe7606e37bafb7" });
     expect({ v: VERSAO_DO_ACEITE_DAS_ALERGIAS, r: resumo(TEXTO_DO_ACEITE_DAS_ALERGIAS) }).toEqual({ v: "2026-12-19", r: "6664e6d2ed5dc6e3" });
     expect({ v: VERSAO_DO_ACEITE_DAS_OFERTAS, r: resumo(TEXTO_DO_ACEITE_DAS_OFERTAS) }).toEqual({ v: "2026-12-19", r: "5045e74521569268" });
   });
@@ -276,8 +277,10 @@ describe("entrar no Clube", () => {
   it("entra: CPF só mascarado na resposta, cifrado e resumido no banco (nunca em claro), aceites com a versão, evento sem o dado", async () => {
     const c = await novaConta();
     const cpf = cpfFicticio();
-    const r = await entrarNoClube(loja, c.segredo, cadastro({ cpf, aceites: { clube: VERSAO_DO_ACEITE_DO_CLUBE, ofertas: VERSAO_DO_ACEITE_DAS_OFERTAS } }));
-    expect(r.membro).toMatchObject({ cpf: `***.${cpf.slice(3, 6)}.${cpf.slice(6, 9)}-**`, cep: "36010010", endereco: ENDERECO, alergias: null, ofertas: true });
+    const dados = cadastro({ cpf, aceites: { clube: VERSAO_DO_ACEITE_DO_CLUBE, ofertas: VERSAO_DO_ACEITE_DAS_OFERTAS } });
+    const r = await entrarNoClube(loja, c.segredo, dados);
+    expect(r.membro).toMatchObject({ cpf: `***.${cpf.slice(3, 6)}.${cpf.slice(6, 9)}-**`, cep: "36010010", endereco: dados.endereco, alergias: null, ofertas: true });
+    expect(r.conferencia).toBe(false);
     expect(JSON.stringify(r)).not.toContain(cpf);
     const d = (await sql<{ cpf_resumo: string; cpf_cifrado: string }>`SELECT cpf_resumo, cpf_cifrado FROM clube_membro_dados WHERE conta_id = ${c.contaId}`.execute(db)).rows[0]!;
     expect(d.cpf_resumo).toMatch(/^[0-9a-f]{64}$/);
@@ -294,17 +297,18 @@ describe("entrar no Clube", () => {
     expect((await erroDe(entrarNoClube(loja, c.segredo, cadastro()))).message).toBe("Você já está no Clube.");
   });
 
-  it("um CPF por conta: o mesmo CPF em outra conta é recusado (com o evento, sem o dado) e nada fica gravado nela", async () => {
+  it("um CPF por conta: o mesmo CPF em outra conta não entra (fica para conferir, H44; com o evento, sem o dado) e nada fica no Clube", async () => {
     const a = await membro();
     const b = await novaConta();
     const e = await erroDe(entrarNoClube(loja, b.segredo, cadastro({ cpf: a.cpf })));
-    expect([e.codigo, e.message]).toEqual(["conflito", CPF_EM_OUTRA_CONTA]);
-    // Digitado com pontos e traço: o mesmo CPF.
+    expect([e.codigo, e.message]).toEqual(["conflito", ENTRADA_PARA_CONFERIR]);
+    // Digitado com pontos e traço: o mesmo CPF (e, com a entrada já esperando, a mesma resposta).
     const comPontos = `${a.cpf.slice(0, 3)}.${a.cpf.slice(3, 6)}.${a.cpf.slice(6, 9)}-${a.cpf.slice(9)}`;
-    expect((await erroDe(entrarNoClube(loja, b.segredo, cadastro({ cpf: comPontos })))).message).toBe(CPF_EM_OUTRA_CONTA);
+    expect((await erroDe(entrarNoClube(loja, b.segredo, cadastro({ cpf: comPontos })))).message).toBe(ENTRADA_PARA_CONFERIR);
     expect((await clubeDaConta(db, b.contaId)).membro).toBeNull();
+    expect((await clubeDaConta(db, b.contaId)).conferencia).toBe(true);
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM clube_membro WHERE conta_id = ${b.contaId}`.execute(db)).rows[0]!.n).toBe(0);
-    expect((await sql<{ tipo: string }>`SELECT tipo FROM cliente_evento WHERE conta_id = ${b.contaId} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.tipo).toBe("clube_recusado");
+    expect((await sql<{ tipo: string }>`SELECT tipo FROM cliente_evento WHERE conta_id = ${b.contaId} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.tipo).toBe("clube_conferencia");
   });
 
   it("duas entradas da mesma conta ao mesmo tempo (duas conexões): uma entra, a outra é recusada; um membro só", async () => {

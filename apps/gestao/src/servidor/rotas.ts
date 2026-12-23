@@ -95,6 +95,9 @@ import {
   cancelarTrocaAgendada,
   salvarPremio,
   salvarReferenciaDoPonto,
+  entradasDoClube,
+  liberarEntradaDoClube,
+  recusarEntradaDoClube,
   salvarPresente,
   agendarCampanha,
   cancelarCampanha,
@@ -734,6 +737,10 @@ export const cancelarCampanhaDoClube = seguro(async (req) => json(await cancelar
 export const cancelarTrocaDoClube = seguro(async (req) => json(await cancelarTrocaAgendada(obterBanco(), await ator(req), await corpoJson(req))));
 // O valor de referência do ponto (decisão 0072, parte 4, H14): só para a gestão (sugestão de preço dos prêmios).
 export const gravarReferenciaDoPonto = seguro(async (req) => json(await salvarReferenciaDoPonto(obterBanco(), await ator(req), await corpoJson(req))));
+// Entradas no Clube para conferir (decisão 0072, H44): a lista e liberar ou recusar (clube.conferir_entradas).
+export const verEntradasDoClube = seguro(async (req) => json(await entradasDoClube(obterBanco(), await ator(req))));
+export const liberarEntradaNoClube = seguro(async (req) => json(await liberarEntradaDoClube(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
+export const recusarEntradaNoClube = seguro(async (req) => json(await recusarEntradaDoClube(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
 
 // Foto do produto (decisão 0022). Confere a permissão ANTES de ler o arquivo.
 const LIMITE_DA_FOTO = Math.ceil(FOTO_BYTES_MAXIMO / 3) * 4 + 16 * 1024;

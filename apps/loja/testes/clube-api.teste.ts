@@ -9,14 +9,14 @@ import { sql, type Banco } from "@erp/banco";
 import {
   buscadorSimulado,
   cpfFicticio,
-  CPF_EM_OUTRA_CONTA,
+  ENTRADA_PARA_CONFERIR,
   enviadorSimulado,
   salvarRegrasDoClube,
   VERSAO_DO_ACEITE,
   VERSAO_DO_ACEITE_DO_CLUBE,
   type Ator,
 } from "@erp/dominio";
-import { atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "../../../packages/dominio/testes/apoio";
+import { atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, prepararDados, telefoneDeTeste } from "../../../packages/dominio/testes/apoio";
 import * as conta from "../src/servidor/conta";
 
 let db: Banco;
@@ -60,14 +60,23 @@ function req(caminho: string, opcoes: { metodo?: string; corpo?: unknown; cookie
 }
 const agir = (acao: string, opcoes: Parameters<typeof req>[1] = {}) => conta.agirNaConta(req(`/api/loja/conta/${acao}`, opcoes), { params: Promise.resolve({ acao }) });
 
-async function entrarPelaApi(): Promise<string> {
+/** Uma conta pela API, com o telefone dado ou um único (a entrada no Clube compara o telefone, H44). */
+async function entrarPelaApi(telefone = telefoneDeTeste()): Promise<string> {
   const email = `clube.api.${s}.${++n}@exemplo.com`;
   const c = await (await agir("codigo", { corpo: { email } })).json();
-  const r = await agir("entrar", { corpo: { email, codigo: c.codigoDeTeste, cadastro: { nome: "Cliente Clube API", telefone: "32999992222", aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } } });
+  const r = await agir("entrar", { corpo: { email, codigo: c.codigoDeTeste, cadastro: { nome: "Cliente Clube API", telefone, aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } } });
   expect(r.status).toBe(200);
   return r.headers.get("set-cookie")!.split(";")[0]!;
 }
-const cadastro = (cpf = cpfFicticio()) => ({ cpf, nascimento: "1985-07-01", cep: "36010-010", endereco: ENDERECO, aceites: { clube: VERSAO_DO_ACEITE_DO_CLUBE } });
+/** O cadastro do Clube com um endereço único (o complemento), para não bater com outras contas do Clube (H44). */
+const cadastro = (cpf = cpfFicticio(), extra: Record<string, unknown> = {}) => ({
+  cpf,
+  nascimento: "1985-07-01",
+  cep: "36010-010",
+  endereco: { ...ENDERECO, complemento: complementoDeTeste() },
+  aceites: { clube: VERSAO_DO_ACEITE_DO_CLUBE },
+  ...extra,
+});
 
 describe("API do Clube na conta", () => {
   it("Origin obrigatório: sem ele ou de outro site, 403 e nada gravado", async () => {
@@ -94,13 +103,35 @@ describe("API do Clube na conta", () => {
     const v = await (await conta.verConta(req("/api/loja/conta", { metodo: "GET", cookie }))).json();
     expect(v.conta.clube).toMatchObject({ aberto: true, desconto: "5% no app", buscaDeCep: true, membro: { cpf: corpo.membro.cpf } });
     expect((await (await conta.verConta(req("/api/loja/conta", { metodo: "GET" }))).json()).conta).toBeNull();
-    // O mesmo CPF por outra conta: 409 com a frase, sem detalhe técnico.
+    // O mesmo CPF por outra conta: 409 com a frase única da conferência (H44), sem detalhe técnico.
     const outro = await entrarPelaApi();
     const e = await agir("clube-entrar", { cookie: outro, corpo: cadastro(cpf) });
-    expect([e.status, await e.json()]).toEqual([409, { erro: "conflito", mensagem: CPF_EM_OUTRA_CONTA }]);
+    expect([e.status, await e.json()]).toEqual([409, { erro: "conflito", mensagem: ENTRADA_PARA_CONFERIR }]);
     // Sair pela API.
     const sair = await agir("clube-sair", { cookie, corpo: { confirmar: true } });
     expect([sair.status, (await sair.json()).membro]).toEqual([200, null]);
+  });
+
+  it("entrada para conferir (H44): a mesma resposta HTTP para o CPF, para dois dados iguais e para a entrada já esperando; a conta mostra só a espera", async () => {
+    const telefone = telefoneDeTeste();
+    const dono = await entrarPelaApi(telefone);
+    const cpf = cpfFicticio();
+    const dados = cadastro(cpf, { nascimento: "1979-11-30" });
+    expect((await agir("clube-entrar", { cookie: dono, corpo: dados })).status).toBe(200);
+    const resposta = async (r: Response) => ({ status: r.status, corpo: await r.text(), tipo: r.headers.get("content-type"), cache: r.headers.get("cache-control"), cookie: r.headers.get("set-cookie") });
+    const porCpf = await entrarPelaApi();
+    const r1 = await resposta(await agir("clube-entrar", { cookie: porCpf, corpo: cadastro(cpf) }));
+    const porPar = await entrarPelaApi(telefone);
+    const r2 = await resposta(await agir("clube-entrar", { cookie: porPar, corpo: cadastro(cpfFicticio(), { nascimento: "1979-11-30" }) }));
+    const r3 = await resposta(await agir("clube-entrar", { cookie: porCpf, corpo: cadastro() }));
+    expect(r1).toEqual({ status: 409, corpo: JSON.stringify({ erro: "conflito", mensagem: ENTRADA_PARA_CONFERIR }), tipo: expect.stringContaining("application/json"), cache: "no-store", cookie: null });
+    expect(r2).toEqual(r1);
+    expect(r3).toEqual(r1);
+    // A conta mostra a espera; nada da outra pessoa nem do que bateu.
+    const v = await (await conta.verConta(req("/api/loja/conta", { metodo: "GET", cookie: porPar }))).json();
+    expect(v.conta.clube).toMatchObject({ membro: null, conferencia: true });
+    // (O telefone é o da própria conta, igual de propósito; o CPF e o endereço da outra pessoa, não.)
+    for (const proibido of [cpf, "1979-11-30", (dados.endereco as { complemento: string }).complemento, "criterio", "batida"]) expect(JSON.stringify(v), proibido).not.toContain(proibido);
   });
 
   it("sem conta logada: 401 em todas as ações do Clube e no CEP", async () => {

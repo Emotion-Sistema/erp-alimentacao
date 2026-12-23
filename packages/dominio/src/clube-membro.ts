@@ -16,6 +16,7 @@ import { CepIndisponivel, type BuscadorDeCep, type EnderecoDoCep } from "./cep";
 import { contaDaSessao } from "./cliente-conta";
 import { descontoDoClube, textoDoPercentual, type HorarioDoDesconto, type ResultadoDoDesconto } from "./clube-comum";
 import {
+  ENTRADA_PARA_CONFERIR,
   IDADE_MINIMA_DO_CLUBE,
   idadeEm,
   UFS,
@@ -172,7 +173,12 @@ const esquemaEntrar = z
 export const LIMITES_DO_CLUBE = { conta10min: 5, contaDia: 10, ipDia: 20, cepContaHora: 60 } as const;
 
 const BLOQUEADO = "Muitas tentativas. Espere um pouco e tente de novo.";
-export const CPF_EM_OUTRA_CONTA = "Este CPF já está no Clube em outra conta. Entre nela ou fale com a loja.";
+/**
+ * O tempo mínimo da resposta de uma entrada que ficou para conferir (H44): o mesmo para qualquer motivo (CPF, dois dados
+ * iguais, uma entrada já esperando), bem acima do que a conferência leva, para o tempo não dizer o motivo.
+ */
+export const PISO_DA_ENTRADA_PARA_CONFERIR_MS = 1000;
+const esperarOPiso = (inicio: number) => new Promise<void>((ok) => setTimeout(ok, Math.max(0, inicio + PISO_DA_ENTRADA_PARA_CONFERIR_MS - performance.now())));
 export const CLUBE_FECHADO = "O Clube E-MOTION ainda não começou. Você pode pedir normalmente.";
 export const MENOR_DE_IDADE = `O Clube é para quem tem ${IDADE_MINIMA_DO_CLUBE} anos ou mais. Você pode pedir normalmente, sem o Clube.`;
 
@@ -297,8 +303,9 @@ export async function clubeDaConta(db: Banco, contaId: number, buscaDeCep = fals
     regrasDosPontos: pontos?.regras ?? regrasDosPontos(await regrasDosPontosAgora(db)),
     // Os prêmios para trocar (parte 4 da 0072): só para membro ativo.
     premios: await premiosDaConta(db, m !== null),
+    conferencia: false,
   };
-  if (!m) return { ...base, membro: null };
+  if (!m) return { ...base, conferencia: await entradaEsperando(db, contaId), membro: null };
   const d = (
     await sql<{ entrou_em: Date; cpf_cifrado: string; nascimento: string; cep: string; endereco: EnderecoDoMembro; ofertas: boolean; alergenicos: string[] | null; outra: boolean | null }>`
       SELECT m.entrou_em, d.cpf_cifrado, to_char(d.nascimento, 'YYYY-MM-DD') AS nascimento, d.cep, d.endereco, d.ofertas, a.alergenicos, a.outra
@@ -327,15 +334,31 @@ export async function clubeDaConta(db: Banco, contaId: number, buscaDeCep = fals
   };
 }
 
+/** A conta tem uma entrada no Clube esperando a conferência do gerente (H44). */
+const entradaEsperando = async (db: Banco, contaId: number) =>
+  (
+    await sql<{ x: boolean }>`
+      SELECT EXISTS (SELECT 1 FROM clube_entrada_conferencia e WHERE e.conta_id = ${contaId}
+                     AND NOT EXISTS (SELECT 1 FROM clube_entrada_decisao x WHERE x.conferencia_id = e.id)) AS x`.execute(db)
+  ).rows[0]!.x;
+
 const hojeNaLoja = async (db: Banco) => (await sql<{ d: string }>`SELECT to_char(hoje_na_loja(), 'YYYY-MM-DD') AS d`.execute(db)).rows[0]!.d;
 
 /**
- * Entra no Clube (RC-21 §5a). As tentativas contam antes de conferir o CPF (por conta: 10 minutos e dia; por IP: dia): o
- * CPF de outra pessoa não se descobre por tentativa. Recusa: Clube desligado, sem a chave do Clube, CPF inválido, menor de
- * 18 anos (pela data da loja), já membro, CPF em outra conta (H8). Grava o membro, os aceites (com a versão), o cadastro
- * (CPF cifrado e o resumo), as alergias (só com o aceite próprio) e o evento, sem o dado.
+ * Entra no Clube (RC-21 §5a). As tentativas contam antes de conferir o CPF (por conta: 10 minutos e dia; por IP: dia).
+ * Recusa: Clube desligado, sem a chave do Clube, CPF inválido, menor de 18 anos (pela data da loja), já membro.
+ *
+ * Cadastro repetido (H44, responsável, 23/12/2026): o banco (`clube_entrada_conferir`, com as travas dos critérios até o
+ * fim desta transação) compara com as outras contas que estão no Clube agora. O CPF igual, ou 2 entre nascimento, endereço
+ * e telefone iguais na mesma conta, deixam a entrada PARA CONFERIR na gestão (a conta continua comprando normalmente); com
+ * uma entrada já esperando, nada é conferido de novo. Nos três casos a resposta é a mesma (`ENTRADA_PARA_CONFERIR`), no
+ * mesmo tempo (`PISO_DA_ENTRADA_PARA_CONFERIR_MS`): não diz qual dado bateu nem que outra pessoa existe.
+ *
+ * Sem coincidência: grava o membro, os aceites (com a versão), o cadastro (CPF cifrado e o resumo), as alergias (só com o
+ * aceite próprio), o evento sem o dado e, na semana do aniversário, o presente (H55).
  */
 export async function entrarNoClube(db: Banco, segredo: unknown, dados: unknown, origem: { ip: string | null } = { ip: null }): Promise<ClubeDaConta> {
+  const inicio = performance.now();
   const d = validar(esquemaEntrar, dados);
   const contaId = await exigirConta(db, segredo);
   const L = LIMITES_DO_CLUBE;
@@ -354,28 +377,43 @@ export async function entrarNoClube(db: Banco, segredo: unknown, dados: unknown,
   if (idadeEm(d.nascimento, await hojeNaLoja(db)) < IDADE_MINIMA_DO_CLUBE) throw new ErroDeRegra("conflito", MENOR_DE_IDADE);
   if (d.alergias) await conferirAlergias(db, d.alergias);
   const resumo = resumoDoCpfDoClube(cpf, k);
+  const cifrado = cifrarCom(k, cpf);
+  const ofertas = d.aceites.ofertas !== undefined;
+  let resultado: "livre" | "conferir" | "em_conferencia";
   try {
-    await db.transaction().execute(async (trx) => {
+    resultado = await db.transaction().execute(async (trx) => {
       await travarConta(trx, contaId);
       if (await membroAtivo(trx, contaId)) throw new ErroDeRegra("conflito", "Você já está no Clube.");
-      await sql`INSERT INTO clube_membro (conta_id) VALUES (${contaId})`.execute(trx);
+      const r = (
+        await sql<{ r: "livre" | "conferir" | "em_conferencia" }>`
+          SELECT clube_entrada_conferir(${contaId}, ${resumo}, ${cifrado}, ${d.nascimento}::date, ${d.cep}, ${JSON.stringify(d.endereco)}::jsonb, ${ofertas},
+            ${d.alergias ? d.alergias.alergenicos : null}::text[], ${d.alergias ? d.alergias.outra : null}::boolean) AS r`.execute(trx)
+      ).rows[0]!.r;
+      if (r === "em_conferencia") return r;
+      // Os aceites valem desde já, também para a entrada que fica para conferir (liberada, ela entra com eles).
       await aceite(trx, contaId, "clube", d.aceites.clube);
       if (d.aceites.ofertas) await aceite(trx, contaId, "ofertas", d.aceites.ofertas);
+      if (d.alergias) await aceite(trx, contaId, "alergias", d.aceites.alergias!);
+      if (r === "conferir") return r;
+      await sql`INSERT INTO clube_membro (conta_id) VALUES (${contaId})`.execute(trx);
       await sql`INSERT INTO clube_membro_dados (conta_id, cpf_resumo, cpf_cifrado, nascimento, cep, endereco, ofertas)
-        VALUES (${contaId}, ${resumo}, ${cifrarCom(k, cpf)}, ${d.nascimento}::date, ${d.cep}, ${JSON.stringify(d.endereco)}::jsonb, ${d.aceites.ofertas !== undefined})`.execute(trx);
-      if (d.alergias) {
-        await aceite(trx, contaId, "alergias", d.aceites.alergias!);
+        VALUES (${contaId}, ${resumo}, ${cifrado}, ${d.nascimento}::date, ${d.cep}, ${JSON.stringify(d.endereco)}::jsonb, ${ofertas})`.execute(trx);
+      if (d.alergias)
         await sql`INSERT INTO clube_membro_alergia (conta_id, alergenicos, outra) VALUES (${contaId}, ${d.alergias.alergenicos}::text[], ${d.alergias.outra})`.execute(trx);
-      }
       await evento(trx, contaId, "clube_entrou");
+      // H55: quem entra na semana do aniversário ganha o presente na hora (o banco confere tudo de novo).
+      await sql`SELECT clube_presente_aniversario(${contaId})`.execute(trx);
+      return r;
     });
   } catch (e) {
-    if ((e as { code?: string; constraint?: string }).code === "23505" && (e as { constraint?: string }).constraint === "clube_membro_dados_cpf") {
-      await evento(db, contaId, "clube_recusado");
-      throw new ErroDeRegra("conflito", CPF_EM_OUTRA_CONTA);
-    }
-    if ((e as { code?: string }).code === "23514" && /18 anos/.test(String((e as Error).message))) throw new ErroDeRegra("conflito", MENOR_DE_IDADE);
-    throw e;
+    // O CPF único do cadastro do Clube (só numa corrida que as travas não deixam acontecer): a mesma resposta.
+    if ((e as { code?: string; constraint?: string }).code === "23505" && (e as { constraint?: string }).constraint === "clube_membro_dados_cpf") resultado = "conferir";
+    else if ((e as { code?: string }).code === "23514" && /18 anos/.test(String((e as Error).message))) throw new ErroDeRegra("conflito", MENOR_DE_IDADE);
+    else throw e;
+  }
+  if (resultado !== "livre") {
+    await esperarOPiso(inicio);
+    throw new ErroDeRegra("conflito", ENTRADA_PARA_CONFERIR);
   }
   return clubeDaConta(db, contaId);
 }

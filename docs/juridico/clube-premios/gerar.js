@@ -16,7 +16,7 @@ const RAIZ = process.env.ERP_FONTE_DOMINIO
   ? path.resolve(process.env.ERP_FONTE_DOMINIO)
   : path.resolve(AQUI, "../../../packages/dominio/src");
 const SAIDA = path.resolve(process.argv[2] || path.join(AQUI, "clube-premios-juridico.pdf"));
-const N_PERGUNTAS = 7;
+const N_PERGUNTAS = 9;
 
 function carregarPlaywright() {
   for (const nome of ["playwright", "@playwright/test", "/opt/node-tools/node_modules/playwright"]) {
@@ -63,6 +63,14 @@ for (const n of NOMES) valores[n] = lacunas(esc(constante(n)));
 // O texto de H17 é o mesmo das regras dos pontos (as duas listas dizem o mesmo).
 valores.TEXTO_DOS_PONTOS_USADOS_NAO_VOLTAM = esc(constante("TEXTO_DOS_PONTOS_USADOS_NAO_VOLTAM", "clube-pontos-comum.ts"));
 valores.TEXTO_DO_ACEITE_DO_CLUBE = esc(constante("TEXTO_DO_ACEITE_DO_CLUBE", "clube-membro-comum.ts"));
+// A proteção contra cadastro repetido (H44, 23/12/2026): a versão do aceite, a frase única e o prazo da conferência.
+valores.VERSAO_DO_ACEITE_DO_CLUBE = esc(constante("VERSAO_DO_ACEITE_DO_CLUBE", "clube-membro-comum.ts"));
+valores.ENTRADA_PARA_CONFERIR = esc(constante("ENTRADA_PARA_CONFERIR", "clube-membro-comum.ts"));
+{
+  const m = fs.readFileSync(path.join(RAIZ, "clube-membro-comum.ts"), "utf8").match(/export const PRAZO_DA_CONFERENCIA_DIAS = (\d+);/);
+  if (!m) throw new Error("Não achei PRAZO_DA_CONFERENCIA_DIAS em clube-membro-comum.ts.");
+  valores.PRAZO_DA_CONFERENCIA_DIAS = m[1];
+}
 valores.RESPOSTAS = Array.from(
   { length: N_PERGUNTAS },
   (_, i) => `<div class="resposta"><div class="topo">Pergunta P${i + 1}</div><div class="linhas"></div></div>`,

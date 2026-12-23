@@ -56,7 +56,7 @@ import {
   VERSAO_DO_ACEITE_DO_CLUBE,
   type Ator,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, encerrarOsAbertos, prepararDados, versaoDoClubeDaquiA } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, encerrarOsAbertos, prepararDados, versaoDoClubeDaquiA, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
 let outroDb: Banco;
@@ -73,7 +73,8 @@ let centro: number;
 const s = randomUUID().slice(0, 6).replace(/[^a-z0-9]/g, "x");
 let n = 0;
 const nome = (b: string) => `${b} ${s} ${++n}`;
-const telefone = () => `329${String(10_000_000 + Math.floor(Math.random() * 89_999_999)).slice(0, 8)}`;
+// Telefone e complemento únicos: a entrada no Clube compara com as outras contas do Clube (H44).
+const telefone = telefoneDeTeste;
 const REGRAS_DA_LOJA = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, limitePorFaixa: null, faixaMinutos: 30, prazoExtraMin: 0 };
 const TODO_DIA = [1, 2, 3, 4, 5, 6, 7].map((dia) => ({ dia, modo: "todo_horario", inicio: null, fim: null }));
 /** As regras destes testes: Clube ligado, 5% em tudo, sem teto, 2 pontos por real, valendo 12 meses. */
@@ -145,7 +146,7 @@ async function novaConta() {
 }
 type Conta = Awaited<ReturnType<typeof novaConta>>;
 const ip = () => `198.51.100.${++n % 250}`;
-const cadastro = () => ({ cpf: cpfFicticio(), nascimento: "1990-05-10", cep: "36010-010", endereco: ENDERECO, aceites: { clube: VERSAO_DO_ACEITE_DO_CLUBE } });
+const cadastro = () => ({ cpf: cpfFicticio(), nascimento: "1990-05-10", cep: "36010-010", endereco: { ...ENDERECO, complemento: complementoDeTeste() }, aceites: { clube: VERSAO_DO_ACEITE_DO_CLUBE } });
 async function membro() {
   const c = await novaConta();
   await entrarNoClube(loja, c.segredo, cadastro(), { ip: ip() });
