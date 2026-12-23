@@ -21,7 +21,29 @@ Atualizado em: 23/12/2026
     "teste.<cargo>", com a senha que ele combinou (fora do cérebro). A sessão na nuvem não alcança o servidor da homologação, então o comando
     `erp pessoas-de-teste` está sendo feito na branch `feat/pessoas-de-teste`. Passa pelo revisor, vai para a main e
     depois o responsável roda uma vez no terminal do servidor.
+    - **PR 389 `erp pessoas-de-teste`** (branch `feat/pessoas-de-teste`): aberto, CI verde, está no revisor. Cria 12
+      pessoas "Teste <cargo>" / "teste.<cargo>", todos os cargos menos dono, com a senha de teste combinada com ele
+      (não escrever a senha em lugar nenhum).
+    - Depois do merge e da atualização automática da homologação, ele roda `erp pessoas-de-teste` uma vez no
+      terminal do servidor.
+    - Logo em seguida ele precisa entrar com teste.administrador, teste.socio.gerente e teste.programador e ligar o
+      autenticador, porque a senha é conhecida e a homologação está na internet.
   - **PR 382 (skill `publicar` sem a trava do Clube): JUNTADO na main** (d9be5ed, 22/12, auto-merge).
+  - **Backup (E22): conta do Backblaze B2 criada pelo responsável em 23/12.** Ele escolheu "B2 Cloud Storage" (não o
+    Computer Backup) e a região US East.
+    - Agora ele está criando o bucket (privado, Object Lock desligado, regra de ciclo de vida "manter versões
+      anteriores por 7 dias") e uma chave de aplicativo só desse bucket, com Read and Write.
+    - A chave é digitada só no `erp backup ligar`, no servidor, e guardada no gerenciador de senhas dele. Nunca no chat.
+    - Próximo passo: o "ok" dele nas escolhas do D5 (4 semanas, 03h17, novo ensaio a cada 3 meses); depois
+      `erp backup ligar` e `erp backup kit`, seguindo `infra/backup/LEIA-ME.md`.
+    - Guardar dados fora do Brasil entra como pergunta no arquivo final do jurídico.
+  - **Fotos na loja online (ideia 27):** em 23/12 o responsável viu no Android que o cardápio da loja não tem fotos dos
+    produtos. Era de propósito (decisão 0051, H13, "sem fotos na parte 1"). Ele escolheu adiantar: "pode colocar as
+    fotos".
+    - Fila: logo DEPOIS do Clube parte 4 e ANTES da E29 Entregas.
+    - O que entra: mostrar no cardápio da loja a foto já cadastrada (decisão 0022, `produto_foto`), em tamanho pequeno
+      e com o aviso "Imagem ilustrativa", como no site. Produto sem foto fica como hoje.
+    - A mudança da H13 da 0051 será registrada nesse PR.
 - **23/12, teste instável `loja-avisos.spec.ts:221` (Web Push, E28 parte 3):** falhou de novo no CI do PR 384. Causa achada: corrida do próprio teste (o `deliverPushMessage` responde antes de o service worker terminar o `push`; um `getNotifications` nessa janela faz o Chromium apagar o aviso recém-mostrado). Correção só no teste (espera o "Push event completed" do protocolo de depuração): **PR 386**, auto-merge ligado; antes 2 falhas em 20 voltas, depois 170 de 170. **Pendência para a E28:** a mesma corrida pode existir no sistema (dois avisos quase juntos, ou "Sair deste aparelho" no instante em que chega um aviso); não verificado num aparelho real.
 - **22/12, TOTEM (vale sobre o item TOTENS abaixo):** H1 a H34 APROVADAS (decisão 0066); construção parada até o responsável dar a vez (T1). Protótipo navegável atualizado (página https://claude.ai/artifact/5ASc746dEoB83cS6DVFVMM; fonte em `cerebro/frentes/totens-prototipo/`): logo do descanso como adesivo, descanso por horário ("Manhã/Almoço/Tarde/Noite – Conheça nossos ..."), QR do app volta para "comer aqui ou levar", 11 ajustes do padrão alto, resumo do pedido sem recomendações, sacola sempre vai e talheres perguntados. Pesquisa de mercado em `cerebro/frentes/totens-pesquisa/` (relatório e perguntas para as adquirentes, que o responsável vai mandar). Detalhes no diário da frente `cerebro/frentes/totens.md`.
 - **22/12, noite: Clube partes 1 e 2 na `main` (PR 365, bfb9d93). Parte 3 (pontos) pronta na branch
