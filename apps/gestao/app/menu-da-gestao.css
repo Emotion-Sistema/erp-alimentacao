@@ -76,6 +76,9 @@
 .menu-g__acao:hover { background: var(--cor-borda-suave); color: var(--cor-texto); }
 .menu-g__estrela[aria-pressed="true"] { color: var(--cor-texto); }
 .menu-g__estrela[aria-pressed="true"] .menu-g__svg { fill: var(--cor-marca); stroke: var(--cor-marca); }
+/* Guardando no servidor: a estrela (ou o olho) fica mais fraca até a confirmação. */
+.menu-g__acao[aria-busy="true"] { cursor: progress; }
+.menu-g__acao[aria-busy="true"] .menu-g__svg { opacity: 0.5; }
 .menu-g__olho[aria-pressed="true"] { color: var(--cor-texto); }
 
 .menu-g__arrumar {

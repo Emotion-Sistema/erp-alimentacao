@@ -62,6 +62,10 @@ test("caixa: continua com o menu simples do aplicativo dele (sem menu agrupado)"
   }
 });
 
+/** A resposta do servidor a uma mudança do menu (estrela ou esconder). Espera por ela antes de recarregar. */
+const guardou = (page: Page, campo: "favorito" | "esconder") =>
+  page.waitForResponse((r) => r.url().endsWith("/api/eu/menu") && r.request().method() === "POST" && campo in (r.request().postDataJSON() ?? {}));
+
 async function estrela(page: Page, texto: string) {
   const linha = page.locator(".menu-g__lado .menu-g__item", { has: page.getByRole("link", { name: texto, exact: true }) }).first();
   await linha.hover();
@@ -78,7 +82,10 @@ test("favoritos, visitados por último e esconder ficam guardados por pessoa", a
   await lado.getByRole("button", { name: "Cardápio" }).click();
   const marcar = await estrela(page, "Fichas técnicas");
   await expect(marcar).toHaveAccessibleName("Marcar Fichas técnicas como favorito");
+  // Recarrega só depois de o servidor confirmar (a estrela só acende com a confirmação; veja o teste da rede lenta).
+  const gravouFavorito = guardou(page, "favorito");
   await marcar.click();
+  expect((await gravouFavorito).status()).toBe(200);
   const favoritos = lado.getByRole("region", { name: "Favoritos" });
   await expect(favoritos.getByRole("link", { name: "Fichas técnicas" })).toBeVisible();
   await page.reload();
@@ -96,7 +103,9 @@ test("favoritos, visitados por último e esconder ficam guardados por pessoa", a
 
   // Esconder: some do menu; a tela continua no endereço e abre normalmente.
   await lado.getByRole("button", { name: "Arrumar o menu" }).click();
+  const gravouEscondido = guardou(page, "esconder");
   await lado.getByRole("button", { name: "Esconder Auditoria do menu" }).click();
+  expect((await gravouEscondido).status()).toBe(200);
   await expect(lado.getByRole("button", { name: "Mostrar Auditoria no menu" })).toBeVisible();
   await lado.getByRole("button", { name: "Pronto" }).click();
   await page.reload();
@@ -117,6 +126,42 @@ test("favoritos, visitados por último e esconder ficam guardados por pessoa", a
   zerarMenu("supervisor");
   await entrar(page, "supervisor");
   await expect(page.locator(".menu-g__lado").getByRole("region", { name: "Favoritos" })).toHaveCount(0);
+  zerarMenu("gerente");
+});
+
+test("a estrela só acende quando o servidor guarda: com a rede lenta, recarregar logo depois mostra o mesmo", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  zerarMenu("gerente");
+  await entrar(page, "gerente");
+  const lado = page.locator(".menu-g__lado");
+  // Rede lenta: o pedido da estrela fica parado até o teste soltar.
+  let soltar!: () => void;
+  const solto = new Promise<void>((r) => (soltar = r));
+  await page.route("**/api/eu/menu", async (rota) => {
+    if ("favorito" in (rota.request().postDataJSON() ?? {})) await solto;
+    await rota.continue();
+  });
+  await lado.getByRole("button", { name: "Cardápio" }).click();
+  await estrela(page, "Fichas técnicas");
+  // A estrela na lista do grupo (o item que entra em Favoritos não tem estrela).
+  const marcar = page.locator("#menu-lado-cardapio").getByRole("button", { name: /Fichas técnicas/ });
+  const saiu = page.waitForRequest((r) => r.url().endsWith("/api/eu/menu") && "favorito" in (r.postDataJSON() ?? {}));
+  await marcar.click();
+  await saiu;
+  // Ainda não guardou: a estrela fica "ocupada", sem acender, e nada aparece em Favoritos.
+  await expect(marcar).toHaveAttribute("aria-busy", "true");
+  await expect(marcar).toHaveAttribute("aria-pressed", "false");
+  await expect(lado.getByRole("region", { name: "Favoritos" })).toHaveCount(0);
+  // O servidor guardou: agora acende e aparece; recarregando, continua lá.
+  const gravou = guardou(page, "favorito");
+  soltar();
+  expect((await gravou).status()).toBe(200);
+  await expect(marcar).toHaveAttribute("aria-pressed", "true");
+  await expect(marcar).not.toHaveAttribute("aria-busy", "true");
+  await expect(lado.getByRole("region", { name: "Favoritos" }).getByRole("link", { name: "Fichas técnicas" })).toBeVisible();
+  await page.unroute("**/api/eu/menu");
+  await page.reload();
+  await expect(lado.getByRole("region", { name: "Favoritos" }).getByRole("link", { name: "Fichas técnicas" })).toBeVisible();
   zerarMenu("gerente");
 });
 
