@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Clube E-MOTION: prêmios e presentes para revisão jurídica</title>
+<style>
+:root {
+  --tinta: #1e2833; --tinta-suave: #4a5663; --tinta-fraca: #75808c; --fundo: #ffffff; --fundo-suave: #f4f6f8;
+  --linha: #d3d9df; --linha-forte: #9aa5b0; --destaque: #1f4e5c; --destaque-suave: #e3edf0;
+  --aviso: #8a5a12; --aviso-fundo: #fbf3e4; --aviso-linha: #e2c48d;
+}
+@page {
+  size: A4;
+  margin: 20mm 18mm 18mm 18mm;
+  @top-left { content: "Clube E-MOTION · prêmios e presentes"; font-family: Inter, sans-serif; font-size: 7.5pt; color: #75808c; }
+  @top-right { content: "MINUTA · NÃO USAR SEM REVISÃO"; font-family: Inter, sans-serif; font-size: 7.5pt; font-weight: 600; letter-spacing: 0.06em; color: #8a5a12; }
+  @bottom-left { content: "Versão de 22/12/2026 · documento para revisão jurídica"; font-family: Inter, sans-serif; font-size: 7.5pt; color: #75808c; }
+  @bottom-right { content: "Página " counter(page) " de " counter(pages); font-family: Inter, sans-serif; font-size: 8pt; color: #4a5663; }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body { background: var(--fundo); color: var(--tinta); font-family: Inter, "Liberation Sans", sans-serif; font-size: 9.6pt; line-height: 1.5; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+p { margin: 0 0 0.6em; }
+h1 { font-size: 22pt; font-weight: 800; letter-spacing: -0.01em; margin: 0 0 4pt; }
+h1 span { display: block; font-size: 13pt; font-weight: 500; color: var(--destaque); margin-top: 4pt; }
+h2.secao { font-size: 15pt; font-weight: 700; padding-bottom: 5pt; border-bottom: 2px solid var(--destaque); margin: 18pt 0 10pt; }
+h2.secao .num { color: var(--destaque); margin-right: 6pt; }
+h3 { font-size: 11pt; font-weight: 600; margin: 12pt 0 5pt; color: var(--destaque); }
+ul, ol { margin: 0 0 0.6em; padding-left: 1.3em; }
+li { margin-bottom: 0.25em; }
+.quebra { break-before: page; }
+.suave { color: var(--tinta-suave); }
+.pequeno { font-size: 8.4pt; }
+.carimbo { display: inline-block; margin: 6pt 0 10pt; border: 2px solid var(--aviso); color: var(--aviso); background: var(--aviso-fundo); padding: 3pt 7pt; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+.quadro { background: var(--fundo-suave); border: 1px solid var(--linha); border-radius: 3pt; padding: 9pt 11pt; margin: 8pt 0 10pt; break-inside: avoid; }
+.quadro.aviso { background: var(--aviso-fundo); border-color: var(--aviso-linha); }
+.texto-cliente { font-family: Caladea, "Liberation Serif", serif; font-size: 10.6pt; line-height: 1.5; border: 1px solid var(--linha-forte); border-left: 4px solid var(--aviso); padding: 9pt 12pt; margin: 6pt 0 10pt; }
+.texto-cliente li { margin-bottom: 0.45em; }
+.lacuna { font-family: Inter, sans-serif; font-size: 8.6pt; font-weight: 600; color: var(--destaque); background: var(--destaque-suave); padding: 0 3pt; border-radius: 2pt; }
+table.simples { width: 100%; border-collapse: collapse; margin: 6pt 0 10pt; font-size: 8.8pt; }
+table.simples th, table.simples td { border: 1px solid var(--linha); padding: 4pt 6pt; vertical-align: top; text-align: left; }
+table.simples th { background: var(--fundo-suave); font-weight: 600; }
+ol.perguntas { list-style: none; counter-reset: q; padding-left: 0; }
+ol.perguntas > li { counter-increment: q; position: relative; padding-left: 30pt; margin-bottom: 8pt; break-inside: avoid; }
+ol.perguntas > li::before { content: "P" counter(q); position: absolute; left: 0; top: 0; font-weight: 700; color: var(--destaque); }
+.tema { display: block; font-weight: 600; }
+.resposta { border: 1px solid var(--linha); border-radius: 3pt; margin: 0 0 9pt; break-inside: avoid; }
+.resposta .topo { background: var(--fundo-suave); padding: 3pt 8pt; font-weight: 600; font-size: 8.6pt; border-bottom: 1px solid var(--linha); }
+.resposta .linhas { height: 62pt; background: repeating-linear-gradient(to bottom, transparent 0, transparent 19pt, var(--linha) 19pt, var(--linha) 20pt); margin: 6pt 8pt; }
+</style>
+</head>
+<body>
+
+<section>
+  <h1>Clube E-MOTION: prêmios e presentes <span>Seção do dossiê para o jurídico (decisão 0072, parte 4)</span></h1>
+  <div class="carimbo">Minuta · textos provisórios</div>
+  <p>Esta seção complementa “Clube E-MOTION: textos de aceite e regulamento” (<code>docs/juridico/clube/</code>, itens 8 e 10 do regulamento) e “regras dos pontos” (<code>docs/juridico/clube-pontos/</code>). Aqui estão os textos da troca de pontos por prêmios e dos presentes <strong>como aparecem hoje no aplicativo</strong>, o que o sistema faz e as perguntas novas. Nada aqui está no ar: os textos aparecem só na homologação, marcados como provisórios.</p>
+
+  <h2 class="secao"><span class="num">1</span>Resumo</h2>
+  <ul>
+    <li><strong>Os prêmios são dos sócios.</strong> Cada prêmio é um produto do cardápio (1 unidade, como ele é) com um preço em pontos escolhido pelos sócios na gestão. Começa sem nenhum prêmio. Cada mudança vira uma versão nova; a troca usa a versão que vale no momento do “Pagar” (preço do dia, confirmado pelo responsável em 18/12/2026).</li>
+    <li><strong>Onde se troca:</strong> no carrinho do pedido pelo aplicativo, logado e membro do Clube, junto com pelo menos um item pago (até 3 prêmios por pedido). O prêmio entra no pedido sem custo e vai para a cozinha como os outros itens.</li>
+    <li><strong>Quando os pontos saem:</strong> no “Pagar”. Se o pedido não chega a ser feito (o pagamento venceu, não foi confirmado ou a loja não conseguiu fazer o pedido), os pontos voltam. Se o pedido foi feito e depois cancelado ou devolvido, os pontos usados <strong>não voltam</strong> (decisão do responsável, 22/12/2026, H17).</li>
+    <li><strong>Desconto:</strong> o prêmio não muda o desconto do pedido. O desconto do Clube, de funcionário ou de convênio vale sobre os itens pagos; o prêmio sai inteiro pelos pontos.</li>
+    <li><strong>Presentes:</strong> só em pontos, e só quando um sócio liga: boas-vindas (no primeiro pedido pago depois de entrar no Clube, um de pé por conta; se esse pedido for cancelado ou devolvido, o presente sai junto e volta a valer no próximo pedido pago), aniversário (no mês do aniversário, uma vez por ano) e “sentimos sua falta” (depois de um número de dias sem pedir). Cada presente tem a própria validade, em dias.</li>
+    <li><strong>Valor de referência do ponto:</strong> só para a gestão (sugerir o preço dos prêmios e saber quanto valem os pontos em aberto). O cliente nunca vê o ponto em dinheiro.</li>
+  </ul>
+
+  <h2 class="secao"><span class="num">2</span>Os textos atuais no aplicativo</h2>
+  <p class="pequeno suave">Transcritos do código (versão {{VERSAO}}). Os trechos em destaque são preenchidos pelo aplicativo com os números em vigor. Aparecem na conta do cliente (“Prêmios”, “Regras dos prêmios”) e no carrinho (“Trocar pontos por prêmio”). Logo abaixo, aparece: “{{TEXTOS_DOS_PREMIOS_PROVISORIOS}}”</p>
+  <h3>Regras dos prêmios</h3>
+  <ol class="texto-cliente">
+    <li>{{TEXTO_DOS_PREMIOS_COMO_TROCA}}</li>
+    <li>{{TEXTO_DOS_PREMIOS_PRECO_DO_DIA}}</li>
+    <li>{{TEXTO_DOS_PREMIOS_QUANDO_SAEM}}</li>
+    <li>{{TEXTO_DOS_PONTOS_USADOS_NAO_VOLTAM}}</li>
+    <li>{{TEXTO_DOS_PREMIOS_SALDO}}</li>
+    <li>{{TEXTO_DOS_PREMIOS_NAO_ACUMULA}}</li>
+  </ol>
+  <h3>Presentes (cada frase só aparece quando o presente está ligado)</h3>
+  <ul class="texto-cliente">
+    <li>{{TEXTO_DO_PRESENTE_BOAS_VINDAS}}</li>
+    <li>{{TEXTO_DO_PRESENTE_ANIVERSARIO}}</li>
+    <li>{{TEXTO_DO_PRESENTE_SENTIMOS_FALTA}}</li>
+  </ul>
+  <h3>Sem prêmios cadastrados</h3>
+  <div class="texto-cliente">{{TEXTO_SEM_PREMIOS}}</div>
+  <div class="quadro">
+    <p style="margin:0"><strong>No extrato</strong> o membro vê: “Troca por prêmio (pedido N)”, “Troca desfeita (o pedido não foi feito)”, “Presente de boas-vindas”, “Presente de aniversário”, “Presente: sentimos sua falta” (com a data em que vencem), além dos movimentos dos pontos.</p>
+  </div>
+
+  <h2 class="secao"><span class="num">3</span>Os dados</h2>
+  <table class="simples">
+    <thead><tr><th>Dado</th><th>Para quê</th><th>Quem vê</th><th>Por quanto tempo</th><th>Como apagar</th></tr></thead>
+    <tbody>
+      <tr><td>Trocas, trocas desfeitas e presentes no extrato (só números, ligados ao número da conta)</td><td>Saldo e extrato do membro; não dar duas vezes</td><td>O próprio membro; a gestão só vê o total de pontos em aberto de todos</td><td>Enquanto a conta existir; depois, zerado e sem nome (como o extrato dos pontos)</td><td>Apagar a conta zera o saldo; o extrato fica sem dado pessoal (pergunta P5 da seção dos pontos)</td></tr>
+      <tr><td>Data de nascimento (já guardada desde a parte 1)</td><td>Presente de aniversário (finalidade que o aceite do Clube já diz)</td><td>Ninguém da equipe; só o banco, para achar o mês</td><td>Enquanto a pessoa estiver no Clube</td><td>Sair do Clube ou apagar a conta</td></tr>
+      <tr><td>CPF (já guardado, cifrado, desde a parte 1)</td><td>Uma conta por CPF entre os membros; boas-vindas uma vez</td><td>Ninguém da equipe (mascarado)</td><td>Enquanto a pessoa estiver no Clube: <strong>nada do CPF fica depois da saída</strong> (ver P1)</td><td>Sair do Clube ou apagar a conta</td></tr>
+    </tbody>
+  </table>
+
+  <h2 class="secao"><span class="num">4</span>Perguntas</h2>
+  <p>Numeradas P1 a P7 desta seção.</p>
+  <ol class="perguntas">
+    <li><span class="tema">Boas-vindas uma vez por CPF e o resumo do CPF depois da saída</span>Hoje o aceite do Clube diz: “{{TEXTO_DO_ACEITE_DO_CLUBE}}” Por isso, ao sair do Clube nada do CPF fica guardado, e as boas-vindas valem uma vez por conta (uma pessoa que sai, cria outra conta com outro e-mail e entra com o mesmo CPF ganha de novo). Para valer uma vez por CPF, seria preciso guardar, depois da saída, um resumo do CPF (um código que não deixa ler o número, sem nome, e-mail nem conta), só para isso. Podemos guardar esse resumo? Por quanto tempo? Qual texto novo do aceite (os membros atuais aceitariam de novo)? E na exclusão da conta a pedido, ele também precisa sair?</li>
+    <li><span class="tema">Textos dos presentes</span>As frases dos presentes (boas-vindas, aniversário, sentimos sua falta) com os números preenchidos pelos sócios bastam como regra? Precisa avisar antes de desligar um presente ou de mudar os números?</li>
+    <li><span class="tema">Preço do dia</span>O preço em pontos de cada prêmio pode mudar a qualquer hora pelos sócios; vale o do momento do “Pagar”, e a tela mostra o número antes. É preciso aviso prévio para aumentar o preço de um prêmio, ou um prazo de transição?</li>
+    <li><span class="tema">Pontos usados não voltam</span>Se o pedido com prêmio for feito e depois cancelado ou devolvido, os pontos usados não voltam (decisão do responsável). Isso vale mesmo quando a devolução é por falha da loja (produto errado, atraso)? Precisa de exceção no texto?</li>
+    <li><span class="tema">Troca desfeita depois do vencimento</span>Se o pagamento de um pedido com prêmio não se confirma e, nesse meio tempo (minutos), o grupo de pontos de onde a troca saiu venceu, os pontos voltam e vencem logo em seguida. Precisa dizer isso no regulamento, ou é melhor dar alguns dias a mais nesse caso?</li>
+    <li><span class="tema">Prêmio com desconto e convênio</span>O prêmio sai inteiro pelos pontos e não entra no desconto do Clube, de funcionário nem de convênio (que valem só sobre os itens pagos). O texto “{{TEXTO_DOS_PREMIOS_NAO_ACUMULA}}” está claro?</li>
+    <li><span class="tema">Aniversário</span>O presente de aniversário usa a data de nascimento que a pessoa informou ao entrar (o aceite já cita o presente de aniversário). Quem entra no Clube já no mês do aniversário recebe no mesmo mês. Algum cuidado a mais (a pessoa pode digitar outra data ao entrar)?</li>
+  </ol>
+
+  <h2 class="secao"><span class="num">5</span>Respostas do advogado</h2>
+  {{RESPOSTAS}}
+</section>
+</body>
+</html>

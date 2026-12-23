@@ -113,6 +113,22 @@ for (const t of [
     await expect(clube.getByTestId("pontos-do-clube")).toContainText("Nenhum movimento ainda.");
     await semEstouroDeLargura(page);
 
+    // Parte 4 (prêmios): um prêmio no café e pontos de presente para a conta (montados no banco de teste de tela, com os
+    // gatilhos desligados só nesta inserção). A conta mostra o prêmio e as regras; o carrinho troca.
+    const premio = `Prêmio de tela ${t.nome} ${Date.now()}`;
+    sql(`INSERT INTO clube_premio (nome, pontos, produto_id, atualizado_por) SELECT '${premio}', 150, p.id, (SELECT id FROM usuario WHERE login = 'gerente.geral')
+         FROM produto p WHERE p.nome = 'Refrigerante lata'`);
+    sql(`SET session_replication_role = replica; INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, expira_em, presente, presente_ref, por)
+         SELECT d.conta_id, 'presente', 200, now() + interval '30 days', 'aniversario', '2026', (SELECT id FROM usuario WHERE login = 'sistema.loja_online')
+         FROM cliente_dados d WHERE d.email = '${email}'`);
+    await page.reload();
+    await expect(clube.getByTestId("saldo-de-pontos")).toHaveText("200 pontos");
+    await expect(clube.getByTestId("premios-do-clube")).toContainText(premio);
+    await expect(clube.getByTestId("premios-do-clube")).toContainText("(dá para trocar no carrinho)");
+    await expect(clube.getByTestId("regras-dos-premios")).toContainText("os pontos usados não voltam");
+    await expect(clube.getByTestId("extrato-de-pontos")).toContainText("Presente de aniversário");
+    await semEstouroDeLargura(page);
+
     // No pedido, o desconto do app (calculado no servidor).
     await page.goto(URL_LOJA + "/cardapio");
     await produto(page, "Refrigerante lata").getByRole("button", { name: "Adicionar Refrigerante lata" }).click();
@@ -122,6 +138,17 @@ for (const t of [
     await expect(page.getByTestId("resumo-desconto")).toHaveText(/^− R\$\s?\d+,\d{2}$/);
     // Os pontos que o pedido vai dar, antes de pagar.
     await expect(page.getByTestId("resumo-pontos")).toHaveText(/^Este pedido dá \d+ pontos? do Clube E-MOTION, quando o pagamento for confirmado\.$/);
+    // A troca: o prêmio entra no pedido (preço do cardápio) e a linha da troca tira o mesmo valor; o desconto não muda.
+    const desconto = await page.getByTestId("resumo-desconto").textContent();
+    const trocar = page.getByTestId("trocar-pontos");
+    await expect(trocar).toContainText("Seu saldo: 200 pontos.");
+    await trocar.locator("li", { hasText: premio }).getByRole("button", { name: "Trocar" }).click();
+    await expect(page.getByTestId("resumo-troca")).toHaveText(/^− R\$\s?\d+,\d{2}$/);
+    await expect(page.getByTestId("resumo-premio")).toHaveText((await page.getByTestId("resumo-troca").textContent())!.replace(/^− /, ""));
+    await expect(page.getByTestId("resumo-pontos-da-troca")).toContainText("A troca tira 150 pontos do seu saldo quando você tocar em Pagar (você tem 200 pontos).");
+    await expect(page.getByTestId("resumo-desconto")).toHaveText(desconto!);
+    await trocar.locator("li", { hasText: premio }).getByRole("button", { name: /Tirar/ }).click();
+    await expect(page.getByTestId("resumo-troca")).toHaveCount(0);
     await semEstouroDeLargura(page);
 
     // Tirar as alergias: apaga na hora.

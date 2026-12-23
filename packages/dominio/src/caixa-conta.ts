@@ -129,12 +129,19 @@ export async function calcularConta(
   // Pedido online (E27, decisão 0057): o desconto e a taxa de entrega são os gravados no "Pagar" (os do valor pago). Antes
   // da liberação (nada enviado), a conta é zero.
   const online = (
-    await sql<{ desconto: number; tipo: string | null; entrega: number }>`
-      SELECT desconto_centavos AS desconto, desconto_tipo AS tipo, taxa_entrega_centavos AS entrega FROM loja_pedido WHERE pedido_id = ${pedidoId}`.execute(db)
+    await sql<{ desconto: number; tipo: string | null; entrega: number; resgate: number }>`
+      SELECT desconto_centavos AS desconto, desconto_tipo AS tipo, taxa_entrega_centavos AS entrega, resgate_centavos AS resgate FROM loja_pedido WHERE pedido_id = ${pedidoId}`.execute(db)
   ).rows[0];
+  // A troca por prêmio do Clube (parte 4 da 0072): o prêmio é item da conta, no preço do cardápio, e os pontos o cobrem
+  // inteiro; na conta (e na nota, como os outros descontos da loja online, H19) entra como desconto junto do outro.
+  const motivoOnline = (o: { desconto: number; tipo: string | null; resgate: number }) =>
+    [
+      ...(o.desconto > 0 ? [o.tipo === "convenio" ? "Convênio de empresa (loja online)" : o.tipo === "clube" ? "Clube E-MOTION (loja online)" : "Desconto de funcionário (loja online)"] : []),
+      ...(o.resgate > 0 ? ["Prêmio do Clube E-MOTION (pontos)"] : []),
+    ].join(" e ");
   const desconto: DescontoDaConta | null = online
-    ? itensCentavos > 0 && online.desconto > 0
-      ? { tipo: "valor", centavos: online.desconto, motivo: online.tipo === "convenio" ? "Convênio de empresa (loja online)" : online.tipo === "clube" ? "Clube E-MOTION (loja online)" : "Desconto de funcionário (loja online)", autorizadoPor: "Loja online (sistema)" }
+    ? itensCentavos > 0 && online.desconto + online.resgate > 0
+      ? { tipo: "valor", centavos: online.desconto + online.resgate, motivo: motivoOnline(online), autorizadoPor: "Loja online (sistema)" }
       : null
     : await descontoAtual(db, pedidoId, linhas, itensCentavos, opcoes.semPessoaDoConvenio === true);
   const entregaCentavos = online && itensCentavos > 0 ? online.entrega : 0;

@@ -212,6 +212,8 @@ const CHAVES_PERMITIDAS = [
   "situacao", "nome", "bairro", "acompanhamento", "logado", "forma", "texto", "receber", "itens", "quantidade", "totalCentavos",
   "subtotalCentavos", "taxaEntregaCentavos", "descontoCentavos", "faturaEmpresaCentavos", "aPagarCentavos", "pix",
   "copiaECola", "expiraEm", "simulacao", "simulacaoPedeCodigo",
+  // a troca por prêmios do Clube (parte 4 da 0072): o item marcado como prêmio, os pontos usados e o valor dos prêmios
+  "premio", "resgatePontos", "resgateCentavos",
   // endereço da entrega (H3 respondida em 17/12/2026: o fundamental)
   "endereco", "rua", "numero", "complemento",
   // acompanhamento

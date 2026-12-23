@@ -41,7 +41,7 @@ import { conferirCobrancasPix, provedorPixDoAmbiente } from "@erp/dominio";
 import { emissorFiscalDoAmbiente, rodarFiscal } from "@erp/dominio";
 import { BATIDA_A_CADA_MS, baterCoracao, PROCESSO_WORKER } from "@erp/dominio";
 import { conferirTreinoAoLigar } from "@erp/dominio";
-import { conferirPagamentosOnline, limparDadosCurtosDaLoja, marcarCodigosDaLojaVencidos, processarDevolucoesOnline, provedorCartaoDoAmbiente, vencerPontosDoClube } from "@erp/dominio";
+import { conferirPagamentosOnline, limparDadosCurtosDaLoja, marcarCodigosDaLojaVencidos, processarDevolucoesOnline, provedorCartaoDoAmbiente, vencerPontosDoClube, darPresentesDoClube } from "@erp/dominio";
 import { chavesDoWebPush } from "@erp/dominio";
 import { rodarAvisosDaLoja } from "@erp/dominio/loja-avisos-envio";
 
@@ -442,7 +442,13 @@ function voltaDosPontos() {
     .then((r) => {
       if (r.pontos > 0) log("info", "pontos do Clube vencidos", r);
     })
-    .catch((erro: unknown) => log("erro", "falha ao vencer os pontos do Clube", { erro: erro instanceof Error ? erro.message : String(erro) }))
+    // Os presentes do Clube (parte 4 da 0072): aniversário e "sentimos sua falta", só os ligados por um sócio. O banco
+    // escolhe as contas e grava (uma vez por ano, uma vez por último pedido). Só o número no registro.
+    .then(() => darPresentesDoClube(db))
+    .then((n) => {
+      if (n > 0) log("info", "presentes do Clube dados", { presentes: n });
+    })
+    .catch((erro: unknown) => log("erro", "falha ao vencer os pontos ou dar os presentes do Clube", { erro: erro instanceof Error ? erro.message : String(erro) }))
     .finally(() => (pontosEmAndamento = null));
 }
 voltaDosPontos();

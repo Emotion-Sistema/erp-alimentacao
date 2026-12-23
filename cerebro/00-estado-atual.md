@@ -3,6 +3,22 @@
 Atualizado em: 23/12/2026
 
 ## Em que pé estamos
+- **22/12, noite: Clube parte 4 (prêmios, troca e presentes) pronta na branch `feat/s12-clube-p4`** (migração **0095**; a
+  próxima livre é a **0096**; 0093 continua sem uso): prêmios em versões (só sócios e programador; gravadas pelo banco),
+  troca no carrinho pelo "preço do dia" (o prêmio é item comum, baixa a ficha uma vez na liberação; a troca é desconto na
+  conta; o "vale o maior" só sobre os itens pagos), pontos saem no Pagar e voltam se o pedido não for feito (feito e
+  devolvido não voltam, H17), presentes só em pontos e desligados até um sócio ligar (boas-vindas uma vez por conta, H44:
+  nada do CPF fica depois da saída), ordem dos lotes "os que vencem primeiro", valor de referência do ponto só na gestão.
+  H36 a H43 aprovadas ("todas OK", 22/12); o texto do cancelamento (H40) aplicado na versão 2026-12-22b das regras dos
+  pontos (a P2 do jurídico segue aberta). H44 a H58 esperam o "ok". Dossiê: `docs/juridico/clube-premios/` (P1 a P7).
+  **23/12: PR 385 revisado (APROVADO COM AJUSTES), 9 itens corrigidos na mesma branch:** os lotes refeitos em ordem
+  cronológica (cada troca só gasta os lotes que existiam), testes da troca desfeita no cartão recusado, Pix não gerado e
+  cartão incerto, prêmio com convênio (e recusado já na fatura do "Pagar"), dinheiro dos pontos só para quem tem
+  `clube.gerenciar`, worker sem gravar prêmio e presente, H59 (boas-vindas saem com o pedido cancelado e voltam a valer),
+  sem float na referência, uma volta dos presentes por vez.
+  **23/12, rodada 2 (APROVADO COM AJUSTES), 2 itens:** o cancelamento grava o vencimento devido antes do estorno e a conta
+  dos lotes nunca usa lote já vencido; a conta dos lotes ficou quase linear (2000 lotes: ler de 293 para 18 ms; gravar um
+  vencimento de 259 para 34 ms), com teste de teto e teste contra uma conta de referência em 300 extratos sorteados.
 - **23/12 (vale sobre os itens abaixo).**
   - **PR 381 (Clube parte 3, pontos): JUNTADO na main (28b517c)** depois de 2 rodadas do revisor. Migração **0094**.
     A **0093 não usar**; a próxima livre é a **0095**.

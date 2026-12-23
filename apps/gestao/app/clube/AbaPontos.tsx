@@ -12,6 +12,7 @@ import { useState } from "react";
 import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
 import { PONTOS_POR_REAL_MAXIMO, pontosDoPagamento, type Premio } from "@erp/dominio/clube";
 import { PONTOS_VALIDADE_MAXIMA_MESES, PONTOS_VALIDADE_MINIMA_MESES } from "@erp/dominio/clube-pontos";
+import { centesimosDeCentavoDoTexto, textoDaReferencia } from "@erp/dominio/clube-premios";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import { chamar } from "../chamar";
 import { Campo } from "../Campo";
@@ -53,6 +54,9 @@ export function AbaPontos({ painel, podeGerenciar, avisar, recarregar, usuarioId
   const [validade, setValidade] = useState(painel.regras.pontosValidadeMeses === null ? "" : String(painel.regras.pontosValidadeMeses));
   const [erro, setErro] = useState("");
   const [erroPremio, setErroPremio] = useState("");
+  const ref0 = painel.pontos?.referencia ?? null;
+  const [referencia, setReferencia] = useState(ref0 === null ? "" : textoDaReferencia(ref0).replace("R$ ", ""));
+  const [erroReferencia, setErroReferencia] = useState("");
   const [gravando, setGravando] = useState(false);
   const [janela, setJanela] = useState<{ premio?: Premio } | null>(null);
   const [mudando, setMudando] = useState<number | null>(null);
@@ -82,6 +86,19 @@ export function AbaPontos({ painel, podeGerenciar, avisar, recarregar, usuarioId
     setGravando(false);
     if (!r.ok) return setErro(r.mensagem);
     avisar(TC.pontos.salvo);
+    await recarregar();
+  }
+
+  // O valor de referência do ponto (parte 4 da 0072, H14): só para a gestão.
+  const refDigitada = referencia.trim() === "" ? null : (centesimosDeCentavoDoTexto(referencia) ?? undefined);
+  async function salvarReferencia() {
+    setErroReferencia("");
+    if (refDigitada === undefined) return setErroReferencia(TC.pontos.erroReferencia);
+    setGravando(true);
+    const r = await chamar("/api/clube/referencia", "POST", { referencia: refDigitada });
+    setGravando(false);
+    if (!r.ok) return setErroReferencia(r.mensagem);
+    avisar(TC.pontos.referenciaSalva);
     await recarregar();
   }
 
@@ -121,7 +138,8 @@ export function AbaPontos({ painel, podeGerenciar, avisar, recarregar, usuarioId
       ordenar: (p) => p.nome,
     },
     { id: "pontos", titulo: "Pontos para trocar", alinhar: "fim", celula: pontos, ordenar: (p) => p.pontos },
-    { id: "produto", titulo: "Produto", celula: (p) => nomeDoProduto(p.produtoId) ?? <span className="lp-suave">Não é um produto</span>, ordenar: (p) => nomeDoProduto(p.produtoId) },
+    { id: "produto", titulo: "Produto", celula: (p) => nomeDoProduto(p.produtoId) ?? <span className="lp-suave">{TC.pontos.semProdutoNaLoja}</span>, ordenar: (p) => nomeDoProduto(p.produtoId) },
+    { id: "versao", titulo: "Versão", alinhar: "fim", celula: (p) => <span className="lp-numero">{TC.pontos.versao(p.versao)}</span>, ordenar: (p) => p.versao },
     { id: "situacao", titulo: "Situação", celula: situacao, ordenar: (p) => (p.ativo ? 0 : 1) },
     ...(podeGerenciar ? [{ id: "ativo", titulo: "Ativo", fixa: true, alinhar: "centro", largura: "5.5rem", celula: interruptor } satisfies ColunaDaLista<Premio>] : []),
   ];
@@ -174,6 +192,36 @@ export function AbaPontos({ painel, podeGerenciar, avisar, recarregar, usuarioId
               {/* Secundário: o botão forte da aba é o "Adicionar prêmio" (um laranja só). */}
               <Botao variante="secundario" onClick={() => void salvarPontos()} disabled={!mudou || gravando}>
                 {TC.pontos.salvar}
+              </Botao>
+            </div>
+          )}
+          {painel.pontos?.financeiro && (
+          <Campo
+            rotulo={TC.pontos.referencia}
+            explicacao={TC.pontos.referenciaAjuda}
+            exemplo={TC.pontos.referenciaExemplo}
+            value={referencia}
+            inputMode="decimal"
+            maxLength={12}
+            autoComplete="off"
+            className="linha-editavel__dinheiro"
+            disabled={!podeGerenciar}
+            onChange={(e) => setReferencia(e.target.value)}
+          />
+          )}
+          {painel.pontos && (
+            <p className="clube__previa-frase" data-testid="pontos-em-aberto">
+              {TC.pontos.emAberto(
+                painel.pontos.pontosEmAberto.toLocaleString("pt-BR"),
+                painel.pontos.valorEmAbertoCentavos === null ? null : textoDosCentavos(painel.pontos.valorEmAbertoCentavos),
+              )}
+            </p>
+          )}
+          <div aria-live="polite">{erroReferencia && <Aviso tipo="perigo">{erroReferencia}</Aviso>}</div>
+          {podeGerenciar && painel.pontos?.financeiro && (
+            <div className="hor-secao__botoes">
+              <Botao variante="secundario" onClick={() => void salvarReferencia()} disabled={refDigitada === ref0 || gravando}>
+                {TC.pontos.salvarReferencia}
               </Botao>
             </div>
           )}
@@ -265,6 +313,7 @@ export function AbaPontos({ painel, podeGerenciar, avisar, recarregar, usuarioId
         <JanelaDoPremio
           premio={janela.premio}
           produtos={painel.produtos}
+          pontos={painel.pontos}
           aoFechar={() => setJanela(null)}
           aoSalvo={(p, criado) => {
             setJanela(null);

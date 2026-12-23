@@ -193,19 +193,25 @@ const cancelar = (pedidoId: number, chave = `cancelar-${randomUUID()}`, banco: B
   cancelarPedidoOnlinePago(banco, gerente, { pedidoId, motivo: "Cliente desistiu pelo telefone", materialServe: true, chave }, { pix, cartao: null });
 /**
  * Só no banco de teste, pelo usuário dos testes (superusuário), com os gatilhos desligados nesta transação: o lote passa a
- * ter vencido (a validade mínima é 1 mês; o teste não espera). Nada assim existe fora dos testes.
+ * ter vencido AGORA, depois dos usos já gravados (a validade mínima é 1 mês; o teste não espera). Nada assim existe fora
+ * dos testes.
  */
 async function envelhecerLote(loteId: number) {
   await db.transaction().execute(async (trx) => {
     await sql`SET LOCAL session_replication_role = replica`.execute(trx);
-    await sql`UPDATE clube_ponto_movimento SET expira_em = clock_timestamp() - interval '1 second' WHERE id = ${loteId} AND tipo = 'ganho'`.execute(trx);
+    await sql`UPDATE clube_ponto_movimento SET expira_em = clock_timestamp() WHERE id = ${loteId} AND tipo = 'ganho'`.execute(trx);
   });
 }
-/** Um uso sem lote (o resgate da parte 4, que o banco ainda recusa): só para conferir o saldo negativo e a ordem dos lotes. */
+/**
+ * Um uso sem lote (a troca por prêmio da parte 4, aqui montada à parte, pelo superusuário com os gatilhos desligados, no
+ * último pedido da conta): só para conferir o saldo negativo e a ordem dos lotes sem depender do caminho da troca (testado
+ * em clube-premios.teste.ts).
+ */
 async function usoDaParte4(contaId: number, pontos: number) {
   await db.transaction().execute(async (trx) => {
     await sql`SET LOCAL session_replication_role = replica`.execute(trx);
-    await sql`INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, por) VALUES (${contaId}, 'resgate', ${-pontos}, ${await autorTecnico()})`.execute(trx);
+    await sql`INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, loja_pedido_id, por)
+      VALUES (${contaId}, 'resgate', ${-pontos}, (SELECT max(id) FROM loja_pedido WHERE conta_id = ${contaId}), ${await autorTecnico()})`.execute(trx);
   });
 }
 
@@ -225,7 +231,11 @@ describe("as regras dos pontos para o cliente", () => {
       TEXTO_DA_MUDANCA_DOS_PONTOS,
       TEXTOS_DOS_PONTOS_PROVISORIOS,
     ].join("\n");
-    expect({ v: VERSAO_DAS_REGRAS_DOS_PONTOS, r: resumo(todos) }).toEqual({ v: "2026-12-22", r: "c8d3f9be34e6ac41" });
+    expect({ v: VERSAO_DAS_REGRAS_DOS_PONTOS, r: resumo(todos) }).toEqual({ v: "2026-12-22b", r: "52c838d82411fcac" });
+    // H40 (aprovada em 22/12/2026): no cancelamento saem só os pontos que ainda não venceram (versão 2026-12-22b; a P2 do
+    // jurídico segue aberta). E a ordem dos lotes da parte 4: os que vencem primeiro.
+    expect(TEXTO_DOS_PONTOS_CANCELADO).toBe("Se um pedido for cancelado ou devolvido, os pontos que ele deu e que ainda não venceram saem do seu saldo.");
+    expect(TEXTO_DOS_PONTOS_VALIDADE).toContain("os que vencem primeiro vão primeiro");
     expect(regrasDosPontos(null)).toEqual([TEXTO_DOS_PONTOS_DESLIGADOS]);
     const r = regrasDosPontos({ pontosPorReal: 2, validadeMeses: 12 });
     expect(r[0]).toContain("Você ganha 2 pontos a cada R$ 1,00");
@@ -384,7 +394,7 @@ describe("o banco recusa o forjado", () => {
     expect(e.message).toMatch(/não confere com o pedido pago/);
   });
 
-  it("o ganho gravado direto: de outra conta, outro número, repetido; o resgate (parte 4); a loja, a gestão e o worker não gravam no extrato", async () => {
+  it("o ganho gravado direto: de outra conta, outro número, repetido; a troca sem prêmio; a loja, a gestão e o worker não gravam no extrato", async () => {
     const m = await membro();
     const outra = await membro();
     const p = await pagarEConfirmar(m);
@@ -395,7 +405,9 @@ describe("o banco recusa o forjado", () => {
     expect((await erroDoBanco(ganho(outra.contaId, 114).execute(db))).message).toMatch(/não confere com o pedido pago/);
     expect((await erroDoBanco(ganho(m.contaId, 115).execute(db))).message).toMatch(/não confere com o pedido pago/);
     expect((await erroDoBanco(ganho(m.contaId, 114).execute(db))).code).toBe("23505");
-    expect((await erroDoBanco(sql`INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, por) VALUES (${m.contaId}, 'resgate', -10, ${por})`.execute(db))).message).toMatch(/parte 4/);
+    // A troca por prêmio (parte 4) gravada direto: sem o pedido ou com um pedido sem prêmio, o banco recusa.
+    expect((await erroDoBanco(sql`INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, por) VALUES (${m.contaId}, 'resgate', -10, ${por})`.execute(db))).message).toMatch(/Troca de pontos do Clube que não confere/);
+    expect((await erroDoBanco(sql`INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, loja_pedido_id, por) VALUES (${m.contaId}, 'resgate', -10, ${p.id}, ${por})`.execute(db))).message).toMatch(/Troca de pontos do Clube que não confere/);
     for (const b of [loja, app, worker]) {
       expect((await erroDoBanco(ganho(m.contaId, 114).execute(b))).message).toMatch(negado);
       expect((await erroDoBanco(sql`UPDATE clube_ponto_movimento SET pontos = 1000 WHERE conta_id = ${m.contaId}`.execute(b))).message).toMatch(negado);
@@ -577,7 +589,9 @@ describe("validade por lote (H15, H38)", () => {
     const m = await membro();
     const p = await pagarEConfirmar(m);
     const lote = (await extrato(m.contaId))[0]!.id;
-    expect((await vencerPontosDoClube(app)).pontos).toBe(0);
+    await vencerPontosDoClube(app);
+    // Só esta conta: os outros arquivos de teste rodam no mesmo banco ao mesmo tempo e podem ter um lote vencendo agora.
+    expect((await extrato(m.contaId)).map((x) => x.tipo)).toEqual(["ganho"]);
     // O banco recusa o vencimento antes da data, mesmo gravado direto (pelo superusuário).
     const antes = await erroDoBanco(sql`INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, lote_id, por) VALUES (${m.contaId}, 'vencimento', -114, ${lote}, ${await autorTecnico()})`.execute(db));
     expect(antes.message).toMatch(/Vencimento de pontos do Clube que não confere/);
@@ -615,7 +629,9 @@ describe("validade por lote (H15, H38)", () => {
       sql<{ v: number }>`SELECT clube_pontos_vencer(${m.contaId}) AS v`.execute(loja),
     ]);
     expect(juntos.map((r) => r.rows[0]!.v).sort((x, y) => x - y)).toEqual([0, 64]);
-    expect((await vencerPontosDoClube(app)).pontos).toBe(0);
+    await vencerPontosDoClube(app);
+    // Só esta conta: os outros arquivos de teste rodam no mesmo banco ao mesmo tempo e podem ter um lote vencendo agora.
+    expect((await extrato(m.contaId)).filter((x) => x.tipo === "vencimento").map((x) => [x.lote_id, x.pontos])).toEqual([[loteA, -64]]);
     expect((await clubeDaConta(loja, m.contaId)).pontos).toMatchObject({ saldo: 18, proximoVencimento: { pontos: 18 } });
     const venc = (await extrato(m.contaId)).filter((x) => x.tipo === "vencimento");
     expect(venc.map((x) => [x.pontos, x.lote_id, x.por])).toEqual([[-64, loteA, await autorTecnico()]]);

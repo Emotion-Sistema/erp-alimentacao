@@ -54,6 +54,23 @@ export async function saldoDePontos(db: Banco, contaId: number): Promise<number>
 }
 
 /**
+ * O saldo que dá para trocar AGORA (parte 4): o do extrato menos o que já venceu e o banco ainda não gravou (a troca grava
+ * o vencimento devido antes de tirar os pontos). Só lê: a revisão do carrinho não grava nada.
+ */
+export async function saldoParaTrocar(db: Banco, contaId: number): Promise<number> {
+  // Sem lote vencido (o caso da conta nova), nem refaz os lotes (revisão 2 do PR 385, item B): a mesma conta rápida do banco.
+  const vencido = (
+    await sql<{ v: number }>`SELECT CASE WHEN EXISTS (SELECT 1 FROM clube_ponto_movimento x
+                                WHERE x.conta_id = ${contaId} AND x.tipo IN ('ganho', 'presente') AND x.expira_em <= clock_timestamp()
+                                  AND NOT EXISTS (SELECT 1 FROM clube_ponto_movimento e WHERE e.lote_id = x.id AND e.tipo = 'estorno'))
+                              THEN (SELECT coalesce(sum(l.restante), 0)::int FROM clube_pontos_lotes(${contaId}) l
+                                    WHERE l.expira_em <= clock_timestamp() AND l.restante > 0)
+                              ELSE 0 END AS v`.execute(db)
+  ).rows[0]!.v;
+  return (await saldoDePontos(db, contaId)) - vencido;
+}
+
+/**
  * Os pontos da conta como a própria pessoa vê: antes, o vencimento devido da conta (o banco grava só o que já venceu, e
  * nada se a conta foi apagada). Nulo: a conta nunca teve pontos e não é membro (nada a mostrar).
  */
@@ -61,9 +78,9 @@ export async function pontosDaConta(db: Banco, contaId: number, membro: boolean)
   await sql`SELECT clube_pontos_vencer(${contaId})`.execute(db);
   const fuso = (await sql<{ f: string }>`SELECT fuso_horario AS f FROM site_unidade`.execute(db)).rows[0]?.f ?? "America/Sao_Paulo";
   const movimentos = (
-    await sql<{ tipo: TipoDeMovimentoDePontos; pontos: number; em: string; pedido_id: number | null; vence_em: string | null }>`
+    await sql<{ tipo: TipoDeMovimentoDePontos; pontos: number; em: string; pedido_id: number | null; vence_em: string | null; presente: MovimentoDePontos["presente"] }>`
       SELECT m.tipo, m.pontos, to_char(m.em AT TIME ZONE ${fuso}, 'DD/MM/YYYY') AS em, o.pedido_id,
-        CASE WHEN m.tipo = 'ganho' THEN to_char(m.expira_em AT TIME ZONE ${fuso}, 'DD/MM/YYYY') END AS vence_em
+        CASE WHEN m.tipo IN ('ganho', 'presente') THEN to_char(m.expira_em AT TIME ZONE ${fuso}, 'DD/MM/YYYY') END AS vence_em, m.presente
       FROM clube_ponto_movimento m LEFT JOIN loja_pedido o ON o.id = m.loja_pedido_id
       WHERE m.conta_id = ${contaId} ORDER BY m.id DESC LIMIT ${MOVIMENTOS_NO_EXTRATO + 1}`.execute(db)
   ).rows;
@@ -80,6 +97,7 @@ export async function pontosDaConta(db: Banco, contaId: number, membro: boolean)
     em: m.em,
     pedidoId: m.pedido_id,
     venceEm: m.vence_em,
+    presente: m.presente ?? null,
   }));
   return {
     ligados: regras !== null,
@@ -106,8 +124,12 @@ export async function vencerPontosDoClube(db: Banco, limite = CONTAS_POR_VOLTA_D
     await sql<{ conta_id: number }>`
       SELECT c.conta_id FROM (
         SELECT DISTINCT g.conta_id FROM clube_ponto_movimento g
-        WHERE g.tipo = 'ganho' AND g.expira_em <= clock_timestamp()
-          AND NOT EXISTS (SELECT 1 FROM clube_ponto_movimento x WHERE x.lote_id = g.id AND x.tipo IN ('vencimento', 'estorno'))
+        WHERE g.tipo IN ('ganho', 'presente') AND g.expira_em <= clock_timestamp()
+          AND NOT EXISTS (SELECT 1 FROM clube_ponto_movimento x WHERE x.lote_id = g.id AND x.tipo = 'estorno')
+          -- Já vencido: só volta se uma troca desfeita depois do último vencimento devolveu pontos à conta (parte 4).
+          AND (NOT EXISTS (SELECT 1 FROM clube_ponto_movimento x WHERE x.lote_id = g.id AND x.tipo = 'vencimento')
+               OR EXISTS (SELECT 1 FROM clube_ponto_movimento d WHERE d.conta_id = g.conta_id AND d.tipo = 'resgate_desfeito'
+                          AND d.id > (SELECT max(x.id) FROM clube_ponto_movimento x WHERE x.lote_id = g.id AND x.tipo = 'vencimento')))
           AND NOT EXISTS (SELECT 1 FROM cliente_conta_fim f WHERE f.conta_id = g.conta_id)
       ) c
       WHERE EXISTS (SELECT 1 FROM clube_pontos_lotes(c.conta_id) l WHERE l.expira_em <= clock_timestamp() AND l.restante > 0)

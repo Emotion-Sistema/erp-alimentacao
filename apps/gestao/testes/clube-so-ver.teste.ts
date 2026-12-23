@@ -26,8 +26,8 @@ const painel: PainelDoClube = {
     atualizadoEm: "2026-12-01T12:00:00.000Z",
   },
   premios: [
-    { id: 1, nome: "Café de teste", descricao: "Um café por conta da casa.", pontos: 100, produtoId: null, ativo: true },
-    { id: 2, nome: "Suco de teste", descricao: null, pontos: 80, produtoId: null, ativo: false },
+    { id: 1, nome: "Café de teste", descricao: "Um café por conta da casa.", pontos: 100, produtoId: null, ativo: true, versao: 1 },
+    { id: 2, nome: "Suco de teste", descricao: null, pontos: 80, produtoId: null, ativo: false, versao: 1 },
   ],
   presentes: [],
   campanhas: [

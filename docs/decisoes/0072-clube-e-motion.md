@@ -1,9 +1,10 @@
 # 0072: Clube E-MOTION (S12, RC-21): membro, desconto do app, pontos e o resto, em partes
 
 - Data: 19/12/2026
-- Status: proposta. Autorizada pelo responsável em 19/12/2026 ("Posso começar o S12 Clube? SIM!"). **Partes 1 e 2 na
-  `main` (migrações 0090 e 0091, PRs 365 e 371). Parte 3 (os pontos) construída na branch `feat/s12-clube-p3` (migração
-  0094). Respostas do responsável em 22/12/2026 (seção própria); H28 a H34 e H36 a H43 aguardam o "ok".** Nada no ar.
+- Status: proposta. Autorizada pelo responsável em 19/12/2026 ("Posso começar o S12 Clube? SIM!"). **Partes 1 a 3 na
+  `main` (migrações 0090, 0091 e 0094, PRs 365, 371 e 381). Parte 4 (prêmios, troca e presentes) construída na branch
+  `feat/s12-clube-p4` (migração 0095). Respostas do responsável em 22/12/2026 (seção própria; H36 a H43 "todas OK");
+  H28 a H34 e H44 a H59 aguardam o "ok" (a H59 é decisão do coordenador, 23/12/2026).** Nada no ar.
 - Assunto da sessão: S12 Clube E-MOTION (RC-21; RC-07 S12; RC-13 §3a; RC-17; RC-06; ideias 12 e 21)
 - Continua: 0024 (base do Clube e o adendo de 17/12: só os sócios mudam, cada troca vale daqui para frente), 0053 (conta
   do cliente), 0057 a 0060 (pagamento online, convênio e papel da loja), 0061 e 0062 (desconto de funcionário), 0066
@@ -70,7 +71,7 @@ Fatos (código em `main`, 1cd148f):
 | **1 (esta)** | Cadastro do membro (CPF cifrado, nascimento, CEP, alergias com aceite, ofertas), entrar e sair do Clube, desconto do app no servidor com "vale o maior", versões das regras, banco conferindo o desconto, exclusão LGPD estendida, porta do CEP (BrasilAPI + simulador) | 0090 |
 | 2 | **Só os sócios mudam o Clube** (`clube.gerenciar` para sócio investidor, sócio gerente e programador; a tela fica só leitura para os outros), **agendar** uma versão ("vale a partir de" no futuro) e o **horário do desconto no gatilho** do banco (revisão do PR 365, rodada 2). Fica à parte porque é regra de permissão (RC-12) e não se junta com regra de dinheiro no mesmo PR | pequena ou nenhuma |
 | **3 (construída)** | **Pontos**: extrato, ganho no pagamento confirmado, compensatório, validade, saldo na conta, idempotência, concorrência | 0094 |
-| 4 | **Prêmios e resgate** (preço do dia), **presentes automáticos** (boas-vindas, aniversário, sentimos sua falta), versões dos prêmios | sim |
+| **4 (construída)** | **Prêmios e resgate** (preço do dia), **presentes automáticos** (boas-vindas, aniversário, sentimos sua falta), versões dos prêmios | 0095 |
 | 5 | **Mesa** (faixa "Entrar no Clube", desconto só nos itens que o membro marca, alerta de alergia na comanda, sair ao pagar), cardápio marcando o que a pessoa evita, baixar uma cópia dos dados; **totem T3** junto da frente dos totens | sim |
 | 6 | **Campanhas** por notificação (depende da 0071, Web Push) e "Novidades". Mandar mensagem a clientes pede confirmação específica do responsável | sim |
 | 7 | **Aba de membros para os sócios** (decisão do responsável, 22/12/2026, que muda a H25): lista dos membros e a ficha de cada um com compras, uso de pontos e carrinhos que não viraram compra; só `dono`, `gerente_geral` e `programador`; toda abertura de ficha na auditoria; o carrinho passa a ficar guardado no servidor; o aceite tem de dizer isso (texto ao jurídico). Não construída agora | sim |
@@ -231,6 +232,7 @@ Pendentes:
   maior. **Recomendação:** sim (já construído assim; reversível).
 - **H26.** Quem sai do Clube pode entrar de novo (com o mesmo CPF). O presente de boas-vindas da parte 4 vai uma vez por
   CPF, o que pede guardar um resumo do CPF depois da saída: fica para decidir na parte 4. **Recomendação:** decidir lá.
+  **Decidida na parte 4 (H44):** uma vez por conta, sem guardar nada do CPF depois da saída, até o jurídico responder.
 
 ## Parte 2 em detalhe (construída na branch `feat/s12-clube-p2`, migração 0091)
 - **Só os sócios mudam o Clube:** `clube.gerenciar` fica entre as ações exclusivas, só para `dono` (sócio investidor),
@@ -313,7 +315,7 @@ compensatório; sair do Clube congela, apagar a conta zera).
 - **Saldo negativo nesta parte:** como a troca por prêmios só vem na parte 4, nada nesta parte usa pontos; o banco já faz
   a conta do saldo negativo (H17 "A") e o teste confere com um uso gravado à parte, só no banco de teste.
 
-### Hipóteses da parte 3 (para o "ok" do responsável)
+### Hipóteses da parte 3: **aprovadas pelo responsável em 22/12/2026 ("todas OK", H36 a H43)**
 - **H36. Quem ganha e sobre o quê:** todo pedido online pago de quem é membro ativo no "Pagar", **seja qual for o desconto
   que valeu** (Clube, funcionário ou convênio); a base é o que a pessoa paga online menos a taxa de entrega inteira (a parte
   da empresa nunca conta). É o que o regulamento enviado ao jurídico já diz. **Recomendação:** sim. **Alternativa:** sem
@@ -326,7 +328,9 @@ compensatório; sair do Clube congela, apagar a conta zera).
 - **H39. Aviso antes de vencer:** não nesta parte (depende da pergunta 15 ao jurídico e das notificações da parte 6); a
   conta mostra "N pontos vencem em DD/MM/AAAA". **Recomendação:** sim.
 - **H40. Cancelamento depois do vencimento:** sai só o que o pedido deu e ainda não venceu (o que venceu já saiu). Só a
-  gerência cancela pedido online pago (0058); a loja online não tem devolução parcial. **Recomendação:** sim.
+  gerência cancela pedido online pago (0058); a loja online não tem devolução parcial. **Recomendação:** sim. **Aprovada
+  em 22/12/2026; o texto abaixo foi aplicado na parte 4 (versão 2026-12-22b das regras dos pontos). A pergunta P2 do
+  jurídico segue aberta: o texto ainda pode mudar depois da resposta, com versão nova.**
   **Texto (revisão do PR 381, item 4):** se a H40 for aprovada (e a pergunta P2 do jurídico não pedir outra coisa), o texto
   `TEXTO_DOS_PONTOS_CANCELADO` (`clube-pontos-comum.ts`) passa a dizer "Se um pedido for cancelado ou devolvido, os pontos
   que ele deu e que ainda não venceram saem do seu saldo.", com a versão nova das regras dos pontos (o teste do resumo do
@@ -334,7 +338,7 @@ compensatório; sair do Clube congela, apagar a conta zera).
 - **H41. Gestão:** nesta parte a gestão não vê saldo nem extrato de ninguém (a lista vem na parte 7); o valor de
   referência do ponto (H14) e o "devido aos membros" ficam para a parte 4, com os prêmios. **Recomendação:** sim.
 - **H42. Sem retroativo:** pedidos feitos antes de os sócios ligarem os pontos não dão pontos depois. **Recomendação:** sim.
-- **Ordem dos lotes (decisão para a parte 4; revisão do PR 381, item 5):** os pontos são usados na ordem em que foram
+- **Ordem dos lotes (DECIDIDA na parte 4: os que vencem primeiro vão primeiro; ver H51):** os pontos eram usados na ordem em que foram
   **ganhos** (o lote mais antigo primeiro, pela data do ganho), não pela data em que vencem. Hoje dá no mesmo enquanto a
   validade não muda; com uma validade menor para os pontos novos, um lote mais novo pode vencer antes de um mais antigo.
   A parte 4 (o resgate) decide se continua assim ou passa a usar primeiro o que vence primeiro (melhor para o cliente),
@@ -382,6 +386,218 @@ compensatório; sair do Clube congela, apagar a conta zera).
   sem validade; no domínio, os pontos com a taxa, o "Pagar" gravando 0, a conta sem vencer ao abrir, sem exigir a validade,
   a gestão salvando pontos sem validade, o worker sem vencer, a versão sem a validade, o Clube desligado dando pontos e as
   regras sem a frase do saldo negativo.
+
+## Parte 4 em detalhe (construída na branch `feat/s12-clube-p4`, migração 0095)
+Regras do responsável que esta parte segue: prêmios, o preço em pontos de cada um e o valor de referência do ponto são dos
+**sócios**, na gestão, e tudo começa **vazio ou desligado** (H13 a H15); **pontos usados num pedido devolvido não voltam**
+(H17), dito igual nas regras dos pontos e nas regras dos prêmios; o saldo pode ficar negativo e, negativo, não troca; só
+`clube.gerenciar` (sócio investidor, sócio gerente e programador) muda prêmios, presentes e a referência.
+- **Prêmios em versões:** o catálogo (`clube_premio`, 0018) continua sendo a ficha de agora; cada gravação vira, **pelo
+  banco** (gatilho `clube_premio_versionar`, SECURITY DEFINER), uma versão só de inserção em `clube_premio_versao`, com o
+  retrato e quem gravou (o banco recusa gravar sem o autor). A versão que vale é a última. Os prêmios que já existiam viram a
+  versão 1 (sem autor: da migração). A gravação pega a trava `clube_regras` (a mesma do "Pagar", compartilhada): uma troca de
+  preço no meio de um "Pagar" espera o pedido. O produto do prêmio tem de sair como é (sem tamanho nem combo).
+- **A troca (resgate) no pedido online:** o carrinho manda só `premios: [{ premioId }]` (até 3) e, no "Pagar", os
+  `pontosVistos`. O servidor revisa com a versão que vale agora (o "preço do dia"), o preço do produto no cardápio do
+  delivery, a situação de venda, o membro ativo, o Clube ligado e o saldo que dá para trocar (o vencido ainda não gravado
+  não conta). No "Pagar", dentro da mesma transação: o prêmio vira um **item comum** do pedido (1 unidade, sem escolha, no
+  preço do cardápio, na mesma rodada: a mesma reserva e a **mesma baixa da ficha técnica na liberação**, RC-01), com a linha
+  `clube_resgate_item` (versão e pontos); o pedido online grava `resgate_pontos` e `resgate_centavos`; e o banco tira os
+  pontos (movimento `resgate`, gatilho `loja_pedido_resgata_pontos`, depois de gravar o vencimento devido). Nada disso a
+  loja grava no extrato: ela só insere o item de prêmio, que o banco confere.
+- **O banco confere:** o item de prêmio (o pedido sem pedido online ainda, delivery, 1 unidade, sem escolha, o produto e os
+  pontos da versão vigente e ativa, o preço do cardápio, no máximo 3); o pedido online (a troca é a soma dos itens de prêmio,
+  versões ainda vigentes, membro ativo, Clube ligado); o movimento `resgate` (o pedido da conta, o número, o membro, o Clube
+  ligado, nada vencido por gravar e o saldo que cobre a troca, com a conta travada: duas trocas ao mesmo tempo passam uma
+  de cada vez e a segunda não passa do saldo); e a ida para a cozinha (gatilho da 0078, trocado: os itens vivos somam o
+  subtotal mais a troca, a troca é exatamente os itens de prêmio, os pontos saíram e não voltaram, e nenhum item de prêmio
+  está no desconto do convênio).
+- **Troca desfeita:** a cobrança que sai de "criando" ou "aguardando" para vencida, falhou, incerta ou a devolver (nada foi
+  para a cozinha) devolve os pontos (`resgate_desfeito`, uma por pedido). Da cobrança **paga** que depois é devolvida
+  (pedido feito), nunca (H17). Conta apagada no meio: nada.
+- **Na conta e na nota:** o prêmio é item no preço do cardápio e a troca entra como desconto junto do desconto da loja
+  online ("Clube E-MOTION (loja online) e Prêmio do Clube E-MOTION (pontos)"), como os outros descontos (H19, contador).
+- **Presentes:** só em pontos (H45), desligados até um sócio ligar. Boas-vindas no fim da transação da confirmação do
+  primeiro pedido online pago desde a entrada (gatilho adiado; um presente que não confere nunca derruba a confirmação);
+  aniversário e "sentimos sua falta" pelo worker, de hora em hora (`clube_presentes_dar`, SECURITY DEFINER). Cada presente é
+  um lote com a validade em dias do presente. O banco confere cada um (`clube_ponto_movimento_confere`): o presente ligado
+  com o mesmo número, o membro ativo, o Clube ligado e a referência certa (conta; ano; último pedido).
+- **Ordem dos lotes:** os que vencem primeiro vão primeiro (H51). Um lote pode vencer mais de uma vez (H50).
+- **Gestão:** a aba "Pontos e prêmios" ganha o valor de referência do ponto (só de inserção, `clube_ponto_referencia`;
+  rota `POST /api/clube/referencia`, `clube.gerenciar`), os pontos em aberto de todos (só o número) e quanto valem, a
+  coluna "Versão" e a sugestão de pontos na gaveta do prêmio. A aba "Presentes" só liga em pontos.
+- **Loja:** em "Sua conta", "Prêmios" (o que dá para trocar, com o saldo) e "Regras dos prêmios"; no carrinho, "Trocar
+  pontos por prêmio" (só membro, com a troca disponível), as linhas "Prêmio do Clube" e "Troca de pontos (N pontos)" e o
+  aviso de quando os pontos saem; no link do pedido, o item "(prêmio do Clube)" e a linha da troca; o extrato com a troca, a
+  troca desfeita e os presentes. "Pedir de novo" não traz o prêmio.
+- **Papéis:** a loja insere e lê `clube_resgate_item`, lê só algumas colunas de `clube_premio_versao` (sem o autor) e de
+  `clube_presente` (sem a mensagem); nenhuma função nova para a loja. A gestão e o worker não gravam versões nem itens de
+  prêmio; o worker não lê o valor de referência; a loja também não. `erp_site` não recebe nada.
+
+### Hipóteses da parte 4 (para o "ok" do responsável)
+- **H44 (decide a H26, conservadora). Boas-vindas uma vez por conta; nada do CPF fica depois da saída.** O aceite do Clube
+  (versão 2026-12-19) diz que sair apaga o CPF; guardar um resumo do CPF depois da saída precisa de texto novo aprovado pelo
+  jurídico (pergunta P1 de `docs/juridico/clube-premios/`). Enquanto isso: uma vez por conta, e o CPF continua único entre
+  os membros ativos. **Risco aceito:** quem sai do Clube, cria outra conta (outro e-mail) e entra com o mesmo CPF ganha as
+  boas-vindas de novo (perde os pontos da conta antiga, que ficam parados). **Se o jurídico aceitar:** uma tabela só com um
+  resumo derivado do CPF (sem conta, sem data exata), consultada nas boas-vindas, e o aceite em versão nova.
+  **Recomendação:** assim até o jurídico responder.
+- **H45. Presentes só em pontos nesta parte.** O cadastro de 2018 tinha desconto em %, em R$ e produto grátis; ligar com eles
+  é recusado (tela, servidor e banco). Produto grátis = cadastrar o prêmio e dar pontos. A validade continua de 1 a 90 dias.
+  **Recomendação:** sim.
+- **H46. O prêmio é 1 unidade de um produto do cardápio do delivery, sem escolha** (sem tamanho, sem combo). Prêmio sem
+  produto não aparece na loja (a gestão mostra "Sem produto: não aparece na loja"). **Recomendação:** sim.
+- **H47. Até 3 prêmios por pedido, e só junto de pelo menos um item pago** (o pedido online precisa de algum valor; sem
+  pedido "só prêmio"). **Recomendação:** sim.
+- **H48. Como a troca aparece:** o prêmio é um item do pedido no preço do cardápio, e a troca é a linha "Troca de pontos (N
+  pontos) − R$ X" (no carrinho, no link do pedido, na conta do caixa e, como desconto, na nota). O "vale o maior"
+  (funcionário, convênio ou Clube) é calculado só sobre os itens pagos; o prêmio não entra nele, nem no mínimo, no frete
+  grátis, nos pontos ganhos ou no convênio (RC-13: "resgate de prêmio não é desconto, é prêmio, e pode ser usado junto").
+  **Recomendação:** sim; a forma na nota segue a pergunta ao contador (H19).
+- **H49. Os pontos saem no "Pagar"; o pedido que não chega a ser feito devolve.** Vencido, falhou, cartão incerto ou pago
+  e não feito (faltou insumo, valor diferente, loja fechada): os pontos voltam ("Troca desfeita"). Feito e depois cancelado
+  ou devolvido: não voltam (H17). **Recomendação:** sim.
+- **H50. Troca desfeita depois de o lote vencer:** os pontos voltam ao lote de onde saíram e vencem logo em seguida (o
+  worker também acha). **Recomendação:** sim. **Alternativa:** dar alguns dias a mais nesse caso (pergunta P5 ao jurídico).
+- **H51. Ordem dos lotes: os que vencem primeiro vão primeiro** (antes, os mais antigos). Com presentes de validade curta e
+  com a validade mudada pelos sócios, é o que não deixa a pessoa perder pontos. O texto da validade mudou (versão 2026-12-22b
+  das regras dos pontos, junto do texto da H40). **Recomendação:** sim.
+- **H52. A troca só com o Clube ligado e o membro ativo.** Quem saiu do Clube, ou com o Clube desligado: os pontos ficam
+  parados. Pontos por real em 0 (sem ganhar) não impede trocar os já ganhos. **Recomendação:** sim.
+- **H53. Preço do dia:** os pontos que a tela mostrou vão no "Pagar"; se o sócio mudou o preço no meio, o "Pagar" recusa
+  ("A troca agora pede N pontos") sem gravar nem cobrar. **Recomendação:** sim.
+- **H54. Boas-vindas no primeiro pedido online pago desde a entrada**, na confirmação do provedor; quem já tinha pedido
+  antes de o presente ser ligado não ganha (sem retroativo); o pedido pago todo pela empresa do convênio (sem cobrança
+  online) não dá o presente. **Recomendação:** sim.
+- **H55. Aniversário:** no mês do aniversário (data da loja), uma vez por ano por conta, pelo worker; quem entra no Clube já
+  no mês ganha no mesmo mês. **Risco:** a pessoa digitar outra data ao entrar (CPF e nascimento não mudam pela loja, H7).
+  **Recomendação:** sim.
+- **H56. Sentimos sua falta:** depois dos dias escolhidos (7 a 365) desde o último pedido online feito desde a entrada (ou
+  desde a entrada, sem pedido), uma vez por "último pedido". **Recomendação:** sim.
+- **H57. Valor de referência:** decimal exato (até R$ 1.000,00 por ponto, até 4 casas), só na gestão, vazio no começo; a
+  sugestão é o preço do delivery ÷ a referência, arredondada para cima; "pontos em aberto" = a soma dos saldos positivos das
+  contas não apagadas, só o número (H41). **Recomendação:** sim, e perguntar ao contador se precisa ir para a contabilidade
+  (H14).
+- **H58. "Pedir de novo" não traz o prêmio** (a troca se escolhe de novo no carrinho, com o preço do dia).
+  **Recomendação:** sim.
+- **H59 (decisão do coordenador, 23/12/2026; revisão do PR 385, item 7). Boas-vindas de pedido cancelado:** se o pedido que
+  deu o presente de boas-vindas for cancelado ou devolvido, os pontos do presente que ainda não venceram saem junto, por
+  movimento compensatório (o estorno do lote do presente, como o do ganho); a pessoa volta a poder ganhar as boas-vindas no
+  próximo pedido pago (o pedido cancelado não conta como "primeiro pedido", e só há um presente de boas-vindas de pé por
+  conta). O texto do presente diz isso (regras dos prêmios, versão 2026-12-23). Se os pontos do presente já foram usados,
+  o saldo fica negativo e os próximos pontos cobrem (H17 "A"). **Recomendação:** sim.
+
+### Revisão do PR 385 (APROVADO COM AJUSTES, 23/12/2026), corrigida na mesma branch
+1. **Lotes (MÉDIO):** `clube_pontos_lotes` espalhava o total usado pelos lotes a cada leitura, então um lote criado DEPOIS
+   que vence antes "pagava" trocas antigas (180 pontos de 12 meses, troca de 100, presente de 50 por 1 dia: o presente
+   aparecia com 0 e nada vencia). Agora a conta refaz o extrato em ordem cronológica: cada troca gasta só os lotes que
+   existiam na hora dela (os que vencem primeiro, H51), cada parte fica anotada, a troca desfeita volta para o lote que a
+   segura (H50 se ele já venceu), e o estorno passa as partes que o lote segurava para os outros lotes ou para a dívida
+   (H17 "A"). Escolhido em vez de gravar o lote de cada uso porque não muda o extrato e cobre também o estorno e a dívida.
+   Testes: presente curto depois de uma troca, validade encurtada pelos sócios depois de uma troca, troca desfeita voltando
+   aos lotes de onde saiu.
+2. **Troca desfeita em "falhou" e "incerto" (MÉDIO):** testes do cartão recusado, do Pix que não foi gerado e do cartão
+   incerto (cobrado depois e devolvido), cada um com os pontos voltando uma vez só.
+3. **Convênio com prêmio (MÉDIO):** testes da empresa pagando uma parte, da empresa pagando tudo (confirmado no "Pagar") e do
+   Pix vencido (a fatura e os pontos voltam), e o forjado com o item de prêmio dentro do desconto do convênio.
+4. **Prêmio no convênio recusado já no "Pagar" (BAIXO):** `loja_fatura_online_confere` (0078, trocada; a volta a devolve
+   letra por letra) recusa com mensagem própria, que o "Pagar" traduz ("Seus pontos ou o prêmio mudaram agora").
+5. **Dinheiro dos pontos só para `clube.gerenciar` (BAIXO, decisão do coordenador):** o valor de referência, quem gravou, o
+   valor em aberto e os preços só vão para dono, gerente_geral e programador; gerente e administrador (só `clube.ver`)
+   recebem só o número de pontos em aberto, e a tela não mostra o campo. Teste por cargo.
+6. **Worker (BAIXO):** sem INSERT e UPDATE em `clube_premio` e `clube_presente` (só lê); teste e ensaio da homologação.
+7. **H59 (BAIXO, decisão do coordenador):** acima.
+8. **Sem float no valor de referência (BAIXO):** a conversão entre centésimos de centavo (inteiros) e o decimal do banco é
+   feita pelo próprio banco.
+9. **Presentes do worker (BAIXO):** uma volta por vez (`pg_try_advisory_xact_lock`; quem não pega pula a volta), contra a
+   espera mútua entre dois workers. Teste com a trava segura por outra conexão e com duas voltas ao mesmo tempo.
+
+### Rodada 2 da revisão do PR 385 (APROVADO COM AJUSTES, 23/12/2026), corrigida na mesma branch
+A. **O estorno usava lote vencido e ainda não gravado (MÉDIO):** lote A de 100 com troca de 60, presente de 50 vencido há
+   1 hora (o worker ainda não passou), lote F de 100, pedido A cancelado: as partes da troca iam primeiro para o presente
+   vencido, ele ficava com 0 e nunca vencia (saldo 90 em vez de 40). Agora: (1) o cancelamento grava o vencimento devido da
+   conta logo depois da trava, antes do estorno (como a troca já fazia); (2) segunda guarda, na própria conta dos lotes: a
+   troca e o estorno só usam lote que não venceu na hora do uso (pelo "relógio do extrato", o maior horário visto até ali,
+   para o vencido não voltar a valer se dois movimentos gravarem fora de ordem por microssegundos). Os outros caminhos que
+   gravam depois da trava não escolhem lote (a troca desfeita devolve às mesmas partes; boas-vindas e presentes criam lote
+   novo). Dois testes, cada um vermelho sem a sua parte: o caso provado, pelo cancelamento de verdade (o vencimento do
+   presente, 50, gravado antes do estorno; sobram 50 no F), e a conta dos lotes com a troca e o estorno gravados direto, sem
+   o vencimento antes. Os testes que envelhecem um lote passam a vencê-lo "agora", não "1 segundo atrás": com a guarda, um
+   lote vencido antes da troca não paga a troca (o certo); as verificações dos testes não mudaram.
+B. **O custo da conta dos lotes crescia mais que o extrato (MÉDIO):** a conta procurava, para cada parte de cada troca, o lote
+   que vence primeiro entre todos, e a dívida era procurada entre todas as partes. Agora: os lotes vêm de uma consulta só,
+   com a posição de cada um na ordem de uso; os que podem pagar ficam num heap por essa posição (o vazio, o estornado e o
+   vencido saem quando chegam ao topo; um lote que recebe pontos de volta entra de novo); a dívida é uma fila com o total
+   corrido (sem dívida, nada a percorrer); a troca desfeita só olha as partes nascidas depois dela; o lote do estorno e do
+   vencimento é achado por busca binária; as listas são escritas por posição (sem copiar a lista inteira a cada parte).
+   Menos contas repetidas: uma conta rápida, sem refazer os lotes ("algum lote não estornado já venceu?"), antes do
+   vencimento da conta, da conferência da troca e do saldo para trocar (a conta nova não refaz o extrato nenhuma vez no
+   "Pagar"); o cancelamento grava o vencimento uma vez por pedido, não uma por lote.
+   **Medido (mesma montagem: presentes de 10 com validades espalhadas, uma troca a cada 4 lotes, uma desfeita a cada 20; a
+   melhor de 3):**
+
+   | Lotes | Ler os lotes, antes | Ler, depois | Gravar um vencimento, antes | Gravar, depois |
+   |---|---|---|---|---|
+   | 1100 | 89 ms | 8 a 12 ms | 98 ms | 18 a 22 ms |
+   | 2000 | 293 ms | 14 a 18 ms | 259 ms | 31 a 34 ms |
+   | 5000 | 1556 ms | 39 a 43 ms | 1764 ms | 82 a 92 ms |
+
+   O resultado é o mesmo da conta anterior (com a guarda do item A): comparado à mão em 400 extratos sorteados com a conta
+   antiga mais a guarda, nenhuma diferença; e o teste novo `clube-pontos-lotes.teste.ts` compara a conta do banco, lote por
+   lote, com uma conta de referência escrita no teste do jeito mais simples, em 300 extratos sorteados com semente fixa
+   (lotes, trocas, desfeitas, estornos e vencimentos misturados, horários que às vezes andam para trás; com dívida e com lote
+   vencido antes do uso em mais de um quarto deles). Todos os testes de lotes e de estorno passam sem mudar. Teste de teto (`clube-pontos-desempenho.teste.ts`): 2000 lotes, ler abaixo de 150 ms e gravar um
+   vencimento abaixo de 200 ms (cerca de 8 e 6 vezes o medido depois, abaixo do medido antes; mediana de 5, até 3 rodadas,
+   fica a melhor, como na sangria cega). Com a conta antiga o teste fica vermelho (ler 247 ms, gravar 504 ms).
+   **Mutações da rodada 2, todas vermelhas (14):** o cancelamento sem o vencimento antes; a conta sem a guarda do vencido; o
+   relógio do extrato parado; as duas juntas; o heap subindo ao contrário; o heap descendo sem o filho menor; a dívida nunca
+   coberta; a troca desfeita sem devolver o lote ao heap; o estorno sem passar as partes; a troca desfeita sem tirar a
+   dívida; a busca do lote errada; a saída fora da ordem de uso; a conta rápida dizendo sempre "nada vencido"; o saldo para
+   trocar sem o vencido. Na primeira rodada, quatro (heap descendo, troca desfeita e heap, troca desfeita e dívida, busca)
+   passaram nos testes de sempre (extratos pequenos) e ganharam o teste da conta de referência.
+   **Uma falha do CI na primeira subida da rodada 2 (3f6969d): `loja-pagamento.teste.ts` ("o limite por faixa...") recusou o
+   limite 501 ("Limite de 1 a 500 pedidos"). A causa eram os dois testes novos: os pedidos fictícios das trocas (500 no de
+   desempenho, quase 3000 no do sorteio) entravam na loja do delivery e ocupavam a faixa da cozinha, que o outro arquivo
+   conta ao mesmo tempo. Reproduzido aqui com a mesma semente do CI e corrigido: cada arquivo cria uma loja só dele; os
+   extratos sorteados ficam todos no futuro (o worker do vencimento, que outros testes rodam ao mesmo tempo, não acha nada
+   neles); o presente vencido do teste do item A é gravado vencido no fim do teste; e as três conferências "o worker não
+   venceu nada" (de toda a base) passam a olhar só a conta do próprio teste, com o mesmo sentido.
+
+### Evidência da parte 4 (22/12/2026)
+- `packages/dominio/testes/clube-premios.teste.ts` (21 testes; PostgreSQL real; o "Pagar" e a conta pelo `erp_loja`, a
+  confirmação, o cancelamento e o worker pelo `erp_app` e pelo `erp_worker`; duas lojas na disputa): os textos presos à
+  versão; as versões dos prêmios (autor, só de inserção, sem autor recusado, a gestão e o worker sem gravar); só
+  `clube.gerenciar` (gerente e administrador recusados); o produto que pede escolha recusado; o valor de referência e a
+  sugestão; a troca na revisão e no "Pagar" (fora do subtotal e do desconto, uma vez com a mesma chave, o link do pedido);
+  **RC-01**: o prêmio baixa a ficha uma vez na liberação, aviso repetido não baixa nem gera ticket, a conta do pedido e os
+  pontos ganhos só do que foi pago; o preço do dia (recusa sem gravar, a versão guardada, o passado não muda); o que impede
+  (convidado, não membro, quem saiu, Clube desligado, saldo, saldo negativo, prêmio fora, mais de 3, quantidade); os pontos
+  vencidos não trocam; a troca desfeita (vencido, valor diferente, uma vez) e a forjada recusada; H17 (devolvido não
+  devolve); duas trocas ao mesmo tempo; o banco recusando o forjado (pontos, valor, quantidade, produto, versão velha, 4º
+  item, pedido que não soma, troca sem saldo, desconto do Clube contando o prêmio, item depois do pedido) e nenhum papel
+  gravando direto; a ordem dos lotes; a troca desfeita depois do vencimento (dois vencimentos, o worker acha); os presentes
+  (desligados, boas-vindas, aniversário, sentimos sua falta, o forjado recusado); a conta apagada com troca em andamento.
+- `packages/banco/testes/migracao-0095.teste.ts`: ida, volta letra por letra das 5 funções trocadas, recusa com referência,
+  versão com autor, presente, pedido com troca e movimento de troca, e ida de novo.
+- Ajustados: `clube-pontos.teste.ts` (o texto da H40 e da ordem, versão 2026-12-22b; o uso montado com pedido),
+  `clube.teste.ts` (o painel com os pontos; presente só em pontos), `loja-acompanhar.teste.ts` (as chaves novas do link),
+  `matriz-api.teste.ts` (a rota nova), `clube-so-ver.teste.ts`, telas (`clube.spec.ts`: a versão do prêmio, o presente em
+  pontos, o valor de referência com a sugestão, 403 na rota nova; `loja-clube.spec.ts`: os prêmios na conta, o extrato com o
+  presente, o "Trocar pontos" no carrinho; `ajuda-nos-campos.spec.ts`) e o ensaio da homologação (as permissões novas).
+- Suíte inteira (`pnpm teste`): uma falha na primeira rodada, em `loja-pagamento.teste.ts` (os pedidos esperando o pagamento
+  por cliente): a causa era este arquivo novo, que deixava a regra da loja com 5 pedidos esperando por cliente; corrigido (o
+  fim do arquivo volta a 2) e conferido no banco depois da rodada.
+- **36 mutações, todas vermelhas.** No banco: a troca sem o saldo; o item de prêmio com outros pontos, versão velha, 2
+  unidades, outro produto e o 4º item; o pedido online sem somar a troca; o pedido devolvido devolvendo os pontos (H17); a
+  troca desfeita de pedido feito; o pedido não feito sem devolver; o presente com outro número; as boas-vindas fora do
+  primeiro pedido; o aniversário fora do mês; o "sentimos sua falta" antes do prazo; os lotes pela data do ganho; o presente
+  que não vence; a ida para a cozinha sem a troca na soma; o desconto do Clube contando o prêmio; a versão sem o autor; o
+  presente ligado com desconto. No domínio: a revisão sem o saldo; o saldo contando o vencido; o "Pagar" sem os pontos vistos;
+  a conta do pedido sem a troca; a gestão ligando presente com desconto e aceitando produto com tamanho; o worker sem achar o
+  lote que voltou; "pedir de novo" com o prêmio; a referência sem `clube.gerenciar`; o texto da H40 sem versão. Quatro
+  mutações passaram na primeira rodada e ganharam teste (2 unidades, outro produto, o 4º item, o prazo do "sentimos sua
+  falta"). Três guardas são de duas camadas (o gatilho ou o worker conferem antes, e a conferência do banco recusa de novo):
+  tirar só uma camada não muda nada; tirar as duas fica vermelho (boas-vindas, aniversário, Clube desligado).
 
 ## Revisão do PR 365 (rodada 1, APROVADO COM AJUSTES), corrigido na mesma branch
 1. Endereço contado em letras no servidor e em bytes no banco: um endereço válido com letras de 3 bytes dava erro 500 e o
@@ -435,7 +651,8 @@ compensatório; sair do Clube congela, apagar a conta zera).
 - Revisão jurídica dos textos (H12, e as regras dos pontos: dossiê `docs/juridico/clube-pontos/`) e perguntas ao contador
   (H14, H19).
 - Ferramenta do encarregado de dados na gestão (CPF tomado por outra pessoa, exclusão por outro canal).
-- Partes 4 a 7.
+- Partes 5 a 7.
+- Jurídico da parte 4 (`docs/juridico/clube-premios/`, P1 a P7), com a H44 (CPF depois da saída).
 
 ## Critério de aceite e evidência (parte 1)
 - `packages/dominio/testes/clube-membro.teste.ts` (PostgreSQL real, papel `erp_loja`): entrar (CPF inválido, menor de

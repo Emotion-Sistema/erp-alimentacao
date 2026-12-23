@@ -48,6 +48,8 @@ async function conferirItens(db: Banco, pedidoId: number, receber: "entrega" | "
       WHERE r.pedido_id = ${pedidoId} AND i.removido_em IS NULL
         -- Envio por partes: a cópia que seguiu na rodada seguinte é o mesmo item (conta uma vez só).
         AND NOT EXISTS (SELECT 1 FROM pedido_item c WHERE c.veio_de = i.id)
+        -- O prêmio do Clube (parte 4 da 0072) não volta como item pago: a troca se escolhe de novo no carrinho.
+        AND NOT EXISTS (SELECT 1 FROM clube_resgate_item ri WHERE ri.pedido_item_id = i.id)
       ORDER BY i.id LIMIT ${LINHAS_NO_CARRINHO}`.execute(db)
   ).rows;
   // A quantidade PEDIDA (o que a cozinha cancelou depois, por falta, a pessoa provavelmente ainda quer).

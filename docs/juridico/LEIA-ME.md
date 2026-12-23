@@ -22,6 +22,7 @@ pessoa ou segredo.
 |---|---|---|
 | `clube/` | Clube E-MOTION: 3 aceites, regulamento, tabela de dados, 24 perguntas (RC-21, decisão 0072) | minuta de 22/12/2026 |
 | `clube-pontos/` | Pontos do Clube: as regras dos pontos como aparecem no aplicativo, o extrato de pontos, 6 perguntas (P1 a P6) (decisão 0072, parte 3) | minuta de 22/12/2026 |
+| `clube-premios/` | Prêmios e presentes do Clube: a troca de pontos por prêmios, os presentes automáticos, o CPF depois da saída (H44), 7 perguntas (P1 a P7) (decisão 0072, parte 4) | minuta de 22/12/2026 |
 
 ## Como gerar o PDF
 Da raiz do repositório:
@@ -30,6 +31,7 @@ Da raiz do repositório:
 node docs/juridico/clube/gerar.js            # sai em docs/juridico/clube/clube-aceites-juridico.pdf
 node docs/juridico/clube/gerar.js saida.pdf  # outro caminho
 node docs/juridico/clube-pontos/gerar.js     # a seção dos pontos: docs/juridico/clube-pontos/clube-pontos-juridico.pdf
+node docs/juridico/clube-premios/gerar.js    # a seção dos prêmios: docs/juridico/clube-premios/clube-premios-juridico.pdf
 ```
 
 - Precisa do Playwright com o Chromium (já existe na máquina da sessão na nuvem).

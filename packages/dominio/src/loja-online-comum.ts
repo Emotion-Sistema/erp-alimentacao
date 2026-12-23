@@ -7,6 +7,7 @@
  * confirmação autenticada do provedor de pagamento).
  */
 import type { ItemDoCardapio } from "./cardapio-comum";
+import type { PremioNoPedido } from "./clube-premios-comum";
 
 /**
  * Pagamento online (E27, decisão 0057): liga quando a casa liga "Aceitar pagamento online" na gestão E o servidor tem um
@@ -122,6 +123,8 @@ export type PedidoOnlineParaRevisar = {
   endereco?: Omit<EnderecoDeEntrega, "bairroId">;
   /** Quem pede sem conta (identificação leve, RC-08). Com a conta logada, não precisa. */
   cliente?: { nome: string; telefone: string };
+  /** Prêmios do Clube trocados por pontos (parte 4 da 0072): só o id; 1 unidade cada. */
+  premios?: { premioId: number }[];
 };
 
 export type ItemRevisado = {
@@ -166,6 +169,16 @@ export type RevisaoDoPedidoOnline = {
    * conta não é membro ou os pontos estão desligados.
    */
   pontosDoClube: number | null;
+  /**
+   * Os prêmios do Clube trocados por pontos neste pedido (parte 4 da 0072): cada um é um item a mais, no preço do cardápio
+   * do delivery, coberto inteiro pelos pontos (fora do subtotal, do desconto e do total).
+   */
+  premios: PremioNoPedido[];
+  /** Os pontos que a troca tira do saldo no "Pagar" e o valor dos prêmios no cardápio (a linha "Prêmio do Clube"). */
+  resgatePontos: number;
+  resgateCentavos: number;
+  /** O saldo de pontos que dá para trocar agora (só quando o carrinho tem prêmio; nulo sem troca). */
+  saldoDePontos: number | null;
   faltaParaMinimoCentavos: number;
   bairro: { id: number; nome: string } | null;
   /** O endereço como o servidor entendeu (texto limpo). */

@@ -61,10 +61,10 @@ ol.perguntas > li::before { content: "P" counter(q); position: absolute; left: 0
     <li><strong>Os números são dos sócios.</strong> Quantos pontos cada R$ 1,00 vale e por quantos meses os pontos valem são escolhidos pelos sócios na gestão. Enquanto não escolherem os dois, os pontos ficam desligados e o aplicativo diz que ainda não começaram.</li>
     <li><strong>Quando entram:</strong> só quando o pagamento online do pedido é confirmado pelo provedor de pagamento. O resumo do pedido mostra antes de pagar quantos pontos ele vai dar.</li>
     <li><strong>Sobre o quê:</strong> o que a pessoa paga em produtos, depois do desconto, sem a taxa de entrega e sem a parte paga pela empresa do convênio. Só reais inteiros contam.</li>
-    <li><strong>Cancelamento e devolução:</strong> saem os pontos que o pedido deu, mesmo que já usados (o saldo pode ficar negativo). Os pontos que a pessoa <em>usou</em> num pedido devolvido não voltam (decisão do responsável, 22/12/2026).</li>
-    <li><strong>Validade:</strong> cada grupo de pontos (os de um pedido) vence na sua data; os mais antigos são usados primeiro. Mudar a validade vale só para os pontos ganhos depois.</li>
+    <li><strong>Cancelamento e devolução:</strong> saem os pontos que o pedido deu e que ainda não venceram, mesmo que já usados (o saldo pode ficar negativo). Texto atualizado na versão 2026-12-22b, com a H40 aprovada pelo responsável em 22/12/2026; ainda pode mudar depois da resposta à P2. Os pontos que a pessoa <em>usou</em> num pedido devolvido não voltam (decisão do responsável, 22/12/2026).</li>
+    <li><strong>Validade:</strong> cada grupo de pontos (os de um pedido, ou um presente) vence na sua data; ao usar pontos, os que vencem primeiro vão primeiro (mudou na parte 4, versão 2026-12-22b; antes, os mais antigos). Mudar a validade vale só para os pontos ganhos depois.</li>
     <li><strong>Sair do Clube:</strong> os pontos ficam parados. <strong>Apagar a conta:</strong> os pontos são zerados.</li>
-    <li>A troca de pontos por prêmios ainda não existe no sistema (próxima etapa). As regras que falam de “usar pontos” já valem para quando ela existir.</li>
+    <li>A troca de pontos por prêmios e os presentes estão na seção própria (<code>docs/juridico/clube-premios/</code>, parte 4).</li>
   </ul>
 
   <h2 class="secao"><span class="num">2</span>Os textos atuais no aplicativo</h2>
@@ -87,7 +87,7 @@ ol.perguntas > li::before { content: "P" counter(q); position: absolute; left: 0
   <div class="texto-cliente"><p>{{TEXTO_DOS_PONTOS_DESLIGADOS}}</p></div>
   <div class="quadro">
     <p><strong>No resumo do pedido</strong> (antes de pagar), para o membro: “Este pedido dá [N pontos] do Clube E-MOTION, quando o pagamento for confirmado.”</p>
-    <p style="margin:0"><strong>No extrato</strong> o membro vê cada movimento com o dia: “Ganhou no pedido N” (com a data em que vencem), “Pedido cancelado ou devolvido”, “Pontos vencidos”, “Conta apagada” e, na próxima etapa, “Troca por prêmio”; o saldo; e quantos pontos vencem primeiro, e quando.</p>
+    <p style="margin:0"><strong>No extrato</strong> o membro vê cada movimento com o dia: “Ganhou no pedido N” (com a data em que vencem), “Pedido cancelado ou devolvido”, “Pontos vencidos”, “Conta apagada”, “Troca por prêmio”, “Troca desfeita (o pedido não foi feito)” e os presentes; o saldo; e quantos pontos vencem primeiro, e quando.</p>
   </div>
 
   <h2 class="secao"><span class="num">3</span>O dado novo: o extrato de pontos</h2>
@@ -108,7 +108,7 @@ ol.perguntas > li::before { content: "P" counter(q); position: absolute; left: 0
   <p>Numeradas P1 a P6 (as perguntas 14 a 17 da seção do Clube continuam valendo: mudança de regras, validade, devolução e fraude).</p>
   <ol class="perguntas">
     <li><span class="tema">Base dos pontos</span>Os pontos contam o que a pessoa paga em produtos, depois do desconto, sem a taxa de entrega e sem a parte que a empresa do convênio paga. O funcionário da casa que é membro também ganha pontos no pedido com o desconto de funcionário. A redação “Você ganha [N pontos] a cada R$ 1,00 pago em produtos…” deixa isso claro o bastante?</li>
-    <li><span class="tema">Pontos já vencidos e devolução</span>Se um pedido é devolvido depois que os pontos dele já venceram, sai só a parte que ainda não tinha vencido. É preciso dizer isso no regulamento?</li>
+    <li><span class="tema">Pontos já vencidos e devolução</span>Se um pedido é devolvido depois que os pontos dele já venceram, sai só a parte que ainda não tinha vencido. O texto do aplicativo já diz isso desde a versão 2026-12-22b (“os pontos que ele deu e que ainda não venceram saem do seu saldo”; H40 aprovada pelo responsável em 22/12/2026). A redação está boa? Ela ainda pode mudar com a sua resposta.</li>
     <li><span class="tema">Validade escolhida pelos sócios</span>Os sócios escolhem a validade entre 1 e 36 meses; a validade nova vale só para os pontos ganhos depois da mudança (os já ganhos mantêm a data). Isso responde à preocupação da pergunta 15 (“reduzir a validade pode atingir pontos já ganhos?”)? Há prazo mínimo recomendado?</li>
     <li><span class="tema">Onde ficam as regras</span>As regras dos pontos aparecem dentro do aplicativo (antes de entrar no Clube e junto do saldo). Basta, ou o regulamento completo precisa de um endereço público (fora da conta), com as versões anteriores?</li>
     <li><span class="tema">Extrato depois da exclusão</span>Depois que a pessoa apaga a conta, o extrato fica zerado e ligado só a um número de conta, sem nome nem contato. Isso é suficiente para não identificar a pessoa? Podemos mantê-lo como registro de valor?</li>

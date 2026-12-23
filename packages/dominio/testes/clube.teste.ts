@@ -16,6 +16,7 @@ import {
   regrasDoClube,
   salvarCategoria,
   salvarPremio,
+  PRESENTE_SO_EM_PONTOS,
   salvarPresente,
   salvarProduto,
   salvarRegrasDoClube,
@@ -198,8 +199,11 @@ describe("permissões do Clube", () => {
   it("nada de dado de cliente: o painel só tem regras, catálogo e campanhas", async () => {
     const p = await verClube(db, gerente);
     // Decisão 0072: a versão das regras em vigor e só o NÚMERO de membros (nunca a lista nem dado de cliente).
-    expect(Object.keys(p).sort()).toEqual(["agendada", "campanhas", "categorias", "membros", "premios", "presentes", "produtos", "regras", "unidades", "versao"]);
+    expect(Object.keys(p).sort()).toEqual(["agendada", "campanhas", "categorias", "membros", "pontos", "premios", "presentes", "produtos", "regras", "unidades", "versao"]);
     expect(typeof p.membros).toBe("number");
+    // Parte 4 da 0072 (H41): dos pontos, só números (o valor de referência, o total em aberto e os preços do delivery).
+    expect(Object.keys(p.pontos).sort()).toEqual(["financeiro", "pontosEmAberto", "precos", "referencia", "referenciaEm", "referenciaPor", "valorEmAbertoCentavos"]);
+    expect(typeof p.pontos.pontosEmAberto).toBe("number");
   });
 });
 
@@ -358,8 +362,10 @@ describe("presentes automáticos", () => {
   });
 
   it("muda benefício e valor; campo ausente fica; auditoria com antes e depois", async () => {
-    const a = await salvarPresente(db, gerente, { tipo: "boas_vindas", ligado: true, beneficio: "desconto_valor", valor: 500, mensagem: "Bem-vindo!" });
-    expect(a).toMatchObject({ ligado: true, beneficio: "desconto_valor", valor: 500, produtoId: null, mensagem: "Bem-vindo!" });
+    // Parte 4 da 0072 (H45): só em pontos o presente liga; com outro benefício, fica desligado.
+    expect((await erroDe(salvarPresente(db, gerente, { tipo: "boas_vindas", ligado: true, beneficio: "desconto_valor", valor: 500 }))).message).toBe(PRESENTE_SO_EM_PONTOS);
+    const a = await salvarPresente(db, gerente, { tipo: "boas_vindas", ligado: false, beneficio: "desconto_valor", valor: 500, mensagem: "Bem-vindo!" });
+    expect(a).toMatchObject({ ligado: false, beneficio: "desconto_valor", valor: 500, produtoId: null, mensagem: "Bem-vindo!" });
     const b = await salvarPresente(db, gerente, { tipo: "boas_vindas", validadeDias: 15 });
     expect(b).toMatchObject({ beneficio: "desconto_valor", valor: 500, validadeDias: 15, mensagem: "Bem-vindo!" });
     const aud = await ultimaAuditoria("clube_presente", "boas_vindas");
@@ -370,14 +376,14 @@ describe("presentes automáticos", () => {
     expect((await erroDe(salvarPresente(db, gerente, { tipo: "boas_vindas", beneficio: "pontos" }))).message).toContain("valor");
     expect((await erroDe(salvarPresente(db, gerente, { tipo: "boas_vindas", beneficio: "produto" }))).message).toContain("produto");
     const prod = await novoProduto();
-    const p = await salvarPresente(db, gerente, { tipo: "boas_vindas", ligado: true, beneficio: "produto", produtoId: prod.id });
+    const p = await salvarPresente(db, gerente, { tipo: "boas_vindas", ligado: false, beneficio: "produto", produtoId: prod.id });
     expect(p).toMatchObject({ beneficio: "produto", produtoId: prod.id, valor: null });
     await salvarProduto(db, gerente, { id: prod.id, ativo: false });
-    // Desligado, pode apontar para um produto inativo; ligar de novo é recusado.
+    // Desligado, pode apontar para um produto inativo; ligar é recusado (na parte 4, só em pontos: H45).
+    expect((await erroDe(salvarPresente(db, gerente, { tipo: "boas_vindas", ligado: true }))).message).toBe(PRESENTE_SO_EM_PONTOS);
+    const v = await salvarPresente(db, gerente, { tipo: "boas_vindas", ligado: true, beneficio: "pontos", valor: 50 });
+    expect(v).toMatchObject({ ligado: true, beneficio: "pontos", valor: 50, produtoId: null });
     await salvarPresente(db, gerente, { tipo: "boas_vindas", ligado: false });
-    expect((await erroDe(salvarPresente(db, gerente, { tipo: "boas_vindas", ligado: true }))).codigo).toBe("nao_encontrado");
-    const v = await salvarPresente(db, gerente, { tipo: "boas_vindas", beneficio: "pontos", valor: 50 });
-    expect(v).toMatchObject({ beneficio: "pontos", valor: 50, produtoId: null });
   });
 
   it("campo que não combina com o benefício é recusado (nunca ignorado calado)", async () => {

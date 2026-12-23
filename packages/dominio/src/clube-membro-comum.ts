@@ -4,6 +4,7 @@
  * resumo de cada texto): mudou o texto, mude a versão. **Textos provisórios (H12): a revisar pelo jurídico antes do ar.**
  */
 import type { PontosDaConta } from "./clube-pontos-comum";
+import type { PremiosDaConta } from "./clube-premios-comum";
 
 /** Clube a partir de 18 anos (RC-21 §5a, decidido em 19/11/2026), pela data da loja. */
 export const IDADE_MINIMA_DO_CLUBE = 18;
@@ -58,6 +59,8 @@ export type ClubeDaConta = {
   pontos: PontosDaConta | null;
   /** As regras dos pontos em vigor (para quem vai entrar ler antes; a mesma lista de `pontos.regras`). */
   regrasDosPontos: string[];
+  /** Os prêmios para trocar por pontos e as regras da troca (parte 4 da 0072). Nulo: não é membro ativo. */
+  premios: PremiosDaConta | null;
   membro: null | {
     entrouEm: string;
     cpf: string;

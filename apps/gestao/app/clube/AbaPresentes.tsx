@@ -140,7 +140,8 @@ function CartaoDoPresente({
           rotulo={TC.presentes.beneficio}
           explicacao={TC.presentes.beneficioAjuda}
           exemplo={TC.presentes.beneficioExemplo}
-          opcoes={BENEFICIOS.map((b) => ({ valor: b, texto: NOME_DO_BENEFICIO[b] }))}
+          // Parte 4 da 0072 (H45): por enquanto só pontos extras ligam; o benefício antigo aparece só para mostrar o que está gravado.
+          opcoes={BENEFICIOS.filter((b) => b === "pontos" || b === p.beneficio).map((b) => ({ valor: b, texto: NOME_DO_BENEFICIO[b] }))}
           value={beneficio}
           disabled={leitura}
           onChange={(e) => setBeneficio(e.target.value as Beneficio)}

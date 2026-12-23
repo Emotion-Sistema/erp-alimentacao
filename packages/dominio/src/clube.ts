@@ -25,9 +25,11 @@ import {
   type RegrasDoClube,
 } from "./clube-comum";
 import { membrosDoClube } from "./clube-membro";
+import { pontosNaGestao, type PontosNaGestao } from "./clube-premios";
 import { PONTOS_VALIDADE_MAXIMA_MESES, PONTOS_VALIDADE_MINIMA_MESES } from "./clube-pontos-comum";
 import { ErroDeRegra } from "./erros";
 import { horaValida } from "./horarios-comum";
+import { pode } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
 
 const MAIOR_ID = 2_147_483_647;
@@ -380,7 +382,16 @@ export async function regrasDoClube(db: Banco): Promise<RegrasDoClube> {
 async function carregarPremios(db: Banco, ids?: number[]): Promise<Premio[]> {
   let q = db
     .selectFrom("clube_premio")
-    .select(["id", "nome", "descricao", "pontos", "produto_id as produtoId", "ativo"]);
+    .select([
+      "id",
+      "nome",
+      "descricao",
+      "pontos",
+      "produto_id as produtoId",
+      "ativo",
+      // A versão que vale agora (parte 4 da 0072): cada gravação é uma versão nova, feita pelo banco.
+      sql<number>`coalesce((SELECT max(v.numero) FROM clube_premio_versao v WHERE v.premio_id = clube_premio.id), 0)`.as("versao"),
+    ]);
   if (ids) q = q.where("id", "in", ids);
   return q.orderBy("ativo", "desc").orderBy("pontos").orderBy("nome").orderBy("id").execute();
 }
@@ -446,12 +457,17 @@ export type PainelDoClube = {
   agendada: { versaoId: number; numero: number; valeDesde: string; regras: AgendadaNoPainel } | null;
   /** Quantos membros o Clube tem (só o número, nunca a lista; H25 da 0072). */
   membros: number;
+  /** O valor de referência do ponto, os pontos em aberto (só o número) e os preços do delivery para a sugestão (parte 4). */
+  pontos: PontosNaGestao;
 };
 
 /** Tudo o que a tela do Clube mostra. */
 export async function verClube(db: Banco, ator: Ator | null): Promise<PainelDoClube> {
-  await exigir(db, ator, "clube.ver", { tipo: "clube" });
-  const [regras, premios, presentes, campanhas, categorias, produtos, unidades, vm] = await Promise.all([
+  const quem = await exigir(db, ator, "clube.ver", { tipo: "clube" });
+  // O dinheiro dos pontos (o valor de referência, o valor em aberto e os preços) só para quem muda o Clube (revisão do
+  // PR 385, item 5): o gerente e o administrador, só com `clube.ver`, não recebem (dado financeiro, decisão 0041).
+  const financeiro = pode(quem.cargoAtivo, "clube.gerenciar");
+  const [regras, premios, presentes, campanhas, categorias, produtos, unidades, vm, pontos] = await Promise.all([
     carregarRegras(db),
     carregarPremios(db),
     carregarPresentes(db),
@@ -460,8 +476,9 @@ export async function verClube(db: Banco, ator: Ator | null): Promise<PainelDoCl
     db.selectFrom("produto").select(["id", "nome", "ativo"]).orderBy("ativo", "desc").orderBy("nome").orderBy("id").execute(),
     db.selectFrom("unidade").select(["id", "nome"]).orderBy("id").execute(),
     versaoEMembros(db),
+    pontosNaGestao(db, financeiro),
   ]);
-  return { regras, premios, presentes, campanhas, categorias, produtos, unidades, ...vm };
+  return { regras, premios, presentes, campanhas, categorias, produtos, unidades, ...vm, pontos };
 }
 
 function traduzirErro(e: unknown): never {
@@ -624,7 +641,19 @@ async function conferirProduto(trx: Banco, produtoId: number): Promise<void> {
   if (!p) throw new ErroDeRegra("nao_encontrado", "Produto não encontrado ou desativado.");
 }
 
-/** Cria (sem id; nome e pontos obrigatórios) ou altera (com id) um prêmio do catálogo. */
+/** O prêmio da loja é 1 unidade do produto sem escolha (parte 4 da 0072): combo ou produto que pede tamanho não serve. */
+export const PRODUTO_NAO_SERVE_DE_PREMIO = "Este produto pede escolha (tamanho ou combo) e não serve de prêmio: escolha um produto que sai como é.";
+async function conferirProdutoDoPremio(trx: Banco, produtoId: number): Promise<void> {
+  await conferirProduto(trx, produtoId);
+  const r = (await sql<{ preco: string | null; combo: boolean }>`SELECT loja_preco_do_item(p.id, '{}'::jsonb)::text AS preco, p.combo FROM produto p WHERE p.id = ${produtoId}`.execute(trx)).rows[0];
+  if (!r || r.combo || r.preco === null || Number(r.preco) <= 0) throw new ErroDeRegra("dados_invalidos", PRODUTO_NAO_SERVE_DE_PREMIO);
+}
+
+/**
+ * Cria (sem id; nome e pontos obrigatórios) ou altera (com id) um prêmio do catálogo. Cada gravação vira uma versão nova
+ * (parte 4 da 0072, pelo banco), com quem gravou; a troca usa a versão que vale no "Pagar" ("preço do dia"). Sob a trava
+ * das regras do Clube: uma troca de preço no meio de um "Pagar" espera o pedido terminar.
+ */
 export async function salvarPremio(db: Banco, ator: Ator | null, dados: unknown): Promise<Premio> {
   const quem = await exigir(db, ator, "clube.gerenciar", { tipo: "clube_premio" });
   const d = validar(esquemaPremio, dados);
@@ -632,6 +661,7 @@ export async function salvarPremio(db: Banco, ator: Ator | null, dados: unknown)
     throw new ErroDeRegra("dados_invalidos", "Informe o nome e os pontos do prêmio.");
   try {
     return await db.transaction().execute(async (trx) => {
+      await sql`SELECT pg_advisory_xact_lock(hashtext('clube_regras'))`.execute(trx);
       let antes: Premio | undefined;
       if (d.id) {
         const linha = await trx.selectFrom("clube_premio").select("id").where("id", "=", d.id).forUpdate().executeTakeFirst();
@@ -641,13 +671,14 @@ export async function salvarPremio(db: Banco, ator: Ator | null, dados: unknown)
       const produtoId = d.produtoId === undefined ? (antes?.produtoId ?? null) : d.produtoId;
       const ativo = d.ativo ?? antes?.ativo ?? true;
       // Ligar a um produto (ou reativar um prêmio ligado) pede um produto ativo.
-      if (produtoId !== null && ativo && (produtoId !== antes?.produtoId || !antes?.ativo)) await conferirProduto(trx, produtoId);
+      if (produtoId !== null && ativo && (produtoId !== antes?.produtoId || !antes?.ativo)) await conferirProdutoDoPremio(trx, produtoId);
       const valores = {
         ...(d.nome === undefined ? {} : { nome: d.nome }),
         ...(d.descricao === undefined ? {} : { descricao: d.descricao }),
         ...(d.pontos === undefined ? {} : { pontos: d.pontos }),
         produto_id: produtoId,
         ativo,
+        atualizado_por: quem.usuarioId,
       };
       const premioId = antes
         ? (
@@ -681,6 +712,9 @@ export async function salvarPremio(db: Banco, ator: Ator | null, dados: unknown)
     traduzirErro(e);
   }
 }
+
+/** O presente ligado só em pontos (parte 4 da 0072, H45; o banco também confere). */
+export const PRESENTE_SO_EM_PONTOS = "Por enquanto o presente só pode ser em pontos: escolha \"Pontos extras\" para ligar.";
 
 /**
  * Muda um presente automático (campo ausente fica como está). O benefício decide o que vale:
@@ -720,6 +754,8 @@ export async function salvarPresente(db: Banco, ator: Ator | null, dados: unknow
       if (d.tipo !== "sentimos_falta" && d.diasSemPedir != null)
         throw new ErroDeRegra("dados_invalidos", "Dias sem pedir só vale no presente \"Sentimos sua falta\".");
       const ligado = d.ligado ?? antes.ligado;
+      // Parte 4 da 0072 (H45): por enquanto o presente só liga em pontos (o lote entra no extrato e se troca por prêmio).
+      if (ligado && beneficio !== "pontos") throw new ErroDeRegra("dados_invalidos", PRESENTE_SO_EM_PONTOS);
       if (produtoId !== null && ligado && (produtoId !== antes.produtoId || !antes.ligado)) await conferirProduto(trx, produtoId);
       await trx
         .updateTable("clube_presente")

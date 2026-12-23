@@ -115,6 +115,17 @@ export const TC = {
     editar: (nome: string) => `Editar ${nome}`,
     desativar: (nome: string) => `Desativar ${nome}`,
     reativar: (nome: string) => `Reativar ${nome}`,
+    // Parte 4 da 0072: o valor de referência do ponto (H14) e os pontos em aberto (H41: só o número, nunca de quem).
+    referencia: "Valor de referência de 1 ponto (R$)",
+    referenciaAjuda:
+      "Só para a gestão: sugere os pontos de cada prêmio e mostra quanto valem os pontos em aberto. O cliente nunca vê dinheiro. Vazio: sem referência. Não muda nenhum ponto nem prêmio.",
+    referenciaExemplo: "0,05 (cada ponto vale cinco centavos; um café de R$ 6,00 sugere 120 pontos).",
+    erroReferencia: "Valor de referência: um valor de R$ 0,0001 a R$ 1.000,00 (ou vazio).",
+    salvarReferencia: "Salvar referência",
+    referenciaSalva: "Valor de referência salvo.",
+    emAberto: (pontos: string, valor: string | null) => `Pontos em aberto de todos os membros: ${pontos}${valor ? ` (${valor} pelo valor de referência)` : ""}.`,
+    versao: (n: number) => `Versão ${n}`,
+    semProdutoNaLoja: "Sem produto: não aparece na loja",
   },
   premio: {
     novo: "Novo prêmio",
@@ -128,8 +139,9 @@ export const TC = {
     descricao: "Descrição (opcional)",
     descricaoAjuda: "Uma frase curta para o cliente entender o prêmio. Até 200 letras.",
     descricaoExemplo: "Um café expresso de 50 ml, no balcão ou no delivery.",
-    produto: "Produto do prêmio (opcional)",
-    produtoAjuda: "Se o prêmio é um produto do cardápio, escolha qual. Só aparecem os produtos em uso.",
+    produto: "Produto do prêmio",
+    produtoAjuda:
+      "O produto do cardápio que o membro recebe (1 unidade, como ele é: sem tamanho nem combo). Sem produto, o prêmio não aparece na loja. Cada gravação vira uma versão nova; a troca usa a que vale no Pagar.",
     produtoExemplo: "Café expresso.",
     nenhumProduto: "Nenhum (não é um produto)",
     desativadoNaLista: (nome: string) => `${nome} (desativado)`,
@@ -138,6 +150,7 @@ export const TC = {
     cancelar: "Cancelar",
     erroNome: "Escreva o nome do prêmio (pelo menos 2 letras).",
     erroPontos: "Pontos para trocar: um número inteiro de 1 a 100.000.",
+    sugestao: (pontos: number, preco: string, ref: string) => `Sugestão pelo valor de referência: ${pontos.toLocaleString("pt-BR")} pontos (${preco} no delivery ÷ ${ref} por ponto). Quem decide são os sócios.`,
   },
   presentes: {
     intro: "Presentes que o membro ganha sozinho. Cada um pode ser ligado ou desligado.",
@@ -145,8 +158,8 @@ export const TC = {
     ligadoAjuda: "Desmarcado, ninguém recebe este presente.",
     ligadoExemplo: "Marcado para dar o presente de aniversário.",
     beneficio: "O que o membro ganha",
-    beneficioAjuda: "Um desconto (em % ou em R$), um produto grátis ou pontos extras.",
-    beneficioExemplo: "Desconto em %.",
+    beneficioAjuda: "Por enquanto, só pontos extras (decisão 0072, parte 4): entram no extrato do membro, com a validade abaixo, e se trocam por prêmios.",
+    beneficioExemplo: "Pontos extras.",
     percentual: "Desconto do presente (%)",
     percentualAjuda: "De 0,01 a 100%. Pode ter vírgula.",
     percentualExemplo: "15.",
