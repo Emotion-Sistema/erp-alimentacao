@@ -126,31 +126,50 @@ Fatos:
   (revisão da parte 1, segunda rodada).
 
 ## Fotos no cardápio (23/12/2026; ideia 27, H13 revista)
-1. **Qual foto aparece:** a mesma que o site pode mostrar, pela mesma regra do banco: a foto **ativa** (decisão 0022) de
-   produto ativo de categoria ativa (`vitrine_foto`, migração 0052). A migração **0096** cria a visão `loja_foto`, que só lê
-   a `vitrine_foto` e troca o endereço do site (o slug) pelo id do produto (a referência da loja); a regra não é repetida.
-   Foto tirada, trocada (a antiga), recusada no envio, de produto ou de categoria desativados: não aparece.
+1. **Qual foto aparece:** a mesma que o site pode mostrar: a foto **ativa** (decisão 0022) de um produto que o site mostra
+   (`site_produto_publico`, migração 0052: produto ativo de categoria ativa). A migração **0096** cria a visão `loja_foto`
+   (`site_produto_publico` com `produto_foto` ativa), **ligada pelo id do produto**. Foto tirada, trocada (a antiga),
+   recusada no envio, de produto ou de categoria desativados: não aparece.
+   **Nunca pelo endereço do site (slug):** a primeira versão ligava a `vitrine_foto` pelo slug, que não é único ("Xås" e
+   "Xas 2" viram os dois "xas-2"); um produto mostrava a foto do outro, com cache imutável (revisão do PR 394, achado
+   médio). O teste de colisão (`fotos-api.teste.ts` e `migracao-0096.teste.ts`) falha com a ligação pelo slug. A leitura do
+   arquivo exige exatamente uma linha (nunca a primeira de várias). O site tem a mesma colisão em `vitrine_foto`
+   (pendência fora desta mudança).
    Hipótese: o "escondido só no site" do painel (CMS, decisão 0052) vale só para o site, como o nome diz; o produto
    escondido no site continua na loja, com a foto dele.
 2. **O cardápio** (`GET /api/loja/cardapio`) leva em cada produto `foto: { versao, largura, altura }` ou `null`. A versão são
    os 16 primeiros caracteres do sha256 (a mesma do site). Nunca o id da foto, quem enviou, quando nem o sha256 inteiro.
-3. **A rota** `GET /api/loja/foto/<id do produto>?v=<versão>` (`verFoto`): id só com dígitos; o que a visão não mostra
-   responde o mesmo 404; versão errada ou faltando manda (308) para o endereço certo, como o site; com a versão certa,
-   guardada para sempre no aparelho (`immutable`, ETag, 304); `image/webp`, `nosniff` e CSP `sandbox`, como a foto da
-   gestão. **Limite de requisições** pelo mesmo mecanismo das outras rotas da loja: 600 por minuto por IP e o fusível de
-   120.000 por minuto para todos (hipótese: cinco cardápios cheios por minuto num IP, com folga para a rede de celular que
-   junta muitos clientes num IP só; o aparelho só pede cada foto uma vez).
+3. **A rota** `GET /api/loja/foto/<id do produto>?v=<versão>` (`verFoto`), como a do site (revisão do PR 394, achado médio:
+   antes, cada foto fazia duas gravações no limitador e uma consulta na fila principal de 10 conexões do `erp_loja`, a
+   mesma do carrinho, do pedido e do pagamento). Na ordem:
+   - **limite em memória**, antes de qualquer leitura do banco (a mesma conta `LimitePorMinuto` do site, agora em
+     `packages/dominio/src/limite-por-minuto.ts`): 600 por minuto por IP e **teto geral de 6.000 por minuto** (100 por
+     segundo, o que a fila de 1 conexão das fotos aguenta mesmo se nenhuma foto estivesse na memória; no uso normal quase
+     todas saem da memória do servidor ou do aparelho). Passou: 429 sem cache. Hipótese: cinco cardápios cheios por minuto
+     num IP, com folga para a rede de celular que junta muitos clientes num IP só. O limite é do processo (a loja roda em
+     um), como o do site;
+   - **id** só com dígitos: torto, 404 sem ler o banco;
+   - **a versão que vale agora**, de uma lista de todas as fotos guardada pelo mesmo tempo do cardápio
+     (`LOJA_CACHE_SEGUNDOS`, 5 s): sem foto, 404 sem cache; versão errada ou faltando, 308 para o endereço certo; quem já
+     tem a foto, 304;
+   - **o arquivo**, da memória (`MemoriaDeFotos`, a mesma conta do site, agora em `packages/dominio/src/memoria-de-fotos.ts`,
+     até 32 MB, sai a usada há mais tempo) ou do banco, pela **fila própria de 1 conexão** do `erp_loja`
+     (`bancoDasFotosDaLoja`), que nunca toma a vez do carrinho, do pedido e do pagamento.
+   Com a versão certa, guardada para sempre no aparelho (`immutable`, ETag); `image/webp`, `nosniff` e CSP `sandbox`, como a
+   foto da gestão. Foto tirada ou trocada some da loja em até 5 s (o tempo da lista guardada, como o cardápio).
 4. **Papel `erp_loja`:** lê só a visão `loja_foto`. Da tabela `produto_foto`, só as colunas `id`, `produto_id` e `ativa` (o
    cardápio da unidade confere qual é a foto ativa); antes lia a tabela inteira (arquivo, quem enviou, fotos antigas).
-   Executa a função `site_slug` (o PostgreSQL confere as funções de uma visão em quem consulta); por isso a 0096 dá a ela
-   o caminho de busca fixo (`pg_catalog, public, pg_temp`), como toda função que a loja alcança (revisão da 0083). A volta
-   tira a visão e devolve a função como era.
+   Executa a função `site_slug`: a `site_produto_publico` monta o endereço de cada produto com ela, mesmo que a loja não
+   use o endereço, e o PostgreSQL confere as funções de uma visão em quem consulta (conferido: sem o EXECUTE, a leitura da
+   `loja_foto` é recusada). Por isso a 0096 dá a ela o caminho de busca fixo (`pg_catalog, public, pg_temp`), como toda
+   função que a loja alcança (revisão da 0083). A volta tira a visão e devolve a função como era.
 5. **A tela:** foto de 96 x 96 à esquerda do nome, com o selo "Imagem ilustrativa" no canto, como no site; largura e
    altura fixas (a lista não pula), `loading="lazy"` e o nome do produto como texto alternativo. Produto sem foto: a linha
    fica exatamente como antes (nada no lugar). Se a foto não carregar (sem internet, foto tirada há pouco), some da linha
    em vez de mostrar imagem quebrada. **Sem variante pequena:** a foto servida é a de até 1200 px gravada pela 0022 (50 a
    200 KB); não existe hoje uma versão reduzida. Se pesar no celular, a melhoria é gravar uma miniatura junto (pendência).
-6. Evidência: `apps/loja/testes/fotos-api.teste.ts` (no papel `erp_loja`), `packages/banco/testes/migracao-0096.teste.ts`,
+6. Evidência: `apps/loja/testes/fotos-api.teste.ts` (no papel `erp_loja`, com um espião que conta as consultas de cada fila),
+   `packages/dominio/testes/memoria-de-fotos.teste.ts`, `packages/banco/testes/migracao-0096.teste.ts`,
    `packages/dominio/testes/loja-online.teste.ts` e `loja-papel.teste.ts` (atualizados) e o teste de tela
    `apps/gestao/testes-tela/loja-fotos.spec.ts` (celular, antes e depois, com as fotos da tela).
 

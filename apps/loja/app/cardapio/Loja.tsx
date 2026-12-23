@@ -940,10 +940,9 @@ export function Loja() {
   );
 }
 
-/** Texto curto da escolha (tamanho, partes do combo, adicionais), só para a tela; o servidor devolve o dele. */
 /**
  * A foto do produto no cardápio (ideia 27; decisão 0051 H13 revista), pequena e com o selo "Imagem ilustrativa", como no
- * site. Só a que o servidor mandou (a mesma regra do site). Sem foto, ou se a foto não carregar (sem internet, foto
+ * site. Só a que o servidor mandou (a foto ativa de um produto que o site mostra, ligada pelo id). Sem foto, ou se a foto não carregar (sem internet, foto
  * tirada há pouco): nada no lugar, a linha fica como era. Tamanho fixo (não pula a tela) e só carrega perto de aparecer.
  */
 function FotoDoProduto({ produto }: { produto: ItemDoCardapioOnline }) {
@@ -967,6 +966,7 @@ function FotoDoProduto({ produto }: { produto: ItemDoCardapioOnline }) {
 /** Lado da foto no cardápio, em pixels de tela (o CSS usa o mesmo). */
 const TAMANHO_DA_FOTO = 96;
 
+/** Texto curto da escolha (tamanho, partes do combo, adicionais), só para a tela; o servidor devolve o dele. */
 function detalheDaEscolha(p: ItemDoCardapioOnline, e?: EscolhaNaTela): string[] {
   const x = p.escolhas;
   if (!x || !e) return [];

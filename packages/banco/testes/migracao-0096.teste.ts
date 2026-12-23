@@ -1,7 +1,7 @@
 /**
  * Migração 0096 (fotos dos produtos no cardápio da loja online; ideia 27, decisão 0051 H13 revista), com o executor de
- * verdade, num banco só deste arquivo, apagado no fim: ida (a visão loja_foto lê a vitrine_foto do site, só a foto ativa
- * de produto ativo de categoria ativa, pelo id do produto, sem quem enviou; a site_slug ganha o caminho de busca fixo, com o
+ * verdade, num banco só deste arquivo, apagado no fim: ida (a visão loja_foto: só a foto ativa de produto ativo de categoria
+ * ativa, ligada pelo ID do produto, sem quem enviou; dois nomes com o mesmo endereço no site não trocam de foto; a site_slug ganha o caminho de busca fixo, com o
  * mesmo resultado); volta (a visão some e a site_slug volta a ser como era); e ida de novo. O que a loja mostra e o papel dela estão em apps/loja/testes/fotos-api.teste.ts. Só dados fictícios.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -80,12 +80,27 @@ describe("migração 0096: a visão das fotos da loja; ida, volta e ida", () => 
     await foto(tirada, sha(2), false);
     await foto(desativado, sha(3));
     await foto(deFora, sha(4));
+    // Revisão do PR 394: "Xås M96" e "Xas M96 2" dão o mesmo endereço no site ("xas-m96-2"); cada um fica com a sua foto.
+    const xas = await produto("Xas M96", cat!.id);
+    const xasAcento = await produto("Xås M96", cat!.id);
+    const xas2 = await produto("Xas M96 2", cat!.id);
+    await foto(xas, sha(5));
+    await foto(xasAcento, sha(6));
+    await foto(xas2, sha(7));
+    const esperado = [
+      { produto_id: comFoto, versao: sha(1).slice(0, 16) },
+      { produto_id: xas, versao: sha(5).slice(0, 16) },
+      { produto_id: xasAcento, versao: sha(6).slice(0, 16) },
+      { produto_id: xas2, versao: sha(7).slice(0, 16) },
+    ];
 
     await ida();
     expect(await existe()).toBe(true);
+    const enderecos = await q<{ slug: string }>("SELECT slug FROM site_produto_publico WHERE id = ANY($1) ORDER BY id", [[xasAcento, xas2]]);
+    expect(enderecos[0]!.slug).toBe(enderecos[1]!.slug);
     // Só o necessário: nada de quem enviou, de quando, do id da foto ou do sha256 inteiro.
     expect(await colunas()).toEqual(["produto_id", "versao", "largura", "altura", "conteudo"]);
-    expect(await linhas()).toEqual([{ produto_id: comFoto, versao: sha(1).slice(0, 16) }]);
+    expect(await linhas()).toEqual(esperado);
     expect(await caminhoDoSlug()).toEqual(["search_path=pg_catalog, public, pg_temp"]);
     expect(await slug()).toBe("pao-de-queijo-c-2");
 
@@ -93,9 +108,9 @@ describe("migração 0096: a visão das fotos da loja; ida, volta e ida", () => 
     expect(await existe()).toBe(false);
     expect(await caminhoDoSlug()).toBeNull();
     // A volta não mexe nas fotos.
-    expect((await q<{ n: string }>("SELECT count(*) AS n FROM produto_foto"))[0]!.n).toBe("4");
+    expect((await q<{ n: string }>("SELECT count(*) AS n FROM produto_foto"))[0]!.n).toBe("7");
 
     await ida();
-    expect(await linhas()).toEqual([{ produto_id: comFoto, versao: sha(1).slice(0, 16) }]);
+    expect(await linhas()).toEqual(esperado);
   });
 });

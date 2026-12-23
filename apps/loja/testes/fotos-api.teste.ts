@@ -6,21 +6,43 @@
  * - o produto sem foto aparece sem ela, e a rota responde 404;
  * - a foto tirada, a trocada (a antiga), a recusada no envio, a de produto desativado e a de categoria desativada não
  *   aparecem, e a rota responde 404 (ou manda para a foto que vale agora, nunca a antiga);
- * - a loja mostra exatamente as fotos que o site pode mostrar (a mesma visão do banco);
+ * - cada produto recebe a PRÓPRIA foto (a ativa dele, pelo id), também quando dois nomes dão o mesmo endereço no site (o slug
+ *   "xas-2" de "Xås" e de "Xas 2"; revisão do PR 394);
  * - nada interno na resposta (id da foto, quem enviou, quando, o sha256 inteiro) e o papel da loja não lê o arquivo, quem
  *   enviou nem as fotos antigas direto na tabela;
- * - id torto, limite de requisições por IP e o teto geral.
+ * - id torto, limite de requisições por IP e o teto geral, ANTES de ler o banco (um espião conta as consultas da fila das
+ *   fotos), 404 e 429 sem cache; a foto guardada na memória não lê o banco de novo; a rota nunca usa a fila principal.
  */
 import { randomUUID } from "node:crypto";
 import { crc32, deflateSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import { removerFotoDoProduto, salvarCategoria, salvarFotoDoProduto, salvarProduto, salvarTipoDeProducao, type Ator } from "@erp/dominio";
-import { atorDoCargo, bancoDaLoja, bancoDeTeste, naMesmaJanela, prepararDados } from "../../../packages/dominio/testes/apoio";
+import { atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "../../../packages/dominio/testes/apoio";
 import * as api from "../src/servidor/loja-online";
 
 let db: Banco;
 let lojaDb: Banco;
+/** As consultas que a rota fez em cada fila (o espião conta as da fila das fotos e as da fila principal). */
+const consultas = { fotos: 0, principal: 0 };
+type Plugin = Parameters<Banco["withPlugin"]>[0];
+const espiao = (fila: keyof typeof consultas): Plugin => ({
+  transformQuery: (a) => {
+    consultas[fila]++;
+    return a.node;
+  },
+  transformResult: async (a) => a.result,
+});
+let filaDasFotos: Banco;
+let filaPrincipal: Banco;
+/** Esquece a memória das fotos (lista das versões, arquivos e contadores) e zera o espião. */
+const doZero = () => {
+  api.usarBancoDasFotos(() => filaDasFotos);
+  consultas.fotos = 0;
+  consultas.principal = 0;
+};
+/** Dois produtos cujos nomes dão o mesmo endereço no site ("Xås ..." e "Xas ... 2" viram "xas-...-2"). */
+const colisao = { primeiro: 0, xas: 0, xas2: 0 };
 let gerente: Ator;
 const BASE = "http://localhost:3001";
 const sufixo = randomUUID().slice(0, 6);
@@ -94,7 +116,10 @@ beforeAll(async () => {
   await prepararDados(db);
   // A loja roda no papel restrito dela (erp_loja, decisão 0059), com as permissões da implantação.
   lojaDb = await bancoDaLoja(db);
-  api.usarBanco(() => lojaDb);
+  filaDasFotos = lojaDb.withPlugin(espiao("fotos"));
+  filaPrincipal = lojaDb.withPlugin(espiao("principal"));
+  api.usarBanco(() => filaPrincipal);
+  api.usarBancoDasFotos(() => filaDasFotos);
   gerente = await atorDoCargo(db, "gerente_geral");
   const cat = (await salvarCategoria(db, gerente, { nome: `Fotos da loja ${sufixo}` })).id;
   const fora = (await salvarCategoria(db, gerente, { nome: `Fotos fora ${sufixo}` })).id;
@@ -111,6 +136,14 @@ beforeAll(async () => {
   await salvarProduto(db, gerente, { id: ids.desativado, ativo: false });
   await enviar(ids.deCategoriaFora, [160, 160, 40]);
   await salvarCategoria(db, gerente, { id: fora, nome: `Fotos fora ${sufixo}`, ativo: false });
+  // A colisão do endereço do site: "Xas S" fica com "xas-s"; "Xås S" (o å some no endereço, mas não no nome) vira "xas-s-2";
+  // e "Xas S 2" também é "xas-s-2". Cada um com a sua foto.
+  colisao.primeiro = (await salvarProduto(db, gerente, { nome: `Xas ${sufixo}`, categoriaId: cat, precoCentavos: 2000, tipoProducaoId: tipo, tempoPreparoMin: 5 })).id;
+  colisao.xas = (await salvarProduto(db, gerente, { nome: `Xås ${sufixo}`, categoriaId: cat, precoCentavos: 2000, tipoProducaoId: tipo, tempoPreparoMin: 5 })).id;
+  colisao.xas2 = (await salvarProduto(db, gerente, { nome: `Xas ${sufixo} 2`, categoriaId: cat, precoCentavos: 2000, tipoProducaoId: tipo, tempoPreparoMin: 5 })).id;
+  await enviar(colisao.primeiro, [250, 10, 10]);
+  await enviar(colisao.xas, [10, 250, 10]);
+  await enviar(colisao.xas2, [10, 10, 250]);
   // Recusada no envio (pequena demais): o servidor não grava nada.
   await expect(salvarFotoDoProduto(db, gerente, { produtoId: ids.recusada, arquivo: png(150, 150, [1, 2, 3]).toString("base64") })).rejects.toThrow(/pequena demais/);
 });
@@ -153,6 +186,7 @@ describe("fotos no cardápio da loja online (ideia 27)", () => {
     expect(item.foto).toBeNull();
     const r = await chamar(`/api/loja/foto/${ids.semFoto}?v=0000000000000000`);
     expect(r.status).toBe(404);
+    expect(r.headers.get("cache-control")).toBe("no-store");
     expect(await r.json()).toEqual({ erro: "nao_encontrado", mensagem: "Foto não encontrada." });
   });
 
@@ -186,17 +220,36 @@ describe("fotos no cardápio da loja online (ideia 27)", () => {
     expect(Buffer.from(await nova.arrayBuffer()).equals(conteudoAntigo)).toBe(false);
   });
 
-  it("a loja mostra exatamente as fotos que o site pode mostrar (a mesma regra do banco: a vitrine_foto)", async () => {
-    const c = await cardapio();
-    const daLoja = new Map<number, string>(c.itens.filter((i: { foto: unknown }) => i.foto).map((i: { id: number; foto: { versao: string } }) => [i.id, i.foto.versao]));
-    const doSite = new Map(
-      (await sql<{ id: number; v: string }>`SELECT p.id, left(v.sha256, 16) AS v FROM vitrine_foto v JOIN site_produto_publico p ON p.slug = v.produto`.execute(db)).rows.map((x) => [x.id, x.v]),
+  it("dois produtos com o mesmo endereço no site: cada um recebe a própria foto, no cardápio e na rota (revisão do PR 394)", async () => {
+    const slugs = (await sql<{ id: number; slug: string }>`SELECT id, slug FROM site_produto_publico WHERE id = ANY(${Object.values(colisao)}::integer[])`.execute(db)).rows;
+    const slugDe = new Map(slugs.map((x) => [x.id, x.slug]));
+    // A colisão existe de verdade no site (senão o teste não prova nada).
+    expect(slugDe.get(colisao.xas)).toBe(slugDe.get(colisao.xas2));
+    const propria = new Map(
+      (await sql<{ produto_id: number; v: string; conteudo: Buffer }>`
+        SELECT produto_id, left(sha256, 16) AS v, conteudo FROM produto_foto WHERE ativa AND produto_id = ANY(${Object.values(colisao)}::integer[])`.execute(db)).rows.map((x) => [x.produto_id, x]),
     );
-    // Todo produto do cardápio online com foto tem a mesma foto no site; e todo produto do cardápio com foto no site tem a
-    // foto na loja.
-    for (const [id, v] of daLoja) expect(doSite.get(id), `produto ${id}`).toBe(v);
-    for (const i of c.itens as { id: number; foto: unknown }[]) if (doSite.has(i.id)) expect(daLoja.has(i.id), `produto ${i.id}`).toBe(true);
-    expect(daLoja.get(ids.comFoto)).toBeDefined();
+    expect(new Set([...propria.values()].map((x) => x.v)).size).toBe(3);
+    const c = await cardapio();
+    for (const id of Object.values(colisao)) {
+      const item = c.itens.find((i: { id: number }) => i.id === id);
+      expect(item.foto.versao, `produto ${id}`).toBe(propria.get(id)!.v);
+      const r = await chamar(endereco(id, item.foto.versao));
+      expect(r.status, `produto ${id}`).toBe(200);
+      expect(Buffer.from(await r.arrayBuffer()).equals(propria.get(id)!.conteudo), `produto ${id}`).toBe(true);
+      // A versão do outro produto da colisão não serve para este: manda para a dele.
+      const outro = id === colisao.xas ? colisao.xas2 : colisao.xas;
+      if (id !== colisao.primeiro) expect((await chamar(endereco(id, propria.get(outro)!.v))).headers.get("location")).toBe(endereco(id, propria.get(id)!.v));
+    }
+  });
+
+  it("cada produto do cardápio online recebe a própria foto ativa (pelo id, sem passar pela visão), ou nenhuma", async () => {
+    const c = await cardapio();
+    const ativas = new Map(
+      (await sql<{ produto_id: number; v: string }>`SELECT produto_id, left(sha256, 16) AS v FROM produto_foto WHERE ativa`.execute(db)).rows.map((x) => [x.produto_id, x.v]),
+    );
+    for (const i of c.itens as { id: number; foto: { versao: string } | null }[]) expect(i.foto?.versao ?? null, `produto ${i.id}`).toBe(ativas.get(i.id) ?? null);
+    expect(c.itens.some((i: { foto: unknown }) => i.foto)).toBe(true);
   });
 
   it("nada interno: só versão, largura e altura no cardápio; nada de id da foto, quem enviou, quando ou o sha256 inteiro", async () => {
@@ -239,32 +292,64 @@ describe("fotos no cardápio da loja online (ideia 27)", () => {
     expect(daVisao).toEqual([ids.comFoto, ids.trocada].sort((a, b) => a - b));
   });
 
-  it("id torto responde 404 igual, sem ler foto nenhuma", async () => {
-    for (const torto of ["0", "-1", "01", "1e3", "0x1", " 1", "abc", "99999999999", "2147483648", `${ids.comFoto}.webp`, "1;DROP"])
-      expect((await chamar(`/api/loja/foto/${encodeURIComponent(torto)}?v=x`)).status, torto).toBe(404);
+  it("id torto responde 404 igual, sem cache e sem nenhuma consulta ao banco", async () => {
+    doZero();
+    for (const torto of ["0", "-1", "01", "1e3", "0x1", " 1", "abc", "99999999999", "2147483648", `${ids.comFoto}.webp`, "1;DROP"]) {
+      const r = await chamar(`/api/loja/foto/${encodeURIComponent(torto)}?v=x`);
+      expect(r.status, torto).toBe(404);
+      expect(r.headers.get("cache-control"), torto).toBe("no-store");
+    }
+    expect(consultas).toEqual({ fotos: 0, principal: 0 });
   });
 
-  it("limite de requisições por IP (atrás do nosso proxy) e o teto geral da rota", async () => {
+  it("a foto fica na memória do servidor: a segunda vez não lê o banco; e a rota nunca usa a fila principal", async () => {
+    doZero();
+    const versao = (await sql<{ v: string }>`SELECT left(sha256, 16) AS v FROM produto_foto WHERE ativa AND produto_id = ${ids.comFoto}`.execute(db)).rows[0]!.v;
+    expect((await chamar(endereco(ids.comFoto, versao))).status).toBe(200);
+    // A lista das versões e o arquivo: duas consultas, na fila das fotos.
+    expect(consultas).toEqual({ fotos: 2, principal: 0 });
+    for (let i = 0; i < 5; i++) expect((await chamar(endereco(ids.comFoto, versao))).status).toBe(200);
+    expect(consultas).toEqual({ fotos: 2, principal: 0 });
+    // Outra foto: só o arquivo dela (a lista já está guardada).
+    const outra = (await sql<{ v: string }>`SELECT left(sha256, 16) AS v FROM produto_foto WHERE ativa AND produto_id = ${ids.trocada}`.execute(db)).rows[0]!.v;
+    expect((await chamar(endereco(ids.trocada, outra))).status).toBe(200);
+    expect(consultas).toEqual({ fotos: 3, principal: 0 });
+    // Sem foto: a lista guardada responde, sem ler o banco.
+    expect((await chamar(endereco(ids.semFoto, "0000000000000000"))).status).toBe(404);
+    expect(consultas).toEqual({ fotos: 3, principal: 0 });
+  });
+
+  it("limite por IP e teto geral: aplicados ANTES de ler o banco, com 429 sem cache", async () => {
     const antes = process.env.CONFIAR_PROXY;
     process.env.CONFIAR_PROXY = "1";
     const original = { ...api.LIMITES.foto };
-    const versao = (await fotoNoCardapio(ids.comFoto)).foto.versao;
+    const versao = (await sql<{ v: string }>`SELECT left(sha256, 16) AS v FROM produto_foto WHERE ativa AND produto_id = ${ids.comFoto}`.execute(db)).rows[0]!.v;
     try {
-      const [s, outroIp, geral] = await naMesmaJanela(db, ["minuto"], async () => {
-        const ip = `10.96.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`;
-        Object.assign(api.LIMITES.foto, original, { ip: 3 });
-        const st: number[] = [];
-        for (let i = 0; i < 4; i++) st.push((await chamar(endereco(ids.comFoto, versao), { ip })).status);
-        const outro = (await chamar(endereco(ids.comFoto, versao), { ip: `10.97.${Math.floor(Math.random() * 250)}.1` })).status;
-        api.LIMITES.foto.ip = original.ip;
-        api.LIMITES.foto.todos = 1;
-        return [st, outro, (await chamar(endereco(ids.comFoto, versao))).status] as const;
-      });
-      expect(s).toEqual([200, 200, 200, 429]);
-      expect(outroIp).toBe(200);
-      expect(geral).toBe(429);
+      // Por IP: 1 por minuto. A primeira (id torto) não lê o banco; a segunda, com a foto certa e a memória vazia, teria de
+      // ler a lista das versões: barrada antes, sem nenhuma consulta.
+      doZero();
+      Object.assign(api.LIMITES.foto, original, { ip: 1 });
+      const ip = `10.96.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`;
+      expect((await chamar("/api/loja/foto/abc", { ip })).status).toBe(404);
+      const barrada = await chamar(endereco(ids.comFoto, versao), { ip });
+      expect(barrada.status).toBe(429);
+      expect(barrada.headers.get("cache-control")).toBe("no-store");
+      expect(await barrada.json()).toEqual({ erro: "bloqueado", mensagem: expect.stringContaining("Espere um minuto") });
+      expect(consultas).toEqual({ fotos: 0, principal: 0 });
+      // Outro IP continua entrando (e esse lê o banco).
+      expect((await chamar(endereco(ids.comFoto, versao), { ip: `10.97.${Math.floor(Math.random() * 250)}.1` })).status).toBe(200);
+      expect(consultas.fotos).toBe(2);
+      // Teto geral: vale mesmo sem IP (todos juntos), também antes do banco.
+      doZero();
+      Object.assign(api.LIMITES.foto, original, { todos: 1 });
+      expect((await chamar("/api/loja/foto/abc")).status).toBe(404);
+      const geral = await chamar(endereco(ids.comFoto, versao));
+      expect(geral.status).toBe(429);
+      expect(geral.headers.get("cache-control")).toBe("no-store");
+      expect(consultas).toEqual({ fotos: 0, principal: 0 });
     } finally {
       Object.assign(api.LIMITES.foto, original);
+      doZero();
       if (antes === undefined) delete process.env.CONFIAR_PROXY;
       else process.env.CONFIAR_PROXY = antes;
     }

@@ -225,8 +225,8 @@ export const FUNCOES_DA_LOJA: string[] = [
   // O desconto de funcionário da conta (decisão 0062): o vínculo ativo e se vale agora (a chave do cadastro), sem a loja
   // ler a chave nem a tabela dela.
   "loja_funcionario_da_conta(integer)",
-  // As fotos do cardápio online (migração 0096): a visão loja_foto lê a do site, que monta o endereço do produto com esta
-  // função. O PostgreSQL confere a permissão das FUNÇÕES de uma visão em quem consulta (as tabelas, no dono da visão).
+  // As fotos do cardápio online (migração 0096): a visão loja_foto lê a site_produto_publico (os produtos que o site mostra),
+  // que monta o endereço de cada produto com esta função, mesmo sem a loja usar o endereço (a foto liga pelo id). O PostgreSQL confere a permissão das FUNÇÕES de uma visão em quem consulta (as tabelas, no dono da visão).
   // Só troca letras de um texto (sem tabela, sem SECURITY DEFINER): a única função do site que a loja executa.
   "site_slug(text)",
   "situacao_de_venda(integer, text, integer, timestamp with time zone)",

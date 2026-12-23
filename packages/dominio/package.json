@@ -47,7 +47,9 @@
     "./loja-pagamento": "./src/loja-pagamento-comum.ts",
     "./loja-estorno": "./src/loja-estorno-comum.ts",
     "./tabela-de-cargos": "./src/tabela-de-cargos.ts",
-    "./matricula": "./src/matricula-comum.ts"
+    "./matricula": "./src/matricula-comum.ts",
+    "./limite-por-minuto": "./src/limite-por-minuto.ts",
+    "./memoria-de-fotos": "./src/memoria-de-fotos.ts"
   },
   "scripts": {
     "semente": "tsx src/semente-cli.ts",

@@ -18,7 +18,9 @@
  */
 import { createHash } from "node:crypto";
 import { type Banco } from "@erp/banco";
-import { bancoDaLoja } from "./banco";
+import { LimitePorMinuto } from "@erp/dominio/limite-por-minuto";
+import { MemoriaDeFotos } from "@erp/dominio/memoria-de-fotos";
+import { bancoDaLoja, bancoDasFotosDaLoja } from "./banco";
 import {
   cardapioOnline,
   chaveDoLimite,
@@ -29,6 +31,8 @@ import {
   pararAvisos,
   FORMATO_DO_SEGREDO,
   fotoDoCardapioOnline,
+  fotosDoCardapioOnline,
+  idDaFotoNaLoja,
   lerCenario,
   LINK_NAO_ENCONTRADO,
   limitarRequisicoes,
@@ -45,6 +49,7 @@ import {
   type ProvedorCartao,
   type ProvedorPix,
   type RevisaoDoPedidoOnline,
+  type VersaoDaFotoNaLoja,
 } from "@erp/dominio";
 import { contaDoAparelho, lerCookieDoCliente } from "./conta";
 import { conferirOrigem, corpoJson, ipDe, json, respostaDeErro } from "./http";
@@ -61,6 +66,13 @@ export function usarBanco(fn: () => Banco) {
   cache = null;
   revisoes.clear();
   cenarios.clear();
+  usarBancoDasFotos(fn);
+}
+/** A fila própria das fotos (1 conexão; os testes trocam, por exemplo por uma que conta as consultas). */
+let obterBancoDasFotos: () => Banco = bancoDasFotosDaLoja;
+export function usarBancoDasFotos(fn: () => Banco) {
+  obterBancoDasFotos = fn;
+  esquecerFotos();
 }
 /** O provedor Pix do ambiente (pela configuração do servidor; nulo: sem pagamento online). Os testes trocam. */
 let obterPix: (db: Banco) => ProvedorPix | null = (db) => provedorPixDoAmbiente(db).provedor;
@@ -106,9 +118,11 @@ const cenarios = new Map<number, { em: number; dados: Promise<Cenario> }>();
  */
 export const LIMITES = {
   cardapio: { ip: 120, carrinho: 0, todos: 60_000 },
-  // As fotos do cardápio (ideia 27): uma por produto com foto, cada uma só na primeira vez (depois o aparelho guarda).
-  // Por IP: cinco cardápios cheios por minuto, com folga para uma rede de celular que junta muitos clientes num IP só.
-  foto: { ip: 600, carrinho: 0, todos: 120_000 },
+  // As fotos do cardápio (ideia 27; revisão do PR 394): contadas na MEMÓRIA do processo, como o site (sem gravar no banco a
+  // cada foto). Por IP: cinco cardápios cheios por minuto, com folga para uma rede de celular que junta muitos clientes num
+  // IP só. Teto geral: 100 por segundo, o que a fila de 1 conexão das fotos aguenta mesmo se nenhuma estivesse na memória
+  // (cada leitura leva poucos milissegundos); no uso normal quase todas saem da memória do servidor ou do aparelho.
+  foto: { ip: 600, carrinho: 0, todos: 6_000 },
   revisar: { ip: 60, carrinho: 40, todos: 30_000 },
   pedir: { ip: 10, carrinho: 10, todos: 6_000 },
   // O link de acompanhamento se atualiza a cada poucos segundos (até 20 por minuto por aparelho, enquanto paga). Por
@@ -156,24 +170,75 @@ export async function verCardapio(req: Request): Promise<Response> {
 }
 
 const FOTO_NAO_ENCONTRADA = "Foto não encontrada.";
+const MUITAS_FOTOS = "Muitos toques seguidos. Espere um minuto e tente de novo.";
+
+// ---------------------------------------------------------------- fotos do cardápio (ideia 27; revisão do PR 394)
+// Como o site (apps/site/app/_partes/vitrine.ts): o limite em memória, a lista das versões guardada alguns segundos, o arquivo
+// guardado na memória pela versão (MemoriaDeFotos, a mesma conta do site) e a leitura do banco na fila própria de 1 conexão.
+
+/** O arquivo de cada foto (produto e versão), até 32 MB; passou, sai a usada há mais tempo. */
+const memoriaDasFotos = new MemoriaDeFotos();
+/** A versão da foto de cada produto (a visão loja_foto), guardada pelo mesmo tempo do cardápio (a leitura em andamento também). */
+let versoes: { em: number; dados: Promise<Map<number, VersaoDaFotoNaLoja>> } | null = null;
+/** Os contadores das fotos (refeitos se o limite mudar, como nos testes). */
+let limitesDasFotos: { ip: number; todos: number; porIp: LimitePorMinuto; geral: LimitePorMinuto } | null = null;
+
+function esquecerFotos() {
+  memoriaDasFotos.limpar();
+  versoes = null;
+  limitesDasFotos = null;
+}
+
+/** O limite das fotos, em memória: por IP (atrás do nosso proxy) e, por último, o teto geral (quem passou do próprio não gasta o geral). */
+function fotoPodeSeguir(req: Request): boolean {
+  const l = LIMITES.foto;
+  if (!limitesDasFotos || limitesDasFotos.ip !== l.ip || limitesDasFotos.todos !== l.todos)
+    limitesDasFotos = { ip: l.ip, todos: l.todos, porIp: new LimitePorMinuto(l.ip), geral: new LimitePorMinuto(l.todos) };
+  const quem = ipDe(req);
+  if (quem && !limitesDasFotos.porIp.permitir(quem)) return false;
+  return limitesDasFotos.geral.permitir("todos");
+}
+
+function versoesDasFotos(): Promise<Map<number, VersaoDaFotoNaLoja>> {
+  const agora = Date.now();
+  if (versoes && agora - versoes.em < cacheMs()) return versoes.dados;
+  const dados = fotosDoCardapioOnline(obterBancoDasFotos());
+  if (cacheMs() > 0) {
+    const guardadas = { em: agora, dados };
+    versoes = guardadas;
+    // Leitura que falhou não fica guardada.
+    dados.catch(() => {
+      if (versoes === guardadas) versoes = null;
+    });
+  }
+  return dados;
+}
+
+const fotoNaoEncontrada = () => json({ erro: "nao_encontrado", mensagem: FOTO_NAO_ENCONTRADA }, 404);
 
 /**
- * GET /api/loja/foto/<produto>?v=<versão>: a foto do produto no cardápio (ideia 27; decisão 0051 H13 revista). Só a que o
- * site também pode mostrar (a visão loja_foto, que lê a vitrine_foto do site: foto ativa de produto ativo de categoria
- * ativa). Id torto, produto sem foto, foto tirada ou trocada, produto desativado: a mesma resposta 404. Com a versão
- * certa, o aparelho guarda para sempre (a foto nova tem outra versão); sem ela ou com outra, manda para o endereço certo,
- * como o site. O arquivo é o WebP já refeito pelo servidor na gravação (sem dados da câmera, decisão 0022).
+ * GET /api/loja/foto/<produto>?v=<versão>: a foto do produto no cardápio (ideia 27; decisão 0051 H13 revista). Só a que a
+ * visão loja_foto mostra (a foto ativa de um produto que o site mostra, ligada pelo id). Na ordem:
+ * 1. o limite (em memória), antes de qualquer leitura do banco: passou, 429;
+ * 2. o id (só dígitos): torto, 404 sem ler o banco;
+ * 3. a versão que vale agora (lista guardada alguns segundos): produto sem foto, foto tirada, produto desativado, 404;
+ *    versão errada ou faltando, 308 para o endereço certo, como o site; o aparelho que já tem a foto, 304;
+ * 4. o arquivo, da memória ou do banco (fila de 1 conexão), e guardado pela versão.
+ * Com a versão certa, o aparelho guarda para sempre (a foto nova tem outra versão). O arquivo é o WebP já refeito pelo
+ * servidor na gravação (sem dados da câmera, decisão 0022). Foto tirada ou trocada some em até alguns segundos (o tempo
+ * da lista guardada, LOJA_CACHE_SEGUNDOS, como o cardápio).
  */
 export async function verFoto(req: Request, produto: string): Promise<Response> {
   try {
-    const db = obterBanco();
-    await limitar(db, "foto", req, null);
-    const f = await fotoDoCardapioOnline(db, produto);
-    if (!f) return json({ erro: "nao_encontrado", mensagem: FOTO_NAO_ENCONTRADA }, 404);
-    if (new URL(req.url).searchParams.get("v") !== f.versao)
+    if (!fotoPodeSeguir(req)) return json({ erro: "bloqueado", mensagem: MUITAS_FOTOS }, 429, { "retry-after": "60" });
+    const id = idDaFotoNaLoja(produto);
+    if (id === null) return fotoNaoEncontrada();
+    const foto = (await versoesDasFotos()).get(id);
+    if (!foto) return fotoNaoEncontrada();
+    if (new URL(req.url).searchParams.get("v") !== foto.versao)
       // Relativo: vale atrás do proxy (Caddy). O id já foi conferido (só dígitos).
-      return new Response(null, { status: 308, headers: { location: `/api/loja/foto/${produto}?v=${f.versao}`, "cache-control": "no-store" } });
-    const etag = `"${f.versao}"`;
+      return new Response(null, { status: 308, headers: { location: `/api/loja/foto/${id}?v=${foto.versao}`, "cache-control": "no-store" } });
+    const etag = `"${foto.versao}"`;
     const cabecalhos = {
       etag,
       "cache-control": "public, max-age=31536000, immutable",
@@ -181,8 +246,17 @@ export async function verFoto(req: Request, produto: string): Promise<Response> 
       "content-security-policy": "default-src 'none'; sandbox",
     };
     if (req.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers: cabecalhos });
-    return new Response(new Uint8Array(f.conteudo), {
-      headers: { ...cabecalhos, "content-type": "image/webp", "content-length": String(f.conteudo.length), "content-disposition": "inline" },
+    const chave = `${id}:${foto.versao}`;
+    let conteudo = memoriaDasFotos.pegar(chave);
+    if (!conteudo) {
+      const f = await fotoDoCardapioOnline(obterBancoDasFotos(), id);
+      // Trocada ou tirada entre as duas leituras: nunca o arquivo de outra versão com a etiqueta desta.
+      if (!f || f.versao !== foto.versao) return fotoNaoEncontrada();
+      memoriaDasFotos.guardar(chave, f.conteudo);
+      conteudo = f.conteudo;
+    }
+    return new Response(new Uint8Array(conteudo), {
+      headers: { ...cabecalhos, "content-type": "image/webp", "content-length": String(conteudo.length), "content-disposition": "inline" },
     });
   } catch (e) {
     return respostaDeErro(e, ERRO_INTERNO);

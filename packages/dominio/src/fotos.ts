@@ -237,26 +237,43 @@ export async function fotosAtivas(db: Banco, produtoIds: number[]): Promise<Map<
 
 // ---------------------------------------------------------------- fotos no cardápio da loja online (ideia 27)
 
+export type VersaoDaFotoNaLoja = { versao: string; largura: number; altura: number };
+
 /**
- * As fotos que o cardápio da loja online mostra (migração 0096, decisão 0051 H13 revista): a visão `loja_foto`, que lê a
- * vitrine_foto do SITE (a mesma regra: foto ativa de produto ativo de categoria ativa). Só a versão e o tamanho, nunca o
- * id da foto, quem enviou ou quando. Produto sem foto (ou com a foto tirada): fica fora do mapa.
+ * As fotos que o cardápio da loja online mostra (migração 0096, decisão 0051 H13 revista): a visão `loja_foto`, a foto ativa
+ * de um produto que o site mostra, ligada pelo ID do produto (nunca pelo endereço do site, que pode repetir). Só a versão e
+ * o tamanho, nunca o id da foto, quem enviou ou quando. Sem `produtoIds`: todas (a rota da foto guarda essa lista alguns
+ * segundos). Produto sem foto fica fora do mapa; e um produto que viesse com mais de uma linha também (nunca a foto de outro
+ * nem uma escolhida pela ordem das linhas; o banco só deixa uma foto ativa por produto).
  */
-export async function fotosDoCardapioOnline(db: Banco, produtoIds: number[]): Promise<Map<number, { versao: string; largura: number; altura: number }>> {
-  if (!produtoIds.length) return new Map();
-  const r = await sql<{ produto_id: number; versao: string; largura: number; altura: number }>`
-    SELECT produto_id, versao, largura, altura FROM loja_foto WHERE produto_id = ANY(${produtoIds}::integer[])`.execute(db);
-  return new Map(r.rows.map((x) => [x.produto_id, { versao: x.versao, largura: x.largura, altura: x.altura }]));
+export async function fotosDoCardapioOnline(db: Banco, produtoIds?: number[]): Promise<Map<number, VersaoDaFotoNaLoja>> {
+  if (produtoIds && !produtoIds.length) return new Map();
+  const r = produtoIds
+    ? await sql<{ produto_id: number; versao: string; largura: number; altura: number }>`
+        SELECT produto_id, versao, largura, altura FROM loja_foto WHERE produto_id = ANY(${produtoIds}::integer[])`.execute(db)
+    : await sql<{ produto_id: number; versao: string; largura: number; altura: number }>`SELECT produto_id, versao, largura, altura FROM loja_foto`.execute(db);
+  const mapa = new Map<number, VersaoDaFotoNaLoja>();
+  const repetidos = new Set<number>();
+  for (const x of r.rows) {
+    if (mapa.has(x.produto_id)) repetidos.add(x.produto_id);
+    mapa.set(x.produto_id, { versao: x.versao, largura: x.largura, altura: x.altura });
+  }
+  for (const id of repetidos) mapa.delete(id);
+  return mapa;
+}
+
+/** O id do produto no endereço da foto da loja: só dígitos, sem zero à esquerda, até o maior id do banco. Senão, nulo. */
+export function idDaFotoNaLoja(produto: unknown): number | null {
+  const id = typeof produto === "string" && /^[1-9][0-9]{0,9}$/.test(produto) ? Number(produto) : 0;
+  return id && id <= MAIOR_ID ? id : null;
 }
 
 /**
- * O arquivo de uma foto do cardápio da loja online, pelo id do produto (só dígitos, como no resto da loja). Só o que a
- * visão `loja_foto` mostra (a regra do site); qualquer outro caso (id torto, produto sem foto, foto tirada ou trocada,
- * produto desativado): nulo, e a rota responde 404 igual para todos.
+ * O arquivo da foto de um produto no cardápio da loja online (pelo id já conferido em `idDaFotoNaLoja`). Só o que a visão
+ * `loja_foto` mostra; produto sem foto, foto tirada, produto desativado: nulo. Exatamente uma linha ou nada: não depende da
+ * ordem das linhas.
  */
-export async function fotoDoCardapioOnline(db: Banco, produto: unknown): Promise<{ conteudo: Buffer; versao: string } | null> {
-  const id = typeof produto === "string" && /^[1-9][0-9]{0,9}$/.test(produto) ? Number(produto) : 0;
-  if (!id || id > MAIOR_ID) return null;
-  const r = await sql<{ conteudo: Buffer; versao: string }>`SELECT conteudo, versao FROM loja_foto WHERE produto_id = ${id}`.execute(db);
-  return r.rows[0] ?? null;
+export async function fotoDoCardapioOnline(db: Banco, produtoId: number): Promise<{ conteudo: Buffer; versao: string } | null> {
+  const r = await sql<{ conteudo: Buffer; versao: string }>`SELECT conteudo, versao FROM loja_foto WHERE produto_id = ${produtoId} LIMIT 2`.execute(db);
+  return r.rows.length === 1 ? r.rows[0]! : null;
 }

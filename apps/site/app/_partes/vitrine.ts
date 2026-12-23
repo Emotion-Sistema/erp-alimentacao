@@ -8,6 +8,7 @@
  * Só no servidor (o pacote `pg` não vai para o navegador).
  */
 import { Pool } from "pg";
+import { MemoriaDeFotos } from "@erp/dominio/memoria-de-fotos";
 import type { DiaDoHorario, JanelaDaCategoria } from "./agora";
 import type { Turno } from "../conteudo";
 import { registrarErroDoSite } from "./registro";
@@ -72,17 +73,17 @@ export type Vitrine = {
 
 const segundos = () => Math.max(0, Number(process.env.VITRINE_CACHE_SEGUNDOS ?? 30) || 0);
 
-/** Teto da memória de fotos (bytes). Passou: sai a foto usada há mais tempo. */
-const TETO_DAS_FOTOS = 32 * 1024 * 1024;
 
 /** `previa`: 1 conexão só para a prévia de rascunho (E25.4), que nunca disputa com a vitrine nem com as fotos. */
 type Pools = { url: string; dados: Pool; fotos: Pool; previa: Pool };
 type FotoGuardada = { conteudo: Buffer; versao: string };
 // Guardado em globalThis: o Next pode carregar o módulo mais de uma vez no mesmo processo.
 const g = globalThis as unknown as {
-  __vitrine?: { pools: Pools | null; ultima: Vitrine | null; lendo: Promise<Vitrine | null> | null; erroEm: number; fotos: Map<string, FotoGuardada>; bytes: number; papelConferido: boolean };
+  __vitrine?: { pools: Pools | null; ultima: Vitrine | null; lendo: Promise<Vitrine | null> | null; erroEm: number; memoria?: MemoriaDeFotos; papelConferido: boolean };
 };
-const estado = (g.__vitrine ??= { pools: null, ultima: null, lendo: null, erroEm: 0, fotos: new Map(), bytes: 0, papelConferido: false });
+const estado = (g.__vitrine ??= { pools: null, ultima: null, lendo: null, erroEm: 0, papelConferido: false });
+/** As fotos na memória (até 32 MB; passou, sai a usada há mais tempo). A mesma conta da loja online (memoria-de-fotos.ts). */
+const memoria = (estado.memoria ??= new MemoriaDeFotos());
 
 /**
  * Dois pools: um para a vitrine (até 2 conexões) e outro só para as fotos (1 conexão, os pedidos de
@@ -226,31 +227,15 @@ export async function lerVitrine(): Promise<Vitrine | null> {
  */
 export async function lerFoto(produto: string, versao: string): Promise<FotoGuardada | null> {
   const chave = `${produto}:${versao}`;
-  const guardada = estado.fotos.get(chave);
-  if (guardada) {
-    // Volta para o fim da fila (usada agora).
-    estado.fotos.delete(chave);
-    estado.fotos.set(chave, guardada);
-    return guardada;
-  }
+  const guardada = memoria.pegar(chave);
+  if (guardada) return { conteudo: guardada, versao };
   const p = pools();
   if (!p) throw new Error("site sem banco (DATABASE_URL_SITE)");
   await conferirPapel(p.fotos);
   const r = await p.fotos.query<{ conteudo: Buffer; sha256: string }>("SELECT conteudo, sha256 FROM vitrine_foto WHERE produto = $1", [produto]);
   const f = r.rows[0];
   if (!f || f.sha256.slice(0, 16) !== versao) return null;
-  const nova = { conteudo: f.conteudo, versao };
-  if (f.conteudo.length <= TETO_DAS_FOTOS) {
-    // Dois pedidos ao mesmo tempo da mesma foto: guarda uma vez e soma uma vez (revisor, E25.2).
-    const antes = estado.fotos.get(chave);
-    if (antes) estado.bytes -= antes.conteudo.length;
-    estado.fotos.set(chave, nova);
-    estado.bytes += f.conteudo.length;
-    for (const [k, x] of estado.fotos) {
-      if (estado.bytes <= TETO_DAS_FOTOS) break;
-      estado.fotos.delete(k);
-      estado.bytes -= x.conteudo.length;
-    }
-  }
-  return nova;
+  // Dois pedidos ao mesmo tempo da mesma foto: guarda uma vez e soma uma vez (revisor, E25.2; conta na MemoriaDeFotos).
+  memoria.guardar(chave, f.conteudo);
+  return { conteudo: f.conteudo, versao };
 }
