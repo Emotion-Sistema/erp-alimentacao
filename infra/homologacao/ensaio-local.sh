@@ -211,6 +211,21 @@ nao="$(compose run --rm -T ferramentas pnpm -s zerar-segundo-fator ninguem.aqui 
 grep -qF 'Não há ninguém com o login "ninguem.aqui"' <<<"$nao" || { echo "$nao"; falha "zerar: outra mensagem para o login que não existe"; }
 ok "erp zerar-segundo-fator no contêiner: segredo zerado, sessão encerrada, auditoria e aviso; login inexistente recusado"
 
+# Pessoas de teste (erp pessoas-de-teste; conferir-pessoas-de-teste.sh confere a chamada), aqui de verdade, no contêiner de
+# ferramentas, com o papel do aplicativo: a declaração ERP_AMBIENTE=homologacao e a chave dos segredos do compose, o CPF
+# fictício cifrado, a auditoria pelo terminal e o aviso ao sócio pelo programador. A segunda vez não muda nada.
+pessoas="$(compose run --rm -T ferramentas pnpm -s pessoas-de-teste 2>&1)" || { echo "$pessoas"; falha "pessoas de teste pelo terminal"; }
+grep -qF "Senha de todos: 0123456789" <<<"$pessoas" || { echo "$pessoas"; falha "pessoas de teste: sem o resumo"; }
+[ "$(sql "SELECT count(*) FROM usuario u WHERE u.login LIKE 'teste.%' AND u.ativo AND NOT u.senha_provisoria AND EXISTS (SELECT 1 FROM usuario_cpf c WHERE c.usuario_id = u.id AND c.ate IS NULL)")" = 12 ] || falha "pessoas de teste: não nasceram as 12, com CPF"
+[ "$(sql "SELECT count(*) FROM auditoria WHERE detalhes->>'comando' = 'erp pessoas-de-teste' AND usuario_id IS NULL AND detalhes->>'via' = 'terminal_do_servidor'")" = 14 ] || falha "pessoas de teste: auditoria diferente de 12 cadastros e 2 códigos"
+[ "$(sql "SELECT count(*) FROM aviso WHERE tipo = 'usuarios.socio_investidor' AND texto LIKE '%erp pessoas-de-teste%' AND para_usuario_id = (SELECT id FROM usuario WHERE login = 'dono.ensaio')")" = 1 ] || falha "pessoas de teste: sem o aviso ao sócio pelo programador"
+de_novo="$(compose run --rm -T ferramentas pnpm -s pessoas-de-teste 2>&1)" || { echo "$de_novo"; falha "pessoas de teste: a segunda vez"; }
+[ "$(grep -c 'já existia, já estava certo' <<<"$de_novo")" = 12 ] || { echo "$de_novo"; falha "pessoas de teste: a segunda vez mudou alguma coisa"; }
+[ "$(sql "SELECT count(*) FROM auditoria WHERE detalhes->>'comando' = 'erp pessoas-de-teste'")" = 14 ] || falha "pessoas de teste: a segunda vez gravou auditoria"
+nao="$(compose run --rm -T -e ERP_AMBIENTE=producao ferramentas pnpm -s pessoas-de-teste 2>&1)" && { echo "$nao"; falha "pessoas de teste: aceitou com ERP_AMBIENTE=producao"; }
+grep -qF "nunca vão para a produção" <<<"$nao" || { echo "$nao"; falha "pessoas de teste: outra mensagem na produção"; }
+ok "erp pessoas-de-teste no contêiner: 12 pessoas com CPF, auditoria e aviso; a segunda vez não muda nada; recusa na produção"
+
 # Decisão 0063 (revisão do PR 320), com o papel do aplicativo: o autor técnico da loja não vira pessoa (sem senha, sem
 # cargo, sem CPF, sem mudar de login), não há login só de números (é a matrícula) e o worker não lê o CPF da equipe.
 recusado() { # $1 = trecho esperado no erro; $2 = comando SQL como o aplicativo

@@ -119,6 +119,11 @@ function oQueFoiFeito(operacao: string, alvo: string, cargo: string | undefined,
       `definiu uma senha provisória nova para ${alvo}: as sessões abertas dele foram encerradas e ele cria a senha dele no próximo login`,
       `tentou definir uma senha nova para ${alvo}`,
     ],
+    // Pessoas de teste da homologação (comando erp pessoas-de-teste): a senha conhecida de teste, sem troca no 1º acesso.
+    senha_de_teste: [
+      `definiu a senha de teste de ${alvo}${c ? `, com o cargo de ${c}` : ""} (a senha conhecida dos testes, sem troca no primeiro acesso)`,
+      `tentou definir a senha de teste de ${alvo}`,
+    ],
   };
   const [sim, nao] = feito[operacao] ?? [`mexeu em ${alvo}`, `tentou mexer em ${alvo}`];
   return recusada ? `${nao}, e o sistema recusou` : sim;
@@ -303,6 +308,21 @@ export async function zerarSegundoFatorPeloServidor(db: Banco, login: string): P
     for (const d of await destinosDoAviso(trx, u.id)) await novoAviso(trx, d, { texto, dados });
     return { id: u.id, nome: u.nome, login: u.login };
   });
+}
+
+/**
+ * Aviso imediato aos sócios investidores (H5 da decisão 0011) de uma mudança feita PELO TERMINAL DO SERVIDOR, sem autor
+ * (como `zerarSegundoFatorPeloServidor`): o texto diz o comando. Na mesma transação da mudança, nunca agrupado.
+ */
+export async function avisarSociosPeloTerminal(trx: Banco, comando: string, ev: EventoDoSocio): Promise<void> {
+  const alvo = await nomeDoAlvo(trx, ev.alvoId);
+  if (!alvo) return;
+  const quando = new Date();
+  const texto =
+    `Sócio investidor: pelo terminal do servidor (comando ${comando}), quem tem acesso ao servidor ${oQueFoiFeito(ev.operacao, alvo, ev.cargo, false)} ` +
+    `em ${quandoDoAviso.format(quando)}. Só quem tem acesso ao servidor faz isso. ${SE_NAO_RECONHECE}`;
+  const dados = { operacao: ev.operacao, alvoId: ev.alvoId, autorId: null, cargoDoAutor: null, cargo: ev.cargo ?? null, recusada: false, via: "terminal_do_servidor", quando: quando.toISOString() };
+  for (const d of await destinosDoAviso(trx, ev.alvoId)) await novoAviso(trx, d, { texto, dados });
 }
 
 // ---------------------------------------------------------------- H3 e H4: a trava única e quem age ainda vale
