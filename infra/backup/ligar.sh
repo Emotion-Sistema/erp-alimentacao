@@ -25,22 +25,18 @@ trap 'echo; echo "PAROU com erro na linha $LINENO de ligar.sh. Tire uma foto des
 [ -s "$RAIZ/estado/atual" ] || { echo "Nenhuma versão do sistema no ar ainda ($RAIZ/estado/atual)."; exit 1; }
 [ ! -f "$RAIZ/estado/restauracao-pendente" ] || { echo "Há uma restauração pendente: rode 'erp backup proteger' (que também liga o backup)."; exit 1; }
 
+export ERP_VERSAO
+ERP_VERSAO="$(cat "$RAIZ/estado/atual")"
+# shellcheck source=infra/backup/comum.sh
+. "$ERP_CODIGO/infra/backup/comum.sh"
+
 passo "Destino do backup"
 if [ -f "$ERP_BACKUP_ENV" ]; then
   echo "Já configurado ($ERP_BACKUP_ENV): mantenho o destino e a chave."
 else
   echo "Dados do armazenamento compatível com S3 que você contratou (o painel do fornecedor mostra)."
   echo "Use uma chave de acesso SÓ deste balde, nunca a chave principal da conta."
-  read -rp "Endereço (endpoint, ex.: s3.us-east-005.backblazeb2.com): " endpoint
-  read -rp "Região (ex.: us-east-005): " regiao
-  read -rp "Nome do balde (bucket): " balde
-  read -rp "ID da chave de acesso: " chave
-  read -rsp "Segredo da chave de acesso (não aparece na tela): " segredo
-  echo
-  for v in endpoint regiao balde chave segredo; do
-    [ -n "${!v}" ] || { echo "Faltou preencher: $v"; exit 1; }
-    [[ "${!v}" =~ ^[A-Za-z0-9./_+=:-]+$ ]] || { echo "Caractere estranho em $v (copie de novo do painel)."; exit 1; }
-  done
+  ler_destino_do_backup || exit 1
   umask 077
   cat >"$ERP_BACKUP_ENV.novo" <<FIM
 PGBACKREST_STANZA=erp
@@ -72,10 +68,6 @@ fi
 install -d -m 700 -o 999 -g 999 "$ERP_BACKUP_ARQUIVOS"
 
 passo "Imagem do banco com o pgBackRest e banco reiniciado com o envio contínuo"
-export ERP_VERSAO
-ERP_VERSAO="$(cat "$RAIZ/estado/atual")"
-# shellcheck source=infra/backup/comum.sh
-. "$ERP_CODIGO/infra/backup/comum.sh"
 montar_banco
 docker run --rm --entrypoint pgbackrest erp-banco:16 version
 compose up -d --wait banco

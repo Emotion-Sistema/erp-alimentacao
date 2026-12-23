@@ -219,6 +219,7 @@ jobs:
         run: |
           shellcheck -S warning -x infra/backup/*.sh infra/backup/ensaio/*.sh
           bash infra/backup/ensaio/conferir-registro.teste.sh
+          bash infra/backup/ensaio/ligar-respostas.teste.sh
       - name: Mudou algo do backup?
         id: mudou
         run: |
