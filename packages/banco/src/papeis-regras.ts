@@ -95,12 +95,15 @@ export const TABELAS_DA_LOJA = {
     "estoque_contagem_item", "estoque_linha", "estoque_lote", "estoque_margem_online", "ficha", "ficha_config",
     "ficha_item", "ficha_pendencia", "ficha_versao", "fiscal_config", "funcionario_desconto_config",
     "grupo_adicional", "horario_unidade", "horario_unidade_data", "horario_venda", "horario_venda_data",
-    "ingrediente", "ingrediente_alergenico", "ingrediente_conversao", "loja_online_bairro",
+    "ingrediente", "ingrediente_alergenico", "ingrediente_conversao",
+    // As fotos do cardápio online (migração 0096, ideia 27): a visão com a MESMA regra do site (vitrine_foto), só a versão,
+    // o tamanho e o arquivo da foto ativa de produto à venda. Nem quem enviou, nem as fotos inativas.
+    "loja_foto", "loja_online_bairro",
     "loja_online_bairro_versao", "loja_online_config", "loja_pedido_cancelamento", "mesa_numero", "mesa_qr",
     "pausa_venda", "pedido_conta_pedida", "pedido_divisao", "pedido_divisao_regra", "pedido_item_cancelamento",
     "pedido_prioridade", "pedido_rodada_entregue", "pedido_rodada_liberacao", "pedido_rodada_receber",
     "pedido_servico_config", "pix_cobranca", "producao_item_evento", "produto", "produto_acabou",
-    "produto_acabou_fim", "produto_foto", "produto_grupo_adicional", "produto_tamanho", "produto_tempo_medido",
+    "produto_acabou_fim", "produto_grupo_adicional", "produto_tamanho", "produto_tempo_medido",
     "retirada", "retirada_evento", "rodada_estimativa", "site_unidade", "tipo_producao",
     "tipo_producao_capacidade_turno", "treino_ambiente", "turno", "unidade", "usuario_perfil",
   ],
@@ -180,6 +183,9 @@ export const TABELAS_DA_LOJA = {
     // (para as regras na conta). Nem o valor de referência do ponto (só da gestão), nem a mensagem do presente.
     clube_premio_versao: ["id", "premio_id", "nome", "descricao", "pontos", "produto_id", "ativo"],
     clube_presente: ["tipo", "ligado", "beneficio", "valor", "validade_dias", "dias_sem_pedir"],
+    // Da foto do produto (migração 0096, ideia 27), só o que o cardápio da unidade confere (qual é a foto ativa): nem o
+    // arquivo, nem quem enviou, nem quando. O arquivo que a loja mostra vem só da visão loja_foto (a regra do site).
+    produto_foto: ["id", "produto_id", "ativa"],
   } as Record<string, string[]>,
 };
 
@@ -219,6 +225,10 @@ export const FUNCOES_DA_LOJA: string[] = [
   // O desconto de funcionário da conta (decisão 0062): o vínculo ativo e se vale agora (a chave do cadastro), sem a loja
   // ler a chave nem a tabela dela.
   "loja_funcionario_da_conta(integer)",
+  // As fotos do cardápio online (migração 0096): a visão loja_foto lê a site_produto_publico (os produtos que o site mostra),
+  // que monta o endereço de cada produto com esta função, mesmo sem a loja usar o endereço (a foto liga pelo id). O PostgreSQL confere a permissão das FUNÇÕES de uma visão em quem consulta (as tabelas, no dono da visão).
+  // Só troca letras de um texto (sem tabela, sem SECURITY DEFINER): a única função do site que a loja executa.
+  "site_slug(text)",
   "situacao_de_venda(integer, text, integer, timestamp with time zone)",
   "turno_em(integer, timestamp with time zone)",
 ];

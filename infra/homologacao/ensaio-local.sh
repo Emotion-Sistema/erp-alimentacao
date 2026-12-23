@@ -158,7 +158,15 @@ como_loja "UPDATE loja_aviso_inscricao SET limpa_em = now() WHERE false" 2>/dev/
 como_loja "DELETE FROM loja_aviso_inscricao_fim WHERE false" 2>/dev/null && falha "a loja conseguiu apagar o fim de uma inscrição"
 como_app "SELECT endpoint, p256dh, auth FROM loja_aviso_inscricao LIMIT 1" 2>/dev/null && falha "a gestão leu o endereço ou as chaves do aparelho"
 como_app "SELECT * FROM loja_aviso_envio LIMIT 1" 2>/dev/null && falha "a gestão leu os avisos enviados"
-ok "loja pública (erp_loja) lê o cardápio, mas não lê as tabelas internas, o login, a senha, o segundo fator, a matrícula nem o CPF da equipe, os códigos do funcionário, a chave do desconto nem a lista do convênio; não grava vínculo nem chave direto, não apaga, não trunca, não muda preço"
+# Fotos do cardápio (migração 0096, ideia 27): a loja lê a foto só pela visão loja_foto (a regra do site); da tabela, só qual é
+# a foto ativa. Nem o arquivo, nem quem enviou, nem o resumo, nem as visões do site.
+como_loja "SELECT count(*) FROM loja_foto" >/dev/null || falha "a loja não lê as fotos do cardápio (loja_foto)"
+como_loja "SELECT id, produto_id, ativa FROM produto_foto LIMIT 1" >/dev/null || falha "a loja não confere qual é a foto ativa"
+for coluna in conteudo enviada_por sha256; do
+  como_loja "SELECT $coluna FROM produto_foto LIMIT 1" 2>/dev/null && falha "a loja leu $coluna da foto do produto"
+done
+como_loja "SELECT * FROM vitrine_foto LIMIT 1" 2>/dev/null && falha "a loja leu a vitrine do site"
+ok "loja pública (erp_loja) lê o cardápio, mas não lê as tabelas internas, o login, a senha, o segundo fator, a matrícula nem o CPF da equipe, os códigos do funcionário, a chave do desconto nem a lista do convênio, nem o arquivo ou o autor da foto fora da visão das fotos; não grava vínculo nem chave direto, não apaga, não trunca, não muda preço"
 
 # Funções (migração 0053 e papeis.ts): PUBLIC não executa nenhuma; aplicativo e worker executam todas; cada
 # papel do site, só as suas; os papéis do site com erro "terse" no registro (sem a linha com dados pessoais).
@@ -175,7 +183,9 @@ funcoes() { sql "SELECT coalesce(string_agg(p.proname, ',' ORDER BY p.proname), 
 # já lê) e loja_conta_apagar_clube (SECURITY DEFINER: a exclusão a pedido apaga o cadastro do Clube da conta já apagada).
 # Migração 0094 (pontos do Clube): clube_pontos_lotes (só lê o extrato) e clube_pontos_vencer (SECURITY DEFINER: grava só o
 # vencimento devido da conta, conferido pelo banco).
-[ "$(funcoes "has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,clube_membro_ativo,clube_pontos_lotes,clube_pontos_vencer,clube_versao_vigente,fim_do_aviso,hoje_na_loja,loja_autor_tecnico,loja_codigo_tentar,loja_codigo_usar,loja_conta_apagar_clube,loja_conta_apagar_vinculos,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere,loja_funcionario_da_conta,situacao_de_venda,turno_em" ] || falha "papel da loja executa outra função"
+# Migração 0096 (fotos do cardápio): site_slug, porque a visão loja_foto lê a do site e o PostgreSQL confere as funções de uma
+# visão em quem consulta. Só troca letras de um texto (sem tabela, sem SECURITY DEFINER).
+[ "$(funcoes "has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,clube_membro_ativo,clube_pontos_lotes,clube_pontos_vencer,clube_versao_vigente,fim_do_aviso,hoje_na_loja,loja_autor_tecnico,loja_codigo_tentar,loja_codigo_usar,loja_conta_apagar_clube,loja_conta_apagar_vinculos,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere,loja_funcionario_da_conta,site_slug,situacao_de_venda,turno_em" ] || falha "papel da loja executa outra função"
 [ "$(funcoes "p.prosecdef AND has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,clube_pontos_vencer,loja_autor_tecnico,loja_codigo_tentar,loja_codigo_usar,loja_conta_apagar_clube,loja_conta_apagar_vinculos,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere,loja_funcionario_da_conta" ] || falha "papel da loja executa outra função do sistema (SECURITY DEFINER)"
 [ "$(sql "SELECT count(*) FROM pg_roles WHERE rolname IN ('erp_site', 'erp_site_orcamento', 'erp_loja') AND 'log_error_verbosity=terse' = ANY (rolconfig)")" = 3 ] || falha "papéis do site e da loja sem registro de erro curto"
 # 2ª rodada da 0083: toda função que a loja alcança (as que ela executa, os gatilhos das tabelas que ela grava e os

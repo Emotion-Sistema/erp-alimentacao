@@ -23,6 +23,7 @@ import { esquemaPremiosDoCarrinho, premiosDoPedido, type PremioParaGravar } from
 import { calcularDisponibilidade } from "./disponibilidade";
 import { ErroDeRegra } from "./erros";
 import { faixaEHorario, lerCenario, preverNoCenario, unidadesDasPartes } from "./estimativa";
+import { fotosDoCardapioOnline } from "./fotos";
 import { textoDaSituacao, type MotivoFechado } from "./horarios-comum";
 import {
   AVISO_DO_PAGAMENTO,
@@ -196,6 +197,8 @@ export async function cardapioOnline(db: Banco, opcoes: PagamentoNoAmbiente = {}
     cardapioDaUnidade(db, u.id, "delivery"),
   ]);
   const faixa = config.limitePorFaixa === null ? null : await pedidosNaFaixa(db, u.id, config.faixaMinutos);
+  // A foto que o site também pode mostrar (a mesma regra, pela visão loja_foto da migração 0096).
+  const fotos = await fotosDoCardapioOnline(db, itens.map((i) => i.id));
   const loja: LojaAgora = {
     aberta: situacao.aberta,
     texto: situacao.texto,
@@ -212,8 +215,17 @@ export async function cardapioOnline(db: Banco, opcoes: PagamentoNoAmbiente = {}
   };
   return {
     loja,
-    // Só o que o cliente precisa: sem foto (ainda) e sem tempo de preparo do cadastro.
-    itens: itens.map((i) => ({ id: i.id, nome: i.nome, categoria: i.categoria, precoCentavos: i.precoCentavos, situacao: i.situacao, voltaAs: i.voltaAs, escolhas: i.escolhas })),
+    // Só o que o cliente precisa: a versão e o tamanho da foto (nunca o id dela) e nada do tempo de preparo do cadastro.
+    itens: itens.map((i) => ({
+      id: i.id,
+      nome: i.nome,
+      categoria: i.categoria,
+      precoCentavos: i.precoCentavos,
+      foto: fotos.get(i.id) ?? null,
+      situacao: i.situacao,
+      voltaAs: i.voltaAs,
+      escolhas: i.escolhas,
+    })),
     bairros: config.aceitaEntrega ? bairros.filter((b) => b.ativo).map(publico) : [],
   };
 }

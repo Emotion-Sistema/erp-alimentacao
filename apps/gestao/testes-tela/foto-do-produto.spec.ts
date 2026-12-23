@@ -89,7 +89,7 @@ test("produto que já existe: escolher, trocar e tirar a foto", async ({ page })
   await expect(janela.getByTestId("quadro-da-foto")).toHaveText("Sem foto");
   // A explicação fica recolhida no "?" da gaveta.
   await janela.getByRole("button", { name: "Ajuda de Foto" }).click();
-  await expect(janela.getByText("Foto quadrada ou deitada, bem iluminada. O sistema ajusta o tamanho sozinho.")).toBeVisible();
+  await expect(janela.getByText('Foto quadrada ou deitada, bem iluminada. O sistema ajusta o tamanho sozinho. Aparece no site e no cardápio da loja online, com o aviso "Imagem ilustrativa".')).toBeVisible();
   await expect(janela.getByRole("button", { name: "Tirar foto do produto" })).toHaveCount(0);
   const seletor = janela.getByTestId("arquivo-da-foto");
   await expect(seletor).toHaveAttribute("accept", "image/jpeg,image/png,image/webp,image/heic,image/heif");
