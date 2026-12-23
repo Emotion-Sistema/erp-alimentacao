@@ -131,4 +131,5 @@ export * from "./busca-geral";
 // Saúde da operação, batimento do worker e alertas do vigia do servidor (E22, decisão 0049).
 export * from "./operacao";
 export * from "./treino";
+export * from "./pessoas-de-teste";
 export * from "./treino-roteiros";

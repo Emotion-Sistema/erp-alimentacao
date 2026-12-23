@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { IconeDoMenu, PreferenciasDoMenu } from "@erp/dominio";
 import { chamar } from "./chamar";
 import { EVENTO_ABRIR_BUSCA } from "./BuscaGeral";
@@ -44,11 +44,21 @@ export function MenuDaGestao({
   // O item aceso: o da tela; numa tela que não é item (detalhe), o item a que ela pertence.
   const atual = pai && !todos.some((i) => i.caminho === caminho) ? pai : caminho;
 
+  // Cada mudança do menu vai ao servidor uma de cada vez, na ordem: a resposta de cada uma é o menu inteiro depois
+  // dela, e assim a resposta de uma mais velha (o "visitou" da tela) nunca chega depois da de uma mais nova e apaga a
+  // estrela da tela. `manterAoSair`: recarregar ou sair logo depois de tocar não cancela o envio.
+  const fila = useRef<Promise<unknown>>(Promise.resolve());
+  const enviar = (corpo: Record<string, unknown>) => {
+    const r = fila.current.then(() => chamar<PreferenciasDoMenu>("/api/eu/menu", "POST", corpo, { manterAoSair: true }));
+    fila.current = r;
+    return r;
+  };
+
   // Visitados por último: cada tela do menu aberta entra no topo da lista (guardado no servidor).
   useEffect(() => {
     if (!todos.some((i) => i.caminho === caminho) || prefs.escondidos.includes(caminho) || prefs.visitados[0] === caminho) return;
     let vivo = true;
-    void chamar<PreferenciasDoMenu>("/api/eu/menu", "POST", { visitou: caminho }).then((r) => {
+    void enviar({ visitou: caminho }).then((r) => {
       if (vivo && r.ok && r.dados) setPrefs(r.dados);
     });
     return () => {
@@ -57,27 +67,23 @@ export function MenuDaGestao({
     // Só quando a tela muda: a lista nova vem da resposta.
   }, [caminho]);
 
-  async function mudar(corpo: Record<string, unknown>, otimista: PreferenciasDoMenu) {
-    const antes = prefs;
-    setPrefs(otimista);
+  // Estrela e esconder: a tela só muda quando o servidor confirma que guardou (não antes). Assim o que aparece é o
+  // que está guardado: recarregar a página ou abrir outra logo depois mostra o mesmo. Enquanto guarda, o botão fica
+  // "ocupado" (aria-busy).
+  const [salvando, setSalvando] = useState<string[]>([]);
+  async function mudar(item: string, corpo: Record<string, unknown>) {
+    setSalvando((s) => [...s, item]);
     setErro("");
-    const r = await chamar<PreferenciasDoMenu>("/api/eu/menu", "POST", corpo);
+    const r = await enviar(corpo);
+    setSalvando((s) => {
+      const i = s.indexOf(item);
+      return i < 0 ? s : [...s.slice(0, i), ...s.slice(i + 1)];
+    });
     if (r.ok && r.dados) setPrefs(r.dados);
-    else {
-      setPrefs(antes);
-      setErro(r.mensagem);
-    }
+    else setErro(r.mensagem);
   }
-  const sem = (l: string[], c: string) => l.filter((x) => x !== c);
-  const favoritar = (c: string, marcar: boolean) =>
-    mudar({ favorito: c, marcar }, { ...prefs, favoritos: marcar ? [...sem(prefs.favoritos, c), c] : sem(prefs.favoritos, c), escondidos: marcar ? sem(prefs.escondidos, c) : prefs.escondidos });
-  const esconder = (c: string, escondido: boolean) =>
-    mudar(
-      { esconder: c, escondido },
-      escondido
-        ? { favoritos: sem(prefs.favoritos, c), escondidos: [...prefs.escondidos, c], visitados: sem(prefs.visitados, c) }
-        : { ...prefs, escondidos: sem(prefs.escondidos, c) },
-    );
+  const favoritar = (c: string, marcar: boolean) => mudar(c, { favorito: c, marcar });
+  const esconder = (c: string, escondido: boolean) => mudar(c, { esconder: c, escondido });
 
   const favoritos = prefs.favoritos.map(doCaminho).filter((i): i is ItemDoMenuNaTela => !!i);
   const visitados = prefs.visitados.map(doCaminho).filter((i): i is ItemDoMenuNaTela => !!i);
@@ -91,6 +97,7 @@ export function MenuDaGestao({
       favoritos={favoritos}
       visitados={visitados}
       prefs={prefs}
+      salvando={salvando}
       atual={atual}
       editando={editando}
       erro={erro}
@@ -180,6 +187,7 @@ function Conteudo({
   favoritos,
   visitados,
   prefs,
+  salvando,
   atual,
   editando,
   erro,
@@ -192,6 +200,8 @@ function Conteudo({
   favoritos: ItemDoMenuNaTela[];
   visitados: ItemDoMenuNaTela[];
   prefs: PreferenciasDoMenu;
+  /** Itens com uma mudança indo ao servidor (o botão fica "ocupado" até a confirmação). */
+  salvando: string[];
   atual: string;
   editando: boolean;
   erro: string;
@@ -264,6 +274,7 @@ function Conteudo({
               {itens.map((i) => {
                 const fav = prefs.favoritos.includes(i.caminho);
                 const escondido = prefs.escondidos.includes(i.caminho);
+                const ocupado = salvando.includes(i.caminho) || undefined;
                 return (
                   <li key={i.caminho} className="menu-g__item" data-escondido={escondido || undefined}>
                     {link(i, ICONES_DO_MENU[i.icone], g.codigo)}
@@ -271,6 +282,7 @@ function Conteudo({
                       type="button"
                       className="menu-g__acao menu-g__estrela"
                       aria-pressed={fav}
+                      aria-busy={ocupado}
                       title={fav ? "Tirar dos favoritos" : "Marcar como favorito"}
                       onClick={() => favoritar(i.caminho, !fav)}
                     >
@@ -284,6 +296,7 @@ function Conteudo({
                         type="button"
                         className="menu-g__acao menu-g__olho"
                         aria-pressed={escondido}
+                        aria-busy={ocupado}
                         title={escondido ? "Mostrar no menu" : "Esconder do menu"}
                         onClick={() => esconder(i.caminho, !escondido)}
                       >
