@@ -211,7 +211,9 @@ describe("disponibilidade, área, horário e limite", () => {
     // O cardápio mostra como esgotado (sem o número de porções).
     const item = (await cardapioOnline(db)).itens.find((i) => i.id === comFicha.id)!;
     expect(item.situacao).toBe("esgotado");
-    expect(Object.keys(item).sort()).toEqual(["categoria", "escolhas", "id", "nome", "precoCentavos", "situacao", "voltaAs"]);
+    // A foto entrou em 23/12/2026 (ideia 27; H13 da 0051 revista): só a que o site pode mostrar, aqui nenhuma.
+    expect(Object.keys(item).sort()).toEqual(["categoria", "escolhas", "foto", "id", "nome", "precoCentavos", "situacao", "voltaAs"]);
+    expect(item.foto).toBeNull();
     await registrarEntrada(db, gerente, { itens: [{ ingredienteId: carne, quantidade: "300", local: "em_uso", valorCentavos: 1000 }] });
     expect((await revisar({ itens: [{ produtoId: comFicha.id, quantidade: 3 }] })).itens[0]!.problema).toBeNull();
     // "Acabou" da produção tira de todos os canais na hora.
@@ -461,7 +463,9 @@ describe("o que o público recebe", () => {
         }
     };
     juntar(c);
-    for (const k of chaves) expect(k).not.toMatch(/custo|porcoes|estoque|ficha|tempoPreparo|foto|^por$|ultima|^ativo$|margem|usuario|unidade/i);
+    // A foto (ideia 27; H13 da 0051 revista) só com a versão e o tamanho: nunca o id dela, quem enviou ou o resumo inteiro.
+    for (const k of chaves) expect(k).not.toMatch(/custo|porcoes|estoque|ficha|tempoPreparo|fotoId|enviad|sha256|^por$|ultima|^ativo$|margem|usuario|unidade/i);
+    for (const i of c.itens) if (i.foto) expect(Object.keys(i.foto).sort()).toEqual(["altura", "largura", "versao"]);
     expect(JSON.stringify(c)).not.toContain(gerente.nome);
     expect(c.loja).toMatchObject({ aberta: true, pagamentoOnline: false });
     // A revisão também não leva nome de quem configurou.

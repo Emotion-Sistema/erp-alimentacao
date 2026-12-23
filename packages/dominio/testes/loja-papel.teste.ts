@@ -166,7 +166,7 @@ describe("o papel da loja pública (erp_loja)", () => {
     }
   });
 
-  it("não executa as funções do sistema (SECURITY DEFINER) nem as do site; só as da lista", async () => {
+  it("não executa as funções do sistema (SECURITY DEFINER) nem as do site (só a site_slug, das fotos); só as da lista", async () => {
     await expect(sql`SELECT loja_estorno_confirmar(1, 'X1', 1, 1, 'worker', 1)`.execute(loja)).rejects.toThrow(negado);
     const executa = (
       await sql<{ nome: string; definidor: boolean }>`
@@ -219,6 +219,8 @@ describe("o papel da loja pública (erp_loja)", () => {
       "loja_convenio_pessoa_do_resumo(integer,text,text,text)",
       "loja_fatura_online_confere(integer,integer,integer,integer,integer)",
       "loja_funcionario_da_conta(integer)",
+      // As fotos do cardápio online (migração 0096): a visão loja_foto lê a do site, que usa esta função (só troca letras).
+      "site_slug(text)",
       "situacao_de_venda(integer,text,integer,timestamp with time zone)",
       "turno_em(integer,timestamp with time zone)",
     ]);

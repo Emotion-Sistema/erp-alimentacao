@@ -234,3 +234,46 @@ export async function fotosAtivas(db: Banco, produtoIds: number[]): Promise<Map<
   const linhas = await db.selectFrom("produto_foto").select(["id", "produto_id"]).where("produto_id", "in", produtoIds).where("ativa", "=", true).execute();
   return new Map(linhas.map((l) => [l.produto_id, l.id]));
 }
+
+// ---------------------------------------------------------------- fotos no cardápio da loja online (ideia 27)
+
+export type VersaoDaFotoNaLoja = { versao: string; largura: number; altura: number };
+
+/**
+ * As fotos que o cardápio da loja online mostra (migração 0096, decisão 0051 H13 revista): a visão `loja_foto`, a foto ativa
+ * de um produto que o site mostra, ligada pelo ID do produto (nunca pelo endereço do site, que pode repetir). Só a versão e
+ * o tamanho, nunca o id da foto, quem enviou ou quando. Sem `produtoIds`: todas (a rota da foto guarda essa lista alguns
+ * segundos). Produto sem foto fica fora do mapa; e um produto que viesse com mais de uma linha também (nunca a foto de outro
+ * nem uma escolhida pela ordem das linhas; o banco só deixa uma foto ativa por produto).
+ */
+export async function fotosDoCardapioOnline(db: Banco, produtoIds?: number[]): Promise<Map<number, VersaoDaFotoNaLoja>> {
+  if (produtoIds && !produtoIds.length) return new Map();
+  const r = produtoIds
+    ? await sql<{ produto_id: number; versao: string; largura: number; altura: number }>`
+        SELECT produto_id, versao, largura, altura FROM loja_foto WHERE produto_id = ANY(${produtoIds}::integer[])`.execute(db)
+    : await sql<{ produto_id: number; versao: string; largura: number; altura: number }>`SELECT produto_id, versao, largura, altura FROM loja_foto`.execute(db);
+  const mapa = new Map<number, VersaoDaFotoNaLoja>();
+  const repetidos = new Set<number>();
+  for (const x of r.rows) {
+    if (mapa.has(x.produto_id)) repetidos.add(x.produto_id);
+    mapa.set(x.produto_id, { versao: x.versao, largura: x.largura, altura: x.altura });
+  }
+  for (const id of repetidos) mapa.delete(id);
+  return mapa;
+}
+
+/** O id do produto no endereço da foto da loja: só dígitos, sem zero à esquerda, até o maior id do banco. Senão, nulo. */
+export function idDaFotoNaLoja(produto: unknown): number | null {
+  const id = typeof produto === "string" && /^[1-9][0-9]{0,9}$/.test(produto) ? Number(produto) : 0;
+  return id && id <= MAIOR_ID ? id : null;
+}
+
+/**
+ * O arquivo da foto de um produto no cardápio da loja online (pelo id já conferido em `idDaFotoNaLoja`). Só o que a visão
+ * `loja_foto` mostra; produto sem foto, foto tirada, produto desativado: nulo. Exatamente uma linha ou nada: não depende da
+ * ordem das linhas.
+ */
+export async function fotoDoCardapioOnline(db: Banco, produtoId: number): Promise<{ conteudo: Buffer; versao: string } | null> {
+  const r = await sql<{ conteudo: Buffer; versao: string }>`SELECT conteudo, versao FROM loja_foto WHERE produto_id = ${produtoId} LIMIT 2`.execute(db);
+  return r.rows.length === 1 ? r.rows[0]! : null;
+}
