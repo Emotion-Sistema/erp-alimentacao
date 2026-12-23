@@ -63,6 +63,7 @@ afterAll(async () => {
 });
 
 const NOVAS = [
+  "clube_pontos_algum_vencido(integer)",
   "clube_premio_versionar()",
   "clube_premio_vigente(integer)",
   "clube_presentes_dar(integer)",
