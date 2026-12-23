@@ -182,7 +182,19 @@ const geracaoNoCacheDosAvisos = (page: Page) =>
   });
 const naBandeja = (page: Page) =>
   page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map((n) => ({ titulo: n.title, texto: n.body, etiqueta: n.tag, conta: (n.data as { conta: boolean }).conta })));
-/** Entrega o aviso ao service worker do navegador, como o servidor de push faria (protocolo de depuração do Chromium). */
+type EventoDoPush = { backgroundServiceEvent: { serviceWorkerRegistrationId: string; eventName: string; eventMetadata: { key: string; value: string }[] } };
+/**
+ * Entrega o aviso ao service worker do navegador, como o servidor de push faria (protocolo de depuração do Chromium), e
+ * ESPERA o service worker terminar o evento `push` (o aviso já mostrado) antes de devolver.
+ *
+ * Por que esperar (falha intermitente do CI de 22/12/2026, PR 384): `deliverPushMessage` responde na hora, antes de o
+ * service worker rodar o `push`. Se a página pergunta a bandeja (`getNotifications`) enquanto o `showNotification` do
+ * service worker ainda está a caminho, o Chromium confere o banco dos avisos com os avisos "na tela" (o novo ainda não
+ * está) e APAGA o aviso novo do banco: ele nunca mais aparece em `getNotifications`, embora o `showNotification` tenha
+ * dado certo (reproduzido à parte: perguntar durante o mostrar perde ~1 em 4 avisos; perguntar depois, nenhum). O fim do
+ * evento vem do próprio Chromium, pelo registro dos serviços em segundo plano (BackgroundService, "Push event completed");
+ * o evento só termina quando o `waitUntil` do `push` (que espera o `showNotification`) termina.
+ */
 async function entregarAoServiceWorker(page: Page, conteudo: unknown) {
   const cdp = await page.context().newCDPSession(page);
   const registro = new Promise<string>((ok) =>
@@ -192,8 +204,30 @@ async function entregarAoServiceWorker(page: Page, conteudo: unknown) {
     }),
   );
   await cdp.send("ServiceWorker.enable");
-  await cdp.send("ServiceWorker.deliverPushMessage", { origin: URL_LOJA, registrationId: await registro, data: JSON.stringify(conteudo) });
+  const registrationId = await registro;
+  const dados = JSON.stringify(conteudo);
+  // O registro do push deste perfil começa limpo (uma entrega anterior não conta como o fim desta).
+  await cdp.send("BackgroundService.setRecording", { shouldRecord: true, service: "pushMessaging" });
+  await cdp.send("BackgroundService.clearEvents", { service: "pushMessaging" });
+  let despachado = false;
+  const terminou = new Promise<string>((ok) =>
+    cdp.on("BackgroundService.backgroundServiceEventReceived", ({ backgroundServiceEvent: e }: EventoDoPush) => {
+      if (e.serviceWorkerRegistrationId !== registrationId) return;
+      const valor = (k: string) => e.eventMetadata.find((m) => m.key === k)?.value;
+      if (e.eventName === "Push event dispatched" && valor("Payload") === dados) despachado = true;
+      else if (e.eventName === "Push event completed" && despachado) ok(valor("Status") ?? "");
+    }),
+  );
+  await cdp.send("BackgroundService.startObserving", { service: "pushMessaging" });
+  await cdp.send("ServiceWorker.deliverPushMessage", { origin: URL_LOJA, registrationId, data: dados });
+  let relogio: ReturnType<typeof setTimeout> | undefined;
+  const situacao = await Promise.race([
+    terminou,
+    new Promise<string>((ok) => (relogio = setTimeout(() => ok("o service worker não terminou o aviso em 10 s"), 10_000))),
+  ]).finally(() => clearTimeout(relogio));
+  await cdp.send("BackgroundService.stopObserving", { service: "pushMessaging" });
   await cdp.detach();
+  expect(situacao, "o evento push do service worker terminou sem erro").toBe("Success");
 }
 
 test("abrir a página não pede permissão; o navegador nega: a mensagem certa e nada inscrito", async ({ page, context }) => {
