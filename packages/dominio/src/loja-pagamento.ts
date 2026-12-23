@@ -24,6 +24,8 @@ import { calcularConta, travarMesDoConvenio } from "./caixa-conta";
 import { ErroDeRegra } from "./erros";
 import { configDaLojaOnline, esquemaRevisar, revisarComConvenio } from "./loja-online";
 import { travarConveniosDaConta } from "./cliente-conta";
+import { gravarItensDePremio, TROCA_MUDOU_AGORA, trocaRecusada } from "./clube-premios";
+import { textoDosPontos } from "./clube-pontos-comum";
 import { resumoCurto } from "./limite-tentativa";
 import {
   acompanhamentoDoPedido,
@@ -186,11 +188,17 @@ const esquemaPagar = z
        * parte da empresa, é obrigatório e tem de bater com o calculado (senão recusa sem cobrar).
        */
       aPagarVistoCentavos: z.number({ error: "Total inválido." }).int("Total inválido.").min(0, "Total inválido.").max(100_000_000, "Total inválido.").optional(),
+      /**
+       * Troca por prêmios do Clube (parte 4 da 0072): os pontos que a tela mostrou que a troca pede. Com prêmio, obrigatório
+       * e tem de bater com o calculado agora ("preço do dia"; senão recusa sem cobrar nem tirar pontos).
+       */
+      pontosVistos: z.number({ error: "Pontos inválidos." }).int("Pontos inválidos.").min(0, "Pontos inválidos.").max(10_000_000, "Pontos inválidos.").optional(),
     },
     { error: "Pedido em formato inválido." },
   )
   .strict()
-  .refine((d) => (d.forma === "cartao") === (d.cartaoToken !== undefined), { error: "Forma de pagamento inválida." });
+  .refine((d) => (d.forma === "cartao") === (d.cartaoToken !== undefined), { error: "Forma de pagamento inválida." })
+  .refine((d) => !d.premios?.length || d.pontosVistos !== undefined, { error: "Pontos inválidos." });
 
 type LinhaDoPagamento = {
   id: number;
@@ -236,7 +244,7 @@ export async function pagarPedidoOnline(
     if (cartao!.simulacao) conferirCodigoDeTeste(d.codigoDeTeste ?? null, opcoes.env);
   }
   const acompanhar = segredoNovo();
-  const { forma, totalVistoCentavos, aPagarVistoCentavos, cartaoToken: _token, codigoDeTeste: _codigo, ...paraRevisar } = d;
+  const { forma, totalVistoCentavos, aPagarVistoCentavos, pontosVistos, cartaoToken: _token, codigoDeTeste: _codigo, ...paraRevisar } = d;
   void _token;
   void _codigo;
   const unidadeId = await unidadeDaLoja(db);
@@ -268,7 +276,7 @@ export async function pagarPedidoOnline(
     // espera este "Pagar" terminar, ou este "Pagar" espera a troca e já revisa com a versão nova.
     if (opcoes.contaId) await sql`SELECT pg_advisory_xact_lock_shared(hashtext('clube_regras'))`.execute(trx);
     // 3. Tudo de novo, dentro da transação e sem a memória da revisão (o limite do convênio também, sob a trava).
-    const { revisao: rev, convenio, clube, pontos } = await revisarComConvenio(trx, paraRevisar, { contaId: opcoes.contaId, pagamentoNoAmbiente: true, simulacao: provedor.simulacao });
+    const { revisao: rev, convenio, clube, pontos, troca } = await revisarComConvenio(trx, paraRevisar, { contaId: opcoes.contaId, pagamentoNoAmbiente: true, simulacao: provedor.simulacao });
     if (!rev.podePagar) throw new ErroDeRegra("conflito", rev.impedimentos[0] ?? rev.avisoPagamento ?? "O pedido não pode ser pago agora.");
     if (rev.totalCentavos !== totalVistoCentavos)
       throw new ErroDeRegra("conflito", `O total mudou para ${reais(rev.totalCentavos)}. Confira o pedido e toque em Pagar de novo.`);
@@ -280,6 +288,9 @@ export async function pagarPedidoOnline(
           ? `O que você paga mudou para ${reais(rev.aPagarCentavos)} (a empresa paga ${reais(rev.faturaEmpresaCentavos)} na fatura). Confira o pedido e toque em Pagar de novo.`
           : `O que você paga mudou para ${reais(rev.aPagarCentavos)}. Confira o pedido e toque em Pagar de novo.`,
       );
+    // A troca por prêmios: os pontos que a pessoa viu são os da versão que vale agora ("preço do dia").
+    if ((troca.pontos > 0 || pontosVistos !== undefined) && pontosVistos !== troca.pontos)
+      throw new ErroDeRegra("conflito", `A troca agora pede ${textoDosPontos(troca.pontos)}. Confira o pedido e toque em Pagar de novo.`);
     // 4. Quem pediu (os únicos dados pessoais): a conta, ou o convidado.
     const contato = opcoes.contaId
       ? (await sql<{ nome: string; telefone: string }>`SELECT nome, telefone FROM cliente_dados WHERE conta_id = ${opcoes.contaId}`.execute(trx)).rows[0]
@@ -322,6 +333,13 @@ export async function pagarPedidoOnline(
       await sql`UPDATE pedido_item SET unitario_centavos = ${preco.unitarioCentavos}, total_centavos = ${preco.unitarioCentavos * i.quantidade},
         preco = ${JSON.stringify(preco)}::jsonb WHERE id = ${r.itemId}`.execute(trx);
     }
+    // 5b. Os prêmios do Clube (parte 4 da 0072): cada um, 1 item comum do produto (na mesma rodada: a mesma reserva e a
+    // mesma baixa da ficha técnica na liberação, RC-01), no preço do cardápio, com a linha da troca (versão e pontos).
+    await gravarItensDePremio(trx, pedidoId, troca.linhas, async (produtoId) => {
+      const r = await inserirItem(trx, unidadeId, p, { pedidoId, produtoId, quantidade: 1, escolha: {} }, { usuarioId: ator.usuarioId });
+      rodadaId = r.rodadaId;
+      return { itemId: r.itemId };
+    });
     // 6. A reserva da rodada inteira (adicionais e ingredientes divididos entre produtos somados; margem do delivery).
     const reserva = await reservarRodadaNaTrx(trx, ator, p, rodadaId, validadeMin + FOLGA_DA_RESERVA_MINUTOS, {
       porcentoDoLivre: config.porcentoDoLivre,
@@ -333,12 +351,12 @@ export async function pagarPedidoOnline(
       await sql<{ id: number }>`
         INSERT INTO loja_pedido (pedido_id, chave, ip_resumo, conta_id, receber, bairro_id, subtotal_centavos, taxa_entrega_centavos,
           desconto_centavos, desconto_tipo, total_centavos, convenio_id, convenio_pessoa_id, fatura_centavos, clube_versao_id,
-          clube_pontos, clube_pontos_versao_id)
+          clube_pontos, clube_pontos_versao_id, resgate_pontos, resgate_centavos)
         VALUES (${pedidoId}, ${d.chave}, ${ipResumo}, ${opcoes.contaId}, ${rev.receber}, ${rev.receber === "entrega" ? rev.bairro!.id : null},
           ${rev.subtotalCentavos}, ${rev.taxaEntregaCentavos}, ${rev.descontoCentavos}, ${rev.desconto?.tipo ?? null}, ${rev.totalCentavos},
           ${convenio?.convenioId ?? null}, ${convenio?.pessoaId ?? null}, ${rev.faturaEmpresaCentavos},
           ${rev.desconto?.tipo === "clube" ? (clube?.versaoId ?? null) : null},
-          ${pontos?.pontos ?? 0}, ${pontos?.versaoId ?? null})
+          ${pontos?.pontos ?? 0}, ${pontos?.versaoId ?? null}, ${troca.pontos}, ${troca.centavos})
         RETURNING id`.execute(trx)
     ).rows[0]!.id;
     await sql`INSERT INTO loja_pedido_link (resumo, loja_pedido_id) VALUES (${resumoDoSegredo(acompanhar)}, ${lojaPedidoId})`.execute(trx);
@@ -389,6 +407,9 @@ export async function pagarPedidoOnline(
   }).catch(async (e: unknown) => {
     // O banco recusou o desconto de funcionário (o percentual ou a chave mudou depois da revisão): o total mudou.
     if (descontoDeFuncionarioRecusado(e)) throw new ErroDeRegra("conflito", TOTAL_MUDOU_AGORA);
+    // O banco recusou a troca por prêmio (outro pedido gastou os pontos, um lote venceu, ou o prêmio mudou no meio): nada
+    // foi gravado, cobrado nem tirado do saldo.
+    if (trocaRecusada(e)) throw new ErroDeRegra("conflito", TROCA_MUDOU_AGORA);
     // O banco confere o preço do cardápio na fatura da empresa e no resto zero (decisão 0060). O preço já foi conferido
     // acima nesta transação; o normal é o cardápio ter mudado entre as duas leituras: nada foi gravado nem cobrado.
     if (!precoForaDoCardapio(e)) throw e;
@@ -642,12 +663,14 @@ export async function verPedidoOnline(
       endereco: { rua?: unknown; numero?: unknown; complemento?: unknown } | null;
       conta: boolean;
       conta_id: number | null;
+      resgate_pontos: number;
+      resgate_centavos: number;
     }>`
       SELECT o.id, o.pedido_id, p.unidade_id, p.nome, o.receber, o.subtotal_centavos AS subtotal, o.taxa_entrega_centavos AS taxa,
         o.desconto_centavos AS desconto, o.total_centavos AS total, o.fatura_centavos AS fatura, lp.estado, lp.forma, lp.motivo,
         lp.copia_e_cola AS copia, lp.expira_em, f.situacao AS fim, b.nome AS bairro, b.minutos_entrega,
         CASE WHEN o.receber = 'entrega' THEN k.endereco END AS endereco, o.conta_id IS NOT NULL AS conta,
-        o.conta_id
+        o.conta_id, o.resgate_pontos, o.resgate_centavos
       FROM loja_pedido_link l JOIN loja_pedido o ON o.id = l.loja_pedido_id JOIN pedido p ON p.id = o.pedido_id
       LEFT JOIN loja_pedido_contato k ON k.loja_pedido_id = o.id
       LEFT JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id
@@ -659,8 +682,10 @@ export async function verPedidoOnline(
   ).rows[0];
   if (!o) return null;
   const itens = (
-    await sql<{ nome: string; quantidade: number; total: number }>`
-      SELECT pr.nome, i.quantidade, coalesce(i.total_centavos, 0) AS total FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
+    await sql<{ nome: string; quantidade: number; total: number; premio: boolean }>`
+      SELECT pr.nome, i.quantidade, coalesce(i.total_centavos, 0) AS total,
+        EXISTS (SELECT 1 FROM clube_resgate_item ri WHERE ri.pedido_item_id = i.id) AS premio
+      FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
       JOIN produto pr ON pr.id = i.produto_id WHERE r.pedido_id = ${o.pedido_id} AND i.removido_em IS NULL ORDER BY i.id`.execute(db)
   ).rows;
   const situacao = situacaoDoPedidoOnline(o.estado, o.motivo, o.fim === "cancelado");
@@ -692,8 +717,10 @@ export async function verPedidoOnline(
     forma: o.forma,
     texto: textoDoPedidoOnline(situacao, o.forma),
     receber: o.receber,
-    itens: itens.map((i) => ({ nome: i.nome, quantidade: i.quantidade, totalCentavos: i.total })),
+    itens: itens.map((i) => ({ nome: i.nome, quantidade: i.quantidade, totalCentavos: i.total, premio: i.premio })),
     subtotalCentavos: o.subtotal,
+    resgatePontos: o.resgate_pontos,
+    resgateCentavos: o.resgate_centavos,
     taxaEntregaCentavos: o.taxa,
     descontoCentavos: o.desconto,
     totalCentavos: o.total,

@@ -16,6 +16,7 @@ import {
   type Presente,
   type RegrasDoClube,
 } from "@erp/dominio/clube";
+import type { PontosNaGestao } from "@erp/dominio";
 import { horaValida } from "@erp/dominio/horarios";
 import { centavosDoTexto, textoDosCentavos } from "@erp/dominio/produtos";
 import { reaisDoCampo, TC } from "./textos";
@@ -34,6 +35,8 @@ export type PainelDoClube = {
   agendada?: { versaoId: number; numero: number; valeDesde: string; regras: Pick<RegrasDoClube, "ligado" | "descontoPb" | "todasAsCategorias" | "categorias" | "tetoDescontoCentavos" | "pontosPorReal" | "pontosValidadeMeses" | "horarios"> } | null;
   /** Quantos membros o Clube tem (só o número). */
   membros?: number;
+  /** O valor de referência do ponto e os pontos em aberto (só o número), com os preços do delivery (decisão 0072, parte 4). */
+  pontos?: PontosNaGestao;
 };
 
 /** Um dia do horário do desconto como a tela edita (horas em texto). */

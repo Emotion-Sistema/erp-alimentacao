@@ -49,8 +49,12 @@ export type PedidoOnlinePublico = {
   /** A frase para o cliente. */
   texto: string;
   receber: "entrega" | "retirada";
-  itens: { nome: string; quantidade: number; totalCentavos: number }[];
+  /** `premio`: o item é um prêmio do Clube trocado por pontos (parte 4 da 0072), coberto pela linha da troca. */
+  itens: { nome: string; quantidade: number; totalCentavos: number; premio: boolean }[];
   subtotalCentavos: number;
+  /** A troca por prêmios (parte 4 da 0072): os pontos usados e o valor dos prêmios no cardápio (zero sem troca). */
+  resgatePontos: number;
+  resgateCentavos: number;
   taxaEntregaCentavos: number;
   descontoCentavos: number;
   totalCentavos: number;

@@ -1,0 +1,129 @@
+/**
+ * Prêmios e presentes do Clube E-MOTION (parte 4 da decisão 0072; migração 0095): o que a tela da loja, a gestão e o
+ * servidor usam juntos, sem banco (`@erp/dominio/clube-premios`). Pontos são inteiros; dinheiro em centavos inteiros.
+ *
+ * Os textos para o cliente são PROVISÓRIOS (revisão jurídica: dossiê em docs/juridico/clube-premios). Cada texto está
+ * preso à versão `VERSAO_DAS_REGRAS_DOS_PREMIOS` por teste: mudou o texto, mude a versão.
+ */
+import { TEXTO_DOS_PONTOS_USADOS_NAO_VOLTAM, textoDosPontos } from "./clube-pontos-comum";
+
+/** Prêmios por pedido online (cada um, 1 unidade do produto do prêmio). Hipótese H47 da 0072. */
+export const PREMIOS_POR_PEDIDO = 3;
+
+export const VERSAO_DAS_REGRAS_DOS_PREMIOS = "2026-12-22";
+export const TEXTO_DOS_PREMIOS_COMO_TROCA =
+  "Troque seus pontos por prêmios do cardápio no próprio pedido pelo app, logado na sua conta: escolha o prêmio no carrinho e ele entra no pedido sem custo, junto com pelo menos um item pago.";
+export const TEXTO_DOS_PREMIOS_PRECO_DO_DIA =
+  "Cada prêmio custa os pontos que aparecem na hora da troca. A E-MOTION pode mudar esse número; vale o do momento em que você toca em Pagar.";
+export const TEXTO_DOS_PREMIOS_QUANDO_SAEM =
+  "Os pontos saem do seu saldo quando você toca em Pagar. Se o pedido não for feito (o pagamento venceu, não foi confirmado ou a loja não conseguiu fazer o pedido), os pontos voltam.";
+export const TEXTO_DOS_PREMIOS_SALDO = "Só dá para trocar quando o seu saldo cobre a troca inteira.";
+export const TEXTO_DOS_PREMIOS_NAO_ACUMULA =
+  "O prêmio não muda o desconto do pedido: o desconto do Clube (ou o de funcionário ou de convênio) vale sobre os itens pagos, e o prêmio sai inteiro pelos pontos.";
+export const TEXTO_DO_PRESENTE_BOAS_VINDAS = "Presente de boas-vindas: {pontos} no seu primeiro pedido pago pelo app depois de entrar no Clube, válidos por {dias}.";
+export const TEXTO_DO_PRESENTE_ANIVERSARIO = "Presente de aniversário: {pontos} no mês do seu aniversário, uma vez por ano, válidos por {dias}.";
+export const TEXTO_DO_PRESENTE_SENTIMOS_FALTA = "Sentimos sua falta: {pontos} quando você fica {semPedir} sem pedir pelo app, válidos por {dias}.";
+export const TEXTOS_DOS_PREMIOS_PROVISORIOS = "Regras dos prêmios em revisão jurídica: podem mudar antes do lançamento.";
+/** Nenhum prêmio cadastrado ou à venda agora. */
+export const TEXTO_SEM_PREMIOS = "Ainda não há prêmios para trocar. Quando a E-MOTION cadastrar, eles aparecem aqui.";
+
+/** "1 dia" / "30 dias". */
+export const textoDeDiasDoPresente = (n: number) => `${n} ${n === 1 ? "dia" : "dias"}`;
+
+/** Um presente automático em pontos, ligado pelos sócios (a frase só aparece para os que estão ligados). */
+export type PresenteLigado = { tipo: "boas_vindas" | "aniversario" | "sentimos_falta"; pontos: number; validadeDias: number; diasSemPedir: number | null };
+
+/** As regras dos prêmios em vigor, prontas para a tela (com os presentes ligados agora). */
+export function regrasDosPremios(presentes: readonly PresenteLigado[]): string[] {
+  const frase = (p: PresenteLigado) => {
+    const base = p.tipo === "boas_vindas" ? TEXTO_DO_PRESENTE_BOAS_VINDAS : p.tipo === "aniversario" ? TEXTO_DO_PRESENTE_ANIVERSARIO : TEXTO_DO_PRESENTE_SENTIMOS_FALTA;
+    return base
+      .replace("{pontos}", textoDosPontos(p.pontos))
+      .replace("{dias}", textoDeDiasDoPresente(p.validadeDias))
+      .replace("{semPedir}", textoDeDiasDoPresente(p.diasSemPedir ?? 0));
+  };
+  return [
+    TEXTO_DOS_PREMIOS_COMO_TROCA,
+    TEXTO_DOS_PREMIOS_PRECO_DO_DIA,
+    TEXTO_DOS_PREMIOS_QUANDO_SAEM,
+    // H17 (responsável, 22/12/2026): os pontos usados num pedido que depois é devolvido não voltam. O mesmo texto das regras
+    // dos pontos, para as duas listas dizerem o mesmo.
+    TEXTO_DOS_PONTOS_USADOS_NAO_VOLTAM,
+    TEXTO_DOS_PREMIOS_SALDO,
+    TEXTO_DOS_PREMIOS_NAO_ACUMULA,
+    ...presentes.map(frase),
+  ];
+}
+
+/** Um prêmio como a loja mostra (só o que a pessoa precisa: nada de versão, autor ou valor de referência). */
+export type PremioNaLoja = {
+  id: number;
+  nome: string;
+  descricao: string | null;
+  pontos: number;
+  /** O produto do prêmio está à venda agora no delivery (senão, `motivo` diz por quê, sem número de estoque). */
+  disponivel: boolean;
+  motivo: string | null;
+};
+
+/** O prêmio no pedido (a revisão e o "Pagar"): o produto no preço do cardápio, coberto inteiro pelos pontos. */
+export type PremioNoPedido = {
+  premioId: number;
+  nome: string;
+  pontos: number;
+  /** O preço do produto no cardápio do delivery (o que os pontos cobrem). */
+  valorCentavos: number;
+  /** Nulo: entra. Senão, por que não entra agora. */
+  problema: string | null;
+};
+
+/** Os prêmios da conta: o saldo que dá para trocar agora e a lista (só para membro ativo com o Clube ligado). */
+export type PremiosDaConta = {
+  /** Dá para trocar agora (membro ativo, Clube ligado). */
+  podeTrocar: boolean;
+  premios: PremioNaLoja[];
+  regras: string[];
+};
+
+/** O nome do presente no extrato. */
+export const NOME_DO_PRESENTE_NO_EXTRATO: Readonly<Record<PresenteLigado["tipo"], string>> = {
+  boas_vindas: "Presente de boas-vindas",
+  aniversario: "Presente de aniversário",
+  sentimos_falta: "Presente: sentimos sua falta",
+};
+
+/**
+ * O valor de referência do ponto (H14): só para a gestão (a sugestão de preço dos prêmios e quanto os pontos em aberto
+ * valem). Texto "0,05" -> 5 (centavos, com até 2 casas: "0,005" -> 0.5). Guardado como decimal exato (centésimos de
+ * centavo, inteiros aqui): devolve os centésimos de centavo, ou nulo se inválido. Vazio -> nulo (o campo sem valor).
+ */
+export function centesimosDeCentavoDoTexto(texto: string): number | null {
+  const t = texto.trim().replace(/^R\$\s*/, "");
+  const m = /^(\d{1,4})(?:[,.](\d{1,4}))?$/.exec(t);
+  if (!m) return null;
+  const v = Number(m[1]) * 10_000 + Number((m[2] ?? "").padEnd(4, "0"));
+  return v > 0 && v <= 10_000_000 ? v : null;
+}
+
+/** 500 (centésimos de centavo) -> "R$ 0,05"; 50 -> "R$ 0,005". */
+export function textoDaReferencia(centesimos: number): string {
+  const reais = Math.trunc(centesimos / 10_000);
+  let casas = String(centesimos % 10_000).padStart(4, "0");
+  while (casas.length > 2 && casas.endsWith("0")) casas = casas.slice(0, -1);
+  return `R$ ${reais.toLocaleString("pt-BR")},${casas}`;
+}
+
+/**
+ * A sugestão de pontos de um prêmio pelo valor de referência (só sugestão: quem decide são os sócios). Arredonda para cima
+ * (o prêmio nunca sai mais barato do que vale). `precoCentavos` em centavos; `referencia` em centésimos de centavo.
+ */
+export function sugestaoDePontos(precoCentavos: number, referencia: number | null): number | null {
+  if (referencia === null || referencia <= 0 || !Number.isSafeInteger(precoCentavos) || precoCentavos <= 0) return null;
+  return Math.ceil((precoCentavos * 100) / referencia);
+}
+
+/** Quanto valem os pontos em aberto pelo valor de referência, em centavos (arredondado para baixo). */
+export function valorDosPontos(pontos: number, referencia: number | null): number | null {
+  if (referencia === null || !Number.isSafeInteger(pontos) || pontos < 0) return null;
+  return Math.floor((pontos * referencia) / 100);
+}

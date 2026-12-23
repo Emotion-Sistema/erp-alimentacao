@@ -17,6 +17,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { PedidoOnlinePublico } from "@erp/dominio/loja-pagamento";
 import { LINK_NAO_ENCONTRADO, NOME_DA_ETAPA, proximaLeituraEmMs, NOME_DA_SITUACAO_DO_ITEM, TEXTO_DA_ETAPA, type EtapaDoPedido } from "@erp/dominio/loja-acompanhar";
 import { textoDosCentavos } from "@erp/dominio/produtos";
+import { textoDosPontos } from "@erp/dominio/clube-pontos";
 import { esquecerPedido, guardarPedido, pedidoGuardado, podeGravar, vigiarAparelho } from "../../meu-pedido/guardados";
 import { AvisarNoCelular } from "./AvisarNoCelular";
 
@@ -225,6 +226,7 @@ export function Acompanhar({ segredo }: { segredo: string }) {
             <li key={n}>
               <span>
                 {i.quantidade} × {i.nome}
+                {i.premio && <span className="lo-suave"> (prêmio do Clube)</span>}
               </span>
               <span>{textoDosCentavos(i.totalCentavos)}</span>
             </li>
@@ -232,7 +234,13 @@ export function Acompanhar({ segredo }: { segredo: string }) {
         </ul>
         <dl className="lo-contas">
           <dt>Produtos</dt>
-          <dd>{textoDosCentavos(pedido.subtotalCentavos)}</dd>
+          <dd>{textoDosCentavos(pedido.subtotalCentavos + pedido.resgateCentavos)}</dd>
+          {pedido.resgateCentavos > 0 && (
+            <>
+              <dt>Troca de pontos ({textoDosPontos(pedido.resgatePontos)})</dt>
+              <dd data-testid="troca-do-pedido">− {textoDosCentavos(pedido.resgateCentavos)}</dd>
+            </>
+          )}
           {pedido.receber === "entrega" && (
             <>
               <dt>Entrega</dt>

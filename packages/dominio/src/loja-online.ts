@@ -19,6 +19,7 @@ import { auditar } from "./auditoria";
 import { cardapioDaUnidade } from "./cardapio";
 import { vendavel, type SituacaoDoProduto } from "./cardapio-comum";
 import { pontosDoClubeNoPedido } from "./clube-pontos";
+import { esquemaPremiosDoCarrinho, premiosDoPedido, type PremioParaGravar } from "./clube-premios";
 import { calcularDisponibilidade } from "./disponibilidade";
 import { ErroDeRegra } from "./erros";
 import { faixaEHorario, lerCenario, preverNoCenario, unidadesDasPartes } from "./estimativa";
@@ -235,6 +236,8 @@ export const esquemaRevisar = z
       bairroId: id("Bairro não encontrado.").optional(),
       endereco: esquemaEndereco.optional(),
       cliente: esquemaCliente.optional(),
+      /** Prêmios do Clube trocados por pontos (parte 4 da 0072): só o id de cada um; 1 unidade cada. */
+      premios: esquemaPremiosDoCarrinho.optional(),
     },
     { error: "Pedido em formato inválido." },
   )
@@ -271,6 +274,8 @@ export async function revisarComConvenio(
   clube: { versaoId: number } | null;
   /** Os pontos do Clube que o pedido vai dar e a versão das regras (para o "Pagar" gravar); nulo sem pontos. */
   pontos: { pontos: number; versaoId: number } | null;
+  /** A troca por prêmios (parte 4 da 0072): os prêmios com a versão e o produto, para o "Pagar" gravar. */
+  troca: { linhas: PremioParaGravar[]; pontos: number; centavos: number };
 }> {
   const d = validar(esquemaRevisar, dados);
   const contaId = opcoes.contaId ?? null;
@@ -356,8 +361,14 @@ export async function revisarComConvenio(
     };
   });
   if (itens.some((i) => i.problema)) impedimentos.push("Tire do carrinho o que não está disponível (ou troque a escolha).");
-  // Teto de unidades por pedido online (E27, decisão 0057): um pedido grande liga para a loja.
-  const unidades = d.itens.reduce((t, i) => t + i.quantidade, 0);
+  // A troca por prêmios do Clube (parte 4 da 0072): cada prêmio pela versão que vale agora, o preço do produto no cardápio
+  // do delivery e o saldo da conta. O prêmio é um item a mais, coberto inteiro pelos pontos: fora do subtotal (o "vale o
+  // maior", o mínimo, o frete grátis e os pontos ganhos contam só os itens pagos).
+  const troca = await premiosDoPedido(db, contaId, d.premios ?? [], u.id);
+  impedimentos.push(...troca.impedimentos);
+  // Teto de unidades por pedido online (E27, decisão 0057): um pedido grande liga para a loja. O prêmio conta (vai para a
+  // cozinha como os outros).
+  const unidades = d.itens.reduce((t, i) => t + i.quantidade, 0) + troca.linhas.length;
   if (pagamentoLigado(config, opcoes) && unidades > config.unidadesPorPedido)
     impedimentos.push(`No máximo ${config.unidadesPorPedido} unidades por pedido online. Para um pedido maior, fale com a loja.`);
 
@@ -406,6 +417,7 @@ export async function revisarComConvenio(
     if (!p.ok || itens[n]!.problema) return [];
     return p.preco.combo.length ? p.preco.combo.map((c) => ({ produtoId: c.produtoId, quantidade: i.quantidade })) : [{ produtoId: i.produtoId, quantidade: i.quantidade }];
   });
+  for (const l of troca.linhas) if (!l.problema) paraEstimar.push({ produtoId: l.produtoId, quantidade: 1 });
   if (paraEstimar.length) {
     const [cenario, unidades] = await Promise.all([lerCenario(db, u.id), unidadesDasPartes(db, u.id, paraEstimar)]);
     const e = preverNoCenario(cenario, unidades, true);
@@ -426,6 +438,10 @@ export async function revisarComConvenio(
     faturaEmpresaCentavos,
     aPagarCentavos,
     pontosDoClube: pontos?.pontos ?? null,
+    premios: troca.linhas.map((l) => ({ premioId: l.premioId, nome: l.nome, pontos: l.pontos, valorCentavos: l.valorCentavos, problema: l.problema })),
+    resgatePontos: troca.pontos,
+    resgateCentavos: troca.centavos,
+    saldoDePontos: troca.saldo,
     desconto: daConta.desconto && contas.descontoCentavos > 0 ? { tipo: daConta.desconto.tipo, texto: daConta.desconto.texto } : null,
     avisos: daConta.avisos,
     identificacao,
@@ -439,7 +455,7 @@ export async function revisarComConvenio(
   };
   // O desconto do Clube que venceu (decisão 0072): a versão das regras vai gravada no pedido.
   const clube = daConta.desconto?.clube && contas.descontoCentavos > 0 ? daConta.desconto.clube : null;
-  return { revisao, convenio, clube, pontos: pontos && pontos.pontos > 0 ? pontos : null };
+  return { revisao, convenio, clube, pontos: pontos && pontos.pontos > 0 ? pontos : null, troca };
 }
 
 // ---------------------------------------------------------------- gestão

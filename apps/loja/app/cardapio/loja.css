@@ -169,3 +169,9 @@ a.lo-botao { display: inline-flex; align-items: center; justify-content: center;
 .lo-extrato th:last-child, .lo-extrato td:last-child { text-align: right; white-space: nowrap; }
 .lo-extrato__entra { color: var(--cor-sucesso, inherit); font-weight: 600; }
 .lo-extrato__sai { font-weight: 600; }
+
+/* Prêmios do Clube (parte 4 da 0072): a lista na conta e o "Trocar pontos" no carrinho. Alvos de 48 px no celular. */
+.lo-premios { list-style: none; margin: 0; padding: 0; }
+.lo-premios li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--cor-borda-suave); }
+.lo-premios li > span:first-child { flex: 1 1 12rem; }
+.lo-premios .lo-botao { min-height: 48px; }

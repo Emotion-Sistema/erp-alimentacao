@@ -8,6 +8,8 @@
 import { useId, useState, type FormEvent } from "react";
 import { Aviso, Botao, Icone } from "@erp/interface";
 import { PONTOS_DO_PREMIO_MAXIMO, type Premio } from "@erp/dominio/clube";
+import { textoDaReferencia } from "@erp/dominio/clube-premios";
+import { textoDosCentavos } from "@erp/dominio/produtos";
 import { chamar } from "../chamar";
 import { AjudaRecolhida, AreaDeTexto, BotaoExemplos, Campo, Selecao } from "../Campo";
 import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
@@ -36,11 +38,14 @@ export function opcoesDeProduto(produtos: PainelDoClube["produtos"], atual: numb
 export function JanelaDoPremio({
   premio,
   produtos,
+  pontos: referencias,
   aoFechar,
   aoSalvo,
 }: {
   premio?: Premio;
   produtos: PainelDoClube["produtos"];
+  /** O valor de referência e os preços do delivery (parte 4 da 0072): só para a sugestão de pontos. */
+  pontos?: PainelDoClube["pontos"];
   aoFechar: () => void;
   aoSalvo: (p: Premio, criado: boolean) => void;
 }) {
@@ -52,6 +57,11 @@ export function JanelaDoPremio({
   const [erro, setErro] = useState("");
   const [gravando, setGravando] = useState(false);
   const idDoForm = useId();
+  const precoDoProduto = produto ? referencias?.precos.find((p) => String(p.produtoId) === produto) : undefined;
+  const sugestao =
+    precoDoProduto && precoDoProduto.sugestao !== null && referencias?.referencia
+      ? TC.premio.sugestao(precoDoProduto.sugestao, textoDosCentavos(precoDoProduto.precoCentavos), textoDaReferencia(referencias.referencia))
+      : null;
 
   async function salvar(e: FormEvent) {
     e.preventDefault();
@@ -118,6 +128,11 @@ export function JanelaDoPremio({
             value={produto}
             onChange={(e) => setProduto(e.target.value)}
           />
+          {sugestao && (
+            <p className="clube__previa-frase" data-testid="sugestao-de-pontos">
+              {sugestao}
+            </p>
+          )}
         </form>
       </AjudaRecolhida>
     </JanelaModal>

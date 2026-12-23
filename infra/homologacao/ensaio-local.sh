@@ -233,7 +233,21 @@ for papel in como_app como_worker; do
   "$papel" "INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, por) SELECT 1, 'resgate', -1, 1 WHERE false" 2>/dev/null && falha "$papel: gravou direto no extrato de pontos do Clube"
   "$papel" "UPDATE clube_ponto_movimento SET pontos = 1 WHERE false" 2>/dev/null && falha "$papel: mudou o extrato de pontos do Clube"
 done
-ok "autor técnico da loja sem senha, cargo nem CPF; login só de números recusado; worker sem o CPF da equipe; extrato de pontos só lido pelo aplicativo e pelo worker"
+# Decisão 0072, parte 4 (migração 0095): as versões dos prêmios só o banco grava (gatilho do catálogo); os itens de prêmio
+# do pedido só a loja grava no "Pagar" (o banco confere); o valor de referência do ponto é só da gestão (o worker e a loja
+# nem leem). A loja continua sem nenhuma função nova (a troca e a troca desfeita são gatilhos SECURITY DEFINER).
+for papel in como_app como_worker; do
+  "$papel" "INSERT INTO clube_premio_versao (premio_id, numero, nome, pontos, ativo) SELECT 1, 1, 'x', 1, true WHERE false" 2>/dev/null && falha "$papel: gravou direto uma versão de prêmio do Clube"
+  "$papel" "INSERT INTO clube_resgate_item (pedido_item_id, pedido_id, premio_id, premio_versao_id, pontos, valor_centavos) SELECT 1, 1, 1, 1, 1, 1 WHERE false" 2>/dev/null && falha "$papel: gravou direto um item de prêmio do Clube"
+done
+como_worker "SELECT count(*) FROM clube_ponto_referencia" 2>/dev/null && falha "o worker leu o valor de referência do ponto"
+como_app "SELECT count(*) FROM clube_ponto_referencia" >/dev/null || falha "a gestão não lê o valor de referência do ponto"
+como_loja "SELECT count(*) FROM clube_ponto_referencia" 2>/dev/null && falha "a loja leu o valor de referência do ponto"
+como_loja "SELECT por FROM clube_premio_versao LIMIT 1" 2>/dev/null && falha "a loja leu quem gravou a versão do prêmio"
+como_loja "SELECT id, premio_id, nome, pontos, produto_id, ativo FROM clube_premio_versao LIMIT 1" >/dev/null || falha "a loja não lê os prêmios do Clube"
+como_loja "SELECT mensagem FROM clube_presente LIMIT 1" 2>/dev/null && falha "a loja leu a mensagem do presente"
+como_loja "INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, loja_pedido_id, por) SELECT 1, 'resgate', -1, 1, 1 WHERE false" 2>/dev/null && falha "a loja gravou direto no extrato de pontos do Clube"
+ok "autor técnico da loja sem senha, cargo nem CPF; login só de números recusado; worker sem o CPF da equipe; extrato de pontos só lido pelo aplicativo e pelo worker; prêmios, itens de prêmio e valor de referência do Clube com o mínimo de cada papel"
 
 compose up -d gestao loja site worker caddy
 curlk() { curl -sk --connect-to "$1:443:127.0.0.1:$PORTA_HTTPS" "${@:2}"; }

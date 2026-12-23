@@ -78,6 +78,8 @@ export type Premio = {
   pontos: number;
   produtoId: number | null;
   ativo: boolean;
+  /** O número da versão que vale agora (parte 4 da 0072: cada gravação é uma versão nova). */
+  versao: number;
 };
 
 export type Presente = {

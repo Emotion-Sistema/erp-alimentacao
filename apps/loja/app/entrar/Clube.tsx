@@ -28,6 +28,7 @@ import {
   type EnderecoDoMembro,
 } from "@erp/dominio/clube-membro";
 import { NOME_DO_MOVIMENTO, TEXTOS_DOS_PONTOS_PROVISORIOS, textoDosPontos, type PontosDaConta } from "@erp/dominio/clube-pontos";
+import { NOME_DO_PRESENTE_NO_EXTRATO, TEXTOS_DOS_PREMIOS_PROVISORIOS, type PremiosDaConta } from "@erp/dominio/clube-premios";
 import { chamar } from "./chamar";
 import type { Agir } from "./Conta";
 
@@ -51,6 +52,7 @@ export function ClubeNaConta({ clube, ocupado, agir }: { clube: ClubeDaConta; oc
         </p>
       )}
       {clube.pontos && <PontosNaConta pontos={clube.pontos} membro={clube.membro !== null} />}
+      {clube.premios && <PremiosNaConta premios={clube.premios} saldo={clube.pontos?.saldo ?? 0} />}
     </section>
   );
 }
@@ -85,8 +87,8 @@ function PontosNaConta({ pontos, membro }: { pontos: PontosDaConta; membro: bool
               <tr key={i} data-testid={`movimento-${m.tipo}`}>
                 <td>{m.em}</td>
                 <td>
-                  {NOME_DO_MOVIMENTO[m.tipo]}
-                  {m.pedidoId !== null && ` ${m.pedidoId}`}
+                  {m.presente ? NOME_DO_PRESENTE_NO_EXTRATO[m.presente] : NOME_DO_MOVIMENTO[m.tipo]}
+                  {m.pedidoId !== null && ` (pedido ${m.pedidoId})`}
                   {m.venceEm && <span className="lo-suave"> (vencem em {m.venceEm})</span>}
                 </td>
                 <td className={m.pontos < 0 ? "lo-extrato__sai" : "lo-extrato__entra"}>{m.pontos > 0 ? `+${m.pontos.toLocaleString("pt-BR")}` : m.pontos.toLocaleString("pt-BR")}</td>
@@ -105,6 +107,45 @@ function PontosNaConta({ pontos, membro }: { pontos: PontosDaConta; membro: bool
           ))}
         </ul>
         <p className="lo-suave">{TEXTOS_DOS_PONTOS_PROVISORIOS}</p>
+      </details>
+    </div>
+  );
+}
+
+/**
+ * Os prêmios para trocar (parte 4 da 0072): o nome, os pontos e se dá para trocar com o saldo de agora. A troca é feita no
+ * carrinho do cardápio ("Trocar pontos"); aqui só se mostra (quem confere tudo é o servidor, de novo no "Pagar").
+ */
+function PremiosNaConta({ premios, saldo }: { premios: PremiosDaConta; saldo: number }) {
+  return (
+    <div className="lo-form" data-testid="premios-do-clube">
+      <h3>Prêmios</h3>
+      {!premios.podeTrocar ? (
+        <p className="lo-suave">A troca de pontos não está disponível agora.</p>
+      ) : premios.premios.length === 0 ? (
+        <p className="lo-suave">Ainda não há prêmios para trocar.</p>
+      ) : (
+        <ul className="lo-premios">
+          {premios.premios.map((p) => (
+            <li key={p.id} data-testid={`premio-${p.id}`}>
+              <strong>{p.nome}</strong> <span>{textoDosPontos(p.pontos)}</span>
+              {p.descricao && <span className="lo-suave"> {p.descricao}</span>}
+              <span className="lo-suave" data-testid="situacao-do-premio">
+                {" "}
+                {!p.disponivel ? `(${p.motivo ?? "indisponível agora"})` : saldo >= p.pontos ? "(dá para trocar no carrinho)" : `(faltam ${textoDosPontos(p.pontos - Math.max(saldo, 0))})`}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <details className="lo-clube-detalhe" data-testid="regras-dos-premios">
+        <summary>Regras dos prêmios</summary>
+        <ul>
+          {premios.regras.map((t) => (
+            <li key={t}>{t}</li>
+          ))}
+        </ul>
+        <p className="lo-suave">{TEXTOS_DOS_PREMIOS_PROVISORIOS}</p>
       </details>
     </div>
   );

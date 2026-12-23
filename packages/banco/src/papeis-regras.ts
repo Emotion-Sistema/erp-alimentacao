@@ -39,6 +39,12 @@ export const PERMISSOES_DAS_TABELAS = `
     -- do banco gravam (SECURITY DEFINER: o ganho na confirmação do pagamento, o estorno no cancelamento, o vencimento e a
     -- conta apagada); o aplicativo e o worker só leem (só números, sem dado pessoal).
     REVOKE INSERT, UPDATE ON clube_ponto_movimento FROM erp_app, erp_worker;
+    -- Prêmios e troca do Clube (migração 0095, decisão 0072, parte 4): as versões dos prêmios só o banco grava (o gatilho do
+    -- catálogo, a cada gravação na gestão); os itens de prêmio do pedido só a loja grava, no "Pagar" (o banco confere). O
+    -- valor de referência do ponto é da gestão (só de inserção); o worker não precisa dele.
+    REVOKE INSERT, UPDATE ON clube_premio_versao, clube_resgate_item FROM erp_app, erp_worker;
+    REVOKE UPDATE ON clube_ponto_referencia FROM erp_app;
+    REVOKE ALL ON clube_ponto_referencia FROM erp_worker;
     -- Avisos no celular da loja online (migração 0087, decisão 0071): o endereço e as chaves do aparelho do cliente. A gestão
     -- nunca lê o endereço, as chaves nem os avisos enviados; só pode ENCERRAR a inscrição (como a loja), para a exclusão a
     -- pedido da conta (LGPD) rodar com o papel do aplicativo também. O worker lê, cria os avisos e apaga os dados do aparelho.
@@ -105,6 +111,8 @@ export const TABELAS_DA_LOJA = {
    */
   inserir: [
     "cartao_simulador_cobranca", "cliente_conta", "cliente_conta_fim", "cliente_convenio_fim", "clube_membro", "clube_membro_fim",
+    // Os itens de prêmio do Clube no "Pagar" (migração 0095, parte 4): o banco confere cada um (versão, pontos, preço).
+    "clube_resgate_item",
     "cliente_convenio_pedido", "cliente_funcionario_fim", "estoque_movimento",
     "estoque_movimento_item", "estoque_movimento_linha", "estoque_reserva_fim", "estoque_reserva_linha",
     "loja_pedido", "loja_pedido_contato", "loja_pedido_link", "mesa_sessao", "mesa_sessao_evento",
@@ -165,6 +173,10 @@ export const TABELAS_DA_LOJA = {
     // endereço) e saber se terminou. Nem o endereço, nem as chaves.
     loja_aviso_inscricao: ["id", "ref", "loja_pedido_id", "sessao_id", "endpoint_resumo"],
     loja_aviso_inscricao_fim: ["inscricao_id"],
+    // Prêmios do Clube (migração 0095, parte 4): a versão que vale de cada prêmio (sem quem gravou) e os presentes ligados
+    // (para as regras na conta). Nem o valor de referência do ponto (só da gestão), nem a mensagem do presente.
+    clube_premio_versao: ["id", "premio_id", "nome", "descricao", "pontos", "produto_id", "ativo"],
+    clube_presente: ["tipo", "ligado", "beneficio", "valor", "validade_dias", "dias_sem_pedir"],
   } as Record<string, string[]>,
 };
 

@@ -17,7 +17,7 @@
  * - "Pedir de novo" (de "Meu pedido" e de "Seus pedidos"): o carrinho é montado com o que o servidor devolveu, com o aviso
  *   do que mudou de preço e do que não entrou.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { precoDaEscolha, type EscolhaNaTela, type SituacaoDoProduto } from "@erp/dominio/cardapio";
 import {
   LINHAS_NO_CARRINHO,
@@ -29,6 +29,7 @@ import {
   type RevisaoDoPedidoOnline,
 } from "@erp/dominio/loja-online";
 import { textoDosPontos } from "@erp/dominio/clube-pontos";
+import { PREMIOS_POR_PEDIDO, type PremiosDaConta } from "@erp/dominio/clube-premios";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import type { ContaDoCliente } from "@erp/dominio/cliente-conta";
 import type { RespostaDoPagar } from "@erp/dominio/loja-pagamento";
@@ -192,6 +193,9 @@ export function Loja() {
   const [cartaoDeTeste, setCartaoDeTeste] = useState<"A" | "R">("A");
   const [codigoDeTeste, setCodigoDeTeste] = useState("");
   const [conta, setConta] = useState<SituacaoDaConta | null>(null);
+  // Os prêmios do Clube que a pessoa escolheu trocar por pontos neste pedido (parte 4 da 0072): só os ids; os pontos e o
+  // preço são do servidor (na revisão e de novo no "Pagar").
+  const [premiosEscolhidos, setPremiosEscolhidos] = useState<number[]>([]);
   const [deNovo, setDeNovo] = useState<AvisoDoPedirDeNovo | null>(null);
   // O último endereço do convidado neste aparelho: só OFERECIDO (o botão mostra o bairro), nunca preenchido sozinho (H5).
   const [ultimoEndereco, setUltimoEndereco] = useState<EnderecoGuardado | null>(null);
@@ -353,8 +357,9 @@ export function Loja() {
       ...(carrinho.receber === "entrega" && carrinho.bairroId !== null ? { bairroId: carrinho.bairroId } : {}),
       ...(carrinho.receber === "entrega" ? { endereco: enderecoParaEnviar(carrinho.endereco) } : {}),
       ...(!logado ? { cliente: clienteParaEnviar(carrinho.cliente) } : {}),
+      ...(logado && premiosEscolhidos.length ? { premios: premiosEscolhidos.map((premioId) => ({ premioId })) } : {}),
     };
-  }, [carrinho, logado]);
+  }, [carrinho, logado, premiosEscolhidos]);
   const textoDaRevisao = corpoDaRevisao ? JSON.stringify(corpoDaRevisao) : "";
   useEffect(() => {
     if (!textoDaRevisao) {
@@ -410,6 +415,8 @@ export function Loja() {
       ...(cartao ? { cartaoToken: tokenDeTeste(cartaoDeTeste), ...(cardapio?.loja.cartaoPedeCodigo ? { codigoDeTeste } : {}) } : {}),
       totalVistoCentavos: revisao.totalCentavos,
       aPagarVistoCentavos: revisao.aPagarCentavos,
+      // A troca: os pontos que a tela mostrou (o servidor confere com o "preço do dia" e recusa se mudou).
+      ...(revisao.premios.length ? { pontosVistos: revisao.resgatePontos } : {}),
     });
     if (!r.ok || !r.dados) {
       setPagando(false);
@@ -420,6 +427,7 @@ export function Loja() {
       return;
     }
     mudarCarrinho((c) => ({ ...c, chave: novaChave() }));
+    setPremiosEscolhidos([]);
     // Convidado: o endereço desta entrega fica neste aparelho para a próxima (E28 parte 2, decisão 0070). Pedido da conta:
     // quem guarda é a conta, no servidor (nada no aparelho).
     const entregaDoConvidado = carrinho && !r.dados.logado && !r.dados.pedido.logado && carrinho.receber === "entrega" && carrinho.bairroId !== null;
@@ -742,9 +750,27 @@ export function Loja() {
                   <p className="lo-suave">Calculando…</p>
                 ) : (
                   <>
+                    <TrocarPontos
+                      premios={conta?.conta?.clube.premios ?? null}
+                      saldo={conta?.conta?.clube.pontos?.saldo ?? 0}
+                      escolhidos={premiosEscolhidos}
+                      aoMudar={setPremiosEscolhidos}
+                    />
                     <dl className="lo-contas" aria-busy={revisando}>
                       <dt>Produtos</dt>
                       <dd data-testid="resumo-produtos">{textoDosCentavos(revisao.subtotalCentavos)}</dd>
+                      {revisao.premios.map((p, i) => (
+                        <Fragment key={`${p.premioId}-${i}`}>
+                          <dt>Prêmio do Clube: {p.nome}</dt>
+                          <dd data-testid="resumo-premio">{p.problema ? p.problema : textoDosCentavos(p.valorCentavos)}</dd>
+                        </Fragment>
+                      ))}
+                      {revisao.resgateCentavos > 0 && (
+                        <>
+                          <dt>Troca de pontos ({textoDosPontos(revisao.resgatePontos)})</dt>
+                          <dd data-testid="resumo-troca">− {textoDosCentavos(revisao.resgateCentavos)}</dd>
+                        </>
+                      )}
                       {revisao.receber === "entrega" && (
                         <>
                           <dt>Taxa de entrega</dt>
@@ -772,6 +798,12 @@ export function Loja() {
                         </>
                       )}
                     </dl>
+                    {revisao.resgatePontos > 0 && (
+                      <p className="lo-previsao" data-testid="resumo-pontos-da-troca">
+                        A troca tira {textoDosPontos(revisao.resgatePontos)} do seu saldo quando você tocar em Pagar
+                        {revisao.saldoDePontos !== null ? ` (você tem ${textoDosPontos(revisao.saldoDePontos)})` : ""}. Se o pedido não for feito, os pontos voltam.
+                      </p>
+                    )}
                     {revisao.pontosDoClube !== null && revisao.pontosDoClube > 0 && (
                       <p className="lo-previsao" data-testid="resumo-pontos">
                         Este pedido dá {textoDosPontos(revisao.pontosDoClube)} do Clube E-MOTION, quando o pagamento for confirmado.
@@ -1029,5 +1061,62 @@ function Escolher({ produto, aoFechar, aoConfirmar }: { produto: ItemDoCardapioO
         </div>
       </form>
     </div>
+  );
+}
+
+/**
+ * "Trocar pontos" no carrinho (parte 4 da 0072): só para membro do Clube com a troca disponível e prêmios cadastrados. Cada
+ * toque põe 1 unidade do prêmio no pedido (no máximo PREMIOS_POR_PEDIDO); a revisão do servidor diz os pontos, o preço e se
+ * o saldo cobre. A tela só escolhe.
+ */
+function TrocarPontos({
+  premios,
+  saldo,
+  escolhidos,
+  aoMudar,
+}: {
+  premios: PremiosDaConta | null;
+  saldo: number;
+  escolhidos: number[];
+  aoMudar: (ids: number[]) => void;
+}) {
+  if (!premios?.podeTrocar || premios.premios.length === 0) return null;
+  const cheio = escolhidos.length >= PREMIOS_POR_PEDIDO;
+  return (
+    <fieldset className="lo-grupo" data-testid="trocar-pontos">
+      <legend>Trocar pontos por prêmio</legend>
+      <p className="lo-suave">
+        Seu saldo: {textoDosPontos(saldo)}. O prêmio entra no pedido sem custo, junto com os itens pagos.
+      </p>
+      <ul className="lo-premios">
+        {premios.premios.map((p) => {
+          const quantos = escolhidos.filter((x) => x === p.id).length;
+          return (
+            <li key={p.id} data-testid={`trocar-${p.id}`}>
+              <span>
+                <strong>{p.nome}</strong> {textoDosPontos(p.pontos)}
+                {!p.disponivel && <span className="lo-suave"> ({p.motivo ?? "indisponível agora"})</span>}
+              </span>
+              {quantos > 0 && (
+                <button
+                  type="button"
+                  className="lo-botao lo-botao--secundario"
+                  onClick={() => {
+                    const i = escolhidos.indexOf(p.id);
+                    aoMudar(escolhidos.filter((_, k) => k !== i));
+                  }}
+                >
+                  Tirar {quantos > 1 ? `(${quantos})` : ""}
+                </button>
+              )}
+              <button type="button" className="lo-botao lo-botao--secundario" disabled={!p.disponivel || cheio} onClick={() => aoMudar([...escolhidos, p.id])}>
+                Trocar
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {cheio && <p className="lo-suave">No máximo {PREMIOS_POR_PEDIDO} prêmios por pedido.</p>}
+    </fieldset>
   );
 }

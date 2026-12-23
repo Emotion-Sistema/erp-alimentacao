@@ -94,6 +94,7 @@ import {
   salvarRegrasDoClube,
   cancelarTrocaAgendada,
   salvarPremio,
+  salvarReferenciaDoPonto,
   salvarPresente,
   agendarCampanha,
   cancelarCampanha,
@@ -731,6 +732,8 @@ export const gravarCampanhaDoClube = seguro(async (req) => json(await agendarCam
 export const cancelarCampanhaDoClube = seguro(async (req) => json(await cancelarCampanha(obterBanco(), await ator(req), await corpoJson(req))));
 // A troca das regras agendada para depois (decisão 0072, parte 2): cancelar antes de valer.
 export const cancelarTrocaDoClube = seguro(async (req) => json(await cancelarTrocaAgendada(obterBanco(), await ator(req), await corpoJson(req))));
+// O valor de referência do ponto (decisão 0072, parte 4, H14): só para a gestão (sugestão de preço dos prêmios).
+export const gravarReferenciaDoPonto = seguro(async (req) => json(await salvarReferenciaDoPonto(obterBanco(), await ator(req), await corpoJson(req))));
 
 // Foto do produto (decisão 0022). Confere a permissão ANTES de ler o arquivo.
 const LIMITE_DA_FOTO = Math.ceil(FOTO_BYTES_MAXIMO / 3) * 4 + 16 * 1024;

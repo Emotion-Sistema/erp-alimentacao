@@ -25,6 +25,7 @@ type Painel = {
     horarios: { dia: number; modo: string; inicio: string | null; fim: string | null }[];
   };
   premios: { id: number; nome: string; pontos: number; produtoId: number | null; ativo: boolean }[];
+  pontos?: { referencia: number | null };
   presentes: { tipo: string; ligado: boolean; beneficio: string; valor: number | null; produtoId: number | null }[];
   campanhas: { id: number; titulo: string; texto: string; enviarEm: string; situacao: string; motivoCancelamento: string | null }[];
   categorias: { id: number; nome: string; ativo: boolean }[];
@@ -173,13 +174,15 @@ test("cria e desativa um prêmio", async ({ page }) => {
   await expect(avisoNaTela(page)).toHaveText("Pontos para trocar: um número inteiro de 1 a 100.000.");
   await janela.getByLabel("Pontos para trocar").fill("100");
   await janela.getByLabel("Descrição (opcional)").fill("Um café expresso por conta da casa.");
-  await janela.getByLabel("Produto do prêmio (opcional)").selectOption({ label: "Café expresso" });
+  await janela.getByLabel("Produto do prêmio", { exact: true }).selectOption({ label: "Café expresso" });
   await janela.getByRole("button", { name: "Criar prêmio" }).click();
   await expect(janela).toBeHidden();
   await expect(page.getByTestId("aviso-rapido")).toContainText(`Prêmio ${PREMIO} criado.`);
   const cartao = page.getByTestId(`premio-${PREMIO}`);
   await expect(cartao.getByTestId("pontos-do-premio")).toHaveText("100 pontos");
   await expect(cartao).toContainText("Café expresso");
+  // Cada gravação é uma versão (decisão 0072, parte 4).
+  await expect(cartao).toContainText("Versão 1");
   const p = (await painel(page)).premios.find((x) => x.nome === PREMIO)!;
   const cafe = (await painel(page)).produtos.find((x) => x.nome === "Café expresso")!;
   expect(p).toMatchObject({ pontos: 100, produtoId: cafe.id, ativo: true });
@@ -241,7 +244,7 @@ test("cria e desativa um prêmio", async ({ page }) => {
   await expect(page.getByTestId("situacao-dos-pontos")).toContainText(/desligad/);
 });
 
-test("liga um presente com produto grátis", async ({ page }) => {
+test("liga um presente em pontos (os outros benefícios não ligam, parte 4) e desliga", async ({ page }) => {
   await entrar(page, "gerente.geral", true);
   await page.goto("/clube");
   await abrirAba(page, "Presentes");
@@ -249,11 +252,14 @@ test("liga um presente com produto grátis", async ({ page }) => {
   await expect(cartao.getByTestId("situacao-do-presente")).toHaveText("Desligado");
   await expect(cartao.getByTestId("frase-do-presente")).toHaveText("O membro ganha: 15% de desconto");
   await cartao.getByLabel("Presente ligado").check();
-  await cartao.getByLabel("O que o membro ganha").selectOption({ label: "Um produto grátis" });
+  // Com o desconto do cadastro antigo, ligar é recusado (decisão 0072, parte 4, H45).
   await cartao.getByRole("button", { name: "Salvar Aniversário" }).click();
-  await expect(avisoNaTela(page)).toHaveText("Escolha o produto do presente.");
-  await cartao.getByLabel("Produto grátis").selectOption({ label: "Café expresso" });
-  await expect(cartao.getByTestId("frase-do-presente")).toHaveText("O membro ganha: Café expresso grátis");
+  await expect(avisoNaTela(page)).toHaveText('Por enquanto o presente só pode ser em pontos: escolha "Pontos extras" para ligar.');
+  // Só "Pontos extras" e o benefício gravado aparecem na lista.
+  await expect(cartao.getByLabel("O que o membro ganha").locator("option")).toHaveText(["Desconto em %", "Pontos extras"]);
+  await cartao.getByLabel("O que o membro ganha").selectOption({ label: "Pontos extras" });
+  await cartao.getByLabel("Pontos extras", { exact: true }).fill("50");
+  await expect(cartao.getByTestId("frase-do-presente")).toHaveText("O membro ganha: 50 pontos");
   await cartao.getByLabel("Mensagem (opcional)").fill("Feliz aniversário! Um café por nossa conta.");
   await expect(cartao.getByText("43 de 140 letras")).toBeVisible();
   await cartao.getByRole("button", { name: "Salvar Aniversário" }).click();
@@ -261,10 +267,40 @@ test("liga um presente com produto grátis", async ({ page }) => {
   await expect(page.getByTestId("presente-aniversario").getByTestId("situacao-do-presente")).toHaveText("Ligado");
 
   const dados = await painel(page);
-  const cafe = dados.produtos.find((x) => x.nome === "Café expresso")!;
-  expect(dados.presentes.find((x) => x.tipo === "aniversario")).toMatchObject({ ligado: true, beneficio: "produto", valor: null, produtoId: cafe.id });
+  expect(dados.presentes.find((x) => x.tipo === "aniversario")).toMatchObject({ ligado: true, beneficio: "pontos", valor: 50, produtoId: null });
   // Os outros dois não mudaram.
   expect(dados.presentes.find((x) => x.tipo === "boas_vindas")).toMatchObject({ ligado: false, beneficio: "desconto_percentual", valor: 1000 });
+  // Desliga de novo (os outros arquivos de tela contam com os presentes desligados).
+  const depois = page.getByTestId("presente-aniversario");
+  await depois.getByLabel("Presente ligado").uncheck();
+  await depois.getByRole("button", { name: "Salvar Aniversário" }).click();
+  await expect(page.getByTestId("presente-aniversario").getByTestId("situacao-do-presente")).toHaveText("Desligado");
+});
+
+test("valor de referência do ponto: salva, mostra os pontos em aberto e sugere os pontos do prêmio", async ({ page }) => {
+  await entrar(page, "gerente.geral", true);
+  await page.goto("/clube");
+  await abrirAba(page, "Pontos e prêmios");
+  await expect(page.getByTestId("pontos-em-aberto")).toContainText("Pontos em aberto de todos os membros:");
+  await page.getByLabel("Valor de referência de 1 ponto (R$)").fill("abc");
+  await page.getByRole("button", { name: "Salvar referência" }).click();
+  await expect(avisoNaTela(page)).toHaveText("Valor de referência: um valor de R$ 0,0001 a R$ 1.000,00 (ou vazio).");
+  await page.getByLabel("Valor de referência de 1 ponto (R$)").fill("0,05");
+  await page.getByRole("button", { name: "Salvar referência" }).click();
+  await expect(page.getByTestId("aviso-rapido")).toContainText("Valor de referência salvo.");
+  expect((await painel(page)).pontos?.referencia).toBe(500);
+  await page.getByRole("button", { name: "Adicionar prêmio" }).click();
+  const janela = page.getByRole("dialog", { name: "Novo prêmio" });
+  await janela.getByLabel("Produto do prêmio", { exact: true }).selectOption({ label: "Café expresso" });
+  await expect(janela.getByTestId("sugestao-de-pontos")).toContainText(/^Sugestão pelo valor de referência: [\d.]+ pontos \(R\$\s?[\d,.]+ no delivery ÷ R\$ 0,05 por ponto\)/);
+  // Escolher o produto já conta como mexer: o Cancelar pede para descartar.
+  await janela.getByRole("button", { name: "Cancelar" }).click();
+  await page.getByRole("button", { name: "Descartar" }).click();
+  await expect(janela).toBeHidden();
+  // Esvazia (volta a sem referência).
+  await page.getByLabel("Valor de referência de 1 ponto (R$)").fill("");
+  await page.getByRole("button", { name: "Salvar referência" }).click();
+  await expect.poll(async () => (await painel(page)).pontos?.referencia).toBeNull();
 });
 
 test("agenda uma campanha na terça às 15h, edita e cancela com motivo; segunda é recusada", async ({ page }) => {
@@ -377,7 +413,7 @@ for (const [cargo, login, doisFatores] of [["administrador", "administrador", tr
     await expect(page.getByRole("button", { name: "Salvar desconto" })).toHaveCount(0);
     await expect(page.getByLabel("Começa a valer em (opcional)")).toHaveCount(0);
     expect((await page.request.get("/api/clube")).status()).toBe(200);
-    for (const [rota, corpo] of [["/api/clube/regras", { descontoPb: 100 }], ["/api/clube/regras/cancelar", { versaoId: 1, motivo: "teste" }], ["/api/clube/premios", {}]] as const)
+    for (const [rota, corpo] of [["/api/clube/regras", { descontoPb: 100 }], ["/api/clube/regras/cancelar", { versaoId: 1, motivo: "teste" }], ["/api/clube/premios", {}], ["/api/clube/referencia", { referencia: 500 }]] as const)
       expect((await page.request.post(rota, { data: corpo })).status(), rota).toBe(403);
   });
 }

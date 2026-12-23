@@ -10,12 +10,17 @@
 export const PONTOS_VALIDADE_MINIMA_MESES = 1;
 export const PONTOS_VALIDADE_MAXIMA_MESES = 36;
 
-export const VERSAO_DAS_REGRAS_DOS_PONTOS = "2026-12-22";
+/**
+ * 2026-12-22b (parte 4): a ordem de uso dos pontos passa a ser "os que vencem primeiro vão primeiro" (antes, os mais
+ * antigos), e o texto do cancelamento diz que saem só os pontos que ainda não venceram (H40, aprovada pelo responsável em
+ * 22/12/2026). A pergunta P2 do jurídico segue aberta: o texto ainda pode mudar depois da resposta (com versão nova).
+ */
+export const VERSAO_DAS_REGRAS_DOS_PONTOS = "2026-12-22b";
 export const TEXTO_DOS_PONTOS_DESLIGADOS = "Os pontos do Clube ainda não começaram. Quando a E-MOTION ligar os pontos, as regras aparecem aqui.";
 export const TEXTO_DOS_PONTOS_COMO_GANHA = "Você ganha {pontos} a cada R$ 1,00 pago em produtos nos pedidos pelo app, logado na sua conta: depois do desconto, sem a taxa de entrega e sem a parte paga pela empresa do convênio. Só os reais inteiros contam (R$ 25,90 conta como R$ 25,00).";
 export const TEXTO_DOS_PONTOS_QUANDO_ENTRAM = "Os pontos entram quando o pagamento do pedido é confirmado. O resumo do pedido mostra, antes de pagar, quantos pontos ele vai dar.";
-export const TEXTO_DOS_PONTOS_VALIDADE = "Os pontos valem por {meses}, contados do dia em que entram. Cada grupo de pontos vence na sua própria data, e ao usar pontos os mais antigos vão primeiro.";
-export const TEXTO_DOS_PONTOS_CANCELADO = "Se um pedido for cancelado ou devolvido, os pontos que ele deu saem do seu saldo.";
+export const TEXTO_DOS_PONTOS_VALIDADE = "Os pontos valem por {meses}, contados do dia em que entram. Cada grupo de pontos (e cada presente) vence na sua própria data, e ao usar pontos os que vencem primeiro vão primeiro.";
+export const TEXTO_DOS_PONTOS_CANCELADO = "Se um pedido for cancelado ou devolvido, os pontos que ele deu e que ainda não venceram saem do seu saldo.";
 export const TEXTO_DOS_PONTOS_USADOS_NAO_VOLTAM = "Se você usar pontos num pedido que depois for devolvido, os pontos usados não voltam.";
 export const TEXTO_DO_SALDO_NEGATIVO = "Se os pontos que um pedido deu já tiverem sido usados quando ele for devolvido, o seu saldo fica negativo: os próximos pontos que você ganhar cobrem a diferença primeiro, e enquanto o saldo estiver negativo não dá para trocar pontos por prêmios.";
 export const TEXTO_DOS_PONTOS_AO_SAIR = "Se você sair do Clube, os seus pontos ficam parados na conta e voltam a valer se você entrar de novo antes de vencerem. Se você apagar a sua conta, os pontos são zerados e não podem ser recuperados.";
@@ -44,7 +49,7 @@ export function regrasDosPontos(r: { pontosPorReal: number; validadeMeses: numbe
   ];
 }
 
-export const TIPOS_DE_MOVIMENTO_DE_PONTOS = ["ganho", "estorno", "vencimento", "conta_apagada", "resgate"] as const;
+export const TIPOS_DE_MOVIMENTO_DE_PONTOS = ["ganho", "estorno", "vencimento", "conta_apagada", "resgate", "resgate_desfeito", "presente"] as const;
 export type TipoDeMovimentoDePontos = (typeof TIPOS_DE_MOVIMENTO_DE_PONTOS)[number];
 /** Como cada movimento aparece no extrato da pessoa. */
 export const NOME_DO_MOVIMENTO: Readonly<Record<TipoDeMovimentoDePontos, string>> = {
@@ -53,6 +58,8 @@ export const NOME_DO_MOVIMENTO: Readonly<Record<TipoDeMovimentoDePontos, string>
   vencimento: "Pontos vencidos",
   conta_apagada: "Conta apagada",
   resgate: "Troca por prêmio",
+  resgate_desfeito: "Troca desfeita (o pedido não foi feito)",
+  presente: "Presente do Clube",
 };
 
 export type MovimentoDePontos = {
@@ -61,10 +68,12 @@ export type MovimentoDePontos = {
   pontos: number;
   /** Data no relógio da loja, DD/MM/AAAA. */
   em: string;
-  /** O número do pedido (ganho e estorno). */
+  /** O número do pedido (ganho, estorno, troca, troca desfeita e o presente de boas-vindas). */
   pedidoId: number | null;
-  /** Só no ganho: quando o lote vence (DD/MM/AAAA). */
+  /** Só no ganho e no presente: quando o lote vence (DD/MM/AAAA). */
   venceEm: string | null;
+  /** Só no presente: qual (boas-vindas, aniversário, sentimos sua falta). */
+  presente: "boas_vindas" | "aniversario" | "sentimos_falta" | null;
 };
 
 /** Os pontos da conta, como a própria pessoa vê. */

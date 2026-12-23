@@ -49,7 +49,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   pessoa"), com o atalho "tudo para mim", e na dúvida fica "para mim" (a cozinha é avisada); (H33) a cozinha vê só nos
   itens do titular "ALERGIA: glúten, ovos" (nunca o nome da pessoa), e "outra alergia" vira "ALERGIA: perguntar ao
   cliente"; (H34) a escolha fica gravada no item do pedido, com a hora, e não muda depois de ir para a cozinha.
-- [ ] 👉 (22/12) Clube, **parte 3 (pontos)**, hipóteses H36 a H43 da decisão 0072 (responder "ok" ou o número que quer
+- [x] ✔ 22/12/2026: respondido "todas OK" (H36 a H43; a H40 já mudou o texto do cancelamento na parte 4). Clube, **parte 3 (pontos)**, hipóteses H36 a H43 da decisão 0072 (responder "ok" ou o número que quer
   mudar): (H36) ganha pontos todo pedido online pago de membro, seja qual for o desconto que valeu (inclusive o de
   funcionário), sobre o que a pessoa paga em produtos, sem a entrega e sem a parte da empresa; alternativa: funcionário com
   o desconto dele não ganha pontos; (H37) vale a regra do momento do "Pagar", e os pontos entram na confirmação do
@@ -57,6 +57,22 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   novos; (H39) sem aviso antes de vencer por enquanto (a conta mostra quando vencem); (H40) pedido cancelado depois do
   vencimento tira só o que não venceu; (H41) a gestão não vê saldo de ninguém nesta parte, e o valor de referência do
   ponto fica para a parte 4; (H42) sem pontos retroativos; (H43) mesa e totem usam o mesmo extrato quando chegarem.
+- [ ] 👉 (22/12) Clube, **parte 4 (prêmios, troca de pontos e presentes)**, hipóteses H44 a H58 da decisão 0072
+  (responder "ok" ou o número que quer mudar). As principais: (H44) o presente de boas-vindas vai uma vez por conta e nada
+  do CPF fica guardado depois que a pessoa sai do Clube, até o jurídico responder (risco: quem sai, cria outra conta com o
+  mesmo CPF e ganha de novo); (H45) presentes só em pontos por enquanto; (H46) o prêmio é 1 unidade de um produto do
+  cardápio do delivery; (H47) até 3 prêmios por pedido, sempre junto de um item pago; (H48) no carrinho e na nota o prêmio
+  aparece como item e a troca como desconto, e o desconto do Clube/funcionário/convênio vale só sobre os itens pagos; (H49)
+  os pontos saem no Pagar e voltam se o pedido não for feito (feito e devolvido, não voltam); (H50) se o grupo de pontos
+  vencer nesse meio tempo, os pontos voltam e vencem; (H51) ao usar, vão primeiro os pontos que vencem primeiro; (H52 a
+  H58) Clube ligado e membro ativo para trocar, preço do dia, boas-vindas no primeiro pedido pago, aniversário no mês,
+  sentimos sua falta, valor de referência só na gestão, "pedir de novo" sem o prêmio.
+- [ ] 👉 (22/12) Quando quiser testar a parte 4 na homologação (depois do merge): na gestão, aba Clube, "Pontos e prêmios",
+  criar um prêmio ligado a um produto (ex.: um café) com os pontos; na loja, com uma conta do Clube que já tenha pontos,
+  pôr um item no carrinho, tocar "Trocar" no prêmio, conferir as linhas "Prêmio do Clube" e "Troca de pontos", pagar com o
+  simulador e ver o extrato ("Troca por prêmio"). Os presentes só aparecem se você ligar algum (em pontos).
+- [ ] (22/12, do Claude; nada para você fazer) Dossiê do jurídico ganhou a seção dos prêmios e presentes
+  (`docs/juridico/clube-premios/`, P1 a P7, com a pergunta do CPF depois da saída).
 - [ ] (22/12, do Claude; nada para você fazer) Dossiê do jurídico ganhou a seção dos pontos (`docs/juridico/clube-pontos/`,
   perguntas P1 a P6), para ir no arquivo único do fim do sistema.
 - [ ] 👉 (19/12) Clube: mandar ao jurídico os 3 textos provisórios (aceite do Clube, das alergias e das ofertas, versão

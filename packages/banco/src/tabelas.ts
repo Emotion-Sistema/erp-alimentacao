@@ -533,6 +533,8 @@ export interface ClubePremioTabela {
   ativo: Generated<boolean>;
   criado_em: Instante;
   atualizado_em: Instante;
+  /** Quem gravou por último (migração 0095: cada gravação vira uma versão em clube_premio_versao, com o autor). */
+  atualizado_por: number | null;
 }
 
 export interface ClubePresenteTabela {
