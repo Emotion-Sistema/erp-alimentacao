@@ -42,7 +42,7 @@ import {
   VERSAO_DO_ACEITE_DO_CLUBE,
   type Ator,
 } from "../src/index";
-import { atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, prepararDados, telefoneDeTeste } from "./apoio";
+import { atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, naMesmaJanela, prepararDados, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -299,10 +299,19 @@ describe("a resposta não diz o motivo (H44)", () => {
 
   it("as tentativas continuam limitadas (5 em 10 minutos por conta), contadas antes de conferir", async () => {
     const a = await membro();
-    const b = await novaConta();
-    for (let i = 0; i < 5; i++) expect((await erroDe(entrar(b, { ...cadastroUnico(), cpf: a.cad.cpf }))).message).toBe(ENTRADA_PARA_CONFERIR);
-    expect((await erroDe(entrar(b, cadastroUnico()))).codigo).toBe("bloqueado");
-    expect(await conferenciasDe(b.contaId)).toHaveLength(1);
+    // A janela de 10 minutos é fixa e as 6 tentativas levam uns 7 s (o piso de 1 s em cada): fora da virada da janela (no CI
+    // de 23/12/2026 a rajada atravessou as 20:40:00 e a 6ª não foi barrada). Conta nova a cada volta.
+    await naMesmaJanela(
+      db,
+      ["10min"],
+      async () => {
+        const b = await novaConta();
+        for (let i = 0; i < 5; i++) expect((await erroDe(entrar(b, { ...cadastroUnico(), cpf: a.cad.cpf }))).message).toBe(ENTRADA_PARA_CONFERIR);
+        expect((await erroDe(entrar(b, cadastroUnico()))).codigo).toBe("bloqueado");
+        expect(await conferenciasDe(b.contaId)).toHaveLength(1);
+      },
+      20,
+    );
   });
 });
 

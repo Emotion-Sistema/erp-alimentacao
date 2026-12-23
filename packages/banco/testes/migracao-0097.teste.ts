@@ -82,8 +82,10 @@ const TROCADAS = ["clube_ponto_movimento_confere()", "clube_presentes_dar(intege
 const TABELAS = ["clube_entrada_conferencia", "clube_entrada_conferencia_conta", "clube_entrada_conferencia_dados", "clube_entrada_decisao"];
 const definicoes = async () =>
   Object.fromEntries((await q<{ f: string; def: string }>("SELECT p.oid::regprocedure::text AS f, pg_get_functiondef(p.oid) AS def FROM pg_proc p WHERE p.oid::regprocedure::text = ANY($1)", [TROCADAS])).map((r) => [r.f, r.def]));
-const tabelas = async () => (await q<{ t: string }>("SELECT c.relname::text AS t FROM pg_class c WHERE c.relname = ANY($1) AND c.relkind = 'r' ORDER BY 1", [TABELAS])).map((r) => r.t);
-const funcoesNovas = async () => (await q<{ f: string }>("SELECT p.oid::regprocedure::text AS f FROM pg_proc p WHERE p.oid::regprocedure::text = ANY($1) ORDER BY 1", [NOVAS])).map((r) => r.f);
+// Ordenadas no JavaScript (o mesmo sort das listas esperadas): a ordenação do banco depende do locale (no CI, en_US ignora
+// o "_" e põe clube_entradas_vencer antes de clube_entrada_travar).
+const tabelas = async () => (await q<{ t: string }>("SELECT c.relname::text AS t FROM pg_class c WHERE c.relname = ANY($1) AND c.relkind = 'r'", [TABELAS])).map((r) => r.t).sort();
+const funcoesNovas = async () => (await q<{ f: string }>("SELECT p.oid::regprocedure::text AS f FROM pg_proc p WHERE p.oid::regprocedure::text = ANY($1)", [NOVAS])).map((r) => r.f).sort();
 const eventos = async () => (await q<{ d: string }>("SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conname = 'cliente_evento_tipo_check'"))[0]!.d;
 const gatilhoSemReais = async () => (await q<{ n: number }>("SELECT count(*)::int AS n FROM pg_trigger WHERE tgname = 'clube_presente_sem_reais'"))[0]!.n;
 async function voltaRecusada(preparar: string[]) {
