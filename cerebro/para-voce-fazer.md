@@ -4,11 +4,17 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 
 ## Agora (para começar)
 
+- [ ] 👉 (23/12) Pessoas de teste (PR 389 já na main e na homologação): no terminal do servidor da homologação, rodar
+  `erp pessoas-de-teste` uma vez e mandar a foto da tabela que aparece (sem senha nenhuma na foto nem no chat).
+- [ ] 👉 (23/12) Logo depois, entrar com **teste.administrador**, **teste.socio.gerente** e **teste.programador** e
+  configurar o aplicativo autenticador em cada um (a senha de teste é conhecida e a homologação está na internet).
+- [ ] 👉 (23/12) Usar o **Guia de testes** (página privada "Guia de testes", 58 tarefas, grupos A a E). Os códigos A1,
+  B2, C1 e C2 abaixo são as tarefas do guia.
 - [x] (19/12) Hipóteses H1 a H10 da decisão 0071 (avisos no celular): respondidas em 19/12, "de resto tudo ok", com a H8
   mudada ("Treino deve simular tudo": o treino passa a ter os avisos no celular, com chaves só dele).
 - [x] (22/12) H11 da decisão 0071 (a chave recusada pelo serviço de push): "ok" ao texto final, com o programador entre
   quem recebe o alerta.
-- [ ] 👉 (22/12, noite) A E28 parte 3 (avisos no celular, PR 363) já está na homologação. Testar num celular Android de
+- [ ] 👉 (22/12, noite; guia A1) A E28 parte 3 (avisos no celular, PR 363) já está na homologação. Testar num celular Android de
   verdade, no Chrome:
   1. Abrir a loja da homologação e fazer um pedido para **retirada**.
   2. Na página do pedido, no cartão "Avisos no celular", tocar **"Avisar no celular"**. O celular pergunta se pode mostrar
@@ -57,7 +63,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   novos; (H39) sem aviso antes de vencer por enquanto (a conta mostra quando vencem); (H40) pedido cancelado depois do
   vencimento tira só o que não venceu; (H41) a gestão não vê saldo de ninguém nesta parte, e o valor de referência do
   ponto fica para a parte 4; (H42) sem pontos retroativos; (H43) mesa e totem usam o mesmo extrato quando chegarem.
-- [ ] 👉 (22/12) Clube, **parte 4 (prêmios, troca de pontos e presentes)**, hipóteses H44 a H58 da decisão 0072
+- [ ] 👉 (22/12; parte 4 na main desde 23/12, PR 385) Clube, **parte 4 (prêmios, troca de pontos e presentes)**, hipóteses H44 a H59 da decisão 0072
   (responder "ok" ou o número que quer mudar). As principais: (H44) o presente de boas-vindas vai uma vez por conta e nada
   do CPF fica guardado depois que a pessoa sai do Clube, até o jurídico responder (risco: quem sai, cria outra conta com o
   mesmo CPF e ganha de novo); (H45) presentes só em pontos por enquanto; (H46) o prêmio é 1 unidade de um produto do
@@ -69,7 +75,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   sentimos sua falta, valor de referência só na gestão, "pedir de novo" sem o prêmio. (H59, decisão do coordenador em 23/12:
   se o pedido que deu as boas-vindas for cancelado ou devolvido, os pontos do presente saem junto e o presente volta a valer
   no próximo pedido pago.)
-- [ ] 👉 (22/12) Quando quiser testar a parte 4 na homologação (depois do merge): na gestão, aba Clube, "Pontos e prêmios",
+- [ ] 👉 (22/12) Quando quiser testar a parte 4 na homologação (já está lá desde 23/12): na gestão, aba Clube, "Pontos e prêmios",
   criar um prêmio ligado a um produto (ex.: um café) com os pontos; na loja, com uma conta do Clube que já tenha pontos,
   pôr um item no carrinho, tocar "Trocar" no prêmio, conferir as linhas "Prêmio do Clube" e "Troca de pontos", pagar com o
   simulador e ver o extrato ("Troca por prêmio"). Os presentes só aparecem se você ligar algum (em pontos).
@@ -102,6 +108,9 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   (5) em "Meu pedido", tocar "Pedir de novo".
 
 ### Itens técnicos para outro PR (do Claude; nada para você fazer)
+- [ ] (23/12, PR 393) Para decidir depois: dar EXECUTE ao `erp_loja` na função `clube_pontos_algum_vencido` e tirar a
+  cópia do SQL (`algumLoteVencido`) de `saldoParaTrocar`. É mudança de permissão: não foi feita.
+- [ ] (23/12) Investigar por que o 1º backup completo da homologação levou 22 min para 58 MB.
 - [ ] (18/12, revisão do PR 358, item 4) Conferência dos pagamentos online: quando o provedor não responde, o worker não
   atualiza `conferida_em` (`packages/dominio/src/loja-pagamento.ts`, `conferirUmPagamentoOnline`, o `catch` que devolve
   "sem_resposta"). A volta trata até 20 por vez, do mais antigo: até 20 pagamentos sem resposta ficam sempre na frente da
@@ -194,7 +203,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 - [x] Desconto de funcionário respondido (18/11/2026): delivery próprio com frete, sorveteria, não acumula (vale o maior), na hora ou na conta. Sorvete hoje no Mollsales.
 - [ ] 👉 Perguntar à franqueadora 60 Sabores: quando o caixa da E-MOTION sair do Mollsales, o sorvete precisa continuar sendo vendido no Mollsales? (Mollsales é o sistema por assinatura da Mollbyte, confirmado no site; perguntar à Mollbyte se existe API ou exportação de vendas, e se emite nota fiscal; lista em `docs/referencias/mollsales.md`.)
 - [ ] 👉 Conta do funcionário: fecha no fim do mês? Tem limite de valor? Alguém já desconta do salário (se sim, confirmar com o contador)?
-- [ ] 👉 Comprar o domínio emotionjf.com.br no Registro.br em nome da empresa (titular: o dono ou o CNPJ) e guardar a senha num cofre; não mexer no DNS ainda.
+- [ ] 👉 (guia B2) Comprar o domínio emotionjf.com.br no Registro.br em nome da empresa (titular: o dono ou o CNPJ) e guardar a senha num cofre; não mexer no DNS ainda.
 - [ ] 👉 Fotos da pasta "E-MOTION": pedir ao marketing para renomear as 16 "IMG_" com o nome do produto (e o sabor dos sucos) e fotografar os produtos que faltam. ✔ 19/11/2026: fotos com IA aceitas, divergências ficam, preço do prato do dia é o da arte, executivos do dia escolhidos à mão (S2).
 - [ ] 👉 Juntar para o site: fotos da casa, dos pratos e de eventos feitos; texto da história; links do iFood, WhatsApp e Instagram; endereço; autorização das empresas que aparecerem no portfólio (pasta do Drive "06 Cardápio e produtos" ou nova "10 Site").
 - [ ] 👉 Pedir ao dono os textos de missão, visão e valores (pode ser rascunho; o Claude ajuda a lapidar) e os marcos da história da casa com ano.
@@ -218,7 +227,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 
 ## Antes de pagamento e fiscal (etapas E19 e E20)
 - [x] 👉 Provedor do Pix escolhido: Itaú (08/12/2026; a loja também recebe no Mercado Pago e na Unicred).
-- [ ] 👉 Mandar ao dono a mensagem pronta (08/12/2026) para ele pedir ao gerente do Itaú a "API Pix Recebimentos" com sandbox (contato técnico: você) e perguntar à Unicred se há API Pix no padrão do Banco Central. Quando o banco responder, avisar o Claude; credenciais e certificado nunca no chat.
+- [ ] 👉 (guia C2) Mandar ao dono a mensagem pronta (08/12/2026) para ele pedir ao gerente do Itaú a "API Pix Recebimentos" com sandbox (contato técnico: você) e perguntar à Unicred se há API Pix no padrão do Banco Central. Quando o banco responder, avisar o Claude; credenciais e certificado nunca no chat.
 - [ ] 👉 Cartão online (E27): escolher o provedor depois.
 - [x] ✔ 15/12/2026: CONDIÇÃO ANTES DO "PUBLIQUE TUDO" da loja online (decisão 0059) **feita na branch `feat/loja-codigo-uso-unico`** (decisão 0061, migração 0079): o funcionário liga o desconto com um código de uso único gerado na gestão; a loja não recebe mais nenhum dado de senha da equipe. Falta só o caminho de sempre (PR, revisão, main). Era: trocar a ligação pela senha do sistema por um código de uso único gerado na gestão.
 - [x] ✔ 15/12/2026 (branch `fix/e27-preco-fatura-convenio`, migração 0078, decisão 0060; PR 315, ajustes da revisão feitos): CONDIÇÃO ANTES DO "PUBLIQUE TUDO" da loja online (E27 parte 3, decisão 0059, 3ª revisão): o banco passa a conferir o preço de cada item da fatura do convênio contra o cardápio (preço exato do delivery, com tamanho, adicionais e combo; no resto zero, todos os itens e a soma do pedido), para que uma loja invadida não lance valor alto na fatura de uma empresa. Falta a revisão e juntar na main.
@@ -230,12 +239,13 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 - [x] ✔ 16/12/2026: **ideia 19 (desconto de funcionário escolhido a dedo pela gerência) PRONTA** no PR 328 (branch `feat/desconto-funcionario-escolhido`; 2ª rodada do revisor corrigida em 16/12) (decisão 0062, migração 0080): **em homologação assim que o PR entrar na main** (até lá, só na branch).
 - [x] ✔ 16/12/2026 ("Ok para tudo!"; observação: na revisão, a H2 passou a valer também para quem estava sem cargo na migração e ganha cargo depois): Decisão 0062: dar o "ok" (ou corrigir) nas hipóteses: (H1) quem muda a chave é sócio investidor, administrador e sócio gerente; o Gerente (não sócio) só vê; (H2) quem for cadastrado depois começa com "sim", menos o contador; (H3) ninguém muda a própria chave; (H4) desligar a chave não desfaz a conta da loja já ligada: o desconto só deixa de valer e volta sozinho se ligar de novo; (H5) no caixa, sócios e administrador usam a senha e o código do autenticador; a conta de funcionário continua sem eles; (H6) um pedido da loja que já estava sendo pago quando a chave foi desligada sai com o desconto (o próximo, não).
 - [ ] 👉 Testar na homologação (depois que o PR da decisão 0062 entrar): 1) entre como sócio gerente, abra Pessoas → Funcionários e veja a coluna "Desconto" (o contador aparece "Sem desconto"); 2) abra um atendente de teste, aba Dados, e desligue "Desconto de funcionário"; 3) no caixa, tente dar o desconto de funcionário a ele: o sistema recusa; 4) ligue de novo e o desconto passa.
-- [ ] 👉 E20 (08/12/2026): mandar ao dono a mensagem pronta (dados da empresa; contato do contador; sistema que emite nota hoje, série e último número; CNPJ da sorveteria; certificado A1 — nunca por e-mail/WhatsApp/chat) e o pedido ao contador (regime e tipo de nota por venda; emissor de notas por API; cadastro fiscal dos produtos: NCM, CFOP, situação tributária; habilitação NFC-e e CSC de homologação e produção; cancelamento e contingência; formato do XML e relatórios para o escritório). Nada contratado sem comparar custos.
+- [ ] 👉 E20 (08/12/2026; guia C1): mandar ao dono a mensagem pronta (dados da empresa; contato do contador; sistema que emite nota hoje, série e último número; CNPJ da sorveteria; certificado A1 — nunca por e-mail/WhatsApp/chat) e o pedido ao contador (regime e tipo de nota por venda; emissor de notas por API; cadastro fiscal dos produtos: NCM, CFOP, situação tributária; habilitação NFC-e e CSC de homologação e produção; cancelamento e contingência; formato do XML e relatórios para o escritório). Nada contratado sem comparar custos.
 - [x] E21 (09/12/2026, "ok para as duas"): dar o "ok" (ou corrigir) nas escolhas do lançamento do dia da sorveteria (decisão 0046, H1 a H9: formas de pagamento da franquia, até 31 dias para trás, quem lança) e do convênio de almoço (decisão 0047, H1 a H11: cadastro separado de Empresas, limite por pessoa, fatura cobre só os itens da pessoa, 5 erros bloqueiam o caixa, alerta a partir de 20 convênios no dia por caixa).
-- [ ] 👉 E22 (09/12/2026): escolher o destino dos backups (A armazenamento S3, ensaiado; B outro servidor por SFTP; C Google/Azure), contratar e criar um balde com chave só dele; depois autorizar `erp backup ligar` na homologação, guardar o kit (`erp backup kit`) no gerenciador de senhas dos sócios e impresso no cofre, e responder H1-H12 da decisão 0049.
+- [x] ✔ 23/12/2026: E22, backup contínuo LIGADO na homologação (Backblaze B2, US East), kit guardado pelo responsável. Era: escolher o destino, criar o balde com chave só dele, `erp backup ligar` e `erp backup kit`.
+- [ ] 👉 E22: responder H1-H12 da decisão 0049 ("ok" ou o número que quer mudar).
 - [x] (respondidas em 18/12: 1, 3 e 4 "ok"; a 2 mudou, caixa e supervisor emitem, PR 350; H12 "ok") 👉 E20 (09/12/2026): dar o "ok" (ou corrigir) nas hipóteses da decisão 0048 (nota nasce no Pago; quem opera; estorno não cancela sozinho; números "a inutilizar" com o contador).
 - [x] ✔ 15/12/2026: **treino autorizado** pelo responsável ("Autorizado!"); falta ligar no servidor de homologação. Era: E24 (09/12/2026): dar o "ok" às hipóteses H1-H15 da decisão 0050 e autorizar ligar o treino no servidor de homologação (`erp treino ligar`, passo a passo em `docs/treinamento/servidor.md`); depois a equipe faz os roteiros até "10 de 10 cargos completos".
-- [ ] 👉 Backup (09/12/2026): recomendação = Backblaze B2 na faixa gratuita (alternativa com dados no Brasil: AWS S3 São Paulo). Criar a conta em nome da empresa, com 2 etapas; a chave nunca no chat.
+- [x] ✔ 23/12/2026 (conta criada, B2 Cloud Storage, US East): Backup (09/12/2026): recomendação = Backblaze B2 na faixa gratuita (alternativa com dados no Brasil: AWS S3 São Paulo). Criar a conta em nome da empresa, com 2 etapas; a chave nunca no chat.
 
 ## Agora (E06)
 - [x] 👉 Preparar o servidor de testes e criar o login (feito em 15/11/2026).

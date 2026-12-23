@@ -3,60 +3,51 @@
 Atualizado em: 23/12/2026
 
 ## Em que pé estamos
-- **22/12, noite: Clube parte 4 (prêmios, troca e presentes) pronta na branch `feat/s12-clube-p4`** (migração **0095**; a
-  próxima livre é a **0096**; 0093 continua sem uso): prêmios em versões (só sócios e programador; gravadas pelo banco),
-  troca no carrinho pelo "preço do dia" (o prêmio é item comum, baixa a ficha uma vez na liberação; a troca é desconto na
-  conta; o "vale o maior" só sobre os itens pagos), pontos saem no Pagar e voltam se o pedido não for feito (feito e
-  devolvido não voltam, H17), presentes só em pontos e desligados até um sócio ligar (boas-vindas uma vez por conta, H44:
-  nada do CPF fica depois da saída), ordem dos lotes "os que vencem primeiro", valor de referência do ponto só na gestão.
-  H36 a H43 aprovadas ("todas OK", 22/12); o texto do cancelamento (H40) aplicado na versão 2026-12-22b das regras dos
-  pontos (a P2 do jurídico segue aberta). H44 a H58 esperam o "ok". Dossiê: `docs/juridico/clube-premios/` (P1 a P7).
-  **23/12: PR 385 revisado (APROVADO COM AJUSTES), 9 itens corrigidos na mesma branch:** os lotes refeitos em ordem
-  cronológica (cada troca só gasta os lotes que existiam), testes da troca desfeita no cartão recusado, Pix não gerado e
-  cartão incerto, prêmio com convênio (e recusado já na fatura do "Pagar"), dinheiro dos pontos só para quem tem
-  `clube.gerenciar`, worker sem gravar prêmio e presente, H59 (boas-vindas saem com o pedido cancelado e voltam a valer),
-  sem float na referência, uma volta dos presentes por vez.
-  **23/12, rodada 2 (APROVADO COM AJUSTES), 2 itens:** o cancelamento grava o vencimento devido antes do estorno e a conta
-  dos lotes nunca usa lote já vencido; a conta dos lotes ficou quase linear (2000 lotes: ler de 293 para 18 ms; gravar um
-  vencimento de 259 para 34 ms), com teste de teto e teste contra uma conta de referência em 300 extratos sorteados.
-- **23/12 (vale sobre os itens abaixo).**
-  - **PR 381 (Clube parte 3, pontos): JUNTADO na main (28b517c)** depois de 2 rodadas do revisor. Migração **0094**.
-    A **0093 não usar**; a próxima livre é a **0095**.
-  - **H36 a H43 APROVADAS** pelo responsável ("todas OK", 22/12). O registro na decisão 0072 e a troca do texto do
-    cancelamento (H40: "...e que ainda não venceram...") entram no PR do Clube parte 4.
-  - **Clube parte 4** (prêmios, resgate e presentes automáticos) em construção na branch `feat/s12-clube-p4`, com a
-    migração **0095**.
-  - **Guia de testes para o responsável** (HTML e PDF): 58 tarefas abertas nos grupos A a E, com fotos das telas
-    reais usando dados fictícios.
-    - Página: https://claude.ai/artifact/Dc7znbeD2mLtwGRpcFDPGw (privada, só dele).
-    - Os scripts que geram o guia ficaram só na área temporária da sessão e **NÃO estão no repositório**. A próxima
-      sessão que precisar do guia tem de refazê-los, ou trazê-los para `scripts/` se o responsável pedir.
-    - Decisão reafirmada: na homologação, só CPFs de teste; o CPF real dos funcionários entra só depois do
-      "Publique tudo".
-  - **Pessoas de teste na homologação:** o responsável pediu uma pessoa por cargo, nome "Teste <cargo>", login
-    "teste.<cargo>", com a senha que ele combinou (fora do cérebro). A sessão na nuvem não alcança o servidor da homologação, então o comando
-    `erp pessoas-de-teste` está sendo feito na branch `feat/pessoas-de-teste`. Passa pelo revisor, vai para a main e
-    depois o responsável roda uma vez no terminal do servidor.
-    - **PR 389 `erp pessoas-de-teste`** (branch `feat/pessoas-de-teste`): aberto, CI verde, está no revisor. Cria 12
-      pessoas "Teste <cargo>" / "teste.<cargo>", todos os cargos menos dono, com a senha de teste combinada com ele
-      (não escrever a senha em lugar nenhum).
-    - Depois do merge e da atualização automática da homologação, ele roda `erp pessoas-de-teste` uma vez no
-      terminal do servidor.
-    - Logo em seguida ele precisa entrar com teste.administrador, teste.socio.gerente e teste.programador e ligar o
-      autenticador, porque a senha é conhecida e a homologação está na internet.
+- **23/12, parte c (vale sobre os itens abaixo).**
+  - **PR 385 (S12 Clube parte 4): JUNTADO na main (d427db4)**; o revisor aprovou na 3ª rodada. Migração **0095**; a
+    próxima livre é a **0096** (0093 continua sem uso). O que entrou: prêmios em versões (só sócios e programador;
+    gravadas pelo banco), troca no carrinho pelo "preço do dia" com os pontos saindo no Pagar (o prêmio é item comum e
+    baixa a ficha uma vez na liberação; a troca é desconto na conta; o desconto do Clube só sobre os itens pagos),
+    presentes pelo worker, só em pontos e desligados até um sócio ligar. Valor de referência dos prêmios: só quem tem
+    `clube.gerenciar` vê.
+    - Rodada 2, correção A: o cancelamento grava os vencimentos antes do estorno; a troca e o estorno só usam lote não
+      vencido.
+    - Rodada 2, correção B: a conta dos lotes ficou quase linear (5000 lotes: ler caiu de 1,5 s para cerca de 40 ms),
+      com teste de teto e teste de equivalência com 300 extratos.
+    - O CI tinha ficado vermelho porque testes do Clube usavam a mesma loja do teste `loja-pagamento`. Agora cada
+      arquivo de teste cria a sua loja.
+  - **PR 393 (ajustes pós-385): JUNTADO (6cfe0a8).** A função `clube_pontos_algum_vencido` entrou no teste da migração
+    0095. `saldoParaTrocar` usa uma cópia do SQL (`algumLoteVencido`), porque o `erp_loja` não tem EXECUTE na função;
+    um teste compara a cópia com a função. **Pendente, para decidir depois:** dar EXECUTE ao `erp_loja` e tirar a cópia
+    (é mudança de permissão; não foi feita).
+  - **Clube, hipóteses:** H59 é decisão do coordenador (cancelar o pedido que deu as boas-vindas desfaz o presente, que
+    volta a ficar disponível). H44 a H59 esperam o "ok" do responsável. Dossiê: `docs/juridico/clube-premios/` (P1 a P7).
+    Partes futuras: 5 (mesa e alergia por item, H32 a H34), 6 (campanhas) e 7 (aba de membros dos sócios, H29 a H31).
+  - **JUNTADOS também:** PR 389 (`erp pessoas-de-teste`: 12 pessoas "Teste <cargo>" / "teste.<cargo>", todos os cargos
+    menos dono; a senha não se escreve em lugar nenhum), PR 391 (`erp backup ligar` aceita a resposta colada com espaço,
+    \r ou https://), PR 392 (estrela dos favoritos só muda quando o servidor guarda) e PR 390 (cérebro). Falta o
+    responsável rodar `erp pessoas-de-teste` no servidor e ligar o autenticador em teste.administrador,
+    teste.socio.gerente e teste.programador (a senha é conhecida e a homologação está na internet).
+  - **Backup contínuo LIGADO na homologação** (E22): Backblaze B2, bucket `emotion-erp-backup-2026`, US East; o kit
+    ficou guardado pelo responsável (a chave nunca no chat). O 1º backup completo levou **22 min para 58 MB**: a
+    investigar. H1 a H12 da decisão 0049 seguem esperando o "ok". Guardar dados fora do Brasil vai como pergunta no
+    arquivo final do jurídico.
+  - **Guia de testes** (HTML e PDF, 58 tarefas, grupos A a E) publicado como página privada "Guia de testes"
+    (https://claude.ai/artifact/Dc7znbeD2mLtwGRpcFDPGw). Os scripts que geram o guia ficaram só na área temporária da
+    sessão e **NÃO estão no repositório**: quem precisar refaz, ou traz para `scripts/` se o responsável pedir.
+  - **Próximos passos:** "Fotos na loja" começou na branch `feat/loja-fotos` (item abaixo); depois a E29 Entregas;
+    depois o Portão 3.
+- **23/12, partes a e b.**
+  - **PR 381 (Clube parte 3, pontos): JUNTADO na main (28b517c).** Migração **0094**. H36 a H43 APROVADAS ("todas OK",
+    22/12); o texto do cancelamento (H40) foi aplicado na versão 2026-12-22b das regras dos pontos (a P2 do jurídico
+    segue aberta).
+  - Decisão reafirmada: na homologação, só CPFs de teste; o CPF real dos funcionários entra só depois do
+    "Publique tudo".
   - **PR 382 (skill `publicar` sem a trava do Clube): JUNTADO na main** (d9be5ed, 22/12, auto-merge).
-  - **Backup (E22): conta do Backblaze B2 criada pelo responsável em 23/12.** Ele escolheu "B2 Cloud Storage" (não o
-    Computer Backup) e a região US East.
-    - Agora ele está criando o bucket (privado, Object Lock desligado, regra de ciclo de vida "manter versões
-      anteriores por 7 dias") e uma chave de aplicativo só desse bucket, com Read and Write.
-    - A chave é digitada só no `erp backup ligar`, no servidor, e guardada no gerenciador de senhas dele. Nunca no chat.
-    - Próximo passo: o "ok" dele nas escolhas do D5 (4 semanas, 03h17, novo ensaio a cada 3 meses); depois
-      `erp backup ligar` e `erp backup kit`, seguindo `infra/backup/LEIA-ME.md`.
-    - Guardar dados fora do Brasil entra como pergunta no arquivo final do jurídico.
   - **Fotos na loja online (ideia 27):** em 23/12 o responsável viu no Android que o cardápio da loja não tem fotos dos
     produtos. Era de propósito (decisão 0051, H13, "sem fotos na parte 1"). Ele escolheu adiantar: "pode colocar as
     fotos".
-    - Fila: logo DEPOIS do Clube parte 4 e ANTES da E29 Entregas.
+    - **Começou em 23/12** na branch `feat/loja-fotos`; vem ANTES da E29 Entregas.
     - O que entra: mostrar no cardápio da loja a foto já cadastrada (decisão 0022, `produto_foto`), em tamanho pequeno
       e com o aviso "Imagem ilustrativa", como no site. Produto sem foto fica como hoje.
     - A mudança da H13 da 0051 será registrada nesse PR.
@@ -416,6 +407,7 @@ Tudo sobre um núcleo único. Detalhes em `docs/01-visao-e-escopo.md`.
 ## Histórico de sessões
 | Data | Assunto | Resultado | Diário |
 |---|---|---|---|
+| 23/12/2026 | Clube parte 4, backup ligado, pessoas de teste | PRs 385 (Clube 4, 3ª rodada), 393, 389, 391, 392 e 390 juntados; backup contínuo ligado na homologação; guia de testes publicado; fotos na loja começou | `diario/2026-12-23-clube-p4-e-backup.md` |
 | 22/12/2026 | Fechamento de PRs (E28, Programador, Clube, testes instáveis) | PRs 372, 374, 366 e 365 (Clube 1 e 2) juntados; 377 aprovado, auto-merge; 363 com a causa achada; 378 em ajustes; Clube parte 3 começou | `diario/2026-12-22-fechamento-de-prs.md` |
 | 16/12/2026 | Totens de autoatendimento (auditoria e arquitetura) | Auditoria só de leitura com evidências; ideia nº 20; decisão 0066 proposta; frente `totens.md`; sem código | `diario/2026-12-16-totens-auditoria.md` |
 | 03/12/2026 | E12 disponibilidade | PR 186: disponibilidade calculada, Acabou/Voltou, horário no servidor, margem do delivery, telas; revisor aprovou na 3ª | `diario/2026-12-03-e12-disponibilidade.md` |
