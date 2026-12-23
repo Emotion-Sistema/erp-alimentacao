@@ -182,18 +182,40 @@ const geracaoNoCacheDosAvisos = (page: Page) =>
   });
 const naBandeja = (page: Page) =>
   page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map((n) => ({ titulo: n.title, texto: n.body, etiqueta: n.tag, conta: (n.data as { conta: boolean }).conta })));
-/** Entrega o aviso ao service worker do navegador, como o servidor de push faria (protocolo de depuração do Chromium). */
+/**
+ * Entrega o aviso ao service worker do navegador, como o servidor de push faria (protocolo de depuração do Chromium).
+ * A entrega SINTÉTICA do `deliverPushMessage` às vezes se perde com a máquina carregada: o protocolo confirma, o service
+ * worker está ativo e rodando, nenhum erro é relatado, e nada chega à bandeja (o service worker sempre mostra uma
+ * notificação para cada aviso). Visto no CI do PR 385 e reproduzido aqui com a CPU ocupada, na branch e na main (3 em 60
+ * na main); qualquer registro a mais no service worker muda o tempo e esconde a perda. Na vida real quem entrega é o
+ * serviço de push do navegador, não o protocolo de depuração. Aqui, se a bandeja não mudar em 3 s, a mesma mensagem vai de
+ * novo (no máximo 3 vezes). Mandar de novo não muda o que o teste confere: o mesmo aviso tem a mesma etiqueta e substitui
+ * o anterior na bandeja, e o texto (com nome ou o genérico) continua conferido logo depois.
+ */
 async function entregarAoServiceWorker(page: Page, conteudo: unknown) {
+  const antes = JSON.stringify(await naBandeja(page));
   const cdp = await page.context().newCDPSession(page);
-  const registro = new Promise<string>((ok) =>
-    cdp.on("ServiceWorker.workerRegistrationUpdated", (e: { registrations: { registrationId: string; scopeURL: string; isDeleted: boolean }[] }) => {
-      const r = e.registrations.find((x) => x.scopeURL.startsWith(URL_LOJA) && !x.isDeleted);
-      if (r) ok(r.registrationId);
-    }),
-  );
-  await cdp.send("ServiceWorker.enable");
-  await cdp.send("ServiceWorker.deliverPushMessage", { origin: URL_LOJA, registrationId: await registro, data: JSON.stringify(conteudo) });
-  await cdp.detach();
+  try {
+    const registro = new Promise<string>((ok) =>
+      cdp.on("ServiceWorker.workerRegistrationUpdated", (e: { registrations: { registrationId: string; scopeURL: string; isDeleted: boolean }[] }) => {
+        const r = e.registrations.find((x) => x.scopeURL.startsWith(URL_LOJA) && !x.isDeleted);
+        if (r) ok(r.registrationId);
+      }),
+    );
+    await cdp.send("ServiceWorker.enable");
+    const registrationId = await registro;
+    for (let vez = 1; vez <= 3; vez++) {
+      await cdp.send("ServiceWorker.deliverPushMessage", { origin: URL_LOJA, registrationId, data: JSON.stringify(conteudo) });
+      const mudou = await expect
+        .poll(async () => JSON.stringify(await naBandeja(page)), { timeout: 3000 })
+        .not.toBe(antes)
+        .then(() => true, () => false);
+      if (mudou) return;
+    }
+    throw new Error("o service worker não mostrou o aviso entregue (3 entregas)");
+  } finally {
+    await cdp.detach();
+  }
 }
 
 test("abrir a página não pede permissão; o navegador nega: a mensagem certa e nada inscrito", async ({ page, context }) => {
