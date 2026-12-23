@@ -57,11 +57,15 @@ describe("menu agrupado (decisão 0042)", () => {
   it("item que depende de ação exclusiva (caixa, entregas) só aparece, no menu agrupado, para o programador (19/12/2026)", () => {
     const exclusivas = Object.keys(ACOES_EXCLUSIVAS) as Acao[];
     const acoes = (a: (typeof ITENS_DO_MENU_AGRUPADO)[number]["acao"]): Acao[] => (a === null ? [] : typeof a === "string" ? [a] : [...a]);
-    const deQuemFaz = ITENS_DO_MENU_AGRUPADO.filter((i) => acoes(i.acao).some((a) => exclusivas.includes(a))).map((i) => i.caminho);
-    expect(deQuemFaz).toEqual(["/caixa", "/caixa/receber", "/caixa/funcionario", "/entregas"]);
+    const comExclusiva = ITENS_DO_MENU_AGRUPADO.filter((i) => acoes(i.acao).some((a) => exclusivas.includes(a))).map((i) => i.caminho);
+    // As de quem faz o trabalho (caixa, entregas), mais a conferência das entradas no Clube (exclusiva de sócios, gerente e
+    // programador, decisão 0072, H44: fica entre as exclusivas só para não ir ao administrador pelo TUDO).
+    expect(comExclusiva).toEqual(["/caixa", "/caixa/receber", "/caixa/funcionario", "/entregas", "/clube/entradas"]);
+    const deQuemFaz = comExclusiva.filter((c) => c !== "/clube/entradas");
     for (const cargo of CARGOS.filter(usaMenuAgrupado)) {
       const caminhos = menuAgrupadoDoCargo(cargo).flatMap((g) => g.itens.map((i) => i.caminho));
       for (const c of deQuemFaz) expect(caminhos.includes(c), `${cargo} ${c}`).toBe(cargo === "programador");
+      expect(caminhos.includes("/clube/entradas"), `${cargo} /clube/entradas`).toBe(["dono", "gerente_geral", "gerente", "programador"].includes(cargo));
     }
   });
 
