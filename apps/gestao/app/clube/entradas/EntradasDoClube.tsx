@@ -362,9 +362,9 @@ function GavetaDaEntrada({ entrada: e, aoFechar, aoDecidir }: { entrada: Entrada
               <form id={idForm} className="hor-form" onSubmit={(ev) => void confirmar(ev)}>
                 <Campo
                   rotulo="Motivo (opcional)"
-                  explicacao="Por que você decidiu assim. Fica no histórico desta entrada, com o seu nome e a hora."
+                  explicacao="Por que você decidiu assim, em poucas palavras. Fica no histórico desta entrada, com o seu nome e a hora. Não escreva dados pessoais (CPF, telefone, endereço)."
                   exemplo={decidindo === "liberar" ? "Mãe e filha na mesma casa, conferido na loja." : "A pessoa já tem outra conta no Clube."}
-                  maxLength={200}
+                  maxLength={120}
                   value={motivo}
                   onChange={(ev) => setMotivo(ev.target.value)}
                   data-testid="motivo-da-decisao"

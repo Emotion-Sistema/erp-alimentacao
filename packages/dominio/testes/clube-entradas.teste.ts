@@ -20,6 +20,7 @@ import {
   apagarContaDoCliente,
   clubeDaConta,
   contaDaSessao,
+  CLUBE_DESLIGADO_NA_LIBERACAO,
   CPF_AINDA_EM_OUTRA_CONTA,
   cpfFicticio,
   criarUsuario,
@@ -31,16 +32,21 @@ import {
   enviadorSimulado,
   ErroDeRegra,
   liberarEntradaDoClube,
+  MOTIVO_MAXIMO,
   pedirCodigoDeEntrada,
   PISO_DA_ENTRADA_PARA_CONFERIR_MS,
   recusarEntradaDoClube,
+  resumoDoCpfDoClube,
+  rodarCadaTarefa,
   sairDoClube,
   salvarRegrasDoClube,
   SENHA_DE_TESTE,
+  tarefasDoClubeNoWorker,
   vencerEntradasDoClube,
   VERSAO_DO_ACEITE,
   VERSAO_DO_ACEITE_DO_CLUBE,
   type Ator,
+  type TarefaDoWorker,
 } from "../src/index";
 import { atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, naMesmaJanela, prepararDados, telefoneDeTeste } from "./apoio";
 
@@ -372,6 +378,23 @@ describe("a conferência na gestão (H44)", () => {
     expect((await erroDe(liberarEntradaDoClube(app, socio, { id: 2_000_000_000 }))).codigo).toBe("nao_encontrado");
   });
 
+  it("com o Clube desligado, liberar é recusado com a mensagem clara (recusar continua); ligado de novo, libera", async () => {
+    const a = await membro();
+    const b = await novaConta(a.telefone);
+    const conf = await bloqueada(b, { ...cadastroUnico(), nascimento: a.cad.nascimento });
+    await salvarRegrasDoClube(db, socio, { ...REGRAS_DO_CLUBE, ligado: false });
+    try {
+      expect((await erroDe(liberarEntradaDoClube(app, socio, { id: conf.id }))).message).toBe(CLUBE_DESLIGADO_NA_LIBERACAO);
+      expect(await ehMembro(b.contaId)).toBe(false);
+      expect((await conferenciasDe(b.contaId))[0]!.esperando).toBe(true);
+      expect(await dadosGuardados(conf.id)).toBe(1);
+    } finally {
+      await salvarRegrasDoClube(db, socio, REGRAS_DO_CLUBE);
+    }
+    await liberarEntradaDoClube(app, socio, { id: conf.id });
+    expect(await ehMembro(b.contaId)).toBe(true);
+  });
+
   it("recusar: a conta continua sem o Clube; o cadastro guardado sai; motivo opcional; a pessoa pode pedir de novo", async () => {
     const a = await membro();
     const b = await novaConta(a.telefone);
@@ -390,6 +413,10 @@ describe("a conferência na gestão (H44)", () => {
     // Motivo: curto demais e com quebra de linha são recusados; nada gravado.
     expect((await erroDe(recusarEntradaDoClube(app, gerente, { id: outra.id, motivo: "x" }))).codigo).toBe("dados_invalidos");
     expect((await erroDe(recusarEntradaDoClube(app, gerente, { id: outra.id, motivo: "linha\nnova" }))).codigo).toBe("dados_invalidos");
+    // O motivo é curto (120 letras, também no banco).
+    expect((await erroDe(recusarEntradaDoClube(app, gerente, { id: outra.id, motivo: "x".repeat(MOTIVO_MAXIMO + 1) }))).codigo).toBe("dados_invalidos");
+    expect(MOTIVO_MAXIMO).toBe(120);
+    expect((await erroDoBanco(sql`SELECT clube_entrada_recusar(${outra.id}, ${gerente.usuarioId}, ${"x".repeat(121)})`.execute(app))).message).toMatch(/Motivo da conferência inválido/);
     expect((await conferenciasDe(b.contaId))[1]!.esperando).toBe(true);
   });
 
@@ -438,22 +465,27 @@ describe("a conferência na gestão (H44)", () => {
 
 describe("concorrência (H44)", () => {
   it("duas entradas ao mesmo tempo com dados que colidem (duas conexões): só uma passa direto, a outra cai na conferência", async () => {
-    for (let volta = 0; volta < 3; volta++) {
+    // Voltas pares: o mesmo nascimento e o mesmo telefone; voltas ímpares: o mesmo CPF (revisão do PR 396, item 9: o resultado
+    // conferido no banco, uma conta só com o CPF no Clube).
+    for (let volta = 0; volta < 4; volta++) {
+      const porCpf = volta % 2 === 1;
       const telefone = telefoneDeTeste();
-      const x = await novaConta(telefone);
-      const y = await novaConta(telefone, outraLoja);
+      const x = await novaConta(porCpf ? telefoneDeTeste() : telefone);
+      const y = await novaConta(porCpf ? telefoneDeTeste() : telefone, outraLoja);
       const nascimento = nascimentoUnico();
-      // Uma terceira conexão segura a trava do nascimento: as duas entradas chegam lá e esperam juntas (a corrida de verdade).
+      const cpf = cpfFicticio();
+      const cadastroDe = () => (porCpf ? { ...cadastroUnico(), cpf } : { ...cadastroUnico(), nascimento });
+      // Uma terceira conexão segura a trava do critério em comum: as duas entradas chegam lá e esperam juntas (a corrida de
+      // verdade, e não uma depois da outra).
+      const [classe, chave] = porCpf ? [9701, resumoDoCpfDoClube(cpf)] : [9702, nascimento];
       let corrida: Promise<PromiseSettledResult<unknown>[]> | null = null;
       await db.transaction().execute(async (trx) => {
-        await sql`SELECT pg_advisory_xact_lock(9702, hashtext(${nascimento}))`.execute(trx);
-        corrida = Promise.allSettled([entrar(x, { ...cadastroUnico(), nascimento }, loja), entrar(y, { ...cadastroUnico(), nascimento }, outraLoja)]);
-        for (let i = 0; i < 200; i++) {
-          const esperando = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND classid = 9702`.execute(db)).rows[0]!.n;
-          if (esperando >= 2) break;
-          await new Promise((r) => setTimeout(r, 25));
-        }
-        expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND classid = 9702`.execute(db)).rows[0]!.n).toBe(2);
+        await sql`SELECT pg_advisory_xact_lock(${classe}::int, hashtext(${chave}))`.execute(trx);
+        corrida = Promise.allSettled([entrar(x, cadastroDe(), loja), entrar(y, cadastroDe(), outraLoja)]);
+        const esperando = async () =>
+          (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND classid = ${classe}`.execute(db)).rows[0]!.n;
+        for (let i = 0; i < 200 && (await esperando()) < 2; i++) await new Promise((r) => setTimeout(r, 25));
+        expect(await esperando()).toBe(2);
       });
       // A trava saiu com o fim da transação: as duas seguem, uma de cada vez.
       const r = await corrida!;
@@ -462,7 +494,13 @@ describe("concorrência (H44)", () => {
       const membros = [await ehMembro(x.contaId), await ehMembro(y.contaId)];
       expect(membros.filter(Boolean)).toHaveLength(1);
       const [quemEntrou, quemEspera] = membros[0] ? [x, y] : [y, x];
-      expect(await conferenciasDe(quemEspera.contaId)).toMatchObject([{ esperando: true, batidas: [{ conta_id: quemEntrou.contaId, criterios: ["nascimento", "telefone"] }] }]);
+      expect(await conferenciasDe(quemEspera.contaId)).toMatchObject([
+        { esperando: true, batidas: [{ conta_id: quemEntrou.contaId, criterios: porCpf ? ["cpf"] : ["nascimento", "telefone"] }] },
+      ]);
+      if (porCpf) {
+        const comOCpf = (await sql<{ conta_id: number }>`SELECT conta_id FROM clube_membro_dados WHERE cpf_resumo = ${resumoDoCpfDoClube(cpf)}`.execute(db)).rows;
+        expect(comOCpf).toEqual([{ conta_id: quemEntrou.contaId }]);
+      }
     }
   });
 });
@@ -491,6 +529,43 @@ describe("o prazo, a conta apagada e os papéis (H44)", () => {
     expect((await erroDe(liberarEntradaDoClube(app, socio, { id: conf.id }))).message).toBe(ENTRADA_JA_CONFERIDA);
   });
 
+  it("no worker, o prazo roda mesmo quando vencer os pontos e dar os presentes falham (cada tarefa sozinha)", async () => {
+    const a = await membro();
+    const b = await novaConta();
+    const conf = await bloqueada(b, { ...cadastroUnico(), cpf: a.cad.cpf });
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`UPDATE clube_entrada_conferencia SET pedida_em = clock_timestamp() - interval '31 days' WHERE id = ${conf.id}`.execute(trx);
+    });
+    const tarefas = tarefasDoClubeNoWorker(worker);
+    expect(tarefas.map((x) => x.nome)).toEqual(["vencer os pontos do Clube", "dar os presentes do Clube", "vencer as entradas no Clube sem conferência"]);
+    const [pontos, presentes, entradas] = tarefas as [TarefaDoWorker, TarefaDoWorker, TarefaDoWorker];
+    const registros: [string, string][] = [];
+    const feitas = await rodarCadaTarefa(
+      [{ ...pontos, fazer: () => Promise.reject(new Error("pontos fora do ar")) }, { ...presentes, fazer: () => Promise.reject(new Error("presentes fora do ar")) }, entradas],
+      (nivel, mensagem) => void registros.push([nivel, mensagem]),
+    );
+    expect(feitas).toEqual([
+      { nome: "vencer os pontos do Clube", ok: false },
+      { nome: "dar os presentes do Clube", ok: false },
+      { nome: "vencer as entradas no Clube sem conferência", ok: true },
+    ]);
+    expect(registros.filter((x) => x[0] === "erro").map((x) => x[1])).toEqual(["falha ao vencer os pontos do Clube", "falha ao dar os presentes do Clube"]);
+    expect(await dadosGuardados(conf.id)).toBe(0);
+    expect((await sql<{ decisao: string }>`SELECT decisao FROM clube_entrada_decisao WHERE conferencia_id = ${conf.id}`.execute(db)).rows[0]!.decisao).toBe("vencida");
+    // E com a última falhando, as primeiras rodam (e o erro não sobe).
+    const ordem: string[] = [];
+    const r = await rodarCadaTarefa(
+      [
+        { nome: "a", fazer: async () => (ordem.push("a"), null) },
+        { nome: "b", fazer: () => Promise.reject(new Error("b")) },
+        { nome: "c", fazer: async () => (ordem.push("c"), null) },
+      ],
+      () => undefined,
+    );
+    expect([ordem, r.map((x) => x.ok)]).toEqual([["a", "c"], [true, false, true]]);
+  });
+
   it("apagar a conta com a entrada esperando: o cadastro guardado sai, e a lista mostra a conta apagada", async () => {
     const a = await membro();
     const b = await novaConta();
@@ -504,13 +579,42 @@ describe("o prazo, a conta apagada e os papéis (H44)", () => {
     expect((await entradasDoClube(app, gerente)).find((x) => x.id === conf.id)!.batidas[0]).toMatchObject({ nome: null, emailMascarado: null, aindaNoClube: false });
   });
 
+  it("a H44 vale pelo banco: a loja não insere direto o membro nem o cadastro do Clube; a função recusa a entrada sem o aceite", async () => {
+    const a = await membro();
+    const b = await novaConta();
+    const cad = { ...cadastroUnico(), cpf: a.cad.cpf };
+    // Direto pelo papel da loja, pulando a conferência (o mesmo CPF da conta a): recusado pelo banco.
+    expect((await erroDoBanco(sql`INSERT INTO clube_membro (conta_id) VALUES (${b.contaId})`.execute(loja))).message).toMatch(negado);
+    expect(
+      (
+        await erroDoBanco(
+          sql`INSERT INTO clube_membro_dados (conta_id, cpf_resumo, cpf_cifrado, nascimento, cep, endereco)
+            VALUES (${b.contaId}, ${resumoDoCpfDoClube(cad.cpf)}, 'v1.QQ==.QQ==.QQ==', ${cad.nascimento}::date, '36010010', ${JSON.stringify(cad.endereco)}::jsonb)`.execute(loja),
+        )
+      ).message,
+    ).toMatch(negado);
+    expect(await ehMembro(b.contaId)).toBe(false);
+    // Pela função, sem o aceite do Clube (ou com alergias sem o aceite delas): recusada, nada gravado.
+    const semAceite = (aceiteClube: string | null, alergias: string[] | null) =>
+      sql`SELECT clube_entrada_conferir(${b.contaId}, ${resumoDoCpfDoClube(cpfFicticio())}, 'v1.QQ==.QQ==.QQ==', ${nascimentoUnico()}::date, '36010010',
+        ${JSON.stringify(enderecoUnico())}::jsonb, false, ${alergias}::text[], ${alergias ? false : null}::boolean, ${aceiteClube}::text, null, null)`.execute(loja);
+    expect((await erroDoBanco(semAceite(null, null))).message).toMatch(/sem o aceite/);
+    expect((await erroDoBanco(semAceite(VERSAO_DO_ACEITE_DO_CLUBE, ["ovos"]))).message).toMatch(/sem o aceite/);
+    expect(await ehMembro(b.contaId)).toBe(false);
+    // A loja continua corrigindo o cadastro de quem é membro (endereço e ofertas).
+    expect(Number((await sql`UPDATE clube_membro_dados SET ofertas = ofertas WHERE conta_id = ${a.contaId}`.execute(loja)).numAffectedRows)).toBe(1);
+  });
+
   it("os papéis: a loja só entra pela função; a gestão só lê a lista e decide pelas funções; o worker só vence; o cadastro guardado, ninguém lê", async () => {
     const a = await membro();
     const b = await novaConta();
     const conf = await bloqueada(b, { ...cadastroUnico(), cpf: a.cad.cpf });
-    // A loja: lê só se a conta tem uma entrada esperando; nada das outras contas, dos critérios nem do cadastro guardado.
-    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM clube_entrada_conferencia WHERE conta_id = ${b.contaId}`.execute(loja)).rows[0]!.n).toBe(1);
+    // A loja: só sabe, pela função estreita, se a conta tem uma entrada esperando; não lê a tabela das entradas, nem as outras
+    // contas, os critérios ou o cadastro guardado (revisão do PR 396, item 7).
+    expect((await sql<{ x: boolean }>`SELECT clube_conta_em_conferencia(${b.contaId}) AS x`.execute(loja)).rows[0]!.x).toBe(true);
+    expect((await sql<{ x: boolean }>`SELECT clube_conta_em_conferencia(${a.contaId}) AS x`.execute(loja)).rows[0]!.x).toBe(false);
     for (const q of [
+      sql`SELECT id, conta_id FROM clube_entrada_conferencia LIMIT 1`,
       sql`SELECT pedida_em FROM clube_entrada_conferencia LIMIT 1`,
       sql`SELECT * FROM clube_entrada_conferencia_conta LIMIT 1`,
       sql`SELECT * FROM clube_entrada_conferencia_dados LIMIT 1`,
@@ -526,7 +630,8 @@ describe("o prazo, a conta apagada e os papéis (H44)", () => {
       sql`SELECT * FROM clube_entrada_conferencia_dados LIMIT 1`,
       sql`INSERT INTO clube_entrada_decisao (conferencia_id, decisao, por) VALUES (${conf.id}, 'liberada', ${socio.usuarioId})`,
       sql`INSERT INTO clube_entrada_conferencia (conta_id) VALUES (${b.contaId})`,
-      sql`SELECT clube_entrada_conferir(${b.contaId}, ${"0".repeat(64)}, 'v1.a.b.c', '1990-01-01', '36010010', '{}'::jsonb, false, null, null)`,
+      sql`SELECT clube_entrada_conferir(${b.contaId}, ${"0".repeat(64)}, 'v1.a.b.c', '1990-01-01', '36010010', '{}'::jsonb, false, null, null, '2026-12-23', null, null)`,
+      sql`INSERT INTO clube_membro (conta_id) VALUES (${b.contaId})`,
       sql`SELECT clube_presente_aniversario(${b.contaId})`,
       sql`SELECT clube_entradas_vencer(30)`,
     ])

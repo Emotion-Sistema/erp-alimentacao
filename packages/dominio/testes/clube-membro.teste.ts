@@ -252,14 +252,15 @@ describe("entrar no Clube", () => {
     const dia18 = await haAnos(18);
     const r = await entrarNoClube(loja, c.segredo, cadastro({ nascimento: dia18 }));
     expect(r.membro?.nascimento).toBe(dia18);
-    // O banco confere sozinho (uma loja que pule a conferência do domínio).
+    // O banco confere sozinho (uma loja que pule a conferência do domínio e chame a função da entrada, a única porta desde a
+    // revisão do PR 396, item 2): o gatilho do cadastro recusa, e nada fica gravado.
     const outra = await novaConta();
-    await sql`INSERT INTO clube_membro (conta_id) VALUES (${outra.contaId})`.execute(loja);
     const e = await erroDoBanco(
-      sql`INSERT INTO clube_membro_dados (conta_id, cpf_resumo, cpf_cifrado, nascimento, cep, endereco)
-        VALUES (${outra.contaId}, ${"a".repeat(64)}, 'v1.AA.AA.AA', ${await haAnos(18, 1)}::date, '36010010', '{}'::jsonb)`.execute(loja),
+      sql`SELECT clube_entrada_conferir(${outra.contaId}, ${"a".repeat(64)}, 'v1.AA.AA.AA', ${await haAnos(18, 1)}::date, '36010010',
+        ${JSON.stringify({ ...ENDERECO, complemento: complementoDeTeste() })}::jsonb, false, null, null, ${VERSAO_DO_ACEITE_DO_CLUBE}, null, null)`.execute(loja),
     );
     expect(e.message).toMatch(/18 anos/);
+    expect((await clubeDaConta(db, outra.contaId)).membro).toBeNull();
     expect(await hojeNaLoja()).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
@@ -318,8 +319,10 @@ describe("entrar no Clube", () => {
     const falhou = r.find((x) => x.status === "rejected") as PromiseRejectedResult;
     expect((falhou.reason as ErroDeRegra).message).toBe("Você já está no Clube.");
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM clube_membro WHERE conta_id = ${c.contaId}`.execute(db)).rows[0]!.n).toBe(1);
-    // O banco também recusa um segundo membro ativo (uma loja que pule o domínio).
-    expect((await erroDoBanco(sql`INSERT INTO clube_membro (conta_id) VALUES (${c.contaId})`.execute(loja))).message).toMatch(/já é do Clube/);
+    // O banco também recusa um segundo membro ativo: a loja nem insere direto (só pela função da entrada, revisão do PR 396,
+    // item 2), e o gatilho do membro recusa mesmo quem pode inserir (o superusuário dos testes).
+    expect((await erroDoBanco(sql`INSERT INTO clube_membro (conta_id) VALUES (${c.contaId})`.execute(loja))).message).toMatch(negado);
+    expect((await erroDoBanco(sql`INSERT INTO clube_membro (conta_id) VALUES (${c.contaId})`.execute(db))).message).toMatch(/já é do Clube/);
   });
 
   it(`as tentativas contam antes de conferir o CPF: ${LIMITES_DO_CLUBE.conta10min} em 10 minutos por conta, depois bloqueia`, async () => {
@@ -760,17 +763,21 @@ describe("a troca de regra disputando com o Pagar", () => {
 });
 
 describe("papéis", () => {
-  it("a loja lê as versões; insere membro e fim; muda e apaga só o cadastro e as alergias; não apaga a marca", async () => {
+  it("a loja lê as versões e o membro; insere o fim; não insere o membro nem o cadastro (só pela função da entrada); muda e apaga só o cadastro e as alergias; não apaga a marca", async () => {
     const priv = async (papel: string, tabela: string, acao: string) =>
       (await sql<{ p: boolean }>`SELECT has_table_privilege(${papel}, ${tabela}, ${acao}) AS p`.execute(db)).rows[0]!.p;
     expect(await priv("erp_loja", "clube_regras_versao", "SELECT")).toBe(true);
     for (const a of ["INSERT", "UPDATE", "DELETE"]) expect(await priv("erp_loja", "clube_regras_versao", a), a).toBe(false);
+    // Revisão do PR 396, item 2: o membro e o cadastro nascem só pela função clube_entrada_conferir (a conferência da H44).
     for (const t of ["clube_membro", "clube_membro_fim"]) {
-      expect(await priv("erp_loja", t, "INSERT"), t).toBe(true);
+      expect(await priv("erp_loja", t, "SELECT"), t).toBe(true);
+      expect(await priv("erp_loja", t, "INSERT"), t).toBe(t === "clube_membro_fim");
       expect(await priv("erp_loja", t, "UPDATE"), t).toBe(false);
       expect(await priv("erp_loja", t, "DELETE"), t).toBe(false);
     }
-    for (const t of ["clube_membro_dados", "clube_membro_alergia"]) for (const a of ["SELECT", "INSERT", "UPDATE", "DELETE"]) expect(await priv("erp_loja", t, a), `${t} ${a}`).toBe(true);
+    for (const a of ["SELECT", "UPDATE", "DELETE"]) expect(await priv("erp_loja", "clube_membro_dados", a), `clube_membro_dados ${a}`).toBe(true);
+    expect(await priv("erp_loja", "clube_membro_dados", "INSERT")).toBe(false);
+    for (const a of ["SELECT", "INSERT", "UPDATE", "DELETE"]) expect(await priv("erp_loja", "clube_membro_alergia", a), `clube_membro_alergia ${a}`).toBe(true);
     for (const a of ["TRUNCATE", "TRIGGER", "REFERENCES"]) expect(await priv("erp_loja", "clube_membro_dados", a), a).toBe(false);
   });
 });

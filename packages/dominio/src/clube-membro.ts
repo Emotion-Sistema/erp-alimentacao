@@ -336,11 +336,7 @@ export async function clubeDaConta(db: Banco, contaId: number, buscaDeCep = fals
 
 /** A conta tem uma entrada no Clube esperando a conferência do gerente (H44). */
 const entradaEsperando = async (db: Banco, contaId: number) =>
-  (
-    await sql<{ x: boolean }>`
-      SELECT EXISTS (SELECT 1 FROM clube_entrada_conferencia e WHERE e.conta_id = ${contaId}
-                     AND NOT EXISTS (SELECT 1 FROM clube_entrada_decisao x WHERE x.conferencia_id = e.id)) AS x`.execute(db)
-  ).rows[0]!.x;
+  (await sql<{ x: boolean }>`SELECT clube_conta_em_conferencia(${contaId}) AS x`.execute(db)).rows[0]!.x;
 
 const hojeNaLoja = async (db: Banco) => (await sql<{ d: string }>`SELECT to_char(hoje_na_loja(), 'YYYY-MM-DD') AS d`.execute(db)).rows[0]!.d;
 
@@ -384,32 +380,21 @@ export async function entrarNoClube(db: Banco, segredo: unknown, dados: unknown,
     resultado = await db.transaction().execute(async (trx) => {
       await travarConta(trx, contaId);
       if (await membroAtivo(trx, contaId)) throw new ErroDeRegra("conflito", "Você já está no Clube.");
-      const r = (
+      // Tudo pelo banco, numa função só (revisão do PR 396, item 2): os aceites, a conferência e, sem coincidência, o membro,
+      // o cadastro, as alergias, o evento e o presente de aniversário. A loja não insere direto no Clube.
+      return (
         await sql<{ r: "livre" | "conferir" | "em_conferencia" }>`
           SELECT clube_entrada_conferir(${contaId}, ${resumo}, ${cifrado}, ${d.nascimento}::date, ${d.cep}, ${JSON.stringify(d.endereco)}::jsonb, ${ofertas},
-            ${d.alergias ? d.alergias.alergenicos : null}::text[], ${d.alergias ? d.alergias.outra : null}::boolean) AS r`.execute(trx)
+            ${d.alergias ? d.alergias.alergenicos : null}::text[], ${d.alergias ? d.alergias.outra : null}::boolean,
+            ${d.aceites.clube}, ${d.aceites.ofertas ?? null}::text, ${d.alergias ? d.aceites.alergias! : null}::text) AS r`.execute(trx)
       ).rows[0]!.r;
-      if (r === "em_conferencia") return r;
-      // Os aceites valem desde já, também para a entrada que fica para conferir (liberada, ela entra com eles).
-      await aceite(trx, contaId, "clube", d.aceites.clube);
-      if (d.aceites.ofertas) await aceite(trx, contaId, "ofertas", d.aceites.ofertas);
-      if (d.alergias) await aceite(trx, contaId, "alergias", d.aceites.alergias!);
-      if (r === "conferir") return r;
-      await sql`INSERT INTO clube_membro (conta_id) VALUES (${contaId})`.execute(trx);
-      await sql`INSERT INTO clube_membro_dados (conta_id, cpf_resumo, cpf_cifrado, nascimento, cep, endereco, ofertas)
-        VALUES (${contaId}, ${resumo}, ${cifrado}, ${d.nascimento}::date, ${d.cep}, ${JSON.stringify(d.endereco)}::jsonb, ${ofertas})`.execute(trx);
-      if (d.alergias)
-        await sql`INSERT INTO clube_membro_alergia (conta_id, alergenicos, outra) VALUES (${contaId}, ${d.alergias.alergenicos}::text[], ${d.alergias.outra})`.execute(trx);
-      await evento(trx, contaId, "clube_entrou");
-      // H55: quem entra na semana do aniversário ganha o presente na hora (o banco confere tudo de novo).
-      await sql`SELECT clube_presente_aniversario(${contaId})`.execute(trx);
-      return r;
     });
   } catch (e) {
-    // O CPF único do cadastro do Clube (só numa corrida que as travas não deixam acontecer): a mesma resposta.
-    if ((e as { code?: string; constraint?: string }).code === "23505" && (e as { constraint?: string }).constraint === "clube_membro_dados_cpf") resultado = "conferir";
-    else if ((e as { code?: string }).code === "23514" && /18 anos/.test(String((e as Error).message))) throw new ErroDeRegra("conflito", MENOR_DE_IDADE);
-    else throw e;
+    // O CPF único do cadastro do Clube (clube_membro_dados_cpf) não chega aqui (revisão do PR 396, item 6): só a função da
+    // entrada e a liberação gravam o cadastro, as duas com a trava do CPF e a comparação antes; o mesmo CPF de outra conta
+    // vira "para conferir" lá dentro. Se um dia chegar, é erro do sistema (500), não uma resposta ao cliente.
+    if ((e as { code?: string }).code === "23514" && /18 anos/.test(String((e as Error).message))) throw new ErroDeRegra("conflito", MENOR_DE_IDADE);
+    throw e;
   }
   if (resultado !== "livre") {
     await esperarOPiso(inicio);

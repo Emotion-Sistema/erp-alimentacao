@@ -54,6 +54,9 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE INSERT, UPDATE ON clube_entrada_conferencia, clube_entrada_conferencia_conta, clube_entrada_decisao FROM erp_app;
     REVOKE ALL ON clube_entrada_conferencia, clube_entrada_conferencia_conta, clube_entrada_decisao FROM erp_worker;
     REVOKE ALL ON clube_entrada_conferencia_dados FROM erp_app, erp_worker;
+    -- O membro do Clube nasce só pela função da entrada (ou pela liberação do gerente), que confere o cadastro repetido
+    -- (revisão do PR 396, item 2): nem a gestão nem o worker inserem a marca do membro.
+    REVOKE INSERT, UPDATE ON clube_membro FROM erp_app, erp_worker;
     -- Avisos no celular da loja online (migração 0087, decisão 0071): o endereço e as chaves do aparelho do cliente. A gestão
     -- nunca lê o endereço, as chaves nem os avisos enviados; só pode ENCERRAR a inscrição (como a loja), para a exclusão a
     -- pedido da conta (LGPD) rodar com o papel do aplicativo também. O worker lê, cria os avisos e apaga os dados do aparelho.
@@ -66,7 +69,7 @@ export const PERMISSOES_DAS_TABELAS = `
     GRANT EXECUTE ON ALL ROUTINES IN SCHEMA public TO erp_app, erp_worker;
     -- Menos as do Clube que são de um caminho só (migração 0097): entrar no Clube (e o presente de aniversário de uma conta)
     -- é da loja; liberar e recusar a entrada, da gestão; vencer as entradas sem conferência, do worker.
-    REVOKE EXECUTE ON FUNCTION clube_entrada_conferir(integer, text, text, date, text, jsonb, boolean, text[], boolean), clube_presente_aniversario(integer) FROM erp_app, erp_worker;
+    REVOKE EXECUTE ON FUNCTION clube_entrada_conferir(integer, text, text, date, text, jsonb, boolean, text[], boolean, text, text, text), clube_presente_aniversario(integer) FROM erp_app, erp_worker;
     REVOKE EXECUTE ON FUNCTION clube_entrada_liberar(bigint, integer, text), clube_entrada_recusar(bigint, integer, text) FROM erp_worker;
     REVOKE EXECUTE ON FUNCTION clube_entradas_vencer(integer) FROM erp_app;
 `;
@@ -102,7 +105,7 @@ export const TABELAS_DA_LOJA = {
    */
   ler: [
     "adicional", "alergenico", "categoria", "cliente_convenio_decisao", "clube_regras_versao", "clube_regras_versao_cancelada", "combo_opcao", "combo_parte",
-    "cliente_funcionario", "clube_ponto_movimento", "convenio_versao", "embalagem_modelo", "estimativa_config", "estoque_contagem", "estoque_contagem_fim",
+    "cliente_funcionario", "clube_membro", "clube_ponto_movimento", "convenio_versao", "embalagem_modelo", "estimativa_config", "estoque_contagem", "estoque_contagem_fim",
     "estoque_contagem_item", "estoque_linha", "estoque_lote", "estoque_margem_online", "ficha", "ficha_config",
     "ficha_item", "ficha_pendencia", "ficha_versao", "fiscal_config", "funcionario_desconto_config",
     "grupo_adicional", "horario_unidade", "horario_unidade_data", "horario_venda", "horario_venda_data",
@@ -127,7 +130,7 @@ export const TABELAS_DA_LOJA = {
    * itens: o gatilho pedido_desconto_confere_loja (migração 0080) recusa o resto quando quem grava é o `erp_loja`.
    */
   inserir: [
-    "cartao_simulador_cobranca", "cliente_conta", "cliente_conta_fim", "cliente_convenio_fim", "clube_membro", "clube_membro_fim",
+    "cartao_simulador_cobranca", "cliente_conta", "cliente_conta_fim", "cliente_convenio_fim", "clube_membro_fim",
     // Os itens de prêmio do Clube no "Pagar" (migração 0095, parte 4): o banco confere cada um (versão, pontos, preço).
     "clube_resgate_item",
     "cliente_convenio_pedido", "cliente_funcionario_fim", "estoque_movimento",
@@ -141,10 +144,16 @@ export const TABELAS_DA_LOJA = {
    * UPDATE"): `pedido`, `estoque_reserva` e `pix_simulador_cobranca` têm gatilho que recusa qualquer mudança.
    */
   mudar: [
-    "cliente_codigo", "cliente_dados", "cliente_sessao", "clube_membro_alergia", "clube_membro_dados", "estoque_item", "estoque_reposicao_estado",
+    "cliente_codigo", "cliente_dados", "cliente_sessao", "clube_membro_alergia", "estoque_item", "estoque_reposicao_estado",
     "estoque_reserva", "estoque_saldo", "limite_publico", "limite_tentativa", "loja_pagamento", "pedido",
     "pedido_item", "pedido_rodada", "pix_simulador_cobranca",
   ],
+  /**
+   * Leitura e mudança, SEM inserção: o cadastro do membro do Clube (corrigir o endereço e as ofertas). Ele nasce só pela
+   * função clube_entrada_conferir (ou pela liberação do gerente), que confere o cadastro repetido (decisão 0072, H44;
+   * revisão do PR 396, item 2). O membro (`clube_membro`) a loja só lê.
+   */
+  soMudar: ["clube_membro_dados"],
   /**
    * Só inserir, sem ler o que já existe (o RETURNING lê só o id): a auditoria (a tentativa de ligar o funcionário pela
    * loja fica registrada, decisão 0053), os avisos e alertas internos, a outbox e os históricos que a loja só acrescenta.
@@ -194,10 +203,6 @@ export const TABELAS_DA_LOJA = {
     // (para as regras na conta). Nem o valor de referência do ponto (só da gestão), nem a mensagem do presente.
     clube_premio_versao: ["id", "premio_id", "nome", "descricao", "pontos", "produto_id", "ativo"],
     clube_presente: ["tipo", "ligado", "beneficio", "valor", "validade_dias", "dias_sem_pedir"],
-    // Entrada no Clube para conferir (migração 0097, H44): só se a própria conta tem uma entrada esperando (a conta mostra
-    // "fale com o gerente"). Nem as outras contas que bateram, nem os critérios, nem o cadastro guardado.
-    clube_entrada_conferencia: ["id", "conta_id"],
-    clube_entrada_decisao: ["conferencia_id"],
     // Da foto do produto (migração 0096, ideia 27), só o que o cardápio da unidade confere (qual é a foto ativa): nem o
     // arquivo, nem quem enviou, nem quando. O arquivo que a loja mostra vem só da visão loja_foto (a regra do site).
     produto_foto: ["id", "produto_id", "ativa"],
@@ -221,7 +226,10 @@ export const FUNCOES_DA_LOJA: string[] = [
   // as outras contas do Clube sem devolver nada delas, e grava só a entrada para conferir desta conta) e o presente de
   // aniversário de quem entra na semana do aniversário (H55; SECURITY DEFINER: só o presente desta conta, conferido pelo
   // banco).
-  "clube_entrada_conferir(integer, text, text, date, text, jsonb, boolean, text[], boolean)",
+  "clube_entrada_conferir(integer, text, text, date, text, jsonb, boolean, text[], boolean, text, text, text)",
+  // Se a própria conta tem uma entrada esperando a conferência (SECURITY DEFINER, estreita: só um sim ou não; a loja não lê a
+  // tabela das entradas; revisão do PR 396, item 7).
+  "clube_conta_em_conferencia(integer)",
   "clube_pontos_lotes(integer)",
   "clube_pontos_vencer(integer)",
   "clube_presente_aniversario(integer)",
@@ -272,12 +280,13 @@ export function permissoesDaLoja(): string {
     // A matrícula da equipe (decisão 0063): a loja não lê nem gasta números (quem dá é o gatilho do cadastro).
     "REVOKE ALL ON SEQUENCE usuario_matricula_seq FROM erp_loja;",
   ];
-  const todas = [...new Set([...t.ler, ...t.inserir, ...t.mudar, ...t.apagar])];
+  const todas = [...new Set([...t.ler, ...t.inserir, ...t.mudar, ...t.soMudar, ...t.apagar])];
   if (t.soInserir.length) partes.push(`GRANT INSERT ON ${lista(t.soInserir)} TO erp_loja;`);
   if (todas.length) partes.push(`GRANT SELECT ON ${lista(todas)} TO erp_loja;`);
   const inserir = [...new Set([...t.inserir, ...t.mudar])];
   if (inserir.length) partes.push(`GRANT INSERT ON ${lista(inserir)} TO erp_loja;`);
-  if (t.mudar.length) partes.push(`GRANT UPDATE ON ${lista(t.mudar)} TO erp_loja;`);
+  const mudar = [...new Set([...t.mudar, ...t.soMudar])];
+  if (mudar.length) partes.push(`GRANT UPDATE ON ${lista(mudar)} TO erp_loja;`);
   if (t.apagar.length) partes.push(`GRANT DELETE ON ${lista(t.apagar)} TO erp_loja;`);
   for (const [tabela, cols] of Object.entries(t.colunas)) partes.push(`GRANT SELECT (${lista(cols)}) ON "${tabela}" TO erp_loja;`);
   for (const f of FUNCOES_DA_LOJA) partes.push(`GRANT EXECUTE ON FUNCTION ${f} TO erp_loja;`);

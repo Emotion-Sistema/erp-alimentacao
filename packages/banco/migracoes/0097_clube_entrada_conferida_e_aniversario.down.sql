@@ -244,7 +244,8 @@ DROP FUNCTION clube_entradas_vencer(integer);
 DROP FUNCTION clube_entrada_recusar(bigint, integer, text);
 DROP FUNCTION clube_entrada_liberar(bigint, integer, text);
 DROP FUNCTION clube_entrada_esperando(bigint, integer, text);
-DROP FUNCTION clube_entrada_conferir(integer, text, text, date, text, jsonb, boolean, text[], boolean);
+DROP FUNCTION clube_entrada_conferir(integer, text, text, date, text, jsonb, boolean, text[], boolean, text, text, text);
+DROP FUNCTION clube_conta_em_conferencia(integer);
 DROP FUNCTION clube_entrada_travar(text, date, text, text);
 DROP FUNCTION clube_telefone_para_comparar(text);
 DROP FUNCTION clube_endereco_para_comparar(text, jsonb);
@@ -260,3 +261,13 @@ ALTER TABLE cliente_evento ADD CONSTRAINT cliente_evento_tipo_check CHECK (tipo 
   'endereco_mudou', 'funcionario_ligado', 'funcionario_desligado', 'funcionario_errou', 'convenio_pedido', 'convenio_desligado',
   'apagada', 'clube_entrou', 'clube_saiu', 'clube_endereco_mudou', 'clube_ofertas_mudaram', 'alergias_mudaram',
   'alergias_retiradas', 'clube_recusado'));
+
+-- As permissões de antes (o papeis.ts reaplica a cada implantação): a loja voltava a inserir o membro e o cadastro direto.
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN
+    GRANT INSERT ON clube_membro, clube_membro_dados TO erp_loja;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN
+    GRANT INSERT, UPDATE ON clube_membro TO erp_app;
+  END IF;
+END $$;

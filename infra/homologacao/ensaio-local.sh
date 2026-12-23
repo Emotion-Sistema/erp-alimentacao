@@ -185,13 +185,14 @@ funcoes() { sql "SELECT coalesce(string_agg(p.proname, ',' ORDER BY p.proname), 
 # já lê) e loja_conta_apagar_clube (SECURITY DEFINER: a exclusão a pedido apaga o cadastro do Clube da conta já apagada).
 # Migração 0094 (pontos do Clube): clube_pontos_lotes (só lê o extrato) e clube_pontos_vencer (SECURITY DEFINER: grava só o
 # vencimento devido da conta, conferido pelo banco).
-# Migração 0097 (H44 e H55 da 0072): clube_entrada_conferir (SECURITY DEFINER: compara com as outras contas do Clube sem
-# devolver nada delas e grava só a entrada para conferir desta conta) e clube_presente_aniversario (SECURITY DEFINER: só o
-# presente de aniversário desta conta, conferido pelo banco).
+# Migração 0097 (H44 e H55 da 0072): clube_entrada_conferir (SECURITY DEFINER: a única porta de entrada no Clube; compara
+# com as outras contas do Clube sem devolver nada delas e grava a entrada para conferir ou o membro desta conta),
+# clube_conta_em_conferencia (SECURITY DEFINER: só se a própria conta tem entrada esperando) e clube_presente_aniversario
+# (SECURITY DEFINER: só o presente de aniversário desta conta, conferido pelo banco).
 # Migração 0096 (fotos do cardápio): site_slug, porque a visão loja_foto lê a do site e o PostgreSQL confere as funções de uma
 # visão em quem consulta. Só troca letras de um texto (sem tabela, sem SECURITY DEFINER).
-[ "$(funcoes "has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,clube_entrada_conferir,clube_membro_ativo,clube_pontos_lotes,clube_pontos_vencer,clube_presente_aniversario,clube_versao_vigente,fim_do_aviso,hoje_na_loja,loja_autor_tecnico,loja_codigo_tentar,loja_codigo_usar,loja_conta_apagar_clube,loja_conta_apagar_vinculos,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere,loja_funcionario_da_conta,site_slug,situacao_de_venda,turno_em" ] || falha "papel da loja executa outra função"
-[ "$(funcoes "p.prosecdef AND has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,clube_entrada_conferir,clube_pontos_vencer,clube_presente_aniversario,loja_autor_tecnico,loja_codigo_tentar,loja_codigo_usar,loja_conta_apagar_clube,loja_conta_apagar_vinculos,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere,loja_funcionario_da_conta" ] || falha "papel da loja executa outra função do sistema (SECURITY DEFINER)"
+[ "$(funcoes "has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,clube_conta_em_conferencia,clube_entrada_conferir,clube_membro_ativo,clube_pontos_lotes,clube_pontos_vencer,clube_presente_aniversario,clube_versao_vigente,fim_do_aviso,hoje_na_loja,loja_autor_tecnico,loja_codigo_tentar,loja_codigo_usar,loja_conta_apagar_clube,loja_conta_apagar_vinculos,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere,loja_funcionario_da_conta,site_slug,situacao_de_venda,turno_em" ] || falha "papel da loja executa outra função"
+[ "$(funcoes "p.prosecdef AND has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,clube_conta_em_conferencia,clube_entrada_conferir,clube_pontos_vencer,clube_presente_aniversario,loja_autor_tecnico,loja_codigo_tentar,loja_codigo_usar,loja_conta_apagar_clube,loja_conta_apagar_vinculos,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere,loja_funcionario_da_conta" ] || falha "papel da loja executa outra função do sistema (SECURITY DEFINER)"
 [ "$(sql "SELECT count(*) FROM pg_roles WHERE rolname IN ('erp_site', 'erp_site_orcamento', 'erp_loja') AND 'log_error_verbosity=terse' = ANY (rolconfig)")" = 3 ] || falha "papéis do site e da loja sem registro de erro curto"
 # 2ª rodada da 0083: toda função que a loja alcança (as que ela executa, os gatilhos das tabelas que ela grava e os
 # gatilhos adiados) com o caminho de busca fixo, as temporárias por último.
@@ -300,7 +301,13 @@ como_app "INSERT INTO clube_entrada_decisao (conferencia_id, decisao) SELECT 1, 
 como_app "SELECT clube_entrada_conferir(0, repeat('0', 64), 'v1.a.b.c', current_date, '00000000', '{}'::jsonb, false, null, null) WHERE false" 2>/dev/null && falha "a gestão executa a entrada no Clube da loja"
 como_worker "SELECT count(*) FROM clube_entrada_conferencia" 2>/dev/null && falha "o worker leu as entradas para conferir"
 como_worker "SELECT clube_entrada_liberar(0, 0, null) WHERE false" 2>/dev/null && falha "o worker executa liberar a entrada no Clube"
-como_loja "SELECT id, conta_id FROM clube_entrada_conferencia LIMIT 1" >/dev/null || falha "a loja não sabe se a conta tem entrada esperando"
+como_loja "SELECT clube_conta_em_conferencia(0)" >/dev/null || falha "a loja não sabe se a conta tem entrada esperando"
+como_loja "SELECT id, conta_id FROM clube_entrada_conferencia LIMIT 1" 2>/dev/null && falha "a loja leu a tabela das entradas para conferir"
+# A entrada no Clube só pela função (revisão do PR 396, item 2): ninguém insere o membro nem o cadastro do Clube direto.
+como_loja "INSERT INTO clube_membro (conta_id) SELECT 0 WHERE false" 2>/dev/null && falha "a loja inseriu direto um membro do Clube"
+como_loja "INSERT INTO clube_membro_dados (conta_id, cpf_resumo, cpf_cifrado, nascimento, cep, endereco) SELECT 0, '', '', current_date, '', '{}' WHERE false" 2>/dev/null && falha "a loja inseriu direto o cadastro do Clube"
+como_loja "UPDATE clube_membro_dados SET ofertas = ofertas WHERE false" >/dev/null || falha "a loja não corrige o cadastro do Clube"
+como_app "INSERT INTO clube_membro (conta_id) SELECT 0 WHERE false" 2>/dev/null && falha "a gestão inseriu direto um membro do Clube"
 como_loja "SELECT count(*) FROM clube_entrada_conferencia_conta" 2>/dev/null && falha "a loja leu com quem a entrada bateu"
 ok "autor técnico da loja sem senha, cargo nem CPF; login só de números recusado; worker sem o CPF da equipe; extrato de pontos só lido pelo aplicativo e pelo worker; prêmios, itens de prêmio, valor de referência e entradas para conferir do Clube com o mínimo de cada papel"
 

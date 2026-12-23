@@ -16,6 +16,10 @@ Atualizado em: 23/12/2026
     para a parte 6. **H57:** conferido que nenhum texto do cliente fala em dinheiro.
   - **Aceite do Clube versão 2026-12-23** (uma frase sobre a conferência). Jurídico: `docs/juridico/clube-premios/`, P1 a P9.
   - Hipóteses novas **H60 a H72** esperam o "ok" (`para-voce-fazer.md`).
+  - **PR 396**; o revisor devolveu APROVADO COM AJUSTES, corrigidos na mesma branch (seção "Revisão do PR 396" da 0072):
+    a entrada no Clube só pela função do banco (a loja não insere mais o membro), as tarefas do worker independentes, a
+    liberação recusada com o Clube desligado, a função estreita da espera, o motivo até 120 letras sem dado pessoal. O item 3
+    (trocar o endereço ou o telefone depois de entrar) é decisão do responsável.
 - **23/12, parte c (vale sobre os itens abaixo).**
   - **PR 385 (S12 Clube parte 4): JUNTADO na main (d427db4)**; o revisor aprovou na 3ª rodada. Migração **0095**; a
     próxima livre é a **0096** (0093 continua sem uso). O que entrou: prêmios em versões (só sócios e programador;

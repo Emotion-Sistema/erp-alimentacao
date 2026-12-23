@@ -70,6 +70,9 @@ async function lerEntradas(db: Banco, id: number | null): Promise<EntradaParaCon
   });
 }
 
+/** O motivo da decisão: curto (texto livre; a ajuda pede para não escrever dado pessoal). O banco tem o mesmo teto. */
+export const MOTIVO_MAXIMO = 120;
+
 const esquemaDecidir = z
   .object(
     {
@@ -77,7 +80,7 @@ const esquemaDecidir = z
       motivo: z
         .string({ error: "Motivo inválido." })
         .trim()
-        .max(200, "Motivo: no máximo 200 letras.")
+        .max(MOTIVO_MAXIMO, `Motivo: no máximo ${MOTIVO_MAXIMO} letras.`)
         .refine((v) => !/\p{Cc}/u.test(v), "Motivo: sem quebra de linha nem caracteres especiais.")
         .optional()
         .transform((v) => (v ? v : null))
@@ -87,6 +90,7 @@ const esquemaDecidir = z
   )
   .strict();
 
+export const CLUBE_DESLIGADO_NA_LIBERACAO = "O Clube está desligado: ninguém entra agora. Ligue o Clube (sócios) antes de liberar, ou recuse a entrada.";
 export const CPF_AINDA_EM_OUTRA_CONTA =
   "O CPF desta entrada ainda está no Clube em outra conta (um CPF por conta). Só dá para liberar depois que a outra conta sair do Clube.";
 export const ENTRADA_JA_CONFERIDA = "Esta entrada já foi conferida. Recarregue a lista.";
@@ -112,6 +116,7 @@ async function decidir(db: Banco, ator: Ator | null, dados: unknown, operacao: "
   } catch (e) {
     const x = e as { code?: string; hint?: string; message?: string };
     if (x.code === "P0002") throw new ErroDeRegra("nao_encontrado", "Entrada não encontrada.");
+    if (x.code === "23514" && x.hint === "clube_desligado") throw new ErroDeRegra("conflito", CLUBE_DESLIGADO_NA_LIBERACAO);
     if (x.code === "23505" && x.hint === "cpf_em_outra_conta") throw new ErroDeRegra("conflito", CPF_AINDA_EM_OUTRA_CONTA);
     if (x.code === "23505" && /já foi conferida/.test(x.message ?? "")) throw new ErroDeRegra("conflito", ENTRADA_JA_CONFERIDA);
     if (x.code === "23505" && /já está no Clube/.test(x.message ?? "")) throw new ErroDeRegra("conflito", "A conta desta entrada já está no Clube.");

@@ -80,7 +80,7 @@ CREATE TABLE clube_entrada_decisao (
   -- apagou a conta antes.
   decisao        text NOT NULL CHECK (decisao IN ('liberada', 'recusada', 'vencida', 'conta_apagada')),
   por            integer REFERENCES usuario (id),
-  motivo         text CHECK (motivo IS NULL OR (length(motivo) BETWEEN 2 AND 200 AND motivo = btrim(motivo) AND motivo !~ '[[:cntrl:]]')),
+  motivo         text CHECK (motivo IS NULL OR (length(motivo) BETWEEN 2 AND 120 AND motivo = btrim(motivo) AND motivo !~ '[[:cntrl:]]')),
   em             timestamptz NOT NULL DEFAULT clock_timestamp(),
   CONSTRAINT clube_entrada_decisao_autor CHECK ((decisao IN ('liberada', 'recusada')) = (por IS NOT NULL) AND (motivo IS NULL OR por IS NOT NULL))
 );
@@ -112,13 +112,16 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION clube_entrada_travar(text, date, text, text) FROM PUBLIC;
 
--- 1d. A entrada no Clube pela loja, dentro da transação do domínio (que já travou a conta): com uma entrada esperando a
---     conferência, devolve 'em_conferencia' sem conferir nada; senão trava os critérios (até o fim da transação) e compara
---     com as outras contas que estão no Clube agora. Nada bate: 'livre' (o domínio grava o membro na mesma transação, com
---     as travas seguras). Bate: grava a entrada para conferir (as contas e os critérios, e o cadastro à parte) e devolve
---     'conferir'. A comparação percorre as mesmas linhas qualquer que seja o motivo.
+-- 1d. A entrada no Clube pela loja, a ÚNICA porta de entrada (revisão do PR 396, item 2: a loja não insere mais direto em
+--     clube_membro nem em clube_membro_dados; o banco é quem confere). Com uma entrada esperando a conferência, devolve
+--     'em_conferencia' sem conferir nem gravar nada. Senão grava os aceites (com a versão), trava os critérios (até o fim da
+--     transação) e compara com as outras contas que estão no Clube agora. Bate: grava a entrada para conferir (as contas e
+--     os critérios, e o cadastro à parte) e devolve 'conferir'. Nada bate: grava o membro, o cadastro, as alergias (com o
+--     aceite próprio), o evento e o presente de aniversário (H55), e devolve 'livre'. A comparação percorre as mesmas linhas
+--     qualquer que seja o motivo.
 CREATE FUNCTION clube_entrada_conferir(p_conta integer, p_cpf_resumo text, p_cpf_cifrado text, p_nascimento date, p_cep text, p_endereco jsonb,
-                                       p_ofertas boolean, p_alergenicos text[], p_outra boolean) RETURNS text
+                                       p_ofertas boolean, p_alergenicos text[], p_outra boolean,
+                                       p_aceite_clube text, p_aceite_ofertas text, p_aceite_alergias text) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   v_tel text;
@@ -135,6 +138,18 @@ BEGIN
   IF EXISTS (SELECT 1 FROM clube_entrada_conferencia e WHERE e.conta_id = p_conta
              AND NOT EXISTS (SELECT 1 FROM clube_entrada_decisao x WHERE x.conferencia_id = e.id)) THEN
     RETURN 'em_conferencia';
+  END IF;
+  -- Os aceites valem desde já, também para a entrada que fica para conferir (liberada, ela entra com eles). O do Clube é
+  -- obrigatório; o das alergias, obrigatório com alergias; o das ofertas, só se marcou.
+  IF p_aceite_clube IS NULL OR (p_alergenicos IS NOT NULL AND p_aceite_alergias IS NULL) OR p_ofertas <> (p_aceite_ofertas IS NOT NULL) THEN
+    RAISE EXCEPTION 'Entrada no Clube sem o aceite: nada é gravado.' USING ERRCODE = 'check_violation';
+  END IF;
+  INSERT INTO cliente_aceite (conta_id, tipo, versao) VALUES (p_conta, 'clube', p_aceite_clube);
+  IF p_aceite_ofertas IS NOT NULL THEN
+    INSERT INTO cliente_aceite (conta_id, tipo, versao) VALUES (p_conta, 'ofertas', p_aceite_ofertas);
+  END IF;
+  IF p_alergenicos IS NOT NULL THEN
+    INSERT INTO cliente_aceite (conta_id, tipo, versao) VALUES (p_conta, 'alergias', p_aceite_alergias);
   END IF;
   SELECT clube_telefone_para_comparar(d.telefone) INTO v_tel FROM cliente_dados d WHERE d.conta_id = p_conta;
   v_end := clube_endereco_para_comparar(p_cep, p_endereco);
@@ -163,13 +178,32 @@ BEGIN
     RETURNING 1
   )
   SELECT e.id INTO v_id FROM e WHERE (SELECT count(*) FROM f) > 0 AND (SELECT count(*) FROM g) = 1;
-  IF v_id IS NULL THEN
-    RETURN 'livre';
+  IF v_id IS NOT NULL THEN
+    INSERT INTO cliente_evento (conta_id, tipo) VALUES (p_conta, 'clube_conferencia');
+    RETURN 'conferir';
   END IF;
-  INSERT INTO cliente_evento (conta_id, tipo) VALUES (p_conta, 'clube_conferencia');
-  RETURN 'conferir';
+  -- Nada bateu: entra (com as travas ainda seguras, ninguém com os mesmos dados entra junto). O CPF único do cadastro não
+  -- dispara aqui: toda gravação nele passa por esta função ou pela liberação, as duas com a trava do CPF e a comparação.
+  INSERT INTO clube_membro (conta_id) VALUES (p_conta);
+  INSERT INTO clube_membro_dados (conta_id, cpf_resumo, cpf_cifrado, nascimento, cep, endereco, ofertas)
+  VALUES (p_conta, p_cpf_resumo, p_cpf_cifrado, p_nascimento, p_cep, p_endereco, p_ofertas);
+  IF p_alergenicos IS NOT NULL THEN
+    INSERT INTO clube_membro_alergia (conta_id, alergenicos, outra) VALUES (p_conta, p_alergenicos, coalesce(p_outra, false));
+  END IF;
+  INSERT INTO cliente_evento (conta_id, tipo) VALUES (p_conta, 'clube_entrou');
+  PERFORM clube_presente_aniversario(p_conta);
+  RETURN 'livre';
 END $$;
-REVOKE ALL ON FUNCTION clube_entrada_conferir(integer, text, text, date, text, jsonb, boolean, text[], boolean) FROM PUBLIC;
+REVOKE ALL ON FUNCTION clube_entrada_conferir(integer, text, text, date, text, jsonb, boolean, text[], boolean, text, text, text) FROM PUBLIC;
+
+-- Se a conta tem uma entrada esperando a conferência (a loja mostra "fale com o gerente"). Estreita (revisão do PR 396,
+-- item 7): a loja não lê a tabela das entradas, só esta resposta da própria conta.
+CREATE FUNCTION clube_conta_em_conferencia(p_conta integer) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT EXISTS (SELECT 1 FROM clube_entrada_conferencia e WHERE e.conta_id = p_conta
+                 AND NOT EXISTS (SELECT 1 FROM clube_entrada_decisao x WHERE x.conferencia_id = e.id))
+$$;
+REVOKE ALL ON FUNCTION clube_conta_em_conferencia(integer) FROM PUBLIC;
 
 -- 1e. Quem decide (a gestão confere a permissão `clube.conferir_entradas`; o banco confere que o autor é uma pessoa ativa
 --     e que a entrada ainda está esperando).
@@ -180,7 +214,7 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM usuario u WHERE u.id = p_por AND u.ativo) THEN
     RAISE EXCEPTION 'Conferência da entrada no Clube sem uma pessoa ativa da equipe: nada é gravado.' USING ERRCODE = 'check_violation';
   END IF;
-  IF p_motivo IS NOT NULL AND (length(p_motivo) NOT BETWEEN 2 AND 200 OR p_motivo <> btrim(p_motivo) OR p_motivo ~ '[[:cntrl:]]') THEN
+  IF p_motivo IS NOT NULL AND (length(p_motivo) NOT BETWEEN 2 AND 120 OR p_motivo <> btrim(p_motivo) OR p_motivo ~ '[[:cntrl:]]') THEN
     RAISE EXCEPTION 'Motivo da conferência inválido.' USING ERRCODE = 'check_violation';
   END IF;
   SELECT e.conta_id INTO v_conta FROM clube_entrada_conferencia e WHERE e.id = p_id FOR UPDATE;
@@ -203,6 +237,10 @@ DECLARE
   v_conta integer := clube_entrada_esperando(p_id, p_por, p_motivo);
   d record;
 BEGIN
+  -- Com o Clube desligado ninguém entra (H6), nem pela liberação (revisão do PR 396, item 5).
+  IF NOT coalesce((SELECT v.ligado FROM clube_regras_versao v WHERE v.id = clube_versao_vigente()), false) THEN
+    RAISE EXCEPTION 'O Clube está desligado: ninguém entra agora.' USING ERRCODE = 'check_violation', HINT = 'clube_desligado';
+  END IF;
   PERFORM pg_advisory_xact_lock(hashtext('clube_membro:' || v_conta));
   IF NOT EXISTS (SELECT 1 FROM cliente_dados c WHERE c.conta_id = v_conta) OR EXISTS (SELECT 1 FROM cliente_conta_fim f WHERE f.conta_id = v_conta) THEN
     RAISE EXCEPTION 'A conta desta entrada foi apagada.' USING ERRCODE = 'check_violation';
@@ -597,5 +635,15 @@ DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN
     REVOKE ALL ON clube_entrada_conferencia, clube_entrada_conferencia_conta, clube_entrada_decisao, clube_entrada_conferencia_dados FROM erp_worker;
     GRANT EXECUTE ON FUNCTION clube_entradas_vencer(integer) TO erp_worker;
+  END IF;
+  -- A entrada no Clube só pela função (revisão do PR 396, item 2): ninguém insere o membro nem o cadastro direto.
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN
+    REVOKE INSERT ON clube_membro, clube_membro_dados FROM erp_loja;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN
+    REVOKE INSERT, UPDATE ON clube_membro FROM erp_app;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN
+    REVOKE INSERT, UPDATE ON clube_membro FROM erp_worker;
   END IF;
 END $$;

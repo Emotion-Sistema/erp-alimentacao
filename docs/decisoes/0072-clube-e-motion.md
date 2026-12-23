@@ -603,6 +603,27 @@ Regras do responsável que esta parte segue: prêmios, o preço em pontos de cad
 - Testes antigos ajustados: os cadastros de teste do Clube passam a ter telefone e complemento únicos
   (`telefoneDeTeste`, `complementoDeTeste` em `testes/apoio.ts`), senão cairiam na conferência por acaso.
 
+### Revisão do PR 396 (APROVADO COM AJUSTES, 23/12/2026), corrigida na mesma branch
+1. **(MÉDIO) O prazo de 30 dias não depende mais das outras tarefas do worker:** `rodarCadaTarefa` (`clube-worker.ts`) roda
+   vencer os pontos, dar os presentes e vencer as entradas, cada uma com o seu tratamento de erro e o seu registro. Teste: com
+   as duas primeiras falhando, a entrada de 31 dias vence assim mesmo.
+2. **(MÉDIO) A H44 vale pelo banco:** `clube_entrada_conferir` virou a única porta de entrada. Ela grava os aceites e, sem
+   coincidência, o membro, o cadastro, as alergias, o evento e o presente de aniversário. A loja perdeu o INSERT em
+   `clube_membro` e em `clube_membro_dados` (lista nova `soMudar`: lê e corrige o cadastro, não insere), e a gestão e o
+   worker perderam o INSERT e o UPDATE em `clube_membro`. Teste: o `erp_loja` tentando inserir direto é recusado; a função
+   sem o aceite também.
+3. (Contornar os 2 de 3 trocando o endereço ou o telefone depois de entrar: decisão do responsável, fica para depois.)
+4. **(BAIXO) Motivo:** até 120 letras (tela, servidor e banco), com a ajuda "Não escreva dados pessoais (CPF, telefone,
+   endereço)".
+5. **(BAIXO) Liberar com o Clube desligado é recusado** ("O Clube está desligado: ninguém entra agora. Ligue o Clube (sócios)
+   antes de liberar, ou recuse a entrada."); recusar continua. Teste.
+6. **(BAIXO) O CPF único na entrada:** o tratamento do erro do índice saiu do domínio. Ele não acontece: só a função da entrada
+   e a liberação gravam o cadastro, as duas com a trava do CPF e a comparação antes. Se acontecer, é erro do sistema.
+7. **(BAIXO) A loja não lê mais a tabela das entradas:** a função estreita `clube_conta_em_conferencia(conta)` (SECURITY
+   DEFINER, sim ou não) no lugar do SELECT; o ensaio confere.
+8. **(BAIXO) O histórico das coincidências é permanente:** entrou na pergunta P9 do jurídico.
+9. **(Opcional) A corrida também pelo CPF:** voltas com o mesmo CPF, e o banco conferido (uma conta só com o CPF no Clube).
+
 ### Revisão do PR 385 (APROVADO COM AJUSTES, 23/12/2026), corrigida na mesma branch
 1. **Lotes (MÉDIO):** `clube_pontos_lotes` espalhava o total usado pelos lotes a cada leitura, então um lote criado DEPOIS
    que vence antes "pagava" trocas antigas (180 pontos de 12 meses, troca de 100, presente de 50 por 1 dia: o presente
