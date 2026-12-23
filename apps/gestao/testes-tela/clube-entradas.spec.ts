@@ -38,7 +38,17 @@ function entradaParaConferir(contaId: number, criterios: string, cpf: string): n
   return id;
 }
 
+const TODO_DIA = JSON.stringify([1, 2, 3, 4, 5, 6, 7].map((dia) => ({ dia, modo: "todo_horario", inicio: null, fim: null })));
+/** Uma versão das regras do Clube, ligada ou não (liberar uma entrada pede o Clube ligado). */
+const regrasDoClube = (ligado: boolean, pb = 500) =>
+  sql(`INSERT INTO clube_regras_versao (ligado, desconto_pb, todas_as_categorias, categorias, pontos_por_real, horarios)
+       VALUES (${ligado}, ${pb}, true, '{}', 0, '${TODO_DIA}'::jsonb)`);
+
+// No fim, as regras de antes (o padrão: desligado, 10%), para as telas seguintes (clube.spec.ts) começarem do mesmo jeito.
+test.afterAll(() => regrasDoClube(false, 1000));
+
 test.beforeAll(() => {
+  regrasDoClube(true);
   ana = conta(`Ana Tela ${S}`, `ana.tela.${S}@exemplo.com`, TELEFONE);
   sql(`INSERT INTO clube_membro (conta_id) VALUES (${ana})`);
   sql(`INSERT INTO clube_membro_dados (conta_id, cpf_resumo, cpf_cifrado, nascimento, cep, endereco)
@@ -73,6 +83,14 @@ test("o gerente vê o que bateu (sem o dado) e libera a entrada da Bea com motiv
   await expect(gaveta).toBeVisible();
   await expect(gaveta.getByTestId("batidas")).toHaveText(`Data de nascimento e telefone igual ao de Ana Tela ${S} (an***@exemplo.com), que está no Clube.`);
   await expect(gaveta.getByTestId("cpf-em-outra-conta")).toHaveCount(0);
+  // Com o Clube desligado, liberar é recusado com a mensagem clara (revisão do PR 396, item 5); nada muda.
+  regrasDoClube(false);
+  await gaveta.getByTestId("liberar-entrada").click();
+  await gaveta.getByTestId("confirmar-decisao").click();
+  await expect(gaveta.getByRole("alert")).toHaveText("O Clube está desligado: ninguém entra agora. Ligue o Clube (sócios) antes de liberar, ou recuse a entrada.");
+  expect(consultar(`SELECT clube_membro_ativo(${bea}) IS NULL`)).toBe("t");
+  regrasDoClube(true);
+  await gaveta.getByRole("button", { name: "Voltar" }).click();
   await gaveta.getByTestId("liberar-entrada").click();
   await expect(gaveta).toContainText("A pessoa entra no Clube agora, com o cadastro que mandou, e recebe as boas-vindas normalmente.");
   await gaveta.getByTestId("motivo-da-decisao").fill("Irmãs na mesma casa, conferido na loja");
