@@ -1,27 +1,31 @@
 /**
- * Pessoas de teste da HOMOLOGAÇÃO (responsável, 23/12/2026: "Crie todos os cargos necessários seguindo esse modelo e
- * dando senha: 0123456789 para todos"). Uma pessoa por cargo, no modelo que ele já usava em Pessoas > Funcionários:
- * nome "Teste " + o nome do cargo na tela, em minúsculas ("Teste cozinheira"), e usuário "teste." + o cargo em letras
- * simples ("teste.cozinheira"). Só pelo terminal do servidor (`erp pessoas-de-teste`), como o primeiro acesso e o zerar
- * segundo fator: não há rota nem tela.
+ * Pessoas de teste da HOMOLOGAÇÃO (responsável, 23/12/2026: "Crie todos os cargos necessários seguindo esse modelo", com
+ * uma senha só para todos). Uma pessoa por cargo, no modelo que ele já usava em Pessoas > Funcionários: nome "Teste " + o
+ * nome do cargo na tela, em minúsculas ("Teste cozinheira"), e usuário "teste." + o cargo em letras simples
+ * ("teste.cozinheira"). Só pelo terminal do servidor (`erp pessoas-de-teste`), como o primeiro acesso e o zerar segundo
+ * fator: não há rota nem tela. A senha é digitada no terminal por quem roda (nunca fica no código, que é público).
  *
- * O que faz (pode rodar quantas vezes quiser; a segunda vez não muda nada):
- *   - quem não existe nasce com o cargo, a senha de teste (sem troca no primeiro acesso), um CPF FICTÍCIO e a matrícula
+ * O que faz (pode rodar quantas vezes quiser; a segunda vez, com a mesma senha, não muda nada):
+ *   - quem não existe nasce com o cargo, a senha digitada (sem troca no primeiro acesso), um CPF FICTÍCIO e a matrícula
  *     que o banco dá;
- *   - quem já existe (o mesmo usuário) não é duplicado: ganha o cargo, se não tem, e a senha de teste, se a dele é outra
+ *   - quem já existe (o mesmo usuário) não é duplicado: ganha o cargo, se não tem, e a senha digitada, se a dele é outra
  *     (as sessões abertas dele caem); nome, matrícula, CPF que já tinha e os outros cargos ficam como estão;
+ *   - o cargo dado aqui (ao criar ou ao acrescentar) grava a própria pessoa como quem deu (`criado_por`): assim conta como
+ *     cargo dado pelo sistema e o Programador de teste começa na quarentena de 24 h (H5 e H7 da decisão 0011), como o
+ *     criado pela tela. Com `criado_por` vazio ele nasceria fora da quarentena (revisão do PR 389);
  *   - cozinheira e auxiliar de cozinha ganham o código do tablet (4 números, a regra do código), diferente do código de
  *     todas as outras pessoas ativas;
  *   - o segundo fator NÃO muda: quem tem cargo que exige o aplicativo autenticador (sócio gerente, administrador,
  *     programador) configura no primeiro acesso, como qualquer pessoa;
  *   - nada é apagado; cada mudança fica na auditoria (sem autor, `via: "terminal_do_servidor"`, com o comando), e o que
  *     mexe no Programador (ou na senha e no código de quem é protegido pela quarentena) avisa os sócios investidores (H5
- *     da decisão 0011).
+ *     da decisão 0011), um aviso por mudança.
  * Fora: o sócio investidor (é o próprio responsável). Só mexe em usuários que começam com "teste.". Pula (e diz por quê)
- * quem está desligado ou tem o cargo de sócio investidor.
+ * quem está desligado, quem tem o cargo de sócio investidor e o Programador que já passou da quarentena sem ter
+ * configurado o autenticador (a senha conhecida daria a conta, que já pode tudo, a quem entrasse primeiro).
  *
- * A trava: só com ERP_AMBIENTE=homologacao ou ERP_AMBIENTE=treino (com o banco de treino marcado, a trava do treino).
- * Qualquer outra coisa (produção, vazio, desenvolvimento) recusa: sem a confirmação de que não é a produção, nada.
+ * A trava: só com ERP_AMBIENTE=homologacao. Qualquer outra coisa (produção, vazio, desenvolvimento, treino) recusa: sem a
+ * confirmação de que não é a produção, nada. O treino já nasce com as pessoas dele (semente do treino).
  */
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
@@ -30,14 +34,11 @@ import { codigoValido } from "./estacao";
 import { donoDoCpf, gravarCpf, resumoDoCpf } from "./funcionario-cpf";
 import { cpfFicticio, formatarMatricula } from "./matricula-comum";
 import { CARGOS, exigeSegundoFator, NOME_DO_CARGO, type Cargo } from "./permissoes";
-import { conferirSenha, hashSenha, SENHA_MINIMO } from "./senha";
+import { conferirSenha, hashSenha } from "./senha";
 import { cargosVigentes } from "./sessao";
-import { avisaAoMexerNoAcesso, avisarSociosPeloTerminal, TRAVA_DAS_MUDANCAS_DE_CARGO } from "./socio-investidor";
-import { exigirBancoDoTreino } from "./treino";
+import { avisaAoMexerNoAcesso, avisarSociosPeloTerminal, cargoForaDaQuarentena, horasDaQuarentenaDoSocio, TRAVA_DAS_MUDANCAS_DE_CARGO } from "./socio-investidor";
 import { dadosNovoUsuario } from "./usuarios";
 
-/** A senha de todas as pessoas de teste (escolhida pelo responsável; só para a homologação e o treino). */
-export const SENHA_DAS_PESSOAS_DE_TESTE = "0123456789";
 /** Só usuários que começam com isto são tocados. */
 export const PREFIXO_DAS_PESSOAS_DE_TESTE = "teste.";
 export const COMANDO_DAS_PESSOAS_DE_TESTE = "erp pessoas-de-teste";
@@ -83,13 +84,19 @@ export const PESSOAS_DE_TESTE: readonly PessoaDeTeste[] = CARGOS.flatMap((cargo)
   return usuario === null ? [] : [{ cargo, login: `${PREFIXO_DAS_PESSOAS_DE_TESTE}${usuario}`, nome: `Teste ${NOME_DO_CARGO[cargo].toLocaleLowerCase("pt-BR")}` }];
 });
 
-export type AmbienteDasPessoasDeTeste = Partial<Record<"ERP_AMBIENTE" | "NODE_ENV", string>>;
+export type AmbienteDasPessoasDeTeste = Partial<Record<"ERP_AMBIENTE" | "NODE_ENV" | "ERP_QUARENTENA_SOCIO_HORAS", string>>;
 
-/** Motivo para RECUSAR neste ambiente; nulo quando pode (homologação ou treino declarados). */
+/** Motivo para RECUSAR neste ambiente; nulo quando pode (homologação declarada). */
 export function motivoParaRecusarPessoasDeTeste(env: AmbienteDasPessoasDeTeste): string | null {
   if (env.ERP_AMBIENTE === "producao") return "este servidor é a PRODUÇÃO (ERP_AMBIENTE=producao); pessoas de teste nunca vão para a produção";
-  if (env.ERP_AMBIENTE === "homologacao" || env.ERP_AMBIENTE === "treino") return null;
-  return `só roda na homologação (ERP_AMBIENTE=homologacao) ou no treino (ERP_AMBIENTE=treino), e aqui ERP_AMBIENTE é "${env.ERP_AMBIENTE ?? ""}": sem a confirmação de que não é a produção, nada foi feito`;
+  if (env.ERP_AMBIENTE === "homologacao") return null;
+  return `só roda na homologação (ERP_AMBIENTE=homologacao), e aqui ERP_AMBIENTE é "${env.ERP_AMBIENTE ?? ""}": sem a confirmação de que é a homologação, nada foi feito`;
+}
+
+/** A senha que quem roda digitou serve para todos? As regras do cadastro (pelo menos SENHA_MINIMO caracteres). */
+export function motivoParaRecusarSenhaDeTeste(senha: string): string | null {
+  const ok = dadosNovoUsuario.shape.senha.safeParse(senha);
+  return ok.success ? null : ok.error.issues.map((i) => i.message).join(" ");
 }
 
 export type SituacaoDaPessoaDeTeste = "criado" | "senha_trocada" | "acertado" | "sem_mudanca" | "pulado";
@@ -110,19 +117,18 @@ export type PessoaDeTestePronta = {
   pedeAutenticador: boolean;
 };
 
-export type ResultadoDasPessoasDeTeste = { ambiente: string; unidade: string; pessoas: PessoaDeTestePronta[]; semPessoa: typeof CARGOS_SEM_PESSOA_DE_TESTE };
+export type ResultadoDasPessoasDeTeste = { unidade: string; pessoas: PessoaDeTestePronta[]; semPessoa: typeof CARGOS_SEM_PESSOA_DE_TESTE };
 
 /** Confere a lista uma vez (prefixo, regras do cadastro): um erro aqui é de programação, nunca toca no banco. */
-function conferirLista(): void {
+function conferirLista(senha: string): void {
   const vistos = new Set<string>();
   for (const p of PESSOAS_DE_TESTE) {
     if (!p.login.startsWith(PREFIXO_DAS_PESSOAS_DE_TESTE)) throw new Error(`pessoa de teste sem o prefixo: ${p.login}`);
     if (vistos.has(p.login)) throw new Error(`pessoa de teste repetida: ${p.login}`);
     vistos.add(p.login);
-    const ok = dadosNovoUsuario.safeParse({ nome: p.nome, login: p.login, senha: SENHA_DAS_PESSOAS_DE_TESTE, cargo: p.cargo, cpf: cpfFicticio(1) });
+    const ok = dadosNovoUsuario.safeParse({ nome: p.nome, login: p.login, senha, cargo: p.cargo, cpf: cpfFicticio(1) });
     if (!ok.success || ok.data.login !== p.login) throw new Error(`pessoa de teste fora das regras do cadastro: ${p.login}`);
   }
-  if (SENHA_DAS_PESSOAS_DE_TESTE.length < SENHA_MINIMO) throw new Error("senha de teste menor que o mínimo");
   for (const c of CODIGOS_DE_TESTE) if (!codigoValido.safeParse(c).success || new Set(c).size !== 4) throw new Error(`código de teste fora da regra: ${c}`);
 }
 
@@ -146,6 +152,7 @@ type Linha = {
   senha_bloqueada: boolean;
   codigo_hash: string | null;
   codigo_bloqueado: boolean;
+  autenticador: boolean;
 };
 
 const ler = async (trx: Banco, login: string): Promise<Linha | undefined> =>
@@ -153,21 +160,25 @@ const ler = async (trx: Banco, login: string): Promise<Linha | undefined> =>
     await sql<Linha>`
       SELECT id, nome, login, matricula, ativo, senha_hash, senha_provisoria,
         coalesce(senha_bloqueada_ate > now(), false) AS senha_bloqueada,
-        codigo_hash, codigo_bloqueado_em IS NOT NULL AS codigo_bloqueado
+        codigo_hash, codigo_bloqueado_em IS NOT NULL AS codigo_bloqueado, totp_segredo IS NOT NULL AS autenticador
       FROM usuario WHERE lower(login) = ${login} FOR UPDATE`.execute(trx)
   ).rows[0];
 
+/** O que mudou numa pessoa (na ordem): cada uma vira, se for o caso, um aviso aos sócios investidores. */
+type Operacao = "criar" | "dar_cargo" | "senha_de_teste" | "definir_codigo";
+
 /**
- * Cria ou acerta as pessoas de teste (veja o começo do arquivo). Tudo numa transação, na trava das mudanças de cargo (H4
- * da decisão 0011): ou fica tudo, ou nada.
+ * Cria ou acerta as pessoas de teste (veja o começo do arquivo), todas com `senha`. Tudo numa transação, na trava das
+ * mudanças de cargo (H4 da decisão 0011): ou fica tudo, ou nada.
  */
-export async function prepararPessoasDeTeste(db: Banco, env: AmbienteDasPessoasDeTeste = process.env as AmbienteDasPessoasDeTeste): Promise<ResultadoDasPessoasDeTeste> {
+export async function prepararPessoasDeTeste(db: Banco, senha: string, env: AmbienteDasPessoasDeTeste = process.env as AmbienteDasPessoasDeTeste): Promise<ResultadoDasPessoasDeTeste> {
   // O ambiente primeiro: com ERP_AMBIENTE=producao (ou sem declarar) nem consulta o banco.
   const motivo = motivoParaRecusarPessoasDeTeste(env);
   if (motivo) throw new ErroDeRegra("sem_permissao", `Recusado: ${motivo}.`);
-  // No treino, a trava do treino também: banco de treino, com a marca.
-  if (env.ERP_AMBIENTE === "treino") await exigirBancoDoTreino(db, "ligar", env);
-  conferirLista();
+  const daSenha = motivoParaRecusarSenhaDeTeste(senha);
+  if (daSenha) throw new ErroDeRegra("dados_invalidos", daSenha);
+  conferirLista(senha);
+  const horas = horasDaQuarentenaDoSocio(env);
   const via = { via: "terminal_do_servidor", comando: COMANDO_DAS_PESSOAS_DE_TESTE } as const;
 
   return db.transaction().execute(async (trx) => {
@@ -175,19 +186,22 @@ export async function prepararPessoasDeTeste(db: Banco, env: AmbienteDasPessoasD
     // A primeira loja (a do primeiro acesso). Quem já tem o cargo em outra loja fica como está.
     const unidade = (await sql<{ id: number; nome: string }>`SELECT id, nome FROM unidade ORDER BY id LIMIT 1`.execute(trx)).rows[0];
     if (!unidade) throw new ErroDeRegra("conflito", "Ainda não há loja cadastrada. Rode antes: erp primeiro-acesso.");
+    // O cargo dado aqui tem como autor a própria pessoa (veja o começo do arquivo: a quarentena conta a partir de agora).
+    const darCargo = (usuarioId: number, cargo: Cargo) =>
+      trx.insertInto("usuario_perfil").values({ usuario_id: usuarioId, perfil_codigo: cargo, unidade_id: unidade.id, criado_por: usuarioId }).execute();
 
-    const prontas: (PessoaDeTestePronta & { id: number | null; operacao: string | null })[] = [];
+    const prontas: (PessoaDeTestePronta & { id: number | null; operacoes: Operacao[] })[] = [];
     for (const [indice, p] of PESSOAS_DE_TESTE.entries()) {
       const base = { nome: p.nome, login: p.login, cargo: p.cargo, nomeDoCargo: NOME_DO_CARGO[p.cargo], codigo: null, pedeAutenticador: exigeSegundoFator([p.cargo]) };
       const u = await ler(trx, p.login);
       if (!u) {
-        const senhaHash = await hashSenha(SENHA_DAS_PESSOAS_DE_TESTE);
+        const senhaHash = await hashSenha(senha);
         const novo = await trx
           .insertInto("usuario")
           .values({ nome: p.nome, login: p.login, senha_hash: senhaHash, senha_provisoria: false })
           .returning(["id", "matricula"])
           .executeTakeFirstOrThrow();
-        await trx.insertInto("usuario_perfil").values({ usuario_id: novo.id, perfil_codigo: p.cargo, unidade_id: unidade.id, criado_por: null }).execute();
+        await darCargo(novo.id, p.cargo);
         // CPF FICTÍCIO (decisão 0063: todo cadastro novo tem CPF; nunca de verdade). O autor do CPF é a própria pessoa (como
         // na semente do treino): não há quem age, e a auditoria diz que foi pelo terminal.
         await gravarCpf(trx, novo.id, await cpfLivre(trx, indice), novo.id);
@@ -199,13 +213,13 @@ export async function prepararPessoasDeTeste(db: Banco, env: AmbienteDasPessoasD
           alvoId: novo.id,
           detalhes: { operacao: "criar", login: p.login, cargo: p.cargo, matricula: novo.matricula, cpf: "ficticio", pessoaDeTeste: true, ...via },
         });
-        prontas.push({ ...base, id: novo.id, matricula: formatarMatricula(novo.matricula), situacao: "criado", detalhes: [], operacao: "criar" });
+        prontas.push({ ...base, id: novo.id, matricula: formatarMatricula(novo.matricula), situacao: "criado", detalhes: [], operacoes: ["criar"] });
         continue;
       }
       const matricula = formatarMatricula(u.matricula);
       // Já existe com outro jeito de escrever (maiúsculas): é a mesma pessoa, mas o prefixo é conferido no gravado também.
       if (!u.login.toLowerCase().startsWith(PREFIXO_DAS_PESSOAS_DE_TESTE)) throw new Error(`login fora do prefixo: ${u.login}`);
-      const pular = (porque: string) => prontas.push({ ...base, nome: u.nome, id: null, matricula, situacao: "pulado", detalhes: [porque], operacao: null });
+      const pular = (porque: string) => prontas.push({ ...base, nome: u.nome, id: null, matricula, situacao: "pulado", detalhes: [porque], operacoes: [] });
       if (!u.ativo) {
         pular("está desligado: readmita pela tela Funcionários, se quiser, e rode de novo");
         continue;
@@ -215,17 +229,23 @@ export async function prepararPessoasDeTeste(db: Banco, env: AmbienteDasPessoasD
         pular("tem o cargo de Sócio investidor: a senha dele não é trocada por aqui");
         continue;
       }
+      // Revisão do PR 389: o Programador que já passou da quarentena e ainda não configurou o autenticador não ganha a senha
+      // conhecida (quem entrasse primeiro ficaria com uma conta que já pode tudo, inclusive mexer no sócio investidor).
+      if (cargos.includes("programador") && !u.autenticador && (await cargoForaDaQuarentena(trx, u.id, "programador", horas))) {
+        pular(`é Programador há mais de ${horas} h e não configurou o aplicativo autenticador: a senha não foi trocada. Entre com ele, configure o autenticador e rode de novo`);
+        continue;
+      }
       const detalhes: string[] = [];
-      let operacao: string | null = null;
+      const operacoes: Operacao[] = [];
       if (!cargos.includes(p.cargo)) {
-        await trx.insertInto("usuario_perfil").values({ usuario_id: u.id, perfil_codigo: p.cargo, unidade_id: unidade.id, criado_por: null }).execute();
+        await darCargo(u.id, p.cargo);
         await auditar(trx, { usuarioId: null, acao: "usuarios.gerenciar", resultado: "permitido", alvoTipo: "usuario", alvoId: u.id, detalhes: { operacao: "dar_cargo", cargo: p.cargo, pessoaDeTeste: true, ...via } });
         detalhes.push("cargo dado");
-        operacao = "dar_cargo";
+        operacoes.push("dar_cargo");
       }
-      const senhaCerta = !!u.senha_hash && !u.senha_provisoria && (await conferirSenha(u.senha_hash, SENHA_DAS_PESSOAS_DE_TESTE));
+      const senhaCerta = !!u.senha_hash && !u.senha_provisoria && (await conferirSenha(u.senha_hash, senha));
       if (!senhaCerta || u.senha_bloqueada) {
-        const novaSenha = senhaCerta ? {} : { senha_hash: await hashSenha(SENHA_DAS_PESSOAS_DE_TESTE) };
+        const novaSenha = senhaCerta ? {} : { senha_hash: await hashSenha(senha) };
         await trx
           .updateTable("usuario")
           .set({ ...novaSenha, senha_provisoria: false, senha_erros: 0, senha_bloqueada_ate: null })
@@ -237,7 +257,7 @@ export async function prepararPessoasDeTeste(db: Banco, env: AmbienteDasPessoasD
           const r = await trx.updateTable("sessao").set({ revogada_em: new Date() }).where("usuario_id", "=", u.id).where("revogada_em", "is", null).executeTakeFirst();
           sessoesEncerradas = Number(r.numUpdatedRows);
           detalhes.unshift("senha trocada");
-          operacao = "senha_de_teste";
+          operacoes.push("senha_de_teste");
         } else detalhes.push("bloqueio da senha tirado");
         // A senha nunca vai para a auditoria.
         await auditar(trx, {
@@ -255,7 +275,7 @@ export async function prepararPessoasDeTeste(db: Banco, env: AmbienteDasPessoasD
         detalhes.push("CPF fictício informado");
       }
       const situacao: SituacaoDaPessoaDeTeste = detalhes.length === 0 ? "sem_mudanca" : detalhes[0] === "senha trocada" ? "senha_trocada" : "acertado";
-      prontas.push({ ...base, nome: u.nome, id: u.id, matricula, situacao, detalhes, operacao });
+      prontas.push({ ...base, nome: u.nome, id: u.id, matricula, situacao, detalhes, operacoes });
     }
 
     // O código do tablet, depois de todas existirem: cada um diferente do de todas as outras pessoas ativas.
@@ -290,25 +310,27 @@ export async function prepararPessoasDeTeste(db: Banco, env: AmbienteDasPessoasD
       if (p.situacao !== "criado") {
         p.detalhes.push(jaEra ? "código desbloqueado" : "código novo");
         if (p.situacao === "sem_mudanca") p.situacao = "acertado";
-        p.operacao ??= "definir_codigo";
+        if (!jaEra) p.operacoes.push("definir_codigo");
       }
     }
 
     // H5 da decisão 0011: o que mexe no Programador, ou na senha ou no código de quem é protegido pela quarentena (sócios e
-    // programador), avisa na hora os sócios investidores (e a pessoa). Um aviso por pessoa mexida.
+    // programador), avisa na hora os sócios investidores (e a pessoa). Um aviso por mudança (revisão do PR 389: dar o
+    // cargo e trocar a senha na mesma rodada são dois avisos, um não apaga o outro).
     for (const p of prontas) {
-      if (p.id === null || p.operacao === null) continue;
+      if (p.id === null || p.operacoes.length === 0) continue;
       const cargos = (await cargosVigentes(trx, p.id)).map((c) => c.cargo);
-      const mexeuNoAcesso = p.operacao === "senha_de_teste" || p.operacao === "definir_codigo";
-      if (cargos.includes("programador") || (mexeuNoAcesso && avisaAoMexerNoAcesso(cargos))) {
-        await avisarSociosPeloTerminal(trx, COMANDO_DAS_PESSOAS_DE_TESTE, { operacao: p.operacao, alvoId: p.id, cargo: p.cargo });
+      for (const operacao of p.operacoes) {
+        const mexeuNoAcesso = operacao === "senha_de_teste" || operacao === "definir_codigo";
+        if (cargos.includes("programador") || (mexeuNoAcesso && avisaAoMexerNoAcesso(cargos))) {
+          await avisarSociosPeloTerminal(trx, COMANDO_DAS_PESSOAS_DE_TESTE, { operacao, alvoId: p.id, cargo: operacao === "definir_codigo" ? undefined : p.cargo });
+        }
       }
     }
 
     return {
-      ambiente: env.ERP_AMBIENTE!,
       unidade: unidade.nome,
-      pessoas: prontas.map(({ id: _id, operacao: _op, ...resto }) => resto),
+      pessoas: prontas.map(({ id: _id, operacoes: _op, ...resto }) => resto),
       semPessoa: CARGOS_SEM_PESSOA_DE_TESTE,
     };
   });

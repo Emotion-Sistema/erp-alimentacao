@@ -32,16 +32,18 @@ case "${1:-ajuda}" in
   zerar-segundo-fator)
     if [ "$#" -ne 2 ] || ! [[ "$2" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$ ]]; then echo "uso: erp zerar-segundo-fator <login>   (ex.: erp zerar-segundo-fator maria.silva)"; exit 1; fi
     compose run --rm -T ferramentas pnpm -s zerar-segundo-fator "$2" ;;
-  # Pessoas de teste da homologação (responsável, 23/12/2026): uma por cargo, menos o sócio investidor, todas com a senha de
-  # teste; quem já existe não é duplicado. Sem argumentos. Recusa num servidor de produção (aqui, pelo erp.env, como o
-  # treino.sh) e, dentro do contêiner, sem ERP_AMBIENTE=homologacao (packages/dominio/src/pessoas-de-teste.ts).
+  # Pessoas de teste da homologação (responsável, 23/12/2026): uma por cargo, menos o sócio investidor, todas com a senha que
+  # quem roda digita (duas vezes, sem eco, no terminal; nunca no código). Quem já existe não é duplicado. Sem argumentos.
+  # Recusa num servidor de produção (aqui, pelo erp.env, como o treino.sh) e, dentro do contêiner, sem
+  # ERP_AMBIENTE=homologacao (packages/dominio/src/pessoas-de-teste.ts; regra na decisão 0011, H6).
   pessoas-de-teste)
-    if [ "$#" -ne 1 ]; then echo "uso: erp pessoas-de-teste   (sem nada depois)"; exit 1; fi
-    if [ -f "$RAIZ/segredos/erp.env" ] && sed -E 's/#.*$//' "$RAIZ/segredos/erp.env" | grep -qiE "^[[:space:]]*[\"']?ERP_AMBIENTE[\"']?[[:space:]]*[:=][[:space:]]*[\"']?producao"; then
+    if [ "$#" -ne 1 ]; then echo "uso: erp pessoas-de-teste   (sem nada depois; a senha é perguntada)"; exit 1; fi
+    # Aspas opcionais em volta do nome e do valor, "export " na frente, ":" ou "="; o que vem depois de # é comentário.
+    if [ -f "$RAIZ/segredos/erp.env" ] && sed -E 's/#.*$//' "$RAIZ/segredos/erp.env" | grep -qiE "^[[:space:]]*(export[[:space:]]+)?[\"']?ERP_AMBIENTE[\"']?[[:space:]]*[:=][[:space:]]*[\"']?producao"; then
       echo "Recusado: este servidor está configurado como produção (ERP_AMBIENTE=producao). Pessoas de teste nunca vão para a produção." >&2
       exit 1
     fi
-    compose run --rm -T ferramentas pnpm -s pessoas-de-teste ;;
+    compose run --rm -it ferramentas pnpm -s pessoas-de-teste </dev/tty ;;
   # Backup contínuo (E22, decisão 0049; manual: infra/backup/LEIA-ME.md).
   backup)
     shift

@@ -73,7 +73,7 @@ const foraDaQuarentena = (horas: number) => sql<boolean>`(p.criado_por IS NULL O
  * sócio investidor (H5) e, desde a revisão do PR 366, para o programador (H7 da decisão 0011): o mesmo `criado_em`, a
  * mesma isenção do cargo sem autor (o programador da semente e o que nasceu fora do sistema) e as mesmas horas.
  */
-async function cargoForaDaQuarentena(trx: Banco, usuarioId: number, cargo: "dono" | "programador", horas: number): Promise<boolean> {
+export async function cargoForaDaQuarentena(trx: Banco, usuarioId: number, cargo: "dono" | "programador", horas: number): Promise<boolean> {
   const r = await sql<{ ok: boolean }>`
     SELECT EXISTS (SELECT 1 FROM usuario_perfil p WHERE p.usuario_id = ${usuarioId} AND p.perfil_codigo = ${cargo}
       AND p.removido_em IS NULL AND ${foraDaQuarentena(horas)}) AS ok`.execute(trx);

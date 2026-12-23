@@ -213,18 +213,26 @@ ok "erp zerar-segundo-fator no contêiner: segredo zerado, sessão encerrada, au
 
 # Pessoas de teste (erp pessoas-de-teste; conferir-pessoas-de-teste.sh confere a chamada), aqui de verdade, no contêiner de
 # ferramentas, com o papel do aplicativo: a declaração ERP_AMBIENTE=homologacao e a chave dos segredos do compose, o CPF
-# fictício cifrado, a auditoria pelo terminal e o aviso ao sócio pelo programador. A segunda vez não muda nada.
-pessoas="$(compose run --rm -T ferramentas pnpm -s pessoas-de-teste 2>&1)" || { echo "$pessoas"; falha "pessoas de teste pelo terminal"; }
-grep -qF "Senha de todos: 0123456789" <<<"$pessoas" || { echo "$pessoas"; falha "pessoas de teste: sem o resumo"; }
+# fictício cifrado, a auditoria pelo terminal e o aviso ao sócio pelo programador. A senha (só deste ensaio) vai pela
+# entrada, duas vezes, porque aqui não há terminal; no servidor ela é perguntada sem eco. A segunda vez não muda nada.
+SENHA_PESSOAS="senha-so-do-ensaio-$RANDOM-pessoas"
+pessoas_de_teste() { printf '%s\n%s\n' "$1" "$2" | compose run --rm -T "${@:3}" ferramentas pnpm -s pessoas-de-teste 2>&1; }
+pessoas="$(pessoas_de_teste "$SENHA_PESSOAS" "$SENHA_PESSOAS")" || { echo "$pessoas"; falha "pessoas de teste pelo terminal"; }
+grep -qF "Senha de todos: a que você digitou" <<<"$pessoas" || { echo "$pessoas"; falha "pessoas de teste: sem o resumo"; }
+grep -qF "$SENHA_PESSOAS" <<<"$pessoas" && falha "pessoas de teste: a senha apareceu na saída"
 [ "$(sql "SELECT count(*) FROM usuario u WHERE u.login LIKE 'teste.%' AND u.ativo AND NOT u.senha_provisoria AND EXISTS (SELECT 1 FROM usuario_cpf c WHERE c.usuario_id = u.id AND c.ate IS NULL)")" = 12 ] || falha "pessoas de teste: não nasceram as 12, com CPF"
+[ "$(sql "SELECT count(*) FROM usuario_perfil p JOIN usuario u ON u.id = p.usuario_id WHERE u.login LIKE 'teste.%' AND p.criado_por = u.id")" = 12 ] || falha "pessoas de teste: cargo sem autor (o programador nasceria fora da quarentena)"
 [ "$(sql "SELECT count(*) FROM auditoria WHERE detalhes->>'comando' = 'erp pessoas-de-teste' AND usuario_id IS NULL AND detalhes->>'via' = 'terminal_do_servidor'")" = 14 ] || falha "pessoas de teste: auditoria diferente de 12 cadastros e 2 códigos"
 [ "$(sql "SELECT count(*) FROM aviso WHERE tipo = 'usuarios.socio_investidor' AND texto LIKE '%erp pessoas-de-teste%' AND para_usuario_id = (SELECT id FROM usuario WHERE login = 'dono.ensaio')")" = 1 ] || falha "pessoas de teste: sem o aviso ao sócio pelo programador"
-de_novo="$(compose run --rm -T ferramentas pnpm -s pessoas-de-teste 2>&1)" || { echo "$de_novo"; falha "pessoas de teste: a segunda vez"; }
+de_novo="$(pessoas_de_teste "$SENHA_PESSOAS" "$SENHA_PESSOAS")" || { echo "$de_novo"; falha "pessoas de teste: a segunda vez"; }
 [ "$(grep -c 'já existia, já estava certo' <<<"$de_novo")" = 12 ] || { echo "$de_novo"; falha "pessoas de teste: a segunda vez mudou alguma coisa"; }
 [ "$(sql "SELECT count(*) FROM auditoria WHERE detalhes->>'comando' = 'erp pessoas-de-teste'")" = 14 ] || falha "pessoas de teste: a segunda vez gravou auditoria"
-nao="$(compose run --rm -T -e ERP_AMBIENTE=producao ferramentas pnpm -s pessoas-de-teste 2>&1)" && { echo "$nao"; falha "pessoas de teste: aceitou com ERP_AMBIENTE=producao"; }
+nao="$(pessoas_de_teste "$SENHA_PESSOAS" "outra-senha-qualquer")" && { echo "$nao"; falha "pessoas de teste: aceitou duas senhas diferentes"; }
+grep -qF "As duas senhas não são iguais" <<<"$nao" || { echo "$nao"; falha "pessoas de teste: outra mensagem para as senhas diferentes"; }
+nao="$(pessoas_de_teste "curta" "curta")" && { echo "$nao"; falha "pessoas de teste: aceitou senha curta"; }
+nao="$(pessoas_de_teste "$SENHA_PESSOAS" "$SENHA_PESSOAS" -e ERP_AMBIENTE=producao)" && { echo "$nao"; falha "pessoas de teste: aceitou com ERP_AMBIENTE=producao"; }
 grep -qF "nunca vão para a produção" <<<"$nao" || { echo "$nao"; falha "pessoas de teste: outra mensagem na produção"; }
-ok "erp pessoas-de-teste no contêiner: 12 pessoas com CPF, auditoria e aviso; a segunda vez não muda nada; recusa na produção"
+ok "erp pessoas-de-teste no contêiner: 12 pessoas com CPF e cargo com autor, auditoria e aviso; senha fora da saída; a segunda vez não muda nada; recusa senhas diferentes, senha curta e a produção"
 
 # Decisão 0063 (revisão do PR 320), com o papel do aplicativo: o autor técnico da loja não vira pessoa (sem senha, sem
 # cargo, sem CPF, sem mudar de login), não há login só de números (é a matrícula) e o worker não lê o CPF da equipe.

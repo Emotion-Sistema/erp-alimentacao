@@ -22,10 +22,11 @@ REDE="${ERP_REDE_DO_TREINO:-erp_borda-treino}"
 umask 077
 
 # Trava: o treino nunca liga num servidor configurado como produção. Igual ao infra/conferir-sem-simulador.sh: aspas
-# opcionais em volta do nome e do valor, ":" ou "=", e o que vem depois de # é comentário.
+# opcionais em volta do nome e do valor, "export " na frente (revisão do PR 389), ":" ou "=", e o que vem depois de # é
+# comentário.
 if [ -f "$SEGREDOS_DA_HOMOLOGACAO" ]; then
   configuracao="$(sed -E 's/#.*$//' "$SEGREDOS_DA_HOMOLOGACAO")"
-  if grep -qiE "^[[:space:]]*[\"']?ERP_AMBIENTE[\"']?[[:space:]]*[:=][[:space:]]*[\"']?producao" <<<"$configuracao"; then
+  if grep -qiE "^[[:space:]]*(export[[:space:]]+)?[\"']?ERP_AMBIENTE[\"']?[[:space:]]*[:=][[:space:]]*[\"']?producao" <<<"$configuracao"; then
     echo "Treino recusado: este servidor está configurado como produção (ERP_AMBIENTE=producao)." >&2
     exit 1
   fi

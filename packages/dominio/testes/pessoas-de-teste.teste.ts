@@ -15,19 +15,21 @@ import {
   conferirSenha,
   cpfFicticio,
   criarUsuario,
+  definirNovaSenha,
   desligarUsuario,
   entrar,
   ErroDeRegra,
   hashSenha,
   motivoParaRecusarPessoasDeTeste,
   PESSOAS_DE_TESTE,
+  motivoParaRecusarSenhaDeTeste,
   prepararPessoasDeTeste,
-  SENHA_DAS_PESSOAS_DE_TESTE,
   situacaoEscrita,
+  trocarCargoAtivo,
   type Ator,
   type ResultadoDasPessoasDeTeste,
 } from "../src/index";
-import { abrirSempre, atorDoCargo } from "./apoio";
+import { abrirSempre, atorDoCargo, passarSegundoFator } from "./apoio";
 import { semear } from "../src/semente";
 
 const URL_TESTE = process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste";
@@ -38,6 +40,8 @@ const URL_PROPRIA = (() => {
   return u.href;
 })();
 const HOMOLOGACAO = { ERP_AMBIENTE: "homologacao" } as const;
+/** Senha só deste teste (a de verdade é digitada no servidor; nenhuma fica no repositório). */
+const SENHA = "senha-so-deste-teste-1";
 
 let db: Banco;
 let admin: Ator;
@@ -52,7 +56,7 @@ async function erroDe(p: Promise<unknown>): Promise<Error> {
 }
 const um = async <T>(q: Promise<{ rows: T[] }>) => (await q).rows[0]!;
 const idDe = async (login: string) => (await um(sql<{ id: number }>`SELECT id FROM usuario WHERE lower(login) = ${login}`.execute(db))).id;
-const entrarComASenhaDeTeste = (login: string) => entrar(db, { login, senha: SENHA_DAS_PESSOAS_DE_TESTE }, { ip: "127.0.0.1", agente: "teste" });
+const entrarComASenhaDeTeste = (login: string) => entrar(db, { login, senha: SENHA }, { ip: "127.0.0.1", agente: "teste" });
 /** Quem não é de teste, como está no banco (senha, código, nome, ativo e cargos): para provar que nada mudou. */
 const foto = async () =>
   (
@@ -107,28 +111,32 @@ describe("a lista e a trava", () => {
       ["Teste contador externo", "teste.contador"],
       ["Teste programador", "teste.programador"],
     ]);
-    expect(SENHA_DAS_PESSOAS_DE_TESTE).toBe("0123456789");
   });
 
-  it("só na homologação ou no treino; produção, vazio e desenvolvimento recusam", () => {
+  it("só na homologação; produção, vazio, desenvolvimento e treino recusam", () => {
     expect(motivoParaRecusarPessoasDeTeste({ ERP_AMBIENTE: "homologacao" })).toBeNull();
-    expect(motivoParaRecusarPessoasDeTeste({ ERP_AMBIENTE: "treino" })).toBeNull();
     expect(motivoParaRecusarPessoasDeTeste({ ERP_AMBIENTE: "producao", NODE_ENV: "production" })).toMatch(/PRODUÇÃO/);
-    expect(motivoParaRecusarPessoasDeTeste({})).toMatch(/sem a confirmação/);
-    expect(motivoParaRecusarPessoasDeTeste({ NODE_ENV: "test" })).toMatch(/sem a confirmação/);
-    expect(motivoParaRecusarPessoasDeTeste({ ERP_AMBIENTE: "desenvolvimento" })).toMatch(/sem a confirmação/);
-    expect(motivoParaRecusarPessoasDeTeste({ ERP_AMBIENTE: "Producao" })).toMatch(/sem a confirmação/);
+    for (const env of [{}, { NODE_ENV: "test" }, { ERP_AMBIENTE: "desenvolvimento" }, { ERP_AMBIENTE: "treino" }, { ERP_AMBIENTE: "Homologacao" }])
+      expect(motivoParaRecusarPessoasDeTeste(env), JSON.stringify(env)).toMatch(/sem a confirmação de que é a homologação/);
   });
 
-  it("recusa na produção, sem declarar e no treino com banco que não é de treino, sem tocar em nada", async () => {
+  it("a senha digitada segue a regra do cadastro (pelo menos 10 caracteres)", () => {
+    expect(motivoParaRecusarSenhaDeTeste(SENHA)).toBeNull();
+    expect(motivoParaRecusarSenhaDeTeste("123456789")).toMatch(/pelo menos 10/);
+    expect(motivoParaRecusarSenhaDeTeste("")).toMatch(/pelo menos 10/);
+    expect(motivoParaRecusarSenhaDeTeste("x".repeat(201))).not.toBeNull();
+  });
+
+  it("recusa na produção, sem declarar, no treino e com senha curta, sem tocar em nada", async () => {
     const antes = await foto();
     const usuarios = async () => Number((await um(sql<{ n: string }>`SELECT count(*)::text AS n FROM usuario`.execute(db))).n);
     const n = await usuarios();
-    const e = await erroDe(prepararPessoasDeTeste(db, { ERP_AMBIENTE: "producao", NODE_ENV: "production" }));
+    const e = await erroDe(prepararPessoasDeTeste(db, SENHA, { ERP_AMBIENTE: "producao", NODE_ENV: "production" }));
     expect(e).toBeInstanceOf(ErroDeRegra);
     expect(e.message).toMatch(/nunca vão para a produção/);
-    expect((await erroDe(prepararPessoasDeTeste(db, {}))).message).toMatch(/sem a confirmação/);
-    expect((await erroDe(prepararPessoasDeTeste(db, { ERP_AMBIENTE: "treino" }))).message).toMatch(/Treino recusado/);
+    expect((await erroDe(prepararPessoasDeTeste(db, SENHA, {}))).message).toMatch(/sem a confirmação/);
+    expect((await erroDe(prepararPessoasDeTeste(db, SENHA, { ERP_AMBIENTE: "treino" }))).message).toMatch(/sem a confirmação/);
+    expect((await erroDe(prepararPessoasDeTeste(db, "curta", HOMOLOGACAO))).message).toMatch(/pelo menos 10/);
     expect(await usuarios()).toBe(n);
     expect(await foto()).toEqual(antes);
     expect(await auditoriaDoComando()).toBe(0);
@@ -147,13 +155,13 @@ describe("cria e acerta", () => {
     const c = await criarUsuario(db, admin, { nome: "Teste cozinheira", login: "teste.cozinheira", senha: "outra-senha-dela-1", cargo: "cozinheira", cpf: cpfFicticio() });
     matriculaDaCozinheira = c.matricula!;
     sessaoDaCozinheira = (await entrar(db, { login: "teste.cozinheira", senha: "outra-senha-dela-1" }, { ip: null, agente: "teste" })).token;
-    await criarUsuario(db, admin, { nome: "Teste supervisor", login: "teste.supervisor", senha: SENHA_DAS_PESSOAS_DE_TESTE, cargo: "supervisor", cpf: cpfFicticio() });
+    await criarUsuario(db, admin, { nome: "Teste supervisor", login: "teste.supervisor", senha: SENHA, cargo: "supervisor", cpf: cpfFicticio() });
     await sql`UPDATE usuario SET senha_provisoria = true WHERE login = 'teste.supervisor'`.execute(db);
     await criarUsuario(db, admin, { nome: "Teste gerente", login: "teste.gerente", senha: "outra-senha-dele-1", cargo: "atendente", cpf: cpfFicticio() });
     // Alguém de fora (da semente) com o primeiro código da lista: a cozinha de teste não pode receber o mesmo.
     await sql`UPDATE usuario SET codigo_hash = ${await hashSenha("4719")} WHERE login = 'atendente'`.execute(db);
     fotoAntes = await foto();
-    primeira = await prepararPessoasDeTeste(db, HOMOLOGACAO);
+    primeira = await prepararPessoasDeTeste(db, SENHA, HOMOLOGACAO);
   }, 120_000);
 
   it("uma pessoa por cargo; quem não existia nasce, quem existia não duplica", async () => {
@@ -199,7 +207,7 @@ describe("cria e acerta", () => {
     expect(u.n).toBe(0);
     // Pela matrícula também (decisão 0063).
     const caixa = primeira.pessoas.find((p) => p.login === "teste.caixa")!;
-    expect((await entrar(db, { login: caixa.matricula, senha: SENHA_DAS_PESSOAS_DE_TESTE }, { ip: null, agente: "teste" })).ator.login).toBe("teste.caixa");
+    expect((await entrar(db, { login: caixa.matricula, senha: SENHA }, { ip: null, agente: "teste" })).ator.login).toBe("teste.caixa");
   });
 
   it("cozinheira e auxiliar ganham códigos da regra, diferentes entre si e do código de todas as outras pessoas", async () => {
@@ -236,7 +244,7 @@ describe("cria e acerta", () => {
     for (const l of linhas) {
       expect(l.usuario_id).toBeNull();
       expect(l.via).toBe("terminal_do_servidor");
-      expect(l.texto).not.toContain(SENHA_DAS_PESSOAS_DE_TESTE);
+      expect(l.texto).not.toContain(SENHA);
       expect(l.texto).not.toMatch(/"codigo"/);
     }
     const de = (login: string) => linhas.filter((l) => l.login === login).map((l) => `${l.acao}:${l.operacao}`);
@@ -259,7 +267,7 @@ describe("cria e acerta", () => {
     const hashes = async () => (await sql<{ login: string; senha_hash: string; codigo_hash: string | null; matricula: number }>`SELECT login, senha_hash, codigo_hash, matricula FROM usuario WHERE login LIKE 'teste.%' ORDER BY login`.execute(db)).rows;
     const antes = await hashes();
     const auditoria = await auditoriaDoComando();
-    const segunda = await prepararPessoasDeTeste(db, HOMOLOGACAO);
+    const segunda = await prepararPessoasDeTeste(db, SENHA, HOMOLOGACAO);
     expect(segunda.pessoas.map((p) => p.situacao)).toEqual(PESSOAS_DE_TESTE.map(() => "sem_mudanca"));
     expect(segunda.pessoas.map((p) => situacaoEscrita(p))).toEqual(PESSOAS_DE_TESTE.map(() => "já existia, já estava certo"));
     expect(segunda.pessoas.map((p) => [p.login, p.matricula, p.codigo])).toEqual(primeira.pessoas.map((p) => [p.login, p.matricula, p.codigo]));
@@ -276,7 +284,7 @@ describe("cria e acerta", () => {
     await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id) SELECT ${contador}, 'dono', min(id) FROM unidade`.execute(db);
     await sql`UPDATE usuario SET senha_hash = ${await hashSenha("senha-do-socio-1")} WHERE login IN ('teste.contador', 'teste.financeiro')`.execute(db);
     const antes = (await sql<{ senha_hash: string }>`SELECT senha_hash FROM usuario WHERE login IN ('teste.contador', 'teste.financeiro') ORDER BY login`.execute(db)).rows;
-    const r = await prepararPessoasDeTeste(db, HOMOLOGACAO);
+    const r = await prepararPessoasDeTeste(db, SENHA, HOMOLOGACAO);
     const por = new Map(r.pessoas.map((p) => [p.login, p]));
     expect(por.get("teste.financeiro")!.situacao).toBe("pulado");
     expect(situacaoEscrita(por.get("teste.financeiro")!)).toMatch(/NÃO MEXIDO: está desligado/);
@@ -285,5 +293,79 @@ describe("cria e acerta", () => {
     expect(r.pessoas.filter((p) => p.situacao !== "pulado").every((p) => p.situacao === "sem_mudanca")).toBe(true);
     expect((await sql<{ senha_hash: string }>`SELECT senha_hash FROM usuario WHERE login IN ('teste.contador', 'teste.financeiro') ORDER BY login`.execute(db)).rows).toEqual(antes);
     expect(r.semPessoa.map((s) => s.cargo)).toEqual(["dono"]);
+  });
+});
+
+describe("o Programador de teste e a quarentena (revisão do PR 389)", () => {
+  const donoId = () => idDe("dono");
+  /** Entra como teste.programador com a senha de teste e passa pelo autenticador (configura na primeira vez). */
+  const comoProgramador = async () => {
+    const ator = await passarSegundoFator(db, (await entrarComASenhaDeTeste("teste.programador")).ator);
+    return ator.cargoAtivo === "programador" ? ator : trocarCargoAtivo(db, ator, { cargo: "programador" });
+  };
+  const recusaDaQuarentena = async (programador: Ator) => {
+    const e = await erroDe(definirNovaSenha(db, programador, await donoId()));
+    expect(e).toBeInstanceOf(ErroDeRegra);
+    expect(e.message).toMatch(/cargo de Programador há menos de 24 horas/);
+    const a = await um(sql<{ motivo: string }>`
+      SELECT detalhes->>'motivo' AS motivo FROM auditoria WHERE usuario_id = ${programador.usuarioId} AND acao = 'usuarios.nova_senha'
+        AND resultado = 'recusado' ORDER BY id DESC LIMIT 1`.execute(db));
+    expect(a.motivo).toBe("programador_em_quarentena");
+  };
+
+  it("todo cargo dado pelo comando tem autor (a própria pessoa), nunca vazio", async () => {
+    const r = (
+      await sql<{ login: string; perfil_codigo: string; ok: boolean }>`
+        SELECT u.login, p.perfil_codigo, p.criado_por = u.id AS ok FROM usuario_perfil p JOIN usuario u ON u.id = p.usuario_id
+        WHERE u.login LIKE 'teste.%' AND p.perfil_codigo <> 'dono' AND p.criado_por IS DISTINCT FROM ${admin.usuarioId}
+        ORDER BY u.login`.execute(db)
+    ).rows;
+    // Os 9 criados pelo comando, mais o cargo de gerente dado a teste.gerente (os da tela têm o administrador como autor;
+    // o de sócio investidor de teste.contador foi posto à mão no teste anterior).
+    expect(r).toHaveLength(10);
+    expect(r.every((l) => l.ok)).toBe(true);
+  });
+
+  it("o Programador criado pelo comando começa na quarentena: com o autenticador, não define senha nova do sócio investidor", async () => {
+    const programador = await comoProgramador();
+    expect(programador.segundoFator).toBe("ok");
+    await recusaDaQuarentena(programador);
+  });
+
+  it("o cargo de Programador dado a quem já existia também começa na quarentena, e dar o cargo e trocar a senha são dois avisos", async () => {
+    const id = await idDe("teste.programador");
+    // Como se o responsável tivesse cadastrado teste.programador pela tela com outro cargo e outra senha.
+    await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id, criado_por) SELECT ${id}, 'atendente', min(id), ${admin.usuarioId} FROM unidade`.execute(db);
+    await sql`UPDATE usuario_perfil SET removido_em = now(), removido_por = ${admin.usuarioId} WHERE usuario_id = ${id} AND perfil_codigo = 'programador' AND removido_em IS NULL`.execute(db);
+    await sql`UPDATE usuario SET senha_hash = ${await hashSenha("outra-senha-do-prog-1")} WHERE id = ${id}`.execute(db);
+    const avisos = async () =>
+      (
+        await sql<{ operacao: string }>`
+          SELECT dados->>'operacao' AS operacao FROM aviso WHERE para_usuario_id = ${await donoId()} AND dados->>'via' = 'terminal_do_servidor'
+            AND (dados->>'alvoId')::int = ${id} ORDER BY id`.execute(db)
+      ).rows.map((a) => a.operacao);
+    const antes = await avisos();
+    const r = await prepararPessoasDeTeste(db, SENHA, HOMOLOGACAO);
+    expect(situacaoEscrita(r.pessoas.find((p) => p.login === "teste.programador")!)).toBe("já existia, senha trocada; cargo dado");
+    expect((await avisos()).slice(antes.length)).toEqual(["dar_cargo", "senha_de_teste"]);
+    await recusaDaQuarentena(await comoProgramador());
+  });
+
+  it("o Programador fora da quarentena e sem autenticador não tem a senha trocada; com o autenticador, tem", async () => {
+    const id = await idDe("teste.programador");
+    await sql`UPDATE usuario_perfil SET criado_em = now() - interval '25 hours' WHERE usuario_id = ${id} AND perfil_codigo = 'programador' AND removido_em IS NULL`.execute(db);
+    await sql`UPDATE usuario SET totp_segredo = NULL, senha_hash = ${await hashSenha("outra-senha-do-prog-2")} WHERE id = ${id}`.execute(db);
+    const hash = async () => (await um(sql<{ senha_hash: string }>`SELECT senha_hash FROM usuario WHERE id = ${id}`.execute(db))).senha_hash;
+    const antes = await hash();
+    const r = await prepararPessoasDeTeste(db, SENHA, HOMOLOGACAO);
+    const p = r.pessoas.find((x) => x.login === "teste.programador")!;
+    expect(p.situacao).toBe("pulado");
+    expect(situacaoEscrita(p)).toMatch(/NÃO MEXIDO: é Programador há mais de 24 h e não configurou o aplicativo autenticador/);
+    expect(await hash()).toBe(antes);
+    // Com o autenticador configurado, a senha conhecida não basta para entrar: a senha é trocada.
+    await sql`UPDATE usuario SET totp_segredo = 'segredo-configurado' WHERE id = ${id}`.execute(db);
+    const r2 = await prepararPessoasDeTeste(db, SENHA, HOMOLOGACAO);
+    expect(r2.pessoas.find((x) => x.login === "teste.programador")!.situacao).toBe("senha_trocada");
+    expect(await conferirSenha(await hash(), SENHA)).toBe(true);
   });
 });
