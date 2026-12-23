@@ -28,6 +28,7 @@ import {
   inscreverParaAvisos,
   pararAvisos,
   FORMATO_DO_SEGREDO,
+  fotoDoCardapioOnline,
   lerCenario,
   LINK_NAO_ENCONTRADO,
   limitarRequisicoes,
@@ -105,6 +106,9 @@ const cenarios = new Map<number, { em: number; dados: Promise<Cenario> }>();
  */
 export const LIMITES = {
   cardapio: { ip: 120, carrinho: 0, todos: 60_000 },
+  // As fotos do cardápio (ideia 27): uma por produto com foto, cada uma só na primeira vez (depois o aparelho guarda).
+  // Por IP: cinco cardápios cheios por minuto, com folga para uma rede de celular que junta muitos clientes num IP só.
+  foto: { ip: 600, carrinho: 0, todos: 120_000 },
   revisar: { ip: 60, carrinho: 40, todos: 30_000 },
   pedir: { ip: 10, carrinho: 10, todos: 6_000 },
   // O link de acompanhamento se atualiza a cada poucos segundos (até 20 por minuto por aparelho, enquanto paga). Por
@@ -146,6 +150,40 @@ export async function verCardapio(req: Request): Promise<Response> {
     const agora = Date.now();
     if (!cache || agora - cache.em >= cacheMs()) cache = { em: agora, dados: await cardapioOnline(db, noAmbiente(obterPix(db), obterCartao(db))) };
     return json(cache.dados);
+  } catch (e) {
+    return respostaDeErro(e, ERRO_INTERNO);
+  }
+}
+
+const FOTO_NAO_ENCONTRADA = "Foto não encontrada.";
+
+/**
+ * GET /api/loja/foto/<produto>?v=<versão>: a foto do produto no cardápio (ideia 27; decisão 0051 H13 revista). Só a que o
+ * site também pode mostrar (a visão loja_foto, que lê a vitrine_foto do site: foto ativa de produto ativo de categoria
+ * ativa). Id torto, produto sem foto, foto tirada ou trocada, produto desativado: a mesma resposta 404. Com a versão
+ * certa, o aparelho guarda para sempre (a foto nova tem outra versão); sem ela ou com outra, manda para o endereço certo,
+ * como o site. O arquivo é o WebP já refeito pelo servidor na gravação (sem dados da câmera, decisão 0022).
+ */
+export async function verFoto(req: Request, produto: string): Promise<Response> {
+  try {
+    const db = obterBanco();
+    await limitar(db, "foto", req, null);
+    const f = await fotoDoCardapioOnline(db, produto);
+    if (!f) return json({ erro: "nao_encontrado", mensagem: FOTO_NAO_ENCONTRADA }, 404);
+    if (new URL(req.url).searchParams.get("v") !== f.versao)
+      // Relativo: vale atrás do proxy (Caddy). O id já foi conferido (só dígitos).
+      return new Response(null, { status: 308, headers: { location: `/api/loja/foto/${produto}?v=${f.versao}`, "cache-control": "no-store" } });
+    const etag = `"${f.versao}"`;
+    const cabecalhos = {
+      etag,
+      "cache-control": "public, max-age=31536000, immutable",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; sandbox",
+    };
+    if (req.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers: cabecalhos });
+    return new Response(new Uint8Array(f.conteudo), {
+      headers: { ...cabecalhos, "content-type": "image/webp", "content-length": String(f.conteudo.length), "content-disposition": "inline" },
+    });
   } catch (e) {
     return respostaDeErro(e, ERRO_INTERNO);
   }

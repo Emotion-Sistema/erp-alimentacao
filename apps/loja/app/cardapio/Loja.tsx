@@ -20,6 +20,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { precoDaEscolha, type EscolhaNaTela, type SituacaoDoProduto } from "@erp/dominio/cardapio";
 import {
+  enderecoDaFotoNaLoja,
   LINHAS_NO_CARRINHO,
   NOME_DA_FORMA_DE_RECEBER,
   QUANTIDADE_POR_LINHA,
@@ -540,6 +541,7 @@ export function Loja() {
                 const vende = podeVender(p.situacao);
                 return (
                   <li key={p.id} className="lo-produto" data-testid={`produto-${p.id}`}>
+                    <FotoDoProduto produto={p} />
                     <div className="lo-produto__texto">
                       <span className="lo-produto__nome">{p.nome}</span>
                       <span className="lo-produto__preco">
@@ -939,6 +941,32 @@ export function Loja() {
 }
 
 /** Texto curto da escolha (tamanho, partes do combo, adicionais), só para a tela; o servidor devolve o dele. */
+/**
+ * A foto do produto no cardápio (ideia 27; decisão 0051 H13 revista), pequena e com o selo "Imagem ilustrativa", como no
+ * site. Só a que o servidor mandou (a mesma regra do site). Sem foto, ou se a foto não carregar (sem internet, foto
+ * tirada há pouco): nada no lugar, a linha fica como era. Tamanho fixo (não pula a tela) e só carrega perto de aparecer.
+ */
+function FotoDoProduto({ produto }: { produto: ItemDoCardapioOnline }) {
+  const [falhou, setFalhou] = useState(false);
+  if (!produto.foto || falhou) return null;
+  return (
+    <span className="lo-produto__foto" data-testid="foto-do-produto">
+      <img
+        src={enderecoDaFotoNaLoja(produto.id, produto.foto)}
+        alt={produto.nome}
+        width={TAMANHO_DA_FOTO}
+        height={TAMANHO_DA_FOTO}
+        loading="lazy"
+        decoding="async"
+        onError={() => setFalhou(true)}
+      />
+      <span className="lo-produto__selo-foto">Imagem ilustrativa</span>
+    </span>
+  );
+}
+/** Lado da foto no cardápio, em pixels de tela (o CSS usa o mesmo). */
+const TAMANHO_DA_FOTO = 96;
+
 function detalheDaEscolha(p: ItemDoCardapioOnline, e?: EscolhaNaTela): string[] {
   const x = p.escolhas;
   if (!x || !e) return [];

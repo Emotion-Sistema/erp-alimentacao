@@ -102,8 +102,20 @@ export type LojaAgora = {
   cartaoPedeCodigo: boolean;
 };
 
-/** Produto do cardápio online: o mesmo do atendente, com o preço do delivery, sem foto nem tempo de preparo. */
-export type ItemDoCardapioOnline = Omit<ItemDoCardapio, "fotoId" | "tempoPreparoMin">;
+/**
+ * A foto de um produto no cardápio online (ideia 27; decisão 0051 H13 revista): só a versão (muda quando a foto muda) e o
+ * tamanho, para a tela reservar o lugar. Nunca o id da foto, quem enviou ou quando.
+ */
+export type FotoDoCardapioOnline = { versao: string; largura: number; altura: number };
+
+/**
+ * Produto do cardápio online: o mesmo do atendente, com o preço do delivery e a foto que o site também pode mostrar (nula
+ * quando não há), sem o id da foto nem o tempo de preparo.
+ */
+export type ItemDoCardapioOnline = Omit<ItemDoCardapio, "fotoId" | "tempoPreparoMin"> & { foto: FotoDoCardapioOnline | null };
+
+/** O endereço da foto na loja (com a versão: o navegador guarda para sempre, e a foto nova tem outro endereço). */
+export const enderecoDaFotoNaLoja = (produtoId: number, foto: FotoDoCardapioOnline) => `/api/loja/foto/${produtoId}?v=${foto.versao}`;
 
 export type CardapioOnline = { loja: LojaAgora; itens: ItemDoCardapioOnline[]; bairros: BairroAtendido[] };
 

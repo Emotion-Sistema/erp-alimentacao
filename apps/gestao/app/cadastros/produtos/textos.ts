@@ -249,7 +249,7 @@ export const TP = {
   },
   foto: {
     legenda: "Foto",
-    ajuda: "Foto quadrada ou deitada, bem iluminada. O sistema ajusta o tamanho sozinho.",
+    ajuda: 'Foto quadrada ou deitada, bem iluminada. O sistema ajusta o tamanho sozinho. Aparece no site e no cardápio da loja online, com o aviso "Imagem ilustrativa".',
     exemplo: "O X-Salada no prato, visto de cima, perto da janela. Pode escolher da galeria ou tirar com a câmera do celular.",
     alt: (nome: string) => `Foto de ${nome}`,
     semFoto: "Sem foto",

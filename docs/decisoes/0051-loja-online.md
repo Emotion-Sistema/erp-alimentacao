@@ -108,8 +108,10 @@ Fatos:
 - **H12. A loja online é a da unidade do site** (a casa tem uma loja só). Atenção: a gestão grava as regras e os bairros
   na unidade do cargo de quem está mexendo, e a loja pública lê a unidade do site (a primeira). Hoje é a mesma; com uma
   segunda loja, as duas precisam passar a escolher a unidade explicitamente.
-- **H13. Sem fotos dos produtos na parte 1.** A loja mostra nome, preço e situação; as fotos entram quando o cardápio do
-  site e o da loja forem a mesma página (RC-07 §11.1).
+- **H13. Fotos aparecem na loja** (revista em 23/12/2026; antes: "sem fotos dos produtos na parte 1", até o cardápio do
+  site e o da loja serem a mesma página, RC-07 §11.1). **Motivo:** o responsável viu no Android que o cardápio da loja não
+  tinha fotos e pediu "pode colocar as fotos" (ideia 27 do cliente): cardápio sem foto vende menos e o cliente não vê o
+  que está pedindo. Ver a seção "Fotos no cardápio (23/12/2026)" abaixo.
 - **H14. Bairros de exemplo na semente** ("Centro (exemplo)", "Jardim Exemplo", "Vila Exemplo" e um desativado) só para a
   homologação funcionar até a casa cadastrar os bairros de verdade.
 
@@ -122,6 +124,35 @@ Fatos:
   de estoque ou das regras): o cliente pode ver "Tudo certo" por alguns segundos depois de a loja pausar. Isso é só a
   revisão. O `pedir` da E27 confere a pausa, o horário e o estoque **dentro da transação do pedido, sem usar a memória**
   (revisão da parte 1, segunda rodada).
+
+## Fotos no cardápio (23/12/2026; ideia 27, H13 revista)
+1. **Qual foto aparece:** a mesma que o site pode mostrar, pela mesma regra do banco: a foto **ativa** (decisão 0022) de
+   produto ativo de categoria ativa (`vitrine_foto`, migração 0052). A migração **0096** cria a visão `loja_foto`, que só lê
+   a `vitrine_foto` e troca o endereço do site (o slug) pelo id do produto (a referência da loja); a regra não é repetida.
+   Foto tirada, trocada (a antiga), recusada no envio, de produto ou de categoria desativados: não aparece.
+   Hipótese: o "escondido só no site" do painel (CMS, decisão 0052) vale só para o site, como o nome diz; o produto
+   escondido no site continua na loja, com a foto dele.
+2. **O cardápio** (`GET /api/loja/cardapio`) leva em cada produto `foto: { versao, largura, altura }` ou `null`. A versão são
+   os 16 primeiros caracteres do sha256 (a mesma do site). Nunca o id da foto, quem enviou, quando nem o sha256 inteiro.
+3. **A rota** `GET /api/loja/foto/<id do produto>?v=<versão>` (`verFoto`): id só com dígitos; o que a visão não mostra
+   responde o mesmo 404; versão errada ou faltando manda (308) para o endereço certo, como o site; com a versão certa,
+   guardada para sempre no aparelho (`immutable`, ETag, 304); `image/webp`, `nosniff` e CSP `sandbox`, como a foto da
+   gestão. **Limite de requisições** pelo mesmo mecanismo das outras rotas da loja: 600 por minuto por IP e o fusível de
+   120.000 por minuto para todos (hipótese: cinco cardápios cheios por minuto num IP, com folga para a rede de celular que
+   junta muitos clientes num IP só; o aparelho só pede cada foto uma vez).
+4. **Papel `erp_loja`:** lê só a visão `loja_foto`. Da tabela `produto_foto`, só as colunas `id`, `produto_id` e `ativa` (o
+   cardápio da unidade confere qual é a foto ativa); antes lia a tabela inteira (arquivo, quem enviou, fotos antigas).
+   Executa a função `site_slug` (o PostgreSQL confere as funções de uma visão em quem consulta); por isso a 0096 dá a ela
+   o caminho de busca fixo (`pg_catalog, public, pg_temp`), como toda função que a loja alcança (revisão da 0083). A volta
+   tira a visão e devolve a função como era.
+5. **A tela:** foto de 96 x 96 à esquerda do nome, com o selo "Imagem ilustrativa" no canto, como no site; largura e
+   altura fixas (a lista não pula), `loading="lazy"` e o nome do produto como texto alternativo. Produto sem foto: a linha
+   fica exatamente como antes (nada no lugar). Se a foto não carregar (sem internet, foto tirada há pouco), some da linha
+   em vez de mostrar imagem quebrada. **Sem variante pequena:** a foto servida é a de até 1200 px gravada pela 0022 (50 a
+   200 KB); não existe hoje uma versão reduzida. Se pesar no celular, a melhoria é gravar uma miniatura junto (pendência).
+6. Evidência: `apps/loja/testes/fotos-api.teste.ts` (no papel `erp_loja`), `packages/banco/testes/migracao-0096.teste.ts`,
+   `packages/dominio/testes/loja-online.teste.ts` e `loja-papel.teste.ts` (atualizados) e o teste de tela
+   `apps/gestao/testes-tela/loja-fotos.spec.ts` (celular, antes e depois, com as fotos da tela).
 
 ## Parte 2 (decisão 0053)
 A conta do cliente, os descontos de funcionário e de convênio no delivery e o aplicativo instalável estão na decisão

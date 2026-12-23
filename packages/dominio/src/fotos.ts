@@ -234,3 +234,29 @@ export async function fotosAtivas(db: Banco, produtoIds: number[]): Promise<Map<
   const linhas = await db.selectFrom("produto_foto").select(["id", "produto_id"]).where("produto_id", "in", produtoIds).where("ativa", "=", true).execute();
   return new Map(linhas.map((l) => [l.produto_id, l.id]));
 }
+
+// ---------------------------------------------------------------- fotos no cardápio da loja online (ideia 27)
+
+/**
+ * As fotos que o cardápio da loja online mostra (migração 0096, decisão 0051 H13 revista): a visão `loja_foto`, que lê a
+ * vitrine_foto do SITE (a mesma regra: foto ativa de produto ativo de categoria ativa). Só a versão e o tamanho, nunca o
+ * id da foto, quem enviou ou quando. Produto sem foto (ou com a foto tirada): fica fora do mapa.
+ */
+export async function fotosDoCardapioOnline(db: Banco, produtoIds: number[]): Promise<Map<number, { versao: string; largura: number; altura: number }>> {
+  if (!produtoIds.length) return new Map();
+  const r = await sql<{ produto_id: number; versao: string; largura: number; altura: number }>`
+    SELECT produto_id, versao, largura, altura FROM loja_foto WHERE produto_id = ANY(${produtoIds}::integer[])`.execute(db);
+  return new Map(r.rows.map((x) => [x.produto_id, { versao: x.versao, largura: x.largura, altura: x.altura }]));
+}
+
+/**
+ * O arquivo de uma foto do cardápio da loja online, pelo id do produto (só dígitos, como no resto da loja). Só o que a
+ * visão `loja_foto` mostra (a regra do site); qualquer outro caso (id torto, produto sem foto, foto tirada ou trocada,
+ * produto desativado): nulo, e a rota responde 404 igual para todos.
+ */
+export async function fotoDoCardapioOnline(db: Banco, produto: unknown): Promise<{ conteudo: Buffer; versao: string } | null> {
+  const id = typeof produto === "string" && /^[1-9][0-9]{0,9}$/.test(produto) ? Number(produto) : 0;
+  if (!id || id > MAIOR_ID) return null;
+  const r = await sql<{ conteudo: Buffer; versao: string }>`SELECT conteudo, versao FROM loja_foto WHERE produto_id = ${id}`.execute(db);
+  return r.rows[0] ?? null;
+}
