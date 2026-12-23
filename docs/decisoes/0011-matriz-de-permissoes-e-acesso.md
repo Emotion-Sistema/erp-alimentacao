@@ -340,6 +340,27 @@ rara; a espera não pesa na loja. Só
     Vale para qualquer pessoa, não só o sócio investidor (é o caminho de quem não tem mais ninguém no sistema para zerar).
     Manual: `infra/homologacao/LEIA-ME.md`. Mesmo assim, o recomendado continua: dois sócios investidores com o segundo
     fator configurado.
+  - **Pessoas de teste pelo terminal da homologação (`erp pessoas-de-teste`, 23/12/2026; pedido do responsável, revisão
+    do PR 389).** Cria uma pessoa de teste por cargo, menos o sócio investidor (nome "Teste " + o nome do cargo, usuário
+    `teste.` + o cargo; `packages/dominio/src/pessoas-de-teste.ts`, `scripts/pessoas-de-teste.ts`), todas com a senha
+    que quem roda digita no terminal (duas vezes, sem eco, pelo menos 10 caracteres; o repositório é público e não guarda
+    senha nenhuma), sem troca no primeiro acesso. Quem já existe com o mesmo usuário ganha essa senha e o cargo, se
+    faltar; não é duplicado e fica com a matrícula. Limites:
+    - **só usuários que começam com `teste.`**; ninguém de teste ganha o cargo de sócio investidor, e quem é sócio
+      investidor (ou está desligado) não é mexido;
+    - **só na homologação**: recusa sem `ERP_AMBIENTE=homologacao` no contêiner (produção, vazio, desenvolvimento e
+      treino; o treino tem as pessoas da semente dele) e recusa antes do Docker se o `erp.env` do servidor declarar
+      `ERP_AMBIENTE=producao` (com ou sem `export`);
+    - **o segundo fator não muda**: sócio gerente, administrador e programador configuram o autenticador no primeiro
+      acesso;
+    - **quarentena**: o cargo dado pelo comando grava a própria pessoa como quem deu (`criado_por`), então conta como
+      cargo dado pelo sistema e o Programador de teste começa na quarentena de 24 h (H5/H7), como o criado pela tela; com
+      `criado_por` vazio ele nasceria fora dela e poderia mexer no sócio investidor na hora. O Programador de teste que
+      já passou da quarentena e não configurou o autenticador não tem a senha trocada (o comando pula e diz por quê);
+    - na trava das mudanças de cargo (H4), auditoria sem autor com `via: terminal_do_servidor` e o comando (nunca a
+      senha nem o código), aviso urgente aos sócios investidores a cada mudança no Programador (ou na senha e no código de
+      quem a quarentena protege). Nada é apagado; a segunda rodada com a mesma senha não muda nada.
+    Mesma defesa dos outros comandos do terminal: só quem tem acesso ao servidor usa.
   - **Login do sócio investidor (ou do programador) bloqueado por senhas erradas: aviso urgente** (4ª rodada da revisão do
     PR 357). Qualquer pessoa que saiba o usuário ou a matrícula erra a senha 5 vezes e bloqueia o login por 15 minutos;
     repetindo a cada 15 minutos, mantém o sócio investidor fora, e antes ninguém ficava sabendo. Agora, quando o bloqueio

@@ -193,6 +193,7 @@ jobs:
           bash infra/homologacao/conferir-variaveis.sh
           bash infra/homologacao/conferir-atualizador.sh
           bash infra/homologacao/conferir-zerar-segundo-fator.sh
+          bash infra/homologacao/conferir-pessoas-de-teste.sh
       - name: Imagem, migrações com papéis separados, HTTPS, login pelo proxy
         run: bash infra/homologacao/ensaio-local.sh
       # A mesma imagem do ensaio acima (o "commit" de mentira dele): o erp treino zerar de verdade (E24, decisão 0050).
@@ -219,6 +220,7 @@ jobs:
         run: |
           shellcheck -S warning -x infra/backup/*.sh infra/backup/ensaio/*.sh
           bash infra/backup/ensaio/conferir-registro.teste.sh
+          bash infra/backup/ensaio/ligar-respostas.teste.sh
       - name: Mudou algo do backup?
         id: mudou
         run: |

@@ -57,7 +57,8 @@ export async function acaoDeOperar(db: Banco, cfg: { tela: string; tipos: readon
 
 // ---------- código pessoal ----------
 
-const codigoValido = z
+/** A regra do código pessoal do tablet (4 números, nem todos iguais, sem sequência). */
+export const codigoValido = z
   .string()
   .regex(/^[0-9]{4}$/, "O código tem 4 números.")
   .refine((c) => !/^(\d)\1{3}$/.test(c), "Não use 4 números iguais.")

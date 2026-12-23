@@ -110,6 +110,37 @@ montar_banco() {
   docker build --quiet ${ERP_MONTAR_ARGS:-} -t erp-banco:16 -f "$ERP_CODIGO/infra/backup/Dockerfile" "$ERP_CODIGO/infra/backup" >/dev/null
 }
 
+# limpar_resposta <nome da variável>: tira espaço, tabulação e fim de linha do Windows (\r) do começo e do fim (o que
+# vem junto quando se cola do painel do fornecedor). O meio fica como está.
+limpar_resposta() {
+  local -n _resposta="$1"
+  _resposta="${_resposta#"${_resposta%%[![:space:]]*}"}"
+  _resposta="${_resposta%"${_resposta##*[![:space:]]}"}"
+}
+
+# ler_destino_do_backup: as cinco respostas do ligar.sh, lidas da entrada nesta ordem: endereço, região, balde, ID da
+# chave e segredo (que não aparece na tela). Limpa o começo e o fim de cada uma (limpar_resposta); no endereço, tira
+# também "https://" na frente e "/" no fim. Depois, a conferência rígida de caracteres: qualquer outro caractere
+# (espaço no meio, acento, aspas) recusa e nada é gravado. Deixa as respostas em endpoint, regiao, balde, chave e
+# segredo. Nunca mostra o segredo, nem no erro (só o nome do campo).
+# shellcheck disable=SC2034 # as respostas ficam nas variáveis para quem chamou (ligar.sh)
+ler_destino_do_backup() {
+  read -rp "Endereço (endpoint, ex.: s3.us-east-005.backblazeb2.com): " endpoint || true
+  read -rp "Região (ex.: us-east-005): " regiao || true
+  read -rp "Nome do balde (bucket): " balde || true
+  read -rp "ID da chave de acesso: " chave || true
+  read -rsp "Segredo da chave de acesso (não aparece na tela): " segredo || true
+  echo
+  local v
+  for v in endpoint regiao balde chave segredo; do limpar_resposta "$v"; done
+  if [[ "${endpoint,,}" == https://* ]]; then endpoint="${endpoint:8}"; fi
+  while [[ "$endpoint" == */ ]]; do endpoint="${endpoint%/}"; done
+  for v in endpoint regiao balde chave segredo; do
+    [ -n "${!v}" ] || { echo "Faltou preencher: $v"; return 1; }
+    [[ "${!v}" =~ ^[A-Za-z0-9./_+=:-]+$ ]] || { echo "Caractere estranho em $v (copie de novo do painel)."; return 1; }
+  done
+}
+
 agora_s() { date +%s; }
 # "12 s", "3 min 4 s", "1 h 2 min".
 duracao() {

@@ -124,7 +124,8 @@ continua (a atualização automática não sobe um banco vazio): corrija e rode 
 ## Ligar no servidor (uma vez, só com o "ok" do responsável)
 Pré-requisito: o destino contratado (decisão 0049, opções) e uma chave de acesso **só do balde**.
 1. No terminal do servidor (como no preparo da homologação): `erp backup ligar` (ou `bash /opt/erp/codigo/infra/backup/ligar.sh homologacao`).
-2. Ele pergunta endereço, região, balde, ID da chave e segredo (o segredo não aparece na tela), gera a chave de
+2. Ele pergunta endereço, região, balde, ID da chave e segredo (o segredo não aparece na tela; espaço ou fim de linha
+   colado a mais no começo ou no fim, e o `https://` e a `/` do fim do endereço, saem sozinhos), gera a chave de
    criptografia ali mesmo, reinicia **só o banco** (alguns segundos), faz o primeiro backup e liga os timers.
 3. Rode `erp backup kit` e guarde o kit (veja acima). Depois feche o terminal.
 4. Mande ao Claude a foto do fim da tela (sem o kit!).
@@ -140,6 +141,7 @@ Pré-requisito: o destino contratado (decisão 0049, opções) e uma chave de ac
   (histórico da linha nova, timers) e verificação com pedaço faltando.
 - `bash infra/backup/ensaio/medir-wal.sh`: quanto registro e quantos envios por dia o sistema parado gera.
 - `bash infra/backup/ensaio/conferir-registro.teste.sh`: a conferência de buracos, sem Docker.
+- `bash infra/backup/ensaio/ligar-respostas.teste.sh`: as respostas coladas no `ligar.sh` (espaço, `\r`, `https://`), sem servidor.
 - Na sessão do Claude: `ERP_CA_EXTRA=/root/.ccr/ca-bundle.crt ERP_ENSAIO_ESPELHO=mirror.gcr.io/library/`.
 - Ensaiar de novo a cada 3 meses e depois de mudança grande (skill `ensaio-restauracao`).
 
