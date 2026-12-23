@@ -715,6 +715,11 @@ export async function salvarPremio(db: Banco, ator: Ator | null, dados: unknown)
 
 /** O presente ligado só em pontos (parte 4 da 0072, H45; o banco também confere). */
 export const PRESENTE_SO_EM_PONTOS = "Por enquanto o presente só pode ser em pontos: escolha \"Pontos extras\" para ligar.";
+/**
+ * H45 (responsável, 23/12/2026): "nunca prêmio em dinheiro, sempre em pontos ou desconto em produtos". Nenhum presente
+ * passa a ser em R$ (o banco também recusa, migração 0097); o desconto em produto fica para a parte 6.
+ */
+export const PRESENTE_SEM_DINHEIRO = "O Clube não dá presente em dinheiro: escolha \"Pontos extras\".";
 
 /**
  * Muda um presente automático (campo ausente fica como está). O benefício decide o que vale:
@@ -732,6 +737,7 @@ export async function salvarPresente(db: Banco, ator: Ator | null, dados: unknow
       const trocouBeneficio = beneficio !== antes.beneficio;
       let valor = d.valor === undefined ? (trocouBeneficio ? null : antes.valor) : d.valor;
       let produtoId = d.produtoId === undefined ? (trocouBeneficio ? null : antes.produtoId) : d.produtoId;
+      if (beneficio === "desconto_valor" && trocouBeneficio) throw new ErroDeRegra("dados_invalidos", PRESENTE_SEM_DINHEIRO);
       if (beneficio === "produto" && d.valor != null)
         throw new ErroDeRegra("dados_invalidos", "Produto grátis não tem valor: escolha só o produto.");
       if (beneficio !== "produto" && d.produtoId != null)

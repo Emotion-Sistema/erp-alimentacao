@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { ENTRADA_PARA_CONFERIR } from "../../../packages/dominio/src/clube-membro-comum";
 import { cpfFicticio } from "../../../packages/dominio/src/matricula-comum";
 import { URL_LOJA } from "./playwright.config";
 import { abrirLojaParaOTeste, avisoNaTela, consultar, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
@@ -170,6 +171,55 @@ for (const t of [
     await semEstouroDeLargura(page);
   });
 }
+
+/** Preenche e manda o formulário do Clube (o CEP pelo simulador, o número e um complemento). */
+async function pedirParaEntrar(page: Page, cpf: string, nascimento: string, complemento: string) {
+  const clube = page.getByTestId("conta-clube");
+  await clube.getByLabel("CPF", { exact: true }).fill(cpf);
+  await clube.getByLabel("Data de nascimento", { exact: true }).fill(nascimento);
+  await clube.getByLabel("CEP", { exact: true }).fill("36010-123");
+  await clube.getByRole("button", { name: "Buscar endereço" }).click();
+  await expect(clube.getByLabel("Rua", { exact: true })).toHaveValue("Rua do Teste");
+  await clube.getByLabel("Número", { exact: true }).fill("88");
+  await clube.getByLabel("Complemento (opcional)", { exact: true }).fill(complemento);
+  await clube.getByTestId("aceite-clube").check();
+  await clube.getByRole("button", { name: "Entrar no Clube" }).click();
+}
+
+test("entrada que bate com outra conta do Clube (H44): só a mensagem do gerente, sem o formulário e sem o motivo", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const agora = Date.now();
+  const nascimento = `1971-04-${String(1 + (agora % 28)).padStart(2, "0")}`;
+  // A primeira conta entra no Clube.
+  await criarConta(page, `tela.clube.primeira.${agora}@exemplo.com`);
+  const cpfDaPrimeira = cpfFicticio();
+  await pedirParaEntrar(page, cpfDaPrimeira, nascimento, `Casa ${agora}`);
+  await expect(page.getByText("Pronto: você está no Clube E-MOTION.")).toBeVisible();
+  await page.getByRole("button", { name: "Sair deste aparelho" }).click();
+  await expect(page.getByText("Você saiu da conta neste aparelho.")).toBeVisible();
+
+  // Outra conta, com o mesmo telefone (o de criarConta) e o mesmo nascimento, outro CPF e outro complemento.
+  const email = `tela.clube.segunda.${agora}@exemplo.com`;
+  await criarConta(page, email);
+  await pedirParaEntrar(page, cpfFicticio(), nascimento, `Fundos ${agora}`);
+  await expect(avisoNaTela(page)).toHaveText(ENTRADA_PARA_CONFERIR);
+  const clube = page.getByTestId("conta-clube");
+  await expect(clube.getByTestId("clube-em-conferencia")).toHaveText(ENTRADA_PARA_CONFERIR);
+  await expect(clube.getByRole("button", { name: "Entrar no Clube" })).toHaveCount(0);
+  // A tela não diz o que bateu nem nada da outra pessoa.
+  for (const dado of [cpfDaPrimeira, `Casa ${agora}`, "CPF igual", "igual ao de", "bateu"]) await expect(page.locator("body")).not.toContainText(dado);
+  await semEstouroDeLargura(page);
+  // A conta continua normal (pede sem o Clube) e, depois de recarregar, a espera continua.
+  await page.reload();
+  await expect(clube.getByTestId("clube-em-conferencia")).toHaveText(ENTRADA_PARA_CONFERIR);
+  await expect(page.getByRole("heading", { name: "Olá, Cliente do Clube" })).toBeVisible();
+  expect(consultar(`SELECT count(*) FROM clube_entrada_conferencia e JOIN cliente_dados d ON d.conta_id = e.conta_id WHERE d.email = '${email}'`)).toBe("1");
+  // Liberada pela gestão (aqui direto pela função do banco, com o gerente da semente): a conta mostra o membro.
+  sql(`SELECT clube_entrada_liberar(e.id, (SELECT id FROM usuario WHERE login = 'gerente'), NULL) FROM clube_entrada_conferencia e JOIN cliente_dados d ON d.conta_id = e.conta_id WHERE d.email = '${email}'`);
+  await page.reload();
+  await expect(clube.getByTestId("membro-do-clube")).toBeVisible();
+  await expect(clube.getByTestId("clube-em-conferencia")).toHaveCount(0);
+});
 
 test("com o Clube desligado, a conta diz que ainda não começou e não mostra o formulário", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });

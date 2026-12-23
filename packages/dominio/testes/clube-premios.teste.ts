@@ -44,6 +44,9 @@ import {
   pedirDeNovoDaConta,
   PREMIO_SALDO_NEGATIVO,
   PREMIO_SO_PARA_MEMBRO,
+  PRESENTE_SEM_DINHEIRO,
+  liberarEntradaDoClube,
+  ENTRADA_PARA_CONFERIR,
   PRESENTE_SO_EM_PONTOS,
   PRODUTO_NAO_SERVE_DE_PREMIO,
   ProvedorPixSimulado,
@@ -85,7 +88,7 @@ import {
   VERSAO_DO_ACEITE_DO_CLUBE,
   type Ator,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, encerrarOsAbertos, prepararDados } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, encerrarOsAbertos, prepararDados, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -109,7 +112,8 @@ let premioCafe: number;
 const s = randomUUID().slice(0, 6).replace(/[^a-z0-9]/g, "x");
 let n = 0;
 const nome = (b: string) => `${b} ${s} ${++n}`;
-const telefone = () => `329${String(10_000_000 + Math.floor(Math.random() * 89_999_999)).slice(0, 8)}`;
+// Telefone e complemento únicos: a entrada no Clube compara com as outras contas do Clube (H44).
+const telefone = telefoneDeTeste;
 const REGRAS_DA_LOJA = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, limitePorFaixa: null, faixaMinutos: 30, prazoExtraMin: 0 };
 const TODO_DIA = [1, 2, 3, 4, 5, 6, 7].map((dia) => ({ dia, modo: "todo_horario", inicio: null, fim: null }));
 /** Clube ligado, 5% em tudo, sem teto, 2 pontos por real, valendo 12 meses. */
@@ -223,7 +227,7 @@ async function novaConta() {
 }
 type Conta = Awaited<ReturnType<typeof novaConta>>;
 const ip = () => `198.51.100.${++n % 250}`;
-const cadastro = (nascimento = "1990-05-10") => ({ cpf: cpfFicticio(), nascimento, cep: "36010-010", endereco: ENDERECO, aceites: { clube: VERSAO_DO_ACEITE_DO_CLUBE } });
+const cadastro = (nascimento = "1990-05-10") => ({ cpf: cpfFicticio(), nascimento, cep: "36010-010", endereco: { ...ENDERECO, complemento: complementoDeTeste() }, aceites: { clube: VERSAO_DO_ACEITE_DO_CLUBE } });
 async function membro(nascimento?: string) {
   const c = await novaConta();
   await entrarNoClube(loja, c.segredo, cadastro(nascimento), { ip: ip() });
@@ -320,7 +324,7 @@ describe("as regras dos prêmios para o cliente", () => {
       TEXTO_DO_PRESENTE_SENTIMOS_FALTA,
       TEXTOS_DOS_PREMIOS_PROVISORIOS,
     ].join("\n");
-    expect({ v: VERSAO_DAS_REGRAS_DOS_PREMIOS, r: resumo(todos) }).toEqual({ v: "2026-12-23", r: resumo(todos) });
+    expect({ v: VERSAO_DAS_REGRAS_DOS_PREMIOS, r: resumo(todos) }).toEqual({ v: "2026-12-23b", r: resumo(todos) });
     expect(resumo(todos)).toBe(RESUMO_DOS_TEXTOS_DOS_PREMIOS);
     const sem = regrasDosPremios([]);
     expect(sem).toContain(TEXTO_DOS_PONTOS_USADOS_NAO_VOLTAM);
@@ -333,6 +337,19 @@ describe("as regras dos prêmios para o cliente", () => {
       "Presente de boas-vindas: 50 pontos no seu primeiro pedido pago pelo app depois de entrar no Clube, válidos por 30 dias. Se esse pedido for cancelado ou devolvido, os pontos do presente que ainda não venceram saem junto, e o presente volta a valer no próximo pedido pago.",
     );
     expect(com).toContain("Sentimos sua falta: 1 ponto quando você fica 45 dias sem pedir pelo app, válidos por 1 dia.");
+    // H55: o aniversário vale na semana dele (a validade em dias do presente não entra na frase).
+    const aniversario = regrasDosPremios([{ tipo: "aniversario", pontos: 120, validadeDias: 10, diasSemPedir: null }]);
+    expect(aniversario.at(-1)).toBe(
+      "Presente de aniversário: 120 pontos na semana do seu aniversário, uma vez por ano. Os pontos entram no dia do aniversário e valem até o fim do sexto dia depois dele (quem nasceu em 29 de fevereiro: nos anos sem esse dia, a semana começa em 28 de fevereiro).",
+    );
+    // H45 e H57 (responsável, 23/12/2026): "não existe prêmio em dinheiro". Nenhuma regra dos prêmios e presentes fala em
+    // reais ou em valor do ponto (o valor de referência é só da gestão).
+    const todasAsRegras = regrasDosPremios([
+      { tipo: "boas_vindas", pontos: 50, validadeDias: 30, diasSemPedir: null },
+      { tipo: "aniversario", pontos: 120, validadeDias: 10, diasSemPedir: null },
+      { tipo: "sentimos_falta", pontos: 1, validadeDias: 1, diasSemPedir: 45 },
+    ]).join(" ");
+    expect(todasAsRegras).not.toMatch(/R\$|reais|real\b|centavo|valor de referência|vale R/i);
     // A ordem dos lotes mudou na parte 4 (os que vencem primeiro): o texto da validade e a versão das regras dos pontos.
     expect(VERSAO_DAS_REGRAS_DOS_PONTOS).toBe("2026-12-22b");
     expect(TEXTO_DOS_PONTOS_VALIDADE).toContain("os que vencem primeiro vão primeiro");
@@ -374,6 +391,31 @@ describe("prêmios em versões (só os sócios e o programador)", () => {
     // O presente só liga em pontos (H45); desligado, o cadastro antigo fica como está.
     expect((await erroDe(salvarPresente(db, socio, { tipo: "aniversario", ligado: true, beneficio: "desconto_percentual", valor: 1000 }))).message).toBe(PRESENTE_SO_EM_PONTOS);
     expect((await erroDoBanco(sql`UPDATE clube_presente SET ligado = true, beneficio = 'desconto_percentual', valor = 1000 WHERE tipo = 'aniversario'`.execute(db))).message).toMatch(/clube_presente_so_pontos/);
+  });
+
+  it("H45 (responsável, 23/12/2026): presente em dinheiro nunca. Nenhum presente PASSA a ser desconto em R$; o guardado assim não liga", async () => {
+    // Pela gestão, nem desligado: "desconto em R$" é recusado.
+    expect((await erroDe(salvarPresente(db, socio, { tipo: "boas_vindas", ligado: false, beneficio: "desconto_valor", valor: 500 }))).message).toBe(PRESENTE_SEM_DINHEIRO);
+    expect((await erroDe(salvarPresente(db, socio, { tipo: "boas_vindas", ligado: true, beneficio: "desconto_valor", valor: 500 }))).message).toBe(PRESENTE_SEM_DINHEIRO);
+    // Pelo banco, nem pelo superusuário (e nem pela gestão direto na tabela).
+    expect((await erroDoBanco(sql`UPDATE clube_presente SET beneficio = 'desconto_valor', valor = 500 WHERE tipo = 'boas_vindas'`.execute(db))).message).toMatch(/em dinheiro/);
+    expect((await erroDoBanco(sql`UPDATE clube_presente SET beneficio = 'desconto_valor', valor = 500 WHERE tipo = 'boas_vindas'`.execute(app))).message).toMatch(/em dinheiro/);
+    // O cadastro herdado da 0018 que já estava em R$ (montado só aqui, com os gatilhos desligados): fica guardado, desligado;
+    // ligar é recusado (pela gestão e pelo banco); dá para trocar para pontos e ligar.
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`UPDATE clube_presente SET ligado = false, beneficio = 'desconto_valor', valor = 500, produto_id = NULL WHERE tipo = 'boas_vindas'`.execute(trx);
+    });
+    try {
+      expect((await erroDe(salvarPresente(db, socio, { tipo: "boas_vindas", ligado: true }))).message).toBe(PRESENTE_SO_EM_PONTOS);
+      expect((await erroDoBanco(sql`UPDATE clube_presente SET ligado = true WHERE tipo = 'boas_vindas'`.execute(db))).message).toMatch(/clube_presente_so_pontos/);
+      // Mexer só na mensagem do herdado (desligado) continua possível.
+      await salvarPresente(db, socio, { tipo: "boas_vindas", mensagem: "Bem-vindo" });
+      expect((await sql<{ beneficio: string; ligado: boolean }>`SELECT beneficio, ligado FROM clube_presente WHERE tipo = 'boas_vindas'`.execute(db)).rows[0]).toEqual({ beneficio: "desconto_valor", ligado: false });
+    } finally {
+      await salvarPresente(db, socio, { tipo: "boas_vindas", ...PRESENTE_DESLIGADO, mensagem: "" });
+    }
+    expect((await sql<{ beneficio: string }>`SELECT beneficio FROM clube_presente WHERE tipo = 'boas_vindas'`.execute(db)).rows[0]!.beneficio).toBe("pontos");
   });
 
   it("valor de referência: vazio no começo, só sugestão; os pontos em aberto só como número; esvaziar volta a vazio", async () => {
@@ -794,33 +836,143 @@ describe("presentes automáticos (desligados até um sócio ligar; só em pontos
     }
   });
 
-  it("aniversário: no mês, uma vez por ano, só para membro; o presente se troca por prêmio e vence pela validade dele", async () => {
+  /** O dia de hoje mais `k` dias no relógio da loja (AAAA-MM-DD). */
+  const diaDaLoja = async (k: number) => (await sql<{ d: string }>`SELECT to_char(hoje_na_loja() + ${k}::int, 'YYYY-MM-DD') AS d`.execute(db)).rows[0]!.d;
+  /** Um nascimento de 1988 (ano bissexto: o 29/02 existe) no dia de hoje + `k` dias. */
+  const nascidoEm = async (k: number) => `1988-${(await diaDaLoja(k)).slice(5)}`;
+  /** O lote do presente de aniversário: os pontos, a referência e quando vence. */
+  const aniversarioDe = async (contaId: number) =>
+    (
+      await sql<{ pontos: number; ref: string; expira: Date }>`SELECT pontos, presente_ref AS ref, expira_em AS expira FROM clube_ponto_movimento
+        WHERE conta_id = ${contaId} AND tipo = 'presente' AND presente = 'aniversario' ORDER BY id`.execute(db)
+    ).rows;
+  /** O fim do dia hoje + `k` no fuso da loja, calculado à parte (a meia-noite que começa o dia seguinte). */
+  const fimDoDia = async (k: number) =>
+    (
+      await sql<{ t: Date }>`SELECT ((hoje_na_loja() + ${k}::int + 1)::timestamp AT TIME ZONE (SELECT u.fuso_horario FROM unidade u ORDER BY u.id LIMIT 1)) AS t`.execute(db)
+    ).rows[0]!.t;
+  /** Só no banco de teste: o nascimento guardado do membro passa a ser outro (pela loja ele não muda, H7). */
+  async function mudarNascimento(contaId: number, nascimento: string) {
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`UPDATE clube_membro_dados SET nascimento = ${nascimento}::date WHERE conta_id = ${contaId}`.execute(trx);
+    });
+  }
+
+  it("aniversário (H55): na semana do aniversário, do dia até 6 dias depois; vence no fim do 6º dia; uma vez por ano; troca por prêmio", async () => {
+    // Quem já está no Clube quando o presente é ligado: o worker dá.
+    const fora = await membro(await nascidoEm(40));
+    const hojeNo = await membro(await nascidoEm(40));
+    const seisAtras = await membro(await nascidoEm(40));
+    const seteAtras = await membro(await nascidoEm(40));
+    const amanha = await membro(await nascidoEm(40));
+    const saiu = await membro(await nascidoEm(40));
+    await mudarNascimento(hojeNo.contaId, await nascidoEm(0));
+    await mudarNascimento(seisAtras.contaId, await nascidoEm(-6));
+    await mudarNascimento(seteAtras.contaId, await nascidoEm(-7));
+    await mudarNascimento(amanha.contaId, await nascidoEm(1));
+    await mudarNascimento(saiu.contaId, await nascidoEm(0));
+    await sairDoClube(loja, saiu.segredo, { confirmar: true });
     await salvarPresente(db, socio, { tipo: "aniversario", ligado: true, beneficio: "pontos", valor: 120, validadeDias: 10 });
     try {
-      const m = await membro(await nascidoEsteMes());
-      const outro = await membro(await nascidoOutroMes());
-      const saiu = await membro(await nascidoEsteMes());
-      await sairDoClube(loja, saiu.segredo, { confirmar: true });
-      expect(await darPresentesDoClube(worker)).toBeGreaterThanOrEqual(1);
+      expect(await darPresentesDoClube(worker)).toBeGreaterThanOrEqual(2);
       expect(await darPresentesDoClube(worker)).toBe(0);
-      const ano = (await hoje()).slice(0, 4);
-      expect(await presentes(m.contaId)).toEqual([["aniversario", 120, ano, 10]]);
-      expect([...(await presentes(outro.contaId)), ...(await presentes(saiu.contaId))]).toEqual([]);
+      // O dia do aniversário: vence no fim do 6º dia depois (hoje + 6), no relógio da loja; a referência é o ano do dia.
+      expect(await aniversarioDe(hojeNo.contaId)).toEqual([{ pontos: 120, ref: (await diaDaLoja(0)).slice(0, 4), expira: await fimDoDia(6) }]);
+      // 6 dias depois do aniversário: ainda vale, até o fim de hoje (o ano é o do dia do aniversário).
+      expect(await aniversarioDe(seisAtras.contaId)).toEqual([{ pontos: 120, ref: (await diaDaLoja(-6)).slice(0, 4), expira: await fimDoDia(0) }]);
+      // 7 dias depois, amanhã, outro mês, quem saiu do Clube: nada.
+      for (const c of [seteAtras, amanha, fora, saiu]) expect(await aniversarioDe(c.contaId)).toEqual([]);
+      // Uma vez por ano: o worker de novo não repete.
+      expect(await darPresentesDoClube(worker)).toBe(0);
+      expect(await aniversarioDe(hojeNo.contaId)).toHaveLength(1);
+      // Forjado: o presente fora da semana (7 dias depois) e com o ano errado.
+      const forjar = (contaId: number, ref: string) =>
+        sql`INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, expira_em, presente, presente_ref, por) VALUES (${contaId}, 'presente', 120, now(), 'aniversario', ${ref}, ${0})`.execute(db);
+      expect((await erroDoBanco(forjar(seteAtras.contaId, (await diaDaLoja(-7)).slice(0, 4)))).message).toMatch(/fora da semana do aniversário/);
+      expect((await erroDoBanco(forjar(amanha.contaId, (await diaDaLoja(1)).slice(0, 4)))).message).toMatch(/fora da semana do aniversário/);
       // Os 120 pontos do presente pagam o café de 100.
-      await pagarEConfirmar(m, UM_SUCO(), [premioCafe]);
-      expect(await saldo(m.contaId)).toBe(20 + 18);
-      // Forjado: aniversário de quem não faz aniversário neste mês.
-      expect(
-        (await erroDoBanco(sql`INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, expira_em, presente, presente_ref, por) VALUES (${outro.contaId}, 'presente', 120, now(), 'aniversario', ${ano}, ${0})`.execute(db)))
-          .message,
-      ).toMatch(/fora do mês do aniversário/);
-      // O lote do presente vence pela data dele.
-      const lote = (await extrato(m.contaId)).find((x) => x.tipo === "presente")!.id;
+      await pagarEConfirmar(hojeNo, UM_SUCO(), [premioCafe]);
+      expect(await saldo(hojeNo.contaId)).toBe(20 + 18);
+      // O lote do presente vence na data dele.
+      const lote = (await extrato(hojeNo.contaId)).find((x) => x.tipo === "presente")!.id;
       await envelhecerLote(lote);
       await vencerPontosDoClube(app);
-      expect((await extrato(m.contaId)).filter((x) => x.tipo === "vencimento").map((x) => [x.lote_id, x.pontos])).toEqual([[lote, -20]]);
+      expect((await extrato(hojeNo.contaId)).filter((x) => x.tipo === "vencimento").map((x) => [x.lote_id, x.pontos])).toEqual([[lote, -20]]);
     } finally {
       await salvarPresente(db, socio, { tipo: "aniversario", ...PRESENTE_DESLIGADO });
+    }
+  });
+
+  it("aniversário (H55): quem entra no Clube dentro da semana ganha na hora, com a validade até o fim da semana", async () => {
+    await salvarPresente(db, socio, { tipo: "aniversario", ligado: true, beneficio: "pontos", valor: 70, validadeDias: 10 });
+    try {
+      const tres = await membro(await nascidoEm(-3));
+      expect(await aniversarioDe(tres.contaId)).toEqual([{ pontos: 70, ref: (await diaDaLoja(-3)).slice(0, 4), expira: await fimDoDia(3) }]);
+      expect((await clubeDaConta(loja, tres.contaId)).pontos!.saldo).toBe(70);
+      // Fora da semana, ao entrar: nada; sair e entrar de novo na mesma semana não repete.
+      const fora = await membro(await nascidoEm(-10));
+      expect(await aniversarioDe(fora.contaId)).toEqual([]);
+      await sairDoClube(loja, tres.segredo, { confirmar: true });
+      await entrarNoClube(loja, tres.segredo, cadastro(await nascidoEm(-3)), { ip: ip() });
+      expect(await aniversarioDe(tres.contaId)).toHaveLength(1);
+    } finally {
+      await salvarPresente(db, socio, { tipo: "aniversario", ...PRESENTE_DESLIGADO });
+    }
+  });
+
+  it("aniversário (H55): a semana pelo calendário: virada do ano (28/12 a 03/01), 29/02 em ano que não é bissexto (28/02, H60)", async () => {
+    const inicio = async (nascimento: string, hoje: string) =>
+      (await sql<{ d: string | null }>`SELECT to_char(clube_aniversario_inicio(${nascimento}::date, ${hoje}::date), 'YYYY-MM-DD') AS d`.execute(db)).rows[0]!.d;
+    // Virada do ano: o aniversário de 28/12 vale até 03/01, e a referência é o ano em que a semana começou.
+    expect(await inicio("1990-12-28", "2026-12-27")).toBeNull();
+    expect(await inicio("1990-12-28", "2026-12-28")).toBe("2026-12-28");
+    expect(await inicio("1990-12-28", "2026-12-31")).toBe("2026-12-28");
+    expect(await inicio("1990-12-28", "2027-01-03")).toBe("2026-12-28");
+    expect(await inicio("1990-12-28", "2027-01-04")).toBeNull();
+    expect(await inicio("1990-01-01", "2026-12-31")).toBeNull();
+    expect(await inicio("1990-01-01", "2027-01-07")).toBe("2027-01-01");
+    // 29/02: nos anos sem esse dia, 28/02 (a semana vai até 06/03); nos bissextos, 29/02 (até 06/03 também).
+    expect(await inicio("1988-02-29", "2027-02-27")).toBeNull();
+    expect(await inicio("1988-02-29", "2027-02-28")).toBe("2027-02-28");
+    expect(await inicio("1988-02-29", "2027-03-06")).toBe("2027-02-28");
+    expect(await inicio("1988-02-29", "2027-03-07")).toBeNull();
+    expect(await inicio("1988-02-29", "2028-02-28")).toBeNull();
+    expect(await inicio("1988-02-29", "2028-02-29")).toBe("2028-02-29");
+    expect(await inicio("1988-02-29", "2028-03-06")).toBe("2028-02-29");
+    expect(await inicio("1988-02-29", "2100-02-28")).toBe("2100-02-28");
+    expect(await inicio("1988-02-29", "2000-02-29")).toBe("2000-02-29");
+    // O fim do dia no relógio da loja: a meia-noite do dia seguinte no fuso da loja (fixo aqui: São Paulo, -03:00).
+    const fim = (dia: string, fuso: string) => sql<{ t: string }>`SELECT to_char(((${dia}::date + 1)::timestamp AT TIME ZONE ${fuso}) AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS t`.execute(db);
+    expect((await fim("2026-12-31", "America/Sao_Paulo")).rows[0]!.t).toBe("2027-01-01 03:00");
+    const doBanco = (await sql<{ igual: boolean }>`SELECT clube_fim_do_dia_na_loja(date '2027-01-03') = ((date '2027-01-04')::timestamp AT TIME ZONE (SELECT u.fuso_horario FROM unidade u ORDER BY u.id LIMIT 1)) AS igual`.execute(db)).rows[0]!;
+    expect(doBanco.igual).toBe(true);
+  });
+
+  it("aniversário (H55): o dia é o do relógio da loja, não o do servidor (fuso longe de UTC)", async () => {
+    const u = (await sql<{ id: number; fuso: string; h: number }>`SELECT id, fuso_horario AS fuso, extract(hour FROM now() AT TIME ZONE 'UTC')::int AS h FROM unidade ORDER BY id LIMIT 1`.execute(db)).rows[0]!;
+    // Um fuso em que o dia da loja agora é outro dia em UTC: antes do meio-dia em UTC, 12 h atrás; depois, 14 h à frente.
+    const fuso = u.h < 12 ? "Etc/GMT+12" : "Etc/GMT-14";
+    const a = await membro(await nascidoEm(40));
+    const b = await membro(await nascidoEm(40));
+    await db.updateTable("unidade").set({ fuso_horario: fuso }).where("id", "=", u.id).execute();
+    try {
+      const naLoja = await diaDaLoja(0);
+      const emUtc = (await sql<{ d: string }>`SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS d`.execute(db)).rows[0]!.d;
+      expect(naLoja).not.toBe(emUtc);
+      // A faz aniversário hoje no relógio da loja; B, amanhã no relógio da loja.
+      await mudarNascimento(a.contaId, await nascidoEm(0));
+      await mudarNascimento(b.contaId, await nascidoEm(1));
+      await salvarPresente(db, socio, { tipo: "aniversario", ligado: true, beneficio: "pontos", valor: 40, validadeDias: 10 });
+      expect(await darPresentesDoClube(worker)).toBeGreaterThanOrEqual(1);
+      expect(await aniversarioDe(a.contaId)).toEqual([{ pontos: 40, ref: naLoja.slice(0, 4), expira: await fimDoDia(6) }]);
+      expect(await aniversarioDe(b.contaId)).toEqual([]);
+      // O fim da semana é a meia-noite do 7º dia NO FUSO DA LOJA.
+      const esperado = (await sql<{ t: Date }>`SELECT ((${naLoja}::date + 7)::timestamp AT TIME ZONE ${fuso}) AS t`.execute(db)).rows[0]!.t;
+      expect((await aniversarioDe(a.contaId))[0]!.expira).toEqual(esperado);
+    } finally {
+      await salvarPresente(db, socio, { tipo: "aniversario", ...PRESENTE_DESLIGADO });
+      await db.updateTable("unidade").set({ fuso_horario: u.fuso }).where("id", "=", u.id).execute();
     }
   });
 
@@ -1251,12 +1403,41 @@ describe("H59: o presente de boas-vindas sai com o pedido cancelado e volta a va
   });
 });
 
+describe("entrada liberada na conferência (H44)", () => {
+  it("a pessoa liberada pelo gerente ganha as boas-vindas no primeiro pedido pago e, na semana do aniversário, o presente na hora", async () => {
+    await salvarPresente(db, socio, { tipo: "boas_vindas", ligado: true, beneficio: "pontos", valor: 50, validadeDias: 30 });
+    await salvarPresente(db, socio, { tipo: "aniversario", ligado: true, beneficio: "pontos", valor: 30, validadeDias: 10 });
+    try {
+      const hoje = (await sql<{ d: string }>`SELECT to_char(hoje_na_loja(), 'MM-DD') AS d`.execute(db)).rows[0]!.d;
+      const a = await novaConta();
+      const dados = cadastro(`1988-${hoje}`);
+      await entrarNoClube(loja, a.segredo, dados, { ip: ip() });
+      // Outra conta com o mesmo nascimento e o mesmo endereço: fica para conferir, sem presente nenhum.
+      const b = await novaConta();
+      const e = await erroDe(entrarNoClube(loja, b.segredo, { ...cadastro(`1988-${hoje}`), endereco: dados.endereco }, { ip: ip() }));
+      expect(e.message).toBe(ENTRADA_PARA_CONFERIR);
+      expect(await presentes(b.contaId)).toEqual([]);
+      const id = (await sql<{ id: number }>`SELECT id::int AS id FROM clube_entrada_conferencia WHERE conta_id = ${b.contaId}`.execute(db)).rows[0]!.id;
+      await liberarEntradaDoClube(app, gerente, { id, motivo: "Irmãs na mesma casa" });
+      // Liberada na semana do aniversário: o presente entra na liberação.
+      expect((await presentes(b.contaId)).map((x) => [x[0], x[1]])).toEqual([["aniversario", 30]]);
+      // As boas-vindas no primeiro pedido pago depois da liberação.
+      const p = await pagarEConfirmar(b);
+      expect((await presentes(b.contaId)).filter((x) => x[0] === "boas_vindas")).toEqual([["boas_vindas", 50, `pedido:${p.id}`, 30]]);
+    } finally {
+      await salvarPresente(db, socio, { tipo: "boas_vindas", ...PRESENTE_DESLIGADO });
+      await salvarPresente(db, socio, { tipo: "aniversario", ...PRESENTE_DESLIGADO });
+    }
+  });
+});
+
 describe("os presentes do worker, um de cada vez (revisão do PR 385, item 9)", () => {
   it("com a volta de outro worker em andamento, esta pula (0, sem esperar); duas ao mesmo tempo dão o presente uma vez", async () => {
+    // O membro entra ANTES de o presente ser ligado (quem entra na semana ganha na hora, H55): quem dá é o worker.
+    const hoje = (await sql<{ d: string }>`SELECT to_char(hoje_na_loja(), 'MM-DD') AS d`.execute(db)).rows[0]!.d;
+    const m = await membro(`1988-${hoje}`);
     await salvarPresente(db, socio, { tipo: "aniversario", ligado: true, beneficio: "pontos", valor: 7, validadeDias: 10 });
     try {
-      const hoje = (await sql<{ d: string }>`SELECT to_char(hoje_na_loja(), 'YYYY-MM') AS d FROM site_unidade`.execute(db)).rows[0]!.d;
-      const m = await membro(`1990-${hoje.slice(5, 7)}-02`);
       await db.transaction().execute(async (trx) => {
         await sql`SELECT pg_advisory_xact_lock(hashtext('clube_presentes_dar'))`.execute(trx);
         const inicio = Date.now();
@@ -1285,5 +1466,5 @@ describe("apagar a conta com troca em andamento", () => {
   });
 });
 
-/** O resumo dos textos dos prêmios na versão 2026-12-23 (mudou o texto, mude a versão e este resumo). */
-const RESUMO_DOS_TEXTOS_DOS_PREMIOS = "1ebeb38e0dd52d05";
+/** O resumo dos textos dos prêmios na versão 2026-12-23b (mudou o texto, mude a versão e este resumo). */
+const RESUMO_DOS_TEXTOS_DOS_PREMIOS = "20d57db660ce4607";

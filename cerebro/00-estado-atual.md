@@ -3,6 +3,23 @@
 Atualizado em: 23/12/2026
 
 ## Em que pé estamos
+- **23/12, parte d (vale sobre os itens abaixo): Clube, ajustes das respostas do responsável à parte 4 (H44 a H59
+  DECIDIDAS).** Branch `feat/s12-clube-ajustes-h44`, migração **0097** (a 0096 é do PR 394, fotos da loja; a próxima livre é
+  a **0098**). O que entrou:
+  - **H44, cadastro repetido:** a entrada no Clube com o CPF de uma conta do Clube, ou com 2 entre nascimento, endereço (CEP
+    + número + complemento) e telefone (o da conta) iguais aos de uma mesma conta do Clube, fica **para conferir**. Na loja,
+    sempre "Não conseguimos confirmar sua entrada no Clube. Fale com o gerente da loja." (mesmo tempo, 1 s, para qualquer
+    motivo). Na gestão, a tela nova **Entradas no Clube para conferir** (`/clube/entradas`; `clube.conferir_entradas`:
+    sócios, gerente e programador): liberar ou recusar, com motivo, autor e horário. O cadastro guardado espera 30 dias.
+  - **H55:** o presente de aniversário vale na semana do aniversário (do dia até 6 dias depois, no relógio da loja); regras
+    dos prêmios versão 2026-12-23b. **H45:** presente em R$ proibido para sempre (gatilho no banco); desconto em produto fica
+    para a parte 6. **H57:** conferido que nenhum texto do cliente fala em dinheiro.
+  - **Aceite do Clube versão 2026-12-23** (uma frase sobre a conferência). Jurídico: `docs/juridico/clube-premios/`, P1 a P9.
+  - Hipóteses novas **H60 a H72** esperam o "ok" (`para-voce-fazer.md`).
+  - **PR 396**; o revisor devolveu APROVADO COM AJUSTES, corrigidos na mesma branch (seção "Revisão do PR 396" da 0072):
+    a entrada no Clube só pela função do banco (a loja não insere mais o membro), as tarefas do worker independentes, a
+    liberação recusada com o Clube desligado, a função estreita da espera, o motivo até 120 letras sem dado pessoal. O item 3
+    (trocar o endereço ou o telefone depois de entrar) é decisão do responsável.
 - **23/12, parte c (vale sobre os itens abaixo).**
   - **PR 385 (S12 Clube parte 4): JUNTADO na main (d427db4)**; o revisor aprovou na 3ª rodada. Migração **0095**; a
     próxima livre é a **0096** (0093 continua sem uso). O que entrou: prêmios em versões (só sócios e programador;

@@ -176,6 +176,8 @@ export const TC = {
     validade: "Validade (dias)",
     validadeAjuda: "Quantos dias o membro tem para usar o presente. De 1 a 90.",
     validadeExemplo: "30.",
+    semanaDoAniversario:
+      "Validade: a semana do aniversário. Os pontos entram no dia do aniversário (no relógio da loja) e vencem no fim do sexto dia depois. Quem nasceu em 29/02 ganha em 28/02 nos anos sem esse dia.",
     dias: "Dias sem pedir",
     diasAjuda: "O presente sai quando o membro passa estes dias sem pedir. De 7 a 365.",
     diasExemplo: "30 (um mês sem pedir).",

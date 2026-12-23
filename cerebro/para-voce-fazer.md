@@ -63,7 +63,22 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   novos; (H39) sem aviso antes de vencer por enquanto (a conta mostra quando vencem); (H40) pedido cancelado depois do
   vencimento tira só o que não venceu; (H41) a gestão não vê saldo de ninguém nesta parte, e o valor de referência do
   ponto fica para a parte 4; (H42) sem pontos retroativos; (H43) mesa e totem usam o mesmo extrato quando chegarem.
-- [ ] 👉 (22/12; parte 4 na main desde 23/12, PR 385) Clube, **parte 4 (prêmios, troca de pontos e presentes)**, hipóteses H44 a H59 da decisão 0072
+- [ ] 👉 (23/12, branch `feat/s12-clube-ajustes-h44`) Clube, **hipóteses novas H60 a H72** da decisão 0072 (responder "ok" ou o
+  número que quer mudar). As principais: (H60) quem nasceu em 29/02 ganha o presente em 28/02 nos anos sem esse dia;
+  (H61) o endereço comparado é CEP + número + complemento, ignorando também a pontuação; (H62) o telefone comparado é o da
+  conta, pelo DDD e os últimos 8 números (com ou sem o 9); (H63) compara só com quem está no Clube agora, e só na entrada;
+  (H64) CPF igual também vai para a lista do gerente, e liberar fica travado enquanto o CPF estiver em outra conta do Clube;
+  (H65) com uma entrada esperando, nova tentativa não confere nada; (H66) toda resposta de bloqueio demora pelo menos 1
+  segundo; (H67) a entrada espera 30 dias e depois vence; (H68) conferem os sócios, o gerente e o programador (o
+  administrador não); (H69) liberada, a pessoa vira membro na hora; (H70) o aceite do Clube ganhou uma frase (versão
+  2026-12-23) e quem já é membro não aceita de novo; (H71) entrar na semana do aniversário dá o presente na hora; (H72) o
+  presente em R$ guardado do cadastro antigo fica desligado e só vira pontos.
+- [x] ✔ 23/12/2026: Clube parte 4, H44 a H59 DECIDIDAS: aprovadas H46 a H54, H56, H58 e H59; H57 mantida (valor de
+  referência só na gestão; "não existe prêmio em dinheiro"); H45 "nunca prêmio em dinheiro, sempre em pontos ou desconto em
+  produtos" (desconto em produto na parte 6; R$ proibido para sempre); H55 aniversário na semana do aniversário; H44
+  proteção contra cadastro repetido (CPF, ou 2 entre nascimento, endereço e telefone; a entrada fica para o gerente
+  conferir). Feito na branch `feat/s12-clube-ajustes-h44` (migração 0097).
+- [x] (era) 👉 (22/12; parte 4 na main desde 23/12, PR 385) Clube, **parte 4 (prêmios, troca de pontos e presentes)**, hipóteses H44 a H59 da decisão 0072
   (responder "ok" ou o número que quer mudar). As principais: (H44) o presente de boas-vindas vai uma vez por conta e nada
   do CPF fica guardado depois que a pessoa sai do Clube, até o jurídico responder (risco: quem sai, cria outra conta com o
   mesmo CPF e ganha de novo); (H45) presentes só em pontos por enquanto; (H46) o prêmio é 1 unidade de um produto do
@@ -80,7 +95,8 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   pôr um item no carrinho, tocar "Trocar" no prêmio, conferir as linhas "Prêmio do Clube" e "Troca de pontos", pagar com o
   simulador e ver o extrato ("Troca por prêmio"). Os presentes só aparecem se você ligar algum (em pontos).
 - [ ] (22/12, do Claude; nada para você fazer) Dossiê do jurídico ganhou a seção dos prêmios e presentes
-  (`docs/juridico/clube-premios/`, P1 a P7, com a pergunta do CPF depois da saída).
+  (`docs/juridico/clube-premios/`; desde 23/12, P1 a P9: a P1 reescrita com a regra dos 2 entre 3 e o pedido de ok para
+  guardar um resumo dos dados depois da saída; P8 os membros atuais e o aceite novo; P9 o que o gerente vê e o cliente lê).
 - [ ] (22/12, do Claude; nada para você fazer) Dossiê do jurídico ganhou a seção dos pontos (`docs/juridico/clube-pontos/`,
   perguntas P1 a P6), para ir no arquivo único do fim do sistema.
 - [ ] 👉 (19/12) Clube: mandar ao jurídico os 3 textos provisórios (aceite do Clube, das alergias e das ofertas, versão

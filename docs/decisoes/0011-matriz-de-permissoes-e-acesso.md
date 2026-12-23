@@ -38,6 +38,10 @@
 - Atualizada em 22/12/2026 (decisão 0072, parte 2; adendo da 0024, responsável em 16 e 17/12/2026): **mudar o Clube
   (`clube.gerenciar`) passa a ser só dos sócios (sócio investidor e sócio gerente) e do programador**. O administrador e o
   gerente (não sócio) continuam vendo o Clube, só para ler.
+- Atualizada em 23/12/2026 (decisão 0072, H44; hipótese do responsável: "gerente, sócios e programador"): ação nova
+  **`clube.conferir_entradas`** (ver e decidir as "Entradas no Clube para conferir": a entrada que bateu com outra conta do
+  Clube; liberar ou recusar). Exclusiva de sócio investidor, sócio gerente, gerente (não sócio) e programador; o
+  administrador não tem (fica entre as exclusivas para não ir a ele pelo TUDO).
 
 ## Decisão
 
@@ -61,6 +65,7 @@ A permissão vem **só do cargo ativo**. O que não está listado é recusado e 
 | Mudar cadastros (E07, decisão 0015) | ✓ | ✓ | | | | | | | | |
 | Ver as regras do Clube E-MOTION (`clube.ver`; decisão 0024) | ✓ | ✓ | | | | | | | | |
 | Mudar as regras do Clube E-MOTION: desconto, pontos, prêmios, presentes, campanhas, agendar e cancelar uma troca (`clube.gerenciar`; adendo da 0024, decisão 0072 parte 2): **só os sócios (investidor e gerente) e o programador**; o administrador só vê | ✓ (sócios; adm. não) | | | | | | | | | |
+| Conferir as entradas no Clube que bateram com outra conta: ver a lista (o critério e a conta, sem dado pessoal) e liberar ou recusar (`clube.conferir_entradas`; decisão 0072, H44, 23/12/2026; e o programador) | ✓ (sócios; adm. não) | ✓ | | | | | | | | |
 | Lançar pedido (inclui ler o cardápio para lançar, `GET /api/cardapio`: nome, categoria, preço da loja, foto e tempo; nunca custo; 25/11/2026) | ✓ | ✓ | | ✓ | ✓ | | | | | |
 | Ver os próprios pedidos / todos | ✓ | ✓ | | – / ✓ | ✓ / – | – / ✓ | | | | |
 | Alterar pedido | ✓ | ✓ | | ✓ | ✓ (avisa os supervisores) | | | | | |

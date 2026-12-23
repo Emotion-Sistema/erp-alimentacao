@@ -112,6 +112,8 @@ export const GRUPOS_DO_MENU: readonly GrupoDoMenu[] = [
       { caminho: "/cadastros/embalagens", texto: "Embalagens", acao: "cadastros.ver", icone: "pacote" },
       { caminho: "/cadastros/fornecedores", texto: "Fornecedores", acao: "cadastros.ver", icone: "caminhao" },
       { caminho: "/clube", texto: "Clube E-MOTION", curto: "Clube", acao: "clube.ver", icone: "estrela" },
+      // Entradas no Clube para conferir (decisão 0072, H44): a entrada que bateu com outra conta do Clube; liberar ou recusar.
+      { caminho: "/clube/entradas", texto: "Entradas no Clube para conferir", curto: "Entradas", acao: "clube.conferir_entradas", icone: "escudo" },
       // Painel do site (E25.4, decisão 0052): textos, fotos e páginas do site, com rascunho, prévia e publicar.
       { caminho: "/site", texto: "Conteúdo do site", curto: "Site", acao: "site.editar", icone: "documento" },
       // Almoço da semana (E25.5, S2 e P11, decisão 0054): os pratos do almoço de cada dia, que o site mostra na hora.

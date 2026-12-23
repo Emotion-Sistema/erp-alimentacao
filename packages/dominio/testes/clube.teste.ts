@@ -16,6 +16,7 @@ import {
   regrasDoClube,
   salvarCategoria,
   salvarPremio,
+  PRESENTE_SEM_DINHEIRO,
   PRESENTE_SO_EM_PONTOS,
   salvarPresente,
   salvarProduto,
@@ -362,12 +363,15 @@ describe("presentes automáticos", () => {
   });
 
   it("muda benefício e valor; campo ausente fica; auditoria com antes e depois", async () => {
-    // Parte 4 da 0072 (H45): só em pontos o presente liga; com outro benefício, fica desligado.
-    expect((await erroDe(salvarPresente(db, gerente, { tipo: "boas_vindas", ligado: true, beneficio: "desconto_valor", valor: 500 }))).message).toBe(PRESENTE_SO_EM_PONTOS);
-    const a = await salvarPresente(db, gerente, { tipo: "boas_vindas", ligado: false, beneficio: "desconto_valor", valor: 500, mensagem: "Bem-vindo!" });
-    expect(a).toMatchObject({ ligado: false, beneficio: "desconto_valor", valor: 500, produtoId: null, mensagem: "Bem-vindo!" });
+    // Parte 4 da 0072 (H45): só em pontos o presente liga; com outro benefício, fica desligado. Em R$, nunca (H45,
+    // responsável, 23/12/2026: "nunca prêmio em dinheiro"), nem desligado.
+    expect((await erroDe(salvarPresente(db, gerente, { tipo: "boas_vindas", ligado: true, beneficio: "desconto_percentual", valor: 500 }))).message).toBe(PRESENTE_SO_EM_PONTOS);
+    for (const ligado of [true, false])
+      expect((await erroDe(salvarPresente(db, gerente, { tipo: "boas_vindas", ligado, beneficio: "desconto_valor", valor: 500 }))).message).toBe(PRESENTE_SEM_DINHEIRO);
+    const a = await salvarPresente(db, gerente, { tipo: "boas_vindas", ligado: false, beneficio: "desconto_percentual", valor: 500, mensagem: "Bem-vindo!" });
+    expect(a).toMatchObject({ ligado: false, beneficio: "desconto_percentual", valor: 500, produtoId: null, mensagem: "Bem-vindo!" });
     const b = await salvarPresente(db, gerente, { tipo: "boas_vindas", validadeDias: 15 });
-    expect(b).toMatchObject({ beneficio: "desconto_valor", valor: 500, validadeDias: 15, mensagem: "Bem-vindo!" });
+    expect(b).toMatchObject({ beneficio: "desconto_percentual", valor: 500, validadeDias: 15, mensagem: "Bem-vindo!" });
     const aud = await ultimaAuditoria("clube_presente", "boas_vindas");
     expect(aud.detalhes).toMatchObject({ antes: { validadeDias: 30 }, depois: { validadeDias: 15 } });
   });

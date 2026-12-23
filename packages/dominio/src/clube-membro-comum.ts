@@ -9,9 +9,24 @@ import type { PremiosDaConta } from "./clube-premios-comum";
 /** Clube a partir de 18 anos (RC-21 §5a, decidido em 19/11/2026), pela data da loja. */
 export const IDADE_MINIMA_DO_CLUBE = 18;
 
-export const VERSAO_DO_ACEITE_DO_CLUBE = "2026-12-19";
+/**
+ * 2026-12-23 (H44 da 0072, respostas do responsável): o texto passa a dizer como a conta única é conferida (o CPF, o
+ * nascimento, o endereço e o telefone da conta comparados com os de quem já está no Clube), que a entrada com coincidência
+ * fica para o gerente conferir e que os dados ficam guardados só até a conferência (no máximo 30 dias). A versão
+ * 2026-12-19 não dizia que o telefone entra na conferência, nem que uma pessoa da equipe confere, nem a guarda antes de ser
+ * membro.
+ */
+export const VERSAO_DO_ACEITE_DO_CLUBE = "2026-12-23";
 export const TEXTO_DO_ACEITE_DO_CLUBE =
-  "Quero entrar no Clube E-MOTION. Autorizo a E-MOTION a guardar meu CPF (cifrado), minha data de nascimento e meu endereço só para o Clube: conferir que cada pessoa tem uma conta só, que tenho 18 anos ou mais, o presente de aniversário e as entregas. O CPF aparece mascarado e ninguém da equipe vê o número inteiro. Posso corrigir o endereço e sair do Clube quando quiser: ao sair, esses dados são apagados. Li a política de privacidade.";
+  "Quero entrar no Clube E-MOTION. Autorizo a E-MOTION a guardar meu CPF (cifrado), minha data de nascimento e meu endereço só para o Clube: conferir que cada pessoa tem uma conta só, que tenho 18 anos ou mais, o presente de aniversário e as entregas. Para conferir a conta única, o CPF, a data de nascimento, o endereço e o telefone da minha conta são comparados com os de quem já está no Clube; se houver coincidência, minha entrada fica para o gerente da loja conferir, e esses dados ficam guardados só até a conferência (no máximo 30 dias). O CPF aparece mascarado e ninguém da equipe vê o número inteiro. Posso corrigir o endereço e sair do Clube quando quiser: ao sair, esses dados são apagados. Li a política de privacidade.";
+
+/**
+ * A resposta da entrada no Clube que ficou para conferir (H44): a mesma para qualquer motivo (CPF, dois dados iguais, uma
+ * entrada já esperando), sem dizer qual dado bateu nem nada da outra pessoa.
+ */
+export const ENTRADA_PARA_CONFERIR = "Não conseguimos confirmar sua entrada no Clube. Fale com o gerente da loja.";
+/** Por quantos dias a entrada espera a conferência (depois, o cadastro guardado sai e a pessoa pode pedir de novo). */
+export const PRAZO_DA_CONFERENCIA_DIAS = 30;
 
 export const VERSAO_DO_ACEITE_DAS_ALERGIAS = "2026-12-19";
 export const TEXTO_DO_ACEITE_DAS_ALERGIAS =
@@ -61,6 +76,11 @@ export type ClubeDaConta = {
   regrasDosPontos: string[];
   /** Os prêmios para trocar por pontos e as regras da troca (parte 4 da 0072). Nulo: não é membro ativo. */
   premios: PremiosDaConta | null;
+  /**
+   * A entrada no Clube desta conta está esperando a conferência do gerente (H44). A conta mostra só
+   * `ENTRADA_PARA_CONFERIR`, sem o formulário. Sempre falso para quem é membro.
+   */
+  conferencia: boolean;
   membro: null | {
     entrouEm: string;
     cpf: string;

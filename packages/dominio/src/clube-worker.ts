@@ -1,0 +1,62 @@
+/**
+ * As tarefas do Clube no worker, de hora em hora (decisão 0072): vencer os pontos (parte 3), dar os presentes (parte 4) e
+ * vencer as entradas para conferir que passaram do prazo (H44). Cada uma roda SOZINHA (revisão do PR 396, item 1): a falha
+ * de uma não impede as outras. O prazo de 30 dias da conferência é uma promessa do aceite (o cadastro guardado sai), e não
+ * pode depender de os pontos ou os presentes darem certo.
+ */
+import type { Banco } from "@erp/banco";
+import { vencerEntradasDoClube } from "./clube-entradas";
+import { vencerPontosDoClube } from "./clube-pontos";
+import { darPresentesDoClube } from "./clube-premios";
+
+export type RegistroDoWorker = (nivel: "info" | "erro", mensagem: string, extra?: Record<string, unknown>) => void;
+/** Uma tarefa: o que fazer e o que registrar quando dá certo (só números, sem dado pessoal). */
+export type TarefaDoWorker = { nome: string; fazer: () => Promise<Record<string, number> | null> };
+
+/** As três tarefas do Clube, na ordem de sempre. */
+export function tarefasDoClubeNoWorker(db: Banco): TarefaDoWorker[] {
+  return [
+    {
+      nome: "vencer os pontos do Clube",
+      fazer: async () => {
+        const r = await vencerPontosDoClube(db);
+        return r.pontos > 0 ? r : null;
+      },
+    },
+    {
+      // Aniversário e "sentimos sua falta", só os ligados por um sócio (o banco escolhe as contas e grava).
+      nome: "dar os presentes do Clube",
+      fazer: async () => {
+        const n = await darPresentesDoClube(db);
+        return n > 0 ? { presentes: n } : null;
+      },
+    },
+    {
+      // As entradas que esperam a conferência há mais de 30 dias: o cadastro guardado sai e a pessoa pode pedir de novo.
+      nome: "vencer as entradas no Clube sem conferência",
+      fazer: async () => {
+        const n = await vencerEntradasDoClube(db);
+        return n > 0 ? { entradas: n } : null;
+      },
+    },
+  ];
+}
+
+/**
+ * Roda cada tarefa, uma depois da outra, cada uma com o seu próprio tratamento de erro: a que falha fica no registro (só a
+ * mensagem do erro) e a seguinte roda assim mesmo. Devolve o que aconteceu com cada uma.
+ */
+export async function rodarCadaTarefa(tarefas: readonly TarefaDoWorker[], registrar: RegistroDoWorker): Promise<{ nome: string; ok: boolean }[]> {
+  const feitas: { nome: string; ok: boolean }[] = [];
+  for (const t of tarefas) {
+    try {
+      const r = await t.fazer();
+      if (r) registrar("info", `${t.nome}: feito`, r);
+      feitas.push({ nome: t.nome, ok: true });
+    } catch (erro) {
+      registrar("erro", `falha ao ${t.nome}`, { erro: erro instanceof Error ? erro.message : String(erro) });
+      feitas.push({ nome: t.nome, ok: false });
+    }
+  }
+  return feitas;
+}

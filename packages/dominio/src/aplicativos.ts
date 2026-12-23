@@ -433,6 +433,14 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         icone: "estrela",
         curto: "Clube",
       },
+      {
+        // Entradas no Clube para conferir (decisão 0072, H44): sócios, gerente e programador.
+        caminho: "/clube/entradas",
+        texto: "Entradas no Clube para conferir",
+        acao: "clube.conferir_entradas",
+        icone: "escudo",
+        curto: "Entradas",
+      },
     ],
     // Turnos, Preços no site, Estações e Ajustes do caixa viraram seções de Configurações (decisão 0042, parte 8),
     // que fica no menu agrupado (quem tem essas ações usa o menu agrupado).

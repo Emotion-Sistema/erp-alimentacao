@@ -41,7 +41,7 @@ import { conferirCobrancasPix, provedorPixDoAmbiente } from "@erp/dominio";
 import { emissorFiscalDoAmbiente, rodarFiscal } from "@erp/dominio";
 import { BATIDA_A_CADA_MS, baterCoracao, PROCESSO_WORKER } from "@erp/dominio";
 import { conferirTreinoAoLigar } from "@erp/dominio";
-import { conferirPagamentosOnline, limparDadosCurtosDaLoja, marcarCodigosDaLojaVencidos, processarDevolucoesOnline, provedorCartaoDoAmbiente, vencerPontosDoClube, darPresentesDoClube } from "@erp/dominio";
+import { conferirPagamentosOnline, limparDadosCurtosDaLoja, marcarCodigosDaLojaVencidos, processarDevolucoesOnline, provedorCartaoDoAmbiente, rodarCadaTarefa, tarefasDoClubeNoWorker } from "@erp/dominio";
 import { chavesDoWebPush } from "@erp/dominio";
 import { rodarAvisosDaLoja } from "@erp/dominio/loja-avisos-envio";
 
@@ -438,17 +438,10 @@ const PONTOS_A_CADA_MS = 60 * 60 * 1000;
 let pontosEmAndamento: Promise<void> | null = null;
 function voltaDosPontos() {
   if (saindo || pontosEmAndamento) return;
-  pontosEmAndamento = vencerPontosDoClube(db)
-    .then((r) => {
-      if (r.pontos > 0) log("info", "pontos do Clube vencidos", r);
-    })
-    // Os presentes do Clube (parte 4 da 0072): aniversário e "sentimos sua falta", só os ligados por um sócio. O banco
-    // escolhe as contas e grava (uma vez por ano, uma vez por último pedido). Só o número no registro.
-    .then(() => darPresentesDoClube(db))
-    .then((n) => {
-      if (n > 0) log("info", "presentes do Clube dados", { presentes: n });
-    })
-    .catch((erro: unknown) => log("erro", "falha ao vencer os pontos ou dar os presentes do Clube", { erro: erro instanceof Error ? erro.message : String(erro) }))
+  // Cada tarefa do Clube sozinha (revisão do PR 396, item 1): vencer os pontos, dar os presentes e vencer as entradas para
+  // conferir (o prazo de 30 dias que o aceite promete). A falha de uma fica no registro e não impede as outras.
+  pontosEmAndamento = rodarCadaTarefa(tarefasDoClubeNoWorker(db), (nivel, mensagem, extra = {}) => log(nivel, mensagem, extra))
+    .then(() => undefined)
     .finally(() => (pontosEmAndamento = null));
 }
 voltaDosPontos();

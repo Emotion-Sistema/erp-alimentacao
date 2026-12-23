@@ -168,12 +168,14 @@ done
 como_loja "SELECT * FROM vitrine_foto LIMIT 1" 2>/dev/null && falha "a loja leu a vitrine do site"
 ok "loja pública (erp_loja) lê o cardápio, mas não lê as tabelas internas, o login, a senha, o segundo fator, a matrícula nem o CPF da equipe, os códigos do funcionário, a chave do desconto nem a lista do convênio, nem o arquivo ou o autor da foto fora da visão das fotos; não grava vínculo nem chave direto, não apaga, não trunca, não muda preço"
 
-# Funções (migração 0053 e papeis.ts): PUBLIC não executa nenhuma; aplicativo e worker executam todas; cada
-# papel do site, só as suas; os papéis do site com erro "terse" no registro (sem a linha com dados pessoais).
+# Funções (migração 0053 e papeis.ts): PUBLIC não executa nenhuma; aplicativo e worker executam todas, menos as do Clube
+# que são de um caminho só (migração 0097, H44 e H55 da 0072): entrar no Clube e o presente de aniversário de uma conta são
+# da loja; liberar e recusar a entrada, da gestão; vencer as entradas sem conferência, do worker. Cada papel do site, só as
+# suas; os papéis do site com erro "terse" no registro (sem a linha com dados pessoais).
 funcoes() { sql "SELECT coalesce(string_agg(p.proname, ',' ORDER BY p.proname), '') FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND $1"; }
 [ "$(funcoes "has_function_privilege('public', p.oid, 'EXECUTE')")" = "" ] || falha "alguma função executa para PUBLIC"
-[ "$(funcoes "NOT has_function_privilege('erp_app', p.oid, 'EXECUTE')")" = "" ] || falha "aplicativo sem EXECUTE em alguma função"
-[ "$(funcoes "NOT has_function_privilege('erp_worker', p.oid, 'EXECUTE')")" = "" ] || falha "worker sem EXECUTE em alguma função"
+[ "$(funcoes "NOT has_function_privilege('erp_app', p.oid, 'EXECUTE')")" = "clube_entrada_conferir,clube_entradas_vencer,clube_presente_aniversario" ] || falha "aplicativo sem EXECUTE em alguma função (ou com uma que é só da loja ou do worker)"
+[ "$(funcoes "NOT has_function_privilege('erp_worker', p.oid, 'EXECUTE')")" = "clube_entrada_conferir,clube_entrada_liberar,clube_entrada_recusar,clube_presente_aniversario" ] || falha "worker sem EXECUTE em alguma função (ou com uma que é só da loja ou da gestão)"
 [ "$(funcoes "has_function_privilege('erp_site_orcamento', p.oid, 'EXECUTE')")" = "registrar_orcamento,site_contar" ] || falha "papel do orçamento executa outra função"
 [ "$(funcoes "has_function_privilege('erp_site', p.oid, 'EXECUTE')")" = "site_cardapio_da_previa,site_foto_da_previa,site_fotos_da_previa,site_ler_previa,site_situacao_da_categoria,site_slug" ] || falha "papel do site executa outra função"
 # A loja pública (decisões 0059, 0061 e 0062): só as que ela chama; SECURITY DEFINER, só as estreitas (nunca a confirmação da
@@ -183,10 +185,14 @@ funcoes() { sql "SELECT coalesce(string_agg(p.proname, ',' ORDER BY p.proname), 
 # já lê) e loja_conta_apagar_clube (SECURITY DEFINER: a exclusão a pedido apaga o cadastro do Clube da conta já apagada).
 # Migração 0094 (pontos do Clube): clube_pontos_lotes (só lê o extrato) e clube_pontos_vencer (SECURITY DEFINER: grava só o
 # vencimento devido da conta, conferido pelo banco).
+# Migração 0097 (H44 e H55 da 0072): clube_entrada_conferir (SECURITY DEFINER: a única porta de entrada no Clube; compara
+# com as outras contas do Clube sem devolver nada delas e grava a entrada para conferir ou o membro desta conta),
+# clube_conta_em_conferencia (SECURITY DEFINER: só se a própria conta tem entrada esperando) e clube_presente_aniversario
+# (SECURITY DEFINER: só o presente de aniversário desta conta, conferido pelo banco).
 # Migração 0096 (fotos do cardápio): site_slug, porque a visão loja_foto lê a do site e o PostgreSQL confere as funções de uma
 # visão em quem consulta. Só troca letras de um texto (sem tabela, sem SECURITY DEFINER).
-[ "$(funcoes "has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,clube_membro_ativo,clube_pontos_lotes,clube_pontos_vencer,clube_versao_vigente,fim_do_aviso,hoje_na_loja,loja_autor_tecnico,loja_codigo_tentar,loja_codigo_usar,loja_conta_apagar_clube,loja_conta_apagar_vinculos,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere,loja_funcionario_da_conta,site_slug,situacao_de_venda,turno_em" ] || falha "papel da loja executa outra função"
-[ "$(funcoes "p.prosecdef AND has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,clube_pontos_vencer,loja_autor_tecnico,loja_codigo_tentar,loja_codigo_usar,loja_conta_apagar_clube,loja_conta_apagar_vinculos,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere,loja_funcionario_da_conta" ] || falha "papel da loja executa outra função do sistema (SECURITY DEFINER)"
+[ "$(funcoes "has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,clube_conta_em_conferencia,clube_entrada_conferir,clube_membro_ativo,clube_pontos_lotes,clube_pontos_vencer,clube_presente_aniversario,clube_versao_vigente,fim_do_aviso,hoje_na_loja,loja_autor_tecnico,loja_codigo_tentar,loja_codigo_usar,loja_conta_apagar_clube,loja_conta_apagar_vinculos,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere,loja_funcionario_da_conta,site_slug,situacao_de_venda,turno_em" ] || falha "papel da loja executa outra função"
+[ "$(funcoes "p.prosecdef AND has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,clube_conta_em_conferencia,clube_entrada_conferir,clube_pontos_vencer,clube_presente_aniversario,loja_autor_tecnico,loja_codigo_tentar,loja_codigo_usar,loja_conta_apagar_clube,loja_conta_apagar_vinculos,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere,loja_funcionario_da_conta" ] || falha "papel da loja executa outra função do sistema (SECURITY DEFINER)"
 [ "$(sql "SELECT count(*) FROM pg_roles WHERE rolname IN ('erp_site', 'erp_site_orcamento', 'erp_loja') AND 'log_error_verbosity=terse' = ANY (rolconfig)")" = 3 ] || falha "papéis do site e da loja sem registro de erro curto"
 # 2ª rodada da 0083: toda função que a loja alcança (as que ela executa, os gatilhos das tabelas que ela grava e os
 # gatilhos adiados) com o caminho de busca fixo, as temporárias por último.
@@ -284,7 +290,32 @@ como_loja "SELECT por FROM clube_premio_versao LIMIT 1" 2>/dev/null && falha "a 
 como_loja "SELECT id, premio_id, nome, pontos, produto_id, ativo FROM clube_premio_versao LIMIT 1" >/dev/null || falha "a loja não lê os prêmios do Clube"
 como_loja "SELECT mensagem FROM clube_presente LIMIT 1" 2>/dev/null && falha "a loja leu a mensagem do presente"
 como_loja "INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, loja_pedido_id, por) SELECT 1, 'resgate', -1, 1, 1 WHERE false" 2>/dev/null && falha "a loja gravou direto no extrato de pontos do Clube"
-ok "autor técnico da loja sem senha, cargo nem CPF; login só de números recusado; worker sem o CPF da equipe; extrato de pontos só lido pelo aplicativo e pelo worker; prêmios, itens de prêmio e valor de referência do Clube com o mínimo de cada papel"
+# Migração 0097 (H44 da 0072): o cadastro guardado para a conferência da entrada no Clube, ninguém lê; a gestão lê a lista
+# (sem dado pessoal) e decide só pelas funções; o worker não lê nada dela e só vence pelo prazo; a loja só sabe se a própria
+# conta tem uma entrada esperando. Cada recusa tem de ser POR PERMISSÃO (revisão 2 do PR 396, item 3): outro erro (uma função
+# com a assinatura errada, uma tabela que não existe) não prova nada e faz o ensaio falhar.
+sem_permissao() {
+  local papel="$1" consulta="$2" mensagem="$3" saida
+  if saida="$("$papel" "$consulta" 2>&1)"; then falha "$mensagem"; fi
+  grep -qE "permission denied|permissão negada" <<<"$saida" || falha "$mensagem: recusado por outro motivo ($saida)"
+}
+for papel in como_app como_worker como_loja; do
+  sem_permissao "$papel" "SELECT count(*) FROM clube_entrada_conferencia_dados" "$papel: leu o cadastro guardado para a conferência do Clube"
+done
+como_app "SELECT count(*) FROM clube_entrada_conferencia, clube_entrada_conferencia_conta, clube_entrada_decisao" >/dev/null || falha "a gestão não lê as entradas para conferir"
+sem_permissao como_app "INSERT INTO clube_entrada_decisao (conferencia_id, decisao) SELECT 1, 'vencida' WHERE false" "a gestão gravou direto uma decisão da conferência"
+sem_permissao como_app "SELECT clube_entrada_conferir(0, repeat('0', 64), 'v1.a.b.c', current_date, '00000000', '{}'::jsonb, false, null, null, '2026-12-23', null, null) WHERE false" "a gestão executa a entrada no Clube da loja"
+sem_permissao como_worker "SELECT count(*) FROM clube_entrada_conferencia" "o worker leu as entradas para conferir"
+sem_permissao como_worker "SELECT clube_entrada_liberar(0, 0, null) WHERE false" "o worker executa liberar a entrada no Clube"
+como_loja "SELECT clube_conta_em_conferencia(0)" >/dev/null || falha "a loja não sabe se a conta tem entrada esperando"
+sem_permissao como_loja "SELECT id, conta_id FROM clube_entrada_conferencia LIMIT 1" "a loja leu a tabela das entradas para conferir"
+sem_permissao como_loja "SELECT count(*) FROM clube_entrada_conferencia_conta" "a loja leu com quem a entrada bateu"
+# A entrada no Clube só pela função (revisão do PR 396, item 2): ninguém insere o membro nem o cadastro do Clube direto.
+sem_permissao como_loja "INSERT INTO clube_membro (conta_id) SELECT 0 WHERE false" "a loja inseriu direto um membro do Clube"
+sem_permissao como_loja "INSERT INTO clube_membro_dados (conta_id, cpf_resumo, cpf_cifrado, nascimento, cep, endereco) SELECT 0, '', '', current_date, '', '{}' WHERE false" "a loja inseriu direto o cadastro do Clube"
+como_loja "UPDATE clube_membro_dados SET ofertas = ofertas WHERE false" >/dev/null || falha "a loja não corrige o cadastro do Clube"
+sem_permissao como_app "INSERT INTO clube_membro (conta_id) SELECT 0 WHERE false" "a gestão inseriu direto um membro do Clube"
+ok "autor técnico da loja sem senha, cargo nem CPF; login só de números recusado; worker sem o CPF da equipe; extrato de pontos só lido pelo aplicativo e pelo worker; prêmios, itens de prêmio, valor de referência e entradas para conferir do Clube com o mínimo de cada papel"
 
 compose up -d gestao loja site worker caddy
 curlk() { curl -sk --connect-to "$1:443:127.0.0.1:$PORTA_HTTPS" "${@:2}"; }
