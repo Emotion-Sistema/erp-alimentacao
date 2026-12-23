@@ -66,7 +66,9 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   os pontos saem no Pagar e voltam se o pedido não for feito (feito e devolvido, não voltam); (H50) se o grupo de pontos
   vencer nesse meio tempo, os pontos voltam e vencem; (H51) ao usar, vão primeiro os pontos que vencem primeiro; (H52 a
   H58) Clube ligado e membro ativo para trocar, preço do dia, boas-vindas no primeiro pedido pago, aniversário no mês,
-  sentimos sua falta, valor de referência só na gestão, "pedir de novo" sem o prêmio.
+  sentimos sua falta, valor de referência só na gestão, "pedir de novo" sem o prêmio. (H59, decisão do coordenador em 23/12:
+  se o pedido que deu as boas-vindas for cancelado ou devolvido, os pontos do presente saem junto e o presente volta a valer
+  no próximo pedido pago.)
 - [ ] 👉 (22/12) Quando quiser testar a parte 4 na homologação (depois do merge): na gestão, aba Clube, "Pontos e prêmios",
   criar um prêmio ligado a um produto (ex.: um café) com os pontos; na loja, com uma conta do Clube que já tenha pontos,
   pôr um item no carrinho, tocar "Trocar" no prêmio, conferir as linhas "Prêmio do Clube" e "Troca de pontos", pagar com o

@@ -29,6 +29,7 @@ import { pontosNaGestao, type PontosNaGestao } from "./clube-premios";
 import { PONTOS_VALIDADE_MAXIMA_MESES, PONTOS_VALIDADE_MINIMA_MESES } from "./clube-pontos-comum";
 import { ErroDeRegra } from "./erros";
 import { horaValida } from "./horarios-comum";
+import { pode } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
 
 const MAIOR_ID = 2_147_483_647;
@@ -462,7 +463,10 @@ export type PainelDoClube = {
 
 /** Tudo o que a tela do Clube mostra. */
 export async function verClube(db: Banco, ator: Ator | null): Promise<PainelDoClube> {
-  await exigir(db, ator, "clube.ver", { tipo: "clube" });
+  const quem = await exigir(db, ator, "clube.ver", { tipo: "clube" });
+  // O dinheiro dos pontos (o valor de referência, o valor em aberto e os preços) só para quem muda o Clube (revisão do
+  // PR 385, item 5): o gerente e o administrador, só com `clube.ver`, não recebem (dado financeiro, decisão 0041).
+  const financeiro = pode(quem.cargoAtivo, "clube.gerenciar");
   const [regras, premios, presentes, campanhas, categorias, produtos, unidades, vm, pontos] = await Promise.all([
     carregarRegras(db),
     carregarPremios(db),
@@ -472,7 +476,7 @@ export async function verClube(db: Banco, ator: Ator | null): Promise<PainelDoCl
     db.selectFrom("produto").select(["id", "nome", "ativo"]).orderBy("ativo", "desc").orderBy("nome").orderBy("id").execute(),
     db.selectFrom("unidade").select(["id", "nome"]).orderBy("id").execute(),
     versaoEMembros(db),
-    pontosNaGestao(db),
+    pontosNaGestao(db, financeiro),
   ]);
   return { regras, premios, presentes, campanhas, categorias, produtos, unidades, ...vm, pontos };
 }

@@ -43,6 +43,9 @@ export const PERMISSOES_DAS_TABELAS = `
     -- catálogo, a cada gravação na gestão); os itens de prêmio do pedido só a loja grava, no "Pagar" (o banco confere). O
     -- valor de referência do ponto é da gestão (só de inserção); o worker não precisa dele.
     REVOKE INSERT, UPDATE ON clube_premio_versao, clube_resgate_item FROM erp_app, erp_worker;
+    -- O worker só lê o catálogo de prêmios e os presentes (a função dos presentes é do banco): nunca grava (revisão do PR
+    -- 385, item 6).
+    REVOKE INSERT, UPDATE ON clube_premio, clube_presente FROM erp_worker;
     REVOKE UPDATE ON clube_ponto_referencia FROM erp_app;
     REVOKE ALL ON clube_ponto_referencia FROM erp_worker;
     -- Avisos no celular da loja online (migração 0087, decisão 0071): o endereço e as chaves do aparelho do cliente. A gestão

@@ -4,7 +4,7 @@
 - Status: proposta. Autorizada pelo responsável em 19/12/2026 ("Posso começar o S12 Clube? SIM!"). **Partes 1 a 3 na
   `main` (migrações 0090, 0091 e 0094, PRs 365, 371 e 381). Parte 4 (prêmios, troca e presentes) construída na branch
   `feat/s12-clube-p4` (migração 0095). Respostas do responsável em 22/12/2026 (seção própria; H36 a H43 "todas OK");
-  H28 a H34 e H44 a H58 aguardam o "ok".** Nada no ar.
+  H28 a H34 e H44 a H59 aguardam o "ok" (a H59 é decisão do coordenador, 23/12/2026).** Nada no ar.
 - Assunto da sessão: S12 Clube E-MOTION (RC-21; RC-07 S12; RC-13 §3a; RC-17; RC-06; ideias 12 e 21)
 - Continua: 0024 (base do Clube e o adendo de 17/12: só os sócios mudam, cada troca vale daqui para frente), 0053 (conta
   do cliente), 0057 a 0060 (pagamento online, convênio e papel da loja), 0061 e 0062 (desconto de funcionário), 0066
@@ -480,6 +480,37 @@ Regras do responsável que esta parte segue: prêmios, o preço em pontos de cad
   (H14).
 - **H58. "Pedir de novo" não traz o prêmio** (a troca se escolhe de novo no carrinho, com o preço do dia).
   **Recomendação:** sim.
+- **H59 (decisão do coordenador, 23/12/2026; revisão do PR 385, item 7). Boas-vindas de pedido cancelado:** se o pedido que
+  deu o presente de boas-vindas for cancelado ou devolvido, os pontos do presente que ainda não venceram saem junto, por
+  movimento compensatório (o estorno do lote do presente, como o do ganho); a pessoa volta a poder ganhar as boas-vindas no
+  próximo pedido pago (o pedido cancelado não conta como "primeiro pedido", e só há um presente de boas-vindas de pé por
+  conta). O texto do presente diz isso (regras dos prêmios, versão 2026-12-23). Se os pontos do presente já foram usados,
+  o saldo fica negativo e os próximos pontos cobrem (H17 "A"). **Recomendação:** sim.
+
+### Revisão do PR 385 (APROVADO COM AJUSTES, 23/12/2026), corrigida na mesma branch
+1. **Lotes (MÉDIO):** `clube_pontos_lotes` espalhava o total usado pelos lotes a cada leitura, então um lote criado DEPOIS
+   que vence antes "pagava" trocas antigas (180 pontos de 12 meses, troca de 100, presente de 50 por 1 dia: o presente
+   aparecia com 0 e nada vencia). Agora a conta refaz o extrato em ordem cronológica: cada troca gasta só os lotes que
+   existiam na hora dela (os que vencem primeiro, H51), cada parte fica anotada, a troca desfeita volta para o lote que a
+   segura (H50 se ele já venceu), e o estorno passa as partes que o lote segurava para os outros lotes ou para a dívida
+   (H17 "A"). Escolhido em vez de gravar o lote de cada uso porque não muda o extrato e cobre também o estorno e a dívida.
+   Testes: presente curto depois de uma troca, validade encurtada pelos sócios depois de uma troca, troca desfeita voltando
+   aos lotes de onde saiu.
+2. **Troca desfeita em "falhou" e "incerto" (MÉDIO):** testes do cartão recusado, do Pix que não foi gerado e do cartão
+   incerto (cobrado depois e devolvido), cada um com os pontos voltando uma vez só.
+3. **Convênio com prêmio (MÉDIO):** testes da empresa pagando uma parte, da empresa pagando tudo (confirmado no "Pagar") e do
+   Pix vencido (a fatura e os pontos voltam), e o forjado com o item de prêmio dentro do desconto do convênio.
+4. **Prêmio no convênio recusado já no "Pagar" (BAIXO):** `loja_fatura_online_confere` (0078, trocada; a volta a devolve
+   letra por letra) recusa com mensagem própria, que o "Pagar" traduz ("Seus pontos ou o prêmio mudaram agora").
+5. **Dinheiro dos pontos só para `clube.gerenciar` (BAIXO, decisão do coordenador):** o valor de referência, quem gravou, o
+   valor em aberto e os preços só vão para dono, gerente_geral e programador; gerente e administrador (só `clube.ver`)
+   recebem só o número de pontos em aberto, e a tela não mostra o campo. Teste por cargo.
+6. **Worker (BAIXO):** sem INSERT e UPDATE em `clube_premio` e `clube_presente` (só lê); teste e ensaio da homologação.
+7. **H59 (BAIXO, decisão do coordenador):** acima.
+8. **Sem float no valor de referência (BAIXO):** a conversão entre centésimos de centavo (inteiros) e o decimal do banco é
+   feita pelo próprio banco.
+9. **Presentes do worker (BAIXO):** uma volta por vez (`pg_try_advisory_xact_lock`; quem não pega pula a volta), contra a
+   espera mútua entre dois workers. Teste com a trava segura por outra conexão e com duas voltas ao mesmo tempo.
 
 ### Evidência da parte 4 (22/12/2026)
 - `packages/dominio/testes/clube-premios.teste.ts` (21 testes; PostgreSQL real; o "Pagar" e a conta pelo `erp_loja`, a

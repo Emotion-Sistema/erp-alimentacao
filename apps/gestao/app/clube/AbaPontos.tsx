@@ -195,6 +195,7 @@ export function AbaPontos({ painel, podeGerenciar, avisar, recarregar, usuarioId
               </Botao>
             </div>
           )}
+          {painel.pontos?.financeiro && (
           <Campo
             rotulo={TC.pontos.referencia}
             explicacao={TC.pontos.referenciaAjuda}
@@ -207,6 +208,7 @@ export function AbaPontos({ painel, podeGerenciar, avisar, recarregar, usuarioId
             disabled={!podeGerenciar}
             onChange={(e) => setReferencia(e.target.value)}
           />
+          )}
           {painel.pontos && (
             <p className="clube__previa-frase" data-testid="pontos-em-aberto">
               {TC.pontos.emAberto(
@@ -216,7 +218,7 @@ export function AbaPontos({ painel, podeGerenciar, avisar, recarregar, usuarioId
             </p>
           )}
           <div aria-live="polite">{erroReferencia && <Aviso tipo="perigo">{erroReferencia}</Aviso>}</div>
-          {podeGerenciar && (
+          {podeGerenciar && painel.pontos?.financeiro && (
             <div className="hor-secao__botoes">
               <Botao variante="secundario" onClick={() => void salvarReferencia()} disabled={refDigitada === ref0 || gravando}>
                 {TC.pontos.salvarReferencia}

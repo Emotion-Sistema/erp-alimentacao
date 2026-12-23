@@ -241,6 +241,10 @@ for papel in como_app como_worker; do
   "$papel" "INSERT INTO clube_resgate_item (pedido_item_id, pedido_id, premio_id, premio_versao_id, pontos, valor_centavos) SELECT 1, 1, 1, 1, 1, 1 WHERE false" 2>/dev/null && falha "$papel: gravou direto um item de prêmio do Clube"
 done
 como_worker "SELECT count(*) FROM clube_ponto_referencia" 2>/dev/null && falha "o worker leu o valor de referência do ponto"
+como_worker "UPDATE clube_premio SET pontos = pontos WHERE false" 2>/dev/null && falha "o worker mudou um prêmio do Clube"
+como_worker "UPDATE clube_presente SET ligado = ligado WHERE false" 2>/dev/null && falha "o worker mudou um presente do Clube"
+como_worker "INSERT INTO clube_premio (nome, pontos) SELECT 'x', 1 WHERE false" 2>/dev/null && falha "o worker criou um prêmio do Clube"
+como_worker "SELECT count(*) FROM clube_premio, clube_presente" >/dev/null || falha "o worker não lê os prêmios e presentes do Clube"
 como_app "SELECT count(*) FROM clube_ponto_referencia" >/dev/null || falha "a gestão não lê o valor de referência do ponto"
 como_loja "SELECT count(*) FROM clube_ponto_referencia" 2>/dev/null && falha "a loja leu o valor de referência do ponto"
 como_loja "SELECT por FROM clube_premio_versao LIMIT 1" 2>/dev/null && falha "a loja leu quem gravou a versão do prêmio"

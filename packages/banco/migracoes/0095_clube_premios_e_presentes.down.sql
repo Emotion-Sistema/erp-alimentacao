@@ -102,6 +102,118 @@ BEGIN
   RETURN NEW;
 END $$;
 
+CREATE OR REPLACE FUNCTION loja_fatura_online_confere(p_pedido integer, p_loja_pedido integer, p_convenio integer, p_pessoa integer, p_valor integer)
+RETURNS boolean LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE o record;
+DECLARE d record;
+DECLARE v record;
+DECLARE n record;
+DECLARE elegivel bigint;
+DECLARE unidades bigint;
+DECLARE desconto bigint;
+DECLARE hoje date;
+DECLARE ini date;
+DECLARE usado_c bigint;
+DECLARE usado_v bigint;
+BEGIN
+  SELECT * INTO o FROM loja_pedido x WHERE x.id = p_loja_pedido AND x.pedido_id = p_pedido;
+  IF NOT FOUND OR o.fatura_centavos <= 0 OR o.fatura_centavos IS DISTINCT FROM p_valor OR o.fatura_centavos > o.total_centavos
+     OR o.convenio_id IS DISTINCT FROM p_convenio OR o.convenio_pessoa_id IS DISTINCT FROM p_pessoa OR o.conta_id IS NULL
+     OR o.desconto_tipo IS DISTINCT FROM 'convenio' THEN
+    RETURN false;
+  END IF;
+  -- A pessoa ativa neste convênio e a conta com o vínculo aprovado, sem fim.
+  IF NOT EXISTS (SELECT 1 FROM convenio_pessoa cp
+                   JOIN LATERAL (SELECT a.ativa FROM convenio_pessoa_versao a WHERE a.pessoa_id = cp.id ORDER BY a.id DESC LIMIT 1) a ON a.ativa
+                   WHERE cp.id = p_pessoa AND cp.convenio_id = p_convenio)
+     OR NOT EXISTS (SELECT 1 FROM cliente_convenio_pedido cv JOIN cliente_convenio_decisao dc ON dc.pedido_id = cv.id AND dc.aprovado
+                      WHERE cv.conta_id = o.conta_id AND cv.convenio_id = p_convenio AND cv.pessoa_id = p_pessoa
+                        AND NOT EXISTS (SELECT 1 FROM cliente_convenio_fim fm WHERE fm.pedido_id = cv.id)) THEN
+    RETURN false;
+  END IF;
+  -- O desconto de convênio que vale no pedido (o último), da versão atual do acordo.
+  SELECT * INTO d FROM pedido_desconto x WHERE x.pedido_id = p_pedido ORDER BY x.id DESC LIMIT 1;
+  IF NOT FOUND OR d.tipo <> 'convenio' OR d.convenio_pessoa_id IS DISTINCT FROM p_pessoa THEN
+    RETURN false;
+  END IF;
+  SELECT * INTO v FROM convenio_versao x WHERE x.id = d.convenio_versao_id;
+  IF v.convenio_id <> p_convenio OR v.quem_paga <> 'empresa' OR v.limite_tipo IS NULL OR NOT ('delivery' = ANY (v.canais))
+     OR v.versao <> (SELECT max(y.versao) FROM convenio_versao y WHERE y.convenio_id = p_convenio)
+     OR d.porcento IS DISTINCT FROM v.desconto_porcento OR d.valor_centavos IS DISTINCT FROM v.desconto_valor_centavos THEN
+    RETURN false;
+  END IF;
+  -- As unidades: itens reais do pedido, das categorias do acordo, cada um no máximo a quantidade dele.
+  SELECT count(*) FILTER (WHERE i.id IS NULL OR i.unitario_centavos IS NULL OR q.q < 1 OR q.q > i.quantidade
+                            OR (v.categorias IS NOT NULL AND NOT (pr.categoria_id = ANY (v.categorias)))) AS ruins,
+         coalesce(sum(q.q), 0) AS unidades, coalesce(sum(q.q * i.unitario_centavos), 0) AS elegivel
+    INTO n
+    FROM (SELECT (e ->> 'itemId')::int AS item, sum((e ->> 'quantidade')::int) AS q FROM jsonb_array_elements(d.itens) e GROUP BY 1) q
+    LEFT JOIN pedido_item i ON i.id = q.item AND i.removido_em IS NULL
+      AND i.rodada_id IN (SELECT r.id FROM pedido_rodada r WHERE r.pedido_id = p_pedido)
+    LEFT JOIN produto pr ON pr.id = i.produto_id;
+  unidades := n.unidades;
+  elegivel := n.elegivel;
+  IF n.ruins > 0 OR unidades < 1 OR unidades > v.unidades_online THEN
+    RETURN false;
+  END IF;
+  -- Decisão 0060 (terceira revisão): o preço gravado em cada item do convênio é o do cardápio do delivery agora (com o
+  -- tamanho, os adicionais e o combo escolhidos). Sem isso, a loja gravava o preço que quisesse e a fatura seguia.
+  IF EXISTS (SELECT 1 FROM (SELECT DISTINCT (e ->> 'itemId')::int AS item FROM jsonb_array_elements(d.itens) e) q
+               WHERE NOT loja_item_no_preco_do_cardapio(q.item)) THEN
+    RAISE EXCEPTION 'O preço de um item do convênio não é o do cardápio do delivery: a fatura da empresa não foi lançada.'
+      USING ERRCODE = 'check_violation';
+  END IF;
+  desconto := CASE v.desconto_tipo WHEN 'porcento' THEN least(elegivel, floor((elegivel * v.desconto_porcento + 50) / 100.0)::bigint)
+                                   ELSE least(elegivel, v.desconto_valor_centavos) END;
+  IF desconto <= 0 OR o.desconto_centavos <> desconto OR d.convenio_valor_centavos <> elegivel - desconto OR p_valor <> elegivel - desconto THEN
+    RETURN false;
+  END IF;
+  -- O dia do convênio é o de hoje na loja; o limite do período cabe (sob a trava da pessoa: o caixa e o "Pagar" usam a mesma).
+  hoje := (SELECT (clock_timestamp() AT TIME ZONE u.fuso_horario)::date FROM convenio c JOIN unidade u ON u.id = c.unidade_id WHERE c.id = p_convenio);
+  IF d.convenio_dia IS DISTINCT FROM hoje THEN
+    RETURN false;
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtext('convenio_pessoa:' || p_pessoa));
+  ini := CASE v.limite_periodo WHEN 'dia' THEN hoje ELSE date_trunc('month', hoje)::date END;
+  WITH ult AS (
+    SELECT DISTINCT ON (x.pedido_id) x.pedido_id, x.tipo, x.convenio_pessoa_id, x.convenio_valor_centavos, x.convenio_dia
+    FROM pedido_desconto x
+    WHERE x.pedido_id IN (SELECT y.pedido_id FROM pedido_desconto y WHERE y.convenio_pessoa_id = p_pessoa AND y.convenio_dia BETWEEN ini AND hoje)
+    ORDER BY x.pedido_id, x.id DESC
+  )
+  SELECT count(*), coalesce(sum(u.convenio_valor_centavos), 0) INTO usado_c, usado_v FROM ult u
+  WHERE u.tipo = 'convenio' AND u.convenio_pessoa_id = p_pessoa AND u.convenio_dia BETWEEN ini AND hoje AND u.pedido_id <> p_pedido
+    AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = u.pedido_id AND f.situacao = 'cancelado');
+  IF (v.limite_tipo = 'valor' AND usado_v + (elegivel - desconto) > v.limite_valor)
+     OR (v.limite_tipo = 'quantidade' AND usado_c + 1 > v.limite_valor) THEN
+    RETURN false;
+  END IF;
+  RETURN true;
+END $$;
+
+CREATE OR REPLACE FUNCTION loja_pedido_cancelamento_tira_pontos() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  g record;
+  tira integer;
+BEGIN
+  SELECT x.id, x.conta_id, x.pontos INTO g FROM clube_ponto_movimento x WHERE x.loja_pedido_id = NEW.loja_pedido_id AND x.tipo = 'ganho';
+  IF g.id IS NULL THEN
+    RETURN NULL;
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtext('clube_pontos:' || g.conta_id));
+  IF EXISTS (SELECT 1 FROM cliente_conta_fim f WHERE f.conta_id = g.conta_id) THEN
+    RETURN NULL;
+  END IF;
+  tira := g.pontos + coalesce((SELECT sum(x.pontos) FROM clube_ponto_movimento x WHERE x.lote_id = g.id AND x.tipo = 'vencimento'), 0);
+  IF tira > 0 THEN
+    INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, loja_pedido_id, lote_id, por)
+    VALUES (g.conta_id, 'estorno', -tira, NEW.loja_pedido_id, g.id, NEW.por)
+    ON CONFLICT (lote_id) WHERE tipo = 'estorno' DO NOTHING;
+  END IF;
+  RETURN NULL;
+END $$;
+
 DROP FUNCTION clube_presentes_dar(integer);
 DROP TRIGGER loja_pagamento_presente_boas_vindas ON loja_pagamento;
 DROP FUNCTION loja_pagamento_presente_boas_vindas();
@@ -226,7 +338,6 @@ DROP INDEX clube_ponto_a_vencer;
 CREATE INDEX clube_ponto_a_vencer ON clube_ponto_movimento (expira_em) WHERE tipo = 'ganho';
 DROP INDEX clube_ponto_vencimento_do_lote;
 CREATE UNIQUE INDEX clube_ponto_um_vencimento ON clube_ponto_movimento (lote_id) WHERE tipo = 'vencimento';
-DROP INDEX clube_ponto_uma_boas_vindas;
 DROP INDEX clube_ponto_um_presente;
 DROP INDEX clube_ponto_um_resgate_desfeito;
 DROP INDEX clube_ponto_um_resgate;

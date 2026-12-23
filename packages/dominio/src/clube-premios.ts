@@ -189,7 +189,7 @@ export const trocaRecusada = (e: unknown): boolean =>
   !!e &&
   typeof e === "object" &&
   (e as { code?: unknown }).code === "23514" &&
-  /^(Troca de pontos do Clube que não confere|Item de prêmio do Clube que não confere|Troca por prêmio do Clube que não confere)/.test(String((e as { message?: unknown }).message));
+  /^(Troca de pontos do Clube que não confere|Item de prêmio do Clube que não confere|Troca por prêmio do Clube que não confere|Item de prêmio do Clube no desconto do convênio)/.test(String((e as { message?: unknown }).message));
 
 /**
  * Grava os itens de prêmio no pedido, no "Pagar" (dentro da transação, depois dos itens pagos e antes da reserva): o item
@@ -237,14 +237,22 @@ export type PontosNaGestao = {
   valorEmAbertoCentavos: number | null;
   /** O preço no delivery (centavos) e a sugestão de pontos de cada produto ativo (só sugestão; os sócios decidem). */
   precos: { produtoId: number; precoCentavos: number; sugestao: number | null }[];
+  /**
+   * Quem vê veio com os valores em dinheiro (só `clube.gerenciar`: sócios e programador; revisão do PR 385, item 5). Para
+   * quem só tem `clube.ver` (gerente, administrador), a referência, quem gravou, o valor em aberto e os preços vêm vazios:
+   * dado financeiro (como o "gerente sem financeiro" da decisão 0041). Os pontos em aberto (só o número) vêm para todos.
+   */
+  financeiro: boolean;
 };
 
-export async function pontosNaGestao(db: Banco): Promise<PontosNaGestao> {
+/** `financeiro`: falso para quem não tem `clube.gerenciar` (nada de dinheiro na resposta). */
+export async function pontosNaGestao(db: Banco, financeiro = true): Promise<PontosNaGestao> {
+  // A referência em centésimos de centavo, inteira, pelo próprio banco (decimal exato; nada de float aqui).
   const r = (
-    await sql<{ valor: string | null; por: string | null; em: Date | null }>`
-      SELECT r.valor_centavos::text AS valor, u.nome AS por, r.em FROM clube_ponto_referencia r JOIN usuario u ON u.id = r.por ORDER BY r.id DESC LIMIT 1`.execute(db)
+    await sql<{ centesimos: number | null; por: string | null; em: Date | null }>`
+      SELECT (r.valor_centavos * 100)::int AS centesimos, u.nome AS por, r.em FROM clube_ponto_referencia r JOIN usuario u ON u.id = r.por ORDER BY r.id DESC LIMIT 1`.execute(db)
   ).rows[0];
-  const referencia = r?.valor ? Math.round(Number(r.valor) * 100) : null;
+  const referencia = r?.centesimos ?? null;
   const aberto = (
     await sql<{ n: string }>`
       SELECT coalesce(sum(s.saldo), 0)::text AS n FROM (
@@ -262,13 +270,15 @@ export async function pontosNaGestao(db: Banco): Promise<PontosNaGestao> {
   ).rows
     .filter((p) => p.preco !== null && Number(p.preco) > 0)
     .map((p) => ({ produtoId: p.id, precoCentavos: Number(p.preco), sugestao: sugestaoDePontos(Number(p.preco), referencia) }));
+  if (!financeiro) return { referencia: null, referenciaPor: null, referenciaEm: null, pontosEmAberto, valorEmAbertoCentavos: null, precos: [], financeiro: false };
   return {
     referencia,
-    referenciaPor: r?.valor ? r.por : null,
-    referenciaEm: r?.valor && r.em ? new Date(r.em).toISOString() : null,
+    referenciaPor: referencia !== null ? (r?.por ?? null) : null,
+    referenciaEm: referencia !== null && r?.em ? new Date(r.em).toISOString() : null,
     pontosEmAberto,
     valorEmAbertoCentavos: valorDosPontos(pontosEmAberto, referencia),
     precos,
+    financeiro: true,
   };
 }
 
@@ -292,19 +302,20 @@ export async function salvarReferenciaDoPonto(db: Banco, ator: Ator | null, dado
   if (!p.success) throw new ErroDeRegra("dados_invalidos", [...new Set(p.error.issues.map((i) => i.message))].join(" "));
   await db.transaction().execute(async (trx) => {
     await sql`SELECT pg_advisory_xact_lock(hashtext('clube_ponto_referencia'))`.execute(trx);
-    const antes = (await sql<{ v: string | null }>`SELECT valor_centavos::text AS v FROM clube_ponto_referencia ORDER BY id DESC LIMIT 1`.execute(trx)).rows[0]?.v ?? null;
-    const depois = p.data.referencia === null ? null : (p.data.referencia / 100).toFixed(2);
+    // Tudo em centésimos de centavo, inteiros; a divisão por 100 é do banco, em decimal exato (revisão do PR 385, item 8).
+    const antes = (await sql<{ c: number | null }>`SELECT (valor_centavos * 100)::int AS c FROM clube_ponto_referencia ORDER BY id DESC LIMIT 1`.execute(trx)).rows[0]?.c ?? null;
+    const depois = p.data.referencia;
     if (antes === depois) return;
-    await sql`INSERT INTO clube_ponto_referencia (valor_centavos, por) VALUES (${depois}::numeric, ${quem.usuarioId})`.execute(trx);
+    await sql`INSERT INTO clube_ponto_referencia (valor_centavos, por) VALUES (${depois}::numeric / 100, ${quem.usuarioId})`.execute(trx);
     await auditar(trx, {
       usuarioId: quem.usuarioId,
       acao: "clube.gerenciar",
       resultado: "permitido",
       alvoTipo: "clube_ponto_referencia",
       alvoId: 1,
-      detalhes: { operacao: "alterar", antes: antes === null ? null : Math.round(Number(antes) * 100), depois: p.data.referencia },
+      detalhes: { operacao: "alterar", antes, depois },
       ip: quem.ip,
     });
   });
-  return pontosNaGestao(db);
+  return pontosNaGestao(db, true);
 }

@@ -10,7 +10,8 @@ import { TEXTO_DOS_PONTOS_USADOS_NAO_VOLTAM, textoDosPontos } from "./clube-pont
 /** Prêmios por pedido online (cada um, 1 unidade do produto do prêmio). Hipótese H47 da 0072. */
 export const PREMIOS_POR_PEDIDO = 3;
 
-export const VERSAO_DAS_REGRAS_DOS_PREMIOS = "2026-12-22";
+/** 2026-12-23: o presente de boas-vindas sai junto com o pedido cancelado ou devolvido e volta a valer (H59). */
+export const VERSAO_DAS_REGRAS_DOS_PREMIOS = "2026-12-23";
 export const TEXTO_DOS_PREMIOS_COMO_TROCA =
   "Troque seus pontos por prêmios do cardápio no próprio pedido pelo app, logado na sua conta: escolha o prêmio no carrinho e ele entra no pedido sem custo, junto com pelo menos um item pago.";
 export const TEXTO_DOS_PREMIOS_PRECO_DO_DIA =
@@ -20,7 +21,7 @@ export const TEXTO_DOS_PREMIOS_QUANDO_SAEM =
 export const TEXTO_DOS_PREMIOS_SALDO = "Só dá para trocar quando o seu saldo cobre a troca inteira.";
 export const TEXTO_DOS_PREMIOS_NAO_ACUMULA =
   "O prêmio não muda o desconto do pedido: o desconto do Clube (ou o de funcionário ou de convênio) vale sobre os itens pagos, e o prêmio sai inteiro pelos pontos.";
-export const TEXTO_DO_PRESENTE_BOAS_VINDAS = "Presente de boas-vindas: {pontos} no seu primeiro pedido pago pelo app depois de entrar no Clube, válidos por {dias}.";
+export const TEXTO_DO_PRESENTE_BOAS_VINDAS = "Presente de boas-vindas: {pontos} no seu primeiro pedido pago pelo app depois de entrar no Clube, válidos por {dias}. Se esse pedido for cancelado ou devolvido, os pontos do presente que ainda não venceram saem junto, e o presente volta a valer no próximo pedido pago.";
 export const TEXTO_DO_PRESENTE_ANIVERSARIO = "Presente de aniversário: {pontos} no mês do seu aniversário, uma vez por ano, válidos por {dias}.";
 export const TEXTO_DO_PRESENTE_SENTIMOS_FALTA = "Sentimos sua falta: {pontos} quando você fica {semPedir} sem pedir pelo app, válidos por {dias}.";
 export const TEXTOS_DOS_PREMIOS_PROVISORIOS = "Regras dos prêmios em revisão jurídica: podem mudar antes do lançamento.";

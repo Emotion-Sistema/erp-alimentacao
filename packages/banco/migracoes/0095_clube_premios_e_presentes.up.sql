@@ -84,7 +84,7 @@ ALTER TABLE clube_presente ADD CONSTRAINT clube_presente_so_pontos CHECK (NOT li
 --    - resgate_desfeito: o pedido com prêmio que não foi feito (positivo; o mesmo número);
 --    - presente: um lote de pontos de presente (positivo), com a validade em dias do presente.
 ALTER TABLE clube_ponto_movimento ADD COLUMN presente text CHECK (presente IN ('boas_vindas', 'aniversario', 'sentimos_falta'));
-ALTER TABLE clube_ponto_movimento ADD COLUMN presente_ref text CHECK (presente_ref ~ '^(conta|[0-9]{4}|pedido:[0-9]{1,10}|membro:[0-9]{1,10})$');
+ALTER TABLE clube_ponto_movimento ADD COLUMN presente_ref text CHECK (presente_ref ~ '^([0-9]{4}|pedido:[0-9]{1,10}|membro:[0-9]{1,10})$');
 ALTER TABLE clube_ponto_movimento DROP CONSTRAINT clube_ponto_movimento_tipo_check;
 ALTER TABLE clube_ponto_movimento ADD CONSTRAINT clube_ponto_movimento_tipo_check
   CHECK (tipo IN ('ganho', 'estorno', 'vencimento', 'conta_apagada', 'resgate', 'resgate_desfeito', 'presente'));
@@ -98,11 +98,11 @@ ALTER TABLE clube_ponto_movimento ADD CONSTRAINT clube_ponto_movimento_forma CHE
   WHEN 'resgate_desfeito' THEN pontos > 0 AND loja_pedido_id IS NOT NULL AND lote_id IS NULL AND versao_id IS NULL AND expira_em IS NULL AND presente IS NULL AND presente_ref IS NULL
   ELSE pontos > 0 AND lote_id IS NULL AND versao_id IS NULL AND expira_em IS NOT NULL AND presente IS NOT NULL AND presente_ref IS NOT NULL END);
 -- Idempotência: uma troca e uma troca desfeita por pedido; um presente de cada tipo por referência (boas-vindas: uma vez
--- por conta; aniversário: uma vez por ano; sentimos sua falta: uma vez por "último pedido").
+-- por pedido, e só sem outra de pé na conta, conferido pelo banco; aniversário: uma vez por ano; sentimos sua falta: uma
+-- vez por "último pedido").
 CREATE UNIQUE INDEX clube_ponto_um_resgate ON clube_ponto_movimento (loja_pedido_id) WHERE tipo = 'resgate';
 CREATE UNIQUE INDEX clube_ponto_um_resgate_desfeito ON clube_ponto_movimento (loja_pedido_id) WHERE tipo = 'resgate_desfeito';
 CREATE UNIQUE INDEX clube_ponto_um_presente ON clube_ponto_movimento (conta_id, presente, presente_ref) WHERE tipo = 'presente';
-CREATE UNIQUE INDEX clube_ponto_uma_boas_vindas ON clube_ponto_movimento (conta_id) WHERE tipo = 'presente' AND presente = 'boas_vindas';
 -- Um lote pode vencer mais de uma vez: a troca desfeita depois do vencimento devolve pontos a um lote que já venceu, e eles
 -- vencem em seguida. Cada vencimento continua conferido pelo banco (exatamente o que sobra, com a conta travada).
 DROP INDEX clube_ponto_um_vencimento;
@@ -110,31 +110,134 @@ CREATE INDEX clube_ponto_vencimento_do_lote ON clube_ponto_movimento (lote_id) W
 DROP INDEX clube_ponto_a_vencer;
 CREATE INDEX clube_ponto_a_vencer ON clube_ponto_movimento (expira_em) WHERE tipo IN ('ganho', 'presente');
 
--- 5. Os lotes da conta: os ganhos e os presentes, na ordem de uso (os que vencem primeiro vão primeiro). A troca (e a troca
---    desfeita) não é de um lote: os usos saem dos lotes em ordem. O resto é o da 0094.
+-- 5. Os lotes da conta, refeitos em ordem cronológica (o extrato inteiro, movimento por movimento, pela ordem em que
+--    entrou; os movimentos de uma conta entram um de cada vez, sob a trava dela). Revisão do PR 385, item 1: cada uso só
+--    gasta os lotes que EXISTIAM na hora dele, e uma troca desfeita volta para os mesmos lotes. Regras:
+--    - ganho e presente abrem um lote; se a conta deve pontos (H17 "A"), o lote novo cobre a dívida primeiro;
+--    - a troca gasta, entre os lotes que existem naquele momento, os que vencem primeiro (H51; o vencido já saiu: a troca
+--      grava o vencimento devido antes); o que faltar (não acontece com o saldo conferido) vira dívida; cada parte fica
+--      anotada com a troca;
+--    - a troca desfeita devolve cada parte para o lote que a segura agora (a parte que era dívida só some da dívida); num
+--      lote já vencido, os pontos vencem em seguida (H50);
+--    - o vencimento tira o que o lote tinha (o banco grava exatamente isso);
+--    - o estorno tira o que o lote deu e não venceu; as partes de trocas que ele segurava passam, em ordem, para os outros
+--      lotes que existem (os que vencem primeiro) e, sem eles, viram dívida (o saldo negativo da H17).
+--    Sem tabela temporária (a loja não tem essa permissão): listas em memória.
 CREATE OR REPLACE FUNCTION clube_pontos_lotes(p_conta integer) RETURNS TABLE (lote_id bigint, pontos integer, em timestamptz, expira_em timestamptz, restante integer)
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
-  usos bigint;
-  l record;
-  cabe bigint;
-  usa bigint;
+  m record;
+  -- os lotes: id, pontos, quando, vence, o que tem, se foi estornado
+  lid bigint[] := '{}';
+  lpt integer[] := '{}';
+  lem timestamptz[] := '{}';
+  lvc timestamptz[] := '{}';
+  lrs bigint[] := '{}';
+  lmo boolean[] := '{}';
+  -- as partes das trocas: a troca (o pedido online), quem segura (o índice do lote; 0 = dívida), quanto
+  ptr bigint[] := '{}';
+  plo integer[] := '{}';
+  pqt bigint[] := '{}';
+  n integer := 0;
+  i integer;
+  j integer;
+  k integer;
+  w integer;
+  falta bigint;
+  x bigint;
+  nparte integer;
 BEGIN
-  SELECT coalesce(-sum(m.pontos), 0) INTO usos FROM clube_ponto_movimento m
-  WHERE m.conta_id = p_conta AND m.tipo IN ('resgate', 'resgate_desfeito');
-  FOR l IN
-    SELECT g.id, g.pontos, g.em, g.expira_em,
-      g.pontos + coalesce((SELECT sum(x.pontos) FROM clube_ponto_movimento x WHERE x.lote_id = g.id), 0) AS sobra
-    FROM clube_ponto_movimento g WHERE g.conta_id = p_conta AND g.tipo IN ('ganho', 'presente') ORDER BY g.expira_em, g.em, g.id
-  LOOP
-    cabe := greatest(l.sobra, 0);
-    usa := least(cabe, greatest(usos, 0));
-    usos := usos - usa;
-    lote_id := l.id;
-    pontos := l.pontos;
-    em := l.em;
-    expira_em := l.expira_em;
-    restante := (cabe - usa)::int;
+  FOR m IN SELECT g.id, g.tipo, g.pontos, g.lote_id, g.loja_pedido_id, g.em, g.expira_em FROM clube_ponto_movimento g
+           WHERE g.conta_id = p_conta ORDER BY g.id LOOP
+    IF m.tipo IN ('ganho', 'presente') THEN
+      n := n + 1;
+      lid[n] := m.id; lpt[n] := m.pontos; lem[n] := m.em; lvc[n] := m.expira_em; lrs[n] := m.pontos; lmo[n] := false;
+      -- A dívida (partes sem lote), na ordem em que nasceu, é coberta primeiro pelo lote novo.
+      nparte := coalesce(array_length(ptr, 1), 0);
+      FOR k IN 1 .. nparte LOOP
+        EXIT WHEN lrs[n] <= 0;
+        IF plo[k] = 0 AND pqt[k] > 0 THEN
+          x := least(pqt[k], lrs[n]);
+          lrs[n] := lrs[n] - x;
+          pqt[k] := pqt[k] - x;
+          ptr := ptr || ptr[k]; plo := plo || n; pqt := pqt || x;
+        END IF;
+      END LOOP;
+    ELSIF m.tipo = 'resgate' THEN
+      falta := -m.pontos;
+      LOOP
+        EXIT WHEN falta <= 0;
+        j := 0;
+        FOR i IN 1 .. n LOOP
+          IF NOT lmo[i] AND lrs[i] > 0
+             AND (j = 0 OR (lvc[i], lem[i], lid[i]) < (lvc[j], lem[j], lid[j])) THEN
+            j := i;
+          END IF;
+        END LOOP;
+        EXIT WHEN j = 0;
+        x := least(falta, lrs[j]);
+        lrs[j] := lrs[j] - x;
+        falta := falta - x;
+        ptr := ptr || m.loja_pedido_id::bigint; plo := plo || j; pqt := pqt || x;
+      END LOOP;
+      IF falta > 0 THEN
+        ptr := ptr || m.loja_pedido_id::bigint; plo := plo || 0; pqt := pqt || falta;
+      END IF;
+    ELSIF m.tipo = 'resgate_desfeito' THEN
+      nparte := coalesce(array_length(ptr, 1), 0);
+      FOR k IN 1 .. nparte LOOP
+        IF ptr[k] = m.loja_pedido_id AND pqt[k] > 0 THEN
+          IF plo[k] > 0 THEN
+            lrs[plo[k]] := lrs[plo[k]] + pqt[k];
+          END IF;
+          pqt[k] := 0;
+        END IF;
+      END LOOP;
+    ELSIF m.tipo = 'vencimento' THEN
+      i := array_position(lid, m.lote_id);
+      IF i IS NOT NULL THEN
+        lrs[i] := lrs[i] + m.pontos;
+      END IF;
+    ELSIF m.tipo = 'estorno' THEN
+      i := array_position(lid, m.lote_id);
+      IF i IS NOT NULL THEN
+        lrs[i] := 0;
+        lmo[i] := true;
+        -- As partes que o lote estornado segurava passam para os outros lotes (os que vencem primeiro) ou viram dívida.
+        nparte := coalesce(array_length(ptr, 1), 0);
+        FOR k IN 1 .. nparte LOOP
+          IF plo[k] = i AND pqt[k] > 0 THEN
+            falta := pqt[k];
+            pqt[k] := 0;
+            LOOP
+              EXIT WHEN falta <= 0;
+              j := 0;
+              FOR w IN 1 .. n LOOP
+                IF NOT lmo[w] AND lrs[w] > 0
+                   AND (j = 0 OR (lvc[w], lem[w], lid[w]) < (lvc[j], lem[j], lid[j])) THEN
+                  j := w;
+                END IF;
+              END LOOP;
+              EXIT WHEN j = 0;
+              x := least(falta, lrs[j]);
+              lrs[j] := lrs[j] - x;
+              falta := falta - x;
+              ptr := ptr || ptr[k]; plo := plo || j; pqt := pqt || x;
+            END LOOP;
+            IF falta > 0 THEN
+              ptr := ptr || ptr[k]; plo := plo || 0; pqt := pqt || falta;
+            END IF;
+          END IF;
+        END LOOP;
+      END IF;
+    END IF;
+  END LOOP;
+  FOR i IN SELECT o.i FROM unnest(lvc, lem, lid) WITH ORDINALITY AS o(v, e, l, i) ORDER BY o.v, o.e, o.l LOOP
+    lote_id := lid[i];
+    pontos := lpt[i];
+    em := lem[i];
+    expira_em := lvc[i];
+    restante := greatest(lrs[i], 0)::int;
     RETURN NEXT;
   END LOOP;
 END $$;
@@ -190,7 +293,9 @@ BEGIN
     END IF;
     NEW.expira_em := NEW.em + make_interval(months => v);
   ELSIF NEW.tipo = 'estorno' THEN
-    SELECT x.* INTO g FROM clube_ponto_movimento x WHERE x.id = NEW.lote_id AND x.tipo = 'ganho' AND x.conta_id = NEW.conta_id;
+    -- O lote de um pedido: o ganho dele ou o presente de boas-vindas que ele deu (H59: sai junto com o pedido).
+    SELECT x.* INTO g FROM clube_ponto_movimento x WHERE x.id = NEW.lote_id AND x.conta_id = NEW.conta_id
+      AND (x.tipo = 'ganho' OR (x.tipo = 'presente' AND x.presente = 'boas_vindas'));
     IF g.id IS NULL OR g.loja_pedido_id IS DISTINCT FROM NEW.loja_pedido_id
        OR NOT EXISTS (SELECT 1 FROM loja_pedido_cancelamento c WHERE c.loja_pedido_id = g.loja_pedido_id AND c.por = NEW.por) THEN
       RAISE EXCEPTION 'Estorno de pontos do Clube sem o pedido cancelado: nada é gravado.' USING ERRCODE = 'check_violation';
@@ -240,14 +345,19 @@ BEGIN
       RAISE EXCEPTION 'Presente de pontos do Clube que não confere com o presente ligado: nada é gravado.' USING ERRCODE = 'check_violation';
     END IF;
     IF NEW.presente = 'boas_vindas' THEN
-      -- No primeiro pedido online pago da conta desde que entrou no Clube.
+      -- No primeiro pedido online pago da conta desde que entrou no Clube (sem contar os cancelados ou devolvidos), e sem
+      -- outro presente de boas-vindas de pé na conta (H59: o do pedido cancelado saiu por estorno e volta a valer).
       SELECT x.id, x.pedido_id, x.conta_id, x.criado_em INTO o FROM loja_pedido x WHERE x.id = NEW.loja_pedido_id;
-      IF NEW.presente_ref <> 'conta' OR o.id IS NULL OR o.conta_id <> NEW.conta_id OR o.criado_em < mb.entrou_em
+      IF o.id IS NULL OR NEW.presente_ref <> 'pedido:' || o.id OR o.conta_id <> NEW.conta_id OR o.criado_em < mb.entrou_em
          OR NOT EXISTS (SELECT 1 FROM loja_pagamento lp JOIN pedido_pagamento p ON p.loja_pagamento_id = lp.id AND p.pedido_id = o.pedido_id
                         WHERE lp.loja_pedido_id = o.id AND lp.estado = 'pago')
          OR NOT EXISTS (SELECT 1 FROM pedido_rodada y WHERE y.pedido_id = o.pedido_id AND y.estado = 'enviada')
+         OR EXISTS (SELECT 1 FROM loja_pedido_cancelamento c WHERE c.loja_pedido_id = o.id)
+         OR EXISTS (SELECT 1 FROM clube_ponto_movimento b WHERE b.conta_id = NEW.conta_id AND b.tipo = 'presente' AND b.presente = 'boas_vindas'
+                    AND NOT EXISTS (SELECT 1 FROM clube_ponto_movimento e WHERE e.lote_id = b.id AND e.tipo = 'estorno'))
          OR EXISTS (SELECT 1 FROM loja_pedido x JOIN pedido_rodada y ON y.pedido_id = x.pedido_id AND y.estado = 'enviada'
-                    WHERE x.conta_id = NEW.conta_id AND x.id <> o.id AND x.criado_em >= mb.entrou_em) THEN
+                    WHERE x.conta_id = NEW.conta_id AND x.id <> o.id AND x.criado_em >= mb.entrou_em
+                      AND NOT EXISTS (SELECT 1 FROM loja_pedido_cancelamento c WHERE c.loja_pedido_id = x.id)) THEN
         RAISE EXCEPTION 'Presente de boas-vindas do Clube fora do primeiro pedido pago: nada é gravado.' USING ERRCODE = 'check_violation';
       END IF;
     ELSIF NEW.presente = 'aniversario' THEN
@@ -379,7 +489,8 @@ CREATE TRIGGER loja_pagamento_desfaz_resgate AFTER UPDATE OF estado ON loja_paga
   EXECUTE FUNCTION loja_pagamento_desfaz_resgate();
 
 -- 11. O presente de boas-vindas: no fim da transação da confirmação do pagamento (como o ganho, 0094), no primeiro pedido
---     online pago da conta desde que ela entrou no Clube, com o presente ligado. Uma vez por conta. Um presente que não
+--     online pago da conta desde que ela entrou no Clube (sem contar os cancelados), com o presente ligado. Um de pé por
+--     conta: se o pedido que o deu for cancelado ou devolvido, o presente sai junto (H59) e o próximo pedido pago ganha. Um presente que não
 --     confere nunca derruba a confirmação do pagamento (só não entra, com um aviso no registro do banco).
 CREATE FUNCTION loja_pagamento_presente_boas_vindas() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -405,14 +516,16 @@ BEGIN
   IF mb.id IS NULL OR o.criado_em < mb.entrou_em
      OR EXISTS (SELECT 1 FROM cliente_conta_fim f WHERE f.conta_id = o.conta_id)
      OR NOT coalesce((SELECT x.ligado FROM clube_regras_versao x WHERE x.id = clube_versao_vigente()), false)
-     OR EXISTS (SELECT 1 FROM clube_ponto_movimento x WHERE x.conta_id = o.conta_id AND x.tipo = 'presente' AND x.presente = 'boas_vindas')
+     OR EXISTS (SELECT 1 FROM clube_ponto_movimento x WHERE x.conta_id = o.conta_id AND x.tipo = 'presente' AND x.presente = 'boas_vindas'
+                AND NOT EXISTS (SELECT 1 FROM clube_ponto_movimento e WHERE e.lote_id = x.id AND e.tipo = 'estorno'))
      OR EXISTS (SELECT 1 FROM loja_pedido x JOIN pedido_rodada y ON y.pedido_id = x.pedido_id AND y.estado = 'enviada'
-                WHERE x.conta_id = o.conta_id AND x.id <> o.id AND x.criado_em >= mb.entrou_em) THEN
+                WHERE x.conta_id = o.conta_id AND x.id <> o.id AND x.criado_em >= mb.entrou_em
+                  AND NOT EXISTS (SELECT 1 FROM loja_pedido_cancelamento c WHERE c.loja_pedido_id = x.id)) THEN
     RETURN NULL;
   END IF;
   BEGIN
     INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, loja_pedido_id, expira_em, presente, presente_ref, por)
-    VALUES (o.conta_id, 'presente', cfg.valor, o.id, 'infinity', 'boas_vindas', 'conta', (SELECT t.id FROM loja_autor_tecnico() t))
+    VALUES (o.conta_id, 'presente', cfg.valor, o.id, 'infinity', 'boas_vindas', 'pedido:' || o.id, (SELECT t.id FROM loja_autor_tecnico() t))
     ON CONFLICT DO NOTHING;
   EXCEPTION WHEN check_violation THEN
     RAISE WARNING 'Presente de boas-vindas do Clube não entrou (pedido online %).', o.id;
@@ -422,6 +535,31 @@ END $$;
 REVOKE ALL ON FUNCTION loja_pagamento_presente_boas_vindas() FROM PUBLIC;
 CREATE CONSTRAINT TRIGGER loja_pagamento_presente_boas_vindas AFTER UPDATE OF estado ON loja_pagamento DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
   WHEN (NEW.estado = 'pago' AND OLD.estado <> 'pago') EXECUTE FUNCTION loja_pagamento_presente_boas_vindas();
+
+-- 11b. O cancelamento (e a devolução) do pedido online pago tira o que ele deu e não venceu: o ganho (0094) e agora também
+--      o presente de boas-vindas que ele deu (H59, decisão do coordenador de 23/12/2026), cada um pelo seu estorno.
+CREATE OR REPLACE FUNCTION loja_pedido_cancelamento_tira_pontos() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  g record;
+  tira integer;
+BEGIN
+  FOR g IN SELECT x.id, x.conta_id, x.pontos FROM clube_ponto_movimento x
+           WHERE x.loja_pedido_id = NEW.loja_pedido_id AND (x.tipo = 'ganho' OR (x.tipo = 'presente' AND x.presente = 'boas_vindas'))
+           ORDER BY x.id LOOP
+    PERFORM pg_advisory_xact_lock(hashtext('clube_pontos:' || g.conta_id));
+    IF EXISTS (SELECT 1 FROM cliente_conta_fim f WHERE f.conta_id = g.conta_id) THEN
+      RETURN NULL;
+    END IF;
+    tira := g.pontos + coalesce((SELECT sum(x.pontos) FROM clube_ponto_movimento x WHERE x.lote_id = g.id AND x.tipo = 'vencimento'), 0);
+    IF tira > 0 THEN
+      INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, loja_pedido_id, lote_id, por)
+      VALUES (g.conta_id, 'estorno', -tira, NEW.loja_pedido_id, g.id, NEW.por)
+      ON CONFLICT (lote_id) WHERE tipo = 'estorno' DO NOTHING;
+    END IF;
+  END LOOP;
+  RETURN NULL;
+END $$;
 
 -- 12. Os presentes de aniversário (no mês, uma vez por ano) e "sentimos sua falta" (os dias sem pedido, uma vez por último
 --     pedido): o worker, de hora em hora. Devolve quantos presentes entraram. No máximo p_limite contas por volta (a conta
@@ -437,6 +575,11 @@ DECLARE
 BEGIN
   IF p_limite IS NULL OR p_limite < 1 OR p_limite > 5000 THEN
     RAISE EXCEPTION 'Limite de presentes por volta inválido.' USING ERRCODE = 'check_violation';
+  END IF;
+  -- Uma volta por vez (revisão do PR 385, item 9): dois workers ao mesmo tempo travariam as contas em ordens diferentes
+  -- (aniversário e depois "sentimos sua falta") e poderiam se esperar para sempre. Quem não pega a trava pula esta volta.
+  IF NOT pg_try_advisory_xact_lock(hashtext('clube_presentes_dar')) THEN
+    RETURN 0;
   END IF;
   IF NOT coalesce((SELECT v.ligado FROM clube_regras_versao v WHERE v.id = clube_versao_vigente()), false) THEN
     RETURN 0;
@@ -610,6 +753,101 @@ BEGIN
     RAISE EXCEPTION 'Pedido online só vai para a cozinha com a baixa do estoque da rodada.' USING ERRCODE = 'check_violation';
   END IF;
   RETURN NULL;
+END $$;
+
+-- 14b. A fatura da empresa no "Pagar" (0078), agora recusando item de prêmio no desconto do convênio. O resto é o da 0078.
+CREATE OR REPLACE FUNCTION loja_fatura_online_confere(p_pedido integer, p_loja_pedido integer, p_convenio integer, p_pessoa integer, p_valor integer)
+RETURNS boolean LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE o record;
+DECLARE d record;
+DECLARE v record;
+DECLARE n record;
+DECLARE elegivel bigint;
+DECLARE unidades bigint;
+DECLARE desconto bigint;
+DECLARE hoje date;
+DECLARE ini date;
+DECLARE usado_c bigint;
+DECLARE usado_v bigint;
+BEGIN
+  SELECT * INTO o FROM loja_pedido x WHERE x.id = p_loja_pedido AND x.pedido_id = p_pedido;
+  IF NOT FOUND OR o.fatura_centavos <= 0 OR o.fatura_centavos IS DISTINCT FROM p_valor OR o.fatura_centavos > o.total_centavos
+     OR o.convenio_id IS DISTINCT FROM p_convenio OR o.convenio_pessoa_id IS DISTINCT FROM p_pessoa OR o.conta_id IS NULL
+     OR o.desconto_tipo IS DISTINCT FROM 'convenio' THEN
+    RETURN false;
+  END IF;
+  -- A pessoa ativa neste convênio e a conta com o vínculo aprovado, sem fim.
+  IF NOT EXISTS (SELECT 1 FROM convenio_pessoa cp
+                   JOIN LATERAL (SELECT a.ativa FROM convenio_pessoa_versao a WHERE a.pessoa_id = cp.id ORDER BY a.id DESC LIMIT 1) a ON a.ativa
+                   WHERE cp.id = p_pessoa AND cp.convenio_id = p_convenio)
+     OR NOT EXISTS (SELECT 1 FROM cliente_convenio_pedido cv JOIN cliente_convenio_decisao dc ON dc.pedido_id = cv.id AND dc.aprovado
+                      WHERE cv.conta_id = o.conta_id AND cv.convenio_id = p_convenio AND cv.pessoa_id = p_pessoa
+                        AND NOT EXISTS (SELECT 1 FROM cliente_convenio_fim fm WHERE fm.pedido_id = cv.id)) THEN
+    RETURN false;
+  END IF;
+  -- O desconto de convênio que vale no pedido (o último), da versão atual do acordo.
+  SELECT * INTO d FROM pedido_desconto x WHERE x.pedido_id = p_pedido ORDER BY x.id DESC LIMIT 1;
+  IF NOT FOUND OR d.tipo <> 'convenio' OR d.convenio_pessoa_id IS DISTINCT FROM p_pessoa THEN
+    RETURN false;
+  END IF;
+  SELECT * INTO v FROM convenio_versao x WHERE x.id = d.convenio_versao_id;
+  IF v.convenio_id <> p_convenio OR v.quem_paga <> 'empresa' OR v.limite_tipo IS NULL OR NOT ('delivery' = ANY (v.canais))
+     OR v.versao <> (SELECT max(y.versao) FROM convenio_versao y WHERE y.convenio_id = p_convenio)
+     OR d.porcento IS DISTINCT FROM v.desconto_porcento OR d.valor_centavos IS DISTINCT FROM v.desconto_valor_centavos THEN
+    RETURN false;
+  END IF;
+  -- Parte 4 da 0072 (revisão do PR 385, item 4): item de prêmio do Clube nunca entra no convênio (os pontos já cobrem o
+  -- item inteiro); recusado já no "Pagar", com mensagem própria.
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(d.itens) e JOIN clube_resgate_item ri ON ri.pedido_item_id::text = e ->> 'itemId') THEN
+    RAISE EXCEPTION 'Item de prêmio do Clube no desconto do convênio: a fatura da empresa não foi lançada.' USING ERRCODE = 'check_violation';
+  END IF;
+  -- As unidades: itens reais do pedido, das categorias do acordo, cada um no máximo a quantidade dele.
+  SELECT count(*) FILTER (WHERE i.id IS NULL OR i.unitario_centavos IS NULL OR q.q < 1 OR q.q > i.quantidade
+                            OR (v.categorias IS NOT NULL AND NOT (pr.categoria_id = ANY (v.categorias)))) AS ruins,
+         coalesce(sum(q.q), 0) AS unidades, coalesce(sum(q.q * i.unitario_centavos), 0) AS elegivel
+    INTO n
+    FROM (SELECT (e ->> 'itemId')::int AS item, sum((e ->> 'quantidade')::int) AS q FROM jsonb_array_elements(d.itens) e GROUP BY 1) q
+    LEFT JOIN pedido_item i ON i.id = q.item AND i.removido_em IS NULL
+      AND i.rodada_id IN (SELECT r.id FROM pedido_rodada r WHERE r.pedido_id = p_pedido)
+    LEFT JOIN produto pr ON pr.id = i.produto_id;
+  unidades := n.unidades;
+  elegivel := n.elegivel;
+  IF n.ruins > 0 OR unidades < 1 OR unidades > v.unidades_online THEN
+    RETURN false;
+  END IF;
+  -- Decisão 0060 (terceira revisão): o preço gravado em cada item do convênio é o do cardápio do delivery agora (com o
+  -- tamanho, os adicionais e o combo escolhidos). Sem isso, a loja gravava o preço que quisesse e a fatura seguia.
+  IF EXISTS (SELECT 1 FROM (SELECT DISTINCT (e ->> 'itemId')::int AS item FROM jsonb_array_elements(d.itens) e) q
+               WHERE NOT loja_item_no_preco_do_cardapio(q.item)) THEN
+    RAISE EXCEPTION 'O preço de um item do convênio não é o do cardápio do delivery: a fatura da empresa não foi lançada.'
+      USING ERRCODE = 'check_violation';
+  END IF;
+  desconto := CASE v.desconto_tipo WHEN 'porcento' THEN least(elegivel, floor((elegivel * v.desconto_porcento + 50) / 100.0)::bigint)
+                                   ELSE least(elegivel, v.desconto_valor_centavos) END;
+  IF desconto <= 0 OR o.desconto_centavos <> desconto OR d.convenio_valor_centavos <> elegivel - desconto OR p_valor <> elegivel - desconto THEN
+    RETURN false;
+  END IF;
+  -- O dia do convênio é o de hoje na loja; o limite do período cabe (sob a trava da pessoa: o caixa e o "Pagar" usam a mesma).
+  hoje := (SELECT (clock_timestamp() AT TIME ZONE u.fuso_horario)::date FROM convenio c JOIN unidade u ON u.id = c.unidade_id WHERE c.id = p_convenio);
+  IF d.convenio_dia IS DISTINCT FROM hoje THEN
+    RETURN false;
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtext('convenio_pessoa:' || p_pessoa));
+  ini := CASE v.limite_periodo WHEN 'dia' THEN hoje ELSE date_trunc('month', hoje)::date END;
+  WITH ult AS (
+    SELECT DISTINCT ON (x.pedido_id) x.pedido_id, x.tipo, x.convenio_pessoa_id, x.convenio_valor_centavos, x.convenio_dia
+    FROM pedido_desconto x
+    WHERE x.pedido_id IN (SELECT y.pedido_id FROM pedido_desconto y WHERE y.convenio_pessoa_id = p_pessoa AND y.convenio_dia BETWEEN ini AND hoje)
+    ORDER BY x.pedido_id, x.id DESC
+  )
+  SELECT count(*), coalesce(sum(u.convenio_valor_centavos), 0) INTO usado_c, usado_v FROM ult u
+  WHERE u.tipo = 'convenio' AND u.convenio_pessoa_id = p_pessoa AND u.convenio_dia BETWEEN ini AND hoje AND u.pedido_id <> p_pedido
+    AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = u.pedido_id AND f.situacao = 'cancelado');
+  IF (v.limite_tipo = 'valor' AND usado_v + (elegivel - desconto) > v.limite_valor)
+     OR (v.limite_tipo = 'quantidade' AND usado_c + 1 > v.limite_valor) THEN
+    RETURN false;
+  END IF;
+  RETURN true;
 END $$;
 
 -- 15. Permissões das tabelas novas para a gestão e o worker estão em packages/banco/src/papeis-regras.ts (aplicadas a cada

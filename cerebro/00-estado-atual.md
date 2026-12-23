@@ -11,6 +11,11 @@ Atualizado em: 23/12/2026
   nada do CPF fica depois da saída), ordem dos lotes "os que vencem primeiro", valor de referência do ponto só na gestão.
   H36 a H43 aprovadas ("todas OK", 22/12); o texto do cancelamento (H40) aplicado na versão 2026-12-22b das regras dos
   pontos (a P2 do jurídico segue aberta). H44 a H58 esperam o "ok". Dossiê: `docs/juridico/clube-premios/` (P1 a P7).
+  **23/12: PR 385 revisado (APROVADO COM AJUSTES), 9 itens corrigidos na mesma branch:** os lotes refeitos em ordem
+  cronológica (cada troca só gasta os lotes que existiam), testes da troca desfeita no cartão recusado, Pix não gerado e
+  cartão incerto, prêmio com convênio (e recusado já na fatura do "Pagar"), dinheiro dos pontos só para quem tem
+  `clube.gerenciar`, worker sem gravar prêmio e presente, H59 (boas-vindas saem com o pedido cancelado e voltam a valer),
+  sem float na referência, uma volta dos presentes por vez.
 - **23/12 (vale sobre os itens abaixo).**
   - **PR 381 (Clube parte 3, pontos): JUNTADO na main (28b517c)** depois de 2 rodadas do revisor. Migração **0094**.
     A **0093 não usar**; a próxima livre é a **0095**.

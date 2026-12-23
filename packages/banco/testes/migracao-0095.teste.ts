@@ -72,7 +72,15 @@ const NOVAS = [
   "loja_pedido_confere_resgate()",
   "loja_pedido_resgata_pontos()",
 ];
-const TROCADAS = ["clube_ponto_movimento_confere()", "clube_pontos_lotes(integer)", "clube_pontos_vencer(integer)", "loja_pedido_confere_desconto_clube()", "loja_rodada_so_com_pagamento()"];
+const TROCADAS = [
+  "clube_ponto_movimento_confere()",
+  "clube_pontos_lotes(integer)",
+  "clube_pontos_vencer(integer)",
+  "loja_fatura_online_confere(integer,integer,integer,integer,integer)",
+  "loja_pedido_cancelamento_tira_pontos()",
+  "loja_pedido_confere_desconto_clube()",
+  "loja_rodada_so_com_pagamento()",
+];
 const definicoes = async () =>
   Object.fromEntries((await q<{ f: string; def: string }>("SELECT p.oid::regprocedure::text AS f, pg_get_functiondef(p.oid) AS def FROM pg_proc p WHERE p.oid::regprocedure::text = ANY($1)", [TROCADAS])).map((r) => [r.f, r.def]));
 const tabelas = async () =>

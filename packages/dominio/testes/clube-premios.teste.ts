@@ -10,13 +10,24 @@
  * trocas ao mesmo tempo; a ordem dos lotes (os que vencem primeiro); os presentes (desligados até um sócio ligar,
  * boas-vindas no primeiro pedido pago, aniversário, sentimos sua falta); a conta apagada; os papéis.
  */
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { criarBanco, sql, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
   apagarContaDoCliente,
   calcularConta,
+  CARTAO_NAO_CONFIRMADO,
+  conferirPagamentosOnline,
+  decidirPedidoDeVinculo,
+  FATURA_DESFEITA,
+  ligarContaAoConvenio,
+  PIX_NAO_GERADO,
+  ProvedorCartaoSimulado,
+  salvarConvenio,
+  salvarPessoaDoConvenio,
+  type ProvedorCartao,
+  type ProvedorPix,
   cancelarPedidoOnlinePago,
   clubeDaConta,
   conferirEstoque,
@@ -87,6 +98,8 @@ let programador: Ator;
 let gerente: Ator;
 let administrador: Ator;
 let pix: ProvedorPixSimulado;
+let cartao: ProvedorCartaoSimulado;
+let outroWorker: Banco;
 let prato: number;
 let suco: number;
 let cafe: number;
@@ -147,6 +160,8 @@ beforeAll(async () => {
   loja = await bancoDaLoja(db);
   outraLoja = await bancoDaLoja(db);
   pix = new ProvedorPixSimulado(db);
+  cartao = new ProvedorCartaoSimulado(db);
+  outroWorker = bancoDoApp("erp_worker");
   const almoco = (await salvarCategoria(db, socio, { nome: `Almoço Prêmios ${s}` })).id;
   const bebidas = (await salvarCategoria(db, socio, { nome: `Bebidas Prêmios ${s}` })).id;
   const chapa = (await salvarTipoDeProducao(db, socio, { nome: `Chapa Prêmios ${s}`, area: "cozinha" })).id;
@@ -195,7 +210,7 @@ afterAll(async () => {
   // As regras da loja de volta ao padrão para os outros arquivos (os pedidos esperando o pagamento: 2 por cliente).
   await salvarConfigDaLojaOnline(db, socio, { ...REGRAS_DA_LOJA, pagamentoOnline: false, abertosPorCliente: 2, porcentoDoLivre: 50, porcentoGeralDoLivre: 80 });
   await abrirSempre(db);
-  for (const b of [loja, outraLoja, app, worker]) await b.destroy();
+  for (const b of [loja, outraLoja, app, worker, outroWorker]) await b.destroy();
   await db.destroy();
 });
 
@@ -284,6 +299,7 @@ async function comPontos(nascimento?: string) {
   expect(await saldo(m.contaId)).toBe(114);
   return m;
 }
+const presentes = async (contaId: number) => (await extrato(contaId)).filter((x) => x.tipo === "presente").map((x) => [x.presente, x.pontos, x.presente_ref, x.dias]);
 const premioDe = async (pontos: number, produtoId = cafe) => (await salvarPremio(db, socio, { nome: nome("Prêmio"), pontos, produtoId })).id;
 
 describe("as regras dos prêmios para o cliente", () => {
@@ -300,7 +316,7 @@ describe("as regras dos prêmios para o cliente", () => {
       TEXTO_DO_PRESENTE_SENTIMOS_FALTA,
       TEXTOS_DOS_PREMIOS_PROVISORIOS,
     ].join("\n");
-    expect({ v: VERSAO_DAS_REGRAS_DOS_PREMIOS, r: resumo(todos) }).toEqual({ v: "2026-12-22", r: resumo(todos) });
+    expect({ v: VERSAO_DAS_REGRAS_DOS_PREMIOS, r: resumo(todos) }).toEqual({ v: "2026-12-23", r: resumo(todos) });
     expect(resumo(todos)).toBe(RESUMO_DOS_TEXTOS_DOS_PREMIOS);
     const sem = regrasDosPremios([]);
     expect(sem).toContain(TEXTO_DOS_PONTOS_USADOS_NAO_VOLTAM);
@@ -309,7 +325,9 @@ describe("as regras dos prêmios para o cliente", () => {
       { tipo: "boas_vindas", pontos: 50, validadeDias: 30, diasSemPedir: null },
       { tipo: "sentimos_falta", pontos: 1, validadeDias: 1, diasSemPedir: 45 },
     ]);
-    expect(com).toContain("Presente de boas-vindas: 50 pontos no seu primeiro pedido pago pelo app depois de entrar no Clube, válidos por 30 dias.");
+    expect(com).toContain(
+      "Presente de boas-vindas: 50 pontos no seu primeiro pedido pago pelo app depois de entrar no Clube, válidos por 30 dias. Se esse pedido for cancelado ou devolvido, os pontos do presente que ainda não venceram saem junto, e o presente volta a valer no próximo pedido pago.",
+    );
     expect(com).toContain("Sentimos sua falta: 1 ponto quando você fica 45 dias sem pedir pelo app, válidos por 1 dia.");
     // A ordem dos lotes mudou na parte 4 (os que vencem primeiro): o texto da validade e a versão das regras dos pontos.
     expect(VERSAO_DAS_REGRAS_DOS_PONTOS).toBe("2026-12-22b");
@@ -664,6 +682,11 @@ describe("disputas e o banco recusando o forjado", () => {
     expect((await erroDoBanco(sql`SELECT * FROM clube_ponto_referencia`.execute(loja))).message).toMatch(negado);
     expect((await erroDoBanco(sql`SELECT por FROM clube_premio_versao`.execute(loja))).message).toMatch(negado);
     expect((await erroDoBanco(sql`SELECT * FROM clube_ponto_referencia`.execute(worker))).message).toMatch(negado);
+    // O worker só lê o catálogo e os presentes (revisão do PR 385, item 6); a função dos presentes é do banco.
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM clube_premio, clube_presente`.execute(worker)).rows[0]!.n).toBeGreaterThan(0);
+    expect((await erroDoBanco(sql`UPDATE clube_premio SET pontos = pontos WHERE id = ${premioCafe}`.execute(worker))).message).toMatch(negado);
+    expect((await erroDoBanco(sql`UPDATE clube_presente SET ligado = ligado WHERE tipo = 'aniversario'`.execute(worker))).message).toMatch(negado);
+    expect((await erroDoBanco(sql`INSERT INTO clube_premio (nome, pontos) VALUES ('Intruso', 1)`.execute(worker))).message).toMatch(negado);
     expect(await saldo(m.contaId)).toBe(114);
   });
 });
@@ -723,7 +746,6 @@ describe("presentes automáticos (desligados até um sócio ligar; só em pontos
       await sql`UPDATE loja_pedido SET criado_em = criado_em - make_interval(days => ${dias}) WHERE conta_id = ${contaId}`.execute(trx);
     });
   }
-  const presentes = async (contaId: number) => (await extrato(contaId)).filter((x) => x.tipo === "presente").map((x) => [x.presente, x.pontos, x.presente_ref, x.dias]);
 
   it("desligados: nada no primeiro pedido nem pelo worker", async () => {
     const m = await membro(await nascidoEsteMes());
@@ -740,9 +762,9 @@ describe("presentes automáticos (desligados até um sócio ligar; só em pontos
       const a = await pagarEConfirmar(m);
       await tratarAvisoPix(app, pix, a.aviso);
       await pagarEConfirmar(m);
-      expect(await presentes(m.contaId)).toEqual([["boas_vindas", 50, "conta", 30]]);
+      expect(await presentes(m.contaId)).toEqual([["boas_vindas", 50, `pedido:${a.id}`, 30]]);
       expect((await extrato(m.contaId)).find((x) => x.tipo === "presente")!.loja_pedido_id).toBe(a.id);
-      // Sair e entrar de novo na mesma conta não dá outra vez (H44: uma vez por conta).
+      // Sair e entrar de novo na mesma conta não dá outra vez (H44: um de pé por conta).
       await sairDoClube(loja, m.segredo, { confirmar: true });
       await entrarNoClube(loja, m.segredo, cadastro(), { ip: ip() });
       await pagarEConfirmar(m);
@@ -826,6 +848,355 @@ describe("presentes automáticos (desligados até um sócio ligar; só em pontos
   });
 });
 
+/**
+ * Só no banco de teste, pelo superusuário, com os gatilhos desligados: um lote de presente que vence em `dias` (para montar
+ * a ordem dos lotes sem esperar o mês do aniversário). A conta dos lotes não depende de quem gravou.
+ */
+async function presenteDireto(contaId: number, pontos: number, dias: number) {
+  return db.transaction().execute(async (trx) => {
+    await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+    return (
+      await sql<{ id: number }>`INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, expira_em, presente, presente_ref, por)
+        VALUES (${contaId}, 'presente', ${pontos}, clock_timestamp() + make_interval(days => ${dias}), 'aniversario', ${String(2000 + (++n % 900))}, ${await autorTecnico()})
+        RETURNING id::int`.execute(trx)
+    ).rows[0]!.id;
+  });
+}
+const lotes = async (contaId: number) =>
+  (await sql<{ lote_id: number; restante: number }>`SELECT lote_id::int, restante FROM clube_pontos_lotes(${contaId})`.execute(db)).rows;
+const restanteDe = async (contaId: number, lote: number) => (await lotes(contaId)).find((l) => l.lote_id === lote)!.restante;
+
+describe("cada uso só gasta os lotes que existiam na hora (revisão do PR 385, item 1)", () => {
+  it("presente curto DEPOIS de uma troca: o presente fica inteiro e vence inteiro; a troca continua no lote de antes", async () => {
+    const m = await comPontos();
+    const a = (await extrato(m.contaId))[0]!.id;
+    const p = await pagar(m, UM_SUCO(), [premioCafe]);
+    expect(await restanteDe(m.contaId, a)).toBe(14);
+    const g = await presenteDireto(m.contaId, 50, 1);
+    expect(await restanteDe(m.contaId, g)).toBe(50);
+    expect(await restanteDe(m.contaId, a)).toBe(14);
+    await envelhecerLote(g);
+    await vencerPontosDoClube(app);
+    expect((await extrato(m.contaId)).filter((x) => x.tipo === "vencimento").map((x) => [x.lote_id, x.pontos])).toEqual([[g, -50]]);
+    expect(await restanteDe(m.contaId, a)).toBe(14);
+    expect(await saldo(m.contaId)).toBe(14);
+    await encerrarSemPagamento(db, p.pagamento_id, "expirado");
+  });
+
+  it("validade encurtada pelos sócios DEPOIS de uma troca: o lote novo (que vence antes) não paga a troca antiga", async () => {
+    const m = await comPontos();
+    const a = (await extrato(m.contaId))[0]!.id;
+    const p = await pagar(m, UM_SUCO(), [premioCafe]);
+    await salvarRegrasDoClube(db, socio, { ...REGRAS, pontosValidadeMeses: 1 });
+    try {
+      const b = await pagarEConfirmar(m);
+      const loteB = (await extrato(m.contaId)).find((x) => x.tipo === "ganho" && x.loja_pedido_id === b.id)!.id;
+      expect(await lotes(m.contaId)).toEqual([
+        { lote_id: loteB, restante: 114 },
+        { lote_id: a, restante: 14 },
+      ]);
+    } finally {
+      await salvarRegrasDoClube(db, socio, REGRAS);
+    }
+    await encerrarSemPagamento(db, p.pagamento_id, "expirado");
+    expect(await restanteDe(m.contaId, a)).toBe(114);
+  });
+
+  it("a troca desfeita volta para os mesmos lotes de onde saiu (não para o lote mais novo que vence antes)", async () => {
+    const m = await membro();
+    const a = await pagarEConfirmar(m);
+    await salvarRegrasDoClube(db, socio, { ...REGRAS, pontosValidadeMeses: 1 });
+    let loteB: number;
+    try {
+      const b = await pagarEConfirmar(m);
+      loteB = (await extrato(m.contaId)).find((x) => x.tipo === "ganho" && x.loja_pedido_id === b.id)!.id;
+    } finally {
+      await salvarRegrasDoClube(db, socio, REGRAS);
+    }
+    const loteA = (await extrato(m.contaId)).find((x) => x.tipo === "ganho" && x.loja_pedido_id === a.id)!.id;
+    const premio = await premioDe(150);
+    // A troca de 150: o B (1 mês) vai primeiro, inteiro (114), e o A (12 meses) paga 36.
+    const p = await pagar(m, UM_SUCO(), [premio]);
+    expect(await restanteDe(m.contaId, loteB)).toBe(0);
+    expect(await restanteDe(m.contaId, loteA)).toBe(78);
+    // Um presente que vence amanhã chega depois: não entra na troca.
+    const g = await presenteDireto(m.contaId, 50, 1);
+    expect(await lotes(m.contaId)).toEqual([
+      { lote_id: g, restante: 50 },
+      { lote_id: loteB, restante: 0 },
+      { lote_id: loteA, restante: 78 },
+    ]);
+    // Desfeita: 114 voltam ao B e 36 ao A; o presente continua com 50.
+    await encerrarSemPagamento(db, p.pagamento_id, "expirado");
+    expect(await lotes(m.contaId)).toEqual([
+      { lote_id: g, restante: 50 },
+      { lote_id: loteB, restante: 114 },
+      { lote_id: loteA, restante: 114 },
+    ]);
+  });
+});
+
+describe("a troca desfeita quando a cobrança falha ou fica incerta (revisão do PR 385, item 2)", () => {
+  const tokenDe = (r: "A" | "R") => `SIMTOK${r}${randomBytes(12).toString("hex")}`;
+  const pagarComCartao = async (c: Conta, provedor: ProvedorCartao, r: "A" | "R" = "A") => {
+    const itens = UM_SUCO();
+    const rev = await revisar(c, itens, { premios: [{ premioId: premioCafe }] });
+    const chave = chaveNova();
+    const corpo = { chave, receber: "retirada", itens, forma: "cartao", cartaoToken: tokenDe(r), totalVistoCentavos: rev.totalCentavos, premios: [{ premioId: premioCafe }], pontosVistos: rev.resgatePontos };
+    const resultado = await pagarPedidoOnline(loja, corpo, { contaId: c.contaId }, pix, provedor).then(
+      () => null,
+      (e: Error) => e,
+    );
+    const o = (
+      await sql<{ id: number; estado: string; motivo: string | null }>`SELECT o.id, lp.estado, lp.motivo FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.chave = ${chave}`.execute(db)
+    ).rows[0]!;
+    return { resultado, ...o };
+  };
+  const desfeitas = async (contaId: number, lojaPedido: number) =>
+    (await extrato(contaId)).filter((x) => x.tipo === "resgate_desfeito" && x.loja_pedido_id === lojaPedido).map((x) => x.pontos);
+
+  it("cartão recusado pela operadora: falhou, os pontos voltam uma vez", async () => {
+    const m = await comPontos();
+    const r = await pagarComCartao(m, cartao, "R");
+    expect([r.estado, r.motivo]).toEqual(["falhou", "cartao_recusado"]);
+    expect(await desfeitas(m.contaId, r.id)).toEqual([100]);
+    expect(await saldo(m.contaId)).toBe(114);
+  });
+
+  it("o provedor não gerou o Pix: falhou, os pontos voltam uma vez", async () => {
+    const m = await comPontos();
+    const quebrado = { ...pix, nome: pix.nome, simulacao: true, criarCobranca: () => Promise.reject(new Error("fora do ar")) } as unknown as ProvedorPix;
+    const itens = UM_SUCO();
+    const rev = await revisar(m, itens, { premios: [{ premioId: premioCafe }] });
+    const chave = chaveNova();
+    const corpo = { chave, receber: "retirada", itens, forma: "pix", totalVistoCentavos: rev.totalCentavos, premios: [{ premioId: premioCafe }], pontosVistos: 100 };
+    expect((await erroDe(pagarPedidoOnline(loja, corpo, { contaId: m.contaId }, quebrado, null))).message).toBe(PIX_NAO_GERADO);
+    const o = (await sql<{ id: number; estado: string }>`SELECT o.id, lp.estado FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.chave = ${chave}`.execute(db)).rows[0]!;
+    expect(o.estado).toBe("falhou");
+    expect(await desfeitas(m.contaId, o.id)).toEqual([100]);
+    expect(await saldo(m.contaId)).toBe(114);
+  });
+
+  it("cartão incerto: os pontos voltam na hora; cobrado depois (vai para a devolução), não voltam de novo", async () => {
+    const m = await comPontos();
+    const caiuDepois: ProvedorCartao = {
+      nome: cartao.nome,
+      simulacao: true,
+      tokenValido: (t) => cartao.tokenValido(t),
+      cobrarCartao: async (e) => (await cartao.cobrarCartao(e), Promise.reject(new Error("caiu"))),
+      consultarCobranca: () => Promise.reject(new Error("fora")),
+      conferirAviso: (a) => cartao.conferirAviso(a),
+      devolver: (e) => cartao.devolver(e),
+      consultarDevolucao: (k) => cartao.consultarDevolucao(k),
+    };
+    const r = await pagarComCartao(m, caiuDepois);
+    expect(r.resultado?.message).toBe(CARTAO_NAO_CONFIRMADO);
+    expect(r.estado).toBe("incerto");
+    expect(await desfeitas(m.contaId, r.id)).toEqual([100]);
+    await conferirPagamentosOnline(app, pix, { cartao, conferencia: { intervaloSegundos: -1 } });
+    expect((await sql<{ e: string }>`SELECT lp.estado AS e FROM loja_pagamento lp WHERE lp.loja_pedido_id = ${r.id}`.execute(db)).rows[0]!.e).toBe("estorno_pendente");
+    expect(await desfeitas(m.contaId, r.id)).toEqual([100]);
+    expect(await saldo(m.contaId)).toBe(114);
+  });
+});
+
+describe("prêmio com convênio da empresa (revisão do PR 385, item 3)", () => {
+  let almocoDoConvenio = 0;
+  let pratoDoConvenio = 0;
+  beforeAll(async () => {
+    almocoDoConvenio = (await salvarCategoria(db, socio, { nome: `Almoço Convênio Prêmios ${s}` })).id;
+    const chapa = (await salvarTipoDeProducao(db, socio, { nome: `Chapa Convênio Prêmios ${s}`, area: "cozinha" })).id;
+    const carne = (await salvarIngrediente(db, socio, { nome: nome("Carne Convênio"), unidadeBase: "g", area: "cozinha" })).id;
+    await registrarEntrada(db, socio, { itens: [{ ingredienteId: carne, quantidade: "1000", local: "em_uso", valorCentavos: 1000 }] });
+    pratoDoConvenio = (await salvarProduto(db, socio, { nome: nome("Prato Convênio"), categoriaId: almocoDoConvenio, precoCentavos: 2500, tipoProducaoId: chapa, tempoPreparoMin: 10 })).id;
+    await salvarFicha(db, socio, { tipo: "produto", produtoId: pratoDoConvenio, receita: { rende: "1", itens: [{ ingredienteId: carne, quantidade: "1" }] } });
+  });
+  /** Um convênio da empresa (20% no almoço, a empresa paga) e uma conta do Clube ligada a ele, aprovada, com 200 pontos. */
+  async function membroComConvenio() {
+    const cpfConv = cpfFicticio();
+    const regras = {
+      empresa: nome("Empresa Prêmio"), cnpj: null, contato: null, ativo: true, vigenciaInicio: "2026-01-01", vigenciaFim: null,
+      desconto: { tipo: "porcento", porcento: 20 }, categorias: [almocoDoConvenio], dias: [0, 1, 2, 3, 4, 5, 6], horario: null,
+      identificacao: "cpf", quemPaga: "empresa", limite: { periodo: "mes", tipo: "valor", valor: 10_000_000 },
+      canais: ["salao", "balcao", "delivery"], unidadesOnline: 5,
+    };
+    const convenioId = (await salvarConvenio(db, dono, { regras })).id;
+    await salvarPessoaDoConvenio(db, dono, { convenioId, nome: nome("Pessoa Prêmio"), cpf: cpfConv });
+    const m = await membro();
+    await ligarContaAoConvenio(loja, m.segredo, { cpf: cpfConv });
+    const pedido = (await sql<{ id: number; codigo: string }>`SELECT id, codigo FROM cliente_convenio_pedido WHERE conta_id = ${m.contaId} AND pessoa_id IS NOT NULL`.execute(db)).rows[0]!;
+    await decidirPedidoDeVinculo(db, dono, { pedidoId: pedido.id, aprovar: true, codigo: pedido.codigo });
+    await presenteDireto(m.contaId, 200, 300);
+    return { ...m, convenioId };
+  }
+  const faturaDo = async (pedidoId: number) =>
+    (
+      await sql<{ valor: number; estornado: boolean; motivo: string | null }>`
+        SELECT p.valor_centavos AS valor, e.pagamento_id IS NOT NULL AS estornado, e.motivo FROM pedido_pagamento p
+        LEFT JOIN pedido_pagamento_estorno e ON e.pagamento_id = p.id WHERE p.pedido_id = ${pedidoId} AND p.forma = 'fatura_empresa'`.execute(db)
+    ).rows;
+  const pagarConvenio = async (c: Conta, itens: { produtoId: number; quantidade: number }[]) => {
+    const rev = await revisar(c, itens, { premios: [{ premioId: premioCafe }] });
+    const chave = chaveNova();
+    await pagarPedidoOnline(
+      loja,
+      { chave, receber: "retirada", itens, forma: "pix", totalVistoCentavos: rev.totalCentavos, aPagarVistoCentavos: rev.aPagarCentavos, premios: [{ premioId: premioCafe }], pontosVistos: rev.resgatePontos },
+      { contaId: c.contaId },
+      pix,
+      null,
+    );
+    const o = (
+      await sql<{ id: number; pedido_id: number; fatura_centavos: number; txid: string | null; pagamento_id: number | null }>`
+        SELECT o.id, o.pedido_id, o.fatura_centavos, lp.txid, lp.id AS pagamento_id FROM loja_pedido o LEFT JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.chave = ${chave}`.execute(db)
+    ).rows[0]!;
+    return { rev, ...o };
+  };
+  const premioFora = async (pedidoId: number) =>
+    (
+      await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_desconto d CROSS JOIN LATERAL jsonb_array_elements(d.itens) e
+        JOIN clube_resgate_item ri ON ri.pedido_item_id::text = e ->> 'itemId' WHERE d.pedido_id = ${pedidoId}`.execute(db)
+    ).rows[0]!.n;
+
+  it("a empresa paga uma parte: o prêmio fora do convênio e da fatura; confirmado, a troca fica e o prêmio baixa a ficha", async () => {
+    const m = await membroComConvenio();
+    const antes = await graoNoEstoque();
+    const p = await pagarConvenio(m, [
+      { produtoId: pratoDoConvenio, quantidade: 1 },
+      { produtoId: suco, quantidade: 1 },
+    ]);
+    // 20% do prato (5,00) pelo convênio; a empresa paga o prato com desconto (20,00); o suco (10,00) online. O café da troca
+    // fica fora do convênio e da fatura.
+    expect(p.rev).toMatchObject({ descontoCentavos: 500, totalCentavos: 3000, faturaEmpresaCentavos: 2000, aPagarCentavos: 1000, resgatePontos: 100, resgateCentavos: 600 });
+    expect(await premioFora(p.pedido_id)).toBe(0);
+    await confirmar(p.txid!);
+    expect(await graoNoEstoque()).toBe(antes - 10);
+    expect((await extrato(m.contaId)).filter((x) => x.tipo === "resgate").map((x) => x.pontos)).toEqual([-100]);
+    expect(await faturaDo(p.pedido_id)).toEqual([{ valor: 2000, estornado: false, motivo: null }]);
+  });
+
+  it("a empresa paga tudo (confirmado no Pagar, sem cobrança): a troca fica, o prêmio vai para a cozinha com o pedido", async () => {
+    const m = await membroComConvenio();
+    const antes = await graoNoEstoque();
+    const p = await pagarConvenio(m, [{ produtoId: pratoDoConvenio, quantidade: 1 }]);
+    expect(p.rev).toMatchObject({ totalCentavos: 2000, faturaEmpresaCentavos: 2000, aPagarCentavos: 0, resgatePontos: 100 });
+    expect(p.pagamento_id).toBeNull();
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_rodada WHERE pedido_id = ${p.pedido_id} AND estado = 'enviada'`.execute(db)).rows[0]!.n).toBe(1);
+    expect(await graoNoEstoque()).toBe(antes - 10);
+    expect((await extrato(m.contaId)).filter((x) => x.tipo === "resgate").map((x) => x.pontos)).toEqual([-100]);
+  });
+
+  it("Pix vencido: a fatura da empresa e os pontos voltam, uma vez cada", async () => {
+    const m = await membroComConvenio();
+    const p = await pagarConvenio(m, [
+      { produtoId: pratoDoConvenio, quantidade: 1 },
+      { produtoId: suco, quantidade: 1 },
+    ]);
+    expect(await saldo(m.contaId)).toBe(100);
+    await encerrarSemPagamento(db, p.pagamento_id!, "expirado");
+    await encerrarSemPagamento(db, p.pagamento_id!, "expirado");
+    expect(await faturaDo(p.pedido_id)).toEqual([{ valor: 2000, estornado: true, motivo: FATURA_DESFEITA }]);
+    expect((await extrato(m.contaId)).filter((x) => x.tipo === "resgate_desfeito").map((x) => x.pontos)).toEqual([100]);
+    expect(await saldo(m.contaId)).toBe(200);
+  });
+
+  it("forjado: o item de prêmio dentro do desconto do convênio é recusado na fatura (no Pagar) e na ida para a cozinha", async () => {
+    const m = await membroComConvenio();
+    const p = await pagarConvenio(m, [
+      { produtoId: pratoDoConvenio, quantidade: 1 },
+      { produtoId: suco, quantidade: 1 },
+    ]);
+    const item = (await sql<{ id: number }>`SELECT pedido_item_id AS id FROM clube_resgate_item WHERE pedido_id = ${p.pedido_id}`.execute(db)).rows[0]!.id;
+    const forjar = (trx: Banco) =>
+      sql`INSERT INTO pedido_desconto (pedido_id, tipo, porcento, valor_centavos, itens, motivo, autorizado_por, chave, por, convenio_versao_id, convenio_pessoa_id, convenio_valor_centavos, convenio_dia)
+        SELECT pedido_id, tipo, porcento, valor_centavos, itens || jsonb_build_array(jsonb_build_object('itemId', ${item}::int, 'quantidade', 1)), motivo, autorizado_por,
+          ${`forjado-${randomUUID()}`}, por, convenio_versao_id, convenio_pessoa_id, convenio_valor_centavos, convenio_dia
+        FROM pedido_desconto WHERE pedido_id = ${p.pedido_id} ORDER BY id DESC LIMIT 1`.execute(trx);
+    // Na fatura (a função que o "Pagar" usa para lançar a parte da empresa), numa transação desfeita.
+    const naFatura = await erroDoBanco(
+      db.transaction().execute(async (trx) => {
+        await forjar(trx);
+        await sql`SELECT loja_fatura_online_confere(${p.pedido_id}, ${p.id}, ${m.convenioId}, pessoa, 2000) FROM (SELECT convenio_pessoa_id AS pessoa FROM loja_pedido WHERE id = ${p.id}) x`.execute(trx);
+      }),
+    );
+    expect(naFatura.message).toMatch(/Item de prêmio do Clube no desconto do convênio/);
+    // Gravado (pelo superusuário): a confirmação do pagamento não leva o pedido para a cozinha.
+    await forjar(db);
+    expect(await premioFora(p.pedido_id)).toBe(1);
+    const aviso = (await pix.pagar(p.txid!)).aviso;
+    expect((await erroDoBanco(tratarAvisoPix(app, pix, aviso))).message).toMatch(/A troca por prêmio do Clube não confere/);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_rodada WHERE pedido_id = ${p.pedido_id} AND estado = 'enviada'`.execute(db)).rows[0]!.n).toBe(0);
+    await encerrarSemPagamento(db, p.pagamento_id!, "expirado");
+  });
+});
+
+describe("o dinheiro dos pontos só para quem muda o Clube (revisão do PR 385, item 5)", () => {
+  it("dono, sócio gerente e programador recebem a referência e os valores; gerente e administrador, não", async () => {
+    await salvarReferenciaDoPonto(db, socio, { referencia: 500 });
+    try {
+      for (const quem of [socio, dono, programador]) {
+        const p = (await verClube(db, quem)).pontos;
+        expect(p).toMatchObject({ financeiro: true, referencia: 500 });
+        expect(p.valorEmAbertoCentavos).not.toBeNull();
+        expect(p.precos.length).toBeGreaterThan(0);
+      }
+      for (const quem of [gerente, administrador]) {
+        const p = (await verClube(db, quem)).pontos;
+        expect(p).toEqual({ referencia: null, referenciaPor: null, referenciaEm: null, pontosEmAberto: expect.any(Number), valorEmAbertoCentavos: null, precos: [], financeiro: false });
+      }
+    } finally {
+      await salvarReferenciaDoPonto(db, socio, { referencia: null });
+    }
+  });
+});
+
+describe("H59: o presente de boas-vindas sai com o pedido cancelado e volta a valer (decisão do coordenador, 23/12/2026)", () => {
+  it("cancelado o pedido que deu as boas-vindas, o que não venceu do presente sai por estorno; o próximo pedido pago ganha de novo", async () => {
+    await salvarPresente(db, socio, { tipo: "boas_vindas", ligado: true, beneficio: "pontos", valor: 50, validadeDias: 30 });
+    try {
+      const m = await membro();
+      const a = await pagarEConfirmar(m);
+      const bv = (await extrato(m.contaId)).find((x) => x.tipo === "presente")!;
+      expect([bv.pontos, bv.presente_ref]).toEqual([50, `pedido:${a.id}`]);
+      await cancelar(a.pedido_id);
+      const estornos = (await extrato(m.contaId)).filter((x) => x.tipo === "estorno").map((x) => [x.lote_id, x.pontos]);
+      expect(estornos).toContainEqual([bv.id, -50]);
+      expect(await saldo(m.contaId)).toBe(0);
+      const b = await pagarEConfirmar(m);
+      expect(await presentes(m.contaId)).toEqual([
+        ["boas_vindas", 50, `pedido:${a.id}`, 30],
+        ["boas_vindas", 50, `pedido:${b.id}`, 30],
+      ]);
+      // Um terceiro pedido não ganha (o de pé é o do pedido B).
+      await pagarEConfirmar(m);
+      expect((await presentes(m.contaId)).length).toBe(2);
+      expect(await saldo(m.contaId)).toBe(114 + 50 + 114);
+    } finally {
+      await salvarPresente(db, socio, { tipo: "boas_vindas", ...PRESENTE_DESLIGADO });
+    }
+  });
+});
+
+describe("os presentes do worker, um de cada vez (revisão do PR 385, item 9)", () => {
+  it("com a volta de outro worker em andamento, esta pula (0, sem esperar); duas ao mesmo tempo dão o presente uma vez", async () => {
+    await salvarPresente(db, socio, { tipo: "aniversario", ligado: true, beneficio: "pontos", valor: 7, validadeDias: 10 });
+    try {
+      const hoje = (await sql<{ d: string }>`SELECT to_char(hoje_na_loja(), 'YYYY-MM') AS d FROM site_unidade`.execute(db)).rows[0]!.d;
+      const m = await membro(`1990-${hoje.slice(5, 7)}-02`);
+      await db.transaction().execute(async (trx) => {
+        await sql`SELECT pg_advisory_xact_lock(hashtext('clube_presentes_dar'))`.execute(trx);
+        const inicio = Date.now();
+        expect(await darPresentesDoClube(worker)).toBe(0);
+        expect(Date.now() - inicio).toBeLessThan(5000);
+      });
+      const r = await Promise.all([darPresentesDoClube(worker), darPresentesDoClube(outroWorker)]);
+      expect(r.every((x) => x >= 0)).toBe(true);
+      expect((await presentes(m.contaId)).filter((x) => x[0] === "aniversario").length).toBe(1);
+    } finally {
+      await salvarPresente(db, socio, { tipo: "aniversario", ...PRESENTE_DESLIGADO });
+    }
+  });
+});
+
 describe("apagar a conta com troca em andamento", () => {
   it("zera o saldo (com a troca); a troca desfeita depois não grava nada", async () => {
     const m = await comPontos();
@@ -839,5 +1210,5 @@ describe("apagar a conta com troca em andamento", () => {
   });
 });
 
-/** O resumo dos textos dos prêmios na versão 2026-12-22 (mudou o texto, mude a versão e este resumo). */
-const RESUMO_DOS_TEXTOS_DOS_PREMIOS = "3d5a0ed36af3250f";
+/** O resumo dos textos dos prêmios na versão 2026-12-23 (mudou o texto, mude a versão e este resumo). */
+const RESUMO_DOS_TEXTOS_DOS_PREMIOS = "1ebeb38e0dd52d05";
