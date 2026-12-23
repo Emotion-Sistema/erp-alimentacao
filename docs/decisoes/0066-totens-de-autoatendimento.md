@@ -220,3 +220,5 @@ notas). Registradas a pedido do responsável ("Pode fazer os dois", 22/12/2026);
 
 Também no protótipo, sem hipótese própria: "repetir meu último pedido" para quem entra pelo app (depende do histórico
 da conta, E28), aviso de cozinha cheia com previsão maior e talheres/sacola perguntados só para quem leva.
+- **22/12/2026, ajuste da H31 pelo responsável:** o resumo do pedido fica **sem sugestões** ("retire recomendações"). A única
+  sugestão do pedido é a "Combina com" na tela do produto.

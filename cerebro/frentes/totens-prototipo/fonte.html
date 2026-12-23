@@ -145,6 +145,8 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
 .logo-caixa img { filter: drop-shadow(0 0 1.5px #FDF8F0) drop-shadow(0 0 1.5px #FDF8F0) drop-shadow(0 0 2px #FDF8F0) drop-shadow(0 0 2px #FDF8F0) drop-shadow(0 0 3px #FDF8F0) drop-shadow(0 0 3px #FDF8F0) drop-shadow(0 0 4px #FDF8F0) drop-shadow(0 8px 14px rgba(53,30,23,.4)); }
 .descanso-texto { position: absolute; left: 72px; right: 72px; bottom: 300px; }
 .descanso-texto .sobre { color: var(--ambar); }
+/* O momento do dia (manhã, almoço, tarde, noite): em letras normais, numa linha, convidando a conhecer. */
+#descanso-turno { text-transform: none; letter-spacing: 0; font-size: 36px; font-weight: 700; margin: 0 0 18px; }
 .descanso-texto h2 { font-family: var(--titulo); font-size: 120px; line-height: .98; margin: 0 0 24px; color: #FFFDF9; }
 .descanso-texto h2 em { font-style: normal; color: var(--ouro); }
 .descanso-texto p { font-size: 38px; margin: 0; color: #F6EADB; }
@@ -531,7 +533,8 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
   <h2>Horário simulado</h2>
   <label><input type="radio" name="horario" value="manha"> Manhã (antes das 11h)</label>
   <label><input type="radio" name="horario" value="almoco"> Almoço (11h às 14h30)</label>
-  <label><input type="radio" name="horario" value="noite"> Noite (depois das 14h30)</label>
+  <label><input type="radio" name="horario" value="tarde"> Tarde (14h30 às 18h)</label>
+  <label><input type="radio" name="horario" value="noite"> Noite (a partir das 18h)</label>
   <h2>Simular</h2>
   <div class="simular">
     <button data-sim="pago">Pagamento aprovado</button>
@@ -556,7 +559,7 @@ h2.titulo { font-family: var(--titulo); font-size: 2.3em; line-height: 1.05; mar
         <div class="descanso-topo"><div class="logo-caixa"><img src="__MARCA_logo-completa__" alt="E-MOTION Coffee, Grill, Express"></div></div>
         <div class="descanso-prato" id="descanso-prato"></div>
         <div class="descanso-texto">
-          <p class="sobre">Autoatendimento</p>
+          <p class="sobre" id="descanso-turno">Autoatendimento</p>
           <h2>Peça aqui.<br><em>Sem fila.</em></h2>
           <p>Escolha, pague e acompanhe sua senha.</p>
         </div>
@@ -914,13 +917,13 @@ const NOME_ALERGENO = { gluten: "glúten", lactose: "lactose" };
 /* Último pedido da Ana (exemplo). No sistema, vem do histórico da conta (E28), com o preço de hoje. */
 const ULTIMO = [[1, 1], [50, 1]];
 /* Cardápio por horário (H30): ordem das categorias no trilho. Almoço só vende das 11h às 14h30 (H2). */
-const ORDEM = { manha: ["cafe", "doces", "bebidas", "burger", "porcoes", "almoco"], almoco: ["almoco", "burger", "porcoes", "cafe", "doces", "bebidas"], noite: ["burger", "porcoes", "bebidas", "doces", "cafe", "almoco"] };
+const ORDEM = { manha: ["cafe", "doces", "bebidas", "burger", "porcoes", "almoco"], almoco: ["almoco", "burger", "porcoes", "cafe", "doces", "bebidas"], tarde: ["cafe", "doces", "bebidas", "burger", "porcoes", "almoco"], noite: ["burger", "porcoes", "bebidas", "doces", "cafe", "almoco"] };
 const prod = (id) => PRODUTOS.find((x) => x.id === id);
 
 /* ===== Estado ===== */
 const E = { tela: "descanso", modo: "aqui", conta: false, cartao: true, carrinho: [], nome: "", cpf: "", produto: null, escolhas: {}, tirar: [], obs: "", qtd: 1, forma: "pix", cartaoTipo: null, senha: 47, avisoAcabou: false,
   horario: horarioReal(), cheia: false, talheres: false, repetido: false, acess: { letra: false, contraste: false, alcance: false, celular: false } };
-function horarioReal() { const d = new Date(), m = d.getHours() * 60 + d.getMinutes(); return m < 660 ? "manha" : m < 870 ? "almoco" : "noite"; }
+function horarioReal() { const d = new Date(), m = d.getHours() * 60 + d.getMinutes(); return m < 660 ? "manha" : m < 870 ? "almoco" : m < 1080 ? "tarde" : "noite"; }
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const real = (c) => "R$ " + (c / 100).toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, ".");
@@ -931,12 +934,12 @@ const fotoHtml = (p, selo = true) => p.foto ? `<img src="${FOTOS[p.foto]}" alt="
 
 /* ===== Notas do painel (o que cada tela segue) ===== */
 const TELAS = [
-  ["descanso", "Descanso", "Fica rodando enquanto ninguém usa: fotos do cardápio, um prato em destaque e o convite <b>Toque para começar</b>. Mostra as formas de pagar aceitas. <b>H24</b>: o caixa continua sempre aberto; o totem nunca é obrigatório."],
+  ["descanso", "Descanso", "Fica rodando enquanto ninguém usa. <b>Muda com o horário, como o site</b>: manhã (café), almoço (prato do dia e executivos), tarde (café e doces) e noite (hambúrgueres e porções), com o momento em destaque; troque em <b>Horário simulado</b>. Convite <b>Toque para começar</b>. Mostra as formas de pagar aceitas. <b>H24</b>: o caixa continua sempre aberto; o totem nunca é obrigatório."],
   ["inicio", "Início: comer aqui ou levar", "<b>H3</b>: Comer aqui ou Levar. <b>H4</b>: pedir sem cadastro é o caminho normal. <b>H11</b>: QR do app que muda a cada uso (2 min, uma vez só). Quem não tem app não precisa fazer nada além de escolher. <b>Quem entra pelo QR</b> volta para esta mesma tela, já conectado, e escolhe Comer aqui ou Levar; dá para trocar depois no topo e na revisão do pedido. <b>H24</b>: o rodapé lembra que o caixa está sempre aberto. No topo: <b>Acessibilidade</b> (H27) e <b>Chamar atendente</b> (H25), em todas as telas do cliente."],
   ["celular", "No celular do cliente", "<b>Ideia 21 / H11-H12</b>: ao apontar a câmera, o app pergunta se a pessoa quer conectar ao totem. Nada se digita no totem. O mesmo pedido aparece no app."],
   ["cardapio", "Cardápio", "Categorias à esquerda, fotos grandes. <b>RC-09</b>: o que acabou aparece apagado com <b>Esgotado</b>; pouco estoque mostra <b>Últimas unidades</b>, tudo decidido pelo servidor. <b>H30</b>: muda com o horário (troque em <b>Horário simulado</b>): manhã com Cafeteria primeiro; almoço com atalho para <b>Prato do dia</b> e <b>Monte seu executivo</b>; noite com Hambúrgueres e Porções primeiro e o Almoço apagado (<b>Volta amanhã às 11h</b>). Com o app: <b>repetir o último pedido</b> (histórico da conta, E28). Com <b>Cozinha cheia</b>: faixa de aviso e selo <b>Demora mais agora</b> nos pratos de preparo longo. Barra escura com o total, sempre à vista."],
   ["produto", "Escolher e personalizar", "<b>H34</b>: logo abaixo da descrição, os alérgenos (Contém glúten, Contém lactose, Vegetariano) com a linha <b>Informação cadastrada pela cozinha</b>. Grupos com regra (Escolha 1, Opcional), tirar ingredientes, observação (até 200 letras) e <b>Combina com</b> (sugestão pelos mais pedidos, sem IA). <b>H31</b>: no máximo 3 cartões, sempre com uma opção leve; a janela da sugestão tem <b>Não, obrigado</b> do mesmo tamanho de <b>Adicionar</b>, e o cliente <b>não sai</b> do produto que está montando. O preço mostrado vem do servidor."],
-  ["pedido", "Seu pedido", "Etapas no topo: <b>Pedido · Pagamento · Pronto</b>. Revisão com quantidade, desconto (<b>H13</b>: vale o maior entre funcionário e Clube; convênio nunca) e a <b>previsão de tempo</b> da cozinha (com <b>Cozinha cheia</b>, passa para 30 a 40 min). Para <b>Levar</b>: pergunta se quer talheres e guardanapo (padrão: não preciso). <b>H31</b>: <b>Que tal acompanhar?</b> é a segunda e última sugestão do pedido. Com o app: pontos que vai ganhar (<b>H14</b>)."],
+  ["pedido", "Seu pedido", "Etapas no topo: <b>Pedido · Pagamento · Pronto</b>. Revisão com quantidade, desconto (<b>H13</b>: vale o maior entre funcionário e Clube; convênio nunca) e a <b>previsão de tempo</b> da cozinha (com <b>Cozinha cheia</b>, passa para 30 a 40 min). Para <b>Levar</b>: pergunta se quer talheres e guardanapo (padrão: não preciso). <b>Sem sugestões aqui</b> (decisão do responsável, 22/12): o resumo é só para conferir e seguir; a única sugestão do pedido é a <b>Combina com</b> do produto. Com o app: pontos que vai ganhar (<b>H14</b>)."],
   ["nome", "Nome para chamar", "Etapa 2 de 3. <b>H4</b>: opcional, com teclado na tela. Com o app, já vem o primeiro nome (<b>H15</b>)."],
   ["pagamento", "Como pagar", "<b>H10</b>: a 1ª versão é só Pix; o cartão entra com a maquininha integrada (desmarque no painel para ver). CPF na nota: depende da resposta do contador."],
   ["pix", "Pix", "QR dinâmico com validade de 15 min. Só segue quando o <b>banco confirma</b> (nunca pela tela). Use o painel para simular aprovado ou vencido."],
@@ -1017,15 +1020,25 @@ function montarBarras() {
 
 /* ===== 1. Descanso ===== */
 let slideTimer;
-const SLIDES = [["cheddar", "Cheddar E-MOTION Bacon", "R$ 34,90"], ["cappuccino", "Cappuccino da casa", "R$ 11,90"], ["trio", "Trio Mineiro", "R$ 49,90"], ["redvelvet", "Torta Red Velvet", "R$ 18,90 a fatia"], ["strogonoff", "Prato do dia", "das 11h às 14h30"], ["limonada", "Limonada suíça", "R$ 13,90"]];
+/* Descanso por horário (pedido do responsável, 22/12/2026, "semelhante ao site"): mostra só os produtos do momento,
+   com o momento em destaque. Mesmos turnos do site (apps/site/app/conteudo.ts: manhã, almoço, tarde, noite); no
+   sistema, as janelas vêm dos horários de venda cadastrados (H2), não deste quadro. */
+const SLIDES = {
+  manha: { titulo: "Manhã – Conheça nossos cafés e salgados", fotos: [["cappuccino", "Cappuccino da casa", "R$ 11,90"], ["cafe2", "Café coado", "R$ 4,90"], ["suco", "Suco natural de laranja", "R$ 11,90"], ["cafe3", "Café com leite", "R$ 5,90"]] },
+  almoco: { titulo: "Almoço – Conheça nossos pratos do dia", fotos: [["strogonoff", "Prato do dia: Strogonoff de frango", "R$ 23,00"], ["picanha", "Monte seu executivo", "a partir de R$ 39,90"], ["limonada", "Limonada suíça", "R$ 13,90"]] },
+  tarde: { titulo: "Tarde – Conheça nossos cafés e doces", fotos: [["redvelvet", "Fatia de torta Red Velvet", "R$ 18,90"], ["cappuccino", "Cappuccino da casa", "R$ 11,90"], ["tortachoc", "Fatia de torta de chocolate", "R$ 18,90"], ["limonada", "Limonada suíça", "R$ 13,90"]] },
+  noite: { titulo: "Noite – Conheça nossos hambúrgueres e porções", fotos: [["cheddar", "Cheddar E-MOTION Bacon", "R$ 34,90"], ["catra", "Mr. Catra", "R$ 42,90"], ["trio", "Trio Mineiro", "R$ 49,90"]] },
+};
 function montarDescanso() {
   const c = $("#slides");
-  if (!c.children.length) c.innerHTML = SLIDES.map((s) => `<img src="${FOTOS[s[0]]}" alt="">`).join("");
+  const turno = SLIDES[E.horario] || SLIDES.almoco, lista = turno.fotos;
+  if (c.dataset.turno !== E.horario) { c.dataset.turno = E.horario; c.innerHTML = lista.map((s) => `<img src="${FOTOS[s[0]]}" alt="">`).join(""); }
+  $("#descanso-turno").textContent = turno.titulo;
   let i = 0; const mostra = () => {
     const imgs = $$("#slides img"), velha = imgs.find((im) => im.classList.contains("ativa"));
     imgs.forEach((im) => im.classList.toggle("saindo", false));
     if (velha && velha !== imgs[i]) { velha.classList.replace("ativa", "saindo"); clearTimeout(velha._t); velha._t = setTimeout(() => velha.classList.toggle("saindo", false), 1500); }
-    imgs[i].classList.add("ativa"); $("#descanso-prato").innerHTML = `<b>${SLIDES[i][1]}</b><span>${SLIDES[i][2]} · imagem ilustrativa</span>`; i = (i + 1) % SLIDES.length; };
+    imgs[i].classList.add("ativa"); $("#descanso-prato").innerHTML = `<b>${lista[i][1]}</b><span>${lista[i][2]} · imagem ilustrativa</span>`; i = (i + 1) % lista.length; };
   clearInterval(slideTimer); mostra(); slideTimer = setInterval(mostra, 6000);
   $("#pag-descanso").textContent = (E.cartao ? "Aceitamos Pix, crédito e débito" : "Pagamento por Pix") + " · Prefere o caixa? Ele está sempre aberto";
   E.carrinho = []; E.nome = ""; E.cpf = ""; E.conta = $("#op-conta").checked; E.avisoAcabou = false; E.talheres = false; E.repetido = false;
@@ -1039,7 +1052,7 @@ function montarInicio() {
 }
 
 /* ===== 3. Cardápio ===== */
-function fechadoMsg(cat) { return cat !== "almoco" || E.horario === "almoco" ? "" : E.horario === "noite" ? "Volta amanhã às 11h" : "Começa às 11h"; }
+function fechadoMsg(cat) { return cat !== "almoco" || E.horario === "almoco" ? "" : E.horario === "manha" ? "Começa às 11h" : "Volta amanhã às 11h"; }
 const demora = (p) => E.cheia && p.longo ? '<span class="selo selo--demora">Demora mais agora</span>' : "";
 function montarCardapio() {
   const cats = ORDEM[E.horario].map((id) => CATEGORIAS.find((c) => c.id === id));
@@ -1147,13 +1160,12 @@ function montarPedido() {
   if (E.avisoAcabou) h += `<div class="aviso aviso--alerta">${icone('<path d="M12 3l10 18H2z"/><path d="M12 10v4M12 17h.01"/>')}<span><b>Enquanto você escolhia, acabou: Fatia de torta Red Velvet.</b> Tiramos do pedido e o total já foi ajustado.</span></div>`;
   if (E.conta) h += `<div class="aviso aviso--ok">${icone('<path d="M12 2l3 6.5 7 1-5 5 1.2 7L12 18l-6.2 3.5L7 14.5l-5-5 7-1z"/>')}<span><b>Olá, Ana!</b> Este pedido também aparece no seu app. Você pode acrescentar itens ou pagar pelo celular.</span></div>`;
   h += `<ul class="linhas">${E.carrinho.map((l, i) => `<li class="linha"><div class="foto">${l.foto ? `<img src="${FOTOS[l.foto]}" alt="">` : `<div class="sem-foto"><img src="${SIMBOLO}" alt=""></div>`}</div><div><div class="linha-nome">${l.nome}</div>${l.det ? `<div class="linha-detalhe">${l.det}</div>` : ""}<div class="linha-acoes"><div class="qtd"><button data-menos="${i}" aria-label="Menos">${l.qtd > 1 ? "−" : icone('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>').replace("<svg", '<svg width="34" height="34"')}</button><output>${l.qtd}</output><button data-mais="${i}" aria-label="Mais">+</button></div></div></div><span class="preco">${real(l.unit * l.qtd)}</span></li>`).join("")}</ul>`;
-  if (E.modo === "levar") h += `<fieldset class="grupo talheres" style="margin:36px 0 0"><div class="grupo-cabeca"><b>Precisa de talheres e guardanapo?</b></div><div class="opcoes"><button class="opcao" data-talheres="sim" aria-pressed="${E.talheres}"><span class="marca">${SVG_CHECK}</span>Quero talheres e guardanapo</button><button class="opcao" data-talheres="nao" aria-pressed="${!E.talheres}"><span class="marca">${SVG_CHECK}</span>Não preciso</button></div></fieldset>`;
+  if (E.modo === "levar") h += `<fieldset class="grupo talheres" style="margin:36px 0 0"><div class="grupo-cabeca"><b>Precisa de talheres e guardanapo?</b><span class="suave" style="font-size:24px">A sacola já vai junto</span></div><div class="opcoes"><button class="opcao" data-talheres="sim" aria-pressed="${E.talheres}"><span class="marca">${SVG_CHECK}</span>Quero talheres e guardanapo</button><button class="opcao" data-talheres="nao" aria-pressed="${!E.talheres}"><span class="marca">${SVG_CHECK}</span>Não preciso</button></div></fieldset>`;
   h += `<dl class="contas"><dt>Produtos</dt><dd>${real(t.sub)}</dd>${t.desc ? `<dt class="desconto">Desconto do Clube (exemplo: 10%)</dt><dd class="desconto">− ${real(t.desc)}</dd>` : ""}<dt class="total">Total</dt><dd class="total">${real(t.total)}</dd></dl>`;
   if (E.conta) h += `<div class="aviso aviso--ok" style="margin-top:20px">${icone('<circle cx="12" cy="12" r="9"/><path d="M12 7v10M9 9.5c0-1 1.3-1.8 3-1.8s3 .8 3 2-1.3 1.6-3 2-3 1-3 2.2 1.3 2 3 2 3-.8 3-1.8"/>')}<span>Você vai ganhar <b>${t.pontos} pontos</b> com este pedido (exemplo: 1 ponto por real).</span></div>`;
   const pv = previsao();
   h += `<div class="previsao">${icone('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>')}<span>Cozinha agora: <b>${pv.faixa}</b><br><span class="suave">previsto para ${horaDaqui(pv.min)}, contando a partir do pagamento</span></span></div>`;
-  const sug = sugestoes(null, true);
-  if (sug.length) h += `<div style="margin-top:44px"><div class="grupo-cabeca"><b style="font-family:var(--titulo);font-size:44px">Que tal acompanhar?</b></div><div class="combina-lista">${sug.map((c) => `<button class="mini" data-rapido="${c.id}"><div class="foto">${fotoHtml(c, false)}${noPedido(c.id)}</div><div class="txt">${c.nome}<span class="preco">${real(c.preco)}</span></div></button>`).join("")}</div></div>`;
+  /* Sem sugestões no resumo do pedido (decisão do responsável, 22/12/2026): a única sugestão é a "Combina com" do produto. */
   $("#pedido").innerHTML = h;
 }
 
@@ -1377,7 +1389,7 @@ $("#lista").innerHTML = TELAS.map((t, i) => `<li><button data-t="${t[0]}"><span>
 $("#op-conta").addEventListener("change", (e) => { E.conta = e.target.checked; if (!E.conta && E.nome === "Ana") E.nome = ""; ir(E.tela === "descanso" ? "inicio" : E.tela); });
 $("#op-cartao").addEventListener("change", (e) => { E.cartao = e.target.checked; ir(E.tela); });
 ["letra", "contraste", "alcance"].forEach((k) => $("#op-" + k).addEventListener("change", (e) => { E.acess[k] = e.target.checked; aplicarAcess(); if ($("#v-acess").classList.contains("aberta")) desenharAcess(); }));
-$$('input[name="horario"]').forEach((r) => { r.checked = r.value === E.horario; r.addEventListener("change", () => { E.horario = r.value; ir("cardapio"); }); });
+$$('input[name="horario"]').forEach((r) => { r.checked = r.value === E.horario; r.addEventListener("change", () => { E.horario = r.value; fecharPainelCelular(); ir(E.tela === "descanso" ? "descanso" : "cardapio"); }); });
 $("#op-inatividade").addEventListener("change", tocar);
 $("#qr-app").innerHTML = qr(25, 311);
 

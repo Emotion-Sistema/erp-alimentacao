@@ -3,6 +3,7 @@
 Atualizado em: 22/12/2026
 
 ## Em que pé estamos
+- **22/12, TOTEM (vale sobre o item TOTENS abaixo):** H1 a H34 APROVADAS (decisão 0066); construção parada até o responsável dar a vez (T1). Protótipo navegável atualizado (página https://claude.ai/artifact/5ASc746dEoB83cS6DVFVMM; fonte em `cerebro/frentes/totens-prototipo/`): logo do descanso como adesivo, descanso por horário ("Manhã/Almoço/Tarde/Noite – Conheça nossos ..."), QR do app volta para "comer aqui ou levar", 11 ajustes do padrão alto, resumo do pedido sem recomendações, sacola sempre vai e talheres perguntados. Pesquisa de mercado em `cerebro/frentes/totens-pesquisa/` (relatório e perguntas para as adquirentes, que o responsável vai mandar). Detalhes no diário da frente `cerebro/frentes/totens.md`.
 - **22/12, noite: Clube partes 1 e 2 na `main` (PR 365, bfb9d93). Parte 3 (pontos) pronta na branch
   `feat/s12-clube-p3`** (migração **0094**; a 0092 é do PR 377; **0093 não usar**: a 0094 já existe e ela rodaria fora de ordem; a próxima livre
   é a **0095**): extrato de pontos só
