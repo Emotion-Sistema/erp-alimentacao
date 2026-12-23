@@ -1,6 +1,6 @@
 # Estado atual do projeto
 
-Atualizado em: 22/12/2026
+Atualizado em: 23/12/2026
 
 ## Em que pé estamos
 - **22/12, noite: Clube parte 4 (prêmios, troca e presentes) pronta na branch `feat/s12-clube-p4`** (migração **0095**; a
@@ -11,6 +11,26 @@ Atualizado em: 22/12/2026
   nada do CPF fica depois da saída), ordem dos lotes "os que vencem primeiro", valor de referência do ponto só na gestão.
   H36 a H43 aprovadas ("todas OK", 22/12); o texto do cancelamento (H40) aplicado na versão 2026-12-22b das regras dos
   pontos (a P2 do jurídico segue aberta). H44 a H58 esperam o "ok". Dossiê: `docs/juridico/clube-premios/` (P1 a P7).
+- **23/12 (vale sobre os itens abaixo).**
+  - **PR 381 (Clube parte 3, pontos): JUNTADO na main (28b517c)** depois de 2 rodadas do revisor. Migração **0094**.
+    A **0093 não usar**; a próxima livre é a **0095**.
+  - **H36 a H43 APROVADAS** pelo responsável ("todas OK", 22/12). O registro na decisão 0072 e a troca do texto do
+    cancelamento (H40: "...e que ainda não venceram...") entram no PR do Clube parte 4.
+  - **Clube parte 4** (prêmios, resgate e presentes automáticos) em construção na branch `feat/s12-clube-p4`, com a
+    migração **0095**.
+  - **Guia de testes para o responsável** (HTML e PDF): 58 tarefas abertas nos grupos A a E, com fotos das telas
+    reais usando dados fictícios.
+    - Página: https://claude.ai/artifact/Dc7znbeD2mLtwGRpcFDPGw (privada, só dele).
+    - Os scripts que geram o guia ficaram só na área temporária da sessão e **NÃO estão no repositório**. A próxima
+      sessão que precisar do guia tem de refazê-los, ou trazê-los para `scripts/` se o responsável pedir.
+    - Decisão reafirmada: na homologação, só CPFs de teste; o CPF real dos funcionários entra só depois do
+      "Publique tudo".
+  - **Pessoas de teste na homologação:** o responsável pediu uma pessoa por cargo, nome "Teste <cargo>", login
+    "teste.<cargo>", com a senha que ele combinou (fora do cérebro). A sessão na nuvem não alcança o servidor da homologação, então o comando
+    `erp pessoas-de-teste` está sendo feito na branch `feat/pessoas-de-teste`. Passa pelo revisor, vai para a main e
+    depois o responsável roda uma vez no terminal do servidor.
+  - **PR 382 (skill `publicar` sem a trava do Clube): JUNTADO na main** (d9be5ed, 22/12, auto-merge).
+- **23/12, teste instável `loja-avisos.spec.ts:221` (Web Push, E28 parte 3):** falhou de novo no CI do PR 384. Causa achada: corrida do próprio teste (o `deliverPushMessage` responde antes de o service worker terminar o `push`; um `getNotifications` nessa janela faz o Chromium apagar o aviso recém-mostrado). Correção só no teste (espera o "Push event completed" do protocolo de depuração): **PR 386**, auto-merge ligado; antes 2 falhas em 20 voltas, depois 170 de 170. **Pendência para a E28:** a mesma corrida pode existir no sistema (dois avisos quase juntos, ou "Sair deste aparelho" no instante em que chega um aviso); não verificado num aparelho real.
 - **22/12, TOTEM (vale sobre o item TOTENS abaixo):** H1 a H34 APROVADAS (decisão 0066); construção parada até o responsável dar a vez (T1). Protótipo navegável atualizado (página https://claude.ai/artifact/5ASc746dEoB83cS6DVFVMM; fonte em `cerebro/frentes/totens-prototipo/`): logo do descanso como adesivo, descanso por horário ("Manhã/Almoço/Tarde/Noite – Conheça nossos ..."), QR do app volta para "comer aqui ou levar", 11 ajustes do padrão alto, resumo do pedido sem recomendações, sacola sempre vai e talheres perguntados. Pesquisa de mercado em `cerebro/frentes/totens-pesquisa/` (relatório e perguntas para as adquirentes, que o responsável vai mandar). Detalhes no diário da frente `cerebro/frentes/totens.md`.
 - **22/12, noite: Clube partes 1 e 2 na `main` (PR 365, bfb9d93). Parte 3 (pontos) pronta na branch
   `feat/s12-clube-p3`** (migração **0094**; a 0092 é do PR 377; **0093 não usar**: a 0094 já existe e ela rodaria fora de ordem; a próxima livre
