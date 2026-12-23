@@ -177,8 +177,13 @@ describe("o papel da loja pública (erp_loja)", () => {
     expect(executa.filter((f) => f.definidor).map((f) => f.nome).sort()).toEqual([
       // Decisão 0065 (migração 0082): só números (quantas pessoas em cada tipo), para a previsão do carrinho.
       "capacidade_por_quem_entrou(integer)",
+      // Migração 0097 (H44 da 0072): a entrada no Clube com a conferência do cadastro repetido (compara sem devolver nada das
+      // outras contas; grava só a entrada para conferir desta conta).
+      "clube_entrada_conferir(integer,text,text,date,text,jsonb,boolean,text[],boolean)",
       // Decisão 0072, parte 3 (migração 0094): o vencimento dos pontos da conta, estreito (só o devido, conferido pelo banco).
       "clube_pontos_vencer(integer)",
+      // Migração 0097 (H55): o presente de aniversário desta conta, na semana do aniversário (conferido pelo banco).
+      "clube_presente_aniversario(integer)",
       "loja_autor_tecnico()",
       "loja_codigo_tentar(integer,text)",
       "loja_codigo_usar(bigint,integer)",
@@ -192,11 +197,15 @@ describe("o papel da loja pública (erp_loja)", () => {
     ]);
     expect(executa.map((f) => f.nome).sort()).toEqual([
       "capacidade_por_quem_entrou(integer)",
+      // Migração 0097: a entrada no Clube (acima).
+      "clube_entrada_conferir(integer,text,text,date,text,jsonb,boolean,text[],boolean)",
       // Clube E-MOTION (decisão 0072): a versão que vale agora e o membro ativo da conta (não são SECURITY DEFINER).
       "clube_membro_ativo(integer)",
       // Parte 3 (migração 0094): os lotes de pontos da conta (só lê o extrato) e o vencimento (acima).
       "clube_pontos_lotes(integer)",
       "clube_pontos_vencer(integer)",
+      // Migração 0097: o presente de aniversário da conta (acima).
+      "clube_presente_aniversario(integer)",
       "clube_versao_vigente()",
       "fim_do_aviso(integer,timestamp with time zone)",
       "hoje_na_loja()",

@@ -290,7 +290,9 @@ describe("a resposta não diz o motivo (H44)", () => {
     }
     // Nenhuma resposta antes do piso; o mais rápido de cada motivo fica perto dos outros (a diferença é só o barulho da máquina).
     const todos = Object.values(tempos).flat();
-    for (const t of todos) expect(t).toBeGreaterThanOrEqual(PISO_DA_ENTRADA_PARA_CONFERIR_MS - 5);
+    // O piso decidido (H66): 1 segundo, escrito aqui à parte (mudar o piso exige mudar o teste).
+    expect(PISO_DA_ENTRADA_PARA_CONFERIR_MS).toBe(1000);
+    for (const t of todos) expect(t).toBeGreaterThanOrEqual(995);
     const melhores = Object.values(tempos).map((l) => Math.min(...l));
     expect(Math.max(...melhores) - Math.min(...melhores)).toBeLessThan(250);
   });

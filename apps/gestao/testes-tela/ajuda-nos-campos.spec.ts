@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { abrirAdicionar, entrar, semEstouroDeLargura, SENHA, sql, zerarSegundoFator } from "./ajudas";
+import { abrirAdicionar, consultar, entrar, semEstouroDeLargura, SENHA, sql, zerarSegundoFator } from "./ajudas";
 
 // Padrão do sistema (decisão 0012, 15/11/2026): todo campo de digitar ou escolher tem uma explicação
 // sempre visível e um botão que abre e fecha um exemplo. Este teste FALHA se aparecer campo sem ajuda.
@@ -681,6 +681,25 @@ test.describe("telas do estoque (gerente)", () => {
     await page.getByRole("button", { name: "Cancelar pedido online" }).filter({ visible: true }).click();
     await expect(page.getByTestId("janela-cancelar-pedido").getByRole("button", { name: /todos os exemplos/ })).toBeVisible();
     await conferirAjuda(page, "/devolucoes-online (cancelar)", 1);
+    await semEstouroDeLargura(page);
+  });
+
+  test("entradas no Clube para conferir: o motivo de liberar (decisão 0072, H44)", async ({ page }) => {
+    // Uma entrada para conferir, montada aqui (contas fictícias; sem cadastro guardado: só abre a gaveta, não libera).
+    const conta = (nome: string) => {
+      const id = consultar("INSERT INTO cliente_conta DEFAULT VALUES RETURNING id");
+      sql(`INSERT INTO cliente_dados (conta_id, nome, email, telefone) VALUES (${id}, '${nome} ${SUFIXO}', '${nome.toLowerCase()}.ajuda.${SUFIXO}@exemplo.com', '32912345678')`);
+      return id;
+    };
+    const quem = conta("Dora");
+    const outra = conta("Eva");
+    const id = consultar(`INSERT INTO clube_entrada_conferencia (conta_id) VALUES (${quem}) RETURNING id`);
+    sql(`INSERT INTO clube_entrada_conferencia_conta (conferencia_id, conta_id, criterios) VALUES (${id}, ${outra}, '{nascimento,telefone}')`);
+    await page.goto("/clube/entradas");
+    await page.getByTestId(`entrada-${id}`).getByRole("button", { name: `Abrir a entrada de Dora ${SUFIXO}` }).click();
+    await page.getByTestId("liberar-entrada").click();
+    await expect(page.getByTestId("janela-entrada").getByRole("button", { name: /todos os exemplos/ })).toBeVisible();
+    await conferirAjuda(page, "/clube/entradas (liberar)", 1);
     await semEstouroDeLargura(page);
   });
 });
