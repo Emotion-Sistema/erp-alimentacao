@@ -169,7 +169,7 @@ export function EntradasDoClube({ usuarioId }: { usuarioId: number }) {
           )
         }
       >
-        <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo="Buscar entrada" exemplo="Buscar pelo nome" />
+        <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo="Buscar entrada" exemplo="Buscar pelo nome, ex.: Ana" />
       </BarraDaLista>
       <AbasDeVisoes
         rotulo="Visões das entradas"
