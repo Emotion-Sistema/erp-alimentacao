@@ -60,6 +60,12 @@ services:
     environment:
       NODE_ENV: production
       DATABASE_URL: postgres://erp_app:${ERP_SENHA_APP}@banco:5432/erp
+      # "erp pessoas-de-teste" (pessoas-de-teste.ts) só roda com esta declaração: é ela que diz que aqui não é a produção.
+      # Não liga simulador nenhum (as ferramentas não falam com Pix, nota nem cartão). Mesma trava: conferir-sem-simulador.sh.
+      ERP_AMBIENTE: homologacao
+      # A MESMA chave da gestão (decisão 0063): as pessoas de teste nascem com CPF fictício cifrado com ela. Sem ela, com
+      # NODE_ENV=production, nada que cifra funciona (segredos.ts recusa).
+      ERP_CHAVE_SEGREDOS: ${ERP_CHAVE_SEGREDOS:?}
 
   gestao:
     <<: *app
