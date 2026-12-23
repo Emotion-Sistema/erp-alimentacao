@@ -780,7 +780,7 @@ describe("presentes automáticos (desligados até um sócio ligar; só em pontos
       const g = await pagarEConfirmar(antigo);
       const forjar = (pontos: number) =>
         sql`INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, loja_pedido_id, expira_em, presente, presente_ref, por)
-          VALUES (${antigo.contaId}, 'presente', ${pontos}, ${g.id}, now(), 'boas_vindas', 'conta', ${0})`.execute(db);
+          VALUES (${antigo.contaId}, 'presente', ${pontos}, ${g.id}, now(), 'boas_vindas', ${`pedido:${g.id}`}, ${0})`.execute(db);
       expect((await erroDoBanco(forjar(50))).message).toMatch(/fora do primeiro pedido pago/);
       expect((await erroDoBanco(forjar(51))).message).toMatch(/não confere com o presente ligado/);
     } finally {
