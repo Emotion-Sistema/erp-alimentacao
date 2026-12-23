@@ -285,11 +285,15 @@ const graoNoEstoque = async () =>
 const autorTecnico = async () => (await sql<{ id: number }>`SELECT id FROM usuario WHERE login = 'sistema.loja_online'`.execute(db)).rows[0]!.id;
 const cancelar = (pedidoId: number) =>
   cancelarPedidoOnlinePago(app, gerente, { pedidoId, motivo: "Cliente desistiu pelo telefone", materialServe: true, chave: `cancelar-${randomUUID()}` }, { pix, cartao: null });
-/** Só no banco de teste, pelo superusuário, com os gatilhos desligados nesta transação: o lote passa a ter vencido. */
+/**
+ * Só no banco de teste, pelo superusuário, com os gatilhos desligados nesta transação: o lote passa a ter vencido AGORA
+ * (depois dos usos já gravados, como na vida real; um lote vencido antes de uma troca não pagaria a troca: revisão 2 do
+ * PR 385, item A).
+ */
 async function envelhecerLote(loteId: number) {
   await db.transaction().execute(async (trx) => {
     await sql`SET LOCAL session_replication_role = replica`.execute(trx);
-    await sql`UPDATE clube_ponto_movimento SET expira_em = clock_timestamp() - interval '1 second' WHERE id = ${loteId}`.execute(trx);
+    await sql`UPDATE clube_ponto_movimento SET expira_em = clock_timestamp() WHERE id = ${loteId}`.execute(trx);
   });
 }
 /** Dá a uma conta (membro) o saldo de um pedido de 2 pratos e 1 suco: 114 pontos (R$ 57,00 com 5% de desconto x 2). */
@@ -932,6 +936,73 @@ describe("cada uso só gasta os lotes que existiam na hora (revisão do PR 385, 
       { lote_id: g, restante: 50 },
       { lote_id: loteB, restante: 114 },
       { lote_id: loteA, restante: 114 },
+    ]);
+  });
+});
+
+/** Como o presenteDireto, mas já vencido há 1 hora e sem o vencimento gravado (o worker ainda não passou). */
+async function presenteVencido(contaId: number, pontos: number) {
+  return db.transaction().execute(async (trx) => {
+    await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+    return (
+      await sql<{ id: number }>`INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, expira_em, presente, presente_ref, por)
+        VALUES (${contaId}, 'presente', ${pontos}, clock_timestamp() - interval '1 hour', 'aniversario', ${String(2000 + (++n % 900))}, ${await autorTecnico()})
+        RETURNING id::int`.execute(trx)
+    ).rows[0]!.id;
+  });
+}
+/** Só no banco de teste, pelo superusuário, com os gatilhos desligados: um movimento gravado direto (sem o vencimento antes). */
+async function movimentoDireto(contaId: number, tipo: "resgate" | "estorno", pontos: number, lojaPedidoId: number, loteId: number | null = null) {
+  await db.transaction().execute(async (trx) => {
+    await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+    await sql`INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, loja_pedido_id, lote_id, por)
+      VALUES (${contaId}, ${tipo}, ${pontos}, ${lojaPedidoId}, ${loteId}, ${await autorTecnico()})`.execute(trx);
+  });
+}
+
+describe("o estorno e o lote vencido que o banco ainda não gravou (revisão 2 do PR 385, item A)", () => {
+  it("cancelado o pedido: o presente vencido e não gravado vence inteiro antes; a troca que o lote estornado segurava vai para o lote que vale", async () => {
+    const m = await membro();
+    const a = await pagarEConfirmar(m);
+    const loteA = (await extrato(m.contaId))[0]!.id;
+    const p = await pagar(m, UM_SUCO(), [premioCafe]);
+    expect(await restanteDe(m.contaId, loteA)).toBe(14);
+    const g = await presenteVencido(m.contaId, 50);
+    const f = await presenteDireto(m.contaId, 150, 300);
+    await cancelar(a.pedido_id);
+    // No próprio cancelamento: primeiro o vencimento devido (o presente inteiro), depois o estorno do lote A (114).
+    expect((await extrato(m.contaId)).filter((x) => x.tipo === "vencimento" || x.tipo === "estorno").map((x) => [x.tipo, x.lote_id, x.pontos])).toEqual([
+      ["vencimento", g, -50],
+      ["estorno", loteA, -114],
+    ]);
+    // A troca de 100 que o A segurava passa para o F (o G já tinha vencido): sobram 50 no F. Sem a correção: 100 (o G
+    // "pagava" 50 da troca e nunca vencia).
+    expect(await restanteDe(m.contaId, g)).toBe(0);
+    expect(await restanteDe(m.contaId, f)).toBe(50);
+    expect(await saldo(m.contaId)).toBe(50);
+    await vencerPontosDoClube(app);
+    expect(await saldo(m.contaId)).toBe(50);
+    await encerrarSemPagamento(db, p.pagamento_id, "expirado");
+    expect(await restanteDe(m.contaId, f)).toBe(150);
+    expect(await saldo(m.contaId)).toBe(150);
+  });
+
+  it("a conta dos lotes nunca usa um lote já vencido na hora do uso (troca ou estorno), mesmo sem o vencimento gravado", async () => {
+    const m = await membro();
+    const a = await pagarEConfirmar(m);
+    const loteA = (await extrato(m.contaId))[0]!.id;
+    const g = await presenteVencido(m.contaId, 50);
+    // A troca de 30 gravada direto, sem o vencimento antes: o G vence antes do A, mas já venceu; quem paga é o A.
+    await movimentoDireto(m.contaId, "resgate", -30, a.id);
+    expect(await restanteDe(m.contaId, g)).toBe(50);
+    expect(await restanteDe(m.contaId, loteA)).toBe(84);
+    const f = await presenteDireto(m.contaId, 150, 300);
+    // O estorno do A gravado direto: os 30 da troca passam para o F, não para o G vencido.
+    await movimentoDireto(m.contaId, "estorno", -114, a.id, loteA);
+    expect(await lotes(m.contaId)).toEqual([
+      { lote_id: g, restante: 50 },
+      { lote_id: f, restante: 120 },
+      { lote_id: loteA, restante: 0 },
     ]);
   });
 });

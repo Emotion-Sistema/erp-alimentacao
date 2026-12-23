@@ -16,6 +16,9 @@ Atualizado em: 23/12/2026
   cartão incerto, prêmio com convênio (e recusado já na fatura do "Pagar"), dinheiro dos pontos só para quem tem
   `clube.gerenciar`, worker sem gravar prêmio e presente, H59 (boas-vindas saem com o pedido cancelado e voltam a valer),
   sem float na referência, uma volta dos presentes por vez.
+  **23/12, rodada 2 (APROVADO COM AJUSTES), 2 itens:** o cancelamento grava o vencimento devido antes do estorno e a conta
+  dos lotes nunca usa lote já vencido; a conta dos lotes ficou quase linear (2000 lotes: ler de 293 para 18 ms; gravar um
+  vencimento de 259 para 34 ms), com teste de teto e teste contra uma conta de referência em 300 extratos sorteados.
 - **23/12 (vale sobre os itens abaixo).**
   - **PR 381 (Clube parte 3, pontos): JUNTADO na main (28b517c)** depois de 2 rodadas do revisor. Migração **0094**.
     A **0093 não usar**; a próxima livre é a **0095**.

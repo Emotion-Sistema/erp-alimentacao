@@ -193,12 +193,13 @@ const cancelar = (pedidoId: number, chave = `cancelar-${randomUUID()}`, banco: B
   cancelarPedidoOnlinePago(banco, gerente, { pedidoId, motivo: "Cliente desistiu pelo telefone", materialServe: true, chave }, { pix, cartao: null });
 /**
  * Só no banco de teste, pelo usuário dos testes (superusuário), com os gatilhos desligados nesta transação: o lote passa a
- * ter vencido (a validade mínima é 1 mês; o teste não espera). Nada assim existe fora dos testes.
+ * ter vencido AGORA, depois dos usos já gravados (a validade mínima é 1 mês; o teste não espera). Nada assim existe fora
+ * dos testes.
  */
 async function envelhecerLote(loteId: number) {
   await db.transaction().execute(async (trx) => {
     await sql`SET LOCAL session_replication_role = replica`.execute(trx);
-    await sql`UPDATE clube_ponto_movimento SET expira_em = clock_timestamp() - interval '1 second' WHERE id = ${loteId} AND tipo = 'ganho'`.execute(trx);
+    await sql`UPDATE clube_ponto_movimento SET expira_em = clock_timestamp() WHERE id = ${loteId} AND tipo = 'ganho'`.execute(trx);
   });
 }
 /**

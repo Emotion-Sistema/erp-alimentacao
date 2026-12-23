@@ -215,6 +215,7 @@ BEGIN
 END $$;
 
 DROP FUNCTION clube_presentes_dar(integer);
+DROP FUNCTION clube_pontos_algum_vencido(integer);
 DROP TRIGGER loja_pagamento_presente_boas_vindas ON loja_pagamento;
 DROP FUNCTION loja_pagamento_presente_boas_vindas();
 DROP TRIGGER loja_pagamento_desfaz_resgate ON loja_pagamento;

@@ -512,6 +512,50 @@ Regras do responsável que esta parte segue: prêmios, o preço em pontos de cad
 9. **Presentes do worker (BAIXO):** uma volta por vez (`pg_try_advisory_xact_lock`; quem não pega pula a volta), contra a
    espera mútua entre dois workers. Teste com a trava segura por outra conexão e com duas voltas ao mesmo tempo.
 
+### Rodada 2 da revisão do PR 385 (APROVADO COM AJUSTES, 23/12/2026), corrigida na mesma branch
+A. **O estorno usava lote vencido e ainda não gravado (MÉDIO):** lote A de 100 com troca de 60, presente de 50 vencido há
+   1 hora (o worker ainda não passou), lote F de 100, pedido A cancelado: as partes da troca iam primeiro para o presente
+   vencido, ele ficava com 0 e nunca vencia (saldo 90 em vez de 40). Agora: (1) o cancelamento grava o vencimento devido da
+   conta logo depois da trava, antes do estorno (como a troca já fazia); (2) segunda guarda, na própria conta dos lotes: a
+   troca e o estorno só usam lote que não venceu na hora do uso (pelo "relógio do extrato", o maior horário visto até ali,
+   para o vencido não voltar a valer se dois movimentos gravarem fora de ordem por microssegundos). Os outros caminhos que
+   gravam depois da trava não escolhem lote (a troca desfeita devolve às mesmas partes; boas-vindas e presentes criam lote
+   novo). Dois testes, cada um vermelho sem a sua parte: o caso provado, pelo cancelamento de verdade (o vencimento do
+   presente, 50, gravado antes do estorno; sobram 50 no F), e a conta dos lotes com a troca e o estorno gravados direto, sem
+   o vencimento antes. Os testes que envelhecem um lote passam a vencê-lo "agora", não "1 segundo atrás": com a guarda, um
+   lote vencido antes da troca não paga a troca (o certo); as verificações dos testes não mudaram.
+B. **O custo da conta dos lotes crescia mais que o extrato (MÉDIO):** a conta procurava, para cada parte de cada troca, o lote
+   que vence primeiro entre todos, e a dívida era procurada entre todas as partes. Agora: os lotes vêm de uma consulta só,
+   com a posição de cada um na ordem de uso; os que podem pagar ficam num heap por essa posição (o vazio, o estornado e o
+   vencido saem quando chegam ao topo; um lote que recebe pontos de volta entra de novo); a dívida é uma fila com o total
+   corrido (sem dívida, nada a percorrer); a troca desfeita só olha as partes nascidas depois dela; o lote do estorno e do
+   vencimento é achado por busca binária; as listas são escritas por posição (sem copiar a lista inteira a cada parte).
+   Menos contas repetidas: uma conta rápida, sem refazer os lotes ("algum lote não estornado já venceu?"), antes do
+   vencimento da conta, da conferência da troca e do saldo para trocar (a conta nova não refaz o extrato nenhuma vez no
+   "Pagar"); o cancelamento grava o vencimento uma vez por pedido, não uma por lote.
+   **Medido (mesma montagem: presentes de 10 com validades espalhadas, uma troca a cada 4 lotes, uma desfeita a cada 20; a
+   melhor de 3):**
+
+   | Lotes | Ler os lotes, antes | Ler, depois | Gravar um vencimento, antes | Gravar, depois |
+   |---|---|---|---|---|
+   | 1100 | 89 ms | 8 a 12 ms | 98 ms | 18 a 22 ms |
+   | 2000 | 293 ms | 14 a 18 ms | 259 ms | 31 a 34 ms |
+   | 5000 | 1556 ms | 39 a 43 ms | 1764 ms | 82 a 92 ms |
+
+   O resultado é o mesmo da conta anterior (com a guarda do item A): comparado à mão em 400 extratos sorteados com a conta
+   antiga mais a guarda, nenhuma diferença; e o teste novo `clube-pontos-lotes.teste.ts` compara a conta do banco, lote por
+   lote, com uma conta de referência escrita no teste do jeito mais simples, em 300 extratos sorteados com semente fixa
+   (lotes, trocas, desfeitas, estornos e vencimentos misturados, horários que às vezes andam para trás; com dívida e com lote
+   vencido antes do uso em mais de um quarto deles). Todos os testes de lotes e de estorno passam sem mudar. Teste de teto (`clube-pontos-desempenho.teste.ts`): 2000 lotes, ler abaixo de 150 ms e gravar um
+   vencimento abaixo de 200 ms (cerca de 8 e 6 vezes o medido depois, abaixo do medido antes; mediana de 5, até 3 rodadas,
+   fica a melhor, como na sangria cega). Com a conta antiga o teste fica vermelho (ler 247 ms, gravar 504 ms).
+   **Mutações da rodada 2, todas vermelhas (14):** o cancelamento sem o vencimento antes; a conta sem a guarda do vencido; o
+   relógio do extrato parado; as duas juntas; o heap subindo ao contrário; o heap descendo sem o filho menor; a dívida nunca
+   coberta; a troca desfeita sem devolver o lote ao heap; o estorno sem passar as partes; a troca desfeita sem tirar a
+   dívida; a busca do lote errada; a saída fora da ordem de uso; a conta rápida dizendo sempre "nada vencido"; o saldo para
+   trocar sem o vencido. Na primeira rodada, quatro (heap descendo, troca desfeita e heap, troca desfeita e dívida, busca)
+   passaram nos testes de sempre (extratos pequenos) e ganharam o teste da conta de referência.
+
 ### Evidência da parte 4 (22/12/2026)
 - `packages/dominio/testes/clube-premios.teste.ts` (21 testes; PostgreSQL real; o "Pagar" e a conta pelo `erp_loja`, a
   confirmação, o cancelamento e o worker pelo `erp_app` e pelo `erp_worker`; duas lojas na disputa): os textos presos à

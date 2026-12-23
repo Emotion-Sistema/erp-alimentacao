@@ -58,8 +58,14 @@ export async function saldoDePontos(db: Banco, contaId: number): Promise<number>
  * o vencimento devido antes de tirar os pontos). Só lê: a revisão do carrinho não grava nada.
  */
 export async function saldoParaTrocar(db: Banco, contaId: number): Promise<number> {
+  // Sem lote vencido (o caso da conta nova), nem refaz os lotes (revisão 2 do PR 385, item B): a mesma conta rápida do banco.
   const vencido = (
-    await sql<{ v: number }>`SELECT coalesce(sum(l.restante), 0)::int AS v FROM clube_pontos_lotes(${contaId}) l WHERE l.expira_em <= clock_timestamp() AND l.restante > 0`.execute(db)
+    await sql<{ v: number }>`SELECT CASE WHEN EXISTS (SELECT 1 FROM clube_ponto_movimento x
+                                WHERE x.conta_id = ${contaId} AND x.tipo IN ('ganho', 'presente') AND x.expira_em <= clock_timestamp()
+                                  AND NOT EXISTS (SELECT 1 FROM clube_ponto_movimento e WHERE e.lote_id = x.id AND e.tipo = 'estorno'))
+                              THEN (SELECT coalesce(sum(l.restante), 0)::int FROM clube_pontos_lotes(${contaId}) l
+                                    WHERE l.expira_em <= clock_timestamp() AND l.restante > 0)
+                              ELSE 0 END AS v`.execute(db)
   ).rows[0]!.v;
   return (await saldoDePontos(db, contaId)) - vencido;
 }

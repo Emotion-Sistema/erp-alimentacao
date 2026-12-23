@@ -114,125 +114,213 @@ CREATE INDEX clube_ponto_a_vencer ON clube_ponto_movimento (expira_em) WHERE tip
 --    entrou; os movimentos de uma conta entram um de cada vez, sob a trava dela). Revisão do PR 385, item 1: cada uso só
 --    gasta os lotes que EXISTIAM na hora dele, e uma troca desfeita volta para os mesmos lotes. Regras:
 --    - ganho e presente abrem um lote; se a conta deve pontos (H17 "A"), o lote novo cobre a dívida primeiro;
---    - a troca gasta, entre os lotes que existem naquele momento, os que vencem primeiro (H51; o vencido já saiu: a troca
---      grava o vencimento devido antes); o que faltar (não acontece com o saldo conferido) vira dívida; cada parte fica
---      anotada com a troca;
+--    - a troca gasta, entre os lotes que existem e não venceram naquele momento, os que vencem primeiro (H51; a troca grava
+--      o vencimento devido antes); o que faltar (não acontece com o saldo conferido) vira dívida; cada parte fica anotada
+--      com a troca;
 --    - a troca desfeita devolve cada parte para o lote que a segura agora (a parte que era dívida só some da dívida); num
 --      lote já vencido, os pontos vencem em seguida (H50);
 --    - o vencimento tira o que o lote tinha (o banco grava exatamente isso);
 --    - o estorno tira o que o lote deu e não venceu; as partes de trocas que ele segurava passam, em ordem, para os outros
---      lotes que existem (os que vencem primeiro) e, sem eles, viram dívida (o saldo negativo da H17).
+--      lotes que existem e não venceram (os que vencem primeiro) e, sem eles, viram dívida (o saldo negativo da H17); o
+--      cancelamento grava o vencimento devido antes (revisão 2 do PR 385, item A).
 --    Sem tabela temporária (a loja não tem essa permissão): listas em memória.
 CREATE OR REPLACE FUNCTION clube_pontos_lotes(p_conta integer) RETURNS TABLE (lote_id bigint, pontos integer, em timestamptz, expira_em timestamptz, restante integer)
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+-- Custo (revisão 2 do PR 385, item B): quase linear no tamanho do extrato. Os lotes vêm de uma consulta só, com a posição
+-- de cada um na ordem de uso (os que vencem primeiro); os que podem pagar uma troca ficam num heap por essa posição (o de
+-- cima é sempre o próximo a usar; os mortos, vazios ou vencidos saem quando chegam ao topo); a dívida é uma fila com o
+-- total corrido (sem dívida, nada a percorrer); a troca desfeita só olha as partes nascidas depois da troca; o lote do
+-- estorno e do vencimento é achado por busca binária. Listas com atribuição por posição (sem copiar a lista a cada parte).
 DECLARE
   m record;
-  -- os lotes: id, pontos, quando, vence, o que tem, se foi estornado
-  lid bigint[] := '{}';
-  lpt integer[] := '{}';
-  lem timestamptz[] := '{}';
-  lvc timestamptz[] := '{}';
-  lrs bigint[] := '{}';
-  lmo boolean[] := '{}';
-  -- as partes das trocas: a troca (o pedido online), quem segura (o índice do lote; 0 = dívida), quanto
+  -- os lotes, na ordem em que entraram no extrato: id, pontos, quando, vence, o que tem, se foi estornado, a posição na
+  -- ordem de uso, e a primeira parte que pode ser dele
+  lid bigint[];
+  lpt integer[];
+  lem timestamptz[];
+  lvc timestamptz[];
+  lrs bigint[];
+  lmo boolean[];
+  pos integer[];
+  lp1 integer[];
+  npos integer[];
+  total integer;
+  n integer := 0;
+  -- o heap dos lotes que podem pagar (índices dos lotes), pela posição
+  h integer[] := '{}';
+  hs integer := 0;
+  c integer;
+  f integer;
+  t integer;
+  -- as partes das trocas: a troca (o pedido online), o lote que segura, quanto
   ptr bigint[] := '{}';
   plo integer[] := '{}';
   pqt bigint[] := '{}';
-  n integer := 0;
+  np integer := 0;
+  -- cada troca e a primeira parte dela
+  tl bigint[] := '{}';
+  ti integer[] := '{}';
+  nt integer := 0;
+  -- a dívida: fila (a troca, quanto), o começo e o total
+  dtr bigint[] := '{}';
+  dqt bigint[] := '{}';
+  nd integer := 0;
+  dini integer := 1;
+  divida bigint := 0;
+  -- os pedidos de lote a atender (a troca, quanto)
+  rqt bigint[] := '{}';
+  rqq bigint[] := '{}';
+  rn integer := 0;
+  ri integer;
   i integer;
-  j integer;
   k integer;
-  w integer;
+  lo integer;
+  hi integer;
   falta bigint;
   x bigint;
-  nparte integer;
+  tira boolean;
+  -- o relógio do extrato: o maior "quando" visto até o movimento (o vencido num momento continua vencido depois)
+  relogio timestamptz := '-infinity';
 BEGIN
-  FOR m IN SELECT g.id, g.tipo, g.pontos, g.lote_id, g.loja_pedido_id, g.em, g.expira_em FROM clube_ponto_movimento g
+  SELECT array_agg(g.id ORDER BY g.id), array_agg(g.pontos ORDER BY g.id), array_agg(g.em ORDER BY g.id), array_agg(g.expira_em ORDER BY g.id),
+         array_agg(g.p ORDER BY g.id), array_agg(g.c ORDER BY g.p)
+    INTO lid, lpt, lem, lvc, pos, npos
+  FROM (SELECT mv.id, mv.pontos, mv.em, mv.expira_em,
+          row_number() OVER (ORDER BY mv.expira_em, mv.em, mv.id)::int AS p,
+          row_number() OVER (ORDER BY mv.id)::int AS c
+        FROM clube_ponto_movimento mv WHERE mv.conta_id = p_conta AND mv.tipo IN ('ganho', 'presente')) g;
+  total := coalesce(array_length(lid, 1), 0);
+  IF total = 0 THEN
+    RETURN;
+  END IF;
+  lrs := array_fill(0::bigint, ARRAY[total]);
+  lmo := array_fill(false, ARRAY[total]);
+  lp1 := array_fill(1, ARRAY[total]);
+  FOR m IN SELECT g.id, g.tipo, g.pontos, g.lote_id, g.loja_pedido_id, g.em FROM clube_ponto_movimento g
            WHERE g.conta_id = p_conta ORDER BY g.id LOOP
+    relogio := greatest(relogio, m.em);
     IF m.tipo IN ('ganho', 'presente') THEN
       n := n + 1;
-      lid[n] := m.id; lpt[n] := m.pontos; lem[n] := m.em; lvc[n] := m.expira_em; lrs[n] := m.pontos; lmo[n] := false;
-      -- A dívida (partes sem lote), na ordem em que nasceu, é coberta primeiro pelo lote novo.
-      nparte := coalesce(array_length(ptr, 1), 0);
-      FOR k IN 1 .. nparte LOOP
-        EXIT WHEN lrs[n] <= 0;
-        IF plo[k] = 0 AND pqt[k] > 0 THEN
-          x := least(pqt[k], lrs[n]);
+      lrs[n] := m.pontos;
+      lp1[n] := np + 1;
+      -- A dívida, na ordem em que nasceu, é coberta primeiro pelo lote novo (H17 "A").
+      WHILE divida > 0 AND lrs[n] > 0 AND dini <= nd LOOP
+        IF dqt[dini] > 0 THEN
+          x := least(dqt[dini], lrs[n]);
           lrs[n] := lrs[n] - x;
-          pqt[k] := pqt[k] - x;
-          ptr := ptr || ptr[k]; plo := plo || n; pqt := pqt || x;
+          dqt[dini] := dqt[dini] - x;
+          divida := divida - x;
+          np := np + 1; ptr[np] := dtr[dini]; plo[np] := n; pqt[np] := x;
+        END IF;
+        IF dqt[dini] <= 0 THEN
+          dini := dini + 1;
         END IF;
       END LOOP;
+      IF lrs[n] > 0 THEN
+        hs := hs + 1; h[hs] := n; c := hs;
+        WHILE c > 1 LOOP
+          f := c / 2;
+          EXIT WHEN pos[h[f]] <= pos[h[c]];
+          t := h[f]; h[f] := h[c]; h[c] := t; c := f;
+        END LOOP;
+      END IF;
     ELSIF m.tipo = 'resgate' THEN
-      falta := -m.pontos;
-      LOOP
-        EXIT WHEN falta <= 0;
-        j := 0;
-        FOR i IN 1 .. n LOOP
-          IF NOT lmo[i] AND lrs[i] > 0
-             AND (j = 0 OR (lvc[i], lem[i], lid[i]) < (lvc[j], lem[j], lid[j])) THEN
-            j := i;
+      nt := nt + 1; tl[nt] := m.loja_pedido_id; ti[nt] := np + 1;
+      rn := rn + 1; rqt[rn] := m.loja_pedido_id; rqq[rn] := -m.pontos;
+    ELSIF m.tipo = 'resgate_desfeito' THEN
+      k := array_position(tl, m.loja_pedido_id::bigint);
+      IF k IS NOT NULL THEN
+        FOR k IN ti[k] .. np LOOP
+          IF ptr[k] = m.loja_pedido_id AND pqt[k] > 0 THEN
+            i := plo[k];
+            IF lrs[i] <= 0 THEN
+              -- O lote volta a ter pontos: entra de novo no heap (se estiver vencido, sai na próxima vez que chegar ao topo).
+              hs := hs + 1; h[hs] := i; c := hs;
+              WHILE c > 1 LOOP
+                f := c / 2;
+                EXIT WHEN pos[h[f]] <= pos[h[c]];
+                t := h[f]; h[f] := h[c]; h[c] := t; c := f;
+              END LOOP;
+            END IF;
+            lrs[i] := lrs[i] + pqt[k];
+            pqt[k] := 0;
           END IF;
         END LOOP;
-        EXIT WHEN j = 0;
-        x := least(falta, lrs[j]);
-        lrs[j] := lrs[j] - x;
-        falta := falta - x;
-        ptr := ptr || m.loja_pedido_id::bigint; plo := plo || j; pqt := pqt || x;
-      END LOOP;
-      IF falta > 0 THEN
-        ptr := ptr || m.loja_pedido_id::bigint; plo := plo || 0; pqt := pqt || falta;
+        IF divida > 0 THEN
+          FOR k IN dini .. nd LOOP
+            IF dtr[k] = m.loja_pedido_id AND dqt[k] > 0 THEN
+              divida := divida - dqt[k];
+              dqt[k] := 0;
+            END IF;
+          END LOOP;
+        END IF;
       END IF;
-    ELSIF m.tipo = 'resgate_desfeito' THEN
-      nparte := coalesce(array_length(ptr, 1), 0);
-      FOR k IN 1 .. nparte LOOP
-        IF ptr[k] = m.loja_pedido_id AND pqt[k] > 0 THEN
-          IF plo[k] > 0 THEN
-            lrs[plo[k]] := lrs[plo[k]] + pqt[k];
-          END IF;
-          pqt[k] := 0;
+    ELSIF m.tipo IN ('vencimento', 'estorno') THEN
+      lo := 1; hi := total; i := NULL;
+      WHILE lo <= hi LOOP
+        k := (lo + hi) / 2;
+        IF lid[k] = m.lote_id THEN
+          i := k;
+          EXIT;
+        ELSIF lid[k] < m.lote_id THEN
+          lo := k + 1;
+        ELSE
+          hi := k - 1;
         END IF;
       END LOOP;
-    ELSIF m.tipo = 'vencimento' THEN
-      i := array_position(lid, m.lote_id);
       IF i IS NOT NULL THEN
-        lrs[i] := lrs[i] + m.pontos;
-      END IF;
-    ELSIF m.tipo = 'estorno' THEN
-      i := array_position(lid, m.lote_id);
-      IF i IS NOT NULL THEN
-        lrs[i] := 0;
-        lmo[i] := true;
-        -- As partes que o lote estornado segurava passam para os outros lotes (os que vencem primeiro) ou viram dívida.
-        nparte := coalesce(array_length(ptr, 1), 0);
-        FOR k IN 1 .. nparte LOOP
-          IF plo[k] = i AND pqt[k] > 0 THEN
-            falta := pqt[k];
-            pqt[k] := 0;
-            LOOP
-              EXIT WHEN falta <= 0;
-              j := 0;
-              FOR w IN 1 .. n LOOP
-                IF NOT lmo[w] AND lrs[w] > 0
-                   AND (j = 0 OR (lvc[w], lem[w], lid[w]) < (lvc[j], lem[j], lid[j])) THEN
-                  j := w;
-                END IF;
-              END LOOP;
-              EXIT WHEN j = 0;
-              x := least(falta, lrs[j]);
-              lrs[j] := lrs[j] - x;
-              falta := falta - x;
-              ptr := ptr || ptr[k]; plo := plo || j; pqt := pqt || x;
-            END LOOP;
-            IF falta > 0 THEN
-              ptr := ptr || ptr[k]; plo := plo || 0; pqt := pqt || falta;
+        IF m.tipo = 'vencimento' THEN
+          lrs[i] := lrs[i] + m.pontos;
+        ELSE
+          lrs[i] := 0;
+          lmo[i] := true;
+          -- As partes que o lote estornado segurava pedem outro lote (ou viram dívida).
+          FOR k IN lp1[i] .. np LOOP
+            IF plo[k] = i AND pqt[k] > 0 THEN
+              rn := rn + 1; rqt[rn] := ptr[k]; rqq[rn] := pqt[k];
+              pqt[k] := 0;
             END IF;
-          END IF;
-        END LOOP;
+          END LOOP;
+        END IF;
       END IF;
     END IF;
+    -- Os pedidos de lote (da troca ou do estorno): os lotes que existem e não venceram neste momento (pelo relógio do
+    -- extrato; o vencido sai do heap de vez, e só volta se uma troca desfeita lhe devolver pontos), os que vencem primeiro
+    -- (H51); o que faltar vira dívida.
+    FOR ri IN 1 .. rn LOOP
+      falta := rqq[ri];
+      WHILE falta > 0 AND hs > 0 LOOP
+        i := h[1];
+        tira := lmo[i] OR lrs[i] <= 0 OR lvc[i] <= relogio;
+        IF NOT tira THEN
+          x := least(falta, lrs[i]);
+          lrs[i] := lrs[i] - x;
+          falta := falta - x;
+          np := np + 1; ptr[np] := rqt[ri]; plo[np] := i; pqt[np] := x;
+          tira := lrs[i] <= 0;
+        END IF;
+        IF tira THEN
+          h[1] := h[hs]; hs := hs - 1; c := 1;
+          LOOP
+            f := 2 * c;
+            EXIT WHEN f > hs;
+            IF f < hs AND pos[h[f + 1]] < pos[h[f]] THEN
+              f := f + 1;
+            END IF;
+            EXIT WHEN pos[h[c]] <= pos[h[f]];
+            t := h[f]; h[f] := h[c]; h[c] := t; c := f;
+          END LOOP;
+        END IF;
+      END LOOP;
+      IF falta > 0 THEN
+        nd := nd + 1; dtr[nd] := rqt[ri]; dqt[nd] := falta;
+        divida := divida + falta;
+      END IF;
+    END LOOP;
+    rn := 0;
   END LOOP;
-  FOR i IN SELECT o.i FROM unnest(lvc, lem, lid) WITH ORDINALITY AS o(v, e, l, i) ORDER BY o.v, o.e, o.l LOOP
+  FOR k IN 1 .. total LOOP
+    i := npos[k];
     lote_id := lid[i];
     pontos := lpt[i];
     em := lem[i];
@@ -241,6 +329,16 @@ BEGIN
     RETURN NEXT;
   END LOOP;
 END $$;
+
+-- 5b. Algum lote da conta (não estornado) já venceu? Conta rápida, sem refazer os lotes: sem nenhum, nada a gravar nem a
+--     descontar (revisão 2 do PR 385, item B: a conta nova não refaz o extrato a cada troca).
+CREATE FUNCTION clube_pontos_algum_vencido(p_conta integer) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT EXISTS (SELECT 1 FROM clube_ponto_movimento x
+                 WHERE x.conta_id = p_conta AND x.tipo IN ('ganho', 'presente') AND x.expira_em <= clock_timestamp()
+                   AND NOT EXISTS (SELECT 1 FROM clube_ponto_movimento e WHERE e.lote_id = x.id AND e.tipo = 'estorno'));
+$$;
+REVOKE ALL ON FUNCTION clube_pontos_algum_vencido(integer) FROM PUBLIC;
 
 -- 6. O vencimento da conta: cada lote vencido com o que sobra dele (agora também os presentes, e de novo se uma troca
 --    desfeita devolveu pontos a um lote que já venceu). Idempotente pela trava da conta e pelo valor exato conferido.
@@ -251,7 +349,7 @@ DECLARE
   total integer := 0;
 BEGIN
   PERFORM pg_advisory_xact_lock(hashtext('clube_pontos:' || p_conta));
-  IF EXISTS (SELECT 1 FROM cliente_conta_fim f WHERE f.conta_id = p_conta) THEN
+  IF EXISTS (SELECT 1 FROM cliente_conta_fim f WHERE f.conta_id = p_conta) OR NOT clube_pontos_algum_vencido(p_conta) THEN
     RETURN 0;
   END IF;
   FOR l IN SELECT x.lote_id, x.restante FROM clube_pontos_lotes(p_conta) x WHERE x.expira_em <= clock_timestamp() AND x.restante > 0 ORDER BY x.expira_em, x.em, x.lote_id LOOP
@@ -322,7 +420,8 @@ BEGIN
     IF o.id IS NULL OR o.conta_id IS DISTINCT FROM NEW.conta_id OR o.resgate_pontos <= 0 OR NEW.pontos <> -o.resgate_pontos
        OR clube_membro_ativo(NEW.conta_id) IS NULL
        OR NOT coalesce((SELECT x.ligado FROM clube_regras_versao x WHERE x.id = clube_versao_vigente()), false)
-       OR EXISTS (SELECT 1 FROM clube_pontos_lotes(NEW.conta_id) l WHERE l.expira_em <= clock_timestamp() AND l.restante > 0)
+       OR (clube_pontos_algum_vencido(NEW.conta_id)
+           AND EXISTS (SELECT 1 FROM clube_pontos_lotes(NEW.conta_id) l WHERE l.expira_em <= clock_timestamp() AND l.restante > 0))
        OR clube_pontos_saldo(NEW.conta_id) < o.resgate_pontos THEN
       RAISE EXCEPTION 'Troca de pontos do Clube que não confere com o saldo ou o pedido: nada é gravado.' USING ERRCODE = 'check_violation';
     END IF;
@@ -543,6 +642,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp 
 DECLARE
   g record;
   tira integer;
+  vencido_gravado boolean := false;
 BEGIN
   FOR g IN SELECT x.id, x.conta_id, x.pontos FROM clube_ponto_movimento x
            WHERE x.loja_pedido_id = NEW.loja_pedido_id AND (x.tipo = 'ganho' OR (x.tipo = 'presente' AND x.presente = 'boas_vindas'))
@@ -550,6 +650,12 @@ BEGIN
     PERFORM pg_advisory_xact_lock(hashtext('clube_pontos:' || g.conta_id));
     IF EXISTS (SELECT 1 FROM cliente_conta_fim f WHERE f.conta_id = g.conta_id) THEN
       RETURN NULL;
+    END IF;
+    -- Antes do estorno, o vencimento devido da conta (revisão 2 do PR 385, item A): as partes de troca que o lote
+    -- estornado segurava passam para os lotes que não venceram, e o vencido sai com o que tem de fato.
+    IF NOT vencido_gravado THEN
+      PERFORM clube_pontos_vencer(g.conta_id);
+      vencido_gravado := true;
     END IF;
     tira := g.pontos + coalesce((SELECT sum(x.pontos) FROM clube_ponto_movimento x WHERE x.lote_id = g.id AND x.tipo = 'vencimento'), 0);
     IF tira > 0 THEN
