@@ -10,6 +10,7 @@ import { sql, type Banco } from "@erp/banco";
 import { bancoDeTeste, prepararDados } from "./apoio";
 
 const CONTAS = 300;
+const NOME_DA_LOJA = `Loja do teste dos lotes do Clube ${process.pid}-${Date.now()}`;
 let db: Banco;
 
 beforeAll(async () => {
@@ -98,6 +99,10 @@ function referencia(movs: Mov[]): Lote[] {
  */
 async function extratosSorteados(contas: number): Promise<number[]> {
   return db.transaction().execute(async (trx) => {
+    // Uma loja só deste arquivo (com os gatilhos ligados): os pedidos fictícios não ocupam a faixa da cozinha da loja
+    // online nem aparecem para os outros testes, que rodam no mesmo banco ao mesmo tempo.
+    const loja = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, ${NOME_DA_LOJA} FROM unidade ORDER BY id LIMIT 1 RETURNING id`.execute(trx)).rows[0]!.id;
+    await sql`SELECT set_config('teste.loja', ${String(loja)}, true)`.execute(trx);
     await sql`SET LOCAL session_replication_role = replica`.execute(trx);
     await sql`SELECT set_config('teste.contas', ${String(contas)}, true)`.execute(trx);
     await sql`DO $$
@@ -106,13 +111,15 @@ async function extratosSorteados(contas: number): Promise<number[]> {
         trocas int[]; desf int[]; lotes bigint[]; estornados bigint[]; feitas int[] := '{}';
       BEGIN
         SELECT id INTO autor FROM usuario WHERE login = 'sistema.loja_online';
-        SELECT id INTO un FROM unidade ORDER BY id LIMIT 1;
+        un := current_setting('teste.loja')::int;
         PERFORM setseed(0.4242);
         FOR conta_n IN 1 .. current_setting('teste.contas')::int LOOP
           INSERT INTO cliente_conta DEFAULT VALUES RETURNING id INTO c;
           feitas := feitas || c;
           trocas := '{}'; desf := '{}'; lotes := '{}'; estornados := '{}';
-          e := now() - interval '100 days';
+          -- Tudo no futuro (o primeiro vencimento possível fica dias depois de agora): o worker do vencimento, que roda
+          -- ao mesmo tempo nos outros testes, não acha nada vencido nestas contas.
+          e := now() + interval '30 days';
           FOR it IN 1 .. (5 + floor(random() * 56))::int LOOP
             -- O horário anda para frente; às vezes, um pouco para trás (duas gravações quase ao mesmo tempo).
             e := e + CASE WHEN random() < 0.1 THEN -make_interval(mins => (1 + floor(random() * 90))::int)

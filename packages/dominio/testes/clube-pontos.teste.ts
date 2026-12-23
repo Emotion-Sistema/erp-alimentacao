@@ -589,7 +589,9 @@ describe("validade por lote (H15, H38)", () => {
     const m = await membro();
     const p = await pagarEConfirmar(m);
     const lote = (await extrato(m.contaId))[0]!.id;
-    expect((await vencerPontosDoClube(app)).pontos).toBe(0);
+    await vencerPontosDoClube(app);
+    // Só esta conta: os outros arquivos de teste rodam no mesmo banco ao mesmo tempo e podem ter um lote vencendo agora.
+    expect((await extrato(m.contaId)).map((x) => x.tipo)).toEqual(["ganho"]);
     // O banco recusa o vencimento antes da data, mesmo gravado direto (pelo superusuário).
     const antes = await erroDoBanco(sql`INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, lote_id, por) VALUES (${m.contaId}, 'vencimento', -114, ${lote}, ${await autorTecnico()})`.execute(db));
     expect(antes.message).toMatch(/Vencimento de pontos do Clube que não confere/);
@@ -627,7 +629,9 @@ describe("validade por lote (H15, H38)", () => {
       sql<{ v: number }>`SELECT clube_pontos_vencer(${m.contaId}) AS v`.execute(loja),
     ]);
     expect(juntos.map((r) => r.rows[0]!.v).sort((x, y) => x - y)).toEqual([0, 64]);
-    expect((await vencerPontosDoClube(app)).pontos).toBe(0);
+    await vencerPontosDoClube(app);
+    // Só esta conta: os outros arquivos de teste rodam no mesmo banco ao mesmo tempo e podem ter um lote vencendo agora.
+    expect((await extrato(m.contaId)).filter((x) => x.tipo === "vencimento").map((x) => [x.lote_id, x.pontos])).toEqual([[loteA, -64]]);
     expect((await clubeDaConta(loja, m.contaId)).pontos).toMatchObject({ saldo: 18, proximoVencimento: { pontos: 18 } });
     const venc = (await extrato(m.contaId)).filter((x) => x.tipo === "vencimento");
     expect(venc.map((x) => [x.pontos, x.lote_id, x.por])).toEqual([[-64, loteA, await autorTecnico()]]);

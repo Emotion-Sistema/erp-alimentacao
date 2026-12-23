@@ -19,6 +19,7 @@ import { bancoDeTeste, prepararDados } from "./apoio";
 
 const N = Number(process.env.LOTES_NA_CONTA ?? 2000);
 const LIMITE = { lerMs: 150, vencerMs: 200 };
+const NOME_DA_LOJA = `Loja do teste de desempenho do Clube ${process.pid}-${Date.now()}`;
 let db: Banco;
 
 beforeAll(async () => {
@@ -52,6 +53,10 @@ async function medir(fn: () => Promise<unknown>, limite: number, vezes = 5): Pro
  */
 async function contaGrande(n: number): Promise<number> {
   return db.transaction().execute(async (trx) => {
+    // Uma loja só deste arquivo (com os gatilhos ligados): os pedidos fictícios não ocupam a faixa da cozinha da loja
+    // online nem aparecem para os outros testes, que rodam no mesmo banco ao mesmo tempo.
+    const loja = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, ${NOME_DA_LOJA} FROM unidade ORDER BY id LIMIT 1 RETURNING id`.execute(trx)).rows[0]!.id;
+    await sql`SELECT set_config('teste.loja', ${String(loja)}, true)`.execute(trx);
     await sql`SET LOCAL session_replication_role = replica`.execute(trx);
     await sql`SELECT set_config('teste.lotes', ${String(n)}, true)`.execute(trx);
     await sql`DO $$
@@ -60,7 +65,7 @@ async function contaGrande(n: number): Promise<number> {
       BEGIN
         INSERT INTO cliente_conta DEFAULT VALUES RETURNING id INTO c;
         SELECT id INTO autor FROM usuario WHERE login = 'sistema.loja_online';
-        SELECT id INTO un FROM unidade ORDER BY id LIMIT 1;
+        un := current_setting('teste.loja')::int;
         FOR i IN 1 .. n LOOP
           INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, expira_em, presente, presente_ref, em, por)
           VALUES (c, 'presente', 10, now() + make_interval(days => 1 + (i * 37) % 300), 'sentimos_falta', 'membro:' || i,

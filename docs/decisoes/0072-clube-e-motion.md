@@ -555,6 +555,13 @@ B. **O custo da conta dos lotes crescia mais que o extrato (MÉDIO):** a conta p
    dívida; a busca do lote errada; a saída fora da ordem de uso; a conta rápida dizendo sempre "nada vencido"; o saldo para
    trocar sem o vencido. Na primeira rodada, quatro (heap descendo, troca desfeita e heap, troca desfeita e dívida, busca)
    passaram nos testes de sempre (extratos pequenos) e ganharam o teste da conta de referência.
+   **Uma falha do CI na primeira subida da rodada 2 (3f6969d): `loja-pagamento.teste.ts` ("o limite por faixa...") recusou o
+   limite 501 ("Limite de 1 a 500 pedidos"). A causa eram os dois testes novos: os pedidos fictícios das trocas (500 no de
+   desempenho, quase 3000 no do sorteio) entravam na loja do delivery e ocupavam a faixa da cozinha, que o outro arquivo
+   conta ao mesmo tempo. Reproduzido aqui com a mesma semente do CI e corrigido: cada arquivo cria uma loja só dele; os
+   extratos sorteados ficam todos no futuro (o worker do vencimento, que outros testes rodam ao mesmo tempo, não acha nada
+   neles); o presente vencido do teste do item A é gravado vencido no fim do teste; e as três conferências "o worker não
+   venceu nada" (de toda a base) passam a olhar só a conta do próprio teste, com o mesmo sentido.
 
 ### Evidência da parte 4 (22/12/2026)
 - `packages/dominio/testes/clube-premios.teste.ts` (21 testes; PostgreSQL real; o "Pagar" e a conta pelo `erp_loja`, a

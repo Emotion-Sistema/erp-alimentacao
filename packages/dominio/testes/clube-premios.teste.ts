@@ -733,7 +733,9 @@ describe("a ordem dos lotes: os que vencem primeiro vão primeiro (decisão da p
       [-100, lote],
     ]);
     expect(await saldo(m.contaId)).toBe(0);
-    expect((await vencerPontosDoClube(app)).pontos).toBe(0);
+    await vencerPontosDoClube(app);
+    // Só esta conta: os outros arquivos de teste rodam no mesmo banco ao mesmo tempo e podem ter um lote vencendo agora.
+    expect((await extrato(m.contaId)).filter((x) => x.tipo === "vencimento")).toHaveLength(2);
   });
 });
 
@@ -1004,6 +1006,8 @@ describe("o estorno e o lote vencido que o banco ainda não gravou (revisão 2 d
       { lote_id: f, restante: 120 },
       { lote_id: loteA, restante: 0 },
     ]);
+    // O presente vencido sai já (não fica para o worker que roda nos outros testes ao mesmo tempo).
+    expect((await sql<{ v: number }>`SELECT clube_pontos_vencer(${m.contaId}) AS v`.execute(db)).rows[0]!.v).toBe(50);
   });
 });
 
