@@ -78,6 +78,7 @@ const NOVAS = [
   "clube_presente_sem_reais()",
   "clube_telefone_para_comparar(text)",
   "clube_texto_para_comparar(text)",
+  "clube_versao_do_aceite(text)",
 ];
 const TROCADAS = ["clube_ponto_movimento_confere()", "clube_presentes_dar(integer)", "loja_conta_apagar_clube(integer)"];
 const TABELAS = ["clube_entrada_conferencia", "clube_entrada_conferencia_conta", "clube_entrada_conferencia_dados", "clube_entrada_decisao"];
@@ -88,6 +89,15 @@ const definicoes = async () =>
 const tabelas = async () => (await q<{ t: string }>("SELECT c.relname::text AS t FROM pg_class c WHERE c.relname = ANY($1) AND c.relkind = 'r'", [TABELAS])).map((r) => r.t).sort();
 const funcoesNovas = async () => (await q<{ f: string }>("SELECT p.oid::regprocedure::text AS f FROM pg_proc p WHERE p.oid::regprocedure::text = ANY($1)", [NOVAS])).map((r) => r.f).sort();
 const eventos = async () => (await q<{ d: string }>("SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conname = 'cliente_evento_tipo_check'"))[0]!.d;
+/** O que cada papel pode no membro e no cadastro do Clube (INSERT e UPDATE). */
+const permissoes = async () =>
+  (
+    await q<{ p: string }>(
+      `SELECT r.rolname || ':' || t.tabela || ':' || a.acao || '=' || has_table_privilege(r.rolname, t.tabela, a.acao) AS p
+       FROM pg_roles r, (VALUES ('clube_membro'), ('clube_membro_dados')) t(tabela), (VALUES ('INSERT'), ('UPDATE')) a(acao)
+       WHERE r.rolname IN ('erp_app', 'erp_worker', 'erp_loja') ORDER BY 1`,
+    )
+  ).map((x) => x.p);
 const gatilhoSemReais = async () => (await q<{ n: number }>("SELECT count(*)::int AS n FROM pg_trigger WHERE tgname = 'clube_presente_sem_reais'"))[0]!.n;
 async function voltaRecusada(preparar: string[]) {
   const { readFileSync } = await import("node:fs");
@@ -106,6 +116,11 @@ describe("migração 0097: entradas no Clube para conferir e o aniversário na s
   it("a ida cria as tabelas, as funções e o gatilho; a volta devolve as funções letra por letra; recusada com entrada para conferir", { timeout: 120_000 }, async () => {
     expect(await tabelas()).toEqual([]);
     expect(await gatilhoSemReais()).toBe(0);
+    // As permissões de antes, como a implantação deixava (PERMISSOES_DAS_TABELAS e permissoesDaLoja): a loja inseria o membro e
+    // o cadastro; a gestão e o worker, o membro (revisão 2 do PR 396, item 4: a volta devolve isso).
+    await q("GRANT INSERT, UPDATE ON clube_membro TO erp_app, erp_worker; GRANT SELECT, INSERT ON clube_membro TO erp_loja; GRANT SELECT, INSERT, UPDATE ON clube_membro_dados TO erp_loja");
+    const permissoesAntes = await permissoes();
+    expect(permissoesAntes).toContain("erp_worker:clube_membro:INSERT=true");
     const antes = await definicoes();
     const eventosAntes = await eventos();
     expect(Object.keys(antes).sort()).toEqual([...TROCADAS].sort());
@@ -113,6 +128,8 @@ describe("migração 0097: entradas no Clube para conferir e o aniversário na s
     expect(await tabelas()).toEqual([...TABELAS].sort());
     expect(await funcoesNovas()).toEqual([...NOVAS].sort());
     expect(await gatilhoSemReais()).toBe(1);
+    // Depois da ida, ninguém insere o membro nem o cadastro direto (só a função da entrada); a loja ainda corrige o cadastro.
+    expect((await permissoes()).filter((p) => p.endsWith("=true"))).toEqual(["erp_loja:clube_membro_dados:UPDATE=true"]);
     const ida1 = await definicoes();
     for (const f of TROCADAS) expect(ida1[f]).not.toBe(antes[f]);
     expect(await eventos()).toContain("clube_conferencia");
@@ -140,6 +157,7 @@ describe("migração 0097: entradas no Clube para conferir e o aniversário na s
     expect(await gatilhoSemReais()).toBe(0);
     expect(await definicoes()).toEqual(antes);
     expect(await eventos()).toBe(eventosAntes);
+    expect(await permissoes()).toEqual(permissoesAntes);
     await ida();
     expect(await tabelas()).toEqual([...TABELAS].sort());
   });

@@ -624,6 +624,16 @@ Regras do responsável que esta parte segue: prêmios, o preço em pontos de cad
 8. **(BAIXO) O histórico das coincidências é permanente:** entrou na pergunta P9 do jurídico.
 9. **(Opcional) A corrida também pelo CPF:** voltas com o mesmo CPF, e o banco conferido (uma conta só com o CPF no Clube).
 
+Rodada 2 (APROVADO COM AJUSTES, 4 itens baixos), corrigida na mesma branch:
+1. `clube_entrada_conferir` recusa a entrada com o Clube desligado, mesmo chamada direto pela loja (teste).
+2. A versão dos aceites é conferida pelo banco: `clube_versao_do_aceite(tipo)` tem as versões que valem (as mesmas do
+   código; um teste compara). Um aceite de outra versão (como 1999-01-01), do Clube, das alergias ou das ofertas, é recusado
+   e nada é gravado (teste). Mudar o texto de um aceite pede versão nova no código e uma migração que troque essa função.
+3. O ensaio da homologação chama `clube_entrada_conferir` com a assinatura nova, e cada recusa da 0097 tem de ser por
+   permissão (`sem_permissao`): outro erro, como "função não existe", faz o ensaio falhar.
+4. A volta da 0097 devolve INSERT e UPDATE em `clube_membro` ao `erp_worker` (e ao `erp_app`, e o INSERT da loja); o teste da
+   migração confere as permissões antes, depois da ida e depois da volta.
+
 ### Revisão do PR 385 (APROVADO COM AJUSTES, 23/12/2026), corrigida na mesma branch
 1. **Lotes (MÉDIO):** `clube_pontos_lotes` espalhava o total usado pelos lotes a cada leitura, então um lote criado DEPOIS
    que vence antes "pagava" trocas antigas (180 pontos de 12 meses, troca de 100, presente de 50 por 1 dia: o presente

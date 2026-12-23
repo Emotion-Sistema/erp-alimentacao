@@ -246,6 +246,7 @@ DROP FUNCTION clube_entrada_liberar(bigint, integer, text);
 DROP FUNCTION clube_entrada_esperando(bigint, integer, text);
 DROP FUNCTION clube_entrada_conferir(integer, text, text, date, text, jsonb, boolean, text[], boolean, text, text, text);
 DROP FUNCTION clube_conta_em_conferencia(integer);
+DROP FUNCTION clube_versao_do_aceite(text);
 DROP FUNCTION clube_entrada_travar(text, date, text, text);
 DROP FUNCTION clube_telefone_para_comparar(text);
 DROP FUNCTION clube_endereco_para_comparar(text, jsonb);
@@ -269,5 +270,9 @@ DO $$ BEGIN
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN
     GRANT INSERT, UPDATE ON clube_membro TO erp_app;
+  END IF;
+  -- O worker tinha INSERT e UPDATE em todas as tabelas que não foram tiradas (PERMISSOES_DAS_TABELAS), clube_membro inclusive.
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN
+    GRANT INSERT, UPDATE ON clube_membro TO erp_worker;
   END IF;
 END $$;

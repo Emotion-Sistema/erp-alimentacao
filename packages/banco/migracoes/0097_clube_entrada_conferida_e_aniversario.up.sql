@@ -112,6 +112,14 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION clube_entrada_travar(text, date, text, text) FROM PUBLIC;
 
+-- As versões dos aceites do Clube que valem agora (as mesmas de packages/dominio/src/clube-membro-comum.ts; um teste compara
+-- as duas). A entrada só grava aceite com a versão que vale (revisão 2 do PR 396, item 2): mudar o texto de um aceite pede
+-- versão nova no código E nesta função (migração nova).
+CREATE FUNCTION clube_versao_do_aceite(p_tipo text) RETURNS text LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT CASE p_tipo WHEN 'clube' THEN '2026-12-23' WHEN 'alergias' THEN '2026-12-19' WHEN 'ofertas' THEN '2026-12-19' END
+$$;
+REVOKE ALL ON FUNCTION clube_versao_do_aceite(text) FROM PUBLIC;
+
 -- 1d. A entrada no Clube pela loja, a ÚNICA porta de entrada (revisão do PR 396, item 2: a loja não insere mais direto em
 --     clube_membro nem em clube_membro_dados; o banco é quem confere). Com uma entrada esperando a conferência, devolve
 --     'em_conferencia' sem conferir nem gravar nada. Senão grava os aceites (com a versão), trava os critérios (até o fim da
@@ -139,10 +147,20 @@ BEGIN
              AND NOT EXISTS (SELECT 1 FROM clube_entrada_decisao x WHERE x.conferencia_id = e.id)) THEN
     RETURN 'em_conferencia';
   END IF;
+  -- Com o Clube desligado ninguém entra (H6), nem chamando a função direto (revisão 2 do PR 396, item 1).
+  IF NOT coalesce((SELECT v.ligado FROM clube_regras_versao v WHERE v.id = clube_versao_vigente()), false) THEN
+    RAISE EXCEPTION 'O Clube está desligado: ninguém entra agora.' USING ERRCODE = 'check_violation', HINT = 'clube_desligado';
+  END IF;
   -- Os aceites valem desde já, também para a entrada que fica para conferir (liberada, ela entra com eles). O do Clube é
-  -- obrigatório; o das alergias, obrigatório com alergias; o das ofertas, só se marcou.
-  IF p_aceite_clube IS NULL OR (p_alergenicos IS NOT NULL AND p_aceite_alergias IS NULL) OR p_ofertas <> (p_aceite_ofertas IS NOT NULL) THEN
+  -- obrigatório; o das alergias, obrigatório com alergias (e só com elas); o das ofertas, só se marcou. Cada um na versão
+  -- que vale agora (revisão 2 do PR 396, item 2).
+  IF p_aceite_clube IS NULL OR (p_alergenicos IS NOT NULL) <> (p_aceite_alergias IS NOT NULL) OR p_ofertas <> (p_aceite_ofertas IS NOT NULL) THEN
     RAISE EXCEPTION 'Entrada no Clube sem o aceite: nada é gravado.' USING ERRCODE = 'check_violation';
+  END IF;
+  IF p_aceite_clube <> clube_versao_do_aceite('clube')
+     OR p_aceite_alergias IS DISTINCT FROM (CASE WHEN p_alergenicos IS NULL THEN NULL ELSE clube_versao_do_aceite('alergias') END)
+     OR p_aceite_ofertas IS DISTINCT FROM (CASE WHEN p_ofertas THEN clube_versao_do_aceite('ofertas') END) THEN
+    RAISE EXCEPTION 'Entrada no Clube com um aceite de outra versão: nada é gravado.' USING ERRCODE = 'check_violation', HINT = 'aceite_antigo';
   END IF;
   INSERT INTO cliente_aceite (conta_id, tipo, versao) VALUES (p_conta, 'clube', p_aceite_clube);
   IF p_aceite_ofertas IS NOT NULL THEN

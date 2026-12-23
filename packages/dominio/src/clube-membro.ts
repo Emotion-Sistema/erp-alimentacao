@@ -393,7 +393,12 @@ export async function entrarNoClube(db: Banco, segredo: unknown, dados: unknown,
     // O CPF único do cadastro do Clube (clube_membro_dados_cpf) não chega aqui (revisão do PR 396, item 6): só a função da
     // entrada e a liberação gravam o cadastro, as duas com a trava do CPF e a comparação antes; o mesmo CPF de outra conta
     // vira "para conferir" lá dentro. Se um dia chegar, é erro do sistema (500), não uma resposta ao cliente.
-    if ((e as { code?: string }).code === "23514" && /18 anos/.test(String((e as Error).message))) throw new ErroDeRegra("conflito", MENOR_DE_IDADE);
+    const x = e as { code?: string; hint?: string; message?: string };
+    if (x.code === "23514" && /18 anos/.test(String(x.message))) throw new ErroDeRegra("conflito", MENOR_DE_IDADE);
+    // O banco confere de novo (revisão 2 do PR 396, itens 1 e 2): o Clube desligado no meio da entrada e o aceite de outra
+    // versão (o texto mudou depois que a tela abriu).
+    if (x.code === "23514" && x.hint === "clube_desligado") throw new ErroDeRegra("conflito", CLUBE_FECHADO);
+    if (x.code === "23514" && x.hint === "aceite_antigo") throw new ErroDeRegra("dados_invalidos", "O texto do aceite mudou: recarregue a página.");
     throw e;
   }
   if (resultado !== "livre") {

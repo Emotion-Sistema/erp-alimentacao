@@ -292,23 +292,29 @@ como_loja "SELECT mensagem FROM clube_presente LIMIT 1" 2>/dev/null && falha "a 
 como_loja "INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, loja_pedido_id, por) SELECT 1, 'resgate', -1, 1, 1 WHERE false" 2>/dev/null && falha "a loja gravou direto no extrato de pontos do Clube"
 # Migração 0097 (H44 da 0072): o cadastro guardado para a conferência da entrada no Clube, ninguém lê; a gestão lê a lista
 # (sem dado pessoal) e decide só pelas funções; o worker não lê nada dela e só vence pelo prazo; a loja só sabe se a própria
-# conta tem uma entrada esperando.
+# conta tem uma entrada esperando. Cada recusa tem de ser POR PERMISSÃO (revisão 2 do PR 396, item 3): outro erro (uma função
+# com a assinatura errada, uma tabela que não existe) não prova nada e faz o ensaio falhar.
+sem_permissao() {
+  local papel="$1" consulta="$2" mensagem="$3" saida
+  if saida="$("$papel" "$consulta" 2>&1)"; then falha "$mensagem"; fi
+  grep -qE "permission denied|permissão negada" <<<"$saida" || falha "$mensagem: recusado por outro motivo ($saida)"
+}
 for papel in como_app como_worker como_loja; do
-  "$papel" "SELECT count(*) FROM clube_entrada_conferencia_dados" 2>/dev/null && falha "$papel: leu o cadastro guardado para a conferência do Clube"
+  sem_permissao "$papel" "SELECT count(*) FROM clube_entrada_conferencia_dados" "$papel: leu o cadastro guardado para a conferência do Clube"
 done
 como_app "SELECT count(*) FROM clube_entrada_conferencia, clube_entrada_conferencia_conta, clube_entrada_decisao" >/dev/null || falha "a gestão não lê as entradas para conferir"
-como_app "INSERT INTO clube_entrada_decisao (conferencia_id, decisao) SELECT 1, 'vencida' WHERE false" 2>/dev/null && falha "a gestão gravou direto uma decisão da conferência"
-como_app "SELECT clube_entrada_conferir(0, repeat('0', 64), 'v1.a.b.c', current_date, '00000000', '{}'::jsonb, false, null, null) WHERE false" 2>/dev/null && falha "a gestão executa a entrada no Clube da loja"
-como_worker "SELECT count(*) FROM clube_entrada_conferencia" 2>/dev/null && falha "o worker leu as entradas para conferir"
-como_worker "SELECT clube_entrada_liberar(0, 0, null) WHERE false" 2>/dev/null && falha "o worker executa liberar a entrada no Clube"
+sem_permissao como_app "INSERT INTO clube_entrada_decisao (conferencia_id, decisao) SELECT 1, 'vencida' WHERE false" "a gestão gravou direto uma decisão da conferência"
+sem_permissao como_app "SELECT clube_entrada_conferir(0, repeat('0', 64), 'v1.a.b.c', current_date, '00000000', '{}'::jsonb, false, null, null, '2026-12-23', null, null) WHERE false" "a gestão executa a entrada no Clube da loja"
+sem_permissao como_worker "SELECT count(*) FROM clube_entrada_conferencia" "o worker leu as entradas para conferir"
+sem_permissao como_worker "SELECT clube_entrada_liberar(0, 0, null) WHERE false" "o worker executa liberar a entrada no Clube"
 como_loja "SELECT clube_conta_em_conferencia(0)" >/dev/null || falha "a loja não sabe se a conta tem entrada esperando"
-como_loja "SELECT id, conta_id FROM clube_entrada_conferencia LIMIT 1" 2>/dev/null && falha "a loja leu a tabela das entradas para conferir"
+sem_permissao como_loja "SELECT id, conta_id FROM clube_entrada_conferencia LIMIT 1" "a loja leu a tabela das entradas para conferir"
+sem_permissao como_loja "SELECT count(*) FROM clube_entrada_conferencia_conta" "a loja leu com quem a entrada bateu"
 # A entrada no Clube só pela função (revisão do PR 396, item 2): ninguém insere o membro nem o cadastro do Clube direto.
-como_loja "INSERT INTO clube_membro (conta_id) SELECT 0 WHERE false" 2>/dev/null && falha "a loja inseriu direto um membro do Clube"
-como_loja "INSERT INTO clube_membro_dados (conta_id, cpf_resumo, cpf_cifrado, nascimento, cep, endereco) SELECT 0, '', '', current_date, '', '{}' WHERE false" 2>/dev/null && falha "a loja inseriu direto o cadastro do Clube"
+sem_permissao como_loja "INSERT INTO clube_membro (conta_id) SELECT 0 WHERE false" "a loja inseriu direto um membro do Clube"
+sem_permissao como_loja "INSERT INTO clube_membro_dados (conta_id, cpf_resumo, cpf_cifrado, nascimento, cep, endereco) SELECT 0, '', '', current_date, '', '{}' WHERE false" "a loja inseriu direto o cadastro do Clube"
 como_loja "UPDATE clube_membro_dados SET ofertas = ofertas WHERE false" >/dev/null || falha "a loja não corrige o cadastro do Clube"
-como_app "INSERT INTO clube_membro (conta_id) SELECT 0 WHERE false" 2>/dev/null && falha "a gestão inseriu direto um membro do Clube"
-como_loja "SELECT count(*) FROM clube_entrada_conferencia_conta" 2>/dev/null && falha "a loja leu com quem a entrada bateu"
+sem_permissao como_app "INSERT INTO clube_membro (conta_id) SELECT 0 WHERE false" "a gestão inseriu direto um membro do Clube"
 ok "autor técnico da loja sem senha, cargo nem CPF; login só de números recusado; worker sem o CPF da equipe; extrato de pontos só lido pelo aplicativo e pelo worker; prêmios, itens de prêmio, valor de referência e entradas para conferir do Clube com o mínimo de cada papel"
 
 compose up -d gestao loja site worker caddy
