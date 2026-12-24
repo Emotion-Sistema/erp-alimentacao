@@ -1161,7 +1161,7 @@ O que foi construído:
   revisão recebe `presente: { presenteId }` (formato estrito, um só); o "Pagar" refaz tudo dentro da transação e grava
   `desconto_tipo = 'presente'` e o presente; as recusas do banco viram "O presente do Clube mudou agora..." ou "Presentes do
   Clube só para consumir ou retirar na loja...". Na conta do caixa: "Presente do Clube E-MOTION (loja online)".
-- **Regras dos prêmios em versão nova 2026-12-24c** (`TEXTO_DOS_PRESENTES_DE_DESCONTO`, sempre na lista), com o dossiê do
+- **Regras dos prêmios em versão nova 2026-12-24c** (e 2026-12-24d, revisão do PR 411, B6) (`TEXTO_DOS_PRESENTES_DE_DESCONTO`, sempre na lista), com o dossiê do
   jurídico (`docs/juridico/clube-premios/`: o texto e uma pergunta nova). O aceite do Clube não muda (o presente não guarda
   dado pessoal novo).
 - **Gestão:** a aba "Presentes" do Clube ganhou "Presentes de desconto em produto": criar (nome, produto ou categoria,
@@ -1192,13 +1192,37 @@ O que foi construído:
 - **H126. Só retirada pelo app:** como a troca e a cortesia (24/12/2026), nunca na entrega; na revisão, no "Pagar" e no
   banco. Mesa e balcão (consumo na loja) ficam para quando a parte 5 ligar a conta a esses canais. **Recomendação:** sim.
 - **H127. Cancelamento:** pedido que não chegou a ser feito (pagamento vencido, que falhou, incerto ou a devolver antes da
-  cozinha) devolve o presente; pedido feito e depois cancelado ou devolvido **não** devolve (como os pontos usados, H17).
+  cozinha, como a loja fechada, o insumo que faltou ou o valor que não bateu) devolve o presente; pedido feito e depois cancelado ou devolvido **não** devolve (como os pontos usados, H17).
   **Recomendação:** sim; o texto das regras diz isso.
 - **H128. Escolha da pessoa:** o presente só entra se a pessoa tocar em "Usar" no carrinho (não é aplicado sozinho, para não
   gastar sem ela querer). **Recomendação:** sim.
+- **H140 (nova, da revisão do PR 411, B5). Reuso por outra conta com o mesmo CPF:** quem apaga a conta (ou sai do Clube, cria
+  outra conta com outro e-mail e entra com o mesmo CPF) volta a poder usar os presentes que ainda valem, porque o "uma vez" é
+  por conta e nada do CPF fica depois da exclusão ou da saída. É o mesmo risco já aceito na H44 e na H79 (boas-vindas e
+  cortesia). **Alternativa:** um resumo do CPF guardado depois da saída (pergunta P1 de `docs/juridico/clube-premios/`).
+  **Recomendação:** aceitar assim (aprovada pela autorização de 24/12, noite); revisar junto da P1 antes de ir ao ar.
+
+### Revisão do PR 411 (APROVADO COM RESSALVAS, 24/12/2026), corrigida na mesma branch
+1. **(M1) "Vale o maior" contra o funcionário e o convênio:** testes do presente menor, igual (empate: vale o funcionário) e
+   maior que o desconto de funcionário (com o "Pagar" gravando o funcionário e nenhum uso do presente); do convênio pago pela
+   empresa que vence (com e sem o funcionário: o presente não entra, mesmo maior, com o aviso; H27) e do convênio pago pela
+   pessoa (o presente disputa e vence). Sabotagem: o presente entrando com o convênio da empresa, vermelho.
+2. **(M2) H127 em todos os estados do gatilho:** o cartão recusado (falhou), o cartão cobrado sem confirmação (incerto), o Pix
+   vencido encerrado com o papel do worker (`erp_worker`), e o "a devolver" (o cliente pagou e a loja não fez: loja fechada e
+   valor diferente): em todos, o presente volta uma vez e nada vai para a cozinha. Sabotagens: sem o incerto e sem o "a
+   devolver" no gatilho, vermelhos.
+3. **(B1)** O motivo de encerrar: vazio ou de 2 a 120 letras ("Motivo: pelo menos 2 letras (ou deixe vazio)."); qualquer recusa
+   do banco por regra (23514) vira "dados inválidos", nunca erro do sistema.
+4. **(B2)** O presente de produto desativado (ou de produto de categoria desativada), ou de categoria desativada, não aparece
+   na conta nem entra no pedido ("não está mais disponível"); reativado, volta (dentro do prazo).
+5. **(B3)** A loja lê dos usos só o presente, a conta e se foi desfeito (colunas; nem o pedido, nem o item, nem o valor).
+6. **(B4)** Os textos ao cliente dizem só "num pedido para retirar na loja" (o consumo na mesa entra com a parte 5).
+7. **(B5)** H140 acima.
+8. **(B6)** O presente de 100% avisa que precisa de outro item pago no pedido: no texto do presente ("1 X sem custo, junto de
+   pelo menos 1 item pago"), na ajuda do campo da gestão e nas regras dos prêmios (versão nova **2026-12-24d**).
 
 ### Evidência da parte 6a (24/12/2026, migração 0107)
-- `packages/dominio/testes/clube-presentes.teste.ts` (13 testes; PostgreSQL real; a conta e o "Pagar" pela loja `erp_loja`,
+- `packages/dominio/testes/clube-presentes.teste.ts` (19 testes, 6 da revisão do PR 411; PostgreSQL real; a conta e o "Pagar" pela loja `erp_loja`,
   a gestão pelo `erp_app`, duas conexões da loja na disputa): os textos (sem reais); o cálculo (maior preço, empate, para
   baixo, 100%, zero não entra); só sócios e programador criam e encerram (gerente, administrador e caixa com a recusa na
   auditoria); o formato estrito sem campo em reais, o percentual, o prazo, a data inválida, o produto desativado; o banco sem

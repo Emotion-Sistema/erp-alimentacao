@@ -21,7 +21,8 @@
 --    volta (H127, como os pontos usados, H17). Nada se apaga (RC-17).
 -- 4. A ida para a cozinha (gatilho adiado novo em pedido_rodada): o pedido com desconto de presente só vai para a cozinha com
 --    o uso de pé (nunca com o uso desfeito).
--- Papéis: a loja lê os presentes, o fim e os usos (sem quem criou); a gestão cria e encerra (o código confere
+-- Papéis: a loja lê os presentes (sem quem criou), o fim (só qual presente) e, dos usos, só qual presente, de que conta e se
+-- foi desfeito (nem o pedido, nem o item, nem o valor); a gestão cria e encerra (o código confere
 -- clube.gerenciar) e lê os usos; ninguém grava nem muda o uso direto; o worker não precisa de nada.
 
 -- 1. O presente de desconto e o encerramento.
@@ -208,6 +209,6 @@ DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN
     GRANT SELECT (id, nome, alvo, produto_id, categoria_id, percentual_pb, vale_ate, criado_em) ON clube_presente_desconto TO erp_loja;
     GRANT SELECT (presente_id) ON clube_presente_desconto_fim TO erp_loja;
-    GRANT SELECT ON clube_presente_uso TO erp_loja;
+    GRANT SELECT (presente_id, conta_id, desfeito_em) ON clube_presente_uso TO erp_loja;
   END IF;
 END $$;

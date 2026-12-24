@@ -51,6 +51,9 @@ async function presentesQueValem(db: Banco, ids?: number[]): Promise<LinhaDoPres
       LEFT JOIN categoria c ON c.id = x.categoria_id
       WHERE x.criado_em <= now() AND x.vale_ate > now()
         AND NOT EXISTS (SELECT 1 FROM clube_presente_desconto_fim f WHERE f.presente_id = x.id)
+        -- O produto (e a categoria dele) ou a categoria desativados: o presente não aparece como utilizável (revisão do PR
+        -- 411, B2). Voltando a ativar, ele volta (dentro do prazo).
+        AND (CASE WHEN x.alvo = 'produto' THEN p.ativo AND EXISTS (SELECT 1 FROM categoria pc WHERE pc.id = p.categoria_id AND pc.ativo) ELSE c.ativo END)
         ${ids ? sql`AND x.id = ANY(${ids}::int[])` : sql``}
       ORDER BY x.vale_ate, x.id`.execute(db)
   ).rows;
@@ -164,13 +167,25 @@ const esquemaEncerrar = z
         .string({ error: "Motivo inválido." })
         .trim()
         .transform((v) => v.replace(/\s+/g, " "))
-        .pipe(z.string().max(120, "Motivo: no máximo 120 letras.").refine((v) => !/\p{Cc}/u.test(v), "Motivo: caractere inválido."))
+        .pipe(
+          z
+            .string()
+            .max(120, "Motivo: no máximo 120 letras.")
+            .refine((v) => v.length === 0 || v.length >= 2, "Motivo: pelo menos 2 letras (ou deixe vazio).")
+            .refine((v) => !/\p{Cc}/u.test(v), "Motivo: caractere inválido."),
+        )
         .optional()
         .transform((v) => (v ? v : undefined)),
     },
     { error: "Pedido em formato inválido." },
   )
   .strict();
+
+/** O banco recusou por uma regra dele (CHECK): o pedido é que está fora do formato; nunca um erro do sistema (500). */
+function recusaDoBanco(e: unknown): never {
+  if (e && typeof e === "object" && (e as { code?: unknown }).code === "23514") throw new ErroDeRegra("dados_invalidos", "Dados do presente fora do formato. Confira e tente de novo.");
+  throw e;
+}
 
 function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
   const r = esquema.safeParse(dados);
@@ -274,7 +289,7 @@ export async function criarPresenteDeDesconto(db: Banco, ator: Ator | null, dado
       ip: quem.ip,
     });
     return novo;
-  });
+  }).catch(recusaDoBanco);
   return (await presentesDeDescontoNaGestao(db)).find((p) => p.id === id)!;
 }
 
@@ -304,6 +319,6 @@ export async function encerrarPresenteDeDesconto(db: Banco, ator: Ator | null, d
       detalhes: { operacao: "encerrar", motivo: d.motivo ?? null },
       ip: quem.ip,
     });
-  });
+  }).catch(recusaDoBanco);
   return (await presentesDeDescontoNaGestao(db)).find((p) => p.id === d.id)!;
 }

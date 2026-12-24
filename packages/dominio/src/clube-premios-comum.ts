@@ -20,8 +20,9 @@ export const PREMIOS_POR_PEDIDO = 3;
  * 2026-12-24c (parte 6a da 0072, H120 a H128, autorização do responsável de 24/12/2026, noite): os presentes de desconto em
  * produto (um percentual em uma unidade, uma vez por presente, só na retirada, não soma com outro desconto, o que acontece se
  * o pedido não for feito ou for cancelado). A letra "c" evita colidir com outra versão do mesmo dia (parte 5).
+ * 2026-12-24d (revisão do PR 411, B6): o presente de 100% precisa de outro item pago no mesmo pedido.
  */
-export const VERSAO_DAS_REGRAS_DOS_PREMIOS = "2026-12-24c";
+export const VERSAO_DAS_REGRAS_DOS_PREMIOS = "2026-12-24d";
 export const TEXTO_DOS_PREMIOS_COMO_TROCA =
   "Troque seus pontos por prêmios do cardápio no próprio pedido pelo app, logado na sua conta: num pedido para retirar na loja, escolha o prêmio no carrinho e ele entra no pedido sem custo, junto com pelo menos um item pago.";
 export const TEXTO_DOS_PREMIOS_SO_NA_LOJA =
@@ -44,7 +45,7 @@ export const TEXTO_DO_PRESENTE_SENTIMOS_FALTA = "Sentimos sua falta: {pontos} qu
  * desconto em produtos"). Sempre nas regras, haja presente ou não.
  */
 export const TEXTO_DOS_PRESENTES_DE_DESCONTO =
-  "Presentes de desconto: de vez em quando a E-MOTION dá aos membros um desconto em um produto (por exemplo, uma porcentagem em um hambúrguer), que aparece na sua conta e no carrinho até a data dele. Cada presente vale uma vez, em uma unidade do produto (a de maior preço no pedido), só num pedido para retirar na loja: nunca na entrega. Ele não se soma com o desconto do Clube, de funcionário ou de convênio: vale o maior, e o presente que não entrar fica guardado. Se o pedido não for feito (o pagamento venceu ou não foi confirmado), o presente volta; se o pedido for feito e depois cancelado ou devolvido, não volta. Presente nunca é dinheiro.";
+  "Presentes de desconto: de vez em quando a E-MOTION dá aos membros um desconto em um produto (por exemplo, uma porcentagem em um hambúrguer), que aparece na sua conta e no carrinho até a data dele. Cada presente vale uma vez, em uma unidade do produto (a de maior preço no pedido), só num pedido para retirar na loja: nunca na entrega. O presente que deixa o produto sem custo (100%) precisa de pelo menos um outro item pago no mesmo pedido. Ele não se soma com o desconto do Clube, de funcionário ou de convênio: vale o maior, e o presente que não entrar fica guardado. Se o pedido não for feito (o pagamento venceu ou não foi confirmado), o presente volta; se o pedido for feito e depois cancelado ou devolvido, não volta. Presente nunca é dinheiro.";
 export const TEXTOS_DOS_PREMIOS_PROVISORIOS = "Regras dos prêmios em revisão jurídica: podem mudar antes do lançamento.";
 /** Nenhum prêmio cadastrado ou à venda agora. */
 export const TEXTO_SEM_PREMIOS = "Ainda não há prêmios para trocar. Quando a E-MOTION cadastrar, eles aparecem aqui.";

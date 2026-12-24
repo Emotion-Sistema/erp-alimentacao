@@ -376,6 +376,8 @@ sem_permissao como_worker "SELECT count(*) FROM clube_presente_desconto" "o work
 como_loja "SELECT id, nome, alvo, produto_id, categoria_id, percentual_pb, vale_ate, criado_em FROM clube_presente_desconto LIMIT 1" >/dev/null || falha "a loja não lê os presentes de desconto do Clube"
 sem_permissao como_loja "SELECT criado_por FROM clube_presente_desconto LIMIT 1" "a loja leu quem criou o presente de desconto"
 sem_permissao como_loja "SELECT motivo FROM clube_presente_desconto_fim LIMIT 1" "a loja leu o motivo do fim do presente de desconto"
+sem_permissao como_loja "SELECT loja_pedido_id FROM clube_presente_uso LIMIT 1" "a loja leu o pedido de um uso de presente do Clube"
+como_loja "SELECT presente_id, conta_id, desfeito_em FROM clube_presente_uso LIMIT 1" >/dev/null || falha "a loja não lê os usos de presente da conta"
 sem_permissao como_loja "INSERT INTO clube_presente_uso (presente_id, conta_id, loja_pedido_id, pedido_item_id, unitario_centavos, desconto_centavos, percentual_pb) SELECT 0, 0, 0, 0, 1, 1, 1 WHERE false" "a loja gravou direto um uso de presente do Clube"
 # Entregas do motoboy (migração 0099, decisão 0073; revisão do PR 399, B3): a gestão grava; o worker só lê; a loja lê só o
 # pedido, a tentativa, o passo e a hora (nem a saída, nem o motivo do "não entregue").

@@ -20,7 +20,7 @@ import type { PropsDaAba } from "./TelaDoClube";
 export const TP = {
   titulo: "Presentes de desconto em produto",
   intro:
-    "Um desconto em porcentagem em 1 unidade de um produto (ou de um produto de uma categoria), para todos os membros, uma vez por pessoa, até a data escolhida. Só para consumir ou retirar na loja, nunca na entrega. Não soma com o desconto do Clube: vale o maior. Nunca em reais.",
+    "Um desconto em porcentagem em 1 unidade de um produto (ou de um produto de uma categoria), para todos os membros, uma vez por pessoa, até a data escolhida. Só num pedido para retirar na loja, nunca na entrega. Não soma com o desconto do Clube: vale o maior. Nunca em reais.",
   nome: "Nome do presente",
   nomeAjuda: "O membro vê este nome na conta e no carrinho. De 2 a 60 letras.",
   nomeExemplo: "Presente de Natal.",
@@ -38,7 +38,7 @@ export const TP = {
   categoriaExemplo: "Hambúrgueres.",
   escolhaCategoria: "Escolha a categoria",
   percentual: "Desconto (%)",
-  percentualAjuda: "De 0,01 a 100% do preço de 1 unidade. 100% = a unidade sai sem custo. Pode ter vírgula.",
+  percentualAjuda: "De 0,01 a 100% do preço de 1 unidade. 100% = a unidade sai sem custo (o membro precisa pedir pelo menos 1 outro item pago). Pode ter vírgula.",
   percentualExemplo: "20 (vinte por cento); 100 (um grátis).",
   ate: "Vale até",
   ateAjuda: `O último dia (até o fim do dia, no relógio da loja). De hoje até ${PRAZO_MAXIMO_DO_PRESENTE_DIAS} dias à frente.`,
