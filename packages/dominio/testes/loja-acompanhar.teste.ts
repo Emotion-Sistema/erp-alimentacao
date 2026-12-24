@@ -227,6 +227,8 @@ const CHAVES_PERMITIDAS = [
   "endereco", "rua", "numero", "complemento",
   // acompanhamento
   "etapa", "etapas", "pedidosAFrente", "previsao", "previstoPara", "mudou", "calculadoEm",
+  // o código da entrega com o pedido na rua (E29 parte 2, decisão 0073): os 4 números que o cliente mostra ao entregador
+  "codigoDeEntrega",
 ].sort();
 
 async function novaConta() {
@@ -347,8 +349,11 @@ describe("o link de acompanhamento (E28, decisão 0068)", () => {
     expect(falta).toBeGreaterThan((MINUTOS_DO_BAIRRO - 1) * 60_000);
     expect(falta).toBeLessThanOrEqual((MINUTOS_DO_BAIRRO + 5) * 60_000);
     const entregaId = (await sql<{ id: number }>`SELECT id FROM entrega WHERE pedido_id = ${p.pedidoId}`.execute(db)).rows[0]!.id;
-    await passoNaEntrega(db, motoboy, { entregaId, passo: "entregue" });
+    // O código da entrega (E29 parte 2): a página (no papel da loja) mostra os 4 números com o pedido na rua.
+    expect(a.codigoDeEntrega).toMatch(/^\d{4}$/);
+    await passoNaEntrega(db, motoboy, { entregaId, passo: "entregue", codigo: a.codigoDeEntrega!, chave: randomUUID() });
     expect((await verAcomp(p.segredo)).etapa).toBe("entregue");
+    expect((await verAcomp(p.segredo)).codigoDeEntrega).toBeNull();
     // O pedido fechou (Pago e Entregue). O link vale mais 24 h e depois some (igual a inexistente).
     expect((await ver(p.segredo, daqui(23)))?.acompanhamento?.etapa).toBe("entregue");
     expect(await ver(p.segredo, daqui(25))).toBeNull();

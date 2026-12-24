@@ -26,10 +26,13 @@ termine com: `👉 Para publicar, envie: Publique tudo`.
    **Clube E-MOTION (decisão 0072):** a antiga trava (não publicar a parte 1 sem a parte 2) já está cumprida: as duas
    entraram juntas na `main` no PR 365 (migrações 0090 e 0091). Só confira que a 0091 está na `main` junto da 0090.
    **Entregas (decisão 0073, H16): TRAVA, com critério objetivo.** A parte 1 da E29 (migração 0099) não vai para a produção
-   sem a parte 2 (código de confirmação): sem o código, o Entregue do motoboy não tem prova. Confira na `main`:
-   `test -f packages/banco/migracoes/0099_entregas.up.sql && ! grep -q "export const ENTREGA_EXIGE_CODIGO = true" packages/dominio/src/entregas-comum.ts && echo TRAVADO`.
-   Se aparecer TRAVADO, não publique a `main`: explique ao responsável. Se precisar publicar algo urgente enquanto a trava
-   valer, pergunte ao responsável como fazer (não há caminho decidido para publicar sem a E29).
+   sem a parte 2 (código de confirmação, migração 0104): sem o código, o Entregue do motoboy não tem prova. Confira na `main`:
+   `test -f packages/banco/migracoes/0099_entregas.up.sql && ! { test -f packages/banco/migracoes/0104_entrega_codigo.up.sql && grep -q "export const ENTREGA_EXIGE_CODIGO = true" packages/dominio/src/entregas-comum.ts; } && echo TRAVADO`.
+   Se aparecer TRAVADO, não publique a `main`: explique ao responsável. Com a parte 2 na `main` (a 0104 e a constante
+   ligada), as duas vão juntas e a trava está cumprida. A produção precisa da chave própria das entregas `ERP_CHAVE_ENTREGA`
+   (32 bytes em base64, no arquivo de segredos do servidor, gerada como na homologação pelo `atualizar.sh`); sem ela, as
+   entregas saem sem código e só o caixa libera o Entregue. Se precisar publicar algo urgente enquanto a trava valer,
+   pergunte ao responsável como fazer (não há caminho decidido para publicar sem a E29).
    **Loja online (decisão 0057):** o serviço da loja no ar tem `CONFIAR_PROXY: "1"` (atrás do Caddy). Sem ele, a loja não
    sabe o IP de quem pede, o teto de pedidos por IP some e, em produção, o "Pagar" fica indisponível (o log diz "sem o IP de
    quem pede"). Confira no compose da produção e, depois de publicar, que um "Pagar" de teste não é recusado por isso.
