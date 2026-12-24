@@ -781,7 +781,7 @@ export function Loja() {
                           pedindo={pedindoCortesia}
                           aoPedir={async () => {
                             setPedindoCortesia(true);
-                            const r = await chamar<ClubeDaConta>("/api/loja/conta/clube-cortesia", { receber: carrinho.receber });
+                            const r = await chamar<ClubeDaConta>("/api/loja/conta/clube-cortesia", {});
                             setPedindoCortesia(false);
                             const dada = conta?.conta?.clube.cortesia;
                             if (!r.ok || !r.dados) return setCortesia({ ok: false, texto: r.mensagem });

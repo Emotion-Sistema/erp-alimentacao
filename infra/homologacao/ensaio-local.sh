@@ -191,7 +191,7 @@ funcoes() { sql "SELECT coalesce(string_agg(p.proname, ',' ORDER BY p.proname), 
 # com as outras contas do Clube sem devolver nada delas e grava a entrada para conferir ou o membro desta conta),
 # clube_conta_em_conferencia (SECURITY DEFINER: só se a própria conta tem entrada esperando).
 # Migração 0098 (H73 da 0072): clube_cortesia_disponivel (SECURITY DEFINER: só a data da cortesia da própria conta) e
-# clube_cortesia_pedir (SECURITY DEFINER: só a cortesia desta conta, num pedido de retirada, conferida pelo banco). A loja
+# clube_cortesia_pedir (SECURITY DEFINER: só a cortesia desta conta, na semana, conferida pelo banco). A loja
 # não executa mais clube_presente_aniversario.
 # Migração 0096 (fotos do cardápio): site_slug, porque a visão loja_foto lê a do site e o PostgreSQL confere as funções de uma
 # visão em quem consulta. Só troca letras de um texto (sem tabela, sem SECURITY DEFINER).
@@ -325,11 +325,11 @@ sem_permissao como_app "INSERT INTO clube_membro (conta_id) SELECT 0 WHERE false
 como_app "SELECT count(*) FROM clube_alteracao_conferencia, clube_alteracao_conferencia_conta, clube_alteracao_decisao" >/dev/null || falha "a gestão não lê as alterações para conferir"
 sem_permissao como_app "INSERT INTO clube_alteracao_decisao (alteracao_id, decisao) SELECT 1, 'saiu' WHERE false" "a gestão gravou direto uma decisão da alteração"
 sem_permissao como_app "SELECT clube_alteracao_reconferir(0, 'endereco') WHERE false" "a gestão executa a reconferência"
-sem_permissao como_app "SELECT clube_cortesia_pedir(0, 'retirada') WHERE false" "a gestão pede a cortesia de aniversário"
+sem_permissao como_app "SELECT clube_cortesia_pedir(0) WHERE false" "a gestão pede a cortesia de aniversário"
 for papel in como_worker como_loja; do
   sem_permissao "$papel" "SELECT count(*) FROM clube_alteracao_conferencia" "$papel: leu as alterações do Clube para conferir"
 done
-sem_permissao como_worker "SELECT clube_cortesia_pedir(0, 'retirada') WHERE false" "o worker pede a cortesia de aniversário"
+sem_permissao como_worker "SELECT clube_cortesia_pedir(0) WHERE false" "o worker pede a cortesia de aniversário"
 sem_permissao como_worker "SELECT clube_alteracao_tirar(0, 0, null) WHERE false" "o worker tira alguém do Clube"
 for papel in como_app como_worker como_loja; do
   sem_permissao "$papel" "SELECT clube_presente_aniversario(0) WHERE false" "$papel: executa o presente de aniversário direto"

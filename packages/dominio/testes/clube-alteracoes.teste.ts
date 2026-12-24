@@ -171,7 +171,7 @@ describe("a troca que colide entra na lista (responsável, 24/12/2026)", () => {
     await salvarPresente(db, socio, { tipo: "aniversario", ligado: true, beneficio: "pontos", valor: 40, validadeDias: 30 });
     const a = await membro({ ...cadastroUnico(), nascimento: await nascidoHoje() });
     const b = await membro({ ...cadastroUnico(), nascimento: a.cad.nascimento });
-    await pedirCortesiaDeAniversario(loja, b.segredo, { receber: "retirada" });
+    await pedirCortesiaDeAniversario(loja, b.segredo, {});
     expect(await saldo(b.contaId)).toBe(40);
     const antes = await movimentos(b.contaId);
     const r = await mudarEndereco(b, a.cad.endereco);
@@ -245,6 +245,41 @@ describe("a troca que colide entra na lista (responsável, 24/12/2026)", () => {
   });
 });
 
+describe("o telefone trocado enquanto a entrada espera a conferência (revisão do PR 398, item 2)", () => {
+  /** b pede para entrar com o mesmo nascimento e o mesmo endereço de a: fica para conferir. Devolve a entrada. */
+  async function entradaEsperando(a: Awaited<ReturnType<typeof membro>>, telefone?: string) {
+    const b = await novaConta(telefone);
+    const e = await erroDe(entrarNoClube(loja, b.segredo, { ...cadastroUnico(), nascimento: a.cad.nascimento, endereco: a.cad.endereco, aceites: { clube: VERSAO_DO_ACEITE_DO_CLUBE } }, { ip: ip() }));
+    expect(e.message).toBe(ENTRADA_PARA_CONFERIR);
+    const conf = (await sql<{ id: number }>`SELECT id::int AS id FROM clube_entrada_conferencia WHERE conta_id = ${b.contaId}`.execute(db)).rows[0]!.id;
+    return { b, conf };
+  }
+
+  it("trocou o telefone na espera: liberada a entrada, a comparação é refeita e a alteração entra na lista", async () => {
+    const a = await membro();
+    const { b, conf } = await entradaEsperando(a);
+    // Na espera, b ainda não é membro: trocar o telefone não confere nada (não há cadastro do Clube).
+    await mudarTelefone(b, a.telefone);
+    expect(await alteracoesDe(b.contaId)).toEqual([]);
+    await liberarEntradaDoClube(app, gerente, { id: conf, motivo: "Moram juntas" });
+    expect(await ehMembro(b.contaId)).toBe(true);
+    expect(await alteracoesDe(b.contaId)).toMatchObject([
+      { mudou: "telefone", esperando: true, batidas: [{ conta_id: a.contaId, criterios: ["nascimento", "endereco", "telefone"] }] },
+    ]);
+    expect((await alteracoesDoClube(app, gerente)).find((x) => x.quem.contaId === b.contaId)).toMatchObject({ mudou: "telefone", situacao: "para_conferir" });
+  });
+
+  it("sem trocar o telefone na espera: liberar não cria alteração (o gerente já conferiu aquela coincidência, telefone incluído)", async () => {
+    const a = await membro();
+    // b entra já com o telefone de a (nascimento, endereço e telefone iguais): o gerente libera essa coincidência.
+    const { b, conf } = await entradaEsperando(a, a.telefone);
+    await mudarDadosDoCliente(loja, b.segredo, { nome: `${b.nome} Souza`, telefone: b.telefone });
+    await liberarEntradaDoClube(app, gerente, { id: conf });
+    expect(await ehMembro(b.contaId)).toBe(true);
+    expect(await alteracoesDe(b.contaId)).toEqual([]);
+  });
+});
+
 describe("a conferência na gestão", () => {
   it("a lista mostra o que mudou, o critério e a conta, só com o nome e o e-mail mascarado", async () => {
     const { a, b, alteracao } = await parQueColide();
@@ -279,7 +314,7 @@ describe("a conferência na gestão", () => {
     try {
       const a = await membro({ ...cadastroUnico(), nascimento: await nascidoHoje() });
       const b = await membro({ ...cadastroUnico(), nascimento: a.cad.nascimento });
-      await pedirCortesiaDeAniversario(loja, b.segredo, { receber: "retirada" });
+      await pedirCortesiaDeAniversario(loja, b.segredo, {});
       await mudarEndereco(b, a.cad.endereco);
       await mudarTelefone(b, a.telefone);
       const [primeira, segunda] = await alteracoesDe(b.contaId);
@@ -391,11 +426,11 @@ describe("os papéis", () => {
       sql`INSERT INTO clube_alteracao_conferencia (conta_id, mudou) VALUES (${b.contaId}, 'endereco')`,
       sql`INSERT INTO clube_alteracao_decisao (alteracao_id, decisao, por) VALUES (${alteracao.id}, 'certo', ${socio.usuarioId})`,
       sql`SELECT clube_alteracao_reconferir(${b.contaId}, 'endereco')`,
-      sql`SELECT clube_cortesia_pedir(${b.contaId}, 'retirada')`,
+      sql`SELECT clube_cortesia_pedir(${b.contaId})`,
       sql`SELECT clube_presente_aniversario(${b.contaId})`,
     ])
       expect((await erroDoBanco(q.execute(app))).message).toMatch(negado);
-    for (const q of [sql`SELECT clube_alteracao_tirar(${alteracao.id}, ${socio.usuarioId}, null)`, sql`SELECT clube_alteracao_reconferir(${b.contaId}, 'endereco')`, sql`SELECT clube_cortesia_pedir(${b.contaId}, 'retirada')`])
+    for (const q of [sql`SELECT clube_alteracao_tirar(${alteracao.id}, ${socio.usuarioId}, null)`, sql`SELECT clube_alteracao_reconferir(${b.contaId}, 'endereco')`, sql`SELECT clube_cortesia_pedir(${b.contaId})`])
       expect((await erroDoBanco(q.execute(worker))).message).toMatch(negado);
     for (const q of [sql`SELECT clube_alteracao_certo(${alteracao.id}, ${socio.usuarioId}, null)`, sql`SELECT clube_alteracao_reconferir(${b.contaId}, 'endereco')`, sql`SELECT clube_presente_aniversario(${b.contaId})`])
       expect((await erroDoBanco(q.execute(loja))).message).toMatch(negado);

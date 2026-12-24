@@ -69,7 +69,7 @@ const NOVAS = [
   "clube_alteracao_reconferir(integer,text)",
   "clube_alteracao_tirar(bigint,integer,text)",
   "clube_cortesia_disponivel(integer)",
-  "clube_cortesia_pedir(integer,text)",
+  "clube_cortesia_pedir(integer)",
   "clube_membro_dados_reconferir()",
   "clube_membro_fim_fecha_alteracoes()",
 ];
@@ -103,6 +103,9 @@ const execucao = async () =>
        FROM pg_roles r, unnest(ARRAY['clube_presente_aniversario(integer)']) f WHERE r.rolname IN ('erp_app', 'erp_worker', 'erp_loja') ORDER BY 1`,
     )
   ).map((x) => x.p);
+const comentario = async () => (await q<{ c: string | null }>("SELECT obj_description('clube_presente_aniversario(integer)'::regprocedure, 'pg_proc') AS c"))[0]!.c;
+const colunaDoTelefone = async () =>
+  (await q<{ n: number }>("SELECT count(*)::int AS n FROM information_schema.columns WHERE table_name = 'clube_entrada_conferencia_dados' AND column_name = 'telefone_para_comparar'"))[0]!.n;
 async function voltaRecusada(preparar: string[]) {
   const { readFileSync } = await import("node:fs");
   const { join } = await import("node:path");
@@ -142,10 +145,15 @@ describe("migração 0098: troca só na loja, cortesia pedida e a reconferência
     for (const f of ["clube_entrada_conferir(integer,text,text,date,text,jsonb,boolean,text[],boolean,text,text,text)", "clube_entrada_liberar(bigint,integer,text)"]) {
       expect(ida1[f]).not.toContain("clube_presente_aniversario");
       expect(ida1[f]!.replace(/\n {2}PERFORM clube_presente_aniversario\([a-z_]+\);/, "")).toBe(ida1[f]);
-      expect(antes[f]!.replace(/\n {2}PERFORM clube_presente_aniversario\([a-z_]+\);/, "")).toBe(ida1[f]);
     }
+    // A entrada guarda o telefone do pedido; a liberação refaz a comparação se ele mudou na espera (revisão do PR 398, item 2).
+    const [conferir, liberar] = ["clube_entrada_conferir(integer,text,text,date,text,jsonb,boolean,text[],boolean,text,text,text)", "clube_entrada_liberar(bigint,integer,text)"];
+    expect(antes[conferir]!.replace(/\n {2}PERFORM clube_presente_aniversario\(p_conta\);/, "").replace("alergenicos, outra)\n", "alergenicos, outra, telefone_para_comparar)\n").replace("ELSE coalesce(p_outra, false) END FROM e", "ELSE coalesce(p_outra, false) END, v_tel FROM e")).toBe(ida1[conferir]);
+    expect(ida1[liberar]).toContain("PERFORM clube_alteracao_reconferir(v_conta, 'telefone');");
     expect(ida1["clube_ponto_movimento_confere()"]).toContain("erp.clube_cortesia_pedida");
     expect(await execucao()).toEqual(["erp_app:clube_presente_aniversario(integer)=false", "erp_loja:clube_presente_aniversario(integer)=false", "erp_worker:clube_presente_aniversario(integer)=false"]);
+    // A ida anotou quem executava antes (só a loja, neste estado).
+    expect(await comentario()).toBe("0098, executavam antes: erp_loja");
     // Novas e trocadas com o caminho de busca fixo; nenhuma executa para PUBLIC.
     const cfg = await q<{ f: string; cfg: string[] | null; publico: boolean }>(
       "SELECT p.oid::regprocedure::text AS f, p.proconfig AS cfg, has_function_privilege('public', p.oid, 'EXECUTE') AS publico FROM pg_proc p WHERE replace(p.oid::regprocedure::text, ' ', '') = ANY($1)",
@@ -186,6 +194,20 @@ describe("migração 0098: troca só na loja, cortesia pedida e a reconferência
     expect(await motivoDoFim()).toBe(motivoAntes);
     expect(await aceite()).toBe("2026-12-23");
     expect(await execucao()).toEqual(execucaoAntes);
+    expect(await comentario()).toBeNull();
+    expect(await colunaDoTelefone()).toBe(0);
+    // Outro estado de antes (revisão do PR 398, item 3): só o aplicativo e o worker executavam (como num banco só de
+    // migrações). A ida tira dos três; a volta devolve exatamente a esses dois.
+    await q("REVOKE EXECUTE ON FUNCTION clube_presente_aniversario(integer) FROM erp_loja; GRANT EXECUTE ON FUNCTION clube_presente_aniversario(integer) TO erp_app, erp_worker");
+    const outroAntes = await execucao();
+    expect(outroAntes).toEqual(["erp_app:clube_presente_aniversario(integer)=true", "erp_loja:clube_presente_aniversario(integer)=false", "erp_worker:clube_presente_aniversario(integer)=true"]);
+    await ida();
+    expect(await comentario()).toBe("0098, executavam antes: erp_app,erp_worker");
+    expect((await execucao()).every((x) => x.endsWith("=false"))).toBe(true);
+    expect(await colunaDoTelefone()).toBe(1);
+    await volta();
+    expect(await execucao()).toEqual(outroAntes);
+    expect(await comentario()).toBeNull();
     await ida();
     expect(await tabelas()).toEqual([...TABELAS].sort());
     expect(await aceite()).toBe("2026-12-24");

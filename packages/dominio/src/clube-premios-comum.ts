@@ -97,9 +97,9 @@ export type PremioNoPedido = {
  */
 export type CortesiaDeAniversario = { pontos: number; ate: string };
 export const TEXTO_DA_CORTESIA = (pontos: string, ate: string) =>
-  `Feliz aniversário! Você pode pedir ${pontos} de cortesia até ${ate}, num pedido para retirar na loja.`;
-export const CORTESIA_DADA = (pontos: string, ate: string) => `Pronto: ${pontos} de cortesia de aniversário no seu saldo, até ${ate}. Troque por um prêmio neste pedido.`;
-export const CORTESIA_SO_NA_LOJA = "A cortesia de aniversário é só para consumir ou retirar na loja. Escolha Retirar na loja para pedir.";
+  `Feliz aniversário! Você pode pedir ${pontos} de cortesia até ${ate}, num pedido para retirar na loja. Os pontos valem até o fim de ${ate}, só para consumir ou retirar na loja.`;
+export const CORTESIA_DADA = (pontos: string, ate: string) =>
+  `Pronto: ${pontos} de cortesia de aniversário no seu saldo, válidos até o fim de ${ate}, só para consumir ou retirar na loja. Troque por um prêmio neste pedido.`;
 export const CORTESIA_FORA_DA_SEMANA = "A cortesia de aniversário vale só na semana do seu aniversário (do dia até 6 dias depois).";
 export const CORTESIA_JA_PEDIDA = "Você já pediu a cortesia de aniversário deste ano.";
 export const CORTESIA_INDISPONIVEL = "A cortesia de aniversário não está disponível agora.";

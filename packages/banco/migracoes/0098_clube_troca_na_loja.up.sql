@@ -33,6 +33,11 @@ BEGIN
   RETURN NEW;
 END $$;
 
+-- 1b. A entrada para conferir guarda também o telefone da conta do momento do pedido (normalizado, só para a conferência;
+--     sai com o resto do cadastro guardado, na decisão, no prazo e na exclusão): na liberação, se ele mudou durante a espera,
+--     a comparação é refeita (revisão do PR 398, item 2).
+ALTER TABLE clube_entrada_conferencia_dados ADD COLUMN telefone_para_comparar text CHECK (telefone_para_comparar IS NULL OR telefone_para_comparar ~ '^[0-9]{1,15}$');
+
 -- 2a. A cortesia de aniversário deixa de ser automática: o worker não dá mais (o "sentimos sua falta" continua), e a
 --     entrada e a liberação no Clube não dão mais na hora (H71 passa a ser o direito de pedir naquela semana).
 CREATE OR REPLACE FUNCTION clube_presentes_dar(p_limite integer) RETURNS integer
@@ -156,8 +161,8 @@ BEGIN
   ), f AS (
     INSERT INTO clube_entrada_conferencia_conta (conferencia_id, conta_id, criterios) SELECT e.id, b.conta_id, b.criterios FROM e, batidas b RETURNING 1
   ), g AS (
-    INSERT INTO clube_entrada_conferencia_dados (conferencia_id, cpf_resumo, cpf_cifrado, nascimento, cep, endereco, ofertas, alergenicos, outra)
-    SELECT e.id, p_cpf_resumo, p_cpf_cifrado, p_nascimento, p_cep, p_endereco, p_ofertas, p_alergenicos, CASE WHEN p_alergenicos IS NULL THEN NULL ELSE coalesce(p_outra, false) END FROM e
+    INSERT INTO clube_entrada_conferencia_dados (conferencia_id, cpf_resumo, cpf_cifrado, nascimento, cep, endereco, ofertas, alergenicos, outra, telefone_para_comparar)
+    SELECT e.id, p_cpf_resumo, p_cpf_cifrado, p_nascimento, p_cep, p_endereco, p_ofertas, p_alergenicos, CASE WHEN p_alergenicos IS NULL THEN NULL ELSE coalesce(p_outra, false) END, v_tel FROM e
     RETURNING 1
   )
   SELECT e.id INTO v_id FROM e WHERE (SELECT count(*) FROM f) > 0 AND (SELECT count(*) FROM g) = 1;
@@ -212,6 +217,14 @@ BEGIN
   DELETE FROM clube_entrada_conferencia_dados WHERE conferencia_id = p_id;
   INSERT INTO clube_entrada_decisao (conferencia_id, decisao, por, motivo) VALUES (p_id, 'liberada', p_por, p_motivo);
   INSERT INTO cliente_evento (conta_id, tipo) VALUES (v_conta, 'clube_liberado'), (v_conta, 'clube_entrou');
+  -- Revisão do PR 398, item 2: o telefone da conta mudou enquanto a entrada esperava (o gerente conferiu o de antes). Com a
+  -- pessoa já no Clube, a comparação é refeita como na troca do telefone de um membro (a alteração vai para a lista). O
+  -- endereço do Clube não muda durante a espera (a pessoa ainda não é membro). Entrada sem o telefone guardado (de antes da
+  -- 0098): nada a comparar.
+  IF d.telefone_para_comparar IS NOT NULL
+     AND d.telefone_para_comparar IS DISTINCT FROM (SELECT clube_telefone_para_comparar(c.telefone) FROM cliente_dados c WHERE c.conta_id = v_conta) THEN
+    PERFORM clube_alteracao_reconferir(v_conta, 'telefone');
+  END IF;
   RETURN v_conta;
 END $$;
 
@@ -380,19 +393,19 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION clube_cortesia_disponivel(integer) FROM PUBLIC;
 
--- 2d. Pedir a cortesia (H73 da 0072): a pessoa pede, na semana dela, num pedido para retirar na loja (na parte 5, o
---     atendente lança na mesa ou no balcão). Devolve 'dada', ou por que não: 'so_na_loja' (pedido de entrega), 'fora_da_semana',
---     'ja_pediu' (uma vez por ano) ou 'indisponivel' (não é membro, Clube ou presente desligado). Trava a conta. Só por aqui o
---     presente de aniversário entra: a conferência do extrato exige a marca desta transação (abaixo).
-CREATE FUNCTION clube_cortesia_pedir(p_conta integer, p_receber text) RETURNS text
+-- 2d. Pedir a cortesia (H73 da 0072): a pessoa pede, na semana dela (pelo app, o botão fica só no carrinho de retirada; na
+--     parte 5, o atendente lança na mesa ou no balcão). A cortesia não fica ligada a um pedido: ela vira pontos da conta, e a
+--     garantia "nunca na entrega" é a da troca (os pontos só se trocam em pedido de retirada, loja_pedido_confere_resgate;
+--     revisão do PR 398, item 1: a forma de receber vinha do navegador e o banco não tinha como conferir). Devolve 'dada', ou
+--     por que não: 'fora_da_semana', 'ja_pediu' (uma vez por ano) ou 'indisponivel' (não é membro, Clube ou presente
+--     desligado). Trava a conta. Só por aqui o presente de aniversário entra: a conferência do extrato exige a marca desta
+--     transação (abaixo). Os pontos vencem no fim do 6º dia depois do aniversário.
+CREATE FUNCTION clube_cortesia_pedir(p_conta integer) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   ini date;
   dada boolean;
 BEGIN
-  IF p_receber IS DISTINCT FROM 'retirada' THEN
-    RETURN 'so_na_loja';
-  END IF;
   PERFORM pg_advisory_xact_lock(hashtext('clube_pontos:' || p_conta));
   IF clube_cortesia_disponivel(p_conta) IS NULL THEN
     SELECT clube_aniversario_inicio(d.nascimento, hoje_na_loja()) INTO ini FROM clube_membro_dados d WHERE d.conta_id = p_conta;
@@ -407,7 +420,7 @@ BEGIN
   PERFORM set_config('erp.clube_cortesia_pedida', '', true);
   RETURN CASE WHEN dada THEN 'dada' ELSE 'indisponivel' END;
 END $$;
-REVOKE ALL ON FUNCTION clube_cortesia_pedir(integer, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION clube_cortesia_pedir(integer) FROM PUBLIC;
 
 -- 3. A reconferência (decisão sobre o item 3 da revisão do PR 396, responsável, 24/12/2026): quando um membro troca o
 --    endereço do Clube ou o telefone da conta, o banco refaz a comparação de 2 entre 3 (nascimento, endereço e telefone)
@@ -588,6 +601,14 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION clube_alteracao_tirar(bigint, integer, text) FROM PUBLIC;
 
+-- 4a. Quem executava o presente de aniversário de uma conta antes desta migração, anotado no comentário da função (que não
+--     tinha comentário): a volta devolve o EXECUTE exatamente a esses papéis (revisão do PR 398, item 3).
+DO $$ BEGIN
+  EXECUTE format('COMMENT ON FUNCTION clube_presente_aniversario(integer) IS %L', '0098, executavam antes: ' || coalesce((
+    SELECT string_agg(r.rolname, ',' ORDER BY r.rolname) FROM pg_roles r
+    WHERE r.rolname IN ('erp_app', 'erp_worker', 'erp_loja') AND has_function_privilege(r.rolname, 'clube_presente_aniversario(integer)', 'EXECUTE')), ''));
+END $$;
+
 -- 4. Permissões (o papeis.ts reaplica a cada implantação a partir de papeis-regras.ts; aqui, para quem migra sem ele).
 --    A gestão lê as alterações para conferir (sem dado pessoal) e só decide pelas funções; o worker e a loja não leem nada
 --    delas (os gatilhos gravam). A loja pede a cortesia e lê se ela está à disposição; o presente de aniversário de uma
@@ -597,15 +618,15 @@ DO $$ BEGIN
     GRANT SELECT ON clube_alteracao_conferencia, clube_alteracao_conferencia_conta, clube_alteracao_decisao TO erp_app;
     REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON clube_alteracao_conferencia, clube_alteracao_conferencia_conta, clube_alteracao_decisao FROM erp_app;
     GRANT EXECUTE ON FUNCTION clube_alteracao_certo(bigint, integer, text), clube_alteracao_tirar(bigint, integer, text) TO erp_app;
-    REVOKE EXECUTE ON FUNCTION clube_alteracao_reconferir(integer, text), clube_cortesia_pedir(integer, text), clube_cortesia_disponivel(integer) FROM erp_app;
+    REVOKE EXECUTE ON FUNCTION clube_alteracao_reconferir(integer, text), clube_cortesia_pedir(integer), clube_cortesia_disponivel(integer) FROM erp_app;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN
     REVOKE ALL ON clube_alteracao_conferencia, clube_alteracao_conferencia_conta, clube_alteracao_decisao FROM erp_worker;
     REVOKE EXECUTE ON FUNCTION clube_alteracao_reconferir(integer, text), clube_alteracao_certo(bigint, integer, text), clube_alteracao_tirar(bigint, integer, text),
-      clube_cortesia_pedir(integer, text), clube_cortesia_disponivel(integer) FROM erp_worker;
+      clube_cortesia_pedir(integer), clube_cortesia_disponivel(integer) FROM erp_worker;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN
-    GRANT EXECUTE ON FUNCTION clube_cortesia_pedir(integer, text), clube_cortesia_disponivel(integer) TO erp_loja;
+    GRANT EXECUTE ON FUNCTION clube_cortesia_pedir(integer), clube_cortesia_disponivel(integer) TO erp_loja;
     REVOKE EXECUTE ON FUNCTION clube_presente_aniversario(integer) FROM erp_loja;
   END IF;
   -- Ninguém chama o presente de aniversário de uma conta direto (só a cortesia pedida, por dentro).

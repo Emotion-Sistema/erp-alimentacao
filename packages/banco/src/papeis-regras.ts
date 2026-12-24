@@ -78,7 +78,7 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE EXECUTE ON FUNCTION clube_entradas_vencer(integer) FROM erp_app;
     -- Migração 0098: pedir a cortesia de aniversário é da loja (o worker não dá mais o presente de aniversário); refazer a
     -- comparação é só dos gatilhos; "Está certo" e "Tirar do Clube", só da gestão.
-    REVOKE EXECUTE ON FUNCTION clube_cortesia_pedir(integer, text), clube_cortesia_disponivel(integer), clube_alteracao_reconferir(integer, text) FROM erp_app, erp_worker;
+    REVOKE EXECUTE ON FUNCTION clube_cortesia_pedir(integer), clube_cortesia_disponivel(integer), clube_alteracao_reconferir(integer, text) FROM erp_app, erp_worker;
     REVOKE EXECUTE ON FUNCTION clube_alteracao_certo(bigint, integer, text), clube_alteracao_tirar(bigint, integer, text) FROM erp_worker;
 `;
 
@@ -239,11 +239,11 @@ export const FUNCOES_DA_LOJA: string[] = [
   "clube_pontos_lotes(integer)",
   "clube_pontos_vencer(integer)",
   // A cortesia de aniversário (migração 0098, H73): se ela está à disposição da própria conta agora (só a data) e pedir
-  // (SECURITY DEFINER, estreitas: só o presente desta conta, na semana, uma vez por ano, num pedido de retirada, conferido
-  // pelo banco). O presente de aniversário de uma conta (clube_presente_aniversario) deixou de ser da loja: só a cortesia
+  // (SECURITY DEFINER, estreitas: só o presente desta conta, na semana, uma vez por ano, conferido pelo banco; os pontos só se
+  // trocam na retirada). O presente de aniversário de uma conta (clube_presente_aniversario) deixou de ser da loja: só a cortesia
   // pedida o chama.
   "clube_cortesia_disponivel(integer)",
-  "clube_cortesia_pedir(integer, text)",
+  "clube_cortesia_pedir(integer)",
   "clube_versao_vigente()",
   "fim_do_aviso(integer, timestamp with time zone)",
   "hoje_na_loja()",

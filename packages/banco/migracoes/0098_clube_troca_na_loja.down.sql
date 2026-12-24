@@ -24,8 +24,9 @@ DROP TABLE clube_alteracao_conferencia_conta;
 DROP TABLE clube_alteracao_conferencia;
 ALTER TABLE clube_membro_fim DROP CONSTRAINT clube_membro_fim_motivo_check;
 ALTER TABLE clube_membro_fim ADD CONSTRAINT clube_membro_fim_motivo_check CHECK (motivo IN ('cliente', 'conta_apagada'));
-DROP FUNCTION clube_cortesia_pedir(integer, text);
+DROP FUNCTION clube_cortesia_pedir(integer);
 DROP FUNCTION clube_cortesia_disponivel(integer);
+ALTER TABLE clube_entrada_conferencia_dados DROP COLUMN telefone_para_comparar;
 
 CREATE OR REPLACE FUNCTION clube_versao_do_aceite(p_tipo text) RETURNS text LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT CASE p_tipo WHEN 'clube' THEN '2026-12-23' WHEN 'alergias' THEN '2026-12-19' WHEN 'ofertas' THEN '2026-12-19' END
@@ -373,8 +374,20 @@ BEGIN
   RETURN NEW;
 END $$;
 
-DO $$ BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN
-    GRANT EXECUTE ON FUNCTION clube_presente_aniversario(integer) TO erp_loja;
+-- O EXECUTE do presente de aniversário de uma conta volta exatamente a quem tinha antes da 0098 (anotado na ida, no comentário
+-- da função), e o comentário sai (a função não tinha).
+DO $$
+DECLARE
+  c text := obj_description('clube_presente_aniversario(integer)'::regprocedure, 'pg_proc');
+  r text;
+BEGIN
+  IF c IS NULL OR c NOT LIKE '0098, executavam antes: %' THEN
+    RAISE EXCEPTION 'A 0098 não volta: falta a anotação de quem executava clube_presente_aniversario antes.';
   END IF;
+  FOREACH r IN ARRAY string_to_array(substr(c, length('0098, executavam antes: ') + 1), ',') LOOP
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+      EXECUTE format('GRANT EXECUTE ON FUNCTION clube_presente_aniversario(integer) TO %I', r);
+    END IF;
+  END LOOP;
+  COMMENT ON FUNCTION clube_presente_aniversario(integer) IS NULL;
 END $$;

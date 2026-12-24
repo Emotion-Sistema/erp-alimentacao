@@ -90,7 +90,6 @@ import {
   CORTESIA_FORA_DA_SEMANA,
   CORTESIA_INDISPONIVEL,
   CORTESIA_JA_PEDIDA,
-  CORTESIA_SO_NA_LOJA,
   pedirCortesiaDeAniversario,
   PREMIOS_SO_NA_LOJA,
   TEXTO_DOS_PREMIOS_SO_NA_LOJA,
@@ -926,16 +925,16 @@ describe("presentes automáticos (desligados até um sócio ligar; só em pontos
   }
 
   /** Pede a cortesia pela loja e devolve a mensagem da recusa (ou null, se entrou). */
-  const pedir = async (c: { segredo: string }, receber: "entrega" | "retirada" = "retirada") => {
+  const pedir = async (c: { segredo: string }) => {
     try {
-      await pedirCortesiaDeAniversario(loja, c.segredo, { receber });
+      await pedirCortesiaDeAniversario(loja, c.segredo, {});
       return null;
     } catch (e) {
       return (e as Error).message;
     }
   };
 
-  it("aniversário (24/12/2026): o worker não dá mais; a cortesia só quando pedida, na semana, uma vez por ano, só na retirada; troca por prêmio", async () => {
+  it("aniversário (24/12/2026): o worker não dá mais; a cortesia só quando pedida, na semana, uma vez por ano; os pontos só trocam na retirada", async () => {
     const fora = await membro(await nascidoEm(40));
     const hojeNo = await membro(await nascidoEm(40));
     const seisAtras = await membro(await nascidoEm(40));
@@ -959,9 +958,9 @@ describe("presentes automáticos (desligados até um sócio ligar; só em pontos
       expect((await clubeDaConta(loja, hojeNo.contaId)).cortesia).toEqual({ pontos: 120, ate: await diaDaLoja(6) });
       expect((await clubeDaConta(loja, seisAtras.contaId)).cortesia).toEqual({ pontos: 120, ate: await diaDaLoja(0) });
       for (const c of [seteAtras, amanha, fora, saiu]) expect((await clubeDaConta(loja, c.contaId)).cortesia).toBeNull();
-      // Com entrega: recusada (nada entra), também chamando o banco direto.
-      expect(await pedir(hojeNo, "entrega")).toBe(CORTESIA_SO_NA_LOJA);
-      expect((await sql<{ r: string }>`SELECT clube_cortesia_pedir(${hojeNo.contaId}, 'entrega') AS r`.execute(loja)).rows[0]!.r).toBe("so_na_loja");
+      // Corpo a mais (a forma de receber que o navegador mandava antes): recusado, nada entra. A cortesia não fica ligada a um
+      // pedido; "nunca na entrega" é a garantia da troca, abaixo (revisão do PR 398, item 1).
+      expect((await erroDe(pedirCortesiaDeAniversario(loja, hojeNo.segredo, { receber: "retirada" }))).codigo).toBe("dados_invalidos");
       expect(await aniversarioDe(hojeNo.contaId)).toEqual([]);
       // Pedida na retirada: entra; vence no fim do 6º dia depois (hoje + 6), no relógio da loja; a referência é o ano do dia.
       expect(await pedir(hojeNo)).toBeNull();
@@ -990,6 +989,12 @@ describe("presentes automáticos (desligados até um sócio ligar; só em pontos
       // O presente de aniversário de uma conta, chamado direto (sem a cortesia pedida), não entra.
       expect((await sql<{ r: boolean }>`SELECT clube_presente_aniversario(${semPedir.contaId}) AS r`.execute(db)).rows[0]!.r).toBe(false);
       expect(await aniversarioDe(semPedir.contaId)).toEqual([]);
+      // Os pontos da cortesia NÃO trocam num pedido de entrega (a revisão e o "Pagar" recusam, nada sai do saldo).
+      const entrega = await entregaDeTeste();
+      expect((await revisar(hojeNo, UM_SUCO(), { ...entrega, premios: [{ premioId: premioCafe }] })).impedimentos).toEqual([PREMIOS_SO_NA_LOJA]);
+      const r1 = await revisar(hojeNo, UM_SUCO(), { premios: [{ premioId: premioCafe }] });
+      expect((await erroDe(pagarPedidoOnline(loja, { chave: chaveNova(), ...entrega, itens: UM_SUCO(), forma: "pix", totalVistoCentavos: r1.totalCentavos + 500, premios: [{ premioId: premioCafe }], pontosVistos: 100 }, { contaId: hojeNo.contaId }, pix, null))).message).toBe(PREMIOS_SO_NA_LOJA);
+      expect(await saldo(hojeNo.contaId)).toBe(120);
       // Os 120 pontos da cortesia pagam o café de 100 (num pedido de retirada).
       await pagarEConfirmar(hojeNo, UM_SUCO(), [premioCafe]);
       expect(await saldo(hojeNo.contaId)).toBe(20 + 18);
@@ -1538,7 +1543,7 @@ describe("entrada liberada na conferência (H44)", () => {
       // Liberada na semana do aniversário: a cortesia NÃO entra sozinha (24/12/2026); ela fica à disposição para pedir.
       expect(await presentes(b.contaId)).toEqual([]);
       expect((await clubeDaConta(loja, b.contaId)).cortesia).toMatchObject({ pontos: 30 });
-      await pedirCortesiaDeAniversario(loja, b.segredo, { receber: "retirada" });
+      await pedirCortesiaDeAniversario(loja, b.segredo, {});
       expect((await presentes(b.contaId)).map((x) => [x[0], x[1]])).toEqual([["aniversario", 30]]);
       // As boas-vindas no primeiro pedido pago depois da liberação.
       const p = await pagarEConfirmar(b);

@@ -16,7 +16,7 @@ const RAIZ = process.env.ERP_FONTE_DOMINIO
   ? path.resolve(process.env.ERP_FONTE_DOMINIO)
   : path.resolve(AQUI, "../../../packages/dominio/src");
 const SAIDA = path.resolve(process.argv[2] || path.join(AQUI, "clube-premios-juridico.pdf"));
-const N_PERGUNTAS = 11;
+const N_PERGUNTAS = 10;
 
 function carregarPlaywright() {
   for (const nome of ["playwright", "@playwright/test", "/opt/node-tools/node_modules/playwright"]) {

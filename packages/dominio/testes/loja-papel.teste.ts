@@ -181,9 +181,9 @@ describe("o papel da loja pública (erp_loja)", () => {
       // porta (compara sem devolver nada das outras contas; grava a entrada para conferir ou o membro desta conta).
       "clube_conta_em_conferencia(integer)",
       // Migração 0098 (H73): a cortesia de aniversário da própria conta: se está à disposição (só a data) e pedir (só na
-      // retirada, na semana, uma vez por ano, conferida pelo banco). O presente de aniversário de uma conta saiu da loja.
+      // semana, uma vez por ano, conferida pelo banco). O presente de aniversário de uma conta saiu da loja.
       "clube_cortesia_disponivel(integer)",
-      "clube_cortesia_pedir(integer,text)",
+      "clube_cortesia_pedir(integer)",
       "clube_entrada_conferir(integer,text,text,date,text,jsonb,boolean,text[],boolean,text,text,text)",
       // Decisão 0072, parte 3 (migração 0094): o vencimento dos pontos da conta, estreito (só o devido, conferido pelo banco).
       "clube_pontos_vencer(integer)",
@@ -204,7 +204,7 @@ describe("o papel da loja pública (erp_loja)", () => {
       "clube_conta_em_conferencia(integer)",
       // Migração 0098: a cortesia de aniversário (acima).
       "clube_cortesia_disponivel(integer)",
-      "clube_cortesia_pedir(integer,text)",
+      "clube_cortesia_pedir(integer)",
       "clube_entrada_conferir(integer,text,text,date,text,jsonb,boolean,text[],boolean,text,text,text)",
       // Clube E-MOTION (decisão 0072): a versão que vale agora e o membro ativo da conta (não são SECURITY DEFINER).
       "clube_membro_ativo(integer)",

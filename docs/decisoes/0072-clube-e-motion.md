@@ -6,7 +6,8 @@
   H43 "todas OK") e em 23/12/2026 (H44 a H59 DECIDIDAS; seção "Respostas do responsável à parte 4"); os ajustes delas na
   `main` (migração 0097, PR 396). Decisões finais de 24/12/2026 (troca só na loja, cortesia pedida, reconferência; H60 a
   H70 e H72 aprovadas, H71 mudada): seção "Decisões finais do responsável (24/12/2026)", branch
-  `feat/s12-clube-troca-na-loja`, migração 0098. H28 a H34 e H73 a H78 aguardam o "ok".** Nada no ar.
+  `feat/s12-clube-troca-na-loja`, migração 0098, PR 398; H73 a H78 respondidas em 24/12/2026. H28 a H34 e H79 aguardam o
+  "ok".** Nada no ar.
 - Assunto da sessão: S12 Clube E-MOTION (RC-21; RC-07 S12; RC-13 §3a; RC-17; RC-06; ideias 12 e 21)
 - Continua: 0024 (base do Clube e o adendo de 17/12: só os sócios mudam, cada troca vale daqui para frente), 0053 (conta
   do cliente), 0057 a 0060 (pagamento online, convênio e papel da loja), 0061 e 0062 (desconto de funcionário), 0066
@@ -660,10 +661,14 @@ O que mudou no sistema (migração **0098**, branch `feat/s12-clube-troca-na-loj
 2. **A cortesia de aniversário deixa de ser automática.** O worker não dá mais o presente de aniversário
    (`clube_presentes_dar` sem o aniversário; o "sentimos sua falta" continua), a entrada e a liberação no Clube também não
    (`clube_entrada_conferir` e `clube_entrada_liberar` sem a chamada). O que já foi dado fica (RC-17). Ela só entra quando
-   **pedida**, na semana do aniversário (do dia até 6 dias depois, uma vez por ano), por `clube_cortesia_pedir(conta,
-   receber)`, que recusa a entrega (`so_na_loja`), fora da semana, a segunda vez no ano e o presente desligado; a conferência
-   do extrato (`clube_ponto_movimento_confere`, trocada) só aceita o presente de aniversário com a marca da cortesia pedida
-   nesta transação. Os pontos da cortesia vencem no fim do 6º dia, como antes (H55), e só se trocam na retirada (item 1).
+   **pedida**, na semana do aniversário (do dia até 6 dias depois, uma vez por ano), por `clube_cortesia_pedir(conta)`, que
+   recusa fora da semana, a segunda vez no ano e o presente desligado; a conferência do extrato
+   (`clube_ponto_movimento_confere`, trocada) só aceita o presente de aniversário com a marca da cortesia pedida nesta
+   transação. Os pontos da cortesia vencem no fim do 6º dia depois do aniversário, como antes (H55), e a tela diz até quando
+   ("válidos até o fim de DD/MM, só para consumir ou retirar na loja"). **"Nunca na entrega" vem da troca** (item 1): a
+   cortesia vira pontos da conta, não fica ligada a um pedido, e esses pontos, como todos, só se trocam em pedido de
+   retirada (o banco recusa a entrega). Pelo app, o botão fica só no carrinho de retirada (revisão do PR 398, item 1: a
+   função recebia a forma de receber do navegador, que o banco não tinha como conferir; o parâmetro saiu).
 3. **H71 passa a ser:** entrar no Clube, ou ser liberado pelo gerente, dentro da semana do aniversário dá o **direito de
    pedir** a cortesia naquela semana (a conta mostra "Feliz aniversário! Você pode pedir N pontos de cortesia até DD/MM, num
    pedido para retirar na loja."), não o presente automático.
@@ -688,7 +693,8 @@ O que mudou no sistema (migração **0098**, branch `feat/s12-clube-troca-na-loj
    retirar na loja: nunca na entrega."); **aceite do Clube 2026-12-24** (a comparação também ao mudar o endereço ou o
    telefone, o gerente pode tirar do Clube, "a cortesia de aniversário"), também no banco (`clube_versao_do_aceite`). No
    extrato, "Presente de aniversário" passou a "Cortesia de aniversário". Gestão (aba Presentes): a cortesia é pedida.
-   Jurídico: `docs/juridico/clube-premios/` (troca só na loja, cortesia pedida, a reconferência, P10 e P11).
+   Jurídico: `docs/juridico/clube-premios/` (troca só na loja, cortesia pedida, a reconferência, P10: tirar do Clube sem
+   avisar).
 
 ### Hipóteses novas (para o "ok" do responsável; todas reversíveis)
 - **H73 (do coordenador, aplicada). Como se pede a cortesia agora:** na parte 5, o atendente lança na mesa ou no balcão. Até
@@ -702,7 +708,8 @@ O que mudou no sistema (migração **0098**, branch `feat/s12-clube-troca-na-loj
   não confere de novo. Compara só com quem está no Clube agora (como a H63); até 20 contas por alteração. **Recomendação:**
   sim.
 - **H75. Aceite 2026-12-24 e os membros atuais:** quem já é membro não precisa aceitar de novo (como a H70); a pergunta P10
-  vai ao jurídico. **Recomendação:** sim, até a resposta.
+  vai ao jurídico. **Recomendação:** sim, até a resposta. **Respondida em 24/12/2026: "Ainda é teste. Não precisa preocupar
+  com isso."** Não há membros reais (nada no ar), então ninguém aceita de novo; a pergunta saiu do jurídico.
 - **H76. O que fecha uma alteração esperando:** a própria pessoa sair do Clube ("Saiu do Clube antes") ou apagar a conta
   ("Conta apagada"), sem autor; "Tirar do Clube" fecha também as outras alterações esperando da mesma conta, com o mesmo
   autor. Tirar de quem já saiu é recusado ("Marque Está certo para fechar"). Sem prazo de vencimento (não há dado guardado à
@@ -711,22 +718,47 @@ O que mudou no sistema (migração **0098**, branch `feat/s12-clube-troca-na-loj
   foi criada permissão nova. **Recomendação:** sim.
 - **H78. Pedido de "levar":** a loja online não tem um modo "para levar" separado; "levar ela mesma" é a retirada. A mesa e o
   balcão (parte 5) terão o consumo na loja. **Recomendação:** sim.
+- **Respostas do responsável (24/12/2026): H73, H74, H76, H77 e H78 APROVADAS; H75 respondida acima ("ainda é teste").** O
+  responsável autorizou seguir as recomendações nesta noite.
+- **H79 (nova, da revisão do PR 398). Apagar a conta e criar outra com o mesmo CPF** dá de novo a cortesia de aniversário e
+  as boas-vindas no mesmo ano: é efeito da exclusão a pedido (LGPD), que apaga o CPF; nada da conta antiga sobra para
+  comparar (a mesma brecha da H44, que fica com o jurídico na P1). **Alternativa:** guardar, depois da exclusão, só um
+  resumo (hash) do CPF com o ano da última cortesia e se já ganhou as boas-vindas, sem conta nem nome (pede texto novo no
+  aceite e o ok do jurídico). **Recomendação:** aceitar assim agora e revisar antes de ir ao ar.
+
+### Revisão do PR 398 (APROVADO COM RESSALVAS, só BAIXO, 24/12/2026), corrigida na mesma branch
+1. **A cortesia e a entrega:** a função recebia a forma de receber vinda do navegador e a cortesia não fica ligada a pedido,
+   então "o banco recusa a entrega" era só nominal. O parâmetro saiu (`clube_cortesia_pedir(conta)`, ação `clube-cortesia`
+   com corpo vazio); a garantia "nunca na entrega" é a da troca (item 1 acima), e o teste prova que os pontos da cortesia não
+   trocam num pedido de entrega (revisão e "Pagar"). O botão continua só no carrinho de retirada. Os pontos vencem no fim do
+   6º dia depois do aniversário: a tela diz "válidos até o fim de DD/MM".
+2. **O telefone trocado enquanto a entrada esperava:** a entrada para conferir guarda o telefone da conta do momento do
+   pedido (normalizado, junto do cadastro guardado, que sai na decisão); na liberação, se ele mudou, a comparação é refeita
+   (`clube_alteracao_reconferir(conta, 'telefone')`) e a alteração vai para "Clube: para conferir". Sem troca de telefone,
+   nada (o gerente já conferiu aquela coincidência). O endereço do Clube não muda durante a espera (a pessoa não é membro).
+   Entradas de antes da 0098 não têm o telefone guardado: nada a comparar.
+3. **A volta da 0098 e o EXECUTE do presente de aniversário:** a ida anota no comentário da função quem executava antes; a
+   volta devolve exatamente a esses papéis (e recusa se a anotação faltar). O teste da migração cobre dois estados de antes.
+4. Respostas do responsável e a H79 (acima); a P10 antiga (o aceite e os membros atuais) saiu do jurídico.
 
 ### Evidência das decisões finais (24/12/2026, migração 0098)
 - `packages/dominio/testes/clube-premios.teste.ts`: troca na entrega recusada na revisão e no "Pagar" (nada gravado nem
   tirado), aceita na retirada, a entrega dando pontos; o banco recusando o pedido de entrega com a troca certa; o worker não
   dá mais o aniversário; a cortesia: fora da semana, recusada; dentro, aceita (vence no fim do 6º dia); segunda vez no ano,
-  recusada; com entrega, recusada (servidor e banco); três pedidos ao mesmo tempo, uma entra; desligada, indisponível; o
+  recusada; corpo com a forma de receber, recusado; os pontos da cortesia não trocam na entrega (revisão e "Pagar"); três
+  pedidos ao mesmo tempo, uma entra; desligada, indisponível; o
   forjado sem a marca da cortesia pedida e a função do presente chamada direto, recusados; a entrada e a liberação dentro da
   semana dão o direito, não o presente; o fuso da loja; os textos presos às versões novas.
-- `packages/dominio/testes/clube-alteracoes.teste.ts` (12 testes): endereço e telefone (com e sem o 9) que colidem entram
+- `packages/dominio/testes/clube-alteracoes.teste.ts` (14 testes; com o telefone trocado durante a espera da entrada, liberada
+  depois, e o caso sem troca): endereço e telefone (com e sem o 9) que colidem entram
   na lista, a troca vale e os pontos não mudam; um critério só não entra; grafia e rua não reconferem; quem não é membro
   não entra; H74; a lista sem dado pessoal; "Está certo" e "Tirar do Clube" com autor, motivo, auditoria, uma vez, só
   inserção; tirar = sair (fim "gerente", evento, conta e pontos ficam); sair sozinho e apagar a conta fecham; cada cargo;
   duas trocas ao mesmo tempo (a segunda vê a primeira); dois gerentes ao mesmo tempo; os papéis.
 - `packages/banco/testes/migracao-0098.teste.ts`: ida, volta letra por letra das 6 funções trocadas, recusa da volta com
-  alteração, membro tirado ou cortesia pedida, e ida de novo.
-- `apps/loja/testes/clube-api.teste.ts` (a ação `clube-cortesia`: Origin, 409 na entrega e na segunda vez, corpo estrito,
+  alteração, membro tirado ou cortesia pedida, a coluna nova do telefone, o EXECUTE do presente de aniversário devolvido
+  exatamente (dois estados de antes), e ida de novo.
+- `apps/loja/testes/clube-api.teste.ts` (a ação `clube-cortesia`: Origin, corpo vazio e estrito, 409 fora da semana e na segunda vez,
   401 sem conta), `apps/gestao/testes/matriz-api.teste.ts` (as 3 rotas novas, cargo por cargo), `loja-papel.teste.ts` (as
   funções da loja), ensaio da homologação (as listas de funções dos papéis e as recusas novas).
 - Telas (`channel: "chromium"`): `loja-clube.spec.ts` (entrega sem a troca e com o aviso, retirada com a troca, voltar para
