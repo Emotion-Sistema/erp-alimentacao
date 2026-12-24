@@ -20,10 +20,6 @@ const depois: string[] = [];
 
 const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
 const ida = async () => expect(await migrar(URL, calado)).toEqual(["0102", ...[...depois].reverse()]);
-const volta = async () => {
-  for (const v of depois) expect(await reverterUltima(URL, calado)).toBe(v);
-  expect(await reverterUltima(URL, calado)).toBe("0102");
-};
 
 beforeAll(async () => {
   const base = new pg.Client({ connectionString: URL_TESTE });
@@ -114,6 +110,8 @@ describe("migração 0102: o 'para quem', o alerta e a cópia; ida, volta recusa
       c: ["search_path=pg_catalog, public, pg_temp"],
     });
 
+    // As migrações de depois desta voltam primeiro (a volta desta é a próxima).
+    for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
     // A volta é recusada com uma escolha gravada...
     await semGatilhos("INSERT INTO pedido_item_para_quem (pedido_item_id, para) VALUES (999999, 'outra')");
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/escolha "para quem"/);
@@ -124,7 +122,7 @@ describe("migração 0102: o 'para quem', o alerta e a cópia; ida, volta recusa
     await semGatilhos("DELETE FROM cliente_evento WHERE tipo = 'copia_baixada'");
     expect(await existe()).toEqual({ t: true, f: true, g: true });
 
-    await volta();
+    expect(await reverterUltima(URL, calado)).toBe("0102");
     expect(await existe()).toEqual({ t: false, f: false, g: false });
     expect(await tipoDoEvento()).toBe(antes);
     expect(await lojaLeAceites()).toBe(false);

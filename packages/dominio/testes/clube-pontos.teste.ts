@@ -234,8 +234,8 @@ describe("as regras dos pontos para o cliente", () => {
       TEXTO_DA_MUDANCA_DOS_PONTOS,
       TEXTOS_DOS_PONTOS_PROVISORIOS,
     ].join("\n");
-    expect({ v: VERSAO_DAS_REGRAS_DOS_PONTOS, r: resumo(todos) }).toEqual({ v: "2026-12-24", r: resumo(todos) });
-    expect(resumo(todos)).toBe("77f22510ac739082");
+    expect({ v: VERSAO_DAS_REGRAS_DOS_PONTOS, r: resumo(todos) }).toEqual({ v: "2026-12-24b", r: resumo(todos) });
+    expect(resumo(todos)).toBe("c39b4e80680e35ba");
     // Responsável, 24/12/2026: "ganha pontos no delivery, troca só na loja".
     expect(TEXTO_DOS_PONTOS_ONDE_TROCA).toMatch(/pedidos de entrega e nos de retirada.*só para consumir ou retirar na loja: nunca na entrega/);
     // H40 (aprovada em 22/12/2026): no cancelamento saem só os pontos que ainda não venceram (versão 2026-12-22b; a P2 do

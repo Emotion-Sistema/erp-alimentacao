@@ -342,7 +342,7 @@ describe("as regras dos prêmios para o cliente", () => {
       TEXTO_DO_PRESENTE_SENTIMOS_FALTA,
       TEXTOS_DOS_PREMIOS_PROVISORIOS,
     ].join("\n");
-    expect({ v: VERSAO_DAS_REGRAS_DOS_PREMIOS, r: resumo(todos) }).toEqual({ v: "2026-12-24", r: resumo(todos) });
+    expect({ v: VERSAO_DAS_REGRAS_DOS_PREMIOS, r: resumo(todos) }).toEqual({ v: "2026-12-24b", r: resumo(todos) });
     expect(resumo(todos)).toBe(RESUMO_DOS_TEXTOS_DOS_PREMIOS);
     const sem = regrasDosPremios([]);
     expect(sem).toContain(TEXTO_DOS_PONTOS_USADOS_NAO_VOLTAM);
@@ -363,7 +363,7 @@ describe("as regras dos prêmios para o cliente", () => {
     // H55 e H73: a cortesia de aniversário vale na semana dele e só quando a pessoa pede (a validade em dias não entra).
     const aniversario = regrasDosPremios([{ tipo: "aniversario", pontos: 120, validadeDias: 10, diasSemPedir: null }]);
     expect(aniversario.at(-1)).toBe(
-      "Cortesia de aniversário: 120 pontos na semana do seu aniversário (do dia do aniversário até o sexto dia depois), uma vez por ano, só quando você pedir. Pelo app, peça no carrinho de um pedido para retirar na loja, no botão “Quero minha cortesia de aniversário”, que aparece só na sua semana. Os pontos valem até o fim do sexto dia depois do aniversário (quem nasceu em 29 de fevereiro: nos anos sem esse dia, a semana começa em 28 de fevereiro).",
+      "Cortesia de aniversário: 120 pontos na semana do seu aniversário (do dia do aniversário até o sexto dia depois), uma vez por ano, só quando você pedir. Pelo app, peça no carrinho de um pedido para retirar na loja, no botão “Quero minha cortesia de aniversário”, que aparece só na sua semana; na loja (mesa ou balcão), peça ao atendente com o seu código do Clube. Os pontos valem até o fim do sexto dia depois do aniversário (quem nasceu em 29 de fevereiro: nos anos sem esse dia, a semana começa em 28 de fevereiro).",
     );
     // H45 e H57 (responsável, 23/12/2026): "não existe prêmio em dinheiro". Nenhuma regra dos prêmios e presentes fala em
     // reais ou em valor do ponto (o valor de referência é só da gestão).
@@ -374,7 +374,7 @@ describe("as regras dos prêmios para o cliente", () => {
     ]).join(" ");
     expect(todasAsRegras).not.toMatch(/R\$|reais|real\b|centavo|valor de referência|vale R/i);
     // A ordem dos lotes mudou na parte 4 (os que vencem primeiro): o texto da validade e a versão das regras dos pontos.
-    expect(VERSAO_DAS_REGRAS_DOS_PONTOS).toBe("2026-12-24");
+    expect(VERSAO_DAS_REGRAS_DOS_PONTOS).toBe("2026-12-24b");
     expect(TEXTO_DOS_PONTOS_VALIDADE).toContain("os que vencem primeiro vão primeiro");
   });
 });
@@ -1594,4 +1594,4 @@ describe("apagar a conta com troca em andamento", () => {
 });
 
 /** O resumo dos textos dos prêmios na versão 2026-12-23b (mudou o texto, mude a versão e este resumo). */
-const RESUMO_DOS_TEXTOS_DOS_PREMIOS = "7ba380f388631357";
+const RESUMO_DOS_TEXTOS_DOS_PREMIOS = "76d5fb79571571ed";

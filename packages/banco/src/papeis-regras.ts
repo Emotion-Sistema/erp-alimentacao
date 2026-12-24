@@ -65,6 +65,10 @@ export const PERMISSOES_DAS_TABELAS = `
     -- a gestão e o worker não leem (a existência da escolha diria quem tem alergia). O alerta na cozinha vem só pela função
     -- estreita producao_alertas_de_alergia (tickets em andamento, só os nomes das alergias), que o worker não executa.
     REVOKE ALL ON pedido_item_para_quem FROM erp_app, erp_worker;
+    -- O Clube na comanda (migração 0103, decisão 0072, parte 5b): o código do app (só o resumo), a comanda identificada, o
+    -- fim e a cortesia lançada. A gestão lê (sem dado pessoal) e grava só pelas funções; o worker não lê nada.
+    REVOKE INSERT, UPDATE ON clube_codigo_comanda, pedido_clube, pedido_clube_fim, pedido_clube_cortesia FROM erp_app;
+    REVOKE ALL ON clube_codigo_comanda, pedido_clube, pedido_clube_fim, pedido_clube_cortesia FROM erp_worker;
     -- Avisos no celular da loja online (migração 0087, decisão 0071): o endereço e as chaves do aparelho do cliente. A gestão
     -- nunca lê o endereço, as chaves nem os avisos enviados; só pode ENCERRAR a inscrição (como a loja), para a exclusão a
     -- pedido da conta (LGPD) rodar com o papel do aplicativo também. O worker lê, cria os avisos e apaga os dados do aparelho.
@@ -85,6 +89,10 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE EXECUTE ON FUNCTION clube_cortesia_pedir(integer), clube_cortesia_disponivel(integer), clube_alteracao_reconferir(integer, text) FROM erp_app, erp_worker;
     REVOKE EXECUTE ON FUNCTION clube_alteracao_certo(bigint, integer, text), clube_alteracao_tirar(bigint, integer, text) FROM erp_worker;
     REVOKE EXECUTE ON FUNCTION producao_alertas_de_alergia(bigint[]) FROM erp_worker;
+    -- Migração 0103: o Clube na comanda é da gestão (o atendente e o caixa); o worker não executa.
+    REVOKE EXECUTE ON FUNCTION clube_comanda_identificar(integer, text, integer), clube_comanda_tirar(integer, integer), clube_comanda_para_outra(integer, integer, integer),
+      clube_comanda_alerta(integer), clube_comanda_cortesia(integer, integer), clube_comanda_trocar(integer, integer, integer),
+      clube_comanda_cortesia_disponivel(integer) FROM erp_worker;
 `;
 
 /**
@@ -183,6 +191,9 @@ export const TABELAS_DA_LOJA = {
     // conta). Nunca lê o endereço nem as chaves do aparelho, nem os avisos enviados; nunca muda nem apaga (quem limpa é o
     // worker).
     "loja_aviso_inscricao", "loja_aviso_inscricao_fim",
+    // O código do Clube para a comanda (migração 0103, parte 5b): a loja grava só o resumo do código do próprio membro (o
+    // banco põe a hora e o prazo); nunca lê.
+    "clube_codigo_comanda",
   ],
   /**
    * Apagar: os contadores de limite e os dados pessoais na exclusão a pedido da conta do cliente (LGPD, decisão 0053). Os

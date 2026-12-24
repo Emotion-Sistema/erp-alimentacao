@@ -178,7 +178,7 @@ ok "loja pública (erp_loja) lê o cardápio, mas não lê as tabelas internas, 
 funcoes() { sql "SELECT coalesce(string_agg(p.proname, ',' ORDER BY p.proname), '') FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND $1"; }
 [ "$(funcoes "has_function_privilege('public', p.oid, 'EXECUTE')")" = "" ] || falha "alguma função executa para PUBLIC"
 [ "$(funcoes "NOT has_function_privilege('erp_app', p.oid, 'EXECUTE')")" = "clube_alteracao_reconferir,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entradas_vencer,clube_presente_aniversario" ] || falha "aplicativo sem EXECUTE em alguma função (ou com uma que é só da loja ou do worker)"
-[ "$(funcoes "NOT has_function_privilege('erp_worker', p.oid, 'EXECUTE')")" = "clube_alteracao_certo,clube_alteracao_reconferir,clube_alteracao_tirar,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_liberar,clube_entrada_recusar,clube_presente_aniversario,producao_alertas_de_alergia" ] || falha "worker sem EXECUTE em alguma função (ou com uma que é só da loja ou da gestão)"
+[ "$(funcoes "NOT has_function_privilege('erp_worker', p.oid, 'EXECUTE')")" = "clube_alteracao_certo,clube_alteracao_reconferir,clube_alteracao_tirar,clube_comanda_alerta,clube_comanda_cortesia,clube_comanda_cortesia_disponivel,clube_comanda_identificar,clube_comanda_para_outra,clube_comanda_tirar,clube_comanda_trocar,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_liberar,clube_entrada_recusar,clube_presente_aniversario,producao_alertas_de_alergia" ] || falha "worker sem EXECUTE em alguma função (ou com uma que é só da loja ou da gestão)"
 [ "$(funcoes "has_function_privilege('erp_site_orcamento', p.oid, 'EXECUTE')")" = "registrar_orcamento,site_contar" ] || falha "papel do orçamento executa outra função"
 [ "$(funcoes "has_function_privilege('erp_site', p.oid, 'EXECUTE')")" = "site_cardapio_da_previa,site_foto_da_previa,site_fotos_da_previa,site_ler_previa,site_situacao_da_categoria,site_slug" ] || falha "papel do site executa outra função"
 # A loja pública (decisões 0059, 0061 e 0062): só as que ela chama; SECURITY DEFINER, só as estreitas (nunca a confirmação da
@@ -347,6 +347,15 @@ for papel in como_worker como_loja; do
 done
 como_loja "INSERT INTO pedido_item_para_quem (pedido_item_id, para) SELECT 0, 'titular' WHERE false" >/dev/null || falha "a loja não grava para quem é cada item"
 sem_permissao como_loja "UPDATE pedido_item_para_quem SET para = 'outra' WHERE false" "a loja mudou para quem é um item"
+# Migração 0103 (parte 5b da 0072): o Clube na comanda só pelas funções da gestão; a loja grava só o código do membro.
+sem_permissao como_app "INSERT INTO pedido_clube (pedido_id, conta_id, codigo_id, por) SELECT 0, 0, 0, 0 WHERE false" "a gestão identificou um membro direto, sem o código"
+sem_permissao como_worker "SELECT count(*) FROM pedido_clube" "o worker leu as comandas do Clube"
+sem_permissao como_worker "SELECT clube_comanda_identificar(0, '', 0) WHERE false" "o worker identifica na comanda"
+for papel in como_loja; do
+  sem_permissao "$papel" "SELECT count(*) FROM clube_codigo_comanda" "$papel: leu os códigos do Clube"
+  sem_permissao "$papel" "SELECT clube_comanda_identificar(0, '', 0) WHERE false" "$papel: identifica na comanda"
+done
+como_loja "INSERT INTO clube_codigo_comanda (conta_id, resumo, expira_em) SELECT 0, repeat('0', 64), now() WHERE false" >/dev/null || falha "a loja não grava o código do Clube"
 ok "autor técnico da loja sem senha, cargo nem CPF; login só de números recusado; worker sem o CPF da equipe; extrato de pontos só lido pelo aplicativo e pelo worker; prêmios, itens de prêmio, valor de referência, entradas e alterações para conferir, cortesia de aniversário e alergias no pedido do Clube com o mínimo de cada papel"
 
 compose up -d gestao loja site worker caddy

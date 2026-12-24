@@ -45,6 +45,12 @@
 - Atualizada em 24/12/2026 (decisão 0072, a reconferência; H77): a mesma **`clube.conferir_entradas`** também vê e decide as
   **alterações** (o membro trocou o endereço ou o telefone e bateu com outra conta do Clube: "Está certo" ou "Tirar do
   Clube"). A tela passou a se chamar "Clube: para conferir". Nenhum cargo mudou.
+- Atualizada em 24/12/2026, noite (decisão 0072, parte 5b; autorização do responsável para seguir as recomendações): duas
+  ações novas para o Clube na mesa e no balcão. **`clube.identificar_na_comanda`** (digitar o código do Clube que o cliente
+  mostra no app e ver o primeiro nome e o alerta de alergia da comanda; tirar o Clube da comanda): atendente, caixa,
+  supervisor, gerentes, sócios, administrador e programador. **`clube.atender_na_comanda`** (na comanda identificada: trocar
+  pontos por prêmio, lançar a cortesia de aniversário, marcar um item "para outra pessoa"): os mesmos, menos o caixa (quem
+  lança é quem atende). Nenhuma delas recebe nem marca pagamento ("só o caixa marca Pago" continua).
 
 ## Decisão
 
@@ -69,6 +75,8 @@ A permissão vem **só do cargo ativo**. O que não está listado é recusado e 
 | Ver as regras do Clube E-MOTION (`clube.ver`; decisão 0024) | ✓ | ✓ | | | | | | | | |
 | Mudar as regras do Clube E-MOTION: desconto, pontos, prêmios, presentes, campanhas, agendar e cancelar uma troca (`clube.gerenciar`; adendo da 0024, decisão 0072 parte 2): **só os sócios (investidor e gerente) e o programador**; o administrador só vê | ✓ (sócios; adm. não) | | | | | | | | | |
 | Conferir as entradas no Clube que bateram com outra conta: ver a lista (o critério e a conta, sem dado pessoal) e liberar ou recusar (`clube.conferir_entradas`; decisão 0072, H44, 23/12/2026; e o programador) | ✓ (sócios; adm. não) | ✓ | | | | | | | | |
+| Identificar o membro do Clube na comanda pelo código do app e ver o nome e o alerta de alergia (`clube.identificar_na_comanda`; decisão 0072, parte 5b) | ✓ | ✓ | | ✓ | ✓ | ✓ | | | | |
+| Na comanda do Clube: trocar pontos por prêmio, lançar a cortesia de aniversário, marcar item "para outra pessoa" (`clube.atender_na_comanda`; decisão 0072, parte 5b) | ✓ | ✓ | | ✓ | ✓ | | | | | |
 | Lançar pedido (inclui ler o cardápio para lançar, `GET /api/cardapio`: nome, categoria, preço da loja, foto e tempo; nunca custo; 25/11/2026) | ✓ | ✓ | | ✓ | ✓ | | | | | |
 | Ver os próprios pedidos / todos | ✓ | ✓ | | – / ✓ | ✓ / – | – / ✓ | | | | |
 | Alterar pedido | ✓ | ✓ | | ✓ | ✓ (avisa os supervisores) | | | | | |

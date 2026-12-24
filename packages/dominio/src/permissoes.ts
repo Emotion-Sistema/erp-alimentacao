@@ -72,6 +72,11 @@ export const ACOES = [
   "clube.gerenciar",
   // Entradas no Clube para conferir (decisão 0072, H44, 23/12/2026): liberar ou recusar a entrada que bateu com outra conta.
   "clube.conferir_entradas",
+  // O Clube na mesa e no balcão (decisão 0072, parte 5b): identificar o membro na comanda pelo código do app (atendente,
+  // caixa e acima) e, na comanda identificada, a troca de pontos por prêmio, a cortesia de aniversário e o "para outra
+  // pessoa" de um item (quem lança: atendente e acima). Nenhuma delas recebe nem marca pagamento.
+  "clube.identificar_na_comanda",
+  "clube.atender_na_comanda",
   // Pedido e atendimento
   "pedidos.lancar",
   "mesas.numerar", // escolher o número de cada mesa do mapa (supervisor e acima, 25/11/2026)
@@ -302,11 +307,15 @@ export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
     "mesas.numerar",
     "loja_online.ligar_minha_conta",
     "fiscal.emitir", // reenviar e emitir de novo a nota (decisão 0048, H2 respondida em 18/12/2026)
+    "clube.identificar_na_comanda", // o Clube na comanda (decisão 0072, parte 5b)
+    "clube.atender_na_comanda",
   ],
   // Atendente altera pedido; os supervisores são avisados e o gerente vê numa aba própria (14/11/2026).
-  atendente: ["pedidos.lancar", "pedidos.ver_proprios", "pedidos.alterar", "pedidos.marcar_entregue", "producao.cafeteria", "loja_online.ligar_minha_conta"],
+  // O Clube na comanda (decisão 0072, parte 5b): identifica o membro e lança a troca, a cortesia e o "para outra pessoa".
+  atendente: ["pedidos.lancar", "pedidos.ver_proprios", "pedidos.alterar", "pedidos.marcar_entregue", "producao.cafeteria", "loja_online.ligar_minha_conta", "clube.identificar_na_comanda", "clube.atender_na_comanda"],
   // fiscal.emitir: reenviar e emitir de novo a nota (decisão 0048, H2 respondida em 18/12/2026).
-  caixa: ["caixa.operar", "pagamento.marcar_pago", "motoboys.organizar", "pedidos.ver_todos", "loja_online.ligar_minha_conta", "fiscal.emitir"],
+  // O Clube na comanda (decisão 0072, parte 5b): o caixa identifica o membro (não lança troca nem cortesia).
+  caixa: ["caixa.operar", "pagamento.marcar_pago", "motoboys.organizar", "pedidos.ver_todos", "loja_online.ligar_minha_conta", "fiscal.emitir", "clube.identificar_na_comanda"],
   cozinheira: ["producao.ver", "producao.operar", "producao.cafeteria", "producao.sensivel", "estoque.cozinha", "cadastros.ver", "loja_online.ligar_minha_conta"],
   auxiliar_cozinha: ["producao.ver", "producao.operar", "producao.cafeteria", "loja_online.ligar_minha_conta"],
   motoboy: ["entregas.proprias", "pedidos.marcar_entregue", "loja_online.ligar_minha_conta"],
