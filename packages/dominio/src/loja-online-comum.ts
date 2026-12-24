@@ -124,9 +124,11 @@ export type AlergenicosNoCardapio = { conferido: boolean; contem: string[]; trac
 /**
  * O aviso do cardápio para o membro com alergia (H11): o que o produto tem das alergias marcadas, na ordem contém, traços e
  * "se pedir". Sem nada em comum e com a ficha conferida, nulo. Com a ficha em conferência, sempre um aviso (nunca "não
- * contém", decisão 0026). `nomes`: o nome de cada código (a lista da casa).
+ * contém", decisão 0026). `nomes`: o nome de cada código (a lista da casa). `comEscolhas`: o produto tem tamanho, adicional
+ * ou combo, e o aviso diz que pode variar (a ficha de cada escolha não entra na conta do cardápio).
  */
-export function avisoDeAlergiaNoCardapio(a: AlergenicosNoCardapio, marcadas: readonly string[], nomes: ReadonlyMap<string, string>): string | null {
+export const AVISO_PODE_VARIAR = "O aviso pode variar conforme o que você escolher (tamanho, adicionais ou combo).";
+export function avisoDeAlergiaNoCardapio(a: AlergenicosNoCardapio, marcadas: readonly string[], nomes: ReadonlyMap<string, string>, comEscolhas = false): string | null {
   if (!marcadas.length) return null;
   const nome = (c: string) => (nomes.get(c) ?? c).toLocaleLowerCase("pt-BR");
   const comuns = (l: string[]) => l.filter((c) => marcadas.includes(c)).map(nome);
@@ -138,9 +140,11 @@ export function avisoDeAlergiaNoCardapio(a: AlergenicosNoCardapio, marcadas: rea
     tracos.length ? `pode conter traços de ${tracos.join(", ")}` : null,
     opcionais.length ? `pode ter ${opcionais.join(", ")} conforme o que você escolher` : null,
   ].filter(Boolean);
-  if (partes.length) return `Atenção, você marcou alergia: ${partes.join("; ")}.`;
-  if (!a.conferido) return "Os alergênicos deste produto ainda estão em conferência. Na dúvida, pergunte à loja.";
-  return null;
+  const varia = comEscolhas ? ` ${AVISO_PODE_VARIAR}` : "";
+  if (partes.length) return `Atenção, você marcou alergia: ${partes.join("; ")}.${varia}`;
+  if (!a.conferido) return `Os alergênicos deste produto ainda estão em conferência. Na dúvida, pergunte à loja.${varia}`;
+  // Revisão do PR 404, item 4: com tamanho, adicional ou combo, a escolha pode trazer o que a ficha do produto não tem.
+  return comEscolhas ? AVISO_PODE_VARIAR : null;
 }
 
 /** O endereço da foto na loja (com a versão: o navegador guarda para sempre, e a foto nova tem outro endereço). */

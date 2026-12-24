@@ -65,6 +65,9 @@ export const PERMISSOES_DAS_TABELAS = `
     -- a gestão e o worker não leem (a existência da escolha diria quem tem alergia). O alerta na cozinha vem só pela função
     -- estreita producao_alertas_de_alergia (tickets em andamento, só os nomes das alergias), que o worker não executa.
     REVOKE ALL ON pedido_item_para_quem FROM erp_app, erp_worker;
+    -- A limpeza dessas escolhas (H96 da 0072): só as funções do banco apagam e registram (só o número de linhas); o worker
+    -- roda a do prazo (pedido_item_para_quem_limpar), a gestão não.
+    REVOKE INSERT, UPDATE ON pedido_item_para_quem_limpeza FROM erp_app, erp_worker;
     -- Avisos no celular da loja online (migração 0087, decisão 0071): o endereço e as chaves do aparelho do cliente. A gestão
     -- nunca lê o endereço, as chaves nem os avisos enviados; só pode ENCERRAR a inscrição (como a loja), para a exclusão a
     -- pedido da conta (LGPD) rodar com o papel do aplicativo também. O worker lê, cria os avisos e apaga os dados do aparelho.
@@ -85,6 +88,9 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE EXECUTE ON FUNCTION clube_cortesia_pedir(integer), clube_cortesia_disponivel(integer), clube_alteracao_reconferir(integer, text) FROM erp_app, erp_worker;
     REVOKE EXECUTE ON FUNCTION clube_alteracao_certo(bigint, integer, text), clube_alteracao_tirar(bigint, integer, text) FROM erp_worker;
     REVOKE EXECUTE ON FUNCTION producao_alertas_de_alergia(bigint[]) FROM erp_worker;
+    REVOKE EXECUTE ON FUNCTION pedido_item_para_quem_limpar(integer) FROM erp_app;
+    -- A entrada no Clube que espera a conferência, para a cópia dos dados: só a loja (a da própria conta).
+    REVOKE EXECUTE ON FUNCTION clube_entrada_da_conta(integer) FROM erp_app, erp_worker;
 `;
 
 /**
@@ -243,6 +249,9 @@ export const FUNCOES_DA_LOJA: string[] = [
   // A entrada no Clube com a conferência do cadastro repetido (migração 0097, H44; SECURITY DEFINER, estreita: compara com
   // as outras contas do Clube sem devolver nada delas, e grava só a entrada para conferir desta conta).
   "clube_entrada_conferir(integer, text, text, date, text, jsonb, boolean, text[], boolean, text, text, text)",
+  // A entrada que espera a conferência da própria conta, para a cópia dos dados (migração 0102, H97; SECURITY DEFINER,
+  // estreita: só a da conta pedida, com o CPF cifrado que a loja decifra só para o titular).
+  "clube_entrada_da_conta(integer)",
   // Se a própria conta tem uma entrada esperando a conferência (SECURITY DEFINER, estreita: só um sim ou não; a loja não lê a
   // tabela das entradas; revisão do PR 396, item 7).
   "clube_conta_em_conferencia(integer)",

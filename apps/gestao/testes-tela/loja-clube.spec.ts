@@ -153,6 +153,17 @@ for (const t of [
     await expect(linha.getByRole("radio", { name: "Para mim" })).toBeChecked();
     await linha.getByRole("radio", { name: "Para outra pessoa" }).check();
     await expect(page.getByTestId("alergia-da-linha")).toHaveCount(0);
+    // Revisão do PR 404, item 1: mais um do mesmo produto com a linha "para outra pessoa" vira linha nova "para mim" (o item
+    // novo nunca entra sem o alerta).
+    if (t.width < 1000) await page.getByRole("button", { name: "Voltar ao cardápio" }).click();
+    await produto(page, "Refrigerante lata").getByRole("button", { name: "Adicionar Refrigerante lata" }).click();
+    if (t.width < 1000) await page.getByTestId("barra-do-carrinho").click();
+    const linhas = page.getByTestId("linha-do-carrinho").filter({ hasText: "Refrigerante lata" });
+    await expect(linhas).toHaveCount(2);
+    await expect(linhas.nth(0).getByRole("radio", { name: "Para outra pessoa" })).toBeChecked();
+    await expect(linhas.nth(1).getByRole("radio", { name: "Para mim" })).toBeChecked();
+    await linhas.nth(1).getByRole("button", { name: "Tirar Refrigerante lata" }).click();
+    await expect(linhas).toHaveCount(1);
     await page.getByTestId("tudo-para-mim").click();
     await expect(linha.getByRole("radio", { name: "Para mim" })).toBeChecked();
     await expect(page.getByTestId("alergia-da-linha")).toBeVisible();

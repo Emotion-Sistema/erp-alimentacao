@@ -540,7 +540,13 @@ describe("o prazo, a conta apagada e os papéis (H44)", () => {
       await sql`UPDATE clube_entrada_conferencia SET pedida_em = clock_timestamp() - interval '31 days' WHERE id = ${conf.id}`.execute(trx);
     });
     const tarefas = tarefasDoClubeNoWorker(worker);
-    expect(tarefas.map((x) => x.nome)).toEqual(["vencer os pontos do Clube", "dar os presentes do Clube", "vencer as entradas no Clube sem conferência"]);
+    // A quarta (parte 5a da 0072, H96): apagar as escolhas "para quem" dos pedidos encerrados há 30 dias.
+    expect(tarefas.map((x) => x.nome)).toEqual([
+      "vencer os pontos do Clube",
+      "dar os presentes do Clube",
+      "vencer as entradas no Clube sem conferência",
+      'apagar as escolhas "para quem" dos pedidos encerrados',
+    ]);
     const [pontos, presentes, entradas] = tarefas as [TarefaDoWorker, TarefaDoWorker, TarefaDoWorker];
     const registros: [string, string][] = [];
     const feitas = await rodarCadaTarefa(

@@ -932,6 +932,37 @@ cópia dos dados) e **5b** (o Clube na mesa e no balcão, pelo atendente e pelo 
   na conta (os sócios veem os carrinhos na parte 7, e "para outra pessoa" diria que a conta tem alergia). **Recomendação:**
   sim. *Aprovada pela autorização de 24/12, noite.*
 
+### Revisão do PR 404 (APROVADO COM RESSALVAS, 24/12/2026), corrigida na mesma branch
+1. **(MÉDIO) Somar no carrinho:** "+ Prato" com uma linha "Para outra pessoa" somava nela e o prato novo ia sem o alerta. Agora
+   só soma numa linha "para mim"; senão, linha nova ("para mim"). Reabrir o carrinho guardado no aparelho volta todas as linhas
+   para "para mim" (a conta pode ter mudado; na dúvida, a cozinha é avisada). Teste de tela.
+2. **(MÉDIO) A escolha "para quem" guardada para sempre** dizia que a conta tem alergia. Decisão do coordenador, como
+   hipótese nova:
+   - **H96. A escolha só serve até a cozinha terminar:** ela sai quando as alergias saem (tirar as alergias, sair do Clube,
+     ser tirado pelo gerente, apagar a conta: todos esses caminhos apagam as alergias, e o gatilho apaga junto as escolhas dos
+     pedidos da conta) e, pelo worker (de hora em hora, tarefa própria em `rodarCadaTarefa`), 30 dias depois de o pedido
+     terminar (`pedido_item_para_quem_limpar(30)`). Cada limpeza fica em `pedido_item_para_quem_limpeza` só com o motivo e o
+     número de linhas (nem o pedido, nem o item, nem a conta). A escolha nunca muda (UPDATE recusado); DELETE só por essas
+     funções (nenhum papel tem DELETE; o gatilho confere a marca da função). **Recomendação:** 30 dias. *Aprovada pela
+     autorização de 24/12, noite (decisão do coordenador).* Pergunta P11 ao jurídico.
+3. **(MÉDIO) A cópia sem a entrada em conferência e os vínculos:** agora traz a entrada no Clube que espera a conferência
+   (pela função estreita `clube_entrada_da_conta`, só a da própria conta; o CPF decifrado só aqui, só para o titular) e os
+   vínculos (o de funcionário, desde e até quando; os pedidos de convênio, com o código, a situação e a empresa só depois da
+   aprovação).
+   - **H97. O que entra a mais na cópia:** a entrada em conferência e os vínculos (acima). **Recomendação:** sim. *Aprovada
+     pela autorização de 24/12, noite.*
+4. **(BAIXO) Produto com tamanho, adicional ou combo:** o aviso do cardápio diz "O aviso pode variar conforme o que você
+   escolher (tamanho, adicionais ou combo)." (a ficha de cada escolha não entra na conta do cardápio).
+5. **(BAIXO) A cozinha não cai pelo alerta:** se a leitura do alerta falhar, os cartões aparecem com "Alertas de alergia
+   indisponíveis: pergunte ao cliente" e o erro fica no registro (sem dado pessoal). Teste.
+6. **(BAIXO) Testes:** tela da produção (a chapa, o Elevador e o painel da gestão mostram "ALERGIA: glúten") e o limite de
+   10 cópias por dia.
+7. **(BAIXO, registrado) A loja lê as contas de todos:** o papel `erp_loja` lê `cliente_dados`, as alergias e os aceites de
+   todas as contas; o filtro pela conta logada é do código (como desde a 0053). Risco aceito: uma loja invadida leria esses
+   dados; a chave do Clube (CPF) continua só na loja e a gestão não lê as alergias.
+8. **(BAIXO, registrado) O CPF completo na cópia só com a sessão do aparelho** até existir o envio real do e-mail (H92):
+   quem pega o aparelho logado baixa a cópia. Quando o e-mail real existir, pedir o código antes (pendência).
+
 ### Evidência da parte 5a (24/12/2026)
 - `packages/dominio/testes/clube-alergias.teste.ts` (PostgreSQL real; o "Pagar", a conta e a cópia pelo `erp_loja`, a
   confirmação e as telas da produção pelo `erp_app`, o worker): o texto do alerta; o aviso do cardápio (contém, traços, se

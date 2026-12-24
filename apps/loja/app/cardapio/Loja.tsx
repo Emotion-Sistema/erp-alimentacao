@@ -118,7 +118,9 @@ function lerGuardado(): Carrinho {
         ...l,
         quantidade: Math.min(Math.max(1, l.quantidade), QUANTIDADE_POR_LINHA),
         detalhe: Array.isArray(l.detalhe) ? l.detalhe.filter((d) => typeof d === "string") : [],
-        para: l.para === "outra" ? ("outra" as const) : undefined,
+        // "Para quem" não volta do aparelho (revisão do PR 404, item 1): a conta pode ter mudado; reabrir volta a "para mim"
+        // (na dúvida, a cozinha é avisada).
+        para: undefined,
       }));
     const e = (bruto.endereco ?? {}) as Partial<Endereco>;
     const texto = (v: unknown) => (typeof v === "string" ? v.slice(0, 120) : "");
@@ -174,6 +176,9 @@ function enderecoParaEnviar(e: Endereco) {
     ...(/^\d{5}-?\d{3}$/.test(cep) ? { cep } : {}),
   };
 }
+
+/** O produto tem tamanho, adicional ou combo: o aviso de alergia pode variar conforme a escolha (revisão do PR 404, item 4). */
+const temEscolhas = (p: ItemDoCardapioOnline) => !!p.escolhas && (p.escolhas.tamanhos.length > 0 || p.escolhas.grupos.length > 0 || (p.escolhas.combo?.length ?? 0) > 0);
 
 function textoDaSituacao(s: SituacaoDoProduto, voltaAs: string | null): string | null {
   if (s === "esgotado" || s === "acabou") return "Acabou por hoje";
@@ -492,7 +497,11 @@ export function Loja() {
     const detalhe = detalheDaEscolha(p, escolha);
     mudarCarrinho((c) => {
       // O mesmo produto com a mesma escolha e observação soma na linha que já existe.
-      const igual = c.linhas.find((l) => l.produtoId === p.id && JSON.stringify(l.escolha ?? null) === JSON.stringify(escolha ?? null) && (l.observacao ?? "") === (observacao ?? ""));
+      // Só soma numa linha "para mim" (revisão do PR 404, item 1): o item novo nunca entra sem o alerta numa linha "para outra
+      // pessoa"; nesse caso, linha nova (o padrão é "para mim").
+      const igual = c.linhas.find(
+        (l) => l.produtoId === p.id && l.para !== "outra" && JSON.stringify(l.escolha ?? null) === JSON.stringify(escolha ?? null) && (l.observacao ?? "") === (observacao ?? ""),
+      );
       if (igual) return { ...c, linhas: c.linhas.map((l) => (l === igual ? { ...l, quantidade: Math.min(QUANTIDADE_POR_LINHA, l.quantidade + 1) } : l)) };
       if (c.linhas.length >= LINHAS_NO_CARRINHO) return c;
       return { ...c, linhas: [...c.linhas, { id: sorteio(), produtoId: p.id, nome: p.nome, quantidade: 1, ...(escolha ? { escolha } : {}), detalhe, ...(observacao ? { observacao } : {}) }] };
@@ -522,7 +531,8 @@ export function Loja() {
   // As alergias do membro logado (Clube, parte 5 da 0072): o aviso no cardápio (H11) e o "para quem" no carrinho (H32).
   const alergias = conta?.conta?.clube.membro?.alergias ?? null;
   const nomesDasAlergias = new Map((conta?.conta?.clube.alergenicosDaCasa ?? []).map((a) => [a.codigo, a.nome]));
-  const avisoDeAlergia = (p: ItemDoCardapioOnline | undefined) => (alergias && p ? avisoDeAlergiaNoCardapio(p.alergenicos, alergias.alergenicos, nomesDasAlergias) : null);
+  const avisoDeAlergia = (p: ItemDoCardapioOnline | undefined) =>
+    alergias && p ? avisoDeAlergiaNoCardapio(p.alergenicos, alergias.alergenicos, nomesDasAlergias, temEscolhas(p)) : null;
   const mudarPara = (id: string, para: "titular" | "outra") => mudarCarrinho((c) => ({ ...c, linhas: c.linhas.map((l) => (l.id === id ? { ...l, para: para === "outra" ? "outra" : undefined } : l)) }));
   const categorias = cardapio.itens.map((p) => p.categoria).filter((c, i, l) => l.findIndex((x) => x.id === c.id) === i);
   const termo = semAcento(busca.trim());
@@ -585,7 +595,7 @@ export function Loja() {
                       </span>
                       {situacao && <span className={vende ? "lo-selo" : "lo-selo lo-selo--fora"}>{situacao}</span>}
                       {avisoDeAlergia(p) && (
-                        <span className={p.alergenicos.conferido || avisoDeAlergia(p)!.startsWith("Atenção") ? "lo-alergia" : "lo-alergia lo-alergia--conferencia"} data-testid={`alergia-${p.id}`}>
+                        <span className={avisoDeAlergia(p)!.startsWith("Atenção") ? "lo-alergia" : "lo-alergia lo-alergia--conferencia"} data-testid={`alergia-${p.id}`}>
                           {avisoDeAlergia(p)}
                         </span>
                       )}

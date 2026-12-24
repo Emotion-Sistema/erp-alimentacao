@@ -1,19 +1,23 @@
 /**
- * As tarefas do Clube no worker, de hora em hora (decisão 0072): vencer os pontos (parte 3), dar os presentes (parte 4) e
- * vencer as entradas para conferir que passaram do prazo (H44). Cada uma roda SOZINHA (revisão do PR 396, item 1): a falha
+ * As tarefas do Clube no worker, de hora em hora (decisão 0072): vencer os pontos (parte 3), dar os presentes (parte 4),
+ * vencer as entradas para conferir que passaram do prazo (H44) e apagar as escolhas "para quem" dos pedidos encerrados há
+ * 30 dias (parte 5a, H96). Cada uma roda SOZINHA (revisão do PR 396, item 1): a falha
  * de uma não impede as outras. O prazo de 30 dias da conferência é uma promessa do aceite (o cadastro guardado sai), e não
  * pode depender de os pontos ou os presentes darem certo.
  */
-import type { Banco } from "@erp/banco";
+import { sql, type Banco } from "@erp/banco";
 import { vencerEntradasDoClube } from "./clube-entradas";
 import { vencerPontosDoClube } from "./clube-pontos";
 import { darPresentesDoClube } from "./clube-premios";
+
+/** Dias depois de o pedido terminar em que a escolha "para quem" (dado que diz que a conta tem alergia) sai (H96 da 0072). */
+export const DIAS_DA_ESCOLHA_PARA_QUEM = 30;
 
 export type RegistroDoWorker = (nivel: "info" | "erro", mensagem: string, extra?: Record<string, unknown>) => void;
 /** Uma tarefa: o que fazer e o que registrar quando dá certo (só números, sem dado pessoal). */
 export type TarefaDoWorker = { nome: string; fazer: () => Promise<Record<string, number> | null> };
 
-/** As três tarefas do Clube, na ordem de sempre. */
+/** As tarefas do Clube, na ordem de sempre. */
 export function tarefasDoClubeNoWorker(db: Banco): TarefaDoWorker[] {
   return [
     {
@@ -37,6 +41,15 @@ export function tarefasDoClubeNoWorker(db: Banco): TarefaDoWorker[] {
       fazer: async () => {
         const n = await vencerEntradasDoClube(db);
         return n > 0 ? { entradas: n } : null;
+      },
+    },
+    {
+      // H96 (revisão do PR 404, item 2): a escolha "para quem" só serve até a cozinha terminar; 30 dias depois de o pedido
+      // terminar, ela sai (o banco registra só quantas linhas saíram).
+      nome: "apagar as escolhas \"para quem\" dos pedidos encerrados",
+      fazer: async () => {
+        const n = (await sql<{ n: number }>`SELECT pedido_item_para_quem_limpar(${DIAS_DA_ESCOLHA_PARA_QUEM}) AS n`.execute(db)).rows[0]!.n;
+        return n > 0 ? { escolhas: n } : null;
       },
     },
   ];

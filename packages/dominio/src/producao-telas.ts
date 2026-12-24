@@ -281,14 +281,22 @@ async function nomesDosTipos(db: Banco, ids: number[]): Promise<{ id: number; no
  * para tickets em andamento, de membro do Clube com alergia, nos itens do titular (nunca nos "para outra pessoa"). Só os
  * nomes das alergias; o ticket não muda (RC-01: nenhum ticket novo, nenhuma baixa).
  */
+export const ALERTAS_INDISPONIVEIS = "Alertas de alergia indisponíveis: pergunte ao cliente";
 async function comAlertasDeAlergia(db: Banco, cartoes: CartaoNaTela[]): Promise<CartaoNaTela[]> {
   const ids = cartoes.flatMap((c) => c.itens.map((i) => i.id));
   if (!ids.length) return cartoes;
   const alertas = new Map<number, string>();
-  for (let i = 0; i < ids.length; i += 2000) {
-    const r = await sql<{ ticket_item_id: string; nomes: string[]; outra: boolean }>`
-      SELECT ticket_item_id::text, nomes, outra FROM producao_alertas_de_alergia(${ids.slice(i, i + 2000)}::bigint[])`.execute(db);
-    for (const x of r.rows) alertas.set(Number(x.ticket_item_id), textoDoAlertaDeAlergia(x.nomes, x.outra));
+  try {
+    for (let i = 0; i < ids.length; i += 2000) {
+      const r = await sql<{ ticket_item_id: string; nomes: string[]; outra: boolean }>`
+        SELECT ticket_item_id::text, nomes, outra FROM producao_alertas_de_alergia(${ids.slice(i, i + 2000)}::bigint[])`.execute(db);
+      for (const x of r.rows) alertas.set(Number(x.ticket_item_id), textoDoAlertaDeAlergia(x.nomes, x.outra));
+    }
+  } catch (erro) {
+    // A tela da cozinha nunca cai por causa do alerta (revisão do PR 404, item 5): sem a resposta do banco, todo item diz para
+    // perguntar ao cliente, e o erro fica no registro (sem dado pessoal).
+    console.error(JSON.stringify({ nivel: "erro", mensagem: "alertas de alergia indisponíveis na produção", erro: erro instanceof Error ? erro.message : String(erro) }));
+    return cartoes.map((c) => ({ ...c, itens: c.itens.map((i) => ({ ...i, alerta: ALERTAS_INDISPONIVEIS })) }));
   }
   if (!alertas.size) return cartoes;
   return cartoes.map((c) => ({ ...c, itens: c.itens.map((i) => ({ ...i, alerta: alertas.get(i.id) ?? null })) }));
