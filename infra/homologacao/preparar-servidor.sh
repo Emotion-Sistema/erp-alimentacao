@@ -73,6 +73,7 @@ ERP_CHAVE_SEGREDOS=$(openssl rand -base64 32)
 ERP_PIX_SIMULADOR_SEGREDO=$(openssl rand -hex 32)
 ERP_PIX_SIMULADOR_CODIGO=$(openssl rand -hex 8)
 ERP_CHAVE_CLUBE=$(openssl rand -base64 32)
+ERP_CHAVE_ENTREGA=$(openssl rand -base64 32)
 FIM
   umask 022
 fi
@@ -94,6 +95,8 @@ if ! grep -q '^ERP_WEB_PUSH_CHAVE_PRIVADA=' "$RAIZ/segredos/erp.env"; then
 fi
 # Chave própria do Clube E-MOTION (decisão 0072): o mesmo, para servidor mais antigo.
 grep -q '^ERP_CHAVE_CLUBE=' "$RAIZ/segredos/erp.env" || echo "ERP_CHAVE_CLUBE=$(openssl rand -base64 32)" >> "$RAIZ/segredos/erp.env"
+# Chave própria do código da entrega (E29 parte 2, decisão 0073): o mesmo, para servidor mais antigo.
+grep -q '^ERP_CHAVE_ENTREGA=' "$RAIZ/segredos/erp.env" || echo "ERP_CHAVE_ENTREGA=$(openssl rand -base64 32)" >> "$RAIZ/segredos/erp.env"
 chmod 600 "$RAIZ/segredos/erp.env"
 dominio="$(grep '^ERP_DOMINIO=' "$RAIZ/segredos/erp.env" | cut -d= -f2)"
 

@@ -434,14 +434,21 @@ export function Loja() {
         // para o membro do Clube, o servidor guarda o carrinho para a aba dos sócios (decisão 0072, parte 7; o aceite diz).
         if (logado) {
           const corpo = JSON.parse(textoDaRevisao) as { chave: string; itens: unknown[]; bairroId?: number; endereco?: Record<string, string> };
-          const guardar = { carrinho: corpo.itens, chave: corpo.chave, ...(corpo.bairroId !== undefined && corpo.endereco ? { endereco: { bairroId: corpo.bairroId, ...corpo.endereco } } : {}) };
-          const texto = JSON.stringify(guardar);
           const itens = JSON.stringify(corpo.itens);
           if (pagoCom.current !== null && itens !== pagoCom.current) {
             pagoCom.current = null;
             mudarCarrinho((c) => ({ ...c, pagoCom: null }));
           }
-          if (pagoCom.current === null && texto !== ultimoGuardado.current) {
+          // Com os itens do último "Pagar" (pagoCom), o guardar vai SEM a chave: a conta lembra o endereço corrigido e o "pedir
+          // de novo" (Pix vencido ou cartão recusado, a pessoa corrige só o endereço e paga de novo), mas o carrinho não vai para
+          // a aba dos sócios (seria um "carrinho sem compra" igual ao comprado; o banco também descarta).
+          const guardar = {
+            carrinho: corpo.itens,
+            ...(pagoCom.current === null ? { chave: corpo.chave } : {}),
+            ...(corpo.bairroId !== undefined && corpo.endereco ? { endereco: { bairroId: corpo.bairroId, ...corpo.endereco } } : {}),
+          };
+          const texto = JSON.stringify(guardar);
+          if (texto !== ultimoGuardado.current) {
             ultimoGuardado.current = texto;
             void chamar("/api/loja/conta/guardar", guardar);
           }

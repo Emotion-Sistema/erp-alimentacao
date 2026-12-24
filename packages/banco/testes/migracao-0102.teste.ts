@@ -110,7 +110,8 @@ describe("migração 0102: o 'para quem', o alerta e a cópia; ida, volta recusa
       c: ["search_path=pg_catalog, public, pg_temp"],
     });
 
-    // As migrações depois da 0102 (como a 0106) voltam antes, sem dado nenhum: daqui em diante, a volta é a da 0102.
+    // As migrações que vieram depois (ex.: a 0104, código da entrega) saem antes: a recusa é da volta da 0102 (antes, com outra
+    // migração depois, o teste revertia a outra e a recusa nunca era tentada).
     for (const v of depois) expect(await reverterUltima(URL, calado)).toBe(v);
     // A volta é recusada com uma escolha gravada...
     await semGatilhos("INSERT INTO pedido_item_para_quem (pedido_item_id, para) VALUES (999999, 'outra')");

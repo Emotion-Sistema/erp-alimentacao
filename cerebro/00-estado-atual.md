@@ -61,6 +61,12 @@ Atualizado em: 24/12/2026
   a produção sem a parte 2 (código de confirmação), escrita na skill `publicar`. Tempo de rota (ideia 23): a opção grátis
   (tempo fixo por bairro) já existe; serviços de mapa só listados, nada contratado. Achado e corrigido no caminho: falha
   intermitente do `loja-avisos.teste.ts` (o número do endereço batia por acaso no UUID sorteado do aviso).
+  **Parte 2 (código de confirmação)** na branch `feat/e29-entregas-p2`, **migração 0104** (a 0100 é da parte 7 do Clube e a 0102 e a 0103, da
+  parte 5 do Clube): código de 4 números no Saí, só na página do cliente (o banco guarda só o sal e o resumo, com a chave
+  nova `ERP_CHAVE_ENTREGA`, gerada sozinha pelo atualizador); o Entregue do motoboy exige o código, conferido pelo banco; 3
+  erros travam e avisam o caixa e o supervisor; o caixa libera (ação nova `entregas.liberar_codigo`) com o motivo; sem
+  sinal, o toque fica no celular e vai uma vez ao reconectar. H23 a H29 da 0073 aprovadas pela autorização de 24/12, noite.
+  A trava da skill `publicar` virou "P1 e P2 juntas".
 - **24/12 (vale sobre os itens abaixo): Clube "troca só na loja" em revisão; E29 Entregas em construção.** Migrações:
   **0098** usada pelo PR 398; **0099** reservada para a E29 parte 1; a próxima livre depois é a **0100** (nunca a 0093).
   - **Decisões do responsável (24/12), fecham o assunto do Clube:** pontos são GANHOS em todo pedido, inclusive delivery;

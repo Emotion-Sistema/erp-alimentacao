@@ -36,6 +36,7 @@ ERP_PIX_SIMULADOR_SEGREDO=$(openssl rand -hex 32)
 ERP_PIX_SIMULADOR_CODIGO=$(openssl rand -hex 8)
 $(chaves_web_push)
 ERP_CHAVE_CLUBE=$(openssl rand -base64 32)
+ERP_CHAVE_ENTREGA=$(openssl rand -base64 32)
 ERP_CADDY_EXTRA=$TEMP/caddy
 ERP_PORTA_HTTP=$PORTA_HTTP
 ERP_PORTA_HTTPS=$PORTA_HTTPS
@@ -174,13 +175,13 @@ ok "loja pública (erp_loja) lê o cardápio, mas não lê as tabelas internas, 
 # à disposição) é da loja; refazer a comparação, só dos gatilhos; "Está certo" e "Tirar do Clube", da gestão; o presente de
 # aniversário de uma conta, ninguém chama direto (só a cortesia pedida). Migração 0100 (parte 7 da 0072): guardar o
 # carrinho do membro é da loja; apagar os carrinhos vencidos, do worker. Migração 0102: o alerta de alergia dos tickets, só a
-# gestão (as telas da produção); a limpeza do "para quem", só o worker; a entrada no Clube da conta, só a loja. Cada papel do
+# gestão (as telas da produção); a limpeza do "para quem", só o worker; a entrada no Clube da conta, só a loja. Migração 0104: a tentativa do código da entrega, só a gestão. Cada papel do
 # site, só as
 # suas; os papéis do site com erro "terse" no registro (sem a linha com dados pessoais).
 funcoes() { sql "SELECT coalesce(string_agg(p.proname, ',' ORDER BY p.proname), '') FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND $1"; }
 [ "$(funcoes "has_function_privilege('public', p.oid, 'EXECUTE')")" = "" ] || falha "alguma função executa para PUBLIC"
 [ "$(funcoes "NOT has_function_privilege('erp_app', p.oid, 'EXECUTE')")" = "clube_alteracao_reconferir,clube_carrinho_guardar,clube_carrinhos_vencer,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_da_conta,clube_entradas_vencer,clube_presente_aniversario,pedido_item_para_quem_limpar" ] || falha "aplicativo sem EXECUTE em alguma função (ou com uma que é só da loja ou do worker)"
-[ "$(funcoes "NOT has_function_privilege('erp_worker', p.oid, 'EXECUTE')")" = "clube_alteracao_certo,clube_alteracao_reconferir,clube_alteracao_tirar,clube_carrinho_guardar,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_da_conta,clube_entrada_liberar,clube_entrada_recusar,clube_presente_aniversario,producao_alertas_de_alergia" ] || falha "worker sem EXECUTE em alguma função (ou com uma que é só da loja ou da gestão)"
+[ "$(funcoes "NOT has_function_privilege('erp_worker', p.oid, 'EXECUTE')")" = "clube_alteracao_certo,clube_alteracao_reconferir,clube_alteracao_tirar,clube_carrinho_guardar,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_da_conta,clube_entrada_liberar,clube_entrada_recusar,clube_presente_aniversario,entrega_codigo_tentar,producao_alertas_de_alergia" ] || falha "worker sem EXECUTE em alguma função (ou com uma que é só da loja ou da gestão)"
 [ "$(funcoes "has_function_privilege('erp_site_orcamento', p.oid, 'EXECUTE')")" = "registrar_orcamento,site_contar" ] || falha "papel do orçamento executa outra função"
 [ "$(funcoes "has_function_privilege('erp_site', p.oid, 'EXECUTE')")" = "site_cardapio_da_previa,site_foto_da_previa,site_fotos_da_previa,site_ler_previa,site_situacao_da_categoria,site_slug" ] || falha "papel do site executa outra função"
 # A loja pública (decisões 0059, 0061 e 0062): só as que ela chama; SECURITY DEFINER, só as estreitas (nunca a confirmação da
@@ -391,6 +392,24 @@ sem_permissao como_app "INSERT INTO entrega_pedido_aberto (pedido_id, unidade_id
 sem_permissao como_worker "SELECT count(*) FROM entrega_pedido_aberto" "o worker leu a lista dos pedidos de entrega abertos"
 ok "autor técnico da loja sem senha, cargo nem CPF; login só de números recusado; worker sem o CPF da equipe; extrato de pontos só lido pelo aplicativo e pelo worker; prêmios, itens de prêmio, valor de referência, entradas e alterações para conferir, cortesia de aniversário, carrinhos e alergias no pedido do Clube com o mínimo de cada papel; entregas gravadas só pela gestão"
 
+# Código da entrega (migração 0104, decisão 0073, E29 parte 2): o banco guarda só o sal e o resumo. A gestão lê o sal (nunca o
+# resumo), grava o código no Saí e só tenta o código pela função (não insere tentativa direto); o worker não lê nada nem
+# executa a tentativa; a loja lê só o sal (nem o resumo, nem as tentativas, nem as liberações, nem a função).
+como_app "SELECT entrega_id, sal, criado_em FROM entrega_codigo LIMIT 1" >/dev/null || falha "a gestão não lê o sal do código da entrega"
+sem_permissao como_app "SELECT resumo FROM entrega_codigo LIMIT 1" "a gestão leu o resumo do código da entrega"
+sem_permissao como_app "INSERT INTO entrega_codigo_tentativa (entrega_id, chave, acertou, por) SELECT 1, gen_random_uuid(), true, 1 WHERE false" "a gestão gravou direto uma tentativa do código"
+sem_permissao como_app "UPDATE entrega_codigo_liberacao SET motivo = motivo WHERE false" "a gestão mudou uma liberação do código"
+como_app "SELECT count(*) FROM entrega_codigo_tentativa, entrega_codigo_liberacao" >/dev/null || falha "a gestão não lê as tentativas e as liberações do código"
+for t in entrega_codigo entrega_codigo_tentativa entrega_codigo_liberacao; do
+  sem_permissao como_worker "SELECT count(*) FROM $t" "o worker leu $t"
+done
+sem_permissao como_worker "SELECT * FROM entrega_codigo_tentar(0, NULL, gen_random_uuid(), 0, NULL)" "o worker executa a tentativa do código"
+como_loja "SELECT entrega_id, sal FROM entrega_codigo LIMIT 1" >/dev/null || falha "a loja não lê o sal do código (a página do pedido)"
+sem_permissao como_loja "SELECT resumo FROM entrega_codigo LIMIT 1" "a loja leu o resumo do código da entrega"
+sem_permissao como_loja "SELECT count(*) FROM entrega_codigo_tentativa" "a loja leu as tentativas do código"
+sem_permissao como_loja "SELECT count(*) FROM entrega_codigo_liberacao" "a loja leu as liberações do código"
+sem_permissao como_loja "SELECT * FROM entrega_codigo_tentar(0, NULL, gen_random_uuid(), 0, NULL)" "a loja executa a tentativa do código"
+ok "código da entrega: a gestão lê o sal e tenta só pela função; o worker não lê nada; a loja lê só o sal"
 compose up -d gestao loja site worker caddy
 curlk() { curl -sk --connect-to "$1:443:127.0.0.1:$PORTA_HTTPS" "${@:2}"; }
 for _ in $(seq 1 60); do

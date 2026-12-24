@@ -40,7 +40,14 @@ test.afterAll(() => {
 
 const produto = (page: Page, nome: string) => page.locator(".lo-produto", { has: page.getByText(nome, { exact: true }) });
 
-async function criarConta(page: Page, email: string) {
+/**
+ * O telefone da conta. Os testes que chegam ao "Pagar" (e deixam um pedido esperando o Pix) usam um telefone só deles: o
+ * limite de pedidos sem pagar por telefone (2) é do servidor inteiro, e o telefone padrão é o mesmo de loja-pagamento.spec.ts
+ * (o convênio de lá recusava "Você já tem pedido esperando o pagamento"; CI do PR 407).
+ */
+const telefoneSoDoTeste = () => `(32) 9${String(Date.now()).slice(-4)}-${String(Math.floor(Math.random() * 10_000)).padStart(4, "0")}`;
+
+async function criarConta(page: Page, email: string, telefone = "(32) 98888-4321") {
   await page.goto(URL_LOJA + "/entrar");
   await page.getByLabel("E-mail").fill(email);
   await page.getByRole("button", { name: "Receber o código" }).click();
@@ -48,7 +55,7 @@ async function criarConta(page: Page, email: string) {
   await page.getByLabel("Código").fill(codigo);
   await page.getByRole("button", { name: "Entrar" }).click();
   await page.getByRole("textbox", { name: "Nome", exact: true }).fill("Cliente do Clube");
-  await page.getByLabel("Telefone com DDD").fill("(32) 98888-4321");
+  await page.getByLabel("Telefone com DDD").fill(telefone);
   await page.getByRole("checkbox", { name: /Autorizo a E-MOTION a guardar meu nome/ }).check();
   await page.getByRole("button", { name: "Criar a conta" }).click();
   await expect(page.getByRole("heading", { name: "Olá, Cliente do Clube" })).toBeVisible();
@@ -331,11 +338,11 @@ const pagamentoOnline = (ligado: boolean) =>
        FROM site_unidade u
        LEFT JOIN LATERAL (SELECT * FROM loja_online_config x WHERE x.unidade_id = u.id ORDER BY x.id DESC LIMIT 1) c ON true`);
 
-test("carrinho fantasma (revisão do PR 401): depois do Pagar, a loja não manda guardar a mesma lista; mudou a lista, guarda", async ({ page }) => {
+test("carrinho fantasma (revisão do PR 401): depois do Pagar, a mesma lista vai sem a chave (nada para a aba); mudou a lista, vai com a chave", async ({ page }) => {
   pagamentoOnline(true);
   try {
     const email = `tela.fantasma.${Date.now()}@exemplo.com`;
-    await criarConta(page, email);
+    await criarConta(page, email, telefoneSoDoTeste());
     await pedirParaEntrar(page, cpfFicticio(), "1985-06-07", `Casa fantasma ${Date.now()}`);
     await expect(page.getByText("Pronto: você está no Clube E-MOTION.")).toBeVisible();
     const carrinhos = () => consultar(`SELECT count(*) FROM clube_carrinho k JOIN cliente_dados d ON d.conta_id = k.conta_id WHERE d.email = '${email}'`);
@@ -347,8 +354,8 @@ test("carrinho fantasma (revisão do PR 401): depois do Pagar, a loja não manda
     await expect.poll(carrinhos).toBe("1");
     await pagar.click();
     await expect(page).toHaveURL(/\/pedido\/[A-Za-z0-9_-]{43}$/);
-    // De volta ao cardápio antes de pagar o Pix: o carrinho continua no aparelho (chave nova, os mesmos itens). A loja revisa,
-    // mas não manda o "guardar" (nem para o "pedir de novo", que já tem esta lista).
+    // De volta ao cardápio antes de pagar o Pix: o carrinho continua no aparelho (chave nova, os mesmos itens). A loja revisa
+    // e o "guardar" vai SEM a chave (só o endereço e o "pedir de novo"; revisão do PR 401, 2ª rodada): nada para a aba.
     const guardados: string[] = [];
     page.on("request", (r) => {
       if (r.method() === "POST" && r.url().endsWith("/api/loja/conta/guardar")) guardados.push(r.postData() ?? "");
@@ -356,12 +363,50 @@ test("carrinho fantasma (revisão do PR 401): depois do Pagar, a loja não manda
     await page.goto(URL_LOJA + "/cardapio");
     await expect(pagar).toHaveAttribute("aria-disabled", "false");
     await page.waitForTimeout(1500);
-    expect(guardados).toEqual([]);
+    expect(guardados.filter((g) => "chave" in JSON.parse(g))).toEqual([]);
     expect(carrinhos()).toBe("1");
     // Mudou a lista: volta a guardar (um carrinho novo).
     await produto(page, "Refrigerante lata").getByRole("button", { name: "Adicionar Refrigerante lata" }).click();
-    await expect.poll(() => guardados.length).toBeGreaterThan(0);
+    await expect.poll(() => guardados.filter((g) => "chave" in JSON.parse(g)).length).toBeGreaterThan(0);
     await expect.poll(carrinhos).toBe("2");
+  } finally {
+    pagamentoOnline(false);
+  }
+});
+
+test("depois do Pagar, o endereço corrigido (os mesmos itens) fica na conta; o carrinho não vai para a aba dos sócios", async ({ page }) => {
+  pagamentoOnline(true);
+  try {
+    const email = `tela.endereco.${Date.now()}@exemplo.com`;
+    await criarConta(page, email, telefoneSoDoTeste());
+    await pedirParaEntrar(page, cpfFicticio(), "1986-07-08", `Casa endereço ${Date.now()}`);
+    await expect(page.getByText("Pronto: você está no Clube E-MOTION.")).toBeVisible();
+    const numeroNaConta = () => consultar(`SELECT endereco ->> 'numero' FROM cliente_dados WHERE email = '${email}'`);
+    const carrinhos = () => consultar(`SELECT count(*) FROM clube_carrinho k JOIN cliente_dados d ON d.conta_id = k.conta_id WHERE d.email = '${email}'`);
+    await page.goto(URL_LOJA + "/cardapio");
+    await produto(page, "Refrigerante lata").getByRole("button", { name: "Adicionar Refrigerante lata" }).click();
+    await page.getByLabel("Bairro").selectOption({ label: "Centro (exemplo) (R$ 5,00)" });
+    await page.getByLabel("Rua").fill("Rua do Endereço Corrigido");
+    await page.getByLabel("Número (ou S/N)").fill("100");
+    const pagar = page.getByTestId("botao-pagar");
+    await expect(pagar).toHaveAttribute("aria-disabled", "false");
+    await expect.poll(numeroNaConta).toBe("100");
+    await expect.poll(carrinhos).toBe("1");
+    await pagar.click();
+    await expect(page).toHaveURL(/\/pedido\/[A-Za-z0-9_-]{43}$/);
+    // O Pix venceu (ou o cartão foi recusado): a pessoa volta, corrige só o número e vai pagar de novo, com os mesmos itens.
+    const guardados: string[] = [];
+    page.on("request", (r) => {
+      if (r.method() === "POST" && r.url().endsWith("/api/loja/conta/guardar")) guardados.push(r.postData() ?? "");
+    });
+    await page.goto(URL_LOJA + "/cardapio");
+    await expect(page.getByLabel("Número (ou S/N)")).toHaveValue("100");
+    await page.getByLabel("Número (ou S/N)").fill("200");
+    await expect(pagar).toHaveAttribute("aria-disabled", "false");
+    await expect.poll(numeroNaConta).toBe("200");
+    expect(guardados.length).toBeGreaterThan(0);
+    expect(guardados.filter((g) => "chave" in JSON.parse(g))).toEqual([]);
+    expect(carrinhos()).toBe("1");
   } finally {
     pagamentoOnline(false);
   }
