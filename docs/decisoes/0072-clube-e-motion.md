@@ -11,7 +11,7 @@
   "Clube: membros") na `main` (migração 0100, PR 401); H28 respondida em 22/12; H29, H30 e H31 aprovadas pela autorização de
   24/12, noite; H80 a H89 e H110 aplicadas como recomendado (seção "Parte 7 em detalhe"). Parte 5a (alergias no pedido e na
   cozinha, cópia dos dados; migração 0102, branch `feat/s12-clube-p5a-alergias`, PR 404) com as hipóteses H90 a H97,
-  seguidas como recomendado. Parte 6a (o presente de desconto em produto) construída em 24/12/2026, noite, migração 0106;
+  seguidas como recomendado. Parte 6a (o presente de desconto em produto) construída em 24/12/2026, noite, migração 0107;
   H120 a H128 aprovadas pela autorização de 24/12, noite (seção "Parte 6a em detalhe").** Nada no ar.
 - Assunto da sessão: S12 Clube E-MOTION (RC-21; RC-07 S12; RC-13 §3a; RC-17; RC-06; ideias 12 e 21)
 - Continua: 0024 (base do Clube e o adendo de 17/12: só os sócios mudam, cada troca vale daqui para frente), 0053 (conta
@@ -81,7 +81,7 @@ Fatos (código em `main`, 1cd148f):
 | **3 (construída)** | **Pontos**: extrato, ganho no pagamento confirmado, compensatório, validade, saldo na conta, idempotência, concorrência | 0094 |
 | **4 (construída)** | **Prêmios e resgate** (preço do dia), **presentes automáticos** (boas-vindas, aniversário, sentimos sua falta), versões dos prêmios. **24/12/2026:** troca só na retirada, cortesia de aniversário só pedida, reconferência ao mudar endereço ou telefone | 0095, 0097, 0098 |
 | 5 | **Mesa** (faixa "Entrar no Clube", desconto só nos itens que o membro marca, alerta de alergia na comanda, sair ao pagar), cardápio marcando o que a pessoa evita, baixar uma cópia dos dados; **totem T3** junto da frente dos totens. **Desde 24/12/2026 também:** a troca de pontos por prêmio e a cortesia de aniversário lançadas pelo atendente, na mesa e no balcão (consumo na loja) | sim |
-| 6 | **Campanhas** por notificação (depende da 0071, Web Push) e "Novidades". Mandar mensagem a clientes pede confirmação específica do responsável. **Presente "desconto em % ou em produto"** entra aqui (H45, responsável, 23/12/2026); **presente ou desconto em R$ nunca** (proibido para sempre). **6a (o presente de desconto em produto) construída em 24/12/2026, noite** (seção "Parte 6a em detalhe"); 6b (as campanhas) em seguida | 0106 (6a) |
+| 6 | **Campanhas** por notificação (depende da 0071, Web Push) e "Novidades". Mandar mensagem a clientes pede confirmação específica do responsável. **Presente "desconto em % ou em produto"** entra aqui (H45, responsável, 23/12/2026); **presente ou desconto em R$ nunca** (proibido para sempre). **6a (o presente de desconto em produto) construída em 24/12/2026, noite** (seção "Parte 6a em detalhe"); 6b (as campanhas) em seguida | 0107 (6a) |
 | 7 | **Aba de membros para os sócios** (decisão do responsável, 22/12/2026, que muda a H25): lista dos membros e a ficha de cada um com compras, uso de pontos e carrinhos que não viraram compra; só `dono`, `gerente_geral` e `programador`; toda abertura de ficha na auditoria; o carrinho passa a ficar guardado no servidor; o aceite tem de dizer isso (texto ao jurídico). **Construída em 24/12/2026, noite** (seção "Parte 7 em detalhe") | 0100 |
 
 Por que esta ordem: o desconto (parte 1) é a base do motivo para instalar e não depende de pontos. A permissão (parte 2)
@@ -1127,7 +1127,7 @@ O que foi construído:
   chega à conta; nenhum "guardar" com a chave; nenhum carrinho novo). Sabotagens (sem "guardar" enquanto `pagoCom`; sempre
   com a chave): vermelho.
 
-## Parte 6a em detalhe (construída em 24/12/2026, noite; branch `feat/s12-clube-p6-campanhas`, migração 0106)
+## Parte 6a em detalhe (construída em 24/12/2026, noite; branch `feat/s12-clube-p6-campanhas`, migração 0107)
 Pedido do responsável (23/12/2026, H45): "nunca prêmio em dinheiro, sempre em pontos ou desconto em produtos"; o presente
 "desconto em produto" (e em %) fica para a parte 6; "Desconto em R$ é proibido para sempre". Decisões de 24/12/2026: troca e
 cortesia só para consumir ou retirar na loja, nunca na entrega. Autorização de 24/12/2026, noite ("Faça o que for melhor e o
@@ -1136,7 +1136,7 @@ noite**; todas reversíveis). A parte 6 foi dividida em dois PRs (uma regra crí
 dinheiro)**; 6b, as campanhas por notificação (mensagem a clientes).
 
 O que foi construído:
-- **Banco (migração 0106, reversível; a volta é recusada com presente criado):**
+- **Banco (migração 0107, reversível; a volta é recusada com presente criado):**
   - `clube_presente_desconto`: nome, em que vale (um produto, ou qualquer produto de uma categoria), o **percentual** em
     pontos-base (0,01% a 100%), até quando vale, quem criou. **Não existe coluna de valor em reais** (H120). Nunca muda nem se
     apaga (gatilho); encerrar antes da data é uma linha só de inserção em `clube_presente_desconto_fim` (quem, quando, motivo).
@@ -1197,7 +1197,7 @@ O que foi construído:
 - **H128. Escolha da pessoa:** o presente só entra se a pessoa tocar em "Usar" no carrinho (não é aplicado sozinho, para não
   gastar sem ela querer). **Recomendação:** sim.
 
-### Evidência da parte 6a (24/12/2026, migração 0106)
+### Evidência da parte 6a (24/12/2026, migração 0107)
 - `packages/dominio/testes/clube-presentes.teste.ts` (13 testes; PostgreSQL real; a conta e o "Pagar" pela loja `erp_loja`,
   a gestão pelo `erp_app`, duas conexões da loja na disputa): os textos (sem reais); o cálculo (maior preço, empate, para
   baixo, 100%, zero não entra); só sócios e programador criam e encerram (gerente, administrador e caixa com a recusa na
@@ -1208,7 +1208,7 @@ O que foi construído:
   pedido não feito devolve, o pago e cancelado não; dois "Pagar" ao mesmo tempo, 3 voltas (um passa, nenhum 40P01);
   encerrado entre a revisão e o "Pagar"; o banco recusando o forjado (desconto 499, 501, 2500, 2600, 1, 0, -1; o tipo sem o
   presente; entrega; não membro; vencido; já usado) e os papéis; a cozinha recusando o pedido com o uso desfeito.
-- `packages/banco/testes/migracao-0106.teste.ts`: ida (tabelas, colunas sem valor em reais, funções com o caminho fixo e sem
+- `packages/banco/testes/migracao-0107.teste.ts`: ida (tabelas, colunas sem valor em reais, funções com o caminho fixo e sem
   PUBLIC, gatilhos, permissões), volta recusada com presente, volta (a regra do tipo de desconto letra por letra) e ida.
 - Ajustados: `clube-premios.teste.ts` (versão 2026-12-24c e o resumo dos textos), `matriz-api.teste.ts` (as 2 rotas novas),
   ensaio da homologação (as recusas novas).

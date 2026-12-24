@@ -1,8 +1,8 @@
--- 0106 down: tira o presente de desconto em produto. Recusada se já houver presente de desconto criado (ou pedido com ele):
+-- 0107 down: tira o presente de desconto em produto. Recusada se já houver presente de desconto criado (ou pedido com ele):
 -- a volta apagaria o histórico de quem criou, de quem usou e do desconto que ficou gravado no pedido (RC-17).
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM clube_presente_desconto) OR EXISTS (SELECT 1 FROM loja_pedido WHERE desconto_tipo = 'presente') THEN
-    RAISE EXCEPTION 'A 0106 não volta: já há presente de desconto do Clube criado.';
+    RAISE EXCEPTION 'A 0107 não volta: já há presente de desconto do Clube criado.';
   END IF;
 END $$;
 

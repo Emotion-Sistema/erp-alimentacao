@@ -90,7 +90,7 @@ describe("migração 0099: saídas, entregas e passos do motoboy; ida, volta e i
       "entrega_saida_sem_truncate",
       "entrega_sem_truncate",
     ]);
-    // (A ida aplica também as migrações depois da 0099; a coluna que elas acrescentam fica de fora: clube_presente_id, 0106.)
+    // (A ida aplica também as migrações depois da 0099; a coluna que elas acrescentam fica de fora: clube_presente_id, 0107.)
     expect(
       await q("SELECT column_name, data_type FROM information_schema.columns WHERE table_name IN ('pedido', 'pedido_fim', 'loja_pedido') AND column_name NOT IN ('clube_presente_id') ORDER BY table_name, column_name"),
     ).toEqual(colunasDoPedido);

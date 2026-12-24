@@ -1,7 +1,7 @@
--- 0106: Clube E-MOTION, parte 6a: o PRESENTE DE DESCONTO EM PRODUTO (decisão 0072; H45 do responsável, 23/12/2026: "nunca
+-- 0107: Clube E-MOTION, parte 6a: o PRESENTE DE DESCONTO EM PRODUTO (decisão 0072; H45 do responsável, 23/12/2026: "nunca
 -- prêmio em dinheiro, sempre em pontos ou desconto em produtos"; "Desconto em R$ é proibido para sempre"; 24/12/2026: troca e
 -- cortesia só para consumir ou retirar na loja, nunca na entrega). Hipóteses H120 a H128, aprovadas pela autorização de
--- 24/12/2026, noite. Reversível (0106 down, recusada se já houver presente de desconto criado).
+-- 24/12/2026, noite. Reversível (0107 down, recusada se já houver presente de desconto criado).
 --
 -- 1. clube_presente_desconto: o presente que os sócios criam. Dá UM PERCENTUAL (de 0,01% a 100%) em UMA unidade de um
 --    produto, ou de um produto de uma categoria (a de maior preço no pedido, H121). Não há campo de valor em R$: o banco não

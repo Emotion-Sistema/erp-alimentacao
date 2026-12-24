@@ -1,5 +1,5 @@
 /**
- * Clube E-MOTION, parte 6a: o PRESENTE DE DESCONTO EM PRODUTO (S12, RC-21; decisão 0072, H120 a H128; migração 0106). Contra
+ * Clube E-MOTION, parte 6a: o PRESENTE DE DESCONTO EM PRODUTO (S12, RC-21; decisão 0072, H120 a H128; migração 0107). Contra
  * PostgreSQL real, com os papéis da implantação: o "Pagar" e a conta pela loja pública (`erp_loja`), a gestão pelo `erp_app`,
  * duas conexões da loja na disputa, só dados fictícios (CPF de teste).
  * Cobre: H45 (nunca em reais: nem o formato nem o banco têm campo de valor); só os sócios e o programador criam e encerram; o
