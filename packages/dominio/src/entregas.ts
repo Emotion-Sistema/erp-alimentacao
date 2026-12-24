@@ -656,6 +656,12 @@ export async function liberarCodigo(db: Banco, ator: Ator | null, dados: unknown
   const quem = await daUnidade(db, ator, "entregas.liberar_codigo");
   const d = validar(esquemaLiberacao, dados);
   return db.transaction().execute(async (trx) => {
+    // Uma ordem só de travas (2ª revisão do PR 399): o pedido antes da entrega, como no Entregue do motoboy. Assim a liberação e
+    // o Entregue com código ao mesmo tempo esperam um pelo outro, sem impasse.
+    const dono = (await sql<{ pedido_id: number }>`
+      SELECT e.pedido_id FROM entrega e JOIN entrega_saida s ON s.id = e.saida_id WHERE e.id = ${d.entregaId} AND s.unidade_id = ${quem.unidadeId}`.execute(trx)).rows[0];
+    if (!dono) throw new ErroDeRegra("nao_encontrado", "Entrega não encontrada.");
+    await sql`SELECT id FROM pedido WHERE id = ${dono.pedido_id} FOR UPDATE`.execute(trx);
     const e = await travarEntrega(trx, d.entregaId, { unidadeId: quem.unidadeId });
     const situacao = situacaoDaEntrega(e);
     if (situacao === "cancelada" || TERMINOU.includes(situacao)) throw new ErroDeRegra("conflito", "Esta entrega já terminou.");

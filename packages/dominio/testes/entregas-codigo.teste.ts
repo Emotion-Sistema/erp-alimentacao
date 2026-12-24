@@ -453,6 +453,56 @@ describe("toque repetido, sem sinal e ao mesmo tempo", () => {
     await entregue(motoboy, x.entregaId, undefined);
   });
 
+  it("corridas sem impasse (uma ordem só: pedido antes da entrega): Entregue × liberação do caixa, Entregue × mais 3 tentativas, reenvio em lote", { timeout: 120_000 }, async () => {
+    /** Toda recusa é uma regra (nunca um impasse 40P01 nem outro erro do banco). */
+    const soRegras = (r: PromiseSettledResult<unknown>[]) => {
+      for (const x of r) if (x.status === "rejected") expect(x.reason, String((x.reason as { code?: string }).code ?? (x.reason as Error).message)).toBeInstanceOf(ErroDeRegra);
+    };
+    for (let rodada = 0; rodada < 6; rodada++) {
+      // Entregue com o código certo × "entregar sem o código" do caixa: o Entregue vale uma vez, o pedido fecha.
+      const a = await naRua();
+      const certo = await codigoNaPagina(a.segredo);
+      const r1 = await Promise.allSettled([entregue(motoboy, a.entregaId, certo), liberarCodigo(app, caixa, { entregaId: a.entregaId, tipo: "sem_codigo", motivo: "Cliente ligou na hora" })]);
+      soRegras(r1);
+      expect(r1[0]!.status, `rodada ${rodada}`).toBe("fulfilled");
+      expect((await eventos(a.entregaId)).filter((x) => x === "entregue")).toHaveLength(1);
+      expect(await fim(a.pedidoId)).toBe("fechado");
+      // Travado: o código certo × "mais 3 tentativas": ou trava (antes da liberação) ou entrega (depois); nunca impasse.
+      const b = await naRua();
+      const certoB = await codigoNaPagina(b.segredo);
+      for (let i = 0; i < 3; i++) await erroDe(entregue(motoboy, b.entregaId, errado(certoB)));
+      const r2 = await Promise.allSettled([entregue(motoboy, b.entregaId, certoB), liberarCodigo(app, caixa, { entregaId: b.entregaId, tipo: "nova_chance", motivo: "Cliente achou o código" })]);
+      soRegras(r2);
+      if (r2[0]!.status === "rejected") {
+        expect((r2[0]!.reason as ErroDeRegra).codigo).toBe("bloqueado");
+        await entregue(motoboy, b.entregaId, certoB);
+      }
+      expect(await fim(b.pedidoId)).toBe("fechado");
+    }
+    // Reenvio em lote (o celular volta a ter sinal com a fila e reenvia duas vezes, ao mesmo tempo): duas entregas da mesma
+    // saída, cada toque com a sua chave; cada chave conta uma vez; nenhum impasse.
+    const p1 = await pedidoNoCaixa();
+    const p2 = await pedidoNoCaixa();
+    const { saidaId } = await montarSaida(app, caixa, { motoboyId: motoboy.usuarioId, pedidoIds: [p1.pedidoId, p2.pedidoId] });
+    await aceitarSaida(app, motoboy, { saidaId });
+    await sairComASaida(app, motoboy, { saidaId });
+    const ids = (await sql<{ id: number; pedido_id: number }>`SELECT id, pedido_id FROM entrega WHERE saida_id = ${saidaId} ORDER BY ordem`.execute(db)).rows;
+    const [c1, c2] = [await codigoNaPagina(p1.segredo), await codigoNaPagina(p2.segredo)];
+    const lote = [
+      { entregaId: ids[0]!.id, codigo: errado(c1), chave: randomUUID() },
+      { entregaId: ids[1]!.id, codigo: c2, chave: randomUUID() },
+      { entregaId: ids[0]!.id, codigo: c1, chave: randomUUID() },
+    ];
+    const r3 = await Promise.allSettled([...lote, ...lote].map((t) => entregue(motoboy, t.entregaId, t.codigo, t.chave)));
+    soRegras(r3);
+    // A 1ª entrega: o certo entrou (o errado conta se chegou antes; depois do Entregue, não grava nada); cada chave, uma vez.
+    const t0 = (await tentativas(ids[0]!.id)).map((x) => x.acertou);
+    expect(t0.filter(Boolean)).toHaveLength(1);
+    expect(t0.length).toBeLessThanOrEqual(2);
+    expect(await tentativas(ids[1]!.id)).toHaveLength(1);
+    expect([await fim(p1.pedidoId), await fim(p2.pedidoId)]).toEqual(["fechado", "fechado"]);
+  });
+
   it("outro motoboy não toca o código da entrega de outro; o Entregue sem código e sem liberação é recusado", async () => {
     const r = await naRua();
     const certo = await codigoNaPagina(r.segredo);

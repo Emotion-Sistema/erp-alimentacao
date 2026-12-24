@@ -74,6 +74,8 @@ END $$;
 CREATE FUNCTION entrega_codigo_liberacao_confere() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE v_erro text;
 BEGIN
+  -- Uma ordem só de travas (2ª revisão do PR 399): o pedido antes da entrega.
+  PERFORM 1 FROM pedido p JOIN entrega e ON e.pedido_id = p.id WHERE e.id = NEW.entrega_id FOR UPDATE OF p;
   PERFORM 1 FROM entrega WHERE id = NEW.entrega_id FOR UPDATE;
   v_erro := entrega_na_rua(NEW.entrega_id);
   IF v_erro IS NOT NULL THEN
@@ -110,6 +112,8 @@ DECLARE
   v_erro text;
   v_certo boolean;
 BEGIN
+  -- Uma ordem só de travas (2ª revisão do PR 399): o pedido antes da entrega (quem chama pelo domínio já travou os dois).
+  PERFORM 1 FROM pedido p JOIN entrega e ON e.pedido_id = p.id WHERE e.id = p_entrega FOR UPDATE OF p;
   SELECT s.motoboy_id INTO v_motoboy FROM entrega e JOIN entrega_saida s ON s.id = e.saida_id WHERE e.id = p_entrega FOR UPDATE OF e;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'entrega: entrega não encontrada' USING ERRCODE = 'check_violation';
