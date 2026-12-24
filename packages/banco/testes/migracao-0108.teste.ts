@@ -67,6 +67,7 @@ const NOVAS = [
   "clube_campanha_enviar(integer,integer,integer,text)",
   "clube_campanha_passa_do_limite(integer)",
   "clube_campanha_previa(integer)",
+  "clube_campanha_do_dia(integer,timestampwithtimezone)",
   "clube_campanha_resumo(integer)",
   "clube_campanha_publico_agora(integer)",
   "clube_campanha_so_envia_pelo_disparo()",

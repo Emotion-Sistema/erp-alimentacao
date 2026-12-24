@@ -66,6 +66,9 @@ export async function limparOfertasDoClube(db: Banco): Promise<{ encerradas: num
            -- Aviso velho não sai (revisão do PR 412, M1): o que não saiu em 24 horas (a mesma validade no servidor de push)
            -- é cancelado, nunca enviado dias depois.
            OR e.criado_em < now() - make_interval(secs => ${VALIDADE_DA_OFERTA_S})
+           -- A campanha é do dia (H148): a que ainda não saiu quando o dia da loja virou é cancelada ("Hoje..." não chega na
+           -- manhã seguinte).
+           OR (e.tipo = 'campanha' AND NOT clube_campanha_do_dia(e.campanha_id, e.criado_em))
            OR (e.tipo = 'vencimento' AND NOT clube_chave_ligada('aviso_vencimento')))`.execute(db);
   const limpas = await sql`
     UPDATE clube_ofertas_inscricao i SET endpoint = NULL, p256dh = NULL, auth = NULL, limpa_em = clock_timestamp()
@@ -108,6 +111,7 @@ export async function enviarOfertasPendentes(db: Banco, chaves: ChavesDoWebPush,
             -- O Clube ligado (B5) e, na campanha, a casa aberta agora (M1): com a casa fechada o aviso espera (e vence em 24 h).
             AND coalesce((SELECT v.ligado FROM clube_regras_versao v WHERE v.id = clube_versao_vigente()), false)
             AND (x.tipo <> 'campanha' OR unidade_aberta_em((SELECT c.unidade_id FROM clube_campanha c WHERE c.id = x.campanha_id), clock_timestamp()))
+            AND (x.tipo <> 'campanha' OR clube_campanha_do_dia(x.campanha_id, x.criado_em))
           ORDER BY x.proxima_em, x.id LIMIT ${opcoes.limite ?? 100}
           FOR UPDATE OF x SKIP LOCKED)
         RETURNING e.id, e.tipo, e.tentativas, e.campanha_id, e.pontos, e.vence_em, e.descadastro, e.inscricao_id)

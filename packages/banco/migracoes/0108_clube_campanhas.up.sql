@@ -270,6 +270,14 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
 $$;
 REVOKE ALL ON FUNCTION clube_campanha_publico_agora(integer) FROM PUBLIC;
 
+-- A campanha é do dia em que foi enviada (H148): o aviso criado hoje, no relógio da unidade da campanha, ainda vale; depois
+-- da virada do dia da loja, não (o worker cancela o que ainda não saiu).
+CREATE FUNCTION clube_campanha_do_dia(p_campanha integer, p_criado timestamptz) RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT coalesce((SELECT (p_criado AT TIME ZONE u.fuso_horario)::date = (clock_timestamp() AT TIME ZONE u.fuso_horario)::date
+                   FROM clube_campanha c JOIN unidade u ON u.id = c.unidade_id WHERE c.id = p_campanha), false)
+$$;
+REVOKE ALL ON FUNCTION clube_campanha_do_dia(integer, timestamptz) FROM PUBLIC;
+
 -- O resumo do que vai na campanha (título, texto e público): o envio só sai com o mesmo resumo que a prévia mostrou (B7).
 CREATE FUNCTION clube_campanha_resumo(p_campanha integer) RETURNS text LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT encode(sha256(convert_to(c.titulo || chr(10) || c.texto || chr(10) || c.publico, 'UTF8')), 'hex') FROM clube_campanha c WHERE c.id = p_campanha
@@ -368,7 +376,9 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION clube_avisos_de_vencimento(integer) FROM PUBLIC;
 
--- O "Não quero mais ofertas" da notificação (da loja, sem login: o código do aviso é a chave). Desliga as ofertas da conta
+-- O "Não quero mais ofertas" da notificação (da loja, sem login: o código do aviso é a chave, 256 bits sorteados). Sem prazo
+-- (2ª rodada da revisão do PR 412): o código só desliga ofertas, e um prazo faria o toque num aviso antigo dizer "Pronto"
+-- sem desligar nada. Desliga as ofertas da conta
 -- (e, pelo gatilho, todos os aparelhos dela), com o evento sem o dado. Devolve se mudou (a loja responde igual nos dois casos).
 CREATE FUNCTION clube_ofertas_descadastrar(p_codigo text) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE v_conta integer; n integer;
@@ -376,7 +386,7 @@ BEGIN
   IF p_codigo IS NULL OR p_codigo !~ '^[0-9a-f]{64}$' THEN
     RETURN false;
   END IF;
-  SELECT e.conta_id INTO v_conta FROM clube_aviso_envio e WHERE e.descadastro = p_codigo AND e.criado_em > now() - interval '60 days';
+  SELECT e.conta_id INTO v_conta FROM clube_aviso_envio e WHERE e.descadastro = p_codigo;
   IF v_conta IS NULL THEN
     RETURN false;
   END IF;

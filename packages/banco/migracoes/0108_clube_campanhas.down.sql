@@ -14,6 +14,7 @@ DROP FUNCTION clube_avisos_de_vencimento(integer);
 DROP FUNCTION clube_campanha_enviar(integer, integer, integer, text);
 DROP FUNCTION clube_campanha_previa(integer);
 DROP FUNCTION clube_campanha_resumo(integer);
+DROP FUNCTION clube_campanha_do_dia(integer, timestamptz);
 DROP FUNCTION clube_campanha_publico_agora(integer);
 DROP FUNCTION clube_campanha_passa_do_limite(integer);
 DROP TRIGGER clube_aviso_envio_so_avanca ON clube_aviso_envio;

@@ -1303,7 +1303,7 @@ O que foi construído:
 - **H133. Por aparelho:** as ofertas chegam só onde a pessoa tocar "Receber ofertas neste celular" (até 5 aparelhos), na
   sessão da conta: sair da conta, desligar as ofertas, sair do Clube ou apagar a conta param. **Recomendação:** sim.
 - **H134. Descadastro em um toque:** o botão "Não quero mais ofertas" na notificação desliga as ofertas da CONTA (todos os
-  aparelhos), sem login, pelo código daquele aviso (vale 60 dias); a resposta é sempre a mesma. **Recomendação:** sim.
+  aparelhos), sem login, pelo código daquele aviso (sem prazo: 2ª rodada da revisão do PR 412); a resposta é sempre a mesma. **Recomendação:** sim.
 - **H135. Conteúdo:** o título e o texto da campanha, nada da pessoa; vale 24 horas no servidor de push, urgência baixa; o
   toque abre o cardápio. **Recomendação:** sim.
 - **H136. Aviso antes de vencer:** 7 dias antes, um por lote, só para quem aceitou as ofertas e tem aparelho; construído e
@@ -1341,6 +1341,9 @@ Da revisão do PR 412 (H141 a H147, **aprovadas pela autorização de 24/12, noi
   servidor nem ao registro de acesso). Se o descadastro falhar (sem internet, código vencido), aparece "Não deu para
   desligar por aqui. Desligue as ofertas na sua conta", nunca em silêncio. O texto do aceite 2026-12-24 diz isso (a mesma
   versão: ela não chegou à main). **Recomendação:** sim.
+- **H148 (2ª rodada da revisão do PR 412). A campanha é do dia:** o aviso de campanha que ainda não saiu quando o dia da loja
+  vira (meia-noite no fuso da unidade da campanha) é cancelado, mesmo com menos de 24 horas: uma campanha "Hoje..." não
+  chega na manhã seguinte (`clube_campanha_do_dia`, na limpeza e na pega do worker). **Recomendação:** sim.
 
 ### Revisão do PR 412 (APROVADO COM RESSALVAS, 24/12/2026), corrigida na mesma branch
 1. **(M1)** H141 e H142 acima; teste com a casa fechada (espera, sai quando abre), o aviso de 25 horas (cancelado, também só
@@ -1360,13 +1363,23 @@ Da revisão do PR 412 (H141 a H147, **aprovadas pela autorização de 24/12, noi
 10. **(B7)** a prévia devolve o resumo (SHA-256) do título, do texto e do público; o envio manda o número confirmado e o resumo,
     e o banco recusa se o conteúdo mudou (`conteudo_mudou`) ou se o número final de pessoas não é o confirmado
     (`publico_mudou`), sem gravar nada.
-11. **(B8)** "só anotar": o texto do item não veio na mensagem da revisão; fica para o revisor dizer o que anotar.
+11. **(B8, só anotar)** O limite global da rota pública `POST /api/loja/ofertas/parar` (`pararOfertas` em
+    `apps/loja/src/servidor/loja-online.ts`, `todos: 3000` por minuto) pode ser esgotado por muitos IPs ao mesmo tempo e
+    bloquear os descadastros por alguns minutos. É o mesmo padrão das outras rotas públicas; a conta continua desligando as
+    ofertas pela página da conta.
 12. **(B9)** o jurídico corrigido: `clube_aviso_envio` fica sempre (nada é apagado, RC-17), mesmo depois de a conta ser
-    apagada, só com a campanha, o número da conta, a situação, as horas e o código do descadastro (vale 60 dias); nunca o
+    apagada, só com a campanha, o número da conta, a situação, as horas e o código do descadastro (sem prazo); nunca o
     texto da pessoa nem o endereço do aparelho.
 
+### 2ª rodada da revisão do PR 412 (APROVADO COM RESSALVAS, 24/12/2026), corrigida na mesma branch
+1. **(Baixo)** O código do descadastro não vence mais (antes, 60 dias): o toque num aviso antigo dizia "Pronto" sem desligar
+   nada. O código tem 256 bits sorteados e só desliga ofertas. Teste: aviso de 90 dias desliga de verdade.
+2. **H148** acima, com teste (o aviso de ontem, a 1 minuto da meia-noite, é cancelado; o de hoje sai).
+3. **(B8)** anotado no item 11 acima.
+4. **(B7 do PR 411)** anotado na seção da revisão do PR 411 (item 9).
+
 ### Evidência da parte 6b (24/12/2026, migração 0108)
-- `packages/dominio/testes/clube-campanhas.teste.ts` (17 testes, 8 da revisão do PR 412; PostgreSQL real; a conta e o aparelho pela loja `erp_loja`, a
+- `packages/dominio/testes/clube-campanhas.teste.ts` (19 testes, 10 das revisões do PR 412; PostgreSQL real; a conta e o aparelho pela loja `erp_loja`, a
   gestão pelo `erp_app`, o envio pelo `erp_worker`, um servidor de push falso que confere o VAPID e decifra): a chave nasce
   desligada e, desligada, o envio é recusado (também chamando a função direto) e nada é gravado; gerente, administrador e
   caixa recusados com a recusa na auditoria; dono, programador e sócio gerente ligam; repetir não grava; a chave só de

@@ -746,4 +746,47 @@ describe("revisão do PR 412 (APROVADO COM RESSALVAS)", () => {
     await enviarCampanha(db, socio, { id, confirmo: p2.destinatarios, resumo: p2.resumo });
     await volta();
   });
+
+  it("2ª rodada (H148): a campanha que não saiu até a virada do dia da loja é cancelada (\"Hoje...\" não chega na manhã seguinte)", async () => {
+    const m = await membro();
+    const a = await aparelho(m);
+    await chave(true);
+    const id = await campanha();
+    await enviarJa(id);
+    // Criado ontem no relógio da loja, 1 minuto antes da meia-noite (menos de 24 horas atrás: só a virada do dia cancela).
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`UPDATE clube_aviso_envio e SET criado_em = (date_trunc('day', clock_timestamp() AT TIME ZONE u.fuso_horario) - interval '1 minute') AT TIME ZONE u.fuso_horario
+        FROM clube_campanha c JOIN unidade u ON u.id = c.unidade_id WHERE c.id = e.campanha_id AND e.campanha_id = ${id}`.execute(trx);
+    });
+    expect((await sql<{ h: boolean }>`SELECT criado_em > now() - interval '24 hours' AS h FROM clube_aviso_envio WHERE campanha_id = ${id}`.execute(db)).rows[0]!.h).toBe(true);
+    // Só o envio (sem a limpeza antes) também não manda.
+    expect((await enviarOfertasPendentes(worker, chaves, { enviar: push.enviar })).enviados).toBe(0);
+    expect((await volta()).canceladas).toBeGreaterThanOrEqual(1);
+    expect((await avisoDe(id, m.contaId)).situacao).toBe("cancelado");
+    expect(recebidos(a)).toHaveLength(0);
+    // A de hoje sai (o mesmo aparelho, outra campanha).
+    await envelhecer();
+    const hoje = await campanha();
+    await enviarJa(hoje);
+    expect((await volta()).enviados).toBe(1);
+  });
+
+  it("2ª rodada (1): o código do descadastro não vence: o toque num aviso antigo desliga de verdade (nunca um \"Pronto\" falso)", async () => {
+    const m = await membro();
+    const a = await aparelho(m);
+    await chave(true);
+    const id = await campanha();
+    await enviarJa(id);
+    await volta();
+    const codigo = String(recebidos(a)[0]!.parar);
+    // O aviso é de 90 dias atrás (gravado à força, só aqui).
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`UPDATE clube_aviso_envio SET criado_em = now() - interval '90 days' WHERE campanha_id = ${id}`.execute(trx);
+    });
+    expect(await descadastrarOfertas(loja, { codigo })).toEqual({ ok: true });
+    expect((await sql<{ o: boolean }>`SELECT ofertas AS o FROM clube_membro_dados WHERE conta_id = ${m.contaId}`.execute(db)).rows[0]!.o).toBe(false);
+    expect(await ofertasLigadasNoAparelho(loja, m.segredo, { endpoint: a.inscricao.endpoint })).toEqual({ ligadas: false });
+  });
 });
