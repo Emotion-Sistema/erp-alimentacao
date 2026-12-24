@@ -20,7 +20,7 @@ export const NOME_DO_FORMATO: Readonly<Record<FormatoDaRegra, string>> = {
 /** Limites do cadastro (os mesmos do banco): até R$ 1.000,00 por entrega e R$ 10.000,00 por dia. */
 export const MAXIMO_POR_ENTREGA_CENTAVOS = 100_000;
 export const MAXIMO_DA_DIARIA_CENTAVOS = 1_000_000;
-/** A diferença (ajuste do financeiro): até R$ 10.000,00 para mais ou para menos, por ajuste. */
+/** A diferença (ajustes do financeiro): a SOMA das diferenças de uma prestação vai até R$ 10.000,00 para mais ou para menos. */
 export const MAXIMO_DA_DIFERENCA_CENTAVOS = 1_000_000;
 /** Justificativa da diferença: ao menos 10 letras (espaços, invisíveis, números e pontuação não contam), até 300 caracteres. */
 export const JUSTIFICATIVA_MINIMA = 10;
@@ -193,6 +193,11 @@ export type PrestacaoNoFinanceiro = PrestacaoFechada & {
   pelaRegraCentavos: number | null;
   motivoADefinir: string | null;
   diariasCentavos: number;
+  /**
+   * Entregas cujo valor veio de uma versão salva DEPOIS do fim delas (a regra por bairro que trouxe o bairro que faltava; M5):
+   * a tela marca, para quem confere saber de onde veio o valor.
+   */
+  entregasPorVersaoPosterior: number;
   ajustes: AjusteDaPrestacao[];
   ajustesCentavos: number;
   /** Pela regra + ajustes. Nulo: "a definir". */
@@ -217,5 +222,9 @@ export type APagarAosMotoboys = {
   podeAjustar: boolean;
 };
 
-/** Conta as letras de verdade (sem espaços, invisíveis, números nem pontuação), para a justificativa da diferença. */
-export const letrasDe = (t: string) => (t.match(/\p{L}/gu) ?? []).length;
+/**
+ * Conta as letras de verdade (sem espaços, invisíveis, números nem pontuação), para a justificativa da diferença. Os
+ * preenchimentos coreanos (U+115F, U+1160, U+3164, U+FFA0) contam como letra no Unicode, mas não aparecem: ficam de fora (2ª
+ * rodada da revisão do PR 409), como no banco.
+ */
+export const letrasDe = (t: string) => (t.replace(/[\u115F\u1160\u3164\uFFA0]/g, "").match(/\p{L}/gu) ?? []).length;

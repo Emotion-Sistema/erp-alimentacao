@@ -95,6 +95,7 @@ async function noBanco<T>(fn: () => Promise<T>): Promise<T> {
     if (codigo === "23514" && /nao_a_propria/.test(msg)) throw new ErroDeRegra("sem_permissao", "Você não pode conferir nem ajustar a sua própria prestação de contas.");
     if (codigo === "23514" && /entrega_prestacao_falta_bairro/.test(msg)) throw new ErroDeRegra("conflito", "Falta o valor de um bairro na regra dos motoboys: peça a um sócio.");
     if (codigo === "23514" && /entrega_prestacao_ajuste_a_definir/.test(msg)) throw new ErroDeRegra("conflito", "O valor desta prestação está a definir: não há diferença a registrar.");
+    if (codigo === "23514" && /entrega_prestacao_ajuste_teto/.test(msg)) throw new ErroDeRegra("dados_invalidos", `A soma das diferenças desta prestação vai até ${reais(MAXIMO_DA_DIFERENCA_CENTAVOS)} para mais ou para menos.`);
     if (codigo === "23514" && /entrega_prestacao_ajuste_negativo/.test(msg)) throw new ErroDeRegra("dados_invalidos", "A diferença deixa o valor devido abaixo de zero.");
     if (codigo === "23514" && /entrega_(prestacao|regra)/.test(msg)) throw new ErroDeRegra("conflito", "A prestação não confere com as entregas e a regra. Atualize a tela.");
     throw e;
@@ -374,17 +375,19 @@ async function calcular(db: Banco, unidadeId: number, motoboyId: number, modo: M
   const naRua = linhas.filter((l) => l.resultado === null && l.na_rua).length;
   // Bairro sem valor na regra por bairro que valia no fim da entrega (M5): não fecha.
   const faltaBairros = [...new Map(itens.filter((l) => l.formato === "por_bairro" && l.valor === null).map((l) => [l.bairro_id, { bairroId: l.bairro_id, nome: l.bairro ?? "sem bairro" }])).values()];
-  // A diária: um dia (do Saí) com entrega numa versão diária, ainda sem diária paga; a versão da primeira entrega que terminou.
+  // A diária: um dia (do Saí) com entrega numa versão diária, ainda sem diária paga; a versão da primeira entrega daquele dia
+  // entre TODAS as do motoboy (prestadas ou não; a mesma função do banco; 2ª rodada da revisão, Q8).
   const diarias: Calculo["diarias"] = [];
-  const naDiaria = itens.filter((l) => l.formato === "diaria").sort((a, b) => a.fim!.getTime() - b.fim!.getTime() || a.entrega_id - b.entrega_id);
-  const dias = [...new Set(naDiaria.map((l) => l.dia!))];
+  const dias = [...new Set(itens.filter((l) => l.formato === "diaria").map((l) => l.dia!))].sort();
   if (dias.length) {
     const pagos = new Set(
       (await sql<{ dia: string }>`SELECT dia::text AS dia FROM entrega_prestacao_diaria WHERE unidade_id = ${unidadeId} AND motoboy_id = ${motoboyId} AND dia = ANY(${dias}::date[])`.execute(db)).rows.map((x) => x.dia),
     );
     for (const dia of dias.filter((x) => !pagos.has(x))) {
-      const primeira = naDiaria.find((l) => l.dia === dia)!;
-      diarias.push({ dia, versao: primeira.versao!, valor: primeira.diaria! });
+      const v = (await sql<{ versao: number; valor: number }>`
+        SELECT v.id AS versao, v.diaria_centavos AS valor FROM entrega_regra_versao v
+        WHERE v.id = entrega_versao_da_diaria(${unidadeId}, ${motoboyId}, ${dia}::date)`.execute(db)).rows[0];
+      if (v) diarias.push({ dia, versao: v.versao, valor: v.valor });
     }
   }
   const entregas: EntregaNaPrestacao[] = itens.map((l) => ({
@@ -650,6 +653,7 @@ type LinhaDoFinanceiro = LinhaFechada & {
   diarias: string;
   ajustes: string;
   versoes: number[];
+  posteriores: number;
 };
 
 /** Os detalhes de dinheiro de cada prestação (para a lista do financeiro). */
@@ -675,6 +679,7 @@ async function noFinanceiro(db: Banco, linhas: LinhaDoFinanceiro[]): Promise<Pre
       pelaRegraCentavos: pela,
       motivoADefinir: !aDefinir ? null : l.sem_regra ? MOTIVO_A_DEFINIR.sem_regra : MOTIVO_A_DEFINIR.a_definir,
       diariasCentavos: Number(l.diarias),
+      entregasPorVersaoPosterior: l.posteriores,
       ajustes: ajustes.filter((a) => a.prestacao_id === l.id).map((a) => ({ diferencaCentavos: a.diferenca_centavos, justificativa: a.justificativa, por: a.por, em: a.em.toISOString() })),
       ajustesCentavos,
       devidoCentavos: pela === null ? null : pela + ajustesCentavos,
@@ -690,7 +695,9 @@ const LER_NO_FINANCEIRO = sql`
     EXISTS (SELECT 1 FROM entrega_prestacao_item i WHERE i.prestacao_id = f.id AND i.valor_centavos IS NULL) AS a_definir,
     (SELECT coalesce(sum(d.valor_centavos), 0)::text FROM entrega_prestacao_diaria d WHERE d.prestacao_id = f.id) AS diarias,
     (SELECT coalesce(sum(a.diferenca_centavos), 0)::text FROM entrega_prestacao_ajuste a WHERE a.prestacao_id = f.id) AS ajustes,
-    (SELECT coalesce(array_agg(DISTINCT i.regra_versao_id) FILTER (WHERE i.regra_versao_id IS NOT NULL), '{}') FROM entrega_prestacao_item i WHERE i.prestacao_id = f.id) AS versoes
+    (SELECT coalesce(array_agg(DISTINCT i.regra_versao_id) FILTER (WHERE i.regra_versao_id IS NOT NULL), '{}') FROM entrega_prestacao_item i WHERE i.prestacao_id = f.id) AS versoes,
+    (SELECT count(*)::int FROM entrega_prestacao_item i JOIN entrega_prestacao p2 ON p2.id = i.prestacao_id
+      WHERE i.prestacao_id = f.id AND i.regra_versao_id IS DISTINCT FROM entrega_regra_vigente_em(p2.unidade_id, i.fim_em)) AS posteriores
   FROM (${LER_FECHADAS}) f`;
 
 /**
@@ -773,6 +780,10 @@ export async function registrarAjusteDaPrestacao(db: Banco, ator: Ator | null, d
       const repetido = (await sql<{ prestacao_id: number }>`SELECT prestacao_id FROM entrega_prestacao_ajuste WHERE chave = ${d.chave}::uuid`.execute(trx)).rows[0];
       if (repetido && repetido.prestacao_id !== p.id) throw new ErroDeRegra("conflito", "Toque inválido. Atualize a tela.");
       if (!repetido) {
+        // O teto vale para a SOMA das diferenças da prestação (2ª rodada da revisão), não para cada uma.
+        const soma = Number((await sql<{ s: string }>`SELECT coalesce(sum(diferenca_centavos), 0)::text AS s FROM entrega_prestacao_ajuste WHERE prestacao_id = ${p.id}`.execute(trx)).rows[0]!.s);
+        if (Math.abs(soma + d.diferencaCentavos) > MAXIMO_DA_DIFERENCA_CENTAVOS)
+          throw new ErroDeRegra("dados_invalidos", `A soma das diferenças desta prestação vai até ${reais(MAXIMO_DA_DIFERENCA_CENTAVOS)} para mais ou para menos (já há ${reais(soma)}).`);
         const id = (
           await sql<{ id: number }>`
             INSERT INTO entrega_prestacao_ajuste (prestacao_id, diferenca_centavos, justificativa, chave, por)

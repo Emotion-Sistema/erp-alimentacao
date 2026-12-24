@@ -412,7 +412,52 @@ describe("a prestação de contas no caixa: as entregas, sem valores (RC-14; RC-
     // A entrega do bairro que já tinha valor continua pela versão do fim dela; a que esperava, pela versão que trouxe o bairro.
     expect(gravados[1]!.versao).toBe(v2);
     expect(gravados[0]!.versao).not.toBe(v2);
+    // O financeiro vê de onde veio o valor (uma regra salva depois do fim da entrega).
+    expect((await noFinanceiro(r2.prestacaoId)).entregasPorVersaoPosterior).toBe(1);
+    expect((await noFinanceiro(r.prestacaoId)).entregasPorVersaoPosterior).toBe(0);
     await salvarBairroDaLojaOnline(db, socio, { id: novo, nome: nomeNovo, taxaCentavos: 600, minutosEntrega: 25, ativo: false });
+  });
+
+  it("M5 (2ª rodada): só uma versão POR BAIRRO que traga o bairro destrava; por entrega ou diária salvas no meio não (nem mais caro, nem diária de dia passado)", async () => {
+    const valores = (extra: Record<number, number>) =>
+      verRegraDoMotoboy(db, socio).then((t) => t.bairros.filter((b) => b.ativo).map((b) => ({ bairroId: b.bairroId, valorCentavos: extra[b.bairroId] ?? 800 })));
+    await salvarRegraDoMotoboy(db, socio, { formato: "por_bairro", contaNaoEntregue: false, bairros: await valores({}) });
+    const nomeNovo = `Bairro Sonda ${s}`;
+    const novo = (await salvarBairroDaLojaOnline(db, socio, { nome: nomeNovo, taxaCentavos: 600, minutosEntrega: 25 })).bairros.find((b) => b.nome === nomeNovo)!.id;
+    const m = await pessoa("motoboy");
+    const x = await saidaNaRua(m, [novo]);
+    await entregue(m, x.entregas[0]!);
+    expect((await porSaida(m, x.saidaId)).impedimento).toMatch(nomeNovo);
+    // Sonda 1: o sócio salva "por entrega R$ 1.000" e logo depois "por bairro" com o bairro a R$ 5: vale R$ 5.
+    await salvarRegraDoMotoboy(db, socio, { formato: "por_entrega", porEntregaCentavos: 100_000, contaNaoEntregue: false });
+    expect((await porSaida(m, x.saidaId)).impedimento).toMatch(nomeNovo);
+    // Sonda 2: uma diária no meio também não destrava (nem paga diária do dia que passou).
+    await salvarRegraDoMotoboy(db, socio, { formato: "diaria", diariaCentavos: 8000 });
+    expect((await porSaida(m, x.saidaId)).impedimento).toMatch(nomeNovo);
+    await salvarRegraDoMotoboy(db, socio, { formato: "por_bairro", contaNaoEntregue: false, bairros: await valores({ [novo]: 500 }) });
+    const vBairro = await versaoAtual();
+    const r = await fechar(caixa, await porSaida(m, x.saidaId));
+    expect((await itens(r.prestacaoId)).map((i) => [i.valor, i.versao])).toEqual([[500, vBairro]]);
+    expect(await diariasDe(r.prestacaoId)).toEqual([]);
+    expect(await noFinanceiro(r.prestacaoId)).toMatchObject({ devidoCentavos: 500, entregasPorVersaoPosterior: 1 });
+    await salvarBairroDaLojaOnline(db, socio, { id: novo, nome: nomeNovo, taxaCentavos: 600, minutosEntrega: 25, ativo: false });
+  });
+
+  it("diária (2ª rodada, Q8): a versão é a da 1ª entrega do dia entre todas as do motoboy; a saída da tarde prestada antes não muda o valor do dia, sem dobrar", async () => {
+    await salvarRegraDoMotoboy(db, socio, { formato: "diaria", diariaCentavos: 5000 });
+    const manha = await versaoAtual();
+    const m = await pessoa("motoboy");
+    const a = await saidaNaRua(m);
+    await entregue(m, a.entregas[0]!);
+    await salvarRegraDoMotoboy(db, socio, { formato: "diaria", diariaCentavos: 8000 });
+    const b = await saidaNaRua(m);
+    await entregue(m, b.entregas[0]!);
+    // A saída da tarde é prestada primeiro: a diária do dia é a da manhã (R$ 50,00), uma vez só.
+    const rTarde = await fechar(caixa, await porSaida(m, b.saidaId));
+    expect(await diariasDe(rTarde.prestacaoId)).toEqual([{ dia: expect.any(String), valor: 5000, versao: manha }]);
+    const rManha = await fechar(caixa, await porSaida(m, a.saidaId));
+    expect(await diariasDe(rManha.prestacaoId)).toEqual([]);
+    expect((await noFinanceiro(rTarde.prestacaoId)).devidoCentavos! + (await noFinanceiro(rManha.prestacaoId)).devidoCentavos!).toBe(5000);
   });
 
   it("idempotência: o mesmo toque (a mesma chave) devolve a mesma prestação, também ao mesmo tempo; uma entrega não entra em duas", async () => {
@@ -518,6 +563,8 @@ describe("a diferença em dinheiro: só no financeiro, com justificativa, nunca 
     expect(await msg(200, "curta")).toMatch(/ao menos 10 letras/);
     expect(await msg(200, "1234567890 !!! ...")).toMatch(/ao menos 10 letras/);
     expect(await msg(200, "\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u00a0\u00a0")).toMatch(/ao menos 10 letras/);
+    // Os preenchimentos coreanos (letras no Unicode, mas invisíveis) não contam (2ª rodada da revisão).
+    expect(await msg(200, "\u3164\u3164\u3164\uffa0\uffa0\uffa0\u115f\u115f\u1160\u1160 ok")).toMatch(/ao menos 10 letras/);
     expect(await msg(0, "Combinado com o gerente")).toMatch(/Digite a diferença/);
     expect(await msg(2.5, "Combinado com o gerente")).toMatch(/centavos/);
     expect(await msg(1_000_001, "Combinado com o gerente")).toMatch(/vai até R\$ 10\.000,00/);
@@ -526,10 +573,25 @@ describe("a diferença em dinheiro: só no financeiro, com justificativa, nunca 
     const direto = (dif: number, just: string, por = fin.usuarioId) =>
       erroDoBanco(sql`INSERT INTO entrega_prestacao_ajuste (prestacao_id, diferenca_centavos, justificativa, chave, por) VALUES (${r.prestacaoId}, ${dif}, ${just}, ${randomUUID()}::uuid, ${por})`.execute(db));
     expect((await direto(100, "\u200bab\u200bcd\u00a0ef 12345 !!")).message).toMatch(/entrega_prestacao_ajuste_justificativa/);
+    expect((await direto(100, "ok\u3164\u3164\u3164\uffa0\uffa0\uffa0\u115f\u115f\u1160\u1160")).message).toMatch(/entrega_prestacao_ajuste_justificativa/);
     expect((await direto(0, "Combinado com o gerente")).message).toMatch(/entrega_prestacao_ajuste_valor/);
-    expect((await direto(2_000_000, "Combinado com o gerente")).message).toMatch(/entrega_prestacao_ajuste_valor/);
+    // O gatilho do teto (pela soma) vem antes da restrição do valor (por ajuste): os dois recusam.
+    expect((await direto(2_000_000, "Combinado com o gerente")).message).toMatch(/entrega_prestacao_ajuste_(valor|teto)/);
     expect((await direto(-700, "Desconto de um adiantamento")).message).toMatch(/abaixo de zero/);
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM entrega_prestacao_ajuste WHERE prestacao_id = ${r.prestacaoId}`.execute(db)).rows[0]!.n).toBe(0);
+  });
+
+  it("o teto vale para a SOMA das diferenças da prestação (2ª rodada): R$ 10.000,00 no total, para mais ou para menos (servidor e banco)", async () => {
+    const { r } = await prestacaoDe(500);
+    const fin = await atorDoCargo(db, "financeiro");
+    await ajustar(fin, r.prestacaoId, 600_000, "Primeira parte do combinado");
+    await ajustar(fin, r.prestacaoId, 400_000, "Segunda parte do combinado");
+    expect((await erroDe(ajustar(fin, r.prestacaoId, 1, "Terceira parte do combinado"))).message).toMatch(/soma das diferenças desta prestação vai até R\$ 10\.000,00/);
+    expect(
+      (await erroDoBanco(sql`INSERT INTO entrega_prestacao_ajuste (prestacao_id, diferenca_centavos, justificativa, chave, por) VALUES (${r.prestacaoId}, 1000000, 'Terceira parte do combinado', ${randomUUID()}::uuid, ${fin.usuarioId})`.execute(db))).message,
+    ).toMatch(/entrega_prestacao_ajuste_teto/);
+    // Voltar para menos continua permitido (a soma fica dentro do teto).
+    expect((await ajustar(fin, r.prestacaoId, -100_000, "Devolução de parte do combinado")).ajustesCentavos).toBe(900_000);
   });
 
   it("quem pode: o financeiro, os sócios e o administrador; o caixa e o gerente (não sócio) não veem nem ajustam; o motoboy nunca ajusta a própria", async () => {

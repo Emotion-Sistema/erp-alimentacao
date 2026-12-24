@@ -178,7 +178,8 @@ Regra crítica de **dinheiro**: tudo em centavos inteiros, só de inserção (aj
 quando (RC-17). Construída com as hipóteses H30 a H39 e refeita na revisão do PR 409 (o revisor aprovou com ressalvas: 5 MÉDIO)
 com as hipóteses H40 a H48, **aprovadas pela autorização de 24/12, noite** (decisões do coordenador, seguindo a recomendação do
 revisor). **H19 respondida pelo responsável (24/12/2026): "deixar para os sócios gerentes decidirem manualmente"**; a leitura
-"cadastro da regra pelos sócios, com o cálculo automático" é a H48 (para o responsável confirmar).
+"cadastro da regra pelos sócios, com o cálculo automático" é a H48, **confirmada pelo responsável em 24/12/2026 ("É a primeira
+opção")**.
 1. **A regra de quanto o motoboy recebe** (Configurações, seção **Motoboys**, "Pagamento dos motoboys"; ação nova
    `motoboys.regra_pagamento`, só os sócios e o programador). **Nasce "A definir"** (nenhuma versão no banco). Formatos, só
    como opção de cadastro: **valor fixo por entrega**, **valor por bairro** (todo bairro ativo precisa de valor ao salvar) e
@@ -191,22 +192,28 @@ revisor). **H19 respondida pelo responsável (24/12/2026): "deixar para os sóci
    as entregas com quem e quando.
 3. **O sistema grava o valor de cada entrega** pela versão da regra que valia na hora do **fim daquela entrega** (hora do
    servidor: o Entregue, o Não entregue ou o cancelamento do pedido; H42). A diária: uma por motoboy por **dia da loja** (o dia do
-   Saí, no fuso da unidade), com a versão que valia no fim da primeira entrega daquele dia (H43). O banco confere tudo de novo
+   Saí, no fuso da unidade), com a versão da primeira entrega daquele dia (pelo fim) que caiu numa versão diária, **entre todas
+   as entregas do motoboy naquele dia, prestadas ou não** (H43; 2ª rodada, Q8: a saída da tarde prestada antes não muda o
+   valor do dia, e a diária nunca sai em dobro; função `entrega_versao_da_diaria`). O banco confere tudo de novo
    (as mesmas funções `entrega_regra_vigente_em`, `entrega_valor_pela_regra` e `entrega_dia_da_loja`): o resultado, as horas, a
    versão, o valor, e que cada diária é de um dia de uma entrega da prestação (B1) e todo dia em regra diária tem a sua.
 4. **Bairro sem valor** numa regra por bairro (H45): a prestação **não fecha** ("Falta o valor do bairro X na regra dos
    motoboys: peça a um sócio") e os sócios recebem um alerta (uma vez por bairro por dia). O banco também recusa. Nada de
    prestação inteira "a definir" por causa de um bairro. Para destravar, o sócio salva a regra com o valor do bairro: a
-   entrega que esperava passa a valer pela primeira versão salva depois do fim dela que tem esse valor (função
-   `entrega_regra_da_entrega`); as outras entregas continuam pela versão do fim delas.
+   entrega que esperava passa a valer pela primeira versão **por bairro** salva depois do fim dela que **traz aquele bairro**
+   (função `entrega_regra_da_entrega`); uma versão de outro formato salva no meio (por entrega, diária) não destrava (2ª rodada
+   da revisão: senão a entrega podia sair mais cara, ou pagar diária de um dia passado). As outras entregas continuam pela
+   versão do fim delas. Em "A pagar aos motoboys" a prestação mostra quantas entregas tiveram o valor de uma versão posterior.
 5. **"A definir"** (regra não cadastrada, ou marcada "a definir", no fim da entrega): a prestação fecha (as entregas), o valor
    fica "A definir" com o motivo, **nunca R$ 0,00** (B4), e não entra no total.
 6. **O dinheiro fica com o financeiro** (H41): **"A pagar aos motoboys"** (`/financeiro/motoboys`, `financeiro.ver`) mostra o
    valor pela regra, as diferenças e o devido de cada prestação; os **totais por motoboy são somados no banco**, de todas as
-   prestações do período, sem limite; a lista mostra as 200 mais novas, com aviso de corte (H46). A **diferença em dinheiro**
+   prestações do período, sem limite; a lista mostra as 200 mais novas, com aviso de corte (H46). Quem só tem prestações "a
+   definir" aparece com o devido "A definir", nunca R$ 0,00. A **diferença em dinheiro**
    (a mais ou a menos) é um **ajuste** registrado ali por quem tem `financeiro.gerenciar` (financeiro, sócios, administrador,
-   programador), com **justificativa de ao menos 10 letras** (espaços, invisíveis, números e sinais não contam), até R$ 10.000,00
-   por ajuste, o devido nunca abaixo de zero, **nunca pelo próprio motoboy**, um ajuste depois do outro (a prestação travada);
+   programador), com **justificativa de ao menos 10 letras** (espaços, invisíveis, números e sinais não contam; nem os
+   preenchimentos coreanos U+115F, U+1160, U+3164 e U+FFA0, que o Unicode chama de letra), a **soma das diferenças** da
+   prestação até R$ 10.000,00 para mais ou para menos (2ª rodada), o devido nunca abaixo de zero, **nunca pelo próprio motoboy**, um ajuste depois do outro (a prestação travada);
    conferido no servidor e no banco. O caixa e o gerente (não sócio) não veem nem ajustam.
 7. **Idempotência e concorrência**: a chave do toque (a mesma enquanto a gaveta está aberta) devolve a mesma prestação e o
    mesmo ajuste. **Uma entrega entra numa prestação só** (chave primária). Dois caixas com as mesmas entregas: o primeiro fecha;
@@ -232,6 +239,9 @@ revisor). **H19 respondida pelo responsável (24/12/2026): "deixar para os sóci
 - **Prestação fechada "a definir"** continua "a definir" mesmo depois que a regra for cadastrada (o passado não é
   recalculado). Se o responsável quiser acertar pelo sistema, entra um acerto como movimento novo (PR próprio).
 - **P5 (pagar na entrega, H21 respondida: sim):** dinheiro, maquininha e Pix na maquininha. PR próprio, depois da P3.
+- **Desempenho (anotado na 2ª rodada da revisão):** a lista das entregas sem prestação (`entregasSemPrestacao`) percorre todas
+  as entregas da unidade (sem a janela de 30 dias, M4). Com muitos anos de entregas, criar um índice parcial ou uma marca
+  "pendente" mantida pelos gatilhos (como a `entrega_pedido_aberto` da parte 1).
 - **B8 (anotado na revisão):** uma versão da regra gravada numa transação que demorou a confirmar pode ter a hora de criação
   um pouco antes do fim de uma entrega e só aparecer depois; o domínio e o banco usam a mesma conta (a hora gravada), então não
   divergem. Se um dia importar, a versão passa a valer pela hora da confirmação.
@@ -355,20 +365,22 @@ revisor). **H19 respondida pelo responsável (24/12/2026): "deixar para os sóci
   **Aprovada pela autorização de 24/12, noite.**
 - **H42 (P3, M3). A versão da regra de cada entrega** é a que valia no fim dela (hora do servidor), gravada por entrega.
   Substitui a H37 (o caixa não escolhe nem vê a versão). **Aprovada pela autorização de 24/12, noite.**
-- **H43 (P3, M3). A diária** usa a versão que valia no fim da primeira entrega do dia (o dia do Saí, no fuso da unidade).
+- **H43 (P3, M3). A diária** usa a versão da primeira entrega do dia (o dia do Saí, no fuso da unidade) em versão diária,
+  entre todas as entregas do motoboy naquele dia (2ª rodada, Q8).
   Ajusta a H36. **Aprovada pela autorização de 24/12, noite.**
 - **H44 (P3, M4). Nada some com o tempo**: a prestação vê as entregas sem prestação de qualquer data; as de mais de 30 dias
   aparecem em destaque. Substitui a H39. **Aprovada pela autorização de 24/12, noite.**
 - **H45 (P3, M5). Bairro sem valor**: recusa o fechamento com o nome do bairro e avisa os sócios (dono, sócio gerente e
-  programador); quando o sócio cadastra o valor do bairro, a entrega que esperava usa a primeira versão salva depois do fim
-  dela que tem esse valor. Recomendo: sim (senão a entrega ficaria presa para sempre). **Aprovada pela autorização de 24/12, noite.**
+  programador); quando o sócio cadastra o valor do bairro, a entrega que esperava usa a primeira versão por bairro salva depois
+  do fim dela que traz esse bairro (nunca outro formato). Recomendo: sim (senão a entrega ficaria presa para sempre). **Aprovada pela autorização de 24/12, noite.**
 - **H46 (P3, M2). Totais do financeiro** somados no banco, sem limite; a lista com até 200 prestações e o aviso de corte.
   **Aprovada pela autorização de 24/12, noite.**
 - **H47 (P3, B7). Trava da regra no fechamento**: a prestação pega a trava da regra da unidade (compartilhada), depois das
   entregas e antes da do motoboy; salvar a regra pega a mesma trava (exclusiva). **Aprovada pela autorização de 24/12, noite.**
 - **H48 (P3). Leitura da H19**: "deixar para os sócios gerentes decidirem manualmente" = os sócios cadastram a regra na gestão e
-  o sistema calcula sozinho o valor de cada entrega pela regra marcada. **Para o responsável confirmar** (se ele quis dizer que
-  os sócios digitam o valor de cada prestação à mão, muda a P3).
+  o sistema calcula sozinho o valor de cada entrega pela regra marcada. **Confirmada pelo responsável em 24/12/2026 ("É a
+  primeira opção")**: os sócios cadastram a regra uma vez e o sistema calcula sozinho; mudar a regra só vale dali em diante; o
+  caixa não vê valores.
 
 ## Alternativas descartadas
 - **O caixa marcar Entregue no lugar do motoboy**: o Entregue é de quem entrega (matriz); o caixa organiza.

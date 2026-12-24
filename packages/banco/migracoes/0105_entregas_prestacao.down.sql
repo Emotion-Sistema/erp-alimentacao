@@ -17,6 +17,7 @@ DROP FUNCTION entrega_prestacao_ajuste_confere();
 DROP FUNCTION entrega_prestacao_soma_confere();
 DROP FUNCTION entrega_prestacao_diaria_confere();
 DROP FUNCTION entrega_prestacao_item_confere();
+DROP FUNCTION entrega_versao_da_diaria(integer, integer, date);
 DROP FUNCTION entrega_regra_da_entrega(integer, timestamptz, text, integer);
 DROP FUNCTION entrega_valor_pela_regra(integer, text, integer);
 DROP FUNCTION entrega_prestacao_confere();

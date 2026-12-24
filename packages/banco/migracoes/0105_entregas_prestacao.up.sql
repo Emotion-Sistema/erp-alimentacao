@@ -111,8 +111,9 @@ BEGIN
 END $$;
 
 -- A versão que vale para uma entrega: a que valia no fim dela (M3). Se era por bairro e não tinha o valor do bairro da entrega
--- (M5), vale a primeira versão salva depois que dá valor a ela: é assim que os sócios destravam a prestação (cadastram o bairro
--- que faltava). Sem nenhuma, fica a do fim (e o fechamento continua recusado).
+-- (M5), vale a primeira versão POR BAIRRO salva depois que traz o valor daquele bairro: é assim que os sócios destravam a
+-- prestação (cadastram o bairro que faltava). Nunca uma versão de outro formato salva no meio (por entrega, diária): ela não
+-- destrava (2ª rodada da revisão do PR 409). Sem nenhuma, fica a do fim (e o fechamento continua recusado).
 CREATE FUNCTION entrega_regra_da_entrega(p_unidade integer, p_fim timestamptz, p_resultado text, p_bairro integer) RETURNS integer
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -122,12 +123,35 @@ BEGIN
   IF v_versao IS NOT NULL AND entrega_valor_pela_regra(v_versao, p_resultado, p_bairro) IS NULL
      AND (SELECT formato FROM entrega_regra_versao WHERE id = v_versao) = 'por_bairro' THEN
     SELECT v.id INTO v_depois FROM entrega_regra_versao v
-    WHERE v.unidade_id = p_unidade AND v.criada_em > p_fim AND entrega_valor_pela_regra(v.id, p_resultado, p_bairro) IS NOT NULL
+    WHERE v.unidade_id = p_unidade AND v.criada_em > p_fim AND v.formato = 'por_bairro'
+      AND EXISTS (SELECT 1 FROM entrega_regra_bairro b WHERE b.versao_id = v.id AND b.bairro_id = p_bairro)
     ORDER BY v.criada_em, v.id LIMIT 1;
     RETURN coalesce(v_depois, v_versao);
   END IF;
   RETURN v_versao;
 END $$;
+
+-- A versão da diária de um motoboy num dia da loja: a da PRIMEIRA entrega daquele dia (pelo fim, hora do servidor) que caiu
+-- numa versão diária, entre todas as entregas dele que terminaram na rua naquele dia, prestadas ou não (2ª rodada da revisão,
+-- Q8: a saída da tarde prestada antes não muda o valor do dia).
+CREATE FUNCTION entrega_versao_da_diaria(p_unidade integer, p_motoboy integer, p_dia date) RETURNS integer
+LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT r.versao FROM (
+    SELECT x.id, x.fim, entrega_regra_da_entrega(p_unidade, x.fim, x.resultado, x.bairro) AS versao FROM (
+      SELECT e.id, o.bairro_id AS bairro,
+        CASE WHEN f.tipo IN ('entregue', 'nao_entregue') THEN f.tipo WHEN f.tipo IS NULL AND pf.situacao = 'cancelado' THEN 'cancelada' END AS resultado,
+        CASE WHEN f.tipo IN ('entregue', 'nao_entregue') THEN f.em WHEN f.tipo IS NULL AND pf.situacao = 'cancelado' THEN pf.em END AS fim
+      FROM entrega e
+      JOIN entrega_saida s ON s.id = e.saida_id AND s.unidade_id = p_unidade AND s.motoboy_id = p_motoboy
+      JOIN entrega_evento sa ON sa.entrega_id = e.id AND sa.tipo = 'saiu'
+      LEFT JOIN loja_pedido o ON o.pedido_id = e.pedido_id
+      LEFT JOIN pedido_fim pf ON pf.pedido_id = e.pedido_id
+      LEFT JOIN LATERAL (SELECT x.tipo, x.em FROM entrega_evento x WHERE x.entrega_id = e.id AND x.tipo IN ('entregue', 'nao_entregue', 'tirada') LIMIT 1) f ON true
+      WHERE entrega_dia_da_loja(p_unidade, sa.em) = p_dia
+    ) x WHERE x.resultado IS NOT NULL
+  ) r JOIN entrega_regra_versao v ON v.id = r.versao AND v.formato = 'diaria'
+  ORDER BY r.fim, r.id LIMIT 1
+$$;
 
 -- ---------------------------------------------------------------- 2. a prestação de contas (as entregas, sem valores)
 
@@ -184,10 +208,11 @@ CREATE TABLE entrega_prestacao_ajuste (
   prestacao_id        integer NOT NULL REFERENCES entrega_prestacao (id),
   -- A mais (positivo) ou a menos (negativo), até R$ 10.000,00.
   diferenca_centavos  integer NOT NULL CONSTRAINT entrega_prestacao_ajuste_valor CHECK (diferenca_centavos <> 0 AND diferenca_centavos BETWEEN -1000000 AND 1000000),
-  -- Ao menos 10 letras de verdade: sem contar espaços, invisíveis, números nem pontuação (o domínio conta as letras).
+  -- Ao menos 10 letras de verdade: sem contar espaços, invisíveis (também os preenchimentos coreanos U+115F, U+1160, U+3164,
+  -- U+FFA0 e o braille vazio U+2800), números nem pontuação (o domínio conta as letras do mesmo jeito).
   justificativa       text NOT NULL CONSTRAINT entrega_prestacao_ajuste_justificativa CHECK (
     char_length(justificativa) <= 300 AND justificativa !~ '[[:cntrl:]]' AND justificativa = btrim(justificativa)
-    AND char_length(regexp_replace(justificativa, '[[:space:][:punct:][:digit:]\u00a0\u00ad\u200b-\u200f\u2028-\u202f\u205f-\u206f\ufeff]', '', 'g')) >= 10),
+    AND char_length(regexp_replace(justificativa, '[[:space:][:punct:][:digit:]\u00a0\u00ad\u115f\u1160\u200b-\u200f\u2028-\u202f\u205f-\u206f\u2800\u3164\ufeff\uffa0]', '', 'g')) >= 10),
   -- Idempotência do toque "Registrar a diferença" (repetir não grava outra).
   chave               uuid NOT NULL CONSTRAINT entrega_prestacao_ajuste_chave UNIQUE,
   por                 integer NOT NULL REFERENCES usuario (id),
@@ -300,7 +325,8 @@ END $$;
 CREATE TRIGGER entrega_prestacao_diaria_confere BEFORE INSERT ON entrega_prestacao_diaria FOR EACH ROW EXECUTE FUNCTION entrega_prestacao_diaria_confere();
 
 -- No fim da transação: a prestação tem ao menos uma entrega; no modo saída, nenhuma entrega da saída ficou na rua ou de fora;
--- cada diária é de um dia (do Saí) de uma entrega da prestação com aquela versão diária (revisão do PR 409, B1); e todo dia com
+-- cada diária é de um dia (do Saí) de uma entrega da prestação numa versão diária (revisão do PR 409, B1), com a versão da
+-- primeira entrega daquele dia (todas as prestações; `entrega_versao_da_diaria`); e todo dia com
 -- entrega numa versão diária tem a diária (nesta prestação ou numa anterior).
 CREATE FUNCTION entrega_prestacao_soma_confere() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -322,8 +348,9 @@ BEGIN
   END IF;
   IF EXISTS (
     SELECT 1 FROM entrega_prestacao_diaria d WHERE d.prestacao_id = v_id
-      AND NOT EXISTS (SELECT 1 FROM entrega_prestacao_item i WHERE i.prestacao_id = v_id AND i.regra_versao_id = d.regra_versao_id
-                        AND entrega_dia_da_loja(p.unidade_id, i.saiu_em) = d.dia)
+      AND (NOT EXISTS (SELECT 1 FROM entrega_prestacao_item i JOIN entrega_regra_versao v ON v.id = i.regra_versao_id AND v.formato = 'diaria'
+                       WHERE i.prestacao_id = v_id AND entrega_dia_da_loja(p.unidade_id, i.saiu_em) = d.dia)
+           OR d.regra_versao_id IS DISTINCT FROM entrega_versao_da_diaria(p.unidade_id, p.motoboy_id, d.dia))
   ) THEN
     RAISE EXCEPTION 'entrega_prestacao: diária de um dia sem entrega nesta prestação' USING ERRCODE = 'check_violation';
   END IF;
@@ -345,7 +372,8 @@ CREATE CONSTRAINT TRIGGER entrega_prestacao_diaria_soma AFTER INSERT ON entrega_
   FOR EACH ROW EXECUTE FUNCTION entrega_prestacao_soma_confere();
 
 -- O ajuste: a prestação travada (um ajuste depois do outro); quem ajusta não é o motoboy da prestação; só com o valor pela
--- regra definido (nenhuma entrega "a definir"); o devido (entregas + diárias + ajustes) nunca fica abaixo de zero.
+-- regra definido (nenhuma entrega "a definir"); a soma das diferenças vai até R$ 10.000,00 para mais ou para menos; o devido
+-- (entregas + diárias + ajustes) nunca fica abaixo de zero.
 CREATE FUNCTION entrega_prestacao_ajuste_confere() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   p entrega_prestacao%ROWTYPE;
@@ -365,6 +393,9 @@ BEGIN
             + (SELECT coalesce(sum(d.valor_centavos), 0) FROM entrega_prestacao_diaria d WHERE d.prestacao_id = p.id)
             + (SELECT coalesce(sum(a.diferenca_centavos), 0) FROM entrega_prestacao_ajuste a WHERE a.prestacao_id = p.id)
             + NEW.diferenca_centavos;
+  IF abs((SELECT coalesce(sum(a.diferenca_centavos), 0) FROM entrega_prestacao_ajuste a WHERE a.prestacao_id = p.id) + NEW.diferenca_centavos) > 1000000 THEN
+    RAISE EXCEPTION 'entrega_prestacao_ajuste_teto: a soma das diferenças passaria de R$ 10.000,00' USING ERRCODE = 'check_violation';
+  END IF;
   IF v_devido < 0 THEN
     RAISE EXCEPTION 'entrega_prestacao_ajuste_negativo: o devido ficaria abaixo de zero' USING ERRCODE = 'check_violation';
   END IF;

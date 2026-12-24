@@ -23,6 +23,8 @@ import { BlocoDoPainel, NumeroDoPainel, NumerosDoPainel, PeriodosDoPainel } from
 
 const PERIODOS = [7, 30, 90] as const;
 const valorOuADefinir = (c: number | null) => (c === null ? "A definir" : reais(c));
+/** O devido de um grupo: quem só tem prestações "a definir" mostra "A definir", nunca R$ 0,00 (B4). */
+const devidoDoGrupo = (centavos: number, prestacoes: number, aDefinir: number) => (prestacoes > 0 && prestacoes === aDefinir ? "A definir" : reais(centavos));
 
 export function APagarAosMotoboys() {
   const [dias, setDias] = useState<(typeof PERIODOS)[number]>(30);
@@ -68,7 +70,7 @@ export function APagarAosMotoboys() {
       )}
       {dados && (
         <NumerosDoPainel rotulo="Números do período">
-          <NumeroDoPainel id="total" rotulo="Devido no período" icone="moto" valor={reais(dados.totalCentavos)} />
+          <NumeroDoPainel id="total" rotulo="Devido no período" icone="moto" valor={devidoDoGrupo(dados.totalCentavos, dados.prestacoes, dados.aDefinir)} />
           <NumeroDoPainel id="a-definir" rotulo="Prestações a definir" icone="moto" valor={String(dados.aDefinir)} />
         </NumerosDoPainel>
       )}
@@ -104,7 +106,7 @@ export function APagarAosMotoboys() {
                       <td data-rotulo="Prestações">{m.prestacoes}</td>
                       <td data-rotulo="A definir">{m.aDefinir}</td>
                       <td data-rotulo="Com diferença">{m.comAjuste}</td>
-                      <td data-rotulo="Devido">{reais(m.devidoCentavos)}</td>
+                      <td data-rotulo="Devido">{devidoDoGrupo(m.devidoCentavos, m.prestacoes, m.aDefinir)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -114,7 +116,7 @@ export function APagarAosMotoboys() {
                     <td data-rotulo="Prestações">{dados.prestacoes}</td>
                     <td data-rotulo="A definir">{dados.aDefinir}</td>
                     <td data-rotulo="Com diferença">{dados.motoboys.reduce((s, m) => s + m.comAjuste, 0)}</td>
-                    <td data-rotulo="Devido">{reais(dados.totalCentavos)}</td>
+                    <td data-rotulo="Devido">{devidoDoGrupo(dados.totalCentavos, dados.prestacoes, dados.aDefinir)}</td>
                   </tr>
                 </tfoot>
               </table>
@@ -155,7 +157,14 @@ export function APagarAosMotoboys() {
                             <SeloDeSituacao situacao="atencao">A definir</SeloDeSituacao> <span className="lp-suave">{p.motivoADefinir}</span>
                           </>
                         ) : (
-                          reais(p.pelaRegraCentavos)
+                          <>
+                            {reais(p.pelaRegraCentavos)}
+                            {p.entregasPorVersaoPosterior > 0 && (
+                              <span className="mb-ajuste lp-suave" data-testid={`posterior-${p.prestacaoId}`}>
+                                {`${p.entregasPorVersaoPosterior === 1 ? "1 entrega com o valor" : `${p.entregasPorVersaoPosterior} entregas com o valor`} de uma regra salva depois do fim dela (o bairro que faltava)`}
+                              </span>
+                            )}
+                          </>
                         )}
                       </td>
                       <td data-rotulo="Diferença">

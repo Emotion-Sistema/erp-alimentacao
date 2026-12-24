@@ -63,6 +63,7 @@ const FUNCOES = [
   "entrega_regra_versao_completa",
   "entrega_regra_vigente_em",
   "entrega_valor_pela_regra",
+  "entrega_versao_da_diaria",
 ];
 const tabelas = async () =>
   (await q<{ t: string }>("SELECT tablename::text AS t FROM pg_tables WHERE schemaname = 'public' AND tablename = ANY($1::text[]) ORDER BY 1", [TABELAS])).map((r) => r.t);
