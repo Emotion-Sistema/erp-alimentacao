@@ -9,10 +9,10 @@
 import type { IconeDoMenu } from "./aplicativos";
 import { CARGOS, NOME_DO_CARGO, pode, type Acao, type Cargo } from "./permissoes";
 
-export const CODIGOS_DAS_SECOES = ["caixa", "loja", "cozinha", "cardapio", "loja-online", "fiscal"] as const;
+export const CODIGOS_DAS_SECOES = ["caixa", "loja", "cozinha", "cardapio", "loja-online", "motoboys", "fiscal"] as const;
 export type CodigoDaSecao = (typeof CODIGOS_DAS_SECOES)[number];
 
-export const CODIGOS_DAS_TELAS = ["caixa", "horarios", "turnos", "tipos-producao", "estacoes", "precos-site", "loja-online", "fiscal"] as const;
+export const CODIGOS_DAS_TELAS = ["caixa", "horarios", "turnos", "tipos-producao", "estacoes", "precos-site", "loja-online", "motoboys", "fiscal"] as const;
 export type CodigoDaTela = (typeof CODIGOS_DAS_TELAS)[number];
 
 export type TelaDeConfiguracao = {
@@ -70,6 +70,14 @@ export const SECOES_DE_CONFIGURACOES: readonly SecaoDeConfiguracoes[] = [
     nome: "Loja online",
     icone: "entrega",
     telas: [{ codigo: "loja-online", nome: "Loja online", caminhoAntigo: null, acao: "delivery.configurar" }],
+  },
+  {
+    // Pagamento dos motoboys (E29 parte 3, decisão 0073; H19 respondida em 24/12/2026: os sócios definem): a regra de quanto o motoboy recebe, em versões. Nasceu
+    // aqui, sem endereço antigo. Só os sócios e o programador (motoboys.regra_pagamento) veem a seção.
+    codigo: "motoboys",
+    nome: "Motoboys",
+    icone: "moto",
+    telas: [{ codigo: "motoboys", nome: "Pagamento dos motoboys", caminhoAntigo: null, acao: "motoboys.regra_pagamento" }],
   },
   {
     // Configuração fiscal da loja (E20 parte 1, decisão 0048): nasceu aqui, sem endereço antigo. Só quem muda

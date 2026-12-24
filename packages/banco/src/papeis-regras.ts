@@ -98,6 +98,10 @@ export const PERMISSOES_DAS_TABELAS = `
     -- o worker não precisa dela.
     REVOKE INSERT, UPDATE ON entrega_pedido_aberto FROM erp_app;
     REVOKE ALL ON entrega_pedido_aberto FROM erp_worker;
+    -- A regra de quanto o motoboy recebe e a prestação de contas (migração 0105, decisão 0073, E29 parte 3): dinheiro. Só a
+    -- gestão grava (o sócio, a regra; o caixa, a prestação), só de inserção (gatilhos); o worker não precisa de nada delas.
+    REVOKE ALL ON entrega_regra_versao, entrega_regra_bairro, entrega_prestacao, entrega_prestacao_item, entrega_prestacao_diaria,
+      entrega_prestacao_ajuste FROM erp_worker;
     -- Avisos no celular da loja online (migração 0087, decisão 0071): o endereço e as chaves do aparelho do cliente. A gestão
     -- nunca lê o endereço, as chaves nem os avisos enviados; só pode ENCERRAR a inscrição (como a loja), para a exclusão a
     -- pedido da conta (LGPD) rodar com o papel do aplicativo também. O worker lê, cria os avisos e apaga os dados do aparelho.

@@ -91,6 +91,7 @@ export const FRASE_DA_ACAO: Readonly<Record<Acao, { grupo: GrupoDaTabelaDeCargos
   "contabil.ver": { grupo: "Financeiro", frase: "Ver e baixar o pacote para o contador" },
   "funcionarios.consumo": { grupo: "Financeiro", frase: "Ver o consumo, o saldo e o extrato da conta dos funcionários" },
   "funcionarios.aviso_conta": { grupo: "Financeiro", frase: "Definir o valor que gera o aviso da conta do funcionário" },
+  "motoboys.regra_pagamento": { grupo: "Financeiro", frase: "Definir quanto o motoboy recebe (por entrega, por bairro ou diária)" },
   "convenios.gerenciar": { grupo: "Financeiro", frase: "Cadastrar os convênios de almoço das empresas: regras do acordo e lista de pessoas" },
   // Notas fiscais (decisão 0048): a situação de cada nota não é dinheiro da empresa. H2 respondida em 18/12/2026: emitir
   // (supervisor e caixa também) e cancelar (só a gerência) são duas ações.

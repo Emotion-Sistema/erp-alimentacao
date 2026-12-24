@@ -20,3 +20,20 @@
 .casca .mb-situacao { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-1) var(--espaco-2); }
 .casca .mb-itens { font-size: 0.8125rem; color: var(--cor-texto-suave); }
 .casca .mb-confirma { display: inline-flex; gap: var(--espaco-2); }
+/* Prestação de contas do motoboy (E29 parte 3, decisão 0073). */
+.casca .mb-prestacao {
+  border: 1px solid var(--cor-linha);
+  border-radius: var(--raio-pequeno);
+  background: var(--cor-cartao);
+  padding: var(--espaco-3);
+  margin: 0 0 var(--espaco-4);
+}
+.casca .mb-subtitulo { font-size: 0.875rem; font-weight: var(--peso-forte); margin: var(--espaco-3) 0 var(--espaco-2); }
+.casca .mb-prestacao__regra { margin: 0 0 var(--espaco-3); font-size: 0.875rem; display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2); }
+.casca .mb-prestacao__lista, .casca .mb-prestacao__fechadas, .casca .mb-prestacao__entregas { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--espaco-2); }
+.casca .mb-prestacao__motoboy { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--espaco-2); }
+.casca .mb-prestacao__nome { display: inline-flex; flex-wrap: wrap; gap: var(--espaco-1); align-items: baseline; }
+.casca .mb-prestacao__botoes { display: inline-flex; flex-wrap: wrap; gap: var(--espaco-2); }
+.casca .mb-prestacao__fechadas { font-size: 0.875rem; }
+.casca .mb-prestacao__entregas li { display: flex; justify-content: space-between; gap: var(--espaco-3); border-bottom: 1px solid var(--cor-linha); padding: var(--espaco-1) 0; }
+.casca .mb-prestacao__total { margin: var(--espaco-3) 0; }
