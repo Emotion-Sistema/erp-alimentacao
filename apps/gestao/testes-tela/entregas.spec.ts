@@ -318,7 +318,8 @@ test("3 códigos errados travam; o caixa recebe o aviso, fala com o cliente e li
   const { saida, codigo } = await aceitarESair(motoboy, cliente, "Karina");
   for (const restam of ["Restam 2 tentativas", "Resta 1 tentativa"]) {
     await digitarCodigo(motoboy, saida, "Karina", errado(codigo));
-    await expect(motoboy.getByText(new RegExp(restam))).toBeVisible();
+    // O erro do toque (a explicação do campo também passa a dizer quantas restam).
+    await expect(motoboy.getByText(new RegExp(`Código errado\\. ${restam}`))).toBeVisible();
   }
   await digitarCodigo(motoboy, saida, "Karina", errado(codigo));
   await expect(saida).toContainText("Código travado: 3 erros seguidos. Ligue para o caixa", { timeout: 15_000 });

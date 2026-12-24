@@ -173,12 +173,13 @@ ok "loja pública (erp_loja) lê o cardápio, mas não lê as tabelas internas, 
 # que são de um caminho só (migração 0097, H44 e H55 da 0072): entrar no Clube é da loja; liberar e recusar a entrada, da
 # gestão; vencer as entradas sem conferência, do worker. Migração 0098: pedir a cortesia de aniversário (e saber se ela está
 # à disposição) é da loja; refazer a comparação, só dos gatilhos; "Está certo" e "Tirar do Clube", da gestão; o presente de
-# aniversário de uma conta, ninguém chama direto (só a cortesia pedida). Cada papel do site, só as
+# aniversário de uma conta, ninguém chama direto (só a cortesia pedida). A tentativa do código da entrega (migração 0101) é
+# só da gestão. Cada papel do site, só as
 # suas; os papéis do site com erro "terse" no registro (sem a linha com dados pessoais).
 funcoes() { sql "SELECT coalesce(string_agg(p.proname, ',' ORDER BY p.proname), '') FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND $1"; }
 [ "$(funcoes "has_function_privilege('public', p.oid, 'EXECUTE')")" = "" ] || falha "alguma função executa para PUBLIC"
 [ "$(funcoes "NOT has_function_privilege('erp_app', p.oid, 'EXECUTE')")" = "clube_alteracao_reconferir,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entradas_vencer,clube_presente_aniversario" ] || falha "aplicativo sem EXECUTE em alguma função (ou com uma que é só da loja ou do worker)"
-[ "$(funcoes "NOT has_function_privilege('erp_worker', p.oid, 'EXECUTE')")" = "clube_alteracao_certo,clube_alteracao_reconferir,clube_alteracao_tirar,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_liberar,clube_entrada_recusar,clube_presente_aniversario" ] || falha "worker sem EXECUTE em alguma função (ou com uma que é só da loja ou da gestão)"
+[ "$(funcoes "NOT has_function_privilege('erp_worker', p.oid, 'EXECUTE')")" = "clube_alteracao_certo,clube_alteracao_reconferir,clube_alteracao_tirar,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_liberar,clube_entrada_recusar,clube_presente_aniversario,entrega_codigo_tentar" ] || falha "worker sem EXECUTE em alguma função (ou com uma que é só da loja ou da gestão)"
 [ "$(funcoes "has_function_privilege('erp_site_orcamento', p.oid, 'EXECUTE')")" = "registrar_orcamento,site_contar" ] || falha "papel do orçamento executa outra função"
 [ "$(funcoes "has_function_privilege('erp_site', p.oid, 'EXECUTE')")" = "site_cardapio_da_previa,site_foto_da_previa,site_fotos_da_previa,site_ler_previa,site_situacao_da_categoria,site_slug" ] || falha "papel do site executa outra função"
 # A loja pública (decisões 0059, 0061 e 0062): só as que ela chama; SECURITY DEFINER, só as estreitas (nunca a confirmação da
