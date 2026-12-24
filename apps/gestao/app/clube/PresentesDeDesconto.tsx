@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Aba "Presentes", parte de baixo: os PRESENTES DE DESCONTO EM PRODUTO (decisão 0072, parte 6a; migração 0106). Os sócios
+ * Aba "Presentes", parte de baixo: os PRESENTES DE DESCONTO EM PRODUTO (decisão 0072, parte 6a; migração 0107). Os sócios
  * (e o programador) criam um presente que dá um percentual em 1 unidade de um produto, ou de um produto de uma categoria, até
  * uma data (de hoje a 90 dias). Nunca valor em reais (H45): a tela nem tem esse campo. O presente não muda depois: para mudar,
  * encerre e crie outro. A lista mostra quantos membros já usaram (só o número). Grava em POST /api/clube/presentes-desconto
