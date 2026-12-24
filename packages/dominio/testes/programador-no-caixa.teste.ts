@@ -107,7 +107,10 @@ describe("o programador no caixa (19/12/2026)", () => {
     const pagamentos = (await sql<{ por: number; sessao_id: number; valor_centavos: number }>`SELECT por, sessao_id, valor_centavos FROM pedido_pagamento WHERE pedido_id = ${pedidoId}`.execute(db)).rows;
     expect(pagamentos).toEqual([{ por: prog.usuarioId, sessao_id: sessaoId, valor_centavos: 1800 }]);
     expect((await calcularConta(db, pedidoId)).quitada).toBe(true);
-    const aud = (await sql<{ usuario_id: number }>`SELECT usuario_id FROM auditoria WHERE acao = 'pagamento.marcar_pago' AND resultado = 'permitido' AND alvo_id = ${String(pedidoId)}`.execute(db)).rows;
+    // Só a auditoria DESTE pedido: a mesma ação também registra outros alvos (ver a conta de um funcionário grava
+    // alvo_tipo 'funcionario_conta' com o id da pessoa, que pode ter o mesmo número do pedido; falhou no CI do PR 410).
+    const aud = (await sql<{ usuario_id: number }>`SELECT usuario_id FROM auditoria WHERE acao = 'pagamento.marcar_pago' AND resultado = 'permitido'
+      AND alvo_tipo = 'pedido' AND alvo_id = ${String(pedidoId)}`.execute(db)).rows;
     expect(aud.length).toBeGreaterThan(0);
     expect(aud.every((a) => a.usuario_id === prog.usuarioId)).toBe(true);
     // RC-01: o Pago não baixa estoque nem cria ticket.

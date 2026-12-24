@@ -706,7 +706,7 @@ describe("a troca de regra disputando com o Pagar", () => {
   /** Espera até alguma conexão estar parada esperando a trava das regras do Clube. */
   async function alguemEsperando() {
     for (let i = 0; i < 200; i++) {
-      const r = await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND objid = hashtext('clube_regras')::oid`.execute(db);
+      const r = await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND objid = hashtext('clube_regras')::oid AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`.execute(db);
       if (r.rows[0]!.n > 0) return;
       await new Promise((ok) => setTimeout(ok, 25));
     }
