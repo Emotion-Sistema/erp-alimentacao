@@ -456,7 +456,12 @@ describe("toque repetido, sem sinal e ao mesmo tempo", () => {
   it("corridas sem impasse (uma ordem só: pedido antes da entrega): Entregue × liberação do caixa, Entregue × mais 3 tentativas, reenvio em lote", { timeout: 120_000 }, async () => {
     /** Toda recusa é uma regra (nunca um impasse 40P01 nem outro erro do banco). */
     const soRegras = (r: PromiseSettledResult<unknown>[]) => {
-      for (const x of r) if (x.status === "rejected") expect(x.reason, String((x.reason as { code?: string }).code ?? (x.reason as Error).message)).toBeInstanceOf(ErroDeRegra);
+      for (const x of r)
+        if (x.status === "rejected") {
+          expect(x.reason, String((x.reason as { code?: string }).code ?? (x.reason as Error).message)).toBeInstanceOf(ErroDeRegra);
+          // O impasse (40P01) também vira "conflito", com a mensagem própria: aqui não pode aparecer nenhum.
+          expect((x.reason as Error).message).not.toMatch(/mudou agora mesmo/);
+        }
     };
     for (let rodada = 0; rodada < 6; rodada++) {
       // Entregue com o código certo × "entregar sem o código" do caixa: o Entregue vale uma vez, o pedido fecha.

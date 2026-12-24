@@ -67,15 +67,28 @@ async function daUnidade(db: Banco, ator: Ator | null, acao: "motoboys.organizar
   return { ...quem, unidadeId: quem.unidadeId };
 }
 
-/** O gatilho do banco recusou (migração 0099): vira um aviso claro, sem detalhe técnico. */
+/**
+ * O gatilho do banco recusou (migração 0099), ou o banco desfez a transação por impasse de travas (40P01): vira um aviso
+ * claro, sem detalhe técnico. O impasse não deve acontecer (todas as travas seguem a mesma ordem: pedido, saída, entrega;
+ * revisão do PR 399, 2ª rodada); isto é só a rede de segurança.
+ */
 async function noBanco<T>(fn: () => Promise<T>, mensagem: string): Promise<T> {
   try {
     return await fn();
   } catch (e) {
     const codigo = (e as { code?: string }).code;
+    if (codigo === "40P01") throw new ErroDeRegra("conflito", "Esta entrega mudou agora mesmo. Atualize a tela.");
     if ((codigo === "23505" || codigo === "23514") && /entrega/.test(String((e as Error).message))) throw new ErroDeRegra("conflito", mensagem);
     throw e;
   }
+}
+
+/**
+ * Trava os pedidos ANTES de qualquer entrega ou saída (a ordem única de travas: pedido, saída, entrega; a mesma do gatilho
+ * `entrega_evento_confere`). Em ordem de id, sem impasse entre duas saídas.
+ */
+async function travarPedidos(trx: Banco, pedidoIds: number[]): Promise<void> {
+  if (pedidoIds.length) await sql`SELECT id FROM pedido WHERE id = ANY(${pedidoIds}::int[]) ORDER BY id FOR UPDATE`.execute(trx);
 }
 
 // ---------------------------------------------------------------- leitura comum
@@ -168,9 +181,14 @@ async function pedidosDeEntrega(db: Banco, unidadeId: number, pedidoIds?: number
     SELECT p.id, p.nome, o.criado_em AS feito_em,
       coalesce((SELECT v.nome FROM loja_online_bairro_versao v WHERE v.bairro_id = o.bairro_id AND v.em <= o.criado_em ORDER BY v.id DESC LIMIT 1),
                (SELECT v.nome FROM loja_online_bairro_versao v WHERE v.bairro_id = o.bairro_id ORDER BY v.id DESC LIMIT 1)) AS bairro
-    FROM loja_pedido o JOIN pedido p ON p.id = o.pedido_id
-    WHERE o.receber = 'entrega' AND p.unidade_id = ${unidadeId}
-      ${pedidoIds ? sql`AND p.id = ANY(${pedidoIds}::int[])` : sql``}
+    ${
+      // Sem ids (a fila, que pergunta a cada 5 s): só a lista dos abertos, mantida pelo banco (B2 da 2ª rodada), pelo índice da
+      // unidade. Com ids (montar a saída): direto pelos ids.
+      pedidoIds
+        ? sql`FROM loja_pedido o JOIN pedido p ON p.id = o.pedido_id WHERE p.id = ANY(${pedidoIds}::int[])`
+        : sql`FROM entrega_pedido_aberto a JOIN loja_pedido o ON o.pedido_id = a.pedido_id JOIN pedido p ON p.id = a.pedido_id WHERE a.unidade_id = ${unidadeId}`
+    }
+      AND o.receber = 'entrega' AND p.unidade_id = ${unidadeId}
       AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)
       AND EXISTS (SELECT 1 FROM pedido_rodada r WHERE r.pedido_id = p.id AND r.estado = 'enviada')
     ORDER BY o.criado_em, p.id`.execute(db);
@@ -295,18 +313,15 @@ export async function verExpedicao(db: Banco, ator: Ator | null): Promise<Expedi
       confirmacao: s.situacao === "na_rua" && e ? (confirmacoes.get(e.id) ?? null) : null,
     };
   });
-  // Os que estão com cada motoboy agora (atribuídos ou na rua) e desde quando ele está na rua.
-  const comEles = (
-    await sql<{ motoboy_id: number; com_ele: number; na_rua_desde: Date | null }>`
-      SELECT s.motoboy_id, count(*)::int AS com_ele, min(x.em) AS na_rua_desde
-      FROM entrega e JOIN entrega_saida s ON s.id = e.saida_id
-      LEFT JOIN entrega_evento x ON x.entrega_id = e.id AND x.tipo = 'saiu'
-      WHERE s.unidade_id = ${quem.unidadeId}
-        AND NOT EXISTS (SELECT 1 FROM pedido_fim pf WHERE pf.pedido_id = e.pedido_id AND pf.situacao = 'fechado')
-        AND NOT EXISTS (SELECT 1 FROM entrega_evento f WHERE f.entrega_id = e.id AND f.tipo IN ('entregue', 'nao_entregue', 'tirada'))
-        AND NOT EXISTS (SELECT 1 FROM pedido_fim pf WHERE pf.pedido_id = e.pedido_id AND pf.situacao = 'cancelado')
-      GROUP BY s.motoboy_id`.execute(db)
-  ).rows;
+  // Os que estão com cada motoboy agora (atribuídos ou na rua) e desde quando ele está na rua: das entregas em andamento dos
+  // pedidos abertos, já lidas acima (uma entrega em andamento é sempre de um pedido aberto; B2 da 2ª rodada).
+  const comEles: { motoboy_id: number; com_ele: number; na_rua_desde: Date | null }[] = [];
+  for (const { entrega: e } of situacoes.values()) {
+    if (!e || !emAndamento(e)) continue;
+    const c = comEles.find((x) => x.motoboy_id === e.motoboy_id) ?? comEles[comEles.push({ motoboy_id: e.motoboy_id, com_ele: 0, na_rua_desde: null }) - 1]!;
+    c.com_ele++;
+    if (e.saiu && (!c.na_rua_desde || e.saiu < c.na_rua_desde)) c.na_rua_desde = e.saiu;
+  }
   const deles = new Map(comEles.map((c) => [c.motoboy_id, c]));
   const noTurno: MotoboyNoTurno[] = motoboys.map((m) => ({ usuarioId: m.id, nome: m.nome, comEle: deles.get(m.id)?.com_ele ?? 0, naRuaDesde: deles.get(m.id)?.na_rua_desde?.toISOString() ?? null }));
   return { agora: agora.toISOString(), pedidos: lista, motoboys: noTurno, limitePorSaida: LIMITE_POR_SAIDA };
@@ -331,7 +346,7 @@ const esquemaSaida = z
 export async function montarSaida(db: Banco, ator: Ator | null, dados: unknown): Promise<{ saidaId: number }> {
   const quem = await daUnidade(db, ator, "motoboys.organizar");
   const d = validar(esquemaSaida, dados);
-  return db.transaction().execute(async (trx) => {
+  return noBanco(() => db.transaction().execute(async (trx) => {
     // Dentro da transação (revisão do PR 399, B5): a conferência e a gravação na mesma leitura do banco.
     if (!(await motoboysNoTurno(trx, quem.unidadeId, d.motoboyId)).length)
       throw new ErroDeRegra("conflito", "Este motoboy não está no turno: ele precisa entrar no aplicativo com o cargo Motoboy.");
@@ -357,7 +372,7 @@ export async function montarSaida(db: Banco, ator: Ator | null, dados: unknown):
       }
       return { saidaId };
     }, "Um dos pedidos já está com outro motoboy. Atualize a tela.");
-  });
+  }), "Um dos pedidos já está com outro motoboy. Atualize a tela.");
 }
 
 const esquemaEntrega = z.object({ entregaId: z.number({ error: "Entrega inválida." }).int().positive().max(MAIOR_ID) }).strict();
@@ -366,14 +381,19 @@ const esquemaEntrega = z.object({ entregaId: z.number({ error: "Entrega inválid
 export async function tirarDoMotoboy(db: Banco, ator: Ator | null, dados: unknown): Promise<{ entregaId: number }> {
   const quem = await daUnidade(db, ator, "motoboys.organizar");
   const d = validar(esquemaEntrega, dados);
-  return db.transaction().execute(async (trx) => {
+  return noBanco(() => db.transaction().execute(async (trx) => {
+    // O pedido antes da entrega (a ordem única de travas; revisão do PR 399, 2ª rodada).
+    const dono = (await sql<{ pedido_id: number }>`
+      SELECT e.pedido_id FROM entrega e JOIN entrega_saida s ON s.id = e.saida_id WHERE e.id = ${d.entregaId} AND s.unidade_id = ${quem.unidadeId}`.execute(trx)).rows[0];
+    if (!dono) throw new ErroDeRegra("nao_encontrado", "Entrega não encontrada.");
+    await travarPedidos(trx, [dono.pedido_id]);
     const e = await travarEntrega(trx, d.entregaId, { unidadeId: quem.unidadeId });
     if (e.fim_tipo === "tirada") return { entregaId: e.id };
     if (e.fim_tipo || e.pedido_fim) throw new ErroDeRegra("conflito", "Esta entrega já terminou.");
     if (e.saiu) throw new ErroDeRegra("conflito", `${e.motoboy} já saiu com este pedido: só ele encerra a entrega.`);
     await noBanco(() => sql`INSERT INTO entrega_evento (entrega_id, tipo, por) VALUES (${e.id}, 'tirada', ${quem.usuarioId})`.execute(trx), "Esta entrega mudou. Atualize a tela.");
     return { entregaId: e.id };
-  });
+  }), "Esta entrega mudou. Atualize a tela.");
 }
 
 /** Trava a entrega (a mesma trava do gatilho do banco) e a lê. De outra unidade ou de outro motoboy: "não encontrada". */
@@ -458,6 +478,13 @@ const esquemaSaidaDoMotoboy = z.object({ saidaId: z.number({ error: "Saída inv�
 
 /** As entregas em andamento da saída, travadas. De outro motoboy: "não encontrada". */
 async function travarSaida(trx: Banco, saidaId: number, quem: { unidadeId: number; usuarioId: number }): Promise<LinhaDaEntrega[]> {
+  // A ordem única de travas (revisão do PR 399, 2ª rodada): os pedidos da saída, depois a saída, depois as entregas. Os
+  // pedidos de uma saída não mudam depois de montada (só inserção).
+  const pedidos = (await sql<{ pedido_id: number }>`
+    SELECT e.pedido_id FROM entrega e JOIN entrega_saida s ON s.id = e.saida_id
+    WHERE e.saida_id = ${saidaId} AND s.unidade_id = ${quem.unidadeId} AND s.motoboy_id = ${quem.usuarioId}`.execute(trx)).rows.map((x) => x.pedido_id);
+  if (!pedidos.length) throw new ErroDeRegra("nao_encontrado", "Saída não encontrada.");
+  await travarPedidos(trx, pedidos);
   const s = (await sql<{ id: number }>`SELECT id FROM entrega_saida WHERE id = ${saidaId} AND unidade_id = ${quem.unidadeId} AND motoboy_id = ${quem.usuarioId} FOR UPDATE`.execute(trx)).rows[0];
   if (!s) throw new ErroDeRegra("nao_encontrado", "Saída não encontrada.");
   await sql`SELECT id FROM entrega WHERE saida_id = ${saidaId} ORDER BY id FOR UPDATE`.execute(trx);
@@ -468,20 +495,20 @@ async function travarSaida(trx: Banco, saidaId: number, quem: { unidadeId: numbe
 export async function aceitarSaida(db: Banco, ator: Ator | null, dados: unknown): Promise<{ saidaId: number }> {
   const quem = await daUnidade(db, ator, "entregas.proprias");
   const d = validar(esquemaSaidaDoMotoboy, dados);
-  return db.transaction().execute(async (trx) => {
+  return noBanco(() => db.transaction().execute(async (trx) => {
     const andando = (await travarSaida(trx, d.saidaId, quem)).filter(emAndamento);
     if (!andando.length) throw new ErroDeRegra("conflito", "Esta saída já terminou.");
     for (const e of andando.filter((x) => !x.aceita))
       await noBanco(() => sql`INSERT INTO entrega_evento (entrega_id, tipo, por) VALUES (${e.id}, 'aceita', ${quem.usuarioId})`.execute(trx), "Esta saída mudou. Atualize a tela.");
     return { saidaId: d.saidaId };
-  });
+  }), "Esta saída mudou. Atualize a tela.");
 }
 
 /** "Saí": a saída inteira vai para a rua (o cliente vê "Saiu para entrega"). Precisa ter aceitado. Repetir não muda nada. */
 export async function sairComASaida(db: Banco, ator: Ator | null, dados: unknown): Promise<{ saidaId: number }> {
   const quem = await daUnidade(db, ator, "entregas.proprias");
   const d = validar(esquemaSaidaDoMotoboy, dados);
-  return db.transaction().execute(async (trx) => {
+  return noBanco(() => db.transaction().execute(async (trx) => {
     const andando = (await travarSaida(trx, d.saidaId, quem)).filter(emAndamento);
     if (!andando.length) throw new ErroDeRegra("conflito", "Esta saída já terminou.");
     if (andando.some((e) => !e.aceita)) throw new ErroDeRegra("conflito", "Toque em Aceitar antes de sair.");
@@ -491,7 +518,7 @@ export async function sairComASaida(db: Banco, ator: Ator | null, dados: unknown
     // O código de cada entrega nasce no mesmo toque (parte 2): o cliente o vê na página do pedido junto do "Saiu".
     await criarCodigos(trx, saindo.map((e) => e.id));
     return { saidaId: d.saidaId };
-  });
+  }), "Esta saída mudou. Atualize a tela.");
 }
 
 export const PASSOS_DO_MOTOBOY = ["cheguei", "entregue", "nao_entregue"] as const;
@@ -576,7 +603,7 @@ async function tentarCodigo(trx: Banco, e: LinhaDaEntrega, d: { codigo?: string;
 export async function passoNaEntrega(db: Banco, ator: Ator | null, dados: unknown): Promise<{ entregaId: number; situacao: SituacaoDaEntrega }> {
   const quem = await daUnidade(db, ator, "entregas.proprias");
   const d = validar(esquemaPasso, dados);
-  const r = await db.transaction().execute(async (trx): Promise<ResultadoDoPasso> => {
+  const r = await noBanco(() => db.transaction().execute(async (trx): Promise<ResultadoDoPasso> => {
     // O pedido travado ANTES do passo (revisão do PR 399, M1): o cancelamento do pedido online (que trava a cobrança e depois o
     // pedido) não entra entre o Entregue e o fechamento. A ordem pedido -> entrega é a mesma do gatilho do banco.
     const dono = (await sql<{ pedido_id: number }>`
@@ -623,7 +650,7 @@ export async function passoNaEntrega(db: Banco, ator: Ator | null, dados: unknow
     // (pagar na entrega, desligado hoje), o pedido fica "Entregue, falta fechar" e fecha quando o caixa marcar Pago.
     if (d.passo === "entregue") await fecharPedidoNaTransacao(trx, e.pedido_id, quem.usuarioId, "pedidos.marcar_entregue");
     return { tipo: "feito", entregaId: e.id, situacao: d.passo as SituacaoDaEntrega };
-  });
+  }), "Esta entrega mudou. Atualize a tela.");
   // O código errado ficou gravado (a transação terminou, sem o Entregue): agora a resposta de erro, com o que resta.
   if (r.tipo === "errado") throw new ErroDeRegra(r.restam === 0 ? "bloqueado" : "conflito", textoDoErrado(r.restam), { codigo: r.restam === 0 ? "travado" : "errado", restam: r.restam });
   return { entregaId: r.entregaId, situacao: r.situacao };
@@ -655,7 +682,7 @@ const esquemaLiberacao = z
 export async function liberarCodigo(db: Banco, ator: Ator | null, dados: unknown): Promise<{ entregaId: number; tipo: (typeof LIBERACOES_DO_CODIGO)[number] }> {
   const quem = await daUnidade(db, ator, "entregas.liberar_codigo");
   const d = validar(esquemaLiberacao, dados);
-  return db.transaction().execute(async (trx) => {
+  return noBanco(() => db.transaction().execute(async (trx) => {
     // Uma ordem só de travas (2ª revisão do PR 399): o pedido antes da entrega, como no Entregue do motoboy. Assim a liberação e
     // o Entregue com código ao mesmo tempo esperam um pelo outro, sem impasse.
     const dono = (await sql<{ pedido_id: number }>`
@@ -686,7 +713,7 @@ export async function liberarCodigo(db: Banco, ator: Ator | null, dados: unknown
       "Esta entrega mudou. Atualize a tela.",
     );
     return { entregaId: e.id, tipo: d.tipo };
-  });
+  }), "Esta entrega mudou. Atualize a tela.");
 }
 
 // ---------------------------------------------------------------- para o fechamento e a página do pedido

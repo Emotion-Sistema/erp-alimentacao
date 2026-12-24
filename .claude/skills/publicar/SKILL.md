@@ -31,10 +31,8 @@ termine com: `👉 Para publicar, envie: Publique tudo`.
    Se aparecer TRAVADO, não publique a `main`: explique ao responsável. Com a parte 2 na `main` (a 0104 e a constante
    ligada), as duas vão juntas e a trava está cumprida. A produção precisa da chave própria das entregas `ERP_CHAVE_ENTREGA`
    (32 bytes em base64, no arquivo de segredos do servidor, gerada como na homologação pelo `atualizar.sh`); sem ela, as
-   entregas saem sem código e só o caixa libera o Entregue. **Correção urgente enquanto travado:** ela vai sem a E29. Crie
-   `fix/...` a partir de `producao` (que não tem a 0099), só com a correção; abra o PR contra `producao` (o CI roda em todo
-   PR) e, com o CI verde e o "Publique tudo", junte; depois leve a mesma correção para a `main` por outro PR. Nunca publique a
-   `main` inteira enquanto a trava valer.
+   entregas saem sem código e só o caixa libera o Entregue. Se precisar publicar algo urgente enquanto a trava valer,
+   pergunte ao responsável como fazer (não há caminho decidido para publicar sem a E29).
    **Loja online (decisão 0057):** o serviço da loja no ar tem `CONFIAR_PROXY: "1"` (atrás do Caddy). Sem ele, a loja não
    sabe o IP de quem pede, o teto de pedidos por IP some e, em produção, o "Pagar" fica indisponível (o log diz "sem o IP de
    quem pede"). Confira no compose da produção e, depois de publicar, que um "Pagar" de teste não é recusado por isso.

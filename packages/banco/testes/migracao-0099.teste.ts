@@ -61,13 +61,22 @@ const gatilhos = async () =>
     )
   ).map((r) => r.g);
 
+/** A lista dos pedidos de entrega abertos (B2 da 2ª rodada) e os gatilhos dela, que ficam em tabelas que continuam. */
+const listaDosAbertos = async () => ({
+  tabela: (await q<{ ok: boolean }>("SELECT to_regclass('public.entrega_pedido_aberto') IS NOT NULL AS ok"))[0]!.ok,
+  gatilhos: (await q<{ g: string }>("SELECT tgname::text AS g FROM pg_trigger WHERE NOT tgisinternal AND tgname IN ('entrega_pedido_abriu', 'entrega_pedido_terminou') ORDER BY 1")).map((r) => r.g),
+  funcoes: (await q<{ f: string }>("SELECT proname::text AS f FROM pg_proc WHERE proname IN ('entrega_pedido_abriu', 'entrega_pedido_terminou') ORDER BY 1")).map((r) => r.f),
+});
+
 describe("migração 0099: saídas, entregas e passos do motoboy; ida, volta e ida", () => {
   it("a ida cria as tabelas e os gatilhos; nada muda nem se apaga; a volta tira tudo; a ida de novo devolve", { timeout: 120_000 }, async () => {
     // Antes da 0099 não há nada; o pedido do resto do sistema não é tocado.
     expect(await tabelas()).toEqual([]);
     expect(await funcoes()).toEqual([]);
     const colunasDoPedido = await q("SELECT column_name, data_type FROM information_schema.columns WHERE table_name IN ('pedido', 'pedido_fim', 'loja_pedido') ORDER BY table_name, column_name");
+    expect(await listaDosAbertos()).toEqual({ tabela: false, gatilhos: [], funcoes: [] });
     await ida();
+    expect(await listaDosAbertos()).toEqual({ tabela: true, gatilhos: ["entrega_pedido_abriu", "entrega_pedido_terminou"], funcoes: ["entrega_pedido_abriu", "entrega_pedido_terminou"] });
     expect(await tabelas()).toEqual(["entrega", "entrega_evento", "entrega_saida"]);
     expect(await funcoes()).toEqual(["entrega_confere", "entrega_evento_confere", "entrega_saida_confere"]);
     expect(await gatilhos()).toEqual([
@@ -101,6 +110,7 @@ describe("migração 0099: saídas, entregas e passos do motoboy; ida, volta e i
     await volta();
     expect(await tabelas()).toEqual([]);
     expect(await funcoes()).toEqual([]);
+    expect(await listaDosAbertos()).toEqual({ tabela: false, gatilhos: [], funcoes: [] });
     await ida();
     expect(await tabelas()).toEqual(["entrega", "entrega_evento", "entrega_saida"]);
   });
