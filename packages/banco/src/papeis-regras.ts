@@ -175,9 +175,7 @@ export const TABELAS_DA_LOJA = {
    */
   ler: [
     "adicional", "alergenico", "categoria", "cliente_convenio_decisao", "clube_regras_versao", "clube_regras_versao_cancelada", "combo_opcao", "combo_parte",
-    "cliente_funcionario", "clube_membro", "clube_ponto_movimento",
-    // Os usos dos presentes de desconto do Clube (migração 0107): a conta vê o que já usou (sem dado pessoal além da conta).
-    "clube_presente_uso", "convenio_versao", "embalagem_modelo", "estimativa_config", "estoque_contagem", "estoque_contagem_fim",
+    "cliente_funcionario", "clube_membro", "clube_ponto_movimento", "convenio_versao", "embalagem_modelo", "estimativa_config", "estoque_contagem", "estoque_contagem_fim",
     "estoque_contagem_item", "estoque_linha", "estoque_lote", "estoque_margem_online", "ficha", "ficha_config",
     "ficha_item", "ficha_pendencia", "ficha_versao", "fiscal_config", "funcionario_desconto_config",
     "grupo_adicional", "horario_unidade", "horario_unidade_data", "horario_venda", "horario_venda_data",
@@ -287,6 +285,9 @@ export const TABELAS_DA_LOJA = {
     // se foi encerrado (nem quem, nem o motivo).
     clube_presente_desconto: ["id", "nome", "alvo", "produto_id", "categoria_id", "percentual_pb", "vale_ate", "criado_em"],
     clube_presente_desconto_fim: ["presente_id"],
+    // Dos usos (migração 0107): só qual presente, de que conta e se foi desfeito (a conta sabe o que já usou). Nem o pedido,
+    // nem o item, nem o valor (revisão do PR 411, B3).
+    clube_presente_uso: ["presente_id", "conta_id", "desfeito_em"],
     // Os aparelhos das ofertas (migração 0108): só o que acha o deste aparelho pelo resumo do endereço e se terminou.
     clube_ofertas_inscricao: ["id", "ref", "conta_id", "sessao_id", "endpoint_resumo"],
     clube_ofertas_inscricao_fim: ["inscricao_id"],

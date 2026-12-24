@@ -292,7 +292,7 @@ test("presente de desconto em produto (parte 6a): só percentual (sem campo em r
   await novo.getByLabel("Nome do presente").fill(nome);
   await novo.getByLabel("Produto", { exact: true }).selectOption({ label: "Café expresso" });
   await novo.getByLabel("Desconto (%)").fill("100");
-  await expect(novo.getByTestId("previa-presente-de-desconto")).toHaveText("O membro vai ver: 1 Café expresso sem custo");
+  await expect(novo.getByTestId("previa-presente-de-desconto")).toHaveText("O membro vai ver: 1 Café expresso sem custo, junto de pelo menos 1 item pago");
   await novo.getByLabel("Desconto (%)").fill("20");
   await expect(novo.getByTestId("previa-presente-de-desconto")).toHaveText("O membro vai ver: 20% em 1 unidade de Café expresso");
   const ate = consultar(`SELECT to_char(hoje_na_loja() + 7, 'YYYY-MM-DD')`);

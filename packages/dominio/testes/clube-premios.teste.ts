@@ -344,7 +344,7 @@ describe("as regras dos prêmios para o cliente", () => {
       TEXTO_DO_PRESENTE_SENTIMOS_FALTA,
       TEXTOS_DOS_PREMIOS_PROVISORIOS,
     ].join("\n");
-    expect({ v: VERSAO_DAS_REGRAS_DOS_PREMIOS, r: resumo(todos) }).toEqual({ v: "2026-12-24c", r: resumo(todos) });
+    expect({ v: VERSAO_DAS_REGRAS_DOS_PREMIOS, r: resumo(todos) }).toEqual({ v: "2026-12-24d", r: resumo(todos) });
     expect(resumo(todos)).toBe(RESUMO_DOS_TEXTOS_DOS_PREMIOS);
     const sem = regrasDosPremios([]);
     expect(sem).toContain(TEXTO_DOS_PONTOS_USADOS_NAO_VOLTAM);
@@ -1596,5 +1596,5 @@ describe("apagar a conta com troca em andamento", () => {
   });
 });
 
-/** O resumo dos textos dos prêmios na versão 2026-12-24c (mudou o texto, mude a versão e este resumo). */
-const RESUMO_DOS_TEXTOS_DOS_PREMIOS = "08056bf251028ce5";
+/** O resumo dos textos dos prêmios na versão 2026-12-24d (mudou o texto, mude a versão e este resumo). */
+const RESUMO_DOS_TEXTOS_DOS_PREMIOS = "d9ca35b112cfe3ba";

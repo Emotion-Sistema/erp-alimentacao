@@ -9,13 +9,23 @@
  * feito devolve, o pago e cancelado não; dois "Pagar" ao mesmo tempo (um passa, nenhum 40P01); a ida para a cozinha só com o
  * uso de pé; os papéis.
  */
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { criarBanco, sql, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
   calcularConta,
   cancelarPedidoOnlinePago,
+  CLUBE_FICA_COM_O_CONVENIO,
+  ProvedorCartaoSimulado,
+  type ProvedorCartao,
+  decidirPedidoDeVinculo,
+  gerarMeuCodigoDaLoja,
+  ligarContaAoConvenio,
+  ligarContaAoFuncionario,
+  pausarVenda,
+  salvarConvenio,
+  salvarPessoaDoConvenio,
   clubeDaConta,
   conferirEstoque,
   contaDaSessao,
@@ -58,7 +68,7 @@ import {
   VERSAO_DO_ACEITE_DO_CLUBE,
   type Ator,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, encerrarOsAbertos, prepararDados, telefoneDeTeste } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, encerrarOsAbertos, prepararDados, telefoneDeTeste, zerarJanelaDoCodigoDaLoja } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -222,7 +232,7 @@ describe("o presente nunca é dinheiro (H45) e só os sócios criam", () => {
     expect(TEXTO_DOS_PRESENTES_DE_DESCONTO).toMatch(/uma vez.*retirar na loja: nunca na entrega.*vale o maior.*não volta.*nunca é dinheiro/);
     expect(r.join(" ")).not.toMatch(/R\$|reais|real\b|centavo|valor de referência/i);
     expect(textoDoPresenteDeDesconto({ alvo: "produto", percentualPb: 2000 }, "X-Burger")).toBe("20% em 1 unidade de X-Burger");
-    expect(textoDoPresenteDeDesconto({ alvo: "produto", percentualPb: 10_000 }, "Café")).toBe("1 Café sem custo");
+    expect(textoDoPresenteDeDesconto({ alvo: "produto", percentualPb: 10_000 }, "Café")).toBe("1 Café sem custo, junto de pelo menos 1 item pago");
     expect(textoDoPresenteDeDesconto({ alvo: "categoria", percentualPb: 1250 }, "Lanches")).toBe("12,5% em 1 produto de Lanches (o de maior preço no pedido)");
   });
 
@@ -543,3 +553,177 @@ describe("o banco recusa o forjado", () => {
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_rodada WHERE pedido_id = ${g.pedido_id} AND estado = 'enviada'`.execute(db)).rows[0]!.n).toBe(0);
   });
 });
+
+describe("revisão do PR 411", () => {
+  /** Os convênios criados aqui, desligados no fim (a busca pelo CPF fica mais lenta a cada convênio ativo). */
+  const conveniosDoTeste: { id: number; regras: Record<string, unknown> }[] = [];
+  async function ligarConvenio(c: Conta, porcento: number, quemPaga: "empresa" | "pessoa") {
+    const cpf = cpfFicticio();
+    const regras = {
+      empresa: nome("Empresa Presentes"), cnpj: null, contato: null, ativo: true, vigenciaInicio: "2026-01-01", vigenciaFim: null,
+      desconto: { tipo: "porcento", porcento }, categorias: [almoco], dias: [0, 1, 2, 3, 4, 5, 6], horario: null,
+      identificacao: "cpf", quemPaga, limite: { periodo: "mes", tipo: "valor", valor: 10_000_000 }, canais: ["salao", "balcao", "delivery"], unidadesOnline: 5,
+    };
+    const convenioId = (await salvarConvenio(db, dono, { regras })).id;
+    conveniosDoTeste.push({ id: convenioId, regras });
+    await salvarPessoaDoConvenio(db, dono, { convenioId, nome: nome("Pessoa Presentes"), cpf });
+    await ligarContaAoConvenio(loja, c.segredo, { cpf });
+    const pedido = (await sql<{ id: number; codigo: string }>`SELECT id, codigo FROM cliente_convenio_pedido WHERE conta_id = ${c.contaId} AND pessoa_id IS NOT NULL`.execute(db)).rows[0]!;
+    await decidirPedidoDeVinculo(db, dono, { pedidoId: pedido.id, aprovar: true, codigo: pedido.codigo });
+  }
+  async function ligarFuncionario(c: Conta) {
+    await zerarJanelaDoCodigoDaLoja(db);
+    const login = `presentes.func.${s}.${++n}`;
+    await criarUsuario(db, dono, { cpf: cpfFicticio(), nome: `Funcionário Presentes ${s}`, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
+    const g = await gerarMeuCodigoDaLoja(db, await atorDoCargo(db, "atendente", login), {});
+    await ligarContaAoFuncionario(loja, c.segredo, { codigo: g.codigo }, { ip: null });
+  }
+
+  it("M1: contra o funcionário: o funcionário maior fica (o presente guardado, sem uso); no empate, o funcionário; o presente maior vence", { timeout: 60_000 }, async () => {
+    const m = await membro();
+    await ligarFuncionario(m);
+    const sem = await revisar(m, DOIS_PRATOS_E_SUCO());
+    expect(sem.desconto?.tipo).toBe("funcionario");
+    const f = sem.descontoCentavos;
+    // O presente no prato (R$ 25,00): menor, igual e maior que o do funcionário.
+    expect(f * 4).toBeLessThanOrEqual(10_000);
+    const menor = await presente({ percentualPb: (f - 1) * 4 });
+    const igual = await presente({ percentualPb: f * 4 });
+    const maior = await presente({ percentualPb: 10_000 });
+    for (const p of [menor, igual]) {
+      const r = await revisar(m, DOIS_PRATOS_E_SUCO(), { presente: { presenteId: p.id } });
+      expect([r.desconto?.tipo, r.descontoCentavos]).toEqual(["funcionario", f]);
+      expect(r.avisos).toContain(PRESENTE_FICA_GUARDADO);
+    }
+    const g = await pagar(m, DOIS_PRATOS_E_SUCO(), igual.id);
+    expect(g).toMatchObject({ desconto_tipo: "funcionario", desconto_centavos: f, clube_presente_id: null });
+    expect(await usos(igual.id)).toEqual([]);
+    const r = await revisar(m, DOIS_PRATOS_E_SUCO(), { presente: { presenteId: maior.id } });
+    expect([r.desconto?.tipo, r.descontoCentavos]).toEqual(["presente", 2500]);
+    expect(r.avisos).not.toContain(PRESENTE_FICA_GUARDADO);
+    const h = await pagar(m, DOIS_PRATOS_E_SUCO(), maior.id);
+    expect(h).toMatchObject({ desconto_tipo: "presente", desconto_centavos: 2500, clube_presente_id: maior.id });
+    for (const x of [g, h]) await encerrarSemPagamento(db, x.pagamento_id, "expirado");
+  });
+
+  it("M1 (H27): o convênio pago pela empresa que vence o funcionário tira o presente, mesmo maior (com o aviso); pago pela pessoa, o presente disputa", { timeout: 60_000 }, async () => {
+    try {
+      const maior = await presente({ percentualPb: 10_000 });
+      // Convênio da empresa 30% dos itens do almoço (R$ 60,00 -> R$ 18,00): o presente (R$ 25,00) não entra.
+      const a = await membro();
+      await ligarConvenio(a, 30, "empresa");
+      const ra = await revisar(a, DOIS_PRATOS_E_SUCO(), { presente: { presenteId: maior.id } });
+      expect([ra.desconto?.tipo, ra.descontoCentavos]).toEqual(["convenio", 1800]);
+      expect(ra.faturaEmpresaCentavos).toBeGreaterThan(0);
+      expect(ra.avisos).toContain(PRESENTE_FICA_GUARDADO);
+      expect(ra.avisos).toContain(CLUBE_FICA_COM_O_CONVENIO);
+      // Com o funcionário também (15% de R$ 60,00 = R$ 9,00, menor que o convênio): continua o convênio, sem o presente.
+      await ligarFuncionario(a);
+      const rb = await revisar(a, DOIS_PRATOS_E_SUCO(), { presente: { presenteId: maior.id } });
+      expect([rb.desconto?.tipo, rb.descontoCentavos]).toEqual(["convenio", 1800]);
+      expect(rb.avisos).toContain(PRESENTE_FICA_GUARDADO);
+      // Convênio pago pela PESSOA: vale o maior (o presente), sem o aviso.
+      const d = await membro();
+      await ligarConvenio(d, 30, "pessoa");
+      const rd = await revisar(d, DOIS_PRATOS_E_SUCO(), { presente: { presenteId: maior.id } });
+      expect([rd.desconto?.tipo, rd.descontoCentavos, rd.faturaEmpresaCentavos]).toEqual(["presente", 2500, 0]);
+      expect(rd.avisos).not.toContain(PRESENTE_FICA_GUARDADO);
+    } finally {
+      for (const c of conveniosDoTeste.splice(0)) await salvarConvenio(db, dono, { id: c.id, regras: { ...c.regras, ativo: false }, motivo: "Fim do teste dos presentes" });
+    }
+  });
+
+  it("M2 (H127): o presente volta em todo pedido não feito: falhou, incerto, vencido pelo worker (erp_worker), loja fechada e valor diferente (a devolver)", { timeout: 60_000 }, async () => {
+    type Gravado = { pagamento_id: number; pedido_id: number; txid: string };
+    const comPix = (m: Conta, presenteId: number): Promise<Gravado> => pagar(m, DOIS_PRATOS_E_SUCO(), presenteId);
+    /** O "Pagar" com cartão (simulador): recusado pela operadora, ou cobrado e sem confirmação (incerto). */
+    const comCartao = (provedor: ProvedorCartao, r: "A" | "R") => async (m: Conta, presenteId: number): Promise<Gravado> => {
+      const itens = DOIS_PRATOS_E_SUCO();
+      const rev = await revisar(m, itens, { presente: { presenteId } });
+      const chave = chaveNova();
+      const corpo = { chave, receber: "retirada", itens, forma: "cartao", cartaoToken: `SIMTOK${r}${randomBytes(12).toString("hex")}`, totalVistoCentavos: rev.totalCentavos, presente: { presenteId } };
+      await pagarPedidoOnline(loja, corpo, { contaId: m.contaId }, pix, provedor).catch(() => undefined);
+      return (await doPedido(chave))!;
+    };
+    const cartao = new ProvedorCartaoSimulado(db);
+    const caiuDepois: ProvedorCartao = {
+      nome: cartao.nome,
+      simulacao: true,
+      tokenValido: (t) => cartao.tokenValido(t),
+      cobrarCartao: async (e) => (await cartao.cobrarCartao(e), Promise.reject(new Error("caiu"))),
+      consultarCobranca: () => Promise.reject(new Error("fora")),
+      conferirAviso: (a) => cartao.conferirAviso(a),
+      devolver: (e) => cartao.devolver(e),
+      consultarDevolucao: (k) => cartao.consultarDevolucao(k),
+    };
+    const volta = async (estado: string, fazer: (g: Gravado) => Promise<unknown>, pagarComo: (m: Conta, presenteId: number) => Promise<Gravado> = comPix) => {
+      const m = await membro();
+      const p = await presente();
+      const g = await pagarComo(m, p.id);
+      await fazer(g);
+      const lp = (await sql<{ e: string }>`SELECT estado AS e FROM loja_pagamento WHERE id = ${g.pagamento_id}`.execute(db)).rows[0]!.e;
+      expect([estado, lp]).toEqual([estado, estado.startsWith("estorno_pendente") ? "estorno_pendente" : estado]);
+      expect(await usos(p.id)).toEqual([{ conta_id: m.contaId, desconto_centavos: 500, desfeito: true }]);
+      expect((await clubeDaConta(loja, m.contaId)).presentes.map((x) => x.id)).toContain(p.id);
+      // Nunca vai para a cozinha.
+      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_rodada WHERE pedido_id = ${g.pedido_id} AND estado = 'enviada'`.execute(db)).rows[0]!.n).toBe(0);
+    };
+    // O cartão recusado pela operadora (falhou) e o cartão cobrado sem confirmação (incerto).
+    await volta("falhou", async () => undefined, comCartao(cartao, "R"));
+    await volta("incerto", async () => undefined, comCartao(caiuDepois, "A"));
+    // Vencido: o encerramento do Pix vencido com o papel do worker (erp_worker), o mesmo que a conferência dele chama.
+    await volta("expirado", (g) => encerrarSemPagamento(worker, g.pagamento_id, "expirado"));
+    // O cliente pagou e a loja não fez o pedido: a loja pausou no meio (loja fechada) ou o valor não bateu. A devolver.
+    await volta("estorno_pendente:loja_fechada", async (g) => {
+      await pausarVenda(db, socio, { canal: "delivery", minutos: 30, motivo: "Teste do presente" });
+      try {
+        expect((await tratarAvisoPix(app, pix, (await pix.pagar(g.txid)).aviso)).resultados).toEqual(["loja_fechada"]);
+      } finally {
+        await abrirSempre(db);
+      }
+    });
+    await volta("estorno_pendente:valor_diferente", async (g) => {
+      expect((await tratarAvisoPix(app, pix, (await pix.pagar(g.txid, { valorCentavos: 1 })).aviso)).resultados).toEqual(["valor_diferente"]);
+    });
+  });
+
+  it("B1: motivo de 1 letra ou recusado pelo banco: dados inválidos, nunca erro do sistema", async () => {
+    const p = await presente();
+    const e = await erroDe(encerrarPresenteDeDesconto(db, socio, { id: p.id, motivo: "x" }));
+    expect([e.codigo, e.message]).toEqual(["dados_invalidos", "Motivo: pelo menos 2 letras (ou deixe vazio)."]);
+    // Vazio vale (sem motivo).
+    expect((await encerrarPresenteDeDesconto(db, socio, { id: p.id, motivo: "  " })).motivo).toBeNull();
+  });
+
+  it("B2: presente de produto ou de categoria desativados não aparece nem entra; reativado, volta", async () => {
+    const m = await membro();
+    const noCafe = await presente({ produtoId: cafe, percentualPb: 5000 });
+    const naCategoria = await presente({ alvo: "categoria", categoriaId: almoco, percentualPb: 5000 });
+    const ids = async () => (await clubeDaConta(loja, m.contaId)).presentes.map((x) => x.id);
+    expect(await ids()).toEqual(expect.arrayContaining([noCafe.id, naCategoria.id]));
+    await sql`UPDATE produto SET ativo = false WHERE id = ${cafe}`.execute(db);
+    await sql`UPDATE categoria SET ativo = false WHERE id = ${almoco}`.execute(db);
+    try {
+      expect(await ids()).not.toContain(noCafe.id);
+      expect(await ids()).not.toContain(naCategoria.id);
+      // O desconto não entra por um presente indisponível (o carrinho com o café só serve se o café estiver à venda).
+      expect((await revisar(m, DOIS_PRATOS_E_SUCO(), { presente: { presenteId: naCategoria.id } })).impedimentos).toContain(PRESENTE_NAO_DISPONIVEL);
+    } finally {
+      await sql`UPDATE produto SET ativo = true WHERE id = ${cafe}`.execute(db);
+      await sql`UPDATE categoria SET ativo = true WHERE id = ${almoco}`.execute(db);
+    }
+    expect(await ids()).toEqual(expect.arrayContaining([noCafe.id, naCategoria.id]));
+  });
+
+  it("B3 e B4: a loja lê dos usos só o presente, a conta e se foi desfeito; os textos dizem 'num pedido para retirar na loja'", async () => {
+    expect((await erroDoBanco(sql`SELECT loja_pedido_id FROM clube_presente_uso LIMIT 1`.execute(loja))).message).toMatch(negado);
+    expect((await erroDoBanco(sql`SELECT desconto_centavos FROM clube_presente_uso LIMIT 1`.execute(loja))).message).toMatch(negado);
+    await sql`SELECT presente_id, conta_id, desfeito_em FROM clube_presente_uso LIMIT 1`.execute(loja);
+    expect(PRESENTE_SO_NA_LOJA).toBe("Presentes do Clube só num pedido para retirar na loja. Para usar o presente, escolha Retirar na loja.");
+    expect(TEXTO_DOS_PRESENTES_DE_DESCONTO).not.toMatch(/consumir/);
+    // B6: o de 100% avisa que precisa de outro item pago (no texto do presente e nas regras).
+    expect(textoDoPresenteDeDesconto({ alvo: "categoria", percentualPb: 10_000 }, "Lanches")).toBe("1 produto de Lanches sem custo (o de maior preço no pedido), junto de pelo menos 1 item pago");
+    expect(TEXTO_DOS_PRESENTES_DE_DESCONTO).toContain("O presente que deixa o produto sem custo (100%) precisa de pelo menos um outro item pago no mesmo pedido.");
+  });
+});
+

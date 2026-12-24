@@ -114,14 +114,15 @@ describe("migração 0107: o presente de desconto em produto; ida, volta e ida",
     for (const x of cfg) expect([x.f, x.cfg, x.publico]).toEqual([x.f, ["search_path=pg_catalog, public, pg_temp"], false]);
     // Os papéis: a gestão lê e cria o presente e o fim (não muda), e só lê o uso; o worker nada; a loja lê o presente (sem
     // quem criou), o fim (só o presente) e o uso; ninguém grava o uso.
-    const papeis = await q<{ p: string; ler: boolean; criar: boolean; mudar: boolean; autor: boolean; motivo: boolean; usoLer: boolean; usoGravar: boolean; usoMudar: boolean }>(
+    const papeis = await q<{ p: string; ler: boolean; criar: boolean; mudar: boolean; autor: boolean; motivo: boolean; usoLer: boolean; usoPedido: boolean; usoGravar: boolean; usoMudar: boolean }>(
       `SELECT r.rolname::text AS p,
         has_column_privilege(r.rolname, 'clube_presente_desconto', 'percentual_pb', 'SELECT') AS ler,
         has_table_privilege(r.rolname, 'clube_presente_desconto', 'INSERT') AS criar,
         has_table_privilege(r.rolname, 'clube_presente_desconto', 'UPDATE') AS mudar,
         has_column_privilege(r.rolname, 'clube_presente_desconto', 'criado_por', 'SELECT') AS autor,
         has_column_privilege(r.rolname, 'clube_presente_desconto_fim', 'motivo', 'SELECT') AS motivo,
-        has_table_privilege(r.rolname, 'clube_presente_uso', 'SELECT') AS "usoLer",
+        has_column_privilege(r.rolname, 'clube_presente_uso', 'presente_id', 'SELECT') AS "usoLer",
+        has_column_privilege(r.rolname, 'clube_presente_uso', 'loja_pedido_id', 'SELECT') AS "usoPedido",
         has_table_privilege(r.rolname, 'clube_presente_uso', 'INSERT') AS "usoGravar",
         has_table_privilege(r.rolname, 'clube_presente_uso', 'UPDATE') AS "usoMudar"
        FROM pg_roles r WHERE r.rolname IN ('erp_app', 'erp_worker', 'erp_loja') ORDER BY 1`,
@@ -129,8 +130,8 @@ describe("migração 0107: o presente de desconto em produto; ida, volta e ida",
     // (Neste banco a leitura e a criação da gestão vêm do papeis.ts, que não roda aqui: só o que a migração tira e dá.)
     expect(papeis[0]).toMatchObject({ p: "erp_app", mudar: false, usoGravar: false, usoMudar: false });
     expect(papeis.slice(1)).toEqual([
-      { p: "erp_loja", ler: true, criar: false, mudar: false, autor: false, motivo: false, usoLer: true, usoGravar: false, usoMudar: false },
-      { p: "erp_worker", ler: false, criar: false, mudar: false, autor: false, motivo: false, usoLer: false, usoGravar: false, usoMudar: false },
+      { p: "erp_loja", ler: true, criar: false, mudar: false, autor: false, motivo: false, usoLer: true, usoPedido: false, usoGravar: false, usoMudar: false },
+      { p: "erp_worker", ler: false, criar: false, mudar: false, autor: false, motivo: false, usoLer: false, usoPedido: false, usoGravar: false, usoMudar: false },
     ]);
 
     // Recusada com um presente criado (a volta apagaria o histórico de quem criou e de quem usou).

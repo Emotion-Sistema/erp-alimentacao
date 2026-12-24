@@ -3,7 +3,8 @@
  * servidor usam juntos, sem banco (`@erp/dominio/clube-presentes`). H45 (responsável, 23/12/2026): "nunca prêmio em dinheiro,
  * sempre em pontos ou desconto em produtos"; "Desconto em R$ é proibido para sempre". Por isso o presente só tem PERCENTUAL
  * (pontos-base: 1 = 0,01%; 10000 = 100%) e vale em UMA unidade de um produto (ou de um produto de uma categoria): não existe
- * campo de valor em reais, nem aqui nem no banco. Dinheiro em centavos inteiros, nada de float.
+ * campo de valor em reais, nem aqui nem no banco. Dinheiro em centavos inteiros, nada de float. Os textos dizem só "num pedido
+ * para retirar na loja" (o consumo na mesa entra quando a parte 5 ligar a conta à mesa; revisão do PR 411, B4).
  */
 import { textoDoPercentual } from "./clube-comum";
 
@@ -39,9 +40,11 @@ export type PresenteDeDescontoNaConta = { id: number; nome: string; texto: strin
 
 /** "20% em 1 unidade de X-Burger"; "1 X-Burger sem custo"; "20% em 1 produto de Hambúrgueres (o de maior preço)". */
 export function textoDoPresenteDeDesconto(p: { alvo: AlvoDoPresente; percentualPb: number }, nomeDoAlvo: string): string {
-  if (p.alvo === "produto") return p.percentualPb >= 10_000 ? `1 ${nomeDoAlvo} sem custo` : `${textoDoPercentual(p.percentualPb)} em 1 unidade de ${nomeDoAlvo}`;
+  // B6 da revisão do PR 411: o de 100% deixa a unidade sem custo, e o pedido online precisa de algum valor (outro item pago).
+  if (p.alvo === "produto")
+    return p.percentualPb >= 10_000 ? `1 ${nomeDoAlvo} sem custo, junto de pelo menos 1 item pago` : `${textoDoPercentual(p.percentualPb)} em 1 unidade de ${nomeDoAlvo}`;
   return p.percentualPb >= 10_000
-    ? `1 produto de ${nomeDoAlvo} sem custo (o de maior preço no pedido)`
+    ? `1 produto de ${nomeDoAlvo} sem custo (o de maior preço no pedido), junto de pelo menos 1 item pago`
     : `${textoDoPercentual(p.percentualPb)} em 1 produto de ${nomeDoAlvo} (o de maior preço no pedido)`;
 }
 
@@ -69,7 +72,7 @@ export function descontoDoPresente(
 }
 
 /** Textos para o cliente (o das regras fica com as regras dos prêmios, `TEXTO_DOS_PRESENTES_DE_DESCONTO`, versionado lá). */
-export const PRESENTE_SO_NA_LOJA = "Presentes do Clube só para consumir ou retirar na loja. Para usar o presente, escolha Retirar na loja.";
+export const PRESENTE_SO_NA_LOJA = "Presentes do Clube só num pedido para retirar na loja. Para usar o presente, escolha Retirar na loja.";
 export const PRESENTE_NAO_DISPONIVEL = "Este presente do Clube não está mais disponível (já foi usado, venceu ou foi encerrado).";
 export const PRESENTE_SO_PARA_MEMBRO = "Para usar um presente do Clube, entre na sua conta do Clube E-MOTION.";
 export const presenteSemItem = (nomeDoAlvo: string, alvo: AlvoDoPresente) =>
