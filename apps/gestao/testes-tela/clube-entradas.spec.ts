@@ -7,6 +7,9 @@ import { consultar, entrar, itensDoMenuAgrupado, semEstouroDeLargura, sql } from
  * telefone (Bea) e outra pelo CPF (Caio). O gerente vê a lista e o que bateu (só o NOME do critério, nunca o dado), libera
  * a de Bea com motivo e recusa a de Caio (com o CPF ainda na conta da Ana, liberar fica travado). O administrador e o caixa
  * não veem o item e recebem o bloqueio (e 403 na API). No celular, a lista vira cartões e nada estoura a largura.
+ * Migração 0098 (24/12/2026): a tela vira "Clube: para conferir" e também lista as ALTERAÇÕES: dois membros (Eva e Fábio)
+ * que trocaram o endereço para o de outro membro com o mesmo nascimento (Davi); o gerente marca "Está certo" na da Eva e
+ * "Tirar do Clube" na do Fábio.
  */
 test.describe.configure({ mode: "serial" });
 test.use({ viewport: { width: 1280, height: 900 } });
@@ -22,6 +25,12 @@ let bea = 0;
 let caio = 0;
 let entradaDaBea = 0;
 let entradaDoCaio = 0;
+let davi = 0;
+let eva = 0;
+let fabio = 0;
+let alteracaoDaEva = 0;
+let alteracaoDoFabio = 0;
+const NASCIMENTO_DO_DAVI = "1977-08-09";
 
 /** Uma conta fictícia da loja (nome, e-mail e telefone). */
 function conta(nome: string, email: string, telefone: string): number {
@@ -57,16 +66,31 @@ test.beforeAll(() => {
   caio = conta(`Caio Tela ${S}`, `caio.tela.${S}@exemplo.com`, `329${String(Date.now() + 7).slice(-8)}`);
   entradaDaBea = entradaParaConferir(bea, "{nascimento,telefone}", "11144477735");
   entradaDoCaio = entradaParaConferir(caio, "{cpf}", CPF_DA_ANA);
+  // As alterações (0098): Davi no Clube; Eva e Fábio no Clube com o mesmo nascimento e outro endereço, que depois trocam o
+  // endereço para o do Davi (o gatilho do banco grava a alteração para conferir).
+  const membroDaTela = (id: number, cpf: string, numero: string) =>
+    sql(`INSERT INTO clube_membro (conta_id) VALUES (${id});
+         INSERT INTO clube_membro_dados (conta_id, cpf_resumo, cpf_cifrado, nascimento, cep, endereco)
+         VALUES (${id}, ${resumo(`${cpf}-${S}`)}, 'v1.QQ==.QQ==.QQ==', '${NASCIMENTO_DO_DAVI}', '36010124', '${ENDERECO(numero)}'::jsonb)`);
+  davi = conta(`Davi Tela ${S}`, `davi.tela.${S}@exemplo.com`, `329${String(Date.now() + 11).slice(-8)}`);
+  eva = conta(`Eva Tela ${S}`, `eva.tela.${S}@exemplo.com`, `329${String(Date.now() + 13).slice(-8)}`);
+  fabio = conta(`Fabio Tela ${S}`, `fabio.tela.${S}@exemplo.com`, `329${String(Date.now() + 17).slice(-8)}`);
+  membroDaTela(davi, "39053344705", `7${S}`);
+  membroDaTela(eva, "71428793860", `8${S}`);
+  membroDaTela(fabio, "87748248800", `6${S}`);
+  for (const id of [eva, fabio]) sql(`UPDATE clube_membro_dados SET endereco = '${ENDERECO(`7${S}`)}'::jsonb WHERE conta_id = ${id}`);
+  alteracaoDaEva = Number(consultar(`SELECT id FROM clube_alteracao_conferencia WHERE conta_id = ${eva}`));
+  alteracaoDoFabio = Number(consultar(`SELECT id FROM clube_alteracao_conferencia WHERE conta_id = ${fabio}`));
 });
 
 async function abrirEntradas(page: Page) {
   await page.goto("/clube/entradas");
-  await expect(page.getByRole("heading", { name: "Entradas no Clube para conferir" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Clube: para conferir" })).toBeVisible();
 }
 
 test("o gerente vê o que bateu (sem o dado) e libera a entrada da Bea com motivo; ela entra no Clube", async ({ page }) => {
   await entrar(page, "gerente");
-  expect(await itensDoMenuAgrupado(page)).toContain("Entradas no Clube para conferir");
+  expect(await itensDoMenuAgrupado(page)).toContain("Clube: para conferir");
   await abrirEntradas(page);
   await expect(page.getByRole("tab", { name: /Para conferir/ })).toHaveAttribute("aria-selected", "true");
   const linha = page.getByTestId(`entrada-${entradaDaBea}`);
@@ -133,14 +157,60 @@ for (const cargo of [
 ] as const) {
   test(`${cargo.login} não vê o item e recebe o bloqueio`, async ({ page }) => {
     await entrar(page, cargo.login, cargo.segundoFator);
-    if (cargo.login === "administrador") expect(await itensDoMenuAgrupado(page)).not.toContain("Entradas no Clube para conferir");
+    if (cargo.login === "administrador") expect(await itensDoMenuAgrupado(page)).not.toContain("Clube: para conferir");
     await page.goto("/clube/entradas");
     await expect(page.getByRole("heading", { name: "Seu cargo não permite esta tela" })).toBeVisible();
     await expect(page.getByTestId(`entrada-${entradaDaBea}`)).toHaveCount(0);
     expect((await page.request.get("/api/clube/entradas")).status()).toBe(403);
     expect((await page.request.post("/api/clube/entradas/recusar", { data: { id: entradaDaBea } })).status()).toBe(403);
+    expect((await page.request.get("/api/clube/alteracoes")).status()).toBe(403);
+    expect((await page.request.post("/api/clube/alteracoes/tirar", { data: { id: alteracaoDoFabio } })).status()).toBe(403);
+    expect(consultar(`SELECT count(*) FROM clube_alteracao_decisao WHERE alteracao_id = ${alteracaoDoFabio}`)).toBe("0");
   });
 }
+
+test("alterações (24/12/2026): o gerente vê quem mudou o endereço e com quem bateu; marca \"Está certo\" na da Eva", async ({ page }) => {
+  await entrar(page, "gerente");
+  await abrirEntradas(page);
+  const linha = page.getByTestId(`alteracao-${alteracaoDaEva}`);
+  await expect(linha).toContainText(`Eva Tela ${S}`);
+  await expect(linha).toContainText(`Davi Tela ${S}`);
+  await expect(linha.getByTestId("o-que-foi")).toHaveText("Mudou o endereço");
+  await expect(linha.getByTestId("o-que-bateu")).toHaveText("Data de nascimento e endereço");
+  for (const dado of ["09/08/1977", NASCIMENTO_DO_DAVI, `7${S}`, `eva.tela.${S}@exemplo.com`]) await expect(page.locator("body")).not.toContainText(dado);
+  await linha.getByRole("button", { name: `Abrir a alteração de Eva Tela ${S}` }).click();
+  const gaveta = page.getByTestId("janela-alteracao");
+  await expect(gaveta.getByTestId("batidas")).toHaveText(`Data de nascimento e endereço igual ao de Davi Tela ${S} (da***@exemplo.com), que está no Clube.`);
+  await gaveta.getByTestId("esta-certo").click();
+  await gaveta.getByTestId("motivo-da-alteracao").fill("Mãe e filha na mesma casa");
+  await gaveta.getByTestId("confirmar-alteracao").click();
+  await expect(page.getByTestId("aviso-entradas")).toHaveText(`Alteração de Eva Tela ${S} conferida: está certo, a pessoa continua no Clube. Ficou registrado com o seu nome.`);
+  await expect(gaveta.getByTestId("decisao-da-alteracao")).toContainText("Mãe e filha na mesma casa");
+  expect(consultar(`SELECT d.decisao || '|' || u.login || '|' || d.motivo FROM clube_alteracao_decisao d JOIN usuario u ON u.id = d.por WHERE d.alteracao_id = ${alteracaoDaEva}`)).toBe(
+    "certo|gerente|Mãe e filha na mesma casa",
+  );
+  expect(consultar(`SELECT clube_membro_ativo(${eva}) IS NOT NULL`)).toBe("t");
+  await semEstouroDeLargura(page);
+});
+
+test("alterações: \"Tirar do Clube\" na do Fábio (como sair: a conta fica, o fim é do gerente); a visão das conferidas", async ({ page }) => {
+  await entrar(page, "gerente");
+  await abrirEntradas(page);
+  await page.getByTestId(`alteracao-${alteracaoDoFabio}`).getByRole("button", { name: `Abrir a alteração de Fabio Tela ${S}` }).click();
+  const gaveta = page.getByTestId("janela-alteracao");
+  await gaveta.getByTestId("tirar-do-clube").click();
+  await expect(gaveta).toContainText("Como se a pessoa saísse do Clube");
+  await gaveta.getByTestId("confirmar-alteracao").click();
+  await expect(page.getByTestId("aviso-entradas")).toHaveText(`Fabio Tela ${S} saiu do Clube: a conta continua e os pontos ficam parados. Ficou registrado com o seu nome.`);
+  expect(consultar(`SELECT clube_membro_ativo(${fabio}) IS NULL`)).toBe("t");
+  expect(consultar(`SELECT f.motivo FROM clube_membro_fim f JOIN clube_membro m ON m.id = f.membro_id WHERE m.conta_id = ${fabio}`)).toBe("gerente");
+  expect(consultar(`SELECT count(*) FROM cliente_dados WHERE conta_id = ${fabio}`)).toBe("1");
+  expect(consultar(`SELECT count(*) FROM clube_membro_dados WHERE conta_id = ${fabio}`)).toBe("0");
+  await page.keyboard.press("Escape");
+  await page.getByRole("tab", { name: /Alterações conferidas/ }).click();
+  await expect(page.getByTestId(`alteracao-${alteracaoDoFabio}`)).toContainText("Tirada do Clube");
+  await expect(page.getByTestId(`alteracao-${alteracaoDaEva}`)).toContainText("Está certo");
+});
 
 test.describe("celular", () => {
   test.use({ viewport: { width: 390, height: 844 } });

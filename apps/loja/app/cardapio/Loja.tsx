@@ -30,7 +30,8 @@ import {
   type RevisaoDoPedidoOnline,
 } from "@erp/dominio/loja-online";
 import { textoDosPontos } from "@erp/dominio/clube-pontos";
-import { PREMIOS_POR_PEDIDO, type PremiosDaConta } from "@erp/dominio/clube-premios";
+import { CORTESIA_DADA, PREMIOS_POR_PEDIDO, PREMIOS_SO_NA_LOJA, TEXTO_DA_CORTESIA, type CortesiaDeAniversario, type PremiosDaConta } from "@erp/dominio/clube-premios";
+import type { ClubeDaConta } from "@erp/dominio/clube-membro";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import type { ContaDoCliente } from "@erp/dominio/cliente-conta";
 import type { RespostaDoPagar } from "@erp/dominio/loja-pagamento";
@@ -197,6 +198,11 @@ export function Loja() {
   // Os prêmios do Clube que a pessoa escolheu trocar por pontos neste pedido (parte 4 da 0072): só os ids; os pontos e o
   // preço são do servidor (na revisão e de novo no "Pagar").
   const [premiosEscolhidos, setPremiosEscolhidos] = useState<number[]>([]);
+  // Responsável, 24/12/2026: "troca só na loja". Os prêmios saíram do carrinho porque o pedido passou a ser de entrega.
+  const [premiosTirados, setPremiosTirados] = useState(false);
+  // A cortesia de aniversário pedida agora (H73): o texto de confirmação, ou o erro.
+  const [cortesia, setCortesia] = useState<{ ok: boolean; texto: string } | null>(null);
+  const [pedindoCortesia, setPedindoCortesia] = useState(false);
   const [deNovo, setDeNovo] = useState<AvisoDoPedirDeNovo | null>(null);
   // O último endereço do convidado neste aparelho: só OFERECIDO (o botão mostra o bairro), nunca preenchido sozinho (H5).
   const [ultimoEndereco, setUltimoEndereco] = useState<EnderecoGuardado | null>(null);
@@ -347,6 +353,20 @@ export function Loja() {
     setVendo("pedido");
   }, [cardapio, carrinho, mudarCarrinho]);
 
+  // O pedido passou a ser de entrega (por qualquer caminho: o toque, "pedir de novo", o carrinho guardado): os prêmios do
+  // Clube saem do carrinho, com o aviso (responsável, 24/12/2026: troca só para consumir ou retirar na loja).
+  const receberAgora = carrinho?.receber ?? null;
+  const [receberAnterior, setReceberAnterior] = useState(receberAgora);
+  if (receberAnterior !== receberAgora) {
+    setReceberAnterior(receberAgora);
+    if (receberAgora !== "retirada" && premiosEscolhidos.length) {
+      setPremiosEscolhidos([]);
+      setPremiosTirados(true);
+    }
+    if (receberAgora === "retirada") setPremiosTirados(false);
+    setCortesia(null);
+  }
+
   // A cada mudança do carrinho, o servidor refaz a conta (com uma pequena espera para juntar os toques).
   const logado = !!conta?.conta;
   const corpoDaRevisao = useMemo(() => {
@@ -429,6 +449,7 @@ export function Loja() {
     }
     mudarCarrinho((c) => ({ ...c, chave: novaChave() }));
     setPremiosEscolhidos([]);
+    setCortesia(null);
     // Convidado: o endereço desta entrega fica neste aparelho para a próxima (E28 parte 2, decisão 0070). Pedido da conta:
     // quem guarda é a conta, no servidor (nada no aparelho).
     const entregaDoConvidado = carrinho && !r.dados.logado && !r.dados.pedido.logado && carrinho.receber === "entrega" && carrinho.bairroId !== null;
@@ -752,12 +773,37 @@ export function Loja() {
                   <p className="lo-suave">Calculando…</p>
                 ) : (
                   <>
-                    <TrocarPontos
-                      premios={conta?.conta?.clube.premios ?? null}
-                      saldo={conta?.conta?.clube.pontos?.saldo ?? 0}
-                      escolhidos={premiosEscolhidos}
-                      aoMudar={setPremiosEscolhidos}
-                    />
+                    {carrinho.receber === "retirada" ? (
+                      <>
+                        <PedirCortesia
+                          cortesia={conta?.conta?.clube.cortesia ?? null}
+                          resultado={cortesia}
+                          pedindo={pedindoCortesia}
+                          aoPedir={async () => {
+                            setPedindoCortesia(true);
+                            const r = await chamar<ClubeDaConta>("/api/loja/conta/clube-cortesia", {});
+                            setPedindoCortesia(false);
+                            const dada = conta?.conta?.clube.cortesia;
+                            if (!r.ok || !r.dados) return setCortesia({ ok: false, texto: r.mensagem });
+                            const clube = r.dados;
+                            setConta((c) => (c?.conta ? { ...c, conta: { ...c.conta, clube } } : c));
+                            setCortesia({ ok: true, texto: dada ? CORTESIA_DADA(textoDosPontos(dada.pontos), diaEMes(dada.ate)) : "" });
+                          }}
+                        />
+                        <TrocarPontos
+                          premios={conta?.conta?.clube.premios ?? null}
+                          saldo={conta?.conta?.clube.pontos?.saldo ?? 0}
+                          escolhidos={premiosEscolhidos}
+                          aoMudar={setPremiosEscolhidos}
+                        />
+                      </>
+                    ) : (
+                      (premiosTirados || (conta?.conta?.clube.premios?.podeTrocar && conta.conta.clube.premios.premios.length > 0)) && (
+                        <p className="lo-aviso-forte" role="status" data-testid="premios-so-na-loja">
+                          {premiosTirados ? `Os prêmios saíram do carrinho. ${PREMIOS_SO_NA_LOJA}` : PREMIOS_SO_NA_LOJA}
+                        </p>
+                      )
+                    )}
                     <dl className="lo-contas" aria-busy={revisando}>
                       <dt>Produtos</dt>
                       <dd data-testid="resumo-produtos">{textoDosCentavos(revisao.subtotalCentavos)}</dd>
@@ -1092,8 +1138,46 @@ function Escolher({ produto, aoFechar, aoConfirmar }: { produto: ItemDoCardapioO
   );
 }
 
+/** "2026-12-30" -> "30/12". */
+const diaEMes = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
+
 /**
- * "Trocar pontos" no carrinho (parte 4 da 0072): só para membro do Clube com a troca disponível e prêmios cadastrados. Cada
+ * "Quero minha cortesia de aniversário" (H73 da 0072; responsável, 24/12/2026): só na semana do aniversário, num pedido para
+ * retirar na loja, uma vez por ano. O servidor e o banco conferem tudo; aqui só o botão e a resposta.
+ */
+function PedirCortesia({
+  cortesia,
+  resultado,
+  pedindo,
+  aoPedir,
+}: {
+  cortesia: CortesiaDeAniversario | null;
+  resultado: { ok: boolean; texto: string } | null;
+  pedindo: boolean;
+  aoPedir: () => void;
+}) {
+  if (!cortesia && !resultado) return null;
+  return (
+    <fieldset className="lo-grupo" data-testid="cortesia-de-aniversario">
+      <legend>Cortesia de aniversário</legend>
+      {cortesia && <p className="lo-suave">{TEXTO_DA_CORTESIA(textoDosPontos(cortesia.pontos), diaEMes(cortesia.ate))}</p>}
+      {resultado && (
+        <p className={resultado.ok ? "lo-aviso" : "lo-erro"} role={resultado.ok ? "status" : "alert"} data-testid="cortesia-resposta">
+          {resultado.texto}
+        </p>
+      )}
+      {cortesia && (
+        <button type="button" className="lo-botao lo-botao--secundario" disabled={pedindo} onClick={aoPedir} data-testid="pedir-cortesia">
+          {pedindo ? "Pedindo…" : "Quero minha cortesia de aniversário"}
+        </button>
+      )}
+    </fieldset>
+  );
+}
+
+/**
+ * "Trocar pontos" no carrinho (parte 4 da 0072): só para membro do Clube com a troca disponível e prêmios cadastrados, e só no
+ * pedido para retirar na loja (responsável, 24/12/2026: a troca nunca vai na entrega). Cada
  * toque põe 1 unidade do prêmio no pedido (no máximo PREMIOS_POR_PEDIDO); a revisão do servidor diz os pontos, o preço e se
  * o saldo cobre. A tela só escolhe.
  */

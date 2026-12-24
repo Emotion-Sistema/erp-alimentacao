@@ -5,8 +5,9 @@
  *     pontos da versão do prêmio que vale agora saem na mesma transação ("preço do dia"); o "vale o maior" vale só sobre os
  *     itens pagos;
  *   - o pedido que não chega a ser feito devolve os pontos; o pedido feito e depois devolvido não (H17);
- *   - os presentes em pontos (boas-vindas no primeiro pedido pago; aniversário e "sentimos sua falta" pelo worker), só com
- *     o presente ligado por um sócio.
+ *   - os presentes em pontos (boas-vindas no primeiro pedido pago; "sentimos sua falta" pelo worker; desde 24/12/2026 a
+ *     cortesia de aniversário só quando pedida, clube_cortesia_pedir), só com o presente ligado por um sócio;
+ *   - a troca só em pedido de retirada (responsável, 24/12/2026: "troca só na loja"; o banco recusa a entrega, migração 0098).
  * A gestão muda prêmios, presentes e o valor de referência do ponto com `clube.gerenciar` (só sócios e programador).
  */
 import { z } from "zod";
@@ -17,6 +18,7 @@ import { saldoParaTrocar } from "./clube-pontos";
 import { textoDosPontos } from "./clube-pontos-comum";
 import {
   PREMIOS_POR_PEDIDO,
+  PREMIOS_SO_NA_LOJA,
   regrasDosPremios,
   sugestaoDePontos,
   TEXTO_SEM_PREMIOS,
@@ -27,6 +29,7 @@ import {
   type PresenteLigado,
 } from "./clube-premios-comum";
 import { calcularDisponibilidade } from "./disponibilidade";
+import type { FormaDeReceber } from "./loja-online-comum";
 import { ErroDeRegra } from "./erros";
 import { calcularPrecoDoItem } from "./preco-do-item";
 import { exigir, type Ator } from "./sessao";
@@ -148,9 +151,13 @@ export async function premiosDoPedido(
   contaId: number | null,
   pedidos: { premioId: number }[],
   unidadeId: number,
+  receber: FormaDeReceber,
 ): Promise<{ linhas: PremioParaGravar[]; pontos: number; centavos: number; saldo: number | null; impedimentos: string[] }> {
   const vazio = { linhas: [], pontos: 0, centavos: 0, saldo: null, impedimentos: [] };
   if (!pedidos.length) return vazio;
+  // Responsável, 24/12/2026: "troca só na loja". A troca nunca vai em pedido entregue pela empresa (o banco recusa também,
+  // loja_pedido_confere_resgate, 0098).
+  if (receber !== "retirada") return { ...vazio, impedimentos: [PREMIOS_SO_NA_LOJA] };
   const impedimentos: string[] = [];
   const membro = contaId === null ? null : ((await sql<{ id: number | null }>`SELECT clube_membro_ativo(${contaId}) AS id`.execute(db)).rows[0]?.id ?? null);
   if (contaId === null || membro === null) return { ...vazio, impedimentos: [PREMIO_SO_PARA_MEMBRO] };
@@ -191,6 +198,10 @@ export const trocaRecusada = (e: unknown): boolean =>
   (e as { code?: unknown }).code === "23514" &&
   /^(Troca de pontos do Clube que não confere|Item de prêmio do Clube que não confere|Troca por prêmio do Clube que não confere|Item de prêmio do Clube no desconto do convênio)/.test(String((e as { message?: unknown }).message));
 
+/** A recusa do banco ao pedido online de entrega com prêmio (loja_pedido_confere_resgate, 0098). */
+export const premioNaEntregaRecusado = (e: unknown): boolean =>
+  !!e && typeof e === "object" && (e as { code?: unknown }).code === "23514" && (e as { hint?: unknown }).hint === "premio_so_na_loja";
+
 /**
  * Grava os itens de prêmio no pedido, no "Pagar" (dentro da transação, depois dos itens pagos e antes da reserva): o item
  * comum do produto (1 unidade, sem escolha) com o preço do cardápio do delivery gravado, e a linha da troca com a versão e
@@ -215,7 +226,7 @@ export async function gravarItensDePremio(
 
 // ---------------------------------------------------------------- presentes (worker)
 
-/** Contas por volta do worker nos presentes de aniversário e "sentimos sua falta". */
+/** Contas por volta do worker no presente "sentimos sua falta" (o aniversário não é mais do worker desde 24/12/2026). */
 export const CONTAS_POR_VOLTA_DOS_PRESENTES = 500;
 
 /** Os presentes do worker (de hora em hora): o banco escolhe e grava (função conferida). Devolve quantos entraram. */

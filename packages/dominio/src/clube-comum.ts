@@ -26,7 +26,7 @@ export const TIPOS_DE_PRESENTE = ["boas_vindas", "aniversario", "sentimos_falta"
 export type TipoDePresente = (typeof TIPOS_DE_PRESENTE)[number];
 export const NOME_DO_PRESENTE: Readonly<Record<TipoDePresente, string>> = {
   boas_vindas: "Boas-vindas (no primeiro pedido)",
-  aniversario: "Aniversário (na semana do aniversário)",
+  aniversario: "Cortesia de aniversário (pedida na semana do aniversário)",
   sentimos_falta: "Sentimos sua falta (depois de dias sem pedir)",
 };
 

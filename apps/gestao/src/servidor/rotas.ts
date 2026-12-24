@@ -95,9 +95,12 @@ import {
   cancelarTrocaAgendada,
   salvarPremio,
   salvarReferenciaDoPonto,
+  alteracoesDoClube,
   entradasDoClube,
   liberarEntradaDoClube,
+  marcarAlteracaoCerta,
   recusarEntradaDoClube,
+  tirarDoClubePelaAlteracao,
   salvarPresente,
   agendarCampanha,
   cancelarCampanha,
@@ -752,6 +755,11 @@ export const gravarReferenciaDoPonto = seguro(async (req) => json(await salvarRe
 export const verEntradasDoClube = seguro(async (req) => json(await entradasDoClube(obterBanco(), await ator(req))));
 export const liberarEntradaNoClube = seguro(async (req) => json(await liberarEntradaDoClube(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
 export const recusarEntradaNoClube = seguro(async (req) => json(await recusarEntradaDoClube(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
+// Alterações do Clube para conferir (decisão 0072, 24/12/2026; migração 0098): a lista, "Está certo" e "Tirar do Clube"
+// (a mesma permissão clube.conferir_entradas).
+export const verAlteracoesDoClube = seguro(async (req) => json(await alteracoesDoClube(obterBanco(), await ator(req))));
+export const marcarAlteracaoDoClubeCerta = seguro(async (req) => json(await marcarAlteracaoCerta(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
+export const tirarDoClubePorAlteracao = seguro(async (req) => json(await tirarDoClubePelaAlteracao(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
 
 // Foto do produto (decisão 0022). Confere a permissão ANTES de ler o arquivo.
 const LIMITE_DA_FOTO = Math.ceil(FOTO_BYTES_MAXIMO / 3) * 4 + 16 * 1024;

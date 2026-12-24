@@ -153,7 +153,7 @@ export const TC = {
     sugestao: (pontos: number, preco: string, ref: string) => `Sugestão pelo valor de referência: ${pontos.toLocaleString("pt-BR")} pontos (${preco} no delivery ÷ ${ref} por ponto). Quem decide são os sócios.`,
   },
   presentes: {
-    intro: "Presentes que o membro ganha sozinho. Cada um pode ser ligado ou desligado.",
+    intro: "Presentes do membro. Boas-vindas e \"sentimos sua falta\" entram sozinhos; a cortesia de aniversário só quando a pessoa pede, na semana dela. Cada um pode ser ligado ou desligado. Os pontos de todos só se trocam para consumir ou retirar na loja, nunca na entrega.",
     ligado: "Presente ligado",
     ligadoAjuda: "Desmarcado, ninguém recebe este presente.",
     ligadoExemplo: "Marcado para dar o presente de aniversário.",
@@ -177,7 +177,7 @@ export const TC = {
     validadeAjuda: "Quantos dias o membro tem para usar o presente. De 1 a 90.",
     validadeExemplo: "30.",
     semanaDoAniversario:
-      "Validade: a semana do aniversário. Os pontos entram no dia do aniversário (no relógio da loja) e vencem no fim do sexto dia depois. Quem nasceu em 29/02 ganha em 28/02 nos anos sem esse dia.",
+      "Cortesia pedida: não entra sozinha. A pessoa pede na semana do aniversário (do dia até 6 dias depois, no relógio da loja), uma vez por ano: pelo app, num pedido para retirar na loja; na mesa e no balcão, pelo atendente (em breve). Os pontos vencem no fim do sexto dia depois do aniversário. Quem nasceu em 29/02 tem a semana a partir de 28/02 nos anos sem esse dia.",
     dias: "Dias sem pedir",
     diasAjuda: "O presente sai quando o membro passa estes dias sem pedir. De 7 a 365.",
     diasExemplo: "30 (um mês sem pedir).",
