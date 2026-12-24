@@ -55,6 +55,8 @@ afterAll(async () => {
  */
 const LIMITE_DIFICIL = { fecharMs: 1000, listarMs: 500, recontarMs: 2000 };
 const mediana = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!;
+/** Quantas rodadas de medida, no máximo, quando passa do limite (veja `medir`). */
+const RODADAS = 5;
 /**
  * A mediana de 5 medidas; se passou do limite, mede de novo depois de 2 s, até 3 rodadas, e fica a melhor (22/12/2026).
  * Por quê: no CI do PR 363 (bafc4be) a listagem do caso difícil deu 548 ms numa rodada em que a máquina do CI inteira
@@ -64,11 +66,18 @@ const mediana = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.le
  * do caixa até 100 passos (limite da decisão 0069), um custo limitado e conhecido. Uma piora de verdade (índice que sumiu,
  * consulta que passou a ler a tabela inteira) fica lenta nas 3 rodadas e o teste falha; uma janela de alguns segundos de
  * máquina lenta, não.
+ * 24/12/2026 (fix/teste-h4-zerar-estavel): de 3 para 5 rodadas, com espera crescente. Numa sessão local com várias outras
+ * sessões usando o MESMO PostgreSQL e a mesma máquina (carga média 11 em 4 processadores, testes de tela compilando ao
+ * mesmo tempo), o Hoje do gerente no caso difícil deu 523 ms nas 3 rodadas (a listagem, 473 ms); sozinho, 124 ms (listagem
+ * 33); com 14 processos ocupando os 4 processadores de propósito, 196 ms (listagem 68); no CI, 110 ms (listagem 52). O
+ * código é o mesmo nos quatro casos: a lentidão foi da máquina. O limite não mudou.
  */
 async function medir(fn: () => Promise<unknown>, limite = Number.POSITIVE_INFINITY, vezes = 5): Promise<number> {
   let melhor = Number.POSITIVE_INFINITY;
-  for (let rodada = 0; rodada < 3 && melhor >= limite; rodada++) {
-    if (rodada > 0) await new Promise((ok) => setTimeout(ok, 2000));
+  for (let rodada = 0; rodada < RODADAS && melhor >= limite; rodada++) {
+    // Espera crescente entre as rodadas (2, 4, 8 e 16 s, cerca de 30 s no total): uma janela de máquina lenta passa; uma
+    // piora de verdade continua lenta em todas e o teste falha do mesmo jeito.
+    if (rodada > 0) await new Promise((ok) => setTimeout(ok, 1000 * 2 ** rodada));
     const t: number[] = [];
     for (let i = 0; i < vezes; i++) {
       const t0 = performance.now();
