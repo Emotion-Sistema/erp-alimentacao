@@ -443,7 +443,8 @@ test.describe("permissões: só o caixa opera o caixa; o motoboy só tem as entr
       await entrar(page, "motoboy");
       expect(new URL(page.url()).pathname).toBe("/entregas");
       await expect(page.getByRole("heading", { name: "Minhas entregas", level: 1 })).toBeAttached();
-      await expect(page.getByTestId("em-construcao").locator(".erp-situacao")).toHaveText("Em construção");
+      // A tela de verdade desde a E29 (decisão 0073): sem saída, o recado de vazio.
+      await expect(page.getByTestId("sem-entregas")).toBeVisible();
       expect(await nomesDoMenu(page)).toEqual(["Minhas entregas"]);
       await semEstouroDeLargura(page);
       await page.goto("/caixa/motoboys");
@@ -458,6 +459,7 @@ test.describe("permissões: só o caixa opera o caixa; o motoboy só tem as entr
     await expect(page.getByRole("heading", { name: "Seu cargo não permite esta tela" })).toBeVisible();
     await page.goto("/caixa/motoboys");
     await expect(page.getByRole("heading", { name: "Motoboys", level: 1 })).toBeAttached();
-    await expect(page.getByTestId("em-construcao")).toBeVisible();
+    // A fila de expedição desde a E29 (decisão 0073).
+    await expect(page.getByTestId("montar-saida")).toBeVisible();
   });
 });

@@ -5,7 +5,8 @@
  *
  * - Faixa fixa no topo: o que está pronto esperando alguém buscar e o que eu peguei e falta entregar.
  * - Aviso novo para mim (ou que subiu para todos): bipe, vibração e a janela com a mesa, os itens e
- *   onde buscar, com "Peguei". Depois de pegar, "Entregue" na mesa.
+ *   onde buscar, com "Peguei". Depois de pegar, "Entregue" na mesa. No pedido de entrega da loja online (E29, decisão
+ *   0073), o botão diz "Levei ao caixa": quem entrega ao cliente é o motoboy.
  * - Consulta a cada 3 s (10 s com a aba escondida). Quem decide tudo é o servidor: tocar duas vezes
  *   não avisa nem pega em dobro.
  */
@@ -231,11 +232,12 @@ export function Retiradas() {
                 ))}
               </ul>
               {atual.subiu && !paraEntregar && <p className="retiradas__nota">Aviso para todos (era de {atual.paraQuem}). Quem puder, busque.</p>}
+              {atual.entrega && <p className="retiradas__nota">Pedido de entrega: leve ao caixa, que entrega ao motoboy.</p>}
               {erro && <Aviso tipo="perigo">{erro}</Aviso>}
               <div className="retiradas__acoes">
                 {paraEntregar ? (
                   <Botao onClick={() => void agir("entregue", atual)} disabled={ocupado}>
-                    Entregue
+                    {atual.entrega ? "Levei ao caixa" : "Entregue"}
                   </Botao>
                 ) : (
                   dados?.podePegar && (

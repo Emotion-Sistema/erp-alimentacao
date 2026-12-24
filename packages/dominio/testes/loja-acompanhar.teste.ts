@@ -10,6 +10,11 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
   abrirPedido,
+  aceitarSaida,
+  montarSaida,
+  NA_RUA_A_CADA_S,
+  passoNaEntrega,
+  sairComASaida,
   abrirRetiradas,
   apagarContaDoCliente,
   CARRINHO_JA_VIROU_PEDIDO,
@@ -68,6 +73,8 @@ let db: Banco;
 let loja: Banco;
 let gerente: Ator;
 let atendente: Ator;
+let caixa: Ator;
+let motoboy: Ator;
 let unidadeId: number;
 let burger: number;
 let refri: number;
@@ -102,6 +109,8 @@ beforeAll(async () => {
   loja = await bancoDaLoja(db);
   gerente = await atorDoCargo(db, "gerente_geral");
   atendente = await atorDoCargo(db, "atendente");
+  caixa = await atorDoCargo(db, "caixa");
+  motoboy = await atorDoCargo(db, "motoboy");
   unidadeId = gerente.unidadeId!;
   const cat = (await salvarCategoria(db, gerente, { nome: `Acompanhar ${s}` })).id;
   const chapa = (await salvarTipoDeProducao(db, gerente, { nome: `Chapa acompanhar ${s}`, area: "cozinha" })).id;
@@ -308,7 +317,7 @@ describe("o link de acompanhamento (E28, decisão 0068)", () => {
     expect(await efeitos(p.pedidoId)).toEqual(antes);
   });
 
-  it("entrega: pronto mostra o tempo do bairro; o Entregue da casa vira 'Saiu para entrega' (o motoboy é da E29); o link vale 24 h depois do fim", async () => {
+  it("entrega: pronto mostra o tempo do bairro; o 'Levei ao caixa' do atendente não muda a etapa; o Saí do motoboy vira 'Saiu para entrega' e o Entregue dele, 'Entregue' (E29); o link vale 24 h depois do fim", async () => {
     const p = await pagarEConfirmar({ receber: "entrega", itens: [{ produtoId: burger, quantidade: 1 }] });
     await tocar(p.pedidoId, "pronto");
     let a = await verAcomp(p.segredo);
@@ -322,15 +331,26 @@ describe("o link de acompanhamento (E28, decisão 0068)", () => {
     await pegarRetirada(db, atendente, { retiradaId: retirada });
     // Na entrega, o Peguei não muda a etapa (ainda não saiu).
     expect((await verAcomp(p.segredo)).etapa).toBe("pronto");
+    // "Levei ao caixa" (o Entregue do atendente no pedido de entrega; E29, decisão 0073): ainda não saiu, e não fecha.
     await entregarRetirada(db, atendente, { retiradaId: retirada });
+    expect((await verAcomp(p.segredo)).etapa).toBe("pronto");
+    expect((await sql`SELECT 1 FROM pedido_fim WHERE pedido_id = ${p.pedidoId}`.execute(db)).rows).toHaveLength(0);
+    // O caixa monta a saída; o motoboy aceita (ainda "pronto") e toca Saí.
+    const { saidaId } = await montarSaida(db, caixa, { motoboyId: motoboy.usuarioId, pedidoIds: [p.pedidoId] });
+    await aceitarSaida(db, motoboy, { saidaId });
+    expect((await verAcomp(p.segredo)).etapa).toBe("pronto");
+    await sairComASaida(db, motoboy, { saidaId });
     a = await verAcomp(p.segredo);
     expect(a.etapa).toBe("saiu_para_entrega");
     // A previsão: a hora da saída mais o tempo do bairro.
     const falta = Date.parse(a.previsao!.previstoPara!) - Date.parse(a.calculadoEm);
     expect(falta).toBeGreaterThan((MINUTOS_DO_BAIRRO - 1) * 60_000);
     expect(falta).toBeLessThanOrEqual((MINUTOS_DO_BAIRRO + 5) * 60_000);
+    const entregaId = (await sql<{ id: number }>`SELECT id FROM entrega WHERE pedido_id = ${p.pedidoId}`.execute(db)).rows[0]!.id;
+    await passoNaEntrega(db, motoboy, { entregaId, passo: "entregue" });
+    expect((await verAcomp(p.segredo)).etapa).toBe("entregue");
     // O pedido fechou (Pago e Entregue). O link vale mais 24 h e depois some (igual a inexistente).
-    expect((await ver(p.segredo, daqui(23)))?.acompanhamento?.etapa).toBe("saiu_para_entrega");
+    expect((await ver(p.segredo, daqui(23)))?.acompanhamento?.etapa).toBe("entregue");
     expect(await ver(p.segredo, daqui(25))).toBeNull();
   });
 
@@ -512,7 +532,7 @@ describe("o link de acompanhamento (E28, decisão 0068)", () => {
     expect((await ver(acompanhar, daqui(25)))?.situacao).toBe("a_devolver");
   });
 
-  it("a página pergunta de novo: 3 s pagando, 5 s com o pedido andando, 60 s com dinheiro a devolver; para no fim (entregue ou saiu para entrega)", () => {
+  it("a página pergunta de novo: 3 s pagando, 5 s com o pedido andando, 20 s na rua (E29), 60 s com dinheiro a devolver; para no fim (entregue)", () => {
     const com = (situacao: string, etapa: Parameters<typeof proximaLeituraEmMs>[0]["acompanhamento"] = null) => proximaLeituraEmMs({ situacao, acompanhamento: etapa });
     expect(com("gerando")).toBe(3000);
     expect(com("aguardando_pagamento")).toBe(3000);
@@ -522,7 +542,9 @@ describe("o link de acompanhamento (E28, decisão 0068)", () => {
     expect(DEVOLVENDO_A_CADA_S).toBeGreaterThanOrEqual(60);
     for (const etapa of ["recebido", "na_fila", "em_preparo", "pronto", "pronto_para_retirada"] as const) expect(com("pago", { etapa })).toBe(5000);
     expect(com("na_fatura", { etapa: "em_preparo" })).toBe(5000);
-    expect(com("pago", { etapa: "saiu_para_entrega" })).toBeNull();
+    // Na rua, até o Entregue do motoboy (E29, decisão 0073; antes da E29 parava aqui).
+    expect(com("pago", { etapa: "saiu_para_entrega" })).toBe(NA_RUA_A_CADA_S * 1000);
+    expect(NA_RUA_A_CADA_S).toBe(20);
     expect(com("pago", { etapa: "entregue" })).toBeNull();
     for (const s of ["devolvido", "expirado", "falhou", "recusado", "cancelado"]) expect(com(s)).toBeNull();
   });

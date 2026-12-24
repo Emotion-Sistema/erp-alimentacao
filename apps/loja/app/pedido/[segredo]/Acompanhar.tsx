@@ -6,8 +6,8 @@
  * treino), o botão "Simular pagamento (teste)" faz o papel do banco pelo caminho de verdade.
  *
  * Atualiza sozinha por LEITURA PERIÓDICA (decisão 0068, H2; `proximaLeituraEmMs`): a cada 3 s enquanto o pagamento se
- * resolve, a cada 5 s enquanto o pedido anda, a cada 60 s com dinheiro a devolver; para quando o pedido termina (entregue,
- * ou saiu para entrega, até a E29). Aba escondida não pergunta (volta na hora quando reaparece); "muitos toques" espera 1
+ * resolve, a cada 5 s enquanto o pedido anda, a cada 20 s com o pedido na rua (E29: até o Entregue do motoboy), a cada 60 s
+ * com dinheiro a devolver; para quando o pedido termina (entregue). Aba escondida não pergunta (volta na hora quando reaparece); "muitos toques" espera 1
  * minuto.
  *
  * Avisos no celular (E28 parte 3, decisão 0071): o cartão "Avisar no celular" liga, só com o toque do cliente, um aviso a

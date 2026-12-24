@@ -99,7 +99,9 @@ O que já existia (lido antes de construir):
   3) cuidam do "avisar sem a página aberta".
 - **H3.** A página mostra o **total e os valores deste pedido** (é também a tela do Pix e o recibo) e, na entrega, **só o
   nome do bairro**. Sem rua, número, complemento nem telefone. **Mudou na resposta:** o endereço aparece (ver acima).
-- **H4.** Até a E29 (motoboy com código de confirmação), o **Entregue da casa num pedido de entrega** quer dizer
+- **H4** (revista pela decisão 0073, E29 parte 1, 24/12/2026: no pedido de entrega o Entregue do atendente passou a ser o
+  "Levei ao caixa", o "Saiu para entrega" vem do Saí do motoboy e o "Entregue", do Entregue dele; a página continua
+  perguntando a cada 20 s enquanto o pedido está na rua). Texto original: até a E29 (motoboy com código de confirmação), o **Entregue da casa num pedido de entrega** quer dizer
   "entregue ao entregador": o cliente vê **"Saiu para entrega"**, nunca "Entregue" (seria mentira com o pedido na rua). A
   etapa "Entregue" da entrega chega com a E29.
 - **H5.** Na retirada, **"Pronto para retirada"** começa no **Peguei** do atendente (o pedido saiu da cozinha e está no

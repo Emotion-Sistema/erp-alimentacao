@@ -4,12 +4,33 @@
  *   cozinha <pedidoId> <fila|preparo|pronto>   um tablet (estação nova, a cozinheira entra com o código) toca todos os
  *                                              itens do pedido; no Pronto, se a unidade tiver Elevador, o Elevador envia;
  *   peguei <pedidoId>                          abre a retirada (o que o worker faz) e o atendente toca Peguei;
- *   entregar <pedidoId>                        o atendente toca Entregue (Pago e Entregue: o pedido fecha).
+ *   entregar <pedidoId>                        o atendente toca Entregue (na retirada, Pago e Entregue: o pedido fecha; na
+ *                                              entrega, é o "Levei ao caixa" da E29: não fecha);
+ *   sair <pedidoId>                            entrega (E29, decisão 0073): o caixa monta a saída para o motoboy, que
+ *                                              aceita e toca Saí;
+ *   motoboy-entregue <pedidoId>                o motoboy toca Entregue (Pago e Entregue: o pedido fecha).
  * Uso: DATABASE_URL=<banco de teste> pnpm exec tsx apps/gestao/testes-tela/loja-acompanhar-dados.ts cozinha 12 preparo
  */
 import { randomUUID } from "node:crypto";
 import { criarBanco, sql } from "@erp/banco";
-import { abrirRetiradas, cadastrarEstacao, CODIGO_DE_TESTE, entrar, entregarRetirada, escolherTelaDaEstacao, enviarPeloElevador, pegarRetirada, revogarEstacao, SENHA_DE_TESTE, tocarItens, type Ator } from "@erp/dominio";
+import {
+  abrirRetiradas,
+  aceitarSaida,
+  cadastrarEstacao,
+  CODIGO_DE_TESTE,
+  entrar,
+  entregarRetirada,
+  escolherTelaDaEstacao,
+  enviarPeloElevador,
+  montarSaida,
+  passoNaEntrega,
+  pegarRetirada,
+  revogarEstacao,
+  sairComASaida,
+  SENHA_DE_TESTE,
+  tocarItens,
+  type Ator,
+} from "@erp/dominio";
 import { entrarNaEstacao } from "../../../packages/dominio/src/estacao";
 
 const url = process.env.DATABASE_URL ?? "";
@@ -62,7 +83,18 @@ try {
     await pegarRetirada(db, atendente, { retiradaId: r.id });
     if (modo === "entregar") await entregarRetirada(db, atendente, { retiradaId: r.id });
     console.log(JSON.stringify({ retirada: r.id, modo }));
-  } else throw new Error("uso: cozinha <pedidoId> <fila|preparo|pronto> | peguei <pedidoId> | entregar <pedidoId>");
+  } else if (modo === "sair") {
+    const motoboy = await quem("motoboy");
+    const { saidaId } = await montarSaida(db, await quem("caixa"), { motoboyId: motoboy.usuarioId, pedidoIds: [pedidoId] });
+    await aceitarSaida(db, motoboy, { saidaId });
+    await sairComASaida(db, motoboy, { saidaId });
+    console.log(JSON.stringify({ saidaId }));
+  } else if (modo === "motoboy-entregue") {
+    const motoboy = await quem("motoboy");
+    const e = (await sql<{ id: number }>`SELECT id FROM entrega WHERE pedido_id = ${pedidoId} ORDER BY tentativa DESC LIMIT 1`.execute(db)).rows[0];
+    if (!e) throw new Error("O pedido não saiu com o motoboy.");
+    console.log(JSON.stringify(await passoNaEntrega(db, motoboy, { entregaId: e.id, passo: "entregue" })));
+  } else throw new Error("uso: cozinha <pedidoId> <fila|preparo|pronto> | peguei <pedidoId> | entregar <pedidoId> | sair <pedidoId> | motoboy-entregue <pedidoId>");
 } finally {
   await db.destroy();
 }
