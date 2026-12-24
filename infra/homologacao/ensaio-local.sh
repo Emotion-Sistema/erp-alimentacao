@@ -382,9 +382,9 @@ sem_permissao como_app "INSERT INTO entrega_pedido_aberto (pedido_id, unidade_id
 sem_permissao como_worker "SELECT count(*) FROM entrega_pedido_aberto" "o worker leu a lista dos pedidos de entrega abertos"
 # Prestação de contas do motoboy e a regra de quanto ele recebe (migração 0105, decisão 0073, E29 parte 3): dinheiro. A gestão
 # lê e grava (só inserção, os gatilhos conferem); o worker e a loja não leem nada.
-como_app "SELECT count(*) FROM entrega_regra_versao, entrega_regra_bairro, entrega_prestacao, entrega_prestacao_item, entrega_prestacao_diaria" >/dev/null || falha "a gestão não lê a prestação de contas"
+como_app "SELECT count(*) FROM entrega_regra_versao, entrega_regra_bairro, entrega_prestacao, entrega_prestacao_item, entrega_prestacao_diaria, entrega_prestacao_ajuste" >/dev/null || falha "a gestão não lê a prestação de contas"
 como_app "INSERT INTO entrega_prestacao_item (entrega_id, prestacao_id, resultado) SELECT 0, 0, 'entregue' WHERE false" >/dev/null || falha "a gestão não grava a prestação de contas"
-for t in entrega_regra_versao entrega_regra_bairro entrega_prestacao entrega_prestacao_item entrega_prestacao_diaria; do
+for t in entrega_regra_versao entrega_regra_bairro entrega_prestacao entrega_prestacao_item entrega_prestacao_diaria entrega_prestacao_ajuste; do
   sem_permissao como_worker "SELECT count(*) FROM $t" "o worker leu a prestação de contas ($t)"
   sem_permissao como_loja "SELECT count(*) FROM $t" "a loja leu a prestação de contas ($t)"
 done

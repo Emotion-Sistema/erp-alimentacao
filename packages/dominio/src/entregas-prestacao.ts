@@ -2,29 +2,32 @@
  * Prestação de contas do motoboy (E29 parte 3, decisão 0073; RC-14) e a regra de quanto ele recebe. Regra crítica de
  * DINHEIRO: tudo em centavos inteiros, só de inserção, com quem e quando (RC-17).
  *
- * - A regra (H19, respondida em 24/12/2026: os sócios decidem na gestão): nasce "a definir". Só os sócios (e o programador) cadastram (`motoboys.regra_pagamento`): valor
- *   fixo por entrega, valor por bairro ou diária. Cada salvar é uma versão nova que vale desde aquele instante.
+ * - A regra (H19, respondida em 24/12/2026: os sócios decidem na gestão): nasce "a definir". Só os sócios (e o programador)
+ *   cadastram (`motoboys.regra_pagamento`): valor fixo por entrega, valor por bairro ou diária. Cada salvar é uma versão nova
+ *   que vale desde aquele instante.
  * - A prestação (`motoboys.organizar`, a tela Motoboys do caixa): por saída (a saída inteira terminou) ou no fim do turno
- *   (tudo o que o motoboy terminou e ainda não prestou). Mostra as entregas (feitas, não entregues, canceladas com ele na
- *   rua), o valor de cada uma pela regra vigente e o total; a conferência pode registrar uma diferença, só com
- *   justificativa. O fechamento grava a versão da regra, o valor de cada entrega, o total, a diferença, o devido, quem e
- *   quando. "A definir": a prestação fecha (a conferência das entregas), mas o valor fica "a definir" e nada é lançado.
- * - Idempotência: a chave do toque (repetir devolve a mesma prestação); uma entrega entra numa prestação só (chave primária
- *   no banco). Dois caixas ao mesmo tempo: o primeiro fecha; o segundo ouve quem fechou.
- * - Ordem única de travas (revisão do PR 399): pedido, saída, entrega; a prestação (a trava do motoboy) depois.
- * - O lançamento: a prestação com valor devido é o que a casa deve ao motoboy; quem tem o financeiro vê em "A pagar aos
- *   motoboys" (`financeiro.ver`). O caixa só registra a prestação; não paga da gaveta e não vê o financeiro.
- * - Não marca Pago de pedido nenhum (pagar na entrega está desligado; o dinheiro com o motoboy é a parte 5).
- * - Horas: só as do servidor (o `em` dos passos e o `fechada_em`), nunca a hora vinda do aparelho do motoboy.
- * - Ninguém confere nem fecha a própria prestação (a mesma pessoa pode ter os cargos Motoboy e Caixa): recusado aqui e no
- *   banco (restrição `entrega_prestacao_nao_a_propria`).
+ *   (tudo o que o motoboy terminou e ainda não prestou, de qualquer data). O caixa confere e fecha as ENTREGAS (quantas,
+ *   quais, entregues e não entregues), SEM ver valores (RC-12: o caixa não vê nem lança dinheiro; revisão do PR 409, M1).
+ * - O sistema grava, em cada entrega, a versão da regra que valia no FIM dela (hora do servidor) e o valor por ela (M3); a
+ *   diária, com a versão que valia no fim da primeira entrega do dia. Bairro sem valor numa regra por bairro: o fechamento é
+ *   recusado com o nome do bairro e os sócios são avisados (M5). Regra "a definir": o valor fica "a definir".
+ * - O dinheiro fica com quem tem o financeiro: "A pagar aos motoboys" (`financeiro.ver`) mostra o devido de cada prestação
+ *   (totais somados no banco, sem limite; M2); a diferença em dinheiro é um ajuste (`financeiro.gerenciar`), só com
+ *   justificativa (ao menos 10 letras), nunca pelo próprio motoboy.
+ * - Idempotência: a chave do toque (repetir devolve a mesma prestação, e o mesmo ajuste); uma entrega entra numa prestação só
+ *   (chave primária no banco). Dois caixas ao mesmo tempo: o primeiro fecha; o segundo ouve quem fechou.
+ * - Ordem única de travas: pedido, saída, entrega; depois a regra (compartilhada; B7); depois a prestação do motoboy.
+ * - Não marca Pago de pedido nenhum (o dinheiro com o motoboy é a parte 5).
+ * - Horas: só as do servidor (o `em` dos passos, o fim do pedido e o `fechada_em`), nunca a hora vinda do aparelho.
+ * - Ninguém confere, fecha nem ajusta a própria prestação (a mesma pessoa pode ter os cargos Motoboy e Caixa): recusado aqui e
+ *   no banco.
  */
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
+import { criarAlerta } from "./avisos";
 import { NOME_DO_MOTIVO, type MotivoNaoEntregue } from "./entregas-comum";
 import {
-  DIAS_PARA_PRESTAR,
   ENTREGAS_POR_PRESTACAO,
   FORMATOS_DA_REGRA,
   JUSTIFICATIVA_MAXIMA,
@@ -32,16 +35,17 @@ import {
   MAXIMO_DA_DIARIA_CENTAVOS,
   MAXIMO_DA_DIFERENCA_CENTAVOS,
   MAXIMO_POR_ENTREGA_CENTAVOS,
+  MOTIVO_A_DEFINIR,
   REGRA_A_DEFINIR,
   descreverRegra,
-  valorDaEntrega,
+  letrasDe,
   type APagarAosMotoboys,
-  type DiariaNaPrestacao,
   type EntregaNaPrestacao,
   type FormatoDaRegra,
   type ModoDaPrestacao,
   type MotoboyParaPrestar,
   type PrestacaoFechada,
+  type PrestacaoNoFinanceiro,
   type PreviaDaPrestacao,
   type RegraDoMotoboy,
   type ResultadoDoFechamento,
@@ -49,15 +53,20 @@ import {
   type TelaDaPrestacao,
   type TelaDaRegraDoMotoboy,
 } from "./entregas-prestacao-comum";
+import { reais } from "./caixa-comum";
 import { ErroDeRegra } from "./erros";
 import { primeiroNome } from "./loja-acompanhar-comum";
+import { pode } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
 
 export * from "./entregas-prestacao-comum";
 
 const MAIOR_ID = 2_147_483_647;
-/** Até 90 dias no "A pagar aos motoboys". */
+/** Até 90 dias no "A pagar aos motoboys"; a lista mostra até 200 prestações (os totais somam todas). */
 const DIAS_DO_FINANCEIRO = 90;
+const LIMITE_DA_LISTA = 200;
+/** Os sócios (e o programador) cadastram a regra: o aviso de bairro sem valor vai para eles. */
+const QUEM_CADASTRA_A_REGRA = ["dono", "gerente_geral", "programador"] as const;
 
 function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
   const r = esquema.safeParse(dados);
@@ -65,7 +74,7 @@ function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
   return r.data;
 }
 
-async function daUnidade(db: Banco, ator: Ator | null, acao: "motoboys.organizar" | "motoboys.regra_pagamento" | "financeiro.ver", tipo: string) {
+async function daUnidade(db: Banco, ator: Ator | null, acao: "motoboys.organizar" | "motoboys.regra_pagamento" | "financeiro.ver" | "financeiro.gerenciar", tipo: string) {
   const quem = await exigir(db, ator, acao, { tipo });
   if (!quem.unidadeId) throw new ErroDeRegra("sem_permissao", "Escolha a unidade em que está trabalhando.");
   return { ...quem, unidadeId: quem.unidadeId };
@@ -83,8 +92,10 @@ async function noBanco<T>(fn: () => Promise<T>): Promise<T> {
     const msg = String((e as Error).message);
     if (codigo === "40P01") throw new ErroDeRegra("conflito", "A prestação mudou agora mesmo. Atualize a tela.");
     if (codigo === "23505" && /entrega_prestacao/.test(msg)) throw new ErroDeRegra("conflito", "Estas entregas já entraram numa prestação de contas. Atualize a tela.");
-    if (codigo === "23514" && /entrega_prestacao_nao_a_propria/.test(msg)) throw new ErroDeRegra("sem_permissao", "Você não pode conferir a sua própria prestação de contas.");
-    if (codigo === "23514" && /entrega_prestacao: a regra/.test(msg)) throw new ErroDeRegra("conflito", "A regra do motoboy mudou agora mesmo. Confira a prestação de novo.");
+    if (codigo === "23514" && /nao_a_propria/.test(msg)) throw new ErroDeRegra("sem_permissao", "Você não pode conferir nem ajustar a sua própria prestação de contas.");
+    if (codigo === "23514" && /entrega_prestacao_falta_bairro/.test(msg)) throw new ErroDeRegra("conflito", "Falta o valor de um bairro na regra dos motoboys: peça a um sócio.");
+    if (codigo === "23514" && /entrega_prestacao_ajuste_a_definir/.test(msg)) throw new ErroDeRegra("conflito", "O valor desta prestação está a definir: não há diferença a registrar.");
+    if (codigo === "23514" && /entrega_prestacao_ajuste_negativo/.test(msg)) throw new ErroDeRegra("dados_invalidos", "A diferença deixa o valor devido abaixo de zero.");
     if (codigo === "23514" && /entrega_(prestacao|regra)/.test(msg)) throw new ErroDeRegra("conflito", "A prestação não confere com as entregas e a regra. Atualize a tela.");
     throw e;
   }
@@ -130,7 +141,7 @@ const LER_REGRA = sql`
 
 /** A regra que vale agora na unidade (sem nenhuma versão: "a definir"). */
 export async function regraVigente(db: Banco, unidadeId: number): Promise<RegraDoMotoboy> {
-  const l = (await sql<LinhaDaRegra>`${LER_REGRA} WHERE v.unidade_id = ${unidadeId} ORDER BY v.id DESC LIMIT 1`.execute(db)).rows[0];
+  const l = (await sql<LinhaDaRegra>`${LER_REGRA} WHERE v.unidade_id = ${unidadeId} ORDER BY v.criada_em DESC, v.id DESC LIMIT 1`.execute(db)).rows[0];
   if (!l) return REGRA_A_DEFINIR;
   return daLinha(l, (await bairrosDasVersoes(db, [l.id])).get(l.id) ?? []);
 }
@@ -151,7 +162,7 @@ async function bairrosDaLoja(db: Banco, unidadeId: number): Promise<TelaDaRegraD
 }
 
 async function telaDaRegra(db: Banco, unidadeId: number): Promise<TelaDaRegraDoMotoboy> {
-  const linhas = (await sql<LinhaDaRegra>`${LER_REGRA} WHERE v.unidade_id = ${unidadeId} ORDER BY v.id DESC LIMIT 30`.execute(db)).rows;
+  const linhas = (await sql<LinhaDaRegra>`${LER_REGRA} WHERE v.unidade_id = ${unidadeId} ORDER BY v.criada_em DESC, v.id DESC LIMIT 30`.execute(db)).rows;
   const bairros = await bairrosDasVersoes(db, linhas.map((l) => l.id));
   const historico = linhas.map((l) => {
     const r = daLinha(l, bairros.get(l.id) ?? []);
@@ -229,7 +240,8 @@ export async function salvarRegraDoMotoboy(db: Banco, ator: Ator | null, dados: 
   };
   return noBanco(() =>
     db.transaction().execute(async (trx) => {
-      // Dois sócios salvando ao mesmo tempo: um depois do outro (a regra da unidade; nada mais trava isto).
+      // A trava da regra da unidade: dois sócios salvando, um depois do outro; e nenhuma prestação fecha no meio (ela pega a
+      // mesma trava, compartilhada, depois das entregas; revisão do PR 409, B7).
       await sql`SELECT pg_advisory_xact_lock(hashtext('entrega_regra'), ${quem.unidadeId})`.execute(trx);
       const antes = await regraVigente(trx, quem.unidadeId);
       if (mesmaRegra(antes, nova)) return telaDaRegra(trx, quem.unidadeId);
@@ -273,67 +285,82 @@ type LinhaParaPrestar = {
   cliente: string | null;
   bairro_id: number | null;
   bairro: string | null;
-  saiu: Date | null;
-  fim_tipo: "entregue" | "nao_entregue" | "tirada" | null;
-  fim_em: Date | null;
   motivo: MotivoNaoEntregue | null;
   observacao: string | null;
-  cancelado: boolean;
-  cancelado_em: Date | null;
+  /** entregue | nao_entregue | cancelada; nulo: não entra (tirada, cancelada antes do Saí) ou ainda na rua (`na_rua`). */
+  resultado: ResultadoNaPrestacao | null;
+  na_rua: boolean;
+  saiu: Date | null;
+  fim: Date | null;
+  /** As horas do servidor em texto (com os microssegundos), para gravar exatamente as que o banco confere. */
+  saiu_txt: string | null;
+  fim_txt: string | null;
+  /** A versão da regra que valia no fim desta entrega, o formato dela, o valor por ela e a diária dela. */
+  versao: number | null;
+  formato: FormatoDaRegra | null;
+  valor: number | null;
+  diaria: number | null;
+  /** O dia da loja do Saí (a diária). */
+  dia: string | null;
+  antiga: boolean;
 };
 
 /**
- * As entregas da unidade (de um motoboy, de uma saída) ainda sem prestação, das saídas dos últimos 30 dias (a saída
- * pedida pelo id, inteira). O resultado de
- * cada uma é o mesmo do gatilho do banco: entregue, não entregue, ou o pedido cancelado com o motoboy já na rua. As
- * tiradas pelo caixa e as canceladas antes do Saí não entram (ele não saiu).
+ * As entregas da unidade (de um motoboy, de uma saída) ainda sem prestação, de qualquer data (nada some com o tempo; revisão do
+ * PR 409, M4). O resultado, as horas, a versão da regra e o valor saem das MESMAS funções do banco que o gatilho usa
+ * (`entrega_regra_da_entrega`, `entrega_valor_pela_regra`, `entrega_dia_da_loja`): o domínio e o banco não divergem.
  */
-async function entregasSemPrestacao(db: Banco, unidadeId: number, filtro: { motoboyId?: number; saidaId?: number; entregaIds?: number[] } = {}): Promise<LinhaParaPrestar[]> {
+async function entregasSemPrestacao(db: Banco, unidadeId: number, filtro: { motoboyId?: number; saidaId?: number } = {}): Promise<LinhaParaPrestar[]> {
   const r = await sql<LinhaParaPrestar>`
-    SELECT e.id AS entrega_id, e.saida_id, s.criada_em AS saida_em, e.pedido_id, s.motoboy_id, u.nome AS motoboy, p.nome AS cliente, o.bairro_id,
-      coalesce((SELECT v.nome FROM loja_online_bairro_versao v WHERE v.bairro_id = o.bairro_id AND v.em <= o.criado_em ORDER BY v.id DESC LIMIT 1),
-               (SELECT v.nome FROM loja_online_bairro_versao v WHERE v.bairro_id = o.bairro_id ORDER BY v.id DESC LIMIT 1)) AS bairro,
-      (SELECT x.em FROM entrega_evento x WHERE x.entrega_id = e.id AND x.tipo = 'saiu') AS saiu,
-      f.tipo AS fim_tipo, f.em AS fim_em, f.motivo, f.observacao,
-      (pf.situacao = 'cancelado') IS TRUE AS cancelado, CASE WHEN pf.situacao = 'cancelado' THEN pf.em END AS cancelado_em
-    FROM entrega e
-    JOIN entrega_saida s ON s.id = e.saida_id
-    JOIN usuario u ON u.id = s.motoboy_id
-    JOIN pedido p ON p.id = e.pedido_id
-    LEFT JOIN loja_pedido o ON o.pedido_id = e.pedido_id
-    LEFT JOIN pedido_fim pf ON pf.pedido_id = e.pedido_id
-    LEFT JOIN LATERAL (SELECT x.tipo, x.em, x.motivo, x.observacao FROM entrega_evento x
-                       WHERE x.entrega_id = e.id AND x.tipo IN ('entregue', 'nao_entregue', 'tirada') LIMIT 1) f ON true
-    WHERE s.unidade_id = ${unidadeId}
-      ${filtro.entregaIds ? sql`AND e.id = ANY(${filtro.entregaIds}::int[])` : filtro.saidaId !== undefined ? sql`` : sql`AND s.criada_em > now() - make_interval(days => ${DIAS_PARA_PRESTAR})`}
-      ${filtro.motoboyId !== undefined ? sql`AND s.motoboy_id = ${filtro.motoboyId}` : sql``}
-      ${filtro.saidaId !== undefined ? sql`AND e.saida_id = ${filtro.saidaId}` : sql``}
-      AND NOT EXISTS (SELECT 1 FROM entrega_prestacao_item i WHERE i.entrega_id = e.id)
-    ORDER BY e.saida_id, e.ordem, e.id`.execute(db);
+    SELECT q.*, r.versao, v.formato, v.diaria_centavos AS diaria,
+      CASE WHEN q.resultado IS NOT NULL THEN entrega_valor_pela_regra(r.versao, q.resultado, q.bairro_id) END AS valor
+    FROM (
+      SELECT e.id AS entrega_id, e.saida_id, s.criada_em AS saida_em, e.pedido_id, s.motoboy_id, s.unidade_id, u.nome AS motoboy, p.nome AS cliente,
+        o.bairro_id,
+        coalesce((SELECT bv.nome FROM loja_online_bairro_versao bv WHERE bv.bairro_id = o.bairro_id AND bv.em <= o.criado_em ORDER BY bv.id DESC LIMIT 1),
+                 (SELECT bv.nome FROM loja_online_bairro_versao bv WHERE bv.bairro_id = o.bairro_id ORDER BY bv.id DESC LIMIT 1)) AS bairro,
+        f.motivo, f.observacao,
+        CASE WHEN f.tipo IN ('entregue', 'nao_entregue') THEN f.tipo
+             WHEN f.tipo IS NULL AND sa.em IS NOT NULL AND pf.situacao = 'cancelado' THEN 'cancelada' END AS resultado,
+        (f.tipo IS NULL AND pf.situacao IS DISTINCT FROM 'cancelado') AS na_rua,
+        sa.em AS saiu, sa.em::text AS saiu_txt,
+        CASE WHEN f.tipo IN ('entregue', 'nao_entregue') THEN f.em WHEN f.tipo IS NULL AND pf.situacao = 'cancelado' THEN pf.em END AS fim,
+        (CASE WHEN f.tipo IN ('entregue', 'nao_entregue') THEN f.em WHEN f.tipo IS NULL AND pf.situacao = 'cancelado' THEN pf.em END)::text AS fim_txt,
+        entrega_dia_da_loja(s.unidade_id, sa.em)::text AS dia,
+        s.criada_em <= now() - interval '30 days' AS antiga
+      FROM entrega e
+      JOIN entrega_saida s ON s.id = e.saida_id
+      JOIN usuario u ON u.id = s.motoboy_id
+      JOIN pedido p ON p.id = e.pedido_id
+      LEFT JOIN loja_pedido o ON o.pedido_id = e.pedido_id
+      LEFT JOIN pedido_fim pf ON pf.pedido_id = e.pedido_id
+      LEFT JOIN LATERAL (SELECT x.em FROM entrega_evento x WHERE x.entrega_id = e.id AND x.tipo = 'saiu') sa ON true
+      LEFT JOIN LATERAL (SELECT x.tipo, x.em, x.motivo, x.observacao FROM entrega_evento x
+                         WHERE x.entrega_id = e.id AND x.tipo IN ('entregue', 'nao_entregue', 'tirada') LIMIT 1) f ON true
+      WHERE s.unidade_id = ${unidadeId}
+        ${filtro.motoboyId !== undefined ? sql`AND s.motoboy_id = ${filtro.motoboyId}` : sql``}
+        ${filtro.saidaId !== undefined ? sql`AND e.saida_id = ${filtro.saidaId}` : sql``}
+        AND NOT EXISTS (SELECT 1 FROM entrega_prestacao_item i WHERE i.entrega_id = e.id)
+    ) q
+    LEFT JOIN LATERAL (SELECT CASE WHEN q.resultado IS NOT NULL THEN entrega_regra_da_entrega(q.unidade_id, q.fim, q.resultado, q.bairro_id) END AS versao) r ON true
+    LEFT JOIN entrega_regra_versao v ON v.id = r.versao
+    ORDER BY q.saida_id, q.entrega_id`.execute(db);
   return r.rows;
 }
 
-/** O resultado para a prestação (nulo: não entra; `na_rua`: ainda não terminou). A mesma conta do gatilho do banco. */
-function resultadoDe(l: LinhaParaPrestar): ResultadoNaPrestacao | "na_rua" | null {
-  if (l.fim_tipo === "entregue" || l.fim_tipo === "nao_entregue") return l.fim_tipo;
-  if (l.fim_tipo === "tirada") return null;
-  if (l.cancelado) return l.saiu ? "cancelada" : null;
-  return "na_rua";
-}
-
 const textoDoMotivo = (l: Pick<LinhaParaPrestar, "motivo" | "observacao">) => (l.motivo ? (l.motivo === "outro" && l.observacao ? l.observacao : NOME_DO_MOTIVO[l.motivo]) : null);
+const faltaBairroTexto = (nomes: string[]) =>
+  `Falta o valor ${nomes.length === 1 ? "do bairro" : "dos bairros"} ${nomes.join(", ")} na regra dos motoboys: peça a um sócio.`;
 
-/** O dia da loja (fuso da unidade) de cada Saí, para a diária. */
-async function diasDaLoja(db: Banco, unidadeId: number, instantes: Date[]): Promise<string[]> {
-  if (!instantes.length) return [];
-  const r = await sql<{ dia: string }>`
-    SELECT DISTINCT to_char(t AT TIME ZONE u.fuso_horario, 'YYYY-MM-DD') AS dia
-    FROM unnest(${instantes.map((x) => x.toISOString())}::timestamptz[]) AS t, unidade u WHERE u.id = ${unidadeId} ORDER BY dia`.execute(db);
-  return r.rows.map((x) => x.dia);
-}
+type Calculo = {
+  previa: PreviaDaPrestacao;
+  itens: LinhaParaPrestar[];
+  diarias: { dia: string; versao: number; valor: number }[];
+  faltaBairros: { bairroId: number | null; nome: string }[];
+};
 
-/** A prévia (e a conta do fechamento): as entregas terminadas, o valor de cada uma pela regra vigente, as diárias e o total. */
-async function calcular(db: Banco, unidadeId: number, motoboyId: number, modo: ModoDaPrestacao, saidaId: number | null): Promise<PreviaDaPrestacao> {
+/** A prévia (e a conta do fechamento): as entregas terminadas, a versão e o valor de cada uma, as diárias e o impedimento. */
+async function calcular(db: Banco, unidadeId: number, motoboyId: number, modo: ModoDaPrestacao, saidaId: number | null): Promise<Calculo> {
   const motoboy = (await sql<{ nome: string }>`
     SELECT u.nome FROM usuario u WHERE u.id = ${motoboyId}
       AND EXISTS (SELECT 1 FROM entrega_saida s WHERE s.motoboy_id = u.id AND s.unidade_id = ${unidadeId})`.execute(db)).rows[0];
@@ -342,67 +369,74 @@ async function calcular(db: Banco, unidadeId: number, motoboyId: number, modo: M
     const s = (await sql<{ id: number }>`SELECT id FROM entrega_saida WHERE id = ${saidaId} AND unidade_id = ${unidadeId} AND motoboy_id = ${motoboyId}`.execute(db)).rows[0];
     if (!s) throw new ErroDeRegra("nao_encontrado", "Saída não encontrada.");
   }
-  // A saída inteira, mesmo a de mais de 30 dias; no fim do turno, as dos últimos 30 dias.
   const linhas = await entregasSemPrestacao(db, unidadeId, modo === "saida" ? { motoboyId, saidaId: saidaId! } : { motoboyId });
-  const regra = await regraVigente(db, unidadeId);
-  const entregas: EntregaNaPrestacao[] = [];
-  let naRua = 0;
-  const semValor = new Set<string>();
-  for (const l of linhas) {
-    const res = resultadoDe(l);
-    if (res === "na_rua") {
-      naRua++;
-      continue;
-    }
-    if (!res) continue;
-    const valor = valorDaEntrega(regra, res, l.bairro_id);
-    if (valor === null && regra.formato === "por_bairro") semValor.add(l.bairro ?? "sem bairro");
-    entregas.push({
-      entregaId: l.entrega_id,
-      saidaId: l.saida_id,
-      pedidoId: l.pedido_id,
-      rotulo: `Entrega: ${primeiroNome(l.cliente) ?? l.pedido_id}`,
-      bairro: l.bairro ?? "",
-      resultado: res,
-      motivo: res === "nao_entregue" ? textoDoMotivo(l) : null,
-      saiuEm: l.saiu!.toISOString(),
-      fimEm: (l.fim_em ?? l.cancelado_em)?.toISOString() ?? null,
-      valorCentavos: valor,
-    });
-  }
-  let diarias: DiariaNaPrestacao[] = [];
-  if (regra.formato === "diaria" && entregas.length) {
-    const dias = await diasDaLoja(db, unidadeId, entregas.map((e) => new Date(e.saiuEm)));
+  const itens = linhas.filter((l) => l.resultado !== null);
+  const naRua = linhas.filter((l) => l.resultado === null && l.na_rua).length;
+  // Bairro sem valor na regra por bairro que valia no fim da entrega (M5): não fecha.
+  const faltaBairros = [...new Map(itens.filter((l) => l.formato === "por_bairro" && l.valor === null).map((l) => [l.bairro_id, { bairroId: l.bairro_id, nome: l.bairro ?? "sem bairro" }])).values()];
+  // A diária: um dia (do Saí) com entrega numa versão diária, ainda sem diária paga; a versão da primeira entrega que terminou.
+  const diarias: Calculo["diarias"] = [];
+  const naDiaria = itens.filter((l) => l.formato === "diaria").sort((a, b) => a.fim!.getTime() - b.fim!.getTime() || a.entrega_id - b.entrega_id);
+  const dias = [...new Set(naDiaria.map((l) => l.dia!))];
+  if (dias.length) {
     const pagos = new Set(
-      (await sql<{ dia: string }>`SELECT to_char(dia, 'YYYY-MM-DD') AS dia FROM entrega_prestacao_diaria WHERE unidade_id = ${unidadeId} AND motoboy_id = ${motoboyId} AND dia = ANY(${dias}::date[])`.execute(db)).rows.map(
-        (x) => x.dia,
-      ),
+      (await sql<{ dia: string }>`SELECT dia::text AS dia FROM entrega_prestacao_diaria WHERE unidade_id = ${unidadeId} AND motoboy_id = ${motoboyId} AND dia = ANY(${dias}::date[])`.execute(db)).rows.map((x) => x.dia),
     );
-    diarias = dias.filter((x) => !pagos.has(x)).map((dia) => ({ dia, valorCentavos: regra.diariaCentavos! }));
+    for (const dia of dias.filter((x) => !pagos.has(x))) {
+      const primeira = naDiaria.find((l) => l.dia === dia)!;
+      diarias.push({ dia, versao: primeira.versao!, valor: primeira.diaria! });
+    }
   }
-  const aDefinir = regra.versaoId === null || regra.formato === "a_definir" || entregas.some((e) => e.valorCentavos === null);
-  const pelaRegraCentavos = aDefinir ? null : entregas.reduce((s, e) => s + e.valorCentavos!, 0) + diarias.reduce((s, x) => s + x.valorCentavos, 0);
-  const motivoADefinir = !aDefinir
-    ? null
-    : regra.formato === "a_definir"
-      ? "A regra de quanto o motoboy recebe ainda não foi definida pelos sócios."
-      : `Sem valor na regra para ${semValor.size === 1 ? "o bairro" : "os bairros"} ${[...semValor].join(", ")}: peça aos sócios.`;
+  const entregas: EntregaNaPrestacao[] = itens.map((l) => ({
+    entregaId: l.entrega_id,
+    saidaId: l.saida_id,
+    pedidoId: l.pedido_id,
+    rotulo: `Entrega: ${primeiroNome(l.cliente) ?? l.pedido_id}`,
+    bairro: l.bairro ?? "",
+    resultado: l.resultado!,
+    motivo: l.resultado === "nao_entregue" ? textoDoMotivo(l) : null,
+    saiuEm: l.saiu!.toISOString(),
+    fimEm: l.fim!.toISOString(),
+  }));
   return {
-    motoboyId,
-    motoboy: motoboy.nome,
-    modo,
-    saidaId: modo === "saida" ? saidaId : null,
-    regra: { versaoId: regra.versaoId, formato: regra.formato, descricao: descreverRegra(regra) },
-    entregas,
+    itens,
     diarias,
-    pelaRegraCentavos,
-    motivoADefinir,
-    naRua,
-    dinheiro: { pagarNaEntrega: false, aReceberCentavos: 0 },
+    faltaBairros,
+    previa: {
+      motoboyId,
+      motoboy: motoboy.nome,
+      modo,
+      saidaId: modo === "saida" ? saidaId : null,
+      entregas,
+      entregues: entregas.filter((e) => e.resultado === "entregue").length,
+      naoEntregues: entregas.filter((e) => e.resultado === "nao_entregue").length,
+      canceladas: entregas.filter((e) => e.resultado === "cancelada").length,
+      naRua,
+      impedimento: faltaBairros.length ? faltaBairroTexto(faltaBairros.map((b) => b.nome)) : null,
+      dinheiro: { pagarNaEntrega: false, aReceberCentavos: 0 },
+    },
   };
 }
 
-// ---------------------------------------------------------------- a tela do caixa
+/** O aviso aos sócios de bairro sem valor na regra (uma vez por bairro enquanto o aviso valer). */
+async function avisarFaltaDeBairro(db: Banco, unidadeId: number, faltam: Calculo["faltaBairros"]) {
+  for (const b of faltam) {
+    const ja = (await sql`SELECT 1 FROM aviso WHERE unidade_id = ${unidadeId} AND tipo = 'motoboy.regra_sem_bairro' AND expira_em > now()
+                           AND dados ->> 'bairroId' = ${String(b.bairroId)}`.execute(db)).rows.length;
+    if (ja) continue;
+    await criarAlerta(db, {
+      unidadeId,
+      paraCargos: QUEM_CADASTRA_A_REGRA,
+      tipo: "motoboy.regra_sem_bairro",
+      prioridade: "urgente",
+      texto: `Falta o valor do bairro ${b.nome} na regra dos motoboys (Configurações, Motoboys): a prestação de contas não fecha.`,
+      dados: { bairroId: b.bairroId },
+      validadeMinutos: 24 * 60,
+    });
+  }
+}
+
+// ---------------------------------------------------------------- a tela do caixa (sem valores)
 
 type LinhaFechada = {
   id: number;
@@ -412,43 +446,27 @@ type LinhaFechada = {
   saida_id: number | null;
   entregas: number;
   entregues: number;
-  regra_versao_id: number | null;
-  pela_regra_centavos: number | null;
-  diferenca_centavos: number;
-  devido_centavos: number | null;
-  justificativa: string | null;
   fechada_por: string;
   fechada_em: Date;
 };
 
 const LER_FECHADAS = sql`
-  SELECT p.id, p.motoboy_id, m.nome AS motoboy, p.modo, p.saida_id, p.regra_versao_id, p.pela_regra_centavos, p.diferenca_centavos,
-    p.devido_centavos, p.justificativa, f.nome AS fechada_por, p.fechada_em,
+  SELECT p.id, p.motoboy_id, m.nome AS motoboy, p.modo, p.saida_id, f.nome AS fechada_por, p.fechada_em,
     (SELECT count(*)::int FROM entrega_prestacao_item i WHERE i.prestacao_id = p.id) AS entregas,
     (SELECT count(*)::int FROM entrega_prestacao_item i WHERE i.prestacao_id = p.id AND i.resultado = 'entregue') AS entregues
   FROM entrega_prestacao p JOIN usuario m ON m.id = p.motoboy_id JOIN usuario f ON f.id = p.fechada_por`;
 
-async function daLinhaFechada(db: Banco, linhas: LinhaFechada[]): Promise<PrestacaoFechada[]> {
-  const ids = [...new Set(linhas.map((l) => l.regra_versao_id).filter((x): x is number => x !== null))];
-  const regras = new Map<number, string>();
-  for (const id of ids) regras.set(id, descreverRegra(await regraDaVersao(db, id)));
-  return linhas.map((l) => ({
-    prestacaoId: l.id,
-    motoboyId: l.motoboy_id,
-    motoboy: l.motoboy,
-    modo: l.modo,
-    saidaId: l.saida_id,
-    entregas: l.entregas,
-    entregues: l.entregues,
-    regra: l.regra_versao_id === null ? descreverRegra(REGRA_A_DEFINIR) : (regras.get(l.regra_versao_id) ?? ""),
-    pelaRegraCentavos: l.pela_regra_centavos,
-    diferencaCentavos: l.diferenca_centavos,
-    devidoCentavos: l.devido_centavos,
-    justificativa: l.justificativa,
-    fechadaPor: l.fechada_por,
-    fechadaEm: l.fechada_em.toISOString(),
-  }));
-}
+const daLinhaFechada = (l: LinhaFechada): PrestacaoFechada => ({
+  prestacaoId: l.id,
+  motoboyId: l.motoboy_id,
+  motoboy: l.motoboy,
+  modo: l.modo,
+  saidaId: l.saida_id,
+  entregas: l.entregas,
+  entregues: l.entregues,
+  fechadaPor: l.fechada_por,
+  fechadaEm: l.fechada_em.toISOString(),
+});
 
 /** A prestação de contas na tela Motoboys: quem tem entregas para prestar (por saída e no total) e as fechadas nas últimas 24 h. */
 export async function verPrestacoes(db: Banco, ator: Ator | null): Promise<TelaDaPrestacao> {
@@ -457,32 +475,29 @@ export async function verPrestacoes(db: Banco, ator: Ator | null): Promise<TelaD
   const linhas = await entregasSemPrestacao(db, quem.unidadeId);
   const porMotoboy = new Map<number, MotoboyParaPrestar>();
   for (const l of linhas) {
-    const res = resultadoDe(l);
-    if (!res) continue;
-    const m = porMotoboy.get(l.motoboy_id) ?? { motoboyId: l.motoboy_id, nome: l.motoboy, paraPrestar: 0, naRua: 0, saidas: [] };
+    if (!l.resultado && !l.na_rua) continue;
+    const m = porMotoboy.get(l.motoboy_id) ?? { motoboyId: l.motoboy_id, nome: l.motoboy, paraPrestar: 0, antigas: 0, naRua: 0, saidas: [] };
     porMotoboy.set(l.motoboy_id, m);
     const s = m.saidas.find((x) => x.saidaId === l.saida_id) ?? m.saidas[m.saidas.push({ saidaId: l.saida_id, criadaEm: l.saida_em.toISOString(), paraPrestar: 0, naRua: 0 }) - 1]!;
-    if (res === "na_rua") {
-      m.naRua++;
-      s.naRua++;
-    } else {
+    if (l.resultado) {
       m.paraPrestar++;
       s.paraPrestar++;
+      if (l.antiga) m.antigas++;
+    } else {
+      m.naRua++;
+      s.naRua++;
     }
   }
-  // Só quem tem algo para prestar aparece (o que está só na rua aparece quando voltar).
   const motoboys = [...porMotoboy.values()]
     // A própria prestação não aparece para quem também é motoboy (outra pessoa do caixa confere).
     .filter((m) => m.paraPrestar > 0 && m.motoboyId !== quem.usuarioId)
     // Por saída, só a que terminou inteira (a que ainda tem entrega na rua entra no Fim do turno ou espera ele voltar).
     .map((m) => ({ ...m, saidas: m.saidas.filter((s) => s.paraPrestar > 0 && s.naRua === 0) }))
     .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR") || a.motoboyId - b.motoboyId);
-  const fechadas = await daLinhaFechada(
-    db,
-    (await sql<LinhaFechada>`${LER_FECHADAS} WHERE p.unidade_id = ${quem.unidadeId} AND p.fechada_em > now() - interval '24 hours' ORDER BY p.fechada_em DESC, p.id DESC LIMIT 100`.execute(db)).rows,
+  const fechadas = (await sql<LinhaFechada>`${LER_FECHADAS} WHERE p.unidade_id = ${quem.unidadeId} AND p.fechada_em > now() - interval '24 hours' ORDER BY p.fechada_em DESC, p.id DESC LIMIT 100`.execute(db)).rows.map(
+    daLinhaFechada,
   );
-  const regra = await regraVigente(db, quem.unidadeId);
-  return { agora: agora.toISOString(), regra: { versaoId: regra.versaoId, formato: regra.formato, descricao: descreverRegra(regra) }, motoboys, fechadas };
+  return { agora: agora.toISOString(), motoboys, fechadas };
 }
 
 /** Quem tem os cargos Motoboy e Caixa não confere nem fecha a própria prestação: chame outra pessoa do caixa. */
@@ -502,14 +517,14 @@ const esquemaPrevia = z
     if (d.modo === "turno" && d.saidaId != null) c.addIssue({ code: "custom", message: "No fim do turno, sem saída." });
   });
 
-/** A prévia da prestação (o caixa confere antes de fechar). Só leitura. */
+/** A prévia da prestação (o caixa confere antes de fechar): as entregas, sem valores. Só leitura. */
 export async function previaDaPrestacao(db: Banco, ator: Ator | null, dados: unknown): Promise<PreviaDaPrestacao> {
   const quem = await daUnidade(db, ator, "motoboys.organizar", "entrega_prestacao");
   const d = validar(esquemaPrevia, dados);
   naoAPropria(quem.usuarioId, d.motoboyId);
-  const p = await calcular(db, quem.unidadeId, d.motoboyId, d.modo, d.saidaId ?? null);
-  if (!p.entregas.length) throw new ErroDeRegra("conflito", p.naRua ? `${p.motoboy} ainda está na rua: nada terminado para prestar.` : "Nada para prestar: estas entregas já foram prestadas.");
-  return p;
+  const { previa } = await calcular(db, quem.unidadeId, d.motoboyId, d.modo, d.saidaId ?? null);
+  if (!previa.entregas.length) throw new ErroDeRegra("conflito", previa.naRua ? `${previa.motoboy} ainda está na rua: nada terminado para prestar.` : "Nada para prestar: estas entregas já foram prestadas.");
+  return previa;
 }
 
 const esquemaFechar = z
@@ -522,164 +537,259 @@ const esquemaFechar = z
     entregaIds: z
       .array(z.number({ error: "Entrega inválida." }).int().positive().max(MAIOR_ID), { error: "Entregas inválidas." })
       .min(1, "Nenhuma entrega para prestar.")
-      .max(ENTREGAS_POR_PRESTACAO, `No máximo ${ENTREGAS_POR_PRESTACAO} entregas numa prestação.`)
+      .max(ENTREGAS_POR_PRESTACAO, `No máximo ${ENTREGAS_POR_PRESTACAO} entregas numa prestação: preste por saída.`)
       .refine((l) => new Set(l).size === l.length, "A mesma entrega apareceu duas vezes."),
-    /** A versão da regra e o total que o caixa viu (nulo: "a definir"). */
-    regraVersaoId: z.number({ error: "Regra inválida." }).int().positive().max(MAIOR_ID).nullable(),
-    pelaRegraVistaCentavos: z.number({ error: "Total inválido." }).int("Total em centavos.").min(0).max(10_000_000).nullable(),
-    diferencaCentavos: z
-      .number({ error: "Diferença inválida." })
-      .int("A diferença em centavos, sem vírgula.")
-      .min(-MAXIMO_DA_DIFERENCA_CENTAVOS, "Diferença alta demais.")
-      .max(MAXIMO_DA_DIFERENCA_CENTAVOS, "Diferença alta demais.")
-      .default(0),
-    justificativa: z
-      .string({ error: "Justificativa inválida." })
-      .trim()
-      .max(JUSTIFICATIVA_MAXIMA, `No máximo ${JUSTIFICATIVA_MAXIMA} letras.`)
-      .regex(/^[^\p{Cc}]*$/u, "Texto com caractere inválido.")
-      .optional()
-      .transform((v) => (v ? v : undefined)),
   })
   .strict()
   .superRefine((d, c) => {
     if (d.modo === "saida" && d.saidaId == null) c.addIssue({ code: "custom", message: "Escolha a saída." });
     if (d.modo === "turno" && d.saidaId != null) c.addIssue({ code: "custom", message: "No fim do turno, sem saída." });
-    if (d.diferencaCentavos !== 0 && !d.justificativa) c.addIssue({ code: "custom", message: "A diferença precisa de justificativa." });
-    if (d.justificativa && d.justificativa.length < JUSTIFICATIVA_MINIMA) c.addIssue({ code: "custom", message: `Justificativa com ao menos ${JUSTIFICATIVA_MINIMA} letras.` });
   });
 
 const horaCurta = (d: Date) => d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
 
+class FaltaBairro extends Error {
+  constructor(readonly faltam: Calculo["faltaBairros"]) {
+    super("falta bairro");
+  }
+}
+
 /**
- * Fechar a prestação (o caixa, depois de conferir). Grava a versão da regra, o valor de cada entrega, as diárias, o total,
- * a diferença (só com justificativa) e o devido, com quem e quando. Repetir o mesmo toque (a mesma chave) devolve a mesma
- * prestação. As travas: os pedidos, as saídas e as entregas (nesta ordem, cada grupo pelo id) e, depois, a do motoboy.
+ * Fechar a prestação (o caixa, depois de conferir as entregas). O sistema grava cada entrega com a versão da regra que valia
+ * no fim dela e o valor por ela, e as diárias; o caixa não vê nem escolhe valores. Repetir o mesmo toque (a mesma chave)
+ * devolve a mesma prestação. Travas: os pedidos, as saídas e as entregas (nesta ordem, cada grupo pelo id), a regra da
+ * unidade (compartilhada) e, por último, a do motoboy.
  */
 export async function fecharPrestacao(db: Banco, ator: Ator | null, dados: unknown): Promise<ResultadoDoFechamento> {
   const quem = await daUnidade(db, ator, "motoboys.organizar", "entrega_prestacao");
   const d = validar(esquemaFechar, dados);
   naoAPropria(quem.usuarioId, d.motoboyId);
   const jaFeita = async (trx: Banco): Promise<ResultadoDoFechamento | null> => {
-    const p = (await sql<{ id: number; unidade_id: number; motoboy_id: number; devido_centavos: number | null }>`
-      SELECT id, unidade_id, motoboy_id, devido_centavos FROM entrega_prestacao WHERE chave = ${d.chave}::uuid`.execute(trx)).rows[0];
+    const p = (await sql<{ id: number; unidade_id: number; motoboy_id: number }>`
+      SELECT id, unidade_id, motoboy_id FROM entrega_prestacao WHERE chave = ${d.chave}::uuid`.execute(trx)).rows[0];
     if (!p) return null;
     if (p.unidade_id !== quem.unidadeId || p.motoboy_id !== d.motoboyId) throw new ErroDeRegra("conflito", "Toque inválido. Atualize a tela.");
-    return { prestacaoId: p.id, repetida: true, devidoCentavos: p.devido_centavos };
+    return { prestacaoId: p.id, repetida: true };
   };
-  return noBanco(() =>
-    db.transaction().execute(async (trx) => {
-      const antes = await jaFeita(trx);
-      if (antes) return antes;
-      // As travas na ordem única: pedido, saída, entrega (das entregas que o caixa conferiu; entrega -> pedido e entrega ->
-      // saída não mudam depois de gravadas), e a prestação do motoboy depois.
-      const donos = (await sql<{ id: number; pedido_id: number; saida_id: number }>`
-        SELECT e.id, e.pedido_id, e.saida_id FROM entrega e JOIN entrega_saida s ON s.id = e.saida_id
-        WHERE e.id = ANY(${d.entregaIds}::int[]) AND s.unidade_id = ${quem.unidadeId} AND s.motoboy_id = ${d.motoboyId}`.execute(trx)).rows;
-      if (donos.length !== d.entregaIds.length) throw new ErroDeRegra("nao_encontrado", "Entrega não encontrada.");
-      if (d.modo === "saida" && donos.some((x) => x.saida_id !== d.saidaId)) throw new ErroDeRegra("conflito", "Uma das entregas não é desta saída. Atualize a tela.");
-      const pedidos = [...new Set(donos.map((x) => x.pedido_id))];
-      const saidas = [...new Set([...donos.map((x) => x.saida_id), ...(d.saidaId ? [d.saidaId] : [])])];
-      await sql`SELECT id FROM pedido WHERE id = ANY(${pedidos}::int[]) ORDER BY id FOR UPDATE`.execute(trx);
-      await sql`SELECT id FROM entrega_saida WHERE id = ANY(${saidas}::int[]) ORDER BY id FOR UPDATE`.execute(trx);
-      await sql`SELECT id FROM entrega WHERE id = ANY(${d.entregaIds}::int[]) ORDER BY id FOR UPDATE`.execute(trx);
-      await sql`SELECT pg_advisory_xact_lock(hashtext('entrega_prestacao'), ${d.motoboyId})`.execute(trx);
-      // O mesmo toque que chegou duas vezes ao mesmo tempo: o primeiro fechou enquanto este esperava.
-      const corrida = await jaFeita(trx);
-      if (corrida) return corrida;
-      const outra = (await sql<{ fechada_por: string; fechada_em: Date }>`
-        SELECT u.nome AS fechada_por, p.fechada_em FROM entrega_prestacao_item i JOIN entrega_prestacao p ON p.id = i.prestacao_id
-        JOIN usuario u ON u.id = p.fechada_por WHERE i.entrega_id = ANY(${d.entregaIds}::int[]) ORDER BY p.id LIMIT 1`.execute(trx)).rows[0];
-      if (outra) throw new ErroDeRegra("conflito", `Estas entregas já foram prestadas por ${outra.fechada_por} às ${horaCurta(outra.fechada_em)}. Atualize a tela.`);
-      const previa = await calcular(trx, quem.unidadeId, d.motoboyId, d.modo, d.saidaId ?? null);
-      const vistas = [...d.entregaIds].sort((a, b) => a - b).join(",");
-      const agora = previa.entregas.map((e) => e.entregaId).sort((a, b) => a - b).join(",");
-      if (vistas !== agora) throw new ErroDeRegra("conflito", "As entregas mudaram desde que você abriu (outra terminou ou voltou). Confira de novo.");
-      if (d.modo === "saida" && previa.naRua > 0) throw new ErroDeRegra("conflito", "Esta saída ainda tem entrega na rua: preste contas quando ele voltar.");
-      if (previa.regra.versaoId !== d.regraVersaoId || previa.pelaRegraCentavos !== d.pelaRegraVistaCentavos)
-        throw new ErroDeRegra("conflito", "A regra do motoboy mudou desde que você abriu. Confira a prestação de novo.");
-      if (previa.pelaRegraCentavos === null && d.diferencaCentavos !== 0) throw new ErroDeRegra("dados_invalidos", "Com o valor a definir, não há diferença a registrar.");
-      const devido = previa.pelaRegraCentavos === null ? null : previa.pelaRegraCentavos + d.diferencaCentavos;
-      if (devido !== null && devido < 0) throw new ErroDeRegra("dados_invalidos", "A diferença deixa o valor devido abaixo de zero.");
-      const prestacaoId = (
-        await sql<{ id: number }>`
-          INSERT INTO entrega_prestacao (unidade_id, motoboy_id, modo, saida_id, regra_versao_id, pela_regra_centavos, diferenca_centavos,
-            devido_centavos, justificativa, chave, fechada_por)
-          VALUES (${quem.unidadeId}, ${d.motoboyId}, ${d.modo}, ${d.modo === "saida" ? d.saidaId! : null}, ${previa.regra.versaoId}, ${previa.pelaRegraCentavos},
-            ${d.diferencaCentavos}, ${devido}, ${d.justificativa ?? null}, ${d.chave}::uuid, ${quem.usuarioId})
-          RETURNING id`.execute(trx)
-      ).rows[0]!.id;
-      const bairroDe = new Map(
-        (await sql<{ pedido_id: number; bairro_id: number | null }>`SELECT pedido_id, bairro_id FROM loja_pedido WHERE pedido_id = ANY(${pedidos}::int[])`.execute(trx)).rows.map((x) => [x.pedido_id, x.bairro_id]),
-      );
-      for (const e of [...previa.entregas].sort((a, b) => a.entregaId - b.entregaId))
-        await sql`INSERT INTO entrega_prestacao_item (entrega_id, prestacao_id, resultado, bairro_id, valor_centavos)
-                  VALUES (${e.entregaId}, ${prestacaoId}, ${e.resultado}, ${bairroDe.get(e.pedidoId) ?? null}, ${e.valorCentavos})`.execute(trx);
-      for (const x of previa.diarias)
-        await sql`INSERT INTO entrega_prestacao_diaria (unidade_id, motoboy_id, dia, prestacao_id, valor_centavos)
-                  VALUES (${quem.unidadeId}, ${d.motoboyId}, ${x.dia}::date, ${prestacaoId}, ${x.valorCentavos})`.execute(trx);
-      await auditar(trx, {
-        usuarioId: quem.usuarioId,
-        acao: "motoboys.organizar",
-        resultado: "permitido",
-        alvoTipo: "entrega_prestacao",
-        alvoId: prestacaoId,
-        detalhes: {
-          operacao: "fechar_prestacao",
-          motoboyId: d.motoboyId,
-          modo: d.modo,
-          saidaId: d.saidaId ?? null,
-          entregas: previa.entregas.length,
-          regraVersaoId: previa.regra.versaoId,
-          pelaRegraCentavos: previa.pelaRegraCentavos,
-          diferencaCentavos: d.diferencaCentavos,
-          devidoCentavos: devido,
-        },
-        ip: quem.ip,
-      });
-      return { prestacaoId, repetida: false, devidoCentavos: devido };
-    }),
-  );
+  try {
+    return await noBanco(() =>
+      db.transaction().execute(async (trx) => {
+        const antes = await jaFeita(trx);
+        if (antes) return antes;
+        const donos = (await sql<{ id: number; pedido_id: number; saida_id: number }>`
+          SELECT e.id, e.pedido_id, e.saida_id FROM entrega e JOIN entrega_saida s ON s.id = e.saida_id
+          WHERE e.id = ANY(${d.entregaIds}::int[]) AND s.unidade_id = ${quem.unidadeId} AND s.motoboy_id = ${d.motoboyId}`.execute(trx)).rows;
+        if (donos.length !== d.entregaIds.length) throw new ErroDeRegra("nao_encontrado", "Entrega não encontrada.");
+        if (d.modo === "saida" && donos.some((x) => x.saida_id !== d.saidaId)) throw new ErroDeRegra("conflito", "Uma das entregas não é desta saída. Atualize a tela.");
+        const pedidos = [...new Set(donos.map((x) => x.pedido_id))];
+        const saidas = [...new Set([...donos.map((x) => x.saida_id), ...(d.saidaId ? [d.saidaId] : [])])];
+        await sql`SELECT id FROM pedido WHERE id = ANY(${pedidos}::int[]) ORDER BY id FOR UPDATE`.execute(trx);
+        await sql`SELECT id FROM entrega_saida WHERE id = ANY(${saidas}::int[]) ORDER BY id FOR UPDATE`.execute(trx);
+        await sql`SELECT id FROM entrega WHERE id = ANY(${d.entregaIds}::int[]) ORDER BY id FOR UPDATE`.execute(trx);
+        // A regra da unidade (compartilhada: as prestações não se esperam; o sócio que salva espera) e a prestação do motoboy.
+        await sql`SELECT pg_advisory_xact_lock_shared(hashtext('entrega_regra'), ${quem.unidadeId})`.execute(trx);
+        await sql`SELECT pg_advisory_xact_lock(hashtext('entrega_prestacao'), ${d.motoboyId})`.execute(trx);
+        const corrida = await jaFeita(trx);
+        if (corrida) return corrida;
+        const outra = (await sql<{ fechada_por: string; fechada_em: Date }>`
+          SELECT u.nome AS fechada_por, p.fechada_em FROM entrega_prestacao_item i JOIN entrega_prestacao p ON p.id = i.prestacao_id
+          JOIN usuario u ON u.id = p.fechada_por WHERE i.entrega_id = ANY(${d.entregaIds}::int[]) ORDER BY p.id LIMIT 1`.execute(trx)).rows[0];
+        if (outra) throw new ErroDeRegra("conflito", `Estas entregas já foram prestadas por ${outra.fechada_por} às ${horaCurta(outra.fechada_em)}. Atualize a tela.`);
+        const c = await calcular(trx, quem.unidadeId, d.motoboyId, d.modo, d.saidaId ?? null);
+        const vistas = [...d.entregaIds].sort((a, b) => a - b).join(",");
+        const agora = c.itens.map((e) => e.entrega_id).sort((a, b) => a - b).join(",");
+        if (vistas !== agora) throw new ErroDeRegra("conflito", "As entregas mudaram desde que você abriu (outra terminou ou voltou). Confira de novo.");
+        if (d.modo === "saida" && c.previa.naRua > 0) throw new ErroDeRegra("conflito", "Esta saída ainda tem entrega na rua: preste contas quando ele voltar.");
+        if (c.faltaBairros.length) throw new FaltaBairro(c.faltaBairros);
+        const prestacaoId = (
+          await sql<{ id: number }>`
+            INSERT INTO entrega_prestacao (unidade_id, motoboy_id, modo, saida_id, chave, fechada_por)
+            VALUES (${quem.unidadeId}, ${d.motoboyId}, ${d.modo}, ${d.modo === "saida" ? d.saidaId! : null}, ${d.chave}::uuid, ${quem.usuarioId})
+            RETURNING id`.execute(trx)
+        ).rows[0]!.id;
+        for (const e of [...c.itens].sort((a, b) => a.entrega_id - b.entrega_id))
+          await sql`INSERT INTO entrega_prestacao_item (entrega_id, prestacao_id, resultado, bairro_id, saiu_em, fim_em, regra_versao_id, valor_centavos)
+                    VALUES (${e.entrega_id}, ${prestacaoId}, ${e.resultado}, ${e.bairro_id}, ${e.saiu_txt}::timestamptz, ${e.fim_txt}::timestamptz, ${e.versao}, ${e.valor})`.execute(trx);
+        for (const x of c.diarias)
+          await sql`INSERT INTO entrega_prestacao_diaria (unidade_id, motoboy_id, dia, prestacao_id, regra_versao_id, valor_centavos)
+                    VALUES (${quem.unidadeId}, ${d.motoboyId}, ${x.dia}::date, ${prestacaoId}, ${x.versao}, ${x.valor})`.execute(trx);
+        await auditar(trx, {
+          usuarioId: quem.usuarioId,
+          acao: "motoboys.organizar",
+          resultado: "permitido",
+          alvoTipo: "entrega_prestacao",
+          alvoId: prestacaoId,
+          detalhes: { operacao: "fechar_prestacao", motoboyId: d.motoboyId, modo: d.modo, saidaId: d.saidaId ?? null, entregas: c.itens.length, diarias: c.diarias.length },
+          ip: quem.ip,
+        });
+        return { prestacaoId, repetida: false };
+      }),
+    );
+  } catch (e) {
+    if (!(e instanceof FaltaBairro)) throw e;
+    // Fora da transação desfeita: o aviso aos sócios fica gravado; o caixa ouve o que falta.
+    await avisarFaltaDeBairro(db, quem.unidadeId, e.faltam);
+    throw new ErroDeRegra("conflito", faltaBairroTexto(e.faltam.map((b) => b.nome)));
+  }
 }
 
 // ---------------------------------------------------------------- o financeiro
 
 const esquemaPeriodo = z
   .object({
-    dias: z.number({ error: "Período inválido." }).int().min(1).max(DIAS_DO_FINANCEIRO, `No máximo ${DIAS_DO_FINANCEIRO} dias.`).optional(),
+    dias: z.number({ error: "Período inválido." }).int().min(1, "Período inválido.").max(DIAS_DO_FINANCEIRO, `No máximo ${DIAS_DO_FINANCEIRO} dias.`).optional(),
+    /** Quantas prestações a lista mostra (até 200; os totais somam todas). */
+    limite: z.number({ error: "Limite inválido." }).int().min(1, "Limite inválido.").max(LIMITE_DA_LISTA, `No máximo ${LIMITE_DA_LISTA}.`).optional(),
   })
   .strict();
 
+type LinhaDoFinanceiro = LinhaFechada & {
+  pela_regra: string | null;
+  sem_regra: boolean;
+  a_definir: boolean;
+  diarias: string;
+  ajustes: string;
+  versoes: number[];
+};
+
+/** Os detalhes de dinheiro de cada prestação (para a lista do financeiro). */
+async function noFinanceiro(db: Banco, linhas: LinhaDoFinanceiro[]): Promise<PrestacaoNoFinanceiro[]> {
+  const ids = linhas.map((l) => l.id);
+  const ajustes = ids.length
+    ? (
+        await sql<{ prestacao_id: number; diferenca_centavos: number; justificativa: string; por: string; em: Date }>`
+          SELECT a.prestacao_id, a.diferenca_centavos, a.justificativa, u.nome AS por, a.em FROM entrega_prestacao_ajuste a JOIN usuario u ON u.id = a.por
+          WHERE a.prestacao_id = ANY(${ids}::int[]) ORDER BY a.id`.execute(db)
+      ).rows
+    : [];
+  const versoes = [...new Set(linhas.flatMap((l) => l.versoes ?? []))];
+  const descricao = new Map<number, string>();
+  for (const v of versoes) descricao.set(v, descreverRegra(await regraDaVersao(db, v)));
+  return linhas.map((l) => {
+    const aDefinir = l.sem_regra || l.a_definir;
+    const ajustesCentavos = Number(l.ajustes);
+    const pela = aDefinir ? null : Number(l.pela_regra);
+    return {
+      ...daLinhaFechada(l),
+      regras: (l.versoes ?? []).map((v) => descricao.get(v) ?? "").filter(Boolean),
+      pelaRegraCentavos: pela,
+      motivoADefinir: !aDefinir ? null : l.sem_regra ? MOTIVO_A_DEFINIR.sem_regra : MOTIVO_A_DEFINIR.a_definir,
+      diariasCentavos: Number(l.diarias),
+      ajustes: ajustes.filter((a) => a.prestacao_id === l.id).map((a) => ({ diferencaCentavos: a.diferenca_centavos, justificativa: a.justificativa, por: a.por, em: a.em.toISOString() })),
+      ajustesCentavos,
+      devidoCentavos: pela === null ? null : pela + ajustesCentavos,
+    };
+  });
+}
+
+const LER_NO_FINANCEIRO = sql`
+  SELECT f.*,
+    (SELECT (coalesce(sum(i.valor_centavos), 0) + coalesce((SELECT sum(d.valor_centavos) FROM entrega_prestacao_diaria d WHERE d.prestacao_id = f.id), 0))::text
+       FROM entrega_prestacao_item i WHERE i.prestacao_id = f.id) AS pela_regra,
+    EXISTS (SELECT 1 FROM entrega_prestacao_item i WHERE i.prestacao_id = f.id AND i.regra_versao_id IS NULL) AS sem_regra,
+    EXISTS (SELECT 1 FROM entrega_prestacao_item i WHERE i.prestacao_id = f.id AND i.valor_centavos IS NULL) AS a_definir,
+    (SELECT coalesce(sum(d.valor_centavos), 0)::text FROM entrega_prestacao_diaria d WHERE d.prestacao_id = f.id) AS diarias,
+    (SELECT coalesce(sum(a.diferenca_centavos), 0)::text FROM entrega_prestacao_ajuste a WHERE a.prestacao_id = f.id) AS ajustes,
+    (SELECT coalesce(array_agg(DISTINCT i.regra_versao_id) FILTER (WHERE i.regra_versao_id IS NOT NULL), '{}') FROM entrega_prestacao_item i WHERE i.prestacao_id = f.id) AS versoes
+  FROM (${LER_FECHADAS}) f`;
+
 /**
- * O que a casa deve aos motoboys (quem tem financeiro.ver): as prestações fechadas no período, com o devido de cada uma e o
- * total por motoboy. As "a definir" aparecem à parte e não entram no total. Só leitura: pagar o motoboy ainda é fora do
- * sistema (contas a pagar não existe no financeiro; pendência da decisão 0073).
+ * O que a casa deve aos motoboys (quem tem financeiro.ver): os totais por motoboy, somados no banco, de TODAS as prestações do
+ * período (sem limite; revisão do PR 409, M2), e a lista das mais novas até o limite, com o aviso de corte. As "a definir"
+ * aparecem à parte e não entram no total. Pagar o motoboy ainda é fora do sistema (contas a pagar não existe no financeiro).
  */
 export async function aPagarAosMotoboys(db: Banco, ator: Ator | null, dados: unknown = {}): Promise<APagarAosMotoboys> {
   const quem = await daUnidade(db, ator, "financeiro.ver", "entrega_prestacao");
   const d = validar(esquemaPeriodo, dados ?? {});
   const dias = d.dias ?? 30;
+  const limite = d.limite ?? LIMITE_DA_LISTA;
   const periodo = (await sql<{ de: Date; ate: Date }>`SELECT now() - make_interval(days => ${dias}) AS de, now() AS ate`.execute(db)).rows[0]!;
-  const prestacoes = await daLinhaFechada(
-    db,
-    (await sql<LinhaFechada>`${LER_FECHADAS} WHERE p.unidade_id = ${quem.unidadeId} AND p.fechada_em > ${periodo.de} ORDER BY p.fechada_em DESC, p.id DESC LIMIT 2000`.execute(db)).rows,
-  );
-  const porMotoboy = new Map<number, APagarAosMotoboys["motoboys"][number]>();
-  for (const p of prestacoes) {
-    const m = porMotoboy.get(p.motoboyId) ?? { motoboyId: p.motoboyId, nome: p.motoboy, devidoCentavos: 0, prestacoes: 0, aDefinir: 0, comDiferenca: 0 };
-    porMotoboy.set(p.motoboyId, m);
-    m.prestacoes++;
-    if (p.devidoCentavos === null) m.aDefinir++;
-    else m.devidoCentavos += p.devidoCentavos;
-    if (p.diferencaCentavos !== 0) m.comDiferenca++;
-  }
-  const motoboys = [...porMotoboy.values()].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR") || a.motoboyId - b.motoboyId);
+  const totais = (
+    await sql<{ motoboy_id: number; nome: string; prestacoes: number; a_definir: number; com_ajuste: number; devido: string }>`
+      WITH p AS (SELECT id, motoboy_id FROM entrega_prestacao WHERE unidade_id = ${quem.unidadeId} AND fechada_em > ${periodo.de}),
+      it AS (SELECT i.prestacao_id, sum(i.valor_centavos) AS s, bool_or(i.valor_centavos IS NULL) AS indef
+             FROM entrega_prestacao_item i JOIN p ON p.id = i.prestacao_id GROUP BY 1),
+      di AS (SELECT x.prestacao_id, sum(x.valor_centavos) AS s FROM entrega_prestacao_diaria x JOIN p ON p.id = x.prestacao_id GROUP BY 1),
+      aj AS (SELECT a.prestacao_id, sum(a.diferenca_centavos) AS s, count(*) AS n FROM entrega_prestacao_ajuste a JOIN p ON p.id = a.prestacao_id GROUP BY 1)
+      SELECT p.motoboy_id, u.nome, count(*)::int AS prestacoes, (count(*) FILTER (WHERE it.indef))::int AS a_definir,
+        (count(*) FILTER (WHERE aj.n > 0))::int AS com_ajuste,
+        coalesce(sum(coalesce(it.s, 0) + coalesce(di.s, 0) + coalesce(aj.s, 0)) FILTER (WHERE NOT it.indef), 0)::text AS devido
+      FROM p JOIN it ON it.prestacao_id = p.id LEFT JOIN di ON di.prestacao_id = p.id LEFT JOIN aj ON aj.prestacao_id = p.id
+      JOIN usuario u ON u.id = p.motoboy_id
+      GROUP BY p.motoboy_id, u.nome ORDER BY u.nome, p.motoboy_id`.execute(db)
+  ).rows;
+  const linhas = (
+    await sql<LinhaDoFinanceiro>`
+      SELECT * FROM (${LER_NO_FINANCEIRO}) q WHERE q.id IN (SELECT id FROM entrega_prestacao WHERE unidade_id = ${quem.unidadeId} AND fechada_em > ${periodo.de})
+      ORDER BY q.fechada_em DESC, q.id DESC LIMIT ${limite + 1}`.execute(db)
+  ).rows;
+  const motoboys = totais.map((t) => ({ motoboyId: t.motoboy_id, nome: t.nome, devidoCentavos: Number(t.devido), prestacoes: t.prestacoes, aDefinir: t.a_definir, comAjuste: t.com_ajuste }));
   return {
     de: periodo.de.toISOString(),
     ate: periodo.ate.toISOString(),
     totalCentavos: motoboys.reduce((s, m) => s + m.devidoCentavos, 0),
+    prestacoes: motoboys.reduce((s, m) => s + m.prestacoes, 0),
     aDefinir: motoboys.reduce((s, m) => s + m.aDefinir, 0),
     motoboys,
-    prestacoes,
+    lista: await noFinanceiro(db, linhas.slice(0, limite)),
+    cortada: linhas.length > limite,
+    limite,
+    podeAjustar: pode(quem.cargoAtivo, "financeiro.gerenciar"),
   };
+}
+
+const esquemaAjuste = z
+  .object({
+    chave: z.uuid({ error: "Toque inválido. Atualize a tela." }),
+    prestacaoId: z.number({ error: "Prestação inválida." }).int().positive().max(MAIOR_ID),
+    diferencaCentavos: z
+      .number({ error: "Diferença inválida." })
+      .int("A diferença em centavos, sem vírgula.")
+      .refine((v) => v !== 0, "Digite a diferença (a mais ou a menos).")
+      .refine((v) => Math.abs(v) <= MAXIMO_DA_DIFERENCA_CENTAVOS, `A diferença vai até ${reais(MAXIMO_DA_DIFERENCA_CENTAVOS)} para mais ou para menos.`),
+    justificativa: z
+      .string({ error: "Escreva a justificativa." })
+      .trim()
+      .max(JUSTIFICATIVA_MAXIMA, `A justificativa tem no máximo ${JUSTIFICATIVA_MAXIMA} letras.`)
+      .regex(/^[^\p{Cc}]*$/u, "Texto com caractere inválido.")
+      .refine((t) => letrasDe(t) >= JUSTIFICATIVA_MINIMA, `A justificativa precisa de ao menos ${JUSTIFICATIVA_MINIMA} letras (espaços, números e sinais não contam).`),
+  })
+  .strict();
+
+/**
+ * Registrar a diferença em dinheiro de uma prestação (quem cuida do financeiro: `financeiro.gerenciar`). Só de inserção: cada
+ * ajuste é um movimento novo, com a justificativa, quem e quando; o devido nunca fica abaixo de zero; o próprio motoboy não
+ * ajusta a dele; "a definir" não tem diferença. Repetir o toque (a mesma chave) não grava outro.
+ */
+export async function registrarAjusteDaPrestacao(db: Banco, ator: Ator | null, dados: unknown): Promise<PrestacaoNoFinanceiro> {
+  const quem = await daUnidade(db, ator, "financeiro.gerenciar", "entrega_prestacao");
+  const d = validar(esquemaAjuste, dados);
+  return noBanco(() =>
+    db.transaction().execute(async (trx) => {
+      const p = (await sql<{ id: number; motoboy_id: number }>`
+        SELECT id, motoboy_id FROM entrega_prestacao WHERE id = ${d.prestacaoId} AND unidade_id = ${quem.unidadeId} FOR UPDATE`.execute(trx)).rows[0];
+      if (!p) throw new ErroDeRegra("nao_encontrado", "Prestação não encontrada.");
+      if (p.motoboy_id === quem.usuarioId) throw new ErroDeRegra("sem_permissao", "Você não pode ajustar a sua própria prestação de contas.");
+      const repetido = (await sql<{ prestacao_id: number }>`SELECT prestacao_id FROM entrega_prestacao_ajuste WHERE chave = ${d.chave}::uuid`.execute(trx)).rows[0];
+      if (repetido && repetido.prestacao_id !== p.id) throw new ErroDeRegra("conflito", "Toque inválido. Atualize a tela.");
+      if (!repetido) {
+        const id = (
+          await sql<{ id: number }>`
+            INSERT INTO entrega_prestacao_ajuste (prestacao_id, diferenca_centavos, justificativa, chave, por)
+            VALUES (${p.id}, ${d.diferencaCentavos}, ${d.justificativa}, ${d.chave}::uuid, ${quem.usuarioId}) RETURNING id`.execute(trx)
+        ).rows[0]!.id;
+        await auditar(trx, {
+          usuarioId: quem.usuarioId,
+          acao: "financeiro.gerenciar",
+          resultado: "permitido",
+          alvoTipo: "entrega_prestacao",
+          alvoId: p.id,
+          detalhes: { operacao: "ajuste_da_prestacao", ajusteId: id, diferencaCentavos: d.diferencaCentavos },
+          ip: quem.ip,
+        });
+      }
+      const linha = (await sql<LinhaDoFinanceiro>`SELECT * FROM (${LER_NO_FINANCEIRO}) q WHERE q.id = ${p.id}`.execute(trx)).rows[0]!;
+      return (await noFinanceiro(trx, [linha]))[0]!;
+    }),
+  );
 }

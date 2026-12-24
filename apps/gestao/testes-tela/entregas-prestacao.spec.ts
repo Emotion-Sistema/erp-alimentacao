@@ -6,9 +6,9 @@ import { BANCO, CODIGO_DO_SIMULADOR, URL_LOJA } from "./playwright.config";
 
 /**
  * Prestação de contas do motoboy (E29 parte 3, decisão 0073; RC-14), pela tela: o sócio vê a regra nascer "a definir" e
- * cadastra o valor (nada vem preenchido); o caixa, no computador, presta contas no fim do turno (a definir: as entregas e o
- * valor "a definir"; com a regra: o valor, a diferença só com justificativa); o financeiro vê o que a casa deve; o caixa não
- * entra no financeiro nem na regra. O pedido vem da loja (Pix de simulação); a cozinha, o atendente e o motoboy agem pelo
+ * cadastra o valor (nada vem preenchido); o caixa, no computador, confere e fecha as entregas no fim do turno SEM ver valores
+ * (RC-12); o financeiro vê o que a casa deve ("A definir" com o motivo, ou o valor pela regra) e registra a diferença só com
+ * justificativa; o caixa não entra no financeiro nem na regra. O pedido vem da loja (Pix de simulação); a cozinha, o atendente e o motoboy agem pelo
  * domínio (loja-acompanhar-dados.ts).
  */
 test.describe.configure({ mode: "serial" });
@@ -108,26 +108,31 @@ async function abrirFimDoTurno(page: Page) {
   return gaveta;
 }
 
-test("regra a definir: o caixa presta contas no fim do turno; as entregas aparecem e o valor fica a definir", async ({ page, browser }) => {
+test("regra a definir: o caixa confere e fecha as entregas sem ver valor; o financeiro vê 'A definir' com o motivo", async ({ page, browser }) => {
   test.setTimeout(150_000);
   await entregaFeita(browser, "Júlia");
   await caixaNoComputador(page);
   const prestacao = page.getByTestId("prestacao-de-contas");
-  await expect(prestacao.getByTestId("prestacao-regra")).toContainText("A definir");
   const gaveta = await abrirFimDoTurno(page);
   await expect(gaveta.getByTestId("prestacao-entregas")).toContainText("Entrega: Júlia");
-  await expect(gaveta.getByTestId("prestacao-entregas")).toContainText("A definir");
-  await expect(gaveta.getByTestId("prestacao-pela-regra")).toContainText("A definir");
-  await expect(gaveta.getByTestId("prestacao-dinheiro")).toContainText("R$ 0,00 (pagar na entrega está desligado");
-  // Sem valor, não há diferença a registrar.
-  await expect(gaveta.getByTestId("prestacao-com-diferenca")).toHaveCount(0);
+  await expect(gaveta.getByTestId("prestacao-entregas")).toContainText("Entregue");
+  await expect(gaveta.getByTestId("prestacao-resumo")).toContainText("entregue");
+  await expect(gaveta.getByTestId("prestacao-dinheiro")).toContainText("R$ 0,00 (os pedidos já vieram pagos");
+  // Nenhum valor para o caixa (só o "dinheiro com o motoboy", que é a parte 5).
+  expect(await gaveta.getByTestId("prestacao-entregas").innerText()).not.toMatch(/R\$/);
   await semEstouroDeLargura(page);
   await gaveta.getByRole("button", { name: "Fechar a prestação" }).click();
-  await expect(prestacao.getByRole("status")).toContainText("Prestação de Teste motoboy fechada. O valor fica a definir");
-  await expect(prestacao.getByTestId("prestacoes-fechadas")).toContainText("devido A definir");
+  await expect(prestacao.getByRole("status")).toContainText("Prestação de Teste motoboy fechada:");
   await expect(prestacao.getByTestId("prestacoes-fechadas")).toContainText("fechada por Teste caixa");
-  // Nada marcou Pago de novo: o pedido segue fechado pelo Entregue, com o mesmo pagamento online.
-  expect(consultar(`SELECT count(*) FROM entrega_prestacao WHERE devido_centavos IS NULL`)).not.toBe("0");
+  expect(await prestacao.getByTestId("prestacoes-fechadas").innerText()).not.toMatch(/R\$/);
+  // O financeiro vê "A definir", com o motivo, e nunca R$ 0,00 nessa prestação.
+  await page.context().clearCookies();
+  await entrar(page, "financeiro");
+  await page.goto("/financeiro/motoboys");
+  const ultima = page.getByTestId(`prestacao-${consultar("SELECT max(id) FROM entrega_prestacao")}`);
+  await expect(ultima).toContainText("A definir");
+  await expect(ultima).toContainText(/não foi cadastrada|a definir/);
+  await expect(ultima.getByRole("button", { name: /Registrar diferença/ })).toHaveCount(0);
 });
 
 test("o sócio cadastra a regra (nada vem preenchido); o caixa não abre a regra nem o financeiro", async ({ page }) => {
@@ -137,7 +142,6 @@ test("o sócio cadastra a regra (nada vem preenchido); o caixa não abre a regra
   await expect(page.getByTestId("motoboys-regra-vigente")).toContainText("A definir");
   const formato = page.getByTestId("motoboys-regra-formato");
   await formato.selectOption("por_entrega");
-  // Nenhum valor nem escolha vem pronta.
   await expect(page.getByTestId("motoboys-regra-por-entrega")).toHaveValue("");
   await expect(page.getByTestId("motoboys-regra-nao-entregue")).toHaveValue("");
   await page.getByTestId("motoboys-regra-por-entrega").fill("7,00");
@@ -150,47 +154,48 @@ test("o sócio cadastra a regra (nada vem preenchido); o caixa não abre a regra
   await expect(page.getByTestId("motoboys-regra-vigente")).toContainText("R$ 7,00 por entrega (a não entregue não conta)");
   await expect(page.getByTestId("motoboys-regra-historico")).toContainText("R$ 7,00 por entrega");
   await semEstouroDeLargura(page);
-  // O caixa: nem a seção, nem a rota da regra, nem o financeiro.
   await page.context().clearCookies();
   await entrar(page, "caixa");
   expect((await page.request.get("/api/motoboys/regra")).status()).toBe(403);
   expect((await page.request.get("/api/financeiro/motoboys")).status()).toBe(403);
+  expect((await page.request.post("/api/financeiro/motoboys/ajuste", { data: {} })).status()).toBe(403);
   await page.goto("/financeiro/motoboys");
   await expect(page.getByTestId("a-pagar-aos-motoboys")).toHaveCount(0);
 });
 
-test("com a regra: o valor por entrega, a diferença só com justificativa; o financeiro vê o devido", async ({ page, browser }) => {
+test("com a regra: o caixa fecha sem valor; o financeiro vê R$ 7,00 e registra a diferença só com justificativa", async ({ page, browser }) => {
   test.setTimeout(150_000);
   await entregaFeita(browser, "Kátia");
   await caixaNoComputador(page);
   const prestacao = page.getByTestId("prestacao-de-contas");
-  await expect(prestacao.getByTestId("prestacao-regra")).toContainText("R$ 7,00 por entrega");
   const gaveta = await abrirFimDoTurno(page);
   await expect(gaveta.getByTestId("prestacao-entregas")).toContainText("Entrega: Kátia");
-  await expect(gaveta.getByTestId("prestacao-pela-regra")).toContainText("R$ 7,00");
-  // A diferença: sem justificativa, recusada na tela (e no servidor); com ela, o devido muda.
-  await gaveta.getByTestId("prestacao-com-diferenca").check();
-  await gaveta.getByTestId("prestacao-diferenca").fill("2,00");
-  await expect(gaveta.getByTestId("prestacao-devido")).toContainText("R$ 9,00");
-  // Os campos da conferência têm explicação e exemplo (decisão 0012).
-  for (const id of ["prestacao-sinal", "prestacao-diferenca", "prestacao-justificativa"]) await expect(gaveta.getByTestId(id)).toHaveAttribute("aria-describedby", /.+/);
+  expect(await gaveta.getByTestId("prestacao-entregas").innerText()).not.toMatch(/R\$/);
   await gaveta.getByRole("button", { name: "Fechar a prestação" }).click();
-  await expect(gaveta.getByText(/precisa de justificativa/)).toBeVisible();
-  await gaveta.getByTestId("prestacao-justificativa").fill("Chuva forte: combinado com o gerente");
-  await gaveta.getByRole("button", { name: "Fechar a prestação" }).click();
-  await expect(prestacao.getByRole("status")).toContainText("Prestação de Teste motoboy fechada: R$ 9,00 devidos a ele");
-  await expect(prestacao.getByTestId("prestacoes-fechadas")).toContainText("Diferença de R$ 2,00: Chuva forte: combinado com o gerente");
-  expect(consultar(`SELECT pela_regra_centavos || '/' || diferenca_centavos || '/' || devido_centavos FROM entrega_prestacao ORDER BY id DESC LIMIT 1`)).toBe("700/200/900");
+  await expect(prestacao.getByRole("status")).toContainText("O valor vai para o financeiro");
+  const id = consultar("SELECT max(id) FROM entrega_prestacao");
+  expect(consultar(`SELECT string_agg(valor_centavos::text, ',') FROM entrega_prestacao_item WHERE prestacao_id = ${id}`)).toBe("700");
 
-  // O financeiro vê o que a casa deve, com a regra e a diferença; a "a definir" fica fora do total.
   await page.context().clearCookies();
   await entrar(page, "financeiro");
   await page.goto("/financeiro/motoboys");
   await expect(page.getByRole("heading", { name: "A pagar aos motoboys", level: 1 })).toBeAttached();
-  await expect(page.getByTestId("por-motoboy")).toContainText("Teste motoboy");
-  await expect(page.getByTestId("prestacoes")).toContainText("R$ 9,00");
-  await expect(page.getByTestId("prestacoes")).toContainText("Chuva forte: combinado com o gerente");
-  await expect(page.getByTestId("prestacoes")).toContainText("A definir");
+  const linha = page.getByTestId(`prestacao-${id}`);
+  await expect(linha).toContainText("R$ 7,00");
+  await linha.getByRole("button", { name: /Registrar diferença/ }).click();
+  const ajuste = page.getByTestId("gaveta-ajuste");
+  await ajuste.getByTestId("ajuste-valor").fill("2,00");
+  await expect(ajuste.getByTestId("ajuste-depois")).toContainText("R$ 9,00");
+  for (const t of ["ajuste-sinal", "ajuste-valor", "ajuste-justificativa"]) await expect(ajuste.getByTestId(t)).toHaveAttribute("aria-describedby", /.+/);
+  await ajuste.getByTestId("ajuste-justificativa").fill("123 !!!");
+  await ajuste.getByRole("button", { name: "Registrar a diferença" }).click();
+  await expect(ajuste.getByText(/ao menos 10 letras/)).toBeVisible();
+  await ajuste.getByTestId("ajuste-justificativa").fill("Chuva forte: combinado com o gerente");
+  await ajuste.getByRole("button", { name: "Registrar a diferença" }).click();
+  await expect(page.getByRole("status")).toContainText("devido agora R$ 9,00");
+  await expect(linha).toContainText("R$ 2,00: Chuva forte: combinado com o gerente");
+  await expect(linha).toContainText("R$ 9,00");
+  expect(consultar(`SELECT diferenca_centavos FROM entrega_prestacao_ajuste WHERE prestacao_id = ${id}`)).toBe("200");
   await semEstouroDeLargura(page);
 });
 

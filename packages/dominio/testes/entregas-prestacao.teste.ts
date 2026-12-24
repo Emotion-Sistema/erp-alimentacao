@@ -1,12 +1,13 @@
 /**
  * Prestação de contas do motoboy e a regra de quanto ele recebe (E29 parte 3, decisão 0073; RC-14), contra PostgreSQL real e
  * só com dados fictícios. Regra crítica de DINHEIRO.
- * Cobre: a regra "a definir" (a prestação fecha, o valor fica "a definir" e nada é lançado); a regra só pelos sócios, em
- * versões (cada salvar vale desde agora; a versão fica gravada na prestação); os formatos (por entrega, por bairro, diária);
- * a soma da prestação igual à das entregas (no domínio e no banco); a diferença só com justificativa (no servidor e no
- * banco); idempotência (a mesma chave; uma entrega numa prestação só); concorrência (dois caixas; prestação x Entregue;
- * prestação x regra nova), sem impasse (40P01); por saída e no fim do turno; o cancelado com o motoboy na rua; o que o
- * financeiro vê; nada de float; nada marca Pago nem baixa estoque.
+ * Cobre: a regra só pelos sócios, em versões; o caixa confere e fecha as entregas sem ver valores (RC-12; revisão do PR 409,
+ * M1); o valor de cada entrega pela versão que valia no FIM dela (M3), a diária pela versão do dia (troca no meio do dia) e o
+ * dia da loja no fuso (B3); "a definir" nunca como R$ 0,00 (B4); bairro sem valor recusa e avisa os sócios (M5); a diferença
+ * em dinheiro só no financeiro, com justificativa de 10 letras, nunca pelo motoboy (no servidor e no banco); os totais do
+ * financeiro somados no banco, com a lista cortada (M2); entregas antigas não somem (M4); idempotência; concorrência sem
+ * impasse (40P01); por saída e no fim do turno; o cancelado na rua; horas do servidor; ninguém fecha nem ajusta a própria;
+ * nada de float; nada marca Pago nem baixa estoque.
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -34,6 +35,7 @@ import {
   pegarRetirada,
   previaDaPrestacao,
   ProvedorPixSimulado,
+  registrarAjusteDaPrestacao,
   registrarEntrada,
   revisarPedidoOnline,
   revogarEstacao,
@@ -208,30 +210,23 @@ const entregue = async (m: Ator, entregaId: number) => passoNaEntrega(db, m, { e
 const naoEntregue = (m: Ator, entregaId: number) => passoNaEntrega(db, m, { entregaId, passo: "nao_entregue", motivo: "ausente" });
 
 /** Fechar o que a prévia mostrou (como a tela faz). */
-const fechar = (quem: Ator, p: PreviaDaPrestacao, extra: { chave?: string; diferencaCentavos?: number; justificativa?: string } = {}) =>
-  fecharPrestacao(db, quem, {
-    chave: extra.chave ?? randomUUID(),
-    motoboyId: p.motoboyId,
-    modo: p.modo,
-    saidaId: p.saidaId,
-    entregaIds: p.entregas.map((e) => e.entregaId),
-    regraVersaoId: p.regra.versaoId,
-    pelaRegraVistaCentavos: p.pelaRegraCentavos,
-    diferencaCentavos: extra.diferencaCentavos ?? 0,
-    ...(extra.justificativa ? { justificativa: extra.justificativa } : {}),
-  });
+/** Fechar o que a prévia mostrou (como a tela do caixa faz: só as entregas, sem valores). */
+const fechar = (quem: Ator, p: PreviaDaPrestacao, chave: string = randomUUID()) =>
+  fecharPrestacao(db, quem, { chave, motoboyId: p.motoboyId, modo: p.modo, saidaId: p.saidaId, entregaIds: p.entregas.map((e) => e.entregaId) });
 const porSaida = (m: Ator, saidaId: number, quem: Ator = caixa) => previaDaPrestacao(db, quem, { motoboyId: m.usuarioId, modo: "saida", saidaId });
 const doTurno = (m: Ator, quem: Ator = caixa) => previaDaPrestacao(db, quem, { motoboyId: m.usuarioId, modo: "turno" });
-
-const linhaDaPrestacao = async (id: number) =>
+const ajustar = (quem: Ator, prestacaoId: number, diferencaCentavos: number, justificativa: string, chave: string = randomUUID()) =>
+  registrarAjusteDaPrestacao(db, quem, { chave, prestacaoId, diferencaCentavos, justificativa });
+const noFinanceiro = async (prestacaoId: number, quem?: Ator) =>
+  (await aPagarAosMotoboys(db, quem ?? (await atorDoCargo(db, "financeiro")))).lista.find((x) => x.prestacaoId === prestacaoId)!;
+/** Os itens gravados (valor e versão de cada entrega), em ordem de entrega. */
+const itens = async (prestacaoId: number) =>
   (
-    await sql<{ regra_versao_id: number | null; pela_regra_centavos: number | null; diferenca_centavos: number; devido_centavos: number | null; justificativa: string | null; fechada_por: number; fechada_em: Date; soma: string | null; itens: number; diarias: string }>`
-      SELECT p.regra_versao_id, p.pela_regra_centavos, p.diferenca_centavos, p.devido_centavos, p.justificativa, p.fechada_por, p.fechada_em,
-        (SELECT sum(i.valor_centavos)::text FROM entrega_prestacao_item i WHERE i.prestacao_id = p.id) AS soma,
-        (SELECT count(*)::int FROM entrega_prestacao_item i WHERE i.prestacao_id = p.id) AS itens,
-        (SELECT coalesce(sum(x.valor_centavos), 0)::text FROM entrega_prestacao_diaria x WHERE x.prestacao_id = p.id) AS diarias
-      FROM entrega_prestacao p WHERE p.id = ${id}`.execute(db)
-  ).rows[0]!;
+    await sql<{ entrega_id: number; valor: number | null; versao: number | null; resultado: string }>`
+      SELECT entrega_id, valor_centavos AS valor, regra_versao_id AS versao, resultado FROM entrega_prestacao_item WHERE prestacao_id = ${prestacaoId} ORDER BY entrega_id`.execute(db)
+  ).rows;
+const diariasDe = async (prestacaoId: number) =>
+  (await sql<{ dia: string; valor: number; versao: number }>`SELECT dia::text AS dia, valor_centavos AS valor, regra_versao_id AS versao FROM entrega_prestacao_diaria WHERE prestacao_id = ${prestacaoId}`.execute(db)).rows;
 const estadoDosPedidos = async (pedidos: number[]) =>
   (
     await sql<{ id: number; fim: string | null; pagamentos: number; movimentos: number }>`
@@ -240,7 +235,511 @@ const estadoDosPedidos = async (pedidos: number[]) =>
         (SELECT count(*)::int FROM pedido_rodada r WHERE r.pedido_id = p.id AND r.movimento_id IS NOT NULL) AS movimentos
       FROM pedido p WHERE p.id = ANY(${pedidos}::int[]) ORDER BY p.id`.execute(db)
   ).rows;
+/** Por fora do domínio, só no banco de teste: os gatilhos desligados (para envelhecer uma saída). */
+const semGatilhos = (texto: ReturnType<typeof sql>) =>
+  db.transaction().execute(async (trx) => {
+    await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+    await texto.execute(trx);
+  });
+const versaoAtual = async () => (await verRegraDoMotoboy(db, socio)).vigente.versaoId;
 
+describe("a prestação de contas no caixa: as entregas, sem valores (RC-14; RC-12)", () => {
+  it("o caixa confere e fecha as entregas sem ver valor nenhum; o sistema grava o valor de cada uma; nada marca Pago", async () => {
+    await salvarRegraDoMotoboy(db, socio, { formato: "por_entrega", porEntregaCentavos: 700, contaNaoEntregue: false });
+    const v = await versaoAtual();
+    const m = await pessoa("motoboy");
+    const x = await saidaNaRua(m, [bairroId, bairro2Id, bairroId]);
+    await entregue(m, x.entregas[0]!);
+    await entregue(m, x.entregas[1]!);
+    await naoEntregue(m, x.entregas[2]!);
+    const p = await porSaida(m, x.saidaId);
+    expect(p).toMatchObject({ entregues: 2, naoEntregues: 1, canceladas: 0, impedimento: null, dinheiro: { pagarNaEntrega: false, aReceberCentavos: 0 } });
+    expect(p.entregas.map((e) => e.resultado)).toEqual(["entregue", "entregue", "nao_entregue"]);
+    // Nada de valor na resposta do caixa (nem na tela inteira).
+    expect(JSON.stringify(p)).not.toMatch(/valor|pelaRegra|devido|700/);
+    expect(JSON.stringify(await verPrestacoes(db, caixa))).not.toMatch(/valor|pelaRegra|devido|Centavos/);
+    const antes = await estadoDosPedidos(x.pedidos);
+    const r = await fechar(caixa, p);
+    expect(r).toEqual({ prestacaoId: expect.any(Number), repetida: false });
+    expect(JSON.stringify(r)).not.toMatch(/valor|devido/);
+    expect((await itens(r.prestacaoId)).map((i) => [i.valor, i.versao])).toEqual([[700, v], [700, v], [0, v]]);
+    expect(await estadoDosPedidos(x.pedidos)).toEqual(antes);
+    // Quem cuida do financeiro vê: pela regra 1.400, sem diferença, devido 1.400.
+    expect(await noFinanceiro(r.prestacaoId)).toMatchObject({ pelaRegraCentavos: 1400, ajustesCentavos: 0, devidoCentavos: 1400, motivoADefinir: null, regras: ["R$ 7,00 por entrega (a não entregue não conta)"] });
+  });
+
+  it("regra a definir (sem cadastro, ou marcada a definir): fecha as entregas; o valor é 'A definir' com o motivo, nunca R$ 0,00; sem diferença", async () => {
+    await salvarRegraDoMotoboy(db, socio, { formato: "a_definir" });
+    const m = await pessoa("motoboy");
+    const x = await saidaNaRua(m, [bairroId, bairroId]);
+    await entregue(m, x.entregas[0]!);
+    await naoEntregue(m, x.entregas[1]!);
+    const r = await fechar(caixa, await porSaida(m, x.saidaId));
+    expect((await itens(r.prestacaoId)).map((i) => i.valor)).toEqual([null, null]);
+    const f = await noFinanceiro(r.prestacaoId);
+    expect(f).toMatchObject({ pelaRegraCentavos: null, devidoCentavos: null });
+    expect(f.motivoADefinir).toMatch(/a definir|não foi cadastrada/);
+    const fin = await aPagarAosMotoboys(db, await atorDoCargo(db, "financeiro"));
+    expect(fin.motoboys.find((y) => y.motoboyId === m.usuarioId)).toMatchObject({ devidoCentavos: 0, prestacoes: 1, aDefinir: 1 });
+    // Sem valor não há diferença: recusado no domínio e no banco.
+    expect((await erroDe(ajustar(await atorDoCargo(db, "financeiro"), r.prestacaoId, 500, "Combinado com o gerente hoje"))).message).toMatch(/a definir/);
+  });
+
+  it("M3: cada entrega vale pela versão da regra do FIM dela; a regra nova não muda a entrega que já terminou", async () => {
+    await salvarRegraDoMotoboy(db, socio, { formato: "por_entrega", porEntregaCentavos: 700, contaNaoEntregue: false });
+    const v1 = await versaoAtual();
+    const m = await pessoa("motoboy");
+    const a = await saidaNaRua(m);
+    await entregue(m, a.entregas[0]!);
+    // O sócio muda a regra; só depois a segunda entrega termina.
+    await salvarRegraDoMotoboy(db, socio, { formato: "por_entrega", porEntregaCentavos: 900, contaNaoEntregue: true });
+    const v2 = await versaoAtual();
+    const b = await saidaNaRua(m);
+    await naoEntregue(m, b.entregas[0]!);
+    const r = await fechar(caixa, await doTurno(m));
+    expect((await itens(r.prestacaoId)).map((i) => [i.valor, i.versao])).toEqual([[700, v1], [900, v2]]);
+    expect((await noFinanceiro(r.prestacaoId)).devidoCentavos).toBe(1600);
+    // A conta do domínio e a do banco são a mesma.
+    for (const res of ["entregue", "nao_entregue", "cancelada"] as const) {
+      const banco = (await sql<{ v: number | null }>`SELECT entrega_valor_pela_regra(${v1}, ${res}, ${bairroId}) AS v`.execute(db)).rows[0]!.v;
+      expect(banco).toBe(valorDaEntrega({ versaoId: v1, formato: "por_entrega", porEntregaCentavos: 700, contaNaoEntregue: false, bairros: [] }, res, bairroId));
+    }
+  });
+
+  it("M3: troca de regra no meio do dia (diária de manhã, por entrega à tarde): a diária do dia e o valor da tarde, cada um pela sua versão", async () => {
+    await salvarRegraDoMotoboy(db, socio, { formato: "diaria", diariaCentavos: 5000 });
+    const diaria = await versaoAtual();
+    const m = await pessoa("motoboy");
+    const manha = await saidaNaRua(m);
+    await entregue(m, manha.entregas[0]!);
+    await salvarRegraDoMotoboy(db, socio, { formato: "por_entrega", porEntregaCentavos: 400, contaNaoEntregue: false });
+    const tarde = await versaoAtual();
+    const t = await saidaNaRua(m);
+    await entregue(m, t.entregas[0]!);
+    const r = await fechar(caixa, await doTurno(m));
+    expect((await itens(r.prestacaoId)).map((i) => [i.valor, i.versao])).toEqual([[0, diaria], [400, tarde]]);
+    expect(await diariasDe(r.prestacaoId)).toEqual([{ dia: expect.any(String), valor: 5000, versao: diaria }]);
+    expect((await noFinanceiro(r.prestacaoId)).devidoCentavos).toBe(5400);
+  });
+
+  it("diária: uma por motoboy por dia; a segunda prestação do mesmo dia não paga outra; o banco confere o dia (B1)", async () => {
+    await salvarRegraDoMotoboy(db, socio, { formato: "diaria", diariaCentavos: 5000 });
+    const v = await versaoAtual();
+    const m = await pessoa("motoboy");
+    const a = await saidaNaRua(m);
+    await entregue(m, a.entregas[0]!);
+    const r1 = await fechar(caixa, await porSaida(m, a.saidaId));
+    expect((await diariasDe(r1.prestacaoId)).map((d) => d.valor)).toEqual([5000]);
+    const b = await saidaNaRua(m);
+    await entregue(m, b.entregas[0]!);
+    const r2 = await fechar(caixa, await porSaida(m, b.saidaId));
+    expect(await diariasDe(r2.prestacaoId)).toEqual([]);
+    expect((await noFinanceiro(r2.prestacaoId)).devidoCentavos).toBe(0);
+    // B1: uma diária de um dia sem entrega da prestação é recusada no fim da transação.
+    const c = await saidaNaRua(m);
+    await entregue(m, c.entregas[0]!);
+    const e = (await sql<{ saiu: string; fim: string }>`SELECT (SELECT em::text FROM entrega_evento WHERE entrega_id = ${c.entregas[0]!} AND tipo = 'saiu') AS saiu,
+      (SELECT em::text FROM entrega_evento WHERE entrega_id = ${c.entregas[0]!} AND tipo = 'entregue') AS fim`.execute(db)).rows[0]!;
+    const erro = await erroDoBanco(
+      db.transaction().execute(async (trx) => {
+        const id = (await sql<{ id: number }>`INSERT INTO entrega_prestacao (unidade_id, motoboy_id, modo, saida_id, chave, fechada_por) VALUES (${unidadeId}, ${m.usuarioId}, 'saida', ${c.saidaId}, ${randomUUID()}::uuid, ${caixa.usuarioId}) RETURNING id`.execute(trx)).rows[0]!.id;
+        await sql`INSERT INTO entrega_prestacao_item (entrega_id, prestacao_id, resultado, bairro_id, saiu_em, fim_em, regra_versao_id, valor_centavos) VALUES (${c.entregas[0]!}, ${id}, 'entregue', ${bairroId}, ${e.saiu}::timestamptz, ${e.fim}::timestamptz, ${v}, 0)`.execute(trx);
+        await sql`INSERT INTO entrega_prestacao_diaria (unidade_id, motoboy_id, dia, prestacao_id, regra_versao_id, valor_centavos) VALUES (${unidadeId}, ${m.usuarioId}, '2020-01-01', ${id}, ${v}, 5000)`.execute(trx);
+      }),
+    );
+    expect(erro.message).toMatch(/diária de um dia sem entrega/);
+  });
+
+  it("B3: o dia da diária é o da loja (fuso da unidade), também na virada da meia-noite", async () => {
+    const dia = async (iso: string) => (await sql<{ d: string }>`SELECT entrega_dia_da_loja(${unidadeId}, ${iso}::timestamptz)::text AS d`.execute(db)).rows[0]!.d;
+    const fuso = (await sql<{ f: string }>`SELECT fuso_horario AS f FROM unidade WHERE id = ${unidadeId}`.execute(db)).rows[0]!.f;
+    expect(fuso).toBe("America/Sao_Paulo");
+    // 02:30 em UTC ainda é 23:30 do dia anterior em São Paulo; 03:30 UTC já é 00:30 do dia.
+    expect(await dia("2026-12-25T02:30:00Z")).toBe("2026-12-24");
+    expect(await dia("2026-12-25T03:30:00Z")).toBe("2026-12-25");
+    expect(await dia("2026-12-24T23:59:59-03:00")).toBe("2026-12-24");
+  });
+
+  it("M5: regra por bairro com bairro sem valor: recusa com o nome do bairro e avisa os sócios; nada de prestação inteira 'a definir'", async () => {
+    const tela = await verRegraDoMotoboy(db, socio);
+    const valores = tela.bairros.filter((b) => b.ativo).map((b) => ({ bairroId: b.bairroId, valorCentavos: b.bairroId === bairro2Id ? 1100 : 800 }));
+    await salvarRegraDoMotoboy(db, socio, { formato: "por_bairro", contaNaoEntregue: false, bairros: valores });
+    const m = await pessoa("motoboy");
+    const x = await saidaNaRua(m, [bairroId, bairro2Id]);
+    await entregue(m, x.entregas[0]!);
+    await entregue(m, x.entregas[1]!);
+    const r = await fechar(caixa, await porSaida(m, x.saidaId));
+    expect((await itens(r.prestacaoId)).map((i) => i.valor)).toEqual([800, 1100]);
+    // Um bairro novo, cadastrado depois da regra: a prestação não fecha.
+    const nomeNovo = `Bairro Novo ${s}`;
+    const novo = (await salvarBairroDaLojaOnline(db, socio, { nome: nomeNovo, taxaCentavos: 600, minutosEntrega: 25 })).bairros.find((b) => b.nome === nomeNovo)!.id;
+    const y = await saidaNaRua(m, [bairroId, novo]);
+    await entregue(m, y.entregas[0]!);
+    await entregue(m, y.entregas[1]!);
+    const p = await porSaida(m, y.saidaId);
+    const texto = `Falta o valor do bairro ${nomeNovo} na regra dos motoboys: peça a um sócio.`;
+    expect(p.impedimento).toBe(texto);
+    expect((await erroDe(fechar(caixa, p))).message).toBe(texto);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM entrega_prestacao_item WHERE entrega_id = ANY(${y.entregas}::int[])`.execute(db)).rows[0]!.n).toBe(0);
+    // O aviso aos sócios, uma vez só (a segunda tentativa não repete).
+    await erroDe(fechar(caixa, p));
+    const avisos = (await sql<{ para: string[]; texto: string }>`SELECT para_cargos AS para, texto FROM aviso WHERE tipo = 'motoboy.regra_sem_bairro' AND dados ->> 'bairroId' = ${String(novo)}`.execute(db)).rows;
+    expect(avisos).toHaveLength(1);
+    expect(avisos[0]!.para).toEqual(["dono", "gerente_geral", "programador"]);
+    expect(avisos[0]!.texto).toContain(nomeNovo);
+    // O banco recusa sozinho: o item sem valor numa regra por bairro.
+    expect(
+      (
+        await erroDoBanco(
+          db.transaction().execute(async (trx) => {
+            const e = (await sql<{ saiu: string; fim: string }>`SELECT (SELECT em::text FROM entrega_evento WHERE entrega_id = ${y.entregas[1]!} AND tipo = 'saiu') AS saiu,
+              (SELECT em::text FROM entrega_evento WHERE entrega_id = ${y.entregas[1]!} AND tipo = 'entregue') AS fim`.execute(trx)).rows[0]!;
+            const id = (await sql<{ id: number }>`INSERT INTO entrega_prestacao (unidade_id, motoboy_id, modo, chave, fechada_por) VALUES (${unidadeId}, ${m.usuarioId}, 'turno', ${randomUUID()}::uuid, ${caixa.usuarioId}) RETURNING id`.execute(trx)).rows[0]!.id;
+            await sql`INSERT INTO entrega_prestacao_item (entrega_id, prestacao_id, resultado, bairro_id, saiu_em, fim_em, regra_versao_id, valor_centavos) VALUES (${y.entregas[1]!}, ${id}, 'entregue', ${novo}, ${e.saiu}::timestamptz, ${e.fim}::timestamptz, ${await versaoAtual()}, NULL)`.execute(trx);
+          }),
+        )
+      ).message,
+    ).toMatch(/entrega_prestacao_falta_bairro/);
+    // O sócio cadastra o valor do bairro que faltava (uma versão nova): a entrega que esperava usa essa versão e a prestação fecha.
+    const comNovo = (await verRegraDoMotoboy(db, socio)).bairros.filter((b) => b.ativo).map((b) => ({ bairroId: b.bairroId, valorCentavos: b.bairroId === novo ? 950 : b.bairroId === bairro2Id ? 1100 : 800 }));
+    await salvarRegraDoMotoboy(db, socio, { formato: "por_bairro", contaNaoEntregue: false, bairros: comNovo });
+    const v2 = await versaoAtual();
+    const destravada = await porSaida(m, y.saidaId);
+    expect(destravada.impedimento).toBeNull();
+    const r2 = await fechar(caixa, destravada);
+    const gravados = await itens(r2.prestacaoId);
+    expect(gravados.map((i) => i.valor)).toEqual([800, 950]);
+    // A entrega do bairro que já tinha valor continua pela versão do fim dela; a que esperava, pela versão que trouxe o bairro.
+    expect(gravados[1]!.versao).toBe(v2);
+    expect(gravados[0]!.versao).not.toBe(v2);
+    await salvarBairroDaLojaOnline(db, socio, { id: novo, nome: nomeNovo, taxaCentavos: 600, minutosEntrega: 25, ativo: false });
+  });
+
+  it("idempotência: o mesmo toque (a mesma chave) devolve a mesma prestação, também ao mesmo tempo; uma entrega não entra em duas", async () => {
+    await salvarRegraDoMotoboy(db, socio, { formato: "por_entrega", porEntregaCentavos: 500, contaNaoEntregue: false });
+    const m = await pessoa("motoboy");
+    const x = await saidaNaRua(m, [bairroId, bairroId]);
+    await entregue(m, x.entregas[0]!);
+    await entregue(m, x.entregas[1]!);
+    const p = await porSaida(m, x.saidaId);
+    const chave = randomUUID();
+    const [a, b] = await Promise.all([fechar(caixa, p, chave), fechar(caixa, p, chave)]);
+    expect(a.prestacaoId).toBe(b.prestacaoId);
+    expect([a.repetida, b.repetida].sort()).toEqual([false, true]);
+    expect(await fechar(caixa, p, chave)).toEqual({ prestacaoId: a.prestacaoId, repetida: true });
+    expect((await erroDe(fechar(caixa2, p))).message).toMatch(new RegExp(`já foram prestadas por ${caixa.nome}`));
+    expect((await erroDe(porSaida(m, x.saidaId))).message).toMatch(/Nada para prestar/);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM entrega_prestacao_item WHERE entrega_id = ANY(${x.entregas}::int[])`.execute(db)).rows[0]!.n).toBe(2);
+  });
+
+  it("por saída e no fim do turno: a saída com entrega na rua espera; o turno leva só o que terminou e mostra o que está na rua", async () => {
+    const m = await pessoa("motoboy");
+    const a = await saidaNaRua(m, [bairroId, bairroId]);
+    await entregue(m, a.entregas[0]!);
+    const p = await porSaida(m, a.saidaId);
+    expect(p.naRua).toBe(1);
+    expect((await erroDe(fechar(caixa, p))).message).toMatch(/ainda tem entrega na rua/);
+    const naTela = (await verPrestacoes(db, caixa)).motoboys.find((y) => y.motoboyId === m.usuarioId)!;
+    expect(naTela).toMatchObject({ paraPrestar: 1, naRua: 1, antigas: 0 });
+    expect(naTela.saidas).toEqual([]);
+    const t = await doTurno(m);
+    expect(t.entregas.map((e) => e.entregaId)).toEqual([a.entregas[0]]);
+    await fechar(caixa, t);
+    await entregue(m, a.entregas[1]!);
+    const b = await saidaNaRua(m);
+    await naoEntregue(m, b.entregas[0]!);
+    const t2 = await doTurno(m);
+    expect(t2.entregas.map((e) => e.entregaId).sort()).toEqual([a.entregas[1], b.entregas[0]].sort());
+    const c = await saidaNaRua(m);
+    await entregue(m, c.entregas[0]!);
+    expect((await erroDe(fechar(caixa, t2))).message).toMatch(/mudaram desde que você abriu/);
+    await fechar(caixa, await doTurno(m));
+    expect((await verPrestacoes(db, caixa)).motoboys.find((y) => y.motoboyId === m.usuarioId)).toBeUndefined();
+    const fechadas = (await verPrestacoes(db, caixa)).fechadas.filter((y) => y.motoboyId === m.usuarioId);
+    expect(fechadas[0]).toMatchObject({ modo: "turno", entregas: 3, entregues: 2, fechadaPor: caixa.nome });
+  });
+
+  it("M4: entrega sem prestação há mais de 30 dias não some: aparece como antiga e entra no Fim do turno", async () => {
+    const m = await pessoa("motoboy");
+    const x = await saidaNaRua(m);
+    await entregue(m, x.entregas[0]!);
+    await semGatilhos(sql`UPDATE entrega_saida SET criada_em = now() - interval '45 days' WHERE id = ${x.saidaId}`);
+    const naTela = (await verPrestacoes(db, caixa)).motoboys.find((y) => y.motoboyId === m.usuarioId)!;
+    expect(naTela).toMatchObject({ paraPrestar: 1, antigas: 1 });
+    const t = await doTurno(m);
+    expect(t.entregas.map((e) => e.entregaId)).toEqual([x.entregas[0]]);
+    await fechar(caixa, t);
+  });
+
+  it("pedido cancelado com o motoboy na rua conta como a não entregue (pela hora do cancelamento); o cancelado antes do Saí não entra", async () => {
+    await salvarRegraDoMotoboy(db, socio, { formato: "por_entrega", porEntregaCentavos: 300, contaNaoEntregue: true });
+    const m = await pessoa("motoboy");
+    const x = await saidaNaRua(m, [bairroId, bairroId]);
+    await cancelarPedidoOnlinePago(db, socio, { pedidoId: x.pedidos[0]!, motivo: "Cliente desistiu (teste da prestação)", materialServe: false, chave: `prestacao-${randomUUID()}` }, { pix, cartao: null });
+    await entregue(m, x.entregas[1]!);
+    const p = await porSaida(m, x.saidaId);
+    expect(p.entregas.map((e) => e.resultado)).toEqual(["cancelada", "entregue"]);
+    expect(p.canceladas).toBe(1);
+    const r = await fechar(caixa, p);
+    expect((await itens(r.prestacaoId)).map((i) => [i.resultado, i.valor])).toEqual([["cancelada", 300], ["entregue", 300]]);
+    const pedido = await pedidoNoCaixa();
+    const { saidaId } = await montarSaida(db, caixa, { motoboyId: m.usuarioId, pedidoIds: [pedido] });
+    await cancelarPedidoOnlinePago(db, socio, { pedidoId: pedido, motivo: "Cliente desistiu antes de sair", materialServe: false, chave: `prestacao-${randomUUID()}` }, { pix, cartao: null });
+    expect((await erroDe(porSaida(m, saidaId))).message).toMatch(/Nada para prestar/);
+  });
+});
+
+describe("a diferença em dinheiro: só no financeiro, com justificativa, nunca pelo motoboy", () => {
+  async function prestacaoDe(valor = 500) {
+    await salvarRegraDoMotoboy(db, socio, { formato: "por_entrega", porEntregaCentavos: valor, contaNaoEntregue: false });
+    const m = await pessoa("motoboy");
+    const x = await saidaNaRua(m);
+    await entregue(m, x.entregas[0]!);
+    return { m, r: await fechar(caixa, await porSaida(m, x.saidaId)) };
+  }
+
+  it("o financeiro registra a diferença (a mais e a menos) com justificativa; o devido é a regra mais as diferenças; repetir não duplica", async () => {
+    const { r } = await prestacaoDe(600);
+    const fin = await atorDoCargo(db, "financeiro");
+    const chave = randomUUID();
+    const a = await ajustar(fin, r.prestacaoId, 250, "Chuva forte: combinado com o gerente", chave);
+    expect(a).toMatchObject({ pelaRegraCentavos: 600, ajustesCentavos: 250, devidoCentavos: 850 });
+    expect(a.ajustes).toEqual([{ diferencaCentavos: 250, justificativa: "Chuva forte: combinado com o gerente", por: fin.nome, em: expect.any(String) }]);
+    expect((await ajustar(fin, r.prestacaoId, 250, "Chuva forte: combinado com o gerente", chave)).ajustes).toHaveLength(1);
+    const b = await ajustar(socio, r.prestacaoId, -100, "Devolveu a bolsa térmica danificada");
+    expect(b).toMatchObject({ ajustesCentavos: 150, devidoCentavos: 750 });
+    expect((await aPagarAosMotoboys(db, fin)).lista.find((x) => x.prestacaoId === r.prestacaoId)!.ajustes.map((x) => x.diferencaCentavos)).toEqual([250, -100]);
+  });
+
+  it("justificativa de verdade (10 letras; espaços, invisíveis, números e sinais não contam), teto e nunca abaixo de zero: no servidor e no banco", async () => {
+    const { r } = await prestacaoDe(600);
+    const fin = await atorDoCargo(db, "financeiro");
+    const msg = async (dif: unknown, just: unknown) => (await erroDe(registrarAjusteDaPrestacao(db, fin, { chave: randomUUID(), prestacaoId: r.prestacaoId, diferencaCentavos: dif, justificativa: just }))).message;
+    expect(await msg(200, "curta")).toMatch(/ao menos 10 letras/);
+    expect(await msg(200, "1234567890 !!! ...")).toMatch(/ao menos 10 letras/);
+    expect(await msg(200, "\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u00a0\u00a0")).toMatch(/ao menos 10 letras/);
+    expect(await msg(0, "Combinado com o gerente")).toMatch(/Digite a diferença/);
+    expect(await msg(2.5, "Combinado com o gerente")).toMatch(/centavos/);
+    expect(await msg(1_000_001, "Combinado com o gerente")).toMatch(/vai até R\$ 10\.000,00/);
+    expect(await msg(-700, "Desconto de um adiantamento")).toMatch(/abaixo de zero/);
+    // O banco recusa sozinho, mesmo por fora do domínio.
+    const direto = (dif: number, just: string, por = fin.usuarioId) =>
+      erroDoBanco(sql`INSERT INTO entrega_prestacao_ajuste (prestacao_id, diferenca_centavos, justificativa, chave, por) VALUES (${r.prestacaoId}, ${dif}, ${just}, ${randomUUID()}::uuid, ${por})`.execute(db));
+    expect((await direto(100, "\u200bab\u200bcd\u00a0ef 12345 !!")).message).toMatch(/entrega_prestacao_ajuste_justificativa/);
+    expect((await direto(0, "Combinado com o gerente")).message).toMatch(/entrega_prestacao_ajuste_valor/);
+    expect((await direto(2_000_000, "Combinado com o gerente")).message).toMatch(/entrega_prestacao_ajuste_valor/);
+    expect((await direto(-700, "Desconto de um adiantamento")).message).toMatch(/abaixo de zero/);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM entrega_prestacao_ajuste WHERE prestacao_id = ${r.prestacaoId}`.execute(db)).rows[0]!.n).toBe(0);
+  });
+
+  it("quem pode: o financeiro, os sócios e o administrador; o caixa e o gerente (não sócio) não veem nem ajustam; o motoboy nunca ajusta a própria", async () => {
+    const { m, r } = await prestacaoDe(500);
+    for (const cargo of ["caixa", "gerente", "supervisor", "atendente"]) {
+      const quem = await atorDoCargo(db, cargo);
+      expect((await erroDe(aPagarAosMotoboys(db, quem))).codigo, cargo).toBe("sem_permissao");
+      expect((await erroDe(ajustar(quem, r.prestacaoId, 100, "Combinado com o gerente"))).codigo, cargo).toBe("sem_permissao");
+    }
+    // O motoboy que também cuida do financeiro não ajusta a própria (no domínio e no banco).
+    await darCargo(db, await atorDoCargo(db, "administrador"), m.usuarioId, { cargo: "financeiro" });
+    const login = (await sql<{ login: string }>`SELECT login FROM usuario WHERE id = ${m.usuarioId}`.execute(db)).rows[0]!.login;
+    const comoFinanceiro = await trocarCargoAtivo(db, (await entrar(db, { login, senha: SENHA_DE_TESTE }, { ip: "127.0.0.1", agente: "teste" })).ator, { cargo: "financeiro" });
+    expect((await erroDe(ajustar(comoFinanceiro, r.prestacaoId, 100, "Combinado com o gerente"))).message).toMatch(/própria prestação/);
+    expect(
+      (await erroDoBanco(sql`INSERT INTO entrega_prestacao_ajuste (prestacao_id, diferenca_centavos, justificativa, chave, por) VALUES (${r.prestacaoId}, 100, 'Combinado com o gerente', ${randomUUID()}::uuid, ${m.usuarioId})`.execute(db))).message,
+    ).toMatch(/nao_a_propria/);
+    await ajustar(await atorDoCargo(db, "administrador"), r.prestacaoId, 100, "Combinado com o gerente");
+  });
+
+  it("M2: os totais somam TODAS as prestações do período no banco; a lista corta no limite e avisa", async () => {
+    const fin = await atorDoCargo(db, "financeiro");
+    const { m, r } = await prestacaoDe(500);
+    const x = await saidaNaRua(m);
+    await entregue(m, x.entregas[0]!);
+    const r2 = await fechar(caixa, await porSaida(m, x.saidaId));
+    await ajustar(fin, r2.prestacaoId, 50, "Combinado com o gerente");
+    const tudo = await aPagarAosMotoboys(db, fin);
+    const cortado = await aPagarAosMotoboys(db, fin, { limite: 1 });
+    expect(cortado).toMatchObject({ cortada: true, limite: 1 });
+    expect(cortado.lista).toHaveLength(1);
+    expect(cortado.totalCentavos).toBe(tudo.totalCentavos);
+    expect(cortado.prestacoes).toBe(tudo.prestacoes);
+    expect(cortado.motoboys.find((y) => y.motoboyId === m.usuarioId)).toMatchObject({ prestacoes: 2, devidoCentavos: 1050, comAjuste: 1 });
+    // A soma conferida direto no banco.
+    const soma = (await sql<{ s: string }>`SELECT (coalesce(sum(i.valor_centavos), 0) + coalesce((SELECT sum(a.diferenca_centavos) FROM entrega_prestacao_ajuste a WHERE a.prestacao_id IN (${r.prestacaoId}, ${r2.prestacaoId})), 0))::text AS s
+      FROM entrega_prestacao_item i WHERE i.prestacao_id IN (${r.prestacaoId}, ${r2.prestacaoId})`.execute(db)).rows[0]!.s;
+    expect(Number(soma)).toBe(1050);
+    expect(tudo.cortada).toBe(false);
+  });
+});
+
+describe("o banco confere sozinho e nada se apaga", () => {
+  it("só de inserção; dinheiro em inteiros; o valor e a versão de cada entrega conferidos; nada entra numa prestação depois", async () => {
+    await salvarRegraDoMotoboy(db, socio, { formato: "por_entrega", porEntregaCentavos: 600, contaNaoEntregue: false });
+    const v = await versaoAtual();
+    const m = await pessoa("motoboy");
+    const x = await saidaNaRua(m);
+    await entregue(m, x.entregas[0]!);
+    const e = (await sql<{ saiu: string; fim: string }>`SELECT (SELECT em::text FROM entrega_evento WHERE entrega_id = ${x.entregas[0]!} AND tipo = 'saiu') AS saiu,
+      (SELECT em::text FROM entrega_evento WHERE entrega_id = ${x.entregas[0]!} AND tipo = 'entregue') AS fim`.execute(db)).rows[0]!;
+    const direto = (valor: number, versao: number | null, fim = e.fim) =>
+      db.transaction().execute(async (trx) => {
+        const id = (await sql<{ id: number }>`INSERT INTO entrega_prestacao (unidade_id, motoboy_id, modo, saida_id, chave, fechada_por) VALUES (${unidadeId}, ${m.usuarioId}, 'saida', ${x.saidaId}, ${randomUUID()}::uuid, ${caixa.usuarioId}) RETURNING id`.execute(trx)).rows[0]!.id;
+        await sql`INSERT INTO entrega_prestacao_item (entrega_id, prestacao_id, resultado, bairro_id, saiu_em, fim_em, regra_versao_id, valor_centavos) VALUES (${x.entregas[0]!}, ${id}, 'entregue', ${bairroId}, ${e.saiu}::timestamptz, ${fim}::timestamptz, ${versao}, ${valor})`.execute(trx);
+      });
+    expect((await erroDoBanco(direto(9000, v))).message).toMatch(/não confere com a regra/);
+    expect((await erroDoBanco(direto(600, null))).message).toMatch(/versão da regra/);
+    expect((await erroDoBanco(direto(600, v, "2020-01-01T00:00:00Z"))).message).toMatch(/horas da entrega/);
+    // Sem nenhuma entrega: recusada no fim da transação; o caixa que é o motoboy: recusado pela restrição.
+    expect((await erroDoBanco(sql`INSERT INTO entrega_prestacao (unidade_id, motoboy_id, modo, chave, fechada_por) VALUES (${unidadeId}, ${m.usuarioId}, 'turno', ${randomUUID()}::uuid, ${caixa.usuarioId})`.execute(db))).message).toMatch(/sem nenhuma entrega/);
+    const r = await fechar(caixa, await porSaida(m, x.saidaId));
+    expect((await erroDoBanco(sql`UPDATE entrega_prestacao SET modo = modo WHERE id = ${r.prestacaoId}`.execute(db))).message).toMatch(/RC-17/);
+    expect((await erroDoBanco(sql`DELETE FROM entrega_prestacao WHERE id = ${r.prestacaoId}`.execute(db))).message).toMatch(/RC-17/);
+    expect((await erroDoBanco(sql`UPDATE entrega_prestacao_item SET valor_centavos = 0 WHERE prestacao_id = ${r.prestacaoId}`.execute(db))).message).toMatch(/RC-17/);
+    expect((await erroDoBanco(sql`DELETE FROM entrega_prestacao_item WHERE prestacao_id = ${r.prestacaoId}`.execute(db))).message).toMatch(/RC-17/);
+    // Nada entra numa prestação já fechada.
+    const outra = await saidaNaRua(m);
+    await entregue(m, outra.entregas[0]!);
+    expect(
+      (await erroDoBanco(sql`INSERT INTO entrega_prestacao_item (entrega_id, prestacao_id, resultado, saiu_em, fim_em) VALUES (${outra.entregas[0]!}, ${r.prestacaoId}, 'entregue', now(), now())`.execute(db))).message,
+    ).toMatch(/já foi fechada/);
+    const tipos = (
+      await sql<{ c: string; t: string }>`SELECT table_name || '.' || column_name AS c, data_type AS t FROM information_schema.columns
+        WHERE table_name LIKE 'entrega\\_regra%' OR table_name LIKE 'entrega\\_prestacao%' AND column_name LIKE '%centavos'`.execute(db)
+    ).rows.filter((x) => x.c.endsWith("centavos"));
+    expect(tipos.length).toBe(6);
+    expect(tipos.filter((x) => x.t !== "integer")).toEqual([]);
+  });
+});
+
+describe("ninguém confere a própria prestação; as horas são as do servidor", () => {
+  it("a mesma pessoa com os cargos Motoboy e Caixa não vê, não confere nem fecha a própria prestação (no servidor e no banco)", async () => {
+    const m = await pessoa("motoboy");
+    const x = await saidaNaRua(m);
+    await entregue(m, x.entregas[0]!);
+    await darCargo(db, await atorDoCargo(db, "administrador"), m.usuarioId, { cargo: "caixa" });
+    const login = (await sql<{ login: string }>`SELECT login FROM usuario WHERE id = ${m.usuarioId}`.execute(db)).rows[0]!.login;
+    const comoCaixa = await trocarCargoAtivo(db, (await entrar(db, { login, senha: SENHA_DE_TESTE }, { ip: "127.0.0.1", agente: "teste" })).ator, { cargo: "caixa" });
+    expect((await verPrestacoes(db, comoCaixa)).motoboys.some((y) => y.motoboyId === m.usuarioId)).toBe(false);
+    expect((await erroDe(previaDaPrestacao(db, comoCaixa, { motoboyId: m.usuarioId, modo: "saida", saidaId: x.saidaId }))).message).toMatch(/própria prestação/);
+    const p = await porSaida(m, x.saidaId);
+    expect((await erroDe(fechar(comoCaixa, p))).message).toMatch(/própria prestação/);
+    expect(
+      (await erroDoBanco(sql`INSERT INTO entrega_prestacao (unidade_id, motoboy_id, modo, chave, fechada_por) VALUES (${unidadeId}, ${m.usuarioId}, 'turno', ${randomUUID()}::uuid, ${m.usuarioId})`.execute(db))).message,
+    ).toMatch(/entrega_prestacao_nao_a_propria/);
+    await fechar(caixa, p);
+  });
+
+  it("as horas gravadas são as do servidor: o Saí e o fim de cada entrega iguais aos passos (em), e o fechamento pelo banco", async () => {
+    const m = await pessoa("motoboy");
+    const x = await saidaNaRua(m);
+    await entregue(m, x.entregas[0]!);
+    const antes = Date.now();
+    const r = await fechar(caixa, await porSaida(m, x.saidaId));
+    const igual = (await sql<{ ok: boolean; fechada: Date }>`
+      SELECT i.saiu_em = (SELECT em FROM entrega_evento WHERE entrega_id = i.entrega_id AND tipo = 'saiu')
+         AND i.fim_em = (SELECT em FROM entrega_evento WHERE entrega_id = i.entrega_id AND tipo = 'entregue') AS ok, p.fechada_em AS fechada
+      FROM entrega_prestacao_item i JOIN entrega_prestacao p ON p.id = i.prestacao_id WHERE i.prestacao_id = ${r.prestacaoId}`.execute(db)).rows[0]!;
+    expect(igual.ok).toBe(true);
+    expect(Math.abs(igual.fechada.getTime() - antes)).toBeLessThan(60_000);
+  });
+
+  it("permissões: prestação com 'Organizar motoboys' (o motoboy e o financeiro não); a recusa fica na auditoria", async () => {
+    const m = await pessoa("motoboy");
+    for (const cargo of ["motoboy", "financeiro", "atendente", "cozinheira", "contador", "supervisor"]) {
+      const quem = cargo === "motoboy" ? m : await atorDoCargo(db, cargo);
+      expect((await erroDe(verPrestacoes(db, quem))).codigo, cargo).toBe("sem_permissao");
+      expect((await erroDe(previaDaPrestacao(db, quem, { motoboyId: m.usuarioId, modo: "turno" }))).codigo, cargo).toBe("sem_permissao");
+      expect((await erroDe(fecharPrestacao(db, quem, {}))).codigo, cargo).toBe("sem_permissao");
+    }
+    expect((await verPrestacoes(db, await atorDoCargo(db, "gerente"))).motoboys).toBeDefined();
+    const recusas = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE usuario_id = ${m.usuarioId} AND resultado = 'recusado' AND acao = 'motoboys.organizar'`.execute(db)).rows[0]!.n;
+    expect(recusas).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe("concorrência: dois caixas, a prestação e o motoboy, a prestação e a regra, dois ajustes (sem impasse)", () => {
+  const semImpasse = (r: PromiseSettledResult<unknown>, onde: string) => {
+    if (r.status !== "rejected") return;
+    const e = r.reason as { code?: string; message?: string };
+    expect(e.code, onde).not.toBe("40P01");
+    expect(String(e.message), onde).not.toMatch(/mudou agora mesmo\. Atualize a tela/);
+  };
+  const RODADAS = 8;
+
+  it("dois caixas fechando a mesma prestação ao mesmo tempo (várias rodadas): uma só é gravada; o outro ouve quem fechou", { timeout: 240_000 }, async () => {
+    const m = await pessoa("motoboy");
+    for (let i = 0; i < RODADAS; i++) {
+      const x = await saidaNaRua(m);
+      await entregue(m, x.entregas[0]!);
+      const p = await porSaida(m, x.saidaId);
+      const r = await Promise.allSettled([fechar(caixa, p), fechar(caixa2, p)]);
+      r.forEach((y, k) => semImpasse(y, `rodada ${i}, caixa ${k + 1}`));
+      expect(r.filter((y) => y.status === "fulfilled"), `rodada ${i}`).toHaveLength(1);
+      expect((r.find((y) => y.status === "rejected") as PromiseRejectedResult).reason.message, `rodada ${i}`).toMatch(/já foram prestadas por/);
+    }
+  });
+
+  it("fim do turno x Entregue de outra entrega do mesmo motoboy (várias rodadas): sem impasse; o Entregue sempre vale", { timeout: 240_000 }, async () => {
+    const m = await pessoa("motoboy");
+    for (let i = 0; i < RODADAS; i++) {
+      const x = await saidaNaRua(m, [bairroId, bairroId]);
+      await entregue(m, x.entregas[0]!);
+      const p = await doTurno(m);
+      const [fecha, entrega] = await Promise.allSettled([fechar(caixa, p), entregue(m, x.entregas[1]!)]);
+      semImpasse(fecha, `rodada ${i}, fechar`);
+      semImpasse(entrega, `rodada ${i}, Entregue`);
+      expect(entrega.status, `rodada ${i}`).toBe("fulfilled");
+      if (fecha.status === "rejected") expect((fecha.reason as Error).message).toMatch(/mudaram desde que você abriu/);
+      await fechar(caixa, await doTurno(m));
+    }
+  });
+
+  it("prestação x Entregue repetido na mesma entrega (várias rodadas): os dois valem, sem impasse", { timeout: 240_000 }, async () => {
+    const m = await pessoa("motoboy");
+    for (let i = 0; i < RODADAS; i++) {
+      const x = await saidaNaRua(m, [bairroId, bairroId, bairroId]);
+      for (const e of x.entregas) await entregue(m, e);
+      const p = await porSaida(m, x.saidaId);
+      const [fecha, ...repetidos] = await Promise.allSettled([fechar(caixa, p), ...x.entregas.map((e) => entregue(m, e))]);
+      semImpasse(fecha, `rodada ${i}, fechar`);
+      repetidos.forEach((r, k) => semImpasse(r, `rodada ${i}, Entregue ${k + 1}`));
+      expect(fecha.status, `rodada ${i}`).toBe("fulfilled");
+      expect(repetidos.every((r) => r.status === "fulfilled"), `rodada ${i}`).toBe(true);
+    }
+  });
+
+  it("prestação x regra nova salva ao mesmo tempo (várias rodadas): sem impasse; o valor é sempre o da versão do fim da entrega", { timeout: 240_000 }, async () => {
+    const m = await pessoa("motoboy");
+    for (let i = 0; i < RODADAS; i++) {
+      await salvarRegraDoMotoboy(db, socio, { formato: "por_entrega", porEntregaCentavos: 500 + i, contaNaoEntregue: false });
+      const x = await saidaNaRua(m);
+      await entregue(m, x.entregas[0]!);
+      const p = await porSaida(m, x.saidaId);
+      const [fecha, salva] = await Promise.allSettled([fechar(caixa, p), salvarRegraDoMotoboy(db, socio, { formato: "por_entrega", porEntregaCentavos: 900 + i, contaNaoEntregue: false })]);
+      semImpasse(fecha, `rodada ${i}, fechar`);
+      semImpasse(salva, `rodada ${i}, regra`);
+      expect(fecha.status, `rodada ${i}`).toBe("fulfilled");
+      expect(salva.status, `rodada ${i}`).toBe("fulfilled");
+      expect((await itens((fecha as PromiseFulfilledResult<{ prestacaoId: number }>).value.prestacaoId)).map((y) => y.valor)).toEqual([500 + i]);
+    }
+  });
+
+  it("dois ajustes ao mesmo tempo que, juntos, deixariam o devido negativo (várias rodadas): um só vale", { timeout: 240_000 }, async () => {
+    await salvarRegraDoMotoboy(db, socio, { formato: "por_entrega", porEntregaCentavos: 500, contaNaoEntregue: false });
+    const fin = await atorDoCargo(db, "financeiro");
+    const m = await pessoa("motoboy");
+    for (let i = 0; i < RODADAS; i++) {
+      const x = await saidaNaRua(m);
+      await entregue(m, x.entregas[0]!);
+      const r = await fechar(caixa, await porSaida(m, x.saidaId));
+      const res = await Promise.allSettled([ajustar(fin, r.prestacaoId, -300, "Adiantamento descontado"), ajustar(socio, r.prestacaoId, -300, "Adiantamento descontado")]);
+      res.forEach((y, k) => semImpasse(y, `rodada ${i}, ajuste ${k + 1}`));
+      expect(res.filter((y) => y.status === "fulfilled"), `rodada ${i}`).toHaveLength(1);
+      expect((res.find((y) => y.status === "rejected") as PromiseRejectedResult).reason.message).toMatch(/abaixo de zero/);
+      expect((await noFinanceiro(r.prestacaoId, fin)).devidoCentavos).toBe(200);
+    }
+  });
+});
 describe("a regra de quanto o motoboy recebe (H19 respondida: os sócios definem na gestão; nasce a definir)", () => {
   it("nasce a definir; só os sócios (e o programador) veem e mudam; cada salvar é uma versão nova; igual à vigente não cria versão", async () => {
     await salvarRegraDoMotoboy(db, socio, { formato: "a_definir" });
@@ -255,12 +754,14 @@ describe("a regra de quanto o motoboy recebe (H19 respondida: os sócios definem
       expect((await erroDe(salvarRegraDoMotoboy(db, quem, { formato: "por_entrega", porEntregaCentavos: 100, contaNaoEntregue: false }))).codigo, cargo).toBe("sem_permissao");
     }
     const dono = await atorDoCargo(db, "dono");
-    const antes = (await verRegraDoMotoboy(db, dono)).historico.length;
+    const versoes = async () => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM entrega_regra_versao WHERE unidade_id = ${unidadeId}`.execute(db)).rows[0]!.n;
+    const antes = await versoes();
     const a = await salvarRegraDoMotoboy(db, dono, { formato: "por_entrega", porEntregaCentavos: 650, contaNaoEntregue: false });
     expect(a.vigente).toMatchObject({ formato: "por_entrega", porEntregaCentavos: 650, contaNaoEntregue: false, por: dono.nome });
-    expect(a.historico.length).toBe(antes + 1);
+    expect(await versoes()).toBe(antes + 1);
     // O mesmo de novo: nenhuma versão nova.
-    expect((await salvarRegraDoMotoboy(db, socio, { formato: "por_entrega", porEntregaCentavos: 650, contaNaoEntregue: false })).historico.length).toBe(antes + 1);
+    await salvarRegraDoMotoboy(db, socio, { formato: "por_entrega", porEntregaCentavos: 650, contaNaoEntregue: false });
+    expect(await versoes()).toBe(antes + 1);
     const b = await salvarRegraDoMotoboy(db, socio, { formato: "diaria", diariaCentavos: 8000 });
     expect(b.historico.map((h) => h.formato).slice(0, 2)).toEqual(["diaria", "por_entrega"]);
     expect(b.historico[0]!.descricao).toBe("Diária de R$ 80,00 por dia trabalhado");
@@ -291,394 +792,3 @@ describe("a regra de quanto o motoboy recebe (H19 respondida: os sócios definem
   });
 });
 
-describe("a prestação de contas no caixa (RC-14)", () => {
-  it("regra a definir: a prestação mostra as entregas e fecha (conferência com autor e horário), mas o valor fica a definir e nada é lançado", async () => {
-    await salvarRegraDoMotoboy(db, socio, { formato: "a_definir" });
-    const m = await pessoa("motoboy");
-    const x = await saidaNaRua(m, [bairroId, bairroId]);
-    await entregue(m, x.entregas[0]!);
-    await naoEntregue(m, x.entregas[1]!);
-    const p = await porSaida(m, x.saidaId);
-    expect(p.entregas.map((e) => [e.resultado, e.valorCentavos])).toEqual([["entregue", null], ["nao_entregue", null]]);
-    expect(p).toMatchObject({ pelaRegraCentavos: null, motivoADefinir: expect.stringMatching(/ainda não foi definida/), regra: { formato: "a_definir" }, dinheiro: { pagarNaEntrega: false, aReceberCentavos: 0 } });
-    // Sem valor não há diferença a registrar.
-    expect((await erroDe(fechar(caixa, p, { diferencaCentavos: 500, justificativa: "Combinado com o motoboy hoje" }))).message).toMatch(/a definir/);
-    const antes = await estadoDosPedidos(x.pedidos);
-    const r = await fechar(caixa, p);
-    expect(r).toMatchObject({ repetida: false, devidoCentavos: null });
-    const l = await linhaDaPrestacao(r.prestacaoId);
-    expect(l).toMatchObject({ pela_regra_centavos: null, devido_centavos: null, diferenca_centavos: 0, soma: null, itens: 2, fechada_por: caixa.usuarioId });
-    expect(l.fechada_em).toBeInstanceOf(Date);
-    // Não marca Pago nem mexe no pedido (pagar na entrega está desligado).
-    expect(await estadoDosPedidos(x.pedidos)).toEqual(antes);
-    // O financeiro vê a prestação "a definir", fora do total.
-    const fin = await aPagarAosMotoboys(db, await atorDoCargo(db, "financeiro"));
-    expect(fin.motoboys.find((y) => y.motoboyId === m.usuarioId)).toMatchObject({ devidoCentavos: 0, prestacoes: 1, aDefinir: 1 });
-    expect(fin.prestacoes.find((y) => y.prestacaoId === r.prestacaoId)).toMatchObject({ devidoCentavos: null, regra: "A definir pelos sócios" });
-  });
-
-  it("valor por entrega: a soma da prestação é a das entregas; a versão da regra fica gravada; a regra nova não muda o passado", async () => {
-    const v1 = (await salvarRegraDoMotoboy(db, socio, { formato: "por_entrega", porEntregaCentavos: 700, contaNaoEntregue: false })).vigente.versaoId!;
-    const m = await pessoa("motoboy");
-    const x = await saidaNaRua(m, [bairroId, bairro2Id, bairroId]);
-    await entregue(m, x.entregas[0]!);
-    await entregue(m, x.entregas[1]!);
-    await naoEntregue(m, x.entregas[2]!);
-    const p = await porSaida(m, x.saidaId);
-    expect(p.entregas.map((e) => e.valorCentavos)).toEqual([700, 700, 0]);
-    expect(p.pelaRegraCentavos).toBe(1400);
-    expect(p.regra.versaoId).toBe(v1);
-    const r = await fechar(caixa, p);
-    expect(r.devidoCentavos).toBe(1400);
-    const l = await linhaDaPrestacao(r.prestacaoId);
-    expect(l).toMatchObject({ regra_versao_id: v1, pela_regra_centavos: 1400, devido_centavos: 1400, soma: "1400", itens: 3 });
-    // A regra muda (vale desde agora): a prestação fechada continua com a versão e o valor dela.
-    await salvarRegraDoMotoboy(db, socio, { formato: "por_entrega", porEntregaCentavos: 900, contaNaoEntregue: true });
-    expect(await linhaDaPrestacao(r.prestacaoId)).toMatchObject({ regra_versao_id: v1, devido_centavos: 1400 });
-    // A próxima prestação já usa a nova (a não entregue também conta).
-    const y = await saidaNaRua(m);
-    await naoEntregue(m, y.entregas[0]!);
-    const q = await porSaida(m, y.saidaId);
-    expect(q.entregas[0]!.valorCentavos).toBe(900);
-    expect(q.regra.versaoId).not.toBe(v1);
-    // O caixa abriu com a regra velha e o sócio mudou no meio: recusa, sem gravar nada.
-    await salvarRegraDoMotoboy(db, socio, { formato: "por_entrega", porEntregaCentavos: 950, contaNaoEntregue: true });
-    expect((await erroDe(fechar(caixa, q))).message).toMatch(/regra do motoboy mudou/);
-    const q2 = await porSaida(m, y.saidaId);
-    expect((await fechar(caixa, q2)).devidoCentavos).toBe(950);
-    // A conta do domínio e a do banco são a mesma.
-    for (const res of ["entregue", "nao_entregue", "cancelada"] as const) {
-      const banco = (await sql<{ v: number | null }>`SELECT entrega_valor_pela_regra(${v1}, ${res}, ${bairroId}) AS v`.execute(db)).rows[0]!.v;
-      expect(banco).toBe(valorDaEntrega({ versaoId: v1, formato: "por_entrega", porEntregaCentavos: 700, contaNaoEntregue: false, bairros: [] }, res, bairroId));
-    }
-  });
-
-  it("diferença só com justificativa (no servidor e no banco); o devido é a regra mais a diferença; nunca abaixo de zero; centavos inteiros", async () => {
-    await salvarRegraDoMotoboy(db, socio, { formato: "por_entrega", porEntregaCentavos: 600, contaNaoEntregue: false });
-    const m = await pessoa("motoboy");
-    const x = await saidaNaRua(m);
-    await entregue(m, x.entregas[0]!);
-    const p = await porSaida(m, x.saidaId);
-    expect((await erroDe(fechar(caixa, p, { diferencaCentavos: 200 }))).message).toMatch(/justificativa/);
-    expect((await erroDe(fechar(caixa, p, { diferencaCentavos: 200, justificativa: "curta" }))).message).toMatch(/ao menos 10/);
-    expect((await erroDe(fechar(caixa, p, { diferencaCentavos: 2.5, justificativa: "Combinado com o motoboy" }))).message).toMatch(/centavos/);
-    expect((await erroDe(fechar(caixa, p, { diferencaCentavos: -700, justificativa: "Desconto de um adiantamento" }))).message).toMatch(/abaixo de zero/);
-    const r = await fechar(caixa, p, { diferencaCentavos: 250, justificativa: "Chuva forte: combinado com o gerente" });
-    expect(await linhaDaPrestacao(r.prestacaoId)).toMatchObject({ pela_regra_centavos: 600, diferenca_centavos: 250, devido_centavos: 850, justificativa: "Chuva forte: combinado com o gerente" });
-    // O banco recusa sozinho, mesmo por fora do domínio: diferença sem justificativa, devido que não é a soma.
-    const y = await saidaNaRua(m);
-    await entregue(m, y.entregas[0]!);
-    const v = (await verRegraDoMotoboy(db, socio)).vigente.versaoId!;
-    const direto = (dif: number, just: string | null, pela: number, devido: number) =>
-      db.transaction().execute(async (trx) => {
-        const id = (
-          await sql<{ id: number }>`INSERT INTO entrega_prestacao (unidade_id, motoboy_id, modo, saida_id, regra_versao_id, pela_regra_centavos, diferenca_centavos, devido_centavos, justificativa, chave, fechada_por)
-            VALUES (${unidadeId}, ${m.usuarioId}, 'saida', ${y.saidaId}, ${v}, ${pela}, ${dif}, ${devido}, ${just}, ${randomUUID()}::uuid, ${caixa.usuarioId}) RETURNING id`.execute(trx)
-        ).rows[0]!.id;
-        await sql`INSERT INTO entrega_prestacao_item (entrega_id, prestacao_id, resultado, bairro_id, valor_centavos) VALUES (${y.entregas[0]!}, ${id}, 'entregue', ${bairroId}, 600)`.execute(trx);
-      });
-    expect((await erroDoBanco(direto(100, null, 600, 700))).message).toMatch(/entrega_prestacao_justificativa/);
-    expect((await erroDoBanco(direto(0, null, 600, 650))).message).toMatch(/entrega_prestacao_conta/);
-    // Total pela regra que não é a soma das entregas: recusado no fim da transação.
-    expect((await erroDoBanco(direto(0, null, 999, 999))).message).toMatch(/não é a soma/);
-    // Valor da entrega que não é o da regra gravada.
-    expect(
-      (
-        await erroDoBanco(
-          db.transaction().execute(async (trx) => {
-            const id = (
-              await sql<{ id: number }>`INSERT INTO entrega_prestacao (unidade_id, motoboy_id, modo, saida_id, regra_versao_id, pela_regra_centavos, devido_centavos, chave, fechada_por)
-                VALUES (${unidadeId}, ${m.usuarioId}, 'saida', ${y.saidaId}, ${v}, 9000, 9000, ${randomUUID()}::uuid, ${caixa.usuarioId}) RETURNING id`.execute(trx)
-            ).rows[0]!.id;
-            await sql`INSERT INTO entrega_prestacao_item (entrega_id, prestacao_id, resultado, bairro_id, valor_centavos) VALUES (${y.entregas[0]!}, ${id}, 'entregue', ${bairroId}, 9000)`.execute(trx);
-          }),
-        )
-      ).message,
-    ).toMatch(/não confere com a regra/);
-    // Nada disso ficou gravado; e o dinheiro é inteiro em todas as colunas.
-    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM entrega_prestacao_item WHERE entrega_id = ${y.entregas[0]!}`.execute(db)).rows[0]!.n).toBe(0);
-    const tipos = (
-      await sql<{ c: string; t: string }>`SELECT table_name || '.' || column_name AS c, data_type AS t FROM information_schema.columns
-        WHERE table_name IN ('entrega_regra_versao', 'entrega_regra_bairro', 'entrega_prestacao', 'entrega_prestacao_item', 'entrega_prestacao_diaria') AND column_name LIKE '%centavos'`.execute(db)
-    ).rows;
-    expect(tipos.length).toBe(8);
-    expect(tipos.filter((t) => t.t !== "integer")).toEqual([]);
-    // Só de inserção: ajuste é prestação nova, nunca UPDATE.
-    expect((await erroDoBanco(sql`UPDATE entrega_prestacao SET devido_centavos = 0 WHERE id = ${r.prestacaoId}`.execute(db))).message).toMatch(/não pode|recus|imut|alter/i);
-    expect((await erroDoBanco(sql`DELETE FROM entrega_prestacao_item WHERE prestacao_id = ${r.prestacaoId}`.execute(db))).message).toMatch(/não pode|recus|imut|alter/i);
-  });
-
-  it("idempotência: o mesmo toque (a mesma chave) devolve a mesma prestação, também ao mesmo tempo; uma entrega não entra em duas prestações", async () => {
-    await salvarRegraDoMotoboy(db, socio, { formato: "por_entrega", porEntregaCentavos: 500, contaNaoEntregue: false });
-    const m = await pessoa("motoboy");
-    const x = await saidaNaRua(m, [bairroId, bairroId]);
-    await entregue(m, x.entregas[0]!);
-    await entregue(m, x.entregas[1]!);
-    const p = await porSaida(m, x.saidaId);
-    const chave = randomUUID();
-    const [a, b] = await Promise.all([fechar(caixa, p, { chave }), fechar(caixa, p, { chave })]);
-    expect(a.prestacaoId).toBe(b.prestacaoId);
-    expect([a.repetida, b.repetida].sort()).toEqual([false, true]);
-    const c = await fechar(caixa, p, { chave });
-    expect(c).toEqual({ prestacaoId: a.prestacaoId, repetida: true, devidoCentavos: 1000 });
-    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM entrega_prestacao WHERE chave = ${chave}::uuid`.execute(db)).rows[0]!.n).toBe(1);
-    // Outro toque (outra chave) com as mesmas entregas: recusado, com quem fechou.
-    expect((await erroDe(fechar(caixa2, p))).message).toMatch(new RegExp(`já foram prestadas por ${caixa.nome}`));
-    // A prévia de novo: nada para prestar.
-    expect((await erroDe(porSaida(m, x.saidaId))).message).toMatch(/Nada para prestar/);
-    // A mesma entrega no banco duas vezes: a chave primária recusa.
-    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM entrega_prestacao_item WHERE entrega_id = ANY(${x.entregas}::int[])`.execute(db)).rows[0]!.n).toBe(2);
-  });
-
-  it("por saída e no fim do turno: a saída com entrega na rua espera; o turno leva só o que terminou e mostra o que está na rua", async () => {
-    await salvarRegraDoMotoboy(db, socio, { formato: "por_entrega", porEntregaCentavos: 400, contaNaoEntregue: false });
-    const m = await pessoa("motoboy");
-    const a = await saidaNaRua(m, [bairroId, bairroId]);
-    await entregue(m, a.entregas[0]!);
-    // A saída ainda tem uma entrega na rua: a prévia mostra, mas não fecha por saída.
-    const p = await porSaida(m, a.saidaId);
-    expect(p.naRua).toBe(1);
-    expect((await erroDe(fechar(caixa, p))).message).toMatch(/ainda tem entrega na rua/);
-    // A tela do caixa: o motoboy aparece com 1 para prestar e 1 na rua.
-    expect((await verPrestacoes(db, caixa)).motoboys.find((x) => x.motoboyId === m.usuarioId)).toMatchObject({ paraPrestar: 1, naRua: 1 });
-    // O botão "por saída" só aparece para a saída que terminou inteira.
-    expect((await verPrestacoes(db, caixa)).motoboys.find((x) => x.motoboyId === m.usuarioId)!.saidas).toEqual([]);
-    // Fim do turno: leva a terminada; a da rua fica para depois.
-    const t = await doTurno(m);
-    expect(t.entregas.map((e) => e.entregaId)).toEqual([a.entregas[0]]);
-    const r1 = await fechar(caixa, t);
-    expect(r1.devidoCentavos).toBe(400);
-    // Terminou a outra e saiu de novo: o turno leva as duas saídas juntas.
-    await entregue(m, a.entregas[1]!);
-    const b = await saidaNaRua(m);
-    await naoEntregue(m, b.entregas[0]!);
-    const t2 = await doTurno(m);
-    expect(t2.entregas.map((e) => e.entregaId).sort()).toEqual([a.entregas[1], b.entregas[0]].sort());
-    expect(t2.pelaRegraCentavos).toBe(400);
-    // Uma entrega nova terminou depois da prévia: o fechamento pede para conferir de novo.
-    const c = await saidaNaRua(m);
-    await entregue(m, c.entregas[0]!);
-    expect((await erroDe(fechar(caixa, t2))).message).toMatch(/mudaram desde que você abriu/);
-    const t3 = await doTurno(m);
-    expect((await fechar(caixa, t3)).devidoCentavos).toBe(800);
-    expect((await verPrestacoes(db, caixa)).motoboys.find((x) => x.motoboyId === m.usuarioId)).toBeUndefined();
-    const fechadas = (await verPrestacoes(db, caixa)).fechadas.filter((x) => x.motoboyId === m.usuarioId);
-    expect(fechadas.map((x) => x.devidoCentavos)).toEqual([800, 400]);
-    expect(fechadas[0]).toMatchObject({ modo: "turno", entregas: 3, entregues: 2, fechadaPor: caixa.nome });
-  });
-
-  it("pedido cancelado com o motoboy na rua conta como a não entregue; o cancelado antes do Saí e o tirado pelo caixa não entram", async () => {
-    await salvarRegraDoMotoboy(db, socio, { formato: "por_entrega", porEntregaCentavos: 300, contaNaoEntregue: true });
-    const m = await pessoa("motoboy");
-    const x = await saidaNaRua(m, [bairroId, bairroId]);
-    await cancelarPedidoOnlinePago(db, socio, { pedidoId: x.pedidos[0]!, motivo: "Cliente desistiu (teste da prestação)", materialServe: false, chave: `prestacao-${randomUUID()}` }, { pix, cartao: null });
-    await entregue(m, x.entregas[1]!);
-    const p = await porSaida(m, x.saidaId);
-    expect(p.entregas.map((e) => [e.resultado, e.valorCentavos])).toEqual([["cancelada", 300], ["entregue", 300]]);
-    expect((await fechar(caixa, p)).devidoCentavos).toBe(600);
-    // Cancelado antes do Saí: ele não saiu, nada a prestar.
-    const pedido = await pedidoNoCaixa();
-    const { saidaId } = await montarSaida(db, caixa, { motoboyId: m.usuarioId, pedidoIds: [pedido] });
-    await cancelarPedidoOnlinePago(db, socio, { pedidoId: pedido, motivo: "Cliente desistiu antes de sair", materialServe: false, chave: `prestacao-${randomUUID()}` }, { pix, cartao: null });
-    expect((await erroDe(porSaida(m, saidaId))).message).toMatch(/Nada para prestar/);
-  });
-
-  it("diária: uma por motoboy por dia, na primeira prestação do dia; a segunda do mesmo dia não paga outra", async () => {
-    await salvarRegraDoMotoboy(db, socio, { formato: "diaria", diariaCentavos: 5000 });
-    const m = await pessoa("motoboy");
-    const a = await saidaNaRua(m);
-    await entregue(m, a.entregas[0]!);
-    const p = await porSaida(m, a.saidaId);
-    expect(p.entregas[0]!.valorCentavos).toBe(0);
-    expect(p.diarias).toHaveLength(1);
-    expect(p.pelaRegraCentavos).toBe(5000);
-    const r = await fechar(caixa, p);
-    expect(await linhaDaPrestacao(r.prestacaoId)).toMatchObject({ pela_regra_centavos: 5000, soma: "0", diarias: "5000" });
-    const b = await saidaNaRua(m);
-    await entregue(m, b.entregas[0]!);
-    const q = await porSaida(m, b.saidaId);
-    expect(q.diarias).toEqual([]);
-    expect((await fechar(caixa, q)).devidoCentavos).toBe(0);
-    // A mesma diária duas vezes no banco: a chave (unidade, motoboy, dia) recusa.
-    const dia = p.diarias[0]!.dia;
-    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM entrega_prestacao_diaria WHERE motoboy_id = ${m.usuarioId} AND dia = ${dia}::date`.execute(db)).rows[0]!.n).toBe(1);
-  });
-
-  it("valor por bairro: cada entrega com o valor do bairro; bairro novo sem valor deixa a prestação a definir (sem lançamento)", async () => {
-    const tela = await verRegraDoMotoboy(db, socio);
-    const ativos = tela.bairros.filter((b) => b.ativo);
-    const valores = ativos.map((b) => ({ bairroId: b.bairroId, valorCentavos: b.bairroId === bairro2Id ? 1100 : 800 }));
-    await salvarRegraDoMotoboy(db, socio, { formato: "por_bairro", contaNaoEntregue: false, bairros: valores });
-    const m = await pessoa("motoboy");
-    const x = await saidaNaRua(m, [bairroId, bairro2Id]);
-    await entregue(m, x.entregas[0]!);
-    await entregue(m, x.entregas[1]!);
-    const p = await porSaida(m, x.saidaId);
-    expect(p.entregas.map((e) => e.valorCentavos)).toEqual([800, 1100]);
-    expect((await fechar(caixa, p)).devidoCentavos).toBe(1900);
-    // Um bairro novo, cadastrado depois da regra: a entrega dele fica "a definir" e a prestação inteira também.
-    const nomeNovo = `Bairro Novo ${s}`;
-    const novo = (await salvarBairroDaLojaOnline(db, socio, { nome: nomeNovo, taxaCentavos: 600, minutosEntrega: 25 })).bairros.find((b) => b.nome === nomeNovo)!.id;
-    const y = await saidaNaRua(m, [bairroId, novo]);
-    await entregue(m, y.entregas[0]!);
-    await entregue(m, y.entregas[1]!);
-    const q = await porSaida(m, y.saidaId);
-    expect(q.entregas.map((e) => e.valorCentavos)).toEqual([800, null]);
-    expect(q.pelaRegraCentavos).toBeNull();
-    expect(q.motivoADefinir).toMatch(new RegExp(nomeNovo));
-    expect((await fechar(caixa, q)).devidoCentavos).toBeNull();
-    // O bairro novo some da área (para os outros testes da loja não o oferecerem).
-    await salvarBairroDaLojaOnline(db, socio, { id: novo, nome: nomeNovo, taxaCentavos: 600, minutosEntrega: 25, ativo: false });
-  });
-
-  it("permissões: prestação com 'Organizar motoboys' (o motoboy e o financeiro não); o devido só com o financeiro (caixa e gerente não)", async () => {
-    const m = await pessoa("motoboy");
-    for (const cargo of ["motoboy", "financeiro", "atendente", "cozinheira", "contador", "supervisor"]) {
-      const quem = cargo === "motoboy" ? m : await atorDoCargo(db, cargo);
-      expect((await erroDe(verPrestacoes(db, quem))).codigo, cargo).toBe("sem_permissao");
-      expect((await erroDe(previaDaPrestacao(db, quem, { motoboyId: m.usuarioId, modo: "turno" }))).codigo, cargo).toBe("sem_permissao");
-      expect((await erroDe(fecharPrestacao(db, quem, {}))).codigo, cargo).toBe("sem_permissao");
-    }
-    for (const cargo of ["caixa", "gerente", "supervisor", "atendente", "motoboy"]) {
-      const quem = cargo === "motoboy" ? m : await atorDoCargo(db, cargo);
-      expect((await erroDe(aPagarAosMotoboys(db, quem))).codigo, cargo).toBe("sem_permissao");
-    }
-    // A gerência (não sócia) presta contas (organiza os motoboys), mas não vê o financeiro nem a regra.
-    const gerente = await atorDoCargo(db, "gerente");
-    expect((await verPrestacoes(db, gerente)).regra).toBeDefined();
-    // A recusa fica na auditoria.
-    const recusas = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE usuario_id = ${m.usuarioId} AND resultado = 'recusado' AND acao = 'motoboys.organizar'`.execute(db)).rows[0]!.n;
-    expect(recusas).toBeGreaterThanOrEqual(3);
-  });
-});
-
-describe("ninguém confere a própria prestação; as horas são as do servidor", () => {
-  it("a mesma pessoa com os cargos Motoboy e Caixa não vê, não confere nem fecha a própria prestação (no servidor e no banco)", async () => {
-    await salvarRegraDoMotoboy(db, socio, { formato: "por_entrega", porEntregaCentavos: 500, contaNaoEntregue: false });
-    const m = await pessoa("motoboy");
-    const x = await saidaNaRua(m);
-    await entregue(m, x.entregas[0]!);
-    // A pessoa ganha também o cargo Caixa e entra com ele.
-    await darCargo(db, await atorDoCargo(db, "administrador"), m.usuarioId, { cargo: "caixa" });
-    const login = (await sql<{ login: string }>`SELECT login FROM usuario WHERE id = ${m.usuarioId}`.execute(db)).rows[0]!.login;
-    const entrou = (await entrar(db, { login, senha: SENHA_DE_TESTE }, { ip: "127.0.0.1", agente: "teste" })).ator;
-    const comoCaixa = await trocarCargoAtivo(db, entrou, { cargo: "caixa" });
-    expect(comoCaixa.cargos).toEqual(expect.arrayContaining(["motoboy", "caixa"]));
-    expect((await verPrestacoes(db, comoCaixa)).motoboys.some((y) => y.motoboyId === m.usuarioId)).toBe(false);
-    expect((await erroDe(previaDaPrestacao(db, comoCaixa, { motoboyId: m.usuarioId, modo: "saida", saidaId: x.saidaId }))).message).toMatch(/própria prestação/);
-    const p = await porSaida(m, x.saidaId);
-    expect((await erroDe(fechar(comoCaixa, p))).message).toMatch(/própria prestação/);
-    // O banco recusa sozinho, mesmo por fora do domínio.
-    const direto = await erroDoBanco(
-      db.transaction().execute(async (trx) => {
-        const id = (
-          await sql<{ id: number }>`INSERT INTO entrega_prestacao (unidade_id, motoboy_id, modo, saida_id, regra_versao_id, pela_regra_centavos, devido_centavos, chave, fechada_por)
-            VALUES (${unidadeId}, ${m.usuarioId}, 'saida', ${x.saidaId}, ${p.regra.versaoId}, 500, 500, ${randomUUID()}::uuid, ${m.usuarioId}) RETURNING id`.execute(trx)
-        ).rows[0]!.id;
-        await sql`INSERT INTO entrega_prestacao_item (entrega_id, prestacao_id, resultado, bairro_id, valor_centavos) VALUES (${x.entregas[0]!}, ${id}, 'entregue', ${bairroId}, 500)`.execute(trx);
-      }),
-    );
-    expect(direto.message).toMatch(/entrega_prestacao_nao_a_propria/);
-    // Outra pessoa do caixa fecha.
-    expect((await fechar(caixa, p)).devidoCentavos).toBe(500);
-  });
-
-  it("as horas da prestação são as do servidor: a do Saí e a do fim são as gravadas nos passos (em), e a do fechamento, pelo banco", async () => {
-    const m = await pessoa("motoboy");
-    const x = await saidaNaRua(m);
-    await entregue(m, x.entregas[0]!);
-    const p = await porSaida(m, x.saidaId);
-    const passos = (await sql<{ tipo: string; em: Date }>`SELECT tipo, em FROM entrega_evento WHERE entrega_id = ${x.entregas[0]!}`.execute(db)).rows;
-    expect(p.entregas[0]!.saiuEm).toBe(passos.find((y) => y.tipo === "saiu")!.em.toISOString());
-    expect(p.entregas[0]!.fimEm).toBe(passos.find((y) => y.tipo === "entregue")!.em.toISOString());
-    const antes = Date.now();
-    const r = await fechar(caixa, p);
-    const l = await linhaDaPrestacao(r.prestacaoId);
-    expect(Math.abs(l.fechada_em.getTime() - antes)).toBeLessThan(60_000);
-  });
-});
-
-describe("concorrência: dois caixas, a prestação e o motoboy, a prestação e a regra (sem impasse)", () => {
-  const semImpasse = (r: PromiseSettledResult<unknown>, onde: string) => {
-    if (r.status !== "rejected") return;
-    const e = r.reason as { code?: string; message?: string };
-    expect(e.code, onde).not.toBe("40P01");
-    expect(String(e.message), onde).not.toMatch(/mudou agora mesmo\. Atualize a tela/);
-  };
-  const RODADAS = 8;
-
-  it("dois caixas fechando a mesma prestação ao mesmo tempo (várias rodadas): uma só é gravada; o outro ouve quem fechou", { timeout: 240_000 }, async () => {
-    await salvarRegraDoMotoboy(db, socio, { formato: "por_entrega", porEntregaCentavos: 450, contaNaoEntregue: false });
-    const m = await pessoa("motoboy");
-    for (let i = 0; i < RODADAS; i++) {
-      const x = await saidaNaRua(m);
-      await entregue(m, x.entregas[0]!);
-      const p = await porSaida(m, x.saidaId);
-      const r = await Promise.allSettled([fechar(caixa, p), fechar(caixa2, p)]);
-      r.forEach((y, k) => semImpasse(y, `rodada ${i}, caixa ${k + 1}`));
-      expect(r.filter((y) => y.status === "fulfilled"), `rodada ${i}`).toHaveLength(1);
-      const recusa = r.find((y) => y.status === "rejected") as PromiseRejectedResult;
-      expect(recusa.reason).toBeInstanceOf(ErroDeRegra);
-      expect(recusa.reason.message, `rodada ${i}`).toMatch(/já foram prestadas por/);
-      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM entrega_prestacao_item WHERE entrega_id = ${x.entregas[0]!}`.execute(db)).rows[0]!.n).toBe(1);
-    }
-  });
-
-  it("fim do turno x Entregue de outra entrega do mesmo motoboy ao mesmo tempo (várias rodadas): sem impasse; o Entregue sempre vale", { timeout: 240_000 }, async () => {
-    await salvarRegraDoMotoboy(db, socio, { formato: "por_entrega", porEntregaCentavos: 450, contaNaoEntregue: false });
-    const m = await pessoa("motoboy");
-    for (let i = 0; i < RODADAS; i++) {
-      const x = await saidaNaRua(m, [bairroId, bairroId]);
-      await entregue(m, x.entregas[0]!);
-      const p = await doTurno(m);
-      const [fecha, entrega] = await Promise.allSettled([fechar(caixa, p), entregue(m, x.entregas[1]!)]);
-      semImpasse(fecha, `rodada ${i}, fechar`);
-      semImpasse(entrega, `rodada ${i}, Entregue`);
-      expect(entrega.status, `rodada ${i}`).toBe("fulfilled");
-      if (fecha.status === "rejected") expect((fecha.reason as Error).message).toMatch(/mudaram desde que você abriu/);
-      // O que sobrou fecha no turno seguinte, e nenhuma entrega fica em duas prestações.
-      const resto = await doTurno(m);
-      await fechar(caixa, resto);
-      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM entrega_prestacao_item WHERE entrega_id = ANY(${x.entregas}::int[])`.execute(db)).rows[0]!.n).toBe(2);
-    }
-  });
-
-  it("prestação x Entregue repetido na mesma entrega (toque duplo do motoboy) ao mesmo tempo (várias rodadas): os dois valem, sem impasse", { timeout: 240_000 }, async () => {
-    // A ordem única de travas: o Entregue trava o pedido e depois a entrega; a prestação também (pedido, saída, entrega).
-    // Com a ordem trocada na prestação, os dois se esperam (40P01).
-    await salvarRegraDoMotoboy(db, socio, { formato: "por_entrega", porEntregaCentavos: 450, contaNaoEntregue: false });
-    const m = await pessoa("motoboy");
-    for (let i = 0; i < RODADAS; i++) {
-      const x = await saidaNaRua(m, [bairroId, bairroId, bairroId]);
-      for (const e of x.entregas) await entregue(m, e);
-      const p = await porSaida(m, x.saidaId);
-      const [fecha, ...repetidos] = await Promise.allSettled([fechar(caixa, p), ...x.entregas.map((e) => entregue(m, e))]);
-      semImpasse(fecha, `rodada ${i}, fechar`);
-      repetidos.forEach((r, k) => semImpasse(r, `rodada ${i}, Entregue ${k + 1}`));
-      expect(fecha.status, `rodada ${i}`).toBe("fulfilled");
-      expect(repetidos.every((r) => r.status === "fulfilled"), `rodada ${i}`).toBe(true);
-    }
-  });
-
-  it("prestação x regra nova salva ao mesmo tempo (várias rodadas): sem impasse; a prestação grava a versão que viu ou pede para conferir de novo", { timeout: 240_000 }, async () => {
-    const m = await pessoa("motoboy");
-    for (let i = 0; i < RODADAS; i++) {
-      await salvarRegraDoMotoboy(db, socio, { formato: "por_entrega", porEntregaCentavos: 500 + i, contaNaoEntregue: false });
-      const x = await saidaNaRua(m);
-      await entregue(m, x.entregas[0]!);
-      const p = await porSaida(m, x.saidaId);
-      const [fecha, salva] = await Promise.allSettled([fechar(caixa, p), salvarRegraDoMotoboy(db, socio, { formato: "por_entrega", porEntregaCentavos: 900 + i, contaNaoEntregue: false })]);
-      semImpasse(fecha, `rodada ${i}, fechar`);
-      semImpasse(salva, `rodada ${i}, regra`);
-      expect(salva.status).toBe("fulfilled");
-      if (fecha.status === "fulfilled") {
-        const l = await linhaDaPrestacao(fecha.value.prestacaoId);
-        expect(l).toMatchObject({ regra_versao_id: p.regra.versaoId, devido_centavos: 500 + i });
-      } else {
-        expect((fecha.reason as Error).message).toMatch(/regra do motoboy mudou/);
-        const q = await porSaida(m, x.saidaId);
-        expect((await fechar(caixa, q)).devidoCentavos).toBe(900 + i);
-      }
-    }
-  });
-});

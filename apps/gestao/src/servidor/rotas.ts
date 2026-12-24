@@ -266,7 +266,7 @@ import {
 import { abrirCaixa, ativarTerminal, criarTerminal, fecharCaixa, lancarMovimentoDoCaixa, lerAjustesDoCaixa, salvarAjustesDoCaixa, situacaoDoCaixa } from "@erp/dominio";
 import { relatorioDosTempos, gargaloDaEstacao, acompanharEstimativas, definirCapacidadeDoTurno, marcarPrioridade, salvarConfigDaEstimativa, verCapacidadesPorTurno, verConfigDaEstimativa, verEstimativaDoPedido, verFilaAgora } from "@erp/dominio";
 import { aceitarSaida, liberarCodigo, minhasEntregas, montarSaida, passoNaEntrega, sairComASaida, tirarDoMotoboy, verExpedicao } from "@erp/dominio";
-import { aPagarAosMotoboys, fecharPrestacao, previaDaPrestacao, salvarRegraDoMotoboy, verPrestacoes, verRegraDoMotoboy } from "@erp/dominio";
+import { aPagarAosMotoboys, fecharPrestacao, previaDaPrestacao, registrarAjusteDaPrestacao, salvarRegraDoMotoboy, verPrestacoes, verRegraDoMotoboy } from "@erp/dominio";
 import { abrirRetiradas, pedidosDosToques, revisarRetiradas, cuidarDoCelular, desfazerToque, entregarRetirada, escolherComoReceber, marcarRodadaEntregue, minhasRetiradas, pegarRetirada, enviarPeloElevador, escolherTelaDaEstacao, filaDaTela, gerarQrDaMesa, painelDaProducao, telasDasEstacoes, tocarItens } from "@erp/dominio";
 import {
   conferirOrigem,
@@ -1429,6 +1429,8 @@ export const verAPagarAosMotoboys = seguro(async (req) => {
   const { dias } = parametros(req, ["dias"]);
   return json(await aPagarAosMotoboys(obterBanco(), await ator(req), dias !== undefined ? { dias: /^[0-9]{1,3}$/.test(dias) ? Number(dias) : -1 } : {}));
 });
+/** A diferença em dinheiro de uma prestação do motoboy (E29 parte 3; revisão do PR 409, M1): quem cuida do financeiro. */
+export const ajustarPrestacaoDoMotoboy = seguro(async (req) => json(await registrarAjusteDaPrestacao(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Diferença inválida."))));
 export const verContasAReceber = seguro(async (req) => json(await contasAReceberDosFuncionarios(obterBanco(), await ator(req), parametros(req, ["mes"]))));
 export const verExtratoParaOFinanceiro = seguro(async (req) => {
   const id = new URL(req.url).searchParams.get("id") ?? "";

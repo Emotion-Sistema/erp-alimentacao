@@ -20,12 +20,12 @@ export const NOME_DO_FORMATO: Readonly<Record<FormatoDaRegra, string>> = {
 /** Limites do cadastro (os mesmos do banco): até R$ 1.000,00 por entrega e R$ 10.000,00 por dia. */
 export const MAXIMO_POR_ENTREGA_CENTAVOS = 100_000;
 export const MAXIMO_DA_DIARIA_CENTAVOS = 1_000_000;
-/** A diferença combinada na conferência: até R$ 10.000,00 para mais ou para menos. */
+/** A diferença (ajuste do financeiro): até R$ 10.000,00 para mais ou para menos, por ajuste. */
 export const MAXIMO_DA_DIFERENCA_CENTAVOS = 1_000_000;
-/** Justificativa da diferença: de 10 a 300 letras. */
+/** Justificativa da diferença: ao menos 10 letras (espaços, invisíveis, números e pontuação não contam), até 300 caracteres. */
 export const JUSTIFICATIVA_MINIMA = 10;
 export const JUSTIFICATIVA_MAXIMA = 300;
-/** A prestação olha as saídas dos últimos 30 dias (o que ficou para trás aparece até lá). */
+/** Entregas para prestar de saídas com mais de 30 dias aparecem em destaque ("antigas"); nada some (revisão do PR 409, M4). */
 export const DIAS_PARA_PRESTAR = 30;
 /** No máximo 200 entregas numa prestação. */
 export const ENTREGAS_POR_PRESTACAO = 200;
@@ -103,6 +103,7 @@ export type TelaDaRegraDoMotoboy = {
 
 export type ModoDaPrestacao = "saida" | "turno";
 
+/** Uma entrega na prestação, como o CAIXA vê: sem valores (RC-12; revisão do PR 409, M1). */
 export type EntregaNaPrestacao = {
   entregaId: number;
   saidaId: number;
@@ -112,30 +113,30 @@ export type EntregaNaPrestacao = {
   bairro: string;
   resultado: ResultadoNaPrestacao;
   motivo: string | null;
+  /** Horas do servidor: o Saí e o fim (Entregue, Não entregue ou o cancelamento do pedido). */
   saiuEm: string;
-  fimEm: string | null;
-  /** Pela regra (nulo: "a definir"). */
-  valorCentavos: number | null;
+  fimEm: string;
 };
 
-export type DiariaNaPrestacao = { dia: string; valorCentavos: number };
-
+/** A prévia do caixa: as entregas, sem valores. */
 export type PreviaDaPrestacao = {
   motoboyId: number;
   motoboy: string;
   modo: ModoDaPrestacao;
   saidaId: number | null;
-  regra: { versaoId: number | null; formato: FormatoDaRegra; descricao: string };
   entregas: EntregaNaPrestacao[];
-  diarias: DiariaNaPrestacao[];
-  /** A soma das entregas e das diárias pela regra. Nulo: "a definir" (não gera lançamento). */
-  pelaRegraCentavos: number | null;
-  /** Por que está "a definir" (nulo quando há valor). */
-  motivoADefinir: string | null;
+  entregues: number;
+  naoEntregues: number;
+  canceladas: number;
   /** Entregas do motoboy ainda na rua (ou atribuídas e não saídas): ficam para a próxima prestação. */
   naRua: number;
   /**
-   * O dinheiro com o motoboy (o lugar da parte 5, pagar na entrega). Hoje pagar na entrega está desligado: nada a receber
+   * O que impede fechar (nulo: pode fechar). Hoje: um bairro sem valor na regra por bairro dos sócios (revisão do PR 409, M5):
+   * "Falta o valor do bairro X na regra dos motoboys: peça a um sócio."
+   */
+  impedimento: string | null;
+  /**
+   * O dinheiro com o motoboy (o lugar da parte 5, pagar na entrega, H21 respondida: sim, num PR separado). Hoje nada a receber
    * dele, e nenhum pedido é marcado Pago aqui.
    */
   dinheiro: { pagarNaEntrega: false; aReceberCentavos: 0 };
@@ -146,12 +147,15 @@ export type SaidaParaPrestar = { saidaId: number; criadaEm: string; paraPrestar:
 export type MotoboyParaPrestar = {
   motoboyId: number;
   nome: string;
-  /** Entregas terminadas e ainda não prestadas. */
+  /** Entregas terminadas e ainda não prestadas (de qualquer data: nada some com o tempo; revisão do PR 409, M4). */
   paraPrestar: number;
+  /** Das para prestar, as de saídas com mais de 30 dias (aparecem em destaque). */
+  antigas: number;
   naRua: number;
   saidas: SaidaParaPrestar[];
 };
 
+/** Uma prestação fechada, como o caixa vê (sem valores). */
 export type PrestacaoFechada = {
   prestacaoId: number;
   motoboyId: number;
@@ -160,32 +164,58 @@ export type PrestacaoFechada = {
   saidaId: number | null;
   entregas: number;
   entregues: number;
-  regra: string;
-  pelaRegraCentavos: number | null;
-  diferencaCentavos: number;
-  devidoCentavos: number | null;
-  justificativa: string | null;
   fechadaPor: string;
   fechadaEm: string;
 };
 
 export type TelaDaPrestacao = {
   agora: string;
-  regra: { versaoId: number | null; formato: FormatoDaRegra; descricao: string };
   motoboys: MotoboyParaPrestar[];
   /** As prestações fechadas nas últimas 24 horas, da mais nova para a mais antiga. */
   fechadas: PrestacaoFechada[];
 };
 
-export type ResultadoDoFechamento = { prestacaoId: number; repetida: boolean; devidoCentavos: number | null };
+export type ResultadoDoFechamento = { prestacaoId: number; repetida: boolean };
+
+/** Por que o valor de uma prestação está "a definir" (nunca mostrado como R$ 0,00; revisão do PR 409, B4). */
+export const MOTIVO_A_DEFINIR = {
+  sem_regra: "A regra de quanto o motoboy recebe ainda não foi cadastrada pelos sócios.",
+  a_definir: "A regra dos sócios estava \"a definir\" quando a entrega terminou.",
+} as const;
+
+export type AjusteDaPrestacao = { diferencaCentavos: number; justificativa: string; por: string; em: string };
+
+/** Uma prestação no financeiro: as entregas, o valor pela regra (por entrega e diárias), os ajustes e o devido. */
+export type PrestacaoNoFinanceiro = PrestacaoFechada & {
+  /** As regras que valeram (no fim de cada entrega), em frase. */
+  regras: string[];
+  /** Entregas + diárias pela regra. Nulo: "a definir" (com o motivo). */
+  pelaRegraCentavos: number | null;
+  motivoADefinir: string | null;
+  diariasCentavos: number;
+  ajustes: AjusteDaPrestacao[];
+  ajustesCentavos: number;
+  /** Pela regra + ajustes. Nulo: "a definir". */
+  devidoCentavos: number | null;
+};
 
 /** O financeiro (a quem tem financeiro.ver): o que a casa deve aos motoboys pelas prestações fechadas no período. */
 export type APagarAosMotoboys = {
   de: string;
   ate: string;
+  /** Os totais vêm da soma no banco, sem limite (revisão do PR 409, M2). */
   totalCentavos: number;
-  /** Prestações fechadas com o valor "a definir" (regra não definida): não entram no total. */
+  prestacoes: number;
+  /** Prestações com o valor "a definir": não entram no total. */
   aDefinir: number;
-  motoboys: { motoboyId: number; nome: string; devidoCentavos: number; prestacoes: number; aDefinir: number; comDiferenca: number }[];
-  prestacoes: PrestacaoFechada[];
+  motoboys: { motoboyId: number; nome: string; devidoCentavos: number; prestacoes: number; aDefinir: number; comAjuste: number }[];
+  /** A lista das prestações (as mais novas primeiro), até o limite; `cortada` avisa que há mais. */
+  lista: PrestacaoNoFinanceiro[];
+  cortada: boolean;
+  limite: number;
+  /** Quem vê pode registrar a diferença (financeiro.gerenciar). */
+  podeAjustar: boolean;
 };
+
+/** Conta as letras de verdade (sem espaços, invisíveis, números nem pontuação), para a justificativa da diferença. */
+export const letrasDe = (t: string) => (t.match(/\p{L}/gu) ?? []).length;
