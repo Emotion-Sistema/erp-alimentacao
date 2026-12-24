@@ -383,10 +383,8 @@ sem_permissao como_worker "SELECT count(*) FROM entrega_pedido_aberto" "o worker
 sem_permissao como_app "INSERT INTO pedido_clube (pedido_id, conta_id, codigo_id, por) SELECT 0, 0, 0, 0 WHERE false" "a gestão identificou um membro direto, sem o código"
 sem_permissao como_worker "SELECT count(*) FROM pedido_clube" "o worker leu as comandas do Clube"
 sem_permissao como_worker "SELECT clube_comanda_identificar(0, '', 0) WHERE false" "o worker identifica na comanda"
-for papel in como_loja; do
-  sem_permissao "$papel" "SELECT count(*) FROM clube_codigo_comanda" "$papel: leu os códigos do Clube"
-  sem_permissao "$papel" "SELECT clube_comanda_identificar(0, '', 0) WHERE false" "$papel: identifica na comanda"
-done
+sem_permissao como_loja "SELECT count(*) FROM clube_codigo_comanda" "a loja leu os códigos do Clube"
+sem_permissao como_loja "SELECT clube_comanda_identificar(0, '', 0) WHERE false" "a loja identifica na comanda"
 como_loja "INSERT INTO clube_codigo_comanda (conta_id, resumo, expira_em) SELECT 0, repeat('0', 64), now() WHERE false" >/dev/null || falha "a loja não grava o código do Clube"
 ok "autor técnico da loja sem senha, cargo nem CPF; login só de números recusado; worker sem o CPF da equipe; extrato de pontos só lido pelo aplicativo e pelo worker; prêmios, itens de prêmio, valor de referência, entradas e alterações para conferir, cortesia de aniversário, carrinhos, alergias no pedido e comanda do Clube com o mínimo de cada papel; entregas gravadas só pela gestão"
 
