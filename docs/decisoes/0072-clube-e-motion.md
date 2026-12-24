@@ -11,7 +11,7 @@
   "Clube: membros") na `main` (migração 0100, PR 401); H28 respondida em 22/12; H29, H30 e H31 aprovadas pela autorização de
   24/12, noite; H80 a H89 e H110 aplicadas como recomendado (seção "Parte 7 em detalhe"). Parte 5a (alergias no pedido e na
   cozinha, cópia dos dados; migração 0102, branch `feat/s12-clube-p5a-alergias`, PR 404) com as hipóteses H90 a H97,
-  seguidas como recomendado. Parte 5b (o Clube na mesa e no balcão; migração 0105, branch
+  seguidas como recomendado. Parte 5b (o Clube na mesa e no balcão; migração 0106, branch
   `feat/s12-clube-p5b-mesa`) com as hipóteses H98 a H109, também seguidas como recomendado.** Nada no ar.
 - Assunto da sessão: S12 Clube E-MOTION (RC-21; RC-07 S12; RC-13 §3a; RC-17; RC-06; ideias 12 e 21)
 - Continua: 0024 (base do Clube e o adendo de 17/12: só os sócios mudam, cada troca vale daqui para frente), 0053 (conta
@@ -970,7 +970,7 @@ cópia dos dados) e **5b** (o Clube na mesa e no balcão, pelo atendente e pelo 
 7. **(BAIXO, registrado) A loja lê as contas de todos:** o papel `erp_loja` lê `cliente_dados`, as alergias e os aceites de
    todas as contas; o filtro pela conta logada é do código (como desde a 0053). Risco aceito: uma loja invadida leria esses
    dados; a chave do Clube (CPF) continua só na loja e a gestão não lê as alergias.
-- **Rodada 2 da revisão do PR 404 (APROVADO), três BAIXO levados para a parte 5b (migração 0105):** a função da entrada em
+- **Rodada 2 da revisão do PR 404 (APROVADO), três BAIXO levados para a parte 5b (migração 0106):** a função da entrada em
   conferência para a cópia passou a achar a conta pelo resumo do segredo da sessão, dentro do banco
   (`clube_entrada_da_sessao(resumo)`, no lugar de `clube_entrada_da_conta(conta)`, que aceitava qualquer conta); o teste da
   limpeza diz que a marca `erp.para_quem_limpeza` é um parâmetro que o dono da tabela poderia ligar, e que a proteção de
@@ -993,7 +993,7 @@ cópia dos dados) e **5b** (o Clube na mesa e no balcão, pelo atendente e pelo 
 - `apps/loja/testes/clube-api.teste.ts`: a ação `copia` (Origin, corpo estrito, 401 sem conta, anexo, sem cache, CPF
   completo, limite por IP). `loja-online.teste.ts`: o campo novo do cardápio. Ensaio da homologação: os papéis novos.
 
-## Parte 5b em detalhe (construída na branch `feat/s12-clube-p5b-mesa`, migração 0105)
+## Parte 5b em detalhe (construída na branch `feat/s12-clube-p5b-mesa`, migração 0106)
 - **Identificar o membro na comanda (H98, H103, H104):** em "Sua conta", o membro toca "Mostrar meu código do Clube" e o app
   mostra 6 números que valem 5 minutos e servem uma vez (sorteados pelo banco; no banco, só o resumo; o prazo é do banco). Na comanda (Novo
   pedido) ou na conta do caixa, "Cliente do Clube E-MOTION? Digite o código do app": o atendente (ou o caixa) digita e a
@@ -1088,7 +1088,8 @@ cópia dos dados) e **5b** (o Clube na mesa e no balcão, pelo atendente e pelo 
   tentativa reserva antes de conferir (a soma atômica de `limite_tentativa`); o código certo e as recusas que não são erro
   devolvem a reserva. Testes de rajada com quatro conexões (a pessoa: 40 tentativas, 10 conferidas) e da unidade (várias
   pessoas).
-- **M3:** merge da `main` (com a 0104); a migração passou a **0105** (vem depois da última da `main`) e a volta foi
+- **M3:** merge da `main` (com a 0104); a migração passou a **0106** (vem depois da 0104 da `main` e da 0105 do PR 409,
+  que entra antes deste pela ordem de junção) e a volta foi
   conferida.
 - **M4:** a H109 acima.
 - **BAIXO 5:** a loja lê o resumo das sessões de todas as contas, então as funções da loja recebem o **segredo** da sessão
@@ -1125,7 +1126,7 @@ cópia dos dados) e **5b** (o Clube na mesa e no balcão, pelo atendente e pelo 
   mesma chave, 4º prêmio; duas ao mesmo tempo, três voltas; tirar e desistir devolvem, cancelar depois da cozinha não;
   quantidade; H102 nos dois sentidos e no banco; envio por partes; tirar o Clube com prêmio); a cortesia (na semana, uma
   vez, a loja recusa depois, fora da semana, sem membro, quem lançou, a troca com os pontos dela, nenhum pagamento criado).
-- `packages/banco/testes/migracao-0105.teste.ts`: ida (colunas, permissões, caminho de busca), volta recusada com código,
+- `packages/banco/testes/migracao-0106.teste.ts`: ida (colunas, permissões, caminho de busca), volta recusada com código,
   comanda ou movimento, volta letra por letra das 4 funções e da regra do extrato, e ida de novo.
 - `apps/loja/testes/clube-api.teste.ts` (a ação `clube-codigo`), `apps/gestao/testes/matriz-api.teste.ts` (as 6 rotas, cargo
   por cargo), `packages/dominio/testes/matriz.teste.ts`, os textos presos às versões novas (`clube-pontos`, `clube-premios`),

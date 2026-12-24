@@ -1,6 +1,6 @@
 /**
  * Clube E-MOTION, parte 5b: o Clube na mesa e no balcão (S12, RC-21; decisão 0072, H20, H43, H73, H78 e H98 a H109; migração
- * 0105). Contra PostgreSQL real, com os papéis da implantação: o código pelo `erp_loja`, a comanda, o caixa e a produção pelo
+ * 0106). Contra PostgreSQL real, com os papéis da implantação: o código pelo `erp_loja`, a comanda, o caixa e a produção pelo
  * `erp_app`, o worker (`erp_worker`), duas conexões nas disputas. Só dados fictícios (CPF de teste).
  * Cobre: o código (só membro, resumo, prazo, uso único, limite); identificar (certo, errado, vencido, já identificada, paga,
  * Clube desligado, caixa sim, cozinha não, limite de erros, auditoria; dois ao mesmo tempo); as alergias na comanda e no

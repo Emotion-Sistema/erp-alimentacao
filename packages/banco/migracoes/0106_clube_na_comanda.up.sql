@@ -1,5 +1,5 @@
--- 0105: Clube E-MOTION, parte 5b (decisão 0072; H20, H43, H71, H73, H78 e H98 a H109): o Clube na mesa e no balcão. Reversível
--- (0105 down, recusada se já houver código do Clube, comanda identificada ou movimento de pontos da comanda).
+-- 0106: Clube E-MOTION, parte 5b (decisão 0072; H20, H43, H71, H73, H78 e H98 a H109): o Clube na mesa e no balcão. Reversível
+-- (0106 down, recusada se já houver código do Clube, comanda identificada ou movimento de pontos da comanda).
 --
 -- 1. O membro mostra no app um código do Clube que muda (6 números, 5 minutos, uso único); o atendente (ou o caixa) digita o
 --    código na comanda e o membro fica identificado nela (um por comanda). Nada de CPF digitado: o código é a única porta.
@@ -852,7 +852,7 @@ BEGIN
   IF NEW.tipo <> 'conta_apagada' AND EXISTS (SELECT 1 FROM cliente_conta_fim f WHERE f.conta_id = NEW.conta_id) THEN
     RAISE EXCEPTION 'Pontos do Clube em conta apagada: nada é gravado.' USING ERRCODE = 'check_violation';
   END IF;
-  -- 0105 (parte 5b): os movimentos da comanda (mesa e balcão) têm a conferência própria.
+  -- 0106 (parte 5b): os movimentos da comanda (mesa e balcão) têm a conferência própria.
   IF NEW.conta_evento_id IS NOT NULL OR NEW.pedido_item_id IS NOT NULL THEN
     RETURN clube_ponto_movimento_confere_comanda(NEW);
   END IF;
@@ -980,7 +980,7 @@ BEGIN
   SELECT x.id, x.produto_id, x.quantidade, x.total_centavos, x.removido_em, x.escolha, r.pedido_id, pe.canal INTO i
     FROM pedido_item x JOIN pedido_rodada r ON r.id = x.rodada_id JOIN pedido pe ON pe.id = r.pedido_id WHERE x.id = NEW.pedido_item_id;
   SELECT x.* INTO v FROM clube_premio_versao x WHERE x.id = NEW.premio_versao_id;
-  -- 0105 (parte 5b): a troca na comanda (mesa ou balcão), lançada pelo atendente: a comanda aberta e identificada, o item na
+  -- 0106 (parte 5b): a troca na comanda (mesa ou balcão), lançada pelo atendente: a comanda aberta e identificada, o item na
   -- rodada que ainda não foi para a cozinha, no preço da loja, até 3 prêmios valendo, sem outro desconto na conta (H100).
   IF i.canal = 'loja' THEN
     IF i.id IS NULL OR i.pedido_id <> NEW.pedido_id OR i.removido_em IS NOT NULL OR i.quantidade <> 1 OR i.escolha IS DISTINCT FROM '{}'::jsonb
@@ -1030,7 +1030,7 @@ CREATE OR REPLACE FUNCTION clube_membro_alergia_limpa_para_quem() RETURNS trigge
 DECLARE n integer;
 BEGIN
   PERFORM set_config('erp.para_quem_limpeza', 'sim', true);
-  -- 0105: os pedidos online da conta e as comandas em que ela foi identificada.
+  -- 0106: os pedidos online da conta e as comandas em que ela foi identificada.
   DELETE FROM pedido_item_para_quem q USING pedido_item i, pedido_rodada r
   WHERE q.pedido_item_id = i.id AND i.rodada_id = r.id
     AND (EXISTS (SELECT 1 FROM loja_pedido lp WHERE lp.pedido_id = r.pedido_id AND lp.conta_id = OLD.conta_id)

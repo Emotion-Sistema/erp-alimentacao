@@ -1,5 +1,5 @@
 /**
- * Clube E-MOTION, parte 5b (decisão 0072; H20, H43, H71, H73, H78 e H98 a H109; migração 0105): o Clube na mesa e no balcão.
+ * Clube E-MOTION, parte 5b (decisão 0072; H20, H43, H71, H73, H78 e H98 a H109; migração 0106): o Clube na mesa e no balcão.
  *
  * - Identificar (H98): o membro abre "Sua conta" no app e toca "Mostrar meu código do Clube": 6 números, que valem 5
  *   minutos e servem uma vez. O atendente (ou o caixa) digita o código na comanda. Nada de CPF, telefone ou nome digitado:
@@ -10,7 +10,7 @@
  *   num item (H100). O desconto do Clube não entra: é o desconto do aplicativo (H99).
  * - "Só o caixa marca Pago" continua: nada aqui recebe ou marca pagamento.
  * - Cada ação confere a permissão (`clube.identificar_na_comanda` ou `clube.atender_na_comanda`), a unidade do pedido e fica
- *   na auditoria. O banco confere de novo (funções da 0105).
+ *   na auditoria. O banco confere de novo (funções da 0106).
  */
 import { createHash } from "node:crypto";
 import { z } from "zod";
@@ -220,7 +220,7 @@ async function avisarSociosDoTeto(db: Banco, unidadeId: number, pedidoId: number
 
 const esquemaPedido = z.object({ pedidoId: id("Pedido") }, { error: "Dados inválidos." }).strict();
 
-/** Erro do banco com a dica (HINT) da 0105. */
+/** Erro do banco com a dica (HINT) da 0106. */
 const dicaDoBanco = (e: unknown, dica: string) => !!e && typeof e === "object" && (e as { hint?: string }).hint === dica;
 
 /** Tira o membro da comanda (engano): só com a comanda aberta e sem prêmio valendo. */

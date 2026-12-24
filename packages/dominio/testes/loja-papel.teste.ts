@@ -179,7 +179,7 @@ describe("o papel da loja pública (erp_loja)", () => {
       "capacidade_por_quem_entrou(integer)",
       // Migração 0100 (parte 7 da 0072): guardar o carrinho do membro (só o desta conta, só de membro ativo; não devolve nada).
       "clube_carrinho_guardar(integer,text,jsonb)",
-      // Migração 0105 (revisão do PR 408, BAIXOS 5 e 7): o código do Clube para a comanda, sorteado pelo banco e amarrado à sessão.
+      // Migração 0106 (revisão do PR 408, BAIXOS 5 e 7): o código do Clube para a comanda, sorteado pelo banco e amarrado à sessão.
       "clube_codigo_comanda_novo(text)",
       // Migração 0097 (H44 da 0072): se a própria conta tem entrada esperando (só sim ou não) e a entrada no Clube, a única
       // porta (compara sem devolver nada das outras contas; grava a entrada para conferir ou o membro desta conta).

@@ -199,7 +199,7 @@ funcoes() { sql "SELECT coalesce(string_agg(p.proname, ',' ORDER BY p.proname), 
 # não executa mais clube_presente_aniversario.
 # Migração 0100 (parte 7 da 0072): clube_carrinho_guardar (SECURITY DEFINER: só o carrinho desta conta, só de membro ativo,
 # só o produto e a quantidade; não devolve nada).
-# Migração 0105 (parte 5b da 0072; revisão do PR 408): clube_codigo_comanda_novo (SECURITY DEFINER: recebe o segredo da
+# Migração 0106 (parte 5b da 0072; revisão do PR 408): clube_codigo_comanda_novo (SECURITY DEFINER: recebe o segredo da
 # sessão, acha a conta no banco, sorteia o código e grava só o resumo; não devolve nada da conta).
 # Migração 0096 (fotos do cardápio): site_slug, porque a visão loja_foto lê a do site e o PostgreSQL confere as funções de uma
 # visão em quem consulta. Só troca letras de um texto (sem tabela, sem SECURITY DEFINER).
@@ -382,7 +382,7 @@ sem_permissao como_loja "SELECT count(*) FROM entrega_saida" "a loja leu a saíd
 como_app "SELECT count(*) FROM entrega_pedido_aberto" >/dev/null || falha "a gestão não lê a lista dos pedidos de entrega abertos"
 sem_permissao como_app "INSERT INTO entrega_pedido_aberto (pedido_id, unidade_id) SELECT 0, 0 WHERE false" "a gestão gravou direto na lista dos pedidos de entrega abertos"
 sem_permissao como_worker "SELECT count(*) FROM entrega_pedido_aberto" "o worker leu a lista dos pedidos de entrega abertos"
-# Migração 0105 (parte 5b da 0072): o Clube na comanda só pelas funções da gestão; a loja pede o código só pela função.
+# Migração 0106 (parte 5b da 0072): o Clube na comanda só pelas funções da gestão; a loja pede o código só pela função.
 sem_permissao como_app "INSERT INTO pedido_clube (pedido_id, conta_id, codigo_id, por) SELECT 0, 0, 0, 0 WHERE false" "a gestão identificou um membro direto, sem o código"
 sem_permissao como_worker "SELECT count(*) FROM pedido_clube" "o worker leu as comandas do Clube"
 sem_permissao como_worker "SELECT clube_comanda_identificar(0, '', 0) WHERE false" "o worker identifica na comanda"

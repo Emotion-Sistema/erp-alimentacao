@@ -1,8 +1,8 @@
 /**
- * Migração 0105 (Clube E-MOTION, parte 5b: o Clube na mesa e no balcão; decisão 0072), com o executor de verdade, num banco
+ * Migração 0106 (Clube E-MOTION, parte 5b: o Clube na mesa e no balcão; decisão 0072), com o executor de verdade, num banco
  * só deste arquivo, apagado no fim: ida (o código, a comanda identificada, as colunas novas do extrato, as funções e as
  * permissões); a volta é RECUSADA com código, comanda identificada ou movimento da comanda; volta (as 4 funções trocadas
- * voltam letra por letra, a regra do extrato e as colunas voltam ao de antes, nada da 0105 fica); e ida de novo. Só dados
+ * voltam letra por letra, a regra do extrato e as colunas voltam ao de antes, nada da 0106 fica); e ida de novo. Só dados
  * fictícios.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -12,7 +12,7 @@ import { migrar, recriarBancoDeTeste, reverterUltima } from "../src/index";
 const URL_TESTE = process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste";
 const URL = (() => {
   const u = new globalThis.URL(URL_TESTE);
-  u.pathname = "/" + decodeURIComponent(u.pathname.slice(1)).replace(/_teste$/, "") + "_m0105_teste";
+  u.pathname = "/" + decodeURIComponent(u.pathname.slice(1)).replace(/_teste$/, "") + "_m0106_teste";
   return u.href;
 })();
 const calado = () => undefined;
@@ -20,7 +20,7 @@ let c: pg.Client;
 const depois: string[] = [];
 
 const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
-const ida = async () => expect(await migrar(URL, calado)).toEqual(["0105", ...[...depois].reverse()]);
+const ida = async () => expect(await migrar(URL, calado)).toEqual(["0106", ...[...depois].reverse()]);
 
 beforeAll(async () => {
   const base = new pg.Client({ connectionString: URL_TESTE });
@@ -35,8 +35,8 @@ beforeAll(async () => {
     await base.end();
   }
   await recriarBancoDeTeste(URL);
-  for (let v = await reverterUltima(URL, calado); v !== "0105"; v = await reverterUltima(URL, calado)) {
-    expect(v !== null && v > "0105").toBe(true);
+  for (let v = await reverterUltima(URL, calado); v !== "0106"; v = await reverterUltima(URL, calado)) {
+    expect(v !== null && v > "0106").toBe(true);
     depois.push(v!);
   }
   c = new pg.Client({ connectionString: URL });
@@ -75,7 +75,7 @@ const semGatilhos = async (texto: string) => {
   await c.query("COMMIT");
 };
 
-describe("migração 0105: o Clube na comanda; ida, volta recusada, volta letra por letra e ida", () => {
+describe("migração 0106: o Clube na comanda; ida, volta recusada, volta letra por letra e ida", () => {
   it("a ida cria tudo; a volta é recusada com dado da comanda; a volta devolve as funções e a regra de antes; a ida de novo", { timeout: 120_000 }, async () => {
     expect(await existe()).toEqual({ t: false, f: false });
     const antes = { defs: await definicoes(), regra: await regraDoExtrato(), colunas: await colunas() };
@@ -142,7 +142,7 @@ describe("migração 0105: o Clube na comanda; ida, volta recusada, volta letra 
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/pontos do Clube da comanda/);
     await semGatilhos("DELETE FROM clube_ponto_movimento");
 
-    expect(await reverterUltima(URL, calado)).toBe("0105");
+    expect(await reverterUltima(URL, calado)).toBe("0106");
     expect(await existe()).toEqual({ t: false, f: false });
     expect(await definicoes()).toEqual(antes.defs);
     expect(await regraDoExtrato()).toBe(antes.regra);

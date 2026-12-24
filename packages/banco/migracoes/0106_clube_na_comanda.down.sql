@@ -1,11 +1,11 @@
--- Volta da 0105 (Clube, parte 5b). Recusada se já houver código do Clube para a comanda, comanda identificada ou movimento de
+-- Volta da 0106 (Clube, parte 5b). Recusada se já houver código do Clube para a comanda, comanda identificada ou movimento de
 -- pontos da comanda: a volta apagaria o registro (RC-17).
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM clube_codigo_comanda) OR EXISTS (SELECT 1 FROM pedido_clube) THEN
-    RAISE EXCEPTION 'Volta da 0105 recusada: há código do Clube ou comanda identificada.';
+    RAISE EXCEPTION 'Volta da 0106 recusada: há código do Clube ou comanda identificada.';
   END IF;
   IF EXISTS (SELECT 1 FROM clube_ponto_movimento WHERE conta_evento_id IS NOT NULL OR pedido_item_id IS NOT NULL) THEN
-    RAISE EXCEPTION 'Volta da 0105 recusada: há pontos do Clube da comanda no extrato.';
+    RAISE EXCEPTION 'Volta da 0106 recusada: há pontos do Clube da comanda no extrato.';
   END IF;
 END $$;
 
