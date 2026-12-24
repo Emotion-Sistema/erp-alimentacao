@@ -180,3 +180,8 @@ a.lo-botao { display: inline-flex; align-items: center; justify-content: center;
 .lo-premios li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--cor-borda-suave); }
 .lo-premios li > span:first-child { flex: 1 1 12rem; }
 .lo-premios .lo-botao { min-height: 48px; }
+/* Clube, parte 5 da 0072: o aviso de alergia do membro (H11) e o "para quem" de cada linha (H32). */
+.lo-alergia { align-self: flex-start; margin: 2px 0 0; padding: 4px 8px; border-radius: 8px; font-size: 0.875rem; font-weight: 600; background: var(--selo-perigo-fundo, var(--cor-brasa-suave)); color: var(--selo-perigo-texto, var(--cor-texto)); }
+.lo-alergia--conferencia { font-weight: 400; background: var(--selo-alerta-fundo, var(--cor-superficie)); color: var(--selo-alerta-texto, var(--cor-texto)); }
+.lo-para-quem { display: flex; flex-direction: column; gap: 4px; margin: 0 0 8px; }
+.lo-para { display: flex; flex-wrap: wrap; gap: 4px 16px; }

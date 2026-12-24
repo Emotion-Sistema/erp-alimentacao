@@ -47,6 +47,20 @@ export const VERSAO_DO_ACEITE_DAS_OFERTAS = "2026-12-19";
 export const TEXTO_DO_ACEITE_DAS_OFERTAS =
   "Quero receber ofertas e novidades do Clube por notificação do aplicativo (nunca por WhatsApp, SMS ou e-mail). Posso desligar a qualquer hora.";
 
+/**
+ * O alerta de alergia que a equipe vê (parte 5 da 0072, H33): só os nomes das alergias, nunca o nome da pessoa nem o resto do
+ * cadastro. "Outra alergia" (sem texto livre, H11) vira "perguntar ao cliente". Um lugar só para a cozinha e a comanda.
+ */
+export function textoDoAlertaDeAlergia(nomes: readonly string[], outra: boolean): string {
+  const lista = nomes.map((n) => n.trim().toLocaleLowerCase("pt-BR")).filter(Boolean);
+  if (!lista.length) return "ALERGIA: perguntar ao cliente";
+  return `ALERGIA: ${lista.join(", ")}${outra ? "; outra: perguntar ao cliente" : ""}`;
+}
+
+/** Para quem é um item do pedido, quando a conta tem alergia (H32): o titular (padrão: a cozinha é avisada) ou outra pessoa. */
+export const PARA_QUEM = ["titular", "outra"] as const;
+export type ParaQuem = (typeof PARA_QUEM)[number];
+
 /** Aviso que acompanha os três textos enquanto o jurídico não revisa (H12). */
 export const TEXTOS_PROVISORIOS = "Texto provisório, em revisão pelo jurídico.";
 

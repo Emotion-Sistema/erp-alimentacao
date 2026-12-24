@@ -3,6 +3,28 @@
 Atualizado em: 24/12/2026
 
 ## Em que pé estamos
+- **24/12, fim da tarde (vale sobre os itens abaixo):** PR 404 (Clube P5a alergias) JUNTADO (b115423), 2ª rodada.
+  Respostas do responsável na página: **H79 aceita** (com o aval do jurídico); **E29:** a regra de quanto o motoboy recebe e
+  a taxa/tempo por bairro são definidas manualmente pelos sócios na gestão e o valor é calculado pela regra (H19 fechada);
+  **pagar na entrega: SIM** (dinheiro, maquininha e Pix na maquininha) → vira a E29 P5 depois da P3; **mapa em tempo real:
+  depois** (ideias-do-cliente). Página "Esperando você" limpa (28 respondidas retiradas). Backup E22 já com as escolhas
+  recomendadas (03h17, WAL 60 s); falta o 1º ensaio de restauração perto da E23.
+- **24/12, tarde (vale sobre os itens abaixo; continua o trabalho autônomo autorizado):**
+  - **JUNTADOS:** PR 398 (Clube troca só na loja), **PR 399 (E29 P1, f87e520; revisor aprovou na 3ª rodada: ordem
+    única de travas pedido → saída → entrega, lista `entrega_pedido_aberto`, 40P01 vira conflito)** e **PR 401 (Clube P7
+    aba dos sócios, d4be2b3; 2ª rodada; H110 = janela de 2 h do carrinho fantasma)**.
+  - **PR 404 (Clube P5a alergias, 0102):** correções da 1ª revisão feitas (H96 apagar a escolha "para quem"; H97 cópia
+    completa), main juntada; **2ª rodada do revisor em andamento.** Hipóteses do Clube: H90–H97 (5a), H98–H108 (5b),
+    H110 (P7), H120+ (P6).
+  - **PR 403 (E29 P2 código, 0104):** revisor REPROVOU por MÉDIO (motoboy com cargo de caixa liberava a própria entrega);
+    correções em andamento. Decisão do coordenador: manter o código por HMAC com `ERP_CHAVE_ENTREGA` (gerada sozinha
+    nos scripts da homologação, nunca sobrescrita); texto da 0073 §2b.6 corrigido.
+  - **Em construção:** Clube P5b (mesa/balcão, 0103), Clube P6 (campanhas + presente desconto em produto, 0106; envio
+    desligado por chave, nunca automático), E29 P3 (prestação de contas, 0105, valor "a definir"; só hora do servidor;
+    quem está com a entrega não fecha a própria), PR pequeno `fix/loja-guardar-endereco-apos-pagar`.
+  - **Pendências:** Entregue do atendente (`retiradas.ts`) com a mesma corrida do M1 da E29 (PR próprio); PostgreSQL da
+    sessão com `max_locks_per_transaction=64` deu "out of shared memory" em execuções paralelas (só local; CI verde).
+  - **Limite de uso:** às ~05h UTC todos os agentes pararam pelo limite de 5 h da conta; retomados às 10h11 UTC.
 - **24/12, manhã (vale sobre os itens abaixo): trabalho autônomo da noite.** O responsável foi dormir e autorizou: "Você
   tem autorização para permitir o que precisar sem minha presença. Faça o que for melhor e o que recomenda. Finalize a
   S12 Clube Emotion e a E29." Hipóteses abertas seguem a recomendação, marcadas "aprovada pela autorização de 24/12,

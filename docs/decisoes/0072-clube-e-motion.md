@@ -6,11 +6,13 @@
   H43 "todas OK") e em 23/12/2026 (H44 a H59 DECIDIDAS; seção "Respostas do responsável à parte 4"); os ajustes delas na
   `main` (migração 0097, PR 396). Decisões finais de 24/12/2026 (troca só na loja, cortesia pedida, reconferência; H60 a
   H70 e H72 aprovadas, H71 mudada): seção "Decisões finais do responsável (24/12/2026)", branch
-  `feat/s12-clube-troca-na-loja`, migração 0098, PR 398; H73 a H78 respondidas em 24/12/2026. H32 a H34 e H79 aguardam o
-  "ok". **Parte 7 (a aba dos sócios, "Clube: membros") construída na branch `feat/s12-clube-p7-socios`, migração 0100; H28
-  respondida em 22/12; H29, H30 e H31 aprovadas pela autorização de 24/12, noite; H80 a H89 e H110 aplicadas como recomendado (seção
-  "Parte 7 em detalhe"). Parte 6a (o presente de desconto em produto) construída em 24/12/2026, noite, migração 0106; H120 a
-  H128 aprovadas pela autorização de 24/12, noite (seção "Parte 6a em detalhe").** Nada no ar.
+  `feat/s12-clube-troca-na-loja`, migração 0098, PR 398; H73 a H78 respondidas em 24/12/2026. H79 aguarda o "ok". H32 a H34
+  APROVADAS pela autorização de 24/12/2026, noite ("Faça o que for melhor e o que recomenda"). **Parte 7 (a aba dos sócios,
+  "Clube: membros") na `main` (migração 0100, PR 401); H28 respondida em 22/12; H29, H30 e H31 aprovadas pela autorização de
+  24/12, noite; H80 a H89 e H110 aplicadas como recomendado (seção "Parte 7 em detalhe"). Parte 5a (alergias no pedido e na
+  cozinha, cópia dos dados; migração 0102, branch `feat/s12-clube-p5a-alergias`, PR 404) com as hipóteses H90 a H97,
+  seguidas como recomendado. Parte 6a (o presente de desconto em produto) construída em 24/12/2026, noite, migração 0106;
+  H120 a H128 aprovadas pela autorização de 24/12, noite (seção "Parte 6a em detalhe").** Nada no ar.
 - Assunto da sessão: S12 Clube E-MOTION (RC-21; RC-07 S12; RC-13 §3a; RC-17; RC-06; ideias 12 e 21)
 - Continua: 0024 (base do Clube e o adendo de 17/12: só os sócios mudam, cada troca vale daqui para frente), 0053 (conta
   do cliente), 0057 a 0060 (pagamento online, convênio e papel da loja), 0061 e 0062 (desconto de funcionário), 0066
@@ -171,6 +173,8 @@ vem logo depois e antes de qualquer coisa ir ao ar. Os pontos (parte 3) são a r
     pessoa nem o resto do cadastro); "outra alergia" aparece como "ALERGIA: perguntar ao cliente". **Recomendação:** sim.
   - **H34. Registro da resposta:** a escolha fica gravada no item do pedido (para quem foi cada item, sem dado de saúde
     da outra pessoa), com a hora, e não muda depois de enviada à cozinha. **Recomendação:** sim.
+  - **H32, H33 e H34 APROVADAS como recomendado** pela autorização do responsável de 24/12/2026, noite ("Faça o que for
+    melhor e o que recomenda"). Construídas na parte 5a (abaixo).
 - **Textos dos aceites:** o PDF para o jurídico está sendo preparado por outra frente; os textos no código não mudam até a
   resposta do jurídico.
 
@@ -884,6 +888,103 @@ B. **O custo da conta dos lotes crescia mais que o extrato (MÉDIO):** a conta p
   mutações passaram na primeira rodada e ganharam teste (2 unidades, outro produto, o 4º item, o prazo do "sentimos sua
   falta"). Três guardas são de duas camadas (o gatilho ou o worker conferem antes, e a conferência do banco recusa de novo):
   tirar só uma camada não muda nada; tirar as duas fica vermelho (boas-vindas, aniversário, Clube desligado).
+
+## Parte 5a em detalhe (construída na branch `feat/s12-clube-p5a-alergias`, migração 0102)
+A parte 5 foi dividida em dois PRs (uma regra crítica por PR): **5a** (alergias no pedido e na cozinha, aviso no cardápio,
+cópia dos dados) e **5b** (o Clube na mesa e no balcão, pelo atendente e pelo caixa).
+- **Para quem é cada item (H32, H34):** na loja online, se a conta é membro com alergia registrada, cada linha do carrinho
+  pergunta "Para mim" ou "Para outra pessoa", com o atalho "Tudo para mim"; o padrão é "Para mim". O "Pagar" grava a escolha
+  de cada item em `pedido_item_para_quem` (titular ou outra; só de inserção; a hora é a do banco; o gatilho recusa a escolha
+  de item já enviado à cozinha ou tirado). Nenhum dado da outra pessoa. Sem alergia, nada é gravado ("para outra" vindo do
+  navegador é ignorado). O carrinho guardado na conta não guarda o "para quem" (H95).
+- **O alerta na cozinha (H33, H90):** nenhum ticket novo e nenhuma baixa nova (RC-01). O ticket que já nasce na liberação
+  mostra, nas telas da produção (tablets e painel da gestão), em cada item do titular, "ALERGIA: glúten, ovos" (só os nomes
+  do catálogo, na ordem dele); "outra alergia" vira "ALERGIA: perguntar ao cliente" (com a lista: "...; outra: perguntar ao
+  cliente"). Itens "para outra pessoa" não têm alerta. O alerta é lido na hora pela função estreita
+  `producao_alertas_de_alergia` (SECURITY DEFINER; só a gestão executa; só tickets das últimas 12 horas de pedido não
+  encerrado, de membro ativo com alergia); o ticket não guarda alergia nenhuma.
+- **O aviso no cardápio (H11, H94):** o cardápio online traz os alergênicos de cada produto pela ficha técnica, como o site
+  (só os códigos e se está conferido). A tela cruza com as alergias do membro logado e mostra "Atenção, você marcou alergia:
+  contém glúten; pode conter traços de ovos." no produto e na linha do carrinho (só nas linhas "para mim"). Com a ficha em
+  conferência, "Os alergênicos deste produto ainda estão em conferência. Na dúvida, pergunte à loja." Nada é bloqueado.
+- **Baixar uma cópia dos dados (H24, H92, H93):** em "Sua conta", "Seus dados", o botão "Baixar uma cópia dos meus dados"
+  (ação `POST /api/loja/conta/copia`, Origin obrigatório, corpo vazio estrito). O arquivo `meus-dados-emotion.json` tem a
+  conta, os aceites, as participações no Clube, o cadastro do Clube com o **CPF completo** (só aqui, só para a própria conta
+  logada), as alergias, as ofertas, o extrato inteiro dos pontos e os pedidos online (até 2000, com os itens e o "para
+  quem"). Limites: 5 por minuto por IP e por aparelho, e 3 por hora e 10 por dia por conta; cada cópia fica registrada
+  (evento `copia_baixada`, sem o dado).
+- **Papéis:** `pedido_item_para_quem`: a loja insere e lê (para a cópia), não muda nem apaga; a gestão e o worker não têm
+  acesso (a existência da escolha diria quem tem alergia, como na revisão do PR 365, rodada 2). A função do alerta: só a
+  gestão (o worker e a loja não). A loja passou a ler `cliente_aceite` (para a cópia dos aceites da própria conta).
+
+### Hipóteses da parte 5a (aprovadas pela autorização de 24/12, noite; todas reversíveis)
+- **H90. O alerta é lido na hora, não copiado no ticket:** o ticket fica como sempre (imutável) e a tela pergunta ao banco.
+  Tirar as alergias ou sair do Clube tira o alerta da tela na hora, inclusive de um pedido em preparo; encerrado o pedido
+  (ou passadas 12 horas), o alerta some. Assim a alergia fica num lugar só e sai quando a pessoa pede (LGPD: dado mínimo).
+  **Alternativa:** copiar o texto no ticket (fica para sempre no histórico do pedido, mesmo depois de a pessoa tirar as
+  alergias). **Recomendação:** ler na hora. *Aprovada pela autorização de 24/12, noite.*
+- **H91. Sem escolha gravada vale o titular:** item de prêmio do Clube, pedido feito por uma aba antiga do navegador ou
+  antes desta parte: o alerta aparece (H32: na dúvida, a cozinha é avisada). **Recomendação:** sim. *Aprovada pela
+  autorização de 24/12, noite.*
+- **H92. A cópia sem código novo por e-mail:** a sessão do aparelho (o mesmo cookie da conta) basta, com os limites acima e
+  o registro. Quando o envio real do e-mail existir, dá para pedir o código antes (pendência da 0053). **Recomendação:**
+  sim. *Aprovada pela autorização de 24/12, noite.*
+- **H93. O que vai na cópia:** o que a pessoa deu ou o que é dela (conta, aceites, Clube, alergias, pontos, pedidos). Fica
+  de fora o que é registro interno de segurança (tentativas, sessões, IP, eventos internos, auditoria). Formato JSON,
+  legível e completo. **Pergunta ao jurídico** (sem inventar regra): se a cópia precisa trazer também os eventos da conta.
+  **Recomendação:** sim. *Aprovada pela autorização de 24/12, noite.*
+- **H94. O aviso do cardápio pela ficha do produto** (a do tamanho não entra, como no site); "outra alergia" não tem aviso
+  por produto (não há como saber), só o alerta na cozinha. Só aviso: nada é recusado. **Recomendação:** sim. *Aprovada
+  pela autorização de 24/12, noite.*
+- **H95. O "para quem" só no pedido:** a pergunta só aparece com alergia registrada; a escolha não fica no carrinho guardado
+  na conta (os sócios veem os carrinhos na parte 7, e "para outra pessoa" diria que a conta tem alergia). **Recomendação:**
+  sim. *Aprovada pela autorização de 24/12, noite.*
+
+### Revisão do PR 404 (APROVADO COM RESSALVAS, 24/12/2026), corrigida na mesma branch
+1. **(MÉDIO) Somar no carrinho:** "+ Prato" com uma linha "Para outra pessoa" somava nela e o prato novo ia sem o alerta. Agora
+   só soma numa linha "para mim"; senão, linha nova ("para mim"). Reabrir o carrinho guardado no aparelho volta todas as linhas
+   para "para mim" (a conta pode ter mudado; na dúvida, a cozinha é avisada). Teste de tela.
+2. **(MÉDIO) A escolha "para quem" guardada para sempre** dizia que a conta tem alergia. Decisão do coordenador, como
+   hipótese nova:
+   - **H96. A escolha só serve até a cozinha terminar:** ela sai quando as alergias saem (tirar as alergias, sair do Clube,
+     ser tirado pelo gerente, apagar a conta: todos esses caminhos apagam as alergias, e o gatilho apaga junto as escolhas dos
+     pedidos da conta) e, pelo worker (de hora em hora, tarefa própria em `rodarCadaTarefa`), 30 dias depois de o pedido
+     terminar (`pedido_item_para_quem_limpar(30)`). Cada limpeza fica em `pedido_item_para_quem_limpeza` só com o motivo e o
+     número de linhas (nem o pedido, nem o item, nem a conta). A escolha nunca muda (UPDATE recusado); DELETE só por essas
+     funções (nenhum papel tem DELETE; o gatilho confere a marca da função). **Recomendação:** 30 dias. *Aprovada pela
+     autorização de 24/12, noite (decisão do coordenador).* Pergunta P11 ao jurídico.
+3. **(MÉDIO) A cópia sem a entrada em conferência e os vínculos:** agora traz a entrada no Clube que espera a conferência
+   (pela função estreita `clube_entrada_da_conta`, só a da própria conta; o CPF decifrado só aqui, só para o titular) e os
+   vínculos (o de funcionário, desde e até quando; os pedidos de convênio, com o código, a situação e a empresa só depois da
+   aprovação).
+   - **H97. O que entra a mais na cópia:** a entrada em conferência e os vínculos (acima). **Recomendação:** sim. *Aprovada
+     pela autorização de 24/12, noite.*
+4. **(BAIXO) Produto com tamanho, adicional ou combo:** o aviso do cardápio diz "O aviso pode variar conforme o que você
+   escolher (tamanho, adicionais ou combo)." (a ficha de cada escolha não entra na conta do cardápio).
+5. **(BAIXO) A cozinha não cai pelo alerta:** se a leitura do alerta falhar, os cartões aparecem com "Alertas de alergia
+   indisponíveis: pergunte ao cliente" e o erro fica no registro (sem dado pessoal). Teste.
+6. **(BAIXO) Testes:** tela da produção (a chapa, o Elevador e o painel da gestão mostram "ALERGIA: glúten") e o limite de
+   10 cópias por dia.
+7. **(BAIXO, registrado) A loja lê as contas de todos:** o papel `erp_loja` lê `cliente_dados`, as alergias e os aceites de
+   todas as contas; o filtro pela conta logada é do código (como desde a 0053). Risco aceito: uma loja invadida leria esses
+   dados; a chave do Clube (CPF) continua só na loja e a gestão não lê as alergias.
+8. **(BAIXO, registrado) O CPF completo na cópia só com a sessão do aparelho** até existir o envio real do e-mail (H92):
+   quem pega o aparelho logado baixa a cópia. Quando o e-mail real existir, pedir o código antes (pendência).
+
+### Evidência da parte 5a (24/12/2026)
+- `packages/dominio/testes/clube-alergias.teste.ts` (PostgreSQL real; o "Pagar", a conta e a cópia pelo `erp_loja`, a
+  confirmação e as telas da produção pelo `erp_app`, o worker): o texto do alerta; o aviso do cardápio (contém, traços, se
+  pedir, em conferência, nada em comum); os códigos no cardápio sem nada interno; o titular com o alerta e o "para outra"
+  sem; a escolha gravada com a hora do banco e o padrão titular; **RC-01** (dois tickets, um por tipo, uma baixa; o aviso
+  repetido não gera ticket nem baixa); "outra alergia" e a lista com "outra"; sem alergia, sem Clube e convidado sem nada; o
+  alerta lido na hora (mudar as alergias, tirar, sair do Clube, pedido cancelado, ticket de 13 horas); H34 (não muda, não
+  apaga, não nasce depois da cozinha, a hora do banco); o carrinho guardado sem o "para quem"; os papéis; a cópia (CPF
+  completo, alergias, pontos, pedidos com o "para quem", nada interno, o registro; quem não é membro; quem saiu; sem conta;
+  campo a mais; o limite por conta; nunca o pedido de outra conta).
+- `packages/banco/testes/migracao-0102.teste.ts`: ida (com as permissões e a função estreita), volta recusada com escolha
+  gravada ou cópia baixada, volta e ida de novo.
+- `apps/loja/testes/clube-api.teste.ts`: a ação `copia` (Origin, corpo estrito, 401 sem conta, anexo, sem cache, CPF
+  completo, limite por IP). `loja-online.teste.ts`: o campo novo do cardápio. Ensaio da homologação: os papéis novos.
 
 ## Parte 7 em detalhe (construída em 24/12/2026, noite; branch `feat/s12-clube-p7-socios`, migração 0100)
 Pedido do responsável (22/12/2026, H25 mudada): "Sócios poderão ver quem são as pessoas e um relatório com toda a

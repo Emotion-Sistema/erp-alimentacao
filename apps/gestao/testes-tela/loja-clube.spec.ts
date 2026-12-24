@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { ENTRADA_PARA_CONFERIR } from "../../../packages/dominio/src/clube-membro-comum";
 import { PREMIOS_SO_NA_LOJA } from "../../../packages/dominio/src/clube-premios-comum";
@@ -146,6 +147,28 @@ for (const t of [
     await expect(page.getByTestId("premios-so-na-loja")).toHaveCount(0);
     await expect(page.getByText("Clube E-MOTION (5% no app)")).toBeVisible();
     await expect(page.getByTestId("resumo-desconto")).toHaveText(/^− R\$\s?\d+,\d{2}$/);
+    // Parte 5a (H11, H32): com alergia registrada, o aviso do produto (a ficha do semente está em conferência: sempre avisa) e,
+    // em cada linha, "para mim" (o padrão) ou "para outra pessoa", com o atalho "Tudo para mim".
+    await expect(page.getByTestId("alergia-da-linha")).toHaveText("Os alergênicos deste produto ainda estão em conferência. Na dúvida, pergunte à loja.");
+    const linha = page.getByTestId("linha-do-carrinho").filter({ hasText: "Refrigerante lata" });
+    await expect(linha.getByRole("radio", { name: "Para mim" })).toBeChecked();
+    await linha.getByRole("radio", { name: "Para outra pessoa" }).check();
+    await expect(page.getByTestId("alergia-da-linha")).toHaveCount(0);
+    // Revisão do PR 404, item 1: mais um do mesmo produto com a linha "para outra pessoa" vira linha nova "para mim" (o item
+    // novo nunca entra sem o alerta).
+    if (t.width < 1000) await page.getByRole("button", { name: "Voltar ao cardápio" }).click();
+    await produto(page, "Refrigerante lata").getByRole("button", { name: "Adicionar Refrigerante lata" }).click();
+    if (t.width < 1000) await page.getByTestId("barra-do-carrinho").click();
+    const linhas = page.getByTestId("linha-do-carrinho").filter({ hasText: "Refrigerante lata" });
+    await expect(linhas).toHaveCount(2);
+    await expect(linhas.nth(0).getByRole("radio", { name: "Para outra pessoa" })).toBeChecked();
+    await expect(linhas.nth(1).getByRole("radio", { name: "Para mim" })).toBeChecked();
+    await linhas.nth(1).getByRole("button", { name: "Tirar Refrigerante lata" }).click();
+    await expect(linhas).toHaveCount(1);
+    await page.getByTestId("tudo-para-mim").click();
+    await expect(linha.getByRole("radio", { name: "Para mim" })).toBeChecked();
+    await expect(page.getByTestId("alergia-da-linha")).toBeVisible();
+    await semEstouroDeLargura(page);
     // Os pontos que o pedido vai dar, antes de pagar.
     await expect(page.getByTestId("resumo-pontos")).toHaveText(/^Este pedido dá \d+ pontos? do Clube E-MOTION, quando o pagamento for confirmado\.$/);
     // A troca: o prêmio entra no pedido (preço do cardápio) e a linha da troca tira o mesmo valor; o desconto não muda.
@@ -177,8 +200,20 @@ for (const t of [
     await expect(page.getByTestId("resumo-troca")).toHaveCount(0);
     await semEstouroDeLargura(page);
 
-    // Tirar as alergias: apaga na hora.
+    // Parte 5a (H24): a cópia dos dados, um arquivo com o CPF completo (só para a própria conta), registrada.
     await page.goto(URL_LOJA + "/entrar");
+    const baixando = page.waitForEvent("download");
+    await page.getByTestId("baixar-copia").click();
+    const arquivo = await baixando;
+    expect(arquivo.suggestedFilename()).toBe("meus-dados-emotion.json");
+    const copia = JSON.parse(readFileSync((await arquivo.path())!, "utf8"));
+    expect(copia.clube.cadastro.cpf).toBe(`${cpf.slice(0, 3)}.${cpf.slice(3, 6)}.${cpf.slice(6, 9)}-${cpf.slice(9)}`);
+    expect(copia.clube.cadastro.alergias).toEqual({ nomes: ["Glúten"], outra: false });
+    await expect(page.getByText("Cópia dos seus dados baixada.")).toBeVisible();
+    await expect(page.locator("body")).not.toContainText(cpf);
+    expect(consultar(`SELECT count(*) FROM cliente_evento e JOIN cliente_dados d ON d.conta_id = e.conta_id WHERE d.email = '${email}' AND e.tipo = 'copia_baixada'`)).toBe("1");
+
+    // Tirar as alergias: apaga na hora.
     await clube.getByRole("button", { name: "Tirar minhas alergias" }).click();
     await expect(page.getByText("Alergias apagadas.")).toBeVisible();
     await expect(clube.getByTestId("alergias-do-membro")).toHaveText("Nenhuma guardada");

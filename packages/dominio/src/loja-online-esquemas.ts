@@ -52,6 +52,11 @@ export const esquemaItem = z
         .max(QUANTIDADE_POR_LINHA, `Quantidade de 1 a ${QUANTIDADE_POR_LINHA}.`),
       escolha: esquemaEscolha.optional(),
       observacao: textoOpcional("Observação", 140),
+      /**
+       * Para quem é o item (Clube, parte 5 da 0072, H32): só conta quando a conta logada tem alergia registrada; sem ele, o
+       * titular (na dúvida, a cozinha é avisada). Nenhum dado da outra pessoa: só "outra".
+       */
+      para: z.enum(["titular", "outra"], { error: "Para quem é o item: você ou outra pessoa." }).optional(),
     },
     { error: "Item em formato inválido." },
   )

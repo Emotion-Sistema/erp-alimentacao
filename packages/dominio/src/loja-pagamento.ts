@@ -169,6 +169,13 @@ async function unidadeDaLoja(db: Banco): Promise<number> {
   return u.id;
 }
 
+/** A conta é membro ativo do Clube com alergia registrada (a loja lê as alergias da própria conta; a gestão não). */
+async function contaComAlergia(trx: Banco, contaId: number): Promise<boolean> {
+  return (
+    await sql<{ x: boolean }>`SELECT EXISTS (SELECT 1 FROM clube_membro_alergia a WHERE a.conta_id = ${contaId}) AND clube_membro_ativo(${contaId}) IS NOT NULL AS x`.execute(trx)
+  ).rows[0]!.x;
+}
+
 // ---------------------------------------------------------------- "Pagar"
 
 const esquemaPagar = z
@@ -334,6 +341,12 @@ export async function pagarPedidoOnline(
       await sql`UPDATE pedido_item SET unitario_centavos = ${preco.unitarioCentavos}, total_centavos = ${preco.unitarioCentavos * i.quantidade},
         preco = ${JSON.stringify(preco)}::jsonb WHERE id = ${r.itemId}`.execute(trx);
     }
+    // 5a. Para quem é cada item (Clube, parte 5 da 0072, H32 e H34): só quando a conta é membro ativo com alergia registrada.
+    // Sem a escolha, o titular (na dúvida, a cozinha é avisada). Gravada com a hora do banco, antes de a rodada ir para a
+    // cozinha; depois não muda. Nada da outra pessoa: só "outra".
+    if (opcoes.contaId && (await contaComAlergia(trx, opcoes.contaId)))
+      for (const [n, i] of d.itens.entries())
+        await sql`INSERT INTO pedido_item_para_quem (pedido_item_id, para) VALUES (${itemIds[n]!}, ${i.para ?? "titular"})`.execute(trx);
     // 5b. Os prêmios do Clube (parte 4 da 0072): cada um, 1 item comum do produto (na mesma rodada: a mesma reserva e a
     // mesma baixa da ficha técnica na liberação, RC-01), no preço do cardápio, com a linha da troca (versão e pontos).
     await gravarItensDePremio(trx, pedidoId, troca.linhas, async (produtoId) => {

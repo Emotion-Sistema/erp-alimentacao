@@ -20,6 +20,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { precoDaEscolha, type EscolhaNaTela, type SituacaoDoProduto } from "@erp/dominio/cardapio";
 import {
+  avisoDeAlergiaNoCardapio,
   enderecoDaFotoNaLoja,
   LINHAS_NO_CARRINHO,
   NOME_DA_FORMA_DE_RECEBER,
@@ -57,7 +58,8 @@ import { marcarCardapioDoAparelho, PAGAR_SEM_INTERNET, useSemInternet } from "..
 const GUARDADO = "emotion-loja-carrinho-v1";
 const ESPERA_REVISAO_MS = 400;
 
-type Linha = { id: string; produtoId: number; nome: string; quantidade: number; escolha?: EscolhaNaTela; detalhe: string[]; observacao?: string };
+/** `para`: para quem é a linha quando a conta tem alergia (Clube, parte 5 da 0072, H32); sem ele, "para mim". */
+type Linha = { id: string; produtoId: number; nome: string; quantidade: number; escolha?: EscolhaNaTela; detalhe: string[]; observacao?: string; para?: "titular" | "outra" };
 type Endereco = { rua: string; numero: string; complemento: string; referencia: string; cep: string };
 type Cliente = { nome: string; telefone: string };
 /**
@@ -117,7 +119,14 @@ function lerGuardado(): Carrinho {
     const linhas = bruto.linhas
       .filter((l): l is Linha => !!l && typeof l.id === "string" && Number.isSafeInteger(l.produtoId) && Number.isSafeInteger(l.quantidade) && typeof l.nome === "string")
       .slice(0, LINHAS_NO_CARRINHO)
-      .map((l) => ({ ...l, quantidade: Math.min(Math.max(1, l.quantidade), QUANTIDADE_POR_LINHA), detalhe: Array.isArray(l.detalhe) ? l.detalhe.filter((d) => typeof d === "string") : [] }));
+      .map((l) => ({
+        ...l,
+        quantidade: Math.min(Math.max(1, l.quantidade), QUANTIDADE_POR_LINHA),
+        detalhe: Array.isArray(l.detalhe) ? l.detalhe.filter((d) => typeof d === "string") : [],
+        // "Para quem" não volta do aparelho (revisão do PR 404, item 1): a conta pode ter mudado; reabrir volta a "para mim"
+        // (na dúvida, a cozinha é avisada).
+        para: undefined,
+      }));
     const e = (bruto.endereco ?? {}) as Partial<Endereco>;
     const texto = (v: unknown) => (typeof v === "string" ? v.slice(0, 120) : "");
     const cl = (bruto.cliente ?? {}) as Partial<Cliente>;
@@ -173,6 +182,9 @@ function enderecoParaEnviar(e: Endereco) {
     ...(/^\d{5}-?\d{3}$/.test(cep) ? { cep } : {}),
   };
 }
+
+/** O produto tem tamanho, adicional ou combo: o aviso de alergia pode variar conforme a escolha (revisão do PR 404, item 4). */
+const temEscolhas = (p: ItemDoCardapioOnline) => !!p.escolhas && (p.escolhas.tamanhos.length > 0 || p.escolhas.grupos.length > 0 || (p.escolhas.combo?.length ?? 0) > 0);
 
 function textoDaSituacao(s: SituacaoDoProduto, voltaAs: string | null): string | null {
   if (s === "esgotado" || s === "acabou") return "Acabou por hoje";
@@ -459,6 +471,8 @@ export function Loja() {
     const cartao = revisao.aPagarCentavos > 0 && formaDePagar === "cartao" && cardapio?.loja.formas.includes("cartao");
     const r = await chamar<RespostaDoPagar>("/api/loja/pedir", {
       ...corpoDaRevisao,
+      // Para quem é cada linha (H32): só com alergia registrada na conta (a revisão não precisa; o "Pagar" grava no item).
+      ...(alergias ? { itens: corpoDaRevisao.itens.map((it, n) => ({ ...it, para: carrinho?.linhas[n]?.para ?? "titular" })) } : {}),
       forma: cartao ? "cartao" : "pix",
       ...(cartao ? { cartaoToken: tokenDeTeste(cartaoDeTeste), ...(cardapio?.loja.cartaoPedeCodigo ? { codigoDeTeste } : {}) } : {}),
       totalVistoCentavos: revisao.totalCentavos,
@@ -513,7 +527,11 @@ export function Loja() {
     const detalhe = detalheDaEscolha(p, escolha);
     mudarCarrinho((c) => {
       // O mesmo produto com a mesma escolha e observação soma na linha que já existe.
-      const igual = c.linhas.find((l) => l.produtoId === p.id && JSON.stringify(l.escolha ?? null) === JSON.stringify(escolha ?? null) && (l.observacao ?? "") === (observacao ?? ""));
+      // Só soma numa linha "para mim" (revisão do PR 404, item 1): o item novo nunca entra sem o alerta numa linha "para outra
+      // pessoa"; nesse caso, linha nova (o padrão é "para mim").
+      const igual = c.linhas.find(
+        (l) => l.produtoId === p.id && l.para !== "outra" && JSON.stringify(l.escolha ?? null) === JSON.stringify(escolha ?? null) && (l.observacao ?? "") === (observacao ?? ""),
+      );
       if (igual) return { ...c, linhas: c.linhas.map((l) => (l === igual ? { ...l, quantidade: Math.min(QUANTIDADE_POR_LINHA, l.quantidade + 1) } : l)) };
       if (c.linhas.length >= LINHAS_NO_CARRINHO) return c;
       return { ...c, linhas: [...c.linhas, { id: sorteio(), produtoId: p.id, nome: p.nome, quantidade: 1, ...(escolha ? { escolha } : {}), detalhe, ...(observacao ? { observacao } : {}) }] };
@@ -540,6 +558,12 @@ export function Loja() {
     );
 
   const loja = cardapio.loja;
+  // As alergias do membro logado (Clube, parte 5 da 0072): o aviso no cardápio (H11) e o "para quem" no carrinho (H32).
+  const alergias = conta?.conta?.clube.membro?.alergias ?? null;
+  const nomesDasAlergias = new Map((conta?.conta?.clube.alergenicosDaCasa ?? []).map((a) => [a.codigo, a.nome]));
+  const avisoDeAlergia = (p: ItemDoCardapioOnline | undefined) =>
+    alergias && p ? avisoDeAlergiaNoCardapio(p.alergenicos, alergias.alergenicos, nomesDasAlergias, temEscolhas(p)) : null;
+  const mudarPara = (id: string, para: "titular" | "outra") => mudarCarrinho((c) => ({ ...c, linhas: c.linhas.map((l) => (l.id === id ? { ...l, para: para === "outra" ? "outra" : undefined } : l)) }));
   const categorias = cardapio.itens.map((p) => p.categoria).filter((c, i, l) => l.findIndex((x) => x.id === c.id) === i);
   const termo = semAcento(busca.trim());
   const vistos = cardapio.itens.filter((p) => (categoria === "todas" || p.categoria.id === categoria) && (!termo || semAcento(p.nome).includes(termo)));
@@ -600,6 +624,11 @@ export function Loja() {
                         {textoDosCentavos(p.precoCentavos)}
                       </span>
                       {situacao && <span className={vende ? "lo-selo" : "lo-selo lo-selo--fora"}>{situacao}</span>}
+                      {avisoDeAlergia(p) && (
+                        <span className={avisoDeAlergia(p)!.startsWith("Atenção") ? "lo-alergia" : "lo-alergia lo-alergia--conferencia"} data-testid={`alergia-${p.id}`}>
+                          {avisoDeAlergia(p)}
+                        </span>
+                      )}
                     </div>
                     <button
                       type="button"
@@ -664,15 +693,52 @@ export function Loja() {
             </p>
           ) : (
             <>
+              {alergias && (
+                <div className="lo-para-quem" data-testid="para-quem">
+                  <p className="lo-suave">
+                    Você tem alergia registrada no Clube. Em cada item, diga se é para você ou para outra pessoa: nos seus, a cozinha recebe o
+                    aviso da sua alergia.
+                  </p>
+                  <button
+                    type="button"
+                    className="lo-link"
+                    data-testid="tudo-para-mim"
+                    onClick={() => mudarCarrinho((c) => ({ ...c, linhas: c.linhas.map((l) => ({ ...l, para: undefined })) }))}
+                  >
+                    Tudo para mim
+                  </button>
+                </div>
+              )}
               <ul className="lo-linhas" aria-label="Itens do pedido">
                 {carrinho.linhas.map((l, i) => {
                   const r = naRevisao(i);
+                  const aviso = l.para === "outra" ? null : avisoDeAlergia(cardapio.itens.find((p) => p.id === l.produtoId));
                   return (
                     <li key={l.id} className="lo-linha" data-testid="linha-do-carrinho">
                       <div className="lo-linha__texto">
                         <span className="lo-linha__nome">{l.nome}</span>
                         {l.detalhe.length > 0 && <span className="lo-suave">{l.detalhe.join(" · ")}</span>}
                         {l.observacao && <span className="lo-suave">Obs.: {l.observacao}</span>}
+                        {aviso && (
+                          <span className={aviso.startsWith("Atenção") ? "lo-alergia" : "lo-alergia lo-alergia--conferencia"} data-testid="alergia-da-linha">
+                            {aviso}
+                          </span>
+                        )}
+                        {alergias && (
+                          <span className="lo-para" role="radiogroup" aria-label={`Para quem é ${l.nome}`}>
+                            {(
+                              [
+                                ["titular", "Para mim"],
+                                ["outra", "Para outra pessoa"],
+                              ] as const
+                            ).map(([v, rotulo]) => (
+                              <label key={v} className="lo-opcao">
+                                <input type="radio" name={`para-${l.id}`} checked={(l.para ?? "titular") === v} onChange={() => mudarPara(l.id, v)} />
+                                {rotulo}
+                              </label>
+                            ))}
+                          </span>
+                        )}
                         {r?.problema && (
                           <span className="lo-erro" role="status">
                             {r.problema}
