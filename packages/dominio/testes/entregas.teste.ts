@@ -473,7 +473,7 @@ describe("o banco confere sozinho (migração 0099), mesmo sem passar pelo domí
     const r = await pedidoPago({ receber: "retirada" });
     await expect(sql`INSERT INTO entrega (saida_id, pedido_id, ordem, tentativa) VALUES (${outra}, ${r.pedidoId}, 1, 1)`.execute(db)).rejects.toThrow(/não é de entrega/);
     await expect(sql`INSERT INTO entrega_saida (unidade_id, motoboy_id, criada_por) VALUES (${unidadeId}, ${atendente.usuarioId}, ${caixa.usuarioId})`.execute(db)).rejects.toThrow(/não é motoboy/);
-    // Parte 2 (migração 0101): o Entregue direto no banco, sem tentativa certa nem liberação do caixa, é recusado.
+    // Parte 2 (migração 0104): o Entregue direto no banco, sem tentativa certa nem liberação do caixa, é recusado.
     await expect(inserir("entregue", motoboy.usuarioId)).rejects.toThrow(/sem o código/);
     await sql`INSERT INTO entrega_codigo_liberacao (entrega_id, tipo, motivo, por) VALUES (${entregaId}, 'sem_codigo', 'Teste do banco', ${caixa.usuarioId})`.execute(db);
     await inserir("entregue", motoboy.usuarioId);

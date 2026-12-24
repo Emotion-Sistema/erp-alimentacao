@@ -1,5 +1,5 @@
 /**
- * Migração 0101 (E29 parte 2, decisão 0073: o código de confirmação da entrega), com o executor de verdade, num banco só
+ * Migração 0104 (E29 parte 2, decisão 0073: o código de confirmação da entrega), com o executor de verdade, num banco só
  * deste arquivo, apagado no fim: ida (as três tabelas, as funções, a trava do Entregue sem código e os gatilhos de "nada
  * muda nem se apaga"); volta (tudo some e o Entregue volta a entrar sem código, como na parte 1); e ida de novo. As regras
  * (o código certo, a trava de 3 erros, a liberação do caixa, o toque repetido) estão em
@@ -12,7 +12,7 @@ import { migrar, recriarBancoDeTeste, reverterUltima } from "../src/index";
 const URL_TESTE = process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste";
 const URL = (() => {
   const u = new globalThis.URL(URL_TESTE);
-  u.pathname = "/" + decodeURIComponent(u.pathname.slice(1)).replace(/_teste$/, "") + "_m0101_teste";
+  u.pathname = "/" + decodeURIComponent(u.pathname.slice(1)).replace(/_teste$/, "") + "_m0104_teste";
   return u.href;
 })();
 const calado = () => undefined;
@@ -20,16 +20,16 @@ let c: pg.Client;
 const depois: string[] = [];
 
 const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
-const ida = async () => expect(await migrar(URL, calado)).toEqual(["0101", ...[...depois].reverse()]);
+const ida = async () => expect(await migrar(URL, calado)).toEqual(["0104", ...[...depois].reverse()]);
 const volta = async () => {
   for (const v of depois) expect(await reverterUltima(URL, calado)).toBe(v);
-  expect(await reverterUltima(URL, calado)).toBe("0101");
+  expect(await reverterUltima(URL, calado)).toBe("0104");
 };
 
 beforeAll(async () => {
   await recriarBancoDeTeste(URL);
-  for (let v = await reverterUltima(URL, calado); v !== "0101"; v = await reverterUltima(URL, calado)) {
-    expect(v !== null && v > "0101").toBe(true);
+  for (let v = await reverterUltima(URL, calado); v !== "0104"; v = await reverterUltima(URL, calado)) {
+    expect(v !== null && v > "0104").toBe(true);
     depois.push(v!);
   }
   c = new pg.Client({ connectionString: URL });
@@ -58,13 +58,13 @@ const funcoes = async () => (await q<{ f: string }>("SELECT proname::text AS f F
 const gatilhos = async () =>
   (await q<{ g: string }>("SELECT tgname::text AS g FROM pg_trigger WHERE NOT tgisinternal AND tgrelid::regclass::text = ANY($1) ORDER BY 1", [[...TABELAS, "entrega_evento"]])).map((r) => r.g);
 
-describe("migração 0101: o código de confirmação da entrega; ida, volta e ida", () => {
+describe("migração 0104: o código de confirmação da entrega; ida, volta e ida", () => {
   it("a ida cria as tabelas, as funções e a trava do Entregue; nada muda nem se apaga; a volta tira tudo; a ida de novo devolve", { timeout: 120_000 }, async () => {
     expect(await tabelas()).toEqual([]);
     expect(await funcoes()).toEqual([]);
     const antes = await gatilhos();
     expect(antes).not.toContain("entrega_evento_exige_codigo");
-    // Dados fictícios: uma entrega na rua, montada antes da 0101 (como uma da parte 1 já em andamento).
+    // Dados fictícios: uma entrega na rua, montada antes da 0104 (como uma da parte 1 já em andamento).
     const [emp] = await q<{ id: number }>("INSERT INTO empresa (razao_social, nome_fantasia) VALUES ('Empresa M101', 'M101') RETURNING id");
     const [uni] = await q<{ id: number }>("INSERT INTO unidade (empresa_id, nome) VALUES ($1, 'Unidade M101') RETURNING id", [emp!.id]);
     const [moto] = await q<{ id: number }>("INSERT INTO usuario (login, nome, senha_hash) VALUES ('m101.moto', 'Motoboy M101', 'x') RETURNING id");

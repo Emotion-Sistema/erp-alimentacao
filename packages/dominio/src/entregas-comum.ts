@@ -5,9 +5,9 @@
 
 /**
  * O Entregue do motoboy pede o código de 4 dígitos do cliente (E29 parte 2, decisão 0073, H17). A parte 1 deixava DESLIGADO;
- * a parte 2 (migração 0101) LIGA junto com a regra. É também o critério objetivo da trava da skill `publicar` (revisão do PR
+ * a parte 2 (migração 0104) LIGA junto com a regra. É também o critério objetivo da trava da skill `publicar` (revisão do PR
  * 399, B1): com a migração 0099 na `main` e isto `false`, a `main` não vai para a produção. Desligar aqui não abre nada: o
- * gatilho da 0101 recusa o Entregue sem o código certo nem a liberação do caixa.
+ * gatilho da 0104 recusa o Entregue sem o código certo nem a liberação do caixa.
  */
 export const ENTREGA_EXIGE_CODIGO = true;
 

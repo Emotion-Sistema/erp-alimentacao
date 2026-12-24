@@ -518,7 +518,7 @@ describe("toque repetido, sem sinal e ao mesmo tempo", () => {
   });
 });
 
-describe("o banco confere sozinho e cada papel lê só o necessário (migração 0101)", () => {
+describe("o banco confere sozinho e cada papel lê só o necessário (migração 0104)", () => {
   it("a tentativa só pela função; a função confere o motoboy, a trava e a chave; o Entregue direto sem código é recusado; nada muda nem se apaga", async () => {
     const r = await naRua();
     const certo = await codigoNaPagina(r.segredo);

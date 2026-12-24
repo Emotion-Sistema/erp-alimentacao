@@ -10,7 +10,7 @@
  * - Tudo só de inserção, com quem e quando (RC-17). Cada passo uma vez só por entrega (chave única): repetir devolve o
  *   mesmo resultado. Os gatilhos do banco (migração 0099) conferem de novo a ordem dos passos e o pedido.
  * - Parte 2 (código): no Saí cada entrega ganha um código de 4 números (entregas-codigo.ts; o banco guarda só o sal e o
- *   resumo). O Entregue do motoboy exige o código, conferido pelo banco (entrega_codigo_tentar, migração 0101); 3 erros
+ *   resumo). O Entregue do motoboy exige o código, conferido pelo banco (entrega_codigo_tentar, migração 0104); 3 erros
  *   seguidos travam a entrega e avisam o caixa e o supervisor; o caixa (`entregas.liberar_codigo`) dá mais 3 tentativas ou
  *   libera a entrega sem o código depois de falar com o cliente, com o motivo. Cada toque do Entregue tem a chave sorteada
  *   pelo aparelho: o toque guardado sem sinal e reenviado conta uma vez só, com a hora do aparelho registrada.

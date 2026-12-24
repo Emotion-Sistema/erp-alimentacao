@@ -6,7 +6,7 @@
  *   o resumo do código com a chave própria das entregas (`ERP_CHAVE_ENTREGA`, no cofre, fora do banco). O código sai do
  *   sal e da chave (HMAC), então a página do pedido (loja) o mostra quantas vezes o cliente abrir, sem guardá-lo.
  * - Quatro números se adivinham com 10 mil tentativas, e quem tem a chave e o sal acha o código: a proteção de verdade é o
- *   limite de tentativas no banco (3 erros seguidos travam a entrega; função entrega_codigo_tentar, migração 0101) e a
+ *   limite de tentativas no banco (3 erros seguidos travam a entrega; função entrega_codigo_tentar, migração 0104) e a
  *   chave fora do banco (uma cópia do banco sozinha não revela código nenhum).
  * - Quem tem a chave: a loja (mostra ao cliente) e a gestão (confere o que o motoboy digitou). Nenhuma tela da gestão mostra
  *   o código: nem ao motoboy, nem ao caixa.

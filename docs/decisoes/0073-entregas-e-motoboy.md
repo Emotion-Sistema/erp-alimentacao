@@ -46,8 +46,8 @@ o aparelho do motoboy (pendência 39 do RC-12: o celular é da empresa ou dele).
 | **P5. Pagar na entrega** (só se o responsável ligar) | Dinheiro com troco, cartão na maquininha, Pix gerado pelo sistema; o caixa marca Pago na prestação de contas | **Sim** (dinheiro) |
 
 A P2 vem logo depois da P1. **Trava: a P1 não vai para a produção sem a P2** (sem o código, o Entregue do motoboy não
-tem prova). Ficou escrita na skill `publicar` até a P2 ficar pronta; com a P2 (migração 0101), a trava virou "as duas vão
-juntas" (a skill confere que a `main` tem a 0101 e a constante `ENTREGA_EXIGE_CODIGO` ligada junto da 0099).
+tem prova). Ficou escrita na skill `publicar` até a P2 ficar pronta; com a P2 (migração 0104), a trava virou "as duas vão
+juntas" (a skill confere que a `main` tem a 0104 e a constante `ENTREGA_EXIGE_CODIGO` ligada junto da 0099).
 
 ### 2. A parte 1 como foi construída (migração 0099)
 1. **Três tabelas, só de inserção** (gatilhos recusam mudar, apagar e esvaziar):
@@ -118,7 +118,7 @@ juntas" (a skill confere que a `main` tem a 0101 e a constante `ENTREGA_EXIGE_CO
 - **Limite de 50 tentativas por pedido** (`entrega.tentativa`): folgado para a operação real; se um dia faltar, sobe por
   migração.
 
-### 2b. A parte 2 como foi construída (migração 0101; critérios 2 e 3 do RC-14)
+### 2b. A parte 2 como foi construída (migração 0104; critérios 2 e 3 do RC-14)
 1. **O código nasce no Saí**: cada entrega ganha, no mesmo toque do Saí, um código de 4 números. O banco **nunca guarda o
    código**: guarda um sal sorteado (16 bytes) e o resumo do código (HMAC) com a **chave própria das entregas**
    (`ERP_CHAVE_ENTREGA`, no cofre do servidor, fora do banco). O código sai do sal e da chave, então a página do pedido o
@@ -267,7 +267,7 @@ juntas" (a skill confere que a `main` tem a 0101 e a constante `ENTREGA_EXIGE_CO
   mesmo toque reenviado conta uma vez; toques guardados chegam na ordem com a hora do aparelho; dois Entregue ao mesmo
   tempo gravam um; o banco recusa a tentativa direta e o Entregue sem código; cada papel lê só o necessário; nenhum cargo
   indevido libera; sem a chave, a entrega sai sem código e só o caixa libera.
-- Migração 0101 com ida, volta e ida (`migracao-0101.teste.ts`); a rota nova no teste da matriz pela API.
+- Migração 0104 com ida, volta e ida (`migracao-0104.teste.ts`); a rota nova no teste da matriz pela API.
 - Testes de tela (`entregas.spec.ts`): código errado e certo no celular; sem sinal, o Entregue guardado e enviado uma vez ao
   reconectar; 3 erros, o caixa libera sem o código com ajuda nos campos.
 - Sabotagens: tirar cada regra (a trava, a chave do toque, o gatilho do Entregue, a permissão, a conferência do código) e

@@ -173,7 +173,7 @@ ok "loja pública (erp_loja) lê o cardápio, mas não lê as tabelas internas, 
 # que são de um caminho só (migração 0097, H44 e H55 da 0072): entrar no Clube é da loja; liberar e recusar a entrada, da
 # gestão; vencer as entradas sem conferência, do worker. Migração 0098: pedir a cortesia de aniversário (e saber se ela está
 # à disposição) é da loja; refazer a comparação, só dos gatilhos; "Está certo" e "Tirar do Clube", da gestão; o presente de
-# aniversário de uma conta, ninguém chama direto (só a cortesia pedida). A tentativa do código da entrega (migração 0101) é
+# aniversário de uma conta, ninguém chama direto (só a cortesia pedida). A tentativa do código da entrega (migração 0104) é
 # só da gestão. Cada papel do site, só as
 # suas; os papéis do site com erro "terse" no registro (sem a linha com dados pessoais).
 funcoes() { sql "SELECT coalesce(string_agg(p.proname, ',' ORDER BY p.proname), '') FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND $1"; }
@@ -349,7 +349,7 @@ sem_permissao como_loja "SELECT motivo FROM entrega_evento LIMIT 1" "a loja leu 
 sem_permissao como_loja "SELECT count(*) FROM entrega_saida" "a loja leu a saída (quem é o motoboy)"
 ok "autor técnico da loja sem senha, cargo nem CPF; login só de números recusado; worker sem o CPF da equipe; extrato de pontos só lido pelo aplicativo e pelo worker; prêmios, itens de prêmio, valor de referência, entradas e alterações para conferir e cortesia de aniversário do Clube com o mínimo de cada papel; entregas gravadas só pela gestão"
 
-# Código da entrega (migração 0101, decisão 0073, E29 parte 2): o banco guarda só o sal e o resumo. A gestão lê o sal (nunca o
+# Código da entrega (migração 0104, decisão 0073, E29 parte 2): o banco guarda só o sal e o resumo. A gestão lê o sal (nunca o
 # resumo), grava o código no Saí e só tenta o código pela função (não insere tentativa direto); o worker não lê nada nem
 # executa a tentativa; a loja lê só o sal (nem o resumo, nem as tentativas, nem as liberações, nem a função).
 como_app "SELECT entrega_id, sal, criado_em FROM entrega_codigo LIMIT 1" >/dev/null || falha "a gestão não lê o sal do código da entrega"
