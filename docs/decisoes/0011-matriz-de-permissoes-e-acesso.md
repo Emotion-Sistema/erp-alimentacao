@@ -42,6 +42,9 @@
   **`clube.conferir_entradas`** (ver e decidir as "Entradas no Clube para conferir": a entrada que bateu com outra conta do
   Clube; liberar ou recusar). Exclusiva de sócio investidor, sócio gerente, gerente (não sócio) e programador; o
   administrador não tem (fica entre as exclusivas para não ir a ele pelo TUDO).
+- Atualizada em 24/12/2026 (decisão 0072, a reconferência; H77): a mesma **`clube.conferir_entradas`** também vê e decide as
+  **alterações** (o membro trocou o endereço ou o telefone e bateu com outra conta do Clube: "Está certo" ou "Tirar do
+  Clube"). A tela passou a se chamar "Clube: para conferir". Nenhum cargo mudou.
 
 ## Decisão
 

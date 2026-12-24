@@ -1,6 +1,6 @@
 # Estado atual do projeto
 
-Atualizado em: 23/12/2026
+Atualizado em: 24/12/2026
 
 ## Em que pé estamos
 - **24/12: E29 Entregas começou** (autorizada pelo responsável em 24/12). Plano na **decisão 0073** (5 partes; H1 a H22
@@ -10,8 +10,7 @@ Atualizado em: 23/12/2026
   entregue (M1); situação "Entregue, falta fechar" (M2); trava da publicação pela constante `ENTREGA_EXIGE_CODIGO` (a P2
   liga) e o caminho da correção urgente sem a E29 (B1); fila sem prazo de 24 h (B2); worker só lê as entregas (B3).
   **Pendência:** o Entregue do atendente tem o mesmo desenho do M1 (PR próprio). **Parte 1** (expedição no caixa e aplicativo do motoboy, sem dinheiro e
-  sem código) na branch `feat/e29-entregas-p1`, **migração 0099** (a 0098 é do Clube, em outra sessão; quem entrar
-  depois renumera se preciso). O que mudou: o Entregue do atendente no pedido de entrega virou "Levei ao caixa" (não fecha
+  sem código) na branch `feat/e29-entregas-p1`, **migração 0099** (a 0098 é do PR 398, do Clube, já na `main`). O que mudou: o Entregue do atendente no pedido de entrega virou "Levei ao caixa" (não fecha
   o pedido); o caixa monta a saída em Motoboys; o motoboy aceita, toca Saí (o cliente vê "Saiu para entrega") e Entregue
   (o pedido fecha; o cliente vê "Entregue"); Não entregue volta para a fila com o motivo. **Trava:** a parte 1 não vai para
   a produção sem a parte 2 (código de confirmação), escrita na skill `publicar`. Tempo de rota (ideia 23): a opção grátis
@@ -23,6 +22,28 @@ Atualizado em: 23/12/2026
   erros travam e avisam o caixa e o supervisor; o caixa libera (ação nova `entregas.liberar_codigo`) com o motivo; sem
   sinal, o toque fica no celular e vai uma vez ao reconectar. H23 a H29 da 0073 aprovadas pela autorização de 24/12, noite.
   A trava da skill `publicar` virou "P1 e P2 juntas".
+- **24/12 (vale sobre os itens abaixo): Clube "troca só na loja" em revisão; E29 Entregas em construção.** Migrações:
+  **0098** usada pelo PR 398; **0099** reservada para a E29 parte 1; a próxima livre depois é a **0100** (nunca a 0093).
+  - **Decisões do responsável (24/12), fecham o assunto do Clube:** pontos são GANHOS em todo pedido, inclusive delivery;
+    a TROCA de pontos (também os de presentes) e a cortesia de aniversário são só para consumir ou retirar na loja (a pessoa
+    pode marcar a retirada ou levar ela mesma), NUNCA pelo delivery da empresa. A cortesia não é mais automática: só quando a
+    pessoa pede, de D a D+6, uma vez por ano (H71 = direito de pedir; na loja, ao atendente na parte 5). Trocar endereço ou
+    telefone refaz o "2 entre 3" ("Conferir de novo"): a troca vale, sem mensagem ao cliente, e vai à lista do gerente.
+  - **PR 398 (`feat/s12-clube-troca-na-loja`, migração 0098): pronto, CI 7/7 verde, 2750 testes; EM REVISÃO** (revisor
+    independente rodando). Troca recusada na entrega no servidor e no banco; passar para entrega tira os prêmios com aviso;
+    botão "Quero minha cortesia de aniversário" no pedido de retirada; worker, entrada e liberação não dão mais a cortesia;
+    lista renomeada "Clube: para conferir" com "Está certo" / "Tirar do Clube" (permissão `clube.conferir_entradas`);
+    aceites versão 2026-12-24; jurídico com P10 e P11; decisões 0011 e 0042 atualizadas.
+  - **Hipóteses H73 a H78 (0072) esperando o "ok" do responsável** (pendência na página de acompanhamento): H73 botão no
+    app / atendente na parte 5; H74 só reconfere se o dado trocado estava entre os que bateram; H75 membros atuais não
+    reaceitam (P10); H76 alteração esperando se fecha ao sair ou apagar a conta; H77 mesma permissão; H78 "levar ela mesma" =
+    retirada.
+  - **Pessoas de teste criadas na homologação (24/12)** pelo responsável (`erp pessoas-de-teste`): 12 pessoas, matrículas
+    0002 a 0013 (supervisor e cozinheira já existiam). Falta ele configurar o autenticador em teste.administrador,
+    teste.socio.gerente e teste.programador. O servidor da homologação mostrou "System restart required" (atualização do
+    sistema); os contêineres voltam sozinhos (`restart: unless-stopped`).
+  - **Depois:** Portão 3; Clube partes 5, 6 e 7; pendências: colisão de slug no site (avisar que URLs mudam), backup lento
+    (22 min para 58 MB) a investigar, PR 389 ajustes baixos opcionais.
 - **23/12, parte d (vale sobre os itens abaixo): fotos na loja e ajustes do Clube JUNTADOS.** A próxima migração livre é a
   **0098**.
   - **PR 394 (fotos dos produtos na loja online): JUNTADO (d4f3815)**; o revisor aprovou na 2ª rodada. A migração 0096
@@ -456,6 +477,7 @@ Tudo sobre um núcleo único. Detalhes em `docs/01-visao-e-escopo.md`.
 ## Histórico de sessões
 | Data | Assunto | Resultado | Diário |
 |---|---|---|---|
+| 24/12/2026 | Clube fechado (troca e cortesia só na loja), E29 começou, pessoas de teste | PR 398 pronto e em revisão; E29 parte 1 em construção; pessoas de teste criadas | `diario/2026-12-24-clube-troca-na-loja.md` |
 | 23/12/2026 | Clube parte 4, backup ligado, pessoas de teste, fotos na loja, ajustes do Clube | PRs 385 (Clube 4, 3ª rodada), 393, 389, 391, 392, 390, 394 (fotos na loja) e 396 (H44 a H59) juntados; backup contínuo ligado na homologação; guia de testes publicado | `diario/2026-12-23-clube-p4-e-backup.md` |
 | 22/12/2026 | Fechamento de PRs (E28, Programador, Clube, testes instáveis) | PRs 372, 374, 366 e 365 (Clube 1 e 2) juntados; 377 aprovado, auto-merge; 363 com a causa achada; 378 em ajustes; Clube parte 3 começou | `diario/2026-12-22-fechamento-de-prs.md` |
 | 16/12/2026 | Totens de autoatendimento (auditoria e arquitetura) | Auditoria só de leitura com evidências; ideia nº 20; decisão 0066 proposta; frente `totens.md`; sem código | `diario/2026-12-16-totens-auditoria.md` |

@@ -24,7 +24,7 @@ import { calcularConta, travarMesDoConvenio } from "./caixa-conta";
 import { ErroDeRegra } from "./erros";
 import { configDaLojaOnline, esquemaRevisar, revisarComConvenio } from "./loja-online";
 import { travarConveniosDaConta } from "./cliente-conta";
-import { gravarItensDePremio, TROCA_MUDOU_AGORA, trocaRecusada } from "./clube-premios";
+import { gravarItensDePremio, premioNaEntregaRecusado, PREMIOS_SO_NA_LOJA, TROCA_MUDOU_AGORA, trocaRecusada } from "./clube-premios";
 import { textoDosPontos } from "./clube-pontos-comum";
 import { resumoCurto } from "./limite-tentativa";
 import {
@@ -410,6 +410,8 @@ export async function pagarPedidoOnline(
     // O banco recusou a troca por prêmio (outro pedido gastou os pontos, um lote venceu, ou o prêmio mudou no meio): nada
     // foi gravado, cobrado nem tirado do saldo.
     if (trocaRecusada(e)) throw new ErroDeRegra("conflito", TROCA_MUDOU_AGORA);
+    // O banco recusou a troca num pedido de entrega (0098; o servidor já recusa antes, na revisão): troca só na loja.
+    if (premioNaEntregaRecusado(e)) throw new ErroDeRegra("conflito", PREMIOS_SO_NA_LOJA);
     // O banco confere o preço do cardápio na fatura da empresa e no resto zero (decisão 0060). O preço já foi conferido
     // acima nesta transação; o normal é o cardápio ter mudado entre as duas leituras: nada foi gravado nem cobrado.
     if (!precoForaDoCardapio(e)) throw e;

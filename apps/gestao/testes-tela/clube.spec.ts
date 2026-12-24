@@ -251,9 +251,12 @@ test("liga um presente em pontos (os outros benefícios não ligam, parte 4) e d
   const cartao = page.getByTestId("presente-aniversario");
   await expect(cartao.getByTestId("situacao-do-presente")).toHaveText("Desligado");
   await expect(cartao.getByTestId("frase-do-presente")).toHaveText("O membro ganha: 15% de desconto");
+  // Desde 24/12/2026, a cortesia de aniversário é só pedida (na semana do aniversário), e os pontos só se trocam na loja.
+  await expect(cartao.getByTestId("validade-do-aniversario")).toContainText("Cortesia pedida: não entra sozinha.");
+  await expect(page.getByText(/a cortesia de aniversário só quando a pessoa pede/)).toBeVisible();
   await cartao.getByLabel("Presente ligado").check();
   // Com o desconto do cadastro antigo, ligar é recusado (decisão 0072, parte 4, H45).
-  await cartao.getByRole("button", { name: "Salvar Aniversário" }).click();
+  await cartao.getByRole("button", { name: "Salvar Cortesia de aniversário" }).click();
   await expect(avisoNaTela(page)).toHaveText('Por enquanto o presente só pode ser em pontos: escolha "Pontos extras" para ligar.');
   // Só "Pontos extras" e o benefício gravado aparecem na lista.
   await expect(cartao.getByLabel("O que o membro ganha").locator("option")).toHaveText(["Desconto em %", "Pontos extras"]);
@@ -262,8 +265,8 @@ test("liga um presente em pontos (os outros benefícios não ligam, parte 4) e d
   await expect(cartao.getByTestId("frase-do-presente")).toHaveText("O membro ganha: 50 pontos");
   await cartao.getByLabel("Mensagem (opcional)").fill("Feliz aniversário! Um café por nossa conta.");
   await expect(cartao.getByText("43 de 140 letras")).toBeVisible();
-  await cartao.getByRole("button", { name: "Salvar Aniversário" }).click();
-  await expect(page.getByTestId("aviso-rapido")).toContainText('Presente "Aniversário" salvo.');
+  await cartao.getByRole("button", { name: "Salvar Cortesia de aniversário" }).click();
+  await expect(page.getByTestId("aviso-rapido")).toContainText('Presente "Cortesia de aniversário" salvo.');
   await expect(page.getByTestId("presente-aniversario").getByTestId("situacao-do-presente")).toHaveText("Ligado");
 
   const dados = await painel(page);
@@ -273,7 +276,7 @@ test("liga um presente em pontos (os outros benefícios não ligam, parte 4) e d
   // Desliga de novo (os outros arquivos de tela contam com os presentes desligados).
   const depois = page.getByTestId("presente-aniversario");
   await depois.getByLabel("Presente ligado").uncheck();
-  await depois.getByRole("button", { name: "Salvar Aniversário" }).click();
+  await depois.getByRole("button", { name: "Salvar Cortesia de aniversário" }).click();
   await expect(page.getByTestId("presente-aniversario").getByTestId("situacao-do-presente")).toHaveText("Desligado");
 });
 

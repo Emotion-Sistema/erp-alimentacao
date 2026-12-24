@@ -159,6 +159,10 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/clube/entradas", acao: "clube.conferir_entradas", chamar: (c) => r.verEntradasDoClube(req("/api/clube/entradas", "GET", c)) },
   { metodo: "POST", caminho: "/api/clube/entradas/liberar", acao: "clube.conferir_entradas", chamar: (c) => r.liberarEntradaNoClube(req("/api/clube/entradas/liberar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/clube/entradas/recusar", acao: "clube.conferir_entradas", chamar: (c) => r.recusarEntradaNoClube(req("/api/clube/entradas/recusar", "POST", c, {})) },
+  // Alterações do Clube para conferir (migração 0098, a reconferência de 24/12/2026): a mesma permissão das entradas.
+  { metodo: "GET", caminho: "/api/clube/alteracoes", acao: "clube.conferir_entradas", chamar: (c) => r.verAlteracoesDoClube(req("/api/clube/alteracoes", "GET", c)) },
+  { metodo: "POST", caminho: "/api/clube/alteracoes/certo", acao: "clube.conferir_entradas", chamar: (c) => r.marcarAlteracaoDoClubeCerta(req("/api/clube/alteracoes/certo", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/clube/alteracoes/tirar", acao: "clube.conferir_entradas", chamar: (c) => r.tirarDoClubePorAlteracao(req("/api/clube/alteracoes/tirar", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/cadastros/adicionais", acao: "cadastros.ver", chamar: (c) => r.verGruposDeAdicionais(req("/api/cadastros/adicionais", "GET", c)) },
   { metodo: "POST", caminho: "/api/cadastros/adicionais", acao: "cadastros.gerenciar", chamar: (c) => r.gravarGrupoDeAdicionais(req("/api/cadastros/adicionais", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/cadastros/tipos-producao", acao: "cadastros.ver", chamar: (c) => r.verTiposDeProducao(req("/api/cadastros/tipos-producao", "GET", c)) },

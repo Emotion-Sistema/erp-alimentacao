@@ -4,7 +4,7 @@
  * resumo de cada texto): mudou o texto, mude a versão. **Textos provisórios (H12): a revisar pelo jurídico antes do ar.**
  */
 import type { PontosDaConta } from "./clube-pontos-comum";
-import type { PremiosDaConta } from "./clube-premios-comum";
+import type { CortesiaDeAniversario, PremiosDaConta } from "./clube-premios-comum";
 
 /** Clube a partir de 18 anos (RC-21 §5a, decidido em 19/11/2026), pela data da loja. */
 export const IDADE_MINIMA_DO_CLUBE = 18;
@@ -15,10 +15,13 @@ export const IDADE_MINIMA_DO_CLUBE = 18;
  * fica para o gerente conferir e que os dados ficam guardados só até a conferência (no máximo 30 dias). A versão
  * 2026-12-19 não dizia que o telefone entra na conferência, nem que uma pessoa da equipe confere, nem a guarda antes de ser
  * membro.
+ * 2026-12-24 (decisões do responsável, 24/12/2026): a comparação também é refeita quando o membro muda o endereço ou o
+ * telefone (a mudança acontece, e o gerente confere e pode tirar a pessoa do Clube), e o presente de aniversário passa a
+ * ser a cortesia pedida. A versão nova vale no banco também (clube_versao_do_aceite, migração 0098).
  */
-export const VERSAO_DO_ACEITE_DO_CLUBE = "2026-12-23";
+export const VERSAO_DO_ACEITE_DO_CLUBE = "2026-12-24";
 export const TEXTO_DO_ACEITE_DO_CLUBE =
-  "Quero entrar no Clube E-MOTION. Autorizo a E-MOTION a guardar meu CPF (cifrado), minha data de nascimento e meu endereço só para o Clube: conferir que cada pessoa tem uma conta só, que tenho 18 anos ou mais, o presente de aniversário e as entregas. Para conferir a conta única, o CPF, a data de nascimento, o endereço e o telefone da minha conta são comparados com os de quem já está no Clube; se houver coincidência, minha entrada fica para o gerente da loja conferir, e esses dados ficam guardados só até a conferência (no máximo 30 dias). O CPF aparece mascarado e ninguém da equipe vê o número inteiro. Posso corrigir o endereço e sair do Clube quando quiser: ao sair, esses dados são apagados. Li a política de privacidade.";
+  "Quero entrar no Clube E-MOTION. Autorizo a E-MOTION a guardar meu CPF (cifrado), minha data de nascimento e meu endereço só para o Clube: conferir que cada pessoa tem uma conta só, que tenho 18 anos ou mais, a cortesia de aniversário e as entregas. Para conferir a conta única, o CPF, a data de nascimento, o endereço e o telefone da minha conta são comparados com os de quem já está no Clube, ao entrar e quando eu mudar o endereço ou o telefone. Se houver coincidência ao entrar, minha entrada fica para o gerente da loja conferir, e esses dados ficam guardados só até a conferência (no máximo 30 dias). Se houver coincidência numa mudança, a mudança vale e o gerente da loja confere; se ele concluir que é cadastro repetido, posso ser tirado do Clube, como se eu tivesse saído. O CPF aparece mascarado e ninguém da equipe vê o número inteiro. Posso corrigir o endereço e sair do Clube quando quiser: ao sair, esses dados são apagados. Li a política de privacidade.";
 
 /**
  * A resposta da entrada no Clube que ficou para conferir (H44): a mesma para qualquer motivo (CPF, dois dados iguais, uma
@@ -76,6 +79,11 @@ export type ClubeDaConta = {
   regrasDosPontos: string[];
   /** Os prêmios para trocar por pontos e as regras da troca (parte 4 da 0072). Nulo: não é membro ativo. */
   premios: PremiosDaConta | null;
+  /**
+   * A cortesia de aniversário que dá para pedir agora (H73, responsável, 24/12/2026: só quando a pessoa pede, na semana
+   * dela, num pedido de retirada). Nula: fora da semana, já pedida neste ano, não é membro ou desligada.
+   */
+  cortesia: CortesiaDeAniversario | null;
   /**
    * A entrada no Clube desta conta está esperando a conferência do gerente (H44). A conta mostra só
    * `ENTRADA_PARA_CONFERIR`, sem o formulário. Sempre falso para quem é membro.
