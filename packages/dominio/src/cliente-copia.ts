@@ -41,9 +41,16 @@ export type CopiaDosDados = {
     funcionario: boolean;
   };
   aceites: { tipo: string; versao: string; em: string }[];
+  /** Os vínculos da conta: o de funcionário (desde quando, até quando) e os pedidos de convênio (o código, a situação, a empresa). */
+  vinculos: {
+    funcionario: { desde: string; ate: string | null }[];
+    convenios: { codigo: string; pedidoEm: string; situacao: "aguardando" | "aprovado" | "recusado" | "encerrado"; empresa: string | null }[];
+  };
   clube: {
     /** Cada vez que a pessoa esteve no Clube (a marca fica, sem dado pessoal, depois de sair). */
     participacoes: { entrouEm: string; saiuEm: string | null; motivoDaSaida: string | null }[];
+    /** A entrada no Clube que espera a conferência do gerente (o cadastro guardado só até a decisão, no máximo 30 dias). */
+    entradaEmConferencia: { pedidaEm: string; cpf: string; nascimento: string; cep: string; endereco: unknown; ofertas: boolean; alergias: { nomes: string[]; outra: boolean } | null }[];
     /** O cadastro de agora (nulo se não está no Clube: ao sair, ele é apagado). */
     cadastro: {
       cpf: string;
@@ -116,15 +123,51 @@ export async function copiaDosDadosDaConta(db: Banco, segredo: unknown, dados: u
         FROM clube_membro_dados d LEFT JOIN clube_membro_alergia a ON a.conta_id = d.conta_id
         WHERE d.conta_id = ${contaId} AND clube_membro_ativo(${contaId}) IS NOT NULL`.execute(trx)
     ).rows[0];
-    let cpf = "indisponível";
     const k = chaveDoClube();
-    if (d && k)
+    // O CPF completo, só aqui e só para o titular logado (decifrado com a chave do Clube, que só a loja tem).
+    const decifrar = (cifrado: string) => {
+      if (!k) return "indisponível";
       try {
-        const digitos = decifrarCom(k, d.cpf_cifrado);
-        cpf = /^\d{11}$/.test(digitos) ? `${digitos.slice(0, 3)}.${digitos.slice(3, 6)}.${digitos.slice(6, 9)}-${digitos.slice(9)}` : digitos;
+        const digitos = decifrarCom(k, cifrado);
+        return /^\d{11}$/.test(digitos) ? `${digitos.slice(0, 3)}.${digitos.slice(3, 6)}.${digitos.slice(6, 9)}-${digitos.slice(9)}` : digitos;
       } catch {
-        /* banco de outro ambiente, com outra chave: o CPF fica indisponível */
+        return "indisponível"; // banco de outro ambiente, com outra chave
       }
+    };
+    const cpf = d ? decifrar(d.cpf_cifrado) : "indisponível";
+    // A entrada que espera a conferência (revisão do PR 404, item 3): pela função estreita da própria conta.
+    const nomesDoCatalogo = new Map(
+      (await sql<{ codigo: string; nome: string }>`SELECT codigo, nome FROM alergenico ORDER BY ordem, codigo`.execute(trx)).rows.map((a) => [a.codigo, a.nome]),
+    );
+    const entradaEmConferencia = (
+      await sql<{ pedida_em: Date; cpf_cifrado: string; nascimento: string; cep: string; endereco: unknown; ofertas: boolean; alergenicos: string[] | null; outra: boolean | null }>`
+        SELECT pedida_em, cpf_cifrado, to_char(nascimento, 'YYYY-MM-DD') AS nascimento, cep, endereco, ofertas, alergenicos, outra FROM clube_entrada_da_conta(${contaId})`.execute(trx)
+    ).rows.map((e) => ({
+      pedidaEm: iso(e.pedida_em),
+      cpf: decifrar(e.cpf_cifrado),
+      nascimento: e.nascimento,
+      cep: e.cep,
+      endereco: e.endereco,
+      ofertas: e.ofertas,
+      alergias: e.alergenicos || e.outra ? { nomes: (e.alergenicos ?? []).map((c) => nomesDoCatalogo.get(c) ?? c), outra: !!e.outra } : null,
+    }));
+    // Os vínculos (revisão do PR 404, item 3): o de funcionário e os pedidos de convênio, com a empresa só depois da aprovação.
+    const funcionarioVinculos = (
+      await sql<{ ligado_em: Date; fim: Date | null }>`
+        SELECT f.ligado_em, (SELECT x.em FROM cliente_funcionario_fim x WHERE x.vinculo_id = f.id) AS fim FROM cliente_funcionario f WHERE f.conta_id = ${contaId} ORDER BY f.id`.execute(trx)
+    ).rows.map((f) => ({ desde: iso(f.ligado_em), ate: f.fim ? iso(f.fim) : null }));
+    const convenios = (
+      await sql<{ codigo: string; pedido_em: Date; aprovado: boolean | null; fim: boolean; empresa: string | null }>`
+        SELECT p.codigo, p.pedido_em, d.aprovado, EXISTS (SELECT 1 FROM cliente_convenio_fim x WHERE x.pedido_id = p.id) AS fim,
+          CASE WHEN d.aprovado THEN (SELECT v.empresa FROM convenio_versao v WHERE v.convenio_id = p.convenio_id ORDER BY v.id DESC LIMIT 1) END AS empresa
+        FROM cliente_convenio_pedido p LEFT JOIN cliente_convenio_decisao d ON d.pedido_id = p.id
+        WHERE p.conta_id = ${contaId} ORDER BY p.id`.execute(trx)
+    ).rows.map((c) => ({
+      codigo: c.codigo,
+      pedidoEm: iso(c.pedido_em),
+      situacao: (c.fim ? "encerrado" : c.aprovado === null ? "aguardando" : c.aprovado ? "aprovado" : "recusado") as "aguardando" | "aprovado" | "recusado" | "encerrado",
+      empresa: c.empresa,
+    }));
     const extrato = (
       await sql<{ tipo: string; pontos: number; em: Date; expira_em: Date | null; pedido_id: number | null }>`
         SELECT m.tipo, m.pontos, m.em, CASE WHEN m.tipo IN ('ganho', 'presente') THEN m.expira_em END AS expira_em, o.pedido_id
@@ -186,8 +229,10 @@ export async function copiaDosDadosDaConta(db: Banco, segredo: unknown, dados: u
       geradaEm: new Date().toISOString(),
       conta: { criadaEm: iso(c.criada_em), nome: c.nome, email: c.email, telefone: c.telefone, ultimoEndereco: c.endereco, ultimoCarrinho: c.carrinho, funcionario },
       aceites,
+      vinculos: { funcionario: funcionarioVinculos, convenios },
       clube: {
         participacoes,
+        entradaEmConferencia,
         cadastro: d
           ? { cpf, nascimento: d.nascimento, cep: d.cep, endereco: d.endereco, ofertas: d.ofertas, alergias: d.nomes || d.outra ? { nomes: d.nomes ?? [], outra: !!d.outra } : null }
           : null,

@@ -386,6 +386,20 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
     AND NOT EXISTS (SELECT 1 FROM pedido_item_para_quem q WHERE q.pedido_item_id = ti.pedido_item_id AND q.para = 'outra')
 $$;
 
+CREATE OR REPLACE FUNCTION clube_membro_alergia_limpa_para_quem() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE n integer;
+BEGIN
+  PERFORM set_config('erp.para_quem_limpeza', 'sim', true);
+  DELETE FROM pedido_item_para_quem q USING pedido_item i, pedido_rodada r, loja_pedido lp
+  WHERE q.pedido_item_id = i.id AND i.rodada_id = r.id AND lp.pedido_id = r.pedido_id AND lp.conta_id = OLD.conta_id;
+  GET DIAGNOSTICS n = ROW_COUNT;
+  PERFORM set_config('erp.para_quem_limpeza', '', true);
+  IF n > 0 THEN
+    INSERT INTO pedido_item_para_quem_limpeza (motivo, linhas) VALUES ('alergias_saiu', n);
+  END IF;
+  RETURN NULL;
+END $$;
+
 DROP TRIGGER pedido_desconto_sem_premio_do_clube ON pedido_desconto;
 DROP FUNCTION pedido_desconto_sem_premio_do_clube();
 DROP TRIGGER pedido_fim_desfaz_trocas_do_clube ON pedido_fim;

@@ -61,7 +61,11 @@ const ESPERA_REVISAO_MS = 400;
 type Linha = { id: string; produtoId: number; nome: string; quantidade: number; escolha?: EscolhaNaTela; detalhe: string[]; observacao?: string; para?: "titular" | "outra" };
 type Endereco = { rua: string; numero: string; complemento: string; referencia: string; cep: string };
 type Cliente = { nome: string; telefone: string };
-type Carrinho = { chave: string; linhas: Linha[]; receber: FormaDeReceber; bairroId: number | null; endereco: Endereco; cliente: Cliente };
+/**
+ * `pagoCom`: os itens (como foram à revisão) do último "Pagar" que deu certo com este carrinho, que continua no aparelho com
+ * uma chave nova (revisão do PR 401, item 1). Guardado junto, para valer também depois de voltar ao cardápio ou recarregar.
+ */
+type Carrinho = { chave: string; linhas: Linha[]; receber: FormaDeReceber; bairroId: number | null; endereco: Endereco; cliente: Cliente; pagoCom?: string | null };
 type SituacaoDaConta = { conta: ContaDoCliente | null; entrarDisponivel: boolean };
 type Resposta<T> = { ok: boolean; status: number; dados?: T; mensagem: string; motivo?: string };
 
@@ -118,7 +122,9 @@ function lerGuardado(): Carrinho {
         ...l,
         quantidade: Math.min(Math.max(1, l.quantidade), QUANTIDADE_POR_LINHA),
         detalhe: Array.isArray(l.detalhe) ? l.detalhe.filter((d) => typeof d === "string") : [],
-        para: l.para === "outra" ? ("outra" as const) : undefined,
+        // "Para quem" não volta do aparelho (revisão do PR 404, item 1): a conta pode ter mudado; reabrir volta a "para mim"
+        // (na dúvida, a cozinha é avisada).
+        para: undefined,
       }));
     const e = (bruto.endereco ?? {}) as Partial<Endereco>;
     const texto = (v: unknown) => (typeof v === "string" ? v.slice(0, 120) : "");
@@ -130,6 +136,7 @@ function lerGuardado(): Carrinho {
       bairroId: Number.isSafeInteger(bruto.bairroId) ? (bruto.bairroId as number) : null,
       endereco: { rua: texto(e.rua), numero: texto(e.numero), complemento: texto(e.complemento), referencia: texto(e.referencia), cep: texto(e.cep) },
       cliente: { nome: texto(cl.nome).slice(0, 80), telefone: texto(cl.telefone).slice(0, 20) },
+      pagoCom: typeof bruto.pagoCom === "string" && bruto.pagoCom.length <= 20_000 ? bruto.pagoCom : null,
     };
   } catch {
     return carrinhoNovo();
@@ -175,6 +182,9 @@ function enderecoParaEnviar(e: Endereco) {
   };
 }
 
+/** O produto tem tamanho, adicional ou combo: o aviso de alergia pode variar conforme a escolha (revisão do PR 404, item 4). */
+const temEscolhas = (p: ItemDoCardapioOnline) => !!p.escolhas && (p.escolhas.tamanhos.length > 0 || p.escolhas.grupos.length > 0 || (p.escolhas.combo?.length ?? 0) > 0);
+
 function textoDaSituacao(s: SituacaoDoProduto, voltaAs: string | null): string | null {
   if (s === "esgotado" || s === "acabou") return "Acabou por hoje";
   if (s === "fora_do_horario") return voltaAs ? `Volta às ${voltaAs}` : "Fora do horário";
@@ -217,6 +227,13 @@ export function Loja() {
   const jaPediuDeNovo = useRef(false);
   const ultimaRevisao = useRef(0);
   const ultimoGuardado = useRef("");
+  // Os itens do último "Pagar" que deu certo (revisão do PR 401, item 1; `pagoCom` do carrinho): o carrinho fica no aparelho
+  // com uma chave nova e os mesmos itens; enquanto eles não mudarem, nada vai para o "guardar" (senão a aba dos sócios veria
+  // um "carrinho sem compra" igual ao que foi comprado). O banco confere também (clube_carrinho_guardar).
+  const pagoCom = useRef<string | null>(null);
+  useEffect(() => {
+    pagoCom.current = carrinho?.pagoCom ?? null;
+  }, [carrinho?.pagoCom]);
   const jaPreencheu = useRef(false);
 
   const carregar = useCallback(async () => {
@@ -404,12 +421,18 @@ export function Loja() {
       if (r.ok && r.dados) {
         setRevisao(r.dados);
         setErroRevisao("");
-        // Logado: guarda o último carrinho e o endereço na conta ("pedir de novo"; só quando mudou).
+        // Logado: guarda o último carrinho e o endereço na conta ("pedir de novo"; só quando mudou). Com a chave do carrinho:
+        // para o membro do Clube, o servidor guarda o carrinho para a aba dos sócios (decisão 0072, parte 7; o aceite diz).
         if (logado) {
-          const corpo = JSON.parse(textoDaRevisao) as { itens: unknown[]; bairroId?: number; endereco?: Record<string, string> };
-          const guardar = { carrinho: corpo.itens, ...(corpo.bairroId !== undefined && corpo.endereco ? { endereco: { bairroId: corpo.bairroId, ...corpo.endereco } } : {}) };
+          const corpo = JSON.parse(textoDaRevisao) as { chave: string; itens: unknown[]; bairroId?: number; endereco?: Record<string, string> };
+          const guardar = { carrinho: corpo.itens, chave: corpo.chave, ...(corpo.bairroId !== undefined && corpo.endereco ? { endereco: { bairroId: corpo.bairroId, ...corpo.endereco } } : {}) };
           const texto = JSON.stringify(guardar);
-          if (texto !== ultimoGuardado.current) {
+          const itens = JSON.stringify(corpo.itens);
+          if (pagoCom.current !== null && itens !== pagoCom.current) {
+            pagoCom.current = null;
+            mudarCarrinho((c) => ({ ...c, pagoCom: null }));
+          }
+          if (pagoCom.current === null && texto !== ultimoGuardado.current) {
             ultimoGuardado.current = texto;
             void chamar("/api/loja/conta/guardar", guardar);
           }
@@ -418,7 +441,7 @@ export function Loja() {
     }, ESPERA_REVISAO_MS);
     return () => clearTimeout(t);
     // A internet voltou (ou caiu): revisa de novo (a revisão que falhou sem rede não fica na tela).
-  }, [textoDaRevisao, logado, semInternet]);
+  }, [textoDaRevisao, logado, semInternet, mudarCarrinho]);
 
   /**
    * "Pagar com Pix" (E27, decisão 0057): o servidor confere tudo de novo, reserva e gera o Pix; o total que a tela mostrou
@@ -456,7 +479,9 @@ export function Loja() {
       if (r.motivo === MOTIVO_CARRINHO_ENCERRADO) mudarCarrinho((c) => ({ ...c, chave: novaChave() }));
       return;
     }
-    mudarCarrinho((c) => ({ ...c, chave: novaChave() }));
+    const pago = JSON.stringify(corpoDaRevisao.itens);
+    pagoCom.current = pago;
+    mudarCarrinho((c) => ({ ...c, chave: novaChave(), pagoCom: pago }));
     setPremiosEscolhidos([]);
     setCortesia(null);
     // Convidado: o endereço desta entrega fica neste aparelho para a próxima (E28 parte 2, decisão 0070). Pedido da conta:
@@ -492,7 +517,11 @@ export function Loja() {
     const detalhe = detalheDaEscolha(p, escolha);
     mudarCarrinho((c) => {
       // O mesmo produto com a mesma escolha e observação soma na linha que já existe.
-      const igual = c.linhas.find((l) => l.produtoId === p.id && JSON.stringify(l.escolha ?? null) === JSON.stringify(escolha ?? null) && (l.observacao ?? "") === (observacao ?? ""));
+      // Só soma numa linha "para mim" (revisão do PR 404, item 1): o item novo nunca entra sem o alerta numa linha "para outra
+      // pessoa"; nesse caso, linha nova (o padrão é "para mim").
+      const igual = c.linhas.find(
+        (l) => l.produtoId === p.id && l.para !== "outra" && JSON.stringify(l.escolha ?? null) === JSON.stringify(escolha ?? null) && (l.observacao ?? "") === (observacao ?? ""),
+      );
       if (igual) return { ...c, linhas: c.linhas.map((l) => (l === igual ? { ...l, quantidade: Math.min(QUANTIDADE_POR_LINHA, l.quantidade + 1) } : l)) };
       if (c.linhas.length >= LINHAS_NO_CARRINHO) return c;
       return { ...c, linhas: [...c.linhas, { id: sorteio(), produtoId: p.id, nome: p.nome, quantidade: 1, ...(escolha ? { escolha } : {}), detalhe, ...(observacao ? { observacao } : {}) }] };
@@ -522,7 +551,8 @@ export function Loja() {
   // As alergias do membro logado (Clube, parte 5 da 0072): o aviso no cardápio (H11) e o "para quem" no carrinho (H32).
   const alergias = conta?.conta?.clube.membro?.alergias ?? null;
   const nomesDasAlergias = new Map((conta?.conta?.clube.alergenicosDaCasa ?? []).map((a) => [a.codigo, a.nome]));
-  const avisoDeAlergia = (p: ItemDoCardapioOnline | undefined) => (alergias && p ? avisoDeAlergiaNoCardapio(p.alergenicos, alergias.alergenicos, nomesDasAlergias) : null);
+  const avisoDeAlergia = (p: ItemDoCardapioOnline | undefined) =>
+    alergias && p ? avisoDeAlergiaNoCardapio(p.alergenicos, alergias.alergenicos, nomesDasAlergias, temEscolhas(p)) : null;
   const mudarPara = (id: string, para: "titular" | "outra") => mudarCarrinho((c) => ({ ...c, linhas: c.linhas.map((l) => (l.id === id ? { ...l, para: para === "outra" ? "outra" : undefined } : l)) }));
   const categorias = cardapio.itens.map((p) => p.categoria).filter((c, i, l) => l.findIndex((x) => x.id === c.id) === i);
   const termo = semAcento(busca.trim());
@@ -585,7 +615,7 @@ export function Loja() {
                       </span>
                       {situacao && <span className={vende ? "lo-selo" : "lo-selo lo-selo--fora"}>{situacao}</span>}
                       {avisoDeAlergia(p) && (
-                        <span className={p.alergenicos.conferido || avisoDeAlergia(p)!.startsWith("Atenção") ? "lo-alergia" : "lo-alergia lo-alergia--conferencia"} data-testid={`alergia-${p.id}`}>
+                        <span className={avisoDeAlergia(p)!.startsWith("Atenção") ? "lo-alergia" : "lo-alergia lo-alergia--conferencia"} data-testid={`alergia-${p.id}`}>
                           {avisoDeAlergia(p)}
                         </span>
                       )}

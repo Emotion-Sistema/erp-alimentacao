@@ -65,6 +65,21 @@ export const PERMISSOES_DAS_TABELAS = `
     -- a gestão e o worker não leem (a existência da escolha diria quem tem alergia). O alerta na cozinha vem só pela função
     -- estreita producao_alertas_de_alergia (tickets em andamento, só os nomes das alergias), que o worker não executa.
     REVOKE ALL ON pedido_item_para_quem FROM erp_app, erp_worker;
+    -- A limpeza dessas escolhas (H96 da 0072): só as funções do banco apagam e registram (só o número de linhas); o worker
+    -- roda a do prazo (pedido_item_para_quem_limpar), a gestão não.
+    REVOKE INSERT, UPDATE ON pedido_item_para_quem_limpeza FROM erp_app, erp_worker;
+    -- Carrinhos dos membros do Clube (migração 0100, decisão 0072, parte 7): dado pessoal ligado à conta. A gestão só lê (a
+    -- aba dos sócios, com clube.ver_membros); a loja só guarda pela função clube_carrinho_guardar; o worker não lê nada, só
+    -- apaga os que passaram de 6 meses pela função clube_carrinhos_vencer; a exclusão da conta apaga pelo gatilho.
+    REVOKE INSERT, UPDATE ON clube_carrinho FROM erp_app;
+    REVOKE ALL ON clube_carrinho FROM erp_worker;
+    -- Entregas do motoboy (migração 0099, decisão 0073; revisão do PR 399, B3): só a gestão grava (o caixa e o motoboy, pelas
+    -- rotas); o worker só lê (a etapa da página do pedido e os avisos no celular).
+    REVOKE INSERT, UPDATE ON entrega_saida, entrega, entrega_evento FROM erp_worker;
+    -- A lista dos pedidos de entrega abertos (migração 0099, B2 da 2ª rodada): só os gatilhos do banco gravam; a gestão só lê;
+    -- o worker não precisa dela.
+    REVOKE INSERT, UPDATE ON entrega_pedido_aberto FROM erp_app;
+    REVOKE ALL ON entrega_pedido_aberto FROM erp_worker;
     -- O Clube na comanda (migração 0103, decisão 0072, parte 5b): o código do app (só o resumo), a comanda identificada, o
     -- fim e a cortesia lançada. A gestão lê (sem dado pessoal) e grava só pelas funções; o worker não lê nada.
     REVOKE INSERT, UPDATE ON clube_codigo_comanda, pedido_clube, pedido_clube_fim, pedido_clube_cortesia FROM erp_app;
@@ -89,6 +104,12 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE EXECUTE ON FUNCTION clube_cortesia_pedir(integer), clube_cortesia_disponivel(integer), clube_alteracao_reconferir(integer, text) FROM erp_app, erp_worker;
     REVOKE EXECUTE ON FUNCTION clube_alteracao_certo(bigint, integer, text), clube_alteracao_tirar(bigint, integer, text) FROM erp_worker;
     REVOKE EXECUTE ON FUNCTION producao_alertas_de_alergia(bigint[]) FROM erp_worker;
+    REVOKE EXECUTE ON FUNCTION pedido_item_para_quem_limpar(integer) FROM erp_app;
+    -- A entrada no Clube que espera a conferência, para a cópia dos dados: só a loja (a da própria conta).
+    REVOKE EXECUTE ON FUNCTION clube_entrada_da_conta(integer) FROM erp_app, erp_worker;
+    -- Migração 0100: guardar o carrinho do membro é só da loja; apagar os carrinhos vencidos, só do worker.
+    REVOKE EXECUTE ON FUNCTION clube_carrinho_guardar(integer, text, jsonb) FROM erp_app, erp_worker;
+    REVOKE EXECUTE ON FUNCTION clube_carrinhos_vencer() FROM erp_app;
     -- Migração 0103: o Clube na comanda é da gestão (o atendente e o caixa); o worker não executa.
     REVOKE EXECUTE ON FUNCTION clube_comanda_identificar(integer, text, integer), clube_comanda_tirar(integer, integer), clube_comanda_para_outra(integer, integer, integer),
       clube_comanda_alerta(integer), clube_comanda_cortesia(integer, integer), clube_comanda_trocar(integer, integer, integer),
@@ -235,6 +256,11 @@ export const TABELAS_DA_LOJA = {
     // Da foto do produto (migração 0096, ideia 27), só o que o cardápio da unidade confere (qual é a foto ativa): nem o
     // arquivo, nem quem enviou, nem quando. O arquivo que a loja mostra vem só da visão loja_foto (a regra do site).
     produto_foto: ["id", "produto_id", "ativa"],
+    // Entregas do motoboy (migração 0099, decisão 0073, E29 parte 1): a página do pedido mostra "Saiu para entrega" no Saí
+    // e "Entregue" no Entregue do motoboy. Só o pedido, a tentativa, o passo e a hora: nem a saída (quem é o motoboy, quem
+    // montou), nem o motivo e o texto do "não entregue".
+    entrega: ["id", "pedido_id", "tentativa"],
+    entrega_evento: ["entrega_id", "tipo", "em"],
   } as Record<string, string[]>,
 };
 
@@ -254,6 +280,9 @@ export const FUNCOES_DA_LOJA: string[] = [
   // A entrada no Clube com a conferência do cadastro repetido (migração 0097, H44; SECURITY DEFINER, estreita: compara com
   // as outras contas do Clube sem devolver nada delas, e grava só a entrada para conferir desta conta).
   "clube_entrada_conferir(integer, text, text, date, text, jsonb, boolean, text[], boolean, text, text, text)",
+  // A entrada que espera a conferência da própria conta, para a cópia dos dados (migração 0102, H97; SECURITY DEFINER,
+  // estreita: só a da conta pedida, com o CPF cifrado que a loja decifra só para o titular).
+  "clube_entrada_da_conta(integer)",
   // Se a própria conta tem uma entrada esperando a conferência (SECURITY DEFINER, estreita: só um sim ou não; a loja não lê a
   // tabela das entradas; revisão do PR 396, item 7).
   "clube_conta_em_conferencia(integer)",
@@ -266,6 +295,9 @@ export const FUNCOES_DA_LOJA: string[] = [
   "clube_cortesia_disponivel(integer)",
   "clube_cortesia_pedir(integer)",
   "clube_versao_vigente()",
+  // O carrinho do membro do Clube (migração 0100, parte 7): guardar a cada revisão que deu certo (SECURITY DEFINER,
+  // estreita: só o carrinho desta conta, só de membro ativo, só o produto e a quantidade; não devolve nada).
+  "clube_carrinho_guardar(integer, text, jsonb)",
   "fim_do_aviso(integer, timestamp with time zone)",
   "hoje_na_loja()",
   // As funções estreitas (SECURITY DEFINER, revisão da 0059): devolvem só o necessário do cadastro da equipe e da lista do

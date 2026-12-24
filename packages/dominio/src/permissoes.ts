@@ -72,6 +72,9 @@ export const ACOES = [
   "clube.gerenciar",
   // Entradas no Clube para conferir (decisão 0072, H44, 23/12/2026): liberar ou recusar a entrada que bateu com outra conta.
   "clube.conferir_entradas",
+  // A aba dos sócios (decisão 0072, parte 7; H25 mudada pelo responsável em 22/12/2026, H30): a lista dos membros do Clube e
+  // a ficha de cada um (compras, pontos e carrinhos que não viraram compra). Só consulta; cada abertura vai para a auditoria.
+  "clube.ver_membros",
   // O Clube na mesa e no balcão (decisão 0072, parte 5b): identificar o membro na comanda pelo código do app (atendente,
   // caixa e acima) e, na comanda identificada, a troca de pontos por prêmio, a cortesia de aniversário e o "para outra
   // pessoa" de um item (quem lança: atendente e acima). Nenhuma delas recebe nem marca pagamento.
@@ -235,6 +238,9 @@ export const ACOES_EXCLUSIVAS: Readonly<Partial<Record<Acao, readonly Cargo[]>>>
   // sócios e programador). Fica entre as exclusivas para não ir ao administrador pelo TUDO. É quem atende a pessoa na loja
   // ("Fale com o gerente da loja").
   "clube.conferir_entradas": ["dono", "gerente_geral", "gerente", "programador"],
+  // A aba dos sócios (decisão 0072, parte 7, H30, aprovada pela autorização de 24/12/2026): só os dois sócios e o
+  // programador. Fica entre as exclusivas para não ir ao administrador pelo TUDO; nem o gerente (não sócio), nem o caixa.
+  "clube.ver_membros": ["dono", "gerente_geral", "programador"],
   // Definir nova senha de outra pessoa (19/12/2026, decisão 0011): só o sócio investidor e o programador (nem o
   // administrador nem o sócio gerente, que não mexem em quem é sócio investidor).
   "usuarios.nova_senha": ["dono", "programador"],
@@ -264,10 +270,10 @@ const sem = (lista: readonly Acao[], ...tirar: (readonly Acao[] | Acao)[]) => {
 };
 
 export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
-  dono: [...TUDO, "funcionarios.aviso_conta", "clube.gerenciar", "clube.conferir_entradas", "usuarios.nova_senha"], // Sócio investidor
+  dono: [...TUDO, "funcionarios.aviso_conta", "clube.gerenciar", "clube.conferir_entradas", "clube.ver_membros", "usuarios.nova_senha"], // Sócio investidor
   administrador: TUDO,
   // Sócio gerente: o mesmo que o sócio investidor (decisão 0041), mais a tela da cafeteria (decisão 0064).
-  gerente_geral: [...TUDO, "funcionarios.aviso_conta", "clube.gerenciar", "clube.conferir_entradas", "producao.cafeteria"],
+  gerente_geral: [...TUDO, "funcionarios.aviso_conta", "clube.gerenciar", "clube.conferir_entradas", "clube.ver_membros", "producao.cafeteria"],
   // Gerente que não é sócio: tudo, exceto financeiro (RC-12, decisão 0008) e configuração do sistema.
   // É o que o gerente geral tinha até a decisão 0041.
   // Decisão 0048 (hipótese): nem a configuração fiscal da loja nem o cadastro fiscal dos produtos.

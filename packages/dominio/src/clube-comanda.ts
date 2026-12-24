@@ -1,13 +1,13 @@
 /**
- * Clube E-MOTION, parte 5b (decisão 0072; H20, H43, H71, H73, H78 e H96 a H104; migração 0103): o Clube na mesa e no balcão.
+ * Clube E-MOTION, parte 5b (decisão 0072; H20, H43, H71, H73, H78 e H98 a H106; migração 0103): o Clube na mesa e no balcão.
  *
- * - Identificar (H96): o membro abre "Sua conta" no app e toca "Mostrar meu código do Clube": 6 números, que valem 5
+ * - Identificar (H98): o membro abre "Sua conta" no app e toca "Mostrar meu código do Clube": 6 números, que valem 5
  *   minutos e servem uma vez. O atendente (ou o caixa) digita o código na comanda. Nada de CPF, telefone ou nome digitado:
- *   o código é a única porta (a lista de membros nunca aparece na tela). Sem celular, não identifica (H101).
+ *   o código é a única porta (a lista de membros nunca aparece na tela). Sem celular, não identifica (H103).
  * - Na comanda identificada: o primeiro nome e o alerta de alergia (só os nomes, RC-21 §5a); os pontos entram quando o caixa
  *   marca a conta paga (o mesmo extrato, H43; o banco confere; reaberta, sai por compensatório); a troca de pontos por prêmio
  *   e a cortesia de aniversário lançadas pelo atendente a pedido do cliente (H73, consumo na loja, H78); "para outra pessoa"
- *   num item (H98). O desconto do Clube não entra: é o desconto do aplicativo (H97).
+ *   num item (H100). O desconto do Clube não entra: é o desconto do aplicativo (H99).
  * - "Só o caixa marca Pago" continua: nada aqui recebe ou marca pagamento.
  * - Cada ação confere a permissão (`clube.identificar_na_comanda` ou `clube.atender_na_comanda`), a unidade do pedido e fica
  *   na auditoria. O banco confere de novo (funções da 0103).
@@ -32,7 +32,7 @@ const id = (rotulo: string) => z.number({ error: `${rotulo} não encontrado.` })
 
 /** Minutos que o código do Clube vale (o banco põe o prazo; aqui só para a tela). */
 export const MINUTOS_DO_CODIGO = 5;
-/** Tetos (H102): o membro pede até 10 códigos por hora; quem digita erra até 10 vezes em 10 minutos, e a unidade 60 por hora. */
+/** Tetos (H104): o membro pede até 10 códigos por hora; quem digita erra até 10 vezes em 10 minutos, e a unidade 60 por hora. */
 export const LIMITES_DA_COMANDA = { codigosPorHora: 10, errosPorPessoa10min: 10, errosPorUnidadeHora: 60 } as const;
 
 export const CODIGO_INVALIDO = "Código do Clube inválido ou vencido. Peça ao cliente para abrir \"Sua conta\" no app e mostrar o código de novo.";
@@ -67,7 +67,7 @@ export type ClubeNaComanda = {
   premios: { premioId: number; nome: string; pontos: number; alcanca: boolean }[] | null;
   /** A cortesia de aniversário que dá para pedir agora (H73), ou nula. */
   cortesia: { pontos: number; ate: string } | null;
-  /** Prêmios do Clube valendo nesta comanda (a troca não soma com outro desconto, H100). */
+  /** Prêmios do Clube valendo nesta comanda (a troca não soma com outro desconto, H102). */
   premiosNaComanda: number;
 };
 
@@ -149,7 +149,7 @@ export async function verClubeNaComanda(db: Banco, ator: Ator | null, pedidoId: 
 
 const esquemaIdentificar = z.object({ pedidoId: id("Pedido"), codigo: esquemaCodigo }, { error: "Dados inválidos." }).strict();
 
-/** Identifica o membro na comanda pelo código do app (H96). Os erros contam (por pessoa e por unidade, H102). */
+/** Identifica o membro na comanda pelo código do app (H98). Os erros contam (por pessoa e por unidade, H104). */
 export async function identificarNaComanda(db: Banco, ator: Ator | null, dados: unknown): Promise<ClubeNaComanda | null> {
   const quem = await exigirUma(db, ator, ["clube.identificar_na_comanda"]);
   const d = validar(esquemaIdentificar, dados);
@@ -214,7 +214,7 @@ export async function tirarDaComanda(db: Banco, ator: Ator | null, dados: unknow
 
 const esquemaParaOutra = z.object({ pedidoId: id("Pedido"), itemId: id("Item") }, { error: "Dados inválidos." }).strict();
 
-/** "Para outra pessoa" num item da comanda identificada (H98): o item não leva o alerta de alergia; não volta atrás. */
+/** "Para outra pessoa" num item da comanda identificada (H100): o item não leva o alerta de alergia; não volta atrás. */
 export async function marcarParaOutraPessoa(db: Banco, ator: Ator | null, dados: unknown): Promise<ClubeNaComanda | null> {
   const quem = await exigirUma(db, ator, ["clube.atender_na_comanda"]);
   const d = validar(esquemaParaOutra, dados);
@@ -272,7 +272,7 @@ const esquemaTrocar = z
 /**
  * Troca de pontos por prêmio lançada pelo atendente a pedido do cliente (consumo na loja, H78): o produto do prêmio entra na
  * rodada aberta (1 unidade, sem escolha, com a mesma conferência de venda de qualquer item) e os pontos saem na hora. A
- * mesma chave não troca duas vezes. Sem desconto na conta (H100). Na cozinha e no estoque, um item comum (RC-01: a mesma
+ * mesma chave não troca duas vezes. Sem desconto na conta (H102). Na cozinha e no estoque, um item comum (RC-01: a mesma
  * baixa da ficha, uma vez, no envio).
  */
 export async function trocarPontosNaComanda(db: Banco, ator: Ator | null, dados: unknown): Promise<ClubeNaComanda | null> {
@@ -318,7 +318,7 @@ export async function itensDePremioDaComanda(trx: Banco, pedidoId: number): Prom
   return (await sql<{ id: number }>`SELECT pedido_item_id AS id FROM clube_resgate_item WHERE pedido_id = ${pedidoId}`.execute(trx)).rows.map((x) => x.id);
 }
 
-/** Quantos prêmios do Clube valem na comanda (a troca não soma com outro desconto, H100). */
+/** Quantos prêmios do Clube valem na comanda (a troca não soma com outro desconto, H102). */
 export async function premiosValendoNaComanda(trx: Banco, pedidoId: number): Promise<number> {
   return (await sql<{ n: number }>`SELECT clube_premios_da_comanda(${pedidoId}) AS n`.execute(trx)).rows[0]!.n;
 }

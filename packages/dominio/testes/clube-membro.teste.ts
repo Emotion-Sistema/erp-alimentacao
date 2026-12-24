@@ -210,7 +210,7 @@ const DOIS_PRATOS_E_SUCO = () => [
 describe("os textos dos aceites", () => {
   it("cada texto está preso à sua versão (mudou o texto, mude a versão)", () => {
     const resumo = (t: string) => createHash("sha256").update(t).digest("hex").slice(0, 16);
-    expect({ v: VERSAO_DO_ACEITE_DO_CLUBE, r: resumo(TEXTO_DO_ACEITE_DO_CLUBE) }).toEqual({ v: "2026-12-24", r: "e694f6de5d1a0e05" });
+    expect({ v: VERSAO_DO_ACEITE_DO_CLUBE, r: resumo(TEXTO_DO_ACEITE_DO_CLUBE) }).toEqual({ v: "2026-12-24b", r: "c8d6cd36ab2dc174" });
     expect({ v: VERSAO_DO_ACEITE_DAS_ALERGIAS, r: resumo(TEXTO_DO_ACEITE_DAS_ALERGIAS) }).toEqual({ v: "2026-12-19", r: "6664e6d2ed5dc6e3" });
     expect({ v: VERSAO_DO_ACEITE_DAS_OFERTAS, r: resumo(TEXTO_DO_ACEITE_DAS_OFERTAS) }).toEqual({ v: "2026-12-19", r: "5045e74521569268" });
   });

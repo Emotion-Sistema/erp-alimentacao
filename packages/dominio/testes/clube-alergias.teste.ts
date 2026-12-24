@@ -28,7 +28,12 @@ import {
   LIMITES_DA_COPIA,
   mudarAlergiasDoClube,
   pagarPedidoOnline,
+  ALERTAS_INDISPONIVEIS,
+  apagarContaDoCliente,
+  AVISO_PODE_VARIAR,
   painelDaProducao,
+  tarefasDoClubeNoWorker,
+  DIAS_DA_ESCOLHA_PARA_QUEM,
   pedirCodigoDeEntrada,
   ProvedorPixSimulado,
   registrarEntrada,
@@ -226,6 +231,10 @@ describe("o texto do alerta e o aviso do cardápio", () => {
     expect(avisoDeAlergiaNoCardapio(conferido, [], nomes)).toBeNull();
     // Ficha em conferência: sempre um aviso (nunca "não contém").
     expect(avisoDeAlergiaNoCardapio({ conferido: false, contem: [], tracos: [], opcionais: [] }, ["soja"], nomes)).toMatch(/em conferência/);
+    // Revisão do PR 404, item 4: com tamanho, adicional ou combo, o aviso diz que pode variar (mesmo sem nada em comum).
+    expect(avisoDeAlergiaNoCardapio(conferido, ["soja"], nomes, true)).toBe(AVISO_PODE_VARIAR);
+    expect(avisoDeAlergiaNoCardapio(conferido, ["gluten"], nomes, true)).toBe(`Atenção, você marcou alergia: contém glúten. ${AVISO_PODE_VARIAR}`);
+    expect(avisoDeAlergiaNoCardapio(conferido, [], nomes, true)).toBeNull();
   });
   it("o cardápio online traz só os códigos da ficha e se está conferida (sem ids, ingredientes nem pendências)", async () => {
     const c = await cardapioOnline(loja, { pagamentoNoAmbiente: true });
@@ -335,7 +344,8 @@ describe("o 'para quem' no pedido (H32, H34) e o alerta na cozinha (H33)", () =>
     const { pedidoId } = await pedirEConfirmar(m, [{ produtoId: prato, quantidade: 1, para: "outra" }]);
     const [item] = await itensDoPedido(pedidoId);
     expect((await erroDe(sql`UPDATE pedido_item_para_quem SET para = 'titular' WHERE pedido_item_id = ${item!.id}`.execute(db))).message).toMatch(/não pode|alter/i);
-    expect((await erroDe(sql`DELETE FROM pedido_item_para_quem WHERE pedido_item_id = ${item!.id}`.execute(db))).message).toMatch(/não pode|alter/i);
+    // Apagar, só pela limpeza do banco (nem o superusuário apaga direto).
+    expect((await erroDe(sql`DELETE FROM pedido_item_para_quem WHERE pedido_item_id = ${item!.id}`.execute(db))).message).toMatch(/só sai pela limpeza/);
     // Um item de outra rodada já enviada, sem escolha: recusado (mesmo pela loja, que é quem grava).
     const outro = (await pedirEConfirmar(await membro(null), [{ produtoId: prato, quantidade: 1 }])).pedidoId;
     const [semEscolha] = await itensDoPedido(outro);
@@ -354,6 +364,65 @@ describe("o 'para quem' no pedido (H32, H34) e o alerta na cozinha (H33)", () =>
     const m = await membro({ alergenicos: ["gluten"], outra: false });
     await guardarNaContaDoCliente(loja, m.segredo, { carrinho: [{ produtoId: prato, quantidade: 1, para: "outra" }] });
     expect((await sql<{ c: unknown }>`SELECT carrinho AS c FROM cliente_dados WHERE conta_id = ${m.contaId}`.execute(db)).rows[0]!.c).toEqual([{ produtoId: prato, quantidade: 1 }]);
+  });
+});
+
+describe("a escolha só até a cozinha terminar (H96, revisão do PR 404, item 2)", () => {
+  const escolhas = async (pedidoId: number) => (await paraQuem(pedidoId)).length;
+  const limpezas = async () => (await sql<{ motivo: string; linhas: number }>`SELECT motivo, linhas FROM pedido_item_para_quem_limpeza ORDER BY id`.execute(db)).rows;
+  it("sai ao tirar as alergias, ao sair do Clube e ao apagar a conta; a limpeza fica registrada só com o número", async () => {
+    const a = await membro({ alergenicos: ["gluten"], outra: false });
+    const pa = (await pedirEConfirmar(a, [{ produtoId: prato, quantidade: 1 }, { produtoId: suco, quantidade: 1, para: "outra" }])).pedidoId;
+    const b = await membro({ alergenicos: ["ovos"], outra: false });
+    const pb = (await pedirEConfirmar(b, [{ produtoId: suco, quantidade: 1, para: "outra" }])).pedidoId;
+    const c = await membro({ alergenicos: ["ovos"], outra: false });
+    const pc = (await pedirEConfirmar(c, [{ produtoId: suco, quantidade: 1 }])).pedidoId;
+    const antes = (await limpezas()).length;
+    await mudarAlergiasDoClube(loja, a.segredo, { alergias: null });
+    expect(await escolhas(pa)).toBe(0);
+    expect(await escolhas(pb)).toBe(1);
+    await sairDoClube(loja, b.segredo, { confirmar: true });
+    expect(await escolhas(pb)).toBe(0);
+    await apagarContaDoCliente(loja, c.segredo, { confirmar: true });
+    expect(await escolhas(pc)).toBe(0);
+    expect((await limpezas()).slice(antes)).toEqual([
+      { motivo: "alergias_saiu", linhas: 2 },
+      { motivo: "alergias_saiu", linhas: 1 },
+      { motivo: "alergias_saiu", linhas: 1 },
+    ]);
+    // O registro não tem pedido, item nem conta.
+    expect((await sql<{ c: string }>`SELECT string_agg(column_name::text, ',' ORDER BY ordinal_position) AS c FROM information_schema.columns WHERE table_name = 'pedido_item_para_quem_limpeza'`.execute(db)).rows[0]!.c).toBe("id,motivo,linhas,em");
+  });
+
+  it("o worker apaga as escolhas de pedido terminado há mais de 30 dias (não as de pedido aberto ou recente); só ele executa", async () => {
+    const m = await membro({ alergenicos: ["gluten"], outra: false });
+    const velho = (await pedirEConfirmar(m, [{ produtoId: prato, quantidade: 1 }])).pedidoId;
+    const recente = (await pedirEConfirmar(m, [{ produtoId: prato, quantidade: 1 }])).pedidoId;
+    const aberto = (await pedirEConfirmar(m, [{ produtoId: prato, quantidade: 1 }])).pedidoId;
+    for (const p of [velho, recente]) await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${p}, 'fechado', ${socio.usuarioId})`.execute(db);
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`UPDATE pedido_fim SET em = now() - make_interval(days => ${DIAS_DA_ESCOLHA_PARA_QUEM + 1}) WHERE pedido_id = ${velho}`.execute(trx);
+    });
+    expect((await erroDe(sql`SELECT pedido_item_para_quem_limpar(30)`.execute(app))).message).toMatch(negado);
+    const tarefa = tarefasDoClubeNoWorker(worker).find((t) => /para quem/.test(t.nome))!;
+    expect(await tarefa.fazer()).toEqual({ escolhas: expect.any(Number) });
+    expect(await escolhas(velho)).toBe(0);
+    expect(await escolhas(recente)).toBe(1);
+    expect(await escolhas(aberto)).toBe(1);
+    expect((await limpezas()).at(-1)!.motivo).toBe("prazo");
+    // Prazo inválido: recusado.
+    expect((await erroDe(sql`SELECT pedido_item_para_quem_limpar(0)`.execute(worker))).message).toMatch(/Prazo/);
+  });
+});
+
+describe("a cozinha nunca cai pelo alerta (revisão do PR 404, item 5)", () => {
+  it("sem a função do alerta, os cartões aparecem com \"Alertas de alergia indisponíveis: pergunte ao cliente\"", async () => {
+    const m = await membro({ alergenicos: ["gluten"], outra: false });
+    const { pedidoId } = await pedirEConfirmar(m, [{ produtoId: prato, quantidade: 1 }]);
+    // O worker não executa a função: a leitura falha e a tela continua.
+    const cartoes = (await painelDaProducao(worker, supervisor)).cartoes.filter((c) => c.pedidoId === pedidoId);
+    expect(cartoes.flatMap((c) => c.itens.map((i) => i.alerta))).toEqual([ALERTAS_INDISPONIVEIS]);
   });
 });
 
@@ -408,7 +477,8 @@ describe("a cópia dos dados (H24)", () => {
   it("quem não é membro recebe o Clube vazio; quem saiu, só a participação (o cadastro foi apagado)", async () => {
     const c = await novaConta();
     const x = await copiaDosDadosDaConta(loja, c.segredo, {});
-    expect(x.clube).toEqual({ participacoes: [], cadastro: null, pontos: { saldo: 0, extrato: [] } });
+    expect(x.clube).toEqual({ participacoes: [], entradaEmConferencia: [], cadastro: null, pontos: { saldo: 0, extrato: [] } });
+    expect(x.vinculos).toEqual({ funcionario: [], convenios: [] });
     const m = await membro({ alergenicos: ["gluten"], outra: false });
     await sairDoClube(loja, m.segredo, { confirmar: true });
     const y = await copiaDosDadosDaConta(loja, m.segredo, {});
@@ -426,6 +496,35 @@ describe("a cópia dos dados (H24)", () => {
     const e = await erroDe(copiaDosDadosDaConta(loja, c.segredo, {}));
     expect(e).toMatchObject({ codigo: "bloqueado", message: COPIA_BLOQUEADA });
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM cliente_evento WHERE conta_id = ${c.contaId} AND tipo = 'copia_baixada'`.execute(db)).rows[0]!.n).toBe(LIMITES_DA_COPIA.contaHora);
+  });
+
+  it("o limite por dia: 10 cópias por conta (revisão do PR 404, item 6)", async () => {
+    const c = await novaConta();
+    // As cópias das horas anteriores de hoje (montadas no contador do dia).
+    await sql`INSERT INTO limite_tentativa (chave, janela, contagem) VALUES (${`copia:dia:conta:${c.contaId}`}, date_trunc('day', now()), ${LIMITES_DA_COPIA.contaDia})`.execute(db);
+    expect((await erroDe(copiaDosDadosDaConta(loja, c.segredo, {}))).codigo).toBe("bloqueado");
+  });
+
+  it("a cópia traz a entrada no Clube que espera a conferência (CPF completo, só para o titular) e os vínculos (revisão do PR 404, item 3)", async () => {
+    const cpf = cpfFicticio();
+    const dono = await membro(null, cpf);
+    const outra = await novaConta();
+    // O mesmo CPF numa segunda conta: a entrada fica para conferir.
+    await entrarNoClube(
+      loja,
+      outra.segredo,
+      { cpf, nascimento: "1991-03-03", cep: "36010-010", endereco: { ...ENDERECO, complemento: complementoDeTeste() }, alergias: { alergenicos: ["ovos"], outra: false }, aceites: { clube: VERSAO_DO_ACEITE_DO_CLUBE, alergias: VERSAO_DO_ACEITE_DAS_ALERGIAS } },
+      { ip: ip() },
+    ).catch(() => null);
+    await sql`INSERT INTO cliente_convenio_pedido (conta_id, codigo) VALUES (${outra.contaId}, 'ABC-DEF')`.execute(db);
+    const c = await copiaDosDadosDaConta(loja, outra.segredo, {});
+    expect(c.clube.cadastro).toBeNull();
+    expect(c.clube.entradaEmConferencia).toEqual([
+      expect.objectContaining({ cpf: `${cpf.slice(0, 3)}.${cpf.slice(3, 6)}.${cpf.slice(6, 9)}-${cpf.slice(9)}`, nascimento: "1991-03-03", alergias: { nomes: ["Ovos"], outra: false } }),
+    ]);
+    expect(c.vinculos).toEqual({ funcionario: [], convenios: [expect.objectContaining({ codigo: "ABC-DEF", situacao: "aguardando", empresa: null })] });
+    // A outra conta (a que já estava no Clube) não vê nada desta entrada.
+    expect(JSON.stringify(await copiaDosDadosDaConta(loja, dono.segredo, {}))).not.toContain("1991-03-03");
   });
 
   it("a cópia de uma conta nunca traz o pedido de outra", async () => {

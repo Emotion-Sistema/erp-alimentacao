@@ -57,7 +57,7 @@ afterAll(async () => {
   }
 });
 
-const TROCADAS = ["clube_pontos_lotes(integer)", "clube_ponto_movimento_confere()", "clube_resgate_item_confere()", "producao_alertas_de_alergia(bigint[])"];
+const TROCADAS = ["clube_pontos_lotes(integer)", "clube_ponto_movimento_confere()", "clube_resgate_item_confere()", "producao_alertas_de_alergia(bigint[])", "clube_membro_alergia_limpa_para_quem()"];
 const definicoes = async () => Promise.all(TROCADAS.map(async (f) => (await q<{ d: string }>("SELECT pg_get_functiondef($1::regprocedure) AS d", [f]))[0]!.d));
 const regraDoExtrato = async () => (await q<{ d: string }>("SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conname = 'clube_ponto_movimento_forma'"))[0]!.d;
 const colunas = async () =>

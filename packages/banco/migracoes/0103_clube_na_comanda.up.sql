@@ -1,4 +1,4 @@
--- 0103: Clube E-MOTION, parte 5b (decisão 0072; H20, H43, H71, H73, H78 e H96 a H104): o Clube na mesa e no balcão. Reversível
+-- 0103: Clube E-MOTION, parte 5b (decisão 0072; H20, H43, H71, H73, H78 e H98 a H108): o Clube na mesa e no balcão. Reversível
 -- (0103 down, recusada se já houver código do Clube, comanda identificada ou movimento de pontos da comanda).
 --
 -- 1. O membro mostra no app um código do Clube que muda (6 números, 5 minutos, uso único); o atendente (ou o caixa) digita o
@@ -6,13 +6,13 @@
 -- 2. Na comanda identificada: os pontos entram quando a conta é paga (o mesmo extrato, H43; uma vez por marca de conta paga;
 --    reaberta, sai o que entrou, compensatório); a troca de pontos por prêmio, lançada pelo atendente, cobre o item inteiro
 --    (consumo na loja); a cortesia de aniversário pedida (H73), com a mesma regra da loja; as alergias do membro como alerta
---    na comanda e no ticket (como na 5a). O desconto do Clube não entra: é o desconto do aplicativo (H97).
+--    na comanda e no ticket (como na 5a). O desconto do Clube não entra: é o desconto do aplicativo (H99).
 -- 3. "Só o caixa marca Pago" continua: nada aqui recebe nem marca pagamento; os pontos seguem a marca de conta paga.
 
 ALTER TABLE clube_ponto_movimento ADD COLUMN conta_evento_id integer REFERENCES pedido_conta_evento (id);
 ALTER TABLE clube_ponto_movimento ADD COLUMN pedido_item_id integer REFERENCES pedido_item (id);
 
--- 1. O código do Clube para a comanda (H96): o membro pede no app ("Sua conta") um código de 6 números que vale 5 minutos e
+-- 1. O código do Clube para a comanda (H98): o membro pede no app ("Sua conta") um código de 6 números que vale 5 minutos e
 --    serve uma vez. No banco, só o resumo (nunca o código). A loja grava; a hora e o prazo são do banco; só de membro ativo.
 CREATE TABLE clube_codigo_comanda (
   id        bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -96,7 +96,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
 $$;
 REVOKE ALL ON FUNCTION clube_premios_da_comanda(integer) FROM PUBLIC;
 
--- 2a. Identificar o membro na comanda pelo código (H96). Uma de cada vez por comanda (a trava do pedido). O código: o resumo
+-- 2a. Identificar o membro na comanda pelo código (H98). Uma de cada vez por comanda (a trava do pedido). O código: o resumo
 --     que só UMA conta tem valendo agora, ainda não usado. Respostas sem dizer nada da conta: identificado, codigo_invalido,
 --     ja_identificada, fechada, clube_desligado.
 CREATE FUNCTION clube_comanda_identificar(p_pedido integer, p_resumo text, p_por integer) RETURNS text
@@ -164,7 +164,7 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION clube_comanda_tirar(integer, integer) FROM PUBLIC;
 
--- 2c. "Para outra pessoa" num item da comanda identificada (H32 na mesa, H98): só antes de ir para a cozinha; uma vez.
+-- 2c. "Para outra pessoa" num item da comanda identificada (H32 na mesa, H100): só antes de ir para a cozinha; uma vez.
 CREATE FUNCTION clube_comanda_para_outra(p_pedido integer, p_item integer, p_por integer) RETURNS boolean
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
@@ -273,7 +273,7 @@ CREATE UNIQUE INDEX clube_ponto_um_estorno_da_comanda ON clube_ponto_movimento (
 CREATE UNIQUE INDEX clube_ponto_um_resgate_do_item ON clube_ponto_movimento (pedido_item_id) WHERE tipo = 'resgate';
 CREATE UNIQUE INDEX clube_ponto_um_resgate_desfeito_do_item ON clube_ponto_movimento (pedido_item_id) WHERE tipo = 'resgate_desfeito';
 
--- 3a. A conta sem a taxa de serviço (H99): a base (itens menos o desconto) de um total que já tem o serviço arredondado
+-- 3a. A conta sem a taxa de serviço (H101): a base (itens menos o desconto) de um total que já tem o serviço arredondado
 --     (serviço = piso((base * % + 50) / 100), a regra de parteEmCentavos). A conta cresce sempre: há no máximo uma base.
 CREATE FUNCTION caixa_base_sem_servico(p_total integer, p_porcento integer) RETURNS integer
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public, pg_temp AS $$
@@ -282,7 +282,7 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public, pg_temp AS $$
 $$;
 REVOKE ALL ON FUNCTION caixa_base_sem_servico(integer, integer) FROM PUBLIC;
 
--- 3b. Os pontos de uma conta paga da comanda (H99, H43): do membro identificado (ativo), com as regras que valem agora; a
+-- 3b. Os pontos de uma conta paga da comanda (H101, H43): do membro identificado (ativo), com as regras que valem agora; a
 --     base é o total pago sem a taxa de serviço e sem a parte da empresa (convênio); reais inteiros. Nada: sem linha.
 CREATE FUNCTION clube_pontos_da_comanda(p_evento integer) RETURNS TABLE (conta_id integer, pontos integer, versao_id integer)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
@@ -501,7 +501,7 @@ END $$;
 REVOKE ALL ON FUNCTION pedido_fim_desfaz_trocas_do_clube() FROM PUBLIC;
 CREATE TRIGGER pedido_fim_desfaz_trocas_do_clube AFTER INSERT ON pedido_fim FOR EACH ROW EXECUTE FUNCTION pedido_fim_desfaz_trocas_do_clube();
 
--- 3f. Prêmio do Clube na comanda não soma com outro desconto (H100): com um prêmio valendo, nenhum desconto (funcionário,
+-- 3f. Prêmio do Clube na comanda não soma com outro desconto (H102): com um prêmio valendo, nenhum desconto (funcionário,
 --     convênio, cortesia, valor ou percentual) entra; tirar o desconto ("nenhum") sempre pode.
 CREATE FUNCTION pedido_desconto_sem_premio_do_clube() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
@@ -909,6 +909,23 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
     AND clube_membro_ativo(lp.conta_id) IS NOT NULL
     AND NOT EXISTS (SELECT 1 FROM pedido_item_para_quem q WHERE q.pedido_item_id = ti.pedido_item_id AND q.para = 'outra')
 $$;
+
+CREATE OR REPLACE FUNCTION clube_membro_alergia_limpa_para_quem() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE n integer;
+BEGIN
+  PERFORM set_config('erp.para_quem_limpeza', 'sim', true);
+  -- 0103: os pedidos online da conta e as comandas em que ela foi identificada.
+  DELETE FROM pedido_item_para_quem q USING pedido_item i, pedido_rodada r
+  WHERE q.pedido_item_id = i.id AND i.rodada_id = r.id
+    AND (EXISTS (SELECT 1 FROM loja_pedido lp WHERE lp.pedido_id = r.pedido_id AND lp.conta_id = OLD.conta_id)
+         OR EXISTS (SELECT 1 FROM pedido_clube pc WHERE pc.pedido_id = r.pedido_id AND pc.conta_id = OLD.conta_id));
+  GET DIAGNOSTICS n = ROW_COUNT;
+  PERFORM set_config('erp.para_quem_limpeza', '', true);
+  IF n > 0 THEN
+    INSERT INTO pedido_item_para_quem_limpeza (motivo, linhas) VALUES ('alergias_saiu', n);
+  END IF;
+  RETURN NULL;
+END $$;
 
 -- 5. Permissões (o papeis.ts reaplica a cada implantação a partir de papeis-regras.ts; aqui, para quem migra sem ele). A
 --    gestão lê as tabelas da comanda (sem dado pessoal) e só grava pelas funções; o worker não lê nada delas; a loja só

@@ -116,6 +116,10 @@ describe("migração 0102: o 'para quem', o alerta e a cópia; ida, volta recusa
     await semGatilhos("INSERT INTO pedido_item_para_quem (pedido_item_id, para) VALUES (999999, 'outra')");
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/escolha "para quem"/);
     await semGatilhos("DELETE FROM pedido_item_para_quem");
+    // ... com uma limpeza das escolhas registrada...
+    await semGatilhos("INSERT INTO pedido_item_para_quem_limpeza (motivo, linhas) VALUES ('prazo', 1)");
+    await expect(reverterUltima(URL, calado)).rejects.toThrow(/limpeza de escolhas/);
+    await semGatilhos("DELETE FROM pedido_item_para_quem_limpeza");
     // ... e com uma cópia baixada.
     await semGatilhos("INSERT INTO cliente_evento (conta_id, tipo) VALUES (999999, 'copia_baixada')");
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/cópia dos dados/);

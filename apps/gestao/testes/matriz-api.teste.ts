@@ -107,6 +107,15 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/retiradas", acao: "pedidos.lancar", chamar: (c) => r.verRetiradas(req("/api/retiradas", "GET", c)) },
   { metodo: "POST", caminho: "/api/retiradas/peguei", acao: "pedidos.marcar_entregue", chamar: (c) => r.pegueiRetirada(req("/api/retiradas/peguei", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/retiradas/entregue", acao: "pedidos.marcar_entregue", chamar: (c) => r.entregueRetirada(req("/api/retiradas/entregue", "POST", c, {})) },
+  // Entregas (E29 parte 1, decisão 0073): a expedição no caixa (organizar motoboys) e o aplicativo do motoboy (as próprias
+  // entregas). Corpo vazio: a permissão vem antes, nada é gravado.
+  { metodo: "GET", caminho: "/api/caixa/expedicao", acao: "motoboys.organizar", chamar: (c) => r.verAExpedicao(req("/api/caixa/expedicao", "GET", c)) },
+  { metodo: "POST", caminho: "/api/caixa/expedicao/saida", acao: "motoboys.organizar", chamar: (c) => r.montarSaidaDaExpedicao(req("/api/caixa/expedicao/saida", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/caixa/expedicao/tirar", acao: "motoboys.organizar", chamar: (c) => r.tirarDaSaida(req("/api/caixa/expedicao/tirar", "POST", c, {})) },
+  { metodo: "GET", caminho: "/api/entregas", acao: "entregas.proprias", chamar: (c) => r.verMinhasEntregas(req("/api/entregas", "GET", c)) },
+  { metodo: "POST", caminho: "/api/entregas/aceitar", acao: "entregas.proprias", chamar: (c) => r.aceitarMinhaSaida(req("/api/entregas/aceitar", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/entregas/sair", acao: "entregas.proprias", chamar: (c) => r.sairComMinhaSaida(req("/api/entregas/sair", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/entregas/passo", acao: "entregas.proprias", chamar: (c) => r.passoDaEntrega(req("/api/entregas/passo", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/pedidos/itens", acao: "pedidos.lancar", chamar: (c) => r.lancarItemNoPedido(req("/api/pedidos/itens", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/pedidos/itens/mudar", acao: "pedidos.lancar", chamar: (c) => r.mudarItemDoPedido(req("/api/pedidos/itens/mudar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/pedidos/itens/tirar", acao: "pedidos.lancar", chamar: (c) => r.tirarItemDoPedido(req("/api/pedidos/itens/tirar", "POST", c, {})) },
@@ -152,6 +161,9 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/clube/alteracoes", acao: "clube.conferir_entradas", chamar: (c) => r.verAlteracoesDoClube(req("/api/clube/alteracoes", "GET", c)) },
   { metodo: "POST", caminho: "/api/clube/alteracoes/certo", acao: "clube.conferir_entradas", chamar: (c) => r.marcarAlteracaoDoClubeCerta(req("/api/clube/alteracoes/certo", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/clube/alteracoes/tirar", acao: "clube.conferir_entradas", chamar: (c) => r.tirarDoClubePorAlteracao(req("/api/clube/alteracoes/tirar", "POST", c, {})) },
+  // A aba dos sócios (decisão 0072, parte 7, H30): só consulta (a lista e a ficha de uma conta que não existe).
+  { metodo: "GET", caminho: "/api/clube/membros", acao: "clube.ver_membros", chamar: (c) => r.verMembrosDoClube(req("/api/clube/membros", "GET", c)) },
+  { metodo: "POST", caminho: "/api/clube/membros/ficha", acao: "clube.ver_membros", chamar: (c) => r.verFichaDoMembro(req("/api/clube/membros/ficha", "POST", c, { contaId: Number(INEXISTENTE) })) },
   { metodo: "GET", caminho: "/api/cadastros/adicionais", acao: "cadastros.ver", chamar: (c) => r.verGruposDeAdicionais(req("/api/cadastros/adicionais", "GET", c)) },
   { metodo: "POST", caminho: "/api/cadastros/adicionais", acao: "cadastros.gerenciar", chamar: (c) => r.gravarGrupoDeAdicionais(req("/api/cadastros/adicionais", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/cadastros/tipos-producao", acao: "cadastros.ver", chamar: (c) => r.verTiposDeProducao(req("/api/cadastros/tipos-producao", "GET", c)) },

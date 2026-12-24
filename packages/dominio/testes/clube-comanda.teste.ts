@@ -1,5 +1,5 @@
 /**
- * Clube E-MOTION, parte 5b: o Clube na mesa e no balcão (S12, RC-21; decisão 0072, H20, H43, H73, H78 e H96 a H104; migração
+ * Clube E-MOTION, parte 5b: o Clube na mesa e no balcão (S12, RC-21; decisão 0072, H20, H43, H73, H78 e H98 a H106; migração
  * 0103). Contra PostgreSQL real, com os papéis da implantação: o código pelo `erp_loja`, a comanda, o caixa e a produção pelo
  * `erp_app`, o worker (`erp_worker`), duas conexões nas disputas. Só dados fictícios (CPF de teste).
  * Cobre: o código (só membro, resumo, prazo, uso único, limite); identificar (certo, errado, vencido, já identificada, paga,
@@ -221,7 +221,7 @@ const baixas = async (pedidoId: number) =>
   (await sql<{ n: number }>`SELECT count(*)::int AS n FROM estoque_movimento WHERE origem_tipo = 'pedido' AND origem_id = ${String(pedidoId)}`.execute(db)).rows[0]!.n;
 const pagamentos = async (pedidoId: number) => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_pagamento WHERE pedido_id = ${pedidoId}`.execute(db)).rows[0]!.n;
 
-describe("o código do Clube e a identificação na comanda (H96)", () => {
+describe("o código do Clube e a identificação na comanda (H98)", () => {
   it("o código: só para membro; no banco só o resumo; 6 números; o banco põe 5 minutos", async () => {
     const naoMembro = await novaConta();
     expect((await erroDe(codigoDoClubeParaComanda(loja, naoMembro.segredo, {}))).message).toMatch(/só para quem está no Clube/);
@@ -383,7 +383,7 @@ describe("as alergias na comanda e no ticket (como na 5a)", () => {
   });
 });
 
-describe("os pontos na conta paga (H43, H99)", () => {
+describe("os pontos na conta paga (H43, H101)", () => {
   it("entram na conta paga, sem a taxa de serviço, uma vez; reaberta sai (compensatório); paga de novo, entram de novo", async () => {
     const m = await membro();
     const pedidoId = await identificada(m, { servico: 10 });
@@ -506,7 +506,7 @@ describe("os pontos: as segundas camadas do banco", () => {
   });
 });
 
-describe("a troca de pontos por prêmio na comanda (H78, H100)", () => {
+describe("a troca de pontos por prêmio na comanda (H78, H102)", () => {
   it("os pontos saem na hora; o prêmio é item comum (uma baixa, RC-01); a conta tira o valor como desconto; os pontos da conta sem o prêmio", async () => {
     const m = await membro();
     await darPontos(m.contaId, 100);
@@ -598,7 +598,7 @@ describe("a troca de pontos por prêmio na comanda (H78, H100)", () => {
     expect(c.totalCentavos).toBe(4550);
   });
 
-  it("H100: com prêmio, nenhum outro desconto entra; com desconto, a troca não entra; o envio por partes não deixa o prêmio para depois", async () => {
+  it("H102: com prêmio, nenhum outro desconto entra; com desconto, a troca não entra; o envio por partes não deixa o prêmio para depois", async () => {
     const m = await membro();
     await darPontos(m.contaId, 200);
     const pedidoId = await identificada(m);

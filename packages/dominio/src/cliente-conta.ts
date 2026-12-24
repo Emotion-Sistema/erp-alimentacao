@@ -336,6 +336,8 @@ const esquemaGuardar = z
     {
       endereco: esquemaEndereco.extend({ bairroId: id("Bairro não encontrado.") }).strict().nullable().optional(),
       carrinho: z.array(esquemaItem, { error: "Carrinho em formato inválido." }).max(LINHAS_NO_CARRINHO, `No máximo ${LINHAS_NO_CARRINHO} itens.`).nullable().optional(),
+      // A chave do carrinho (a mesma do "Pagar"): com ela, o carrinho do membro do Clube fica guardado para a aba dos sócios.
+      chave: z.string({ error: "Chave inválida." }).regex(/^[A-Za-z0-9_-]{8,100}$/, "Chave inválida.").optional(),
     },
     { error: "Dados em formato inválido." },
   )
@@ -344,6 +346,10 @@ const esquemaGuardar = z
 /**
  * Guarda na conta o último endereço e o último carrinho (para "pedir de novo" e a próxima entrega). Nulo apaga; ausente
  * fica como está. Só o formato é conferido (o preço e a disponibilidade são da revisão, na hora).
+ * Clube E-MOTION, parte 7 (decisão 0072; H28, H29 e H80): com a chave do carrinho, o carrinho de quem é MEMBRO ATIVO do Clube
+ * também fica guardado no servidor (só o produto e a quantidade) para a aba dos sócios: "itens que estavam no carrinho e não
+ * viraram compra". O banco decide (clube_carrinho_guardar): só membro ativo, só a própria conta, o carrinho que já foi ao
+ * "Pagar" não muda; apagado de vez em 6 meses (o worker) ou na hora, se a conta for apagada. Quem não é membro: nada.
  */
 export async function guardarNaContaDoCliente(db: Banco, segredo: unknown, dados: unknown): Promise<{ ok: true }> {
   const d = validar(esquemaGuardar, dados);
@@ -359,6 +365,10 @@ export async function guardarNaContaDoCliente(db: Banco, segredo: unknown, dados
     const carrinho = d.carrinho ? d.carrinho.map(({ para: _para, ...i }) => i) : d.carrinho;
     if (carrinho !== undefined)
       await sql`UPDATE cliente_dados SET carrinho = ${carrinho === null ? null : JSON.stringify(carrinho)}::jsonb WHERE conta_id = ${contaId}`.execute(trx);
+    if (d.chave !== undefined && carrinho && carrinho.length > 0) {
+      const itens = carrinho.map((i) => ({ produtoId: i.produtoId, quantidade: i.quantidade }));
+      await sql`SELECT clube_carrinho_guardar(${contaId}, ${d.chave}, ${JSON.stringify(itens)}::jsonb)`.execute(trx);
+    }
   });
   return { ok: true };
 }

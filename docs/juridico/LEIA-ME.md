@@ -23,6 +23,7 @@ pessoa ou segredo.
 | `clube/` | Clube E-MOTION: 3 aceites, regulamento, tabela de dados, 24 perguntas (RC-21, decisão 0072) | minuta de 22/12/2026 |
 | `clube-pontos/` | Pontos do Clube: as regras dos pontos como aparecem no aplicativo, o extrato de pontos, 6 perguntas (P1 a P6) (decisão 0072, parte 3) | minuta de 22/12/2026 |
 | `clube-premios/` | Prêmios e presentes do Clube: a troca de pontos por prêmios, os presentes automáticos (aniversário na semana, H55), nunca prêmio em dinheiro (H45), a proteção contra cadastro repetido e o aceite do Clube versão 2026-12-23 (H44), 9 perguntas (P1 a P9) (decisão 0072, parte 4) | minuta de 23/12/2026 |
+| `clube-socios/` | A aba dos sócios do Clube: o que os sócios (e o programador) veem dos membros, os carrinhos que não viraram compra guardados por 6 meses, o aceite do Clube versão 2026-12-24b (com a 2026-12-24 inteira), 6 perguntas (P1 a P6) (decisão 0072, parte 7) | minuta de 24/12/2026 |
 
 ## Como gerar o PDF
 Da raiz do repositório:
@@ -32,6 +33,7 @@ node docs/juridico/clube/gerar.js            # sai em docs/juridico/clube/clube-
 node docs/juridico/clube/gerar.js saida.pdf  # outro caminho
 node docs/juridico/clube-pontos/gerar.js     # a seção dos pontos: docs/juridico/clube-pontos/clube-pontos-juridico.pdf
 node docs/juridico/clube-premios/gerar.js    # a seção dos prêmios: docs/juridico/clube-premios/clube-premios-juridico.pdf
+node docs/juridico/clube-socios/gerar.js     # a aba dos sócios: docs/juridico/clube-socios/clube-socios-juridico.pdf
 ```
 
 - Precisa do Playwright com o Chromium (já existe na máquina da sessão na nuvem).

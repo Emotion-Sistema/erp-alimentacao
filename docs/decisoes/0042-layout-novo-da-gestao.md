@@ -110,7 +110,7 @@ estação): recebe só a identidade nova, sem menu (parte 12b, `sem-casca.css`).
 | 20 | `/cadastros/tipos-producao` | Tipos de produção (leva a `/configuracoes`, seção Cozinha e previsão) | 8 | Configurações (endereço antigo, redireciona) |
 | 21 | `/caixa/funcionario` | Conta do funcionário | 12 | Aplicativo de função (caixa) |
 | 22 | `/caixa/mesas` | Mapa de mesas do caixa | 12 | Aplicativo de função (caixa) |
-| 23 | `/caixa/motoboys` | Motoboys | 12 | Aplicativo de função (caixa) |
+| 23 | `/caixa/motoboys` | Motoboys (fila de expedição e motoboys no turno; E29, decisão 0073) | 12 | Aplicativo de função (caixa), lista padrão |
 | 24 | `/caixa` | Início do turno | 12 | Aplicativo de função (caixa) |
 | 25 | `/caixa/receber` | Receber | 12 | Aplicativo de função (caixa) |
 | 26 | `/clube` | Clube E-MOTION | 11 | Lista padrão + gaveta |
@@ -119,7 +119,7 @@ estação): recebe só a identidade nova, sem menu (parte 12b, `sem-casca.css`).
 | 29 | `/consumo-funcionarios` | Consumo dos funcionários | 10 | Painel |
 | 30 | `/empresas` | Empresas (orçamentos do site) | 11 | Lista padrão + gaveta |
 | 31 | `/entrar` | Entrada | 12 | Sem casca |
-| 32 | `/entregas` | Minhas entregas | 12 | Aplicativo de função (motoboy) |
+| 32 | `/entregas` | Minhas entregas (saídas do motoboy; E29, decisão 0073) | 12 | Aplicativo de função (motoboy), celular |
 | 33 | `/estacao` | Tablet da estação | 12 | Sem casca (aplicativo de função da cozinha) |
 | 34 | `/estacoes` | Estações (leva a `/configuracoes`, seção Cozinha e previsão) | 8 | Configurações (endereço antigo, redireciona) |
 | 35 | `/estoque/compras` | Compras do estoque (Reposição e Entradas) | 6 | Lista padrão (+ gaveta da entrada e dos pedidos) |
@@ -156,6 +156,7 @@ estação): recebe só a identidade nova, sem menu (parte 12b, `sem-casca.css`).
 | 66 | `/devolucoes-online` | Devoluções online (o dinheiro da loja online que volta ao cliente pelo provedor: na fila, com falha e devolvidas; "Tentar de novo" e "Cancelar pedido online"; E27 parte 2, decisão 0058) | 11 | Lista padrão + gaveta (a devolução; o cancelamento) |
 | 67 | `/minha-conta/loja-online` | Ligar minha conta da loja online (o código de uso único do desconto de funcionário na loja online; decisão 0061) | 11 | Configurações (da pessoa, como Minha conta) |
 | 68 | `/clube/entradas` | Clube: para conferir (a entrada no Clube que bateu com outra conta, liberar ou recusar, decisão 0072, H44; e, desde 24/12/2026, a alteração do endereço ou do telefone de um membro que bateu, "Está certo" ou "Tirar do Clube"; o critério e a conta, sem dado pessoal além do nome e do e-mail mascarado) | 11 | Lista padrão + gaveta (a entrada ou a alteração) |
+| 69 | `/clube/membros` | Clube: membros (a aba dos sócios, só consulta: a lista dos membros do Clube, inclusive quem saiu, e a ficha de cada um com compras, pontos e carrinhos que não viraram compra; nunca o CPF nem as alergias; cada abertura na auditoria; decisão 0072, parte 7) | 11 | Lista padrão + gaveta (a ficha) |
 
 Telas desenhadas que ainda não existem (Cargos, Relatório de vendas, Busca geral, a tela única de
 Configurações) nascem nas partes 3, 8, 9 e 10, já nos modelos. Cargos (parte 9) nasceu como aba de `/funcionarios`, sem

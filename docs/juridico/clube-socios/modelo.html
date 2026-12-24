@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Clube E-MOTION: a aba dos sócios para revisão jurídica</title>
+<style>
+:root {
+  --tinta: #1e2833; --tinta-suave: #4a5663; --tinta-fraca: #75808c; --fundo: #ffffff; --fundo-suave: #f4f6f8;
+  --linha: #d3d9df; --linha-forte: #9aa5b0; --destaque: #1f4e5c; --destaque-suave: #e3edf0;
+  --aviso: #8a5a12; --aviso-fundo: #fbf3e4; --aviso-linha: #e2c48d;
+}
+@page {
+  size: A4;
+  margin: 20mm 18mm 18mm 18mm;
+  @top-left { content: "Clube E-MOTION · a aba dos sócios"; font-family: Inter, sans-serif; font-size: 7.5pt; color: #75808c; }
+  @top-right { content: "MINUTA · NÃO USAR SEM REVISÃO"; font-family: Inter, sans-serif; font-size: 7.5pt; font-weight: 600; letter-spacing: 0.06em; color: #8a5a12; }
+  @bottom-left { content: "Versão de 24/12/2026 · documento para revisão jurídica"; font-family: Inter, sans-serif; font-size: 7.5pt; color: #75808c; }
+  @bottom-right { content: "Página " counter(page) " de " counter(pages); font-family: Inter, sans-serif; font-size: 8pt; color: #4a5663; }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body { background: var(--fundo); color: var(--tinta); font-family: Inter, "Liberation Sans", sans-serif; font-size: 9.6pt; line-height: 1.5; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+p { margin: 0 0 0.6em; }
+h1 { font-size: 22pt; font-weight: 800; letter-spacing: -0.01em; margin: 0 0 4pt; }
+h1 span { display: block; font-size: 13pt; font-weight: 500; color: var(--destaque); margin-top: 4pt; }
+h2.secao { font-size: 15pt; font-weight: 700; padding-bottom: 5pt; border-bottom: 2px solid var(--destaque); margin: 18pt 0 10pt; }
+h2.secao .num { color: var(--destaque); margin-right: 6pt; }
+h3 { font-size: 11pt; font-weight: 600; margin: 12pt 0 5pt; color: var(--destaque); }
+ul, ol { margin: 0 0 0.6em; padding-left: 1.3em; }
+li { margin-bottom: 0.25em; }
+.quebra { break-before: page; }
+.suave { color: var(--tinta-suave); }
+.pequeno { font-size: 8.4pt; }
+.carimbo { display: inline-block; margin: 6pt 0 10pt; border: 2px solid var(--aviso); color: var(--aviso); background: var(--aviso-fundo); padding: 3pt 7pt; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+.quadro { background: var(--fundo-suave); border: 1px solid var(--linha); border-radius: 3pt; padding: 9pt 11pt; margin: 8pt 0 10pt; break-inside: avoid; }
+.quadro.aviso { background: var(--aviso-fundo); border-color: var(--aviso-linha); }
+.texto-cliente { font-family: Caladea, "Liberation Serif", serif; font-size: 10.6pt; line-height: 1.5; border: 1px solid var(--linha-forte); border-left: 4px solid var(--aviso); padding: 9pt 12pt; margin: 6pt 0 10pt; }
+.texto-cliente li { margin-bottom: 0.45em; }
+.lacuna { font-family: Inter, sans-serif; font-size: 8.6pt; font-weight: 600; color: var(--destaque); background: var(--destaque-suave); padding: 0 3pt; border-radius: 2pt; }
+table.simples { width: 100%; border-collapse: collapse; margin: 6pt 0 10pt; font-size: 8.8pt; }
+table.simples th, table.simples td { border: 1px solid var(--linha); padding: 4pt 6pt; vertical-align: top; text-align: left; }
+table.simples th { background: var(--fundo-suave); font-weight: 600; }
+ol.perguntas { list-style: none; counter-reset: q; padding-left: 0; }
+ol.perguntas > li { counter-increment: q; position: relative; padding-left: 30pt; margin-bottom: 8pt; break-inside: avoid; }
+ol.perguntas > li::before { content: "P" counter(q); position: absolute; left: 0; top: 0; font-weight: 700; color: var(--destaque); }
+.tema { display: block; font-weight: 600; }
+.resposta { border: 1px solid var(--linha); border-radius: 3pt; margin: 0 0 9pt; break-inside: avoid; }
+.resposta .topo { background: var(--fundo-suave); padding: 3pt 8pt; font-weight: 600; font-size: 8.6pt; border-bottom: 1px solid var(--linha); }
+.resposta .linhas { height: 62pt; background: repeating-linear-gradient(to bottom, transparent 0, transparent 19pt, var(--linha) 19pt, var(--linha) 20pt); margin: 6pt 8pt; }
+</style>
+</head>
+<body>
+
+<section>
+  <h1>Clube E-MOTION: a aba dos sócios <span>Seção do dossiê para o jurídico (decisão 0072, parte 7; 24/12/2026)</span></h1>
+  <div class="carimbo">Minuta · textos provisórios</div>
+  <p>Esta seção complementa “Clube E-MOTION: textos de aceite e regulamento” (<code>docs/juridico/clube/</code>) e “prêmios e presentes” (<code>docs/juridico/clube-premios/</code>). Aqui está o que os sócios passam a ver dos membros do Clube, os carrinhos que o sistema passa a guardar, o aceite do Clube em versão nova e as perguntas novas. Nada aqui está no ar: o sistema ainda é de teste.</p>
+
+  <h2 class="secao"><span class="num">1</span>Resumo</h2>
+  <ul>
+    <li><strong>Decisão do responsável (22/12/2026):</strong> “Sócios poderão ver quem são as pessoas e um relatório com toda a movimentação delas: compras, uso de pontos, itens que estavam no carrinho e não viraram compra. Com uma aba só para isso.” <strong>Finalidade: só consulta</strong>, para entender o uso do aplicativo e pensar melhorias; nada de campanha ou contato a partir dessa aba.</li>
+    <li><strong>Quem vê:</strong> só os dois sócios (o investidor e o sócio gerente) e a pessoa responsável pelo sistema (o programador). O gerente da loja, o administrador, o caixa e os outros cargos não veem. <strong>Cada abertura da lista e de cada ficha fica registrada</strong> (quem abriu, quando e de qual conta), sem copiar o dado da pessoa no registro.</li>
+    <li><strong>O que aparece:</strong> na lista, nome, e-mail, telefone e a situação (“No Clube” ou “Saiu”); na ficha de cada um, também o último endereço de entrega guardado na conta, as compras pela loja online (feitas enquanto a pessoa estava no Clube), os pontos (saldo e extrato) e os carrinhos que não viraram compra. <strong>Nunca</strong> o CPF (nem mascarado: a gestão não tem acesso a ele), as alergias, a data de nascimento ou o endereço do cadastro do Clube.</li>
+    <li><strong>Carrinhos que não viraram compra:</strong> o sistema passa a guardar, no servidor, o carrinho que a pessoa monta no aplicativo, logada, <strong>enquanto está no Clube</strong>: só o produto e a quantidade (nem a observação, que é texto livre). Ficam <strong>{{PRAZO_DOS_CARRINHOS_MESES}} meses</strong> depois da última mudança e são apagados de vez sozinhos; apagar a conta apaga os carrinhos na hora. O carrinho que virou compra (pagamento confirmado) não aparece como “sem compra”.</li>
+    <li><strong>Quem sai do Clube:</strong> continua na consulta com a marca “Saiu”, só com o que continua existindo: os dados da conta (nome, e-mail, telefone e endereço de entrega), as compras, os pontos e os carrinhos já guardados. Novos carrinhos não são guardados depois da saída. O cadastro do Clube (CPF, nascimento, endereço do Clube, alergias) continua sendo apagado na saída (ver P2; é a pergunta H35, que já estava no dossiê do Clube).</li>
+    <li><strong>Quem apaga a conta:</strong> sai da consulta na hora (os dados da conta e os carrinhos são apagados; as compras ficam só como pedidos sem nome, como já era).</li>
+  </ul>
+
+  <h2 class="secao"><span class="num">2</span>O aceite do Clube mudou (versão {{VERSAO_DO_ACEITE_DO_CLUBE}})</h2>
+  <p>O aceite do Clube ganhou as frases sobre a consulta dos sócios e os carrinhos. Texto atual, transcrito do código:</p>
+  <div class="texto-cliente">{{TEXTO_DO_ACEITE_DO_CLUBE}}</div>
+  <p class="pequeno suave">A versão anterior (2026-12-24) dizia: “Quero entrar no Clube E-MOTION. Autorizo a E-MOTION a guardar meu CPF (cifrado), minha data de nascimento e meu endereço só para o Clube: conferir que cada pessoa tem uma conta só, que tenho 18 anos ou mais, a cortesia de aniversário e as entregas. Para conferir a conta única, o CPF, a data de nascimento, o endereço e o telefone da minha conta são comparados com os de quem já está no Clube, ao entrar e quando eu mudar o endereço ou o telefone. Se houver coincidência ao entrar, minha entrada fica para o gerente da loja conferir, e esses dados ficam guardados só até a conferência (no máximo 30 dias). Se houver coincidência numa mudança, a mudança vale e o gerente da loja confere; se ele concluir que é cadastro repetido, posso ser tirado do Clube, como se eu tivesse saído. O CPF aparece mascarado e ninguém da equipe vê o número inteiro. Posso corrigir o endereço e sair do Clube quando quiser: ao sair, esses dados são apagados. Li a política de privacidade.” Como o sistema ainda é de teste, quem já é membro não aceita de novo agora (resposta do responsável à H75); no lançamento, ver P4.</p>
+  <h3>Na tela da gestão</h3>
+  <div class="texto-cliente">{{TEXTO_DO_QUE_NAO_APARECE}}</div>
+
+  <h2 class="secao"><span class="num">3</span>Os dados</h2>
+  <table class="simples">
+    <thead><tr><th>Dado</th><th>Para quê</th><th>Quem vê</th><th>Por quanto tempo</th><th>Como apagar</th></tr></thead>
+    <tbody>
+      <tr><td>Carrinho que não virou compra: os produtos e as quantidades, quando foi montado e a última mudança (ligado ao número da conta)</td><td>A consulta dos sócios (entender o uso do aplicativo)</td><td>Sócios e programador, na ficha do membro</td><td>{{PRAZO_DOS_CARRINHOS_MESES}} meses depois da última mudança</td><td>Sozinho, no prazo; na hora, se a conta for apagada</td></tr>
+      <tr><td>Nome, e-mail, telefone e último endereço de entrega da conta (já guardados desde a conta do cliente)</td><td>A consulta dos sócios, além do uso de sempre (o pedido)</td><td>Sócios e programador, na lista e na ficha</td><td>Enquanto a conta existir</td><td>Apagar a conta</td></tr>
+      <tr><td>Compras pela loja online e o extrato de pontos (já guardados)</td><td>A consulta dos sócios, além do uso de sempre</td><td>Sócios e programador, na ficha (só as compras feitas enquanto no Clube)</td><td>Enquanto a conta existir; depois, os pedidos ficam sem nome</td><td>Apagar a conta</td></tr>
+      <tr><td>O registro de cada abertura da lista e da ficha: quem abriu, quando e o número da conta (sem o dado)</td><td>Saber quem consultou quem (prestação de contas)</td><td>Quem vê a auditoria da gestão</td><td>Sempre (registro de quem fez o quê, RC-17)</td><td>Não se apaga (não tem o dado da pessoa)</td></tr>
+    </tbody>
+  </table>
+
+  <h2 class="secao"><span class="num">4</span>Perguntas</h2>
+  <p>Numeradas P1 a P6 desta seção.</p>
+  <ol class="perguntas">
+    <li><span class="tema">A consulta dos sócios</span>Os sócios (e o programador) veem a lista dos membros com nome, e-mail e telefone e, na ficha, o endereço de entrega, as compras, os pontos e os carrinhos que não viraram compra, só para entender o uso do aplicativo (sem contato nem campanha a partir daí). O aceite do Clube diz isso (seção 2). Isso basta como base para a consulta (o consentimento no aceite), ou é melhor outra base (e qual)? A frase do aceite está clara e suficiente?</li>
+    <li><span class="tema">Quem saiu continua na consulta</span>Quem sai do Clube continua na consulta com a marca “Saiu”, com os dados da conta (nome, e-mail, telefone e endereço de entrega), as compras feitas enquanto estava no Clube, os pontos e os carrinhos já guardados (até o prazo), mas sem o cadastro do Clube (apagado na saída). O aceite diz isso. Pode ficar assim? Por quanto tempo quem saiu pode continuar aparecendo (hoje: enquanto a conta existir)? É a mesma pergunta da H35, já no dossiê do Clube.</li>
+    <li><span class="tema">Os carrinhos por 6 meses</span>Guardar o que a pessoa colocou no carrinho e não comprou, por {{PRAZO_DOS_CARRINHOS_MESES}} meses depois da última mudança, só dos membros do Clube e só para a consulta dos sócios, é aceitável com a frase do aceite? Precisa de um aceite separado (como o das ofertas) ou de um jeito de a pessoa apagar só os carrinhos sem sair do Clube?</li>
+    <li><span class="tema">Quem entrou com o aceite antigo</span>Quem entrou no Clube com as versões anteriores do aceite (que não falavam da consulta dos sócios nem dos carrinhos) não aceitou de novo, porque o sistema ainda é de teste (resposta do responsável). No lançamento, os membros que entraram antes precisam aceitar a versão nova? E o que fazer com quem não aceitar (sair da consulta, ou do Clube)?</li>
+    <li><span class="tema">Quem pode ver e o registro</span>Além dos sócios, o programador (responsável técnico pelo sistema, que não é sócio) também vê a aba; o aceite diz “a pessoa responsável pelo sistema”. Isso é adequado? O registro de cada abertura (quem, quando e de qual conta, sem o dado) basta como controle, ou precisa de mais (um motivo a cada abertura, um limite, um aviso à pessoa consultada)?</li>
+    <li><span class="tema">As compras de antes e de depois</span>A ficha mostra só as compras feitas enquanto a pessoa estava no Clube (nem as de antes de entrar, nem as de depois de sair). Está certo assim, ou pode mostrar todas as compras da conta (o aceite fala em “minhas compras”)?</li>
+  </ol>
+
+  <h2 class="secao"><span class="num">5</span>Respostas do advogado</h2>
+  {{RESPOSTAS}}
+</section>
+</body>
+</html>

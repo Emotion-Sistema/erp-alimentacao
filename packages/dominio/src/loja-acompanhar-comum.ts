@@ -53,15 +53,18 @@ export function situacaoDoItemOnline(s: Situacao | null): SituacaoDoItemOnline {
 /**
  * A etapa do pedido, pelo que já está gravado. `producao`: a situação de cada parte que PASSA pela cozinha (a bebida da
  * geladeira não conta: não pode adiantar a etapa do pedido).
- * - `entregue`: a casa marcou Entregue em tudo (ou o pedido foi fechado: Pago e Entregue). No pedido de ENTREGA, até a
- *   E29 (motoboy com código de confirmação), o Entregue da casa quer dizer "entregue ao entregador": o cliente vê "Saiu
- *   para entrega" (hipótese H4 da decisão 0068).
+ * - `entregue`: na retirada, a casa marcou Entregue em tudo; na entrega, o motoboy marcou Entregue (E29, decisão 0073); ou
+ *   o pedido foi fechado (Pago e Entregue). Até a E29, o Entregue da casa na entrega virava "Saiu para entrega" (H4 da
+ *   decisão 0068); agora o Entregue do atendente na entrega quer dizer "levei ao caixa" e não muda a etapa.
+ * - `saiu` (só na entrega): o motoboy tocou Saí e a entrega não terminou: `saiu_para_entrega`. Se não entregou, o pedido
+ *   voltou para a loja e a etapa volta a `pronto`.
  * - produção toda pronta (ou nada passa pela cozinha): `pronto`; na retirada, depois do "Peguei" do atendente,
  *   `pronto_para_retirada` (H5).
  * - alguma parte em preparo, ou parte pronta e parte não: `em_preparo`; alguma na fila: `na_fila`; tudo recebido: `recebido`.
  */
-export function etapaDoPedido(p: { receber: "entrega" | "retirada"; producao: SituacaoDoItemOnline[]; peguei: boolean; entregue: boolean }): EtapaDoPedido {
-  if (p.entregue) return p.receber === "entrega" ? "saiu_para_entrega" : "entregue";
+export function etapaDoPedido(p: { receber: "entrega" | "retirada"; producao: SituacaoDoItemOnline[]; peguei: boolean; entregue: boolean; saiu?: boolean }): EtapaDoPedido {
+  if (p.entregue) return "entregue";
+  if (p.saiu && p.receber === "entrega") return "saiu_para_entrega";
   if (p.producao.every((i) => i === "pronto")) return p.peguei && p.receber === "retirada" ? "pronto_para_retirada" : "pronto";
   if (p.producao.some((i) => i === "em_preparo" || i === "pronto")) return "em_preparo";
   if (p.producao.some((i) => i === "na_fila")) return "na_fila";
@@ -117,17 +120,20 @@ export const PAGANDO_A_CADA_S = 3;
  * sem confirmação (ainda pode virar "a devolver" ou se resolver; 2ª rodada, item 2: antes, parava).
  */
 export const DEVOLVENDO_A_CADA_S = 60;
+/** Com o pedido na rua (E29, decisão 0073): até o Entregue do motoboy; a previsão conta sozinha no aparelho. */
+export const NA_RUA_A_CADA_S = 20;
 
 /**
- * Quanto esperar até a próxima leitura da página do link (nulo: não pergunta mais). Para quando o pedido termina:
- * entregue, ou "saiu para entrega" (até a E29 nada mais muda depois disso; revisão do PR 344, B2), ou quando não há mais
- * nada a acompanhar (devolvido, vencido, recusado, cancelado...).
+ * Quanto esperar até a próxima leitura da página do link (nulo: não pergunta mais). Para quando o pedido termina
+ * (entregue) ou quando não há mais nada a acompanhar (devolvido, vencido, recusado, cancelado...). Na rua ("saiu para
+ * entrega"), pergunta a cada 20 s até o Entregue do motoboy (E29; antes da E29 parava aqui: revisão do PR 344, B2).
  */
 export function proximaLeituraEmMs(p: { situacao: string; acompanhamento: { etapa: EtapaDoPedido } | null }): number | null {
   if (p.situacao === "gerando" || p.situacao === "aguardando_pagamento") return PAGANDO_A_CADA_S * 1000;
   if (p.situacao === "a_devolver" || p.situacao === "sem_confirmacao") return DEVOLVENDO_A_CADA_S * 1000;
   const a = p.acompanhamento;
-  if (!a || a.etapa === "entregue" || a.etapa === "saiu_para_entrega") return null;
+  if (!a || a.etapa === "entregue") return null;
+  if (a.etapa === "saiu_para_entrega") return NA_RUA_A_CADA_S * 1000;
   return ATUALIZAR_A_CADA_S * 1000;
 }
 /**

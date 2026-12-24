@@ -96,6 +96,8 @@ import {
   salvarPremio,
   salvarReferenciaDoPonto,
   alteracoesDoClube,
+  listaDeMembrosDoClube,
+  fichaDoMembro,
   entradasDoClube,
   liberarEntradaDoClube,
   marcarAlteracaoCerta,
@@ -264,6 +266,7 @@ import {
 } from "@erp/dominio";
 import { abrirCaixa, ativarTerminal, criarTerminal, fecharCaixa, lancarMovimentoDoCaixa, lerAjustesDoCaixa, salvarAjustesDoCaixa, situacaoDoCaixa } from "@erp/dominio";
 import { relatorioDosTempos, gargaloDaEstacao, acompanharEstimativas, definirCapacidadeDoTurno, marcarPrioridade, salvarConfigDaEstimativa, verCapacidadesPorTurno, verConfigDaEstimativa, verEstimativaDoPedido, verFilaAgora } from "@erp/dominio";
+import { aceitarSaida, minhasEntregas, montarSaida, passoNaEntrega, sairComASaida, tirarDoMotoboy, verExpedicao } from "@erp/dominio";
 import { abrirRetiradas, pedidosDosToques, revisarRetiradas, cuidarDoCelular, desfazerToque, entregarRetirada, escolherComoReceber, marcarRodadaEntregue, minhasRetiradas, pegarRetirada, enviarPeloElevador, escolherTelaDaEstacao, filaDaTela, gerarQrDaMesa, painelDaProducao, telasDasEstacoes, tocarItens } from "@erp/dominio";
 import {
   conferirOrigem,
@@ -634,6 +637,16 @@ export const verRetiradas = seguro(async (req) => json(await minhasRetiradas(obt
 export const pegueiRetirada = seguro(async (req) => json(await pegarRetirada(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Aviso inválido."))));
 export const entregueRetirada = seguro(async (req) => json(await entregarRetirada(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Aviso inválido."))));
 export const rodadaEntregue = seguro(async (req) => json(await marcarRodadaEntregue(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Pedido inválido."))));
+// ---------- entregas: a expedição no caixa e o aplicativo do motoboy (E29 parte 1, decisão 0073) ----------
+
+export const verAExpedicao = seguro(async (req) => json(await verExpedicao(obterBanco(), await ator(req))));
+export const montarSaidaDaExpedicao = seguro(async (req) => json(await montarSaida(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Saída inválida."))));
+export const tirarDaSaida = seguro(async (req) => json(await tirarDoMotoboy(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Entrega inválida."))));
+export const verMinhasEntregas = seguro(async (req) => json(await minhasEntregas(obterBanco(), await ator(req))));
+export const aceitarMinhaSaida = seguro(async (req) => json(await aceitarSaida(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Saída inválida."))));
+export const sairComMinhaSaida = seguro(async (req) => json(await sairComASaida(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Saída inválida."))));
+export const passoDaEntrega = seguro(async (req) => json(await passoNaEntrega(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Entrega inválida."))));
+
 /** Desfazer o último toque (mesmo tablet, até 30 s). */
 export const desfazerNaProducao = seguro(async (req) => {
   const r = await desfazerToque(obterBanco(), tokenDaEstacao(req), await corpoJsonLimitado(req, 1024, "Toque inválido."), { ip: ipDaRequisicao(req) });
@@ -750,6 +763,10 @@ export const recusarEntradaNoClube = seguro(async (req) => json(await recusarEnt
 export const verAlteracoesDoClube = seguro(async (req) => json(await alteracoesDoClube(obterBanco(), await ator(req))));
 export const marcarAlteracaoDoClubeCerta = seguro(async (req) => json(await marcarAlteracaoCerta(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
 export const tirarDoClubePorAlteracao = seguro(async (req) => json(await tirarDoClubePelaAlteracao(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
+// A aba dos sócios (decisão 0072, parte 7; clube.ver_membros: sócios e programador): a lista dos membros e a ficha de cada
+// um. Só consulta; o domínio registra cada abertura na auditoria. A ficha por POST (o número da conta vai no corpo).
+export const verMembrosDoClube = seguro(async (req) => json(await listaDeMembrosDoClube(obterBanco(), await ator(req))));
+export const verFichaDoMembro = seguro(async (req) => json(await fichaDoMembro(obterBanco(), await ator(req), await corpoJsonLimitado(req, 256, "Membro não encontrado."))));
 
 // Foto do produto (decisão 0022). Confere a permissão ANTES de ler o arquivo.
 const LIMITE_DA_FOTO = Math.ceil(FOTO_BYTES_MAXIMO / 3) * 4 + 16 * 1024;

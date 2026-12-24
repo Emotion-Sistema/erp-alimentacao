@@ -362,6 +362,9 @@ test.describe("telas internas do administrador", () => {
       ["/auditoria", 3],
       ["/historico", 3],
       ["/ajustes-do-caixa", 2],
+      // Motoboys (E29, decisão 0073): o motoboy da saída. O motivo do "não entregue" (aplicativo do motoboy) é conferido em
+      // entregas.spec.ts, porque só aparece com uma entrega na rua.
+      ["/caixa/motoboys", 1],
     ] as const) {
       await page.goto(url);
       if (gavetas[url]) {

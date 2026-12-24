@@ -190,10 +190,27 @@ for (const t of [
       Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
       document.dispatchEvent(new Event("visibilitychange"));
     });
-    await expect(page.getByTestId("etapa-do-pedido")).toHaveText(t.receber === "entrega" ? "Saiu para entrega" : "Entregue", { timeout: 3_000 });
-    if (t.receber === "entrega") await expect(page.getByTestId("previsao-do-pedido")).toContainText("Chega por volta das");
-    else await expect(page.getByTestId("itens-do-pedido")).toContainText("Pronto");
-    // Terminou (entregue, ou saiu para entrega: até a E29 nada mais muda; revisão do PR 344, B2): não pergunta mais.
+    if (t.receber === "entrega") {
+      // E29 (decisão 0073): o Entregue do atendente é o "Levei ao caixa" e não muda a etapa; o Saí do motoboy vira "Saiu
+      // para entrega" (a página continua perguntando) e o Entregue dele, "Entregue".
+      await expect(page.getByTestId("etapa-do-pedido")).toHaveText("Pronto", { timeout: 3_000 });
+      dados("sair", String(pedidoId));
+      await expect(page.getByTestId("etapa-do-pedido")).toHaveText("Saiu para entrega", { timeout: 15_000 });
+      await expect(page.getByTestId("previsao-do-pedido")).toContainText("Chega por volta das");
+      dados("motoboy-entregue", String(pedidoId));
+      // Na rua a página pergunta a cada 20 s; ao reaparecer a aba, pergunta na hora.
+      await page.evaluate(() => {
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+        document.dispatchEvent(new Event("visibilitychange"));
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await expect(page.getByTestId("etapa-do-pedido")).toHaveText("Entregue", { timeout: 25_000 });
+    } else {
+      await expect(page.getByTestId("etapa-do-pedido")).toHaveText("Entregue", { timeout: 3_000 });
+      await expect(page.getByTestId("itens-do-pedido")).toContainText("Pronto");
+    }
+    // Terminou (entregue): não pergunta mais.
     await page.waitForTimeout(500);
     leituras.length = 0;
     await page.waitForTimeout(7_000);

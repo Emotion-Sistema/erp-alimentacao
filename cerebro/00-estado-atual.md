@@ -24,6 +24,21 @@ Atualizado em: 24/12/2026
     E29 P3 (prestação de contas, valor "a definir"), P4 (avisos, tempo de rota grátis por bairro).
   - **Esperando o responsável (página de acompanhamento):** H79; 4 perguntas da E29 (quanto o motoboy recebe, bairros com
     taxa e tempo, pagar na entrega, serviço de mapa).
+- **24/12: E29 Entregas começou** (autorizada pelo responsável em 24/12). Plano na **decisão 0073** (5 partes; H1 a H22
+  aprovadas pela autorização de 24/12 à noite, menos H15 (mapa), H19 (quanto o motoboy recebe) e H21 (pagar na entrega),
+  que ficam abertas; lista em `para-voce-fazer.md`). **PR 399**: o revisor deu APROVADO COM RESSALVAS; corrigidas na mesma
+  branch (decisão 0073, item 2a): o Entregue do motoboy fecha o pedido na mesma transação e o cancelamento recusa pedido já
+  entregue (M1); situação "Entregue, falta fechar" (M2); trava da publicação pela constante `ENTREGA_EXIGE_CODIGO` (a P2
+  liga) e o caminho da correção urgente sem a E29 (B1); fila sem prazo de 24 h (B2); worker só lê as entregas (B3).
+  **Pendência:** o Entregue do atendente tem o mesmo desenho do M1 (PR próprio). 2ª rodada (reprovado por impasse de
+  travas 40P01): uma ordem só de travas, pedido, saída, entrega, em todo caminho; lista `entrega_pedido_aberto` mantida pelo
+  banco para a fila; publicar algo urgente com a trava valendo: perguntar ao responsável. **Parte 1** (expedição no caixa e aplicativo do motoboy, sem dinheiro e
+  sem código) na branch `feat/e29-entregas-p1`, **migração 0099** (a 0098 é do PR 398, do Clube, já na `main`). O que mudou: o Entregue do atendente no pedido de entrega virou "Levei ao caixa" (não fecha
+  o pedido); o caixa monta a saída em Motoboys; o motoboy aceita, toca Saí (o cliente vê "Saiu para entrega") e Entregue
+  (o pedido fecha; o cliente vê "Entregue"); Não entregue volta para a fila com o motivo. **Trava:** a parte 1 não vai para
+  a produção sem a parte 2 (código de confirmação), escrita na skill `publicar`. Tempo de rota (ideia 23): a opção grátis
+  (tempo fixo por bairro) já existe; serviços de mapa só listados, nada contratado. Achado e corrigido no caminho: falha
+  intermitente do `loja-avisos.teste.ts` (o número do endereço batia por acaso no UUID sorteado do aviso).
 - **24/12 (vale sobre os itens abaixo): Clube "troca só na loja" em revisão; E29 Entregas em construção.** Migrações:
   **0098** usada pelo PR 398; **0099** reservada para a E29 parte 1; a próxima livre depois é a **0100** (nunca a 0093).
   - **Decisões do responsável (24/12), fecham o assunto do Clube:** pontos são GANHOS em todo pedido, inclusive delivery;
@@ -40,9 +55,6 @@ Atualizado em: 24/12/2026
     app / atendente na parte 5; H74 só reconfere se o dado trocado estava entre os que bateram; H75 membros atuais não
     reaceitam (P10); H76 alteração esperando se fecha ao sair ou apagar a conta; H77 mesma permissão; H78 "levar ela mesma" =
     retirada.
-  - **E29 Entregas parte 1** (branch `feat/e29-entregas-p1`, migração 0099) em construção: plano das partes numa decisão
-    nova com hipóteses; parte 1 = expedição no caixa + aplicativo do motoboy (sem dinheiro). Tempo de rota: opção grátis é
-    tempo fixo por bairro; serviços de mapa só listados, sem inventar preço nem API.
   - **Pessoas de teste criadas na homologação (24/12)** pelo responsável (`erp pessoas-de-teste`): 12 pessoas, matrículas
     0002 a 0013 (supervisor e cozinheira já existiam). Falta ele configurar o autenticador em teste.administrador,
     teste.socio.gerente e teste.programador. O servidor da homologação mostrou "System restart required" (atualização do

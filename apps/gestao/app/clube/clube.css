@@ -58,3 +58,15 @@
 .clube__lista-padrao > * { margin: 0; min-width: 0; }
 .casca .hor-secao.clube__lista-padrao { padding: var(--espaco-2) 0 0; background: transparent; box-shadow: none; border-radius: 0; }
 .casca .erp-botao.clube__cancelar { width: auto; color: var(--cor-perigo); }
+
+/* Clube: membros, a ficha na gaveta (decisão 0072, parte 7): os dados em duas colunas e as listas de compras, pontos e
+   carrinhos sem enfeite (a gaveta já é o cartão). */
+.clube-ficha__dados { display: grid; grid-template-columns: max-content 1fr; gap: var(--espaco-1) var(--espaco-3); margin: 0; }
+.clube-ficha__dados dt { color: var(--cor-texto-suave); }
+.clube-ficha__dados dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.clube-ficha__lista { display: grid; gap: var(--espaco-2); margin: 0; padding-left: var(--espaco-4); }
+.clube-ficha__lista li { overflow-wrap: anywhere; }
+@media (max-width: 40rem) {
+  .clube-ficha__dados { grid-template-columns: 1fr; }
+  .clube-ficha__dados dd { margin-bottom: var(--espaco-1); }
+}
