@@ -12,6 +12,8 @@ const GESTAO_SEM_FINANCEIRO: Acao[] = [
   "pedidos.lancar", "mesas.numerar", "pedidos.ver_proprios", "pedidos.ver_todos", "pedidos.alterar", "pedidos.cancelar",
   "producao.ver", "estoque.cozinha", "estoque.salao", "sorveteria.lancar", "compras.gerenciar", "compras.materiais", "custos.ver",
   "estoque.desfazer", "caixa.autorizar", "caixa.configurar", "motoboys.organizar",
+  // Liberar o código da entrega (E29 parte 2, decisão 0073, H23): quem organiza os motoboys.
+  "entregas.liberar_codigo",
   "caixa.fechamentos_ver", "caixa.conferir", "site.precos", "empresas.ver", "empresas.gerenciar",
   // Painel do site (decisão 0052; RC-07 §4.2, 18/11/2026): a gerência edita; publicar é dos sócios e do administrador.
   "site.editar",
@@ -84,7 +86,7 @@ const ESPERADO: Record<Cargo, Acao[]> = {
   supervisor: ["usuarios.ver", "codigos.desbloquear", "estacoes.ver", "cadastros.ver", "pedidos.lancar", "pedidos.ver_todos", "pedidos.alterar", "pedidos.cancelar", "producao.ver", CAFE, "estoque.salao", "sorveteria.lancar", "caixa.autorizar", "mesas.numerar", LOJA, EMITIR, "clube.identificar_na_comanda", "clube.atender_na_comanda"],
   atendente: ["pedidos.lancar", "pedidos.ver_proprios", "pedidos.alterar", "pedidos.marcar_entregue", CAFE, LOJA, "clube.identificar_na_comanda", "clube.atender_na_comanda"],
   // O caixa identifica o membro na comanda; a troca e a cortesia são de quem lança (decisão 0072, parte 5b).
-  caixa: ["caixa.operar", "pagamento.marcar_pago", "motoboys.organizar", "pedidos.ver_todos", LOJA, EMITIR, "clube.identificar_na_comanda"],
+  caixa: ["caixa.operar", "pagamento.marcar_pago", "motoboys.organizar", "entregas.liberar_codigo", "pedidos.ver_todos", LOJA, EMITIR, "clube.identificar_na_comanda"],
   cozinheira: ["producao.ver", "producao.operar", CAFE, "producao.sensivel", "estoque.cozinha", "cadastros.ver", LOJA],
   auxiliar_cozinha: ["producao.ver", "producao.operar", CAFE, LOJA],
   motoboy: ["entregas.proprias", "pedidos.marcar_entregue", LOJA],

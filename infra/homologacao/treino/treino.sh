@@ -84,6 +84,10 @@ senhas() {
   if [ -z "$(valor ERP_TREINO_CHAVE_CLUBE)" ]; then
     echo "ERP_TREINO_CHAVE_CLUBE=$(openssl rand -base64 32)" >> "$SEGREDOS"
   fi
+  # A chave própria do código da entrega do treino (E29 parte 2, decisão 0073). Também num treino.env antigo.
+  if [ -z "$(valor ERP_TREINO_CHAVE_ENTREGA)" ]; then
+    echo "ERP_TREINO_CHAVE_ENTREGA=$(openssl rand -base64 32)" >> "$SEGREDOS"
+  fi
 }
 
 volume_existe() { docker volume inspect "$VOLUME" >/dev/null 2>&1; }

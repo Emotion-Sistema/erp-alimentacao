@@ -84,6 +84,9 @@ services:
       ERP_AMBIENTE: treino
       DATABASE_URL: postgres://erp_app:${ERP_TREINO_SENHA_APP}@banco-treino:5432/erp_treino
       ERP_CHAVE_SEGREDOS: ${ERP_TREINO_CHAVE_SEGREDOS:?}
+      # Código da entrega do treino (E29 parte 2, decisão 0073): a chave própria das entregas do treino (gerada pelo
+      # treino.sh, outra que a da homologação), a mesma na loja do treino.
+      ERP_CHAVE_ENTREGA: ${ERP_TREINO_CHAVE_ENTREGA:-}
       ENDERECO_DA_LOJA: https://loja-treino.${ERP_DOMINIO:?}
       CONFIAR_PROXY: "1"
 
@@ -108,6 +111,8 @@ services:
       # Clube E-MOTION do treino (decisão 0072): a chave própria do Clube do treino (gerada pelo treino.sh, outra que a da
       # homologação). A busca do CEP no treino é a de simulação (ERP_AMBIENTE=treino), sem sair da máquina.
       ERP_CHAVE_CLUBE: ${ERP_TREINO_CHAVE_CLUBE:-}
+      # Código da entrega do treino (decisão 0073): a mesma chave da gestão do treino.
+      ERP_CHAVE_ENTREGA: ${ERP_TREINO_CHAVE_ENTREGA:-}
 
   worker-treino:
     <<: *app

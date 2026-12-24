@@ -9,12 +9,18 @@
  *   entregue (com o motivo).
  * - Pergunta ao servidor a cada 5 s (15 s com a tela escondida); saída nova toca dois bipes e vibra. Repetir um toque não
  *   duplica nada (o servidor grava cada passo uma vez só).
- * - Sem código de confirmação (parte 2) e sem dinheiro (pagar na entrega está desligado; parte 3 e 5).
+ * - Parte 2: o Entregue pede o código de 4 números que o cliente vê na página do pedido (o aparelho nunca recebe o código;
+ *   quem confere é o servidor). 3 erros seguidos travam: o motoboy liga para o caixa, que fala com o cliente e libera.
+ * - Sem sinal (RC-14, critério 3): Cheguei, Entregue (com o código digitado) e Não entregue ficam guardados no aparelho, na
+ *   ordem, com a hora do toque e uma chave sorteada; são enviados sozinhos quando a conexão volta. O servidor aceita cada
+ *   toque uma vez só (a chave), mesmo se o envio se repetir.
+ * - Sem dinheiro (pagar na entrega está desligado; parte 3 e 5).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Aviso, Botao, SeloDeSituacao, type Situacao } from "@erp/interface";
 import {
   enderecoNoMapa,
+  TENTATIVAS_DO_CODIGO,
   MOTIVOS_NAO_ENTREGUE,
   NOME_DA_SITUACAO_DA_ENTREGA,
   NOME_DO_MOTIVO,
@@ -28,12 +34,69 @@ import {
 } from "@erp/dominio/entregas";
 import { reais } from "@erp/dominio/caixa";
 import { chamar } from "../chamar";
-import { AreaDeTexto, BotaoExemplos, Selecao } from "../Campo";
+import { AreaDeTexto, BotaoExemplos, Campo, Selecao } from "../Campo";
 import "./entregas.css";
 
 const A_CADA_MS = 5_000;
 const A_CADA_ESCONDIDA_MS = 15_000;
 const CHAVE_CONHECIDAS = "erp-saidas-conhecidas";
+/**
+ * Os toques guardados sem sinal (localStorage: sobrevivem a fechar o aplicativo e a desligar o celular), SEPARADOS por pessoa
+ * (revisão do PR 403): o toque de um motoboy nunca vai com a sessão de outro que entrar no mesmo aparelho.
+ */
+const CHAVE_PENDENTES = "erp-entregas-pendentes";
+const chaveDaFila = (usuarioId: number) => `${CHAVE_PENDENTES}:${usuarioId}`;
+
+type Passo = "cheguei" | "entregue" | "nao_entregue";
+/** Um toque guardado: a chave sorteada (o servidor aceita uma vez só), a hora do toque e o que foi digitado. */
+type Toque = { chave: string; entregaId: number; passo: Passo; cliente: string; tocadoEm: string; codigo?: string; motivo?: MotivoNaoEntregue; observacao?: string };
+
+function lerPendentes(usuarioId: number | null): Toque[] {
+  if (usuarioId === null) return [];
+  try {
+    const v = localStorage.getItem(chaveDaFila(usuarioId));
+    const l = v ? (JSON.parse(v) as Toque[]) : [];
+    return Array.isArray(l) ? l : [];
+  } catch {
+    return [];
+  }
+}
+function gravarPendentes(usuarioId: number, l: Toque[]) {
+  try {
+    if (l.length) localStorage.setItem(chaveDaFila(usuarioId), JSON.stringify(l));
+    else localStorage.removeItem(chaveDaFila(usuarioId));
+  } catch {
+    /* sem armazenamento: o toque só vale com sinal */
+  }
+}
+/** Uma chave sorteada por toque (UUID v4). */
+function chaveNova(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6]! & 0x0f) | 0x40;
+  b[8] = (b[8]! & 0x3f) | 0x80;
+  const h = [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+/** Sem resposta do servidor (sem sinal, servidor fora): o toque fica guardado e vai sozinho depois. */
+const semSinal = (status: number) => status === 0 || status >= 500;
+/**
+ * Sessão vencida, cargo trocado ou limite de pedidos (401, 403, 429 que não é o código travado): o toque também fica guardado
+ * (revisão do PR 403) e a pessoa entra de novo. Só a recusa definitiva da regra (código errado, travado, entrega terminada)
+ * tira o toque da fila.
+ */
+function precisaEntrar(r: { status: number; dados: unknown }): string | null {
+  const travado = (r.dados as { dados?: { codigo?: string } } | null)?.dados?.codigo === "travado";
+  if (r.status === 401 || r.status === 403) return "Sua sessão terminou ou o cargo mudou: entre de novo como Motoboy. O toque continua guardado neste aparelho.";
+  if (r.status === 429 && !travado) return "Muitas tentativas agora. O toque continua guardado neste aparelho e vai sozinho em instantes.";
+  return null;
+}
+const NOME_DO_TOQUE: Record<Passo, string> = { cheguei: "Cheguei", entregue: "Entregue", nao_entregue: "Não entregue" };
+const FEITO: Record<Passo, (cliente: string) => string> = {
+  cheguei: (c) => `Cheguei: ${c}.`,
+  entregue: (c) => `Entregue: ${c}.`,
+  nao_entregue: (c) => `Não entregue: ${c}. O pedido volta para o caixa.`,
+};
 
 const COR: Record<SituacaoDaEntrega, Situacao> = {
   recebida: "atencao",
@@ -110,9 +173,18 @@ export function MinhasEntregas() {
   const [naoEntregue, setNaoEntregue] = useState<number | null>(null);
   const [motivo, setMotivo] = useState<MotivoNaoEntregue | "">("");
   const [observacao, setObservacao] = useState("");
+  /** A entrega com o código aberto (o Entregue) e o que foi digitado. */
+  const [codigoAberto, setCodigoAberto] = useState<number | null>(null);
+  const [codigo, setCodigo] = useState("");
+  const [pendentes, setPendentes] = useState<Toque[]>([]);
+  const enviando = useRef(false);
   const conhecidas = useRef<Set<number> | null>(null);
   const audio = useRef<AudioContext | null>(null);
   const parou = useRef(false);
+  /** O erro na tela veio da consulta (sem sinal ao atualizar): a próxima consulta certa o apaga. O de um toque fica. */
+  const erroDaConsulta = useRef(false);
+  /** De quem é a sessão neste aparelho (a fila de toques é dela). */
+  const dono = useRef<number | null>(null);
 
   const consultar = useCallback(async () => {
     if (parou.current) return;
@@ -123,10 +195,15 @@ export function MinhasEntregas() {
       return;
     }
     if (!r.ok || !r.dados) {
+      erroDaConsulta.current = true;
       setErro(r.mensagem);
       return;
     }
     const d = r.dados;
+    if (dono.current !== d.usuarioId) {
+      dono.current = d.usuarioId;
+      setPendentes(lerPendentes(d.usuarioId));
+    }
     const antes = conhecidas.current ?? lerConhecidas();
     const novas = d.saidas.filter((x) => x.situacao === "recebida");
     conhecidas.current = new Set([...(antes ?? []), ...d.saidas.map((x) => x.saidaId)]);
@@ -135,7 +212,10 @@ export function MinhasEntregas() {
     // A primeira leitura (abrir o aplicativo com uma saída esperando) também avisa.
     if (!antes && novas.length) void tocarAviso(audio);
     setDados(d);
-    setErro("");
+    if (erroDaConsulta.current) {
+      erroDaConsulta.current = false;
+      setErro("");
+    }
   }, []);
 
   useEffect(() => {
@@ -168,10 +248,89 @@ export function MinhasEntregas() {
     setOcupado(true);
     const r = await chamar(caminho, "POST", corpo);
     setOcupado(false);
+    erroDaConsulta.current = false;
     if (!r.ok) setErro(r.mensagem);
     else setOk(feito);
     await consultar();
     return r.ok;
+  }
+
+  /** Envia os toques guardados, um de cada vez e na ordem. Sem sinal, para e tenta de novo depois. */
+  const descarregar = useCallback(async () => {
+    if (enviando.current) return;
+    enviando.current = true;
+    try {
+      // A fila é de quem está com a sessão: sem saber quem é, primeiro pergunta ao servidor.
+      if (dono.current === null) await consultar();
+      const usuarioId = dono.current;
+      if (usuarioId === null) return;
+      let fila = lerPendentes(usuarioId);
+      while (fila.length) {
+        const t = fila[0]!;
+        const corpo = {
+          entregaId: t.entregaId,
+          passo: t.passo,
+          chave: t.chave,
+          tocadoEm: t.tocadoEm,
+          ...(t.codigo ? { codigo: t.codigo } : {}),
+          ...(t.motivo ? { motivo: t.motivo } : {}),
+          ...(t.observacao ? { observacao: t.observacao } : {}),
+        };
+        const r = await chamar("/api/entregas/passo", "POST", corpo, { manterAoSair: true });
+        if (semSinal(r.status)) break;
+        const entrar = precisaEntrar(r);
+        if (entrar) {
+          erroDaConsulta.current = false;
+          setOk("");
+          setErro(entrar);
+          break;
+        }
+        fila = lerPendentes(usuarioId).filter((x) => x.chave !== t.chave);
+        gravarPendentes(usuarioId, fila);
+        setPendentes(fila);
+        erroDaConsulta.current = false;
+        if (r.ok) {
+          setErro("");
+          setOk(FEITO[t.passo](t.cliente));
+          if (t.passo === "entregue") setCodigoAberto((a) => (a === t.entregaId ? null : a));
+          if (t.passo === "nao_entregue") setNaoEntregue((a) => (a === t.entregaId ? null : a));
+        } else {
+          setOk("");
+          setErro(r.mensagem);
+          if (t.passo === "entregue") setCodigo("");
+        }
+      }
+      setPendentes(fila);
+    } finally {
+      enviando.current = false;
+    }
+    await consultar();
+  }, [consultar]);
+
+  // Os toques guardados de antes (o aplicativo fechou sem sinal) e a volta da conexão.
+  useEffect(() => {
+    void descarregar();
+    const aoVoltarOSinal = () => void descarregar();
+    window.addEventListener("online", aoVoltarOSinal);
+    const t = setInterval(() => lerPendentes(dono.current).length && void descarregar(), A_CADA_MS);
+    return () => {
+      window.removeEventListener("online", aoVoltarOSinal);
+      clearInterval(t);
+    };
+  }, [descarregar]);
+
+  /** Guarda o toque no aparelho (com a hora e a chave) e tenta enviar na hora. */
+  async function tocar(t: Omit<Toque, "chave" | "tocadoEm">) {
+    setErro("");
+    setOk("");
+    const usuarioId = dono.current;
+    if (usuarioId === null) return;
+    const fila = [...lerPendentes(usuarioId), { ...t, chave: chaveNova(), tocadoEm: new Date().toISOString() }];
+    gravarPendentes(usuarioId, fila);
+    setPendentes(fila);
+    setOcupado(true);
+    await descarregar();
+    setOcupado(false);
   }
 
   const saidas = dados?.saidas ?? [];
@@ -182,8 +341,14 @@ export function MinhasEntregas() {
 
   // Função comum (não componente): assim o campo do motivo não é recriado a cada leitura e não perde o foco.
   function entrega(e: EntregaDoMotoboy, proxima: boolean) {
+    const guardados = pendentes.filter((t) => t.entregaId === e.entregaId);
     const naRua = e.situacao === "saiu" || e.situacao === "cheguei";
+    // Com um Entregue ou Não entregue guardado (sem sinal), os botões somem até a resposta do servidor.
+    const livre = naRua && !guardados.some((t) => t.passo !== "cheguei");
     const terminou = TERMINOU.includes(e.situacao);
+    const c = e.confirmacao;
+    // O campo do código só enquanto o servidor pede o código (travado ou liberado pelo caixa, ele some).
+    const codigoNaTela = livre && codigoAberto === e.entregaId && c?.situacao === "pedir";
     const endereco = `${e.endereco.rua}, ${e.endereco.numero}${e.endereco.complemento ? `, ${e.endereco.complemento}` : ""}`;
     return (
       <li key={e.entregaId} className="en-entrega" data-testid={`entrega-${e.entregaId}`}>
@@ -194,6 +359,19 @@ export function MinhasEntregas() {
           <SeloDeSituacao situacao={COR[e.situacao]}>{NOME_DA_SITUACAO_DA_ENTREGA[e.situacao]}</SeloDeSituacao>
         </div>
         {e.situacao === "cancelada" && <Aviso tipo="perigo">A loja cancelou este pedido: traga de volta.</Aviso>}
+        {guardados.length > 0 && (
+          <Aviso tipo="atencao">
+            <span data-testid={`guardado-${e.entregaId}`}>
+              Sem sinal: {guardados.map((t) => NOME_DO_TOQUE[t.passo]).join(", ")} guardado no aparelho. Enviamos sozinho quando a conexão voltar; não feche
+              sem sinal por muito tempo.
+            </span>
+          </Aviso>
+        )}
+        {livre && c?.situacao === "travado" && (
+          <Aviso tipo="perigo">Código travado: 3 erros seguidos. Ligue para o caixa: ele fala com o cliente e libera.</Aviso>
+        )}
+        {livre && c?.situacao === "indisponivel" && <Aviso tipo="perigo">Esta entrega saiu sem código. Ligue para o caixa: ele fala com o cliente e libera.</Aviso>}
+        {livre && c?.situacao === "sem_codigo" && <Aviso tipo="info">O caixa falou com o cliente e liberou: pode tocar Entregue sem o código.</Aviso>}
         {!terminou && (
           <>
             <p className="en-endereco">
@@ -241,36 +419,70 @@ export function MinhasEntregas() {
             )}
           </div>
         )}
-        {naRua && naoEntregue !== e.entregaId && (
+        {livre && naoEntregue !== e.entregaId && !codigoNaTela && (
           <div className="en-acoes">
-            {e.situacao === "saiu" && (
-              <Botao variante="secundario" disabled={ocupado} onClick={() => void enviar("/api/entregas/passo", { entregaId: e.entregaId, passo: "cheguei" }, `Cheguei: ${e.cliente}.`)}>
+            {e.situacao === "saiu" && !guardados.length && (
+              <Botao variante="secundario" disabled={ocupado} onClick={() => void tocar({ entregaId: e.entregaId, passo: "cheguei", cliente: e.cliente })}>
                 Cheguei
               </Botao>
             )}
-            <Botao
-              variante={proxima ? "primario" : "secundario"}
-              disabled={ocupado}
-              onClick={() => void enviar("/api/entregas/passo", { entregaId: e.entregaId, passo: "entregue" }, `Entregue: ${e.cliente}.`)}
-            >
-              Entregue
-            </Botao>
+            {c?.situacao === "sem_codigo" ? (
+              <Botao variante={proxima ? "primario" : "secundario"} disabled={ocupado} onClick={() => void tocar({ entregaId: e.entregaId, passo: "entregue", cliente: e.cliente })}>
+                Entregue
+              </Botao>
+            ) : (
+              c?.situacao === "pedir" && (
+                <Botao variante={proxima ? "primario" : "secundario"} disabled={ocupado} onClick={() => (setCodigoAberto(e.entregaId), setCodigo(""), setErro(""), setOk(""))}>
+                  Entregue
+                </Botao>
+              )
+            )}
             <Botao variante="secundario" disabled={ocupado} onClick={() => (setNaoEntregue(e.entregaId), setMotivo(""), setObservacao(""))}>
               Não entregue
             </Botao>
           </div>
         )}
-        {naRua && naoEntregue === e.entregaId && (
+        {codigoNaTela && c && (
+          <form
+            className="en-motivo"
+            aria-label={`Código de ${e.cliente}`}
+            onSubmit={(ev) => {
+              ev.preventDefault();
+              void tocar({ entregaId: e.entregaId, passo: "entregue", cliente: e.cliente, codigo });
+            }}
+          >
+            <BotaoExemplos />
+            <Campo
+              rotulo="Código do cliente"
+              explicacao={`Os 4 números que o cliente vê na página do pedido. Peça para ele mostrar. ${
+                c.restam < TENTATIVAS_DO_CODIGO ? `Restam ${c.restam} ${c.restam === 1 ? "tentativa" : "tentativas"}.` : `Com ${TENTATIVAS_DO_CODIGO} erros seguidos, trava.`
+              }`}
+              exemplo="4 números, como 0 4 7 2"
+              inputMode="numeric"
+              autoComplete="off"
+              maxLength={4}
+              pattern="[0-9]{4}"
+              value={codigo}
+              onChange={(ev) => setCodigo(ev.target.value.replace(/\D/g, "").slice(0, 4))}
+            />
+            <div className="en-acoes">
+              <Botao type="submit" disabled={ocupado || codigo.length !== 4}>
+                Confirmar a entrega
+              </Botao>
+              <Botao variante="secundario" type="button" onClick={() => setCodigoAberto(null)}>
+                Voltar
+              </Botao>
+            </div>
+          </form>
+        )}
+        {livre && naoEntregue === e.entregaId && (
           <form
             className="en-motivo"
             aria-label={`Por que não entregou para ${e.cliente}`}
             onSubmit={(ev) => {
               ev.preventDefault();
-              void enviar(
-                "/api/entregas/passo",
-                { entregaId: e.entregaId, passo: "nao_entregue", motivo, ...(motivo === "outro" ? { observacao } : {}) },
-                `Não entregue: ${e.cliente}. O pedido volta para o caixa.`,
-              ).then((foi) => foi && setNaoEntregue(null));
+              if (!motivo) return;
+              void tocar({ entregaId: e.entregaId, passo: "nao_entregue", cliente: e.cliente, motivo, ...(motivo === "outro" ? { observacao } : {}) });
             }}
           >
             <BotaoExemplos />
@@ -304,7 +516,7 @@ export function MinhasEntregas() {
       <header className="lp-topo">
         <div className="lp-topo__texto">
           <h1>Minhas entregas</h1>
-          <p className="hor-tela__intro">Aceite a saída, confira os itens e toque em Saí. Na porta do cliente, toque em Entregue.</p>
+          <p className="hor-tela__intro">Aceite a saída, confira os itens e toque em Saí. Na porta, peça o código de 4 números ao cliente e toque em Entregue.</p>
         </div>
       </header>
       {ok && (

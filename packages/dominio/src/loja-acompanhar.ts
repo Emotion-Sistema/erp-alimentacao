@@ -9,7 +9,7 @@
  *   cliente é apagada a pedido (LGPD). Tudo num trecho SQL só (`linkVale`): o link vencido responde igual ao inexistente.
  * - A etapa, a situação de cada item, a posição na fila e a previsão são CALCULADAS do que já existe: a produção
  *   (`producao_item_evento`, pela mesma leitura das telas), as retiradas (Peguei e Entregue), o Saí e o Entregue do motoboy
- *   (E29, decisão 0073), o fim do pedido e a
+ *   (E29, decisão 0073), o código da entrega com o pedido na rua (E29 parte 2), o fim do pedido e a
  *   estimativa da cozinha (a capacidade por quem entrou nos tablets, decisão 0065). Nenhum estado novo; nada aqui mexe em
  *   estoque, ticket, pagamento ou entrega (RC-01).
  * - O que sai daqui é o mínimo: nomes dos produtos, quantidades, etapas, posição e previsão. Nunca nome de funcionário,
@@ -38,6 +38,7 @@ import type { SituacaoDoPedidoOnline } from "./loja-pagamento-comum";
 import { previsaoNaTela } from "./pedidos-consulta";
 import { itensDaUnidade, quantasValem } from "./producao-telas";
 import { entregaParaOCliente } from "./entregas";
+import { codigoParaOCliente } from "./entregas-codigo";
 import { entregasDoPedido } from "./retiradas";
 
 export * from "./loja-acompanhar-comum";
@@ -202,7 +203,9 @@ export async function acompanhamentoDoPedido(
     const falta = (saidaEm + entregaSegundos * 1000 - agora.getTime()) / 1000;
     previsao = falta > 0 ? { ...previsaoParaOCliente(agora.getTime(), falta), mudou: false } : { texto: "a qualquer momento", previstoPara: null, mudou: false };
   }
-  return { etapa, etapas: etapasDe(p.receber), itens, pedidosAFrente, previsao, calculadoEm: agora.toISOString() };
+  // O código da entrega (E29 parte 2): só com o pedido na rua, só nesta página (nunca nos avisos no celular).
+  const codigoDeEntrega = etapa === "saiu_para_entrega" ? await codigoParaOCliente(db, p.pedidoId) : null;
+  return { etapa, etapas: etapasDe(p.receber), itens, pedidosAFrente, previsao, codigoDeEntrega, calculadoEm: agora.toISOString() };
 }
 
 // ---------------------------------------------------------------- conta do cliente

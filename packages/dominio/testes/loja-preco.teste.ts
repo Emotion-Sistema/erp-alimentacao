@@ -510,7 +510,10 @@ describe("revisão da 0060 (achado 5): o banco recusa o preço com o cardápio p
     const alertas = (await sql<{ texto: string; dados: unknown }>`SELECT texto, dados FROM aviso WHERE tipo = 'loja_online.preco_divergente' AND dados -> 'itens' @> ${JSON.stringify([{ produtoId: prato.id }])}::jsonb`.execute(db)).rows;
     expect(alertas).toHaveLength(1);
     expect(alertas[0]!.texto).toMatch(/Nada foi cobrado/);
-    expect(alertas[0]!.texto).not.toMatch(/Cliente|@|329/);
+    // Os números dos produtos ficam no texto ("produtos 329"): sem eles, nada da pessoa (nome, e-mail, telefone que começa com
+    // 329). Antes, o número do produto 329 caía por acaso no "329" do telefone (falha intermitente achada no PR do guardar).
+    expect(alertas[0]!.texto).toContain(`produtos ${prato.id}`);
+    expect(alertas[0]!.texto.replace(/\(produtos [0-9, ]+\)/, "")).not.toMatch(/Cliente|@|329/);
   });
 });
 
