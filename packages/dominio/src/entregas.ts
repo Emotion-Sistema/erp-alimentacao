@@ -18,6 +18,7 @@
  */
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
+import { auditar } from "./auditoria";
 import { criarAviso } from "./avisos";
 import { fecharPedidoNaTransacao } from "./caixa-conta";
 import { criarCodigos, FORMATO_DO_CODIGO_DA_ENTREGA, resumoDoDigitado } from "./entregas-codigo";
@@ -471,7 +472,7 @@ export async function minhasEntregas(db: Banco, ator: Ator | null): Promise<Minh
   }
   // As em andamento primeiro (a mais antiga em cima); as terminadas depois (a mais nova em cima).
   const saidas = [...porSaida.values()].sort((a, b) => (a.situacao === "terminada" ? 1 : 0) - (b.situacao === "terminada" ? 1 : 0) || (a.situacao === "terminada" ? b.saidaId - a.saidaId : a.saidaId - b.saidaId));
-  return { agora: agora.toISOString(), saidas };
+  return { agora: agora.toISOString(), usuarioId: quem.usuarioId, saidas };
 }
 
 const esquemaSaidaDoMotoboy = z.object({ saidaId: z.number({ error: "Saída inválida." }).int().positive().max(MAIOR_ID) }).strict();
@@ -658,6 +659,8 @@ export async function passoNaEntrega(db: Banco, ator: Ator | null, dados: unknow
 
 // ---------------------------------------------------------------- o caixa: liberar o código
 
+export const PROPRIA_ENTREGA = "Quem está com a entrega não pode liberar o próprio código. Peça a outra pessoa do caixa.";
+
 const esquemaLiberacao = z
   .object({
     entregaId: z.number({ error: "Entrega inválida." }).int().positive().max(MAIOR_ID),
@@ -682,6 +685,15 @@ const esquemaLiberacao = z
 export async function liberarCodigo(db: Banco, ator: Ator | null, dados: unknown): Promise<{ entregaId: number; tipo: (typeof LIBERACOES_DO_CODIGO)[number] }> {
   const quem = await daUnidade(db, ator, "entregas.liberar_codigo");
   const d = validar(esquemaLiberacao, dados);
+  // Quem está com a entrega não libera o próprio código (revisão do PR 403): a pessoa com os cargos Motoboy e Caixa (ou
+  // gerente) trocaria o cargo ativo, liberaria "sem o código" e tocaria Entregue sem prova. O motoboy da saída nunca muda
+  // (a saída é só de inserção), então conferir antes da transação não deixa brecha; o gatilho do banco confere de novo.
+  const daSaida = (await sql<{ motoboy_id: number }>`
+    SELECT s.motoboy_id FROM entrega e JOIN entrega_saida s ON s.id = e.saida_id WHERE e.id = ${d.entregaId} AND s.unidade_id = ${quem.unidadeId}`.execute(db)).rows[0];
+  if (daSaida && daSaida.motoboy_id === quem.usuarioId) {
+    await auditar(db, { usuarioId: quem.usuarioId, acao: "entregas.liberar_codigo", resultado: "recusado", alvoTipo: "entrega", alvoId: d.entregaId, detalhes: { motivo: "propria_entrega", cargoAtivo: quem.cargoAtivo }, ip: quem.ip });
+    throw new ErroDeRegra("sem_permissao", PROPRIA_ENTREGA);
+  }
   return noBanco(() => db.transaction().execute(async (trx) => {
     // Uma ordem só de travas (2ª revisão do PR 399): o pedido antes da entrega, como no Entregue do motoboy. Assim a liberação e
     // o Entregue com código ao mesmo tempo esperam um pelo outro, sem impasse.

@@ -8,8 +8,11 @@
  * - Quatro números se adivinham com 10 mil tentativas, e quem tem a chave e o sal acha o código: a proteção de verdade é o
  *   limite de tentativas no banco (3 erros seguidos travam a entrega; função entrega_codigo_tentar, migração 0104) e a
  *   chave fora do banco (uma cópia do banco sozinha não revela código nenhum).
- * - Quem tem a chave: a loja (mostra ao cliente) e a gestão (confere o que o motoboy digitou). Nenhuma tela da gestão mostra
- *   o código: nem ao motoboy, nem ao caixa.
+ * - Quem tem a chave: a loja (mostra ao cliente) e a gestão (confere o que o motoboy digitou). A gestão tem a chave e lê o sal,
+ *   então PODERIA calcular o código: a proteção é que nenhuma rota da gestão o expõe (nem ao motoboy, nem ao caixa; coberto
+ *   por teste). Decisão do coordenador na revisão do PR 403: o caixa já libera "sem o código" com registro, então saber o
+ *   código não lhe daria poder novo. Opção futura (decisão 0073, 2b.6): o código sorteado por uma função do banco e legível
+ *   só pela loja.
  */
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { sql, type Banco } from "@erp/banco";
@@ -26,18 +29,26 @@ function permiteChaveDeMentira(env: Partial<Record<"ERP_AMBIENTE" | "NODE_ENV", 
  * loja pública não recebe a chave geral, decisão 0059). Sem a chave, só nos testes e no desenvolvimento, uma chave fixa de
  * mentira. Em qualquer outro ambiente sem a chave (ou com uma chave que não tem 32 bytes): nulo. Aí o Saí funciona, mas a
  * entrega sai sem código: o motoboy só entrega com a liberação do caixa ("Entregar sem código", depois de falar com o
- * cliente), e o registro diz por quê. Nunca o valor da chave.
+ * cliente), e o registro diz por quê (uma vez por processo). Nunca o valor da chave.
  */
+/** O aviso de chave faltando ou errada sai uma vez por processo (revisão do PR 403, B5), não a cada pedido. */
+let avisou = false;
+function avisarUmaVez(mensagem: string) {
+  if (avisou) return;
+  avisou = true;
+  console.error(JSON.stringify({ nivel: "erro", mensagem }));
+}
+
 export function chaveDaEntrega(env: Partial<Record<"ERP_CHAVE_ENTREGA" | "ERP_AMBIENTE" | "NODE_ENV", string>> = process.env): Buffer | null {
   const t = env.ERP_CHAVE_ENTREGA?.trim();
   if (t) {
     const k = Buffer.from(t, "base64");
     if (k.length === 32) return k;
-    console.error(JSON.stringify({ nivel: "erro", mensagem: "ERP_CHAVE_ENTREGA precisa ter 32 bytes em base64: as entregas saem sem código." }));
+    avisarUmaVez("ERP_CHAVE_ENTREGA precisa ter 32 bytes em base64: as entregas saem sem código.");
     return null;
   }
   if (!permiteChaveDeMentira(env)) {
-    console.error(JSON.stringify({ nivel: "erro", mensagem: "ERP_CHAVE_ENTREGA vazia: as entregas saem sem código (a chave vem do cofre)." }));
+    avisarUmaVez("ERP_CHAVE_ENTREGA vazia: as entregas saem sem código (a chave vem do cofre).");
     return null;
   }
   return createHash("sha256").update("chave-das-entregas-de-desenvolvimento-nao-usar-em-producao").digest();

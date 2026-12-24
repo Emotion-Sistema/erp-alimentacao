@@ -40,26 +40,31 @@ import "./entregas.css";
 const A_CADA_MS = 5_000;
 const A_CADA_ESCONDIDA_MS = 15_000;
 const CHAVE_CONHECIDAS = "erp-saidas-conhecidas";
-/** Os toques guardados sem sinal (localStorage: sobrevivem a fechar o aplicativo e a desligar o celular). */
+/**
+ * Os toques guardados sem sinal (localStorage: sobrevivem a fechar o aplicativo e a desligar o celular), SEPARADOS por pessoa
+ * (revisão do PR 403): o toque de um motoboy nunca vai com a sessão de outro que entrar no mesmo aparelho.
+ */
 const CHAVE_PENDENTES = "erp-entregas-pendentes";
+const chaveDaFila = (usuarioId: number) => `${CHAVE_PENDENTES}:${usuarioId}`;
 
 type Passo = "cheguei" | "entregue" | "nao_entregue";
 /** Um toque guardado: a chave sorteada (o servidor aceita uma vez só), a hora do toque e o que foi digitado. */
 type Toque = { chave: string; entregaId: number; passo: Passo; cliente: string; tocadoEm: string; codigo?: string; motivo?: MotivoNaoEntregue; observacao?: string };
 
-function lerPendentes(): Toque[] {
+function lerPendentes(usuarioId: number | null): Toque[] {
+  if (usuarioId === null) return [];
   try {
-    const v = localStorage.getItem(CHAVE_PENDENTES);
+    const v = localStorage.getItem(chaveDaFila(usuarioId));
     const l = v ? (JSON.parse(v) as Toque[]) : [];
     return Array.isArray(l) ? l : [];
   } catch {
     return [];
   }
 }
-function gravarPendentes(l: Toque[]) {
+function gravarPendentes(usuarioId: number, l: Toque[]) {
   try {
-    if (l.length) localStorage.setItem(CHAVE_PENDENTES, JSON.stringify(l));
-    else localStorage.removeItem(CHAVE_PENDENTES);
+    if (l.length) localStorage.setItem(chaveDaFila(usuarioId), JSON.stringify(l));
+    else localStorage.removeItem(chaveDaFila(usuarioId));
   } catch {
     /* sem armazenamento: o toque só vale com sinal */
   }
@@ -73,8 +78,19 @@ function chaveNova(): string {
   const h = [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
-/** Sem resposta do servidor (sem sinal, servidor fora): o toque fica guardado. Qualquer outra resposta é definitiva. */
+/** Sem resposta do servidor (sem sinal, servidor fora): o toque fica guardado e vai sozinho depois. */
 const semSinal = (status: number) => status === 0 || status >= 500;
+/**
+ * Sessão vencida, cargo trocado ou limite de pedidos (401, 403, 429 que não é o código travado): o toque também fica guardado
+ * (revisão do PR 403) e a pessoa entra de novo. Só a recusa definitiva da regra (código errado, travado, entrega terminada)
+ * tira o toque da fila.
+ */
+function precisaEntrar(r: { status: number; dados: unknown }): string | null {
+  const travado = (r.dados as { dados?: { codigo?: string } } | null)?.dados?.codigo === "travado";
+  if (r.status === 401 || r.status === 403) return "Sua sessão terminou ou o cargo mudou: entre de novo como Motoboy. O toque continua guardado neste aparelho.";
+  if (r.status === 429 && !travado) return "Muitas tentativas agora. O toque continua guardado neste aparelho e vai sozinho em instantes.";
+  return null;
+}
 const NOME_DO_TOQUE: Record<Passo, string> = { cheguei: "Cheguei", entregue: "Entregue", nao_entregue: "Não entregue" };
 const FEITO: Record<Passo, (cliente: string) => string> = {
   cheguei: (c) => `Cheguei: ${c}.`,
@@ -167,6 +183,8 @@ export function MinhasEntregas() {
   const parou = useRef(false);
   /** O erro na tela veio da consulta (sem sinal ao atualizar): a próxima consulta certa o apaga. O de um toque fica. */
   const erroDaConsulta = useRef(false);
+  /** De quem é a sessão neste aparelho (a fila de toques é dela). */
+  const dono = useRef<number | null>(null);
 
   const consultar = useCallback(async () => {
     if (parou.current) return;
@@ -182,6 +200,10 @@ export function MinhasEntregas() {
       return;
     }
     const d = r.dados;
+    if (dono.current !== d.usuarioId) {
+      dono.current = d.usuarioId;
+      setPendentes(lerPendentes(d.usuarioId));
+    }
     const antes = conhecidas.current ?? lerConhecidas();
     const novas = d.saidas.filter((x) => x.situacao === "recebida");
     conhecidas.current = new Set([...(antes ?? []), ...d.saidas.map((x) => x.saidaId)]);
@@ -238,7 +260,11 @@ export function MinhasEntregas() {
     if (enviando.current) return;
     enviando.current = true;
     try {
-      let fila = lerPendentes();
+      // A fila é de quem está com a sessão: sem saber quem é, primeiro pergunta ao servidor.
+      if (dono.current === null) await consultar();
+      const usuarioId = dono.current;
+      if (usuarioId === null) return;
+      let fila = lerPendentes(usuarioId);
       while (fila.length) {
         const t = fila[0]!;
         const corpo = {
@@ -252,8 +278,15 @@ export function MinhasEntregas() {
         };
         const r = await chamar("/api/entregas/passo", "POST", corpo, { manterAoSair: true });
         if (semSinal(r.status)) break;
-        fila = lerPendentes().filter((x) => x.chave !== t.chave);
-        gravarPendentes(fila);
+        const entrar = precisaEntrar(r);
+        if (entrar) {
+          erroDaConsulta.current = false;
+          setOk("");
+          setErro(entrar);
+          break;
+        }
+        fila = lerPendentes(usuarioId).filter((x) => x.chave !== t.chave);
+        gravarPendentes(usuarioId, fila);
         setPendentes(fila);
         erroDaConsulta.current = false;
         if (r.ok) {
@@ -276,11 +309,10 @@ export function MinhasEntregas() {
 
   // Os toques guardados de antes (o aplicativo fechou sem sinal) e a volta da conexão.
   useEffect(() => {
-    setPendentes(lerPendentes());
     void descarregar();
     const aoVoltarOSinal = () => void descarregar();
     window.addEventListener("online", aoVoltarOSinal);
-    const t = setInterval(() => lerPendentes().length && void descarregar(), A_CADA_MS);
+    const t = setInterval(() => lerPendentes(dono.current).length && void descarregar(), A_CADA_MS);
     return () => {
       window.removeEventListener("online", aoVoltarOSinal);
       clearInterval(t);
@@ -291,8 +323,10 @@ export function MinhasEntregas() {
   async function tocar(t: Omit<Toque, "chave" | "tocadoEm">) {
     setErro("");
     setOk("");
-    const fila = [...lerPendentes(), { ...t, chave: chaveNova(), tocadoEm: new Date().toISOString() }];
-    gravarPendentes(fila);
+    const usuarioId = dono.current;
+    if (usuarioId === null) return;
+    const fila = [...lerPendentes(usuarioId), { ...t, chave: chaveNova(), tocadoEm: new Date().toISOString() }];
+    gravarPendentes(usuarioId, fila);
     setPendentes(fila);
     setOcupado(true);
     await descarregar();

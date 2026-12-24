@@ -76,7 +76,8 @@ export const PERMISSOES_DAS_TABELAS = `
     GRANT SELECT (inscricao_id), INSERT ON loja_aviso_inscricao_fim TO erp_app;
     -- Código de confirmação da entrega (migração 0104, decisão 0073, E29 parte 2): o banco guarda só o sal e o resumo (com a
     -- chave do cofre, fora do banco). A gestão grava o código no Saí e lê o sal (para o resumo do que o motoboy digitou);
-    -- nunca lê o resumo. As tentativas só entram pela função entrega_codigo_tentar (SECURITY DEFINER: confere a trava de 3
+    -- nunca lê o resumo. Como a gestão tem a chave e lê o sal, ela PODERIA calcular o código: a proteção é que nenhuma rota da
+    -- gestão o expõe (teste entregas-codigo.teste.ts), não estas permissões. As tentativas só entram pela função entrega_codigo_tentar (SECURITY DEFINER: confere a trava de 3
     -- erros e compara o resumo); a gestão só lê quantas foram e se acertaram. As liberações do caixa, a gestão lê e grava
     -- (só de inserção). O worker não precisa de nada disso.
     REVOKE ALL ON entrega_codigo, entrega_codigo_tentativa, entrega_codigo_liberacao FROM erp_worker;

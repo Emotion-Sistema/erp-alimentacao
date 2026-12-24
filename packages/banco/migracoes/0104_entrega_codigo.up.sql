@@ -70,7 +70,8 @@ BEGIN
   RETURN NEW;
 END $$;
 
--- A liberação do caixa: só com a entrega na rua; "nova chance" só com a entrega travada (3 erros seguidos).
+-- A liberação do caixa: só com a entrega na rua, nunca por quem está com ela; "nova chance" só com a entrega travada (3 erros
+-- seguidos).
 CREATE FUNCTION entrega_codigo_liberacao_confere() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE v_erro text;
 BEGIN
@@ -80,6 +81,10 @@ BEGIN
   v_erro := entrega_na_rua(NEW.entrega_id);
   IF v_erro IS NOT NULL THEN
     RAISE EXCEPTION 'entrega: %', v_erro USING ERRCODE = 'check_violation';
+  END IF;
+  -- Quem está com a entrega (o motoboy da saída) não libera o próprio código, nem com outro cargo ativo (revisão do PR 403).
+  IF EXISTS (SELECT 1 FROM entrega e JOIN entrega_saida s ON s.id = e.saida_id WHERE e.id = NEW.entrega_id AND s.motoboy_id = NEW.por) THEN
+    RAISE EXCEPTION 'entrega: quem está com a entrega não pode liberar o próprio código' USING ERRCODE = 'check_violation';
   END IF;
   IF NEW.tipo = 'nova_chance' AND entrega_codigo_erros_seguidos(NEW.entrega_id) < 3 THEN
     RAISE EXCEPTION 'entrega: o código não está travado' USING ERRCODE = 'check_violation';

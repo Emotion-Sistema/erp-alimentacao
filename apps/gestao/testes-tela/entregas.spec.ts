@@ -280,9 +280,24 @@ test("sem sinal: o Entregue com o código fica guardado no celular e vai uma vez
   await caixaNoComputador(page);
   await montarSaida(page, pedidoId, "Entrega: Joana");
   const { saida, codigo } = await aceitarESair(motoboy, cliente, "Joana");
-  // Na porta, sem sinal: o toque fica guardado (com o código digitado) e os botões somem até a resposta.
-  await motoboy.context().setOffline(true);
+  const entregaId = Number(consultar(`SELECT id FROM entrega WHERE pedido_id = ${pedidoId} ORDER BY tentativa DESC LIMIT 1`));
+  // A fila é de cada pessoa (revisão do PR 403): um toque guardado por OUTRA pessoa neste aparelho (até com o código certo)
+  // nunca vai com a sessão deste motoboy.
+  const doOutro = "erp-entregas-pendentes:2147483000";
+  const toqueDoOutro = JSON.stringify([{ chave: "00000000-0000-4000-8000-00000000e29c", entregaId, passo: "entregue", cliente: "Outro", tocadoEm: new Date().toISOString(), codigo }]);
+  await motoboy.evaluate(([k, v]) => localStorage.setItem(k!, v!), [doOutro, toqueDoOutro]);
+  await motoboy.waitForTimeout(6_000);
+  expect(consultar(`SELECT count(*) FROM entrega_codigo_tentativa WHERE entrega_id = ${entregaId}`)).toBe("0");
+  await expect(saida.getByRole("button", { name: "Entregue", exact: true })).toBeVisible();
+  // Sessão vencida (401) na hora do toque: o toque fica guardado e o aplicativo pede para entrar de novo.
+  await motoboy.route("**/api/entregas/passo", (r) =>
+    r.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ erro: "nao_autenticado", mensagem: "Entre com seu usuário para continuar." }) }),
+  );
   await digitarCodigo(motoboy, saida, "Joana", codigo);
+  await expect(motoboy.getByText(/entre de novo como Motoboy\. O toque continua guardado/)).toBeVisible();
+  // Na porta, sem sinal: o toque continua guardado (com o código digitado) e os botões somem até a resposta.
+  await motoboy.context().setOffline(true);
+  await motoboy.unroute("**/api/entregas/passo");
   await expect(motoboy.getByTestId(/^guardado-/)).toContainText("Sem sinal: Entregue guardado no aparelho");
   await expect(saida.getByRole("button", { name: "Entregue", exact: true })).toHaveCount(0);
   expect(consultar(`SELECT count(*) FROM entrega_codigo_tentativa t JOIN entrega e ON e.id = t.entrega_id WHERE e.pedido_id = ${pedidoId}`)).toBe("0");
@@ -304,6 +319,8 @@ test("sem sinal: o Entregue com o código fica guardado no celular e vai uma vez
     FROM entrega_codigo_tentativa t JOIN entrega e ON e.id = t.entrega_id WHERE e.pedido_id = ${pedidoId}`)).toBe("1 true true");
   expect(consultar(`SELECT count(*) FROM entrega_evento x JOIN entrega e ON e.id = x.entrega_id WHERE e.pedido_id = ${pedidoId} AND x.tipo = 'entregue'`)).toBe("1");
   expect(consultar(`SELECT situacao FROM pedido_fim WHERE pedido_id = ${pedidoId}`)).toBe("fechado");
+  // O toque da outra pessoa continua guardado só na fila dela (nunca foi enviado).
+  expect(await motoboy.evaluate((k) => localStorage.getItem(k), doOutro)).toBe(toqueDoOutro);
   await cliente.context().close();
   await motoboy.context().close();
 });

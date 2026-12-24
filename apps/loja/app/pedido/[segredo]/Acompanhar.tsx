@@ -333,7 +333,7 @@ function Etapas({ a, receber }: { a: NonNullable<PedidoOnlinePublico["acompanham
               <p className="lo-codigo__numeros" aria-label={`Código da entrega: ${a.codigoDeEntrega.split("").join(" ")}`} data-testid="codigo-numeros">
                 {a.codigoDeEntrega}
               </p>
-              <p className="lo-suave">Mostre ao entregador quando ele chegar: sem o código, ele não consegue confirmar a entrega. Quem for receber por você também pode usar.</p>
+              <p className="lo-suave">Mostre ao entregador quando ele chegar: sem o código, ele não consegue confirmar a entrega. Quem for receber por você também pode usar. Não informe o código por telefone.</p>
             </>
           ) : (
             <p className="lo-suave">Se o entregador pedir um código de entrega, fale com a loja.</p>

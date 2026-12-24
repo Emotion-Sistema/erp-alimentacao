@@ -23,6 +23,7 @@ import {
   conferirEstoque,
   cpfFicticio,
   criarUsuario,
+  darCargo,
   entrar,
   entregarRetirada,
   ErroDeRegra,
@@ -32,6 +33,7 @@ import {
   pagarPedidoOnline,
   passoNaEntrega,
   pegarRetirada,
+  PROPRIA_ENTREGA,
   ProvedorPixSimulado,
   registrarEntrada,
   resumoDoCodigo,
@@ -48,6 +50,7 @@ import {
   SENHA_DE_TESTE,
   simularPagamentoOnline,
   tocarItens,
+  trocarCargoAtivo,
   verExpedicao,
   verPedidoOnline,
   type Ator,
@@ -360,6 +363,42 @@ describe("o código (E29 parte 2): nasce no Saí, só o cliente vê, o certo ent
     const gerenteDaLoja = await atorDoCargo(db, "gerente");
     await liberarCodigo(app, gerenteDaLoja, { entregaId: r.entregaId, tipo: "sem_codigo", motivo: "Gerente falou com o cliente" });
     await entregue(motoboy, r.entregaId, undefined);
+    expect(await fim(r.pedidoId)).toBe("fechado");
+  });
+});
+
+describe("quem está com a entrega não libera o próprio código (revisão do PR 403)", () => {
+  it("a pessoa com os cargos Motoboy e Caixa troca para Caixa e tenta liberar a própria entrega: recusado no domínio e no banco, com auditoria; outro caixa libera", async () => {
+    const adm = await atorDoCargo(db, "administrador");
+    const login = `e29c.motoboy.caixa.${++n}.${s}`;
+    const criado = await criarUsuario(db, adm, { cpf: cpfFicticio(), nome: `Pessoa ${login}`, login, senha: SENHA_DE_TESTE, cargo: "motoboy", unidadeId });
+    await darCargo(db, adm, criado.id, { cargo: "caixa", unidadeId });
+    let duplo = (await entrar(db, { login, senha: SENHA_DE_TESTE }, { ip: "127.0.0.1", agente: "teste" })).ator;
+    expect([...duplo.cargos].sort()).toEqual(["caixa", "motoboy"]);
+    duplo = await trocarCargoAtivo(db, duplo, { cargo: "motoboy" });
+    const r = await naRua(duplo);
+    const certo = await codigoNaPagina(r.segredo);
+    for (let i = 0; i < 3; i++) await erroDe(entregue(duplo, r.entregaId, errado(certo)));
+    // Com o cargo de Caixa ativo: nem "sem o código", nem "mais 3 tentativas".
+    const comoCaixa = await trocarCargoAtivo(db, duplo, { cargo: "caixa" });
+    for (const tipo of ["sem_codigo", "nova_chance"] as const) {
+      const e = await erroDe(liberarCodigo(app, comoCaixa, { entregaId: r.entregaId, tipo, motivo: "Eu mesmo liberando" }));
+      expect(e.codigo, tipo).toBe("sem_permissao");
+      expect(e.message).toBe(PROPRIA_ENTREGA);
+    }
+    const recusas = await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE acao = 'entregas.liberar_codigo' AND resultado = 'recusado'
+      AND usuario_id = ${duplo.usuarioId} AND detalhes->>'motivo' = 'propria_entrega'`.execute(db);
+    expect(recusas.rows[0]!.n).toBe(2);
+    // Direto no banco (sem o domínio), o gatilho recusa também.
+    await expect(sql`INSERT INTO entrega_codigo_liberacao (entrega_id, tipo, motivo, por) VALUES (${r.entregaId}, 'sem_codigo', 'Direto no banco', ${duplo.usuarioId})`.execute(app)).rejects.toThrow(/não pode liberar o próprio código/);
+    expect((await sql`SELECT 1 FROM entrega_codigo_liberacao WHERE entrega_id = ${r.entregaId}`.execute(db)).rows).toHaveLength(0);
+    // De volta a Motoboy: sem a liberação, o Entregue sem código continua recusado.
+    const deVolta = await trocarCargoAtivo(db, comoCaixa, { cargo: "motoboy" });
+    expect((await erroDe(entregue(deVolta, r.entregaId, undefined))).codigo).toBe("dados_invalidos");
+    expect(await eventos(r.entregaId)).toEqual(["aceita", "saiu"]);
+    // Outra pessoa do caixa libera; aí ele entrega.
+    await liberarCodigo(app, caixa, { entregaId: r.entregaId, tipo: "sem_codigo", motivo: "Liguei: o cliente confirmou" });
+    await entregue(deVolta, r.entregaId, undefined);
     expect(await fim(r.pedidoId)).toBe("fechado");
   });
 });

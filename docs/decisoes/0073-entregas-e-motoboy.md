@@ -152,11 +152,25 @@ juntas" (a skill confere que a `main` tem a 0104 e a constante `ENTREGA_EXIGE_CO
    errado, fica vazia).
 6. **Papéis do banco**: a gestão lê o sal (para o resumo do que o motoboy digitou), grava o código no Saí e lê as
    tentativas e as liberações; nunca lê o resumo e nunca grava tentativa direto. O worker não lê nada disso. A loja lê só
-   o sal (para mostrar o código ao cliente). Tudo só de inserção (RC-17).
+   o sal (para mostrar o código ao cliente). Tudo só de inserção (RC-17). **Atenção (revisão do PR 403):** a gestão tem a
+   chave e lê o sal, então **poderia** calcular o código; a proteção é que **nenhuma rota da gestão o expõe** (nem ao
+   motoboy, nem ao caixa), e isso é coberto por teste. Mantido assim por decisão do coordenador: o caixa já pode liberar
+   "entregar sem o código", com registro, então saber o código não lhe daria poder novo. **Opção futura:** o código
+   sorteado por uma função do banco e legível só pelo papel da loja (a gestão só confere pela função, sem a chave).
 7. **Sem a chave no servidor** (H24): o Saí funciona, mas a entrega sai sem código; a página diz "Se o entregador pedir um
    código, fale com a loja" e o motoboy só entrega com a liberação "sem o código" do caixa. O registro do servidor diz por
    quê (nunca o valor da chave). Na homologação e no treino a chave é gerada sozinha pelo atualizador (`atualizar.sh`,
    `preparar-servidor.sh`, `treino.sh`).
+8. **Quem está com a entrega não libera o próprio código** (revisão do PR 403): a pessoa com os cargos Motoboy e Caixa (ou
+   gerente) que troca o cargo ativo para liberar a própria entrega é recusada no domínio e no gatilho do banco ("Quem está
+   com a entrega não pode liberar o próprio código"), com a recusa na auditoria. Outra pessoa do caixa libera.
+9. **A hora que vale é a do servidor**: a prestação de contas (P3) e o dia do motoboy (P4) usam sempre `recebido_em` (a
+   hora em que o toque chegou ao servidor) e a hora dos eventos do banco, **nunca** `tocado_em` (a hora do aparelho, que o
+   motoboy controla; fica só como registro).
+10. **A fila sem sinal no celular é de cada pessoa** (revisão do PR 403): os toques guardados ficam separados por usuário
+    (o toque de um motoboy nunca vai com a sessão de outro no mesmo aparelho). Sessão vencida, cargo trocado ou limite de
+    pedidos (401, 403, 429) não apagam o toque: o aplicativo pede para entrar de novo e envia depois; só uma recusa
+    definitiva da regra (código errado, travado, entrega terminada) tira o toque da fila.
 
 ### 3. Tempo de rota (ideia nº 23): o que existe, a opção grátis e as futuras
 - **Opção grátis, já existe:** o **tempo fixo por bairro**, cadastrado na tela Loja online (cada bairro tem taxa e tempo

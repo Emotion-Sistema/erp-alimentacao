@@ -150,7 +150,8 @@ export type SaidaDoMotoboy = {
   entregas: EntregaDoMotoboy[];
 };
 
-export type MinhasEntregas = { agora: string; saidas: SaidaDoMotoboy[] };
+/** `usuarioId`: de quem é a lista (o aparelho guarda os toques sem sinal separados por pessoa; revisão do PR 403). */
+export type MinhasEntregas = { agora: string; usuarioId: number; saidas: SaidaDoMotoboy[] };
 
 /** Endereço `geo:` (Android): abre o aplicativo de navegação do celular, sem serviço contratado (H13 da decisão 0073). */
 export function enderecoNoMapa(e: EnderecoDaEntrega): string {
