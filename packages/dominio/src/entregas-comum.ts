@@ -3,6 +3,14 @@
  * entregas) recebem do servidor. Sem banco: pode ir para o navegador.
  */
 
+/**
+ * O Entregue do motoboy pede o código de 4 dígitos do cliente (E29 parte 2, decisão 0073, H17). A parte 1 deixava DESLIGADO;
+ * a parte 2 (migração 0101) LIGA junto com a regra. É também o critério objetivo da trava da skill `publicar` (revisão do PR
+ * 399, B1): com a migração 0099 na `main` e isto `false`, a `main` não vai para a produção. Desligar aqui não abre nada: o
+ * gatilho da 0101 recusa o Entregue sem o código certo nem a liberação do caixa.
+ */
+export const ENTREGA_EXIGE_CODIGO = true;
+
 /** No máximo 6 pedidos numa saída (H6 da decisão 0073; ajustável). */
 export const LIMITE_POR_SAIDA = 6;
 
@@ -42,9 +50,11 @@ export const NOME_DO_MOTIVO: Record<MotivoNaoEntregue, string> = {
  * - `para_sair`: o atendente trouxe ("Levei ao caixa"): pode entrar numa saída;
  * - `com_motoboy`: numa saída, o motoboy ainda não tocou Saí;
  * - `na_rua`: o motoboy saiu;
- * - `voltou`: não foi entregue (com o motivo); pode entrar numa saída nova.
+ * - `voltou`: não foi entregue (com o motivo); pode entrar numa saída nova;
+ * - `entregue_falta_fechar`: o motoboy entregou, mas a conta não está quitada (pagar na entrega, desligado hoje): fecha quando
+ *   o caixa marcar Pago. Não sai de novo (revisão do PR 399, M2).
  */
-export const SITUACOES_NA_EXPEDICAO = ["na_cozinha", "pronto_para_buscar", "para_sair", "com_motoboy", "na_rua", "voltou"] as const;
+export const SITUACOES_NA_EXPEDICAO = ["na_cozinha", "pronto_para_buscar", "para_sair", "com_motoboy", "na_rua", "voltou", "entregue_falta_fechar"] as const;
 export type SituacaoNaExpedicao = (typeof SITUACOES_NA_EXPEDICAO)[number];
 export const NOME_DA_SITUACAO_NA_EXPEDICAO: Record<SituacaoNaExpedicao, string> = {
   na_cozinha: "Na cozinha",
@@ -53,6 +63,7 @@ export const NOME_DA_SITUACAO_NA_EXPEDICAO: Record<SituacaoNaExpedicao, string> 
   com_motoboy: "Com o motoboy",
   na_rua: "Na rua",
   voltou: "Voltou",
+  entregue_falta_fechar: "Entregue, falta fechar",
 };
 /** Só estes entram numa saída nova. */
 export const PODE_SAIR: readonly SituacaoNaExpedicao[] = ["para_sair", "voltou"];

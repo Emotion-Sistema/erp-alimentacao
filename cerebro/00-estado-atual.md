@@ -5,7 +5,11 @@ Atualizado em: 23/12/2026
 ## Em que pé estamos
 - **24/12: E29 Entregas começou** (autorizada pelo responsável em 24/12). Plano na **decisão 0073** (5 partes; H1 a H22
   aprovadas pela autorização de 24/12 à noite, menos H15 (mapa), H19 (quanto o motoboy recebe) e H21 (pagar na entrega),
-  que ficam abertas; lista em `para-voce-fazer.md`). **PR 399** (CI verde no 1º commit; o coordenador manda para o revisor). **Parte 1** (expedição no caixa e aplicativo do motoboy, sem dinheiro e
+  que ficam abertas; lista em `para-voce-fazer.md`). **PR 399**: o revisor deu APROVADO COM RESSALVAS; corrigidas na mesma
+  branch (decisão 0073, item 2a): o Entregue do motoboy fecha o pedido na mesma transação e o cancelamento recusa pedido já
+  entregue (M1); situação "Entregue, falta fechar" (M2); trava da publicação pela constante `ENTREGA_EXIGE_CODIGO` (a P2
+  liga) e o caminho da correção urgente sem a E29 (B1); fila sem prazo de 24 h (B2); worker só lê as entregas (B3).
+  **Pendência:** o Entregue do atendente tem o mesmo desenho do M1 (PR próprio). **Parte 1** (expedição no caixa e aplicativo do motoboy, sem dinheiro e
   sem código) na branch `feat/e29-entregas-p1`, **migração 0099** (a 0098 é do Clube, em outra sessão; quem entrar
   depois renumera se preciso). O que mudou: o Entregue do atendente no pedido de entrega virou "Levei ao caixa" (não fecha
   o pedido); o caixa monta a saída em Motoboys; o motoboy aceita, toca Saí (o cliente vê "Saiu para entrega") e Entregue

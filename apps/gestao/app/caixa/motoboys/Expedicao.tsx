@@ -38,7 +38,7 @@ type Visao = "para_sair" | "a_caminho" | "com_motoboy" | "todos";
 const VISOES: { id: Visao; nome: string; situacoes: SituacaoNaExpedicao[] | null }[] = [
   { id: "para_sair", nome: "Para sair", situacoes: ["para_sair", "voltou"] },
   { id: "a_caminho", nome: "Na cozinha", situacoes: ["na_cozinha", "pronto_para_buscar"] },
-  { id: "com_motoboy", nome: "Com motoboy", situacoes: ["com_motoboy", "na_rua"] },
+  { id: "com_motoboy", nome: "Com motoboy", situacoes: ["com_motoboy", "na_rua", "entregue_falta_fechar"] },
   { id: "todos", nome: "Todos", situacoes: null },
 ];
 const daVisao = (p: PedidoNaExpedicao, v: Visao) => {
@@ -52,6 +52,7 @@ const COR: Record<SituacaoNaExpedicao, Situacao> = {
   com_motoboy: "info",
   na_rua: "info",
   voltou: "urgente",
+  entregue_falta_fechar: "atencao",
 };
 const TEXTO_DO_CODIGO = { pedir: "", travado: "Código travado", sem_codigo: "Liberado sem código", indisponivel: "Saiu sem código" } as const;
 const minutos = (desde: string, agora: number) => Math.max(0, Math.floor((agora - Date.parse(desde)) / 60_000));
@@ -155,13 +156,15 @@ export function Expedicao() {
 
   const selo = (p: PedidoNaExpedicao) => <SeloDeSituacao situacao={COR[p.situacao]}>{NOME_DA_SITUACAO_NA_EXPEDICAO[p.situacao]}</SeloDeSituacao>;
   const detalhe = (p: PedidoNaExpedicao) =>
-    p.situacao === "voltou"
-      ? `Voltou: ${p.motivo ?? ""}`
-      : p.situacao === "com_motoboy" || p.situacao === "na_rua"
-        ? [`Com ${p.motoboy}`, p.confirmacao ? TEXTO_DO_CODIGO[p.confirmacao.situacao] : ""].filter(Boolean).join(". ")
-        : p.tentativas > 0
-          ? `Já saiu ${p.tentativas}x`
-          : "";
+    p.situacao === "entregue_falta_fechar"
+      ? `Entregue por ${p.motoboy ?? "motoboy"}: falta marcar Pago em Receber`
+      : p.situacao === "voltou"
+        ? `Voltou: ${p.motivo ?? ""}`
+        : p.situacao === "com_motoboy" || p.situacao === "na_rua"
+          ? [`Com ${p.motoboy}`, p.confirmacao ? TEXTO_DO_CODIGO[p.confirmacao.situacao] : ""].filter(Boolean).join(". ")
+          : p.tentativas > 0
+            ? `Já saiu ${p.tentativas}x`
+            : "";
   const acao = (p: PedidoNaExpedicao) => {
     if (p.situacao === "na_rua" && p.entregaId && p.confirmacao && p.confirmacao.situacao !== "sem_codigo") {
       const travado = p.confirmacao.situacao === "travado";

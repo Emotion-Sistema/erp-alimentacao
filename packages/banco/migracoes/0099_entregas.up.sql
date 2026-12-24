@@ -101,7 +101,11 @@ DECLARE
   v_motoboy integer;
   v_tipos text[];
 BEGIN
-  SELECT e.pedido_id, s.motoboy_id INTO v_pedido, v_motoboy
+  SELECT e.pedido_id INTO v_pedido FROM entrega e WHERE e.id = NEW.entrega_id;
+  -- O pedido travado antes da entrega (revisão do PR 399, M1): a mesma ordem do domínio; o cancelamento do pedido não cruza
+  -- com o passo.
+  PERFORM 1 FROM pedido WHERE id = v_pedido FOR UPDATE;
+  SELECT s.motoboy_id INTO v_motoboy
   FROM entrega e JOIN entrega_saida s ON s.id = e.saida_id WHERE e.id = NEW.entrega_id FOR UPDATE OF e;
   SELECT coalesce(array_agg(tipo), '{}') INTO v_tipos FROM entrega_evento WHERE entrega_id = NEW.entrega_id;
   IF v_tipos && ARRAY['entregue', 'nao_entregue', 'tirada'] THEN
@@ -131,3 +135,11 @@ CREATE TRIGGER entrega_imutavel BEFORE UPDATE OR DELETE ON entrega FOR EACH ROW 
 CREATE TRIGGER entrega_sem_truncate BEFORE TRUNCATE ON entrega FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER entrega_evento_imutavel BEFORE UPDATE OR DELETE ON entrega_evento FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER entrega_evento_sem_truncate BEFORE TRUNCATE ON entrega_evento FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
+
+-- O worker só lê as entregas (revisão do PR 399, B3; a mesma regra fica em papeis-regras.ts, aplicada a cada implantação).
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN
+    REVOKE INSERT, UPDATE ON entrega_saida, entrega, entrega_evento FROM erp_worker;
+  END IF;
+END $$;

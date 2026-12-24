@@ -8,12 +8,18 @@
  * caixas ao mesmo tempo; o Não entregue voltando para a fila; tirar do motoboy antes do Saí; um motoboy não vê nem mexe
  * na saída de outro; nada disso baixa estoque nem cria ticket (RC-01).
  */
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
   abrirRetiradas,
   aceitarSaida,
+  cancelarPedidoOnlinePago,
+  ENTREGA_EXIGE_CODIGO,
+  verPedidoOnlineParaCancelar,
   cadastrarEstacao,
   chaveDaEntrega,
   CODIGO_DE_TESTE,
@@ -481,6 +487,89 @@ describe("o banco confere sozinho (migração 0099), mesmo sem passar pelo domí
       await expect(sql`TRUNCATE ${sql.table(t)} CASCADE`.execute(db)).rejects.toThrow();
     }
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM entrega_saida WHERE id = ${saidaId}`.execute(db)).rows[0]!.n).toBe(1);
+  });
+});
+
+describe("revisão do PR 399: Entregue e cancelamento, entregue sem fechar, fila sem prazo", () => {
+  /** Um pedido de entrega já na rua com o motoboy. */
+  async function naRua() {
+    const p = await pedidoNoCaixa();
+    const { saidaId } = await montarSaida(db, caixa, { motoboyId: motoboy.usuarioId, pedidoIds: [p.pedidoId] });
+    await aceitarSaida(db, motoboy, { saidaId });
+    await sairComASaida(db, motoboy, { saidaId });
+    return { ...p, entregaId: await entregaDe(p.pedidoId) };
+  }
+  const cancelar = (pedidoId: number) =>
+    cancelarPedidoOnlinePago(db, gerente, { pedidoId, motivo: "Cliente desistiu (teste da corrida)", materialServe: false, chave: `corrida-${randomUUID()}` }, { pix, cartao: null });
+
+  it("M1: Entregue e cancelamento ao mesmo tempo (várias rodadas): um só vence; nunca entregue E cancelado", { timeout: 120_000 }, async () => {
+    const vencedores = new Set<string>();
+    for (let rodada = 0; rodada < 10; rodada++) {
+      const p = await naRua();
+      const [entregou, cancelou] = await Promise.allSettled([entregar(motoboy, p.entregaId), cancelar(p.pedidoId)]);
+      const estado = (
+        await sql<{ fim: string | null; entregue: boolean; cancelamento: boolean }>`
+          SELECT (SELECT situacao FROM pedido_fim WHERE pedido_id = ${p.pedidoId}) AS fim,
+            EXISTS (SELECT 1 FROM entrega_evento WHERE entrega_id = ${p.entregaId} AND tipo = 'entregue') AS entregue,
+            EXISTS (SELECT 1 FROM loja_pedido_cancelamento c JOIN loja_pedido o ON o.id = c.loja_pedido_id WHERE o.pedido_id = ${p.pedidoId}) AS cancelamento`.execute(db)
+      ).rows[0]!;
+      // Exatamente um vence, e o banco conta a mesma história.
+      expect([entregou.status, cancelou.status].filter((x) => x === "fulfilled"), `rodada ${rodada}`).toHaveLength(1);
+      if (entregou.status === "fulfilled") {
+        vencedores.add("entregue");
+        expect(estado, `rodada ${rodada}`).toEqual({ fim: "fechado", entregue: true, cancelamento: false });
+        expect(((cancelou as PromiseRejectedResult).reason as ErroDeRegra).codigo).toBe("conflito");
+      } else {
+        vencedores.add("cancelado");
+        expect(estado, `rodada ${rodada}`).toEqual({ fim: "cancelado", entregue: false, cancelamento: true });
+        expect(((entregou as PromiseRejectedResult).reason as ErroDeRegra).codigo).toBe("conflito");
+      }
+    }
+    // Pelo menos um dos lados venceu; a regra vale para os dois.
+    expect(vencedores.size).toBeGreaterThanOrEqual(1);
+  });
+
+  it("M2: entregue sem fechar (conta não quitada) fica 'Entregue, falta fechar': não sai de novo, não se cancela; o Entregue repetido fecha", async () => {
+    const p = await naRua();
+    // O estado que só o pagar na entrega (desligado) produz: o Entregue gravado com o pedido ainda aberto. Gravado direto no
+    // banco (o domínio fecha na mesma transação quando a conta está quitada), com a liberação do caixa (parte 2: sem ela, o
+    // banco recusa o Entregue sem o código).
+    await sql`INSERT INTO entrega_codigo_liberacao (entrega_id, tipo, motivo, por) VALUES (${p.entregaId}, 'sem_codigo', 'Teste do M2', ${caixa.usuarioId})`.execute(db);
+    await sql`INSERT INTO entrega_evento (entrega_id, tipo, por) VALUES (${p.entregaId}, 'entregue', ${motoboy.usuarioId})`.execute(db);
+    expect(await fim(p.pedidoId)).toBeNull();
+    expect(await naFila(p.pedidoId)).toMatchObject({ situacao: "entregue_falta_fechar", motoboy: motoboy.nome, entregaId: null });
+    expect((await erroDe(montarSaida(db, caixa, { motoboyId: motoboy2.usuarioId, pedidoIds: [p.pedidoId] }))).message).toMatch(/já foi entregue .*falta o caixa marcar Pago/);
+    // Cancelar pedido entregue: recusado (a tela já mostra o porquê).
+    expect(await verPedidoOnlineParaCancelar(db, gerente, { pedidoId: p.pedidoId })).toMatchObject({ podeCancelar: false, porqueNao: expect.stringMatching(/motoboy já entregou/) });
+    expect((await erroDe(cancelar(p.pedidoId))).message).toMatch(/motoboy já entregou/);
+    // O Entregue repetido (o celular reenvia) fecha agora, na mesma transação; repetir de novo não fecha duas vezes.
+    await entregar(motoboy, p.entregaId);
+    await entregar(motoboy, p.entregaId);
+    expect(await fim(p.pedidoId)).toBe("fechado");
+    const fechou = await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE alvo_tipo = 'pedido' AND alvo_id = ${String(p.pedidoId)} AND detalhes->>'operacao' = 'pedido_fechado'`.execute(db);
+    expect(fechou.rows[0]!.n).toBe(1);
+    expect(await eventos(p.entregaId)).toEqual(["aceita", "saiu", "entregue"]);
+  });
+
+  it("B2: o pedido de entrega que não terminou continua na fila depois de 24 h (o que voltou também)", async () => {
+    const p = await pedidoNoCaixa();
+    // O pedido "de anteontem": só o teste muda a hora (o gatilho de só inserção fica desligado o mínimo, nesta transação).
+    await db.transaction().execute(async (trx) => {
+      await sql`ALTER TABLE loja_pedido DISABLE TRIGGER loja_pedido_imutavel`.execute(trx);
+      await sql`UPDATE loja_pedido SET criado_em = criado_em - interval '3 days' WHERE pedido_id = ${p.pedidoId}`.execute(trx);
+      await sql`ALTER TABLE loja_pedido ENABLE TRIGGER loja_pedido_imutavel`.execute(trx);
+    });
+    expect(await naFila(p.pedidoId)).toMatchObject({ situacao: "para_sair" });
+    await terminar(p.pedidoId);
+  });
+
+  it("B1: com a parte 2, o código está ligado e a trava da skill publicar (o mesmo comando) não acusa TRAVADO", () => {
+    expect(ENTREGA_EXIGE_CODIGO).toBe(true);
+    const raiz = join(import.meta.dirname, "..", "..", "..");
+    const skill = readFileSync(join(raiz, ".claude", "skills", "publicar", "SKILL.md"), "utf8");
+    const comando = skill.match(/`(test -f packages\/banco\/migracoes\/0099_entregas\.up\.sql[^`]+)`/)?.[1];
+    expect(comando).toBeTruthy();
+    expect(execFileSync("bash", ["-c", `${comando} || true`], { cwd: raiz, encoding: "utf8" })).not.toContain("TRAVADO");
   });
 });
 
