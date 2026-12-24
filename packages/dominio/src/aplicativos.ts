@@ -142,7 +142,7 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         caminho: "/caixa/motoboys",
         texto: "Motoboys",
         acao: "motoboys.organizar",
-        etapa: "E18",
+        etapa: "E29",
         icone: "moto",
       },
       {
@@ -626,7 +626,7 @@ export const APLICATIVOS: readonly Aplicativo[] = [
     codigo: "entregas",
     nome: "Entregas",
     caminho: "/entregas",
-    descricao: "Entregas atribuídas a você, com o código de confirmação.",
+    descricao: "Entregas atribuídas a você: aceitar, sair e entregar.",
     aparelho: "celular",
     itens: [
       {

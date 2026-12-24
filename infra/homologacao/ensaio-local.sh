@@ -350,7 +350,20 @@ done
 sem_permissao como_loja "DELETE FROM clube_carrinho WHERE false" "a loja apagou direto um carrinho do Clube"
 sem_permissao como_worker "SELECT clube_carrinho_guardar(0, 'xxxxxxxx', '[]') WHERE false" "o worker guarda carrinho do Clube"
 como_worker "SELECT clube_carrinhos_vencer() WHERE false" >/dev/null || falha "o worker não apaga os carrinhos vencidos do Clube"
-ok "autor técnico da loja sem senha, cargo nem CPF; login só de números recusado; worker sem o CPF da equipe; extrato de pontos só lido pelo aplicativo e pelo worker; prêmios, itens de prêmio, valor de referência, entradas e alterações para conferir e cortesia de aniversário e carrinhos do Clube com o mínimo de cada papel"
+# Entregas do motoboy (migração 0099, decisão 0073; revisão do PR 399, B3): a gestão grava; o worker só lê; a loja lê só o
+# pedido, a tentativa, o passo e a hora (nem a saída, nem o motivo do "não entregue").
+como_app "INSERT INTO entrega_evento (entrega_id, tipo, por) SELECT 0, 'aceita', 0 WHERE false" >/dev/null || falha "a gestão não grava os passos da entrega"
+como_worker "SELECT count(*) FROM entrega_saida, entrega, entrega_evento" >/dev/null || falha "o worker não lê as entregas"
+for t in "entrega_saida (unidade_id, motoboy_id, criada_por) SELECT 0, 0, 0" "entrega (saida_id, pedido_id, ordem, tentativa) SELECT 0, 0, 1, 1" "entrega_evento (entrega_id, tipo, por) SELECT 0, 'aceita', 0"; do
+  sem_permissao como_worker "INSERT INTO $t WHERE false" "o worker gravou nas entregas ($t)"
+done
+como_loja "SELECT e.id, e.pedido_id, e.tentativa, x.entrega_id, x.tipo, x.em FROM entrega e JOIN entrega_evento x ON x.entrega_id = e.id LIMIT 1" >/dev/null || falha "a loja não lê a entrega para a página do pedido"
+sem_permissao como_loja "SELECT motivo FROM entrega_evento LIMIT 1" "a loja leu o motivo do não entregue"
+sem_permissao como_loja "SELECT count(*) FROM entrega_saida" "a loja leu a saída (quem é o motoboy)"
+como_app "SELECT count(*) FROM entrega_pedido_aberto" >/dev/null || falha "a gestão não lê a lista dos pedidos de entrega abertos"
+sem_permissao como_app "INSERT INTO entrega_pedido_aberto (pedido_id, unidade_id) SELECT 0, 0 WHERE false" "a gestão gravou direto na lista dos pedidos de entrega abertos"
+sem_permissao como_worker "SELECT count(*) FROM entrega_pedido_aberto" "o worker leu a lista dos pedidos de entrega abertos"
+ok "autor técnico da loja sem senha, cargo nem CPF; login só de números recusado; worker sem o CPF da equipe; extrato de pontos só lido pelo aplicativo e pelo worker; prêmios, itens de prêmio, valor de referência, entradas e alterações para conferir, cortesia de aniversário e carrinhos do Clube com o mínimo de cada papel; entregas gravadas só pela gestão"
 
 compose up -d gestao loja site worker caddy
 curlk() { curl -sk --connect-to "$1:443:127.0.0.1:$PORTA_HTTPS" "${@:2}"; }

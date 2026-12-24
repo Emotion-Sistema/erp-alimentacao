@@ -531,6 +531,9 @@ function porqueNaoCancela(o: LinhaDoOnline): string | null {
 const esquemaPedido = z.object({ pedidoId: id("Pedido") }).strict();
 
 /** O pedido online, para a gerência conferir antes de cancelar (sem dado pessoal do cliente). */
+/** E29 (revisão do PR 399, M1): pedido entregue pelo motoboy não se cancela por aqui. */
+const MOTOBOY_JA_ENTREGOU = "O motoboy já entregou este pedido: ele não pode ser cancelado aqui. Se precisar devolver o dinheiro, fale com o financeiro.";
+
 export async function verPedidoOnlineParaCancelar(db: Banco, ator: Ator | null, dados: unknown): Promise<PedidoOnlineParaCancelar> {
   const quem = await daUnidade(db, ator, "pagamento_online.devolver", "pedido");
   const d = validar(esquemaPedido, dados);
@@ -541,7 +544,8 @@ export async function verPedidoOnlineParaCancelar(db: Banco, ator: Ator | null, 
       SELECT pr.nome, i.quantidade, coalesce(i.total_centavos, 0) AS total FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
       JOIN produto pr ON pr.id = i.produto_id WHERE r.pedido_id = ${d.pedidoId} AND i.removido_em IS NULL ORDER BY i.id`.execute(db)
   ).rows;
-  const porque = porqueNaoCancela(o);
+  const entreguePeloMotoboy = (await sql`SELECT 1 FROM entrega e JOIN entrega_evento x ON x.entrega_id = e.id AND x.tipo = 'entregue' WHERE e.pedido_id = ${d.pedidoId}`.execute(db)).rows.length > 0;
+  const porque = porqueNaoCancela(o) ?? (entreguePeloMotoboy ? MOTOBOY_JA_ENTREGOU : null);
   return {
     pedidoId: d.pedidoId,
     forma: o.forma,
@@ -622,6 +626,10 @@ export async function cancelarPedidoOnlinePago(
     const porque = porqueNaoCancela(o);
     if (porque) throw new ErroDeRegra("conflito", porque);
     if ((await sql`SELECT 1 FROM pedido_fim WHERE pedido_id = ${d.pedidoId}`.execute(trx)).rows.length) throw new ErroDeRegra("conflito", "Este pedido já foi encerrado.");
+    // O motoboy já entregou (E29, revisão do PR 399, M1; o pedido está travado acima): não cancela por aqui. Devolver o dinheiro
+    // de um pedido entregue é estorno feito à mão, fora deste caminho.
+    if ((await sql`SELECT 1 FROM entrega e JOIN entrega_evento x ON x.entrega_id = e.id AND x.tipo = 'entregue' WHERE e.pedido_id = ${d.pedidoId}`.execute(trx)).rows.length)
+      throw new ErroDeRegra("conflito", MOTOBOY_JA_ENTREGOU);
     const producao = await producaoDoPedido(trx, d.pedidoId);
     // 2. O cancelamento gravado (o banco só deixa o pagamento pago ir para a devolução com ele).
     await sql`INSERT INTO loja_pedido_cancelamento (loja_pedido_id, chave, motivo, material_serve, producao, por)

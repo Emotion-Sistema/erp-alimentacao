@@ -16,6 +16,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { criarBanco, sql, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
+  aceitarSaida,
+  montarSaida,
+  sairComASaida,
   abrirRetiradas,
   apagarContaDoCliente,
   APARELHOS_POR_PEDIDO,
@@ -74,6 +77,8 @@ let worker: Banco;
 let soAvisos: Banco;
 let gerente: Ator;
 let atendente: Ator;
+let caixa: Ator;
+let motoboy: Ator;
 let burger: number;
 let refri: number;
 let bairroId: number;
@@ -88,6 +93,8 @@ const REGRAS = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos
 const telefone = () => `329${String(10_000_000 + Math.floor(Math.random() * 89_999_999)).slice(0, 8)}`;
 const email = () => `avisos.${s}.${++n}@exemplo.com`;
 const DURANTE = { ERP_AMBIENTE: "desenvolvimento" } as const;
+/** O conteúdo do aviso sem os campos sorteados (`ref` e `etiqueta`): o que se procura de dado pessoal não pode bater por acaso no UUID. */
+const semIdsSorteados = (c: Record<string, unknown>) => JSON.stringify({ ...c, ref: undefined, etiqueta: undefined });
 const ENDERECO = { rua: "Rua dos Avisos Escondidos", numero: "777", complemento: "Casa 9", referencia: "Perto da praça secreta", cep: "36099777" };
 /** Um papel só deste arquivo: lê tudo, mas só grava nas três tabelas dos avisos (prova do RC-01). */
 const PAPEL_SO_AVISOS = `erp_teste_so_avisos_${s.replace(/[^a-z0-9]/g, "")}`;
@@ -133,6 +140,8 @@ beforeAll(async () => {
   soAvisos = comoPapel(PAPEL_SO_AVISOS, 2);
   gerente = await atorDoCargo(db, "gerente_geral");
   atendente = await atorDoCargo(db, "atendente");
+  caixa = await atorDoCargo(db, "caixa");
+  motoboy = await atorDoCargo(db, "motoboy");
   const cat = (await salvarCategoria(db, gerente, { nome: `Avisos ${s}` })).id;
   const chapa = (await salvarTipoDeProducao(db, gerente, { nome: `Chapa avisos ${s}`, area: "cozinha" })).id;
   const carne = (await salvarIngrediente(db, gerente, { nome: nome("Carne"), unidadeBase: "g", area: "cozinha" })).id;
@@ -508,11 +517,12 @@ describe("o envio pelo worker (um aviso por etapa e por inscrição)", () => {
       expect(r.conteudo).toMatchObject({ titulo: "E-MOTION", ref, conta: false });
       expect(r.cabecalhos.topic).toBe(ref.replace(/-/g, ""));
       expect(Number(r.cabecalhos.ttl)).toBe(3600);
-      // Sem a referência (um UUID sorteado, conferida acima): os dígitos dela podiam conter o número do pedido ou o total por
-      // acaso (CI do PR 401: a ref "...c9925e..." tinha o "925").
-      const semARef = r.texto.split(ref).join("<ref>");
+      // Procura no que o aviso mostra, sem os dois campos sorteados (`ref` e `etiqueta`, um UUID): um número curto como o do
+      // pedido pode aparecer por acaso dentro do UUID (falha intermitente achada na E29). Eles são conferidos acima e aqui.
+      expect(r.conteudo.etiqueta).toBe(`${ref}:${r.conteudo.etapa}`);
+      const visivel = semIdsSorteados(r.conteudo);
       for (const proibido of [tel, tel.slice(-8), "Maria", "Souza", "Burger", "Refri", "R$", String(p.total), String(p.pedidoId), ENDERECO.rua])
-        expect(semARef, proibido).not.toContain(proibido);
+        expect(visivel, proibido).not.toContain(proibido);
     }
     expect(deste.map((r) => r.cabecalhos.urgency)).toEqual(["normal", "normal", "high"]);
     // Nada mais a avisar: a inscrição termina e o endereço e as chaves do aparelho saem (ficam a hora e o motivo).
@@ -526,7 +536,7 @@ describe("o envio pelo worker (um aviso por etapa e por inscrição)", () => {
     expect(push.textosDe(aparelho)).toHaveLength(3);
   });
 
-  it("entrega: pago, em preparo, pronto e saiu para entrega; o Peguei na entrega não avisa", async () => {
+  it("entrega: pago, em preparo, pronto e saiu para entrega (no Saí do motoboy); o Peguei e o 'Levei ao caixa' não avisam", async () => {
     const p = await pagar({ receber: "entrega", nomeDoCliente: "Carlos Entrega" });
     await confirmar(p.segredo);
     // Ligou depois de pago: a pessoa já viu "pago"; o primeiro aviso é o "em preparo".
@@ -542,12 +552,21 @@ describe("o envio pelo worker (um aviso por etapa e por inscrição)", () => {
     await pegarRetirada(db, atendente, { retiradaId: rt });
     await volta();
     expect(push.textosDe(aparelho)).toEqual(["Pedido de Carlos: em preparo", "Pedido de Carlos: pronto"]);
+    // "Levei ao caixa" (E29, decisão 0073): o pedido ainda não saiu, nenhum aviso.
     await entregarRetirada(db, atendente, { retiradaId: rt });
+    await volta();
+    expect(push.textosDe(aparelho)).toEqual(["Pedido de Carlos: em preparo", "Pedido de Carlos: pronto"]);
+    // O Saí do motoboy: "saiu para entrega".
+    const { saidaId } = await montarSaida(db, caixa, { motoboyId: motoboy.usuarioId, pedidoIds: [p.pedidoId] });
+    await aceitarSaida(db, motoboy, { saidaId });
+    await volta();
+    expect(push.textosDe(aparelho)).toHaveLength(2);
+    await sairComASaida(db, motoboy, { saidaId });
     await volta();
     expect(push.textosDe(aparelho)).toEqual(["Pedido de Carlos: em preparo", "Pedido de Carlos: pronto", "Pedido de Carlos: saiu para entrega"]);
     // O endereço da entrega nunca vai no aviso.
     for (const r of push.recebidos.filter((x) => x.endpoint === aparelho.inscricao.endpoint))
-      for (const proibido of [ENDERECO.rua, ENDERECO.numero, ENDERECO.complemento, NOME_DO_BAIRRO]) expect(r.texto.split(String(r.conteudo.ref)).join("<ref>")).not.toContain(proibido);
+      for (const proibido of [ENDERECO.rua, ENDERECO.numero, ENDERECO.complemento, NOME_DO_BAIRRO]) expect(semIdsSorteados(r.conteudo), proibido).not.toContain(proibido);
     await volta();
     expect((await inscricao(ref)).motivo).toBe("pedido_terminou");
   });

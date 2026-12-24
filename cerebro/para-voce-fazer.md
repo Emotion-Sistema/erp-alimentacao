@@ -4,7 +4,21 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 
 ## Agora (para começar)
 
-- [ ] 👉 (24/12) Clube: responder "ok" (ou o que mudar) às hipóteses H73 a H78 da decisão 0072 (pendência na página de
+- [ ] 👉 (24/12) Clube H79: "ok" (aceitar por ora) ou "impedir" (conta apagada e recriada com o mesmo CPF ganha a
+  cortesia de novo no mesmo ano). Antes de ir ao ar.
+- [ ] 👉 (24/12) Entregas: quanto o motoboy recebe; bairros com taxa e tempo; pagar na entrega (sim/não, como); serviço de
+  mapa (agora não). Na página de acompanhamento.
+- [x] (24/12, noite) **E29 Entregas, decisão 0073:** hipóteses aprovadas pela autorização de 24/12 à noite ("Faça o que for
+  melhor e o que recomenda"), menos H15, H19 e H21 (abertas, item acima). Se quiser mudar alguma, diga o número.
+  As principais, em palavras simples:
+  1. H2: o atendente leva o pedido de entrega pronto ao caixa e toca "Levei ao caixa"; só então o caixa monta a saída.
+  2. H3: o pedido de entrega só fecha quando o motoboy toca Entregue na porta do cliente.
+  3. H5 e H6: só motoboy que entrou no aplicativo (no turno) recebe saída; até 6 pedidos por saída.
+  4. H8: o caixa tira um pedido do motoboy só antes de ele sair.
+  5. H11 e H12: o motoboy vê o endereço e os itens; o telefone só aparece depois do "Saí", com Ligar e WhatsApp.
+  6. H14 e H15: o tempo de entrega continua o fixo por bairro (tela Loja online); nenhum serviço de mapa por enquanto.
+  7. H16: a parte 1 só vai para o ar junto com a parte 2 (o código de 4 dígitos).
+- [x] ✔ 24/12 ("Restante ok"; H75: ainda é teste) Clube: responder "ok" (ou o que mudar) às hipóteses H73 a H78 da decisão 0072 (pendência na página de
   acompanhamento).
 - [ ] 👉 (24/12, opcional) O servidor da homologação pede reinício ("System restart required"): num momento calmo, no
   terminal do servidor, `reboot`; o sistema volta sozinho em 1 a 2 minutos.
@@ -31,7 +45,8 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
      atendimento, **Peguei**: chega "... pronto para retirada".
   5. Tocar no aviso: abre a página do pedido.
   6. Fazer outro pedido, agora para **entrega**, e ligar os avisos de novo. Os avisos são: pagamento confirmado, em
-     preparo, pronto e, quando o atendente tocar **Entregue**, saiu para entrega.
+     preparo, pronto e saiu para entrega. Desde a E29 (decisão 0073, quando o PR da parte 1 entrar), o "saiu para entrega"
+     vem quando o **motoboy toca Saí** no aplicativo dele (o Entregue do atendente nesse pedido virou "Levei ao caixa").
   7. Num terceiro pedido, ligar os avisos e tocar **"Parar os avisos"**: aparece "Os avisos deste pedido foram desligados
      neste aparelho." e não chega mais nada desse pedido.
   8. Se quiser, repetir no treino (loja-treino), que tem os avisos com chaves só dele.

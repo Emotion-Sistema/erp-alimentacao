@@ -110,7 +110,7 @@ estação): recebe só a identidade nova, sem menu (parte 12b, `sem-casca.css`).
 | 20 | `/cadastros/tipos-producao` | Tipos de produção (leva a `/configuracoes`, seção Cozinha e previsão) | 8 | Configurações (endereço antigo, redireciona) |
 | 21 | `/caixa/funcionario` | Conta do funcionário | 12 | Aplicativo de função (caixa) |
 | 22 | `/caixa/mesas` | Mapa de mesas do caixa | 12 | Aplicativo de função (caixa) |
-| 23 | `/caixa/motoboys` | Motoboys | 12 | Aplicativo de função (caixa) |
+| 23 | `/caixa/motoboys` | Motoboys (fila de expedição e motoboys no turno; E29, decisão 0073) | 12 | Aplicativo de função (caixa), lista padrão |
 | 24 | `/caixa` | Início do turno | 12 | Aplicativo de função (caixa) |
 | 25 | `/caixa/receber` | Receber | 12 | Aplicativo de função (caixa) |
 | 26 | `/clube` | Clube E-MOTION | 11 | Lista padrão + gaveta |
@@ -119,7 +119,7 @@ estação): recebe só a identidade nova, sem menu (parte 12b, `sem-casca.css`).
 | 29 | `/consumo-funcionarios` | Consumo dos funcionários | 10 | Painel |
 | 30 | `/empresas` | Empresas (orçamentos do site) | 11 | Lista padrão + gaveta |
 | 31 | `/entrar` | Entrada | 12 | Sem casca |
-| 32 | `/entregas` | Minhas entregas | 12 | Aplicativo de função (motoboy) |
+| 32 | `/entregas` | Minhas entregas (saídas do motoboy; E29, decisão 0073) | 12 | Aplicativo de função (motoboy), celular |
 | 33 | `/estacao` | Tablet da estação | 12 | Sem casca (aplicativo de função da cozinha) |
 | 34 | `/estacoes` | Estações (leva a `/configuracoes`, seção Cozinha e previsão) | 8 | Configurações (endereço antigo, redireciona) |
 | 35 | `/estoque/compras` | Compras do estoque (Reposição e Entradas) | 6 | Lista padrão (+ gaveta da entrada e dos pedidos) |

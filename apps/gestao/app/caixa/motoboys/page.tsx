@@ -1,7 +1,19 @@
-import { paginaDoItem } from "../../pagina-do-item";
+import { Casca } from "../../Casca";
+import { carregarAtor } from "../../sessao-servidor";
+import { Expedicao } from "./Expedicao";
+import "../caixa.css";
 
 export const dynamic = "force-dynamic";
 
-export default function Pagina() {
-  return paginaDoItem("caixa", "/caixa/motoboys", "organizar as entregas e os motoboys que saem da loja.");
+/**
+ * Motoboys (E29 parte 1, decisão 0073; RC-14): a fila de expedição do caixa e os motoboys no turno. A Casca confere a ação no
+ * servidor (`motoboys.organizar`); cada rota confere de novo.
+ */
+export default async function PaginaMotoboys() {
+  const ator = await carregarAtor();
+  return (
+    <Casca ator={ator} app="caixa" exige="motoboys.organizar">
+      <Expedicao />
+    </Casca>
+  );
 }
