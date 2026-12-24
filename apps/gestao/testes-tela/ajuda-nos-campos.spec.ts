@@ -405,6 +405,22 @@ test.describe("telas internas do administrador", () => {
     await conferirAjuda(page, "clube (agendar campanha)", 4);
   });
 
+  test("Pagamento dos motoboys (Configurações, só os sócios): os três formatos", async ({ page }) => {
+    // E29 parte 3 (decisão 0073): o formato, o valor por entrega e se a não entregue conta; a diária; os bairros.
+    await page.context().clearCookies();
+    await entrar(page, "gerente.geral", true);
+    await page.goto("/configuracoes?secao=motoboys");
+    const formato = page.getByTestId("motoboys-regra-formato");
+    await expect(formato).toBeVisible();
+    await formato.selectOption("por_entrega");
+    await conferirAjuda(page, "configurações (motoboys, por entrega)", 3);
+    await formato.selectOption("diaria");
+    await conferirAjuda(page, "configurações (motoboys, diária)", 2);
+    await formato.selectOption("por_bairro");
+    await conferirAjuda(page, "configurações (motoboys, por bairro)", 3);
+    await formato.selectOption("a_definir");
+  });
+
   test("exemplo abre e fecha, 'todos' vale para a tela e a escolha sobrevive ao recarregar", async ({ page }) => {
     // /turnos leva a Configurações › Loja e horários (decisão 0042, parte 8): o teste olha o bloco da margem.
     await page.goto("/turnos");

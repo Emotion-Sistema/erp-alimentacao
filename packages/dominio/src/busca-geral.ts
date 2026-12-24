@@ -86,6 +86,8 @@ const PALAVRAS_DA_CONFIGURACAO: Readonly<Record<CodigoDaTela, string>> = {
   "precos-site": "precos preco site cardapio online",
   // Loja online (E26 parte 1, decisão 0051).
   "loja-online": "loja online delivery entrega bairro bairros taxa frete gratis pedido minimo limite faixa prazo area retirada pausar",
+  // Pagamento dos motoboys (E29 parte 3, decisão 0073).
+  motoboys: "motoboy motoboys pagamento pagar regra valor entrega diaria bairro prestacao contas",
   // Configuração fiscal (E20 parte 1, decisão 0048).
   fiscal: "nota notas fiscal fiscais nfce emissor regime serie numeracao numero cancelamento prazo homologacao",
 };

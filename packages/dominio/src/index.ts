@@ -115,6 +115,7 @@ export * from "./caixa-cego";
 export * from "./caixa-conta";
 export * from "./entregas";
 export * from "./entregas-codigo";
+export * from "./entregas-prestacao";
 export * from "./caixa-funcionario";
 export * from "./convenios";
 export * from "./convenios-fatura";
