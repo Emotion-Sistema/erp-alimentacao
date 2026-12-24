@@ -1222,6 +1222,10 @@ O que foi construído:
 7. **(B5)** H140 acima.
 8. **(B6)** O presente de 100% avisa que precisa de outro item pago no pedido: no texto do presente ("1 X sem custo, junto de
    pelo menos 1 item pago"), na ajuda do campo da gestão e nas regras dos prêmios (versão nova **2026-12-24d**).
+9. **(B7, só anotar)** O gatilho `loja_rodada_presente_confere` é adiado (roda no fim da transação), fora do SAVEPOINT de
+   `tratarPagamentoOnlineNaTrx`. Se um dia ele recusar, a confirmação inteira do provedor falha e é repetida, em vez de virar
+   "a devolver". Hoje não é alcançável (o "Pagar" já conferiu o presente e o uso é único); é o mesmo padrão de
+   `loja_rodada_so_com_pagamento` (migração 0077). Se mudar, levar a conferência para dentro do SAVEPOINT.
 
 ### Evidência da parte 6a (24/12/2026, migração 0107)
 - `packages/dominio/testes/clube-presentes.teste.ts` (19 testes, 6 da revisão do PR 411; PostgreSQL real; a conta e o "Pagar" pela loja `erp_loja`,
