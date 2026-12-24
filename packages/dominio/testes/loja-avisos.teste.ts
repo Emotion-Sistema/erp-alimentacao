@@ -508,8 +508,11 @@ describe("o envio pelo worker (um aviso por etapa e por inscrição)", () => {
       expect(r.conteudo).toMatchObject({ titulo: "E-MOTION", ref, conta: false });
       expect(r.cabecalhos.topic).toBe(ref.replace(/-/g, ""));
       expect(Number(r.cabecalhos.ttl)).toBe(3600);
+      // Sem a referência (um UUID sorteado, conferida acima): os dígitos dela podiam conter o número do pedido ou o total por
+      // acaso (CI do PR 401: a ref "...c9925e..." tinha o "925").
+      const semARef = r.texto.split(ref).join("<ref>");
       for (const proibido of [tel, tel.slice(-8), "Maria", "Souza", "Burger", "Refri", "R$", String(p.total), String(p.pedidoId), ENDERECO.rua])
-        expect(r.texto, proibido).not.toContain(proibido);
+        expect(semARef, proibido).not.toContain(proibido);
     }
     expect(deste.map((r) => r.cabecalhos.urgency)).toEqual(["normal", "normal", "high"]);
     // Nada mais a avisar: a inscrição termina e o endereço e as chaves do aparelho saem (ficam a hora e o motivo).
@@ -544,7 +547,7 @@ describe("o envio pelo worker (um aviso por etapa e por inscrição)", () => {
     expect(push.textosDe(aparelho)).toEqual(["Pedido de Carlos: em preparo", "Pedido de Carlos: pronto", "Pedido de Carlos: saiu para entrega"]);
     // O endereço da entrega nunca vai no aviso.
     for (const r of push.recebidos.filter((x) => x.endpoint === aparelho.inscricao.endpoint))
-      for (const proibido of [ENDERECO.rua, ENDERECO.numero, ENDERECO.complemento, NOME_DO_BAIRRO]) expect(r.texto).not.toContain(proibido);
+      for (const proibido of [ENDERECO.rua, ENDERECO.numero, ENDERECO.complemento, NOME_DO_BAIRRO]) expect(r.texto.split(String(r.conteudo.ref)).join("<ref>")).not.toContain(proibido);
     await volta();
     expect((await inscricao(ref)).motivo).toBe("pedido_terminou");
   });
