@@ -41,3 +41,12 @@ Versões das regras (decisão 0072): cada `POST /api/clube/regras` grava também
 (`clube_regras_versao`), que vale desde a hora do salvar; o pedido online da loja grava a versão que usou. A faixa
 "Regras em vigor: versão N, desde ... · N membros" (`versao-do-clube`) mostra a versão em vigor e só o NÚMERO de membros.
 O cliente entra no Clube pela conta da loja (`apps/loja/app/entrar/Clube.tsx`; teste de tela `loja-clube.spec.ts`).
+
+## Clube: membros (`membros/`, a aba dos sócios; decisão 0072, parte 7)
+Só consulta, só com `clube.ver_membros` (sócio investidor, sócio gerente e programador). `MembrosDoClube.tsx` na lista padrão
++ gaveta: visões No Clube, Saíram e Todos; a ficha (abas Dados, Compras, Pontos, Carrinhos sem compra). Tipos e textos sem
+banco em `@erp/dominio/clube-membros` (`clube-membros-comum.ts`); regra no servidor em `packages/dominio/src/clube-membros.ts`.
+- `GET /api/clube/membros`: a lista (nome, e-mail, telefone, situação, números). Registrada na auditoria.
+- `POST /api/clube/membros/ficha` com `{ contaId }`: a ficha. Cada abertura registrada na auditoria (sem o dado).
+O CPF, as alergias, o nascimento e o endereço do cadastro do Clube nunca vêm (a gestão nem lê essas tabelas). Teste de tela:
+`apps/gestao/testes-tela/clube-membros.spec.ts`.

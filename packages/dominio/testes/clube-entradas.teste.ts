@@ -540,8 +540,8 @@ describe("o prazo, a conta apagada e os papéis (H44)", () => {
       await sql`UPDATE clube_entrada_conferencia SET pedida_em = clock_timestamp() - interval '31 days' WHERE id = ${conf.id}`.execute(trx);
     });
     const tarefas = tarefasDoClubeNoWorker(worker);
-    expect(tarefas.map((x) => x.nome)).toEqual(["vencer os pontos do Clube", "dar os presentes do Clube", "vencer as entradas no Clube sem conferência"]);
-    const [pontos, presentes, entradas] = tarefas as [TarefaDoWorker, TarefaDoWorker, TarefaDoWorker];
+    expect(tarefas.map((x) => x.nome)).toEqual(["vencer os pontos do Clube", "dar os presentes do Clube", "vencer as entradas no Clube sem conferência", "apagar os carrinhos do Clube com mais de 6 meses"]);
+    const [pontos, presentes, entradas] = tarefas as [TarefaDoWorker, TarefaDoWorker, TarefaDoWorker, TarefaDoWorker];
     const registros: [string, string][] = [];
     const feitas = await rodarCadaTarefa(
       [{ ...pontos, fazer: () => Promise.reject(new Error("pontos fora do ar")) }, { ...presentes, fazer: () => Promise.reject(new Error("presentes fora do ar")) }, entradas],

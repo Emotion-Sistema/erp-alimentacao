@@ -50,6 +50,11 @@ const CLUBE: Acao = "clube.gerenciar";
  * (é com ele que a pessoa fala na loja) e o programador. O administrador não.
  */
 const ENTRADAS: Acao = "clube.conferir_entradas";
+/**
+ * A aba dos sócios (decisão 0072, parte 7, H30; aprovada pela autorização de 24/12/2026): a lista dos membros do Clube e a
+ * ficha de cada um. Só os dois sócios e o programador: nem o administrador, nem o gerente (não sócio), nem o caixa.
+ */
+const MEMBROS: Acao = "clube.ver_membros";
 
 /**
  * Só quem faz o trabalho, nem os sócios pelo cargo (marcar Pago, caixa, cozinha, cafeteria, entregas). O programador tem
@@ -62,11 +67,11 @@ const ESPERADO: Record<Cargo, Acao[]> = {
   // Decisão 0047 (hipótese): o cadastro dos convênios de empresas é dos sócios e do administrador.
   // Decisão 0048 (hipótese): a configuração fiscal e o cadastro fiscal dos produtos, só sócios e administrador.
   // Decisão 0011 (responsável, 19/12/2026): "Definir nova senha" de outra pessoa, só o sócio investidor e o programador.
-  dono: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", ...FINANCEIRO, "funcionarios.aviso_conta", "convenios.gerenciar", CHAVE, CLUBE, ENTRADAS, "usuarios.nova_senha"],
+  dono: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", ...FINANCEIRO, "funcionarios.aviso_conta", "convenios.gerenciar", CHAVE, CLUBE, ENTRADAS, MEMBROS, "usuarios.nova_senha"],
   administrador: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", ...FINANCEIRO, "convenios.gerenciar", CHAVE],
   // Decisão 0041: o sócio gerente tem o mesmo que o sócio investidor; o gerente (não sócio), o que o
   // gerente geral tinha antes.
-  gerente_geral: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", ...FINANCEIRO, "funcionarios.aviso_conta", "convenios.gerenciar", CAFE, CHAVE, CLUBE, ENTRADAS],
+  gerente_geral: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", ...FINANCEIRO, "funcionarios.aviso_conta", "convenios.gerenciar", CAFE, CHAVE, CLUBE, ENTRADAS, MEMBROS],
   // Decisão 0044: a conta do funcionário é dado do financeiro; o gerente (não sócio) não vê.
   gerente: [...GESTAO_SEM_FINANCEIRO, CAFE, ENTRADAS],
   // Decisão 0048 (hipótese): o financeiro e o contador veem as notas fiscais, sem reenviar nem cancelar.
