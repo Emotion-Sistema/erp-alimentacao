@@ -4,7 +4,8 @@ Atualizado em: 23/12/2026
 
 ## Em que pé estamos
 - **24/12: E29 Entregas começou** (autorizada pelo responsável em 24/12). Plano na **decisão 0073** (5 partes; H1 a H22
-  esperam o "ok"; lista em `para-voce-fazer.md`). **Parte 1** (expedição no caixa e aplicativo do motoboy, sem dinheiro e
+  aprovadas pela autorização de 24/12 à noite, menos H15 (mapa), H19 (quanto o motoboy recebe) e H21 (pagar na entrega),
+  que ficam abertas; lista em `para-voce-fazer.md`). **PR 399** (CI verde no 1º commit; o coordenador manda para o revisor). **Parte 1** (expedição no caixa e aplicativo do motoboy, sem dinheiro e
   sem código) na branch `feat/e29-entregas-p1`, **migração 0099** (a 0098 é do Clube, em outra sessão; quem entrar
   depois renumera se preciso). O que mudou: o Entregue do atendente no pedido de entrega virou "Levei ao caixa" (não fecha
   o pedido); o caixa monta a saída em Motoboys; o motoboy aceita, toca Saí (o cliente vê "Saiu para entrega") e Entregue

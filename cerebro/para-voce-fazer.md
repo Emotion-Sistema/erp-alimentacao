@@ -4,7 +4,8 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 
 ## Agora (para começar)
 
-- [ ] 👉 (24/12) **E29 Entregas, decisão 0073:** responder às hipóteses **H1 a H22** ("ok" ou o número que quer mudar).
+- [x] (24/12, noite) **E29 Entregas, decisão 0073:** hipóteses aprovadas pela autorização de 24/12 à noite ("Faça o que for
+  melhor e o que recomenda"), menos H15, H19 e H21 (abertas, item abaixo). Se quiser mudar alguma, diga o número.
   As principais, em palavras simples:
   1. H2: o atendente leva o pedido de entrega pronto ao caixa e toca "Levei ao caixa"; só então o caixa monta a saída.
   2. H3: o pedido de entrega só fecha quando o motoboy toca Entregue na porta do cliente.
@@ -13,7 +14,8 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   5. H11 e H12: o motoboy vê o endereço e os itens; o telefone só aparece depois do "Saí", com Ligar e WhatsApp.
   6. H14 e H15: o tempo de entrega continua o fixo por bairro (tela Loja online); nenhum serviço de mapa por enquanto.
   7. H16: a parte 1 só vai para o ar junto com a parte 2 (o código de 4 dígitos).
-- [ ] 👉 (24/12) **E29, o que só você pode decidir** (sem isso a parte 3, prestação de contas, não começa):
+- [ ] 👉 (24/12) **E29, o que só você pode decidir** (a parte 3 pode ser construída com o valor "a definir", mas o acerto em
+  dinheiro com o motoboy só vale depois da sua resposta):
   1. **Regras do motoboy (H19):** como ele recebe por entrega (valor fixo por entrega, parte da taxa de entrega, diária
      ou outra regra) e se a regra muda por bairro ou horário.
   2. **Área e taxa de verdade:** a lista de bairros atendidos, com a taxa e o tempo de entrega de cada um (hoje só há os

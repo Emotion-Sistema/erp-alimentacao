@@ -1,8 +1,11 @@
 # 0073: entregas e aplicativo do motoboy (E29)
 
 - Data: 24/12/2026
-- Status: **proposta**. O responsável autorizou começar a E29 em 24/12/2026. As hipóteses H1 a H22 esperam o "ok" (ou o
-  número que ele quer mudar). A parte 1 foi construída com as recomendações abaixo; tudo nela é reversível.
+- Status: **aceita** (parcial). O responsável autorizou começar a E29 em 24/12/2026 e, na noite de 24/12, autorizou seguir as
+  recomendações ("Faça o que for melhor e o que recomenda"). Por isso as hipóteses com recomendação estão **aprovadas pela
+  autorização de 24/12, noite**. Ficam **abertas** só as que pedem regra de dinheiro que só ele define (H19, quanto o motoboy
+  recebe), ligar pagar na entrega (H21: continua desligado) e qualquer serviço pago de mapa (H15: nada contratado). A parte
+  1 foi construída com as recomendações; tudo nela é reversível.
 - Assunto da sessão: E29 Entregas (RC-14; ideia nº 23, tempo de rota)
 
 ## Contexto
@@ -107,46 +110,46 @@ tem prova). Fica escrito na skill `publicar`.
   Qualquer um deles recebe o endereço do cliente: antes de ligar, perguntar ao jurídico (LGPD, envio a terceiro) e
   registrar a escolha numa decisão nova. Nenhuma API foi testada; nada aqui garante compatibilidade.
 
-### 4. Hipóteses (esperam o "ok"; a recomendação está em cada uma)
-- **H1. As 5 partes** da tabela do item 1, nessa ordem (P1, P2, P3, P4; P5 só se ligar pagar na entrega). Recomendo: sim.
+### 4. Hipóteses (a recomendação está em cada uma; marcadas como aprovadas ou abertas em 24/12, noite)
+- **H1. As 5 partes** da tabela do item 1, nessa ordem (P1, P2, P3, P4; P5 só se ligar pagar na entrega). Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
 - **H2. O atendente leva o pedido pronto ao caixa** e toca "Levei ao caixa"; só então o caixa monta a saída. Alternativa:
   o caixa monta a saída assim que a cozinha termina, sem o toque do atendente. Recomendo o toque: o caixa sabe que a
-  sacola está na mão dele.
-- **H3. O pedido de entrega só fecha com o Entregue do motoboy.** Recomendo: sim (é o "Entregue" de verdade).
+  sacola está na mão dele. **Aprovada pela autorização de 24/12, noite.**
+- **H3. O pedido de entrega só fecha com o Entregue do motoboy.** Recomendo: sim (é o "Entregue" de verdade). **Aprovada pela autorização de 24/12, noite.**
 - **H4. Montar a saída**: quem tem "Organizar motoboys" (caixa, sócios, administrador, gerente, programador), como na
-  matriz. Recomendo: manter.
+  matriz. Recomendo: manter. **Aprovada pela autorização de 24/12, noite.**
 - **H5. Só motoboy no turno** recebe saída (entrou no aparelho com o cargo Motoboy e está dentro do turno). Recomendo: sim
-  (senão a entrega fica com quem não está trabalhando).
-- **H6. Até 6 pedidos por saída.** Recomendo: 6 (ajustável).
-- **H7. A ordem da saída** é a escolhida pelo caixa (a ordem dos toques). A ordem sugerida chega na P4. Recomendo: sim.
-- **H8. Tirar do motoboy** só antes do Saí; depois, só o motoboy encerra. Recomendo: sim.
+  (senão a entrega fica com quem não está trabalhando). **Aprovada pela autorização de 24/12, noite.**
+- **H6. Até 6 pedidos por saída.** Recomendo: 6 (ajustável). **Aprovada pela autorização de 24/12, noite.**
+- **H7. A ordem da saída** é a escolhida pelo caixa (a ordem dos toques). A ordem sugerida chega na P4. Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
+- **H8. Tirar do motoboy** só antes do Saí; depois, só o motoboy encerra. Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
 - **H9. Aceitar é da saída inteira** (um toque) e o Saí também; Cheguei, Entregue e Não entregue são de cada pedido.
-  Recomendo: sim.
+  Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
 - **H10. Motivos do Não entregue**: ausente, endereço errado, recusou, outro (com texto). A foto opcional do RC-14 fica para
-  depois (guardar foto do cliente pede cuidado de LGPD). Recomendo: sim.
+  depois (guardar foto do cliente pede cuidado de LGPD). Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
 - **H11. O que o motoboy vê**: primeiro nome, itens, endereço completo com referência e "valor a receber R$ 0,00 (pago
-  online)". Telefone só depois do Saí e até o fim. Recomendo: sim.
+  online)". Telefone só depois do Saí e até o fim. Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
 - **H12. Mensagem ao cliente pelo WhatsApp** (o botão abre a conversa no WhatsApp do aparelho) e Ligar pelo telefone.
-  Recomendo: sim (a casa já atende pelo WhatsApp).
-- **H13. Abrir no mapa** pelo aplicativo de navegação que estiver no celular (sem serviço contratado). Recomendo: sim.
+  Recomendo: sim (a casa já atende pelo WhatsApp). **Aprovada pela autorização de 24/12, noite.**
+- **H13. Abrir no mapa** pelo aplicativo de navegação que estiver no celular (sem serviço contratado). Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
 - **H14. Tempo fixo por bairro**: continua na tela Loja online, com a permissão de hoje (sócios, administrador e
-  gerente). Se quiser só os sócios, avise. Recomendo: manter.
+  gerente). Se quiser só os sócios, avise. Recomendo: manter. **Aprovada pela autorização de 24/12, noite.**
 - **H15. Serviço de mapa**: nenhum por enquanto; decidir depois de ver a P4 funcionando com o tempo por bairro.
-  Recomendo: esperar.
-- **H16. Trava da publicação**: a P1 só vai para a produção junto com a P2 (código). Recomendo: sim.
+  Recomendo: esperar. **Aberta:** "nenhum por enquanto" vale (nada contratado); escolher e contratar um serviço de mapa fica com o responsável.
+- **H16. Trava da publicação**: a P1 só vai para a produção junto com a P2 (código). Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
 - **H17 (P2). Código**: 4 dígitos sorteados por entrega, mostrados só na página do pedido do cliente; 3 erros seguidos
   travam o Entregue daquela entrega e avisam o caixa e o supervisor; o caixa libera depois de falar com o cliente.
-  Recomendo: sim.
+  Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
 - **H18 (P2). Sem sinal**: o aparelho guarda o toque (Entregue com o código) e envia ao reconectar; o servidor aceita uma
-  vez só. Recomendo: sim.
+  vez só. Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
 - **H19 (P3). Quanto o motoboy recebe** por entrega: **regra do responsável** (valor fixo por entrega, parte da taxa de
-  entrega, diária, ou outra). Sem essa resposta a P3 não começa.
+  entrega, diária, ou outra). Sem essa resposta, a P3 pode ser construída com a regra como cadastro dos sócios (valor fixo por entrega, começando vazio: "a definir"), sem valor inventado; o acerto em dinheiro só vale depois que o valor for cadastrado. **Aberta:** o valor e a forma são do responsável.
 - **H20 (P3). Quando presta contas**: por saída ou no fim do turno (os dois, como o RC-14). Diferença só com
-  justificativa, e fica registrada. Recomendo: sim.
+  justificativa, e fica registrada. Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
 - **H21 (P5). Pagar na entrega**: continua desligado até o responsável decidir (pendência 15). Se ligar: dinheiro com
-  troco, cartão na maquininha e Pix gerado pelo sistema, nunca comprovante por foto.
+  troco, cartão na maquininha e Pix gerado pelo sistema, nunca comprovante por foto. **Aberta:** continua desligado (é a recomendação e o estado do banco); ligar fica com o responsável.
 - **H22. Aparelho do motoboy**: o celular Android da empresa, com login próprio (como pede o RC-12); se for o celular dele,
-  é a pendência 39 (a decidir).
+  é a pendência 39 (a decidir). **Aprovada pela autorização de 24/12, noite.**
 
 ## Alternativas descartadas
 - **O caixa marcar Entregue no lugar do motoboy**: o Entregue é de quem entrega (matriz); o caixa organiza.
