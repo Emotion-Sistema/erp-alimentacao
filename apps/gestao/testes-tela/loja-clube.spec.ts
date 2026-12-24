@@ -38,7 +38,14 @@ test.afterAll(() => {
 
 const produto = (page: Page, nome: string) => page.locator(".lo-produto", { has: page.getByText(nome, { exact: true }) });
 
-async function criarConta(page: Page, email: string) {
+/**
+ * O telefone da conta. Os testes que chegam ao "Pagar" (e deixam um pedido esperando o Pix) usam um telefone só deles: o
+ * limite de pedidos sem pagar por telefone (2) é do servidor inteiro, e o telefone padrão é o mesmo de loja-pagamento.spec.ts
+ * (o convênio de lá recusava "Você já tem pedido esperando o pagamento"; CI do PR 407).
+ */
+const telefoneSoDoTeste = () => `(32) 9${String(Date.now()).slice(-4)}-${String(Math.floor(Math.random() * 10_000)).padStart(4, "0")}`;
+
+async function criarConta(page: Page, email: string, telefone = "(32) 98888-4321") {
   await page.goto(URL_LOJA + "/entrar");
   await page.getByLabel("E-mail").fill(email);
   await page.getByRole("button", { name: "Receber o código" }).click();
@@ -46,7 +53,7 @@ async function criarConta(page: Page, email: string) {
   await page.getByLabel("Código").fill(codigo);
   await page.getByRole("button", { name: "Entrar" }).click();
   await page.getByRole("textbox", { name: "Nome", exact: true }).fill("Cliente do Clube");
-  await page.getByLabel("Telefone com DDD").fill("(32) 98888-4321");
+  await page.getByLabel("Telefone com DDD").fill(telefone);
   await page.getByRole("checkbox", { name: /Autorizo a E-MOTION a guardar meu nome/ }).check();
   await page.getByRole("button", { name: "Criar a conta" }).click();
   await expect(page.getByRole("heading", { name: "Olá, Cliente do Clube" })).toBeVisible();
@@ -263,7 +270,7 @@ test("carrinho fantasma (revisão do PR 401): depois do Pagar, a mesma lista vai
   pagamentoOnline(true);
   try {
     const email = `tela.fantasma.${Date.now()}@exemplo.com`;
-    await criarConta(page, email);
+    await criarConta(page, email, telefoneSoDoTeste());
     await pedirParaEntrar(page, cpfFicticio(), "1985-06-07", `Casa fantasma ${Date.now()}`);
     await expect(page.getByText("Pronto: você está no Clube E-MOTION.")).toBeVisible();
     const carrinhos = () => consultar(`SELECT count(*) FROM clube_carrinho k JOIN cliente_dados d ON d.conta_id = k.conta_id WHERE d.email = '${email}'`);
@@ -299,7 +306,7 @@ test("depois do Pagar, o endereço corrigido (os mesmos itens) fica na conta; o 
   pagamentoOnline(true);
   try {
     const email = `tela.endereco.${Date.now()}@exemplo.com`;
-    await criarConta(page, email);
+    await criarConta(page, email, telefoneSoDoTeste());
     await pedirParaEntrar(page, cpfFicticio(), "1986-07-08", `Casa endereço ${Date.now()}`);
     await expect(page.getByText("Pronto: você está no Clube E-MOTION.")).toBeVisible();
     const numeroNaConta = () => consultar(`SELECT endereco ->> 'numero' FROM cliente_dados WHERE email = '${email}'`);
