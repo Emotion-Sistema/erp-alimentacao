@@ -41,10 +41,22 @@ CREATE FUNCTION clube_chave_ligada(p_chave text) RETURNS boolean LANGUAGE sql ST
 $$;
 REVOKE ALL ON FUNCTION clube_chave_ligada(text) FROM PUBLIC;
 
+-- Quem pode ligar a chave e enviar (a mesma lista de `clube.enviar_campanhas` no código, H145; um teste compara): usuário
+-- ativo com o cargo de sócio investidor (dono), sócio gerente (gerente_geral) ou programador. O código confere o cargo com
+-- que a pessoa age; o banco confere de novo que ela tem um desses cargos (revisão do PR 412, B6).
+CREATE FUNCTION clube_pode_enviar_campanhas(p_usuario integer) RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT EXISTS (SELECT 1 FROM usuario u JOIN usuario_perfil p ON p.usuario_id = u.id
+                 WHERE u.id = p_usuario AND u.ativo AND p.removido_em IS NULL AND p.perfil_codigo IN ('dono', 'gerente_geral', 'programador'))
+$$;
+REVOKE ALL ON FUNCTION clube_pode_enviar_campanhas(integer) FROM PUBLIC;
+
 -- O aviso antes de vencer os pontos (H39) depende da pergunta 15 ao jurídico: até a resposta, ligar é recusado aqui. Depois
--- da resposta, uma migração nova tira esta trava (e o texto vai em versão nova).
+-- da resposta, uma migração nova tira esta trava (e o texto vai em versão nova). E só quem pode enviar muda uma chave.
 CREATE FUNCTION clube_chave_confere() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
+  IF NOT clube_pode_enviar_campanhas(NEW.por) THEN
+    RAISE EXCEPTION 'Só os sócios e o programador mudam as chaves do Clube.' USING ERRCODE = 'insufficient_privilege', HINT = 'sem_permissao';
+  END IF;
   IF NEW.chave = 'aviso_vencimento' AND NEW.ligada THEN
     RAISE EXCEPTION 'O aviso antes de vencer os pontos espera a resposta do jurídico (pergunta 15): não liga ainda.' USING ERRCODE = 'check_violation', HINT = 'aguarda_juridico';
   END IF;
@@ -75,8 +87,9 @@ CREATE INDEX clube_ofertas_inscricao_com_dados ON clube_ofertas_inscricao (id) W
 CREATE TABLE clube_ofertas_inscricao_fim (
   inscricao_id bigint PRIMARY KEY REFERENCES clube_ofertas_inscricao (id),
   -- cliente: tocou em "Parar neste celular"; saiu_da_conta: a sessão acabou; ofertas_desligadas: desligou as ofertas, saiu do
-  -- Clube ou apagou a conta (também o descadastro pela notificação); servidor_recusou: 404/410 do servidor de push.
-  motivo       text NOT NULL CHECK (motivo IN ('cliente', 'saiu_da_conta', 'ofertas_desligadas', 'servidor_recusou')),
+  -- Clube ou apagou a conta (também o descadastro pela notificação); servidor_recusou: 404/410 do servidor de push;
+  -- outra_conta: o mesmo aparelho foi ligado por outra conta (revisão do PR 412, B4).
+  motivo       text NOT NULL CHECK (motivo IN ('cliente', 'saiu_da_conta', 'ofertas_desligadas', 'servidor_recusou', 'outra_conta')),
   em           timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 CREATE TRIGGER clube_ofertas_inscricao_fim_imutavel BEFORE UPDATE OR DELETE ON clube_ofertas_inscricao_fim FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
@@ -112,6 +125,13 @@ BEGIN
      OR NOT clube_recebe_ofertas(NEW.conta_id) OR NEW.limpa_em IS NOT NULL THEN
     RAISE EXCEPTION 'Aparelho para ofertas sem o membro com as ofertas aceitas ou sem a sessão da conta: nada é gravado.' USING ERRCODE = 'check_violation';
   END IF;
+  -- O mesmo aparelho (o mesmo endereço) ligado antes por OUTRA conta: aquela inscrição termina (o aparelho é um só; as ofertas
+  -- de uma conta não chegam ao aparelho em que outra pessoa entrou).
+  INSERT INTO clube_ofertas_inscricao_fim (inscricao_id, motivo)
+  SELECT i.id, 'outra_conta' FROM clube_ofertas_inscricao i
+  WHERE i.endpoint_resumo = NEW.endpoint_resumo AND i.conta_id <> NEW.conta_id
+    AND NOT EXISTS (SELECT 1 FROM clube_ofertas_inscricao_fim f WHERE f.inscricao_id = i.id)
+  ON CONFLICT DO NOTHING;
   IF (SELECT count(*) FROM clube_ofertas_inscricao i WHERE i.conta_id = NEW.conta_id AND clube_ofertas_inscricao_ativa(i.id)) >= clube_ofertas_aparelhos_por_conta() THEN
     RAISE EXCEPTION 'No máximo 5 aparelhos recebendo as ofertas do Clube.' USING ERRCODE = 'check_violation', HINT = 'aparelhos_demais';
   END IF;
@@ -241,16 +261,27 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
   JOIN clube_ofertas_inscricao i ON true
   JOIN clube_membro_dados d ON d.conta_id = i.conta_id
   WHERE c.id = p_campanha AND clube_ofertas_inscricao_ativa(i.id) AND clube_recebe_ofertas(i.conta_id)
+    -- A segmentação (aniversário, tempo sem pedir) só para quem aceitou o texto que diz isso (2026-12-24 em diante, H144).
+    AND (c.publico = 'todos'
+         OR (SELECT a.versao FROM cliente_aceite a WHERE a.conta_id = i.conta_id AND a.tipo = 'ofertas' ORDER BY a.id DESC LIMIT 1) >= '2026-12-24')
     AND (c.publico = 'todos'
          OR (c.publico = 'aniversariantes_do_mes' AND extract(month FROM d.nascimento) = extract(month FROM hoje_na_loja()))
          OR (c.publico = 'sem_pedir_30_dias' AND NOT EXISTS (SELECT 1 FROM loja_pedido o WHERE o.conta_id = i.conta_id AND o.criado_em > now() - interval '30 days')))
 $$;
 REVOKE ALL ON FUNCTION clube_campanha_publico_agora(integer) FROM PUBLIC;
 
--- A prévia (só números): quantas pessoas recebem, em quantos aparelhos, e quantas ficam de fora pelo limite por pessoa.
-CREATE FUNCTION clube_campanha_previa(p_campanha integer, OUT destinatarios integer, OUT aparelhos integer, OUT pulados integer)
+-- O resumo do que vai na campanha (título, texto e público): o envio só sai com o mesmo resumo que a prévia mostrou (B7).
+CREATE FUNCTION clube_campanha_resumo(p_campanha integer) RETURNS text LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT encode(sha256(convert_to(c.titulo || chr(10) || c.texto || chr(10) || c.publico, 'UTF8')), 'hex') FROM clube_campanha c WHERE c.id = p_campanha
+$$;
+REVOKE ALL ON FUNCTION clube_campanha_resumo(integer) FROM PUBLIC;
+
+-- A prévia (só números): quantas pessoas recebem, em quantos aparelhos, e quantas ficam de fora pelo limite por pessoa; e o
+-- resumo do conteúdo (que o envio confere).
+CREATE FUNCTION clube_campanha_previa(p_campanha integer, OUT destinatarios integer, OUT aparelhos integer, OUT pulados integer, OUT resumo text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-  SELECT count(DISTINCT p.conta_id) FILTER (WHERE NOT p.pulado)::int, count(*) FILTER (WHERE NOT p.pulado)::int, count(DISTINCT p.conta_id) FILTER (WHERE p.pulado)::int
+  SELECT count(DISTINCT p.conta_id) FILTER (WHERE NOT p.pulado)::int, count(*) FILTER (WHERE NOT p.pulado)::int, count(DISTINCT p.conta_id) FILTER (WHERE p.pulado)::int,
+    clube_campanha_resumo(p_campanha)
   FROM clube_campanha_publico_agora(p_campanha) p
 $$;
 REVOKE ALL ON FUNCTION clube_campanha_previa(integer) FROM PUBLIC;
@@ -259,7 +290,7 @@ REVOKE ALL ON FUNCTION clube_campanha_previa(integer) FROM PUBLIC;
 -- (a mesma do agendar), a campanha agendada, a chave geral ligada, o Clube ligado, a casa aberta agora e o limite da semana
 -- (as campanhas ENVIADAS na semana do fuso da unidade). Grava um aviso por aparelho do público (sem os que passaram do
 -- limite por pessoa), o disparo e a campanha enviada. Recusas com a dica certa para o código traduzir.
-CREATE FUNCTION clube_campanha_enviar(p_campanha integer, p_usuario integer, OUT destinatarios integer, OUT aparelhos integer, OUT pulados integer)
+CREATE FUNCTION clube_campanha_enviar(p_campanha integer, p_usuario integer, p_confirmo integer, p_resumo text, OUT destinatarios integer, OUT aparelhos integer, OUT pulados integer)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   c record;
@@ -267,6 +298,10 @@ DECLARE
   v_semana integer;
   v_agora timestamptz := clock_timestamp();
 BEGIN
+  -- Só quem pode enviar (o banco confere de novo o cargo, B6).
+  IF NOT clube_pode_enviar_campanhas(p_usuario) THEN
+    RAISE EXCEPTION 'Só os sócios e o programador enviam campanhas.' USING ERRCODE = 'insufficient_privilege', HINT = 'sem_permissao';
+  END IF;
   PERFORM pg_advisory_xact_lock(hashtext('clube:campanhas'));
   SELECT x.* INTO c FROM clube_campanha x WHERE x.id = p_campanha FOR UPDATE;
   IF c.id IS NULL THEN
@@ -290,10 +325,12 @@ BEGIN
   IF v_semana >= (SELECT r.campanhas_por_semana FROM clube_regras r WHERE r.id = 1) THEN
     RAISE EXCEPTION 'O limite de campanhas da semana já foi atingido.' USING ERRCODE = 'check_violation', HINT = 'limite_da_semana';
   END IF;
-  -- A trava de cada conta do público (a mesma da inscrição), em ordem: dois envios ao mesmo tempo não passam juntos do
-  -- limite por pessoa (a trava das campanhas já põe os envios em fila; esta segura um aparelho novo no meio).
-  PERFORM pg_advisory_xact_lock(hashtext('clube_ofertas:' || x.conta_id))
-  FROM (SELECT DISTINCT p.conta_id FROM clube_campanha_publico_agora(p_campanha) p ORDER BY p.conta_id) x;
+  -- O conteúdo é o da prévia que o sócio viu (B7).
+  IF p_resumo IS DISTINCT FROM clube_campanha_resumo(p_campanha) THEN
+    RAISE EXCEPTION 'A campanha mudou depois da prévia.' USING ERRCODE = 'check_violation', HINT = 'conteudo_mudou';
+  END IF;
+  -- Sem trava por conta (revisão do PR 412, B2; H143): a trava das campanhas já põe os envios em fila, e um aparelho ligado
+  -- no meio entra ou não; o número final é conferido contra o confirmado logo abaixo.
   WITH p AS (SELECT * FROM clube_campanha_publico_agora(p_campanha)),
   ins AS (
     INSERT INTO clube_aviso_envio (tipo, campanha_id, inscricao_id, conta_id, descadastro)
@@ -302,10 +339,14 @@ BEGIN
     RETURNING conta_id)
   SELECT (SELECT count(DISTINCT x.conta_id) FROM ins x)::int, (SELECT count(*) FROM ins x)::int, (SELECT count(DISTINCT y.conta_id) FROM p y WHERE y.pulado)::int
     INTO destinatarios, aparelhos, pulados;
+  -- O número final de pessoas é o que o sócio confirmou (B7): senão, nada é gravado (a transação inteira volta).
+  IF destinatarios IS DISTINCT FROM p_confirmo THEN
+    RAISE EXCEPTION 'O público mudou depois da prévia.' USING ERRCODE = 'check_violation', HINT = 'publico_mudou';
+  END IF;
   INSERT INTO clube_campanha_disparo (campanha_id, por, em, destinatarios, aparelhos, pulados) VALUES (p_campanha, p_usuario, v_agora, destinatarios, aparelhos, pulados);
   UPDATE clube_campanha SET situacao = 'enviada', enviada_em = v_agora, destinatarios = clube_campanha_enviar.destinatarios, atualizada_em = v_agora WHERE id = p_campanha;
 END $$;
-REVOKE ALL ON FUNCTION clube_campanha_enviar(integer, integer) FROM PUBLIC;
+REVOKE ALL ON FUNCTION clube_campanha_enviar(integer, integer, integer, text) FROM PUBLIC;
 
 -- O aviso antes de vencer (H39, travado até o jurídico): com a chave ligada, um aviso por lote que vence nos próximos 7 dias
 -- e ainda tem pontos, para cada aparelho ativo de quem recebe ofertas. Do worker. Devolve quantos avisos criou.
@@ -367,12 +408,12 @@ DO $$ BEGIN
     GRANT SELECT (inscricao_id), INSERT ON clube_ofertas_inscricao_fim TO erp_app;
     REVOKE INSERT, UPDATE ON clube_campanha_disparo FROM erp_app;
     REVOKE UPDATE ON clube_chave FROM erp_app;
-    REVOKE EXECUTE ON FUNCTION clube_avisos_de_vencimento(integer), clube_ofertas_descadastrar(text) FROM erp_app;
+    REVOKE EXECUTE ON FUNCTION clube_avisos_de_vencimento(integer), clube_ofertas_descadastrar(text), clube_campanha_resumo(integer) FROM erp_app;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN
     REVOKE INSERT ON clube_aviso_envio, clube_ofertas_inscricao FROM erp_worker;
     REVOKE INSERT, UPDATE ON clube_chave, clube_campanha_disparo FROM erp_worker;
-    REVOKE EXECUTE ON FUNCTION clube_campanha_enviar(integer, integer), clube_campanha_previa(integer), clube_ofertas_descadastrar(text) FROM erp_worker;
+    REVOKE EXECUTE ON FUNCTION clube_campanha_enviar(integer, integer, integer, text), clube_campanha_previa(integer), clube_campanha_resumo(integer), clube_pode_enviar_campanhas(integer), clube_ofertas_descadastrar(text) FROM erp_worker;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN
     GRANT INSERT ON clube_ofertas_inscricao, clube_ofertas_inscricao_fim TO erp_loja;

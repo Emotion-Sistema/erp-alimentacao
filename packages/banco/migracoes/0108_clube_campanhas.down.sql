@@ -11,8 +11,9 @@ END $$;
 
 DROP FUNCTION clube_ofertas_descadastrar(text);
 DROP FUNCTION clube_avisos_de_vencimento(integer);
-DROP FUNCTION clube_campanha_enviar(integer, integer);
+DROP FUNCTION clube_campanha_enviar(integer, integer, integer, text);
 DROP FUNCTION clube_campanha_previa(integer);
+DROP FUNCTION clube_campanha_resumo(integer);
 DROP FUNCTION clube_campanha_publico_agora(integer);
 DROP FUNCTION clube_campanha_passa_do_limite(integer);
 DROP TRIGGER clube_aviso_envio_so_avanca ON clube_aviso_envio;
@@ -34,6 +35,7 @@ DROP FUNCTION clube_ofertas_inscricao_ativa(bigint);
 DROP FUNCTION clube_ofertas_aparelhos_por_conta();
 DROP TABLE clube_chave;
 DROP FUNCTION clube_chave_confere();
+DROP FUNCTION clube_pode_enviar_campanhas(integer);
 DROP FUNCTION clube_chave_ligada(text);
 
 CREATE OR REPLACE FUNCTION clube_versao_do_aceite(p_tipo text) RETURNS text LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public, pg_temp AS $$

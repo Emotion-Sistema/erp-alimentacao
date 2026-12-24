@@ -51,6 +51,7 @@ const valores = {
   VERSAO_DO_ACEITE_DAS_OFERTAS: esc(constante("VERSAO_DO_ACEITE_DAS_OFERTAS", "clube-membro-comum.ts")),
   TEXTO_DO_ACEITE_DAS_OFERTAS: esc(constante("TEXTO_DO_ACEITE_DAS_OFERTAS", "clube-membro-comum.ts")),
   BOTAO_PARAR_OFERTAS: esc(constante("BOTAO_PARAR_OFERTAS", "clube-campanhas-comum.ts")),
+  OFERTAS_PARAR_NAO_DEU: esc(constante("OFERTAS_PARAR_NAO_DEU", "clube-campanhas-comum.ts")),
   OFERTAS_PARADAS: esc(constante("OFERTAS_PARADAS", "clube-campanhas-comum.ts")),
   AVISO_DE_VENCIMENTO_ESPERA_O_JURIDICO: esc(constante("AVISO_DE_VENCIMENTO_ESPERA_O_JURIDICO", "clube-campanhas-comum.ts")),
   DIAS_DO_AVISO_DE_VENCIMENTO: numero("DIAS_DO_AVISO_DE_VENCIMENTO", "clube-campanhas-comum.ts"),

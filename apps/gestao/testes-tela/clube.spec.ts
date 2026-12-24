@@ -557,10 +557,19 @@ test("campanhas (parte 6b): a chave geral nasce desligada; a prévia; ligar com 
     await expect(page.getByTestId("aviso-rapido")).toContainText("Campanhas do Clube ligadas.");
     await expect(page.getByTestId("chave-das-campanhas").getByTestId("situacao-da-chave")).toHaveText("Ligada");
     expect(consultar(`SELECT motivo FROM clube_chave ORDER BY id DESC LIMIT 1`)).toBe("Teste de tela");
-    // Envia: a confirmação pelo número; o botão só com a caixa marcada.
+    // Sem o worker com as chaves do Web Push (nenhuma batida recente): recusado, nada enviado (revisão do PR 412, M1).
+    sql(`DELETE FROM processo_batimento WHERE processo = 'ofertas-do-clube'`);
     await page.getByRole("button", { name: `Editar ${titulo}` }).click();
     await janela.getByRole("button", { name: "Ver quantos recebem" }).click();
     const enviar = janela.getByRole("button", { name: "Enviar agora" });
+    await expect(enviar).toBeDisabled();
+    await janela.getByRole("checkbox", { name: /^Confirmo o envio desta mensagem a \d+ clientes?\.$/ }).check();
+    await enviar.click();
+    await expect(janela.getByText(/O servidor não está pronto para mandar notificações/)).toBeVisible();
+    expect(consultar(`SELECT situacao FROM clube_campanha WHERE titulo = '${titulo}'`)).toBe("agendada");
+    // Com a batida do worker (como se ele estivesse com as chaves): a confirmação pelo número; o botão só com a caixa marcada.
+    sql(`INSERT INTO processo_batimento (processo, iniciado_em, batida_em) VALUES ('ofertas-do-clube', now(), now()) ON CONFLICT (processo) DO UPDATE SET batida_em = now()`);
+    await janela.getByRole("button", { name: "Ver quantos recebem" }).click();
     await expect(enviar).toBeDisabled();
     await janela.getByRole("checkbox", { name: /^Confirmo o envio desta mensagem a \d+ clientes?\.$/ }).check();
     await enviar.click();

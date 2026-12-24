@@ -32,6 +32,15 @@ export const TITULO_DAS_OFERTAS = "E-MOTION";
 /** O botão da notificação (descadastro em um toque, H134) e o que aparece depois do toque. */
 export const BOTAO_PARAR_OFERTAS = "Não quero mais ofertas";
 export const OFERTAS_PARADAS = "Pronto: você não recebe mais ofertas do Clube. Para voltar, ligue as ofertas na sua conta.";
+/** O descadastro pela notificação que não deu certo (sem internet, código vencido): nunca em silêncio (revisão do PR 412, M2). */
+export const OFERTAS_PARAR_NAO_DEU = "Não deu para desligar por aqui. Desligue as ofertas na sua conta, em Clube E-MOTION.";
+/**
+ * A página do descadastro (revisão do PR 412, M2): no aparelho que não mostra botões na notificação (o iPhone), tocar na
+ * oferta abre esta página, com o botão "Não quero mais ofertas" e o código do aviso (no fragmento do endereço, que não vai
+ * ao servidor nem ao registro de acesso).
+ */
+export const CAMINHO_DO_DESCADASTRO = "/ofertas/parar";
+export const PAGINA_DO_DESCADASTRO = "Esta é uma oferta do Clube E-MOTION. Se não quer mais receber ofertas no celular, toque no botão abaixo: as ofertas da sua conta param em todos os aparelhos.";
 
 /**
  * O que vai cifrado para o aparelho (nada de nome, CPF, endereço, alergias, valores ou itens): o título e o texto da
@@ -54,6 +63,14 @@ export type ChavesNaGestao = {
   avisoVencimento: { ligada: boolean; liberada: boolean; por: string | null; em: string | null };
 };
 
+/**
+ * O worker grava esta batida (processo_batimento) a cada volta em que tem as chaves do Web Push; sem batida nos últimos
+ * `OFERTAS_SEM_CHAVES_S`, o "Enviar agora" é recusado (revisão do PR 412, M1): os avisos não ficariam parados no banco.
+ */
+export const PROCESSO_DAS_OFERTAS = "ofertas-do-clube";
+export const OFERTAS_SEM_CHAVES_S = 120;
+export const OFERTAS_SEM_CHAVES =
+  "O servidor não está pronto para mandar notificações (as chaves do Web Push não estão configuradas ou o worker está parado). Nada foi enviado: avise o programador.";
 export const CAMPANHAS_DESLIGADAS = "A chave geral \"Campanhas do Clube\" está desligada. Um sócio liga na aba Campanhas, antes de enviar.";
 export const confirmarEnvio = (n: number) =>
   n === 1 ? "Confirmo o envio desta mensagem a 1 cliente." : `Confirmo o envio desta mensagem a ${n.toLocaleString("pt-BR")} clientes.`;

@@ -22,6 +22,9 @@ import {
   AVISO_DE_VENCIMENTO_ESPERA_O_JURIDICO,
   CAMPANHAS_DESLIGADAS,
   JURIDICO_RESPONDEU_A_PERGUNTA_15,
+  OFERTAS_SEM_CHAVES,
+  OFERTAS_SEM_CHAVES_S,
+  PROCESSO_DAS_OFERTAS,
   OFERTAS_APARELHOS_DEMAIS,
   OFERTAS_SO_PARA_QUEM_ACEITOU,
   type ChavesNaGestao,
@@ -106,18 +109,20 @@ const esquemaEnviar = z
       id: id("Campanha não encontrada."),
       /** Quantos clientes a prévia mostrou: o envio só sai se ainda for esse número (o sócio confirmou para N). */
       confirmo: z.number({ error: "Confirme o envio." }).int("Confirme o envio.").min(0, "Confirme o envio.").max(10_000_000, "Confirme o envio."),
+      /** O resumo do conteúdo que a prévia mostrou: o envio só sai se o título, o texto e o público ainda forem os mesmos (B7). */
+      resumo: z.string({ error: "Veja a prévia antes de enviar." }).regex(/^[0-9a-f]{64}$/, "Veja a prévia antes de enviar."),
     },
     { error: "Pedido em formato inválido." },
   )
   .strict();
 
 /** A prévia de uma campanha agendada: quantos clientes (e aparelhos) recebem agora, e quantos ficam de fora pelo limite. */
-export async function previaDaCampanha(db: Banco, ator: Ator | null, dados: unknown): Promise<PreviaDaCampanha & { chaveLigada: boolean }> {
+export async function previaDaCampanha(db: Banco, ator: Ator | null, dados: unknown): Promise<PreviaDaCampanha & { chaveLigada: boolean; resumo: string }> {
   await exigir(db, ator, "clube.enviar_campanhas", { tipo: "clube_campanha" });
   const d = validar(esquemaPrevia, dados);
   const c = (await sql<{ situacao: string }>`SELECT situacao FROM clube_campanha WHERE id = ${d.id}`.execute(db)).rows[0];
   if (!c) throw new ErroDeRegra("nao_encontrado", "Campanha não encontrada.");
-  const p = (await sql<PreviaDaCampanha>`SELECT destinatarios, aparelhos, pulados FROM clube_campanha_previa(${d.id})`.execute(db)).rows[0]!;
+  const p = (await sql<PreviaDaCampanha & { resumo: string }>`SELECT destinatarios, aparelhos, pulados, resumo FROM clube_campanha_previa(${d.id})`.execute(db)).rows[0]!;
   const chaveLigada = (await sql<{ l: boolean }>`SELECT clube_chave_ligada('campanhas') AS l`.execute(db)).rows[0]!.l;
   return { ...p, chaveLigada };
 }
@@ -129,7 +134,9 @@ const RECUSAS_DO_ENVIO: Readonly<Record<string, string>> = {
   clube_desligado: "O Clube está desligado: ligue o Clube antes de enviar campanhas.",
   casa_fechada: "Campanha só sai com a casa aberta. Envie no horário da casa.",
   limite_da_semana: "O limite de campanhas desta semana já foi atingido. Envie na semana que vem ou mude o limite.",
+  conteudo_mudou: "A campanha mudou depois da prévia. Veja a prévia de novo e confirme.",
 };
+const publicoMudou = (n: number) => `O público mudou: agora são ${n} ${n === 1 ? "cliente" : "clientes"}. Confira a prévia e confirme de novo.`;
 
 /**
  * "Enviar agora" (só `clube.enviar_campanhas`): o sócio viu a prévia com N clientes e confirmou para N. Se o público mudou
@@ -145,10 +152,14 @@ export async function enviarCampanha(db: Banco, ator: Ator | null, dados: unknow
       const c = (await sql<{ situacao: string }>`SELECT situacao FROM clube_campanha WHERE id = ${d.id}`.execute(trx)).rows[0];
       if (!c) throw new ErroDeRegra("nao_encontrado", "Campanha não encontrada.");
       if (c.situacao !== "agendada") throw new ErroDeRegra("conflito", RECUSAS_DO_ENVIO.campanha_nao_agendada!);
-      const agora = (await sql<PreviaDaCampanha>`SELECT destinatarios, aparelhos, pulados FROM clube_campanha_previa(${d.id})`.execute(trx)).rows[0]!;
-      if (agora.destinatarios !== d.confirmo)
-        throw new ErroDeRegra("conflito", `O público mudou: agora são ${agora.destinatarios} ${agora.destinatarios === 1 ? "cliente" : "clientes"}. Confira a prévia e confirme de novo.`);
-      const r = (await sql<PreviaDaCampanha>`SELECT destinatarios, aparelhos, pulados FROM clube_campanha_enviar(${d.id}, ${quem.usuarioId})`.execute(trx)).rows[0]!;
+      // Sem as chaves do Web Push no worker (ou com ele parado), nada é gravado (M1).
+      const pronto = (await sql<{ ok: boolean }>`
+        SELECT EXISTS (SELECT 1 FROM processo_batimento WHERE processo = ${PROCESSO_DAS_OFERTAS} AND batida_em > clock_timestamp() - make_interval(secs => ${OFERTAS_SEM_CHAVES_S})) AS ok`.execute(trx)).rows[0]!.ok;
+      if (!pronto) throw new ErroDeRegra("conflito", OFERTAS_SEM_CHAVES);
+      const agora = (await sql<PreviaDaCampanha & { resumo: string }>`SELECT destinatarios, aparelhos, pulados, resumo FROM clube_campanha_previa(${d.id})`.execute(trx)).rows[0]!;
+      if (agora.resumo !== d.resumo) throw new ErroDeRegra("conflito", RECUSAS_DO_ENVIO.conteudo_mudou!);
+      if (agora.destinatarios !== d.confirmo) throw new ErroDeRegra("conflito", publicoMudou(agora.destinatarios));
+      const r = (await sql<PreviaDaCampanha>`SELECT destinatarios, aparelhos, pulados FROM clube_campanha_enviar(${d.id}, ${quem.usuarioId}, ${d.confirmo}, ${d.resumo})`.execute(trx)).rows[0]!;
       await auditar(trx, {
         usuarioId: quem.usuarioId,
         acao: "clube.enviar_campanhas",
@@ -162,6 +173,8 @@ export async function enviarCampanha(db: Banco, ator: Ator | null, dados: unknow
   } catch (e) {
     const x = e as { code?: string; hint?: string };
     if (x && x.code === "23514" && typeof x.hint === "string" && RECUSAS_DO_ENVIO[x.hint]) throw new ErroDeRegra("conflito", RECUSAS_DO_ENVIO[x.hint]!);
+    if (x && x.code === "23514" && x.hint === "publico_mudou") throw new ErroDeRegra("conflito", "O público mudou. Confira a prévia e confirme de novo.");
+    if (x && x.code === "42501" && x.hint === "sem_permissao") throw new ErroDeRegra("sem_permissao", "Só os sócios e o programador enviam campanhas.");
     throw e;
   }
   return (await disparosDasCampanhas(db, [d.id])).get(d.id)!;

@@ -64,13 +64,15 @@ const TABELAS = ["clube_aviso_envio", "clube_campanha_disparo", "clube_chave", "
 const NOVAS = [
   "clube_aviso_envio_so_avanca()",
   "clube_avisos_de_vencimento(integer)",
-  "clube_campanha_enviar(integer,integer)",
+  "clube_campanha_enviar(integer,integer,integer,text)",
   "clube_campanha_passa_do_limite(integer)",
   "clube_campanha_previa(integer)",
+  "clube_campanha_resumo(integer)",
   "clube_campanha_publico_agora(integer)",
   "clube_campanha_so_envia_pelo_disparo()",
   "clube_chave_confere()",
   "clube_chave_ligada(text)",
+  "clube_pode_enviar_campanhas(integer)",
   "clube_ofertas_aparelhos_por_conta()",
   "clube_ofertas_descadastrar(text)",
   "clube_ofertas_inscricao_ativa(bigint)",
@@ -108,23 +110,29 @@ describe("migração 0108: as campanhas por notificação; ida, volta e ida", ()
     // Os papéis (o que a migração tira e dá; o resto vem do papeis.ts): a gestão nunca lê o endereço do aparelho nem o código
     // do descadastro, não grava disparo nem aviso, não executa o vencimento nem o descadastro; o worker não envia campanha;
     // a loja só insere a inscrição e descadastra pela função.
-    const papeis = await q<{ p: string; endpoint: boolean; codigo: boolean; disparo: boolean; aviso: boolean; enviar: boolean; vencer: boolean; descadastrar: boolean; inscrever: boolean }>(
+    const papeis = await q<{ p: string; endpoint: boolean; codigo: boolean; disparo: boolean; aviso: boolean; enviar: boolean; vencer: boolean; descadastrar: boolean; inscrever: boolean; resumo: boolean }>(
       `SELECT r.rolname::text AS p,
         has_column_privilege(r.rolname, 'clube_ofertas_inscricao', 'endpoint', 'SELECT') AS endpoint,
         has_column_privilege(r.rolname, 'clube_aviso_envio', 'descadastro', 'SELECT') AS codigo,
         has_table_privilege(r.rolname, 'clube_campanha_disparo', 'INSERT') AS disparo,
         has_table_privilege(r.rolname, 'clube_aviso_envio', 'INSERT') AS aviso,
-        has_function_privilege(r.rolname, 'clube_campanha_enviar(integer, integer)', 'EXECUTE') AS enviar,
+        has_function_privilege(r.rolname, 'clube_campanha_enviar(integer, integer, integer, text)', 'EXECUTE') AS enviar,
         has_function_privilege(r.rolname, 'clube_avisos_de_vencimento(integer)', 'EXECUTE') AS vencer,
         has_function_privilege(r.rolname, 'clube_ofertas_descadastrar(text)', 'EXECUTE') AS descadastrar,
-        has_table_privilege(r.rolname, 'clube_ofertas_inscricao', 'INSERT') AS inscrever
+        has_table_privilege(r.rolname, 'clube_ofertas_inscricao', 'INSERT') AS inscrever,
+        has_function_privilege(r.rolname, 'clube_campanha_resumo(integer)', 'EXECUTE') AS resumo
        FROM pg_roles r WHERE r.rolname IN ('erp_app', 'erp_worker', 'erp_loja') ORDER BY 1`,
     );
-    expect(papeis[0]).toMatchObject({ p: "erp_app", endpoint: false, codigo: false, disparo: false, aviso: false, vencer: false, descadastrar: false, inscrever: false });
+    expect(papeis[0]).toMatchObject({ p: "erp_app", endpoint: false, codigo: false, disparo: false, aviso: false, vencer: false, descadastrar: false, inscrever: false, resumo: false });
     expect(papeis[1]).toMatchObject({ p: "erp_loja", endpoint: false, codigo: false, disparo: false, aviso: false, enviar: false, vencer: false, descadastrar: true, inscrever: true });
-    expect(papeis[2]).toMatchObject({ p: "erp_worker", disparo: false, aviso: false, enviar: false, descadastrar: false, inscrever: false });
+    expect(papeis[2]).toMatchObject({ p: "erp_worker", disparo: false, aviso: false, enviar: false, descadastrar: false, inscrever: false, resumo: false });
     // O aviso antes de vencer fica travado no banco até o jurídico.
     const usuario = (await q<{ id: number }>("INSERT INTO usuario (nome, login, senha_hash) VALUES ('Teste 0108', 'teste.m0108', 'x') RETURNING id"))[0]!.id;
+    // Só quem tem o cargo de sócio ou programador muda uma chave (revisão do PR 412, B6).
+    await expect(q("INSERT INTO clube_chave (chave, ligada, por) VALUES ('campanhas', true, $1)", [usuario])).rejects.toThrow(/Só os sócios e o programador/);
+    const empresa = (await q<{ id: number }>("INSERT INTO empresa (razao_social, nome_fantasia) VALUES ('Empresa M108', 'M108') RETURNING id"))[0]!.id;
+    const unidade = (await q<{ id: number }>("INSERT INTO unidade (empresa_id, nome) VALUES ($1, 'Loja M108') RETURNING id", [empresa]))[0]!.id;
+    await q("INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id) VALUES ($1, 'programador', $2)", [usuario, unidade]);
     await expect(q("INSERT INTO clube_chave (chave, ligada, por) VALUES ('aviso_vencimento', true, $1)", [usuario])).rejects.toThrow(/jurídico/);
     // Recusada com uma chave mudada (a volta apagaria quem ligou e quando).
     await q("BEGIN");

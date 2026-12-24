@@ -4,6 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { ENTRADA_PARA_CONFERIR } from "../../../packages/dominio/src/clube-membro-comum";
 import { PREMIOS_SO_NA_LOJA } from "../../../packages/dominio/src/clube-premios-comum";
 import { PRESENTE_SO_NA_LOJA } from "../../../packages/dominio/src/clube-presentes-comum";
+import { OFERTAS_PARADAS, OFERTAS_PARAR_NAO_DEU } from "../../../packages/dominio/src/clube-campanhas-comum";
 import { cpfFicticio } from "../../../packages/dominio/src/matricula-comum";
 import { URL_LOJA } from "./playwright.config";
 import { abrirLojaParaOTeste, avisoNaTela, consultar, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
@@ -513,4 +514,35 @@ test("com o Clube desligado, a conta diz que ainda não começou e não mostra o
   } finally {
     versao(true, 500);
   }
+});
+
+test("a página do descadastro (iPhone sem botões na notificação, revisão do PR 412, M2): o botão com o código; o resultado sempre aparece", async ({ page }) => {
+  const codigo = "c3".repeat(32);
+  const pedidos: unknown[] = [];
+  // O código de mentira: o servidor responde igual para qualquer código (nada a desligar); aqui só a tela.
+  await page.route("**/api/loja/ofertas/parar", async (rota) => {
+    pedidos.push(rota.request().postDataJSON());
+    await rota.continue();
+  });
+  await page.goto(URL_LOJA + `/ofertas/parar#${codigo}`);
+  const pagina = page.getByTestId("pagina-do-descadastro");
+  await expect(pagina).toContainText("Esta é uma oferta do Clube E-MOTION.");
+  await page.getByRole("button", { name: "Não quero mais ofertas" }).click();
+  await expect(page.getByTestId("descadastro-pronto")).toHaveText(OFERTAS_PARADAS);
+  expect(pedidos).toEqual([{ codigo }]);
+  await expect(page.getByRole("button", { name: "Não quero mais ofertas" })).toHaveCount(0);
+  await semEstouroDeLargura(page);
+  // O servidor recusou (ou sem internet): "não deu", com o caminho da conta.
+  await page.unroute("**/api/loja/ofertas/parar");
+  await page.route("**/api/loja/ofertas/parar", (rota) => rota.fulfill({ status: 503, body: "{}" }));
+  await page.goto(URL_LOJA + "/cardapio");
+  await page.goto(URL_LOJA + `/ofertas/parar#${codigo}`);
+  await page.getByRole("button", { name: "Não quero mais ofertas" }).click();
+  await expect(page.getByTestId("descadastro-nao-deu")).toHaveText(OFERTAS_PARAR_NAO_DEU);
+  await expect(pagina.getByRole("link", { name: "Ir para a sua conta" })).toBeVisible();
+  // Sem o código no endereço: "não deu", sem o botão.
+  await page.goto(URL_LOJA + "/cardapio");
+  await page.goto(URL_LOJA + "/ofertas/parar");
+  await expect(page.getByTestId("descadastro-nao-deu")).toHaveText(OFERTAS_PARAR_NAO_DEU);
+  await expect(page.getByRole("button", { name: "Não quero mais ofertas" })).toHaveCount(0);
 });

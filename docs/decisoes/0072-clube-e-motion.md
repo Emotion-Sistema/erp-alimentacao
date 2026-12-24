@@ -1317,8 +1317,56 @@ O que foi construído:
 - **H139. "Novidades" fica para depois:** a lista das ofertas recebidas dentro do aplicativo (proposta da minuta do aceite)
   não entra agora; a notificação é o único canal. **Recomendação:** depois, se os sócios quiserem.
 
+Da revisão do PR 412 (H141 a H147, **aprovadas pela autorização de 24/12, noite**; todas reversíveis):
+- **H141. A campanha vale 24 horas e só sai com a casa aberta:** o worker só pega o aviso de campanha com a casa aberta
+  agora (`unidade_aberta_em`); o que não saiu em 24 horas (casa fechada, worker parado) é cancelado, nunca enviado dias
+  depois (a mesma validade do servidor de push). **Recomendação:** sim.
+- **H142. "Enviar agora" só com o envio pronto:** o worker grava uma batida (`processo_batimento`, "ofertas-do-clube") a cada
+  volta em que tem as chaves do Web Push; sem batida nos últimos 2 minutos, a gestão recusa o envio, sem gravar nada
+  ("avise o programador"). **Recomendação:** sim.
+- **H143. Sem trava por conta no envio:** a trava geral `clube:campanhas` já põe os envios em fila; a trava por conta
+  esgotaria a tabela de travas com muitos membros. Um aparelho ligado no meio do envio entra ou não, e o número final é
+  conferido contra o confirmado. **Recomendação:** sim.
+- **H144. Segmentação só com o aceite novo:** aniversariantes do mês e "sem pedir há 30 dias" só alcançam quem aceitou a versão
+  2026-12-24 (ou mais nova) do aceite das ofertas, que fala disso; "todos" alcança também quem aceitou a 2026-12-19. No banco
+  (`clube_campanha_publico_agora`). **Recomendação:** sim (amarrado no banco; para o lançamento, o jurídico responde a
+  pergunta 5 da seção das campanhas).
+- **H145. O banco confere o cargo:** ligar ou desligar uma chave e enviar exigem, também no banco
+  (`clube_pode_enviar_campanhas`), um usuário ativo com o cargo de sócio investidor, sócio gerente ou programador (a mesma
+  lista de `clube.enviar_campanhas`; um teste compara). **Recomendação:** sim.
+- **H146. Um aparelho, uma conta:** ligar as ofertas num aparelho em que outra conta já tinha ligado encerra a inscrição da
+  outra (motivo `outra_conta`): as ofertas de uma pessoa não chegam ao celular em que outra entrou. **Recomendação:** sim.
+- **H147. Descadastro no iPhone:** no aparelho que não mostra botões na notificação (Safari do iPhone), tocar na oferta abre a
+  página `/ofertas/parar` com o botão "Não quero mais ofertas" (o código vai no fragmento do endereço, que não chega ao
+  servidor nem ao registro de acesso). Se o descadastro falhar (sem internet, código vencido), aparece "Não deu para
+  desligar por aqui. Desligue as ofertas na sua conta", nunca em silêncio. O texto do aceite 2026-12-24 diz isso (a mesma
+  versão: ela não chegou à main). **Recomendação:** sim.
+
+### Revisão do PR 412 (APROVADO COM RESSALVAS, 24/12/2026), corrigida na mesma branch
+1. **(M1)** H141 e H142 acima; teste com a casa fechada (espera, sai quando abre), o aviso de 25 horas (cancelado, também só
+   pelo envio sem a limpeza) e o "Enviar agora" sem a batida (recusado, a campanha continua agendada); na tela também.
+2. **(M2)** H147 acima: o service worker (o toque sem botões abre a página; o pedido que falha avisa), a página
+   (`apps/loja/app/ofertas/parar`), o texto do aceite e o jurídico; testes do service worker e de tela.
+3. **(M3)** testes dos erros do envio pelo worker: 404 e 410 (o aparelho termina, "sem_inscricao"), 503 (nova tentativa com
+   espera; na 3ª, "desistiu"; o aparelho continua), endereço fora da lista (não manda; o aparelho termina), tempo esgotado
+   (o envio leva o `AbortSignal`; resposta 0, nova tentativa) e a conexão derrubada.
+4. **(B1)** o `topic` do Web Push é fixo por aviso (resumo do id): o mesmo aviso enviado duas vezes troca o primeiro no
+   servidor de push; o aviso que já passou das tentativas (um worker caiu no meio) desiste sem mandar.
+5. **(B2)** H143 acima (a trava por conta saiu).
+6. **(B3)** H144 acima.
+7. **(B4)** H146 acima (`clube_ofertas_inscricao_confere`).
+8. **(B5)** o worker não pega aviso com o Clube desligado e cancela o que não saiu.
+9. **(B6)** H145 acima (o gatilho da chave e `clube_campanha_enviar`).
+10. **(B7)** a prévia devolve o resumo (SHA-256) do título, do texto e do público; o envio manda o número confirmado e o resumo,
+    e o banco recusa se o conteúdo mudou (`conteudo_mudou`) ou se o número final de pessoas não é o confirmado
+    (`publico_mudou`), sem gravar nada.
+11. **(B8)** "só anotar": o texto do item não veio na mensagem da revisão; fica para o revisor dizer o que anotar.
+12. **(B9)** o jurídico corrigido: `clube_aviso_envio` fica sempre (nada é apagado, RC-17), mesmo depois de a conta ser
+    apagada, só com a campanha, o número da conta, a situação, as horas e o código do descadastro (vale 60 dias); nunca o
+    texto da pessoa nem o endereço do aparelho.
+
 ### Evidência da parte 6b (24/12/2026, migração 0108)
-- `packages/dominio/testes/clube-campanhas.teste.ts` (9 testes; PostgreSQL real; a conta e o aparelho pela loja `erp_loja`, a
+- `packages/dominio/testes/clube-campanhas.teste.ts` (17 testes, 8 da revisão do PR 412; PostgreSQL real; a conta e o aparelho pela loja `erp_loja`, a
   gestão pelo `erp_app`, o envio pelo `erp_worker`, um servidor de push falso que confere o VAPID e decifra): a chave nasce
   desligada e, desligada, o envio é recusado (também chamando a função direto) e nada é gravado; gerente, administrador e
   caixa recusados com a recusa na auditoria; dono, programador e sócio gerente ligam; repetir não grava; a chave só de

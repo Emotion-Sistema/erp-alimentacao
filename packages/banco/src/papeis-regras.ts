@@ -138,8 +138,8 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE EXECUTE ON FUNCTION clube_carrinhos_vencer() FROM erp_app;
     -- Migração 0108: enviar a campanha e ver a prévia são da gestão (o código confere clube.enviar_campanhas); criar os avisos
     -- de vencimento, do worker; o descadastro pela notificação, da loja.
-    REVOKE EXECUTE ON FUNCTION clube_campanha_enviar(integer, integer), clube_campanha_previa(integer), clube_ofertas_descadastrar(text) FROM erp_worker;
-    REVOKE EXECUTE ON FUNCTION clube_avisos_de_vencimento(integer), clube_ofertas_descadastrar(text) FROM erp_app;
+    REVOKE EXECUTE ON FUNCTION clube_campanha_enviar(integer, integer, integer, text), clube_campanha_previa(integer), clube_campanha_resumo(integer), clube_pode_enviar_campanhas(integer), clube_ofertas_descadastrar(text) FROM erp_worker;
+    REVOKE EXECUTE ON FUNCTION clube_avisos_de_vencimento(integer), clube_ofertas_descadastrar(text), clube_campanha_resumo(integer) FROM erp_app;
     -- A tentativa do código da entrega (migração 0104) é da gestão (o motoboy); o worker não executa.
     REVOKE EXECUTE ON FUNCTION entrega_codigo_tentar(integer, bytea, uuid, integer, timestamptz) FROM erp_worker;
 `;

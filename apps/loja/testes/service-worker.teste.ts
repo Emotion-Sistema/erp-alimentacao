@@ -7,7 +7,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { GET } from "../app/sw.js/route";
 import manifest from "../app/manifest";
-import { BOTAO_PARAR_OFERTAS, OFERTAS_PARADAS } from "@erp/dominio/clube-campanhas";
+import { BOTAO_PARAR_OFERTAS, CAMINHO_DO_DESCADASTRO, OFERTAS_PARADAS, OFERTAS_PARAR_NAO_DEU } from "@erp/dominio/clube-campanhas";
 import { CABECALHO_DO_APARELHO, CARDAPIO_GUARDADO, ESPERA_DA_REDE_MS, PAGINA_SEM_INTERNET, PAGINAS_GUARDADAS, scriptDoServiceWorker } from "../src/servidor/service-worker";
 
 describe("service worker da loja", () => {
@@ -82,7 +82,7 @@ describe("manifesto do aplicativo (E28 parte 2, decisão 0070)", () => {
 
 describe("avisos no celular no service worker (E28 parte 3, decisão 0071)", () => {
   /** O service worker rodando num "navegador" de mentira: o cache, as notificações e as janelas. */
-  function montar(ligacoes: Record<string, unknown> = {}, abertas: { url: string; focus: () => Promise<unknown> }[] = []) {
+  function montar(ligacoes: Record<string, unknown> = {}, abertas: { url: string; focus: () => Promise<unknown> }[] = [], notificacao: { maxActions?: number } | null = { maxActions: 2 }) {
     const ouvintes: Record<string, (e: unknown) => void> = {};
     const mostradas: { titulo: string; opcoes: { body: string; tag: string; data: { ref: string | null; conta: boolean } }; fechada: boolean; close: () => void }[] = [];
     const abriu: string[] = [];
@@ -97,6 +97,7 @@ describe("avisos no celular no service worker (E28 parte 3, decisão 0071)", () 
     };
     const self = {
       location: { origin: "https://loja.exemplo" },
+      Notification: notificacao,
       addEventListener: (tipo: string, fn: (e: unknown) => void) => (ouvintes[tipo] = fn),
       registration: {
         showNotification: async (titulo: string, opcoes: (typeof mostradas)[number]["opcoes"]) => {
@@ -219,6 +220,36 @@ describe("avisos no celular no service worker (E28 parte 3, decisão 0071)", () 
       expect(chamadas).toHaveLength(1);
     } finally {
       vi.unstubAllGlobals();
+    }
+  });
+
+  it("revisão do PR 412 (M2): sem botões na notificação (iPhone), o toque abre a página do descadastro com o código; o pedido que falha avisa, nunca em silêncio", async () => {
+    const codigo = "b2".repeat(32);
+    const oferta = { data: { json: () => ({ tipo: "clube", titulo: "Natal", texto: "Panetone.", etiqueta: "clube:7", parar: codigo }) } };
+    for (const semBotoes of [null, { maxActions: 0 }, {}]) {
+      const sw = montar({}, [{ url: "https://loja.exemplo/cardapio", focus: async () => undefined }], semBotoes);
+      await sw.disparar("push", oferta);
+      await sw.disparar("notificationclick", { action: "", notification: { data: sw.mostradas[0]!.opcoes.data, close: () => undefined } });
+      // Mesmo com o cardápio aberto: a página do descadastro (o código no fragmento, que não vai ao servidor).
+      expect(sw.abriu).toEqual([`${CAMINHO_DO_DESCADASTRO}#${codigo}`]);
+    }
+    // Sem código válido e sem botões: o cardápio, como antes.
+    const semCodigo = montar({}, [], null);
+    await semCodigo.disparar("push", { data: { json: () => ({ tipo: "clube", titulo: "X", texto: "Y", parar: "zz" }) } });
+    await semCodigo.disparar("notificationclick", { action: "", notification: { data: semCodigo.mostradas[0]!.opcoes.data, close: () => undefined } });
+    expect(semCodigo.abriu).toEqual(["/cardapio"]);
+    // O botão com o servidor recusando (4xx/5xx) ou sem internet: a notificação "não deu", nunca em silêncio.
+    for (const falha of [async () => ({ ok: false }), async () => Promise.reject(new TypeError("Failed to fetch"))]) {
+      vi.stubGlobal("fetch", falha);
+      try {
+        const sw = montar({});
+        await sw.disparar("push", oferta);
+        await sw.disparar("notificationclick", { action: "parar", notification: { data: sw.mostradas[0]!.opcoes.data, close: () => undefined } });
+        expect(sw.mostradas.at(-1)!.opcoes.body).toBe(OFERTAS_PARAR_NAO_DEU);
+        expect(sw.abriu).toEqual([]);
+      } finally {
+        vi.unstubAllGlobals();
+      }
     }
   });
 });

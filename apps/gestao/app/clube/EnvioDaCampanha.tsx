@@ -26,7 +26,7 @@ export const TEN = {
 };
 
 export function EnvioDaCampanha({ campanhaId, aoEnviada }: { campanhaId: number; aoEnviada: (d: DisparoDaCampanha) => void }) {
-  const [previa, setPrevia] = useState<(PreviaDaCampanha & { chaveLigada: boolean }) | null>(null);
+  const [previa, setPrevia] = useState<(PreviaDaCampanha & { chaveLigada: boolean; resumo: string }) | null>(null);
   const [confirmo, setConfirmo] = useState(false);
   const [erro, setErro] = useState("");
   const [ocupado, setOcupado] = useState(false);
@@ -35,7 +35,7 @@ export function EnvioDaCampanha({ campanhaId, aoEnviada }: { campanhaId: number;
     setErro("");
     setConfirmo(false);
     setOcupado(true);
-    const r = await chamar<PreviaDaCampanha & { chaveLigada: boolean }>("/api/clube/campanhas/previa", "POST", { id: campanhaId });
+    const r = await chamar<PreviaDaCampanha & { chaveLigada: boolean; resumo: string }>("/api/clube/campanhas/previa", "POST", { id: campanhaId });
     setOcupado(false);
     if (!r.ok || !r.dados) return setErro(r.mensagem);
     setPrevia(r.dados);
@@ -45,7 +45,7 @@ export function EnvioDaCampanha({ campanhaId, aoEnviada }: { campanhaId: number;
     if (!previa || !confirmo || ocupado) return;
     setErro("");
     setOcupado(true);
-    const r = await chamar<DisparoDaCampanha>("/api/clube/campanhas/enviar", "POST", { id: campanhaId, confirmo: previa.destinatarios });
+    const r = await chamar<DisparoDaCampanha>("/api/clube/campanhas/enviar", "POST", { id: campanhaId, confirmo: previa.destinatarios, resumo: previa.resumo });
     setOcupado(false);
     if (!r.ok || !r.dados) {
       setPrevia(null);

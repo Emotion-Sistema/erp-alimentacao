@@ -60,10 +60,10 @@ ol.perguntas > li::before { content: "P" counter(q); position: absolute; left: 0
   <ul>
     <li><strong>Só para quem aceitou.</strong> A campanha vai só para membros do Clube com o aceite das ofertas e que tocaram em “Receber ofertas neste celular” no próprio aparelho (a permissão de notificação do navegador só é pedida nesse toque).</li>
     <li><strong>Nada sai sozinho.</strong> Há uma chave geral “Campanhas do Clube”, que nasce desligada e só os sócios ligam. Mesmo ligada, cada campanha só sai quando um sócio vê a prévia (quantos clientes recebem) e toca em “Enviar agora”, confirmando o número. Fica registrado quem enviou, quando e para quantos.</li>
-    <li><strong>Para quem vai.</strong> Todos os membros com o aceite, ou só quem faz aniversário no mês (pela data de nascimento do cadastro do Clube), ou só quem não fez pedido pelo aplicativo nos últimos 30 dias. Alergias e outros dados de saúde nunca são usados.</li>
+    <li><strong>Para quem vai.</strong> Todos os membros com o aceite, ou só quem faz aniversário no mês (pela data de nascimento do cadastro do Clube), ou só quem não fez pedido pelo aplicativo nos últimos 30 dias. Essas duas escolhas só alcançam quem aceitou o texto desta versão, que fala delas. Alergias e outros dados de saúde nunca são usados.</li>
     <li><strong>Limite.</strong> No máximo uma campanha por pessoa a cada 24 horas e, em 7 dias, o limite de campanhas por semana escolhido pelos sócios (de 1 a 7). Só com a casa aberta.</li>
     <li><strong>O que a notificação mostra.</strong> O título e o texto da campanha (até 50 e 180 letras), sem o nome nem outro dado da pessoa, e o botão “{{BOTAO_PARAR_OFERTAS}}”.</li>
-    <li><strong>Descadastro em um toque.</strong> O botão desliga as ofertas da conta e de todos os aparelhos dela, sem precisar entrar na conta. Depois aparece: “{{OFERTAS_PARADAS}}”. Também dá para desligar na conta, a qualquer hora.</li>
+    <li><strong>Descadastro em um toque.</strong> O botão desliga as ofertas da conta e de todos os aparelhos dela, sem precisar entrar na conta. Depois aparece: “{{OFERTAS_PARADAS}}”. Se não der certo (sem internet, por exemplo), aparece: “{{OFERTAS_PARAR_NAO_DEU}}”. No celular que não mostra botões na notificação (o iPhone), tocar na oferta abre uma página do aplicativo com o mesmo botão. Também dá para desligar na conta, a qualquer hora.</li>
     <li><strong>Aviso antes de vencer os pontos.</strong> Pronto no sistema ({{DIAS_DO_AVISO_DE_VENCIMENTO}} dias antes, só para quem aceitou as ofertas), mas desligado: “{{AVISO_DE_VENCIMENTO_ESPERA_O_JURIDICO}}”</li>
   </ul>
 
@@ -75,14 +75,14 @@ ol.perguntas > li::before { content: "P" counter(q); position: absolute; left: 0
   <table class="simples">
     <tr><th>Dado</th><th>Para quê</th><th>Quem vê</th><th>Por quanto tempo</th></tr>
     <tr><td>Endereço do servidor de notificação do navegador e as chaves públicas do aparelho</td><td>Mandar a notificação a este aparelho</td><td>Ninguém da equipe (só o sistema que envia)</td><td>Até a pessoa parar, desligar as ofertas, sair do Clube, sair da conta ou apagar a conta; depois, apagados</td></tr>
-    <tr><td>Cada aviso enviado (qual campanha, para qual conta, se chegou ao servidor de notificação)</td><td>Não mandar duas vezes, o limite por pessoa e o número de entregues</td><td>Os sócios veem só números</td><td>Enquanto a conta existir (sem o texto da pessoa)</td></tr>
+    <tr><td>Cada aviso enviado (qual campanha, para qual conta, se chegou ao servidor de notificação)</td><td>Não mandar duas vezes, o limite por pessoa e o número de entregues</td><td>Os sócios veem só números</td><td>Sempre, como o resto do histórico do sistema (nada é apagado), mesmo depois de a conta ser apagada: só a campanha, o número da conta, a situação, as horas e o código do descadastro (que só vale 60 dias). Nunca o texto da pessoa nem o endereço do aparelho</td></tr>
     <tr><td>Quem ligou a chave geral e quem enviou cada campanha</td><td>Registro de quem mandou mensagem a clientes</td><td>Os sócios</td><td>Sempre (só de inserção)</td></tr>
   </table>
 
   <h2 class="secao"><span class="num">4</span>Perguntas</h2>
   <ol class="perguntas">
     <li><span class="tema">Aceite das ofertas</span>O texto novo do aceite das ofertas (seção 2) basta para mandar ofertas por notificação, inclusive escolhendo quem recebe pelo mês do aniversário e pelo tempo sem pedir? Precisa dizer algo mais?</li>
-    <li><span class="tema">Descadastro</span>O botão “{{BOTAO_PARAR_OFERTAS}}” na própria notificação, que desliga sem entrar na conta, atende ao que a lei pede? No iPhone, onde o botão pode não aparecer, basta desligar na conta?</li>
+    <li><span class="tema">Descadastro</span>O botão “{{BOTAO_PARAR_OFERTAS}}” na própria notificação, que desliga sem entrar na conta, atende ao que a lei pede? No iPhone, onde o botão não aparece, basta a página do descadastro que abre ao tocar na notificação (e desligar na conta)?</li>
     <li><span class="tema">Limite e horário</span>Uma campanha por pessoa a cada 24 horas e só com a casa aberta são cuidados suficientes? Há horário que a lei proíba ou recomende evitar?</li>
     <li><span class="tema">Aviso antes de vencer</span>O aviso de pontos perto de vencer (7 dias antes) é comunicação de serviço, que pode ir para todo membro, ou é oferta e só pode ir para quem aceitou as ofertas? Ele responde à pergunta 15 da seção do Clube (é preciso avisar antes de vencer)?</li>
     <li><span class="tema">Membros antigos</span>Quem aceitou a versão anterior do aceite das ofertas precisa aceitar a nova antes de receber a primeira campanha, quando o Clube for ao ar?</li>

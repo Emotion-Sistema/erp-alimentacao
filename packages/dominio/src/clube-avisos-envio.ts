@@ -15,10 +15,10 @@
  *   avisos do pedido (o mesmo par de chaves).
  * - Nada do endereço, das chaves, do código de descadastro ou do texto vai para o log.
  */
-import { randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { generateRequestDetails } from "web-push";
 import { sql, type Banco } from "@erp/banco";
-import { textoDoVencimento, TITULO_DAS_OFERTAS, type ConteudoDaOferta } from "./clube-campanhas-comum";
+import { PROCESSO_DAS_OFERTAS, textoDoVencimento, TITULO_DAS_OFERTAS, type ConteudoDaOferta } from "./clube-campanhas-comum";
 import { endpointPermitido, type ChavesDoWebPush } from "./loja-avisos";
 import type { Enviar } from "./loja-avisos-envio";
 
@@ -34,6 +34,9 @@ const enviarDeVerdade: Enviar = async (url, init) => {
   await r.body?.cancel().catch(() => undefined);
   return { status: r.status };
 };
+
+/** O "topic" do Web Push, fixo por aviso: até 32 letras do alfabeto da base64 para endereço (RFC 8030). */
+export const topicoDoAviso = (id: string) => createHash("sha256").update(`clube-aviso:${id}`).digest("base64url").slice(0, 32);
 
 /** O dia (DD/MM) no relógio da loja. */
 const diaNaLoja = (d: Date, fuso: string) => new Intl.DateTimeFormat("pt-BR", { timeZone: fuso, day: "2-digit", month: "2-digit" }).format(d);
@@ -58,6 +61,11 @@ export async function limparOfertasDoClube(db: Banco): Promise<{ encerradas: num
     WHERE e.situacao = 'pendente'
       AND (EXISTS (SELECT 1 FROM clube_ofertas_inscricao_fim f WHERE f.inscricao_id = e.inscricao_id)
            OR (e.tipo = 'campanha' AND NOT clube_chave_ligada('campanhas'))
+           -- O Clube desligado não manda nada (revisão do PR 412, B5).
+           OR NOT coalesce((SELECT v.ligado FROM clube_regras_versao v WHERE v.id = clube_versao_vigente()), false)
+           -- Aviso velho não sai (revisão do PR 412, M1): o que não saiu em 24 horas (a mesma validade no servidor de push)
+           -- é cancelado, nunca enviado dias depois.
+           OR e.criado_em < now() - make_interval(secs => ${VALIDADE_DA_OFERTA_S})
            OR (e.tipo = 'vencimento' AND NOT clube_chave_ligada('aviso_vencimento')))`.execute(db);
   const limpas = await sql`
     UPDATE clube_ofertas_inscricao i SET endpoint = NULL, p256dh = NULL, auth = NULL, limpa_em = clock_timestamp()
@@ -94,8 +102,12 @@ export async function enviarOfertasPendentes(db: Banco, chaves: ChavesDoWebPush,
         WHERE e.id IN (
           SELECT x.id FROM clube_aviso_envio x
           WHERE x.situacao = 'pendente' AND x.proxima_em <= clock_timestamp() AND x.tentativas < 20
+            AND x.criado_em >= now() - make_interval(secs => ${VALIDADE_DA_OFERTA_S})
             AND clube_ofertas_inscricao_ativa(x.inscricao_id) AND clube_recebe_ofertas(x.conta_id)
             AND clube_chave_ligada(CASE x.tipo WHEN 'campanha' THEN 'campanhas' ELSE 'aviso_vencimento' END)
+            -- O Clube ligado (B5) e, na campanha, a casa aberta agora (M1): com a casa fechada o aviso espera (e vence em 24 h).
+            AND coalesce((SELECT v.ligado FROM clube_regras_versao v WHERE v.id = clube_versao_vigente()), false)
+            AND (x.tipo <> 'campanha' OR unidade_aberta_em((SELECT c.unidade_id FROM clube_campanha c WHERE c.id = x.campanha_id), clock_timestamp()))
           ORDER BY x.proxima_em, x.id LIMIT ${opcoes.limite ?? 100}
           FOR UPDATE OF x SKIP LOCKED)
         RETURNING e.id, e.tipo, e.tentativas, e.campanha_id, e.pontos, e.vence_em, e.descadastro, e.inscricao_id)
@@ -106,6 +118,12 @@ export async function enviarOfertasPendentes(db: Banco, chaves: ChavesDoWebPush,
   for (const a of pegos) {
     const terminar = (situacao: "enviado" | "sem_inscricao" | "desistiu", resposta: number) =>
       sql`UPDATE clube_aviso_envio SET situacao = ${situacao}, resposta = ${resposta}, terminado_em = clock_timestamp() WHERE id = ${a.id} AND situacao = 'pendente'`.execute(db);
+    // Já tentou o bastante (um worker que caiu no meio, B1): desiste sem mandar de novo.
+    if (a.tentativas > TENTATIVAS_DAS_OFERTAS) {
+      await terminar("desistiu", 0);
+      r.desistiu++;
+      continue;
+    }
     if (!endpointPermitido(a.endpoint)) {
       await sql`INSERT INTO clube_ofertas_inscricao_fim (inscricao_id, motivo) VALUES (${a.inscricao_id}, 'servidor_recusou') ON CONFLICT DO NOTHING`.execute(db);
       await terminar("desistiu", 0);
@@ -119,7 +137,8 @@ export async function enviarOfertasPendentes(db: Banco, chaves: ChavesDoWebPush,
         vapidDetails: { subject: chaves.contato, publicKey: chaves.publica, privateKey: chaves.privada },
         TTL: VALIDADE_DA_OFERTA_S,
         urgency: "low",
-        topic: randomUUID().replace(/-/g, ""),
+        // Fixo por aviso (B1): se o mesmo aviso sair duas vezes, o servidor de push troca o primeiro pelo segundo.
+        topic: topicoDoAviso(a.id),
         contentEncoding: "aes128gcm",
       });
       const headers = Object.fromEntries(Object.entries(pedido.headers).map(([k, v]) => [k, String(v)]));
@@ -153,6 +172,10 @@ export async function enviarOfertasPendentes(db: Banco, chaves: ChavesDoWebPush,
 export async function rodarOfertasDoClube(db: Banco, chaves: ChavesDoWebPush | null, opcoes: { enviar?: Enviar } = {}) {
   const limpeza = await limparOfertasDoClube(db);
   if (!chaves) return { ...limpeza, vencimento: 0, enviados: 0, falhas: 0, recusados: 0, desistiu: 0 };
+  // As chaves estão aqui: a gestão pode deixar o sócio enviar (revisão do PR 412, M1).
+  await sql`
+    INSERT INTO processo_batimento (processo, iniciado_em, batida_em) VALUES (${PROCESSO_DAS_OFERTAS}, clock_timestamp(), clock_timestamp())
+    ON CONFLICT (processo) DO UPDATE SET batida_em = excluded.batida_em`.execute(db);
   const vencimento = (await sql<{ n: number }>`SELECT clube_avisos_de_vencimento() AS n`.execute(db)).rows[0]!.n;
   const envio = await enviarOfertasPendentes(db, chaves, opcoes);
   const depois = await limparOfertasDoClube(db);

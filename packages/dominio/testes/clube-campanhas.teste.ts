@@ -15,6 +15,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { criarBanco, sql, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
+  ACOES_EXCLUSIVAS,
   AVISO_DE_VENCIMENTO_ESPERA_O_JURIDICO,
   CAMPANHAS_DESLIGADAS,
   chavesDoWebPush,
@@ -30,6 +31,7 @@ import {
   mudarChaveDoClube,
   mudarOfertasDoClube,
   OFERTAS_APARELHOS_DEMAIS,
+  OFERTAS_SEM_CHAVES,
   OFERTAS_SO_PARA_QUEM_ACEITOU,
   ofertasLigadasNoAparelho,
   pararOfertasNoAparelho,
@@ -184,6 +186,8 @@ async function campanha(o: { publico?: string; titulo?: string; texto?: string }
   ).rows[0]!.id;
   return id;
 }
+/** O resumo do conteúdo que a prévia mostra (o envio confere, revisão do PR 412, B7). */
+const resumoDe = async (id: number) => (await sql<{ r: string }>`SELECT clube_campanha_resumo(${id}) AS r`.execute(db)).rows[0]!.r;
 const volta = () => rodarOfertasDoClube(worker, chaves, { enviar: push.enviar });
 const recebidos = (a: AparelhoFalso) => push.recebidos.filter((r) => r.endpoint === a.inscricao.endpoint && r.resposta < 300).map((r) => r.conteudo);
 
@@ -195,15 +199,15 @@ describe("a chave geral e quem pode", () => {
     const painel = await verClube(db, socio);
     expect(painel.chaves.campanhas.ligada).toBe(false);
     // Desligada: a prévia diz quantos, mas o envio é recusado (pelo banco, mesmo chamado direto).
-    expect(await previaDaCampanha(db, socio, { id })).toEqual({ destinatarios: 1, aparelhos: 1, pulados: 0, chaveLigada: false });
-    expect((await erroDe(enviarCampanha(db, socio, { id, confirmo: 1 }))).message).toBe(CAMPANHAS_DESLIGADAS);
-    expect((await erroDoBanco(sql`SELECT * FROM clube_campanha_enviar(${id}, ${socio.usuarioId})`.execute(app))).hint).toBe("campanhas_desligadas");
+    expect(await previaDaCampanha(db, socio, { id })).toEqual({ destinatarios: 1, aparelhos: 1, pulados: 0, chaveLigada: false, resumo: await resumoDe(id) });
+    expect((await erroDe(enviarCampanha(db, socio, { id, resumo: await resumoDe(id), confirmo: 1 }))).message).toBe(CAMPANHAS_DESLIGADAS);
+    expect((await erroDoBanco(sql`SELECT * FROM clube_campanha_enviar(${id}, ${socio.usuarioId}, 1, ${await resumoDe(id)})`.execute(app))).hint).toBe("campanhas_desligadas");
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM clube_aviso_envio WHERE campanha_id = ${id}`.execute(db)).rows[0]!.n).toBe(0);
     // Gerente, administrador e caixa: recusados (com a recusa na auditoria).
     for (const quem of [gerente, administrador, caixa]) {
       expect((await erroDe(chave(true, quem))).codigo).toBe("sem_permissao");
       expect((await erroDe(previaDaCampanha(db, quem, { id }))).codigo).toBe("sem_permissao");
-      expect((await erroDe(enviarCampanha(db, quem, { id, confirmo: 1 }))).codigo).toBe("sem_permissao");
+      expect((await erroDe(enviarCampanha(db, quem, { id, resumo: await resumoDe(id), confirmo: 1 }))).codigo).toBe("sem_permissao");
     }
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE acao = 'clube.enviar_campanhas' AND resultado = 'recusado' AND usuario_id = ${gerente.usuarioId}`.execute(db)).rows[0]!.n).toBeGreaterThanOrEqual(3);
     // Os três podem ligar; a mudança fica registrada (quem e quando) e na auditoria; repetir não grava.
@@ -247,8 +251,8 @@ describe("o envio: só quem aceitou ofertas, do público, com o aparelho, e só 
     // A agendada não sai sozinha: o worker não manda nada sem o "Enviar agora".
     expect((await volta()).enviados).toBe(0);
     // Confirmado para outro número: recusa (o público mudou).
-    expect((await erroDe(enviarCampanha(db, socio, { id, confirmo: 5 }))).message).toMatch(/^O público mudou: agora são 1 cliente/);
-    const d = await enviarCampanha(app, socio, { id, confirmo: 1 });
+    expect((await erroDe(enviarCampanha(db, socio, { id, resumo: await resumoDe(id), confirmo: 5 }))).message).toMatch(/^O público mudou: agora são 1 cliente/);
+    const d = await enviarCampanha(app, socio, { id, resumo: await resumoDe(id), confirmo: 1 });
     expect(d).toMatchObject({ destinatarios: 1, aparelhos: 2, pulados: 0, pendentes: 2, entregues: 0, por: expect.any(String) });
     expect((await volta()).enviados).toBe(2);
     for (const a of [a1, a2]) {
@@ -259,9 +263,9 @@ describe("o envio: só quem aceitou ofertas, do público, com o aparelho, e só 
     expect(JSON.stringify(push.recebidos.map((r) => r.conteudo))).not.toContain("Cliente Campanhas");
     // Uma vez: outra volta não manda de novo; enviar de novo é recusado.
     expect((await volta()).enviados).toBe(0);
-    expect((await erroDe(enviarCampanha(db, socio, { id, confirmo: 1 }))).message).toMatch(/Só a campanha agendada pode ser enviada/);
+    expect((await erroDe(enviarCampanha(db, socio, { id, resumo: await resumoDe(id), confirmo: 1 }))).message).toMatch(/Só a campanha agendada pode ser enviada/);
     // O banco também recusa (a função chamada direto pela gestão).
-    expect((await erroDoBanco(sql`SELECT * FROM clube_campanha_enviar(${id}, ${socio.usuarioId})`.execute(app))).hint).toBe("campanha_nao_agendada");
+    expect((await erroDoBanco(sql`SELECT * FROM clube_campanha_enviar(${id}, ${socio.usuarioId}, 1, ${await resumoDe(id)})`.execute(app))).hint).toBe("campanha_nao_agendada");
     const painel = await verClube(db, socio);
     expect(painel.campanhas.find((c) => c.id === id)).toMatchObject({ situacao: "enviada", destinatarios: 1 });
     expect(painel.disparos?.[id]).toMatchObject({ entregues: 2, pendentes: 0 });
@@ -291,7 +295,7 @@ describe("o envio: só quem aceitou ofertas, do público, com o aparelho, e só 
     const id = await campanha({ publico: "aniversariantes_do_mes" });
     const p = await previaDaCampanha(db, socio, { id });
     // (Outros membros do banco de teste podem fazer aniversário no mês; os deste teste: só o aniversariante.)
-    await enviarCampanha(db, socio, { id, confirmo: p.destinatarios });
+    await enviarCampanha(db, socio, { id, resumo: await resumoDe(id), confirmo: p.destinatarios });
     await volta();
     expect(recebidos(aa)).toHaveLength(1);
     expect(recebidos(ao)).toHaveLength(0);
@@ -299,7 +303,7 @@ describe("o envio: só quem aceitou ofertas, do público, com o aparelho, e só 
     const id2 = await campanha();
     const p2 = await previaDaCampanha(db, socio, { id: id2 });
     expect(p2.pulados).toBeGreaterThanOrEqual(1);
-    await enviarCampanha(db, socio, { id: id2, confirmo: p2.destinatarios });
+    await enviarCampanha(db, socio, { id: id2, resumo: await resumoDe(id2), confirmo: p2.destinatarios });
     await volta();
     expect(recebidos(aa)).toHaveLength(1);
     expect(recebidos(ao)).toHaveLength(1);
@@ -316,7 +320,7 @@ describe("o envio: só quem aceitou ofertas, do público, com o aparelho, e só 
     });
     const id3 = await campanha({ publico: "sem_pedir_30_dias" });
     const p3 = await previaDaCampanha(db, socio, { id: id3 });
-    await enviarCampanha(db, socio, { id: id3, confirmo: p3.destinatarios });
+    await enviarCampanha(db, socio, { id: id3, resumo: await resumoDe(id3), confirmo: p3.destinatarios });
     await volta();
     expect(recebidos(ap)).toHaveLength(0);
     expect(recebidos(aa)).toHaveLength(2);
@@ -330,12 +334,13 @@ describe("o envio: só quem aceitou ofertas, do público, com o aparelho, e só 
       await envelhecer();
       const id = await campanha();
       const p = await previaDaCampanha(db, socio, { id });
-      const rs = await Promise.allSettled([enviarCampanha(app, socio, { id, confirmo: p.destinatarios }), enviarCampanha(outroApp, dono, { id, confirmo: p.destinatarios })]);
+      const rs = await Promise.allSettled([enviarCampanha(app, socio, { id, resumo: await resumoDe(id), confirmo: p.destinatarios }), enviarCampanha(outroApp, dono, { id, resumo: await resumoDe(id), confirmo: p.destinatarios })]);
       expect(rs.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
       expect(((rs.find((r) => r.status === "rejected") as PromiseRejectedResult).reason as { code?: string }).code).not.toBe("40P01");
       expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM clube_aviso_envio WHERE campanha_id = ${id} AND conta_id = ${m.contaId}`.execute(db)).rows[0]!.n).toBe(1);
+      // Manda antes de envelhecer (o aviso que não sai em 24 horas é cancelado, revisão do PR 412, M1).
+      await volta();
     }
-    await volta();
     expect(recebidos(a)).toHaveLength(3);
   });
 
@@ -344,7 +349,7 @@ describe("o envio: só quem aceitou ofertas, do público, com o aparelho, e só 
     const a = await aparelho(m);
     await chave(true);
     const id = await campanha();
-    await enviarCampanha(db, socio, { id, confirmo: (await previaDaCampanha(db, socio, { id })).destinatarios });
+    await enviarCampanha(db, socio, { id, resumo: await resumoDe(id), confirmo: (await previaDaCampanha(db, socio, { id })).destinatarios });
     await chave(false);
     // Mesmo sem a limpeza antes (o envio sozinho), o worker não manda com a chave desligada.
     expect((await enviarOfertasPendentes(worker, chaves, { enviar: push.enviar })).enviados).toBe(0);
@@ -358,9 +363,9 @@ describe("o envio: só quem aceitou ofertas, do público, com o aparelho, e só 
     await salvarRegrasDoClube(db, socio, { ...REGRAS, campanhasPorSemana: 1 });
     try {
       const x = await campanha();
-      await enviarCampanha(db, socio, { id: x, confirmo: (await previaDaCampanha(db, socio, { id: x })).destinatarios });
+      await enviarCampanha(db, socio, { id: x, resumo: await resumoDe(x), confirmo: (await previaDaCampanha(db, socio, { id: x })).destinatarios });
       const y = await campanha();
-      expect((await erroDe(enviarCampanha(db, socio, { id: y, confirmo: (await previaDaCampanha(db, socio, { id: y })).destinatarios }))).message).toMatch(/limite de campanhas desta semana/);
+      expect((await erroDe(enviarCampanha(db, socio, { id: y, resumo: await resumoDe(y), confirmo: (await previaDaCampanha(db, socio, { id: y })).destinatarios }))).message).toMatch(/limite de campanhas desta semana/);
     } finally {
       await salvarRegrasDoClube(db, socio, { ...REGRAS, campanhasPorSemana: 7 });
     }
@@ -369,7 +374,7 @@ describe("o envio: só quem aceitou ofertas, do público, com o aparelho, e só 
     await sql`UPDATE horario_unidade SET aberta = false, abre = NULL, ultimo_pedido = NULL, fecha = NULL WHERE unidade_id = ${unidade}`.execute(db);
     try {
       const z = await campanha();
-      expect((await erroDe(enviarCampanha(db, socio, { id: z, confirmo: (await previaDaCampanha(db, socio, { id: z })).destinatarios }))).message).toMatch(/casa aberta/);
+      expect((await erroDe(enviarCampanha(db, socio, { id: z, resumo: await resumoDe(z), confirmo: (await previaDaCampanha(db, socio, { id: z })).destinatarios }))).message).toMatch(/casa aberta/);
     } finally {
       await abrirSempre(db);
     }
@@ -383,7 +388,7 @@ describe("o descadastro e o que para os aparelhos", () => {
     const a2 = await aparelho(m);
     await chave(true);
     const id = await campanha();
-    await enviarCampanha(db, socio, { id, confirmo: (await previaDaCampanha(db, socio, { id })).destinatarios });
+    await enviarCampanha(db, socio, { id, resumo: await resumoDe(id), confirmo: (await previaDaCampanha(db, socio, { id })).destinatarios });
     await volta();
     const codigo = String(recebidos(a1)[0]!.parar);
     expect(await descadastrarOfertas(loja, { codigo: "f".repeat(64) })).toEqual({ ok: true });
@@ -426,7 +431,7 @@ describe("o descadastro e o que para os aparelhos", () => {
     await chave(true);
     const id = await campanha();
     const p = await previaDaCampanha(db, socio, { id });
-    await enviarCampanha(db, socio, { id, confirmo: p.destinatarios });
+    await enviarCampanha(db, socio, { id, resumo: await resumoDe(id), confirmo: p.destinatarios });
     await volta();
     expect(recebidos(b)).toHaveLength(0);
     // A limpeza tira o endereço e as chaves dos aparelhos que pararam.
@@ -463,5 +468,282 @@ describe("o aviso antes de vencer (travado até o jurídico)", () => {
         await sql`INSERT INTO clube_chave (chave, ligada, por) VALUES ('aviso_vencimento', false, ${socio.usuarioId})`.execute(trx);
       });
     }
+  });
+});
+
+describe("revisão do PR 412 (APROVADO COM RESSALVAS)", () => {
+  /** A prévia e o "Enviar agora" com o número e o resumo que ela mostrou (o toque do sócio). */
+  async function enviarJa(id: number, quem: Ator = socio) {
+    const p = await previaDaCampanha(db, quem, { id });
+    return enviarCampanha(db, quem, { id, confirmo: p.destinatarios, resumo: p.resumo });
+  }
+  /** Só no banco de teste (gatilhos desligados na transação): o aviso já pode sair de novo. */
+  async function jaPode(campanhaId: number) {
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`UPDATE clube_aviso_envio SET proxima_em = now() - interval '1 second' WHERE campanha_id = ${campanhaId} AND situacao = 'pendente'`.execute(trx);
+    });
+  }
+  const avisoDe = async (campanhaId: number, contaId: number) =>
+    (
+      await sql<{ situacao: string; tentativas: number; resposta: number | null; inscricao_id: string }>`
+        SELECT situacao, tentativas, resposta, inscricao_id::text FROM clube_aviso_envio WHERE campanha_id = ${campanhaId} AND conta_id = ${contaId}`.execute(db)
+    ).rows[0]!;
+  /** Como no começo de cada teste: os aparelhos de antes param e as campanhas de antes ficam para trás. */
+  async function soOsNovos() {
+    await sql`INSERT INTO clube_ofertas_inscricao_fim (inscricao_id, motivo) SELECT i.id, 'cliente' FROM clube_ofertas_inscricao i
+      WHERE NOT EXISTS (SELECT 1 FROM clube_ofertas_inscricao_fim f WHERE f.inscricao_id = i.id)`.execute(db);
+    await envelhecer();
+  }
+  const fimDa = async (inscricao: string) => (await sql<{ motivo: string }>`SELECT motivo FROM clube_ofertas_inscricao_fim WHERE inscricao_id = ${inscricao}`.execute(db)).rows[0]?.motivo ?? null;
+
+  it("M1: o aviso que não saiu em 24 horas é cancelado (nunca dias depois); com a casa fechada o worker não manda; sem as chaves do Web Push, o 'Enviar agora' é recusado", async () => {
+    const m = await membro();
+    const a = await aparelho(m);
+    await chave(true);
+    // Casa fechada depois do envio: o aviso espera (não sai), e sai quando a casa abre.
+    const id = await campanha();
+    await enviarJa(id);
+    await sql`UPDATE horario_unidade SET aberta = false, abre = NULL, ultimo_pedido = NULL, fecha = NULL WHERE unidade_id = ${unidade}`.execute(db);
+    try {
+      expect((await volta()).enviados).toBe(0);
+      expect((await avisoDe(id, m.contaId)).situacao).toBe("pendente");
+    } finally {
+      await abrirSempre(db);
+    }
+    expect((await volta()).enviados).toBe(1);
+    expect(recebidos(a)).toHaveLength(1);
+    // Um aviso criado há mais de 24 horas que não saiu (a casa ficou fechada, o worker parado): cancelado, nunca enviado.
+    await envelhecer();
+    const id2 = await campanha();
+    await enviarJa(id2);
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`UPDATE clube_aviso_envio SET criado_em = now() - interval '25 hours' WHERE campanha_id = ${id2}`.execute(trx);
+    });
+    // Só o envio (sem a limpeza antes) também não manda o velho.
+    expect((await enviarOfertasPendentes(worker, chaves, { enviar: push.enviar })).enviados).toBe(0);
+    const r = await volta();
+    expect(r.canceladas).toBeGreaterThanOrEqual(1);
+    expect((await avisoDe(id2, m.contaId)).situacao).toBe("cancelado");
+    expect(recebidos(a)).toHaveLength(1);
+    // Sem as chaves do Web Push no worker (nenhuma batida recente): recusa, nada gravado.
+    await envelhecer();
+    const id3 = await campanha();
+    await sql`UPDATE processo_batimento SET batida_em = now() - interval '10 minutes' WHERE processo = 'ofertas-do-clube'`.execute(db);
+    await rodarOfertasDoClube(worker, null, { enviar: push.enviar });
+    expect((await erroDe(enviarJa(id3))).message).toBe(OFERTAS_SEM_CHAVES);
+    expect((await sql<{ s: string }>`SELECT situacao AS s FROM clube_campanha WHERE id = ${id3}`.execute(db)).rows[0]!.s).toBe("agendada");
+    // Com as chaves de novo (uma volta do worker), sai.
+    await volta();
+    await enviarJa(id3);
+  });
+
+  it("M3: os erros do envio pelo worker: 404 e 410 encerram o aparelho; 5xx tenta de novo e desiste na 3ª; endereço fora da lista; tempo esgotado", async () => {
+    await chave(true);
+    // 404 e 410: o aparelho termina (servidor_recusou) e o aviso fica "sem_inscricao".
+    for (const codigo of [404, 410]) {
+      await soOsNovos();
+      const m = await membro();
+      await aparelho(m);
+      const id = await campanha();
+      await enviarJa(id);
+      push.responder = () => codigo;
+      const r = await volta();
+      expect(r.recusados).toBe(1);
+      const av = await avisoDe(id, m.contaId);
+      expect([av.situacao, av.resposta]).toEqual(["sem_inscricao", codigo]);
+      expect(await fimDa(av.inscricao_id)).toBe("servidor_recusou");
+      push.responder = () => 201;
+    }
+    // 5xx: nova tentativa (com espera), e na 3ª desiste; o aparelho continua.
+    await soOsNovos();
+    const m = await membro();
+    await aparelho(m);
+    const id = await campanha();
+    await enviarJa(id);
+    push.responder = () => 503;
+    expect((await volta()).falhas).toBe(1);
+    expect(await avisoDe(id, m.contaId)).toMatchObject({ situacao: "pendente", tentativas: 1, resposta: 503 });
+    expect((await volta()).falhas).toBe(0); // ainda na espera
+    await jaPode(id);
+    expect((await volta()).falhas).toBe(1);
+    await jaPode(id);
+    expect((await volta()).desistiu).toBe(1);
+    const av = await avisoDe(id, m.contaId);
+    expect([av.situacao, av.tentativas, av.resposta]).toEqual(["desistiu", 3, 503]);
+    expect(await fimDa(av.inscricao_id)).toBeNull();
+    push.responder = () => 201;
+    // Endereço fora da lista dos servidores de push (gravado à força, só aqui): não manda; o aparelho termina.
+    await soOsNovos();
+    const fora = await membro();
+    const af = await aparelho(fora);
+    const idFora = await campanha();
+    await enviarJa(idFora);
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`UPDATE clube_ofertas_inscricao SET endpoint = 'https://exemplo.com/push/1' WHERE conta_id = ${fora.contaId}`.execute(trx);
+    });
+    expect((await volta()).desistiu).toBe(1);
+    // Nada saiu para o endereço de fora (nem para o de antes); o servidor falso não viu pedido desconhecido (afterEach).
+    expect(push.recebidos.filter((x) => x.endpoint === "https://exemplo.com/push/1" || x.endpoint === af.inscricao.endpoint)).toEqual([]);
+    const avFora = await avisoDe(idFora, fora.contaId);
+    expect(avFora.situacao).toBe("desistiu");
+    expect(await fimDa(avFora.inscricao_id)).toBe("servidor_recusou");
+    // Tempo esgotado: o envio leva o tempo máximo (AbortSignal); sem resposta, tenta de novo (resposta 0).
+    await soOsNovos();
+    const lento = await membro();
+    await aparelho(lento);
+    const idLento = await campanha();
+    await enviarJa(idLento);
+    const sinais: unknown[] = [];
+    const r = await rodarOfertasDoClube(worker, chaves, {
+      enviar: async (_url, init) => {
+        sinais.push(init.signal);
+        throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+      },
+    });
+    expect(r.falhas).toBe(1);
+    expect(sinais[0]).toBeInstanceOf(AbortSignal);
+    expect(await avisoDe(idLento, lento.contaId)).toMatchObject({ situacao: "pendente", tentativas: 1, resposta: 0 });
+    // A queda da conexão (sem resposta) também é nova tentativa.
+    await jaPode(idLento);
+    push.responder = () => "sem_resposta";
+    expect((await volta()).falhas).toBe(1);
+    push.responder = () => 201;
+    await jaPode(idLento);
+    expect((await volta()).enviados).toBe(1);
+  });
+
+  it("B1: o topic é fixo por aviso; o aviso que já tentou o bastante (worker que caiu no meio) desiste sem mandar", async () => {
+    const m = await membro();
+    const a = await aparelho(m);
+    await chave(true);
+    const id = await campanha();
+    await enviarJa(id);
+    push.responder = () => 503;
+    await volta();
+    await jaPode(id);
+    push.responder = () => 201;
+    await volta();
+    const topicos = push.recebidos.filter((x) => x.endpoint === a.inscricao.endpoint).map((x) => x.cabecalhos.topic);
+    expect(topicos).toHaveLength(2);
+    expect(topicos[0]).toMatch(/^[A-Za-z0-9_-]{32}$/);
+    expect(topicos[1]).toBe(topicos[0]);
+    // Tentativas no limite (um worker pegou e caiu antes de gravar a resposta): a próxima volta desiste, sem mandar.
+    await envelhecer();
+    const id2 = await campanha();
+    await enviarJa(id2);
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`UPDATE clube_aviso_envio SET tentativas = 3 WHERE campanha_id = ${id2}`.execute(trx);
+    });
+    const antes = push.recebidos.filter((x) => x.endpoint === a.inscricao.endpoint).length;
+    expect((await volta()).desistiu).toBe(1);
+    expect(push.recebidos.filter((x) => x.endpoint === a.inscricao.endpoint)).toHaveLength(antes);
+    expect((await avisoDe(id2, m.contaId)).situacao).toBe("desistiu");
+  });
+
+  it("B3: aniversário e tempo sem pedir só alcançam quem aceitou o texto que fala disso (2026-12-24); 'todos' alcança os dois", async () => {
+    const mes = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", month: "2-digit" }).format(new Date());
+    const novo = await membro({ nascimento: `1990-${mes}-10` });
+    const antigo = await membro({ nascimento: `1991-${mes}-11` });
+    await aparelho(novo);
+    await aparelho(antigo);
+    // O aceite antigo (a versão de antes, 2026-12-19), gravado à força só aqui.
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`INSERT INTO cliente_aceite (conta_id, tipo, versao) VALUES (${antigo.contaId}, 'ofertas', '2026-12-19')`.execute(trx);
+    });
+    const contas = async (id: number) =>
+      (await sql<{ c: number }>`SELECT DISTINCT conta_id AS c FROM clube_campanha_publico_agora(${id}) WHERE conta_id IN (${novo.contaId}, ${antigo.contaId}) ORDER BY 1`.execute(db)).rows.map((x) => x.c);
+    expect(await contas(await campanha({ publico: "aniversariantes_do_mes" }))).toEqual([novo.contaId]);
+    expect(await contas(await campanha({ publico: "sem_pedir_30_dias" }))).toEqual([novo.contaId]);
+    expect(await contas(await campanha({ publico: "todos" }))).toEqual([novo.contaId, antigo.contaId].sort((x, y) => x - y));
+  });
+
+  it("B4: o mesmo aparelho ligado por outra conta encerra a inscrição da primeira (as ofertas de uma não chegam à outra)", async () => {
+    const um = await membro();
+    const outro = await membro();
+    const a = await aparelho(um);
+    await ligarOfertasNoAparelho(loja, outro.segredo, a.inscricao);
+    expect(await ofertasLigadasNoAparelho(loja, um.segredo, { endpoint: a.inscricao.endpoint })).toEqual({ ligadas: false });
+    expect(await ofertasLigadasNoAparelho(loja, outro.segredo, { endpoint: a.inscricao.endpoint })).toEqual({ ligadas: true });
+    const motivos = (
+      await sql<{ conta_id: number; motivo: string | null }>`
+        SELECT i.conta_id, f.motivo FROM clube_ofertas_inscricao i LEFT JOIN clube_ofertas_inscricao_fim f ON f.inscricao_id = i.id
+        WHERE i.conta_id IN (${um.contaId}, ${outro.contaId}) ORDER BY i.id`.execute(db)
+    ).rows;
+    expect(motivos).toEqual([
+      { conta_id: um.contaId, motivo: "outra_conta" },
+      { conta_id: outro.contaId, motivo: null },
+    ]);
+    await chave(true);
+    const id = await campanha();
+    await enviarJa(id);
+    expect((await sql<{ c: number }>`SELECT conta_id AS c FROM clube_aviso_envio WHERE campanha_id = ${id} AND conta_id IN (${um.contaId}, ${outro.contaId})`.execute(db)).rows).toEqual([{ c: outro.contaId }]);
+    await volta();
+  });
+
+  it("B5: com o Clube desligado o worker não manda e cancela o que não saiu", async () => {
+    const m = await membro();
+    const a = await aparelho(m);
+    await chave(true);
+    const id = await campanha();
+    await enviarJa(id);
+    await salvarRegrasDoClube(db, socio, { ...REGRAS, ligado: false, campanhasPorSemana: 7 });
+    try {
+      expect((await enviarOfertasPendentes(worker, chaves, { enviar: push.enviar })).enviados).toBe(0);
+      expect((await volta()).canceladas).toBeGreaterThanOrEqual(1);
+      expect((await avisoDe(id, m.contaId)).situacao).toBe("cancelado");
+      expect(recebidos(a)).toHaveLength(0);
+    } finally {
+      await salvarRegrasDoClube(db, socio, { ...REGRAS, campanhasPorSemana: 7 });
+    }
+  });
+
+  it("B6: o banco confere o cargo para mudar a chave e para enviar (a gestão chamando direto com outro usuário é recusada)", async () => {
+    const id = await campanha();
+    for (const quem of [caixa, gerente, administrador]) {
+      const e1 = await erroDoBanco(sql`INSERT INTO clube_chave (chave, ligada, por) VALUES ('campanhas', true, ${quem.usuarioId})`.execute(app));
+      expect([e1.code, e1.hint]).toEqual(["42501", "sem_permissao"]);
+    }
+    await chave(true);
+    for (const quem of [caixa, gerente, administrador]) {
+      const e2 = await erroDoBanco(sql`SELECT * FROM clube_campanha_enviar(${id}, ${quem.usuarioId}, 0, ${await resumoDe(id)})`.execute(app));
+      expect([e2.code, e2.hint]).toEqual(["42501", "sem_permissao"]);
+    }
+    // A mesma lista do código (permissoes.ts): o banco diz sim só para os três cargos de `clube.enviar_campanhas`.
+    expect([...ACOES_EXCLUSIVAS["clube.enviar_campanhas"]!].sort()).toEqual(["dono", "gerente_geral", "programador"]);
+    for (const quem of [socio, dono, programador])
+      expect((await sql<{ ok: boolean }>`SELECT clube_pode_enviar_campanhas(${quem.usuarioId}) AS ok`.execute(db)).rows[0]!.ok).toBe(true);
+    for (const quem of [caixa, gerente, administrador])
+      expect((await sql<{ ok: boolean }>`SELECT clube_pode_enviar_campanhas(${quem.usuarioId}) AS ok`.execute(db)).rows[0]!.ok).toBe(false);
+    expect((await sql<{ s: string }>`SELECT situacao AS s FROM clube_campanha WHERE id = ${id}`.execute(db)).rows[0]!.s).toBe("agendada");
+  });
+
+  it("B7: o envio confere o número final contra o confirmado e o conteúdo contra o da prévia (nada gravado se mudou)", async () => {
+    const m = await membro();
+    await aparelho(m);
+    await chave(true);
+    const id = await campanha();
+    const p = await previaDaCampanha(db, socio, { id });
+    expect(p.resumo).toMatch(/^[0-9a-f]{64}$/);
+    // O texto mudou depois da prévia (gravado à força, só aqui): recusado pela gestão e pelo banco.
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`UPDATE clube_campanha SET texto = 'Outro texto do Clube.' WHERE id = ${id}`.execute(trx);
+    });
+    expect((await erroDe(enviarCampanha(db, socio, { id, confirmo: p.destinatarios, resumo: p.resumo }))).message).toMatch(/A campanha mudou depois da prévia/);
+    expect((await erroDoBanco(sql`SELECT * FROM clube_campanha_enviar(${id}, ${socio.usuarioId}, ${p.destinatarios}, ${p.resumo})`.execute(app))).hint).toBe("conteudo_mudou");
+    // O número final diferente do confirmado (direto no banco): recusado, nada gravado.
+    const p2 = await previaDaCampanha(db, socio, { id });
+    expect(p2.resumo).not.toBe(p.resumo);
+    expect((await erroDoBanco(sql`SELECT * FROM clube_campanha_enviar(${id}, ${socio.usuarioId}, ${p2.destinatarios + 1}, ${p2.resumo})`.execute(app))).hint).toBe("publico_mudou");
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM clube_aviso_envio WHERE campanha_id = ${id}`.execute(db)).rows[0]!.n).toBe(0);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM clube_campanha_disparo WHERE campanha_id = ${id}`.execute(db)).rows[0]!.n).toBe(0);
+    // Com o resumo novo e o número certo: sai, e o aparelho recebe o texto novo.
+    await enviarCampanha(db, socio, { id, confirmo: p2.destinatarios, resumo: p2.resumo });
+    await volta();
   });
 });

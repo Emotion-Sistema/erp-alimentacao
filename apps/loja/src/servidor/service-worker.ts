@@ -29,7 +29,7 @@
  *   "inscrição -> link" no cache dos avisos, quando o cliente ligou os avisos). Sem a ligação (apagada ao sair da conta):
  *   "Meu pedido". Se a página já está aberta, só a traz para a frente. Só abre caminho da própria loja (`/pedido/<segredo>`).
  */
-import { BOTAO_PARAR_OFERTAS, OFERTAS_PARADAS, TITULO_DAS_OFERTAS } from "@erp/dominio/clube-campanhas";
+import { BOTAO_PARAR_OFERTAS, CAMINHO_DO_DESCADASTRO, OFERTAS_PARADAS, OFERTAS_PARAR_NAO_DEU, TITULO_DAS_OFERTAS } from "@erp/dominio/clube-campanhas";
 import { ABRIR_SEM_LIGACAO, AVISO_SEM_LIGACAO, CACHE_DOS_AVISOS, CAMINHO_DA_GERACAO, caminhoDoAviso, ETIQUETA_SEM_LIGACAO, TITULO_DO_AVISO } from "@erp/dominio/loja-avisos";
 
 /** Caminhos que o service worker guarda (o teste confere que nada mais entra no cache). */
@@ -238,7 +238,10 @@ self.addEventListener("notificationclick", (e) => {
   const dados = e.notification.data || {};
   if (dados.clube) {
     e.waitUntil((async () => {
-      if (e.action === "parar" && typeof dados.parar === "string" && CODIGO.test(dados.parar)) return pararOfertas(dados.parar).catch(() => undefined);
+      const codigo = typeof dados.parar === "string" && CODIGO.test(dados.parar) ? dados.parar : null;
+      if (e.action === "parar") return codigo ? pararOfertas(codigo) : undefined;
+      // O aparelho que não mostra botões (o iPhone): o toque abre a página com o botão de descadastro (o código no fragmento).
+      if (codigo && !mostraBotoes()) return self.clients.openWindow(DESCADASTRO + "#" + codigo);
       const abertas = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       for (const c of abertas) if ("focus" in c) return c.focus();
       return self.clients.openWindow("/cardapio");
@@ -258,11 +261,19 @@ self.addEventListener("notificationclick", (e) => {
 // ---------------------------------------------------------------- ofertas do Clube (decisão 0072, parte 6b)
 
 // As ofertas do Clube (decisão 0072, parte 6b): o título e o texto da campanha, com o botão "Não quero mais ofertas"
-// (descadastro em um toque, H134). Tocar no aviso abre o cardápio; tocar no botão desliga as ofertas da conta.
+// (descadastro em um toque, H134). Tocar no aviso abre o cardápio; tocar no botão desliga as ofertas da conta. No aparelho
+// sem botões (o iPhone), tocar no aviso abre a página do descadastro (revisão do PR 412, M2).
 const TITULO_CLUBE = ${JSON.stringify(TITULO_DAS_OFERTAS)};
 const BOTAO_PARAR = ${JSON.stringify(BOTAO_PARAR_OFERTAS)};
 const PARADAS = ${JSON.stringify(OFERTAS_PARADAS)};
+const NAO_DEU = ${JSON.stringify(OFERTAS_PARAR_NAO_DEU)};
+const DESCADASTRO = ${JSON.stringify(CAMINHO_DO_DESCADASTRO)};
 const CODIGO = /^[0-9a-f]{64}$/;
+/** Se este aparelho mostra os botões da notificação (o Safari do iPhone não mostra: sem maxActions). */
+function mostraBotoes() {
+  const N = self.Notification;
+  return !!N && typeof N.maxActions === "number" && N.maxActions > 0;
+}
 function mostrarOferta(d) {
   const parar = typeof d.parar === "string" && CODIGO.test(d.parar) ? d.parar : null;
   return self.registration.showNotification(texto(d.titulo, 50) || TITULO_CLUBE, {
@@ -275,9 +286,16 @@ function mostrarOferta(d) {
     data: { clube: true, parar },
   });
 }
+// O resultado sempre aparece (nunca falha em silêncio): pronto, ou "não deu: desligue na sua conta".
 async function pararOfertas(codigo) {
-  const r = await fetch("/api/loja/ofertas/parar", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ codigo }), credentials: "omit" });
-  if (r.ok) await self.registration.showNotification(TITULO_CLUBE, { body: PARADAS, tag: "clube:parou", icon: "/marca/icone-192.png", lang: "pt-BR", data: { clube: true, parar: null } });
+  let ok = false;
+  try {
+    const r = await fetch("/api/loja/ofertas/parar", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ codigo }), credentials: "omit" });
+    ok = r.ok;
+  } catch {
+    ok = false;
+  }
+  await self.registration.showNotification(TITULO_CLUBE, { body: ok ? PARADAS : NAO_DEU, tag: "clube:parou", icon: "/marca/icone-192.png", lang: "pt-BR", data: { clube: true, parar: null } });
 }
 `;
 }
