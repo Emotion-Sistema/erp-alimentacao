@@ -200,7 +200,7 @@ describe("permissões do Clube", () => {
   it("nada de dado de cliente: o painel só tem regras, catálogo e campanhas", async () => {
     const p = await verClube(db, gerente);
     // Decisão 0072: a versão das regras em vigor e só o NÚMERO de membros (nunca a lista nem dado de cliente).
-    expect(Object.keys(p).sort()).toEqual(["agendada", "campanhas", "categorias", "chaves", "disparos", "membros", "pontos", "podeEnviarCampanhas", "premios", "presentes", "presentesDeDesconto", "produtos", "regras", "unidades", "versao"]);
+    expect(Object.keys(p).sort()).toEqual(["agendada", "campanhas", "categorias", "chaves", "disparos", "membros", "podeEnviarCampanhas", "pontos", "premios", "presentes", "presentesDeDesconto", "produtos", "regras", "unidades", "versao"]);
     // Parte 6b da 0072: das campanhas enviadas, só quem enviou, quando e números; das chaves, a situação e quem mudou.
     expect(Object.keys(p.chaves).sort()).toEqual(["avisoVencimento", "campanhas"]);
     for (const d of Object.values(p.disparos)) expect(Object.keys(d).sort()).toEqual(["aparelhos", "destinatarios", "em", "entregues", "pendentes", "por", "pulados"]);
