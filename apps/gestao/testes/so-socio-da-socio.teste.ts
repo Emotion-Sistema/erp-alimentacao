@@ -709,11 +709,28 @@ describe("travas de segurança do sócio investidor (decisão 0011, seção 2, H
  * espera por ela, depois o `b` chega e espera atrás dele. Solta a trava, o `a` passa primeiro (a fila do PostgreSQL é por
  * ordem de chegada) e o `b` vem depois, já vendo o que o `a` fez.
  */
+/**
+ * Quantos pedidos esperam a trava `chave` (pg_advisory_lock(hashtext(chave))) NESTE banco. O pg_locks é do servidor inteiro:
+ * contar todas as travas "advisory" que esperam incluía as de outros bancos de teste rodando ao mesmo tempo (outras sessões,
+ * outros arquivos), e o teste achava que o 1º pedido já esperava quando era um estranho; o 2º passava na frente e a ordem
+ * de chegada, que é o que o teste confere, se invertia. Por isso o banco e a chave (a chave de um bigint fica em
+ * classid/objid, com objsubid = 1).
+ */
+async function esperandoNaTrava(c: Banco, chave: string): Promise<number> {
+  return (
+    await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+      AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+      AND objsubid = 1 AND objid = (hashtext(${chave})::bigint & 4294967295)::oid
+      AND classid = ((hashtext(${chave})::bigint >> 32) & 4294967295)::oid`.execute(c)
+  ).rows[0]!.n;
+}
+const TRAVA = "usuarios:mudancas_de_cargo";
+
 async function aoMesmoTempo(a: () => Promise<Response>, b: () => Promise<Response>) {
   return db.connection().execute(async (c) => {
     const esperando = async (quantos: number) => {
       for (let i = 0; i < 200; i++) {
-        const n = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`.execute(c)).rows[0]!.n;
+        const n = await esperandoNaTrava(c, TRAVA);
         if (n >= quantos) return;
         await new Promise((ok) => setTimeout(ok, 25));
       }
@@ -771,7 +788,7 @@ async function comPedidoEsperando(pedido: () => Promise<Response>, noMeio: () =>
     try {
       p = pedido();
       for (let i = 0; ; i++) {
-        const n = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`.execute(c)).rows[0]!.n;
+        const n = await esperandoNaTrava(c, TRAVA);
         if (n >= 1) break;
         if (i > 200) throw new Error("o pedido devia estar esperando a trava das mudanças de cargo");
         await new Promise((ok) => setTimeout(ok, 25));
@@ -1364,7 +1381,7 @@ describe("3ª rodada: avisos de recusa ao mesmo tempo", () => {
       try {
         pedidos.push(desligar(e4.cookie, x.id), desligar(e4.cookie, x.id));
         for (let i = 0; ; i++) {
-          const n = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`.execute(c)).rows[0]!.n;
+          const n = await esperandoNaTrava(c, chave);
           if (n >= 2) break;
           if (i > 200) throw new Error("as duas recusas deviam estar esperando a trava do agrupamento");
           await new Promise((ok) => setTimeout(ok, 25));
@@ -1651,7 +1668,7 @@ describe("4ª rodada: dois avisos de bloqueio ao mesmo tempo", () => {
       try {
         pedidos.push(avisarBloqueioDoLogin(db, x.id, 15), avisarBloqueioDoLogin(db, x.id, 15));
         for (let i = 0; ; i++) {
-          const n = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`.execute(c)).rows[0]!.n;
+          const n = await esperandoNaTrava(c, chave);
           if (n >= 2) break;
           if (i > 200) throw new Error("os dois avisos deviam estar esperando a trava do agrupamento");
           await new Promise((ok) => setTimeout(ok, 25));

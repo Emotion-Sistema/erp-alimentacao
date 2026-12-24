@@ -710,7 +710,7 @@ describe("trava da lista de alergênicos (duas conexões, ordem forçada)", () =
       conferencia.catch(() => undefined);
       // Espera (sem adivinhar tempo) a conferência estar com a trava compartilhada da lista.
       for (let i = 0; ; i++) {
-        const r = await sql<{ n: string }>`SELECT count(*) AS n FROM pg_locks WHERE locktype = 'advisory' AND mode = 'ShareLock' AND granted`.execute(db);
+        const r = await sql<{ n: string }>`SELECT count(*) AS n FROM pg_locks WHERE locktype = 'advisory' AND mode = 'ShareLock' AND granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`.execute(db);
         if (Number(r.rows[0]!.n) > 0) break;
         if (i > 200) throw new Error("a conferência não pegou a trava da lista");
         await new Promise((r) => setTimeout(r, 10));
