@@ -4,7 +4,11 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 
 ## Agora (para começar)
 
-- [ ] 👉 (23/12) Pessoas de teste (PR 389 já na main e na homologação): no terminal do servidor da homologação, rodar
+- [ ] 👉 (24/12) Clube: responder "ok" (ou o que mudar) às hipóteses H73 a H78 da decisão 0072 (pendência na página de
+  acompanhamento).
+- [ ] 👉 (24/12, opcional) O servidor da homologação pede reinício ("System restart required"): num momento calmo, no
+  terminal do servidor, `reboot`; o sistema volta sozinho em 1 a 2 minutos.
+- [x] ✔ 24/12 (feito; 12 pessoas criadas) (23/12) Pessoas de teste (PR 389 já na main e na homologação): no terminal do servidor da homologação, rodar
   `erp pessoas-de-teste` uma vez e mandar a foto da tabela que aparece (sem senha nenhuma na foto nem no chat).
 - [ ] 👉 (23/12) Logo depois, entrar com **teste.administrador**, **teste.socio.gerente** e **teste.programador** e
   configurar o aplicativo autenticador em cada um (a senha de teste é conhecida e a homologação está na internet).
