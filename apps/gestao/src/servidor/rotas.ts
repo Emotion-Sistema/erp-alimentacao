@@ -96,6 +96,8 @@ import {
   salvarPremio,
   salvarReferenciaDoPonto,
   alteracoesDoClube,
+  listaDeMembrosDoClube,
+  fichaDoMembro,
   entradasDoClube,
   liberarEntradaDoClube,
   marcarAlteracaoCerta,
@@ -760,6 +762,10 @@ export const recusarEntradaNoClube = seguro(async (req) => json(await recusarEnt
 export const verAlteracoesDoClube = seguro(async (req) => json(await alteracoesDoClube(obterBanco(), await ator(req))));
 export const marcarAlteracaoDoClubeCerta = seguro(async (req) => json(await marcarAlteracaoCerta(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
 export const tirarDoClubePorAlteracao = seguro(async (req) => json(await tirarDoClubePelaAlteracao(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
+// A aba dos sócios (decisão 0072, parte 7; clube.ver_membros: sócios e programador): a lista dos membros e a ficha de cada
+// um. Só consulta; o domínio registra cada abertura na auditoria. A ficha por POST (o número da conta vai no corpo).
+export const verMembrosDoClube = seguro(async (req) => json(await listaDeMembrosDoClube(obterBanco(), await ator(req))));
+export const verFichaDoMembro = seguro(async (req) => json(await fichaDoMembro(obterBanco(), await ator(req), await corpoJsonLimitado(req, 256, "Membro não encontrado."))));
 
 // Foto do produto (decisão 0022). Confere a permissão ANTES de ler o arquivo.
 const LIMITE_DA_FOTO = Math.ceil(FOTO_BYTES_MAXIMO / 3) * 4 + 16 * 1024;

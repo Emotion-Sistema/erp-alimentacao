@@ -59,13 +59,15 @@ describe("menu agrupado (decisão 0042)", () => {
     const acoes = (a: (typeof ITENS_DO_MENU_AGRUPADO)[number]["acao"]): Acao[] => (a === null ? [] : typeof a === "string" ? [a] : [...a]);
     const comExclusiva = ITENS_DO_MENU_AGRUPADO.filter((i) => acoes(i.acao).some((a) => exclusivas.includes(a))).map((i) => i.caminho);
     // As de quem faz o trabalho (caixa, entregas), mais a conferência das entradas no Clube (exclusiva de sócios, gerente e
-    // programador, decisão 0072, H44: fica entre as exclusivas só para não ir ao administrador pelo TUDO).
-    expect(comExclusiva).toEqual(["/caixa", "/caixa/receber", "/caixa/funcionario", "/entregas", "/clube/entradas"]);
-    const deQuemFaz = comExclusiva.filter((c) => c !== "/clube/entradas");
+    // programador, decisão 0072, H44: fica entre as exclusivas só para não ir ao administrador pelo TUDO) e a aba dos sócios
+    // (exclusiva de sócios e programador, decisão 0072, parte 7).
+    expect(comExclusiva).toEqual(["/caixa", "/caixa/receber", "/caixa/funcionario", "/entregas", "/clube/entradas", "/clube/membros"]);
+    const deQuemFaz = comExclusiva.filter((c) => c !== "/clube/entradas" && c !== "/clube/membros");
     for (const cargo of CARGOS.filter(usaMenuAgrupado)) {
       const caminhos = menuAgrupadoDoCargo(cargo).flatMap((g) => g.itens.map((i) => i.caminho));
       for (const c of deQuemFaz) expect(caminhos.includes(c), `${cargo} ${c}`).toBe(cargo === "programador");
       expect(caminhos.includes("/clube/entradas"), `${cargo} /clube/entradas`).toBe(["dono", "gerente_geral", "gerente", "programador"].includes(cargo));
+      expect(caminhos.includes("/clube/membros"), `${cargo} /clube/membros`).toBe(["dono", "gerente_geral", "programador"].includes(cargo));
     }
   });
 

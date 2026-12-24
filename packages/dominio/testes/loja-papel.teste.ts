@@ -177,6 +177,8 @@ describe("o papel da loja pública (erp_loja)", () => {
     expect(executa.filter((f) => f.definidor).map((f) => f.nome).sort()).toEqual([
       // Decisão 0065 (migração 0082): só números (quantas pessoas em cada tipo), para a previsão do carrinho.
       "capacidade_por_quem_entrou(integer)",
+      // Migração 0100 (parte 7 da 0072): guardar o carrinho do membro (só o desta conta, só de membro ativo; não devolve nada).
+      "clube_carrinho_guardar(integer,text,jsonb)",
       // Migração 0097 (H44 da 0072): se a própria conta tem entrada esperando (só sim ou não) e a entrada no Clube, a única
       // porta (compara sem devolver nada das outras contas; grava a entrada para conferir ou o membro desta conta).
       "clube_conta_em_conferencia(integer)",
@@ -202,6 +204,8 @@ describe("o papel da loja pública (erp_loja)", () => {
     ]);
     expect(executa.map((f) => f.nome).sort()).toEqual([
       "capacidade_por_quem_entrou(integer)",
+      // Migração 0100: o carrinho do membro (acima).
+      "clube_carrinho_guardar(integer,text,jsonb)",
       // Migração 0097: a entrada no Clube (acima).
       "clube_conta_em_conferencia(integer)",
       // Migração 0098: a cortesia de aniversário (acima).

@@ -441,6 +441,14 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         icone: "escudo",
         curto: "Conferir",
       },
+      {
+        // Clube: membros (decisão 0072, parte 7): a aba dos sócios, só consulta. Sócios e programador.
+        caminho: "/clube/membros",
+        texto: "Clube: membros",
+        acao: "clube.ver_membros",
+        icone: "pessoas",
+        curto: "Membros",
+      },
     ],
     // Turnos, Preços no site, Estações e Ajustes do caixa viraram seções de Configurações (decisão 0042, parte 8),
     // que fica no menu agrupado (quem tem essas ações usa o menu agrupado).

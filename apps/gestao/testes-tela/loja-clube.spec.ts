@@ -253,6 +253,11 @@ test("cortesia de aniversário (H73): o botão só na retirada e na semana; pedi
     await expect(page.getByTestId("pedir-cortesia")).toHaveCount(0);
     expect(consultar(`SELECT string_agg(m.pontos || ':' || m.presente, ',') FROM clube_ponto_movimento m JOIN cliente_dados d ON d.conta_id = m.conta_id WHERE d.email = '${email}'`)).toBe("35:aniversario");
     await semEstouroDeLargura(page);
+    // Parte 7 (migração 0100): o carrinho do membro fica guardado no servidor para a aba dos sócios (a loja manda a chave do
+    // carrinho junto com o "pedir de novo"); só o produto e a quantidade.
+    await expect
+      .poll(() => consultar(`SELECT string_agg((e ->> 'quantidade'), ',') FROM clube_carrinho k JOIN cliente_dados d ON d.conta_id = k.conta_id, jsonb_array_elements(k.itens) e WHERE d.email = '${email}'`))
+      .toBe("1");
     // De novo na conta: sem o aviso (já pedida neste ano), o extrato mostra a cortesia.
     await page.goto(URL_LOJA + "/entrar");
     await expect(page.getByTestId("cortesia-na-conta")).toHaveCount(0);
@@ -275,6 +280,55 @@ async function pedirParaEntrar(page: Page, cpf: string, nascimento: string, comp
   await clube.getByTestId("aceite-clube").check();
   await clube.getByRole("button", { name: "Entrar no Clube" }).click();
 }
+
+/**
+ * Liga ou desliga o "Aceitar pagamento online" (uma versão nova da configuração da loja, como a gestão grava): a partir da
+ * última versão da unidade da loja ou, sem nenhuma (o banco novo da tela), do padrão.
+ */
+const pagamentoOnline = (ligado: boolean) =>
+  sql(`INSERT INTO loja_online_config (unidade_id, aceita_entrega, aceita_retirada, pedido_minimo_centavos, frete_gratis_acima_centavos, limite_por_faixa,
+         faixa_minutos, prazo_extra_min, pagamento_online, por)
+       SELECT u.id, coalesce(c.aceita_entrega, true), coalesce(c.aceita_retirada, true), coalesce(c.pedido_minimo_centavos, 0), c.frete_gratis_acima_centavos,
+         c.limite_por_faixa, coalesce(c.faixa_minutos, 30), coalesce(c.prazo_extra_min, 0), ${ligado},
+         coalesce(c.por, (SELECT id FROM usuario WHERE login = 'gerente.geral'))
+       FROM site_unidade u
+       LEFT JOIN LATERAL (SELECT * FROM loja_online_config x WHERE x.unidade_id = u.id ORDER BY x.id DESC LIMIT 1) c ON true`);
+
+test("carrinho fantasma (revisão do PR 401): depois do Pagar, a loja não manda guardar a mesma lista; mudou a lista, guarda", async ({ page }) => {
+  pagamentoOnline(true);
+  try {
+    const email = `tela.fantasma.${Date.now()}@exemplo.com`;
+    await criarConta(page, email);
+    await pedirParaEntrar(page, cpfFicticio(), "1985-06-07", `Casa fantasma ${Date.now()}`);
+    await expect(page.getByText("Pronto: você está no Clube E-MOTION.")).toBeVisible();
+    const carrinhos = () => consultar(`SELECT count(*) FROM clube_carrinho k JOIN cliente_dados d ON d.conta_id = k.conta_id WHERE d.email = '${email}'`);
+    await page.goto(URL_LOJA + "/cardapio");
+    await produto(page, "Refrigerante lata").getByRole("button", { name: "Adicionar Refrigerante lata" }).click();
+    await page.getByLabel("Retirar na loja").check();
+    const pagar = page.getByTestId("botao-pagar");
+    await expect(pagar).toHaveAttribute("aria-disabled", "false");
+    await expect.poll(carrinhos).toBe("1");
+    await pagar.click();
+    await expect(page).toHaveURL(/\/pedido\/[A-Za-z0-9_-]{43}$/);
+    // De volta ao cardápio antes de pagar o Pix: o carrinho continua no aparelho (chave nova, os mesmos itens). A loja revisa,
+    // mas não manda o "guardar" (nem para o "pedir de novo", que já tem esta lista).
+    const guardados: string[] = [];
+    page.on("request", (r) => {
+      if (r.method() === "POST" && r.url().endsWith("/api/loja/conta/guardar")) guardados.push(r.postData() ?? "");
+    });
+    await page.goto(URL_LOJA + "/cardapio");
+    await expect(pagar).toHaveAttribute("aria-disabled", "false");
+    await page.waitForTimeout(1500);
+    expect(guardados).toEqual([]);
+    expect(carrinhos()).toBe("1");
+    // Mudou a lista: volta a guardar (um carrinho novo).
+    await produto(page, "Refrigerante lata").getByRole("button", { name: "Adicionar Refrigerante lata" }).click();
+    await expect.poll(() => guardados.length).toBeGreaterThan(0);
+    await expect.poll(carrinhos).toBe("2");
+  } finally {
+    pagamentoOnline(false);
+  }
+});
 
 test("entrada que bate com outra conta do Clube (H44): só a mensagem do gerente, sem o formulário e sem o motivo", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
