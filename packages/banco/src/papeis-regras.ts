@@ -80,6 +80,10 @@ export const PERMISSOES_DAS_TABELAS = `
     -- o worker não precisa dela.
     REVOKE INSERT, UPDATE ON entrega_pedido_aberto FROM erp_app;
     REVOKE ALL ON entrega_pedido_aberto FROM erp_worker;
+    -- A regra de quanto o motoboy recebe e a prestação de contas (migração 0105, decisão 0073, E29 parte 3): dinheiro. Só a
+    -- gestão grava (o sócio, a regra; o caixa, a prestação), só de inserção (gatilhos); o worker não precisa de nada delas.
+    REVOKE ALL ON entrega_regra_versao, entrega_regra_bairro, entrega_prestacao, entrega_prestacao_item, entrega_prestacao_diaria,
+      entrega_prestacao_ajuste FROM erp_worker;
     -- O Clube na comanda (migração 0106, decisão 0072, parte 5b): o código do app (só o resumo), a comanda identificada, o
     -- fim e a cortesia lançada. A gestão lê a comanda (sem dado pessoal), nunca os códigos (revisão do PR 408, BAIXO 6), e
     -- grava só pelas funções; o worker não lê nada.

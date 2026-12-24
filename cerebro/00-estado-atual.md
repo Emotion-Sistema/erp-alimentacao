@@ -3,6 +3,23 @@
 Atualizado em: 24/12/2026
 
 ## Em que pé estamos
+- **24/12, noite (vale sobre os itens abaixo; trabalho autônomo continua):**
+  - **JUNTADOS hoje:** 398, 399 (E29 P1), 401 (Clube P7), 403 (E29 P2 código, 5d8acff), 404 (Clube P5a), 407 (loja lembra
+    endereço após Pagar), 410 (4 testes instáveis corrigidos pela causa: `pg_locks` sem filtro de banco, auditoria sem
+    `alvo_tipo`, limites de tempo só por carga).
+  - **Migrações e ordem de junção:** 0105 = PR 409 (E29 P3) → 0106 = PR 408 (Clube P5b) → 0107 = PR 411 (Clube P6a
+    presente desconto) → 0108 = PR 412 (Clube P6b campanhas) → 0109 = E29 P4 (em construção, parada).
+  - **PR 409 (E29 P3 prestação de contas):** correções feitas (caixa sem valores; ajuste em dinheiro pelo financeiro com
+    `financeiro.gerenciar`; versão da regra por entrega; bairro sem valor recusa fechamento); **2ª rodada do revisor**.
+    H48 (como entendi o pagamento do motoboy) na página para o responsável confirmar.
+  - **PR 408 (Clube P5b mesa/balcão):** revisor REPROVOU (prêmio na conta dividida repartido entre pagadores; limite de
+    códigos sem rajada; funcionário se identificar em comanda alheia → nova hipótese com teto diário); correções em andamento.
+  - **PR 411 (P6a):** aprovado com ressalvas (testes de "vale o maior" e H127); correções em andamento. **PR 412 (P6b):**
+    revisão em andamento. Campanhas: chave geral desligada; só sai por "Enviar agora" de sócio; aviso antes de vencer
+    travado no banco até o jurídico.
+  - **Limite de uso da conta:** atingido 2x (05h e ~14h UTC); agentes retomados depois. Rodar menos agentes em paralelo.
+  - **Pendências:** E29 P5 pagar na entrega (depois da P3); Entregue do atendente (`retiradas.ts`) com a mesma corrida do
+    M1 (PR próprio); bairros/taxa/tempo só pelos sócios (H14) se o responsável quiser.
 - **24/12, fim da tarde (vale sobre os itens abaixo):** PR 404 (Clube P5a alergias) JUNTADO (b115423), 2ª rodada.
   Respostas do responsável na página: **H79 aceita** (com o aval do jurídico); **E29:** a regra de quanto o motoboy recebe e
   a taxa/tempo por bairro são definidas manualmente pelos sócios na gestão e o valor é calculado pela regra (H19 fechada);

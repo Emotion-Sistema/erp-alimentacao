@@ -32,9 +32,10 @@ describe("configurações num lugar só (decisão 0042, parte 8)", () => {
     // A loja online (E26, decisão 0051) e a configuração fiscal (E20, decisão 0048) nasceram nas Configurações, sem endereço antigo.
     expect(TELAS_DE_CONFIGURACAO.filter((t) => t.caminhoAntigo === null).map((t) => [t.codigo, t.acao])).toEqual([
       ["loja-online", "delivery.configurar"],
+      ["motoboys", "motoboys.regra_pagamento"],
       ["fiscal", "fiscal.configurar"],
     ]);
-    expect([...ACOES_DAS_CONFIGURACOES].sort()).toEqual(["cadastros.ver", "caixa.configurar", "delivery.configurar", "estacoes.ver", "fiscal.configurar", "horarios.gerenciar", "site.precos"]);
+    expect([...ACOES_DAS_CONFIGURACOES].sort()).toEqual(["cadastros.ver", "caixa.configurar", "delivery.configurar", "estacoes.ver", "fiscal.configurar", "horarios.gerenciar", "motoboys.regra_pagamento", "site.precos"]);
   });
 
   it("cada cargo vê só as telas que já abria; seção sem tela some", () => {
@@ -45,7 +46,9 @@ describe("configurações num lugar só (decisão 0042, parte 8)", () => {
     }
     // Escrito à mão (matriz de permissoes.ts, decisões 0011 e 0041).
     expect(secoesDoCargo("gerente").map((s) => s.codigo)).toEqual(["caixa", "loja", "cozinha", "cardapio", "loja-online"]);
-    expect(telasDo("dono")).toEqual(["caixa", "horarios", "turnos", "tipos-producao", "estacoes", "precos-site", "loja-online", "fiscal"]);
+    expect(telasDo("dono")).toEqual(["caixa", "horarios", "turnos", "tipos-producao", "estacoes", "precos-site", "loja-online", "motoboys", "fiscal"]);
+    // A regra de quanto o motoboy recebe (decisão 0073): só os sócios (e o programador); o administrador não.
+    expect(telasDo("administrador")).not.toContain("motoboys");
     expect(telasDo("supervisor")).toEqual(["horarios", "tipos-producao", "estacoes"]);
     expect(telasDo("cozinheira")).toEqual(["horarios", "tipos-producao"]);
     expect(telasDo("financeiro")).toEqual(["horarios", "tipos-producao"]);
@@ -61,6 +64,7 @@ describe("configurações num lugar só (decisão 0042, parte 8)", () => {
     expect(enderecoDaTela("precos-site")).toBe("/configuracoes?secao=cardapio&tela=precos-site");
     expect(enderecoDaTela("loja-online")).toBe("/configuracoes?secao=loja-online&tela=loja-online");
     expect(enderecoDaTela("fiscal")).toBe("/configuracoes?secao=fiscal&tela=fiscal");
+    expect(enderecoDaTela("motoboys")).toBe("/configuracoes?secao=motoboys&tela=motoboys");
   });
 
   it("quem muda o desconto de funcionário e quem é avisado da tolerância: os nomes reais dos cargos", () => {
