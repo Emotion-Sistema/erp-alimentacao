@@ -156,6 +156,12 @@ export type LinhaDaConta = {
   cliente: string | null;
   /** Categoria do produto (o convênio vale por categoria; decisão 0047). */
   categoriaId?: number | null;
+  /**
+   * Prêmio do Clube trocado por pontos na comanda (decisão 0072, parte 5b): os pontos cobrem a linha inteira e o desconto
+   * da conta é o valor dela. Na divisão a linha vale zero (não entra) e esse desconto não é repartido: o prêmio só abate de
+   * quem ficou com ele.
+   */
+  premioDoClube?: boolean;
 };
 
 export type ContaNoCaixa = {
@@ -273,16 +279,20 @@ export const pagouAMais = (pagadores: readonly ParteDoPagador[]) => pagadores.fi
 /**
  * Quanto cada pagador deve, em centavos exatos: as partes de cada item pela regra (sem regra: de quem
  * pediu o item; sem dono: da "Mesa"); a regra da conta inteira reparte em partes iguais o que nenhuma
- * regra de item cobre. Desconto e serviço repartidos na proporção dos itens. A soma das contas é sempre o
- * total da mesa. Ordem dos pagadores: a da divisão, depois a de quem aparece primeiro na conta.
+ * regra de item cobre. Desconto e serviço repartidos na proporção dos itens (menos o prêmio do Clube na comanda, que
+ * vale zero na partilha). A soma das contas é sempre o total da mesa. Ordem dos pagadores: a da divisão, depois a de quem aparece primeiro na conta.
  */
 export function partesPorPagador(
-  linhas: LinhaDaConta[],
+  todas: LinhaDaConta[],
   divisao: RegraDeDivisao[] | null,
-  descontoCentavos: number,
+  descontoTotal: number,
   servicoCentavos: number,
   pagamentos: PagamentoDaConta[],
 ): { pagadores: ParteDoPagador[]; semDono: number; revisar: boolean } {
+  // O prêmio do Clube na comanda (parte 5b da 0072) sai da partilha com o desconto dele: ninguém paga parte do prêmio do outro.
+  const premio = todas.filter((l) => l.premioDoClube).reduce((t, l) => t + l.totalCentavos, 0);
+  const linhas = todas.filter((l) => !l.premioDoClube);
+  const descontoCentavos = Math.max(0, descontoTotal - premio);
   // Nomes iguais sem diferença de maiúsculas ("ana" e "Ana") são a mesma pessoa; vale a primeira grafia.
   const ordem: string[] = [];
   const itens = new Map<string, number>();

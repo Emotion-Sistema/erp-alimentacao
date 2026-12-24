@@ -36,6 +36,7 @@ import { JanelaModal } from "../../cadastros/JanelaModal";
 import { chamarComRepeticao, novaChave } from "../../atendimento/acoes-do-pedido";
 import { PedirAoGerente } from "../PedirAoGerente";
 import { PainelDoPix } from "./PainelDoPix";
+import { ClubeNaComanda } from "../../atendimento/novo-pedido/ClubeNaComanda";
 import { ContextoDoRodape, NoRodape, usarEnvioUnico } from "./rodape-da-gaveta";
 
 const emTexto = (c: number) => reais(c).replace("R$ ", "");
@@ -188,6 +189,8 @@ export function JanelaDaConta({ pedidoId, aoFechar, aoPago }: { pedidoId: number
                   fechar, o atendente envia ou tira.
                 </Aviso>
               )}
+              {/* O Clube na comanda (decisão 0072, parte 5b): o caixa identifica o membro; os pontos entram quando a conta é paga. */}
+              {!conta.quitada && !conta.fechado && <ClubeNaComanda pedidoId={conta.pedidoId} itensAbertos={[]} aoMudar={() => undefined} />}
               {conta.pagadores.length > 1 && (
                 <section className="cx-parte" aria-labelledby="cx-quem">
                   <h3 id="cx-quem">Quem paga</h3>

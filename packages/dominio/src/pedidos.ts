@@ -562,6 +562,9 @@ export async function enviarRodadaNaTrx(
       if (escolhidos.size !== d.itens.length) throw new ErroDeRegra("dados_invalidos", "O mesmo item veio duas vezes.");
       if (d.itens.some((x) => !ativos.includes(x))) throw new ErroDeRegra("conflito", COMANDA_MUDOU);
       paraDepois = ativos.filter((x) => !escolhidos.has(x));
+      // O prêmio do Clube vai na rodada em que foi trocado (parte 5b da 0072; o banco também recusa copiá-lo).
+      if (paraDepois.length && (await sql`SELECT 1 FROM clube_resgate_item WHERE pedido_item_id = ANY(${paraDepois}::int[]) LIMIT 1`.execute(trx)).rows.length)
+        throw new ErroDeRegra("conflito", "O prêmio do Clube vai na rodada em que foi trocado: envie com ele.");
       if (paraDepois.length) {
         if (await reservaAtiva(trx, rodada.id)) throw new ErroDeRegra("conflito", RODADA_RESERVADA);
         await sql`UPDATE pedido_item SET removido_por = ${quem.usuarioId}, removido_em = clock_timestamp() WHERE id = ANY(${paraDepois}::int[])`.execute(trx);
