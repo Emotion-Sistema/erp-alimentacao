@@ -15,6 +15,7 @@ import {
   buscadorDoAmbiente,
   buscarCepDaConta,
   chaveDoLimite,
+  codigoDoClubeParaComanda,
   copiaDosDadosDaConta,
   contaDaSessao,
   desligarContaDoConvenio,
@@ -139,7 +140,7 @@ export async function verConta(req: Request): Promise<Response> {
 const ACOES = [
   "codigo", "entrar", "dados", "guardar", "sair", "sair-de-todos", "apagar", "funcionario", "funcionario-desligar", "convenio",
   "convenio-desligar", "acompanhar", "pedir-de-novo", "clube-entrar", "clube-endereco", "clube-alergias", "clube-ofertas",
-  "clube-sair", "clube-cortesia", "cep", "copia",
+  "clube-sair", "clube-cortesia", "clube-codigo", "cep", "copia",
 ] as const;
 type AcaoDaConta = (typeof ACOES)[number];
 const GRUPO: Record<AcaoDaConta, Grupo> = {
@@ -169,6 +170,8 @@ const GRUPO: Record<AcaoDaConta, Grupo> = {
   cep: "cep",
   // "Baixar uma cópia dos meus dados" (H24 da 0072): só a própria conta, com o CPF completo.
   copia: "copia",
+  // O código do Clube para a comanda (parte 5b da 0072): 6 números, 5 minutos, uso único; 10 por hora por conta no domínio.
+  "clube-codigo": "mexer",
 };
 
 /** POST /api/loja/conta/<ação>. */
@@ -230,6 +233,8 @@ export async function agirNaConta(req: Request, { params }: { params: Promise<{ 
         return json(await pedirCortesiaDeAniversario(db, segredo, corpo));
       case "cep":
         return json(await buscarCepDaConta(db, segredo, corpo, obterBuscador()));
+      case "clube-codigo":
+        return json(await codigoDoClubeParaComanda(db, segredo, corpo));
       case "copia":
         return json(await copiaDosDadosDaConta(db, segredo, corpo), 200, { "content-disposition": 'attachment; filename="meus-dados-emotion.json"' });
     }

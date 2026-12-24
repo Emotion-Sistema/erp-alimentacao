@@ -1,0 +1,8 @@
+/* O Clube E-MOTION na comanda (decisão 0072, parte 5b): o membro, o alerta de alergia (sempre com a palavra), a troca e a
+   cortesia. */
+.np-clube { display: grid; gap: var(--espaco-2); padding: var(--espaco-3); border-bottom: 1px solid var(--cor-borda-suave); }
+.np-clube__cab { display: flex; align-items: center; gap: var(--espaco-2); }
+.np-clube__form { display: flex; align-items: flex-end; gap: var(--espaco-2); flex-wrap: wrap; }
+.np-clube__alerta { margin: 0; font-weight: var(--peso-forte); color: var(--cor-perigo); }
+.np-clube__para, .np-clube__premios ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--espaco-1); }
+.np-clube__para li, .np-clube__premios li, .np-clube__cortesia { display: flex; justify-content: space-between; align-items: center; gap: var(--espaco-2); flex-wrap: wrap; }

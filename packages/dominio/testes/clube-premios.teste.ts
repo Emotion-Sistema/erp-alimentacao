@@ -15,12 +15,16 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { criarBanco, sql, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
+  abrirPedido,
   apagarContaDoCliente,
   calcularConta,
+  codigoDoClubeParaComanda,
   CARTAO_NAO_CONFIRMADO,
   conferirPagamentosOnline,
   decidirPedidoDeVinculo,
+  desistirDoPedido,
   FATURA_DESFEITA,
+  identificarNaComanda,
   ligarContaAoConvenio,
   PIX_NAO_GERADO,
   ProvedorCartaoSimulado,
@@ -79,6 +83,7 @@ import {
   TEXTO_DOS_PONTOS_VALIDADE,
   TROCA_MUDOU_AGORA,
   tratarAvisoPix,
+  trocarPontosNaComanda,
   vencerPontosDoClube,
   verClube,
   verPedidoOnline,
@@ -366,7 +371,7 @@ describe("as regras dos prêmios para o cliente", () => {
     // H55 e H73: a cortesia de aniversário vale na semana dele e só quando a pessoa pede (a validade em dias não entra).
     const aniversario = regrasDosPremios([{ tipo: "aniversario", pontos: 120, validadeDias: 10, diasSemPedir: null }]);
     expect(aniversario.at(-1)).toBe(
-      "Cortesia de aniversário: 120 pontos na semana do seu aniversário (do dia do aniversário até o sexto dia depois), uma vez por ano, só quando você pedir. Pelo app, peça no carrinho de um pedido para retirar na loja, no botão “Quero minha cortesia de aniversário”, que aparece só na sua semana. Os pontos valem até o fim do sexto dia depois do aniversário (quem nasceu em 29 de fevereiro: nos anos sem esse dia, a semana começa em 28 de fevereiro).",
+      "Cortesia de aniversário: 120 pontos na semana do seu aniversário (do dia do aniversário até o sexto dia depois), uma vez por ano, só quando você pedir. Pelo app, peça no carrinho de um pedido para retirar na loja, no botão “Quero minha cortesia de aniversário”, que aparece só na sua semana; na loja (mesa ou balcão), peça ao atendente com o seu código do Clube. Os pontos valem até o fim do sexto dia depois do aniversário (quem nasceu em 29 de fevereiro: nos anos sem esse dia, a semana começa em 28 de fevereiro).",
     );
     // H45 e H57 (responsável, 23/12/2026): "não existe prêmio em dinheiro". Nenhuma regra dos prêmios e presentes fala em
     // reais ou em valor do ponto (o valor de referência é só da gestão).
@@ -377,7 +382,7 @@ describe("as regras dos prêmios para o cliente", () => {
     ]).join(" ");
     expect(todasAsRegras).not.toMatch(/R\$|reais|real\b|centavo|valor de referência|vale R/i);
     // A ordem dos lotes mudou na parte 4 (os que vencem primeiro): o texto da validade e a versão das regras dos pontos.
-    expect(VERSAO_DAS_REGRAS_DOS_PONTOS).toBe("2026-12-24");
+    expect(VERSAO_DAS_REGRAS_DOS_PONTOS).toBe("2026-12-24b");
     expect(TEXTO_DOS_PONTOS_VALIDADE).toContain("os que vencem primeiro vão primeiro");
   });
 });
@@ -696,6 +701,25 @@ describe("disputas e o banco recusando o forjado", () => {
     expect(await saldo(m.contaId)).toBe(34);
     expect((await extrato(m.contaId)).filter((x) => x.tipo === "resgate")).toHaveLength(1);
     await encerrarOsAbertos(db, `premios-${s}`);
+  });
+
+  it("loja × comanda (revisão do PR 408, BAIXO 10): a troca pela loja e a troca na comanda da mesma conta, com saldo para uma: só uma passa", async () => {
+    const atendente = await atorDoCargo(db, "atendente");
+    for (let volta = 0; volta < 3; volta++) {
+      const m = await comPontos();
+      const premio = await premioDe(80);
+      const pedidoId = (await abrirPedido(app, atendente, { tipo: "balcao" })).pedidoId;
+      await identificarNaComanda(app, atendente, { pedidoId, codigo: (await codigoDoClubeParaComanda(loja, m.segredo, {})).codigo });
+      const rs = await Promise.allSettled([
+        pagar(m, UM_SUCO(), [premio], {}, loja),
+        trocarPontosNaComanda(app, atendente, { pedidoId, premioId: premio, pontosVistos: 80, chave: `troca-${s}-${++n}` }),
+      ]);
+      expect(rs.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+      expect(await saldo(m.contaId)).toBe(34);
+      expect((await extrato(m.contaId)).filter((x) => x.tipo === "resgate")).toHaveLength(1);
+      await desistirDoPedido(app, atendente, { pedidoId });
+      await encerrarOsAbertos(db, `premios-${s}`);
+    }
   });
 
   it("o banco recusa: item de prêmio com outros pontos, versão velha, outro produto, 2 unidades; pedido que não soma; troca sem saldo; nenhum papel grava direto", async () => {

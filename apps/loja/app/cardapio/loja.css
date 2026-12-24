@@ -189,3 +189,6 @@ a.lo-botao { display: inline-flex; align-items: center; justify-content: center;
 .lo-alergia--conferencia { font-weight: 400; background: var(--selo-alerta-fundo, var(--cor-superficie)); color: var(--selo-alerta-texto, var(--cor-texto)); }
 .lo-para-quem { display: flex; flex-direction: column; gap: 4px; margin: 0 0 8px; }
 .lo-para { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+/* O código do Clube para a mesa e o balcão (parte 5b da 0072). */
+.lo-clube-codigo { display: flex; flex-direction: column; gap: 6px; }
+.lo-clube-codigo__numero { font-size: 2rem; letter-spacing: 0.12em; font-variant-numeric: tabular-nums; }

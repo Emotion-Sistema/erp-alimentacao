@@ -180,8 +180,8 @@ ok "loja pública (erp_loja) lê o cardápio, mas não lê as tabelas internas, 
 # suas; os papéis do site com erro "terse" no registro (sem a linha com dados pessoais).
 funcoes() { sql "SELECT coalesce(string_agg(p.proname, ',' ORDER BY p.proname), '') FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND $1"; }
 [ "$(funcoes "has_function_privilege('public', p.oid, 'EXECUTE')")" = "" ] || falha "alguma função executa para PUBLIC"
-[ "$(funcoes "NOT has_function_privilege('erp_app', p.oid, 'EXECUTE')")" = "clube_alteracao_reconferir,clube_carrinho_guardar,clube_carrinhos_vencer,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_da_conta,clube_entradas_vencer,clube_presente_aniversario,pedido_item_para_quem_limpar" ] || falha "aplicativo sem EXECUTE em alguma função (ou com uma que é só da loja ou do worker)"
-[ "$(funcoes "NOT has_function_privilege('erp_worker', p.oid, 'EXECUTE')")" = "clube_alteracao_certo,clube_alteracao_reconferir,clube_alteracao_tirar,clube_carrinho_guardar,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_da_conta,clube_entrada_liberar,clube_entrada_recusar,clube_presente_aniversario,entrega_codigo_tentar,producao_alertas_de_alergia" ] || falha "worker sem EXECUTE em alguma função (ou com uma que é só da loja ou da gestão)"
+[ "$(funcoes "NOT has_function_privilege('erp_app', p.oid, 'EXECUTE')")" = "clube_alteracao_reconferir,clube_carrinho_guardar,clube_carrinhos_vencer,clube_codigo_comanda_livre,clube_codigo_comanda_novo,clube_codigos_comanda_limpar,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_da_sessao,clube_entradas_vencer,clube_presente_aniversario,pedido_item_para_quem_limpar" ] || falha "aplicativo sem EXECUTE em alguma função (ou com uma que é só da loja ou do worker)"
+[ "$(funcoes "NOT has_function_privilege('erp_worker', p.oid, 'EXECUTE')")" = "clube_alteracao_certo,clube_alteracao_reconferir,clube_alteracao_tirar,clube_carrinho_guardar,clube_codigo_comanda_livre,clube_codigo_comanda_novo,clube_comanda_alerta,clube_comanda_cortesia,clube_comanda_cortesia_disponivel,clube_comanda_identificar,clube_comanda_para_outra,clube_comanda_tirar,clube_comanda_trocar,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_da_sessao,clube_entrada_liberar,clube_entrada_recusar,clube_presente_aniversario,entrega_codigo_tentar,producao_alertas_de_alergia" ] || falha "worker sem EXECUTE em alguma função (ou com uma que é só da loja ou da gestão)"
 [ "$(funcoes "has_function_privilege('erp_site_orcamento', p.oid, 'EXECUTE')")" = "registrar_orcamento,site_contar" ] || falha "papel do orçamento executa outra função"
 [ "$(funcoes "has_function_privilege('erp_site', p.oid, 'EXECUTE')")" = "site_cardapio_da_previa,site_foto_da_previa,site_fotos_da_previa,site_ler_previa,site_situacao_da_categoria,site_slug" ] || falha "papel do site executa outra função"
 # A loja pública (decisões 0059, 0061 e 0062): só as que ela chama; SECURITY DEFINER, só as estreitas (nunca a confirmação da
@@ -199,10 +199,12 @@ funcoes() { sql "SELECT coalesce(string_agg(p.proname, ',' ORDER BY p.proname), 
 # não executa mais clube_presente_aniversario.
 # Migração 0100 (parte 7 da 0072): clube_carrinho_guardar (SECURITY DEFINER: só o carrinho desta conta, só de membro ativo,
 # só o produto e a quantidade; não devolve nada).
+# Migração 0106 (parte 5b da 0072; revisão do PR 408): clube_codigo_comanda_novo (SECURITY DEFINER: recebe o segredo da
+# sessão, acha a conta no banco, sorteia o código e grava só o resumo; não devolve nada da conta).
 # Migração 0096 (fotos do cardápio): site_slug, porque a visão loja_foto lê a do site e o PostgreSQL confere as funções de uma
 # visão em quem consulta. Só troca letras de um texto (sem tabela, sem SECURITY DEFINER).
-[ "$(funcoes "has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,clube_carrinho_guardar,clube_conta_em_conferencia,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_da_conta,clube_membro_ativo,clube_pontos_lotes,clube_pontos_vencer,clube_versao_vigente,fim_do_aviso,hoje_na_loja,loja_autor_tecnico,loja_codigo_tentar,loja_codigo_usar,loja_conta_apagar_clube,loja_conta_apagar_vinculos,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere,loja_funcionario_da_conta,site_slug,situacao_de_venda,turno_em" ] || falha "papel da loja executa outra função"
-[ "$(funcoes "p.prosecdef AND has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,clube_carrinho_guardar,clube_conta_em_conferencia,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_da_conta,clube_pontos_vencer,loja_autor_tecnico,loja_codigo_tentar,loja_codigo_usar,loja_conta_apagar_clube,loja_conta_apagar_vinculos,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere,loja_funcionario_da_conta" ] || falha "papel da loja executa outra função do sistema (SECURITY DEFINER)"
+[ "$(funcoes "has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,clube_carrinho_guardar,clube_codigo_comanda_novo,clube_conta_em_conferencia,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_da_sessao,clube_membro_ativo,clube_pontos_lotes,clube_pontos_vencer,clube_versao_vigente,fim_do_aviso,hoje_na_loja,loja_autor_tecnico,loja_codigo_tentar,loja_codigo_usar,loja_conta_apagar_clube,loja_conta_apagar_vinculos,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere,loja_funcionario_da_conta,site_slug,situacao_de_venda,turno_em" ] || falha "papel da loja executa outra função"
+[ "$(funcoes "p.prosecdef AND has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,clube_carrinho_guardar,clube_codigo_comanda_novo,clube_conta_em_conferencia,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_da_sessao,clube_pontos_vencer,loja_autor_tecnico,loja_codigo_tentar,loja_codigo_usar,loja_conta_apagar_clube,loja_conta_apagar_vinculos,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere,loja_funcionario_da_conta" ] || falha "papel da loja executa outra função do sistema (SECURITY DEFINER)"
 [ "$(sql "SELECT count(*) FROM pg_roles WHERE rolname IN ('erp_site', 'erp_site_orcamento', 'erp_loja') AND 'log_error_verbosity=terse' = ANY (rolconfig)")" = 3 ] || falha "papéis do site e da loja sem registro de erro curto"
 # 2ª rodada da 0083: toda função que a loja alcança (as que ela executa, os gatilhos das tabelas que ela grava e os
 # gatilhos adiados) com o caminho de busca fixo, as temporárias por último.
@@ -354,7 +356,7 @@ como_loja "INSERT INTO pedido_item_para_quem (pedido_item_id, para) SELECT 0, 't
 sem_permissao como_loja "UPDATE pedido_item_para_quem SET para = 'outra' WHERE false" "a loja mudou para quem é um item"
 sem_permissao como_loja "DELETE FROM pedido_item_para_quem WHERE false" "a loja apagou para quem é um item"
 sem_permissao como_app "SELECT pedido_item_para_quem_limpar(30) WHERE false" "a gestão executa a limpeza do para quem"
-sem_permissao como_app "SELECT * FROM clube_entrada_da_conta(0)" "a gestão leu a entrada no Clube de uma conta"
+sem_permissao como_app "SELECT * FROM clube_entrada_da_sessao('x')" "a gestão leu a entrada no Clube de uma conta"
 # Migração 0100 (parte 7 da 0072): os carrinhos dos membros. A gestão só lê; a loja só guarda pela função; o worker só apaga
 # os vencidos pela função; ninguém grava nem apaga direto.
 como_app "SELECT count(*) FROM clube_carrinho" >/dev/null || falha "a gestão não lê os carrinhos do Clube"
@@ -400,7 +402,18 @@ for t in entrega_regra_versao entrega_regra_bairro entrega_prestacao entrega_pre
   sem_permissao como_worker "SELECT count(*) FROM $t" "o worker leu a prestação de contas ($t)"
   sem_permissao como_loja "SELECT count(*) FROM $t" "a loja leu a prestação de contas ($t)"
 done
-ok "autor técnico da loja sem senha, cargo nem CPF; login só de números recusado; worker sem o CPF da equipe; extrato de pontos só lido pelo aplicativo e pelo worker; prêmios, itens de prêmio, valor de referência, entradas e alterações para conferir, cortesia de aniversário, carrinhos e alergias no pedido do Clube com o mínimo de cada papel; entregas e prestação de contas do motoboy gravadas só pela gestão"
+# Migração 0106 (parte 5b da 0072): o Clube na comanda só pelas funções da gestão; a loja pede o código só pela função.
+sem_permissao como_app "INSERT INTO pedido_clube (pedido_id, conta_id, codigo_id, por) SELECT 0, 0, 0, 0 WHERE false" "a gestão identificou um membro direto, sem o código"
+sem_permissao como_worker "SELECT count(*) FROM pedido_clube" "o worker leu as comandas do Clube"
+sem_permissao como_worker "SELECT clube_comanda_identificar(0, '', 0) WHERE false" "o worker identifica na comanda"
+sem_permissao como_loja "SELECT count(*) FROM clube_codigo_comanda" "a loja leu os códigos do Clube"
+sem_permissao como_loja "SELECT clube_comanda_identificar(0, '', 0) WHERE false" "a loja identifica na comanda"
+sem_permissao como_loja "INSERT INTO clube_codigo_comanda (conta_id, resumo, expira_em) SELECT 0, repeat('0', 64), now() WHERE false" "a loja gravou direto um código do Clube"
+como_loja "SELECT clube_codigo_comanda_novo('x') WHERE false" >/dev/null || falha "a loja não pede o código do Clube pela função"
+sem_permissao como_app "SELECT count(*) FROM clube_codigo_comanda" "a gestão leu os códigos do Clube"
+sem_permissao como_app "SELECT clube_codigo_comanda_novo('x') WHERE false" "a gestão pede código do Clube"
+como_worker "SELECT clube_codigos_comanda_limpar() WHERE false" >/dev/null || falha "o worker não limpa os códigos do Clube vencidos"
+ok "autor técnico da loja sem senha, cargo nem CPF; login só de números recusado; worker sem o CPF da equipe; extrato de pontos só lido pelo aplicativo e pelo worker; prêmios, itens de prêmio, valor de referência, entradas e alterações para conferir, cortesia de aniversário, carrinhos, alergias no pedido e comanda do Clube com o mínimo de cada papel; entregas e prestação de contas do motoboy gravadas só pela gestão"
 
 # Código da entrega (migração 0104, decisão 0073, E29 parte 2): o banco guarda só o sal e o resumo. A gestão lê o sal (nunca o
 # resumo), grava o código no Saí e só tenta o código pela função (não insere tentativa direto); o worker não lê nada nem

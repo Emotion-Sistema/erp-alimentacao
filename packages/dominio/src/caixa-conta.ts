@@ -43,6 +43,7 @@ import {
   type PagamentoDaConta,
 } from "./caixa-comum";
 import { ErroDeRegra } from "./erros";
+import { PREMIO_NA_COMANDA, premiosValendoNaComanda } from "./clube-comanda";
 import { AUTOR_DA_FATURA_ONLINE, AUTOR_DO_PAGAMENTO_ONLINE, AUTOR_DO_PROVEDOR_PIX } from "./pix-comum";
 import { descontoDoConvenio } from "./convenios-comum";
 import { notaDoPedidoNoCaixa } from "./fiscal-caixa";
@@ -139,11 +140,18 @@ export async function calcularConta(
       ...(o.desconto > 0 ? [o.tipo === "convenio" ? "Convênio de empresa (loja online)" : o.tipo === "clube" ? "Clube E-MOTION (loja online)" : o.tipo === "presente" ? "Presente do Clube E-MOTION (loja online)" : "Desconto de funcionário (loja online)"] : []),
       ...(o.resgate > 0 ? ["Prêmio do Clube E-MOTION (pontos)"] : []),
     ].join(" e ");
+  // A troca de pontos na comanda (Clube, parte 5b da 0072): o prêmio é item da conta, no preço do cardápio do envio, e os
+  // pontos o cobrem inteiro; na conta (e na nota, como na loja online, H19) entra como desconto. Não soma com outro desconto
+  // (H100: o banco recusa um e outro).
+  const premioCentavos = online ? 0 : await premiosNaConta(db, pedidoId, linhas);
+  // M1 da revisão do PR 408: a linha do prêmio fica marcada; na divisão ela e o desconto dela saem da partilha.
   const desconto: DescontoDaConta | null = online
     ? itensCentavos > 0 && online.desconto + online.resgate > 0
       ? { tipo: "valor", centavos: online.desconto + online.resgate, motivo: motivoOnline(online), autorizadoPor: "Loja online (sistema)" }
       : null
-    : await descontoAtual(db, pedidoId, linhas, itensCentavos, opcoes.semPessoaDoConvenio === true);
+    : premioCentavos > 0
+      ? { tipo: "valor", centavos: premioCentavos, motivo: "Prêmio do Clube E-MOTION (pontos)", autorizadoPor: "Clube E-MOTION" }
+      : await descontoAtual(db, pedidoId, linhas, itensCentavos, opcoes.semPessoaDoConvenio === true);
   const entregaCentavos = online && itensCentavos > 0 ? online.entrega : 0;
   const base = itensCentavos - (desconto?.centavos ?? 0);
   const servicoCentavos = parteEmCentavos(base, p.servico_porcento);
@@ -199,6 +207,16 @@ async function divisaoGravada(db: Banco, pedidoId: number): Promise<RegraDeDivis
   return r.rows.map((x) => ({ itemId: x.item, modo: x.modo, pagadores: x.pagadores, pesos: x.pesos }));
 }
 
+
+/** O valor dos prêmios do Clube trocados na comanda que estão na conta (o item enviado, menos o que foi cancelado). */
+async function premiosNaConta(db: Banco, pedidoId: number, linhas: LinhaDaConta[]): Promise<number> {
+  const itens = (
+    await sql<{ id: number }>`SELECT ri.pedido_item_id AS id FROM clube_resgate_item ri WHERE ri.pedido_id = ${pedidoId}
+      AND NOT EXISTS (SELECT 1 FROM clube_ponto_movimento m WHERE m.pedido_item_id = ri.pedido_item_id AND m.tipo = 'resgate_desfeito')`.execute(db)
+  ).rows.map((x) => x.id);
+  for (const l of linhas) if (itens.includes(l.itemId)) l.premioDoClube = true;
+  return linhas.filter((l) => l.premioDoClube).reduce((t, l) => t + l.totalCentavos, 0);
+}
 
 async function descontoAtual(db: Banco, pedidoId: number, linhas: LinhaDaConta[], itens: number, semPessoa = false): Promise<DescontoDaConta | null> {
   const d = (
@@ -729,6 +747,8 @@ export async function aplicarDesconto(db: Banco, ator: Ator | null, dados: unkno
     if (c.fechado) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
     if (c.quitada) throw new ErroDeRegra("conflito", "A conta deste pedido já foi paga: para dar desconto, estorne o pagamento antes.");
     if (c.linhas.length === 0) throw new ErroDeRegra("conflito", "Nada deste pedido foi para a cozinha ainda.");
+    // Prêmio do Clube na comanda (parte 5b da 0072, H100): outro desconto não entra junto (o banco também recusa).
+    if (d.tipo !== "nenhum" && (await premiosValendoNaComanda(trx, d.pedidoId)) > 0) throw new ErroDeRegra("conflito", PREMIO_NA_COMANDA);
     semPagamentoNaFatura(c);
     if (d.itens)
       for (const x of d.itens) {
@@ -912,6 +932,8 @@ export async function aplicarDescontoFuncionario(db: Banco, ator: Ator | null, d
     if (c.fechado) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
     if (c.quitada) throw new ErroDeRegra("conflito", "A conta deste pedido já foi paga: para dar desconto, estorne o pagamento antes.");
     if (c.linhas.length === 0) throw new ErroDeRegra("conflito", "Nada deste pedido foi para a cozinha ainda.");
+    // Prêmio do Clube na comanda (parte 5b da 0072, H100): o desconto de funcionário não entra junto (o banco também recusa).
+    if ((await premiosValendoNaComanda(trx, d.pedidoId)) > 0) throw new ErroDeRegra("conflito", PREMIO_NA_COMANDA);
     semPagamentoNaFatura(c);
     const valor = Math.min(c.itensCentavos, parteEmCentavos(c.itensCentavos, porcento));
     // Não acumula: vale o maior (o pedido guarda qual venceu e por quê).

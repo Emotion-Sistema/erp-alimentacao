@@ -163,9 +163,9 @@ describe("API do Clube na conta", () => {
   });
 
   it("sem conta logada: 401 em todas as ações do Clube e no CEP", async () => {
-    for (const acao of ["clube-entrar", "clube-endereco", "clube-alergias", "clube-ofertas", "clube-sair", "clube-cortesia", "cep", "copia"]) {
+    for (const acao of ["clube-entrar", "clube-endereco", "clube-alergias", "clube-ofertas", "clube-sair", "clube-cortesia", "clube-codigo", "cep", "copia"]) {
       const corpo =
-        acao === "cep" ? { cep: "36010010" } : acao === "clube-entrar" ? cadastro() : acao === "clube-sair" ? { confirmar: true } : acao === "clube-ofertas" ? { ofertas: false } : acao === "clube-alergias" ? { alergias: null } : acao === "clube-cortesia" || acao === "copia" ? {} : { cep: "36010010", endereco: ENDERECO };
+        acao === "cep" ? { cep: "36010010" } : acao === "clube-entrar" ? cadastro() : acao === "clube-sair" ? { confirmar: true } : acao === "clube-ofertas" ? { ofertas: false } : acao === "clube-alergias" ? { alergias: null } : acao === "clube-cortesia" || acao === "copia" || acao === "clube-codigo" ? {} : { cep: "36010010", endereco: ENDERECO };
       expect((await agir(acao, { corpo })).status, acao).toBe(401);
     }
   });
@@ -210,5 +210,22 @@ describe("API do Clube na conta", () => {
     // Por minuto: 5 por IP (a sexta do mesmo IP, mesmo de outra conta, para) e 5 por aparelho (a conta tem 3 por hora no domínio).
     for (let i = 0; i < 4; i++) expect((await agir("copia", { ip, corpo: {} })).status, `sem conta ${i + 1}`).toBe(401);
     expect((await agir("copia", { cookie: await entrarPelaApi(), ip, corpo: {} })).status).toBe(429);
+  });
+
+  it("código do Clube para a comanda (parte 5b): Origin, só membro, 6 números, corpo estrito, sem guardar o código", async () => {
+    const cookie = await entrarPelaApi();
+    const nao = await agir("clube-codigo", { cookie, corpo: {} });
+    expect([nao.status, (await nao.json()).mensagem]).toEqual([409, "O código é só para quem está no Clube E-MOTION."]);
+    expect((await agir("clube-entrar", { cookie, corpo: cadastro() })).status).toBe(200);
+    expect((await agir("clube-codigo", { cookie, corpo: {}, origem: null })).status).toBe(403);
+    expect((await agir("clube-codigo", { cookie, corpo: { conta: 1 } })).status).toBe(400);
+    const r = await agir("clube-codigo", { cookie, corpo: {} });
+    expect(r.status).toBe(200);
+    expect(r.headers.get("cache-control")).toBe("no-store");
+    const { codigo, minutos } = await r.json();
+    expect([/^\d{6}$/.test(codigo), minutos]).toEqual([true, 5]);
+    const guardado = (await sql<{ resumo: string }>`SELECT resumo FROM clube_codigo_comanda ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.resumo;
+    expect(guardado).not.toContain(codigo);
+    expect(guardado).toHaveLength(64);
   });
 });
