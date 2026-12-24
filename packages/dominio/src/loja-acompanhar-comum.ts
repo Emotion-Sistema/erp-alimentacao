@@ -104,6 +104,11 @@ export type AcompanhamentoDoPedido = {
    * e passou do tempo do bairro: "a qualquer momento", sem horário.
    */
   previsao: { texto: string; previstoPara: string | null; mudou: boolean } | null;
+  /**
+   * Na entrega, com o pedido na rua (E29 parte 2, decisão 0073): o código de 4 números que o cliente mostra ao entregador.
+   * Nulo antes do Saí, depois do fim, na retirada, ou se a entrega saiu sem código (a página diz para falar com a loja).
+   */
+  codigoDeEntrega: string | null;
   /** Quando o servidor calculou (a página mostra "atualizado às"). */
   calculadoEm: string;
 };

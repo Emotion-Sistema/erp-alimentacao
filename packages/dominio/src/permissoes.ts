@@ -162,6 +162,11 @@ export const ACOES = [
   "empresas.gerenciar",
   // Entregas
   "entregas.proprias",
+  // Liberar o código de confirmação de uma entrega na rua (E29 parte 2, decisão 0073, H23; autorização do responsável de
+  // 24/12/2026, noite): depois de 3 erros seguidos, mais 3 tentativas; ou, com o cliente confirmando por telefone, a entrega
+  // sem o código. Sempre com o motivo. Quem organiza os motoboys: o caixa e a gerência (sócios, administrador, gerente) e o
+  // programador. Nunca o motoboy (ele não libera a própria entrega).
+  "entregas.liberar_codigo",
   // Convênio de almoço para empresas (E21 parte 4, S9, decisão 0047): cadastrar e mudar as regras de cada acordo e a
   // lista de pessoas da empresa. HIPÓTESE da 0047: sócios e administrador (é dinheiro da empresa: fica entre as financeiras,
   // o gerente não sócio não tem). A fatura mensal usa financeiro.ver (ver) e financeiro.gerenciar (fechar e quitar).
@@ -320,7 +325,8 @@ export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
   // Atendente altera pedido; os supervisores são avisados e o gerente vê numa aba própria (14/11/2026).
   atendente: ["pedidos.lancar", "pedidos.ver_proprios", "pedidos.alterar", "pedidos.marcar_entregue", "producao.cafeteria", "loja_online.ligar_minha_conta"],
   // fiscal.emitir: reenviar e emitir de novo a nota (decisão 0048, H2 respondida em 18/12/2026).
-  caixa: ["caixa.operar", "pagamento.marcar_pago", "motoboys.organizar", "pedidos.ver_todos", "loja_online.ligar_minha_conta", "fiscal.emitir"],
+  // entregas.liberar_codigo: o caixa libera o código da entrega depois de falar com o cliente (decisão 0073, H23).
+  caixa: ["caixa.operar", "pagamento.marcar_pago", "motoboys.organizar", "entregas.liberar_codigo", "pedidos.ver_todos", "loja_online.ligar_minha_conta", "fiscal.emitir"],
   cozinheira: ["producao.ver", "producao.operar", "producao.cafeteria", "producao.sensivel", "estoque.cozinha", "cadastros.ver", "loja_online.ligar_minha_conta"],
   auxiliar_cozinha: ["producao.ver", "producao.operar", "producao.cafeteria", "loja_online.ligar_minha_conta"],
   motoboy: ["entregas.proprias", "pedidos.marcar_entregue", "loja_online.ligar_minha_conta"],

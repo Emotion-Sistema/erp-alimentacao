@@ -17,6 +17,8 @@ import {
   aPagarAosMotoboys,
   cadastrarEstacao,
   cancelarPedidoOnlinePago,
+  chaveDaEntrega,
+  codigoDaEntrega,
   CODIGO_DE_TESTE,
   conferirEstoque,
   cpfFicticio,
@@ -196,7 +198,13 @@ async function saidaNaRua(motoboy: Ator, bairros: number[] = [bairroId]) {
   for (const p of pedidos) entregas.push(await entregaDe(p));
   return { saidaId, pedidos, entregas };
 }
-const entregue = (m: Ator, entregaId: number) => passoNaEntrega(db, m, { entregaId, passo: "entregue" });
+/** O código da entrega (parte 2), como a página do pedido o calcula: o sal e a chave das entregas de mentira dos testes. */
+const codigoDe = async (entregaId: number) => {
+  const sal = (await sql<{ sal: Buffer }>`SELECT sal FROM entrega_codigo WHERE entrega_id = ${entregaId}`.execute(db)).rows[0]!.sal;
+  return codigoDaEntrega(chaveDaEntrega()!, entregaId, sal);
+};
+/** O Entregue do motoboy com o código certo e um toque novo. */
+const entregue = async (m: Ator, entregaId: number) => passoNaEntrega(db, m, { entregaId, passo: "entregue", codigo: await codigoDe(entregaId), chave: randomUUID() });
 const naoEntregue = (m: Ator, entregaId: number) => passoNaEntrega(db, m, { entregaId, passo: "nao_entregue", motivo: "ausente" });
 
 /** Fechar o que a prévia mostrou (como a tela faz). */

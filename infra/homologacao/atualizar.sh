@@ -105,6 +105,12 @@ if [ -f "$SEGREDOS" ] && ! grep -q "^ERP_CHAVE_CLUBE=" "$SEGREDOS"; then
   echo "ERP_CHAVE_CLUBE=$(openssl rand -base64 32)" >> "$SEGREDOS"
   log "chave ERP_CHAVE_CLUBE criada"
 fi
+# Chave própria do código da entrega (E29 parte 2, decisão 0073): na gestão e na loja. Gerada uma vez; trocar só faz os
+# códigos das entregas que estão na rua mudarem na página do cliente (o motoboy pede de novo ou o caixa libera).
+if [ -f "$SEGREDOS" ] && ! grep -q "^ERP_CHAVE_ENTREGA=" "$SEGREDOS"; then
+  echo "ERP_CHAVE_ENTREGA=$(openssl rand -base64 32)" >> "$SEGREDOS"
+  log "chave ERP_CHAVE_ENTREGA criada"
+fi
 
 # Backup contínuo ligado (E22, decisão 0049): o banco vem com a peça infra/backup/compose.yml. Sem o arquivo, nada muda.
 BACKUP_ENV="$RAIZ/segredos/backup.env"

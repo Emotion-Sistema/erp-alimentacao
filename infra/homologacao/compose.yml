@@ -76,6 +76,10 @@ services:
       ERP_VERSAO: ${ERP_VERSAO}
       DATABASE_URL: postgres://erp_app:${ERP_SENHA_APP}@banco:5432/erp
       ERP_CHAVE_SEGREDOS: ${ERP_CHAVE_SEGREDOS:?}
+      # Código da entrega (E29 parte 2, decisão 0073): a chave PRÓPRIA das entregas, a mesma da loja (a loja mostra o código ao
+      # cliente; a gestão confere o que o motoboy digitou). Gerada pelo atualizar.sh em segredos/erp.env; sem ela, as
+      # entregas saem sem código e só o caixa libera o Entregue.
+      ERP_CHAVE_ENTREGA: ${ERP_CHAVE_ENTREGA:-}
       # Link do QR Code das mesas (RC-20).
       ENDERECO_DA_LOJA: https://loja.${ERP_DOMINIO:?}
       # O Caddy sobrescreve o X-Forwarded-For; só por isso o IP dele é confiável.
@@ -123,6 +127,9 @@ services:
       # pela BrasilAPI (serviço público e gratuito; só o CEP sai do servidor). Sem resposta, o cliente digita o endereço.
       ERP_CHAVE_CLUBE: ${ERP_CHAVE_CLUBE:-}
       ERP_CEP_PROVEDOR: brasilapi
+      # Código da entrega (E29 parte 2, decisão 0073): a chave própria das entregas (a mesma da gestão), para mostrar ao
+      # cliente o código de 4 números com o pedido na rua. Não é a chave geral do cofre (a loja não a recebe).
+      ERP_CHAVE_ENTREGA: ${ERP_CHAVE_ENTREGA:-}
 
   site:
     <<: *app

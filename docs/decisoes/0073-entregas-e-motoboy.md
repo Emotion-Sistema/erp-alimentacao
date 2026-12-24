@@ -1,7 +1,7 @@
 # 0073: entregas e aplicativo do motoboy (E29)
 
 - Data: 24/12/2026
-- Status: **aceita** (parcial). Parte 3 (prestação de contas, migração 0105) construída na noite de 24/12/2026 com H23 a H32. O responsável autorizou começar a E29 em 24/12/2026 e, na noite de 24/12, autorizou seguir as
+- Status: **aceita** (parcial). Parte 3 (prestação de contas, migração 0105) construída na noite de 24/12/2026 com H30 a H39. O responsável autorizou começar a E29 em 24/12/2026 e, na noite de 24/12, autorizou seguir as
   recomendações ("Faça o que for melhor e o que recomenda"). Por isso as hipóteses com recomendação estão **aprovadas pela
   autorização de 24/12, noite**. **Respostas do responsável (24/12/2026)** às que ficaram abertas: H19 (quanto o motoboy
   recebe: os sócios decidem na gestão; o valor devido é calculado sozinho pela regra que eles marcarem), H21 (pagar na
@@ -47,7 +47,8 @@ o aparelho do motoboy (pendência 39 do RC-12: o celular é da empresa ou dele).
 | **P5. Pagar na entrega** (só se o responsável ligar) | Dinheiro com troco, cartão na maquininha, Pix gerado pelo sistema; o caixa marca Pago na prestação de contas | **Sim** (dinheiro) |
 
 A P2 vem logo depois da P1. **Trava: a P1 não vai para a produção sem a P2** (sem o código, o Entregue do motoboy não
-tem prova). Fica escrito na skill `publicar`.
+tem prova). Ficou escrita na skill `publicar` até a P2 ficar pronta; com a P2 (migração 0104), a trava virou "as duas vão
+juntas" (a skill confere que a `main` tem a 0104 e a constante `ENTREGA_EXIGE_CODIGO` ligada junto da 0099).
 
 ### 2. A parte 1 como foi construída (migração 0099)
 1. **Três tabelas, só de inserção** (gatilhos recusam mudar, apagar e esvaziar):
@@ -126,9 +127,55 @@ tem prova). Fica escrito na skill `publicar`.
 - **Limite de 50 tentativas por pedido** (`entrega.tentativa`): folgado para a operação real; se um dia faltar, sobe por
   migração.
 
-### 2b. A parte 3 como foi construída (prestação de contas, migração 0105; 24/12/2026, noite)
+### 2b. A parte 2 como foi construída (migração 0104; critérios 2 e 3 do RC-14)
+1. **O código nasce no Saí**: cada entrega ganha, no mesmo toque do Saí, um código de 4 números. O banco **nunca guarda o
+   código**: guarda um sal sorteado (16 bytes) e o resumo do código (HMAC) com a **chave própria das entregas**
+   (`ERP_CHAVE_ENTREGA`, no cofre do servidor, fora do banco). O código sai do sal e da chave, então a página do pedido o
+   mostra quantas vezes o cliente abrir, sem guardá-lo. Uma cópia do banco sozinha não revela código nenhum. Quatro números
+   se adivinham com 10 mil tentativas: a proteção de verdade é o **limite de tentativas no banco** (item 3).
+2. **Quem vê o código: só a página do pedido do cliente** (loja), com o pedido na rua ("Saiu para entrega"), em destaque:
+   "Mostre ao entregador quando ele chegar". Nem o motoboy, nem o caixa, nem outro cargo recebem o código (o servidor
+   não manda; os testes procuram o código nas respostas). Não vai nos avisos no celular nem na lista da conta.
+3. **O Entregue exige o código**, conferido pelo banco: a função `entrega_codigo_tentar` (SECURITY DEFINER) trava a
+   entrega, compara o resumo do que o motoboy digitou e grava a tentativa (certa ou errada, com quem e quando). O código
+   errado **não grava o Entregue** e responde "Código errado. Restam N tentativas". **3 erros seguidos travam** aquela
+   entrega: nem o código certo entra (a tentativa travada nem é gravada) e sai um **aviso urgente para o caixa e o
+   supervisor** no turno (E05), uma vez por trava. Um gatilho do banco recusa o Entregue sem tentativa certa nem
+   liberação do caixa, mesmo gravado direto.
+4. **O caixa libera** (ação nova `entregas.liberar_codigo`, H23), sempre depois de falar com o cliente e com o motivo
+   escrito (fica com o nome de quem liberou e a hora): **mais 3 tentativas** (só com a entrega travada; o cliente achou o
+   código) ou **entregar sem o código** (o cliente confirmou por telefone: está sem o celular, outra pessoa recebe; H26).
+   O Entregue continua sendo do motoboy (o caixa não marca Entregue). Dois toques do caixa não gravam duas liberações.
+5. **Sem sinal** (critério 3, H27): o celular do motoboy guarda Cheguei, Entregue (com o código digitado) e Não entregue,
+   na ordem, cada um com uma **chave sorteada** e a **hora do toque**; envia sozinho quando a conexão volta (e a cada 5 s).
+   O servidor aceita cada toque **uma vez só** (a chave é única no banco): o reenvio devolve a mesma resposta, sem contar
+   de novo. A hora do aparelho fica registrada junto da hora em que chegou (a que estiver fora do razoável, por relógio
+   errado, fica vazia).
+6. **Papéis do banco**: a gestão lê o sal (para o resumo do que o motoboy digitou), grava o código no Saí e lê as
+   tentativas e as liberações; nunca lê o resumo e nunca grava tentativa direto. O worker não lê nada disso. A loja lê só
+   o sal (para mostrar o código ao cliente). Tudo só de inserção (RC-17). **Atenção (revisão do PR 403):** a gestão tem a
+   chave e lê o sal, então **poderia** calcular o código; a proteção é que **nenhuma rota da gestão o expõe** (nem ao
+   motoboy, nem ao caixa), e isso é coberto por teste. Mantido assim por decisão do coordenador: o caixa já pode liberar
+   "entregar sem o código", com registro, então saber o código não lhe daria poder novo. **Opção futura:** o código
+   sorteado por uma função do banco e legível só pelo papel da loja (a gestão só confere pela função, sem a chave).
+7. **Sem a chave no servidor** (H24): o Saí funciona, mas a entrega sai sem código; a página diz "Se o entregador pedir um
+   código, fale com a loja" e o motoboy só entrega com a liberação "sem o código" do caixa. O registro do servidor diz por
+   quê (nunca o valor da chave). Na homologação e no treino a chave é gerada sozinha pelo atualizador (`atualizar.sh`,
+   `preparar-servidor.sh`, `treino.sh`).
+8. **Quem está com a entrega não libera o próprio código** (revisão do PR 403): a pessoa com os cargos Motoboy e Caixa (ou
+   gerente) que troca o cargo ativo para liberar a própria entrega é recusada no domínio e no gatilho do banco ("Quem está
+   com a entrega não pode liberar o próprio código"), com a recusa na auditoria. Outra pessoa do caixa libera.
+9. **A hora que vale é a do servidor**: a prestação de contas (P3) e o dia do motoboy (P4) usam sempre `recebido_em` (a
+   hora em que o toque chegou ao servidor) e a hora dos eventos do banco, **nunca** `tocado_em` (a hora do aparelho, que o
+   motoboy controla; fica só como registro).
+10. **A fila sem sinal no celular é de cada pessoa** (revisão do PR 403): os toques guardados ficam separados por usuário
+    (o toque de um motoboy nunca vai com a sessão de outro no mesmo aparelho). Sessão vencida, cargo trocado ou limite de
+    pedidos (401, 403, 429) não apagam o toque: o aplicativo pede para entrar de novo e envia depois; só uma recusa
+    definitiva da regra (código errado, travado, entrega terminada) tira o toque da fila.
+
+### 2c. A parte 3 como foi construída (prestação de contas, migração 0105; 24/12/2026, noite)
 Regra crítica de **dinheiro**: tudo em centavos inteiros, só de inserção (ajuste é prestação nova, nunca UPDATE), com quem e
-quando (RC-17). Construída com as recomendações das hipóteses H23 a H32 (abaixo), **aprovadas pela autorização de 24/12,
+quando (RC-17). Construída com as recomendações das hipóteses H30 a H39 (abaixo), **aprovadas pela autorização de 24/12,
 noite**. **H19 respondida pelo responsável (24/12/2026): "deixar para os sócios gerentes decidirem manualmente"**: o sistema
 só oferece o cadastro (começa vazio, "a definir"), os sócios marcam o formato e os valores na gestão, e o valor devido de cada
 prestação é calculado sozinho pela regra marcada. Nenhum valor nem fórmula foi inventado.
@@ -157,7 +204,7 @@ prestação é calculado sozinho pela regra marcada. Nenhum valor nem fórmula f
    a regra única do projeto, pedido, saída, entrega (cada grupo pelo id), e a trava da prestação do motoboy depois; o
    gatilho do item trava o pedido e depois a entrega. Testado com várias rodadas de corrida (dois caixas; prestação ×
    Entregue repetido na mesma entrega; prestação × Entregue de outra entrega; prestação × regra nova), sem nenhum 40P01.
-5. **O financeiro** (H28): a prestação fechada com valor é o que a casa deve ao motoboy. Quem tem `financeiro.ver` (sócios,
+5. **O financeiro** (H35): a prestação fechada com valor é o que a casa deve ao motoboy. Quem tem `financeiro.ver` (sócios,
    administrador, financeiro, programador) vê em **"A pagar aos motoboys"** (`/financeiro/motoboys`, só leitura): o total
    por motoboy e cada prestação com a regra, a diferença e a justificativa. As "a definir" aparecem à parte, fora do total.
    O caixa **não paga da gaveta** e não vê o financeiro; o gerente (não sócio) presta contas, mas não vê "A pagar".
@@ -252,30 +299,51 @@ prestação é calculado sozinho pela regra marcada. Nenhum valor nem fórmula f
   troco, cartão na maquininha e Pix gerado pelo sistema, nunca comprovante por foto. **Respondida pelo responsável
   (24/12/2026): sim, com dinheiro, maquininha e Pix na maquininha.** É a parte 5, num PR separado depois da P3 (a P3 deixa o
   lugar pronto e continua sem marcar Pago). Até a P5 entrar, o banco continua travado (pagar na entrega desligado).
+- **H23 (P2). Quem libera o código**: ação própria `entregas.liberar_codigo`, com quem organiza os motoboys (o caixa, os
+  sócios, o administrador, o gerente e o programador). O supervisor recebe o aviso da trava (vê o pedido no Histórico) mas
+  não libera; o motoboy nunca libera a própria entrega. Recomendo: sim (é o caixa que fala com o cliente e acompanha a
+  entrega). **Aprovada pela autorização de 24/12, noite.**
+- **H24 (P2). Onde fica o segredo do código**: o banco guarda só o sal e o resumo; o código sai de uma chave própria das
+  entregas (`ERP_CHAVE_ENTREGA`), no cofre, na gestão e na loja (a loja pública continua sem a chave geral, decisão 0059).
+  Alternativas descartadas: guardar o código no banco (uma cópia do banco o revelaria); mostrar o código só uma vez (o
+  cliente que recarrega a página o perderia). Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
+- **H25 (P2). Quem tem o link vê o código**, também no pedido feito com conta aberto em outro aparelho (quem recebe pelo
+  cliente pode mostrar). O endereço continua só para a conta dona (decisão 0068). Recomendo: sim. **Aprovada pela
+  autorização de 24/12, noite.**
+- **H26 (P2). Cliente sem acesso ao celular**: o caixa liga para o cliente e, se ele confirmar, libera "entregar sem o
+  código", com o motivo; o motoboy toca Entregue. Alternativa descartada: o caixa ler o código para o motoboy (o caixa não
+  vê o código, de propósito). Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
+- **H27 (P2). Sem sinal**: guardar no aparelho Cheguei, Entregue (com o código) e Não entregue; Aceitar e Saí não (são na
+  loja, com sinal). Se o código guardado estiver errado, o motoboy só descobre ao reconectar: liga para o caixa (H26).
+  Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
+- **H28 (P2). A trava**: 3 erros seguidos; "mais 3 tentativas" sem limite de vezes, cada uma com o motivo e o nome de quem
+  liberou (o aviso de cada trava chega ao supervisor). Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
+- **H29 (P2). O código é por entrega**: a 2ª tentativa (o pedido voltou e saiu de novo) ganha código novo. Recomendo: sim.
+  **Aprovada pela autorização de 24/12, noite.**
 - **H22. Aparelho do motoboy**: o celular Android da empresa, com login próprio (como pede o RC-12); se for o celular dele,
   é a pendência 39 (a decidir). **Aprovada pela autorização de 24/12, noite.**
-- **H23 (P3). Quem cadastra a regra**: só os sócios (investidor e gerente) e o programador, ação nova
+- **H30 (P3). Quem cadastra a regra**: só os sócios (investidor e gerente) e o programador, ação nova
   `motoboys.regra_pagamento`, nas Configurações (seção Motoboys); por unidade. Recomendo: sim (é dinheiro da empresa, como o
   valor do aviso da conta do funcionário). **Aprovada pela autorização de 24/12, noite.**
-- **H24 (P3). Os formatos possíveis** (só cadastro; o valor é dos sócios, H19): valor fixo por entrega, valor por bairro e diária, cada
+- **H31 (P3). Os formatos possíveis** (só cadastro; o valor é dos sócios, H19): valor fixo por entrega, valor por bairro e diária, cada
   um com os seus campos; a "não entregue conta?" é escolha dos sócios, sem resposta marcada. Recomendo: estes três (os mais
   comuns); outro formato entra depois, se o responsável pedir. **Aprovada pela autorização de 24/12, noite.**
-- **H25 (P3). Quem presta contas**: quem tem "Organizar motoboys" (caixa, sócios, administrador, gerente e programador).
+- **H32 (P3). Quem presta contas**: quem tem "Organizar motoboys" (caixa, sócios, administrador, gerente e programador).
   Recomendo: sim (é quem recebe o motoboy na volta). **Aprovada pela autorização de 24/12, noite.**
-- **H26 (P3). O que entra na prestação**: entregue, não entregue e o pedido cancelado com o motoboy já na rua. Tirado pelo
+- **H33 (P3). O que entra na prestação**: entregue, não entregue e o pedido cancelado com o motoboy já na rua. Tirado pelo
   caixa antes do Saí e cancelado antes do Saí não entram (ele não saiu). Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
-- **H27 (P3). A diferença**: o valor combinado diferente da regra (a mais ou a menos), só com justificativa de 10 a 300
+- **H34 (P3). A diferença**: o valor combinado diferente da regra (a mais ou a menos), só com justificativa de 10 a 300
   letras; o devido nunca fica negativo; com o valor a definir não há diferença. Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
-- **H28 (P3). O lançamento**: a prestação com valor é a conta a pagar ao motoboy, vista em "A pagar aos motoboys" por quem
+- **H35 (P3). O lançamento**: a prestação com valor é a conta a pagar ao motoboy, vista em "A pagar aos motoboys" por quem
   tem o financeiro; o caixa não paga da gaveta (pagar da gaveta seria uma sangria e mexeria no fechamento cego). Recomendo:
   sim; pagar e dar baixa pelo sistema fica para a etapa de contas a pagar. **Aprovada pela autorização de 24/12, noite.**
-- **H29 (P3). Diária**: uma por motoboy por dia da loja (fuso da unidade), na primeira prestação que tem uma saída daquele
+- **H36 (P3). Diária**: uma por motoboy por dia da loja (fuso da unidade), na primeira prestação que tem uma saída daquele
   dia. Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
-- **H30 (P3). Regra mudou no meio da conferência**: o fechamento recusa e pede para conferir de novo (a versão gravada é a que
+- **H37 (P3). Regra mudou no meio da conferência**: o fechamento recusa e pede para conferir de novo (a versão gravada é a que
   o caixa viu). Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
-- **H31 (P3). A prestação "a definir" não é recalculada** quando a regra for cadastrada (o passado não muda). Recomendo: sim;
+- **H38 (P3). A prestação "a definir" não é recalculada** quando a regra for cadastrada (o passado não muda). Recomendo: sim;
   o acerto, se o responsável quiser, entra como movimento novo. **Aprovada pela autorização de 24/12, noite.**
-- **H32 (P3). Fim do turno olha 30 dias**: as saídas dos últimos 30 dias (a saída pelo número abre inteira). Recomendo: sim
+- **H39 (P3). Fim do turno olha 30 dias**: as saídas dos últimos 30 dias (a saída pelo número abre inteira). Recomendo: sim
   (folgado; o caixa vê quem ficou para trás). **Aprovada pela autorização de 24/12, noite.**
 
 ## Alternativas descartadas
@@ -289,7 +357,9 @@ prestação é calculado sozinho pela regra marcada. Nenhum valor nem fórmula f
 ## Consequências
 - O "Saiu para entrega" do cliente passa a ser verdade (a hora do Saí do motoboy), e o "Entregue" chega com a E29.
 - Muda o significado do "Entregue" do atendente no pedido de entrega ("Levei ao caixa"); a tela do atendente diz isso.
-- Até a P2, o Entregue do motoboy não tem prova (sem código): por isso a trava da publicação.
+- Até a P2, o Entregue do motoboy não tinha prova (sem código): por isso a trava da publicação, cumprida com a P2.
+- Com a P2, uma chave nova no cofre (`ERP_CHAVE_ENTREGA`), gerada sozinha na homologação e no treino; a produção (E23)
+  precisa dela também (sem ela, as entregas saem sem código e só o caixa libera).
 - Pedido de entrega que ninguém atribuir fica aberto (aparece na fila do caixa); não fecha sozinho.
 
 ## Critério de aceite e evidência (parte 1)
@@ -303,3 +373,17 @@ prestação é calculado sozinho pela regra marcada. Nenhum valor nem fórmula f
 - Página do cliente: "Pronto" depois do "Levei ao caixa", "Saiu para entrega" no Saí, "Entregue" no Entregue.
 - Testes de tela (Chromium, `channel: "chromium"`): o caixa monta a saída e o motoboy aceita, sai e entrega, no celular.
 - Sabotagens: tirar cada regra e ver o teste correspondente falhar.
+
+## Critério de aceite e evidência (parte 2)
+- Testes contra o PostgreSQL (`entregas-codigo.teste.ts`, com a gestão no papel `erp_app` e a loja no `erp_loja`): o código
+  nasce no Saí e só a página o mostra; o certo entrega e fecha; o errado não entrega e conta; 3 erros travam, avisam o caixa
+  e o supervisor uma vez e nem o certo passa; o caixa libera (mais 3 tentativas ou sem o código) com motivo, uma vez; o
+  mesmo toque reenviado conta uma vez; toques guardados chegam na ordem com a hora do aparelho; dois Entregue ao mesmo
+  tempo gravam um; o banco recusa a tentativa direta e o Entregue sem código; cada papel lê só o necessário; nenhum cargo
+  indevido libera; sem a chave, a entrega sai sem código e só o caixa libera.
+- Migração 0104 com ida, volta e ida (`migracao-0104.teste.ts`); a rota nova no teste da matriz pela API.
+- Testes de tela (`entregas.spec.ts`): código errado e certo no celular; sem sinal, o Entregue guardado e enviado uma vez ao
+  reconectar; 3 erros, o caixa libera sem o código com ajuda nos campos.
+- Sabotagens: tirar cada regra (a trava, a chave do toque, o gatilho do Entregue, a permissão, a conferência do código) e
+  ver o teste correspondente falhar.
+

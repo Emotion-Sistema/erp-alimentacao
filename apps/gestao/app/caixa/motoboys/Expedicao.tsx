@@ -6,6 +6,9 @@
  * - O pedido de entrega pronto chega ao caixa pelo atendente ("Levei ao caixa") e fica em "Para sair". O caixa marca os
  *   da mesma saída (1 a 6, na ordem dos toques), escolhe um motoboy no turno e toca "Montar a saída".
  * - "Tirar do motoboy" só antes do Saí (com confirmação). Depois do Saí, só o motoboy encerra.
+ * - Código da entrega (parte 2): na rua, a situação do código (nunca o código). Travado (3 erros seguidos): "Liberar o
+ *   código" dá mais 3 tentativas ou libera sem o código; o cliente sem o celular: "Cliente sem o código". Sempre depois de
+ *   falar com o cliente e com o motivo (fica com o nome de quem liberou e a hora).
  * - Pergunta ao servidor a cada 5 s. Quem decide tudo é o servidor (permissão, motoboy no turno, pedido no caixa, dois
  *   caixas ao mesmo tempo); a tela não guarda estado de entrega.
  * - A prestação de contas do motoboy (E29 parte 3) fica logo abaixo dos motoboys no turno (`PrestacaoDeContas`).
@@ -15,9 +18,17 @@
 import { useCallback, useEffect, useState } from "react";
 import { Aviso, Botao, SeloDeSituacao, type Situacao } from "@erp/interface";
 import { textoDaEspera } from "@erp/dominio/caixa";
-import { NOME_DA_SITUACAO_NA_EXPEDICAO, PODE_SAIR, type Expedicao as DadosDaExpedicao, type PedidoNaExpedicao, type SituacaoNaExpedicao } from "@erp/dominio/entregas";
+import {
+  NOME_DA_LIBERACAO,
+  NOME_DA_SITUACAO_NA_EXPEDICAO,
+  PODE_SAIR,
+  type Expedicao as DadosDaExpedicao,
+  type LiberacaoDoCodigo,
+  type PedidoNaExpedicao,
+  type SituacaoNaExpedicao,
+} from "@erp/dominio/entregas";
 import { chamar } from "../../chamar";
-import { BotaoExemplos, Selecao } from "../../Campo";
+import { AreaDeTexto, BotaoExemplos, Selecao } from "../../Campo";
 import { AbasDeVisoes, CartaoQueAbre, CartoesDaLista, EstadoDaLista, ordenarLinhas, TabelaPadrao, usarCelular, type ColunaDaLista, type Ordem } from "../../lista-padrao";
 import { PrestacaoDeContas } from "./PrestacaoDeContas";
 import "./motoboys.css";
@@ -45,6 +56,7 @@ const COR: Record<SituacaoNaExpedicao, Situacao> = {
   voltou: "urgente",
   entregue_falta_fechar: "atencao",
 };
+const TEXTO_DO_CODIGO = { pedir: "", travado: "Código travado", sem_codigo: "Liberado sem código", indisponivel: "Saiu sem código" } as const;
 const minutos = (desde: string, agora: number) => Math.max(0, Math.floor((agora - Date.parse(desde)) / 60_000));
 const textoDosItens = (p: PedidoNaExpedicao) => p.itens.map((i) => `${i.quantidade}x ${i.descricao}`).join(", ");
 
@@ -58,6 +70,10 @@ export function Expedicao() {
   const [marcados, setMarcados] = useState<number[]>([]);
   const [motoboyId, setMotoboyId] = useState("");
   const [tirando, setTirando] = useState<number | null>(null);
+  /** O pedido com "Liberar o código" aberto, o que fazer e o que o cliente disse. */
+  const [liberando, setLiberando] = useState<number | null>(null);
+  const [liberacao, setLiberacao] = useState<LiberacaoDoCodigo | "">("");
+  const [motivoDaLiberacao, setMotivoDaLiberacao] = useState("");
   const [ocupado, setOcupado] = useState(false);
   const [agora, setAgora] = useState(() => Date.now());
   const celular = usarCelular();
@@ -117,12 +133,49 @@ export function Expedicao() {
     await recarregar();
   }
 
+  async function liberar(p: PedidoNaExpedicao) {
+    if (!p.entregaId || !liberacao) return;
+    setErro("");
+    setOk("");
+    setOcupado(true);
+    const r = await chamar("/api/caixa/expedicao/codigo", "POST", { entregaId: p.entregaId, tipo: liberacao, motivo: motivoDaLiberacao });
+    setOcupado(false);
+    if (!r.ok) setErro(r.mensagem);
+    else {
+      setOk(liberacao === "sem_codigo" ? `${p.rotulo}: liberada sem o código. ${p.motoboy ?? "O motoboy"} já pode tocar Entregue.` : `${p.rotulo}: mais 3 tentativas para o código.`);
+      setLiberando(null);
+    }
+    await recarregar();
+  }
+  const abrirLiberacao = (p: PedidoNaExpedicao) => {
+    setLiberando(p.pedidoId);
+    setLiberacao(p.confirmacao?.situacao === "travado" ? "" : "sem_codigo");
+    setMotivoDaLiberacao("");
+    setErro("");
+    setOk("");
+  };
+  const emLiberacao = liberando ? pedidos.find((p) => p.pedidoId === liberando && p.situacao === "na_rua" && p.confirmacao && p.confirmacao.situacao !== "sem_codigo") : undefined;
+
   const selo = (p: PedidoNaExpedicao) => <SeloDeSituacao situacao={COR[p.situacao]}>{NOME_DA_SITUACAO_NA_EXPEDICAO[p.situacao]}</SeloDeSituacao>;
   const detalhe = (p: PedidoNaExpedicao) =>
     p.situacao === "entregue_falta_fechar"
       ? `Entregue por ${p.motoboy ?? "motoboy"}: falta marcar Pago em Receber`
-      : p.situacao === "voltou" ? `Voltou: ${p.motivo ?? ""}` : p.situacao === "com_motoboy" || p.situacao === "na_rua" ? `Com ${p.motoboy}` : p.tentativas > 0 ? `Já saiu ${p.tentativas}x` : "";
+      : p.situacao === "voltou"
+        ? `Voltou: ${p.motivo ?? ""}`
+        : p.situacao === "com_motoboy" || p.situacao === "na_rua"
+          ? [`Com ${p.motoboy}`, p.confirmacao ? TEXTO_DO_CODIGO[p.confirmacao.situacao] : ""].filter(Boolean).join(". ")
+          : p.tentativas > 0
+            ? `Já saiu ${p.tentativas}x`
+            : "";
   const acao = (p: PedidoNaExpedicao) => {
+    if (p.situacao === "na_rua" && p.entregaId && p.confirmacao && p.confirmacao.situacao !== "sem_codigo") {
+      const travado = p.confirmacao.situacao === "travado";
+      return (
+        <Botao variante="secundario" onClick={() => abrirLiberacao(p)} aria-label={`${travado ? "Liberar o código de" : "Cliente sem o código:"} ${p.rotulo}`}>
+          {travado ? "Liberar o código" : "Cliente sem o código"}
+        </Botao>
+      );
+    }
     if (p.situacao !== "com_motoboy" || !p.entregaId) return null;
     if (tirando === p.entregaId)
       return (
@@ -184,6 +237,44 @@ export function Expedicao() {
         </Aviso>
       )}
       {erro && dados && <Aviso tipo="perigo">{erro}</Aviso>}
+
+      {emLiberacao && (
+        <section className="mb-saida" aria-label={`Liberar o código de ${emLiberacao.rotulo}`} data-testid="liberar-codigo">
+          <h2 className="mb-titulo">
+            {emLiberacao.confirmacao?.situacao === "travado" ? "Código travado" : "Cliente sem o código"}: {emLiberacao.rotulo}, com {emLiberacao.motoboy}
+          </h2>
+          <p className="lp-suave">Ligue para o cliente antes. Você nunca vê o código: o cliente lê na página do pedido. Fica registrado com o seu nome e a hora.</p>
+          <BotaoExemplos />
+          <Selecao
+            rotulo="O que fazer"
+            explicacao="Mais 3 tentativas, se o cliente achou o código. Sem o código, se ele confirmou por telefone que pode entregar (está sem o celular, outra pessoa recebe)."
+            exemplo="Entregar sem o código, a cliente está sem bateria"
+            value={liberacao}
+            onChange={(ev) => setLiberacao(ev.target.value as LiberacaoDoCodigo | "")}
+            opcoes={[
+              { valor: "", texto: "Escolha o que fazer" },
+              ...(emLiberacao.confirmacao?.situacao === "travado" ? [{ valor: "nova_chance", texto: NOME_DA_LIBERACAO.nova_chance }] : []),
+              { valor: "sem_codigo", texto: NOME_DA_LIBERACAO.sem_codigo },
+            ]}
+          />
+          <AreaDeTexto
+            rotulo="O que o cliente disse"
+            explicacao="Curto, até 200 letras. Fica no registro da entrega."
+            exemplo="Liguei para a cliente: o celular descarregou e ela está na porta"
+            value={motivoDaLiberacao}
+            onChange={(ev) => setMotivoDaLiberacao(ev.target.value)}
+            maxLength={200}
+          />
+          <span className="mb-confirma">
+            <Botao onClick={() => void liberar(emLiberacao)} disabled={ocupado || !liberacao || motivoDaLiberacao.trim().length < 3}>
+              Confirmar
+            </Botao>
+            <Botao variante="secundario" onClick={() => setLiberando(null)}>
+              Voltar
+            </Botao>
+          </span>
+        </section>
+      )}
 
       <section className="mb-motoboys" aria-label="Motoboys no turno" data-testid="motoboys-no-turno">
         <h2 className="mb-titulo">Motoboys no turno</h2>

@@ -104,6 +104,7 @@ A permissão vem **só do cargo ativo**. O que não está listado é recusado e 
 | Organizar motoboys (inclui a prestação de contas do motoboy no caixa: por saída ou no fim do turno; decisão 0073, E29 parte 3) | ✓ | ✓ | | | | ✓ | | | | |
 | Cadastrar quanto o motoboy recebe: valor por entrega, por bairro ou diária, em versões (`motoboys.regra_pagamento`; decisão 0073, E29 parte 3): **só os sócios (investidor e gerente) e o programador** | ✓ (sócios; adm. não) | | | | | | | | | |
 | **Entregas próprias** | | | | | | | | | ✓ | |
+| Liberar o código da entrega na rua depois de falar com o cliente: mais 3 tentativas (travado) ou entregar sem o código, com o motivo (`entregas.liberar_codigo`; E29 parte 2, decisão 0073, H23; o supervisor só recebe o aviso) | ✓ | ✓ | | | | ✓ | | | | |
 | Fechamentos do caixa e movimento do dia: ver (E18, decisão 0039) | ✓ | ✓ | ✓ | | | | | | | |
 | Conferir fechamento com diferença, com justificativa (E18, decisão 0039) | ✓ | ✓ | | | | | | | | |
 | Ligar ou desligar o preço em cada página do site (E25.2, decisão 0040 item 4; `site.precos`) | ✓ | ✓ | | | | | | | | |

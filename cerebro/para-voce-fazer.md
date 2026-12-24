@@ -18,6 +18,10 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   5. H11 e H12: o motoboy vê o endereço e os itens; o telefone só aparece depois do "Saí", com Ligar e WhatsApp.
   6. H14 e H15: o tempo de entrega continua o fixo por bairro (tela Loja online); nenhum serviço de mapa por enquanto.
   7. H16: a parte 1 só vai para o ar junto com a parte 2 (o código de 4 dígitos).
+- [ ] 👉 (24/12) **E29 parte 2 (código da entrega), quando os PRs das partes 1 e 2 entrarem na homologação**: fazer um
+  pedido de entrega pela loja, entrar como motoboy no celular e como caixa no computador. Depois do "Saí", a página do
+  pedido mostra 4 números. No celular: Entregue, digitar um código errado (aparece "Restam 2 tentativas"), depois o certo
+  (o pedido fecha). Num segundo pedido, errar 3 vezes: o caixa vê "Código travado" em Motoboys e libera com o motivo.
 - [x] ✔ 24/12 ("Restante ok"; H75: ainda é teste) Clube: responder "ok" (ou o que mudar) às hipóteses H73 a H78 da decisão 0072 (pendência na página de
   acompanhamento).
 - [ ] 👉 (24/12, opcional) O servidor da homologação pede reinício ("System restart required"): num momento calmo, no

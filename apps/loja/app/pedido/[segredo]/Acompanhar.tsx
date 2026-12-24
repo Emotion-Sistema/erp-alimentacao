@@ -324,6 +324,22 @@ function Etapas({ a, receber }: { a: NonNullable<PedidoOnlinePublico["acompanham
           )}
         </div>
       )}
+      {a.etapa === "saiu_para_entrega" && receber === "entrega" && (
+        // O código da entrega (E29 parte 2, decisão 0073): o entregador digita no aparelho dele para confirmar a entrega.
+        <div className="lo-codigo" data-testid="codigo-da-entrega">
+          {a.codigoDeEntrega ? (
+            <>
+              <p className="lo-suave">Código da entrega</p>
+              <p className="lo-codigo__numeros" aria-label={`Código da entrega: ${a.codigoDeEntrega.split("").join(" ")}`} data-testid="codigo-numeros">
+                {a.codigoDeEntrega}
+              </p>
+              <p className="lo-suave">Mostre ao entregador quando ele chegar: sem o código, ele não consegue confirmar a entrega. Quem for receber por você também pode usar. Não informe o código por telefone.</p>
+            </>
+          ) : (
+            <p className="lo-suave">Se o entregador pedir um código de entrega, fale com a loja.</p>
+          )}
+        </div>
+      )}
       {a.pedidosAFrente !== null && a.pedidosAFrente > 0 && (
         <p data-testid="fila-do-pedido">{a.pedidosAFrente === 1 ? "1 pedido na sua frente." : `${a.pedidosAFrente} pedidos na sua frente.`}</p>
       )}
