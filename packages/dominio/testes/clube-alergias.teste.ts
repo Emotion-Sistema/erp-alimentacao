@@ -537,6 +537,11 @@ describe("a cópia dos dados (H24)", () => {
     expect(c.vinculos).toEqual({ funcionario: [], convenios: [expect.objectContaining({ codigo: "ABC-DEF", situacao: "aguardando", empresa: null })] });
     // A outra conta (a que já estava no Clube) não vê nada desta entrada.
     expect(JSON.stringify(await copiaDosDadosDaConta(loja, dono.segredo, {}))).not.toContain("1991-03-03");
+    // A função da loja recebe o segredo da sessão (revisão do PR 408, BAIXO 5): com o resumo da sessão no lugar (a loja lê os
+    // resumos das sessões de todas as contas), nada.
+    const resumo = (await sql<{ r: string }>`SELECT encode(resumo, 'hex') AS r FROM cliente_sessao WHERE conta_id = ${outra.contaId} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.r;
+    expect((await sql`SELECT * FROM clube_entrada_da_sessao(${resumo})`.execute(loja)).rows).toEqual([]);
+    expect((await sql`SELECT * FROM clube_entrada_da_sessao(${outra.segredo})`.execute(loja)).rows).toHaveLength(1);
   });
 
   it("a cópia de uma conta nunca traz o pedido de outra", async () => {

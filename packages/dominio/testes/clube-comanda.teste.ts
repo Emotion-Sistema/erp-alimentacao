@@ -778,8 +778,11 @@ describe("revisão do PR 408", () => {
     });
     const p0 = await comanda();
     expect((await erroDe(identificarNaComanda(app, supervisor, { pedidoId: p0, codigo: await codigo(m) }))).message).toBe(PROPRIA_CONTA_DO_FUNCIONARIO);
-    // Outra pessoa da equipe identifica; até 5 comandas no dia; as duas últimas ao mesmo tempo: só uma passa.
-    for (let i = 0; i < COMANDAS_POR_DIA - 1; i++) await identificada(m);
+    // Outra pessoa da equipe identifica (a primeira pelo caixa); até 5 comandas no dia; as duas últimas ao mesmo tempo: só
+    // uma passa.
+    const p1 = await comanda();
+    await identificarNaComanda(app, caixa, { pedidoId: p1, codigo: await codigo(m) });
+    for (let i = 0; i < COMANDAS_POR_DIA - 2; i++) await identificada(m);
     const [pa, pb] = [await comanda(), await comanda()];
     const r = await Promise.allSettled([
       identificarNaComanda(app, atendente, { pedidoId: pa, codigo: await codigo(m) }),
@@ -799,8 +802,29 @@ describe("revisão do PR 408", () => {
     const nomeDe = async (a: Ator) => (await sql<{ nome: string }>`SELECT nome FROM usuario WHERE id = ${a.usuarioId}`.execute(db)).rows[0]!.nome;
     const ficha = await fichaDoMembro(app, socio, { contaId: m.contaId });
     const quemPassou = r[0]!.status === "fulfilled" ? atendente : caixa;
-    const esperado = quemPassou === atendente ? [{ porQuem: await nomeDe(atendente), total: 5, hoje: 5 }] : [{ porQuem: await nomeDe(caixa), total: 1, hoje: 1 }, { porQuem: await nomeDe(atendente), total: 4, hoje: 4 }];
-    expect(ficha.comandas.map(({ porQuem, total, hoje }) => ({ porQuem, total, hoje }))).toEqual(esperado);
+    const porQuem = Object.fromEntries(ficha.comandas.map((c) => [c.porQuem, [c.total, c.hoje]]));
+    expect(porQuem).toEqual(
+      quemPassou === atendente ? { [await nomeDe(atendente)]: [4, 4], [await nomeDe(caixa)]: [1, 1] } : { [await nomeDe(atendente)]: [3, 3], [await nomeDe(caixa)]: [2, 2] },
+    );
+    // A mais recente primeiro.
+    expect(ficha.comandas[0]!.porQuem).toBe(await nomeDe(quemPassou));
+  });
+
+  it("M4 (H109): o teto do dia com várias comandas ao mesmo tempo (várias conexões, três voltas): entra só até 5", async () => {
+    const bancos = [app, outroApp, bancoDoApp(), bancoDoApp()];
+    try {
+      for (let volta = 0; volta < 3; volta++) {
+        const m = await membro();
+        for (let i = 0; i < COMANDAS_POR_DIA - 1; i++) await identificada(m);
+        const pedidos = [await comanda(), await comanda(), await comanda(), await comanda()];
+        const codigos = [await codigo(m), await codigo(m), await codigo(m), await codigo(m)];
+        const r = await Promise.allSettled(pedidos.map((pedidoId, i) => identificarNaComanda(bancos[i]!, [atendente, caixa, supervisor, atendente][i]!, { pedidoId, codigo: codigos[i]! })));
+        expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+        expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_clube WHERE conta_id = ${m.contaId}`.execute(db)).rows[0]!.n).toBe(COMANDAS_POR_DIA);
+      }
+    } finally {
+      for (const b of bancos.slice(2)) await b.destroy();
+    }
   });
 
   it("BAIXOS 5 e 7: o banco sorteia o código, amarrado à sessão; a loja não grava nem lê a tabela; nunca um código que colide", async () => {
