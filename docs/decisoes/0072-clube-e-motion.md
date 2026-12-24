@@ -1018,6 +1018,13 @@ O que foi construído:
 6. **(BAIXO) A mesma trava do "Pagar":** `clube_carrinho_guardar` pega a trava `loja_pedido:<chave>` (a do "Pagar") antes de
    conferir se a chave já virou pedido, e só depois a da conta. O "Pagar" não pega a trava da conta: sem espera cruzada.
 
+- **2ª rodada (APROVADO; um BAIXO, corrigido no PR `fix/loja-guardar-endereco-apos-pagar`):** com os itens do último
+  "Pagar" (`pagoCom`) a loja não mandava o "guardar" nenhum, então o endereço corrigido depois de um Pix vencido ou de um
+  cartão recusado (os mesmos itens) não ficava na conta. Agora o "guardar" vai SEM a chave do carrinho: a conta lembra o
+  endereço e o "pedir de novo", e nada vai para a aba dos sócios. Teste de tela em `loja-clube.spec.ts` (o número corrigido
+  chega à conta; nenhum "guardar" com a chave; nenhum carrinho novo). Sabotagens (sem "guardar" enquanto `pagoCom`; sempre
+  com a chave): vermelho.
+
 ## Revisão do PR 365 (rodada 1, APROVADO COM AJUSTES), corrigido na mesma branch
 1. Endereço contado em letras no servidor e em bytes no banco: um endereço válido com letras de 3 bytes dava erro 500 e o
    PostgreSQL gravava a linha inteira (endereço, nascimento) no registro dele. Agora o servidor confere em bytes (teto de
