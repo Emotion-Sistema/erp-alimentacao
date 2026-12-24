@@ -40,6 +40,7 @@ import { achaNaBusca, BuscaDaLista, EstadoDaLista } from "../../lista-padrao";
 import { chamarComRepeticao, novaChave } from "../acoes-do-pedido";
 import { AlterarItem, type Alteracao } from "./AlterarItem";
 import { ClientesDaMesa, ConferirCliente } from "./ClientesDaMesa";
+import { ClubeNaComanda } from "./ClubeNaComanda";
 import { EscolherItem, type ItemEscolhido } from "./EscolherItem";
 
 /** Texto do selo de cada situação (nulo = sem selo). */
@@ -620,6 +621,7 @@ export function NovoPedido({
         {pedidoId !== null && clientes.length > 0 && !fechado && (
           <ClientesDaMesa pedidoId={pedidoId} clientes={clientes} itens={naComanda} ocupado={ocupado} aoConferir={setConferindo} aoMudar={() => void recarregar(pedidoId)} />
         )}
+        {pedidoId !== null && !fechado && <ClubeNaComanda pedidoId={pedidoId} itensAbertos={naComanda} aoMudar={() => void recarregar(pedidoId)} />}
         <div className="np-itens" data-testid="comanda-itens">
           {anteriorFechada && (
             <p className="np-aviso np-itens__aviso" data-testid="comanda-anterior-fechada">

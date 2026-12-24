@@ -179,6 +179,8 @@ describe("o papel da loja pública (erp_loja)", () => {
       "capacidade_por_quem_entrou(integer)",
       // Migração 0100 (parte 7 da 0072): guardar o carrinho do membro (só o desta conta, só de membro ativo; não devolve nada).
       "clube_carrinho_guardar(integer,text,jsonb)",
+      // Migração 0106 (revisão do PR 408, BAIXOS 5 e 7): o código do Clube para a comanda, sorteado pelo banco e amarrado à sessão.
+      "clube_codigo_comanda_novo(text)",
       // Migração 0097 (H44 da 0072): se a própria conta tem entrada esperando (só sim ou não) e a entrada no Clube, a única
       // porta (compara sem devolver nada das outras contas; grava a entrada para conferir ou o membro desta conta).
       "clube_conta_em_conferencia(integer)",
@@ -188,7 +190,7 @@ describe("o papel da loja pública (erp_loja)", () => {
       "clube_cortesia_pedir(integer)",
       "clube_entrada_conferir(integer,text,text,date,text,jsonb,boolean,text[],boolean,text,text,text)",
       // Migração 0102 (revisão do PR 404, item 3): a entrada que espera a conferência da própria conta, para a cópia dos dados.
-      "clube_entrada_da_conta(integer)",
+      "clube_entrada_da_sessao(text)",
       // Migração 0108 (parte 6b da 0072): o "Não quero mais ofertas" da notificação (só desliga as ofertas da conta do código).
       "clube_ofertas_descadastrar(text)",
       // Decisão 0072, parte 3 (migração 0094): o vencimento dos pontos da conta, estreito (só o devido, conferido pelo banco).
@@ -210,13 +212,14 @@ describe("o papel da loja pública (erp_loja)", () => {
       "capacidade_por_quem_entrou(integer)",
       // Migração 0100: o carrinho do membro (acima).
       "clube_carrinho_guardar(integer,text,jsonb)",
+      "clube_codigo_comanda_novo(text)",
       // Migração 0097: a entrada no Clube (acima).
       "clube_conta_em_conferencia(integer)",
       // Migração 0098: a cortesia de aniversário (acima).
       "clube_cortesia_disponivel(integer)",
       "clube_cortesia_pedir(integer)",
       "clube_entrada_conferir(integer,text,text,date,text,jsonb,boolean,text[],boolean,text,text,text)",
-      "clube_entrada_da_conta(integer)",
+      "clube_entrada_da_sessao(text)",
       // Clube E-MOTION (decisão 0072): a versão que vale agora e o membro ativo da conta (não são SECURITY DEFINER).
       "clube_membro_ativo(integer)",
       // Migração 0108: as ofertas (acima).

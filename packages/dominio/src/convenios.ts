@@ -53,6 +53,7 @@ import {
   type RegrasDoConvenio,
   type VersaoDoConvenio,
 } from "./convenios-comum";
+import { PREMIO_NA_COMANDA, premiosValendoNaComanda } from "./clube-comanda";
 import { ErroDeRegra } from "./erros";
 import { exigir, type Ator } from "./sessao";
 
@@ -827,6 +828,8 @@ export async function aplicarConvenio(db: Banco, ator: Ator | null, dados: unkno
     }
     // O motivo gravado é neutro (B2 da revisão): ele aparece no relatório do fechamento e em outras telas que o gerente vê.
     // A empresa, a pessoa e a versão ficam nas colunas do convênio (só o financeiro, os sócios e o caixa da conta leem).
+    // Prêmio do Clube na comanda (parte 5b da 0072, H100): o convênio não entra junto (o banco também recusa).
+    if ((await premiosValendoNaComanda(trx, d.pedidoId)) > 0) throw new ErroDeRegra("conflito", PREMIO_NA_COMANDA);
     const motivoGravado = `Convênio de empresa${c.desconto ? `; maior que o desconto anterior de ${reais(c.desconto.centavos)}` : ""}`;
     await sql`INSERT INTO pedido_desconto (pedido_id, tipo, porcento, valor_centavos, itens, motivo, autorizado_por, chave, por,
         convenio_versao_id, convenio_pessoa_id, convenio_valor_centavos, convenio_dia)

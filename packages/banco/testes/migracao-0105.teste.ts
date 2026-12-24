@@ -20,10 +20,6 @@ const depois: string[] = [];
 
 const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
 const ida = async () => expect(await migrar(URL, calado)).toEqual(["0105", ...[...depois].reverse()]);
-const volta = async () => {
-  for (const v of depois) expect(await reverterUltima(URL, calado)).toBe(v);
-  expect(await reverterUltima(URL, calado)).toBe("0105");
-};
 
 beforeAll(async () => {
   await recriarBancoDeTeste(URL);
@@ -113,13 +109,15 @@ describe("migração 0105: regra do motoboy, prestação de contas e ajustes; id
     await expect(q("INSERT INTO entrega_prestacao (unidade_id, motoboy_id, modo, chave, fechada_por) VALUES ($1, $2, 'turno', gen_random_uuid(), $3)", [uni!.id, moto!.id, socio!.id])).rejects.toThrow(/sem nenhuma entrega/);
     await expect(q("INSERT INTO entrega_prestacao (unidade_id, motoboy_id, modo, chave, fechada_por) VALUES ($1, $2, 'turno', gen_random_uuid(), $2)", [uni!.id, moto!.id])).rejects.toThrow(/entrega_prestacao_nao_a_propria/);
 
+    // As migrações que vieram depois (ex.: a 0106, o Clube na comanda) saem antes: a recusa é da volta da 0105.
+    for (const v of depois) expect(await reverterUltima(URL, calado)).toBe(v);
     // B6: com uma versão da regra gravada, a volta é recusada (o histórico de dinheiro não se perde em silêncio).
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/Volta da 0105 recusada/);
     expect(await tabelas()).toEqual(TABELAS);
     await semGatilhos("DELETE FROM entrega_regra_versao");
 
     // A volta (destrutiva, só em teste e sem linhas): tudo some; as entregas da parte 1 continuam.
-    await volta();
+    expect(await reverterUltima(URL, calado)).toBe("0105");
     expect(await tabelas()).toEqual([]);
     expect(await funcoes()).toEqual([]);
     expect(await q("SELECT table_name, column_name, data_type FROM information_schema.columns WHERE table_name IN ('entrega', 'entrega_saida', 'entrega_evento') ORDER BY table_name, column_name")).toEqual(colunasDasEntregas);

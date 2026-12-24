@@ -16,6 +16,7 @@ import {
   buscarCepDaConta,
   chaveDoLimite,
   chavePublicaDoWebPush,
+  codigoDoClubeParaComanda,
   copiaDosDadosDaConta,
   contaDaSessao,
   desligarContaDoConvenio,
@@ -147,7 +148,7 @@ export async function verConta(req: Request): Promise<Response> {
 const ACOES = [
   "codigo", "entrar", "dados", "guardar", "sair", "sair-de-todos", "apagar", "funcionario", "funcionario-desligar", "convenio",
   "convenio-desligar", "acompanhar", "pedir-de-novo", "clube-entrar", "clube-endereco", "clube-alergias", "clube-ofertas",
-  "clube-sair", "clube-cortesia", "cep", "copia", "clube-ofertas-ligar", "clube-ofertas-parar", "clube-ofertas-conferir",
+  "clube-sair", "clube-cortesia", "clube-codigo", "cep", "copia", "clube-ofertas-ligar", "clube-ofertas-parar", "clube-ofertas-conferir",
 ] as const;
 type AcaoDaConta = (typeof ACOES)[number];
 const GRUPO: Record<AcaoDaConta, Grupo> = {
@@ -181,6 +182,8 @@ const GRUPO: Record<AcaoDaConta, Grupo> = {
   "clube-ofertas-ligar": "ofertasNoCelular",
   "clube-ofertas-parar": "ofertasNoCelular",
   "clube-ofertas-conferir": "conferirOfertas",
+  // O código do Clube para a comanda (parte 5b da 0072): 6 números, 5 minutos, uso único; 10 por hora por conta no domínio.
+  "clube-codigo": "mexer",
 };
 
 /** POST /api/loja/conta/<ação>. */
@@ -249,6 +252,8 @@ export async function agirNaConta(req: Request, { params }: { params: Promise<{ 
         return json(await ofertasLigadasNoAparelho(db, segredo, corpo));
       case "cep":
         return json(await buscarCepDaConta(db, segredo, corpo, obterBuscador()));
+      case "clube-codigo":
+        return json(await codigoDoClubeParaComanda(db, segredo, corpo));
       case "copia":
         return json(await copiaDosDadosDaConta(db, segredo, corpo), 200, { "content-disposition": 'attachment; filename="meus-dados-emotion.json"' });
     }

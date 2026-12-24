@@ -58,6 +58,7 @@ export * from "./site-precos";
 export * from "./loja-online";
 export * from "./cliente-conta";
 export * from "./cliente-copia";
+export * from "./clube-comanda";
 export * from "./loja-codigo-funcionario";
 export * from "./funcionario-desconto";
 export * from "./loja-pagamento";

@@ -327,6 +327,14 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/caixa/funcionario/estornar-quitacao", acao: "pagamento.marcar_pago", chamar: (c) => r.estornarQuitacaoDoFuncionario(req("/api/caixa/funcionario/estornar-quitacao", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/caixa/fechamentos/conferir", acao: "caixa.conferir", chamar: (c) => r.conferirOFechamento(req("/api/caixa/fechamentos/conferir", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/pedidos/pedir-conta", acao: "pedidos.lancar", chamar: (c) => r.pedirAConta(req("/api/pedidos/pedir-conta", "POST", c, {})) },
+  // O Clube na comanda (decisão 0072, parte 5b): ver (quem atende ou identifica), identificar e tirar (atendente, caixa e
+  // acima), e a troca, a cortesia e o "para outra pessoa" (quem lança).
+  { metodo: "GET", caminho: "/api/pedidos/clube", acao: "clube.atender_na_comanda", ou: ["clube.identificar_na_comanda"], chamar: (c) => r.verClubeDaComanda(req(`/api/pedidos/clube?id=${INEXISTENTE}`, "GET", c)) },
+  { metodo: "POST", caminho: "/api/pedidos/clube/identificar", acao: "clube.identificar_na_comanda", chamar: (c) => r.identificarClubeNaComanda(req("/api/pedidos/clube/identificar", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/pedidos/clube/tirar", acao: "clube.identificar_na_comanda", chamar: (c) => r.tirarClubeDaComanda(req("/api/pedidos/clube/tirar", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/pedidos/clube/para-outra", acao: "clube.atender_na_comanda", chamar: (c) => r.marcarItemParaOutraPessoa(req("/api/pedidos/clube/para-outra", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/pedidos/clube/cortesia", acao: "clube.atender_na_comanda", chamar: (c) => r.pedirCortesiaDoClubeNaComanda(req("/api/pedidos/clube/cortesia", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/pedidos/clube/trocar", acao: "clube.atender_na_comanda", chamar: (c) => r.trocarPontosDoClubeNaComanda(req("/api/pedidos/clube/trocar", "POST", c, {})) },
   // E16: estimativa de tempo (capacidade por turno e ajustes).
   { metodo: "GET", caminho: "/api/cadastros/tipos-producao/capacidade", acao: "cadastros.ver", chamar: (c) => r.verCapacidades(req("/api/cadastros/tipos-producao/capacidade", "GET", c)) },
   { metodo: "POST", caminho: "/api/cadastros/tipos-producao/capacidade", acao: "cadastros.gerenciar", chamar: (c) => r.gravarCapacidadeDoTurno(req("/api/cadastros/tipos-producao/capacidade", "POST", c, {})) },
