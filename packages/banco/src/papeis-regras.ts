@@ -68,6 +68,13 @@ export const PERMISSOES_DAS_TABELAS = `
     -- A limpeza dessas escolhas (H96 da 0072): só as funções do banco apagam e registram (só o número de linhas); o worker
     -- roda a do prazo (pedido_item_para_quem_limpar), a gestão não.
     REVOKE INSERT, UPDATE ON pedido_item_para_quem_limpeza FROM erp_app, erp_worker;
+    -- Entregas do motoboy (migração 0099, decisão 0073; revisão do PR 399, B3): só a gestão grava (o caixa e o motoboy, pelas
+    -- rotas); o worker só lê (a etapa da página do pedido e os avisos no celular).
+    REVOKE INSERT, UPDATE ON entrega_saida, entrega, entrega_evento FROM erp_worker;
+    -- A lista dos pedidos de entrega abertos (migração 0099, B2 da 2ª rodada): só os gatilhos do banco gravam; a gestão só lê;
+    -- o worker não precisa dela.
+    REVOKE INSERT, UPDATE ON entrega_pedido_aberto FROM erp_app;
+    REVOKE ALL ON entrega_pedido_aberto FROM erp_worker;
     -- Avisos no celular da loja online (migração 0087, decisão 0071): o endereço e as chaves do aparelho do cliente. A gestão
     -- nunca lê o endereço, as chaves nem os avisos enviados; só pode ENCERRAR a inscrição (como a loja), para a exclusão a
     -- pedido da conta (LGPD) rodar com o papel do aplicativo também. O worker lê, cria os avisos e apaga os dados do aparelho.
@@ -230,6 +237,11 @@ export const TABELAS_DA_LOJA = {
     // Da foto do produto (migração 0096, ideia 27), só o que o cardápio da unidade confere (qual é a foto ativa): nem o
     // arquivo, nem quem enviou, nem quando. O arquivo que a loja mostra vem só da visão loja_foto (a regra do site).
     produto_foto: ["id", "produto_id", "ativa"],
+    // Entregas do motoboy (migração 0099, decisão 0073, E29 parte 1): a página do pedido mostra "Saiu para entrega" no Saí
+    // e "Entregue" no Entregue do motoboy. Só o pedido, a tentativa, o passo e a hora: nem a saída (quem é o motoboy, quem
+    // montou), nem o motivo e o texto do "não entregue".
+    entrega: ["id", "pedido_id", "tentativa"],
+    entrega_evento: ["entrega_id", "tipo", "em"],
   } as Record<string, string[]>,
 };
 

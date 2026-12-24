@@ -149,6 +149,11 @@ export type RetiradaNaTela = {
   paraQuem: string;
   pegouQuem: string | null;
   pegouEm: string | null;
+  /**
+   * Pedido de entrega da loja online (E29, decisão 0073): o atendente leva ao caixa ("Levei ao caixa", o mesmo Entregue);
+   * quem entrega ao cliente é o motoboy.
+   */
+  entrega: boolean;
 };
 
 export type MinhasRetiradas = {

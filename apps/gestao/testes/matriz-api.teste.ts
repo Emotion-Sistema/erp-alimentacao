@@ -107,6 +107,15 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/retiradas", acao: "pedidos.lancar", chamar: (c) => r.verRetiradas(req("/api/retiradas", "GET", c)) },
   { metodo: "POST", caminho: "/api/retiradas/peguei", acao: "pedidos.marcar_entregue", chamar: (c) => r.pegueiRetirada(req("/api/retiradas/peguei", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/retiradas/entregue", acao: "pedidos.marcar_entregue", chamar: (c) => r.entregueRetirada(req("/api/retiradas/entregue", "POST", c, {})) },
+  // Entregas (E29 parte 1, decisão 0073): a expedição no caixa (organizar motoboys) e o aplicativo do motoboy (as próprias
+  // entregas). Corpo vazio: a permissão vem antes, nada é gravado.
+  { metodo: "GET", caminho: "/api/caixa/expedicao", acao: "motoboys.organizar", chamar: (c) => r.verAExpedicao(req("/api/caixa/expedicao", "GET", c)) },
+  { metodo: "POST", caminho: "/api/caixa/expedicao/saida", acao: "motoboys.organizar", chamar: (c) => r.montarSaidaDaExpedicao(req("/api/caixa/expedicao/saida", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/caixa/expedicao/tirar", acao: "motoboys.organizar", chamar: (c) => r.tirarDaSaida(req("/api/caixa/expedicao/tirar", "POST", c, {})) },
+  { metodo: "GET", caminho: "/api/entregas", acao: "entregas.proprias", chamar: (c) => r.verMinhasEntregas(req("/api/entregas", "GET", c)) },
+  { metodo: "POST", caminho: "/api/entregas/aceitar", acao: "entregas.proprias", chamar: (c) => r.aceitarMinhaSaida(req("/api/entregas/aceitar", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/entregas/sair", acao: "entregas.proprias", chamar: (c) => r.sairComMinhaSaida(req("/api/entregas/sair", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/entregas/passo", acao: "entregas.proprias", chamar: (c) => r.passoDaEntrega(req("/api/entregas/passo", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/pedidos/itens", acao: "pedidos.lancar", chamar: (c) => r.lancarItemNoPedido(req("/api/pedidos/itens", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/pedidos/itens/mudar", acao: "pedidos.lancar", chamar: (c) => r.mudarItemDoPedido(req("/api/pedidos/itens/mudar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/pedidos/itens/tirar", acao: "pedidos.lancar", chamar: (c) => r.tirarItemDoPedido(req("/api/pedidos/itens/tirar", "POST", c, {})) },

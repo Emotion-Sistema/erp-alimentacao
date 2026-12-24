@@ -111,6 +111,7 @@ export * from "./caixa-comum";
 export * from "./caixa";
 export * from "./caixa-cego";
 export * from "./caixa-conta";
+export * from "./entregas";
 export * from "./caixa-funcionario";
 export * from "./convenios";
 export * from "./convenios-fatura";
