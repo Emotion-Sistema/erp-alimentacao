@@ -189,7 +189,7 @@ test("com a regra: o caixa fecha sem valor; o financeiro vê R$ 7,00 e registra 
   for (const t of ["ajuste-sinal", "ajuste-valor", "ajuste-justificativa"]) await expect(ajuste.getByTestId(t)).toHaveAttribute("aria-describedby", /.+/);
   await ajuste.getByTestId("ajuste-justificativa").fill("123 !!!");
   await ajuste.getByRole("button", { name: "Registrar a diferença" }).click();
-  await expect(ajuste.getByText(/ao menos 10 letras/)).toBeVisible();
+  await expect(ajuste.getByText(/A justificativa precisa de ao menos 10 letras/)).toBeVisible();
   await ajuste.getByTestId("ajuste-justificativa").fill("Chuva forte: combinado com o gerente");
   await ajuste.getByRole("button", { name: "Registrar a diferença" }).click();
   await expect(page.getByRole("status")).toContainText("devido agora R$ 9,00");

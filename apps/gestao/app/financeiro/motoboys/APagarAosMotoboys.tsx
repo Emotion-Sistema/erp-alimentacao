@@ -134,9 +134,8 @@ export function APagarAosMotoboys() {
                     <th scope="col">Diferença</th>
                     <th scope="col">Devido</th>
                     {dados.podeAjustar && (
-                      <th scope="col">
-                        <span className="lp-so-leitor">Ação</span>
-                      </th>
+                      // Sem texto escondido em posição absoluta (fugiria da rolagem da tabela): o nome vai no aria-label.
+                      <th scope="col" aria-label="Ação" />
                     )}
                   </tr>
                 </thead>
