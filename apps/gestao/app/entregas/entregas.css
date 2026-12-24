@@ -22,3 +22,11 @@
 .casca .en-acoes .erp-botao { min-height: var(--alvo-toque); text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
 .casca .en-motivo { display: grid; gap: var(--espaco-2); }
 .casca .en-motivo .ajuda__todos { margin: 0; }
+/* Parte 4: Meu dia (decisão 0073). */
+.casca .en-dia__numeros { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: var(--espaco-2); margin: 0; }
+.casca .en-dia__numeros div { border: 1px solid var(--cor-linha); border-radius: var(--raio-pequeno); padding: var(--espaco-2); }
+.casca .en-dia__numeros dt { font-size: 0.8125rem; color: var(--cor-texto-suave); }
+.casca .en-dia__numeros dd { margin: 0; font-size: 1.125rem; font-weight: var(--peso-forte); }
+.casca .en-dia__lista { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--espaco-1); font-size: 0.875rem; }
+.casca .en-dia__lista li { display: flex; justify-content: space-between; gap: var(--espaco-2); border-bottom: 1px solid var(--cor-linha); padding: var(--espaco-1) 0; }
+.casca .en-dia__fim { display: inline-flex; align-items: center; gap: var(--espaco-2); }

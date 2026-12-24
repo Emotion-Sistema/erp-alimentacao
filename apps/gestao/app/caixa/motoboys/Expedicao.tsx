@@ -17,6 +17,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Aviso, Botao, SeloDeSituacao, type Situacao } from "@erp/interface";
 import { textoDaEspera } from "@erp/dominio/caixa";
+import { textoDoTempo } from "@erp/dominio/entregas-rota";
+import { OrdemSugerida } from "./OrdemSugerida";
 import {
   NOME_DA_LIBERACAO,
   NOME_DA_SITUACAO_NA_EXPEDICAO,
@@ -56,6 +58,7 @@ const COR: Record<SituacaoNaExpedicao, Situacao> = {
 };
 const TEXTO_DO_CODIGO = { pedir: "", travado: "Código travado", sem_codigo: "Liberado sem código", indisponivel: "Saiu sem código" } as const;
 const minutos = (desde: string, agora: number) => Math.max(0, Math.floor((agora - Date.parse(desde)) / 60_000));
+const horaDe = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 const textoDosItens = (p: PedidoNaExpedicao) => p.itens.map((i) => `${i.quantidade}x ${i.descricao}`).join(", ");
 
 export function Expedicao() {
@@ -212,7 +215,7 @@ export function Expedicao() {
   const colunas: ColunaDaLista<PedidoNaExpedicao>[] = [
     { id: "marca", titulo: "Marcar", tituloOculto: true, celula: marcacao },
     { id: "pedido", titulo: "Pedido", fixa: true, celula: (p) => <strong>{p.rotulo}</strong>, ordenar: (p) => p.rotulo },
-    { id: "bairro", titulo: "Bairro", celula: (p) => p.bairro, ordenar: (p) => p.bairro },
+    { id: "bairro", titulo: "Bairro", celula: (p) => <span>{p.bairro}{p.tempo && <span className="lp-suave"> ({textoDoTempo(p.tempo)})</span>}</span>, ordenar: (p) => p.bairro },
     { id: "situacao", titulo: "Situação", celula: (p) => <span className="mb-situacao">{selo(p)}<span className="lp-suave">{detalhe(p)}</span></span> },
     { id: "itens", titulo: "Itens", celula: (p) => <span className="mb-itens">{textoDosItens(p)}</span> },
     { id: "ha", titulo: "Há", celula: (p) => <span className="lp-numero lp-suave">{textoDaEspera(minutos(p.desde, agora))}</span>, ordenar: (p) => -Date.parse(p.desde) },
@@ -281,8 +284,15 @@ export function Expedicao() {
           {motoboys.map((m) => (
             <li key={m.usuarioId} className="mb-motoboy">
               <span>{m.nome}</span>
+              {(m.voltaEm || m.voltaSemPrevisao) && (
+                <span className="lp-suave" data-testid={`volta-${m.usuarioId}`}>
+                  {m.voltaEm ? `Volta por volta das ${horaDe(m.voltaEm)}` : "Volta sem previsão (bairro sem tempo)"}
+                </span>
+              )}
               {m.naRuaDesde ? (
                 <SeloDeSituacao situacao="atencao">{`Na rua há ${textoDaEspera(minutos(m.naRuaDesde, agora))}`}</SeloDeSituacao>
+              ) : m.voltaEm ? (
+                <SeloDeSituacao situacao="info">Voltando</SeloDeSituacao>
               ) : m.comEle > 0 ? (
                 <SeloDeSituacao situacao="info">{`${m.comEle} ${m.comEle === 1 ? "pedido" : "pedidos"} para sair`}</SeloDeSituacao>
               ) : (
@@ -298,6 +308,7 @@ export function Expedicao() {
         <p className="mb-saida__conta">
           {marcados.length === 0 ? `Nenhum pedido marcado (até ${limite} por saída).` : `${marcados.length} ${marcados.length === 1 ? "pedido marcado" : "pedidos marcados"} (até ${limite}), nesta ordem.`}
         </p>
+        <OrdemSugerida marcados={marcados.map((id) => pedidos.find((p) => p.pedidoId === id)).filter((p): p is PedidoNaExpedicao => !!p)} aoUsar={setMarcados} />
         <Selecao
           rotulo="Motoboy"
           explicacao="Só aparece quem está no turno, com o cargo Motoboy no aplicativo."

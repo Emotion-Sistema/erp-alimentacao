@@ -164,13 +164,15 @@ describe("o treino num banco separado", () => {
   it("nasce com dados fictícios e pedidos de verdade (baixa e cozinha) só no banco de treino; o banco da operação não muda", async () => {
     const antes = { mov: await contar(real, "estoque_movimento"), ped: await contar(real, "pedido"), tic: await contar(real, "producao_ticket"), usu: await contar(real, "usuario") };
     const r = await semearTreino(treino, TREINO);
-    expect(r).toMatchObject({ produtosComFicha: 9, pedidos: 10 });
+    // E29 parte 4: mais os dois pedidos de entrega da loja online (Pix de simulação), já Para sair.
+    expect(r).toMatchObject({ produtosComFicha: 9, pedidos: 10, entregas: 2 });
+    expect(await contar(treino, "entrega_pedido_aberto")).toBe(2);
     // O banco da operação ficou igual: nenhum pedido, ticket de cozinha, baixa de estoque ou pessoa a mais.
     expect({ mov: await contar(real, "estoque_movimento"), ped: await contar(real, "pedido"), tic: await contar(real, "producao_ticket"), usu: await contar(real, "usuario") }).toEqual(antes);
     // No treino: a marca, as baixas pela ficha (uma por envio) e os tickets da cozinha.
     expect((await exigirBancoDoTreino(treino, "ligar", TREINO)).marcado).toBe(true);
     const baixas = Number((await sql<{ n: string }>`SELECT count(*)::text AS n FROM estoque_movimento WHERE origem_tipo = 'pedido'`.execute(treino)).rows[0]!.n);
-    expect(baixas).toBe(10);
+    expect(baixas).toBe(12);
     expect(await contar(treino, "producao_ticket")).toBeGreaterThanOrEqual(10);
     // Nomes fictícios (o cargo e "Treino"); nenhum caixa aberto (cada pessoa abre o seu no roteiro).
     // As pessoas (o usuário técnico da loja online, desligado e sem senha, não é pessoa).
@@ -266,7 +268,7 @@ describe("o roteiro de cada cargo: marcar, acompanhar e não perder no zerar", (
     const gerente = await atorDoTreino("gerente");
     const cargos = await acompanhamentoDoTreino(treino, gerente);
     expect(cargos.map((c) => c.cargo).sort()).toEqual(ROTEIROS.map((r) => r.cargo).sort());
-    expect(cargos.find((c) => c.cargo === "caixa")).toMatchObject({ completo: true, pessoas: [{ login: "caixa", feitas: 7 }] });
+    expect(cargos.find((c) => c.cargo === "caixa")).toMatchObject({ completo: true, pessoas: [{ login: "caixa", feitas: ROTEIROS.find((r) => r.cargo === "caixa")!.tarefas.length }] });
     expect(cargos.find((c) => c.cargo === "atendente")).toMatchObject({ completo: false, pessoas: [] });
     const atendente = await atorDoTreino("atendente");
     expect(((await erroDe(acompanhamentoDoTreino(treino, atendente))) as ErroDeRegra).codigo).toBe("sem_permissao");

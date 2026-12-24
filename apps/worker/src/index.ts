@@ -33,6 +33,8 @@
  * entrega: nunca atrasa ticket), lê a etapa dos pedidos com aparelho inscrito, cria um aviso por etapa e por inscrição
  * (chave única: reinício e duas voltas juntas não repetem), manda pelo Web Push (cifrado para o aparelho, assinado com a
  * chave do servidor) e limpa as inscrições que terminaram. Sem as chaves, só limpa. RC-01: só as tabelas dos avisos.
+ * Na mesma volta, o aviso no celular da equipe (E29 parte 4, decisão 0073): a saída nova chega ao celular do motoboy que
+ * ligou "Avisar neste celular", mesmo com a tela apagada (um por aviso e por aparelho; sai com a sessão).
  */
 import { PgBoss } from "pg-boss";
 import { criarBanco, urlDoBanco } from "@erp/banco";
@@ -44,6 +46,7 @@ import { conferirTreinoAoLigar } from "@erp/dominio";
 import { conferirPagamentosOnline, limparDadosCurtosDaLoja, marcarCodigosDaLojaVencidos, processarDevolucoesOnline, provedorCartaoDoAmbiente, rodarCadaTarefa, tarefasDoClubeNoWorker } from "@erp/dominio";
 import { chavesDoWebPush } from "@erp/dominio";
 import { rodarAvisosDaLoja } from "@erp/dominio/loja-avisos-envio";
+import { rodarAvisosDaEquipe } from "@erp/dominio/equipe-avisos-envio";
 
 const log = (nivel: string, mensagem: string, extra: Record<string, unknown> = {}) =>
   console.log(JSON.stringify({ quando: new Date().toISOString(), processo: "worker", nivel, mensagem, ...extra }));
@@ -415,6 +418,14 @@ let erroDosAvisos = { texto: "", em: 0 };
 function voltaDosAvisos() {
   if (saindo || avisosEmAndamento) return;
   avisosEmAndamento = rodarAvisosDaLoja(db, webPush.chaves)
+    // O aviso no celular da equipe (E29 parte 4, decisão 0073: a saída nova do motoboy), com o MESMO par de chaves, depois
+    // dos da loja na mesma volta (nunca duas voltas juntas).
+    .then(async (r) => {
+      const equipe = await rodarAvisosDaEquipe(db, webPush.chaves);
+      if (equipe.criados + equipe.enviados + equipe.falhas + equipe.recusados + equipe.desistiu + equipe.vencidos + equipe.encerradas > 0)
+        log(equipe.desistiu > 0 ? "erro" : "info", "avisos no celular da equipe", equipe);
+      return r;
+    })
     .then((r) => {
       if (r.criados + r.enviados + r.falhas + r.recusados + r.chaveRecusada + r.chaveEmEspera + r.chaveSemProva + r.voltaram + r.desistiu + r.encerradas > 0)
         // A chave recusada (401/403) é erro de operação: o par do servidor não é o das inscrições (kit de recuperação?).

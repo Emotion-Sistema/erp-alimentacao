@@ -63,6 +63,8 @@ import {
   verPedidoOnline,
   type Ator,
   type ChavesDoWebPush,
+  liberarCodigo,
+  passoNaEntrega,
 } from "../src/index";
 import { consultaDaProva, conteudoDoAviso, enviarAvisosPendentes, montarAviso, rodarAvisosDaLoja, TENTATIVAS } from "../src/loja-avisos-envio";
 import { avisoAindaVale, prepararAvisos, servicoDePush, SERVICO_DO_SERVIDOR, SERVIDORES_DE_PUSH, type PassoDoAviso } from "../src/loja-avisos";
@@ -567,7 +569,31 @@ describe("o envio pelo worker (um aviso por etapa e por inscrição)", () => {
     // O endereço da entrega nunca vai no aviso.
     for (const r of push.recebidos.filter((x) => x.endpoint === aparelho.inscricao.endpoint))
       for (const proibido of [ENDERECO.rua, ENDERECO.numero, ENDERECO.complemento, NOME_DO_BAIRRO]) expect(semIdsSorteados(r.conteudo), proibido).not.toContain(proibido);
+    // E29 parte 4 (nota B4): na rua o pedido ainda pode voltar, a inscrição continua.
     await volta();
+    expect((await inscricao(ref)).motivo).toBeNull();
+    // Não entregue: o pedido volta para a loja ("pronto" de novo), nenhum aviso.
+    const e1 = (await sql<{ id: number }>`SELECT id FROM entrega WHERE pedido_id = ${p.pedidoId} ORDER BY tentativa DESC LIMIT 1`.execute(db)).rows[0]!.id;
+    await passoNaEntrega(db, motoboy, { entregaId: e1, passo: "nao_entregue", motivo: "ausente" });
+    await volta();
+    expect(push.textosDe(aparelho)).toHaveLength(3);
+    // A 2ª saída avisa de novo, uma vez, com etiqueta própria (o aparelho toca de novo).
+    const s2 = (await montarSaida(db, caixa, { motoboyId: motoboy.usuarioId, pedidoIds: [p.pedidoId] })).saidaId;
+    await aceitarSaida(db, motoboy, { saidaId: s2 });
+    await sairComASaida(db, motoboy, { saidaId: s2 });
+    await volta();
+    await volta();
+    expect(push.textosDe(aparelho)).toEqual(["Pedido de Carlos: em preparo", "Pedido de Carlos: pronto", "Pedido de Carlos: saiu para entrega", "Pedido de Carlos: saiu de novo para entrega"]);
+    const ultimo = push.recebidos.filter((x) => x.endpoint === aparelho.inscricao.endpoint).at(-1)!;
+    expect(ultimo.conteudo.etiqueta).toBe(`${ref}:saiu_para_entrega:2`);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_aviso_envio WHERE inscricao_id = (SELECT id FROM loja_aviso_inscricao WHERE ref = ${ref}::uuid) AND etapa = 'saiu_para_entrega'`.execute(db)).rows[0]!.n).toBe(2);
+    // O Entregue (o caixa libera sem o código): nada a avisar; a inscrição termina.
+    const e2 = (await sql<{ id: number }>`SELECT id FROM entrega WHERE pedido_id = ${p.pedidoId} ORDER BY tentativa DESC LIMIT 1`.execute(db)).rows[0]!.id;
+    await liberarCodigo(db, caixa, { entregaId: e2, tipo: "sem_codigo", motivo: "Cliente confirmou por telefone" });
+    await passoNaEntrega(db, motoboy, { entregaId: e2, passo: "entregue", chave: randomUUID() });
+    await volta();
+    await volta();
+    expect(push.textosDe(aparelho)).toHaveLength(4);
     expect((await inscricao(ref)).motivo).toBe("pedido_terminou");
   });
 

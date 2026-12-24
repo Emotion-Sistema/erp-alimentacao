@@ -127,6 +127,11 @@ caixa**", "Em **Valor (R$)**, escreva **40,00**"). Dali saem:
 - **H7.** Roteiros para 10 cargos. **Motoboy** fica para a E29 (o aplicativo de entregas ainda não existe) e o **contador
   externo** não tem roteiro (é opcional e só lê o pacote contábil). As tarefas de **estoque** ficam nos roteiros de quem
   cuida de cada área: cozinheira (perda na cozinha), supervisor (perda de bebida no salão) e gerente (reposição).
+  **Atualização (24/12/2026, E29 parte 4, decisão 0073):** o **motoboy** ganhou o roteiro dele (`docs/treinamento/motoboy.md`,
+  5 tarefas: aceitar e sair, problema na entrega, não entregue, entregar com a liberação do caixa e Meu dia) e o caixa, duas
+  tarefas (montar a saída e liberar a entrega sem o código). O treino nasce com dois pedidos de entrega da loja online, pagos
+  pelo Pix de simulação, já em Para sair (Joana Treino e Pedro Treino), e o aviso no celular do motoboy usa o par de chaves
+  do treino ("Treino deve simular tudo"). São 11 cargos com roteiro.
 - **H8.** Os dois sócios fazem o mesmo roteiro (os dois veem tudo, decisão 0041); cada cargo marca o seu.
 - **H9.** Quem vê "Quem já fez o roteiro": quem tem `usuarios.ver` (sócios, administrador, gerente e supervisor).
 - **H10.** A emissão de nota fica **desligada** no treino, como na loja até o contador validar (E20): o emissor simulado

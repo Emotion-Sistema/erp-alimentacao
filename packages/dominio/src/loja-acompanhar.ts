@@ -38,6 +38,7 @@ import type { SituacaoDoPedidoOnline } from "./loja-pagamento-comum";
 import { previsaoNaTela } from "./pedidos-consulta";
 import { itensDaUnidade, quantasValem } from "./producao-telas";
 import { entregaParaOCliente } from "./entregas";
+import { previsaoDaParadaDoCliente } from "./entregas-rota";
 import { codigoParaOCliente } from "./entregas-codigo";
 import { entregasDoPedido } from "./retiradas";
 
@@ -110,7 +111,7 @@ const ETAPAS_DA_PRODUCAO: EtapaDoPedido[] = ["recebido", "na_fila", "em_preparo"
 export async function lerEtapaDoPedido(
   db: Banco,
   p: { pedidoId: number; unidadeId: number; receber: "entrega" | "retirada"; fechado: boolean },
-): Promise<{ etapa: EtapaDoPedido; itens: AcompanhamentoDoPedido["itens"]; agora: Date; rodadas: number[]; saidaEm: number | null }> {
+): Promise<{ etapa: EtapaDoPedido; itens: AcompanhamentoDoPedido["itens"]; agora: Date; rodadas: number[]; saidaEm: number | null; saidas: number }> {
   const [base, entregas, itensDoPedido, motoboy] = await Promise.all([
     sql<{ agora: Date; rodadas: number[] | null; peguei: boolean }>`
       SELECT now() AS agora,
@@ -161,7 +162,7 @@ export async function lerEtapaDoPedido(
       producao.push(situacao);
     }
   }
-  return { etapa: etapaDoPedido({ receber: p.receber, producao, peguei, entregue, saiu }), itens, agora, rodadas, saidaEm };
+  return { etapa: etapaDoPedido({ receber: p.receber, producao, peguei, entregue, saiu }), itens, agora, rodadas, saidaEm, saidas: motoboy?.saidas ?? 0 };
 }
 
 /**
@@ -199,9 +200,14 @@ export async function acompanhamentoDoPedido(
       }
     } else previsao = { ...previsaoParaOCliente(c.agora.getTime(), c.config.embalagemS + entregaSegundos), mudou: false };
   } else if (etapa === "saiu_para_entrega" && saidaEm !== null) {
-    // Saiu: a hora da saída mais o tempo do bairro. Passou dela: "a qualquer momento".
-    const falta = (saidaEm + entregaSegundos * 1000 - agora.getTime()) / 1000;
-    previsao = falta > 0 ? { ...previsaoParaOCliente(agora.getTime(), falta), mudou: false } : { texto: "a qualquer momento", previstoPara: null, mudou: false };
+    // Saiu (E29 parte 4, ideia nº 23): a previsão da PARADA deste pedido na saída, somando as paradas antes dela (o tempo de
+    // cada bairro: o real pelo histórico ou o cadastrado; entregas-rota-comum.ts). Passou dela: "a qualquer momento". Bairro
+    // sem tempo (nesta parada ou numa antes): sem previsão.
+    const parada = await previsaoDaParadaDoCliente(db, p.pedidoId, agora);
+    if (parada) {
+      const falta = (parada.getTime() - agora.getTime()) / 1000;
+      previsao = falta > 0 ? { ...previsaoParaOCliente(agora.getTime(), falta), mudou: false } : { texto: "a qualquer momento", previstoPara: null, mudou: false };
+    }
   }
   // O código da entrega (E29 parte 2): só com o pedido na rua, só nesta página (nunca nos avisos no celular).
   const codigoDeEntrega = etapa === "saiu_para_entrega" ? await codigoParaOCliente(db, p.pedidoId) : null;

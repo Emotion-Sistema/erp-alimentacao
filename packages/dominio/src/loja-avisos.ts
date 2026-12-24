@@ -163,6 +163,11 @@ export type PassoDoPedido = {
   terminou: boolean;
   /** Na fatura do convênio ("pedido confirmado" em vez de "pagamento confirmado"). */
   naFatura: boolean;
+  /**
+   * Na entrega, a vez que o pedido está na rua (1ª, 2ª... saída; E29 parte 4, nota B4): a 2ª saída, depois de um Não
+   * entregue, avisa de novo "saiu para entrega". 1 fora da rua.
+   */
+  saida?: number;
 };
 
 type LinhaDoPedido = {
@@ -177,12 +182,14 @@ type LinhaDoPedido = {
 /** O passo de um pedido online para os avisos, pelo que está gravado (pagamento e a etapa da página do link). */
 export async function passoDoPedido(db: Banco, o: LinhaDoPedido): Promise<PassoDoPedido> {
   const situacao = situacaoDoPedidoOnline(o.estado, o.motivo, o.fim === "cancelado");
-  if (ESPERANDO.includes(situacao)) return { passo: "aguardando", terminou: false, naFatura: false };
-  if (situacao !== "pago" && situacao !== "na_fatura") return { passo: null, terminou: true, naFatura: false };
-  const { etapa } = await lerEtapaDoPedido(db, { pedidoId: o.pedido_id, unidadeId: o.unidade_id, receber: o.receber, fechado: o.fim === "fechado" });
+  if (ESPERANDO.includes(situacao)) return { passo: "aguardando", terminou: false, naFatura: false, saida: 1 };
+  if (situacao !== "pago" && situacao !== "na_fatura") return { passo: null, terminou: true, naFatura: false, saida: 1 };
+  const { etapa, saidas } = await lerEtapaDoPedido(db, { pedidoId: o.pedido_id, unidadeId: o.unidade_id, receber: o.receber, fechado: o.fim === "fechado" });
   const passo = PASSO_DA_ETAPA[etapa];
-  // Depois da saída (entrega) ou do "pronto para retirada" (retirada), nenhuma etapa avisa mais.
-  return { passo, terminou: ORDEM_DO_PASSO[passo] >= ORDEM_DO_PASSO.saiu_para_entrega, naFatura: situacao === "na_fatura" };
+  // Depois do "pronto para retirada" (retirada), nenhuma etapa avisa mais. Na entrega (E29 parte 4, nota B4), o pedido na
+  // rua ainda pode voltar (Não entregue) e sair de novo: a inscrição só termina no Entregue (ou no fim do pedido).
+  const terminou = o.receber === "entrega" ? ORDEM_DO_PASSO[passo] >= ORDEM_DO_PASSO.entregue : ORDEM_DO_PASSO[passo] >= ORDEM_DO_PASSO.saiu_para_entrega;
+  return { passo, terminou, naFatura: situacao === "na_fatura", saida: passo === "saiu_para_entrega" ? Math.max(1, saidas) : 1 };
 }
 
 /**
@@ -422,8 +429,9 @@ async function prepararUmaInscricao(
   // trava, já com o que o outro gravou).
   await sql`SELECT 1 FROM loja_aviso_inscricao WHERE id = ${i.id} FOR UPDATE`.execute(trx);
   const estado = (
-    await sql<{ etapas: EtapaComAviso[] | null; viva: boolean }>`
+    await sql<{ etapas: EtapaComAviso[] | null; saidas: number | null; viva: boolean }>`
       SELECT (SELECT array_agg(e.etapa) FROM loja_aviso_envio e WHERE e.inscricao_id = i.id AND e.situacao <> 'superado') AS etapas,
+        (SELECT max(e.saida)::int FROM loja_aviso_envio e WHERE e.inscricao_id = i.id AND e.situacao <> 'superado' AND e.etapa = 'saiu_para_entrega') AS saidas,
         (i.limpa_em IS NULL AND ${semFim}) AS viva
       FROM loja_aviso_inscricao i WHERE i.id = ${i.id}`.execute(trx)
   ).rows[0];
@@ -431,8 +439,16 @@ async function prepararUmaInscricao(
   const ja = Math.max(ORDEM_DO_PASSO[i.etapa_inicial], ...(estado.etapas ?? []).map((e) => ORDEM_DO_PASSO[e]));
   if (agora.passo !== null) {
     if (etapaAvisa(i.receber, agora.passo) && ORDEM_DO_PASSO[agora.passo] > ja) {
-      const x = await sql`INSERT INTO loja_aviso_envio (inscricao_id, etapa) VALUES (${i.id}, ${agora.passo}) ON CONFLICT DO NOTHING`.execute(trx);
+      const x = await sql`INSERT INTO loja_aviso_envio (inscricao_id, etapa, saida) VALUES (${i.id}, ${agora.passo}, ${agora.passo === "saiu_para_entrega" ? (agora.saida ?? 1) : 1}) ON CONFLICT DO NOTHING`.execute(trx);
       r.criados += Number(x.numAffectedRows ?? 0);
+    } else if (agora.passo === "saiu_para_entrega" && i.receber === "entrega" && (agora.saida ?? 1) > 1) {
+      // Nova saída (E29 parte 4, nota B4): o pedido voltou com Não entregue e saiu de novo. Um aviso por saída: a que a pessoa
+      // já viu é a do toque (a 1ª, se ela ligou com o pedido na rua) ou a maior já avisada.
+      const vista = Math.max(ORDEM_DO_PASSO[i.etapa_inicial] >= ORDEM_DO_PASSO.saiu_para_entrega ? 1 : 0, estado.saidas ?? 0);
+      if (agora.saida! > vista) {
+        const x = await sql`INSERT INTO loja_aviso_envio (inscricao_id, etapa, saida) VALUES (${i.id}, 'saiu_para_entrega', ${agora.saida!}) ON CONFLICT DO NOTHING`.execute(trx);
+        r.criados += Number(x.numAffectedRows ?? 0);
+      }
     }
     const velhas = etapasAntesDe(agora.passo);
     if (velhas.length) {

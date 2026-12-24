@@ -15,7 +15,7 @@ const CELULAR = { width: 390, height: 844 };
 const COMPUTADOR = { width: 1280, height: 900 };
 const TABLET = { width: 1280, height: 800 };
 /** Quem usa o celular da loja (os outros, o computador). */
-const NO_CELULAR = new Set(["atendente", "supervisor", "cozinheira"]);
+const NO_CELULAR = new Set(["atendente", "supervisor", "cozinheira", "motoboy"]);
 
 const tarefaPorCodigo = new Map<string, Tarefa>(ROTEIROS.flatMap((r) => r.tarefas.map((t) => [t.codigo, t] as const)));
 const feitas = new Set<string>();
@@ -91,6 +91,11 @@ const EXECUTORES: Record<string, Executor> = {
   },
   "pronto-mais-antigo": (page) => tocarTodos(page, memoria.cartaoDoAuxiliar!, "Pronto"),
   "codigo-do-autenticador": codigoDoAutenticador,
+  "motoboy-no-turno": async (page) => {
+    // O motoboy entra no celular dele (outro aparelho): fica no turno e a tela do caixa segue.
+    await aparelho("motoboy");
+    await page.bringToFront();
+  },
 };
 
 async function fazer(quem: string, codigo: string, entrarComo?: string) {
@@ -126,6 +131,14 @@ const ORDEM: [string, string, string?][] = [
   ["caixa", "caixa-sangria"],
   // Dentro dela, o supervisor faz "supervisor-autorizar" no celular dele.
   ["caixa", "caixa-autorizacao"],
+  // As entregas (E29 parte 4): o caixa monta a saída, o motoboy faz a dele, o caixa libera a entrega sem o código.
+  ["caixa", "caixa-saida"],
+  ["motoboy", "motoboy-saida"],
+  ["motoboy", "motoboy-problema"],
+  ["motoboy", "motoboy-nao-entregue"],
+  ["caixa", "caixa-sem-codigo"],
+  ["motoboy", "motoboy-entregar"],
+  ["motoboy", "motoboy-dia"],
   ["caixa", "caixa-fechar"],
   ["supervisor", "supervisor-perda"],
   ["gerente", "gerente-conferir"],
