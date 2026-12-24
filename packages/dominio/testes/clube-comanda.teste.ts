@@ -43,6 +43,7 @@ import {
   lancarItem,
   LIMITES_DA_COMANDA,
   marcarParaOutraPessoa,
+  mudarAlergiasDoClube,
   mudarItem,
   painelDaProducao,
   parteEmCentavos,
@@ -364,6 +365,17 @@ describe("as alergias na comanda e no ticket (como na 5a)", () => {
     // Paga a conta e entregue: o pedido encerra e o alerta sai das telas.
     await pagarTudo(pedidoId);
     expect((await verClubeNaComanda(app, atendente, pedidoId))?.alerta).toBeNull();
+  });
+
+  it("H96 na comanda: tirar as alergias apaga as escolhas \"para outra pessoa\" das comandas do membro", async () => {
+    const m = await membro({ alergenicos: ["gluten"], outra: false });
+    const pedidoId = await identificada(m);
+    const b = await lancar(pedidoId, suco);
+    await marcarParaOutraPessoa(app, atendente, { pedidoId, itemId: b.itemId });
+    const conta = async () => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_item_para_quem WHERE pedido_item_id = ${b.itemId}`.execute(db)).rows[0]!.n;
+    expect(await conta()).toBe(1);
+    await mudarAlergiasDoClube(loja, m.segredo, { alergias: null });
+    expect(await conta()).toBe(0);
   });
 
   it("o envio por partes leva o 'para outra pessoa' junto para a rodada seguinte", async () => {

@@ -999,7 +999,8 @@ cópia dos dados) e **5b** (o Clube na mesa e no balcão, pelo atendente e pelo 
   a cortesia". O caixa vê o nome e o alerta e só identifica.
 - **Alergias (H100):** os itens da comanda identificada levam o alerta no ticket (a mesma função da 5a, agora também pelo
   membro da comanda); "É para outra pessoa" num item ainda não enviado tira o alerta dele (uma vez, não volta); o envio por
-  partes leva a escolha para a rodada seguinte.
+  partes leva a escolha para a rodada seguinte. A escolha sai pela regra da H96 (tirar as alergias, sair do Clube, apagar a
+  conta, ou 30 dias depois de o pedido terminar), agora também nas comandas em que o membro foi identificado.
 - **Pontos (H43, H101):** quando o caixa marca a conta paga (a marca "quitada"), o banco grava o ganho do membro
   identificado: 1 x pontos por real sobre o total pago sem a taxa de serviço e sem a parte da empresa do convênio, com as
   regras que valem na hora; uma vez por marca (chave única). Conta reaberta (pagamento estornado): sai o que o ganho deu e
@@ -1022,7 +1023,7 @@ cópia dos dados) e **5b** (o Clube na mesa e no balcão, pelo atendente e pelo 
   Papéis: a gestão lê as tabelas novas e grava só pelas funções; o worker não lê nada; a loja só grava o código.
 - **Textos ao cliente:** regras dos pontos e dos prêmios em versão **2026-12-24b** (ganhar e trocar na mesa e no balcão com o
   código; a troca na loja não soma com outro desconto; os pontos voltam se o prêmio sair antes da cozinha; a cortesia pedida
-  ao atendente). Os aceites não mudam (H108).
+  ao atendente). Os aceites não mudam (H108). Pergunta P12 ao jurídico (a mesa e o balcão).
 
 ### Hipóteses da parte 5b (aprovadas pela autorização de 24/12, noite; todas reversíveis)
 - **H98. Como o membro se identifica:** o código de 6 números que muda (vale 5 minutos, uma vez), mostrado no app e
