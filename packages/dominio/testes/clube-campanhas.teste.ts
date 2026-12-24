@@ -46,7 +46,7 @@ import {
   type Ator,
   type ChavesDoWebPush,
 } from "../src/index";
-import { rodarOfertasDoClube } from "../src/clube-avisos-envio";
+import { enviarOfertasPendentes, rodarOfertasDoClube } from "../src/clube-avisos-envio";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, prepararDados, telefoneDeTeste } from "./apoio";
 import { aparelhoFalso, ServidorDePushFalso, type AparelhoFalso } from "./servidor-de-push-falso";
 
@@ -260,6 +260,8 @@ describe("o envio: só quem aceitou ofertas, do público, com o aparelho, e só 
     // Uma vez: outra volta não manda de novo; enviar de novo é recusado.
     expect((await volta()).enviados).toBe(0);
     expect((await erroDe(enviarCampanha(db, socio, { id, confirmo: 1 }))).message).toMatch(/Só a campanha agendada pode ser enviada/);
+    // O banco também recusa (a função chamada direto pela gestão).
+    expect((await erroDoBanco(sql`SELECT * FROM clube_campanha_enviar(${id}, ${socio.usuarioId})`.execute(app))).hint).toBe("campanha_nao_agendada");
     const painel = await verClube(db, socio);
     expect(painel.campanhas.find((c) => c.id === id)).toMatchObject({ situacao: "enviada", destinatarios: 1 });
     expect(painel.disparos?.[id]).toMatchObject({ entregues: 2, pendentes: 0 });
@@ -344,6 +346,8 @@ describe("o envio: só quem aceitou ofertas, do público, com o aparelho, e só 
     const id = await campanha();
     await enviarCampanha(db, socio, { id, confirmo: (await previaDaCampanha(db, socio, { id })).destinatarios });
     await chave(false);
+    // Mesmo sem a limpeza antes (o envio sozinho), o worker não manda com a chave desligada.
+    expect((await enviarOfertasPendentes(worker, chaves, { enviar: push.enviar })).enviados).toBe(0);
     const r = await volta();
     expect(r.canceladas).toBeGreaterThanOrEqual(1);
     expect(recebidos(a)).toHaveLength(0);
