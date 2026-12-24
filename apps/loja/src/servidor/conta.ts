@@ -32,6 +32,7 @@ import {
   mudarEnderecoDoClube,
   mudarOfertasDoClube,
   pedirCodigoDeEntrada,
+  pedirCortesiaDeAniversario,
   pedirDeNovoNaConta,
   resumoCurtoDoEmail,
   SESSAO_DIAS,
@@ -135,7 +136,7 @@ export async function verConta(req: Request): Promise<Response> {
 const ACOES = [
   "codigo", "entrar", "dados", "guardar", "sair", "sair-de-todos", "apagar", "funcionario", "funcionario-desligar", "convenio",
   "convenio-desligar", "acompanhar", "pedir-de-novo", "clube-entrar", "clube-endereco", "clube-alergias", "clube-ofertas",
-  "clube-sair", "cep",
+  "clube-sair", "clube-cortesia", "cep",
 ] as const;
 type AcaoDaConta = (typeof ACOES)[number];
 const GRUPO: Record<AcaoDaConta, Grupo> = {
@@ -160,6 +161,8 @@ const GRUPO: Record<AcaoDaConta, Grupo> = {
   "clube-alergias": "mexer",
   "clube-ofertas": "mexer",
   "clube-sair": "mexer",
+  // A cortesia de aniversário pedida (H73 da 0072): uma por ano por conta (o banco confere).
+  "clube-cortesia": "mexer",
   cep: "cep",
 };
 
@@ -218,6 +221,8 @@ export async function agirNaConta(req: Request, { params }: { params: Promise<{ 
         return json(await mudarOfertasDoClube(db, segredo, corpo));
       case "clube-sair":
         return json(await sairDoClube(db, segredo, corpo));
+      case "clube-cortesia":
+        return json(await pedirCortesiaDeAniversario(db, segredo, corpo));
       case "cep":
         return json(await buscarCepDaConta(db, segredo, corpo, obterBuscador()));
     }

@@ -45,6 +45,7 @@ const lacunas = (s) => s.replace(/\{pontos\}/g, '<span class="lacuna">[N pontos]
 const NOMES = [
   "TEXTO_DOS_PONTOS_DESLIGADOS",
   "TEXTO_DOS_PONTOS_COMO_GANHA",
+  "TEXTO_DOS_PONTOS_ONDE_TROCA",
   "TEXTO_DOS_PONTOS_QUANDO_ENTRAM",
   "TEXTO_DOS_PONTOS_VALIDADE",
   "TEXTO_DOS_PONTOS_CANCELADO",

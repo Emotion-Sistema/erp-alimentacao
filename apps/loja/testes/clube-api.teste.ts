@@ -7,6 +7,8 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
+  CORTESIA_JA_PEDIDA,
+  CORTESIA_SO_NA_LOJA,
   buscadorSimulado,
   cpfFicticio,
   ENTRADA_PARA_CONFERIR,
@@ -134,9 +136,38 @@ describe("API do Clube na conta", () => {
     for (const proibido of [cpf, "1979-11-30", (dados.endereco as { complemento: string }).complemento, "criterio", "batida"]) expect(JSON.stringify(v), proibido).not.toContain(proibido);
   });
 
+  it("a cortesia de aniversário (H73): Origin obrigatório; entrega e fora da semana recusadas com 409 e a mensagem; a conta mostra a cortesia; uma vez", async () => {
+    const hoje = (await sql<{ d: string }>`SELECT to_char(hoje_na_loja(), 'MM-DD') AS d`.execute(db)).rows[0]!.d;
+    await sql`UPDATE clube_presente SET ligado = true, beneficio = 'pontos', valor = 15 WHERE tipo = 'aniversario'`.execute(db);
+    try {
+      const cookie = await entrarPelaApi();
+      expect((await agir("clube-entrar", { cookie, corpo: cadastro(cpfFicticio(), { nascimento: `1980-${hoje}` }) })).status).toBe(200);
+      const v = await (await conta.verConta(req("/api/loja/conta", { metodo: "GET", cookie }))).json();
+      expect(v.conta.clube.cortesia).toMatchObject({ pontos: 15 });
+      expect((await agir("clube-cortesia", { cookie, corpo: { receber: "retirada" }, origem: null })).status).toBe(403);
+      const entrega = await agir("clube-cortesia", { cookie, corpo: { receber: "entrega" } });
+      expect([entrega.status, await entrega.json()]).toEqual([409, { erro: "conflito", mensagem: CORTESIA_SO_NA_LOJA }]);
+      expect((await agir("clube-cortesia", { cookie, corpo: { receber: "retirada", extra: 1 } })).status).toBe(400);
+      const ok = await agir("clube-cortesia", { cookie, corpo: { receber: "retirada" } });
+      expect(ok.status).toBe(200);
+      const corpo = await ok.json();
+      expect([corpo.cortesia, corpo.pontos.saldo]).toEqual([null, 15]);
+      const deNovo = await agir("clube-cortesia", { cookie, corpo: { receber: "retirada" } });
+      expect([deNovo.status, (await deNovo.json()).mensagem]).toEqual([409, CORTESIA_JA_PEDIDA]);
+      const fora = await entrarPelaApi();
+      const longe = (await sql<{ d: string }>`SELECT to_char(hoje_na_loja() + 100, 'MM-DD') AS d`.execute(db)).rows[0]!.d;
+      expect((await agir("clube-entrar", { cookie: fora, corpo: cadastro(cpfFicticio(), { nascimento: `1980-${longe === "02-29" ? "03-01" : longe}` }) })).status).toBe(200);
+      const r = await agir("clube-cortesia", { cookie: fora, corpo: { receber: "retirada" } });
+      expect(r.status).toBe(409);
+    } finally {
+      await sql`UPDATE clube_presente SET ligado = false WHERE tipo = 'aniversario'`.execute(db);
+    }
+  });
+
   it("sem conta logada: 401 em todas as ações do Clube e no CEP", async () => {
-    for (const acao of ["clube-entrar", "clube-endereco", "clube-alergias", "clube-ofertas", "clube-sair", "cep"]) {
-      const corpo = acao === "cep" ? { cep: "36010010" } : acao === "clube-entrar" ? cadastro() : acao === "clube-sair" ? { confirmar: true } : acao === "clube-ofertas" ? { ofertas: false } : acao === "clube-alergias" ? { alergias: null } : { cep: "36010010", endereco: ENDERECO };
+    for (const acao of ["clube-entrar", "clube-endereco", "clube-alergias", "clube-ofertas", "clube-sair", "clube-cortesia", "cep"]) {
+      const corpo =
+        acao === "cep" ? { cep: "36010010" } : acao === "clube-entrar" ? cadastro() : acao === "clube-sair" ? { confirmar: true } : acao === "clube-ofertas" ? { ofertas: false } : acao === "clube-alergias" ? { alergias: null } : acao === "clube-cortesia" ? { receber: "retirada" } : { cep: "36010010", endereco: ENDERECO };
       expect((await agir(acao, { corpo })).status, acao).toBe(401);
     }
   });

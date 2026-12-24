@@ -43,6 +43,7 @@ import {
   TEXTO_DOS_PONTOS_AO_SAIR,
   TEXTO_DOS_PONTOS_CANCELADO,
   TEXTO_DOS_PONTOS_COMO_GANHA,
+  TEXTO_DOS_PONTOS_ONDE_TROCA,
   TEXTO_DOS_PONTOS_DESLIGADOS,
   TEXTO_DOS_PONTOS_NAO_SAO_DINHEIRO,
   TEXTO_DOS_PONTOS_QUANDO_ENTRAM,
@@ -222,6 +223,7 @@ describe("as regras dos pontos para o cliente", () => {
     const todos = [
       TEXTO_DOS_PONTOS_DESLIGADOS,
       TEXTO_DOS_PONTOS_COMO_GANHA,
+      TEXTO_DOS_PONTOS_ONDE_TROCA,
       TEXTO_DOS_PONTOS_QUANDO_ENTRAM,
       TEXTO_DOS_PONTOS_VALIDADE,
       TEXTO_DOS_PONTOS_CANCELADO,
@@ -232,7 +234,10 @@ describe("as regras dos pontos para o cliente", () => {
       TEXTO_DA_MUDANCA_DOS_PONTOS,
       TEXTOS_DOS_PONTOS_PROVISORIOS,
     ].join("\n");
-    expect({ v: VERSAO_DAS_REGRAS_DOS_PONTOS, r: resumo(todos) }).toEqual({ v: "2026-12-22b", r: "52c838d82411fcac" });
+    expect({ v: VERSAO_DAS_REGRAS_DOS_PONTOS, r: resumo(todos) }).toEqual({ v: "2026-12-24", r: resumo(todos) });
+    expect(resumo(todos)).toBe("77f22510ac739082");
+    // Responsável, 24/12/2026: "ganha pontos no delivery, troca só na loja".
+    expect(TEXTO_DOS_PONTOS_ONDE_TROCA).toMatch(/pedidos de entrega e nos de retirada.*só para consumir ou retirar na loja: nunca na entrega/);
     // H40 (aprovada em 22/12/2026): no cancelamento saem só os pontos que ainda não venceram (versão 2026-12-22b; a P2 do
     // jurídico segue aberta). E a ordem dos lotes da parte 4: os que vencem primeiro.
     expect(TEXTO_DOS_PONTOS_CANCELADO).toBe("Se um pedido for cancelado ou devolvido, os pontos que ele deu e que ainda não venceram saem do seu saldo.");
@@ -240,12 +245,13 @@ describe("as regras dos pontos para o cliente", () => {
     expect(regrasDosPontos(null)).toEqual([TEXTO_DOS_PONTOS_DESLIGADOS]);
     const r = regrasDosPontos({ pontosPorReal: 2, validadeMeses: 12 });
     expect(r[0]).toContain("Você ganha 2 pontos a cada R$ 1,00");
-    expect(r[2]).toContain("valem por 12 meses");
+    expect(r[1]).toBe(TEXTO_DOS_PONTOS_ONDE_TROCA);
+    expect(r[3]).toContain("valem por 12 meses");
     // H17 (responsável, 22/12/2026): os pontos usados num pedido devolvido não voltam, e o saldo pode ficar negativo.
     expect(r).toContain(TEXTO_DOS_PONTOS_USADOS_NAO_VOLTAM);
     expect(r).toContain(TEXTO_DO_SALDO_NEGATIVO);
     expect(regrasDosPontos({ pontosPorReal: 1, validadeMeses: 1 })[0]).toContain("Você ganha 1 ponto a cada");
-    expect(regrasDosPontos({ pontosPorReal: 1, validadeMeses: 1 })[2]).toContain("valem por 1 mês,");
+    expect(regrasDosPontos({ pontosPorReal: 1, validadeMeses: 1 })[3]).toContain("valem por 1 mês,");
   });
 });
 

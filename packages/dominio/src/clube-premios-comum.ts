@@ -14,10 +14,17 @@ export const PREMIOS_POR_PEDIDO = 3;
  * 2026-12-23: o presente de boas-vindas sai junto com o pedido cancelado ou devolvido e volta a valer (H59).
  * 2026-12-23b: o presente de aniversário vale na semana do aniversário, do dia até 6 dias depois (H55, responsável,
  * 23/12/2026), e não mais no mês inteiro; 29/02 nos anos sem esse dia é 28/02 (H60).
+ * 2026-12-24 (responsável, 24/12/2026: "ganha pontos no delivery, troca só na loja"): a troca é só para consumir ou retirar
+ * na loja, nunca na entrega, e vale também para os pontos dos presentes; a cortesia de aniversário só entra quando a pessoa
+ * pede, na semana dela (H71 e H73).
  */
-export const VERSAO_DAS_REGRAS_DOS_PREMIOS = "2026-12-23b";
+export const VERSAO_DAS_REGRAS_DOS_PREMIOS = "2026-12-24";
 export const TEXTO_DOS_PREMIOS_COMO_TROCA =
-  "Troque seus pontos por prêmios do cardápio no próprio pedido pelo app, logado na sua conta: escolha o prêmio no carrinho e ele entra no pedido sem custo, junto com pelo menos um item pago.";
+  "Troque seus pontos por prêmios do cardápio no próprio pedido pelo app, logado na sua conta: num pedido para retirar na loja, escolha o prêmio no carrinho e ele entra no pedido sem custo, junto com pelo menos um item pago.";
+export const TEXTO_DOS_PREMIOS_SO_NA_LOJA =
+  "Os prêmios do Clube são só para consumir ou retirar na loja (você mesmo retira ou leva): nunca vão na entrega. Vale também para os pontos dos presentes. Você continua ganhando pontos nos pedidos de entrega.";
+/** O aviso do carrinho quando o pedido é (ou passa a ser) de entrega: os prêmios saem do carrinho. */
+export const PREMIOS_SO_NA_LOJA = "Prêmios do Clube só para consumir ou retirar na loja. Para trocar pontos, escolha Retirar na loja.";
 export const TEXTO_DOS_PREMIOS_PRECO_DO_DIA =
   "Cada prêmio custa os pontos que aparecem na hora da troca. A E-MOTION pode mudar esse número; vale o do momento em que você toca em Pagar.";
 export const TEXTO_DOS_PREMIOS_QUANDO_SAEM =
@@ -27,7 +34,7 @@ export const TEXTO_DOS_PREMIOS_NAO_ACUMULA =
   "O prêmio não muda o desconto do pedido: o desconto do Clube (ou o de funcionário ou de convênio) vale sobre os itens pagos, e o prêmio sai inteiro pelos pontos.";
 export const TEXTO_DO_PRESENTE_BOAS_VINDAS = "Presente de boas-vindas: {pontos} no seu primeiro pedido pago pelo app depois de entrar no Clube, válidos por {dias}. Se esse pedido for cancelado ou devolvido, os pontos do presente que ainda não venceram saem junto, e o presente volta a valer no próximo pedido pago.";
 export const TEXTO_DO_PRESENTE_ANIVERSARIO =
-  "Presente de aniversário: {pontos} na semana do seu aniversário, uma vez por ano. Os pontos entram no dia do aniversário e valem até o fim do sexto dia depois dele (quem nasceu em 29 de fevereiro: nos anos sem esse dia, a semana começa em 28 de fevereiro).";
+  "Cortesia de aniversário: {pontos} na semana do seu aniversário (do dia do aniversário até o sexto dia depois), uma vez por ano, só quando você pedir. Pelo app, peça no carrinho de um pedido para retirar na loja, no botão “Quero minha cortesia de aniversário”, que aparece só na sua semana. Os pontos valem até o fim do sexto dia depois do aniversário (quem nasceu em 29 de fevereiro: nos anos sem esse dia, a semana começa em 28 de fevereiro).";
 export const TEXTO_DO_PRESENTE_SENTIMOS_FALTA = "Sentimos sua falta: {pontos} quando você fica {semPedir} sem pedir pelo app, válidos por {dias}.";
 export const TEXTOS_DOS_PREMIOS_PROVISORIOS = "Regras dos prêmios em revisão jurídica: podem mudar antes do lançamento.";
 /** Nenhum prêmio cadastrado ou à venda agora. */
@@ -50,6 +57,7 @@ export function regrasDosPremios(presentes: readonly PresenteLigado[]): string[]
   };
   return [
     TEXTO_DOS_PREMIOS_COMO_TROCA,
+    TEXTO_DOS_PREMIOS_SO_NA_LOJA,
     TEXTO_DOS_PREMIOS_PRECO_DO_DIA,
     TEXTO_DOS_PREMIOS_QUANDO_SAEM,
     // H17 (responsável, 22/12/2026): os pontos usados num pedido que depois é devolvido não voltam. O mesmo texto das regras
@@ -83,6 +91,19 @@ export type PremioNoPedido = {
   problema: string | null;
 };
 
+/**
+ * A cortesia de aniversário que a pessoa pode pedir agora (H73 da 0072): na semana do aniversário, ainda não pedida neste
+ * ano, com o presente ligado. Nula: fora da semana, já pedida, não é membro ou desligada.
+ */
+export type CortesiaDeAniversario = { pontos: number; ate: string };
+export const TEXTO_DA_CORTESIA = (pontos: string, ate: string) =>
+  `Feliz aniversário! Você pode pedir ${pontos} de cortesia até ${ate}, num pedido para retirar na loja.`;
+export const CORTESIA_DADA = (pontos: string, ate: string) => `Pronto: ${pontos} de cortesia de aniversário no seu saldo, até ${ate}. Troque por um prêmio neste pedido.`;
+export const CORTESIA_SO_NA_LOJA = "A cortesia de aniversário é só para consumir ou retirar na loja. Escolha Retirar na loja para pedir.";
+export const CORTESIA_FORA_DA_SEMANA = "A cortesia de aniversário vale só na semana do seu aniversário (do dia até 6 dias depois).";
+export const CORTESIA_JA_PEDIDA = "Você já pediu a cortesia de aniversário deste ano.";
+export const CORTESIA_INDISPONIVEL = "A cortesia de aniversário não está disponível agora.";
+
 /** Os prêmios da conta: o saldo que dá para trocar agora e a lista (só para membro ativo com o Clube ligado). */
 export type PremiosDaConta = {
   /** Dá para trocar agora (membro ativo, Clube ligado). */
@@ -94,7 +115,7 @@ export type PremiosDaConta = {
 /** O nome do presente no extrato. */
 export const NOME_DO_PRESENTE_NO_EXTRATO: Readonly<Record<PresenteLigado["tipo"], string>> = {
   boas_vindas: "Presente de boas-vindas",
-  aniversario: "Presente de aniversário",
+  aniversario: "Cortesia de aniversário",
   sentimos_falta: "Presente: sentimos sua falta",
 };
 

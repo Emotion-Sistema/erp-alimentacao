@@ -31,7 +31,7 @@ import {
   type EnderecoDoMembro,
 } from "@erp/dominio/clube-membro";
 import { NOME_DO_MOVIMENTO, TEXTOS_DOS_PONTOS_PROVISORIOS, textoDosPontos, type PontosDaConta } from "@erp/dominio/clube-pontos";
-import { NOME_DO_PRESENTE_NO_EXTRATO, TEXTOS_DOS_PREMIOS_PROVISORIOS, type PremiosDaConta } from "@erp/dominio/clube-premios";
+import { NOME_DO_PRESENTE_NO_EXTRATO, PREMIOS_SO_NA_LOJA, TEXTO_DA_CORTESIA, TEXTOS_DOS_PREMIOS_PROVISORIOS, type CortesiaDeAniversario, type PremiosDaConta } from "@erp/dominio/clube-premios";
 import { chamar } from "./chamar";
 import type { Agir } from "./Conta";
 
@@ -60,7 +60,7 @@ export function ClubeNaConta({ clube, ocupado, agir }: { clube: ClubeDaConta; oc
         </p>
       )}
       {clube.pontos && <PontosNaConta pontos={clube.pontos} membro={clube.membro !== null} />}
-      {clube.premios && <PremiosNaConta premios={clube.premios} saldo={clube.pontos?.saldo ?? 0} />}
+      {clube.premios && <PremiosNaConta premios={clube.premios} saldo={clube.pontos?.saldo ?? 0} cortesia={clube.cortesia} />}
     </section>
   );
 }
@@ -124,10 +124,17 @@ function PontosNaConta({ pontos, membro }: { pontos: PontosDaConta; membro: bool
  * Os prêmios para trocar (parte 4 da 0072): o nome, os pontos e se dá para trocar com o saldo de agora. A troca é feita no
  * carrinho do cardápio ("Trocar pontos"); aqui só se mostra (quem confere tudo é o servidor, de novo no "Pagar").
  */
-function PremiosNaConta({ premios, saldo }: { premios: PremiosDaConta; saldo: number }) {
+function PremiosNaConta({ premios, saldo, cortesia }: { premios: PremiosDaConta; saldo: number; cortesia: CortesiaDeAniversario | null }) {
   return (
     <div className="lo-form" data-testid="premios-do-clube">
       <h3>Prêmios</h3>
+      {/* Responsável, 24/12/2026: troca só para consumir ou retirar na loja; a cortesia só quando pedida (no carrinho). */}
+      <p className="lo-suave" data-testid="premios-so-na-loja-conta">{PREMIOS_SO_NA_LOJA}</p>
+      {cortesia && (
+        <p className="lo-aviso-forte" data-testid="cortesia-na-conta">
+          {TEXTO_DA_CORTESIA(textoDosPontos(cortesia.pontos), `${cortesia.ate.slice(8, 10)}/${cortesia.ate.slice(5, 7)}`)} Peça no carrinho, no botão &quot;Quero minha cortesia de aniversário&quot;.
+        </p>
+      )}
       {!premios.podeTrocar ? (
         <p className="lo-suave">A troca de pontos não está disponível agora.</p>
       ) : premios.premios.length === 0 ? (

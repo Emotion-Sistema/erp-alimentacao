@@ -4,7 +4,9 @@
 - Status: proposta. Autorizada pelo responsável em 19/12/2026 ("Posso começar o S12 Clube? SIM!"). **Partes 1 a 4 na
   `main` (migrações 0090, 0091, 0094 e 0095, PRs 365, 371, 381, 385 e 393). Respostas do responsável em 22/12/2026 (H36 a
   H43 "todas OK") e em 23/12/2026 (H44 a H59 DECIDIDAS; seção "Respostas do responsável à parte 4"); os ajustes delas na
-  branch `feat/s12-clube-ajustes-h44` (migração 0097). H28 a H34 e H60 a H72 aguardam o "ok".** Nada no ar.
+  `main` (migração 0097, PR 396). Decisões finais de 24/12/2026 (troca só na loja, cortesia pedida, reconferência; H60 a
+  H70 e H72 aprovadas, H71 mudada): seção "Decisões finais do responsável (24/12/2026)", branch
+  `feat/s12-clube-troca-na-loja`, migração 0098. H28 a H34 e H73 a H78 aguardam o "ok".** Nada no ar.
 - Assunto da sessão: S12 Clube E-MOTION (RC-21; RC-07 S12; RC-13 §3a; RC-17; RC-06; ideias 12 e 21)
 - Continua: 0024 (base do Clube e o adendo de 17/12: só os sócios mudam, cada troca vale daqui para frente), 0053 (conta
   do cliente), 0057 a 0060 (pagamento online, convênio e papel da loja), 0061 e 0062 (desconto de funcionário), 0066
@@ -71,8 +73,8 @@ Fatos (código em `main`, 1cd148f):
 | **1 (esta)** | Cadastro do membro (CPF cifrado, nascimento, CEP, alergias com aceite, ofertas), entrar e sair do Clube, desconto do app no servidor com "vale o maior", versões das regras, banco conferindo o desconto, exclusão LGPD estendida, porta do CEP (BrasilAPI + simulador) | 0090 |
 | 2 | **Só os sócios mudam o Clube** (`clube.gerenciar` para sócio investidor, sócio gerente e programador; a tela fica só leitura para os outros), **agendar** uma versão ("vale a partir de" no futuro) e o **horário do desconto no gatilho** do banco (revisão do PR 365, rodada 2). Fica à parte porque é regra de permissão (RC-12) e não se junta com regra de dinheiro no mesmo PR | pequena ou nenhuma |
 | **3 (construída)** | **Pontos**: extrato, ganho no pagamento confirmado, compensatório, validade, saldo na conta, idempotência, concorrência | 0094 |
-| **4 (construída)** | **Prêmios e resgate** (preço do dia), **presentes automáticos** (boas-vindas, aniversário, sentimos sua falta), versões dos prêmios | 0095 |
-| 5 | **Mesa** (faixa "Entrar no Clube", desconto só nos itens que o membro marca, alerta de alergia na comanda, sair ao pagar), cardápio marcando o que a pessoa evita, baixar uma cópia dos dados; **totem T3** junto da frente dos totens | sim |
+| **4 (construída)** | **Prêmios e resgate** (preço do dia), **presentes automáticos** (boas-vindas, aniversário, sentimos sua falta), versões dos prêmios. **24/12/2026:** troca só na retirada, cortesia de aniversário só pedida, reconferência ao mudar endereço ou telefone | 0095, 0097, 0098 |
+| 5 | **Mesa** (faixa "Entrar no Clube", desconto só nos itens que o membro marca, alerta de alergia na comanda, sair ao pagar), cardápio marcando o que a pessoa evita, baixar uma cópia dos dados; **totem T3** junto da frente dos totens. **Desde 24/12/2026 também:** a troca de pontos por prêmio e a cortesia de aniversário lançadas pelo atendente, na mesa e no balcão (consumo na loja) | sim |
 | 6 | **Campanhas** por notificação (depende da 0071, Web Push) e "Novidades". Mandar mensagem a clientes pede confirmação específica do responsável. **Presente "desconto em % ou em produto"** entra aqui (H45, responsável, 23/12/2026); **presente ou desconto em R$ nunca** (proibido para sempre) | sim |
 | 7 | **Aba de membros para os sócios** (decisão do responsável, 22/12/2026, que muda a H25): lista dos membros e a ficha de cada um com compras, uso de pontos e carrinhos que não viraram compra; só `dono`, `gerente_geral` e `programador`; toda abertura de ficha na auditoria; o carrinho passa a ficar guardado no servidor; o aceite tem de dizer isso (texto ao jurídico). Não construída agora | sim |
 
@@ -548,7 +550,8 @@ Regras do responsável que esta parte segue: prêmios, o preço em pontos de cad
   telefone próprio, e nenhum campo novo foi criado). Comparado pelo **DDD + os últimos 8 dígitos**, sem o 55 do país e o 0:
   o celular com e sem o 9 da frente é o mesmo telefone.
 - **H63. Com quem se compara, e quando:** só com as contas que **estão no Clube agora** (não com outras entradas que
-  esperam a conferência), e só na **entrada** (corrigir o endereço ou o telefone depois não confere de novo). Até 20 contas
+  esperam a conferência), e só na **entrada** (corrigir o endereço ou o telefone depois não confere de novo; **mudou em
+  24/12/2026: confere de novo, ver a reconferência e a H74**). Até 20 contas
   que bateram ficam anotadas por entrada.
 - **H64. CPF igual também vai para a lista:** o gerente vê que alguém tentou com o CPF de um membro (ajuda o caso da H8:
   quem usou o CPF de outra pessoa primeiro). **Liberar fica travado enquanto o CPF estiver em outra conta do Clube** (um CPF
@@ -573,7 +576,8 @@ Regras do responsável que esta parte segue: prêmios, o preço em pontos de cad
   guardados só até a conferência (no máximo 30 dias)." Quem já é membro **não** precisa aceitar de novo (pergunta P8 ao
   jurídico). O texto continua provisório (H12).
 - **H71. Aniversário: entrar ou ser liberado dentro da semana dá o presente na hora** (além do worker de hora em hora), para
-  quem entra no último dia da semana não ficar sem.
+  quem entra no último dia da semana não ficar sem. **Mudou em 24/12/2026 ("Pessoa tem que pedir ao atendente, senão não
+  ganha"):** dá o DIREITO de pedir a cortesia naquela semana, não o presente.
 - **H72. R$ proibido:** o presente "desconto em R$" guardado do cadastro antigo fica guardado e desligado (não se apaga),
   só pode mudar para pontos; nenhum caminho cria ou liga um presente em R$.
 
@@ -612,7 +616,8 @@ Regras do responsável que esta parte segue: prêmios, o preço em pontos de cad
    `clube_membro` e em `clube_membro_dados` (lista nova `soMudar`: lê e corrige o cadastro, não insere), e a gestão e o
    worker perderam o INSERT e o UPDATE em `clube_membro`. Teste: o `erp_loja` tentando inserir direto é recusado; a função
    sem o aceite também.
-3. (Contornar os 2 de 3 trocando o endereço ou o telefone depois de entrar: decisão do responsável, fica para depois.)
+3. (Contornar os 2 de 3 trocando o endereço ou o telefone depois de entrar: **decidido em 24/12/2026**, a reconferência; ver
+   "Decisões finais do responsável (24/12/2026)".)
 4. **(BAIXO) Motivo:** até 120 letras (tela, servidor e banco), com a ajuda "Não escreva dados pessoais (CPF, telefone,
    endereço)".
 5. **(BAIXO) Liberar com o Clube desligado é recusado** ("O Clube está desligado: ninguém entra agora. Ligue o Clube (sócios)
@@ -633,6 +638,100 @@ Rodada 2 (APROVADO COM AJUSTES, 4 itens baixos), corrigida na mesma branch:
    permissão (`sem_permissao`): outro erro, como "função não existe", faz o ensaio falhar.
 4. A volta da 0097 devolve INSERT e UPDATE em `clube_membro` ao `erp_worker` (e ao `erp_app`, e o INSERT da loja); o teste da
    migração confere as permissões antes, depois da ida e depois da volta.
+
+## Decisões finais do responsável (24/12/2026): DECIDIDO
+Palavras do responsável (24/12/2026), registradas como decididas:
+- **"Ganha pontos no delivery, troca só na loja."**
+- **"Pontos só podem ser trocados para consumo na loja, assim como a cortesia de aniversário. Pessoa pode até marcar de
+  retirar na loja ou levar ela mesma, mas nunca pelo delivery da empresa."**
+- Sobre a H71: **"Pessoa tem que pedir ao atendente, senão não ganha."**
+- **Aprovadas:** H60 a H70 e H72 (como estavam). **H71 mudou** (abaixo).
+- **Reconferir quando o membro troca o endereço ou o telefone** (decisão sobre o item 3 da revisão do PR 396): aprovado.
+
+O que mudou no sistema (migração **0098**, branch `feat/s12-clube-troca-na-loja`):
+1. **A troca de pontos por prêmio nunca vai em pedido entregue pela empresa.** A loja online já tem o modo "Retirar na
+   loja" (`loja_pedido.receber`): a troca só vale nele. No carrinho, "Trocar pontos por prêmio" só aparece na retirada; na
+   entrega aparece o aviso "Prêmios do Clube só para consumir ou retirar na loja. Para trocar pontos, escolha Retirar na
+   loja."; trocar o pedido para entrega tira os prêmios do carrinho, com "Os prêmios saíram do carrinho." antes do aviso. A
+   revisão e o "Pagar" recusam no servidor (`premiosDoPedido` com a forma de receber) e o banco também
+   (`loja_pedido_confere_resgate`, trocado: "Prêmio do Clube em pedido de entrega", com a dica `premio_so_na_loja`, que o
+   "Pagar" traduz). **Ganhar pontos continua em todos os canais**, inclusive no delivery. "Levar" feito pela própria pessoa
+   é o pedido de retirada (ela retira e leva). Mesa e balcão (consumo na loja): parte 5, pelo atendente.
+2. **A cortesia de aniversário deixa de ser automática.** O worker não dá mais o presente de aniversário
+   (`clube_presentes_dar` sem o aniversário; o "sentimos sua falta" continua), a entrada e a liberação no Clube também não
+   (`clube_entrada_conferir` e `clube_entrada_liberar` sem a chamada). O que já foi dado fica (RC-17). Ela só entra quando
+   **pedida**, na semana do aniversário (do dia até 6 dias depois, uma vez por ano), por `clube_cortesia_pedir(conta,
+   receber)`, que recusa a entrega (`so_na_loja`), fora da semana, a segunda vez no ano e o presente desligado; a conferência
+   do extrato (`clube_ponto_movimento_confere`, trocada) só aceita o presente de aniversário com a marca da cortesia pedida
+   nesta transação. Os pontos da cortesia vencem no fim do 6º dia, como antes (H55), e só se trocam na retirada (item 1).
+3. **H71 passa a ser:** entrar no Clube, ou ser liberado pelo gerente, dentro da semana do aniversário dá o **direito de
+   pedir** a cortesia naquela semana (a conta mostra "Feliz aniversário! Você pode pedir N pontos de cortesia até DD/MM, num
+   pedido para retirar na loja."), não o presente automático.
+4. **Presentes em pontos já dados** (boas-vindas, sentimos sua falta) seguem a mesma regra da troca: os pontos existem, mas
+   só se trocam em consumo ou retirada na loja (a regra é da troca, então vale para todo ponto, de onde vier).
+5. **Reconferência:** quando um membro troca o endereço do Clube (`mudarEnderecoDoClube`) ou o telefone da conta
+   (`mudarDadosDoCliente`), o banco refaz a comparação de 2 entre 3 (nascimento, endereço e telefone) com os outros membros
+   (gatilhos `clube_membro_dados_reconferir` e `cliente_dados_reconferir_clube`, função `clube_alteracao_reconferir`, as
+   mesmas travas da entrada). Se bater, **a troca acontece**, a pessoa continua no Clube e com os pontos, não recebe nenhuma
+   mensagem, e a alteração entra na lista do gerente (`clube_alteracao_conferencia`, `_conta` e `clube_alteracao_decisao`,
+   só de inserção, sem dado pessoal). O gerente marca **"Está certo"** ou **"Tirar do Clube"** (`clube_alteracao_certo` e
+   `clube_alteracao_tirar`, com autor, horário, motivo opcional de até 120 letras e auditoria). Tirar do Clube é o mesmo
+   caminho do "Sair do Clube": o cadastro do Clube e as alergias saem, fica a marca de que foi membro (fim com o motivo novo
+   `gerente`), a conta continua, os pontos ficam parados (H18) e, na parte 7, a pessoa aparece como "saiu". A mesma
+   permissão `clube.conferir_entradas` e a mesma tela, que passou a se chamar **"Clube: para conferir"** (menu "Cardápio";
+   rotas `GET /api/clube/alteracoes`, `POST /api/clube/alteracoes/certo` e `/tirar`).
+6. **Textos ao cliente em versão nova:** regras dos prêmios **2026-12-24** (troca num pedido para retirar na loja; frase nova
+   "Os prêmios do Clube são só para consumir ou retirar na loja (você mesmo retira ou leva): nunca vão na entrega. Vale
+   também para os pontos dos presentes. Você continua ganhando pontos nos pedidos de entrega."; o presente de aniversário
+   virou "Cortesia de aniversário ... só quando você pedir", com o botão); regras dos pontos **2026-12-24** (frase nova "Você
+   ganha pontos nos pedidos de entrega e nos de retirada. Para usar os pontos, a troca por prêmios é só para consumir ou
+   retirar na loja: nunca na entrega."); **aceite do Clube 2026-12-24** (a comparação também ao mudar o endereço ou o
+   telefone, o gerente pode tirar do Clube, "a cortesia de aniversário"), também no banco (`clube_versao_do_aceite`). No
+   extrato, "Presente de aniversário" passou a "Cortesia de aniversário". Gestão (aba Presentes): a cortesia é pedida.
+   Jurídico: `docs/juridico/clube-premios/` (troca só na loja, cortesia pedida, a reconferência, P10 e P11).
+
+### Hipóteses novas (para o "ok" do responsável; todas reversíveis)
+- **H73 (do coordenador, aplicada). Como se pede a cortesia agora:** na parte 5, o atendente lança na mesa ou no balcão. Até
+  lá, no pedido online de **retirada**, a pessoa pede pelo botão "Quero minha cortesia de aniversário", que só aparece na
+  semana dela e com o modo retirada (também na conta, um aviso). Os pontos entram no saldo na hora, vencem no fim da semana e
+  se trocam por prêmio no mesmo pedido de retirada ou em outro até lá. **Recomendação:** sim.
+- **H74. Reconferir só quando o dado trocado entra na coincidência:** a alteração entra na lista quando o critério trocado
+  (endereço ou telefone) está entre os que bateram com a outra conta. Dois membros que já batiam por nascimento e endereço
+  (liberados pelo gerente, "moram juntos") não voltam à lista quando um troca o telefone para um número novo; voltam se o
+  telefone também passar a bater. Trocar só a grafia (o mesmo CEP, número e complemento depois de normalizar) ou só a rua
+  não confere de novo. Compara só com quem está no Clube agora (como a H63); até 20 contas por alteração. **Recomendação:**
+  sim.
+- **H75. Aceite 2026-12-24 e os membros atuais:** quem já é membro não precisa aceitar de novo (como a H70); a pergunta P10
+  vai ao jurídico. **Recomendação:** sim, até a resposta.
+- **H76. O que fecha uma alteração esperando:** a própria pessoa sair do Clube ("Saiu do Clube antes") ou apagar a conta
+  ("Conta apagada"), sem autor; "Tirar do Clube" fecha também as outras alterações esperando da mesma conta, com o mesmo
+  autor. Tirar de quem já saiu é recusado ("Marque Está certo para fechar"). Sem prazo de vencimento (não há dado guardado à
+  parte, diferente da entrada). **Recomendação:** sim.
+- **H77. A mesma permissão:** `clube.conferir_entradas` (sócios, gerente e programador) também decide as alterações; não
+  foi criada permissão nova. **Recomendação:** sim.
+- **H78. Pedido de "levar":** a loja online não tem um modo "para levar" separado; "levar ela mesma" é a retirada. A mesa e o
+  balcão (parte 5) terão o consumo na loja. **Recomendação:** sim.
+
+### Evidência das decisões finais (24/12/2026, migração 0098)
+- `packages/dominio/testes/clube-premios.teste.ts`: troca na entrega recusada na revisão e no "Pagar" (nada gravado nem
+  tirado), aceita na retirada, a entrega dando pontos; o banco recusando o pedido de entrega com a troca certa; o worker não
+  dá mais o aniversário; a cortesia: fora da semana, recusada; dentro, aceita (vence no fim do 6º dia); segunda vez no ano,
+  recusada; com entrega, recusada (servidor e banco); três pedidos ao mesmo tempo, uma entra; desligada, indisponível; o
+  forjado sem a marca da cortesia pedida e a função do presente chamada direto, recusados; a entrada e a liberação dentro da
+  semana dão o direito, não o presente; o fuso da loja; os textos presos às versões novas.
+- `packages/dominio/testes/clube-alteracoes.teste.ts` (12 testes): endereço e telefone (com e sem o 9) que colidem entram
+  na lista, a troca vale e os pontos não mudam; um critério só não entra; grafia e rua não reconferem; quem não é membro
+  não entra; H74; a lista sem dado pessoal; "Está certo" e "Tirar do Clube" com autor, motivo, auditoria, uma vez, só
+  inserção; tirar = sair (fim "gerente", evento, conta e pontos ficam); sair sozinho e apagar a conta fecham; cada cargo;
+  duas trocas ao mesmo tempo (a segunda vê a primeira); dois gerentes ao mesmo tempo; os papéis.
+- `packages/banco/testes/migracao-0098.teste.ts`: ida, volta letra por letra das 6 funções trocadas, recusa da volta com
+  alteração, membro tirado ou cortesia pedida, e ida de novo.
+- `apps/loja/testes/clube-api.teste.ts` (a ação `clube-cortesia`: Origin, 409 na entrega e na segunda vez, corpo estrito,
+  401 sem conta), `apps/gestao/testes/matriz-api.teste.ts` (as 3 rotas novas, cargo por cargo), `loja-papel.teste.ts` (as
+  funções da loja), ensaio da homologação (as listas de funções dos papéis e as recusas novas).
+- Telas (`channel: "chromium"`): `loja-clube.spec.ts` (entrega sem a troca e com o aviso, retirada com a troca, voltar para
+  a entrega tira o prêmio; a cortesia pelo botão só na retirada) e `clube-entradas.spec.ts` ("Clube: para conferir", Está
+  certo e Tirar do Clube, administrador e caixa com 403).
 
 ### Revisão do PR 385 (APROVADO COM AJUSTES, 23/12/2026), corrigida na mesma branch
 1. **Lotes (MÉDIO):** `clube_pontos_lotes` espalhava o total usado pelos lotes a cada leitura, então um lote criado DEPOIS

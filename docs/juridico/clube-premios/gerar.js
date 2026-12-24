@@ -16,7 +16,7 @@ const RAIZ = process.env.ERP_FONTE_DOMINIO
   ? path.resolve(process.env.ERP_FONTE_DOMINIO)
   : path.resolve(AQUI, "../../../packages/dominio/src");
 const SAIDA = path.resolve(process.argv[2] || path.join(AQUI, "clube-premios-juridico.pdf"));
-const N_PERGUNTAS = 9;
+const N_PERGUNTAS = 11;
 
 function carregarPlaywright() {
   for (const nome of ["playwright", "@playwright/test", "/opt/node-tools/node_modules/playwright"]) {
@@ -42,12 +42,15 @@ const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, 
 // Os números que os sócios escolhem aparecem como lacunas destacadas (o texto do aplicativo troca pelos números em vigor).
 const lacunas = (s) =>
   s
+    .replace(/\{ate\}/g, '<span class="lacuna">[DD/MM]</span>')
     .replace(/\{pontos\}/g, '<span class="lacuna">[N pontos]</span>')
     .replace(/\{dias\}/g, '<span class="lacuna">[N dias]</span>')
     .replace(/\{semPedir\}/g, '<span class="lacuna">[N dias]</span>');
 
 const NOMES = [
   "TEXTO_DOS_PREMIOS_COMO_TROCA",
+  "TEXTO_DOS_PREMIOS_SO_NA_LOJA",
+  "PREMIOS_SO_NA_LOJA",
   "TEXTO_DOS_PREMIOS_PRECO_DO_DIA",
   "TEXTO_DOS_PREMIOS_QUANDO_SAEM",
   "TEXTO_DOS_PREMIOS_SALDO",

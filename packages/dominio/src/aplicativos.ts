@@ -434,12 +434,12 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         curto: "Clube",
       },
       {
-        // Entradas no Clube para conferir (decisão 0072, H44): sócios, gerente e programador.
+        // Clube: para conferir (decisão 0072, H44 e a reconferência de 24/12/2026): sócios, gerente e programador.
         caminho: "/clube/entradas",
-        texto: "Entradas no Clube para conferir",
+        texto: "Clube: para conferir",
         acao: "clube.conferir_entradas",
         icone: "escudo",
-        curto: "Entradas",
+        curto: "Conferir",
       },
     ],
     // Turnos, Preços no site, Estações e Ajustes do caixa viraram seções de Configurações (decisão 0042, parte 8),
