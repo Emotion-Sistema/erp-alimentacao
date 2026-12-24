@@ -93,6 +93,7 @@ import {
   pedirCortesiaDeAniversario,
   PREMIOS_SO_NA_LOJA,
   TEXTO_DOS_PREMIOS_SO_NA_LOJA,
+  TEXTO_DOS_PRESENTES_DE_DESCONTO,
 } from "../src/index";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, encerrarOsAbertos, prepararDados, telefoneDeTeste } from "./apoio";
 
@@ -337,12 +338,13 @@ describe("as regras dos prêmios para o cliente", () => {
       TEXTO_DOS_PREMIOS_QUANDO_SAEM,
       TEXTO_DOS_PREMIOS_SALDO,
       TEXTO_DOS_PREMIOS_NAO_ACUMULA,
+      TEXTO_DOS_PRESENTES_DE_DESCONTO,
       TEXTO_DO_PRESENTE_BOAS_VINDAS,
       TEXTO_DO_PRESENTE_ANIVERSARIO,
       TEXTO_DO_PRESENTE_SENTIMOS_FALTA,
       TEXTOS_DOS_PREMIOS_PROVISORIOS,
     ].join("\n");
-    expect({ v: VERSAO_DAS_REGRAS_DOS_PREMIOS, r: resumo(todos) }).toEqual({ v: "2026-12-24", r: resumo(todos) });
+    expect({ v: VERSAO_DAS_REGRAS_DOS_PREMIOS, r: resumo(todos) }).toEqual({ v: "2026-12-24c", r: resumo(todos) });
     expect(resumo(todos)).toBe(RESUMO_DOS_TEXTOS_DOS_PREMIOS);
     const sem = regrasDosPremios([]);
     expect(sem).toContain(TEXTO_DOS_PONTOS_USADOS_NAO_VOLTAM);
@@ -351,7 +353,8 @@ describe("as regras dos prêmios para o cliente", () => {
     expect(TEXTO_DOS_PREMIOS_SO_NA_LOJA).toMatch(/só para consumir ou retirar na loja.*nunca vão na entrega.*pontos dos presentes/);
     expect(TEXTO_DOS_PREMIOS_COMO_TROCA).toContain("num pedido para retirar na loja");
     expect(PREMIOS_SO_NA_LOJA).toMatch(/^Prêmios do Clube só para consumir ou retirar na loja/);
-    expect(sem.join(" ")).not.toMatch(/Presente/);
+    // Os presentes automáticos só quando ligados (o texto dos presentes de desconto, da parte 6a, fica sempre).
+    expect(sem.filter((t) => t !== TEXTO_DOS_PRESENTES_DE_DESCONTO).join(" ")).not.toMatch(/Presente/);
     const com = regrasDosPremios([
       { tipo: "boas_vindas", pontos: 50, validadeDias: 30, diasSemPedir: null },
       { tipo: "sentimos_falta", pontos: 1, validadeDias: 1, diasSemPedir: 45 },
@@ -1593,5 +1596,5 @@ describe("apagar a conta com troca em andamento", () => {
   });
 });
 
-/** O resumo dos textos dos prêmios na versão 2026-12-23b (mudou o texto, mude a versão e este resumo). */
-const RESUMO_DOS_TEXTOS_DOS_PREMIOS = "7ba380f388631357";
+/** O resumo dos textos dos prêmios na versão 2026-12-24c (mudou o texto, mude a versão e este resumo). */
+const RESUMO_DOS_TEXTOS_DOS_PREMIOS = "08056bf251028ce5";

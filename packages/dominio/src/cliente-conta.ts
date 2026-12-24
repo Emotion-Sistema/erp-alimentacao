@@ -22,6 +22,7 @@ import { parteEmCentavos } from "./caixa-comum";
 import { porcentoDoFuncionario } from "./caixa-conta";
 import type { EnviadorDeCodigo } from "./cliente-codigo-envio";
 import { avisoDoClube, clubeDaConta, descontoDoClubeDaConta } from "./clube-membro";
+import { PRESENTE_FICA_GUARDADO, textoDoDescontoDoPresente, type PresenteNoPedido } from "./clube-presentes";
 import {
   CODIGO_VALE_MINUTOS,
   CODIGOS_ACEITOS,
@@ -571,12 +572,14 @@ export const DESCONTO_DE_FUNCIONARIO_NAO_VALE =
 export const CLUBE_FICA_COM_O_CONVENIO = "Neste pedido vale o convênio da sua empresa: o desconto do Clube não entra junto.";
 
 export type DescontoDaContaDoCliente = {
-  tipo: "funcionario" | "convenio" | "clube";
+  tipo: "funcionario" | "convenio" | "clube" | "presente";
   texto: string;
   centavos: number;
   convenio?: ConvenioNaCompra;
   /** O desconto do Clube (decisão 0072): a versão das regras usada, gravada no pedido. */
   clube?: { versaoId: number };
+  /** O presente de desconto do Clube (parte 6a da 0072, migração 0106): o presente (a própria versão), gravado no pedido. */
+  presente?: { presenteId: number };
 };
 
 /**
@@ -604,7 +607,7 @@ export async function descontoDaConta(
   unidadeId: number,
   contaId: number,
   a: { itens: { indice: number; categoriaId: number; quantidade: number; unitarioCentavos: number }[]; subtotalCentavos: number; taxaCentavos: number },
-  opcoes: { convenio: boolean; clube?: boolean } = { convenio: true },
+  opcoes: { convenio: boolean; clube?: boolean; presente?: PresenteNoPedido["candidato"] } = { convenio: true },
 ): Promise<{ desconto: DescontoDaContaDoCliente | null; avisos: string[] }> {
   const avisos: string[] = [];
   const candidatos: DescontoDaContaDoCliente[] = [];
@@ -682,8 +685,16 @@ export async function descontoDaConta(
       }
     }
   }
-  // Ordenação estável: no empate fica a ordem de entrada (funcionário, convênio, Clube).
+  // O presente de desconto do Clube (parte 6a da 0072, H125): quarto candidato, já conferido por `presenteNoPedido` (membro
+  // ativo, retirada, que vale e não foi usado). Não soma com nenhum outro: vale o maior; no empate, os de antes. Como o Clube,
+  // não entra quando vence o convênio pago pela empresa. O que não entrou fica guardado (o uso só nasce no pedido gravado).
+  if (opcoes.presente) {
+    if (venceConvenioDaEmpresa) avisos.push(PRESENTE_FICA_GUARDADO);
+    else candidatos.push({ tipo: "presente", texto: textoDoDescontoDoPresente(opcoes.presente.nome, opcoes.presente.texto), centavos: opcoes.presente.centavos, presente: { presenteId: opcoes.presente.presenteId } });
+  }
+  // Ordenação estável: no empate fica a ordem de entrada (funcionário, convênio, Clube, presente).
   const desconto = candidatos.sort((x, y) => y.centavos - x.centavos)[0] ?? null;
+  if (opcoes.presente && !venceConvenioDaEmpresa && desconto?.tipo !== "presente") avisos.push(PRESENTE_FICA_GUARDADO);
   return { desconto: desconto && desconto.centavos > 0 ? desconto : null, avisos };
 }
 

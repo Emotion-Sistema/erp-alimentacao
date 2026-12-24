@@ -163,7 +163,7 @@ export type RevisaoDoPedidoOnline = {
   freteGratis: boolean;
   /** O desconto que vale (o maior entre funcionário, convênio e Clube da conta logada; não acumulam). */
   descontoCentavos: number;
-  desconto: { tipo: "funcionario" | "convenio" | "clube"; texto: string } | null;
+  desconto: { tipo: "funcionario" | "convenio" | "clube" | "presente"; texto: string } | null;
   /** Por que um desconto da conta não vale agora, e o que fica para o pagamento (E27). */
   avisos: string[];
   /** Quem está pedindo: a conta logada ou o convidado com nome e telefone (nulo: falta se identificar). */

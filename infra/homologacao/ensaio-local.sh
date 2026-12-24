@@ -350,6 +350,16 @@ done
 sem_permissao como_loja "DELETE FROM clube_carrinho WHERE false" "a loja apagou direto um carrinho do Clube"
 sem_permissao como_worker "SELECT clube_carrinho_guardar(0, 'xxxxxxxx', '[]') WHERE false" "o worker guarda carrinho do Clube"
 como_worker "SELECT clube_carrinhos_vencer() WHERE false" >/dev/null || falha "o worker não apaga os carrinhos vencidos do Clube"
+# Migração 0106 (parte 6a da 0072): os presentes de desconto em produto. A gestão cria e encerra e lê os usos; o uso só o
+# banco grava (gatilhos); a loja lê os presentes sem quem criou, o fim sem quem e os usos; o worker não lê nada.
+como_app "SELECT count(*) FROM clube_presente_desconto, clube_presente_desconto_fim, clube_presente_uso" >/dev/null || falha "a gestão não lê os presentes de desconto do Clube"
+sem_permissao como_app "INSERT INTO clube_presente_uso (presente_id, conta_id, loja_pedido_id, pedido_item_id, unitario_centavos, desconto_centavos, percentual_pb) SELECT 0, 0, 0, 0, 1, 1, 1 WHERE false" "a gestão gravou direto um uso de presente do Clube"
+sem_permissao como_app "UPDATE clube_presente_uso SET desfeito_em = now() WHERE false" "a gestão desfez direto um uso de presente do Clube"
+sem_permissao como_worker "SELECT count(*) FROM clube_presente_desconto" "o worker leu os presentes de desconto do Clube"
+como_loja "SELECT id, nome, alvo, produto_id, categoria_id, percentual_pb, vale_ate, criado_em FROM clube_presente_desconto LIMIT 1" >/dev/null || falha "a loja não lê os presentes de desconto do Clube"
+sem_permissao como_loja "SELECT criado_por FROM clube_presente_desconto LIMIT 1" "a loja leu quem criou o presente de desconto"
+sem_permissao como_loja "SELECT motivo FROM clube_presente_desconto_fim LIMIT 1" "a loja leu o motivo do fim do presente de desconto"
+sem_permissao como_loja "INSERT INTO clube_presente_uso (presente_id, conta_id, loja_pedido_id, pedido_item_id, unitario_centavos, desconto_centavos, percentual_pb) SELECT 0, 0, 0, 0, 1, 1, 1 WHERE false" "a loja gravou direto um uso de presente do Clube"
 # Entregas do motoboy (migração 0099, decisão 0073; revisão do PR 399, B3): a gestão grava; o worker só lê; a loja lê só o
 # pedido, a tentativa, o passo e a hora (nem a saída, nem o motivo do "não entregue").
 como_app "INSERT INTO entrega_evento (entrega_id, tipo, por) SELECT 0, 'aceita', 0 WHERE false" >/dev/null || falha "a gestão não grava os passos da entrega"

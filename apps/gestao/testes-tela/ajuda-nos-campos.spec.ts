@@ -397,7 +397,8 @@ test.describe("telas internas do administrador", () => {
     await conferirAjuda(page, "clube (novo prêmio)", 4);
     await page.getByRole("button", { name: "Cancelar" }).click();
     await page.getByRole("tab", { name: "Presentes" }).click();
-    await conferirAjuda(page, "clube (presentes)", 15);
+    // 20 com os 5 do presente de desconto em produto (parte 6a da 0072: nome, vale em, produto, percentual, vale até).
+    await conferirAjuda(page, "clube (presentes)", 20);
     await page.getByRole("tab", { name: "Campanhas" }).click();
     await conferirAjuda(page, "clube (campanhas)", 1);
     await page.getByRole("button", { name: "Agendar campanha" }).click();

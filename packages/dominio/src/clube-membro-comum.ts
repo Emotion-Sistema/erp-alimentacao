@@ -5,6 +5,7 @@
  */
 import type { PontosDaConta } from "./clube-pontos-comum";
 import type { CortesiaDeAniversario, PremiosDaConta } from "./clube-premios-comum";
+import type { PresenteDeDescontoNaConta } from "./clube-presentes-comum";
 
 /** Clube a partir de 18 anos (RC-21 §5a, decidido em 19/11/2026), pela data da loja. */
 export const IDADE_MINIMA_DO_CLUBE = 18;
@@ -91,6 +92,11 @@ export type ClubeDaConta = {
    * dela, num pedido de retirada). Nula: fora da semana, já pedida neste ano, não é membro ou desligada.
    */
   cortesia: CortesiaDeAniversario | null;
+  /**
+   * Os presentes de desconto em produto que a conta pode usar agora (parte 6a da 0072): só membro ativo com o Clube ligado,
+   * os que valem e que a conta ainda não usou. Usar só num pedido para retirar na loja, um por pedido.
+   */
+  presentes: PresenteDeDescontoNaConta[];
   /**
    * A entrada no Clube desta conta está esperando a conferência do gerente (H44). A conta mostra só
    * `ENTRADA_PARA_CONFERIR`, sem o formulário. Sempre falso para quem é membro.

@@ -34,6 +34,7 @@ import {
   premiosDaConta,
   type CortesiaDeAniversario,
 } from "./clube-premios";
+import { presentesDaConta } from "./clube-presentes";
 import { pontosDaConta, regrasDosPontos, regrasDosPontosAgora } from "./clube-pontos";
 import { cpfValido, somenteDigitos } from "./convenios-comum";
 import { ErroDeRegra } from "./erros";
@@ -310,6 +311,8 @@ export async function clubeDaConta(db: Banco, contaId: number, buscaDeCep = fals
     // Os prêmios para trocar (parte 4 da 0072): só para membro ativo.
     premios: await premiosDaConta(db, m !== null),
     cortesia: m === null ? null : await cortesiaDaConta(db, contaId),
+    // Os presentes de desconto (parte 6a da 0072): só para membro ativo, os que valem e que a conta ainda não usou.
+    presentes: await presentesDaConta(db, contaId, m !== null),
     conferencia: false,
   };
   if (!m) return { ...base, conferencia: await entradaEsperando(db, contaId), membro: null };

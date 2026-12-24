@@ -154,6 +154,13 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/clube/campanhas/cancelar", acao: "clube.gerenciar", chamar: (c) => r.cancelarCampanhaDoClube(req("/api/clube/campanhas/cancelar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/clube/regras/cancelar", acao: "clube.gerenciar", chamar: (c) => r.cancelarTrocaDoClube(req("/api/clube/regras/cancelar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/clube/referencia", acao: "clube.gerenciar", chamar: (c) => r.gravarReferenciaDoPonto(req("/api/clube/referencia", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/clube/presentes-desconto", acao: "clube.gerenciar", chamar: (c) => r.criarPresenteDeDescontoDoClube(req("/api/clube/presentes-desconto", "POST", c, {})) },
+  {
+    metodo: "POST",
+    caminho: "/api/clube/presentes-desconto/encerrar",
+    acao: "clube.gerenciar",
+    chamar: (c) => r.encerrarPresenteDeDescontoDoClube(req("/api/clube/presentes-desconto/encerrar", "POST", c, {})),
+  },
   { metodo: "GET", caminho: "/api/clube/entradas", acao: "clube.conferir_entradas", chamar: (c) => r.verEntradasDoClube(req("/api/clube/entradas", "GET", c)) },
   { metodo: "POST", caminho: "/api/clube/entradas/liberar", acao: "clube.conferir_entradas", chamar: (c) => r.liberarEntradaNoClube(req("/api/clube/entradas/liberar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/clube/entradas/recusar", acao: "clube.conferir_entradas", chamar: (c) => r.recusarEntradaNoClube(req("/api/clube/entradas/recusar", "POST", c, {})) },

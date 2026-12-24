@@ -136,7 +136,7 @@ export async function calcularConta(
   // inteiro; na conta (e na nota, como os outros descontos da loja online, H19) entra como desconto junto do outro.
   const motivoOnline = (o: { desconto: number; tipo: string | null; resgate: number }) =>
     [
-      ...(o.desconto > 0 ? [o.tipo === "convenio" ? "Convênio de empresa (loja online)" : o.tipo === "clube" ? "Clube E-MOTION (loja online)" : "Desconto de funcionário (loja online)"] : []),
+      ...(o.desconto > 0 ? [o.tipo === "convenio" ? "Convênio de empresa (loja online)" : o.tipo === "clube" ? "Clube E-MOTION (loja online)" : o.tipo === "presente" ? "Presente do Clube E-MOTION (loja online)" : "Desconto de funcionário (loja online)"] : []),
       ...(o.resgate > 0 ? ["Prêmio do Clube E-MOTION (pontos)"] : []),
     ].join(" e ");
   const desconto: DescontoDaConta | null = online
