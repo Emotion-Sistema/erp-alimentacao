@@ -79,10 +79,17 @@ describe("migração 0103: o Clube na comanda; ida, volta recusada, volta letra 
   it("a ida cria tudo; a volta é recusada com dado da comanda; a volta devolve as funções e a regra de antes; a ida de novo", { timeout: 120_000 }, async () => {
     expect(await existe()).toEqual({ t: false, f: false });
     const antes = { defs: await definicoes(), regra: await regraDoExtrato(), colunas: await colunas() };
+    const entradaPorConta = async () => (await q<{ d: string | null }>("SELECT pg_get_functiondef(to_regprocedure('clube_entrada_da_conta(integer)')) AS d"))[0]!.d;
+    const entradaPelaSessao = async () => (await q<{ ok: boolean }>("SELECT to_regprocedure('clube_entrada_da_sessao(bytea)') IS NOT NULL AS ok"))[0]!.ok;
+    const porContaAntes = await entradaPorConta();
+    expect(porContaAntes).not.toBeNull();
 
     await ida();
     expect(await existe()).toEqual({ t: true, f: true });
     expect(await colunas()).toEqual([...antes.colunas, "conta_evento_id", "pedido_item_id"]);
+    // A entrada da cópia pela sessão (revisão do PR 404, rodada 2): a por conta sai; a loja executa só a nova.
+    expect([await entradaPorConta(), await entradaPelaSessao()]).toEqual([null, true]);
+    expect((await q<{ ok: boolean }>("SELECT has_function_privilege('erp_loja', 'clube_entrada_da_sessao(bytea)', 'EXECUTE') AS ok"))[0]!.ok).toBe(true);
     const trocadas = await definicoes();
     for (const [i, d] of trocadas.entries()) expect(d, TROCADAS[i]).not.toBe(antes.defs[i]);
     const priv = (
@@ -120,6 +127,7 @@ describe("migração 0103: o Clube na comanda; ida, volta recusada, volta letra 
     expect(await definicoes()).toEqual(antes.defs);
     expect(await regraDoExtrato()).toBe(antes.regra);
     expect(await colunas()).toEqual(antes.colunas);
+    expect([await entradaPorConta(), await entradaPelaSessao()]).toEqual([porContaAntes, false]);
 
     await ida();
     expect(await existe()).toEqual({ t: true, f: true });

@@ -400,6 +400,21 @@ BEGIN
   RETURN NULL;
 END $$;
 
+-- A entrada da cópia volta a ser pela conta (a da 0102), com as mesmas permissões.
+DROP FUNCTION clube_entrada_da_sessao(bytea);
+CREATE FUNCTION clube_entrada_da_conta(p_conta integer)
+RETURNS TABLE (pedida_em timestamptz, cpf_cifrado text, nascimento date, cep text, endereco jsonb, ofertas boolean, alergenicos text[], outra boolean)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT c.pedida_em, d.cpf_cifrado, d.nascimento, d.cep, d.endereco, d.ofertas, d.alergenicos, d.outra
+  FROM clube_entrada_conferencia c JOIN clube_entrada_conferencia_dados d ON d.conferencia_id = c.id
+  WHERE c.conta_id = p_conta
+  ORDER BY c.id
+$$;
+REVOKE ALL ON FUNCTION clube_entrada_da_conta(integer) FROM PUBLIC;
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN GRANT EXECUTE ON FUNCTION clube_entrada_da_conta(integer) TO erp_loja; END IF;
+END $$;
+
 DROP TRIGGER pedido_desconto_sem_premio_do_clube ON pedido_desconto;
 DROP FUNCTION pedido_desconto_sem_premio_do_clube();
 DROP TRIGGER pedido_fim_desfaz_trocas_do_clube ON pedido_fim;

@@ -6,7 +6,7 @@
   H43 "todas OK") e em 23/12/2026 (H44 a H59 DECIDIDAS; seção "Respostas do responsável à parte 4"); os ajustes delas na
   `main` (migração 0097, PR 396). Decisões finais de 24/12/2026 (troca só na loja, cortesia pedida, reconferência; H60 a
   H70 e H72 aprovadas, H71 mudada): seção "Decisões finais do responsável (24/12/2026)", branch
-  `feat/s12-clube-troca-na-loja`, migração 0098, PR 398; H73 a H78 respondidas em 24/12/2026. H79 aguarda o "ok". H32 a H34
+  `feat/s12-clube-troca-na-loja`, migração 0098, PR 398; H73 a H78 respondidas em 24/12/2026; H79 aceita pelo responsável em 24/12, com o aval do jurídico. H32 a H34
   APROVADAS pela autorização de 24/12/2026, noite ("Faça o que for melhor e o que recomenda"). **Parte 7 (a aba dos sócios,
   "Clube: membros") na `main` (migração 0100, PR 401); H28 respondida em 22/12; H29, H30 e H31 aprovadas pela autorização de
   24/12, noite; H80 a H89 e H110 aplicadas como recomendado (seção "Parte 7 em detalhe"). Parte 5a (alergias no pedido e na
@@ -737,6 +737,8 @@ O que mudou no sistema (migração **0098**, branch `feat/s12-clube-troca-na-loj
   comparar (a mesma brecha da H44, que fica com o jurídico na P1). **Alternativa:** guardar, depois da exclusão, só um
   resumo (hash) do CPF com o ano da última cortesia e se já ganhou as boas-vindas, sem conta nem nome (pede texto novo no
   aceite e o ok do jurídico). **Recomendação:** aceitar assim agora e revisar antes de ir ao ar.
+  **Aceita pelo responsável em 24/12/2026, com o aval do jurídico ("ok e já aceito pelo jurídico"):** fica assim (a exclusão
+  a pedido apaga o CPF; nada é guardado para comparar depois).
 
 ### Revisão do PR 398 (APROVADO COM RESSALVAS, só BAIXO, 24/12/2026), corrigida na mesma branch
 1. **A cortesia e a entrega:** a função recebia a forma de receber vinda do navegador e a cortesia não fica ligada a pedido,
@@ -968,6 +970,11 @@ cópia dos dados) e **5b** (o Clube na mesa e no balcão, pelo atendente e pelo 
 7. **(BAIXO, registrado) A loja lê as contas de todos:** o papel `erp_loja` lê `cliente_dados`, as alergias e os aceites de
    todas as contas; o filtro pela conta logada é do código (como desde a 0053). Risco aceito: uma loja invadida leria esses
    dados; a chave do Clube (CPF) continua só na loja e a gestão não lê as alergias.
+- **Rodada 2 da revisão do PR 404 (APROVADO), três BAIXO levados para a parte 5b (migração 0103):** a função da entrada em
+  conferência para a cópia passou a achar a conta pelo resumo do segredo da sessão, dentro do banco
+  (`clube_entrada_da_sessao(resumo)`, no lugar de `clube_entrada_da_conta(conta)`, que aceitava qualquer conta); o teste da
+  limpeza diz que a marca `erp.para_quem_limpeza` é um parâmetro que o dono da tabela poderia ligar, e que a proteção de
+  verdade é nenhum papel ter DELETE; teste do "Tirar do Clube" pelo gerente apagando as escolhas "para quem".
 8. **(BAIXO, registrado) O CPF completo na cópia só com a sessão do aparelho** até existir o envio real do e-mail (H92):
    quem pega o aparelho logado baixa a cópia. Quando o e-mail real existir, pedir o código antes (pendência).
 

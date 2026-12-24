@@ -106,7 +106,7 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE EXECUTE ON FUNCTION producao_alertas_de_alergia(bigint[]) FROM erp_worker;
     REVOKE EXECUTE ON FUNCTION pedido_item_para_quem_limpar(integer) FROM erp_app;
     -- A entrada no Clube que espera a conferência, para a cópia dos dados: só a loja (a da própria conta).
-    REVOKE EXECUTE ON FUNCTION clube_entrada_da_conta(integer) FROM erp_app, erp_worker;
+    REVOKE EXECUTE ON FUNCTION clube_entrada_da_sessao(bytea) FROM erp_app, erp_worker;
     -- Migração 0100: guardar o carrinho do membro é só da loja; apagar os carrinhos vencidos, só do worker.
     REVOKE EXECUTE ON FUNCTION clube_carrinho_guardar(integer, text, jsonb) FROM erp_app, erp_worker;
     REVOKE EXECUTE ON FUNCTION clube_carrinhos_vencer() FROM erp_app;
@@ -280,9 +280,10 @@ export const FUNCOES_DA_LOJA: string[] = [
   // A entrada no Clube com a conferência do cadastro repetido (migração 0097, H44; SECURITY DEFINER, estreita: compara com
   // as outras contas do Clube sem devolver nada delas, e grava só a entrada para conferir desta conta).
   "clube_entrada_conferir(integer, text, text, date, text, jsonb, boolean, text[], boolean, text, text, text)",
-  // A entrada que espera a conferência da própria conta, para a cópia dos dados (migração 0102, H97; SECURITY DEFINER,
-  // estreita: só a da conta pedida, com o CPF cifrado que a loja decifra só para o titular).
-  "clube_entrada_da_conta(integer)",
+  // A entrada que espera a conferência da própria conta, para a cópia dos dados (migração 0102, H97; desde a 0103, pelo resumo
+  // do segredo da sessão do aparelho, achado dentro do banco: SECURITY DEFINER, estreita, com o CPF cifrado que a loja decifra
+  // só para o titular).
+  "clube_entrada_da_sessao(bytea)",
   // Se a própria conta tem uma entrada esperando a conferência (SECURITY DEFINER, estreita: só um sim ou não; a loja não lê a
   // tabela das entradas; revisão do PR 396, item 7).
   "clube_conta_em_conferencia(integer)",

@@ -344,7 +344,8 @@ describe("o 'para quem' no pedido (H32, H34) e o alerta na cozinha (H33)", () =>
     const { pedidoId } = await pedirEConfirmar(m, [{ produtoId: prato, quantidade: 1, para: "outra" }]);
     const [item] = await itensDoPedido(pedidoId);
     expect((await erroDe(sql`UPDATE pedido_item_para_quem SET para = 'titular' WHERE pedido_item_id = ${item!.id}`.execute(db))).message).toMatch(/não pode|alter/i);
-    // Apagar, só pela limpeza do banco (nem o superusuário apaga direto).
+    // Apagar, só pela limpeza do banco: o gatilho recusa sem a marca das funções de limpeza. A marca é um parâmetro que quem tem
+    // a tabela poderia ligar com SET; a proteção de verdade é nenhum papel do sistema ter DELETE na tabela (teste dos papéis).
     expect((await erroDe(sql`DELETE FROM pedido_item_para_quem WHERE pedido_item_id = ${item!.id}`.execute(db))).message).toMatch(/só sai pela limpeza/);
     // Um item de outra rodada já enviada, sem escolha: recusado (mesmo pela loja, que é quem grava).
     const outro = (await pedirEConfirmar(await membro(null), [{ produtoId: prato, quantidade: 1 }])).pedidoId;
@@ -385,8 +386,19 @@ describe("a escolha só até a cozinha terminar (H96, revisão do PR 404, item 2
     expect(await escolhas(pb)).toBe(0);
     await apagarContaDoCliente(loja, c.segredo, { confirmar: true });
     expect(await escolhas(pc)).toBe(0);
+    // Tirado do Clube pelo gerente (clube_alteracao_tirar, da reconferência): as alergias saem e as escolhas também. A alteração
+    // para conferir é montada no banco de teste (com os gatilhos desligados só na inserção); "Tirar do Clube" é o de verdade.
+    const d = await membro({ alergenicos: ["leite"], outra: false });
+    const pd = (await pedirEConfirmar(d, [{ produtoId: suco, quantidade: 1, para: "outra" }])).pedidoId;
+    const alteracao = await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      return (await sql<{ id: string }>`INSERT INTO clube_alteracao_conferencia (conta_id, mudou) VALUES (${d.contaId}, 'telefone') RETURNING id::text`.execute(trx)).rows[0]!.id;
+    });
+    await sql`SELECT clube_alteracao_tirar(${alteracao}::bigint, ${gerente.usuarioId}, null)`.execute(app);
+    expect(await escolhas(pd)).toBe(0);
     expect((await limpezas()).slice(antes)).toEqual([
       { motivo: "alergias_saiu", linhas: 2 },
+      { motivo: "alergias_saiu", linhas: 1 },
       { motivo: "alergias_saiu", linhas: 1 },
       { motivo: "alergias_saiu", linhas: 1 },
     ]);

@@ -10,6 +10,7 @@
  *   "indisponível", e o resto da cópia sai igual.
  * - Nada interno: sem ids de outras tabelas, sem resumo do CPF, sem quem da equipe mexeu, sem o IP.
  */
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { contaDaSessao } from "./cliente-conta";
@@ -135,13 +136,14 @@ export async function copiaDosDadosDaConta(db: Banco, segredo: unknown, dados: u
       }
     };
     const cpf = d ? decifrar(d.cpf_cifrado) : "indisponível";
-    // A entrada que espera a conferência (revisão do PR 404, item 3): pela função estreita da própria conta.
+    // A entrada que espera a conferência (revisão do PR 404, item 3): pela função estreita, que acha a conta pelo resumo do
+    // segredo da sessão dentro do banco (revisão do PR 404, rodada 2).
     const nomesDoCatalogo = new Map(
       (await sql<{ codigo: string; nome: string }>`SELECT codigo, nome FROM alergenico ORDER BY ordem, codigo`.execute(trx)).rows.map((a) => [a.codigo, a.nome]),
     );
     const entradaEmConferencia = (
       await sql<{ pedida_em: Date; cpf_cifrado: string; nascimento: string; cep: string; endereco: unknown; ofertas: boolean; alergenicos: string[] | null; outra: boolean | null }>`
-        SELECT pedida_em, cpf_cifrado, to_char(nascimento, 'YYYY-MM-DD') AS nascimento, cep, endereco, ofertas, alergenicos, outra FROM clube_entrada_da_conta(${contaId})`.execute(trx)
+        SELECT pedida_em, cpf_cifrado, to_char(nascimento, 'YYYY-MM-DD') AS nascimento, cep, endereco, ofertas, alergenicos, outra FROM clube_entrada_da_sessao(${createHash("sha256").update(segredo as string, "utf8").digest()})`.execute(trx)
     ).rows.map((e) => ({
       pedidaEm: iso(e.pedida_em),
       cpf: decifrar(e.cpf_cifrado),

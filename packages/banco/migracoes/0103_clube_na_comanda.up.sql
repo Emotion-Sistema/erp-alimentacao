@@ -513,6 +513,23 @@ END $$;
 REVOKE ALL ON FUNCTION pedido_desconto_sem_premio_do_clube() FROM PUBLIC;
 CREATE TRIGGER pedido_desconto_sem_premio_do_clube BEFORE INSERT ON pedido_desconto FOR EACH ROW EXECUTE FUNCTION pedido_desconto_sem_premio_do_clube();
 
+-- 6. A entrada no Clube que espera a conferência, para a cópia dos dados (revisão do PR 404, rodada 2, BAIXO 1): a função
+--    acha a conta pelo resumo do segredo da sessão do aparelho, dentro do banco (sessão aberta, no prazo, conta com dados),
+--    e não aceita mais o número de uma conta qualquer. A de antes (por conta) sai.
+DROP FUNCTION clube_entrada_da_conta(integer);
+CREATE FUNCTION clube_entrada_da_sessao(p_resumo bytea)
+RETURNS TABLE (pedida_em timestamptz, cpf_cifrado text, nascimento date, cep text, endereco jsonb, ofertas boolean, alergenicos text[], outra boolean)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT c.pedida_em, d.cpf_cifrado, d.nascimento, d.cep, d.endereco, d.ofertas, d.alergenicos, d.outra
+  FROM cliente_sessao s
+  JOIN clube_entrada_conferencia c ON c.conta_id = s.conta_id
+  JOIN clube_entrada_conferencia_dados d ON d.conferencia_id = c.id
+  WHERE s.resumo = p_resumo AND s.encerrada_em IS NULL AND s.expira_em > now()
+    AND EXISTS (SELECT 1 FROM cliente_dados x WHERE x.conta_id = s.conta_id)
+  ORDER BY c.id
+$$;
+REVOKE ALL ON FUNCTION clube_entrada_da_sessao(bytea) FROM PUBLIC;
+
 -- 4. As funções trocadas (a volta devolve as de antes, letra por letra).
 CREATE OR REPLACE FUNCTION clube_pontos_lotes(p_conta integer) RETURNS TABLE (lote_id bigint, pontos integer, em timestamptz, expira_em timestamptz, restante integer)
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
@@ -946,5 +963,8 @@ DO $$ BEGIN
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN
     GRANT INSERT ON clube_codigo_comanda TO erp_loja;
+    GRANT EXECUTE ON FUNCTION clube_entrada_da_sessao(bytea) TO erp_loja;
   END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN REVOKE EXECUTE ON FUNCTION clube_entrada_da_sessao(bytea) FROM erp_app; END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN REVOKE EXECUTE ON FUNCTION clube_entrada_da_sessao(bytea) FROM erp_worker; END IF;
 END $$;
