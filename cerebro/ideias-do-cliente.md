@@ -90,3 +90,4 @@ Classificação: **núcleo** | **evolução** | **adiar**.
 | Crachá de aproximação para login na cozinha | Entra sem digitar | adiar |
 | Aviso por WhatsApp do andamento do pedido | Muito valorizado; depende de serviço pago e aprovação | adiar |
 | Aplicativo nas lojas (Android/iPhone) | Só se o instalável pelo navegador não bastar | adiar |
+| Cliente acompanhar o motoboy no mapa em tempo real (24/12) | Cliente vê onde está o pedido; precisa da localização do celular do motoboy (com tela apagada só com app de loja), serviço de mapa (grátis com limite ou pago; pesquisar sem contratar) e aviso ao motoboy pelo jurídico | adiar ("Mapa fica para depois", 24/12) |
