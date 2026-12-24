@@ -136,7 +136,7 @@ export function ClubeNaComanda({ pedidoId, itensAbertos, aoMudar }: { pedidoId: 
             {clube.premios.map((p) => (
               <li key={p.premioId}>
                 <span>
-                  {p.nome} · {p.pontos} pontos
+                  {p.nome} ({p.pontos} pontos)
                 </span>
                 <Botao
                   variante="secundario"
