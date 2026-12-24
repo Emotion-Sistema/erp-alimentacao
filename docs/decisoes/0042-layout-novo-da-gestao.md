@@ -157,6 +157,7 @@ estação): recebe só a identidade nova, sem menu (parte 12b, `sem-casca.css`).
 | 67 | `/minha-conta/loja-online` | Ligar minha conta da loja online (o código de uso único do desconto de funcionário na loja online; decisão 0061) | 11 | Configurações (da pessoa, como Minha conta) |
 | 68 | `/clube/entradas` | Clube: para conferir (a entrada no Clube que bateu com outra conta, liberar ou recusar, decisão 0072, H44; e, desde 24/12/2026, a alteração do endereço ou do telefone de um membro que bateu, "Está certo" ou "Tirar do Clube"; o critério e a conta, sem dado pessoal além do nome e do e-mail mascarado) | 11 | Lista padrão + gaveta (a entrada ou a alteração) |
 | 69 | `/clube/membros` | Clube: membros (a aba dos sócios, só consulta: a lista dos membros do Clube, inclusive quem saiu, e a ficha de cada um com compras, pontos e carrinhos que não viraram compra; nunca o CPF nem as alergias; cada abertura na auditoria; decisão 0072, parte 7) | 11 | Lista padrão + gaveta (a ficha) |
+| 70 | `/financeiro/motoboys` | A pagar aos motoboys (o que a casa deve aos motoboys pelas prestações de contas fechadas no caixa, só leitura; E29 parte 3, decisão 0073) | 11 | Painel (tabelas do período) |
 
 Telas desenhadas que ainda não existem (Cargos, Relatório de vendas, Busca geral, a tela única de
 Configurações) nascem nas partes 3, 8, 9 e 10, já nos modelos. Cargos (parte 9) nasceu como aba de `/funcionarios`, sem

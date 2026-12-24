@@ -379,7 +379,15 @@ sem_permissao como_loja "SELECT count(*) FROM entrega_saida" "a loja leu a saíd
 como_app "SELECT count(*) FROM entrega_pedido_aberto" >/dev/null || falha "a gestão não lê a lista dos pedidos de entrega abertos"
 sem_permissao como_app "INSERT INTO entrega_pedido_aberto (pedido_id, unidade_id) SELECT 0, 0 WHERE false" "a gestão gravou direto na lista dos pedidos de entrega abertos"
 sem_permissao como_worker "SELECT count(*) FROM entrega_pedido_aberto" "o worker leu a lista dos pedidos de entrega abertos"
-ok "autor técnico da loja sem senha, cargo nem CPF; login só de números recusado; worker sem o CPF da equipe; extrato de pontos só lido pelo aplicativo e pelo worker; prêmios, itens de prêmio, valor de referência, entradas e alterações para conferir, cortesia de aniversário, carrinhos e alergias no pedido do Clube com o mínimo de cada papel; entregas gravadas só pela gestão"
+# Prestação de contas do motoboy e a regra de quanto ele recebe (migração 0105, decisão 0073, E29 parte 3): dinheiro. A gestão
+# lê e grava (só inserção, os gatilhos conferem); o worker e a loja não leem nada.
+como_app "SELECT count(*) FROM entrega_regra_versao, entrega_regra_bairro, entrega_prestacao, entrega_prestacao_item, entrega_prestacao_diaria" >/dev/null || falha "a gestão não lê a prestação de contas"
+como_app "INSERT INTO entrega_prestacao_item (entrega_id, prestacao_id, resultado) SELECT 0, 0, 'entregue' WHERE false" >/dev/null || falha "a gestão não grava a prestação de contas"
+for t in entrega_regra_versao entrega_regra_bairro entrega_prestacao entrega_prestacao_item entrega_prestacao_diaria; do
+  sem_permissao como_worker "SELECT count(*) FROM $t" "o worker leu a prestação de contas ($t)"
+  sem_permissao como_loja "SELECT count(*) FROM $t" "a loja leu a prestação de contas ($t)"
+done
+ok "autor técnico da loja sem senha, cargo nem CPF; login só de números recusado; worker sem o CPF da equipe; extrato de pontos só lido pelo aplicativo e pelo worker; prêmios, itens de prêmio, valor de referência, entradas e alterações para conferir, cortesia de aniversário, carrinhos e alergias no pedido do Clube com o mínimo de cada papel; entregas e prestação de contas do motoboy gravadas só pela gestão"
 
 compose up -d gestao loja site worker caddy
 curlk() { curl -sk --connect-to "$1:443:127.0.0.1:$PORTA_HTTPS" "${@:2}"; }

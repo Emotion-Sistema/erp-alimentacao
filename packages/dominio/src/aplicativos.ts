@@ -548,6 +548,14 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         icone: "calendario",
       },
       {
+        // O que a casa deve aos motoboys pelas prestações de contas fechadas no caixa (E29 parte 3, decisão 0073). Só leitura.
+        caminho: "/financeiro/motoboys",
+        texto: "A pagar aos motoboys",
+        curto: "Motoboys",
+        acao: "financeiro.ver",
+        icone: "moto",
+      },
+      {
         // Vem sozinho dos fechamentos de caixa conferidos (E21 parte 1, decisão 0044).
         caminho: "/financeiro/faturamento",
         texto: "Faturamento",

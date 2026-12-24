@@ -198,3 +198,5 @@
   .cfg-linha:has(> .lo-bairro__valor) { flex-wrap: wrap; }
   .lo-bairro__valor { min-width: 0; text-align: left; }
 }
+/* Pagamento dos motoboys (E29 parte 3, decisão 0073): o histórico das versões da regra. */
+.casca .cfg-motoboys__historico { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--espaco-2); font-size: 0.875rem; }
