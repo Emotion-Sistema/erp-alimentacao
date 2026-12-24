@@ -14,10 +14,22 @@ test.describe.configure({ mode: "serial" });
 
 const TELA = "/relatorios/vendas";
 
-/** Só no teste: duas vendas de hoje (enviadas há 2 minutos) na loja da semente, uma com item cancelado. */
-test.beforeAll(() => {
+/**
+ * Só no teste: duas vendas de hoje (enviadas há 2 minutos) na loja da semente, uma com item cancelado.
+ * A virada do dia no relógio da loja: as vendas são de 3 minutos atrás e o arquivo confere "Hoje" por uns 2 minutos. Perto da
+ * meia-noite da loja (das 23h50 às 00h03), elas cairiam em "Ontem" (o CI de 24/12/2026 rodou às 00h00 de São Paulo e o
+ * "tabela-canais" veio vazio). Nessa janela, o teste espera até 00h03 antes de gravar.
+ */
+test.beforeAll(async () => {
   const marca = consultar(`SELECT count(*) FROM pedido WHERE nome = 'Relatório tela'`);
   if (marca !== "0") return;
+  const fuso = `(SELECT coalesce(fuso_horario, 'America/Sao_Paulo') FROM unidade ORDER BY id LIMIT 1)`;
+  const segundos = Number(consultar(`SELECT extract(epoch FROM (now() AT TIME ZONE ${fuso}) - date_trunc('day', now() AT TIME ZONE ${fuso}))::int`));
+  const espera = segundos < 180 ? 180 - segundos + 5 : segundos > 86_400 - 600 ? 86_400 - segundos + 185 : 0;
+  if (espera > 0) {
+    test.setTimeout((espera + 120) * 1000);
+    await new Promise((ok) => setTimeout(ok, espera * 1000));
+  }
   const autor = `(SELECT id FROM usuario WHERE login = 'gerente.geral')`;
   const loja = `(SELECT id FROM unidade ORDER BY id LIMIT 1)`;
   const produto = `(SELECT id FROM produto WHERE ativo AND NOT combo ORDER BY id LIMIT 1)`;

@@ -27,7 +27,13 @@ import {
   type ClubeDaConta,
   type EnderecoDoMembro,
 } from "./clube-membro-comum";
-import { premiosDaConta } from "./clube-premios";
+import {
+  CORTESIA_FORA_DA_SEMANA,
+  CORTESIA_INDISPONIVEL,
+  CORTESIA_JA_PEDIDA,
+  premiosDaConta,
+  type CortesiaDeAniversario,
+} from "./clube-premios";
 import { pontosDaConta, regrasDosPontos, regrasDosPontosAgora } from "./clube-pontos";
 import { cpfValido, somenteDigitos } from "./convenios-comum";
 import { ErroDeRegra } from "./erros";
@@ -303,6 +309,7 @@ export async function clubeDaConta(db: Banco, contaId: number, buscaDeCep = fals
     regrasDosPontos: pontos?.regras ?? regrasDosPontos(await regrasDosPontosAgora(db)),
     // Os prêmios para trocar (parte 4 da 0072): só para membro ativo.
     premios: await premiosDaConta(db, m !== null),
+    cortesia: m === null ? null : await cortesiaDaConta(db, contaId),
     conferencia: false,
   };
   if (!m) return { ...base, conferencia: await entradaEsperando(db, contaId), membro: null };
@@ -334,6 +341,16 @@ export async function clubeDaConta(db: Banco, contaId: number, buscaDeCep = fals
   };
 }
 
+/** A cortesia de aniversário que a conta pode pedir agora (o banco decide a semana, o ano e se está ligada). */
+async function cortesiaDaConta(db: Banco, contaId: number): Promise<CortesiaDeAniversario | null> {
+  const r = (
+    await sql<{ ate: string | null; pontos: number | null }>`
+      SELECT to_char(clube_cortesia_disponivel(${contaId}), 'YYYY-MM-DD') AS ate,
+             (SELECT p.valor FROM clube_presente p WHERE p.tipo = 'aniversario') AS pontos`.execute(db)
+  ).rows[0]!;
+  return r.ate && r.pontos ? { pontos: Number(r.pontos), ate: r.ate } : null;
+}
+
 /** A conta tem uma entrada no Clube esperando a conferência do gerente (H44). */
 const entradaEsperando = async (db: Banco, contaId: number) =>
   (await sql<{ x: boolean }>`SELECT clube_conta_em_conferencia(${contaId}) AS x`.execute(db)).rows[0]!.x;
@@ -351,7 +368,7 @@ const hojeNaLoja = async (db: Banco) => (await sql<{ d: string }>`SELECT to_char
  * mesmo tempo (`PISO_DA_ENTRADA_PARA_CONFERIR_MS`): não diz qual dado bateu nem que outra pessoa existe.
  *
  * Sem coincidência: grava o membro, os aceites (com a versão), o cadastro (CPF cifrado e o resumo), as alergias (só com o
- * aceite próprio), o evento sem o dado e, na semana do aniversário, o presente (H55).
+ * aceite próprio) e o evento sem o dado. Na semana do aniversário, a pessoa ganha o DIREITO de pedir a cortesia (H71, 24/12/2026).
  */
 export async function entrarNoClube(db: Banco, segredo: unknown, dados: unknown, origem: { ip: string | null } = { ip: null }): Promise<ClubeDaConta> {
   const inicio = performance.now();
@@ -381,7 +398,7 @@ export async function entrarNoClube(db: Banco, segredo: unknown, dados: unknown,
       await travarConta(trx, contaId);
       if (await membroAtivo(trx, contaId)) throw new ErroDeRegra("conflito", "Você já está no Clube.");
       // Tudo pelo banco, numa função só (revisão do PR 396, item 2): os aceites, a conferência e, sem coincidência, o membro,
-      // o cadastro, as alergias, o evento e o presente de aniversário. A loja não insere direto no Clube.
+      // o cadastro, as alergias e o evento. A loja não insere direto no Clube.
       return (
         await sql<{ r: "livre" | "conferir" | "em_conferencia" }>`
           SELECT clube_entrada_conferir(${contaId}, ${resumo}, ${cifrado}, ${d.nascimento}::date, ${d.cep}, ${JSON.stringify(d.endereco)}::jsonb, ${ofertas},
@@ -503,6 +520,30 @@ export async function sairDoClube(db: Banco, segredo: unknown, dados: unknown): 
     if (!(await apagarClubeDaConta(trx, contaId, "cliente"))) throw new ErroDeRegra("conflito", "Você não está no Clube.");
     await evento(trx, contaId, "clube_saiu");
   });
+  return clubeDaConta(db, contaId);
+}
+
+// ---------------------------------------------------------------- cortesia de aniversário
+
+const esquemaCortesia = z.object({}, { error: "Dados inválidos." }).strict();
+
+/**
+ * "Quero minha cortesia de aniversário" (H73 da 0072; responsável, 24/12/2026: "Pessoa tem que pedir ao atendente, senão
+ * não ganha", e a cortesia, como os pontos, só para consumo na loja ou retirada). Pelo app, o botão só aparece no carrinho de
+ * retirada, na semana do aniversário; uma vez por ano. O banco confere tudo (clube_cortesia_pedir) e grava os pontos do
+ * presente, que valem até o fim do 6º dia depois do aniversário. A garantia "nunca na entrega" é a da troca: esses pontos,
+ * como todos, só se trocam em pedido de retirada (o banco recusa a entrega; revisão do PR 398, item 1: a forma de receber
+ * vinha do navegador, e a cortesia não fica ligada a um pedido). Na parte 5, o atendente lança na mesa ou no balcão.
+ */
+export async function pedirCortesiaDeAniversario(db: Banco, segredo: unknown, dados: unknown): Promise<ClubeDaConta> {
+  validar(esquemaCortesia, dados ?? {});
+  const contaId = await exigirConta(db, segredo);
+  const r = await db.transaction().execute(
+    async (trx) => (await sql<{ r: "dada" | "fora_da_semana" | "ja_pediu" | "indisponivel" }>`SELECT clube_cortesia_pedir(${contaId}) AS r`.execute(trx)).rows[0]!.r,
+  );
+  if (r === "fora_da_semana") throw new ErroDeRegra("conflito", CORTESIA_FORA_DA_SEMANA);
+  if (r === "ja_pediu") throw new ErroDeRegra("conflito", CORTESIA_JA_PEDIDA);
+  if (r !== "dada") throw new ErroDeRegra("conflito", CORTESIA_INDISPONIVEL);
   return clubeDaConta(db, contaId);
 }
 

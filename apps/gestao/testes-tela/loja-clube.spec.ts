@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { ENTRADA_PARA_CONFERIR } from "../../../packages/dominio/src/clube-membro-comum";
+import { PREMIOS_SO_NA_LOJA } from "../../../packages/dominio/src/clube-premios-comum";
 import { cpfFicticio } from "../../../packages/dominio/src/matricula-comum";
 import { URL_LOJA } from "./playwright.config";
 import { abrirLojaParaOTeste, avisoNaTela, consultar, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
@@ -127,14 +128,21 @@ for (const t of [
     await expect(clube.getByTestId("premios-do-clube")).toContainText(premio);
     await expect(clube.getByTestId("premios-do-clube")).toContainText("(dá para trocar no carrinho)");
     await expect(clube.getByTestId("regras-dos-premios")).toContainText("os pontos usados não voltam");
-    await expect(clube.getByTestId("extrato-de-pontos")).toContainText("Presente de aniversário");
+    await expect(clube.getByTestId("extrato-de-pontos")).toContainText("Cortesia de aniversário");
+    // Responsável, 24/12/2026: a troca só para consumir ou retirar na loja (dito também na conta).
+    await expect(clube.getByTestId("premios-so-na-loja-conta")).toHaveText(PREMIOS_SO_NA_LOJA);
     await semEstouroDeLargura(page);
 
     // No pedido, o desconto do app (calculado no servidor).
     await page.goto(URL_LOJA + "/cardapio");
     await produto(page, "Refrigerante lata").getByRole("button", { name: "Adicionar Refrigerante lata" }).click();
     if (t.width < 1000) await page.getByTestId("barra-do-carrinho").click();
+    // Na entrega (o começo do carrinho), a troca não aparece: só o aviso de que os prêmios são para retirar na loja.
+    await page.getByLabel("Entrega", { exact: true }).check();
+    await expect(page.getByTestId("premios-so-na-loja")).toHaveText(PREMIOS_SO_NA_LOJA);
+    await expect(page.getByTestId("trocar-pontos")).toHaveCount(0);
     await page.getByLabel("Retirar na loja").check();
+    await expect(page.getByTestId("premios-so-na-loja")).toHaveCount(0);
     await expect(page.getByText("Clube E-MOTION (5% no app)")).toBeVisible();
     await expect(page.getByTestId("resumo-desconto")).toHaveText(/^− R\$\s?\d+,\d{2}$/);
     // Os pontos que o pedido vai dar, antes de pagar.
@@ -149,6 +157,22 @@ for (const t of [
     await expect(page.getByTestId("resumo-pontos-da-troca")).toContainText("A troca tira 150 pontos do seu saldo quando você tocar em Pagar (você tem 200 pontos).");
     await expect(page.getByTestId("resumo-desconto")).toHaveText(desconto!);
     await trocar.locator("li", { hasText: premio }).getByRole("button", { name: /Tirar/ }).click();
+    await expect(page.getByTestId("resumo-troca")).toHaveCount(0);
+    // Troca de novo e passa o pedido para entrega: o prêmio sai do carrinho, com o aviso claro; de volta à retirada, ele
+    // não volta sozinho (a pessoa escolhe de novo).
+    await trocar.locator("li", { hasText: premio }).getByRole("button", { name: "Trocar" }).click();
+    await expect(page.getByTestId("resumo-troca")).toHaveText(/^− R\$\s?\d+,\d{2}$/);
+    await page.getByLabel("Entrega", { exact: true }).check();
+    await expect(page.getByTestId("premios-so-na-loja")).toHaveText(`Os prêmios saíram do carrinho. ${PREMIOS_SO_NA_LOJA}`);
+    await expect(page.getByTestId("trocar-pontos")).toHaveCount(0);
+    await expect(page.getByTestId("resumo-troca")).toHaveCount(0);
+    await expect(page.getByTestId("resumo-premio")).toHaveCount(0);
+    await semEstouroDeLargura(page);
+    await page.getByLabel("Retirar na loja").check();
+    await expect(page.getByTestId("trocar-pontos")).toBeVisible();
+    // O prêmio saiu mesmo do carrinho (não só da tela): nenhum "Tirar" na lista, e a revisão da retirada vem sem a troca.
+    await expect(page.getByTestId("trocar-pontos").getByRole("button", { name: /Tirar/ })).toHaveCount(0);
+    await expect(page.getByTestId("resumo-pontos")).toBeVisible();
     await expect(page.getByTestId("resumo-troca")).toHaveCount(0);
     await semEstouroDeLargura(page);
 
@@ -171,6 +195,37 @@ for (const t of [
     await semEstouroDeLargura(page);
   });
 }
+
+test("cortesia de aniversário (H73): o botão só na retirada e na semana; pedida, os pontos entram uma vez; nunca na entrega", async ({ page }) => {
+  sql(`UPDATE clube_presente SET ligado = true, beneficio = 'pontos', valor = 35 WHERE tipo = 'aniversario'`);
+  try {
+    const email = `tela.cortesia.${Date.now()}@exemplo.com`;
+    await criarConta(page, email);
+    const hoje = consultar(`SELECT to_char(hoje_na_loja(), 'MM-DD')`);
+    await pedirParaEntrar(page, cpfFicticio(), `1990-${hoje === "02-29" ? "02-28" : hoje}`, `Casa cortesia ${Date.now()}`);
+    await expect(page.getByText("Pronto: você está no Clube E-MOTION.")).toBeVisible();
+    // A conta avisa da cortesia (pedir é no carrinho).
+    await expect(page.getByTestId("cortesia-na-conta")).toContainText("Feliz aniversário! Você pode pedir 35 pontos de cortesia até");
+    expect(consultar(`SELECT count(*) FROM clube_ponto_movimento m JOIN cliente_dados d ON d.conta_id = m.conta_id WHERE d.email = '${email}'`)).toBe("0");
+    await page.goto(URL_LOJA + "/cardapio");
+    await produto(page, "Refrigerante lata").getByRole("button", { name: "Adicionar Refrigerante lata" }).click();
+    await page.getByLabel("Entrega", { exact: true }).check();
+    await expect(page.getByTestId("pedir-cortesia")).toHaveCount(0);
+    await page.getByLabel("Retirar na loja").check();
+    await expect(page.getByTestId("cortesia-de-aniversario")).toContainText("Você pode pedir 35 pontos de cortesia");
+    await page.getByTestId("pedir-cortesia").click();
+    await expect(page.getByTestId("cortesia-resposta")).toContainText("Pronto: 35 pontos de cortesia de aniversário no seu saldo");
+    await expect(page.getByTestId("pedir-cortesia")).toHaveCount(0);
+    expect(consultar(`SELECT string_agg(m.pontos || ':' || m.presente, ',') FROM clube_ponto_movimento m JOIN cliente_dados d ON d.conta_id = m.conta_id WHERE d.email = '${email}'`)).toBe("35:aniversario");
+    await semEstouroDeLargura(page);
+    // De novo na conta: sem o aviso (já pedida neste ano), o extrato mostra a cortesia.
+    await page.goto(URL_LOJA + "/entrar");
+    await expect(page.getByTestId("cortesia-na-conta")).toHaveCount(0);
+    await expect(page.getByTestId("extrato-de-pontos")).toContainText("Cortesia de aniversário");
+  } finally {
+    sql(`UPDATE clube_presente SET ligado = false WHERE tipo = 'aniversario'`);
+  }
+});
 
 /** Preenche e manda o formulário do Clube (o CEP pelo simulador, o número e um complemento). */
 async function pedirParaEntrar(page: Page, cpf: string, nascimento: string, complemento: string) {

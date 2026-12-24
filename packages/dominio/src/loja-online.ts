@@ -376,7 +376,7 @@ export async function revisarComConvenio(
   // A troca por prêmios do Clube (parte 4 da 0072): cada prêmio pela versão que vale agora, o preço do produto no cardápio
   // do delivery e o saldo da conta. O prêmio é um item a mais, coberto inteiro pelos pontos: fora do subtotal (o "vale o
   // maior", o mínimo, o frete grátis e os pontos ganhos contam só os itens pagos).
-  const troca = await premiosDoPedido(db, contaId, d.premios ?? [], u.id);
+  const troca = await premiosDoPedido(db, contaId, d.premios ?? [], u.id, d.receber);
   impedimentos.push(...troca.impedimentos);
   // Teto de unidades por pedido online (E27, decisão 0057): um pedido grande liga para a loja. O prêmio conta (vai para a
   // cozinha como os outros).

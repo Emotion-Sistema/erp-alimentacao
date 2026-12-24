@@ -57,6 +57,10 @@ export const PERMISSOES_DAS_TABELAS = `
     -- O membro do Clube nasce só pela função da entrada (ou pela liberação do gerente), que confere o cadastro repetido
     -- (revisão do PR 396, item 2): nem a gestão nem o worker inserem a marca do membro.
     REVOKE INSERT, UPDATE ON clube_membro FROM erp_app, erp_worker;
+    -- Alterações do Clube para conferir (migração 0098, decisão 0072: a reconferência ao mudar o endereço ou o telefone): só
+    -- os gatilhos gravam; a gestão só lê (sem dado pessoal) e decide pelas funções; o worker não lê nada delas.
+    REVOKE INSERT, UPDATE ON clube_alteracao_conferencia, clube_alteracao_conferencia_conta, clube_alteracao_decisao FROM erp_app;
+    REVOKE ALL ON clube_alteracao_conferencia, clube_alteracao_conferencia_conta, clube_alteracao_decisao FROM erp_worker;
     -- Avisos no celular da loja online (migração 0087, decisão 0071): o endereço e as chaves do aparelho do cliente. A gestão
     -- nunca lê o endereço, as chaves nem os avisos enviados; só pode ENCERRAR a inscrição (como a loja), para a exclusão a
     -- pedido da conta (LGPD) rodar com o papel do aplicativo também. O worker lê, cria os avisos e apaga os dados do aparelho.
@@ -72,6 +76,10 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE EXECUTE ON FUNCTION clube_entrada_conferir(integer, text, text, date, text, jsonb, boolean, text[], boolean, text, text, text), clube_presente_aniversario(integer) FROM erp_app, erp_worker;
     REVOKE EXECUTE ON FUNCTION clube_entrada_liberar(bigint, integer, text), clube_entrada_recusar(bigint, integer, text) FROM erp_worker;
     REVOKE EXECUTE ON FUNCTION clube_entradas_vencer(integer) FROM erp_app;
+    -- Migração 0098: pedir a cortesia de aniversário é da loja (o worker não dá mais o presente de aniversário); refazer a
+    -- comparação é só dos gatilhos; "Está certo" e "Tirar do Clube", só da gestão.
+    REVOKE EXECUTE ON FUNCTION clube_cortesia_pedir(integer), clube_cortesia_disponivel(integer), clube_alteracao_reconferir(integer, text) FROM erp_app, erp_worker;
+    REVOKE EXECUTE ON FUNCTION clube_alteracao_certo(bigint, integer, text), clube_alteracao_tirar(bigint, integer, text) FROM erp_worker;
 `;
 
 /**
@@ -223,16 +231,19 @@ export const FUNCOES_DA_LOJA: string[] = [
   // conta ao abrir "Sua conta" (SECURITY DEFINER, estreita: só grava o vencimento devido daquela conta, conferido pelo
   // banco; a loja não insere no extrato).
   // A entrada no Clube com a conferência do cadastro repetido (migração 0097, H44; SECURITY DEFINER, estreita: compara com
-  // as outras contas do Clube sem devolver nada delas, e grava só a entrada para conferir desta conta) e o presente de
-  // aniversário de quem entra na semana do aniversário (H55; SECURITY DEFINER: só o presente desta conta, conferido pelo
-  // banco).
+  // as outras contas do Clube sem devolver nada delas, e grava só a entrada para conferir desta conta).
   "clube_entrada_conferir(integer, text, text, date, text, jsonb, boolean, text[], boolean, text, text, text)",
   // Se a própria conta tem uma entrada esperando a conferência (SECURITY DEFINER, estreita: só um sim ou não; a loja não lê a
   // tabela das entradas; revisão do PR 396, item 7).
   "clube_conta_em_conferencia(integer)",
   "clube_pontos_lotes(integer)",
   "clube_pontos_vencer(integer)",
-  "clube_presente_aniversario(integer)",
+  // A cortesia de aniversário (migração 0098, H73): se ela está à disposição da própria conta agora (só a data) e pedir
+  // (SECURITY DEFINER, estreitas: só o presente desta conta, na semana, uma vez por ano, conferido pelo banco; os pontos só se
+  // trocam na retirada). O presente de aniversário de uma conta (clube_presente_aniversario) deixou de ser da loja: só a cortesia
+  // pedida o chama.
+  "clube_cortesia_disponivel(integer)",
+  "clube_cortesia_pedir(integer)",
   "clube_versao_vigente()",
   "fim_do_aviso(integer, timestamp with time zone)",
   "hoje_na_loja()",

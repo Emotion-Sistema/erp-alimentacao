@@ -659,7 +659,7 @@ describe("o prazo, a conta apagada e os papéis (H44)", () => {
       sql`SELECT * FROM clube_entrada_conferencia_dados LIMIT 1`,
       sql`INSERT INTO clube_entrada_decisao (conferencia_id, decisao, por) VALUES (${conf.id}, 'liberada', ${socio.usuarioId})`,
       sql`INSERT INTO clube_entrada_conferencia (conta_id) VALUES (${b.contaId})`,
-      sql`SELECT clube_entrada_conferir(${b.contaId}, ${"0".repeat(64)}, 'v1.a.b.c', '1990-01-01', '36010010', '{}'::jsonb, false, null, null, '2026-12-23', null, null)`,
+      sql`SELECT clube_entrada_conferir(${b.contaId}, ${"0".repeat(64)}, 'v1.a.b.c', '1990-01-01', '36010010', '{}'::jsonb, false, null, null, '2026-12-24', null, null)`,
       sql`INSERT INTO clube_membro (conta_id) VALUES (${b.contaId})`,
       sql`SELECT clube_presente_aniversario(${b.contaId})`,
       sql`SELECT clube_entradas_vencer(30)`,

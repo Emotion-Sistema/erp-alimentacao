@@ -180,11 +180,13 @@ describe("o papel da loja pública (erp_loja)", () => {
       // Migração 0097 (H44 da 0072): se a própria conta tem entrada esperando (só sim ou não) e a entrada no Clube, a única
       // porta (compara sem devolver nada das outras contas; grava a entrada para conferir ou o membro desta conta).
       "clube_conta_em_conferencia(integer)",
+      // Migração 0098 (H73): a cortesia de aniversário da própria conta: se está à disposição (só a data) e pedir (só na
+      // semana, uma vez por ano, conferida pelo banco). O presente de aniversário de uma conta saiu da loja.
+      "clube_cortesia_disponivel(integer)",
+      "clube_cortesia_pedir(integer)",
       "clube_entrada_conferir(integer,text,text,date,text,jsonb,boolean,text[],boolean,text,text,text)",
       // Decisão 0072, parte 3 (migração 0094): o vencimento dos pontos da conta, estreito (só o devido, conferido pelo banco).
       "clube_pontos_vencer(integer)",
-      // Migração 0097 (H55): o presente de aniversário desta conta, na semana do aniversário (conferido pelo banco).
-      "clube_presente_aniversario(integer)",
       "loja_autor_tecnico()",
       "loja_codigo_tentar(integer,text)",
       "loja_codigo_usar(bigint,integer)",
@@ -200,14 +202,15 @@ describe("o papel da loja pública (erp_loja)", () => {
       "capacidade_por_quem_entrou(integer)",
       // Migração 0097: a entrada no Clube (acima).
       "clube_conta_em_conferencia(integer)",
+      // Migração 0098: a cortesia de aniversário (acima).
+      "clube_cortesia_disponivel(integer)",
+      "clube_cortesia_pedir(integer)",
       "clube_entrada_conferir(integer,text,text,date,text,jsonb,boolean,text[],boolean,text,text,text)",
       // Clube E-MOTION (decisão 0072): a versão que vale agora e o membro ativo da conta (não são SECURITY DEFINER).
       "clube_membro_ativo(integer)",
       // Parte 3 (migração 0094): os lotes de pontos da conta (só lê o extrato) e o vencimento (acima).
       "clube_pontos_lotes(integer)",
       "clube_pontos_vencer(integer)",
-      // Migração 0097: o presente de aniversário da conta (acima).
-      "clube_presente_aniversario(integer)",
       "clube_versao_vigente()",
       "fim_do_aviso(integer,timestamp with time zone)",
       "hoje_na_loja()",
