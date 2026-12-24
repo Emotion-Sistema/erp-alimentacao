@@ -233,7 +233,7 @@ const estadoDosPedidos = async (pedidos: number[]) =>
       FROM pedido p WHERE p.id = ANY(${pedidos}::int[]) ORDER BY p.id`.execute(db)
   ).rows;
 
-describe("a regra de quanto o motoboy recebe (H19 aberta: só cadastro, nasce a definir)", () => {
+describe("a regra de quanto o motoboy recebe (H19 respondida: os sócios definem na gestão; nasce a definir)", () => {
   it("nasce a definir; só os sócios (e o programador) veem e mudam; cada salvar é uma versão nova; igual à vigente não cria versão", async () => {
     await salvarRegraDoMotoboy(db, socio, { formato: "a_definir" });
     const tela = await verRegraDoMotoboy(db, socio);

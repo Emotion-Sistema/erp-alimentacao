@@ -122,7 +122,7 @@ export const ACOES = [
   "caixa.fechamentos_ver",
   "caixa.conferir", // conferir o fechamento com diferença e justificar (gerente para cima; nunca o operador)
   "motoboys.organizar",
-  // A regra de quanto o motoboy recebe (E29 parte 3, decisão 0073, H19 aberta: o valor e a forma são do responsável): ver e
+  // A regra de quanto o motoboy recebe (E29 parte 3, decisão 0073, H19 respondida em 24/12/2026: os sócios decidem): ver e
   // mudar o cadastro da regra (valor por entrega, por bairro ou diária), em versões. É dinheiro da empresa: só os sócios (e o
   // programador), como o valor do aviso da conta do funcionário. A prestação de contas no caixa usa motoboys.organizar.
   "motoboys.regra_pagamento",

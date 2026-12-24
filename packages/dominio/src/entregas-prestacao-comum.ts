@@ -3,7 +3,7 @@
  * do servidor e a conta do valor de cada entrega (a mesma do banco, `entrega_valor_pela_regra`). Sem banco: pode ir para o
  * navegador. Dinheiro sempre em centavos inteiros.
  *
- * A regra (H19, ABERTA): o valor e a forma são do responsável. Nasce "a definir" e só os sócios cadastram. Os formatos são
+ * A regra (H19, respondida em 24/12/2026: os sócios decidem na gestão): Nasce "a definir" e só os sócios cadastram. Os formatos são
  * só opções de cadastro; nenhum valor vem preenchido.
  */
 import { reais } from "./caixa-comum";

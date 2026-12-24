@@ -72,7 +72,7 @@ export const SECOES_DE_CONFIGURACOES: readonly SecaoDeConfiguracoes[] = [
     telas: [{ codigo: "loja-online", nome: "Loja online", caminhoAntigo: null, acao: "delivery.configurar" }],
   },
   {
-    // Pagamento dos motoboys (E29 parte 3, decisão 0073, H19 aberta): a regra de quanto o motoboy recebe, em versões. Nasceu
+    // Pagamento dos motoboys (E29 parte 3, decisão 0073; H19 respondida em 24/12/2026: os sócios definem): a regra de quanto o motoboy recebe, em versões. Nasceu
     // aqui, sem endereço antigo. Só os sócios e o programador (motoboys.regra_pagamento) veem a seção.
     codigo: "motoboys",
     nome: "Motoboys",

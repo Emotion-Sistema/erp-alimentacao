@@ -92,7 +92,7 @@ describe("migração 0105: regra do motoboy e prestação de contas; ida, volta 
     ]);
     // As tabelas da parte 1 não mudam.
     expect(await q("SELECT table_name, column_name, data_type FROM information_schema.columns WHERE table_name IN ('entrega', 'entrega_saida', 'entrega_evento') ORDER BY table_name, column_name")).toEqual(colunasDasEntregas);
-    // Nenhum valor nasce cadastrado: a regra começa "a definir" (H19 aberta).
+    // Nenhum valor nasce cadastrado: a regra começa "a definir" (os sócios cadastram na gestão; H19).
     expect(await q("SELECT count(*)::int AS n FROM entrega_regra_versao")).toEqual([{ n: 0 }]);
     // Dinheiro sempre em inteiros (centavos), nunca float.
     const tipos = await q<{ t: string }>("SELECT DISTINCT data_type AS t FROM information_schema.columns WHERE table_name = ANY($1::text[]) AND column_name LIKE '%centavos'", [TABELAS]);

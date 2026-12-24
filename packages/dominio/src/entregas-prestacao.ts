@@ -2,7 +2,7 @@
  * Prestação de contas do motoboy (E29 parte 3, decisão 0073; RC-14) e a regra de quanto ele recebe. Regra crítica de
  * DINHEIRO: tudo em centavos inteiros, só de inserção, com quem e quando (RC-17).
  *
- * - A regra (H19, ABERTA): nasce "a definir". Só os sócios (e o programador) cadastram (`motoboys.regra_pagamento`): valor
+ * - A regra (H19, respondida em 24/12/2026: os sócios decidem na gestão): nasce "a definir". Só os sócios (e o programador) cadastram (`motoboys.regra_pagamento`): valor
  *   fixo por entrega, valor por bairro ou diária. Cada salvar é uma versão nova que vale desde aquele instante.
  * - A prestação (`motoboys.organizar`, a tela Motoboys do caixa): por saída (a saída inteira terminou) ou no fim do turno
  *   (tudo o que o motoboy terminou e ainda não prestou). Mostra as entregas (feitas, não entregues, canceladas com ele na

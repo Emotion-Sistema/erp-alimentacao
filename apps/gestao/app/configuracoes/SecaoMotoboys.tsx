@@ -5,7 +5,7 @@
  * 0042, parte 8). Lê e grava em /api/motoboys/regra (motoboys.regra_pagamento: só os sócios e o programador; o servidor
  * confere de novo).
  *
- * H19 está ABERTA: quanto o motoboy recebe é regra do responsável. A tela só oferece os formatos (valor fixo por entrega,
+ * H19 (respondida em 24/12/2026): quanto o motoboy recebe é decidido pelos sócios, aqui. A tela só oferece os formatos (valor fixo por entrega,
  * valor por bairro, diária) e nasce "A definir", sem nenhum valor preenchido. Cada salvar é uma versão nova que vale desde
  * aquele instante; as prestações já fechadas guardam a versão que usaram. Dinheiro digitado em reais e enviado em centavos
  * inteiros (a conversão é exata, por texto).

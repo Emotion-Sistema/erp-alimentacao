@@ -2,7 +2,7 @@
 -- inteiros, só de inserção (RC-17; ajuste é movimento novo, nunca UPDATE). Só adiciona: nenhuma tabela existente muda.
 -- Reversível (0105 down).
 --
--- 1. A regra de quanto o motoboy recebe (H19, ABERTA: o valor e a forma são do responsável). Nasce VAZIA: sem nenhuma versão,
+-- 1. A regra de quanto o motoboy recebe (H19, respondida em 24/12/2026: os sócios decidem na gestão). Nasce VAZIA: sem nenhuma versão,
 --    vale "a definir". Os sócios (e o programador) cadastram na gestão; cada salvar é uma versão nova que vale desde aquele
 --    instante (como as regras do Clube). Formatos possíveis, só como opção de cadastro, sem valor nenhum preenchido aqui:
 --      a_definir    nada definido: a prestação mostra as entregas, mas o valor devido fica "a definir" e nada é lançado;

@@ -3,9 +3,10 @@
 - Data: 24/12/2026
 - Status: **aceita** (parcial). Parte 3 (prestação de contas, migração 0105) construída na noite de 24/12/2026 com H23 a H32. O responsável autorizou começar a E29 em 24/12/2026 e, na noite de 24/12, autorizou seguir as
   recomendações ("Faça o que for melhor e o que recomenda"). Por isso as hipóteses com recomendação estão **aprovadas pela
-  autorização de 24/12, noite**. Ficam **abertas** só as que pedem regra de dinheiro que só ele define (H19, quanto o motoboy
-  recebe), ligar pagar na entrega (H21: continua desligado) e qualquer serviço pago de mapa (H15: nada contratado). A parte
-  1 foi construída com as recomendações; tudo nela é reversível.
+  autorização de 24/12, noite**. **Respostas do responsável (24/12/2026)** às que ficaram abertas: H19 (quanto o motoboy
+  recebe: os sócios decidem na gestão; o valor devido é calculado sozinho pela regra que eles marcarem), H21 (pagar na
+  entrega: **sim**, com dinheiro, maquininha e Pix na maquininha; é a parte 5, PR próprio) e H15 (mapa em tempo real: em
+  decisão, fora do escopo agora). A parte 1 foi construída com as recomendações; tudo nela é reversível.
 - Assunto da sessão: E29 Entregas (RC-14; ideia nº 23, tempo de rota)
 
 ## Contexto
@@ -128,7 +129,9 @@ tem prova). Fica escrito na skill `publicar`.
 ### 2b. A parte 3 como foi construída (prestação de contas, migração 0105; 24/12/2026, noite)
 Regra crítica de **dinheiro**: tudo em centavos inteiros, só de inserção (ajuste é prestação nova, nunca UPDATE), com quem e
 quando (RC-17). Construída com as recomendações das hipóteses H23 a H32 (abaixo), **aprovadas pela autorização de 24/12,
-noite**. **H19 continua aberta**: o sistema só oferece o cadastro; nenhum valor nem fórmula foi inventado.
+noite**. **H19 respondida pelo responsável (24/12/2026): "deixar para os sócios gerentes decidirem manualmente"**: o sistema
+só oferece o cadastro (começa vazio, "a definir"), os sócios marcam o formato e os valores na gestão, e o valor devido de cada
+prestação é calculado sozinho pela regra marcada. Nenhum valor nem fórmula foi inventado.
 1. **A regra de quanto o motoboy recebe** (Configurações, seção **Motoboys**, "Pagamento dos motoboys"; ação nova
    `motoboys.regra_pagamento`, só os sócios e o programador). **Nasce "A definir"** (nenhuma versão no banco). Formatos, só
    como opção de cadastro: **valor fixo por entrega**, **valor por bairro** (todo bairro ativo da área de entrega precisa de
@@ -170,12 +173,18 @@ noite**. **H19 continua aberta**: o sistema só oferece o cadastro; nenhum valor
    (`papeis-regras.ts` e o ensaio da homologação).
 
 ### Pendências da parte 3
-- **H19 (aberta):** o valor e a forma são do responsável. Enquanto não cadastrar, toda prestação fica "a definir".
+- **Cadastrar a regra** (H19 respondida: os sócios decidem): enquanto os sócios não marcarem a regra em Configurações ›
+  Motoboys, toda prestação fica "a definir".
+- **Bairros, taxa e tempo** (resposta do responsável de 24/12/2026: definidos manualmente pelos sócios): a P3 **reaproveita** o
+  cadastro de bairros da loja online (E26, `loja_online_bairro`, Configurações › Loja online), sem duplicar; "valor por
+  bairro" usa esses bairros. Hoje esse cadastro é de quem tem `delivery.configurar` (sócios, administrador e gerente, H14).
+  Se a resposta quer dizer **só os sócios**, é mudança de permissão (matriz, decisão 0011): PR próprio, a confirmar.
 - **Pagar o motoboy dentro do sistema** (contas a pagar, baixa do que foi pago): não existe no financeiro (E21); hoje "A pagar
   aos motoboys" é só para conferir. Etapa própria do financeiro, quando o responsável quiser.
 - **Prestação fechada "a definir"** continua "a definir" mesmo depois que a regra for cadastrada (o passado não é
   recalculado). Se o responsável quiser acertar essas pelo sistema, entra um "acerto" como movimento novo (PR próprio).
-- **P5 (pagar na entrega):** o dinheiro com o motoboy, o troco e o Pago na prestação ficam para quando ele ligar (H21).
+- **P5 (pagar na entrega, H21 respondida: sim):** dinheiro, maquininha e Pix na maquininha; o dinheiro com o motoboy, o troco
+  e o Pago na prestação. PR próprio, depois da P3; o lugar está pronto (a prévia já mostra "Dinheiro com o motoboy").
 - **Prazo de 30 dias** no Fim do turno: a saída pedida pelo número abre inteira, de qualquer data.
 
 ### 3. Tempo de rota (ideia nº 23): o que existe, a opção grátis e as futuras
@@ -223,7 +232,8 @@ noite**. **H19 continua aberta**: o sistema só oferece o cadastro; nenhum valor
 - **H14. Tempo fixo por bairro**: continua na tela Loja online, com a permissão de hoje (sócios, administrador e
   gerente). Se quiser só os sócios, avise. Recomendo: manter. **Aprovada pela autorização de 24/12, noite.**
 - **H15. Serviço de mapa**: nenhum por enquanto; decidir depois de ver a P4 funcionando com o tempo por bairro.
-  Recomendo: esperar. **Aberta:** "nenhum por enquanto" vale (nada contratado); escolher e contratar um serviço de mapa fica com o responsável.
+  Recomendo: esperar. **Resposta do responsável (24/12/2026): mapa em tempo real em decisão, fora do escopo agora.** Nada
+  contratado.
 - **H16. Trava da publicação**: a P1 só vai para a produção junto com a P2 (código). Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
 - **H17 (P2). Código**: 4 dígitos sorteados por entrega, mostrados só na página do pedido do cliente; 3 erros seguidos
   travam o Entregue daquela entrega e avisam o caixa e o supervisor; o caixa libera depois de falar com o cliente.
@@ -231,17 +241,23 @@ noite**. **H19 continua aberta**: o sistema só oferece o cadastro; nenhum valor
 - **H18 (P2). Sem sinal**: o aparelho guarda o toque (Entregue com o código) e envia ao reconectar; o servidor aceita uma
   vez só. Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
 - **H19 (P3). Quanto o motoboy recebe** por entrega: **regra do responsável** (valor fixo por entrega, parte da taxa de
-  entrega, diária, ou outra). Sem essa resposta, a P3 pode ser construída com a regra como cadastro dos sócios (valor fixo por entrega, começando vazio: "a definir"), sem valor inventado; o acerto em dinheiro só vale depois que o valor for cadastrado. **Aberta:** o valor e a forma são do responsável.
+  entrega, diária, ou outra). Sem essa resposta, a P3 pode ser construída com a regra como cadastro dos sócios (valor fixo por entrega, começando vazio: "a definir"), sem valor inventado; o acerto em dinheiro só vale depois que o valor for cadastrado. **Respondida pelo responsável (24/12/2026): "deixar para os
+  sócios gerentes decidirem manualmente".** Vira "regra definida pelos sócios na gestão": o cadastro (Configurações ›
+  Motoboys) é dos sócios (dono e sócio gerente; e o programador), começa vazio, e o valor devido é calculado sozinho pela regra
+  marcada (ex.: "valor por bairro" usa o valor de cada bairro). Os bairros, a taxa e o tempo também são dos sócios, no cadastro
+  que já existe na loja online (reaproveitado, sem duplicar).
 - **H20 (P3). Quando presta contas**: por saída ou no fim do turno (os dois, como o RC-14). Diferença só com
   justificativa, e fica registrada. Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
 - **H21 (P5). Pagar na entrega**: continua desligado até o responsável decidir (pendência 15). Se ligar: dinheiro com
-  troco, cartão na maquininha e Pix gerado pelo sistema, nunca comprovante por foto. **Aberta:** continua desligado (é a recomendação e o estado do banco); ligar fica com o responsável.
+  troco, cartão na maquininha e Pix gerado pelo sistema, nunca comprovante por foto. **Respondida pelo responsável
+  (24/12/2026): sim, com dinheiro, maquininha e Pix na maquininha.** É a parte 5, num PR separado depois da P3 (a P3 deixa o
+  lugar pronto e continua sem marcar Pago). Até a P5 entrar, o banco continua travado (pagar na entrega desligado).
 - **H22. Aparelho do motoboy**: o celular Android da empresa, com login próprio (como pede o RC-12); se for o celular dele,
   é a pendência 39 (a decidir). **Aprovada pela autorização de 24/12, noite.**
 - **H23 (P3). Quem cadastra a regra**: só os sócios (investidor e gerente) e o programador, ação nova
   `motoboys.regra_pagamento`, nas Configurações (seção Motoboys); por unidade. Recomendo: sim (é dinheiro da empresa, como o
   valor do aviso da conta do funcionário). **Aprovada pela autorização de 24/12, noite.**
-- **H24 (P3). Os formatos possíveis** (só cadastro; o valor é a H19): valor fixo por entrega, valor por bairro e diária, cada
+- **H24 (P3). Os formatos possíveis** (só cadastro; o valor é dos sócios, H19): valor fixo por entrega, valor por bairro e diária, cada
   um com os seus campos; a "não entregue conta?" é escolha dos sócios, sem resposta marcada. Recomendo: estes três (os mais
   comuns); outro formato entra depois, se o responsável pedir. **Aprovada pela autorização de 24/12, noite.**
 - **H25 (P3). Quem presta contas**: quem tem "Organizar motoboys" (caixa, sócios, administrador, gerente e programador).
