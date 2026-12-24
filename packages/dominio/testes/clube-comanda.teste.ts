@@ -157,6 +157,9 @@ afterEach(async () => {
   expect(await conferirEstoque(db)).toEqual([]);
 });
 afterAll(async () => {
+  // Não polui os outros arquivos: as comandas daqui são encerradas (a lista dos pedidos abertos do atendente tem teto).
+  await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) SELECT unnest(${criadas}::int[]), 'cancelado', ${socio.usuarioId}
+    ON CONFLICT (pedido_id) DO NOTHING`.execute(db);
   await salvarPresente(db, socio, { tipo: "aniversario", ligado: false, beneficio: "pontos", valor: 1, validadeDias: 30 });
   await salvarRegrasDoClube(db, socio, { ...REGRAS, ligado: false, pontosPorReal: 0 });
   await sql`INSERT INTO caixa_fechamento (sessao_id, contado_centavos, contado_detalhe, deixado_centavos, deixado_detalhe, chave, por)
@@ -194,10 +197,15 @@ async function membro(alergias: { alergenicos: string[]; outra: boolean } | null
   return c;
 }
 const codigo = async (c: Conta) => (await codigoDoClubeParaComanda(loja, c.segredo, {})).codigo;
+/** As comandas abertas aqui (encerradas no fim: o banco de teste é o mesmo dos outros arquivos, e a lista dos pedidos abertos
+ * de quem atende mostra no máximo 300). */
+const criadas: number[] = [];
 const comanda = async (extra: { servico?: number } = {}) => {
-  if (extra.servico)
-    return (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, aberto_por, servico_porcento) VALUES (${atendente.unidadeId}, 'balcao', ${atendente.usuarioId}, ${extra.servico}) RETURNING id`.execute(db)).rows[0]!.id;
-  return (await abrirPedido(app, atendente, { tipo: "balcao" })).pedidoId;
+  const id = extra.servico
+    ? (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, aberto_por, servico_porcento) VALUES (${atendente.unidadeId}, 'balcao', ${atendente.usuarioId}, ${extra.servico}) RETURNING id`.execute(db)).rows[0]!.id
+    : (await abrirPedido(app, atendente, { tipo: "balcao" })).pedidoId;
+  criadas.push(id);
+  return id;
 };
 async function identificada(c: Conta, extra: { servico?: number } = {}) {
   const pedidoId = await comanda(extra);
