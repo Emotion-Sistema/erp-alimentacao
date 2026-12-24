@@ -205,7 +205,7 @@ export const TC = {
     salvarLimite: "Salvar limite",
     limiteSalvo: "Limite de campanhas salvo.",
     erroLimite: "Campanhas por semana: um número inteiro de 1 a 7.",
-    aviso: "Campanhas só saem por notificação do aplicativo, para quem aceitou receber ofertas, e só com a casa aberta. Nada por WhatsApp, SMS ou e-mail.",
+    aviso: "Campanhas só saem por notificação do aplicativo, para quem aceitou receber ofertas e ligou as ofertas no celular, só com a chave geral ligada, só com a casa aberta e só quando um sócio toca em \"Enviar agora\" (agendar marca a data prevista; não envia sozinho). Nada por WhatsApp, SMS ou e-mail.",
     titulo: "Campanhas",
     agendar: "Agendar campanha",
     nenhuma: "Nenhuma campanha ainda.",

@@ -79,6 +79,18 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE UPDATE ON clube_presente_desconto, clube_presente_desconto_fim FROM erp_app;
     REVOKE INSERT, UPDATE ON clube_presente_uso FROM erp_app;
     REVOKE ALL ON clube_presente_desconto, clube_presente_desconto_fim, clube_presente_uso FROM erp_worker;
+    -- Campanhas do Clube por notificação (migração 0107, decisão 0072, parte 6b): a chave geral e o disparo só de inserção (a
+    -- gestão liga e desliga com clube.enviar_campanhas; o disparo só pela função do envio). Os aparelhos das ofertas: a gestão
+    -- nunca lê o endereço, as chaves nem o código do descadastro, só conta (e encerra, na exclusão); o worker lê, manda e limpa,
+    -- sem criar inscrição nem aviso direto (os avisos nascem da função do envio e da do vencimento).
+    REVOKE UPDATE ON clube_chave FROM erp_app;
+    REVOKE INSERT, UPDATE ON clube_campanha_disparo FROM erp_app;
+    REVOKE ALL ON clube_ofertas_inscricao, clube_ofertas_inscricao_fim, clube_aviso_envio FROM erp_app;
+    GRANT SELECT (id, conta_id, sessao_id) ON clube_ofertas_inscricao TO erp_app;
+    GRANT SELECT (inscricao_id), INSERT ON clube_ofertas_inscricao_fim TO erp_app;
+    GRANT SELECT (id, tipo, campanha_id, conta_id, situacao, criado_em, terminado_em) ON clube_aviso_envio TO erp_app;
+    REVOKE INSERT, UPDATE ON clube_chave, clube_campanha_disparo FROM erp_worker;
+    REVOKE INSERT ON clube_ofertas_inscricao, clube_aviso_envio FROM erp_worker;
     -- Entregas do motoboy (migração 0099, decisão 0073; revisão do PR 399, B3): só a gestão grava (o caixa e o motoboy, pelas
     -- rotas); o worker só lê (a etapa da página do pedido e os avisos no celular).
     REVOKE INSERT, UPDATE ON entrega_saida, entrega, entrega_evento FROM erp_worker;
@@ -112,6 +124,10 @@ export const PERMISSOES_DAS_TABELAS = `
     -- Migração 0100: guardar o carrinho do membro é só da loja; apagar os carrinhos vencidos, só do worker.
     REVOKE EXECUTE ON FUNCTION clube_carrinho_guardar(integer, text, jsonb) FROM erp_app, erp_worker;
     REVOKE EXECUTE ON FUNCTION clube_carrinhos_vencer() FROM erp_app;
+    -- Migração 0107: enviar a campanha e ver a prévia são da gestão (o código confere clube.enviar_campanhas); criar os avisos
+    -- de vencimento, do worker; o descadastro pela notificação, da loja.
+    REVOKE EXECUTE ON FUNCTION clube_campanha_enviar(integer, integer), clube_campanha_previa(integer), clube_ofertas_descadastrar(text) FROM erp_worker;
+    REVOKE EXECUTE ON FUNCTION clube_avisos_de_vencimento(integer), clube_ofertas_descadastrar(text) FROM erp_app;
 `;
 
 /**
@@ -212,6 +228,9 @@ export const TABELAS_DA_LOJA = {
     // conta). Nunca lê o endereço nem as chaves do aparelho, nem os avisos enviados; nunca muda nem apaga (quem limpa é o
     // worker).
     "loja_aviso_inscricao", "loja_aviso_inscricao_fim",
+    // Os aparelhos que recebem as ofertas do Clube (migração 0107, parte 6b): a loja liga e para (o banco confere o membro, a
+    // sessão e o teto de 5). Nunca lê o endereço nem as chaves; nunca muda nem apaga.
+    "clube_ofertas_inscricao", "clube_ofertas_inscricao_fim",
   ],
   /**
    * Apagar: os contadores de limite e os dados pessoais na exclusão a pedido da conta do cliente (LGPD, decisão 0053). Os
@@ -254,6 +273,9 @@ export const TABELAS_DA_LOJA = {
     // se foi encerrado (nem quem, nem o motivo).
     clube_presente_desconto: ["id", "nome", "alvo", "produto_id", "categoria_id", "percentual_pb", "vale_ate", "criado_em"],
     clube_presente_desconto_fim: ["presente_id"],
+    // Os aparelhos das ofertas (migração 0107): só o que acha o deste aparelho pelo resumo do endereço e se terminou.
+    clube_ofertas_inscricao: ["id", "ref", "conta_id", "sessao_id", "endpoint_resumo"],
+    clube_ofertas_inscricao_fim: ["inscricao_id"],
     // Da foto do produto (migração 0096, ideia 27), só o que o cardápio da unidade confere (qual é a foto ativa): nem o
     // arquivo, nem quem enviou, nem quando. O arquivo que a loja mostra vem só da visão loja_foto (a regra do site).
     produto_foto: ["id", "produto_id", "ativa"],
@@ -299,6 +321,11 @@ export const FUNCOES_DA_LOJA: string[] = [
   // O carrinho do membro do Clube (migração 0100, parte 7): guardar a cada revisão que deu certo (SECURITY DEFINER,
   // estreita: só o carrinho desta conta, só de membro ativo, só o produto e a quantidade; não devolve nada).
   "clube_carrinho_guardar(integer, text, jsonb)",
+  // As ofertas do Clube (migração 0107, parte 6b): se a conta recebe ofertas (SECURITY DEFINER, estreita: só sim ou não da
+  // própria conta) e o "Não quero mais ofertas" da notificação (SECURITY DEFINER, estreita: pelo código do aviso, só desliga
+  // as ofertas daquela conta; responde só se mudou).
+  "clube_recebe_ofertas(integer)",
+  "clube_ofertas_descadastrar(text)",
   "fim_do_aviso(integer, timestamp with time zone)",
   "hoje_na_loja()",
   // As funções estreitas (SECURITY DEFINER, revisão da 0059): devolvem só o necessário do cadastro da equipe e da lista do

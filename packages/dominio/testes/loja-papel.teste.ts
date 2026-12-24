@@ -189,8 +189,12 @@ describe("o papel da loja pública (erp_loja)", () => {
       "clube_entrada_conferir(integer,text,text,date,text,jsonb,boolean,text[],boolean,text,text,text)",
       // Migração 0102 (revisão do PR 404, item 3): a entrada que espera a conferência da própria conta, para a cópia dos dados.
       "clube_entrada_da_conta(integer)",
+      // Migração 0107 (parte 6b da 0072): o "Não quero mais ofertas" da notificação (só desliga as ofertas da conta do código).
+      "clube_ofertas_descadastrar(text)",
       // Decisão 0072, parte 3 (migração 0094): o vencimento dos pontos da conta, estreito (só o devido, conferido pelo banco).
       "clube_pontos_vencer(integer)",
+      // Migração 0107: se a conta recebe ofertas (só sim ou não), para ligar o aparelho.
+      "clube_recebe_ofertas(integer)",
       "loja_autor_tecnico()",
       "loja_codigo_tentar(integer,text)",
       "loja_codigo_usar(bigint,integer)",
@@ -215,9 +219,12 @@ describe("o papel da loja pública (erp_loja)", () => {
       "clube_entrada_da_conta(integer)",
       // Clube E-MOTION (decisão 0072): a versão que vale agora e o membro ativo da conta (não são SECURITY DEFINER).
       "clube_membro_ativo(integer)",
+      // Migração 0107: as ofertas (acima).
+      "clube_ofertas_descadastrar(text)",
       // Parte 3 (migração 0094): os lotes de pontos da conta (só lê o extrato) e o vencimento (acima).
       "clube_pontos_lotes(integer)",
       "clube_pontos_vencer(integer)",
+      "clube_recebe_ofertas(integer)",
       "clube_versao_vigente()",
       "fim_do_aviso(integer,timestamp with time zone)",
       "hoje_na_loja()",

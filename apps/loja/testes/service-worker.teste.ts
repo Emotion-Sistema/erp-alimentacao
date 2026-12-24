@@ -4,9 +4,10 @@
  * comportamento de verdade (sem rede, rede lenta, a página "Sem internet") é conferido no navegador
  * (apps/gestao/testes-tela/loja-aplicativo.spec.ts).
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { GET } from "../app/sw.js/route";
 import manifest from "../app/manifest";
+import { BOTAO_PARAR_OFERTAS, OFERTAS_PARADAS } from "@erp/dominio/clube-campanhas";
 import { CABECALHO_DO_APARELHO, CARDAPIO_GUARDADO, ESPERA_DA_REDE_MS, PAGINA_SEM_INTERNET, PAGINAS_GUARDADAS, scriptDoServiceWorker } from "../src/servidor/service-worker";
 
 describe("service worker da loja", () => {
@@ -29,7 +30,14 @@ describe("service worker da loja", () => {
     // A parte dos avisos no celular (decisão 0071) só ABRE o link ao tocar no aviso: não guarda nem busca nada.
     const [s, avisos] = todo.split("// ---------------------------------------------------------------- avisos no celular") as [string, string];
     expect(avisos).toBeTruthy();
-    expect(avisos).not.toMatch(/cache\.put|cache\.add|fetch\(/);
+    // As ofertas do Clube (parte 6b da 0072), por último: o único pedido é o "Não quero mais ofertas" (POST, sem cookie);
+    // nada é guardado.
+    const [doPedido, clube] = avisos.split("// ---------------------------------------------------------------- ofertas do Clube") as [string, string];
+    expect(clube).toBeTruthy();
+    expect(doPedido).not.toMatch(/cache\.put|cache\.add|fetch\(/);
+    expect(clube).not.toMatch(/cache\.put|cache\.add/);
+    expect(clube.match(/fetch\(/g)).toHaveLength(1);
+    expect(clube).toContain('fetch("/api/loja/ofertas/parar", { method: "POST"');
     expect(s).not.toMatch(/\/api\/loja\/(conta|revisar|pedir|pedido)/);
     expect(s).not.toMatch(/meu-pedido|entrar|\/pedido\//);
     expect(s).toContain('if (req.method !== "GET") return;');
@@ -179,5 +187,38 @@ describe("avisos no celular no service worker (E28 parte 3, decisão 0071)", () 
     const aberta = { url: `https://loja.exemplo/pedido/${segredo}`, focus: async () => focou++ };
     expect(await tocar({ [`/__avisos/${ref}`]: { url: `/pedido/${segredo}` } }, ref, [aberta])).toEqual([]);
     expect(focou).toBe(1);
+  });
+
+  it("as ofertas do Clube (parte 6b da 0072): o título e o texto, o botão 'Não quero mais ofertas'; o botão desliga pelo código; o toque abre o cardápio", async () => {
+    const codigo = "a1".repeat(32);
+    const chamadas: { url: string; corpo: unknown }[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: { body: string }) => {
+      chamadas.push({ url, corpo: JSON.parse(init.body) });
+      return { ok: true };
+    });
+    try {
+      const sw = montar({});
+      await sw.disparar("push", { data: { json: () => ({ tipo: "clube", titulo: "Natal do Clube", texto: "Panetone com 20%.", etiqueta: "clube:9", parar: codigo }) } });
+      const n = sw.mostradas[0]!;
+      expect([n.titulo, n.opcoes.body, n.opcoes.tag]).toEqual(["Natal do Clube", "Panetone com 20%.", "clube:9"]);
+      expect((n.opcoes as unknown as { actions: { action: string; title: string }[] }).actions).toEqual([{ action: "parar", title: BOTAO_PARAR_OFERTAS }]);
+      // O botão: desliga pelo código e avisa; nenhuma janela abre.
+      await sw.disparar("notificationclick", { action: "parar", notification: { data: n.opcoes.data, close: () => undefined } });
+      expect(chamadas).toEqual([{ url: "/api/loja/ofertas/parar", corpo: { codigo } }]);
+      expect(sw.mostradas.at(-1)!.opcoes.body).toBe(OFERTAS_PARADAS);
+      expect(sw.abriu).toEqual([]);
+      // O toque no aviso: o cardápio (nunca o descadastro).
+      await sw.disparar("notificationclick", { action: "", notification: { data: n.opcoes.data, close: () => undefined } });
+      expect(sw.abriu).toEqual(["/cardapio"]);
+      expect(chamadas).toHaveLength(1);
+      // Código fora do formato: sem o botão, e o toque no "parar" forjado não chama nada.
+      const outro = montar({});
+      await outro.disparar("push", { data: { json: () => ({ tipo: "clube", titulo: "X", texto: "Y", parar: "../../conta" }) } });
+      expect((outro.mostradas[0]!.opcoes as unknown as { actions: unknown[] }).actions).toEqual([]);
+      await outro.disparar("notificationclick", { action: "parar", notification: { data: outro.mostradas[0]!.opcoes.data, close: () => undefined } });
+      expect(chamadas).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

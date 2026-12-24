@@ -50,6 +50,11 @@
   cada um com compras, pontos e carrinhos que não viraram compra; o CPF e as alergias nunca aparecem; cada abertura da lista
   e da ficha vai para a auditoria). Exclusiva de **sócio investidor, sócio gerente e programador**: nem o administrador
   (fica entre as exclusivas para não ir a ele pelo TUDO), nem o gerente (não sócio), nem o caixa.
+- Atualizada em 24/12/2026, noite (decisão 0072, parte 6b; H138 aprovada pela autorização do responsável de 24/12/2026):
+  ação nova **`clube.enviar_campanhas`** (ligar ou desligar a chave geral "Campanhas do Clube", ver a prévia de quantos
+  recebem e tocar em "Enviar agora"; mandar mensagem a clientes é decisão dos sócios, CLAUDE.md). Exclusiva de **sócio
+  investidor, sócio gerente e programador**: nem o administrador (fora do TUDO), nem o gerente (não sócio). Montar e agendar
+  a campanha continua com `clube.gerenciar` (os mesmos três cargos).
 
 ## Decisão
 
@@ -75,6 +80,7 @@ A permissão vem **só do cargo ativo**. O que não está listado é recusado e 
 | Mudar as regras do Clube E-MOTION: desconto, pontos, prêmios, presentes, campanhas, agendar e cancelar uma troca (`clube.gerenciar`; adendo da 0024, decisão 0072 parte 2): **só os sócios (investidor e gerente) e o programador**; o administrador só vê | ✓ (sócios; adm. não) | | | | | | | | | |
 | Conferir as entradas no Clube que bateram com outra conta: ver a lista (o critério e a conta, sem dado pessoal) e liberar ou recusar (`clube.conferir_entradas`; decisão 0072, H44, 23/12/2026; e o programador) | ✓ (sócios; adm. não) | ✓ | | | | | | | | |
 | Ver a aba "Clube: membros" (sócios): a lista dos membros e a ficha de cada um, com compras, pontos e carrinhos sem compra; só consulta, cada abertura na auditoria (`clube.ver_membros`; decisão 0072, parte 7, H30; e o programador) | ✓ (sócios; adm. não) | | | | | | | | | |
+| Enviar as campanhas do Clube por notificação: ligar a chave geral, ver a prévia e "Enviar agora" (`clube.enviar_campanhas`; decisão 0072, parte 6b, H138; e o programador) | ✓ (sócios; adm. não) | | | | | | | | | |
 | Lançar pedido (inclui ler o cardápio para lançar, `GET /api/cardapio`: nome, categoria, preço da loja, foto e tempo; nunca custo; 25/11/2026) | ✓ | ✓ | | ✓ | ✓ | | | | | |
 | Ver os próprios pedidos / todos | ✓ | ✓ | | – / ✓ | ✓ / – | – / ✓ | | | | |
 | Alterar pedido | ✓ | ✓ | | ✓ | ✓ (avisa os supervisores) | | | | | |

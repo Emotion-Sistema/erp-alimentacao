@@ -15,6 +15,7 @@ import {
   buscadorDoAmbiente,
   buscarCepDaConta,
   chaveDoLimite,
+  chavePublicaDoWebPush,
   copiaDosDadosDaConta,
   contaDaSessao,
   desligarContaDoConvenio,
@@ -25,6 +26,9 @@ import {
   ErroDeRegra,
   guardarNaContaDoCliente,
   ligarContaAoConvenio,
+  ligarOfertasNoAparelho,
+  ofertasLigadasNoAparelho,
+  pararOfertasNoAparelho,
   ligarContaAoFuncionario,
   linkDoPedidoDaConta,
   limitarRequisicoes,
@@ -105,6 +109,10 @@ export const LIMITES_DA_CONTA = {
   cep: { ip: 30, aparelho: 30, email: 0, todos: 1_200 },
   // A cópia dos dados (H24 da 0072): um toque raro e pesado (lê tudo da conta). Os tetos por conta (hora e dia) ficam no domínio.
   copia: { ip: 5, aparelho: 5, email: 0, todos: 300 },
+  // As ofertas do Clube neste celular (decisão 0072, parte 6b): ligar e parar são toques raros; conferir, uma vez por página
+  // aberta. Os 5 aparelhos por conta, no banco.
+  ofertasNoCelular: { ip: 20, aparelho: 20, email: 0, todos: 3_000 },
+  conferirOfertas: { ip: 60, aparelho: 60, email: 0, todos: 30_000 },
 } as const;
 type Grupo = keyof typeof LIMITES_DA_CONTA;
 
@@ -139,7 +147,7 @@ export async function verConta(req: Request): Promise<Response> {
 const ACOES = [
   "codigo", "entrar", "dados", "guardar", "sair", "sair-de-todos", "apagar", "funcionario", "funcionario-desligar", "convenio",
   "convenio-desligar", "acompanhar", "pedir-de-novo", "clube-entrar", "clube-endereco", "clube-alergias", "clube-ofertas",
-  "clube-sair", "clube-cortesia", "cep", "copia",
+  "clube-sair", "clube-cortesia", "cep", "copia", "clube-ofertas-ligar", "clube-ofertas-parar", "clube-ofertas-conferir",
 ] as const;
 type AcaoDaConta = (typeof ACOES)[number];
 const GRUPO: Record<AcaoDaConta, Grupo> = {
@@ -169,6 +177,10 @@ const GRUPO: Record<AcaoDaConta, Grupo> = {
   cep: "cep",
   // "Baixar uma cópia dos meus dados" (H24 da 0072): só a própria conta, com o CPF completo.
   copia: "copia",
+  // "Receber ofertas neste celular" (decisão 0072, parte 6b): o corpo é a inscrição do navegador (ou só o endereço dela).
+  "clube-ofertas-ligar": "ofertasNoCelular",
+  "clube-ofertas-parar": "ofertasNoCelular",
+  "clube-ofertas-conferir": "conferirOfertas",
 };
 
 /** POST /api/loja/conta/<ação>. */
@@ -228,6 +240,13 @@ export async function agirNaConta(req: Request, { params }: { params: Promise<{ 
         return json(await sairDoClube(db, segredo, corpo));
       case "clube-cortesia":
         return json(await pedirCortesiaDeAniversario(db, segredo, corpo));
+      case "clube-ofertas-ligar":
+        if (!chavePublicaDoWebPush()) throw new ErroDeRegra("conflito", "Os avisos no celular não estão disponíveis agora.");
+        return json(await ligarOfertasNoAparelho(db, segredo, corpo));
+      case "clube-ofertas-parar":
+        return json(await pararOfertasNoAparelho(db, segredo, corpo));
+      case "clube-ofertas-conferir":
+        return json(await ofertasLigadasNoAparelho(db, segredo, corpo));
       case "cep":
         return json(await buscarCepDaConta(db, segredo, corpo, obterBuscador()));
       case "copia":
