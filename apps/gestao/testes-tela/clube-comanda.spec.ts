@@ -5,8 +5,8 @@ import { abrirLojaParaOTeste, consultar, entrar, fecharPedidosAbertos, semEstour
  * O Clube E-MOTION na comanda (decisão 0072, parte 5b). Um membro fictício (montado no banco de teste de tela, com os gatilhos
  * desligados só na montagem) com alergia a glúten e 200 pontos, um prêmio no café e um código do Clube conhecido. O atendente
  * lança um café, digita o código, vê o primeiro nome e o alerta, marca o café "para outra pessoa", troca pontos pelo prêmio e
- * envia; o gerente vê na Produção o alerta só no item do titular. O caixa vê o bloco do Clube na conta. No computador e no
- * celular. Só dados fictícios.
+ * envia; o gerente vê na Produção o alerta só no item do titular (no computador e no celular). O caixa vê o bloco do Clube
+ * na conta (o nome e o alerta, sem troca nem cortesia) e, paga a conta, os pontos entram (revisão do PR 408, BAIXO 12). Só dados fictícios.
  */
 test.describe.configure({ mode: "serial" });
 
@@ -97,3 +97,45 @@ for (const t of [
     expect(consultar(`SELECT count(*) FROM producao_ticket t JOIN pedido_rodada r ON r.id = t.rodada_id WHERE r.pedido_id = ${pedido}`)).toBe("1");
   });
 }
+
+test("o caixa vê o bloco do Clube na conta (nome e alerta, sem troca nem cortesia) e, paga a conta, os pontos entram", async ({ page, browser }) => {
+  const conta = membro(`Joana Caixa ${marca}`);
+  codigo(conta, "305918");
+  await entrar(page, "atendente");
+  await page.goto("/atendimento/novo-pedido?mesa=9");
+  await page.getByRole("button", { name: /^Lançar Café expresso,/ }).click();
+  await expect(page.getByLabel("Quantidade de Café expresso")).toHaveText("1");
+  const clube = page.getByTestId("clube-na-comanda");
+  await clube.getByTestId("abrir-clube").click();
+  await clube.getByTestId("codigo-do-clube").fill("305918");
+  await clube.getByRole("button", { name: "Identificar" }).click();
+  await expect(clube.getByTestId("membro-da-comanda")).toHaveText("Joana");
+  const resposta = page.waitForResponse((r) => r.url().endsWith("/api/pedidos/enviar"));
+  await page.getByTestId("enviar-cozinha").click();
+  const pedidoId = ((await (await resposta).json()) as { pedidoId: number }).pedidoId;
+
+  const caixa = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
+  await entrar(caixa, "caixa");
+  const sit = await (await caixa.request.get("/api/caixa")).json();
+  if (!sit.sessao) {
+    const r = await caixa.request.post("/api/caixa/abrir", { data: { terminalId: sit.terminais.find((t: { ocupadoPor: string | null }) => !t.ocupadoPor).id, fundo: {}, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-clube-abrir-${Date.now()}` } });
+    expect(r.ok()).toBeTruthy();
+  }
+  await caixa.goto(`/caixa/receber?pedido=${pedidoId}`);
+  const janela = caixa.getByTestId("janela-conta");
+  const bloco = janela.getByTestId("clube-na-comanda");
+  await expect(bloco.getByTestId("membro-da-comanda")).toHaveText("Joana");
+  await expect(bloco.getByTestId("alerta-da-comanda")).toHaveText("ALERGIA: glúten");
+  // O caixa identifica e tira, mas não troca pontos nem lança a cortesia (é de quem atende).
+  await expect(bloco.getByText("Trocar pontos por prêmio")).toHaveCount(0);
+  await expect(bloco.getByTestId("lancar-cortesia")).toHaveCount(0);
+  await expect(bloco.getByRole("button", { name: "Tirar o Clube desta comanda" })).toBeVisible();
+  await expect(caixa.locator("body")).not.toContainText("@exemplo.com");
+  await semEstouroDeLargura(caixa);
+  await janela.getByRole("button", { name: "Dinheiro" }).click();
+  await janela.getByTestId("valor-recebido").fill("100,00");
+  await janela.getByTestId("confirmar-receber").click();
+  await expect(caixa.getByText(/conta paga/)).toBeVisible();
+  expect(Number(consultar(`SELECT count(*) FROM clube_ponto_movimento WHERE conta_id = ${conta} AND tipo = 'ganho'`))).toBe(1);
+  await caixa.context().close();
+});

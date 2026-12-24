@@ -1,8 +1,8 @@
 /**
- * Migração 0103 (Clube E-MOTION, parte 5b: o Clube na mesa e no balcão; decisão 0072), com o executor de verdade, num banco
+ * Migração 0105 (Clube E-MOTION, parte 5b: o Clube na mesa e no balcão; decisão 0072), com o executor de verdade, num banco
  * só deste arquivo, apagado no fim: ida (o código, a comanda identificada, as colunas novas do extrato, as funções e as
  * permissões); a volta é RECUSADA com código, comanda identificada ou movimento da comanda; volta (as 4 funções trocadas
- * voltam letra por letra, a regra do extrato e as colunas voltam ao de antes, nada da 0103 fica); e ida de novo. Só dados
+ * voltam letra por letra, a regra do extrato e as colunas voltam ao de antes, nada da 0105 fica); e ida de novo. Só dados
  * fictícios.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -12,7 +12,7 @@ import { migrar, recriarBancoDeTeste, reverterUltima } from "../src/index";
 const URL_TESTE = process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste";
 const URL = (() => {
   const u = new globalThis.URL(URL_TESTE);
-  u.pathname = "/" + decodeURIComponent(u.pathname.slice(1)).replace(/_teste$/, "") + "_m0103_teste";
+  u.pathname = "/" + decodeURIComponent(u.pathname.slice(1)).replace(/_teste$/, "") + "_m0105_teste";
   return u.href;
 })();
 const calado = () => undefined;
@@ -20,7 +20,7 @@ let c: pg.Client;
 const depois: string[] = [];
 
 const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
-const ida = async () => expect(await migrar(URL, calado)).toEqual(["0103", ...[...depois].reverse()]);
+const ida = async () => expect(await migrar(URL, calado)).toEqual(["0105", ...[...depois].reverse()]);
 
 beforeAll(async () => {
   const base = new pg.Client({ connectionString: URL_TESTE });
@@ -35,8 +35,8 @@ beforeAll(async () => {
     await base.end();
   }
   await recriarBancoDeTeste(URL);
-  for (let v = await reverterUltima(URL, calado); v !== "0103"; v = await reverterUltima(URL, calado)) {
-    expect(v !== null && v > "0103").toBe(true);
+  for (let v = await reverterUltima(URL, calado); v !== "0105"; v = await reverterUltima(URL, calado)) {
+    expect(v !== null && v > "0105").toBe(true);
     depois.push(v!);
   }
   c = new pg.Client({ connectionString: URL });
@@ -75,12 +75,12 @@ const semGatilhos = async (texto: string) => {
   await c.query("COMMIT");
 };
 
-describe("migração 0103: o Clube na comanda; ida, volta recusada, volta letra por letra e ida", () => {
+describe("migração 0105: o Clube na comanda; ida, volta recusada, volta letra por letra e ida", () => {
   it("a ida cria tudo; a volta é recusada com dado da comanda; a volta devolve as funções e a regra de antes; a ida de novo", { timeout: 120_000 }, async () => {
     expect(await existe()).toEqual({ t: false, f: false });
     const antes = { defs: await definicoes(), regra: await regraDoExtrato(), colunas: await colunas() };
     const entradaPorConta = async () => (await q<{ d: string | null }>("SELECT pg_get_functiondef(to_regprocedure('clube_entrada_da_conta(integer)')) AS d"))[0]!.d;
-    const entradaPelaSessao = async () => (await q<{ ok: boolean }>("SELECT to_regprocedure('clube_entrada_da_sessao(bytea)') IS NOT NULL AS ok"))[0]!.ok;
+    const entradaPelaSessao = async () => (await q<{ ok: boolean }>("SELECT to_regprocedure('clube_entrada_da_sessao(text)') IS NOT NULL AS ok"))[0]!.ok;
     const porContaAntes = await entradaPorConta();
     expect(porContaAntes).not.toBeNull();
 
@@ -89,7 +89,7 @@ describe("migração 0103: o Clube na comanda; ida, volta recusada, volta letra 
     expect(await colunas()).toEqual([...antes.colunas, "conta_evento_id", "pedido_item_id"]);
     // A entrada da cópia pela sessão (revisão do PR 404, rodada 2): a por conta sai; a loja executa só a nova.
     expect([await entradaPorConta(), await entradaPelaSessao()]).toEqual([null, true]);
-    expect((await q<{ ok: boolean }>("SELECT has_function_privilege('erp_loja', 'clube_entrada_da_sessao(bytea)', 'EXECUTE') AS ok"))[0]!.ok).toBe(true);
+    expect((await q<{ ok: boolean }>("SELECT has_function_privilege('erp_loja', 'clube_entrada_da_sessao(text)', 'EXECUTE') AS ok"))[0]!.ok).toBe(true);
     const trocadas = await definicoes();
     for (const [i, d] of trocadas.entries()) expect(d, TROCADAS[i]).not.toBe(antes.defs[i]);
     const priv = (
@@ -99,14 +99,34 @@ describe("migração 0103: o Clube na comanda; ida, volta recusada, volta letra 
         has_table_privilege('erp_worker', 'pedido_clube', 'SELECT') AS worker_le,
         has_table_privilege('erp_loja', 'clube_codigo_comanda', 'INSERT') AS loja_insere_codigo,
         has_table_privilege('erp_loja', 'clube_codigo_comanda', 'SELECT') AS loja_le_codigo,
+        has_table_privilege('erp_app', 'clube_codigo_comanda', 'SELECT') AS app_le_codigo,
+        has_function_privilege('erp_loja', 'clube_codigo_comanda_novo(text)', 'EXECUTE') AS loja_pede_codigo,
+        has_function_privilege('erp_app', 'clube_codigo_comanda_novo(text)', 'EXECUTE') AS app_pede_codigo,
+        has_function_privilege('erp_worker', 'clube_codigos_comanda_limpar()', 'EXECUTE') AS worker_limpa,
+        has_function_privilege('erp_app', 'clube_codigos_comanda_limpar()', 'EXECUTE') AS app_limpa,
         has_function_privilege('erp_app', 'clube_comanda_identificar(integer, text, integer)', 'EXECUTE') AS app_identifica,
         has_function_privilege('erp_worker', 'clube_comanda_identificar(integer, text, integer)', 'EXECUTE') AS worker_identifica,
         has_function_privilege('erp_loja', 'clube_comanda_identificar(integer, text, integer)', 'EXECUTE') AS loja_identifica`)
     )[0]!;
-    expect(priv).toEqual({ app_le: true, app_insere: false, worker_le: false, loja_insere_codigo: true, loja_le_codigo: false, app_identifica: true, worker_identifica: false, loja_identifica: false });
+    expect(priv).toEqual({
+      app_le: true,
+      app_insere: false,
+      worker_le: false,
+      // Revisão do PR 408 (BAIXOS 5 e 6): a loja pede o código só pela função (amarrada à sessão); a gestão não lê os códigos.
+      loja_insere_codigo: false,
+      loja_le_codigo: false,
+      app_le_codigo: false,
+      loja_pede_codigo: true,
+      app_pede_codigo: false,
+      worker_limpa: true,
+      app_limpa: false,
+      app_identifica: true,
+      worker_identifica: false,
+      loja_identifica: false,
+    });
     // Toda função nova com o caminho de busca fixo.
     expect(
-      await q("SELECT p.proname FROM pg_proc p WHERE p.proname LIKE ANY (ARRAY['clube_comanda%', 'clube_pontos_da_comanda', 'clube_ganho_da_comanda', 'caixa_base_sem_servico', 'pedido_%clube%', 'clube_codigo_comanda_confere', 'clube_ponto_movimento_confere_comanda', 'clube_premios_da_comanda']) AND NOT coalesce('search_path=pg_catalog, public, pg_temp' = ANY (p.proconfig), false)"),
+      await q("SELECT p.proname FROM pg_proc p WHERE p.proname LIKE ANY (ARRAY['clube_comanda%', 'clube_pontos_da_comanda', 'clube_ganho_da_comanda', 'caixa_base_sem_servico', 'pedido_%clube%', 'clube_codigo%', 'cliente_conta_fim_apaga_codigos_do_clube', 'clube_ponto_movimento_confere_comanda', 'clube_premios_da_comanda']) AND NOT coalesce('search_path=pg_catalog, public, pg_temp' = ANY (p.proconfig), false)"),
     ).toEqual([]);
 
     // As migrações de depois desta voltam primeiro (a volta desta é a próxima).
@@ -122,7 +142,7 @@ describe("migração 0103: o Clube na comanda; ida, volta recusada, volta letra 
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/pontos do Clube da comanda/);
     await semGatilhos("DELETE FROM clube_ponto_movimento");
 
-    expect(await reverterUltima(URL, calado)).toBe("0103");
+    expect(await reverterUltima(URL, calado)).toBe("0105");
     expect(await existe()).toEqual({ t: false, f: false });
     expect(await definicoes()).toEqual(antes.defs);
     expect(await regraDoExtrato()).toBe(antes.regra);

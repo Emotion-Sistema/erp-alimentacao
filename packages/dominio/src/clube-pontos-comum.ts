@@ -20,7 +20,7 @@ export const PONTOS_VALIDADE_MAXIMA_MESES = 36;
 export const VERSAO_DAS_REGRAS_DOS_PONTOS = "2026-12-24b";
 export const TEXTO_DOS_PONTOS_DESLIGADOS = "Os pontos do Clube ainda não começaram. Quando a E-MOTION ligar os pontos, as regras aparecem aqui.";
 export const TEXTO_DOS_PONTOS_COMO_GANHA = "Você ganha {pontos} a cada R$ 1,00 pago em produtos nos pedidos pelo app, logado na sua conta: depois do desconto, sem a taxa de entrega e sem a parte paga pela empresa do convênio. Só os reais inteiros contam (R$ 25,90 conta como R$ 25,00).";
-export const TEXTO_DOS_PONTOS_ONDE_TROCA = "Você ganha pontos nos pedidos de entrega e nos de retirada e, na loja (mesa ou balcão), mostrando ao atendente o seu código do Clube antes de pagar: lá, a cada R$ 1,00 pago em produtos, sem a taxa de serviço e sem a parte paga pela empresa do convênio, e os pontos entram quando a conta é paga no caixa. Para usar os pontos, a troca por prêmios é só para consumir ou retirar na loja: nunca na entrega.";
+export const TEXTO_DOS_PONTOS_ONDE_TROCA = "Você ganha pontos nos pedidos de entrega e nos de retirada, e também na loja (mesa ou balcão). Na loja, mostre ao atendente o seu código do Clube antes de pagar: você ganha {pontos} a cada R$ 1,00 pago em produtos, sem a taxa de serviço e sem a parte paga pela empresa do convênio, e os pontos entram quando a conta é paga no caixa. A troca de pontos por prêmios é só para consumir ou retirar na loja: nunca na entrega.";
 export const TEXTO_DOS_PONTOS_QUANDO_ENTRAM = "Os pontos entram quando o pagamento do pedido é confirmado. O resumo do pedido mostra, antes de pagar, quantos pontos ele vai dar.";
 export const TEXTO_DOS_PONTOS_VALIDADE = "Os pontos valem por {meses}, contados do dia em que entram. Cada grupo de pontos (e cada presente) vence na sua própria data, e ao usar pontos os que vencem primeiro vão primeiro.";
 export const TEXTO_DOS_PONTOS_CANCELADO = "Se um pedido for cancelado ou devolvido, os pontos que ele deu e que ainda não venceram saem do seu saldo.";
@@ -41,7 +41,7 @@ export function regrasDosPontos(r: { pontosPorReal: number; validadeMeses: numbe
   if (!r) return [TEXTO_DOS_PONTOS_DESLIGADOS];
   return [
     TEXTO_DOS_PONTOS_COMO_GANHA.replace("{pontos}", textoDosPontos(r.pontosPorReal)),
-    TEXTO_DOS_PONTOS_ONDE_TROCA,
+    TEXTO_DOS_PONTOS_ONDE_TROCA.replace("{pontos}", textoDosPontos(r.pontosPorReal)),
     TEXTO_DOS_PONTOS_QUANDO_ENTRAM,
     TEXTO_DOS_PONTOS_VALIDADE.replace("{meses}", textoDosMeses(r.validadeMeses)),
     TEXTO_DOS_PONTOS_CANCELADO,

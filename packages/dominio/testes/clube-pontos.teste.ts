@@ -235,9 +235,10 @@ describe("as regras dos pontos para o cliente", () => {
       TEXTOS_DOS_PONTOS_PROVISORIOS,
     ].join("\n");
     expect({ v: VERSAO_DAS_REGRAS_DOS_PONTOS, r: resumo(todos) }).toEqual({ v: "2026-12-24b", r: resumo(todos) });
-    expect(resumo(todos)).toBe("c39b4e80680e35ba");
+    expect(resumo(todos)).toBe("ebd87453526f4703");
     // Responsável, 24/12/2026: "ganha pontos no delivery, troca só na loja".
     expect(TEXTO_DOS_PONTOS_ONDE_TROCA).toMatch(/pedidos de entrega e nos de retirada.*só para consumir ou retirar na loja: nunca na entrega/);
+    // Na loja (parte 5b; revisão do PR 408, BAIXO 13): quantos pontos por real, com o mesmo número do app.
     // H40 (aprovada em 22/12/2026): no cancelamento saem só os pontos que ainda não venceram (versão 2026-12-22b; a P2 do
     // jurídico segue aberta). E a ordem dos lotes da parte 4: os que vencem primeiro.
     expect(TEXTO_DOS_PONTOS_CANCELADO).toBe("Se um pedido for cancelado ou devolvido, os pontos que ele deu e que ainda não venceram saem do seu saldo.");
@@ -245,7 +246,8 @@ describe("as regras dos pontos para o cliente", () => {
     expect(regrasDosPontos(null)).toEqual([TEXTO_DOS_PONTOS_DESLIGADOS]);
     const r = regrasDosPontos({ pontosPorReal: 2, validadeMeses: 12 });
     expect(r[0]).toContain("Você ganha 2 pontos a cada R$ 1,00");
-    expect(r[1]).toBe(TEXTO_DOS_PONTOS_ONDE_TROCA);
+    expect(r[1]).toBe(TEXTO_DOS_PONTOS_ONDE_TROCA.replace("{pontos}", "2 pontos"));
+    expect(r[1]).toContain("Na loja, mostre ao atendente o seu código do Clube antes de pagar: você ganha 2 pontos a cada R$ 1,00 pago em produtos");
     expect(r[3]).toContain("valem por 12 meses");
     // H17 (responsável, 22/12/2026): os pontos usados num pedido devolvido não voltam, e o saldo pode ficar negativo.
     expect(r).toContain(TEXTO_DOS_PONTOS_USADOS_NAO_VOLTAM);

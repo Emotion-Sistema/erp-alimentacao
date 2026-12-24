@@ -16,7 +16,8 @@ import { novaChave } from "../acoes-do-pedido";
 import "./clube-na-comanda.css";
 
 type ClubeDaComanda = {
-  nome: string;
+  nome: string | null;
+  saiu: boolean;
   alerta: string | null;
   itensParaOutra: number[];
   premios: { premioId: number; nome: string; pontos: number; alcanca: boolean }[] | null;
@@ -96,8 +97,13 @@ export function ClubeNaComanda({ pedidoId, itensAbertos, aoMudar }: { pedidoId: 
     <section className="np-clube" aria-label="Clube E-MOTION" data-testid="clube-na-comanda">
       <div className="np-clube__cab">
         <SeloDeSituacao situacao="info">Clube E-MOTION</SeloDeSituacao>
-        <b data-testid="membro-da-comanda">{clube.nome}</b>
+        <b data-testid="membro-da-comanda">{clube.saiu ? "Membro saiu do Clube" : clube.nome}</b>
       </div>
+      {clube.saiu && (
+        <Aviso tipo="atencao">
+          <span data-testid="membro-saiu">O membro desta comanda saiu do Clube ou apagou a conta: os pontos não entram. Tire o Clube desta comanda.</span>
+        </Aviso>
+      )}
       {clube.alerta && (
         <p className="np-clube__alerta" role="note" data-testid="alerta-da-comanda">
           {clube.alerta}

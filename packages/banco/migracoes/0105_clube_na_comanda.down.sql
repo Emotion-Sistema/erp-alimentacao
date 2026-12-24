@@ -1,11 +1,11 @@
--- Volta da 0103 (Clube, parte 5b). Recusada se já houver código do Clube para a comanda, comanda identificada ou movimento de
+-- Volta da 0105 (Clube, parte 5b). Recusada se já houver código do Clube para a comanda, comanda identificada ou movimento de
 -- pontos da comanda: a volta apagaria o registro (RC-17).
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM clube_codigo_comanda) OR EXISTS (SELECT 1 FROM pedido_clube) THEN
-    RAISE EXCEPTION 'Volta da 0103 recusada: há código do Clube ou comanda identificada.';
+    RAISE EXCEPTION 'Volta da 0105 recusada: há código do Clube ou comanda identificada.';
   END IF;
   IF EXISTS (SELECT 1 FROM clube_ponto_movimento WHERE conta_evento_id IS NOT NULL OR pedido_item_id IS NOT NULL) THEN
-    RAISE EXCEPTION 'Volta da 0103 recusada: há pontos do Clube da comanda no extrato.';
+    RAISE EXCEPTION 'Volta da 0105 recusada: há pontos do Clube da comanda no extrato.';
   END IF;
 END $$;
 
@@ -401,7 +401,7 @@ BEGIN
 END $$;
 
 -- A entrada da cópia volta a ser pela conta (a da 0102), com as mesmas permissões.
-DROP FUNCTION clube_entrada_da_sessao(bytea);
+DROP FUNCTION clube_entrada_da_sessao(text);
 CREATE FUNCTION clube_entrada_da_conta(p_conta integer)
 RETURNS TABLE (pedida_em timestamptz, cpf_cifrado text, nascimento date, cep text, endereco jsonb, ofertas boolean, alergenicos text[], outra boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
@@ -457,8 +457,14 @@ ALTER TABLE clube_ponto_movimento ADD CONSTRAINT clube_ponto_movimento_forma CHE
   ELSE pontos > 0 AND lote_id IS NULL AND versao_id IS NULL AND expira_em IS NOT NULL AND presente IS NOT NULL AND presente_ref IS NOT NULL
 END);
 
+DROP TRIGGER cliente_conta_fim_apaga_codigos_do_clube ON cliente_conta_fim;
+DROP FUNCTION cliente_conta_fim_apaga_codigos_do_clube();
+DROP FUNCTION clube_codigos_comanda_limpar();
+DROP FUNCTION clube_codigo_comanda_novo(text);
+DROP FUNCTION clube_codigo_comanda_livre(text[]);
 DROP TABLE pedido_clube_cortesia;
 DROP TABLE pedido_clube_fim;
 DROP TABLE pedido_clube;
 DROP TABLE clube_codigo_comanda;
 DROP FUNCTION clube_codigo_comanda_confere();
+DROP FUNCTION clube_codigo_comanda_so_pela_limpeza();

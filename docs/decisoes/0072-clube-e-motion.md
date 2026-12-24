@@ -11,8 +11,8 @@
   "Clube: membros") na `main` (migração 0100, PR 401); H28 respondida em 22/12; H29, H30 e H31 aprovadas pela autorização de
   24/12, noite; H80 a H89 e H110 aplicadas como recomendado (seção "Parte 7 em detalhe"). Parte 5a (alergias no pedido e na
   cozinha, cópia dos dados; migração 0102, branch `feat/s12-clube-p5a-alergias`, PR 404) com as hipóteses H90 a H97,
-  seguidas como recomendado. Parte 5b (o Clube na mesa e no balcão; migração 0103, branch
-  `feat/s12-clube-p5b-mesa`) com as hipóteses H98 a H108, também seguidas como recomendado.** Nada no ar.
+  seguidas como recomendado. Parte 5b (o Clube na mesa e no balcão; migração 0105, branch
+  `feat/s12-clube-p5b-mesa`) com as hipóteses H98 a H109, também seguidas como recomendado.** Nada no ar.
 - Assunto da sessão: S12 Clube E-MOTION (RC-21; RC-07 S12; RC-13 §3a; RC-17; RC-06; ideias 12 e 21)
 - Continua: 0024 (base do Clube e o adendo de 17/12: só os sócios mudam, cada troca vale daqui para frente), 0053 (conta
   do cliente), 0057 a 0060 (pagamento online, convênio e papel da loja), 0061 e 0062 (desconto de funcionário), 0066
@@ -970,7 +970,7 @@ cópia dos dados) e **5b** (o Clube na mesa e no balcão, pelo atendente e pelo 
 7. **(BAIXO, registrado) A loja lê as contas de todos:** o papel `erp_loja` lê `cliente_dados`, as alergias e os aceites de
    todas as contas; o filtro pela conta logada é do código (como desde a 0053). Risco aceito: uma loja invadida leria esses
    dados; a chave do Clube (CPF) continua só na loja e a gestão não lê as alergias.
-- **Rodada 2 da revisão do PR 404 (APROVADO), três BAIXO levados para a parte 5b (migração 0103):** a função da entrada em
+- **Rodada 2 da revisão do PR 404 (APROVADO), três BAIXO levados para a parte 5b (migração 0105):** a função da entrada em
   conferência para a cópia passou a achar a conta pelo resumo do segredo da sessão, dentro do banco
   (`clube_entrada_da_sessao(resumo)`, no lugar de `clube_entrada_da_conta(conta)`, que aceitava qualquer conta); o teste da
   limpeza diz que a marca `erp.para_quem_limpeza` é um parâmetro que o dono da tabela poderia ligar, e que a proteção de
@@ -993,9 +993,9 @@ cópia dos dados) e **5b** (o Clube na mesa e no balcão, pelo atendente e pelo 
 - `apps/loja/testes/clube-api.teste.ts`: a ação `copia` (Origin, corpo estrito, 401 sem conta, anexo, sem cache, CPF
   completo, limite por IP). `loja-online.teste.ts`: o campo novo do cardápio. Ensaio da homologação: os papéis novos.
 
-## Parte 5b em detalhe (construída na branch `feat/s12-clube-p5b-mesa`, migração 0103)
+## Parte 5b em detalhe (construída na branch `feat/s12-clube-p5b-mesa`, migração 0105)
 - **Identificar o membro na comanda (H98, H103, H104):** em "Sua conta", o membro toca "Mostrar meu código do Clube" e o app
-  mostra 6 números que valem 5 minutos e servem uma vez (no banco, só o resumo; o prazo é do banco). Na comanda (Novo
+  mostra 6 números que valem 5 minutos e servem uma vez (sorteados pelo banco; no banco, só o resumo; o prazo é do banco). Na comanda (Novo
   pedido) ou na conta do caixa, "Cliente do Clube E-MOTION? Digite o código do app": o atendente (ou o caixa) digita e a
   comanda fica com o membro (`pedido_clube`, um por comanda, só pela função `clube_comanda_identificar`, com a trava do
   pedido). Nada de CPF, telefone ou nome digitado. Código errado, vencido ou já usado: "Código do Clube inválido ou vencido"
@@ -1027,7 +1027,8 @@ cópia dos dados) e **5b** (o Clube na mesa e no balcão, pelo atendente e pelo 
   pagamento.
 - **Permissões (decisão 0011):** `clube.identificar_na_comanda` (atendente, caixa, supervisor e acima) e
   `clube.atender_na_comanda` (os mesmos, menos o caixa), conferidas em cada rota (`/api/pedidos/clube...`) e na auditoria.
-  Papéis: a gestão lê as tabelas novas e grava só pelas funções; o worker não lê nada; a loja só grava o código.
+  Papéis: a gestão lê as tabelas da comanda (nunca os códigos) e grava só pelas funções; o worker não lê nada (só limpa os
+  códigos vencidos pela função); a loja pede o código só pela função, amarrada à sessão.
 - **Textos ao cliente:** regras dos pontos e dos prêmios em versão **2026-12-24b** (ganhar e trocar na mesa e no balcão com o
   código; a troca na loja não soma com outro desconto; os pontos voltam se o prêmio sair antes da cozinha; a cortesia pedida
   ao atendente). Os aceites não mudam (H108). Pergunta P12 ao jurídico (a mesa e o balcão).
@@ -1067,9 +1068,52 @@ cópia dos dados) e **5b** (o Clube na mesa e no balcão, pelo atendente e pelo 
   aceite das alergias já diz "avisar a equipe na hora de preparar o meu pedido". Mudaram só as regras dos pontos e dos
   prêmios (2026-12-24b), que vão ao jurídico com o dossiê. **Recomendação:** sim. *Aprovada pela autorização de 24/12,
   noite.*
+- **H109. Funcionário que é membro e o teto de comandas por dia (revisão do PR 408, M4):** sem regra, quem da equipe é
+  membro poderia digitar o próprio código nas comandas de clientes que não são do Clube e ganhar os pontos deles. Por isso:
+  (1) quem digita o código não identifica uma conta ligada a ele como funcionário (`cliente_funcionario`, mesmo que o
+  vínculo já tenha terminado): "Esta conta do Clube é sua: peça a outra pessoa da equipe"; (2) cada conta entra em no
+  máximo **5 comandas por dia** (no fuso da unidade, uma conta de cada vez, contadas pelo banco); a 6ª é recusada e os
+  sócios recebem um alerta (sócio investidor, sócio gerente e programador: quem vê a aba dos sócios), um por comanda
+  recusada, com o número da conta e do pedido, sem o nome; (3) a ficha do membro, na aba "Clube: membros", mostra quantas
+  comandas cada pessoa da equipe identificou com aquela conta (total, de hoje e a última). **Alternativa:** sem teto, só a
+  ficha; ou o teto menor (3). **Recomendação:** as três, com o teto de 5. *Aprovada pela autorização de 24/12, noite
+  (decisão do coordenador, revisão do PR 408).*
+
+### Revisão do PR 408 (REPROVADO por MÉDIOs pequenos, 24/12/2026), corrigida na mesma branch
+- **M1 (dinheiro):** na conta dividida, o desconto do prêmio era repartido entre todos (Ana com prato 45,50 e o café do
+  prêmio 7,00, Bia com prato 45,50, divisão por item: Ana pagava 48,75 e Bia 42,25). Agora a linha do prêmio vale zero na
+  partilha e o desconto dela não é repartido: o prêmio só abate de quem ficou com ele (cada uma paga 45,50 mais o serviço).
+  Testes com divisão por item, por valor e em partes iguais, com a taxa de serviço, e os pontos sobre 91,00.
+- **M2:** o limite de códigos errados (H104) lia e somava depois: 40 em paralelo passavam do teto de 10. Agora cada
+  tentativa reserva antes de conferir (a soma atômica de `limite_tentativa`); o código certo e as recusas que não são erro
+  devolvem a reserva. Testes de rajada com quatro conexões (a pessoa: 40 tentativas, 10 conferidas) e da unidade (várias
+  pessoas).
+- **M3:** merge da `main` (com a 0104); a migração passou a **0105** (vem depois da última da `main`) e a volta foi
+  conferida.
+- **M4:** a H109 acima.
+- **BAIXO 5:** a loja lê o resumo das sessões de todas as contas, então as funções da loja recebem o **segredo** da sessão
+  e calculam o resumo dentro do banco: `clube_entrada_da_sessao(segredo)` e `clube_codigo_comanda_novo(segredo)`. A loja
+  não grava mais direto em `clube_codigo_comanda`.
+- **BAIXO 6:** a gestão não lê mais `clube_codigo_comanda` (as funções da comanda leem por ela).
+- **BAIXO 7:** o código é sorteado no banco (50 sorteios de 32 bits do sorteio forte do PostgreSQL, um de cada vez) e
+  sorteado de novo se bater com um código ainda valendo e não usado (`clube_codigo_comanda_livre`); se nenhum servir, recusa.
+- **BAIXO 8:** os códigos não usados saem 1 dia depois de vencer (tarefa nova do worker, `clube_codigos_comanda_limpar`) e
+  na exclusão da conta (gatilho no fim da conta); os usados ficam (a comanda identificada aponta para eles; só o resumo de um
+  código que não vale mais). Ninguém apaga direto (nenhum papel tem DELETE; o gatilho confere a marca das funções).
+- **BAIXO 9:** comanda com membro que saiu do Clube ou apagou a conta mostra "Membro saiu do Clube" e deixa tirar (antes
+  ficava presa: nem mostrava o membro nem deixava identificar outro).
+- **BAIXO 10:** testes de disputa da mesma conta entre a loja e a comanda: a troca (a loja pagando com prêmio e o atendente
+  trocando ao mesmo tempo, saldo para uma) e a cortesia de aniversário (pedida pelos dois lados): entra uma vez, três voltas.
+- **BAIXO 11:** `clube_comanda_trocar` e `clube_comanda_para_outra` travam o pedido antes (a ordem de sempre: o pedido,
+  depois a conta).
+- **BAIXO 12:** teste de tela do caixa vendo o bloco do Clube na conta (o nome e o alerta, sem troca nem cortesia) e os
+  pontos entrando depois de receber.
+- **BAIXO 13:** a frase das regras dos pontos sobre a loja estava quebrada e sem quantos pontos por real; corrigida dentro
+  da versão 2026-12-24b (ainda não está na `main` nem foi aceita por ninguém real): "Na loja, mostre ao atendente o seu
+  código do Clube antes de pagar: você ganha {pontos} a cada R$ 1,00 pago em produtos...".
 
 ### Evidência da parte 5b (24/12/2026)
-- `packages/dominio/testes/clube-comanda.teste.ts` (19 testes; PostgreSQL real; a loja pelo `erp_loja`, a comanda, o caixa e
+- `packages/dominio/testes/clube-comanda.teste.ts` (29 testes; os 8 da revisão do PR 408 no fim; PostgreSQL real; a loja pelo `erp_loja`, a comanda, o caixa e
   a produção pelo `erp_app`, o worker; duas conexões nas disputas): o código (só membro, resumo, prazo do banco, limite);
   identificar (certo com espaço, uso único, errado, vencido, já identificada, formato, campo a mais, paga, auditoria sem o
   código, Clube desligado); quem pode (cozinheira não, caixa só identifica, supervisor); o limite de erros; dois ao mesmo
@@ -1081,7 +1125,7 @@ cópia dos dados) e **5b** (o Clube na mesa e no balcão, pelo atendente e pelo 
   mesma chave, 4º prêmio; duas ao mesmo tempo, três voltas; tirar e desistir devolvem, cancelar depois da cozinha não;
   quantidade; H102 nos dois sentidos e no banco; envio por partes; tirar o Clube com prêmio); a cortesia (na semana, uma
   vez, a loja recusa depois, fora da semana, sem membro, quem lançou, a troca com os pontos dela, nenhum pagamento criado).
-- `packages/banco/testes/migracao-0103.teste.ts`: ida (colunas, permissões, caminho de busca), volta recusada com código,
+- `packages/banco/testes/migracao-0105.teste.ts`: ida (colunas, permissões, caminho de busca), volta recusada com código,
   comanda ou movimento, volta letra por letra das 4 funções e da regra do extrato, e ida de novo.
 - `apps/loja/testes/clube-api.teste.ts` (a ação `clube-codigo`), `apps/gestao/testes/matriz-api.teste.ts` (as 6 rotas, cargo
   por cargo), `packages/dominio/testes/matriz.teste.ts`, os textos presos às versões novas (`clube-pontos`, `clube-premios`),

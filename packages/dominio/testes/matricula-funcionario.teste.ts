@@ -474,6 +474,6 @@ describe("o papel da loja e o site não leem a matrícula nem o CPF", () => {
     // A única exceção, que não é da equipe: a entrada no Clube que espera a conferência devolve à loja o CPF CIFRADO do próprio
     // cliente (a da sessão do próprio aparelho), para a cópia dos dados dele (migração 0102, revisão do PR 404, item 3). Nenhuma devolve
     // matrícula nem o CPF de funcionário.
-    expect(funcoes.rows).toEqual([{ f: "clube_entrada_da_sessao(bytea)" }]);
+    expect(funcoes.rows).toEqual([{ f: "clube_entrada_da_sessao(text)" }]);
   });
 });

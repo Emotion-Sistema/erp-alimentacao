@@ -15,12 +15,16 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { criarBanco, sql, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
+  abrirPedido,
   apagarContaDoCliente,
   calcularConta,
+  codigoDoClubeParaComanda,
   CARTAO_NAO_CONFIRMADO,
   conferirPagamentosOnline,
   decidirPedidoDeVinculo,
+  desistirDoPedido,
   FATURA_DESFEITA,
+  identificarNaComanda,
   ligarContaAoConvenio,
   PIX_NAO_GERADO,
   ProvedorCartaoSimulado,
@@ -79,6 +83,7 @@ import {
   TEXTO_DOS_PONTOS_VALIDADE,
   TROCA_MUDOU_AGORA,
   tratarAvisoPix,
+  trocarPontosNaComanda,
   vencerPontosDoClube,
   verClube,
   verPedidoOnline,
@@ -693,6 +698,25 @@ describe("disputas e o banco recusando o forjado", () => {
     expect(await saldo(m.contaId)).toBe(34);
     expect((await extrato(m.contaId)).filter((x) => x.tipo === "resgate")).toHaveLength(1);
     await encerrarOsAbertos(db, `premios-${s}`);
+  });
+
+  it("loja × comanda (revisão do PR 408, BAIXO 10): a troca pela loja e a troca na comanda da mesma conta, com saldo para uma: só uma passa", async () => {
+    const atendente = await atorDoCargo(db, "atendente");
+    for (let volta = 0; volta < 3; volta++) {
+      const m = await comPontos();
+      const premio = await premioDe(80);
+      const pedidoId = (await abrirPedido(app, atendente, { tipo: "balcao" })).pedidoId;
+      await identificarNaComanda(app, atendente, { pedidoId, codigo: (await codigoDoClubeParaComanda(loja, m.segredo, {})).codigo });
+      const rs = await Promise.allSettled([
+        pagar(m, UM_SUCO(), [premio], {}, loja),
+        trocarPontosNaComanda(app, atendente, { pedidoId, premioId: premio, pontosVistos: 80, chave: `troca-${s}-${++n}` }),
+      ]);
+      expect(rs.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+      expect(await saldo(m.contaId)).toBe(34);
+      expect((await extrato(m.contaId)).filter((x) => x.tipo === "resgate")).toHaveLength(1);
+      await desistirDoPedido(app, atendente, { pedidoId });
+      await encerrarOsAbertos(db, `premios-${s}`);
+    }
   });
 
   it("o banco recusa: item de prêmio com outros pontos, versão velha, outro produto, 2 unidades; pedido que não soma; troca sem saldo; nenhum papel grava direto", async () => {

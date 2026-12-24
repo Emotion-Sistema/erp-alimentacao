@@ -144,6 +144,7 @@ export async function calcularConta(
   // pontos o cobrem inteiro; na conta (e na nota, como na loja online, H19) entra como desconto. Não soma com outro desconto
   // (H100: o banco recusa um e outro).
   const premioCentavos = online ? 0 : await premiosNaConta(db, pedidoId, linhas);
+  // M1 da revisão do PR 408: a linha do prêmio fica marcada; na divisão ela e o desconto dela saem da partilha.
   const desconto: DescontoDaConta | null = online
     ? itensCentavos > 0 && online.desconto + online.resgate > 0
       ? { tipo: "valor", centavos: online.desconto + online.resgate, motivo: motivoOnline(online), autorizadoPor: "Loja online (sistema)" }
@@ -213,7 +214,8 @@ async function premiosNaConta(db: Banco, pedidoId: number, linhas: LinhaDaConta[
     await sql<{ id: number }>`SELECT ri.pedido_item_id AS id FROM clube_resgate_item ri WHERE ri.pedido_id = ${pedidoId}
       AND NOT EXISTS (SELECT 1 FROM clube_ponto_movimento m WHERE m.pedido_item_id = ri.pedido_item_id AND m.tipo = 'resgate_desfeito')`.execute(db)
   ).rows.map((x) => x.id);
-  return linhas.filter((l) => itens.includes(l.itemId)).reduce((t, l) => t + l.totalCentavos, 0);
+  for (const l of linhas) if (itens.includes(l.itemId)) l.premioDoClube = true;
+  return linhas.filter((l) => l.premioDoClube).reduce((t, l) => t + l.totalCentavos, 0);
 }
 
 async function descontoAtual(db: Banco, pedidoId: number, linhas: LinhaDaConta[], itens: number, semPessoa = false): Promise<DescontoDaConta | null> {

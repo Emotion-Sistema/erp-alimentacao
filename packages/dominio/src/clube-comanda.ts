@@ -1,5 +1,5 @@
 /**
- * Clube E-MOTION, parte 5b (decisão 0072; H20, H43, H71, H73, H78 e H98 a H106; migração 0103): o Clube na mesa e no balcão.
+ * Clube E-MOTION, parte 5b (decisão 0072; H20, H43, H71, H73, H78 e H98 a H109; migração 0105): o Clube na mesa e no balcão.
  *
  * - Identificar (H98): o membro abre "Sua conta" no app e toca "Mostrar meu código do Clube": 6 números, que valem 5
  *   minutos e servem uma vez. O atendente (ou o caixa) digita o código na comanda. Nada de CPF, telefone ou nome digitado:
@@ -10,21 +10,23 @@
  *   num item (H100). O desconto do Clube não entra: é o desconto do aplicativo (H99).
  * - "Só o caixa marca Pago" continua: nada aqui recebe ou marca pagamento.
  * - Cada ação confere a permissão (`clube.identificar_na_comanda` ou `clube.atender_na_comanda`), a unidade do pedido e fica
- *   na auditoria. O banco confere de novo (funções da 0103).
+ *   na auditoria. O banco confere de novo (funções da 0105).
  */
-import { createHash, randomInt } from "node:crypto";
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { contaDaSessao } from "./cliente-conta";
 import { textoDoAlertaDeAlergia } from "./clube-membro-comum";
+import { COMANDAS_POR_DIA } from "./clube-membros-comum";
 import { premiosVigentes } from "./clube-premios";
 import { CORTESIA_FORA_DA_SEMANA, CORTESIA_INDISPONIVEL, CORTESIA_JA_PEDIDA } from "./clube-premios-comum";
 import { ErroDeRegra } from "./erros";
-import { reservarTentativa } from "./limite-tentativa";
+import { criarAlerta } from "./avisos";
+import { reservarParaDevolver, reservarTentativa } from "./limite-tentativa";
 import { validar } from "./loja-online-esquemas";
 import { inserirItem, travarPedido } from "./pedidos";
-import { pode, type Acao } from "./permissoes";
+import { CARGOS, pode, type Acao } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
 
 const MAIOR_ID = 2_147_483_647;
@@ -44,6 +46,9 @@ export const SEM_MEMBRO_NA_COMANDA = "Esta comanda não tem membro do Clube.";
 export const PREMIO_NA_COMANDA = "Esta comanda tem prêmio do Clube: outro desconto não entra junto. Para dar o desconto, tire o prêmio antes.";
 export const DESCONTO_NA_COMANDA = "Esta comanda já tem desconto: o prêmio do Clube não entra junto. Tire o desconto antes (no caixa).";
 export const PREMIO_FICA_NA_RODADA = "O prêmio do Clube vai na rodada em que foi trocado: envie com ele.";
+/** H109 (revisão do PR 408, M4): quem da equipe é ligado à conta não identifica a própria conta; 5 comandas por dia. */
+export const PROPRIA_CONTA_DO_FUNCIONARIO = "Esta conta do Clube é sua (ligada ao seu usuário): peça a outra pessoa da equipe para digitar o código.";
+export const TETO_DE_COMANDAS_DO_DIA = `Este membro já está em ${COMANDAS_POR_DIA} comandas hoje: o Clube não entra em mais uma. Os sócios foram avisados.`;
 
 /** O código digitado: só os 6 números (espaços e traço são ignorados). */
 const esquemaCodigo = z
@@ -57,8 +62,10 @@ export const resumoDoCodigoDoClube = (codigo: string) => createHash("sha256").up
 
 /** O que a comanda mostra do Clube. Nunca CPF, telefone, e-mail ou o saldo em número (só se os pontos dão para cada prêmio). */
 export type ClubeNaComanda = {
-  /** O primeiro nome da conta (para o atendente chamar). */
-  nome: string;
+  /** O primeiro nome da conta (para o atendente chamar); nulo se o membro saiu do Clube ou apagou a conta. */
+  nome: string | null;
+  /** O membro saiu do Clube ou apagou a conta depois de identificado (revisão do PR 408, BAIXO 9): só dá para tirar. */
+  saiu: boolean;
   /** "ALERGIA: glúten, ovos" (só os nomes), ou nulo. */
   alerta: string | null;
   /** Itens marcados "para outra pessoa" (sem o alerta na cozinha). */
@@ -100,8 +107,9 @@ export async function codigoDoClubeParaComanda(db: Banco, segredo: unknown, dado
   if (membro === null) throw new ErroDeRegra("conflito", "O código é só para quem está no Clube E-MOTION.");
   if (!(await reservarTentativa(db, [{ chave: `clube-codigo:hora:conta:${c.contaId}`, maximo: LIMITES_DA_COMANDA.codigosPorHora, janela: "hora" }])))
     throw new ErroDeRegra("bloqueado", "Você já pediu muitos códigos agora. Espere um pouco e tente de novo.");
-  const codigo = String(randomInt(0, 1_000_000)).padStart(6, "0");
-  await sql`INSERT INTO clube_codigo_comanda (conta_id, resumo, expira_em) VALUES (${c.contaId}, ${resumoDoCodigoDoClube(codigo)}, now())`.execute(db);
+  // O banco sorteia o código, amarrado à sessão do aparelho (revisão do PR 408, BAIXOS 5 e 7): a loja não grava a tabela.
+  const codigo = (await sql<{ c: string | null }>`SELECT clube_codigo_comanda_novo(${segredo as string}) AS c`.execute(db)).rows[0]!.c;
+  if (!codigo) throw new ErroDeRegra("nao_autenticado", "Entre na sua conta de novo (o código chega no e-mail).");
   return { codigo, minutos: MINUTOS_DO_CODIGO };
 }
 
@@ -114,12 +122,15 @@ export async function verClubeNaComanda(db: Banco, ator: Ator | null, pedidoId: 
   if (!p.success) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
   await pedidoDaUnidade(db, quem.unidadeId, p.data);
   const pc = (
-    await sql<{ conta_id: number; nome: string | null; aberta: boolean; premios: number }>`
-      SELECT a.conta_id, (SELECT d.nome FROM cliente_dados d WHERE d.conta_id = a.conta_id) AS nome, clube_comanda_aberta(${p.data}) AS aberta,
-        clube_premios_da_comanda(${p.data}) AS premios
+    await sql<{ conta_id: number; nome: string | null; ativo: boolean; aberta: boolean; premios: number }>`
+      SELECT a.conta_id, (SELECT d.nome FROM cliente_dados d WHERE d.conta_id = a.conta_id) AS nome, EXISTS (SELECT 1 FROM clube_membro m WHERE m.conta_id = a.conta_id
+          AND NOT EXISTS (SELECT 1 FROM clube_membro_fim f WHERE f.membro_id = m.id)) AS ativo,
+        clube_comanda_aberta(${p.data}) AS aberta, clube_premios_da_comanda(${p.data}) AS premios
       FROM clube_comanda_ativa(${p.data}) a`.execute(db)
   ).rows[0];
-  if (!pc || !pc.nome) return null;
+  if (!pc) return null;
+  // Saiu do Clube ou apagou a conta depois de identificado: a comanda não fica presa (dá para tirar o Clube dela).
+  if (!pc.nome || !pc.ativo) return { nome: null, saiu: true, alerta: null, itensParaOutra: [], premios: null, cortesia: null, premiosNaComanda: pc.premios };
   const al = (await sql<{ nomes: string[]; outra: boolean; itens_para_outra: number[] }>`SELECT nomes, outra, itens_para_outra FROM clube_comanda_alerta(${p.data})`.execute(db)).rows[0];
   const atende = pode(quem.cargoAtivo, "clube.atender_na_comanda");
   let premios: ClubeNaComanda["premios"] = null;
@@ -139,6 +150,7 @@ export async function verClubeNaComanda(db: Banco, ator: Ator | null, pedidoId: 
   }
   return {
     nome: pc.nome.split(" ")[0]!,
+    saiu: false,
     alerta: al ? textoDoAlertaDeAlergia(al.nomes, al.outra) : null,
     itensParaOutra: al?.itens_para_outra ?? [],
     premios,
@@ -158,14 +170,10 @@ export async function identificarNaComanda(db: Banco, ator: Ator | null, dados: 
     { chave: `clube-comanda:erro:pessoa:${quem.usuarioId}`, maximo: LIMITES_DA_COMANDA.errosPorPessoa10min, janela: "10min" as const },
     { chave: `clube-comanda:erro:unidade:${quem.unidadeId}`, maximo: LIMITES_DA_COMANDA.errosPorUnidadeHora, janela: "hora" as const },
   ];
-  // Os erros já contados na janela de agora (a mesma conta de limite-tentativa): passou do teto, nem confere o código.
-  const contados = (
-    await sql<{ pessoa: number; unidade: number }>`SELECT
-      coalesce((SELECT contagem FROM limite_tentativa WHERE chave = ${tetos[0]!.chave} AND janela = date_bin(interval '10 minutes', now(), timestamptz '2000-01-01 00:00:00+00')), 0) AS pessoa,
-      coalesce((SELECT contagem FROM limite_tentativa WHERE chave = ${tetos[1]!.chave} AND janela = date_trunc('hour', now())), 0) AS unidade`.execute(db)
-  ).rows[0]!;
-  const passou = (t: (typeof tetos)[number]) => (t === tetos[0] ? contados.pessoa : contados.unidade) >= t.maximo;
-  if (tetos.some(passou)) throw new ErroDeRegra("bloqueado", ERROS_DEMAIS);
+  // Cada tentativa reserva antes de conferir (revisão do PR 408, M2): rajada em paralelo não passa do teto; só o código
+  // errado fica contado (o resto devolve a reserva). Passou do teto: nem confere o código.
+  const reserva = await reservarParaDevolver(db, tetos);
+  if (!reserva.ok) throw new ErroDeRegra("bloqueado", ERROS_DEMAIS);
   const r = await db.transaction().execute(
     async (trx) =>
       (await sql<{ r: string }>`SELECT clube_comanda_identificar(${d.pedidoId}, ${resumoDoCodigoDoClube(d.codigo)}, ${quem.usuarioId}) AS r`.execute(trx)).rows[0]!.r,
@@ -176,12 +184,15 @@ export async function identificarNaComanda(db: Banco, ator: Ator | null, dados: 
     resultado: r === "identificado" ? "permitido" : "recusado",
     alvoTipo: "pedido",
     alvoId: d.pedidoId,
-    detalhes: { operacao: "identificar", resultado: r },
+    detalhes: { operacao: "identificar", resultado: r.startsWith("teto_do_dia:") ? "teto_do_dia" : r },
     ip: quem.ip,
   });
-  if (r === "codigo_invalido") {
-    await reservarTentativa(db, tetos);
-    throw new ErroDeRegra("conflito", CODIGO_INVALIDO);
+  if (r === "codigo_invalido") throw new ErroDeRegra("conflito", CODIGO_INVALIDO);
+  await reserva.devolver();
+  if (r === "proprio_funcionario") throw new ErroDeRegra("conflito", PROPRIA_CONTA_DO_FUNCIONARIO);
+  if (r.startsWith("teto_do_dia:")) {
+    await avisarSociosDoTeto(db, quem.unidadeId, d.pedidoId, Number(r.slice("teto_do_dia:".length)));
+    throw new ErroDeRegra("conflito", TETO_DE_COMANDAS_DO_DIA);
   }
   if (r === "ja_identificada") throw new ErroDeRegra("conflito", COMANDA_JA_IDENTIFICADA);
   if (r === "fechada") throw new ErroDeRegra("conflito", COMANDA_FECHADA_PARA_O_CLUBE);
@@ -189,9 +200,27 @@ export async function identificarNaComanda(db: Banco, ator: Ator | null, dados: 
   return verClubeNaComanda(db, ator, d.pedidoId);
 }
 
+/**
+ * H109: a conta passou de 5 comandas no dia. Os sócios (quem vê a aba dos sócios) recebem um alerta, um por comanda recusada,
+ * uma vez por comanda, com o número da conta e do pedido (sem nome: a ficha do membro, na aba dos sócios, mostra quem
+ * identificou cada comanda).
+ */
+async function avisarSociosDoTeto(db: Banco, unidadeId: number, pedidoId: number, contaId: number): Promise<void> {
+  const ja = await sql`SELECT 1 FROM aviso WHERE tipo = 'clube_comanda_teto' AND dados ->> 'pedidoId' = ${String(pedidoId)} AND criado_em > now() - interval '1 day'`.execute(db);
+  if (ja.rows.length > 0) return;
+  await criarAlerta(db, {
+    unidadeId,
+    paraCargos: CARGOS.filter((c) => pode(c, "clube.ver_membros")),
+    tipo: "clube_comanda_teto",
+    texto: `Clube E-MOTION: a conta nº ${contaId} chegou a ${COMANDAS_POR_DIA} comandas identificadas hoje e a seguinte (pedido ${pedidoId}) foi recusada. Veja na ficha do membro, na aba "Clube: membros", quem identificou cada comanda.`,
+    prioridade: "normal",
+    dados: { pedidoId: String(pedidoId), contaId },
+  });
+}
+
 const esquemaPedido = z.object({ pedidoId: id("Pedido") }, { error: "Dados inválidos." }).strict();
 
-/** Erro do banco com a dica (HINT) da 0103. */
+/** Erro do banco com a dica (HINT) da 0105. */
 const dicaDoBanco = (e: unknown, dica: string) => !!e && typeof e === "object" && (e as { hint?: string }).hint === dica;
 
 /** Tira o membro da comanda (engano): só com a comanda aberta e sem prêmio valendo. */

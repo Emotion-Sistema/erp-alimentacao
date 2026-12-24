@@ -1,7 +1,8 @@
 /**
  * As tarefas do Clube no worker, de hora em hora (decisão 0072): vencer os pontos (parte 3), dar os presentes (parte 4),
  * vencer as entradas para conferir que passaram do prazo (H44), apagar os carrinhos guardados há mais de 6 meses (parte 7,
- * H28) e apagar as escolhas "para quem" dos pedidos encerrados há 30 dias (parte 5a, H96). Cada uma roda SOZINHA (revisão do
+ * H28), apagar as escolhas "para quem" dos pedidos encerrados há 30 dias (parte 5a, H96) e os códigos do Clube para a
+ * comanda vencidos e não usados (parte 5b). Cada uma roda SOZINHA (revisão do
  * PR 396, item 1): a falha
  * de uma não impede as outras. O prazo de 30 dias da conferência é uma promessa do aceite (o cadastro guardado sai), e não
  * pode depender de os pontos ou os presentes darem certo; o mesmo vale para os 6 meses dos carrinhos.
@@ -19,7 +20,7 @@ export type RegistroDoWorker = (nivel: "info" | "erro", mensagem: string, extra?
 /** Uma tarefa: o que fazer e o que registrar quando dá certo (só números, sem dado pessoal). */
 export type TarefaDoWorker = { nome: string; fazer: () => Promise<Record<string, number> | null> };
 
-/** As cinco tarefas do Clube, na ordem de sempre. */
+/** As seis tarefas do Clube, na ordem de sempre. */
 export function tarefasDoClubeNoWorker(db: Banco): TarefaDoWorker[] {
   return [
     {
@@ -51,7 +52,6 @@ export function tarefasDoClubeNoWorker(db: Banco): TarefaDoWorker[] {
       fazer: async () => {
         const n = await vencerCarrinhosDoClube(db);
         return n > 0 ? { carrinhos: n } : null;
-        return n > 0 ? { carrinhos: n } : null;
       },
     },
     {
@@ -61,6 +61,15 @@ export function tarefasDoClubeNoWorker(db: Banco): TarefaDoWorker[] {
       fazer: async () => {
         const n = (await sql<{ n: number }>`SELECT pedido_item_para_quem_limpar(${DIAS_DA_ESCOLHA_PARA_QUEM}) AS n`.execute(db)).rows[0]!.n;
         return n > 0 ? { escolhas: n } : null;
+      },
+    },
+    {
+      // Revisão do PR 408 (BAIXO 8): os códigos do Clube para a comanda que não foram usados saem 1 dia depois de vencer
+      // (o prazo é do banco; os usados ficam, presos à comanda identificada).
+      nome: "apagar os códigos do Clube vencidos",
+      fazer: async () => {
+        const n = (await sql<{ n: number }>`SELECT clube_codigos_comanda_limpar() AS n`.execute(db)).rows[0]!.n;
+        return n > 0 ? { codigos: n } : null;
       },
     },
   ];

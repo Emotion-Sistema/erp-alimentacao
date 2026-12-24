@@ -1,5 +1,5 @@
--- 0103: Clube E-MOTION, parte 5b (decisão 0072; H20, H43, H71, H73, H78 e H98 a H108): o Clube na mesa e no balcão. Reversível
--- (0103 down, recusada se já houver código do Clube, comanda identificada ou movimento de pontos da comanda).
+-- 0105: Clube E-MOTION, parte 5b (decisão 0072; H20, H43, H71, H73, H78 e H98 a H109): o Clube na mesa e no balcão. Reversível
+-- (0105 down, recusada se já houver código do Clube, comanda identificada ou movimento de pontos da comanda).
 --
 -- 1. O membro mostra no app um código do Clube que muda (6 números, 5 minutos, uso único); o atendente (ou o caixa) digita o
 --    código na comanda e o membro fica identificado nela (um por comanda). Nada de CPF digitado: o código é a única porta.
@@ -23,7 +23,18 @@ CREATE TABLE clube_codigo_comanda (
 );
 CREATE INDEX clube_codigo_comanda_resumo ON clube_codigo_comanda (resumo, expira_em);
 CREATE INDEX clube_codigo_comanda_conta ON clube_codigo_comanda (conta_id, criado_em);
-CREATE TRIGGER clube_codigo_comanda_so_insercao BEFORE UPDATE OR DELETE ON clube_codigo_comanda FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
+CREATE TRIGGER clube_codigo_comanda_so_insercao BEFORE UPDATE ON clube_codigo_comanda FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
+-- Apagar, só pelas funções de limpeza (revisão do PR 408, BAIXO 8): o código não usado, depois do prazo ou na exclusão da
+-- conta. A marca é um parâmetro que as funções ligam só na transação delas; a proteção de verdade é nenhum papel ter DELETE.
+CREATE FUNCTION clube_codigo_comanda_so_pela_limpeza() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF coalesce(current_setting('erp.codigo_comanda_limpeza', true), '') <> 'sim' THEN
+    RAISE EXCEPTION 'O código do Clube só sai pela limpeza do banco.' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN OLD;
+END $$;
+REVOKE ALL ON FUNCTION clube_codigo_comanda_so_pela_limpeza() FROM PUBLIC;
+CREATE TRIGGER clube_codigo_comanda_so_pela_limpeza BEFORE DELETE ON clube_codigo_comanda FOR EACH ROW EXECUTE FUNCTION clube_codigo_comanda_so_pela_limpeza();
 CREATE TRIGGER clube_codigo_comanda_sem_truncate BEFORE TRUNCATE ON clube_codigo_comanda FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 CREATE FUNCTION clube_codigo_comanda_confere() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
@@ -36,6 +47,76 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION clube_codigo_comanda_confere() FROM PUBLIC;
 CREATE TRIGGER clube_codigo_comanda_confere BEFORE INSERT ON clube_codigo_comanda FOR EACH ROW EXECUTE FUNCTION clube_codigo_comanda_confere();
+
+-- O primeiro dos códigos sorteados que não bate com um código ainda valendo e não usado (nulo se todos batem). Só as funções
+-- do banco usam.
+CREATE FUNCTION clube_codigo_comanda_livre(p_candidatos text[]) RETURNS text
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  RETURN (SELECT x.c FROM unnest(p_candidatos) WITH ORDINALITY AS x(c, n)
+  WHERE x.c ~ '^[0-9]{6}$' AND NOT EXISTS (
+    SELECT 1 FROM clube_codigo_comanda k
+    WHERE k.resumo = encode(sha256(convert_to('clube-comanda:' || x.c, 'UTF8')), 'hex') AND k.expira_em > clock_timestamp()
+      AND NOT EXISTS (SELECT 1 FROM pedido_clube p WHERE p.codigo_id = k.id))
+  ORDER BY x.n LIMIT 1);
+END $$;
+REVOKE ALL ON FUNCTION clube_codigo_comanda_livre(text[]) FROM PUBLIC;
+
+-- 1a. O código novo (revisão do PR 408, BAIXOS 5 e 7): a loja passa o segredo da sessão do aparelho; o banco acha a conta
+--     (sessão aberta e no prazo, conta não apagada), sorteia os 6 números e sorteia de novo se o resumo bater com um código
+--     ainda valendo e não usado. Um sorteio de cada vez (a trava do banco). Devolve o código (só desta vez) ou nulo sem sessão.
+CREATE FUNCTION clube_codigo_comanda_novo(p_segredo text) RETURNS text
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  v_conta integer;
+  v_codigo text;
+BEGIN
+  SELECT s.conta_id INTO v_conta FROM cliente_sessao s
+  WHERE s.resumo = sha256(convert_to(p_segredo, 'UTF8')) AND s.encerrada_em IS NULL AND s.expira_em > now()
+    AND NOT EXISTS (SELECT 1 FROM cliente_conta_fim f WHERE f.conta_id = s.conta_id);
+  IF v_conta IS NULL THEN
+    RETURN NULL;
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtext('clube_codigo_comanda'));
+  -- 50 sorteios de 32 bits do sorteio forte do banco (gen_random_uuid), cada um em 6 números; fica o primeiro que não bate.
+  v_codigo := clube_codigo_comanda_livre(ARRAY(
+    SELECT lpad(((('x' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 8))::bit(32)::bigint) % 1000000)::text, 6, '0')
+    FROM generate_series(1, 50)));
+  IF v_codigo IS NOT NULL THEN
+    INSERT INTO clube_codigo_comanda (conta_id, resumo, expira_em)
+    VALUES (v_conta, encode(sha256(convert_to('clube-comanda:' || v_codigo, 'UTF8')), 'hex'), clock_timestamp());
+    RETURN v_codigo;
+  END IF;
+  RAISE EXCEPTION 'Não deu para sortear um código do Clube agora.' USING ERRCODE = 'check_violation';
+END $$;
+REVOKE ALL ON FUNCTION clube_codigo_comanda_novo(text) FROM PUBLIC;
+
+-- 1b. A limpeza dos códigos (revisão do PR 408, BAIXO 8): o worker apaga os não usados vencidos há mais de 1 dia; os usados
+--     ficam (a comanda identificada aponta para eles; só o resumo de um código que não vale mais).
+CREATE FUNCTION clube_codigos_comanda_limpar() RETURNS integer
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE n integer;
+BEGIN
+  PERFORM set_config('erp.codigo_comanda_limpeza', 'sim', true);
+  DELETE FROM clube_codigo_comanda c WHERE c.expira_em < clock_timestamp() - interval '1 day'
+    AND NOT EXISTS (SELECT 1 FROM pedido_clube x WHERE x.codigo_id = c.id);
+  GET DIAGNOSTICS n = ROW_COUNT;
+  PERFORM set_config('erp.codigo_comanda_limpeza', '', true);
+  RETURN n;
+END $$;
+REVOKE ALL ON FUNCTION clube_codigos_comanda_limpar() FROM PUBLIC;
+
+-- Na exclusão da conta (a marca do fim da conta): os códigos dela ainda não usados saem na hora.
+CREATE FUNCTION cliente_conta_fim_apaga_codigos_do_clube() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  PERFORM set_config('erp.codigo_comanda_limpeza', 'sim', true);
+  DELETE FROM clube_codigo_comanda c WHERE c.conta_id = NEW.conta_id AND NOT EXISTS (SELECT 1 FROM pedido_clube x WHERE x.codigo_id = c.id);
+  PERFORM set_config('erp.codigo_comanda_limpeza', '', true);
+  RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION cliente_conta_fim_apaga_codigos_do_clube() FROM PUBLIC;
+CREATE TRIGGER cliente_conta_fim_apaga_codigos_do_clube AFTER INSERT ON cliente_conta_fim FOR EACH ROW EXECUTE FUNCTION cliente_conta_fim_apaga_codigos_do_clube();
 
 -- 2. A comanda identificada (mesa ou balcão; um membro por comanda). Só pelas funções da gestão; só de inserção.
 CREATE TABLE pedido_clube (
@@ -98,12 +179,15 @@ REVOKE ALL ON FUNCTION clube_premios_da_comanda(integer) FROM PUBLIC;
 
 -- 2a. Identificar o membro na comanda pelo código (H98). Uma de cada vez por comanda (a trava do pedido). O código: o resumo
 --     que só UMA conta tem valendo agora, ainda não usado. Respostas sem dizer nada da conta: identificado, codigo_invalido,
---     ja_identificada, fechada, clube_desligado.
+--     ja_identificada, fechada, clube_desligado, proprio_funcionario (quem identifica é ligado à conta como funcionário,
+--     H109) e teto_do_dia:<conta> (a conta já está em 5 comandas identificadas hoje, H109; o número da conta vai para o
+--     alerta dos sócios, nunca para a tela). Trava: o pedido, depois a conta.
 CREATE FUNCTION clube_comanda_identificar(p_pedido integer, p_resumo text, p_por integer) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   k record;
   n integer;
+  v_fuso text;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM usuario u WHERE u.id = p_por AND u.ativo) THEN
     RAISE EXCEPTION 'Identificar na comanda sem uma pessoa ativa da equipe.' USING ERRCODE = 'check_violation';
@@ -131,6 +215,17 @@ BEGIN
   FOR UPDATE;
   IF clube_membro_ativo(k.conta_id) IS NULL THEN
     RETURN 'codigo_invalido';
+  END IF;
+  -- H109 (revisão do PR 408, M4): quem da equipe é ligado à conta (mesmo que o vínculo já tenha terminado) não identifica a
+  -- conta dele; e cada conta entra em no máximo 5 comandas por dia (no fuso da unidade), uma conta de cada vez.
+  IF EXISTS (SELECT 1 FROM cliente_funcionario f WHERE f.conta_id = k.conta_id AND f.usuario_id = p_por) THEN
+    RETURN 'proprio_funcionario';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtext('clube_comanda_conta'), k.conta_id);
+  SELECT coalesce(u.fuso_horario, 'America/Sao_Paulo') INTO v_fuso FROM pedido p JOIN unidade u ON u.id = p.unidade_id WHERE p.id = p_pedido;
+  IF (SELECT count(*) FROM pedido_clube x
+      WHERE x.conta_id = k.conta_id AND x.em >= date_trunc('day', clock_timestamp() AT TIME ZONE v_fuso) AT TIME ZONE v_fuso) >= 5 THEN
+    RETURN 'teto_do_dia:' || k.conta_id;
   END IF;
   INSERT INTO pedido_clube (pedido_id, conta_id, codigo_id, por) VALUES (p_pedido, k.conta_id, k.id, p_por);
   RETURN 'identificado';
@@ -171,6 +266,8 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM usuario u WHERE u.id = p_por AND u.ativo) THEN
     RAISE EXCEPTION 'Marcar o item sem uma pessoa ativa da equipe.' USING ERRCODE = 'check_violation';
   END IF;
+  -- A trava do pedido primeiro (a mesma ordem das outras funções da comanda: o pedido, depois a conta).
+  PERFORM 1 FROM pedido p WHERE p.id = p_pedido FOR UPDATE;
   IF NOT EXISTS (SELECT 1 FROM clube_comanda_ativa(p_pedido))
      OR NOT EXISTS (SELECT 1 FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id WHERE i.id = p_item AND r.pedido_id = p_pedido) THEN
     RAISE EXCEPTION 'Item não encontrado nesta comanda do Clube.' USING ERRCODE = 'no_data_found';
@@ -243,6 +340,8 @@ BEGIN
     RAISE EXCEPTION 'Troca na comanda sem uma pessoa ativa da equipe.' USING ERRCODE = 'check_violation';
   END IF;
   SELECT x.id, x.produto_id, r.pedido_id INTO i FROM pedido_item x JOIN pedido_rodada r ON r.id = x.rodada_id WHERE x.id = p_item;
+  -- A trava do pedido primeiro (o pedido, depois a conta, como nas outras funções da comanda).
+  PERFORM 1 FROM pedido p WHERE p.id = i.pedido_id FOR UPDATE;
   SELECT x.* INTO v FROM clube_premio_versao x WHERE x.id = clube_premio_vigente(p_premio);
   SELECT a.id, a.conta_id INTO pc FROM clube_comanda_ativa(i.pedido_id) a;
   IF i.id IS NULL OR v.id IS NULL OR pc.id IS NULL THEN
@@ -514,21 +613,21 @@ REVOKE ALL ON FUNCTION pedido_desconto_sem_premio_do_clube() FROM PUBLIC;
 CREATE TRIGGER pedido_desconto_sem_premio_do_clube BEFORE INSERT ON pedido_desconto FOR EACH ROW EXECUTE FUNCTION pedido_desconto_sem_premio_do_clube();
 
 -- 6. A entrada no Clube que espera a conferência, para a cópia dos dados (revisão do PR 404, rodada 2, BAIXO 1): a função
---    acha a conta pelo resumo do segredo da sessão do aparelho, dentro do banco (sessão aberta, no prazo, conta com dados),
+--    recebe o segredo da sessão do aparelho e acha a conta pelo resumo calculado dentro do banco (revisão do PR 408, BAIXO 5) (sessão aberta, no prazo, conta com dados),
 --    e não aceita mais o número de uma conta qualquer. A de antes (por conta) sai.
 DROP FUNCTION clube_entrada_da_conta(integer);
-CREATE FUNCTION clube_entrada_da_sessao(p_resumo bytea)
+CREATE FUNCTION clube_entrada_da_sessao(p_segredo text)
 RETURNS TABLE (pedida_em timestamptz, cpf_cifrado text, nascimento date, cep text, endereco jsonb, ofertas boolean, alergenicos text[], outra boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT c.pedida_em, d.cpf_cifrado, d.nascimento, d.cep, d.endereco, d.ofertas, d.alergenicos, d.outra
   FROM cliente_sessao s
   JOIN clube_entrada_conferencia c ON c.conta_id = s.conta_id
   JOIN clube_entrada_conferencia_dados d ON d.conferencia_id = c.id
-  WHERE s.resumo = p_resumo AND s.encerrada_em IS NULL AND s.expira_em > now()
+  WHERE s.resumo = sha256(convert_to(p_segredo, 'UTF8')) AND s.encerrada_em IS NULL AND s.expira_em > now()
     AND EXISTS (SELECT 1 FROM cliente_dados x WHERE x.conta_id = s.conta_id)
   ORDER BY c.id
 $$;
-REVOKE ALL ON FUNCTION clube_entrada_da_sessao(bytea) FROM PUBLIC;
+REVOKE ALL ON FUNCTION clube_entrada_da_sessao(text) FROM PUBLIC;
 
 -- 4. As funções trocadas (a volta devolve as de antes, letra por letra).
 CREATE OR REPLACE FUNCTION clube_pontos_lotes(p_conta integer) RETURNS TABLE (lote_id bigint, pontos integer, em timestamptz, expira_em timestamptz, restante integer)
@@ -753,7 +852,7 @@ BEGIN
   IF NEW.tipo <> 'conta_apagada' AND EXISTS (SELECT 1 FROM cliente_conta_fim f WHERE f.conta_id = NEW.conta_id) THEN
     RAISE EXCEPTION 'Pontos do Clube em conta apagada: nada é gravado.' USING ERRCODE = 'check_violation';
   END IF;
-  -- 0103 (parte 5b): os movimentos da comanda (mesa e balcão) têm a conferência própria.
+  -- 0105 (parte 5b): os movimentos da comanda (mesa e balcão) têm a conferência própria.
   IF NEW.conta_evento_id IS NOT NULL OR NEW.pedido_item_id IS NOT NULL THEN
     RETURN clube_ponto_movimento_confere_comanda(NEW);
   END IF;
@@ -881,7 +980,7 @@ BEGIN
   SELECT x.id, x.produto_id, x.quantidade, x.total_centavos, x.removido_em, x.escolha, r.pedido_id, pe.canal INTO i
     FROM pedido_item x JOIN pedido_rodada r ON r.id = x.rodada_id JOIN pedido pe ON pe.id = r.pedido_id WHERE x.id = NEW.pedido_item_id;
   SELECT x.* INTO v FROM clube_premio_versao x WHERE x.id = NEW.premio_versao_id;
-  -- 0103 (parte 5b): a troca na comanda (mesa ou balcão), lançada pelo atendente: a comanda aberta e identificada, o item na
+  -- 0105 (parte 5b): a troca na comanda (mesa ou balcão), lançada pelo atendente: a comanda aberta e identificada, o item na
   -- rodada que ainda não foi para a cozinha, no preço da loja, até 3 prêmios valendo, sem outro desconto na conta (H100).
   IF i.canal = 'loja' THEN
     IF i.id IS NULL OR i.pedido_id <> NEW.pedido_id OR i.removido_em IS NOT NULL OR i.quantidade <> 1 OR i.escolha IS DISTINCT FROM '{}'::jsonb
@@ -931,7 +1030,7 @@ CREATE OR REPLACE FUNCTION clube_membro_alergia_limpa_para_quem() RETURNS trigge
 DECLARE n integer;
 BEGIN
   PERFORM set_config('erp.para_quem_limpeza', 'sim', true);
-  -- 0103: os pedidos online da conta e as comandas em que ela foi identificada.
+  -- 0105: os pedidos online da conta e as comandas em que ela foi identificada.
   DELETE FROM pedido_item_para_quem q USING pedido_item i, pedido_rodada r
   WHERE q.pedido_item_id = i.id AND i.rodada_id = r.id
     AND (EXISTS (SELECT 1 FROM loja_pedido lp WHERE lp.pedido_id = r.pedido_id AND lp.conta_id = OLD.conta_id)
@@ -946,10 +1045,12 @@ END $$;
 
 -- 5. Permissões (o papeis.ts reaplica a cada implantação a partir de papeis-regras.ts; aqui, para quem migra sem ele). A
 --    gestão lê as tabelas da comanda (sem dado pessoal) e só grava pelas funções; o worker não lê nada delas; a loja só
---    grava o código (o resumo) do próprio membro.
+--    pede o código do próprio membro pela função (amarrada à sessão), sem ler nem gravar a tabela.
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN
-    GRANT SELECT ON clube_codigo_comanda, pedido_clube, pedido_clube_fim, pedido_clube_cortesia TO erp_app;
+    GRANT SELECT ON pedido_clube, pedido_clube_fim, pedido_clube_cortesia TO erp_app;
+    REVOKE SELECT ON clube_codigo_comanda FROM erp_app;
+    REVOKE EXECUTE ON FUNCTION clube_codigo_comanda_novo(text), clube_codigos_comanda_limpar(), clube_codigo_comanda_livre(text[]) FROM erp_app;
     REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON clube_codigo_comanda, pedido_clube, pedido_clube_fim, pedido_clube_cortesia FROM erp_app;
     GRANT EXECUTE ON FUNCTION clube_comanda_identificar(integer, text, integer), clube_comanda_tirar(integer, integer), clube_comanda_para_outra(integer, integer, integer),
       clube_comanda_alerta(integer), clube_comanda_cortesia(integer, integer), clube_comanda_trocar(integer, integer, integer),
@@ -957,14 +1058,17 @@ DO $$ BEGIN
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN
     REVOKE ALL ON clube_codigo_comanda, pedido_clube, pedido_clube_fim, pedido_clube_cortesia FROM erp_worker;
+    REVOKE EXECUTE ON FUNCTION clube_codigo_comanda_novo(text), clube_codigo_comanda_livre(text[]) FROM erp_worker;
+    GRANT EXECUTE ON FUNCTION clube_codigos_comanda_limpar() TO erp_worker;
     REVOKE EXECUTE ON FUNCTION clube_comanda_identificar(integer, text, integer), clube_comanda_tirar(integer, integer), clube_comanda_para_outra(integer, integer, integer),
       clube_comanda_alerta(integer), clube_comanda_cortesia(integer, integer), clube_comanda_trocar(integer, integer, integer),
       clube_comanda_cortesia_disponivel(integer) FROM erp_worker;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN
-    GRANT INSERT ON clube_codigo_comanda TO erp_loja;
-    GRANT EXECUTE ON FUNCTION clube_entrada_da_sessao(bytea) TO erp_loja;
+    REVOKE ALL ON clube_codigo_comanda FROM erp_loja;
+    GRANT EXECUTE ON FUNCTION clube_codigo_comanda_novo(text), clube_entrada_da_sessao(text) TO erp_loja;
+    REVOKE EXECUTE ON FUNCTION clube_codigos_comanda_limpar() FROM erp_loja;
   END IF;
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN REVOKE EXECUTE ON FUNCTION clube_entrada_da_sessao(bytea) FROM erp_app; END IF;
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN REVOKE EXECUTE ON FUNCTION clube_entrada_da_sessao(bytea) FROM erp_worker; END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN REVOKE EXECUTE ON FUNCTION clube_entrada_da_sessao(text) FROM erp_app; END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN REVOKE EXECUTE ON FUNCTION clube_entrada_da_sessao(text) FROM erp_worker; END IF;
 END $$;
