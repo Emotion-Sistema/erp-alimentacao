@@ -4,7 +4,11 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 
 ## Agora (para começar)
 
-- [ ] 👉 (24/12) Clube: responder "ok" (ou o que mudar) às hipóteses H73 a H78 da decisão 0072 (pendência na página de
+- [ ] 👉 (24/12) Clube H79: "ok" (aceitar por ora) ou "impedir" (conta apagada e recriada com o mesmo CPF ganha a
+  cortesia de novo no mesmo ano). Antes de ir ao ar.
+- [ ] 👉 (24/12) Entregas: quanto o motoboy recebe; bairros com taxa e tempo; pagar na entrega (sim/não, como); serviço de
+  mapa (agora não). Na página de acompanhamento.
+- [x] ✔ 24/12 ("Restante ok"; H75: ainda é teste) Clube: responder "ok" (ou o que mudar) às hipóteses H73 a H78 da decisão 0072 (pendência na página de
   acompanhamento).
 - [ ] 👉 (24/12, opcional) O servidor da homologação pede reinício ("System restart required"): num momento calmo, no
   terminal do servidor, `reboot`; o sistema volta sozinho em 1 a 2 minutos.
