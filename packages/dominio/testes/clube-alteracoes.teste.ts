@@ -391,7 +391,7 @@ describe("concorrência", () => {
       await db.transaction().execute(async (trx) => {
         await sql`SELECT pg_advisory_xact_lock(9702, hashtext(${nascimento}))`.execute(trx);
         corrida = Promise.allSettled([mudarEndereco(x, novo, "36010-010", loja), mudarEndereco(y, novo, "36010-010", outraLoja)]);
-        const esperando = async () => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND classid = 9702`.execute(db)).rows[0]!.n;
+        const esperando = async () => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND classid = 9702 AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`.execute(db)).rows[0]!.n;
         for (let i = 0; i < 200 && (await esperando()) < 2; i++) await new Promise((r) => setTimeout(r, 25));
         expect(await esperando()).toBe(2);
       });
