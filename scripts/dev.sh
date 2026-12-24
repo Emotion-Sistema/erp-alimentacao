@@ -47,7 +47,7 @@ if [ -z "${ERP_WEB_PUSH_CHAVE_PRIVADA:-}" ]; then
   unset par
 fi
 # Busca do CEP do Clube (decisão 0072): o simulador, sem sair da máquina (nunca em produção). A chave do Clube, no
-# desenvolvimento, é a de mentira do código (ERP_CHAVE_CLUBE vazia).
+# desenvolvimento, é a de mentira do código (ERP_CHAVE_CLUBE vazia). O mesmo para a chave do código da entrega (ERP_CHAVE_ENTREGA).
 export ERP_CEP_PROVEDOR="${ERP_CEP_PROVEDOR:-simulador}"
 
 echo

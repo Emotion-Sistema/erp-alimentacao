@@ -6,6 +6,26 @@
 /** No máximo 6 pedidos numa saída (H6 da decisão 0073; ajustável). */
 export const LIMITE_POR_SAIDA = 6;
 
+/** Erros seguidos no código que travam a entrega (H17 da decisão 0073, parte 2). */
+export const TENTATIVAS_DO_CODIGO = 3;
+
+/**
+ * A confirmação da entrega pelo código (E29 parte 2), para o motoboy e o caixa. NUNCA o código: só a situação.
+ * - `pedir`: o motoboy digita o código que o cliente vê na página do pedido;
+ * - `travado`: 3 erros seguidos; só o caixa libera (depois de falar com o cliente);
+ * - `sem_codigo`: o caixa falou com o cliente e liberou a entrega sem o código;
+ * - `indisponivel`: a entrega saiu sem código (faltou a chave do cofre no servidor); só com a liberação do caixa.
+ */
+export type ConfirmacaoDaEntrega = { situacao: "pedir" | "travado" | "sem_codigo" | "indisponivel"; restam: number };
+
+/** O que o caixa faz com o código (H23 e H26): mais 3 tentativas (só travado) ou entregar sem o código. */
+export const LIBERACOES_DO_CODIGO = ["nova_chance", "sem_codigo"] as const;
+export type LiberacaoDoCodigo = (typeof LIBERACOES_DO_CODIGO)[number];
+export const NOME_DA_LIBERACAO: Record<LiberacaoDoCodigo, string> = {
+  nova_chance: "Dar mais 3 tentativas (o cliente achou o código)",
+  sem_codigo: "Entregar sem o código (o cliente confirmou por telefone)",
+};
+
 export const MOTIVOS_NAO_ENTREGUE = ["ausente", "endereco_errado", "recusou", "outro"] as const;
 export type MotivoNaoEntregue = (typeof MOTIVOS_NAO_ENTREGUE)[number];
 export const NOME_DO_MOTIVO: Record<MotivoNaoEntregue, string> = {
@@ -58,6 +78,8 @@ export type PedidoNaExpedicao = {
   motivo: string | null;
   /** Quantas vezes já saiu (0: nunca). */
   tentativas: number;
+  /** Na rua: a confirmação pelo código (travado, liberado sem código...). Nunca o código. */
+  confirmacao: ConfirmacaoDaEntrega | null;
 };
 
 export type MotoboyNoTurno = {
@@ -104,6 +126,8 @@ export type EntregaDoMotoboy = {
   telefone: string | null;
   /** O motivo do "não entregue". */
   motivo: string | null;
+  /** Na rua: pedir o código, travado ou liberado pelo caixa. O motoboy nunca recebe o código. */
+  confirmacao: ConfirmacaoDaEntrega | null;
   em: { aceita: string | null; saiu: string | null; cheguei: string | null; fim: string | null };
 };
 

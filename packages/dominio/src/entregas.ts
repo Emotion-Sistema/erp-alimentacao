@@ -1,6 +1,6 @@
 /**
- * Entregas (E29 parte 1, decisão 0073; RC-14): a expedição no caixa e o aplicativo do motoboy. Sem dinheiro e sem código
- * (o código de confirmação é a parte 2; a prestação de contas, a parte 3).
+ * Entregas (E29 partes 1 e 2, decisão 0073; RC-14): a expedição no caixa, o aplicativo do motoboy e o código de confirmação.
+ * Sem dinheiro (a prestação de contas é a parte 3).
  *
  * - O pedido de entrega (loja online, "receber: entrega") pronto vai ao caixa pelo atendente ("Levei ao caixa", o Entregue
  *   do aviso de pronto). Na fila do caixa ele fica "Para sair"; quem tem `motoboys.organizar` monta a saída (1 a 6
@@ -9,17 +9,27 @@
  *   Cheguei, Entregue ou Não entregue (com o motivo). O Entregue fecha o pedido (Pago, que já veio online, e Entregue).
  * - Tudo só de inserção, com quem e quando (RC-17). Cada passo uma vez só por entrega (chave única): repetir devolve o
  *   mesmo resultado. Os gatilhos do banco (migração 0099) conferem de novo a ordem dos passos e o pedido.
+ * - Parte 2 (código): no Saí cada entrega ganha um código de 4 números (entregas-codigo.ts; o banco guarda só o sal e o
+ *   resumo). O Entregue do motoboy exige o código, conferido pelo banco (entrega_codigo_tentar, migração 0101); 3 erros
+ *   seguidos travam a entrega e avisam o caixa e o supervisor; o caixa (`entregas.liberar_codigo`) dá mais 3 tentativas ou
+ *   libera a entrega sem o código depois de falar com o cliente, com o motivo. Cada toque do Entregue tem a chave sorteada
+ *   pelo aparelho: o toque guardado sem sinal e reenviado conta uma vez só, com a hora do aparelho registrada.
  * - Nada aqui baixa estoque, cria ticket ou mexe no pagamento (RC-01; só o caixa marca Pago).
  */
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
+import { criarAviso } from "./avisos";
 import { tentarFecharPedido } from "./caixa-conta";
+import { criarCodigos, FORMATO_DO_CODIGO_DA_ENTREGA, resumoDoDigitado } from "./entregas-codigo";
 import {
+  LIBERACOES_DO_CODIGO,
   LIMITE_POR_SAIDA,
   MOTIVOS_NAO_ENTREGUE,
   NOME_DO_MOTIVO,
   PODE_SAIR,
+  TENTATIVAS_DO_CODIGO,
   TERMINOU,
+  type ConfirmacaoDaEntrega,
   type EntregaDoMotoboy,
   type Expedicao,
   type ItemDaEntrega,
@@ -52,7 +62,7 @@ function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
   return r.data;
 }
 
-async function daUnidade(db: Banco, ator: Ator | null, acao: "motoboys.organizar" | "entregas.proprias") {
+async function daUnidade(db: Banco, ator: Ator | null, acao: "motoboys.organizar" | "entregas.proprias" | "entregas.liberar_codigo") {
   const quem = await exigir(db, ator, acao, { tipo: "entrega" });
   if (!quem.unidadeId) throw new ErroDeRegra("sem_permissao", "Escolha a unidade em que está trabalhando.");
   return { ...quem, unidadeId: quem.unidadeId };
@@ -114,6 +124,25 @@ function situacaoDaEntrega(l: LinhaDaEntrega): SituacaoDaEntrega {
 const emAndamento = (l: LinhaDaEntrega) => !TERMINOU.includes(situacaoDaEntrega(l));
 const textoDoMotivo = (l: Pick<LinhaDaEntrega, "motivo" | "observacao">) =>
   l.motivo ? (l.motivo === "outro" && l.observacao ? l.observacao : NOME_DO_MOTIVO[l.motivo]) : null;
+
+/**
+ * A confirmação pelo código de cada entrega (na rua): se tem código, os erros seguidos e se o caixa liberou sem código.
+ * Nunca o código nem o resumo (a gestão não lê o resumo; o sal só para conferir o que o motoboy digitou).
+ */
+async function confirmacoesDas(db: Banco, entregaIds: number[]): Promise<Map<number, ConfirmacaoDaEntrega>> {
+  const saida = new Map<number, ConfirmacaoDaEntrega>();
+  if (!entregaIds.length) return saida;
+  const r = await sql<{ id: number; tem: boolean; erros: number; sem_codigo: boolean }>`
+    SELECT e.id, EXISTS (SELECT 1 FROM entrega_codigo c WHERE c.entrega_id = e.id) AS tem, entrega_codigo_erros_seguidos(e.id) AS erros,
+      EXISTS (SELECT 1 FROM entrega_codigo_liberacao l WHERE l.entrega_id = e.id AND l.tipo = 'sem_codigo') AS sem_codigo
+    FROM entrega e WHERE e.id = ANY(${entregaIds}::int[])`.execute(db);
+  for (const x of r.rows) {
+    const restam = Math.max(0, TENTATIVAS_DO_CODIGO - x.erros);
+    const situacao: ConfirmacaoDaEntrega["situacao"] = x.sem_codigo ? "sem_codigo" : !x.tem ? "indisponivel" : restam === 0 ? "travado" : "pedir";
+    saida.set(x.id, { situacao, restam });
+  }
+  return saida;
+}
 
 /** Os itens de cada pedido (o que vale: tirado do pedido não aparece), para conferir a sacola. */
 async function itensDosPedidos(db: Banco, pedidoIds: number[]): Promise<Map<number, ItemDaEntrega[]>> {
@@ -239,6 +268,8 @@ export async function verExpedicao(db: Banco, ator: Ator | null): Promise<Expedi
   const agora = (await sql<{ agora: Date }>`SELECT now() AS agora`.execute(db)).rows[0]!.agora;
   const pedidos = await pedidosDeEntrega(db, quem.unidadeId);
   const [situacoes, itens, motoboys] = await Promise.all([situacaoDosPedidos(db, pedidos), itensDosPedidos(db, pedidos.map((p) => p.id)), motoboysNoTurno(db, quem.unidadeId)]);
+  const naRua = [...situacoes.values()].filter((x) => x.situacao === "na_rua" && x.entrega).map((x) => x.entrega!.id);
+  const confirmacoes = await confirmacoesDas(db, naRua);
   const lista: PedidoNaExpedicao[] = pedidos.map((p) => {
     const s = situacoes.get(p.id)!;
     const e = s.entrega;
@@ -255,6 +286,7 @@ export async function verExpedicao(db: Banco, ator: Ator | null): Promise<Expedi
       entregaId: ativa?.id ?? null,
       motivo: s.situacao === "voltou" && e ? textoDoMotivo(e) : null,
       tentativas: e?.tentativas ?? 0,
+      confirmacao: s.situacao === "na_rua" && e ? (confirmacoes.get(e.id) ?? null) : null,
     };
   });
   // Os que estão com cada motoboy agora (atribuídos ou na rua) e desde quando ele está na rua.
@@ -360,7 +392,8 @@ export async function minhasEntregas(db: Banco, ator: Ator | null): Promise<Minh
       ORDER BY q.saida_id DESC, q.ordem`.execute(db)
   ).rows;
   const ids = [...new Set(linhas.map((l) => l.pedido_id))];
-  const [itens, contatos] = await Promise.all([
+  const durantes = linhas.filter((l) => ["saiu", "cheguei"].includes(situacaoDaEntrega(l))).map((l) => l.id);
+  const [itens, contatos, confirmacoes] = await Promise.all([
     itensDosPedidos(db, ids),
     ids.length
       ? sql<{ pedido_id: number; nome: string; telefone: string; endereco: Record<string, string | undefined> | null; bairro: string }>`
@@ -370,6 +403,7 @@ export async function minhasEntregas(db: Banco, ator: Ator | null): Promise<Minh
           FROM loja_pedido o JOIN loja_pedido_contato c ON c.loja_pedido_id = o.id
           WHERE o.pedido_id = ANY(${ids}::int[])`.execute(db)
       : Promise.resolve({ rows: [] }),
+    confirmacoesDas(db, durantes),
   ]);
   const contatoDe = new Map(contatos.rows.map((c) => [c.pedido_id, c]));
   const porSaida = new Map<number, SaidaDoMotoboy>();
@@ -395,6 +429,7 @@ export async function minhasEntregas(db: Banco, ator: Ator | null): Promise<Minh
       aReceberCentavos: 0,
       telefone: durante ? (c?.telefone ?? null) : null,
       motivo: textoDoMotivo(l),
+      confirmacao: durante ? (confirmacoes.get(l.id) ?? null) : null,
       em: { aceita: l.aceita?.toISOString() ?? null, saiu: l.saiu?.toISOString() ?? null, cheguei: l.cheguei?.toISOString() ?? null, fim: l.fim_em?.toISOString() ?? null },
     };
     const s = porSaida.get(l.saida_id) ?? { saidaId: l.saida_id, criadaEm: l.saida_criada_em.toISOString(), situacao: "terminada" as SaidaDoMotoboy["situacao"], entregas: [] };
@@ -441,8 +476,11 @@ export async function sairComASaida(db: Banco, ator: Ator | null, dados: unknown
     const andando = (await travarSaida(trx, d.saidaId, quem)).filter(emAndamento);
     if (!andando.length) throw new ErroDeRegra("conflito", "Esta saída já terminou.");
     if (andando.some((e) => !e.aceita)) throw new ErroDeRegra("conflito", "Toque em Aceitar antes de sair.");
-    for (const e of andando.filter((x) => !x.saiu))
+    const saindo = andando.filter((x) => !x.saiu);
+    for (const e of saindo)
       await noBanco(() => sql`INSERT INTO entrega_evento (entrega_id, tipo, por) VALUES (${e.id}, 'saiu', ${quem.usuarioId})`.execute(trx), "Esta saída mudou. Atualize a tela.");
+    // O código de cada entrega nasce no mesmo toque (parte 2): o cliente o vê na página do pedido junto do "Saiu".
+    await criarCodigos(trx, saindo.map((e) => e.id));
     return { saidaId: d.saidaId };
   });
 }
@@ -462,6 +500,11 @@ const esquemaPasso = z
       .regex(/^[^\p{Cc}]*$/u, "Texto com caractere inválido.")
       .optional()
       .transform((v) => (v ? v : undefined)),
+    // Parte 2: o código que o cliente mostrou (4 números), a chave sorteada pelo aparelho a cada toque (o reenvio sem sinal
+    // conta uma vez) e a hora do toque no aparelho.
+    codigo: z.string({ error: "Digite os 4 números do código." }).regex(FORMATO_DO_CODIGO_DA_ENTREGA, "Digite os 4 números do código.").optional(),
+    chave: z.uuid({ error: "Toque inválido. Atualize a tela." }).optional(),
+    tocadoEm: z.iso.datetime({ offset: true, error: "Hora do toque inválida." }).optional(),
   })
   .strict()
   .superRefine((d, c) => {
@@ -469,34 +512,152 @@ const esquemaPasso = z
     if (d.passo !== "nao_entregue" && (d.motivo || d.observacao)) c.addIssue({ code: "custom", message: "Motivo só no Não entregue." });
     if (d.motivo === "outro" && !d.observacao) c.addIssue({ code: "custom", message: "Escreva o motivo." });
     if (d.observacao && d.motivo !== "outro") c.addIssue({ code: "custom", message: "O texto é só para o motivo Outro." });
+    if (d.passo !== "entregue" && d.codigo) c.addIssue({ code: "custom", message: "O código é só no Entregue." });
+    if (d.passo === "entregue" && !d.chave) c.addIssue({ code: "custom", message: "Toque inválido. Atualize a tela." });
   });
+
+export const CODIGO_TRAVADO = "Código travado: 3 erros seguidos. Ligue para o caixa: ele fala com o cliente e libera.";
+const SEM_CODIGO = "Esta entrega saiu sem código. Ligue para o caixa: ele fala com o cliente e libera a entrega.";
+const textoDoErrado = (restam: number) =>
+  restam === 0 ? CODIGO_TRAVADO : `Código errado. ${restam === 1 ? "Resta 1 tentativa" : `Restam ${restam} tentativas`} antes de travar. Confira com o cliente.`;
+
+type ResultadoDoPasso =
+  | { tipo: "feito"; entregaId: number; situacao: SituacaoDaEntrega; pedidoId: number }
+  | { tipo: "errado"; restam: number };
+
+/** O código que o motoboy digitou, pelo banco (entrega_codigo_tentar): certo, errado (com os erros seguidos) ou travado. */
+async function tentarCodigo(trx: Banco, e: LinhaDaEntrega, d: { codigo?: string; chave?: string; tocadoEm?: string }, quem: { usuarioId: number; unidadeId: number }) {
+  if (!d.codigo) throw new ErroDeRegra("dados_invalidos", "Digite os 4 números do código que o cliente vê na página do pedido.");
+  const resumo = await resumoDoDigitado(trx, e.id, d.codigo);
+  if (!resumo) throw new ErroDeRegra("conflito", SEM_CODIGO);
+  let t: { acertou: boolean; erros_seguidos: number; repetida: boolean };
+  try {
+    t = (
+      await sql<{ acertou: boolean; erros_seguidos: number; repetida: boolean }>`
+        SELECT * FROM entrega_codigo_tentar(${e.id}, ${resumo}, ${d.chave}::uuid, ${quem.usuarioId}, ${d.tocadoEm ?? null}::timestamptz)`.execute(trx)
+    ).rows[0]!;
+  } catch (x) {
+    const msg = String((x as Error).message);
+    if ((x as { code?: string }).code === "23514" && /código travado/.test(msg)) throw new ErroDeRegra("bloqueado", CODIGO_TRAVADO, { codigo: "travado", restam: 0 });
+    if (/entrega/.test(msg) && ["23505", "23514"].includes(String((x as { code?: string }).code))) throw new ErroDeRegra("conflito", "Esta entrega mudou. Atualize a tela.");
+    throw x;
+  }
+  // O 3º erro seguido (não o reenvio dele): avisa o caixa e o supervisor, uma vez.
+  if (!t.acertou && !t.repetida && t.erros_seguidos === TENTATIVAS_DO_CODIGO) {
+    const cliente = primeiroNome((await sql<{ nome: string | null }>`SELECT nome FROM pedido WHERE id = ${e.pedido_id}`.execute(trx)).rows[0]?.nome ?? null) ?? `pedido ${e.pedido_id}`;
+    await criarAviso(trx, {
+      unidadeId: quem.unidadeId,
+      paraCargos: ["caixa", "supervisor"],
+      tipo: "entrega.codigo_travado",
+      prioridade: "urgente",
+      texto: `Entrega de ${cliente} com ${e.motoboy}: 3 códigos errados seguidos, a entrega travou. Ligue para o cliente e libere em Motoboys.`,
+      dados: { pedidoId: e.pedido_id, entregaId: e.id },
+    });
+  }
+  return t;
+}
 
 /**
  * Cheguei, Entregue ou Não entregue, num pedido da saída. Repetir o mesmo passo devolve o mesmo resultado (sem evento
- * novo). O Entregue fecha o pedido (Pago e Entregue); o Não entregue devolve o pedido à fila do caixa com o motivo.
+ * novo). O Entregue (parte 2) exige o código certo, conferido pelo banco, ou a liberação "sem código" do caixa; o código
+ * errado fica gravado (conta para a trava) e a resposta é um erro com quantas tentativas restam. O mesmo toque (a chave)
+ * reenviado devolve a mesma resposta, sem contar de novo. O Entregue fecha o pedido (Pago e Entregue); o Não entregue
+ * devolve o pedido à fila do caixa com o motivo.
  */
 export async function passoNaEntrega(db: Banco, ator: Ator | null, dados: unknown): Promise<{ entregaId: number; situacao: SituacaoDaEntrega }> {
   const quem = await daUnidade(db, ator, "entregas.proprias");
   const d = validar(esquemaPasso, dados);
-  const r = await db.transaction().execute(async (trx) => {
+  const r = await db.transaction().execute(async (trx): Promise<ResultadoDoPasso> => {
     const e = await travarEntrega(trx, d.entregaId, { unidadeId: quem.unidadeId, motoboyId: quem.usuarioId });
     const situacao = situacaoDaEntrega(e);
+    // O mesmo toque já respondido com "código errado" (reenvio sem sinal, resposta perdida): a mesma resposta.
+    if (d.passo === "entregue" && d.chave) {
+      const feita = (await sql<{ entrega_id: number; acertou: boolean }>`SELECT entrega_id, acertou FROM entrega_codigo_tentativa WHERE chave = ${d.chave}::uuid`.execute(trx)).rows[0];
+      if (feita && feita.entrega_id !== e.id) throw new ErroDeRegra("conflito", "Toque inválido. Atualize a tela.");
+      if (feita && !feita.acertou) {
+        const restam = Math.max(0, TENTATIVAS_DO_CODIGO - (await sql<{ n: number }>`SELECT entrega_codigo_erros_seguidos(${e.id}) AS n`.execute(trx)).rows[0]!.n);
+        return { tipo: "errado", restam };
+      }
+    }
     // O mesmo passo de novo (toque duplo, reenvio): nada muda.
-    if (situacao === d.passo || (d.passo === "cheguei" && e.cheguei)) return { entregaId: e.id, situacao, pedidoId: e.pedido_id };
+    if (situacao === d.passo || (d.passo === "cheguei" && e.cheguei)) return { tipo: "feito", entregaId: e.id, situacao, pedidoId: e.pedido_id };
     if (situacao === "cancelada") throw new ErroDeRegra("conflito", "A loja cancelou este pedido: traga de volta.");
     if (TERMINOU.includes(situacao)) throw new ErroDeRegra("conflito", "Esta entrega já terminou.");
     if (!e.saiu) throw new ErroDeRegra("conflito", "Toque em Saí antes.");
+    if (d.passo === "entregue") {
+      const semCodigo = (await sql`SELECT 1 FROM entrega_codigo_liberacao WHERE entrega_id = ${e.id} AND tipo = 'sem_codigo'`.execute(trx)).rows.length > 0;
+      if (!semCodigo) {
+        const t = await tentarCodigo(trx, e, d, quem);
+        if (!t.acertou) return { tipo: "errado", restam: Math.max(0, TENTATIVAS_DO_CODIGO - t.erros_seguidos) };
+      }
+    }
     await noBanco(
       () =>
         sql`INSERT INTO entrega_evento (entrega_id, tipo, motivo, observacao, por)
             VALUES (${e.id}, ${d.passo}, ${d.motivo ?? null}, ${d.observacao ?? null}, ${quem.usuarioId})`.execute(trx),
       "Esta entrega mudou. Atualize a tela.",
     );
-    return { entregaId: e.id, situacao: d.passo as SituacaoDaEntrega, pedidoId: e.pedido_id };
+    return { tipo: "feito", entregaId: e.id, situacao: d.passo as SituacaoDaEntrega, pedidoId: e.pedido_id };
   });
+  // O código errado ficou gravado (a transação terminou): agora a resposta de erro, com o que resta.
+  if (r.tipo === "errado") throw new ErroDeRegra(r.restam === 0 ? "bloqueado" : "conflito", textoDoErrado(r.restam), { codigo: r.restam === 0 ? "travado" : "errado", restam: r.restam });
   // Pago e Entregue: o pedido fecha (o mesmo caminho do atendente; repetir não fecha de novo).
   if (r.situacao === "entregue") await tentarFecharPedido(db, r.pedidoId, quem.usuarioId, "pedidos.marcar_entregue");
   return { entregaId: r.entregaId, situacao: r.situacao };
+}
+
+// ---------------------------------------------------------------- o caixa: liberar o código
+
+const esquemaLiberacao = z
+  .object({
+    entregaId: z.number({ error: "Entrega inválida." }).int().positive().max(MAIOR_ID),
+    tipo: z.enum(LIBERACOES_DO_CODIGO, { error: "Escolha o que fazer." }),
+    motivo: z
+      .string({ error: "Escreva o que o cliente disse." })
+      .trim()
+      .min(3, "Escreva o que o cliente disse (ao menos 3 letras).")
+      .max(200, "No máximo 200 letras.")
+      .regex(/^[^\p{Cc}]*$/u, "Texto com caractere inválido."),
+  })
+  .strict();
+
+/**
+ * Liberar o código de uma entrega na rua (o caixa, `entregas.liberar_codigo`, depois de falar com o cliente; H23 e H26 da
+ * 0073), com o motivo, quem e quando:
+ * - `nova_chance`: só com a entrega travada (3 erros seguidos): mais 3 tentativas;
+ * - `sem_codigo`: o cliente confirmou por telefone (está sem o celular, quem recebe é outra pessoa, a entrega saiu sem
+ *   código): o motoboy toca Entregue sem o código. O Entregue continua sendo do motoboy.
+ * Repetir não grava de novo (o mesmo pedido de dois toques): devolve o mesmo resultado.
+ */
+export async function liberarCodigo(db: Banco, ator: Ator | null, dados: unknown): Promise<{ entregaId: number; tipo: (typeof LIBERACOES_DO_CODIGO)[number] }> {
+  const quem = await daUnidade(db, ator, "entregas.liberar_codigo");
+  const d = validar(esquemaLiberacao, dados);
+  return db.transaction().execute(async (trx) => {
+    const e = await travarEntrega(trx, d.entregaId, { unidadeId: quem.unidadeId });
+    const situacao = situacaoDaEntrega(e);
+    if (situacao === "cancelada" || TERMINOU.includes(situacao)) throw new ErroDeRegra("conflito", "Esta entrega já terminou.");
+    if (!e.saiu) throw new ErroDeRegra("conflito", "A entrega ainda não saiu: o código nasce no Saí.");
+    const c = (await confirmacoesDas(trx, [e.id])).get(e.id)!;
+    if (c.situacao === "sem_codigo") return { entregaId: e.id, tipo: d.tipo };
+    if (d.tipo === "nova_chance") {
+      if (c.situacao === "indisponivel") throw new ErroDeRegra("conflito", "Esta entrega saiu sem código: use Entregar sem o código.");
+      // O segundo toque do caixa (já liberou, nenhum erro depois): o mesmo resultado.
+      if (c.situacao !== "travado") {
+        const liberada = (
+          await sql<{ n: number }>`
+            SELECT count(*)::int AS n FROM entrega_codigo_liberacao l WHERE l.entrega_id = ${e.id} AND l.tipo = 'nova_chance'
+              AND NOT EXISTS (SELECT 1 FROM entrega_codigo_tentativa t WHERE t.entrega_id = l.entrega_id AND t.recebido_em > l.em)`.execute(trx)
+        ).rows[0]!.n;
+        if (liberada > 0) return { entregaId: e.id, tipo: d.tipo };
+        throw new ErroDeRegra("conflito", "O código não está travado: o motoboy ainda pode tentar.");
+      }
+    }
+    await noBanco(
+      () => sql`INSERT INTO entrega_codigo_liberacao (entrega_id, tipo, motivo, por) VALUES (${e.id}, ${d.tipo}, ${d.motivo}, ${quem.usuarioId})`.execute(trx),
+      "Esta entrega mudou. Atualize a tela.",
+    );
+    return { entregaId: e.id, tipo: d.tipo };
+  });
 }
 
 // ---------------------------------------------------------------- para o fechamento e a página do pedido

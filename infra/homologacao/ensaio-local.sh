@@ -36,6 +36,7 @@ ERP_PIX_SIMULADOR_SEGREDO=$(openssl rand -hex 32)
 ERP_PIX_SIMULADOR_CODIGO=$(openssl rand -hex 8)
 $(chaves_web_push)
 ERP_CHAVE_CLUBE=$(openssl rand -base64 32)
+ERP_CHAVE_ENTREGA=$(openssl rand -base64 32)
 ERP_CADDY_EXTRA=$TEMP/caddy
 ERP_PORTA_HTTP=$PORTA_HTTP
 ERP_PORTA_HTTPS=$PORTA_HTTPS
@@ -317,6 +318,24 @@ como_loja "UPDATE clube_membro_dados SET ofertas = ofertas WHERE false" >/dev/nu
 sem_permissao como_app "INSERT INTO clube_membro (conta_id) SELECT 0 WHERE false" "a gestão inseriu direto um membro do Clube"
 ok "autor técnico da loja sem senha, cargo nem CPF; login só de números recusado; worker sem o CPF da equipe; extrato de pontos só lido pelo aplicativo e pelo worker; prêmios, itens de prêmio, valor de referência e entradas para conferir do Clube com o mínimo de cada papel"
 
+# Código da entrega (migração 0101, decisão 0073, E29 parte 2): o banco guarda só o sal e o resumo. A gestão lê o sal (nunca o
+# resumo), grava o código no Saí e só tenta o código pela função (não insere tentativa direto); o worker não lê nada nem
+# executa a tentativa; a loja lê só o sal (nem o resumo, nem as tentativas, nem as liberações, nem a função).
+como_app "SELECT entrega_id, sal, criado_em FROM entrega_codigo LIMIT 1" >/dev/null || falha "a gestão não lê o sal do código da entrega"
+sem_permissao como_app "SELECT resumo FROM entrega_codigo LIMIT 1" "a gestão leu o resumo do código da entrega"
+sem_permissao como_app "INSERT INTO entrega_codigo_tentativa (entrega_id, chave, acertou, por) SELECT 1, gen_random_uuid(), true, 1 WHERE false" "a gestão gravou direto uma tentativa do código"
+sem_permissao como_app "UPDATE entrega_codigo_liberacao SET motivo = motivo WHERE false" "a gestão mudou uma liberação do código"
+como_app "SELECT count(*) FROM entrega_codigo_tentativa, entrega_codigo_liberacao" >/dev/null || falha "a gestão não lê as tentativas e as liberações do código"
+for t in entrega_codigo entrega_codigo_tentativa entrega_codigo_liberacao; do
+  sem_permissao como_worker "SELECT count(*) FROM $t" "o worker leu $t"
+done
+sem_permissao como_worker "SELECT * FROM entrega_codigo_tentar(0, NULL, gen_random_uuid(), 0, NULL)" "o worker executa a tentativa do código"
+como_loja "SELECT entrega_id, sal FROM entrega_codigo LIMIT 1" >/dev/null || falha "a loja não lê o sal do código (a página do pedido)"
+sem_permissao como_loja "SELECT resumo FROM entrega_codigo LIMIT 1" "a loja leu o resumo do código da entrega"
+sem_permissao como_loja "SELECT count(*) FROM entrega_codigo_tentativa" "a loja leu as tentativas do código"
+sem_permissao como_loja "SELECT count(*) FROM entrega_codigo_liberacao" "a loja leu as liberações do código"
+sem_permissao como_loja "SELECT * FROM entrega_codigo_tentar(0, NULL, gen_random_uuid(), 0, NULL)" "a loja executa a tentativa do código"
+ok "código da entrega: a gestão lê o sal e tenta só pela função; o worker não lê nada; a loja lê só o sal"
 compose up -d gestao loja site worker caddy
 curlk() { curl -sk --connect-to "$1:443:127.0.0.1:$PORTA_HTTPS" "${@:2}"; }
 for _ in $(seq 1 60); do

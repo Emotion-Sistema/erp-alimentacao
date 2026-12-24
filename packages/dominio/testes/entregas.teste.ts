@@ -15,7 +15,9 @@ import {
   abrirRetiradas,
   aceitarSaida,
   cadastrarEstacao,
+  chaveDaEntrega,
   CODIGO_DE_TESTE,
+  codigoDaEntrega,
   conferirEstoque,
   cpfFicticio,
   criarUsuario,
@@ -189,6 +191,15 @@ const etapa = async (segredo: string) => (await verPedidoOnline(loja, segredo, {
 const fim = async (pedidoId: number) => (await sql<{ situacao: string }>`SELECT situacao FROM pedido_fim WHERE pedido_id = ${pedidoId}`.execute(db)).rows[0]?.situacao ?? null;
 const eventos = async (entregaId: number) => (await sql<{ tipo: string }>`SELECT tipo FROM entrega_evento WHERE entrega_id = ${entregaId} ORDER BY id`.execute(db)).rows.map((x) => x.tipo);
 const entregaDe = async (pedidoId: number) => (await sql<{ id: number }>`SELECT id FROM entrega WHERE pedido_id = ${pedidoId} ORDER BY tentativa DESC LIMIT 1`.execute(db)).rows[0]!.id;
+/** O código da entrega (como a página do pedido o calcula: o sal e a chave das entregas de mentira dos testes). */
+const codigoDe = async (entregaId: number) => {
+  const sal = (await sql<{ sal: Buffer }>`SELECT sal FROM entrega_codigo WHERE entrega_id = ${entregaId}`.execute(db)).rows[0]!.sal;
+  return codigoDaEntrega(chaveDaEntrega()!, entregaId, sal);
+};
+/** O Entregue do motoboy com o código certo (parte 2) e um toque novo. */
+const entregar = async (quem: Ator, entregaId: number) => passoNaEntrega(db, quem, { entregaId, passo: "entregue", codigo: await codigoDe(entregaId), chave: randomUUID() });
+/** Um Entregue com um toque novo e um código qualquer (para os casos que param antes do código). */
+const TOQUE = () => ({ codigo: "0000", chave: randomUUID() });
 const efeitos = async (pedidoId: number) =>
   (
     await sql<{ tickets: number; baixas: number; movimentos: number }>`
@@ -229,7 +240,7 @@ describe("expedição no caixa e aplicativo do motoboy (E29 parte 1, decisão 00
     expect(e.endereco).toEqual({ rua: ENDERECO.rua, numero: ENDERECO.numero, complemento: ENDERECO.complemento, referencia: ENDERECO.referencia, bairro: NOME_DO_BAIRRO });
     // Antes de aceitar não sai; antes de sair não chega nem entrega.
     expect((await erroDe(sairComASaida(db, motoboy, { saidaId }))).message).toMatch(/Aceitar/);
-    expect((await erroDe(passoNaEntrega(db, motoboy, { entregaId: e.entregaId, passo: "entregue" }))).message).toMatch(/Saí/);
+    expect((await erroDe(passoNaEntrega(db, motoboy, { entregaId: e.entregaId, passo: "entregue", ...TOQUE() }))).message).toMatch(/Saí/);
     expect((await erroDe(passoNaEntrega(db, motoboy, { entregaId: e.entregaId, passo: "cheguei" }))).message).toMatch(/Saí/);
     await aceitarSaida(db, motoboy, { saidaId });
     expect(await etapa(p.segredo)).toBe("pronto");
@@ -242,7 +253,7 @@ describe("expedição no caixa e aplicativo do motoboy (E29 parte 1, decisão 00
     expect(minhas.saidas.find((x) => x.saidaId === saidaId)!.entregas[0]).toMatchObject({ situacao: "saiu", telefone: p.telefone });
     await passoNaEntrega(db, motoboy, { entregaId: e.entregaId, passo: "cheguei" });
     expect(await fim(p.pedidoId)).toBeNull();
-    const r = await passoNaEntrega(db, motoboy, { entregaId: e.entregaId, passo: "entregue" });
+    const r = await entregar(motoboy, e.entregaId);
     expect(r.situacao).toBe("entregue");
     // Pago (online) e Entregue (motoboy): o pedido fechou, saiu da fila, e o cliente vê "Entregue".
     expect(await fim(p.pedidoId)).toBe("fechado");
@@ -269,9 +280,9 @@ describe("expedição no caixa e aplicativo do motoboy (E29 parte 1, decisão 00
     const entregaId = await entregaDe(p.pedidoId);
     await passoNaEntrega(db, motoboy, { entregaId, passo: "cheguei" });
     await passoNaEntrega(db, motoboy, { entregaId, passo: "cheguei" });
-    const [a, b] = await Promise.all([passoNaEntrega(db, motoboy, { entregaId, passo: "entregue" }), passoNaEntrega(db, motoboy, { entregaId, passo: "entregue" })]);
+    const [a, b] = await Promise.all([entregar(motoboy, entregaId), entregar(motoboy, entregaId)]);
     expect([a.situacao, b.situacao]).toEqual(["entregue", "entregue"]);
-    expect(await passoNaEntrega(db, motoboy, { entregaId, passo: "entregue" })).toEqual({ entregaId, situacao: "entregue" });
+    expect(await entregar(motoboy, entregaId)).toEqual({ entregaId, situacao: "entregue" });
     expect(await eventos(entregaId)).toEqual(["aceita", "saiu", "cheguei", "entregue"]);
     const fechou = await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE alvo_tipo = 'pedido' AND alvo_id = ${String(p.pedidoId)} AND detalhes->>'operacao' = 'pedido_fechado'`.execute(db);
     expect(fechou.rows[0]!.n).toBe(1);
@@ -315,7 +326,7 @@ describe("expedição no caixa e aplicativo do motoboy (E29 parte 1, decisão 00
     expect(await etapa(p.segredo)).toBe("pronto");
     // Repetir o Não entregue: nada muda; o Entregue depois dele: recusado.
     await passoNaEntrega(db, motoboy, { entregaId: e1, passo: "nao_entregue", motivo: "outro", observacao: "Portão trancado e ninguém atende" });
-    expect((await erroDe(passoNaEntrega(db, motoboy, { entregaId: e1, passo: "entregue" }))).codigo).toBe("conflito");
+    expect((await erroDe(passoNaEntrega(db, motoboy, { entregaId: e1, passo: "entregue", ...TOQUE() }))).codigo).toBe("conflito");
     expect(await eventos(e1)).toEqual(["aceita", "saiu", "nao_entregue"]);
     // Volta a sair, com outro motoboy.
     const dois = await montarSaida(db, caixa, { motoboyId: motoboy2.usuarioId, pedidoIds: [p.pedidoId] });
@@ -324,7 +335,7 @@ describe("expedição no caixa e aplicativo do motoboy (E29 parte 1, decisão 00
     await aceitarSaida(db, motoboy2, { saidaId: dois.saidaId });
     await sairComASaida(db, motoboy2, { saidaId: dois.saidaId });
     expect(await etapa(p.segredo)).toBe("saiu_para_entrega");
-    await passoNaEntrega(db, motoboy2, { entregaId: e2, passo: "entregue" });
+    await entregar(motoboy2, e2);
     expect(await fim(p.pedidoId)).toBe("fechado");
     expect(await etapa(p.segredo)).toBe("entregue");
   });
@@ -345,7 +356,7 @@ describe("expedição no caixa e aplicativo do motoboy (E29 parte 1, decisão 00
     await sairComASaida(db, motoboy, { saidaId: dois.saidaId });
     const e2 = await entregaDe(p.pedidoId);
     expect((await erroDe(tirarDoMotoboy(db, caixa, { entregaId: e2 }))).message).toMatch(/já saiu/);
-    await passoNaEntrega(db, motoboy, { entregaId: e2, passo: "entregue" });
+    await entregar(motoboy, e2);
     expect(await fim(p.pedidoId)).toBe("fechado");
   });
 
@@ -360,7 +371,7 @@ describe("expedição no caixa e aplicativo do motoboy (E29 parte 1, decisão 00
     await aceitarSaida(db, motoboy, { saidaId });
     await sairComASaida(db, motoboy, { saidaId });
     expect([await etapa(a.segredo), await etapa(b.segredo)]).toEqual(["saiu_para_entrega", "saiu_para_entrega"]);
-    await passoNaEntrega(db, motoboy, { entregaId: await entregaDe(b.pedidoId), passo: "entregue" });
+    await entregar(motoboy, await entregaDe(b.pedidoId));
     expect([await fim(a.pedidoId), await fim(b.pedidoId)]).toEqual([null, "fechado"]);
     expect((await minhasEntregas(db, motoboy)).saidas.find((x) => x.saidaId === saidaId)!.situacao).toBe("na_rua");
     await passoNaEntrega(db, motoboy, { entregaId: await entregaDe(a.pedidoId), passo: "nao_entregue", motivo: "ausente" });
@@ -400,12 +411,12 @@ describe("expedição no caixa e aplicativo do motoboy (E29 parte 1, decisão 00
     expect((await erroDe(sairComASaida(db, motoboy2, { saidaId }))).codigo).toBe("nao_encontrado");
     await aceitarSaida(db, motoboy, { saidaId });
     await sairComASaida(db, motoboy, { saidaId });
-    expect((await erroDe(passoNaEntrega(db, motoboy2, { entregaId, passo: "entregue" }))).codigo).toBe("nao_encontrado");
+    expect((await erroDe(passoNaEntrega(db, motoboy2, { entregaId, passo: "entregue", ...TOQUE() }))).codigo).toBe("nao_encontrado");
     // O caixa organiza mas não entrega; o atendente e o motoboy não organizam.
     for (const [quem, f] of [
       [caixa, () => minhasEntregas(db, caixa)],
-      [caixa, () => passoNaEntrega(db, caixa, { entregaId, passo: "entregue" })],
-      [gerente, () => passoNaEntrega(db, gerente, { entregaId, passo: "entregue" })],
+      [caixa, () => passoNaEntrega(db, caixa, { entregaId, passo: "entregue", ...TOQUE() })],
+      [gerente, () => passoNaEntrega(db, gerente, { entregaId, passo: "entregue", ...TOQUE() })],
       [atendente, () => verExpedicao(db, atendente)],
       [motoboy, () => verExpedicao(db, motoboy)],
       [motoboy, () => montarSaida(db, motoboy, { motoboyId: motoboy.usuarioId, pedidoIds: [p.pedidoId] })],
@@ -415,7 +426,7 @@ describe("expedição no caixa e aplicativo do motoboy (E29 parte 1, decisão 00
       expect(e.codigo, quem.login).toBe("sem_permissao");
     }
     expect(await eventos(entregaId)).toEqual(["aceita", "saiu"]);
-    await passoNaEntrega(db, motoboy, { entregaId, passo: "entregue" });
+    await entregar(motoboy, entregaId);
   });
 
   it("pedido cancelado com o motoboy: aparece como cancelado, sem passos; o caixa não o vê mais na fila", async () => {
@@ -428,7 +439,7 @@ describe("expedição no caixa e aplicativo do motoboy (E29 parte 1, decisão 00
     const e = (await minhasEntregas(db, motoboy)).saidas.find((x) => x.saidaId === saidaId)!;
     expect(e.situacao).toBe("terminada");
     expect(e.entregas[0]).toMatchObject({ situacao: "cancelada", telefone: null });
-    expect((await erroDe(passoNaEntrega(db, motoboy, { entregaId: e.entregas[0]!.entregaId, passo: "entregue" }))).message).toMatch(/cancelou/);
+    expect((await erroDe(passoNaEntrega(db, motoboy, { entregaId: e.entregas[0]!.entregaId, passo: "entregue", ...TOQUE() }))).message).toMatch(/cancelou/);
     expect(await naFila(p.pedidoId)).toBeUndefined();
   });
 });
@@ -456,6 +467,9 @@ describe("o banco confere sozinho (migração 0099), mesmo sem passar pelo domí
     const r = await pedidoPago({ receber: "retirada" });
     await expect(sql`INSERT INTO entrega (saida_id, pedido_id, ordem, tentativa) VALUES (${outra}, ${r.pedidoId}, 1, 1)`.execute(db)).rejects.toThrow(/não é de entrega/);
     await expect(sql`INSERT INTO entrega_saida (unidade_id, motoboy_id, criada_por) VALUES (${unidadeId}, ${atendente.usuarioId}, ${caixa.usuarioId})`.execute(db)).rejects.toThrow(/não é motoboy/);
+    // Parte 2 (migração 0101): o Entregue direto no banco, sem tentativa certa nem liberação do caixa, é recusado.
+    await expect(inserir("entregue", motoboy.usuarioId)).rejects.toThrow(/sem o código/);
+    await sql`INSERT INTO entrega_codigo_liberacao (entrega_id, tipo, motivo, por) VALUES (${entregaId}, 'sem_codigo', 'Teste do banco', ${caixa.usuarioId})`.execute(db);
     await inserir("entregue", motoboy.usuarioId);
     await expect(inserir("cheguei", motoboy.usuarioId)).rejects.toThrow(/já terminou/);
     // Depois de entregue: nenhuma entrega nova para o pedido.
@@ -483,5 +497,5 @@ async function terminar(pedidoId: number) {
   const quem = dono.motoboy_id === motoboy.usuarioId ? motoboy : motoboy2;
   await aceitarSaida(db, quem, { saidaId: dono.saida_id });
   await sairComASaida(db, quem, { saidaId: dono.saida_id });
-  await passoNaEntrega(db, quem, { entregaId, passo: "entregue" });
+  await entregar(quem, entregaId);
 }

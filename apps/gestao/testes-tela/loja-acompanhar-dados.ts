@@ -17,7 +17,9 @@ import {
   abrirRetiradas,
   aceitarSaida,
   cadastrarEstacao,
+  chaveDaEntrega,
   CODIGO_DE_TESTE,
+  codigoDaEntrega,
   entrar,
   entregarRetirada,
   escolherTelaDaEstacao,
@@ -93,7 +95,10 @@ try {
     const motoboy = await quem("motoboy");
     const e = (await sql<{ id: number }>`SELECT id FROM entrega WHERE pedido_id = ${pedidoId} ORDER BY tentativa DESC LIMIT 1`.execute(db)).rows[0];
     if (!e) throw new Error("O pedido não saiu com o motoboy.");
-    console.log(JSON.stringify(await passoNaEntrega(db, motoboy, { entregaId: e.id, passo: "entregue" })));
+    // O código certo (E29 parte 2), como a página do pedido calcula (o sal e a chave de mentira dos testes de tela).
+    const sal = (await sql<{ sal: Buffer }>`SELECT sal FROM entrega_codigo WHERE entrega_id = ${e.id}`.execute(db)).rows[0]!.sal;
+    const codigo = codigoDaEntrega(chaveDaEntrega()!, e.id, sal);
+    console.log(JSON.stringify(await passoNaEntrega(db, motoboy, { entregaId: e.id, passo: "entregue", codigo, chave: randomUUID() })));
   } else throw new Error("uso: cozinha <pedidoId> <fila|preparo|pronto> | peguei <pedidoId> | entregar <pedidoId> | sair <pedidoId> | motoboy-entregue <pedidoId>");
 } finally {
   await db.destroy();

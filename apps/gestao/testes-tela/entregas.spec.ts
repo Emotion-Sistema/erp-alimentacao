@@ -5,9 +5,11 @@ import { abrirLojaParaOTeste, consultar, entrar, semEstouroDeLargura, sql, volta
 import { BANCO, CODIGO_DO_SIMULADOR, URL_GESTAO, URL_LOJA } from "./playwright.config";
 
 /**
- * Entregas (E29 parte 1, decisão 0073; RC-14), pela tela e pelo caminho de verdade: o cliente pede pela loja (Pix de
+ * Entregas (E29 partes 1 e 2, decisão 0073; RC-14), pela tela e pelo caminho de verdade: o cliente pede pela loja (Pix de
  * simulação), a cozinha e o atendente agem pelo domínio (loja-acompanhar-dados.ts), o caixa monta a saída no computador e o
- * motoboy, no celular, aceita, sai e entrega. O cliente vê "Saiu para entrega" e "Entregue" na página do pedido.
+ * motoboy, no celular, aceita, sai e entrega com o código que o cliente vê na página do pedido. O cliente vê "Saiu para
+ * entrega" (com o código) e "Entregue". Sem sinal, o Entregue fica guardado e vai uma vez ao reconectar; 3 erros travam e o
+ * caixa libera.
  */
 test.describe.configure({ mode: "serial" });
 
@@ -99,6 +101,28 @@ async function caixaNoComputador(page: Page) {
   await expect(page.getByRole("heading", { name: "Motoboys", level: 1 })).toBeAttached();
 }
 
+/** Um código errado (o certo mais 1, com 4 números). */
+const errado = (certo: string) => String((Number(certo) + 1) % 10_000).padStart(4, "0");
+
+/** O motoboy aceita e sai; devolve o cartão da saída e o código que o cliente vê na página. */
+async function aceitarESair(motoboy: Page, cliente: Page, nome: string) {
+  const saida = motoboy.locator("[data-testid^='saida-']", { hasText: nome }).first();
+  await saida.getByRole("button", { name: "Aceitar a saída" }).click({ timeout: 15_000 });
+  await saida.getByRole("button", { name: "Saí", exact: true }).click();
+  await expect(cliente.getByTestId("etapa-do-pedido")).toHaveText("Saiu para entrega", { timeout: 15_000 });
+  const codigo = (await cliente.getByTestId("codigo-numeros").textContent())!.trim();
+  expect(codigo).toMatch(/^\d{4}$/);
+  return { saida, codigo };
+}
+
+async function digitarCodigo(motoboy: Page, saida: ReturnType<Page["locator"]>, nome: string, codigo: string) {
+  if (!(await motoboy.getByRole("form", { name: `Código de ${nome}` }).isVisible())) await saida.getByRole("button", { name: "Entregue", exact: true }).click();
+  const form = motoboy.getByRole("form", { name: `Código de ${nome}` });
+  await form.getByLabel("Código do cliente").fill(codigo);
+  await form.getByRole("button", { name: "Confirmar a entrega" }).click();
+  return form;
+}
+
 async function montarSaida(caixa: Page, pedidoId: number, rotulo: string) {
   const linha = caixa.getByTestId(`entrega-${pedidoId}`);
   await expect(linha).toContainText("Para sair", { timeout: 15_000 });
@@ -149,10 +173,34 @@ test("caminho completo: o caixa monta a saída, o motoboy aceita, sai e entrega;
   await expect(cliente.getByTestId("etapa-do-pedido")).toHaveText("Saiu para entrega", { timeout: 15_000 });
   await expect(page.getByTestId(`entrega-${pedidoId}`)).toContainText("Na rua", { timeout: 15_000 });
 
-  // Na porta: Cheguei e Entregue. O pedido fecha e sai da fila; o cliente vê "Entregue".
+  // O código da entrega (parte 2): só na página do cliente; nunca no celular do motoboy nem na tela do caixa.
+  const codigo = (await cliente.getByTestId("codigo-numeros").textContent())!.trim();
+  expect(codigo).toMatch(/^\d{4}$/);
+  await expect(cliente.getByTestId("codigo-da-entrega")).toContainText("Mostre ao entregador");
+  const comoPalavra = new RegExp(`(^|\\D)${codigo}(\\D|$)`);
+  expect(await motoboy.locator("body").innerText()).not.toMatch(comoPalavra);
+  expect(await page.locator("body").innerText()).not.toMatch(comoPalavra);
+
+  // Na porta: Cheguei e Entregue com o código (errado: não entrega; certo: entrega). O pedido fecha e sai da fila; o cliente
+  // vê "Entregue".
   await saida.getByRole("button", { name: "Cheguei" }).click();
   await expect(saida).toContainText("Cheguei");
   await saida.getByRole("button", { name: "Entregue", exact: true }).click();
+  const form = motoboy.getByRole("form", { name: "Código de Helena" });
+  // O campo do código tem a explicação e o exemplo (decisão 0012) e abre o teclado de números.
+  const campo = form.getByLabel("Código do cliente");
+  await expect(campo).toHaveAttribute("aria-describedby", /.+/);
+  await expect(campo).toHaveAttribute("inputmode", "numeric");
+  await form.getByRole("button", { name: "Mostrar todos os exemplos" }).click();
+  const idDoExemplo = await form.locator("[data-campo-ajuda]").first().locator("button[aria-controls]").getAttribute("aria-controls");
+  await expect(motoboy.locator(`[id="${idDoExemplo}"]`)).toContainText("4 números");
+  await expect(form.getByRole("button", { name: "Confirmar a entrega" })).toBeDisabled();
+  await semEstouroDeLargura(motoboy);
+  await digitarCodigo(motoboy, saida, "Helena", errado(codigo));
+  await expect(motoboy.getByText(/Código errado\. Restam 2 tentativas/)).toBeVisible();
+  await expect(cliente.getByTestId("etapa-do-pedido")).toHaveText("Saiu para entrega");
+  await expect(form).toContainText("Restam 2 tentativas", { timeout: 15_000 });
+  await digitarCodigo(motoboy, saida, "Helena", codigo);
   await expect(motoboy.getByRole("status")).toContainText("Entregue: Helena.");
   await expect(motoboy.getByTestId("sem-entregas")).toBeVisible();
   await expect(motoboy.getByLabel("Feitas nas últimas horas")).toContainText("Helena");
@@ -222,4 +270,86 @@ test("o caixa no celular: a fila em cartões, sem estourar a largura", async ({ 
   await expect(page.getByTestId("montar-saida")).toBeVisible();
   await expect(page.getByRole("tab", { name: /Para sair/ })).toBeVisible();
   await semEstouroDeLargura(page);
+});
+
+test("sem sinal: o Entregue com o código fica guardado no celular e vai uma vez só ao reconectar, com a hora do toque", async ({ page, browser }) => {
+  test.setTimeout(150_000);
+  const motoboy = await motoboyNoCelular(browser);
+  const { cliente, pedidoId } = await pedirParaEntrega(browser, "Joana");
+  levarAoCaixa(pedidoId);
+  await caixaNoComputador(page);
+  await montarSaida(page, pedidoId, "Entrega: Joana");
+  const { saida, codigo } = await aceitarESair(motoboy, cliente, "Joana");
+  // Na porta, sem sinal: o toque fica guardado (com o código digitado) e os botões somem até a resposta.
+  await motoboy.context().setOffline(true);
+  await digitarCodigo(motoboy, saida, "Joana", codigo);
+  await expect(motoboy.getByTestId(/^guardado-/)).toContainText("Sem sinal: Entregue guardado no aparelho");
+  await expect(saida.getByRole("button", { name: "Entregue", exact: true })).toHaveCount(0);
+  expect(consultar(`SELECT count(*) FROM entrega_codigo_tentativa t JOIN entrega e ON e.id = t.entrega_id WHERE e.pedido_id = ${pedidoId}`)).toBe("0");
+  // O aplicativo fecha e abre de novo com o sinal ainda ruim (o envio não passa): o toque continua guardado no aparelho.
+  await motoboy.route("**/api/entregas/passo", (r) => r.abort());
+  await motoboy.context().setOffline(false);
+  await motoboy.reload();
+  await expect(motoboy.getByTestId(/^guardado-/)).toContainText("Sem sinal: Entregue guardado no aparelho", { timeout: 15_000 });
+  expect(consultar(`SELECT count(*) FROM entrega_codigo_tentativa t JOIN entrega e ON e.id = t.entrega_id WHERE e.pedido_id = ${pedidoId}`)).toBe("0");
+  // O sinal volta: o aparelho envia sozinho, uma vez.
+  await motoboy.unroute("**/api/entregas/passo");
+  await expect(motoboy.getByRole("status")).toContainText("Entregue: Joana.", { timeout: 20_000 });
+  await expect(motoboy.getByTestId(/^guardado-/)).toHaveCount(0);
+  await expect(motoboy.getByLabel("Feitas nas últimas horas")).toContainText("Joana");
+  await cliente.reload();
+  await expect(cliente.getByTestId("etapa-do-pedido")).toHaveText("Entregue");
+  // Uma tentativa só, certa, com a hora do toque no aparelho; um Entregue; o pedido fechou.
+  expect(consultar(`SELECT count(*) || ' ' || bool_and(t.acertou) || ' ' || bool_and(t.tocado_em IS NOT NULL AND t.tocado_em <= t.recebido_em)
+    FROM entrega_codigo_tentativa t JOIN entrega e ON e.id = t.entrega_id WHERE e.pedido_id = ${pedidoId}`)).toBe("1 true true");
+  expect(consultar(`SELECT count(*) FROM entrega_evento x JOIN entrega e ON e.id = x.entrega_id WHERE e.pedido_id = ${pedidoId} AND x.tipo = 'entregue'`)).toBe("1");
+  expect(consultar(`SELECT situacao FROM pedido_fim WHERE pedido_id = ${pedidoId}`)).toBe("fechado");
+  await cliente.context().close();
+  await motoboy.context().close();
+});
+
+test("3 códigos errados travam; o caixa recebe o aviso, fala com o cliente e libera sem o código (com ajuda nos campos); o motoboy entrega", async ({ page, browser }) => {
+  test.setTimeout(150_000);
+  const motoboy = await motoboyNoCelular(browser);
+  const { cliente, pedidoId } = await pedirParaEntrega(browser, "Karina");
+  levarAoCaixa(pedidoId);
+  await caixaNoComputador(page);
+  await montarSaida(page, pedidoId, "Entrega: Karina");
+  const { saida, codigo } = await aceitarESair(motoboy, cliente, "Karina");
+  for (const restam of ["Restam 2 tentativas", "Resta 1 tentativa"]) {
+    await digitarCodigo(motoboy, saida, "Karina", errado(codigo));
+    await expect(motoboy.getByText(new RegExp(restam))).toBeVisible();
+  }
+  await digitarCodigo(motoboy, saida, "Karina", errado(codigo));
+  await expect(saida).toContainText("Código travado: 3 erros seguidos. Ligue para o caixa", { timeout: 15_000 });
+  await expect(saida.getByRole("button", { name: "Entregue", exact: true })).toHaveCount(0);
+  expect(consultar(`SELECT count(*) FROM aviso WHERE tipo = 'entrega.codigo_travado' AND dados->>'pedidoId' = '${pedidoId}'`)).toBe("1");
+
+  // O caixa vê "Código travado" e libera sem o código, com o motivo (os campos com explicação e exemplo).
+  await page.getByRole("tab", { name: /Com motoboy/ }).click();
+  await expect(page.getByTestId(`entrega-${pedidoId}`)).toContainText("Código travado", { timeout: 15_000 });
+  await page.getByRole("button", { name: "Liberar o código de Entrega: Karina" }).click();
+  const form = page.getByTestId("liberar-codigo");
+  await expect(form).toContainText("Você nunca vê o código");
+  await expect(form.getByLabel("O que fazer")).toHaveAttribute("aria-describedby", /.+/);
+  await expect(form.getByLabel("O que o cliente disse")).toHaveAttribute("aria-describedby", /.+/);
+  await form.getByRole("button", { name: "Mostrar todos os exemplos" }).click();
+  await expect(form.locator("[data-campo-ajuda]")).toHaveCount(2);
+  await expect(form.getByRole("button", { name: "Confirmar" })).toBeDisabled();
+  await form.getByLabel("O que fazer").selectOption({ label: "Entregar sem o código (o cliente confirmou por telefone)" });
+  await form.getByLabel("O que o cliente disse").fill("Liguei para a Karina: o celular dela descarregou, ela está na porta");
+  await semEstouroDeLargura(page);
+  await form.getByRole("button", { name: "Confirmar" }).click();
+  await expect(page.getByRole("status")).toContainText("Entrega: Karina: liberada sem o código.");
+  expect(await page.locator("body").innerText()).not.toMatch(new RegExp(`(^|\\D)${codigo}(\\D|$)`));
+
+  // O motoboy vê a liberação e toca Entregue (sem o código).
+  await expect(saida).toContainText("O caixa falou com o cliente e liberou", { timeout: 15_000 });
+  await saida.getByRole("button", { name: "Entregue", exact: true }).click();
+  await expect(motoboy.getByRole("status")).toContainText("Entregue: Karina.");
+  await cliente.reload();
+  await expect(cliente.getByTestId("etapa-do-pedido")).toHaveText("Entregue");
+  expect(consultar(`SELECT tipo || ' ' || (por = (SELECT id FROM usuario WHERE login = 'caixa'))::text FROM entrega_codigo_liberacao l JOIN entrega e ON e.id = l.entrega_id WHERE e.pedido_id = ${pedidoId}`)).toBe("sem_codigo true");
+  await cliente.context().close();
+  await motoboy.context().close();
 });

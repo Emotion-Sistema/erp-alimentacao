@@ -46,7 +46,8 @@ o aparelho do motoboy (pendência 39 do RC-12: o celular é da empresa ou dele).
 | **P5. Pagar na entrega** (só se o responsável ligar) | Dinheiro com troco, cartão na maquininha, Pix gerado pelo sistema; o caixa marca Pago na prestação de contas | **Sim** (dinheiro) |
 
 A P2 vem logo depois da P1. **Trava: a P1 não vai para a produção sem a P2** (sem o código, o Entregue do motoboy não
-tem prova). Fica escrito na skill `publicar`.
+tem prova). Ficou escrita na skill `publicar` até a P2 ficar pronta; com a P2 (migração 0101), a trava virou "as duas vão
+juntas" (a skill confere que a 0101 está na `main` junto da 0099).
 
 ### 2. A parte 1 como foi construída (migração 0099)
 1. **Três tabelas, só de inserção** (gatilhos recusam mudar, apagar e esvaziar):
@@ -89,6 +90,38 @@ tem prova). Fica escrito na skill `publicar`.
 11. **Pedido cancelado com o motoboy**: a entrega aparece para ele como "Cancelado pela loja: traga de volta", sem botões.
 12. **Papéis do banco**: a loja (`erp_loja`) só **lê** as três tabelas (a página do pedido calcula a etapa); a gestão e o
     worker leem e inserem; ninguém muda nem apaga.
+
+### 2b. A parte 2 como foi construída (migração 0101; critérios 2 e 3 do RC-14)
+1. **O código nasce no Saí**: cada entrega ganha, no mesmo toque do Saí, um código de 4 números. O banco **nunca guarda o
+   código**: guarda um sal sorteado (16 bytes) e o resumo do código (HMAC) com a **chave própria das entregas**
+   (`ERP_CHAVE_ENTREGA`, no cofre do servidor, fora do banco). O código sai do sal e da chave, então a página do pedido o
+   mostra quantas vezes o cliente abrir, sem guardá-lo. Uma cópia do banco sozinha não revela código nenhum. Quatro números
+   se adivinham com 10 mil tentativas: a proteção de verdade é o **limite de tentativas no banco** (item 3).
+2. **Quem vê o código: só a página do pedido do cliente** (loja), com o pedido na rua ("Saiu para entrega"), em destaque:
+   "Mostre ao entregador quando ele chegar". Nem o motoboy, nem o caixa, nem outro cargo recebem o código (o servidor
+   não manda; os testes procuram o código nas respostas). Não vai nos avisos no celular nem na lista da conta.
+3. **O Entregue exige o código**, conferido pelo banco: a função `entrega_codigo_tentar` (SECURITY DEFINER) trava a
+   entrega, compara o resumo do que o motoboy digitou e grava a tentativa (certa ou errada, com quem e quando). O código
+   errado **não grava o Entregue** e responde "Código errado. Restam N tentativas". **3 erros seguidos travam** aquela
+   entrega: nem o código certo entra (a tentativa travada nem é gravada) e sai um **aviso urgente para o caixa e o
+   supervisor** no turno (E05), uma vez por trava. Um gatilho do banco recusa o Entregue sem tentativa certa nem
+   liberação do caixa, mesmo gravado direto.
+4. **O caixa libera** (ação nova `entregas.liberar_codigo`, H23), sempre depois de falar com o cliente e com o motivo
+   escrito (fica com o nome de quem liberou e a hora): **mais 3 tentativas** (só com a entrega travada; o cliente achou o
+   código) ou **entregar sem o código** (o cliente confirmou por telefone: está sem o celular, outra pessoa recebe; H26).
+   O Entregue continua sendo do motoboy (o caixa não marca Entregue). Dois toques do caixa não gravam duas liberações.
+5. **Sem sinal** (critério 3, H27): o celular do motoboy guarda Cheguei, Entregue (com o código digitado) e Não entregue,
+   na ordem, cada um com uma **chave sorteada** e a **hora do toque**; envia sozinho quando a conexão volta (e a cada 5 s).
+   O servidor aceita cada toque **uma vez só** (a chave é única no banco): o reenvio devolve a mesma resposta, sem contar
+   de novo. A hora do aparelho fica registrada junto da hora em que chegou (a que estiver fora do razoável, por relógio
+   errado, fica vazia).
+6. **Papéis do banco**: a gestão lê o sal (para o resumo do que o motoboy digitou), grava o código no Saí e lê as
+   tentativas e as liberações; nunca lê o resumo e nunca grava tentativa direto. O worker não lê nada disso. A loja lê só
+   o sal (para mostrar o código ao cliente). Tudo só de inserção (RC-17).
+7. **Sem a chave no servidor** (H24): o Saí funciona, mas a entrega sai sem código; a página diz "Se o entregador pedir um
+   código, fale com a loja" e o motoboy só entrega com a liberação "sem o código" do caixa. O registro do servidor diz por
+   quê (nunca o valor da chave). Na homologação e no treino a chave é gerada sozinha pelo atualizador (`atualizar.sh`,
+   `preparar-servidor.sh`, `treino.sh`).
 
 ### 3. Tempo de rota (ideia nº 23): o que existe, a opção grátis e as futuras
 - **Opção grátis, já existe:** o **tempo fixo por bairro**, cadastrado na tela Loja online (cada bairro tem taxa e tempo
@@ -148,6 +181,27 @@ tem prova). Fica escrito na skill `publicar`.
   justificativa, e fica registrada. Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
 - **H21 (P5). Pagar na entrega**: continua desligado até o responsável decidir (pendência 15). Se ligar: dinheiro com
   troco, cartão na maquininha e Pix gerado pelo sistema, nunca comprovante por foto. **Aberta:** continua desligado (é a recomendação e o estado do banco); ligar fica com o responsável.
+- **H23 (P2). Quem libera o código**: ação própria `entregas.liberar_codigo`, com quem organiza os motoboys (o caixa, os
+  sócios, o administrador, o gerente e o programador). O supervisor recebe o aviso da trava (vê o pedido no Histórico) mas
+  não libera; o motoboy nunca libera a própria entrega. Recomendo: sim (é o caixa que fala com o cliente e acompanha a
+  entrega). **Aprovada pela autorização de 24/12, noite.**
+- **H24 (P2). Onde fica o segredo do código**: o banco guarda só o sal e o resumo; o código sai de uma chave própria das
+  entregas (`ERP_CHAVE_ENTREGA`), no cofre, na gestão e na loja (a loja pública continua sem a chave geral, decisão 0059).
+  Alternativas descartadas: guardar o código no banco (uma cópia do banco o revelaria); mostrar o código só uma vez (o
+  cliente que recarrega a página o perderia). Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
+- **H25 (P2). Quem tem o link vê o código**, também no pedido feito com conta aberto em outro aparelho (quem recebe pelo
+  cliente pode mostrar). O endereço continua só para a conta dona (decisão 0068). Recomendo: sim. **Aprovada pela
+  autorização de 24/12, noite.**
+- **H26 (P2). Cliente sem acesso ao celular**: o caixa liga para o cliente e, se ele confirmar, libera "entregar sem o
+  código", com o motivo; o motoboy toca Entregue. Alternativa descartada: o caixa ler o código para o motoboy (o caixa não
+  vê o código, de propósito). Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
+- **H27 (P2). Sem sinal**: guardar no aparelho Cheguei, Entregue (com o código) e Não entregue; Aceitar e Saí não (são na
+  loja, com sinal). Se o código guardado estiver errado, o motoboy só descobre ao reconectar: liga para o caixa (H26).
+  Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
+- **H28 (P2). A trava**: 3 erros seguidos; "mais 3 tentativas" sem limite de vezes, cada uma com o motivo e o nome de quem
+  liberou (o aviso de cada trava chega ao supervisor). Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
+- **H29 (P2). O código é por entrega**: a 2ª tentativa (o pedido voltou e saiu de novo) ganha código novo. Recomendo: sim.
+  **Aprovada pela autorização de 24/12, noite.**
 - **H22. Aparelho do motoboy**: o celular Android da empresa, com login próprio (como pede o RC-12); se for o celular dele,
   é a pendência 39 (a decidir). **Aprovada pela autorização de 24/12, noite.**
 
@@ -162,7 +216,9 @@ tem prova). Fica escrito na skill `publicar`.
 ## Consequências
 - O "Saiu para entrega" do cliente passa a ser verdade (a hora do Saí do motoboy), e o "Entregue" chega com a E29.
 - Muda o significado do "Entregue" do atendente no pedido de entrega ("Levei ao caixa"); a tela do atendente diz isso.
-- Até a P2, o Entregue do motoboy não tem prova (sem código): por isso a trava da publicação.
+- Até a P2, o Entregue do motoboy não tinha prova (sem código): por isso a trava da publicação, cumprida com a P2.
+- Com a P2, uma chave nova no cofre (`ERP_CHAVE_ENTREGA`), gerada sozinha na homologação e no treino; a produção (E23)
+  precisa dela também (sem ela, as entregas saem sem código e só o caixa libera).
 - Pedido de entrega que ninguém atribuir fica aberto (aparece na fila do caixa); não fecha sozinho.
 
 ## Critério de aceite e evidência (parte 1)
@@ -176,3 +232,17 @@ tem prova). Fica escrito na skill `publicar`.
 - Página do cliente: "Pronto" depois do "Levei ao caixa", "Saiu para entrega" no Saí, "Entregue" no Entregue.
 - Testes de tela (Chromium, `channel: "chromium"`): o caixa monta a saída e o motoboy aceita, sai e entrega, no celular.
 - Sabotagens: tirar cada regra e ver o teste correspondente falhar.
+
+## Critério de aceite e evidência (parte 2)
+- Testes contra o PostgreSQL (`entregas-codigo.teste.ts`, com a gestão no papel `erp_app` e a loja no `erp_loja`): o código
+  nasce no Saí e só a página o mostra; o certo entrega e fecha; o errado não entrega e conta; 3 erros travam, avisam o caixa
+  e o supervisor uma vez e nem o certo passa; o caixa libera (mais 3 tentativas ou sem o código) com motivo, uma vez; o
+  mesmo toque reenviado conta uma vez; toques guardados chegam na ordem com a hora do aparelho; dois Entregue ao mesmo
+  tempo gravam um; o banco recusa a tentativa direta e o Entregue sem código; cada papel lê só o necessário; nenhum cargo
+  indevido libera; sem a chave, a entrega sai sem código e só o caixa libera.
+- Migração 0101 com ida, volta e ida (`migracao-0101.teste.ts`); a rota nova no teste da matriz pela API.
+- Testes de tela (`entregas.spec.ts`): código errado e certo no celular; sem sinal, o Entregue guardado e enviado uma vez ao
+  reconectar; 3 erros, o caixa libera sem o código com ajuda nos campos.
+- Sabotagens: tirar cada regra (a trava, a chave do toque, o gatilho do Entregue, a permissão, a conferência do código) e
+  ver o teste correspondente falhar.
+

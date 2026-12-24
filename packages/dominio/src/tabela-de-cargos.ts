@@ -45,6 +45,7 @@ export const FRASE_DA_ACAO: Readonly<Record<Acao, { grupo: GrupoDaTabelaDeCargos
   "mesas.numerar": { grupo: "Vendas e atendimento", frase: "Escolher o número de cada mesa" },
   "entregas.proprias": { grupo: "Vendas e atendimento", frase: "Ver e fazer as próprias entregas (motoboy)" },
   "motoboys.organizar": { grupo: "Vendas e atendimento", frase: "Organizar os motoboys" },
+  "entregas.liberar_codigo": { grupo: "Vendas e atendimento", frase: "Liberar o código da entrega depois de falar com o cliente" },
   "empresas.ver": { grupo: "Vendas e atendimento", frase: "Ver os pedidos de orçamento das empresas (site)" },
   "empresas.gerenciar": { grupo: "Vendas e atendimento", frase: "Mudar a situação dos pedidos de orçamento das empresas" },
   // Caixa

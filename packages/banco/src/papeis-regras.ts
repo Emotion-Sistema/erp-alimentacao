@@ -63,6 +63,16 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE ALL ON loja_aviso_inscricao, loja_aviso_inscricao_fim, loja_aviso_envio FROM erp_app;
     GRANT SELECT (id, sessao_id) ON loja_aviso_inscricao TO erp_app;
     GRANT SELECT (inscricao_id), INSERT ON loja_aviso_inscricao_fim TO erp_app;
+    -- Código de confirmação da entrega (migração 0101, decisão 0073, E29 parte 2): o banco guarda só o sal e o resumo (com a
+    -- chave do cofre, fora do banco). A gestão grava o código no Saí e lê o sal (para o resumo do que o motoboy digitou);
+    -- nunca lê o resumo. As tentativas só entram pela função entrega_codigo_tentar (SECURITY DEFINER: confere a trava de 3
+    -- erros e compara o resumo); a gestão só lê quantas foram e se acertaram. As liberações do caixa, a gestão lê e grava
+    -- (só de inserção). O worker não precisa de nada disso.
+    REVOKE ALL ON entrega_codigo, entrega_codigo_tentativa, entrega_codigo_liberacao FROM erp_worker;
+    REVOKE ALL ON entrega_codigo FROM erp_app;
+    GRANT SELECT (entrega_id, sal, criado_em), INSERT ON entrega_codigo TO erp_app;
+    REVOKE INSERT, UPDATE ON entrega_codigo_tentativa FROM erp_app;
+    REVOKE UPDATE ON entrega_codigo_liberacao FROM erp_app;
     -- Funções (migração 0053): o aplicativo e o worker executam todas. Fica AQUI (e não só no papeis.ts) para os testes
     -- que aplicam estas permissões terem o mesmo que a implantação: num PostgreSQL novo (o CI), os papéis nascem depois
     -- das migrações, e as funções novas (como as da 0079, decisão 0061) ficavam sem EXECUTE para eles.
@@ -72,6 +82,8 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE EXECUTE ON FUNCTION clube_entrada_conferir(integer, text, text, date, text, jsonb, boolean, text[], boolean, text, text, text), clube_presente_aniversario(integer) FROM erp_app, erp_worker;
     REVOKE EXECUTE ON FUNCTION clube_entrada_liberar(bigint, integer, text), clube_entrada_recusar(bigint, integer, text) FROM erp_worker;
     REVOKE EXECUTE ON FUNCTION clube_entradas_vencer(integer) FROM erp_app;
+    -- A tentativa do código da entrega (migração 0101) é da gestão (o motoboy); o worker não executa.
+    REVOKE EXECUTE ON FUNCTION entrega_codigo_tentar(integer, bytea, uuid, integer, timestamptz) FROM erp_worker;
 `;
 
 /**
@@ -211,6 +223,10 @@ export const TABELAS_DA_LOJA = {
     // montou), nem o motivo e o texto do "não entregue".
     entrega: ["id", "pedido_id", "tentativa"],
     entrega_evento: ["entrega_id", "tipo", "em"],
+    // O código da entrega (migração 0101, E29 parte 2): a página do pedido mostra os 4 números com o pedido na rua. Só o sal
+    // (o código sai do sal e da chave das entregas, que a loja tem): nem o resumo, nem as tentativas do motoboy, nem as
+    // liberações do caixa.
+    entrega_codigo: ["entrega_id", "sal"],
   } as Record<string, string[]>,
 };
 
