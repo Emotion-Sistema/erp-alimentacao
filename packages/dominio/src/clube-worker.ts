@@ -1,19 +1,21 @@
 /**
  * As tarefas do Clube no worker, de hora em hora (decisão 0072): vencer os pontos (parte 3), dar os presentes (parte 4) e
- * vencer as entradas para conferir que passaram do prazo (H44). Cada uma roda SOZINHA (revisão do PR 396, item 1): a falha
+ * vencer as entradas para conferir que passaram do prazo (H44) e apagar os carrinhos guardados há mais de 6 meses (parte 7,
+ * H28). Cada uma roda SOZINHA (revisão do PR 396, item 1): a falha
  * de uma não impede as outras. O prazo de 30 dias da conferência é uma promessa do aceite (o cadastro guardado sai), e não
- * pode depender de os pontos ou os presentes darem certo.
+ * pode depender de os pontos ou os presentes darem certo; o mesmo vale para os 6 meses dos carrinhos.
  */
 import type { Banco } from "@erp/banco";
 import { vencerEntradasDoClube } from "./clube-entradas";
 import { vencerPontosDoClube } from "./clube-pontos";
 import { darPresentesDoClube } from "./clube-premios";
+import { vencerCarrinhosDoClube } from "./clube-membros";
 
 export type RegistroDoWorker = (nivel: "info" | "erro", mensagem: string, extra?: Record<string, unknown>) => void;
 /** Uma tarefa: o que fazer e o que registrar quando dá certo (só números, sem dado pessoal). */
 export type TarefaDoWorker = { nome: string; fazer: () => Promise<Record<string, number> | null> };
 
-/** As três tarefas do Clube, na ordem de sempre. */
+/** As quatro tarefas do Clube, na ordem de sempre. */
 export function tarefasDoClubeNoWorker(db: Banco): TarefaDoWorker[] {
   return [
     {
@@ -37,6 +39,14 @@ export function tarefasDoClubeNoWorker(db: Banco): TarefaDoWorker[] {
       fazer: async () => {
         const n = await vencerEntradasDoClube(db);
         return n > 0 ? { entradas: n } : null;
+      },
+    },
+    {
+      // Os carrinhos que não viraram compra, sem mudança há mais de 6 meses: apagados de vez (a promessa do aceite).
+      nome: "apagar os carrinhos do Clube com mais de 6 meses",
+      fazer: async () => {
+        const n = await vencerCarrinhosDoClube(db);
+        return n > 0 ? { carrinhos: n } : null;
       },
     },
   ];

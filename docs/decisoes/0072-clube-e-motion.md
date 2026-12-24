@@ -6,8 +6,10 @@
   H43 "todas OK") e em 23/12/2026 (H44 a H59 DECIDIDAS; seção "Respostas do responsável à parte 4"); os ajustes delas na
   `main` (migração 0097, PR 396). Decisões finais de 24/12/2026 (troca só na loja, cortesia pedida, reconferência; H60 a
   H70 e H72 aprovadas, H71 mudada): seção "Decisões finais do responsável (24/12/2026)", branch
-  `feat/s12-clube-troca-na-loja`, migração 0098, PR 398; H73 a H78 respondidas em 24/12/2026. H28 a H34 e H79 aguardam o
-  "ok".** Nada no ar.
+  `feat/s12-clube-troca-na-loja`, migração 0098, PR 398; H73 a H78 respondidas em 24/12/2026. H32 a H34 e H79 aguardam o
+  "ok". **Parte 7 (a aba dos sócios, "Clube: membros") construída na branch `feat/s12-clube-p7-socios`, migração 0100; H28
+  respondida em 22/12; H29, H30 e H31 aprovadas pela autorização de 24/12, noite; H80 a H89 e H110 aplicadas como recomendado (seção
+  "Parte 7 em detalhe").** Nada no ar.
 - Assunto da sessão: S12 Clube E-MOTION (RC-21; RC-07 S12; RC-13 §3a; RC-17; RC-06; ideias 12 e 21)
 - Continua: 0024 (base do Clube e o adendo de 17/12: só os sócios mudam, cada troca vale daqui para frente), 0053 (conta
   do cliente), 0057 a 0060 (pagamento online, convênio e papel da loja), 0061 e 0062 (desconto de funcionário), 0066
@@ -77,7 +79,7 @@ Fatos (código em `main`, 1cd148f):
 | **4 (construída)** | **Prêmios e resgate** (preço do dia), **presentes automáticos** (boas-vindas, aniversário, sentimos sua falta), versões dos prêmios. **24/12/2026:** troca só na retirada, cortesia de aniversário só pedida, reconferência ao mudar endereço ou telefone | 0095, 0097, 0098 |
 | 5 | **Mesa** (faixa "Entrar no Clube", desconto só nos itens que o membro marca, alerta de alergia na comanda, sair ao pagar), cardápio marcando o que a pessoa evita, baixar uma cópia dos dados; **totem T3** junto da frente dos totens. **Desde 24/12/2026 também:** a troca de pontos por prêmio e a cortesia de aniversário lançadas pelo atendente, na mesa e no balcão (consumo na loja) | sim |
 | 6 | **Campanhas** por notificação (depende da 0071, Web Push) e "Novidades". Mandar mensagem a clientes pede confirmação específica do responsável. **Presente "desconto em % ou em produto"** entra aqui (H45, responsável, 23/12/2026); **presente ou desconto em R$ nunca** (proibido para sempre) | sim |
-| 7 | **Aba de membros para os sócios** (decisão do responsável, 22/12/2026, que muda a H25): lista dos membros e a ficha de cada um com compras, uso de pontos e carrinhos que não viraram compra; só `dono`, `gerente_geral` e `programador`; toda abertura de ficha na auditoria; o carrinho passa a ficar guardado no servidor; o aceite tem de dizer isso (texto ao jurídico). Não construída agora | sim |
+| 7 | **Aba de membros para os sócios** (decisão do responsável, 22/12/2026, que muda a H25): lista dos membros e a ficha de cada um com compras, uso de pontos e carrinhos que não viraram compra; só `dono`, `gerente_geral` e `programador`; toda abertura de ficha na auditoria; o carrinho passa a ficar guardado no servidor; o aceite tem de dizer isso (texto ao jurídico). **Construída em 24/12/2026, noite** (seção "Parte 7 em detalhe") | 0100 |
 
 Por que esta ordem: o desconto (parte 1) é a base do motivo para instalar e não depende de pontos. A permissão (parte 2)
 vem logo depois e antes de qualquer coisa ir ao ar. Os pontos (parte 3) são a regra crítica seguinte, sozinha num PR.
@@ -148,12 +150,17 @@ vem logo depois e antes de qualquer coisa ir ao ar. Os pontos (parte 3) são a r
     de vez.
   - **H29. Exclusão a pedido:** apagar a conta apaga também os carrinhos guardados e tira a pessoa do relatório na hora
     (decidido em 22/12); as compras ficam só como pedidos sem nome (como hoje, 0053). Sair do Clube: ver a H35.
+    **Aprovada pela autorização de 24/12, noite** ("Faça o que for melhor e o que recomenda").
   - **H30. Quem vê e o registro:** só `dono`, `gerente_geral` e `programador`, com cada abertura de ficha na auditoria
     (quem, quando, de quem, sem o dado). A lista mostra nome, e-mail e telefone; o CPF sempre mascarado; as alergias
     nunca aparecem na aba (só como alerta na comanda, RC-21 §5a). **Recomendação:** sim. (Os campos e a ausência do CPF
     inteiro e das alergias foram confirmados em 22/12; segue aberto só o registro de cada abertura de ficha.)
+    **Aprovada pela autorização de 24/12, noite**: cada abertura de ficha (e da lista, H81) vai para a auditoria.
   - **H31. Aceite:** o aceite do Clube passa a dizer que os sócios veem as compras, os pontos e os carrinhos (versão
     nova do texto, revisada pelo jurídico; os membros antigos aceitam de novo ao entrar). **Recomendação:** sim.
+    **Aprovada pela autorização de 24/12, noite**: versão **2026-12-24b** (no código e no banco, migração 0100). Os membros
+    que já entraram **não** aceitam de novo agora: o sistema ainda é teste (resposta do responsável à H75); no lançamento,
+    a pergunta P4 de `docs/juridico/clube-socios/` decide.
 - **Ideia nova sobre a H11 (alergias), para a parte 5 ("algo completo"):** uma pessoa pode pedir para outras. Antes de
   fechar o pedido, se a conta tem alergia registrada, o sistema pergunta se o pedido é para o titular ou para outra
   pessoa; para outra pessoa, o alerta de alergia não vai para a cozinha. Hipóteses da parte 5:
@@ -877,6 +884,140 @@ B. **O custo da conta dos lotes crescia mais que o extrato (MÉDIO):** a conta p
   falta"). Três guardas são de duas camadas (o gatilho ou o worker conferem antes, e a conferência do banco recusa de novo):
   tirar só uma camada não muda nada; tirar as duas fica vermelho (boas-vindas, aniversário, Clube desligado).
 
+## Parte 7 em detalhe (construída em 24/12/2026, noite; branch `feat/s12-clube-p7-socios`, migração 0100)
+Pedido do responsável (22/12/2026, H25 mudada): "Sócios poderão ver quem são as pessoas e um relatório com toda a
+movimentação delas: compras, uso de pontos, itens que estavam no carrinho e não viraram compra. Com uma aba só para isso."
+Autorização de 24/12/2026, noite ("Faça o que for melhor e o que recomenda"): **H29, H30 e H31 aprovadas como recomendado**;
+a H35 continua com o jurídico (a saída do Clube continua apagando o cadastro do Clube; quem saiu aparece como "saiu" só com o
+que continua existindo).
+
+O que foi construído:
+- **Banco (migração 0100, reversível; a volta é recusada com carrinho guardado):**
+  - `clube_carrinho`: o carrinho do membro na loja online, um por chave do carrinho (a mesma do "Pagar") e por conta, só com
+    o produto e a quantidade, quando começou e a última mudança. Dado pessoal ligado à conta: ninguém grava direto.
+  - `clube_carrinho_guardar(conta, chave, itens)` (SECURITY DEFINER, só da loja): guarda ou atualiza, só de membro ATIVO e
+    conta não apagada; o carrinho que já virou pedido (a chave está num `loja_pedido`) não muda mais; produto que não existe
+    fica de fora; teto de 200 carrinhos por conta; formato conferido (recusa com `check_violation`).
+  - `clube_carrinhos_vencer()` (SECURITY DEFINER, só do worker): apaga de vez os carrinhos sem mudança há mais de 6 meses
+    (o prazo é fixo no banco: quem chama não escolhe).
+  - Gatilho `clube_carrinhos_da_conta_apagada` em `cliente_conta_fim`: apagar a conta apaga os carrinhos na mesma transação,
+    por qualquer caminho (H29).
+  - `clube_versao_do_aceite('clube')` = **2026-12-24b** (H31).
+  - Papéis: a gestão só LÊ `clube_carrinho`; a loja só executa a função (não lê a tabela); o worker não lê nada, só executa o
+    prazo. Ensaio da homologação e `papeis-regras.ts` com as mesmas listas.
+- **Domínio:** `clube-membros.ts` (`listaDeMembrosDoClube`, `fichaDoMembro`, `vencerCarrinhosDoClube`) e
+  `clube-membros-comum.ts` (tipos e textos da tela). `guardarNaContaDoCliente` recebe a `chave` do carrinho e chama a função
+  do banco (a loja manda a chave junto com o carrinho a cada revisão que deu certo). O worker ganhou a quarta tarefa do Clube
+  ("apagar os carrinhos do Clube com mais de 6 meses"), com o seu próprio tratamento de erro (`rodarCadaTarefa`).
+- **Permissão nova `clube.ver_membros`** (decisão 0011): só sócio investidor, sócio gerente e programador; exclusiva (não vai
+  ao administrador pelo TUDO); conferida em cada rota (`GET /api/clube/membros`, `POST /api/clube/membros/ficha`).
+- **Gestão:** "Clube: membros" (`/clube/membros`, menu Cardápio, logo abaixo de "Clube: para conferir"), lista padrão +
+  gaveta. Visões No Clube, Saíram e Todos; colunas nome, e-mail, telefone, situação, desde quando, compras, carrinhos sem
+  compra e pontos; a ficha com as abas Dados (e os períodos no Clube), Compras, Pontos e Carrinhos sem compra. Só consulta:
+  nenhum botão de contato, campanha ou mudança. A frase "Somente consulta. O CPF e as alergias nunca aparecem aqui. Cada
+  abertura da lista e de cada ficha fica registrada na auditoria, com o seu nome e a hora." fica no topo e na ficha.
+- **Auditoria:** cada abertura da lista (`alvo_tipo = clube_membros`) e de cada ficha (`clube_membro`, `alvo_id` = número da
+  conta) com quem e quando, `detalhes` só `{ operacao }` (nenhum dado da pessoa). A ficha é registrada ANTES de ler (inclusive
+  a de uma conta que não existe). As recusas ficam como sempre (`exigir`).
+- **Aceite do Clube 2026-12-24b** (texto em `clube-membro-comum.ts`, frase acrescentada): "Os sócios da E-MOTION e a pessoa
+  responsável pelo sistema podem consultar, só para entender o uso do aplicativo e melhorar a loja, meu nome, e-mail,
+  telefone e endereço de entrega, minhas compras, meus pontos e os carrinhos que eu montar no aplicativo e não virarem
+  compra; esses carrinhos ficam guardados por 6 meses. Essa consulta não é usada para me mandar mensagens. Se eu sair do Clube, continuo nela como alguém que saiu, com os dados da minha conta (nome, e-mail, telefone e
+  endereço de entrega) e as compras, os pontos e os carrinhos que já existiam; se eu apagar a
+  conta, saio dela na hora e os carrinhos são apagados." Jurídico: `docs/juridico/clube-socios/` (a versão 2026-12-24
+  inteira, o texto novo, a tabela de dados e as perguntas P1 a P6). Sem reaceite dos membros atuais (H75, sistema de teste).
+
+### Hipóteses da parte 7 (aplicadas como recomendado, pela autorização de 24/12/2026; todas reversíveis)
+- **H80. De quem se guarda o carrinho:** só de quem é **membro ativo** do Clube na hora (o aceite do Clube cobre isso); quem
+  saiu não ganha carrinho novo, e os que já existiam ficam até o prazo (aparecem com "saiu"). Conta sem Clube: nada.
+  **Recomendação:** sim.
+- **H81. Endereço e CPF na ficha:** o endereço que aparece é o **último endereço de entrega da conta** (o que a conta já
+  guarda para o "pedir de novo"); o endereço do cadastro do Clube não, porque a gestão não tem acesso nenhum ao cadastro do
+  Clube nem às alergias (revisão do PR 365). Pelo mesmo motivo o **CPF não aparece nem mascarado** (a gestão não tem a chave
+  do Clube): mais estrito que "CPF sempre mascarado". **Recomendação:** sim.
+- **H82. A lista também vai para a auditoria:** além de cada ficha, cada abertura da lista (que mostra nome, e-mail e
+  telefone de todos) fica registrada. **Recomendação:** sim.
+- **H83. Que compras aparecem:** os pedidos da loja online com o pagamento confirmado (mesmo que depois devolvidos, com a
+  situação "Devolvido") ou, sem cobrança online, na fatura do convênio, **feitos enquanto a pessoa estava no Clube** (num dos
+  períodos). As de antes de entrar e as de depois de sair não aparecem (o aceite cobre só o tempo no Clube; pergunta P6 ao
+  jurídico). **Recomendação:** sim.
+- **H84. O que é um "carrinho sem compra":** cada chave do carrinho da loja (ela muda a cada "Pagar") é um carrinho; ele
+  muda no lugar enquanto a pessoa mexe; ao ir para o "Pagar" ele congela. Fica nos "sem compra" se nenhum pedido com essa
+  chave teve o pagamento confirmado; o que chegou ao "Pagar" sem pagamento aparece com a marca "chegou ao Pagar, sem
+  pagamento confirmado". Os **6 meses contam da última mudança** do carrinho. **Recomendação:** sim.
+- **H85. Só o produto e a quantidade:** nem a observação (texto livre, pode ter dado de outra pessoa), nem o tamanho e os
+  adicionais. O nome do produto vem do cadastro na hora de ler. **Recomendação:** sim.
+- **H86. Teto de 200 carrinhos por conta** (nos 6 meses): muito acima do uso (a chave muda só a cada "Pagar"); segura uma
+  loja comprometida mandando chaves novas sem parar. Passou do teto, o carrinho novo não entra (o mesmo continua mudando).
+  **Recomendação:** sim.
+- **H87. Só a loja online:** as compras da mesa e do totem entram quando a parte 5 ligar a conta a esses canais; o extrato
+  de pontos já mostra todos os canais. **Recomendação:** sim.
+- **H88. Quem foi tirado pelo gerente** (a reconferência de 24/12/2026) aparece como "Saiu (tirada pelo gerente)"; quem saiu
+  sozinho, como "Saiu". Quem apagou a conta não aparece (H29). **Recomendação:** sim.
+- **H89. Onde fica:** "Clube: membros" no menu Cardápio, logo abaixo de "Clube: para conferir" (e no aplicativo Gestão),
+  ícone de pessoas. **Recomendação:** sim.
+
+### Evidência da parte 7 (24/12/2026, migração 0100)
+- `packages/dominio/testes/clube-membros.teste.ts` (11 testes; PostgreSQL real; a conta e o "Pagar" pela loja `erp_loja`, a aba
+  pela gestão `erp_app`, o prazo pelo worker `erp_worker`): cada cargo (sócio investidor, sócio gerente e programador veem;
+  gerente, administrador, caixa e sem sessão recusados, com a recusa na auditoria); a auditoria de cada abertura da lista e
+  da ficha (quem, de quem, `{ operacao }`, sem nome, e-mail nem telefone; a da conta que não existe também); a lista e a
+  ficha sem CPF (nem pedaço), alergia, nascimento, CEP ou rua do Clube; o endereço de entrega da conta; quem saiu ("saiu",
+  com o carrinho de antes, sem carrinho novo; voltou ao Clube, dois períodos e carrinho de novo); apagar a conta (carrinhos
+  apagados na hora, fora da lista, ficha "não encontrado"); só membro ativo guarda; a mesma chave muda no lugar; sem a
+  observação; a chave inválida recusada; o carrinho pago vira compra (com os itens, o desconto do Clube e os pontos
+  ganhos), o que chegou ao "Pagar" sem pagar fica marcado, o carrinho congela no "Pagar"; as compras de antes de entrar e
+  de depois de sair não aparecem; 6 meses e 1 dia apagado pela tarefa do worker, 6 meses menos 1 dia fica; o teto de 200; o
+  formato no banco (produto que não existe, quantidade quebrada e produto em texto ficam de fora); os papéis (a loja não lê
+  nem apaga; a gestão só lê e não executa as funções; o worker não lê; ninguém da gestão lê o cadastro do Clube).
+- `packages/banco/testes/migracao-0100.teste.ts`: ida (tabela, 4 funções com o caminho de busca fixo e sem PUBLIC, o gatilho,
+  o aceite 2026-12-24b, as permissões de cada papel), volta recusada com carrinho guardado, volta (o aceite letra por letra
+  como na 0098) e ida de novo. `migracao-0098.teste.ts` ajustado: a ida aplica também a 0100 (o aceite fica 2026-12-24b).
+- `packages/dominio/testes/matriz.teste.ts` (a ação nova só nos sócios e no programador), `apps/gestao/testes/matriz-api.teste.ts`
+  (as 2 rotas, cargo por cargo: 403 e a recusa na auditoria), `loja-papel.teste.ts` (a função nova da loja),
+  `clube-membro.teste.ts` (o aceite 2026-12-24b preso ao resumo do texto), `clube-entradas.teste.ts` (as quatro tarefas do
+  worker), ensaio da homologação (as listas de funções dos papéis e as recusas novas).
+- Telas (Playwright, Chromium inteiro, porta própria): `clube-membros.spec.ts` (o sócio gerente vê No Clube e Saíram, abre a
+  ficha com as 4 abas, o carrinho "2x produto", nada do CPF, do nascimento ou do endereço do Clube, nenhum botão de ação, a
+  abertura na auditoria com o login; celular com cartões; gerente e administrador sem o item, com o bloqueio e 403 na API),
+  `loja-clube.spec.ts` (o carrinho do membro chega ao servidor com a chave), `menu-agrupado.spec.ts` e `cascas.spec.ts` (a
+  tela nova entra sozinha pelo catálogo).
+- **Sabotagens (cada uma deixou ao menos um teste vermelho, e voltou):** o gerente ganhando `clube.ver_membros`; a ficha sem
+  auditoria; a lista sem auditoria; guardar carrinho de quem não é membro ativo; apagar a conta sem apagar os carrinhos; o
+  prazo de 7 meses no lugar de 6; o carrinho sem congelar no "Pagar"; guardar o item inteiro (com a observação); sem o teto
+  por conta; as compras de fora do período no Clube; o carrinho que chegou ao "Pagar" sem pagar contando como compra; a
+  gestão podendo gravar direto os carrinhos; a ficha devolvendo um campo do CPF (mesmo mascarado); o domínio sem guardar o
+  carrinho; o texto do aceite mudado sem versão nova; o worker sem a tarefa dos carrinhos.
+
+### Revisão do PR 401 (APROVADO COM RESSALVAS, 24/12/2026), corrigida na mesma branch
+1. **(MÉDIO) Carrinho fantasma:** depois de um "Pagar", a loja continua com os mesmos itens numa chave nova; se o membro
+   voltasse ao cardápio antes de a página do pedido limpar o carrinho, ficava um "carrinho sem compra" igual ao comprado.
+   Corrigido nas duas pontas: a loja guarda junto do carrinho os itens do último "Pagar" que deu certo (`pagoCom`, também
+   depois de voltar ao cardápio ou recarregar) e não manda o "guardar" enquanto os itens não mudarem; e o banco
+   (`clube_carrinho_guardar`) não cria carrinho novo com a mesma soma por produto do último pedido da conta feito nas
+   últimas 2 horas (qualquer situação; sem os prêmios). Testes: `clube-membros.teste.ts` (Pagar, chave nova com os mesmos
+   itens antes e depois da confirmação, a mesma soma em outra ordem: nenhum carrinho sem compra; outra lista: guardada; o
+   pedido com mais de 2 horas: guardada) e `loja-clube.spec.ts` (de volta ao cardápio, nenhum "guardar"; mudou a lista,
+   guarda). Sabotagens: sem a conferência do banco, sem a janela de 2 horas, e a loja sem a conferência dos itens: vermelho.
+   - **H110. A janela do fantasma é de 2 horas** e vale para o último pedido da conta em qualquer situação (o não pago já
+     aparece como "chegou ao Pagar"). Quem monta de novo a mesma lista depois disso tem um carrinho novo guardado.
+     **Recomendação:** sim.
+2. **(BAIXO) "A devolver" não é compra:** `estorno_pendente` também vem do pagamento que chegou depois do prazo, com o pedido
+   nunca feito. Agora compra é o pedido cujo pagamento passou por "pago" (o Pago gravado com o pagamento online) ou, sem
+   cobrança online, ficou na fatura, e que não foi cancelado antes de ir para a cozinha. Teste: Pix vencido e pago depois (a
+   devolver): nenhuma compra, o carrinho "chegou ao Pagar". Sabotagem (a regra antiga): vermelho.
+3. **(BAIXO) O aceite 2026-12-24b** dizia que quem saiu fica "só com as compras, os pontos e os carrinhos", mas a ficha mostra
+   também os dados da conta. O texto da própria versão 2026-12-24b (ainda fora da `main`) passou a dizer "com os dados da
+   minha conta (nome, e-mail, telefone e endereço de entrega) e as compras, os pontos e os carrinhos que já existiam"; o
+   resumo do texto no teste e o dossiê `docs/juridico/clube-socios/` (PDF gerado de novo) acompanham. O banco não muda (só a
+   versão).
+4. **(BAIXO) Conflito com o PR 399:** o PR 399 entra primeiro; esta branch recebe a `main` depois (a versão do 399 no
+   `loja-avisos.teste.ts` e as listas por papel do ensaio com as duas partes).
+5. **(BAIXO) Antes do lançamento** (anotado): a P4 (reaceite dos membros que entraram com versões antigas do aceite) e a H35
+   (quem saiu continuar na consulta) têm de estar respondidas pelo jurídico antes de a aba ir ao ar com clientes de verdade.
+6. **(BAIXO) A mesma trava do "Pagar":** `clube_carrinho_guardar` pega a trava `loja_pedido:<chave>` (a do "Pagar") antes de
+   conferir se a chave já virou pedido, e só depois a da conta. O "Pagar" não pega a trava da conta: sem espera cruzada.
+
 ## Revisão do PR 365 (rodada 1, APROVADO COM AJUSTES), corrigido na mesma branch
 1. Endereço contado em letras no servidor e em bytes no banco: um endereço válido com letras de 3 bytes dava erro 500 e o
    PostgreSQL gravava a linha inteira (endereço, nascimento) no registro dele. Agora o servidor confere em bytes (teto de
@@ -929,7 +1070,9 @@ B. **O custo da conta dos lotes crescia mais que o extrato (MÉDIO):** a conta p
 - Revisão jurídica dos textos (H12, e as regras dos pontos: dossiê `docs/juridico/clube-pontos/`) e perguntas ao contador
   (H14, H19).
 - Ferramenta do encarregado de dados na gestão (CPF tomado por outra pessoa, exclusão por outro canal).
-- Partes 5 a 7.
+- Partes 5 e 6.
+- Jurídico da parte 7 (`docs/juridico/clube-socios/`, P1 a P6): a consulta dos sócios, quem saiu (H35), os carrinhos por 6
+  meses, o reaceite no lançamento. **P4 e H35 respondidas ANTES do lançamento** (revisão do PR 401, item 5).
 - Jurídico da parte 4 (`docs/juridico/clube-premios/`, P1 a P9): o resumo dos dados depois da saída (P1, H44), o aceite
   2026-12-23 e os membros atuais (P8) e o que o gerente vê e o cliente lê (P9).
 

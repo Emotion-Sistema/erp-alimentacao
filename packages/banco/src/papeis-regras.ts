@@ -61,6 +61,11 @@ export const PERMISSOES_DAS_TABELAS = `
     -- os gatilhos gravam; a gestão só lê (sem dado pessoal) e decide pelas funções; o worker não lê nada delas.
     REVOKE INSERT, UPDATE ON clube_alteracao_conferencia, clube_alteracao_conferencia_conta, clube_alteracao_decisao FROM erp_app;
     REVOKE ALL ON clube_alteracao_conferencia, clube_alteracao_conferencia_conta, clube_alteracao_decisao FROM erp_worker;
+    -- Carrinhos dos membros do Clube (migração 0100, decisão 0072, parte 7): dado pessoal ligado à conta. A gestão só lê (a
+    -- aba dos sócios, com clube.ver_membros); a loja só guarda pela função clube_carrinho_guardar; o worker não lê nada, só
+    -- apaga os que passaram de 6 meses pela função clube_carrinhos_vencer; a exclusão da conta apaga pelo gatilho.
+    REVOKE INSERT, UPDATE ON clube_carrinho FROM erp_app;
+    REVOKE ALL ON clube_carrinho FROM erp_worker;
     -- Entregas do motoboy (migração 0099, decisão 0073; revisão do PR 399, B3): só a gestão grava (o caixa e o motoboy, pelas
     -- rotas); o worker só lê (a etapa da página do pedido e os avisos no celular).
     REVOKE INSERT, UPDATE ON entrega_saida, entrega, entrega_evento FROM erp_worker;
@@ -98,6 +103,9 @@ export const PERMISSOES_DAS_TABELAS = `
     -- comparação é só dos gatilhos; "Está certo" e "Tirar do Clube", só da gestão.
     REVOKE EXECUTE ON FUNCTION clube_cortesia_pedir(integer), clube_cortesia_disponivel(integer), clube_alteracao_reconferir(integer, text) FROM erp_app, erp_worker;
     REVOKE EXECUTE ON FUNCTION clube_alteracao_certo(bigint, integer, text), clube_alteracao_tirar(bigint, integer, text) FROM erp_worker;
+    -- Migração 0100: guardar o carrinho do membro é só da loja; apagar os carrinhos vencidos, só do worker.
+    REVOKE EXECUTE ON FUNCTION clube_carrinho_guardar(integer, text, jsonb) FROM erp_app, erp_worker;
+    REVOKE EXECUTE ON FUNCTION clube_carrinhos_vencer() FROM erp_app;
     -- A tentativa do código da entrega (migração 0104) é da gestão (o motoboy); o worker não executa.
     REVOKE EXECUTE ON FUNCTION entrega_codigo_tentar(integer, bytea, uuid, integer, timestamptz) FROM erp_worker;
 `;
@@ -274,6 +282,9 @@ export const FUNCOES_DA_LOJA: string[] = [
   "clube_cortesia_disponivel(integer)",
   "clube_cortesia_pedir(integer)",
   "clube_versao_vigente()",
+  // O carrinho do membro do Clube (migração 0100, parte 7): guardar a cada revisão que deu certo (SECURITY DEFINER,
+  // estreita: só o carrinho desta conta, só de membro ativo, só o produto e a quantidade; não devolve nada).
+  "clube_carrinho_guardar(integer, text, jsonb)",
   "fim_do_aviso(integer, timestamp with time zone)",
   "hoje_na_loja()",
   // As funções estreitas (SECURITY DEFINER, revisão da 0059): devolvem só o necessário do cadastro da equipe e da lista do

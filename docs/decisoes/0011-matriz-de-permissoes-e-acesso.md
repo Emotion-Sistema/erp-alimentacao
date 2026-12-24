@@ -45,6 +45,11 @@
 - Atualizada em 24/12/2026 (decisão 0072, a reconferência; H77): a mesma **`clube.conferir_entradas`** também vê e decide as
   **alterações** (o membro trocou o endereço ou o telefone e bateu com outra conta do Clube: "Está certo" ou "Tirar do
   Clube"). A tela passou a se chamar "Clube: para conferir". Nenhum cargo mudou.
+- Atualizada em 24/12/2026, noite (decisão 0072, parte 7; H30 aprovada pela autorização do responsável de 24/12/2026): ação
+  nova **`clube.ver_membros`** (a aba "Clube: membros", só consulta: a lista dos membros, inclusive quem saiu, e a ficha de
+  cada um com compras, pontos e carrinhos que não viraram compra; o CPF e as alergias nunca aparecem; cada abertura da lista
+  e da ficha vai para a auditoria). Exclusiva de **sócio investidor, sócio gerente e programador**: nem o administrador
+  (fica entre as exclusivas para não ir a ele pelo TUDO), nem o gerente (não sócio), nem o caixa.
 
 ## Decisão
 
@@ -69,6 +74,7 @@ A permissão vem **só do cargo ativo**. O que não está listado é recusado e 
 | Ver as regras do Clube E-MOTION (`clube.ver`; decisão 0024) | ✓ | ✓ | | | | | | | | |
 | Mudar as regras do Clube E-MOTION: desconto, pontos, prêmios, presentes, campanhas, agendar e cancelar uma troca (`clube.gerenciar`; adendo da 0024, decisão 0072 parte 2): **só os sócios (investidor e gerente) e o programador**; o administrador só vê | ✓ (sócios; adm. não) | | | | | | | | | |
 | Conferir as entradas no Clube que bateram com outra conta: ver a lista (o critério e a conta, sem dado pessoal) e liberar ou recusar (`clube.conferir_entradas`; decisão 0072, H44, 23/12/2026; e o programador) | ✓ (sócios; adm. não) | ✓ | | | | | | | | |
+| Ver a aba "Clube: membros" (sócios): a lista dos membros e a ficha de cada um, com compras, pontos e carrinhos sem compra; só consulta, cada abertura na auditoria (`clube.ver_membros`; decisão 0072, parte 7, H30; e o programador) | ✓ (sócios; adm. não) | | | | | | | | | |
 | Lançar pedido (inclui ler o cardápio para lançar, `GET /api/cardapio`: nome, categoria, preço da loja, foto e tempo; nunca custo; 25/11/2026) | ✓ | ✓ | | ✓ | ✓ | | | | | |
 | Ver os próprios pedidos / todos | ✓ | ✓ | | – / ✓ | ✓ / – | – / ✓ | | | | |
 | Alterar pedido | ✓ | ✓ | | ✓ | ✓ (avisa os supervisores) | | | | | |

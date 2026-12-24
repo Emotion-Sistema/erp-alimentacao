@@ -95,6 +95,8 @@ const funcoesNovas = async () => (await q<{ f: string }>("SELECT p.oid::regproce
 const gatilhos = async () => (await q<{ t: string }>("SELECT tgname::text AS t FROM pg_trigger WHERE tgname = ANY($1)", [GATILHOS])).map((r) => r.t).sort();
 const motivoDoFim = async () => (await q<{ d: string }>("SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conname = 'clube_membro_fim_motivo_check'"))[0]!.d;
 const aceite = async () => (await q<{ v: string }>("SELECT clube_versao_do_aceite('clube') AS v"))[0]!.v;
+/** A ida aplica também as migrações depois da 0098: a 0100 (parte 7 do Clube) troca o aceite de novo, para 2026-12-24b. */
+const aceiteDaIda = () => (depois.some((v) => v >= "0100") ? "2026-12-24b" : "2026-12-24");
 /** Quem executa o presente de aniversário de uma conta e as funções novas da loja. */
 const execucao = async () =>
   (
@@ -136,7 +138,7 @@ describe("migração 0098: troca só na loja, cortesia pedida e a reconferência
     expect(await funcoesNovas()).toEqual([...NOVAS].sort());
     expect(await gatilhos()).toEqual([...GATILHOS].sort());
     expect(await motivoDoFim()).toContain("gerente");
-    expect(await aceite()).toBe("2026-12-24");
+    expect(await aceite()).toBe(aceiteDaIda());
     const ida1 = await definicoes();
     for (const f of TROCADAS) expect(ida1[f]).not.toBe(antes[f]);
     // As trocas pedidas, e só elas: a recusa da entrega, sem o aniversário automático, a marca da cortesia pedida.
@@ -210,6 +212,6 @@ describe("migração 0098: troca só na loja, cortesia pedida e a reconferência
     expect(await comentario()).toBeNull();
     await ida();
     expect(await tabelas()).toEqual([...TABELAS].sort());
-    expect(await aceite()).toBe("2026-12-24");
+    expect(await aceite()).toBe(aceiteDaIda());
   });
 });
