@@ -11,6 +11,7 @@
  *   falar com o cliente e com o motivo (fica com o nome de quem liberou e a hora).
  * - Pergunta ao servidor a cada 5 s. Quem decide tudo é o servidor (permissão, motoboy no turno, pedido no caixa, dois
  *   caixas ao mesmo tempo); a tela não guarda estado de entrega.
+ * - A prestação de contas do motoboy (E29 parte 3) fica logo abaixo dos motoboys no turno (`PrestacaoDeContas`).
  * - Visual Balcão, lista padrão (decisão 0042): visões com a contagem, tabela (no celular, cartões), situação em selo com a
  *   palavra, um laranja só (o "Montar a saída").
  */
@@ -31,6 +32,7 @@ import {
 import { chamar } from "../../chamar";
 import { AreaDeTexto, BotaoExemplos, Selecao } from "../../Campo";
 import { AbasDeVisoes, CartaoQueAbre, CartoesDaLista, EstadoDaLista, ordenarLinhas, TabelaPadrao, usarCelular, type ColunaDaLista, type Ordem } from "../../lista-padrao";
+import { PrestacaoDeContas } from "./PrestacaoDeContas";
 import "./motoboys.css";
 
 const A_CADA_MS = 5_000;
@@ -302,6 +304,8 @@ export function Expedicao() {
           ))}
         </ul>
       </section>
+
+      <PrestacaoDeContas />
 
       <section className="mb-saida" aria-label="Montar a saída" data-testid="montar-saida">
         <BotaoExemplos />

@@ -50,6 +50,13 @@
   cada um com compras, pontos e carrinhos que não viraram compra; o CPF e as alergias nunca aparecem; cada abertura da lista
   e da ficha vai para a auditoria). Exclusiva de **sócio investidor, sócio gerente e programador**: nem o administrador
   (fica entre as exclusivas para não ir a ele pelo TUDO), nem o gerente (não sócio), nem o caixa.
+- Atualizada em 24/12/2026, noite (decisão 0073, E29 parte 3; aprovada pela autorização de 24/12, noite): ação nova
+  **`motoboys.regra_pagamento`** (ver e mudar o cadastro da regra de quanto o motoboy recebe: valor por entrega, por bairro
+  ou diária; H19 continua aberta, o valor é do responsável). Exclusiva dos sócios (investidor e gerente) e do programador;
+  nem o administrador nem o gerente (não sócio); fica entre as financeiras. A **prestação de contas** no caixa usa a ação
+  que já existia, **Organizar motoboys** (`motoboys.organizar`), e o caixa confere só as entregas, sem valores (revisão do PR
+  409); o que a casa deve aos motoboys ("A pagar aos motoboys") usa **`financeiro.ver`** e a diferença em dinheiro de uma
+  prestação, **`financeiro.gerenciar`** (o caixa e o gerente não sócio não veem nem ajustam; ninguém ajusta a própria).
 
 ## Decisão
 
@@ -95,7 +102,8 @@ A permissão vem **só do cargo ativo**. O que não está listado é recusado e 
 | Autorizações do caixa e do atendimento | ✓ | ✓ | | ✓ | | | | | | |
 | Ajustes do caixa: terminais, limite da gaveta, lista do início do turno (E17, decisão 0038) | ✓ | ✓ | | | | | | | | |
 | Consumo e conta dos funcionários: relatório mensal e extratos (E17, decisão 0038) | ✓ | ✓ | ✓ | | | | | | | |
-| Organizar motoboys | ✓ | ✓ | | | | ✓ | | | | |
+| Organizar motoboys (inclui a prestação de contas do motoboy no caixa: por saída ou no fim do turno, só as entregas, sem valores; decisão 0073, E29 parte 3) | ✓ | ✓ | | | | ✓ | | | | |
+| Cadastrar quanto o motoboy recebe: valor por entrega, por bairro ou diária, em versões (`motoboys.regra_pagamento`; decisão 0073, E29 parte 3): **só os sócios (investidor e gerente) e o programador** | ✓ (sócios; adm. não) | | | | | | | | | |
 | **Entregas próprias** | | | | | | | | | ✓ | |
 | Liberar o código da entrega na rua depois de falar com o cliente: mais 3 tentativas (travado) ou entregar sem o código, com o motivo (`entregas.liberar_codigo`; E29 parte 2, decisão 0073, H23; o supervisor só recebe o aviso) | ✓ | ✓ | | | | ✓ | | | | |
 | Fechamentos do caixa e movimento do dia: ver (E18, decisão 0039) | ✓ | ✓ | ✓ | | | | | | | |

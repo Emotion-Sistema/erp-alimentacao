@@ -122,6 +122,10 @@ export const ACOES = [
   "caixa.fechamentos_ver",
   "caixa.conferir", // conferir o fechamento com diferença e justificar (gerente para cima; nunca o operador)
   "motoboys.organizar",
+  // A regra de quanto o motoboy recebe (E29 parte 3, decisão 0073, H19 respondida em 24/12/2026: os sócios decidem): ver e
+  // mudar o cadastro da regra (valor por entrega, por bairro ou diária), em versões. É dinheiro da empresa: só os sócios (e o
+  // programador), como o valor do aviso da conta do funcionário. A prestação de contas no caixa usa motoboys.organizar.
+  "motoboys.regra_pagamento",
   // Site (E25.2, decisão 0040 item 4): ligar ou desligar o preço em cada página do site.
   // Gerência para cima: sócios, administrador e gerente (decisão 0041).
   "site.precos",
@@ -206,6 +210,7 @@ export const ACOES_FINANCEIRAS: readonly Acao[] = [
   "funcionarios.consumo",
   "funcionarios.aviso_conta",
   "convenios.gerenciar",
+  "motoboys.regra_pagamento",
 ];
 
 /**
@@ -230,6 +235,9 @@ export const ACOES_EXCLUSIVAS: Readonly<Partial<Record<Acao, readonly Cargo[]>>>
   // administrador (fica entre as exclusivas, como as de quem faz o trabalho, para não ir ao administrador pelo TUDO). O
   // programador também define (responsável, 18/12/2026: "Programador pode fazer tudo no sistema").
   "funcionarios.aviso_conta": ["dono", "gerente_geral", "programador"],
+  // A regra de quanto o motoboy recebe (decisão 0073, E29 parte 3): só os sócios e o programador; nem o administrador nem o
+  // gerente (não sócio). Fica entre as exclusivas pelo mesmo motivo do aviso da conta (não ir ao administrador pelo TUDO).
+  "motoboys.regra_pagamento": ["dono", "gerente_geral", "programador"],
   // Só os sócios mudam o Clube (responsável, 16 e 17/12/2026; adendo da 0024; decisão 0072, parte 2): percentual, pontos,
   // prêmios, presentes e campanhas mexem em dinheiro. Nem o administrador nem o gerente (não sócio); o programador também
   // ("Programador pode fazer tudo no sistema"). Ver (`clube.ver`) continua com a gerência.
@@ -270,10 +278,10 @@ const sem = (lista: readonly Acao[], ...tirar: (readonly Acao[] | Acao)[]) => {
 };
 
 export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
-  dono: [...TUDO, "funcionarios.aviso_conta", "clube.gerenciar", "clube.conferir_entradas", "clube.ver_membros", "usuarios.nova_senha"], // Sócio investidor
+  dono: [...TUDO, "funcionarios.aviso_conta", "motoboys.regra_pagamento", "clube.gerenciar", "clube.conferir_entradas", "clube.ver_membros", "usuarios.nova_senha"], // Sócio investidor
   administrador: TUDO,
   // Sócio gerente: o mesmo que o sócio investidor (decisão 0041), mais a tela da cafeteria (decisão 0064).
-  gerente_geral: [...TUDO, "funcionarios.aviso_conta", "clube.gerenciar", "clube.conferir_entradas", "clube.ver_membros", "producao.cafeteria"],
+  gerente_geral: [...TUDO, "funcionarios.aviso_conta", "motoboys.regra_pagamento", "clube.gerenciar", "clube.conferir_entradas", "clube.ver_membros", "producao.cafeteria"],
   // Gerente que não é sócio: tudo, exceto financeiro (RC-12, decisão 0008) e configuração do sistema.
   // É o que o gerente geral tinha até a decisão 0041.
   // Decisão 0048 (hipótese): nem a configuração fiscal da loja nem o cadastro fiscal dos produtos.

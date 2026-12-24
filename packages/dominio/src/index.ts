@@ -117,6 +117,7 @@ export * from "./entregas-codigo";
 export * from "./entregas-dia";
 export * from "./entregas-rota";
 export * from "./equipe-avisos";
+export * from "./entregas-prestacao";
 export * from "./caixa-funcionario";
 export * from "./convenios";
 export * from "./convenios-fatura";

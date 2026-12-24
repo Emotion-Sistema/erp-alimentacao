@@ -1,11 +1,12 @@
 # 0073: entregas e aplicativo do motoboy (E29)
 
 - Data: 24/12/2026
-- Status: **aceita** (parcial). O responsável autorizou começar a E29 em 24/12/2026 e, na noite de 24/12, autorizou seguir as
+- Status: **aceita** (parcial). Parte 3 (prestação de contas, migração 0105) construída na noite de 24/12/2026 com H30 a H39 e refeita na revisão do PR 409 com H40 a H48. O responsável autorizou começar a E29 em 24/12/2026 e, na noite de 24/12, autorizou seguir as
   recomendações ("Faça o que for melhor e o que recomenda"). Por isso as hipóteses com recomendação estão **aprovadas pela
-  autorização de 24/12, noite**. Ficam **abertas** só as que pedem regra de dinheiro que só ele define (H19, quanto o motoboy
-  recebe), ligar pagar na entrega (H21: continua desligado) e qualquer serviço pago de mapa (H15: nada contratado). A parte
-  1 foi construída com as recomendações; tudo nela é reversível.
+  autorização de 24/12, noite**. **Respostas do responsável (24/12/2026)** às que ficaram abertas: H19 (quanto o motoboy
+  recebe: os sócios decidem na gestão; o valor devido é calculado sozinho pela regra que eles marcarem), H21 (pagar na
+  entrega: **sim**, com dinheiro, maquininha e Pix na maquininha; é a parte 5, PR próprio) e H15 (mapa em tempo real: em
+  decisão, fora do escopo agora). A parte 1 foi construída com as recomendações; tudo nela é reversível.
 - Assunto da sessão: E29 Entregas (RC-14; ideia nº 23, tempo de rota)
 
 ## Contexto
@@ -172,6 +173,79 @@ juntas" (a skill confere que a `main` tem a 0104 e a constante `ENTREGA_EXIGE_CO
     pedidos (401, 403, 429) não apagam o toque: o aplicativo pede para entrar de novo e envia depois; só uma recusa
     definitiva da regra (código errado, travado, entrega terminada) tira o toque da fila.
 
+### 2c. A parte 3 como foi construída (prestação de contas, migração 0105; 24/12/2026, noite; refeita na revisão do PR 409)
+Regra crítica de **dinheiro**: tudo em centavos inteiros, só de inserção (ajuste é movimento novo, nunca UPDATE), com quem e
+quando (RC-17). Construída com as hipóteses H30 a H39 e refeita na revisão do PR 409 (o revisor aprovou com ressalvas: 5 MÉDIO)
+com as hipóteses H40 a H48, **aprovadas pela autorização de 24/12, noite** (decisões do coordenador, seguindo a recomendação do
+revisor). **H19 respondida pelo responsável (24/12/2026): "deixar para os sócios gerentes decidirem manualmente"**; a leitura
+"cadastro da regra pelos sócios, com o cálculo automático" é a H48, **confirmada pelo responsável em 24/12/2026 ("É a primeira
+opção")**.
+1. **A regra de quanto o motoboy recebe** (Configurações, seção **Motoboys**, "Pagamento dos motoboys"; ação nova
+   `motoboys.regra_pagamento`, só os sócios e o programador). **Nasce "A definir"** (nenhuma versão no banco). Formatos, só
+   como opção de cadastro: **valor fixo por entrega**, **valor por bairro** (todo bairro ativo precisa de valor ao salvar) e
+   **diária**. Nos dois primeiros os sócios escolhem também se a tentativa **não entregue** conta. Cada salvar é uma **versão
+   nova que vale desde aquele instante** (hora do servidor); a tela mostra o histórico.
+2. **O caixa confere as entregas, sem valores** (H40; RC-12: o caixa não vê nem lança dinheiro). Tela Motoboys, bloco
+   "Prestação de contas" (`motoboys.organizar`): **por saída** (a saída inteira terminou) ou **Fim do turno** (tudo o que o
+   motoboy terminou e ainda não prestou, **de qualquer data**; as de mais de 30 dias aparecem em destaque, H44). A prévia mostra
+   quantas e quais entregas (entregue, não entregue, cancelada com ele na rua), sem valor nenhum; "Fechar a prestação" grava
+   as entregas com quem e quando.
+3. **O sistema grava o valor de cada entrega** pela versão da regra que valia na hora do **fim daquela entrega** (hora do
+   servidor: o Entregue, o Não entregue ou o cancelamento do pedido; H42). A diária: uma por motoboy por **dia da loja** (o dia do
+   Saí, no fuso da unidade), com a versão da primeira entrega daquele dia (pelo fim) que caiu numa versão diária, **entre todas
+   as entregas do motoboy naquele dia, prestadas ou não** (H43; 2ª rodada, Q8: a saída da tarde prestada antes não muda o
+   valor do dia, e a diária nunca sai em dobro; função `entrega_versao_da_diaria`). O banco confere tudo de novo
+   (as mesmas funções `entrega_regra_vigente_em`, `entrega_valor_pela_regra` e `entrega_dia_da_loja`): o resultado, as horas, a
+   versão, o valor, e que cada diária é de um dia de uma entrega da prestação (B1) e todo dia em regra diária tem a sua.
+4. **Bairro sem valor** numa regra por bairro (H45): a prestação **não fecha** ("Falta o valor do bairro X na regra dos
+   motoboys: peça a um sócio") e os sócios recebem um alerta (uma vez por bairro por dia). O banco também recusa. Nada de
+   prestação inteira "a definir" por causa de um bairro. Para destravar, o sócio salva a regra com o valor do bairro: a
+   entrega que esperava passa a valer pela primeira versão **por bairro** salva depois do fim dela que **traz aquele bairro**
+   (função `entrega_regra_da_entrega`); uma versão de outro formato salva no meio (por entrega, diária) não destrava (2ª rodada
+   da revisão: senão a entrega podia sair mais cara, ou pagar diária de um dia passado). As outras entregas continuam pela
+   versão do fim delas. Em "A pagar aos motoboys" a prestação mostra quantas entregas tiveram o valor de uma versão posterior.
+5. **"A definir"** (regra não cadastrada, ou marcada "a definir", no fim da entrega): a prestação fecha (as entregas), o valor
+   fica "A definir" com o motivo, **nunca R$ 0,00** (B4), e não entra no total.
+6. **O dinheiro fica com o financeiro** (H41): **"A pagar aos motoboys"** (`/financeiro/motoboys`, `financeiro.ver`) mostra o
+   valor pela regra, as diferenças e o devido de cada prestação; os **totais por motoboy são somados no banco**, de todas as
+   prestações do período, sem limite; a lista mostra as 200 mais novas, com aviso de corte (H46). Quem só tem prestações "a
+   definir" aparece com o devido "A definir", nunca R$ 0,00. A **diferença em dinheiro**
+   (a mais ou a menos) é um **ajuste** registrado ali por quem tem `financeiro.gerenciar` (financeiro, sócios, administrador,
+   programador), com **justificativa de ao menos 10 letras** (espaços, invisíveis, números e sinais não contam; nem os
+   preenchimentos coreanos U+115F, U+1160, U+3164 e U+FFA0, que o Unicode chama de letra), a **soma das diferenças** da
+   prestação até R$ 10.000,00 para mais ou para menos (2ª rodada), o devido nunca abaixo de zero, **nunca pelo próprio motoboy**, um ajuste depois do outro (a prestação travada);
+   conferido no servidor e no banco. O caixa e o gerente (não sócio) não veem nem ajustam.
+7. **Idempotência e concorrência**: a chave do toque (a mesma enquanto a gaveta está aberta) devolve a mesma prestação e o
+   mesmo ajuste. **Uma entrega entra numa prestação só** (chave primária). Dois caixas com as mesmas entregas: o primeiro fecha;
+   o segundo ouve "Estas entregas já foram prestadas por Fulano às HH:MM". **Ordem de travas**: pedido, saída, entrega (cada
+   grupo pelo id); depois a trava da regra da unidade (compartilhada no fechamento, exclusiva ao salvar a regra; H47, B7);
+   depois a do motoboy. Testado com rodadas de corrida (dois caixas; prestação × Entregue repetido; prestação × Entregue de
+   outra entrega; prestação × regra nova; dois ajustes que, juntos, deixariam o devido negativo), sem nenhum 40P01.
+8. **Ninguém confere a própria prestação nem ajusta a própria** (a mesma pessoa pode ter os cargos Motoboy e Caixa, ou Motoboy
+   e Financeiro): recusado no domínio e no banco (`entrega_prestacao_nao_a_propria` e o gatilho do ajuste).
+9. **Horas só do servidor**: o `em` de cada passo (`entrega_evento`), o fim do pedido e o `fechada_em`; nunca a hora vinda do
+   aparelho (`tocado_em` da parte 2 não é lido).
+10. **Não marca Pago** de pedido nenhum nem mexe no estoque (RC-01). O "Dinheiro com o motoboy" (R$ 0,00) é o lugar da parte 5.
+11. **Papéis do banco**: a gestão lê e grava (só inserção); o worker e a loja não têm nada nas seis tabelas. **A volta da 0105
+   é recusada se houver qualquer linha** (B6).
+
+### Pendências da parte 3
+- **Cadastrar a regra**: enquanto os sócios não marcarem a regra em Configurações › Motoboys, toda prestação fica "a definir".
+- **Bairros, taxa e tempo** (resposta do responsável de 24/12/2026: definidos manualmente pelos sócios): a P3 **reaproveita** o
+  cadastro de bairros da loja online (E26), sem duplicar. Hoje esse cadastro é de quem tem `delivery.configurar` (sócios,
+  administrador e gerente, H14). Se a resposta quer dizer **só os sócios**, é mudança de permissão: PR próprio, a confirmar.
+- **Pagar o motoboy dentro do sistema** (contas a pagar, baixa do que foi pago): não existe no financeiro (E21); "A pagar aos
+  motoboys" é para conferir e ajustar.
+- **Prestação fechada "a definir"** continua "a definir" mesmo depois que a regra for cadastrada (o passado não é
+  recalculado). Se o responsável quiser acertar pelo sistema, entra um acerto como movimento novo (PR próprio).
+- **P5 (pagar na entrega, H21 respondida: sim):** dinheiro, maquininha e Pix na maquininha. PR próprio, depois da P3.
+- **Desempenho (anotado na 2ª rodada da revisão):** a lista das entregas sem prestação (`entregasSemPrestacao`) percorre todas
+  as entregas da unidade (sem a janela de 30 dias, M4). Com muitos anos de entregas, criar um índice parcial ou uma marca
+  "pendente" mantida pelos gatilhos (como a `entrega_pedido_aberto` da parte 1).
+- **B8 (anotado na revisão):** uma versão da regra gravada numa transação que demorou a confirmar pode ter a hora de criação
+  um pouco antes do fim de uma entrega e só aparecer depois; o domínio e o banco usam a mesma conta (a hora gravada), então não
+  divergem. Se um dia importar, a versão passa a valer pela hora da confirmação.
+
 ### 2d. A parte 4 como foi construída (avisos e o dia do motoboy, migração 0109; 24/12/2026, noite; sem dinheiro)
 1. **Saída nova avisa o motoboy** (RC-18, "entrega atribuída"): montar a saída grava, na MESMA transação, um aviso urgente da
    central (E05) só para o motoboy dela: "Saída nova: N entregas. Abra Minhas entregas e toque em Aceitar a saída." Sem nome
@@ -283,7 +357,8 @@ juntas" (a skill confere que a `main` tem a 0104 e a constante `ENTREGA_EXIGE_CO
 - **H14. Tempo fixo por bairro**: continua na tela Loja online, com a permissão de hoje (sócios, administrador e
   gerente). Se quiser só os sócios, avise. Recomendo: manter. **Aprovada pela autorização de 24/12, noite.**
 - **H15. Serviço de mapa**: nenhum por enquanto; decidir depois de ver a P4 funcionando com o tempo por bairro.
-  Recomendo: esperar. **Aberta:** "nenhum por enquanto" vale (nada contratado); escolher e contratar um serviço de mapa fica com o responsável.
+  Recomendo: esperar. **Resposta do responsável (24/12/2026): mapa em tempo real em decisão, fora do escopo agora.** Nada
+  contratado.
 - **H16. Trava da publicação**: a P1 só vai para a produção junto com a P2 (código). Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
 - **H17 (P2). Código**: 4 dígitos sorteados por entrega, mostrados só na página do pedido do cliente; 3 erros seguidos
   travam o Entregue daquela entrega e avisam o caixa e o supervisor; o caixa libera depois de falar com o cliente.
@@ -291,11 +366,17 @@ juntas" (a skill confere que a `main` tem a 0104 e a constante `ENTREGA_EXIGE_CO
 - **H18 (P2). Sem sinal**: o aparelho guarda o toque (Entregue com o código) e envia ao reconectar; o servidor aceita uma
   vez só. Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
 - **H19 (P3). Quanto o motoboy recebe** por entrega: **regra do responsável** (valor fixo por entrega, parte da taxa de
-  entrega, diária, ou outra). Sem essa resposta, a P3 pode ser construída com a regra como cadastro dos sócios (valor fixo por entrega, começando vazio: "a definir"), sem valor inventado; o acerto em dinheiro só vale depois que o valor for cadastrado. **Aberta:** o valor e a forma são do responsável.
+  entrega, diária, ou outra). Sem essa resposta, a P3 pode ser construída com a regra como cadastro dos sócios (valor fixo por entrega, começando vazio: "a definir"), sem valor inventado; o acerto em dinheiro só vale depois que o valor for cadastrado. **Respondida pelo responsável (24/12/2026): "deixar para os
+  sócios gerentes decidirem manualmente".** Vira "regra definida pelos sócios na gestão": o cadastro (Configurações ›
+  Motoboys) é dos sócios (dono e sócio gerente; e o programador), começa vazio, e o valor devido é calculado sozinho pela regra
+  marcada (ex.: "valor por bairro" usa o valor de cada bairro). Os bairros, a taxa e o tempo também são dos sócios, no cadastro
+  que já existe na loja online (reaproveitado, sem duplicar).
 - **H20 (P3). Quando presta contas**: por saída ou no fim do turno (os dois, como o RC-14). Diferença só com
   justificativa, e fica registrada. Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
 - **H21 (P5). Pagar na entrega**: continua desligado até o responsável decidir (pendência 15). Se ligar: dinheiro com
-  troco, cartão na maquininha e Pix gerado pelo sistema, nunca comprovante por foto. **Aberta:** continua desligado (é a recomendação e o estado do banco); ligar fica com o responsável.
+  troco, cartão na maquininha e Pix gerado pelo sistema, nunca comprovante por foto. **Respondida pelo responsável
+  (24/12/2026): sim, com dinheiro, maquininha e Pix na maquininha.** É a parte 5, num PR separado depois da P3 (a P3 deixa o
+  lugar pronto e continua sem marcar Pago). Até a P5 entrar, o banco continua travado (pagar na entrega desligado).
 - **H23 (P2). Quem libera o código**: ação própria `entregas.liberar_codigo`, com quem organiza os motoboys (o caixa, os
   sócios, o administrador, o gerente e o programador). O supervisor recebe o aviso da trava (vê o pedido no Histórico) mas
   não libera; o motoboy nunca libera a própria entrega. Recomendo: sim (é o caixa que fala com o cliente e acompanha a
@@ -319,6 +400,53 @@ juntas" (a skill confere que a `main` tem a 0104 e a constante `ENTREGA_EXIGE_CO
   **Aprovada pela autorização de 24/12, noite.**
 - **H22. Aparelho do motoboy**: o celular Android da empresa, com login próprio (como pede o RC-12); se for o celular dele,
   é a pendência 39 (a decidir). **Aprovada pela autorização de 24/12, noite.**
+- **H30 (P3). Quem cadastra a regra**: só os sócios (investidor e gerente) e o programador, ação nova
+  `motoboys.regra_pagamento`, nas Configurações (seção Motoboys); por unidade. Recomendo: sim (é dinheiro da empresa, como o
+  valor do aviso da conta do funcionário). **Aprovada pela autorização de 24/12, noite.**
+- **H31 (P3). Os formatos possíveis** (só cadastro; o valor é dos sócios, H19): valor fixo por entrega, valor por bairro e diária, cada
+  um com os seus campos; a "não entregue conta?" é escolha dos sócios, sem resposta marcada. Recomendo: estes três (os mais
+  comuns); outro formato entra depois, se o responsável pedir. **Aprovada pela autorização de 24/12, noite.**
+- **H32 (P3). Quem presta contas**: quem tem "Organizar motoboys" (caixa, sócios, administrador, gerente e programador).
+  Recomendo: sim (é quem recebe o motoboy na volta). **Aprovada pela autorização de 24/12, noite.**
+- **H33 (P3). O que entra na prestação**: entregue, não entregue e o pedido cancelado com o motoboy já na rua. Tirado pelo
+  caixa antes do Saí e cancelado antes do Saí não entram (ele não saiu). Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
+- **H34 (P3). A diferença**: o valor combinado diferente da regra (a mais ou a menos), só com justificativa de 10 a 300
+  letras; o devido nunca fica negativo; com o valor a definir não há diferença. Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
+- **H35 (P3). O lançamento**: a prestação com valor é a conta a pagar ao motoboy, vista em "A pagar aos motoboys" por quem
+  tem o financeiro; o caixa não paga da gaveta (pagar da gaveta seria uma sangria e mexeria no fechamento cego). Recomendo:
+  sim; pagar e dar baixa pelo sistema fica para a etapa de contas a pagar. **Aprovada pela autorização de 24/12, noite.**
+- **H36 (P3). Diária**: uma por motoboy por dia da loja (fuso da unidade), na primeira prestação que tem uma saída daquele
+  dia. Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
+- **H37 (P3). Regra mudou no meio da conferência**: o fechamento recusa e pede para conferir de novo (a versão gravada é a que
+  o caixa viu). Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
+- **H38 (P3). A prestação "a definir" não é recalculada** quando a regra for cadastrada (o passado não muda). Recomendo: sim;
+  o acerto, se o responsável quiser, entra como movimento novo. **Aprovada pela autorização de 24/12, noite.**
+- **H39 (P3). Fim do turno olha 30 dias**: as saídas dos últimos 30 dias (a saída pelo número abre inteira). Recomendo: sim
+  (folgado; o caixa vê quem ficou para trás). **Aprovada pela autorização de 24/12, noite.**
+- **H40 (P3, revisão do PR 409, M1 e B5). O caixa não vê valores**: confere e fecha só as entregas (quantas, quais,
+  entregues e não entregues); o valor devido e a diferença em dinheiro ficam com quem tem o financeiro e os sócios. Substitui a
+  diferença no caixa da H34. Recomendo: sim (RC-12). **Aprovada pela autorização de 24/12, noite.**
+- **H41 (P3). A diferença é um ajuste do financeiro** (`financeiro.gerenciar`): a mais ou a menos, até R$ 10.000,00 por ajuste,
+  com justificativa de ao menos 10 letras de verdade, nunca pelo próprio motoboy, só de inserção; o devido nunca abaixo de zero.
+  **Aprovada pela autorização de 24/12, noite.**
+- **H42 (P3, M3). A versão da regra de cada entrega** é a que valia no fim dela (hora do servidor), gravada por entrega.
+  Substitui a H37 (o caixa não escolhe nem vê a versão). **Aprovada pela autorização de 24/12, noite.**
+- **H43 (P3, M3). A diária** usa a versão da primeira entrega do dia (o dia do Saí, no fuso da unidade) em versão diária,
+  entre todas as entregas do motoboy naquele dia (2ª rodada, Q8).
+  Ajusta a H36. **Aprovada pela autorização de 24/12, noite.**
+- **H44 (P3, M4). Nada some com o tempo**: a prestação vê as entregas sem prestação de qualquer data; as de mais de 30 dias
+  aparecem em destaque. Substitui a H39. **Aprovada pela autorização de 24/12, noite.**
+- **H45 (P3, M5). Bairro sem valor**: recusa o fechamento com o nome do bairro e avisa os sócios (dono, sócio gerente e
+  programador); quando o sócio cadastra o valor do bairro, a entrega que esperava usa a primeira versão por bairro salva depois
+  do fim dela que traz esse bairro (nunca outro formato). Recomendo: sim (senão a entrega ficaria presa para sempre). **Aprovada pela autorização de 24/12, noite.**
+- **H46 (P3, M2). Totais do financeiro** somados no banco, sem limite; a lista com até 200 prestações e o aviso de corte.
+  **Aprovada pela autorização de 24/12, noite.**
+- **H47 (P3, B7). Trava da regra no fechamento**: a prestação pega a trava da regra da unidade (compartilhada), depois das
+  entregas e antes da do motoboy; salvar a regra pega a mesma trava (exclusiva). **Aprovada pela autorização de 24/12, noite.**
+- **H48 (P3). Leitura da H19**: "deixar para os sócios gerentes decidirem manualmente" = os sócios cadastram a regra na gestão e
+  o sistema calcula sozinho o valor de cada entrega pela regra marcada. **Confirmada pelo responsável em 24/12/2026 ("É a
+  primeira opção")**: os sócios cadastram a regra uma vez e o sistema calcula sozinho; mudar a regra só vale dali em diante; o
+  caixa não vê valores.
 
 - **H50 (P4). A ordem sugerida**: o bairro de menor tempo primeiro, os do mesmo bairro juntos, os sem tempo no fim; o caixa
   decide com "Usar a ordem sugerida" (a H7 continua). Alternativa: reordenar sozinho ao montar. Recomendo sugerir: o caixa

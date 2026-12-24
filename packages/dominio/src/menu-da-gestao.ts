@@ -83,6 +83,7 @@ export const GRUPOS_DO_MENU: readonly GrupoDoMenu[] = [
       { caminho: "/devolucoes-online", texto: "Devoluções online", curto: "Devoluções", acao: "pagamento_online.ver_devolucoes", icone: "moeda" },
       { caminho: "/financeiro", texto: "Contas", acao: "financeiro.ver", icone: "grafico" },
       { caminho: "/financeiro/faturas", texto: "Faturas das empresas", curto: "Faturas", acao: "financeiro.ver", icone: "calendario" },
+      { caminho: "/financeiro/motoboys", texto: "A pagar aos motoboys", curto: "Motoboys", acao: "financeiro.ver", icone: "moto" },
       { caminho: "/financeiro/faturamento", texto: "Faturamento", acao: "faturamento.ver", icone: "recibo" },
     ],
   },
