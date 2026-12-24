@@ -116,6 +116,11 @@ export function PainelDaProducao() {
                         {c.itens.map((i) => (
                           <li key={i.id} className={i.cancelado ? "prod-tk__tirado" : undefined}>
                             {i.quantidade}× {i.descricao}
+                            {i.alerta && (
+                              <strong className="prod-tk__alerta" role="note">
+                                {i.alerta}
+                              </strong>
+                            )}
                             <small>{i.cancelado ? "tirado do pedido" : NOME_DA_SITUACAO[i.situacao]}</small>
                           </li>
                         ))}

@@ -172,12 +172,13 @@ ok "loja pública (erp_loja) lê o cardápio, mas não lê as tabelas internas, 
 # que são de um caminho só (migração 0097, H44 e H55 da 0072): entrar no Clube é da loja; liberar e recusar a entrada, da
 # gestão; vencer as entradas sem conferência, do worker. Migração 0098: pedir a cortesia de aniversário (e saber se ela está
 # à disposição) é da loja; refazer a comparação, só dos gatilhos; "Está certo" e "Tirar do Clube", da gestão; o presente de
-# aniversário de uma conta, ninguém chama direto (só a cortesia pedida). Cada papel do site, só as
+# aniversário de uma conta, ninguém chama direto (só a cortesia pedida). Migração 0102: o alerta de alergia dos tickets, só a
+# gestão (as telas da produção). Cada papel do site, só as
 # suas; os papéis do site com erro "terse" no registro (sem a linha com dados pessoais).
 funcoes() { sql "SELECT coalesce(string_agg(p.proname, ',' ORDER BY p.proname), '') FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND $1"; }
 [ "$(funcoes "has_function_privilege('public', p.oid, 'EXECUTE')")" = "" ] || falha "alguma função executa para PUBLIC"
 [ "$(funcoes "NOT has_function_privilege('erp_app', p.oid, 'EXECUTE')")" = "clube_alteracao_reconferir,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entradas_vencer,clube_presente_aniversario" ] || falha "aplicativo sem EXECUTE em alguma função (ou com uma que é só da loja ou do worker)"
-[ "$(funcoes "NOT has_function_privilege('erp_worker', p.oid, 'EXECUTE')")" = "clube_alteracao_certo,clube_alteracao_reconferir,clube_alteracao_tirar,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_liberar,clube_entrada_recusar,clube_presente_aniversario" ] || falha "worker sem EXECUTE em alguma função (ou com uma que é só da loja ou da gestão)"
+[ "$(funcoes "NOT has_function_privilege('erp_worker', p.oid, 'EXECUTE')")" = "clube_alteracao_certo,clube_alteracao_reconferir,clube_alteracao_tirar,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_liberar,clube_entrada_recusar,clube_presente_aniversario,producao_alertas_de_alergia" ] || falha "worker sem EXECUTE em alguma função (ou com uma que é só da loja ou da gestão)"
 [ "$(funcoes "has_function_privilege('erp_site_orcamento', p.oid, 'EXECUTE')")" = "registrar_orcamento,site_contar" ] || falha "papel do orçamento executa outra função"
 [ "$(funcoes "has_function_privilege('erp_site', p.oid, 'EXECUTE')")" = "site_cardapio_da_previa,site_foto_da_previa,site_fotos_da_previa,site_ler_previa,site_situacao_da_categoria,site_slug" ] || falha "papel do site executa outra função"
 # A loja pública (decisões 0059, 0061 e 0062): só as que ela chama; SECURITY DEFINER, só as estreitas (nunca a confirmação da
@@ -335,7 +336,18 @@ for papel in como_app como_worker como_loja; do
   sem_permissao "$papel" "SELECT clube_presente_aniversario(0) WHERE false" "$papel: executa o presente de aniversário direto"
 done
 como_loja "SELECT clube_cortesia_disponivel(0)" >/dev/null || falha "a loja não sabe se a conta tem cortesia de aniversário"
-ok "autor técnico da loja sem senha, cargo nem CPF; login só de números recusado; worker sem o CPF da equipe; extrato de pontos só lido pelo aplicativo e pelo worker; prêmios, itens de prêmio, valor de referência, entradas e alterações para conferir e cortesia de aniversário do Clube com o mínimo de cada papel"
+# Migração 0102 (parte 5a da 0072): o "para quem" de cada item só a loja grava (e lê, para a cópia dos dados); a gestão e o
+# worker não leem (diria quem tem alergia); o alerta na cozinha só pela função estreita, que só a gestão executa.
+for papel in como_app como_worker; do
+  sem_permissao "$papel" "SELECT count(*) FROM pedido_item_para_quem" "$papel: leu para quem é cada item (alergia)"
+done
+como_app "SELECT count(*) FROM producao_alertas_de_alergia(ARRAY[]::bigint[])" >/dev/null || falha "a gestão não lê o alerta de alergia dos tickets"
+for papel in como_worker como_loja; do
+  sem_permissao "$papel" "SELECT count(*) FROM producao_alertas_de_alergia(ARRAY[]::bigint[])" "$papel: leu o alerta de alergia dos tickets"
+done
+como_loja "INSERT INTO pedido_item_para_quem (pedido_item_id, para) SELECT 0, 'titular' WHERE false" >/dev/null || falha "a loja não grava para quem é cada item"
+sem_permissao como_loja "UPDATE pedido_item_para_quem SET para = 'outra' WHERE false" "a loja mudou para quem é um item"
+ok "autor técnico da loja sem senha, cargo nem CPF; login só de números recusado; worker sem o CPF da equipe; extrato de pontos só lido pelo aplicativo e pelo worker; prêmios, itens de prêmio, valor de referência, entradas e alterações para conferir, cortesia de aniversário e alergias no pedido do Clube com o mínimo de cada papel"
 
 compose up -d gestao loja site worker caddy
 curlk() { curl -sk --connect-to "$1:443:127.0.0.1:$PORTA_HTTPS" "${@:2}"; }

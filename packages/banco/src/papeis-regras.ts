@@ -61,6 +61,10 @@ export const PERMISSOES_DAS_TABELAS = `
     -- os gatilhos gravam; a gestão só lê (sem dado pessoal) e decide pelas funções; o worker não lê nada delas.
     REVOKE INSERT, UPDATE ON clube_alteracao_conferencia, clube_alteracao_conferencia_conta, clube_alteracao_decisao FROM erp_app;
     REVOKE ALL ON clube_alteracao_conferencia, clube_alteracao_conferencia_conta, clube_alteracao_decisao FROM erp_worker;
+    -- Para quem é cada item quando a conta tem alergia (migração 0102, decisão 0072, H32 e H34): só a loja grava, no "Pagar";
+    -- a gestão e o worker não leem (a existência da escolha diria quem tem alergia). O alerta na cozinha vem só pela função
+    -- estreita producao_alertas_de_alergia (tickets em andamento, só os nomes das alergias), que o worker não executa.
+    REVOKE ALL ON pedido_item_para_quem FROM erp_app, erp_worker;
     -- Avisos no celular da loja online (migração 0087, decisão 0071): o endereço e as chaves do aparelho do cliente. A gestão
     -- nunca lê o endereço, as chaves nem os avisos enviados; só pode ENCERRAR a inscrição (como a loja), para a exclusão a
     -- pedido da conta (LGPD) rodar com o papel do aplicativo também. O worker lê, cria os avisos e apaga os dados do aparelho.
@@ -80,6 +84,7 @@ export const PERMISSOES_DAS_TABELAS = `
     -- comparação é só dos gatilhos; "Está certo" e "Tirar do Clube", só da gestão.
     REVOKE EXECUTE ON FUNCTION clube_cortesia_pedir(integer), clube_cortesia_disponivel(integer), clube_alteracao_reconferir(integer, text) FROM erp_app, erp_worker;
     REVOKE EXECUTE ON FUNCTION clube_alteracao_certo(bigint, integer, text), clube_alteracao_tirar(bigint, integer, text) FROM erp_worker;
+    REVOKE EXECUTE ON FUNCTION producao_alertas_de_alergia(bigint[]) FROM erp_worker;
 `;
 
 /**
@@ -146,6 +151,11 @@ export const TABELAS_DA_LOJA = {
     "loja_pedido", "loja_pedido_contato", "loja_pedido_link", "mesa_sessao", "mesa_sessao_evento",
     "pedido_conta_evento", "pedido_desconto", "pedido_fim", "pedido_item_consumo", "pedido_pagamento",
     "pedido_pagamento_estorno", "pix_aviso", "pix_simulador_pagamento", "producao_ticket", "producao_ticket_item",
+    // Para quem é cada item quando a conta tem alergia (migração 0102, H32 e H34): gravado no "Pagar" (só de inserção) e lido
+    // só na cópia dos dados da própria conta (H24).
+    "pedido_item_para_quem",
+    // Os aceites da conta (0053): a loja grava e, desde a 0102, lê os da própria conta para a cópia dos dados (H24).
+    "cliente_aceite",
   ],
   /**
    * Leitura, inserção e mudança. Algumas só para travar a linha (o PostgreSQL pede a permissão de mudar para o "FOR
@@ -167,7 +177,7 @@ export const TABELAS_DA_LOJA = {
    * loja fica registrada, decisão 0053), os avisos e alertas internos, a outbox e os históricos que a loja só acrescenta.
    */
   soInserir: [
-    "auditoria", "aviso", "cliente_aceite", "cliente_evento", "estoque_reposicao_evento", "outbox_evento",
+    "auditoria", "aviso", "cliente_evento", "estoque_reposicao_evento", "outbox_evento",
     "pedido_rodada_evento",
     // Avisos no celular (migração 0087, decisão 0071): a loja liga o aparelho ao pedido e encerra (o cliente parou, saiu da
     // conta). Nunca lê o endereço nem as chaves do aparelho, nem os avisos enviados; nunca muda nem apaga (quem limpa é o

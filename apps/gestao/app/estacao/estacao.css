@@ -117,6 +117,8 @@
 .producao-item__situacao { display: flex; flex-wrap: wrap; gap: 2px var(--espaco-3); font-weight: var(--peso-forte); }
 .producao-item__relogio { font-weight: normal; font-variant-numeric: tabular-nums; }
 .producao-item__tirado { font-weight: var(--peso-forte); color: var(--cor-perigo); }
+/* Clube, parte 5 da 0072 (H33): o alerta de alergia do item, sempre com a palavra "ALERGIA". */
+.producao-item__alerta { font-weight: var(--peso-forte); color: var(--cor-perigo); text-transform: none; }
 .producao-item__botoes { display: flex; flex-wrap: wrap; gap: var(--espaco-2); }
 .producao-item--branco { --faixa-item: var(--cor-borda); background: var(--cor-cartao); box-shadow: inset 6px 0 0 var(--faixa-item), 0 0 0 1px var(--cor-linha); }
 .producao-item--azul { --faixa-item: var(--cor-info); background: color-mix(in srgb, var(--cor-info) 10%, var(--cor-cartao)); }

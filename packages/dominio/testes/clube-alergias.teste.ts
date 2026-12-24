@@ -1,0 +1,439 @@
+/**
+ * Clube E-MOTION, parte 5a (S12, RC-21 §5a; decisão 0072, H11, H24, H32 a H34 e H90 a H95; migração 0102). Contra
+ * PostgreSQL real, com os papéis da implantação: o "Pagar", a conta e a cópia pela loja (`erp_loja`), a confirmação do
+ * pagamento e as telas da produção pela gestão (`erp_app`), o worker (`erp_worker`). Só dados fictícios (CPF de teste).
+ * Cobre: o "para quem" gravado no item (com a hora do banco, só de inserção, só antes da cozinha, só com alergia); o alerta
+ * no ticket que já existe (só nos itens do titular, só os nomes; "outra" vira "perguntar ao cliente"; some ao tirar as
+ * alergias, ao sair do Clube e com o pedido encerrado); RC-01 (um ticket por tipo, uma baixa, aviso repetido não gera nada);
+ * o aviso do cardápio (os códigos da ficha; a conta do aviso); o carrinho guardado sem o "para quem"; a cópia dos dados
+ * (CPF completo só para a própria conta, os pontos, os pedidos, o registro, os limites); os papéis.
+ */
+import { randomUUID } from "node:crypto";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { criarBanco, sql, type Banco } from "@erp/banco";
+import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
+import {
+  avisoDeAlergiaNoCardapio,
+  cancelarPedidoOnlinePago,
+  cardapioOnline,
+  conferirEstoque,
+  contaDaSessao,
+  copiaDosDadosDaConta,
+  COPIA_BLOQUEADA,
+  cpfFicticio,
+  entrarComCodigo,
+  entrarNoClube,
+  enviadorSimulado,
+  guardarNaContaDoCliente,
+  LIMITES_DA_COPIA,
+  mudarAlergiasDoClube,
+  pagarPedidoOnline,
+  painelDaProducao,
+  pedirCodigoDeEntrada,
+  ProvedorPixSimulado,
+  registrarEntrada,
+  revisarPedidoOnline,
+  sairDoClube,
+  salvarAlergenicosDoIngrediente,
+  salvarCategoria,
+  salvarConfigDaLojaOnline,
+  salvarFicha,
+  salvarIngrediente,
+  salvarProduto,
+  salvarRegrasDoClube,
+  salvarTipoDeProducao,
+  textoDoAlertaDeAlergia,
+  tratarAvisoPix,
+  VERSAO_DO_ACEITE,
+  VERSAO_DO_ACEITE_DAS_ALERGIAS,
+  VERSAO_DO_ACEITE_DO_CLUBE,
+  type Ator,
+} from "../src/index";
+import type { CartaoNaTela } from "../src/producao-comum";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, encerrarOsAbertos, prepararDados, telefoneDeTeste } from "./apoio";
+
+let db: Banco;
+let loja: Banco;
+let app: Banco;
+let worker: Banco;
+let socio: Ator;
+let gerente: Ator;
+let supervisor: Ator;
+let pix: ProvedorPixSimulado;
+let prato: number;
+let suco: number;
+let bolo: number;
+const s = randomUUID().slice(0, 6).replace(/[^a-z0-9]/g, "x");
+let n = 0;
+const nome = (b: string) => `${b} ${s} ${++n}`;
+const REGRAS_DA_LOJA = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, limitePorFaixa: null, faixaMinutos: 30, prazoExtraMin: 0 };
+const TODO_DIA = [1, 2, 3, 4, 5, 6, 7].map((dia) => ({ dia, modo: "todo_horario", inicio: null, fim: null }));
+const REGRAS = { ligado: true, descontoPb: 0, todasAsCategorias: true, categorias: [], tetoDescontoCentavos: null, pontosPorReal: 1, pontosValidadeMeses: 12, horarios: TODO_DIA };
+const ENDERECO = { rua: "Rua das Flores", numero: "123", bairro: "Centro", cidade: "Juiz de Fora", uf: "MG" };
+const negado = /permission denied|permissão negada/;
+
+async function erroDe(p: Promise<unknown>): Promise<{ codigo?: string; code?: string; message: string; hint?: string }> {
+  try {
+    await p;
+  } catch (e) {
+    return e as { codigo?: string; code?: string; message: string };
+  }
+  throw new Error("era esperado um erro");
+}
+
+function bancoDoApp(papel: "erp_app" | "erp_worker" = "erp_app"): Banco {
+  const u = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
+  u.searchParams.set("options", `-c role=${papel}`);
+  return criarBanco(u.href, 3);
+}
+
+beforeAll(async () => {
+  db = bancoDeTeste();
+  await prepararDados(db);
+  await abrirSempre(db);
+  await sql`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN CREATE ROLE erp_app NOLOGIN; END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN CREATE ROLE erp_worker NOLOGIN; END IF; END $$`.execute(db);
+  await sql.raw(PERMISSOES_DAS_TABELAS).execute(db);
+  app = bancoDoApp();
+  worker = bancoDoApp("erp_worker");
+  socio = await atorDoCargo(db, "gerente_geral");
+  gerente = await atorDoCargo(db, "gerente");
+  supervisor = await atorDoCargo(db, "supervisor");
+  loja = await bancoDaLoja(db);
+  pix = new ProvedorPixSimulado(db);
+  const almoco = (await salvarCategoria(db, socio, { nome: `Almoço Alergias ${s}` })).id;
+  const chapa = (await salvarTipoDeProducao(db, socio, { nome: `Chapa Alergias ${s}`, area: "cozinha" })).id;
+  const forno = (await salvarTipoDeProducao(db, socio, { nome: `Forno Alergias ${s}`, area: "cozinha" })).id;
+  // A farinha tem glúten; o ovo, ovos (conferidos, como a tela faria).
+  const farinha = (await salvarIngrediente(db, socio, { nome: nome("Farinha Alergias"), unidadeBase: "g", area: "cozinha" })).id;
+  const ovo = (await salvarIngrediente(db, socio, { nome: nome("Ovo Alergias"), unidadeBase: "g", area: "cozinha" })).id;
+  const catalogo = (await sql<{ codigo: string }>`SELECT codigo FROM alergenico WHERE ativo`.execute(db)).rows.map((x) => x.codigo);
+  for (const [i, contem] of [
+    [farinha, ["gluten"]],
+    [ovo, ["ovos"]],
+  ] as const)
+    await salvarAlergenicosDoIngrediente(db, socio, { ingredienteId: i, contem: [...contem], tracos: [], conferidoEmVisto: null, catalogoVisto: catalogo });
+  for (const i of [farinha, ovo]) await registrarEntrada(db, socio, { itens: [{ ingredienteId: i, quantidade: "50000", local: "em_uso", valorCentavos: 1000 }] });
+  prato = (await salvarProduto(db, socio, { nome: nome("Prato Alergias"), categoriaId: almoco, precoCentavos: 2500, tipoProducaoId: chapa, tempoPreparoMin: 10 })).id;
+  suco = (await salvarProduto(db, socio, { nome: nome("Suco Alergias"), categoriaId: almoco, precoCentavos: 1000, tipoProducaoId: chapa, tempoPreparoMin: 2 })).id;
+  bolo = (await salvarProduto(db, socio, { nome: nome("Bolo Alergias"), categoriaId: almoco, precoCentavos: 1500, tipoProducaoId: forno, tempoPreparoMin: 5 })).id;
+  await salvarFicha(db, socio, { tipo: "produto", produtoId: prato, receita: { rende: "1", itens: [{ ingredienteId: farinha, quantidade: "100" }] } });
+  await salvarFicha(db, socio, { tipo: "produto", produtoId: suco, receita: { rende: "1", itens: [{ ingredienteId: ovo, quantidade: "1" }] } });
+  await salvarFicha(db, socio, { tipo: "produto", produtoId: bolo, receita: { rende: "1", itens: [{ ingredienteId: farinha, quantidade: "50" }, { ingredienteId: ovo, quantidade: "20" }] } });
+  await salvarConfigDaLojaOnline(db, socio, { ...REGRAS_DA_LOJA, pagamentoOnline: true, porcentoDoLivre: 100, porcentoGeralDoLivre: 100 });
+  await salvarRegrasDoClube(db, socio, REGRAS);
+});
+afterEach(async () => {
+  expect(await conferirEstoque(db)).toEqual([]);
+});
+afterAll(async () => {
+  await encerrarOsAbertos(db, `alergias-${s}`);
+  await salvarRegrasDoClube(db, socio, { ...REGRAS, ligado: false, pontosPorReal: 0 });
+  await salvarConfigDaLojaOnline(db, socio, { ...REGRAS_DA_LOJA, pagamentoOnline: false, porcentoDoLivre: 50, porcentoGeralDoLivre: 80 });
+  await abrirSempre(db);
+  for (const b of [loja, app, worker]) await b.destroy();
+  await db.destroy();
+});
+
+async function novaConta() {
+  const email = `alergias.${s}.${++n}@exemplo.com`;
+  const { codigoDeTeste } = await pedirCodigoDeEntrada(loja, { email }, enviadorSimulado);
+  const r = await entrarComCodigo(loja, { email, codigo: codigoDeTeste, cadastro: { nome: `Cliente Alergias ${s}`, telefone: telefoneDeTeste(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
+  if (!r.entrou) throw new Error("não entrou");
+  return { email, segredo: r.segredo, contaId: (await contaDaSessao(loja, r.segredo))!.contaId };
+}
+type Conta = Awaited<ReturnType<typeof novaConta>>;
+const ip = () => `198.51.100.${++n % 250}`;
+async function membro(alergias: { alergenicos: string[]; outra: boolean } | null, cpf = cpfFicticio()) {
+  const c = await novaConta();
+  await entrarNoClube(
+    loja,
+    c.segredo,
+    {
+      cpf,
+      nascimento: "1990-05-10",
+      cep: "36010-010",
+      endereco: { ...ENDERECO, complemento: complementoDeTeste() },
+      ...(alergias ? { alergias } : {}),
+      aceites: { clube: VERSAO_DO_ACEITE_DO_CLUBE, ...(alergias ? { alergias: VERSAO_DO_ACEITE_DAS_ALERGIAS } : {}) },
+    },
+    { ip: ip() },
+  );
+  return { ...c, cpf };
+}
+type Item = { produtoId: number; quantidade: number; para?: "titular" | "outra" };
+
+/** Revisa, paga e confirma (o aviso tratado pela gestão). Devolve o pedido e o aviso (para mandar de novo). */
+async function pedirEConfirmar(c: Conta | null, itens: Item[]) {
+  const semPara = itens.map(({ para: _p, ...i }) => i);
+  const rev = await revisarPedidoOnline(loja, { chave: `alergias-${s}-${randomUUID()}`, receber: "retirada", itens: semPara }, { contaId: c?.contaId ?? null, pagamentoNoAmbiente: true });
+  const chave = `alergias-${s}-${randomUUID()}`;
+  const corpo = { chave, receber: "retirada", itens, forma: "pix", totalVistoCentavos: rev.totalCentavos, ...(c ? {} : { cliente: { nome: "Convidado Alergias", telefone: telefoneDeTeste() } }) };
+  await pagarPedidoOnline(loja, corpo, { contaId: c?.contaId ?? null }, pix, null);
+  const o = (
+    await sql<{ pedido_id: number; txid: string }>`
+      SELECT o.pedido_id, lp.txid FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.chave = ${chave}`.execute(db)
+  ).rows[0]!;
+  const aviso = (await pix.pagar(o.txid)).aviso;
+  expect((await tratarAvisoPix(app, pix, aviso)).resultados).toEqual(["pago"]);
+  return { pedidoId: o.pedido_id, aviso };
+}
+const itensDoPedido = async (pedidoId: number) =>
+  (
+    await sql<{ id: number; produto_id: number }>`SELECT i.id, i.produto_id FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id WHERE r.pedido_id = ${pedidoId} ORDER BY i.id`.execute(db)
+  ).rows;
+const paraQuem = async (pedidoId: number) =>
+  (
+    await sql<{ produto_id: number; para: string; depois_do_item: boolean }>`
+      SELECT i.produto_id, q.para, q.em >= i.lancado_em AS depois_do_item FROM pedido_item_para_quem q JOIN pedido_item i ON i.id = q.pedido_item_id
+      JOIN pedido_rodada r ON r.id = i.rodada_id WHERE r.pedido_id = ${pedidoId} ORDER BY i.id`.execute(db)
+  ).rows;
+/** Os cartões do pedido na visão da gestão (a mesma montagem dos tablets), pelo papel do aplicativo. */
+const cartoesDoPedido = async (pedidoId: number): Promise<CartaoNaTela[]> => (await painelDaProducao(app, supervisor)).cartoes.filter((c) => c.pedidoId === pedidoId);
+/** O alerta de cada produto do pedido, como a cozinha vê (nulo: sem alerta). */
+async function alertas(pedidoId: number): Promise<Record<number, (string | null)[]>> {
+  const r: Record<number, (string | null)[]> = {};
+  const ids = new Map((await itensDoPedido(pedidoId)).map((i) => [i.id, i.produto_id]));
+  for (const c of await cartoesDoPedido(pedidoId)) for (const i of c.itens) (r[ids.get(i.pedidoItemId)!] ??= []).push(i.alerta);
+  return r;
+}
+const ticketsDoPedido = async (pedidoId: number) =>
+  (
+    await sql<{ n: number; itens: number }>`
+      SELECT count(DISTINCT t.id)::int AS n, count(ti.id)::int AS itens FROM producao_ticket t JOIN pedido_rodada r ON r.id = t.rodada_id
+      JOIN producao_ticket_item ti ON ti.ticket_id = t.id WHERE r.pedido_id = ${pedidoId}`.execute(db)
+  ).rows[0]!;
+const baixasDoPedido = async (pedidoId: number) =>
+  (await sql<{ n: number }>`SELECT count(*)::int AS n FROM estoque_movimento WHERE origem_tipo = 'pedido' AND origem_id = ${String(pedidoId)}`.execute(db)).rows[0]!.n;
+
+describe("o texto do alerta e o aviso do cardápio", () => {
+  it("só os nomes das alergias; 'outra' vira 'perguntar ao cliente'", () => {
+    expect(textoDoAlertaDeAlergia(["Glúten", "Ovos"], false)).toBe("ALERGIA: glúten, ovos");
+    expect(textoDoAlertaDeAlergia([], true)).toBe("ALERGIA: perguntar ao cliente");
+    expect(textoDoAlertaDeAlergia(["Castanhas e nozes"], true)).toBe("ALERGIA: castanhas e nozes; outra: perguntar ao cliente");
+  });
+  it("o aviso do cardápio cruza a ficha com o que a pessoa marcou (contém, traços, se pedir) e nunca diz 'não contém'", () => {
+    const nomes = new Map([
+      ["gluten", "Glúten"],
+      ["ovos", "Ovos"],
+      ["leite", "Leite"],
+    ]);
+    const conferido = { conferido: true, contem: ["gluten"], tracos: ["ovos"], opcionais: ["leite"] };
+    expect(avisoDeAlergiaNoCardapio(conferido, ["gluten", "ovos", "leite"], nomes)).toBe(
+      "Atenção, você marcou alergia: contém glúten; pode conter traços de ovos; pode ter leite conforme o que você escolher.",
+    );
+    expect(avisoDeAlergiaNoCardapio(conferido, ["soja"], nomes)).toBeNull();
+    expect(avisoDeAlergiaNoCardapio(conferido, [], nomes)).toBeNull();
+    // Ficha em conferência: sempre um aviso (nunca "não contém").
+    expect(avisoDeAlergiaNoCardapio({ conferido: false, contem: [], tracos: [], opcionais: [] }, ["soja"], nomes)).toMatch(/em conferência/);
+  });
+  it("o cardápio online traz só os códigos da ficha e se está conferida (sem ids, ingredientes nem pendências)", async () => {
+    const c = await cardapioOnline(loja, { pagamentoNoAmbiente: true });
+    const p = c.itens.find((i) => i.id === bolo)!;
+    expect(p.alergenicos).toEqual({ conferido: true, contem: ["gluten", "ovos"], tracos: [], opcionais: [] });
+    expect(c.itens.find((i) => i.id === prato)!.alergenicos).toEqual({ conferido: true, contem: ["gluten"], tracos: [], opcionais: [] });
+    expect(JSON.stringify(p.alergenicos)).not.toMatch(/Farinha|Ovo Alergias|ingrediente/i);
+  });
+});
+
+describe("o 'para quem' no pedido (H32, H34) e o alerta na cozinha (H33)", () => {
+  it("membro com glúten e ovos: o titular tem o alerta, o 'para outra pessoa' não; um ticket por tipo e uma baixa (RC-01)", async () => {
+    const m = await membro({ alergenicos: ["ovos", "gluten"], outra: false });
+    const { pedidoId, aviso } = await pedirEConfirmar(m, [
+      { produtoId: prato, quantidade: 1, para: "titular" },
+      { produtoId: suco, quantidade: 2, para: "outra" },
+      { produtoId: bolo, quantidade: 1 },
+    ]);
+    // A escolha gravada no item, com a hora do banco; sem a escolha, o titular.
+    expect(await paraQuem(pedidoId)).toEqual([
+      { produto_id: prato, para: "titular", depois_do_item: true },
+      { produto_id: suco, para: "outra", depois_do_item: true },
+      { produto_id: bolo, para: "titular", depois_do_item: true },
+    ]);
+    // Na ordem do catálogo (glúten antes de ovos), só os nomes.
+    expect(await alertas(pedidoId)).toEqual({ [prato]: ["ALERGIA: glúten, ovos"], [suco]: [null], [bolo]: ["ALERGIA: glúten, ovos"] });
+    const cartoes = await cartoesDoPedido(pedidoId);
+    // O alerta tem só os nomes das alergias (o rótulo do cartão é o de sempre: o nome do pedido).
+    for (const c of cartoes) for (const i of c.itens) expect(i.alerta ?? "").not.toContain("Cliente");
+    // RC-01: os tickets de sempre (2 tipos: chapa e forno), uma baixa só; o aviso repetido não gera nada.
+    expect(await ticketsDoPedido(pedidoId)).toEqual({ n: 2, itens: 3 });
+    expect(await baixasDoPedido(pedidoId)).toBe(1);
+    expect((await tratarAvisoPix(app, pix, aviso)).resultados).not.toEqual(["pago"]);
+    expect(await ticketsDoPedido(pedidoId)).toEqual({ n: 2, itens: 3 });
+    expect(await baixasDoPedido(pedidoId)).toBe(1);
+  });
+
+  it("'outra alergia' vira 'perguntar ao cliente'; com a lista, as duas coisas", async () => {
+    const so = await membro({ alergenicos: [], outra: true });
+    expect(await alertas((await pedirEConfirmar(so, [{ produtoId: prato, quantidade: 1 }])).pedidoId)).toEqual({ [prato]: ["ALERGIA: perguntar ao cliente"] });
+    const ambas = await membro({ alergenicos: ["leite"], outra: true });
+    expect(await alertas((await pedirEConfirmar(ambas, [{ produtoId: prato, quantidade: 1 }])).pedidoId)).toEqual({ [prato]: ["ALERGIA: leite; outra: perguntar ao cliente"] });
+  });
+
+  it("sem alergia, sem Clube ou convidado: nada gravado e nenhum alerta ('para outra' do navegador é ignorado)", async () => {
+    const semAlergia = await membro(null);
+    const naoMembro = await novaConta();
+    for (const c of [semAlergia, naoMembro, null]) {
+      const { pedidoId } = await pedirEConfirmar(c, [{ produtoId: prato, quantidade: 1, para: "outra" }]);
+      expect(await paraQuem(pedidoId)).toEqual([]);
+      expect(await alertas(pedidoId)).toEqual({ [prato]: [null] });
+    }
+  });
+
+  it("o alerta é lido na hora: some ao tirar as alergias, ao sair do Clube e com o pedido encerrado; nada muda no ticket", async () => {
+    const a = await membro({ alergenicos: ["gluten"], outra: false });
+    const p1 = (await pedirEConfirmar(a, [{ produtoId: prato, quantidade: 1 }])).pedidoId;
+    expect(await alertas(p1)).toEqual({ [prato]: ["ALERGIA: glúten"] });
+    await mudarAlergiasDoClube(loja, a.segredo, { alergias: { alergenicos: ["gluten", "soja"], outra: false }, versao: VERSAO_DO_ACEITE_DAS_ALERGIAS });
+    expect(await alertas(p1)).toEqual({ [prato]: ["ALERGIA: glúten, soja"] });
+    await mudarAlergiasDoClube(loja, a.segredo, { alergias: null });
+    expect(await alertas(p1)).toEqual({ [prato]: [null] });
+
+    const b = await membro({ alergenicos: ["ovos"], outra: false });
+    const p2 = (await pedirEConfirmar(b, [{ produtoId: suco, quantidade: 1 }])).pedidoId;
+    expect(await alertas(p2)).toEqual({ [suco]: ["ALERGIA: ovos"] });
+    await sairDoClube(loja, b.segredo, { confirmar: true });
+    expect(await alertas(p2)).toEqual({ [suco]: [null] });
+    // Segunda camada: mesmo com uma alergia que sobrasse de quem saiu (forjada aqui, com os gatilhos desligados, só no banco
+    // de teste), a conta que não é membro ativo não tem alerta.
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`INSERT INTO clube_membro_alergia (conta_id, alergenicos) VALUES (${b.contaId}, ARRAY['ovos'])`.execute(trx);
+    });
+    expect(await alertas(p2)).toEqual({ [suco]: [null] });
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`DELETE FROM clube_membro_alergia WHERE conta_id = ${b.contaId}`.execute(trx);
+    });
+
+    const c = await membro({ alergenicos: ["ovos"], outra: false });
+    const p3 = (await pedirEConfirmar(c, [{ produtoId: suco, quantidade: 1 }])).pedidoId;
+    const ids = (await sql<{ id: string }>`SELECT ti.id::text FROM producao_ticket_item ti JOIN producao_ticket t ON t.id = ti.ticket_id JOIN pedido_rodada r ON r.id = t.rodada_id WHERE r.pedido_id = ${p3}`.execute(db)).rows.map((x) => x.id);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM producao_alertas_de_alergia(${ids}::bigint[])`.execute(app)).rows[0]!.n).toBe(1);
+    await cancelarPedidoOnlinePago(app, gerente, { pedidoId: p3, motivo: "Cliente desistiu pelo telefone", materialServe: true, chave: `cancelar-${randomUUID()}` }, { pix, cartao: null });
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM producao_alertas_de_alergia(${ids}::bigint[])`.execute(app)).rows[0]!.n).toBe(0);
+    // O ticket não guarda alergia nenhuma (a descrição é a de sempre).
+    expect((await sql<{ d: string }>`SELECT string_agg(descricao, ' ') AS d FROM producao_ticket_item WHERE id = ANY(${ids}::bigint[])`.execute(db)).rows[0]!.d).not.toMatch(/ALERGIA:/);
+  });
+
+  it("ticket de mais de 12 horas não tem alerta (a janela das telas)", async () => {
+    const m = await membro({ alergenicos: ["gluten"], outra: false });
+    const { pedidoId } = await pedirEConfirmar(m, [{ produtoId: prato, quantidade: 1 }]);
+    const ids = (await sql<{ id: string }>`SELECT ti.id::text FROM producao_ticket_item ti JOIN producao_ticket t ON t.id = ti.ticket_id JOIN pedido_rodada r ON r.id = t.rodada_id WHERE r.pedido_id = ${pedidoId}`.execute(db)).rows.map((x) => x.id);
+    const conta = async () => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM producao_alertas_de_alergia(${ids}::bigint[])`.execute(app)).rows[0]!.n;
+    expect(await conta()).toBe(1);
+    // Só no banco de teste, pelo superusuário com os gatilhos desligados: o ticket "nasceu" há 13 horas.
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`UPDATE producao_ticket SET criado_em = clock_timestamp() - interval '13 hours' WHERE id IN (SELECT ticket_id FROM producao_ticket_item WHERE id = ANY(${ids}::bigint[]))`.execute(trx);
+    });
+    expect(await conta()).toBe(0);
+  });
+
+  it("H34: a escolha não muda nem nasce depois de ir para a cozinha; só de inserção; a hora é a do banco", async () => {
+    const m = await membro({ alergenicos: ["gluten"], outra: false });
+    const { pedidoId } = await pedirEConfirmar(m, [{ produtoId: prato, quantidade: 1, para: "outra" }]);
+    const [item] = await itensDoPedido(pedidoId);
+    expect((await erroDe(sql`UPDATE pedido_item_para_quem SET para = 'titular' WHERE pedido_item_id = ${item!.id}`.execute(db))).message).toMatch(/não pode|alter/i);
+    expect((await erroDe(sql`DELETE FROM pedido_item_para_quem WHERE pedido_item_id = ${item!.id}`.execute(db))).message).toMatch(/não pode|alter/i);
+    // Um item de outra rodada já enviada, sem escolha: recusado (mesmo pela loja, que é quem grava).
+    const outro = (await pedirEConfirmar(await membro(null), [{ produtoId: prato, quantidade: 1 }])).pedidoId;
+    const [semEscolha] = await itensDoPedido(outro);
+    const e = await erroDe(sql`INSERT INTO pedido_item_para_quem (pedido_item_id, para) VALUES (${semEscolha!.id}, 'outra')`.execute(loja));
+    expect(e.message).toMatch(/antes de o item ir para a cozinha/);
+    // A hora vem do banco, mesmo se quem grava mandar outra.
+    const pid = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, canal, nome, aberto_por) VALUES ((SELECT id FROM site_unidade), 'retirada', 'delivery', 'Hora Alergias', ${socio.usuarioId}) RETURNING id`.execute(db)).rows[0]!.id;
+    const rid = (await sql<{ id: number }>`INSERT INTO pedido_rodada (pedido_id, numero, criada_por) VALUES (${pid}, 1, ${socio.usuarioId}) RETURNING id`.execute(db)).rows[0]!.id;
+    const iid = (await sql<{ id: number }>`INSERT INTO pedido_item (rodada_id, produto_id, quantidade, lancado_por) VALUES (${rid}, ${prato}, 1, ${socio.usuarioId}) RETURNING id`.execute(db)).rows[0]!.id;
+    await sql`INSERT INTO pedido_item_para_quem (pedido_item_id, para, em) VALUES (${iid}, 'titular', '2001-01-01')`.execute(loja);
+    expect((await sql<{ ok: boolean }>`SELECT em > now() - interval '1 minute' AS ok FROM pedido_item_para_quem WHERE pedido_item_id = ${iid}`.execute(db)).rows[0]!.ok).toBe(true);
+    await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${pid}, 'cancelado', ${socio.usuarioId})`.execute(db);
+  });
+
+  it("o carrinho guardado na conta não guarda o 'para quem'", async () => {
+    const m = await membro({ alergenicos: ["gluten"], outra: false });
+    await guardarNaContaDoCliente(loja, m.segredo, { carrinho: [{ produtoId: prato, quantidade: 1, para: "outra" }] });
+    expect((await sql<{ c: unknown }>`SELECT carrinho AS c FROM cliente_dados WHERE conta_id = ${m.contaId}`.execute(db)).rows[0]!.c).toEqual([{ produtoId: prato, quantidade: 1 }]);
+  });
+});
+
+describe("os papéis (quem lê o quê)", () => {
+  it("a gestão e o worker não leem a escolha; o worker não lê o alerta; a gestão lê só pela função", async () => {
+    for (const b of [app, worker]) {
+      expect((await erroDe(sql`SELECT count(*) FROM pedido_item_para_quem`.execute(b))).message).toMatch(negado);
+      expect((await erroDe(sql`INSERT INTO pedido_item_para_quem (pedido_item_id, para) VALUES (1, 'outra')`.execute(b))).message).toMatch(negado);
+      expect((await erroDe(sql`SELECT count(*) FROM clube_membro_alergia`.execute(b))).message).toMatch(negado);
+    }
+    expect((await erroDe(sql`SELECT * FROM producao_alertas_de_alergia(ARRAY[9007199254740]::bigint[])`.execute(worker))).message).toMatch(negado);
+    expect((await sql`SELECT * FROM producao_alertas_de_alergia(ARRAY[9007199254740]::bigint[])`.execute(app)).rows).toEqual([]);
+    // A loja grava a escolha, mas não muda nem apaga; não executa a função da cozinha.
+    expect((await erroDe(sql`UPDATE pedido_item_para_quem SET para = 'outra'`.execute(loja))).message).toMatch(negado);
+    expect((await erroDe(sql`DELETE FROM pedido_item_para_quem`.execute(loja))).message).toMatch(negado);
+    expect((await erroDe(sql`SELECT * FROM producao_alertas_de_alergia(ARRAY[9007199254740]::bigint[])`.execute(loja))).message).toMatch(negado);
+  });
+});
+
+describe("a cópia dos dados (H24)", () => {
+  it("a própria conta baixa tudo: a conta, os aceites, o Clube com o CPF completo, as alergias, os pontos e os pedidos; fica registrada", async () => {
+    const m = await membro({ alergenicos: ["ovos", "gluten"], outra: true });
+    const { pedidoId } = await pedirEConfirmar(m, [
+      { produtoId: prato, quantidade: 1 },
+      { produtoId: suco, quantidade: 1, para: "outra" },
+    ]);
+    const c = await copiaDosDadosDaConta(loja, m.segredo, {});
+    expect(c.formato.versao).toBe("2026-12-24");
+    expect(c.conta).toMatchObject({ nome: `Cliente Alergias ${s}`, email: m.email, funcionario: false });
+    expect(c.aceites.map((a) => a.tipo).sort()).toEqual(["alergias", "clube", "conta"]);
+    expect(c.clube.cadastro).toMatchObject({
+      cpf: `${m.cpf.slice(0, 3)}.${m.cpf.slice(3, 6)}.${m.cpf.slice(6, 9)}-${m.cpf.slice(9)}`,
+      nascimento: "1990-05-10",
+      cep: "36010010",
+      alergias: { nomes: ["Glúten", "Ovos"], outra: true },
+    });
+    expect(c.clube.participacoes).toHaveLength(1);
+    expect(c.clube.pontos.saldo).toBe(35);
+    expect(c.clube.pontos.extrato).toEqual([expect.objectContaining({ tipo: "ganho", pontos: 35, pedido: pedidoId })]);
+    expect(c.pedidos).toHaveLength(1);
+    expect(c.pedidos[0]).toMatchObject({ pedido: pedidoId, receber: "retirada", totalCentavos: 3500, pontosGanhos: 35, pagamento: "pago" });
+    expect(c.pedidos[0]!.itens.map((i) => i.para)).toEqual(["titular", "outra"]);
+    // Nada interno: nem o resumo nem o CPF cifrado, nem ids da equipe.
+    const texto = JSON.stringify(c);
+    const cifrado = (await sql<{ x: string; r: string }>`SELECT cpf_cifrado AS x, cpf_resumo::text AS r FROM clube_membro_dados WHERE conta_id = ${m.contaId}`.execute(db)).rows[0]!;
+    expect(texto).not.toContain(cifrado.x);
+    expect(texto).not.toContain(cifrado.r);
+    expect(texto).not.toMatch(/"por"|ip_resumo|sistema\.loja/);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM cliente_evento WHERE conta_id = ${m.contaId} AND tipo = 'copia_baixada'`.execute(db)).rows[0]!.n).toBe(1);
+  });
+
+  it("quem não é membro recebe o Clube vazio; quem saiu, só a participação (o cadastro foi apagado)", async () => {
+    const c = await novaConta();
+    const x = await copiaDosDadosDaConta(loja, c.segredo, {});
+    expect(x.clube).toEqual({ participacoes: [], cadastro: null, pontos: { saldo: 0, extrato: [] } });
+    const m = await membro({ alergenicos: ["gluten"], outra: false });
+    await sairDoClube(loja, m.segredo, { confirmar: true });
+    const y = await copiaDosDadosDaConta(loja, m.segredo, {});
+    expect(y.clube.cadastro).toBeNull();
+    expect(y.clube.participacoes).toEqual([expect.objectContaining({ motivoDaSaida: "cliente" })]);
+    expect(JSON.stringify(y)).not.toContain(m.cpf);
+  });
+
+  it("sem conta, com campo a mais ou passado o limite por conta: recusado, sem registro", async () => {
+    expect((await erroDe(copiaDosDadosDaConta(loja, null, {}))).codigo).toBe("nao_autenticado");
+    expect((await erroDe(copiaDosDadosDaConta(loja, "x".repeat(43), {}))).codigo).toBe("nao_autenticado");
+    const c = await novaConta();
+    expect((await erroDe(copiaDosDadosDaConta(loja, c.segredo, { contaId: 1 }))).codigo).toBe("dados_invalidos");
+    for (let i = 0; i < LIMITES_DA_COPIA.contaHora; i++) await copiaDosDadosDaConta(loja, c.segredo, {});
+    const e = await erroDe(copiaDosDadosDaConta(loja, c.segredo, {}));
+    expect(e).toMatchObject({ codigo: "bloqueado", message: COPIA_BLOQUEADA });
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM cliente_evento WHERE conta_id = ${c.contaId} AND tipo = 'copia_baixada'`.execute(db)).rows[0]!.n).toBe(LIMITES_DA_COPIA.contaHora);
+  });
+
+  it("a cópia de uma conta nunca traz o pedido de outra", async () => {
+    const a = await membro({ alergenicos: ["gluten"], outra: false });
+    const b = await membro(null);
+    const pb = (await pedirEConfirmar(b, [{ produtoId: suco, quantidade: 1 }])).pedidoId;
+    const ca = await copiaDosDadosDaConta(loja, a.segredo, {});
+    expect(ca.pedidos.map((p) => p.pedido)).not.toContain(pb);
+    expect(JSON.stringify(ca)).not.toContain(b.email);
+  });
+});

@@ -360,6 +360,36 @@ function Logado({ conta, ocupado, agir }: { conta: ContaDoCliente; ocupado: bool
         )}
       </section>
 
+      <section className="lo-cartao" aria-labelledby="lo-copia-titulo">
+        <h2 id="lo-copia-titulo">Seus dados</h2>
+        <p className="lo-suave">
+          Baixe um arquivo com tudo o que guardamos de você: a conta, os aceites, o Clube (com o CPF completo), as alergias, os pontos e os
+          pedidos. Guarde o arquivo num lugar seguro: ele tem seus dados pessoais.
+        </p>
+        <button
+          type="button"
+          className="lo-botao lo-botao--secundario"
+          disabled={ocupado}
+          data-testid="baixar-copia"
+          onClick={() =>
+            void agir<unknown>("copia", {}, "Cópia dos seus dados baixada.").then((r) => {
+              if (!r.ok || r.dados === undefined) return;
+              // O arquivo nasce aqui no aparelho (nada fica guardado no navegador depois do download).
+              const url = URL.createObjectURL(new Blob([JSON.stringify(r.dados, null, 2)], { type: "application/json" }));
+              const a = document.createElement("a");
+              a.href = url;
+              a.download = "meus-dados-emotion.json";
+              document.body.appendChild(a);
+              a.click();
+              a.remove();
+              setTimeout(() => URL.revokeObjectURL(url), 10_000);
+            })
+          }
+        >
+          Baixar uma cópia dos meus dados
+        </button>
+      </section>
+
       <section className="lo-cartao" aria-labelledby="lo-sair-titulo">
         <h2 id="lo-sair-titulo">Aparelhos e conta</h2>
         <div className="lo-acoes lo-acoes--inicio">

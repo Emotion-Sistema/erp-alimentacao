@@ -19,6 +19,7 @@ import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { criarAviso } from "./avisos";
+import { textoDoAlertaDeAlergia } from "./clube-membro-comum";
 import { ErroDeRegra } from "./erros";
 import { acaoDeOperar, aindaOpera, atorDaEstacao, erroDaReleitura, exigirEstacao, tirarQuemNaoOpera } from "./estacao";
 import type { Acao } from "./permissoes";
@@ -255,6 +256,7 @@ function montarCartoes(linhas: LinhaDoItem[], mesas: Map<string, string>, agora:
       situacao,
       desde,
       prazoS: situacao === "preparo" ? l.prazo_s : (l.tempo_s ?? PRAZO_PADRAO_S),
+      alerta: null,
       desfazer: podeDesfazer ? { eventoId: Number(l.ultimo_id), ate: new Date(l.ultimo_em!.getTime() + DESFAZER_S * 1000).toISOString() } : null,
     });
     c._ativo ||= ativo;
@@ -274,6 +276,24 @@ async function nomesDosTipos(db: Banco, ids: number[]): Promise<{ id: number; no
   return (await sql<{ id: number; nome: string }>`SELECT id, nome FROM tipo_producao WHERE id = ANY(${ids}::int[]) ORDER BY ordem, nome`.execute(db)).rows;
 }
 
+/**
+ * O alerta de alergia de cada item dos cartões (Clube, parte 5 da 0072, H33): pela função estreita do banco, que só responde
+ * para tickets em andamento, de membro do Clube com alergia, nos itens do titular (nunca nos "para outra pessoa"). Só os
+ * nomes das alergias; o ticket não muda (RC-01: nenhum ticket novo, nenhuma baixa).
+ */
+async function comAlertasDeAlergia(db: Banco, cartoes: CartaoNaTela[]): Promise<CartaoNaTela[]> {
+  const ids = cartoes.flatMap((c) => c.itens.map((i) => i.id));
+  if (!ids.length) return cartoes;
+  const alertas = new Map<number, string>();
+  for (let i = 0; i < ids.length; i += 2000) {
+    const r = await sql<{ ticket_item_id: string; nomes: string[]; outra: boolean }>`
+      SELECT ticket_item_id::text, nomes, outra FROM producao_alertas_de_alergia(${ids.slice(i, i + 2000)}::bigint[])`.execute(db);
+    for (const x of r.rows) alertas.set(Number(x.ticket_item_id), textoDoAlertaDeAlergia(x.nomes, x.outra));
+  }
+  if (!alertas.size) return cartoes;
+  return cartoes.map((c) => ({ ...c, itens: c.itens.map((i) => ({ ...i, alerta: alertas.get(i.id) ?? null })) }));
+}
+
 /** O que o tablet mostra (pelo token da estação; não precisa de pessoa ativa para ver). */
 export async function filaDaTela(db: Banco, token: string | null | undefined): Promise<FilaDaTela> {
   const e = await exigirEstacao(db, token);
@@ -284,7 +304,7 @@ export async function filaDaTela(db: Banco, token: string | null | undefined): P
     agora: agora.toISOString(),
     tela: cfg.tela,
     tipos: await nomesDosTipos(db, cfg.tipos),
-    cartoes: montarCartoes(linhas, await nomesDasMesas(db, e.unidade_id), agora, { estacaoId: e.id, tela: cfg.tela }),
+    cartoes: await comAlertasDeAlergia(db, montarCartoes(linhas, await nomesDasMesas(db, e.unidade_id), agora, { estacaoId: e.id, tela: cfg.tela })),
   };
 }
 
@@ -294,7 +314,8 @@ export async function painelDaProducao(db: Banco, ator: Ator | null): Promise<Fi
   if (!quem.unidadeId) throw new ErroDeRegra("sem_permissao", "Escolha a unidade em que está trabalhando.");
   const agora = (await sql<{ agora: Date }>`SELECT now() AS agora`.execute(db)).rows[0]!.agora;
   const linhas = await itensDaUnidade(db, quem.unidadeId, { tipos: null, area: null });
-  return { agora: agora.toISOString(), tela: "tudo", tipos: [], cartoes: montarCartoes(linhas, await nomesDasMesas(db, quem.unidadeId), agora, { estacaoId: null, tela: "tudo" }) };
+  const cartoes = montarCartoes(linhas, await nomesDasMesas(db, quem.unidadeId), agora, { estacaoId: null, tela: "tudo" });
+  return { agora: agora.toISOString(), tela: "tudo", tipos: [], cartoes: await comAlertasDeAlergia(db, cartoes) };
 }
 
 /** Situação de cada item do pedido na produção (para a comanda do atendente e a página da mesa). */

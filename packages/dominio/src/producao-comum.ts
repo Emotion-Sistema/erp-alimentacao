@@ -82,6 +82,11 @@ export type ItemNaTela = {
   desde: string;
   /** Em preparo: o prazo gravado no início; nas outras, o tempo do produto (para mostrar). */
   prazoS: number | null;
+  /**
+   * Alerta de alergia do item (Clube, parte 5 da 0072, H33): "ALERGIA: glúten, ovos" só nos itens do titular de um membro
+   * com alergia registrada; nulo nos outros. Nunca o nome da pessoa.
+   */
+  alerta: string | null;
   /** O último toque (para Desfazer): só se foi deste tablet e há menos de 30 s. */
   desfazer: { eventoId: number; ate: string } | null;
 };
