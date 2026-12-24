@@ -1,5 +1,5 @@
 /**
- * As campanhas do Clube E-MOTION por notificação (parte 6b da decisão 0072; migração 0107): o que a loja, a gestão, o worker
+ * As campanhas do Clube E-MOTION por notificação (parte 6b da decisão 0072; migração 0108): o que a loja, a gestão, o worker
  * e o service worker usam juntos, sem banco (`@erp/dominio/clube-campanhas`). Mandar mensagem a clientes pede a confirmação
  * específica do responsável (CLAUDE.md): nada sai sozinho. A chave geral "Campanhas do Clube" nasce DESLIGADA; só os sócios
  * e o programador ligam (`clube.enviar_campanhas`); o envio é o toque de um deles em "Enviar agora", com a prévia.
@@ -15,7 +15,7 @@ export const NOME_DA_CHAVE: Readonly<Record<ChaveDoClube, string>> = {
 
 /**
  * H39 (aviso antes de vencer): depende da pergunta 15 ao jurídico. Enquanto `false`, a gestão nem tenta ligar (e o banco
- * recusa, migração 0107). Depois da resposta: uma migração tira a trava do banco, isto vira `true` e o texto vai em versão
+ * recusa, migração 0108). Depois da resposta: uma migração tira a trava do banco, isto vira `true` e o texto vai em versão
  * nova, num PR próprio.
  */
 export const JURIDICO_RESPONDEU_A_PERGUNTA_15 = false;

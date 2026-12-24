@@ -2,7 +2,7 @@
 // eslint-disable-next-line @typescript-eslint/triple-slash-reference
 /// <reference path="./web-push.d.ts" />
 /**
- * O envio das notificações do Clube (parte 6b da decisão 0072; migração 0107): as campanhas que um sócio enviou e, quando o
+ * O envio das notificações do Clube (parte 6b da decisão 0072; migração 0108): as campanhas que um sócio enviou e, quando o
  * jurídico liberar, o aviso antes de vencer os pontos. Só o WORKER usa (fora do `index.ts`, como `loja-avisos-envio.ts`:
  * a loja e a gestão não carregam a biblioteca nem recebem a chave privada). O mesmo Web Push da decisão 0071: cifra e
  * assinatura da biblioteca `web-push`; o envio é nosso, sem redirecionamento, com tempo máximo, só para os servidores de push

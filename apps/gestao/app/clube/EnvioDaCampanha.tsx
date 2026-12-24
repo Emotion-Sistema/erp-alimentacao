@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * "Enviar agora" de uma campanha agendada (decisão 0072, parte 6b; migração 0107), dentro da gaveta da campanha. Só para quem
+ * "Enviar agora" de uma campanha agendada (decisão 0072, parte 6b; migração 0108), dentro da gaveta da campanha. Só para quem
  * tem `clube.enviar_campanhas`. Primeiro a PRÉVIA (quantos clientes e aparelhos recebem agora; quantos ficam de fora pelo
  * limite por pessoa); depois a caixa "Confirmo o envio desta mensagem a N clientes" e o botão. O servidor confere de novo o
  * número, a chave geral, o Clube ligado, a casa aberta e o limite da semana; a mensagem dele aparece aqui.

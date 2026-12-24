@@ -1,11 +1,11 @@
--- 0107 down: tira as campanhas por notificação, os aparelhos das ofertas, as chaves e o aviso antes de vencer, e volta o
+-- 0108 down: tira as campanhas por notificação, os aparelhos das ofertas, as chaves e o aviso antes de vencer, e volta o
 -- aceite das ofertas à versão 2026-12-19 (letra por letra a função da 0100). Recusada se alguma campanha já foi enviada,
 -- algum aparelho já se inscreveu ou alguma chave já foi mudada: a volta apagaria o histórico de quem mandou mensagem a
 -- clientes, para quem e quem ligou a chave (RC-17).
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM clube_campanha_disparo) OR EXISTS (SELECT 1 FROM clube_ofertas_inscricao) OR EXISTS (SELECT 1 FROM clube_chave)
      OR EXISTS (SELECT 1 FROM clube_aviso_envio) THEN
-    RAISE EXCEPTION 'A 0107 não volta: já há campanha enviada, aparelho inscrito ou chave mudada.';
+    RAISE EXCEPTION 'A 0108 não volta: já há campanha enviada, aparelho inscrito ou chave mudada.';
   END IF;
 END $$;
 

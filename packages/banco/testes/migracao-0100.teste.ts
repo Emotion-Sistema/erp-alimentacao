@@ -78,7 +78,7 @@ describe("migração 0100: os carrinhos dos membros e o aceite 2026-12-24b; ida,
     expect(await funcoesNovas()).toEqual([...NOVAS].sort());
     expect(await gatilho()).toEqual(["clube_carrinhos_da_conta_apagada"]);
     expect(await aceite()).toBe("2026-12-24b");
-    // (A ida aplica também a 0107, que troca o aceite das ofertas para 2026-12-24.)
+    // (A ida aplica também a 0108, que troca o aceite das ofertas para 2026-12-24.)
     expect(await definicaoDoAceite()).toBe(aceiteAntes.replace("'2026-12-24'", "'2026-12-24b'").replace("WHEN 'ofertas' THEN '2026-12-19'", "WHEN 'ofertas' THEN '2026-12-24'"));
     // As novas com o caminho de busca fixo; nenhuma executa para PUBLIC.
     const cfg = await q<{ f: string; cfg: string[] | null; publico: boolean }>(

@@ -367,7 +367,7 @@ done
 sem_permissao como_loja "DELETE FROM clube_carrinho WHERE false" "a loja apagou direto um carrinho do Clube"
 sem_permissao como_worker "SELECT clube_carrinho_guardar(0, 'xxxxxxxx', '[]') WHERE false" "o worker guarda carrinho do Clube"
 como_worker "SELECT clube_carrinhos_vencer() WHERE false" >/dev/null || falha "o worker não apaga os carrinhos vencidos do Clube"
-# Migração 0107 (parte 6b da 0072): as campanhas. A gestão envia só pela função (nunca grava o disparo nem o aviso) e nunca lê o
+# Migração 0108 (parte 6b da 0072): as campanhas. A gestão envia só pela função (nunca grava o disparo nem o aviso) e nunca lê o
 # endereço do aparelho nem o código do descadastro; a loja liga o aparelho e descadastra pela função, sem ler o endereço; o
 # worker manda os avisos, sem enviar campanha nem criar aviso direto. A chave do aviso antes de vencer fica travada no banco.
 sem_permissao como_app "SELECT endpoint FROM clube_ofertas_inscricao LIMIT 1" "a gestão leu o endereço do aparelho das ofertas"

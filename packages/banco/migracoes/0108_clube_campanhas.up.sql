@@ -1,6 +1,6 @@
--- 0107: Clube E-MOTION, parte 6b: as CAMPANHAS por notificação e o aviso antes de vencer os pontos (decisão 0072; RC-21:
+-- 0108: Clube E-MOTION, parte 6b: as CAMPANHAS por notificação e o aviso antes de vencer os pontos (decisão 0072; RC-21:
 -- "campanhas só por notificação do aplicativo, só para quem aceitou"; decisão 0071, o Web Push da E28). Hipóteses H129 a
--- H139, aprovadas pela autorização de 24/12/2026, noite. Reversível (0107 down, recusada se alguma campanha já foi enviada,
+-- H139, aprovadas pela autorização de 24/12/2026, noite. Reversível (0108 down, recusada se alguma campanha já foi enviada,
 -- algum aparelho já se inscreveu ou alguma chave já foi mudada).
 --
 -- Mandar mensagem a clientes pede a confirmação ESPECÍFICA do responsável (CLAUDE.md), mesmo depois de "Publique tudo". Por

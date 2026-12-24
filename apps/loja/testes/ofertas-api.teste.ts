@@ -1,5 +1,5 @@
 /**
- * API das ofertas do Clube (decisão 0072, parte 6b; migração 0107): "Receber ofertas neste celular" na conta e o "Não quero mais
+ * API das ofertas do Clube (decisão 0072, parte 6b; migração 0108): "Receber ofertas neste celular" na conta e o "Não quero mais
  * ofertas" da notificação. Contra PostgreSQL real, com o papel da loja (`erp_loja`). Só dados fictícios.
  */
 import { createECDH, randomUUID } from "node:crypto";

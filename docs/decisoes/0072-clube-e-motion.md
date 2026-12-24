@@ -13,7 +13,7 @@
   cozinha, cópia dos dados; migração 0102, branch `feat/s12-clube-p5a-alergias`, PR 404) com as hipóteses H90 a H97,
   seguidas como recomendado. Parte 6a (o presente de desconto em produto) construída em 24/12/2026, noite, migração 0106;
   H120 a H128 aprovadas pela autorização de 24/12, noite (seção "Parte 6a em detalhe"). Parte 6b (as campanhas por
-  notificação) construída em seguida, migração 0107; H129 a H139 aprovadas pela autorização de 24/12, noite (seção "Parte 6b
+  notificação) construída em seguida, migração 0108; H129 a H139 aprovadas pela autorização de 24/12, noite (seção "Parte 6b
   em detalhe"); nenhuma campanha é enviada sem a chave geral, que nasce desligada, e o toque de um sócio.** Nada no ar.
 - Assunto da sessão: S12 Clube E-MOTION (RC-21; RC-07 S12; RC-13 §3a; RC-17; RC-06; ideias 12 e 21)
 - Continua: 0024 (base do Clube e o adendo de 17/12: só os sócios mudam, cada troca vale daqui para frente), 0053 (conta
@@ -83,7 +83,7 @@ Fatos (código em `main`, 1cd148f):
 | **3 (construída)** | **Pontos**: extrato, ganho no pagamento confirmado, compensatório, validade, saldo na conta, idempotência, concorrência | 0094 |
 | **4 (construída)** | **Prêmios e resgate** (preço do dia), **presentes automáticos** (boas-vindas, aniversário, sentimos sua falta), versões dos prêmios. **24/12/2026:** troca só na retirada, cortesia de aniversário só pedida, reconferência ao mudar endereço ou telefone | 0095, 0097, 0098 |
 | 5 | **Mesa** (faixa "Entrar no Clube", desconto só nos itens que o membro marca, alerta de alergia na comanda, sair ao pagar), cardápio marcando o que a pessoa evita, baixar uma cópia dos dados; **totem T3** junto da frente dos totens. **Desde 24/12/2026 também:** a troca de pontos por prêmio e a cortesia de aniversário lançadas pelo atendente, na mesa e no balcão (consumo na loja) | sim |
-| 6 | **Campanhas** por notificação (depende da 0071, Web Push) e "Novidades". Mandar mensagem a clientes pede confirmação específica do responsável. **Presente "desconto em % ou em produto"** entra aqui (H45, responsável, 23/12/2026); **presente ou desconto em R$ nunca** (proibido para sempre). **6a (o presente de desconto em produto) e 6b (as campanhas, a chave geral, o descadastro em um toque e o aviso antes de vencer, travado até o jurídico) construídas em 24/12/2026, noite** (seções "Parte 6a em detalhe" e "Parte 6b em detalhe") | 0106 (6a), 0107 (6b) |
+| 6 | **Campanhas** por notificação (depende da 0071, Web Push) e "Novidades". Mandar mensagem a clientes pede confirmação específica do responsável. **Presente "desconto em % ou em produto"** entra aqui (H45, responsável, 23/12/2026); **presente ou desconto em R$ nunca** (proibido para sempre). **6a (o presente de desconto em produto) e 6b (as campanhas, a chave geral, o descadastro em um toque e o aviso antes de vencer, travado até o jurídico) construídas em 24/12/2026, noite** (seções "Parte 6a em detalhe" e "Parte 6b em detalhe") | 0106 (6a), 0108 (6b) |
 | 7 | **Aba de membros para os sócios** (decisão do responsável, 22/12/2026, que muda a H25): lista dos membros e a ficha de cada um com compras, uso de pontos e carrinhos que não viraram compra; só `dono`, `gerente_geral` e `programador`; toda abertura de ficha na auditoria; o carrinho passa a ficar guardado no servidor; o aceite tem de dizer isso (texto ao jurídico). **Construída em 24/12/2026, noite** (seção "Parte 7 em detalhe") | 0100 |
 
 Por que esta ordem: o desconto (parte 1) é a base do motivo para instalar e não depende de pontos. A permissão (parte 2)
@@ -1215,7 +1215,7 @@ O que foi construído:
 - Ajustados: `clube-premios.teste.ts` (versão 2026-12-24c e o resumo dos textos), `matriz-api.teste.ts` (as 2 rotas novas),
   ensaio da homologação (as recusas novas).
 
-## Parte 6b em detalhe (construída em 24/12/2026, noite; branch `feat/s12-clube-p6b-campanhas`, migração 0107)
+## Parte 6b em detalhe (construída em 24/12/2026, noite; branch `feat/s12-clube-p6b-campanhas`, migração 0108)
 Pedido: as campanhas "só por notificação do aplicativo, só para quem aceitou" (RC-21) e o aviso antes de vencer (H39).
 **Mandar mensagem a clientes pede a confirmação específica do responsável** (CLAUDE.md), mesmo depois de "Publique tudo":
 por isso, nesta construção, **nenhuma campanha sai sozinha**. Há uma chave geral "Campanhas do Clube" que nasce
@@ -1224,7 +1224,7 @@ agora", depois da prévia. Nos testes, só um servidor de push falso local; nenh
 H129 a H139 aplicadas como recomendado (**aprovadas pela autorização de 24/12, noite**; todas reversíveis).
 
 O que foi construído:
-- **Banco (migração 0107, reversível; a volta é recusada com campanha enviada, aparelho inscrito ou chave mudada):**
+- **Banco (migração 0108, reversível; a volta é recusada com campanha enviada, aparelho inscrito ou chave mudada):**
   - `clube_chave` (só de inserção: qual chave, ligada ou não, quem, quando, motivo): sem linha, desligada
     (`clube_chave_ligada`). A do aviso antes de vencer é **recusada pelo banco** (`clube_chave_confere`) até a resposta do
     jurídico (pergunta 15): depois, uma migração nova tira a trava.
@@ -1293,7 +1293,7 @@ O que foi construído:
 - **H139. "Novidades" fica para depois:** a lista das ofertas recebidas dentro do aplicativo (proposta da minuta do aceite)
   não entra agora; a notificação é o único canal. **Recomendação:** depois, se os sócios quiserem.
 
-### Evidência da parte 6b (24/12/2026, migração 0107)
+### Evidência da parte 6b (24/12/2026, migração 0108)
 - `packages/dominio/testes/clube-campanhas.teste.ts` (9 testes; PostgreSQL real; a conta e o aparelho pela loja `erp_loja`, a
   gestão pelo `erp_app`, o envio pelo `erp_worker`, um servidor de push falso que confere o VAPID e decifra): a chave nasce
   desligada e, desligada, o envio é recusado (também chamando a função direto) e nada é gravado; gerente, administrador e
@@ -1307,7 +1307,7 @@ O que foi construído:
   (código errado responde igual, a conta e os aparelhos param, o evento uma vez, a próxima campanha não vai, a loja não lê o
   código); desligar as ofertas, sair do Clube e sair da conta param; parar só este; 5 aparelhos no máximo; a limpeza; o aviso
   antes de vencer forçado só no teste (um por lote, o texto, sem repetir).
-- `packages/banco/testes/migracao-0107.teste.ts` (ida, papéis, a trava do vencimento, volta recusada, volta com o aceite letra
+- `packages/banco/testes/migracao-0108.teste.ts` (ida, papéis, a trava do vencimento, volta recusada, volta com o aceite letra
   por letra, ida); `migracao-0100.teste.ts` e `migracao-0102.teste.ts` ajustados (as migrações depois delas).
 - `apps/loja/testes/ofertas-api.teste.ts` (Origin, conta, membro, o formato, a chave pública, o descadastro com a mesma
   resposta e o limite), `apps/loja/testes/service-worker.teste.ts` (a oferta, o botão, o toque, o código fora do formato, e só

@@ -1,5 +1,5 @@
 /**
- * As campanhas do Clube E-MOTION por notificação (parte 6b da decisão 0072; migração 0107; H129 a H139). Mandar mensagem a
+ * As campanhas do Clube E-MOTION por notificação (parte 6b da decisão 0072; migração 0108; H129 a H139). Mandar mensagem a
  * clientes pede a confirmação específica do responsável (CLAUDE.md): NADA sai sozinho.
  * - **Chave geral** "Campanhas do Clube" (`clube_chave`, só de inserção): nasce desligada; só `clube.enviar_campanhas`
  *   (sócios e programador) liga ou desliga, com motivo opcional e auditoria. Desligada, o banco recusa o envio e o worker

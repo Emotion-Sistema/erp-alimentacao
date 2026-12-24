@@ -1,6 +1,6 @@
 /**
  * Clube E-MOTION, parte 6b: as CAMPANHAS por notificação e o aviso antes de vencer (S12, RC-21; decisão 0072, H129 a H139;
- * migração 0107). Contra PostgreSQL real, com os papéis da implantação: a conta e o aparelho pela loja (`erp_loja`), a
+ * migração 0108). Contra PostgreSQL real, com os papéis da implantação: a conta e o aparelho pela loja (`erp_loja`), a
  * gestão pelo `erp_app`, o envio pelo `erp_worker`, e um servidor de push FALSO local (os avisos decifrados como o aparelho
  * faria; nada sai para a internet). Só dados fictícios.
  * Cobre: a chave geral desligada impede o envio (e cancela o que não saiu); só sócios e programador ligam, veem a prévia e

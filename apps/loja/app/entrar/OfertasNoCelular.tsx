@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * "Receber ofertas neste celular" (decisão 0072, parte 6b; migração 0107): o membro com as ofertas ligadas escolhe, NESTE
+ * "Receber ofertas neste celular" (decisão 0072, parte 6b; migração 0108): o membro com as ofertas ligadas escolhe, NESTE
  * aparelho, receber as campanhas do Clube por notificação (Web Push, o mesmo da decisão 0071). A permissão do navegador só é
  * pedida no toque. Sem suporte (ou iPhone sem o aplicativo na Tela de Início, ou os avisos desligados no servidor), só a
  * explicação. "Parar neste celular" para só este aparelho; "Desligar as ofertas" (na conta) e o "Não quero mais ofertas" da

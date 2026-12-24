@@ -1,5 +1,5 @@
 /**
- * Migração 0107 (Clube E-MOTION, parte 6b: as campanhas por notificação; decisão 0072), com o executor de verdade, num
+ * Migração 0108 (Clube E-MOTION, parte 6b: as campanhas por notificação; decisão 0072), com o executor de verdade, num
  * banco só deste arquivo, apagado no fim: ida (as 3 tabelas, as funções com o caminho de busca fixo e sem PUBLIC, os
  * gatilhos, o tipo de desconto 'presente', as permissões de cada papel); a volta é RECUSADA com um presente criado; volta (a
  * regra do tipo de desconto letra por letra como antes, nada da 0106 fica); e ida de novo. Só dados fictícios.
@@ -11,7 +11,7 @@ import { migrar, recriarBancoDeTeste, reverterUltima } from "../src/index";
 const URL_TESTE = process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste";
 const URL = (() => {
   const u = new globalThis.URL(URL_TESTE);
-  u.pathname = "/" + decodeURIComponent(u.pathname.slice(1)).replace(/_teste$/, "") + "_m0107_teste";
+  u.pathname = "/" + decodeURIComponent(u.pathname.slice(1)).replace(/_teste$/, "") + "_m0108_teste";
   return u.href;
 })();
 const calado = () => undefined;
@@ -19,10 +19,10 @@ let c: pg.Client;
 const depois: string[] = [];
 
 const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
-const ida = async () => expect(await migrar(URL, calado)).toEqual(["0107", ...[...depois].reverse()]);
+const ida = async () => expect(await migrar(URL, calado)).toEqual(["0108", ...[...depois].reverse()]);
 const volta = async () => {
   for (const v of depois) expect(await reverterUltima(URL, calado)).toBe(v);
-  expect(await reverterUltima(URL, calado)).toBe("0107");
+  expect(await reverterUltima(URL, calado)).toBe("0108");
 };
 
 beforeAll(async () => {
@@ -38,8 +38,8 @@ beforeAll(async () => {
     await base.end();
   }
   await recriarBancoDeTeste(URL);
-  for (let v = await reverterUltima(URL, calado); v !== "0107"; v = await reverterUltima(URL, calado)) {
-    expect(v !== null && v > "0107").toBe(true);
+  for (let v = await reverterUltima(URL, calado); v !== "0108"; v = await reverterUltima(URL, calado)) {
+    expect(v !== null && v > "0108").toBe(true);
     depois.push(v!);
   }
   c = new pg.Client({ connectionString: URL });
@@ -86,7 +86,7 @@ const aceite = async () => (await q<{ v: string }>("SELECT clube_versao_do_aceit
 const definicaoDoAceite = async () => (await q<{ d: string }>("SELECT pg_get_functiondef('clube_versao_do_aceite(text)'::regprocedure) AS d"))[0]!.d;
 const gatilhosDaCampanha = async () => (await q<{ t: string }>("SELECT tgname::text AS t FROM pg_trigger WHERE tgrelid = 'clube_campanha'::regclass AND NOT tgisinternal ORDER BY 1")).map((r) => r.t);
 
-describe("migração 0107: as campanhas por notificação; ida, volta e ida", () => {
+describe("migração 0108: as campanhas por notificação; ida, volta e ida", () => {
   it("a ida cria; a volta tira tudo e devolve o aceite letra por letra; recusada com uma chave mudada", { timeout: 120_000 }, async () => {
     expect(await tabelas()).toEqual([]);
     expect(await funcoesNovas()).toEqual([]);
@@ -124,7 +124,7 @@ describe("migração 0107: as campanhas por notificação; ida, volta e ida", ()
     expect(papeis[1]).toMatchObject({ p: "erp_loja", endpoint: false, codigo: false, disparo: false, aviso: false, enviar: false, vencer: false, descadastrar: true, inscrever: true });
     expect(papeis[2]).toMatchObject({ p: "erp_worker", disparo: false, aviso: false, enviar: false, descadastrar: false, inscrever: false });
     // O aviso antes de vencer fica travado no banco até o jurídico.
-    const usuario = (await q<{ id: number }>("INSERT INTO usuario (nome, login, senha_hash) VALUES ('Teste 0107', 'teste.m0107', 'x') RETURNING id"))[0]!.id;
+    const usuario = (await q<{ id: number }>("INSERT INTO usuario (nome, login, senha_hash) VALUES ('Teste 0108', 'teste.m0108', 'x') RETURNING id"))[0]!.id;
     await expect(q("INSERT INTO clube_chave (chave, ligada, por) VALUES ('aviso_vencimento', true, $1)", [usuario])).rejects.toThrow(/jurídico/);
     // Recusada com uma chave mudada (a volta apagaria quem ligou e quando).
     await q("BEGIN");
@@ -132,8 +132,8 @@ describe("migração 0107: as campanhas por notificação; ida, volta e ida", ()
       await q("INSERT INTO clube_chave (chave, ligada, por) VALUES ('campanhas', true, $1)", [usuario]);
       const { readFileSync } = await import("node:fs");
       const { join } = await import("node:path");
-      const texto = readFileSync(join(import.meta.dirname, "..", "migracoes", "0107_clube_campanhas.down.sql"), "utf8");
-      await expect(q(texto)).rejects.toThrow(/A 0107 não volta/);
+      const texto = readFileSync(join(import.meta.dirname, "..", "migracoes", "0108_clube_campanhas.down.sql"), "utf8");
+      await expect(q(texto)).rejects.toThrow(/A 0108 não volta/);
     } finally {
       await q("ROLLBACK");
     }

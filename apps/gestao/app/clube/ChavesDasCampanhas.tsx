@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Aba "Campanhas", em cima: as chaves do Clube (decisão 0072, parte 6b; migração 0107). A chave geral "Campanhas do Clube"
+ * Aba "Campanhas", em cima: as chaves do Clube (decisão 0072, parte 6b; migração 0108). A chave geral "Campanhas do Clube"
  * nasce DESLIGADA: sem ela, nenhuma campanha sai (o banco recusa o envio e o worker cancela o que não saiu). Só quem tem
  * `clube.enviar_campanhas` (sócios e programador) liga ou desliga, com confirmação e motivo opcional (fica registrado quem e
  * quando). O aviso antes de vencer os pontos aparece travado até a resposta do jurídico (pergunta 15).

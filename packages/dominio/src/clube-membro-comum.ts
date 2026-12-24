@@ -47,7 +47,7 @@ export const TEXTO_DO_ACEITE_DAS_ALERGIAS =
  * 2026-12-24 (parte 6b da 0072, H137, aprovada pela autorização do responsável de 24/12/2026, noite): o texto passa a dizer
  * em que aparelhos as ofertas chegam (só onde eu ligar), para quem elas vão (todos os membros, os aniversariantes do mês ou
  * quem está há um tempo sem pedir), que as alergias nunca entram nisso, o limite (no máximo uma por dia) e o descadastro em
- * um toque na própria notificação. No banco também (clube_versao_do_aceite, migração 0107). Os membros que já aceitaram a
+ * um toque na própria notificação. No banco também (clube_versao_do_aceite, migração 0108). Os membros que já aceitaram a
  * versão 2026-12-19 não aceitam de novo (o sistema ainda é teste; resposta do responsável à H75).
  */
 export const VERSAO_DO_ACEITE_DAS_OFERTAS = "2026-12-24";

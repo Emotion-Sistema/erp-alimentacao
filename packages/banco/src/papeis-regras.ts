@@ -79,7 +79,7 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE UPDATE ON clube_presente_desconto, clube_presente_desconto_fim FROM erp_app;
     REVOKE INSERT, UPDATE ON clube_presente_uso FROM erp_app;
     REVOKE ALL ON clube_presente_desconto, clube_presente_desconto_fim, clube_presente_uso FROM erp_worker;
-    -- Campanhas do Clube por notificação (migração 0107, decisão 0072, parte 6b): a chave geral e o disparo só de inserção (a
+    -- Campanhas do Clube por notificação (migração 0108, decisão 0072, parte 6b): a chave geral e o disparo só de inserção (a
     -- gestão liga e desliga com clube.enviar_campanhas; o disparo só pela função do envio). Os aparelhos das ofertas: a gestão
     -- nunca lê o endereço, as chaves nem o código do descadastro, só conta (e encerra, na exclusão); o worker lê, manda e limpa,
     -- sem criar inscrição nem aviso direto (os avisos nascem da função do envio e da do vencimento).
@@ -136,7 +136,7 @@ export const PERMISSOES_DAS_TABELAS = `
     -- Migração 0100: guardar o carrinho do membro é só da loja; apagar os carrinhos vencidos, só do worker.
     REVOKE EXECUTE ON FUNCTION clube_carrinho_guardar(integer, text, jsonb) FROM erp_app, erp_worker;
     REVOKE EXECUTE ON FUNCTION clube_carrinhos_vencer() FROM erp_app;
-    -- Migração 0107: enviar a campanha e ver a prévia são da gestão (o código confere clube.enviar_campanhas); criar os avisos
+    -- Migração 0108: enviar a campanha e ver a prévia são da gestão (o código confere clube.enviar_campanhas); criar os avisos
     -- de vencimento, do worker; o descadastro pela notificação, da loja.
     REVOKE EXECUTE ON FUNCTION clube_campanha_enviar(integer, integer), clube_campanha_previa(integer), clube_ofertas_descadastrar(text) FROM erp_worker;
     REVOKE EXECUTE ON FUNCTION clube_avisos_de_vencimento(integer), clube_ofertas_descadastrar(text) FROM erp_app;
@@ -242,7 +242,7 @@ export const TABELAS_DA_LOJA = {
     // conta). Nunca lê o endereço nem as chaves do aparelho, nem os avisos enviados; nunca muda nem apaga (quem limpa é o
     // worker).
     "loja_aviso_inscricao", "loja_aviso_inscricao_fim",
-    // Os aparelhos que recebem as ofertas do Clube (migração 0107, parte 6b): a loja liga e para (o banco confere o membro, a
+    // Os aparelhos que recebem as ofertas do Clube (migração 0108, parte 6b): a loja liga e para (o banco confere o membro, a
     // sessão e o teto de 5). Nunca lê o endereço nem as chaves; nunca muda nem apaga.
     "clube_ofertas_inscricao", "clube_ofertas_inscricao_fim",
   ],
@@ -287,7 +287,7 @@ export const TABELAS_DA_LOJA = {
     // se foi encerrado (nem quem, nem o motivo).
     clube_presente_desconto: ["id", "nome", "alvo", "produto_id", "categoria_id", "percentual_pb", "vale_ate", "criado_em"],
     clube_presente_desconto_fim: ["presente_id"],
-    // Os aparelhos das ofertas (migração 0107): só o que acha o deste aparelho pelo resumo do endereço e se terminou.
+    // Os aparelhos das ofertas (migração 0108): só o que acha o deste aparelho pelo resumo do endereço e se terminou.
     clube_ofertas_inscricao: ["id", "ref", "conta_id", "sessao_id", "endpoint_resumo"],
     clube_ofertas_inscricao_fim: ["inscricao_id"],
     // Da foto do produto (migração 0096, ideia 27), só o que o cardápio da unidade confere (qual é a foto ativa): nem o
@@ -339,7 +339,7 @@ export const FUNCOES_DA_LOJA: string[] = [
   // O carrinho do membro do Clube (migração 0100, parte 7): guardar a cada revisão que deu certo (SECURITY DEFINER,
   // estreita: só o carrinho desta conta, só de membro ativo, só o produto e a quantidade; não devolve nada).
   "clube_carrinho_guardar(integer, text, jsonb)",
-  // As ofertas do Clube (migração 0107, parte 6b): se a conta recebe ofertas (SECURITY DEFINER, estreita: só sim ou não da
+  // As ofertas do Clube (migração 0108, parte 6b): se a conta recebe ofertas (SECURITY DEFINER, estreita: só sim ou não da
   // própria conta) e o "Não quero mais ofertas" da notificação (SECURITY DEFINER, estreita: pelo código do aviso, só desliga
   // as ofertas daquela conta; responde só se mudou).
   "clube_recebe_ofertas(integer)",
