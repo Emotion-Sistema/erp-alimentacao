@@ -55,3 +55,5 @@
 .fat-linha--fixa { cursor: default; }
 .fat-linha--fixa:hover { background: none; }
 .fat-linha--fixa:hover .fat-linha__nome { text-decoration: none; }
+/* A pagar aos motoboys (E29 parte 3, decisão 0073): cada diferença registrada numa linha. */
+.casca .mb-ajuste { display: block; }

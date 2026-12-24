@@ -266,6 +266,7 @@ import {
 import { abrirCaixa, ativarTerminal, criarTerminal, fecharCaixa, lancarMovimentoDoCaixa, lerAjustesDoCaixa, salvarAjustesDoCaixa, situacaoDoCaixa } from "@erp/dominio";
 import { relatorioDosTempos, gargaloDaEstacao, acompanharEstimativas, definirCapacidadeDoTurno, marcarPrioridade, salvarConfigDaEstimativa, verCapacidadesPorTurno, verConfigDaEstimativa, verEstimativaDoPedido, verFilaAgora } from "@erp/dominio";
 import { aceitarSaida, liberarCodigo, minhasEntregas, montarSaida, passoNaEntrega, sairComASaida, tirarDoMotoboy, verExpedicao } from "@erp/dominio";
+import { aPagarAosMotoboys, fecharPrestacao, previaDaPrestacao, registrarAjusteDaPrestacao, salvarRegraDoMotoboy, verPrestacoes, verRegraDoMotoboy } from "@erp/dominio";
 import { abrirRetiradas, pedidosDosToques, revisarRetiradas, cuidarDoCelular, desfazerToque, entregarRetirada, escolherComoReceber, marcarRodadaEntregue, minhasRetiradas, pegarRetirada, enviarPeloElevador, escolherTelaDaEstacao, filaDaTela, gerarQrDaMesa, painelDaProducao, telasDasEstacoes, tocarItens } from "@erp/dominio";
 import {
   conferirOrigem,
@@ -647,6 +648,14 @@ export const verMinhasEntregas = seguro(async (req) => json(await minhasEntregas
 export const aceitarMinhaSaida = seguro(async (req) => json(await aceitarSaida(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Saída inválida."))));
 export const sairComMinhaSaida = seguro(async (req) => json(await sairComASaida(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Saída inválida."))));
 export const passoDaEntrega = seguro(async (req) => json(await passoNaEntrega(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Entrega inválida."))));
+
+// ---------- prestação de contas do motoboy e a regra de quanto ele recebe (E29 parte 3, decisão 0073) ----------
+
+export const verAPrestacao = seguro(async (req) => json(await verPrestacoes(obterBanco(), await ator(req))));
+export const previaDaPrestacaoDeContas = seguro(async (req) => json(await previaDaPrestacao(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Prestação inválida."))));
+export const fecharAPrestacao = seguro(async (req) => json(await fecharPrestacao(obterBanco(), await ator(req), await corpoJsonLimitado(req, 8 * 1024, "Prestação inválida."))));
+export const verARegraDoMotoboy = seguro(async (req) => json(await verRegraDoMotoboy(obterBanco(), await ator(req))));
+export const salvarARegraDoMotoboy = seguro(async (req) => json(await salvarRegraDoMotoboy(obterBanco(), await ator(req), await corpoJsonLimitado(req, 16 * 1024, "Regra inválida."))));
 
 /** Desfazer o último toque (mesmo tablet, até 30 s). */
 export const desfazerNaProducao = seguro(async (req) => {
@@ -1415,6 +1424,13 @@ export const verOrigemDoFaturamento = seguro(async (req) => {
   const { sessao, ...resto } = parametros(req, ["de", "ate", "grupo", "dia", "forma", "bandeira", "canal", "sessao"]);
   return json(await origemDoFaturamento(obterBanco(), await ator(req), { ...resto, ...(sessao !== undefined ? { sessaoId: /^[0-9]{1,10}$/.test(sessao) ? Number(sessao) : -1 } : {}) }));
 });
+/** A pagar aos motoboys (E29 parte 3, decisão 0073): as prestações fechadas e o devido de cada motoboy, só para o financeiro. */
+export const verAPagarAosMotoboys = seguro(async (req) => {
+  const { dias } = parametros(req, ["dias"]);
+  return json(await aPagarAosMotoboys(obterBanco(), await ator(req), dias !== undefined ? { dias: /^[0-9]{1,3}$/.test(dias) ? Number(dias) : -1 } : {}));
+});
+/** A diferença em dinheiro de uma prestação do motoboy (E29 parte 3; revisão do PR 409, M1): quem cuida do financeiro. */
+export const ajustarPrestacaoDoMotoboy = seguro(async (req) => json(await registrarAjusteDaPrestacao(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Diferença inválida."))));
 export const verContasAReceber = seguro(async (req) => json(await contasAReceberDosFuncionarios(obterBanco(), await ator(req), parametros(req, ["mes"]))));
 export const verExtratoParaOFinanceiro = seguro(async (req) => {
   const id = new URL(req.url).searchParams.get("id") ?? "";
