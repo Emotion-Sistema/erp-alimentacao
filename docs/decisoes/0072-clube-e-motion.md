@@ -1122,6 +1122,13 @@ O que foi construído:
 6. **(BAIXO) A mesma trava do "Pagar":** `clube_carrinho_guardar` pega a trava `loja_pedido:<chave>` (a do "Pagar") antes de
    conferir se a chave já virou pedido, e só depois a da conta. O "Pagar" não pega a trava da conta: sem espera cruzada.
 
+- **2ª rodada (APROVADO; um BAIXO, corrigido no PR `fix/loja-guardar-endereco-apos-pagar`):** com os itens do último
+  "Pagar" (`pagoCom`) a loja não mandava o "guardar" nenhum, então o endereço corrigido depois de um Pix vencido ou de um
+  cartão recusado (os mesmos itens) não ficava na conta. Agora o "guardar" vai SEM a chave do carrinho: a conta lembra o
+  endereço e o "pedir de novo", e nada vai para a aba dos sócios. Teste de tela em `loja-clube.spec.ts` (o número corrigido
+  chega à conta; nenhum "guardar" com a chave; nenhum carrinho novo). Sabotagens (sem "guardar" enquanto `pagoCom`; sempre
+  com a chave): vermelho.
+
 ## Parte 6a em detalhe (construída em 24/12/2026, noite; branch `feat/s12-clube-p6-campanhas`, migração 0106)
 Pedido do responsável (23/12/2026, H45): "nunca prêmio em dinheiro, sempre em pontos ou desconto em produtos"; o presente
 "desconto em produto" (e em %) fica para a parte 6; "Desconto em R$ é proibido para sempre". Decisões de 24/12/2026: troca e

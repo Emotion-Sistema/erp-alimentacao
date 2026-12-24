@@ -30,6 +30,9 @@ process.env.ERP_SENHA_LOJA ||= senhaLocalDaLoja();
 // funcionário (decisão 0063) é cifrado e resumido com ela; com chaves diferentes, a tela mostraria "CPF ilegível".
 export const CHAVE_DE_TESTE = Buffer.alloc(32, 7).toString("base64");
 process.env.ERP_CHAVE_SEGREDOS ||= CHAVE_DE_TESTE;
+// Código da entrega (E29 parte 2, decisão 0073): a chave própria das entregas, de mentira, a MESMA na gestão, na loja e nos
+// testes que gravam pelo domínio (o Saí feito por loja-acompanhar-dados.ts cria o código com ela).
+process.env.ERP_CHAVE_ENTREGA ||= Buffer.alloc(32, 4).toString("base64");
 // Avisos no celular (E28 parte 3, decisão 0071): um par de chaves do Web Push gerado NA HORA, a cada rodada (nunca o de um
 // servidor). Fica no ambiente do processo: os testes (outro processo, que herda o ambiente) usam o mesmo par. A loja recebe só
 // a pública; a privada fica com o teste, que faz o papel do worker (o worker não roda nos testes de tela).
@@ -89,6 +92,7 @@ export default defineConfig({
         ERP_SENHA_SITE_ORCAMENTO: process.env.ERP_SENHA_SITE_ORCAMENTO!,
         ERP_SENHA_LOJA: process.env.ERP_SENHA_LOJA!,
         ERP_CHAVE_SEGREDOS: process.env.ERP_CHAVE_SEGREDOS! /* chave de mentira, só para teste */,
+        ERP_CHAVE_ENTREGA: process.env.ERP_CHAVE_ENTREGA! /* chave de mentira, só para teste */,
         // Pix integrado (decisão 0043): o servidor de teste roda como a homologação, com o provedor de simulação.
         ERP_AMBIENTE: "homologacao",
         ERP_PIX_PROVEDOR: "simulador",
@@ -124,6 +128,8 @@ export default defineConfig({
         // Clube E-MOTION (decisão 0072): a chave própria do Clube (de mentira, só para teste; a loja roda como produção e
         // sem ela o Clube fica indisponível) e a busca do CEP de simulação, como na homologação de teste.
         ERP_CHAVE_CLUBE: Buffer.alloc(32, 8).toString("base64"),
+        // O código da entrega (E29 parte 2): a mesma chave de mentira da gestão (a loja mostra o código; a gestão confere).
+        ERP_CHAVE_ENTREGA: process.env.ERP_CHAVE_ENTREGA!,
         ERP_CEP_PROVEDOR: "simulador",
         // Como no servidor (atrás do Caddy): a loja usa o IP do cabeçalho. Em produção, sem IP, o "Pagar" fica
         // indisponível (decisão 0057); os testes que pagam mandam um IP fictício.

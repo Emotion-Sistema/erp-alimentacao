@@ -112,6 +112,8 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/caixa/expedicao", acao: "motoboys.organizar", chamar: (c) => r.verAExpedicao(req("/api/caixa/expedicao", "GET", c)) },
   { metodo: "POST", caminho: "/api/caixa/expedicao/saida", acao: "motoboys.organizar", chamar: (c) => r.montarSaidaDaExpedicao(req("/api/caixa/expedicao/saida", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/caixa/expedicao/tirar", acao: "motoboys.organizar", chamar: (c) => r.tirarDaSaida(req("/api/caixa/expedicao/tirar", "POST", c, {})) },
+  // O código da entrega (E29 parte 2): liberar é ação própria (o caixa, a gerência e o programador; nunca o motoboy).
+  { metodo: "POST", caminho: "/api/caixa/expedicao/codigo", acao: "entregas.liberar_codigo", chamar: (c) => r.liberarCodigoDaEntrega(req("/api/caixa/expedicao/codigo", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/entregas", acao: "entregas.proprias", chamar: (c) => r.verMinhasEntregas(req("/api/entregas", "GET", c)) },
   { metodo: "POST", caminho: "/api/entregas/aceitar", acao: "entregas.proprias", chamar: (c) => r.aceitarMinhaSaida(req("/api/entregas/aceitar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/entregas/sair", acao: "entregas.proprias", chamar: (c) => r.sairComMinhaSaida(req("/api/entregas/sair", "POST", c, {})) },

@@ -164,6 +164,9 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   "producao.ticket_nao_recebido": { icone: "chama", titulo: "Cozinha não recebeu o pedido", comoSai: "mao", destinos: [PRODUCAO] },
   "producao.entrega_falhou": { icone: "chama", titulo: "Pedido não chegou à cozinha", comoSai: "mao", destinos: [PRODUCAO] },
   "pedido.item_cancelado": { icone: "recibo", titulo: "Item cancelado", comoSai: "mao", destinos: [HISTORICO] },
+  // Entregas (E29 parte 2, decisão 0073): 3 códigos errados seguidos travaram a entrega. O caixa libera em Motoboys; o
+  // supervisor (que não abre Motoboys) vê o pedido no Histórico.
+  "entrega.codigo_travado": { icone: "escudo", titulo: "Código da entrega travado", comoSai: "mao", destinos: [{ texto: "Liberar", caminho: "/caixa/motoboys", exige: ["motoboys.organizar", "entregas.liberar_codigo"] }, HISTORICO] },
   // Notas fiscais (decisão 0048): saem à mão (a ação é na tela das notas: reenviar ou cancelar).
   "fiscal.rejeitada": { icone: "recibo", titulo: "Nota fiscal rejeitada", comoSai: "mao", destinos: [NOTAS] },
   "fiscal.cancelamento_recusado": { icone: "recibo", titulo: "Cancelamento de nota recusado", comoSai: "mao", destinos: [NOTAS] },
