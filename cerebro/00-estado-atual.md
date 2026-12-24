@@ -3,6 +3,15 @@
 Atualizado em: 23/12/2026
 
 ## Em que pé estamos
+- **24/12: E29 Entregas começou** (autorizada pelo responsável em 24/12). Plano na **decisão 0073** (5 partes; H1 a H22
+  esperam o "ok"; lista em `para-voce-fazer.md`). **Parte 1** (expedição no caixa e aplicativo do motoboy, sem dinheiro e
+  sem código) na branch `feat/e29-entregas-p1`, **migração 0099** (a 0098 é do Clube, em outra sessão; quem entrar
+  depois renumera se preciso). O que mudou: o Entregue do atendente no pedido de entrega virou "Levei ao caixa" (não fecha
+  o pedido); o caixa monta a saída em Motoboys; o motoboy aceita, toca Saí (o cliente vê "Saiu para entrega") e Entregue
+  (o pedido fecha; o cliente vê "Entregue"); Não entregue volta para a fila com o motivo. **Trava:** a parte 1 não vai para
+  a produção sem a parte 2 (código de confirmação), escrita na skill `publicar`. Tempo de rota (ideia 23): a opção grátis
+  (tempo fixo por bairro) já existe; serviços de mapa só listados, nada contratado. Achado e corrigido no caminho: falha
+  intermitente do `loja-avisos.teste.ts` (o número do endereço batia por acaso no UUID sorteado do aviso).
 - **23/12, parte d (vale sobre os itens abaixo): fotos na loja e ajustes do Clube JUNTADOS.** A próxima migração livre é a
   **0098**.
   - **PR 394 (fotos dos produtos na loja online): JUNTADO (d4f3815)**; o revisor aprovou na 2ª rodada. A migração 0096

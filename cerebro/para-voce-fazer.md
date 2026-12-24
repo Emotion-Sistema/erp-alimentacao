@@ -4,6 +4,23 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 
 ## Agora (para começar)
 
+- [ ] 👉 (24/12) **E29 Entregas, decisão 0073:** responder às hipóteses **H1 a H22** ("ok" ou o número que quer mudar).
+  As principais, em palavras simples:
+  1. H2: o atendente leva o pedido de entrega pronto ao caixa e toca "Levei ao caixa"; só então o caixa monta a saída.
+  2. H3: o pedido de entrega só fecha quando o motoboy toca Entregue na porta do cliente.
+  3. H5 e H6: só motoboy que entrou no aplicativo (no turno) recebe saída; até 6 pedidos por saída.
+  4. H8: o caixa tira um pedido do motoboy só antes de ele sair.
+  5. H11 e H12: o motoboy vê o endereço e os itens; o telefone só aparece depois do "Saí", com Ligar e WhatsApp.
+  6. H14 e H15: o tempo de entrega continua o fixo por bairro (tela Loja online); nenhum serviço de mapa por enquanto.
+  7. H16: a parte 1 só vai para o ar junto com a parte 2 (o código de 4 dígitos).
+- [ ] 👉 (24/12) **E29, o que só você pode decidir** (sem isso a parte 3, prestação de contas, não começa):
+  1. **Regras do motoboy (H19):** como ele recebe por entrega (valor fixo por entrega, parte da taxa de entrega, diária
+     ou outra regra) e se a regra muda por bairro ou horário.
+  2. **Área e taxa de verdade:** a lista de bairros atendidos, com a taxa e o tempo de entrega de cada um (hoje só há os
+     bairros de exemplo da homologação). Você pode cadastrar na tela Loja online ou mandar a lista.
+  3. **Pagar na entrega (H21):** a casa aceita dinheiro, cartão na maquininha ou Pix na entrega? Hoje fica desligado.
+  4. **Aparelho do motoboy (H22):** celular Android da empresa (como está previsto) ou o celular dele?
+
 - [ ] 👉 (23/12) Pessoas de teste (PR 389 já na main e na homologação): no terminal do servidor da homologação, rodar
   `erp pessoas-de-teste` uma vez e mandar a foto da tabela que aparece (sem senha nenhuma na foto nem no chat).
 - [ ] 👉 (23/12) Logo depois, entrar com **teste.administrador**, **teste.socio.gerente** e **teste.programador** e
@@ -27,7 +44,8 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
      atendimento, **Peguei**: chega "... pronto para retirada".
   5. Tocar no aviso: abre a página do pedido.
   6. Fazer outro pedido, agora para **entrega**, e ligar os avisos de novo. Os avisos são: pagamento confirmado, em
-     preparo, pronto e, quando o atendente tocar **Entregue**, saiu para entrega.
+     preparo, pronto e saiu para entrega. Desde a E29 (decisão 0073, quando o PR da parte 1 entrar), o "saiu para entrega"
+     vem quando o **motoboy toca Saí** no aplicativo dele (o Entregue do atendente nesse pedido virou "Levei ao caixa").
   7. Num terceiro pedido, ligar os avisos e tocar **"Parar os avisos"**: aparece "Os avisos deste pedido foram desligados
      neste aparelho." e não chega mais nada desse pedido.
   8. Se quiser, repetir no treino (loja-treino), que tem os avisos com chaves só dele.

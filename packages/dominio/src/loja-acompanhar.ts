@@ -8,7 +8,8 @@
  *   "Pagar"; e deixa de valer na hora em que a conta do
  *   cliente é apagada a pedido (LGPD). Tudo num trecho SQL só (`linkVale`): o link vencido responde igual ao inexistente.
  * - A etapa, a situação de cada item, a posição na fila e a previsão são CALCULADAS do que já existe: a produção
- *   (`producao_item_evento`, pela mesma leitura das telas), as retiradas (Peguei e Entregue), o fim do pedido e a
+ *   (`producao_item_evento`, pela mesma leitura das telas), as retiradas (Peguei e Entregue), o Saí e o Entregue do motoboy
+ *   (E29, decisão 0073), o fim do pedido e a
  *   estimativa da cozinha (a capacidade por quem entrou nos tablets, decisão 0065). Nenhum estado novo; nada aqui mexe em
  *   estoque, ticket, pagamento ou entrega (RC-01).
  * - O que sai daqui é o mínimo: nomes dos produtos, quantidades, etapas, posição e previsão. Nunca nome de funcionário,
@@ -36,6 +37,7 @@ import {
 import type { SituacaoDoPedidoOnline } from "./loja-pagamento-comum";
 import { previsaoNaTela } from "./pedidos-consulta";
 import { itensDaUnidade, quantasValem } from "./producao-telas";
+import { entregaParaOCliente } from "./entregas";
 import { entregasDoPedido } from "./retiradas";
 
 export * from "./loja-acompanhar-comum";
@@ -108,7 +110,7 @@ export async function lerEtapaDoPedido(
   db: Banco,
   p: { pedidoId: number; unidadeId: number; receber: "entrega" | "retirada"; fechado: boolean },
 ): Promise<{ etapa: EtapaDoPedido; itens: AcompanhamentoDoPedido["itens"]; agora: Date; rodadas: number[]; saidaEm: number | null }> {
-  const [base, entregas, itensDoPedido] = await Promise.all([
+  const [base, entregas, itensDoPedido, motoboy] = await Promise.all([
     sql<{ agora: Date; rodadas: number[] | null; peguei: boolean }>`
       SELECT now() AS agora,
         (SELECT array_agg(r.id ORDER BY r.id) FROM pedido_rodada r WHERE r.pedido_id = ${p.pedidoId} AND r.estado = 'enviada') AS rodadas,
@@ -123,16 +125,23 @@ export async function lerEtapaDoPedido(
         EXISTS (SELECT 1 FROM producao_ticket_item ti WHERE ti.pedido_item_id = i.id) AS producao
       FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id JOIN produto pr ON pr.id = i.produto_id
       WHERE r.pedido_id = ${p.pedidoId} AND r.estado = 'enviada' AND i.removido_em IS NULL ORDER BY i.id`.execute(db),
+    // Na entrega (E29, decisão 0073): o Saí e o Entregue do motoboy.
+    p.receber === "entrega" ? entregaParaOCliente(db, p.pedidoId) : null,
   ]);
   const { agora, peguei } = base.rows[0]!;
   const rodadas = base.rows[0]!.rodadas ?? [];
-  const rodadasEntregues = rodadas.map((r) => entregas.get(r));
-  const entregue = p.fechado || (rodadas.length > 0 && rodadasEntregues.every((e) => e?.entregue));
-  const saidaEm = rodadasEntregues.reduce<number | null>((m, e) => (e?.entregueEm ? Math.max(m ?? 0, Date.parse(e.entregueEm)) : m), null);
+  // A casa marcou Entregue em todas as rodadas: na retirada, o cliente levou; na entrega, o atendente levou ao caixa.
+  const naCasa = rodadas.length > 0 && rodadas.every((r) => entregas.get(r)?.entregue);
+  // Na entrega, "Saiu" e "Entregue" são do motoboy (antes da E29, o Entregue da casa virava "Saiu"; H4 da 0068 revista).
+  // Fechado também conta como entregue (Pago e Entregue).
+  const entregue = p.fechado || (motoboy ? motoboy.entregueEm !== null : naCasa);
+  const saiu = motoboy?.saiuEm != null;
+  const saidaEm = motoboy?.saiuEm ? motoboy.saiuEm.getTime() : null;
 
   // A situação de cada parte na produção: a mesma leitura das telas (o último toque que vale), só deste pedido. Pedido
-  // fechado ou entregue não precisa (e sai das telas): tudo pronto.
-  const linhas = entregue ? [] : await itensDaUnidade(db, p.unidadeId, { pedidoId: p.pedidoId });
+  // fechado, entregue, na rua ou já com a casa não precisa (e sai das telas): tudo pronto.
+  const tudoPronto = entregue || saiu || naCasa;
+  const linhas = tudoPronto ? [] : await itensDaUnidade(db, p.unidadeId, { pedidoId: p.pedidoId });
   const itens: AcompanhamentoDoPedido["itens"] = [];
   // Só o que passa pela cozinha decide a etapa (a bebida da geladeira, sempre pronta, não adianta o pedido).
   const producao: SituacaoDoItemOnline[] = [];
@@ -140,7 +149,7 @@ export async function lerEtapaDoPedido(
     if (i.quantidade <= 0) continue;
     const partes = linhas.filter((l) => l.pedido_item_id === i.id && quantasValem(l) > 0);
     // Sem produção (bebida da geladeira), entregue, ou ticket de mais de 12 h (fora das telas): pronto.
-    if (!i.producao || entregue || !partes.length) {
+    if (!i.producao || tudoPronto || !partes.length) {
       itens.push({ nome: i.nome, quantidade: i.quantidade, situacao: "pronto" });
       continue;
     }
@@ -151,7 +160,7 @@ export async function lerEtapaDoPedido(
       producao.push(situacao);
     }
   }
-  return { etapa: etapaDoPedido({ receber: p.receber, producao, peguei, entregue }), itens, agora, rodadas, saidaEm };
+  return { etapa: etapaDoPedido({ receber: p.receber, producao, peguei, entregue, saiu }), itens, agora, rodadas, saidaEm };
 }
 
 /**

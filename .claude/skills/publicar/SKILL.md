@@ -25,6 +25,9 @@ termine com: `👉 Para publicar, envie: Publique tudo`.
    serviços (sem essa pasta, a exigência não tem arquivo a conferir no repositório).
    **Clube E-MOTION (decisão 0072):** a antiga trava (não publicar a parte 1 sem a parte 2) já está cumprida: as duas
    entraram juntas na `main` no PR 365 (migrações 0090 e 0091). Só confira que a 0091 está na `main` junto da 0090.
+   **Entregas (decisão 0073, H16): TRAVA.** Não publicar a parte 1 da E29 (migração 0099, expedição e aplicativo do
+   motoboy) sem a parte 2 (código de confirmação): sem o código, o Entregue do motoboy não tem prova. Se a `main` tiver a
+   0099 e não tiver a parte 2, pare e explique ao responsável.
    **Loja online (decisão 0057):** o serviço da loja no ar tem `CONFIAR_PROXY: "1"` (atrás do Caddy). Sem ele, a loja não
    sabe o IP de quem pede, o teto de pedidos por IP some e, em produção, o "Pagar" fica indisponível (o log diz "sem o IP de
    quem pede"). Confira no compose da produção e, depois de publicar, que um "Pagar" de teste não é recusado por isso.

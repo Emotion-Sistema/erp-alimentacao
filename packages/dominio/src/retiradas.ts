@@ -272,9 +272,11 @@ export async function minhasRetiradas(db: Banco, ator: Ator | null): Promise<Min
       tipo_pedido: "mesa" | "balcao" | "retirada";
       mesa: string | null;
       nome: string | null;
+      entrega: boolean;
     }>`
       SELECT r.id, r.pedido_id, r.rodada_id, r.parte, r.locais, r.criada_em, r.para_usuario, u.nome AS para_nome,
         EXISTS (SELECT 1 FROM retirada_evento e WHERE e.retirada_id = r.id AND e.tipo = 'subiu') AS subiu,
+        EXISTS (SELECT 1 FROM loja_pedido o WHERE o.pedido_id = r.pedido_id AND o.receber = 'entrega') AS entrega,
         pg.por AS pegou_por, pu.nome AS pegou_nome, pg.em AS pegou_em,
         p.tipo AS tipo_pedido, p.mesa, p.nome
       FROM retirada r
@@ -296,7 +298,8 @@ export async function minhasRetiradas(db: Banco, ator: Ator | null): Promise<Min
     id: l.id,
     pedidoId: l.pedido_id,
     rodadaId: l.rodada_id,
-    rotulo: rotuloDoPedido({ tipo_pedido: l.tipo_pedido, mesa: l.mesa, nome: l.nome, pedido_id: l.pedido_id }, mesas),
+    // O pedido de entrega da loja online (E29): "Entrega: Ana" (o pedido online é gravado como retirada pelo nome).
+    rotulo: l.entrega ? `Entrega: ${l.nome ?? l.pedido_id}` : rotuloDoPedido({ tipo_pedido: l.tipo_pedido, mesa: l.mesa, nome: l.nome, pedido_id: l.pedido_id }, mesas),
     parte: l.parte,
     locais: l.locais,
     itens: itens.get(l.id) ?? [],
@@ -306,6 +309,7 @@ export async function minhasRetiradas(db: Banco, ator: Ator | null): Promise<Min
     paraQuem: l.para_nome,
     pegouQuem: l.pegou_nome,
     pegouEm: l.pegou_em?.toISOString() ?? null,
+    entrega: l.entrega,
   });
   return {
     agora: agora.toISOString(),
@@ -373,7 +377,10 @@ export async function pegarRetirada(db: Banco, ator: Ator | null, dados: unknown
   });
 }
 
-/** "Entregue" na mesa (a parte que eu peguei). Repetir não muda nada. */
+/**
+ * "Entregue" na mesa (a parte que eu peguei). Repetir não muda nada. No pedido de entrega da loja online (E29, decisão
+ * 0073) é o "Levei ao caixa": o pedido entra na fila da expedição e não fecha (quem fecha é o Entregue do motoboy).
+ */
 export async function entregarRetirada(db: Banco, ator: Ator | null, dados: unknown): Promise<{ retiradaId: number }> {
   const quem = await daUnidade(db, ator, "pedidos.marcar_entregue");
   const d = validar(esquemaRetirada, dados);

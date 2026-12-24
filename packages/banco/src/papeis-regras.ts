@@ -206,6 +206,11 @@ export const TABELAS_DA_LOJA = {
     // Da foto do produto (migração 0096, ideia 27), só o que o cardápio da unidade confere (qual é a foto ativa): nem o
     // arquivo, nem quem enviou, nem quando. O arquivo que a loja mostra vem só da visão loja_foto (a regra do site).
     produto_foto: ["id", "produto_id", "ativa"],
+    // Entregas do motoboy (migração 0099, decisão 0073, E29 parte 1): a página do pedido mostra "Saiu para entrega" no Saí
+    // e "Entregue" no Entregue do motoboy. Só o pedido, a tentativa, o passo e a hora: nem a saída (quem é o motoboy, quem
+    // montou), nem o motivo e o texto do "não entregue".
+    entrega: ["id", "pedido_id", "tentativa"],
+    entrega_evento: ["entrega_id", "tipo", "em"],
   } as Record<string, string[]>,
 };
 

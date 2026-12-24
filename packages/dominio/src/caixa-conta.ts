@@ -326,6 +326,14 @@ async function pagamentosDoPedido(db: Banco, pedidoId: number): Promise<Pagament
 
 /** Toda parte enviada que ainda tem item valendo já foi entregue (marcada ou pelas retiradas). */
 async function tudoEntregue(db: Banco, pedidoId: number): Promise<boolean> {
+  // Pedido de entrega da loja online (E29, decisão 0073, H3): o Entregue é o do motoboy, na porta do cliente. O Entregue do
+  // atendente nesse pedido quer dizer "levei ao caixa" e não fecha nada.
+  const entrega = (
+    await sql<{ entrega: boolean; entregue: boolean }>`
+      SELECT EXISTS (SELECT 1 FROM loja_pedido o WHERE o.pedido_id = ${pedidoId} AND o.receber = 'entrega') AS entrega,
+        EXISTS (SELECT 1 FROM entrega e JOIN entrega_evento x ON x.entrega_id = e.id AND x.tipo = 'entregue' WHERE e.pedido_id = ${pedidoId}) AS entregue`.execute(db)
+  ).rows[0]!;
+  if (entrega.entrega) return entrega.entregue;
   const comItem = (
     await sql<{ id: number }>`
       SELECT DISTINCT r.id FROM pedido_rodada r JOIN pedido_item i ON i.rodada_id = r.id
