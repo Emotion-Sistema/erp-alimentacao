@@ -360,10 +360,13 @@ export async function guardarNaContaDoCliente(db: Banco, segredo: unknown, dados
         WHERE conta_id = ${contaId} AND endereco IS DISTINCT FROM ${d.endereco === null ? null : JSON.stringify(d.endereco)}::jsonb`.execute(trx);
       if (Number(r.numAffectedRows ?? 0) > 0) await evento(trx, contaId, "endereco_mudou");
     }
-    if (d.carrinho !== undefined)
-      await sql`UPDATE cliente_dados SET carrinho = ${d.carrinho === null ? null : JSON.stringify(d.carrinho)}::jsonb WHERE conta_id = ${contaId}`.execute(trx);
-    if (d.chave !== undefined && d.carrinho && d.carrinho.length > 0) {
-      const itens = d.carrinho.map((i) => ({ produtoId: i.produtoId, quantidade: i.quantidade }));
+    // "Para quem" (Clube, parte 5 da 0072) não fica guardado no carrinho: diria que a conta tem alergia (e o carrinho guardado
+    // aparece para os sócios, parte 7). Vale só no pedido.
+    const carrinho = d.carrinho ? d.carrinho.map(({ para: _para, ...i }) => i) : d.carrinho;
+    if (carrinho !== undefined)
+      await sql`UPDATE cliente_dados SET carrinho = ${carrinho === null ? null : JSON.stringify(carrinho)}::jsonb WHERE conta_id = ${contaId}`.execute(trx);
+    if (d.chave !== undefined && carrinho && carrinho.length > 0) {
+      const itens = carrinho.map((i) => ({ produtoId: i.produtoId, quantidade: i.quantidade }));
       await sql`SELECT clube_carrinho_guardar(${contaId}, ${d.chave}, ${JSON.stringify(itens)}::jsonb)`.execute(trx);
     }
   });

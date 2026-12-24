@@ -112,7 +112,40 @@ export type FotoDoCardapioOnline = { versao: string; largura: number; altura: nu
  * Produto do cardápio online: o mesmo do atendente, com o preço do delivery e a foto que o site também pode mostrar (nula
  * quando não há), sem o id da foto nem o tempo de preparo.
  */
-export type ItemDoCardapioOnline = Omit<ItemDoCardapio, "fotoId" | "tempoPreparoMin"> & { foto: FotoDoCardapioOnline | null };
+export type ItemDoCardapioOnline = Omit<ItemDoCardapio, "fotoId" | "tempoPreparoMin"> & { foto: FotoDoCardapioOnline | null; alergenicos: AlergenicosNoCardapio };
+
+/**
+ * Os alergênicos do produto no cardápio online (Clube, parte 5 da 0072, H11), pela ficha técnica, como o site mostra: só os
+ * CÓDIGOS do catálogo (os nomes vêm da lista da casa, na conta) e se a ficha está conferida. Nunca ids, ingredientes ou
+ * pendências. A tela avisa o membro quando o produto tem uma alergia que ele marcou (o aviso é só aviso: nada é recusado).
+ */
+export type AlergenicosNoCardapio = { conferido: boolean; contem: string[]; tracos: string[]; opcionais: string[] };
+
+/**
+ * O aviso do cardápio para o membro com alergia (H11): o que o produto tem das alergias marcadas, na ordem contém, traços e
+ * "se pedir". Sem nada em comum e com a ficha conferida, nulo. Com a ficha em conferência, sempre um aviso (nunca "não
+ * contém", decisão 0026). `nomes`: o nome de cada código (a lista da casa). `comEscolhas`: o produto tem tamanho, adicional
+ * ou combo, e o aviso diz que pode variar (a ficha de cada escolha não entra na conta do cardápio).
+ */
+export const AVISO_PODE_VARIAR = "O aviso pode variar conforme o que você escolher (tamanho, adicionais ou combo).";
+export function avisoDeAlergiaNoCardapio(a: AlergenicosNoCardapio, marcadas: readonly string[], nomes: ReadonlyMap<string, string>, comEscolhas = false): string | null {
+  if (!marcadas.length) return null;
+  const nome = (c: string) => (nomes.get(c) ?? c).toLocaleLowerCase("pt-BR");
+  const comuns = (l: string[]) => l.filter((c) => marcadas.includes(c)).map(nome);
+  const contem = comuns(a.contem);
+  const tracos = comuns(a.tracos).filter((n) => !contem.includes(n));
+  const opcionais = comuns(a.opcionais).filter((n) => !contem.includes(n) && !tracos.includes(n));
+  const partes = [
+    contem.length ? `contém ${contem.join(", ")}` : null,
+    tracos.length ? `pode conter traços de ${tracos.join(", ")}` : null,
+    opcionais.length ? `pode ter ${opcionais.join(", ")} conforme o que você escolher` : null,
+  ].filter(Boolean);
+  const varia = comEscolhas ? ` ${AVISO_PODE_VARIAR}` : "";
+  if (partes.length) return `Atenção, você marcou alergia: ${partes.join("; ")}.${varia}`;
+  if (!a.conferido) return `Os alergênicos deste produto ainda estão em conferência. Na dúvida, pergunte à loja.${varia}`;
+  // Revisão do PR 404, item 4: com tamanho, adicional ou combo, a escolha pode trazer o que a ficha do produto não tem.
+  return comEscolhas ? AVISO_PODE_VARIAR : null;
+}
 
 /** O endereço da foto na loja (com a versão: o navegador guarda para sempre, e a foto nova tem outro endereço). */
 export const enderecoDaFotoNaLoja = (produtoId: number, foto: FotoDoCardapioOnline) => `/api/loja/foto/${produtoId}?v=${foto.versao}`;
@@ -125,6 +158,8 @@ export type ItemNoCarrinho = {
   quantidade: number;
   escolha?: { tamanhoId?: number | null; adicionais?: { id: number; quantidade: number }[]; combo?: { parteId: number; opcaoId: number }[] };
   observacao?: string;
+  /** Para quem é o item (Clube, parte 5 da 0072, H32): só com alergia registrada na conta; sem ele, o titular. */
+  para?: "titular" | "outra";
 };
 export type EnderecoDeEntrega = { bairroId: number; rua: string; numero: string; complemento?: string; referencia?: string; cep?: string };
 export type PedidoOnlineParaRevisar = {
