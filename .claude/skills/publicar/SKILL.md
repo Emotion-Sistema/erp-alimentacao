@@ -28,10 +28,8 @@ termine com: `👉 Para publicar, envie: Publique tudo`.
    **Entregas (decisão 0073, H16): TRAVA, com critério objetivo.** A parte 1 da E29 (migração 0099) não vai para a produção
    sem a parte 2 (código de confirmação): sem o código, o Entregue do motoboy não tem prova. Confira na `main`:
    `test -f packages/banco/migracoes/0099_entregas.up.sql && ! grep -q "export const ENTREGA_EXIGE_CODIGO = true" packages/dominio/src/entregas-comum.ts && echo TRAVADO`.
-   Se aparecer TRAVADO, não publique a `main`: explique ao responsável. **Correção urgente enquanto travado:** ela vai sem a
-   E29. Crie `fix/...` a partir de `producao` (que não tem a 0099), só com a correção; abra o PR contra `producao` (o CI roda
-   em todo PR) e, com o CI verde e o "Publique tudo", junte; depois leve a mesma correção para a `main` por outro PR. Nunca
-   publique a `main` inteira enquanto a trava valer.
+   Se aparecer TRAVADO, não publique a `main`: explique ao responsável. Se precisar publicar algo urgente enquanto a trava
+   valer, pergunte ao responsável como fazer (não há caminho decidido para publicar sem a E29).
    **Loja online (decisão 0057):** o serviço da loja no ar tem `CONFIAR_PROXY: "1"` (atrás do Caddy). Sem ele, a loja não
    sabe o IP de quem pede, o teto de pedidos por IP some e, em produção, o "Pagar" fica indisponível (o log diz "sem o IP de
    quem pede"). Confira no compose da produção e, depois de publicar, que um "Pagar" de teste não é recusado por isso.

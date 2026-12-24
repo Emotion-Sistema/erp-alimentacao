@@ -136,10 +136,45 @@ CREATE TRIGGER entrega_sem_truncate BEFORE TRUNCATE ON entrega FOR EACH STATEMEN
 CREATE TRIGGER entrega_evento_imutavel BEFORE UPDATE OR DELETE ON entrega_evento FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER entrega_evento_sem_truncate BEFORE TRUNCATE ON entrega_evento FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
+-- Os pedidos de entrega ainda abertos (revisão do PR 399, 2ª rodada, B2): a fila do caixa pergunta a cada 5 s e lê só esta
+-- lista, sem percorrer o histórico, e sem perder o que ficou aberto há dias (voltou, nunca saiu). Não é histórico: é a lista
+-- de trabalho, mantida só pelo banco. O pedido entra quando o pedido de entrega da loja online nasce e sai quando o pedido
+-- termina (pedido_fim: fechado ou cancelado). Ninguém grava nela direto.
+CREATE TABLE entrega_pedido_aberto (
+  pedido_id  integer PRIMARY KEY REFERENCES pedido (id),
+  unidade_id integer NOT NULL REFERENCES unidade (id)
+);
+CREATE INDEX entrega_pedido_aberto_unidade ON entrega_pedido_aberto (unidade_id, pedido_id);
+INSERT INTO entrega_pedido_aberto (pedido_id, unidade_id)
+  SELECT o.pedido_id, p.unidade_id FROM loja_pedido o JOIN pedido p ON p.id = o.pedido_id
+  WHERE o.receber = 'entrega' AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = o.pedido_id);
+
+CREATE FUNCTION entrega_pedido_abriu() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  INSERT INTO entrega_pedido_aberto (pedido_id, unidade_id)
+    SELECT NEW.pedido_id, p.unidade_id FROM pedido p
+    WHERE p.id = NEW.pedido_id AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = NEW.pedido_id)
+    ON CONFLICT (pedido_id) DO NOTHING;
+  RETURN NULL;
+END $$;
+CREATE FUNCTION entrega_pedido_terminou() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  DELETE FROM entrega_pedido_aberto WHERE pedido_id = NEW.pedido_id;
+  RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION entrega_pedido_abriu() FROM PUBLIC;
+REVOKE ALL ON FUNCTION entrega_pedido_terminou() FROM PUBLIC;
+CREATE TRIGGER entrega_pedido_abriu AFTER INSERT ON loja_pedido FOR EACH ROW WHEN (NEW.receber = 'entrega') EXECUTE FUNCTION entrega_pedido_abriu();
+CREATE TRIGGER entrega_pedido_terminou AFTER INSERT ON pedido_fim FOR EACH ROW EXECUTE FUNCTION entrega_pedido_terminou();
+
 -- O worker só lê as entregas (revisão do PR 399, B3; a mesma regra fica em papeis-regras.ts, aplicada a cada implantação).
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN
     REVOKE INSERT, UPDATE ON entrega_saida, entrega, entrega_evento FROM erp_worker;
+    REVOKE ALL ON entrega_pedido_aberto FROM erp_worker;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN
+    REVOKE INSERT, UPDATE, DELETE ON entrega_pedido_aberto FROM erp_app;
   END IF;
 END $$;

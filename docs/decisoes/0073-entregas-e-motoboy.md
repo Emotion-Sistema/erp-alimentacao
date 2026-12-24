@@ -101,10 +101,18 @@ tem prova). Fica escrito na skill `publicar`.
   desligado): situação própria na fila (visão "Com motoboy"), fora das que saem de novo, com aviso claro ao tentar montar
   outra saída; o Entregue repetido fecha o pedido quando a conta estiver quitada (e o caixa fecha ao marcar Pago).
 - **B1, trava da publicação com critério objetivo:** a constante `ENTREGA_EXIGE_CODIGO` (em `entregas-comum.ts`) fica
-  `false` na parte 1; a parte 2 liga junto com a regra. A skill `publicar` confere isso na `main` e explica a correção urgente
-  sem a E29 (branch a partir de `producao`, PR contra `producao`, depois a mesma correção na `main`).
+  `false` na parte 1; a parte 2 liga junto com a regra. A skill `publicar` confere isso na `main`. Publicar algo urgente
+  enquanto a trava valer: perguntar ao responsável (2ª rodada da revisão: o caminho a partir de `producao` mudaria o fluxo do
+  CLAUDE.md sem decisão dele, e a `producao` ainda nem existe).
 - **B2:** a fila mostra todo pedido de entrega que não terminou, de qualquer dia (o que voltou ou nunca saiu não some depois
-  de 24 h).
+  de 24 h). Na 2ª rodada: a fila (que pergunta a cada 5 s) lê só a lista `entrega_pedido_aberto`, mantida pelos gatilhos do
+  banco (entra com o pedido de entrega da loja online; sai com o `pedido_fim`), com índice pela unidade; ninguém grava nela
+  direto. Um índice parcial não bastava: "sem `pedido_fim`" fica em outra tabela. Os motoboys "com ele" saem das mesmas
+  entregas, sem outra leitura do histórico.
+- **Impasse de travas (2ª rodada, 40P01):** uma ordem só em todo caminho: **pedido, depois saída, depois entrega** (o
+  domínio e o gatilho do banco). Aceitar, Saí e Tirar do motoboy passaram a travar o pedido antes; o impasse que ainda
+  acontecer vira "Atualize a tela" (rede de segurança). Testes de corrida Saí × Cheguei, Aceitar × Cheguei e Tirar ×
+  Cheguei, 15 rodadas cada.
 - **B3:** o worker só lê as tabelas de entrega (REVOKE na migração e em `papeis-regras.ts`; conferido no ensaio da
   homologação).
 - **B5:** a conferência "motoboy no turno" foi para dentro da transação de montar a saída.

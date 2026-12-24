@@ -9,7 +9,9 @@ Atualizado em: 24/12/2026
   branch (decisão 0073, item 2a): o Entregue do motoboy fecha o pedido na mesma transação e o cancelamento recusa pedido já
   entregue (M1); situação "Entregue, falta fechar" (M2); trava da publicação pela constante `ENTREGA_EXIGE_CODIGO` (a P2
   liga) e o caminho da correção urgente sem a E29 (B1); fila sem prazo de 24 h (B2); worker só lê as entregas (B3).
-  **Pendência:** o Entregue do atendente tem o mesmo desenho do M1 (PR próprio). **Parte 1** (expedição no caixa e aplicativo do motoboy, sem dinheiro e
+  **Pendência:** o Entregue do atendente tem o mesmo desenho do M1 (PR próprio). 2ª rodada (reprovado por impasse de
+  travas 40P01): uma ordem só de travas, pedido, saída, entrega, em todo caminho; lista `entrega_pedido_aberto` mantida pelo
+  banco para a fila; publicar algo urgente com a trava valendo: perguntar ao responsável. **Parte 1** (expedição no caixa e aplicativo do motoboy, sem dinheiro e
   sem código) na branch `feat/e29-entregas-p1`, **migração 0099** (a 0098 é do PR 398, do Clube, já na `main`). O que mudou: o Entregue do atendente no pedido de entrega virou "Levei ao caixa" (não fecha
   o pedido); o caixa monta a saída em Motoboys; o motoboy aceita, toca Saí (o cliente vê "Saiu para entrega") e Entregue
   (o pedido fecha; o cliente vê "Entregue"); Não entregue volta para a fila com o motivo. **Trava:** a parte 1 não vai para

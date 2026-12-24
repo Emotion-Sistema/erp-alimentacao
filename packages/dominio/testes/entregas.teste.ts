@@ -549,6 +549,89 @@ describe("revisão do PR 399: Entregue e cancelamento, entregue sem fechar, fila
   });
 });
 
+describe("revisão do PR 399, 2ª rodada: uma ordem só de travas (pedido, saída, entrega) e a lista dos abertos", () => {
+  /** Nenhuma recusa pode ser o impasse (40P01, ou a rede de segurança "Atualize a tela"). */
+  function semImpasse(r: PromiseSettledResult<unknown>, onde: string) {
+    if (r.status === "fulfilled") return;
+    const e = r.reason as ErroDeRegra & { code?: string };
+    expect(e.code, onde).not.toBe("40P01");
+    expect(e).toBeInstanceOf(ErroDeRegra);
+    expect(e.message, onde).not.toMatch(/Atualize a tela/);
+  }
+  async function saidaRecebida() {
+    const p = await pedidoNoCaixa();
+    const { saidaId } = await montarSaida(db, caixa, { motoboyId: motoboy.usuarioId, pedidoIds: [p.pedidoId] });
+    return { ...p, saidaId, entregaId: await entregaDe(p.pedidoId) };
+  }
+  const RODADAS = 15;
+
+  it("Saí x Cheguei ao mesmo tempo (15 rodadas): sem impasse; o Saí sempre vale; o Cheguei vale ou pede o Saí antes", { timeout: 120_000 }, async () => {
+    for (let i = 0; i < RODADAS; i++) {
+      const x = await saidaRecebida();
+      await aceitarSaida(db, motoboy, { saidaId: x.saidaId });
+      const [sai, chega] = await Promise.allSettled([sairComASaida(db, motoboy, { saidaId: x.saidaId }), passoNaEntrega(db, motoboy, { entregaId: x.entregaId, passo: "cheguei" })]);
+      semImpasse(sai, `rodada ${i}, Saí`);
+      semImpasse(chega, `rodada ${i}, Cheguei`);
+      expect(sai.status, `rodada ${i}`).toBe("fulfilled");
+      if (chega.status === "rejected") expect((chega.reason as Error).message).toMatch(/Saí antes/);
+    }
+  });
+
+  it("Aceitar x Cheguei ao mesmo tempo (15 rodadas): sem impasse; o Aceitar vale; o Cheguei pede o Saí antes", { timeout: 120_000 }, async () => {
+    for (let i = 0; i < RODADAS; i++) {
+      const x = await saidaRecebida();
+      const [aceita, chega] = await Promise.allSettled([aceitarSaida(db, motoboy, { saidaId: x.saidaId }), passoNaEntrega(db, motoboy, { entregaId: x.entregaId, passo: "cheguei" })]);
+      semImpasse(aceita, `rodada ${i}, Aceitar`);
+      semImpasse(chega, `rodada ${i}, Cheguei`);
+      expect(aceita.status, `rodada ${i}`).toBe("fulfilled");
+      expect(chega.status, `rodada ${i}`).toBe("rejected");
+      expect((chega as PromiseRejectedResult).reason.message).toMatch(/Saí antes/);
+      await tirarDoMotoboy(db, caixa, { entregaId: x.entregaId });
+    }
+  });
+
+  it("Tirar do motoboy x Cheguei ao mesmo tempo (15 rodadas): sem impasse; o Tirar vale; o Cheguei é recusado", { timeout: 120_000 }, async () => {
+    for (let i = 0; i < RODADAS; i++) {
+      const x = await saidaRecebida();
+      await aceitarSaida(db, motoboy, { saidaId: x.saidaId });
+      const [tira, chega] = await Promise.allSettled([tirarDoMotoboy(db, caixa, { entregaId: x.entregaId }), passoNaEntrega(db, motoboy, { entregaId: x.entregaId, passo: "cheguei" })]);
+      semImpasse(tira, `rodada ${i}, Tirar`);
+      semImpasse(chega, `rodada ${i}, Cheguei`);
+      expect(tira.status, `rodada ${i}`).toBe("fulfilled");
+      expect(chega.status, `rodada ${i}`).toBe("rejected");
+      expect((chega as PromiseRejectedResult).reason.message).toMatch(/Saí antes|já terminou/);
+      expect(await eventos(x.entregaId)).toEqual(["aceita", "tirada"]);
+    }
+  });
+
+  it("a lista dos pedidos de entrega abertos: entra com o pedido de entrega, sai ao fechar e ao cancelar; a retirada não entra; ninguém grava direto", async () => {
+    const naLista = async (pedidoId: number) => (await sql`SELECT 1 FROM entrega_pedido_aberto WHERE pedido_id = ${pedidoId}`.execute(db)).rows.length > 0;
+    const entrega = await pedidoNoCaixa();
+    const retirada = await pedidoPago({ receber: "retirada" });
+    expect(await naLista(entrega.pedidoId)).toBe(true);
+    expect(await naLista(retirada.pedidoId)).toBe(false);
+    await terminar(entrega.pedidoId);
+    expect(await fim(entrega.pedidoId)).toBe("fechado");
+    expect(await naLista(entrega.pedidoId)).toBe(false);
+    const outro = await pedidoPago();
+    expect(await naLista(outro.pedidoId)).toBe(true);
+    await cancelarPedidoOnlinePago(db, gerente, { pedidoId: outro.pedidoId, motivo: "Teste da lista dos abertos", materialServe: true, chave: `lista-${randomUUID()}` }, { pix, cartao: null });
+    expect(await naLista(outro.pedidoId)).toBe(false);
+    expect(await naFila(outro.pedidoId)).toBeUndefined();
+    // A fila lê só a lista: um pedido que não está nela não aparece (mesmo aberto).
+    const sumido = await pedidoNoCaixa();
+    await expect(
+      db.transaction().execute(async (trx) => {
+        await sql`DELETE FROM entrega_pedido_aberto WHERE pedido_id = ${sumido.pedidoId}`.execute(trx);
+        expect((await verExpedicao(trx, caixa)).pedidos.some((x) => x.pedidoId === sumido.pedidoId)).toBe(false);
+        throw new Error("desfazer o teste");
+      }),
+    ).rejects.toThrow("desfazer o teste");
+    expect(await naLista(sumido.pedidoId)).toBe(true);
+    await terminar(sumido.pedidoId);
+  });
+});
+
 /** Fecha um pedido que sobrou (entrega pelo motoboy), para não ficar na fila dos outros testes. */
 async function terminar(pedidoId: number) {
   const v = await naFila(pedidoId);
