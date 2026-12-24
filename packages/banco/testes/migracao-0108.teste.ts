@@ -1,8 +1,8 @@
 /**
  * Migração 0108 (Clube E-MOTION, parte 6b: as campanhas por notificação; decisão 0072), com o executor de verdade, num
- * banco só deste arquivo, apagado no fim: ida (as 3 tabelas, as funções com o caminho de busca fixo e sem PUBLIC, os
- * gatilhos, o tipo de desconto 'presente', as permissões de cada papel); a volta é RECUSADA com um presente criado; volta (a
- * regra do tipo de desconto letra por letra como antes, nada da 0106 fica); e ida de novo. Só dados fictícios.
+ * banco só deste arquivo, apagado no fim: ida (as 5 tabelas, as funções com o caminho de busca fixo e sem PUBLIC, os gatilhos,
+ * o aceite das ofertas 2026-12-24, as permissões de cada papel, a chave do aviso antes de vencer travada); a volta é RECUSADA
+ * com uma chave mudada; volta (o aceite letra por letra como antes, nada da 0108 fica); e ida de novo. Só dados fictícios.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";

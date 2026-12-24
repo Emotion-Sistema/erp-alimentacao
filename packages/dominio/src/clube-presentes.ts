@@ -1,10 +1,10 @@
 /**
- * O presente de desconto em produto do Clube E-MOTION (parte 6a da decisão 0072; migração 0106; H120 a H128). Os sócios
+ * O presente de desconto em produto do Clube E-MOTION (parte 6a da decisão 0072; migração 0107; H120 a H128). Os sócios
  * (e o programador, `clube.gerenciar`) criam presentes que dão um PERCENTUAL em uma unidade de um produto (ou de um produto
  * de uma categoria), com data para acabar; nunca valor em reais (H45: "Desconto em R$ é proibido para sempre"). Vale para
  * todos os membros ativos, uma vez por conta, só em pedido para retirar na loja (nunca na entrega). Entra no "vale o maior"
  * do pedido como quarto candidato (`descontoDaConta`): nunca soma com o desconto do Clube, de funcionário ou de convênio.
- * O banco confere tudo de novo no "Pagar" e grava o uso (gatilhos da 0106); o pedido que não chega a ser feito devolve o
+ * O banco confere tudo de novo no "Pagar" e grava o uso (gatilhos da 0107); o pedido que não chega a ser feito devolve o
  * presente; o pedido feito e depois cancelado ou devolvido não.
  */
 import { z } from "zod";

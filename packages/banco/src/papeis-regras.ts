@@ -73,7 +73,7 @@ export const PERMISSOES_DAS_TABELAS = `
     -- apaga os que passaram de 6 meses pela função clube_carrinhos_vencer; a exclusão da conta apaga pelo gatilho.
     REVOKE INSERT, UPDATE ON clube_carrinho FROM erp_app;
     REVOKE ALL ON clube_carrinho FROM erp_worker;
-    -- Presentes de desconto em produto do Clube (migração 0106, decisão 0072, parte 6a): a gestão cria e encerra (o código
+    -- Presentes de desconto em produto do Clube (migração 0107, decisão 0072, parte 6a): a gestão cria e encerra (o código
     -- confere clube.gerenciar; o presente e o fim nunca mudam, gatilhos) e lê os usos; o uso só o banco grava e desfaz
     -- (gatilhos do pedido online e da cobrança); o worker não precisa de nada.
     REVOKE UPDATE ON clube_presente_desconto, clube_presente_desconto_fim FROM erp_app;
@@ -176,7 +176,7 @@ export const TABELAS_DA_LOJA = {
   ler: [
     "adicional", "alergenico", "categoria", "cliente_convenio_decisao", "clube_regras_versao", "clube_regras_versao_cancelada", "combo_opcao", "combo_parte",
     "cliente_funcionario", "clube_membro", "clube_ponto_movimento",
-    // Os usos dos presentes de desconto do Clube (migração 0106): a conta vê o que já usou (sem dado pessoal além da conta).
+    // Os usos dos presentes de desconto do Clube (migração 0107): a conta vê o que já usou (sem dado pessoal além da conta).
     "clube_presente_uso", "convenio_versao", "embalagem_modelo", "estimativa_config", "estoque_contagem", "estoque_contagem_fim",
     "estoque_contagem_item", "estoque_linha", "estoque_lote", "estoque_margem_online", "ficha", "ficha_config",
     "ficha_item", "ficha_pendencia", "ficha_versao", "fiscal_config", "funcionario_desconto_config",
@@ -283,7 +283,7 @@ export const TABELAS_DA_LOJA = {
     // (para as regras na conta). Nem o valor de referência do ponto (só da gestão), nem a mensagem do presente.
     clube_premio_versao: ["id", "premio_id", "nome", "descricao", "pontos", "produto_id", "ativo"],
     clube_presente: ["tipo", "ligado", "beneficio", "valor", "validade_dias", "dias_sem_pedir"],
-    // Os presentes de desconto em produto (migração 0106, parte 6a): o que a conta e o carrinho mostram (nem quem criou), e
+    // Os presentes de desconto em produto (migração 0107, parte 6a): o que a conta e o carrinho mostram (nem quem criou), e
     // se foi encerrado (nem quem, nem o motivo).
     clube_presente_desconto: ["id", "nome", "alvo", "produto_id", "categoria_id", "percentual_pb", "vale_ate", "criado_em"],
     clube_presente_desconto_fim: ["presente_id"],

@@ -581,7 +581,7 @@ export type DescontoDaContaDoCliente = {
   convenio?: ConvenioNaCompra;
   /** O desconto do Clube (decisão 0072): a versão das regras usada, gravada no pedido. */
   clube?: { versaoId: number };
-  /** O presente de desconto do Clube (parte 6a da 0072, migração 0106): o presente (a própria versão), gravado no pedido. */
+  /** O presente de desconto do Clube (parte 6a da 0072, migração 0107): o presente (a própria versão), gravado no pedido. */
   presente?: { presenteId: number };
 };
 

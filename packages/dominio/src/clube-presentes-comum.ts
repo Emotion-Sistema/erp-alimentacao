@@ -1,5 +1,5 @@
 /**
- * O presente de desconto em produto do Clube E-MOTION (parte 6a da decisão 0072; migração 0106): o que a loja, a gestão e o
+ * O presente de desconto em produto do Clube E-MOTION (parte 6a da decisão 0072; migração 0107): o que a loja, a gestão e o
  * servidor usam juntos, sem banco (`@erp/dominio/clube-presentes`). H45 (responsável, 23/12/2026): "nunca prêmio em dinheiro,
  * sempre em pontos ou desconto em produtos"; "Desconto em R$ é proibido para sempre". Por isso o presente só tem PERCENTUAL
  * (pontos-base: 1 = 0,01%; 10000 = 100%) e vale em UMA unidade de um produto (ou de um produto de uma categoria): não existe

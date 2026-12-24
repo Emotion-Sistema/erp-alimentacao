@@ -1,8 +1,8 @@
 /**
- * Migração 0106 (Clube E-MOTION, parte 6a: o presente de desconto em produto; decisão 0072), com o executor de verdade, num
+ * Migração 0107 (Clube E-MOTION, parte 6a: o presente de desconto em produto; decisão 0072), com o executor de verdade, num
  * banco só deste arquivo, apagado no fim: ida (as 3 tabelas, as funções com o caminho de busca fixo e sem PUBLIC, os
  * gatilhos, o tipo de desconto 'presente', as permissões de cada papel); a volta é RECUSADA com um presente criado; volta (a
- * regra do tipo de desconto letra por letra como antes, nada da 0106 fica); e ida de novo. Só dados fictícios.
+ * regra do tipo de desconto letra por letra como antes, nada da 0107 fica); e ida de novo. Só dados fictícios.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
@@ -11,7 +11,7 @@ import { migrar, recriarBancoDeTeste, reverterUltima } from "../src/index";
 const URL_TESTE = process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste";
 const URL = (() => {
   const u = new globalThis.URL(URL_TESTE);
-  u.pathname = "/" + decodeURIComponent(u.pathname.slice(1)).replace(/_teste$/, "") + "_m0106_teste";
+  u.pathname = "/" + decodeURIComponent(u.pathname.slice(1)).replace(/_teste$/, "") + "_m0107_teste";
   return u.href;
 })();
 const calado = () => undefined;
@@ -19,10 +19,10 @@ let c: pg.Client;
 const depois: string[] = [];
 
 const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
-const ida = async () => expect(await migrar(URL, calado)).toEqual(["0106", ...[...depois].reverse()]);
+const ida = async () => expect(await migrar(URL, calado)).toEqual(["0107", ...[...depois].reverse()]);
 const volta = async () => {
   for (const v of depois) expect(await reverterUltima(URL, calado)).toBe(v);
-  expect(await reverterUltima(URL, calado)).toBe("0106");
+  expect(await reverterUltima(URL, calado)).toBe("0107");
 };
 
 beforeAll(async () => {
@@ -38,8 +38,8 @@ beforeAll(async () => {
     await base.end();
   }
   await recriarBancoDeTeste(URL);
-  for (let v = await reverterUltima(URL, calado); v !== "0106"; v = await reverterUltima(URL, calado)) {
-    expect(v !== null && v > "0106").toBe(true);
+  for (let v = await reverterUltima(URL, calado); v !== "0107"; v = await reverterUltima(URL, calado)) {
+    expect(v !== null && v > "0107").toBe(true);
     depois.push(v!);
   }
   c = new pg.Client({ connectionString: URL });
@@ -89,7 +89,7 @@ const gatilhos = async () => (await q<{ t: string }>("SELECT tgname::text AS t F
 const regraDoTipo = async () => (await q<{ d: string }>("SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conname = 'loja_pedido_desconto_tipo_check'"))[0]!.d;
 const coluna = async () => (await q<{ n: number }>("SELECT count(*)::int AS n FROM information_schema.columns WHERE table_name = 'loja_pedido' AND column_name = 'clube_presente_id'"))[0]!.n;
 
-describe("migração 0106: o presente de desconto em produto; ida, volta e ida", () => {
+describe("migração 0107: o presente de desconto em produto; ida, volta e ida", () => {
   it("a ida cria; a volta tira tudo e devolve a regra do tipo de desconto letra por letra; recusada com presente criado", { timeout: 120_000 }, async () => {
     expect(await tabelas()).toEqual([]);
     expect(await funcoesNovas()).toEqual([]);
@@ -139,16 +139,16 @@ describe("migração 0106: o presente de desconto em produto; ida, volta e ida",
     await q("BEGIN");
     try {
       if (usuario === undefined || produto === undefined) {
-        const u = (await q<{ id: number }>("INSERT INTO usuario (nome, login, senha_hash) VALUES ('Teste 0106', 'teste.m0106', 'x') RETURNING id"))[0]!.id;
-        const cat = (await q<{ id: number }>("INSERT INTO categoria (nome) VALUES ('Categoria 0106') RETURNING id"))[0]!.id;
-        await q("INSERT INTO clube_presente_desconto (nome, alvo, categoria_id, percentual_pb, vale_ate, criado_por) VALUES ('Presente 0106', 'categoria', $1, 1000, now() + interval '1 day', $2)", [cat, u]);
+        const u = (await q<{ id: number }>("INSERT INTO usuario (nome, login, senha_hash) VALUES ('Teste 0107', 'teste.m0107', 'x') RETURNING id"))[0]!.id;
+        const cat = (await q<{ id: number }>("INSERT INTO categoria (nome) VALUES ('Categoria 0107') RETURNING id"))[0]!.id;
+        await q("INSERT INTO clube_presente_desconto (nome, alvo, categoria_id, percentual_pb, vale_ate, criado_por) VALUES ('Presente 0107', 'categoria', $1, 1000, now() + interval '1 day', $2)", [cat, u]);
       } else {
-        await q("INSERT INTO clube_presente_desconto (nome, alvo, produto_id, percentual_pb, vale_ate, criado_por) VALUES ('Presente 0106', 'produto', $1, 1000, now() + interval '1 day', $2)", [produto, usuario]);
+        await q("INSERT INTO clube_presente_desconto (nome, alvo, produto_id, percentual_pb, vale_ate, criado_por) VALUES ('Presente 0107', 'produto', $1, 1000, now() + interval '1 day', $2)", [produto, usuario]);
       }
       const { readFileSync } = await import("node:fs");
       const { join } = await import("node:path");
-      const texto = readFileSync(join(import.meta.dirname, "..", "migracoes", "0106_clube_presente_desconto.down.sql"), "utf8");
-      await expect(q(texto)).rejects.toThrow(/A 0106 não volta/);
+      const texto = readFileSync(join(import.meta.dirname, "..", "migracoes", "0107_clube_presente_desconto.down.sql"), "utf8");
+      await expect(q(texto)).rejects.toThrow(/A 0107 não volta/);
     } finally {
       await q("ROLLBACK");
     }
