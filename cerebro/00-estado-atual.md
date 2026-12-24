@@ -3,6 +3,12 @@
 Atualizado em: 24/12/2026
 
 ## Em que pé estamos
+- **24/12, fim da tarde (vale sobre os itens abaixo):** PR 404 (Clube P5a alergias) JUNTADO (b115423), 2ª rodada.
+  Respostas do responsável na página: **H79 aceita** (com o aval do jurídico); **E29:** a regra de quanto o motoboy recebe e
+  a taxa/tempo por bairro são definidas manualmente pelos sócios na gestão e o valor é calculado pela regra (H19 fechada);
+  **pagar na entrega: SIM** (dinheiro, maquininha e Pix na maquininha) → vira a E29 P5 depois da P3; **mapa em tempo real:
+  depois** (ideias-do-cliente). Página "Esperando você" limpa (28 respondidas retiradas). Backup E22 já com as escolhas
+  recomendadas (03h17, WAL 60 s); falta o 1º ensaio de restauração perto da E23.
 - **24/12, tarde (vale sobre os itens abaixo; continua o trabalho autônomo autorizado):**
   - **JUNTADOS:** PR 398 (Clube troca só na loja), **PR 399 (E29 P1, f87e520; revisor aprovou na 3ª rodada: ordem
     única de travas pedido → saída → entrega, lista `entrega_pedido_aberto`, 40P01 vira conflito)** e **PR 401 (Clube P7
