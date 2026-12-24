@@ -1620,5 +1620,5 @@ describe("apagar a conta com troca em andamento", () => {
   });
 });
 
-/** O resumo dos textos dos prêmios na versão 2026-12-24d (mudou o texto, mude a versão e este resumo). */
-const RESUMO_DOS_TEXTOS_DOS_PREMIOS = "d9ca35b112cfe3ba";
+/** O resumo dos textos dos prêmios na versão 2026-12-24d, com os da parte 5b (mudou o texto, mude a versão e este resumo). */
+const RESUMO_DOS_TEXTOS_DOS_PREMIOS = "c6f4914adceeacc3";
