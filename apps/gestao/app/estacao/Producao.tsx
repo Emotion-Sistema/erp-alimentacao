@@ -341,6 +341,11 @@ function Cartao({
                 <span className="producao-item__nome">
                   <strong>{i.quantidade}×</strong> {i.descricao}
                 </span>
+                {i.alerta && (
+                  <span className="producao-item__alerta" role="note">
+                    {i.alerta}
+                  </span>
+                )}
                 {i.cancelado ? (
                   <span className="producao-item__tirado">Tirado do pedido: não faça</span>
                 ) : (
@@ -451,6 +456,11 @@ function Elevador({ cartoes, podeOperar, ocupado, aoEnviar }: { cartoes: CartaoN
                   <span className="producao-item__nome">
                     <strong>{i.quantidade}×</strong> {i.descricao}
                   </span>
+                  {i.alerta && (
+                    <span className="producao-item__alerta" role="note">
+                      {i.alerta}
+                    </span>
+                  )}
                   <span className="producao-item__situacao">
                     <span>{NOME_DA_SITUACAO[i.situacao]}</span>
                     <span className="producao-item__relogio">{i.tipo}</span>

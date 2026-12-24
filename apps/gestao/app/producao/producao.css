@@ -64,3 +64,6 @@
 .casca .prod-bloco .pn-numeros { grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); }
 .prod-sugestoes { display: grid; gap: var(--espaco-2); }
 .prod-sugestoes > * { margin: 0; }
+
+/* Clube, parte 5 da 0072 (H33): o alerta de alergia do item. */
+.prod-tk__alerta { display: block; color: var(--cor-perigo); }

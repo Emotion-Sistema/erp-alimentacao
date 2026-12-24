@@ -149,6 +149,44 @@ test("Elevador: o pedido completo da cozinha aparece para enviar; Enviar tira da
   await expect(elevador.getByText("Nenhum pedido da cozinha agora.")).toBeVisible();
 });
 
+test("alerta de alergia (Clube, parte 5a da 0072): a chapa, o Elevador e o painel da gestão mostram \"ALERGIA: glúten\" no item do titular", async ({ browser }) => {
+  // Um membro fictício com glúten (montado no banco de teste de tela, com os gatilhos desligados só na montagem) e um pedido
+  // ligado à conta dele (como um pedido da loja online, que é onde a 5a liga o alerta).
+  const marca = `${Date.now()}`;
+  sql(`SET session_replication_role = replica;
+    WITH c AS (INSERT INTO cliente_conta DEFAULT VALUES RETURNING id)
+    INSERT INTO cliente_dados (conta_id, nome, email, telefone) SELECT id, 'Alergia Tela ${marca}', 'tela.alergia.${marca}@exemplo.com', '3298${marca.slice(-7)}' FROM c;`);
+  const conta = consultar(`SELECT conta_id FROM cliente_dados WHERE nome = 'Alergia Tela ${marca}'`);
+  sql(`SET session_replication_role = replica;
+    INSERT INTO clube_membro (conta_id) VALUES (${conta});
+    INSERT INTO clube_membro_dados (conta_id, cpf_resumo, cpf_cifrado, nascimento, cep, endereco, ofertas)
+      VALUES (${conta}, md5(random()::text) || md5(random()::text), 'v1.a.b.c', '1990-01-15', '36010010', '{"rua":"Rua T","numero":"1","bairro":"Centro","cidade":"Juiz de Fora","uf":"MG"}', false);
+    INSERT INTO clube_membro_alergia (conta_id, alergenicos) VALUES (${conta}, ARRAY['gluten']);`);
+  const atendente = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
+  await entrar(atendente, "atendente");
+  await atendente.goto("/atendimento/novo-pedido?mesa=9");
+  await atendente.getByRole("button", { name: /^Escolher X-Salada,/ }).click();
+  const janela = atendente.getByTestId("janela-escolher");
+  await janela.getByRole("checkbox", { name: "Bem passado" }).check();
+  await janela.getByRole("button", { name: /^Lançar/ }).click();
+  await expect(janela).toBeHidden();
+  await atendente.getByTestId("enviar-cozinha").click();
+  await expect(atendente.getByRole("status")).toContainText("Enviado para a cozinha");
+  await atendente.context().close();
+  const pedido = consultar(`SELECT id FROM pedido WHERE mesa = 'm9' AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = pedido.id)`);
+  sql(`SET session_replication_role = replica;
+    INSERT INTO loja_pedido (pedido_id, chave, conta_id, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, total_centavos)
+      VALUES (${pedido}, 'tela-alergia-${marca}', ${conta}, 'retirada', 2590, 0, 0, 2590);`);
+  const cartao = chapa.getByRole("listitem", { name: /^Mesa 9\b.*, Hambúrgueres$/ });
+  await expect(cartao).toContainText("ALERGIA: glúten", { timeout: 10_000 });
+  await expect(elevador.getByRole("listitem", { name: /^Mesa 9\b/ })).toContainText("ALERGIA: glúten", { timeout: 10_000 });
+  await gerente.goto("/producao");
+  await expect(gerente.locator("article", { hasText: "Mesa 9" })).toContainText("ALERGIA: glúten");
+  // O alerta nunca tem o nome da pessoa.
+  await expect(cartao).not.toContainText("Alergia Tela");
+  sql(`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${pedido}, 'fechado', (SELECT id FROM usuario WHERE login = 'gerente'))`);
+});
+
 test("tela da cafeteria: atendente e supervisor entram com o código e operam; na chapa nem aparecem; trocar a tela os tira (decisão 0064)", async ({ browser }) => {
   // O atendente e o supervisor da semente ganham o código de teste só aqui (na casa, cada um define o seu em Minha conta).
   sql(`UPDATE usuario SET codigo_hash = (SELECT codigo_hash FROM usuario WHERE login = 'cozinheira') WHERE login IN ('atendente', 'supervisor')`);

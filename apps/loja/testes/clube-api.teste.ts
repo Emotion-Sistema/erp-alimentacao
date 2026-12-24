@@ -163,9 +163,9 @@ describe("API do Clube na conta", () => {
   });
 
   it("sem conta logada: 401 em todas as ações do Clube e no CEP", async () => {
-    for (const acao of ["clube-entrar", "clube-endereco", "clube-alergias", "clube-ofertas", "clube-sair", "clube-cortesia", "cep"]) {
+    for (const acao of ["clube-entrar", "clube-endereco", "clube-alergias", "clube-ofertas", "clube-sair", "clube-cortesia", "cep", "copia"]) {
       const corpo =
-        acao === "cep" ? { cep: "36010010" } : acao === "clube-entrar" ? cadastro() : acao === "clube-sair" ? { confirmar: true } : acao === "clube-ofertas" ? { ofertas: false } : acao === "clube-alergias" ? { alergias: null } : acao === "clube-cortesia" ? {} : { cep: "36010010", endereco: ENDERECO };
+        acao === "cep" ? { cep: "36010010" } : acao === "clube-entrar" ? cadastro() : acao === "clube-sair" ? { confirmar: true } : acao === "clube-ofertas" ? { ofertas: false } : acao === "clube-alergias" ? { alergias: null } : acao === "clube-cortesia" || acao === "copia" ? {} : { cep: "36010010", endereco: ENDERECO };
       expect((await agir(acao, { corpo })).status, acao).toBe(401);
     }
   });
@@ -191,5 +191,24 @@ describe("API do Clube na conta", () => {
     // O mesmo aparelho de outro IP também para (30 por aparelho); outro aparelho de outro IP continua.
     expect((await agir("cep", { cookie, corpo: { cep: "36010010" } })).status).toBe(429);
     expect((await agir("cep", { cookie: await entrarPelaApi(), corpo: { cep: "36010010" } })).status).toBe(200);
+  });
+
+  it("cópia dos dados (H24): Origin obrigatório, só a própria conta, CPF completo, como anexo e sem guardar; limite por IP e aparelho (5 por minuto)", async () => {
+    const cookie = await entrarPelaApi();
+    const cpf = cpfFicticio();
+    expect((await agir("clube-entrar", { cookie, corpo: cadastro(cpf) })).status).toBe(200);
+    expect((await agir("copia", { cookie, corpo: {}, origem: null })).status).toBe(403);
+    expect((await agir("copia", { cookie, corpo: {}, origem: "https://golpe.exemplo.com" })).status).toBe(403);
+    expect((await agir("copia", { cookie, corpo: { conta: 1 } })).status).toBe(400);
+    const ip = `198.18.1.${(n % 250) + 1}`;
+    const r = await agir("copia", { cookie, ip, corpo: {} });
+    expect(r.status).toBe(200);
+    expect(r.headers.get("cache-control")).toBe("no-store");
+    expect(r.headers.get("content-disposition")).toBe('attachment; filename="meus-dados-emotion.json"');
+    const corpo = await r.json();
+    expect(corpo.clube.cadastro.cpf).toBe(`${cpf.slice(0, 3)}.${cpf.slice(3, 6)}.${cpf.slice(6, 9)}-${cpf.slice(9)}`);
+    // Por minuto: 5 por IP (a sexta do mesmo IP, mesmo de outra conta, para) e 5 por aparelho (a conta tem 3 por hora no domínio).
+    for (let i = 0; i < 4; i++) expect((await agir("copia", { ip, corpo: {} })).status, `sem conta ${i + 1}`).toBe(401);
+    expect((await agir("copia", { cookie: await entrarPelaApi(), ip, corpo: {} })).status).toBe(429);
   });
 });

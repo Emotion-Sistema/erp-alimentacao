@@ -23,6 +23,7 @@ import { esquemaPremiosDoCarrinho, premiosDoPedido, type PremioParaGravar } from
 import { calcularDisponibilidade } from "./disponibilidade";
 import { ErroDeRegra } from "./erros";
 import { faixaEHorario, lerCenario, preverNoCenario, unidadesDasPartes } from "./estimativa";
+import { publicoDasFichasDosProdutos } from "./fichas";
 import { fotosDoCardapioOnline } from "./fotos";
 import { textoDaSituacao, type MotivoFechado } from "./horarios-comum";
 import {
@@ -35,6 +36,7 @@ import {
   nomeDoBairroComparavel,
   type BairroAtendido,
   type BairroNaGestao,
+  type AlergenicosNoCardapio,
   type CardapioOnline,
   type ConfigDaLojaOnline,
   type EnderecoDeEntrega,
@@ -199,6 +201,8 @@ export async function cardapioOnline(db: Banco, opcoes: PagamentoNoAmbiente = {}
   const faixa = config.limitePorFaixa === null ? null : await pedidosNaFaixa(db, u.id, config.faixaMinutos);
   // A foto que o site também pode mostrar (a mesma regra, pela visão loja_foto da migração 0096).
   const fotos = await fotosDoCardapioOnline(db, itens.map((i) => i.id));
+  // Os alergênicos pela ficha (Clube, parte 5 da 0072, H11), a mesma regra do site: só os códigos e se está conferido.
+  const fichas = await publicoDasFichasDosProdutos(db, itens.map((i) => i.id));
   const loja: LojaAgora = {
     aberta: situacao.aberta,
     texto: situacao.texto,
@@ -222,12 +226,19 @@ export async function cardapioOnline(db: Banco, opcoes: PagamentoNoAmbiente = {}
       categoria: i.categoria,
       precoCentavos: i.precoCentavos,
       foto: fotos.get(i.id) ?? null,
+      alergenicos: alergenicosNoCardapio(fichas.get(i.id)),
       situacao: i.situacao,
       voltaAs: i.voltaAs,
       escolhas: i.escolhas,
     })),
     bairros: config.aceitaEntrega ? bairros.filter((b) => b.ativo).map(publico) : [],
   };
+}
+
+/** Só os códigos e se a ficha está conferida (sem ficha: em conferência, nunca "não contém"). */
+function alergenicosNoCardapio(f: { situacao: string; codigos: { contem: string[]; tracos: string[]; opcionais: string[] } } | undefined): AlergenicosNoCardapio {
+  if (!f) return { conferido: false, contem: [], tracos: [], opcionais: [] };
+  return { conferido: f.situacao === "conferido", contem: [...f.codigos.contem], tracos: [...f.codigos.tracos], opcionais: [...new Set(f.codigos.opcionais)] };
 }
 
 // ---------------------------------------------------------------- público: revisar o pedido

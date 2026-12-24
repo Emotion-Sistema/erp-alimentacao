@@ -212,8 +212,10 @@ describe("disponibilidade, área, horário e limite", () => {
     const item = (await cardapioOnline(db)).itens.find((i) => i.id === comFicha.id)!;
     expect(item.situacao).toBe("esgotado");
     // A foto entrou em 23/12/2026 (ideia 27; H13 da 0051 revista): só a que o site pode mostrar, aqui nenhuma.
-    expect(Object.keys(item).sort()).toEqual(["categoria", "escolhas", "foto", "id", "nome", "precoCentavos", "situacao", "voltaAs"]);
+    // Os alergênicos entraram em 24/12/2026 (Clube, parte 5 da 0072, H11): só os códigos da ficha e se está conferida.
+    expect(Object.keys(item).sort()).toEqual(["alergenicos", "categoria", "escolhas", "foto", "id", "nome", "precoCentavos", "situacao", "voltaAs"]);
     expect(item.foto).toBeNull();
+    expect(item.alergenicos).toEqual({ conferido: false, contem: [], tracos: [], opcionais: [] });
     await registrarEntrada(db, gerente, { itens: [{ ingredienteId: carne, quantidade: "300", local: "em_uso", valorCentavos: 1000 }] });
     expect((await revisar({ itens: [{ produtoId: comFicha.id, quantidade: 3 }] })).itens[0]!.problema).toBeNull();
     // "Acabou" da produção tira de todos os canais na hora.
