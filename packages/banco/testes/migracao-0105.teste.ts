@@ -116,6 +116,10 @@ describe("migração 0105: regra do motoboy e prestação de contas; ida, volta 
     await expect(
       q("INSERT INTO entrega_prestacao (unidade_id, motoboy_id, modo, regra_versao_id, pela_regra_centavos, diferenca_centavos, devido_centavos, chave, fechada_por) VALUES ($1, $2, 'turno', $3, 0, 100, 100, gen_random_uuid(), $4)", [uni!.id, moto!.id, v!.id, socio!.id]),
     ).rejects.toThrow(/entrega_prestacao_justificativa/);
+    // Ninguém fecha a própria prestação (a mesma pessoa com os cargos Motoboy e Caixa).
+    await expect(
+      q("INSERT INTO entrega_prestacao (unidade_id, motoboy_id, modo, regra_versao_id, pela_regra_centavos, devido_centavos, chave, fechada_por) VALUES ($1, $2, 'turno', $3, 0, 0, gen_random_uuid(), $2)", [uni!.id, moto!.id, v!.id]),
+    ).rejects.toThrow(/entrega_prestacao_nao_a_propria/);
 
     // A volta (destrutiva, só em teste): tudo some; as entregas da parte 1 continuam.
     await volta();

@@ -159,6 +159,13 @@ noite**. **H19 continua aberta**: o sistema só oferece o cadastro; nenhum valor
    por motoboy e cada prestação com a regra, a diferença e a justificativa. As "a definir" aparecem à parte, fora do total.
    O caixa **não paga da gaveta** e não vê o financeiro; o gerente (não sócio) presta contas, mas não vê "A pagar".
 6. **Não marca Pago** de pedido nenhum nem mexe no estoque (RC-01): os pedidos de entrega já vêm pagos online.
+6a. **Ninguém confere a própria prestação** (pedido da coordenação, 24/12, noite): a mesma pessoa pode ter os cargos Motoboy
+   e Caixa; com o cargo Caixa ela não vê, não confere nem fecha a prestação das próprias entregas (outra pessoa do caixa
+   fecha). Recusado no domínio e no banco (restrição `entrega_prestacao_nao_a_propria`), com teste de uma pessoa de dois
+   cargos.
+6b. **Horas só do servidor**: a prestação usa a hora gravada pelo servidor em cada passo (`em` de `entrega_evento`) e a do
+   fechamento (`fechada_em`, do banco), nunca a hora vinda do aparelho do motoboy (a parte 2 guarda a hora do toque sem
+   sinal à parte; a prestação não a lê).
 7. **Papéis do banco**: a gestão lê e grava (só inserção); o worker e a loja não têm nada nas cinco tabelas
    (`papeis-regras.ts` e o ensaio da homologação).
 

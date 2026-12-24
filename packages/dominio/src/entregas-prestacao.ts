@@ -15,6 +15,9 @@
  * - O lançamento: a prestação com valor devido é o que a casa deve ao motoboy; quem tem o financeiro vê em "A pagar aos
  *   motoboys" (`financeiro.ver`). O caixa só registra a prestação; não paga da gaveta e não vê o financeiro.
  * - Não marca Pago de pedido nenhum (pagar na entrega está desligado; o dinheiro com o motoboy é a parte 5).
+ * - Horas: só as do servidor (o `em` dos passos e o `fechada_em`), nunca a hora vinda do aparelho do motoboy.
+ * - Ninguém confere nem fecha a própria prestação (a mesma pessoa pode ter os cargos Motoboy e Caixa): recusado aqui e no
+ *   banco (restrição `entrega_prestacao_nao_a_propria`).
  */
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
@@ -80,6 +83,7 @@ async function noBanco<T>(fn: () => Promise<T>): Promise<T> {
     const msg = String((e as Error).message);
     if (codigo === "40P01") throw new ErroDeRegra("conflito", "A prestação mudou agora mesmo. Atualize a tela.");
     if (codigo === "23505" && /entrega_prestacao/.test(msg)) throw new ErroDeRegra("conflito", "Estas entregas já entraram numa prestação de contas. Atualize a tela.");
+    if (codigo === "23514" && /entrega_prestacao_nao_a_propria/.test(msg)) throw new ErroDeRegra("sem_permissao", "Você não pode conferir a sua própria prestação de contas.");
     if (codigo === "23514" && /entrega_prestacao: a regra/.test(msg)) throw new ErroDeRegra("conflito", "A regra do motoboy mudou agora mesmo. Confira a prestação de novo.");
     if (codigo === "23514" && /entrega_(prestacao|regra)/.test(msg)) throw new ErroDeRegra("conflito", "A prestação não confere com as entregas e a regra. Atualize a tela.");
     throw e;
@@ -468,7 +472,8 @@ export async function verPrestacoes(db: Banco, ator: Ator | null): Promise<TelaD
   }
   // Só quem tem algo para prestar aparece (o que está só na rua aparece quando voltar).
   const motoboys = [...porMotoboy.values()]
-    .filter((m) => m.paraPrestar > 0)
+    // A própria prestação não aparece para quem também é motoboy (outra pessoa do caixa confere).
+    .filter((m) => m.paraPrestar > 0 && m.motoboyId !== quem.usuarioId)
     // Por saída, só a que terminou inteira (a que ainda tem entrega na rua entra no Fim do turno ou espera ele voltar).
     .map((m) => ({ ...m, saidas: m.saidas.filter((s) => s.paraPrestar > 0 && s.naRua === 0) }))
     .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR") || a.motoboyId - b.motoboyId);
@@ -478,6 +483,11 @@ export async function verPrestacoes(db: Banco, ator: Ator | null): Promise<TelaD
   );
   const regra = await regraVigente(db, quem.unidadeId);
   return { agora: agora.toISOString(), regra: { versaoId: regra.versaoId, formato: regra.formato, descricao: descreverRegra(regra) }, motoboys, fechadas };
+}
+
+/** Quem tem os cargos Motoboy e Caixa não confere nem fecha a própria prestação: chame outra pessoa do caixa. */
+function naoAPropria(quem: number, motoboyId: number) {
+  if (quem === motoboyId) throw new ErroDeRegra("sem_permissao", "Você não pode conferir a sua própria prestação de contas: chame outra pessoa do caixa.");
 }
 
 const esquemaPrevia = z
@@ -496,6 +506,7 @@ const esquemaPrevia = z
 export async function previaDaPrestacao(db: Banco, ator: Ator | null, dados: unknown): Promise<PreviaDaPrestacao> {
   const quem = await daUnidade(db, ator, "motoboys.organizar", "entrega_prestacao");
   const d = validar(esquemaPrevia, dados);
+  naoAPropria(quem.usuarioId, d.motoboyId);
   const p = await calcular(db, quem.unidadeId, d.motoboyId, d.modo, d.saidaId ?? null);
   if (!p.entregas.length) throw new ErroDeRegra("conflito", p.naRua ? `${p.motoboy} ainda está na rua: nada terminado para prestar.` : "Nada para prestar: estas entregas já foram prestadas.");
   return p;
@@ -548,6 +559,7 @@ const horaCurta = (d: Date) => d.toLocaleTimeString("pt-BR", { hour: "2-digit", 
 export async function fecharPrestacao(db: Banco, ator: Ator | null, dados: unknown): Promise<ResultadoDoFechamento> {
   const quem = await daUnidade(db, ator, "motoboys.organizar", "entrega_prestacao");
   const d = validar(esquemaFechar, dados);
+  naoAPropria(quem.usuarioId, d.motoboyId);
   const jaFeita = async (trx: Banco): Promise<ResultadoDoFechamento | null> => {
     const p = (await sql<{ id: number; unidade_id: number; motoboy_id: number; devido_centavos: number | null }>`
       SELECT id, unidade_id, motoboy_id, devido_centavos FROM entrega_prestacao WHERE chave = ${d.chave}::uuid`.execute(trx)).rows[0];

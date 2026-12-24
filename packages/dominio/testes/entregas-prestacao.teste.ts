@@ -21,6 +21,7 @@ import {
   conferirEstoque,
   cpfFicticio,
   criarUsuario,
+  darCargo,
   entrar,
   entregarRetirada,
   ErroDeRegra,
@@ -46,6 +47,7 @@ import {
   SENHA_DE_TESTE,
   simularPagamentoOnline,
   tocarItens,
+  trocarCargoAtivo,
   valorDaEntrega,
   verPrestacoes,
   verRegraDoMotoboy,
@@ -83,6 +85,14 @@ async function pessoa(cargo: string): Promise<Ator> {
   return (await entrar(db, { login, senha: SENHA_DE_TESTE }, { ip: "127.0.0.1", agente: "teste" })).ator;
 }
 
+async function elevadores(): Promise<number[]> {
+  return (
+    await sql<{ id: number }>`
+      SELECT e.id FROM estacao e JOIN LATERAL (SELECT tela FROM estacao_tela x WHERE x.estacao_id = e.id ORDER BY x.id DESC LIMIT 1) t ON true
+      WHERE e.unidade_id = ${unidadeId} AND e.revogada_em IS NULL AND t.tela = 'elevador'`.execute(db)
+  ).rows.map((r) => r.id);
+}
+
 beforeAll(async () => {
   db = bancoDeTeste();
   await prepararDados(db);
@@ -105,6 +115,9 @@ beforeAll(async () => {
   bairro2Id = v.bairros.find((b) => b.nome === NOME_DO_BAIRRO_2)!.id;
   await salvarConfigDaLojaOnline(db, socio, { ...REGRAS, pagamentoOnline: true });
   pix = new ProvedorPixSimulado(loja);
+  // Outro arquivo pode deixar um tablet de Elevador na unidade: com ele, a cozinha só fica pronta quando o Elevador envia
+  // (retiradas.ts). Como em entregas.teste.ts, os Elevadores saem antes.
+  for (const id of await elevadores()) await revogarEstacao(db, socio, id);
   const coz = (await atorDoCargo(db, "cozinheira")).usuarioId;
   cozinha = await cadastrarEstacao(db, socio, { nome: nome("Tablet prestação") });
   await entrarNaEstacao(db, cozinha.token, { usuarioId: coz, codigo: CODIGO_DE_TESTE });
@@ -162,7 +175,9 @@ async function pedidoNoCaixa(bairro = bairroId): Promise<number> {
   ).rows.map((x) => x.id);
   await tocarItens(db, cozinha.token, { ticketItemIds: itens, para: "pronto" });
   await abrirRetiradas(db, { pedidoIds: [pedidoId] });
-  const id = (await sql<{ id: number }>`SELECT id FROM retirada WHERE pedido_id = ${pedidoId} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.id;
+  const aviso = (await sql<{ id: number }>`SELECT id FROM retirada WHERE pedido_id = ${pedidoId} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0];
+  if (!aviso) throw new Error(`o aviso de pronto do pedido ${pedidoId} não abriu (a cozinha não terminou?)`);
+  const id = aviso.id;
   await pegarRetirada(db, atendente, { retiradaId: id });
   await entregarRetirada(db, atendente, { retiradaId: id });
   return pedidoId;
@@ -526,6 +541,52 @@ describe("a prestação de contas no caixa (RC-14)", () => {
     // A recusa fica na auditoria.
     const recusas = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE usuario_id = ${m.usuarioId} AND resultado = 'recusado' AND acao = 'motoboys.organizar'`.execute(db)).rows[0]!.n;
     expect(recusas).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe("ninguém confere a própria prestação; as horas são as do servidor", () => {
+  it("a mesma pessoa com os cargos Motoboy e Caixa não vê, não confere nem fecha a própria prestação (no servidor e no banco)", async () => {
+    await salvarRegraDoMotoboy(db, socio, { formato: "por_entrega", porEntregaCentavos: 500, contaNaoEntregue: false });
+    const m = await pessoa("motoboy");
+    const x = await saidaNaRua(m);
+    await entregue(m, x.entregas[0]!);
+    // A pessoa ganha também o cargo Caixa e entra com ele.
+    await darCargo(db, await atorDoCargo(db, "administrador"), m.usuarioId, { cargo: "caixa" });
+    const login = (await sql<{ login: string }>`SELECT login FROM usuario WHERE id = ${m.usuarioId}`.execute(db)).rows[0]!.login;
+    const entrou = (await entrar(db, { login, senha: SENHA_DE_TESTE }, { ip: "127.0.0.1", agente: "teste" })).ator;
+    const comoCaixa = await trocarCargoAtivo(db, entrou, { cargo: "caixa" });
+    expect(comoCaixa.cargos).toEqual(expect.arrayContaining(["motoboy", "caixa"]));
+    expect((await verPrestacoes(db, comoCaixa)).motoboys.some((y) => y.motoboyId === m.usuarioId)).toBe(false);
+    expect((await erroDe(previaDaPrestacao(db, comoCaixa, { motoboyId: m.usuarioId, modo: "saida", saidaId: x.saidaId }))).message).toMatch(/própria prestação/);
+    const p = await porSaida(m, x.saidaId);
+    expect((await erroDe(fechar(comoCaixa, p))).message).toMatch(/própria prestação/);
+    // O banco recusa sozinho, mesmo por fora do domínio.
+    const direto = await erroDoBanco(
+      db.transaction().execute(async (trx) => {
+        const id = (
+          await sql<{ id: number }>`INSERT INTO entrega_prestacao (unidade_id, motoboy_id, modo, saida_id, regra_versao_id, pela_regra_centavos, devido_centavos, chave, fechada_por)
+            VALUES (${unidadeId}, ${m.usuarioId}, 'saida', ${x.saidaId}, ${p.regra.versaoId}, 500, 500, ${randomUUID()}::uuid, ${m.usuarioId}) RETURNING id`.execute(trx)
+        ).rows[0]!.id;
+        await sql`INSERT INTO entrega_prestacao_item (entrega_id, prestacao_id, resultado, bairro_id, valor_centavos) VALUES (${x.entregas[0]!}, ${id}, 'entregue', ${bairroId}, 500)`.execute(trx);
+      }),
+    );
+    expect(direto.message).toMatch(/entrega_prestacao_nao_a_propria/);
+    // Outra pessoa do caixa fecha.
+    expect((await fechar(caixa, p)).devidoCentavos).toBe(500);
+  });
+
+  it("as horas da prestação são as do servidor: a do Saí e a do fim são as gravadas nos passos (em), e a do fechamento, pelo banco", async () => {
+    const m = await pessoa("motoboy");
+    const x = await saidaNaRua(m);
+    await entregue(m, x.entregas[0]!);
+    const p = await porSaida(m, x.saidaId);
+    const passos = (await sql<{ tipo: string; em: Date }>`SELECT tipo, em FROM entrega_evento WHERE entrega_id = ${x.entregas[0]!}`.execute(db)).rows;
+    expect(p.entregas[0]!.saiuEm).toBe(passos.find((y) => y.tipo === "saiu")!.em.toISOString());
+    expect(p.entregas[0]!.fimEm).toBe(passos.find((y) => y.tipo === "entregue")!.em.toISOString());
+    const antes = Date.now();
+    const r = await fechar(caixa, p);
+    const l = await linhaDaPrestacao(r.prestacaoId);
+    expect(Math.abs(l.fechada_em.getTime() - antes)).toBeLessThan(60_000);
   });
 });
 

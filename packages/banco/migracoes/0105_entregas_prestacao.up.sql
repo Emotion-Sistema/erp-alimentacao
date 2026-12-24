@@ -13,7 +13,10 @@
 --    entrega, o total pela regra, a diferença (só com justificativa) e o valor devido; quem fechou e quando.
 --    Uma entrega entra numa prestação só (chave primária). Fechar duas vezes com a mesma chave devolve a mesma.
 --    O total é conferido pelo banco no fim da transação (gatilho adiado): soma das entregas + diárias = total pela regra.
--- 3. Ordem única de travas do projeto (revisão do PR 399): pedido -> saída -> entrega; a prestação depois. O gatilho do item
+-- 3. Horas: só as gravadas pelo servidor (o `em` dos passos da entrega e o `fechada_em` daqui), nunca a hora vinda do
+--    aparelho do motoboy (a parte 2 grava a hora do toque sem sinal à parte; a prestação não a usa).
+-- 4. Ninguém fecha a própria prestação (quem tem os cargos Motoboy e Caixa não confere as próprias entregas).
+-- 5. Ordem única de travas do projeto (revisão do PR 399): pedido -> saída -> entrega; a prestação depois. O gatilho do item
 --    trava o pedido e depois a entrega, na mesma ordem do domínio.
 -- Não marca Pago de pedido nenhum (pagar na entrega está desligado; o dinheiro com o motoboy é a parte 5).
 
@@ -54,7 +57,7 @@ CREATE FUNCTION entrega_regra_vigente(p_unidade integer) RETURNS integer LANGUAG
 $$;
 
 -- O bairro só na versão por_bairro, da mesma unidade, e só na transação que criou a versão (depois, nada muda o passado).
-CREATE FUNCTION entrega_regra_bairro_confere() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION entrega_regra_bairro_confere() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   v entrega_regra_versao%ROWTYPE;
   v_xmin xid;
@@ -75,7 +78,7 @@ END $$;
 CREATE TRIGGER entrega_regra_bairro_confere BEFORE INSERT ON entrega_regra_bairro FOR EACH ROW EXECUTE FUNCTION entrega_regra_bairro_confere();
 
 -- No fim da transação: a versão por bairro tem ao menos um bairro.
-CREATE FUNCTION entrega_regra_versao_completa() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION entrega_regra_versao_completa() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
   IF NEW.formato = 'por_bairro' AND NOT EXISTS (SELECT 1 FROM entrega_regra_bairro b WHERE b.versao_id = NEW.id) THEN
     RAISE EXCEPTION 'entrega_regra: a regra por bairro precisa do valor de ao menos um bairro' USING ERRCODE = 'check_violation';
@@ -113,7 +116,9 @@ CREATE TABLE entrega_prestacao (
   CONSTRAINT entrega_prestacao_conta CHECK (devido_centavos IS NULL OR devido_centavos = pela_regra_centavos + diferenca_centavos),
   CONSTRAINT entrega_prestacao_sem_valor_sem_diferenca CHECK (pela_regra_centavos IS NOT NULL OR diferenca_centavos = 0),
   -- Diferença só com justificativa (RC-14: "Diferença exige justificativa e fica registrada").
-  CONSTRAINT entrega_prestacao_justificativa CHECK (diferenca_centavos = 0 OR justificativa IS NOT NULL)
+  CONSTRAINT entrega_prestacao_justificativa CHECK (diferenca_centavos = 0 OR justificativa IS NOT NULL),
+  -- Ninguém fecha a própria prestação (a mesma pessoa pode ter os cargos Motoboy e Caixa).
+  CONSTRAINT entrega_prestacao_nao_a_propria CHECK (fechada_por <> motoboy_id)
 );
 CREATE INDEX entrega_prestacao_unidade ON entrega_prestacao (unidade_id, fechada_em DESC);
 CREATE INDEX entrega_prestacao_motoboy ON entrega_prestacao (motoboy_id, fechada_em DESC);
@@ -141,7 +146,7 @@ CREATE INDEX entrega_prestacao_diaria_prestacao ON entrega_prestacao_diaria (pre
 
 -- A prestação: a regra gravada é a vigente agora (outra regra salva no meio: recusa; a tela confere de novo); a saída é da
 -- unidade e do motoboy.
-CREATE FUNCTION entrega_prestacao_confere() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION entrega_prestacao_confere() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
   IF NEW.regra_versao_id IS DISTINCT FROM entrega_regra_vigente(NEW.unidade_id) THEN
     RAISE EXCEPTION 'entrega_prestacao: a regra do motoboy mudou agora; confira de novo' USING ERRCODE = 'check_violation';
@@ -175,7 +180,7 @@ END $$;
 -- Cada entrega da prestação: gravada na mesma transação da prestação; do motoboy e da unidade dela (e da saída, no modo
 -- saída); terminada (entregue, não entregue, ou o pedido cancelado com ele na rua); o resultado, o bairro e o valor batem
 -- com a regra gravada. Trava o pedido e depois a entrega (a ordem única de travas).
-CREATE FUNCTION entrega_prestacao_item_confere() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION entrega_prestacao_item_confere() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   p entrega_prestacao%ROWTYPE;
   v_xmin xid;
@@ -226,7 +231,7 @@ END $$;
 CREATE TRIGGER entrega_prestacao_item_confere BEFORE INSERT ON entrega_prestacao_item FOR EACH ROW EXECUTE FUNCTION entrega_prestacao_item_confere();
 
 -- A diária: na mesma transação da prestação, com a regra diária gravada nela e o valor dela.
-CREATE FUNCTION entrega_prestacao_diaria_confere() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION entrega_prestacao_diaria_confere() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   p entrega_prestacao%ROWTYPE;
   v_xmin xid;
@@ -248,7 +253,7 @@ CREATE TRIGGER entrega_prestacao_diaria_confere BEFORE INSERT ON entrega_prestac
 
 -- No fim da transação: a prestação tem ao menos uma entrega; o total pela regra é a soma das entregas e das diárias (nulo se
 -- alguma entrega está "a definir"); no modo saída, nenhuma entrega da saída ficou na rua ou de fora.
-CREATE FUNCTION entrega_prestacao_soma_confere() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION entrega_prestacao_soma_confere() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   -- A mesma função nas três tabelas: o número da prestação vem do campo de cada uma.
   v_id integer := (to_jsonb(NEW) ->> CASE TG_TABLE_NAME WHEN 'entrega_prestacao' THEN 'id' ELSE 'prestacao_id' END)::integer;
