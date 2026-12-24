@@ -17,6 +17,7 @@
     "./clube-membro": "./src/clube-membro-comum.ts",
     "./clube-pontos": "./src/clube-pontos-comum.ts",
     "./clube-premios": "./src/clube-premios-comum.ts",
+    "./clube-membros": "./src/clube-membros-comum.ts",
     "./fichas": "./src/fichas-comum.ts",
     "./mesas": "./src/mesas.ts",
     "./cardapio": "./src/cardapio-comum.ts",

@@ -397,10 +397,11 @@ export function Loja() {
       if (r.ok && r.dados) {
         setRevisao(r.dados);
         setErroRevisao("");
-        // Logado: guarda o último carrinho e o endereço na conta ("pedir de novo"; só quando mudou).
+        // Logado: guarda o último carrinho e o endereço na conta ("pedir de novo"; só quando mudou). Com a chave do carrinho:
+        // para o membro do Clube, o servidor guarda o carrinho para a aba dos sócios (decisão 0072, parte 7; o aceite diz).
         if (logado) {
-          const corpo = JSON.parse(textoDaRevisao) as { itens: unknown[]; bairroId?: number; endereco?: Record<string, string> };
-          const guardar = { carrinho: corpo.itens, ...(corpo.bairroId !== undefined && corpo.endereco ? { endereco: { bairroId: corpo.bairroId, ...corpo.endereco } } : {}) };
+          const corpo = JSON.parse(textoDaRevisao) as { chave: string; itens: unknown[]; bairroId?: number; endereco?: Record<string, string> };
+          const guardar = { carrinho: corpo.itens, chave: corpo.chave, ...(corpo.bairroId !== undefined && corpo.endereco ? { endereco: { bairroId: corpo.bairroId, ...corpo.endereco } } : {}) };
           const texto = JSON.stringify(guardar);
           if (texto !== ultimoGuardado.current) {
             ultimoGuardado.current = texto;

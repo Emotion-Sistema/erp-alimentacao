@@ -218,6 +218,11 @@ test("cortesia de aniversário (H73): o botão só na retirada e na semana; pedi
     await expect(page.getByTestId("pedir-cortesia")).toHaveCount(0);
     expect(consultar(`SELECT string_agg(m.pontos || ':' || m.presente, ',') FROM clube_ponto_movimento m JOIN cliente_dados d ON d.conta_id = m.conta_id WHERE d.email = '${email}'`)).toBe("35:aniversario");
     await semEstouroDeLargura(page);
+    // Parte 7 (migração 0100): o carrinho do membro fica guardado no servidor para a aba dos sócios (a loja manda a chave do
+    // carrinho junto com o "pedir de novo"); só o produto e a quantidade.
+    await expect
+      .poll(() => consultar(`SELECT string_agg((e ->> 'quantidade'), ',') FROM clube_carrinho k JOIN cliente_dados d ON d.conta_id = k.conta_id, jsonb_array_elements(k.itens) e WHERE d.email = '${email}'`))
+      .toBe("1");
     // De novo na conta: sem o aviso (já pedida neste ano), o extrato mostra a cortesia.
     await page.goto(URL_LOJA + "/entrar");
     await expect(page.getByTestId("cortesia-na-conta")).toHaveCount(0);
