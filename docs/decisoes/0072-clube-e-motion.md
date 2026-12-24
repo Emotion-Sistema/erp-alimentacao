@@ -8,7 +8,7 @@
   H70 e H72 aprovadas, H71 mudada): seção "Decisões finais do responsável (24/12/2026)", branch
   `feat/s12-clube-troca-na-loja`, migração 0098, PR 398; H73 a H78 respondidas em 24/12/2026. H32 a H34 e H79 aguardam o
   "ok". **Parte 7 (a aba dos sócios, "Clube: membros") construída na branch `feat/s12-clube-p7-socios`, migração 0100; H28
-  respondida em 22/12; H29, H30 e H31 aprovadas pela autorização de 24/12, noite; H80 a H89 aplicadas como recomendado (seção
+  respondida em 22/12; H29, H30 e H31 aprovadas pela autorização de 24/12, noite; H80 a H90 aplicadas como recomendado (seção
   "Parte 7 em detalhe").** Nada no ar.
 - Assunto da sessão: S12 Clube E-MOTION (RC-21; RC-07 S12; RC-13 §3a; RC-17; RC-06; ideias 12 e 21)
 - Continua: 0024 (base do Clube e o adendo de 17/12: só os sócios mudam, cada troca vale daqui para frente), 0053 (conta
@@ -922,8 +922,8 @@ O que foi construído:
 - **Aceite do Clube 2026-12-24b** (texto em `clube-membro-comum.ts`, frase acrescentada): "Os sócios da E-MOTION e a pessoa
   responsável pelo sistema podem consultar, só para entender o uso do aplicativo e melhorar a loja, meu nome, e-mail,
   telefone e endereço de entrega, minhas compras, meus pontos e os carrinhos que eu montar no aplicativo e não virarem
-  compra; esses carrinhos ficam guardados por 6 meses. Essa consulta não é usada para me mandar mensagens. Se eu sair do
-  Clube, continuo nela como alguém que saiu, só com as compras, os pontos e os carrinhos que já existiam; se eu apagar a
+  compra; esses carrinhos ficam guardados por 6 meses. Essa consulta não é usada para me mandar mensagens. Se eu sair do Clube, continuo nela como alguém que saiu, com os dados da minha conta (nome, e-mail, telefone e
+  endereço de entrega) e as compras, os pontos e os carrinhos que já existiam; se eu apagar a
   conta, saio dela na hora e os carrinhos são apagados." Jurídico: `docs/juridico/clube-socios/` (a versão 2026-12-24
   inteira, o texto novo, a tabela de dados e as perguntas P1 a P6). Sem reaceite dos membros atuais (H75, sistema de teste).
 
@@ -989,6 +989,35 @@ O que foi construído:
   gestão podendo gravar direto os carrinhos; a ficha devolvendo um campo do CPF (mesmo mascarado); o domínio sem guardar o
   carrinho; o texto do aceite mudado sem versão nova; o worker sem a tarefa dos carrinhos.
 
+### Revisão do PR 401 (APROVADO COM RESSALVAS, 24/12/2026), corrigida na mesma branch
+1. **(MÉDIO) Carrinho fantasma:** depois de um "Pagar", a loja continua com os mesmos itens numa chave nova; se o membro
+   voltasse ao cardápio antes de a página do pedido limpar o carrinho, ficava um "carrinho sem compra" igual ao comprado.
+   Corrigido nas duas pontas: a loja guarda junto do carrinho os itens do último "Pagar" que deu certo (`pagoCom`, também
+   depois de voltar ao cardápio ou recarregar) e não manda o "guardar" enquanto os itens não mudarem; e o banco
+   (`clube_carrinho_guardar`) não cria carrinho novo com a mesma soma por produto do último pedido da conta feito nas
+   últimas 2 horas (qualquer situação; sem os prêmios). Testes: `clube-membros.teste.ts` (Pagar, chave nova com os mesmos
+   itens antes e depois da confirmação, a mesma soma em outra ordem: nenhum carrinho sem compra; outra lista: guardada; o
+   pedido com mais de 2 horas: guardada) e `loja-clube.spec.ts` (de volta ao cardápio, nenhum "guardar"; mudou a lista,
+   guarda). Sabotagens: sem a conferência do banco, sem a janela de 2 horas, e a loja sem a conferência dos itens: vermelho.
+   - **H90. A janela do fantasma é de 2 horas** e vale para o último pedido da conta em qualquer situação (o não pago já
+     aparece como "chegou ao Pagar"). Quem monta de novo a mesma lista depois disso tem um carrinho novo guardado.
+     **Recomendação:** sim.
+2. **(BAIXO) "A devolver" não é compra:** `estorno_pendente` também vem do pagamento que chegou depois do prazo, com o pedido
+   nunca feito. Agora compra é o pedido cujo pagamento passou por "pago" (o Pago gravado com o pagamento online) ou, sem
+   cobrança online, ficou na fatura, e que não foi cancelado antes de ir para a cozinha. Teste: Pix vencido e pago depois (a
+   devolver): nenhuma compra, o carrinho "chegou ao Pagar". Sabotagem (a regra antiga): vermelho.
+3. **(BAIXO) O aceite 2026-12-24b** dizia que quem saiu fica "só com as compras, os pontos e os carrinhos", mas a ficha mostra
+   também os dados da conta. O texto da própria versão 2026-12-24b (ainda fora da `main`) passou a dizer "com os dados da
+   minha conta (nome, e-mail, telefone e endereço de entrega) e as compras, os pontos e os carrinhos que já existiam"; o
+   resumo do texto no teste e o dossiê `docs/juridico/clube-socios/` (PDF gerado de novo) acompanham. O banco não muda (só a
+   versão).
+4. **(BAIXO) Conflito com o PR 399:** o PR 399 entra primeiro; esta branch recebe a `main` depois (a versão do 399 no
+   `loja-avisos.teste.ts` e as listas por papel do ensaio com as duas partes).
+5. **(BAIXO) Antes do lançamento** (anotado): a P4 (reaceite dos membros que entraram com versões antigas do aceite) e a H35
+   (quem saiu continuar na consulta) têm de estar respondidas pelo jurídico antes de a aba ir ao ar com clientes de verdade.
+6. **(BAIXO) A mesma trava do "Pagar":** `clube_carrinho_guardar` pega a trava `loja_pedido:<chave>` (a do "Pagar") antes de
+   conferir se a chave já virou pedido, e só depois a da conta. O "Pagar" não pega a trava da conta: sem espera cruzada.
+
 ## Revisão do PR 365 (rodada 1, APROVADO COM AJUSTES), corrigido na mesma branch
 1. Endereço contado em letras no servidor e em bytes no banco: um endereço válido com letras de 3 bytes dava erro 500 e o
    PostgreSQL gravava a linha inteira (endereço, nascimento) no registro dele. Agora o servidor confere em bytes (teto de
@@ -1043,7 +1072,7 @@ O que foi construído:
 - Ferramenta do encarregado de dados na gestão (CPF tomado por outra pessoa, exclusão por outro canal).
 - Partes 5 e 6.
 - Jurídico da parte 7 (`docs/juridico/clube-socios/`, P1 a P6): a consulta dos sócios, quem saiu (H35), os carrinhos por 6
-  meses, o reaceite no lançamento.
+  meses, o reaceite no lançamento. **P4 e H35 respondidas ANTES do lançamento** (revisão do PR 401, item 5).
 - Jurídico da parte 4 (`docs/juridico/clube-premios/`, P1 a P9): o resumo dos dados depois da saída (P1, H44), o aceite
   2026-12-23 e os membros atuais (P8) e o que o gerente vê e o cliente lê (P9).
 

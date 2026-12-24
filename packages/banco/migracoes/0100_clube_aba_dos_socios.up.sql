@@ -10,7 +10,8 @@
 --    quantidade (nem a observação, que é texto livre). Fica 6 MESES depois da última mudança (H28) e é apagado de vez pelo
 --    worker; apagar a conta apaga os carrinhos NA HORA (H29, o gatilho da exclusão). Só de membro ATIVO (H80): quem saiu do
 --    Clube não ganha carrinho novo, e os que já existiam ficam até o prazo (a pessoa aparece como "saiu"; H35 continua com o
---    jurídico). O carrinho que já foi ao "Pagar" não muda mais.
+--    jurídico). O carrinho que já foi ao "Pagar" não muda mais, e um carrinho novo igual ao último pedido da conta (das últimas
+--    2 horas) não é guardado (o "fantasma" do carrinho que continua na loja depois do "Pagar").
 --    Ninguém grava direto: a loja só pela função clube_carrinho_guardar; a gestão só lê; o worker só vence pela função.
 -- 2. O aceite do Clube em versão nova (2026-12-24b, H31): diz que os sócios veem as compras, os pontos e os carrinhos.
 
@@ -48,7 +49,10 @@ BEGIN
      OR jsonb_array_length(p_itens) > 30 THEN
     RAISE EXCEPTION 'Carrinho do Clube em formato inválido: nada é guardado.' USING ERRCODE = 'check_violation';
   END IF;
-  -- Uma volta por conta (dois aparelhos ao mesmo tempo não passam juntos do teto).
+  -- A mesma trava do "Pagar" para esta chave (revisão do PR 401, item 6): um "Pagar" em andamento com a chave termina antes
+  -- (e o carrinho fica como estava), ou este guardar termina antes do "Pagar" gravar o pedido. Depois, uma volta por conta
+  -- (dois aparelhos ao mesmo tempo não passam juntos do teto). O "Pagar" não pega a trava da conta: sem espera cruzada.
+  PERFORM pg_advisory_xact_lock(hashtext('loja_pedido:' || p_chave));
   PERFORM pg_advisory_xact_lock(hashtext('clube_carrinho:' || p_conta));
   IF clube_membro_ativo(p_conta) IS NULL OR EXISTS (SELECT 1 FROM cliente_conta_fim f WHERE f.conta_id = p_conta) THEN
     RETURN false;
@@ -65,6 +69,24 @@ BEGIN
     AND jsonb_typeof(x.e -> 'quantidade') = 'number' AND (x.e ->> 'quantidade') ~ '^[1-9][0-9]?$'
     AND EXISTS (SELECT 1 FROM produto p WHERE p.id = (x.e ->> 'produtoId')::integer);
   IF v IS NULL THEN
+    RETURN false;
+  END IF;
+  -- O carrinho "fantasma" (revisão do PR 401, item 1): depois de um "Pagar", a loja continua com os mesmos itens numa chave
+  -- nova. Um carrinho NOVO com exatamente os mesmos produtos e quantidades do último pedido da conta feito nas últimas 2
+  -- horas (qualquer situação: pago, esperando o pagamento ou não pago, porque esse já aparece como "chegou ao Pagar") não é
+  -- guardado. Compara a soma por produto, sem os prêmios do Clube (que não vão no carrinho guardado).
+  IF NOT EXISTS (SELECT 1 FROM clube_carrinho c WHERE c.conta_id = p_conta AND c.chave = p_chave)
+     AND (SELECT jsonb_object_agg(t.k, t.q) FROM (SELECT x.e ->> 'produtoId' AS k, sum((x.e ->> 'quantidade')::integer) AS q
+                                                  FROM jsonb_array_elements(v) AS x(e) GROUP BY 1) t)
+       = (SELECT (SELECT jsonb_object_agg(t.k, t.q) FROM (
+                    SELECT i.produto_id::text AS k, sum(i.quantidade) AS q
+                    FROM pedido_rodada r JOIN pedido_item i ON i.rodada_id = r.id
+                    WHERE r.pedido_id = o.pedido_id AND i.removido_em IS NULL
+                      AND NOT EXISTS (SELECT 1 FROM clube_resgate_item ri WHERE ri.pedido_item_id = i.id)
+                    GROUP BY 1) t)
+          FROM loja_pedido o
+          WHERE o.conta_id = p_conta AND o.criado_em > clock_timestamp() - interval '2 hours'
+          ORDER BY o.id DESC LIMIT 1) THEN
     RETURN false;
   END IF;
   IF NOT EXISTS (SELECT 1 FROM clube_carrinho c WHERE c.conta_id = p_conta AND c.chave = p_chave)

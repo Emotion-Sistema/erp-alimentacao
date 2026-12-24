@@ -41,9 +41,16 @@ export const MEMBROS_NA_LISTA = 5000;
 export const COMPRAS_NA_FICHA = 200;
 export const MOVIMENTOS_NA_FICHA = 200;
 
-/** Pedido online "virou compra": pagamento confirmado (mesmo que depois devolvido) ou, sem cobrança online, na fatura. */
-const COMPRA_CONFIRMADA = sql`(NOT EXISTS (SELECT 1 FROM loja_pagamento lp WHERE lp.loja_pedido_id = o.id)
-  OR EXISTS (SELECT 1 FROM loja_pagamento lp WHERE lp.loja_pedido_id = o.id AND lp.estado IN ('pago', 'estorno_pendente', 'estornado')))`;
+/**
+ * Pedido online "virou compra" (revisão do PR 401, item 2): o pagamento PASSOU por "pago" (o Pago do pedido gravado com o
+ * pagamento online; mesmo que depois devolvido) ou, sem cobrança online, ficou na fatura do convênio; e o pedido não foi
+ * cancelado antes de ir para a cozinha. O "a devolver" de um pagamento que chegou depois do prazo (o pedido nunca foi feito)
+ * não é compra: ele não tem o Pago gravado.
+ */
+const COMPRA_CONFIRMADA = sql`((NOT EXISTS (SELECT 1 FROM loja_pagamento lp WHERE lp.loja_pedido_id = o.id)
+    OR EXISTS (SELECT 1 FROM loja_pagamento lp JOIN pedido_pagamento pp ON pp.loja_pagamento_id = lp.id WHERE lp.loja_pedido_id = o.id))
+  AND NOT (EXISTS (SELECT 1 FROM pedido_fim pf WHERE pf.pedido_id = o.pedido_id AND pf.situacao = 'cancelado')
+           AND NOT EXISTS (SELECT 1 FROM pedido_rodada r WHERE r.pedido_id = o.pedido_id AND r.estado = 'enviada')))`;
 /** O pedido foi feito enquanto a conta estava no Clube (num dos períodos). */
 const ENQUANTO_NO_CLUBE = sql`EXISTS (SELECT 1 FROM clube_membro m LEFT JOIN clube_membro_fim f ON f.membro_id = m.id
   WHERE m.conta_id = o.conta_id AND o.criado_em >= m.entrou_em AND (f.em IS NULL OR o.criado_em <= f.em))`;

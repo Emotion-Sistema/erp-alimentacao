@@ -18,6 +18,7 @@ import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
   apagarContaDoCliente,
   conferirEstoque,
+  conferirPagamentosOnline,
   contaDaSessao,
   cpfFicticio,
   criarUsuario,
@@ -363,6 +364,59 @@ describe("os carrinhos que não viraram compra", () => {
       [true, [2]],
     ]);
     expect(p2.pedido_id).not.toBe(p1.pedido_id);
+  });
+
+  it("o carrinho fantasma (revisão do PR 401, item 1): depois do Pagar, a mesma lista numa chave nova não vira carrinho sem compra; outra lista vira", async () => {
+    const m = await membro();
+    const comprado = [
+      { produtoId: prato, quantidade: 1 },
+      { produtoId: suco, quantidade: 2 },
+    ];
+    const k1 = chave();
+    await guardar(m, k1, comprado);
+    const p = await pagar(m, k1, comprado);
+    // A loja continua com os mesmos itens numa chave nova (a página do pedido ainda não limpou): antes da confirmação...
+    await guardar(m, chave(), comprado);
+    // ... a mesma soma por produto em outra ordem e em duas linhas também é a mesma lista.
+    await guardar(m, chave(), [
+      { produtoId: suco, quantidade: 1 },
+      { produtoId: prato, quantidade: 1 },
+      { produtoId: suco, quantidade: 1 },
+    ]);
+    await confirmar(p.txid);
+    // ... e depois da confirmação.
+    await guardar(m, chave(), comprado);
+    expect((await carrinhosNoBanco(m.contaId)).map((k) => k.chave)).toEqual([k1]);
+    expect((await fichaDoMembro(app, socio, { contaId: m.contaId })).carrinhos).toEqual([]);
+    expect((await naLista(m.contaId))!).toMatchObject({ compras: 1, carrinhosSemCompra: 0 });
+    // Outra lista (mudou a quantidade): é um carrinho novo, guardado.
+    const k2 = chave();
+    await guardar(m, k2, [{ produtoId: prato, quantidade: 1 }]);
+    expect((await carrinhosNoBanco(m.contaId)).map((k) => k.chave)).toEqual([k1, k2]);
+    // A mesma lista do pedido, mas o pedido tem mais de 2 horas: é uma compra nova que a pessoa montou (guardada).
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`UPDATE loja_pedido SET criado_em = criado_em - interval '3 hours' WHERE id = ${p.id}`.execute(trx);
+    });
+    const k3 = chave();
+    await guardar(m, k3, comprado);
+    expect((await carrinhosNoBanco(m.contaId)).map((k) => k.chave)).toEqual([k1, k2, k3]);
+  });
+
+  it("o pagamento que chega depois do prazo (a devolver, o pedido nunca feito) não é compra (revisão do PR 401, item 2)", async () => {
+    const m = await membro();
+    const k = chave();
+    await guardar(m, k, [{ produtoId: suco, quantidade: 1 }]);
+    const p = await pagar(m, k, [{ produtoId: suco, quantidade: 1 }]);
+    const conf = await conferirPagamentosOnline(db, pix, { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, margemDeExpiracaoSegundos: -3600, porVolta: 10_000 } });
+    expect(conf.expirados).toBeGreaterThanOrEqual(1);
+    const aviso = (await pix.pagar(p.txid)).aviso;
+    expect((await tratarAvisoPix(app, pix, aviso)).resultados).toEqual(["cobranca_expirada"]);
+    expect((await sql<{ e: string }>`SELECT estado AS e FROM loja_pagamento WHERE loja_pedido_id = ${p.id}`.execute(db)).rows[0]!.e).toBe("estorno_pendente");
+    const ficha = await fichaDoMembro(app, socio, { contaId: m.contaId });
+    expect(ficha.compras).toEqual([]);
+    expect(ficha.carrinhos.map((x) => x.chegouAoPagar)).toEqual([true]);
+    expect((await naLista(m.contaId))!).toMatchObject({ compras: 0, carrinhosSemCompra: 1 });
   });
 
   it("as compras de antes de entrar no Clube e de depois de sair não aparecem (H83)", async () => {
