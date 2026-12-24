@@ -166,7 +166,7 @@ describe("o treino num banco separado", () => {
     const r = await semearTreino(treino, TREINO);
     // E29 parte 4: mais os dois pedidos de entrega da loja online (Pix de simulação), já Para sair.
     expect(r).toMatchObject({ produtosComFicha: 9, pedidos: 10, entregas: 2 });
-    expect(await contar(treino, "entrega_pedido_aberto")).toBe(2);
+    expect(Number((await sql<{ n: string }>`SELECT count(*)::text AS n FROM entrega_pedido_aberto`.execute(treino)).rows[0]!.n)).toBe(2);
     // O banco da operação ficou igual: nenhum pedido, ticket de cozinha, baixa de estoque ou pessoa a mais.
     expect({ mov: await contar(real, "estoque_movimento"), ped: await contar(real, "pedido"), tic: await contar(real, "producao_ticket"), usu: await contar(real, "usuario") }).toEqual(antes);
     // No treino: a marca, as baixas pela ficha (uma por envio) e os tickets da cozinha.
