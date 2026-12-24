@@ -57,6 +57,9 @@ export const PERMISSOES_DAS_TABELAS = `
     -- O membro do Clube nasce só pela função da entrada (ou pela liberação do gerente), que confere o cadastro repetido
     -- (revisão do PR 396, item 2): nem a gestão nem o worker inserem a marca do membro.
     REVOKE INSERT, UPDATE ON clube_membro FROM erp_app, erp_worker;
+    -- Entregas do motoboy (migração 0099, decisão 0073; revisão do PR 399, B3): só a gestão grava (o caixa e o motoboy, pelas
+    -- rotas); o worker só lê (a etapa da página do pedido e os avisos no celular).
+    REVOKE INSERT, UPDATE ON entrega_saida, entrega, entrega_evento FROM erp_worker;
     -- Avisos no celular da loja online (migração 0087, decisão 0071): o endereço e as chaves do aparelho do cliente. A gestão
     -- nunca lê o endereço, as chaves nem os avisos enviados; só pode ENCERRAR a inscrição (como a loja), para a exclusão a
     -- pedido da conta (LGPD) rodar com o papel do aplicativo também. O worker lê, cria os avisos e apaga os dados do aparelho.

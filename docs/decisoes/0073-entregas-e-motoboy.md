@@ -90,6 +90,33 @@ tem prova). Fica escrito na skill `publicar`.
 12. **Papéis do banco**: a loja (`erp_loja`) só **lê** as três tabelas (a página do pedido calcula a etapa); a gestão e o
     worker leem e inserem; ninguém muda nem apaga.
 
+### 2a. Ajustes da revisão do PR 399 (24/12/2026; o revisor aprovou com ressalvas)
+- **M1, Entregue e cancelamento ao mesmo tempo:** o Entregue do motoboy trava o pedido antes de gravar o passo e fecha o
+  pedido na MESMA transação (antes, o fechamento vinha numa transação depois, e o cancelamento entrava no meio: o revisor
+  reproduziu entregue + cancelado com a devolução do Pix). O gatilho do banco também trava o pedido antes do passo. O
+  cancelamento do pedido online recusa o pedido que o motoboy já entregou ("fale com o financeiro": a devolução de um pedido
+  entregue é estorno feito à mão, fora deste caminho), e a tela de cancelar já mostra o porquê. Teste com 10 rodadas das
+  duas coisas ao mesmo tempo.
+- **M2, "Entregue, falta fechar":** o motoboy entregou e a conta não está quitada (só acontece com pagar na entrega, que está
+  desligado): situação própria na fila (visão "Com motoboy"), fora das que saem de novo, com aviso claro ao tentar montar
+  outra saída; o Entregue repetido fecha o pedido quando a conta estiver quitada (e o caixa fecha ao marcar Pago).
+- **B1, trava da publicação com critério objetivo:** a constante `ENTREGA_EXIGE_CODIGO` (em `entregas-comum.ts`) fica
+  `false` na parte 1; a parte 2 liga junto com a regra. A skill `publicar` confere isso na `main` e explica a correção urgente
+  sem a E29 (branch a partir de `producao`, PR contra `producao`, depois a mesma correção na `main`).
+- **B2:** a fila mostra todo pedido de entrega que não terminou, de qualquer dia (o que voltou ou nunca saiu não some depois
+  de 24 h).
+- **B3:** o worker só lê as tabelas de entrega (REVOKE na migração e em `papeis-regras.ts`; conferido no ensaio da
+  homologação).
+- **B5:** a conferência "motoboy no turno" foi para dentro da transação de montar a saída.
+
+### Pendências anotadas na revisão (cada uma no seu PR)
+- **Entregue do atendente** (`entregarRetirada` em `retiradas.ts`): o mesmo desenho do M1 (o Entregue numa transação e o
+  fechamento em outra). Não mexido aqui; corrigir num PR próprio, com o mesmo teste de corrida.
+- **P4 (B4):** quando o pedido sai pela 2ª vez (depois de um Não entregue), mandar de novo o aviso "saiu para entrega" no
+  celular do cliente (hoje o aviso de cada etapa sai uma vez só por inscrição).
+- **Limite de 50 tentativas por pedido** (`entrega.tentativa`): folgado para a operação real; se um dia faltar, sobe por
+  migração.
+
 ### 3. Tempo de rota (ideia nº 23): o que existe, a opção grátis e as futuras
 - **Opção grátis, já existe:** o **tempo fixo por bairro**, cadastrado na tela Loja online (cada bairro tem taxa e tempo
   de entrega). A previsão do cliente depois do Saí é a hora do Saí + o tempo do bairro. **Nada foi contratado nem

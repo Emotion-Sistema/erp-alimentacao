@@ -13,7 +13,7 @@
  */
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
-import { tentarFecharPedido } from "./caixa-conta";
+import { fecharPedidoNaTransacao } from "./caixa-conta";
 import {
   LIMITE_POR_SAIDA,
   MOTIVOS_NAO_ENTREGUE,
@@ -39,8 +39,6 @@ import { exigir, type Ator } from "./sessao";
 export * from "./entregas-comum";
 
 const MAIOR_ID = 2_147_483_647;
-/** A fila mostra os pedidos de entrega feitos nas últimas 24 h que não terminaram. */
-const JANELA_DA_FILA_H = 24;
 /** O motoboy vê as saídas em andamento e as terminadas nas últimas 12 h. */
 const JANELA_DO_MOTOBOY_H = 12;
 /** Os passos que encerram uma entrega. */
@@ -131,7 +129,10 @@ async function itensDosPedidos(db: Banco, pedidoIds: number[]): Promise<Map<numb
 
 type PedidoDeEntrega = { id: number; nome: string | null; feito_em: Date; bairro: string };
 
-/** Os pedidos de entrega da unidade já confirmados (algo foi para a cozinha) e não terminados. */
+/**
+ * Os pedidos de entrega da unidade já confirmados (algo foi para a cozinha) e não terminados, de qualquer dia: o que voltou
+ * ou nunca saiu não some da fila com o tempo (revisão do PR 399, B2). Termina com o fechamento ou o cancelamento.
+ */
 async function pedidosDeEntrega(db: Banco, unidadeId: number, pedidoIds?: number[]): Promise<PedidoDeEntrega[]> {
   const r = await sql<PedidoDeEntrega>`
     SELECT p.id, p.nome, o.criado_em AS feito_em,
@@ -139,7 +140,7 @@ async function pedidosDeEntrega(db: Banco, unidadeId: number, pedidoIds?: number
                (SELECT v.nome FROM loja_online_bairro_versao v WHERE v.bairro_id = o.bairro_id ORDER BY v.id DESC LIMIT 1)) AS bairro
     FROM loja_pedido o JOIN pedido p ON p.id = o.pedido_id
     WHERE o.receber = 'entrega' AND p.unidade_id = ${unidadeId}
-      ${pedidoIds ? sql`AND p.id = ANY(${pedidoIds}::int[])` : sql`AND o.criado_em > now() - make_interval(hours => ${JANELA_DA_FILA_H})`}
+      ${pedidoIds ? sql`AND p.id = ANY(${pedidoIds}::int[])` : sql``}
       AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)
       AND EXISTS (SELECT 1 FROM pedido_rodada r WHERE r.pedido_id = p.id AND r.estado = 'enviada')
     ORDER BY o.criado_em, p.id`.execute(db);
@@ -205,6 +206,10 @@ async function situacaoDosPedidos(db: Banco, pedidos: PedidoDeEntrega[]) {
       if (e && emAndamento(e)) {
         situacao = e.saiu ? "na_rua" : "com_motoboy";
         desde = e.saiu ?? e.criada_em;
+      } else if (e && e.fim_tipo === "entregue") {
+        // Entregue e ainda aberto: a conta não está quitada (M2). Não sai de novo.
+        situacao = "entregue_falta_fechar";
+        desde = e.fim_em!;
       } else if (e && e.fim_tipo === "nao_entregue") {
         situacao = "voltou";
         desde = e.fim_em!;
@@ -251,7 +256,7 @@ export async function verExpedicao(db: Banco, ator: Ator | null): Promise<Expedi
       situacao: s.situacao,
       desde: s.desde.toISOString(),
       feitoEm: p.feito_em.toISOString(),
-      motoboy: ativa?.motoboy ?? (s.situacao === "voltou" ? (e?.motoboy ?? null) : null),
+      motoboy: ativa?.motoboy ?? (s.situacao === "voltou" || s.situacao === "entregue_falta_fechar" ? (e?.motoboy ?? null) : null),
       entregaId: ativa?.id ?? null,
       motivo: s.situacao === "voltou" && e ? textoDoMotivo(e) : null,
       tentativas: e?.tentativas ?? 0,
@@ -263,7 +268,8 @@ export async function verExpedicao(db: Banco, ator: Ator | null): Promise<Expedi
       SELECT s.motoboy_id, count(*)::int AS com_ele, min(x.em) AS na_rua_desde
       FROM entrega e JOIN entrega_saida s ON s.id = e.saida_id
       LEFT JOIN entrega_evento x ON x.entrega_id = e.id AND x.tipo = 'saiu'
-      WHERE s.unidade_id = ${quem.unidadeId} AND s.criada_em > now() - make_interval(hours => ${JANELA_DA_FILA_H})
+      WHERE s.unidade_id = ${quem.unidadeId}
+        AND NOT EXISTS (SELECT 1 FROM pedido_fim pf WHERE pf.pedido_id = e.pedido_id AND pf.situacao = 'fechado')
         AND NOT EXISTS (SELECT 1 FROM entrega_evento f WHERE f.entrega_id = e.id AND f.tipo IN ('entregue', 'nao_entregue', 'tirada'))
         AND NOT EXISTS (SELECT 1 FROM pedido_fim pf WHERE pf.pedido_id = e.pedido_id AND pf.situacao = 'cancelado')
       GROUP BY s.motoboy_id`.execute(db)
@@ -292,9 +298,10 @@ const esquemaSaida = z
 export async function montarSaida(db: Banco, ator: Ator | null, dados: unknown): Promise<{ saidaId: number }> {
   const quem = await daUnidade(db, ator, "motoboys.organizar");
   const d = validar(esquemaSaida, dados);
-  if (!(await motoboysNoTurno(db, quem.unidadeId, d.motoboyId)).length)
-    throw new ErroDeRegra("conflito", "Este motoboy não está no turno: ele precisa entrar no aplicativo com o cargo Motoboy.");
   return db.transaction().execute(async (trx) => {
+    // Dentro da transação (revisão do PR 399, B5): a conferência e a gravação na mesma leitura do banco.
+    if (!(await motoboysNoTurno(trx, quem.unidadeId, d.motoboyId)).length)
+      throw new ErroDeRegra("conflito", "Este motoboy não está no turno: ele precisa entrar no aplicativo com o cargo Motoboy.");
     const travados = (await sql<{ id: number; unidade_id: number }>`SELECT id, unidade_id FROM pedido WHERE id = ANY(${d.pedidoIds}::int[]) ORDER BY id FOR UPDATE`.execute(trx)).rows;
     if (travados.length !== d.pedidoIds.length || travados.some((p) => p.unidade_id !== quem.unidadeId)) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
     const pedidos = await pedidosDeEntrega(trx, quem.unidadeId, d.pedidoIds);
@@ -303,6 +310,7 @@ export async function montarSaida(db: Banco, ator: Ator | null, dados: unknown):
     for (const p of pedidos) {
       const s = situacoes.get(p.id)!;
       const rotulo = primeiroNome(p.nome) ?? `pedido ${p.id}`;
+      if (s.situacao === "entregue_falta_fechar") throw new ErroDeRegra("conflito", `O pedido de ${rotulo} já foi entregue por ${s.entrega?.motoboy ?? "um motoboy"}: falta o caixa marcar Pago.`);
       if (s.situacao === "com_motoboy" || s.situacao === "na_rua") throw new ErroDeRegra("conflito", `O pedido de ${rotulo} já está com ${s.entrega?.motoboy ?? "outro motoboy"}.`);
       if (!PODE_SAIR.includes(s.situacao)) throw new ErroDeRegra("conflito", `O pedido de ${rotulo} ainda não chegou ao caixa.`);
     }
@@ -478,11 +486,22 @@ const esquemaPasso = z
 export async function passoNaEntrega(db: Banco, ator: Ator | null, dados: unknown): Promise<{ entregaId: number; situacao: SituacaoDaEntrega }> {
   const quem = await daUnidade(db, ator, "entregas.proprias");
   const d = validar(esquemaPasso, dados);
-  const r = await db.transaction().execute(async (trx) => {
+  return db.transaction().execute(async (trx) => {
+    // O pedido travado ANTES do passo (revisão do PR 399, M1): o cancelamento do pedido online (que trava a cobrança e depois o
+    // pedido) não entra entre o Entregue e o fechamento. A ordem pedido -> entrega é a mesma do gatilho do banco.
+    const dono = (await sql<{ pedido_id: number }>`
+      SELECT e.pedido_id FROM entrega e JOIN entrega_saida s ON s.id = e.saida_id
+      WHERE e.id = ${d.entregaId} AND s.unidade_id = ${quem.unidadeId} AND s.motoboy_id = ${quem.usuarioId}`.execute(trx)).rows[0];
+    if (!dono) throw new ErroDeRegra("nao_encontrado", "Entrega não encontrada.");
+    await sql`SELECT id FROM pedido WHERE id = ${dono.pedido_id} FOR UPDATE`.execute(trx);
     const e = await travarEntrega(trx, d.entregaId, { unidadeId: quem.unidadeId, motoboyId: quem.usuarioId });
     const situacao = situacaoDaEntrega(e);
-    // O mesmo passo de novo (toque duplo, reenvio): nada muda.
-    if (situacao === d.passo || (d.passo === "cheguei" && e.cheguei)) return { entregaId: e.id, situacao, pedidoId: e.pedido_id };
+    // O mesmo passo de novo (toque duplo, reenvio): nada muda. No Entregue repetido, tenta fechar de novo (se a conta ainda não
+    // estava quitada no primeiro, fecha agora; repetir não fecha duas vezes).
+    if (situacao === d.passo || (d.passo === "cheguei" && e.cheguei)) {
+      if (situacao === "entregue") await fecharPedidoNaTransacao(trx, e.pedido_id, quem.usuarioId, "pedidos.marcar_entregue");
+      return { entregaId: e.id, situacao };
+    }
     if (situacao === "cancelada") throw new ErroDeRegra("conflito", "A loja cancelou este pedido: traga de volta.");
     if (TERMINOU.includes(situacao)) throw new ErroDeRegra("conflito", "Esta entrega já terminou.");
     if (!e.saiu) throw new ErroDeRegra("conflito", "Toque em Saí antes.");
@@ -492,11 +511,11 @@ export async function passoNaEntrega(db: Banco, ator: Ator | null, dados: unknow
             VALUES (${e.id}, ${d.passo}, ${d.motivo ?? null}, ${d.observacao ?? null}, ${quem.usuarioId})`.execute(trx),
       "Esta entrega mudou. Atualize a tela.",
     );
-    return { entregaId: e.id, situacao: d.passo as SituacaoDaEntrega, pedidoId: e.pedido_id };
+    // Pago e Entregue: o pedido fecha NA MESMA transação do Entregue (M1). Sem a conta quitada (pagar na entrega, desligado
+    // hoje), o pedido fica "Entregue, falta fechar" e fecha quando o caixa marcar Pago.
+    if (d.passo === "entregue") await fecharPedidoNaTransacao(trx, e.pedido_id, quem.usuarioId, "pedidos.marcar_entregue");
+    return { entregaId: e.id, situacao: d.passo as SituacaoDaEntrega };
   });
-  // Pago e Entregue: o pedido fecha (o mesmo caminho do atendente; repetir não fecha de novo).
-  if (r.situacao === "entregue") await tentarFecharPedido(db, r.pedidoId, quem.usuarioId, "pedidos.marcar_entregue");
-  return { entregaId: r.entregaId, situacao: r.situacao };
 }
 
 // ---------------------------------------------------------------- para o fechamento e a página do pedido

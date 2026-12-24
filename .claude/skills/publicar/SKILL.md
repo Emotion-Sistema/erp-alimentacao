@@ -25,9 +25,13 @@ termine com: `👉 Para publicar, envie: Publique tudo`.
    serviços (sem essa pasta, a exigência não tem arquivo a conferir no repositório).
    **Clube E-MOTION (decisão 0072):** a antiga trava (não publicar a parte 1 sem a parte 2) já está cumprida: as duas
    entraram juntas na `main` no PR 365 (migrações 0090 e 0091). Só confira que a 0091 está na `main` junto da 0090.
-   **Entregas (decisão 0073, H16): TRAVA.** Não publicar a parte 1 da E29 (migração 0099, expedição e aplicativo do
-   motoboy) sem a parte 2 (código de confirmação): sem o código, o Entregue do motoboy não tem prova. Se a `main` tiver a
-   0099 e não tiver a parte 2, pare e explique ao responsável.
+   **Entregas (decisão 0073, H16): TRAVA, com critério objetivo.** A parte 1 da E29 (migração 0099) não vai para a produção
+   sem a parte 2 (código de confirmação): sem o código, o Entregue do motoboy não tem prova. Confira na `main`:
+   `test -f packages/banco/migracoes/0099_entregas.up.sql && ! grep -q "export const ENTREGA_EXIGE_CODIGO = true" packages/dominio/src/entregas-comum.ts && echo TRAVADO`.
+   Se aparecer TRAVADO, não publique a `main`: explique ao responsável. **Correção urgente enquanto travado:** ela vai sem a
+   E29. Crie `fix/...` a partir de `producao` (que não tem a 0099), só com a correção; abra o PR contra `producao` (o CI roda
+   em todo PR) e, com o CI verde e o "Publique tudo", junte; depois leve a mesma correção para a `main` por outro PR. Nunca
+   publique a `main` inteira enquanto a trava valer.
    **Loja online (decisão 0057):** o serviço da loja no ar tem `CONFIAR_PROXY: "1"` (atrás do Caddy). Sem ele, a loja não
    sabe o IP de quem pede, o teto de pedidos por IP some e, em produção, o "Pagar" fica indisponível (o log diz "sem o IP de
    quem pede"). Confira no compose da produção e, depois de publicar, que um "Pagar" de teste não é recusado por isso.
