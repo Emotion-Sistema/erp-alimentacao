@@ -316,6 +316,58 @@ export const telefoneDeTeste = () => `329${String(++telefoneDaRodada % 100_000_0
 let complementoDaRodada = 0;
 export const complementoDeTeste = () => `Apto ${randomUUID().slice(0, 8)}-${++complementoDaRodada}`;
 
+// ---------------------------------------------------------------- dado pessoal numa resposta pública
+
+/** Chaves que nunca vão numa resposta pública: dado pessoal do cliente ou o número interno da conta. */
+const CHAVE_PESSOAL = /cpf|e-?mail|telefone|whatsapp|nascimento|^cep$|endereco|^conta$|contaId|conta_id|segredo/i;
+/** Um valor com cara de e-mail (alguém@domínio.algo). */
+const PARECE_EMAIL = /[^\s@"<>]+@[^\s@"<>]+\.[a-z]{2,}/i;
+/** Um valor com cara de CPF: 11 dígitos seguidos ou no formato 000.000.000-00 (pega também o celular de 11 dígitos). */
+const PARECE_CPF = /(?<!\d)(\d{3}\.\d{3}\.\d{3}-\d{2}|\d{11})(?!\d)/;
+
+/**
+ * Procura dado pessoal numa resposta pública percorrendo o JSON chave por chave e valor por valor. NÃO procura texto na
+ * resposta inteira: o cardápio e os prêmios do Clube trazem nomes criados por outros arquivos de teste no mesmo banco, com
+ * sufixos aleatórios que às vezes formam "cpf" (CI do PR 440) ou levam "atendente" (PR 426).
+ *
+ * Recusa: (1) chave de dado pessoal em qualquer nível; (2) valor com cara de e-mail ou de CPF; (3) valor que contém um dos
+ * `contem` (os dados únicos plantados no teste: o e-mail, o CPF, o telefone, o complemento do cliente fictício; no mínimo
+ * 6 caracteres, para não bater por acaso); (4) texto igual a um dos `iguais` (nome ou login de funcionário, o número da
+ * conta escrito como texto; um número solto não, porque um id do cardápio pode ser igual por acaso).
+ * Devolve a lista do que achou, "caminho: motivo"; vazia quando nada vazou.
+ */
+export function dadosPessoaisNaResposta(resposta: unknown, plantados: { contem?: readonly string[]; iguais?: readonly (string | number)[] } = {}): string[] {
+  const contem = (plantados.contem ?? []).map(String);
+  for (const c of contem) if (c.length < 6) throw new Error(`dado plantado curto demais para procurar dentro do texto: "${c}" (use "iguais")`);
+  const soDigitos = (t: string) => t.replace(/[.\-\s/()]/g, "");
+  const iguais = new Set((plantados.iguais ?? []).map(String));
+  const achados: string[] = [];
+  const andar = (x: unknown, caminho: string): void => {
+    if (Array.isArray(x)) return x.forEach((y, i) => andar(y, `${caminho}[${i}]`));
+    if (x && typeof x === "object") {
+      for (const [k, y] of Object.entries(x)) {
+        if (CHAVE_PESSOAL.test(k)) achados.push(`${caminho}.${k}: chave de dado pessoal`);
+        andar(y, `${caminho}.${k}`);
+      }
+      return;
+    }
+    if (typeof x !== "string" && typeof x !== "number") return;
+    const t = String(x);
+    // Número só pela cara de CPF: um id do cardápio ou de um prêmio pode, por acaso, ser igual ao número da conta.
+    if (typeof x !== "string") {
+      if (PARECE_CPF.test(t)) achados.push(`${caminho}: número com cara de CPF`);
+      return;
+    }
+    if (iguais.has(t)) achados.push(`${caminho}: igual a um dado plantado ("${t}")`);
+    if (PARECE_EMAIL.test(t)) achados.push(`${caminho}: valor com cara de e-mail`);
+    if (PARECE_CPF.test(t)) achados.push(`${caminho}: valor com cara de CPF`);
+    for (const c of contem) if (t.toLowerCase().includes(c.toLowerCase()) || (/^\d+$/.test(soDigitos(c)) && soDigitos(t).includes(soDigitos(c))))
+      achados.push(`${caminho}: contém um dado plantado`);
+  };
+  andar(resposta, "$");
+  return achados;
+}
+
 // ---------------------------------------------------------------- a nota fiscal do pedido (emissor simulado)
 
 /**
