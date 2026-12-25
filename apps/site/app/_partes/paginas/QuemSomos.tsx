@@ -77,7 +77,8 @@ export function PaginaQuemSomos({ site, c }: { site: Site; c: ConteudoDe<"quem-s
       </section>
 
       <section className="site-faixa site-g" aria-label="Missão, visão e valores">
-        <div className="site-in site-cartoes">
+        {/* Missão e visão lado a lado (uma embaixo da outra no celular); os valores embaixo, na largura toda. */}
+        <div className="site-in site-cartoes site-cartoes--dois site-lado--topo">
           <div>
             <h2>Missão</h2>
             <Paragrafos texto={c.missao} />
@@ -86,6 +87,8 @@ export function PaginaQuemSomos({ site, c }: { site: Site; c: ConteudoDe<"quem-s
             <h2>Visão</h2>
             <Paragrafos texto={c.visao} />
           </div>
+        </div>
+        <div className="site-in site-cartoes site-cartoes--um" style={{ marginTop: "1rem" }}>
           <div>
             <h2>Valores</h2>
             <ul className="site-lista-de-valores">
