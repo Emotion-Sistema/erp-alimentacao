@@ -8,7 +8,7 @@ import { QUANDO } from "./ajudas";
 test.use({ viewport: { width: 1920, height: 1080 } });
 
 const preparando = (page: Page) => page.getByRole("region", { name: "Preparando" });
-const pronto = (page: Page) => page.getByRole("region", { name: "Pronto! Retire no balcão" });
+const pronto = (page: Page) => page.getByRole("region", { name: "Pronto", exact: true });
 const senha = (onde: ReturnType<typeof preparando>, s: string) => onde.locator(`[data-senha="${s}"]`);
 
 async function abrirPainel(page: Page, busca = "") {
@@ -42,9 +42,53 @@ test("a senha passa de Preparando para Pronto e entra suave, sem piscar", async 
   });
   expect(animacao).toEqual({ nome: "senha-entra", vezes: "1" });
   await expect(senha(pronto(page), "046")).not.toHaveClass(/senha-tv--nova/);
-  // O primeiro nome aparece junto da senha.
-  await expect(senha(pronto(page), "047")).toHaveText("047Ana");
+  // O primeiro nome aparece junto da senha, e o modo embaixo (047 é Comer aqui, mesa 3).
+  await expect(senha(pronto(page), "047").locator(".senha-tv-linha")).toHaveText("047Ana");
+  await expect(senha(pronto(page), "047").locator(".senha-tv-modo")).toHaveText("O atendente leva até a mesa 3");
 });
+
+test("cada senha pronta diz o que acontece: Comer aqui, o atendente leva; Levar, retire no caixa", async ({ page }) => {
+  await abrirPainel(page);
+  // 045 é Comer aqui, mesa 7 (H90: o número aparece na TV); 046 é Levar.
+  await expect(senha(pronto(page), "045")).toHaveAttribute("data-modo", "aqui");
+  await expect(senha(pronto(page), "045").locator(".senha-tv-modo")).toHaveText("O atendente leva até a mesa 7");
+  await expect(senha(pronto(page), "045")).toHaveAttribute("aria-label", "Senha 045, Carla, O atendente leva até a mesa 7");
+  await expect(senha(pronto(page), "046")).toHaveAttribute("data-modo", "levar");
+  await expect(senha(pronto(page), "046").locator(".senha-tv-modo")).toHaveText("Retire no caixa");
+  await expect(senha(pronto(page), "046")).toHaveAttribute("aria-label", "Senha 046, Retire no caixa");
+  // Em preparo não tem etiqueta (ainda não há o que fazer).
+  await expect(preparando(page).locator(".senha-tv-modo")).toHaveCount(0);
+  // Nenhuma frase manda ao balcão.
+  await expect(page.locator("body")).not.toContainText(/balc[aã]o/i);
+  // A etiqueta cabe numa linha, dentro do cartão.
+  await semEstourar(page);
+});
+
+/** Nada passa do cartão nem da TV: etiqueta numa linha, cartões dentro da coluna. */
+async function semEstourar(page: Page) {
+  const problemas = await page.evaluate(() => {
+    const ruins: string[] = [];
+    const tv = document.querySelector(".painel-tv")!.getBoundingClientRect();
+    for (const el of document.querySelectorAll<HTMLElement>(".senha-tv-modo")) {
+      const cartao = el.closest(".senha-tv")!.getBoundingClientRect();
+      const r = el.getBoundingClientRect();
+      if (el.scrollWidth > el.clientWidth + 1) ruins.push(`etiqueta cortada: ${el.textContent}`);
+      if (r.left < cartao.left - 1 || r.right > cartao.right + 1 || r.bottom > cartao.bottom + 1) ruins.push(`etiqueta fora do cartão: ${el.textContent}`);
+      // Cartão pequeno: uma linha. Cartão grande (até 4 prontas): no máximo duas linhas.
+      const limite = el.closest(".senhas--poucas") ? 100 : 60;
+      if (r.height > limite) ruins.push(`etiqueta alta demais: ${el.textContent}`);
+    }
+    for (const col of document.querySelectorAll<HTMLElement>(".coluna")) {
+      const c = col.getBoundingClientRect();
+      if (c.bottom > tv.bottom + 1) ruins.push("coluna passou da TV");
+      for (const filho of col.querySelectorAll<HTMLElement>(".senha-tv, .coluna-mais")) {
+        if (filho.getBoundingClientRect().bottom > c.bottom + 1) ruins.push(`passou da coluna: ${filho.textContent}`);
+      }
+    }
+    return ruins;
+  });
+  expect(problemas).toEqual([]);
+}
 
 test("sai do Pronto quando o cliente retira ou depois do tempo", async ({ page }) => {
   await abrirPainel(page);
@@ -70,7 +114,7 @@ test("sem conexão: aviso no topo, sem apagar as senhas; volta sozinho", async (
   await context.setOffline(true);
   await andar(page, 3_500);
   const aviso = page.getByRole("alert").filter({ hasText: "Sem conexão" });
-  await expect(aviso).toHaveText("Sem conexão: confira as senhas no balcão.");
+  await expect(aviso).toHaveText("Sem conexão: se precisar, pergunte no caixa.");
   await expect(senha(pronto(page), "046")).toBeVisible();
   await expect(page.locator(".painel-tv")).toHaveAttribute("data-sem-conexao", "");
   await context.setOffline(false);
@@ -79,21 +123,32 @@ test("sem conexão: aviso no topo, sem apagar as senhas; volta sozinho", async (
   await expect(page.locator(".painel-tv")).not.toHaveAttribute("data-sem-conexao", "");
 });
 
-test("sem conexão desde o começo: diz que as senhas são chamadas no balcão", async ({ page }) => {
+test("sem conexão desde o começo: manda perguntar no caixa", async ({ page }) => {
   await abrirPainel(page, "?simular=semrede");
-  await expect(page.getByText("O painel está sem conexão. Chamamos as senhas no balcão.")).toBeVisible();
+  await expect(page.getByText("O painel está sem conexão. Se precisar, pergunte no caixa.")).toBeVisible();
   await expect(page.getByRole("alert").filter({ hasText: "Sem conexão" })).toBeVisible();
   await expect(preparando(page)).toHaveCount(0);
 });
 
-test("muitas senhas: só senha e primeiro nome, e o resto vira 'e mais'", async ({ page }) => {
+test("muitas senhas: só senha, primeiro nome e modo, e o resto vira 'e mais'", async ({ page }) => {
   await abrirPainel(page, "?simular=cheio");
   await expect(preparando(page).locator(".senha-tv")).toHaveCount(12);
   await expect(pronto(page).locator(".senha-tv")).toHaveCount(8);
   await expect(preparando(page)).toContainText("e mais 4 em preparo");
-  await expect(pronto(page)).toContainText("e mais 2 prontas: chame no balcão");
+  await expect(pronto(page)).toContainText("e mais 2 prontas: pergunte no caixa");
   // Cada cartão: a senha (3 dígitos) e, às vezes, UMA palavra (o primeiro nome). Nada de sobrenome, telefone ou e-mail.
-  const textos = await page.locator(".senha-tv").allInnerTexts();
+  const textos = await preparando(page).locator(".senha-tv").allInnerTexts();
   for (const t of textos) expect(t.replace(/\s+/g, " ").trim()).toMatch(/^\d{3}( [A-Za-zÀ-ÿ]+)?$/);
+  // Os prontos: o mesmo e a etiqueta do modo; os dois modos aparecem.
+  const prontos = await pronto(page).locator(".senha-tv").allInnerTexts();
+  for (const t of prontos) expect(t.replace(/\s+/g, " ").trim()).toMatch(/^\d{3}( [A-Za-zÀ-ÿ]+)? (O atendente leva até a mesa( \d{1,3})?|Retire no caixa)$/);
+  // Com mesa de 3 algarismos e sem mesa (Comer aqui sem número): os dois cabem.
+  await expect(pronto(page).getByText("O atendente leva até a mesa 108", { exact: true })).toBeVisible();
+  await expect(pronto(page).getByText("O atendente leva até a mesa", { exact: true })).toBeVisible();
+  await expect(pronto(page).locator('[data-modo="aqui"]').first()).toBeVisible();
+  await expect(pronto(page).locator('[data-modo="levar"]').first()).toBeVisible();
   await expect(page.locator("body")).not.toContainText(/@|CPF|\(\d{2}\)/);
+  await expect(page.locator("body")).not.toContainText(/balc[aã]o/i);
+  // A TV cheia não estoura: etiquetas numa linha, cartões e "e mais" dentro das colunas.
+  await semEstourar(page);
 });

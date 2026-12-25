@@ -20,9 +20,10 @@ Interface `FonteDoTotem` (tudo assíncrono; dinheiro em centavos inteiros):
 | `descanso(turno)` | Título do turno (textos do site) e fotos só de produtos à venda no momento |
 | `cardapio(turno)` | Categorias na ordem do turno (H30), produtos com situação (à venda, esgotado, fora do horário), selos, alérgenos (H34), grupos de opções e atalhos do almoço |
 | `combinaCom(produtoId, turno)` | Até 3 sugestões, sempre com uma opção leve (H31) |
+| `mesasDaUnidade()` | H90: as mesas da unidade (número e apelido) para o "Comer aqui". Lista vazia: o totem não pergunta a mesa |
 | `revisar(pedido)` | O servidor confere o pedido e devolve linhas, total, previsão e se pode pagar. `linhas` na mesma ordem de `itens` |
 | `pagarComPix(pedido, totalVisto)` | Gera a cobrança (QR, vence em 15 min). O total visto vai só para conferir |
-| `situacaoDoPagamento(id)` | `aguardando`, `pago` (com senha, previsão e comprovante), `vencido` ou `devolvido`. Só a fonte confirma |
+| `situacaoDoPagamento(id)` | `aguardando`, `pago` (com senha, previsão, comprovante e a mesa que ficou no pedido), `vencido` ou `devolvido`. Só a fonte confirma |
 | `cancelar(id)` | Recomeçar, Cancelar, inatividade |
 | `chamarAtendente(tela)` | Avisa a equipe (H25) |
 | `qrDaConta()` | "Tenho o app" (T3b, H11): QR de uso único, 2 min, só deste totem; o anterior deixa de valer |
@@ -34,7 +35,8 @@ Interface `FonteDoTotem` (tudo assíncrono; dinheiro em centavos inteiros):
 `fonte/index.ts` escolhe a implementação. **Hoje é a FICTÍCIA** (`fonte/ficticia.ts` e `fonte/dados-ficticios.ts`):
 produtos e preços de exemplo do protótipo, alérgenos de exemplo, Pix que "paga" sozinho em 9 s. A tela mostra a marca
 "Dados de exemplo". Para revisar as telas (só na fictícia): `?horario=manha|almoco|tarde|noite` e
-`?simular=cheia,semrede,pixvence,devolucao`. Conta do app: o QR de exemplo "conecta" sozinho em 6 s como Ana, 320 pontos;
+`?simular=cheia,semrede,pixvence,devolucao,semmesas`. Mesas de exemplo: 1 a 11 (a 9 é o Mesão); `semmesas` simula a
+unidade sem mesas cadastradas. Conta do app: o QR de exemplo "conecta" sozinho em 6 s como Ana, 320 pontos;
 `?simular=appvence` (ninguém conecta: o QR vence em 2 min), `semclube` (sem pontos) e `celularsai` (o celular desconecta 20 s
 depois), `qrperdido` (o celular conecta sem a tela ver; ao pedir outro QR, a tela assume a conta).
 
@@ -46,8 +48,18 @@ Duas páginas que só LEEM, pela fonte `FonteDoPainel` (`fonte/painel.ts`; `font
 
 | Método | Para quê |
 |---|---|
-| `filaDoPainel(unidadeId)` | Senhas "Preparando" (ordem de entrada) e "Pronto" (a mais nova primeiro), com hora do pronto e **só o primeiro nome** (H4/H15). A fonte já tira quem retirou ou passou de `MINUTOS_NO_PRONTO` (5 min, decidido pelo responsável em 26/12/2026). Falha sem conexão |
-| `acompanharPedido(codigo)` | Senha, etapa (Recebido · Preparando · Pronto), previsão e se já foi retirado. **Nenhum dado pessoal** (nem o nome), valor ou item. Código desconhecido: `{ encontrado: false }` |
+| `filaDoPainel(unidadeId)` | Senhas "Preparando" (ordem de entrada) e "Pronto" (a mais nova primeiro), com hora do pronto, **só o primeiro nome** (H4/H15), o **modo** (`aqui` ou `levar`) e a **mesa** (só no Comer aqui, quando houver). A fonte já tira quem retirou ou passou de `MINUTOS_NO_PRONTO` (5 min, decidido pelo responsável em 26/12/2026). Falha sem conexão |
+| `acompanharPedido(codigo)` | Senha, modo, mesa (só no Comer aqui), etapa (Recebido · Preparando · Pronto), previsão e se já foi entregue. **Nenhum dado pessoal** (nem o nome), valor ou item. Código desconhecido: `{ encontrado: false }` |
+
+**Texto do pronto por modo** (pedido do responsável, 26/12/2026; adendo da 0066): **Comer aqui**, o atendente leva até a mesa
+(H9); **Levar**, retire no caixa. Nenhuma tela do cliente diz "retire no balcão".
+
+| Onde | Comer aqui (com mesa / sem mesa) | Levar |
+|---|---|---|
+| TV (etiqueta da senha pronta, coluna "Pronto") | "O atendente leva até a mesa 12" / "O atendente leva até a mesa" | "Retire no caixa" |
+| Acompanhe (pronto) | "Pronto! O atendente já vai levar até a mesa 12." / "...até a sua mesa." | "Pronto! Retire no caixa." |
+| Acompanhe (fim) | "Pedido entregue" | "Pedido retirado" |
+| Totem, "Pedido confirmado" | "Quando ficar pronto, o atendente leva até a mesa 12" / "...até a sua mesa" | "Quando ficar pronto, retire no caixa" |
 
 - **`/painel`**: TV deitada (1920 x 1080, encaixada por escala). Lê a cada 3 s. A senha que fica pronta entra suave, uma
   vez (nada pisca; sem animação se o aparelho pedir menos movimento). Sem conexão: aviso no topo e colunas apagadas, sem
@@ -57,14 +69,15 @@ Duas páginas que só LEEM, pela fonte `FonteDoPainel` (`fonte/painel.ts`; `font
   ou não encontrado.
 
 **Hoje é a FICTÍCIA** (`fonte/painel-ficticio.ts`): roteiro fixo contado da abertura da tela (047 fica pronta aos 10 s,
-046 é retirada aos 40 s, 045 sai do Pronto aos 100 s...). Revisar (só na fictícia): `/painel?simular=cheio|semrede`,
-`/acompanhe/exemplo-7Qm2xV9cLp4RtZ8a` (anda sozinho: Recebido, Preparando aos 10 s, Pronto aos 40 s, retirado aos 3 min)
-e `?etapa=recebido|preparando|pronto|retirado`. Código com menos de 20 caracteres: "não encontrado".
+046 é retirada aos 40 s, 045 sai do Pronto aos 100 s...; 045, 047 e 049 são Comer aqui, com mesa; 046, 048 e 050 são Levar).
+Revisar (só na fictícia): `/painel?simular=cheio|semrede`, `/acompanhe/exemplo-7Qm2xV9cLp4RtZ8a` (Comer aqui, mesa 5; anda
+sozinho: Recebido, Preparando aos 10 s, Pronto aos 40 s, entregue aos 3 min), `?etapa=recebido|preparando|pronto|retirado`,
+`?modo=aqui|levar` e `?mesa=12|nenhuma`. Código com menos de 20 caracteres: "não encontrado".
 
 **Fonte real (depois da T2a e da T2b)**: o painel é um aparelho pareado (molde da T1a) e a unidade vem dele, nunca do
 endereço; o código do acompanhamento é um segredo longo que não dá para adivinhar, gerado com a senha, e vale só por um
 tempo; a leitura pública tem limite de requisições e responde igual para código errado ou vencido; a etapa vem da
-produção (E14/E15) e a previsão da mesma conta do acompanhamento da E28; "retirado" vem da baixa no balcão. O QR da tela
+produção (E14/E15) e a previsão da mesma conta do acompanhamento da E28; "retirado" (entregue) vem da marcação de Entregue. O QR da tela
 final passa a vir pronto em `comprovante.acompanharQr`.
 
 ## Conta do app (T3b, primeira parte)
@@ -84,9 +97,16 @@ de requisições **por aparelho** (os totens saem pelo mesmo IP):
 - `POST /api/totem/conta/sair` com `{ "motivo": "sair" | "inatividade" | "cancelar" | "pagar" | "reinicio" }`.
 Com o motor da T2a, o pagamento confirmado pelo provedor também deve desconectar no servidor (hoje a tela pede ao ver "pago").
 
+## Mesa no Comer aqui (H90 a H95, adendo de 26/12/2026 da 0066)
+Ao tocar "Comer aqui": **"Em qual mesa você está?"** (grade de números grandes; um toque escolhe e segue). No fim do pedido,
+antes de pagar: **"Sua mesa: 12. Está certo?"** com **Sim** e **Trocar mesa**. "Levar" não pergunta. Quem trocou para Comer
+aqui no meio do pedido escolhe a mesa antes de pagar. A inatividade (H8) vale nas duas telas. A mesa vai em
+`PedidoDoTotem.mesa` (nula no Levar) e volta em `pago.mesa`. **Falta (PR do banco, depois da T2a):** a coluna no pedido e a
+validação no servidor de que a mesa existe na unidade.
+
 ## Telas
-Descanso por horário · Onde você vai comer? · Cardápio · Produto (alérgenos e "Combina com" em folha) · Observação ·
-Seu pedido (sem recomendações; talheres no Levar) · Nome para chamar · Como pagar · Pix · Pedido confirmado · Pix venceu ·
+Descanso por horário · Onde você vai comer? · Em qual mesa você está? · Cardápio · Produto (alérgenos e "Combina com" em folha) · Observação ·
+Seu pedido (sem recomendações; talheres no Levar) · Nome para chamar · Sua mesa: N. Está certo? · Como pagar · Pix · Pedido confirmado · Pix venceu ·
 Pago, mas acabou · Cancelado · Fora do ar. Janelas: inatividade (aviso aos 75 s, volta aos 90 s), acessibilidade (letra
 maior, alto contraste, tela mais baixa) e chamar atendente.
 
@@ -98,5 +118,6 @@ ainda sem uso pela tela. Detalhes no último adendo da decisão 0066.
 ## Testes
 - `pnpm teste` inclui `apps/totem/testes/` (fonte fictícia, dinheiro e "só tela").
 - `pnpm teste:totem`: telas pelo navegador (não precisa de banco). Porta `PORTA_TELA + 3` (padrão 3103).
-- `FOTOS_TOTEM=<pasta> pnpm teste:totem fotos.spec.ts`: fotos 1080 x 1920 para comparar com o protótipo.
+- `FOTOS_TOTEM=<pasta> pnpm teste:totem fotos.spec.ts`: fotos 1080 x 1920 para comparar com o protótipo (as da mesa, `m-*`,
+  em dobro).
 - `FOTOS_TOTEM=<pasta> pnpm teste:totem fotos-painel.spec.ts`: fotos do painel (1920 x 1080) e do acompanhe (celular).

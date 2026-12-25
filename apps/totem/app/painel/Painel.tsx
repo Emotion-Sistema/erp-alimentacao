@@ -2,12 +2,14 @@
 
 /**
  * Painel de retirada (T4, decisão 0066): a TV da loja, deitada (1920 x 1080), com duas colunas: "Preparando" e
- * "Pronto! Retire no balcão". Só LÊ da fonte (`fonte/painel.ts`): quem decide a etapa, quando a senha sai do "Pronto"
- * (tempo ou retirada) e o nome que aparece é a fonte. Nada pisca: a senha que fica pronta entra suave, uma vez.
+ * "Pronto". Cada senha pronta diz o que acontece agora, pelo modo (H3): "Comer aqui", o atendente leva até a mesa (H9);
+ * "Levar", retire no caixa (pedido do responsável, 26/12/2026). Nenhuma frase manda o cliente ao balcão.
+ * Só LÊ da fonte (`fonte/painel.ts`): quem decide a etapa, o modo, quando a senha sai do "Pronto" (tempo ou entrega) e
+ * o nome que aparece é a fonte. Nada pisca: a senha que fica pronta entra suave, uma vez.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { escolherFonteDoPainel } from "../../fonte";
-import type { FilaDoPainel, FonteDoPainel, SenhaNoPainel } from "../../fonte/painel";
+import type { FilaDoPainel, FonteDoPainel, ModoDeComer, SenhaNoPainel } from "../../fonte/painel";
 import { Icone } from "../icones";
 import { horaCurta, primeiroNomeParaMostrar, useLeituraPeriodica } from "../senha-pronta";
 
@@ -16,6 +18,12 @@ export const LEITURA_DO_PAINEL_MS = 3_000;
 /** Quantas senhas cabem em cada coluna; o resto vira "e mais N". */
 const CABEM_PREPARANDO = 12;
 const CABEM_PRONTOS = 8;
+
+/** O que a senha pronta diz, pelo modo (H3/H9) e, no Comer aqui, com o número da mesa quando houver (H90). */
+export function etiquetaDoPronto(modo: ModoDeComer, mesa: number | null): string {
+  if (modo === "levar") return "Retire no caixa";
+  return mesa !== null ? `O atendente leva até a mesa ${mesa}` : "O atendente leva até a mesa";
+}
 
 /**
  * A unidade do painel. Na fonte fictícia, `?unidade=` (padrão 1). Na real, a unidade vem do aparelho pareado e o
@@ -82,7 +90,7 @@ export function PainelDeRetirada() {
             <p className="painel-sem-conexao" role="alert">
               <Icone nome="alerta" traco={2.4} />
               <span>
-                <b>Sem conexão:</b> confira as senhas no balcão.
+                <b>Sem conexão:</b> se precisar, pergunte no caixa.
               </span>
             </p>
           ) : (
@@ -95,7 +103,7 @@ export function PainelDeRetirada() {
         </header>
 
         {!fila ? (
-          <p className="painel-carregando">{semConexao ? "O painel está sem conexão. Chamamos as senhas no balcão." : "Carregando as senhas…"}</p>
+          <p className="painel-carregando">{semConexao ? "O painel está sem conexão. Se precisar, pergunte no caixa." : "Carregando as senhas…"}</p>
         ) : (
           <div className="painel-colunas">
             <section className="coluna coluna--preparando" aria-labelledby="titulo-preparando">
@@ -118,18 +126,18 @@ export function PainelDeRetirada() {
             <section className="coluna coluna--pronto" aria-labelledby="titulo-pronto">
               <h2 id="titulo-pronto">
                 <Icone nome="check" traco={3} />
-                <span>Pronto! Retire no balcão</span>
+                <span>Pronto</span>
               </h2>
               {prontos.length === 0 ? (
                 <p className="coluna-vazia">As senhas prontas aparecem aqui.</p>
               ) : (
                 <ol className={`senhas senhas--pronto${prontos.length <= 4 ? " senhas--poucas" : ""}`} aria-live="polite">
                   {prontos.slice(0, CABEM_PRONTOS).map((s) => (
-                    <Senha key={s.senha} s={s} nova={novas.has(s.senha)} />
+                    <Senha key={s.senha} s={s} nova={novas.has(s.senha)} comModo />
                   ))}
                 </ol>
               )}
-              {prontos.length > CABEM_PRONTOS && <p className="coluna-mais">e mais {prontos.length - CABEM_PRONTOS} prontas: chame no balcão</p>}
+              {prontos.length > CABEM_PRONTOS && <p className="coluna-mais">e mais {prontos.length - CABEM_PRONTOS} prontas: pergunte no caixa</p>}
             </section>
           </div>
         )}
@@ -138,12 +146,23 @@ export function PainelDeRetirada() {
   );
 }
 
-function Senha({ s, nova = false }: { s: SenhaNoPainel; nova?: boolean }) {
+/** Uma senha. Na coluna "Pronto" (`comModo`), com a etiqueta do modo embaixo. */
+function Senha({ s, nova = false, comModo = false }: { s: SenhaNoPainel; nova?: boolean; comModo?: boolean }) {
   const nome = primeiroNomeParaMostrar(s.primeiroNome);
+  const etiqueta = etiquetaDoPronto(s.modo, s.mesa);
+  const rotulo = [`Senha ${s.senha}`, nome, comModo ? etiqueta : null].filter(Boolean).join(", ");
   return (
-    <li className={`senha-tv${nova ? " senha-tv--nova" : ""}`} data-senha={s.senha} aria-label={nome ? `Senha ${s.senha}, ${nome}` : `Senha ${s.senha}`}>
-      <b>{s.senha}</b>
-      {nome && <span>{nome}</span>}
+    <li className={`senha-tv${nova ? " senha-tv--nova" : ""}`} data-senha={s.senha} data-modo={comModo ? s.modo : undefined} aria-label={rotulo}>
+      <div className="senha-tv-linha">
+        <b>{s.senha}</b>
+        {nome && <span>{nome}</span>}
+      </div>
+      {comModo && (
+        <small className="senha-tv-modo">
+          <Icone nome={s.modo === "aqui" ? "aqui" : "levar"} traco={2.4} />
+          {etiqueta}
+        </small>
+      )}
     </li>
   );
 }

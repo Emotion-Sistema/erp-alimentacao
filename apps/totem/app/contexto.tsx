@@ -8,6 +8,7 @@ import type {
   Descanso,
   FonteDoTotem,
   ItemDoPedido,
+  MesaDoTotem,
   ModoDeComer,
   ProdutoDoTotem,
   QrDaConta,
@@ -23,6 +24,10 @@ export type Tela =
   | "produto"
   | "observacao"
   | "pedido"
+  /** H90: "Em qual mesa você está?" (depois de "Comer aqui", ou para trocar antes de pagar). */
+  | "mesa"
+  /** H90: "Sua mesa: 12. Está certo?", no fim do pedido, antes de pagar. */
+  | "confirmarMesa"
   | "nome"
   | "pagamento"
   | "pix"
@@ -63,6 +68,20 @@ export type ContextoDoTotem = {
   modo: ModoDeComer;
   escolherModo: (m: ModoDeComer) => void;
   trocarModo: () => void;
+  /** H90: as mesas da unidade (vazia: o totem não pergunta a mesa). */
+  mesas: MesaDoTotem[];
+  /** H90: a mesa escolhida no Comer aqui (nula até escolher). */
+  mesa: number | null;
+  /** H90: escolheu na grade. Vindo do início, segue para o cardápio; vindo de "Trocar mesa", segue para pagar. */
+  escolherMesa: (numero: number) => void;
+  /** H90: "Trocar mesa" na confirmação. */
+  trocarMesa: () => void;
+  /** "Voltar" da grade de mesas: para onde veio (início ou confirmação). */
+  voltarDaMesa: () => void;
+  /** Do nome para o pagamento: no Comer aqui, passa antes pela confirmação da mesa (H90). */
+  seguirParaPagar: () => void;
+  /** "Voltar" do pagamento: para a confirmação da mesa (Comer aqui) ou para o nome. */
+  voltarDoPagamento: () => void;
   carrinho: LinhaDoCarrinho[];
   mudarQuantidade: (chave: number, delta: number) => void;
   revisao: RevisaoDoPedido | null;

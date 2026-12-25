@@ -1,7 +1,8 @@
 /*
  * Painel de retirada (T4): TV deitada, desenhada em 1920 x 1080 e encaixada por escala. Feito para ler de longe: letras
  * grandes, contraste alto, nada pisca. Nenhuma cor fixa: só variáveis do tema (packages/interface/src/tema.css).
- * A coluna "Pronto" é escura com a senha no cartão dourado, como a senha da tela final do totem.
+ * A coluna "Pronto" é escura com a senha no cartão dourado, como a senha da tela final do totem. Cada senha pronta tem
+ * a etiqueta do modo (H3/H9): "O atendente leva até a mesa" ou "Retire no caixa", em faixa invertida, sem piscar.
  */
 .palco-tv {
   position: fixed;
@@ -175,6 +176,12 @@
   border-radius: 24px;
   text-align: center;
 }
+.senha-tv-linha {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
 .senha-tv b {
   font-family: var(--fonte-titulo);
   font-variant-numeric: tabular-nums;
@@ -196,30 +203,78 @@
   font-size: 30px;
   color: var(--cor-texto-suave);
 }
+.senhas--pronto {
+  gap: 18px;
+}
 .senhas--pronto .senha-tv {
-  height: 150px;
-  flex-direction: row;
-  gap: 28px;
+  height: 152px;
+  gap: 8px;
+  padding: 0 12px;
   background: var(--cor-ouro);
   color: var(--cor-ouro-texto);
 }
+.senhas--pronto .senha-tv-linha {
+  flex-direction: row;
+  gap: 24px;
+}
 .senhas--pronto .senha-tv b {
-  font-size: 108px;
+  font-size: 92px;
 }
 .senhas--pronto .senha-tv span {
-  font-size: 44px;
+  font-size: 42px;
+}
+/* A etiqueta do modo: faixa invertida (texto dourado no fundo escuro), uma linha só. */
+.senha-tv-modo {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  padding: 3px 16px;
+  border-radius: 999px;
+  background: var(--cor-ouro-texto);
+  color: var(--cor-ouro);
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.senha-tv-modo svg {
+  width: 30px;
+  height: 30px;
+  flex: none;
 }
 /* Até 4 prontas: cartões maiores */
 .senhas--poucas .senha-tv {
-  height: 320px;
+  height: 340px;
+  gap: 12px;
+}
+.senhas--poucas .senha-tv-linha {
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 .senhas--poucas .senha-tv b {
-  font-size: 190px;
+  font-size: 160px;
 }
 .senhas--poucas .senha-tv span {
-  font-size: 56px;
+  font-size: 54px;
+}
+.senhas--poucas .senha-tv-modo {
+  font-size: 30px;
+  padding: 5px 20px;
+  /* Com o número da mesa, pode quebrar em duas linhas equilibradas (há altura de sobra no cartão grande). */
+  display: inline-block;
+  white-space: normal;
+  text-wrap: balance;
+  text-align: center;
+  border-radius: 28px;
+}
+.senhas--poucas .senha-tv-modo svg {
+  width: 34px;
+  height: 34px;
+  /* O ícone vai junto com a primeira palavra quando a etiqueta quebra em duas linhas. */
+  display: inline-block;
+  vertical-align: -6px;
+  margin-right: 10px;
 }
 
 /* A senha que acabou de ficar pronta entra suave, uma vez (nada pisca). */

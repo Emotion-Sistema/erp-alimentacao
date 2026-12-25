@@ -22,14 +22,14 @@ async function foto(page: Page, nome: string) {
 }
 
 test.describe("painel (TV)", () => {
-  test.use({ viewport: { width: 1920, height: 1080 } });
+  test.use({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 2 });
   test("painel", async ({ page, context }) => {
     await page.clock.install({ time: new Date(QUANDO.noite) });
     await page.goto("/painel");
     await expect(page.getByRole("region", { name: "Preparando" })).toBeVisible();
     await foto(page, "t4-01-painel");
     await page.clock.fastForward(11_000);
-    await expect(page.getByRole("region", { name: "Pronto! Retire no balcão" }).locator('[data-senha="047"]')).toBeVisible();
+    await expect(page.getByRole("region", { name: "Pronto", exact: true }).locator('[data-senha="047"]')).toBeVisible();
     await foto(page, "t4-02-painel-047-pronta");
     await page.clock.fastForward(40_000);
     await foto(page, "t4-03-painel-mais-prontas");
@@ -55,6 +55,14 @@ test.describe("acompanhe (celular)", () => {
       await page.goto(`/acompanhe/exemplo-7Qm2xV9cLp4RtZ8a?etapa=${etapa}`);
       await expect(page.getByLabel(/^Senha \d{3}$/)).toBeVisible();
       await foto(page, `t4-1${["recebido", "preparando", "pronto", "retirado"].indexOf(etapa)}-acompanhe-${etapa}`);
+    });
+  // O código de exemplo é Comer aqui; Levar pelo `?modo=levar`.
+  for (const etapa of ["pronto", "retirado"] as const)
+    test(`acompanhe levar: ${etapa}`, async ({ page }) => {
+      await page.clock.install({ time: new Date(QUANDO.noite) });
+      await page.goto(`/acompanhe/exemplo-7Qm2xV9cLp4RtZ8a?modo=levar&etapa=${etapa}`);
+      await expect(page.getByLabel(/^Senha \d{3}$/)).toBeVisible();
+      await foto(page, `t4-1${etapa === "pronto" ? 5 : 6}-acompanhe-levar-${etapa}`);
     });
   test("acompanhe: não encontrado", async ({ page }) => {
     await page.goto("/acompanhe/abc");

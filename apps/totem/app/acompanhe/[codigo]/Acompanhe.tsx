@@ -1,26 +1,38 @@
 "use client";
 
 /**
- * "Acompanhe pelo celular", sem app (T4, decisão 0066). Só LÊ da fonte (`fonte/painel.ts`): a senha, a etapa (Recebido ·
- * Preparando · Pronto) e a previsão. Nenhum dado pessoal (nem o primeiro nome), nenhum valor, nada interno.
+ * "Acompanhe pelo celular", sem app (T4, decisão 0066). Só LÊ da fonte (`fonte/painel.ts`): a senha, o modo, a etapa
+ * (Recebido · Preparando · Pronto) e a previsão. Nenhum dado pessoal (nem o primeiro nome), nenhum valor, nada interno.
+ *
+ * O "Pronto" segue o modo (H3/H9, pedido do responsável em 26/12/2026): "Comer aqui", o atendente leva até a mesa;
+ * "Levar", retire no caixa. Nenhuma frase manda o cliente ao balcão.
  *
  * Atualiza sozinha a cada 5 s; sem conexão, tenta de novo em 10 s sem apagar o que já mostrou. Para de atualizar quando o
  * pedido foi retirado ou o código não existe. Aba escondida não pergunta (volta na hora quando reaparece).
  */
 import { useCallback, useEffect, useState } from "react";
 import { escolherFonteDoPainel } from "../../../fonte";
-import { ETAPAS_DA_SENHA, NOME_DA_ETAPA_DA_SENHA, type AcompanhamentoDaSenha, type EtapaDaSenha, type FonteDoPainel } from "../../../fonte/painel";
+import { ETAPAS_DA_SENHA, NOME_DA_ETAPA_DA_SENHA, type AcompanhamentoDaSenha, type EtapaDaSenha, type FonteDoPainel, type ModoDeComer } from "../../../fonte/painel";
 import { Icone } from "../../icones";
 import { horaCurta, useLeituraPeriodica } from "../../senha-pronta";
 
 export const LEITURA_DO_ACOMPANHE_MS = 5_000;
 const ESPERA_DO_ERRO_MS = 10_000;
 
-const TEXTO_DA_ETAPA: Record<EtapaDaSenha, string> = {
+const TEXTO_DA_ETAPA: Record<Exclude<EtapaDaSenha, "pronto">, string> = {
   recebido: "Recebemos o seu pedido. Ele já está com a cozinha.",
   preparando: "O seu pedido está sendo preparado.",
-  pronto: "Mostre a sua senha no balcão.",
 };
+
+/** O "Pronto" e o "entregue", pelo modo (H3/H9) e, no Comer aqui, com o número da mesa quando houver (H90). */
+function textosDoModo(modo: ModoDeComer, mesa: number | null): { pronto: string; prontoApoio: string; entregue: string } {
+  if (modo === "levar") return { pronto: "Pronto! Retire no caixa.", prontoApoio: "Mostre a sua senha no caixa.", entregue: "Pedido retirado" };
+  return {
+    pronto: mesa !== null ? `Pronto! O atendente já vai levar até a mesa ${mesa}.` : "Pronto! O atendente já vai levar até a sua mesa.",
+    prontoApoio: "É só aguardar na sua mesa.",
+    entregue: "Pedido entregue",
+  };
+}
 
 const horaComSegundos = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
@@ -65,7 +77,7 @@ export function Acompanhe({ codigo }: { codigo: string }) {
       ) : !dados.encontrado ? (
         <section className="ac-cartao" data-testid="nao-encontrado">
           <h1>Não encontramos este pedido</h1>
-          <p>Confira o QR Code do comprovante ou fale com o balcão.</p>
+          <p>Confira o QR Code do comprovante ou fale com a nossa equipe.</p>
         </section>
       ) : (
         <Senha d={dados} />
@@ -77,6 +89,7 @@ export function Acompanhe({ codigo }: { codigo: string }) {
 function Senha({ d }: { d: Extract<AcompanhamentoDaSenha, { encontrado: true }> }) {
   const atual = ETAPAS_DA_SENHA.indexOf(d.etapa);
   const pronto = d.etapa === "pronto" && !d.retirado;
+  const textos = textosDoModo(d.modo, d.mesa);
   return (
     <>
       <div className="ac-senha" aria-label={`Senha ${d.senha}`}>
@@ -84,10 +97,10 @@ function Senha({ d }: { d: Extract<AcompanhamentoDaSenha, { encontrado: true }> 
         <b>{d.senha}</b>
       </div>
 
-      <section className={`ac-cartao ac-situacao${pronto ? " ac-situacao--pronto" : ""}${d.retirado ? " ac-situacao--retirado" : ""}`} aria-live="polite" data-etapa={d.retirado ? "retirado" : d.etapa}>
+      <section className={`ac-cartao ac-situacao${pronto ? " ac-situacao--pronto" : ""}${d.retirado ? " ac-situacao--retirado" : ""}`} aria-live="polite" data-etapa={d.retirado ? "retirado" : d.etapa} data-modo={d.modo}>
         {d.retirado ? (
           <>
-            <h1>Pedido retirado</h1>
+            <h1>{textos.entregue}</h1>
             <p>Bom apetite!</p>
           </>
         ) : pronto ? (
@@ -95,13 +108,13 @@ function Senha({ d }: { d: Extract<AcompanhamentoDaSenha, { encontrado: true }> 
             <div className="ac-check" aria-hidden="true">
               <Icone nome="check" traco={3} />
             </div>
-            <h1>Pronto! Retire no balcão</h1>
-            <p>{TEXTO_DA_ETAPA.pronto}</p>
+            <h1>{textos.pronto}</h1>
+            <p>{textos.prontoApoio}</p>
           </>
         ) : (
           <>
             <h1>{NOME_DA_ETAPA_DA_SENHA[d.etapa]}</h1>
-            <p>{TEXTO_DA_ETAPA[d.etapa]}</p>
+            <p>{TEXTO_DA_ETAPA[d.etapa as Exclude<EtapaDaSenha, "pronto">]}</p>
           </>
         )}
 

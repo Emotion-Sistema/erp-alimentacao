@@ -18,6 +18,17 @@ export type Turno = "manha" | "almoco" | "tarde" | "noite";
 /** H3: comer aqui (`balcao`) ou levar (`retirada`). */
 export type ModoDeComer = "aqui" | "levar";
 
+/**
+ * H90: uma mesa que o cliente pode escolher no "Comer aqui". Vem do cadastro de mesas da unidade (o mapa da loja com os
+ * números escolhidos pela gestão, `packages/dominio/src/mesas.ts`). Só o que a tela mostra: número e apelido.
+ */
+export type MesaDoTotem = {
+  /** O número que aparece na mesa e nas telas (1 a 999). */
+  numero: number;
+  /** Ex.: "Mesão". Nulo quando a mesa não tem apelido. */
+  apelido: string | null;
+};
+
 export type FormaDePagar = "pix" | "cartao";
 
 export type PrevisaoDaCozinha = {
@@ -150,6 +161,11 @@ export type PedidoDoTotem = {
   nome: string;
   /** Só no Levar: a sacola sempre vai; talheres e guardanapo são perguntados (padrão: não). */
   talheres: boolean;
+  /**
+   * H90: só no Comer aqui, o número da mesa que o cliente escolheu (e confirmou antes de pagar). Nulo no Levar. O servidor
+   * confere que a mesa existe na unidade (no PR do banco, depois da T2a).
+   */
+  mesa: number | null;
 };
 
 export type LinhaRevisada = {
@@ -191,7 +207,15 @@ export type Comprovante = {
 /** Pedido só é confirmado pelo provedor de pagamento, nunca pela tela. */
 export type SituacaoDoPagamento =
   | { estado: "aguardando" }
-  | { estado: "pago"; senha: string; previsao: PrevisaoDaCozinha; pagoEm: string; comprovante: Comprovante }
+  | {
+      estado: "pago";
+      senha: string;
+      previsao: PrevisaoDaCozinha;
+      pagoEm: string;
+      comprovante: Comprovante;
+      /** H90: a mesa que ficou registrada no pedido (só no Comer aqui; nulo no Levar ou sem mesa). */
+      mesa: number | null;
+    }
   | { estado: "vencido" }
   /** Pago, mas um item acabou no instante do pagamento: devolução automática. */
   | { estado: "devolvido"; numero: string };
@@ -247,6 +271,8 @@ export interface FonteDoTotem {
   cardapio(turno: Turno): Promise<CardapioDoTotem>;
   /** "Combina com" (H31): até 3 produtos, sempre com uma opção leve. Ids do cardápio. */
   combinaCom(produtoId: number, turno: Turno): Promise<number[]>;
+  /** H90: as mesas da unidade do totem, para o cliente escolher no "Comer aqui". Lista vazia: o totem não pergunta. */
+  mesasDaUnidade(): Promise<MesaDoTotem[]>;
   revisar(pedido: PedidoDoTotem): Promise<RevisaoDoPedido>;
   /** O total que a tela mostrou vai junto só para conferir (o servidor nunca cobra por ele). */
   pagarComPix(pedido: PedidoDoTotem, totalVistoCentavos: number): Promise<CobrancaPix>;

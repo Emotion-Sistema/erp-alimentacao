@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { abrir, abrirProduto, irAoCardapio, irAoPix, pedirUmCheddar } from "./ajudas";
+import { abrir, abrirProduto, escolherMesa, irAoCardapio, irAoPix, pedirUmCheddar } from "./ajudas";
 
 /** H8 (inatividade), H25 (chamar atendente em todas as telas) e H27 (acessibilidade). */
 
@@ -73,6 +73,8 @@ test("Chamar atendente aparece e avisa em todas as telas do cliente (H25)", asyn
   await page.getByRole("button", { name: "Toque para começar o seu pedido" }).click();
   await confereChamar(page, "início");
   await page.getByRole("button", { name: /^Comer aqui/ }).click();
+  await confereChamar(page, "mesa");
+  await escolherMesa(page);
   await confereChamar(page, "cardápio");
   await abrirProduto(page, "Cheddar E-MOTION Bacon");
   await confereChamar(page, "produto");
@@ -85,6 +87,8 @@ test("Chamar atendente aparece e avisa em todas as telas do cliente (H25)", asyn
   await page.getByRole("button", { name: "Continuar" }).click();
   await confereChamar(page, "nome");
   await page.getByRole("button", { name: "Pular, só a senha" }).click();
+  await confereChamar(page, "confirmar mesa");
+  await page.getByRole("button", { name: "Sim", exact: true }).click();
   await confereChamar(page, "como pagar");
   await page.getByRole("button", { name: /^Pix/ }).click();
   await confereChamar(page, "Pix");

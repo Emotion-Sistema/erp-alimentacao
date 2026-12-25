@@ -6,14 +6,19 @@
  *  - 10 s: a 047 (Ana) fica pronta;   25 s: a 050 (Davi) entra na cozinha;   40 s: a 046 é retirada;
  *  - 50 s: a 048 fica pronta;   100 s: a 045 (Carla) sai do "Pronto" porque passaram `MINUTOS_NO_PRONTO`;
  *  - 120 s: a 049 (Bruno) fica pronta;   200 s: a 050 fica pronta.
- * O acompanhamento anda sozinho: Recebido até 10 s, Preparando até 40 s, Pronto até 3 min e, depois, retirado.
+ * Os dois modos (H3) se misturam: 045 (mesa 7), 047 (mesa 3) e 049 (mesa 10) são "Comer aqui" (o atendente leva até a
+ * mesa, H90); 046, 048 e 050 são "Levar" (retire no caixa).
+ * O acompanhamento anda sozinho: Recebido até 10 s, Preparando até 40 s, Pronto até 3 min e, depois, entregue. O modo
+ * e a mesa saem do código (sempre os mesmos para o mesmo código; o de exemplo do README é "Comer aqui", mesa 5).
  *
  * Para revisar as telas (só nesta fonte; a real ignora):
  *  - `?simular=semrede`: a fonte sempre falha (sem conexão). Com o aparelho sem internet ela também falha;
  *  - `?simular=cheio`: o painel com muitas senhas (para ver como a TV se ajeita);
- *  - `?etapa=recebido|preparando|pronto|retirado`: o acompanhamento parado numa etapa.
+ *  - `?etapa=recebido|preparando|pronto|retirado`: o acompanhamento parado numa etapa;
+ *  - `?modo=aqui|levar`: o acompanhamento em "Comer aqui" ou "Levar";
+ *  - `?mesa=N` (1 a 999): a mesa do acompanhamento no Comer aqui; `?mesa=nenhuma`: sem mesa.
  */
-import { MINUTOS_NO_PRONTO, type AcompanhamentoDaSenha, type EtapaDaSenha, type FilaDoPainel, type FonteDoPainel, type SenhaNoPainel } from "./painel";
+import { MINUTOS_NO_PRONTO, type AcompanhamentoDaSenha, type EtapaDaSenha, type FilaDoPainel, type FonteDoPainel, type ModoDeComer, type SenhaNoPainel } from "./painel";
 
 export type EtapaFixa = EtapaDaSenha | "retirado";
 
@@ -21,6 +26,10 @@ export type OpcoesDoPainelFicticio = {
   semRede?: boolean;
   cheio?: boolean;
   etapa?: EtapaFixa | null;
+  /** O acompanhamento num modo fixo (sem isto, o modo sai do código). */
+  modo?: ModoDeComer | null;
+  /** A mesa fixa do acompanhamento (só no Comer aqui): um número, "nenhuma" (sem mesa) ou nulo (sai do código). */
+  mesa?: number | "nenhuma" | null;
   /** Relógio (os testes de tela controlam o do navegador). */
   agora?: () => number;
   /** Sem internet no aparelho (no navegador: `navigator.onLine`). */
@@ -29,25 +38,54 @@ export type OpcoesDoPainelFicticio = {
 
 const ETAPAS_FIXAS: EtapaFixa[] = ["recebido", "preparando", "pronto", "retirado"];
 const ehEtapaFixa = (v: unknown): v is EtapaFixa => typeof v === "string" && (ETAPAS_FIXAS as string[]).includes(v);
+const ehModo = (v: unknown): v is ModoDeComer => v === "aqui" || v === "levar";
 
 export function opcoesDoPainelPeloEndereco(busca: string): OpcoesDoPainelFicticio {
   const p = new URLSearchParams(busca);
   const simular = new Set((p.get("simular") ?? "").split(",").map((s) => s.trim()));
   const etapa = p.get("etapa");
-  return { semRede: simular.has("semrede"), cheio: simular.has("cheio"), etapa: ehEtapaFixa(etapa) ? etapa : null };
+  const modo = p.get("modo");
+  return {
+    semRede: simular.has("semrede"),
+    cheio: simular.has("cheio"),
+    etapa: ehEtapaFixa(etapa) ? etapa : null,
+    modo: ehModo(modo) ? modo : null,
+    mesa: mesaDoEndereco(p.get("mesa")),
+  };
+}
+
+function mesaDoEndereco(v: string | null): number | "nenhuma" | null {
+  if (v === "nenhuma") return "nenhuma";
+  const n = Number(v);
+  return v !== null && /^\d{1,3}$/.test(v) && n >= 1 ? n : null;
 }
 
 /** Uma senha do roteiro: segundos contados da abertura da tela (negativo: antes de abrir). */
-type SenhaDoRoteiro = { senha: string; nome: string | null; entra: number; pronto: number | null; retira: number | null };
+type SenhaDoRoteiro = {
+  senha: string;
+  nome: string | null;
+  modo: ModoDeComer;
+  /** Só no Comer aqui (H90). */
+  mesa: number | null;
+  entra: number;
+  pronto: number | null;
+  retira: number | null;
+};
 
 const ROTEIRO: SenhaDoRoteiro[] = [
-  { senha: "045", nome: "Carla", entra: -900, pronto: -200, retira: null },
-  { senha: "046", nome: null, entra: -800, pronto: -60, retira: 40 },
-  { senha: "047", nome: "Ana", entra: -500, pronto: 10, retira: null },
-  { senha: "048", nome: null, entra: -300, pronto: 50, retira: null },
-  { senha: "049", nome: "Bruno", entra: -120, pronto: 120, retira: null },
-  { senha: "050", nome: "Davi", entra: 25, pronto: 200, retira: null },
+  { senha: "045", nome: "Carla", modo: "aqui", mesa: 7, entra: -900, pronto: -200, retira: null },
+  { senha: "046", nome: null, modo: "levar", mesa: null, entra: -800, pronto: -60, retira: 40 },
+  { senha: "047", nome: "Ana", modo: "aqui", mesa: 3, entra: -500, pronto: 10, retira: null },
+  { senha: "048", nome: null, modo: "levar", mesa: null, entra: -300, pronto: 50, retira: null },
+  { senha: "049", nome: "Bruno", modo: "aqui", mesa: 10, entra: -120, pronto: 120, retira: null },
+  { senha: "050", nome: "Davi", modo: "levar", mesa: null, entra: 25, pronto: 200, retira: null },
 ];
+
+/**
+ * Mesas do painel cheio. Inclui uma de 3 algarismos (o cadastro aceita até 999) e uma sem mesa, para conferir que a
+ * etiqueta cabe no cartão em todos os casos.
+ */
+const MESAS_DO_CHEIO = [11, null, 9, 108, 4, null, 2, 6, 8, 5];
 
 const NOMES_DE_EXEMPLO = ["Ana", "Bruno", "Carla", "Davi", "Elisa", "Fábio", null, "Gabi", null, "Heitor", "Iara", null];
 
@@ -56,6 +94,9 @@ function roteiroCheio(): SenhaDoRoteiro[] {
   return Array.from({ length: 26 }, (_, i) => ({
     senha: String(60 + i).padStart(3, "0"),
     nome: NOMES_DE_EXEMPLO[i % NOMES_DE_EXEMPLO.length] ?? null,
+    // A cada três, uma é "Levar".
+    modo: i % 3 === 1 ? "levar" : "aqui",
+    mesa: i % 3 === 1 ? null : (MESAS_DO_CHEIO[i % MESAS_DO_CHEIO.length] ?? null),
     entra: -2000 + i * 60,
     pronto: i < 10 ? -280 + i * 20 : null,
     retira: null,
@@ -69,11 +110,25 @@ const RETIRADO_EM_S = 180;
 const CODIGO = /^[A-Za-z0-9_-]{20,64}$/;
 const PREVISAO_MIN = 18;
 
-/** Senha de exemplo tirada do código (sempre a mesma para o mesmo código). */
-function senhaDoCodigo(codigo: string): string {
+function resumoDoCodigo(codigo: string): number {
   let h = 7;
   for (const c of codigo) h = (h * 31 + c.charCodeAt(0)) % 9973;
-  return String((h % 199) + 1).padStart(3, "0");
+  return h;
+}
+
+/** Senha de exemplo tirada do código (sempre a mesma para o mesmo código). */
+function senhaDoCodigo(codigo: string): string {
+  return String((resumoDoCodigo(codigo) % 199) + 1).padStart(3, "0");
+}
+
+/** Mesa de exemplo tirada do código (1 a 11, como o mapa padrão da loja). */
+function mesaDoCodigo(codigo: string): number {
+  return (resumoDoCodigo(codigo) % 11) + 1;
+}
+
+/** Modo de exemplo tirado do código (sempre o mesmo para o mesmo código). */
+function modoDoCodigo(codigo: string): ModoDeComer {
+  return Math.floor(resumoDoCodigo(codigo) / 199) % 2 === 0 ? "levar" : "aqui";
 }
 
 export function criarFontePainelFicticia(o: OpcoesDoPainelFicticio = {}): FonteDoPainel {
@@ -95,7 +150,7 @@ export function criarFontePainelFicticia(o: OpcoesDoPainelFicticio = {}): FonteD
       const t = (agora() - inicio) / 1000;
       const quando = (s: number) => new Date(inicio + s * 1000).toISOString();
       const vale = roteiro.filter((r) => r.entra <= t && !(r.retira !== null && r.retira <= t) && !(r.pronto !== null && t >= r.pronto + MINUTOS_NO_PRONTO * 60));
-      const comoSenha = (r: SenhaDoRoteiro): SenhaNoPainel => ({ senha: r.senha, primeiroNome: r.nome, prontoEm: r.pronto !== null && r.pronto <= t ? quando(r.pronto) : null });
+      const comoSenha = (r: SenhaDoRoteiro): SenhaNoPainel => ({ senha: r.senha, primeiroNome: r.nome, prontoEm: r.pronto !== null && r.pronto <= t ? quando(r.pronto) : null, modo: r.modo, mesa: r.modo === "aqui" ? r.mesa : null });
       const prontos = vale.filter((r) => r.pronto !== null && r.pronto <= t).sort((a, b) => b.pronto! - a.pronto!);
       const preparando = vale.filter((r) => r.pronto === null || r.pronto > t).sort((a, b) => a.entra - b.entra);
       return { preparando: preparando.map(comoSenha), prontos: prontos.map(comoSenha), lidoEm: new Date(agora()).toISOString() };
@@ -110,10 +165,13 @@ export function criarFontePainelFicticia(o: OpcoesDoPainelFicticio = {}): FonteD
       const t = (agoraMs - comeco) / 1000;
       const etapa: EtapaFixa = o.etapa ?? (t < PREPARANDO_ATE_S ? "recebido" : t < PRONTO_ATE_S ? "preparando" : t < RETIRADO_EM_S ? "pronto" : "retirado");
       const retirado = etapa === "retirado";
+      const modo = o.modo ?? modoDoCodigo(codigo);
       const naCozinha = etapa === "recebido" || etapa === "preparando";
       return {
         encontrado: true,
         senha: senhaDoCodigo(codigo),
+        modo,
+        mesa: modo === "levar" || o.mesa === "nenhuma" ? null : (o.mesa ?? mesaDoCodigo(codigo)),
         etapa: retirado ? "pronto" : etapa,
         previsao: naCozinha ? { faixa: "15 a 20 min", prontoPorVolta: new Date(comeco + PREVISAO_MIN * 60_000).toISOString() } : null,
         retirado,
