@@ -251,6 +251,12 @@ pelo worker. O processo da loja (papel `erp_loja`), o único exposto à internet
   - o "pago", o "a devolver" e o "devolvido";
   - qualquer gravação do pagamento do provedor (identificador, valor pago, hora) e da hora da consulta.
   Sem o "pago", o gatilho da rodada (0077) não deixa o pedido ir para a cozinha.
+- Na HOMOLOGAÇÃO (e no treino), o simulador ainda deixa uma loja comprometida "pagar" pelo banco simulado
+  (`pagarNoBanco`, o mesmo que o botão "Simular pagamento" faz): o worker consulta o banco simulado, acha o pagamento e
+  confirma. É de propósito (é o que permite testar o fluxo inteiro sem banco de verdade) e nunca vale em produção: o
+  simulador não liga com `ERP_AMBIENTE=producao` nem sem declaração (`infra/conferir-sem-simulador.sh`).
+- As conferências pedidas de um provedor que o worker não tem são limpas na hora, sem consulta, e não entram na volta (a
+  fila das pedidas não trava; revisão do PR 468). O worker registra um aviso uma vez por nome de provedor.
 - A loja perdeu o acesso ao registro dos avisos (`pix_aviso`). Com a inserção, ela gravaria um "já tratado" falso e o
   aviso verdadeiro viraria "repetido".
 
@@ -262,6 +268,11 @@ pelo worker. O processo da loja (papel `erp_loja`), o único exposto à internet
   Outro corpo, outra conta ou um pedido de antes da 0132 recebe 409 sem nenhum dado e sem link (sonda S2);
 - o link vencido continua com a resposta "carrinho encerrado" (a loja troca a chave), antes da conferência do corpo;
 - no máximo 5 links novos a cada 10 minutos por pedido pelo "Pagar" repetido, além do teto de 20.
+- a trava do "Pagar", do link novo da conta ("Acompanhar") e do carrinho do Clube é a mesma: `loja_pedido:<resumo da
+  chave>` (revisão do PR 468: antes o "Pagar" travava pela chave em texto e o link da conta pelo resumo, e os dois juntos
+  passavam do teto de 20 links);
+- **fica em texto:** `clube_carrinho.chave` (o carrinho guardado do membro do Clube). O ataque com ela fica coberto pela
+  conferência do corpo e da conta (o carrinho do Clube é sempre de conta logada, e a conta entra no resumo do corpo).
 
 ## Hipóteses para o "ok" do responsável
 

@@ -19,6 +19,7 @@ import {
   apagarContaDoCliente,
   CARRINHO_JA_VIROU_PEDIDO,
   PAGAR_REPETIDO_DIFERENTE,
+  resumoDaChaveDoCarrinho,
   MOTIVO_CARRINHO_ENCERRADO,
   CARTAO_NAO_CONFIRMADO,
   conferirPagamentosOnline,
@@ -598,6 +599,45 @@ describe("a conta do cliente e a exclusão a pedido (LGPD)", () => {
     for (let i = 2; i < LINKS_POR_PEDIDO; i++) await linkDoPedidoDaConta(loja, eu.segredo, { ref: meu.ref });
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido_link WHERE loja_pedido_id = ${meu.ref}`.execute(db)).rows[0]!.n).toBe(LINKS_POR_PEDIDO);
     expect((await erroDe(linkDoPedidoDaConta(loja, eu.segredo, { ref: meu.ref }))).codigo).toBe("conflito");
+  });
+
+  it("corrida: o 'Pagar' repetido e o 'Acompanhar' da conta ao mesmo tempo, com 19 links: a mesma trava, nunca passam do teto de 20", async () => {
+    const eu = await novaConta();
+    const p = await pagar({ receber: "retirada", contaId: eu.contaId });
+    const [meu] = await pedidosDaConta(loja, eu.contaId);
+    const links = async () => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido_link WHERE loja_pedido_id = ${meu!.ref}`.execute(db)).rows[0]!.n;
+    for (let i = 1; i < LINKS_POR_PEDIDO - 1; i++) await linkDoPedidoDaConta(loja, eu.segredo, { ref: meu!.ref });
+    expect(await links()).toBe(LINKS_POR_PEDIDO - 1);
+    // Os links "antigos" (só no banco de teste): o teto do "Pagar" repetido por janela não entra nesta corrida.
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`UPDATE loja_pedido_link SET criado_em = criado_em - interval '1 hour' WHERE loja_pedido_id = ${meu!.ref}`.execute(trx);
+    });
+    // Outra conexão segura a trava do pedido (o resumo da chave, a que o "Acompanhar" usa): os dois têm de esperar por ela.
+    let soltar = () => undefined as void;
+    const solta = new Promise<void>((ok) => (soltar = ok));
+    let segurando = () => undefined as void;
+    const segura = new Promise<void>((ok) => (segurando = ok));
+    const trava = db.transaction().execute(async (trx) => {
+      await sql`SELECT pg_advisory_xact_lock(hashtext(${`loja_pedido:${resumoDaChaveDoCarrinho(p.chave)}`}))`.execute(trx);
+      segurando();
+      await solta;
+    });
+    await segura;
+    let terminou = 0;
+    const corrida = [
+      pagarPedidoOnline(loja, p.corpo, { contaId: eu.contaId }, pix).finally(() => terminou++),
+      linkDoPedidoDaConta(loja, eu.segredo, { ref: meu!.ref }).finally(() => terminou++),
+    ].map((x) => x.then(() => "ok" as const, (e: unknown) => (e instanceof ErroDeRegra ? e.codigo : e)));
+    await new Promise((ok) => setTimeout(ok, 700));
+    // Nenhum dos dois passou com a trava segura (antes, o "Pagar" travava pela chave em texto e passava).
+    expect(terminou).toBe(0);
+    expect(await links()).toBe(LINKS_POR_PEDIDO - 1);
+    soltar();
+    await trava;
+    const r = await Promise.all(corrida);
+    expect([...r].sort()).toEqual(["conflito", "ok"]);
+    expect(await links()).toBe(LINKS_POR_PEDIDO);
   });
 
   it("pedido feito COM conta: rua, número e complemento só para a conta dona; só o link (sem sessão, ou outra conta): o bairro; pedido de convidado: o endereço para quem tem o link", async () => {

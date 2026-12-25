@@ -339,11 +339,18 @@ const relogioDoOnline = setInterval(voltaDoOnline, ONLINE_A_CADA_MS);
 const PEDIDAS_A_CADA_MS = 1_000;
 let pedidasEmAndamento: Promise<void> | null = null;
 let erroDasPedidas = { texto: "", em: 0 };
+/** Os provedores sem ligar neste worker já avisados (um aviso por nome, não um a cada segundo; revisão do PR 468). */
+const provedoresJaAvisados = new Set<string>();
 function voltaDasPedidas() {
   if (saindo || pedidasEmAndamento) return;
   pedidasEmAndamento = conferirPagamentosPedidos(db, pix.provedor, { cartao: cartao.provedor })
     .then((r) => {
-      if (r.pagas > 0 || r.semProvedor > 0) log(r.semProvedor > 0 ? "erro" : "info", "conferências pedidas pela loja", r);
+      for (const nome of r.provedoresSemLigar)
+        if (!provedoresJaAvisados.has(nome)) {
+          provedoresJaAvisados.add(nome);
+          log("aviso", "conferência pedida de um provedor que este worker não tem: limpa sem consultar (a conferência normal não a confirma)", { provedor: nome });
+        }
+      if (r.pagas > 0) log("info", "conferências pedidas pela loja", { conferidas: r.conferidas, pagas: r.pagas });
     })
     .catch((erro: unknown) => {
       const texto = erro instanceof Error ? erro.message : String(erro);

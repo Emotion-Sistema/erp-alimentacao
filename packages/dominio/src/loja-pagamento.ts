@@ -348,7 +348,9 @@ export async function pagarPedidoOnline(
   const corpoResumo = resumoDoCorpoDoPagar(d.chave, opcoes.contaId, d);
   const criado = await db.transaction().execute(async (trx) => {
     // 1. A chave do carrinho: a mesma chave com o MESMO corpo devolve o mesmo pedido (nada novo gravado além do link).
-    await sql`SELECT pg_advisory_xact_lock(hashtext(${`loja_pedido:${d.chave}`}))`.execute(trx);
+    // A trava é pelo RESUMO da chave, a mesma do link novo da conta e do carrinho do Clube (revisão do PR 468): o "Pagar"
+    // e o "Acompanhar" da conta ao mesmo tempo nunca passam juntos do teto de links.
+    await sql`SELECT pg_advisory_xact_lock(hashtext(${`loja_pedido:${chaveNoBanco}`}))`.execute(trx);
     const ja = (await sql<{ id: number; links: number; recentes: number; vale: boolean; corpo: string | null }>`
       SELECT o.id, (SELECT count(*)::int FROM loja_pedido_link l WHERE l.loja_pedido_id = o.id) AS links,
         (SELECT count(*)::int FROM loja_pedido_link l WHERE l.loja_pedido_id = o.id
@@ -1197,7 +1199,7 @@ export async function conferirPagamentosOnline(
  * UMA conferência pedida pela loja (Portão 3, M2): consulta o provedor da cobrança e trata o que achou pelo mesmo caminho
  * da conferência normal (pago: libera para a cozinha; recusado: encerra). Depois, responde à loja (limpa o pedido de
  * conferência, só o que já estava pedido antes da consulta). Do worker; nos testes e no treino, a ConferenciaPedida.
- * Nulo: a cobrança não existe, não está aberta, ou o provedor dela não está ligado aqui (o pedido fica para quem tem).
+ * Nulo: a cobrança não existe, não está aberta, ou o provedor dela não está ligado aqui (o pedido é limpo do mesmo jeito).
  */
 export async function conferirPagamentoPedido(
   db: Banco,
@@ -1218,7 +1220,12 @@ export async function conferirPagamentoPedido(
     return null;
   }
   const prov = [provedores.pix, provedores.cartao].find((x) => x && x.nome === lp.provedor) ?? null;
-  if (!prov) return null;
+  // O provedor dela não está ligado aqui: responde mesmo assim (a loja para de esperar e a tela continua perguntando; a
+  // conferência normal fica com quem tem o provedor). Nunca fica pedida, nem trava a fila das pedidas (revisão do PR 468).
+  if (!prov) {
+    await responder();
+    return null;
+  }
   try {
     return await conferirUmPagamentoOnline(db, pagamentoId, prov, espera);
   } finally {
@@ -1230,17 +1237,26 @@ export async function conferirPagamentoPedido(
  * As conferências pedidas pela loja (Portão 3, M2), a cada segundo no worker: o cartão logo depois de cobrar e o "Simular
  * pagamento" da homologação. Cada uma consultada uma vez por pedido (a mesma cobrança, no máximo a cada 2 s); o pedido
  * velho (mais de 10 minutos) ou de cobrança já encerrada só é limpo. O resto fica para a conferência normal (a cada 30 s).
+ * Só as cobranças dos provedores ligados neste worker entram na lista (revisão do PR 468, MÉDIO): as de um provedor que ele
+ * não tem são limpas na hora (a loja para de esperar), sem consultar e sem tomar o lugar das outras na volta.
+ * `provedoresSemLigar`: os nomes desses provedores nesta volta (o worker registra um aviso uma vez por nome).
  */
 export async function conferirPagamentosPedidos(
   db: Banco,
   pix: ProvedorPix | null,
   opcoes: { cartao?: ProvedorCartao | null; esperaDoProvedorMs?: number; porVolta?: number } = {},
-): Promise<{ conferidas: number; pagas: number; semProvedor: number }> {
-  const r = { conferidas: 0, pagas: 0, semProvedor: 0 };
+): Promise<{ conferidas: number; pagas: number; semProvedor: number; provedoresSemLigar: string[] }> {
+  const nomes = [pix?.nome, opcoes.cartao?.nome].filter((n): n is string => typeof n === "string");
   await sql`UPDATE loja_pagamento SET conferir_pedido_em = NULL WHERE conferir_pedido_em IS NOT NULL
     AND (estado NOT IN ('criando', 'aguardando') OR conferir_pedido_em < now() - make_interval(mins => ${CONFERENCIA_PEDIDA_VALE_MINUTOS}))`.execute(db);
+  const semLigar = (
+    await sql<{ provedor: string }>`UPDATE loja_pagamento SET conferir_pedido_em = NULL WHERE conferir_pedido_em IS NOT NULL
+      AND provedor <> ALL(${nomes}::text[]) RETURNING provedor`.execute(db)
+  ).rows;
+  const r = { conferidas: 0, pagas: 0, semProvedor: semLigar.length, provedoresSemLigar: [...new Set(semLigar.map((x) => x.provedor))].sort() };
+  if (!nomes.length) return r;
   const lista = (
-    await sql<{ id: number }>`SELECT id FROM loja_pagamento WHERE conferir_pedido_em IS NOT NULL
+    await sql<{ id: number }>`SELECT id FROM loja_pagamento WHERE conferir_pedido_em IS NOT NULL AND provedor = ANY(${nomes}::text[])
       AND (conferida_em IS NULL OR conferida_em < now() - interval '2 seconds') ORDER BY conferir_pedido_em LIMIT ${opcoes.porVolta ?? CONFERENCIA_ONLINE.porVolta}`.execute(db)
   ).rows;
   for (const x of lista) {

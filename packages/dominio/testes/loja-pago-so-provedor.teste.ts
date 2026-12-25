@@ -16,6 +16,8 @@ import { sql, type Banco } from "@erp/banco";
 import {
   conferirEstoque,
   conferirPagamentoPedido,
+  encerrarSemPagamento,
+  pedirConferencia,
   conferirPagamentosPedidos,
   ErroDeRegra,
   LINKS_DO_PAGAR_REPETIDO,
@@ -293,8 +295,42 @@ describe("M2: a loja pública não confirma pagamento online (só o provedor, pe
   });
 });
 
+describe("as conferências pedidas: um provedor que o worker não tem não trava a fila (revisão do PR 468, MÉDIO)", () => {
+  it("pedidos de um provedor desconhecido são limpos sem consulta e não tomam o lugar do Pix legítimo na volta", async () => {
+    // 4 cobranças de um provedor que este worker não tem ("sim_outro"), pedidas ANTES da legítima; a volta só pega 3.
+    const outros: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      const c = retirada();
+      await pagarPedidoOnline(loja, c, { contaId: null }, comNome(new ProvedorPixSimulado(loja), "sim_outro"));
+      const x = await doCarrinho(c.chave);
+      await pedirConferencia(loja, x.pagamento);
+      outros.push(x.pagamento);
+    }
+    const c = retirada();
+    await pagarPedidoOnline(loja, c, { contaId: null }, pixDe(loja));
+    const x = await doCarrinho(c.chave);
+    await pixDe(loja).pagarNoBanco(x.txid!);
+    await pedirConferencia(loja, x.pagamento);
+    const r = await conferirPagamentosPedidos(worker, pixDe(worker), { cartao: cartaoDe(worker), porVolta: 3 });
+    // Na PRIMEIRA volta: o Pix legítimo confirmado; os desconhecidos limpos (a loja para de esperar), sem consulta.
+    expect(await doCarrinho(c.chave)).toMatchObject({ estado: "pago", pedida: false });
+    expect(await efeitos(x.pedido)).toEqual({ baixas: 1, tickets: 1, pagos: 1 });
+    expect(r.provedoresSemLigar).toContain("sim_outro");
+    expect(r.semProvedor).toBeGreaterThanOrEqual(4);
+    const outrosAgora = (await sql<{ estado: string; pedida: boolean; conferida: boolean }>`
+      SELECT estado, conferir_pedido_em IS NOT NULL AS pedida, conferida_em IS NOT NULL AS conferida FROM loja_pagamento WHERE id = ANY(${outros}::int[])`.execute(db)).rows;
+    expect(outrosAgora).toEqual(outros.map(() => ({ estado: "aguardando", pedida: false, conferida: false })));
+    // A conferência de UM pedido de provedor desconhecido (o caminho direto) também limpa o pedido, sem consultar.
+    await pedirConferencia(loja, outros[0]!);
+    expect(await conferirPagamentoPedido(worker, outros[0]!, { pix: pixDe(worker) })).toBeNull();
+    expect((await sql<{ pedida: boolean }>`SELECT conferir_pedido_em IS NOT NULL AS pedida FROM loja_pagamento WHERE id = ${outros[0]!}`.execute(db)).rows[0]!.pedida).toBe(false);
+    // Os de mentira saem (vencidos, pelo papel do worker): nenhum Pix fica aberto para os outros arquivos.
+    for (const id of outros) expect(await encerrarSemPagamento(worker, id, "expirado")).toBe(true);
+  });
+});
+
 describe("M5: a chave do carrinho não é a senha do pedido", () => {
-  it("no banco fica só o resumo da chave (o código e o banco calculam o mesmo); nada guarda a chave em texto", async () => {
+  it("no banco fica só o resumo da chave (o código e o banco calculam o mesmo); a linha de loja_pedido não guarda a chave em texto (o carrinho do Clube, clube_carrinho.chave, continua em texto)", async () => {
     const c = retirada();
     await pagarPedidoOnline(loja, c, { contaId: null }, pixDe(loja));
     const linha = (await sql<{ j: string; chave: string; sql: string }>`

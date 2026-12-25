@@ -82,7 +82,8 @@ BEGIN
   -- A mesma trava do "Pagar" para esta chave (revisão do PR 401, item 6): um "Pagar" em andamento com a chave termina antes
   -- (e o carrinho fica como estava), ou este guardar termina antes do "Pagar" gravar o pedido. Depois, uma volta por conta
   -- (dois aparelhos ao mesmo tempo não passam juntos do teto). O "Pagar" não pega a trava da conta: sem espera cruzada.
-  PERFORM pg_advisory_xact_lock(hashtext('loja_pedido:' || p_chave));
+  -- Desde a 0132, a trava é pelo RESUMO da chave (a mesma do "Pagar" e do link novo da conta).
+  PERFORM pg_advisory_xact_lock(hashtext('loja_pedido:' || loja_chave_resumo(p_chave)));
   PERFORM pg_advisory_xact_lock(hashtext('clube_carrinho:' || p_conta));
   IF clube_membro_ativo(p_conta) IS NULL OR EXISTS (SELECT 1 FROM cliente_conta_fim f WHERE f.conta_id = p_conta) THEN
     RETURN false;
