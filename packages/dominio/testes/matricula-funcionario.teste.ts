@@ -195,9 +195,9 @@ describe("a matrícula: dada pelo banco, única, não muda", () => {
     expect(new Set(r.map((x) => x.matricula)).size).toBe(20);
   });
 
-  it("só o autor técnico da loja online fica sem matrícula", async () => {
-    const sem = await sql<{ login: string }>`SELECT login FROM usuario WHERE matricula IS NULL`.execute(db);
-    expect(sem.rows.map((x) => x.login)).toEqual(["sistema.loja_online"]);
+  it("só os autores técnicos (o da loja online e, desde a 0118, o do totem) ficam sem matrícula", async () => {
+    const sem = await sql<{ login: string }>`SELECT login FROM usuario WHERE matricula IS NULL ORDER BY login`.execute(db);
+    expect(sem.rows.map((x) => x.login)).toEqual(["sistema.loja_online", "sistema.totem"]);
   });
 
   it("a lista e a sessão mostram a matrícula; o supervisor (só vê) também vê a matrícula", async () => {

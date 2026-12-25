@@ -58,6 +58,9 @@ export const ACOES = [
   "codigos.desbloquear",
   "estacoes.gerenciar", // cadastrar e revogar tablets da cozinha
   "estacoes.ver", // tela Geral: quem está em cada estação
+  // Totens de autoatendimento (decisão 0066, PR T1a; HIPÓTESE H35): cadastrar, gerar o código de pareamento, ver e revogar
+  // os totens da unidade (Configurações, Totens). Os sócios, o administrador e o programador; o gerente (não sócio), não.
+  "totens.gerenciar",
   "auditoria.ver",
   "configuracao.gerenciar",
   // Horários (gerência para cima, 14/11/2026; decisão 0041): turnos e margem de troca
@@ -305,7 +308,8 @@ export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
   // Decisão 0052 (RC-07 §4.2, 18/11/2026): edita o site, mas não publica.
   // Decisão 0062 (15/12/2026): a chave do desconto de funcionário é só dos sócios e do administrador.
   // Decisão 0064: opera a tela da cafeteria.
-  gerente: [...sem(TUDO, ACOES_FINANCEIRAS, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", "funcionarios.desconto"), "producao.cafeteria", "clube.conferir_entradas"],
+  // Decisão 0066 (H35, hipótese): não gerencia os totens.
+  gerente: [...sem(TUDO, ACOES_FINANCEIRAS, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", "funcionarios.desconto", "totens.gerenciar"), "producao.cafeteria", "clube.conferir_entradas"],
   financeiro: [
     "financeiro.ver",
     "financeiro.gerenciar",

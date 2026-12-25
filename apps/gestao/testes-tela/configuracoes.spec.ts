@@ -425,14 +425,15 @@ test("financeiro: Configurações pelo aplicativo Cadastros, só horários e tip
 });
 
 // O sócio gerente vê também a seção Motoboys (o pagamento dos motoboys, só os sócios; decisão 0073); o administrador, não.
+// Os dois veem os Totens (decisão 0066, H35).
 for (const cargo of ["administrador", "gerente_geral"] as const) {
-  test(`${cargo}: as seções (com a Loja online, decisão 0051, a Nota fiscal, decisão 0048, e, só o sócio, Motoboys) e o desconto de funcionário para mudar`, async ({ page }) => {
+  test(`${cargo}: as seções (com a Loja online, decisão 0051, a Nota fiscal, decisão 0048, os Totens, decisão 0066, e, só o sócio, Motoboys) e o desconto de funcionário para mudar`, async ({ page }) => {
     await entrar(page, cargo.replace("_", "."), true);
     await page.goto("/configuracoes");
     await expect(secoes(page)).toHaveText(
       cargo === "gerente_geral"
-        ? ["Caixa", "Loja e horários", "Cozinha e previsão", "Cardápio e site", "Loja online", "Motoboys", "Nota fiscal"]
-        : ["Caixa", "Loja e horários", "Cozinha e previsão", "Cardápio e site", "Loja online", "Nota fiscal"],
+        ? ["Caixa", "Loja e horários", "Cozinha e previsão", "Cardápio e site", "Loja online", "Motoboys", "Totens", "Nota fiscal"]
+        : ["Caixa", "Loja e horários", "Cozinha e previsão", "Cardápio e site", "Loja online", "Totens", "Nota fiscal"],
     );
     await expect(page.getByTestId("porcento-funcionario")).toBeVisible();
     await expect(page.getByTestId("desconto-so-leitura")).toHaveCount(0);

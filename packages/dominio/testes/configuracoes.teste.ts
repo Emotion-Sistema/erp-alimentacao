@@ -33,9 +33,10 @@ describe("configurações num lugar só (decisão 0042, parte 8)", () => {
     expect(TELAS_DE_CONFIGURACAO.filter((t) => t.caminhoAntigo === null).map((t) => [t.codigo, t.acao])).toEqual([
       ["loja-online", "delivery.configurar"],
       ["motoboys", "motoboys.regra_pagamento"],
+      ["totens", "totens.gerenciar"],
       ["fiscal", "fiscal.configurar"],
     ]);
-    expect([...ACOES_DAS_CONFIGURACOES].sort()).toEqual(["cadastros.ver", "caixa.configurar", "delivery.configurar", "estacoes.ver", "fiscal.configurar", "horarios.gerenciar", "motoboys.regra_pagamento", "site.precos"]);
+    expect([...ACOES_DAS_CONFIGURACOES].sort()).toEqual(["cadastros.ver", "caixa.configurar", "delivery.configurar", "estacoes.ver", "fiscal.configurar", "horarios.gerenciar", "motoboys.regra_pagamento", "site.precos", "totens.gerenciar"]);
   });
 
   it("cada cargo vê só as telas que já abria; seção sem tela some", () => {
@@ -46,7 +47,10 @@ describe("configurações num lugar só (decisão 0042, parte 8)", () => {
     }
     // Escrito à mão (matriz de permissoes.ts, decisões 0011 e 0041).
     expect(secoesDoCargo("gerente").map((s) => s.codigo)).toEqual(["caixa", "loja", "cozinha", "cardapio", "loja-online"]);
-    expect(telasDo("dono")).toEqual(["caixa", "horarios", "turnos", "tipos-producao", "estacoes", "precos-site", "loja-online", "motoboys", "fiscal"]);
+    expect(telasDo("dono")).toEqual(["caixa", "horarios", "turnos", "tipos-producao", "estacoes", "precos-site", "loja-online", "motoboys", "totens", "fiscal"]);
+    // Os totens (decisão 0066, H35): sócios, administrador e programador; o gerente (não sócio), não.
+    expect(telasDo("administrador")).toContain("totens");
+    expect(telasDo("gerente")).not.toContain("totens");
     // A regra de quanto o motoboy recebe (decisão 0073): só os sócios (e o programador); o administrador não.
     expect(telasDo("administrador")).not.toContain("motoboys");
     expect(telasDo("supervisor")).toEqual(["horarios", "tipos-producao", "estacoes"]);
@@ -65,6 +69,7 @@ describe("configurações num lugar só (decisão 0042, parte 8)", () => {
     expect(enderecoDaTela("loja-online")).toBe("/configuracoes?secao=loja-online&tela=loja-online");
     expect(enderecoDaTela("fiscal")).toBe("/configuracoes?secao=fiscal&tela=fiscal");
     expect(enderecoDaTela("motoboys")).toBe("/configuracoes?secao=motoboys&tela=motoboys");
+    expect(enderecoDaTela("totens")).toBe("/configuracoes?secao=totens&tela=totens");
   });
 
   it("quem muda o desconto de funcionário e quem é avisado da tolerância: os nomes reais dos cargos", () => {

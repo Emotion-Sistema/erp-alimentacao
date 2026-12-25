@@ -57,6 +57,9 @@
   para pagar na entrega continua só com **`pagamento.marcar_pago`** (caixa e programador), na prestação de contas; a falta de
   dinheiro do motoboy é registrada por quem organiza os motoboys (`motoboys.organizar`). Quem entregou nunca marca Pago nem
   registra a falta do pedido que entregou (domínio e banco).
+- Atualizada em 25/12/2026 (decisão 0066, PR T1a; **HIPÓTESE H35**, a confirmar pelo responsável): ação nova
+  **`totens.gerenciar`** (Configurações, Totens: cadastrar o totem, gerar o código de pareamento, ver e revogar). Fica no
+  TUDO (sócios, administrador e, como toda ação, o programador); o gerente (não sócio) não tem.
 - Atualizada em 24/12/2026, noite (decisão 0072, parte 6b; H138 aprovada pela autorização do responsável de 24/12/2026):
   ação nova **`clube.enviar_campanhas`** (ligar ou desligar a chave geral "Campanhas do Clube", ver a prévia de quantos
   recebem e tocar em "Enviar agora"; mandar mensagem a clientes é decisão dos sócios, CLAUDE.md). Exclusiva de **sócio
@@ -90,6 +93,7 @@ A permissão vem **só do cargo ativo**. O que não está listado é recusado e 
 | Ligar minha conta da loja online: gerar o próprio código de uso único do desconto de funcionário (decisão 0061; `loja_online.ligar_minha_conta`; todos os cargos têm a ação, menos o contador externo, decisão 0062, H7 de 17/12/2026; só gera quem está com a chave "Desconto de funcionário" em "sim", decisão 0062) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
 | Ligar ou desligar o desconto de funcionário de cada pessoa (chave do cadastro, vale no caixa e na loja online; decisão 0062; `funcionarios.desconto`; ninguém muda a própria) | ✓ | | | | | | | | | |
 | Cadastrar estações / ver estações | ✓ / ✓ | ✓ / ✓ | | – / ✓ | | | | | | |
+| Totens de autoatendimento: cadastrar, gerar o código de pareamento, ver e revogar (`totens.gerenciar`; decisão 0066, PR T1a; **hipótese H35**; e o programador) | ✓ | | | | | | | | | |
 | Ver auditoria | ✓ | ✓ | | | | | | | | |
 | Configuração do sistema | ✓ | | | | | | | | | |
 | Enviar comunicados e ver quem leu (E05, decisão 0013) | ✓ | ✓ | | | | | | | | |

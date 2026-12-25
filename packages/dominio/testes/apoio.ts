@@ -121,6 +121,37 @@ export async function bancoDaLoja(db: Banco): Promise<Banco> {
 }
 
 /**
+ * Uma conexão no papel do totem de autoatendimento (`erp_totem`, decisão 0066, migração 0118), com as MESMAS permissões
+ * que a implantação aplica (permissoesDoTotem), como `bancoDaLoja`.
+ */
+export async function bancoDoTotem(db: Banco): Promise<Banco> {
+  const { permissoesDoTotem } = await import("../../banco/src/papeis-regras");
+  await sql`DO $$ BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_totem') THEN CREATE ROLE erp_totem NOLOGIN; END IF;
+    END $$`.execute(db);
+  await sql`GRANT erp_totem TO CURRENT_USER WITH INHERIT FALSE, SET TRUE`.execute(db);
+  await sql.raw(permissoesDoTotem()).execute(db);
+  const u = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
+  u.searchParams.set("options", "-c role=erp_totem -c plan_cache_mode=force_generic_plan");
+  return criarBanco(u.href, 5);
+}
+
+/**
+ * Pareamento do totem (migração 0118): as janelas dos limites (10 minutos por IP, 15 minutos somando todas) são do banco
+ * inteiro. Antes de cada teste que depende delas, as tentativas já gravadas saem da janela (recuam 16 minutos) e o aviso de
+ * muitos erros sai da janela de uma hora (recua 61 minutos). Só no banco de teste e só pelo usuário dos testes (superusuário), com os gatilhos desligados nesta
+ * transação.
+ */
+export async function zerarJanelaDoTotem(db: Banco) {
+  if (!/_teste(\?|$)/.test(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste")) throw new Error("Só no banco de teste.");
+  await db.transaction().execute(async (trx) => {
+    await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+    await sql`UPDATE totem_tentativa SET criada_em = criada_em - interval '16 minutes' WHERE criada_em > now() - interval '16 minutes'`.execute(trx);
+    await sql`UPDATE aviso SET criado_em = criado_em - interval '61 minutes' WHERE tipo = 'totem.pareamento_erros' AND criado_em > now() - interval '61 minutes'`.execute(trx);
+  });
+}
+
+/**
  * Código de uso único da loja (decisão 0061): a janela de 15 minutos do limite de tentativas (por conta e no total) é do
  * banco inteiro, e a suíte divide o mesmo banco. Antes de cada teste que depende dela, as tentativas já gravadas saem da
  * janela (a hora delas recua 16 minutos), para o teste não depender do que os outros arquivos gastaram. Só no banco de
