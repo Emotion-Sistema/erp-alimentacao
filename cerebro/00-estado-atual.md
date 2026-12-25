@@ -3,6 +3,17 @@
 Atualizado em: 24/12/2026
 
 ## Em que pé estamos
+- **26/12, noite (vale sobre os itens abaixo):**
+  - **Teste de carga (PR 462, auto-merge):** 1x/2x/5x, 31 mil requisições, tudo consistente (estoque, uma vez só,
+    nada negativo, disputa exata). Relatório `docs/portao3/carga-2026-12-25.md`. Gargalos: **G1 bug** limite da mesa do
+    QR num contador só (chamar atendente falha após ~20 s) e **G2** cardápio da mesa recalculado a cada leitura → agente
+    em `fix/mesa-limite-por-rota` (passa pelo revisor). **G3** fila na trava `estoque_item FOR UPDATE` parando outras
+    telas no 5x com disputa e **G4** `painelDeContas` conta por conta: ainda sem dono (crítico: planejar antes).
+  - **PR 461 (filas sem fome):** CI verde; corrigiu Pix do caixa, pagamento online (3), fiscal e vigia do caixa.
+    Revisor rodando. Pendências no PR: cartão online com provedor desligado prende reserva sem alerta (precisa decisão
+    do responsável); avisos no celular gastam tentativa em erro de banco; "paga" com dados inválidos não vence.
+  - "out of shared memory" no PG local continua (afeta testes de vários agentes): reiniciar o PG (max_locks 256 já
+    configurado) quando houver poucos agentes.
 - **26/12, fim da tarde (vale sobre os itens abaixo):**
   - **Decisões do responsável (página):** presente de aniversário só com 1 pedido pago; LGPD: ao excluir a conta (e 90 dias
     após concluído o pedido sem conta), pedidos ficam com "Cliente", sem telefone/endereço ("já fazer"); segundo fator
