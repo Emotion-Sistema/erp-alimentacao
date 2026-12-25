@@ -3,6 +3,21 @@
 Atualizado em: 24/12/2026
 
 ## Em que pé estamos
+- **25/12, fim da noite (vale sobre os itens abaixo; responsável autorizou até 12 agentes):**
+  - JUNTADOS: PR 426 (Entregue do atendente trava o pedido e fecha na mesma transação; cancelamento online recusa pedido
+    já entregue), PR 433 (cultura oficial no site, migração 0119; `cerebro/empresa/cultura.md`), PR 432 (cérebro).
+  - **PR 431 (H36 Pix 15 min) parado** pelo teste instável `clube-api.teste.ts:190` (limite de CEP por minuto; falhou às
+    12:40:00, virada do minuto): `fix/limite-por-minuto-fronteira` investigando. Depois, juntar a main no 431 para rodar o CI.
+  - PR 430 (T1a): revisor aprovou com ressalvas; construtor corrigindo. Decisões minhas: limite global de pareamento só
+    AVISA (1 por hora por unidade), não bloqueia; teto alto só contra enchente; sem IP = recusado. Hipótese do T1a vira
+    **H37** (H36 é o Pix).
+  - PR 428 (desconto por item, 0117 + tabela `loja_pedido_clube_item`): ressalvas corrigidas; **2ª rodada do revisor**.
+  - Em construção: `feat/totem-t1b-batimento` (0121, H50+), `feat/totem-t2a-motor` (0120, H38+, inclui pareamento no app),
+    `feat/totem-t2b-senha` (0123, H60+), `feat/totem-t4-painel` (só tela), `feat/totem-homologacao` (compose +
+    `ERP_SENHA_TOTEM`), `fix/pago-caixa-mesma-transacao` (0122 se precisar), `docs/pendencias-contador-juridico`
+    (documentos únicos para o FIM: `docs/contador/` e `docs/juridico/pendencias-consolidadas.md`). Pré-revisores do T2a
+    e do Pago/senha. T1b/T2a/T2b/homologação só abrem PR depois do 430 na main.
+  - **Migrações reservadas:** 0118 T1a, 0120 T2a, 0121 T1b, 0122 Pago, 0123 T2b (0119 já usada pela cultura).
 - **25/12, noite (vale sobre os itens abaixo):**
   - **Totens em construção** ("pode começar o totem pela passagem"): `feat/totem-t1a-aparelho` (migração **0118**, H35 =
     sócios, administrador e programador gerenciam) rodando. **PR 429 JUNTADO**: esqueleto `apps/totem` (porta 3003, 26 telas
