@@ -15,9 +15,24 @@ export function NotaProvisoria({ site, chave, secoes, style }: { site: Site; cha
 }
 
 /**
- * Quem somos (painel desde a E25.5): abertura, história com a linha do tempo, missão, visão e valores. O que depende do
- * dono (história, missão...) fica com o selo de provisório no painel e com a nota "Texto provisório." aqui. A equipe
- * (E25.6) vem do cadastro de funcionários, só de quem autorizou o uso da imagem.
+ * Um valor da casa. "Título: texto" (o formato da cultura oficial) mostra o título em negrito e o resto normal; sem os
+ * dois-pontos, o valor sai inteiro, como antes.
+ */
+export function Valor({ texto }: { texto: string }) {
+  const i = texto.indexOf(": ");
+  if (i <= 0) return <>{texto}</>;
+  return (
+    <>
+      <strong>{texto.slice(0, i + 1)}</strong> {texto.slice(i + 2)}
+    </>
+  );
+}
+
+/**
+ * Quem somos (painel desde a E25.5): abertura, história com a linha do tempo, missão, visão e valores. O que ainda
+ * depende do dono (abertura, história) fica com o selo de provisório no painel e com a nota "Texto provisório." aqui; a
+ * missão, a visão e os valores são os oficiais desde a migração 0119 (cerebro/empresa/cultura.md). A equipe (E25.6) vem
+ * do cadastro de funcionários, só de quem autorizou o uso da imagem.
  */
 export function PaginaQuemSomos({ site, c }: { site: Site; c: ConteudoDe<"quem-somos"> }) {
   return (
@@ -73,9 +88,11 @@ export function PaginaQuemSomos({ site, c }: { site: Site; c: ConteudoDe<"quem-s
           </div>
           <div>
             <h2>Valores</h2>
-            <ul>
-              {c.valores.map((v) => (
-                <li key={v}>{v}</li>
+            <ul className="site-lista-de-valores">
+              {c.valores.map((v, i) => (
+                <li key={i}>
+                  <Valor texto={v} />
+                </li>
               ))}
             </ul>
           </div>

@@ -631,6 +631,13 @@
   margin: 0;
   padding-left: 1.125rem;
 }
+/* Valores da casa ("Título: texto"): o título em negrito, na cor do texto; um respiro entre um valor e outro. */
+.site-lista-de-valores li + li {
+  margin-top: 0.5rem;
+}
+.site-lista-de-valores strong {
+  color: var(--cor-texto);
+}
 
 /* Visite */
 .site-horarios {

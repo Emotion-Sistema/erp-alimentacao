@@ -8,7 +8,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { sql, type Banco } from "@erp/banco";
-import { cancelarDataEspecial, criarPreviaDoSite, escolherAlmocoDoDia, publicarVersaoDoSite, salvarDataDaUnidade, salvarRascunhoDoSite, verPaginaDoSite, type Ator, type ConteudoDe, type Modelo } from "@erp/dominio";
+import { cancelarDataEspecial, criarPreviaDoSite, CULTURA_OFICIAL, escolherAlmocoDoDia, publicarVersaoDoSite, salvarDataDaUnidade, salvarRascunhoDoSite, verPaginaDoSite, type Ator, type ConteudoDe, type Modelo } from "@erp/dominio";
 import { atorDoCargo } from "../../../packages/dominio/testes/apoio";
 import { prepararSite, fecharConexoesDoSite } from "./apoio-site";
 
@@ -302,7 +302,12 @@ describe("agenda, avisos e quem somos", () => {
     let s = await carregar();
     const v1 = await s.quemSomos();
     expect(v1).toContain("Nossa história");
-    expect(v1.match(/data-testid="nota-provisoria"/g)?.length).toBe(3);
+    // Missão, visão e valores oficiais (0119): sem o selo; a nota fica só na abertura e na história.
+    expect(v1.match(/data-testid="nota-provisoria"/g)?.length).toBe(2);
+    expect(v1).toContain(CULTURA_OFICIAL.visao);
+    // Cada valor "Título: texto" sai com o título em negrito e o resto normal.
+    expect(v1).toContain("<li><strong>Respeito:</strong> valorizar todas as pessoas, respeitando as diferenças, as normas e os procedimentos.</li>");
+    expect(v1.match(/<li><strong>[^<]+:<\/strong> /g)?.length).toBe(CULTURA_OFICIAL.valores.length);
     const desfazer = await publicar<"quem-somos">("quem-somos", (c) => ({ ...c, historia: { ...c.historia, marcos: [{ ano: "2026", texto: "Marco de teste da casa." }] } }), ["google", "missao", "visao", "valores"]);
     try {
       s = await carregar();

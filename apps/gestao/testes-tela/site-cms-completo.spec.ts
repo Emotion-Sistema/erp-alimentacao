@@ -155,9 +155,16 @@ test("site: Quem somos, Agenda, Cardápio e Almoço corporativo em 390, 1280 e 1
         await semEstouroDeLargura(page);
         await foto(page, `site${caminho.replace(/\//g, "-")}-${t.nome}-${esquema === "light" ? "claro" : "escuro"}`);
       }
-      // Quem somos vem do painel com a nota de provisório (a história real ainda não chegou).
+      // Quem somos vem do painel com a nota de provisório (a história real ainda não chegou). A missão, a visão e os
+      // valores são os oficiais (0119): sem a nota; cada valor com o título em negrito.
       await page.goto("/quem-somos");
       await expect(page.getByTestId("nota-provisoria").first()).toBeVisible();
+      await expect(page.getByTestId("nota-provisoria")).toHaveCount(2);
+      const valores = page.getByRole("region", { name: "Missão, visão e valores" });
+      await expect(valores.locator("li strong")).toHaveCount(8);
+      await expect(valores.locator("li strong").first()).toHaveText("Respeito:");
+      // O retrato do bloco inteiro (a página não cabe na tela): para conferir os 8 valores nos 3 tamanhos e nos 2 temas.
+      await valores.screenshot({ path: join(PASTA, `site-quem-somos-cultura-${t.nome}-${esquema === "light" ? "claro" : "escuro"}.png`) });
       await contexto.close();
     }
   }
