@@ -256,7 +256,7 @@ export async function cardapioOnline(db: Banco, opcoes: PagamentoNoAmbiente = {}
 }
 
 /** Só os códigos e se a ficha está conferida (sem ficha: em conferência, nunca "não contém"). */
-function alergenicosNoCardapio(f: { situacao: string; codigos: { contem: string[]; tracos: string[]; opcionais: string[] } } | undefined): AlergenicosNoCardapio {
+export function alergenicosNoCardapio(f: { situacao: string; codigos: { contem: string[]; tracos: string[]; opcionais: string[] } } | undefined): AlergenicosNoCardapio {
   if (!f) return { conferido: false, contem: [], tracos: [], opcionais: [] };
   return { conferido: f.situacao === "conferido", contem: [...f.codigos.contem], tracos: [...f.codigos.tracos], opcionais: [...new Set(f.codigos.opcionais)] };
 }

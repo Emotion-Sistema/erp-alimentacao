@@ -503,22 +503,77 @@ export function permissoesDaLoja(): string {
 }
 
 /**
- * O papel do totem de autoatendimento (`erp_totem`, decisão 0066; migração 0118, PR T1a): o app do totem (apps/totem,
- * PR T3a). Como o `erp_loja`, no lugar de `erp_app`, só com o mínimo. Por enquanto, só o aparelho, e NENHUMA tabela (revisão
- * do PR 430, B5): parear pelo código de uso único (o limite por IP fica dentro da função, pelo resumo do IP), achar o totem
- * pelo token e registrar a recusa de acesso na auditoria (sempre com o autor técnico `sistema.totem`). São as quatro funções
- * estreitas, SECURITY DEFINER, que acham tudo pelo resumo no banco. Nada de sequência, nada de tabela temporária. O cardápio,
- * o pedido e o pagamento entram nos PRs seguintes (T2a, T3a), AQUI e no teste `totens.teste.ts`.
+ * O papel do totem de autoatendimento (`erp_totem`, decisão 0066): o app do totem (apps/totem). Como o `erp_loja`, no lugar de
+ * `erp_app`, só com o mínimo.
+ *   - O aparelho (migração 0118, PR T1a): parear pelo código de uso único (o limite por IP fica dentro da função), achar o
+ *     totem pelo token e registrar a recusa de acesso, sempre com o autor técnico `sistema.totem`. Quatro funções estreitas,
+ *     SECURITY DEFINER; o cadastro dos totens, os códigos e as tentativas o papel NÃO lê (nem o resumo do token).
+ *   - O pedido (migração 0120, PR T2a): o cardápio da loja, a revisão, o "Pagar" (pedido, itens, reserva, pedido do totem e a
+ *     cobrança em "criando"), a situação do pagamento e o cancelar. Só as tabelas que esses caminhos usam, cada uma com o
+ *     mínimo. NUNCA: o Pago, a baixa de estoque, os tickets e a outbox (a confirmação é da gestão, pelo aviso do provedor, e do
+ *     worker), o caixa, o financeiro, a auditoria (só pela função), as sessões, a conta do cliente, o Clube, o convênio e os
+ *     segredos. Os gatilhos da 0120 recusam o que o papel do totem não pode, mesmo nas tabelas que ele grava.
+ * Nada de tabela temporária. Tabela nova que o totem precise usar entra AQUI (e no teste `totem-pedido.teste.ts`).
  */
+export const TABELAS_DO_TOTEM = {
+  /** Só leitura: o cardápio (combos, adicionais, tamanhos e alérgenos), a disponibilidade, os horários, a estimativa e as regras. */
+  ler: [
+    "adicional", "alergenico", "categoria", "combo_opcao", "combo_parte", "estimativa_config", "estoque_contagem", "estoque_contagem_fim",
+    "estoque_contagem_item", "estoque_linha", "estoque_lote", "estoque_margem_online", "ficha", "ficha_config", "ficha_item", "ficha_pendencia",
+    "ficha_versao", "grupo_adicional", "horario_unidade", "horario_unidade_data", "horario_venda", "horario_venda_data", "ingrediente",
+    "ingrediente_alergenico", "ingrediente_conversao", "loja_online_config", "loja_pedido_cancelamento", "pausa_venda", "pedido_conta_evento", "pedido_item_cancelamento", "pedido_prioridade",
+    "pedido_rodada_entregue", "pedido_rodada_liberacao", "pedido_rodada_receber",
+    // O simulador do Pix (homologação e testes): o cancelar pergunta ao banco simulado se já foi pago (H42).
+    "pix_simulador_pagamento", "producao_item_evento", "producao_ticket",
+    "producao_ticket_item", "produto", "produto_acabou",
+    "produto_acabou_fim", "produto_grupo_adicional", "produto_tamanho", "produto_tempo_medido", "retirada", "retirada_evento",
+    "rodada_estimativa", "tipo_producao", "tipo_producao_capacidade_turno", "treino_ambiente", "turno", "unidade",
+  ],
+  /** Leitura e inserção (histórico: nada muda depois). */
+  inserir: ["estoque_reserva_fim", "estoque_reserva_linha", "loja_pedido", "pedido_fim"],
+  /**
+   * Leitura, inserção e mudança. Algumas só para travar a linha (o "FOR UPDATE" pede a permissão de mudar): `pedido` e
+   * `estoque_reserva` têm gatilho que recusa qualquer mudança. `estoque_item` e `estoque_saldo`: a reserva garante e trava o
+   * item do estoque (a mesma ordem de travas da baixa); o saldo só é lido e travado.
+   */
+  mudar: ["estoque_item", "estoque_reserva", "estoque_saldo", "loja_pagamento", "pedido", "pedido_item", "pedido_rodada", "pix_simulador_cobranca"],
+  /** Só inserir, sem ler o que já existe: o histórico da rodada. */
+  soInserir: ["pedido_rodada_evento"],
+  /** Colunas de tabelas que o totem não lê inteiras. */
+  colunas: {
+    // Da equipe, só o nome e se está ativa (a disponibilidade lê a ficha com o nome de quem a gravou, como a loja): nem o
+    // login, nem a senha, o segundo fator, a matrícula ou o CPF.
+    usuario: ["id", "nome", "ativo"],
+    // Lida pelo gatilho da cobrança (loja_pagamento_so_avanca) ao encerrar: só as colunas que ele lê (como a loja).
+    loja_estorno: ["loja_pagamento_id", "estado", "estornado_em"],
+    // Da foto do produto, só qual é a ativa (o cardápio da unidade confere); nem o arquivo, nem quem enviou.
+    produto_foto: ["id", "produto_id", "ativa"],
+  } as Record<string, string[]>,
+};
+
 export const FUNCOES_DO_TOTEM: string[] = [
+  // O aparelho (migração 0118).
   "totem_pareamento_tentar(text, text, text)",
   "totem_pareamento_usar(bigint, text)",
   "totem_do_token(text)",
   "totem_acesso_recusado(text, integer, text)",
+  // O pedido (migração 0120): o autor técnico do totem (sem ler o cadastro da equipe) e a conferência do pedido do totem,
+  // que o gatilho do loja_pedido chama (SECURITY DEFINER: lê o cadastro dos totens, que o papel não lê).
+  "totem_autor_tecnico()",
+  "totem_pedido_confere(integer, integer, integer)",
+  // A reserva e o envio conferem o autor técnico da loja (o gatilho do fim do pedido e o recusarPedidoOnline): só o id e o nome.
+  "loja_autor_tecnico()",
+  // A previsão (a capacidade da cozinha pelos tablets, só números), o dia da loja (validade dos lotes) e a venda agora.
+  "capacidade_por_quem_entrou(integer)",
+  "hoje_na_loja()",
+  "situacao_de_venda(integer, text, integer, timestamp with time zone)",
+  "turno_em(integer, timestamp with time zone)",
 ];
 
 /** O SQL das permissões do papel do totem (o papeis.ts aplica a cada implantação; os testes também). */
 export function permissoesDoTotem(): string {
+  const t = TABELAS_DO_TOTEM;
+  const lista = (x: string[]) => x.map((n) => `"${n}"`).join(", ");
   const partes = [
     // Sem tabela temporária (como a loja, 2ª rodada da 0083).
     "DO $$ BEGIN EXECUTE format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC, erp_totem', current_database()); END $$;",
@@ -526,7 +581,20 @@ export function permissoesDoTotem(): string {
     "REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM erp_totem;",
     "REVOKE ALL ON ALL ROUTINES IN SCHEMA public FROM erp_totem;",
     "GRANT USAGE ON SCHEMA public TO erp_totem;",
+    // As sequências das tabelas em que o totem insere (não as outras: nada de gastar números alheios).
   ];
+  const todas = [...new Set([...t.ler, ...t.inserir, ...t.mudar])];
+  partes.push(`GRANT SELECT ON ${lista(todas)} TO erp_totem;`);
+  const inserir = [...new Set([...t.inserir, ...t.mudar, ...t.soInserir])];
+  partes.push(`GRANT INSERT ON ${lista(inserir)} TO erp_totem;`);
+  partes.push(`GRANT UPDATE ON ${lista(t.mudar)} TO erp_totem;`);
+  for (const [tabela, cols] of Object.entries(t.colunas)) partes.push(`GRANT SELECT (${lista(cols)}) ON "${tabela}" TO erp_totem;`);
+  // As sequências (identidades) das tabelas em que o totem insere: o PostgreSQL pede USAGE nelas.
+  partes.push(
+    `DO $$ DECLARE s text; BEGIN FOR s IN SELECT pg_get_serial_sequence(format('%I', t), c.attname) FROM unnest(ARRAY[${inserir.map((n) => `'${n}'`).join(", ")}]) t
+      JOIN pg_attribute c ON c.attrelid = to_regclass(format('%I', t)) AND c.attnum > 0 AND NOT c.attisdropped
+      WHERE pg_get_serial_sequence(format('%I', t), c.attname) IS NOT NULL LOOP EXECUTE format('GRANT USAGE ON SEQUENCE %s TO erp_totem', s); END LOOP; END $$;`,
+  );
   for (const f of FUNCOES_DO_TOTEM) partes.push(`GRANT EXECUTE ON FUNCTION ${f} TO erp_totem;`);
   return partes.join("\n");
 }

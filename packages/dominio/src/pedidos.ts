@@ -158,6 +158,9 @@ export type LinhaDoPedido = { id: number; unidade_id: number; canal: "loja" | "d
 
 export const PEDIDO_DA_LOJA_ONLINE =
   "Pedido da loja online: ele só vai para a cozinha com o pagamento confirmado pelo banco, e a equipe não muda os itens nem o pagamento dele.";
+/** O mesmo para o pedido feito no totem (decisão 0066): pago antes, pelo Pix da tela do totem. */
+export const PEDIDO_DO_TOTEM =
+  "Pedido do totem: ele só vai para a cozinha com o pagamento confirmado pelo banco, e a equipe não muda os itens nem o pagamento dele.";
 
 /**
  * Pedido da loja online (E27, decisão 0057): só o fluxo do pagamento (o autor técnico) mexe nele. A equipe não lança, não
@@ -165,12 +168,15 @@ export const PEDIDO_DA_LOJA_ONLINE =
  * cozinha; o pago mudaria sem devolver o dinheiro). `usuarioId` ausente: ninguém pode.
  */
 export async function recusarPedidoOnline(trx: Banco, pedidoId: number, usuarioId?: number): Promise<void> {
-  const r = (
-    await sql<{ online: boolean; tecnico: number | null }>`
-      SELECT EXISTS (SELECT 1 FROM loja_pedido WHERE pedido_id = ${pedidoId}) AS online,
-        (SELECT t.id FROM loja_autor_tecnico() t) AS tecnico`.execute(trx)
-  ).rows[0]!;
-  if (r.online && (usuarioId === undefined || usuarioId !== r.tecnico)) throw new ErroDeRegra("conflito", PEDIDO_DA_LOJA_ONLINE);
+  const o = (await sql<{ ponto: "online" | "totem" }>`SELECT ponto_de_venda AS ponto FROM loja_pedido WHERE pedido_id = ${pedidoId}`.execute(trx)).rows[0];
+  if (!o) return;
+  // O motor é o mesmo para o online e o totem (decisão 0066): cada um com o seu autor técnico (H39). Duas consultas: a loja
+  // pública (erp_loja) nunca chega a um pedido do totem e não executa a função do autor do totem.
+  const tecnico =
+    o.ponto === "totem"
+      ? (await sql<{ id: number }>`SELECT t.id FROM totem_autor_tecnico() t`.execute(trx)).rows[0]?.id
+      : (await sql<{ id: number }>`SELECT t.id FROM loja_autor_tecnico() t`.execute(trx)).rows[0]?.id;
+  if (usuarioId === undefined || usuarioId !== tecnico) throw new ErroDeRegra("conflito", o.ponto === "totem" ? PEDIDO_DO_TOTEM : PEDIDO_DA_LOJA_ONLINE);
 }
 
 /** Trava o pedido (toda mudança do pedido passa por aqui, em ordem: pedido, depois rodada). */

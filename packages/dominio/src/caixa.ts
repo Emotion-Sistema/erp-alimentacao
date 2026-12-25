@@ -746,6 +746,8 @@ export async function fecharCaixa(db: Banco, ator: Ator | null, dados: unknown):
           await sql<{ n: string }>`SELECT count(*)::text AS n FROM pedido p WHERE p.unidade_id = ${quem.unidadeId} AND p.canal = 'loja'
             AND p.aberto_em > clock_timestamp() - interval '2 days'
             AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)
+            -- Comanda do caixa: o pedido do totem (pago antes, pelo provedor) não conta (decisão 0066).
+            AND NOT EXISTS (SELECT 1 FROM loja_pedido o WHERE o.pedido_id = p.id)
             AND EXISTS (SELECT 1 FROM pedido_rodada r WHERE r.pedido_id = p.id AND r.estado = 'enviada')`.execute(trx)
         ).rows[0]!.n,
       );
