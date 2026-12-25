@@ -96,6 +96,17 @@ export async function travar(trx: Banco, unidadeId: number, pedidoId: number) {
   return p;
 }
 
+/**
+ * O operador fechou o caixa entre a conferência do caixa aberto e a gravação (o gatilho do recebimento e do estorno recusa
+ * com P0001): vira recusa de regra, com o porquê, em vez do erro 500. Nada foi gravado (a transação foi desfeita).
+ */
+function caixaFechadoNoMeio(e: unknown, para: "receber" | "estornar"): unknown {
+  const x = e as { code?: string; message?: string } | null;
+  if (x?.code === "P0001" && x.message === "Este caixa já foi fechado.")
+    return new ErroDeRegra("conflito", `Este caixa foi fechado agora. Abra o caixa de novo para ${para}.`);
+  return e;
+}
+
 // ---------------------------------------------------------------- a conta
 
 /**
@@ -556,6 +567,8 @@ export async function receberPagamento(db: Banco, ator: Ator | null, dados: unkn
     });
     // Pago e Entregue: o pedido fecha NA MESMA transação do Pago (o mesmo do Entregue, do Pix e do pagar na entrega).
     if (g.quitou) await fecharPedidoNaTransacao(trx, d.pedidoId, quem.usuarioId, "pagamento.marcar_pago");
+  }).catch((e: unknown) => {
+    throw caixaFechadoNoMeio(e, "receber");
   });
   return calcularConta(db, d.pedidoId);
 }
@@ -728,6 +741,8 @@ export async function estornarPagamento(db: Banco, ator: Ator | null, dados: unk
       detalhes: { operacao: "estorno", pagamentoId: d.pagamentoId, forma: v.forma, valorCentavos: v.valor, motivo: d.motivo, autorizadoPor: autorizou.id, autorizacaoId: autorizou.autorizacaoId ?? null, sessaoId },
       ip: quem.ip,
     });
+  }).catch((e: unknown) => {
+    throw caixaFechadoNoMeio(e, "estornar");
   });
   return calcularConta(db, pg.pedido_id);
 }
