@@ -60,6 +60,12 @@ if [ -f "$SEGREDOS" ] && ! grep -q "^ERP_SENHA_LOJA=" "$SEGREDOS"; then
   echo "ERP_SENHA_LOJA=$(openssl rand -hex 24)" >> "$SEGREDOS"
   log "senha ERP_SENHA_LOJA criada"
 fi
+# Papel do totem de autoatendimento (decisão 0066, migração 0118): só as funções do aparelho, nenhuma tabela. O mesmo: gerada
+# uma vez; a versão nova liga o login do papel (papeis.ts, no "migrar") e sobe o totem com ela.
+if [ -f "$SEGREDOS" ] && ! grep -q "^ERP_SENHA_TOTEM=" "$SEGREDOS"; then
+  echo "ERP_SENHA_TOTEM=$(openssl rand -hex 24)" >> "$SEGREDOS"
+  log "senha ERP_SENHA_TOTEM criada"
+fi
 
 # Simulador do Pix da loja online (E27, decisão 0057): o segredo só do simulador e o código de teste da homologação,
 # gerados uma vez se o servidor ainda não tem.
@@ -243,9 +249,11 @@ if [ -n "$atual" ]; then
 fi
 
 compose "$novo" run --rm migrar || voltar "migrações"
-compose "$novo" up -d --remove-orphans gestao loja site worker caddy || voltar "subir os aplicativos"
+# O totem (decisão 0066) só aqui, na versão nova (o compose dela é o deste atualizador). Na volta (acima), a lista fica sem
+# ele: o Caddy o traz junto (depends_on) quando a versão anterior o tem.
+compose "$novo" up -d --remove-orphans gestao loja site totem worker caddy || voltar "subir os aplicativos"
 
-# Saúde: a gestão responde com a versão nova e conversa com o banco; loja e site respondem.
+# Saúde: a gestão responde com a versão nova e conversa com o banco; loja, site e totem respondem.
 ok=0
 for _ in $(seq 1 60); do
   if compose "$novo" exec -T gestao node -e '
@@ -253,7 +261,8 @@ for _ in $(seq 1 60); do
         .then(j => process.exit(j.ok && j.versao === process.env.ERP_VERSAO ? 0 : 1))
         .catch(() => process.exit(1))' 2>/dev/null \
     && compose "$novo" exec -T loja node -e 'fetch("http://127.0.0.1:3001/").then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))' 2>/dev/null \
-    && compose "$novo" exec -T site node -e 'fetch("http://127.0.0.1:3002/").then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))' 2>/dev/null; then
+    && compose "$novo" exec -T site node -e 'fetch("http://127.0.0.1:3002/").then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))' 2>/dev/null \
+    && compose "$novo" exec -T totem node -e 'fetch("http://127.0.0.1:3003/").then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))' 2>/dev/null; then
     ok=1; break
   fi
   sleep 2

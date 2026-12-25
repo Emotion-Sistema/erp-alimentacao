@@ -1,7 +1,7 @@
 import { createECDH } from "node:crypto";
 import { existsSync } from "node:fs";
 import { defineConfig } from "@playwright/test";
-import { senhaLocalDaLoja, senhaLocalDoOrcamento, senhaLocalDoSite } from "../../../packages/banco/src/papel-do-site";
+import { senhaLocalDaLoja, senhaLocalDoOrcamento, senhaLocalDoSite, senhaLocalDoTotem } from "../../../packages/banco/src/papel-do-site";
 
 /** O Chromium da sessão na nuvem (ou o de CHROMIUM_PATH); sem ele, o que o Playwright instala. */
 const NAVEGADOR = process.env.CHROMIUM_PATH || (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
@@ -26,6 +26,8 @@ process.env.ERP_SENHA_SITE ||= senhaLocalDoSite();
 process.env.ERP_SENHA_SITE_ORCAMENTO ||= senhaLocalDoOrcamento();
 // Loja pública (E27 parte 3, decisão 0059): papel erp_loja, só com o que a loja online e a mesa usam.
 process.env.ERP_SENHA_LOJA ||= senhaLocalDaLoja();
+// Totem de autoatendimento (decisão 0066): papel erp_totem, só as funções do aparelho. O teste dos totens pareia por ele.
+process.env.ERP_SENHA_TOTEM ||= senhaLocalDoTotem();
 // Chave de mentira dos segredos (só teste), a MESMA no servidor e nos testes que gravam direto pelo domínio: o CPF do
 // funcionário (decisão 0063) é cifrado e resumido com ela; com chaves diferentes, a tela mostraria "CPF ilegível".
 export const CHAVE_DE_TESTE = Buffer.alloc(32, 7).toString("base64");
@@ -51,6 +53,8 @@ const comPapel = (papel: string, senha: string) => {
 const BANCO_DO_SITE = comPapel("erp_site", process.env.ERP_SENHA_SITE!);
 const BANCO_DO_ORCAMENTO = comPapel("erp_site_orcamento", process.env.ERP_SENHA_SITE_ORCAMENTO!);
 const BANCO_DA_LOJA = comPapel("erp_loja", process.env.ERP_SENHA_LOJA!);
+/** O banco de tela pelo papel do totem (erp_totem, com login de verdade): o lado do aparelho no teste dos totens. */
+export const BANCO_DO_TOTEM = comPapel("erp_totem", process.env.ERP_SENHA_TOTEM!);
 
 export default defineConfig({
   testDir: ".",
@@ -91,6 +95,7 @@ export default defineConfig({
         ERP_SENHA_SITE: process.env.ERP_SENHA_SITE!,
         ERP_SENHA_SITE_ORCAMENTO: process.env.ERP_SENHA_SITE_ORCAMENTO!,
         ERP_SENHA_LOJA: process.env.ERP_SENHA_LOJA!,
+        ERP_SENHA_TOTEM: process.env.ERP_SENHA_TOTEM!,
         ERP_CHAVE_SEGREDOS: process.env.ERP_CHAVE_SEGREDOS! /* chave de mentira, só para teste */,
         ERP_CHAVE_ENTREGA: process.env.ERP_CHAVE_ENTREGA! /* chave de mentira, só para teste */,
         // Pix integrado (decisão 0043): o servidor de teste roda como a homologação, com o provedor de simulação.

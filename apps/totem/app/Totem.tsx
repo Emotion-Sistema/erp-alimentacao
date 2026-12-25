@@ -40,8 +40,12 @@ import { TelaPronto } from "./telas/Pronto";
 
 /** H8: aviso aos 75 s sem toque; o pedido é apagado 15 s depois (90 s). */
 export const AVISO_DE_INATIVIDADE_MS = 75_000;
-/** Telas sem contagem de inatividade (como no protótipo): descanso, confirmado, fora do ar e cancelado. */
-const SEM_INATIVIDADE = new Set<Tela>(["descanso", "pronto", "semrede", "cancelado"]);
+/**
+ * Telas sem contagem de inatividade: descanso, confirmado, fora do ar e cancelado (como no protótipo) e a tela do Pix
+ * (H36, responsável 25/12/2026: quem está pagando no app do banco não perde o pedido; a tela espera os 15 min do
+ * próprio Pix, com "Cancelar pedido" sempre à mão).
+ */
+const SEM_INATIVIDADE = new Set<Tela>(["descanso", "pronto", "semrede", "cancelado", "pix"]);
 /** Confirmado e cancelado voltam sozinhos ao descanso em 20 s. */
 export const VOLTA_AO_DESCANSO_MS = 20_000;
 /** De quanto em quanto tempo a tela pergunta à fonte se o Pix foi pago. */
