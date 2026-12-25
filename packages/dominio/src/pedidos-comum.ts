@@ -124,10 +124,17 @@ export type PedidoAbertoDaLista = {
 /** Situação de cada mesa com comanda aberta (para o mapa). */
 export type MesaOcupada = {
   codigo: string;
+  /** "Mesa 5" (o número escolhido pelo supervisor). */
+  nome: string;
   pedidoId: number;
   abertoEm: string;
   enviados: number;
   esperando: number;
+  /**
+   * Os celulares que tocaram "Confirmar com o atendente" e esperam a conferência (RC-20; responsável, 25/12/2026): o contador
+   * da mesa e a faixa do atendente.
+   */
+  paraConfirmar: { sessaoId: number; rotulo: string; desde: string }[];
 };
 
 /** Texto curto do pedido: "Mesa 5", "Balcão: Ana", "Retirada: João", "Balcão 123". */

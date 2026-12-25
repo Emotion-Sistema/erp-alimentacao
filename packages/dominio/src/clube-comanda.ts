@@ -225,16 +225,21 @@ export async function identificarNaComanda(db: Banco, ator: Ator | null, dados: 
  * (quem vê a aba dos sócios) recebem um alerta por comanda, uma vez por comanda, com o número da conta e do pedido (sem nome:
  * a visão "Comandas do Clube", na aba dos sócios, mostra quem identificou, a hora, o desconto, o valor pago e os pontos).
  */
-export async function avisarSociosDaComandaSemPontos(db: Banco, unidadeId: number, pedidoId: number, contaId: number): Promise<void> {
-  const ja = await sql`SELECT 1 FROM aviso WHERE tipo = 'clube_comanda_sem_pontos' AND dados ->> 'pedidoId' = ${String(pedidoId)} AND criado_em > now() - interval '1 day'`.execute(db);
+export async function avisarSociosDaComandaSemPontos(db: Banco, unidadeId: number, pedidoId: number, contaId: number, origem: "app" | "mesa" = "app"): Promise<void> {
+  // Uma vez por comanda e conta (na mesa pelo QR, vários membros podem estar na mesma comanda; parte 5e).
+  const ja = await sql`SELECT 1 FROM aviso WHERE tipo = 'clube_comanda_sem_pontos' AND dados ->> 'pedidoId' = ${String(pedidoId)}
+    AND dados ->> 'contaId' = ${String(contaId)} AND criado_em > now() - interval '1 day'`.execute(db);
   if (ja.rows.length > 0) return;
   await criarAlerta(db, {
     unidadeId,
     paraCargos: CARGOS.filter((c) => pode(c, "clube.ver_membros")),
     tipo: "clube_comanda_sem_pontos",
-    texto: `Clube E-MOTION: a conta nº ${contaId} já ganha pontos em ${COMANDAS_COM_PONTOS_POR_DIA} comandas hoje e foi identificada em mais uma (pedido ${pedidoId}), sem pontos. Veja em "Clube: membros", na visão "Comandas do Clube", quem digitou o código, a hora, o desconto e o valor pago.`,
+    texto:
+      origem === "mesa"
+        ? `Clube E-MOTION: a conta nº ${contaId} já ganha pontos em ${COMANDAS_COM_PONTOS_POR_DIA} comandas hoje e usou o Clube pelo QR Code da mesa em mais uma (pedido ${pedidoId}), sem pontos. Veja em "Clube: membros" a ficha da conta.`
+        : `Clube E-MOTION: a conta nº ${contaId} já ganha pontos em ${COMANDAS_COM_PONTOS_POR_DIA} comandas hoje e foi identificada em mais uma (pedido ${pedidoId}), sem pontos. Veja em "Clube: membros", na visão "Comandas do Clube", quem digitou o código, a hora, o desconto e o valor pago.`,
     prioridade: "normal",
-    dados: { pedidoId: String(pedidoId), contaId },
+    dados: { pedidoId: String(pedidoId), contaId, origem },
   });
 }
 

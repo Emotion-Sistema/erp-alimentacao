@@ -19,11 +19,13 @@ export const PONTOS_VALIDADE_MAXIMA_MESES = 36;
  * 2026-12-25 (responsável, 25/12/2026): "somente duas comandas ganha pontos" (H109 com teto 2) e "Plano da mesa ok": os
  * pontos, a troca e o desconto do Clube são dos pedidos pelo app (inclusive pelo QR Code da mesa); com o atendente, o código
  * serve só para o aviso de alergia e a cortesia de aniversário. Ainda é teste: sem reaceite.
+ * 2026-12-25b (parte 5e da 0072, H171 e H176): na mesa, o desconto e os pontos são dos itens que cada um pede pelo próprio
+ * celular (numa mesa com várias pessoas, cada membro pelos seus). Ainda é teste: sem reaceite (H184).
  */
-export const VERSAO_DAS_REGRAS_DOS_PONTOS = "2026-12-25";
+export const VERSAO_DAS_REGRAS_DOS_PONTOS = "2026-12-25b";
 export const TEXTO_DOS_PONTOS_DESLIGADOS = "Os pontos do Clube ainda não começaram. Quando a E-MOTION ligar os pontos, as regras aparecem aqui.";
 export const TEXTO_DOS_PONTOS_COMO_GANHA = "Você ganha {pontos} a cada R$ 1,00 pago em produtos nos pedidos pelo app, logado na sua conta: depois do desconto, sem a taxa de entrega e sem a parte paga pela empresa do convênio. Só os reais inteiros contam (R$ 25,90 conta como R$ 25,00).";
-export const TEXTO_DOS_PONTOS_ONDE_TROCA = "Você ganha pontos nos pedidos de entrega e nos de retirada pelo app da Emotion, e também na loja, no pedido pelo app no QR Code da mesa: {pontos} a cada R$ 1,00 pago em produtos, sem a taxa de serviço e sem a parte paga pela empresa do convênio, e os pontos entram quando a conta é paga no caixa. Na loja, até 2 comandas por dia ganham pontos. Com o atendente (sem o app), o seu código do Clube serve para o aviso de alergia (se você marcou alergias) e para a cortesia de aniversário: esse pedido não dá pontos nem troca pontos por prêmios. A troca de pontos por prêmios é só para consumir ou retirar na loja: nunca na entrega.";
+export const TEXTO_DOS_PONTOS_ONDE_TROCA = "Você ganha pontos nos pedidos de entrega e nos de retirada pelo app da Emotion, e também na loja, no pedido pelo app no QR Code da mesa: {pontos} a cada R$ 1,00 pago em produtos, sem a taxa de serviço e sem a parte paga pela empresa do convênio, e os pontos entram quando a conta é paga no caixa. Na mesa, o desconto do Clube e os pontos são dos itens que você pedir pelo seu celular (numa mesa com várias pessoas, cada um pelos seus). Na loja, até 2 comandas por dia ganham pontos. Com o atendente (sem o app), o seu código do Clube serve para o aviso de alergia (se você marcou alergias) e para a cortesia de aniversário: esse pedido não dá pontos nem troca pontos por prêmios. A troca de pontos por prêmios é só para consumir ou retirar na loja: nunca na entrega.";
 /** O texto do código do Clube em "Sua conta" (decisão do responsável de 25/12/2026): com o atendente, só o alerta e a cortesia. */
 export const TEXTO_DO_CODIGO_COM_O_ATENDENTE =
   "Com o atendente (na mesa ou no balcão), mostre este código para ele ver o seu aviso de alergia e lançar a cortesia de aniversário. Pontos, troca de prêmios e o desconto do Clube são só nos pedidos pelo app da Emotion, inclusive pelo QR Code da mesa.";

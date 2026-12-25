@@ -275,10 +275,12 @@ type LinhaDaComanda = {
   mesa: string | null;
   nome_do_pedido: string | null;
   em: Date;
-  por_quem: string;
-  por: number;
+  por_quem: string | null;
+  por: number | null;
+  celular: string | null;
+  desconto_clube: number;
   ganha_pontos: boolean;
-  origem: "atendente" | "app";
+  origem: "atendente" | "app" | "mesa";
   tirada_em: Date | null;
   tirada_por: string | null;
   desconto_tipo: string | null;
@@ -294,6 +296,7 @@ type LinhaDaComanda = {
   teve_ganho: boolean;
   cancelada: boolean;
   na_conta_de: string | null;
+  conta_de_funcionario: boolean;
 };
 
 /** O desconto que valeu na conta (o último que o caixa lançou; "nenhum" tira), em texto. */
@@ -316,40 +319,62 @@ function textoDoDesconto(l: Pick<LinhaDaComanda, "desconto_tipo" | "porcento" | 
 
 /**
  * As comandas em que um membro foi identificado (o registro dos sócios; H109 com teto 2, H153): uma linha por código
- * digitado, com a hora do banco, quem digitou, se foi tirado, o desconto que valeu, o valor pago e os pontos. Só leitura das
- * tabelas que a gestão já lê; nada do cadastro do Clube (CPF, alergias).
+ * digitado, com a hora do banco, quem digitou, se foi tirado, o desconto que valeu, o valor pago e os pontos. Desde a parte 5e,
+ * também uma linha por celular da mesa ligado ao Clube (as comandas que ganham pontos pelo app): o nome do celular, o
+ * desconto do Clube nos itens dele, a troca de prêmios dele e os pontos dele. Só leitura das tabelas que a gestão já lê;
+ * nada do cadastro do Clube (CPF, alergias).
  */
 async function linhasDeComandas(db: Banco, filtro: ReturnType<typeof sql>, limite: number): Promise<ComandaDoClube[]> {
   const r = await sql<LinhaDaComanda>`
     SELECT c.id, c.pedido_id, c.conta_id,
       CASE WHEN EXISTS (SELECT 1 FROM cliente_conta_fim cf WHERE cf.conta_id = c.conta_id) THEN NULL ELSE d.nome END AS membro,
-      p.unidade_id, p.tipo, p.mesa, p.nome AS nome_do_pedido, c.em, u.nome AS por_quem, c.por, c.ganha_pontos, c.origem,
-      fim.em AS tirada_em, uf.nome AS tirada_por,
+      p.unidade_id, p.tipo, p.mesa, p.nome AS nome_do_pedido, c.em, u.nome AS por_quem, c.por, c.celular, c.ganha_pontos, c.origem,
+      c.tirada_em, uf.nome AS tirada_por,
+      CASE WHEN c.origem = 'mesa' THEN coalesce((SELECT sum(x.desconto_centavos)::int FROM clube_mesa_descontos_por_conta(p.id) x WHERE x.conta_id = c.conta_id), 0)
+           ELSE 0 END AS desconto_clube,
       dd.tipo AS desconto_tipo, dd.porcento, dd.valor_centavos AS valor, ufu.nome AS funcionario, cv.empresa,
-      clube_premios_da_comanda(p.id) AS premios,
+      CASE WHEN c.origem = 'mesa' THEN clube_premios_do_dono(p.id, c.conta_id) ELSE clube_premios_da_comanda(p.id) END AS premios,
+      -- B8 da revisão do PR 419: o código e o celular da mesma conta na mesma comanda: a troca e os pontos ficam só na linha
+      -- do celular (de quem eles são), sem repetir na do código.
+      CASE WHEN c.duplicada THEN 0 ELSE
       coalesce((SELECT -sum(m.pontos)::int FROM clube_ponto_movimento m JOIN clube_resgate_item ri ON ri.pedido_item_id = m.pedido_item_id
-                WHERE ri.pedido_id = p.id AND m.conta_id = c.conta_id AND m.tipo IN ('resgate', 'resgate_desfeito')), 0) AS trocados,
+                WHERE ri.pedido_id = p.id AND m.conta_id = c.conta_id AND m.tipo IN ('resgate', 'resgate_desfeito')), 0) END AS trocados,
       ev.tipo AS evento, ev.total_centavos AS total,
+      CASE WHEN c.duplicada THEN 0 ELSE
       coalesce((SELECT sum(m.pontos)::int FROM clube_ponto_movimento m JOIN pedido_conta_evento e ON e.id = m.conta_evento_id
-                WHERE e.pedido_id = p.id AND m.conta_id = c.conta_id AND m.tipo IN ('ganho', 'estorno')), 0) AS ganho,
-      EXISTS (SELECT 1 FROM clube_ponto_movimento m JOIN pedido_conta_evento e ON e.id = m.conta_evento_id
+                WHERE e.pedido_id = p.id AND m.conta_id = c.conta_id AND m.tipo IN ('ganho', 'estorno')), 0) END AS ganho,
+      NOT c.duplicada AND EXISTS (SELECT 1 FROM clube_ponto_movimento m JOIN pedido_conta_evento e ON e.id = m.conta_evento_id
               WHERE e.pedido_id = p.id AND m.conta_id = c.conta_id AND m.tipo = 'ganho') AS teve_ganho,
+      EXISTS (SELECT 1 FROM cliente_funcionario cf WHERE cf.conta_id = c.conta_id) AS conta_de_funcionario,
       EXISTS (SELECT 1 FROM pedido_fim pf WHERE pf.pedido_id = p.id AND pf.situacao = 'cancelado') AS cancelada,
       (SELECT string_agg(DISTINCT uu.nome, ', ') FROM pedido_pagamento g JOIN usuario uu ON uu.id = g.funcionario_id
        WHERE g.pedido_id = p.id AND g.forma = 'conta_funcionario' AND NOT EXISTS (SELECT 1 FROM pedido_pagamento_estorno s WHERE s.pagamento_id = g.id)) AS na_conta_de
-    FROM pedido_clube c
+    FROM (
+      -- O código digitado na comanda (o atendente) e o pedido pelo app identificado na comanda.
+      SELECT x.id, x.pedido_id, x.conta_id, x.em, x.por, x.ganha_pontos, x.origem, fim.em AS tirada_em, fim.por AS tirada_por_id, NULL::text AS celular,
+        EXISTS (SELECT 1 FROM mesa_sessao_clube y WHERE y.pedido_id = x.pedido_id AND y.conta_id = x.conta_id) AS duplicada
+      FROM pedido_clube x LEFT JOIN pedido_clube_fim fim ON fim.pedido_clube_id = x.id
+      UNION ALL
+      -- O celular da mesa ligado ao Clube (parte 5e): "tirado" quando o atendente tirou o celular da mesa sem nada dele ter ido
+      -- para a cozinha (o engano não gasta a vez, H174). Se ganha pontos: a marca do primeiro envio (B3); antes dele, "a definir".
+      SELECT l.id, l.pedido_id, l.conta_id, l.em, NULL::integer, coalesce(mp.ganha_pontos, true), 'mesa', rem.em, rem.por, coalesce(ms.nome, 'Cliente ' || ms.numero),
+        false
+      FROM mesa_sessao_clube l JOIN mesa_sessao ms ON ms.id = l.sessao_id
+      LEFT JOIN mesa_sessao_clube_pontos mp ON mp.link_id = l.id
+      LEFT JOIN LATERAL (SELECT e.em, e.por FROM mesa_sessao_evento e WHERE e.sessao_id = l.sessao_id AND e.tipo = 'removida'
+                           AND NOT EXISTS (SELECT 1 FROM pedido_item_clube k WHERE k.link_id = l.id) ORDER BY e.id LIMIT 1) rem ON true
+    ) c
     JOIN pedido p ON p.id = c.pedido_id
-    JOIN usuario u ON u.id = c.por
+    LEFT JOIN usuario u ON u.id = c.por
     LEFT JOIN cliente_dados d ON d.conta_id = c.conta_id
-    LEFT JOIN pedido_clube_fim fim ON fim.pedido_clube_id = c.id
-    LEFT JOIN usuario uf ON uf.id = fim.por
+    LEFT JOIN usuario uf ON uf.id = c.tirada_por_id
     LEFT JOIN LATERAL (SELECT x.tipo, x.porcento, x.valor_centavos, x.funcionario_id, x.convenio_versao_id FROM pedido_desconto x
                        WHERE x.pedido_id = p.id ORDER BY x.id DESC LIMIT 1) dd ON true
     LEFT JOIN usuario ufu ON ufu.id = dd.funcionario_id
     LEFT JOIN convenio_versao cv ON cv.id = dd.convenio_versao_id
     LEFT JOIN LATERAL (SELECT e.tipo, e.total_centavos FROM pedido_conta_evento e WHERE e.pedido_id = p.id ORDER BY e.id DESC LIMIT 1) ev ON true
     WHERE ${filtro}
-    ORDER BY c.em DESC, c.id DESC
+    ORDER BY c.em DESC, c.origem = 'mesa', c.id DESC
     LIMIT ${limite}`.execute(db);
   const mesas = new Map<number, Map<string, string>>();
   for (const u of new Set(r.rows.map((l) => l.unidade_id))) mesas.set(u, await nomesDasMesas(db, u));
@@ -370,17 +395,21 @@ async function linhasDeComandas(db: Banco, filtro: ReturnType<typeof sql>, limit
               : "a_definir";
     return {
       id: l.id,
+      chave: l.origem === "mesa" ? `mesa-${l.id}` : String(l.id),
       pedidoId: l.pedido_id,
       contaId: l.conta_id,
       membro: l.membro,
       onde: rotuloDoPedido({ tipo_pedido: l.tipo, mesa: l.mesa, nome: l.nome_do_pedido, pedido_id: l.pedido_id }, mesas.get(l.unidade_id)!),
       identificadaEm: iso(l.em),
-      porQuem: l.por_quem,
+      porQuem: l.origem === "mesa" ? PELO_CELULAR_DA_MESA : (l.por_quem ?? "?"),
       porUsuarioId: l.por,
+      celular: l.celular,
       tiradaEm: l.tirada_em ? iso(l.tirada_em) : null,
       tiradaPor: l.tirada_por,
       ganhaPontos: l.ganha_pontos,
       origem: l.origem,
+      contaDeFuncionario: l.conta_de_funcionario,
+      descontoDoClubeCentavos: l.desconto_clube,
       desconto: textoDoDesconto(l),
       descontoDeFuncionario: l.desconto_tipo === "funcionario",
       premios: l.premios,
@@ -392,6 +421,9 @@ async function linhasDeComandas(db: Banco, filtro: ReturnType<typeof sql>, limit
     };
   });
 }
+
+/** Quem "digitou" no celular da mesa: ninguém da equipe, o próprio membro pelo app (parte 5e). */
+export const PELO_CELULAR_DA_MESA = "Pelo app no celular (QR Code da mesa)";
 
 const MAIOR_ID = 2_147_483_647;
 const esquemaDasComandas = z

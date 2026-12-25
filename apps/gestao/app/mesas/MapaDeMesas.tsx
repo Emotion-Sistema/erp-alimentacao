@@ -186,19 +186,26 @@ export function MapaDeMesas({
             const s = situacaoDe(m);
             const visivel = !lida || filtro === "todas" || filtro === s;
             const meio = Math.ceil(m.lugares / 2);
+            // Quantos celulares da mesa tocaram "Confirmar com o atendente" (RC-20; responsável, 25/12/2026).
+            const confirmar = ocupacao(m)?.paraConfirmar.length ?? 0;
             return (
               <button
                 key={m.codigo}
                 type="button"
                 className={`mesa ${classeDe(m)} mesa--l${m.lugares}${visivel ? "" : " mesa--apagada"}${aberta?.numero === m.numero ? " mesa--escolhida" : ""}`}
                 style={{ gridColumn: m.coluna, gridRow: m.linha }}
-                aria-label={`Mesa ${m.numero}${m.apelido ? ` (${m.apelido})` : ""}, ${lida ? ROTULO[s] : `situação ainda não lida`}, ${m.lugares} lugares`}
+                aria-label={`Mesa ${m.numero}${m.apelido ? ` (${m.apelido})` : ""}, ${lida ? ROTULO[s] : `situação ainda não lida`}, ${m.lugares} lugares${confirmar ? `, ${confirmar} para confirmar` : ""}`}
                 data-testid={`mesa-${m.numero}`}
                 data-codigo={m.codigo}
                 onClick={() => abrir(m)}
               >
                 <Cadeiras n={meio} />
                 <span className="mesa__tampo">
+                  {confirmar > 0 && (
+                    <span className="mesa__confirmar" data-testid={`mesa-${m.numero}-confirmar`}>
+                      {confirmar}
+                    </span>
+                  )}
                   <span className="mesa__num">{m.numero}</span>
                   <span className="mesa__situacao">{ocupacao(m) ? tempoDesde(ocupacao(m)!.abertoEm) : nomeDaSituacao(m)}</span>
                   <span className="mesa__lugares">
@@ -222,6 +229,7 @@ export function MapaDeMesas({
         ))}
       </div>
       <p className="mesas-nota">Na mesa ocupada aparece há quanto tempo a comanda foi aberta.</p>
+      <p className="mesas-nota">O número no canto da mesa: quantos clientes pediram, pelo celular, para confirmar o pedido com você.</p>
 
       <dialog
         ref={janela}
@@ -259,6 +267,9 @@ export function MapaDeMesas({
                 <span>Aberta há {tempoDesde(ocupacao(aberta)!.abertoEm)}</span>
                 <span>{itensTexto(ocupacao(aberta)!.enviados)} na cozinha</span>
                 {ocupacao(aberta)!.esperando > 0 && <span>{itensTexto(ocupacao(aberta)!.esperando)} sem enviar</span>}
+                {ocupacao(aberta)!.paraConfirmar.length > 0 && (
+                  <span>Para confirmar: {ocupacao(aberta)!.paraConfirmar.map((c) => c.rotulo).join(", ")}</span>
+                )}
               </p>
             )}
             {podeAbrirPedido && (

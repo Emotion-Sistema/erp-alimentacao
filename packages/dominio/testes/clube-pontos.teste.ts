@@ -237,8 +237,8 @@ describe("as regras dos pontos para o cliente", () => {
       TEXTOS_DOS_PONTOS_PROVISORIOS,
       TEXTO_DO_CODIGO_COM_O_ATENDENTE,
     ].join("\n");
-    expect({ v: VERSAO_DAS_REGRAS_DOS_PONTOS, r: resumo(todos) }).toEqual({ v: "2026-12-25", r: resumo(todos) });
-    expect(resumo(todos)).toBe("6426af81bf9072ce");
+    expect({ v: VERSAO_DAS_REGRAS_DOS_PONTOS, r: resumo(todos) }).toEqual({ v: "2026-12-25b", r: resumo(todos) });
+    expect(resumo(todos)).toBe("85bf4802ad202674");
     // Responsável, 25/12/2026 (H109 com teto 2): na loja, até 2 comandas por dia ganham pontos; nas outras o código continua.
     expect(TEXTO_DOS_PONTOS_ONDE_TROCA).toContain(`até ${COMANDAS_COM_PONTOS_POR_DIA} comandas por dia ganham pontos`);
     // Responsável, 25/12/2026 ("Plano da mesa ok"): pontos e troca pelo app (inclusive pelo QR Code da mesa); com o

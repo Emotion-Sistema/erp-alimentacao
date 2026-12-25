@@ -18,12 +18,12 @@ import { consumirNaTransacao, motorDoEstoque, type ItemDoConsumo } from "./estoq
 import { q4DaFracao, q4DoBanco, textoQ4 } from "./estoque-comum";
 import { reservadoAtivo, reservadoPelaLojaOnline } from "./estoque-reserva-saldo";
 import { impedimentoDeVenda, margemOnlineDoItem } from "./disponibilidade";
-import { criarAviso } from "./avisos";
+import { criarAlerta, criarAviso } from "./avisos";
 import { quemCuidaDaArea } from "./estoque-reposicao-estado";
 import { MESAS_DA_LOJA } from "./mesas";
 import { Fracao } from "./fichas-comum";
 import { consumoDaFicha } from "./fichas";
-import { exigeSegundoFator, pode } from "./permissoes";
+import { CARGOS, exigeSegundoFator, pode } from "./permissoes";
 import { calcularPrecoDoItem } from "./preco-do-item";
 import { cargosVigentes, conferirLoginESenha, exigir, type Ator } from "./sessao";
 
@@ -699,6 +699,23 @@ export async function enviarRodadaNaTrx(
     // 5. A rodada vira enviada (depois disso, nada dela muda).
     await sql`UPDATE pedido_rodada SET estado = 'enviada', enviada_por = ${quem.usuarioId}, enviada_em = clock_timestamp(), movimento_id = ${movimentoId}::bigint WHERE id = ${rodada.id}`.execute(trx);
     await sql`INSERT INTO pedido_rodada_evento (rodada_id, de, para, por) VALUES (${rodada.id}, ${rodada.estado}, 'enviada', ${quem.usuarioId})`.execute(trx);
+    // O Clube pelo QR da mesa (decisão 0072, parte 5e; B3 da revisão do PR 419): o banco decidiu agora, no primeiro envio com
+    // item de cada membro, se a comanda dele ganha pontos (o teto de 2 por dia). Os sócios recebem um alerta por comanda e
+    // conta que ficou sem pontos, só com o número da conta e do pedido. Só na loja física (a mesa).
+    if (p.canal === "loja") {
+      const semPontos = await sql<{ conta_id: number }>`
+        SELECT l.conta_id FROM mesa_sessao_clube_pontos mp JOIN mesa_sessao_clube l ON l.id = mp.link_id
+        WHERE mp.rodada_id = ${rodada.id} AND NOT mp.ganha_pontos ORDER BY l.conta_id`.execute(trx);
+      for (const x of semPontos.rows)
+        await criarAlerta(trx, {
+          unidadeId: quem.unidadeId,
+          paraCargos: CARGOS.filter((c) => pode(c, "clube.ver_membros")),
+          tipo: "clube_comanda_sem_pontos",
+          texto: `Clube E-MOTION: a conta nº ${x.conta_id} já ganha pontos em 2 comandas hoje e usou o Clube pelo QR Code da mesa em mais uma (pedido ${p.id}), sem pontos. Veja em "Clube: membros", na visão "Comandas do Clube".`,
+          prioridade: "normal",
+          dados: { pedidoId: String(p.id), contaId: x.conta_id, origem: "mesa" },
+        });
+    }
     if (paraDepois.length) {
       // Os que ficaram para depois: a mesma escolha, de quem lançou, na rodada seguinte (aberta).
       const nova = (

@@ -2,10 +2,16 @@
 
 /**
  * Clientes que marcam pelo QR da mesa (E13 parte 3; RC-20; decisão 0034), na comanda do atendente.
- * Cada celular é uma linha: marcando ou encerrou, o chamado (com "Atendi"), Conferir (os itens dele em
- * letra grande para ler em voz alta), Voltar ao cardápio (destrava o Encerrei) e Tirar da mesa.
+ * Cada celular é uma linha: marcando ou "quer confirmar" (o cliente tocou "Confirmar com o atendente", antes "Encerrei"),
+ * o chamado (com "Atendi"), Conferir (os itens dele em letra grande para ler em voz alta), Voltar ao cardápio (destrava o
+ * cliente) e Tirar da mesa.
+ *
+ * Clube E-MOTION pelo QR (decisão 0072, parte 5e): o celular ligado ao Clube mostra o primeiro nome do membro, o alerta de
+ * alergia (só os nomes) e, na 3ª comanda do dia, que esta não ganha pontos. Na conferência, o alerta em destaque e "É para
+ * outra pessoa" em cada item ainda não enviado. Nada aqui recebe nem marca pagamento.
  */
 import { useState } from "react";
+import type { MembroNaMesa } from "@erp/dominio";
 import { Botao, SeloDeSituacao } from "@erp/interface";
 import { NOME_DO_CHAMADO, type ClienteNaMesa, type ItemDaComanda } from "@erp/dominio/pedidos";
 import { textoDosCentavos } from "@erp/dominio/produtos";
@@ -16,6 +22,7 @@ import { RodapeDaJanela } from "./RodapeDaJanela";
 export function ClientesDaMesa({
   pedidoId,
   clientes,
+  membros = [],
   itens,
   ocupado,
   aoConferir,
@@ -23,6 +30,8 @@ export function ClientesDaMesa({
 }: {
   pedidoId: number;
   clientes: ClienteNaMesa[];
+  /** O membro do Clube de cada celular ligado (parte 5e). */
+  membros?: MembroNaMesa[];
   itens: ItemDaComanda[];
   ocupado: boolean;
   aoConferir: (sessaoId: number) => void;
@@ -55,13 +64,26 @@ export function ClientesDaMesa({
       {clientes.map((c) => {
         const deles = itens.filter((i) => i.sessaoId === c.sessaoId);
         const qtd = deles.reduce((s, i) => s + i.quantidade, 0);
+        const m = membros.find((x) => x.sessaoId === c.sessaoId);
         return (
           <div key={c.sessaoId} className="np-cliente" data-testid="cliente-da-mesa">
             <div className="np-cliente__linha">
               <b>{c.rotulo}</b>
-              <SeloDeSituacao situacao={c.encerrou ? "ok" : "info"}>{c.encerrou ? "Encerrou" : "Marcando"}</SeloDeSituacao>
+              <SeloDeSituacao situacao={c.encerrou ? "atencao" : "info"}>{c.encerrou ? "Quer confirmar" : "Marcando"}</SeloDeSituacao>
+              {m && (
+                <SeloDeSituacao situacao="ok" data-testid="cliente-do-clube">
+                  {m.saiu ? "Saiu do Clube" : `Clube E-MOTION${m.nome ? `: ${m.nome}` : ""}`}
+                </SeloDeSituacao>
+              )}
               <span className="np-item__cada">{qtd === 1 ? "1 item" : `${qtd} itens`}</span>
             </div>
+            {m?.alerta && (
+              <p className="np-clube__alerta" role="note" data-testid="alerta-do-celular">
+                {m.alerta}
+              </p>
+            )}
+            {m && !m.saiu && m.ganhaPontos === false && <p className="np-item__cada">Esta comanda não ganha pontos para este membro (já ganhou em 2 comandas hoje).</p>}
+            {m?.funcionario && <p className="np-item__cada">Conta do Clube de alguém da equipe (fora do serviço).</p>}
             {c.chamou && (
               <p className="np-cliente__chamado" role="status">
                 Chamou: {NOME_DO_CHAMADO[c.chamou]}
@@ -107,6 +129,9 @@ export function ClientesDaMesa({
 /** Conferência com o cliente: os itens dele em letra grande; envia só os dele ou tudo junto. */
 export function ConferirCliente({
   cliente,
+  pedidoId,
+  membro = null,
+  aoMudar,
   itens,
   comOutros,
   outrosComProblema,
@@ -117,6 +142,10 @@ export function ConferirCliente({
   aoFechar,
 }: {
   cliente: ClienteNaMesa;
+  pedidoId?: number;
+  /** O membro do Clube deste celular (parte 5e), ou nulo. */
+  membro?: MembroNaMesa | null;
+  aoMudar?: () => void;
   itens: ItemDaComanda[];
   /** Quantos outros itens já estão marcados para ir (caixa "Enviar agora"). */
   comOutros: number;
@@ -130,6 +159,17 @@ export function ConferirCliente({
 }) {
   const total = itens.reduce((s, i) => s + (i.totalCentavos ?? 0), 0);
   const problema = itens.find((i) => i.problema);
+  const [marcando, setMarcando] = useState(false);
+  const [erroDoClube, setErroDoClube] = useState("");
+  async function paraOutra(itemId: number) {
+    if (!pedidoId) return;
+    setMarcando(true);
+    setErroDoClube("");
+    const r = await chamar("/api/pedidos/clube/para-outra", "POST", { pedidoId, itemId });
+    setMarcando(false);
+    if (!r.ok) setErroDoClube(r.mensagem);
+    aoMudar?.();
+  }
   return (
     <JanelaModal
       titulo={`Conferir com ${cliente.rotulo}`}
@@ -162,6 +202,21 @@ export function ConferirCliente({
     >
       <div className="np-escolher">
         <p className="np-alterar__texto">Leia em voz alta e confirme com o cliente.</p>
+        {membro && !membro.saiu && (
+          <p className="np-item__cada" data-testid="conferir-clube">
+            Cliente do Clube E-MOTION{membro.nome ? `: ${membro.nome}` : ""} (pedido pelo app: o desconto do Clube entra nos itens dele no envio).
+          </p>
+        )}
+        {membro?.alerta && (
+          <p className="np-clube__alerta" role="note" data-testid="conferir-alerta">
+            {membro.alerta}. Confirme com o cliente os itens que são para outra pessoa.
+          </p>
+        )}
+        {erroDoClube && (
+          <p className="np-erro" role="alert">
+            {erroDoClube}
+          </p>
+        )}
         <ul className="np-conferir">
           {itens.map((i) => (
             <li key={i.id}>
@@ -170,6 +225,14 @@ export function ConferirCliente({
               </b>
               {(i.detalhe.length > 0 || i.observacao) && <span>{[...i.detalhe, i.observacao ? `Obs.: ${i.observacao}` : null].filter(Boolean).join(". ")}</span>}
               {i.problema && <span className="np-item__aviso">{i.problema}</span>}
+              {membro?.alerta &&
+                (membro.itensParaOutra.includes(i.id) ? (
+                  <span className="np-item__cada">Para outra pessoa (sem o alerta na cozinha)</span>
+                ) : (
+                  <button type="button" className="np-item__link" disabled={marcando || ocupado} onClick={() => void paraOutra(i.id)} data-testid="conferir-para-outra">
+                    É para outra pessoa
+                  </button>
+                ))}
             </li>
           ))}
         </ul>

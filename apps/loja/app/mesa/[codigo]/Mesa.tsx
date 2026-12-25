@@ -3,13 +3,19 @@
 /**
  * Comanda pela mesa (E13 parte 3; RC-20; decisão 0034), no celular do cliente, sem instalar nada.
  * Mesa sem comanda: o cardápio para ver e "Chamar o atendente". Com comanda: entra (nome opcional),
- * marca itens, muda e tira os seus, toca Encerrei; o atendente confere em voz alta e envia. Depois de
- * enviado, só chamando o atendente. Atualiza a cada 2 s (o que o atendente lança aparece aqui).
+ * marca itens, muda e tira os seus, toca "Confirmar com o atendente" (antes "Encerrei"; responsável, 25/12/2026); o
+ * atendente confere em voz alta e envia. Depois de enviado, só chamando o atendente. Atualiza a cada 2 s (o que o atendente
+ * lança aparece aqui).
+ *
+ * Clube E-MOTION (decisão 0072, parte 5e): com a conta da loja logada neste celular, o pedido pela mesa é pedido pelo app: o
+ * desconto do Clube nos itens que a pessoa marca (o que vale é o do envio para a cozinha), os pontos quando o caixa marca a
+ * conta paga, a troca de pontos por prêmio e "É para outra pessoa" nos itens (alergias). Sem conta, pede como sempre.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MesaPublica } from "@erp/dominio";
 import { precoDaEscolha, vendavel, type EscolhaNaTela, type ItemDoCardapio } from "@erp/dominio/cardapio";
 import { NOME_DO_CHAMADO, type MotivoDoChamado } from "@erp/dominio/pedidos";
+import { textoDosPontos } from "@erp/dominio/clube-pontos";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 
 const ATUALIZAR_MS = 2_000;
@@ -66,13 +72,13 @@ export function Mesa({ codigo }: { codigo: string }) {
     };
   }, [carregar]);
 
-  async function fazer(caminho: string, corpo: unknown, sucesso = "") {
+  async function fazer(caminho: string, corpo: unknown, sucesso = "", url?: string) {
     if (ocupado) return false;
     setOcupado(true);
     setErro("");
     setOk("");
     try {
-      const r = await chamar(`${base}${caminho}`, corpo);
+      const r = await chamar(url ?? `${base}${caminho}`, corpo ?? {});
       await carregar();
       if (!r.ok) setErro(r.mensagem);
       else if (sucesso) setOk(sucesso);
@@ -103,6 +109,9 @@ export function Mesa({ codigo }: { codigo: string }) {
   const termo = semAcento(busca.trim());
   const vistos = mesa.cardapio.filter((p) => (categoria === "todas" || p.categoria.id === categoria) && (!termo || semAcento(p.nome).includes(termo)));
   const podeMarcar = !!eu && !travado;
+  const clube = mesa.clube;
+  const membro = clube?.situacao === "ligado" ? clube : null;
+  const volta = `/entrar?volta=${encodeURIComponent(`/mesa/${codigo}`)}`;
 
   return (
     <main className="mq">
@@ -177,6 +186,96 @@ export function Mesa({ codigo }: { codigo: string }) {
         </form>
       )}
 
+      {eu && clube && (
+        <section className="mq-cartao mq-clube" aria-label="Clube E-MOTION" data-testid="mq-clube">
+          {clube.situacao === "entrar_na_conta" && (
+            <>
+              <p>
+                <b>É do Clube E-MOTION?</b> Entre na sua conta e o pedido feito por aqui ganha o desconto e os pontos do Clube.
+              </p>
+              <a className="mq-botao mq-botao--secundario mq-link" href={volta}>
+                Entrar na minha conta
+              </a>
+            </>
+          )}
+          {clube.situacao === "entrar_no_clube" && (
+            <>
+              <p>Entre no Clube E-MOTION (em &quot;Sua conta&quot;) para ter desconto e pontos nos pedidos feitos pelo app, também aqui na mesa.</p>
+              <a className="mq-botao mq-botao--secundario mq-link" href={volta}>
+                Ver o Clube na minha conta
+              </a>
+            </>
+          )}
+          {clube.situacao === "pode_ligar" && (
+            <>
+              <p>Você está no Clube E-MOTION: use o seu Clube nesta mesa para ter o desconto e os pontos nos itens que você pedir por aqui.</p>
+              <button type="button" className="mq-botao" disabled={ocupado} onClick={() => void fazer("/clube/ligar", {}, "Seu Clube E-MOTION está nesta mesa.")} data-testid="mq-usar-clube">
+                Usar meu Clube nesta mesa
+              </button>
+            </>
+          )}
+          {clube.situacao === "desligado" && <p className="mq-suave">O Clube E-MOTION está pausado agora. Você pode pedir normalmente.</p>}
+          {clube.situacao === "outra_conta" && (
+            <p className="mq-suave">Este celular está com o Clube de outra conta nesta mesa: o desconto e os pontos continuam nela. Para ver os pontos, entre de novo nessa conta.</p>
+          )}
+          {membro && (
+            <>
+              <p data-testid="mq-clube-ligado">
+                <b>Clube E-MOTION: olá, {membro.nome}!</b>{" "}
+                {membro.percentual ? `${membro.percentual} de desconto nos itens do Clube que você pedir por aqui.` : "Os pontos continuam valendo."} Você tem{" "}
+                <b data-testid="mq-clube-saldo">{textoDosPontos(membro.pontosParaTrocar)}</b>.
+              </p>
+              {membro.aviso && <p className="mq-suave">{membro.aviso}</p>}
+              {membro.ganhaPontos === false && (
+                <p className="mq-aviso" data-testid="mq-clube-sem-pontos">
+                  Esta comanda não ganha pontos: sua conta já ganhou pontos em 2 comandas hoje (o limite do dia). O desconto, a troca de pontos e o aviso de alergia continuam valendo.
+                </p>
+              )}
+              {membro.temAlergias && <p className="mq-suave">Seus itens vão com o aviso das suas alergias para a cozinha. Item para outra pessoa? Toque &quot;É para outra pessoa&quot; nele.</p>}
+              {membro.cortesia && (
+                <button
+                  type="button"
+                  className="mq-botao mq-botao--secundario"
+                  disabled={ocupado}
+                  onClick={() => void fazer("", null, "", `/api/loja/conta/clube-cortesia`)}
+                  data-testid="mq-cortesia"
+                >
+                  Pedir minha cortesia de aniversário ({textoDosPontos(membro.cortesia.pontos)})
+                </button>
+              )}
+              {membro.premios.length > 0 && (
+                <details className="mq-premios">
+                  <summary>Trocar pontos por prêmio</summary>
+                  <ul className="mq-lista">
+                    {membro.premios.map((p) => (
+                      <li key={p.premioId} className="mq-produto" data-testid="mq-premio">
+                        <div>
+                          <b>{p.nome}</b>
+                          <small className="mq-suave">{textoDosPontos(p.pontos)}</small>
+                        </div>
+                        {p.alcanca && podeMarcar ? (
+                          <button
+                            type="button"
+                            className="mq-botao"
+                            disabled={ocupado}
+                            onClick={() => void fazer("/clube/trocar", { premioId: p.premioId, pontosVistos: p.pontos, chave: novaChave() }, `${p.nome} na comanda (troca de pontos).`)}
+                          >
+                            Trocar
+                          </button>
+                        ) : (
+                          <small className="mq-suave">{p.alcanca ? "" : "Pontos não dão"}</small>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mq-suave">O prêmio entra na sua comanda e os pontos saem na hora. Se você tirar o prêmio antes de ir para a cozinha, os pontos voltam.</p>
+                </details>
+              )}
+            </>
+          )}
+        </section>
+      )}
+
       {eu && (mesa.naComanda.length > 0 || mesa.naCozinha.length > 0) && (
         <section className="mq-cartao" id="comanda" aria-label="Comanda">
           {mesa.naComanda.length > 0 && (
@@ -189,12 +288,18 @@ export function Mesa({ codigo }: { codigo: string }) {
                       <b>
                         {i.quantidade}x {i.nome}
                       </b>
-                      <span>{i.totalCentavos === null ? "" : textoDosCentavos(i.totalCentavos)}</span>
+                      <span>{i.premio ? "Prêmio (pontos)" : i.totalCentavos === null ? "" : textoDosCentavos(i.totalCentavos)}</span>
                     </div>
                     <small className="mq-suave">
                       {[i.de, ...i.detalhe, i.observacao ? `Obs.: ${i.observacao}` : null].filter(Boolean).join(" · ")}
                     </small>
                     {i.problema && <small className="mq-erro">{i.problema}</small>}
+                    {i.paraOutra && <small className="mq-suave">Para outra pessoa: vai sem o aviso das suas alergias.</small>}
+                    {i.meu && i.id !== null && podeMarcar && membro?.temAlergias && !i.paraOutra && (
+                      <button type="button" className="mq-link-botao" disabled={ocupado} onClick={() => void fazer("/clube/para-outra", { itemId: i.id }, "Marcado: é para outra pessoa.")} data-testid="mq-para-outra">
+                        É para outra pessoa
+                      </button>
+                    )}
                     {i.meu && i.id !== null && podeMarcar && (
                       <div className="mq-acoes">
                         <button type="button" className="mq-qtd" aria-label={`Tirar um ${i.nome}`} disabled={ocupado} onClick={() => void (i.quantidade > 1 ? fazer("/itens/mudar", { itemId: i.id, quantidade: i.quantidade - 1, de: i.quantidade }) : fazer("/itens/tirar", { itemId: i.id }))}>
@@ -237,11 +342,16 @@ export function Mesa({ codigo }: { codigo: string }) {
                       <b>
                         {i.quantidade}x {i.nome}
                       </b>
-                      <span>{textoDosCentavos(i.totalCentavos ?? 0)}</span>
+                      <span>{i.premio ? "Prêmio (pontos)" : textoDosCentavos(i.totalCentavos ?? 0)}</span>
                     </div>
                     <small className="mq-suave">
                       {i.de}, desde {hora(i.desde)}
                     </small>
+                    {!!i.clubeCentavos && (
+                      <small className="mq-ok" data-testid="mq-desconto-clube">
+                        Clube E-MOTION: − {textoDosCentavos(i.clubeCentavos)}
+                      </small>
+                    )}
                     {i.etapa && (
                       <small className="mq-etapa" data-testid="mq-etapa">
                         {i.etapa}
@@ -253,18 +363,23 @@ export function Mesa({ codigo }: { codigo: string }) {
               <p className="mq-suave">Para mudar o que já está na cozinha, chame o atendente.</p>
             </>
           )}
+          {membro && membro.previstoCentavos > 0 && (
+            <p className="mq-suave" data-testid="mq-clube-previsto">
+              Desconto do Clube previsto nos seus itens: − {textoDosCentavos(membro.previstoCentavos)} (vale o da hora em que o atendente envia para a cozinha).
+            </p>
+          )}
           <p className="mq-total">
             Seu total: <b data-testid="mq-meu-total">{textoDosCentavos(mesa.meuTotalCentavos)}</b> · Mesa: {textoDosCentavos(mesa.totalDaMesaCentavos)}
             {mesa.servicoPorcento > 0 ? ` (com ${mesa.servicoPorcento}% de serviço)` : ""}
           </p>
           {travado ? (
             <p className="mq-aviso" role="status">
-              Você tocou Encerrei. O atendente vai conferir o pedido com você e mandar para a cozinha.
+              Você pediu para confirmar. O atendente já foi avisado: ele vem conferir o pedido com você e só ele manda para a cozinha.
             </p>
           ) : (
             meus.length > 0 && (
-              <button type="button" className="mq-botao" disabled={ocupado} onClick={() => void fazer("/encerrei", {}, "Pronto! O atendente vai conferir com você.")}>
-                Encerrei
+              <button type="button" className="mq-botao" disabled={ocupado} onClick={() => void fazer("/encerrei", {}, "Pronto! O atendente foi avisado e vem confirmar com você.")}>
+                Confirmar com o atendente
               </button>
             )
           )}

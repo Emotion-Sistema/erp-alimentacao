@@ -58,7 +58,7 @@ RC-06 (fiscal).
   vale o maior (mesma regra do RC-13 seção 3a). O cálculo é sempre no servidor.
 
 ## 3. O que mais o aplicativo faz (tudo com o mesmo login)
-- **Na mesa:** pedir junto com o atendente, "Encerrei", acompanhar etapas e tempo, **Chamar o
+- **Na mesa:** pedir junto com o atendente, "Confirmar com o atendente" (antes "Encerrei"), acompanhar etapas e tempo, **Chamar o
   atendente**, ver a conta parcial da mesa e a parte de cada pessoa.
 - **Delivery e retirada** (RC-08): endereço salvo, "pedir de novo", pagamento online.
 - **Meus pedidos:** histórico com recibo; nota fiscal quando emitida (RC-06).

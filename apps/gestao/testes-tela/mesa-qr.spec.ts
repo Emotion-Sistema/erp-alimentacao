@@ -2,13 +2,15 @@ import { expect, test } from "@playwright/test";
 import { abrirLojaParaOTeste, consultar, entrar, fecharPedidosAbertos, semEstouroDeLargura, voltarHorarioDaLoja } from "./ajudas";
 
 // Comanda pela mesa com o QR Code (E13 parte 3; RC-20; decisão 0034): o supervisor gera o QR, o
-// cliente entra pelo celular, marca e toca Encerrei; o atendente vê, confere e envia só os do cliente.
+// cliente entra pelo celular, marca e toca "Confirmar com o atendente" (antes "Encerrei"; responsável, 25/12/2026); o
+// atendente, que está em outra tela, recebe uma vibração curta e a faixa pequena "Para confirmar" (sem janela, sem tirar o
+// foco do que está digitando), o mapa mostra o número na mesa, e ele confere e envia só os do cliente.
 
 test.beforeAll(() => abrirLojaParaOTeste());
 test.afterAll(() => voltarHorarioDaLoja());
 test.beforeEach(() => fecharPedidosAbertos());
 
-test("QR da mesa: cliente marca pelo celular, encerra, e o atendente confere e envia só os dele", async ({ page, browser }) => {
+test("QR da mesa: cliente marca pelo celular, pede para confirmar, o atendente é avisado sem atrapalhar a tela, confere e envia só os dele", async ({ page, browser }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await entrar(page, "supervisor");
   await page.goto("/atendimento");
@@ -49,10 +51,35 @@ test("QR da mesa: cliente marca pelo celular, encerra, e o atendente confere e e
   await expect(page.getByTestId("item-na-comanda").filter({ hasText: "Do cliente: Ana" })).toBeVisible();
   await expect(page.getByTestId("item-na-comanda").filter({ hasText: "Do cliente: Ana" }).getByLabel("Enviar agora")).not.toBeChecked();
 
-  await cliente.getByRole("button", { name: "Encerrei" }).click();
-  await expect(cliente.getByText("Você tocou Encerrei")).toBeVisible();
+  // O atendente vai lançar o pedido de outra mesa e está digitando na busca quando o cliente pede para confirmar.
+  await page.goto("/atendimento/novo-pedido?mesa=5");
+  const busca = page.getByLabel("Buscar produto");
+  await busca.fill("caf");
+  await expect(page.getByTestId("faixa-para-confirmar")).toHaveCount(0);
+  await page.evaluate(() => {
+    (window as unknown as { __vibracoes: unknown[] }).__vibracoes = [];
+  });
+  await cliente.getByRole("button", { name: "Confirmar com o atendente" }).click();
+  await expect(cliente.getByText("Você pediu para confirmar")).toBeVisible();
   await expect(cliente.getByRole("button", { name: /^Adicionar/ })).toHaveCount(0);
-  await expect(painel).toContainText("Encerrou");
+  // A faixa pequena no topo, com a mesa e o nome; uma vibração curta; nenhuma janela; o foco continua na busca.
+  const faixa = page.getByTestId("faixa-para-confirmar");
+  await expect(faixa).toBeVisible({ timeout: 15_000 });
+  await expect(faixa.getByTestId("chip-para-confirmar")).toHaveText("Mesa 4: Ana");
+  expect(await page.evaluate(() => (window as unknown as { __vibracoes: unknown[] }).__vibracoes)).toEqual([150]);
+  expect(await page.locator("dialog[open], [aria-modal='true']").count()).toBe(0);
+  await expect(busca).toBeFocused();
+  await busca.pressSequentially("é");
+  await expect(busca).toHaveValue("café");
+  // Na faixa, a próxima consulta não vibra de novo.
+  await page.waitForTimeout(4_500);
+  expect(await page.evaluate(() => (window as unknown as { __vibracoes: unknown[] }).__vibracoes)).toEqual([150]);
+  // O mapa de mesas mostra o número na mesa.
+  await page.goto("/atendimento");
+  await expect(page.getByTestId("mesa-4-confirmar")).toHaveText("1");
+  // Acesso rápido: o botão da faixa abre a comanda da mesa.
+  await page.getByTestId("chip-para-confirmar").click();
+  await expect(painel).toContainText("Quer confirmar");
 
   await painel.getByRole("button", { name: "Conferir" }).click();
   const conferir = page.getByTestId("janela-conferir");
@@ -69,5 +96,7 @@ test("QR da mesa: cliente marca pelo celular, encerra, e o atendente confere e e
   ).toBe("2|true");
   await expect(page.getByTestId("item-na-comanda")).toHaveCount(1);
   await expect(cliente.getByTestId("mq-na-cozinha").filter({ hasText: "2x Café expresso" })).toBeVisible();
+  // Conferido e enviado: a faixa some.
+  await expect(page.getByTestId("faixa-para-confirmar")).toHaveCount(0, { timeout: 15_000 });
   await celular.close();
 });

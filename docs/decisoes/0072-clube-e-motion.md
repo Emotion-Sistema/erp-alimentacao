@@ -21,7 +21,8 @@
   a H156, a regra da 3ª comanda confirmada pelo responsável em 25/12). Decisão do responsável de 25/12/2026 sobre o pedido
   com o atendente ("Plano da mesa ok"): o código do Clube na comanda serve só para o alerta de alergia e a cortesia; pontos,
   troca e desconto só nos pedidos pelo app (inclusive pelo QR Code da mesa); substitui a parte da H99/H100 sobre pontos e
-  troca pelo atendente; hipóteses H160 a H167 (seção "Pedido com o atendente").** Nada no ar.
+  troca pelo atendente; hipóteses H160 a H167 (seção "Pedido com o atendente"). Parte 5e (o Clube no QR da mesa; migração
+  0112, branch `feat/s12-clube-p5e-qr-mesa`, PR 419; hipóteses H170 a H196).** Nada no ar.
 - Assunto da sessão: S12 Clube E-MOTION (RC-21; RC-07 S12; RC-13 §3a; RC-17; RC-06; ideias 12 e 21)
 - Continua: 0024 (base do Clube e o adendo de 17/12: só os sócios mudam, cada troca vale daqui para frente), 0053 (conta
   do cliente), 0057 a 0060 (pagamento online, convênio e papel da loja), 0061 e 0062 (desconto de funcionário), 0066
@@ -89,7 +90,7 @@ Fatos (código em `main`, 1cd148f):
 | 2 | **Só os sócios mudam o Clube** (`clube.gerenciar` para sócio investidor, sócio gerente e programador; a tela fica só leitura para os outros), **agendar** uma versão ("vale a partir de" no futuro) e o **horário do desconto no gatilho** do banco (revisão do PR 365, rodada 2). Fica à parte porque é regra de permissão (RC-12) e não se junta com regra de dinheiro no mesmo PR | pequena ou nenhuma |
 | **3 (construída)** | **Pontos**: extrato, ganho no pagamento confirmado, compensatório, validade, saldo na conta, idempotência, concorrência | 0094 |
 | **4 (construída)** | **Prêmios e resgate** (preço do dia), **presentes automáticos** (boas-vindas, aniversário, sentimos sua falta), versões dos prêmios. **24/12/2026:** troca só na retirada, cortesia de aniversário só pedida, reconferência ao mudar endereço ou telefone | 0095, 0097, 0098 |
-| 5 | **Mesa** (faixa "Entrar no Clube", desconto só nos itens que o membro marca, alerta de alergia na comanda, sair ao pagar), cardápio marcando o que a pessoa evita, baixar uma cópia dos dados; **totem T3** junto da frente dos totens. **Desde 24/12/2026 também:** a troca de pontos por prêmio e a cortesia de aniversário lançadas pelo atendente, na mesa e no balcão (consumo na loja) | sim |
+| 5 | **Mesa** (faixa "Entrar no Clube", desconto só nos itens que o membro marca, alerta de alergia na comanda, sair ao pagar), cardápio marcando o que a pessoa evita, baixar uma cópia dos dados; **totem T3** junto da frente dos totens. **Desde 24/12/2026 também:** a troca de pontos por prêmio e a cortesia de aniversário lançadas pelo atendente, na mesa e no balcão (consumo na loja; desde o ajuste 5c, o atendente só alerta e cortesia). **5e (25/12/2026):** o Clube no QR da mesa (desconto, pontos, troca e alergias nos itens que cada membro pede pelo app na mesa) | sim (0106, 0111, 0112) |
 | 6 | **Campanhas** por notificação (depende da 0071, Web Push) e "Novidades". Mandar mensagem a clientes pede confirmação específica do responsável. **Presente "desconto em % ou em produto"** entra aqui (H45, responsável, 23/12/2026); **presente ou desconto em R$ nunca** (proibido para sempre). **6a (o presente de desconto em produto) e 6b (as campanhas, a chave geral, o descadastro em um toque e o aviso antes de vencer, travado até o jurídico) construídas em 24/12/2026, noite** (seções "Parte 6a em detalhe" e "Parte 6b em detalhe") | 0107 (6a), 0108 (6b) |
 | 7 | **Aba de membros para os sócios** (decisão do responsável, 22/12/2026, que muda a H25): lista dos membros e a ficha de cada um com compras, uso de pontos e carrinhos que não viraram compra; só `dono`, `gerente_geral` e `programador`; toda abertura de ficha na auditoria; o carrinho passa a ficar guardado no servidor; o aceite tem de dizer isso (texto ao jurídico). **Construída em 24/12/2026, noite** (seção "Parte 7 em detalhe") | 0100 |
 
@@ -604,7 +605,7 @@ Regras do responsável que esta parte segue: prêmios, o preço em pontos de cad
   só pode mudar para pontos; nenhum caminho cria ou liga um presente em R$.
 
 ### Evidência dos ajustes de 23/12/2026 (migração 0097)
-- `packages/dominio/testes/clube-entradas.teste.ts` (18 testes; PostgreSQL real; a entrada pelo `erp_loja`, a conferência pelo
+- `packages/dominio/testes/clube-entradas.teste.ts` (27 testes; PostgreSQL real; a entrada pelo `erp_loja`, a conferência pelo
   `erp_app`, o prazo pelo `erp_worker`): o CPF sozinho; cada par (nascimento e endereço, nascimento e telefone, endereço e
   telefone) e os três; um critério só não bloqueia (nem um critério com cada uma de duas contas); quem saiu entra de novo; a
   normalização do endereço e do telefone (com e sem o 9); a mesma resposta e o mesmo tempo para o CPF, o par e a entrada já
@@ -1269,24 +1270,262 @@ O que mudou (migração 0111, a mesma deste ajuste, ampliada):
   próxima parte, na prática, os pontos e a troca na loja ficam só para o pedido de retirada pelo app. Os textos continuam
   provisórios (jurídico). **Recomendação:** manter, como o responsável pediu.
 
-### Evidência do ajuste 5c (25/12/2026)
-- `packages/dominio/testes/clube-comanda-registro.teste.ts` (7 testes; PostgreSQL real; a comanda, o caixa e a aba pelo
-  `erp_app`, o código pela loja): a 3ª e a 4ª sem pontos (o alerta e os prêmios continuam), pagas as quatro só as 2 primeiras
-  dão pontos, o ganho forjado na sem pontos recusado e a marca imutável; rajada de 6 comandas em 4 conexões, três voltas
-  (exatamente 2 com pontos, nenhuma recusada, nenhum 40P01, 4 avisos); tirar o Clube devolve a vez; a virada do dia no
-  fuso da unidade (as de ontem não contam, as de logo depois da meia-noite contam); o registro com todos os campos (o
-  desconto de funcionário de 15% com o nome, R$ 34,00 e 34 pontos; "a definir"; "sem pontos: limite"; "tirado"), a ordem,
-  a hora igual à do banco, a ficha com o mesmo registro, nada de CPF ou alergia; os filtros (pessoa, outro dia, dia
-  inválido, campo a mais); a lista na virada do dia; só os 3 cargos (6 cargos recusados, cada recusa na auditoria; sem
-  sessão); a auditoria com o dia e o filtro.
-- `packages/dominio/testes/clube-comanda.teste.ts`: os testes M4 reescritos para o teto 2 (a 2ª e a 3ª ao mesmo tempo:
-  uma com pontos, a outra sem; o aviso; a auditoria "permitido"; a ficha por pessoa).
-- `packages/banco/testes/migracao-0111.teste.ts`: as de depois voltam antes; ida (a marca sem valor padrão, os índices, as 2
-  funções trocadas, as mesmas permissões, o caminho de busca); volta recusada com comanda sem pontos; volta (as funções da
-  0106 letra por letra); ida de novo.
-- `apps/gestao/testes/matriz-api.teste.ts` (a rota nova, cargo por cargo), `clube-pontos.teste.ts` e
-  `clube-premios.teste.ts` (o texto preso à versão 2026-12-25). Tela: `clube-membros.spec.ts` (a visão, o filtro, a
-  auditoria, a ficha, o celular, o 403 da rota nova).
+### Evidência do ajuste 5c (25/12/2026; atualizada depois da mudança de escopo, "pedido com o atendente")
+O que vale no fim (PR 416, migração 0111 na `main`): o pedido com o atendente (o código digitado na comanda) serve só para o
+alerta de alergia e a cortesia (origem `atendente`, sempre sem pontos, sem troca, sem desconto); os pontos, a troca e o teto
+de 2 comandas por dia são só do pedido pelo app (origem `app`, a função `clube_comanda_ganha_pontos_hoje`); o registro dos
+sócios lê o que existe. Desde a parte 5e (migração 0112), a marca `ganha_pontos` é decidida pelo próprio banco num gatilho
+de inserção de `pedido_clube` (o atendente sempre sem pontos; o app pelo teto), qualquer que seja o valor enviado, e o teto
+conta junto o celular da mesa (QR).
+- `packages/dominio/testes/clube-comanda-registro.teste.ts` (PostgreSQL real; a comanda, o caixa e a aba pelo `erp_app`, o
+  código pela loja): só 2 comandas por dia ganham pontos PELO APP (a 3ª em diante identificada sem pontos, o alerta continua;
+  pagas, só as 2 primeiras dão pontos; o ganho forjado recusado); rajada de 6 comandas pelo app em 4 conexões, três voltas
+  (exatamente 2 com pontos, nenhuma recusada, sem 40P01); com o atendente nada ganha pontos nem gasta a vez do app, e nenhum
+  papel chama o teto de fora; tirar o Clube devolve a vez; a virada do dia no fuso da unidade; o registro dos sócios com todos
+  os campos, a ordem, a hora do banco, a ficha, nada de CPF ou alergia; os filtros; o "hoje" da unidade de quem consulta (revisão
+  do PR 416); só os 3 cargos, com a auditoria.
+- `packages/dominio/testes/clube-comanda.teste.ts`: o pedido com o atendente (sem pontos e sem troca, nas duas camadas do banco;
+  a comanda de antes, paga agora, sem pontos, H162); pelo app (pontos, troca, o teto só ali); o M4 (quem da equipe é ligado à
+  conta não a identifica; com o atendente, nem aviso de teto).
+- `packages/banco/testes/migracao-0111.teste.ts`: as de depois voltam antes; ida (a origem e a marca sem valor padrão, o código
+  só do atendente, os índices, as funções trocadas, as permissões, o caminho de busca); volta recusada com comanda sem pontos ou
+  pelo app; volta letra por letra; ida de novo (desde a 0112, comparando com as de depois voltadas: a 0112 troca os pontos da
+  comanda).
+- `apps/gestao/testes/matriz-api.teste.ts` (a rota nova, cargo por cargo), `clube-pontos.teste.ts` e `clube-premios.teste.ts`
+  (os textos presos às versões; desde a 5e, 2026-12-25b). Tela: `clube-membros.spec.ts` e `clube-comanda.spec.ts`.
+- Parte 5e: `packages/dominio/testes/clube-mesa.teste.ts` "a marca de pontos é do banco, não de quem grava" (o atendente com
+  "true" fica sem pontos; pelo app, "false" nas 2 primeiras vira "true" e "true" na 3ª vira "false"; o celular da mesa idem; um
+  segundo membro de pé na mesma comanda em `pedido_clube` é recusado).
+
+## Parte 5e em detalhe (25/12/2026; branch `feat/s12-clube-p5e-qr-mesa`, migração 0112): o Clube no QR da mesa
+Decisão do responsável (25/12/2026, aprovada com "Plano da mesa ok"): o desconto e os pontos do Clube valem para os pedidos
+feitos pelo app da E-MOTION, **inclusive pelo QR Code da mesa**. "Nas mesas terão QR Codes que o cliente ao chegar vai
+escanear e com isso já estará conectado àquela mesa e ao app da E-MOTION. A partir disso o atendente tem ciência de tudo que
+o cliente pede, pois ele pode acessar aquela mesa. O pedido só vai para a cozinha de fato quando o atendente confirmar com o
+cliente o pedido e somente o atendente clica em enviar para a cozinha. O cliente, depois que selecionar o que quer, clica em
+confirmar com o atendente e nisso o app do atendente vibra e notifica desse chamado, mas sem atrapalhar a tela, pois ele pode
+estar fazendo pedido de outra pessoa no momento." Pedido feito só com o atendente (o código do Clube na comanda): só o alerta
+de alergia e a cortesia (ajuste 5c na `main`, H160 a H167: sem pontos, sem troca, sem desconto).
+
+- **Ligar o celular à conta (H170 a H172):** o celular que entra pelo QR da mesa com a conta da loja logada nele (o mesmo
+  cookie da loja online) fica ligado ao Clube na hora, se a conta é de membro ativo e o Clube está ligado. Sem conta, entra
+  como sempre e vê o convite "Entrar na minha conta" (a página da conta mostra "Voltar para a mesa"); entrou depois: "Usar
+  meu Clube nesta mesa". Só pela função `clube_mesa_ligar` (loja, SECURITY DEFINER), que recebe o segredo do celular e o da
+  sessão da conta e acha os dois pelo resumo dentro do banco; a loja não lê a tabela. Uma conta por celular; um celular por
+  conta na comanda; vários membros na mesma comanda, cada um no seu celular (H185). Trava: o pedido, depois a conta (a mesma
+  ordem da 0106 e da 0111). A função grava também a sessão da conta (o login no celular, `mesa_sessao_clube_acesso`): saiu da
+  conta no celular, o que ele marca depois não é mais do membro (H190). Quem da equipe está de turno na unidade não liga
+  ("Funcionário em serviço não usa o Clube na mesa"); fora do serviço liga, e os sócios são avisados (H187).
+- **O desconto (H173, H175, H177):** os itens que o celular do membro marcou recebem o desconto do Clube **do aplicativo** (as
+  categorias e os horários da versão vigente, o teto, arredondado para baixo), decidido e gravado pelo banco no envio do
+  atendente (o gatilho `pedido_rodada_clube_da_mesa` grava em `pedido_item_clube` o dono e os pontos-base de cada item, com a
+  versão; ninguém grava direto). O valor sai de uma função só, `clube_mesa_descontos` (a conta do caixa, o celular e os pontos
+  leem dela): por membro, piso(soma(valor x pb) / 10000), com o menor teto das versões usadas na comanda, repartido pelos itens.
+  Nunca nos itens de outro celular nem nos do atendente; nunca no prêmio (é dos pontos). Soma com o prêmio (como na loja
+  online). Não soma com o desconto do caixa (funcionário, convênio, cortesia, valor ou porcentagem): vale o maior (H173).
+  Na conta dividida, o desconto fica no item (RC-20 §5b: o valor de cada item já vem com o desconto) e o prêmio só abate de
+  quem ficou com ele (M1 do PR 408).
+- **Os pontos (H174, H176):** quando o caixa marca a conta paga, um ganho **por conta**: cada membro de celular fica com a
+  parte do total pago (sem a taxa de serviço e sem a parte da empresa do convênio) na proporção dos itens dele (já com o
+  desconto; o prêmio vale zero); os itens que não são de celular do Clube (do atendente ou de celulares sem Clube) não dão
+  pontos a ninguém (H176, revisão do PR 419); o do atendente (o código), nada (0111). Sem celular do Clube na comanda, o membro
+  identificado pelo app em `pedido_clube` (o caminho da 0111) fica com a comanda (H188). Uma vez por marca de conta paga e
+  conta (as chaves únicas viraram (marca, conta)); reaberta, sai cada ganho (compensatório); paga de novo, ganhos novos. O teto
+  de 2 comandas por dia com pontos (H109) conta junto a comanda pelo app em `pedido_clube` e o celular da mesa (a função
+  `clube_comanda_ganha_pontos_hoje` da 0111, que a 0112 estende, com a mesma trava da conta); o código do atendente não gasta
+  a vez. **A marca é do banco** (revisão do PR 419): um gatilho de inserção em `pedido_clube` decide `ganha_pontos` (o
+  atendente sempre sem pontos; o app pelo teto), qualquer que seja o valor enviado, e recusa um segundo membro de pé na mesma
+  comanda (`clube_comanda_ativa` pega a última linha); a do celular é decidida pelo gatilho do envio, no **primeiro envio com
+  item do membro** (`mesa_sessao_clube_pontos`, H189): ligar sem pedir nada, ou a comanda desistida, não gasta a vez. Da 3ª
+  em diante a comanda do celular fica **sem pontos** (o desconto, a troca e o alerta continuam) e os sócios recebem o alerta
+  `clube_comanda_sem_pontos` (com `origem: "mesa"`), na hora do envio.
+- **A troca pelo app na mesa (H178):** o membro troca pontos por prêmio no próprio celular (consumo na loja): o produto entra na
+  rodada aberta dele e os pontos saem na hora (`clube_mesa_trocar`, loja, com o segredo do celular e o da sessão da conta, H191;
+  a conferência de sempre, com o dono do item pelo app,
+  `clube_dono_app_do_item`, no lugar do membro da comanda; a segunda camada da 0111, "troca só pelo app", aceita o celular). Só a conta ligada e logada no celular troca; até 3 prêmios por membro na comanda; com desconto do
+  caixa, não (H102); tirar antes da cozinha devolve os pontos (uma vez).
+- **As alergias (H179):** os itens do celular do membro levam o alerta na comanda (o atendente e o caixa veem o primeiro nome e
+  as alergias de cada celular, `clube_mesa_membros`) e no ticket (o dono de cada item). "É para outra pessoa" pelo cliente
+  (até pedir para confirmar; só pela função `clube_mesa_para_outra`, que confere que o item é do celular que pede, H191) e
+  pelo atendente (até a cozinha); não volta.
+- **"Confirmar com o atendente" (H180):** o botão do cliente (antes "Encerrei") e as mensagens. O aparelho do atendente vibra
+  curto (150 ms) e mostra a faixa pequena **"Para confirmar"** no topo (um botão por mesa, que abre a comanda dela), sem
+  janela e sem tirar o foco da tela; o mapa de mesas mostra o número em cada mesa. O aviso da central de alertas fica
+  informativo (sem bipe nem notificação do sistema, para não vibrar duas vezes).
+- **O registro dos sócios (H186):** as comandas pelo QR (as que ganham pontos) entram na visão "Comandas do Clube" e na aba
+  "Comandas" da ficha, uma linha por celular ligado: a hora do banco, a mesa e o pedido, o membro e o nome do celular
+  ("Pelo app no celular (QR Code da mesa): Ana"), o desconto do Clube nos itens dele e o que o caixa lançou (o de funcionário em
+  destaque), o valor pago da comanda, a troca de prêmios dele e os pontos dele ("34 pontos", "A definir até o pagamento",
+  "Sem pontos: passou do limite do dia (2 comandas)", "Sem pontos: o Clube foi tirado da comanda" quando o atendente tirou o
+  celular sem nada ter ido para a cozinha). O filtro "Quem digitou" mostra só as do código (no celular ninguém da equipe digitou).
+  A conta ligada a alguém da equipe aparece com "(conta de funcionário)" (H187); o código e o celular da mesma conta na mesma
+  comanda: os pontos e a troca só na linha do celular (H193).
+- **O que não muda:** só o atendente envia para a cozinha; só o caixa marca Pago (nada do Clube da mesa recebe ou marca
+  pagamento); RC-01: a baixa e o ticket nascem só no envio, uma vez (o gatilho do envio só grava a marca do Clube).
+- **Permissões:** nenhuma ação nova da matriz: a rota nova da gestão (`GET /api/pedidos/clube/mesa`) usa
+  `clube.atender_na_comanda` ou `clube.identificar_na_comanda` (as da 5b). Papéis: a gestão lê as 2 tabelas (números de conta
+  e de item) e nunca grava; a loja só pelas 5 funções (`clube_mesa_ligar`, `clube_mesa_trocar`, `clube_mesa_para_outra`,
+  `clube_mesa_da_sessao`, `clube_mesa_descontos`), sem ler as tabelas; o "para quem" de um item de celular da mesa não entra
+  direto pela loja (gatilho `pedido_item_para_quem_da_mesa`); o worker não lê nada.
+- **Textos ao cliente:** os da página da mesa (o convite, "Usar meu Clube nesta mesa", o desconto previsto, a troca, "É para
+  outra pessoa", "Confirmar com o atendente") e as regras dos pontos e dos prêmios dizendo que valem também pelo QR da mesa
+  (texto ao jurídico, P14 em `docs/juridico/clube-premios/`). Os aceites não mudam (H184).
+
+### Hipóteses da parte 5e (todas reversíveis)
+- **H186. O registro dos sócios com o QR:** uma linha por celular ligado (não por comanda), com o desconto do Clube, a troca e os
+  pontos daquele membro; o "valor pago" é o total da comanda paga (como nas do código), não a parte do membro. **Alternativa:**
+  a parte do membro na divisão (o pagador da divisão não é a conta do Clube). **Recomendação:** assim. *Aprovada pela
+  autorização de 24/12.*
+- **H185. A comanda compartilhada com vários membros, por item** (revisão do PR 419): cada celular ligado é um membro, com os
+  benefícios só nos itens dele (`mesa_sessao_clube` e `pedido_item_clube`); `pedido_clube` continua com no máximo um membro de
+  pé por comanda (o código do atendente, ou um pedido pelo app sem celular), e o banco recusa o segundo; os dois podem estar
+  junto dos celulares (o do atendente só alerta e cortesia; o do app, com celular do Clube na comanda, nada: H176 e H188).
+  **Alternativa:** um membro por comanda (a mesa com duas pessoas do Clube abre duas comandas). **Recomendação:** por item (o
+  responsável pediu a mesa compartilhada, cada um com o seu). *Aprovada pela autorização de 24/12.*
+- **H170. Ligar sozinho ao entrar na mesa com a conta logada.** O celular com a conta da loja logada fica ligado ao Clube ao
+  entrar na comanda; sem conta, entra como sempre (o Clube nunca é obrigatório); quem entra na conta depois toca "Usar meu
+  Clube nesta mesa". **Alternativa:** sempre pedir o toque. **Recomendação:** ligar sozinho. *Confirmada pelo responsável em
+  25/12/2026 ("ao chegar vai escanear e com isso já estará conectado àquela mesa e ao app da E-MOTION").*
+- **H171. O que é "do membro":** os itens que o celular dele marcou e que vão para a cozinha com o celular ligado (também os
+  marcados antes de ligar, se ainda não foram para a cozinha); nunca os do atendente nem os de outro celular. **Recomendação:**
+  sim. *Confirmada pelo responsável em 25/12/2026 ("o desconto ou ponto é se o pedido for feito pelo celular usando o app da
+  E-MOTION").*
+- **H172. Uma conta por celular e um celular por conta na comanda.** Outra conta no mesmo celular, ou a mesma conta num segundo
+  celular da mesma comanda: recusado com a frase. O mesmo membro pode estar em comandas diferentes. **Recomendação:** sim.
+  *Aprovada pela autorização de 24/12.*
+- **H173. O desconto do caixa e o do Clube da mesa não somam: vale o maior.** O caixa só lança um desconto (funcionário,
+  convênio, cortesia, valor ou porcentagem) MAIOR que o do Clube nos itens dos membros naquele momento; lançado, ele substitui
+  o do Clube na conta inteira (e os pontos seguem o total pago); "Tirar o desconto" devolve o do Clube. Exceção: o convênio
+  pago pela empresa (H192). **Alternativa:**
+  comparar a cada mudança da comanda (o banco não sabe calcular o desconto do caixa). **Recomendação:** assim. *Aprovada pela
+  autorização de 24/12.*
+- **H174. O teto de 2 comandas por dia conta o pedido pelo app e o celular juntos** (a mesma conta, o mesmo dia no fuso da
+  unidade; o código do atendente nunca conta, porque nunca ganha pontos): o celular conta quando manda o primeiro item para a
+  cozinha (H189; o engano e a comanda desistida não gastam a vez, como a H151); da 3ª em diante a comanda do celular fica sem pontos (o desconto, a troca e o alerta continuam) e os sócios são
+  avisados. **Recomendação:** sim. *Segue a H109 e a H150, confirmadas pelo responsável em 25/12/2026 (o teto é dos pontos;
+  o desconto do app continua).*
+- **H175. O desconto é o da hora do envio:** a versão vigente e o horário do desconto quando o atendente envia (o cliente vê a
+  prévia; o que vale é o do envio, como o preço aplicado); o teto da versão vale por membro na comanda inteira (todas as
+  rodadas), o menor se as rodadas tiverem versões diferentes; arredondado para baixo por membro. **Recomendação:** sim.
+  *Aprovada pela autorização de 24/12.*
+- **H176. Os pontos de cada um na conta compartilhada:** cada membro de celular fica com a parte do total pago (sem o serviço e
+  sem a parte da empresa) na proporção dos itens dele; os itens que não são de celular do Clube (do atendente ou de celulares
+  sem Clube) não dão pontos a ninguém (revisão do PR 419, B4: antes, o membro da comanda pelo app ficava com o resto; ver
+  H188); o do atendente, nada (0111). **Alternativa:** pontos pelo que cada um pagou na
+  divisão (o pagador da divisão não é a conta do Clube). **Recomendação:** pelos itens. *Aprovada pela autorização de 24/12.*
+- **H177. A conta dividida:** o desconto do Clube fica no item (quem paga o item, ou a parte dele, paga com o desconto); o
+  prêmio só abate de quem ficou com ele (M1 do PR 408); na divisão "por valor", as partes somam o valor do item sem o desconto
+  (o que o caixa vê) e repartem o item com ele. **Recomendação:** sim. *Aprovada pela autorização de 24/12.*
+- **H178. A troca pela mesa:** só a conta ligada E logada no celular troca (outra pessoa no celular não usa os pontos dela);
+  até 3 prêmios por membro na comanda (antes: 3 por comanda; numa mesa com vários membros, cada um tem os seus); o prêmio soma
+  com o desconto do Clube nos outros itens (como na loja online), não com o desconto do caixa (H102). **Recomendação:** sim.
+  *Aprovada pela autorização de 24/12.*
+- **H179. "É para outra pessoa" na mesa:** o padrão é o titular (o alerta vai); o cliente marca até pedir para confirmar e o
+  atendente até a cozinha; não volta (para desfazer, tira e marca de novo). **Recomendação:** sim. *Aprovada pela autorização
+  de 24/12 (como as H32 a H34 e a H100).*
+- **H180. O aviso ao atendente:** vibração curta (150 ms), sem som e sem a notificação do sistema; a faixa pequena "Para
+  confirmar" no topo de qualquer tela de quem lança pedido (um botão por mesa: "Mesa 5: Ana"), sem janela e sem tirar o foco;
+  o número de quem pediu em cada mesa do mapa; a faixa some quando o atendente confere e envia (ou volta ao cardápio).
+  **Alternativa:** o bipe e a janela do pedido pronto. **Recomendação:** assim. *Confirmada pelo responsável em 25/12/2026
+  ("vibra e notifica desse chamado, mas sem atrapalhar a tela").*
+- **H181. Quem sai do Clube:** antes do envio, os itens do celular dele vão sem dono (sem desconto e sem pontos); depois do
+  envio, o desconto que já valeu fica e os pontos não entram (membro inativo no Pago). **Recomendação:** sim. *Aprovada pela
+  autorização de 24/12.*
+- **H182. O código na comanda e o celular na mesma comanda:** podem estar juntos; o código (o atendente) só dá o alerta (nos
+  itens sem celular ligado) e a cortesia; o celular, o desconto, os pontos e a troca nos itens dele. **Recomendação:** sim.
+  *Confirmada pelo responsável em 25/12/2026 (pedido só com o atendente: só alerta e cortesia).*
+- **H183. O nome do membro na mesa:** o celular ligado continua com o rótulo que a pessoa digitou ("Joana", "Cliente 2") na
+  divisão e na cozinha (mudar no meio mexeria na divisão); o atendente vê ao lado "Clube E-MOTION: Joana" (o primeiro nome do
+  cadastro). **Recomendação:** sim. *Aprovada pela autorização de 24/12.*
+- **H184. Aceites sem versão nova:** a mesa não guarda dado pessoal novo (o celular ligado é o número da conta); o aceite do
+  Clube já fala dos pedidos pelo app e o das alergias, de avisar a equipe ao preparar. As regras dos pontos e dos prêmios dizem
+  que valem também pelo QR da mesa (texto ao jurídico, P14). Sem reaceite (sistema de teste, H75). **Recomendação:** sim.
+  *Aprovada pela autorização de 24/12.*
+
+### Hipóteses da revisão do PR 419 (2ª rodada; todas reversíveis)
+- **H187. Funcionário membro pelo QR da mesa** (M2): a conta do Clube ligada a alguém da equipe (o vínculo de funcionário da
+  conta, mesmo encerrado) com a sessão da equipe valendo, de turno e com um cargo da unidade da comanda agora: não liga
+  ("Funcionário em serviço não usa o Clube na mesa"). Fora do serviço: liga, a linha em "Comandas do Clube" mostra "(conta de
+  funcionário)", o atendente vê "Conta do Clube de alguém da equipe (fora do serviço)" e os sócios recebem o alerta
+  `clube_mesa_funcionario` (um por comanda e conta, só com os números). **Alternativa:** recusar sempre a conta de
+  funcionário. **Recomendação:** assim (decisão do coordenador na revisão).
+- **H188. O pedido pelo app sem celular** (B4): numa comanda com celular do Clube, só os itens dos celulares do Clube dão
+  pontos (H176). Sem nenhum celular do Clube na comanda, o membro identificado pelo app em `pedido_clube` (origem `app`, o
+  caminho que a 0111 preparou para o pedido pelo app na mesa) fica com a comanda inteira, como na 0111. **Alternativa:** nunca
+  dar pontos por `pedido_clube` (hoje só o QR da mesa grava origem `app`). **Recomendação:** assim (não muda a 0111).
+- **H189. A vez do dia no primeiro envio** (B3): se a comanda do celular ganha pontos (o teto de 2, H109) é decidido pelo banco
+  no primeiro envio com item do membro, sob a trava da conta (o pedido já travado pelo envio); não muda depois (H152). Ligar
+  sem pedir nada, ou a comanda desistida sem nada na cozinha, não gasta a vez. Até o primeiro envio, o celular e a linha dos
+  sócios ficam "a definir". O alerta aos sócios sai no envio. **Recomendação:** assim (decisão do coordenador na revisão).
+- **H190. Saiu da conta no celular** (B7): o celular guarda cada sessão da conta em que usou o Clube; o item marcado enquanto
+  uma delas valia (ou antes de o celular usar o Clube pela primeira vez, H171) é do membro; marcado depois de sair (ou de a
+  sessão vencer), não. O que já foi marcado fica. Entrou de novo: o celular mostra "Usar meu Clube nesta mesa" e, tocado, vale
+  de novo. **Recomendação:** assim.
+- **H191. Troca e "para outra pessoa" amarradas no banco** (B5): `clube_mesa_trocar` e `clube_mesa_para_outra` recebem o
+  segredo do celular e o da sessão da conta, conferem que a sessão é uma das gravadas para aquele celular e está valendo e que
+  o item é do membro do celular. A loja não grava direto o "para quem" de um item de celular da mesa (gatilho). **Recomendação:**
+  assim.
+- **H192. O convênio pago pela empresa na mesa** (M1; H27 aprovada pelo responsável): substitui o desconto do Clube pelo app
+  mesmo menor (Clube R$ 9,10 e convênio R$ 8,00: vale o convênio, e a fatura da empresa); o convênio pago pela pessoa entra no
+  "vale o maior" (H173). **Recomendação:** assim (segue a H27).
+- **H193. O código e o celular da mesma conta na mesma comanda** (B8): no registro dos sócios, os pontos e a troca aparecem
+  só na linha do celular (de quem eles são); a linha do código fica "pelo atendente", sem pontos. **Recomendação:** assim.
+- **B6 (o prêmio soma com o desconto do Clube, H178):** mantido como está (coerente com a RC-13); o coordenador leva ao
+  responsável.
+
+### Hipóteses da revisão do PR 419 (3ª rodada, os 3 BAIXO; todas reversíveis)
+- **H194. O funcionário que volta ao serviço** (BAIXO 1): no envio, o item do celular não fica com o membro (sem desconto e
+  sem pontos) quando quem envia é o funcionário ligado àquela conta, ou quando essa pessoa está em serviço naquela hora (a
+  mesma regra da H187: sessão da equipe valendo, de turno, cargo da unidade). Ex.: saiu do turno, ligou o Clube, voltou ao
+  serviço antes do envio. A prévia do celular também zera enquanto ela está em serviço. **Recomendação:** assim.
+- **H195. O "para quem" direto pela loja** (BAIXO 2): a loja só grava direto a escolha dos itens de um pedido da loja online
+  (com `loja_pedido`; o "Pagar" grava a escolha depois do `loja_pedido`, na mesma transação); o resto só pelas funções (a do
+  celular e a do atendente). **Recomendação:** assim.
+- **H196. Aumentar a quantidade depois de sair da conta** (BAIXO 3): aumentar a quantidade de um item do membro sem uma sessão
+  da conta valendo no celular (saiu da conta, ou ela venceu), por qualquer pessoa, grava a quantidade de antes como o máximo
+  do membro naquele item (`pedido_item_clube_limite`, a menor vale; diminuir e aumentar de novo não devolve). No envio,
+  `pedido_item_clube.quantidade` guarda as unidades do membro; o desconto e os pontos ficam só nelas; o resto do item fica sem
+  dono. A prévia do celular segue a mesma conta (`clube_mesa_previa`). **Alternativa:** o aumento criar um item novo (o toque
+  repetido criaria itens a mais, sem a conferência do "de"). **Recomendação:** assim.
+
+### Evidência da parte 5e (25/12/2026)
+- `packages/dominio/testes/clube-mesa.teste.ts` (18 testes; PostgreSQL real; a mesa e a conta pelo `erp_loja`, a comanda, o caixa
+  e a produção pelo `erp_app`, duas conexões de cada nas disputas): ligar (ao entrar com a conta, sem conta, não membro, depois,
+  repetir, outra conta, a mesma conta em dois celulares, sem celular, sem conta, Clube desligado, mesa paga); o desconto só no
+  prato da Ana (nada no café dela, fora da categoria; nada na Bia nem no atendente), com a versão, a prévia no celular, a conta,
+  a divisão em partes iguais e por valor; o teto em duas rodadas; fora do horário (do membro, sem desconto); o desconto do caixa
+  (menor e igual recusados, maior substitui, tirar devolve); saiu do Clube antes do envio; os pontos (só o membro, pelos itens
+  dele, sem o serviço; um pagamento; estorno; ganho novo); dois membros de celular e um do código (40, 27 e nada para o do atendente) e o
+  ganho forjado recusado; o teto de 2 em rajada (4 mesas, 4 conexões, três voltas: exatamente 2 com pontos, nenhuma recusada,
+  2 alertas aos sócios; a sem pontos tem desconto e não dá pontos); o código e 3 celulares da mesma conta em disputa (o código
+  nunca com pontos, exatamente 2 celulares com pontos, sem 40P01); a marca de pontos decidida pelo banco, não por quem grava
+  (`pedido_clube` e o celular; o segundo membro de pé recusado); o membro da comanda pelo app e o do celular juntos (40 e nada,
+  H176); a revisão do PR 419: o convênio da empresa no lugar do Clube (R$ 8,00 contra R$ 9,10) e o da pessoa recusado, o
+  funcionário de turno recusado e fora do serviço ligado (o alerta e a linha), o "para quem" direto da loja recusado e a troca
+  com a sessão de outra conta recusada, sair da conta no celular (o item de depois sem dono; entrou e tocou, vale de novo), o
+  código e o celular da mesma conta (os pontos só na linha do celular), ligar e desistir sem gastar a vez; a 3ª rodada: o
+  funcionário que sai do turno, liga e volta (o envio do colega e o dele mesmo sem dono; fora do serviço, com dono), o "para
+  quem" direto da loja num pedido do balcão recusado, o aumento depois de sair da conta (1 de 3 unidades da Ana: R$ 4,55 de
+  desconto e 40 pontos, a prévia igual);
+  o registro dos sócios com o QR (a linha de cada celular: a mesa, o celular, o desconto do Clube de R$ 4,55, a troca de 40
+  pontos, R$ 40,95 pagos e 40 pontos; o desconto de 15% do caixa no lugar do Clube, R$ 77,35 e 77 pontos; "a definir"; o limite
+  do dia; o celular tirado; a ficha com as mesmas linhas; o filtro de quem digitou sem os celulares; nada de CPF ou alergia); a troca (a chave, tirar devolve, 1 unidade, RC-01 uma baixa e o reenvio sem baixa nem ticket, o prêmio e o desconto
+  na conta, os pontos sem o prêmio; só a conta ligada e logada, a Bia não, o preço do dia, 3 por membro, sem saldo, com
+  desconto do caixa não; duas trocas da mesma conta em duas mesas com saldo para uma, três voltas); as alergias (titular,
+  "para outra pessoa" repetido, item de outro celular, o atendente e o caixa veem, a cozinheira não, o atendente marca, depois
+  de pedir para confirmar o celular não muda, depois da cozinha ninguém muda; o ticket com o alerta só no prato do titular); os
+  papéis (ninguém grava direto; o gatilho do envio é a única porta; nada muda nem se apaga).
+- `packages/banco/testes/migracao-0112.teste.ts`: as de depois voltam antes; ida (as tabelas, o gatilho só na passagem para
+  "enviada", os gatilhos da marca de pontos e da hora, a marca do primeiro envio, só de inserção (5 tabelas), o limite do membro no aumento, as 23 funções novas e as 9 trocadas com o caminho de busca fixo, as chaves por conta, as
+  permissões de cada papel, nada para PUBLIC); volta recusada com celular ligado; volta (as 9 funções letra por letra, as chaves
+  de antes, nada fica); ida de novo. as de depois (a 0113 inclusive) voltam antes; `migracao-0111.teste.ts` passou a voltar as de depois antes de comparar (a 0112 troca os
+  pontos da comanda e o teto do dia).
+- `packages/dominio/testes/mesa-qr.teste.ts` (o texto novo, o aviso informativo, quem pediu para confirmar no mapa),
+  `loja-papel.teste.ts` (as 5 funções da loja), `central-de-alertas.teste.ts` (o alerta novo), `apps/gestao/testes/matriz-api.teste.ts` (a rota nova, cargo por cargo), o
+  ensaio da homologação (as listas de funções e as recusas novas). Tela: `mesa-qr.spec.ts` (o botão novo; o atendente em
+  outra tela, digitando: a faixa, uma vibração, nenhuma janela, o foco na busca; o número no mapa; o atalho para a mesa) e
+  `mesa-qr-clube.spec.ts` (o membro pelo QR: ligado ao entrar, a linha em "Comandas do Clube" para os sócios, a prévia, "É para outra pessoa", a troca, confirmar; o atendente
+  vê o membro e o alerta e confere; o desconto em cada item no celular; uma baixa; sem conta, o convite e a volta para a mesa).
 
 ## Parte 7 em detalhe (construída em 24/12/2026, noite; branch `feat/s12-clube-p7-socios`, migração 0100)
 Pedido do responsável (22/12/2026, H25 mudada): "Sócios poderão ver quem são as pessoas e um relatório com toda a

@@ -22,6 +22,7 @@ import { CentralDeAvisos } from "./CentralDeAvisos";
 import { LUGAR_DO_AVISO_DO_TURNO } from "./lugares-da-casca";
 import { BuscaGeral } from "./BuscaGeral";
 import { Retiradas } from "./Retiradas";
+import { ChamadosDaMesa } from "./ChamadosDaMesa";
 import { BotaoSair } from "./BotaoSair";
 import { BotaoTelaCheia } from "./BotaoTelaCheia";
 import { BotaoDaLetra, BotaoDoTema } from "./Preferencias";
@@ -226,6 +227,8 @@ export async function Casca({
           </div>
           {/* Pedido pronto esperando alguém buscar (E15): faixa fixa no topo, para quem lança pedido. */}
           {pode(ator.cargoAtivo, "pedidos.lancar") && <Retiradas />}
+          {/* Cliente da mesa (QR) pediu para confirmar o pedido (RC-20; 25/12/2026): faixa pequena, vibração curta, sem janela. */}
+          {pode(ator.cargoAtivo, "pedidos.lancar") && <ChamadosDaMesa />}
         </header>
         {!agrupado && aplicativo && (
           <BarraDoAplicativo

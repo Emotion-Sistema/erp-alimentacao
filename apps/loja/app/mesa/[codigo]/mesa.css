@@ -36,3 +36,10 @@
 .mq-previsao { margin: 0 0 8px; padding: 8px 10px; border-radius: 10px; background: color-mix(in srgb, currentColor 6%, transparent); }
 .mq-previsao--mudou { border-left: 4px solid var(--cor-perigo); }
 .mq-etapa { font-weight: 600; }
+
+/* Clube E-MOTION na mesa (decisão 0072, parte 5e). */
+.mq-clube { border-color: var(--cor-primaria); }
+.mq-link { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; align-self: flex-start; }
+.mq-link-botao { align-self: flex-start; min-height: 44px; padding: 0; border: 0; background: none; color: var(--cor-primaria); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
+.mq-link-botao:disabled { opacity: 0.5; cursor: default; }
+.mq-premios summary { min-height: 44px; display: flex; align-items: center; font-weight: 600; cursor: pointer; }

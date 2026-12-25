@@ -22,7 +22,7 @@ pessoa ou segredo.
 |---|---|---|
 | `clube/` | Clube E-MOTION: 3 aceites, regulamento, tabela de dados, 24 perguntas (RC-21, decisão 0072) | minuta de 22/12/2026 |
 | `clube-pontos/` | Pontos do Clube: as regras dos pontos como aparecem no aplicativo, o extrato de pontos, 6 perguntas (P1 a P6) (decisão 0072, parte 3) | minuta de 22/12/2026 |
-| `clube-premios/` | Prêmios e presentes do Clube: a troca de pontos por prêmios, os presentes automáticos (aniversário na semana, H55), nunca prêmio em dinheiro (H45), a proteção contra cadastro repetido e o aceite do Clube versão 2026-12-23 (H44), 9 perguntas (P1 a P9) (decisão 0072, parte 4) | minuta de 23/12/2026 |
+| `clube-premios/` | Prêmios e presentes do Clube: a troca de pontos por prêmios, os presentes automáticos (aniversário na semana, H55), nunca prêmio em dinheiro (H45), a proteção contra cadastro repetido e o aceite do Clube versão 2026-12-23 (H44), a mesa e o balcão (5b) e o Clube no QR Code da mesa (5e), 14 perguntas (P1 a P14) (decisão 0072, partes 4, 5b, 5e e 6a) | minuta de 23/12/2026, atualizada em 25/12/2026 |
 | `clube-socios/` | A aba dos sócios do Clube: o que os sócios (e o programador) veem dos membros, os carrinhos que não viraram compra guardados por 6 meses, o aceite do Clube versão 2026-12-24b (com a 2026-12-24 inteira), 6 perguntas (P1 a P6) (decisão 0072, parte 7) | minuta de 24/12/2026 |
 | `clube-campanhas/` | As campanhas do Clube por notificação: o aceite das ofertas versão 2026-12-24, o descadastro em um toque, o limite por pessoa, o aviso antes de vencer os pontos (pronto e desligado até a pergunta 15), 5 perguntas (P1 a P5) (decisão 0072, parte 6b) | minuta de 24/12/2026 |
 

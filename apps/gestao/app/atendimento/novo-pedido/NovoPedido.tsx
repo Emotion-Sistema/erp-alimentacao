@@ -41,6 +41,7 @@ import { chamarComRepeticao, novaChave } from "../acoes-do-pedido";
 import { AlterarItem, type Alteracao } from "./AlterarItem";
 import { ClientesDaMesa, ConferirCliente } from "./ClientesDaMesa";
 import { ClubeNaComanda } from "./ClubeNaComanda";
+import type { MembroNaMesa } from "@erp/dominio";
 import { EscolherItem, type ItemEscolhido } from "./EscolherItem";
 
 /** Texto do selo de cada situação (nulo = sem selo). */
@@ -280,6 +281,20 @@ export function NovoPedido({
   const enviadas = comanda?.rodadas.filter((r) => r.estado === "enviada") ?? [];
   const naComanda = aberta?.itens ?? [];
   const clientes = comanda?.clientes ?? [];
+  // O Clube pelo QR da mesa (decisão 0072, parte 5e): o membro de cada celular (nome, alerta de alergia, pontos de hoje). Lido
+  // junto com a comanda, só quando há celulares; sem a permissão do Clube (403), fica vazio.
+  const [membros, setMembros] = useState<MembroNaMesa[]>([]);
+  const comClientes = clientes.length > 0;
+  useEffect(() => {
+    if (pedidoId === null || !comClientes) return setMembros([]);
+    let vivo = true;
+    void chamar<MembroNaMesa[]>(`/api/pedidos/clube/mesa?id=${pedidoId}`).then((r) => {
+      if (vivo && r.ok && r.dados) setMembros(r.dados);
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [pedidoId, comClientes, comanda]);
   const clienteDe = (i: ItemDaComanda): ClienteNaMesa | null => (i.sessaoId === null ? null : (clientes.find((c) => c.sessaoId === i.sessaoId) ?? null));
   /** Item de cliente que ainda está marcando (não tocou Encerrei): por padrão fica para depois. */
   const marcando = (i: ItemDaComanda) => {
@@ -619,7 +634,7 @@ export function NovoPedido({
           </div>
         )}
         {pedidoId !== null && clientes.length > 0 && !fechado && (
-          <ClientesDaMesa pedidoId={pedidoId} clientes={clientes} itens={naComanda} ocupado={ocupado} aoConferir={setConferindo} aoMudar={() => void recarregar(pedidoId)} />
+          <ClientesDaMesa pedidoId={pedidoId} clientes={clientes} membros={membros} itens={naComanda} ocupado={ocupado} aoConferir={setConferindo} aoMudar={() => void recarregar(pedidoId)} />
         )}
         {pedidoId !== null && !fechado && <ClubeNaComanda pedidoId={pedidoId} itensAbertos={naComanda} aoMudar={() => void recarregar(pedidoId)} />}
         <div className="np-itens" data-testid="comanda-itens">
@@ -892,6 +907,9 @@ export function NovoPedido({
       {conferindo !== null && clientes.some((c) => c.sessaoId === conferindo) && (
         <ConferirCliente
           cliente={clientes.find((c) => c.sessaoId === conferindo)!}
+          pedidoId={pedidoId!}
+          membro={membros.find((m) => m.sessaoId === conferindo) ?? null}
+          aoMudar={() => pedidoId !== null && void recarregar(pedidoId)}
           itens={naComanda.filter((i) => i.sessaoId === conferindo)}
           comOutros={vaoAgora.filter((i) => i.sessaoId !== conferindo).length}
           ocupado={ocupado}

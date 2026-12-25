@@ -9,7 +9,16 @@ import { sql } from "@erp/banco";
 import { type Banco } from "@erp/banco";
 import {
   abrirPedido,
+  contaDaSessao,
+  cpfFicticio,
+  entrarComCodigo,
+  entrarNoClube,
+  enviadorSimulado,
   gerarQrDaMesa,
+  pedirCodigoDeEntrada,
+  salvarRegrasDoClube,
+  VERSAO_DO_ACEITE,
+  VERSAO_DO_ACEITE_DO_CLUBE,
   salvarCategoria,
   salvarProduto,
   salvarTipoDeProducao,
@@ -19,8 +28,10 @@ import {
   atorDoCargo,
   bancoDaLoja,
   bancoDeTeste,
+  complementoDeTeste,
   naMesmaJanela,
   prepararDados,
+  telefoneDeTeste,
 } from "../../../packages/dominio/testes/apoio";
 import * as api from "../src/servidor/mesa";
 
@@ -181,6 +192,53 @@ describe("API pública da mesa", () => {
     expect(fim.status, await fim.clone().text()).toBe(200);
     const depois = await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = 'mesa.chamado' AND dados->>'mesa' = 'm10'`.execute(db);
     expect(depois.rows[0]!.n).toBe(2);
+  });
+
+  it("o Clube na mesa (parte 5e da 0072): ligar pede a origem, o cookie do celular e o da conta; a resposta só tem o próprio celular", async () => {
+    const gerente = await atorDoCargo(db, "gerente_geral");
+    const TODO_DIA = [1, 2, 3, 4, 5, 6, 7].map((dia) => ({ dia, modo: "todo_horario", inicio: null, fim: null }));
+    const regras = { ligado: true, descontoPb: 1000, todasAsCategorias: true, categorias: [], tetoDescontoCentavos: null, pontosPorReal: 1, pontosValidadeMeses: 12, horarios: TODO_DIA };
+    await salvarRegrasDoClube(db, gerente, regras);
+    try {
+      // Uma conta fictícia do Clube, pela loja.
+      const email = `mesa.api.${randomBytes(4).toString("hex")}@exemplo.com`;
+      const { codigoDeTeste } = await pedirCodigoDeEntrada(lojaDb, { email }, enviadorSimulado);
+      const r0 = await entrarComCodigo(lojaDb, { email, codigo: codigoDeTeste, cadastro: { nome: "Lia Mesa API", telefone: telefoneDeTeste(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
+      if (!r0.entrou) throw new Error("não entrou");
+      await entrarNoClube(
+        lojaDb,
+        r0.segredo,
+        { cpf: cpfFicticio(), nascimento: "1991-05-20", cep: "36010-010", endereco: { rua: "Rua A", numero: "1", bairro: "Centro", cidade: "Juiz de Fora", uf: "MG", complemento: complementoDeTeste() }, aceites: { clube: VERSAO_DO_ACEITE_DO_CLUBE } },
+        { ip: "198.51.100.77" },
+      );
+      const contaId = (await contaDaSessao(lojaDb, r0.segredo))!.contaId;
+      const { codigo } = await gerarQrDaMesa(db, supervisor, { mesa: "m9" });
+      await abrirPedido(db, atendente, { tipo: "mesa", mesa: "m9" });
+      const e = await chamar(api.entrar, codigo, { corpo: JSON.stringify({ nome: "Lia" }) });
+      const mesa = e.headers.get("set-cookie")!.split(";")[0]!;
+      const conta = `erp_cliente=${r0.segredo}`;
+      // Outra origem: recusado antes de qualquer regra. Sem a conta: 401 com a frase. Com as duas: ligado.
+      expect((await chamar(api.clubeLigar, codigo, { cookie: `${mesa}; ${conta}`, corpo: "{}", origem: "https://outro-site.example" })).status).toBe(403);
+      const sem = await chamar(api.clubeLigar, codigo, { cookie: mesa, corpo: "{}" });
+      expect(sem.status).toBe(401);
+      expect(await sem.json()).toEqual({ erro: "nao_autenticado", mensagem: expect.stringContaining("Entre na sua conta") });
+      const r = await chamar(api.clubeLigar, codigo, { cookie: `${mesa}; ${conta}`, corpo: "{}" });
+      expect(r.status).toBe(200);
+      expect(await r.json()).toEqual({ ligado: true, ganhaPontos: null });
+      // O que o celular vê: só o próprio Clube; nada da conta (nem o número), e-mail, CPF ou dado interno.
+      const v = await chamar(api.verMesa, codigo, { metodo: "GET", cookie: `${mesa}; ${conta}` });
+      const texto = await v.text();
+      expect(JSON.parse(texto).clube).toMatchObject({ situacao: "ligado", nome: "Lia", percentual: "10%" });
+      expect(texto).not.toMatch(/@exemplo|cpf|"contaId"|"conta_id"/i);
+      expect(texto).not.toContain(`"${contaId}"`);
+      // A troca e o "para outra pessoa" também pedem a origem; corpo errado: 400 sem detalhe.
+      expect((await chamar(api.clubeTrocar, codigo, { cookie: `${mesa}; ${conta}`, corpo: "{}", origem: "https://outro-site.example" })).status).toBe(403);
+      const ruim = await chamar(api.clubeParaOutra, codigo, { cookie: `${mesa}; ${conta}`, corpo: JSON.stringify({ itemId: 1, mais: 1 }) });
+      expect(ruim.status).toBe(400);
+      expect(Object.keys((await ruim.json()) as Record<string, unknown>).sort()).toEqual(["erro", "mensagem"]);
+    } finally {
+      await salvarRegrasDoClube(db, gerente, { ...regras, ligado: false, pontosPorReal: 0 });
+    }
   });
 
   it("código inválido: 404 com a mensagem para o cliente, sem detalhe", async () => {

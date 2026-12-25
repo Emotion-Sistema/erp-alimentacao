@@ -28,7 +28,7 @@ import {
 import { JanelaModal, usarPedirFechar } from "../../cadastros/JanelaModal";
 import { chamar } from "../../chamar";
 import { formatarDataHora } from "../../formatar";
-import { ComandasDoClube, SeloDosPontos, textoDoDescontoDaComanda, textoDoValorPago } from "./ComandasDoClube";
+import { ComandasDoClube, quemNaComanda, SeloDosPontos, textoDoDescontoDaComanda, textoDoValorPago } from "./ComandasDoClube";
 import {
   AbasDaGaveta,
   AbasDeVisoes,
@@ -397,14 +397,14 @@ function GavetaDoMembro({ membro: m, aoFechar }: { membro: MembroNaLista; aoFech
               ) : (
                 <ul className="clube-ficha__lista">
                   {ficha.registroDeComandas.map((c) => (
-                    <li key={c.id} data-testid={`registro-${c.id}`}>
+                    <li key={c.chave} data-testid={`registro-${c.chave}`}>
                       <strong>
                         {formatarDataHora(c.identificadaEm)}: {c.onde} (pedido {c.pedidoId})
                       </strong>{" "}
                       <SeloDosPontos c={c} />
                       <br />
                       <span className="lp-suave">
-                        Digitou {c.porQuem}
+                        {c.origem === "mesa" ? quemNaComanda(c) : `Digitou ${c.porQuem}`}
                         {c.tiradaEm ? `; tirado por ${c.tiradaPor} em ${formatarDataHora(c.tiradaEm)}` : ""}. Desconto: {textoDoDescontoDaComanda(c)}. Valor pago:{" "}
                         {textoDoValorPago(c)}.
                       </span>
