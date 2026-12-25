@@ -8,7 +8,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { criarBanco, sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import {
   abrirContagem,
   abrirPedido,
@@ -69,7 +69,7 @@ const loginDo = (cargo: string) => cargo.replace("_", ".");
 const doTablet = (token: string) => `${COOKIE_ESTACAO}=${encodeURIComponent(token)}`;
 
 beforeAll(async () => {
-  db = criarBanco(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste", 5);
+  db = criarBanco(urlDoBancoDeTeste(), 5);
   r.usarBanco(() => db);
   await semear(db);
   await abrirSempre(db);
@@ -337,7 +337,7 @@ describe("tela da cafeteria (decisão 0064): cozinha, atendente, supervisor e ge
     // Uma conexão à parte segura a linha do atendente. A entrada passa pela conferência da tela (ainda da cafeteria) e
     // para no código (que grava na linha dele). Aí o gerente troca a tela e a linha é solta. Sem depender de relógio:
     // a troca só acontece depois que o banco mostra a entrada esperando por esta conexão.
-    const trava = criarBanco(process.env.DATABASE_URL_TESTE!, 1);
+    const trava = criarBanco(urlDoBancoDeTeste(), 1);
     try {
       const resposta = await trava.connection().execute(async (c) => {
         await sql`BEGIN`.execute(c);
@@ -418,7 +418,7 @@ describe("tela da cafeteria (decisão 0064): cozinha, atendente, supervisor e ge
    * `enquanto` recebe a conexão: o que ela gravar só vale com `confirmar` (senão é desfeito ao soltar).
    */
   async function segurando<T>(segurar: (c: Banco) => Promise<unknown>, enquanto: (c: Banco) => Promise<T>, confirmar = false): Promise<T> {
-    const trava = criarBanco(process.env.DATABASE_URL_TESTE!, 1);
+    const trava = criarBanco(urlDoBancoDeTeste(), 1);
     try {
       return await trava.connection().execute(async (c) => {
         await sql`BEGIN`.execute(c);
@@ -982,7 +982,7 @@ describe("tela da cafeteria (decisão 0064): cozinha, atendente, supervisor e ge
 
   /** Conexão à parte com a transação aberta; `fechar` grava (COMMIT) ou desfaz (ROLLBACK) e solta as travas. */
   async function conexao() {
-    const b = criarBanco(process.env.DATABASE_URL_TESTE!, 1);
+    const b = criarBanco(urlDoBancoDeTeste(), 1);
     let liberar!: (como: "COMMIT" | "ROLLBACK") => void;
     const fim = new Promise<"COMMIT" | "ROLLBACK">((ok) => (liberar = ok));
     let pronta!: (x: { c: Banco; pid: number }) => void;

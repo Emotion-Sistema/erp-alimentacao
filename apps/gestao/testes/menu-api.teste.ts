@@ -4,7 +4,7 @@
  * é recusado.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { criarBanco, type Banco } from "@erp/banco";
+import { criarBanco, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { semear, SENHA_DE_TESTE } from "@erp/dominio";
 import { entrarNaSessao, mudarMeuMenu, quemSouEu, usarBanco, verMeuMenu } from "../src/servidor/rotas";
 
@@ -12,7 +12,7 @@ const BASE = "http://gestao.teste";
 let db: Banco;
 
 beforeAll(async () => {
-  db = criarBanco(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste", 5);
+  db = criarBanco(urlDoBancoDeTeste(), 5);
   usarBanco(() => db);
   await semear(db);
 });

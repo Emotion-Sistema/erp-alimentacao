@@ -1,10 +1,10 @@
 /** Apoio dos testes do site: papel erp_site ligado e um produto fictício com foto. */
 import { createHash, randomUUID } from "node:crypto";
-import { ligarPapelDoSite, senhaLocalDoSite, sql, type Banco } from "@erp/banco";
+import { ligarPapelDoSite, senhaLocalDoSite, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { salvarCategoria, salvarProduto, salvarTipoDeProducao } from "@erp/dominio";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "../../../packages/dominio/testes/apoio";
 
-export const URL_TESTE = process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste";
+export const URL_TESTE = urlDoBancoDeTeste();
 /** Banco que não responde (porta fechada): o site com o banco fora. */
 export const URL_MORTA = "postgres://erp_site:x@127.0.0.1:9/erp_teste";
 

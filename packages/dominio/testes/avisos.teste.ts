@@ -5,7 +5,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { criarBanco, sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { turnosDoDiaTodo } from "../src/semente";
 import {
   caixaDeAvisos, continuarNoTurno, criarAviso, mudarMargemDeTroca, verTurnos, cpfFicticio, criarUsuario, darCargo, enviarComunicado, entrar, ErroDeRegra, listarComunicados, marcarVistos,
@@ -510,7 +510,7 @@ describe("entrega de verdade fora do turno (o caminho da caixa de avisos)", () =
   it("turnosDoDiaTodo se recusa a rodar em banco que não termina em _teste", async () => {
     const nome = `erp_guarda_${randomUUID().slice(0, 8)}`;
     await sql.raw(`CREATE DATABASE ${nome}`).execute(db);
-    const url = (process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste").replace(/\/[a-z0-9_]+$/, `/${nome}`);
+    const url = (urlDoBancoDeTeste()).replace(/\/[a-z0-9_]+$/, `/${nome}`);
     const outro = criarBanco(url, 1);
     try {
       await expect(turnosDoDiaTodo(outro, 1)).rejects.toThrow(/_teste/);

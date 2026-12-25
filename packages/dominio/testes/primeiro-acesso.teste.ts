@@ -1,12 +1,12 @@
 // Primeiro acesso de um servidor novo: só com o banco vazio de pessoas, uma única vez,
 // e o dono criado entra com a própria senha (e passa pelo segundo fator).
-import { criarBanco, sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { recriarBancoDeTeste } from "../../../packages/banco/src/migrar";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { entrar, prepararPrimeiroAcesso } from "../src/index";
 import { LOGINS_TECNICOS } from "../src/usuarios-tecnicos";
 
-const base = process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste";
+const base = urlDoBancoDeTeste();
 // Um banco só desta execução (com o número do processo): duas suítes ao mesmo tempo (dois chats, o
 // revisor) recriavam o mesmo banco uma por cima da outra e a migração falhava no meio (03/12/2026).
 const url = base.replace(/\/([a-z0-9_]+?)(_teste)?$/, `/$1_primeiro_${process.pid}_teste`);

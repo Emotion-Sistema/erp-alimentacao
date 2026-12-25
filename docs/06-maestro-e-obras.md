@@ -99,6 +99,9 @@ mensagem entre sessões (`send_message`); a conferência também.
    `ERP_SENHA_SITE=senha-local-paralela-site ERP_SENHA_SITE_ORCAMENTO=senha-local-paralela-orcamento`
    `ERP_SENHA_LOJA=senha-local-paralela-loja ERP_SENHA_TOTEM=senha-local-paralela-totem`. São senhas de mentira, só do
    PostgreSQL local da sessão (nunca do servidor). Papel novo com login local entra nesta lista no mesmo PR.
+   Guarda (25/12/2026): o vitest sem `DATABASE_URL_TESTE` para com erro antes de tocar em banco; o `erp_teste`
+   (compartilhado) só é apagado com `ERP_TESTE_COMPARTILHADO=1`, que o `pnpm teste` sem variável liga sozinho (sessão de
+   uma pessoa só). No CI nada muda. Código: `packages/banco/src/banco-de-teste.ts` e `scripts/teste.sh`.
 
 ## 6. Mensagens entre sessões (formato fixo)
 Toda mensagem de obra ou conferência ao maestro começa com uma destas etiquetas:

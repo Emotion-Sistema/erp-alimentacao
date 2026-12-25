@@ -5,7 +5,7 @@
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { sql, type Banco } from "@erp/banco";
+import { sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import {
   abrirPedido,
   ALERTAR_DEPOIS_S,
@@ -126,7 +126,7 @@ describe("entrega à produção (RC-01 critério 5)", () => {
     expect(await envios(r.ids[0]!)).toEqual([]);
     expect((await filaDaEstacao(db, tela1.token)).map((t) => t.id)).toEqual(expect.arrayContaining(r.ids));
     // O worker volta e entrega, com aviso em tempo real às telas.
-    const ouvinte = new pg.Client({ connectionString: process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste" });
+    const ouvinte = new pg.Client({ connectionString: urlDoBancoDeTeste() });
     await ouvinte.connect();
     const avisos: { ticketId: number; tentativa: number }[] = [];
     ouvinte.on("notification", (m) => avisos.push(JSON.parse(m.payload ?? "{}")));

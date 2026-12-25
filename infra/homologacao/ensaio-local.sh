@@ -75,9 +75,26 @@ compose run --rm migrar >/dev/null || falha "migrações de novo (idempotente)"
 ok "migrações aplicadas duas vezes com papéis separados"
 
 sql() { compose exec -T banco psql -U postgres -d erp -tA -v ON_ERROR_STOP=1 -c "$1"; }
-# As senhas dos papéis vão ao psql pelo AMBIENTE ("-e PGPASSWORD" só com o nome: o docker copia o valor do ambiente deste
+# Cada papel entra PELA REDE, pelo nome "banco" (como os aplicativos entram, com a senha conferida por scram-sha-256), e
+# com a SUA senha do erp.env. Nunca por 127.0.0.1: na imagem do PostgreSQL, o 127.0.0.1 de dentro do próprio contêiner
+# entra sem conferir a senha (trust), e o ensaio provaria a permissão do papel, mas não a senha (revisão do PR 439).
+# As senhas vão ao psql pelo AMBIENTE ("-e PGPASSWORD" só com o nome: o docker copia o valor do ambiente deste
 # comando), nunca na linha de comando, que qualquer um vê no "ps" (revisão do PR 439, P2).
-como_app() { PGPASSWORD="$(grep ERP_SENHA_APP "$TEMP/erp.env" | cut -d= -f2)" compose exec -T -e PGPASSWORD banco psql -h 127.0.0.1 -U erp_app -d erp -tA -v ON_ERROR_STOP=1 -c "$1"; }
+como_papel() { # $1 = papel; $2 = nome da senha no erp.env; $3 = comando SQL
+  PGPASSWORD="$(grep "^$2=" "$TEMP/erp.env" | cut -d= -f2)" compose exec -T -e PGPASSWORD banco psql -h banco -U "$1" -d erp -tA -v ON_ERROR_STOP=1 -c "$3"
+}
+# O papel entra com a senha do erp.env (e é ele mesmo quem entrou) e, com a senha errada, é recusado PELA SENHA.
+senha_do_papel_conferida() { # $1 = papel; $2 = a sua função como_*
+  local saida
+  [ "$("$2" "SELECT current_user")" = "$1" ] || falha "o papel $1 não entrou com a senha do erp.env"
+  if saida="$(compose exec -T -e PGPASSWORD=senha-errada-do-ensaio banco psql -h banco -U "$1" -d erp -tA -c "SELECT 1" 2>&1)"; then
+    falha "o papel $1 entrou com a senha errada"
+  fi
+  grep -q "password authentication failed" <<<"$saida" || falha "o papel $1 com a senha errada foi recusado por outro motivo ($saida)"
+  ok "o papel $1 entra pela rede só com a sua senha do erp.env (a senha errada é recusada)"
+}
+como_app() { como_papel erp_app ERP_SENHA_APP "$1"; }
+senha_do_papel_conferida erp_app como_app
 como_app "SELECT count(*) FROM auditoria" >/dev/null || falha "aplicativo não lê"
 como_app "DELETE FROM sessao" 2>/dev/null && falha "aplicativo conseguiu apagar"
 como_app "CREATE TABLE intrusa (x int)" 2>/dev/null && falha "aplicativo conseguiu criar tabela"
@@ -90,7 +107,8 @@ como_app "INSERT INTO funcionario_desconto_chave_mudanca (usuario_id, antes, dep
 ok "aplicativo lê e grava, mas não apaga, não cria tabela, não vê as migrações e não muda as unidades padrão"
 
 # Site (E25.2, migração 0052): o papel erp_site lê só as visões vitrine_*, nunca uma tabela.
-como_site() { PGPASSWORD="$(grep '^ERP_SENHA_SITE=' "$TEMP/erp.env" | cut -d= -f2)" compose exec -T -e PGPASSWORD banco psql -h 127.0.0.1 -U erp_site -d erp -tA -v ON_ERROR_STOP=1 -c "$1"; }
+como_site() { como_papel erp_site ERP_SENHA_SITE "$1"; }
+senha_do_papel_conferida erp_site como_site
 como_site "SELECT count(*) FROM vitrine_produto" >/dev/null || falha "site não lê a vitrine"
 como_site "SELECT count(*) FROM vitrine_categoria" >/dev/null || falha "site não lê as categorias da vitrine"
 como_site "SELECT count(*) FROM vitrine_equipe" >/dev/null || falha "site não lê a equipe autorizada (E25.6)"
@@ -102,7 +120,8 @@ como_site "SELECT registrar_orcamento(gen_random_uuid(), 'outro', NULL, current_
 ok "site lê só a vitrine: nenhuma tabela interna, nada de gravar"
 
 # Formulário Para empresas (E25.3, migração 0053): o papel erp_site_orcamento só executa registrar_orcamento.
-como_orcamento() { PGPASSWORD="$(grep '^ERP_SENHA_SITE_ORCAMENTO=' "$TEMP/erp.env" | cut -d= -f2)" compose exec -T -e PGPASSWORD banco psql -h 127.0.0.1 -U erp_site_orcamento -d erp -tA -v ON_ERROR_STOP=1 -c "$1"; }
+como_orcamento() { como_papel erp_site_orcamento ERP_SENHA_SITE_ORCAMENTO "$1"; }
+senha_do_papel_conferida erp_site_orcamento como_orcamento
 for t in empresa_orcamento empresa_orcamento_situacao aviso usuario vitrine_produto; do
   como_orcamento "SELECT 1 FROM $t LIMIT 1" 2>/dev/null && falha "o papel do orçamento conseguiu ler $t"
 done
@@ -110,7 +129,8 @@ como_orcamento "INSERT INTO empresa_orcamento_situacao (orcamento_id, situacao, 
 ok "papel do orçamento não lê nem grava nenhuma tabela direto (a função só roda depois do primeiro acesso)"
 
 # Loja pública (E27 parte 3, decisão 0059): o papel erp_loja lê e grava só o que a loja online e a mesa usam.
-como_loja() { PGPASSWORD="$(grep '^ERP_SENHA_LOJA=' "$TEMP/erp.env" | cut -d= -f2)" compose exec -T -e PGPASSWORD banco psql -h 127.0.0.1 -U erp_loja -d erp -tA -v ON_ERROR_STOP=1 -c "$1"; }
+como_loja() { como_papel erp_loja ERP_SENHA_LOJA "$1"; }
+senha_do_papel_conferida erp_loja como_loja
 como_loja "SELECT count(*) FROM produto" >/dev/null || falha "a loja não lê o cardápio"
 como_loja "SELECT count(*) FROM loja_pedido" >/dev/null || falha "a loja não lê os pedidos online"
 for t in auditoria sessao caixa_sessao caixa_config fin_lancamento convenio_fatura_quitacao empresa_orcamento loja_estorno; do
@@ -227,15 +247,12 @@ funcoes() { sql "SELECT coalesce(string_agg(p.proname, ',' ORDER BY p.proname), 
 # função, com o autor técnico), o contador limite_tentativa, apagar ou tabela temporária.
 tabelas_do_totem() { sql "SELECT coalesce(string_agg(c.relname, ',' ORDER BY c.relname), '') FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'v', 'm', 'p') AND has_table_privilege('erp_totem', c.oid, '$1')"; }
 [ "$(sql "SELECT rolcanlogin FROM pg_roles WHERE rolname = 'erp_totem'")" = t ] || falha "papel do totem ausente ou sem login (ERP_SENHA_TOTEM)"
-# Entrando de verdade, pela senha: é o erp_totem, executa a função do aparelho e não lê nem grava o que não é dele (cada recusa
-# POR PERMISSÃO, como as do Clube abaixo). Pelo nome "banco" (a rede do compose, como o contêiner do totem entra), e não por
-# 127.0.0.1: na imagem do PostgreSQL, o 127.0.0.1 de dentro do próprio contêiner entra sem conferir a senha (trust); pela
-# rede, a senha é conferida (scram-sha-256). Senha errada não entra.
-como_totem() { PGPASSWORD="$(grep '^ERP_SENHA_TOTEM=' "$TEMP/erp.env" | cut -d= -f2)" compose exec -T -e PGPASSWORD banco psql -h banco -U erp_totem -d erp -tA -v ON_ERROR_STOP=1 -c "$1"; }
-[ "$(como_totem "SELECT current_user")" = erp_totem ] || falha "o totem não entrou com a senha do servidor"
+# Entrando de verdade, pela senha (como_papel, lá em cima: pela rede, como o contêiner do totem entra; senha errada não
+# entra): é o erp_totem, executa a função do aparelho e não lê nem grava o que não é dele (cada recusa POR PERMISSÃO, como as
+# do Clube abaixo).
+como_totem() { como_papel erp_totem ERP_SENHA_TOTEM "$1"; }
+senha_do_papel_conferida erp_totem como_totem
 [ "$(como_totem "SELECT count(*) FROM totem_do_token(repeat('0', 64))")" = 0 ] || falha "o totem não executa a função do aparelho"
-senha_errada="$(compose exec -T -e PGPASSWORD=senha-errada-do-ensaio banco psql -h banco -U erp_totem -d erp -tA -c "SELECT 1" 2>&1)" && falha "o totem entrou com a senha errada"
-grep -q "password authentication failed" <<<"$senha_errada" || falha "o totem com a senha errada foi recusado por outro motivo ($senha_errada)"
 for consulta in "SELECT count(*) FROM totem" "SELECT count(*) FROM totem_codigo" "SELECT count(*) FROM totem_tentativa" "SELECT chave FROM loja_pedido LIMIT 1" \
   "SELECT count(*) FROM auditoria" "SELECT login FROM usuario LIMIT 1" "SELECT count(*) FROM limite_tentativa" "SELECT count(*) FROM pedido_pagamento" \
   "SELECT copia_e_cola FROM loja_pagamento LIMIT 1" "SELECT observacao FROM pedido_item LIMIT 1" "INSERT INTO auditoria (acao, resultado) SELECT 'x', 'x' WHERE false" \
@@ -326,7 +343,8 @@ recusado "não muda de login" "UPDATE usuario SET login = 'sistema.outro' WHERE 
 recusado "não é pessoa" "INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id) SELECT id, 'supervisor', (SELECT min(id) FROM unidade) FROM usuario WHERE login = 'sistema.loja_online'"
 recusado "não é pessoa" "INSERT INTO usuario_cpf (usuario_id, cpf_resumo, cpf_cifrado, por) SELECT id, repeat('a', 64), 'v1.a.b.c', id FROM usuario WHERE login = 'sistema.loja_online'"
 recusado usuario_login_com_letra "INSERT INTO usuario (nome, login) VALUES ('Ensaio', '4321')"
-como_worker() { PGPASSWORD="$(grep '^ERP_SENHA_WORKER=' "$TEMP/erp.env" | cut -d= -f2)" compose exec -T -e PGPASSWORD banco psql -h 127.0.0.1 -U erp_worker -d erp -tA -v ON_ERROR_STOP=1 -c "$1"; }
+como_worker() { como_papel erp_worker ERP_SENHA_WORKER "$1"; }
+senha_do_papel_conferida erp_worker como_worker
 como_worker "SELECT count(*) FROM usuario" >/dev/null || falha "worker não lê a equipe"
 como_worker "SELECT count(*) FROM usuario_cpf" 2>/dev/null && falha "o worker leu o CPF da equipe"
 # Decisão 0072, parte 3 (revisão do PR 381): o extrato de pontos do Clube só pelas funções e gatilhos do banco (SECURITY

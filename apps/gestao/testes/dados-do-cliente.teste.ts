@@ -8,7 +8,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { TOTP } from "otpauth";
-import { criarBanco, type Banco } from "@erp/banco";
+import { criarBanco, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import {
   CARGOS,
   enviadorSimulado,
@@ -57,7 +57,7 @@ async function entrarComo(login: string): Promise<string> {
 }
 
 beforeAll(async () => {
-  db = criarBanco(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste", 5);
+  db = criarBanco(urlDoBancoDeTeste(), 5);
   r.usarBanco(() => db);
   await semear(db);
   // Um cliente com conta, endereço e carrinho guardados.

@@ -12,7 +12,7 @@
 import { randomUUID } from "node:crypto";
 import { createECDH } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { criarBanco, sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
   ACOES_EXCLUSIVAS,
@@ -90,7 +90,7 @@ async function erroDoBanco(p: Promise<unknown>): Promise<{ code?: string; messag
   throw new Error("era esperado um erro do banco");
 }
 const comoPapel = (papel: string, pool = 4) => {
-  const u = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
+  const u = new URL(urlDoBancoDeTeste());
   u.searchParams.set("options", `-c role=${papel}`);
   return criarBanco(u.href, pool);
 };
