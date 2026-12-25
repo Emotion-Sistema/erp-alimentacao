@@ -150,6 +150,20 @@
    * Não é cor de situação nem da marca; igual no claro e no escuro. Contraste do texto: 13:1. */
   --cor-treino: #f5c400;
   --cor-treino-texto: #1a1a1a;
+
+  /* ===== Totem de autoatendimento (decisão 0066; protótipo em cerebro/frentes/totens-prototipo). Sempre no claro
+   * (aparelho da loja). O resto das cores do totem vem das variáveis acima. ===== */
+  --totem-noite: #120d0b; /* fundo do descanso, atrás das fotos */
+  --totem-noite-texto: #f6eadb; /* texto sobre a foto escurecida */
+  --totem-selo-fundo: #fbe6c2; /* selo "Mais pedido" */
+  --totem-selo-texto: #6b3410;
+  --totem-escolhido-fundo: #fff6ec; /* opção marcada */
+  --totem-escura-cartao: #2a201b; /* cartões da tela final (escura) */
+  --totem-escura-apoio: #cdb8a3;
+  --totem-escura-borda: #4a382e;
+  --totem-escura-ok: #8fcb98;
+  --totem-contraste-fundo: #ffffff; /* alto contraste (H27): branco puro e preto */
+  --totem-contraste-texto: #000000;
 }
 
 /* Reset mínimo */
