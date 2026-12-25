@@ -32,6 +32,7 @@ import {
 } from "@erp/dominio/loja-online";
 import { textoDosPontos } from "@erp/dominio/clube-pontos";
 import { CORTESIA_DADA, PREMIOS_POR_PEDIDO, PREMIOS_SO_NA_LOJA, TEXTO_DA_CORTESIA, type CortesiaDeAniversario, type PremiosDaConta } from "@erp/dominio/clube-premios";
+import { PRESENTE_SO_NA_LOJA, type PresenteDeDescontoNaConta } from "@erp/dominio/clube-presentes";
 import type { ClubeDaConta } from "@erp/dominio/clube-membro";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import type { ContaDoCliente } from "@erp/dominio/cliente-conta";
@@ -245,6 +246,9 @@ export function Loja() {
   // A cortesia de aniversário pedida agora (H73): o texto de confirmação, ou o erro.
   const [cortesia, setCortesia] = useState<{ ok: boolean; texto: string } | null>(null);
   const [pedindoCortesia, setPedindoCortesia] = useState(false);
+  // O presente de desconto do Clube escolhido para este pedido (parte 6a da 0072): só o id; o desconto é do servidor. Só na
+  // retirada; um por pedido.
+  const [presenteEscolhido, setPresenteEscolhido] = useState<number | null>(null);
   const [deNovo, setDeNovo] = useState<AvisoDoPedirDeNovo | null>(null);
   // O último endereço do convidado neste aparelho: só OFERECIDO (o botão mostra o bairro), nunca preenchido sozinho (H5).
   const [ultimoEndereco, setUltimoEndereco] = useState<EnderecoGuardado | null>(null);
@@ -412,12 +416,16 @@ export function Loja() {
       setPremiosEscolhidos([]);
       setPremiosTirados(true);
     }
+    if (receberAgora !== "retirada") setPresenteEscolhido(null);
     if (receberAgora === "retirada") setPremiosTirados(false);
     setCortesia(null);
   }
 
   // A cada mudança do carrinho, o servidor refaz a conta (com uma pequena espera para juntar os toques).
   const logado = !!conta?.conta;
+  // O presente que saiu da conta (usado em outro pedido, vencido ou encerrado) sai da escolha sozinho.
+  const presentesDaConta = conta?.conta?.clube.presentes;
+  const presenteValido = presenteEscolhido !== null && (presentesDaConta ?? []).some((p) => p.id === presenteEscolhido) ? presenteEscolhido : null;
   const corpoDaRevisao = useMemo(() => {
     if (!carrinho || carrinho.linhas.length === 0) return null;
     return {
@@ -428,8 +436,9 @@ export function Loja() {
       ...(carrinho.receber === "entrega" ? { endereco: enderecoParaEnviar(carrinho.endereco) } : {}),
       ...(!logado ? { cliente: clienteParaEnviar(carrinho.cliente) } : {}),
       ...(logado && premiosEscolhidos.length ? { premios: premiosEscolhidos.map((premioId) => ({ premioId })) } : {}),
+      ...(logado && presenteValido !== null && carrinho.receber === "retirada" ? { presente: { presenteId: presenteValido } } : {}),
     };
-  }, [carrinho, logado, premiosEscolhidos]);
+  }, [carrinho, logado, premiosEscolhidos, presenteValido]);
   const textoDaRevisao = corpoDaRevisao ? JSON.stringify(corpoDaRevisao) : "";
   useEffect(() => {
     if (!textoDaRevisao) {
@@ -522,6 +531,7 @@ export function Loja() {
     pagoCom.current = pago;
     mudarCarrinho((c) => ({ ...c, chave: novaChave(), pagoCom: pago }));
     setPremiosEscolhidos([]);
+    setPresenteEscolhido(null);
     setCortesia(null);
     // Convidado: o endereço desta entrega fica neste aparelho para a próxima (E28 parte 2, decisão 0070). Pedido da conta:
     // quem guarda é a conta, no servidor (nada no aparelho).
@@ -921,6 +931,7 @@ export function Loja() {
                           escolhidos={premiosEscolhidos}
                           aoMudar={setPremiosEscolhidos}
                         />
+                        <UsarPresente presentes={presentesDaConta ?? []} escolhido={presenteValido} aoMudar={setPresenteEscolhido} />
                       </>
                     ) : (
                       (premiosTirados || (conta?.conta?.clube.premios?.podeTrocar && conta.conta.clube.premios.premios.length > 0)) && (
@@ -928,6 +939,11 @@ export function Loja() {
                           {premiosTirados ? `Os prêmios saíram do carrinho. ${PREMIOS_SO_NA_LOJA}` : PREMIOS_SO_NA_LOJA}
                         </p>
                       )
+                    )}
+                    {carrinho.receber !== "retirada" && (conta?.conta?.clube.presentes?.length ?? 0) > 0 && (
+                      <p className="lo-aviso-forte" role="status" data-testid="presentes-so-na-loja">
+                        {PRESENTE_SO_NA_LOJA}
+                      </p>
                     )}
                     <dl className="lo-contas" aria-busy={revisando}>
                       <dt>Produtos</dt>
@@ -1396,6 +1412,39 @@ function TrocarPontos({
         })}
       </ul>
       {cheio && <p className="lo-suave">No máximo {PREMIOS_POR_PEDIDO} prêmios por pedido.</p>}
+    </fieldset>
+  );
+}
+
+/**
+ * "Usar um presente do Clube" (parte 6a da 0072): os presentes de desconto em produto que a conta pode usar agora, só no
+ * carrinho de retirada, um por pedido. A tela só escolhe: o desconto, se ele vale e se é o maior (não soma com o do Clube)
+ * são do servidor, que diz no resumo e nos avisos.
+ */
+function UsarPresente({ presentes, escolhido, aoMudar }: { presentes: PresenteDeDescontoNaConta[]; escolhido: number | null; aoMudar: (id: number | null) => void }) {
+  if (presentes.length === 0) return null;
+  return (
+    <fieldset className="lo-grupo" data-testid="usar-presente">
+      <legend>Usar um presente do Clube</legend>
+      <p className="lo-suave">Um por pedido. Não soma com o desconto do Clube: vale o maior, e o presente que não entrar fica guardado.</p>
+      <ul className="lo-premios">
+        {presentes.map((p) => (
+          <li key={p.id} data-testid={`presente-${p.id}`}>
+            <span>
+              <strong>{p.nome}</strong> {p.texto}, até {diaEMes(p.ate)}
+            </span>
+            {escolhido === p.id ? (
+              <button type="button" className="lo-botao lo-botao--secundario" onClick={() => aoMudar(null)}>
+                Não usar
+              </button>
+            ) : (
+              <button type="button" className="lo-botao lo-botao--secundario" onClick={() => aoMudar(p.id)}>
+                Usar
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
     </fieldset>
   );
 }

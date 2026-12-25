@@ -57,6 +57,11 @@
   para pagar na entrega continua só com **`pagamento.marcar_pago`** (caixa e programador), na prestação de contas; a falta de
   dinheiro do motoboy é registrada por quem organiza os motoboys (`motoboys.organizar`). Quem entregou nunca marca Pago nem
   registra a falta do pedido que entregou (domínio e banco).
+- Atualizada em 24/12/2026, noite (decisão 0072, parte 6b; H138 aprovada pela autorização do responsável de 24/12/2026):
+  ação nova **`clube.enviar_campanhas`** (ligar ou desligar a chave geral "Campanhas do Clube", ver a prévia de quantos
+  recebem e tocar em "Enviar agora"; mandar mensagem a clientes é decisão dos sócios, CLAUDE.md). Exclusiva de **sócio
+  investidor, sócio gerente e programador**: nem o administrador (fora do TUDO), nem o gerente (não sócio). Montar e agendar
+  a campanha continua com `clube.gerenciar` (os mesmos três cargos).
 - Atualizada em 24/12/2026, noite (decisão 0073, E29 parte 3; aprovada pela autorização de 24/12, noite): ação nova
   **`motoboys.regra_pagamento`** (ver e mudar o cadastro da regra de quanto o motoboy recebe: valor por entrega, por bairro
   ou diária; H19 continua aberta, o valor é do responsável). Exclusiva dos sócios (investidor e gerente) e do programador;
@@ -97,6 +102,7 @@ A permissão vem **só do cargo ativo**. O que não está listado é recusado e 
 | Ver a aba "Clube: membros" (sócios): a lista dos membros e a ficha de cada um, com compras, pontos e carrinhos sem compra; só consulta, cada abertura na auditoria (`clube.ver_membros`; decisão 0072, parte 7, H30; e o programador) | ✓ (sócios; adm. não) | | | | | | | | | |
 | Identificar o membro do Clube na comanda pelo código do app e ver o nome e o alerta de alergia (`clube.identificar_na_comanda`; decisão 0072, parte 5b) | ✓ | ✓ | | ✓ | ✓ | ✓ | | | | |
 | Na comanda do Clube: trocar pontos por prêmio, lançar a cortesia de aniversário, marcar item "para outra pessoa" (`clube.atender_na_comanda`; decisão 0072, parte 5b) | ✓ | ✓ | | ✓ | ✓ | | | | | |
+| Enviar as campanhas do Clube por notificação: ligar a chave geral, ver a prévia e "Enviar agora" (`clube.enviar_campanhas`; decisão 0072, parte 6b, H138; e o programador) | ✓ (sócios; adm. não) | | | | | | | | | |
 | Lançar pedido (inclui ler o cardápio para lançar, `GET /api/cardapio`: nome, categoria, preço da loja, foto e tempo; nunca custo; 25/11/2026) | ✓ | ✓ | | ✓ | ✓ | | | | | |
 | Ver os próprios pedidos / todos | ✓ | ✓ | | – / ✓ | ✓ / – | – / ✓ | | | | |
 | Alterar pedido | ✓ | ✓ | | ✓ | ✓ (avisa os supervisores) | | | | | |

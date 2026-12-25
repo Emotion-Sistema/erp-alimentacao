@@ -32,6 +32,8 @@ import {
 } from "@erp/dominio/clube-membro";
 import { NOME_DO_MOVIMENTO, TEXTOS_DOS_PONTOS_PROVISORIOS, textoDosPontos, type PontosDaConta } from "@erp/dominio/clube-pontos";
 import { NOME_DO_PRESENTE_NO_EXTRATO, PREMIOS_SO_NA_LOJA, TEXTO_DA_CORTESIA, TEXTOS_DOS_PREMIOS_PROVISORIOS, type CortesiaDeAniversario, type PremiosDaConta } from "@erp/dominio/clube-premios";
+import { OfertasNoCelular } from "./OfertasNoCelular";
+import type { PresenteDeDescontoNaConta } from "@erp/dominio/clube-presentes";
 import { chamar } from "./chamar";
 import type { Agir } from "./Conta";
 
@@ -60,7 +62,7 @@ export function ClubeNaConta({ clube, ocupado, agir }: { clube: ClubeDaConta; oc
         </p>
       )}
       {clube.pontos && <PontosNaConta pontos={clube.pontos} membro={clube.membro !== null} />}
-      {clube.premios && <PremiosNaConta premios={clube.premios} saldo={clube.pontos?.saldo ?? 0} cortesia={clube.cortesia} />}
+      {clube.premios && <PremiosNaConta premios={clube.premios} saldo={clube.pontos?.saldo ?? 0} cortesia={clube.cortesia} presentes={clube.presentes ?? []} />}
     </section>
   );
 }
@@ -124,7 +126,7 @@ function PontosNaConta({ pontos, membro }: { pontos: PontosDaConta; membro: bool
  * Os prêmios para trocar (parte 4 da 0072): o nome, os pontos e se dá para trocar com o saldo de agora. A troca é feita no
  * carrinho do cardápio ("Trocar pontos"); aqui só se mostra (quem confere tudo é o servidor, de novo no "Pagar").
  */
-function PremiosNaConta({ premios, saldo, cortesia }: { premios: PremiosDaConta; saldo: number; cortesia: CortesiaDeAniversario | null }) {
+function PremiosNaConta({ premios, saldo, cortesia, presentes }: { premios: PremiosDaConta; saldo: number; cortesia: CortesiaDeAniversario | null; presentes: PresenteDeDescontoNaConta[] }) {
   return (
     <div className="lo-form" data-testid="premios-do-clube">
       <h3>Prêmios</h3>
@@ -152,6 +154,22 @@ function PremiosNaConta({ premios, saldo, cortesia }: { premios: PremiosDaConta;
             </li>
           ))}
         </ul>
+      )}
+      {presentes.length > 0 && (
+        <div data-testid="presentes-de-desconto-na-conta">
+          <h4>Seus presentes</h4>
+          <ul className="lo-premios">
+            {presentes.map((p) => (
+              <li key={p.id} data-testid={`presente-na-conta-${p.id}`}>
+                <strong>{p.nome}</strong> <span>{p.texto}</span>
+                <span className="lo-suave">
+                  {" "}
+                  (até {p.ate.slice(8, 10)}/{p.ate.slice(5, 7)}; use no carrinho de um pedido para retirar na loja)
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       <details className="lo-clube-detalhe" data-testid="regras-dos-premios">
         <summary>Regras dos prêmios</summary>
@@ -457,9 +475,13 @@ function Membro({ clube, membro, ocupado, agir }: { clube: ClubeDaConta; membro:
       )}
 
       {membro.ofertas ? (
-        <button type="button" className="lo-botao lo-botao--secundario" disabled={ocupado} onClick={() => void agir("clube-ofertas", { ofertas: false }, "Ofertas desligadas.")}>
-          Desligar as ofertas
-        </button>
+        <>
+          {/* Parte 6b da 0072: as ofertas chegam só nos aparelhos em que a pessoa ligar (a permissão só no toque). */}
+          <OfertasNoCelular />
+          <button type="button" className="lo-botao lo-botao--secundario" disabled={ocupado} onClick={() => void agir("clube-ofertas", { ofertas: false }, "Ofertas desligadas.")}>
+            Desligar as ofertas
+          </button>
+        </>
       ) : (
         <div className="lo-form">
           <p className="lo-suave">{TEXTO_DO_ACEITE_DAS_OFERTAS}</p>

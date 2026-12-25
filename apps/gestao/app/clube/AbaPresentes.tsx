@@ -26,6 +26,7 @@ import { chamar } from "../chamar";
 import { AreaDeTexto, Campo, Marcador, Selecao } from "../Campo";
 import { inteiroDoTexto, type PainelDoClube } from "./contas";
 import { opcoesDeProduto } from "./JanelaDoPremio";
+import { PresentesDeDesconto } from "./PresentesDeDesconto";
 import type { PropsDaAba } from "./TelaDoClube";
 import { reaisDoCampo, TC } from "./textos";
 
@@ -42,6 +43,7 @@ export function AbaPresentes({ painel, podeGerenciar, avisar, recarregar }: Prop
           </li>
         ))}
       </ul>
+      <PresentesDeDesconto painel={painel} podeGerenciar={podeGerenciar} avisar={avisar} recarregar={recarregar} />
     </section>
   );
 }

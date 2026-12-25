@@ -96,6 +96,11 @@ import {
   cancelarTrocaAgendada,
   salvarPremio,
   salvarReferenciaDoPonto,
+  criarPresenteDeDesconto,
+  enviarCampanha,
+  mudarChaveDoClube,
+  previaDaCampanha,
+  encerrarPresenteDeDesconto,
   alteracoesDoClube,
   listaDeMembrosDoClube,
   fichaDoMembro,
@@ -771,6 +776,16 @@ export const cancelarCampanhaDoClube = seguro(async (req) => json(await cancelar
 export const cancelarTrocaDoClube = seguro(async (req) => json(await cancelarTrocaAgendada(obterBanco(), await ator(req), await corpoJson(req))));
 // O valor de referência do ponto (decisão 0072, parte 4, H14): só para a gestão (sugestão de preço dos prêmios).
 export const gravarReferenciaDoPonto = seguro(async (req) => json(await salvarReferenciaDoPonto(obterBanco(), await ator(req), await corpoJson(req))));
+// O presente de desconto em produto (decisão 0072, parte 6a; clube.gerenciar): criar e encerrar. A lista vem no painel.
+export const criarPresenteDeDescontoDoClube = seguro(async (req) => json(await criarPresenteDeDesconto(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
+export const encerrarPresenteDeDescontoDoClube = seguro(async (req) =>
+  json(await encerrarPresenteDeDesconto(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))),
+);
+// As campanhas por notificação (decisão 0072, parte 6b; clube.enviar_campanhas: sócios e programador): a chave geral, a
+// prévia (só números) e o "Enviar agora". Mandar mensagem a clientes é decisão dos sócios: nada sai sem este toque.
+export const mudarChaveDasCampanhas = seguro(async (req) => json(await mudarChaveDoClube(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
+export const verPreviaDaCampanha = seguro(async (req) => json(await previaDaCampanha(obterBanco(), await ator(req), await corpoJsonLimitado(req, 256, "Campanha não encontrada."))));
+export const enviarCampanhaDoClube = seguro(async (req) => json(await enviarCampanha(obterBanco(), await ator(req), await corpoJsonLimitado(req, 256, "Campanha não encontrada."))));
 // Entradas no Clube para conferir (decisão 0072, H44): a lista e liberar ou recusar (clube.conferir_entradas).
 export const verEntradasDoClube = seguro(async (req) => json(await entradasDoClube(obterBanco(), await ator(req))));
 export const liberarEntradaNoClube = seguro(async (req) => json(await liberarEntradaDoClube(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));

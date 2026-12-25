@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { avisoNaTela, consultar, entrar, janelaNoCentro, janelaSemEstouro, loginDoCargo, mostrarColuna, nomesDoMenu, semEstouroDeLargura, sql } from "./ajudas";
+import { abrirLojaParaOTeste, avisoNaTela, consultar, entrar, janelaNoCentro, janelaSemEstouro, loginDoCargo, mostrarColuna, nomesDoMenu, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
 
 // Base do Clube E-MOTION na gestão (RC-21 seção 2, decisão 0024): o sócio gerente muda o percentual
 // e vê a prévia; marca só uma categoria; cria e desativa um prêmio; liga um presente com produto
@@ -280,6 +280,46 @@ test("liga um presente em pontos (os outros benefícios não ligam, parte 4) e d
   await expect(page.getByTestId("presente-aniversario").getByTestId("situacao-do-presente")).toHaveText("Desligado");
 });
 
+test("presente de desconto em produto (parte 6a): só percentual (sem campo em reais), cria com a prévia, encerra com motivo; o gerente só vê", async ({ page }) => {
+  const nome = `Presente ${SUFIXO}`;
+  await entrar(page, "gerente.geral", true);
+  await page.goto("/clube");
+  await abrirAba(page, "Presentes");
+  const novo = page.getByTestId("novo-presente-de-desconto");
+  await expect(novo.getByLabel(/R\$/)).toHaveCount(0);
+  await novo.getByRole("button", { name: "Criar presente" }).click();
+  await expect(avisoNaTela(page)).toHaveText("Escreva o nome do presente (de 2 a 60 letras).");
+  await novo.getByLabel("Nome do presente").fill(nome);
+  await novo.getByLabel("Produto", { exact: true }).selectOption({ label: "Café expresso" });
+  await novo.getByLabel("Desconto (%)").fill("100");
+  await expect(novo.getByTestId("previa-presente-de-desconto")).toHaveText("O membro vai ver: 1 Café expresso sem custo, junto de pelo menos 1 item pago");
+  await novo.getByLabel("Desconto (%)").fill("20");
+  await expect(novo.getByTestId("previa-presente-de-desconto")).toHaveText("O membro vai ver: 20% em 1 unidade de Café expresso");
+  const ate = consultar(`SELECT to_char(hoje_na_loja() + 7, 'YYYY-MM-DD')`);
+  await novo.getByLabel("Vale até").fill(ate);
+  await novo.getByRole("button", { name: "Criar presente" }).click();
+  await expect(page.getByTestId("aviso-rapido")).toContainText("Presente criado.");
+  const id = consultar(`SELECT id FROM clube_presente_desconto WHERE nome = '${nome}'`);
+  const linha = page.getByTestId(`presente-de-desconto-${id}`);
+  await expect(linha).toContainText(`20% em 1 unidade de Café expresso. Até ${brasileiro(ate)}. Usado por 0 membros.`);
+  await expect(linha).toContainText("Valendo");
+  await semEstouroDeLargura(page);
+  await linha.getByRole("button", { name: "Encerrar" }).click();
+  await linha.getByLabel("Motivo (opcional)").fill("Teste de tela");
+  await linha.getByRole("button", { name: "Sim, encerrar" }).click();
+  await expect(page.getByTestId("aviso-rapido")).toContainText("Presente encerrado.");
+  await expect(page.getByTestId(`presente-de-desconto-${id}`)).toContainText("Encerrado");
+  await expect(page.getByTestId(`presente-de-desconto-${id}`).getByRole("button", { name: "Encerrar" })).toHaveCount(0);
+  expect(consultar(`SELECT motivo FROM clube_presente_desconto_fim WHERE presente_id = ${id}`)).toBe("Teste de tela");
+  // O gerente (só clube.ver) vê a lista, sem o formulário nem o botão; a API recusa.
+  await entrar(page, "gerente");
+  await page.goto("/clube");
+  await abrirAba(page, "Presentes");
+  await expect(page.getByTestId(`presente-de-desconto-${id}`)).toBeVisible();
+  await expect(page.getByTestId("novo-presente-de-desconto")).toHaveCount(0);
+  expect((await page.request.post("/api/clube/presentes-desconto", { data: { nome: "X x", alvo: "produto", produtoId: 1, percentualPb: 100, valeAte: ate } })).status()).toBe(403);
+});
+
 test("valor de referência do ponto: salva, mostra os pontos em aberto e sugere os pontos do prêmio", async ({ page }) => {
   await entrar(page, "gerente.geral", true);
   await page.goto("/clube");
@@ -311,7 +351,7 @@ test("agenda uma campanha na terça às 15h, edita e cancela com motivo; segunda
   await page.goto("/clube");
   await abrirAba(page, "Campanhas");
   await expect(page.getByTestId("aviso-das-campanhas")).toHaveText(
-    "Campanhas só saem por notificação do aplicativo, para quem aceitou receber ofertas, e só com a casa aberta. Nada por WhatsApp, SMS ou e-mail.",
+    'Campanhas só saem por notificação do aplicativo, para quem aceitou receber ofertas e ligou as ofertas no celular, só com a chave geral ligada, só com a casa aberta e só quando um sócio toca em "Enviar agora" (agendar marca a data prevista; não envia sozinho). Nada por WhatsApp, SMS ou e-mail.',
   );
   const terca = diaDaSemanaQueVem(2);
   const segunda = diaDaSemanaQueVem(1);
@@ -485,3 +525,72 @@ test.describe("celular", () => {
     await semEstouroDeLargura(page);
   });
 });
+
+test("campanhas (parte 6b): a chave geral nasce desligada; a prévia; ligar com motivo; enviar com a confirmação; o gerente só vê", async ({ page }) => {
+  const titulo = `Enviar ${SUFIXO}`;
+  abrirLojaParaOTeste();
+  const versao = consultar(`SELECT id FROM clube_regras_versao ORDER BY id DESC LIMIT 1`);
+  sql(`INSERT INTO clube_regras_versao (ligado, desconto_pb, todas_as_categorias, categorias, pontos_por_real, pontos_validade_meses, horarios)
+       SELECT true, desconto_pb, todas_as_categorias, categorias, 0, NULL, horarios FROM clube_regras_versao WHERE id = ${versao}`);
+  sql(`INSERT INTO clube_campanha (unidade_id, titulo, texto, publico, enviar_em, criada_por)
+       SELECT u.id, '${titulo}', 'Teste de tela: nenhum cliente recebe.', 'todos', now() + interval '2 days', (SELECT id FROM usuario WHERE login = 'gerente.geral') FROM unidade u ORDER BY u.id LIMIT 1`);
+  try {
+    await entrar(page, "gerente.geral", true);
+    await page.goto("/clube");
+    await abrirAba(page, "Campanhas");
+    const chave = page.getByTestId("chave-das-campanhas");
+    await expect(chave.getByTestId("situacao-da-chave")).toHaveText("Desligada");
+    await expect(chave).toContainText("Nunca foi ligada.");
+    await expect(page.getByTestId("chave-do-vencimento")).toContainText("Aguarda o jurídico");
+    // A prévia com a chave desligada: o número e o aviso, sem o botão de enviar.
+    await page.getByRole("button", { name: `Editar ${titulo}` }).click();
+    const janela = page.getByTestId("janela-campanha");
+    await janela.getByRole("button", { name: "Ver quantos recebem" }).click();
+    await expect(janela.getByTestId("previa-do-envio")).toContainText(/^Agora: \d+ clientes?/);
+    await expect(janela.getByText(/A chave geral "Campanhas do Clube" está desligada/)).toBeVisible();
+    await expect(janela.getByRole("button", { name: "Enviar agora" })).toHaveCount(0);
+    await janela.locator("footer").getByRole("button", { name: "Fechar" }).click();
+    // Liga a chave, com motivo (fica quem e quando).
+    await chave.getByRole("button", { name: "Ligar as campanhas" }).click();
+    await chave.getByLabel("Motivo (opcional)").fill("Teste de tela");
+    await chave.getByRole("button", { name: "Sim, mudar" }).click();
+    await expect(page.getByTestId("aviso-rapido")).toContainText("Campanhas do Clube ligadas.");
+    await expect(page.getByTestId("chave-das-campanhas").getByTestId("situacao-da-chave")).toHaveText("Ligada");
+    expect(consultar(`SELECT motivo FROM clube_chave ORDER BY id DESC LIMIT 1`)).toBe("Teste de tela");
+    // Sem o worker com as chaves do Web Push (nenhuma batida recente): recusado, nada enviado (revisão do PR 412, M1).
+    sql(`DELETE FROM processo_batimento WHERE processo = 'ofertas-do-clube'`);
+    await page.getByRole("button", { name: `Editar ${titulo}` }).click();
+    await janela.getByRole("button", { name: "Ver quantos recebem" }).click();
+    const enviar = janela.getByRole("button", { name: "Enviar agora" });
+    await expect(enviar).toBeDisabled();
+    await janela.getByRole("checkbox", { name: /^Confirmo o envio desta mensagem a \d+ clientes?\.$/ }).check();
+    await enviar.click();
+    await expect(janela.getByText(/O servidor não está pronto para mandar notificações/)).toBeVisible();
+    expect(consultar(`SELECT situacao FROM clube_campanha WHERE titulo = '${titulo}'`)).toBe("agendada");
+    // Com a batida do worker (como se ele estivesse com as chaves): a confirmação pelo número; o botão só com a caixa marcada.
+    sql(`INSERT INTO processo_batimento (processo, iniciado_em, batida_em) VALUES ('ofertas-do-clube', now(), now()) ON CONFLICT (processo) DO UPDATE SET batida_em = now()`);
+    await janela.getByRole("button", { name: "Ver quantos recebem" }).click();
+    await expect(enviar).toBeDisabled();
+    await janela.getByRole("checkbox", { name: /^Confirmo o envio desta mensagem a \d+ clientes?\.$/ }).check();
+    await enviar.click();
+    await expect(page.getByTestId("aviso-rapido")).toContainText(/Campanha enviada para \d+ clientes?\./);
+    expect(consultar(`SELECT situacao FROM clube_campanha WHERE titulo = '${titulo}'`)).toBe("enviada");
+    await expect(page.getByTestId(`campanha-${titulo}`).getByTestId("envio-da-campanha")).toContainText(/por .+ em .+; \d+ entregues/);
+    await semEstouroDeLargura(page);
+    // O gerente (não sócio): vê a chave, sem o botão; a API recusa.
+    await entrar(page, "gerente");
+    await page.goto("/clube");
+    await abrirAba(page, "Campanhas");
+    await expect(page.getByTestId("chave-das-campanhas")).toBeVisible();
+    await expect(page.getByTestId("chave-das-campanhas").getByRole("button")).toHaveCount(0);
+    expect((await page.request.post("/api/clube/campanhas/chave", { data: { chave: "campanhas", ligada: false } })).status()).toBe(403);
+    expect((await page.request.post("/api/clube/campanhas/enviar", { data: { id: 1, confirmo: 0 } })).status()).toBe(403);
+  } finally {
+    // A chave volta a desligada (os outros arquivos de tela contam com isso); as regras e o horário, como estavam.
+    sql(`INSERT INTO clube_chave (chave, ligada, por) SELECT 'campanhas', false, id FROM usuario WHERE login = 'gerente.geral'`);
+    sql(`INSERT INTO clube_regras_versao (ligado, desconto_pb, todas_as_categorias, categorias, pontos_por_real, pontos_validade_meses, horarios)
+         SELECT ligado, desconto_pb, todas_as_categorias, categorias, pontos_por_real, pontos_validade_meses, horarios FROM clube_regras_versao WHERE id = ${versao}`);
+    voltarHorarioDaLoja();
+  }
+});
+

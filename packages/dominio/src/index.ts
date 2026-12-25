@@ -47,6 +47,8 @@ export * from "./clube-entradas";
 export * from "./clube-membro";
 export * from "./clube-pontos";
 export * from "./clube-premios";
+export * from "./clube-presentes";
+export * from "./clube-campanhas";
 export * from "./clube-membros";
 export * from "./clube-worker";
 export * from "./fichas";

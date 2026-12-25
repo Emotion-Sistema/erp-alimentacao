@@ -4,9 +4,10 @@
  * comportamento de verdade (sem rede, rede lenta, a página "Sem internet") é conferido no navegador
  * (apps/gestao/testes-tela/loja-aplicativo.spec.ts).
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { GET } from "../app/sw.js/route";
 import manifest from "../app/manifest";
+import { BOTAO_PARAR_OFERTAS, CAMINHO_DO_DESCADASTRO, OFERTAS_PARADAS, OFERTAS_PARAR_NAO_DEU } from "@erp/dominio/clube-campanhas";
 import { CABECALHO_DO_APARELHO, CARDAPIO_GUARDADO, ESPERA_DA_REDE_MS, PAGINA_SEM_INTERNET, PAGINAS_GUARDADAS, scriptDoServiceWorker } from "../src/servidor/service-worker";
 
 describe("service worker da loja", () => {
@@ -29,7 +30,14 @@ describe("service worker da loja", () => {
     // A parte dos avisos no celular (decisão 0071) só ABRE o link ao tocar no aviso: não guarda nem busca nada.
     const [s, avisos] = todo.split("// ---------------------------------------------------------------- avisos no celular") as [string, string];
     expect(avisos).toBeTruthy();
-    expect(avisos).not.toMatch(/cache\.put|cache\.add|fetch\(/);
+    // As ofertas do Clube (parte 6b da 0072), por último: o único pedido é o "Não quero mais ofertas" (POST, sem cookie);
+    // nada é guardado.
+    const [doPedido, clube] = avisos.split("// ---------------------------------------------------------------- ofertas do Clube") as [string, string];
+    expect(clube).toBeTruthy();
+    expect(doPedido).not.toMatch(/cache\.put|cache\.add|fetch\(/);
+    expect(clube).not.toMatch(/cache\.put|cache\.add/);
+    expect(clube.match(/fetch\(/g)).toHaveLength(1);
+    expect(clube).toContain('fetch("/api/loja/ofertas/parar", { method: "POST"');
     expect(s).not.toMatch(/\/api\/loja\/(conta|revisar|pedir|pedido)/);
     expect(s).not.toMatch(/meu-pedido|entrar|\/pedido\//);
     expect(s).toContain('if (req.method !== "GET") return;');
@@ -74,7 +82,7 @@ describe("manifesto do aplicativo (E28 parte 2, decisão 0070)", () => {
 
 describe("avisos no celular no service worker (E28 parte 3, decisão 0071)", () => {
   /** O service worker rodando num "navegador" de mentira: o cache, as notificações e as janelas. */
-  function montar(ligacoes: Record<string, unknown> = {}, abertas: { url: string; focus: () => Promise<unknown> }[] = []) {
+  function montar(ligacoes: Record<string, unknown> = {}, abertas: { url: string; focus: () => Promise<unknown> }[] = [], notificacao: { maxActions?: number } | null = { maxActions: 2 }) {
     const ouvintes: Record<string, (e: unknown) => void> = {};
     const mostradas: { titulo: string; opcoes: { body: string; tag: string; data: { ref: string | null; conta: boolean } }; fechada: boolean; close: () => void }[] = [];
     const abriu: string[] = [];
@@ -89,6 +97,7 @@ describe("avisos no celular no service worker (E28 parte 3, decisão 0071)", () 
     };
     const self = {
       location: { origin: "https://loja.exemplo" },
+      Notification: notificacao,
       addEventListener: (tipo: string, fn: (e: unknown) => void) => (ouvintes[tipo] = fn),
       registration: {
         showNotification: async (titulo: string, opcoes: (typeof mostradas)[number]["opcoes"]) => {
@@ -179,5 +188,68 @@ describe("avisos no celular no service worker (E28 parte 3, decisão 0071)", () 
     const aberta = { url: `https://loja.exemplo/pedido/${segredo}`, focus: async () => focou++ };
     expect(await tocar({ [`/__avisos/${ref}`]: { url: `/pedido/${segredo}` } }, ref, [aberta])).toEqual([]);
     expect(focou).toBe(1);
+  });
+
+  it("as ofertas do Clube (parte 6b da 0072): o título e o texto, o botão 'Não quero mais ofertas'; o botão desliga pelo código; o toque abre o cardápio", async () => {
+    const codigo = "a1".repeat(32);
+    const chamadas: { url: string; corpo: unknown }[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: { body: string }) => {
+      chamadas.push({ url, corpo: JSON.parse(init.body) });
+      return { ok: true };
+    });
+    try {
+      const sw = montar({});
+      await sw.disparar("push", { data: { json: () => ({ tipo: "clube", titulo: "Natal do Clube", texto: "Panetone com 20%.", etiqueta: "clube:9", parar: codigo }) } });
+      const n = sw.mostradas[0]!;
+      expect([n.titulo, n.opcoes.body, n.opcoes.tag]).toEqual(["Natal do Clube", "Panetone com 20%.", "clube:9"]);
+      expect((n.opcoes as unknown as { actions: { action: string; title: string }[] }).actions).toEqual([{ action: "parar", title: BOTAO_PARAR_OFERTAS }]);
+      // O botão: desliga pelo código e avisa; nenhuma janela abre.
+      await sw.disparar("notificationclick", { action: "parar", notification: { data: n.opcoes.data, close: () => undefined } });
+      expect(chamadas).toEqual([{ url: "/api/loja/ofertas/parar", corpo: { codigo } }]);
+      expect(sw.mostradas.at(-1)!.opcoes.body).toBe(OFERTAS_PARADAS);
+      expect(sw.abriu).toEqual([]);
+      // O toque no aviso: o cardápio (nunca o descadastro).
+      await sw.disparar("notificationclick", { action: "", notification: { data: n.opcoes.data, close: () => undefined } });
+      expect(sw.abriu).toEqual(["/cardapio"]);
+      expect(chamadas).toHaveLength(1);
+      // Código fora do formato: sem o botão, e o toque no "parar" forjado não chama nada.
+      const outro = montar({});
+      await outro.disparar("push", { data: { json: () => ({ tipo: "clube", titulo: "X", texto: "Y", parar: "../../conta" }) } });
+      expect((outro.mostradas[0]!.opcoes as unknown as { actions: unknown[] }).actions).toEqual([]);
+      await outro.disparar("notificationclick", { action: "parar", notification: { data: outro.mostradas[0]!.opcoes.data, close: () => undefined } });
+      expect(chamadas).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("revisão do PR 412 (M2): sem botões na notificação (iPhone), o toque abre a página do descadastro com o código; o pedido que falha avisa, nunca em silêncio", async () => {
+    const codigo = "b2".repeat(32);
+    const oferta = { data: { json: () => ({ tipo: "clube", titulo: "Natal", texto: "Panetone.", etiqueta: "clube:7", parar: codigo }) } };
+    for (const semBotoes of [null, { maxActions: 0 }, {}]) {
+      const sw = montar({}, [{ url: "https://loja.exemplo/cardapio", focus: async () => undefined }], semBotoes);
+      await sw.disparar("push", oferta);
+      await sw.disparar("notificationclick", { action: "", notification: { data: sw.mostradas[0]!.opcoes.data, close: () => undefined } });
+      // Mesmo com o cardápio aberto: a página do descadastro (o código no fragmento, que não vai ao servidor).
+      expect(sw.abriu).toEqual([`${CAMINHO_DO_DESCADASTRO}#${codigo}`]);
+    }
+    // Sem código válido e sem botões: o cardápio, como antes.
+    const semCodigo = montar({}, [], null);
+    await semCodigo.disparar("push", { data: { json: () => ({ tipo: "clube", titulo: "X", texto: "Y", parar: "zz" }) } });
+    await semCodigo.disparar("notificationclick", { action: "", notification: { data: semCodigo.mostradas[0]!.opcoes.data, close: () => undefined } });
+    expect(semCodigo.abriu).toEqual(["/cardapio"]);
+    // O botão com o servidor recusando (4xx/5xx) ou sem internet: a notificação "não deu", nunca em silêncio.
+    for (const falha of [async () => ({ ok: false }), async () => Promise.reject(new TypeError("Failed to fetch"))]) {
+      vi.stubGlobal("fetch", falha);
+      try {
+        const sw = montar({});
+        await sw.disparar("push", oferta);
+        await sw.disparar("notificationclick", { action: "parar", notification: { data: sw.mostradas[0]!.opcoes.data, close: () => undefined } });
+        expect(sw.mostradas.at(-1)!.opcoes.body).toBe(OFERTAS_PARAR_NAO_DEU);
+        expect(sw.abriu).toEqual([]);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    }
   });
 });

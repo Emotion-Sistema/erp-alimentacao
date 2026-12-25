@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Clube E-MOTION: as campanhas por notificação para revisão jurídica</title>
+<style>
+:root {
+  --tinta: #1e2833; --tinta-suave: #4a5663; --tinta-fraca: #75808c; --fundo: #ffffff; --fundo-suave: #f4f6f8;
+  --linha: #d3d9df; --linha-forte: #9aa5b0; --destaque: #1f4e5c; --destaque-suave: #e3edf0;
+  --aviso: #8a5a12; --aviso-fundo: #fbf3e4; --aviso-linha: #e2c48d;
+}
+@page {
+  size: A4;
+  margin: 20mm 18mm 18mm 18mm;
+  @top-left { content: "Clube E-MOTION · as campanhas"; font-family: Inter, sans-serif; font-size: 7.5pt; color: #75808c; }
+  @top-right { content: "MINUTA · NÃO USAR SEM REVISÃO"; font-family: Inter, sans-serif; font-size: 7.5pt; font-weight: 600; letter-spacing: 0.06em; color: #8a5a12; }
+  @bottom-left { content: "Versão de 24/12/2026 · documento para revisão jurídica"; font-family: Inter, sans-serif; font-size: 7.5pt; color: #75808c; }
+  @bottom-right { content: "Página " counter(page) " de " counter(pages); font-family: Inter, sans-serif; font-size: 8pt; color: #4a5663; }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body { background: var(--fundo); color: var(--tinta); font-family: Inter, "Liberation Sans", sans-serif; font-size: 9.6pt; line-height: 1.5; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+p { margin: 0 0 0.6em; }
+h1 { font-size: 22pt; font-weight: 800; letter-spacing: -0.01em; margin: 0 0 4pt; }
+h1 span { display: block; font-size: 13pt; font-weight: 500; color: var(--destaque); margin-top: 4pt; }
+h2.secao { font-size: 15pt; font-weight: 700; padding-bottom: 5pt; border-bottom: 2px solid var(--destaque); margin: 18pt 0 10pt; }
+h2.secao .num { color: var(--destaque); margin-right: 6pt; }
+h3 { font-size: 11pt; font-weight: 600; margin: 12pt 0 5pt; color: var(--destaque); }
+ul, ol { margin: 0 0 0.6em; padding-left: 1.3em; }
+li { margin-bottom: 0.25em; }
+.quebra { break-before: page; }
+.suave { color: var(--tinta-suave); }
+.pequeno { font-size: 8.4pt; }
+.carimbo { display: inline-block; margin: 6pt 0 10pt; border: 2px solid var(--aviso); color: var(--aviso); background: var(--aviso-fundo); padding: 3pt 7pt; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+.quadro { background: var(--fundo-suave); border: 1px solid var(--linha); border-radius: 3pt; padding: 9pt 11pt; margin: 8pt 0 10pt; break-inside: avoid; }
+.quadro.aviso { background: var(--aviso-fundo); border-color: var(--aviso-linha); }
+.texto-cliente { font-family: Caladea, "Liberation Serif", serif; font-size: 10.6pt; line-height: 1.5; border: 1px solid var(--linha-forte); border-left: 4px solid var(--aviso); padding: 9pt 12pt; margin: 6pt 0 10pt; }
+.texto-cliente li { margin-bottom: 0.45em; }
+.lacuna { font-family: Inter, sans-serif; font-size: 8.6pt; font-weight: 600; color: var(--destaque); background: var(--destaque-suave); padding: 0 3pt; border-radius: 2pt; }
+table.simples { width: 100%; border-collapse: collapse; margin: 6pt 0 10pt; font-size: 8.8pt; }
+table.simples th, table.simples td { border: 1px solid var(--linha); padding: 4pt 6pt; vertical-align: top; text-align: left; }
+table.simples th { background: var(--fundo-suave); font-weight: 600; }
+ol.perguntas { list-style: none; counter-reset: q; padding-left: 0; }
+ol.perguntas > li { counter-increment: q; position: relative; padding-left: 30pt; margin-bottom: 8pt; break-inside: avoid; }
+ol.perguntas > li::before { content: "P" counter(q); position: absolute; left: 0; top: 0; font-weight: 700; color: var(--destaque); }
+.tema { display: block; font-weight: 600; }
+.resposta { border: 1px solid var(--linha); border-radius: 3pt; margin: 0 0 9pt; break-inside: avoid; }
+.resposta .topo { background: var(--fundo-suave); padding: 3pt 8pt; font-weight: 600; font-size: 8.6pt; border-bottom: 1px solid var(--linha); }
+.resposta .linhas { height: 62pt; background: repeating-linear-gradient(to bottom, transparent 0, transparent 19pt, var(--linha) 19pt, var(--linha) 20pt); margin: 6pt 8pt; }
+</style>
+</head>
+<body>
+
+<section>
+  <h1>Clube E-MOTION: as campanhas por notificação <span>Seção do dossiê para o jurídico (decisão 0072, parte 6b; 24/12/2026)</span></h1>
+  <div class="carimbo">Minuta · textos provisórios</div>
+  <p>Esta seção complementa “Clube E-MOTION: textos de aceite e regulamento” (<code>docs/juridico/clube/</code>), “prêmios e presentes” (<code>docs/juridico/clube-premios/</code>) e “a aba dos sócios” (<code>docs/juridico/clube-socios/</code>). Aqui estão as ofertas do Clube por notificação do aplicativo, o aceite das ofertas em versão nova, o descadastro em um toque e o aviso antes de vencer os pontos (pronto, mas desligado até a resposta da pergunta 15 da seção do Clube). Nada aqui está no ar: o sistema ainda é de teste.</p>
+
+  <h2 class="secao"><span class="num">1</span>Como funciona</h2>
+  <ul>
+    <li><strong>Só para quem aceitou.</strong> A campanha vai só para membros do Clube com o aceite das ofertas e que tocaram em “Receber ofertas neste celular” no próprio aparelho (a permissão de notificação do navegador só é pedida nesse toque).</li>
+    <li><strong>Nada sai sozinho.</strong> Há uma chave geral “Campanhas do Clube”, que nasce desligada e só os sócios ligam. Mesmo ligada, cada campanha só sai quando um sócio vê a prévia (quantos clientes recebem) e toca em “Enviar agora”, confirmando o número. Fica registrado quem enviou, quando e para quantos.</li>
+    <li><strong>Para quem vai.</strong> Todos os membros com o aceite, ou só quem faz aniversário no mês (pela data de nascimento do cadastro do Clube), ou só quem não fez pedido pelo aplicativo nos últimos 30 dias. Essas duas escolhas só alcançam quem aceitou o texto desta versão, que fala delas. Alergias e outros dados de saúde nunca são usados.</li>
+    <li><strong>Limite.</strong> No máximo uma campanha por pessoa a cada 24 horas e, em 7 dias, o limite de campanhas por semana escolhido pelos sócios (de 1 a 7). Só com a casa aberta.</li>
+    <li><strong>O que a notificação mostra.</strong> O título e o texto da campanha (até 50 e 180 letras), sem o nome nem outro dado da pessoa, e o botão “{{BOTAO_PARAR_OFERTAS}}”.</li>
+    <li><strong>Descadastro em um toque.</strong> O botão desliga as ofertas da conta e de todos os aparelhos dela, sem precisar entrar na conta. Depois aparece: “{{OFERTAS_PARADAS}}”. Se não der certo (sem internet, por exemplo), aparece: “{{OFERTAS_PARAR_NAO_DEU}}”. No celular que não mostra botões na notificação (o iPhone), tocar na oferta abre uma página do aplicativo com o mesmo botão. Também dá para desligar na conta, a qualquer hora.</li>
+    <li><strong>Aviso antes de vencer os pontos.</strong> Pronto no sistema ({{DIAS_DO_AVISO_DE_VENCIMENTO}} dias antes, só para quem aceitou as ofertas), mas desligado: “{{AVISO_DE_VENCIMENTO_ESPERA_O_JURIDICO}}”</li>
+  </ul>
+
+  <h2 class="secao"><span class="num">2</span>O aceite das ofertas (versão {{VERSAO_DO_ACEITE_DAS_OFERTAS}})</h2>
+  <div class="texto-cliente">{{TEXTO_DO_ACEITE_DAS_OFERTAS}}</div>
+  <p class="pequeno suave">Transcrito do código. A versão anterior (2026-12-19) dizia só que as ofertas chegam por notificação e que dá para desligar. Os membros que aceitaram a versão anterior não aceitam de novo agora (o sistema ainda é teste; decisão do responsável de 24/12/2026).</p>
+
+  <h2 class="secao"><span class="num">3</span>Dados</h2>
+  <table class="simples">
+    <tr><th>Dado</th><th>Para quê</th><th>Quem vê</th><th>Por quanto tempo</th></tr>
+    <tr><td>Endereço do servidor de notificação do navegador e as chaves públicas do aparelho</td><td>Mandar a notificação a este aparelho</td><td>Ninguém da equipe (só o sistema que envia)</td><td>Até a pessoa parar, desligar as ofertas, sair do Clube, sair da conta ou apagar a conta; depois, apagados</td></tr>
+    <tr><td>Cada aviso enviado (qual campanha, para qual conta, se chegou ao servidor de notificação)</td><td>Não mandar duas vezes, o limite por pessoa e o número de entregues</td><td>Os sócios veem só números</td><td>Sempre, como o resto do histórico do sistema (nada é apagado), mesmo depois de a conta ser apagada: só a campanha, o número da conta, a situação, as horas e o código do descadastro (que não vence: um toque num aviso antigo também desliga). Nunca o texto da pessoa nem o endereço do aparelho</td></tr>
+    <tr><td>Quem ligou a chave geral e quem enviou cada campanha</td><td>Registro de quem mandou mensagem a clientes</td><td>Os sócios</td><td>Sempre (só de inserção)</td></tr>
+  </table>
+
+  <h2 class="secao"><span class="num">4</span>Perguntas</h2>
+  <ol class="perguntas">
+    <li><span class="tema">Aceite das ofertas</span>O texto novo do aceite das ofertas (seção 2) basta para mandar ofertas por notificação, inclusive escolhendo quem recebe pelo mês do aniversário e pelo tempo sem pedir? Precisa dizer algo mais?</li>
+    <li><span class="tema">Descadastro</span>O botão “{{BOTAO_PARAR_OFERTAS}}” na própria notificação, que desliga sem entrar na conta, atende ao que a lei pede? No iPhone, onde o botão não aparece, basta a página do descadastro que abre ao tocar na notificação (e desligar na conta)?</li>
+    <li><span class="tema">Limite e horário</span>Uma campanha por pessoa a cada 24 horas e só com a casa aberta são cuidados suficientes? Há horário que a lei proíba ou recomende evitar?</li>
+    <li><span class="tema">Aviso antes de vencer</span>O aviso de pontos perto de vencer (7 dias antes) é comunicação de serviço, que pode ir para todo membro, ou é oferta e só pode ir para quem aceitou as ofertas? Ele responde à pergunta 15 da seção do Clube (é preciso avisar antes de vencer)?</li>
+    <li><span class="tema">Membros antigos</span>Quem aceitou a versão anterior do aceite das ofertas precisa aceitar a nova antes de receber a primeira campanha, quando o Clube for ao ar?</li>
+  </ol>
+
+  <h2 class="secao"><span class="num">5</span>Respostas</h2>
+  {{RESPOSTAS}}
+</section>
+</body>
+</html>
