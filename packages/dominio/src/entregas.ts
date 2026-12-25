@@ -46,6 +46,7 @@ import {
 import { ErroDeRegra } from "./erros";
 import { primeiroNome } from "./loja-acompanhar-comum";
 import { entregasDoPedido } from "./retiradas";
+import { conferirRecebimento, esquemaRecebimento, gravarRecebimento, pagarNaEntregaDosPedidos, recebimentosDasEntregas } from "./entregas-na-entrega";
 import { exigir, type Ator } from "./sessao";
 
 export * from "./entregas-comum";
@@ -292,7 +293,12 @@ export async function verExpedicao(db: Banco, ator: Ator | null): Promise<Expedi
   const quem = await daUnidade(db, ator, "motoboys.organizar");
   const agora = (await sql<{ agora: Date }>`SELECT now() AS agora`.execute(db)).rows[0]!.agora;
   const pedidos = await pedidosDeEntrega(db, quem.unidadeId);
-  const [situacoes, itens, motoboys] = await Promise.all([situacaoDosPedidos(db, pedidos), itensDosPedidos(db, pedidos.map((p) => p.id)), motoboysNoTurno(db, quem.unidadeId)]);
+  const [situacoes, itens, motoboys, naEntrega] = await Promise.all([
+    situacaoDosPedidos(db, pedidos),
+    itensDosPedidos(db, pedidos.map((p) => p.id)),
+    motoboysNoTurno(db, quem.unidadeId),
+    pagarNaEntregaDosPedidos(db, pedidos.map((p) => p.id)),
+  ]);
   const naRua = [...situacoes.values()].filter((x) => x.situacao === "na_rua" && x.entrega).map((x) => x.entrega!.id);
   const confirmacoes = await confirmacoesDas(db, naRua);
   const lista: PedidoNaExpedicao[] = pedidos.map((p) => {
@@ -312,6 +318,7 @@ export async function verExpedicao(db: Banco, ator: Ator | null): Promise<Expedi
       motivo: s.situacao === "voltou" && e ? textoDoMotivo(e) : null,
       tentativas: e?.tentativas ?? 0,
       confirmacao: s.situacao === "na_rua" && e ? (confirmacoes.get(e.id) ?? null) : null,
+      naEntrega: naEntrega.get(p.id) ?? null,
     };
   });
   // Os que estão com cada motoboy agora (atribuídos ou na rua) e desde quando ele está na rua: das entregas em andamento dos
@@ -423,7 +430,7 @@ export async function minhasEntregas(db: Banco, ator: Ator | null): Promise<Minh
   ).rows;
   const ids = [...new Set(linhas.map((l) => l.pedido_id))];
   const durantes = linhas.filter((l) => ["saiu", "cheguei"].includes(situacaoDaEntrega(l))).map((l) => l.id);
-  const [itens, contatos, confirmacoes] = await Promise.all([
+  const [itens, contatos, confirmacoes, naEntrega, recebidos] = await Promise.all([
     itensDosPedidos(db, ids),
     ids.length
       ? sql<{ pedido_id: number; nome: string; telefone: string; endereco: Record<string, string | undefined> | null; bairro: string }>`
@@ -434,6 +441,8 @@ export async function minhasEntregas(db: Banco, ator: Ator | null): Promise<Minh
           WHERE o.pedido_id = ANY(${ids}::int[])`.execute(db)
       : Promise.resolve({ rows: [] }),
     confirmacoesDas(db, durantes),
+    pagarNaEntregaDosPedidos(db, ids),
+    recebimentosDasEntregas(db, linhas.map((l) => l.id)),
   ]);
   const contatoDe = new Map(contatos.rows.map((c) => [c.pedido_id, c]));
   const porSaida = new Map<number, SaidaDoMotoboy>();
@@ -456,7 +465,9 @@ export async function minhasEntregas(db: Banco, ator: Ator | null): Promise<Minh
         referencia: terminada ? null : (c?.endereco?.referencia ?? null),
         bairro: c?.bairro ?? "",
       },
-      aReceberCentavos: 0,
+      aReceberCentavos: naEntrega.get(l.pedido_id)?.valorCentavos ?? 0,
+      naEntrega: naEntrega.get(l.pedido_id) ?? null,
+      recebido: recebidos.get(l.id) ?? null,
       telefone: durante ? (c?.telefone ?? null) : null,
       motivo: textoDoMotivo(l),
       confirmacao: durante ? (confirmacoes.get(l.id) ?? null) : null,
@@ -542,6 +553,8 @@ const esquemaPasso = z
     codigo: z.string({ error: "Digite os 4 números do código." }).regex(FORMATO_DO_CODIGO_DA_ENTREGA, "Digite os 4 números do código.").optional(),
     chave: z.uuid({ error: "Toque inválido. Atualize a tela." }).optional(),
     tocadoEm: z.iso.datetime({ offset: true, error: "Hora do toque inválida." }).optional(),
+    // Parte 5 (pagar na entrega): no Entregue, o que o motoboy recebeu (a forma e, no dinheiro, quanto o cliente deu).
+    recebimento: esquemaRecebimento.optional(),
   })
   .strict()
   .superRefine((d, c) => {
@@ -551,6 +564,7 @@ const esquemaPasso = z
     if (d.observacao && d.motivo !== "outro") c.addIssue({ code: "custom", message: "O texto é só para o motivo Outro." });
     if (d.passo !== "entregue" && d.codigo) c.addIssue({ code: "custom", message: "O código é só no Entregue." });
     if (d.passo === "entregue" && !d.chave) c.addIssue({ code: "custom", message: "Toque inválido. Atualize a tela." });
+    if (d.passo !== "entregue" && d.recebimento) c.addIssue({ code: "custom", message: "O que recebeu é só no Entregue." });
   });
 
 export const CODIGO_TRAVADO = "Código travado: 3 erros seguidos. Ligue para o caixa: ele fala com o cliente e libera.";
@@ -632,6 +646,9 @@ export async function passoNaEntrega(db: Banco, ator: Ator | null, dados: unknow
     if (situacao === "cancelada") throw new ErroDeRegra("conflito", "A loja cancelou este pedido: traga de volta.");
     if (TERMINOU.includes(situacao)) throw new ErroDeRegra("conflito", "Esta entrega já terminou.");
     if (!e.saiu) throw new ErroDeRegra("conflito", "Toque em Saí antes.");
+    // Pagar na entrega (parte 5): o que o motoboy recebeu é conferido ANTES do código (um recebimento errado não gasta
+    // tentativa). Só o registro: NÃO marca Pago (só o caixa marca, na volta).
+    const recebimento = d.passo === "entregue" ? conferirRecebimento((await pagarNaEntregaDosPedidos(trx, [e.pedido_id])).get(e.pedido_id), d.recebimento) : null;
     // A conferência do código (parte 2), dentro da transação do Entregue: errado grava só a tentativa (sem o Entregue); 3 erros
     // seguidos travam. O gatilho do banco recusa o Entregue sem tentativa certa nem liberação, de qualquer jeito.
     if (d.passo === "entregue" && ENTREGA_EXIGE_CODIGO) {
@@ -647,8 +664,12 @@ export async function passoNaEntrega(db: Banco, ator: Ator | null, dados: unknow
             VALUES (${e.id}, ${d.passo}, ${d.motivo ?? null}, ${d.observacao ?? null}, ${quem.usuarioId})`.execute(trx),
       "Esta entrega mudou. Atualize a tela.",
     );
+    if (recebimento) {
+      const pne = (await pagarNaEntregaDosPedidos(trx, [e.pedido_id])).get(e.pedido_id)!;
+      await noBanco(() => gravarRecebimento(trx, { entregaId: e.id, pedidoId: e.pedido_id, pne, recebimento, por: quem.usuarioId }), "Esta entrega mudou. Atualize a tela.");
+    }
     // Pago e Entregue: o pedido fecha NA MESMA transação do Entregue e da conferência do código (M1). Sem a conta quitada
-    // (pagar na entrega, desligado hoje), o pedido fica "Entregue, falta fechar" e fecha quando o caixa marcar Pago.
+    // (pagar na entrega, parte 5), o pedido fica "Entregue, falta o Pago" e fecha quando o caixa receber e marcar Pago.
     if (d.passo === "entregue") await fecharPedidoNaTransacao(trx, e.pedido_id, quem.usuarioId, "pedidos.marcar_entregue");
     return { tipo: "feito", entregaId: e.id, situacao: d.passo as SituacaoDaEntrega };
   }), "Esta entrega mudou. Atualize a tela.");

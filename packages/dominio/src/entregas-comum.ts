@@ -2,6 +2,7 @@
  * Entregas (E29 parte 1, decisão 0073; RC-14): o que a tela do caixa (Motoboys) e o aplicativo do motoboy (Minhas
  * entregas) recebem do servidor. Sem banco: pode ir para o navegador.
  */
+import type { PagarNaEntregaDoPedido, RecebimentoDoMotoboy } from "./entregas-na-entrega-comum";
 
 /**
  * O Entregue do motoboy pede o código de 4 dígitos do cliente (E29 parte 2, decisão 0073, H17). A parte 1 deixava DESLIGADO;
@@ -51,8 +52,8 @@ export const NOME_DO_MOTIVO: Record<MotivoNaoEntregue, string> = {
  * - `com_motoboy`: numa saída, o motoboy ainda não tocou Saí;
  * - `na_rua`: o motoboy saiu;
  * - `voltou`: não foi entregue (com o motivo); pode entrar numa saída nova;
- * - `entregue_falta_fechar`: o motoboy entregou, mas a conta não está quitada (pagar na entrega, desligado hoje): fecha quando
- *   o caixa marcar Pago. Não sai de novo (revisão do PR 399, M2).
+ * - `entregue_falta_fechar`: o motoboy entregou, mas a conta não está quitada (pagar na entrega, parte 5): fecha quando o
+ *   caixa receber do motoboy e marcar Pago. Não sai de novo (revisão do PR 399, M2).
  */
 export const SITUACOES_NA_EXPEDICAO = ["na_cozinha", "pronto_para_buscar", "para_sair", "com_motoboy", "na_rua", "voltou", "entregue_falta_fechar"] as const;
 export type SituacaoNaExpedicao = (typeof SITUACOES_NA_EXPEDICAO)[number];
@@ -63,7 +64,7 @@ export const NOME_DA_SITUACAO_NA_EXPEDICAO: Record<SituacaoNaExpedicao, string> 
   com_motoboy: "Com o motoboy",
   na_rua: "Na rua",
   voltou: "Voltou",
-  entregue_falta_fechar: "Entregue, falta fechar",
+  entregue_falta_fechar: "Entregue, falta o Pago",
 };
 /** Só estes entram numa saída nova. */
 export const PODE_SAIR: readonly SituacaoNaExpedicao[] = ["para_sair", "voltou"];
@@ -91,6 +92,8 @@ export type PedidoNaExpedicao = {
   tentativas: number;
   /** Na rua: a confirmação pelo código (travado, liberado sem código...). Nunca o código. */
   confirmacao: ConfirmacaoDaEntrega | null;
+  /** Pagar na entrega (parte 5): a forma, o valor e o troco que o motoboy leva. Nulo: pago online ou na fatura. */
+  naEntrega: PagarNaEntregaDoPedido | null;
 };
 
 export type MotoboyNoTurno = {
@@ -131,8 +134,12 @@ export type EntregaDoMotoboy = {
   cliente: string;
   itens: ItemDaEntrega[];
   endereco: EnderecoDaEntrega;
-  /** Pagar na entrega está desligado (decisão 0051, H7): sempre 0, pago online ou na fatura do convênio. */
+  /** O que receber do cliente (pagar na entrega, parte 5); 0: pago online ou na fatura do convênio. */
   aReceberCentavos: number;
+  /** Pagar na entrega (parte 5): a forma que o cliente escolheu, o valor e o troco a levar. Nulo: nada a receber. */
+  naEntrega: PagarNaEntregaDoPedido | null;
+  /** O que o motoboy registrou no Entregue (não é Pago: o caixa marca Pago na volta). */
+  recebido: RecebimentoDoMotoboy | null;
   /** Só depois do Saí e até o fim da entrega (RC-14); antes e depois, nulo. Só números (DDD + número). */
   telefone: string | null;
   /** O motivo do "não entregue". */

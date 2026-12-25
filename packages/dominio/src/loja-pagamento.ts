@@ -22,7 +22,8 @@ import { criarAlerta } from "./avisos";
 import { reais } from "./caixa-comum";
 import { calcularConta, travarMesDoConvenio } from "./caixa-conta";
 import { ErroDeRegra } from "./erros";
-import { configDaLojaOnline, esquemaRevisar, revisarComConvenio } from "./loja-online";
+import { configDaLojaOnline, esquemaRevisar, NA_ENTREGA_DESLIGADO, revisarComConvenio } from "./loja-online";
+import { FORMAS_NA_ENTREGA, trocoDe, TROCO_MAXIMO_CENTAVOS, type PagarNaEntregaDoPedido } from "./entregas-na-entrega-comum";
 import { travarConveniosDaConta } from "./cliente-conta";
 import { gravarItensDePremio, premioNaEntregaRecusado, PREMIOS_SO_NA_LOJA, TROCA_MUDOU_AGORA, trocaRecusada } from "./clube-premios";
 import { textoDosPontos } from "./clube-pontos-comum";
@@ -45,6 +46,7 @@ import {
   NUMERO_DE_CARTAO_RECUSADO,
   PIX_NAO_GERADO,
   SEM_ESTOQUE_PARA_O_CARRINHO,
+  textoDoPagarNaEntrega,
   textoDoPedidoOnline,
   type PedidoOnlinePublico,
   type RespostaDoPagar,
@@ -134,6 +136,15 @@ export const descontoDeFuncionarioRecusado = (e: unknown): boolean =>
   typeof e === "object" &&
   (e as { code?: unknown }).code === "23514" &&
   /^(Desconto (de funcionário (sem a chave|acima do percentual)|do Clube )|Pontos do Clube que não conferem )/.test(String((e as { message?: unknown }).message));
+/** A recusa do banco ao pagar na entrega (migração 0110): a frase para o cliente, ou nulo se não for essa recusa. */
+export function naEntregaRecusadoPeloBanco(e: unknown): string | null {
+  if (!e || typeof e !== "object" || (e as { code?: unknown }).code !== "23514") return null;
+  const m = String((e as { message?: unknown }).message);
+  if (/loja_pedido_na_entrega_aberto/.test(m)) return "Você já tem um pedido para pagar na entrega a caminho. Assim que ele for entregue e pago, pode fazer outro.";
+  if (/loja_pedido_na_entrega_historico/.test(m)) return "Pagar na entrega fica disponível depois do seu primeiro pedido pago online e entregue.";
+  if (/loja_pedido_na_entrega_|Pedido para pagar na entrega/.test(m)) return NA_ENTREGA_DESLIGADO;
+  return null;
+}
 /** A recusa do banco quando o preço gravado no item não é o do cardápio do delivery (migração 0078, decisão 0060). */
 export const precoForaDoCardapio = (e: unknown): boolean =>
   !!e && typeof e === "object" && (e as { code?: unknown }).code === "23514" && /não é o do cardápio do delivery/.test(String((e as { message?: unknown }).message));
@@ -183,7 +194,21 @@ const esquemaPagar = z
       ...esquemaRevisar.shape,
       // A chave do carrinho é o segredo do pedido no aparelho: no "Pagar", pelo menos 20 caracteres sorteados.
       chave: z.string({ error: "Chave inválida." }).regex(/^[A-Za-z0-9_-]{20,100}$/, "Chave inválida."),
-      forma: z.enum(["pix", "cartao"], { error: "Forma de pagamento inválida." }),
+      forma: z.enum(["pix", "cartao", "na_entrega"], { error: "Forma de pagamento inválida." }),
+      /**
+       * Pagar na entrega (E29 parte 5, decisão 0073): a forma que o cliente vai usar na porta e, no dinheiro, a nota dele
+       * ("troco para quanto"). Nada é cobrado agora; o caixa marca Pago depois da entrega.
+       */
+      naEntrega: z
+        .object(
+          {
+            forma: z.enum(FORMAS_NA_ENTREGA, { error: "Escolha como vai pagar na entrega." }),
+            trocoParaCentavos: z.number({ error: "Troco inválido." }).int("Troco inválido.").min(1, "Troco inválido.").max(200_000, "Troco inválido.").optional(),
+          },
+          { error: "Pagar na entrega em formato inválido." },
+        )
+        .strict()
+        .optional(),
       // Cartão (E27 parte 2, decisão 0058): SÓ o token do provedor (o número do cartão vai do aparelho direto ao provedor).
       cartaoToken: z.string({ error: "Cartão inválido." }).min(8, "Cartão inválido.").max(200, "Cartão inválido.").regex(/^[A-Za-z0-9_. -]+$/, "Cartão inválido.").optional(),
       // Homologação: o cartão de teste pede o código de teste do servidor (como o "Simular pagamento" do Pix).
@@ -205,6 +230,8 @@ const esquemaPagar = z
   )
   .strict()
   .refine((d) => (d.forma === "cartao") === (d.cartaoToken !== undefined), { error: "Forma de pagamento inválida." })
+  .refine((d) => (d.forma === "na_entrega") === (d.naEntrega !== undefined), { error: "Forma de pagamento inválida." })
+  .refine((d) => d.naEntrega?.trocoParaCentavos === undefined || d.naEntrega.forma === "dinheiro", { error: "Troco só no dinheiro." })
   .refine((d) => !d.premios?.length || d.pontosVistos !== undefined, { error: "Pontos inválidos." });
 
 type LinhaDoPagamento = {
@@ -243,17 +270,22 @@ export async function pagarPedidoOnline(
   if (dados && typeof dados === "object" && typeof (dados as { cartaoToken?: unknown }).cartaoToken === "string" && pareceNumeroDeCartao((dados as { cartaoToken: string }).cartaoToken))
     throw new ErroDeRegra("dados_invalidos", NUMERO_DE_CARTAO_RECUSADO);
   const d = validar(esquemaPagar, dados);
-  const provedor: ProvedorPix | ProvedorCartao | null = d.forma === "pix" ? pix : cartao;
-  if (!provedor) throw new ErroDeRegra("conflito", d.forma === "pix" ? "O pagamento online não está disponível agora." : "O pagamento com cartão não está disponível agora. Pague com Pix.");
+  // Pagar na entrega (E29 parte 5): nenhum provedor (nada é cobrado online).
+  const naEntrega = d.forma === "na_entrega" ? d.naEntrega! : null;
+  const provedor: ProvedorPix | ProvedorCartao | null = d.forma === "pix" ? pix : d.forma === "cartao" ? cartao : null;
+  if (!provedor && !naEntrega)
+    throw new ErroDeRegra("conflito", d.forma === "pix" ? "O pagamento online não está disponível agora." : "O pagamento com cartão não está disponível agora. Pague com Pix.");
   if (d.forma === "cartao") {
     if (!cartao!.tokenValido(d.cartaoToken!)) throw new ErroDeRegra("dados_invalidos", "Cartão inválido. Atualize a página e tente de novo.");
     // Homologação: o cartão de teste só com o código de teste do servidor (quem testa pega com quem cuida do servidor).
     if (cartao!.simulacao) conferirCodigoDeTeste(d.codigoDeTeste ?? null, opcoes.env);
   }
   const acompanhar = segredoNovo();
-  const { forma, totalVistoCentavos, aPagarVistoCentavos, pontosVistos, cartaoToken: _token, codigoDeTeste: _codigo, ...paraRevisar } = d;
+  const { forma, totalVistoCentavos, aPagarVistoCentavos, pontosVistos, cartaoToken: _token, codigoDeTeste: _codigo, naEntrega: _naEntrega, ...paraRevisar } = d;
   void _token;
   void _codigo;
+  void _naEntrega;
+  const simulacao = provedor?.simulacao ?? false;
   const unidadeId = await unidadeDaLoja(db);
   const ator = await atorDaLojaOnline(db, unidadeId);
   const validadeMin = validadeDoPixEmMinutos();
@@ -273,8 +305,11 @@ export async function pagarPedidoOnline(
       await sql`INSERT INTO loja_pedido_link (resumo, loja_pedido_id) VALUES (${resumoDoSegredo(acompanhar)}, ${ja.id})`.execute(trx);
       return null;
     }
+    // 1b. Pagar na entrega: a trava da configuração (compartilhada; o sócio que liga ou desliga a pega exclusiva). Assim o
+    // pedido e a mudança da chave passam um de cada vez, e o pedido grava a versão que o permitiu.
+    if (naEntrega) await sql`SELECT pg_advisory_xact_lock_shared(hashtext(${`loja_online_config:${unidadeId}`}))`.execute(trx);
     // 2. O limite por faixa conta sob a trava da unidade (dois "Pagar" juntos não passam do limite). Sem limite, sem trava.
-    const { config } = await configDaLojaOnline(trx, unidadeId);
+    const { config, id: configId } = await configDaLojaOnline(trx, unidadeId);
     if (config.limitePorFaixa !== null) await sql`SELECT pg_advisory_xact_lock(hashtext(${`loja_online_faixa:${unidadeId}`}))`.execute(trx);
     // 2b. Os convênios aprovados da conta (decisão 0059): a trava da pessoa (a mesma do caixa) antes de ler o limite. Dois
     // "Pagar" da mesma pessoa, ou um "Pagar" e o caixa, nunca passam juntos do limite.
@@ -283,8 +318,13 @@ export async function pagarPedidoOnline(
     // espera este "Pagar" terminar, ou este "Pagar" espera a troca e já revisa com a versão nova.
     if (opcoes.contaId) await sql`SELECT pg_advisory_xact_lock_shared(hashtext('clube_regras'))`.execute(trx);
     // 3. Tudo de novo, dentro da transação e sem a memória da revisão (o limite do convênio também, sob a trava).
-    const { revisao: rev, convenio, clube, pontos, troca } = await revisarComConvenio(trx, paraRevisar, { contaId: opcoes.contaId, pagamentoNoAmbiente: true, simulacao: provedor.simulacao });
-    if (!rev.podePagar) throw new ErroDeRegra("conflito", rev.impedimentos[0] ?? rev.avisoPagamento ?? "O pedido não pode ser pago agora.");
+    const { revisao: rev, convenio, clube, pontos, troca } = await revisarComConvenio(trx, paraRevisar, { contaId: opcoes.contaId, pagamentoNoAmbiente: true, simulacao });
+    if (naEntrega) {
+      // Pagar na entrega: pronto (nada impede) e dentro das regras contra pedido falso (H62), conferidas de novo aqui, sob as
+      // travas; o banco confere tudo outra vez ao gravar.
+      if (!rev.pronto) throw new ErroDeRegra("conflito", rev.impedimentos[0] ?? "O pedido não pode ser feito agora.");
+      if (!rev.naEntrega?.pode) throw new ErroDeRegra("conflito", rev.naEntrega?.motivo ?? NA_ENTREGA_DESLIGADO);
+    } else if (!rev.podePagar) throw new ErroDeRegra("conflito", rev.impedimentos[0] ?? rev.avisoPagamento ?? "O pedido não pode ser pago agora.");
     if (rev.totalCentavos !== totalVistoCentavos)
       throw new ErroDeRegra("conflito", `O total mudou para ${reais(rev.totalCentavos)}. Confira o pedido e toque em Pagar de novo.`);
     // A parte da empresa: o que o cliente paga online tem de ser o que ele viu.
@@ -394,6 +434,27 @@ export async function pagarPedidoOnline(
         VALUES (${pedidoId}, NULL, 'fatura_empresa', ${rev.faturaEmpresaCentavos}, ${`loja-fatura-${lojaPedidoId}`}, NULL, ${lojaPedidoId},
           ${convenio!.convenioId}, ${convenio!.pessoaId})`.execute(trx);
     }
+    // 7b2. Pagar na entrega (E29 parte 5, decisão 0073): o pedido vai para a cozinha AGORA, sem nada cobrado: a reserva vira
+    // consumo (uma baixa, RC-01), os tickets e a outbox, como no convênio pago pela empresa (o desconto de convênio, se houver, já foi gravado acima). NÃO marca Pago (só o caixa marca,
+    // depois da entrega). O banco confere a chave ligada (a versão que vale), a conta, o valor, o máximo, o histórico e o
+    // pedido em aberto, e só deixa a rodada ir para a cozinha sem cobrança e sem Pago.
+    if (naEntrega) {
+      if (rev.totalCentavos > config.naEntregaMaximoCentavos || rev.faturaEmpresaCentavos > 0 || troca.pontos > 0 || configId === null)
+        throw new ErroDeRegra("conflito", NA_ENTREGA_DESLIGADO);
+      const troco = naEntrega.trocoParaCentavos ?? null;
+      if (troco !== null && troco <= rev.totalCentavos) throw new ErroDeRegra("dados_invalidos", `O troco é para um valor maior que o total (${reais(rev.totalCentavos)}). Sem troco, deixe em branco.`);
+      if (troco !== null && troco - rev.totalCentavos > TROCO_MAXIMO_CENTAVOS)
+        throw new ErroDeRegra("dados_invalidos", `O motoboy leva no máximo ${reais(TROCO_MAXIMO_CENTAVOS)} de troco. Escolha uma nota menor ou pague com Pix ou cartão.`);
+      await sql`INSERT INTO loja_pedido_na_entrega (loja_pedido_id, forma, valor_centavos, troco_para_centavos, config_id)
+        VALUES (${lojaPedidoId}, ${naEntrega.forma}, ${rev.totalCentavos}, ${troco}, ${configId}::bigint)`.execute(trx);
+      await enviarRodadaNaTrx(trx, ator, { pedidoId, rodadaId }, null);
+      const conta = await calcularConta(trx, pedidoId);
+      if (conta.totalCentavos !== rev.totalCentavos || conta.pagoCentavos !== 0)
+        throw new ErroDeRegra("conflito", "O pedido mudou agora. Confira o pedido e toque em Pedir de novo.");
+      await sql`INSERT INTO outbox_evento (tipo, agregado, agregado_id, dados) VALUES ('loja_online.na_entrega', 'loja_pedido', ${String(lojaPedidoId)},
+        ${JSON.stringify({ pedidoId, forma: naEntrega.forma, valorCentavos: rev.totalCentavos })}::jsonb)`.execute(trx);
+      return { semCobranca: true as const };
+    }
     // 7c. Nada a pagar online (a empresa paga tudo, decisão 0059): o pedido é confirmado AQUI, sem provedor, porque não
     // entra dinheiro online. Na mesma transação já conferimos a conta logada, o vínculo aprovado, a regra e o limite do
     // convênio (sob a trava da pessoa) e a reserva: a reserva vira consumo (uma baixa), os tickets e a outbox; o Pago é a
@@ -410,6 +471,7 @@ export async function pagarPedidoOnline(
     }
     // Cartão: a referência e a validade são NOSSAS e ficam gravadas agora (a consulta acha a cobrança mesmo se a resposta se
     // perder, e o aviso que chegar antes da resposta do "cobrar" já tem a validade para conferir; revisão da parte 2).
+    if (!provedor) throw new Error("Cobrança online sem provedor (o pagar na entrega termina antes).");
     const referencia = forma === "cartao" ? `CARTAO${sorteioDoSimulador(24)}` : null;
     const pagamentoId = (
       await sql<{ id: number }>`INSERT INTO loja_pagamento (loja_pedido_id, forma, provedor, valor_centavos, txid, expira_em)
@@ -425,6 +487,10 @@ export async function pagarPedidoOnline(
     if (trocaRecusada(e)) throw new ErroDeRegra("conflito", TROCA_MUDOU_AGORA);
     // O banco recusou a troca num pedido de entrega (0098; o servidor já recusa antes, na revisão): troca só na loja.
     if (premioNaEntregaRecusado(e)) throw new ErroDeRegra("conflito", PREMIOS_SO_NA_LOJA);
+    // O banco recusou o pagar na entrega (a chave desligou agora, outro pedido em aberto ao mesmo tempo, o máximo mudou):
+    // nada foi gravado.
+    const naEntregaRecusado = naEntregaRecusadoPeloBanco(e);
+    if (naEntregaRecusado) throw new ErroDeRegra("conflito", naEntregaRecusado);
     // O banco confere o preço do cardápio na fatura da empresa e no resto zero (decisão 0060). O preço já foi conferido
     // acima nesta transação; o normal é o cardápio ter mudado entre as duas leituras: nada foi gravado nem cobrado.
     if (!precoForaDoCardapio(e)) throw e;
@@ -436,7 +502,7 @@ export async function pagarPedidoOnline(
 
   // 8. Fora da transação: o provedor gera a cobrança. Falhou: nada foi cobrado, a reserva é solta e o pedido cancelado.
   if (criado && "semCobranca" in criado) {
-    // Nada foi cobrado online (a empresa paga tudo na fatura): o pedido já está na cozinha.
+    // Nada foi cobrado online (a empresa paga tudo na fatura, ou o cliente paga na entrega): o pedido já está na cozinha.
   } else if (criado && forma === "cartao") await cobrarNoCartao(db, cartao!, { ...criado, referencia: criado.referencia! }, d.cartaoToken!, validadeMin, opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS);
   else if (criado && pix) {
     try {
@@ -457,7 +523,7 @@ export async function pagarPedidoOnline(
   // cobrança já criada e o cliente poderia pagar duas vezes (2ª rodada da revisão do PR 344, item 5).
   const novo = criado !== null;
   // O endereço completo de um pedido da conta só vai para a conta dona (quem pagou logado nela).
-  const pedido = await verPedidoOnline(db, acompanhar, { simulacao: provedor.simulacao, recemGravado: novo, contaId: opcoes.contaId });
+  const pedido = await verPedidoOnline(db, acompanhar, { simulacao, recemGravado: novo, contaId: opcoes.contaId });
   if (!pedido && novo) throw new Error("Pedido online sumiu depois de gravado.");
   // Chave repetida: o link venceu entre a conferência (na trava) e esta leitura. A mesma resposta do carrinho encerrado.
   if (!pedido) throw new ErroDeRegra("conflito", CARRINHO_JA_VIROU_PEDIDO, { motivo: MOTIVO_CARRINHO_ENCERRADO });
@@ -680,8 +746,14 @@ export async function verPedidoOnline(
       conta_id: number | null;
       resgate_pontos: number;
       resgate_centavos: number;
+      ne_forma: PagarNaEntregaDoPedido["forma"] | null;
+      ne_valor: number | null;
+      ne_troco_para: number | null;
+      ne_pago: boolean;
     }>`
       SELECT o.id, o.pedido_id, p.unidade_id, p.nome, o.receber, o.subtotal_centavos AS subtotal, o.taxa_entrega_centavos AS taxa,
+        ne.forma AS ne_forma, ne.valor_centavos AS ne_valor, ne.troco_para_centavos AS ne_troco_para,
+        (ne.loja_pedido_id IS NOT NULL AND EXISTS (SELECT 1 FROM pedido_conta_evento ce WHERE ce.pedido_id = o.pedido_id AND ce.tipo = 'quitada')) AS ne_pago,
         o.desconto_centavos AS desconto, o.total_centavos AS total, o.fatura_centavos AS fatura, lp.estado, lp.forma, lp.motivo,
         lp.copia_e_cola AS copia, lp.expira_em, f.situacao AS fim, b.nome AS bairro, b.minutos_entrega,
         CASE WHEN o.receber = 'entrega' THEN k.endereco END AS endereco, o.conta_id IS NOT NULL AS conta,
@@ -689,6 +761,7 @@ export async function verPedidoOnline(
       FROM loja_pedido_link l JOIN loja_pedido o ON o.id = l.loja_pedido_id JOIN pedido p ON p.id = o.pedido_id
       LEFT JOIN loja_pedido_contato k ON k.loja_pedido_id = o.id
       LEFT JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id
+      LEFT JOIN loja_pedido_na_entrega ne ON ne.loja_pedido_id = o.id
       LEFT JOIN pedido_fim f ON f.pedido_id = o.pedido_id
       -- O bairro como estava no "Pagar" (o nome e o tempo de entrega que o cliente viu).
       LEFT JOIN LATERAL (SELECT v.nome, v.minutos_entrega FROM loja_online_bairro_versao v
@@ -730,7 +803,14 @@ export async function verPedidoOnline(
     acompanhamento,
     logado: o.conta,
     forma: o.forma,
-    texto: textoDoPedidoOnline(situacao, o.forma),
+    naEntrega:
+      o.ne_forma !== null && o.ne_valor !== null
+        ? { forma: o.ne_forma, valorCentavos: o.ne_valor, trocoParaCentavos: o.ne_troco_para, trocoCentavos: trocoDe(o.ne_valor, o.ne_troco_para), pago: o.ne_pago }
+        : null,
+    texto:
+      o.ne_forma !== null && o.ne_valor !== null
+        ? textoDoPagarNaEntrega(situacao, { forma: o.ne_forma, valorCentavos: o.ne_valor, trocoParaCentavos: o.ne_troco_para, trocoCentavos: trocoDe(o.ne_valor, o.ne_troco_para) }, o.ne_pago)
+        : textoDoPedidoOnline(situacao, o.forma),
     receber: o.receber,
     itens: itens.map((i) => ({ nome: i.nome, quantidade: i.quantidade, totalCentavos: i.total, premio: i.premio })),
     subtotalCentavos: o.subtotal,

@@ -44,6 +44,7 @@
     "./loja-acompanhar": "./src/loja-acompanhar-comum.ts",
     "./entregas": "./src/entregas-comum.ts",
     "./entregas-prestacao": "./src/entregas-prestacao-comum.ts",
+    "./entregas-na-entrega": "./src/entregas-na-entrega-comum.ts",
     "./loja-avisos": "./src/loja-avisos-comum.ts",
     "./loja-avisos-envio": "./src/loja-avisos-envio.ts",
     "./cliente-conta": "./src/cliente-conta-comum.ts",

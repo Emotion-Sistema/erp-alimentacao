@@ -408,6 +408,23 @@ sem_permissao como_loja "SELECT count(*) FROM entrega_codigo_tentativa" "a loja 
 sem_permissao como_loja "SELECT count(*) FROM entrega_codigo_liberacao" "a loja leu as liberações do código"
 sem_permissao como_loja "SELECT * FROM entrega_codigo_tentar(0, NULL, gen_random_uuid(), 0, NULL)" "a loja executa a tentativa do código"
 ok "código da entrega: a gestão lê o sal e tenta só pela função; o worker não lê nada; a loja lê só o sal"
+
+# Pagar na entrega (migração 0110, decisão 0073, E29 parte 5): dinheiro. A loja grava o pedido para pagar na entrega (no
+# "Pagar"); a gestão só lê esse pedido e grava (só inserção) o que o motoboy recebeu e a falta registrada pelo caixa; o worker
+# não lê nada disso; a loja nunca lê o recebimento do motoboy nem a falta.
+como_app "SELECT count(*) FROM loja_pedido_na_entrega, entrega_recebimento, entrega_recebimento_falta" >/dev/null || falha "a gestão não lê o pagar na entrega"
+como_app "INSERT INTO entrega_recebimento (entrega_id, pedido_id, forma, valor_centavos, por) SELECT 0, 0, 'pix', 1, 0 WHERE false" >/dev/null || falha "a gestão não grava o que o motoboy recebeu"
+como_app "INSERT INTO entrega_recebimento_falta (entrega_id, justificativa, por) SELECT 0, 'x', 0 WHERE false" >/dev/null || falha "a gestão não grava a falta do motoboy"
+sem_permissao como_app "INSERT INTO loja_pedido_na_entrega (loja_pedido_id, forma, valor_centavos, config_id) SELECT 0, 'pix', 1, 0 WHERE false" "a gestão gravou um pedido para pagar na entrega"
+sem_permissao como_app "UPDATE entrega_recebimento SET forma = forma WHERE false" "a gestão mudou o que o motoboy recebeu"
+sem_permissao como_app "UPDATE entrega_recebimento_falta SET justificativa = justificativa WHERE false" "a gestão mudou a falta do motoboy"
+for t in loja_pedido_na_entrega entrega_recebimento entrega_recebimento_falta; do
+  sem_permissao como_worker "SELECT count(*) FROM $t" "o worker leu $t"
+done
+como_loja "INSERT INTO loja_pedido_na_entrega (loja_pedido_id, forma, valor_centavos, config_id) SELECT 0, 'pix', 1, 0 WHERE false" >/dev/null || falha "a loja não grava o pedido para pagar na entrega"
+sem_permissao como_loja "SELECT count(*) FROM entrega_recebimento" "a loja leu o que o motoboy recebeu"
+sem_permissao como_loja "SELECT count(*) FROM entrega_recebimento_falta" "a loja leu a falta do motoboy"
+ok "pagar na entrega: a loja grava o pedido; a gestão lê e grava só o recebimento e a falta (só inserção); o worker não lê nada"
 compose up -d gestao loja site worker caddy
 curlk() { curl -sk --connect-to "$1:443:127.0.0.1:$PORTA_HTTPS" "${@:2}"; }
 for _ in $(seq 1 60); do

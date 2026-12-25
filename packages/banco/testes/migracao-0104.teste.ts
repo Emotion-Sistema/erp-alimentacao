@@ -56,7 +56,12 @@ const tabelas = async () =>
   (await q<{ t: string }>("SELECT tablename::text AS t FROM pg_tables WHERE schemaname = 'public' AND tablename = ANY($1) ORDER BY 1", [TABELAS])).map((r) => r.t);
 const funcoes = async () => (await q<{ f: string }>("SELECT proname::text AS f FROM pg_proc WHERE proname = ANY($1) ORDER BY 1", [FUNCOES])).map((r) => r.f);
 const gatilhos = async () =>
-  (await q<{ g: string }>("SELECT tgname::text AS g FROM pg_trigger WHERE NOT tgisinternal AND tgrelid::regclass::text = ANY($1) ORDER BY 1", [[...TABELAS, "entrega_evento"]])).map((r) => r.g);
+  // Sem o gatilho da 0110 (pagar na entrega) no Entregue: ele chega com a ida até a última migração e é de outra parte.
+  (
+    await q<{ g: string }>("SELECT tgname::text AS g FROM pg_trigger WHERE NOT tgisinternal AND tgrelid::regclass::text = ANY($1) AND tgname <> 'entrega_entregue_com_recebimento' ORDER BY 1", [
+      [...TABELAS, "entrega_evento"],
+    ])
+  ).map((r) => r.g);
 
 describe("migração 0104: o código de confirmação da entrega; ida, volta e ida", () => {
   it("a ida cria as tabelas, as funções e a trava do Entregue; nada muda nem se apaga; a volta tira tudo; a ida de novo devolve", { timeout: 120_000 }, async () => {

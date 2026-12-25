@@ -50,6 +50,13 @@
   cada um com compras, pontos e carrinhos que não viraram compra; o CPF e as alergias nunca aparecem; cada abertura da lista
   e da ficha vai para a auditoria). Exclusiva de **sócio investidor, sócio gerente e programador**: nem o administrador
   (fica entre as exclusivas para não ir a ele pelo TUDO), nem o gerente (não sócio), nem o caixa.
+- Atualizada em 24/12/2026, noite (decisão 0073, E29 parte 5, H60; aprovada pela autorização de 24/12, noite): ação nova
+  **`delivery.pagar_na_entrega`** (ligar e desligar o pagar na entrega da loja online e mudar os limites contra pedido falso).
+  Exclusiva dos sócios (investidor e gerente) e do programador; nem o administrador nem o gerente (não sócio), que continuam
+  com o resto da loja online (`delivery.configurar`). O banco confere de novo o cargo de quem grava a chave. O Pago do pedido
+  para pagar na entrega continua só com **`pagamento.marcar_pago`** (caixa e programador), na prestação de contas; a falta de
+  dinheiro do motoboy é registrada por quem organiza os motoboys (`motoboys.organizar`). Quem entregou nunca marca Pago nem
+  registra a falta do pedido que entregou (domínio e banco).
 - Atualizada em 24/12/2026, noite (decisão 0073, E29 parte 3; aprovada pela autorização de 24/12, noite): ação nova
   **`motoboys.regra_pagamento`** (ver e mudar o cadastro da regra de quanto o motoboy recebe: valor por entrega, por bairro
   ou diária; H19 continua aberta, o valor é do responsável). Exclusiva dos sócios (investidor e gerente) e do programador;
@@ -102,7 +109,7 @@ A permissão vem **só do cargo ativo**. O que não está listado é recusado e 
 | Autorizações do caixa e do atendimento | ✓ | ✓ | | ✓ | | | | | | |
 | Ajustes do caixa: terminais, limite da gaveta, lista do início do turno (E17, decisão 0038) | ✓ | ✓ | | | | | | | | |
 | Consumo e conta dos funcionários: relatório mensal e extratos (E17, decisão 0038) | ✓ | ✓ | ✓ | | | | | | | |
-| Organizar motoboys (inclui a prestação de contas do motoboy no caixa: por saída ou no fim do turno, só as entregas, sem valores; decisão 0073, E29 parte 3) | ✓ | ✓ | | | | ✓ | | | | |
+| Organizar motoboys (inclui a prestação de contas do motoboy no caixa: por saída ou no fim do turno, só as entregas, sem valores; decisão 0073, E29 parte 3; e, na parte 5, ver o dinheiro dos clientes com os motoboys e registrar a falta) | ✓ | ✓ | | | | ✓ | | | | |
 | Cadastrar quanto o motoboy recebe: valor por entrega, por bairro ou diária, em versões (`motoboys.regra_pagamento`; decisão 0073, E29 parte 3): **só os sócios (investidor e gerente) e o programador** | ✓ (sócios; adm. não) | | | | | | | | | |
 | **Entregas próprias** | | | | | | | | | ✓ | |
 | Liberar o código da entrega na rua depois de falar com o cliente: mais 3 tentativas (travado) ou entregar sem o código, com o motivo (`entregas.liberar_codigo`; E29 parte 2, decisão 0073, H23; o supervisor só recebe o aviso) | ✓ | ✓ | | | | ✓ | | | | |
@@ -114,6 +121,7 @@ A permissão vem **só do cargo ativo**. O que não está listado é recusado e 
 | "Hoje no almoço": escolher os pratos do almoço de cada dia da semana (E25.5, S2, decisão 0054; `almoco.escolher`; hipótese) | ✓ | ✓ | | | | | | | | |
 | Equipe no site: registrar e retirar a autorização de imagem de cada funcionário e o texto do modelo (E25.6, decisão 0055; `equipe.site`; hipótese) | ✓ | | | | | | | | | |
 | Loja online: área de entrega e taxa por bairro, pedido mínimo, frete grátis, limite por faixa e prazo a mais (E26, decisão 0051; `delivery.configurar`; hipótese) | ✓ | ✓ | | | | | | | | |
+| Ligar o pagar na entrega na loja online e mudar os limites (valor máximo, pedidos concluídos antes) (`delivery.pagar_na_entrega`; decisão 0073, E29 parte 5, H60): **só os sócios (investidor e gerente) e o programador** | ✓ (sócios; adm. não) | | | | | | | | | |
 | Ver os pedidos de orçamento de empresas, com os contatos (E25.3, RC-07 §3.3; `empresas.ver`; hipótese) | ✓ | ✓ | | | | | | | | |
 | Trocar a situação de um pedido de orçamento, com histórico (E25.3; `empresas.gerenciar`; hipótese) | ✓ | ✓ | | | | | | | | |
 | Financeiro e faturamento | ✓ | | ✓ | | | | | | | |

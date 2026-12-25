@@ -54,6 +54,7 @@ import {
   type TelaDaRegraDoMotoboy,
 } from "./entregas-prestacao-comum";
 import { reais } from "./caixa-comum";
+import { recebimentosNoCaixa } from "./entregas-na-entrega";
 import { ErroDeRegra } from "./erros";
 import { primeiroNome } from "./loja-acompanhar-comum";
 import { pode } from "./permissoes";
@@ -353,6 +354,9 @@ const textoDoMotivo = (l: Pick<LinhaParaPrestar, "motivo" | "observacao">) => (l
 const faltaBairroTexto = (nomes: string[]) =>
   `Falta o valor ${nomes.length === 1 ? "do bairro" : "dos bairros"} ${nomes.join(", ")} na regra dos motoboys: peça a um sócio.`;
 
+const faltaReceberTexto = (l: { valorCentavos: number }[]) =>
+  `Receba do motoboy o dinheiro dos clientes e marque Pago (ou registre a falta) antes de fechar: ${l.length === 1 ? "1 pedido" : `${l.length} pedidos`}, ${reais(l.reduce((t, r) => t + r.valorCentavos, 0))}.`;
+
 type Calculo = {
   previa: PreviaDaPrestacao;
   itens: LinhaParaPrestar[];
@@ -390,6 +394,9 @@ async function calcular(db: Banco, unidadeId: number, motoboyId: number, modo: M
       if (v) diarias.push({ dia, versao: v.versao, valor: v.valor });
     }
   }
+  // O dinheiro dos clientes (pagar na entrega, parte 5): os recebimentos das entregas entregues desta prestação.
+  const recebimentos = await recebimentosNoCaixa(db, unidadeId, { entregaIds: itens.filter((l) => l.resultado === "entregue").map((l) => l.entrega_id) });
+  const semReceber = recebimentos.filter((r) => r.situacao === "a_receber");
   const entregas: EntregaNaPrestacao[] = itens.map((l) => ({
     entregaId: l.entrega_id,
     saidaId: l.saida_id,
@@ -415,8 +422,12 @@ async function calcular(db: Banco, unidadeId: number, motoboyId: number, modo: M
       naoEntregues: entregas.filter((e) => e.resultado === "nao_entregue").length,
       canceladas: entregas.filter((e) => e.resultado === "cancelada").length,
       naRua,
-      impedimento: faltaBairros.length ? faltaBairroTexto(faltaBairros.map((b) => b.nome)) : null,
-      dinheiro: { pagarNaEntrega: false, aReceberCentavos: 0 },
+      impedimento: faltaBairros.length ? faltaBairroTexto(faltaBairros.map((b) => b.nome)) : semReceber.length ? faltaReceberTexto(semReceber) : null,
+      dinheiro: {
+        pagarNaEntrega: recebimentos.length > 0,
+        aReceberCentavos: recebimentos.filter((r) => r.situacao !== "pago").reduce((t, r) => t + r.valorCentavos, 0),
+        recebimentos,
+      },
     },
   };
 }
@@ -604,6 +615,9 @@ export async function fecharPrestacao(db: Banco, ator: Ator | null, dados: unkno
         if (vistas !== agora) throw new ErroDeRegra("conflito", "As entregas mudaram desde que você abriu (outra terminou ou voltou). Confira de novo.");
         if (d.modo === "saida" && c.previa.naRua > 0) throw new ErroDeRegra("conflito", "Esta saída ainda tem entrega na rua: preste contas quando ele voltar.");
         if (c.faltaBairros.length) throw new FaltaBairro(c.faltaBairros);
+        // Pagar na entrega (parte 5): o caixa recebe o dinheiro dos clientes (e marca Pago) ou registra a falta antes de fechar.
+        const semReceber = c.previa.dinheiro.recebimentos.filter((r) => r.situacao === "a_receber");
+        if (semReceber.length) throw new ErroDeRegra("conflito", faltaReceberTexto(semReceber));
         const prestacaoId = (
           await sql<{ id: number }>`
             INSERT INTO entrega_prestacao (unidade_id, motoboy_id, modo, saida_id, chave, fechada_por)

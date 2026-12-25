@@ -49,8 +49,13 @@ export type ConfigDaLojaOnline = {
    * esta parte do livre para venda de cada item.
    */
   porcentoGeralDoLivre: number;
-  /** Hipótese da 0051: desligado (o RC-08 deixa a escolha para a casa). */
-  pagarNaEntrega: false;
+  /**
+   * Pagar na entrega (E29 parte 5, decisão 0073, H60): a chave geral, desligada por padrão; só os sócios (e o programador)
+   * ligam. Com ela, o valor máximo de um pedido e quantos pedidos a conta já concluiu antes (H62, contra pedido falso).
+   */
+  pagarNaEntrega: boolean;
+  naEntregaMaximoCentavos: number;
+  naEntregaPedidosAntes: number;
 };
 
 /** Sem nenhuma mudança gravada: as duas formas de receber, sem mínimo, sem frete grátis, sem limite. */
@@ -68,6 +73,8 @@ export const CONFIG_PADRAO_DA_LOJA_ONLINE: ConfigDaLojaOnline = {
   porcentoDoLivre: 50,
   porcentoGeralDoLivre: 80,
   pagarNaEntrega: false,
+  naEntregaMaximoCentavos: 15_000,
+  naEntregaPedidosAntes: 1,
 };
 
 export const FORMAS_DE_RECEBER = ["entrega", "retirada"] as const;
@@ -100,6 +107,11 @@ export type LojaAgora = {
   formas: ("pix" | "cartao")[];
   /** Na homologação, o cartão de teste pede o código de teste do servidor (no treino e no desenvolvimento, não). */
   cartaoPedeCodigo: boolean;
+  /**
+   * Pagar na entrega (E29 parte 5, decisão 0073): ligado pelos sócios, só na entrega, para quem entrou na conta; o valor máximo
+   * e quantos pedidos a conta precisa ter concluído antes. Nulo: desligado.
+   */
+  pagarNaEntrega: { maximoCentavos: number; pedidosAntes: number } | null;
 };
 
 /**
@@ -239,6 +251,11 @@ export type RevisaoDoPedidoOnline = {
   /** Pronto E o pagamento online ligado: o botão "Pagar" funciona. */
   podePagar: boolean;
   avisoPagamento: string | null;
+  /**
+   * Pagar na entrega (E29 parte 5, decisão 0073): nulo quando a casa não liga ou o pedido é para retirar. `pode`: este pedido
+   * pode pagar na entrega agora (pronto e dentro das regras contra pedido falso); senão, `motivo` diz por quê.
+   */
+  naEntrega: { pode: boolean; motivo: string | null } | null;
 };
 
 // ---------------------------------------------------------------- contas
@@ -292,6 +309,8 @@ export type LojaOnlineNaGestao = {
   podePausar: boolean;
   /** Quantas contas de clientes existem (só o número: nenhum nome, e-mail ou telefone vai para a gestão; decisão 0053). */
   contasDeClientes: number;
+  /** Pode mudar o pagar na entrega (`delivery.pagar_na_entrega`: só os sócios e o programador; decisão 0073, H60). */
+  podeMudarPagarNaEntrega: boolean;
 };
 
 /** Sem acento, minúsculas, espaços simples: para comparar nomes de bairro ("São Mateus" = "sao  mateus"). */

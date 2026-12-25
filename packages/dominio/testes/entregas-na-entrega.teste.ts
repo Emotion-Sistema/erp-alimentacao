@@ -1,0 +1,658 @@
+/**
+ * Pagar na entrega (E29 parte 5, decisão 0073, H60 a H72; RC-14, RC-13 e RC-08), contra PostgreSQL real e só com dados
+ * fictícios. Regra crítica de DINHEIRO e de PAGAMENTO.
+ * Cobre: a chave geral desligada por padrão, só os sócios ligam (no servidor e no banco); as regras contra pedido falso
+ * (conta, histórico, máximo, um em aberto) no servidor e no banco; o pedido vai para a cozinha sem Pago e com UMA baixa
+ * (RC-01); o motoboy registra o que recebeu (centavos, troco) e isso NÃO marca Pago; nunca Pago pelo motoboy nem pela loja;
+ * Pago só pelo caixa com o caixa aberto, e nunca por quem entregou (dois cargos); idempotência (Pago duas vezes, reenvio
+ * sem sinal do motoboy); concorrência sem impasse (40P01); a prestação não fecha sem receber (ou registrar a falta); a falta
+ * avisa e não apaga; cancelado depois de entregue (não cancela, nada some); o motoboy na rua (não cancela); nada é apagado.
+ */
+import { randomUUID } from "node:crypto";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { sql, type Banco } from "@erp/banco";
+import {
+  abrirCaixa,
+  abrirRetiradas,
+  aceitarSaida,
+  cadastrarEstacao,
+  calcularConta,
+  cancelarPedidoOnlinePago,
+  chaveDaEntrega,
+  codigoDaEntrega,
+  CODIGO_DE_TESTE,
+  configDaLojaOnline,
+  conferirEstoque,
+  cpfFicticio,
+  criarTerminal,
+  criarUsuario,
+  darCargo,
+  dinheiroDosClientes,
+  dinheiroEsperado,
+  entrar,
+  entregarRetirada,
+  ErroDeRegra,
+  fecharPrestacao,
+  liberarCodigo,
+  minhasEntregas,
+  montarSaida,
+  pagarPedidoOnline,
+  passoNaEntrega,
+  pegarRetirada,
+  previaDaPrestacao,
+  ProvedorPixSimulado,
+  receberDoMotoboy,
+  registrarFaltaDoMotoboy,
+  registrarEntrada,
+  revisarPedidoOnline,
+  revogarEstacao,
+  sairComASaida,
+  salvarBairroDaLojaOnline,
+  salvarCategoria,
+  salvarConfigDaLojaOnline,
+  salvarFicha,
+  salvarIngrediente,
+  salvarPagarNaEntrega,
+  salvarProduto,
+  salvarTipoDeProducao,
+  SENHA_DE_TESTE,
+  situacaoDoCaixa,
+  tocarItens,
+  trocarCargoAtivo,
+  verExpedicao,
+  verPedidoOnline,
+  type Ator,
+  type PreviaDaPrestacao,
+} from "../src/index";
+import { entrarNaEstacao } from "../src/estacao";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados, telefoneDeTeste } from "./apoio";
+
+let db: Banco;
+let loja: Banco;
+let socio: Ator;
+let gerente: Ator;
+let atendente: Ator;
+let caixa: Ator;
+let caixa2: Ator;
+let unidadeId: number;
+let burger: number;
+let bairroId: number;
+let pix: ProvedorPixSimulado;
+let cozinha: { id: number; token: string };
+const s = randomUUID().slice(0, 6);
+let n = 0;
+const nome = (b: string) => `${b} ${s} ${++n}`;
+const REGRAS = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, limitePorFaixa: null, faixaMinutos: 30, prazoExtraMin: 0 };
+const LIGADO = { pagarNaEntrega: true, naEntregaMaximoCentavos: 15_000, naEntregaPedidosAntes: 0 };
+const DESLIGADO = { pagarNaEntrega: false, naEntregaMaximoCentavos: 15_000, naEntregaPedidosAntes: 1 };
+const ENDERECO = { rua: "Rua do Pagar na Entrega Fictícia", numero: "77", complemento: "Casa 2", referencia: "Perto do mercado", cep: "36099124" };
+/** O burger (R$ 25,00) mais a taxa do bairro (R$ 5,00). */
+const TOTAL = 3000;
+
+async function pessoa(cargo: string): Promise<Ator> {
+  const adm = await atorDoCargo(db, "administrador");
+  const login = `e29p5.${cargo.replace("_", ".")}.${++n}.${s}`;
+  await criarUsuario(db, adm, { cpf: cpfFicticio(), nome: `Pessoa ${login}`, login, senha: SENHA_DE_TESTE, cargo, unidadeId });
+  return (await entrar(db, { login, senha: SENHA_DE_TESTE }, { ip: "127.0.0.1", agente: "teste" })).ator;
+}
+/** Um caixa novo com o caixa aberto (a sessão de caixa dele). */
+async function caixaAberto(quem?: Ator): Promise<Ator> {
+  const a = quem ?? (await pessoa("caixa"));
+  const t = (await criarTerminal(db, socio, { nome: nome("Terminal na entrega") })).id;
+  await abrirCaixa(db, a, { terminalId: t, fundo: { "5000": 2 }, checklist: (await situacaoDoCaixa(db, a)).checklist, chave: `na-entrega-${randomUUID()}` });
+  return a;
+}
+async function sessaoDe(a: Ator): Promise<number> {
+  return (await sql<{ id: number }>`SELECT id FROM caixa_sessao WHERE operador_id = ${a.usuarioId} AND fechada_em IS NULL ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.id;
+}
+/** Uma conta de cliente fictícia (o e-mail confirmado pelo código de entrada é o da conta). */
+async function contaNova(telefone = telefoneDeTeste()): Promise<number> {
+  const conta = (await sql<{ id: number }>`INSERT INTO cliente_conta DEFAULT VALUES RETURNING id`.execute(db)).rows[0]!.id;
+  await sql`INSERT INTO cliente_dados (conta_id, nome, email, telefone) VALUES (${conta}, 'Lia Na Entrega Fictícia', ${`na.entrega.${randomUUID()}@exemplo.com`}, ${telefone})`.execute(db);
+  return conta;
+}
+
+async function elevadores(): Promise<number[]> {
+  return (
+    await sql<{ id: number }>`
+      SELECT e.id FROM estacao e JOIN LATERAL (SELECT tela FROM estacao_tela x WHERE x.estacao_id = e.id ORDER BY x.id DESC LIMIT 1) t ON true
+      WHERE e.unidade_id = ${unidadeId} AND e.revogada_em IS NULL AND t.tela = 'elevador'`.execute(db)
+  ).rows.map((r) => r.id);
+}
+
+beforeAll(async () => {
+  db = bancoDeTeste();
+  await prepararDados(db);
+  await abrirSempre(db);
+  loja = await bancoDaLoja(db);
+  socio = await atorDoCargo(db, "gerente_geral");
+  gerente = await atorDoCargo(db, "gerente");
+  unidadeId = socio.unidadeId!;
+  atendente = await pessoa("atendente");
+  caixa = await caixaAberto();
+  caixa2 = await caixaAberto();
+  const cat = (await salvarCategoria(db, socio, { nome: `Na entrega ${s}` })).id;
+  const chapa = (await salvarTipoDeProducao(db, socio, { nome: `Chapa na entrega ${s}`, area: "cozinha" })).id;
+  const carne = (await salvarIngrediente(db, socio, { nome: nome("Carne"), unidadeBase: "g", area: "cozinha" })).id;
+  await registrarEntrada(db, socio, { itens: [{ ingredienteId: carne, quantidade: "500000", local: "em_uso", valorCentavos: 1000 }] });
+  burger = (await salvarProduto(db, socio, { nome: nome("Burger"), categoriaId: cat, precoCentavos: 2500, tipoProducaoId: chapa, tempoPreparoMin: 10 })).id;
+  await salvarFicha(db, socio, { tipo: "produto", produtoId: burger, receita: { rende: "1", itens: [{ ingredienteId: carne, quantidade: "150" }] } });
+  const NOME = `Bairro Na Entrega ${s}`;
+  const v = await salvarBairroDaLojaOnline(db, socio, { nome: NOME, taxaCentavos: 500, minutosEntrega: 20 });
+  bairroId = v.bairros.find((b) => b.nome === NOME)!.id;
+  await salvarConfigDaLojaOnline(db, socio, { ...REGRAS, pagamentoOnline: true });
+  pix = new ProvedorPixSimulado(loja);
+  for (const id of await elevadores()) await revogarEstacao(db, socio, id);
+  const coz = (await atorDoCargo(db, "cozinheira")).usuarioId;
+  cozinha = await cadastrarEstacao(db, socio, { nome: nome("Tablet na entrega") });
+  await entrarNaEstacao(db, cozinha.token, { usuarioId: coz, codigo: CODIGO_DE_TESTE });
+}, 120_000);
+afterEach(async () => {
+  expect(await conferirEstoque(db)).toEqual([]);
+});
+afterAll(async () => {
+  // A chave volta a nascer desligada (os outros arquivos não ligam o pagar na entrega).
+  await salvarPagarNaEntrega(db, socio, DESLIGADO);
+  await salvarConfigDaLojaOnline(db, socio, { ...REGRAS, pagamentoOnline: false });
+  await abrirSempre(db);
+  await revogarEstacao(db, socio, cozinha.id);
+  await loja.destroy();
+  await db.destroy();
+});
+
+async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
+  try {
+    await p;
+  } catch (e) {
+    if (e instanceof ErroDeRegra) return e;
+    throw e;
+  }
+  throw new Error("era esperado um erro e a ação foi aceita");
+}
+async function erroDoBanco(p: Promise<unknown>): Promise<{ code?: string; message: string }> {
+  try {
+    await p;
+  } catch (e) {
+    return e as { code?: string; message: string };
+  }
+  throw new Error("o banco aceitou e era para recusar");
+}
+
+const corpoDe = (extra: Record<string, unknown> = {}) => ({
+  chave: `na-entrega-${randomUUID()}`,
+  receber: "entrega" as const,
+  bairroId,
+  endereco: ENDERECO,
+  itens: [{ produtoId: burger, quantidade: 1 }],
+  ...extra,
+});
+/** "Pagar na entrega" pela loja (o papel erp_loja), com a conta. */
+async function pedirNaEntrega(contaId: number | null, naEntrega: Record<string, unknown> = { forma: "dinheiro" }, extra: Record<string, unknown> = {}) {
+  const corpo = corpoDe(contaId === null ? { cliente: { nome: "Convidado Fictício", telefone: telefoneDeTeste() }, ...extra } : extra);
+  const rev = await revisarPedidoOnline(loja, corpo, { contaId, pagamentoNoAmbiente: true, simulacao: true });
+  const r = await pagarPedidoOnline(loja, { ...corpo, forma: "na_entrega", naEntrega, totalVistoCentavos: rev.totalCentavos }, { contaId }, pix);
+  const pedidoId = (await sql<{ pedido_id: number }>`SELECT pedido_id FROM loja_pedido WHERE chave = ${corpo.chave}`.execute(db)).rows[0]!.pedido_id;
+  return { ...r, pedidoId, rev };
+}
+/** A cozinha termina e o atendente leva ao caixa ("Para sair"). */
+async function prontoNoCaixa(pedidoId: number) {
+  const itens = (
+    await sql<{ id: number }>`SELECT i.id::int AS id FROM producao_ticket_item i JOIN producao_ticket t ON t.id = i.ticket_id
+      JOIN pedido_rodada r ON r.id = t.rodada_id WHERE r.pedido_id = ${pedidoId} ORDER BY i.id`.execute(db)
+  ).rows.map((x) => x.id);
+  await tocarItens(db, cozinha.token, { ticketItemIds: itens, para: "pronto" });
+  await abrirRetiradas(db, { pedidoIds: [pedidoId] });
+  const aviso = (await sql<{ id: number }>`SELECT id FROM retirada WHERE pedido_id = ${pedidoId} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0];
+  if (!aviso) throw new Error(`o aviso de pronto do pedido ${pedidoId} não abriu`);
+  await pegarRetirada(db, atendente, { retiradaId: aviso.id });
+  await entregarRetirada(db, atendente, { retiradaId: aviso.id });
+}
+const entregaDe = async (pedidoId: number) => (await sql<{ id: number }>`SELECT id FROM entrega WHERE pedido_id = ${pedidoId} ORDER BY tentativa DESC LIMIT 1`.execute(db)).rows[0]!.id;
+/** Os pedidos na rua com o motoboy (uma saída). */
+async function naRua(m: Ator, pedidos: number[]) {
+  for (const p of pedidos) await prontoNoCaixa(p);
+  const { saidaId } = await montarSaida(db, caixa, { motoboyId: m.usuarioId, pedidoIds: pedidos });
+  await aceitarSaida(db, m, { saidaId });
+  await sairComASaida(db, m, { saidaId });
+  const entregas: number[] = [];
+  for (const p of pedidos) entregas.push(await entregaDe(p));
+  return { saidaId, entregas };
+}
+const codigoDe = async (entregaId: number) => {
+  const sal = (await sql<{ sal: Buffer }>`SELECT sal FROM entrega_codigo WHERE entrega_id = ${entregaId}`.execute(db)).rows[0]!.sal;
+  return codigoDaEntrega(chaveDaEntrega()!, entregaId, sal);
+};
+const entregue = async (m: Ator, entregaId: number, recebimento?: Record<string, unknown>, chave: string = randomUUID()) =>
+  passoNaEntrega(db, m, { entregaId, passo: "entregue", codigo: await codigoDe(entregaId), chave, ...(recebimento ? { recebimento } : {}) });
+const receber = (quem: Ator, entregaId: number, extra: Record<string, unknown> = {}, chave: string = randomUUID()) =>
+  receberDoMotoboy(db, quem, { chave, entregaId, forma: "dinheiro", valorVistoCentavos: TOTAL, ...extra });
+const fechar = (quem: Ator, p: PreviaDaPrestacao, chave: string = randomUUID()) =>
+  fecharPrestacao(db, quem, { chave, motoboyId: p.motoboyId, modo: p.modo, saidaId: p.saidaId, entregaIds: p.entregas.map((e) => e.entregaId) });
+const estado = async (pedidoId: number) =>
+  (
+    await sql<{ fim: string | null; pagamentos: number; quitadas: number; movimentos: number; tickets: number; recebimentos: number }>`
+      SELECT (SELECT f.situacao FROM pedido_fim f WHERE f.pedido_id = ${pedidoId}) AS fim,
+        (SELECT count(*)::int FROM pedido_pagamento g WHERE g.pedido_id = ${pedidoId}) AS pagamentos,
+        (SELECT count(*)::int FROM pedido_conta_evento c WHERE c.pedido_id = ${pedidoId} AND c.tipo = 'quitada') AS quitadas,
+        (SELECT count(DISTINCT r.movimento_id)::int FROM pedido_rodada r WHERE r.pedido_id = ${pedidoId} AND r.movimento_id IS NOT NULL) AS movimentos,
+        (SELECT count(*)::int FROM producao_ticket t JOIN pedido_rodada r ON r.id = t.rodada_id WHERE r.pedido_id = ${pedidoId}) AS tickets,
+        (SELECT count(*)::int FROM entrega_recebimento x WHERE x.pedido_id = ${pedidoId}) AS recebimentos`.execute(db)
+  ).rows[0]!;
+const ligar = (extra: Partial<typeof LIGADO> = {}) => salvarPagarNaEntrega(db, socio, { ...LIGADO, ...extra });
+
+describe("a chave geral: desligada por padrão, só os sócios ligam (no servidor e no banco)", () => {
+  it("desligada: a loja não oferece, o servidor recusa e o banco recusa; o gerente (não sócio) não liga", async () => {
+    await salvarPagarNaEntrega(db, socio, DESLIGADO);
+    const conta = await contaNova();
+    const corpo = corpoDe();
+    const rev = await revisarPedidoOnline(loja, corpo, { contaId: conta, pagamentoNoAmbiente: true, simulacao: true });
+    expect(rev.naEntrega).toBeNull();
+    const e = await erroDe(pagarPedidoOnline(loja, { ...corpo, forma: "na_entrega", naEntrega: { forma: "dinheiro" }, totalVistoCentavos: rev.totalCentavos }, { contaId: conta }, pix));
+    expect(e.message).toMatch(/não está aceitando pagar na entrega/);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = ${corpo.chave}`.execute(db)).rows[0]!.n).toBe(0);
+    // O gerente (não sócio) e o administrador não ligam; a recusa fica na auditoria.
+    for (const cargo of ["gerente", "administrador", "caixa", "motoboy"]) expect((await erroDe(salvarPagarNaEntrega(db, await atorDoCargo(db, cargo), LIGADO))).codigo, cargo).toBe("sem_permissao");
+    // A regra geral da loja online (gerente) não mexe na chave.
+    await salvarConfigDaLojaOnline(db, gerente, { ...REGRAS, pagamentoOnline: true, prazoExtraMin: 1 });
+    await salvarConfigDaLojaOnline(db, gerente, { ...REGRAS, pagamentoOnline: true });
+    expect((await configDaLojaOnline(db, unidadeId)).config.pagarNaEntrega).toBe(false);
+    // Pelo banco: a linha nova com a chave ligada por quem não é sócio é recusada.
+    expect(
+      (
+        await erroDoBanco(
+          sql`INSERT INTO loja_online_config (unidade_id, aceita_entrega, aceita_retirada, pedido_minimo_centavos, faixa_minutos, prazo_extra_min, por, pagar_na_entrega)
+              VALUES (${unidadeId}, true, true, 0, 30, 0, ${gerente.usuarioId}, true)`.execute(db),
+        )
+      ).message,
+    ).toMatch(/loja_online_config_na_entrega_socio/);
+    // O sócio liga; a gestão mostra quem pode mudar.
+    const v = await ligar();
+    expect(v.config).toMatchObject({ pagarNaEntrega: true, naEntregaMaximoCentavos: 15_000, naEntregaPedidosAntes: 0 });
+    expect(v.podeMudarPagarNaEntrega).toBe(true);
+    const aud = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE acao = 'delivery.pagar_na_entrega' AND resultado = 'recusado'`.execute(db)).rows[0]!.n;
+    expect(aud).toBeGreaterThanOrEqual(4);
+    // Limites fora da faixa.
+    expect((await erroDe(ligar({ naEntregaMaximoCentavos: 500 }))).codigo).toBe("dados_invalidos");
+    expect((await erroDe(ligar({ naEntregaPedidosAntes: 21 }))).codigo).toBe("dados_invalidos");
+  });
+});
+
+describe("as regras contra pedido falso (H62), no servidor e no banco", () => {
+  it("só com conta; até o máximo; com o histórico pedido; um em aberto por conta e por telefone; sem troco absurdo", async () => {
+    await ligar();
+    // Convidado: não.
+    const corpo = corpoDe({ cliente: { nome: "Convidado Fictício", telefone: telefoneDeTeste() } });
+    const rev = await revisarPedidoOnline(loja, corpo, { contaId: null, pagamentoNoAmbiente: true, simulacao: true });
+    expect(rev.naEntrega).toEqual({ pode: false, motivo: "Para pagar na entrega, entre na sua conta." });
+    expect((await erroDe(pedirNaEntrega(null))).message).toMatch(/entre na sua conta/);
+    // Troco: para menos que o total, acima de R$ 200,00 de troco, ou fora do dinheiro.
+    const conta = await contaNova();
+    expect((await erroDe(pedirNaEntrega(conta, { forma: "dinheiro", trocoParaCentavos: TOTAL }))).message).toMatch(/troco é para um valor maior/);
+    expect((await erroDe(pedirNaEntrega(conta, { forma: "dinheiro", trocoParaCentavos: TOTAL + 20_001 }))).message).toMatch(/no máximo R\$ 200,00 de troco/);
+    expect((await erroDe(pedirNaEntrega(conta, { forma: "cartao", trocoParaCentavos: 5000 }))).codigo).toBe("dados_invalidos");
+    // O máximo.
+    await ligar({ naEntregaMaximoCentavos: 2000 });
+    expect((await erroDe(pedirNaEntrega(conta))).message).toMatch(/até R\$ 20,00/);
+    // O histórico: sem pedido concluído, não.
+    await ligar({ naEntregaPedidosAntes: 1 });
+    expect((await erroDe(pedirNaEntrega(conta))).message).toMatch(/depois do seu primeiro pedido/);
+    // Um em aberto: o segundo da mesma conta (e de outra conta com o mesmo telefone) é recusado.
+    await ligar();
+    const tel = telefoneDeTeste();
+    const c1 = await contaNova(tel);
+    const p1 = await pedirNaEntrega(c1, { forma: "dinheiro", trocoParaCentavos: 5000 });
+    expect(p1.pedido.naEntrega).toEqual({ forma: "dinheiro", valorCentavos: TOTAL, trocoParaCentavos: 5000, trocoCentavos: 2000, pago: false });
+    expect(p1.pedido.texto).toMatch(/Você paga R\$ 30,00 na entrega, em dinheiro \(troco para R\$ 50,00: o entregador leva R\$ 20,00 de troco\)/);
+    expect((await erroDe(pedirNaEntrega(c1))).message).toMatch(/já tem um pedido para pagar na entrega/);
+    expect((await erroDe(pedirNaEntrega(await contaNova(tel)))).message).toMatch(/já tem um pedido para pagar na entrega/);
+    // Pelo banco, direto: o mesmo recusado (uma linha de configuração que não é a que vale, o valor errado, sem conta).
+    const o = (await sql<{ id: number; total: number }>`SELECT id, total_centavos AS total FROM loja_pedido WHERE pedido_id = ${p1.pedidoId}`.execute(db)).rows[0]!;
+    expect((await erroDoBanco(sql`INSERT INTO loja_pedido_na_entrega (loja_pedido_id, forma, valor_centavos, config_id) VALUES (${o.id}, 'pix', ${o.total}, 1)`.execute(db))).message).toMatch(/loja_pedido_na_entrega_desligado/);
+    await cancelarTudo(p1.pedidoId);
+  });
+
+  it("o banco recusa sozinho o pedido para pagar na entrega fora das regras (chave, conta, valor, Pago, cobrança online)", async () => {
+    await ligar();
+    const configId = (await configDaLojaOnline(db, unidadeId)).id!;
+    // Um pedido online de convidado, pago pelo Pix (o caminho de sempre), não vira pagar na entrega.
+    const corpo = corpoDe({ cliente: { nome: "Convidado Fictício", telefone: telefoneDeTeste() } });
+    const rev = await revisarPedidoOnline(loja, corpo, { contaId: null, pagamentoNoAmbiente: true, simulacao: true });
+    await pagarPedidoOnline(loja, { ...corpo, forma: "pix", totalVistoCentavos: rev.totalCentavos }, { contaId: null }, pix);
+    const o = (await sql<{ id: number; total: number }>`SELECT id, total_centavos AS total FROM loja_pedido WHERE chave = ${corpo.chave}`.execute(db)).rows[0]!;
+    const direto = (valor: number, config: string = configId) =>
+      sql`INSERT INTO loja_pedido_na_entrega (loja_pedido_id, forma, valor_centavos, config_id) VALUES (${o.id}, 'pix', ${valor}, ${config}::bigint)`.execute(loja);
+    expect((await erroDoBanco(direto(o.total))).message).toMatch(/loja_pedido_na_entrega_pedido/);
+    expect((await erroDoBanco(direto(o.total, "1"))).message).toMatch(/loja_pedido_na_entrega_desligado/);
+    await salvarPagarNaEntrega(db, socio, DESLIGADO);
+    expect((await erroDoBanco(direto(o.total, (await configDaLojaOnline(db, unidadeId)).id!))).message).toMatch(/loja_pedido_na_entrega_desligado/);
+    await ligar();
+  });
+});
+
+/** Cancela pela gerência um pedido para pagar na entrega ainda na loja (sem nada cobrado). */
+async function cancelarTudo(pedidoId: number) {
+  await cancelarPedidoOnlinePago(db, gerente, { pedidoId, motivo: "Teste encerrado", materialServe: true, chave: `cancela-${randomUUID()}` }, null);
+}
+
+describe("o pedido vai para a cozinha sem Pago, com uma baixa só (RC-01)", () => {
+  it("no Pagar: a rodada enviada, a reserva virou consumo uma vez, nenhum Pago, nada cobrado; o caixa e a loja não marcam Pago", async () => {
+    await ligar();
+    const conta = await contaNova();
+    const r = await pedirNaEntrega(conta, { forma: "cartao" });
+    expect(r.pedido.situacao).toBe("na_fatura");
+    expect(r.pedido.texto).toMatch(/Você paga R\$ 30,00 na entrega, no cartão, na maquininha do entregador. Nada foi cobrado agora./);
+    expect(await estado(r.pedidoId)).toMatchObject({ fim: null, pagamentos: 0, quitadas: 0, movimentos: 1, tickets: 1 });
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id WHERE o.pedido_id = ${r.pedidoId}`.execute(db)).rows[0]!.n).toBe(0);
+    const conta0 = await calcularConta(db, r.pedidoId);
+    expect(conta0).toMatchObject({ totalCentavos: TOTAL, pagoCentavos: 0, saldoCentavos: TOTAL, quitada: false });
+    // A loja (o papel erp_loja) não grava Pago no caminho do caixa, nem a conta quitada.
+    const sessao = await sessaoDe(caixa);
+    expect(
+      (await erroDoBanco(sql`INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, valor_centavos, recebido_centavos, chave, por) VALUES (${r.pedidoId}, ${sessao}, 'dinheiro', ${TOTAL}, ${TOTAL}, ${randomUUID()}, ${caixa.usuarioId})`.execute(loja))).message,
+    ).toMatch(/pedido_pagamento_na_entrega|loja pública/);
+    // O caixa, pelo banco, sem o recebimento do motoboy: recusado.
+    expect(
+      (await erroDoBanco(sql`INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, valor_centavos, recebido_centavos, chave, por) VALUES (${r.pedidoId}, ${sessao}, 'dinheiro', ${TOTAL}, ${TOTAL}, ${randomUUID()}, ${caixa.usuarioId})`.execute(db))).message,
+    ).toMatch(/pedido_pagamento_na_entrega/);
+    expect(
+      (await erroDoBanco(sql`INSERT INTO pedido_conta_evento (pedido_id, tipo, total_centavos, por) VALUES (${r.pedidoId}, 'quitada', ${TOTAL}, ${caixa.usuarioId})`.execute(db))).message,
+    ).toMatch(/pedido_conta_quitada_na_entrega/);
+    // O caminho do caixa de sempre recusa o pedido da loja online.
+    expect(await estado(r.pedidoId)).toMatchObject({ pagamentos: 0, quitadas: 0, movimentos: 1 });
+    await cancelarTudo(r.pedidoId);
+    expect(await estado(r.pedidoId)).toMatchObject({ fim: "cancelado", pagamentos: 0 });
+  });
+});
+
+describe("o motoboy registra o que recebeu (não é Pago) e o caixa marca Pago", () => {
+  it("dinheiro com troco: o motoboy vê o valor e o troco; registra quanto recebeu; nada fica Pago; o caixa recebe, marca Pago e o pedido fecha", async () => {
+    await ligar();
+    const m = await pessoa("motoboy");
+    const conta = await contaNova();
+    const r = await pedirNaEntrega(conta, { forma: "dinheiro", trocoParaCentavos: 5000 });
+    const x = await naRua(m, [r.pedidoId]);
+    const [e] = (await minhasEntregas(db, m)).saidas[0]!.entregas;
+    expect(e).toMatchObject({ aReceberCentavos: TOTAL, naEntrega: { forma: "dinheiro", valorCentavos: TOTAL, trocoParaCentavos: 5000, trocoCentavos: 2000 }, recebido: null });
+    expect((await verExpedicao(db, caixa)).pedidos.find((p) => p.pedidoId === r.pedidoId)?.naEntrega).toMatchObject({ valorCentavos: TOTAL });
+    // Sem dizer o que recebeu: recusado ANTES do código (nenhuma tentativa gasta).
+    expect((await erroDe(entregue(m, x.entregas[0]!))).message).toMatch(/Diga como o cliente pagou os R\$ 30,00/);
+    expect((await erroDe(entregue(m, x.entregas[0]!, { forma: "dinheiro", recebidoCentavos: 2999 }))).message).toMatch(/deu menos/);
+    expect((await erroDe(entregue(m, x.entregas[0]!, { forma: "dinheiro" }))).message).toMatch(/quanto o cliente deu/);
+    expect((await erroDe(entregue(m, x.entregas[0]!, { forma: "pix", recebidoCentavos: TOTAL }))).message).toMatch(/só no dinheiro/);
+    expect((await erroDe(entregue(m, x.entregas[0]!, { forma: "dinheiro", recebidoCentavos: TOTAL + 20_001 }))).message).toMatch(/Troco acima/);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM entrega_codigo_tentativa WHERE entrega_id = ${x.entregas[0]!}`.execute(db)).rows[0]!.n).toBe(0);
+    // O Entregue com o que recebeu: registrado, e o pedido fica "Entregue, falta o Pago" (nenhum Pago).
+    const chave = randomUUID();
+    await entregue(m, x.entregas[0]!, { forma: "dinheiro", recebidoCentavos: 5000 }, chave);
+    expect(await estado(r.pedidoId)).toMatchObject({ fim: null, pagamentos: 0, quitadas: 0, recebimentos: 1, movimentos: 1, tickets: 1 });
+    const rec = (await sql<{ forma: string; valor: number; recebido: number; por: number }>`SELECT forma, valor_centavos AS valor, recebido_centavos AS recebido, por FROM entrega_recebimento WHERE entrega_id = ${x.entregas[0]!}`.execute(db)).rows[0]!;
+    expect(rec).toEqual({ forma: "dinheiro", valor: 3000, recebido: 5000, por: m.usuarioId });
+    expect((await verExpedicao(db, caixa)).pedidos.find((p) => p.pedidoId === r.pedidoId)?.situacao).toBe("entregue_falta_fechar");
+    // O reenvio do mesmo toque (sem sinal) não grava outro recebimento; nem um toque novo.
+    await entregue(m, x.entregas[0]!, { forma: "dinheiro", recebidoCentavos: 5000 }, chave);
+    await entregue(m, x.entregas[0]!, { forma: "pix" });
+    expect(await estado(r.pedidoId)).toMatchObject({ recebimentos: 1, pagamentos: 0 });
+    // O cliente vê "Entregue" e ainda o que vai pagar (o caixa ainda não marcou Pago).
+    expect((await verPedidoOnline(loja, r.acompanhar))!.naEntrega).toMatchObject({ pago: false });
+    // O caixa vê o dinheiro dos clientes a receber (com o troco que o motoboy deu).
+    const lista = await dinheiroDosClientes(db, caixa);
+    expect(lista.find((y) => y.entregaId === x.entregas[0]!)).toMatchObject({ situacao: "a_receber", valorCentavos: 3000, recebidoCentavos: 5000, trocoCentavos: 2000, forma: "dinheiro" });
+    // A prestação não fecha sem receber.
+    const prev = await previaDaPrestacao(db, caixa, { motoboyId: m.usuarioId, modo: "saida", saidaId: x.saidaId });
+    expect(prev.dinheiro).toMatchObject({ pagarNaEntrega: true, aReceberCentavos: TOTAL });
+    expect(prev.impedimento).toMatch(/Receba do motoboy o dinheiro dos clientes/);
+    expect((await erroDe(fechar(caixa, prev))).message).toMatch(/Receba do motoboy/);
+    // O valor visto diferente: recusado sem gravar.
+    expect((await erroDe(receber(caixa, x.entregas[0]!, { valorVistoCentavos: 2500 }))).message).toMatch(/O valor deste pedido é R\$ 30,00/);
+    // O caixa recebe e marca Pago: o pedido fecha; o dinheiro entra na gaveta pelo valor (o troco o motoboy já devolveu).
+    const antesNaGaveta = await dinheiroEsperado(db, await sessaoDe(caixa));
+    const chaveDoCaixa = randomUUID();
+    const pago = await receber(caixa, x.entregas[0]!, {}, chaveDoCaixa);
+    expect(pago).toMatchObject({ fechado: true, repetido: false });
+    expect(await dinheiroEsperado(db, await sessaoDe(caixa))).toBe(antesNaGaveta + TOTAL);
+    expect(await estado(r.pedidoId)).toMatchObject({ fim: "fechado", pagamentos: 1, quitadas: 1, recebimentos: 1, movimentos: 1, tickets: 1 });
+    const g = (await sql<{ forma: string; valor: number; recebido: number; por: number; entrega_id: number }>`SELECT forma, valor_centavos AS valor, recebido_centavos AS recebido, por, entrega_id FROM pedido_pagamento WHERE pedido_id = ${r.pedidoId}`.execute(db)).rows[0]!;
+    expect(g).toEqual({ forma: "dinheiro", valor: 3000, recebido: 3000, por: caixa.usuarioId, entrega_id: x.entregas[0]! });
+    // A nota fiscal é pedida no Pago, como no caixa (E20; uma vez só).
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM fiscal_documento WHERE pedido_id = ${r.pedidoId}`.execute(db)).rows[0]!.n).toBeLessThanOrEqual(1);
+    // Idempotência: o mesmo toque devolve o mesmo; outro toque, "já foi marcado Pago".
+    expect(await receber(caixa, x.entregas[0]!, {}, chaveDoCaixa)).toMatchObject({ repetido: true, fechado: true });
+    expect((await erroDe(receber(caixa2, x.entregas[0]!))).message).toMatch(/já foi (marcado Pago|fechado)/);
+    expect(await estado(r.pedidoId)).toMatchObject({ pagamentos: 1, quitadas: 1 });
+    // O cliente vê pago; a prestação fecha.
+    expect((await verPedidoOnline(loja, r.acompanhar))!.texto).toMatch(/entregue e pago/);
+    const prev2 = await previaDaPrestacao(db, caixa, { motoboyId: m.usuarioId, modo: "saida", saidaId: x.saidaId });
+    expect(prev2.impedimento).toBeNull();
+    expect(prev2.dinheiro.recebimentos[0]).toMatchObject({ situacao: "pago", pago: { forma: "dinheiro" } });
+    await fechar(caixa, prev2);
+    // Nada muda nem se apaga (RC-17).
+    expect((await erroDoBanco(sql`UPDATE entrega_recebimento SET recebido_centavos = 3000 WHERE entrega_id = ${x.entregas[0]!}`.execute(db))).message).toMatch(/RC-17/);
+    expect((await erroDoBanco(sql`DELETE FROM entrega_recebimento WHERE entrega_id = ${x.entregas[0]!}`.execute(db))).message).toMatch(/RC-17/);
+    expect((await erroDoBanco(sql`DELETE FROM loja_pedido_na_entrega`.execute(db))).message).toMatch(/RC-17/);
+  });
+
+  it("cartão na maquininha: o caixa confere o comprovante (bandeira e número); o motoboy e o caixa sem o caixa aberto não marcam Pago", async () => {
+    await ligar();
+    const m = await pessoa("motoboy");
+    const r = await pedirNaEntrega(await contaNova(), { forma: "cartao" });
+    const x = await naRua(m, [r.pedidoId]);
+    await entregue(m, x.entregas[0]!, { forma: "cartao" });
+    // O motoboy não tem a ação de marcar Pago.
+    expect((await erroDe(receber(m, x.entregas[0]!, { forma: "credito", bandeira: "Visa", comprovante: "123456" }))).codigo).toBe("sem_permissao");
+    // O caixa sem o caixa aberto: "Abra o caixa".
+    const semCaixa = await pessoa("caixa");
+    expect((await erroDe(receber(semCaixa, x.entregas[0]!, { forma: "credito", bandeira: "Visa", comprovante: "123456" }))).message).toMatch(/Abra o caixa/);
+    // Cartão sem bandeira ou comprovante: recusado.
+    expect((await erroDe(receber(caixa, x.entregas[0]!, { forma: "credito" }))).codigo).toBe("dados_invalidos");
+    await receber(caixa, x.entregas[0]!, { forma: "debito", bandeira: "Mastercard", comprovante: "987654" });
+    expect(await estado(r.pedidoId)).toMatchObject({ fim: "fechado", pagamentos: 1, quitadas: 1 });
+    expect((await sql<{ forma: string; bandeira: string; comprovante: string; recebido: number | null }>`SELECT forma, bandeira, comprovante, recebido_centavos AS recebido FROM pedido_pagamento WHERE pedido_id = ${r.pedidoId}`.execute(db)).rows[0]).toEqual({
+      forma: "debito",
+      bandeira: "Mastercard",
+      comprovante: "987654",
+      recebido: null,
+    });
+  });
+});
+
+describe("quem entregou não marca Pago do que entregou (dois cargos), no servidor e no banco", () => {
+  it("a pessoa com os cargos Motoboy e Caixa: não recebe nem registra falta do próprio; pelo banco também não; outra pessoa do caixa recebe", async () => {
+    await ligar();
+    const m = await pessoa("motoboy");
+    const r = await pedirNaEntrega(await contaNova(), { forma: "pix" });
+    const x = await naRua(m, [r.pedidoId]);
+    await entregue(m, x.entregas[0]!, { forma: "pix" });
+    await darCargo(db, await atorDoCargo(db, "administrador"), m.usuarioId, { cargo: "caixa" });
+    const login = (await sql<{ login: string }>`SELECT login FROM usuario WHERE id = ${m.usuarioId}`.execute(db)).rows[0]!.login;
+    const comoCaixa = await caixaAberto(await trocarCargoAtivo(db, (await entrar(db, { login, senha: SENHA_DE_TESTE }, { ip: "127.0.0.1", agente: "teste" })).ator, { cargo: "caixa" }));
+    expect((await dinheiroDosClientes(db, comoCaixa)).some((y) => y.entregaId === x.entregas[0]!)).toBe(false);
+    expect((await erroDe(receber(comoCaixa, x.entregas[0]!, { forma: "pix" }))).message).toMatch(/Quem entregou não confere o próprio dinheiro/);
+    expect((await erroDe(registrarFaltaDoMotoboy(db, comoCaixa, { entregaId: x.entregas[0]!, justificativa: "Faltou o comprovante do Pix" }))).message).toMatch(/Quem entregou/);
+    const recusa = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE acao = 'pagamento.marcar_pago' AND resultado = 'recusado' AND usuario_id = ${m.usuarioId}`.execute(db)).rows[0]!.n;
+    expect(recusa).toBeGreaterThanOrEqual(1);
+    // Pelo banco, na sessão de caixa dele: recusado pelo gatilho.
+    expect(
+      (
+        await erroDoBanco(
+          sql`INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, valor_centavos, chave, por, entrega_id)
+              VALUES (${r.pedidoId}, ${await sessaoDe(comoCaixa)}, 'pix', ${TOTAL}, ${randomUUID()}, ${m.usuarioId}, ${x.entregas[0]!})`.execute(db),
+        )
+      ).message,
+    ).toMatch(/pedido_pagamento_na_entrega_nao_o_proprio/);
+    expect((await erroDoBanco(sql`INSERT INTO entrega_recebimento_falta (entrega_id, justificativa, por) VALUES (${x.entregas[0]!}, 'Faltou o comprovante do Pix', ${m.usuarioId})`.execute(db))).message).toMatch(
+      /nao_a_propria/,
+    );
+    await receber(caixa2, x.entregas[0]!, { forma: "pix" });
+    expect(await estado(r.pedidoId)).toMatchObject({ fim: "fechado", pagamentos: 1 });
+  });
+
+  it("o banco: o recebimento só pelo motoboy da saída, com o valor do pedido; o Pago só com o valor do recebimento", async () => {
+    await ligar();
+    const m = await pessoa("motoboy");
+    const r = await pedirNaEntrega(await contaNova(), { forma: "dinheiro" });
+    const x = await naRua(m, [r.pedidoId]);
+    const direto = (valor: number, por: number) =>
+      sql`INSERT INTO entrega_recebimento (entrega_id, pedido_id, forma, valor_centavos, recebido_centavos, por) VALUES (${x.entregas[0]!}, ${r.pedidoId}, 'dinheiro', ${valor}, ${valor}, ${por})`.execute(db);
+    expect((await erroDoBanco(direto(TOTAL, caixa.usuarioId))).message).toMatch(/entrega_recebimento_motoboy/);
+    expect((await erroDoBanco(direto(TOTAL - 1, m.usuarioId))).message).toMatch(/entrega_recebimento_valor/);
+    // Sem o Entregue, o recebimento é recusado no fim da transação; o Entregue liberado sem código, sem o recebimento, também.
+    expect((await erroDoBanco(direto(TOTAL, m.usuarioId))).message).toMatch(/entrega_recebimento_sem_entregue/);
+    await liberarCodigo(db, caixa, { entregaId: x.entregas[0]!, tipo: "sem_codigo", motivo: "Cliente confirmou por telefone" });
+    expect((await erroDoBanco(sql`INSERT INTO entrega_evento (entrega_id, tipo, por) VALUES (${x.entregas[0]!}, 'entregue', ${m.usuarioId})`.execute(db))).message).toMatch(/entrega_recebimento_falta/);
+    await passoNaEntrega(db, m, { entregaId: x.entregas[0]!, passo: "entregue", chave: randomUUID(), recebimento: { forma: "dinheiro", recebidoCentavos: TOTAL } });
+    expect(
+      (
+        await erroDoBanco(
+          sql`INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, valor_centavos, recebido_centavos, chave, por, entrega_id)
+              VALUES (${r.pedidoId}, ${await sessaoDe(caixa)}, 'dinheiro', ${TOTAL - 100}, ${TOTAL - 100}, ${randomUUID()}, ${caixa.usuarioId}, ${x.entregas[0]!})`.execute(db),
+        )
+      ).message,
+    ).toMatch(/não confere com o que o motoboy recebeu/);
+    await receber(caixa, x.entregas[0]!);
+  });
+});
+
+describe("a falta: o dinheiro que não veio fica registrado, avisa e nada se apaga", () => {
+  it("o caixa registra a falta (justificativa de 10 letras); a gerência é avisada; a prestação fecha; o pedido espera o Pago e o caixa ainda recebe depois", async () => {
+    await ligar();
+    const m = await pessoa("motoboy");
+    const r = await pedirNaEntrega(await contaNova(), { forma: "dinheiro" });
+    const x = await naRua(m, [r.pedidoId]);
+    await entregue(m, x.entregas[0]!, { forma: "dinheiro", recebidoCentavos: TOTAL });
+    expect((await erroDe(registrarFaltaDoMotoboy(db, caixa, { entregaId: x.entregas[0]!, justificativa: "faltou 123" }))).codigo).toBe("dados_invalidos");
+    const f = await registrarFaltaDoMotoboy(db, caixa, { entregaId: x.entregas[0]!, justificativa: "O motoboy trouxe R$ 20,00 a menos" });
+    expect(f).toMatchObject({ situacao: "falta", falta: { justificativa: "O motoboy trouxe R$ 20,00 a menos" } });
+    expect(await registrarFaltaDoMotoboy(db, caixa, { entregaId: x.entregas[0]!, justificativa: "De novo, o mesmo toque" })).toMatchObject({ falta: { justificativa: "O motoboy trouxe R$ 20,00 a menos" } });
+    const alerta = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = 'entrega.falta_no_recebimento' AND dados ->> 'entregaId' = ${String(x.entregas[0]!)}`.execute(db)).rows[0]!.n;
+    expect(alerta).toBeGreaterThanOrEqual(1);
+    const prev = await previaDaPrestacao(db, caixa, { motoboyId: m.usuarioId, modo: "saida", saidaId: x.saidaId });
+    expect(prev.impedimento).toBeNull();
+    await fechar(caixa, prev);
+    expect(await estado(r.pedidoId)).toMatchObject({ fim: null, pagamentos: 0 });
+    expect((await dinheiroDosClientes(db, caixa)).find((y) => y.entregaId === x.entregas[0]!)).toMatchObject({ situacao: "falta" });
+    // O motoboy trouxe o resto: o caixa recebe e o pedido fecha.
+    await receber(caixa, x.entregas[0]!);
+    expect(await estado(r.pedidoId)).toMatchObject({ fim: "fechado", pagamentos: 1 });
+    expect((await erroDoBanco(sql`DELETE FROM entrega_recebimento_falta WHERE entrega_id = ${x.entregas[0]!}`.execute(db))).message).toMatch(/RC-17/);
+  });
+});
+
+describe("cancelado: na loja cancela sem nada cobrado; com o motoboy na rua não; entregue com o dinheiro recebido não (nada some)", () => {
+  it("antes do Saí: cancela (movimento compensatório no estoque); na rua: recusa; entregue: recusa e o dinheiro continua a receber", async () => {
+    await ligar();
+    const m = await pessoa("motoboy");
+    // Na rua: não cancela (o motoboy pode já ter recebido sem sinal).
+    const r1 = await pedirNaEntrega(await contaNova(), { forma: "dinheiro" });
+    const x1 = await naRua(m, [r1.pedidoId]);
+    expect((await erroDe(cancelarTudo(r1.pedidoId))).message).toMatch(/O motoboy está na rua com este pedido para pagar na entrega/);
+    // Entregue com o dinheiro recebido: não cancela; o recebimento continua e o caixa ainda recebe.
+    await entregue(m, x1.entregas[0]!, { forma: "dinheiro", recebidoCentavos: 5000 });
+    expect((await erroDe(cancelarTudo(r1.pedidoId))).message).toMatch(/já entregou/);
+    expect(await estado(r1.pedidoId)).toMatchObject({ fim: null, recebimentos: 1, movimentos: 1 });
+    await receber(caixa, x1.entregas[0]!);
+    expect(await estado(r1.pedidoId)).toMatchObject({ fim: "fechado", pagamentos: 1 });
+    // Antes do Saí: cancela; nenhum Pago; o estoque volta por movimento compensatório (o afterEach confere o saldo).
+    const r2 = await pedirNaEntrega(await contaNova(), { forma: "dinheiro" });
+    await prontoNoCaixa(r2.pedidoId);
+    const { saidaId } = await montarSaida(db, caixa, { motoboyId: m.usuarioId, pedidoIds: [r2.pedidoId] });
+    await aceitarSaida(db, m, { saidaId });
+    await cancelarTudo(r2.pedidoId);
+    expect(await estado(r2.pedidoId)).toMatchObject({ fim: "cancelado", pagamentos: 0, recebimentos: 0 });
+    const compensa = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_item_cancelamento c JOIN pedido_item i ON i.id = c.pedido_item_id JOIN pedido_rodada r ON r.id = i.rodada_id WHERE r.pedido_id = ${r2.pedidoId}`.execute(db)).rows[0]!.n;
+    expect(compensa).toBe(1);
+    // O motoboy vê "Cancelado pela loja: traga de volta" e não consegue registrar recebimento.
+    expect((await minhasEntregas(db, m)).saidas.find((y) => y.saidaId === saidaId)!.entregas[0]!.situacao).toBe("cancelada");
+    expect((await verPedidoOnline(loja, r2.acompanhar))!.texto).toMatch(/cancelou este pedido. Nada foi cobrado de você.$/);
+  });
+});
+
+describe("concorrência: zero impasse (40P01), um Pago só", () => {
+  it("dois caixas recebendo o mesmo pedido ao mesmo tempo (10 rodadas): um Pago só, o outro ouve quem marcou", async () => {
+    await ligar();
+    const m = await pessoa("motoboy");
+    for (let i = 0; i < 10; i++) {
+      const r = await pedirNaEntrega(await contaNova(), { forma: "pix" });
+      const x = await naRua(m, [r.pedidoId]);
+      await entregue(m, x.entregas[0]!, { forma: "pix" });
+      const res = await Promise.allSettled([receber(caixa, x.entregas[0]!, { forma: "pix" }), receber(caixa2, x.entregas[0]!, { forma: "pix" })]);
+      const erros = res.filter((y) => y.status === "rejected").map((y) => (y as PromiseRejectedResult).reason as { code?: string; message: string });
+      expect(erros.filter((e) => e.code === "40P01" || /Atualize a tela/.test(e.message))).toEqual([]);
+      expect(res.filter((y) => y.status === "fulfilled")).toHaveLength(1);
+      expect(erros[0]!.message).toMatch(/já foi (marcado Pago|fechado)/);
+      expect(await estado(r.pedidoId)).toMatchObject({ fim: "fechado", pagamentos: 1, quitadas: 1 });
+    }
+  });
+
+  it("o Pago e o fechamento da prestação ao mesmo tempo; o Entregue repetido e o Pago ao mesmo tempo (10 rodadas cada)", async () => {
+    await ligar();
+    const m = await pessoa("motoboy");
+    for (let i = 0; i < 10; i++) {
+      const r = await pedirNaEntrega(await contaNova(), { forma: "dinheiro" });
+      const x = await naRua(m, [r.pedidoId]);
+      const chave = randomUUID();
+      await entregue(m, x.entregas[0]!, { forma: "dinheiro", recebidoCentavos: TOTAL }, chave);
+      const prev = await previaDaPrestacao(db, caixa2, { motoboyId: m.usuarioId, modo: "saida", saidaId: x.saidaId });
+      // O Entregue repetido (o reenvio sem sinal), o Pago e a prestação, juntos.
+      const res = await Promise.allSettled([entregue(m, x.entregas[0]!, { forma: "dinheiro", recebidoCentavos: TOTAL }, chave), receber(caixa, x.entregas[0]!), fechar(caixa2, prev)]);
+      const erros = res.filter((y) => y.status === "rejected").map((y) => (y as PromiseRejectedResult).reason as { code?: string; message: string });
+      expect(erros.filter((e) => e.code === "40P01" || /Atualize a tela|mudou agora/.test(e.message))).toEqual([]);
+      expect(res[0]!.status).toBe("fulfilled");
+      expect(res[1]!.status).toBe("fulfilled");
+      // A prestação fecha (o Pago passou antes) ou pede para receber antes (passou antes do Pago): nunca as duas coisas erradas.
+      if (res[2]!.status === "rejected") {
+        expect(erros.at(-1)!.message).toMatch(/Receba do motoboy/);
+        await fechar(caixa2, await previaDaPrestacao(db, caixa2, { motoboyId: m.usuarioId, modo: "saida", saidaId: x.saidaId }));
+      }
+      expect(await estado(r.pedidoId)).toMatchObject({ fim: "fechado", pagamentos: 1, quitadas: 1, recebimentos: 1, movimentos: 1 });
+    }
+  });
+
+  it("dois 'Pagar na entrega' da mesma conta ao mesmo tempo (5 rodadas): um passa, o outro ouve que já há um em aberto", async () => {
+    await ligar();
+    for (let i = 0; i < 5; i++) {
+      const conta = await contaNova();
+      const res = await Promise.allSettled([pedirNaEntrega(conta), pedirNaEntrega(conta)]);
+      const ok = res.filter((y) => y.status === "fulfilled") as PromiseFulfilledResult<Awaited<ReturnType<typeof pedirNaEntrega>>>[];
+      const erros = res.filter((y) => y.status === "rejected").map((y) => (y as PromiseRejectedResult).reason as { code?: string; message: string });
+      expect(ok).toHaveLength(1);
+      expect(erros.filter((e) => e.code === "40P01")).toEqual([]);
+      expect(erros[0]!.message).toMatch(/já tem um pedido para pagar na entrega/);
+      await cancelarTudo(ok[0]!.value.pedidoId);
+    }
+  });
+
+  it("o sócio desliga a chave enquanto pedem (5 rodadas): ou o pedido entrou antes, com a versão ligada, ou foi recusado", async () => {
+    for (let i = 0; i < 5; i++) {
+      await ligar();
+      const conta = await contaNova();
+      const res = await Promise.allSettled([pedirNaEntrega(conta), salvarPagarNaEntrega(db, socio, DESLIGADO)]);
+      expect(res[1]!.status).toBe("fulfilled");
+      if (res[0]!.status === "fulfilled") {
+        const cfg = (await sql<{ ligada: boolean }>`SELECT c.pagar_na_entrega AS ligada FROM loja_pedido_na_entrega n JOIN loja_online_config c ON c.id = n.config_id JOIN loja_pedido o ON o.id = n.loja_pedido_id WHERE o.pedido_id = ${res[0]!.value.pedidoId}`.execute(db)).rows[0]!;
+        expect(cfg.ligada).toBe(true);
+        await cancelarTudo(res[0]!.value.pedidoId);
+      } else expect(String((res[0] as PromiseRejectedResult).reason.message)).toMatch(/não está aceitando pagar na entrega/);
+    }
+    await ligar();
+  });
+});
+
+describe("o histórico: a conta com um pedido concluído pode pagar na entrega", () => {
+  it("com 1 pedido concluído exigido: a conta sem histórico não pode; depois de um pedido fechado (pago e entregue), pode", async () => {
+    await ligar();
+    const m = await pessoa("motoboy");
+    const conta = await contaNova();
+    const r = await pedirNaEntrega(conta, { forma: "pix" });
+    const x = await naRua(m, [r.pedidoId]);
+    await entregue(m, x.entregas[0]!, { forma: "pix" });
+    await ligar({ naEntregaPedidosAntes: 1 });
+    // Entregue, mas ainda sem o Pago: não conta como concluído (e ainda está em aberto).
+    expect((await erroDe(pedirNaEntrega(conta))).message).toMatch(/a caminho|primeiro pedido/);
+    await receber(caixa, x.entregas[0]!, { forma: "pix" });
+    const r2 = await pedirNaEntrega(conta);
+    expect(r2.pedido.naEntrega).toMatchObject({ forma: "dinheiro", valorCentavos: TOTAL });
+    expect((await erroDe(pedirNaEntrega(await contaNova()))).message).toMatch(/primeiro pedido/);
+    await cancelarTudo(r2.pedidoId);
+    await ligar();
+  });
+});

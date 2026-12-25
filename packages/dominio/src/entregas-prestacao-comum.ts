@@ -6,6 +6,7 @@
  * A regra (H19, respondida em 24/12/2026: os sócios decidem na gestão): Nasce "a definir" e só os sócios cadastram. Os formatos são
  * só opções de cadastro; nenhum valor vem preenchido.
  */
+import type { RecebimentoNoCaixa } from "./entregas-na-entrega-comum";
 import { reais } from "./caixa-comum";
 
 export const FORMATOS_DA_REGRA = ["a_definir", "por_entrega", "por_bairro", "diaria"] as const;
@@ -136,10 +137,12 @@ export type PreviaDaPrestacao = {
    */
   impedimento: string | null;
   /**
-   * O dinheiro com o motoboy (o lugar da parte 5, pagar na entrega, H21 respondida: sim, num PR separado). Hoje nada a receber
-   * dele, e nenhum pedido é marcado Pago aqui.
+   * O dinheiro DOS CLIENTES que o motoboy trouxe (pagar na entrega, parte 5, H66): cada pedido entregue destas entregas, com a
+   * forma, o valor e o troco, e se o caixa já recebeu e marcou Pago (ou registrou a falta). `aReceberCentavos`: a soma do que
+   * ainda não foi marcado Pago. Separado do que a casa deve ao motoboy (só no financeiro; H40). A prestação não fecha com
+   * recebimento sem Pago nem falta.
    */
-  dinheiro: { pagarNaEntrega: false; aReceberCentavos: 0 };
+  dinheiro: { pagarNaEntrega: boolean; aReceberCentavos: number; recebimentos: RecebimentoNoCaixa[] };
 };
 
 export type SaidaParaPrestar = { saidaId: number; criadaEm: string; paraPrestar: number; naRua: number };

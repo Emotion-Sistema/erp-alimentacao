@@ -229,6 +229,8 @@ const CHAVES_PERMITIDAS = [
   "etapa", "etapas", "pedidosAFrente", "previsao", "previstoPara", "mudou", "calculadoEm",
   // o código da entrega com o pedido na rua (E29 parte 2, decisão 0073): os 4 números que o cliente mostra ao entregador
   "codigoDeEntrega",
+  // pagar na entrega (E29 parte 5, decisão 0073): a forma, o valor e o troco que o cliente escolheu, e se o caixa já marcou Pago
+  "naEntrega", "valorCentavos", "trocoParaCentavos", "trocoCentavos", "pago",
 ].sort();
 
 async function novaConta() {

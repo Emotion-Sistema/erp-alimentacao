@@ -52,9 +52,13 @@ import { pode } from "./permissoes";
 import { calcularPrecoDoItem } from "./preco-do-item";
 import { contasDeClientes, descontoDaConta, type ConvenioNaCompra } from "./cliente-conta";
 import { textoDosCentavos, type EscolhaDoItem } from "./produtos-comum";
+import { NA_ENTREGA_LIMITES } from "./entregas-na-entrega-comum";
 import { exigir, type Ator } from "./sessao";
 
 export * from "./loja-online-comum";
+
+/** A chave da casa desligada (ou a loja sem entrega): o cliente não paga na entrega. */
+export const NA_ENTREGA_DESLIGADO = "A loja não está aceitando pagar na entrega agora. Pague com Pix ou cartão.";
 
 /** Bairros por unidade (teto de proteção; a casa atende uma cidade). */
 export const BAIRROS_POR_UNIDADE = 300;
@@ -86,6 +90,9 @@ type LinhaDaConfig = {
   unidades_por_pedido: number;
   porcento_do_livre: number;
   porcento_geral_do_livre: number;
+  pagar_na_entrega: boolean;
+  na_entrega_maximo_centavos: number;
+  na_entrega_pedidos_antes: number;
   limite_por_faixa: number | null;
   faixa_minutos: number;
   prazo_extra_min: number;
@@ -93,16 +100,20 @@ type LinhaDaConfig = {
   em: Date;
 };
 
-/** As regras que valem (a última linha da unidade) ou o padrão, e quem mudou por último. */
-export async function configDaLojaOnline(db: Banco, unidadeId: number): Promise<{ config: ConfigDaLojaOnline; ultima: { por: string; em: string } | null }> {
+/**
+ * As regras que valem (a última linha da unidade) ou o padrão, e quem mudou por último. `id`: a linha que vale (o pedido para
+ * pagar na entrega grava a versão que o permitiu; nula: o padrão, sem linha).
+ */
+export async function configDaLojaOnline(db: Banco, unidadeId: number): Promise<{ config: ConfigDaLojaOnline; ultima: { por: string; em: string } | null; id: string | null }> {
   const c = (
-    await sql<LinhaDaConfig>`
-      SELECT c.aceita_entrega, c.aceita_retirada, c.pedido_minimo_centavos, c.frete_gratis_acima_centavos, c.limite_por_faixa,
-        c.faixa_minutos, c.prazo_extra_min, c.pagamento_online, c.abertos_por_cliente, c.unidades_por_pedido, c.porcento_do_livre, c.porcento_geral_do_livre, u.nome AS por, c.em
+    await sql<LinhaDaConfig & { id: string }>`
+      SELECT c.id::text AS id, c.aceita_entrega, c.aceita_retirada, c.pedido_minimo_centavos, c.frete_gratis_acima_centavos, c.limite_por_faixa,
+        c.faixa_minutos, c.prazo_extra_min, c.pagamento_online, c.abertos_por_cliente, c.unidades_por_pedido, c.porcento_do_livre, c.porcento_geral_do_livre,
+        c.pagar_na_entrega, c.na_entrega_maximo_centavos, c.na_entrega_pedidos_antes, u.nome AS por, c.em
       FROM loja_online_config c JOIN usuario u ON u.id = c.por
       WHERE c.unidade_id = ${unidadeId} ORDER BY c.id DESC LIMIT 1`.execute(db)
   ).rows[0];
-  if (!c) return { config: { ...CONFIG_PADRAO_DA_LOJA_ONLINE }, ultima: null };
+  if (!c) return { config: { ...CONFIG_PADRAO_DA_LOJA_ONLINE }, ultima: null, id: null };
   return {
     config: {
       aceitaEntrega: c.aceita_entrega,
@@ -117,9 +128,12 @@ export async function configDaLojaOnline(db: Banco, unidadeId: number): Promise<
       unidadesPorPedido: c.unidades_por_pedido,
       porcentoDoLivre: c.porcento_do_livre,
       porcentoGeralDoLivre: c.porcento_geral_do_livre,
-      pagarNaEntrega: false,
+      pagarNaEntrega: c.pagar_na_entrega,
+      naEntregaMaximoCentavos: c.na_entrega_maximo_centavos,
+      naEntregaPedidosAntes: c.na_entrega_pedidos_antes,
     },
     ultima: { por: c.por, em: new Date(c.em).toISOString() },
+    id: c.id,
   };
 }
 
@@ -216,6 +230,7 @@ export async function cardapioOnline(db: Banco, opcoes: PagamentoNoAmbiente = {}
     simulacao: pagamentoLigado(config, opcoes) && opcoes.simulacao === true,
     formas: pagamentoLigado(config, opcoes) ? (opcoes.formas ?? ["pix"]) : [],
     cartaoPedeCodigo: pagamentoLigado(config, opcoes) && opcoes.cartaoPedeCodigo === true,
+    pagarNaEntrega: config.pagarNaEntrega && config.aceitaEntrega ? { maximoCentavos: config.naEntregaMaximoCentavos, pedidosAntes: config.naEntregaPedidosAntes } : null,
   };
   return {
     loja,
@@ -449,6 +464,23 @@ export async function revisarComConvenio(
     estimativa = { texto: f.texto, previstoPara: f.previstoPara };
   }
 
+  // Pagar na entrega (E29 parte 5, decisão 0073): só na entrega e com a chave da casa ligada; as regras contra pedido falso
+  // (H62) só depois que o pedido estiver pronto (o que impede fechar aparece antes).
+  let naEntrega: RevisaoDoPedidoOnline["naEntrega"] = null;
+  if (entrega && config.pagarNaEntrega && config.aceitaEntrega) {
+    const motivo = impedimentos.length
+      ? null
+      : await motivoSemPagarNaEntrega(db, {
+          config,
+          contaId,
+          totalCentavos: contas.totalCentavos,
+          faturaCentavos: faturaEmpresaCentavos,
+          resgatePontos: troca.pontos,
+          unidades,
+        });
+    naEntrega = { pode: impedimentos.length === 0 && motivo === null, motivo };
+  }
+
   // Os pontos do Clube (parte 3 da 0072): do que a pessoa paga online em produtos, pela versão que vale agora.
   const aPagarCentavos = contas.totalCentavos - faturaEmpresaCentavos;
   const pontos = contaId ? await pontosDoClubeNoPedido(db, contaId, { aPagarCentavos, taxaEntregaCentavos: contas.taxaEntregaCentavos }) : null;
@@ -475,6 +507,7 @@ export async function revisarComConvenio(
     pronto: impedimentos.length === 0,
     podePagar: impedimentos.length === 0 && pagamentoLigado(config, opcoes),
     avisoPagamento: pagamentoLigado(config, opcoes) ? null : AVISO_DO_PAGAMENTO,
+    naEntrega,
   };
   // O desconto do Clube que venceu (decisão 0072): a versão das regras vai gravada no pedido.
   const clube = daConta.desconto?.clube && contas.descontoCentavos > 0 ? daConta.desconto.clube : null;
@@ -513,6 +546,7 @@ async function lojaOnlineNaGestao(db: Banco, quem: Ator): Promise<LojaOnlineNaGe
     faixaComecou: faixa.comecou.toISOString(),
     podePausar: pode(quem.cargoAtivo, "horarios.gerenciar"),
     contasDeClientes: await contasDeClientes(db),
+    podeMudarPagarNaEntrega: pode(quem.cargoAtivo, "delivery.pagar_na_entrega"),
   };
 }
 
@@ -566,17 +600,13 @@ export async function salvarConfigDaLojaOnline(db: Banco, ator: Ator | null, dad
       unidadesPorPedido: d.unidadesPorPedido ?? antes.unidadesPorPedido,
       porcentoDoLivre: d.porcentoDoLivre ?? antes.porcentoDoLivre,
       porcentoGeralDoLivre: d.porcentoGeralDoLivre ?? antes.porcentoGeralDoLivre,
-      pagarNaEntrega: false,
+      // O pagar na entrega fica como estava: só os sócios mudam, pela rota própria (salvarPagarNaEntrega; decisão 0073, H60).
+      pagarNaEntrega: antes.pagarNaEntrega,
+      naEntregaMaximoCentavos: antes.naEntregaMaximoCentavos,
+      naEntregaPedidosAntes: antes.naEntregaPedidosAntes,
     };
     if (JSON.stringify(antes) === JSON.stringify({ ...antes, ...depois })) return;
-    const r = await sql<{ id: string }>`
-      INSERT INTO loja_online_config (unidade_id, aceita_entrega, aceita_retirada, pedido_minimo_centavos, frete_gratis_acima_centavos,
-        limite_por_faixa, faixa_minutos, prazo_extra_min, pagamento_online, abertos_por_cliente, unidades_por_pedido, porcento_do_livre,
-        porcento_geral_do_livre, por)
-      VALUES (${u.id}, ${d.aceitaEntrega}, ${d.aceitaRetirada}, ${d.pedidoMinimoCentavos}, ${d.freteGratisAcimaCentavos}, ${d.limitePorFaixa},
-        ${d.faixaMinutos}, ${d.prazoExtraMin}, ${depois.pagamentoOnline}, ${depois.abertosPorCliente}, ${depois.unidadesPorPedido}, ${depois.porcentoDoLivre},
-        ${depois.porcentoGeralDoLivre}, ${quem.usuarioId})
-      RETURNING id`.execute(trx);
+    const r = await gravarConfig(trx, u.id, depois, quem.usuarioId);
     await auditar(trx, {
       usuarioId: quem.usuarioId,
       acao: "delivery.configurar",
@@ -588,6 +618,91 @@ export async function salvarConfigDaLojaOnline(db: Banco, ator: Ator | null, dad
     });
   });
   return lojaOnlineNaGestao(db, quem);
+}
+
+/** Uma linha nova da configuração (nada se apaga nem muda; vale a última). */
+async function gravarConfig(trx: Banco, unidadeId: number, c: ConfigDaLojaOnline, por: number) {
+  return sql<{ id: string }>`
+    INSERT INTO loja_online_config (unidade_id, aceita_entrega, aceita_retirada, pedido_minimo_centavos, frete_gratis_acima_centavos,
+      limite_por_faixa, faixa_minutos, prazo_extra_min, pagamento_online, abertos_por_cliente, unidades_por_pedido, porcento_do_livre,
+      porcento_geral_do_livre, pagar_na_entrega, na_entrega_maximo_centavos, na_entrega_pedidos_antes, por)
+    VALUES (${unidadeId}, ${c.aceitaEntrega}, ${c.aceitaRetirada}, ${c.pedidoMinimoCentavos}, ${c.freteGratisAcimaCentavos}, ${c.limitePorFaixa},
+      ${c.faixaMinutos}, ${c.prazoExtraMin}, ${c.pagamentoOnline}, ${c.abertosPorCliente}, ${c.unidadesPorPedido}, ${c.porcentoDoLivre},
+      ${c.porcentoGeralDoLivre}, ${c.pagarNaEntrega}, ${c.naEntregaMaximoCentavos}, ${c.naEntregaPedidosAntes}, ${por})
+    RETURNING id`.execute(trx);
+}
+
+const esquemaPagarNaEntrega = z
+  .object(
+    {
+      pagarNaEntrega: z.boolean({ error: "Diga se a loja aceita pagar na entrega." }),
+      naEntregaMaximoCentavos: centavos("Valor máximo do pedido para pagar na entrega", NA_ENTREGA_LIMITES.maximoMin, NA_ENTREGA_LIMITES.maximoMax),
+      naEntregaPedidosAntes: z
+        .number({ error: "Pedidos concluídos antes: número inválido." })
+        .int("Pedidos concluídos antes: número inteiro.")
+        .min(0, `Pedidos concluídos antes: de 0 a ${NA_ENTREGA_LIMITES.pedidosAntesMax}.`)
+        .max(NA_ENTREGA_LIMITES.pedidosAntesMax, `Pedidos concluídos antes: de 0 a ${NA_ENTREGA_LIMITES.pedidosAntesMax}.`),
+    },
+    { error: "Regras em formato inválido." },
+  )
+  .strict();
+
+/**
+ * Pagar na entrega (E29 parte 5, decisão 0073, H60 e H62): a chave geral e os limites contra pedido falso. Só os sócios e o
+ * programador (`delivery.pagar_na_entrega`); o banco confere de novo o cargo de quem grava. Uma linha nova da configuração (as
+ * outras regras ficam como estavam), na auditoria com antes e depois. Igual: não grava.
+ */
+export async function salvarPagarNaEntrega(db: Banco, ator: Ator | null, dados: unknown): Promise<LojaOnlineNaGestao> {
+  const quem = await exigir(db, ator, "delivery.pagar_na_entrega", { tipo: "loja_online_config" });
+  const d = validar(esquemaPagarNaEntrega, dados);
+  const u = await unidadeDoAtor(db, quem);
+  await db.transaction().execute(async (trx) => {
+    await sql`SELECT pg_advisory_xact_lock(hashtext(${`loja_online_config:${u.id}`}))`.execute(trx);
+    const { config: antes } = await configDaLojaOnline(trx, u.id);
+    const depois: ConfigDaLojaOnline = { ...antes, ...d };
+    if (antes.pagarNaEntrega === d.pagarNaEntrega && antes.naEntregaMaximoCentavos === d.naEntregaMaximoCentavos && antes.naEntregaPedidosAntes === d.naEntregaPedidosAntes) return;
+    const r = await gravarConfig(trx, u.id, depois, quem.usuarioId);
+    await auditar(trx, {
+      usuarioId: quem.usuarioId,
+      acao: "delivery.pagar_na_entrega",
+      resultado: "permitido",
+      alvoTipo: "loja_online_config",
+      alvoId: r.rows[0]!.id,
+      detalhes: {
+        antes: { pagarNaEntrega: antes.pagarNaEntrega, naEntregaMaximoCentavos: antes.naEntregaMaximoCentavos, naEntregaPedidosAntes: antes.naEntregaPedidosAntes },
+        depois: d,
+      },
+      ip: quem.ip,
+    });
+  });
+  return lojaOnlineNaGestao(db, quem);
+}
+
+/** Por que a conta não pode pagar na entrega este pedido (nulo: pode). As regras contra pedido falso (H62 da 0073). */
+export async function motivoSemPagarNaEntrega(
+  db: Banco,
+  x: { config: ConfigDaLojaOnline; contaId: number | null; totalCentavos: number; faturaCentavos: number; resgatePontos: number; unidades: number },
+): Promise<string | null> {
+  if (!x.config.pagarNaEntrega || !x.config.aceitaEntrega) return NA_ENTREGA_DESLIGADO;
+  if (!x.contaId) return "Para pagar na entrega, entre na sua conta.";
+  if (x.faturaCentavos > 0) return "No convênio, a empresa paga na fatura: pague a sua parte com Pix ou cartão.";
+  if (x.resgatePontos > 0) return "Com troca por prêmio do Clube, pague com Pix ou cartão.";
+  if (x.unidades > x.config.unidadesPorPedido) return `No máximo ${x.config.unidadesPorPedido} unidades por pedido online. Para um pedido maior, fale com a loja.`;
+  if (x.totalCentavos > x.config.naEntregaMaximoCentavos)
+    return `Pagar na entrega vale para pedidos de até ${textoDosCentavos(x.config.naEntregaMaximoCentavos)}. Pague com Pix ou cartão.`;
+  const r = (
+    await sql<{ feitos: number; aberto: boolean }>`
+      SELECT (SELECT count(*)::int FROM loja_pedido o JOIN pedido_fim f ON f.pedido_id = o.pedido_id AND f.situacao = 'fechado' WHERE o.conta_id = ${x.contaId}) AS feitos,
+        EXISTS (SELECT 1 FROM loja_pedido_na_entrega n JOIN loja_pedido o ON o.id = n.loja_pedido_id LEFT JOIN loja_pedido_contato k ON k.loja_pedido_id = o.id
+                WHERE (o.conta_id = ${x.contaId} OR k.telefone = (SELECT d.telefone FROM cliente_dados d WHERE d.conta_id = ${x.contaId}))
+                  AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = o.pedido_id)) AS aberto`.execute(db)
+  ).rows[0]!;
+  if (r.feitos < x.config.naEntregaPedidosAntes)
+    return x.config.naEntregaPedidosAntes === 1
+      ? "Pagar na entrega fica disponível depois do seu primeiro pedido pago online e entregue."
+      : `Pagar na entrega fica disponível depois de ${x.config.naEntregaPedidosAntes} pedidos pagos online e entregues.`;
+  if (r.aberto) return "Você já tem um pedido para pagar na entrega a caminho. Assim que ele for entregue e pago, pode fazer outro.";
+  return null;
 }
 
 const esquemaBairro = z

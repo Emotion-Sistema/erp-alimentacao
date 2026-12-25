@@ -37,3 +37,10 @@
 .casca .mb-prestacao__fechadas { font-size: 0.875rem; }
 .casca .mb-prestacao__entregas li { display: flex; justify-content: space-between; gap: var(--espaco-3); border-bottom: 1px solid var(--cor-linha); padding: var(--espaco-1) 0; }
 .casca .mb-prestacao__total { margin: var(--espaco-3) 0; }
+/* Pagar na entrega: o dinheiro dos clientes com os motoboys (E29 parte 5, decisão 0073). */
+.casca .mb-dinheiro { margin: 0 0 var(--espaco-3); }
+.casca .mb-dinheiro__lista { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--espaco-2); }
+.casca .mb-dinheiro__linha { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-1) var(--espaco-3); border-bottom: 1px solid var(--cor-linha); padding: var(--espaco-2) 0; }
+.casca .mb-dinheiro__quem, .casca .mb-dinheiro__valor { display: inline-flex; flex-wrap: wrap; gap: var(--espaco-1); align-items: baseline; }
+.casca .mb-dinheiro__botoes { display: inline-flex; flex-wrap: wrap; gap: var(--espaco-2); }
+.casca .mb-dinheiro__form { flex-basis: 100%; }

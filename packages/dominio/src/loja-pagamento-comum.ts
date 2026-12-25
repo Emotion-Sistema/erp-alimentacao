@@ -3,6 +3,7 @@
  * Dinheiro sempre em centavos inteiros.
  */
 import type { AcompanhamentoDoPedido } from "./loja-acompanhar-comum";
+import type { PagarNaEntregaDoPedido } from "./entregas-na-entrega-comum";
 
 /** Como o cliente vê o pedido online (pelo link de acompanhamento). */
 export type SituacaoDoPedidoOnline =
@@ -44,8 +45,13 @@ export type PedidoOnlinePublico = {
    * guardado pelo "Pagar" (com a conta) ou pela lista da conta, e sai com ela (revisão do PR 353, item 1).
    */
   logado: boolean;
-  /** Pix ou cartão (E27 parte 2). Nulo: sem cobrança online (a empresa do convênio paga tudo; parte 3). */
+  /** Pix ou cartão (E27 parte 2). Nulo: sem cobrança online (a empresa do convênio paga tudo; parte 3; ou pagar na entrega). */
   forma: FormaOnline | null;
+  /**
+   * Pagar na entrega (E29 parte 5, decisão 0073): a forma, o valor e o troco; `pago`: o caixa já marcou Pago (depois da
+   * entrega). Nulo: o pedido não é para pagar na entrega. A situação continua "na_fatura" (confirmado sem cobrança online).
+   */
+  naEntrega: (PagarNaEntregaDoPedido & { pago: boolean }) | null;
   /** A frase para o cliente. */
   texto: string;
   receber: "entrega" | "retirada";
@@ -100,6 +106,23 @@ export const TEXTO_DA_SITUACAO_NO_CARTAO: Partial<Record<SituacaoDoPedidoOnline,
   falhou: "Não conseguimos confirmar o pagamento e o pedido não foi feito. Se for cobrado, o valor volta automaticamente para você.",
 };
 export const textoDoPedidoOnline = (s: SituacaoDoPedidoOnline, forma: FormaOnline | null) => (forma === "cartao" ? (TEXTO_DA_SITUACAO_NO_CARTAO[s] ?? TEXTO_DA_SITUACAO[s]) : TEXTO_DA_SITUACAO[s]);
+
+const reaisDe = (c: number) => `R$ ${(c / 100).toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, ".")}`;
+
+/** A frase do pedido para pagar na entrega (E29 parte 5): confirmado sem cobrança; cancelado sem nada cobrado; pago no caixa. */
+export function textoDoPagarNaEntrega(s: SituacaoDoPedidoOnline, p: PagarNaEntregaDoPedido, pago: boolean): string {
+  if (s === "cancelado") return "A loja cancelou este pedido. Nada foi cobrado de você.";
+  if (pago) return "Pedido entregue e pago. Obrigado!";
+  const como =
+    p.forma === "dinheiro"
+      ? p.trocoParaCentavos !== null
+        ? `em dinheiro (troco para ${reaisDe(p.trocoParaCentavos)}: o entregador leva ${reaisDe(p.trocoCentavos)} de troco)`
+        : "em dinheiro (sem troco)"
+      : p.forma === "cartao"
+        ? "no cartão, na maquininha do entregador"
+        : "no Pix, na maquininha do entregador";
+  return `Pedido confirmado e já na cozinha. Você paga ${reaisDe(p.valorCentavos)} na entrega, ${como}. Nada foi cobrado agora.`;
+}
 
 /** Cartão recusado pela operadora (nada cobrado): a tela mostra e o carrinho ganha uma chave nova. */
 export const CARTAO_RECUSADO = "O cartão foi recusado e nada foi cobrado. Tente outro cartão ou o Pix.";

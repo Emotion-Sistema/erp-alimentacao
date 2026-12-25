@@ -14,7 +14,9 @@
  * - Sem sinal (RC-14, critério 3): Cheguei, Entregue (com o código digitado) e Não entregue ficam guardados no aparelho, na
  *   ordem, com a hora do toque e uma chave sorteada; são enviados sozinhos quando a conexão volta. O servidor aceita cada
  *   toque uma vez só (a chave), mesmo se o envio se repetir.
- * - Sem dinheiro (pagar na entrega está desligado; parte 3 e 5).
+ * - Parte 5 (pagar na entrega): o pedido mostra o que receber (a forma que o cliente escolheu, o valor e o troco a levar). No
+ *   Entregue, o motoboy diz como o cliente pagou e, no dinheiro, quanto ele deu (o troco aparece na hora). Isso NÃO é Pago: na
+ *   volta, o caixa recebe o dinheiro (ou confere o comprovante da maquininha) e marca Pago. O toque sem sinal guarda isso junto.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Aviso, Botao, SeloDeSituacao, type Situacao } from "@erp/interface";
@@ -33,6 +35,8 @@ import {
   type SituacaoDaEntrega,
 } from "@erp/dominio/entregas";
 import { reais } from "@erp/dominio/caixa";
+import { centavosDoTexto } from "@erp/dominio/produtos";
+import { FORMAS_NA_ENTREGA, NOME_DA_FORMA_NA_ENTREGA, textoDoReceber, type FormaNaEntrega } from "@erp/dominio/entregas-na-entrega";
 import { chamar } from "../chamar";
 import { AreaDeTexto, BotaoExemplos, Campo, Selecao } from "../Campo";
 import "./entregas.css";
@@ -49,7 +53,18 @@ const chaveDaFila = (usuarioId: number) => `${CHAVE_PENDENTES}:${usuarioId}`;
 
 type Passo = "cheguei" | "entregue" | "nao_entregue";
 /** Um toque guardado: a chave sorteada (o servidor aceita uma vez só), a hora do toque e o que foi digitado. */
-type Toque = { chave: string; entregaId: number; passo: Passo; cliente: string; tocadoEm: string; codigo?: string; motivo?: MotivoNaoEntregue; observacao?: string };
+type Toque = {
+  chave: string;
+  entregaId: number;
+  passo: Passo;
+  cliente: string;
+  tocadoEm: string;
+  codigo?: string;
+  motivo?: MotivoNaoEntregue;
+  observacao?: string;
+  /** Pagar na entrega (parte 5): como o cliente pagou e, no dinheiro, quanto deu. */
+  recebimento?: { forma: FormaNaEntrega; recebidoCentavos?: number };
+};
 
 function lerPendentes(usuarioId: number | null): Toque[] {
   if (usuarioId === null) return [];
@@ -176,6 +191,9 @@ export function MinhasEntregas() {
   /** A entrega com o código aberto (o Entregue) e o que foi digitado. */
   const [codigoAberto, setCodigoAberto] = useState<number | null>(null);
   const [codigo, setCodigo] = useState("");
+  /** Pagar na entrega (parte 5): como o cliente pagou e quanto deu (dinheiro), no formulário do Entregue. */
+  const [formaRecebida, setFormaRecebida] = useState<FormaNaEntrega>("dinheiro");
+  const [recebidoTexto, setRecebidoTexto] = useState("");
   const [pendentes, setPendentes] = useState<Toque[]>([]);
   const enviando = useRef(false);
   const conhecidas = useRef<Set<number> | null>(null);
@@ -275,6 +293,7 @@ export function MinhasEntregas() {
           ...(t.codigo ? { codigo: t.codigo } : {}),
           ...(t.motivo ? { motivo: t.motivo } : {}),
           ...(t.observacao ? { observacao: t.observacao } : {}),
+          ...(t.recebimento ? { recebimento: t.recebimento } : {}),
         };
         const r = await chamar("/api/entregas/passo", "POST", corpo, { manterAoSair: true });
         if (semSinal(r.status)) break;
@@ -347,8 +366,13 @@ export function MinhasEntregas() {
     const livre = naRua && !guardados.some((t) => t.passo !== "cheguei");
     const terminou = TERMINOU.includes(e.situacao);
     const c = e.confirmacao;
-    // O campo do código só enquanto o servidor pede o código (travado ou liberado pelo caixa, ele some).
-    const codigoNaTela = livre && codigoAberto === e.entregaId && c?.situacao === "pedir";
+    // O campo do código só enquanto o servidor pede o código (travado ou liberado pelo caixa, ele some). No pagar na entrega, o
+    // formulário do Entregue abre também liberado sem código (para dizer o que recebeu).
+    const pedeCodigo = c?.situacao === "pedir";
+    const ne = e.naEntrega;
+    const codigoNaTela = livre && codigoAberto === e.entregaId && (pedeCodigo || (!!ne && c?.situacao === "sem_codigo"));
+    const recebidoCentavos = centavosDoTexto(recebidoTexto);
+    const recebimentoOk = !ne || formaRecebida !== "dinheiro" || (recebidoCentavos !== null && recebidoCentavos >= ne.valorCentavos);
     const endereco = `${e.endereco.rua}, ${e.endereco.numero}${e.endereco.complemento ? `, ${e.endereco.complemento}` : ""}`;
     return (
       <li key={e.entregaId} className="en-entrega" data-testid={`entrega-${e.entregaId}`}>
@@ -392,8 +416,14 @@ export function MinhasEntregas() {
                 </li>
               ))}
             </ul>
-            <p className="en-receber">{e.aReceberCentavos === 0 ? "Pago online: nada a receber." : `Receber: ${reais(e.aReceberCentavos)}`}</p>
+            <p className="en-receber" data-testid={`receber-${e.entregaId}`}>{ne ? textoDoReceber(ne, reais) : "Pago online: nada a receber."}</p>
           </>
+        )}
+        {e.recebido && (
+          <p className="en-receber" data-testid={`recebido-${e.entregaId}`}>
+            {`Recebido: ${reais(e.recebido.valorCentavos)} em ${NOME_DA_FORMA_NA_ENTREGA[e.recebido.forma].toLocaleLowerCase("pt-BR")}`}
+            {e.recebido.trocoCentavos > 0 ? ` (troco de ${reais(e.recebido.trocoCentavos)})` : ""}. Entregue ao caixa na volta: só o caixa marca Pago.
+          </p>
         )}
         {terminou && (
           <p className="en-suave">
@@ -426,13 +456,24 @@ export function MinhasEntregas() {
                 Cheguei
               </Botao>
             )}
-            {c?.situacao === "sem_codigo" ? (
+            {c?.situacao === "sem_codigo" && !ne ? (
               <Botao variante={proxima ? "primario" : "secundario"} disabled={ocupado} onClick={() => void tocar({ entregaId: e.entregaId, passo: "entregue", cliente: e.cliente })}>
                 Entregue
               </Botao>
             ) : (
-              c?.situacao === "pedir" && (
-                <Botao variante={proxima ? "primario" : "secundario"} disabled={ocupado} onClick={() => (setCodigoAberto(e.entregaId), setCodigo(""), setErro(""), setOk(""))}>
+              (c?.situacao === "pedir" || c?.situacao === "sem_codigo") && (
+                <Botao
+                  variante={proxima ? "primario" : "secundario"}
+                  disabled={ocupado}
+                  onClick={() => (
+                    setCodigoAberto(e.entregaId),
+                    setCodigo(""),
+                    setFormaRecebida(ne?.forma ?? "dinheiro"),
+                    setRecebidoTexto(ne?.trocoParaCentavos ? reais(ne.trocoParaCentavos).replace("R$ ", "") : ne ? reais(ne.valorCentavos).replace("R$ ", "") : ""),
+                    setErro(""),
+                    setOk("")
+                  )}
+                >
                   Entregue
                 </Botao>
               )
@@ -448,10 +489,48 @@ export function MinhasEntregas() {
             aria-label={`Código de ${e.cliente}`}
             onSubmit={(ev) => {
               ev.preventDefault();
-              void tocar({ entregaId: e.entregaId, passo: "entregue", cliente: e.cliente, codigo });
+              if (!recebimentoOk) return;
+              void tocar({
+                entregaId: e.entregaId,
+                passo: "entregue",
+                cliente: e.cliente,
+                ...(pedeCodigo ? { codigo } : {}),
+                ...(ne ? { recebimento: { forma: formaRecebida, ...(formaRecebida === "dinheiro" ? { recebidoCentavos: recebidoCentavos! } : {}) } } : {}),
+              });
             }}
           >
             <BotaoExemplos />
+            {ne && (
+              <>
+                <Selecao
+                  rotulo="Como o cliente pagou"
+                  explicacao={`O cliente escolheu ${NOME_DA_FORMA_NA_ENTREGA[ne.forma].toLocaleLowerCase("pt-BR")}. Se mudou na porta, escolha a de verdade. Isto não é Pago: o caixa confere na volta.`}
+                  exemplo="Dinheiro"
+                  value={formaRecebida}
+                  onChange={(ev) => setFormaRecebida(ev.target.value as FormaNaEntrega)}
+                  opcoes={FORMAS_NA_ENTREGA.map((f) => ({ valor: f, texto: NOME_DA_FORMA_NA_ENTREGA[f] }))}
+                />
+                {formaRecebida === "dinheiro" && (
+                  <Campo
+                    rotulo="Quanto o cliente deu"
+                    explicacao={`O pedido é ${reais(ne.valorCentavos)}. ${
+                      recebidoCentavos !== null && recebidoCentavos >= ne.valorCentavos
+                        ? `Troco: ${reais(recebidoCentavos - ne.valorCentavos)}.`
+                        : "Escreva o valor da nota (ou o valor exato, sem troco)."
+                    }`}
+                    exemplo="50,00"
+                    prefixo="R$"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    maxLength={9}
+                    value={recebidoTexto}
+                    onChange={(ev) => setRecebidoTexto(ev.target.value)}
+                    data-testid={`recebido-campo-${e.entregaId}`}
+                  />
+                )}
+              </>
+            )}
+            {pedeCodigo && (
             <Campo
               rotulo="Código do cliente"
               explicacao={`Os 4 números que o cliente vê na página do pedido. Peça para ele mostrar. ${
@@ -465,8 +544,9 @@ export function MinhasEntregas() {
               value={codigo}
               onChange={(ev) => setCodigo(ev.target.value.replace(/\D/g, "").slice(0, 4))}
             />
+            )}
             <div className="en-acoes">
-              <Botao type="submit" disabled={ocupado || codigo.length !== 4}>
+              <Botao type="submit" disabled={ocupado || (pedeCodigo && codigo.length !== 4) || !recebimentoOk}>
                 Confirmar a entrega
               </Botao>
               <Botao variante="secundario" type="button" onClick={() => setCodigoAberto(null)}>
