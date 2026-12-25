@@ -22,7 +22,7 @@
   com o atendente ("Plano da mesa ok"): o código do Clube na comanda serve só para o alerta de alergia e a cortesia; pontos,
   troca e desconto só nos pedidos pelo app (inclusive pelo QR Code da mesa); substitui a parte da H99/H100 sobre pontos e
   troca pelo atendente; hipóteses H160 a H167 (seção "Pedido com o atendente"). Parte 5e (o Clube no QR da mesa; migração
-  0112, branch `feat/s12-clube-p5e-qr-mesa`, PR 419; hipóteses H170 a H193).** Nada no ar.
+  0112, branch `feat/s12-clube-p5e-qr-mesa`, PR 419; hipóteses H170 a H196).** Nada no ar.
 - Assunto da sessão: S12 Clube E-MOTION (RC-21; RC-07 S12; RC-13 §3a; RC-17; RC-06; ideias 12 e 21)
 - Continua: 0024 (base do Clube e o adendo de 17/12: só os sócios mudam, cada troca vale daqui para frente), 0053 (conta
   do cliente), 0057 a 0060 (pagamento online, convênio e papel da loja), 0061 e 0062 (desconto de funcionário), 0066
@@ -605,7 +605,7 @@ Regras do responsável que esta parte segue: prêmios, o preço em pontos de cad
   só pode mudar para pontos; nenhum caminho cria ou liga um presente em R$.
 
 ### Evidência dos ajustes de 23/12/2026 (migração 0097)
-- `packages/dominio/testes/clube-entradas.teste.ts` (24 testes; PostgreSQL real; a entrada pelo `erp_loja`, a conferência pelo
+- `packages/dominio/testes/clube-entradas.teste.ts` (27 testes; PostgreSQL real; a entrada pelo `erp_loja`, a conferência pelo
   `erp_app`, o prazo pelo `erp_worker`): o CPF sozinho; cada par (nascimento e endereço, nascimento e telefone, endereço e
   telefone) e os três; um critério só não bloqueia (nem um critério com cada uma de duas contas); quem saiu entra de novo; a
   normalização do endereço e do telefone (com e sem o 9); a mesma resposta e o mesmo tempo para o CPF, o par e a entrada já
@@ -1473,6 +1473,21 @@ de alergia e a cortesia (ajuste 5c na `main`, H160 a H167: sem pontos, sem troca
 - **B6 (o prêmio soma com o desconto do Clube, H178):** mantido como está (coerente com a RC-13); o coordenador leva ao
   responsável.
 
+### Hipóteses da revisão do PR 419 (3ª rodada, os 3 BAIXO; todas reversíveis)
+- **H194. O funcionário que volta ao serviço** (BAIXO 1): no envio, o item do celular não fica com o membro (sem desconto e
+  sem pontos) quando quem envia é o funcionário ligado àquela conta, ou quando essa pessoa está em serviço naquela hora (a
+  mesma regra da H187: sessão da equipe valendo, de turno, cargo da unidade). Ex.: saiu do turno, ligou o Clube, voltou ao
+  serviço antes do envio. A prévia do celular também zera enquanto ela está em serviço. **Recomendação:** assim.
+- **H195. O "para quem" direto pela loja** (BAIXO 2): a loja só grava direto a escolha dos itens de um pedido da loja online
+  (com `loja_pedido`; o "Pagar" grava a escolha depois do `loja_pedido`, na mesma transação); o resto só pelas funções (a do
+  celular e a do atendente). **Recomendação:** assim.
+- **H196. Aumentar a quantidade depois de sair da conta** (BAIXO 3): aumentar a quantidade de um item do membro sem uma sessão
+  da conta valendo no celular (saiu da conta, ou ela venceu), por qualquer pessoa, grava a quantidade de antes como o máximo
+  do membro naquele item (`pedido_item_clube_limite`, a menor vale; diminuir e aumentar de novo não devolve). No envio,
+  `pedido_item_clube.quantidade` guarda as unidades do membro; o desconto e os pontos ficam só nelas; o resto do item fica sem
+  dono. A prévia do celular segue a mesma conta (`clube_mesa_previa`). **Alternativa:** o aumento criar um item novo (o toque
+  repetido criaria itens a mais, sem a conferência do "de"). **Recomendação:** assim.
+
 ### Evidência da parte 5e (25/12/2026)
 - `packages/dominio/testes/clube-mesa.teste.ts` (18 testes; PostgreSQL real; a mesa e a conta pelo `erp_loja`, a comanda, o caixa
   e a produção pelo `erp_app`, duas conexões de cada nas disputas): ligar (ao entrar com a conta, sem conta, não membro, depois,
@@ -1488,7 +1503,10 @@ de alergia e a cortesia (ajuste 5c na `main`, H160 a H167: sem pontos, sem troca
   H176); a revisão do PR 419: o convênio da empresa no lugar do Clube (R$ 8,00 contra R$ 9,10) e o da pessoa recusado, o
   funcionário de turno recusado e fora do serviço ligado (o alerta e a linha), o "para quem" direto da loja recusado e a troca
   com a sessão de outra conta recusada, sair da conta no celular (o item de depois sem dono; entrou e tocou, vale de novo), o
-  código e o celular da mesma conta (os pontos só na linha do celular), ligar e desistir sem gastar a vez;
+  código e o celular da mesma conta (os pontos só na linha do celular), ligar e desistir sem gastar a vez; a 3ª rodada: o
+  funcionário que sai do turno, liga e volta (o envio do colega e o dele mesmo sem dono; fora do serviço, com dono), o "para
+  quem" direto da loja num pedido do balcão recusado, o aumento depois de sair da conta (1 de 3 unidades da Ana: R$ 4,55 de
+  desconto e 40 pontos, a prévia igual);
   o registro dos sócios com o QR (a linha de cada celular: a mesa, o celular, o desconto do Clube de R$ 4,55, a troca de 40
   pontos, R$ 40,95 pagos e 40 pontos; o desconto de 15% do caixa no lugar do Clube, R$ 77,35 e 77 pontos; "a definir"; o limite
   do dia; o celular tirado; a ficha com as mesmas linhas; o filtro de quem digitou sem os celulares; nada de CPF ou alergia); a troca (a chave, tirar devolve, 1 unidade, RC-01 uma baixa e o reenvio sem baixa nem ticket, o prêmio e o desconto
@@ -1498,9 +1516,9 @@ de alergia e a cortesia (ajuste 5c na `main`, H160 a H167: sem pontos, sem troca
   de pedir para confirmar o celular não muda, depois da cozinha ninguém muda; o ticket com o alerta só no prato do titular); os
   papéis (ninguém grava direto; o gatilho do envio é a única porta; nada muda nem se apaga).
 - `packages/banco/testes/migracao-0112.teste.ts`: as de depois voltam antes; ida (as tabelas, o gatilho só na passagem para
-  "enviada", os gatilhos da marca de pontos e da hora, a marca do primeiro envio, só de inserção (4 tabelas), as 18 funções novas e as 9 trocadas com o caminho de busca fixo, as chaves por conta, as
+  "enviada", os gatilhos da marca de pontos e da hora, a marca do primeiro envio, só de inserção (5 tabelas), o limite do membro no aumento, as 23 funções novas e as 9 trocadas com o caminho de busca fixo, as chaves por conta, as
   permissões de cada papel, nada para PUBLIC); volta recusada com celular ligado; volta (as 9 funções letra por letra, as chaves
-  de antes, nada fica); ida de novo. `migracao-0111.teste.ts` passou a voltar as de depois antes de comparar (a 0112 troca os
+  de antes, nada fica); ida de novo. as de depois (a 0113 inclusive) voltam antes; `migracao-0111.teste.ts` passou a voltar as de depois antes de comparar (a 0112 troca os
   pontos da comanda e o teto do dia).
 - `packages/dominio/testes/mesa-qr.teste.ts` (o texto novo, o aviso informativo, quem pediu para confirmar no mapa),
   `loja-papel.teste.ts` (as 5 funções da loja), `central-de-alertas.teste.ts` (o alerta novo), `apps/gestao/testes/matriz-api.teste.ts` (a rota nova, cargo por cargo), o

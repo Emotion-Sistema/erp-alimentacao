@@ -198,6 +198,7 @@ describe("o papel da loja pública (erp_loja)", () => {
       "clube_mesa_descontos(integer)",
       "clube_mesa_ligar(text,text)",
       "clube_mesa_para_outra(text,text,integer)",
+      "clube_mesa_previa(text)",
       "clube_mesa_trocar(text,text,integer,integer)",
       // Migração 0108 (parte 6b da 0072): o "Não quero mais ofertas" da notificação (só desliga as ofertas da conta do código).
       "clube_ofertas_descadastrar(text)",
@@ -237,6 +238,7 @@ describe("o papel da loja pública (erp_loja)", () => {
       "clube_mesa_descontos(integer)",
       "clube_mesa_ligar(text,text)",
       "clube_mesa_para_outra(text,text,integer)",
+      "clube_mesa_previa(text)",
       "clube_mesa_trocar(text,text,integer,integer)",
       // Migração 0108: as ofertas (acima).
       "clube_ofertas_descadastrar(text)",

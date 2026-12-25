@@ -107,3 +107,18 @@ export type SuspensaoDoPagarNaEntrega = {
   porque: string;
   em: string;
 };
+
+/** Quem é avisado do Não entregue com "Outro motivo" num pedido para pagar na entrega (H79): a gerência e os sócios. */
+export const AVISADOS_DO_OUTRO_MOTIVO = ["gerente", "gerente_geral", "dono", "administrador"] as const;
+
+/** Um Não entregue com "Outro motivo" de um pedido para pagar na entrega, esperando os sócios decidirem se suspendem (H79). */
+export type ParaDecidirDoPagarNaEntrega = {
+  lojaPedidoId: number;
+  pedidoId: number;
+  rotulo: string;
+  bairro: string | null;
+  /** O que o motoboy escreveu no "Outro motivo". */
+  observacao: string | null;
+  motoboy: string;
+  em: string;
+};

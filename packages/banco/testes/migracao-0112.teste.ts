@@ -76,6 +76,11 @@ const NOVAS = [
   "pedido_clube_ganha_pontos()",
   "mesa_sessao_clube_hora_do_banco()",
   "clube_mesa_link_do_item(integer)",
+  "clube_mesa_acesso_valendo(integer)",
+  "clube_mesa_quantidade_do_dono(integer)",
+  "pedido_item_limite_do_clube()",
+  "clube_conta_em_servico(integer, integer)",
+  "clube_mesa_previa(text)",
   "clube_mesa_ligar(text, text)",
   "clube_mesa_da_sessao(text, text)",
   "pedido_rodada_clube_da_mesa()",
@@ -88,7 +93,7 @@ const NOVAS = [
   "clube_ganho_da_comanda_da_conta(integer, integer)",
   "pedido_item_clube_so_pelo_envio()",
 ];
-const TABELAS = ["mesa_sessao_clube", "mesa_sessao_clube_acesso", "mesa_sessao_clube_pontos", "pedido_item_clube"];
+const TABELAS = ["mesa_sessao_clube", "mesa_sessao_clube_acesso", "mesa_sessao_clube_pontos", "pedido_item_clube", "pedido_item_clube_limite"];
 const definicoes = async () => Promise.all(TROCADAS.map(async (f) => (await q<{ d: string }>("SELECT pg_get_functiondef($1::regprocedure) AS d", [f]))[0]!.d));
 const tabelas = async () =>
   (await q<{ t: string }>("SELECT c.relname::text AS t FROM pg_class c WHERE c.relname = ANY ($1::text[]) AND c.relkind = 'r' ORDER BY 1", [TABELAS])).map((r) => r.t);
@@ -122,6 +127,10 @@ const privilegios = async () =>
       has_function_privilege('erp_app', 'clube_mesa_membros(integer)', 'EXECUTE') AS app_membros,
       has_function_privilege('erp_worker', 'clube_mesa_membros(integer)', 'EXECUTE') AS worker_membros,
       has_function_privilege('erp_app', 'clube_mesa_da_sessao(text, text)', 'EXECUTE') AS app_sessao,
+      has_function_privilege('erp_loja', 'clube_mesa_previa(text)', 'EXECUTE') AS loja_previa,
+      has_function_privilege('erp_app', 'clube_mesa_previa(text)', 'EXECUTE') AS app_previa,
+      has_table_privilege('erp_loja', 'pedido_item_clube_limite', 'SELECT') AS loja_le_limite,
+      has_table_privilege('erp_app', 'pedido_item_clube_limite', 'INSERT') AS app_insere_limite,
       EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
               WHERE p.oid = ANY ((SELECT array_agg(to_regprocedure(x)) FROM unnest($1::text[]) x)::oid[]) AND a.grantee = 0) AS publico`, [NOVAS])
   )[0]!;
@@ -134,6 +143,8 @@ const semGatilhos = async (texto: string) => {
 
 describe("migração 0112: o Clube no QR da mesa; ida, volta recusada, volta letra por letra e ida", () => {
   it("a ida cria as tabelas, o gatilho e as funções; a volta é recusada com celular ligado; a volta devolve as funções; a ida de novo", { timeout: 120_000 }, async () => {
+    // As de depois (a 0113 do pagar na entrega, PR 421, e as que vierem) voltaram antes da 0112.
+    expect(depois).toContain("0113");
     expect(await tabelas()).toEqual([]);
     expect(await novas()).toEqual([]);
     const antes = { defs: await definicoes(), chaves: await chaves() };
@@ -149,7 +160,7 @@ describe("migração 0112: o Clube no QR da mesa; ida, volta recusada, volta let
     expect(trocadas[8]).toContain("clube_dono_app_do_item");
     // A marca de pontos decidida pelo banco (revisão do PR 419): na inserção em pedido_clube; a do celular, no primeiro envio
     // (mesa_sessao_clube_pontos, pelo gatilho do envio). A hora do banco no celular e nos acessos; a guarda do "para quem".
-    expect((await q<{ n: number }>("SELECT count(*)::int AS n FROM pg_trigger WHERE tgname IN ('pedido_clube_ganha_pontos', 'mesa_sessao_clube_hora_do_banco', 'mesa_sessao_clube_acesso_hora_do_banco', 'pedido_item_para_quem_da_mesa') AND NOT tgisinternal"))[0]!.n).toBe(4);
+    expect((await q<{ n: number }>("SELECT count(*)::int AS n FROM pg_trigger WHERE tgname IN ('pedido_clube_ganha_pontos', 'mesa_sessao_clube_hora_do_banco', 'mesa_sessao_clube_acesso_hora_do_banco', 'pedido_item_para_quem_da_mesa', 'pedido_item_limite_do_clube') AND NOT tgisinternal"))[0]!.n).toBe(5);
     expect((await q<{ d: string }>("SELECT pg_get_functiondef('pedido_rodada_clube_da_mesa()'::regprocedure) AS d"))[0]!.d).toContain("mesa_sessao_clube_pontos");
     expect(trocadas[1]).toContain("clube_mesa_descontos_por_conta");
     expect(trocadas[4]).toContain("clube_premios_do_dono");
@@ -191,6 +202,10 @@ describe("migração 0112: o Clube no QR da mesa; ida, volta recusada, volta let
       app_membros: true,
       worker_membros: false,
       app_sessao: false,
+      loja_previa: true,
+      app_previa: false,
+      loja_le_limite: false,
+      app_insere_limite: false,
       publico: false,
     });
 
@@ -205,7 +220,7 @@ describe("migração 0112: o Clube no QR da mesa; ida, volta recusada, volta let
     expect(await novas()).toEqual([]);
     expect(await definicoes()).toEqual(antes.defs);
     expect(await chaves()).toEqual(antes.chaves);
-    expect((await q("SELECT 1 FROM pg_trigger WHERE tgname IN ('pedido_rodada_clube_da_mesa', 'pedido_clube_ganha_pontos', 'pedido_item_para_quem_da_mesa')")).length).toBe(0);
+    expect((await q("SELECT 1 FROM pg_trigger WHERE tgname IN ('pedido_rodada_clube_da_mesa', 'pedido_clube_ganha_pontos', 'pedido_item_para_quem_da_mesa', 'pedido_item_limite_do_clube')")).length).toBe(0);
 
     expect(await migrar(URL, calado)).toEqual(["0112", ...[...depois].reverse()]);
     expect(await definicoes()).toEqual(trocadas);

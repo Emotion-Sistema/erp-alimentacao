@@ -352,11 +352,13 @@ describe("o 'para quem' no pedido (H32, H34) e o alerta na cozinha (H33)", () =>
     const [semEscolha] = await itensDoPedido(outro);
     const e = await erroDe(sql`INSERT INTO pedido_item_para_quem (pedido_item_id, para) VALUES (${semEscolha!.id}, 'outra')`.execute(loja));
     expect(e.message).toMatch(/antes de o item ir para a cozinha/);
-    // A hora vem do banco, mesmo se quem grava mandar outra.
+    // A hora vem do banco, mesmo se quem grava mandar outra (o gatilho vale para todos; aqui pelo banco de teste, porque a loja
+    // só grava direto a escolha de um pedido da loja online, com loja_pedido: H195 da 0072, revisão do PR 419).
     const pid = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, canal, nome, aberto_por) VALUES ((SELECT id FROM site_unidade), 'retirada', 'delivery', 'Hora Alergias', ${socio.usuarioId}) RETURNING id`.execute(db)).rows[0]!.id;
     const rid = (await sql<{ id: number }>`INSERT INTO pedido_rodada (pedido_id, numero, criada_por) VALUES (${pid}, 1, ${socio.usuarioId}) RETURNING id`.execute(db)).rows[0]!.id;
     const iid = (await sql<{ id: number }>`INSERT INTO pedido_item (rodada_id, produto_id, quantidade, lancado_por) VALUES (${rid}, ${prato}, 1, ${socio.usuarioId}) RETURNING id`.execute(db)).rows[0]!.id;
-    await sql`INSERT INTO pedido_item_para_quem (pedido_item_id, para, em) VALUES (${iid}, 'titular', '2001-01-01')`.execute(loja);
+    expect((await erroDe(sql`INSERT INTO pedido_item_para_quem (pedido_item_id, para) VALUES (${iid}, 'titular')`.execute(loja))).message).toMatch(/fora da loja online/);
+    await sql`INSERT INTO pedido_item_para_quem (pedido_item_id, para, em) VALUES (${iid}, 'titular', '2001-01-01')`.execute(db);
     expect((await sql<{ ok: boolean }>`SELECT em > now() - interval '1 minute' AS ok FROM pedido_item_para_quem WHERE pedido_item_id = ${iid}`.execute(db)).rows[0]!.ok).toBe(true);
     await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${pid}, 'cancelado', ${socio.usuarioId})`.execute(db);
   });

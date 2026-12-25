@@ -30,6 +30,7 @@ import {
   type PagarNaEntregaDoPedido,
   type RecebimentoDoMotoboy,
   type RecebimentoNoCaixa,
+  type ParaDecidirDoPagarNaEntrega,
   type SuspensaoDoPagarNaEntrega,
 } from "./entregas-na-entrega-comum";
 import { letrasDe } from "./entregas-prestacao-comum";
@@ -442,14 +443,15 @@ export async function registrarFaltaDoMotoboy(db: Banco, ator: Ator | null, dado
 export async function suspensoesDoPagarNaEntrega(db: Banco, ator: Ator | null): Promise<SuspensaoDoPagarNaEntrega[]> {
   const quem = await exigir(db, ator, "delivery.pagar_na_entrega", { tipo: "loja_na_entrega_liberacao" });
   if (!quem.unidadeId) throw new ErroDeRegra("sem_permissao", "Escolha a unidade em que está trabalhando.");
-  const r = await sql<{ id: number; pedido_id: number; nome: string | null; bairro: string | null; motivo: string | null; nao_em: Date | null; cancelado_em: Date | null }>`
+  const r = await sql<{ id: number; pedido_id: number; nome: string | null; bairro: string | null; motivo: string | null; nao_em: Date | null; cancelado_em: Date | null; decidido_em: Date | null }>`
     SELECT o.id, o.pedido_id, p.nome,
       (SELECT v.nome FROM loja_online_bairro_versao v WHERE v.bairro_id = o.bairro_id AND v.em <= o.criado_em ORDER BY v.id DESC LIMIT 1) AS bairro,
       (SELECT x.motivo FROM entrega e JOIN entrega_evento x ON x.entrega_id = e.id AND x.tipo = 'nao_entregue'
          WHERE e.pedido_id = o.pedido_id AND x.motivo IN ('ausente', 'recusou', 'endereco_errado') ORDER BY x.id DESC LIMIT 1) AS motivo,
       (SELECT x.em FROM entrega e JOIN entrega_evento x ON x.entrega_id = e.id AND x.tipo = 'nao_entregue'
          WHERE e.pedido_id = o.pedido_id AND x.motivo IN ('ausente', 'recusou', 'endereco_errado') ORDER BY x.id DESC LIMIT 1) AS nao_em,
-      (SELECT c.em FROM loja_na_entrega_cancelamento c WHERE c.loja_pedido_id = o.id AND c.a_pedido_do_cliente) AS cancelado_em
+      (SELECT c.em FROM loja_na_entrega_cancelamento c WHERE c.loja_pedido_id = o.id AND c.a_pedido_do_cliente) AS cancelado_em,
+      (SELECT d.em FROM loja_na_entrega_decisao d WHERE d.loja_pedido_id = o.id AND d.suspende) AS decidido_em
     FROM loja_pedido_na_entrega n JOIN loja_pedido o ON o.id = n.loja_pedido_id JOIN pedido p ON p.id = o.pedido_id
     WHERE p.unidade_id = ${quem.unidadeId} AND loja_na_entrega_incidente(o.id)
       AND NOT EXISTS (SELECT 1 FROM loja_na_entrega_liberacao l WHERE l.loja_pedido_id = o.id)
@@ -461,8 +463,10 @@ export async function suspensoesDoPagarNaEntrega(db: Banco, ator: Ator | null): 
     bairro: x.bairro,
     porque: x.nao_em
       ? `Não entregue: ${x.motivo ? (NOME_DO_MOTIVO[x.motivo as keyof typeof NOME_DO_MOTIVO] ?? x.motivo) : "sem motivo"}${x.cancelado_em ? ", depois cancelado a pedido do cliente" : ""}`
-      : "Cancelado a pedido do cliente",
-    em: (x.cancelado_em ?? x.nao_em)!.toISOString(),
+      : x.cancelado_em
+        ? "Cancelado a pedido do cliente"
+        : "Não entregue por outro motivo: os sócios decidiram suspender",
+    em: (x.cancelado_em ?? x.nao_em ?? x.decidido_em)!.toISOString(),
   }));
 }
 
@@ -509,5 +513,80 @@ export async function liberarPagarNaEntrega(db: Banco, ator: Ator | null, dados:
       ip: quem.ip,
     });
     return { lojaPedidoId: d.lojaPedidoId, repetido: false };
+  });
+}
+
+// ---------------------------------------------------------------- os sócios: o "Outro motivo" para decidir (H79)
+
+/** Os Não entregue com "Outro motivo" de pedidos para pagar na entrega ainda sem a decisão dos sócios (`delivery.pagar_na_entrega`). */
+export async function paraDecidirDoPagarNaEntrega(db: Banco, ator: Ator | null): Promise<ParaDecidirDoPagarNaEntrega[]> {
+  const quem = await exigir(db, ator, "delivery.pagar_na_entrega", { tipo: "loja_na_entrega_decisao" });
+  if (!quem.unidadeId) throw new ErroDeRegra("sem_permissao", "Escolha a unidade em que está trabalhando.");
+  const r = await sql<{ id: number; pedido_id: number; nome: string | null; bairro: string | null; observacao: string | null; motoboy: string; em: Date }>`
+    SELECT o.id, o.pedido_id, p.nome,
+      (SELECT v.nome FROM loja_online_bairro_versao v WHERE v.bairro_id = o.bairro_id AND v.em <= o.criado_em ORDER BY v.id DESC LIMIT 1) AS bairro,
+      x.observacao, u.nome AS motoboy, x.em
+    FROM loja_pedido_na_entrega n JOIN loja_pedido o ON o.id = n.loja_pedido_id JOIN pedido p ON p.id = o.pedido_id
+    JOIN LATERAL (SELECT y.observacao, y.em, y.por FROM entrega e JOIN entrega_evento y ON y.entrega_id = e.id AND y.tipo = 'nao_entregue'
+                  WHERE e.pedido_id = o.pedido_id AND y.motivo = 'outro' ORDER BY y.id DESC LIMIT 1) x ON true
+    JOIN usuario u ON u.id = x.por
+    WHERE p.unidade_id = ${quem.unidadeId} AND loja_na_entrega_para_decidir(o.id)
+    ORDER BY o.id DESC LIMIT 200`.execute(db);
+  return r.rows.map((x) => ({
+    lojaPedidoId: x.id,
+    pedidoId: x.pedido_id,
+    rotulo: `Entrega: ${primeiroNome(x.nome) ?? x.pedido_id}`,
+    bairro: x.bairro,
+    observacao: x.observacao,
+    motoboy: x.motoboy,
+    em: x.em.toISOString(),
+  }));
+}
+
+const esquemaDecidir = z
+  .object(
+    {
+      lojaPedidoId: z.number({ error: "Pedido inválido." }).int().positive().max(MAIOR_ID),
+      suspender: z.boolean({ error: "Diga se suspende ou não." }),
+      motivo: z
+        .string({ error: "Escreva o motivo da decisão." })
+        .trim()
+        .max(300, "No máximo 300 letras.")
+        .regex(/^[^\p{Cc}]*$/u, "Texto com caractere inválido.")
+        .refine((t) => letrasDe(t) >= 10, "Escreva o motivo da decisão (ao menos 10 letras)."),
+    },
+    { error: "Decisão em formato inválido." },
+  )
+  .strict();
+
+/**
+ * O sócio decide se o Não entregue com "Outro motivo" suspende a conta e o telefone (H79), com o motivo, na auditoria. Uma vez
+ * por pedido: decidir de novo devolve a decisão que ficou. "Suspender" vale como os outros incidentes (até um sócio liberar).
+ */
+export async function decidirPagarNaEntrega(db: Banco, ator: Ator | null, dados: unknown): Promise<{ lojaPedidoId: number; suspende: boolean; repetido: boolean }> {
+  const quem = await exigir(db, ator, "delivery.pagar_na_entrega", { tipo: "loja_na_entrega_decisao" });
+  if (!quem.unidadeId) throw new ErroDeRegra("sem_permissao", "Escolha a unidade em que está trabalhando.");
+  const d = validar(esquemaDecidir, dados);
+  return db.transaction().execute(async (trx) => {
+    const o = (await sql<{ pedido_id: number }>`
+      SELECT o.pedido_id FROM loja_pedido o JOIN pedido p ON p.id = o.pedido_id JOIN loja_pedido_na_entrega n ON n.loja_pedido_id = o.id
+      WHERE o.id = ${d.lojaPedidoId} AND p.unidade_id = ${quem.unidadeId}`.execute(trx)).rows[0];
+    if (!o) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
+    await sql`SELECT id FROM pedido WHERE id = ${o.pedido_id} FOR UPDATE`.execute(trx);
+    const ja = (await sql<{ suspende: boolean }>`SELECT suspende FROM loja_na_entrega_decisao WHERE loja_pedido_id = ${d.lojaPedidoId}`.execute(trx)).rows[0];
+    if (ja) return { lojaPedidoId: d.lojaPedidoId, suspende: ja.suspende, repetido: true };
+    if (!(await sql<{ x: boolean }>`SELECT loja_na_entrega_para_decidir(${d.lojaPedidoId}) AS x`.execute(trx)).rows[0]!.x)
+      throw new ErroDeRegra("conflito", "Este pedido não tem um Não entregue por outro motivo para decidir.");
+    await sql`INSERT INTO loja_na_entrega_decisao (loja_pedido_id, suspende, motivo, por) VALUES (${d.lojaPedidoId}, ${d.suspender}, ${d.motivo}, ${quem.usuarioId})`.execute(trx);
+    await auditar(trx, {
+      usuarioId: quem.usuarioId,
+      acao: "delivery.pagar_na_entrega",
+      resultado: "permitido",
+      alvoTipo: "loja_na_entrega_decisao",
+      alvoId: d.lojaPedidoId,
+      detalhes: { operacao: "decidir_outro_motivo", pedidoId: o.pedido_id, suspende: d.suspender, motivo: d.motivo },
+      ip: quem.ip,
+    });
+    return { lojaPedidoId: d.lojaPedidoId, suspende: d.suspender, repetido: false };
   });
 }

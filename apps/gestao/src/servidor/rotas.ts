@@ -276,7 +276,7 @@ import { abrirCaixa, ativarTerminal, criarTerminal, fecharCaixa, lancarMovimento
 import { relatorioDosTempos, gargaloDaEstacao, acompanharEstimativas, definirCapacidadeDoTurno, marcarPrioridade, salvarConfigDaEstimativa, verCapacidadesPorTurno, verConfigDaEstimativa, verEstimativaDoPedido, verFilaAgora } from "@erp/dominio";
 import { aceitarSaida, liberarCodigo, minhasEntregas, montarSaida, passoNaEntrega, sairComASaida, tirarDoMotoboy, verExpedicao } from "@erp/dominio";
 import { aPagarAosMotoboys, fecharPrestacao, previaDaPrestacao, registrarAjusteDaPrestacao, salvarRegraDoMotoboy, verPrestacoes, verRegraDoMotoboy } from "@erp/dominio";
-import { dinheiroDosClientes, liberarPagarNaEntrega, receberDoMotoboy, registrarFaltaDoMotoboy, suspensoesDoPagarNaEntrega } from "@erp/dominio";
+import { decidirPagarNaEntrega, dinheiroDosClientes, liberarPagarNaEntrega, paraDecidirDoPagarNaEntrega, receberDoMotoboy, registrarFaltaDoMotoboy, suspensoesDoPagarNaEntrega } from "@erp/dominio";
 import { abrirRetiradas, pedidosDosToques, revisarRetiradas, cuidarDoCelular, desfazerToque, entregarRetirada, escolherComoReceber, marcarRodadaEntregue, minhasRetiradas, pegarRetirada, enviarPeloElevador, escolherTelaDaEstacao, filaDaTela, gerarQrDaMesa, painelDaProducao, telasDasEstacoes, tocarItens } from "@erp/dominio";
 import {
   conferirOrigem,
@@ -1461,6 +1461,9 @@ export const gravarRegrasDaLojaOnline = seguro(async (req) => json(await salvarC
 // As contas suspensas do pagar na entrega (revisão do PR 414, M2): só os sócios veem e liberam, com o motivo.
 export const verSuspensoesDoPagarNaEntrega = seguro(async (req) => json(await suspensoesDoPagarNaEntrega(obterBanco(), await ator(req))));
 export const liberarOPagarNaEntrega = seguro(async (req) => json(await liberarPagarNaEntrega(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Liberação inválida."))));
+// O Não entregue com "Outro motivo" (H79): os sócios decidem se suspendem a conta e o telefone.
+export const verParaDecidirDoPagarNaEntrega = seguro(async (req) => json(await paraDecidirDoPagarNaEntrega(obterBanco(), await ator(req))));
+export const decidirOPagarNaEntrega = seguro(async (req) => json(await decidirPagarNaEntrega(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Decisão inválida."))));
 export const gravarPagarNaEntrega = seguro(async (req) => json(await salvarPagarNaEntrega(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
 export const gravarBairroDaLojaOnline = seguro(async (req) => json(await salvarBairroDaLojaOnline(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
 // ---------- Para empresas: pedidos de orçamento do site (E25.3, RC-07 §3.3) ----------

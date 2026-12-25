@@ -306,11 +306,20 @@ export async function verMesaPublica(db: Banco, codigo: unknown, segredo: unknow
     // Quem não está na divisão (o caixa usou outro nome) continua vendo os próprios itens.
     if (minhaParte) meuTotal = minhaParte.totalCentavos + naComanda.reduce((t, i) => t + valorMeu(i), 0);
   }
+  // A prévia só nos itens do membro e nas unidades dele (o banco diz: B7 e BAIXO 3 da revisão do PR 419).
+  const doMembro = new Map(
+    (await sql<{ pedido_item_id: number; quantidade: number }>`SELECT pedido_item_id, quantidade FROM clube_mesa_previa(${segredo as string})`.execute(db)).rows.map((x) => [
+      x.pedido_item_id,
+      x.quantidade,
+    ]),
+  );
   const clube = await clubeNoCelular(db, {
     unidadeId: m.unidadeId,
     segredoMesa: segredo as string,
     segredoConta,
-    abertos: (aberta?.itens ?? []).filter((i) => i.sessaoId === s.id && !premios.has(i.id) && !i.problema).map((i) => ({ produtoId: i.produtoId, totalCentavos: i.totalCentavos ?? 0 })),
+    abertos: (aberta?.itens ?? [])
+      .filter((i) => i.sessaoId === s.id && !premios.has(i.id) && !i.problema && doMembro.has(i.id))
+      .map((i) => ({ produtoId: i.produtoId, totalCentavos: Math.floor(((i.totalCentavos ?? 0) * doMembro.get(i.id)!) / Math.max(i.quantidade, 1)) })),
     jaDescontado: naCozinha.reduce((t, i) => t + (i.meu ? (i.clubeCentavos ?? 0) : 0), 0),
   });
   return {

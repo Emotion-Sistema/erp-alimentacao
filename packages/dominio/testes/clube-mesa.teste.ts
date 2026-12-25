@@ -936,6 +936,72 @@ describe("revisão do PR 419", () => {
     expect(depois.itemId).toBeGreaterThan(0);
   });
 
+  it("BAIXO 1: o funcionário sai do turno, liga o Clube na mesa e volta ao serviço: o envio não dá o item a ele; nem quando é ele quem envia", async () => {
+    const m = await membro();
+    const login = `mesaclube.volta.${s}.${++n}`;
+    await criarUsuario(db, socio, { cpf: cpfFicticio(), nome: `Func Volta ${s}`, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
+    const primeira = await atorDoCargo(db, "atendente", login);
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`INSERT INTO cliente_funcionario (conta_id, usuario_id) VALUES (${m.contaId}, ${primeira.usuarioId})`.execute(trx);
+    });
+    const sair = () => sql`UPDATE sessao SET revogada_em = now() WHERE usuario_id = ${primeira.usuarioId} AND revogada_em IS NULL`.execute(db);
+    // Sai do turno, liga e marca; volta ao serviço (entra de novo na gestão) antes do envio: o envio do colega não dá o item.
+    await sair();
+    const x = await mesaAberta(MESAS[3]!, { servico: 0 });
+    const c = await celular(x.codigo, "Rui", m);
+    await marcar(x.codigo, c, prato);
+    expect((await verMesaPublica(loja, x.codigo, c.segredo, m.segredo)).clube).toMatchObject({ situacao: "ligado", previstoCentavos: 455 });
+    const voltou = await atorDoCargo(db, "atendente", login);
+    // Em serviço: nem a prévia.
+    expect((await verMesaPublica(loja, x.codigo, c.segredo, m.segredo)).clube).toMatchObject({ situacao: "ligado", previstoCentavos: 0 });
+    await enviar(x.pedidoId);
+    expect(await donos(x.pedidoId)).toEqual([]);
+    expect((await calcularConta(app, x.pedidoId)).clubeDaMesaCentavos ?? 0).toBe(0);
+    // Sai de novo e é ele quem envia a rodada seguinte (a sessão dele já caiu): também não.
+    await sair();
+    await marcar(x.codigo, c, prato);
+    await enviarRodada(app, voltou, { pedidoId: x.pedidoId, rodadaId: await rodadaAberta(x.pedidoId) });
+    expect(await donos(x.pedidoId)).toEqual([]);
+    // Fora do serviço e enviado por um colega: o item é dele (o caminho normal continua).
+    await marcar(x.codigo, c, prato);
+    await enviar(x.pedidoId);
+    expect((await donos(x.pedidoId)).map((d) => d.conta_id)).toEqual([m.contaId]);
+  });
+
+  it("BAIXO 2: direto, a loja só grava o \"para quem\" de itens de um pedido da loja online", async () => {
+    const pedidoId = (await abrirPedido(app, atendente, { tipo: "balcao" })).pedidoId;
+    criadas.push(pedidoId);
+    const it1 = await lancarItem(app, atendente, { pedidoId, produtoId: prato, quantidade: 1 });
+    expect((await erroDe(sql`INSERT INTO pedido_item_para_quem (pedido_item_id, para) VALUES (${it1.itemId}, 'outra')`.execute(loja))).message).toMatch(/fora da loja online/);
+    expect((await sql`SELECT 1 FROM pedido_item_para_quem WHERE pedido_item_id = ${it1.itemId}`.execute(db)).rows).toEqual([]);
+  });
+
+  it("BAIXO 3: aumentar a quantidade depois de a conta sair do celular: o que foi aumentado fica sem dono (o desconto e os pontos só nas unidades de antes)", async () => {
+    const x = await mesaAberta(MESAS[4]!, { servico: 0 });
+    const ana = await membro();
+    const a = await celular(x.codigo, "Ana", ana);
+    const item = await marcar(x.codigo, a, prato); // 1 unidade, R$ 45,50
+    await mudarPelaMesa(loja, x.codigo, a.segredo, { itemId: item.itemId, quantidade: 2, de: 1 }); // logado: as 2 são dela
+    await sairDaContaDoCliente(loja, ana.segredo);
+    await mudarPelaMesa(loja, x.codigo, a.segredo, { itemId: item.itemId, quantidade: 4, de: 2 });
+    // Diminuir e aumentar de novo não devolve: a menor gravada vale.
+    await mudarPelaMesa(loja, x.codigo, a.segredo, { itemId: item.itemId, quantidade: 1, de: 4 });
+    await mudarPelaMesa(loja, x.codigo, a.segredo, { itemId: item.itemId, quantidade: 3, de: 1 });
+    // Entrou de novo e tocou Usar: a prévia só na unidade de antes (1 de 3).
+    const { codigoDeTeste } = await pedirCodigoDeEntrada(loja, { email: ana.email }, enviadorSimulado);
+    const r = await entrarComCodigo(loja, { email: ana.email, codigo: codigoDeTeste });
+    if (!r.entrou) throw new Error("não entrou");
+    await ligarClubePelaMesa(loja, x.codigo, a.segredo, r.segredo);
+    expect((await verMesaPublica(loja, x.codigo, a.segredo, r.segredo)).clube).toMatchObject({ situacao: "ligado", previstoCentavos: 455 });
+    await enviar(x.pedidoId);
+    expect((await sql<{ q: number }>`SELECT quantidade AS q FROM pedido_item_clube WHERE pedido_item_id = ${item.itemId}`.execute(db)).rows).toEqual([{ q: 1 }]);
+    expect((await calcularConta(app, x.pedidoId)).clubeDaMesaCentavos).toBe(455);
+    // Os pontos: só a parte da unidade dela (4550 - 455 = 4095 de 13195 pagos: 40 pontos), não a comanda inteira.
+    await pagarTudo(x.pedidoId);
+    expect((await extrato(ana.contaId)).map((e) => e.pontos)).toEqual([40]);
+  });
+
   it("B8: o código do atendente e o celular da mesma conta na mesma comanda: os pontos e a troca aparecem só na linha do celular", async () => {
     const x = await mesaAberta(MESAS[0]!, { servico: 0 });
     const ana = await membro();

@@ -1,4 +1,4 @@
--- 0112: Clube E-MOTION, parte 5e (decisão 0072; decisão do responsável de 25/12/2026, "Plano da mesa ok"; H170 a H193): o
+-- 0112: Clube E-MOTION, parte 5e (decisão 0072; decisão do responsável de 25/12/2026, "Plano da mesa ok"; H170 a H196): o
 -- Clube no QR da mesa. Reversível (0112 down, recusada se já houver celular da mesa ligado a uma conta do Clube).
 --
 -- Responsável, 25/12/2026: o desconto e os pontos do Clube valem para os pedidos feitos pelo app da E-MOTION, INCLUSIVE pelo
@@ -91,6 +91,9 @@ CREATE TABLE pedido_item_clube (
   -- Pontos-base do desconto que vale neste item (0 = sem desconto: fora do horário, da categoria, prêmio, Clube desligado).
   desconto_pb    integer NOT NULL CHECK (desconto_pb BETWEEN 0 AND 5000),
   teto_centavos  integer CHECK (teto_centavos BETWEEN 1 AND 999999),
+  -- Quantas unidades do item são do membro (3ª rodada da revisão do PR 419, BAIXO 3): a quantidade do item no envio, menos
+  -- o que foi aumentado depois de a conta sair do celular (pedido_item_clube_limite). O resto do item fica sem dono.
+  quantidade     integer NOT NULL CHECK (quantidade BETWEEN 1 AND 999),
   em             timestamptz NOT NULL DEFAULT clock_timestamp(),
   CHECK (desconto_pb = 0 OR versao_id IS NOT NULL)
 );
@@ -98,6 +101,19 @@ CREATE INDEX pedido_item_clube_link ON pedido_item_clube (link_id);
 CREATE INDEX pedido_item_clube_conta ON pedido_item_clube (conta_id);
 CREATE TRIGGER pedido_item_clube_so_insercao BEFORE UPDATE OR DELETE ON pedido_item_clube FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER pedido_item_clube_sem_truncate BEFORE TRUNCATE ON pedido_item_clube FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
+
+-- 2z. O aumento da quantidade de um item do membro depois de a conta sair do celular (BAIXO 3 da 3ª rodada da revisão do PR
+--     419): a quantidade de antes do aumento fica gravada como o máximo do membro naquele item (a menor das gravadas vale).
+--     Só pelo gatilho do item; só de inserção.
+CREATE TABLE pedido_item_clube_limite (
+  id             integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  pedido_item_id integer NOT NULL REFERENCES pedido_item (id),
+  quantidade     integer NOT NULL CHECK (quantidade BETWEEN 1 AND 999),
+  em             timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX pedido_item_clube_limite_item ON pedido_item_clube_limite (pedido_item_id);
+CREATE TRIGGER pedido_item_clube_limite_so_insercao BEFORE UPDATE OR DELETE ON pedido_item_clube_limite FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
+CREATE TRIGGER pedido_item_clube_limite_sem_truncate BEFORE TRUNCATE ON pedido_item_clube_limite FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 CREATE FUNCTION pedido_item_clube_so_pelo_envio() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
   IF current_setting('erp.clube_mesa_envio', true) IS DISTINCT FROM 'sim' THEN
@@ -131,6 +147,55 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
                WHERE a.link_id = l.id AND a.em <= i.lancado_em AND i.lancado_em <= least(coalesce(cs.encerrada_em, 'infinity'::timestamptz), cs.expira_em)))
 $$;
 REVOKE ALL ON FUNCTION clube_mesa_link_do_item(integer) FROM PUBLIC;
+
+-- Se o celular ligado ao Clube tem agora uma sessão da conta valendo (o login no celular; B7).
+CREATE FUNCTION clube_mesa_acesso_valendo(p_link integer) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT EXISTS (SELECT 1 FROM mesa_sessao_clube_acesso a JOIN cliente_sessao cs ON cs.id = a.cliente_sessao_id
+                 WHERE a.link_id = p_link AND cs.encerrada_em IS NULL AND cs.expira_em > now())
+$$;
+REVOKE ALL ON FUNCTION clube_mesa_acesso_valendo(integer) FROM PUBLIC;
+
+-- Quantas unidades do item são do membro do celular (BAIXO 3): a quantidade, no máximo a menor gravada como limite.
+CREATE FUNCTION clube_mesa_quantidade_do_dono(p_item integer) RETURNS integer
+LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT least(i.quantidade, coalesce((SELECT min(x.quantidade) FROM pedido_item_clube_limite x WHERE x.pedido_item_id = i.id), i.quantidade))
+  FROM pedido_item i WHERE i.id = p_item
+$$;
+REVOKE ALL ON FUNCTION clube_mesa_quantidade_do_dono(integer) FROM PUBLIC;
+
+-- BAIXO 3: aumentou a quantidade de um item do membro sem uma sessão da conta valendo no celular (saiu da conta, ou ela
+-- venceu): grava a quantidade de antes como o máximo do membro; o que foi aumentado fica sem dono. Vale para qualquer papel
+-- (o celular ou o atendente). Diminuir não grava nada (a menor das gravadas continua valendo).
+CREATE FUNCTION pedido_item_limite_do_clube() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  v_link integer;
+BEGIN
+  IF NEW.quantidade > OLD.quantidade AND OLD.sessao_id IS NOT NULL THEN
+    v_link := clube_mesa_link_do_item(OLD.id);
+    IF v_link IS NOT NULL AND NOT clube_mesa_acesso_valendo(v_link) THEN
+      INSERT INTO pedido_item_clube_limite (pedido_item_id, quantidade) VALUES (OLD.id, OLD.quantidade);
+    END IF;
+  END IF;
+  RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION pedido_item_limite_do_clube() FROM PUBLIC;
+CREATE TRIGGER pedido_item_limite_do_clube BEFORE UPDATE OF quantidade ON pedido_item FOR EACH ROW
+  WHEN (NEW.quantidade > OLD.quantidade AND OLD.sessao_id IS NOT NULL) EXECUTE FUNCTION pedido_item_limite_do_clube();
+
+-- M2 e BAIXO 1 da revisão do PR 419: a conta do Clube é de alguém da equipe (o vínculo de funcionário, mesmo encerrado) com a
+-- sessão da equipe valendo, de turno e com um cargo da unidade agora (em serviço).
+CREATE FUNCTION clube_conta_em_servico(p_conta integer, p_unidade integer) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM cliente_funcionario f JOIN sessao se ON se.usuario_id = f.usuario_id
+    WHERE f.conta_id = p_conta AND se.revogada_em IS NULL AND se.expira_em > now() AND se.cargo_ativo IS NOT NULL
+      AND EXISTS (SELECT 1 FROM usuario_perfil up WHERE up.usuario_id = f.usuario_id AND up.perfil_codigo = se.cargo_ativo
+                    AND up.unidade_id = p_unidade AND up.removido_em IS NULL)
+      AND pessoa_no_turno(p_unidade, se.criada_em, se.turno_ate, now()))
+$$;
+REVOKE ALL ON FUNCTION clube_conta_em_servico(integer, integer) FROM PUBLIC;
 
 -- O dono do item para o Clube (o alerta de alergia): o membro do celular que marcou o item; sem celular do Clube, o membro
 -- identificado na comanda (o código do atendente: só o alerta e a cortesia). Nulo: ninguém do Clube.
@@ -257,12 +322,7 @@ BEGIN
   -- e com um cargo desta unidade agora: em serviço, não usa o Clube na mesa. Fora do serviço, liga (os sócios são avisados).
   SELECT p.unidade_id INTO v_unidade FROM pedido p WHERE p.id = s.pedido_id;
   v_funcionario := EXISTS (SELECT 1 FROM cliente_funcionario f WHERE f.conta_id = k.conta_id);
-  IF v_funcionario AND EXISTS (
-       SELECT 1 FROM cliente_funcionario f JOIN sessao se ON se.usuario_id = f.usuario_id
-       WHERE f.conta_id = k.conta_id AND se.revogada_em IS NULL AND se.expira_em > now() AND se.cargo_ativo IS NOT NULL
-         AND EXISTS (SELECT 1 FROM usuario_perfil up WHERE up.usuario_id = f.usuario_id AND up.perfil_codigo = se.cargo_ativo
-                       AND up.unidade_id = v_unidade AND up.removido_em IS NULL)
-         AND pessoa_no_turno(v_unidade, se.criada_em, se.turno_ate, now())) THEN
+  IF v_funcionario AND clube_conta_em_servico(k.conta_id, v_unidade) THEN
     RETURN 'funcionario_em_servico';
   END IF;
   IF l.id IS NULL THEN
@@ -290,6 +350,22 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
 $$;
 REVOKE ALL ON FUNCTION clube_mesa_da_sessao(text, text) FROM PUBLIC;
 
+-- 1c. A prévia do desconto no próprio celular (loja): os itens dele ainda não enviados que são do membro (B7), com as unidades
+--     do membro (BAIXO 3); nada se a pessoa da conta está em serviço agora (BAIXO 1). Só números de item e quantidades.
+CREATE FUNCTION clube_mesa_previa(p_segredo_mesa text) RETURNS TABLE (pedido_item_id integer, quantidade integer)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT i.id, clube_mesa_quantidade_do_dono(i.id)
+  FROM clube_mesa_sessao(p_segredo_mesa) s
+  JOIN mesa_sessao_clube l ON l.sessao_id = s.sessao_id
+  JOIN pedido p ON p.id = s.pedido_id
+  JOIN pedido_item i ON i.sessao_id = s.sessao_id
+  JOIN pedido_rodada r ON r.id = i.rodada_id
+  WHERE r.estado <> 'enviada' AND i.removido_em IS NULL AND clube_mesa_link_do_item(i.id) = l.id
+    AND NOT clube_conta_em_servico(l.conta_id, p.unidade_id)
+  ORDER BY i.id
+$$;
+REVOKE ALL ON FUNCTION clube_mesa_previa(text) FROM PUBLIC;
+
 -- 2a. No envio (a rodada vira "enviada"), o dono e o desconto do Clube de cada item dos celulares ligados (membro ativo).
 --     O instante é o da transação do envio (now(), como o "Pagar" da loja online), no relógio da unidade do pedido.
 CREATE FUNCTION pedido_rodada_clube_da_mesa() RETURNS trigger
@@ -299,25 +375,31 @@ DECLARE
   k record;
   v_vale boolean;
   v_momento timestamp;
+  v_unidade integer;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pedido_item i JOIN mesa_sessao_clube l ON l.sessao_id = i.sessao_id WHERE i.rodada_id = NEW.id AND i.removido_em IS NULL) THEN
     RETURN NULL;
   END IF;
   SELECT x.* INTO v FROM clube_regras_versao x WHERE x.id = clube_versao_vigente();
-  SELECT now() AT TIME ZONE coalesce(u.fuso_horario, 'America/Sao_Paulo') INTO v_momento FROM pedido p JOIN unidade u ON u.id = p.unidade_id WHERE p.id = NEW.pedido_id;
+  SELECT now() AT TIME ZONE coalesce(u.fuso_horario, 'America/Sao_Paulo'), u.id INTO v_momento, v_unidade FROM pedido p JOIN unidade u ON u.id = p.unidade_id WHERE p.id = NEW.pedido_id;
   v_vale := v.id IS NOT NULL AND v.ligado AND v.desconto_pb > 0 AND clube_horario_vale(v.horarios, v_momento) IS TRUE;
   PERFORM set_config('erp.clube_mesa_envio', 'sim', true);
-  INSERT INTO pedido_item_clube (pedido_item_id, link_id, conta_id, versao_id, desconto_pb, teto_centavos)
+  -- BAIXO 1 (3ª rodada da revisão do PR 419): o item não fica com o membro (sem desconto e sem pontos) quando quem envia é o
+  -- funcionário ligado àquela conta, ou quando essa pessoa está em serviço na hora do envio (saiu do turno, ligou e voltou).
+  INSERT INTO pedido_item_clube (pedido_item_id, link_id, conta_id, versao_id, desconto_pb, teto_centavos, quantidade)
   SELECT i.id, l.id, l.conta_id, v.id,
     CASE WHEN v_vale AND c.ativo AND (v.todas_as_categorias OR c.id = ANY (v.categorias))
               AND NOT EXISTS (SELECT 1 FROM clube_resgate_item ri WHERE ri.pedido_item_id = i.id)
          THEN v.desconto_pb ELSE 0 END,
-    v.teto_desconto_centavos
+    v.teto_desconto_centavos,
+    clube_mesa_quantidade_do_dono(i.id)
   FROM pedido_item i
   JOIN mesa_sessao_clube l ON l.id = clube_mesa_link_do_item(i.id)
   JOIN produto p ON p.id = i.produto_id
   LEFT JOIN categoria c ON c.id = p.categoria_id
   WHERE i.rodada_id = NEW.id AND i.removido_em IS NULL AND clube_membro_ativo(l.conta_id) IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM cliente_funcionario f WHERE f.conta_id = l.conta_id AND f.usuario_id = NEW.enviada_por)
+    AND NOT clube_conta_em_servico(l.conta_id, v_unidade)
   ORDER BY i.id;
   PERFORM set_config('erp.clube_mesa_envio', '', true);
   -- B3: o primeiro envio com item do membro decide se a comanda dele ganha pontos (o teto do dia, sob a trava da conta; o
@@ -336,12 +418,13 @@ CREATE TRIGGER pedido_rodada_clube_da_mesa AFTER UPDATE OF estado ON pedido_roda
 -- 2b. O desconto do Clube da mesa, item por item, com a conta dona (a regra única). Só quando o caixa não lançou outro desconto
 --     (a última linha de pedido_desconto é "nenhum" ou não existe; H173). Por conta: piso(soma(valor x pb) / 10000), no máximo
 --     o menor teto das versões usadas (H175), repartido pelos itens em proporção a valor x pb, o centavo que sobra para os
---     primeiros (pela ordem do item). O valor é o do item enviado (preço gravado no envio) menos o cancelado.
+--     primeiros (pela ordem do item). O valor é o do item enviado (preço gravado no envio) menos o cancelado, só nas unidades do
+--     membro (pedido_item_clube.quantidade; BAIXO 3).
 CREATE FUNCTION clube_mesa_descontos_por_conta(p_pedido integer) RETURNS TABLE (pedido_item_id integer, conta_id integer, desconto_centavos integer)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
   WITH linhas AS (
     SELECT i.id, k.conta_id, k.desconto_pb::numeric AS pb, k.teto_centavos AS teto,
-      (i.unitario_centavos::numeric * (i.quantidade - coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = i.id), 0))) AS valor
+      (i.unitario_centavos::numeric * least(k.quantidade, i.quantidade - coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = i.id), 0))) AS valor
     FROM pedido_item_clube k JOIN pedido_item i ON i.id = k.pedido_item_id JOIN pedido_rodada r ON r.id = i.rodada_id
     WHERE r.pedido_id = p_pedido AND r.estado = 'enviada' AND k.desconto_pb > 0 AND i.unitario_centavos IS NOT NULL
       AND coalesce((SELECT d.tipo FROM pedido_desconto d WHERE d.pedido_id = p_pedido ORDER BY d.id DESC LIMIT 1), 'nenhum') = 'nenhum'
@@ -463,12 +546,15 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION clube_mesa_para_outra(text, text, integer) FROM PUBLIC;
 
--- 4d. A escolha "para quem" de um item da mesa (de um celular) não entra direto pela loja: só pelas funções (a do celular e a
---     do atendente). A loja online continua gravando a dos pedidos dela no "Pagar" (os itens dela não são de celular da mesa).
+-- 4d. A escolha "para quem" que não é da loja online não entra direto pela loja: só pelas funções (a do celular e a do
+--     atendente). A loja online continua gravando a dos pedidos dela no "Pagar", depois de gravar o loja_pedido.
 CREATE FUNCTION pedido_item_para_quem_da_mesa() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
-  IF current_user = 'erp_loja' AND EXISTS (SELECT 1 FROM pedido_item i WHERE i.id = NEW.pedido_item_id AND i.sessao_id IS NOT NULL) THEN
-    RAISE EXCEPTION 'A escolha "para quem" de um item da mesa só pela função do celular.' USING ERRCODE = 'insufficient_privilege';
+  -- BAIXO 2 (3ª rodada): direto, a loja só grava a escolha dos itens de um pedido da loja online (com loja_pedido, gravado na
+  -- mesma transação do "Pagar"); o resto só pelas funções.
+  IF current_user = 'erp_loja' AND NOT EXISTS (SELECT 1 FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
+                                               JOIN loja_pedido lp ON lp.pedido_id = r.pedido_id WHERE i.id = NEW.pedido_item_id) THEN
+    RAISE EXCEPTION 'A escolha "para quem" de um item fora da loja online só pela função do celular.' USING ERRCODE = 'insufficient_privilege';
   END IF;
   RETURN NEW;
 END $$;
@@ -529,19 +615,28 @@ BEGIN
       SELECT EXISTS (SELECT 1 FROM mesa_sessao_clube l WHERE l.pedido_id = e.pedido_id) AS tem
     ), descontos AS (
       SELECT d.pedido_item_id, d.desconto_centavos FROM clube_mesa_descontos_por_conta(e.pedido_id) d
-    ), linhas AS (
-      SELECT
-        CASE WHEN EXISTS (SELECT 1 FROM clube_resgate_item ri WHERE ri.pedido_item_id = i.id
-                          AND NOT EXISTS (SELECT 1 FROM clube_ponto_movimento m WHERE m.pedido_item_id = i.id AND m.tipo = 'resgate_desfeito')) THEN 0::numeric
-             ELSE i.unitario_centavos::numeric * (i.quantidade - coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = i.id), 0))
-                  - coalesce((SELECT d.desconto_centavos FROM descontos d WHERE d.pedido_item_id = i.id), 0) END AS valor,
-        CASE WHEN k.pedido_item_id IS NOT NULL THEN (CASE WHEN mp.ganha_pontos THEN k.conta_id END)
-             WHEN NOT (SELECT ce.tem FROM celulares ce) THEN (SELECT CASE WHEN cd.ganha_pontos THEN cd.conta_id END FROM codigo cd) END AS dono
+    ), itens AS (
+      SELECT i.id, i.unitario_centavos::numeric AS unitario,
+        i.quantidade - coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = i.id), 0) AS q,
+        k.pedido_item_id IS NOT NULL AS do_celular, k.quantidade AS q_dono, k.conta_id, mp.ganha_pontos AS celular_ganha,
+        EXISTS (SELECT 1 FROM clube_resgate_item ri WHERE ri.pedido_item_id = i.id
+                AND NOT EXISTS (SELECT 1 FROM clube_ponto_movimento m WHERE m.pedido_item_id = i.id AND m.tipo = 'resgate_desfeito')) AS premio
       FROM pedido_item i JOIN pedido_rodada ro ON ro.id = i.rodada_id
       LEFT JOIN pedido_item_clube k ON k.pedido_item_id = i.id
       LEFT JOIN mesa_sessao_clube_pontos mp ON mp.link_id = k.link_id
       WHERE ro.pedido_id = e.pedido_id AND ro.estado = 'enviada' AND i.unitario_centavos IS NOT NULL
         AND i.quantidade > coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = i.id), 0)
+    ), linhas AS (
+      -- As unidades do membro do celular (já com o desconto) e as que ficaram sem dono (o aumento depois de sair da conta,
+      -- BAIXO 3); o item sem celular do Clube inteiro na segunda linha.
+      SELECT CASE WHEN x.premio OR NOT x.do_celular THEN 0::numeric
+                  ELSE x.unitario * least(x.q_dono, x.q) - coalesce((SELECT d.desconto_centavos FROM descontos d WHERE d.pedido_item_id = x.id), 0) END AS valor,
+             CASE WHEN x.do_celular AND x.celular_ganha THEN x.conta_id END AS dono
+      FROM itens x
+      UNION ALL
+      SELECT CASE WHEN x.premio THEN 0::numeric WHEN x.do_celular THEN x.unitario * greatest(x.q - x.q_dono, 0) ELSE x.unitario * x.q END,
+             CASE WHEN NOT x.do_celular AND NOT (SELECT ce.tem FROM celulares ce) THEN (SELECT CASE WHEN cd.ganha_pontos THEN cd.conta_id END FROM codigo cd) END
+      FROM itens x
     ), total AS (
       SELECT sum(x.valor) AS w FROM linhas x
     )
@@ -784,22 +879,22 @@ END $$;
 --    sem a conta. Ninguém grava direto.
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN
-    GRANT SELECT ON mesa_sessao_clube, pedido_item_clube, mesa_sessao_clube_acesso, mesa_sessao_clube_pontos TO erp_app;
-    REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON mesa_sessao_clube, pedido_item_clube, mesa_sessao_clube_acesso, mesa_sessao_clube_pontos FROM erp_app;
+    GRANT SELECT ON mesa_sessao_clube, pedido_item_clube, mesa_sessao_clube_acesso, mesa_sessao_clube_pontos, pedido_item_clube_limite TO erp_app;
+    REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON mesa_sessao_clube, pedido_item_clube, mesa_sessao_clube_acesso, mesa_sessao_clube_pontos, pedido_item_clube_limite FROM erp_app;
     REVOKE EXECUTE ON FUNCTION clube_mesa_para_outra(text, text, integer) FROM erp_app;
-    REVOKE EXECUTE ON FUNCTION clube_mesa_ligar(text, text), clube_mesa_trocar(text, text, integer, integer), clube_mesa_da_sessao(text, text), clube_mesa_sessao(text) FROM erp_app;
+    REVOKE EXECUTE ON FUNCTION clube_mesa_ligar(text, text), clube_mesa_trocar(text, text, integer, integer), clube_mesa_da_sessao(text, text), clube_mesa_previa(text), clube_mesa_sessao(text) FROM erp_app;
     GRANT EXECUTE ON FUNCTION clube_mesa_descontos(integer), clube_mesa_descontos_por_conta(integer), clube_mesa_membros(integer), clube_dono_do_item(integer),
       clube_dono_app_do_item(integer), clube_premios_do_dono(integer, integer), clube_ganho_da_comanda_da_conta(integer, integer) TO erp_app;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN
-    REVOKE ALL ON mesa_sessao_clube, pedido_item_clube, mesa_sessao_clube_acesso, mesa_sessao_clube_pontos FROM erp_worker;
-    REVOKE EXECUTE ON FUNCTION clube_mesa_para_outra(text, text, integer) FROM erp_worker;
+    REVOKE ALL ON mesa_sessao_clube, pedido_item_clube, mesa_sessao_clube_acesso, mesa_sessao_clube_pontos, pedido_item_clube_limite FROM erp_worker;
+    REVOKE EXECUTE ON FUNCTION clube_mesa_para_outra(text, text, integer), clube_mesa_previa(text) FROM erp_worker;
     REVOKE EXECUTE ON FUNCTION clube_mesa_ligar(text, text), clube_mesa_trocar(text, text, integer, integer), clube_mesa_da_sessao(text, text), clube_mesa_sessao(text),
       clube_mesa_membros(integer) FROM erp_worker;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN
-    REVOKE ALL ON mesa_sessao_clube, pedido_item_clube, mesa_sessao_clube_acesso, mesa_sessao_clube_pontos FROM erp_loja;
-    GRANT EXECUTE ON FUNCTION clube_mesa_para_outra(text, text, integer) TO erp_loja;
+    REVOKE ALL ON mesa_sessao_clube, pedido_item_clube, mesa_sessao_clube_acesso, mesa_sessao_clube_pontos, pedido_item_clube_limite FROM erp_loja;
+    GRANT EXECUTE ON FUNCTION clube_mesa_para_outra(text, text, integer), clube_mesa_previa(text) TO erp_loja;
     GRANT EXECUTE ON FUNCTION clube_mesa_ligar(text, text), clube_mesa_trocar(text, text, integer, integer), clube_mesa_da_sessao(text, text), clube_mesa_descontos(integer) TO erp_loja;
   END IF;
 END $$;

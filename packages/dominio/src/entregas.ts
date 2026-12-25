@@ -19,7 +19,7 @@
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
-import { criarAviso } from "./avisos";
+import { criarAlerta, criarAviso } from "./avisos";
 import { fecharPedidoNaTransacao } from "./caixa-conta";
 import { criarCodigos, FORMATO_DO_CODIGO_DA_ENTREGA, resumoDoDigitado } from "./entregas-codigo";
 import {
@@ -47,7 +47,7 @@ import { ErroDeRegra } from "./erros";
 import { primeiroNome } from "./loja-acompanhar-comum";
 import { preverSaida, temposDosBairros } from "./entregas-rota";
 import { entregasDoPedido } from "./retiradas";
-import { conferirRecebimento, esquemaRecebimento, gravarRecebimento, pagarNaEntregaDosPedidos, recebimentosDasEntregas } from "./entregas-na-entrega";
+import { AVISADOS_DO_OUTRO_MOTIVO, conferirRecebimento, esquemaRecebimento, gravarRecebimento, pagarNaEntregaDosPedidos, recebimentosDasEntregas } from "./entregas-na-entrega";
 import { exigir, type Ator } from "./sessao";
 
 export * from "./entregas-comum";
@@ -736,6 +736,18 @@ export async function passoNaEntrega(db: Banco, ator: Ator | null, dados: unknow
             VALUES (${e.id}, ${d.passo}, ${d.motivo ?? null}, ${d.observacao ?? null}, ${quem.usuarioId})`.execute(trx),
       "Esta entrega mudou. Atualize a tela.",
     );
+    // Pagar na entrega (E29 parte 5, H79): o Não entregue com "Outro motivo" não suspende sozinho; avisa a gerência, e os sócios
+    // decidem na Loja online se suspendem a conta e o telefone.
+    if (d.passo === "nao_entregue" && d.motivo === "outro" && (await pagarNaEntregaDosPedidos(trx, [e.pedido_id])).has(e.pedido_id)) {
+      const cliente = primeiroNome((await sql<{ nome: string | null }>`SELECT nome FROM pedido WHERE id = ${e.pedido_id}`.execute(trx)).rows[0]?.nome ?? null) ?? `pedido ${e.pedido_id}`;
+      await criarAlerta(trx, {
+        unidadeId: quem.unidadeId,
+        paraCargos: AVISADOS_DO_OUTRO_MOTIVO,
+        tipo: "entrega.na_entrega_outro_motivo",
+        texto: `Pedido para pagar na entrega de ${cliente} não entregue por ${e.motoboy}: "${d.observacao ?? "outro motivo"}". Os sócios decidem em Configurações, Loja online, se suspendem o pagar na entrega desta conta.`,
+        dados: { pedidoId: e.pedido_id, entregaId: e.id },
+      });
+    }
     if (recebimento) {
       const pne = (await pagarNaEntregaDosPedidos(trx, [e.pedido_id])).get(e.pedido_id)!;
       await noBanco(() => gravarRecebimento(trx, { entregaId: e.id, pedidoId: e.pedido_id, pne, recebimento, por: quem.usuarioId }), "Esta entrega mudou. Atualize a tela.");
