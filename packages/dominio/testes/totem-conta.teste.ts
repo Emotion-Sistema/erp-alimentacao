@@ -9,7 +9,7 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { criarBanco, sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
   apagarContaDoCliente,
@@ -62,7 +62,7 @@ const REGRAS = { ligado: true, descontoPb: 500, todasAsCategorias: true, categor
 const ENDERECO = { rua: "Rua do Totem", numero: "3", bairro: "Centro", cidade: "Juiz de Fora", uf: "MG" };
 
 function bancoDoApp(): Banco {
-  const u = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
+  const u = new URL(urlDoBancoDeTeste());
   u.searchParams.set("options", "-c role=erp_app -c plan_cache_mode=force_generic_plan");
   return criarBanco(u.href, 4);
 }
