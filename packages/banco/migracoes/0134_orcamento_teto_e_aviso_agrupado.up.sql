@@ -13,8 +13,8 @@
 -- 3. Um aviso no sino por janela (30 minutos): o primeiro pedido da janela avisa; os seguintes entram em Gestão, Empresas
 --    sem aviso novo (o texto do aviso diz isso).
 -- Os tetos e a janela ficam numa tabela de uma linha (empresa_orcamento_teto), que só o dono do banco e o aplicativo
--- mudam (o site não lê nem grava). HIPÓTESE (revisável sem migração): 5 por endereço e 30 no total por hora, janela de 30
--- minutos. Um pedido de empresa de verdade é coisa de poucos por semana.
+-- mudam (o site não lê nem grava). APROVADO pelo responsável em 26/12/2026 (mudam sem migração): 5 por hora por endereço,
+-- 30 por hora no total e 1 aviso no sino a cada 30 minutos. Um pedido de empresa de verdade é coisa de poucos por semana.
 --
 -- A função muda de assinatura (o primeiro parâmetro era a chave do navegador, uuid; agora é o endereço, text) e de
 -- retorno (boolean -> text: 'novo', 'repetido', 'limite_origem', 'limite_geral'). Por isso sai a antiga (DROP) e entra a
