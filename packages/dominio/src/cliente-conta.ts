@@ -222,8 +222,9 @@ export async function entrarComCodigo(db: Banco, dados: unknown, origem: Origem 
     const c = validos.find((x) => timingSafeEqual(Buffer.from(x.codigo_resumo), esperado));
     if (!c) return { erro: new ErroDeRegra("nao_autenticado", validos.length ? "Código errado. Confira e tente de novo." : "Código vencido ou não pedido. Peça um código novo.") };
     // A conta (achada pelo e-mail ou criada, com o cadastro e o aceite), o uso do código e a sessão nascem só pela função do
-    // banco (Portão 3, M1): a loja não lê os dados das contas nem insere sessão. O banco confere de novo que o código é deste
-    // e-mail, vale e não foi usado.
+    // banco (Portão 3, M1): a loja não lê os dados das contas nem insere sessão. O banco também confere que o código é deste
+    // e-mail, vale e não foi usado: isso pega erro de programação, não uma loja comprometida (ela grava cliente_codigo; ver a
+    // decisão 0059, M1 da revisão do PR 470).
     const e = (
       await sql<{ situacao: "entrou" | "precisa_cadastro"; conta_id: number | null; expira_em: Date | null; criada: boolean }>`
         SELECT situacao, conta_id, expira_em, criada FROM loja_conta_entrar(${d.email}, ${c.id}, ${segredo}, ${SESSAO_DIAS},

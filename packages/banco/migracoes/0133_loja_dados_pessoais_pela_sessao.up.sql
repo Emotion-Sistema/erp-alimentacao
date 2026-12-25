@@ -42,10 +42,11 @@ BEGIN
 END $$;
 CREATE TRIGGER cliente_sessao_so_encerra BEFORE UPDATE ON cliente_sessao FOR EACH ROW EXECUTE FUNCTION cliente_sessao_so_encerra();
 
--- 3. Entrar com o código: o domínio já conferiu o código (o resumo, o aparelho e o limite de tentativas); aqui o banco confere
---    de novo que o código é do MESMO e-mail, ainda vale e não foi usado, marca o uso, acha a conta pelo e-mail (ou cria, com o
---    cadastro e o aceite) e grava a sessão com o resumo do segredo. Sem cadastro e sem conta: 'precisa_cadastro' (o código
---    continua valendo). Não devolve nada da conta além do número.
+-- 3. Entrar com o código: o domínio já conferiu o código (o resumo, o aparelho e o limite de tentativas); aqui o banco também
+--    confere que o código é do MESMO e-mail, ainda vale e não foi usado (isso pega erro de programação; não para uma loja
+--    comprometida, que grava cliente_codigo: decisão 0059, M1 da revisão do PR 470), marca o uso, acha a conta pelo e-mail (ou
+--    cria, com o cadastro e o aceite) e grava a sessão com o resumo do segredo. Sem cadastro e sem conta: 'precisa_cadastro' (o
+--    código continua valendo). Não devolve nada da conta além do número.
 CREATE FUNCTION loja_conta_entrar(p_email text, p_codigo_id bigint, p_segredo text, p_dias integer, p_nome text, p_telefone text, p_versao_aceite text)
 RETURNS TABLE (situacao text, conta_id integer, expira_em timestamptz, criada boolean)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
@@ -170,10 +171,12 @@ $$;
 REVOKE ALL ON FUNCTION loja_clube_cadastro(text) FROM PUBLIC;
 
 -- 10. A conta da sessão é membro ativo com alergia registrada (o "Pagar" pergunta "para quem"; a mesa mostra o aviso).
+--     Sem sessão válida: NULO, e não falso (revisão do PR 470, BAIXO 2): "sem alergia" e "a sessão acabou" não se confundem,
+--     e o "Pagar" recusa em vez de seguir sem o alerta da cozinha.
 CREATE FUNCTION loja_clube_tem_alergia(p_segredo text) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-  SELECT coalesce((SELECT clube_membro_ativo(s.conta_id) IS NOT NULL AND EXISTS (SELECT 1 FROM clube_membro_alergia a WHERE a.conta_id = s.conta_id)
-                   FROM loja_sessao_da_conta(p_segredo) s), false)
+  SELECT (SELECT clube_membro_ativo(s.conta_id) IS NOT NULL AND EXISTS (SELECT 1 FROM clube_membro_alergia a WHERE a.conta_id = s.conta_id)
+          FROM loja_sessao_da_conta(p_segredo) s)
 $$;
 REVOKE ALL ON FUNCTION loja_clube_tem_alergia(text) FROM PUBLIC;
 

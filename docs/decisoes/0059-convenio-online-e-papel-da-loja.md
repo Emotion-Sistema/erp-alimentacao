@@ -462,8 +462,11 @@ conta (`cliente_sessao` sem trava). Uma falha que desse SQL na loja levava tudo 
 PUBLIC, nem para a gestão nem para o worker. Cada função recebe o **segredo** da sessão do aparelho (o cookie), calcula o
 resumo dentro do banco e mexe só na conta daquela sessão. Um segredo inventado, o resumo lido da tabela de sessões ou uma
 sessão encerrada não acham nada.
-- Entrar: a conta, os dados, o aceite e a sessão nascem só por `loja_conta_entrar`, que confere de novo que o código é do
-  mesmo e-mail, vale e não foi usado. A loja não insere mais conta nem sessão.
+- Entrar: a conta, os dados, o aceite e a sessão nascem só por `loja_conta_entrar`. A loja não insere mais conta nem sessão,
+  e sem saber o e-mail não chega a conta nenhuma. A função também confere que o código é do mesmo e-mail, vale e não foi
+  usado. **Essa conferência protege contra erro de programação, não contra uma loja comprometida**: a loja tem INSERT e UPDATE
+  em `cliente_codigo` (é ela quem sorteia o código), então pode gravar ou reabrir um código para o e-mail que conhecer
+  (revisão do PR 470; ver M1 da revisão, abaixo).
 - A sessão: a loja só grava o fim (permissão só na coluna `encerrada_em`); um gatilho recusa, para qualquer papel, trocar a
   conta, o resumo ou o prazo de uma sessão, ou reabrir uma encerrada.
 - `clube_membro_ativo` passou a SECURITY DEFINER (só devolve o número do membro).
@@ -483,19 +486,34 @@ todos) caiu: a loja não lê mais os CPFs cifrados de ninguém, só o da própri
 (pgcrypto) poria a chave junto do dado cifrado (e dos backups), o que é pior. Fica como próximo passo só se o projeto ganhar
 um cofre que só o banco alcance.
 
-**O que fica para depois (próximos PRs, com o risco).**
-- `loja_pedido_contato` (nome, telefone e endereço de cada pedido online, também de convidado), `pedido.nome`,
-  `mesa_sessao.nome`, `pedido_item_para_quem.para` e `pix_cobranca.pagador`: a loja ainda LÊ essas colunas de todos os
-  pedidos (o "Pagar", o link do pedido e o teto de pedidos abertos por telefone usam). Risco: uma loja comprometida lista
-  nomes, telefones e endereços dos pedidos. Mexe no "Pagar" (`loja-pagamento.ts`), que está em outro PR (M2/M5): depois dele.
-- Uma loja comprometida ainda entra na conta de um e-mail que ela CONHEÇA (é ela quem sorteia e manda o código de entrada).
-  Sem a lista de e-mails, não há mais como varrer as contas. Fechar isso pede o código sorteado e enviado pelo worker.
+**O que fica para depois (próximos PRs, com o risco).** Os três MÉDIOS da revisão do PR 470 e um BAIXO:
+- **M1 da revisão (entrar com um e-mail conhecido).** A loja cria e reabre código de entrada para qualquer e-mail que
+  conheça (INSERT e UPDATE em `cliente_codigo`; é ela quem sorteia e manda o código) e com isso entra na conta. Junto:
+  - o oráculo `precisa_cadastro`: `loja_conta_entrar` responde se o e-mail já tem conta (a loja descobre quem é cliente);
+  - o `email_resumo` sem sal: o resumo do e-mail em `cliente_codigo` é um SHA-256 simples, que a loja lê; uma lista de
+    e-mails conhecidos se confere contra ele.
+  Sem a lista de e-mails, não há mais como varrer as contas. A solução é o worker sortear e enviar o código (a loja só pede
+  e confere pela função, sem ver o código nem gravar a tabela), com o resumo do e-mail com sal.
+- **M2 da revisão (os dados de contato dos pedidos).** A loja ainda LÊ, de todos os pedidos: `loja_pedido_contato` (nome,
+  telefone e endereço, também de convidado), `pedido.nome`, `mesa_sessao.nome`, `pedido_item_para_quem.para`,
+  `pix_cobranca.pagador`, `pedido_pagamento.pagador` e `pedido_divisao_regra.pagadores`. O "Pagar", o link do pedido, a mesa
+  e o teto de pedidos abertos por telefone usam. Risco: uma loja comprometida lista nomes, telefones e endereços dos pedidos.
+  Mexe no "Pagar" (`loja-pagamento.ts`), que está em outros PRs: depois deles.
+- **M3 da revisão (funções pelo número da conta, não pelo segredo).** A loja ainda chama pelo número da conta:
+  - `clube_entrada_conferir`: inscreve qualquer conta no Clube, com aceites falsos, e serve de oráculo de CPF (a resposta
+    "para conferir" diz se o CPF já está no Clube);
+  - `clube_cortesia_pedir`: pede a cortesia de aniversário de outra conta;
+  - `clube_carrinho_guardar`: grava o carrinho do Clube de outra conta;
+  - `loja_codigo_tentar`: tenta o código de funcionário em nome de outra conta.
+  A solução é a mesma desta 0133: receber o segredo da sessão e achar a conta dentro do banco.
 - A loja ainda insere `cliente_conta_fim` e `clube_membro_fim` de qualquer conta e encerra sessões de qualquer conta (só
   estraga, não lê dado pessoal).
 
 **Testes.** `packages/dominio/testes/loja-dados-pessoais.teste.ts` (com os papéis reais): a loja não lê, não muda nem apaga
 direto (a sonda S1 da revisão), não cria nem desvia sessão; a sessão de A só alcança A; segredo forjado, vazio, fora do
-formato, o resumo lido da tabela e a sessão encerrada não alcançam nada; mudar A não mexe em B; apagar a conta, sair do Clube
-e a cópia dos dados continuam, só da própria conta; a gestão e o worker não executam as funções.
+formato, o resumo lido da tabela e a sessão encerrada não alcançam nada; mudar A não mexe em B; o código vencido é recusado
+direto no banco; apagar a conta, sair do Clube e a cópia dos dados continuam, só da própria conta; a gestão e o worker não
+executam as funções. `clube-alergias.teste.ts` (revisão do PR 470, BAIXO 2): `loja_clube_tem_alergia` sem sessão válida
+devolve nulo (não falso), e a sessão que termina no meio do "Pagar" o recusa ("sua sessão terminou"), sem pedido nem cobrança.
 `packages/banco/testes/migracao-0133.teste.ts`: ida, volta (devolve à loja exatamente as permissões de antes, sem apagar
 dado) e ida. `infra/homologacao/ensaio-local.sh` e `loja-papel.teste.ts`: as listas novas.

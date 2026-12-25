@@ -142,7 +142,7 @@ describe("M1: a loja não chega direto aos dados pessoais de nenhuma conta", () 
     await expect(sql`UPDATE cliente_sessao SET encerrada_em = NULL WHERE id = ${minha.sessaoId}`.execute(db)).rejects.toThrow(/só recebe o fim/);
   });
 
-  it("entrar: só com um código do MESMO e-mail, que vale e não foi usado (a função confere de novo)", async () => {
+  it("entrar: só com um código do MESMO e-mail, que vale e não foi usado (a função também confere; pega erro de programação)", async () => {
     const a = await novaConta();
     const b = await novaConta();
     // Um código novo pedido para o e-mail de B não abre a conta de A.
@@ -155,6 +155,13 @@ describe("M1: a loja não chega direto aos dados pessoais de nenhuma conta", () 
     // Um código já usado (o da criação da conta de A): recusado.
     const usado = (await sql<{ id: string }>`SELECT id FROM cliente_codigo WHERE email_resumo = ${resumoDoEmail(a.email)} AND usado_em IS NOT NULL ORDER BY id DESC LIMIT 1`.execute(loja)).rows[0]!.id;
     await expect(tentar(a.email, usado)).rejects.toThrow(/outro e-mail/);
+    // Um código VENCIDO do mesmo e-mail, não usado (revisão do PR 470, BAIXO 1): recusado pelo banco. O prazo recua só no
+    // banco de teste (o código nasce com 10 minutos; a regra do prazo pede o fim depois do começo).
+    await pedirCodigoDeEntrada(loja, { email: b.email }, enviadorSimulado);
+    const vencido = (await sql<{ id: string }>`SELECT id FROM cliente_codigo WHERE email_resumo = ${resumoDoEmail(b.email)} AND usado_em IS NULL ORDER BY id DESC LIMIT 1`.execute(loja)).rows[0]!.id;
+    await sql`UPDATE cliente_codigo SET criado_em = now() - interval '20 minutes', expira_em = now() - interval '1 second' WHERE id = ${vencido}`.execute(db);
+    await expect(tentar(b.email, vencido)).rejects.toThrow(/vencido/);
+    expect((await sql<{ usado: Date | null }>`SELECT usado_em AS usado FROM cliente_codigo WHERE id = ${vencido}`.execute(db)).rows[0]!.usado).toBeNull();
     // Prazo da sessão fora do teto e segredo fora do formato: recusados.
     await expect(sql`SELECT * FROM loja_conta_entrar(${b.email}, ${codigoDeB}::bigint, ${segredoInventado()}, 3650, NULL, NULL, NULL)`.execute(loja)).rejects.toThrow(/inválidos/);
     await expect(sql`SELECT * FROM loja_conta_entrar(${b.email}, ${codigoDeB}::bigint, 'curto', 90, NULL, NULL, NULL)`.execute(loja)).rejects.toThrow(/inválidos/);
@@ -171,7 +178,7 @@ describe("M1: pelas funções, cada sessão só alcança a própria conta", () =
     const daSessao = async (segredo: string | null) => ({
       conta: (await sql<{ conta_id: number; email: string }>`SELECT conta_id, email FROM loja_conta_dados(${segredo}::text)`.execute(loja)).rows,
       clube: (await sql<{ cpf_cifrado: string; alergenicos: string[] }>`SELECT cpf_cifrado, alergenicos FROM loja_clube_cadastro(${segredo}::text)`.execute(loja)).rows,
-      alergia: (await sql<{ x: boolean }>`SELECT loja_clube_tem_alergia(${segredo}::text) AS x`.execute(loja)).rows[0]!.x,
+      alergia: (await sql<{ x: boolean | null }>`SELECT loja_clube_tem_alergia(${segredo}::text) AS x`.execute(loja)).rows[0]!.x,
       sessao: (await sql<{ conta_id: number }>`SELECT conta_id FROM loja_sessao_da_conta(${segredo}::text)`.execute(loja)).rows,
     });
     const deA = await daSessao(a.segredo);
@@ -188,11 +195,11 @@ describe("M1: pelas funções, cada sessão só alcança a própria conta", () =
     const resumoDeB = (await sql<{ r: Buffer }>`SELECT resumo AS r FROM cliente_sessao WHERE conta_id = ${b.contaId} ORDER BY id DESC LIMIT 1`.execute(loja)).rows[0]!.r;
     for (const forjado of [segredoInventado(), "", null, "x".repeat(44), "' OR true --", resumoDeB.toString("base64url").slice(0, 43), resumoDeB.toString("hex")]) {
       const r = await daSessao(forjado);
-      expect(r, String(forjado)).toEqual({ conta: [], clube: [], alergia: false, sessao: [] });
+      expect(r, String(forjado)).toEqual({ conta: [], clube: [], alergia: null, sessao: [] });
     }
     // A sessão encerrada ("Sair") não vê mais nada.
     await sql`UPDATE cliente_sessao SET encerrada_em = now() WHERE conta_id = ${b.contaId} AND encerrada_em IS NULL`.execute(loja);
-    expect(await daSessao(b.segredo)).toEqual({ conta: [], clube: [], alergia: false, sessao: [] });
+    expect(await daSessao(b.segredo)).toEqual({ conta: [], clube: [], alergia: null, sessao: [] });
   });
 
   it("mudar: a sessão de A muda só A; com segredo forjado nada muda; B fica como estava", async () => {
