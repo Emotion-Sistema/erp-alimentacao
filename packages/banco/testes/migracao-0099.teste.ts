@@ -90,9 +90,12 @@ describe("migração 0099: saídas, entregas e passos do motoboy; ida, volta e i
       "entrega_saida_sem_truncate",
       "entrega_sem_truncate",
     ]);
-    // (A ida aplica também as migrações depois da 0099; a coluna que elas acrescentam fica de fora: clube_presente_id, 0107.)
+    // (A ida aplica também as migrações depois da 0099; as colunas que elas acrescentam ficam de fora: clube_presente_id, 0107;
+    // ponto_de_venda e totem_id, 0120.)
     expect(
-      await q("SELECT column_name, data_type FROM information_schema.columns WHERE table_name IN ('pedido', 'pedido_fim', 'loja_pedido') AND column_name NOT IN ('clube_presente_id') ORDER BY table_name, column_name"),
+      await q(
+        "SELECT column_name, data_type FROM information_schema.columns WHERE table_name IN ('pedido', 'pedido_fim', 'loja_pedido') AND column_name NOT IN ('clube_presente_id', 'ponto_de_venda', 'totem_id') ORDER BY table_name, column_name",
+      ),
     ).toEqual(colunasDoPedido);
     // Dados fictícios: a saída só para quem é motoboy da unidade.
     const [emp] = await q<{ id: number }>("INSERT INTO empresa (razao_social, nome_fantasia) VALUES ('Empresa M99', 'M99') RETURNING id");

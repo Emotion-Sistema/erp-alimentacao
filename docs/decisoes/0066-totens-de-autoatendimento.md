@@ -263,3 +263,47 @@ Hipóteses (para o "ok" do responsável):
     passar (não é defesa do código; é só para o banco não encher);
   - a tentativa fica presa ao aparelho que a começou (o resumo do token). Quem tiver o papel do totem e chamar a segunda etapa
     com o número de outra tentativa não consegue nada: a tentativa continua esperando o dono.
+
+## Adendo (25/12/2026): PR T2a, pagar antes do preparo (H38 a H46, HIPÓTESES para o "ok")
+Construído no PR T2a (branch `feat/totem-t2a-motor`, migração **0120**), pelas regras de sempre. O que entrou:
+- **Motor generalizado, sem copiar tabela:** `loja_pedido.ponto_de_venda` (`online` | `totem`) e `totem_id`. O pedido do totem usa
+  as mesmas tabelas (`loja_pedido`, `loja_pagamento`), a mesma confirmação (`tratarPagamentoOnlineNaTrx`, que agora confere o
+  horário do canal do pedido), o mesmo gatilho `loja_rodada_so_com_pagamento`, a mesma conferência do worker (vencido, aviso
+  perdido) e a mesma devolução automática (só valor inteiro). O fluxo online não mudou (a suíte inteira passa).
+- **Domínio** (`packages/dominio/src/totem-pedido.ts`): `cardapioDoTotem`, `revisarNoTotem`, `pagarNoTotem`, `situacaoNoTotem`,
+  `cancelarNoTotem`. Recebem o totem já conferido por `exigirTotem` e só enxergam os pedidos daquele totem.
+- **Banco (0120):** "vende no totem" no produto (ligado por padrão); o pedido do totem só nasce de totem pareado e não revogado,
+  da mesma unidade, canal loja (comer aqui = balcão; levar = retirada), sem mesa, sem taxa de serviço, com o autor técnico do
+  totem, só com produto "vende no totem", cada item no preço da LOJA e a soma igual ao total; sem liberação sem saldo e sem ir
+  para a cozinha com falta no estoque; o caixa não marca Pago nele; o papel `erp_totem` só grava pedido do totem, nunca
+  confirma pagamento e só cancela o que não foi para a cozinha. A reversão recusa se houver dado.
+- **Caixa:** o pedido do totem não aparece nas contas abertas do caixa (nem conta como comanda aberta no fechamento).
+  `caixa_recebimento_na_sessao` (versão da 0077) já aceita o Pago do provedor sem sessão em pedido de qualquer canal, desde que
+  a cobrança do pedido esteja paga com o mesmo valor: conferido com teste (pedido canal loja, Pago sem caixa e sem pessoa).
+- **App do totem:** rotas `apps/totem/app/api/totem/...` (parear, cardápio, revisar, pagar com o QR pronto, situação, cancelar),
+  todas (menos o pareamento) começando por `exigirTotem`, no papel `erp_totem`; a fonte real (`fonte/servidor.ts`); a tela
+  `/parear`. A fonte fictícia continua o padrão (desenvolvimento e testes de tela).
+- **Gestão:** "Vende no totem" na janela do produto (aba Preço), para quem já edita o produto.
+
+Hipóteses (para o "ok" do responsável):
+- **H38** O "Pagar" do totem é uma porta própria (`pagarNoTotem`) sobre o mesmo motor, e não mais um parâmetro dentro do "Pagar"
+  da loja online (que tem entrega, convênio, Clube e pagar na entrega, que o totem não usa): assim o online fica exatamente
+  como estava. O pedido do totem retira no balcão (comer aqui ou levar) e não guarda telefone; o nome para chamar (H4) vai no
+  próprio pedido.
+- **H39** Autor técnico `sistema.totem` em tudo do pedido do totem (abrir, itens, reserva, envio para a cozinha, cancelar e o
+  vencido). A devolução automática segue com o autor da loja online (a máquina das devoluções é uma só).
+- **H40** Limites por aparelho: no máximo **2 pedidos esperando o Pix** por totem e **60 "Pagar" por hora** por totem (no banco,
+  sob a trava do totem), mais limites por minuto por aparelho nas rotas. Os tetos da reserva (parte do livre por pedido e
+  somados) e o máximo de unidades por pedido são os mesmos da Loja online (Configurações, Loja online).
+- **H41** O Pix do totem vale sempre **15 minutos** (H36), sem depender da validade do Pix da loja online; a reserva dura 20
+  minutos (15 mais 5 de folga para a confirmação do banco), dentro do máximo de 1 hora.
+- **H42** "Cancelar" no totem pergunta antes ao provedor: se já foi pago, não cancela (o pedido vai para a cozinha); se não foi
+  (ou o provedor não respondeu), encerra a cobrança e solta a reserva. Se o Pix chegar mesmo assim, o valor inteiro volta
+  sozinho (devolução automática) e a gerência recebe o alerta "pedido do totem".
+- **H43** "Vende no totem" começa ligado para **todos** os produtos (o totem só mostra o que também está à venda na loja agora,
+  RC-09). Quem muda é quem já edita o produto (`cadastros.gerenciar`).
+- **H44** Até a senha diária (PR T2b), a senha mostrada no "Pedido confirmado" é o número do pedido.
+- **H45** Até o PR T3b, o pedido do totem não tem conta do app, desconto, convênio, Clube nem troca de pontos (o banco recusa).
+- **H46** O papel do totem lê, como a loja, o nome da equipe (id, nome e se está ativa: a disponibilidade lê a ficha com o nome
+  de quem a gravou) e os tickets da produção (a previsão pela fila real). Nunca o login, a senha, os pagamentos, a auditoria
+  ou o cadastro dos totens. O servidor do totem diz a unidade dele em `ERP_TOTEM_UNIDADE` (totem de outra unidade é recusado).

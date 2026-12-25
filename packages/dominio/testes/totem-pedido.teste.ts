@@ -122,6 +122,8 @@ afterEach(async () => {
   expect(await conferirEstoque(db)).toEqual([]);
 });
 afterAll(async () => {
+  // O teto de códigos por pessoa por hora (H37) é do teste do pareamento (totens.teste.ts): os códigos deste arquivo não contam.
+  await sql`DELETE FROM limite_tentativa WHERE chave LIKE 'totem_codigo:gerar:%'`.execute(db);
   await salvarConfigDaLojaOnline(db, gerente, { ...REGRAS, pagamentoOnline: false });
   await abrirSempre(db);
   await totemDb.destroy();

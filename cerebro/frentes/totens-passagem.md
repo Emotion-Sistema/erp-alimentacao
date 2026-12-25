@@ -103,6 +103,10 @@ Podem começar já: 1, 2, 3, 4, 5 (Pix simulado). 6 e 7 depois do Clube pronto p
 administrador e programador) e **H37** (limites do pareamento; a H36 é a do Pix do totem, PR 431). O lado do aparelho (`parearTotem`, `exigirTotem`, cookie
 `__Host-erp_totem`) está pronto no domínio; a tela de pareamento do totem e a senha do papel `erp_totem` (ERP_SENHA_TOTEM)
 entram no T3a.
+PR 3 **T2a Motor** construído na branch `feat/totem-t2a-motor` (migração **0120**; hipóteses **H38 a H46** na 0066): pagar antes
+do preparo pelo motor do online generalizado (`ponto_de_venda`), canal loja, sem liberação sem saldo, limites por aparelho,
+"vende no totem" no produto, o caixa sem o pedido do totem, as rotas do app do totem, a fonte real e a tela `/parear`. Falta
+ligar as telas à fonte real (T3a: fotos, combina com, chamar atendente, comprovante, talheres no pedido).
 
 ## 5. O que ainda depende do responsável ou de terceiros
 - **Adquirentes**: respostas às perguntas (cartão presencial, vale-refeição). Sem isso, piloto só com Pix fora do almoço.

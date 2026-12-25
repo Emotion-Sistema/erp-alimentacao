@@ -142,7 +142,9 @@ export async function cardapioDoTotem(db: Banco, totem: TotemDoAparelho, opcoes:
   const marcados = await vendemNoTotem(db, todos.map((i) => i.id));
   const itens = todos.filter((i) => marcados.has(i.id));
   const fichas = await publicoDasFichasDosProdutos(db, itens.map((i) => i.id));
+  const nomes = (await sql<{ codigo: string; nome: string }>`SELECT codigo, nome FROM alergenico ORDER BY ordem, codigo`.execute(db)).rows;
   return {
+    nomesDosAlergenicos: Object.fromEntries(nomes.map((x) => [x.codigo, x.nome])),
     loja: { ...loja, pagamento: opcoes.pix !== null },
     itens: itens.map((i) => ({
       id: i.id,

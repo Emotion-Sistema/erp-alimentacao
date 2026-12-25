@@ -1,0 +1,192 @@
+/**
+ * As rotas do totem (PR T2a; skill pagina-publica), contra o PostgreSQL de verdade e no papel de verdade do totem
+ * (`erp_totem`). Cobre: o pareamento pela rota (o cookie `__Host-erp_totem`, HttpOnly, Secure, SameSite=Strict; sem IP,
+ * recusado), TODA rota recusando sem cookie, com token inventado, com o totem revogado e de outra unidade, a origem do POST,
+ * o corpo grande, o caminho inteiro (cardápio, revisar, pagar com o QR, situação, cancelar), o limite por aparelho e o erro
+ * sem detalhe interno. Só dados fictícios.
+ */
+import { randomUUID } from "node:crypto";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { sql, type Banco } from "@erp/banco";
+import {
+  cadastrarTotem,
+  ProvedorPixSimulado,
+  registrarEntrada,
+  revogarTotem,
+  salvarCategoria,
+  salvarFicha,
+  salvarIngrediente,
+  salvarProduto,
+  salvarTipoDeProducao,
+  type Ator,
+} from "@erp/dominio";
+import { atorDoCargo, bancoDeTeste, bancoDoTotem, prepararDados, zerarJanelaDoTotem } from "../../../packages/dominio/testes/apoio";
+import * as api from "../servidor/rotas";
+
+let db: Banco;
+let totemDb: Banco;
+let gerente: Ator;
+let prato: number;
+const BASE = "http://totem.local";
+const sufixo = randomUUID().slice(0, 6);
+let ips = 0;
+const ambiente = { ...process.env };
+
+beforeAll(async () => {
+  db = bancoDeTeste();
+  await prepararDados(db);
+  totemDb = await bancoDoTotem(db);
+  api.usarBanco(() => totemDb);
+  api.usarPix((b) => new ProvedorPixSimulado(b));
+  gerente = await atorDoCargo(db, "gerente_geral");
+  const cat = (await salvarCategoria(db, gerente, { nome: `Rotas do totem ${sufixo}` })).id;
+  const tipo = (await salvarTipoDeProducao(db, gerente, { nome: `Chapa rotas totem ${sufixo}`, area: "cozinha" })).id;
+  const carne = (await salvarIngrediente(db, gerente, { nome: `Carne rotas totem ${sufixo}`, unidadeBase: "g", area: "cozinha" })).id;
+  await registrarEntrada(db, gerente, { itens: [{ ingredienteId: carne, quantidade: "100", local: "em_uso", valorCentavos: 1000 }] });
+  prato = (await salvarProduto(db, gerente, { nome: `Prato rotas totem ${sufixo}`, categoriaId: cat, precoCentavos: 2500, precoDeliveryCentavos: 2900, tipoProducaoId: tipo, tempoPreparoMin: 10 })).id;
+  await salvarFicha(db, gerente, { tipo: "produto", produtoId: prato, receita: { rende: "1", itens: [{ ingredienteId: carne, quantidade: "1" }] } });
+  process.env.CONFIAR_PROXY = "1";
+});
+afterEach(() => {
+  delete process.env.ERP_TOTEM_UNIDADE;
+});
+afterAll(async () => {
+  // O teto de códigos por pessoa por hora (H37) é do teste do pareamento (totens.teste.ts): os códigos deste arquivo não contam.
+  await sql`DELETE FROM limite_tentativa WHERE chave LIKE 'totem_codigo:gerar:%'`.execute(db);
+  process.env = ambiente;
+  await totemDb.destroy();
+  await db.destroy();
+});
+
+type Opcoes = { metodo?: "GET" | "POST"; corpo?: unknown; token?: string | null; origem?: string | null; ip?: string };
+function req(caminho: string, o: Opcoes = {}): Request {
+  const h: Record<string, string> = { host: "totem.local", "x-forwarded-for": o.ip ?? `10.88.0.${(ips++ % 250) + 1}` };
+  if (o.token) h.cookie = `__Host-erp_totem=${o.token}`;
+  if (o.metodo === "POST" && o.origem !== null) h.origin = o.origem ?? BASE;
+  if (o.corpo !== undefined) h["content-type"] = "application/json";
+  return new Request(`${BASE}/api/totem/${caminho}`, { method: o.metodo ?? "GET", headers: h, body: o.corpo === undefined ? undefined : typeof o.corpo === "string" ? o.corpo : JSON.stringify(o.corpo) });
+}
+const dados = async (r: Response) => (await r.json()) as Record<string, unknown>;
+
+/** Cadastra pela gestão e pareia PELA ROTA: devolve o token tirado do cookie da resposta. */
+async function parearPelaRota(): Promise<{ token: string; id: number; unidadeId: number }> {
+  await zerarJanelaDoTotem(db);
+  await sql`DELETE FROM limite_tentativa WHERE chave LIKE 'totem_codigo:gerar:%'`.execute(db);
+  const c = await cadastrarTotem(db, gerente, { nome: `Totem rotas ${sufixo} ${ips}` });
+  const r = await api.parear(req("parear", { metodo: "POST", corpo: { codigo: c.codigo } }));
+  expect(r.status).toBe(200);
+  const cookie = r.headers.get("set-cookie")!;
+  expect(cookie).toMatch(/^__Host-erp_totem=[^;]+; Path=\/; HttpOnly; Secure; SameSite=Strict; Max-Age=\d+$/);
+  const corpo = await dados(r);
+  // Só o id e o nome: nada do token na resposta.
+  expect(Object.keys(corpo).sort()).toEqual(["id", "nome"]);
+  return { token: /^__Host-erp_totem=([^;]+)/.exec(cookie)![1]!, id: corpo.id as number, unidadeId: gerente.unidadeId! };
+}
+
+const pedido = (quantidade = 1) => ({ modo: "aqui", itens: [{ produtoId: prato, quantidade }] });
+
+/** Todas as rotas do aparelho, cada uma com uma chamada válida (o que muda é só o cookie). */
+const TODAS = (token: string | null) => [
+  () => api.cardapio(req("cardapio", { token })),
+  () => api.revisar(req("revisar", { metodo: "POST", corpo: pedido(), token })),
+  () => api.pagar(req("pagar", { metodo: "POST", corpo: { ...pedido(), chave: `totem-${randomUUID()}`, totalVistoCentavos: 2500 }, token })),
+  () => api.pagamento(req("pagamento/1", { token }), "1"),
+  () => api.cancelar(req("pagamento/1/cancelar", { metodo: "POST", corpo: {}, token }), "1"),
+];
+
+describe("pareamento pela rota (T1a)", () => {
+  it("sem IP (fora do proxy), sem origem ou com código errado: recusado, sem cookie", async () => {
+    await zerarJanelaDoTotem(db);
+    await sql`DELETE FROM limite_tentativa WHERE chave LIKE 'totem_codigo:gerar:%'`.execute(db);
+    const c = await cadastrarTotem(db, gerente, { nome: `Totem sem ip ${sufixo}` });
+    process.env.CONFIAR_PROXY = "0";
+    try {
+      const r = await api.parear(req("parear", { metodo: "POST", corpo: { codigo: c.codigo } }));
+      expect(r.status).toBe(403);
+      expect(r.headers.get("set-cookie")).toBeNull();
+    } finally {
+      process.env.CONFIAR_PROXY = "1";
+    }
+    expect((await api.parear(req("parear", { metodo: "POST", corpo: { codigo: c.codigo }, origem: null }))).status).toBe(403);
+    expect((await api.parear(req("parear", { metodo: "POST", corpo: { codigo: c.codigo }, origem: "https://outro.site" }))).status).toBe(403);
+    const errado = await api.parear(req("parear", { metodo: "POST", corpo: { codigo: "ABCDEFGHJK" } }));
+    expect(errado.status).toBe(403);
+    expect(errado.headers.get("set-cookie")).toBeNull();
+  });
+});
+
+describe("toda rota começa por exigirTotem", () => {
+  it("sem cookie e com token inventado: 401 em todas, e a recusa fica na auditoria", async () => {
+    const antes = Number((await sql<{ n: string }>`SELECT count(*) AS n FROM auditoria WHERE acao = 'totem.acesso'`.execute(db)).rows[0]!.n);
+    for (const token of [null, "token-inventado-que-nao-e-de-ninguem"])
+      for (const chamar of TODAS(token)) {
+        const r = await chamar();
+        expect(r.status).toBe(401);
+        expect(await dados(r)).toEqual({ erro: "nao_autenticado", mensagem: "Este aparelho não está pareado como totem." });
+      }
+    const depois = Number((await sql<{ n: string }>`SELECT count(*) AS n FROM auditoria WHERE acao = 'totem.acesso'`.execute(db)).rows[0]!.n);
+    expect(depois - antes).toBe(10);
+  });
+
+  it("totem revogado: 401 em todas; de outra unidade: 403 em todas", async () => {
+    const t = await parearPelaRota();
+    expect((await api.cardapio(req("cardapio", { token: t.token }))).status).toBe(200);
+    process.env.ERP_TOTEM_UNIDADE = String(t.unidadeId + 100_000);
+    for (const chamar of TODAS(t.token)) expect((await chamar()).status).toBe(403);
+    delete process.env.ERP_TOTEM_UNIDADE;
+    await revogarTotem(db, gerente, t.id);
+    for (const chamar of TODAS(t.token)) expect((await chamar()).status).toBe(401);
+  });
+});
+
+describe("o caminho inteiro pelas rotas", () => {
+  it("cardápio, revisar, pagar (com o QR do Pix), situação, cancelar; sem origem e corpo grande recusados", async () => {
+    const t = await parearPelaRota();
+    const card = await dados(await api.cardapio(req("cardapio", { token: t.token })));
+    const item = (card.itens as { id: number; precoCentavos: number }[]).find((i) => i.id === prato);
+    // O preço da loja, não o do delivery.
+    expect(item?.precoCentavos).toBe(2500);
+    expect(JSON.stringify(card)).not.toMatch(/custo|estoque|login|senha/i);
+    const rev = await dados(await api.revisar(req("revisar", { metodo: "POST", corpo: pedido(2), token: t.token })));
+    expect(rev).toMatchObject({ totalCentavos: 5000, podePagar: true });
+    // Sem origem, de outra origem e com corpo grande: recusados antes de gravar.
+    const corpoPagar = { ...pedido(2), chave: `totem-${randomUUID()}`, totalVistoCentavos: 5000 };
+    expect((await api.pagar(req("pagar", { metodo: "POST", corpo: corpoPagar, token: t.token, origem: null }))).status).toBe(403);
+    expect((await api.pagar(req("pagar", { metodo: "POST", corpo: corpoPagar, token: t.token, origem: "https://outro.site" }))).status).toBe(403);
+    expect((await api.pagar(req("pagar", { metodo: "POST", corpo: JSON.stringify({ ...corpoPagar, observacao: "x".repeat(20_000) }), token: t.token }))).status).toBe(400);
+    expect((await api.pagar(req("pagar", { metodo: "POST", corpo: "{quebrado", token: t.token }))).status).toBe(400);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = ${corpoPagar.chave}`.execute(db)).rows[0]!.n).toBe(0);
+    const r = await api.pagar(req("pagar", { metodo: "POST", corpo: corpoPagar, token: t.token }));
+    expect(r.status).toBe(200);
+    const cob = await dados(r);
+    expect(cob).toMatchObject({ valorCentavos: 5000, qrImagem: expect.stringMatching(/^data:image\/png;base64,/) });
+    const id = String(cob.cobrancaId);
+    expect(await dados(await api.pagamento(req(`pagamento/${id}`, { token: t.token }), id))).toMatchObject({ estado: "aguardando" });
+    expect(await dados(await api.cancelar(req(`pagamento/${id}/cancelar`, { metodo: "POST", corpo: {}, token: t.token }), id))).toEqual({ estado: "cancelado" });
+    // Id que não é número: recusado com a frase de sempre (nada interno).
+    const ruim = await api.pagamento(req("pagamento/abc", { token: t.token }), "abc");
+    expect(ruim.status).toBe(400);
+    expect(await dados(ruim)).toEqual({ erro: "dados_invalidos", mensagem: "Pedido não encontrado neste totem." });
+  });
+
+  it("limite por aparelho (a situação do Pix: 60 por minuto); outro totem segue", async () => {
+    api.usarBanco(() => totemDb);
+    const t = await parearPelaRota();
+    const outro = await parearPelaRota();
+    let ultimo = 0;
+    for (let i = 0; i < api.LIMITES.pagamento.porChave + 1; i++) ultimo = (await api.pagamento(req("pagamento/999999", { token: t.token }), "999999")).status;
+    expect(ultimo).toBe(429);
+    expect((await api.pagamento(req("pagamento/999999", { token: outro.token }), "999999")).status).toBe(404);
+  });
+
+  it("sem banco configurado: fora do ar (409), sem detalhe interno", async () => {
+    api.usarBanco(() => null);
+    try {
+      const r = await api.cardapio(req("cardapio", { token: "x" }));
+      expect(r.status).toBe(409);
+      expect(await dados(r)).toEqual({ erro: "conflito", mensagem: "O totem está fora do ar agora. Peça no caixa, por favor." });
+    } finally {
+      api.usarBanco(() => totemDb);
+    }
+  });
+});

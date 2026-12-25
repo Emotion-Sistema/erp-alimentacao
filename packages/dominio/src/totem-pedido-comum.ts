@@ -32,6 +32,8 @@ export type CardapioDoTotemNoServidor = {
   /** A loja agora (horário e pausa da loja, H2). Fechada: o totem não vende. */
   loja: { aberta: boolean; texto: string; pagamento: boolean };
   itens: ItemDoCardapioDoTotem[];
+  /** O nome de cada código de alérgeno da lista da casa (a tela mostra o nome). */
+  nomesDosAlergenicos: Record<string, string>;
 };
 
 export type PrevisaoNoTotem = { texto: string; previstoPara: string | null };

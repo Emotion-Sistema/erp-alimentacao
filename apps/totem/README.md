@@ -9,7 +9,25 @@ cores vêm das variáveis do tema (`packages/interface/src/tema.css`, bloco "Tot
 
 ## Regra principal
 A tela **não decide nada**: preço, o que está à venda, horário, confirmação do pagamento e senha vêm da **fonte de
-dados** (`fonte/`). A tela não fala com banco, não chama provedor de pagamento e não tem rota que grave.
+dados** (`fonte/`). A tela não fala com banco nem chama provedor de pagamento.
+
+## Servidor do totem (PR T2a)
+As rotas ficam em `app/api/totem/...` e só repassam para `servidor/rotas.ts` (regras no domínio, `totem-pedido.ts`):
+
+| Rota | Para quê |
+|---|---|
+| `POST /api/totem/parear` | `{ "codigo": "ABCDE-FGHJK" }`: troca o código da gestão pelo cookie `__Host-erp_totem` (tela `/parear`) |
+| `GET /api/totem/cardapio` | Cardápio da loja que vende no totem, a loja agora e se há Pix |
+| `POST /api/totem/revisar` | O servidor confere o pedido (preço e horário da loja) |
+| `POST /api/totem/pagar` | Grava o pedido aguardando o Pix (reserva) e gera o Pix de 15 min, com o QR pronto |
+| `GET /api/totem/pagamento/[id]` | Situação do pagamento (só o provedor confirma) |
+| `POST /api/totem/pagamento/[id]/cancelar` | Cancela o que ainda não foi pago |
+
+Toda rota (menos o pareamento) começa por `exigirTotem`. Banco: `DATABASE_URL_TOTEM`, no papel `erp_totem` (senha em
+`ERP_SENHA_TOTEM`, só no cofre); sem ela, o totem fica fora do ar. `ERP_TOTEM_UNIDADE`: a unidade deste servidor.
+`CONFIAR_PROXY=1` só atrás do nosso proxy (o IP do pareamento). A fonte real (`fonte/servidor.ts`) é ligada na montagem com
+`NEXT_PUBLIC_TOTEM_FONTE=servidor`; sem isso vale a fictícia. Ainda não vêm do servidor (PR que liga as telas): fotos,
+"Combina com", atalhos do almoço, cozinha cheia, chamar atendente, comprovante e os ingredientes para tirar.
 
 ## Fonte de dados (`fonte/tipos.ts`)
 Interface `FonteDoTotem` (tudo assíncrono; dinheiro em centavos inteiros):
@@ -31,8 +49,7 @@ produtos e preços de exemplo do protótipo, alérgenos de exemplo, Pix que "pag
 "Dados de exemplo". Para revisar as telas (só na fictícia): `?horario=manha|almoco|tarde|noite` e
 `?simular=cheia,semrede,pixvence,devolucao`.
 
-Os próximos PRs trocam a implementação, sem mudar as telas: **T1a** (aparelho pareado), **T2a** (motor "pagar antes do
-preparo": cardápio, revisão e Pix pelo servidor), **T2b** (senha diária).
+A fonte real (T2a) já existe (veja acima); falta a **T2b** (senha diária) e ligar as telas a ela.
 
 ## Telas
 Descanso por horário · Onde você vai comer? · Cardápio · Produto (alérgenos e "Combina com" em folha) · Observação ·
