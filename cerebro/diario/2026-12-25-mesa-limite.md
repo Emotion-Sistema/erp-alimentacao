@@ -68,7 +68,8 @@
 ## Pendências
 - Medir de novo o cenário (c) da carga depois que este PR entrar.
 - A carga pôs cada celular num IP; se a loja tiver Wi-Fi aberto aos clientes, vale um cenário com todos num IP só.
-- Resposta do responsável sobre o Wi-Fi aberto aos clientes (B1).
+- Wi-Fi aberto aos clientes: confirmado pelo responsável em 26/12/2026 (o salão pode chegar por um IP só). Números
+  mantidos; B1 segue como risco aceito; sugestão para depois: códigos inválidos num contador separado (anotado na 0034).
 - PR 464 aprovado na 3ª revisão; só o texto do B7 corrigido depois: 2 IPs no máximo já fecham a mesa no chamar e no
   marcar (exige 2 redes e várias entradas visíveis ao atendente como "Cliente N"; risco aceito, na 0034).
 - Sugestão para depois: um teto geral para todas as rotas da mesa, como o "todos" da loja online.

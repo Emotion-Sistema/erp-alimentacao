@@ -128,7 +128,8 @@ O teste de carga do Portão 3 (`docs/portao3/carga-2026-12-25.md`, gargalos G1 e
    de passar pelos limites de celular e IP. Limites por minuto (`LIMITES_DA_MESA` em
    `apps/loja/src/servidor/mesa.ts`), com as hipóteses da carga (47 lugares, ~26 celulares no almoço cheio, leitura a
    cada 2 s = 30 por minuto por celular, ~4 comandas novas no pior minuto, o salão inteiro podendo estar num IP só pelo
-   Wi-Fi da loja):
+   Wi-Fi da loja). **Confirmado: a loja tem Wi-Fi aberto aos clientes (responsável, 26/12/2026)**, então todo o salão pode
+   chegar por um IP só; os números abaixo já partem disso e ficam como estão:
 
    | Grupo (rotas) | Celular | IP | Mesa | Hipótese |
    |---|---|---|---|---|
@@ -160,9 +161,10 @@ O teste de carga do Portão 3 (`docs/portao3/carga-2026-12-25.md`, gargalos G1 e
    mesa de outra loja nunca vê o cardápio da primeira.
 
 3. **Riscos aceitos, anotados na revisão do PR 464 (baixos):**
-   - **B1:** se os clientes usarem o Wi-Fi da loja (um IP só para o salão), um aparelho nessa rede que insista no entrar
-     (20 por minuto) barra a entrada de todo o salão por até 1 minuto. Depende da resposta do responsável sobre o Wi-Fi
-     aberto aos clientes; se houver, rever o limite do entrar por IP (ou contar pelo aparelho).
+   - **B1:** a loja tem Wi-Fi aberto aos clientes (confirmado pelo responsável em 26/12/2026: o salão inteiro pode chegar
+     por um IP só). Um aparelho nessa rede que insista no entrar (20 por minuto) barra a entrada de todo o salão por até
+     1 minuto. Continua como risco aceito. **Sugestão para depois:** contar os códigos inválidos (QR que não existe ou não
+     vale mais) num contador separado, para quem erra o código não gastar o limite de entrar do salão.
    - **B2:** 3600 leituras por minuto por IP deixam uma rede abusiva ler muito mais que antes. Cada leitura agora é barata
      (cardápio na memória) e o contador da mesa só conta quem está nela; medir de novo no cenário (c) da carga.
    - **B5:** a exceção "sem IP conhecido" (a mesa conta todos) só fica fora da produção se o serviço da loja no ar tiver
