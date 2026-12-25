@@ -973,5 +973,36 @@ describe("3ª rodada da revisão do PR 414: o Outro motivo para os sócios decid
     expect((await erroDoBanco(naTrx(lp2, p2.pedidoId, gerente.usuarioId, false))).message).toMatch(/loja_na_entrega_cancelamento_junto/);
     expect((await erroDoBanco(naTrx(lp2, p2.pedidoId, caixa.usuarioId, true))).message).toMatch(/loja_na_entrega_cancelamento_cargo/);
     await cancelarTudo(p2.pedidoId, false);
+    // Pela transação, não pela hora (revisão do PR 421): um fim "cancelado" de OUTRA transação, mesmo com a hora adiantada (o
+    // relógio ajustado), não serve. Gravado sem os gatilhos só para montar o caso.
+    const p3 = await pedirNaEntrega(await contaNova());
+    const lp3 = await lojaPedidoDe(p3.pedidoId);
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`INSERT INTO pedido_fim (pedido_id, situacao, por, em) VALUES (${p3.pedidoId}, 'cancelado', ${gerente.usuarioId}, now() + interval '1 hour')`.execute(trx);
+    });
+    expect((await erroDoBanco(naTrx(lp3, p3.pedidoId, gerente.usuarioId, false))).message).toMatch(/loja_na_entrega_cancelamento_junto/);
+  });
+
+  it("o Outro motivo seguido de entrega e Pago numa tentativa seguinte (o pedido fechou) não fica para decidir (H78)", async () => {
+    await ligar();
+    const m = await pessoa("motoboy");
+    const p = await pedirNaEntrega(await contaNova(), { forma: "pix" });
+    const x = await naRua(m, [p.pedidoId]);
+    await passoNaEntrega(db, m, { entregaId: x.entregas[0]!, passo: "nao_entregue", motivo: "outro", observacao: "A moto quebrou no caminho" });
+    const lp = await lojaPedidoDe(p.pedidoId);
+    expect((await paraDecidirDoPagarNaEntrega(db, socio)).some((y) => y.lojaPedidoId === lp)).toBe(true);
+    const { saidaId } = await montarSaida(db, caixa, { motoboyId: m.usuarioId, pedidoIds: [p.pedidoId] });
+    await aceitarSaida(db, m, { saidaId });
+    await sairComASaida(db, m, { saidaId });
+    const e = await entregaDe(p.pedidoId);
+    await entregue(m, e, { forma: "pix" });
+    await receber(caixa, e, PIX);
+    expect(await estado(p.pedidoId)).toMatchObject({ fim: "fechado" });
+    expect((await paraDecidirDoPagarNaEntrega(db, socio)).some((y) => y.lojaPedidoId === lp)).toBe(false);
+    expect((await erroDe(decidirPagarNaEntrega(db, socio, { lojaPedidoId: lp, suspender: true, motivo: "Tentando suspender depois de pago" }))).message).toMatch(/não tem um Não entregue/);
+    expect((await erroDoBanco(sql`INSERT INTO loja_na_entrega_decisao (loja_pedido_id, suspende, motivo, por) VALUES (${lp}, true, 'Tentando suspender depois de pago', ${socio.usuarioId})`.execute(db))).message).toMatch(
+      /loja_na_entrega_decisao_outro/,
+    );
   });
 });

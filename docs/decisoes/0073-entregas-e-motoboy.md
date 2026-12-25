@@ -437,11 +437,13 @@ Decisões do coordenador, seguindo a recomendação do revisor (H73 a H77, **apr
   (só os sócios e o programador veem). O sócio escolhe **Suspender** ou **Não suspender**, com o motivo (ao menos 10 letras).
   A decisão é uma por pedido, fica gravada com autor e hora (`loja_na_entrega_decisao`, só de inserção) e na auditoria.
   "Suspender" vale como os outros incidentes: a conta e o telefone ficam suspensos até um sócio liberar aquele pedido.
+  Se o pedido acaba **entregue e pago numa tentativa seguinte** (fecha), sai da lista: não há o que decidir (H78).
 - **A auditoria do cancelamento guarda quem pediu:** no cancelamento de um pedido para pagar na entrega, a auditoria
   (`pagamento_online.devolver`, `cancelar_pedido_online`) passa a ter `aPedidoDoCliente`.
 - **O banco confere a linha de quem pediu (H80):** o gatilho adiado `loja_na_entrega_cancelamento_confere` só aceita a linha
   de um pedido para pagar na entrega, gravada por quem cancela pedido online (sócios, administrador, gerente, programador), e
-  junto do fim "cancelado" do pedido na mesma transação.
+  junto do fim "cancelado" do pedido na mesma transação (pelo número da transação, `xmin`, não pela hora: imune a ajuste de
+  relógio; revisão do PR 421).
 
 ### Pendências da parte 5
 - **Perguntas ao contador** (nenhuma regra fiscal nova foi inventada; a nota é pedida no Pago do caixa, o mesmo gatilho da

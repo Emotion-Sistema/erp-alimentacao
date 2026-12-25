@@ -28,6 +28,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
     WHERE o.id = p_loja_pedido
       AND EXISTS (SELECT 1 FROM entrega e JOIN entrega_evento x ON x.entrega_id = e.id AND x.tipo = 'nao_entregue'
                   WHERE e.pedido_id = o.pedido_id AND x.motivo = 'outro')
+      -- Entregue e pago numa tentativa seguinte (o pedido fechou): nada a decidir, como na H78 (revisão do PR 421).
+      AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = o.pedido_id AND f.situacao = 'fechado')
       AND NOT EXISTS (SELECT 1 FROM loja_na_entrega_decisao d WHERE d.loja_pedido_id = o.id))
 $$;
 
@@ -76,8 +78,10 @@ BEGIN
                    AND p.perfil_codigo IN ('dono', 'gerente_geral', 'administrador', 'gerente', 'programador')) THEN
     RAISE EXCEPTION 'loja_na_entrega_cancelamento_cargo: só quem cancela pedido online diz quem pediu' USING ERRCODE = 'check_violation';
   END IF;
-  -- No fim da transação: o fim "cancelado" do pedido gravado nesta mesma transação (a hora dele é desta transação).
-  IF NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = v_pedido AND f.situacao = 'cancelado' AND f.em >= now()) THEN
+  -- No fim da transação: o fim "cancelado" do pedido gravado nesta mesma transação, pelo número da transação (xmin), não
+  -- pela hora (imune a ajuste de relógio; revisão do PR 421). O mesmo da 0105. Gravado dentro de um SAVEPOINT, o xmin é o
+  -- da subtransação e a linha é recusada (o cancelamento não usa SAVEPOINT).
+  IF NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = v_pedido AND f.situacao = 'cancelado' AND f.xmin = pg_current_xact_id()::xid) THEN
     RAISE EXCEPTION 'loja_na_entrega_cancelamento_junto: só junto do cancelamento do pedido, na mesma transação' USING ERRCODE = 'check_violation';
   END IF;
   RETURN NULL;
