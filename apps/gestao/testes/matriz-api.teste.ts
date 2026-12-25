@@ -8,7 +8,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { TOTP } from "otpauth";
-import { criarBanco, sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { CARGOS, CODIGO_DE_TESTE, pode, semear, SENHA_DE_TESTE, type Acao } from "@erp/dominio";
 import * as r from "../src/servidor/rotas";
 
@@ -508,7 +508,7 @@ async function entrarComo(login: string): Promise<string> {
 const loginDo = (cargo: string) => cargo.replace("_", ".");
 
 beforeAll(async () => {
-  db = criarBanco(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste", 5);
+  db = criarBanco(urlDoBancoDeTeste(), 5);
   r.usarBanco(() => db);
   await semear(db);
 });

@@ -222,6 +222,9 @@ Também no protótipo, sem hipótese própria: "repetir meu último pedido" para
 da conta, E28), aviso de cozinha cheia com previsão maior e talheres/sacola perguntados só para quem leva.
 - **22/12/2026, ajuste da H31 pelo responsável:** o resumo do pedido fica **sem sugestões** ("retire recomendações"). A única
   sugestão do pedido é a "Combina com" na tela do produto.
+- **25/12/2026, H36 decidida pelo responsável ("Esperar os 15 min"):** na tela do Pix a inatividade (H8) **não conta**:
+  quem está pagando no app do banco não perde o pedido. A tela espera os 15 min do próprio Pix, com "Cancelar pedido"
+  sempre à mão. Depois que o Pix vence, a inatividade volta a valer (nada foi cobrado).
 
 ## Adendo (25/12/2026): PR T1a, o aparelho (H35 e H37, HIPÓTESES para o "ok")
 Construído no PR T1a (PR 430, branch `feat/totem-t1a-aparelho`, migração **0118**), pelas regras de sempre. A H36 é a do Pix
@@ -243,8 +246,8 @@ do totem (PR 431); estas são a H35 e a **H37**. O que entrou:
   valem para ele. É o autor das tentativas de pareamento que não batem com nenhum código e das recusas de acesso do totem.
 - **Papel de banco `erp_totem`** (`permissoesDoTotem`, `papeis-regras.ts`): só as quatro funções do aparelho (parear em duas
   etapas, achar pelo token e registrar a recusa de acesso) e **nenhuma tabela**: nem a auditoria direto, nem o contador
-  `limite_tentativa`. Fica **sem login** até o PR T3a (que gera `ERP_SENHA_TOTEM` no servidor). Cardápio, pedido e pagamento
-  entram nos PRs seguintes.
+  `limite_tentativa`. Ficou **sem login** até o PR "Totem na homologação" (adendo abaixo), que passou a gerar
+  `ERP_SENHA_TOTEM` no servidor. Cardápio, pedido e pagamento entram nos PRs seguintes.
 
 Hipóteses (para o "ok" do responsável):
 - **H35** Quem gerencia os totens (cadastrar, gerar o código, ver e revogar; ação `totens.gerenciar`): **os sócios (investidor
@@ -263,3 +266,95 @@ Hipóteses (para o "ok" do responsável):
     passar (não é defesa do código; é só para o banco não encher);
   - a tentativa fica presa ao aparelho que a começou (o resumo do token). Quem tiver o papel do totem e chamar a segunda etapa
     com o número de outra tentativa não consegue nada: a tentativa continua esperando o dono.
+
+## Adendo (25/12/2026): o totem na homologação (PR "Totem na homologação", branch `feat/totem-homologacao`)
+Sem regra nova de negócio nem migração; só infraestrutura, pelas regras de sempre (decisões 0014 e 0067).
+- **Endereço:** `https://totem.<domínio>`, hoje **`https://totem.187-53-114-38.sslip.io`**, com HTTPS e os cabeçalhos do Caddy
+  como a gestão, a loja e o site (`noindex`, HSTS, sem `X-Powered-By`). A tela abre com a **fonte FICTÍCIA** (marca "Dados de
+  exemplo"): nada do que aparece ali é real e o Pix "paga" sozinho, como no `pnpm dev`. A fonte real entra no T2a.
+- **Serviço `totem`** no `infra/homologacao/compose.yml`, da mesma imagem (`pnpm build` já monta o totem), porta 3003 só na
+  rede interna, com saúde do contêiner (`healthcheck`). O atualizador sobe o totem e confere a página antes de dar a versão
+  por boa; se algo falha, volta tudo para a versão anterior (o Caddy traz o totem junto). A restauração do backup também o liga.
+- **`ERP_SENHA_TOTEM`**: gerada **no servidor**, uma vez, em `/opt/erp/segredos/erp.env` (só root), pelo `atualizar.sh` (servidor
+  que já existe) e pelo `preparar-servidor.sh` (servidor novo), como a `ERP_SENHA_LOJA`. O `papeis.ts` (no "migrar") liga o
+  login do `erp_totem` com ela; o contêiner do totem recebe o endereço do banco com esse papel (nunca o do aplicativo). Nunca
+  no Git, no GitHub nem no chat. No desenvolvimento e nos testes, `ERP_SENHA_TOTEM` ou a senha sorteada em `.env.site` (fora do
+  Git); obras em paralelo no mesmo PostgreSQL usam a mesma, por exemplo `ERP_SENHA_TOTEM=senha-local-paralela-totem` (o papel é
+  do PostgreSQL inteiro, como o `erp_loja`). O `pnpm dev` liga o login (`DATABASE_URL_TOTEM`) e o teste de tela dos totens na
+  gestão pareia por ele.
+- **No servidor real não há nada a fazer à mão:** quando o PR for juntado na `main` e o CI passar, o fluxo de sempre marca a
+  branch `homologacao` e o atualizador do servidor (roda sozinho a cada minuto; `erp atualizar` só adianta) gera a senha,
+  monta, migra e sobe o totem. Isso é a **homologação, não a produção**: nada vai para a produção sem "Publique tudo".
+- **Evidência:** `ensaio-local.sh` (CI "Ensaio da homologação (Docker)"): o `erp_totem` entra com a senha do `erp.env`, executa a
+  função do aparelho, não lê nem grava tabela nenhuma (cada recusa por permissão) e não entra com senha errada; o endereço do
+  totem responde pelo HTTPS com os cabeçalhos e o título da tela; o contêiner fica `healthy` com o papel restrito.
+  `conferir-variaveis.sh`: a senha é criada num servidor antigo e num novo. `ensaio-atualizador.sh`: a volta deixa o totem na
+  versão anterior. `totem-login.teste.ts`: o login local do `erp_totem`.
+
+## Adendo (25/12/2026): PR T3b, primeira parte: ligar a conta do app ao totem (H70 a H77, HIPÓTESES para o "ok")
+Construído na branch `feat/totem-t3b-conectar` (migração **0124**), pelas regras de sempre. **Só a conexão** (H11, H15, H16):
+o desconto (H13), os pontos no pedido (H14), o carrinho único (H12) e "repetir o último pedido" ficam para os próximos PRs do
+T3b. O que entrou:
+- **No totem**, no início ("Onde você vai comer?"), o cartão **"Tem o app E-MOTION?"** (protótipo) com a tecla **"Tenho o
+  app"**; nas outras telas, a tecla "Tenho o app" no topo leva ao início com o QR aberto. O QR traz um **código de uso único
+  que vale 2 minutos e só para aquele totem** (H11); pedir outro encerra o anterior ("muda a cada uso"). Ao conectar, a tela
+  **volta (ou fica) em "Onde você vai comer?"** com "Olá, Ana! Agora escolha onde vai comer"; nunca pula a escolha. O totem
+  mostra **só o primeiro nome e os pontos** (H15): no cartão "Conectado ao seu app" e na tecla "Ana · 320 pts" do topo, que
+  abre "Sair da sua conta?".
+- **No celular**, a página `/totem` da loja (o QR leva a ela): logada, "Conectar ao Totem X?" com "Você vai entrar como Ana.
+  O totem mostra só seu primeiro nome e seus pontos." e **Conectar**; depois, "Desconectar do totem". Sem login, manda entrar
+  (`/entrar?volta=/totem`) e volta. Pela API da conta (`totem-previa`, `totem-conectar`, `totem-ver`, `totem-sair`), com a
+  validação, o Origin obrigatório e o limite de requisições que a conta já tinha.
+- **Desconecta** (H16): "Sair", 90 s sem toque (o aviso de inatividade), cancelar ("Recomeçar", "Cancelar") e pagar (o Pix
+  confirmado). Toda desconexão fica registrada com hora e motivo (RC-17).
+- **Banco (0124)**: os códigos do QR (só o resumo SHA-256; hora e prazo do banco) e as conexões (conta, totem, código, a sessão
+  da conta que confirmou, início, último contato do totem, fim e motivo), só de inserção (o fim é gravado uma vez; nada se
+  apaga). Nenhum papel lê as tabelas: o totem (`erp_totem`) só chama três funções estreitas (pedir o QR, a situação e
+  desconectar, sempre pelo resumo do token do aparelho), a loja (`erp_loja`) quatro (prévia, conectar, ver a própria conexão e
+  desconectar pelo celular, sempre pelo segredo da sessão da conta). **Revogar o totem desconecta na hora** (gatilho, na mesma
+  transação da revogação). Código errado, vencido, já usado, trocado, de outro totem ou de totem revogado: a MESMA mensagem.
+- **App do totem**: `FonteDoTotem` ganhou `qrDaConta()`, `situacaoDaConta(codigoId)` e `desconectarConta(motivo)`, feitas na
+  fonte fictícia (o QR de exemplo "conecta" sozinho em 6 s como Ana, 320 pontos; `?simular=appvence|semclube|celularsai`).
+  **A fonte real ainda não existe** (o app do totem ainda não fala com o servidor; a T2a não está na `main`): as rotas do
+  lado do totem estão descritas no `packages/dominio/src/totem-conta.ts` e no README do app, prontas para quando o servidor do
+  totem nascer (`POST /api/totem/conta/qr`, `GET /api/totem/conta?codigo=<id>`, `POST /api/totem/conta/sair`).
+
+Hipóteses (para o "ok" do responsável):
+- **H70** O código do QR é sorteado (32 bytes, impossível de adivinhar), o banco guarda só o resumo, e ele vai no endereço
+  **depois do "#"** (`https://<loja>/totem#<código>`): o navegador não manda essa parte ao servidor nem a outros sites, então o
+  código não fica em registro de acesso. O celular vê o nome do totem antes de confirmar.
+- **H71** O QR só aparece **ao tocar "Tenho o app"** (não a cada cliente que abre o início): quem não tem app não gera código à
+  toa. Aberto, ele continua valendo enquanto a pessoa navega; se o celular conectar, a tela volta para "Onde você vai comer?"
+  com o pedido guardado (H12: o pedido continua sendo do totem). "Agora não" fecha e encerra o código.
+- **H72** **Uma conta por totem e um totem por conta**: com conta ligada, o totem não gera outro QR ("Sair" antes); a conta que
+  conecta em outro totem sai do primeiro.
+- **H73** Limites: no totem, **30 QRs a cada 10 minutos por totem** (no banco; todos os totens saem pelo mesmo IP, então o
+  limite é por aparelho, como pede o item 5). No celular, conectar: **20 tentativas por hora por conta** e **60 por hora por IP**
+  (as erradas contam; contadas antes de conferir e fora de transação), além do limite por minuto da API da conta (20 por
+  aparelho e por IP; ver a conexão, 60).
+- **H74** Além das quatro da H16, desconecta sozinho: **30 minutos** de conexão no máximo; o totem que **passa 90 s sem
+  perguntar** a situação (desligou ou travou: o próximo cliente nunca vê o nome do anterior); o totem que **abre de novo**; a
+  **sessão da conta que acaba** (saiu no celular, venceu, conta apagada a pedido); a conta que conecta **em outro totem**; e o
+  **totem revogado**.
+- **H75** "Desconectar do totem" **também no celular** (adendo de 16/12, item 6: "Sair" no totem e no celular).
+- **H76** Os pontos mostrados são os que **dá para trocar agora** (sem os lotes já vencidos), **nunca negativos**, e só para quem
+  é **membro ativo do Clube**; sem Clube, só o primeiro nome. O primeiro nome é a primeira palavra do nome da conta (até 20
+  letras).
+- **H77** Sem login no celular, a página manda entrar e **guarda o código só naquela aba, por 2 minutos**; se demorar mais (o
+  código do e-mail), é só apontar a câmera de novo. O texto do cartão segue o protótipo ("ganhe pontos e descontos neste
+  pedido"), mas o desconto e os pontos do pedido só valem quando os próximos PRs do T3b entrarem.
+
+Revisão do PR 442 (25/12/2026; M1 decidido pela sessão principal: corrigir já):
+- **H78** **A conexão que chega ainda não vale.** O totem pergunta **"Você é Ana?"**, com **[Sou eu]** e **[Não sou eu]**. Até
+  o "Sou eu": nada de nome no topo, nada de pontos, e a tela não anda (a pergunta fica por cima). "Não sou eu" desconecta
+  (motivo `nao_sou_eu` gravado) e mostra um QR novo. Sem resposta em 2 minutos, a conexão acaba sozinha (`nao_confirmada`).
+  Motivo: alguém na fila pode fotografar o QR e conectar a própria conta antes da pessoa que está no totem.
+- **Regra para os próximos PRs do T3b (H13 e H14):** aplicar desconto ou trocar pontos de uma conta ligada ao totem **exige a
+  confirmação no celular** da própria conta (além do "Sou eu" no totem), e só com a conexão confirmada (`confirmada_em`).
+- A página `/totem` da loja avisa: **"Só conecte se você está na frente do totem agora."**
+- O celular vê o totem por uma **referência opaca** (uuid sorteado, `totem.ref`), nunca pelo número interno.
+- Na arrumação, a conexão acaba pelo que aconteceu **primeiro** (30 minutos, 90 s sem sinal ou 2 minutos sem "Sou eu"), com a
+  hora em que aconteceu. "Desconectar" no celular e a conta que vai para outro totem arrumam antes, para o histórico ficar com
+  o motivo real. Conectar trava a conta e depois os totens envolvidos **em ordem de número**; um impasse que ainda assim
+  aconteça vira erro claro ("Tente de novo"), nunca erro 500. Se o servidor diz que o totem já tem conta, a tela do totem
+  assume a conta (com a pergunta da H78) em vez de mostrar só o erro.

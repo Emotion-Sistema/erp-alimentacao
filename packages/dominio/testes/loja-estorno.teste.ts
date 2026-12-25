@@ -431,7 +431,9 @@ describe("devolução automática pela porta (Pix e cartão)", () => {
     // Antes da confirmação: continua "a devolver".
     expect((await verPedidoOnline(db, r.acompanhar))?.situacao).toBe("a_devolver");
     const antes = await movimentos();
-    const v = await processarDevolucoesOnline(db, provedores);
+    // A fila pega as mais antigas primeiro, 20 por volta; com devoluções pendentes de outros arquivos da suíte no mesmo banco, a
+    // deste teste podia ficar para a próxima volta (CI do PR 442; a mesma causa do loja-convenio, PR 414). Uma volta com todas.
+    const v = await processarDevolucoesOnline(db, provedores, { porVolta: 1000 });
     expect(v.devolvidas).toBeGreaterThanOrEqual(1);
     expect(await estornoDe(x.pagamento)).toMatchObject({ estado: "estornado" });
     expect(await doCarrinho(c.chave)).toMatchObject({ estado: "estornado", motivo: "loja_fechada" });
@@ -452,7 +454,7 @@ describe("devolução automática pela porta (Pix e cartão)", () => {
     await expect(sql`UPDATE loja_estorno SET valor_centavos = 1 WHERE id = ${e2.id}`.execute(db)).rejects.toThrow(/não muda/);
     await expect(sql`DELETE FROM loja_estorno WHERE id = ${e2.id}`.execute(db)).rejects.toThrow();
     await expect(sql`INSERT INTO loja_estorno (loja_pagamento_id, provedor, forma, id_pagamento, valor_centavos) VALUES (${y.pagamento}, 'simulador', 'pix', 'OUTRO1', 1)`.execute(db)).rejects.toThrow();
-    await processarDevolucoesOnline(db, provedores);
+    await processarDevolucoesOnline(db, provedores, { porVolta: 1000 });
     await expect(sql`UPDATE loja_estorno SET estado = 'pendente' WHERE id = ${e2.id}`.execute(db)).rejects.toThrow(/já confirmada/);
   });
 

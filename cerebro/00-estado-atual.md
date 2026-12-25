@@ -3,6 +3,39 @@
 Atualizado em: 24/12/2026
 
 ## Em que pé estamos
+- **26/12, manhã (vale sobre os itens abaixo):**
+  - JUNTADOS: 431 (H36 Pix 15 min), 437 (Pago do caixa fecha na mesma transação; "caixa fechado no meio" vira
+    ErroDeRegra), 439 (totem na homologação: serviço `totem`, `totem.<domínio>`, `ERP_SENHA_TOTEM` gerada pelo
+    atualizador), **442** (T3b parte 1: conta do app no totem pelo QR, 0124, H70-H78; **H78 "Você é Ana? Sou eu / Não
+    sou eu"** antes de valer; desconto/troca de pontos exigirão confirmação no celular), 441/445/446/447 (testes:
+    janela do minuto, senha de cada papel no ensaio, **guarda do banco de teste** — vitest sem `DATABASE_URL_TESTE` para;
+    `pnpm teste` sem variável usa `erp_teste` com aviso; testes usam `urlDoBancoDeTeste()` —, nome sorteado "cpf").
+  - **CI:** a base passou de 24 min (3.150+ testes). PR 449 sobe o limite para 40 min (auto-merge); agente dividindo a
+    suíte em partes (`fix/ci-suite-em-partes`) e corrigindo `loja-pagamento.teste.ts:557` (limite 500 por faixa).
+  - Com revisor: **PR 443 (T2a motor, 0120, H38-H49)** — pré-revisão corrigida (B1 worker, A1 papel do totem, M1);
+    `erp_totem` agora lê tabelas do cardápio e colunas do próprio pedido + gatilho `totem_so_o_proprio` (revisor avalia).
+    PR 440 (T1b, 0121, H50-H55): ressalvas corrigidas; parado no limite de 25 min do CI → juntar a main depois do 449.
+  - Pronto esperando o T2a: `feat/totem-t2b-senha` (0123, H60-H64, senha só do totem). Investigando: fila de devoluções
+    (20 por volta, das mais antigas) — bug real ou só teste (`fix/teste-devolucao-lote`).
+  - Perguntas abertas ao responsável (página): tempo em "Pronto" na TV (rec. 5 min); limites por minuto do relógio
+    (rec. manter).
+- **26/12, madrugada (vale sobre os itens abaixo):**
+  - JUNTADOS: **PR 430** (T1a aparelho, 0118, H37), **PR 428** (desconto no item da nota, 0117 + `loja_pedido_clube_item`;
+    rateio do caixa/cortesia = hipóteses H10a-c para o contador), **PR 438** (T4 esqueleto: `/painel` TV e
+    `/acompanhe/[codigo]`, fonte fictícia em `apps/totem/fonte/painel.ts`), PR 434 (listas únicas do contador e do jurídico
+    para o FIM), PR 435 (cérebro). PR 436 (limpeza de pendências) com conflito resolvido, auto-merge.
+  - **Regra nova das obras em paralelo:** exportar também `ERP_SENHA_TOTEM=senha-local-paralela-totem` (o `erp_totem` tem
+    login nos testes; sem a variável cada cópia troca a senha do papel e derruba as outras).
+  - **PR 441** (teste instável do CEP): a causa era o TESTE (janela presa ao minuto do relógio, `date_trunc('minute')`);
+    15 testes passaram a usar `naMesmaJanela`. Auto-merge. Depois, juntar a main no **PR 431** (H36 Pix 15 min) para o CI.
+    **Pergunta ao responsável (0053 H6):** manter a contagem por minuto do relógio (até 2x numa virada)? Recomendo manter.
+  - **Decisão minha:** a senha do dia (T2b) vale **só para pedidos do totem** por ora; outros canais só com o "ok".
+  - **Pergunta ao responsável:** quanto tempo a senha fica em "Pronto" na TV (`MINUTOS_NO_PRONTO`, hipótese 5 min).
+    Antes da fonte real do T4: decidir se `/acompanhe` vai para `apps/loja` (provável).
+  - Em correção: PR 437 (Pago do caixa na mesma transação; pré-revisão com ressalvas baixas), PR 439 (totem na
+    homologação; revisor com ressalvas), T2a (pré-revisão REPROVOU: `erp_worker` sem permissão na confirmação; `erp_totem`
+    largo demais; chave do totem aceita na loja online), T2b (trava do contador × gatilhos do Clube; `erp_loja` lendo
+    `pedido_senha`; espera T2a). Em construção: T1b (0121), T3b conectar conta (0124, H70+).
 - **25/12, fim da noite (vale sobre os itens abaixo; responsável autorizou até 12 agentes):**
   - JUNTADOS: PR 426 (Entregue do atendente trava o pedido e fecha na mesma transação; cancelamento online recusa pedido
     já entregue), PR 433 (cultura oficial no site, migração 0119; `cerebro/empresa/cultura.md`), PR 432 (cérebro).

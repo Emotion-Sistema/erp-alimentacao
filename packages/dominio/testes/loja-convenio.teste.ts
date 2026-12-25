@@ -10,7 +10,7 @@
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { criarBanco, sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
   abrirPedido,
@@ -612,7 +612,7 @@ describe("teto geral do que os pedidos online reservam juntos (sob a trava dos i
 });
 
 describe("gatilhos da parte 3: o banco recusa o atalho", () => {
-  const URL = process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste";
+  const URL = urlDoBancoDeTeste();
   let app: Banco;
   let worker: Banco;
   beforeAll(async () => {

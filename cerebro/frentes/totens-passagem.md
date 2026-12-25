@@ -104,6 +104,12 @@ administrador e programador) e **H37** (limites do pareamento; a H36 é a do Pix
 `__Host-erp_totem`) está pronto no domínio; a tela de pareamento do totem e a senha do papel `erp_totem` (ERP_SENHA_TOTEM)
 entram no T3a.
 
+**T3b, primeira parte (25/12/2026):** ligar a conta do app ao totem, na branch `feat/totem-t3b-conectar` (migração **0124**):
+QR de uso único (2 min, só daquele totem), página `/totem` da loja para confirmar no celular, o totem vê só primeiro nome e
+pontos, desconecta ao sair, 90 s parado, cancelar, pagar (e sozinho nos casos da H74). Hipóteses **H70 a H77** na 0066. Fonte
+fictícia do totem pronta; a real espera o servidor do totem (rotas descritas no README do `apps/totem`). Falta no T3b: carrinho
+único, desconto sem convênio, pontos do pedido e "repetir o último pedido".
+
 ## 5. O que ainda depende do responsável ou de terceiros
 - **Adquirentes**: respostas às perguntas (cartão presencial, vale-refeição). Sem isso, piloto só com Pix fora do almoço.
 - **Contador**: forma da nota no totem (QR/impressa), CPF na nota, nota da sobremesa servida depois (H23).

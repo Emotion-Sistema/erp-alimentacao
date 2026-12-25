@@ -11,7 +11,7 @@
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { criarBanco, sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
   calcularConta,
@@ -58,6 +58,7 @@ import {
   salvarIngrediente,
   salvarProduto,
   salvarRegrasDoClube,
+  descontoDaContaNosItens,
   salvarTipoDeProducao,
   SENHA_DE_TESTE,
   TEXTO_DOS_PRESENTES_DE_DESCONTO,
@@ -68,7 +69,20 @@ import {
   VERSAO_DO_ACEITE_DO_CLUBE,
   type Ator,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, encerrarOsAbertos, prepararDados, telefoneDeTeste, zerarJanelaDoCodigoDaLoja } from "./apoio";
+import {
+  abrirSempre,
+  atorDoCargo,
+  bancoDaLoja,
+  bancoDeTeste,
+  comNotaFiscal,
+  complementoDeTeste,
+  descontoDaNotaFecha,
+  encerrarOsAbertos,
+  notaEnviadaDoPedido,
+  prepararDados,
+  telefoneDeTeste,
+  zerarJanelaDoCodigoDaLoja,
+} from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -115,7 +129,7 @@ async function erroDe(p: Promise<unknown>): Promise<{ codigo?: string; message: 
   throw new Error("era esperado um erro");
 }
 function bancoDoApp(papel: "erp_app" | "erp_worker" = "erp_app"): Banco {
-  const u = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
+  const u = new URL(urlDoBancoDeTeste());
   u.searchParams.set("options", `-c role=${papel}`);
   return criarBanco(u.href, 3);
 }
@@ -478,6 +492,129 @@ describe("o presente no pedido (só no servidor; vale o maior; só na retirada; 
     const corpo = { chave, receber: "retirada", itens: DOIS_PRATOS_E_SUCO(), forma: "pix", totalVistoCentavos: rev.totalCentavos, presente: { presenteId: p.id } };
     expect((await erroDe(pagarPedidoOnline(loja, corpo, { contaId: m.contaId }, pix, null))).message).toBe(PRESENTE_NAO_DISPONIVEL);
     expect(await doPedido(chave)).toBeUndefined();
+  });
+});
+
+describe("a nota fiscal: o desconto do presente e o do Clube no item (contador, 25/12/2026; decisão 0048, H10)", () => {
+  const descontos = (n: { itens: { descontoCentavos: number }[] }) => n.itens.map((i) => i.descontoCentavos);
+
+  it("o presente vai no item em que o banco o pôs (o prato), nada no suco; o worker (erp_worker) monta a nota", async () => {
+    await comNotaFiscal(db, socio.usuarioId, async () => {
+      const m = await membro();
+      const p = await presente({ percentualPb: 2000 });
+      const g = await pagar(m, DOIS_PRATOS_E_SUCO(), p.id);
+      expect(g).toMatchObject({ desconto_tipo: "presente", desconto_centavos: 500 });
+      await confirmar(g.txid);
+      const r = await notaEnviadaDoPedido(db, worker, g.pedido_id, socio.usuarioId);
+      expect(r.situacao).toBe("autorizada");
+      expect(r.nota.itens.map((i) => i.totalCentavos)).toEqual([5000, 1000]);
+      expect(descontos(r.nota)).toEqual([500, 0]);
+      expect(r.nota).toMatchObject({ descontoCentavos: 500, totalCentavos: 5500 });
+      expect(descontoDaNotaFecha(r.nota)).toBe(true);
+    });
+  });
+
+  it("o desconto do Clube da loja online: nos itens das categorias da versão (o café de fora fica sem); em todas, repartido", async () => {
+    await comNotaFiscal(db, socio.usuarioId, async () => {
+      const m = await membro();
+      const itens = [
+        { produtoId: prato, quantidade: 2 },
+        { produtoId: cafe, quantidade: 1 },
+      ];
+      await salvarRegrasDoClube(db, socio, { ...REGRAS, todasAsCategorias: false, categorias: [almoco] });
+      let g: Awaited<ReturnType<typeof pagar>>;
+      try {
+        g = await pagar(m, itens, null);
+      } finally {
+        await salvarRegrasDoClube(db, socio, REGRAS);
+      }
+      // 5% dos pratos (5000) = 250; o café (bebidas) não participa.
+      expect(g).toMatchObject({ desconto_tipo: "clube", desconto_centavos: 250 });
+      await confirmar(g.txid);
+      const r = await notaEnviadaDoPedido(db, worker, g.pedido_id, socio.usuarioId);
+      expect(descontos(r.nota)).toEqual([250, 0]);
+      expect(descontoDaNotaFecha(r.nota)).toBe(true);
+      // Em todas as categorias: 5% de 5600 = 280, repartido na proporção (250 e 30).
+      const t = await pagar(m, itens, null);
+      expect(t).toMatchObject({ desconto_tipo: "clube", desconto_centavos: 280 });
+      await confirmar(t.txid);
+      const x = await notaEnviadaDoPedido(db, worker, t.pedido_id, socio.usuarioId);
+      expect(descontos(x.nota)).toEqual([250, 30]);
+      expect(x.nota).toMatchObject({ descontoCentavos: 280, totalCentavos: 5320 });
+      expect(descontoDaNotaFecha(x.nota)).toBe(true);
+    });
+  });
+
+  it("os itens do Clube ficam gravados no Pagar: trocar a categoria depois não muda a nota; o pedido de antes da 0117 reparte pelos itens pagos", async () => {
+    await comNotaFiscal(db, socio.usuarioId, async () => {
+      const m = await membro();
+      await salvarRegrasDoClube(db, socio, { ...REGRAS, todasAsCategorias: false, categorias: [almoco] });
+      let g: Awaited<ReturnType<typeof pagar>>;
+      try {
+        g = await pagar(m, [{ produtoId: prato, quantidade: 2 }, { produtoId: cafe, quantidade: 1 }], null);
+      } finally {
+        await salvarRegrasDoClube(db, socio, REGRAS);
+      }
+      await confirmar(g.txid);
+      // O banco gravou, no Pagar, só o prato (o café é de bebidas).
+      const gravados = (await sql<{ produto: number }>`SELECT i.produto_id AS produto FROM loja_pedido_clube_item k JOIN pedido_item i ON i.id = k.pedido_item_id WHERE k.loja_pedido_id = ${g.id}`.execute(db)).rows;
+      expect(gravados).toEqual([{ produto: prato }]);
+      const r = await notaEnviadaDoPedido(db, worker, g.pedido_id, socio.usuarioId);
+      expect(descontos(r.nota)).toEqual([250, 0]);
+      const agora = async () => [...(await descontoDaContaNosItens(worker, g.pedido_id, await calcularConta(worker, g.pedido_id))).porItem.values()];
+      const bebidas = (await sql<{ c: number }>`SELECT categoria_id AS c FROM produto WHERE id = ${cafe}`.execute(db)).rows[0]!.c;
+      // O prato vai para bebidas e o café para o almoço: a nota (emitida de novo, ou comparada num novo Pago) não muda.
+      await sql`UPDATE produto SET categoria_id = CASE WHEN id = ${prato} THEN ${bebidas}::int ELSE ${almoco}::int END WHERE id IN (${prato}, ${cafe})`.execute(db);
+      try {
+        expect(await agora()).toEqual([250, 0]);
+        // Pedido de antes da 0117 (sem o registro; só no banco de teste): 250 repartido pelos itens pagos, sem olhar a categoria.
+        await db.transaction().execute(async (trx) => {
+          await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+          await sql`DELETE FROM loja_pedido_clube_item WHERE loja_pedido_id = ${g.id}`.execute(trx);
+        });
+        expect(await agora()).toEqual([224, 26]);
+      } finally {
+        await sql`UPDATE produto SET categoria_id = CASE WHEN id = ${prato} THEN ${almoco}::int ELSE ${bebidas}::int END WHERE id IN (${prato}, ${cafe})`.execute(db);
+      }
+      expect(await agora()).toEqual([224, 26]);
+      // A gestão não grava direto: quem barra é a permissão (REVOKE). O superusuário sem a marca do gatilho é recusado pela trava
+      // contra engano (ela não o protege: ele pode ligar a marca). A loja nem lê.
+      const item = (await sql<{ id: number }>`SELECT i.id FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id WHERE r.pedido_id = ${g.pedido_id} ORDER BY i.id LIMIT 1`.execute(db)).rows[0]!.id;
+      expect((await erroDe(sql`INSERT INTO loja_pedido_clube_item (pedido_item_id, loja_pedido_id) VALUES (${item}, ${g.id})`.execute(app))).message).toMatch(negado);
+      expect((await erroDe(sql`INSERT INTO loja_pedido_clube_item (pedido_item_id, loja_pedido_id) VALUES (${item}, ${g.id})`.execute(db))).message).toMatch(/só são gravados pelo banco/);
+      expect((await erroDe(sql`SELECT count(*) FROM loja_pedido_clube_item`.execute(loja))).message).toMatch(negado);
+    });
+  });
+});
+
+describe("o registro dos itens do Clube só leva categoria ATIVA da versão (2ª revisão do PR 428, BAIXO 1)", () => {
+  it("a categoria da versão desativada no meio do Pagar (depois da conferência do desconto): os itens dela não entram no registro", async () => {
+    const catTeste = (await salvarCategoria(db, socio, { nome: nome("Categoria que sai") })).id;
+    // Um gatilho só deste teste desativa a categoria logo depois de o pedido online nascer, antes do gatilho que grava os itens
+    // do Clube (os gatilhos AFTER correm em ordem de nome): a conferência do desconto (BEFORE) já viu a categoria ativa.
+    await sql.raw(`CREATE FUNCTION teste_desativa_categoria_${s}() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $f$
+      BEGIN UPDATE categoria SET ativo = false WHERE id = ${catTeste}; RETURN NULL; END $f$`).execute(db);
+    await sql.raw(`CREATE TRIGGER loja_pedido_aaa_teste_${s} AFTER INSERT ON loja_pedido FOR EACH ROW EXECUTE FUNCTION teste_desativa_categoria_${s}()`).execute(db);
+    const daCategoria = (await sql<{ c: number }>`SELECT categoria_id AS c FROM produto WHERE id = ${suco}`.execute(db)).rows[0]!.c;
+    await sql`UPDATE produto SET categoria_id = ${catTeste} WHERE id = ${suco}`.execute(db);
+    await salvarRegrasDoClube(db, socio, { ...REGRAS, todasAsCategorias: false, categorias: [almoco, catTeste] });
+    try {
+      const m = await membro();
+      const g = await pagar(m, DOIS_PRATOS_E_SUCO(), null);
+      // A conferência viu as duas categorias ativas: 5% de 6000 = 300.
+      expect(g).toMatchObject({ desconto_tipo: "clube", desconto_centavos: 300 });
+      expect((await sql<{ ativo: boolean }>`SELECT ativo FROM categoria WHERE id = ${catTeste}`.execute(db)).rows[0]!.ativo).toBe(false);
+      const gravados = (await sql<{ produto: number }>`SELECT i.produto_id AS produto FROM loja_pedido_clube_item k JOIN pedido_item i ON i.id = k.pedido_item_id WHERE k.loja_pedido_id = ${g.id}`.execute(db)).rows;
+      expect(gravados).toEqual([{ produto: prato }]);
+      // O valor não muda (300); só a divisão por item segue o registro: tudo no prato.
+      await confirmar(g.txid);
+      const porItem = await descontoDaContaNosItens(db, g.pedido_id, await calcularConta(db, g.pedido_id));
+      expect([...porItem.porItem.values()]).toEqual([300, 0]);
+    } finally {
+      await salvarRegrasDoClube(db, socio, REGRAS);
+      await sql.raw(`DROP TRIGGER loja_pedido_aaa_teste_${s} ON loja_pedido; DROP FUNCTION teste_desativa_categoria_${s}()`).execute(db);
+      await sql`UPDATE produto SET categoria_id = ${daCategoria} WHERE id = ${suco}`.execute(db);
+    }
   });
 });
 

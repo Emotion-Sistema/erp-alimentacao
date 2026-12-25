@@ -14,7 +14,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { criarBanco, sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
   abrirCaixa,
@@ -73,7 +73,19 @@ import {
   VERSAO_DO_ACEITE_DO_CLUBE,
   type Ator,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, encerrarOsAbertos, prepararDados, telefoneDeTeste } from "./apoio";
+import {
+  abrirSempre,
+  atorDoCargo,
+  bancoDaLoja,
+  bancoDeTeste,
+  comNotaFiscal,
+  complementoDeTeste,
+  descontoDaNotaFecha,
+  encerrarOsAbertos,
+  notaEnviadaDoPedido,
+  prepararDados,
+  telefoneDeTeste,
+} from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -114,7 +126,7 @@ async function erroDe(p: Promise<unknown>): Promise<{ codigo?: string; message: 
   throw new Error("era esperado um erro");
 }
 function bancoDoApp(): Banco {
-  const u = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
+  const u = new URL(urlDoBancoDeTeste());
   u.searchParams.set("options", "-c role=erp_app");
   return criarBanco(u.href, 4);
 }
@@ -668,5 +680,37 @@ describe("o presente do Clube pelo celular da mesa (H198 a H208)", () => {
     await enviar(x.pedidoId);
     expect((await erroDe(sql`UPDATE clube_presente_uso SET desfeito_em = clock_timestamp() WHERE conta_id = ${ana.contaId}`.execute(db))).message).toMatch(/não volta/);
     expect((await erroDe(sql`UPDATE mesa_sessao_clube_presente SET presente_id = NULL`.execute(db))).message).toMatch(/não pode|recusad|alterad/i);
+  });
+});
+
+describe("a nota fiscal: o presente da mesa no produto do presente (contador, 25/12/2026; decisão 0048, H10)", () => {
+  it("o presente usado pela mesa vai no item do presente (o prato da Ana); nada no café dela nem no suco da Bia", async () => {
+    const u = new URL(urlDoBancoDeTeste());
+    u.searchParams.set("options", "-c role=erp_worker");
+    const worker = criarBanco(u.href, 2);
+    try {
+      await comNotaFiscal(db, socio.usuarioId, async () => {
+        const p = await presente(3000); // 30% em 1 prato: 1365 (no lugar dos 455 do Clube)
+        const ana = await membro();
+        const x = await mesaAberta(MESAS[3]!);
+        const a = await celular(x.codigo, "Ana", ana);
+        const b = await celular(x.codigo, "Bia");
+        await marcar(x.codigo, a, prato);
+        await marcar(x.codigo, a, cafe);
+        await marcar(x.codigo, b, suco);
+        expect(await escolher(x.codigo, a, p)).toEqual({ escolhido: p });
+        await enviar(x.pedidoId);
+        const conta = await calcularConta(app, x.pedidoId);
+        await receberPagamento(app, caixa, { pedidoId: x.pedidoId, forma: "pix", valorCentavos: conta.saldoCentavos, chave: ch() });
+        const r = await notaEnviadaDoPedido(db, worker, x.pedidoId, socio.usuarioId);
+        expect(r.situacao).toBe("autorizada");
+        expect(r.nota.itens.map((i) => i.totalCentavos)).toEqual([4550, 700, 1000]);
+        expect(r.nota.itens.map((i) => i.descontoCentavos)).toEqual([1365, 0, 0]);
+        expect(r.nota).toMatchObject({ descontoCentavos: 1365, totalCentavos: 6250 - 1365 });
+        expect(descontoDaNotaFecha(r.nota)).toBe(true);
+      });
+    } finally {
+      await worker.destroy();
+    }
   });
 });

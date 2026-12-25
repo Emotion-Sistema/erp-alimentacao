@@ -67,9 +67,18 @@ sql() { compose exec -T banco-treino psql -U postgres -d erp_treino -tA -v ON_ER
 ok "marca de treino, pessoas fictícias, pedidos com baixa pela ficha e dois de entrega para o motoboy"
 
 app="$(sed -n 's/^ERP_TREINO_SENHA_APP=//p' "$TEMP/segredos/treino.env")"
-como_app() { compose exec -T -e PGPASSWORD="$app" banco-treino psql -h 127.0.0.1 -U erp_app -d erp_treino -tA -v ON_ERROR_STOP=1 -c "$1"; }
+# Pela rede, pelo nome "banco-treino" (como a gestão do treino entra, com a senha conferida por scram-sha-256), e não por
+# 127.0.0.1: na imagem do PostgreSQL, o 127.0.0.1 de dentro do próprio contêiner entra sem conferir a senha (trust), e o
+# ensaio provaria a permissão, mas não a senha (revisão do PR 439, como no ensaio-local.sh). A senha vai pelo AMBIENTE
+# ("-e PGPASSWORD" só com o nome), nunca na linha de comando, que qualquer um vê no "ps".
+como_app() { PGPASSWORD="$app" compose exec -T -e PGPASSWORD banco-treino psql -h banco-treino -U erp_app -d erp_treino -tA -v ON_ERROR_STOP=1 -c "$1"; }
+[ "$(como_app "SELECT current_user")" = erp_app ] || falha "o aplicativo do treino não entrou com a senha do treino.env"
+if senha_errada="$(compose exec -T -e PGPASSWORD=senha-errada-do-ensaio banco-treino psql -h banco-treino -U erp_app -d erp_treino -tA -c "SELECT 1" 2>&1)"; then
+  falha "o aplicativo do treino entrou com a senha errada"
+fi
+tem "password authentication failed" "$senha_errada" || falha "o aplicativo do treino com a senha errada foi recusado por outro motivo ($senha_errada)"
 como_app "DELETE FROM treino_registro" 2>/dev/null && falha "o aplicativo do treino conseguiu apagar"
-ok "o papel do aplicativo do treino não apaga"
+ok "o papel do aplicativo do treino entra pela rede só com a sua senha (a errada é recusada) e não apaga"
 
 for _ in $(seq 1 60); do
   compose exec -T gestao-treino node -e 'fetch("http://127.0.0.1:3000/api/saude").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))' 2>/dev/null && break

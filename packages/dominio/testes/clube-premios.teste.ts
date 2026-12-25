@@ -12,7 +12,7 @@
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { criarBanco, sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
   abrirPedido,
@@ -100,7 +100,19 @@ import {
   TEXTO_DOS_PREMIOS_SO_NA_LOJA,
   TEXTO_DOS_PRESENTES_DE_DESCONTO,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, encerrarOsAbertos, prepararDados, telefoneDeTeste } from "./apoio";
+import {
+  abrirSempre,
+  atorDoCargo,
+  bancoDaLoja,
+  bancoDeTeste,
+  comNotaFiscal,
+  complementoDeTeste,
+  descontoDaNotaFecha,
+  encerrarOsAbertos,
+  notaEnviadaDoPedido,
+  prepararDados,
+  telefoneDeTeste,
+} from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -152,7 +164,7 @@ async function erroDe(p: Promise<unknown>): Promise<{ codigo?: string; message: 
 }
 
 function bancoDoApp(papel: "erp_app" | "erp_worker" = "erp_app"): Banco {
-  const u = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
+  const u = new URL(urlDoBancoDeTeste());
   u.searchParams.set("options", `-c role=${papel}`);
   return criarBanco(u.href, 3);
 }
@@ -609,6 +621,26 @@ describe("a troca na revisão e no Pagar", () => {
     expect((await clubeDaConta(loja, m.contaId)).pontos?.extrato[0]).toMatchObject({ tipo: "resgate", pontos: -100, pedidoId: expect.any(Number) });
     // Nada interno na resposta: nem a versão, nem o produto, nem o valor de referência.
     expect(JSON.stringify(c.premios)).not.toMatch(/versao|produtoId|referencia|por"/);
+  });
+});
+
+describe("a nota fiscal: o prêmio e o desconto do Clube no item (contador, 25/12/2026; decisão 0048, H10)", () => {
+  it("o café do prêmio com desconto do valor dele inteiro; os 5% do Clube nos itens pagos, repartidos; o worker (erp_worker) monta a nota", async () => {
+    await comNotaFiscal(db, gerente.usuarioId, async () => {
+      const m = await comPontos();
+      const p = await pagarEConfirmar(m, DOIS_PRATOS_E_SUCO(), [premioCafe]);
+      expect(p).toMatchObject({ resgate_centavos: 600, desconto_centavos: 300, total_centavos: 5700 });
+      // O banco gravou no Pagar os itens do desconto do Clube: os pagos, nunca o do prêmio (migração 0117).
+      const doClube = (await sql<{ produto: number }>`SELECT i.produto_id AS produto FROM loja_pedido_clube_item k JOIN pedido_item i ON i.id = k.pedido_item_id WHERE k.loja_pedido_id = ${p.id} ORDER BY i.id`.execute(db)).rows;
+      expect(doClube.map((x) => x.produto)).not.toContain(cafe);
+      expect(doClube).toHaveLength(2);
+      const r = await notaEnviadaDoPedido(db, worker, p.pedido_id, gerente.usuarioId);
+      expect(r.situacao).toBe("autorizada");
+      expect(r.nota.itens.map((i) => i.totalCentavos)).toEqual([5000, 1000, 600]);
+      expect(r.nota.itens.map((i) => i.descontoCentavos)).toEqual([250, 50, 600]);
+      expect(r.nota).toMatchObject({ itensCentavos: 6600, descontoCentavos: 900, descontoForaDosItensCentavos: 0, totalCentavos: 5700 });
+      expect(descontoDaNotaFecha(r.nota)).toBe(true);
+    });
   });
 });
 

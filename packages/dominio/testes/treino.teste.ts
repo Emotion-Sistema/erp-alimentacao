@@ -4,7 +4,7 @@
  * (com autor e hora, nada se apaga) e quem já fez sobrevivendo ao "zerar". Só dados fictícios.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { bancoDeTreinoExiste, criarBanco, recriarBancoDeTreino, sql, type Banco } from "@erp/banco";
+import { bancoDeTreinoExiste, criarBanco, recriarBancoDeTreino, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import {
   acompanhamentoDoTreino,
   ambientePermiteEmissorSimulado,
@@ -36,7 +36,7 @@ import { semearTreino } from "../src/semente-treino";
 import { LOGINS_TECNICOS } from "../src/usuarios-tecnicos";
 import { bancoDeTeste, prepararDados } from "./apoio";
 
-const URL_TESTE = process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste";
+const URL_TESTE = urlDoBancoDeTeste();
 /** Banco de treino só deste arquivo, ao lado do banco de teste (ex.: erp_teste -> erp_vitest_treino_teste). */
 const URL_TREINO = (() => {
   const u = new URL(URL_TESTE);

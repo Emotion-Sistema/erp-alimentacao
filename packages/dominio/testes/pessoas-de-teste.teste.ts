@@ -7,7 +7,7 @@
  * fictícios.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { criarBanco, recriarBancoDeTeste, sql, type Banco } from "@erp/banco";
+import { criarBanco, recriarBancoDeTeste, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import {
   atorDaSessao,
   CARGOS,
@@ -32,7 +32,7 @@ import {
 import { abrirSempre, atorDoCargo, passarSegundoFator } from "./apoio";
 import { semear } from "../src/semente";
 
-const URL_TESTE = process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste";
+const URL_TESTE = urlDoBancoDeTeste();
 /** Banco só deste arquivo, ao lado do banco de teste (ex.: erp_teste -> erp_vitest_pessoas_teste). */
 const URL_PROPRIA = (() => {
   const u = new URL(URL_TESTE);

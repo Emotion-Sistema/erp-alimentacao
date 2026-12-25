@@ -239,7 +239,12 @@ Pendentes:
   a conta zera por um movimento "conta apagada". **Recomendação:** sim.
 - **H19. Nota fiscal** (pergunta ao contador): o desconto do Clube e o resgate de prêmio vão como desconto no item? O
   ponto precisa de algum registro fiscal? **Recomendação:** perguntar; até a resposta, desconto comum na nota, como os
-  outros descontos da loja online.
+  outros descontos da loja online. **RESPONDIDA pelo contador ao responsável em 25/12/2026:** "O desconto do Clube e o
+  prêmio trocado por pontos aparecem na nota fiscal como desconto no item? **Sim!**"; "Os pontos que o cliente ainda não
+  usou precisam aparecer na contabilidade? **Não!**". Feito (branch `fix/nota-desconto-por-item`, migração 0117; decisão
+  0048, seção "Desconto no item"): na nota, o desconto do Clube vai nos itens do membro (mesa) ou nos itens das categorias
+  da versão (loja online), o prêmio no item do prêmio e o presente no produto do presente. Os pontos em aberto continuam só
+  como número na gestão (H14, H57), fora da contabilidade.
 - **H20. Totem e mesa:** o mesmo desconto e o mesmo extrato por conta (ideia 21; H13 e H14 da 0066). **Recomendação:**
   sim.
 - **H21. Limites:** entrar no Clube 5 por 10 minutos e 10 por dia por conta, 20 por dia por IP; mudar endereço,
@@ -2076,8 +2081,8 @@ Da revisão do PR 412 (H141 a H147, **aprovadas pela autorização de 24/12, noi
 
 ## Pendências
 - Envio real do e-mail do código (0053).
-- Revisão jurídica dos textos (H12, e as regras dos pontos: dossiê `docs/juridico/clube-pontos/`) e perguntas ao contador
-  (H14, H19).
+- Revisão jurídica dos textos (H12, e as regras dos pontos: dossiê `docs/juridico/clube-pontos/`). Perguntas ao contador
+  H14 e H19 respondidas em 25/12/2026 (H19).
 - Ferramenta do encarregado de dados na gestão (CPF tomado por outra pessoa, exclusão por outro canal).
 - Partes 5 e 6.
 - Jurídico da parte 7 (`docs/juridico/clube-socios/`, P1 a P6): a consulta dos sócios, quem saiu (H35), os carrinhos por 6

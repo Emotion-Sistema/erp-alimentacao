@@ -27,6 +27,7 @@ import { temDescontoDeFuncionario } from "./funcionario-desconto";
 import { conferirCodigoDoAutenticador } from "./segundo-fator";
 import {
   clubeDaMesaEhMaior,
+  descontoNosItens,
   DESCONTO_FUNCIONARIO_PADRAO,
   FORMAS_DA_MAQUININHA,
   MOTIVO_DO_CLUBE_NA_MESA,
@@ -40,9 +41,11 @@ import {
   type ContaNoCaixa,
   type ContaNoPainel,
   type DescontoDaConta,
+  type DescontoNosItens,
   type FormaDePagamento,
   type LinhaDaConta,
   type PagamentoDaConta,
+  type ParteDoDescontoNaNota,
 } from "./caixa-comum";
 import { ErroDeRegra } from "./erros";
 import { PREMIO_NA_COMANDA, premiosValendoNaComanda } from "./clube-comanda";
@@ -94,6 +97,17 @@ export async function travar(trx: Banco, unidadeId: number, pedidoId: number) {
   // Pedido da loja online: o caixa só acompanha (o pagamento e o estorno são pelo provedor; decisão 0057).
   await recusarPedidoOnline(trx, p.id);
   return p;
+}
+
+/**
+ * O operador fechou o caixa entre a conferência do caixa aberto e a gravação (o gatilho do recebimento e do estorno recusa
+ * com P0001): vira recusa de regra, com o porquê, em vez do erro 500. Nada foi gravado (a transação foi desfeita).
+ */
+function caixaFechadoNoMeio(e: unknown, para: "receber" | "estornar"): unknown {
+  const x = e as { code?: string; message?: string } | null;
+  if (x?.code === "P0001" && x.message === "Este caixa já foi fechado.")
+    return new ErroDeRegra("conflito", `Este caixa foi fechado agora. Abra o caixa de novo para ${para}.`);
+  return e;
 }
 
 // ---------------------------------------------------------------- a conta
@@ -243,6 +257,105 @@ async function descontoDoClubeDaMesaNaConta(db: Banco, pedidoId: number, linhas:
     total += l.clubeDescontoCentavos;
   }
   return total;
+}
+
+// ---------------------------------------------------------------- o desconto da conta item por item (nota fiscal)
+
+/**
+ * O desconto da conta item por item, para a nota fiscal (resposta do contador ao responsável, 25/12/2026: "O desconto do
+ * Clube e o prêmio trocado por pontos aparecem na nota fiscal como desconto no item? Sim!"; decisão 0048, H10). Cada desconto
+ * vai no item a que pertence; o da conta inteira é repartido entre os itens (`descontoNosItens`, em centavos inteiros):
+ * - comanda e mesa: o prêmio do Clube trocado por pontos, na linha do prêmio (o valor dela inteiro); o desconto do Clube pelo
+ *   app na mesa, nas linhas do membro (o de cada linha, calculado pelo banco); a cortesia, nos itens da cortesia; o convênio,
+ *   nos itens do convênio; o desconto do caixa (porcentagem ou valor) e o de funcionário, na conta inteira;
+ * - loja online: o prêmio, na linha do prêmio; o presente do Clube, no item em que o banco o pôs (clube_presente_item_do_pedido,
+ *   migração 0117); o desconto do Clube, nos itens das categorias da versão gravada no pedido (sem eles, na conta inteira); o
+ *   convênio, nos itens do convênio; o de funcionário, na conta inteira (o que passar dos produtos, porque ele vale também
+ *   sobre a entrega, fica fora dos itens).
+ * A soma é sempre o desconto da conta (senão, erro: nunca uma nota com valores que não fecham).
+ */
+export async function descontoDaContaNosItens(db: Banco, pedidoId: number, conta: ContaNoCaixa): Promise<DescontoNosItens> {
+  const total = conta.desconto?.centavos ?? 0;
+  const partes = total > 0 ? await partesDoDescontoNaNota(db, pedidoId, conta) : [];
+  const soma = partes.reduce((t, p) => t + p.centavos, 0);
+  // Nunca uma nota com valores que não fecham: o worker registra a falha (e alerta depois de 5) e o "Emitir de novo" responde
+  // com a mensagem, sem erro do sistema.
+  if (soma !== total)
+    throw new ErroDeRegra("conflito", `O desconto da conta do pedido ${pedidoId} (${reais(total)}) não fecha com o desconto dos itens (${reais(soma)}): a nota não foi montada. Confira os descontos da conta.`);
+  return descontoNosItens(conta.linhas, partes);
+}
+
+/** As partes do desconto da conta, cada uma com os itens a que pertence (nulo: a conta inteira). */
+async function partesDoDescontoNaNota(db: Banco, pedidoId: number, conta: ContaNoCaixa): Promise<ParteDoDescontoNaNota[]> {
+  const linhaInteira = (l: LinhaDaConta) => ({ itemId: l.itemId, baseCentavos: l.totalCentavos });
+  const online = (
+    await sql<{ id: number; desconto: number; tipo: string | null; resgate: number }>`
+      SELECT id, desconto_centavos AS desconto, desconto_tipo AS tipo, resgate_centavos AS resgate
+      FROM loja_pedido WHERE pedido_id = ${pedidoId}`.execute(db)
+  ).rows[0];
+  if (online) {
+    // O prêmio da loja online: a linha do item do prêmio (clube_resgate_item), como na comanda.
+    const premios = new Set(
+      (await sql<{ id: number }>`SELECT pedido_item_id AS id FROM clube_resgate_item WHERE pedido_id = ${pedidoId}`.execute(db)).rows.map((x) => x.id),
+    );
+    const pagas = conta.linhas.filter((l) => !premios.has(l.itemId));
+    const partes: ParteDoDescontoNaNota[] = [];
+    if (online.resgate > 0) partes.push({ centavos: online.resgate, itens: conta.linhas.filter((l) => premios.has(l.itemId)).map(linhaInteira) });
+    if (online.desconto > 0) {
+      let itens: ParteDoDescontoNaNota["itens"];
+      if (online.tipo === "presente") {
+        itens = (await sql<{ item: number }>`SELECT pedido_item_id AS item FROM clube_presente_item_do_pedido(${pedidoId})`.execute(db)).rows.flatMap((x) => {
+          const l = conta.linhas.find((y) => y.itemId === x.item);
+          return l ? [linhaInteira(l)] : [];
+        });
+      } else if (online.tipo === "clube") {
+        // Os itens que entraram no desconto, gravados pelo banco no "Pagar" (migração 0117): nunca a categoria de agora do
+        // produto (trocar a categoria depois mudaria o item na nota emitida de novo). Pedido de antes da 0117, sem o registro:
+        // os itens pagos, sem olhar a categoria (determinístico: a mesma nota sempre).
+        const doClube = new Set(
+          (await sql<{ item: number }>`SELECT pedido_item_id AS item FROM loja_pedido_clube_item WHERE loja_pedido_id = ${online.id}`.execute(db)).rows.map((x) => x.item),
+        );
+        itens = (doClube.size > 0 ? pagas.filter((l) => doClube.has(l.itemId)) : pagas).map(linhaInteira);
+      } else if (online.tipo === "convenio") itens = await itensDoConvenioNaNota(db, pedidoId, conta.linhas);
+      else itens = pagas.map(linhaInteira);
+      partes.push({ centavos: online.desconto, itens });
+    }
+    return partes;
+  }
+  // Comanda e mesa: o Clube (prêmio e desconto pelo app na mesa) não soma com outro desconto (H100 e H173).
+  // Vale o valor, não a marca: um prêmio de preço zero não é desconto (e não tira o desconto do caixa da nota).
+  const premio = conta.linhas.filter((l) => l.premioDoClube && l.totalCentavos > 0);
+  const clube = conta.linhas.filter((l) => !l.premioDoClube && (l.clubeDescontoCentavos ?? 0) > 0);
+  if (premio.length > 0 || clube.length > 0)
+    return [
+      ...(premio.length ? [{ centavos: premio.reduce((t, l) => t + l.totalCentavos, 0), itens: premio.map(linhaInteira) }] : []),
+      ...(clube.length ? [{ centavos: clube.reduce((t, l) => t + l.clubeDescontoCentavos!, 0), itens: clube.map((l) => ({ itemId: l.itemId, baseCentavos: l.clubeDescontoCentavos! })) }] : []),
+    ];
+  const d = conta.desconto!;
+  if (d.tipo === "cortesia")
+    return [
+      {
+        centavos: d.centavos,
+        itens: d.itens.flatMap((x) => {
+          const l = conta.linhas.find((y) => y.itemId === x.itemId);
+          return l ? [{ itemId: l.itemId, baseCentavos: l.unitarioCentavos * Math.min(x.quantidade, l.quantidade) }] : [];
+        }),
+      },
+    ];
+  if (d.tipo === "convenio") return [{ centavos: d.centavos, itens: await itensDoConvenioNaNota(db, pedidoId, conta.linhas) }];
+  return [{ centavos: d.centavos, itens: null }];
+}
+
+/** Os itens do convênio (os que valiam quando ele entrou; decisão 0047), com o valor de cada um que conta no desconto. */
+async function itensDoConvenioNaNota(db: Banco, pedidoId: number, linhas: LinhaDaConta[]): Promise<ParteDoDescontoNaNota["itens"]> {
+  const d = (
+    await sql<{ itens: { itemId: number; quantidade: number }[] | null }>`
+      SELECT itens FROM pedido_desconto WHERE pedido_id = ${pedidoId} AND tipo = 'convenio' ORDER BY id DESC LIMIT 1`.execute(db)
+  ).rows[0];
+  return (d?.itens ?? []).flatMap((x) => {
+    const l = linhas.find((y) => y.itemId === x.itemId);
+    return l ? [{ itemId: l.itemId, baseCentavos: l.unitarioCentavos * Math.min(x.quantidade, l.quantidade) }] : [];
+  });
 }
 
 async function descontoAtual(db: Banco, pedidoId: number, linhas: LinhaDaConta[], itens: number, semPessoa = false): Promise<DescontoDaConta | null> {
@@ -513,6 +626,8 @@ export async function sessaoDoCaixa(db: Banco, quem: Ator & { unidadeId: number 
 /**
  * Recebe um pagamento (pode ser parte da conta: pagamento misto). O que quita a conta marca Pago.
  * Nunca mais do que falta; para quitar, nada pode estar marcado sem ir para a cozinha.
+ * O pedido é travado ANTES de gravar e o Pago e o fechamento (Pago e Entregue) vão na MESMA transação: o estorno, o
+ * cancelamento de item e o Entregue, que travam o pedido antes, nunca entram entre os dois (nunca "pago, entregue e aberto").
  */
 export async function receberPagamento(db: Banco, ator: Ator | null, dados: unknown): Promise<ContaNoCaixa> {
   const quem = await daUnidade(db, ator, "pagamento.marcar_pago");
@@ -531,11 +646,13 @@ export async function receberPagamento(db: Banco, ator: Ator | null, dados: unkn
     const junto = (await sql<{ por: number; pedido_id: number }>`SELECT por, pedido_id FROM pedido_pagamento WHERE chave = ${d.chave}`.execute(trx)).rows[0];
     if (junto) {
       if (junto.por !== quem.usuarioId || junto.pedido_id !== d.pedidoId) throw new ErroDeRegra("conflito", "Chave já usada.");
+      // O mesmo toque ao mesmo tempo: o primeiro já gravou (e fechou, se era o caso). Um dado antigo, aberto, fecha agora.
+      await fecharPedidoNaTransacao(trx, d.pedidoId, quem.usuarioId, "pagamento.marcar_pago");
       return;
     }
     // Fatura da empresa (convênio, decisão 0047): só com o convênio pago pela empresa na conta, até o que cabe na fatura.
     const convenio = d.forma === "fatura_empresa" ? await conferirFaturaDaEmpresa(trx, d.pedidoId, d.valorCentavos) : null;
-    await gravarPagamentoNaConta(trx, {
+    const g = await gravarPagamentoNaConta(trx, {
       pedidoId: d.pedidoId,
       canal: p.canal,
       sessaoId,
@@ -550,8 +667,11 @@ export async function receberPagamento(db: Banco, ator: Ator | null, dados: unkn
       chave: d.chave,
       autor: { pessoa: quem.usuarioId, ip: quem.ip },
     });
+    // Pago e Entregue: o pedido fecha NA MESMA transação do Pago (o mesmo do Entregue, do Pix e do pagar na entrega).
+    if (g.quitou) await fecharPedidoNaTransacao(trx, d.pedidoId, quem.usuarioId, "pagamento.marcar_pago");
+  }).catch((e: unknown) => {
+    throw caixaFechadoNoMeio(e, "receber");
   });
-  await tentarFecharPedido(db, d.pedidoId, quem.usuarioId, "pagamento.marcar_pago");
   return calcularConta(db, d.pedidoId);
 }
 
@@ -643,14 +763,19 @@ export async function quitarSemValor(db: Banco, ator: Ator | null, dados: unknow
     if (p.canal !== "loja") throw new ErroDeRegra("conflito", "Pedido de delivery é pago online: o caixa só acompanha.");
     const c = await calcularConta(trx, d.pedidoId);
     if (c.fechado) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
-    if (c.quitada) return;
+    // Repetido: nada novo; um dado antigo (quitada, entregue e aberto) fecha agora.
+    if (c.quitada) {
+      await fecharPedidoNaTransacao(trx, d.pedidoId, quem.usuarioId, "pagamento.marcar_pago");
+      return;
+    }
     if (!(await houveEnvio(trx, d.pedidoId))) throw new ErroDeRegra("conflito", "Nada deste pedido foi para a cozinha ainda: não há o que fechar.");
     if (c.saldoCentavos !== 0) throw new ErroDeRegra("conflito", `Ainda falta pagar ${reais(c.saldoCentavos)}.`);
     if (c.naoEnviados > 0) throw new ErroDeRegra("conflito", "Há itens marcados que não foram para a cozinha: envie ou tire antes de fechar a conta.");
     await sql`INSERT INTO pedido_conta_evento (pedido_id, tipo, total_centavos, por) VALUES (${d.pedidoId}, 'quitada', ${c.totalCentavos}, ${quem.usuarioId})`.execute(trx);
     await auditar(trx, { usuarioId: quem.usuarioId, acao: "pagamento.marcar_pago", resultado: "permitido", alvoTipo: "pedido", alvoId: d.pedidoId, detalhes: { operacao: "quitar_sem_valor" }, ip: quem.ip });
+    // Pago e Entregue: fecha NA MESMA transação do Pago.
+    await fecharPedidoNaTransacao(trx, d.pedidoId, quem.usuarioId, "pagamento.marcar_pago");
   });
-  await tentarFecharPedido(db, d.pedidoId, quem.usuarioId, "pagamento.marcar_pago");
   return calcularConta(db, d.pedidoId);
 }
 
@@ -718,6 +843,8 @@ export async function estornarPagamento(db: Banco, ator: Ator | null, dados: unk
       detalhes: { operacao: "estorno", pagamentoId: d.pagamentoId, forma: v.forma, valorCentavos: v.valor, motivo: d.motivo, autorizadoPor: autorizou.id, autorizacaoId: autorizou.autorizacaoId ?? null, sessaoId },
       ip: quem.ip,
     });
+  }).catch((e: unknown) => {
+    throw caixaFechadoNoMeio(e, "estornar");
   });
   return calcularConta(db, pg.pedido_id);
 }
@@ -1092,9 +1219,9 @@ export async function dividirConta(db: Banco, ator: Ator | null, dados: unknown)
 // ---------------------------------------------------------------- fechar o pedido
 
 /**
- * Fecha o pedido quando tem as duas coisas: Pago e Entregue (regra da casa). Chamado depois de cada
- * pagamento e de cada Entregue, cada um na própria transação com o pedido travado: qualquer que seja a
- * ordem, o último a terminar fecha. Fechado libera a mesa. Repetir não faz nada.
+ * Fecha o pedido quando tem as duas coisas: Pago e Entregue (regra da casa). Em transação própria, só para refazer o
+ * fechamento que um dado antigo deixou para trás (o reenvio do mesmo toque, o aviso repetido do Pix, o painel do caixa):
+ * o Pago e o Entregue fecham dentro da própria transação, com `fecharPedidoNaTransacao`. Repetir não faz nada.
  */
 export async function tentarFecharPedido(
   db: Banco,
@@ -1106,7 +1233,10 @@ export async function tentarFecharPedido(
   return db.transaction().execute((trx) => fecharPedidoNaTransacao(trx, pedidoId, por, acao));
 }
 
-/** O mesmo, dentro de uma transação já aberta (o Pago do provedor fecha junto, na mesma transação). */
+/**
+ * O mesmo, dentro da transação do Pago ou do Entregue, com o pedido JÁ travado (a ordem única: pedido, saída, entrega,
+ * prestação/conta). Qualquer que seja a ordem, o último a gravar fecha, e ninguém vê "pago, entregue e aberto".
+ */
 export async function fecharPedidoNaTransacao(
   trx: Banco,
   pedidoId: number,

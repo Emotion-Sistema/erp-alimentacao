@@ -6,12 +6,12 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { criarBanco, sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import { apagarContaDoCliente, contaDaSessao, entrarComCodigo, enviadorSimulado, limparDadosCurtosDaLoja, pedirCodigoDeEntrada, VERSAO_DO_ACEITE } from "../src/index";
 import { bancoDeTeste, prepararDados } from "./apoio";
 
-const URL = process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste";
+const URL = urlDoBancoDeTeste();
 /** A mesma URL do teste, mas a conexão já começa no papel dado (precisa ser membro dele, com SET). */
 const comoPapel = (papel: string) => {
   const u = new globalThis.URL(URL);
