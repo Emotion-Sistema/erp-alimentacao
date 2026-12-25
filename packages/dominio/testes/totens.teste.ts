@@ -9,7 +9,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { criarBanco, sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
   cadastrarTotem,
@@ -50,7 +50,7 @@ let ips = 0;
 const ip = () => `10.${(ips >> 16) & 255}.${(ips >> 8) & 255}.${ips++ & 255}`;
 
 function bancoDoPapel(papel: "erp_app"): Banco {
-  const u = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
+  const u = new URL(urlDoBancoDeTeste());
   u.searchParams.set("options", `-c role=${papel} -c plan_cache_mode=force_generic_plan`);
   return criarBanco(u.href, 5);
 }

@@ -92,7 +92,10 @@ mensagem entre sessões (`send_message`); a conferência também.
 5. **Um assunto por PR.** Duas regras críticas nunca no mesmo PR.
 6. **Nada de quarentena:** nunca pular, desligar ou marcar teste como "instável" para passar.
 7. **Sessões em paralelo no mesmo computador** (raro): banco e portas próprios
-   (`DATABASE_URL_TESTE=.../erp_obra_a_teste`, `PORTA_TELA=3200`).
+   (`DATABASE_URL_TESTE=.../erp_obra_a_teste`, `PORTA_TELA=3200`). Guarda (25/12/2026): o vitest sem
+   `DATABASE_URL_TESTE` para com erro antes de tocar em banco; o `erp_teste` (compartilhado) só é apagado com
+   `ERP_TESTE_COMPARTILHADO=1`, que o `pnpm teste` sem variável liga sozinho (sessão de uma pessoa só). No CI nada muda.
+   Código: `packages/banco/src/banco-de-teste.ts` e `scripts/teste.sh`.
 
 ## 6. Mensagens entre sessões (formato fixo)
 Toda mensagem de obra ou conferência ao maestro começa com uma destas etiquetas:

@@ -4,7 +4,7 @@
  * preço só com a chave da página ligada. Só dados fictícios (semente).
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ligarPapelDoSite, senhaLocalDoSite, sql, type Banco } from "@erp/banco";
+import { ligarPapelDoSite, senhaLocalDoSite, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { atualizarVitrine, mudarPrecoNoSite, type Ator } from "@erp/dominio";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "../../../packages/dominio/testes/apoio";
 
@@ -20,7 +20,7 @@ beforeAll(async () => {
   await prepararDados(db);
   gerente = await atorDoCargo(db, "gerente_geral");
   await atualizarVitrine(db);
-  const url = process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste";
+  const url = urlDoBancoDeTeste();
   process.env.DATABASE_URL_SITE = await ligarPapelDoSite(url, senhaLocalDoSite());
   process.env.VITRINE_CACHE_SEGUNDOS = "0";
   const m = await import("../app/_partes/vitrine");

@@ -1,4 +1,4 @@
-import { criarBanco, sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { randomUUID } from "node:crypto";
 import { TOTP } from "otpauth";
 import {
@@ -19,7 +19,7 @@ import {
 import { LOGINS_TECNICOS } from "../src/usuarios-tecnicos";
 
 export function bancoDeTeste(): Banco {
-  return criarBanco(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste", 5);
+  return criarBanco(urlDoBancoDeTeste(), 5);
 }
 
 export async function prepararDados(db: Banco) {
@@ -112,7 +112,7 @@ export async function bancoDaLoja(db: Banco): Promise<Banco> {
     END $$`.execute(db);
   await sql`GRANT erp_loja TO CURRENT_USER WITH INHERIT FALSE, SET TRUE`.execute(db);
   await sql.raw(permissoesDaLoja()).execute(db);
-  const u = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
+  const u = new URL(urlDoBancoDeTeste());
   // Plano genérico sempre: o PostgreSQL confere a permissão de toda tabela da consulta do gatilho mesmo quando a condição
   // já é falsa, mas só quando o plano é o genérico (depois de algumas execuções na mesma conexão). Forçado aqui, uma
   // tabela que falte na lista da loja aparece no primeiro teste, e não depois de muitas vendas no servidor.
@@ -131,7 +131,7 @@ export async function bancoDoTotem(db: Banco): Promise<Banco> {
     END $$`.execute(db);
   await sql`GRANT erp_totem TO CURRENT_USER WITH INHERIT FALSE, SET TRUE`.execute(db);
   await sql.raw(permissoesDoTotem()).execute(db);
-  const u = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
+  const u = new URL(urlDoBancoDeTeste());
   u.searchParams.set("options", "-c role=erp_totem -c plan_cache_mode=force_generic_plan");
   return criarBanco(u.href, 5);
 }
@@ -143,7 +143,7 @@ export async function bancoDoTotem(db: Banco): Promise<Banco> {
  * transação.
  */
 export async function zerarJanelaDoTotem(db: Banco) {
-  if (!/_teste(\?|$)/.test(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste")) throw new Error("Só no banco de teste.");
+  if (!/_teste(\?|$)/.test(urlDoBancoDeTeste())) throw new Error("Só no banco de teste.");
   await db.transaction().execute(async (trx) => {
     await sql`SET LOCAL session_replication_role = replica`.execute(trx);
     await sql`UPDATE totem_tentativa SET criada_em = criada_em - interval '16 minutes' WHERE criada_em > now() - interval '16 minutes'`.execute(trx);
@@ -158,7 +158,7 @@ export async function zerarJanelaDoTotem(db: Banco) {
  * teste e só pelo usuário dos testes (superusuário): os gatilhos que travam a tabela ficam desligados nesta transação.
  */
 export async function zerarJanelaDoCodigoDaLoja(db: Banco) {
-  if (!/_teste(\?|$)/.test(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste")) throw new Error("Só no banco de teste.");
+  if (!/_teste(\?|$)/.test(urlDoBancoDeTeste())) throw new Error("Só no banco de teste.");
   await db.transaction().execute(async (trx) => {
     await sql`SET LOCAL session_replication_role = replica`.execute(trx);
     await sql`UPDATE loja_codigo_tentativa SET criada_em = criada_em - interval '16 minutes' WHERE criada_em > now() - interval '16 minutes'`.execute(trx);
@@ -214,7 +214,7 @@ export async function versaoDoClubeDaquiA(
   segundos: number,
   r: { ligado?: boolean; descontoPb: number; horarios: { dia: number; modo: string; inicio: string | null; fim: string | null }[]; pontosPorReal?: number; pontosValidadeMeses?: number | null },
 ): Promise<number> {
-  if (!/_teste(\?|$)/.test(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste")) throw new Error("Só no banco de teste.");
+  if (!/_teste(\?|$)/.test(urlDoBancoDeTeste())) throw new Error("Só no banco de teste.");
   return db.transaction().execute(async (trx) => {
     await sql`SET LOCAL session_replication_role = replica`.execute(trx);
     return (
