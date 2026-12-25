@@ -112,6 +112,12 @@ com a fonte de verdade (o relógio da batida já está no app e não liga com a 
 **Para o T3a (checklist, revisão do PR 440, B2):** a rota da batida (`POST /api/totem/batimento`, chamando
 `registrarBatimentoDoTotem`) com **limite de requisições por totem e por IP**, conferirOrigem e corpo pequeno, como a loja;
 o banco só limita a escrita (uma a cada 20 s).
+PR 3 **T2a Motor** construído na branch `feat/totem-t2a-motor` (migração **0120**; hipóteses **H38 a H49 e H56 a H58** na 0066; as H50 a H55 são do T1b): pagar antes
+do preparo pelo motor do online generalizado (`ponto_de_venda`), canal loja, sem liberação sem saldo, limites por aparelho,
+"vende no totem" no produto, o caixa sem o pedido do totem, as rotas do app do totem, a fonte real e a tela `/parear`. Falta
+ligar as telas à fonte real (T3a: fotos, combina com, chamar atendente, comprovante, talheres no pedido).
+3ª rodada (26/12): correções da 2ª revisão (reserva só do próprio pedido, 25 min, uma por rodada, autor técnico, READ
+COMMITTED, preço com nomes, `ERP_TOTEM_UNIDADE` conferida na partida); diário `cerebro/diario/2026-12-26-t2a-rodada3.md`.
 
 **T3b, primeira parte (25/12/2026):** ligar a conta do app ao totem, na branch `feat/totem-t3b-conectar` (migração **0124**):
 QR de uso único (2 min, só daquele totem), página `/totem` da loja para confirmar no celular, o totem vê só primeiro nome e

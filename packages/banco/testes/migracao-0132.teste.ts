@@ -123,6 +123,17 @@ describe("migração 0132: o pago só pelo provedor e a chave do carrinho só co
     await q("COMMIT");
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/A 0132 não volta/);
     expect(await gatilho()).toBe(1);
+    // Um pedido do totem (sem o resumo do corpo, mas com a chave só como resumo): a volta também é recusada.
+    await apagarPedidos();
+    await q("BEGIN");
+    await q("SET LOCAL session_replication_role = replica");
+    await q(
+      `INSERT INTO loja_pedido (pedido_id, chave, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, total_centavos, ponto_de_venda, totem_id)
+       VALUES (2000001, $1, 'retirada', 2500, 0, 0, 2500, 'totem', 1)`,
+      [resumo("chave-do-totem-ficticia")],
+    );
+    await q("COMMIT");
+    await expect(reverterUltima(URL, calado)).rejects.toThrow(/A 0132 não volta/);
 
     // 3. Só com o pedido de antes (só no banco de teste, o de depois sai), a volta tira tudo; a chave dele fica como resumo.
     await apagarPedidos();

@@ -19,6 +19,8 @@ Sem o kit, o backup não serve para nada: ninguém consegue ler os dados criptog
 |---|---|---|
 | Configuração do backup, com a **chave de criptografia** | `/opt/erp/segredos/backup.env` | Ler o backup e saber onde ele está |
 | Só a linha `ERP_CHAVE_SEGREDOS=...` | `/opt/erp/segredos/erp.env` | O sistema restaurado ler o segundo fator dos sócios, o Pix e os CPFs (cifrados com ela) |
+| Só a linha `ERP_CHAVE_CLUBE=...` | `/opt/erp/segredos/erp.env` | Ler o CPF dos membros do Clube e reconhecer quem já é membro (sem ela, a mesma pessoa entraria de novo e ganharia a cortesia outra vez; decisão 0072) |
+| Só a linha `ERP_CHAVE_ENTREGA=...` | `/opt/erp/segredos/erp.env` | O código das entregas que estão na rua continuar o mesmo na página do cliente e no app do motoboy (decisão 0073) |
 | Só as linhas `ERP_WEB_PUSH_CHAVE_PRIVADA=...` e `ERP_WEB_PUSH_CHAVE_PUBLICA=...` | `/opt/erp/segredos/erp.env` | Os avisos no celular da loja online continuarem chegando aos aparelhos já inscritos (cada aparelho só aceita aviso assinado com este par; decisão 0071) |
 | Login do painel do destino (do fornecedor) | gerenciador de senhas | Entrar no fornecedor se a chave de acesso mudar |
 
@@ -29,14 +31,22 @@ Como guardar (os dois, sempre):
 Nunca: no Git, no chat, em e-mail, em foto no celular, no próprio servidor como "cópia". Se a chave vazar, os dados
 continuam protegidos pelo acesso ao destino, mas troque as duas coisas (peça ao Claude).
 
-Para ver o kit no servidor: `erp backup kit` (mostra o `backup.env` inteiro e só as três linhas `ERP_CHAVE_SEGREDOS`,
-`ERP_WEB_PUSH_CHAVE_PRIVADA` e `ERP_WEB_PUSH_CHAVE_PUBLICA` do `erp.env`; as senhas do banco e o endereço ficam as do
-servidor novo). Quem guardou o kit antes de 19/12/2026 (só com a `ERP_CHAVE_SEGREDOS`): rode `erp backup kit` de novo e
-troque o kit guardado pelo novo.
+Para ver o kit no servidor: `erp backup kit` (mostra o `backup.env` inteiro e só as cinco linhas `ERP_CHAVE_SEGREDOS`,
+`ERP_CHAVE_CLUBE`, `ERP_CHAVE_ENTREGA`, `ERP_WEB_PUSH_CHAVE_PRIVADA` e `ERP_WEB_PUSH_CHAVE_PUBLICA` do `erp.env`; as
+senhas do banco e o endereço ficam as do servidor novo). Se o seu kit não tem as linhas `ERP_CHAVE_CLUBE` e
+`ERP_CHAVE_ENTREGA`: rode `erp backup kit` de novo e troque o kit guardado pelo novo.
 
 Se o servidor for restaurado SEM as duas linhas do Web Push, nada se perde do banco: o servidor novo cria um par novo, o
 servidor de push recusa os avisos dos aparelhos já inscritos (o worker encerra essas inscrições, motivo "chave recusada",
 sem insistir) e cada cliente, ao abrir o link do pedido, vê de novo "Avisar no celular".
+
+Se o servidor for restaurado SEM a linha do Clube (`ERP_CHAVE_CLUBE`), o banco volta inteiro, mas o servidor novo usa
+outra chave do Clube: os CPFs dos membros antigos aparecem mascarados (não dá para ler) e o "um CPF por conta" deixa de
+reconhecer os antigos, então a mesma pessoa consegue se inscrever de novo e ganhar a cortesia outra vez. Se for restaurado
+SEM a linha da entrega (`ERP_CHAVE_ENTREGA`), só os códigos das entregas que estavam na rua mudam: o motoboy pede o código
+de novo ao cliente ou o caixa libera o Entregue. Nos dois casos o `erp backup colar-kit` aceita o kit, mas avisa na tela
+qual linha faltou e o que acontece. Se ainda tiver a linha guardada em algum lugar, cole o kit de novo com ela antes de
+liberar o sistema.
 
 ## Dia a dia (nada a fazer)
 - Domingo 03h17: backup completo. Segunda a sábado 03h17: diferencial. Quarta 04h47: verificação de cada arquivo.
@@ -57,10 +67,10 @@ Escolha a situação. Em todas, **anote a hora** em que o problema começou e **
    empresa (primeiro acesso), aperte Ctrl+C**: os dados vêm do backup.
 3. Copie o kit para o servidor novo:
    - `/opt/erp/segredos/backup.env`: o arquivo inteiro do kit (permissão: `chmod 600`);
-   - `/opt/erp/segredos/erp.env`: **troque só as três linhas do kit** (`ERP_CHAVE_SEGREDOS=...`,
-     `ERP_WEB_PUSH_CHAVE_PRIVADA=...` e `ERP_WEB_PUSH_CHAVE_PUBLICA=...`) pelas do kit. O jeito mais seguro: rode
-     `erp backup colar-kit`, cole as três linhas e aperte Enter numa linha vazia. O que você cola **não aparece na
-     tela** (de propósito): aparece só "recebida: ERP_..." para cada linha. Ele troca só essas três; qualquer outra linha
+   - `/opt/erp/segredos/erp.env`: **troque só as cinco linhas do kit** (`ERP_CHAVE_SEGREDOS=...`, `ERP_CHAVE_CLUBE=...`,
+     `ERP_CHAVE_ENTREGA=...`, `ERP_WEB_PUSH_CHAVE_PRIVADA=...` e `ERP_WEB_PUSH_CHAVE_PUBLICA=...`) pelas do kit. O jeito
+     mais seguro: rode `erp backup colar-kit`, cole as cinco linhas e aperte Enter numa linha vazia. O que você cola **não
+     aparece na tela** (de propósito): aparece só "recebida: ERP_..." para cada linha. Ele troca só essas; qualquer outra linha
      (ou o par do Web Push pela metade) faz o comando parar com "a linha N não é uma linha do kit" sem trocar nada; no
      fim, "kit colado" lista o que foi gravado. Todo o resto (senhas do banco e o `ERP_DOMINIO`) fica como o servidor novo
      criou: a restauração acerta a senha do banco sozinha.

@@ -1,10 +1,12 @@
--- Reverte a 0132 (só em desenvolvimento). Com algum pedido online gravado DEPOIS dela (com o resumo do corpo) ou uma
--- conferência pedida em aberto, a reversão é RECUSADA (o histórico não se apaga, RC-17). Os pedidos de antes, que a ida
+-- Reverte a 0132 (só em desenvolvimento). Com algum pedido online gravado DEPOIS dela (com o resumo do corpo), algum pedido
+-- do totem ou uma conferência pedida em aberto, a reversão é RECUSADA (o histórico não se apaga, RC-17). Os pedidos de antes, que a ida
 -- passou ao resumo, ficam com o resumo: ele não volta a ser texto (o "Pagar" repetido deles não acha mais o pedido).
 DO $$
 BEGIN
-  IF EXISTS (SELECT 1 FROM loja_pedido WHERE corpo_resumo IS NOT NULL) OR EXISTS (SELECT 1 FROM loja_pagamento WHERE conferir_pedido_em IS NOT NULL) THEN
-    RAISE EXCEPTION 'A 0132 não volta: há pedido online gravado com ela (o resumo do corpo) ou conferência pedida em aberto.';
+  -- Os pedidos do totem (0120) não têm o resumo do corpo, mas a chave deles também só está como resumo: contam também.
+  IF EXISTS (SELECT 1 FROM loja_pedido WHERE corpo_resumo IS NOT NULL OR ponto_de_venda = 'totem')
+     OR EXISTS (SELECT 1 FROM loja_pagamento WHERE conferir_pedido_em IS NOT NULL) THEN
+    RAISE EXCEPTION 'A 0132 não volta: há pedido online gravado com ela (o resumo do corpo), pedido do totem ou conferência pedida em aberto.';
   END IF;
 END $$;
 

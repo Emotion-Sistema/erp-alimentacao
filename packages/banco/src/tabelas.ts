@@ -311,6 +311,8 @@ export interface ProdutoTabela {
   preco_delivery_centavos: Generated<number | null>;
   /** Combo montado por partes (migração 0017). */
   combo: Generated<boolean>;
+  /** Vende no totem de autoatendimento (migração 0120, H7): ligado por padrão. */
+  vende_no_totem: Generated<boolean>;
   ordem: Generated<number>;
   ativo: Generated<boolean>;
   criado_em: Instante;
