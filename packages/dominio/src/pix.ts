@@ -607,7 +607,7 @@ export async function conferirCobrancasPix(
           continue;
         }
         // Sem efeito nesta cobrança (o pagamento já tinha sido tratado: "repetido") ou alerta: segue para os passos 2 e 3.
-        // Revisão das filas (PR 448): antes saía aqui sem mexer na cobrança; a "repetida" continuava aguardando com a mesma
+        // Revisão das filas (PR 461): antes saía aqui sem mexer na cobrança; a "repetida" continuava aguardando com a mesma
         // hora, era a primeira de toda volta, nunca vencia e, com 20 delas, nenhuma outra cobrança era conferida.
         if (res !== "repetido") r.alertas++;
       }

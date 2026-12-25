@@ -1750,7 +1750,7 @@ describe("revisão 2: nota já enviada não se descarta (S5) e os ajustes", () =
   });
 });
 
-describe("revisão das filas (PR 448): nenhuma nota fica para trás", () => {
+describe("revisão das filas (PR 461): nenhuma nota fica para trás", () => {
   /** O emissor simulado, com a consulta ou o cancelamento de UMA referência fora do ar. */
   const comUmaFora = (ref: () => string, o: { consultar?: boolean; cancelar?: boolean }): EmissorFiscal => ({
     nome: emissor.nome,

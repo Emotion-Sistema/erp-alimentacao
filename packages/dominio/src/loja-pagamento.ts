@@ -588,7 +588,7 @@ async function cobrarNoCartao(
  */
 async function conferirUmPagamentoOnline(db: Banco, pagamentoId: number, provedor: ProvedorDePagamento, espera: number): Promise<"paga" | "recusada" | "ativa" | "expirada" | "desconhecida" | "sem_resposta"> {
   const lp = (await sql<{ txid: string | null; estado: string; forma: string }>`SELECT txid, estado, forma FROM loja_pagamento WHERE id = ${pagamentoId}`.execute(db)).rows[0];
-  // Consultado (ou tentado): vai para o fim da fila, com ou sem resposta (revisão das filas, PR 448). Antes só a resposta
+  // Consultado (ou tentado): vai para o fim da fila, com ou sem resposta (revisão das filas, PR 461). Antes só a resposta
   // marcava a hora; o pagamento cujo provedor não respondia ficava com a hora velha, era o primeiro de toda volta e, com
   // `porVolta` deles assim, os outros nunca eram conferidos (o Pix pago com o aviso perdido não ia para a cozinha).
   await sql`UPDATE loja_pagamento SET conferida_em = clock_timestamp() WHERE id = ${pagamentoId}`.execute(db);
@@ -978,7 +978,7 @@ function textoDoAlerta(d: Exclude<DesfechoOnline, "pago">, pedidoId: number, pag
 // ---------------------------------------------------------------- conferência (worker)
 
 /**
- * Um pagamento por vez, cada um com o seu tratamento de erro (revisão das filas, PR 448): o erro de um (ex.: o provedor
+ * Um pagamento por vez, cada um com o seu tratamento de erro (revisão das filas, PR 461): o erro de um (ex.: o provedor
  * devolveu um pagamento com dados inválidos) conta como falha, vai para o registro (só o número do pagamento e a mensagem)
  * e a volta segue. Antes o erro derrubava a volta inteira: os pagamentos depois dele, e o cartão inteiro (que vem depois
  * do Pix), ficavam sem conferência enquanto ele estivesse na volta. O pagamento com erro já foi para o fim da fila (a hora
@@ -1019,7 +1019,7 @@ export async function conferirPagamentosOnline(
   const C = { ...CONFERENCIA_ONLINE, ...opcoes.conferencia };
   const espera = opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS;
   const cartao = opcoes.cartao ?? null;
-  // Cartão preso em "gerando" sem o provedor dele ligado neste worker: fica de fora da busca (revisão das filas, PR 448).
+  // Cartão preso em "gerando" sem o provedor dele ligado neste worker: fica de fora da busca (revisão das filas, PR 461).
   // Antes ele entrava, não mudava nada e, por ser o mais antigo, voltava primeiro em toda volta: com `porVolta` deles, o Pix
   // preso em "gerando" nunca era encerrado e a reserva do estoque nunca era solta.
   const presos = (
@@ -1031,7 +1031,13 @@ export async function conferirPagamentosOnline(
     await umDeCadaVez(x.id, r, async () => {
       // Cartão preso em "gerando": a cobrança pode ter passado. Pergunta pela nossa referência. Sem confirmação nem recusa:
       // incerto (o pedido não é feito; o dinheiro continua vigiado).
-      if (x.forma === "cartao" && cartao) {
+      if (x.forma === "cartao") {
+        // Defesa em dobro (revisão do PR 461, BAIXO 1): o filtro acima já tira o cartão sem o provedor dele; se o filtro
+        // mudar, o cartão continua pulado aqui, nunca vira "falhou" sem a operadora dizer.
+        if (!cartao || cartao.nome !== x.provedor) {
+          r.semResposta++;
+          return;
+        }
         const s = await conferirUmPagamentoOnline(db, x.id, cartao, espera);
         if (s === "paga") r.pagos++;
         else if (s === "recusada") r.falhas++;

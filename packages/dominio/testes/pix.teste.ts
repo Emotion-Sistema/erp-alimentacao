@@ -446,7 +446,7 @@ describe("conferência de segurança do worker", () => {
     expect((await verCobrancaPix(db, caixa, { id: ids[0]! })).estado).toBe("aguardando");
   });
 
-  it("revisão das filas (PR 448): o banco diz 'paga' com um pagamento já tratado (repetido): a cobrança vai para o fim da fila, as outras são conferidas e ela vence", async () => {
+  it("revisão das filas (PR 461): o banco diz 'paga' com um pagamento já tratado (repetido): a cobrança vai para o fim da fila, as outras são conferidas e ela vence", async () => {
     // Um provedor só deste teste (outro nome): a fila dele só tem as cobranças daqui.
     const nome = `fila_${sufixo.replace(/[^a-z0-9]/g, "x")}`;
     const repetida = { idPagamento: `PAGFILA${sufixo}`, txid: null as string | null, valorCentavos: 500, pagoEm: new Date() };

@@ -694,7 +694,7 @@ describe("revisão: concorrência e o gatilho da cobrança", () => {
   });
 });
 
-describe("revisão das filas (PR 448): a conferência do worker não deixa ninguém para trás", () => {
+describe("revisão das filas (PR 461): a conferência do worker não deixa ninguém para trás", () => {
   /** Um Pix só de cada teste (outro nome): a fila do "aguardando" dele só tem os pagamentos daquele teste. A consulta é trocada. */
   let filas = 0;
   function pixDaFila(consultar: (txid: string) => Promise<SituacaoNoProvedor | null>): ProvedorPix {
@@ -767,31 +767,53 @@ describe("revisão das filas (PR 448): a conferência do worker não deixa ningu
     expect(await saldos(b)).toEqual({ F: 10, R: 0, L: 10 });
   });
 
-  it("cartão preso em 'gerando' sem o provedor dele ligado não segura o Pix preso em 'gerando'", async () => {
-    const b = await base("10");
+  /** Espera a linha do pagamento existir e devolve o estado dela. */
+  const criando = async (chave: string) => {
+    for (let i = 0; i < 200; i++) {
+      const x = (await sql<{ estado: string }>`SELECT lp.estado FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.chave = ${chave}`.execute(db)).rows[0];
+      if (x) return x.estado;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    return null;
+  };
+  /** Um cartão preso em "gerando": a operadora não responde até o teste soltar (com erro). */
+  async function cartaoPresoEmGerando(prato: number) {
     const simulado = new ProvedorCartaoSimulado(db);
-    let soltarCartao = (_e: Error) => undefined as void;
+    let soltar = (_e: Error) => undefined as void;
     const travado: ProvedorCartao = {
       nome: simulado.nome,
       simulacao: true,
       tokenValido: (t) => simulado.tokenValido(t),
-      cobrarCartao: () => new Promise((_, nao) => (soltarCartao = nao)),
+      cobrarCartao: () => new Promise((_, nao) => (soltar = nao)),
       consultarCobranca: (t) => simulado.consultarCobranca(t),
       conferirAviso: (a) => simulado.conferirAviso(a),
       devolver: (e) => simulado.devolver(e),
       consultarDevolucao: (c) => simulado.consultarDevolucao(c),
     };
-    const cc = { ...corpo(b.prato, 1, { forma: "cartao" }), cartaoToken: `SIMTOKA${randomBytes(12).toString("hex")}` };
-    const doCartao = pagarPedidoOnline(db, cc, { contaId: null, esperaDoProvedorMs: 30_000 }, pix, travado).catch((e: unknown) => e);
-    const criando = async (chave: string) => {
-      for (let i = 0; i < 200; i++) {
-        const x = (await sql<{ estado: string }>`SELECT lp.estado FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.chave = ${chave}`.execute(db)).rows[0];
-        if (x) return x.estado;
-        await new Promise((r) => setTimeout(r, 20));
-      }
-      return null;
-    };
+    const cc = { ...corpo(prato, 1, { forma: "cartao" }), cartaoToken: `SIMTOKA${randomBytes(12).toString("hex")}` };
+    const pagando = pagarPedidoOnline(db, cc, { contaId: null, esperaDoProvedorMs: 30_000 }, pix, travado).catch((e: unknown) => e);
     expect(await criando(cc.chave)).toBe("criando");
+    return { cc, soltar: (e: Error) => soltar(e), pagando };
+  }
+
+  it("revisão do PR 461 (BAIXO 1): cartão preso em 'gerando' sem o provedor dele ligado nunca vira 'falhou' sem a operadora dizer", async () => {
+    const b = await base("10");
+    const c = await cartaoPresoEmGerando(b.prato);
+    try {
+      // A volta inteira, sem o cartão ligado neste worker: o cartão fica como está (o filtro da busca e a checagem do código).
+      await conferirPagamentosOnline(db, pix, { gerandoNoMaximoSegundos: -1, conferencia: { porVolta: TODA_A_FILA } });
+      expect((await doCarrinho(c.cc.chave)).estado).toBe("criando");
+    } finally {
+      c.soltar(new Error("o processo morreu (teste)"));
+      await c.pagando;
+    }
+    expect((await doCarrinho(c.cc.chave)).estado).toBe("incerto");
+  });
+
+  it("cartão preso em 'gerando' sem o provedor dele ligado não segura o Pix preso em 'gerando'", async () => {
+    const b = await base("10");
+    const c = await cartaoPresoEmGerando(b.prato);
+    const cc = c.cc;
     let soltarPix = (_e: Error) => undefined as void;
     const pixTravado: ProvedorPix = { ...pixDaFila(async () => null), nome: pix.nome, criarCobranca: () => new Promise((_, nao) => (soltarPix = nao)) };
     const cp = corpo(b.prato, 1);
@@ -804,8 +826,8 @@ describe("revisão das filas (PR 448): a conferência do worker não deixa ningu
       expect((await doCarrinho(cc.chave)).estado).toBe("criando");
     } finally {
       soltarPix(new Error("fora do ar (teste)"));
-      soltarCartao(new Error("o processo morreu (teste)"));
-      await Promise.all([doCartao, doPix]);
+      c.soltar(new Error("o processo morreu (teste)"));
+      await Promise.all([c.pagando, doPix]);
     }
     // O cartão: sem resposta da operadora, fica incerto (nunca "nada cobrado" sem ela), e o Pix não foi cobrado.
     expect((await doCarrinho(cc.chave)).estado).toBe("incerto");

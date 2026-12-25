@@ -68,7 +68,7 @@ const MAIOR_ID = 2_147_483_647;
 const CONSUMIDOR = "fiscal";
 const LOTE = 50;
 /**
- * Notas puladas no envio, no máximo, numa volta (revisão das filas, PR 448): a pulada não gasta a vez das que podem sair;
+ * Notas puladas no envio, no máximo, numa volta (revisão das filas, PR 461): a pulada não gasta a vez das que podem sair;
  * este teto só garante que a volta termina (cada nota é pulada no máximo uma vez por volta).
  */
 const PULOS_POR_VOLTA_NO_MAXIMO = 1000;
@@ -963,7 +963,7 @@ export async function enviarNotasPendentes(db: Banco, emissor: EmissorFiscal, op
   const limite = Math.min(opcoes.limite ?? LOTE, LOTE);
   const provedor = nomeDoEmissor(emissor);
   const pular: number[] = [];
-  // Revisão das filas (PR 448): a nota pulada (a conta mudou e ela já foi enviada sem resposta definitiva: só a consulta a
+  // Revisão das filas (PR 461): a nota pulada (a conta mudou e ela já foi enviada sem resposta definitiva: só a consulta a
   // resolve, o que pode levar 30 minutos ou mais; ou outro worker com o pedido) NÃO gasta a vez de uma nota que pode sair.
   // Antes cada pulo contava no `limite`: com `limite` notas assim, as mais antigas, nenhuma nota nova era enviada. O pulo
   // tem o seu próprio teto (cada nota é pulada no máximo uma vez por volta, então a volta sempre termina).
@@ -1053,7 +1053,7 @@ export async function consultarNotasEmAberto(db: Banco, emissor: EmissorFiscal, 
             AND NOT EXISTS (SELECT 1 FROM aviso a WHERE a.tipo = 'fiscal.descartada_autorizada' AND a.dados ->> 'documentoId' = d.id::text)
             AND coalesce(u.respondido_em, u.em) <= clock_timestamp() - make_interval(mins => ${DESCARTADA_CONSULTA_A_CADA_MINUTOS})))
       AND ${docId === null ? sql`NOT (d.id = ANY(${pular}::int[]))` : sql`d.id = ${docId}`}
-    -- A conversa com o emissor mais antiga primeiro (revisão das filas, PR 448): a nota consultada agora vai para o fim da
+    -- A conversa com o emissor mais antiga primeiro (revisão das filas, PR 461): a nota consultada agora vai para o fim da
     -- fila. Antes era a de menor número: com o emissor lento ou falhando, as primeiras do lote voltavam toda volta e as
     -- outras (inclusive a contingência que já foi transmitida) nunca eram consultadas.
     ORDER BY coalesce(u.respondido_em, u.em), d.id LIMIT 1`.execute(trx);
@@ -1149,7 +1149,7 @@ export async function cancelarNotasPedidas(db: Banco, emissor: EmissorFiscal, op
            OR u.respondido_em <= clock_timestamp() - make_interval(secs => ${espera}))
       AND ${docId === null ? sql`NOT (d.id = ANY(${pular}::int[]))` : sql`d.id = ${docId}`}
     -- O pedido de cancelamento novo primeiro (nunca enviado, ou enviado antes deste pedido); depois, a conversa com o emissor
-    -- mais antiga (revisão das filas, PR 448): o cancelamento sem resposta vai para o fim da fila e não segura os outros.
+    -- mais antiga (revisão das filas, PR 461): o cancelamento sem resposta vai para o fim da fila e não segura os outros.
     ORDER BY CASE WHEN u.em IS NULL OR u.em < s.desde THEN 0 ELSE 1 END, coalesce(u.respondido_em, u.em), d.id LIMIT 1`.execute(trx);
   for (let i = 0; i < limite; i++) {
     const pego = await db.transaction().execute(async (trx) => {

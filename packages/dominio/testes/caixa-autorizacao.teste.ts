@@ -220,7 +220,7 @@ describe("alertas de padrão", () => {
     await fecharCaixa(db, ator, { contado: {}, deixado: {}, chave: ch() });
   });
 
-  it("revisão das filas (PR 448): contas pedidas já pagas (esperando o Entregue) não tiram a vez da conta sem pagar mais antiga", async () => {
+  it("revisão das filas (PR 461): contas pedidas já pagas (esperando o Entregue) não tiram a vez da conta sem pagar mais antiga", async () => {
     const { ator } = await caixaAberto();
     const semPagar = await pedidoEnviado(1800);
     await sql`INSERT INTO pedido_conta_pedida (pedido_id, por) VALUES (${semPagar}, ${atendente.usuarioId})`.execute(db);

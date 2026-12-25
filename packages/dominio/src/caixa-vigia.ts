@@ -133,7 +133,7 @@ export async function vigiarCaixa(db: Banco, limites: { minutosContaSemPagar?: n
   const esperando = await avisarFechamentosParados(db);
   // Só a partir de "conta pedida" (na mesa, comer depois de entregue é o normal; decisão 0039). O SQL já
   // filtra: conta pedida há mais de 30 minutos, pedido aberto, ainda sem alerta; os mais recentes primeiro.
-  // Em páginas (revisão das filas, PR 448): o pedido que a conta mostra que não precisa de alerta (pago e ainda não
+  // Em páginas (revisão das filas, PR 461): o pedido que a conta mostra que não precisa de alerta (pago e ainda não
   // entregue, ou de valor zero) continua na busca e antes ocupava a vez; com 100 deles mais novos, a conta sem pagar mais
   // antiga nunca alertava. Agora a busca segue para a página seguinte (até PAGINAS_NO_MAXIMO, a janela é de 2 dias).
   let antesDe: number | null = null;
