@@ -3,6 +3,20 @@
 Atualizado em: 24/12/2026
 
 ## Em que pé estamos
+- **25/12, madrugada (vale sobre os itens abaixo):**
+  - **Clube 98%: TODAS as partes 1–7 JUNTADAS** (409 E29 P3 618160f; 408 Clube 5b 30c9c62; 411 6a 4617e6d; 412 6b 0881bb0).
+    Falta o **ajuste 5c** pedido pelo responsável (25/12): no máximo **2 comandas por dia** ganham pontos (da 3ª em diante
+    o membro é identificado, com desconto do Clube e alerta de alergia, mas sem pontos, e os sócios são avisados) e visão
+    **"Comandas do Clube"** na aba "Clube: membros" (horário, quem identificou, desconto de funcionário, valor pago,
+    pontos). Em construção (branch `feat/s12-clube-p5c-limite-registro`, migração 0111).
+  - **E29 65%:** P1–P3 juntadas (H48 confirmada: sócios cadastram a regra, sistema calcula). **P5 pagar na entrega
+    (PR 414, 0110)** em revisão (chave desligada; H62 contra pedido falso: só conta, 1 pedido antes, até R$ 150, um em
+    aberto; só o caixa marca Pago). **P4 avisos/previsão** em construção (migração 0112 ou próxima livre).
+  - **Fiscal do pagar na entrega:** proposta (emitir NFC-e na saída; forma escolhida; maquininha não integrada; Pix
+    como Pix; troco; taxa de entrega e pagamento diferente na porta — evento de conciliação financeira NT 2023.004 ou
+    cancelar e reemitir) aprovada pelo responsável, **falta o contador confirmar** (página). Nada fiscal implementado
+    além do que a E20 já faz; mudar o momento da emissão só depois do contador.
+  - Ordem de migrações: 0110 (P5) → 0111 (Clube 5c) → 0112 (P4).
 - **24/12, noite (vale sobre os itens abaixo; trabalho autônomo continua):**
   - **JUNTADOS hoje:** 398, 399 (E29 P1), 401 (Clube P7), 403 (E29 P2 código, 5d8acff), 404 (Clube P5a), 407 (loja lembra
     endereço após Pagar), 410 (4 testes instáveis corrigidos pela causa: `pg_locks` sem filtro de banco, auditoria sem
