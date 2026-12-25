@@ -631,6 +631,25 @@
   margin: 0;
   padding-left: 1.125rem;
 }
+/* Quem somos: o cartão dos valores ocupa a largura toda (embaixo da missão e da visão). */
+.site-cartoes--um {
+  grid-template-columns: minmax(0, 1fr);
+}
+/* Valores da casa ("Título: texto"): em duas colunas (uma no celular); o título em negrito, na cor do texto. */
+.site-lista-de-valores {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 2.5rem;
+  row-gap: 0.75rem;
+}
+.site-lista-de-valores strong {
+  color: var(--cor-texto);
+}
+@media (max-width: 35rem) {
+  .site-lista-de-valores {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 
 /* Visite */
 .site-horarios {
