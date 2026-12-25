@@ -98,6 +98,32 @@ for (const t of [
   });
 }
 
+test("a 3ª comanda do dia (H109, teto 2): o membro fica na comanda com o alerta, e a tela avisa que ela não ganha pontos", async ({ page }) => {
+  const conta = membro(`Lia Tela ${marca}`);
+  // Duas comandas de hoje já com pontos (montadas no banco de teste, fechadas, com os gatilhos desligados só aqui).
+  sql(`SET session_replication_role = replica;
+    WITH p AS (INSERT INTO pedido (unidade_id, tipo, aberto_por) SELECT (SELECT id FROM unidade ORDER BY id LIMIT 1), 'balcao', u.id FROM usuario u, generate_series(1, 2) WHERE u.login = 'atendente' RETURNING id),
+         n AS (SELECT id, row_number() OVER (ORDER BY id) AS i FROM p),
+         c AS (INSERT INTO clube_codigo_comanda (conta_id, resumo, expira_em) SELECT ${conta}, md5(random()::text) || md5(random()::text), now() FROM generate_series(1, 2) RETURNING id),
+         k AS (SELECT id, row_number() OVER (ORDER BY id) AS i FROM c),
+         x AS (INSERT INTO pedido_fim (pedido_id, situacao, por) SELECT id, 'cancelado', (SELECT id FROM usuario WHERE login = 'caixa') FROM p)
+    INSERT INTO pedido_clube (pedido_id, conta_id, codigo_id, por, ganha_pontos)
+      SELECT n.id, ${conta}, k.id, (SELECT id FROM usuario WHERE login = 'atendente'), true FROM n JOIN k ON k.i = n.i;`);
+  codigo(conta, "356812");
+  await entrar(page, "atendente");
+  await page.goto("/atendimento/novo-pedido?mesa=6");
+  await page.getByRole("button", { name: /^Lançar Café expresso,/ }).click();
+  const clube = page.getByTestId("clube-na-comanda");
+  await clube.getByTestId("abrir-clube").click();
+  await clube.getByTestId("codigo-do-clube").fill("356812");
+  await clube.getByRole("button", { name: "Identificar" }).click();
+  await expect(clube.getByTestId("membro-da-comanda")).toHaveText("Lia");
+  await expect(clube.getByTestId("comanda-sem-pontos")).toHaveText(/^Esta comanda não ganha pontos: o membro já ganhou pontos em 2 comandas hoje/);
+  await expect(clube.getByTestId("alerta-da-comanda")).toHaveText("ALERGIA: glúten");
+  expect(consultar(`SELECT string_agg(ganha_pontos::text, ',' ORDER BY id) FROM pedido_clube WHERE conta_id = ${conta}`)).toBe("true,true,false");
+  await semEstouroDeLargura(page);
+});
+
 test("o caixa vê o bloco do Clube na conta (nome e alerta, sem troca nem cortesia) e, paga a conta, os pontos entram", async ({ page, browser }) => {
   const conta = membro(`Joana Caixa ${marca}`);
   codigo(conta, "305918");

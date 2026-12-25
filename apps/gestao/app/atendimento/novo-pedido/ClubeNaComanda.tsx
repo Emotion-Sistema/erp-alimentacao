@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
 import type { ItemDaComanda } from "@erp/dominio/pedidos";
+import { COMANDA_SEM_PONTOS_HOJE } from "@erp/dominio/clube-membros";
 import { chamar } from "../../chamar";
 import { Campo } from "../../Campo";
 import { novaChave } from "../acoes-do-pedido";
@@ -23,6 +24,8 @@ type ClubeDaComanda = {
   premios: { premioId: number; nome: string; pontos: number; alcanca: boolean }[] | null;
   cortesia: { pontos: number; ate: string } | null;
   premiosNaComanda: number;
+  /** H109 (teto 2): da 3ª comanda do dia em diante o membro fica identificado, mas a comanda não ganha pontos. */
+  ganhaPontos: boolean;
 };
 
 const dataCurta = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
@@ -102,6 +105,11 @@ export function ClubeNaComanda({ pedidoId, itensAbertos, aoMudar }: { pedidoId: 
       {clube.saiu && (
         <Aviso tipo="atencao">
           <span data-testid="membro-saiu">O membro desta comanda saiu do Clube ou apagou a conta: os pontos não entram. Tire o Clube desta comanda.</span>
+        </Aviso>
+      )}
+      {!clube.saiu && !clube.ganhaPontos && (
+        <Aviso tipo="atencao">
+          <span data-testid="comanda-sem-pontos">{COMANDA_SEM_PONTOS_HOJE}</span>
         </Aviso>
       )}
       {clube.alerta && (

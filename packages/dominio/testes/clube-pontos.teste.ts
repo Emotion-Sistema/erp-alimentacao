@@ -53,6 +53,7 @@ import {
   tratarAvisoPix,
   vencerPontosDoClube,
   VERSAO_DAS_REGRAS_DOS_PONTOS,
+  COMANDAS_COM_PONTOS_POR_DIA,
   VERSAO_DO_ACEITE,
   VERSAO_DO_ACEITE_DO_CLUBE,
   type Ator,
@@ -234,8 +235,11 @@ describe("as regras dos pontos para o cliente", () => {
       TEXTO_DA_MUDANCA_DOS_PONTOS,
       TEXTOS_DOS_PONTOS_PROVISORIOS,
     ].join("\n");
-    expect({ v: VERSAO_DAS_REGRAS_DOS_PONTOS, r: resumo(todos) }).toEqual({ v: "2026-12-24b", r: resumo(todos) });
-    expect(resumo(todos)).toBe("ebd87453526f4703");
+    expect({ v: VERSAO_DAS_REGRAS_DOS_PONTOS, r: resumo(todos) }).toEqual({ v: "2026-12-25", r: resumo(todos) });
+    expect(resumo(todos)).toBe("15e3672680e01b93");
+    // Responsável, 25/12/2026 (H109 com teto 2): na loja, só 2 comandas por dia ganham pontos; nas outras o código continua.
+    expect(TEXTO_DOS_PONTOS_ONDE_TROCA).toContain(`só ${COMANDAS_COM_PONTOS_POR_DIA} comandas por dia ganham pontos`);
+    expect(TEXTO_DOS_PONTOS_ONDE_TROCA).toMatch(/o código continua valendo para o aviso de alergia .*mas a comanda não dá pontos/);
     // Responsável, 24/12/2026: "ganha pontos no delivery, troca só na loja".
     expect(TEXTO_DOS_PONTOS_ONDE_TROCA).toMatch(/pedidos de entrega e nos de retirada.*só para consumir ou retirar na loja: nunca na entrega/);
     // Na loja (parte 5b; revisão do PR 408, BAIXO 13): quantos pontos por real, com o mesmo número do app.

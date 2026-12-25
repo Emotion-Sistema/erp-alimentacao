@@ -17,11 +17,14 @@
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
+import { reais } from "./caixa-comum";
 import { NOME_DO_MOVIMENTO, type TipoDeMovimentoDePontos } from "./clube-pontos-comum";
 import { NOME_DO_PRESENTE_NO_EXTRATO } from "./clube-premios-comum";
 import {
   PRAZO_DOS_CARRINHOS_MESES,
   type CarrinhoNaFicha,
+  type ComandaDoClube,
+  type ComandasDoClube,
   type CompraNaFicha,
   type FichaDoMembro,
   type ItemNaFicha,
@@ -31,6 +34,7 @@ import {
 } from "./clube-membros-comum";
 import { ErroDeRegra } from "./erros";
 import { validar } from "./loja-online-esquemas";
+import { nomesDasMesas, rotuloDoPedido } from "./producao-telas";
 import { exigir, type Ator } from "./sessao";
 
 export * from "./clube-membros-comum";
@@ -40,6 +44,9 @@ export const MEMBROS_NA_LISTA = 5000;
 /** Quantas compras e quantos movimentos de pontos a ficha traz (os mais recentes). */
 export const COMPRAS_NA_FICHA = 200;
 export const MOVIMENTOS_NA_FICHA = 200;
+/** Quantas comandas a visão "Comandas do Clube" traz por dia, e a ficha por membro (as mais recentes). */
+export const COMANDAS_NA_LISTA = 1000;
+export const COMANDAS_NA_FICHA = 200;
 
 /**
  * Pedido online "virou compra" (revisão do PR 401, item 2): o pagamento PASSOU por "pago" (o Pago do pedido gravado com o
@@ -210,6 +217,7 @@ export async function fichaDoMembro(db: Banco, ator: Ator | null, dados: unknown
         WHERE c.conta_id = ${contaId}
         GROUP BY u.id, u.nome ORDER BY max(c.em) DESC`.execute(trx)
     ).rows;
+    const registro = await linhasDeComandas(trx, sql`c.conta_id = ${contaId}`, COMANDAS_NA_FICHA + 1);
     const iso = (d: Date) => new Date(d).toISOString();
     const linhasDeCompra = compras.slice(0, COMPRAS_NA_FICHA).map(
       (c): CompraNaFicha => ({
@@ -249,7 +257,172 @@ export async function fichaDoMembro(db: Banco, ator: Ator | null, dados: unknown
       movimentosCortados: movimentos.length > MOVIMENTOS_NA_FICHA,
       carrinhos: linhasDeCarrinho,
       comandas: comandas.map((c) => ({ porQuem: c.por_quem, total: c.total, hoje: c.hoje, ultima: iso(c.ultima) })),
+      registroDeComandas: registro.slice(0, COMANDAS_NA_FICHA),
+      registroCortado: registro.length > COMANDAS_NA_FICHA,
     };
+  });
+}
+
+// ---------------------------------------------------------------- as comandas do Clube (ajuste 5c)
+
+type LinhaDaComanda = {
+  id: number;
+  pedido_id: number;
+  conta_id: number;
+  membro: string | null;
+  unidade_id: number;
+  tipo: "mesa" | "balcao" | "retirada";
+  mesa: string | null;
+  nome_do_pedido: string | null;
+  em: Date;
+  por_quem: string;
+  por: number;
+  ganha_pontos: boolean;
+  tirada_em: Date | null;
+  tirada_por: string | null;
+  desconto_tipo: string | null;
+  porcento: number | null;
+  valor: number | null;
+  funcionario: string | null;
+  empresa: string | null;
+  premios: number;
+  trocados: number;
+  evento: "quitada" | "reaberta" | null;
+  total: number | null;
+  ganho: number;
+  cancelada: boolean;
+  na_conta_de: string | null;
+};
+
+/** O desconto que valeu na conta (o último que o caixa lançou; "nenhum" tira), em texto. */
+function textoDoDesconto(l: Pick<LinhaDaComanda, "desconto_tipo" | "porcento" | "valor" | "funcionario" | "empresa">): string | null {
+  switch (l.desconto_tipo) {
+    case "funcionario":
+      return `Funcionário (${l.funcionario ?? "?"}), ${l.porcento}%`;
+    case "porcento":
+      return `${l.porcento}% na conta`;
+    case "valor":
+      return `${reais(l.valor ?? 0)} na conta`;
+    case "cortesia":
+      return "Cortesia de itens";
+    case "convenio":
+      return `Convênio${l.empresa ? ` (${l.empresa})` : ""}`;
+    default:
+      return null;
+  }
+}
+
+/**
+ * As comandas em que um membro foi identificado (o registro dos sócios; H109 com teto 2, H153): uma linha por código
+ * digitado, com a hora do banco, quem digitou, se foi tirado, o desconto que valeu, o valor pago e os pontos. Só leitura das
+ * tabelas que a gestão já lê; nada do cadastro do Clube (CPF, alergias).
+ */
+async function linhasDeComandas(db: Banco, filtro: ReturnType<typeof sql>, limite: number): Promise<ComandaDoClube[]> {
+  const r = await sql<LinhaDaComanda>`
+    SELECT c.id, c.pedido_id, c.conta_id,
+      CASE WHEN EXISTS (SELECT 1 FROM cliente_conta_fim cf WHERE cf.conta_id = c.conta_id) THEN NULL ELSE d.nome END AS membro,
+      p.unidade_id, p.tipo, p.mesa, p.nome AS nome_do_pedido, c.em, u.nome AS por_quem, c.por, c.ganha_pontos,
+      fim.em AS tirada_em, uf.nome AS tirada_por,
+      dd.tipo AS desconto_tipo, dd.porcento, dd.valor_centavos AS valor, ufu.nome AS funcionario, cv.empresa,
+      clube_premios_da_comanda(p.id) AS premios,
+      coalesce((SELECT -sum(m.pontos)::int FROM clube_ponto_movimento m JOIN clube_resgate_item ri ON ri.pedido_item_id = m.pedido_item_id
+                WHERE ri.pedido_id = p.id AND m.conta_id = c.conta_id AND m.tipo IN ('resgate', 'resgate_desfeito')), 0) AS trocados,
+      ev.tipo AS evento, ev.total_centavos AS total,
+      coalesce((SELECT sum(m.pontos)::int FROM clube_ponto_movimento m JOIN pedido_conta_evento e ON e.id = m.conta_evento_id
+                WHERE e.pedido_id = p.id AND m.conta_id = c.conta_id AND m.tipo IN ('ganho', 'estorno')), 0) AS ganho,
+      EXISTS (SELECT 1 FROM pedido_fim pf WHERE pf.pedido_id = p.id AND pf.situacao = 'cancelado') AS cancelada,
+      (SELECT string_agg(DISTINCT uu.nome, ', ') FROM pedido_pagamento g JOIN usuario uu ON uu.id = g.funcionario_id
+       WHERE g.pedido_id = p.id AND g.forma = 'conta_funcionario' AND NOT EXISTS (SELECT 1 FROM pedido_pagamento_estorno s WHERE s.pagamento_id = g.id)) AS na_conta_de
+    FROM pedido_clube c
+    JOIN pedido p ON p.id = c.pedido_id
+    JOIN usuario u ON u.id = c.por
+    LEFT JOIN cliente_dados d ON d.conta_id = c.conta_id
+    LEFT JOIN pedido_clube_fim fim ON fim.pedido_clube_id = c.id
+    LEFT JOIN usuario uf ON uf.id = fim.por
+    LEFT JOIN LATERAL (SELECT x.tipo, x.porcento, x.valor_centavos, x.funcionario_id, x.convenio_versao_id FROM pedido_desconto x
+                       WHERE x.pedido_id = p.id ORDER BY x.id DESC LIMIT 1) dd ON true
+    LEFT JOIN usuario ufu ON ufu.id = dd.funcionario_id
+    LEFT JOIN convenio_versao cv ON cv.id = dd.convenio_versao_id
+    LEFT JOIN LATERAL (SELECT e.tipo, e.total_centavos FROM pedido_conta_evento e WHERE e.pedido_id = p.id ORDER BY e.id DESC LIMIT 1) ev ON true
+    WHERE ${filtro}
+    ORDER BY c.em DESC, c.id DESC
+    LIMIT ${limite}`.execute(db);
+  const mesas = new Map<number, Map<string, string>>();
+  for (const u of new Set(r.rows.map((l) => l.unidade_id))) mesas.set(u, await nomesDasMesas(db, u));
+  const iso = (d: Date) => new Date(d).toISOString();
+  return r.rows.map((l): ComandaDoClube => {
+    const paga = l.evento === "quitada";
+    const situacaoDosPontos = l.tirada_em ? "tirado" : !l.ganha_pontos ? "limite_do_dia" : paga ? "recebidos" : l.cancelada ? "cancelada" : "a_definir";
+    return {
+      id: l.id,
+      pedidoId: l.pedido_id,
+      contaId: l.conta_id,
+      membro: l.membro,
+      onde: rotuloDoPedido({ tipo_pedido: l.tipo, mesa: l.mesa, nome: l.nome_do_pedido, pedido_id: l.pedido_id }, mesas.get(l.unidade_id)!),
+      identificadaEm: iso(l.em),
+      porQuem: l.por_quem,
+      porUsuarioId: l.por,
+      tiradaEm: l.tirada_em ? iso(l.tirada_em) : null,
+      tiradaPor: l.tirada_por,
+      ganhaPontos: l.ganha_pontos,
+      desconto: textoDoDesconto(l),
+      descontoDeFuncionario: l.desconto_tipo === "funcionario",
+      premios: l.premios,
+      pontosTrocados: l.trocados,
+      valorPagoCentavos: paga ? l.total : null,
+      naContaDe: l.na_conta_de,
+      situacaoDosPontos,
+      pontos: situacaoDosPontos === "recebidos" ? l.ganho : 0,
+    };
+  });
+}
+
+const MAIOR_ID = 2_147_483_647;
+const esquemaDasComandas = z
+  .object(
+    {
+      /** O dia (no relógio da loja), AAAA-MM-DD; sem ele, hoje. */
+      dia: z
+        .string({ error: "Dia inválido." })
+        .regex(/^\d{4}-\d{2}-\d{2}$/, "Dia inválido.")
+        .refine((v) => !Number.isNaN(Date.parse(`${v}T12:00:00Z`)) && new Date(`${v}T12:00:00Z`).toISOString().slice(0, 10) === v, "Dia inválido.")
+        .optional(),
+      /** Só as comandas identificadas por esta pessoa da equipe. */
+      porUsuarioId: z.number({ error: "Pessoa inválida." }).int("Pessoa inválida.").positive("Pessoa inválida.").max(MAIOR_ID, "Pessoa inválida.").optional(),
+    },
+    { error: "Dados inválidos." },
+  )
+  .strict();
+
+/**
+ * "Comandas do Clube" (a aba dos sócios; ajuste 5c, H153): as comandas de um dia em que um membro foi identificado, com o
+ * filtro por quem da equipe digitou o código. Cada abertura vai para a auditoria ANTES de ler (quem, quando, o dia e o
+ * filtro; nenhum dado de cliente).
+ */
+export async function comandasDoClube(db: Banco, ator: Ator | null, dados: unknown): Promise<ComandasDoClube> {
+  const quem = await exigir(db, ator, "clube.ver_membros", { tipo: "clube_comandas" });
+  const d = validar(esquemaDasComandas, dados ?? {});
+  const dia = d.dia ?? (await sql<{ d: string }>`SELECT to_char(clock_timestamp() AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD') AS d`.execute(db)).rows[0]!.d;
+  await auditar(db, {
+    usuarioId: quem.usuarioId,
+    acao: "clube.ver_membros",
+    resultado: "permitido",
+    alvoTipo: "clube_comandas",
+    detalhes: { operacao: "abrir_comandas", dia, ...(d.porUsuarioId ? { porUsuarioId: d.porUsuarioId } : {}) },
+    ip: quem.ip,
+  });
+  return db.transaction().execute(async (trx) => {
+    await sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`.execute(trx);
+    // O dia no fuso da unidade de cada comanda; a faixa larga em volta usa o índice da hora.
+    const doDia = sql`c.em >= ${dia}::date - 1 AND c.em < ${dia}::date + 2
+      AND (c.em AT TIME ZONE (SELECT coalesce(un.fuso_horario, 'America/Sao_Paulo') FROM unidade un WHERE un.id = p.unidade_id))::date = ${dia}::date`;
+    const filtro = d.porUsuarioId ? sql`${doDia} AND c.por = ${d.porUsuarioId}` : doDia;
+    const linhas = await linhasDeComandas(trx, filtro, COMANDAS_NA_LISTA + 1);
+    const pessoas = (
+      await sql<{ usuario_id: number; nome: string }>`
+        SELECT u.id AS usuario_id, u.nome FROM usuario u WHERE u.id IN (SELECT DISTINCT c.por FROM pedido_clube c) ORDER BY u.nome, u.id`.execute(trx)
+    ).rows.map((x) => ({ usuarioId: x.usuario_id, nome: x.nome }));
+    return { dia, comandas: linhas.slice(0, COMANDAS_NA_LISTA), cortada: linhas.length > COMANDAS_NA_LISTA, pessoas };
   });
 }
 

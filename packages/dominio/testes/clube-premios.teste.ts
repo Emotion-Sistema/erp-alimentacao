@@ -382,7 +382,7 @@ describe("as regras dos prêmios para o cliente", () => {
     ]).join(" ");
     expect(todasAsRegras).not.toMatch(/R\$|reais|real\b|centavo|valor de referência|vale R/i);
     // A ordem dos lotes mudou na parte 4 (os que vencem primeiro): o texto da validade e a versão das regras dos pontos.
-    expect(VERSAO_DAS_REGRAS_DOS_PONTOS).toBe("2026-12-24b");
+    expect(VERSAO_DAS_REGRAS_DOS_PONTOS).toBe("2026-12-25");
     expect(TEXTO_DOS_PONTOS_VALIDADE).toContain("os que vencem primeiro vão primeiro");
   });
 });
