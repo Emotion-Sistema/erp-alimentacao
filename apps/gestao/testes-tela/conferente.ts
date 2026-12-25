@@ -16,7 +16,12 @@ const porta = Number(process.env.PORTA_DO_CONFERENTE);
 if (!Number.isInteger(porta) || porta <= 0) throw new Error("PORTA_DO_CONFERENTE inválida.");
 
 // As permissões do worker, como a implantação aplica (o banco de tela é recriado a cada rodada).
+// Os papéis podem não existir no PostgreSQL de teste (o CI sobe um novo): sem login, só para o SET ROLE.
 const dono = criarBanco(url, 1);
+await sql`DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN CREATE ROLE erp_app NOLOGIN; END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN CREATE ROLE erp_worker NOLOGIN; END IF;
+  END $$`.execute(dono);
 await sql.raw(PERMISSOES_DAS_TABELAS).execute(dono);
 await dono.destroy();
 const comoWorker = () => {
