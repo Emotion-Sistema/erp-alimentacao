@@ -659,9 +659,24 @@ describe("revisão do PR T2a: o papel do totem só alcança o próprio pedido (A
     const b = await base("10");
     const cob = await pagar(corpo(b.prato, 1));
     const x = await daCobranca(cob.cobrancaId);
-    for (const quem of [supervisor, caixa]) expect((await listarPedidosAbertos(db, quem)).some((p) => p.id === x.pedido), quem.login).toBe(false);
+    // A lista mostra no máximo 300 (os mais antigos primeiro); no banco de teste dividido pela suíte pode haver mais pedidos
+    // abertos de outros arquivos. Os outros saem da conta aqui por um tempo: as linhas de pedido_fim deste teste não existem
+    // fora da transação (desfeita no fim, pelo erro de propósito), e a lista é lida DENTRO dela.
+    const naLista = async (quem: Ator) =>
+      db.transaction().execute(async (trx) => {
+        await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+        await sql`INSERT INTO pedido_fim (pedido_id, situacao, por)
+          SELECT p.id, 'cancelado', ${gerente.usuarioId} FROM pedido p WHERE p.id <> ${x.pedido} AND p.canal = 'loja'
+            AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)`.execute(trx);
+        const lista = await listarPedidosAbertos(trx, quem);
+        throw Object.assign(new Error("desfazer"), { lista });
+      }).catch((e: { lista?: { id: number }[] }) => {
+        if (!e.lista) throw e;
+        return e.lista.some((p) => p.id === x.pedido);
+      });
+    for (const quem of [supervisor, caixa]) expect(await naLista(quem), quem.login).toBe(false);
     await (await bancoPaga(x.txid!)).tratar();
-    expect((await listarPedidosAbertos(db, supervisor)).some((p) => p.id === x.pedido)).toBe(true);
+    expect(await naLista(supervisor)).toBe(true);
   });
 });
 

@@ -3,6 +3,23 @@
 Atualizado em: 24/12/2026
 
 ## Em que pé estamos
+- **26/12, madrugada (vale sobre os itens abaixo):**
+  - JUNTADOS: **PR 430** (T1a aparelho, 0118, H37), **PR 428** (desconto no item da nota, 0117 + `loja_pedido_clube_item`;
+    rateio do caixa/cortesia = hipóteses H10a-c para o contador), **PR 438** (T4 esqueleto: `/painel` TV e
+    `/acompanhe/[codigo]`, fonte fictícia em `apps/totem/fonte/painel.ts`), PR 434 (listas únicas do contador e do jurídico
+    para o FIM), PR 435 (cérebro). PR 436 (limpeza de pendências) com conflito resolvido, auto-merge.
+  - **Regra nova das obras em paralelo:** exportar também `ERP_SENHA_TOTEM=senha-local-paralela-totem` (o `erp_totem` tem
+    login nos testes; sem a variável cada cópia troca a senha do papel e derruba as outras).
+  - **PR 441** (teste instável do CEP): a causa era o TESTE (janela presa ao minuto do relógio, `date_trunc('minute')`);
+    15 testes passaram a usar `naMesmaJanela`. Auto-merge. Depois, juntar a main no **PR 431** (H36 Pix 15 min) para o CI.
+    **Pergunta ao responsável (0053 H6):** manter a contagem por minuto do relógio (até 2x numa virada)? Recomendo manter.
+  - **Decisão minha:** a senha do dia (T2b) vale **só para pedidos do totem** por ora; outros canais só com o "ok".
+  - **Pergunta ao responsável:** quanto tempo a senha fica em "Pronto" na TV (`MINUTOS_NO_PRONTO`, hipótese 5 min).
+    Antes da fonte real do T4: decidir se `/acompanhe` vai para `apps/loja` (provável).
+  - Em correção: PR 437 (Pago do caixa na mesma transação; pré-revisão com ressalvas baixas), PR 439 (totem na
+    homologação; revisor com ressalvas), T2a (pré-revisão REPROVOU: `erp_worker` sem permissão na confirmação; `erp_totem`
+    largo demais; chave do totem aceita na loja online), T2b (trava do contador × gatilhos do Clube; `erp_loja` lendo
+    `pedido_senha`; espera T2a). Em construção: T1b (0121), T3b conectar conta (0124, H70+).
 - **25/12, fim da noite (vale sobre os itens abaixo; responsável autorizou até 12 agentes):**
   - JUNTADOS: PR 426 (Entregue do atendente trava o pedido e fecha na mesma transação; cancelamento online recusa pedido
     já entregue), PR 433 (cultura oficial no site, migração 0119; `cerebro/empresa/cultura.md`), PR 432 (cérebro).
