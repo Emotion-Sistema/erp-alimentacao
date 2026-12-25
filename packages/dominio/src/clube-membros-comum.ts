@@ -169,6 +169,8 @@ export type ComandaDoClube = {
   origem: "atendente" | "app" | "mesa";
   /** O desconto do Clube pelo app na mesa nos itens deste membro (centavos; 0 se não houve ou se o do caixa valeu no lugar). */
   descontoDoClubeCentavos: number;
+  /** A conta é ligada a alguém da equipe (o vínculo de funcionário; M2 da revisão do PR 419): a linha mostra "conta de funcionário". */
+  contaDeFuncionario: boolean;
   /** O desconto que valeu na conta (o último que o caixa lançou), em texto, ou nulo. */
   desconto: string | null;
   /** O desconto que valeu é o de funcionário. */

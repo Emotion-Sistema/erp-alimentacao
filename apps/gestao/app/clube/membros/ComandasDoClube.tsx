@@ -47,7 +47,9 @@ export function textoDoDescontoDaComanda(c: ComandaDoClube): string {
 
 /** Quem identificou: a pessoa da equipe, ou o celular da mesa ("Pelo app no celular (QR Code da mesa): Ana"). */
 export function quemNaComanda(c: ComandaDoClube): string {
-  return c.origem === "mesa" && c.celular ? `${c.porQuem}: ${c.celular}` : c.porQuem;
+  const quem = c.origem === "mesa" && c.celular ? `${c.porQuem}: ${c.celular}` : c.porQuem;
+  // M2 da revisão do PR 419: a conta é de alguém da equipe (no QR da mesa, usada fora do serviço).
+  return c.contaDeFuncionario ? `${quem} (conta de funcionário)` : quem;
 }
 
 export function textoDoValorPago(c: ComandaDoClube): string {

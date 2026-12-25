@@ -82,7 +82,8 @@ export function ClientesDaMesa({
                 {m.alerta}
               </p>
             )}
-            {m && !m.saiu && !m.ganhaPontos && <p className="np-item__cada">Esta comanda não ganha pontos para este membro (já ganhou em 2 comandas hoje).</p>}
+            {m && !m.saiu && m.ganhaPontos === false && <p className="np-item__cada">Esta comanda não ganha pontos para este membro (já ganhou em 2 comandas hoje).</p>}
+            {m?.funcionario && <p className="np-item__cada">Conta do Clube de alguém da equipe (fora do serviço).</p>}
             {c.chamou && (
               <p className="np-cliente__chamado" role="status">
                 Chamou: {NOME_DO_CHAMADO[c.chamou]}

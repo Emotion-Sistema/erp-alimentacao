@@ -226,7 +226,7 @@ export function Mesa({ codigo }: { codigo: string }) {
                 <b data-testid="mq-clube-saldo">{textoDosPontos(membro.pontosParaTrocar)}</b>.
               </p>
               {membro.aviso && <p className="mq-suave">{membro.aviso}</p>}
-              {!membro.ganhaPontos && (
+              {membro.ganhaPontos === false && (
                 <p className="mq-aviso" data-testid="mq-clube-sem-pontos">
                   Esta comanda não ganha pontos: sua conta já ganhou pontos em 2 comandas hoje (o limite do dia). O desconto, a troca de pontos e o aviso de alergia continuam valendo.
                 </p>

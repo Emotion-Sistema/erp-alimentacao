@@ -74,20 +74,24 @@ const NOVAS = [
   "clube_dono_app_do_item(integer)",
   "clube_premios_do_dono(integer, integer)",
   "pedido_clube_ganha_pontos()",
-  "mesa_sessao_clube_ganha_pontos()",
+  "mesa_sessao_clube_hora_do_banco()",
+  "clube_mesa_link_do_item(integer)",
   "clube_mesa_ligar(text, text)",
-  "clube_mesa_da_sessao(text)",
+  "clube_mesa_da_sessao(text, text)",
   "pedido_rodada_clube_da_mesa()",
   "clube_mesa_descontos_por_conta(integer)",
   "clube_mesa_descontos(integer)",
   "clube_mesa_membros(integer)",
-  "clube_mesa_trocar(text, integer, integer)",
+  "clube_mesa_trocar(text, text, integer, integer)",
+  "clube_mesa_para_outra(text, text, integer)",
+  "pedido_item_para_quem_da_mesa()",
   "clube_ganho_da_comanda_da_conta(integer, integer)",
   "pedido_item_clube_so_pelo_envio()",
 ];
+const TABELAS = ["mesa_sessao_clube", "mesa_sessao_clube_acesso", "mesa_sessao_clube_pontos", "pedido_item_clube"];
 const definicoes = async () => Promise.all(TROCADAS.map(async (f) => (await q<{ d: string }>("SELECT pg_get_functiondef($1::regprocedure) AS d", [f]))[0]!.d));
 const tabelas = async () =>
-  (await q<{ t: string }>("SELECT c.relname::text AS t FROM pg_class c WHERE c.relname IN ('mesa_sessao_clube', 'pedido_item_clube') AND c.relkind = 'r' ORDER BY 1")).map((r) => r.t);
+  (await q<{ t: string }>("SELECT c.relname::text AS t FROM pg_class c WHERE c.relname = ANY ($1::text[]) AND c.relkind = 'r' ORDER BY 1", [TABELAS])).map((r) => r.t);
 const novas = async () => (await q<{ f: string }>("SELECT to_regprocedure(x)::text AS f FROM unnest($1::text[]) x", [NOVAS])).map((r) => r.f).filter(Boolean);
 const chaves = async () =>
   (
@@ -107,13 +111,17 @@ const privilegios = async () =>
       has_function_privilege('erp_loja', 'clube_mesa_ligar(text, text)', 'EXECUTE') AS loja_liga,
       has_function_privilege('erp_app', 'clube_mesa_ligar(text, text)', 'EXECUTE') AS app_liga,
       has_function_privilege('erp_worker', 'clube_mesa_ligar(text, text)', 'EXECUTE') AS worker_liga,
-      has_function_privilege('erp_loja', 'clube_mesa_trocar(text, integer, integer)', 'EXECUTE') AS loja_troca,
-      has_function_privilege('erp_app', 'clube_mesa_trocar(text, integer, integer)', 'EXECUTE') AS app_troca,
+      has_function_privilege('erp_loja', 'clube_mesa_trocar(text, text, integer, integer)', 'EXECUTE') AS loja_troca,
+      has_function_privilege('erp_app', 'clube_mesa_trocar(text, text, integer, integer)', 'EXECUTE') AS app_troca,
+      has_function_privilege('erp_loja', 'clube_mesa_para_outra(text, text, integer)', 'EXECUTE') AS loja_para_outra,
+      has_function_privilege('erp_app', 'clube_mesa_para_outra(text, text, integer)', 'EXECUTE') AS app_para_outra,
+      has_table_privilege('erp_loja', 'mesa_sessao_clube_acesso', 'SELECT') AS loja_le_acesso,
+      has_table_privilege('erp_app', 'mesa_sessao_clube_pontos', 'INSERT') AS app_insere_marca,
       has_function_privilege('erp_loja', 'clube_mesa_descontos(integer)', 'EXECUTE') AS loja_descontos,
       has_function_privilege('erp_app', 'clube_mesa_descontos(integer)', 'EXECUTE') AS app_descontos,
       has_function_privilege('erp_app', 'clube_mesa_membros(integer)', 'EXECUTE') AS app_membros,
       has_function_privilege('erp_worker', 'clube_mesa_membros(integer)', 'EXECUTE') AS worker_membros,
-      has_function_privilege('erp_app', 'clube_mesa_da_sessao(text)', 'EXECUTE') AS app_sessao,
+      has_function_privilege('erp_app', 'clube_mesa_da_sessao(text, text)', 'EXECUTE') AS app_sessao,
       EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
               WHERE p.oid = ANY ((SELECT array_agg(to_regprocedure(x)) FROM unnest($1::text[]) x)::oid[]) AND a.grantee = 0) AS publico`, [NOVAS])
   )[0]!;
@@ -133,14 +141,16 @@ describe("migração 0112: o Clube no QR da mesa; ida, volta recusada, volta let
 
     expect(await migrar(URL, calado)).toEqual(["0112", ...[...depois].reverse()]);
     for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
-    expect(await tabelas()).toEqual(["mesa_sessao_clube", "pedido_item_clube"]);
+    expect(await tabelas()).toEqual(TABELAS);
     expect((await novas()).length).toBe(NOVAS.length);
     const trocadas = await definicoes();
     for (const [i, d] of trocadas.entries()) expect(d, TROCADAS[i]).not.toBe(antes.defs[i]);
     expect(trocadas[0]).toContain("mesa_sessao_clube");
     expect(trocadas[8]).toContain("clube_dono_app_do_item");
-    // A marca de pontos decidida pelo banco na inserção (revisão do PR 419): o gatilho em pedido_clube e no celular da mesa.
-    expect((await q<{ n: number }>("SELECT count(*)::int AS n FROM pg_trigger WHERE tgname IN ('pedido_clube_ganha_pontos', 'mesa_sessao_clube_ganha_pontos') AND NOT tgisinternal"))[0]!.n).toBe(2);
+    // A marca de pontos decidida pelo banco (revisão do PR 419): na inserção em pedido_clube; a do celular, no primeiro envio
+    // (mesa_sessao_clube_pontos, pelo gatilho do envio). A hora do banco no celular e nos acessos; a guarda do "para quem".
+    expect((await q<{ n: number }>("SELECT count(*)::int AS n FROM pg_trigger WHERE tgname IN ('pedido_clube_ganha_pontos', 'mesa_sessao_clube_hora_do_banco', 'mesa_sessao_clube_acesso_hora_do_banco', 'pedido_item_para_quem_da_mesa') AND NOT tgisinternal"))[0]!.n).toBe(4);
+    expect((await q<{ d: string }>("SELECT pg_get_functiondef('pedido_rodada_clube_da_mesa()'::regprocedure) AS d"))[0]!.d).toContain("mesa_sessao_clube_pontos");
     expect(trocadas[1]).toContain("clube_mesa_descontos_por_conta");
     expect(trocadas[4]).toContain("clube_premios_do_dono");
     expect(await chaves()).toEqual(["(conta_evento_id, conta_id) WHERE (tipo = 'estorno'::text)", "(conta_evento_id, conta_id) WHERE (tipo = 'ganho'::text)"]);
@@ -149,7 +159,7 @@ describe("migração 0112: o Clube no QR da mesa; ida, volta recusada, volta let
     expect(g).toContain("AFTER UPDATE OF estado ON public.pedido_rodada");
     expect(g).toContain("(new.estado = 'enviada'::text)");
     // Só de inserção e sem TRUNCATE.
-    for (const t of ["mesa_sessao_clube", "pedido_item_clube"])
+    for (const t of TABELAS)
       expect((await q<{ n: number }>("SELECT count(*)::int AS n FROM pg_trigger WHERE tgrelid = $1::regclass AND tgname LIKE '%so_insercao' OR tgrelid = $1::regclass AND tgname LIKE '%sem_truncate'", [t]))[0]!.n).toBe(2);
     // O caminho de busca fixo em todas as novas e trocadas.
     expect(
@@ -172,6 +182,10 @@ describe("migração 0112: o Clube no QR da mesa; ida, volta recusada, volta let
       worker_liga: false,
       loja_troca: true,
       app_troca: false,
+      loja_para_outra: true,
+      app_para_outra: false,
+      loja_le_acesso: false,
+      app_insere_marca: false,
       loja_descontos: true,
       app_descontos: true,
       app_membros: true,
@@ -181,9 +195,9 @@ describe("migração 0112: o Clube no QR da mesa; ida, volta recusada, volta let
     });
 
     // A volta é recusada com um celular ligado (uma linha fictícia, só no banco de teste).
-    await semGatilhos("INSERT INTO mesa_sessao_clube (sessao_id, pedido_id, conta_id, ganha_pontos) VALUES (999999, 999999, 999999, true)");
+    await semGatilhos("INSERT INTO mesa_sessao_clube (sessao_id, pedido_id, conta_id) VALUES (999999, 999999, 999999)");
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/celular da mesa ligado/);
-    expect(await tabelas()).toEqual(["mesa_sessao_clube", "pedido_item_clube"]);
+    expect(await tabelas()).toEqual(TABELAS);
     await semGatilhos("DELETE FROM mesa_sessao_clube");
 
     expect(await reverterUltima(URL, calado)).toBe("0112");
@@ -191,10 +205,10 @@ describe("migração 0112: o Clube no QR da mesa; ida, volta recusada, volta let
     expect(await novas()).toEqual([]);
     expect(await definicoes()).toEqual(antes.defs);
     expect(await chaves()).toEqual(antes.chaves);
-    expect((await q("SELECT 1 FROM pg_trigger WHERE tgname IN ('pedido_rodada_clube_da_mesa', 'pedido_clube_ganha_pontos')")).length).toBe(0);
+    expect((await q("SELECT 1 FROM pg_trigger WHERE tgname IN ('pedido_rodada_clube_da_mesa', 'pedido_clube_ganha_pontos', 'pedido_item_para_quem_da_mesa')")).length).toBe(0);
 
     expect(await migrar(URL, calado)).toEqual(["0112", ...[...depois].reverse()]);
     expect(await definicoes()).toEqual(trocadas);
-    expect(await tabelas()).toEqual(["mesa_sessao_clube", "pedido_item_clube"]);
+    expect(await tabelas()).toEqual(TABELAS);
   });
 });

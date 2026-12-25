@@ -224,7 +224,7 @@ describe("API pública da mesa", () => {
       expect(await sem.json()).toEqual({ erro: "nao_autenticado", mensagem: expect.stringContaining("Entre na sua conta") });
       const r = await chamar(api.clubeLigar, codigo, { cookie: `${mesa}; ${conta}`, corpo: "{}" });
       expect(r.status).toBe(200);
-      expect(await r.json()).toEqual({ ligado: true, ganhaPontos: true });
+      expect(await r.json()).toEqual({ ligado: true, ganhaPontos: null });
       // O que o celular vê: só o próprio Clube; nada da conta (nem o número), e-mail, CPF ou dado interno.
       const v = await chamar(api.verMesa, codigo, { metodo: "GET", cookie: `${mesa}; ${conta}` });
       const texto = await v.text();

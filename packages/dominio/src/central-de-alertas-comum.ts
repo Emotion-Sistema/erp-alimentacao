@@ -190,6 +190,8 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   // o tipo antigo da parte 5b (a 6ª comanda recusada) fica para os avisos que já existirem.
   clube_comanda_sem_pontos: { icone: "pessoa", titulo: "Comanda do Clube sem pontos (limite do dia)", comoSai: "mao", destinos: [COMANDAS_DO_CLUBE] },
   clube_comanda_teto: { icone: "pessoa", titulo: "Comanda do Clube recusada (limite do dia)", comoSai: "mao", destinos: [COMANDAS_DO_CLUBE] },
+  // Clube no QR da mesa (parte 5e; M2 da revisão do PR 419): uma conta ligada a alguém da equipe usou o Clube fora do serviço.
+  clube_mesa_funcionario: { icone: "pessoa", titulo: "Conta de funcionário usou o Clube na mesa", comoSai: "mao", destinos: [COMANDAS_DO_CLUBE] },
   codigo_bloqueado: { icone: "pessoa", titulo: "Código pessoal bloqueado", comoSai: "mao", destinos: [{ texto: "Ver", caminho: "/funcionarios", exige: ["usuarios.ver"] }] },
   // H5 da decisão 0011: alguém mexeu (ou tentou mexer) num sócio investidor ou deu esse cargo. Vai a cada sócio
   // investidor e à pessoa mexida, com qualquer cargo com que ela entre; sem tela de destino (o que fazer está no texto).

@@ -35,6 +35,8 @@ export const CLUBE_NA_MESA_SEM_PONTOS_HOJE =
   "Esta comanda não ganha pontos: sua conta já ganhou pontos em 2 comandas hoje (o limite do dia). O desconto, a troca de pontos e o aviso de alergia continuam valendo.";
 export const CLUBE_NA_MESA_SO_SEU = "Só a conta que está usando o Clube nesta mesa troca os pontos dela. Entre de novo nessa conta.";
 export const PARA_OUTRA_SO_ANTES = "Este item já foi para a cozinha: a escolha \"para outra pessoa\" não muda mais.";
+/** M2 da revisão do PR 419: quem da equipe está de turno na unidade agora não usa o Clube na mesa. */
+export const FUNCIONARIO_EM_SERVICO = "Funcionário em serviço não usa o Clube na mesa.";
 
 /** O Clube do próprio celular na mesa, como o cliente vê. */
 export type ClubeNoCelular =
@@ -56,8 +58,8 @@ export type ClubeNoCelular =
       percentual: string | null;
       /** Por que o desconto não vale agora (horário, dia), ou nulo. */
       aviso: string | null;
-      /** H109 (teto 2): esta comanda ganha pontos quando paga. */
-      ganhaPontos: boolean;
+      /** H109 (teto 2): esta comanda ganha pontos quando paga; nulo até o primeiro envio com item dele (B3). */
+      ganhaPontos: boolean | null;
       /** A conta tem alergias (os itens podem ser marcados "para outra pessoa"). */
       temAlergias: boolean;
       /** Os pontos que dão para trocar agora (é a própria conta da pessoa). */
@@ -70,10 +72,16 @@ export type ClubeNoCelular =
       previstoCentavos: number;
     };
 
-/** A conta ligada a este celular da mesa (nula: não ligado) e se a comanda ganha pontos. */
-export async function clubeDaSessaoDaMesa(db: Banco, segredoMesa: string): Promise<{ contaId: number; ganhaPontos: boolean } | null> {
-  const r = (await sql<{ conta_id: number; ganha_pontos: boolean }>`SELECT conta_id, ganha_pontos FROM clube_mesa_da_sessao(${segredoMesa})`.execute(db)).rows[0];
-  return r ? { contaId: r.conta_id, ganhaPontos: r.ganha_pontos } : null;
+/**
+ * A conta ligada a este celular da mesa (nula: não ligado), se a comanda ganha pontos (nulo até o primeiro envio, B3) e se a
+ * sessão da conta logada agora (o segredo do cookie) é uma das que usaram o Clube neste celular e vale (B7).
+ */
+export async function clubeDaSessaoDaMesa(db: Banco, segredoMesa: string, segredoConta: unknown): Promise<{ contaId: number; ganhaPontos: boolean | null; acessoValendo: boolean } | null> {
+  const conta = typeof segredoConta === "string" ? segredoConta : null;
+  const r = (
+    await sql<{ conta_id: number; ganha_pontos: boolean | null; acesso_valendo: boolean }>`SELECT conta_id, ganha_pontos, acesso_valendo FROM clube_mesa_da_sessao(${segredoMesa}, ${conta})`.execute(db)
+  ).rows[0];
+  return r ? { contaId: r.conta_id, ganhaPontos: r.ganha_pontos, acessoValendo: r.acesso_valendo } : null;
 }
 
 /** O desconto do Clube da mesa em cada item enviado (o do banco; sem dizer de quem é). */
@@ -90,9 +98,12 @@ export async function clubeNoCelular(
   db: Banco,
   ctx: { unidadeId: number; segredoMesa: string; segredoConta: unknown; abertos: { produtoId: number; totalCentavos: number }[]; jaDescontado: number },
 ): Promise<ClubeNoCelular> {
-  const ligado = await clubeDaSessaoDaMesa(db, ctx.segredoMesa);
+  const ligado = await clubeDaSessaoDaMesa(db, ctx.segredoMesa, ctx.segredoConta);
   const conta = await contaDaSessao(db, ctx.segredoConta);
   if (ligado && (!conta || conta.contaId !== ligado.contaId)) return { situacao: "outra_conta" };
+  // A conta saiu do celular e entrou de novo (B7): o que ele marcou depois de sair não é do membro; para voltar a valer, toca
+  // "Usar meu Clube nesta mesa" de novo.
+  if (ligado && !ligado.acessoValendo) return { situacao: "pode_ligar" };
   if (!ligado) {
     if (!conta) return { situacao: "entrar_na_conta" };
     const membro = (await sql<{ m: number | null }>`SELECT clube_membro_ativo(${conta.contaId}) AS m`.execute(db)).rows[0]!.m;
@@ -155,7 +166,10 @@ export type MembroNaMesa = {
   nome: string | null;
   /** Saiu do Clube depois de ligar: o celular continua, sem alerta. */
   saiu: boolean;
-  ganhaPontos: boolean;
+  /** Nulo até o primeiro envio com item dele (B3). */
+  ganhaPontos: boolean | null;
+  /** A conta é de alguém da equipe (fora do serviço; M2): a linha dos sócios mostra isso. */
+  funcionario: boolean;
   /** "ALERGIA: glúten, ovos" (só os nomes), ou nulo. */
   alerta: string | null;
   /** Os itens dele marcados "para outra pessoa" (sem o alerta na cozinha). */
@@ -174,8 +188,8 @@ export async function membrosDoClubeNaMesa(db: Banco, ator: Ator | null, pedidoI
   if (id === null) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
   const p = (await sql<{ unidade_id: number }>`SELECT unidade_id FROM pedido WHERE id = ${id}`.execute(db)).rows[0];
   if (!p || p.unidade_id !== quem.unidadeId) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
-  const r = await sql<{ sessao_id: number; nome: string | null; ativo: boolean; ganha_pontos: boolean; alergias: string[] | null; outra: boolean | null; itens_para_outra: number[] }>`
-    SELECT sessao_id, nome, ativo, ganha_pontos, alergias, outra, itens_para_outra FROM clube_mesa_membros(${id})`.execute(db);
+  const r = await sql<{ sessao_id: number; nome: string | null; ativo: boolean; ganha_pontos: boolean | null; alergias: string[] | null; outra: boolean | null; itens_para_outra: number[]; funcionario: boolean }>`
+    SELECT sessao_id, nome, ativo, ganha_pontos, alergias, outra, itens_para_outra, funcionario FROM clube_mesa_membros(${id})`.execute(db);
   return r.rows.map((x) => ({
     sessaoId: x.sessao_id,
     nome: x.nome || null,
@@ -183,5 +197,6 @@ export async function membrosDoClubeNaMesa(db: Banco, ator: Ator | null, pedidoI
     ganhaPontos: x.ganha_pontos,
     alerta: x.alergias !== null && x.ativo ? textoDoAlertaDeAlergia(x.alergias, x.outra ?? false) : null,
     itensParaOutra: x.itens_para_outra ?? [],
+    funcionario: x.funcionario,
   }));
 }

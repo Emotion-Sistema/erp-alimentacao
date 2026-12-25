@@ -341,6 +341,7 @@ describe("o registro dos sócios: Comandas do Clube e a ficha (H153)", () => {
       ganhaPontos: true,
       origem: "app",
       descontoDoClubeCentavos: 0,
+      contaDeFuncionario: false,
       desconto: `Funcionário (${funcionaria.nome}), 15%`,
       descontoDeFuncionario: true,
       premios: 0,

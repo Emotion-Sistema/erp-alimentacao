@@ -277,18 +277,24 @@ CREATE UNIQUE INDEX clube_ponto_um_estorno_da_comanda ON clube_ponto_movimento (
 
 DROP TRIGGER pedido_rodada_clube_da_mesa ON pedido_rodada;
 DROP FUNCTION pedido_rodada_clube_da_mesa();
-DROP FUNCTION clube_mesa_trocar(text, integer, integer);
+DROP TRIGGER pedido_item_para_quem_da_mesa ON pedido_item_para_quem;
+DROP FUNCTION pedido_item_para_quem_da_mesa();
+DROP FUNCTION clube_mesa_para_outra(text, text, integer);
+DROP FUNCTION clube_mesa_trocar(text, text, integer, integer);
 DROP FUNCTION clube_mesa_membros(integer);
 DROP FUNCTION clube_mesa_descontos(integer);
 DROP FUNCTION clube_mesa_descontos_por_conta(integer);
-DROP FUNCTION clube_mesa_da_sessao(text);
+DROP FUNCTION clube_mesa_da_sessao(text, text);
 DROP FUNCTION clube_mesa_ligar(text, text);
 DROP FUNCTION clube_ganho_da_comanda_da_conta(integer, integer);
 DROP FUNCTION clube_premios_do_dono(integer, integer);
 DROP FUNCTION clube_dono_app_do_item(integer);
 DROP FUNCTION clube_dono_do_item(integer);
+DROP FUNCTION clube_mesa_link_do_item(integer);
 DROP FUNCTION clube_mesa_sessao(text);
 DROP TABLE pedido_item_clube;
 DROP FUNCTION pedido_item_clube_so_pelo_envio();
+DROP TABLE mesa_sessao_clube_pontos;
+DROP TABLE mesa_sessao_clube_acesso;
 DROP TABLE mesa_sessao_clube;
-DROP FUNCTION mesa_sessao_clube_ganha_pontos();
+DROP FUNCTION mesa_sessao_clube_hora_do_banco();

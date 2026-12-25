@@ -521,7 +521,7 @@ describe("catálogo", () => {
     expect(destinoDoAviso("caixa", "comunicado", "comunicado", {})).toEqual({ visivel: true, destino: null });
     // Clube na comanda (decisão 0072, ajuste 5c; revisão do PR 416): a comanda sem pontos leva a "Comandas do Clube", só para
     // quem vê a aba dos sócios (o tipo antigo da 6ª recusada também).
-    for (const tipo of ["clube_comanda_sem_pontos", "clube_comanda_teto"]) {
+    for (const tipo of ["clube_comanda_sem_pontos", "clube_comanda_teto", "clube_mesa_funcionario"]) {
       for (const cargo of ["dono", "gerente_geral", "programador"])
         expect(destinoDoAviso(cargo, tipo, "alerta", {}).destino, `${tipo} ${cargo}`).toEqual({ texto: "Ver comandas", caminho: "/clube/membros?visao=comandas", exige: ["clube.ver_membros"] });
       expect(destinoDoAviso("gerente", tipo, "alerta", {}), tipo).toEqual({ visivel: false, destino: null });

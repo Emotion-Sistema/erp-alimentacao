@@ -802,8 +802,11 @@ export async function aplicarConvenio(db: Banco, ator: Ator | null, dados: unkno
     const elegivel = daPessoa.reduce((t, x) => t + c.linhas.find((l) => l.itemId === x.itemId)!.unitarioCentavos * x.quantidade, 0);
     const desconto = Math.min(c.itensCentavos, descontoDoConvenio(elegivel, regras.desconto));
     const noConvenio = elegivel - desconto;
-    // Não acumula: vale o maior.
-    if (c.desconto && c.desconto.centavos >= desconto)
+    // Não acumula: vale o maior. H27 (aprovada pelo responsável), também na mesa (parte 5e da 0072; M1 da revisão do PR 419):
+    // o convênio PAGO PELA EMPRESA substitui o desconto do Clube pelo app, mesmo menor (senão a pessoa perderia a parte que a
+    // empresa paga); o pago pela pessoa entra no "vale o maior".
+    const soOClubeDaMesa = (c.clubeDaMesaCentavos ?? 0) > 0 && c.desconto?.centavos === c.clubeDaMesaCentavos;
+    if (c.desconto && c.desconto.centavos >= desconto && !(regras.quemPaga === "empresa" && soOClubeDaMesa))
       throw new ErroDeRegra("conflito", `O desconto que já está na conta (${reais(c.desconto.centavos)}) é maior ou igual ao do convênio (${reais(desconto)}): vale o maior, fica o atual.`);
     const base = c.itensCentavos - desconto;
     if (base + Math.floor((base * c.servicoPorcento + 50) / 100) < c.pagoCentavos)

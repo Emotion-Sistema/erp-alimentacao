@@ -17,7 +17,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
-import { criarAviso } from "./avisos";
+import { criarAlerta, criarAviso } from "./avisos";
+import { CARGOS, pode } from "./permissoes";
 import { cardapioDaUnidade } from "./cardapio";
 import type { ItemDoCardapio } from "./cardapio-comum";
 import { impedimentoDeVenda } from "./disponibilidade";
@@ -26,7 +27,6 @@ import { aplicarNumeros, nomeDaMesa } from "./mesas";
 import { numerosGravados } from "./mesas-numeros";
 import { calcularConta } from "./caixa-conta";
 import { contaDaSessao } from "./cliente-conta";
-import { avisarSociosDaComandaSemPontos } from "./clube-comanda";
 import {
   CLUBE_NA_MESA_DESLIGADO,
   CLUBE_NA_MESA_EM_OUTRO_CELULAR,
@@ -35,6 +35,7 @@ import {
   CLUBE_NA_MESA_SEM_CONTA,
   CLUBE_NA_MESA_SO_SEU,
   clubeDaSessaoDaMesa,
+  FUNCIONARIO_EM_SERVICO,
   clubeNoCelular,
   descontosDoClubeNaMesa,
   PARA_OUTRA_SO_ANTES,
@@ -538,8 +539,8 @@ export async function chamarPelaMesa(db: Banco, codigo: unknown, segredo: unknow
 
 // ---------------------------------------------------------------- o Clube E-MOTION na mesa (parte 5e da 0072)
 
-/** O que deu ligar o celular ao Clube: ligado (com ou sem pontos hoje). */
-export type ResultadoDoClubeNaMesa = { ligado: true; ganhaPontos: boolean };
+/** O que deu ligar o celular ao Clube: ligado; se a comanda ganha pontos é decidido no primeiro envio (nulo até lá, B3). */
+export type ResultadoDoClubeNaMesa = { ligado: true; ganhaPontos: boolean | null };
 
 /**
  * "Usar meu Clube nesta mesa" (e, sozinho, ao entrar na mesa com a conta logada): liga o celular à conta do cliente da loja
@@ -554,12 +555,13 @@ export async function ligarClubePelaMesa(db: Banco, codigo: unknown, segredo: un
   const r = await db
     .transaction()
     .execute(async (trx) => (await sql<{ r: string }>`SELECT clube_mesa_ligar(${segredo as string}, ${segredoConta as string}) AS r`.execute(trx)).rows[0]!.r);
-  if (r.startsWith("ligado_sem_pontos:")) {
-    await avisarSociosDaComandaSemPontos(db, m.unidadeId, s0.pedidoId, Number(r.slice("ligado_sem_pontos:".length)), "mesa");
-    return { ligado: true, ganhaPontos: false };
+  if (r.startsWith("ligado_funcionario:")) {
+    await avisarSociosDaContaDeFuncionarioNaMesa(db, m.unidadeId, s0.pedidoId, Number(r.slice("ligado_funcionario:".length)));
+    return { ligado: true, ganhaPontos: null };
   }
-  if (r === "ligado") return { ligado: true, ganhaPontos: true };
-  if (r === "ja_ligado") return { ligado: true, ganhaPontos: (await clubeDaSessaoDaMesa(db, segredo as string))?.ganhaPontos ?? false };
+  if (r === "ligado") return { ligado: true, ganhaPontos: null };
+  if (r === "ja_ligado") return { ligado: true, ganhaPontos: (await clubeDaSessaoDaMesa(db, segredo as string, segredoConta))?.ganhaPontos ?? null };
+  if (r === "funcionario_em_servico") throw new ErroDeRegra("conflito", FUNCIONARIO_EM_SERVICO);
   if (r === "sem_mesa") throw new ErroDeRegra("nao_autenticado", SAIU_DA_MESA);
   if (r === "sem_conta") throw new ErroDeRegra("nao_autenticado", CLUBE_NA_MESA_SEM_CONTA);
   if (r === "nao_membro") throw new ErroDeRegra("conflito", CLUBE_NA_MESA_NAO_MEMBRO);
@@ -571,10 +573,11 @@ export async function ligarClubePelaMesa(db: Banco, codigo: unknown, segredo: un
 /** O celular travado, ligado ao Clube e com a MESMA conta logada (o saldo e o alerta são dela). */
 async function travarDoMembro(trx: Banco, codigo: unknown, segredo: unknown, segredoConta: unknown) {
   const t = await travarDoCelular(trx, codigo, segredo);
-  const ligado = await clubeDaSessaoDaMesa(trx, segredo as string);
+  const ligado = await clubeDaSessaoDaMesa(trx, segredo as string, segredoConta);
   if (!ligado) throw new ErroDeRegra("conflito", "Use o seu Clube E-MOTION nesta mesa antes (o botão \"Usar meu Clube nesta mesa\").");
   const conta = await contaDaSessao(trx, segredoConta);
   if (!conta || conta.contaId !== ligado.contaId) throw new ErroDeRegra("conflito", CLUBE_NA_MESA_SO_SEU);
+  if (!ligado.acessoValendo) throw new ErroDeRegra("conflito", "Toque \"Usar meu Clube nesta mesa\" de novo (você entrou de novo na conta).");
   return { ...t, contaId: ligado.contaId };
 }
 
@@ -620,7 +623,7 @@ export async function trocarPontosPelaMesa(db: Banco, codigo: unknown, segredo: 
       if (ja.rows[0]) return { trocou: false, pontos: v.pontos };
       if (await encerrouAgora(trx, s.id)) throw new ErroDeRegra("conflito", ENCERROU);
       const item = await inserirItem(trx, unidadeId, p, { pedidoId: p.id, produtoId: v.produtoId!, quantidade: 1, escolha: {}, chave: d.chave }, { sessaoId: s.id, cliente: rotuloDoCliente(s) });
-      const pontos = (await sql<{ p: number }>`SELECT clube_mesa_trocar(${segredo as string}, ${item.itemId}, ${d.premioId}) AS p`.execute(trx)).rows[0]!.p;
+      const pontos = (await sql<{ p: number }>`SELECT clube_mesa_trocar(${segredo as string}, ${segredoConta as string}, ${item.itemId}, ${d.premioId}) AS p`.execute(trx)).rows[0]!.p;
       if (pontos !== d.pontosVistos) throw new ErroDeRegra("conflito", `A troca agora pede ${pontos} pontos. Confira e toque de novo.`);
       return { trocou: true, pontos };
     })
@@ -640,13 +643,33 @@ export async function paraOutraPessoaPelaMesa(db: Banco, codigo: unknown, segred
     const ja = await sql`SELECT 1 FROM pedido_item_para_quem WHERE pedido_item_id = ${i.id} AND para = 'outra'`.execute(trx);
     if (ja.rows.length) return { itemId: i.id };
     if (await encerrouAgora(trx, s.id)) throw new ErroDeRegra("conflito", ENCERROU);
-    await sql`INSERT INTO pedido_item_para_quem (pedido_item_id, para) VALUES (${i.id}, 'outra') ON CONFLICT (pedido_item_id) DO NOTHING`
+    // Pela função do banco (B5 da revisão do PR 419): ela confere o celular, a sessão da conta e que o item é do membro.
+    await sql`SELECT clube_mesa_para_outra(${segredo as string}, ${segredoConta as string}, ${i.id})`
       .execute(trx)
       .catch((e: unknown) => {
         if (e && typeof e === "object" && (e as { hint?: string }).hint === "para_quem_depois_do_envio") throw new ErroDeRegra("conflito", PARA_OUTRA_SO_ANTES);
+        if (e && typeof e === "object" && (e as { code?: string }).code === "P0002") throw new ErroDeRegra("nao_encontrado", "Item não encontrado.");
         throw e;
       });
     return { itemId: i.id };
+  });
+}
+
+/**
+ * M2 da revisão do PR 419: a conta do Clube ligada a alguém da equipe usou o Clube pelo QR da mesa fora do serviço (de turno,
+ * seria recusado). Os sócios recebem um alerta por comanda e conta, só com o número da conta e do pedido.
+ */
+async function avisarSociosDaContaDeFuncionarioNaMesa(db: Banco, unidadeId: number, pedidoId: number, contaId: number): Promise<void> {
+  const ja = await sql`SELECT 1 FROM aviso WHERE tipo = 'clube_mesa_funcionario' AND dados ->> 'pedidoId' = ${String(pedidoId)}
+    AND dados ->> 'contaId' = ${String(contaId)} AND criado_em > now() - interval '1 day'`.execute(db);
+  if (ja.rows.length > 0) return;
+  await criarAlerta(db, {
+    unidadeId,
+    paraCargos: CARGOS.filter((c) => pode(c, "clube.ver_membros")),
+    tipo: "clube_mesa_funcionario",
+    texto: `Clube E-MOTION: a conta nº ${contaId}, ligada a alguém da equipe, usou o Clube pelo QR Code da mesa fora do serviço (pedido ${pedidoId}). Veja em "Clube: membros", na visão "Comandas do Clube".`,
+    prioridade: "normal",
+    dados: { pedidoId: String(pedidoId), contaId },
   });
 }
 

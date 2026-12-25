@@ -296,6 +296,7 @@ type LinhaDaComanda = {
   teve_ganho: boolean;
   cancelada: boolean;
   na_conta_de: string | null;
+  conta_de_funcionario: boolean;
 };
 
 /** O desconto que valeu na conta (o último que o caixa lançou; "nenhum" tira), em texto. */
@@ -333,25 +334,33 @@ async function linhasDeComandas(db: Banco, filtro: ReturnType<typeof sql>, limit
            ELSE 0 END AS desconto_clube,
       dd.tipo AS desconto_tipo, dd.porcento, dd.valor_centavos AS valor, ufu.nome AS funcionario, cv.empresa,
       CASE WHEN c.origem = 'mesa' THEN clube_premios_do_dono(p.id, c.conta_id) ELSE clube_premios_da_comanda(p.id) END AS premios,
+      -- B8 da revisão do PR 419: o código e o celular da mesma conta na mesma comanda: a troca e os pontos ficam só na linha
+      -- do celular (de quem eles são), sem repetir na do código.
+      CASE WHEN c.duplicada THEN 0 ELSE
       coalesce((SELECT -sum(m.pontos)::int FROM clube_ponto_movimento m JOIN clube_resgate_item ri ON ri.pedido_item_id = m.pedido_item_id
-                WHERE ri.pedido_id = p.id AND m.conta_id = c.conta_id AND m.tipo IN ('resgate', 'resgate_desfeito')), 0) AS trocados,
+                WHERE ri.pedido_id = p.id AND m.conta_id = c.conta_id AND m.tipo IN ('resgate', 'resgate_desfeito')), 0) END AS trocados,
       ev.tipo AS evento, ev.total_centavos AS total,
+      CASE WHEN c.duplicada THEN 0 ELSE
       coalesce((SELECT sum(m.pontos)::int FROM clube_ponto_movimento m JOIN pedido_conta_evento e ON e.id = m.conta_evento_id
-                WHERE e.pedido_id = p.id AND m.conta_id = c.conta_id AND m.tipo IN ('ganho', 'estorno')), 0) AS ganho,
-      EXISTS (SELECT 1 FROM clube_ponto_movimento m JOIN pedido_conta_evento e ON e.id = m.conta_evento_id
+                WHERE e.pedido_id = p.id AND m.conta_id = c.conta_id AND m.tipo IN ('ganho', 'estorno')), 0) END AS ganho,
+      NOT c.duplicada AND EXISTS (SELECT 1 FROM clube_ponto_movimento m JOIN pedido_conta_evento e ON e.id = m.conta_evento_id
               WHERE e.pedido_id = p.id AND m.conta_id = c.conta_id AND m.tipo = 'ganho') AS teve_ganho,
+      EXISTS (SELECT 1 FROM cliente_funcionario cf WHERE cf.conta_id = c.conta_id) AS conta_de_funcionario,
       EXISTS (SELECT 1 FROM pedido_fim pf WHERE pf.pedido_id = p.id AND pf.situacao = 'cancelado') AS cancelada,
       (SELECT string_agg(DISTINCT uu.nome, ', ') FROM pedido_pagamento g JOIN usuario uu ON uu.id = g.funcionario_id
        WHERE g.pedido_id = p.id AND g.forma = 'conta_funcionario' AND NOT EXISTS (SELECT 1 FROM pedido_pagamento_estorno s WHERE s.pagamento_id = g.id)) AS na_conta_de
     FROM (
       -- O código digitado na comanda (o atendente) e o pedido pelo app identificado na comanda.
-      SELECT x.id, x.pedido_id, x.conta_id, x.em, x.por, x.ganha_pontos, x.origem, fim.em AS tirada_em, fim.por AS tirada_por_id, NULL::text AS celular
+      SELECT x.id, x.pedido_id, x.conta_id, x.em, x.por, x.ganha_pontos, x.origem, fim.em AS tirada_em, fim.por AS tirada_por_id, NULL::text AS celular,
+        EXISTS (SELECT 1 FROM mesa_sessao_clube y WHERE y.pedido_id = x.pedido_id AND y.conta_id = x.conta_id) AS duplicada
       FROM pedido_clube x LEFT JOIN pedido_clube_fim fim ON fim.pedido_clube_id = x.id
       UNION ALL
       -- O celular da mesa ligado ao Clube (parte 5e): "tirado" quando o atendente tirou o celular da mesa sem nada dele ter ido
-      -- para a cozinha (o engano não gasta a vez, H174).
-      SELECT l.id, l.pedido_id, l.conta_id, l.em, NULL::integer, l.ganha_pontos, 'mesa', rem.em, rem.por, coalesce(ms.nome, 'Cliente ' || ms.numero)
+      -- para a cozinha (o engano não gasta a vez, H174). Se ganha pontos: a marca do primeiro envio (B3); antes dele, "a definir".
+      SELECT l.id, l.pedido_id, l.conta_id, l.em, NULL::integer, coalesce(mp.ganha_pontos, true), 'mesa', rem.em, rem.por, coalesce(ms.nome, 'Cliente ' || ms.numero),
+        false
       FROM mesa_sessao_clube l JOIN mesa_sessao ms ON ms.id = l.sessao_id
+      LEFT JOIN mesa_sessao_clube_pontos mp ON mp.link_id = l.id
       LEFT JOIN LATERAL (SELECT e.em, e.por FROM mesa_sessao_evento e WHERE e.sessao_id = l.sessao_id AND e.tipo = 'removida'
                            AND NOT EXISTS (SELECT 1 FROM pedido_item_clube k WHERE k.link_id = l.id) ORDER BY e.id LIMIT 1) rem ON true
     ) c
@@ -399,6 +408,7 @@ async function linhasDeComandas(db: Banco, filtro: ReturnType<typeof sql>, limit
       tiradaPor: l.tirada_por,
       ganhaPontos: l.ganha_pontos,
       origem: l.origem,
+      contaDeFuncionario: l.conta_de_funcionario,
       descontoDoClubeCentavos: l.desconto_clube,
       desconto: textoDoDesconto(l),
       descontoDeFuncionario: l.desconto_tipo === "funcionario",
