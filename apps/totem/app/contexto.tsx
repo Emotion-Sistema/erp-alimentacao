@@ -101,6 +101,10 @@ export type ContextoDoTotem = {
   fecharQrDaConta: () => void;
   /** "Sair" (H16): depois da confirmação. */
   sairDaConta: () => void;
+  /** H78: o primeiro nome da conta que chegou e espera "Sou eu" (nulo: nenhuma). */
+  porConfirmar: string | null;
+  souEu: () => void;
+  naoSouEu: () => void;
 };
 
 export const Contexto = createContext<ContextoDoTotem | null>(null);

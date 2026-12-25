@@ -11,7 +11,7 @@ type Desconexao = { motivo: string; havia: string };
 const desconexoes = (page: Page) =>
   page.evaluate(() => ((globalThis as { __totemFicticio?: { desconexoes: Desconexao[] } }).__totemFicticio?.desconexoes ?? []).filter((d) => d.motivo !== "reinicio"));
 
-async function conectarNoInicio(page: Page) {
+async function conectarNoInicio(page: Page, { souEu = true } = {}) {
   const cartao = page.getByRole("region", { name: "Tem o app?" });
   await expect(cartao).toContainText("Tem o app E-MOTION?");
   await expect(cartao).toContainText("Não tem? Sem problema");
@@ -25,6 +25,16 @@ async function conectarNoInicio(page: Page) {
   await page.clock.fastForward(4_000);
   await expect(qr).toBeVisible();
   await page.clock.fastForward(3_000);
+  // H78: a conta chegou, mas só vale depois do "Sou eu": nada no topo, nada de pontos, a tela não anda.
+  const pergunta = page.getByRole("alertdialog", { name: "Você é Ana?" });
+  await expect(pergunta).toBeVisible();
+  await expect(pergunta).toContainText("Se não foi você, toque em Não sou eu.");
+  await expect(page.locator(".tecla-topo--conta")).toHaveCount(0);
+  await expect(page.getByText("320")).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1, name: "Onde você vai comer?" })).toBeVisible();
+  if (!souEu) return;
+  await pergunta.getByRole("button", { name: "Sou eu", exact: true }).click();
+  await expect(pergunta).toBeHidden();
   await expect(page.getByRole("region", { name: "Conta do app conectada" })).toBeVisible();
 }
 
@@ -55,6 +65,7 @@ test("\"Tenho o app\" no topo, no meio do pedido: abre o QR no início e, conect
   await expect(page.getByRole("heading", { level: 1, name: "Onde você vai comer?" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Conectar com o app" })).toBeVisible();
   await page.clock.fastForward(7_000);
+  await page.getByRole("alertdialog", { name: "Você é Ana?" }).getByRole("button", { name: "Sou eu", exact: true }).click();
   await expect(page.getByRole("region", { name: "Conta do app conectada" })).toBeVisible();
   await expect(page.getByRole("heading", { level: 1, name: "Onde você vai comer?" })).toBeVisible();
   await page.getByRole("button", { name: /^Levar/ }).click();
@@ -162,4 +173,36 @@ test("a conta sem Clube aparece só pelo primeiro nome; o celular que desconecta
   await expect(page.getByRole("status").filter({ hasText: "Sua conta saiu deste totem. O pedido continua aqui." })).toBeVisible();
   await expect(chip).toHaveCount(0);
   await expect(page.locator(".topo").getByRole("button", { name: "Tenho o app" })).toBeVisible();
+});
+
+test("H78: \"Não sou eu\" desconecta (motivo gravado) e mostra um QR novo; sem resposta, a tela não anda", async ({ page }) => {
+  await abrir(page);
+  await page.getByRole("button", { name: "Toque para começar o seu pedido" }).click();
+  await conectarNoInicio(page, { souEu: false });
+  // Esperando a resposta: a pergunta continua, e não dá para escolher por baixo dela.
+  await page.clock.fastForward(5_000);
+  const pergunta = page.getByRole("alertdialog", { name: "Você é Ana?" });
+  await expect(pergunta).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Comer aqui/ }).click({ timeout: 1_500 })).rejects.toThrow();
+  await expect(page.getByRole("navigation", { name: "Categorias" })).toHaveCount(0);
+  await pergunta.getByRole("button", { name: "Não sou eu" }).click();
+  await expect(pergunta).toBeHidden();
+  await expect(page.getByRole("status").filter({ hasText: "Pronto: essa conta saiu." })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Conectar com o app" })).toBeVisible();
+  await expect(page.locator(".tecla-topo--conta")).toHaveCount(0);
+  expect(await desconexoes(page)).toEqual([{ motivo: "nao_sou_eu", havia: "conta" }]);
+});
+
+test("B4: o celular conectou sem a tela ver; ao pedir outro QR, o totem assume a conta com a pergunta \"Você é Ana?\"", async ({ page }) => {
+  await abrir(page, { busca: "?simular=qrperdido" });
+  await page.getByRole("button", { name: "Toque para começar o seu pedido" }).click();
+  await page.getByRole("button", { name: "Tenho o app" }).click();
+  await page.clock.fastForward(7_000);
+  const cartao = page.getByRole("region", { name: "Tem o app?" });
+  await expect(cartao).toContainText("O código venceu");
+  await cartao.getByRole("button", { name: "Mostrar outro código" }).click();
+  const pergunta = page.getByRole("alertdialog", { name: "Você é Ana?" });
+  await expect(pergunta).toBeVisible();
+  await pergunta.getByRole("button", { name: "Sou eu", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Conta de Ana: toque para sair" })).toContainText("Ana · 320 pts");
 });

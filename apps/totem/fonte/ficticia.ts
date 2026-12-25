@@ -7,9 +7,11 @@
  *  - `?simular=cheia` liga "cozinha cheia"; `semrede` mostra o totem fora do ar; `pixvence` nunca paga (o Pix vence em
  *    15 min); `devolucao` simula "pago, mas um item acabou". Dá para juntar: `?simular=cheia,pixvence`.
  * O Pix de exemplo é "pago" sozinho 9 segundos depois de gerado.
- * A conta do app (PR T3b): o QR de exemplo "conecta" sozinho 6 segundos depois de gerado, como Ana, 320 pontos. Para revisar:
+ * A conta do app (PR T3b): o QR de exemplo "conecta" sozinho 6 segundos depois de gerado, como Ana, 320 pontos, e espera o
+ * "Sou eu" no totem (H78; sem ele em 2 minutos, acaba sozinha). Para revisar:
  * `appvence` (ninguém aponta a câmera: o QR vence em 2 min), `semclube` (a conta não é do Clube: sem pontos) e
- * `celularsai` (a pessoa toca "Desconectar" no celular 20 s depois de conectar).
+ * `celularsai` (a pessoa toca "Desconectar" no celular 20 s depois de conectar) e `qrperdido` (o celular conecta, mas a tela
+ * não fica sabendo: para ver o totem assumir a conta quando pede outro QR, B4 da revisão do PR 442).
  */
 import {
   CATEGORIAS_FICTICIAS,
@@ -53,6 +55,7 @@ export type OpcoesDaFonteFicticia = {
   appVence?: boolean;
   semClube?: boolean;
   celularSai?: boolean;
+  qrPerdido?: boolean;
   /** Segundos até o QR de exemplo "conectar". */
   segundosAteConectar?: number;
   /** Relógio (os testes de tela controlam o do navegador). */
@@ -82,6 +85,7 @@ export function opcoesDoEndereco(busca: string): OpcoesDaFonteFicticia {
     appVence: simular.has("appvence"),
     semClube: simular.has("semclube"),
     celularSai: simular.has("celularsai"),
+    qrPerdido: simular.has("qrperdido"),
   };
 }
 
@@ -108,7 +112,7 @@ export function criarFonteFicticia(o: OpcoesDaFonteFicticia = {}): FonteDoTotem 
   let numero = 0;
   let senha = 46;
   let qr: { id: string; criadoEm: number } | null = null;
-  let conectada: { em: number } | null = null;
+  let conectada: { em: number; confirmada: boolean } | null = null;
   let fimDaConta: "vencido" | "desconectado" | null = null;
   const segundosAteConectar = o.segundosAteConectar ?? 6;
   const registro: RegistroDaFonteFicticia = { desconexoes: [] };
@@ -275,6 +279,11 @@ export function criarFonteFicticia(o: OpcoesDaFonteFicticia = {}): FonteDoTotem 
         conectada = null;
         fimDaConta = "desconectado";
       }
+      if (conectada && !conectada.confirmada && t - conectada.em >= QR_VALE_MS) {
+        conectada = null;
+        fimDaConta = "desconectado";
+      }
+      if (conectada && !conectada.confirmada) return { estado: "confirmar", primeiroNome: CONTA_DE_EXEMPLO.primeiroNome };
       if (conectada) return { estado: "conectado", conta: o.semClube ? { ...CONTA_DE_EXEMPLO, pontos: null } : { ...CONTA_DE_EXEMPLO } };
       if (qr && t - qr.criadoEm >= QR_VALE_MS) {
         qr = null;
@@ -284,12 +293,18 @@ export function criarFonteFicticia(o: OpcoesDaFonteFicticia = {}): FonteDoTotem 
         if (!o.appVence && t - qr.criadoEm >= segundosAteConectar * 1000) {
           // O "celular" de exemplo confirmou: o QR vale uma vez só.
           qr = null;
-          conectada = { em: t };
-          return { estado: "conectado", conta: o.semClube ? { ...CONTA_DE_EXEMPLO, pontos: null } : { ...CONTA_DE_EXEMPLO } };
+          conectada = { em: t, confirmada: false };
+          if (o.qrPerdido) return { estado: "livre", fim: "vencido" };
+          return { estado: "confirmar", primeiroNome: CONTA_DE_EXEMPLO.primeiroNome };
         }
         return { estado: "aguardando", venceEm: new Date(qr.criadoEm + QR_VALE_MS).toISOString() };
       }
       return { estado: "livre", fim: codigoId ? fimDaConta : null };
+    },
+
+    async confirmarConta(): Promise<SituacaoDaConta> {
+      if (conectada) conectada.confirmada = true;
+      return this.situacaoDaConta(null);
     },
 
     async desconectarConta(motivo: MotivoParaDesconectar): Promise<void> {

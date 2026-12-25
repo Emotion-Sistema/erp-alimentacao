@@ -14,8 +14,8 @@ const VALE_MS = 2 * 60 * 1000;
 const FORMATO = /^[A-Za-z0-9_-]{43}$/;
 
 type Situacao = { conta: { nome?: string } | null; entrarDisponivel: boolean };
-type Previa = { totem: { id: number; nome: string }; primeiroNome: string };
-type Conexao = { totem: { nome: string }; desde: string } | null;
+type Previa = { totem: { ref: string; nome: string }; primeiroNome: string };
+type Conexao = { totem: { nome: string }; desde: string; confirmada: boolean } | null;
 
 /** O código do endereço (e tira do endereço) ou o guardado nesta aba há menos de 2 minutos. */
 function lerCodigo(): string | null {
@@ -81,13 +81,13 @@ export function ConectarTotem() {
     if (!codigo || !previa) return;
     setOcupado(true);
     setErro("");
-    const r = await chamar<{ conectado: true; totem: { nome: string } }>("/api/loja/conta/totem-conectar", { codigo, totemId: previa.totem.id });
+    const r = await chamar<{ conectado: true; totem: { nome: string } }>("/api/loja/conta/totem-conectar", { codigo, totemRef: previa.totem.ref });
     setOcupado(false);
     esquecerCodigo();
     setCodigo(null);
     setPrevia(null);
     if (!r.ok || !r.dados) return setErro(r.mensagem);
-    setOk(`Pronto! Você está conectado ao ${r.dados.totem.nome}. Continue no totem: escolha onde vai comer.`);
+    setOk(`Quase lá: no ${r.dados.totem.nome}, toque em "Sou eu" para confirmar. Depois, escolha onde vai comer.`);
     await verConexao();
   }
 
@@ -140,6 +140,9 @@ export function ConectarTotem() {
       ) : previa ? (
         <section className="lo-cartao" aria-label="Conectar ao totem">
           <h2>Conectar ao {previa.totem.nome}?</h2>
+          <p className="lo-aviso-forte" role="note" data-testid="aviso-na-frente-do-totem">
+            Só conecte se você está na frente do totem agora.
+          </p>
           <p>
             Você vai entrar como <b>{previa.primeiroNome}</b>. O totem mostra só seu primeiro nome e seus pontos.
           </p>
@@ -153,6 +156,7 @@ export function ConectarTotem() {
       ) : conexao ? (
         <section className="lo-cartao" aria-label="Conectado ao totem">
           <h2>Conectado ao {conexao.totem.nome}</h2>
+          {!conexao.confirmada && <p className="lo-ok">Falta confirmar no totem: toque em &ldquo;Sou eu&rdquo;.</p>}
           <p>O totem mostra só seu primeiro nome e seus pontos. Ele desconecta sozinho ao pagar, ao cancelar ou depois de 90 segundos sem toque.</p>
           <button type="button" className="lo-botao lo-botao--secundario lo-botao--largo" onClick={desconectar} disabled={ocupado}>
             Desconectar do totem

@@ -7,7 +7,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
-import { cadastrarTotem, ENTRE_PARA_CONECTAR, enviadorSimulado, parearTotem, qrDaContaNoTotem, QR_DO_TOTEM_NAO_SERVIU, situacaoDaContaNoTotem, VERSAO_DO_ACEITE, type Ator } from "@erp/dominio";
+import { cadastrarTotem, confirmarContaNoTotem, ENTRE_PARA_CONECTAR, enviadorSimulado, parearTotem, qrDaContaNoTotem, QR_DO_TOTEM_NAO_SERVIU, situacaoDaContaNoTotem, VERSAO_DO_ACEITE, type Ator } from "@erp/dominio";
 import { atorDoCargo, bancoDaLoja, bancoDeTeste, naMesmaJanela, prepararDados } from "../../../packages/dominio/testes/apoio";
 import * as conta from "../src/servidor/conta";
 
@@ -55,7 +55,8 @@ async function totemComQr() {
   const g = await cadastrarTotem(db, socio, { nome: `Totem API ${s} ${++n}` });
   const p = await parearTotem(db, { codigo: g.codigo }, { ip: `10.88.0.${n}` });
   const qr = await qrDaContaNoTotem(db, p.token);
-  return { id: g.totemId, nome: g.nome, token: p.token, qr };
+  const ref = (await sql<{ ref: string }>`SELECT ref FROM totem WHERE id = ${g.totemId}`.execute(db)).rows[0]!.ref;
+  return { id: g.totemId, ref, nome: g.nome, token: p.token, qr };
 }
 
 describe("API da conta: conectar ao totem", () => {
@@ -66,7 +67,7 @@ describe("API da conta: conectar ao totem", () => {
     const r = await agir("totem-previa", { corpo: { codigo: t.qr.codigo } });
     expect(r.status).toBe(401);
     expect((await r.json()).mensagem).toBe(ENTRE_PARA_CONECTAR);
-    expect((await agir("totem-conectar", { corpo: { codigo: t.qr.codigo, totemId: t.id } })).status).toBe(401);
+    expect((await agir("totem-conectar", { corpo: { codigo: t.qr.codigo, totemRef: t.ref } })).status).toBe(401);
     expect(await (await agir("totem-ver")).json()).toEqual({ conexao: null });
   });
 
@@ -76,19 +77,23 @@ describe("API da conta: conectar ao totem", () => {
     const previa = await agir("totem-previa", { cookie, corpo: { codigo: t.qr.codigo } });
     expect(previa.status).toBe(200);
     expect(previa.headers.get("cache-control")).toBe("no-store");
-    expect(await previa.json()).toEqual({ totem: { id: t.id, nome: t.nome }, primeiroNome: "Ana" });
-    const r = await agir("totem-conectar", { cookie, corpo: { codigo: t.qr.codigo, totemId: t.id } });
+    expect(await previa.json()).toEqual({ totem: { ref: t.ref, nome: t.nome }, primeiroNome: "Ana" });
+    const r = await agir("totem-conectar", { cookie, corpo: { codigo: t.qr.codigo, totemRef: t.ref } });
     expect(r.status).toBe(200);
     const corpo = await r.text();
     expect(JSON.parse(corpo)).toEqual({ conectado: true, totem: { nome: t.nome } });
     for (const dado of [email, "32999995555", "Beatriz", "Rocha"]) expect(corpo).not.toContain(dado);
+    // H78: o totem pergunta "Você é Ana?"; o celular mostra que falta confirmar no totem.
+    expect(await situacaoDaContaNoTotem(db, t.token, t.qr.codigoId)).toEqual({ estado: "confirmar", primeiroNome: "Ana" });
+    expect(await (await agir("totem-ver", { cookie })).json()).toEqual({ conexao: { totem: { nome: t.nome }, desde: expect.any(String), confirmada: false } });
+    await confirmarContaNoTotem(db, t.token);
     expect(await situacaoDaContaNoTotem(db, t.token, t.qr.codigoId)).toEqual({ estado: "conectado", conta: { primeiroNome: "Ana", pontos: null } });
-    expect(await (await agir("totem-ver", { cookie })).json()).toEqual({ conexao: { totem: { nome: t.nome }, desde: expect.any(String) } });
+    expect(await (await agir("totem-ver", { cookie })).json()).toEqual({ conexao: { totem: { nome: t.nome }, desde: expect.any(String), confirmada: true } });
 
     // O mesmo código de novo (até no mesmo celular): 409 com a mensagem única.
     const outro = await entrarPelaApi();
     for (const c of [cookie, outro.cookie]) {
-      const x = await agir("totem-conectar", { cookie: c, corpo: { codigo: t.qr.codigo, totemId: t.id } });
+      const x = await agir("totem-conectar", { cookie: c, corpo: { codigo: t.qr.codigo, totemRef: t.ref } });
       expect(x.status).toBe(409);
       expect((await x.json()).mensagem).toBe(QR_DO_TOTEM_NAO_SERVIU);
     }
@@ -101,10 +106,10 @@ describe("API da conta: conectar ao totem", () => {
     const a = await totemComQr();
     const b = await totemComQr();
     const { cookie } = await entrarPelaApi();
-    const x = await agir("totem-conectar", { cookie, corpo: { codigo: a.qr.codigo, totemId: b.id } });
+    const x = await agir("totem-conectar", { cookie, corpo: { codigo: a.qr.codigo, totemRef: b.ref } });
     expect(x.status).toBe(409);
     expect((await x.json()).mensagem).toBe(QR_DO_TOTEM_NAO_SERVIU);
-    expect((await agir("totem-conectar", { cookie, corpo: { codigo: a.qr.codigo, totemId: a.id, contaId: 1 } })).status).toBe(400);
+    expect((await agir("totem-conectar", { cookie, corpo: { codigo: a.qr.codigo, totemRef: a.ref, contaId: 1 } })).status).toBe(400);
     expect((await agir("totem-previa", { cookie, corpo: { codigo: "x".repeat(500) } })).status).toBe(400);
   });
 

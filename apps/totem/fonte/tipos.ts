@@ -218,10 +218,15 @@ export type SituacaoDaConta =
   /** Nada ligado. `fim`: o QR que venceu (ou foi trocado) ou a conexão que acabou (ex.: "Desconectar" no celular). */
   | { estado: "livre"; fim: "vencido" | "desconectado" | null }
   | { estado: "aguardando"; venceEm: string }
+  /**
+   * H78: uma conta conectou e o totem pergunta "Você é <primeiro nome>?". Ainda não vale (sem pontos, nada no topo): quem
+   * fotografou o QR na fila não entra no pedido de outra pessoa.
+   */
+  | { estado: "confirmar"; primeiroNome: string }
   | { estado: "conectado"; conta: ContaNoTotem };
 
-/** H16: sair, 90 s sem toque, cancelar, pagar; e o totem que abre de novo. */
-export type MotivoParaDesconectar = "sair" | "inatividade" | "cancelar" | "pagar" | "reinicio";
+/** H16: sair, 90 s sem toque, cancelar, pagar; o totem que abre de novo; e "Não sou eu" (H78). */
+export type MotivoParaDesconectar = "sair" | "inatividade" | "cancelar" | "pagar" | "reinicio" | "nao_sou_eu";
 
 export interface FonteDoTotem {
   /** Verdadeiro na implementação de exemplo (a tela mostra a marca "exemplo"). */
@@ -243,6 +248,8 @@ export interface FonteDoTotem {
   qrDaConta(): Promise<QrDaConta>;
   /** Pergunta a situação: o QR ainda vale, a conta conectou (só primeiro nome e pontos, H15) ou nada ligado. */
   situacaoDaConta(codigoId: string | null): Promise<SituacaoDaConta>;
+  /** "Sou eu" (H78): a conta que chegou passa a valer. Devolve a situação (conectado, com o primeiro nome e os pontos). */
+  confirmarConta(): Promise<SituacaoDaConta>;
   /** Desconecta a conta e encerra o QR aberto (H16). */
   desconectarConta(motivo: MotivoParaDesconectar): Promise<void>;
 }

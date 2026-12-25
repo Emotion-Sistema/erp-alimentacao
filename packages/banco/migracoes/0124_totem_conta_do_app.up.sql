@@ -12,7 +12,23 @@
 --     toca "Desconectar" no celular, quando a conta conecta em outro totem, quando o totem para de perguntar por 90 s
 --     (desligou ou travou), depois de 30 minutos, quando a sessão da conta acaba (saiu, venceu, conta apagada) e quando o
 --     totem é revogado (gatilho, na mesma transação da revogação);
+--   - a conexão que chega ainda NÃO vale (H78, revisão do PR 442, M1): o totem pergunta "Você é Ana?" e só depois de "Sou eu"
+--     ela conta (pontos, nome no topo). "Não sou eu" desconecta (motivo gravado). Sem resposta em 2 minutos, acaba sozinha.
+--     Assim, quem fotografou o QR na fila e conectou a própria conta primeiro não entra no pedido de outra pessoa;
+--   - o celular vê o totem por uma referência opaca (uuid sorteado), nunca pelo número interno (revisão do PR 442, B5);
 --   - nada se apaga (RC-17): cada código e cada conexão ficam com a hora de início e de fim e o motivo do fim.
+
+-- 0. A referência opaca do totem para o celular: sorteada uma vez, nunca muda.
+ALTER TABLE totem ADD COLUMN ref uuid NOT NULL DEFAULT gen_random_uuid();
+ALTER TABLE totem ADD CONSTRAINT totem_ref_unica UNIQUE (ref);
+CREATE FUNCTION totem_conta_ref_nao_muda() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF NEW.ref IS DISTINCT FROM OLD.ref THEN
+    RAISE EXCEPTION 'A referência do totem não muda.' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER totem_conta_ref_nao_muda BEFORE UPDATE OF ref ON totem FOR EACH ROW EXECUTE FUNCTION totem_conta_ref_nao_muda();
 
 -- 1. Os códigos do QR. Um aberto por totem (índice único parcial). Fim: usado (conectou), substituido (o totem pediu outro),
 --    vencido (passou dos 2 minutos; fica com a hora em que venceu), cancelado (o totem saiu da tela, cancelou ou reiniciou)
@@ -44,12 +60,15 @@ CREATE TABLE totem_conta_conexao (
   conectada_em      timestamptz NOT NULL DEFAULT clock_timestamp(),
   expira_em         timestamptz NOT NULL,
   visto_em          timestamptz NOT NULL,
+  -- H78: "Sou eu" no totem. Antes disso a conexão não vale (sem pontos, sem nome no topo).
+  confirmada_em     timestamptz,
   encerrada_em      timestamptz,
-  encerramento      text CHECK (encerramento IN ('sair', 'inatividade', 'cancelar', 'pagar', 'reinicio', 'celular', 'outro_totem',
-                                                 'sem_sinal', 'vencida', 'conta_saiu', 'revogado')),
+  encerramento      text CHECK (encerramento IN ('sair', 'inatividade', 'cancelar', 'pagar', 'reinicio', 'nao_sou_eu', 'celular', 'outro_totem',
+                                                 'sem_sinal', 'vencida', 'nao_confirmada', 'conta_saiu', 'revogado')),
   CONSTRAINT totem_conta_conexao_encerrada CHECK ((encerrada_em IS NULL) = (encerramento IS NULL)),
   CONSTRAINT totem_conta_conexao_prazo CHECK (expira_em = conectada_em + interval '30 minutes'),
-  CONSTRAINT totem_conta_conexao_ordem CHECK (visto_em >= conectada_em AND (encerrada_em IS NULL OR encerrada_em >= conectada_em))
+  CONSTRAINT totem_conta_conexao_ordem CHECK (visto_em >= conectada_em AND (encerrada_em IS NULL OR encerrada_em >= conectada_em)
+    AND (confirmada_em IS NULL OR confirmada_em >= conectada_em))
 );
 CREATE UNIQUE INDEX totem_conta_conexao_aberta_totem ON totem_conta_conexao (totem_id) WHERE encerrada_em IS NULL;
 CREATE UNIQUE INDEX totem_conta_conexao_aberta_conta ON totem_conta_conexao (conta_id) WHERE encerrada_em IS NULL;
@@ -90,6 +109,7 @@ BEGIN
     NEW.conectada_em := clock_timestamp();
     NEW.expira_em := NEW.conectada_em + interval '30 minutes';
     NEW.visto_em := NEW.conectada_em;
+    NEW.confirmada_em := NULL;
     NEW.encerrada_em := NULL;
     NEW.encerramento := NULL;
     RETURN NEW;
@@ -100,8 +120,10 @@ BEGIN
   IF OLD.encerrada_em IS NOT NULL
      OR (NEW.id, NEW.totem_id, NEW.conta_id, NEW.codigo_id, NEW.cliente_sessao_id, NEW.conectada_em, NEW.expira_em) IS DISTINCT FROM
         (OLD.id, OLD.totem_id, OLD.conta_id, OLD.codigo_id, OLD.cliente_sessao_id, OLD.conectada_em, OLD.expira_em)
-     OR NEW.visto_em < OLD.visto_em THEN
-    RAISE EXCEPTION 'A conexão do totem só anda: o último contato do totem e o fim, uma vez.' USING ERRCODE = 'check_violation';
+     OR NEW.visto_em < OLD.visto_em
+     OR (OLD.confirmada_em IS NOT NULL AND NEW.confirmada_em IS DISTINCT FROM OLD.confirmada_em)
+     OR (OLD.confirmada_em IS NULL AND NEW.confirmada_em IS NOT NULL AND NEW.encerrada_em IS NOT NULL) THEN
+    RAISE EXCEPTION 'A conexão do totem só anda: o último contato do totem, o "Sou eu" e o fim, uma vez.' USING ERRCODE = 'check_violation';
   END IF;
   IF NEW.encerramento = 'vencida' AND NEW.encerrada_em <> OLD.expira_em THEN
     RAISE EXCEPTION 'Conexão vencida fica marcada com a hora em que venceu.' USING ERRCODE = 'check_violation';
@@ -122,18 +144,23 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
 $$;
 
 -- 5. Arruma o totem (com a linha do totem travada por quem chama; `p_agora` é a hora lida DEPOIS da trava, a mesma em todas as
---    comparações e gravações de quem chama): o código aberto que venceu fica "vencido" (na hora em que venceu) e a conexão
---    aberta acaba se passou dos 30 minutos ("vencida"), se o totem não pergunta há 90 s ("sem_sinal") ou se a sessão da conta
---    que confirmou acabou ou a conta foi apagada ("conta_saiu").
+--    comparações e gravações de quem chama): o código aberto que venceu fica "vencido" (na hora em que venceu). A conexão
+--    aberta acaba pelo que aconteceu PRIMEIRO (revisão do PR 442, B2), com a hora em que aconteceu: 30 minutos ("vencida"), o
+--    totem 90 s sem perguntar ("sem_sinal") ou 2 minutos sem o "Sou eu" ("nao_confirmada", H78). Depois, a que sobrou acaba se
+--    a sessão da conta que confirmou acabou ou a conta foi apagada ("conta_saiu").
 CREATE FUNCTION totem_conta_arrumar(p_totem integer, p_agora timestamptz) RETURNS void
 LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
   UPDATE totem_conta_codigo c SET encerrado_em = c.expira_em, encerramento = 'vencido'
   WHERE c.totem_id = p_totem AND c.encerrado_em IS NULL AND c.expira_em <= p_agora;
-  UPDATE totem_conta_conexao x SET encerrada_em = x.expira_em, encerramento = 'vencida'
-  WHERE x.totem_id = p_totem AND x.encerrada_em IS NULL AND x.expira_em <= p_agora;
-  UPDATE totem_conta_conexao x SET encerrada_em = least(p_agora, x.visto_em + interval '90 seconds'), encerramento = 'sem_sinal'
-  WHERE x.totem_id = p_totem AND x.encerrada_em IS NULL AND x.visto_em <= p_agora - interval '90 seconds';
+  UPDATE totem_conta_conexao x SET encerrada_em = f.em, encerramento = f.motivo
+  FROM (SELECT y.id, m.em, m.motivo FROM totem_conta_conexao y
+        CROSS JOIN LATERAL (
+          SELECT v.em, v.motivo FROM (VALUES (y.expira_em, 'vencida'), (y.visto_em + interval '90 seconds', 'sem_sinal'),
+                                             (CASE WHEN y.confirmada_em IS NULL THEN y.conectada_em + interval '2 minutes' END, 'nao_confirmada')) v (em, motivo)
+          WHERE v.em IS NOT NULL AND v.em <= p_agora ORDER BY v.em, v.motivo LIMIT 1) m
+        WHERE y.totem_id = p_totem AND y.encerrada_em IS NULL) f
+  WHERE x.id = f.id;
   UPDATE totem_conta_conexao x SET encerrada_em = p_agora, encerramento = 'conta_saiu'
   WHERE x.totem_id = p_totem AND x.encerrada_em IS NULL
     AND NOT EXISTS (SELECT 1 FROM cliente_sessao s WHERE s.id = x.cliente_sessao_id AND s.encerrada_em IS NULL AND s.expira_em > p_agora
@@ -185,7 +212,8 @@ BEGIN
 END $$;
 
 -- 7. Totem: a situação (a cada poucos segundos, enquanto mostra o QR ou está conectado). Sob a trava do totem, arruma e grava
---    o contato do totem na conexão aberta (no máximo a cada 10 s). Devolve: conectado (SÓ o primeiro nome, se é do Clube e,
+--    o contato do totem na conexão aberta (no máximo a cada 10 s). Devolve: confirmar (a conexão chegou e espera o "Sou eu":
+--    só o primeiro nome, H78), conectado (SÓ o primeiro nome, se é do Clube e,
 --    se for, os pontos para trocar agora, nunca negativos; H15), aguardando (o código pedido, deste totem, ainda vale; com o
 --    prazo) ou livre (nada; `fim` diz por quê, sem dado pessoal: vencido para o código que venceu ou foi trocado,
 --    desconectado para a conexão que acabou). Para token que não é de totem pareado e não revogado: sem_totem.
@@ -198,6 +226,7 @@ DECLARE
   v_agora timestamptz;
   v_conexao bigint;
   v_conta integer;
+  v_confirmada boolean;
   v_codigo bigint;
   v_aberto boolean;
   v_usado boolean;
@@ -216,10 +245,16 @@ BEGIN
   END IF;
   v_agora := clock_timestamp();
   PERFORM totem_conta_arrumar(v_totem, v_agora);
-  SELECT y.id, y.conta_id INTO v_conexao, v_conta FROM totem_conta_conexao y WHERE y.totem_id = v_totem AND y.encerrada_em IS NULL;
+  SELECT y.id, y.conta_id, y.confirmada_em IS NOT NULL INTO v_conexao, v_conta, v_confirmada
+  FROM totem_conta_conexao y WHERE y.totem_id = v_totem AND y.encerrada_em IS NULL;
   IF v_conexao IS NOT NULL THEN
     UPDATE totem_conta_conexao y SET visto_em = v_agora WHERE y.id = v_conexao AND y.visto_em <= v_agora - interval '10 seconds';
     SELECT left((regexp_split_to_array(btrim(d.nome), '\s+'))[1], 20) INTO v_nome FROM cliente_dados d WHERE d.conta_id = v_conta;
+    -- H78: antes do "Sou eu", só o primeiro nome, para a pergunta "Você é Ana?". Nada de pontos.
+    IF NOT v_confirmada THEN
+      RETURN QUERY SELECT 'confirmar'::text, NULL::text, NULL::timestamptz, v_nome, NULL::boolean, NULL::integer;
+      RETURN;
+    END IF;
     v_membro := clube_membro_ativo(v_conta) IS NOT NULL;
     IF v_membro THEN
       v_pontos := greatest(0,
@@ -242,8 +277,8 @@ BEGIN
   RETURN QUERY SELECT 'livre'::text, NULL::text, NULL::timestamptz, NULL::text, NULL::boolean, NULL::integer;
 END $$;
 
--- 8. Totem: desconectar (H16) e encerrar o QR aberto. Motivos do totem: sair, inatividade, cancelar, pagar e reinicio (o app
---    do totem abriu de novo). Devolve se havia conexão aberta. Sem totem válido: falso (a revogação já desconectou).
+-- 8. Totem: desconectar (H16) e encerrar o QR aberto. Motivos do totem: sair, inatividade, cancelar, pagar, reinicio (o app
+--    do totem abriu de novo) e nao_sou_eu (H78: "Não sou eu" na pergunta da conexão que chegou). Devolve se havia conexão aberta. Sem totem válido: falso (a revogação já desconectou).
 CREATE FUNCTION totem_conta_encerrar(p_token_resumo text, p_motivo text) RETURNS boolean
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -251,7 +286,7 @@ DECLARE
   v_agora timestamptz;
   v_havia integer;
 BEGIN
-  IF p_motivo IS NULL OR p_motivo NOT IN ('sair', 'inatividade', 'cancelar', 'pagar', 'reinicio') THEN
+  IF p_motivo IS NULL OR p_motivo NOT IN ('sair', 'inatividade', 'cancelar', 'pagar', 'reinicio', 'nao_sou_eu') THEN
     RAISE EXCEPTION 'Motivo de desconectar do totem desconhecido.' USING ERRCODE = 'check_violation';
   END IF;
   SELECT t.id INTO v_totem FROM totem_do_token(p_token_resumo) t;
@@ -269,42 +304,69 @@ BEGIN
   RETURN v_havia > 0;
 END $$;
 
+-- 8b. Totem: "Sou eu" (H78). Sob a trava do totem: a conexão aberta e ainda sem confirmação passa a valer. Devolve se havia
+--     uma esperando (falso: já confirmada, acabou ou nunca houve).
+CREATE FUNCTION totem_conta_confirmar(p_token_resumo text) RETURNS boolean
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  v_totem integer;
+  v_agora timestamptz;
+  v_havia integer;
+BEGIN
+  SELECT t.id INTO v_totem FROM totem_do_token(p_token_resumo) t;
+  IF v_totem IS NOT NULL THEN
+    SELECT t.id INTO v_totem FROM totem t WHERE t.id = v_totem AND t.revogado_em IS NULL FOR UPDATE;
+  END IF;
+  IF v_totem IS NULL THEN
+    RETURN false;
+  END IF;
+  v_agora := clock_timestamp();
+  PERFORM totem_conta_arrumar(v_totem, v_agora);
+  UPDATE totem_conta_conexao x SET confirmada_em = v_agora, visto_em = greatest(x.visto_em, v_agora)
+  WHERE x.totem_id = v_totem AND x.encerrada_em IS NULL AND x.confirmada_em IS NULL;
+  GET DIAGNOSTICS v_havia = ROW_COUNT;
+  RETURN v_havia > 0;
+END $$;
+
 -- 9. Loja (celular): a prévia "Conectar ao Totem X?" com o primeiro nome da própria conta. Resultado: ok, sem_conta (a sessão
 --    não vale: entrar de novo) ou codigo_invalido (o MESMO para código errado, vencido, já usado, trocado, de totem revogado
 --    ou não pareado: o celular não descobre qual foi). Só lê.
 CREATE FUNCTION totem_conta_previa(p_codigo text, p_segredo_conta text)
-RETURNS TABLE (resultado text, totem_id integer, totem_nome text, primeiro_nome text)
+RETURNS TABLE (resultado text, totem_ref uuid, totem_nome text, primeiro_nome text)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 #variable_conflict use_column
 DECLARE
   v_conta integer;
-  v_totem integer;
+  v_ref uuid;
   v_nome text;
 BEGIN
   SELECT s.conta_id INTO v_conta FROM totem_conta_sessao(p_segredo_conta) s;
   IF v_conta IS NULL THEN
-    RETURN QUERY SELECT 'sem_conta'::text, NULL::integer, NULL::text, NULL::text;
+    RETURN QUERY SELECT 'sem_conta'::text, NULL::uuid, NULL::text, NULL::text;
     RETURN;
   END IF;
   IF p_codigo IS NOT NULL AND p_codigo ~ '^[A-Za-z0-9_-]{43}$' THEN
-    SELECT x.id, x.nome INTO v_totem, v_nome FROM totem_conta_codigo c JOIN totem x ON x.id = c.totem_id
+    SELECT x.ref, x.nome INTO v_ref, v_nome FROM totem_conta_codigo c JOIN totem x ON x.id = c.totem_id
     WHERE c.resumo = sha256(convert_to(p_codigo, 'UTF8')) AND c.encerrado_em IS NULL AND c.expira_em > clock_timestamp()
       AND x.pareado_em IS NOT NULL AND x.revogado_em IS NULL;
   END IF;
-  IF v_totem IS NULL THEN
-    RETURN QUERY SELECT 'codigo_invalido'::text, NULL::integer, NULL::text, NULL::text;
+  IF v_ref IS NULL THEN
+    RETURN QUERY SELECT 'codigo_invalido'::text, NULL::uuid, NULL::text, NULL::text;
     RETURN;
   END IF;
-  RETURN QUERY SELECT 'ok'::text, v_totem, v_nome,
+  RETURN QUERY SELECT 'ok'::text, v_ref, v_nome,
     (SELECT left((regexp_split_to_array(btrim(d.nome), '\s+'))[1], 20) FROM cliente_dados d WHERE d.conta_id = v_conta);
 END $$;
 
--- 10. Loja (celular): conectar. O código, o segredo da sessão da conta e o totem que a pessoa confirmou na tela (código de
---     outro totem: recusado). Primeiro a trava da conta (duas conexões da mesma conta ao mesmo tempo, em dois totens, não
---     passam), depois a do totem (dois celulares com o mesmo código: o primeiro leva; o outro recebe codigo_invalido). Se a
---     conta estava conectada em outro totem, aquela conexão acaba ("outro_totem"). Resultado: conectado (com o nome do
---     totem), sem_conta ou codigo_invalido (o mesmo para tudo o que não serve).
-CREATE FUNCTION totem_conta_conectar(p_codigo text, p_segredo_conta text, p_totem integer)
+-- 10. Loja (celular): conectar. O código, o segredo da sessão da conta e a referência do totem que a pessoa confirmou na tela
+--     (código de outro totem: recusado). Travas sempre na mesma ordem: a da conta (duas conexões da mesma conta ao mesmo tempo
+--     não passam juntas) e depois as linhas dos totens envolvidos (este e, se a conta já estava em outro, aquele), em ordem de
+--     número (revisão do PR 442, B3: duas contas trocando de totem ao mesmo tempo não se travam). Dois celulares com o mesmo
+--     código: o primeiro leva; o outro recebe codigo_invalido. Depois das travas, tudo é lido de novo (a sessão, o código, o
+--     totem). A conexão da conta no outro totem é arrumada antes (B2: se já tinha acabado por outro motivo, fica esse) e só
+--     então acaba ("outro_totem"). A conexão nova chega SEM confirmação (H78). Resultado: conectado (com o nome do totem),
+--     sem_conta ou codigo_invalido (o mesmo para tudo o que não serve).
+CREATE FUNCTION totem_conta_conectar(p_codigo text, p_segredo_conta text, p_totem_ref uuid)
 RETURNS TABLE (resultado text, totem_nome text)
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 #variable_conflict use_column
@@ -313,6 +375,7 @@ DECLARE
   v_conta integer;
   v_resumo bytea;
   v_totem integer;
+  v_outro integer;
   v_agora timestamptz;
   t totem%ROWTYPE;
   c totem_conta_codigo%ROWTYPE;
@@ -322,24 +385,28 @@ BEGIN
     RETURN QUERY SELECT 'sem_conta'::text, NULL::text;
     RETURN;
   END IF;
-  IF p_codigo IS NULL OR p_codigo !~ '^[A-Za-z0-9_-]{43}$' OR p_totem IS NULL THEN
+  IF p_codigo IS NULL OR p_codigo !~ '^[A-Za-z0-9_-]{43}$' OR p_totem_ref IS NULL THEN
     RETURN QUERY SELECT 'codigo_invalido'::text, NULL::text;
     RETURN;
   END IF;
   v_resumo := sha256(convert_to(p_codigo, 'UTF8'));
-  SELECT y.totem_id INTO v_totem FROM totem_conta_codigo y WHERE y.resumo = v_resumo;
-  IF v_totem IS NULL OR v_totem <> p_totem THEN
+  SELECT y.totem_id INTO v_totem FROM totem_conta_codigo y JOIN totem x ON x.id = y.totem_id WHERE y.resumo = v_resumo AND x.ref = p_totem_ref;
+  IF v_totem IS NULL THEN
     RETURN QUERY SELECT 'codigo_invalido'::text, NULL::text;
     RETURN;
   END IF;
   PERFORM pg_advisory_xact_lock(hashtext('totem_conta_conexao'), v_conta);
-  SELECT * INTO t FROM totem y WHERE y.id = v_totem FOR UPDATE;
-  SELECT * INTO c FROM totem_conta_codigo y WHERE y.resumo = v_resumo FOR UPDATE;
+  SELECT x.totem_id INTO v_outro FROM totem_conta_conexao x WHERE x.conta_id = v_conta AND x.encerrada_em IS NULL AND x.totem_id <> v_totem;
+  PERFORM 1 FROM totem y WHERE y.id IN (v_totem, v_outro) ORDER BY y.id FOR UPDATE;
   v_agora := clock_timestamp();
   PERFORM totem_conta_arrumar(v_totem, v_agora);
-  -- Depois das travas, de novo: a sessão (pode ter saído da conta enquanto esperava) e o código (o outro celular pode ter
-  -- usado; a arrumação pode ter marcado como vencido).
-  SELECT * INTO c FROM totem_conta_codigo y WHERE y.id = c.id;
+  IF v_outro IS NOT NULL THEN
+    PERFORM totem_conta_arrumar(v_outro, v_agora);
+  END IF;
+  -- Depois das travas, de novo: o totem (pode ter sido revogado), o código (o outro celular pode ter usado; pode ter sido
+  -- trocado ou vencido) e a sessão (pode ter saído da conta enquanto esperava).
+  SELECT * INTO t FROM totem y WHERE y.id = v_totem;
+  SELECT * INTO c FROM totem_conta_codigo y WHERE y.resumo = v_resumo FOR UPDATE;
   IF NOT EXISTS (SELECT 1 FROM totem_conta_sessao(p_segredo_conta) s WHERE s.sessao_id = v_sessao) THEN
     RETURN QUERY SELECT 'sem_conta'::text, NULL::text;
     RETURN;
@@ -355,18 +422,20 @@ BEGIN
   RETURN QUERY SELECT 'conectado'::text, t.nome;
 END $$;
 
--- 11. Loja (celular): a conexão aberta da própria conta (o nome do totem e desde quando), para o celular mostrar "Conectado
---     ao Totem X" e o "Desconectar". Só lê; os mesmos prazos da arrumação (30 minutos, 90 s sem o totem perguntar).
-CREATE FUNCTION totem_conta_do_celular(p_segredo_conta text) RETURNS TABLE (totem_nome text, conectada_em timestamptz)
+-- 11. Loja (celular): a conexão aberta da própria conta (o nome do totem, desde quando e se o totem já confirmou "Sou eu",
+--     H78), para o celular mostrar "Conectado ao Totem X" e o "Desconectar". Só lê; os mesmos prazos da arrumação.
+CREATE FUNCTION totem_conta_do_celular(p_segredo_conta text) RETURNS TABLE (totem_nome text, conectada_em timestamptz, confirmada boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-  SELECT t.nome, x.conectada_em FROM totem_conta_sessao(p_segredo_conta) k
+  SELECT t.nome, x.conectada_em, x.confirmada_em IS NOT NULL FROM totem_conta_sessao(p_segredo_conta) k
   JOIN totem_conta_conexao x ON x.conta_id = k.conta_id AND x.encerrada_em IS NULL
   JOIN totem t ON t.id = x.totem_id
   WHERE x.expira_em > clock_timestamp() AND x.visto_em > clock_timestamp() - interval '90 seconds' AND t.revogado_em IS NULL
+    AND (x.confirmada_em IS NOT NULL OR x.conectada_em > clock_timestamp() - interval '2 minutes')
 $$;
 
 -- 12. Loja (celular): "Desconectar do totem" (H16, adendo item 6: "Sair" no totem e no celular). Trava a conta e depois o
---     totem (a mesma ordem de conectar). Devolve se havia conexão aberta.
+--     totem (a mesma ordem de conectar) e arruma o totem antes (revisão do PR 442, B2: a conexão que já tinha acabado por outro
+--     motivo fica com ele). Devolve se havia conexão aberta.
 CREATE FUNCTION totem_conta_sair_celular(p_segredo_conta text) RETURNS boolean
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -386,6 +455,7 @@ BEGIN
   END IF;
   PERFORM 1 FROM totem t WHERE t.id = v_totem FOR UPDATE;
   v_agora := clock_timestamp();
+  PERFORM totem_conta_arrumar(v_totem, v_agora);
   UPDATE totem_conta_conexao x SET encerrada_em = v_agora, encerramento = 'celular' WHERE x.conta_id = v_conta AND x.encerrada_em IS NULL;
   GET DIAGNOSTICS v_havia = ROW_COUNT;
   RETURN v_havia > 0;
@@ -406,13 +476,13 @@ END $$;
 CREATE TRIGGER totem_conta_ao_revogar AFTER UPDATE OF revogado_em ON totem FOR EACH ROW
   WHEN (OLD.revogado_em IS NULL AND NEW.revogado_em IS NOT NULL) EXECUTE FUNCTION totem_conta_ao_revogar();
 
--- 14. Permissões. Funções novas: nenhuma para PUBLIC. As três do totem só para o erp_totem; as quatro do celular só para o
+-- 14. Permissões. Funções novas: nenhuma para PUBLIC. As quatro do totem só para o erp_totem; as quatro do celular só para o
 --     erp_loja (papeis-regras.ts: FUNCOES_DO_TOTEM e FUNCOES_DA_LOJA). As duas tabelas: nenhum papel lê nem grava direto
 --     (nem a gestão, nem o worker, nem a loja, nem o totem). Se os papéis já existem, aplica agora (a cada implantação o
 --     papeis.ts aplica de novo, pelas listas do papeis-regras.ts).
-REVOKE ALL ON FUNCTION totem_conta_codigo_guardar(), totem_conta_conexao_guardar(), totem_conta_sessao(text), totem_conta_arrumar(integer, timestamptz),
+REVOKE ALL ON FUNCTION totem_conta_ref_nao_muda(), totem_conta_confirmar(text), totem_conta_codigo_guardar(), totem_conta_conexao_guardar(), totem_conta_sessao(text), totem_conta_arrumar(integer, timestamptz),
   totem_conta_codigo_novo(text, bytea), totem_conta_situacao(text, bigint), totem_conta_encerrar(text, text), totem_conta_previa(text, text),
-  totem_conta_conectar(text, text, integer), totem_conta_do_celular(text), totem_conta_sair_celular(text), totem_conta_ao_revogar() FROM PUBLIC;
+  totem_conta_conectar(text, text, uuid), totem_conta_do_celular(text), totem_conta_sair_celular(text), totem_conta_ao_revogar() FROM PUBLIC;
 DO $$
 DECLARE
   r text;
@@ -421,15 +491,16 @@ BEGIN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
       EXECUTE format('REVOKE ALL ON totem_conta_codigo, totem_conta_conexao FROM %I', r);
       EXECUTE format('REVOKE EXECUTE ON FUNCTION totem_conta_sessao(text), totem_conta_arrumar(integer, timestamptz), totem_conta_codigo_novo(text, bytea), '
-        'totem_conta_situacao(text, bigint), totem_conta_encerrar(text, text), totem_conta_previa(text, text), totem_conta_conectar(text, text, integer), '
-        'totem_conta_do_celular(text), totem_conta_sair_celular(text) FROM %I', r);
+        'totem_conta_situacao(text, bigint), totem_conta_encerrar(text, text), totem_conta_previa(text, text), totem_conta_conectar(text, text, uuid), '
+        'totem_conta_do_celular(text), totem_conta_sair_celular(text), totem_conta_confirmar(text) FROM %I', r);
     END IF;
   END LOOP;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_totem') THEN
-    GRANT EXECUTE ON FUNCTION totem_conta_codigo_novo(text, bytea), totem_conta_situacao(text, bigint), totem_conta_encerrar(text, text) TO erp_totem;
+    GRANT EXECUTE ON FUNCTION totem_conta_codigo_novo(text, bytea), totem_conta_situacao(text, bigint), totem_conta_encerrar(text, text),
+      totem_conta_confirmar(text) TO erp_totem;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN
-    GRANT EXECUTE ON FUNCTION totem_conta_previa(text, text), totem_conta_conectar(text, text, integer), totem_conta_do_celular(text),
+    GRANT EXECUTE ON FUNCTION totem_conta_previa(text, text), totem_conta_conectar(text, text, uuid), totem_conta_do_celular(text),
       totem_conta_sair_celular(text) TO erp_loja;
   END IF;
 END $$;

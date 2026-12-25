@@ -141,7 +141,7 @@ describe("Pix de exemplo (nenhum provedor real)", () => {
 });
 
 describe("conta do app de exemplo (PR T3b)", () => {
-  it("o QR conecta sozinho em 6 s como Ana (só primeiro nome e pontos), vale uma vez e vence em 2 min", async () => {
+  it("o QR conecta sozinho em 6 s como Ana, espera o Sou eu (só primeiro nome e pontos), vale uma vez e vence em 2 min", async () => {
     let agora = Date.UTC(2026, 11, 21, 22, 0);
     const f = criarFonteFicticia({ agora: () => agora });
     const qr = await f.qrDaConta();
@@ -149,7 +149,9 @@ describe("conta do app de exemplo (PR T3b)", () => {
     expect(qr.qrImagem).toBeNull();
     expect(await f.situacaoDaConta(qr.codigoId)).toEqual({ estado: "aguardando", venceEm: qr.venceEm });
     agora += 6_000;
-    const s = await f.situacaoDaConta(qr.codigoId);
+    // H78: chegou, mas só vale depois do "Sou eu".
+    expect(await f.situacaoDaConta(qr.codigoId)).toEqual({ estado: "confirmar", primeiroNome: "Ana" });
+    const s = await f.confirmarConta();
     expect(s).toEqual({ estado: "conectado", conta: { primeiroNome: "Ana", pontos: 320 } });
     if (s.estado === "conectado") expect(Object.keys(s.conta).sort()).toEqual(["pontos", "primeiroNome"]);
     await expect(f.qrDaConta()).rejects.toThrow(/Sair antes/);

@@ -14,6 +14,7 @@ import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
   apagarContaDoCliente,
   cadastrarTotem,
+  confirmarContaNoTotem,
   conectarContaAoTotem,
   contaDaSessao,
   cpfFicticio,
@@ -35,8 +36,10 @@ import {
   revogarTotem,
   sairDaContaDoCliente,
   salvarRegrasDoClube,
+  semImpasse,
   situacaoDaContaNoTotem,
   TOTEM_JA_CONECTADO,
+  TOTEM_OCUPADO,
   totemDoCelular,
   VERSAO_DO_ACEITE,
   VERSAO_DO_ACEITE_DO_CLUBE,
@@ -97,7 +100,8 @@ beforeEach(async () => {
 async function totemPareado() {
   const g = await cadastrarTotem(app, socio, { nome: `Totem ${s} ${++n}` });
   const p = await parearTotem(totemDb, { codigo: g.codigo }, { ip: ip() });
-  return { id: g.totemId, nome: g.nome, token: p.token };
+  const ref = (await sql<{ ref: string }>`SELECT ref FROM totem WHERE id = ${g.totemId}`.execute(db)).rows[0]!.ref;
+  return { id: g.totemId, ref, nome: g.nome, token: p.token };
 }
 type Totem = Awaited<ReturnType<typeof totemPareado>>;
 
@@ -128,10 +132,11 @@ async function membroComPontos(pontos: number) {
   return c;
 }
 
-/** O totem pede o QR e o celular conecta. */
-async function conectar(t: Totem, c: Conta) {
+/** O totem pede o QR, o celular conecta e a pessoa toca "Sou eu" no totem (H78). */
+async function conectar(t: Totem, c: Conta, { confirmar = true } = {}) {
   const qr = await qrDaContaNoTotem(totemDb, t.token);
-  await conectarContaAoTotem(loja, c.segredo, { codigo: qr.codigo, totemId: t.id }, { ip: ip() });
+  await conectarContaAoTotem(loja, c.segredo, { codigo: qr.codigo, totemRef: t.ref }, { ip: ip() });
+  if (confirmar) await confirmarContaNoTotem(totemDb, t.token);
   return qr;
 }
 
@@ -195,7 +200,7 @@ describe("o QR do totem: uso único, só o resumo no banco, muda a cada uso", ()
     expect(novo.codigo).not.toBe(velho.codigo);
     expect((await codigos(t.id)).map((x) => x.encerramento)).toEqual(["substituido", null]);
     await expect(previaDoTotemNoCelular(loja, c.segredo, { codigo: velho.codigo })).rejects.toThrow(QR_DO_TOTEM_NAO_SERVIU);
-    await expect(conectarContaAoTotem(loja, c.segredo, { codigo: velho.codigo, totemId: t.id })).rejects.toThrow(QR_DO_TOTEM_NAO_SERVIU);
+    await expect(conectarContaAoTotem(loja, c.segredo, { codigo: velho.codigo, totemRef: t.ref })).rejects.toThrow(QR_DO_TOTEM_NAO_SERVIU);
     expect(await situacaoDaContaNoTotem(totemDb, t.token, velho.codigoId)).toEqual({ estado: "livre", fim: "vencido" });
     expect(await situacaoDaContaNoTotem(totemDb, t.token, novo.codigoId)).toEqual({ estado: "aguardando", expiraEm: novo.expiraEm });
   });
@@ -205,16 +210,16 @@ describe("o QR do totem: uso único, só o resumo no banco, muda a cada uso", ()
     const ana = await novaConta();
     const outra = await novaConta(`Beatriz Lima ${s}`);
     const qr = await qrDaContaNoTotem(totemDb, t.token);
-    expect(await previaDoTotemNoCelular(loja, ana.segredo, { codigo: qr.codigo })).toEqual({ totem: { id: t.id, nome: t.nome }, primeiroNome: "Maria" });
-    expect(await conectarContaAoTotem(loja, ana.segredo, { codigo: qr.codigo, totemId: t.id }, { ip: ip() })).toEqual({ conectado: true, totem: { nome: t.nome } });
-    expect(await totemDoCelular(loja, ana.segredo)).toEqual({ totem: { nome: t.nome }, desde: expect.any(String) });
+    expect(await previaDoTotemNoCelular(loja, ana.segredo, { codigo: qr.codigo })).toEqual({ totem: { ref: t.ref, nome: t.nome }, primeiroNome: "Maria" });
+    expect(await conectarContaAoTotem(loja, ana.segredo, { codigo: qr.codigo, totemRef: t.ref }, { ip: ip() })).toEqual({ conectado: true, totem: { nome: t.nome } });
+    expect(await totemDoCelular(loja, ana.segredo)).toEqual({ totem: { nome: t.nome }, desde: expect.any(String), confirmada: false });
     // De novo: o mesmo celular, outro celular e, depois de o totem desconectar, os dois: sempre a mesma mensagem.
-    await expect(conectarContaAoTotem(loja, ana.segredo, { codigo: qr.codigo, totemId: t.id })).rejects.toThrow(QR_DO_TOTEM_NAO_SERVIU);
-    await expect(conectarContaAoTotem(loja, outra.segredo, { codigo: qr.codigo, totemId: t.id })).rejects.toThrow(QR_DO_TOTEM_NAO_SERVIU);
+    await expect(conectarContaAoTotem(loja, ana.segredo, { codigo: qr.codigo, totemRef: t.ref })).rejects.toThrow(QR_DO_TOTEM_NAO_SERVIU);
+    await expect(conectarContaAoTotem(loja, outra.segredo, { codigo: qr.codigo, totemRef: t.ref })).rejects.toThrow(QR_DO_TOTEM_NAO_SERVIU);
     await desconectarContaDoTotem(totemDb, t.token, { motivo: "sair" });
     await expect(previaDoTotemNoCelular(loja, outra.segredo, { codigo: qr.codigo })).rejects.toThrow(QR_DO_TOTEM_NAO_SERVIU);
-    await expect(conectarContaAoTotem(loja, outra.segredo, { codigo: qr.codigo, totemId: t.id })).rejects.toThrow(QR_DO_TOTEM_NAO_SERVIU);
-    await expect(conectarContaAoTotem(loja, ana.segredo, { codigo: qr.codigo, totemId: t.id })).rejects.toThrow(QR_DO_TOTEM_NAO_SERVIU);
+    await expect(conectarContaAoTotem(loja, outra.segredo, { codigo: qr.codigo, totemRef: t.ref })).rejects.toThrow(QR_DO_TOTEM_NAO_SERVIU);
+    await expect(conectarContaAoTotem(loja, ana.segredo, { codigo: qr.codigo, totemRef: t.ref })).rejects.toThrow(QR_DO_TOTEM_NAO_SERVIU);
     const lista = await conexoes(t.id);
     expect(lista.map((x) => [x.conta_id, x.codigo_id, x.encerramento])).toEqual([[ana.contaId, qr.codigoId, "sair"]]);
     // O esquema também não deixa: uma conexão por código.
@@ -230,8 +235,8 @@ describe("o QR do totem: uso único, só o resumo no banco, muda a cada uso", ()
       const b = await novaConta(`Carla Dias ${s}`);
       const qr = await qrDaContaNoTotem(totemDb, t.token);
       const r = await Promise.allSettled([
-        conectarContaAoTotem(loja, a.segredo, { codigo: qr.codigo, totemId: t.id }, { ip: ip() }),
-        conectarContaAoTotem(loja, b.segredo, { codigo: qr.codigo, totemId: t.id }, { ip: ip() }),
+        conectarContaAoTotem(loja, a.segredo, { codigo: qr.codigo, totemRef: t.ref }, { ip: ip() }),
+        conectarContaAoTotem(loja, b.segredo, { codigo: qr.codigo, totemRef: t.ref }, { ip: ip() }),
       ]);
       expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
       const recusa = r.find((x) => x.status === "rejected") as PromiseRejectedResult;
@@ -248,9 +253,9 @@ describe("o QR do totem: uso único, só o resumo no banco, muda a cada uso", ()
     const t2 = await totemPareado();
     const qr = await qrDaContaNoTotem(totemDb, t2.token);
     expect((await erroDe(previaDoTotemNoCelular(loja, "segredo-que-nao-existe", { codigo: qr.codigo }))).codigo).toBe("nao_autenticado");
-    expect((await erroDe(conectarContaAoTotem(loja, null, { codigo: qr.codigo, totemId: t2.id }))).message).toBe(ENTRE_PARA_CONECTAR);
-    expect((await erroDe(conectarContaAoTotem(loja, c.segredo, { codigo: "curto", totemId: t2.id }))).message).toBe(QR_DO_TOTEM_NAO_SERVIU);
-    expect((await erroDe(conectarContaAoTotem(loja, c.segredo, { codigo: qr.codigo, totemId: t2.id, extra: 1 }))).codigo).toBe("dados_invalidos");
+    expect((await erroDe(conectarContaAoTotem(loja, null, { codigo: qr.codigo, totemRef: t2.ref }))).message).toBe(ENTRE_PARA_CONECTAR);
+    expect((await erroDe(conectarContaAoTotem(loja, c.segredo, { codigo: "curto", totemRef: t2.ref }))).message).toBe(QR_DO_TOTEM_NAO_SERVIU);
+    expect((await erroDe(conectarContaAoTotem(loja, c.segredo, { codigo: qr.codigo, totemRef: t2.ref, extra: 1 }))).codigo).toBe("dados_invalidos");
     expect((await erroDe(previaDoTotemNoCelular(loja, c.segredo, { codigo: "x".repeat(43) }))).message).toBe(QR_DO_TOTEM_NAO_SERVIU);
     // O QR do totem 2 continua valendo.
     expect(await situacaoDaContaNoTotem(totemDb, t2.token, qr.codigoId)).toMatchObject({ estado: "aguardando" });
@@ -264,10 +269,10 @@ describe("prazo, outro totem e totem revogado", () => {
     const qr = await qrDaContaNoTotem(totemDb, t.token);
     await voltarNoTempo("totem_conta_codigo", qr.codigoId, 119);
     // Ainda dentro dos 2 minutos.
-    expect(await previaDoTotemNoCelular(loja, c.segredo, { codigo: qr.codigo })).toMatchObject({ totem: { id: t.id } });
+    expect(await previaDoTotemNoCelular(loja, c.segredo, { codigo: qr.codigo })).toMatchObject({ totem: { ref: t.ref } });
     await voltarNoTempo("totem_conta_codigo", qr.codigoId, 2);
     await expect(previaDoTotemNoCelular(loja, c.segredo, { codigo: qr.codigo })).rejects.toThrow(QR_DO_TOTEM_NAO_SERVIU);
-    await expect(conectarContaAoTotem(loja, c.segredo, { codigo: qr.codigo, totemId: t.id })).rejects.toThrow(QR_DO_TOTEM_NAO_SERVIU);
+    await expect(conectarContaAoTotem(loja, c.segredo, { codigo: qr.codigo, totemRef: t.ref })).rejects.toThrow(QR_DO_TOTEM_NAO_SERVIU);
     expect(await conexoes(t.id)).toEqual([]);
     const [k] = await codigos(t.id);
     expect(k!.encerramento).toBe("vencido");
@@ -280,11 +285,12 @@ describe("prazo, outro totem e totem revogado", () => {
     const b = await totemPareado();
     const c = await novaConta();
     const qrA = await qrDaContaNoTotem(totemDb, a.token);
-    await expect(conectarContaAoTotem(loja, c.segredo, { codigo: qrA.codigo, totemId: b.id })).rejects.toThrow(QR_DO_TOTEM_NAO_SERVIU);
+    await expect(conectarContaAoTotem(loja, c.segredo, { codigo: qrA.codigo, totemRef: b.ref })).rejects.toThrow(QR_DO_TOTEM_NAO_SERVIU);
     expect(await conexoes(b.id)).toEqual([]);
     expect(await situacaoDaContaNoTotem(totemDb, b.token, qrA.codigoId)).toEqual({ estado: "livre", fim: null });
     // O QR do A continua valendo para o A.
-    await conectarContaAoTotem(loja, c.segredo, { codigo: qrA.codigo, totemId: a.id });
+    await conectarContaAoTotem(loja, c.segredo, { codigo: qrA.codigo, totemRef: a.ref });
+    await confirmarContaNoTotem(totemDb, a.token);
     expect(await situacaoDaContaNoTotem(totemDb, b.token, qrA.codigoId)).toEqual({ estado: "livre", fim: null });
     expect(await situacaoDaContaNoTotem(totemDb, a.token, null)).toMatchObject({ estado: "conectado" });
   });
@@ -309,7 +315,7 @@ describe("prazo, outro totem e totem revogado", () => {
     const qr = await qrDaContaNoTotem(totemDb, t2.token);
     await revogarTotem(app, socio, t2.id);
     expect((await codigos(t2.id)).map((k) => k.encerramento)).toEqual(["revogado"]);
-    await expect(conectarContaAoTotem(loja, c.segredo, { codigo: qr.codigo, totemId: t2.id })).rejects.toThrow(QR_DO_TOTEM_NAO_SERVIU);
+    await expect(conectarContaAoTotem(loja, c.segredo, { codigo: qr.codigo, totemRef: t2.ref })).rejects.toThrow(QR_DO_TOTEM_NAO_SERVIU);
   });
 });
 
@@ -327,12 +333,12 @@ describe("limites (H73)", () => {
     const t = await totemPareado();
     const c = await novaConta();
     for (let i = 0; i < LIMITES_DA_CONTA_NO_TOTEM.conectarPorContaPorHora; i++)
-      await expect(conectarContaAoTotem(loja, c.segredo, { codigo: "A".repeat(42) + String(i % 10), totemId: t.id }, { ip: ip() })).rejects.toThrow(QR_DO_TOTEM_NAO_SERVIU);
+      await expect(conectarContaAoTotem(loja, c.segredo, { codigo: "A".repeat(42) + String(i % 10), totemRef: t.ref }, { ip: ip() })).rejects.toThrow(QR_DO_TOTEM_NAO_SERVIU);
     // Mesmo com um código bom, a conta passou do teto.
     const qr = await qrDaContaNoTotem(totemDb, t.token);
-    await expect(conectarContaAoTotem(loja, c.segredo, { codigo: qr.codigo, totemId: t.id }, { ip: ip() })).rejects.toThrow(MUITAS_CONEXOES);
+    await expect(conectarContaAoTotem(loja, c.segredo, { codigo: qr.codigo, totemRef: t.ref }, { ip: ip() })).rejects.toThrow(MUITAS_CONEXOES);
     // Outra conta conecta.
-    await expect(conectarContaAoTotem(loja, (await novaConta()).segredo, { codigo: qr.codigo, totemId: t.id }, { ip: ip() })).resolves.toMatchObject({ conectado: true });
+    await expect(conectarContaAoTotem(loja, (await novaConta()).segredo, { codigo: qr.codigo, totemRef: t.ref }, { ip: ip() })).resolves.toMatchObject({ conectado: true });
   });
 
   it(`por IP: ${LIMITES_DA_CONTA_NO_TOTEM.conectarPorIpPorHora} tentativas de conectar por hora, somando as contas`, async () => {
@@ -340,11 +346,11 @@ describe("limites (H73)", () => {
     const mesmoIp = ip();
     const contas = await Promise.all([1, 2, 3, 4].map(() => novaConta()));
     for (let i = 0; i < LIMITES_DA_CONTA_NO_TOTEM.conectarPorIpPorHora; i++)
-      await expect(conectarContaAoTotem(loja, contas[i % 4]!.segredo, { codigo: "B".repeat(43), totemId: t.id }, { ip: mesmoIp })).rejects.toThrow(QR_DO_TOTEM_NAO_SERVIU);
+      await expect(conectarContaAoTotem(loja, contas[i % 4]!.segredo, { codigo: "B".repeat(43), totemRef: t.ref }, { ip: mesmoIp })).rejects.toThrow(QR_DO_TOTEM_NAO_SERVIU);
     const qr = await qrDaContaNoTotem(totemDb, t.token);
     const nova = await novaConta();
-    await expect(conectarContaAoTotem(loja, nova.segredo, { codigo: qr.codigo, totemId: t.id }, { ip: mesmoIp })).rejects.toThrow(MUITAS_CONEXOES);
-    await expect(conectarContaAoTotem(loja, nova.segredo, { codigo: qr.codigo, totemId: t.id }, { ip: ip() })).resolves.toMatchObject({ conectado: true });
+    await expect(conectarContaAoTotem(loja, nova.segredo, { codigo: qr.codigo, totemRef: t.ref }, { ip: mesmoIp })).rejects.toThrow(MUITAS_CONEXOES);
+    await expect(conectarContaAoTotem(loja, nova.segredo, { codigo: qr.codigo, totemRef: t.ref }, { ip: ip() })).resolves.toMatchObject({ conectado: true });
   });
 });
 
@@ -354,7 +360,10 @@ describe("o que o totem fica sabendo: só o primeiro nome e os pontos (H15)", ()
     const c = await novaConta();
     const qr = await qrDaContaNoTotem(totemDb, t.token);
     expect(await situacaoDaContaNoTotem(totemDb, t.token, qr.codigoId)).toEqual({ estado: "aguardando", expiraEm: qr.expiraEm });
-    await conectarContaAoTotem(loja, c.segredo, { codigo: qr.codigo, totemId: t.id });
+    await conectarContaAoTotem(loja, c.segredo, { codigo: qr.codigo, totemRef: t.ref });
+    // H78: antes do "Sou eu", só o primeiro nome (para a pergunta), sem pontos.
+    expect(await situacaoDaContaNoTotem(totemDb, t.token, qr.codigoId)).toEqual({ estado: "confirmar", primeiroNome: "Maria" });
+    await confirmarContaNoTotem(totemDb, t.token);
     const visto = await situacaoDaContaNoTotem(totemDb, t.token, qr.codigoId);
     expect(visto).toEqual({ estado: "conectado", conta: { primeiroNome: "Maria", pontos: null } });
     // A função do banco, como o papel do totem a vê: as colunas e os valores.
@@ -386,7 +395,7 @@ describe("o que o totem fica sabendo: só o primeiro nome e os pontos (H15)", ()
     for (const tabela of ["totem_conta_codigo", "totem_conta_conexao", "cliente_dados", "cliente_sessao", "clube_ponto_movimento"])
       await expect(sql.raw(`SELECT 1 FROM ${tabela} LIMIT 1`).execute(totemDb), tabela).rejects.toThrow(negado);
     await expect(sql`SELECT * FROM totem_conta_previa('x', 'y')`.execute(totemDb)).rejects.toThrow(negado);
-    await expect(sql`SELECT * FROM totem_conta_conectar('x', 'y', 1)`.execute(totemDb)).rejects.toThrow(negado);
+    await expect(sql`SELECT * FROM totem_conta_conectar('x', 'y', NULL::uuid)`.execute(totemDb)).rejects.toThrow(negado);
     await expect(sql`SELECT * FROM totem_conta_arrumar(1, now())`.execute(totemDb)).rejects.toThrow(negado);
     for (const tabela of ["totem_conta_codigo", "totem_conta_conexao"]) {
       await expect(sql.raw(`SELECT 1 FROM ${tabela} LIMIT 1`).execute(loja), tabela).rejects.toThrow(negado);
@@ -513,5 +522,175 @@ describe("desconectar (H16) e o registro com hora (RC-17)", () => {
     // Encerrada não muda mais (nem o motivo, nem o último contato).
     await expect(sql`UPDATE totem_conta_conexao SET encerramento = 'pagar' WHERE id = ${x!.id}`.execute(db)).rejects.toThrow(/só anda/);
     await expect(sql`UPDATE totem_conta_conexao SET visto_em = now() + interval '1 minute' WHERE id = ${x!.id}`.execute(db)).rejects.toThrow(/só anda/);
+  });
+});
+
+describe("H78: a conexão só vale depois do \"Sou eu\" no totem (revisão do PR 442, M1)", () => {
+  it("chegou: o totem só pergunta \"Você é Joana?\" (sem pontos), não gera outro QR; \"Sou eu\" e aí vale, com os pontos", async () => {
+    const t = await totemPareado();
+    const c = await membroComPontos(90);
+    await conectar(t, c, { confirmar: false });
+    const antes = await situacaoDaContaNoTotem(totemDb, t.token, null);
+    expect(antes).toEqual({ estado: "confirmar", primeiroNome: "Joana" });
+    expect(JSON.stringify(antes)).not.toContain("90");
+    await expect(qrDaContaNoTotem(totemDb, t.token)).rejects.toThrow(TOTEM_JA_CONECTADO);
+    expect(await totemDoCelular(loja, c.segredo)).toMatchObject({ confirmada: false });
+    expect(await confirmarContaNoTotem(totemDb, t.token)).toEqual({ estado: "conectado", conta: { primeiroNome: "Joana", pontos: 90 } });
+    expect(await totemDoCelular(loja, c.segredo)).toMatchObject({ confirmada: true });
+    const linha = (await sql<{ c: Date | null; k: Date }>`SELECT confirmada_em AS c, conectada_em AS k FROM totem_conta_conexao WHERE totem_id = ${t.id}`.execute(db)).rows[0]!;
+    expect(linha.c!.getTime()).toBeGreaterThanOrEqual(linha.k.getTime());
+    // "Sou eu" de novo: nada muda (a hora do "Sou eu" fica a primeira).
+    await confirmarContaNoTotem(totemDb, t.token);
+    expect((await sql<{ c: Date }>`SELECT confirmada_em AS c FROM totem_conta_conexao WHERE totem_id = ${t.id}`.execute(db)).rows[0]!.c.getTime()).toBe(linha.c!.getTime());
+  });
+
+  it("\"Não sou eu\": desconecta com o motivo gravado e o totem pode mostrar um QR novo", async () => {
+    const t = await totemPareado();
+    const intrusa = await novaConta(`Paula Fila ${s}`);
+    await conectar(t, intrusa, { confirmar: false });
+    expect(await desconectarContaDoTotem(totemDb, t.token, { motivo: "nao_sou_eu" })).toEqual({ desconectou: true });
+    expect((await conexoes(t.id)).map((x) => x.encerramento)).toEqual(["nao_sou_eu"]);
+    expect(await totemDoCelular(loja, intrusa.segredo)).toBeNull();
+    const dona = await novaConta();
+    await conectar(t, dona);
+    expect(await situacaoDaContaNoTotem(totemDb, t.token, null)).toEqual({ estado: "conectado", conta: { primeiroNome: "Maria", pontos: null } });
+  });
+
+  it("sem resposta em 2 minutos, a conexão que chegou acaba sozinha (nao_confirmada) e o \"Sou eu\" atrasado não vale", async () => {
+    const t = await totemPareado();
+    const c = await novaConta();
+    await conectar(t, c, { confirmar: false });
+    const [x] = await conexoes(t.id);
+    await voltarNoTempo("totem_conta_conexao", x!.id, 121);
+    expect(await confirmarContaNoTotem(totemDb, t.token)).toEqual({ estado: "livre", fim: null });
+    const fim = (await sql<{ e: Date; k: Date; m: string }>`SELECT encerrada_em AS e, conectada_em AS k, encerramento AS m FROM totem_conta_conexao WHERE id = ${x!.id}`.execute(db)).rows[0]!;
+    expect([fim.m, fim.e.getTime() - fim.k.getTime()]).toEqual(["nao_confirmada", 120_000]);
+  });
+});
+
+/** Segura a linha do totem numa transação (como se outra operação estivesse no meio) e roda `durante` com ela presa. */
+async function comTotemPreso(totemId: number, durante: (trx: Banco) => Promise<void>) {
+  await db.transaction().execute(async (trx) => {
+    await sql`SELECT 1 FROM totem WHERE id = ${totemId} FOR UPDATE`.execute(trx);
+    await durante(trx);
+  });
+}
+const esperar = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+/** O resultado da promessa sem deixar a recusa solta. */
+const resultado = <T>(p: Promise<T>) => p.then((v) => ({ ok: true as const, v }), (e: Error & { codigo?: string }) => ({ ok: false as const, e }));
+
+describe("corridas e o histórico com o motivo certo (revisão do PR 442, B1 a B3)", () => {
+  it("a mesma conta em dois totens ao mesmo tempo: sem erro do banco; no fim, uma conexão aberta e a outra \"outro_totem\"", async () => {
+    for (let volta = 0; volta < 3; volta++) {
+      const a = await totemPareado();
+      const b = await totemPareado();
+      const c = await novaConta();
+      const [qa, qb] = [await qrDaContaNoTotem(totemDb, a.token), await qrDaContaNoTotem(totemDb, b.token)];
+      const r = await Promise.all([
+        resultado(conectarContaAoTotem(loja, c.segredo, { codigo: qa.codigo, totemRef: a.ref }, { ip: ip() })),
+        resultado(conectarContaAoTotem(loja, c.segredo, { codigo: qb.codigo, totemRef: b.ref }, { ip: ip() })),
+      ]);
+      for (const x of r) if (!x.ok) expect(x.e.codigo, x.e.message).toBe("conflito");
+      const todas = [...(await conexoes(a.id)), ...(await conexoes(b.id))];
+      expect(todas.filter((x) => x.encerramento === null)).toHaveLength(1);
+      expect(todas.filter((x) => x.encerramento !== null).every((x) => x.encerramento === "outro_totem")).toBe(true);
+    }
+  });
+
+  it("pontos nunca negativos: o saldo abaixo de zero aparece como 0", async () => {
+    const t = await totemPareado();
+    const c = await membroComPontos(150);
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, por) VALUES (${c.contaId}, 'conta_apagada', -200, (SELECT id FROM usuario WHERE login = 'sistema.loja_online'))`.execute(trx);
+    });
+    await conectar(t, c);
+    expect(await situacaoDaContaNoTotem(totemDb, t.token, null)).toEqual({ estado: "conectado", conta: { primeiroNome: "Joana", pontos: 0 } });
+  });
+
+  it("saiu da conta no celular enquanto conectava: depois das travas, recusado (entrar de novo)", async () => {
+    const t = await totemPareado();
+    const c = await novaConta();
+    const qr = await qrDaContaNoTotem(totemDb, t.token);
+    let p!: Promise<Awaited<ReturnType<typeof resultado>>>;
+    await comTotemPreso(t.id, async () => {
+      p = resultado(conectarContaAoTotem(loja, c.segredo, { codigo: qr.codigo, totemRef: t.ref }, { ip: ip() }));
+      await esperar(400);
+      await sairDaContaDoCliente(loja, c.segredo);
+    });
+    const r = await p;
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.e.message).toBe(ENTRE_PARA_CONECTAR);
+    expect(await conexoes(t.id)).toEqual([]);
+  });
+
+  it("conectar × revogar o totem ao mesmo tempo: a revogação vence e nada fica conectado", async () => {
+    const t = await totemPareado();
+    const c = await novaConta();
+    const qr = await qrDaContaNoTotem(totemDb, t.token);
+    let p!: Promise<Awaited<ReturnType<typeof resultado>>>;
+    await comTotemPreso(t.id, async (trx) => {
+      p = resultado(conectarContaAoTotem(loja, c.segredo, { codigo: qr.codigo, totemRef: t.ref }, { ip: ip() }));
+      await esperar(400);
+      await sql`UPDATE totem SET revogado_em = now(), revogado_por = ${socio.usuarioId} WHERE id = ${t.id}`.execute(trx);
+    });
+    const r = await p;
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.e.message).toBe(QR_DO_TOTEM_NAO_SERVIU);
+    expect(await conexoes(t.id)).toEqual([]);
+    expect((await codigos(t.id)).map((k) => k.encerramento)).toEqual(["revogado"]);
+  });
+
+  it("conectar × o totem pedindo outro QR ao mesmo tempo: o código trocado não conecta (sem erro do banco)", async () => {
+    const t = await totemPareado();
+    const c = await novaConta();
+    const qr = await qrDaContaNoTotem(totemDb, t.token);
+    let p!: Promise<Awaited<ReturnType<typeof resultado>>>;
+    await comTotemPreso(t.id, async (trx) => {
+      p = resultado(conectarContaAoTotem(loja, c.segredo, { codigo: qr.codigo, totemRef: t.ref }, { ip: ip() }));
+      await esperar(400);
+      await sql`SELECT * FROM totem_conta_codigo_novo(${createHash("sha256").update(t.token).digest("hex")}, ${createHash("sha256").update(randomUUID()).digest()})`.execute(trx);
+    });
+    const r = await p;
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.e.message).toBe(QR_DO_TOTEM_NAO_SERVIU);
+    expect(await conexoes(t.id)).toEqual([]);
+    expect((await codigos(t.id)).map((k) => k.encerramento)).toEqual(["substituido", null]);
+  });
+
+  it("a arrumação grava o que aconteceu primeiro: 90 s sem sinal antes dos 30 minutos", async () => {
+    const t = await totemPareado();
+    const c = await novaConta();
+    await conectar(t, c);
+    const [x] = await conexoes(t.id);
+    // Voltam 31 minutos juntos: o último contato do totem (90 s depois do início) veio antes do prazo de 30 minutos.
+    await voltarNoTempo("totem_conta_conexao", x!.id, 31 * 60, "visto_em");
+    await situacaoDaContaNoTotem(totemDb, t.token, null);
+    const f = (await sql<{ e: Date; v: Date; m: string }>`SELECT encerrada_em AS e, visto_em AS v, encerramento AS m FROM totem_conta_conexao WHERE id = ${x!.id}`.execute(db)).rows[0]!;
+    expect([f.m, f.e.getTime() - f.v.getTime()]).toEqual(["sem_sinal", 90_000]);
+  });
+
+  it("\"Desconectar\" no celular e a conta que vai para outro totem: a conexão que já tinha acabado fica com o motivo real", async () => {
+    const t1 = await totemPareado();
+    const c1 = await novaConta();
+    await conectar(t1, c1);
+    await voltarNoTempo("totem_conta_conexao", (await conexoes(t1.id))[0]!.id, 91, "visto_em");
+    expect(await desconectarDoTotemPeloCelular(loja, c1.segredo)).toEqual({ desconectou: false });
+    expect((await conexoes(t1.id)).map((x) => x.encerramento)).toEqual(["sem_sinal"]);
+
+    const a = await totemPareado();
+    const b = await totemPareado();
+    const c2 = await novaConta();
+    await conectar(a, c2);
+    await voltarNoTempo("totem_conta_conexao", (await conexoes(a.id))[0]!.id, 91, "visto_em");
+    await conectar(b, c2);
+    expect((await conexoes(a.id)).map((x) => x.encerramento)).toEqual(["sem_sinal"]);
+    expect((await conexoes(b.id)).map((x) => x.encerramento)).toEqual([null]);
+  });
+
+  it("impasse ou serialização no banco vira erro claro (409), nunca 500", async () => {
+    for (const code of ["40P01", "40001"])
+      await expect(semImpasse(() => Promise.reject(Object.assign(new Error("deadlock detected"), { code })))).rejects.toMatchObject({ codigo: "conflito", message: TOTEM_OCUPADO });
+    await expect(semImpasse(() => Promise.reject(Object.assign(new Error("outro"), { code: "23505" })))).rejects.toThrow("outro");
   });
 });

@@ -316,3 +316,18 @@ Hipóteses (para o "ok" do responsável):
 - **H77** Sem login no celular, a página manda entrar e **guarda o código só naquela aba, por 2 minutos**; se demorar mais (o
   código do e-mail), é só apontar a câmera de novo. O texto do cartão segue o protótipo ("ganhe pontos e descontos neste
   pedido"), mas o desconto e os pontos do pedido só valem quando os próximos PRs do T3b entrarem.
+
+Revisão do PR 442 (25/12/2026; M1 decidido pela sessão principal: corrigir já):
+- **H78** **A conexão que chega ainda não vale.** O totem pergunta **"Você é Ana?"**, com **[Sou eu]** e **[Não sou eu]**. Até
+  o "Sou eu": nada de nome no topo, nada de pontos, e a tela não anda (a pergunta fica por cima). "Não sou eu" desconecta
+  (motivo `nao_sou_eu` gravado) e mostra um QR novo. Sem resposta em 2 minutos, a conexão acaba sozinha (`nao_confirmada`).
+  Motivo: alguém na fila pode fotografar o QR e conectar a própria conta antes da pessoa que está no totem.
+- **Regra para os próximos PRs do T3b (H13 e H14):** aplicar desconto ou trocar pontos de uma conta ligada ao totem **exige a
+  confirmação no celular** da própria conta (além do "Sou eu" no totem), e só com a conexão confirmada (`confirmada_em`).
+- A página `/totem` da loja avisa: **"Só conecte se você está na frente do totem agora."**
+- O celular vê o totem por uma **referência opaca** (uuid sorteado, `totem.ref`), nunca pelo número interno.
+- Na arrumação, a conexão acaba pelo que aconteceu **primeiro** (30 minutos, 90 s sem sinal ou 2 minutos sem "Sou eu"), com a
+  hora em que aconteceu. "Desconectar" no celular e a conta que vai para outro totem arrumam antes, para o histórico ficar com
+  o motivo real. Conectar trava a conta e depois os totens envolvidos **em ordem de número**; um impasse que ainda assim
+  aconteça vira erro claro ("Tente de novo"), nunca erro 500. Se o servidor diz que o totem já tem conta, a tela do totem
+  assume a conta (com a pergunta da H78) em vez de mostrar só o erro.

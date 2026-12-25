@@ -218,8 +218,8 @@ export const PERMISSOES_DAS_TABELAS = `
     -- desconecta (FUNCOES_DA_LOJA). A gestão e o worker não executam nenhuma (a revogação desconecta por um gatilho).
     REVOKE ALL ON totem_conta_codigo, totem_conta_conexao FROM erp_app, erp_worker;
     REVOKE EXECUTE ON FUNCTION totem_conta_sessao(text), totem_conta_arrumar(integer, timestamptz), totem_conta_codigo_novo(text, bytea),
-      totem_conta_situacao(text, bigint), totem_conta_encerrar(text, text), totem_conta_previa(text, text), totem_conta_conectar(text, text, integer),
-      totem_conta_do_celular(text), totem_conta_sair_celular(text) FROM erp_app, erp_worker;
+      totem_conta_situacao(text, bigint), totem_conta_encerrar(text, text), totem_conta_previa(text, text), totem_conta_conectar(text, text, uuid),
+      totem_conta_do_celular(text), totem_conta_sair_celular(text), totem_conta_confirmar(text) FROM erp_app, erp_worker;
 `;
 
 /**
@@ -474,11 +474,11 @@ export const FUNCOES_DA_LOJA: string[] = [
   // Só troca letras de um texto (sem tabela, sem SECURITY DEFINER): a única função do site que a loja executa.
   "site_slug(text)",
   "situacao_de_venda(integer, text, integer, timestamp with time zone)",
-  // A conta do app no totem (migração 0124, PR T3b; SECURITY DEFINER, estreitas): a prévia "Conectar ao Totem X?", conectar
-  // (código de uso único, 2 minutos, só daquele totem), a conexão aberta da própria conta e "Desconectar". Recebem o segredo
+  // A conta do app no totem (migração 0124, PR T3b; SECURITY DEFINER, estreitas): a prévia "Conectar ao Totem X?" (o totem
+  // pela referência opaca, nunca pelo número), conectar (código de uso único, 2 minutos, só daquele totem), a conexão aberta da própria conta e "Desconectar". Recebem o segredo
   // da sessão da conta e acham tudo pelo resumo no banco; a loja não lê nem grava as tabelas.
   "totem_conta_previa(text, text)",
-  "totem_conta_conectar(text, text, integer)",
+  "totem_conta_conectar(text, text, uuid)",
   "totem_conta_do_celular(text)",
   "totem_conta_sair_celular(text)",
   "turno_em(integer, timestamp with time zone)",
@@ -534,6 +534,8 @@ export const FUNCOES_DO_TOTEM: string[] = [
   "totem_conta_codigo_novo(text, bytea)",
   "totem_conta_situacao(text, bigint)",
   "totem_conta_encerrar(text, text)",
+  // H78 (revisão do PR 442, M1): "Sou eu" na pergunta da conexão que chegou.
+  "totem_conta_confirmar(text)",
 ];
 
 /** O SQL das permissões do papel do totem (o papeis.ts aplica a cada implantação; os testes também). */

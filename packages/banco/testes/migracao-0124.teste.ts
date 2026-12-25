@@ -62,17 +62,19 @@ const ida = async () => {
 };
 
 const TABELAS = ["totem_conta_codigo", "totem_conta_conexao"];
-const DO_TOTEM = ["totem_conta_codigo_novo(text, bytea)", "totem_conta_situacao(text, bigint)", "totem_conta_encerrar(text, text)"];
-const DO_CELULAR = ["totem_conta_previa(text, text)", "totem_conta_conectar(text, text, integer)", "totem_conta_do_celular(text)", "totem_conta_sair_celular(text)"];
+const DO_TOTEM = ["totem_conta_codigo_novo(text, bytea)", "totem_conta_situacao(text, bigint)", "totem_conta_encerrar(text, text)", "totem_conta_confirmar(text)"];
+const DO_CELULAR = ["totem_conta_previa(text, text)", "totem_conta_conectar(text, text, uuid)", "totem_conta_do_celular(text)", "totem_conta_sair_celular(text)"];
 const tabelas = async () => (await q<{ t: string }>("SELECT table_name AS t FROM information_schema.tables WHERE table_name = ANY($1) ORDER BY 1", [TABELAS])).map((x) => x.t);
 const funcoes = async () => (await q<{ f: string }>("SELECT p.proname AS f FROM pg_proc p WHERE p.proname LIKE 'totem\\_conta\\_%' ORDER BY 1")).map((x) => x.f);
 const gatilhoDaRevogacao = async () => (await q<{ n: number }>("SELECT count(*)::int AS n FROM pg_trigger WHERE tgname = 'totem_conta_ao_revogar'"))[0]!.n;
+const temRef = async () => (await q<{ n: number }>("SELECT count(*)::int AS n FROM information_schema.columns WHERE table_name = 'totem' AND column_name = 'ref'"))[0]!.n === 1;
 
 describe("migração 0124: a conta do app no totem; ida, volta, ida e volta recusada com dados", () => {
   it("ida, volta sem dados, ida de novo e volta recusada com um código do QR", { timeout: 120_000 }, async () => {
     expect(await tabelas()).toEqual([]);
     expect(await funcoes()).toEqual([]);
     expect(await gatilhoDaRevogacao()).toBe(0);
+    expect(await temRef()).toBe(false);
 
     // 1. Ida.
     await ida();
@@ -84,14 +86,17 @@ describe("migração 0124: a conta do app no totem; ida, volta, ida e volta recu
       "totem_conta_codigo_novo",
       "totem_conta_conectar",
       "totem_conta_conexao_guardar",
+      "totem_conta_confirmar",
       "totem_conta_do_celular",
       "totem_conta_encerrar",
       "totem_conta_previa",
+      "totem_conta_ref_nao_muda",
       "totem_conta_sair_celular",
       "totem_conta_sessao",
       "totem_conta_situacao",
     ]);
     expect(await gatilhoDaRevogacao()).toBe(1);
+    expect(await temRef()).toBe(true);
     const permissoes = await q<{ f: string; definer: boolean; config: string[]; publico: boolean; totem: boolean; loja: boolean; app: boolean; worker: boolean }>(
       `SELECT p.oid::regprocedure::text AS f, p.prosecdef AS definer, p.proconfig AS config,
          has_function_privilege('public', p.oid, 'EXECUTE') AS publico, has_function_privilege('erp_totem', p.oid, 'EXECUTE') AS totem,
@@ -125,6 +130,7 @@ describe("migração 0124: a conta do app no totem; ida, volta, ida e volta recu
     expect(await tabelas()).toEqual([]);
     expect(await funcoes()).toEqual([]);
     expect(await gatilhoDaRevogacao()).toBe(0);
+    expect(await temRef()).toBe(false);
 
     // 3. Ida de novo; com um código do QR registrado, a volta é recusada e a 0124 continua aplicada.
     await ida();
@@ -134,6 +140,8 @@ describe("migração 0124: a conta do app no totem; ida, volta, ida e volta recu
     )[0]!.id;
     const pessoa = (await q<{ id: number }>("INSERT INTO usuario (nome, login, senha_hash) VALUES ('Pessoa Fictícia', 'pessoa.ficticia.0124', 'x') RETURNING id"))[0]!.id;
     const totem = (await q<{ id: number }>("INSERT INTO totem (unidade_id, nome, criado_por) VALUES ($1, 'Totem de teste', $2) RETURNING id", [unidade, pessoa]))[0]!.id;
+    // A referência do totem é sorteada e nunca muda.
+    await expect(q("UPDATE totem SET ref = gen_random_uuid() WHERE id = $1", [totem])).rejects.toThrow(/referência do totem não muda/);
     await q("INSERT INTO totem_conta_codigo (totem_id, resumo) VALUES ($1, sha256('codigo-ficticio'))", [totem]);
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/A 0124 não volta/);
     expect((await q<{ v: string }>("SELECT max(versao) AS v FROM migracao_aplicada WHERE versao <= '0124'"))[0]!.v).toBe("0124");

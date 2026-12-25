@@ -7,6 +7,7 @@ import type {
   CobrancaPix,
   ContaNoTotem,
   Descanso as DadosDoDescanso,
+  SituacaoDaConta,
   FonteDoTotem,
   ModoDeComer,
   MotivoParaDesconectar,
@@ -84,6 +85,8 @@ export function Totem() {
   const [escala, setEscala] = useState(1);
   const [conta, setConta] = useState<ContaNoTotem | null>(null);
   const [cartaoDoApp, setCartaoDoApp] = useState<CartaoDoApp>(QR_FECHADO);
+  /** H78: a conta que chegou pelo QR e espera o "Sou eu" (só o primeiro nome). Até lá, não vale. */
+  const [porConfirmar, setPorConfirmar] = useState<string | null>(null);
   const chave = useRef(0);
   const cobrancaRef = useRef<CobrancaPix | null>(null);
   cobrancaRef.current = cobranca;
@@ -91,6 +94,8 @@ export function Totem() {
   contaRef.current = conta;
   const cartaoRef = useRef<CartaoDoApp>(QR_FECHADO);
   cartaoRef.current = cartaoDoApp;
+  const porConfirmarRef = useRef<string | null>(null);
+  porConfirmarRef.current = porConfirmar;
 
   // A fonte só existe no navegador (a fictícia lê o endereço da página).
   useEffect(() => setFonte(escolherFonte(window.location.search)), []);
@@ -138,10 +143,12 @@ export function Totem() {
    */
   const desconectar = useCallback(
     (motivo: MotivoParaDesconectar) => {
-      const havia = contaRef.current !== null || cartaoRef.current.estado === "qr";
+      const havia = contaRef.current !== null || porConfirmarRef.current !== null || cartaoRef.current.estado === "qr";
       contaRef.current = null;
+      porConfirmarRef.current = null;
       cartaoRef.current = QR_FECHADO;
       setConta(null);
+      setPorConfirmar(null);
       setCartaoDoApp(QR_FECHADO);
       if (havia && fonte) void fonte.desconectarConta(motivo).catch(() => undefined);
     },
@@ -261,15 +268,9 @@ export function Totem() {
       try {
         const s = await fonte.situacaoDaConta(id);
         if (parar) return;
-        if (s.estado === "conectado") {
+        if (s.estado === "confirmar" || s.estado === "conectado") {
           parar = true;
-          contaRef.current = s.conta;
-          setConta(s.conta);
-          setCartaoDoApp(QR_FECHADO);
-          setJanela(null);
-          setFolha(null);
-          setTela("inicio");
-          setToast(`Olá${s.conta.primeiroNome ? `, ${s.conta.primeiroNome}` : ""}! Agora escolha onde vai comer`);
+          assumirConta(s);
         } else if (s.estado === "livre") {
           parar = true;
           setCartaoDoApp({ estado: "vencido" });
@@ -284,8 +285,9 @@ export function Totem() {
     };
   }, [fonte, cartaoDoApp]);
 
-  // Conta conectada: continua conectada? (o celular pode ter desconectado; o totem pode ter sido revogado)
-  const conectada = conta !== null;
+  // Conta conectada (ou esperando o "Sou eu"): continua? (o celular pode ter desconectado; o totem pode ter sido revogado; sem
+  // o "Sou eu" em 2 minutos, ela acaba sozinha)
+  const conectada = conta !== null || porConfirmar !== null;
   useEffect(() => {
     if (!fonte || !conectada) return;
     let parar = false;
@@ -293,12 +295,16 @@ export function Totem() {
       try {
         const s = await fonte.situacaoDaConta(null);
         if (parar) return;
-        if (s.estado === "conectado")
-          setConta((c) => (c && c.primeiroNome === s.conta.primeiroNome && c.pontos === s.conta.pontos ? c : s.conta));
-        else {
+        if (s.estado === "conectado") {
+          if (porConfirmarRef.current === null)
+            setConta((c) => (c && c.primeiroNome === s.conta.primeiroNome && c.pontos === s.conta.pontos ? c : s.conta));
+        } else if (s.estado !== "confirmar") {
+          const eraConta = contaRef.current !== null;
           contaRef.current = null;
+          porConfirmarRef.current = null;
           setConta(null);
-          setToast("Sua conta saiu deste totem. O pedido continua aqui.");
+          setPorConfirmar(null);
+          if (eraConta) setToast("Sua conta saiu deste totem. O pedido continua aqui.");
         }
       } catch {
         // Sem resposta agora: tenta de novo na próxima volta.
@@ -315,6 +321,27 @@ export function Totem() {
     const t = window.setTimeout(() => setToast(null), 2_200);
     return () => window.clearTimeout(t);
   }, [toast]);
+
+  /**
+   * A conta chegou (pelo QR ou já estava ligada, B4 da revisão do PR 442). H78: se ainda não confirmou, o totem pergunta
+   * "Você é Ana?" e nada mais muda; confirmada, aparece no topo. Sempre em "Onde você vai comer?" (H11): nunca pula a escolha.
+   */
+  function assumirConta(s: Extract<SituacaoDaConta, { estado: "confirmar" | "conectado" }>) {
+    setCartaoDoApp(QR_FECHADO);
+    setJanela(null);
+    setFolha(null);
+    setTela("inicio");
+    if (s.estado === "confirmar") {
+      porConfirmarRef.current = s.primeiroNome;
+      setPorConfirmar(s.primeiroNome);
+      return;
+    }
+    porConfirmarRef.current = null;
+    setPorConfirmar(null);
+    contaRef.current = s.conta;
+    setConta(s.conta);
+    setToast(`Olá${s.conta.primeiroNome ? `, ${s.conta.primeiroNome}` : ""}! Agora escolha onde vai comer`);
+  }
 
   const ir = useCallback(
     (t: Tela) => {
@@ -439,14 +466,41 @@ export function Totem() {
     conta,
     cartaoDoApp,
     pedirQrDaConta: () => {
-      if (contaRef.current) return;
+      if (contaRef.current || porConfirmarRef.current) return;
       setJanela(null);
       setFolha(null);
       setTela("inicio");
       fonte
         .qrDaConta()
         .then((qr) => setCartaoDoApp({ estado: "qr", qr }))
-        .catch((e) => setCartaoDoApp({ estado: "erro", mensagem: e instanceof Error ? e.message : "Não deu para mostrar o código agora. Peça sem a conta ou tente de novo." }));
+        .catch(async (e) => {
+          // B4: o servidor diz que já há conta ligada (o celular conectou enquanto a tela não via): assume, com o "Sou eu".
+          const s = await fonte.situacaoDaConta(null).catch(() => null);
+          if (s && (s.estado === "confirmar" || s.estado === "conectado")) return assumirConta(s);
+          setCartaoDoApp({ estado: "erro", mensagem: e instanceof Error ? e.message : "Não deu para mostrar o código agora. Peça sem a conta ou tente de novo." });
+        });
+    },
+    porConfirmar,
+    souEu: () => {
+      fonte
+        .confirmarConta()
+        .then((s) => {
+          if (s.estado === "conectado") assumirConta(s);
+          else {
+            desconectar("nao_sou_eu");
+            setToast("A conexão não vale mais. Toque em Tenho o app de novo.");
+          }
+        })
+        .catch(() => setToast("Não conseguimos confirmar agora. Tente de novo."));
+    },
+    naoSouEu: () => {
+      desconectar("nao_sou_eu");
+      setToast("Pronto: essa conta saiu. Se você tem o app, aponte a câmera para o código novo.");
+      // Um QR novo na hora (o anterior já foi usado pela outra pessoa).
+      fonte
+        .qrDaConta()
+        .then((qr) => setCartaoDoApp({ estado: "qr", qr }))
+        .catch(() => undefined);
     },
     fecharQrDaConta: () => desconectar("cancelar"),
     sairDaConta: () => {
