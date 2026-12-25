@@ -117,7 +117,15 @@ O teste de carga do Portão 3 (`docs/portao3/carga-2026-12-25.md`, gargalos G1 e
    leitura, a próxima pessoa não entrava na mesa (42 de 88 entradas recusadas com 429 já no 1x). **Agora cada grupo de
    rota tem o próprio contador** (`mesa:<grupo>:cel`, `mesa:<grupo>:ip`, `mesa:<grupo>:mesa`), como a loja online
    (`loja:<rota>:ip`), e a conta vai do mais particular ao mais geral (celular, IP, mesa): quem passou do próprio
-   limite para ali e não gasta o contador da mesa inteira. Limites por minuto (`LIMITES_DA_MESA` em
+   limite para ali e não gasta o contador da mesa inteira.
+   **O contador da mesa só conta quem está nela** (revisão do PR 464, M2): pedido sem sessão valendo nesta mesa (sem
+   cookie, cookie inventado, de outra mesa, de comanda fechada ou paga, celular tirado) conta só por celular e por IP;
+   antes, alguém de fora esgotava o contador e o cliente da mesa recebia 429 ao chamar (20 POSTs) ou a página parava de
+   atualizar (1800 GETs). Duas exceções, em que a mesa conta todos: **entrar** (ainda não há sessão; por isso lá o limite
+   por IP, 20, fica abaixo do da mesa, 30, e um IP sozinho não fecha a entrada da mesa) e **sem IP conhecido** (fora do
+   nosso proxy, `CONFIAR_PROXY` diferente de 1: só desenvolvimento e testes; homologação e treino usam 1), para o pedido
+   sem sessão nunca ficar sem limite nenhum. Conferir a sessão custa uma consulta a mais por pedido com cookie, depois
+   de passar pelos limites de celular e IP. Limites por minuto (`LIMITES_DA_MESA` em
    `apps/loja/src/servidor/mesa.ts`), com as hipóteses da carga (47 lugares, ~26 celulares no almoço cheio, leitura a
    cada 2 s = 30 por minuto por celular, ~4 comandas novas no pior minuto, o salão inteiro podendo estar num IP só pelo
    Wi-Fi da loja):
@@ -135,9 +143,20 @@ O teste de carga do Portão 3 (`docs/portao3/carga-2026-12-25.md`, gargalos G1 e
    esperam o mesmo cálculo; um cálculo que falhou não fica guardado. Consequência aceita: a página pode mostrar por até
    5 s um item que acabou de esgotar ou de "acabou" (RC-09). Nunca vende por isso: lançar pelo celular e enviar pelo
    atendente conferem a venda de novo no banco, na transação (RC-01); o guardado é só para a leitura. O domínio continua
-   sem memória: `verMesaPublica` recebe de onde vem o cardápio (padrão: calcula na hora).
+   sem memória: `verMesaPublica` recebe de onde vem o cardápio (padrão: calcula na hora). Um guardado por unidade: a
+   mesa de outra loja nunca vê o cardápio da primeira.
 
-Testes: `apps/loja/testes/mesa-api.teste.ts` (PostgreSQL real), com sabotagem de cada parte.
+3. **Riscos aceitos, anotados na revisão do PR 464 (baixos):**
+   - **B1:** se os clientes usarem o Wi-Fi da loja (um IP só para o salão), um aparelho nessa rede que insista no entrar
+     (20 por minuto) barra a entrada de todo o salão por até 1 minuto. Depende da resposta do responsável sobre o Wi-Fi
+     aberto aos clientes; se houver, rever o limite do entrar por IP (ou contar pelo aparelho).
+   - **B2:** 3600 leituras por minuto por IP deixam uma rede abusiva ler muito mais que antes. Cada leitura agora é barata
+     (cardápio na memória) e o contador da mesa só conta quem está nela; medir de novo no cenário (c) da carga.
+   - **B3:** o guardado vence pelo horário em que o cálculo COMEÇOU: com o banco lento, se um cálculo passar do prazo,
+     a leitura seguinte começa outro, e por um tempo dois cálculos andam juntos. Só perde desempenho, nunca dá dado errado.
+
+Testes: `apps/loja/testes/mesa-api.teste.ts` (PostgreSQL real), com sabotagem de cada parte. Os testes do limite usam um
+relógio fixo para a janela do minuto (`usarRelogioDoLimite`, só nos testes), então não dependem do segundo em que começam.
 
 ## Consequências
 - A tela Produção ainda não mostra os pedidos enviados: isso é a E14 (o ticket e a outbox já nascem).

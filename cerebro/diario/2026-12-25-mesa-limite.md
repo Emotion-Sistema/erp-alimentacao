@@ -31,6 +31,24 @@
 - Reusar `LOJA_CACHE_SEGUNDOS` (mesmo app, mesmo significado), em vez de criar outra variável; os testes de tela já
   usam 0. O código da loja online não foi tocado (outro agente está nele): a leitura da variável foi repetida no mesa.ts.
 
+## Rodada 2 (revisão do PR 464: reprovado sem achado alto; M1, M2, M3 corrigidos)
+- **M1:** os testes do limite esperavam a virada do minuto (`naMesmaJanela`, margem de 20 a 30 s) e podiam estourar o
+  limite de 20 s do teste. Agora o limitador aceita um relógio (`limitarRequisicoes(db, chaves, agora)`) e o servidor da
+  mesa tem `usarRelogioDoLimite` para os testes: cada teste conta num minuto do futuro só dele. Rodado começando nos
+  segundos :00, :35, :41 e :55: 20 de 20 nas quatro; o teste mais longo leva ~3 s.
+- **M2:** o contador da mesa só conta quem tem sessão valendo nela (`celularEstaNaMesa`, no domínio). Exceções: entrar
+  (a mesa conta todos; o IP 20 fica abaixo da mesa 30) e sem IP conhecido (fora do proxy: a mesa conta todos, para nunca
+  ficar sem limite). Prova do revisor como teste: um IP de fora, sem cookie, com cookies inventados e com o de outra mesa,
+  faz 20 chamados e 50 leituras; o cliente da mesa, de outro IP, recebe 200 nos dois e o contador da mesa não sobe.
+- **M3:** teste com uma 2ª unidade: o prato "acabou" só na loja 1; com o cache ligado, a mesa da loja 1 vê "acabou" e a
+  da loja 2 vê "disponível", 2 cálculos (um por loja).
+- Baixos B1 a B3 anotados na decisão 0034 e no PR.
+- Sabotagens da rodada 2 (todas vermelhas): mesa conta todos (1 teste), entrar só com sessão (1), sem IP sem limite (2),
+  chave fixa do cache (2), contador único (6), mesa antes do celular (4).
+- Ambiente: uma execução de sabotagem parou no preparo do banco (53200 "out of shared memory" no DROP SCHEMA, as outras
+  sessões recriando os bancos delas ao mesmo tempo; o preparo tenta 6 vezes). Rodada de novo, deu o esperado.
+
 ## Pendências
 - Medir de novo o cenário (c) da carga depois que este PR entrar.
 - A carga pôs cada celular num IP; se a loja tiver Wi-Fi aberto aos clientes, vale um cenário com todos num IP só.
+- Resposta do responsável sobre o Wi-Fi aberto aos clientes (B1).

@@ -11,6 +11,7 @@ import { type Banco } from "@erp/banco";
 import { bancoDaLoja } from "./banco";
 import {
   cardapioDaUnidade,
+  celularEstaNaMesa,
   chamarPelaMesa,
   ligarClubePelaMesa,
   paraOutraPessoaPelaMesa,
@@ -94,6 +95,8 @@ type Acao = (db: Banco, codigo: string, segredo: string | null, req: Request) =>
  * somavam no mesmo contador, e a leitura a cada 2 s gastava o limite do "Chamar o atendente" (em ~20 s) e o do entrar da
  * mesa (em 1 minuto). Hipóteses (carga de 25/12/2026): 47 lugares, ~26 celulares no almoço cheio, a página lê a cada 2 s
  * (30 por minuto por celular), ~4 comandas novas no pior minuto; a rede Wi-Fi da loja pode pôr o salão inteiro num IP só.
+ * "Mesa" conta só os celulares com sessão valendo nela, salvo no entrar (todos) e sem IP conhecido (todos): ver
+ * MESA_CONTA_TODOS abaixo.
  */
 export const LIMITES_DA_MESA = {
   // 30 leituras por minuto por celular; 90 = a página aberta em até 3 abas. Por IP: o salão inteiro no Wi-Fi da loja
@@ -101,7 +104,7 @@ export const LIMITES_DA_MESA = {
   ler: { celular: 90, ip: 3600, mesa: 1800 },
   // Entrar cria uma linha no banco. Por celular: 10 tentativas (nome recusado, toque repetido). Por IP: ~4 comandas
   // novas × 2 a 3 celulares no pior minuto, no mesmo Wi-Fi (até 12), com folga: 20. Por mesa: 30 (a mesa cheia e quem
-  // tenta de novo).
+  // tenta de novo). O IP TEM que ficar abaixo da mesa: no entrar a mesa conta todos, e um IP sozinho não pode fechá-la.
   entrar: { celular: 10, ip: 20, mesa: 30 },
   // Marcar, mudar, tirar, "Encerrei" e o Clube: um toque por segundo por celular; por IP e por mesa, 300.
   marcar: { celular: 60, ip: 300, mesa: 300 },
@@ -112,9 +115,25 @@ export const LIMITES_DA_MESA = {
 type GrupoDaRota = keyof typeof LIMITES_DA_MESA;
 
 /**
- * Embrulha cada rota: confere a origem do POST e o limite do grupo (por celular; por IP: uma rede de Wi-Fi tem várias
- * pessoas; por mesa) antes de qualquer regra. Do mais particular ao mais geral: quem passou do próprio limite (o celular,
- * o IP) para ali e não gasta o contador da mesa inteira, como a loja online faz com o teto geral.
+ * O contador da mesa inteira só conta quem está nela (revisão do PR 464, M2): pedido sem sessão valendo nesta mesa (sem
+ * cookie, cookie inventado, de outra mesa ou de comanda fechada) conta só por celular e por IP. Exceções:
+ * - entrar: ainda não há sessão, então a mesa conta todos; por isso lá o limite por IP (20) é menor que o da mesa (30), e
+ *   um IP sozinho não fecha a entrada da mesa;
+ * - sem IP conhecido (fora do nosso proxy, CONFIAR_PROXY diferente de 1: só desenvolvimento e testes), a mesa conta todos,
+ *   como antes, para o pedido sem sessão nunca ficar sem limite nenhum.
+ */
+const MESA_CONTA_TODOS: ReadonlySet<GrupoDaRota> = new Set(["entrar"]);
+
+/** Só nos testes: um relógio fixo para a janela do minuto do limite (sem ele, o relógio do banco). */
+let relogioDoLimite: () => Date | undefined = () => undefined;
+export function usarRelogioDoLimite(fn: () => Date | undefined) {
+  relogioDoLimite = fn;
+}
+
+/**
+ * Embrulha cada rota: confere a origem do POST e o limite do grupo antes de qualquer regra. Do mais particular ao mais
+ * geral (celular, IP, mesa): quem passou do próprio limite para ali e não gasta o contador seguinte, como a loja online
+ * faz com o teto geral. O contador da mesa vem por último e só para quem está nela (acima).
  */
 function rota(acao: Acao, grupo: GrupoDaRota) {
   const limites = LIMITES_DA_MESA[grupo];
@@ -125,11 +144,17 @@ function rota(acao: Acao, grupo: GrupoDaRota) {
       const segredo = lerCookie(req);
       const db = obterBanco();
       const quem = ip(req);
-      await limitarRequisicoes(db, [
-        ...(segredo ? [{ chave: chaveDoLimite(`mesa:${grupo}:cel`, segredo), maximo: limites.celular }] : []),
-        ...(quem ? [{ chave: chaveDoLimite(`mesa:${grupo}:ip`, quem), maximo: limites.ip }] : []),
-        { chave: chaveDoLimite(`mesa:${grupo}:mesa`, codigo), maximo: limites.mesa },
-      ]);
+      const agora = relogioDoLimite();
+      await limitarRequisicoes(
+        db,
+        [
+          ...(segredo ? [{ chave: chaveDoLimite(`mesa:${grupo}:cel`, segredo), maximo: limites.celular }] : []),
+          ...(quem ? [{ chave: chaveDoLimite(`mesa:${grupo}:ip`, quem), maximo: limites.ip }] : []),
+        ],
+        agora,
+      );
+      if (MESA_CONTA_TODOS.has(grupo) || !quem || (await celularEstaNaMesa(db, codigo, segredo)))
+        await limitarRequisicoes(db, [{ chave: chaveDoLimite(`mesa:${grupo}:mesa`, codigo), maximo: limites.mesa }], agora);
       return await acao(db, codigo, segredo, req);
     } catch (e) {
       return respostaDeErro(e);
