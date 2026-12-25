@@ -91,6 +91,13 @@ const EXECUTORES: Record<string, Executor> = {
   },
   "pronto-mais-antigo": (page) => tocarTodos(page, memoria.cartaoDoAuxiliar!, "Pronto"),
   "codigo-do-autenticador": codigoDoAutenticador,
+  "aba-com-motoboy": async (page) => {
+    // O nome da aba muda quando a contagem chega ("Com motoboy" e depois "Com motoboy 1"): espera a contagem e toca.
+    const aba = page.locator("main").getByRole("tab", { name: /^Com motoboy \d+$/ });
+    await expect(aba).toBeVisible();
+    await aba.click();
+    await expect(aba).toHaveAttribute("aria-selected", "true");
+  },
   "motoboy-no-turno": async (page) => {
     // O motoboy entra no celular dele (outro aparelho): fica no turno e a tela do caixa segue.
     await aparelho("motoboy");

@@ -315,7 +315,8 @@ export const ROTEIROS: readonly Roteiro[] = [
         antes: "o motoboy na rua com a entrega da Joana (roteiro do motoboy) e o cliente sem o celular para mostrar o código.",
         passos: [
           { abrir: "Motoboys", caminho: "/caixa/motoboys" },
-          { tocar: "Com motoboy", texto: "Toque na aba **Com motoboy**." },
+          // A aba leva a contagem no nome ("Com motoboy 1"), que chega depois da tela: o teste toca pelo começo do nome.
+          { fazer: "Toque na aba **Com motoboy**.", id: "aba-com-motoboy" },
           { tocar: "Cliente sem o código", linha: "Entrega: Joana" },
           { dica: "Na loja de verdade, ligue para o cliente ANTES: ele confirma que pode entregar sem o código. Você nunca vê o código." },
           { escolher: "Entregar sem o código (o cliente confirmou por telefone)", em: "O que fazer" },
