@@ -3,6 +3,22 @@
 Atualizado em: 24/12/2026
 
 ## Em que pé estamos
+- **26/12, tarde (vale sobre os itens abaixo):**
+  - **PR 450 JUNTADO:** CI com a suíte em 3 partes (~6 min cada; PR 449 fechado). PR 453: responsável aceitou 5 min no
+    "Pronto" da TV e manter os limites por minuto do relógio (0053 H6 aprovada).
+  - **Portão 3 em preparação (ok do responsável, 26/12):** roteiro do ensaio pronto (PR 455, `docs/portao3/`; entregar ao
+    responsável só depois das correções de segurança, da carga e do T2a). Revisão de segurança parte B (site, totem,
+    infra) REPROVOU por 2 ALTOS na gestão: sem limite por IP no login (estranho trava o caixa com 5 tentativas) e corpo sem
+    tamanho (300 MB lidos sem sessão) → `fix/portao3-gestao-limites` (0130 se precisar; inclui M5 segundo fator);
+    médios/baixos → `fix/portao3-reforcos` (orçamento, CSP, kit sem `ERP_CHAVE_CLUBE`/`ENTREGA`, 0131 search_path,
+    overrides, actions por SHA). Relatório em `/tmp/.../scratchpad/portao3-seguranca-B.md` (efêmero; resumo aqui). Parte A
+    (loja/delivery) e teste de carga (`feat/portao3-carga`) rodando. Perguntas ao responsável na página: segundo fator
+    para financeiro e contador (rec. sim); aparelho cadastrado (rec. só cargos de dinheiro, depois do Portão 3).
+  - **Plano técnico T3b-2 e T2c** no cérebro (`cerebro/frentes/totens-plano-t3b2-t2c.md`, PR 456); 10 recomendações
+    perguntadas ao responsável (página). Migrações reservadas: 0125 T5, 0126 filas, 0127-0128 T3b-2, 0129 T2c, 0130-0131
+    Portão 3.
+  - Em andamento: T2a (fechando ALTO 1-2/MÉDIO 3-5 da revisão), T5 porta do cartão, fila de devoluções (PR 448), filas
+    em geral, testes frágeis, erro 57P01 do treino, PR 452 e PR 440 com a main nova.
 - **26/12, manhã (vale sobre os itens abaixo):**
   - JUNTADOS: 431 (H36 Pix 15 min), 437 (Pago do caixa fecha na mesma transação; "caixa fechado no meio" vira
     ErroDeRegra), 439 (totem na homologação: serviço `totem`, `totem.<domínio>`, `ERP_SENHA_TOTEM` gerada pelo

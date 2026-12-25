@@ -162,12 +162,19 @@ export const PERMISSOES_DAS_TABELAS = `
     -- Totens de autoatendimento (migração 0118, decisão 0066, PR T1a): a gestão cadastra o totem, gera e encerra os códigos
     -- de pareamento e revoga, só nas colunas dela (o código sem a hora: o banco põe a hora e o prazo); nunca lê o sal, o
     -- resumo do código nem o do token do aparelho, nem as tentativas de pareamento (só as funções do banco, chamadas pelo
-    -- papel do totem, gravam o pareamento). O worker não precisa de nada delas por enquanto (o batimento entra no PR T1b).
+    -- papel do totem, gravam o pareamento). O worker não lê nenhuma delas: a vigia do sinal (PR T1b) é uma função do banco.
     REVOKE ALL ON totem, totem_codigo, totem_tentativa FROM erp_app, erp_worker;
     GRANT SELECT (id, unidade_id, nome, criado_em, criado_por, pareado_em, pareado_por, revogado_em, revogado_por),
       INSERT (unidade_id, nome, criado_por), UPDATE (revogado_em, revogado_por) ON totem TO erp_app;
     GRANT SELECT (id, totem_id, criado_em, criado_por, expira_em, encerrado_em, encerramento),
       INSERT (totem_id, sal, resumo, criado_por), UPDATE (encerrado_em, encerramento) ON totem_codigo TO erp_app;
+    -- Batimento do totem (migração 0121, PR T1b): a última conexão só a batida grava (função do papel do totem); os episódios
+    -- "sem sinal" e os lembretes só a vigia grava (função do worker). A gestão só LÊ a última conexão (Configurações, Totens)
+    -- e, dos episódios, o número e quando acabaram (o alerta do episódio que acabou aparece resolvido pelo sistema). O worker,
+    -- nenhuma delas (só a função).
+    REVOKE ALL ON totem_conexao, totem_sem_sinal, totem_sem_sinal_lembrete FROM erp_app, erp_worker;
+    GRANT SELECT (totem_id, ultima_em) ON totem_conexao TO erp_app;
+    GRANT SELECT (id, fim_em) ON totem_sem_sinal TO erp_app;
     -- Funções (migração 0053): o aplicativo e o worker executam todas. Fica AQUI (e não só no papeis.ts) para os testes
     -- que aplicam estas permissões terem o mesmo que a implantação: num PostgreSQL novo (o CI), os papéis nascem depois
     -- das migrações, e as funções novas (como as da 0079, decisão 0061) ficavam sem EXECUTE para eles.
@@ -213,6 +220,10 @@ export const PERMISSOES_DAS_TABELAS = `
     -- (FUNCOES_DO_TOTEM).
     REVOKE EXECUTE ON FUNCTION totem_pareamento_tentar(text, text, text), totem_pareamento_usar(bigint, text), totem_do_token(text),
       totem_acesso_recusado(text, integer, text) FROM erp_app, erp_worker;
+    -- Migração 0121: a batida é só do papel do totem (FUNCOES_DO_TOTEM); a vigia do sinal (sem parâmetro), só do worker; a
+    -- regra com o instante (totem_sinal_vigiar_em), de nenhum papel (revisão do PR 440, B1: só a vigia e os testes, como dono).
+    REVOKE EXECUTE ON FUNCTION totem_batimento(text), totem_sinal_vigiar_em(timestamptz) FROM erp_app, erp_worker;
+    REVOKE EXECUTE ON FUNCTION totem_sinal_vigiar() FROM erp_app;
     -- Migração 0124 (PR T3b, a conta do app no totem): ninguém lê nem grava os códigos do QR e as conexões direto. O totem
     -- pede o QR, a situação e desconecta (FUNCOES_DO_TOTEM); o celular, pela loja, vê a prévia, conecta, vê a própria conexão e
     -- desconecta (FUNCOES_DA_LOJA). A gestão e o worker não executam nenhuma (a revogação desconecta por um gatilho).
@@ -520,7 +531,8 @@ export function permissoesDaLoja(): string {
  * PR T3a). Como o `erp_loja`, no lugar de `erp_app`, só com o mínimo. Por enquanto, só o aparelho, e NENHUMA tabela (revisão
  * do PR 430, B5): parear pelo código de uso único (o limite por IP fica dentro da função, pelo resumo do IP), achar o totem
  * pelo token e registrar a recusa de acesso na auditoria (sempre com o autor técnico `sistema.totem`); desde a 0124 (PR T3b),
- * o QR da conta do app, a situação da conexão e desconectar. São funções estreitas, SECURITY DEFINER, que acham tudo pelo
+ * o QR da conta do app, a situação da conexão e desconectar; desde a 0121 (PR T1b), a batida (`totem_batimento`, pelo resumo do
+ * token; grava só a última conexão do próprio totem, no máximo uma vez a cada 20 s). São funções estreitas, SECURITY DEFINER, que acham tudo pelo
  * resumo no banco. Nada de sequência, nada de tabela temporária. O cardápio,
  * o pedido e o pagamento entram nos PRs seguintes (T2a, T3a), AQUI e no teste `totens.teste.ts`.
  */
@@ -529,6 +541,7 @@ export const FUNCOES_DO_TOTEM: string[] = [
   "totem_pareamento_usar(bigint, text)",
   "totem_do_token(text)",
   "totem_acesso_recusado(text, integer, text)",
+  "totem_batimento(text)",
   // A conta do app no totem (migração 0124, PR T3b): o QR de uso único, a situação (só o primeiro nome e os pontos, H15) e
   // desconectar (H16). Pelo resumo do token do aparelho, como as de cima.
   "totem_conta_codigo_novo(text, bytea)",
