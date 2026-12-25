@@ -551,7 +551,7 @@ export const MODELOS = {
       },
       missao: textoLongo("Missão", 400),
       visao: textoLongo("Visão", 400),
-      valores: { tipo: "lista", rotulo: "Valores", item: textoCurto("Valor", 120), min: 1, max: 8, nomeDoItem: "valor" },
+      valores: { tipo: "lista", rotulo: "Valores", item: textoCurto("Valor", 160), min: 1, max: 8, nomeDoItem: "valor" },
       valoresDaCasa: {
         tipo: "repetir",
         rotulo: "O jeito da casa (aparece no Início)",

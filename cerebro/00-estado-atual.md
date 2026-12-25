@@ -3,6 +3,23 @@
 Atualizado em: 24/12/2026
 
 ## Em que pé estamos
+- **25/12, noite (vale sobre os itens abaixo):**
+  - **Totens em construção** ("pode começar o totem pela passagem"): `feat/totem-t1a-aparelho` (migração **0118**, H35 =
+    sócios, administrador e programador gerenciam) rodando. **PR 429 JUNTADO**: esqueleto `apps/totem` (porta 3003, 26 telas
+    do protótipo, fonte de dados fictícia atrás de `apps/totem/fonte/tipos.ts`; `escolherFonte` é o ponto que T1a/T2a/T2b
+    trocam; `pnpm teste:totem`). **H36 (responsável: "Esperar os 15 min")**: na tela do Pix a inatividade não conta; PR 431
+    (auto-merge). H7 ("vende no totem") entra no T2a, ligada por padrão. Fora do esqueleto, para o T3b: "Tenho o app",
+    Clube, repetir pedido, continuar no celular; "CPF na nota" espera o contador. Totem não sobe na homologação (compose).
+  - **PR 427 JUNTADO** (66c4c81; 0115): presente "desconto em produto" no QR da mesa; travas da rodada numa vez só (H207);
+    "Confirmar com o atendente" conferido no banco (H208); H201 no texto das regras e na P15 do jurídico.
+  - **Em correção depois do revisor:** PR 426 (Entregue do atendente: CI vermelho por nome de teste com "atendente";
+    testes de corrida determinísticos; repetir Entregue em pedido cancelado dá conflito) e PR 428 (desconto por item na
+    nota, 0117: gravar no Pagar os itens do Clube online, não recalcular pela categoria atual; `mesmaVenda` com teste;
+    rateio do caixa/cortesia marcado como hipótese para o contador).
+  - **Cultura da empresa recebida** (documento de RH, 25/12): missão, visão e 8 valores. `feat/site-cultura-oficial`
+    (migração **0119**, só troca o texto provisório se ninguém editou no painel) e `cerebro/empresa/cultura.md`. Falta só a
+    **história da casa** (pendência na página).
+  - Página de andamento: obra "totens" e etapas T1a-T8 no roteiro.
 - **25/12, fim da tarde (vale sobre os itens abaixo):**
   - **Ordem nova do responsável:** os **TOTENS vêm antes do Portão 3** ("Antes disso, temos um chat 'Arquitetura totens
     inteligentes de autoatendimento'..."). A passagem chegou no **PR 424** (`claude/totem-passagem-1798195562`:
