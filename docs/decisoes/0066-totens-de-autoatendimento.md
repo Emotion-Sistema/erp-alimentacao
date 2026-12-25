@@ -510,11 +510,19 @@ Mais hipóteses (para o "ok"):
   nasce **na transação que cria o pedido** (o "Pagar"); depois disso, nunca mais (nem quando ela vence); **uma por rodada**; no
   máximo **25 minutos** (o "Pagar" pede 20: 15 do Pix mais 5 de folga); a linha só entra nessa reserva; todo pedido que o totem
   abre termina a transação com a cobrança, que conta nos **2 esperando o Pix por totem**; e o Pix do totem vence em no máximo
-  **16 minutos** da gravação da cobrança (o worker encerra logo depois). **Pior caso real** (servidor do totem invadido): cada
+  **16 minutos** da gravação da cobrança (o worker encerra logo depois). Desde a migração **0135**, quando o totem encerra a
+  própria cobrança ("falhou"), a reserva daquele pedido é solta na mesma transação, e o pedido do totem com reserva ativa conta
+  nos 2 esperando o Pix (antes, 4 "Pagar" seguidos encerrados pelo próprio totem deixavam 4 reservas). **Pior caso real** (servidor do totem invadido): cada
   pedido segura estoque por no máximo 25 minutos, mas como a quantidade de cada linha só é conferida no código, um pedido pode
   reservar TODO o insumo; e como o limite de **60 pedidos por hora** também é só do código, repetindo o "Pagar" ele mantém o
   estoque preso (o cardápio mostra "esgotado") enquanto estiver invadido. Nunca baixa nem cria estoque; a baixa de verdade, no
-  envio, é sempre pela ficha (gestão e worker). Sai do ar revogando o totem ou trocando a senha do papel.
+  envio, é sempre pela ficha (gestão e worker). **Como parar:** revogar só o aparelho afetado NÃO basta, porque pelo H57 o
+  servidor invadido grava em nome de qualquer totem pareado da casa. A saída é **trocar a senha do papel** (`ERP_SENHA_TOTEM`)
+  ou **revogar todos os totens**; o estoque volta sozinho em até **25 minutos** (o prazo máximo da reserva).
+  **Próximo passo (não feito agora; tetos simples sugeridos pelo revisor na 4ª revisão do PR 443):**
+  (a) a linha da reserva do totem só aceita item do estoque que esteja nas fichas dos produtos do pedido;
+  (b) a soma das reservas do totem e do online, por item, não passa da parte do livre (`porcentoGeralDoLivre`, Configurações,
+  Loja online), conferida no banco. Com os dois, o pior caso deixa de ser "todo o insumo".
 - **H57** O papel do totem não prova no banco QUAL totem está falando ao gravar (o `totem_id` do pedido e a mudança da cobrança
   para "aguardando" ou "falhou"): o servidor do totem recebe os tokens de todos os aparelhos. Risco aceito: um servidor do totem
   adulterado poderia gravar pedido em nome de outro totem da mesma casa ou encerrar a cobrança de outro totem que ainda espera o
