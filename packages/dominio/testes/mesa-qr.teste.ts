@@ -34,7 +34,7 @@ import {
   verPedido,
   type Ator,
 } from "../src/index";
-import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
+import { atorDoCargo, bancoDeTeste, naMesmaJanela, prepararDados } from "./apoio";
 
 let db: Banco;
 let gerente: Ator;
@@ -247,10 +247,14 @@ describe("cada celular é um cliente", () => {
 
 describe("limite de requisições", () => {
   it("acima do máximo na janela do minuto: bloqueado", async () => {
-    const k = `teste:${randomUUID()}`;
-    await limitarRequisicoes(db, [{ chave: k, maximo: 2 }]);
-    await limitarRequisicoes(db, [{ chave: k, maximo: 2 }]);
-    expect((await erroDe(limitarRequisicoes(db, [{ chave: k, maximo: 2 }]))).codigo).toBe("bloqueado");
+    // Janela fixa (o minuto do relógio do banco): as 3 chamadas numa janela só, com uma chave nova a cada vez.
+    const terceira = await naMesmaJanela(db, ["minuto"], async () => {
+      const k = `teste:${randomUUID()}`;
+      await limitarRequisicoes(db, [{ chave: k, maximo: 2 }]);
+      await limitarRequisicoes(db, [{ chave: k, maximo: 2 }]);
+      return (await erroDe(limitarRequisicoes(db, [{ chave: k, maximo: 2 }]))).codigo;
+    });
+    expect(terceira).toBe("bloqueado");
   });
 
   it("tirar da mesa leva junto os itens não enviados do celular; o envio da mesa não os leva", async () => {

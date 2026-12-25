@@ -162,8 +162,17 @@ export function vendaParaQuemVe(v: VendaDaNota, pode: { funcionario: boolean; co
     const f = formaEscondida(p.forma) ? FORMA_ESCONDIDA : p.forma;
     pagamentos.set(f, (pagamentos.get(f) ?? 0) + p.valorCentavos);
   }
+  // A parte do desconto fora dos itens só existe com o desconto de funcionário da loja online (que vale sobre a entrega): sem
+  // funcionarios.consumo ela sai (revisão do PR 428, BAIXO 4); continua dentro do desconto da nota (`descontoCentavos`).
+  // E o desconto de cada item também sai quando o tipo fica escondido ou quando há essa parte (2ª revisão do PR 428, BAIXO 2):
+  // senão o desconto da nota menos a soma dos itens daria a parte escondida, e os itens diriam quais foram do convênio. A
+  // gaveta mostra então só o desconto total.
+  const { descontoForaDosItensCentavos, ...resto } = v;
+  const semPorItem = descontoEscondido(v.descontoTipo) || (!pode.funcionario && (descontoForaDosItensCentavos ?? 0) > 0);
   return {
-    ...v,
+    ...resto,
+    itens: semPorItem ? v.itens.map(({ descontoCentavos: _d, ...i }) => (void _d, i)) : v.itens,
+    ...(pode.funcionario && descontoForaDosItensCentavos !== undefined ? { descontoForaDosItensCentavos } : {}),
     descontoTipo: descontoEscondido(v.descontoTipo) ? DESCONTO_ESCONDIDO : v.descontoTipo,
     pagamentos: [...pagamentos].map(([forma, valorCentavos]) => ({ forma, valorCentavos })),
   };
@@ -188,7 +197,18 @@ export type NotaNaLista = {
   aInutilizar: boolean;
 };
 
-export type ItemDaNota = { produtoId: number; produto: string; quantidade: number; unitarioCentavos: number; totalCentavos: number };
+export type ItemDaNota = {
+  produtoId: number;
+  produto: string;
+  quantidade: number;
+  unitarioCentavos: number;
+  totalCentavos: number;
+  /**
+   * O desconto deste item (contador, 25/12/2026: o desconto vai na nota no item a que pertence; decisão 0048, H10). Ausente
+   * nas notas de antes: na emissão, o desconto delas é repartido pelos itens (`descontoNosItens`, a conta inteira).
+   */
+  descontoCentavos?: number;
+};
 export type PagamentoDaNota = { forma: string; valorCentavos: number };
 /** A venda como estava no Pago (guardada no documento). */
 export type VendaDaNota = {
@@ -200,6 +220,11 @@ export type VendaDaNota = {
   servicoCentavos: number;
   /** Taxa de entrega do pedido online (E27, decisão 0057). Ausente nas notas de antes: 0. */
   entregaCentavos?: number;
+  /**
+   * A parte do desconto que não coube nos itens (só o de funcionário da loja online, que vale também sobre a entrega, quando
+   * passa do valor dos produtos). A soma dos descontos dos itens mais ela é `descontoCentavos`. Ausente nas notas de antes: 0.
+   */
+  descontoForaDosItensCentavos?: number;
   totalCentavos: number;
   pagamentos: PagamentoDaNota[];
 };

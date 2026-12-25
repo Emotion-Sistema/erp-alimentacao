@@ -24,7 +24,7 @@ import {
   VERSAO_DO_ACEITE,
   type BuscadorDeCep,
 } from "../src/index";
-import { bancoDaLoja, bancoDeTeste, prepararDados } from "./apoio";
+import { bancoDaLoja, bancoDeTeste, naMesmaJanela, prepararDados } from "./apoio";
 
 /** O que a BrasilAPI respondeu de verdade para um CEP de Juiz de Fora (conferido nesta sessão). */
 const RESPOSTA_REAL = { cep: "36010010", state: "MG", city: "Juiz de Fora", neighborhood: "Centro", street: "Avenida Barão do Rio Branco", service: "open-cep" };
@@ -128,9 +128,13 @@ describe("a busca pela conta", () => {
   });
 
   it(`teto de ${LIMITES_DO_CLUBE.cepContaHora} buscas por hora por conta (a loja não vira buscador aberto)`, async () => {
-    const c = await conta();
-    await sql`INSERT INTO limite_tentativa (chave, janela, contagem) VALUES (${`cep:hora:conta:${c.contaId}`}, date_trunc('hour', now()), ${LIMITES_DO_CLUBE.cepContaHora - 1})`.execute(db);
-    expect(await buscarCepDaConta(loja, c.segredo, { cep: "36010010" }, buscadorSimulado)).toMatchObject({ cep: "36010010" });
-    expect((await codigo(buscarCepDaConta(loja, c.segredo, { cep: "36010010" }, buscadorSimulado)))[0]).toBe("bloqueado");
+    // Janela fixa (a hora do relógio do banco): a contagem montada e as duas buscas numa hora só, com uma conta nova a cada vez.
+    const [ultima, passou] = await naMesmaJanela(db, ["hora"], async () => {
+      const c = await conta();
+      await sql`INSERT INTO limite_tentativa (chave, janela, contagem) VALUES (${`cep:hora:conta:${c.contaId}`}, date_trunc('hour', now()), ${LIMITES_DO_CLUBE.cepContaHora - 1})`.execute(db);
+      return [await buscarCepDaConta(loja, c.segredo, { cep: "36010010" }, buscadorSimulado), (await codigo(buscarCepDaConta(loja, c.segredo, { cep: "36010010" }, buscadorSimulado)))[0]];
+    });
+    expect(ultima).toMatchObject({ cep: "36010010" });
+    expect(passou).toBe("bloqueado");
   });
 });
