@@ -6,7 +6,7 @@
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { criarBanco, sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
   apagarContaDoCliente,
@@ -573,7 +573,7 @@ describe("revisão: o worker e a exclusão a pedido", () => {
     await sql`GRANT erp_worker TO CURRENT_USER WITH INHERIT FALSE, SET TRUE`.execute(db);
     await sql`REVOKE EXECUTE ON ALL ROUTINES IN SCHEMA public FROM erp_worker`.execute(db);
     await sql.raw(PERMISSOES_DAS_TABELAS).execute(db);
-    const u = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
+    const u = new URL(urlDoBancoDeTeste());
     u.searchParams.set("options", "-c role=erp_worker");
     const worker = criarBanco(u.href, 2);
     try {

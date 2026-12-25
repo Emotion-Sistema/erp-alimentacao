@@ -13,7 +13,7 @@
     "banco:semente": "pnpm --filter @erp/dominio semente",
     "lint": "eslint .",
     "tipos": "pnpm -r --parallel tipos",
-    "teste": "vitest run",
+    "teste": "bash scripts/teste.sh",
     "teste:tela": "playwright test -c apps/gestao/testes-tela/playwright.config.ts",
     "teste:treino": "playwright test -c apps/gestao/testes-treino/playwright.config.ts",
     "teste:totem": "playwright test -c apps/totem/testes-tela/playwright.config.ts",

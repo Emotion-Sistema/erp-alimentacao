@@ -10,7 +10,7 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { criarBanco, sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
   apagarContaDoCliente,
@@ -96,7 +96,7 @@ async function erroDoBanco(p: Promise<unknown>): Promise<{ code?: string; messag
 
 /** A gestão (`erp_app`) ou o worker, com as permissões da implantação (sem GRANT ao usuário dos testes: ele entra no papel direto). */
 function bancoDoApp(papel: "erp_app" | "erp_worker" = "erp_app"): Banco {
-  const u = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
+  const u = new URL(urlDoBancoDeTeste());
   u.searchParams.set("options", `-c role=${papel}`);
   return criarBanco(u.href, 3);
 }

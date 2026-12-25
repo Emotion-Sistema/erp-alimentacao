@@ -5,7 +5,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { TOTP } from "otpauth";
-import { criarBanco, sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { contasDaComanda, semear, SENHA_DE_TESTE, type ItemDoCardapio } from "@erp/dominio";
 import * as r from "../src/servidor/rotas";
 import { abrirSempre } from "../../../packages/dominio/testes/apoio";
@@ -39,7 +39,7 @@ let unidadeDaSemente: number;
 let categoriaInativa: number;
 
 beforeAll(async () => {
-  db = criarBanco(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste", 3);
+  db = criarBanco(urlDoBancoDeTeste(), 3);
   r.usarBanco(() => db);
   unidadeDaSemente = (await semear(db)).unidadeId;
   // A situação de venda depende do horário (E12): a loja fica aberta o dia todo neste teste.

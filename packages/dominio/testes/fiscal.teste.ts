@@ -11,7 +11,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { sql, type Banco } from "@erp/banco";
+import { sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import {
   CARGOS_DO_FISCAL,
   EmissorFiscalSimulado,
@@ -179,7 +179,7 @@ const eventosDoPedido = async (pedidoId: number) =>
   (await sql<{ id: string }>`SELECT id::text AS id FROM outbox_evento WHERE tipo = 'fiscal.emissao_pedida' AND dados ->> 'pedidoId' = ${String(pedidoId)}`.execute(db)).rows;
 /** Muda a hora em que as notas foram pedidas (só no banco de teste, por cima do gatilho: o documento não muda). */
 async function pedidasEm(quando: ReturnType<typeof sql>, ...ids: number[]) {
-  if (!/_teste(\?|$)/.test(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste")) throw new Error("Só no banco de teste.");
+  if (!/_teste(\?|$)/.test(urlDoBancoDeTeste())) throw new Error("Só no banco de teste.");
   await db.transaction().execute(async (trx) => {
     await sql`SET LOCAL session_replication_role = replica`.execute(trx);
     await sql`UPDATE fiscal_documento SET criado_em = ${quando} WHERE id = ANY(${ids}::int[])`.execute(trx);
@@ -907,7 +907,7 @@ describe("regras gerais", () => {
   });
 
   it("caixa e supervisor (só fiscal.emitir) alcançam só as notas de hoje: a de ontem some da lista e é 'não encontrada' (H2, 18/12/2026)", async () => {
-    if (!/_teste(\?|$)/.test(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste")) throw new Error("Só no banco de teste.");
+    if (!/_teste(\?|$)/.test(urlDoBancoDeTeste())) throw new Error("Só no banco de teste.");
     const p = await pagoCom();
     await tratarPedidosDeNota(db);
     await emissor.programar("rejeitar", { referencia: p.referencia });
