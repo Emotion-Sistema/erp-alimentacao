@@ -511,39 +511,61 @@ export function permissoesDaLoja(): string {
  * Nada de tabela temporária. Tabela nova que o totem precise usar entra AQUI (e no teste `totem-pedido.teste.ts`).
  */
 export const TABELAS_DO_TOTEM = {
-  /** Só leitura: o cardápio (combos, adicionais, tamanhos e alérgenos), a disponibilidade, os horários, a estimativa e as regras. */
+  /**
+   * Só leitura, inteiras: o cardápio (combos, adicionais, tamanhos e alérgenos), a disponibilidade (fichas e estoque, sem dado
+   * de pessoa), os horários, a estimativa da fila e as regras. E as tabelas do simulador do Pix (só homologação e testes).
+   */
   ler: [
     "adicional", "alergenico", "categoria", "combo_opcao", "combo_parte", "estimativa_config", "estoque_contagem", "estoque_contagem_fim",
     "estoque_contagem_item", "estoque_linha", "estoque_lote", "estoque_margem_online", "ficha", "ficha_config", "ficha_item", "ficha_pendencia",
     "ficha_versao", "grupo_adicional", "horario_unidade", "horario_unidade_data", "horario_venda", "horario_venda_data", "ingrediente",
-    "ingrediente_alergenico", "ingrediente_conversao", "loja_online_config", "loja_pedido_cancelamento", "pausa_venda", "pedido_conta_evento", "pedido_item_cancelamento", "pedido_prioridade",
-    "pedido_rodada_entregue", "pedido_rodada_liberacao", "pedido_rodada_receber",
-    // O simulador do Pix (homologação e testes): o cancelar pergunta ao banco simulado se já foi pago (H42).
-    "pix_simulador_pagamento", "producao_item_evento", "producao_ticket",
-    "producao_ticket_item", "produto", "produto_acabou",
-    "produto_acabou_fim", "produto_grupo_adicional", "produto_tamanho", "produto_tempo_medido", "retirada", "retirada_evento",
+    "ingrediente_alergenico", "ingrediente_conversao", "loja_online_config", "pausa_venda", "pix_simulador_pagamento", "producao_ticket",
+    "produto", "produto_acabou", "produto_acabou_fim", "produto_grupo_adicional", "produto_tamanho", "produto_tempo_medido",
     "rodada_estimativa", "tipo_producao", "tipo_producao_capacidade_turno", "treino_ambiente", "turno", "unidade",
   ],
-  /** Leitura e inserção (histórico: nada muda depois). */
-  inserir: ["estoque_reserva_fim", "estoque_reserva_linha", "loja_pedido", "pedido_fim"],
   /**
-   * Leitura, inserção e mudança. Algumas só para travar a linha (o "FOR UPDATE" pede a permissão de mudar): `pedido` e
-   * `estoque_reserva` têm gatilho que recusa qualquer mudança. `estoque_item` e `estoque_saldo`: a reserva garante e trava o
-   * item do estoque (a mesma ordem de travas da baixa); o saldo só é lido e travado.
+   * Por coluna (revisão do PR T2a, A1): o que o totem lê de tabelas com dado de outras pessoas, sem esse dado. Nunca a chave do
+   * carrinho, o IP, a conta, o contato, o nome do pedido, as observações, a descrição dos tickets nem o Pix (txid, "copia e cola",
+   * pagamento) dos outros: o do próprio pedido vem pelas funções do banco (totem_cobranca, totem_chave_usada).
    */
-  mudar: ["estoque_item", "estoque_reserva", "estoque_saldo", "loja_pagamento", "pedido", "pedido_item", "pedido_rodada", "pix_simulador_cobranca"],
-  /** Só inserir, sem ler o que já existe: o histórico da rodada. */
-  soInserir: ["pedido_rodada_evento"],
-  /** Colunas de tabelas que o totem não lê inteiras. */
-  colunas: {
-    // Da equipe, só o nome e se está ativa (a disponibilidade lê a ficha com o nome de quem a gravou, como a loja): nem o
-    // login, nem a senha, o segundo fator, a matrícula ou o CPF.
+  lerColunas: {
+    // Da equipe, só o nome e se está ativa (a disponibilidade lê a ficha com o nome de quem a gravou, como a loja; H46).
     usuario: ["id", "nome", "ativo"],
-    // Lida pelo gatilho da cobrança (loja_pagamento_so_avanca) ao encerrar: só as colunas que ele lê (como a loja).
-    loja_estorno: ["loja_pagamento_id", "estado", "estornado_em"],
-    // Da foto do produto, só qual é a ativa (o cardápio da unidade confere); nem o arquivo, nem quem enviou.
     produto_foto: ["id", "produto_id", "ativa"],
+    pedido: ["id", "unidade_id", "tipo", "mesa", "canal", "aberto_por", "aberto_em", "servico_porcento"],
+    pedido_item: ["id", "rodada_id", "produto_id", "quantidade", "escolha", "origem", "lancado_por", "lancado_em", "chave", "removido_por",
+      "removido_em", "unitario_centavos", "total_centavos", "preco", "veio_de", "sessao_id", "removido_sessao"],
+    pedido_fim: ["pedido_id", "situacao"],
+    pedido_conta_evento: ["id", "pedido_id", "tipo"],
+    pedido_item_cancelamento: ["pedido_item_id", "quantidade"],
+    pedido_prioridade: ["id", "pedido_id", "ligada", "em"],
+    producao_ticket_item: ["id", "ticket_id", "pedido_item_id", "produto_id", "quantidade"],
+    producao_item_evento: ["id", "ticket_item_id", "situacao", "prazo_s", "desfaz", "estacao_id", "em"],
+    loja_pedido: ["id", "pedido_id", "ponto_de_venda", "totem_id", "criado_em"],
+    loja_pagamento: ["id", "loja_pedido_id", "forma", "provedor", "valor_centavos", "estado", "criado_em", "expira_em"],
+    // Lidas por gatilhos das tabelas que o totem grava (loja_pagamento_so_avanca ao encerrar): só as colunas que eles leem.
+    loja_estorno: ["loja_pagamento_id", "estado", "estornado_em"],
+    loja_pedido_cancelamento: ["loja_pedido_id"],
   } as Record<string, string[]>,
+  /**
+   * O que o totem grava. Os gatilhos da 0120 (totem_so_o_proprio e os do pedido do totem) recusam o que não for do próprio
+   * pedido do totem; o saldo e o item do estoque o totem só trava (o "FOR UPDATE" pede a permissão de mudar), nunca muda.
+   */
+  gravar: {
+    pedido: { inserir: ["unidade_id", "tipo", "canal", "nome", "aberto_por"], mudar: ["aberto_em"] },
+    pedido_rodada: { inserir: null, mudar: null, ler: true },
+    pedido_item: { inserir: null, mudar: null },
+    pedido_rodada_evento: { inserir: null },
+    pedido_fim: { inserir: ["pedido_id", "situacao", "por"] },
+    estoque_item: { inserir: null, mudar: null, ler: true },
+    estoque_saldo: { mudar: ["quantidade"], ler: true },
+    estoque_reserva: { inserir: null, mudar: ["expira_em"], ler: true },
+    estoque_reserva_linha: { inserir: null, ler: true },
+    estoque_reserva_fim: { inserir: null, ler: true },
+    loja_pedido: { inserir: ["pedido_id", "chave", "receber", "subtotal_centavos", "taxa_entrega_centavos", "desconto_centavos", "total_centavos", "ponto_de_venda", "totem_id"] },
+    loja_pagamento: { inserir: ["loja_pedido_id", "forma", "provedor", "valor_centavos"], mudar: ["estado", "txid", "copia_e_cola", "expira_em", "motivo", "encerrado_em"] },
+    pix_simulador_cobranca: { inserir: null, mudar: null, ler: true },
+  } as Record<string, { inserir?: string[] | null; mudar?: string[] | null; ler?: boolean }>,
 };
 
 export const FUNCOES_DO_TOTEM: string[] = [
@@ -556,6 +578,12 @@ export const FUNCOES_DO_TOTEM: string[] = [
   // que o gatilho do loja_pedido chama (SECURITY DEFINER: lê o cadastro dos totens, que o papel não lê).
   "totem_autor_tecnico()",
   "totem_pedido_confere(integer, integer, integer)",
+  // O próprio pedido (revisão do PR T2a, A1): se a linha é do pedido do totem (os gatilhos chamam), a cobrança do totem, a chave
+  // do carrinho já usada e os pedidos do totem na última hora (H40).
+  "totem_alvo_proprio(text, bigint)",
+  "totem_cobranca(integer, integer)",
+  "totem_chave_usada(text)",
+  "totem_pedidos_na_hora(integer)",
   // A reserva e o envio conferem o autor técnico da loja (o gatilho do fim do pedido e o recusarPedidoOnline): só o id e o nome.
   "loja_autor_tecnico()",
   // A previsão (a capacidade da cozinha pelos tablets, só números), o dia da loja (validade dos lotes) e a venda agora.
@@ -576,17 +604,21 @@ export function permissoesDoTotem(): string {
     "REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM erp_totem;",
     "REVOKE ALL ON ALL ROUTINES IN SCHEMA public FROM erp_totem;",
     "GRANT USAGE ON SCHEMA public TO erp_totem;",
-    // As sequências das tabelas em que o totem insere (não as outras: nada de gastar números alheios).
+    `GRANT SELECT ON ${lista(t.ler)} TO erp_totem;`,
   ];
-  const todas = [...new Set([...t.ler, ...t.inserir, ...t.mudar])];
-  partes.push(`GRANT SELECT ON ${lista(todas)} TO erp_totem;`);
-  const inserir = [...new Set([...t.inserir, ...t.mudar, ...t.soInserir])];
-  partes.push(`GRANT INSERT ON ${lista(inserir)} TO erp_totem;`);
-  partes.push(`GRANT UPDATE ON ${lista(t.mudar)} TO erp_totem;`);
-  for (const [tabela, cols] of Object.entries(t.colunas)) partes.push(`GRANT SELECT (${lista(cols)}) ON "${tabela}" TO erp_totem;`);
-  // As sequências (identidades) das tabelas em que o totem insere: o PostgreSQL pede USAGE nelas.
+  for (const [tabela, cols] of Object.entries(t.lerColunas)) partes.push(`GRANT SELECT (${lista(cols)}) ON "${tabela}" TO erp_totem;`);
+  const comSequencia: string[] = [];
+  for (const [tabela, g] of Object.entries(t.gravar)) {
+    if (g.ler) partes.push(`GRANT SELECT ON "${tabela}" TO erp_totem;`);
+    if (g.inserir !== undefined) {
+      partes.push(g.inserir === null ? `GRANT INSERT ON "${tabela}" TO erp_totem;` : `GRANT INSERT (${lista(g.inserir)}) ON "${tabela}" TO erp_totem;`);
+      comSequencia.push(tabela);
+    }
+    if (g.mudar !== undefined) partes.push(g.mudar === null ? `GRANT UPDATE ON "${tabela}" TO erp_totem;` : `GRANT UPDATE (${lista(g.mudar)}) ON "${tabela}" TO erp_totem;`);
+  }
+  // As sequências (identidades) das tabelas em que o totem insere: o PostgreSQL pede USAGE nelas (nada de gastar números alheios).
   partes.push(
-    `DO $$ DECLARE s text; BEGIN FOR s IN SELECT pg_get_serial_sequence(format('%I', t), c.attname) FROM unnest(ARRAY[${inserir.map((n) => `'${n}'`).join(", ")}]) t
+    `DO $$ DECLARE s text; BEGIN FOR s IN SELECT pg_get_serial_sequence(format('%I', t), c.attname) FROM unnest(ARRAY[${comSequencia.map((n) => `'${n}'`).join(", ")}]) t
       JOIN pg_attribute c ON c.attrelid = to_regclass(format('%I', t)) AND c.attnum > 0 AND NOT c.attisdropped
       WHERE pg_get_serial_sequence(format('%I', t), c.attname) IS NOT NULL LOOP EXECUTE format('GRANT USAGE ON SEQUENCE %s TO erp_totem', s); END LOOP; END $$;`,
   );

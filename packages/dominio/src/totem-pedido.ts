@@ -25,10 +25,10 @@ import { vendavel, type SituacaoDoProduto } from "./cardapio-comum";
 import { reais } from "./caixa-comum";
 import { calcularDisponibilidade } from "./disponibilidade";
 import { ErroDeRegra } from "./erros";
-import { faixaEHorario, lerCenario, preverNoCenario, unidadesDasPartes } from "./estimativa";
+import { estimarRodadaNoCenario, faixaEHorario, lerCenario, preverNoCenario, unidadesDasPartes } from "./estimativa";
 import { publicoDasFichasDosProdutos } from "./fichas";
 import { textoDaSituacao, type MotivoFechado } from "./horarios-comum";
-import { acompanhamentoDoPedido } from "./loja-acompanhar";
+import { previsaoParaOCliente } from "./loja-acompanhar-comum";
 import { alergenicosNoCardapio, FORA_DO_CARDAPIO } from "./loja-online";
 import { CONFIG_PADRAO_DA_LOJA_ONLINE, LINHAS_NO_CARRINHO, type ItemRevisado } from "./loja-online-comum";
 import { esquemaItem, textoOpcional, validar } from "./loja-online-esquemas";
@@ -259,7 +259,10 @@ export async function revisarNoTotem(db: Banco, totem: TotemDoAparelho, dados: u
 
 // ---------------------------------------------------------------- pagar
 
-/** A cobrança deste totem (nula: não existe ou é de outro totem; responde igual). */
+/**
+ * A cobrança deste totem (nula: não existe ou é de outro totem; responde igual). Pela função do banco (o papel do totem não lê
+ * as cobranças nem os pedidos dos outros: nem o "copia e cola", nem a chave, nem o nome).
+ */
 async function cobrancaDoTotem(db: Banco, totem: TotemDoAparelho, cobrancaId: number) {
   return (
     await sql<{
@@ -273,10 +276,7 @@ async function cobrancaDoTotem(db: Banco, totem: TotemDoAparelho, cobrancaId: nu
       pago_em: Date | null;
       txid: string | null;
       fim: string | null;
-    }>`
-      SELECT lp.id, o.pedido_id, lp.estado, lp.motivo, lp.valor_centavos, lp.copia_e_cola, lp.expira_em, lp.pago_em, lp.txid, f.situacao AS fim
-      FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id LEFT JOIN pedido_fim f ON f.pedido_id = o.pedido_id
-      WHERE lp.id = ${cobrancaId} AND o.ponto_de_venda = 'totem' AND o.totem_id = ${totem.id}`.execute(db)
+    }>`SELECT id, pedido_id, estado, motivo, valor_centavos, copia_e_cola, expira_em, pago_em, txid, fim FROM totem_cobranca(${totem.id}, ${cobrancaId})`.execute(db)
   ).rows[0];
 }
 
@@ -303,23 +303,16 @@ export async function pagarNoTotem(
   const criado = await db.transaction().execute(async (trx): Promise<Criado> => {
     // 1. A chave do carrinho: a mesma chave, no mesmo totem, devolve a mesma cobrança.
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`loja_pedido:${d.chave}`}))`.execute(trx);
-    const ja = (
-      await sql<{ totem_id: number | null; pagamento: number | null }>`
-        SELECT o.totem_id, lp.id AS pagamento FROM loja_pedido o LEFT JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.chave = ${d.chave}`.execute(trx)
-    ).rows[0];
+    // Pela função do banco: o papel do totem não lê as chaves dos pedidos (as do online são o segredo do carrinho do cliente).
+    const ja = (await sql<{ totem_id: number | null; pagamento: number | null }>`SELECT totem_id, pagamento FROM totem_chave_usada(${d.chave})`.execute(trx)).rows[0];
     if (ja) {
       if (ja.totem_id !== totem.id || ja.pagamento === null) throw new ErroDeRegra("conflito", "Este pedido já foi feito. Recomece o pedido.");
       return { repetido: ja.pagamento };
     }
     // 2. Os limites do APARELHO (H40), sob a trava do totem: dois "Pagar" do mesmo totem passam um de cada vez.
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`totem_pedido:${totem.id}`}))`.execute(trx);
-    const conta = (
-      await sql<{ abertos: number; na_hora: number }>`
-        SELECT count(*) FILTER (WHERE lp.estado IN ('criando', 'aguardando'))::int AS abertos,
-          count(*) FILTER (WHERE o.criado_em > now() - interval '1 hour')::int AS na_hora
-        FROM loja_pedido o LEFT JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id
-        WHERE o.totem_id = ${totem.id} AND o.criado_em > now() - interval '1 hour'`.execute(trx)
-    ).rows[0]!;
+    // Na hora: os que esperam o Pix e os pagos; cancelado, vencido e o Pix que não foi gerado não contam (revisão do PR T2a, L2).
+    const conta = (await sql<{ abertos: number; na_hora: number }>`SELECT abertos, na_hora FROM totem_pedidos_na_hora(${totem.id})`.execute(trx)).rows[0]!;
     if (conta.abertos >= ABERTOS_POR_TOTEM) throw new ErroDeRegra("conflito", TOTEM_COM_PIX_ABERTO);
     if (conta.na_hora >= PEDIDOS_POR_HORA_POR_TOTEM) throw new ErroDeRegra("bloqueado", TOTEM_NO_LIMITE);
     // 3. Tudo de novo, dentro da transação e sem a memória da revisão.
@@ -395,6 +388,19 @@ export async function pagarNoTotem(
 
 // ---------------------------------------------------------------- situação e cancelar
 
+/** A previsão do pedido pago, pela fila real (a rodada mais demorada), sem ler os textos dos outros pedidos. */
+async function previsaoDoPedido(db: Banco, totem: TotemDoAparelho, pedidoId: number): Promise<PrevisaoNoTotem | null> {
+  const rodadas = (await sql<{ id: number }>`SELECT id FROM pedido_rodada WHERE pedido_id = ${pedidoId} AND estado = 'enviada'`.execute(db)).rows.map((r) => r.id);
+  if (!rodadas.length) return null;
+  const c = await lerCenario(db, totem.unidadeId);
+  let pior: number | null = null;
+  for (const r of rodadas) {
+    const e = estimarRodadaNoCenario(c, r, true);
+    if (e && !e.pronta && (pior === null || e.prontoS > pior)) pior = e.prontoS;
+  }
+  return pior === null ? null : previsaoParaOCliente(c.agora.getTime(), pior);
+}
+
 /** A situação do pagamento (a tela pergunta a cada poucos segundos). Só lê: a tela nunca confirma nada. */
 export async function situacaoNoTotem(db: Banco, totem: TotemDoAparelho, cobrancaId: unknown): Promise<SituacaoNoTotem> {
   const id = validar(idDaCobranca, cobrancaId);
@@ -404,17 +410,9 @@ export async function situacaoNoTotem(db: Banco, totem: TotemDoAparelho, cobranc
     case "criando":
     case "aguardando":
       return { estado: "aguardando", valorCentavos: c.valor_centavos, copiaECola: c.copia_e_cola, venceEm: c.expira_em ? new Date(c.expira_em).toISOString() : null };
-    case "pago": {
-      const a = await acompanhamentoDoPedido(db, { pedidoId: c.pedido_id, unidadeId: totem.unidadeId, receber: "retirada", fechado: c.fim === "fechado", minutosDeEntrega: 0, prazoExtraMin: 0 });
+    case "pago":
       // H44: a senha é o número do pedido até a senha diária (T2b).
-      return {
-        estado: "pago",
-        pedidoId: c.pedido_id,
-        senha: String(c.pedido_id),
-        pagoEm: new Date(c.pago_em!).toISOString(),
-        previsao: a.previsao ? { texto: a.previsao.texto, previstoPara: a.previsao.previstoPara } : null,
-      };
-    }
+      return { estado: "pago", pedidoId: c.pedido_id, senha: String(c.pedido_id), pagoEm: new Date(c.pago_em!).toISOString(), previsao: c.fim ? null : await previsaoDoPedido(db, totem, c.pedido_id) };
     case "estorno_pendente":
     case "estornado":
       return { estado: "devolvido", pedidoId: c.pedido_id };

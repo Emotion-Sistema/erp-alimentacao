@@ -205,12 +205,99 @@ END $$;
 CREATE CONSTRAINT TRIGGER pedido_fim_do_totem_confere AFTER INSERT ON pedido_fim
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION pedido_fim_do_totem_confere();
 
+-- 9c. O papel do totem só mexe no PRÓPRIO pedido (revisão do PR T2a, A1): nos itens, nas rodadas, no histórico da rodada e na
+--     reserva de estoque, só do pedido aberto pelo autor técnico do totem (e que não é online); o saldo e o item do estoque, o
+--     papel do totem só trava (FOR UPDATE), nunca muda. Os outros papéis passam direto (um teste do usuário corrente).
+CREATE FUNCTION totem_alvo_proprio(p_tipo text, p_id bigint) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM pedido p
+    WHERE p.id = CASE p_tipo
+                   WHEN 'pedido' THEN p_id
+                   WHEN 'rodada' THEN (SELECT r.pedido_id FROM pedido_rodada r WHERE r.id = p_id)
+                   WHEN 'reserva' THEN (SELECT r.pedido_id FROM estoque_reserva e JOIN pedido_rodada r ON r.id = e.rodada_id WHERE e.id = p_id)
+                 END
+      AND p.aberto_por = (SELECT a.id FROM totem_autor_tecnico() a)
+      AND NOT EXISTS (SELECT 1 FROM loja_pedido o WHERE o.pedido_id = p.id AND o.ponto_de_venda <> 'totem'))
+$$;
+CREATE FUNCTION totem_so_o_proprio() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE ok boolean;
+BEGIN
+  IF current_user <> 'erp_totem' THEN
+    RETURN NEW;
+  END IF;
+  CASE TG_TABLE_NAME
+    WHEN 'estoque_saldo', 'estoque_item' THEN
+      RAISE EXCEPTION 'O totem não muda o estoque (só reserva o do próprio pedido).' USING ERRCODE = 'insufficient_privilege';
+    WHEN 'pedido_item' THEN
+      ok := totem_alvo_proprio('rodada', NEW.rodada_id) AND (TG_OP = 'INSERT' OR totem_alvo_proprio('rodada', OLD.rodada_id));
+    WHEN 'pedido_rodada' THEN
+      ok := totem_alvo_proprio('pedido', NEW.pedido_id) AND (TG_OP = 'INSERT' OR totem_alvo_proprio('pedido', OLD.pedido_id));
+    WHEN 'pedido_rodada_evento', 'estoque_reserva' THEN
+      ok := totem_alvo_proprio('rodada', NEW.rodada_id);
+    WHEN 'estoque_reserva_linha', 'estoque_reserva_fim' THEN
+      ok := totem_alvo_proprio('reserva', NEW.reserva_id);
+    ELSE
+      ok := false;
+  END CASE;
+  IF NOT ok THEN
+    RAISE EXCEPTION 'O totem só mexe no próprio pedido.' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER totem_so_o_proprio BEFORE INSERT OR UPDATE ON pedido_item FOR EACH ROW EXECUTE FUNCTION totem_so_o_proprio();
+CREATE TRIGGER totem_so_o_proprio BEFORE INSERT OR UPDATE ON pedido_rodada FOR EACH ROW EXECUTE FUNCTION totem_so_o_proprio();
+CREATE TRIGGER totem_so_o_proprio BEFORE INSERT ON pedido_rodada_evento FOR EACH ROW EXECUTE FUNCTION totem_so_o_proprio();
+CREATE TRIGGER totem_so_o_proprio BEFORE INSERT OR UPDATE ON estoque_reserva FOR EACH ROW EXECUTE FUNCTION totem_so_o_proprio();
+CREATE TRIGGER totem_so_o_proprio BEFORE INSERT ON estoque_reserva_linha FOR EACH ROW EXECUTE FUNCTION totem_so_o_proprio();
+CREATE TRIGGER totem_so_o_proprio BEFORE INSERT ON estoque_reserva_fim FOR EACH ROW EXECUTE FUNCTION totem_so_o_proprio();
+CREATE TRIGGER totem_so_o_proprio BEFORE INSERT OR UPDATE ON estoque_saldo FOR EACH ROW EXECUTE FUNCTION totem_so_o_proprio();
+CREATE TRIGGER totem_so_o_proprio BEFORE UPDATE ON estoque_item FOR EACH ROW EXECUTE FUNCTION totem_so_o_proprio();
+
+-- 9d. O que o totem lê do próprio pedido, pelas funções do banco (o papel do totem não lê a chave, o contato, o nome, as
+--     observações nem a cobrança dos outros; revisão do PR T2a, A1): a cobrança do totem, a chave do carrinho já usada (só se
+--     é de um pedido do totem e de qual totem; a do online responde vazia) e os pedidos do totem na última hora (H40).
+CREATE FUNCTION totem_cobranca(p_totem integer, p_cobranca integer)
+RETURNS TABLE (id integer, pedido_id integer, estado text, motivo text, valor_centavos integer, copia_e_cola text, expira_em timestamptz,
+               pago_em timestamptz, txid text, fim text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT lp.id, o.pedido_id, lp.estado, lp.motivo, lp.valor_centavos, lp.copia_e_cola, lp.expira_em, lp.pago_em, lp.txid, f.situacao
+  FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id LEFT JOIN pedido_fim f ON f.pedido_id = o.pedido_id
+  WHERE lp.id = p_cobranca AND o.ponto_de_venda = 'totem' AND o.totem_id = p_totem
+$$;
+CREATE FUNCTION totem_chave_usada(p_chave text) RETURNS TABLE (totem_id integer, pagamento integer)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT CASE WHEN o.ponto_de_venda = 'totem' THEN o.totem_id END,
+         CASE WHEN o.ponto_de_venda = 'totem' THEN (SELECT lp.id FROM loja_pagamento lp WHERE lp.loja_pedido_id = o.id) END
+  FROM loja_pedido o WHERE o.chave = p_chave
+$$;
+CREATE FUNCTION totem_pedidos_na_hora(p_totem integer) RETURNS TABLE (abertos integer, na_hora integer)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT count(*) FILTER (WHERE lp.estado IN ('criando', 'aguardando'))::int,
+         count(*) FILTER (WHERE lp.estado NOT IN ('falhou', 'expirado'))::int
+  FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id
+  WHERE o.totem_id = p_totem AND o.ponto_de_venda = 'totem' AND o.criado_em > now() - interval '1 hour'
+$$;
+
+-- 9e. O link de acompanhamento é só do pedido online (revisão do PR T2a, M1): o "Pagar" da loja com a chave de um pedido do
+--     totem não abre um link para ele.
+CREATE FUNCTION loja_pedido_link_so_online() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM loja_pedido o WHERE o.id = NEW.loja_pedido_id AND o.ponto_de_venda = 'online') THEN
+    RAISE EXCEPTION 'Link de acompanhamento só de pedido online.' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER loja_pedido_link_so_online BEFORE INSERT ON loja_pedido_link FOR EACH ROW EXECUTE FUNCTION loja_pedido_link_so_online();
+
 -- 10. Permissões. Nenhuma função nova para PUBLIC. O aplicativo e o worker executam todas (papeis-regras.ts); o papel do
---     totem, só as que ele chama (FUNCOES_DO_TOTEM: o autor técnico e a conferência do pedido). Se o papel do totem já existe,
+--     totem, só as que ele chama (FUNCOES_DO_TOTEM: o autor técnico, a conferência do pedido e as leituras do próprio pedido). Se o papel do totem já existe,
 --     aplica agora (a cada implantação o papeis.ts aplica de novo).
 REVOKE ALL ON FUNCTION totem_autor_tecnico(), totem_pedido_confere(integer, integer, integer), loja_pedido_ponto_confere(), pedido_aberto_pelo_totem(),
   pedido_rodada_liberacao_do_totem(), totem_rodada_sem_falta(), pedido_pagamento_do_totem(), loja_pagamento_pelo_totem(), pedido_fim_pelo_totem(),
-  pedido_fim_do_totem_confere() FROM PUBLIC;
+  pedido_fim_do_totem_confere(), totem_alvo_proprio(text, bigint), totem_so_o_proprio(), totem_cobranca(integer, integer), totem_chave_usada(text),
+  totem_pedidos_na_hora(integer), loja_pedido_link_so_online() FROM PUBLIC;
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN
@@ -220,6 +307,7 @@ BEGIN
     GRANT EXECUTE ON FUNCTION totem_autor_tecnico(), totem_pedido_confere(integer, integer, integer) TO erp_worker;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_totem') THEN
-    GRANT EXECUTE ON FUNCTION totem_autor_tecnico(), totem_pedido_confere(integer, integer, integer) TO erp_totem;
+    GRANT EXECUTE ON FUNCTION totem_autor_tecnico(), totem_pedido_confere(integer, integer, integer), totem_alvo_proprio(text, bigint),
+      totem_cobranca(integer, integer), totem_chave_usada(text), totem_pedidos_na_hora(integer) TO erp_totem;
   END IF;
 END $$;
