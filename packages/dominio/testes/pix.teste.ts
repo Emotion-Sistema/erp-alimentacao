@@ -37,6 +37,7 @@ import {
   simularPagamentoPix,
   situacaoDoCaixa,
   tratarAvisoPix,
+  tratarPagamentoPix,
   verCobrancaPix,
   type Ator,
   type CobrancaPix,
@@ -443,6 +444,36 @@ describe("conferência de segurança do worker", () => {
     // Consultadas agora há pouco: esperam o intervalo (60 s) antes da próxima consulta.
     expect((await conferirCobrancasPix(db, provedor, { esperaInicialSegundos: 0 })).consultadas).toBe(0);
     expect((await verCobrancaPix(db, caixa, { id: ids[0]! })).estado).toBe("aguardando");
+  });
+
+  it("revisão das filas (PR 461): o banco diz 'paga' com um pagamento já tratado (repetido): a cobrança vai para o fim da fila, as outras são conferidas e ela vence", async () => {
+    // Um provedor só deste teste (outro nome): a fila dele só tem as cobranças daqui.
+    const nome = `fila_${sufixo.replace(/[^a-z0-9]/g, "x")}`;
+    const repetida = { idPagamento: `PAGFILA${sufixo}`, txid: null as string | null, valorCentavos: 500, pagoEm: new Date() };
+    const consultadas: string[] = [];
+    const daFila: ProvedorPix = {
+      ...provedorQue(async (txid) => {
+        consultadas.push(txid);
+        return txid === repetida.txid ? { situacao: "paga", pagamento: { ...repetida } } : { situacao: "ativa" };
+      }),
+      nome,
+    };
+    const presa = await gerarCobrancaPix(db, caixa, { pedidoId: (await pedidoEnviado([[500, 1]])).pedidoId, chave: ch() }, daFila);
+    const outra = await gerarCobrancaPix(db, caixa, { pedidoId: (await pedidoEnviado([[600, 1]])).pedidoId, chave: ch() }, daFila);
+    repetida.txid = await txidDe(presa);
+    // O pagamento já foi tratado antes, sem cobrança (o aviso chegou antes de a cobrança ser gravada): o alerta já saiu.
+    expect(await tratarPagamentoPix(db, nome, { ...repetida, txid: `NAOEXISTE${sufixo}` }, "aviso")).toBe("txid_desconhecido");
+    // Uma por volta: a presa é a mais antiga. Antes ela ficava com a mesma hora e voltava primeiro em toda volta.
+    for (let i = 0; i < 3; i++) await conferirCobrancasPix(db, daFila, { intervaloSegundos: 0, esperaInicialSegundos: 0, porVolta: 1 });
+    expect(consultadas).toContain(await txidDe(outra));
+    expect(consultadas.filter((t) => t === repetida.txid).length).toBeLessThan(3);
+    expect(await recebimentos((await verCobrancaPix(db, caixa, { id: presa.id })).pedidoId)).toBe(0);
+    // Vencida, a presa expira (antes o "paga" saía da volta antes do passo da validade e ela aguardava para sempre).
+    const r = await conferirCobrancasPix(db, daFila, { intervaloSegundos: 0, esperaInicialSegundos: 0, porVolta: 1000, margemDeExpiracaoSegundos: -3600 });
+    expect(r.expiradas).toBe(2);
+    expect((await verCobrancaPix(db, caixa, { id: presa.id })).estado).toBe("expirada");
+    // Nada foi dado como pago e nenhum alerta novo saiu para o pagamento repetido (só o da primeira vez).
+    expect(await alertasDoPix(repetida.idPagamento)).toHaveLength(1);
   });
 });
 

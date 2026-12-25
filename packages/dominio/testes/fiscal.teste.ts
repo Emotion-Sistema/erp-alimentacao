@@ -1749,3 +1749,74 @@ describe("revisão 2: nota já enviada não se descarta (S5) e os ajustes", () =
     }
   });
 });
+
+describe("revisão das filas (PR 461): nenhuma nota fica para trás", () => {
+  /** O emissor simulado, com a consulta ou o cancelamento de UMA referência fora do ar. */
+  const comUmaFora = (ref: () => string, o: { consultar?: boolean; cancelar?: boolean }): EmissorFiscal => ({
+    nome: emissor.nome,
+    simulacao: emissor.simulacao,
+    emitir: (nota) => emissor.emitir(nota),
+    consultar: (r) => (o.consultar && r === ref() ? Promise.reject(new Error("fora do ar (teste)")) : emissor.consultar(r)),
+    cancelar: (e) => (o.cancelar && e.referencia === ref() ? Promise.reject(new Error("fora do ar (teste)")) : emissor.cancelar(e)),
+  });
+
+  it("envio: a nota pulada (a conta mudou e ela foi enviada sem resposta definitiva) não gasta a vez da nota nova", async () => {
+    const presa = await pagoCom();
+    await tratarPedidosDeNota(db);
+    await emissor.programar("sem_resposta_nao_recebida", { referencia: presa.referencia });
+    await enviarNotasPendentes(db, emissor, RAPIDO);
+    expect(await situacao(presa.pedidoId)).toBe("enviando");
+    await estornarPagamento(db, caixa, { pagamentoId: presa.pagamentoId, motivo: "Cliente desistiu", autorizacao: sup });
+    // "Não conheço" logo depois: volta a pendente, mas a tentativa ainda pode chegar ao emissor (30 min). Só a consulta resolve.
+    await consultarNotasEmAberto(db, emissor, RAPIDO);
+    await tratarPedidosDeNota(db);
+    expect(await situacao(presa.pedidoId)).toBe("pendente");
+    // As outras pendentes que podem sair (de antes, neste arquivo) saem agora: na fila ficam só as presas.
+    await enviarNotasPendentes(db, emissor, RAPIDO);
+    const nova = await pagoCom();
+    await tratarPedidosDeNota(db);
+    // Uma por volta: antes, a presa (mais antiga) gastava a vez e a nova nunca saía.
+    await enviarNotasPendentes(db, emissor, { ...RAPIDO, limite: 1 });
+    expect(await situacao(nova.pedidoId)).toBe("autorizada");
+    // A presa não foi de novo ao emissor (nunca emite de novo a nota de uma conta que mudou).
+    expect(await situacao(presa.pedidoId)).toBe("pendente");
+    expect(await emissor.contar(presa.referencia)).toMatchObject({ emitir: 1, autorizadas: 0 });
+  });
+
+  it("consulta: a nota consultada vai para o fim da fila; com o emissor sem responder sobre uma, as outras são consultadas", async () => {
+    const lenta = await pagoCom();
+    const outra = await pagoCom();
+    await tratarPedidosDeNota(db);
+    await emissor.programar("sem_resposta", { referencia: lenta.referencia });
+    await emissor.programar("sem_resposta", { referencia: outra.referencia });
+    await enviarNotasPendentes(db, emissor, RAPIDO);
+    expect([await situacao(lenta.pedidoId), await situacao(outra.pedidoId)]).toEqual(["enviando", "enviando"]);
+    const fora = comUmaFora(() => lenta.referencia, { consultar: true });
+    // Uma por volta. Antes a de menor número (a lenta, ou uma antiga em contingência) voltava primeiro em toda volta.
+    for (let i = 0; i < 10 && (await situacao(outra.pedidoId)) !== "autorizada"; i++) await consultarNotasEmAberto(db, fora, { ...RAPIDO, limite: 1 });
+    expect(await situacao(outra.pedidoId)).toBe("autorizada");
+    expect(await situacao(lenta.pedidoId)).toBe("enviando");
+    // Nenhuma nota foi emitida de novo: só consultas.
+    expect(await emissor.contar(outra.referencia)).toMatchObject({ emitir: 1, autorizadas: 1 });
+    expect(await emissor.contar(lenta.referencia)).toMatchObject({ emitir: 1 });
+    await consultarNotasEmAberto(db, emissor, RAPIDO);
+    expect(await situacao(lenta.pedidoId)).toBe("autorizada");
+  });
+
+  it("cancelamento: o pedido sem resposta vai para o fim da fila e não segura o cancelamento das outras", async () => {
+    const a = await pagoCom();
+    const b = await pagoCom();
+    expect(await emitir(a.pedidoId)).toBe("autorizada");
+    expect(await emitir(b.pedidoId)).toBe("autorizada");
+    await pedirCancelamentoDaNota(db, gerente, { id: await docId(a.pedidoId), motivo: "Cliente desistiu" }, emissor);
+    await cancelarNotasPedidas(db, comUmaFora(() => a.referencia, { cancelar: true }), { ...RAPIDO, limite: 1 });
+    expect(await situacao(a.pedidoId)).toBe("cancelamento_pedido");
+    await pedirCancelamentoDaNota(db, gerente, { id: await docId(b.pedidoId), motivo: "Cliente desistiu" }, emissor);
+    const fora = comUmaFora(() => a.referencia, { cancelar: true });
+    for (let i = 0; i < 10 && (await situacao(b.pedidoId)) !== "cancelada"; i++) await cancelarNotasPedidas(db, fora, { ...RAPIDO, limite: 1 });
+    expect(await situacao(b.pedidoId)).toBe("cancelada");
+    expect(await situacao(a.pedidoId)).toBe("cancelamento_pedido");
+    await cancelarNotasPedidas(db, emissor, RAPIDO);
+    expect(await situacao(a.pedidoId)).toBe("cancelada");
+  });
+});

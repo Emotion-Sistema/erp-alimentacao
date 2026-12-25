@@ -28,6 +28,9 @@ export const LIMITES_DA_VIGIA = {
 } as const;
 
 const PARA = ["gerente_geral", "gerente", "dono", "administrador"] as const;
+/** As contas pedidas e não pagas são lidas em páginas deste tamanho, até este número de páginas por volta. */
+const CONTAS_POR_PAGINA = 100;
+const PAGINAS_NO_MAXIMO = 20;
 
 /** Alerta uma vez por fato (tipo + chave). Devolve se alertou agora. */
 async function alertarUmaVez(trx: Banco, unidadeId: number, tipo: string, chave: string, texto: string, dados: Record<string, unknown>): Promise<boolean> {
@@ -107,8 +110,9 @@ export async function vigiarDescontoOuEstorno(trx: Banco, unidadeId: number, ope
 }
 
 /** Volta do worker: caixa aberto há horas demais, fechamento esperando o seguinte e conta pedida e não paga. */
-export async function vigiarCaixa(db: Banco, limites: { minutosContaSemPagar?: number } = {}): Promise<{ caixas: number; contas: number; esperando: number }> {
+export async function vigiarCaixa(db: Banco, limites: { minutosContaSemPagar?: number; contasPorPagina?: number } = {}): Promise<{ caixas: number; contas: number; esperando: number }> {
   const minutosConta = limites.minutosContaSemPagar ?? LIMITES_DA_VIGIA.minutosContaSemPagar;
+  const porPagina = limites.contasPorPagina ?? CONTAS_POR_PAGINA;
   let caixas = 0;
   let contas = 0;
   const abertos = (
@@ -129,24 +133,33 @@ export async function vigiarCaixa(db: Banco, limites: { minutosContaSemPagar?: n
   const esperando = await avisarFechamentosParados(db);
   // Só a partir de "conta pedida" (na mesa, comer depois de entregue é o normal; decisão 0039). O SQL já
   // filtra: conta pedida há mais de 30 minutos, pedido aberto, ainda sem alerta; os mais recentes primeiro.
-  const pedidos = (
-    await sql<{ id: number; unidade_id: number }>`
-      SELECT p.id, p.unidade_id FROM pedido p
-      WHERE p.canal = 'loja' AND p.aberto_em > clock_timestamp() - interval '2 days'
-        AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)
-        -- Conta pedida há mais de 30 minutos e nada foi para a cozinha depois (a mesma regra do Pedir a conta).
-        AND EXISTS (SELECT 1 FROM pedido_conta_pedida cp WHERE cp.pedido_id = p.id
-          AND cp.em <= clock_timestamp() - make_interval(mins => ${minutosConta})
-          AND NOT EXISTS (SELECT 1 FROM pedido_rodada r WHERE r.pedido_id = p.id AND r.enviada_em > cp.em))
-        AND NOT EXISTS (SELECT 1 FROM caixa_vigia_alerta v WHERE v.tipo = 'conta_sem_pagar' AND v.chave = p.id::text)
-      ORDER BY p.id DESC LIMIT 100`.execute(db)
-  ).rows;
-  for (const p of pedidos) {
-    const c = await calcularConta(db, p.id);
-    if (c.quitada || c.totalCentavos === 0 || !c.contaPedidaEm) continue;
-    if (Date.now() - new Date(c.contaPedidaEm).getTime() < minutosConta * 60_000) continue;
-    const texto = `${c.rotulo}: conta pedida há mais de ${minutosConta} minutos e ainda sem pagar (${reais(c.saldoCentavos)}).`;
-    if (await db.transaction().execute((trx) => alertarUmaVez(trx, p.unidade_id, "conta_sem_pagar", String(p.id), texto, { pedidoId: p.id }))) contas++;
+  // Em páginas (revisão das filas, PR 461): o pedido que a conta mostra que não precisa de alerta (pago e ainda não
+  // entregue, ou de valor zero) continua na busca e antes ocupava a vez; com 100 deles mais novos, a conta sem pagar mais
+  // antiga nunca alertava. Agora a busca segue para a página seguinte (até PAGINAS_NO_MAXIMO, a janela é de 2 dias).
+  let antesDe: number | null = null;
+  for (let pagina = 0; pagina < PAGINAS_NO_MAXIMO; pagina++) {
+    const pedidos: { id: number; unidade_id: number }[] = (
+      await sql<{ id: number; unidade_id: number }>`
+        SELECT p.id, p.unidade_id FROM pedido p
+        WHERE p.canal = 'loja' AND p.aberto_em > clock_timestamp() - interval '2 days'
+          AND (${antesDe}::int IS NULL OR p.id < ${antesDe}::int)
+          AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)
+          -- Conta pedida há mais de 30 minutos e nada foi para a cozinha depois (a mesma regra do Pedir a conta).
+          AND EXISTS (SELECT 1 FROM pedido_conta_pedida cp WHERE cp.pedido_id = p.id
+            AND cp.em <= clock_timestamp() - make_interval(mins => ${minutosConta})
+            AND NOT EXISTS (SELECT 1 FROM pedido_rodada r WHERE r.pedido_id = p.id AND r.enviada_em > cp.em))
+          AND NOT EXISTS (SELECT 1 FROM caixa_vigia_alerta v WHERE v.tipo = 'conta_sem_pagar' AND v.chave = p.id::text)
+        ORDER BY p.id DESC LIMIT ${porPagina}`.execute(db)
+    ).rows;
+    for (const p of pedidos) {
+      const c = await calcularConta(db, p.id);
+      if (c.quitada || c.totalCentavos === 0 || !c.contaPedidaEm) continue;
+      if (Date.now() - new Date(c.contaPedidaEm).getTime() < minutosConta * 60_000) continue;
+      const texto = `${c.rotulo}: conta pedida há mais de ${minutosConta} minutos e ainda sem pagar (${reais(c.saldoCentavos)}).`;
+      if (await db.transaction().execute((trx) => alertarUmaVez(trx, p.unidade_id, "conta_sem_pagar", String(p.id), texto, { pedidoId: p.id }))) contas++;
+    }
+    if (pedidos.length < porPagina) break;
+    antesDe = pedidos.at(-1)!.id;
   }
   return { caixas, contas, esperando };
 }

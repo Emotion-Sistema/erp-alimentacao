@@ -219,6 +219,29 @@ describe("alertas de padrão", () => {
     // Fecha o caixa do teste (não fica aberto para os outros testes).
     await fecharCaixa(db, ator, { contado: {}, deixado: {}, chave: ch() });
   });
+
+  it("revisão das filas (PR 461): contas pedidas já pagas (esperando o Entregue) não tiram a vez da conta sem pagar mais antiga", async () => {
+    const { ator } = await caixaAberto();
+    const semPagar = await pedidoEnviado(1800);
+    await sql`INSERT INTO pedido_conta_pedida (pedido_id, por) VALUES (${semPagar}, ${atendente.usuarioId})`.execute(db);
+    // Duas contas mais novas, pedidas e pagas, mas o pedido segue aberto (ninguém marcou Entregue): não precisam de alerta.
+    const pagas: number[] = [];
+    for (let i = 0; i < 2; i++) {
+      const p = await pedidoEnviado(1000 + i);
+      await sql`INSERT INTO pedido_conta_pedida (pedido_id, por) VALUES (${p}, ${atendente.usuarioId})`.execute(db);
+      await receberPagamento(db, ator, { pedidoId: p, forma: "pix", valorCentavos: 1000 + i, chave: ch() });
+      pagas.push(p);
+    }
+    // Páginas de 2: antes, as 2 pagas (as mais novas) ocupavam a volta inteira e a sem pagar nunca alertava.
+    await vigiarCaixa(db, { minutosContaSemPagar: 0, contasPorPagina: 2 });
+    expect(await alertas("caixa.conta_sem_pagar", "pedidoId", String(semPagar))).toHaveLength(1);
+    for (const p of pagas) expect(await alertas("caixa.conta_sem_pagar", "pedidoId", String(p))).toHaveLength(0);
+    // Uma vez só.
+    await vigiarCaixa(db, { minutosContaSemPagar: 0, contasPorPagina: 2 });
+    expect(await alertas("caixa.conta_sem_pagar", "pedidoId", String(semPagar))).toHaveLength(1);
+    await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) SELECT unnest(${[semPagar, ...pagas]}::int[]), 'cancelado', ${gerente.usuarioId} ON CONFLICT (pedido_id) DO NOTHING`.execute(db);
+    await fecharCaixa(db, ator, { contado: {}, deixado: {}, chave: ch() });
+  });
 });
 
 describe("achados da revisão da parte 3", () => {
