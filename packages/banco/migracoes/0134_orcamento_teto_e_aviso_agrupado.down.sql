@@ -1,10 +1,16 @@
 -- Volta da 0134: a função de antes (a da 0086, com o caminho de busca da 0131), com a chave vinda do site e um aviso por
--- pedido; saem os tetos e a contagem por endereço. Os pedidos gravados ficam como estão (a coluna chave continua única e os
--- gravados pela 0134 têm a chave feita no banco, que continua válida). A contagem por endereço é técnica e de no máximo 2
--- horas: apagar não perde histórico. O site da versão anterior volta a mandar a chave do navegador.
+-- pedido; saem os tetos (com o histórico das mudanças deles), a contagem por endereço e os sais da hora. Os pedidos
+-- gravados ficam como estão (a coluna chave continua única e os gravados pela 0134 têm a chave feita no banco, que
+-- continua válida). A contagem por endereço e os sais são técnicos e de no
+-- máximo 2 horas: apagar não perde histórico. Os tetos ajustados depois da ida (e o histórico deles) se perdem na volta:
+-- anote os valores antes de voltar (decisão 0040). O site da versão anterior volta a mandar a chave do navegador.
 DROP FUNCTION registrar_orcamento(text, text, text, date, time, integer, text, text, text, text, text, text, text, text, integer);
+DROP FUNCTION empresa_orcamento_limpar();
 DROP TABLE empresa_orcamento_origem;
+DROP TABLE empresa_orcamento_sal;
 DROP TABLE empresa_orcamento_teto;
+DROP FUNCTION empresa_orcamento_teto_registrar();
+DROP TABLE empresa_orcamento_teto_mudanca;
 
 CREATE FUNCTION registrar_orcamento(
   p_chave uuid,

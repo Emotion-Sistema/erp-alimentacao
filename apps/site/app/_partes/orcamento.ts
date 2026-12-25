@@ -67,7 +67,7 @@ export function poolDeGravacaoDoSite(): Pool | null {
 export type ResultadoDoRegistro = "novo" | "repetido" | "limite_origem" | "limite_geral";
 const RESULTADOS: readonly string[] = ["novo", "repetido", "limite_origem", "limite_geral"];
 
-/** Grava pela função do banco, com o endereço de quem enviou (o banco guarda só um resumo, por 2 horas, para o teto). */
+/** Grava pela função do banco, com o endereço de quem enviou (o banco guarda só um apelido dele, com o sal da hora, por no máximo 2 horas, para o teto). */
 async function registrar(p: Pool, pedido: PedidoDeOrcamento, prazoMinimo: number, endereco: string): Promise<ResultadoDoRegistro> {
   const c = await p.connect();
   try {

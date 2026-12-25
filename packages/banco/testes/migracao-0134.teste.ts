@@ -83,7 +83,7 @@ const doOrcamento = async () =>
     "SELECT p.oid::regprocedure::text AS assinatura, pg_get_function_result(p.oid) AS retorno, coalesce(p.proacl::text, '') AS acl FROM pg_proc p WHERE p.proname = 'registrar_orcamento'",
   );
 const tabelas = async () =>
-  (await q<{ t: string }>("SELECT table_name AS t FROM information_schema.tables WHERE table_name IN ('empresa_orcamento_teto', 'empresa_orcamento_origem') ORDER BY 1")).map((x) => x.t);
+  (await q<{ t: string }>("SELECT table_name AS t FROM information_schema.tables WHERE table_name IN ('empresa_orcamento_teto', 'empresa_orcamento_teto_mudanca', 'empresa_orcamento_origem', 'empresa_orcamento_sal') ORDER BY 1")).map((x) => x.t);
 const NOVA = "registrar_orcamento(text,text,text,date,time without time zone,integer,text,text,text,text,text,text,text,text,integer)";
 const ANTIGA = "registrar_orcamento(uuid,text,text,date,time without time zone,integer,text,text,text,text,text,text,text,text,integer)";
 
@@ -116,7 +116,8 @@ describe("migrações 0131 e 0134: ida, volta e ida", () => {
     expect(nova!.retorno).toBe("text");
     expect(nova!.acl).toMatch(/erp_site_orcamento=X/);
     expect(nova!.acl).not.toMatch(/(^|[{,])=X/);
-    expect(await tabelas()).toEqual(["empresa_orcamento_origem", "empresa_orcamento_teto"]);
+    expect(await tabelas()).toEqual(["empresa_orcamento_origem", "empresa_orcamento_sal", "empresa_orcamento_teto", "empresa_orcamento_teto_mudanca"]);
+    expect((await q<{ n: number }>("SELECT count(*)::int AS n FROM pg_proc WHERE proname IN ('empresa_orcamento_limpar', 'empresa_orcamento_teto_registrar')"))[0]!.n).toBe(2);
     expect(await q("SELECT por_origem_hora, geral_hora, janela_aviso_min FROM empresa_orcamento_teto")).toEqual([
       { por_origem_hora: 5, geral_hora: 30, janela_aviso_min: 30 },
     ]);
@@ -135,6 +136,7 @@ describe("migrações 0131 e 0134: ida, volta e ida", () => {
     expect(antiga!.acl).not.toMatch(/(^|[{,])=X/);
     expect((await caminhos()).registrar_orcamento).toBe("search_path=pg_catalog, public, pg_temp");
     expect(await tabelas()).toEqual([]);
+    expect((await q<{ n: number }>("SELECT count(*)::int AS n FROM pg_proc WHERE proname IN ('empresa_orcamento_limpar', 'empresa_orcamento_teto_registrar')"))[0]!.n).toBe(0);
 
     // Volta da 0131 (e das de outros PRs entre ela e a 0134): o caminho de antes.
     await voltarAte("0131");

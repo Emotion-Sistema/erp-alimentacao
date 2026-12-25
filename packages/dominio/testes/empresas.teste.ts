@@ -5,13 +5,15 @@
  * o banco confere os campos; só quem tem empresas.ver vê e só quem tem
  * empresas.gerenciar muda a situação; o histórico fica; o aviso chega ao sino.
  */
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import {
   CARGOS,
   caixaDeAvisos,
   ErroDeRegra,
+  limparTetoDoOrcamento,
   listarOrcamentos,
   mudarSituacaoDoOrcamento,
   pode,
@@ -246,7 +248,7 @@ describe("registro do pedido", () => {
     expect(new Set(chaves).size).toBe(5);
   });
 
-  it("endereço: obrigatório e curto; o banco guarda só um resumo (SHA-256), nunca o IP", async () => {
+  it("endereço: obrigatório e curto; o banco não grava o IP, só o apelido dele (SHA-256 com o sal da hora)", async () => {
     for (const origem of ["", "   ", "x".repeat(81)]) {
       const erro = await registrar(pedido({ origem })).then(() => null, (e: unknown) => e as { message: string; code?: string });
       expect(erro?.code, JSON.stringify(origem)).toBe("23514");
@@ -326,6 +328,123 @@ describe("registro do pedido", () => {
       await sql`SET LOCAL session_replication_role = origin`.execute(trx);
       expect(await registrarAqui(pedido())).toBe("novo");
       expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = 'empresas.orcamento'`.execute(trx)).rows[0]!.n).toBe(2);
+    });
+  });
+
+  it("o apelido do IP usa um sal aleatório da hora: na hora seguinte o mesmo IP tem outro apelido, e o sal antigo some", async () => {
+    await emTransacaoDesfeita({ porOrigem: 100, janela: 0 }, async (registrarAqui, trx) => {
+      const ip = `198.51.100.${1 + Math.floor(Math.random() * 250)}`;
+      expect(await registrarAqui(pedido({ origem: ip }))).toBe("novo");
+      const salDaHora = async () => {
+        const r = (await sql<{ sal: string }>`SELECT encode(sal, 'hex') AS sal FROM empresa_orcamento_sal WHERE hora = date_trunc('hour', now())`.execute(trx)).rows;
+        expect(r).toHaveLength(1);
+        return r[0]!.sal;
+      };
+      const apelido = (sal: string) => createHash("sha256").update(Buffer.concat([Buffer.from(sal, "hex"), Buffer.from(ip)])).digest("hex");
+      const temApelido = async (resumo: string) =>
+        (await sql<{ n: number }>`SELECT count(*)::int AS n FROM empresa_orcamento_origem WHERE resumo = ${resumo}`.execute(trx)).rows[0]!.n;
+      const sal1 = await salDaHora();
+      expect(sal1).toMatch(/^[0-9a-f]{64}$/);
+      // O apelido é o SHA-256 do sal da hora com o IP; não é o SHA-256 do IP sozinho nem com um prefixo fixo (isso se
+      // desfaz varrendo os IPv4).
+      const resumo1 = apelido(sal1);
+      expect(await temApelido(resumo1)).toBe(1);
+      for (const fixo of [ip, `erp.orcamento.origem:${ip}`]) expect(await temApelido(createHash("sha256").update(fixo).digest("hex"))).toBe(0);
+      // A hora acaba (as contagens e o sal passam para a hora anterior) e o mesmo IP manda outro pedido.
+      await sql`UPDATE empresa_orcamento_origem SET hora = hora - interval '1 hour'`.execute(trx);
+      await sql`UPDATE empresa_orcamento_sal SET hora = hora - interval '1 hour'`.execute(trx);
+      expect(await registrarAqui(pedido({ origem: ip }))).toBe("novo");
+      const sal2 = await salDaHora();
+      expect(sal2).not.toBe(sal1);
+      expect(apelido(sal2)).not.toBe(resumo1);
+      expect(await temApelido(apelido(sal2))).toBe(1);
+      // O sal e o apelido da hora passada saíram.
+      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM empresa_orcamento_sal WHERE encode(sal, 'hex') = ${sal1}`.execute(trx)).rows[0]!.n).toBe(0);
+      expect(await temApelido(resumo1)).toBe(0);
+    });
+  });
+
+  it("limpeza sem pedido novo (a do worker): o apelido e o sal das horas que acabaram somem; os da hora atual ficam", async () => {
+    await emTransacaoDesfeita({ porOrigem: 100, janela: 0 }, async (_r, trx) => {
+      const velho = "a".repeat(64);
+      const atual = "b".repeat(64);
+      await sql`INSERT INTO empresa_orcamento_origem (resumo, hora, contagem) VALUES
+        (${velho}, date_trunc('hour', now()) - interval '3 hours', 2), (${atual}, date_trunc('hour', now()), 1)`.execute(trx);
+      await sql`INSERT INTO empresa_orcamento_sal (hora, sal) VALUES
+        (date_trunc('hour', now()) - interval '3 hours', decode(repeat('11', 32), 'hex')), (date_trunc('hour', now()), decode(repeat('22', 32), 'hex'))
+        ON CONFLICT (hora) DO NOTHING`.execute(trx);
+      expect(await limparTetoDoOrcamento(trx)).toBeGreaterThanOrEqual(2);
+      const resumos = (await sql<{ r: string }>`SELECT resumo AS r FROM empresa_orcamento_origem`.execute(trx)).rows.map((x) => x.r);
+      expect(resumos).toContain(atual);
+      expect(resumos).not.toContain(velho);
+      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM empresa_orcamento_sal WHERE hora < date_trunc('hour', now())`.execute(trx)).rows[0]!.n).toBe(0);
+      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM empresa_orcamento_sal WHERE hora = date_trunc('hour', now())`.execute(trx)).rows[0]!.n).toBe(1);
+    });
+    // O papel do site não chama a limpeza; o worker chama a cada 10 minutos, com ou sem pedido novo.
+    await expect(comoOrcamento("SELECT empresa_orcamento_limpar()")).rejects.toThrow(NEGADO);
+    const worker = readFileSync(new URL("../../../apps/worker/src/index.ts", import.meta.url), "utf8");
+    expect(worker).toMatch(/limparTetoDoOrcamento\(db\)/);
+    expect(worker).toMatch(/setInterval\(voltaDoTetoDoOrcamento, TETO_DO_ORCAMENTO_A_CADA_MS\)/);
+    expect(worker).toMatch(/TETO_DO_ORCAMENTO_A_CADA_MS = 10 \* 60 \* 1000/);
+  });
+
+  it("mudar os tetos deixa autor e horário (RC-17), e o histórico não se apaga", async () => {
+    await emTransacaoDesfeita({ porOrigem: 7, janela: 15 }, async (_r, trx) => {
+      const linha = (await sql<{ por: string; em: string }>`SELECT mudado_por AS por, mudado_em::text AS em FROM empresa_orcamento_teto`.execute(trx)).rows[0]!;
+      expect(linha.por).toBe((await sql<{ u: string }>`SELECT session_user AS u`.execute(trx)).rows[0]!.u);
+      const ultima = (await sql<{ por: string; depois: { por_origem_hora: number; janela_aviso_min: number } }>`
+        SELECT por, depois FROM empresa_orcamento_teto_mudanca ORDER BY id DESC LIMIT 1`.execute(trx)).rows[0]!;
+      expect(ultima.por).toBe(linha.por);
+      expect(ultima.depois).toMatchObject({ por_origem_hora: 7, janela_aviso_min: 15 });
+      await expect(sql`UPDATE empresa_orcamento_teto_mudanca SET por = 'outro' WHERE true`.execute(trx)).rejects.toThrow();
+    });
+    await expect(sql`DELETE FROM empresa_orcamento_teto_mudanca WHERE true`.execute(db)).rejects.toThrow();
+  });
+
+  describe("envios ao mesmo tempo (a trava da função)", () => {
+    // Um pool só destes testes, com 20 conexões: os envios chegam ao banco de verdade ao mesmo tempo.
+    let muitos: Banco;
+    const registrarEm = (banco: Banco, p: Pedido) =>
+      banco.transaction().execute(async (trx) => {
+        await sql`SET LOCAL ROLE erp_site_orcamento`.execute(trx);
+        return (await chamada(p).execute(trx)).rows[0]!.r;
+      });
+    const tetosGravados = async (porOrigem: number, geral: number) => {
+      const naHora = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM empresa_orcamento WHERE recebido_em > now() - interval '1 hour'`.execute(db)).rows[0]!.n;
+      await sql`UPDATE empresa_orcamento_teto SET por_origem_hora = ${porOrigem}, geral_hora = ${naHora + geral}, janela_aviso_min = 0`.execute(db);
+    };
+    beforeAll(() => {
+      muitos = criarBanco(urlDoBancoDeTeste(), 20);
+    });
+    afterAll(async () => {
+      await sql`UPDATE empresa_orcamento_teto SET por_origem_hora = 100000, geral_hora = 1000000, janela_aviso_min = 0`.execute(db);
+      await muitos.destroy();
+    });
+
+    it("20 envios ao mesmo tempo do mesmo IP com teto 5: exatamente 5 gravados", async () => {
+      await tetosGravados(5, 100_000);
+      const origem = `teste-junto-${randomUUID()}`;
+      const pedidos = Array.from({ length: 20 }, () => pedido({ origem }));
+      const r = await Promise.all(pedidos.map((p) => registrarEm(muitos, p)));
+      expect(r.filter((x) => x === "novo")).toHaveLength(5);
+      expect(r.filter((x) => x === "limite_origem")).toHaveLength(15);
+      let gravados = 0;
+      for (const p of pedidos) gravados += (await idsDe(p)).length;
+      expect(gravados).toBe(5);
+    });
+
+    it("40 IPs ao mesmo tempo para 30 vagas do teto geral: exatamente 30 gravados e 1 aviso de muitos pedidos", async () => {
+      const avisoAntes = (await sql<{ id: string | null }>`SELECT max(id)::text AS id FROM aviso`.execute(db)).rows[0]!.id ?? "0";
+      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = 'empresas.orcamento_teto' AND criado_em > now() - interval '1 hour'`.execute(db)).rows[0]!.n).toBe(0);
+      await tetosGravados(100, 30);
+      const pedidos = Array.from({ length: 40 }, () => pedido());
+      const r = await Promise.all(pedidos.map((p) => registrarEm(muitos, p)));
+      expect(r.filter((x) => x === "novo")).toHaveLength(30);
+      expect(r.filter((x) => x === "limite_geral")).toHaveLength(10);
+      let gravados = 0;
+      for (const p of pedidos) gravados += (await idsDe(p)).length;
+      expect(gravados).toBe(30);
+      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = 'empresas.orcamento_teto' AND id > ${avisoAntes}::bigint`.execute(db)).rows[0]!.n).toBe(1);
     });
   });
 

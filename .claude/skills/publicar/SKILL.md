@@ -36,6 +36,12 @@ termine com: `👉 Para publicar, envie: Publique tudo`.
    **Loja online (decisão 0057):** o serviço da loja no ar tem `CONFIAR_PROXY: "1"` (atrás do Caddy). Sem ele, a loja não
    sabe o IP de quem pede, o teto de pedidos por IP some e, em produção, o "Pagar" fica indisponível (o log diz "sem o IP de
    quem pede"). Confira no compose da produção e, depois de publicar, que um "Pagar" de teste não é recusado por isso.
+   **Site (revisão do PR 469, Portão 3):** o serviço do site no ar também tem `CONFIAR_PROXY: "1"` (atrás do Caddy). Sem
+   ele, o site não lê o IP de quem visita e conta todo mundo como um endereço só: o site inteiro divide UM balde de 300
+   pedidos por minuto (páginas lentas ou recusadas para todos com pouco movimento) e o formulário Para empresas trava com
+   5 envios por hora NO TOTAL (o teto por endereço do banco vira o teto da cidade inteira). O log do site diz "sem
+   CONFIAR_PROXY=1" uma vez. Confira no compose da produção e, depois de publicar, que dois pedidos de orçamento de teste
+   de aparelhos diferentes chegam ao sino.
 2. **Listar** em linguagem simples o que vai entrar no ar (diferença entre `producao` e `main`).
 3. **Publicar:** atualizar a branch `producao` com a `main` e enviar. O GitHub Actions
    faz a implantação no servidor com as credenciais guardadas no GitHub. Você nunca usa

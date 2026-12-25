@@ -6,10 +6,13 @@
 -- Agora, dentro da função do banco (a última barreira, mesmo que o site seja enganado):
 -- 1. Chave contra repetição feita AQUI, do conteúdo do pedido e do dia (fuso da loja). O mesmo pedido enviado de novo no
 --    mesmo dia (duplo toque, recarregar, "Fazer outro pedido" igual) é um só. O navegador não manda mais chave nenhuma.
--- 2. Teto por hora por endereço (o site manda o IP, ou o bloco /64 do IPv6; aqui só fica um resumo SHA-256, apagado depois
---    de 2 horas) e teto geral por hora (todos os endereços somados). Acima do teto o pedido NÃO é gravado: a função
+-- 2. Teto por hora por endereço (o site manda o IP, ou o bloco /64 do IPv6) e teto geral por hora (todos os endereços somados). Acima do teto o pedido NÃO é gravado: a função
 --    responde 'limite_origem' ou 'limite_geral' e o site pede para chamar no WhatsApp. No teto geral sai UM aviso de "muitos
 --    pedidos" por hora, para a equipe saber.
+--    O IP não é guardado: fica um APELIDO dele, o SHA-256 do IP com um sal aleatório que muda a cada hora do relógio
+--    (empresa_orcamento_sal). Enquanto o sal existe, o apelido identifica o mesmo IP naquela hora (é para isso que serve);
+--    o sal e as contagens saem juntos em no máximo 2 horas (o worker limpa a cada 10 minutos, com ou sem pedido novo, pela
+--    função empresa_orcamento_limpar). Sem o sal, o apelido não volta a ser IP: varrer os 4 bilhões de IPv4 não adianta.
 -- 3. Um aviso no sino por janela (30 minutos): o primeiro pedido da janela avisa; os seguintes entram em Gestão, Empresas
 --    sem aviso novo (o texto do aviso diz isso).
 -- Os tetos e a janela ficam numa tabela de uma linha (empresa_orcamento_teto), que só o dono do banco e o aplicativo
@@ -34,14 +37,42 @@ CREATE TABLE empresa_orcamento_teto (
   -- Minutos depois de um aviso em que os pedidos seguintes não geram outro aviso. 0 = um aviso por pedido (só para testes
   -- que contam avisos; a produção usa a janela).
   janela_aviso_min   integer NOT NULL CHECK (janela_aviso_min BETWEEN 0 AND 1440),
-  mudado_em          timestamptz NOT NULL DEFAULT now()
+  -- Autor e hora da última mudança (RC-17): o gatilho abaixo preenche; cada mudança fica também no histórico.
+  mudado_em          timestamptz NOT NULL DEFAULT now(),
+  mudado_por         text NOT NULL DEFAULT 'migração 0134'
 );
 INSERT INTO empresa_orcamento_teto (por_origem_hora, geral_hora, janela_aviso_min) VALUES (5, 30, 30);
 CREATE TRIGGER empresa_orcamento_teto_sem_apagar BEFORE DELETE ON empresa_orcamento_teto FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER empresa_orcamento_teto_sem_truncate BEFORE TRUNCATE ON empresa_orcamento_teto FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
--- 2. Contagem por endereço e hora. Só o resumo do endereço (SHA-256, nunca o IP); contador técnico, não é histórico do
---    negócio: as horas passadas se apagam (como limite_publico).
+-- 1b. Histórico das mudanças dos tetos (RC-17: nada se apaga; cada mudança com autor e hora). O autor é o papel do banco
+--     que mudou (session_user: o dono do banco, à mão, ou o aplicativo); não há tela que mude os tetos.
+CREATE TABLE empresa_orcamento_teto_mudanca (
+  id        bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  em        timestamptz NOT NULL DEFAULT clock_timestamp(),
+  por       text NOT NULL,
+  antes     jsonb NOT NULL,
+  depois    jsonb NOT NULL
+);
+CREATE TRIGGER empresa_orcamento_teto_mudanca_imutavel BEFORE UPDATE OR DELETE ON empresa_orcamento_teto_mudanca FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
+CREATE TRIGGER empresa_orcamento_teto_mudanca_sem_truncate BEFORE TRUNCATE ON empresa_orcamento_teto_mudanca FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
+CREATE FUNCTION empresa_orcamento_teto_registrar() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  NEW.id := OLD.id;
+  NEW.mudado_em := clock_timestamp();
+  NEW.mudado_por := session_user;
+  INSERT INTO public.empresa_orcamento_teto_mudanca (por, antes, depois)
+  VALUES (session_user,
+    jsonb_build_object('por_origem_hora', OLD.por_origem_hora, 'geral_hora', OLD.geral_hora, 'janela_aviso_min', OLD.janela_aviso_min),
+    jsonb_build_object('por_origem_hora', NEW.por_origem_hora, 'geral_hora', NEW.geral_hora, 'janela_aviso_min', NEW.janela_aviso_min));
+  RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION empresa_orcamento_teto_registrar() FROM PUBLIC;
+CREATE TRIGGER empresa_orcamento_teto_registrar BEFORE UPDATE ON empresa_orcamento_teto FOR EACH ROW EXECUTE FUNCTION empresa_orcamento_teto_registrar();
+
+-- 2. Contagem por endereço e hora: o apelido do IP (SHA-256 com o sal da hora, abaixo; o IP em si não é gravado).
+--    Contador técnico, não é histórico do negócio: as horas passadas se apagam (como limite_publico), com o sal, em no
+--    máximo 2 horas.
 CREATE TABLE empresa_orcamento_origem (
   resumo    text NOT NULL CHECK (resumo ~ '^[0-9a-f]{64}$'),
   hora      timestamptz NOT NULL,
@@ -49,6 +80,29 @@ CREATE TABLE empresa_orcamento_origem (
   PRIMARY KEY (resumo, hora)
 );
 CREATE INDEX empresa_orcamento_origem_hora ON empresa_orcamento_origem (hora);
+
+-- 2b. O sal de cada hora do relógio: 32 bytes aleatórios (dois gen_random_uuid, do gerador forte do PostgreSQL; sem
+--     extensão). Criado no primeiro pedido da hora e apagado com as contagens da hora.
+CREATE TABLE empresa_orcamento_sal (
+  hora  timestamptz PRIMARY KEY,
+  sal   bytea NOT NULL CHECK (octet_length(sal) = 32)
+);
+
+-- 2c. A limpeza (as horas passadas: contagens e sais). Chamada pela função do orçamento e pelo worker a cada 10 minutos,
+--     com ou sem pedido novo. O que nasceu numa hora sai quando a hora acaba (na volta seguinte do worker): no máximo 2 h.
+CREATE FUNCTION empresa_orcamento_limpar() RETURNS integer
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  v_n integer;
+  v_s integer;
+BEGIN
+  DELETE FROM public.empresa_orcamento_origem WHERE hora < date_trunc('hour', now());
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  DELETE FROM public.empresa_orcamento_sal WHERE hora < date_trunc('hour', now());
+  GET DIAGNOSTICS v_s = ROW_COUNT;
+  RETURN v_n + v_s;
+END $$;
+REVOKE ALL ON FUNCTION empresa_orcamento_limpar() FROM PUBLIC;
 
 -- 3. A função nova.
 DROP FUNCTION registrar_orcamento(uuid, text, text, date, time, integer, text, text, text, text, text, text, text, text, integer);
@@ -88,6 +142,7 @@ DECLARE
   v_servico       text;
   v_chave         uuid;
   v_resumo        text;
+  v_sal           bytea;
   v_hora          timestamptz := date_trunc('hour', now());
   v_teto          public.empresa_orcamento_teto%ROWTYPE;
   v_da_origem     integer;
@@ -165,10 +220,15 @@ BEGIN
     RETURN 'repetido';
   END IF;
 
-  -- 2. Tetos por hora. As horas passadas da contagem por endereço saem aqui (a tabela fica com poucas linhas).
+  -- 2. Tetos por hora. As horas passadas (contagens e sais) saem aqui também (a tabela fica com poucas linhas).
   SELECT * INTO v_teto FROM public.empresa_orcamento_teto;
-  DELETE FROM public.empresa_orcamento_origem WHERE hora < v_hora - interval '1 hour';
-  v_resumo := encode(sha256(convert_to('erp.orcamento.origem:' || v_origem, 'UTF8')), 'hex');
+  PERFORM public.empresa_orcamento_limpar();
+  INSERT INTO public.empresa_orcamento_sal (hora, sal)
+  VALUES (v_hora, decode(replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''), 'hex'))
+  ON CONFLICT (hora) DO NOTHING;
+  SELECT sal INTO v_sal FROM public.empresa_orcamento_sal WHERE hora = v_hora;
+  -- O apelido do IP nesta hora: SHA-256 do sal da hora com o IP.
+  v_resumo := encode(sha256(v_sal || convert_to(v_origem, 'UTF8')), 'hex');
   SELECT contagem INTO v_da_origem FROM public.empresa_orcamento_origem WHERE resumo = v_resumo AND hora = v_hora;
   IF coalesce(v_da_origem, 0) >= v_teto.por_origem_hora THEN
     RETURN 'limite_origem';
@@ -250,13 +310,14 @@ REVOKE ALL ON FUNCTION registrar_orcamento(text, text, text, date, time, integer
 
 -- 4. Permissões: o site não lê nem grava as tabelas novas (só pela função). O aplicativo e o worker recebem as permissões
 --    das tabelas pelo papeis.ts (PERMISSOES_DAS_TABELAS), como as outras.
-REVOKE ALL ON empresa_orcamento_teto, empresa_orcamento_origem FROM PUBLIC;
+REVOKE ALL ON empresa_orcamento_teto, empresa_orcamento_teto_mudanca, empresa_orcamento_origem, empresa_orcamento_sal FROM PUBLIC;
 DO $$
 DECLARE r text;
 BEGIN
   FOREACH r IN ARRAY ARRAY['erp_site', 'erp_site_orcamento', 'erp_loja', 'erp_totem'] LOOP
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
-      EXECUTE format('REVOKE ALL ON empresa_orcamento_teto, empresa_orcamento_origem FROM %I', r);
+      EXECUTE format('REVOKE ALL ON empresa_orcamento_teto, empresa_orcamento_teto_mudanca, empresa_orcamento_origem, empresa_orcamento_sal FROM %I', r);
+      EXECUTE format('REVOKE ALL ON FUNCTION empresa_orcamento_limpar() FROM %I', r);
     END IF;
   END LOOP;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_site_orcamento') THEN
