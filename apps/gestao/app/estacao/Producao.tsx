@@ -314,7 +314,7 @@ function Cartao({
   return (
     <li
       className={`producao-cartao producao-cartao--${corDoCartao}${cartao.prioridade ? " producao-cartao--prioridade" : ""}`}
-      aria-label={`${cartao.rotulo}${cartao.senha ? `, senha ${cartao.senha}` : ""}, ${cartao.tipoProducao}${cartao.prioridade ? ", com prioridade" : ""}`}
+      aria-label={`${cartao.rotulo}, ${cartao.tipoProducao}${cartao.prioridade ? ", com prioridade" : ""}`}
     >
       <div className="producao-cartao__cab">
         <strong className="producao-cartao__rotulo">{cartao.rotulo}</strong>
@@ -445,7 +445,7 @@ function Elevador({ cartoes, podeOperar, ocupado, aoEnviar }: { cartoes: CartaoN
   return (
     <ul className="producao__cartoes lista-simples">
       {pedidos.map((p) => (
-        <li key={p.pedidoId} className={`producao-cartao producao-cartao--${p.completo ? "pronto" : "normal"}`} aria-label={`${p.rotulo}${p.senha ? `, senha ${p.senha}` : ""}`}>
+        <li key={p.pedidoId} className={`producao-cartao producao-cartao--${p.completo ? "pronto" : "normal"}`} aria-label={p.rotulo}>
           <div className="producao-cartao__cab">
             <strong className="producao-cartao__rotulo">{p.rotulo}</strong>
             {p.senha && <span className="producao-cartao__senha">Senha {p.senha}</span>}
