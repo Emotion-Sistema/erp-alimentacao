@@ -380,7 +380,9 @@ describe("o link de acompanhamento (E28, decisão 0068)", () => {
     expect((await sql`SELECT 1 FROM pedido_fim WHERE pedido_id = ${d.pedidoId} AND situacao = 'cancelado'`.execute(db)).rows).toHaveLength(1);
     expect((await ver(d.segredo, daqui(72)))?.situacao).toBe("a_devolver");
     // Quem devolve é o worker (no servidor, com o papel dele): o simulador com a conexão do sistema, não a da loja.
-    await processarDevolucoesOnline(db, { pix: new ProvedorPixSimulado(db), cartao: null });
+    // A volta grande: no banco de teste dividido, as devoluções de outros arquivos (20 por volta, das mais antigas) vinham antes
+    // e esta podia ficar fora (falhou na suíte inteira do PR T2a, 26/12/2026). O teste confere a devolução, não o tamanho da volta.
+    await processarDevolucoesOnline(db, { pix: new ProvedorPixSimulado(db), cartao: null }, { porVolta: 10_000 });
     expect((await ver(d.segredo))?.situacao).toBe("devolvido");
     expect((await ver(d.segredo, daqui(23)))?.situacao).toBe("devolvido");
     expect(await ver(d.segredo, daqui(25))).toBeNull();

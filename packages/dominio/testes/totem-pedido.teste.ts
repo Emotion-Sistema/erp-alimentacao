@@ -26,6 +26,7 @@ import {
   exigirTotem,
   marcarRodadaEntregue,
   painelDeContas,
+  processarDevolucoesOnline,
   pagarNoTotem,
   parearTotem,
   pausarVenda,
@@ -135,6 +136,9 @@ afterEach(async () => {
   expect(await conferirEstoque(db)).toEqual([]);
 });
 afterAll(async () => {
+  // As devoluções que este arquivo deixou (pago depois de vencer, cancelado, sem estoque): o worker devolve agora, para a volta
+  // das devoluções dos outros arquivos (20 por vez, das mais antigas) não ficar com a fila deste.
+  await processarDevolucoesOnline(db, { pix, cartao: null }, { porVolta: 10_000 });
   // O teto de códigos por pessoa por hora (H37) é do teste do pareamento (totens.teste.ts): os códigos deste arquivo não contam.
   await sql`DELETE FROM limite_tentativa WHERE chave LIKE 'totem_codigo:gerar:%'`.execute(db);
   await salvarConfigDaLojaOnline(db, gerente, { ...REGRAS, pagamentoOnline: false });
