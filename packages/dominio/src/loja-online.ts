@@ -60,6 +60,10 @@ export * from "./loja-online-comum";
 
 /** A chave da casa desligada (ou a loja sem entrega): o cliente não paga na entrega. */
 export const NA_ENTREGA_DESLIGADO = "A loja não está aceitando pagar na entrega agora. Pague com Pix ou cartão.";
+/** A conta ainda não tem o pedido concluído que a loja pede (revisão do PR 414, BAIXO 7: concluído, pago e entregue, de qualquer forma). */
+export const NA_ENTREGA_HISTORICO = "Pagar na entrega fica disponível depois do seu primeiro pedido concluído (pago e entregue).";
+/** A conta ou o telefone suspenso (H74): um pedido anterior para pagar na entrega não foi entregue ou foi cancelado. */
+export const NA_ENTREGA_SUSPENSA = "Pagar na entrega está suspenso para esta conta: um pedido anterior não foi entregue ou foi cancelado. Pague com Pix ou cartão, ou fale com a loja.";
 
 /** Bairros por unidade (teto de proteção; a casa atende uma cidade). */
 export const BAIRROS_POR_UNIDADE = 300;
@@ -708,16 +712,20 @@ export async function motivoSemPagarNaEntrega(
   if (x.totalCentavos > x.config.naEntregaMaximoCentavos)
     return `Pagar na entrega vale para pedidos de até ${textoDosCentavos(x.config.naEntregaMaximoCentavos)}. Pague com Pix ou cartão.`;
   const r = (
-    await sql<{ feitos: number; aberto: boolean }>`
+    await sql<{ feitos: number; aberto: boolean; suspensa: boolean }>`
       SELECT (SELECT count(*)::int FROM loja_pedido o JOIN pedido_fim f ON f.pedido_id = o.pedido_id AND f.situacao = 'fechado' WHERE o.conta_id = ${x.contaId}) AS feitos,
         EXISTS (SELECT 1 FROM loja_pedido_na_entrega n JOIN loja_pedido o ON o.id = n.loja_pedido_id LEFT JOIN loja_pedido_contato k ON k.loja_pedido_id = o.id
                 WHERE (o.conta_id = ${x.contaId} OR k.telefone = (SELECT d.telefone FROM cliente_dados d WHERE d.conta_id = ${x.contaId}))
-                  AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = o.pedido_id)) AS aberto`.execute(db)
+                  AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = o.pedido_id)) AS aberto,
+        loja_na_entrega_suspensa(${x.contaId}, (SELECT d.telefone FROM cliente_dados d WHERE d.conta_id = ${x.contaId})) AS suspensa`.execute(db)
   ).rows[0]!;
+  // Um pedido para pagar na entrega não entregue ou cancelado suspende a conta e o telefone até um sócio liberar (revisão do PR
+  // 414, M2, H74).
+  if (r.suspensa) return NA_ENTREGA_SUSPENSA;
   if (r.feitos < x.config.naEntregaPedidosAntes)
     return x.config.naEntregaPedidosAntes === 1
-      ? "Pagar na entrega fica disponível depois do seu primeiro pedido pago online e entregue."
-      : `Pagar na entrega fica disponível depois de ${x.config.naEntregaPedidosAntes} pedidos pagos online e entregues.`;
+      ? NA_ENTREGA_HISTORICO
+      : `Pagar na entrega fica disponível depois de ${x.config.naEntregaPedidosAntes} pedidos concluídos (pagos e entregues).`;
   if (r.aberto) return "Você já tem um pedido para pagar na entrega a caminho. Assim que ele for entregue e pago, pode fazer outro.";
   return null;
 }

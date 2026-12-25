@@ -18,6 +18,7 @@ import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
 import { reais } from "@erp/dominio/caixa";
 import { FAIXAS_DE_MINUTOS, type BairroNaGestao, type ConfigDaLojaOnline, type FaixaDeMinutos, type LojaOnlineNaGestao } from "@erp/dominio/loja-online";
 import { centavosDoTexto } from "@erp/dominio/produtos";
+import type { SuspensaoDoPagarNaEntrega } from "@erp/dominio/entregas-na-entrega";
 import { chamar } from "../chamar";
 import { Campo, Marcador, Selecao } from "../Campo";
 import { formatarDataHora } from "../formatar";
@@ -515,7 +516,7 @@ function PagarNaEntrega({ dados, aoSalvo }: { dados: LojaOnlineNaGestao; aoSalvo
         />
         <Campo
           rotulo="Pedidos concluídos antes"
-          explicacao="Quantos pedidos pagos online e entregues a conta precisa ter antes de poder pagar na entrega. 0: qualquer conta."
+          explicacao="Quantos pedidos concluídos (pagos e entregues) a conta precisa ter antes de poder pagar na entrega. 0: qualquer conta."
           exemplo="1"
           inputMode="numeric"
           value={antes}
@@ -523,7 +524,10 @@ function PagarNaEntrega({ dados, aoSalvo }: { dados: LojaOnlineNaGestao; aoSalvo
           onChange={(e) => setAntes(e.target.value)}
           data-testid="lo-na-entrega-antes"
         />
-        <p className="lp-suave">Sempre só para quem entrou na conta, um pedido em aberto por vez e com no máximo R$ 200,00 de troco.</p>
+        <p className="lp-suave">
+          Sempre só para quem entrou na conta, um pedido em aberto por vez e com no máximo R$ 200,00 de troco. Um pedido não entregue ou
+          cancelado suspende a conta e o telefone até um sócio liberar.
+        </p>
         {!pode && <p className="lp-suave">Só os sócios (e o programador) mudam o pagar na entrega.</p>}
         {erro && <Aviso tipo="perigo">{erro}</Aviso>}
         {pode && (
@@ -532,7 +536,72 @@ function PagarNaEntrega({ dados, aoSalvo }: { dados: LojaOnlineNaGestao; aoSalvo
           </Botao>
         )}
       </form>
+      {pode && <ContasSuspensas />}
     </Bloco>
+  );
+}
+
+/** As contas suspensas para pagar na entrega (revisão do PR 414, M2): o sócio libera com o motivo, grava na hora. */
+function ContasSuspensas() {
+  const [lista, setLista] = useState<SuspensaoDoPagarNaEntrega[] | null>(null);
+  const [aberta, setAberta] = useState<number | null>(null);
+  const [motivo, setMotivo] = useState("");
+  const [erro, setErro] = useState("");
+  const [ok, setOk] = useState("");
+  const carregar = useCallback(async () => {
+    const r = await chamar<SuspensaoDoPagarNaEntrega[]>("/api/loja-online/pagar-na-entrega/suspensos");
+    if (r.ok && r.dados) setLista(r.dados);
+    else setErro(r.mensagem);
+  }, []);
+  useEffect(() => {
+    void carregar();
+  }, [carregar]);
+  async function liberar(e: FormEvent, lojaPedidoId: number) {
+    e.preventDefault();
+    setErro("");
+    const r = await chamar("/api/loja-online/pagar-na-entrega/liberar", "POST", { lojaPedidoId, motivo: motivo.trim() });
+    if (!r.ok) return setErro(r.mensagem);
+    setAberta(null);
+    setMotivo("");
+    setOk("Conta liberada para pagar na entrega.");
+    void carregar();
+  }
+  return (
+    <div className="cfg-grupo" data-testid="lo-na-entrega-suspensas">
+      <p className="cfg-subtitulo">Contas suspensas</p>
+      {ok && <Aviso tipo="sucesso">{ok}</Aviso>}
+      {erro && <Aviso tipo="perigo">{erro}</Aviso>}
+      {lista && lista.length === 0 && <p className="lp-suave">Nenhuma conta suspensa.</p>}
+      <ul className="cfg-linhas">
+        {lista?.map((x) => (
+          <li key={x.lojaPedidoId} className="cfg-linha" data-testid={`suspensa-${x.lojaPedidoId}`}>
+            <span className="cfg-linha__nome">
+              {x.rotulo}
+              {x.bairro ? ` (${x.bairro})` : ""}: {x.porque}, {formatarDataHora(x.em)}
+            </span>
+            {aberta === x.lojaPedidoId ? (
+              <form className="cfg-grupo" onSubmit={(e) => void liberar(e, x.lojaPedidoId)}>
+                <Campo
+                  rotulo="Motivo da liberação"
+                  explicacao="Ao menos 10 letras. Fica registrado com o seu nome e a hora."
+                  exemplo="O cliente estava no hospital; confirmado por telefone"
+                  value={motivo}
+                  onChange={(e) => setMotivo(e.target.value)}
+                  maxLength={300}
+                />
+                <Botao type="submit" variante="secundario" disabled={motivo.trim().length < 10}>
+                  Liberar
+                </Botao>
+              </form>
+            ) : (
+              <Botao variante="secundario" onClick={() => (setAberta(x.lojaPedidoId), setMotivo(""), setErro(""))} aria-label={`Liberar ${x.rotulo}`}>
+                Liberar
+              </Botao>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

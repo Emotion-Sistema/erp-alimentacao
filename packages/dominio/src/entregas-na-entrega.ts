@@ -30,10 +30,13 @@ import {
   type PagarNaEntregaDoPedido,
   type RecebimentoDoMotoboy,
   type RecebimentoNoCaixa,
+  type SuspensaoDoPagarNaEntrega,
 } from "./entregas-na-entrega-comum";
 import { letrasDe } from "./entregas-prestacao-comum";
 import { ErroDeRegra } from "./erros";
 import { primeiroNome } from "./loja-acompanhar-comum";
+import { NOME_DO_MOTIVO } from "./entregas-comum";
+import { pareceNumeroDeCartao } from "./cartao-provedor";
 import { exigir, type Ator } from "./sessao";
 
 export * from "./entregas-na-entrega-comum";
@@ -61,6 +64,8 @@ async function noBanco<T>(fn: () => Promise<T>): Promise<T> {
     const msg = String((e as Error).message);
     if (codigo === "40P01") throw new ErroDeRegra("conflito", "Este pedido mudou agora mesmo. Atualize a tela.");
     if (/nao_o_proprio|nao_a_propria/.test(msg)) throw new ErroDeRegra("sem_permissao", QUEM_ENTREGOU);
+    // O caixa foi fechado entre a leitura da sessão e o Pago (o gatilho do recebimento; revisão do PR 414, BAIXO 7).
+    if (/Este caixa já foi fechado/.test(msg)) throw new ErroDeRegra("conflito", "Este caixa foi fechado agora. Abra o caixa de novo para receber.");
     if ((codigo === "23505" || codigo === "23514") && /entrega|pedido_pagamento_na_entrega|pedido_conta_quitada_na_entrega/.test(msg))
       throw new ErroDeRegra("conflito", "Este pedido mudou agora mesmo. Atualize a tela.");
     throw e;
@@ -220,7 +225,20 @@ const esquemaReceber = z
       entregaId: z.number({ error: "Entrega inválida." }).int().positive().max(MAIOR_ID),
       forma: z.enum(FORMAS_DO_CAIXA_NA_ENTREGA, { error: "Escolha a forma: dinheiro, Pix, débito ou crédito." }),
       bandeira: z.enum(BANDEIRAS, { error: "Escolha a bandeira do cartão." }).optional(),
-      comprovante: z.string({ error: "Número do comprovante inválido." }).regex(/^[0-9A-Za-z-]{4,40}$/, "Número do comprovante: de 4 a 40 letras ou números.").optional(),
+      comprovante: z
+        .string({ error: "Número do comprovante inválido." })
+        .regex(/^[0-9A-Za-z-]{4,40}$/, "Número do comprovante: de 4 a 40 letras ou números.")
+        // Nunca o número do cartão do cliente no lugar do comprovante (revisão do PR 414, BAIXO 3; o mesmo teste da loja).
+        .refine((c) => !pareceNumeroDeCartao(c), "Isto parece o número do cartão do cliente: digite o número do comprovante (NSU ou autorização).")
+        .optional(),
+      /** A forma do caixa diferente da que o motoboy registrou: o porquê (ao menos 10 letras; revisão do PR 414, M1). */
+      justificativa: z
+        .string({ error: "Escreva por que a forma é diferente." })
+        .trim()
+        .max(300, "No máximo 300 letras.")
+        .regex(/^[^\p{Cc}]*$/u, "Texto com caractere inválido.")
+        .optional()
+        .transform((v) => (v ? v : undefined)),
       /** O valor que o caixa viu na tela (nunca usado para cobrar: diferente do que o motoboy registrou, recusa). */
       valorVistoCentavos: z.number({ error: "Valor inválido." }).int("Valor inválido.").min(1, "Valor inválido.").max(100_000, "Valor inválido."),
     },
@@ -230,7 +248,10 @@ const esquemaReceber = z
   .superRefine((d, c) => {
     const cartao = d.forma === "debito" || d.forma === "credito";
     if (cartao && (!d.bandeira || !d.comprovante)) c.addIssue({ code: "custom", message: "No cartão, a bandeira e o número do comprovante da maquininha." });
-    if (!cartao && (d.bandeira || d.comprovante)) c.addIssue({ code: "custom", message: "Bandeira e comprovante só no cartão." });
+    if (!cartao && d.bandeira) c.addIssue({ code: "custom", message: "Bandeira só no cartão." });
+    // O Pix na maquininha também tem comprovante (revisão do PR 414, M1); o dinheiro não.
+    if (d.forma === "pix" && !d.comprovante) c.addIssue({ code: "custom", message: "No Pix da maquininha, o número do comprovante." });
+    if (d.forma === "dinheiro" && d.comprovante) c.addIssue({ code: "custom", message: "Dinheiro não tem comprovante." });
   });
 
 export type ResultadoDoReceber = { entregaId: number; pedidoId: number; fechado: boolean; repetido: boolean };
@@ -279,10 +300,31 @@ export async function receberDoMotoboy(db: Banco, ator: Ator | null, dados: unkn
       if (fim) throw new ErroDeRegra("conflito", fim.situacao === "cancelado" ? "Este pedido foi cancelado: fale com a gerência." : "Este pedido já foi fechado.");
       if (d.valorVistoCentavos !== r.valorCentavos) throw new ErroDeRegra("conflito", `O valor deste pedido é ${reais(r.valorCentavos)}. Atualize a tela e confira de novo.`);
       // A conta do pedido agora (o servidor calcula): o que falta pagar é o que o motoboy registrou (o total do pedido).
+      // A forma do caixa diferente da que o motoboy registrou (revisão do PR 414, M1, H73): só com o porquê; fica gravado antes do
+      // Pago e a gerência e o financeiro são avisados (a gaveta pode não bater com o que o motoboy disse).
+      const diferente = !formaConfere(r.forma, d.forma);
+      if (diferente) {
+        if (!d.justificativa || letrasDe(d.justificativa) < 10)
+          throw new ErroDeRegra(
+            "dados_invalidos",
+            `O motoboy registrou ${NOME_DA_FORMA_NA_ENTREGA[r.forma].toLocaleLowerCase("pt-BR")}. Para marcar outra forma, escreva o porquê (ao menos 10 letras).`,
+          );
+      } else if (d.justificativa) throw new ErroDeRegra("dados_invalidos", "A justificativa é só quando a forma é diferente da que o motoboy registrou.");
       const conta = await calcularConta(trx, r.pedidoId);
       if (conta.quitada) throw new ErroDeRegra("conflito", "A conta deste pedido já foi paga.");
       if (conta.saldoCentavos !== r.valorCentavos)
         throw new ErroDeRegra("conflito", `A conta deste pedido mudou (falta ${reais(conta.saldoCentavos)}): chame a gerência antes de marcar Pago.`);
+      if (diferente) {
+        await sql`INSERT INTO entrega_recebimento_forma_diferente (entrega_id, forma_caixa, justificativa, por) VALUES (${d.entregaId}, ${d.forma}, ${d.justificativa!}, ${quem.usuarioId})`.execute(trx);
+        await criarAlerta(trx, {
+          unidadeId: quem.unidadeId,
+          paraCargos: AVISADOS_DA_FALTA,
+          tipo: "entrega.forma_diferente",
+          prioridade: "urgente",
+          texto: `${r.rotulo}: ${r.motoboy} registrou ${NOME_DA_FORMA_NA_ENTREGA[r.forma].toLocaleLowerCase("pt-BR")} e o caixa marcou Pago em ${NOME_DA_FORMA_DO_CAIXA[d.forma].toLocaleLowerCase("pt-BR")} (${reais(r.valorCentavos)}): "${d.justificativa}". Confira a gaveta e a maquininha.`,
+          dados: { pedidoId: r.pedidoId, entregaId: d.entregaId },
+        });
+      }
       const pg = (
         await sql<{ id: number }>`
           INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, bandeira, comprovante, valor_centavos, recebido_centavos, chave, por, entrega_id)
@@ -304,6 +346,7 @@ export async function receberDoMotoboy(db: Banco, ator: Ator | null, dados: unkn
           motoboyId: r.motoboyId,
           forma: d.forma,
           formaDoMotoboy: r.forma,
+          ...(diferente ? { formaDiferente: true, justificativa: d.justificativa } : {}),
           valorCentavos: r.valorCentavos,
           quitou: true,
           sessaoId,
@@ -316,6 +359,11 @@ export async function receberDoMotoboy(db: Banco, ator: Ator | null, dados: unkn
     }),
   );
 }
+
+/** A forma do caixa é a que o motoboy registrou (o cartão: débito ou crédito)? */
+export const formaConfere = (doMotoboy: FormaNaEntrega, doCaixa: FormaDoCaixaNaEntrega) =>
+  doMotoboy === "cartao" ? doCaixa === "debito" || doCaixa === "credito" : doMotoboy === doCaixa;
+const NOME_DA_FORMA_DO_CAIXA: Record<FormaDoCaixaNaEntrega, string> = { dinheiro: "Dinheiro", pix: "Pix", debito: "Cartão de débito", credito: "Cartão de crédito" };
 
 const horaCurta = (d: Date) => d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
 
@@ -377,4 +425,77 @@ export async function registrarFaltaDoMotoboy(db: Banco, ator: Ator | null, dado
       return (await recebimentosNoCaixa(trx, quem.unidadeId, { entregaIds: [d.entregaId] }))[0]!;
     }),
   );
+}
+
+// ---------------------------------------------------------------- os sócios: as contas suspensas (revisão do PR 414, M2)
+
+
+/** As suspensões ainda sem liberação (só os sócios e o programador: `delivery.pagar_na_entrega`). */
+export async function suspensoesDoPagarNaEntrega(db: Banco, ator: Ator | null): Promise<SuspensaoDoPagarNaEntrega[]> {
+  const quem = await exigir(db, ator, "delivery.pagar_na_entrega", { tipo: "loja_na_entrega_liberacao" });
+  if (!quem.unidadeId) throw new ErroDeRegra("sem_permissao", "Escolha a unidade em que está trabalhando.");
+  const r = await sql<{ id: number; pedido_id: number; nome: string | null; bairro: string | null; motivo: string | null; nao_em: Date | null; cancelado_em: Date | null }>`
+    SELECT o.id, o.pedido_id, p.nome,
+      (SELECT v.nome FROM loja_online_bairro_versao v WHERE v.bairro_id = o.bairro_id AND v.em <= o.criado_em ORDER BY v.id DESC LIMIT 1) AS bairro,
+      (SELECT x.motivo FROM entrega e JOIN entrega_evento x ON x.entrega_id = e.id AND x.tipo = 'nao_entregue' WHERE e.pedido_id = o.pedido_id ORDER BY x.id DESC LIMIT 1) AS motivo,
+      (SELECT x.em FROM entrega e JOIN entrega_evento x ON x.entrega_id = e.id AND x.tipo = 'nao_entregue' WHERE e.pedido_id = o.pedido_id ORDER BY x.id DESC LIMIT 1) AS nao_em,
+      (SELECT f.em FROM pedido_fim f WHERE f.pedido_id = o.pedido_id AND f.situacao = 'cancelado') AS cancelado_em
+    FROM loja_pedido_na_entrega n JOIN loja_pedido o ON o.id = n.loja_pedido_id JOIN pedido p ON p.id = o.pedido_id
+    WHERE p.unidade_id = ${quem.unidadeId} AND loja_na_entrega_incidente(o.id)
+      AND NOT EXISTS (SELECT 1 FROM loja_na_entrega_liberacao l WHERE l.loja_pedido_id = o.id)
+    ORDER BY o.id DESC LIMIT 200`.execute(db);
+  return r.rows.map((x) => ({
+    lojaPedidoId: x.id,
+    pedidoId: x.pedido_id,
+    rotulo: `Entrega: ${primeiroNome(x.nome) ?? x.pedido_id}`,
+    bairro: x.bairro,
+    porque: x.nao_em ? `Não entregue: ${x.motivo ? (NOME_DO_MOTIVO[x.motivo as keyof typeof NOME_DO_MOTIVO] ?? x.motivo) : "sem motivo"}${x.cancelado_em ? ", depois cancelado" : ""}` : "Cancelado",
+    em: (x.cancelado_em ?? x.nao_em)!.toISOString(),
+  }));
+}
+
+const esquemaLiberar = z
+  .object(
+    {
+      lojaPedidoId: z.number({ error: "Pedido inválido." }).int().positive().max(MAIOR_ID),
+      motivo: z
+        .string({ error: "Escreva o motivo da liberação." })
+        .trim()
+        .max(300, "No máximo 300 letras.")
+        .regex(/^[^\p{Cc}]*$/u, "Texto com caractere inválido.")
+        .refine((t) => letrasDe(t) >= 10, "Escreva o motivo da liberação (ao menos 10 letras)."),
+    },
+    { error: "Liberação em formato inválido." },
+  )
+  .strict();
+
+/**
+ * O sócio libera a conta e o telefone de um pedido não entregue ou cancelado (H74), com o motivo, na auditoria. Liberar de novo
+ * o mesmo pedido devolve o mesmo. Não apaga nada: a suspensão fica no histórico com a liberação.
+ */
+export async function liberarPagarNaEntrega(db: Banco, ator: Ator | null, dados: unknown): Promise<{ lojaPedidoId: number; repetido: boolean }> {
+  const quem = await exigir(db, ator, "delivery.pagar_na_entrega", { tipo: "loja_na_entrega_liberacao" });
+  if (!quem.unidadeId) throw new ErroDeRegra("sem_permissao", "Escolha a unidade em que está trabalhando.");
+  const d = validar(esquemaLiberar, dados);
+  return db.transaction().execute(async (trx) => {
+    const o = (await sql<{ pedido_id: number; incidente: boolean; liberado: boolean }>`
+      SELECT o.pedido_id, loja_na_entrega_incidente(o.id) AS incidente, EXISTS (SELECT 1 FROM loja_na_entrega_liberacao l WHERE l.loja_pedido_id = o.id) AS liberado
+      FROM loja_pedido o JOIN pedido p ON p.id = o.pedido_id JOIN loja_pedido_na_entrega n ON n.loja_pedido_id = o.id
+      WHERE o.id = ${d.lojaPedidoId} AND p.unidade_id = ${quem.unidadeId}`.execute(trx)).rows[0];
+    if (!o) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
+    await sql`SELECT id FROM pedido WHERE id = ${o.pedido_id} FOR UPDATE`.execute(trx);
+    if ((await sql`SELECT 1 FROM loja_na_entrega_liberacao WHERE loja_pedido_id = ${d.lojaPedidoId}`.execute(trx)).rows.length) return { lojaPedidoId: d.lojaPedidoId, repetido: true };
+    if (!o.incidente) throw new ErroDeRegra("conflito", "Este pedido não suspendeu o pagar na entrega (foi entregue).");
+    await sql`INSERT INTO loja_na_entrega_liberacao (loja_pedido_id, motivo, por) VALUES (${d.lojaPedidoId}, ${d.motivo}, ${quem.usuarioId})`.execute(trx);
+    await auditar(trx, {
+      usuarioId: quem.usuarioId,
+      acao: "delivery.pagar_na_entrega",
+      resultado: "permitido",
+      alvoTipo: "loja_na_entrega_liberacao",
+      alvoId: d.lojaPedidoId,
+      detalhes: { operacao: "liberar_pagar_na_entrega", pedidoId: o.pedido_id, motivo: d.motivo },
+      ip: quem.ip,
+    });
+    return { lojaPedidoId: d.lojaPedidoId, repetido: false };
+  });
 }

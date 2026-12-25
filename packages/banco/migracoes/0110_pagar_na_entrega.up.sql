@@ -64,6 +64,52 @@ CREATE TABLE loja_pedido_na_entrega (
     OR (forma = 'dinheiro' AND troco_para_centavos > valor_centavos AND troco_para_centavos - valor_centavos <= 20000))
 );
 
+-- Revisão do PR 414, M2 (H74): o pedido para pagar na entrega que teve um Não entregue (em qualquer tentativa) ou foi cancelado
+-- é um "incidente": a conta dele e o telefone dele ficam suspensos para pagar na entrega até um sócio liberar aquele pedido
+-- (com o motivo; só de inserção). Sem isso, o mesmo cliente repetia pedido falso logo depois do cancelamento.
+CREATE TABLE loja_na_entrega_liberacao (
+  loja_pedido_id integer PRIMARY KEY REFERENCES loja_pedido (id),
+  motivo         text NOT NULL CONSTRAINT loja_na_entrega_liberacao_motivo CHECK (
+    char_length(motivo) <= 300 AND motivo !~ '[[:cntrl:]]' AND motivo = btrim(motivo)
+    AND char_length(regexp_replace(motivo, '[[:space:][:punct:][:digit:]\u00a0\u00ad\u115f\u1160\u200b-\u200f\u2028-\u202f\u205f-\u206f\u2800\u3164\ufeff\uffa0]', '', 'g')) >= 10),
+  por            integer NOT NULL REFERENCES usuario (id),
+  em             timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE FUNCTION loja_na_entrega_incidente(p_loja_pedido integer) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM loja_pedido o JOIN loja_pedido_na_entrega n ON n.loja_pedido_id = o.id
+    WHERE o.id = p_loja_pedido
+      AND (EXISTS (SELECT 1 FROM entrega e JOIN entrega_evento x ON x.entrega_id = e.id AND x.tipo = 'nao_entregue' WHERE e.pedido_id = o.pedido_id)
+           OR EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = o.pedido_id AND f.situacao = 'cancelado')))
+$$;
+-- A conta ou o telefone tem incidente sem liberação? Só um sim ou não (a loja pergunta por aqui, sem ler os pedidos dos outros).
+CREATE FUNCTION loja_na_entrega_suspensa(p_conta integer, p_telefone text) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM loja_pedido o JOIN loja_pedido_na_entrega n ON n.loja_pedido_id = o.id
+    LEFT JOIN loja_pedido_contato k ON k.loja_pedido_id = o.id
+    WHERE ((p_conta IS NOT NULL AND o.conta_id = p_conta) OR (p_telefone IS NOT NULL AND k.telefone = p_telefone))
+      AND NOT EXISTS (SELECT 1 FROM loja_na_entrega_liberacao l WHERE l.loja_pedido_id = o.id)
+      AND loja_na_entrega_incidente(o.id))
+$$;
+-- A liberação: só de um incidente, só por um sócio (ou o programador).
+CREATE FUNCTION loja_na_entrega_liberacao_confere() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF NOT loja_na_entrega_incidente(NEW.loja_pedido_id) THEN
+    RAISE EXCEPTION 'loja_na_entrega_liberacao_incidente: só se libera um pedido para pagar na entrega não entregue ou cancelado' USING ERRCODE = 'check_violation';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM usuario u JOIN usuario_perfil p ON p.usuario_id = u.id
+                 WHERE u.id = NEW.por AND u.ativo AND p.removido_em IS NULL AND p.perfil_codigo IN ('dono', 'gerente_geral', 'programador')) THEN
+    RAISE EXCEPTION 'loja_na_entrega_liberacao_socio: só os sócios (ou o programador) liberam' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER loja_na_entrega_liberacao_confere BEFORE INSERT ON loja_na_entrega_liberacao FOR EACH ROW EXECUTE FUNCTION loja_na_entrega_liberacao_confere();
+CREATE TRIGGER loja_na_entrega_liberacao_imutavel BEFORE UPDATE OR DELETE ON loja_na_entrega_liberacao FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
+CREATE TRIGGER loja_na_entrega_liberacao_sem_truncate BEFORE TRUNCATE ON loja_na_entrega_liberacao FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
+
 -- No "Pagar": a chave ligada (a versão que vale agora), o pedido de entrega de uma conta, sem fatura de empresa, sem troca por
 -- prêmio, sem cobrança online e sem Pago, ainda não enviado; o valor é o total e não passa do máximo; a conta já concluiu os
 -- pedidos pedidos antes; e nenhum outro pedido para pagar na entrega em aberto da mesma conta ou do mesmo telefone (H62).
@@ -113,6 +159,11 @@ BEGIN
              WHERE (x.conta_id = o.conta_id OR k.telefone = v_tel) AND x.id <> o.id
                AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = x.pedido_id)) THEN
     RAISE EXCEPTION 'loja_pedido_na_entrega_aberto: já há um pedido para pagar na entrega em aberto desta conta ou deste telefone' USING ERRCODE = 'check_violation';
+  END IF;
+  -- Revisão do PR 414, M2 (H74): um pedido para pagar na entrega não entregue ou cancelado suspende a conta e o telefone até um
+  -- sócio liberar.
+  IF loja_na_entrega_suspensa(o.conta_id, v_tel) THEN
+    RAISE EXCEPTION 'loja_pedido_na_entrega_suspensa: a conta ou o telefone está suspenso para pagar na entrega' USING ERRCODE = 'check_violation';
   END IF;
   RETURN NEW;
 END $$;
@@ -316,7 +367,7 @@ BEGIN
   IF NEW.entrega_id IS NULL THEN
     RAISE EXCEPTION 'pedido_pagamento_na_entrega: pedido para pagar na entrega só recebe o Pago do caixa, pelo que o motoboy recebeu' USING ERRCODE = 'check_violation';
   END IF;
-  SELECT x.pedido_id, x.valor_centavos, x.por, s.motoboy_id INTO r
+  SELECT x.pedido_id, x.valor_centavos, x.por, x.forma, s.motoboy_id INTO r
     FROM entrega_recebimento x JOIN entrega e ON e.id = x.entrega_id JOIN entrega_saida s ON s.id = e.saida_id WHERE x.entrega_id = NEW.entrega_id;
   IF r.pedido_id IS DISTINCT FROM NEW.pedido_id OR r.valor_centavos <> NEW.valor_centavos
      OR (NEW.forma = 'dinheiro' AND NEW.recebido_centavos IS DISTINCT FROM NEW.valor_centavos) THEN
@@ -327,6 +378,15 @@ BEGIN
   END IF;
   IF EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = NEW.pedido_id) THEN
     RAISE EXCEPTION 'pedido_pagamento_na_entrega: o pedido já terminou' USING ERRCODE = 'check_violation';
+  END IF;
+  -- Revisão do PR 414, M1 (H73): na maquininha (cartão ou Pix), o número do comprovante; o caixa marcando outra forma que não a
+  -- que o motoboy registrou, só com a justificativa gravada antes, pela mesma pessoa e para esta forma.
+  IF NEW.forma <> 'dinheiro' AND NEW.comprovante IS NULL THEN
+    RAISE EXCEPTION 'pedido_pagamento_na_entrega_comprovante: na maquininha, o número do comprovante' USING ERRCODE = 'check_violation';
+  END IF;
+  IF NOT ((r.forma = 'dinheiro' AND NEW.forma = 'dinheiro') OR (r.forma = 'cartao' AND NEW.forma IN ('debito', 'credito')) OR (r.forma = 'pix' AND NEW.forma = 'pix'))
+     AND NOT EXISTS (SELECT 1 FROM entrega_recebimento_forma_diferente d WHERE d.entrega_id = NEW.entrega_id AND d.forma_caixa = NEW.forma AND d.por = NEW.por) THEN
+    RAISE EXCEPTION 'pedido_pagamento_na_entrega_forma: forma diferente da que o motoboy registrou, sem justificativa' USING ERRCODE = 'check_violation';
   END IF;
   RETURN NEW;
 END $$;
@@ -372,21 +432,104 @@ CREATE TRIGGER entrega_recebimento_falta_confere BEFORE INSERT ON entrega_recebi
 CREATE TRIGGER entrega_recebimento_falta_imutavel BEFORE UPDATE OR DELETE ON entrega_recebimento_falta FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER entrega_recebimento_falta_sem_truncate BEFORE TRUNCATE ON entrega_recebimento_falta FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
+-- ---------------------------------------------------------------- 5b. revisão do PR 414
+
+-- M1 (H73): o caixa marca Pago numa forma diferente da que o motoboy registrou (o cliente mudou na porta, o motoboy errou): só com
+-- a justificativa (as mesmas 10 letras da falta), gravada antes do Pago, por quem marca, para aquela forma; a gerência e o
+-- financeiro são avisados (o domínio). Uma por recebimento; nunca por quem entregou.
+CREATE TABLE entrega_recebimento_forma_diferente (
+  entrega_id    integer PRIMARY KEY REFERENCES entrega_recebimento (entrega_id),
+  forma_caixa   text NOT NULL CONSTRAINT entrega_recebimento_forma_diferente_forma CHECK (forma_caixa IN ('dinheiro', 'pix', 'debito', 'credito')),
+  justificativa text NOT NULL CONSTRAINT entrega_recebimento_forma_diferente_justificativa CHECK (
+    char_length(justificativa) <= 300 AND justificativa !~ '[[:cntrl:]]' AND justificativa = btrim(justificativa)
+    AND char_length(regexp_replace(justificativa, '[[:space:][:punct:][:digit:]\u00a0\u00ad\u115f\u1160\u200b-\u200f\u2028-\u202f\u205f-\u206f\u2800\u3164\ufeff\uffa0]', '', 'g')) >= 10),
+  por           integer NOT NULL REFERENCES usuario (id),
+  em            timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE FUNCTION entrega_recebimento_forma_diferente_confere() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE r record;
+BEGIN
+  SELECT x.forma, x.por, s.motoboy_id INTO r FROM entrega_recebimento x JOIN entrega e ON e.id = x.entrega_id JOIN entrega_saida s ON s.id = e.saida_id
+    WHERE x.entrega_id = NEW.entrega_id;
+  IF NEW.por = r.por OR NEW.por = r.motoboy_id THEN
+    RAISE EXCEPTION 'entrega_recebimento_forma_diferente_nao_a_propria: quem entregou não justifica o próprio dinheiro' USING ERRCODE = 'check_violation';
+  END IF;
+  IF (r.forma = 'dinheiro' AND NEW.forma_caixa = 'dinheiro') OR (r.forma = 'cartao' AND NEW.forma_caixa IN ('debito', 'credito')) OR (r.forma = 'pix' AND NEW.forma_caixa = 'pix') THEN
+    RAISE EXCEPTION 'entrega_recebimento_forma_diferente_igual: a forma é a que o motoboy registrou' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER entrega_recebimento_forma_diferente_confere BEFORE INSERT ON entrega_recebimento_forma_diferente FOR EACH ROW EXECUTE FUNCTION entrega_recebimento_forma_diferente_confere();
+CREATE TRIGGER entrega_recebimento_forma_diferente_imutavel BEFORE UPDATE OR DELETE ON entrega_recebimento_forma_diferente FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
+CREATE TRIGGER entrega_recebimento_forma_diferente_sem_truncate BEFORE TRUNCATE ON entrega_recebimento_forma_diferente FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
+
+-- BAIXO 2 (H76): a prestação não fecha com dinheiro de cliente sem Pago nem falta, também no banco: a entrega entregue de um
+-- pedido para pagar na entrega só entra numa prestação com o Pago do caixa (sem estorno) ou a falta registrada.
+CREATE FUNCTION entrega_prestacao_item_com_dinheiro() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF NEW.resultado = 'entregue' AND EXISTS (SELECT 1 FROM entrega_recebimento r WHERE r.entrega_id = NEW.entrega_id)
+     AND NOT EXISTS (SELECT 1 FROM pedido_pagamento g WHERE g.entrega_id = NEW.entrega_id
+                       AND NOT EXISTS (SELECT 1 FROM pedido_pagamento_estorno x WHERE x.pagamento_id = g.id))
+     AND NOT EXISTS (SELECT 1 FROM entrega_recebimento_falta f WHERE f.entrega_id = NEW.entrega_id) THEN
+    RAISE EXCEPTION 'entrega_prestacao_item_sem_receber: o dinheiro do cliente desta entrega não foi recebido nem teve a falta registrada' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER entrega_prestacao_item_com_dinheiro BEFORE INSERT ON entrega_prestacao_item FOR EACH ROW EXECUTE FUNCTION entrega_prestacao_item_com_dinheiro();
+
+-- BAIXO 1 (H75): o pedido para pagar na entrega grava 0 pontos do Clube (o ganho de hoje é só no pagamento online; H71). A
+-- conferência da 0094 passa a aceitar 0 pontos sem versão; no fim da transação (o adiado), o 0 com pontos esperados só vale se o
+-- pedido for para pagar na entrega. O resto é o da 0094.
+CREATE OR REPLACE FUNCTION loja_pedido_confere_pontos_clube() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  v record;
+  esperado integer := 0;
+  versao integer := NULL;
+BEGIN
+  IF NEW.conta_id IS NOT NULL AND clube_membro_ativo(NEW.conta_id) IS NOT NULL THEN
+    SELECT x.* INTO v FROM clube_regras_versao x WHERE x.id = clube_versao_vigente();
+    IF v.id IS NOT NULL AND v.ligado AND v.pontos_por_real > 0 AND v.pontos_validade_meses IS NOT NULL THEN
+      esperado := (greatest(NEW.total_centavos - NEW.fatura_centavos - NEW.taxa_entrega_centavos, 0) / 100) * v.pontos_por_real;
+      IF esperado > 0 THEN
+        versao := v.id;
+      END IF;
+    END IF;
+  END IF;
+  IF TG_WHEN = 'AFTER' THEN
+    IF NEW.clube_pontos = 0 AND esperado > 0 AND NOT EXISTS (SELECT 1 FROM loja_pedido_na_entrega n WHERE n.loja_pedido_id = NEW.id) THEN
+      RAISE EXCEPTION 'Pontos do Clube que não conferem com a conta e as regras: o pedido online não é gravado.' USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NULL;
+  END IF;
+  IF (NEW.clube_pontos IS DISTINCT FROM esperado OR NEW.clube_pontos_versao_id IS DISTINCT FROM versao)
+     AND NOT (NEW.clube_pontos = 0 AND NEW.clube_pontos_versao_id IS NULL) THEN
+    RAISE EXCEPTION 'Pontos do Clube que não conferem com a conta e as regras: o pedido online não é gravado.' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE CONSTRAINT TRIGGER loja_pedido_pontos_zero_so_na_entrega AFTER INSERT ON loja_pedido DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW WHEN (NEW.clube_pontos = 0) EXECUTE FUNCTION loja_pedido_confere_pontos_clube();
+
 -- ---------------------------------------------------------------- 6. papéis
 
 -- Nenhuma função nova para PUBLIC (decisão 0053); as que a loja alcança (gatilhos) têm o caminho de busca fixo.
 REVOKE ALL ON FUNCTION loja_online_config_na_entrega_socio(), loja_pedido_na_entrega_confere(), loja_pagamento_nao_na_entrega(),
   entrega_recebimento_confere(), entrega_entregue_com_recebimento(), pedido_pagamento_na_entrega(), pedido_conta_quitada_na_entrega(),
-  entrega_recebimento_falta_confere() FROM PUBLIC;
+  entrega_recebimento_falta_confere(), loja_na_entrega_incidente(integer), loja_na_entrega_suspensa(integer, text),
+  loja_na_entrega_liberacao_confere(), entrega_recebimento_forma_diferente_confere(), entrega_prestacao_item_com_dinheiro() FROM PUBLIC;
 -- A mesma regra fica em papeis-regras.ts (aplicada a cada implantação): a loja grava o pedido para pagar na entrega (no
 -- "Pagar"); a gestão só lê o pedido e grava (só inserção) o recebimento e a falta; o worker não tem nada das tabelas novas.
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN
-    REVOKE ALL ON loja_pedido_na_entrega, entrega_recebimento, entrega_recebimento_falta FROM erp_worker;
+    REVOKE ALL ON loja_pedido_na_entrega, entrega_recebimento, entrega_recebimento_falta, entrega_recebimento_forma_diferente,
+      loja_na_entrega_liberacao FROM erp_worker;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN
     REVOKE INSERT, UPDATE ON loja_pedido_na_entrega FROM erp_app;
-    REVOKE UPDATE ON entrega_recebimento, entrega_recebimento_falta FROM erp_app;
+    REVOKE UPDATE ON entrega_recebimento, entrega_recebimento_falta, entrega_recebimento_forma_diferente, loja_na_entrega_liberacao FROM erp_app;
   END IF;
 END $$;

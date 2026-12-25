@@ -37,11 +37,15 @@ export function LinhaDoRecebimento({ r, aoMudar }: { r: RecebimentoNoCaixa; aoMu
   const [bandeira, setBandeira] = useState("");
   const [comprovante, setComprovante] = useState("");
   const [justificativa, setJustificativa] = useState("");
+  /** A forma do caixa diferente da que o motoboy registrou: o porquê (revisão do PR 414, M1). */
+  const [porque, setPorque] = useState("");
   const [erro, setErro] = useState("");
   const [gravando, setGravando] = useState(false);
   // A mesma chave enquanto o formulário está aberto: o toque repetido (ou reenviado) devolve o mesmo Pago.
   const [chave, setChave] = useState(() => crypto.randomUUID());
   const cartao = forma === "debito" || forma === "credito";
+  const maquininha = forma !== "dinheiro";
+  const diferente = !(r.forma === "cartao" ? cartao : r.forma === forma);
 
   async function receber(e: FormEvent) {
     e.preventDefault();
@@ -51,7 +55,9 @@ export function LinhaDoRecebimento({ r, aoMudar }: { r: RecebimentoNoCaixa; aoMu
       chave,
       entregaId: r.entregaId,
       forma,
-      ...(cartao ? { bandeira, comprovante: comprovante.trim() } : {}),
+      ...(cartao ? { bandeira } : {}),
+      ...(maquininha ? { comprovante: comprovante.trim() } : {}),
+      ...(diferente ? { justificativa: porque.trim() } : {}),
       valorVistoCentavos: r.valorCentavos,
     });
     setGravando(false);
@@ -108,30 +114,40 @@ export function LinhaDoRecebimento({ r, aoMudar }: { r: RecebimentoNoCaixa; aoMu
             opcoes={FORMAS_DO_CAIXA_NA_ENTREGA.map((f) => ({ valor: f, texto: NOME_DA_FORMA_DO_CAIXA[f] }))}
           />
           {cartao && (
-            <>
-              <Selecao
-                rotulo="Bandeira"
-                explicacao="A bandeira impressa no comprovante da maquininha."
-                exemplo="Visa"
-                value={bandeira}
-                onChange={(e) => setBandeira(e.target.value)}
-                opcoes={[{ valor: "", texto: "Escolha a bandeira" }, ...BANDEIRAS.map((b) => ({ valor: b, texto: b }))]}
-              />
-              <Campo
-                rotulo="Número do comprovante"
-                explicacao="O número (NSU ou autorização) do comprovante da maquininha."
-                exemplo="123456"
-                autoComplete="off"
-                maxLength={40}
-                value={comprovante}
-                onChange={(e) => setComprovante(e.target.value)}
-              />
-            </>
+            <Selecao
+              rotulo="Bandeira"
+              explicacao="A bandeira impressa no comprovante da maquininha."
+              exemplo="Visa"
+              value={bandeira}
+              onChange={(e) => setBandeira(e.target.value)}
+              opcoes={[{ valor: "", texto: "Escolha a bandeira" }, ...BANDEIRAS.map((b) => ({ valor: b, texto: b }))]}
+            />
+          )}
+          {maquininha && (
+            <Campo
+              rotulo="Número do comprovante"
+              explicacao="O número (NSU ou autorização) do comprovante da maquininha, no cartão e no Pix. Nunca o número do cartão do cliente."
+              exemplo="123456"
+              autoComplete="off"
+              maxLength={40}
+              value={comprovante}
+              onChange={(e) => setComprovante(e.target.value)}
+            />
+          )}
+          {diferente && (
+            <AreaDeTexto
+              rotulo="Por que a forma é outra"
+              explicacao={`O motoboy registrou ${NOME_DA_FORMA_NA_ENTREGA[r.forma].toLocaleLowerCase("pt-BR")}. Ao menos 10 letras; a gerência e o financeiro são avisados.`}
+              exemplo="O cliente pagou no Pix na hora, o motoboy marcou dinheiro"
+              value={porque}
+              onChange={(e) => setPorque(e.target.value)}
+              maxLength={300}
+            />
           )}
           <p className="lp-suave">{`Valor a receber: ${reais(r.valorCentavos)}. Só marque Pago com o dinheiro (ou o comprovante) na mão.`}</p>
           {erro && <Aviso tipo="perigo">{erro}</Aviso>}
           <span className="mb-dinheiro__botoes">
-            <Botao type="submit" disabled={gravando || (cartao && (!bandeira || comprovante.trim().length < 4))}>
+            <Botao type="submit" disabled={gravando || (cartao && !bandeira) || (maquininha && comprovante.trim().length < 4) || (diferente && porque.trim().length < 10)}>
               {gravando ? "Marcando Pago…" : `Recebi ${reais(r.valorCentavos)}: marcar Pago`}
             </Botao>
             <Botao variante="secundario" type="button" onClick={() => setAberto(null)}>

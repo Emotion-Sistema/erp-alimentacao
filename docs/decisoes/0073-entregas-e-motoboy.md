@@ -306,6 +306,34 @@ modelo definidos): o motoboy registra o que recebeu e o caixa confere.
     pedido e grava (só inserção) o recebimento e a falta; o worker não tem nada das três tabelas. **A volta da 0110 é recusada**
     com qualquer pedido para pagar na entrega, recebimento, falta, Pago de recebimento ou a chave ligada em alguma linha.
 
+### 2e. Ajustes da revisão do PR 414 (24/12/2026, noite; o revisor aprovou com ressalvas: 2 MÉDIO)
+Decisões do coordenador, seguindo a recomendação do revisor (H73 a H77, **aprovadas pela autorização de 24/12**):
+- **M1, a forma do caixa diferente da do motoboy (H73):** o motoboy registra dinheiro e o caixa marca Pix (a gaveta não muda):
+  agora só com a **justificativa** (ao menos 10 letras, a mesma regra da falta), gravada antes do Pago
+  (`entrega_recebimento_forma_diferente`, só de inserção, nunca por quem entregou), e um **alerta urgente** para a gerência, os
+  sócios, o administrador e o financeiro ("confira a gaveta e a maquininha"). O banco recusa o Pago numa forma que não confere
+  sem essa justificativa (`pedido_pagamento_na_entrega_forma`). O **Pix da maquininha pede o número do comprovante**, como o
+  cartão (domínio e banco: `pedido_pagamento_na_entrega_comprovante`); o dinheiro não.
+- **M2, pedido falso em série (H74):** um pedido para pagar na entrega com **Não entregue** (em qualquer tentativa) ou
+  **cancelado** suspende a **conta e o telefone** para pagar na entrega até um **sócio liberar** aquele pedido (Configurações ›
+  Loja online › Pagar na entrega › "Contas suspensas"; `delivery.pagar_na_entrega`, com o motivo de ao menos 10 letras e a
+  auditoria; `loja_na_entrega_liberacao`, só de inserção). Conferido no servidor (a revisão e o "Pagar" dizem "suspenso para
+  esta conta") e no banco (`loja_pedido_na_entrega_suspensa`, pela função estreita `loja_na_entrega_suspensa`, que a loja só
+  chama para saber sim ou não). A lista dos sócios mostra só o primeiro nome, o bairro, o porquê e a hora (nunca o telefone).
+- **BAIXO 1 (H75):** o pedido para pagar na entrega grava **0 pontos do Clube** (a conferência da 0094 aceita o 0; um adiado
+  confere que o 0 com pontos esperados só vale nesse pedido). A cópia dos dados mostra o que de fato foi gravado.
+- **BAIXO 2 (H76):** a trava "a prestação não fecha com dinheiro de cliente sem Pago nem falta" também no banco
+  (`entrega_prestacao_item_sem_receber`).
+- **BAIXO 3 (H77):** o número do comprovante com cara de número de cartão é recusado (o mesmo teste da loja).
+- **BAIXO 6:** testado: o pedido em aberto é entregue, pago e prestado depois de a chave ser desligada.
+- **BAIXO 7:** o texto do histórico ficou "primeiro pedido concluído (pago e entregue)" (o pedido para pagar na entrega concluído
+  também conta); o caixa fechado entre a leitura e o Pago vira "Este caixa foi fechado agora. Abra o caixa de novo para receber."
+- **BAIXO 4 (anotado):** depois que um sócio ligar a chave uma vez, **a volta da 0110 fica impossível** sem tratamento à mão (a
+  linha da configuração com a chave ligada fica no histórico, RC-17).
+- **BAIXO 5 (anotado):** a 0110 foi numerada antes da 0109 (parte 4) entrar. Num banco que já tenha a 0110, a 0109 é aplicada
+  depois dela (o executor aplica as pendentes em ordem de número, sem exigir sequência); as duas não mexem nas mesmas funções.
+  Na homologação, conferir que as duas ficaram aplicadas.
+
 ### Pendências da parte 5
 - **Perguntas ao contador** (nenhuma regra fiscal nova foi inventada; a nota é pedida no Pago do caixa, o mesmo gatilho da
   E20, na forma que o caixa marcou; H72):
@@ -496,6 +524,13 @@ modelo definidos): o motoboy registra o que recebeu e o caixa confere.
   **Aprovada pela autorização de 24/12, noite.**
 - **H71 (P5). Pontos do Clube**: não entram no pagar na entrega nesta parte (a loja avisa); o crédito no Pago do caixa num PR
   próprio. Recomendo: sim (o Clube está em obra nas partes 5b e 6). **Aprovada pela autorização de 24/12, noite.**
+- **H73 (P5, revisão do PR 414, M1). Forma diferente**: só com justificativa de 10 letras e alerta à gerência e ao financeiro;
+  o Pix da maquininha com o comprovante. **Aprovada pela autorização de 24/12.**
+- **H74 (P5, M2). Conta suspensa**: Não entregue ou cancelado suspende a conta e o telefone até um sócio liberar, com motivo.
+  **Aprovada pela autorização de 24/12.**
+- **H75 (P5, BAIXO 1). 0 pontos** no pedido para pagar na entrega. **Aprovada pela autorização de 24/12.**
+- **H76 (P5, BAIXO 2). A trava da prestação no banco.** **Aprovada pela autorização de 24/12.**
+- **H77 (P5, BAIXO 3). Comprovante sem cara de cartão.** **Aprovada pela autorização de 24/12.**
 - **H72 (P5). Fiscal**: nenhuma regra nova; a nota é pedida no Pago do caixa, como na E20; as dúvidas vão ao contador
   (pendências da parte 5). Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
 

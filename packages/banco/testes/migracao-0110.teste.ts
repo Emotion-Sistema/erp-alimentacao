@@ -50,17 +50,24 @@ afterAll(async () => {
   }
 });
 
-const TABELAS = ["entrega_recebimento", "entrega_recebimento_falta", "loja_pedido_na_entrega"];
+const TABELAS = ["entrega_recebimento", "entrega_recebimento_falta", "entrega_recebimento_forma_diferente", "loja_na_entrega_liberacao", "loja_pedido_na_entrega"];
 const FUNCOES = [
   "entrega_entregue_com_recebimento",
+  "entrega_prestacao_item_com_dinheiro",
   "entrega_recebimento_confere",
   "entrega_recebimento_falta_confere",
+  "entrega_recebimento_forma_diferente_confere",
+  "loja_na_entrega_incidente",
+  "loja_na_entrega_liberacao_confere",
+  "loja_na_entrega_suspensa",
   "loja_online_config_na_entrega_socio",
   "loja_pagamento_nao_na_entrega",
   "loja_pedido_na_entrega_confere",
   "pedido_conta_quitada_na_entrega",
   "pedido_pagamento_na_entrega",
 ];
+/** A conferência dos pontos do Clube (0094), que a 0110 troca e a volta devolve letra por letra (revisão do PR 414, BAIXO 1). */
+const dosPontos = async () => (await q<{ d: string }>("SELECT pg_get_functiondef('loja_pedido_confere_pontos_clube'::regproc) AS d"))[0]!.d;
 const tabelas = async () =>
   (await q<{ t: string }>("SELECT tablename::text AS t FROM pg_tables WHERE schemaname = 'public' AND tablename = ANY($1::text[]) ORDER BY 1", [TABELAS])).map((r) => r.t);
 const funcoes = async () => (await q<{ f: string }>("SELECT proname::text AS f FROM pg_proc WHERE proname = ANY($1::text[]) ORDER BY 1", [FUNCOES])).map((r) => r.f);
@@ -83,6 +90,7 @@ describe("migração 0110: pagar na entrega; ida, volta recusada com dados, volt
     expect(await tabelas()).toEqual([]);
     expect(await funcoes()).toEqual([]);
     const antesDaCozinha = await daCozinha();
+    const antesDosPontos = await dosPontos();
     expect(antesDaCozinha).not.toMatch(/na_entrega/);
     const [emp] = await q<{ id: number }>("INSERT INTO empresa (razao_social, nome_fantasia) VALUES ('Empresa M110', 'M110') RETURNING id");
     const [uni] = await q<{ id: number }>("INSERT INTO unidade (empresa_id, nome) VALUES ($1, 'Unidade M110') RETURNING id", [emp!.id]);
@@ -110,6 +118,7 @@ describe("migração 0110: pagar na entrega; ida, volta recusada com dados, volt
       { c: "pagar_na_entrega", d: "false" },
     ]);
     expect(await daCozinha()).toMatch(/loja_pedido_na_entrega/);
+    expect(await dosPontos()).toMatch(/loja_pedido_na_entrega/);
     // Só um sócio (ou o programador) liga: o gerente não; o sócio sim.
     await expect(ligar(u!.id)).rejects.toThrow(/loja_online_config_na_entrega_socio/);
     const [socio] = await q<{ id: number }>("INSERT INTO usuario (login, nome, senha_hash) VALUES ('m110.socio', 'Sócio M110', 'x') RETURNING id");
@@ -128,6 +137,7 @@ describe("migração 0110: pagar na entrega; ida, volta recusada com dados, volt
     expect(await funcoes()).toEqual([]);
     expect(await colunas()).toEqual([]);
     expect(await daCozinha()).toBe(antesDaCozinha);
+    expect(await dosPontos()).toBe(antesDosPontos);
     await expect(ligar(socio!.id)).rejects.toThrow(/check/i);
     await ida();
     expect(await tabelas()).toEqual(TABELAS);

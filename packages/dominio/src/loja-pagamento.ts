@@ -22,7 +22,7 @@ import { criarAlerta } from "./avisos";
 import { reais } from "./caixa-comum";
 import { calcularConta, travarMesDoConvenio } from "./caixa-conta";
 import { ErroDeRegra } from "./erros";
-import { configDaLojaOnline, esquemaRevisar, NA_ENTREGA_DESLIGADO, revisarComConvenio } from "./loja-online";
+import { configDaLojaOnline, esquemaRevisar, NA_ENTREGA_DESLIGADO, NA_ENTREGA_HISTORICO, NA_ENTREGA_SUSPENSA, revisarComConvenio } from "./loja-online";
 import { FORMAS_NA_ENTREGA, trocoDe, TROCO_MAXIMO_CENTAVOS, type PagarNaEntregaDoPedido } from "./entregas-na-entrega-comum";
 import { travarConveniosDaConta } from "./cliente-conta";
 import { gravarItensDePremio, premioNaEntregaRecusado, PREMIOS_SO_NA_LOJA, TROCA_MUDOU_AGORA, trocaRecusada } from "./clube-premios";
@@ -142,7 +142,8 @@ export function naEntregaRecusadoPeloBanco(e: unknown): string | null {
   if (!e || typeof e !== "object" || (e as { code?: unknown }).code !== "23514") return null;
   const m = String((e as { message?: unknown }).message);
   if (/loja_pedido_na_entrega_aberto/.test(m)) return "Você já tem um pedido para pagar na entrega a caminho. Assim que ele for entregue e pago, pode fazer outro.";
-  if (/loja_pedido_na_entrega_historico/.test(m)) return "Pagar na entrega fica disponível depois do seu primeiro pedido pago online e entregue.";
+  if (/loja_pedido_na_entrega_historico/.test(m)) return NA_ENTREGA_HISTORICO;
+  if (/loja_pedido_na_entrega_suspensa/.test(m)) return NA_ENTREGA_SUSPENSA;
   if (/loja_pedido_na_entrega_|Pedido para pagar na entrega/.test(m)) return NA_ENTREGA_DESLIGADO;
   return null;
 }
@@ -410,7 +411,7 @@ export async function pagarPedidoOnline(
           ${rev.subtotalCentavos}, ${rev.taxaEntregaCentavos}, ${rev.descontoCentavos}, ${rev.desconto?.tipo ?? null}, ${rev.totalCentavos},
           ${convenio?.convenioId ?? null}, ${convenio?.pessoaId ?? null}, ${rev.faturaEmpresaCentavos},
           ${rev.desconto?.tipo === "clube" ? (clube?.versaoId ?? null) : null},
-          ${pontos?.pontos ?? 0}, ${pontos?.versaoId ?? null}, ${troca.pontos}, ${troca.centavos},
+          ${naEntrega ? 0 : (pontos?.pontos ?? 0)}, ${naEntrega ? null : (pontos?.versaoId ?? null)}, ${troca.pontos}, ${troca.centavos},
           ${rev.desconto?.tipo === "presente" ? (presente?.presenteId ?? null) : null})
         RETURNING id`.execute(trx)
     ).rows[0]!.id;

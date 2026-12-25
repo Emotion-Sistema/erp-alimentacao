@@ -207,6 +207,8 @@ describe("o papel da loja pública (erp_loja)", () => {
       "loja_convenio_pessoa_do_resumo(integer,text,text,text)",
       "loja_fatura_online_confere(integer,integer,integer,integer,integer)",
       "loja_funcionario_da_conta(integer)",
+      // Migração 0110 (revisão do PR 414, M2): se a conta está suspensa para pagar na entrega (só sim ou não).
+      "loja_na_entrega_suspensa(integer,text)",
     ]);
     expect(executa.map((f) => f.nome).sort()).toEqual([
       "capacidade_por_quem_entrou(integer)",
@@ -241,6 +243,7 @@ describe("o papel da loja pública (erp_loja)", () => {
       "loja_convenio_pessoa_do_resumo(integer,text,text,text)",
       "loja_fatura_online_confere(integer,integer,integer,integer,integer)",
       "loja_funcionario_da_conta(integer)",
+      "loja_na_entrega_suspensa(integer,text)",
       // As fotos do cardápio online (migração 0096): a visão loja_foto lê a do site, que usa esta função (só troca letras).
       "site_slug(text)",
       "situacao_de_venda(integer,text,integer,timestamp with time zone)",

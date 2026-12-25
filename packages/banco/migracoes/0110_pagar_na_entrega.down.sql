@@ -5,20 +5,28 @@
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM loja_pedido_na_entrega) OR EXISTS (SELECT 1 FROM entrega_recebimento) OR EXISTS (SELECT 1 FROM entrega_recebimento_falta)
-     OR EXISTS (SELECT 1 FROM pedido_pagamento WHERE entrega_id IS NOT NULL) OR EXISTS (SELECT 1 FROM loja_online_config WHERE pagar_na_entrega) THEN
+     OR EXISTS (SELECT 1 FROM pedido_pagamento WHERE entrega_id IS NOT NULL) OR EXISTS (SELECT 1 FROM loja_online_config WHERE pagar_na_entrega)
+     OR EXISTS (SELECT 1 FROM loja_na_entrega_liberacao) OR EXISTS (SELECT 1 FROM entrega_recebimento_forma_diferente) THEN
     RAISE EXCEPTION 'Volta da 0110 recusada: há pedido para pagar na entrega, recebimento do motoboy, falta ou a chave ligada (RC-17). Faça o backup e trate à mão.';
   END IF;
 END $$;
 
+DROP TRIGGER loja_pedido_pontos_zero_so_na_entrega ON loja_pedido;
+DROP TRIGGER entrega_prestacao_item_com_dinheiro ON entrega_prestacao_item;
+DROP FUNCTION entrega_prestacao_item_com_dinheiro();
 DROP TRIGGER pedido_conta_quitada_na_entrega ON pedido_conta_evento;
 DROP TRIGGER pedido_pagamento_na_entrega ON pedido_pagamento;
 ALTER TABLE pedido_pagamento DROP CONSTRAINT pedido_pagamento_na_entrega;
 DROP INDEX pedido_pagamento_um_por_recebimento;
 ALTER TABLE pedido_pagamento DROP COLUMN entrega_id;
+DROP TABLE entrega_recebimento_forma_diferente;
+DROP FUNCTION entrega_recebimento_forma_diferente_confere();
 DROP TABLE entrega_recebimento_falta;
 DROP TRIGGER entrega_entregue_com_recebimento ON entrega_evento;
 DROP TABLE entrega_recebimento;
 DROP TRIGGER loja_pagamento_nao_na_entrega ON loja_pagamento;
+DROP TABLE loja_na_entrega_liberacao;
+DROP FUNCTION loja_na_entrega_liberacao_confere();
 DROP TABLE loja_pedido_na_entrega;
 DROP TRIGGER loja_online_config_na_entrega_socio ON loja_online_config;
 ALTER TABLE loja_online_config DROP COLUMN na_entrega_pedidos_antes;
@@ -32,6 +40,8 @@ DROP FUNCTION entrega_entregue_com_recebimento();
 DROP FUNCTION entrega_recebimento_confere();
 DROP FUNCTION loja_pagamento_nao_na_entrega();
 DROP FUNCTION loja_pedido_na_entrega_confere();
+DROP FUNCTION loja_na_entrega_suspensa(integer, text);
+DROP FUNCTION loja_na_entrega_incidente(integer);
 DROP FUNCTION loja_online_config_na_entrega_socio();
 
 -- A ida do pedido online para a cozinha como era na 0095.
@@ -103,4 +113,27 @@ BEGIN
     RAISE EXCEPTION 'Pedido online só vai para a cozinha com a baixa do estoque da rodada.' USING ERRCODE = 'check_violation';
   END IF;
   RETURN NULL;
+END $$;
+
+-- A conferência dos pontos do Clube como era na 0094.
+CREATE OR REPLACE FUNCTION loja_pedido_confere_pontos_clube() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  v record;
+  esperado integer := 0;
+  versao integer := NULL;
+BEGIN
+  IF NEW.conta_id IS NOT NULL AND clube_membro_ativo(NEW.conta_id) IS NOT NULL THEN
+    SELECT x.* INTO v FROM clube_regras_versao x WHERE x.id = clube_versao_vigente();
+    IF v.id IS NOT NULL AND v.ligado AND v.pontos_por_real > 0 AND v.pontos_validade_meses IS NOT NULL THEN
+      esperado := (greatest(NEW.total_centavos - NEW.fatura_centavos - NEW.taxa_entrega_centavos, 0) / 100) * v.pontos_por_real;
+      IF esperado > 0 THEN
+        versao := v.id;
+      END IF;
+    END IF;
+  END IF;
+  IF NEW.clube_pontos IS DISTINCT FROM esperado OR NEW.clube_pontos_versao_id IS DISTINCT FROM versao THEN
+    RAISE EXCEPTION 'Pontos do Clube que não conferem com a conta e as regras: o pedido online não é gravado.' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
 END $$;

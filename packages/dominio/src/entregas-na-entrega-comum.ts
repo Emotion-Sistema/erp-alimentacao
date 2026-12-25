@@ -95,3 +95,15 @@ export function textoDoReceber(p: PagarNaEntregaDoPedido, reais: (c: number) => 
       : `Receber ${reais(p.valorCentavos)} em dinheiro (sem troco).`;
   return `Receber ${reais(p.valorCentavos)} no ${p.forma === "cartao" ? "cartão" : "Pix"}, na maquininha.`;
 }
+
+/** Um pedido para pagar na entrega não entregue ou cancelado, que suspende a conta e o telefone até um sócio liberar (H74). */
+export type SuspensaoDoPagarNaEntrega = {
+  lojaPedidoId: number;
+  pedidoId: number;
+  /** "Entrega: Ana" (o primeiro nome; nada mais do cliente). */
+  rotulo: string;
+  bairro: string | null;
+  /** "Não entregue: Cliente ausente" ou "Cancelado". */
+  porque: string;
+  em: string;
+};

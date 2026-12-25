@@ -34,6 +34,7 @@ import {
   ErroDeRegra,
   fecharPrestacao,
   liberarCodigo,
+  liberarPagarNaEntrega,
   minhasEntregas,
   montarSaida,
   pagarPedidoOnline,
@@ -57,6 +58,7 @@ import {
   salvarTipoDeProducao,
   SENHA_DE_TESTE,
   situacaoDoCaixa,
+  suspensoesDoPagarNaEntrega,
   tocarItens,
   trocarCargoAtivo,
   verExpedicao,
@@ -238,6 +240,8 @@ const estado = async (pedidoId: number) =>
         (SELECT count(*)::int FROM producao_ticket t JOIN pedido_rodada r ON r.id = t.rodada_id WHERE r.pedido_id = ${pedidoId}) AS tickets,
         (SELECT count(*)::int FROM entrega_recebimento x WHERE x.pedido_id = ${pedidoId}) AS recebimentos`.execute(db)
   ).rows[0]!;
+/** O Pix da maquininha: com o número do comprovante (revisão do PR 414, M1). */
+const PIX = { forma: "pix", comprovante: "PIX12345" };
 const ligar = (extra: Partial<typeof LIGADO> = {}) => salvarPagarNaEntrega(db, socio, { ...LIGADO, ...extra });
 
 describe("a chave geral: desligada por padrão, só os sócios ligam (no servidor e no banco)", () => {
@@ -472,7 +476,7 @@ describe("quem entregou não marca Pago do que entregou (dois cargos), no servid
     const login = (await sql<{ login: string }>`SELECT login FROM usuario WHERE id = ${m.usuarioId}`.execute(db)).rows[0]!.login;
     const comoCaixa = await caixaAberto(await trocarCargoAtivo(db, (await entrar(db, { login, senha: SENHA_DE_TESTE }, { ip: "127.0.0.1", agente: "teste" })).ator, { cargo: "caixa" }));
     expect((await dinheiroDosClientes(db, comoCaixa)).some((y) => y.entregaId === x.entregas[0]!)).toBe(false);
-    expect((await erroDe(receber(comoCaixa, x.entregas[0]!, { forma: "pix" }))).message).toMatch(/Quem entregou não confere o próprio dinheiro/);
+    expect((await erroDe(receber(comoCaixa, x.entregas[0]!, PIX))).message).toMatch(/Quem entregou não confere o próprio dinheiro/);
     expect((await erroDe(registrarFaltaDoMotoboy(db, comoCaixa, { entregaId: x.entregas[0]!, justificativa: "Faltou o comprovante do Pix" }))).message).toMatch(/Quem entregou/);
     const recusa = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE acao = 'pagamento.marcar_pago' AND resultado = 'recusado' AND usuario_id = ${m.usuarioId}`.execute(db)).rows[0]!.n;
     expect(recusa).toBeGreaterThanOrEqual(1);
@@ -488,7 +492,7 @@ describe("quem entregou não marca Pago do que entregou (dois cargos), no servid
     expect((await erroDoBanco(sql`INSERT INTO entrega_recebimento_falta (entrega_id, justificativa, por) VALUES (${x.entregas[0]!}, 'Faltou o comprovante do Pix', ${m.usuarioId})`.execute(db))).message).toMatch(
       /nao_a_propria/,
     );
-    await receber(caixa2, x.entregas[0]!, { forma: "pix" });
+    await receber(caixa2, x.entregas[0]!, PIX);
     expect(await estado(r.pedidoId)).toMatchObject({ fim: "fechado", pagamentos: 1 });
   });
 
@@ -580,7 +584,7 @@ describe("concorrência: zero impasse (40P01), um Pago só", () => {
       const r = await pedirNaEntrega(await contaNova(), { forma: "pix" });
       const x = await naRua(m, [r.pedidoId]);
       await entregue(m, x.entregas[0]!, { forma: "pix" });
-      const res = await Promise.allSettled([receber(caixa, x.entregas[0]!, { forma: "pix" }), receber(caixa2, x.entregas[0]!, { forma: "pix" })]);
+      const res = await Promise.allSettled([receber(caixa, x.entregas[0]!, PIX), receber(caixa2, x.entregas[0]!, PIX)]);
       const erros = res.filter((y) => y.status === "rejected").map((y) => (y as PromiseRejectedResult).reason as { code?: string; message: string });
       expect(erros.filter((e) => e.code === "40P01" || /Atualize a tela/.test(e.message))).toEqual([]);
       expect(res.filter((y) => y.status === "fulfilled")).toHaveLength(1);
@@ -654,11 +658,128 @@ describe("o histórico: a conta com um pedido concluído pode pagar na entrega",
     await ligar({ naEntregaPedidosAntes: 1 });
     // Entregue, mas ainda sem o Pago: não conta como concluído (e ainda está em aberto).
     expect((await erroDe(pedirNaEntrega(conta))).message).toMatch(/a caminho|primeiro pedido/);
-    await receber(caixa, x.entregas[0]!, { forma: "pix" });
+    await receber(caixa, x.entregas[0]!, PIX);
     const r2 = await pedirNaEntrega(conta);
     expect(r2.pedido.naEntrega).toMatchObject({ forma: "dinheiro", valorCentavos: TOTAL });
     expect((await erroDe(pedirNaEntrega(await contaNova()))).message).toMatch(/primeiro pedido/);
     await cancelarTudo(r2.pedidoId);
+    await ligar();
+  });
+});
+
+describe("revisão do PR 414: a forma diferente, o comprovante, a conta suspensa, a prestação no banco, os pontos", () => {
+  it("M1: o caixa marca outra forma só com o porquê (avisa a gerência e o financeiro); o Pix da maquininha pede o comprovante; nunca o número do cartão", async () => {
+    await ligar();
+    const m = await pessoa("motoboy");
+    const r = await pedirNaEntrega(await contaNova(), { forma: "dinheiro" });
+    const x = await naRua(m, [r.pedidoId]);
+    await entregue(m, x.entregas[0]!, { forma: "dinheiro", recebidoCentavos: TOTAL });
+    const gaveta = await dinheiroEsperado(db, await sessaoDe(caixa));
+    // Pix sem comprovante; comprovante com cara de número de cartão; outra forma sem o porquê (ou com porquê curto).
+    expect((await erroDe(receber(caixa, x.entregas[0]!, { forma: "pix" }))).message).toMatch(/número do comprovante/);
+    expect((await erroDe(receber(caixa, x.entregas[0]!, { forma: "pix", comprovante: "4111111111111111" }))).message).toMatch(/parece o número do cartão/);
+    expect((await erroDe(receber(caixa, x.entregas[0]!, PIX))).message).toMatch(/O motoboy registrou dinheiro. Para marcar outra forma, escreva o porquê/);
+    expect((await erroDe(receber(caixa, x.entregas[0]!, { ...PIX, justificativa: "pix 123" }))).message).toMatch(/escreva o porquê/);
+    // A justificativa sem a forma diferente: recusada.
+    expect((await erroDe(receber(caixa, x.entregas[0]!, { justificativa: "O cliente pagou certinho" }))).message).toMatch(/só quando a forma é diferente/);
+    // Pelo banco: o Pago em Pix sem a justificativa gravada, e sem o comprovante, recusados.
+    const caixa2Sessao = await sessaoDe(caixa2);
+    const direto = (comprovante: string | null) =>
+      sql`INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, comprovante, valor_centavos, chave, por, entrega_id)
+          VALUES (${r.pedidoId}, ${caixa2Sessao}, 'pix', ${comprovante}, ${TOTAL}, ${randomUUID()}, ${caixa2.usuarioId}, ${x.entregas[0]!})`.execute(db);
+    expect((await erroDoBanco(direto(null))).message).toMatch(/pedido_pagamento_na_entrega_comprovante/);
+    expect((await erroDoBanco(direto("PIX55555"))).message).toMatch(/pedido_pagamento_na_entrega_forma/);
+    // Com o porquê: Pago em Pix; a gaveta não muda (o dinheiro não entrou) e a gerência e o financeiro são avisados.
+    await receber(caixa, x.entregas[0]!, { ...PIX, justificativa: "O cliente pagou no Pix na hora, o motoboy marcou dinheiro" });
+    expect(await estado(r.pedidoId)).toMatchObject({ fim: "fechado", pagamentos: 1 });
+    expect(await dinheiroEsperado(db, await sessaoDe(caixa))).toBe(gaveta);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = 'entrega.forma_diferente' AND dados ->> 'entregaId' = ${String(x.entregas[0]!)}`.execute(db)).rows[0]!.n).toBeGreaterThanOrEqual(1);
+    expect((await sql<{ f: string; j: string }>`SELECT forma_caixa AS f, justificativa AS j FROM entrega_recebimento_forma_diferente WHERE entrega_id = ${x.entregas[0]!}`.execute(db)).rows[0]).toEqual({
+      f: "pix",
+      j: "O cliente pagou no Pix na hora, o motoboy marcou dinheiro",
+    });
+    expect((await erroDoBanco(sql`DELETE FROM entrega_recebimento_forma_diferente WHERE entrega_id = ${x.entregas[0]!}`.execute(db))).message).toMatch(/RC-17/);
+  });
+
+  it("M2: três pedidos: o não entregue cancelado suspende a conta e o telefone (servidor e banco); só o sócio libera, com o motivo; aí a conta volta", async () => {
+    await ligar();
+    const m = await pessoa("motoboy");
+    const tel = telefoneDeTeste();
+    const conta = await contaNova(tel);
+    // 1º pedido: o motoboy não entrega (cliente ausente) e a gerência cancela.
+    const p1 = await pedirNaEntrega(conta, { forma: "dinheiro" });
+    const x = await naRua(m, [p1.pedidoId]);
+    await passoNaEntrega(db, m, { entregaId: x.entregas[0]!, passo: "nao_entregue", motivo: "ausente" });
+    await cancelarTudo(p1.pedidoId);
+    // 2º pedido: recusado (a conta, e outra conta com o mesmo telefone); a revisão já diz por quê; o banco também diz.
+    expect((await erroDe(pedirNaEntrega(conta))).message).toMatch(/suspenso para esta conta/);
+    expect((await erroDe(pedirNaEntrega(await contaNova(tel)))).message).toMatch(/suspenso para esta conta/);
+    expect((await revisarPedidoOnline(loja, corpoDe(), { contaId: conta, pagamentoNoAmbiente: true, simulacao: true })).naEntrega).toMatchObject({ pode: false, motivo: expect.stringMatching(/suspenso/) });
+    expect((await sql<{ s: boolean }>`SELECT loja_na_entrega_suspensa(${conta}, NULL) AS s`.execute(loja)).rows[0]!.s).toBe(true);
+    expect((await sql<{ s: boolean }>`SELECT loja_na_entrega_suspensa(NULL, ${tel}) AS s`.execute(loja)).rows[0]!.s).toBe(true);
+    // O banco recusa sozinho: um pedido online da conta gravado direto (sem o domínio) não vira pagar na entrega.
+    const configId = (await configDaLojaOnline(db, unidadeId)).id!;
+    expect(
+      (
+        await erroDoBanco(
+          db.transaction().execute(async (trx) => {
+            const ped = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, canal, nome, aberto_por) VALUES (${unidadeId}, 'retirada', 'delivery', 'Lia', ${socio.usuarioId}) RETURNING id`.execute(trx)).rows[0]!.id;
+            const o = (
+              await sql<{ id: number }>`INSERT INTO loja_pedido (pedido_id, chave, conta_id, receber, bairro_id, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, total_centavos)
+                VALUES (${ped}, ${`direto-${randomUUID()}`}, ${conta}, 'entrega', ${bairroId}, 2500, 500, 0, ${TOTAL}) RETURNING id`.execute(trx)
+            ).rows[0]!.id;
+            await sql`INSERT INTO loja_pedido_contato (loja_pedido_id, nome, telefone) VALUES (${o}, 'Lia Na Entrega Fictícia', ${tel})`.execute(trx);
+            await sql`INSERT INTO loja_pedido_na_entrega (loja_pedido_id, forma, valor_centavos, config_id) VALUES (${o}, 'dinheiro', ${TOTAL}, ${configId}::bigint)`.execute(trx);
+          }),
+        )
+      ).message,
+    ).toMatch(/loja_pedido_na_entrega_suspensa/);
+    // Quem não é sócio não vê nem libera (servidor e banco); a liberação precisa do motivo.
+    const lp = (await sql<{ id: number }>`SELECT id FROM loja_pedido WHERE pedido_id = ${p1.pedidoId}`.execute(db)).rows[0]!.id;
+    for (const cargo of ["gerente", "administrador", "caixa"]) {
+      expect((await erroDe(suspensoesDoPagarNaEntrega(db, await atorDoCargo(db, cargo)))).codigo, cargo).toBe("sem_permissao");
+      expect((await erroDe(liberarPagarNaEntrega(db, await atorDoCargo(db, cargo), { lojaPedidoId: lp, motivo: "Cliente confirmou por telefone" }))).codigo, cargo).toBe("sem_permissao");
+    }
+    expect((await erroDoBanco(sql`INSERT INTO loja_na_entrega_liberacao (loja_pedido_id, motivo, por) VALUES (${lp}, 'Cliente confirmou por telefone', ${gerente.usuarioId})`.execute(db))).message).toMatch(/loja_na_entrega_liberacao_socio/);
+    expect((await erroDe(liberarPagarNaEntrega(db, socio, { lojaPedidoId: lp, motivo: "ok 123" }))).codigo).toBe("dados_invalidos");
+    const lista = await suspensoesDoPagarNaEntrega(db, socio);
+    expect(lista.find((y) => y.lojaPedidoId === lp)).toMatchObject({ porque: "Não entregue: Cliente ausente, depois cancelado" });
+    expect(JSON.stringify(lista)).not.toContain(tel);
+    expect(await liberarPagarNaEntrega(db, socio, { lojaPedidoId: lp, motivo: "Cliente confirmou por telefone que estava fora" })).toEqual({ lojaPedidoId: lp, repetido: false });
+    expect(await liberarPagarNaEntrega(db, socio, { lojaPedidoId: lp, motivo: "De novo, o mesmo toque do sócio" })).toEqual({ lojaPedidoId: lp, repetido: true });
+    expect((await suspensoesDoPagarNaEntrega(db, socio)).some((y) => y.lojaPedidoId === lp)).toBe(false);
+    // 3º pedido: liberado, passa. O pedido entregue (sem incidente) não se libera.
+    const p3 = await pedirNaEntrega(conta);
+    const lp3 = (await sql<{ id: number }>`SELECT id FROM loja_pedido WHERE pedido_id = ${p3.pedidoId}`.execute(db)).rows[0]!.id;
+    expect((await erroDe(liberarPagarNaEntrega(db, socio, { lojaPedidoId: lp3, motivo: "Não há o que liberar aqui" }))).message).toMatch(/não suspendeu/);
+    expect((await erroDoBanco(sql`DELETE FROM loja_na_entrega_liberacao WHERE loja_pedido_id = ${lp}`.execute(db))).message).toMatch(/RC-17/);
+    await cancelarTudo(p3.pedidoId);
+  });
+
+  it("BAIXO 2 e 6 e H75: a prestação não aceita, no banco, entrega com dinheiro sem receber; o pedido em aberto é pago depois de a chave desligar; 0 pontos gravados", async () => {
+    await ligar();
+    const m = await pessoa("motoboy");
+    const r = await pedirNaEntrega(await contaNova(), { forma: "dinheiro" });
+    expect((await sql<{ p: number; v: number | null }>`SELECT clube_pontos AS p, clube_pontos_versao_id AS v FROM loja_pedido WHERE pedido_id = ${r.pedidoId}`.execute(db)).rows[0]).toEqual({ p: 0, v: null });
+    const x = await naRua(m, [r.pedidoId]);
+    // A chave desliga com o pedido na rua: a entrega, o Pago e a prestação seguem.
+    await salvarPagarNaEntrega(db, socio, DESLIGADO);
+    await entregue(m, x.entregas[0]!, { forma: "dinheiro", recebidoCentavos: TOTAL });
+    const e = (await sql<{ saiu: string; fim: string }>`SELECT (SELECT em::text FROM entrega_evento WHERE entrega_id = ${x.entregas[0]!} AND tipo = 'saiu') AS saiu,
+      (SELECT em::text FROM entrega_evento WHERE entrega_id = ${x.entregas[0]!} AND tipo = 'entregue') AS fim`.execute(db)).rows[0]!;
+    expect(
+      (
+        await erroDoBanco(
+          db.transaction().execute(async (trx) => {
+            const id = (await sql<{ id: number }>`INSERT INTO entrega_prestacao (unidade_id, motoboy_id, modo, saida_id, chave, fechada_por) VALUES (${unidadeId}, ${m.usuarioId}, 'saida', ${x.saidaId}, ${randomUUID()}::uuid, ${caixa.usuarioId}) RETURNING id`.execute(trx)).rows[0]!.id;
+            await sql`INSERT INTO entrega_prestacao_item (entrega_id, prestacao_id, resultado, bairro_id, saiu_em, fim_em, regra_versao_id, valor_centavos) VALUES (${x.entregas[0]!}, ${id}, 'entregue', ${bairroId}, ${e.saiu}::timestamptz, ${e.fim}::timestamptz, NULL, NULL)`.execute(trx);
+          }),
+        )
+      ).message,
+    ).toMatch(/entrega_prestacao_item_sem_receber/);
+    await receber(caixa, x.entregas[0]!);
+    expect(await estado(r.pedidoId)).toMatchObject({ fim: "fechado", pagamentos: 1 });
+    await fechar(caixa, await previaDaPrestacao(db, caixa, { motoboyId: m.usuarioId, modo: "saida", saidaId: x.saidaId }));
     await ligar();
   });
 });
