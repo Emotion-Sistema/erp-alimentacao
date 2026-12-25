@@ -13,6 +13,7 @@ import {
   chamarPelaMesa,
   ligarClubePelaMesa,
   paraOutraPessoaPelaMesa,
+  presenteDoClubePelaMesa,
   trocarPontosPelaMesa,
   chaveDoLimite,
   encerrarPelaMesa,
@@ -99,13 +100,16 @@ export const chamar = rota(async (db, codigo, segredo, req) => json(await chamar
 
 /** O Clube E-MOTION na mesa (parte 5e da 0072): ligar o celular à conta logada, trocar pontos por prêmio, "para outra pessoa". */
 type AcaoDoClube = (db: Banco, codigo: string, segredo: string | null, req: Request) => Promise<unknown>;
-const ACOES_DO_CLUBE: Record<"ligar" | "trocar" | "para-outra", AcaoDoClube> = {
+const ACOES_DO_CLUBE: Record<"ligar" | "trocar" | "para-outra" | "presente", AcaoDoClube> = {
   ligar: (db, codigo, segredo, req) => ligarClubePelaMesa(db, codigo, segredo, lerCookieDoCliente(req)),
   trocar: async (db, codigo, segredo, req) => trocarPontosPelaMesa(db, codigo, segredo, lerCookieDoCliente(req), await corpo(req)),
   "para-outra": async (db, codigo, segredo, req) => paraOutraPessoaPelaMesa(db, codigo, segredo, lerCookieDoCliente(req), await corpo(req)),
+  // H198: o presente de desconto em produto pelo celular da mesa (escolher ou "Não usar").
+  presente: async (db, codigo, segredo, req) => presenteDoClubePelaMesa(db, codigo, segredo, lerCookieDoCliente(req), await corpo(req)),
 };
 
 const agirNoClube = (acao: keyof typeof ACOES_DO_CLUBE) => rota(async (db, codigo, segredo, req) => json(await ACOES_DO_CLUBE[acao](db, codigo, segredo, req)), MEXER);
 export const clubeLigar = agirNoClube("ligar");
 export const clubeTrocar = agirNoClube("trocar");
 export const clubeParaOutra = agirNoClube("para-outra");
+export const clubePresente = agirNoClube("presente");

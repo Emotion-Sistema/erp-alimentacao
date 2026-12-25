@@ -83,6 +83,33 @@ export async function presentesDaConta(db: Banco, contaId: number, membroAtivo: 
   return (await presentesQueValem(db)).filter((p) => !usados.has(p.id)).map(naConta);
 }
 
+/**
+ * Um presente para mostrar (o escolhido ou o usado pelo celular da mesa, H198), valendo ou não agora: o nome e o texto, com
+ * o alvo e o percentual para a prévia. Nulo se não existe.
+ */
+export async function presenteParaMostrar(
+  db: Banco,
+  id: number,
+): Promise<{ id: number; nome: string; texto: string; alvo: "produto" | "categoria"; produtoId: number | null; categoriaId: number | null; percentualPb: number; nomeDoAlvo: string } | null> {
+  const p = (
+    await sql<LinhaDoPresente>`
+      SELECT x.id, x.nome, x.alvo, x.produto_id, x.categoria_id, x.percentual_pb, '' AS vale_ate_dia, coalesce(p.nome, c.nome) AS nome_do_alvo
+      FROM clube_presente_desconto x LEFT JOIN produto p ON p.id = x.produto_id LEFT JOIN categoria c ON c.id = x.categoria_id
+      WHERE x.id = ${id}`.execute(db)
+  ).rows[0];
+  if (!p) return null;
+  return {
+    id: p.id,
+    nome: p.nome,
+    texto: textoDoPresenteDeDesconto({ alvo: p.alvo, percentualPb: p.percentual_pb }, p.nome_do_alvo),
+    alvo: p.alvo,
+    produtoId: p.produto_id,
+    categoriaId: p.categoria_id,
+    percentualPb: p.percentual_pb,
+    nomeDoAlvo: p.nome_do_alvo,
+  };
+}
+
 /** O que o carrinho manda: só o id do presente (o desconto é do servidor). Um por pedido. */
 export const esquemaPresenteDoCarrinho = z
   .object({ presenteId: z.number({ error: "Presente inválido." }).int("Presente inválido.").positive("Presente inválido.").max(2_147_483_647, "Presente inválido.") }, { error: "Presente inválido." })

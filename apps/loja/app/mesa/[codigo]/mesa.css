@@ -43,3 +43,4 @@
 .mq-link-botao { align-self: flex-start; min-height: 44px; padding: 0; border: 0; background: none; color: var(--cor-primaria); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
 .mq-link-botao:disabled { opacity: 0.5; cursor: default; }
 .mq-premios summary { min-height: 44px; display: flex; align-items: center; font-weight: 600; cursor: pointer; }
+.mq-presente { border-left: 3px solid var(--cor-primaria); padding-left: 10px; margin: 8px 0; }

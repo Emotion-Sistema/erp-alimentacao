@@ -20,6 +20,7 @@ import { textoDoPercentual } from "./clube-comum";
 import { avisoDoClube, descontoDoClubeDaConta } from "./clube-membro";
 import { textoDoAlertaDeAlergia } from "./clube-membro-comum";
 import { premiosVigentes } from "./clube-premios";
+import { descontoDoPresente, presenteParaMostrar, presentesDaConta } from "./clube-presentes";
 import { saldoParaTrocar } from "./clube-pontos";
 import { exigir, type Ator } from "./sessao";
 import { pode, type Acao } from "./permissoes";
@@ -70,7 +71,25 @@ export type ClubeNoCelular =
       cortesia: { pontos: number; ate: string } | null;
       /** O desconto previsto nos itens dele ainda não enviados (o que vale é o do envio, gravado pelo banco). */
       previstoCentavos: number;
+      /** Os presentes de desconto que dá para escolher agora (H198): vazio se já usou um nesta comanda. */
+      presentes: { id: number; nome: string; texto: string; ate: string }[];
+      /** O presente escolhido (entra no envio, se for o maior) ou o já usado nesta comanda. */
+      presente: PresenteNoCelular | null;
     };
+
+/**
+ * O presente do membro no celular da mesa (H198 a H206): escolhido (ainda não foi para a cozinha; a prévia nos itens dele
+ * ainda não enviados, se algum vale), usado e valendo (o desconto dele, gravado no envio) ou usado sem valer agora (o
+ * desconto do Clube dele ficou maior, ou o caixa deu outro desconto: vale o maior, nunca os dois).
+ */
+export type PresenteNoCelular = {
+  id: number;
+  nome: string;
+  texto: string;
+  situacao: "escolhido" | "usado" | "usado_sem_valer";
+  /** Escolhido: a prévia (ou nulo, se nenhum item dele ainda não enviado vale). Usado: o desconto gravado no envio. */
+  centavos: number | null;
+};
 
 /**
  * A conta ligada a este celular da mesa (nula: não ligado), se a comanda ganha pontos (nulo até o primeiro envio, B3) e se a
@@ -96,7 +115,13 @@ export async function descontosDoClubeNaMesa(db: Banco, pedidoId: number): Promi
  */
 export async function clubeNoCelular(
   db: Banco,
-  ctx: { unidadeId: number; segredoMesa: string; segredoConta: unknown; abertos: { produtoId: number; totalCentavos: number }[]; jaDescontado: number },
+  ctx: {
+    unidadeId: number;
+    segredoMesa: string;
+    segredoConta: unknown;
+    abertos: { itemId: number; produtoId: number; totalCentavos: number; unitarioCentavos: number }[];
+    jaDescontado: number;
+  },
 ): Promise<ClubeNoCelular> {
   const ligado = await clubeDaSessaoDaMesa(db, ctx.segredoMesa, ctx.segredoConta);
   const conta = await contaDaSessao(db, ctx.segredoConta);
@@ -143,6 +168,36 @@ export async function clubeNoCelular(
       SELECT to_char(clube_cortesia_disponivel(${contaId}), 'YYYY-MM-DD') AS ate,
         (SELECT x.valor FROM clube_presente x WHERE x.tipo = 'aniversario' AND x.ligado AND x.beneficio = 'pontos') AS pontos`.execute(db)
   ).rows[0]!;
+  // O presente (H198): o escolhido ou o usado nesta comanda; os que dá para escolher, só se ainda não usou um aqui.
+  const meu = (
+    await sql<{ presente_id: number; usado: boolean; desconto_centavos: number | null; vale: boolean }>`
+      SELECT presente_id, usado, desconto_centavos, vale FROM clube_mesa_presente_da_sessao(${ctx.segredoMesa})`.execute(db)
+  ).rows[0];
+  let presente: PresenteNoCelular | null = null;
+  if (meu) {
+    const p = await presenteParaMostrar(db, meu.presente_id);
+    if (p) {
+      if (meu.usado) presente = { id: p.id, nome: p.nome, texto: p.texto, situacao: meu.vale ? "usado" : "usado_sem_valer", centavos: meu.desconto_centavos };
+      else {
+        const cats = new Map(
+          ctx.abertos.length
+            ? (await sql<{ id: number; categoria_id: number | null }>`SELECT id, categoria_id FROM produto WHERE id = ANY(${[...new Set(ctx.abertos.map((i) => i.produtoId))]}::int[])`.execute(db)).rows.map(
+                (x) => [x.id, x.categoria_id] as const,
+              )
+            : [],
+        );
+        const d = descontoDoPresente(
+          ctx.abertos.map((i, indice) => ({ indice, produtoId: i.produtoId, categoriaId: cats.get(i.produtoId) ?? -1, unitarioCentavos: i.unitarioCentavos })),
+          { alvo: p.alvo, produtoId: p.produtoId, categoriaId: p.categoriaId, percentualPb: p.percentualPb },
+        );
+        presente = { id: p.id, nome: p.nome, texto: p.texto, situacao: "escolhido", centavos: d?.descontoCentavos ?? null };
+      }
+    }
+  }
+  const presentes = v?.ligado && !meu?.usado ? (await presentesDaConta(db, contaId, true)).map((x) => ({ id: x.id, nome: x.nome, texto: x.texto, ate: x.ate })) : [];
+  // O escolhido que deixou de estar disponível (usado num pedido pela loja, vencido ou encerrado) não aparece: no envio ele
+  // fica de fora.
+  if (presente?.situacao === "escolhido" && !presentes.some((x) => x.id === presente!.id)) presente = null;
   return {
     situacao: "ligado",
     nome: nome.split(" ")[0] ?? "",
@@ -154,6 +209,8 @@ export async function clubeNoCelular(
     premios: v?.ligado ? premios : [],
     cortesia: c.ate && c.pontos ? { pontos: Number(c.pontos), ate: c.ate } : null,
     previstoCentavos: previsto,
+    presentes,
+    presente,
   };
 }
 
