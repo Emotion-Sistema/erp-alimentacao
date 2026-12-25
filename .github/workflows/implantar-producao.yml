@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: producao
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       # Trava do Pix (decisão 0043): a configuração de produção nunca liga o provedor de simulação.
       - name: Conferir que a produção não liga o simulador Pix
         run: bash infra/conferir-sem-simulador.sh

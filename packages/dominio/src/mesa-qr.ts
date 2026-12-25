@@ -215,13 +215,26 @@ export type MesaPublica = {
   clube: ClubeNoCelular | null;
 };
 
+/** De onde vem o cardápio da unidade na leitura da mesa (o servidor da loja passa o guardado alguns segundos na memória). */
+export type CardapioDaMesa = (db: Banco, unidadeId: number) => Promise<ItemDoCardapio[]>;
+
 /**
  * O que o celular vê: cardápio, a comanda e o estado dele. Sem sessão: cardápio e "chame o atendente". `segredoConta`: o da
  * conta do cliente da loja logada no celular (o Clube na mesa, parte 5e da 0072).
+ *
+ * `cardapioDe` (Portão 3, gargalo G2): o servidor da loja guarda o cardápio da unidade por poucos segundos, em vez de
+ * recalcular a disponibilidade a cada leitura de 2 s de cada celular. Só a leitura usa o guardado: lançar e enviar
+ * conferem a venda de novo, na transação (`inserirItem` e o envio, RC-01 e RC-09). Sem ele, calcula na hora.
  */
-export async function verMesaPublica(db: Banco, codigo: unknown, segredo: unknown, segredoConta: unknown = null): Promise<MesaPublica> {
+export async function verMesaPublica(
+  db: Banco,
+  codigo: unknown,
+  segredo: unknown,
+  segredoConta: unknown = null,
+  cardapioDe: CardapioDaMesa = (d, unidadeId) => cardapioDaUnidade(d, unidadeId),
+): Promise<MesaPublica> {
   const m = await mesaDoCodigo(db, codigo);
-  const cardapio = (await cardapioDaUnidade(db, m.unidadeId)).map((i) => ({ ...i, fotoId: null }));
+  const cardapio = (await cardapioDe(db, m.unidadeId)).map((i) => ({ ...i, fotoId: null }));
   const pedidoId = await comandaAbertaDaMesa(db, m.unidadeId, m.mesa);
   const vazio = { mesa: m.nome, aberta: pedidoId !== null, eu: null, cardapio, naComanda: [], naCozinha: [], previsoes: [], servicoPorcento: 0, totalDaMesaCentavos: 0, meuTotalCentavos: 0, clube: null };
   if (pedidoId === null) return vazio;
@@ -694,15 +707,37 @@ async function avisarSociosDaContaDeFuncionarioNaMesa(db: Banco, unidadeId: numb
  * Conta a requisição na janela do minuto e recusa (429) acima do máximo. Chaves: por celular, por mesa
  * e por IP. Linhas de janelas antigas são limpas aos poucos.
  */
-export async function limitarRequisicoes(db: Banco, chaves: { chave: string; maximo: number }[]): Promise<void> {
+/**
+ * `agora`: só nos testes, um relógio fixo para a janela do minuto (sem ele, o relógio do banco). Assim um teste com muitas
+ * chamadas não depende de começar longe da virada do minuto (revisão do PR 464, M1).
+ */
+export async function limitarRequisicoes(db: Banco, chaves: { chave: string; maximo: number }[], agora?: Date): Promise<void> {
   for (const { chave, maximo } of chaves) {
     const r = await sql<{ contagem: number }>`
-      INSERT INTO limite_publico (chave, janela, contagem) VALUES (${chave.slice(0, 120)}, date_trunc('minute', now()), 1)
+      INSERT INTO limite_publico (chave, janela, contagem)
+      VALUES (${chave.slice(0, 120)}, date_trunc('minute', coalesce(${agora ?? null}::timestamptz, now())), 1)
       ON CONFLICT (chave, janela) DO UPDATE SET contagem = limite_publico.contagem + 1
       RETURNING contagem`.execute(db);
     if (r.rows[0]!.contagem > maximo) throw new ErroDeRegra("bloqueado", "Muitos toques seguidos. Espere um minuto e tente de novo.");
   }
   if (Math.random() < 0.01) await sql`DELETE FROM limite_publico WHERE janela < now() - interval '10 minutes'`.execute(db);
+}
+
+/**
+ * O celular tem sessão valendo nesta mesa (o QR vigente, a comanda aberta e não paga, o celular não tirado). O limite
+ * público só conta o contador da mesa inteira para quem está nela (revisão do PR 464, M2): sem isso, alguém de fora,
+ * sem cookie ou com um cookie novo a cada vez, esgotava o contador e a mesa parava de atualizar e de chamar.
+ */
+export async function celularEstaNaMesa(db: Banco, codigo: unknown, segredo: unknown): Promise<boolean> {
+  if (typeof segredo !== "string" || !FORMATO_DO_CODIGO.test(segredo)) return false;
+  let m: Awaited<ReturnType<typeof mesaDoCodigo>>;
+  try {
+    m = await mesaDoCodigo(db, codigo);
+  } catch (e) {
+    if (e instanceof ErroDeRegra && e.codigo === "nao_encontrado") return false;
+    throw e;
+  }
+  return (await sessaoDoCelular(db, m.qrId, segredo)) !== null;
 }
 
 /** Resumo curto do segredo/código para a chave do limite (sem guardar o segredo em texto). */
