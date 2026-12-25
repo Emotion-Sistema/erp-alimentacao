@@ -45,7 +45,7 @@ Duas páginas que só LEEM, pela fonte `FonteDoPainel` (`fonte/painel.ts`; `font
 
 | Método | Para quê |
 |---|---|
-| `filaDoPainel(unidadeId)` | Senhas "Preparando" (ordem de entrada) e "Pronto" (a mais nova primeiro), com hora do pronto e **só o primeiro nome** (H4/H15). A fonte já tira quem retirou ou passou de `MINUTOS_NO_PRONTO` (hipótese: 5 min, a confirmar). Falha sem conexão |
+| `filaDoPainel(unidadeId)` | Senhas "Preparando" (ordem de entrada) e "Pronto" (a mais nova primeiro), com hora do pronto e **só o primeiro nome** (H4/H15). A fonte já tira quem retirou ou passou de `MINUTOS_NO_PRONTO` (5 min, decidido pelo responsável em 26/12/2026). Falha sem conexão |
 | `acompanharPedido(codigo)` | Senha, etapa (Recebido · Preparando · Pronto), previsão e se já foi retirado. **Nenhum dado pessoal** (nem o nome), valor ou item. Código desconhecido: `{ encontrado: false }` |
 
 - **`/painel`**: TV deitada (1920 x 1080, encaixada por escala). Lê a cada 3 s. A senha que fica pronta entra suave, uma
