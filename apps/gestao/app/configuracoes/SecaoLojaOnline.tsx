@@ -10,12 +10,15 @@
  * - a pausa do delivery é a de sempre (POST /api/horarios/pausas, canal delivery), na hora;
  * - os horários do delivery ficam em "Loja e horários" (um link leva até lá).
  * O pagamento online é da E27: aqui só aparece como "Em breve". Nada desta tela cria pedido.
+ * Pagar na entrega (E29 parte 5, decisão 0073, H60 e H62): a chave geral e os limites contra pedido falso gravam na hora
+ * (POST /api/loja-online/pagar-na-entrega); só os sócios e o programador mudam (os outros veem como está).
  */
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
 import { reais } from "@erp/dominio/caixa";
 import { FAIXAS_DE_MINUTOS, type BairroNaGestao, type ConfigDaLojaOnline, type FaixaDeMinutos, type LojaOnlineNaGestao } from "@erp/dominio/loja-online";
 import { centavosDoTexto } from "@erp/dominio/produtos";
+import type { SuspensaoDoPagarNaEntrega } from "@erp/dominio/entregas-na-entrega";
 import { chamar } from "../chamar";
 import { Campo, Marcador, Selecao } from "../Campo";
 import { formatarDataHora } from "../formatar";
@@ -411,12 +414,16 @@ export function LojaOnline() {
             <span className="cfg-linha__nome">Pagamento online</span>
             <SeloDeSituacao situacao="inativo">Em breve</SeloDeSituacao>
           </li>
-          <li className="cfg-linha" data-testid="lo-pagar-na-entrega">
-            <span className="cfg-linha__nome">Pagar na entrega</span>
-            <SeloDeSituacao situacao="inativo">Desligado</SeloDeSituacao>
-          </li>
         </ul>
       </Bloco>
+
+      <PagarNaEntrega
+        dados={dados}
+        aoSalvo={(d) => {
+          aplicar(d, false);
+          avisar(d.config.pagarNaEntrega ? "Pagar na entrega ligado." : "Pagar na entrega desligado.");
+        }}
+      />
 
       <p className="lp-suave" data-testid="lo-quem">
         {dados.ultimaMudanca ? `Regras mudadas por último por ${dados.ultimaMudanca.por} em ${formatarDataHora(dados.ultimaMudanca.em)}.` : "Regras de fábrica: nunca mudaram."}
@@ -445,6 +452,156 @@ export function LojaOnline() {
         />
       )}
     </>
+  );
+}
+
+/** Pagar na entrega: a chave geral (desligada por padrão) e os limites. Só os sócios mudam; grava na hora. */
+function PagarNaEntrega({ dados, aoSalvo }: { dados: LojaOnlineNaGestao; aoSalvo: (d: LojaOnlineNaGestao) => void }) {
+  const c = dados.config;
+  const [ligado, setLigado] = useState(c.pagarNaEntrega);
+  const [maximo, setMaximo] = useState(emTexto(c.naEntregaMaximoCentavos));
+  const [antes, setAntes] = useState(String(c.naEntregaPedidosAntes));
+  const [erro, setErro] = useState("");
+  const [gravando, setGravando] = useState(false);
+  useEffect(() => {
+    setLigado(c.pagarNaEntrega);
+    setMaximo(emTexto(c.naEntregaMaximoCentavos));
+    setAntes(String(c.naEntregaPedidosAntes));
+  }, [c.pagarNaEntrega, c.naEntregaMaximoCentavos, c.naEntregaPedidosAntes]);
+  const pode = dados.podeMudarPagarNaEntrega;
+  const mudou = ligado !== c.pagarNaEntrega || maximo !== emTexto(c.naEntregaMaximoCentavos) || antes !== String(c.naEntregaPedidosAntes);
+  async function salvar(e: FormEvent) {
+    e.preventDefault();
+    setErro("");
+    setGravando(true);
+    const r = await chamar<LojaOnlineNaGestao>("/api/loja-online/pagar-na-entrega", "POST", {
+      pagarNaEntrega: ligado,
+      naEntregaMaximoCentavos: centavosDoTexto(maximo) ?? maximo,
+      naEntregaPedidosAntes: inteiro(antes, 0),
+    });
+    setGravando(false);
+    if (r.ok && r.dados) aoSalvo(r.dados);
+    else setErro(r.mensagem);
+  }
+  return (
+    <Bloco
+      id="loja-online-pagar-na-entrega"
+      titulo="Pagar na entrega"
+      explicacao="O cliente paga ao motoboy, na porta: dinheiro (com troco), cartão ou Pix na maquininha. Nada é cobrado online; o caixa recebe do motoboy e marca Pago na prestação de contas. Só os sócios ligam."
+    >
+      <form className="cfg-grupo" onSubmit={(e) => void salvar(e)} data-testid="lo-pagar-na-entrega">
+        <p className="cfg-linha">
+          <span className="cfg-linha__nome">Agora</span>
+          <SeloDeSituacao situacao={c.pagarNaEntrega ? "ok" : "inativo"}>{c.pagarNaEntrega ? "Ligado" : "Desligado"}</SeloDeSituacao>
+        </p>
+        <Marcador
+          rotulo="Aceitar pagar na entrega"
+          explicacao="Ligado: na entrega, o cliente com conta escolhe pagar ao motoboy. Desligado: só Pix e cartão online."
+          exemplo="Desligado de fábrica."
+          checked={ligado}
+          disabled={!pode}
+          onChange={(e) => setLigado(e.target.checked)}
+          data-testid="lo-na-entrega-ligado"
+        />
+        <Campo
+          rotulo="Valor máximo do pedido"
+          explicacao="Pedidos acima deste valor só com pagamento online (contra pedido falso). De R$ 10,00 a R$ 1.000,00."
+          exemplo="150,00"
+          prefixo="R$"
+          inputMode="decimal"
+          value={maximo}
+          disabled={!pode}
+          onChange={(e) => setMaximo(e.target.value)}
+          data-testid="lo-na-entrega-maximo"
+        />
+        <Campo
+          rotulo="Pedidos concluídos antes"
+          explicacao="Quantos pedidos concluídos (pagos e entregues) a conta precisa ter antes de poder pagar na entrega. 0: qualquer conta."
+          exemplo="1"
+          inputMode="numeric"
+          value={antes}
+          disabled={!pode}
+          onChange={(e) => setAntes(e.target.value)}
+          data-testid="lo-na-entrega-antes"
+        />
+        <p className="lp-suave">
+          Sempre só para quem entrou na conta, um pedido em aberto por vez e com no máximo R$ 200,00 de troco. Um pedido não entregue ou
+          cancelado suspende a conta e o telefone até um sócio liberar.
+        </p>
+        {!pode && <p className="lp-suave">Só os sócios (e o programador) mudam o pagar na entrega.</p>}
+        {erro && <Aviso tipo="perigo">{erro}</Aviso>}
+        {pode && (
+          <Botao type="submit" variante="secundario" disabled={!mudou || gravando} data-testid="lo-na-entrega-salvar">
+            {gravando ? "Salvando…" : "Salvar pagar na entrega"}
+          </Botao>
+        )}
+      </form>
+      {pode && <ContasSuspensas />}
+    </Bloco>
+  );
+}
+
+/** As contas suspensas para pagar na entrega (revisão do PR 414, M2): o sócio libera com o motivo, grava na hora. */
+function ContasSuspensas() {
+  const [lista, setLista] = useState<SuspensaoDoPagarNaEntrega[] | null>(null);
+  const [aberta, setAberta] = useState<number | null>(null);
+  const [motivo, setMotivo] = useState("");
+  const [erro, setErro] = useState("");
+  const [ok, setOk] = useState("");
+  const carregar = useCallback(async () => {
+    const r = await chamar<SuspensaoDoPagarNaEntrega[]>("/api/loja-online/pagar-na-entrega/suspensos");
+    if (r.ok && r.dados) setLista(r.dados);
+    else setErro(r.mensagem);
+  }, []);
+  useEffect(() => {
+    void carregar();
+  }, [carregar]);
+  async function liberar(e: FormEvent, lojaPedidoId: number) {
+    e.preventDefault();
+    setErro("");
+    const r = await chamar("/api/loja-online/pagar-na-entrega/liberar", "POST", { lojaPedidoId, motivo: motivo.trim() });
+    if (!r.ok) return setErro(r.mensagem);
+    setAberta(null);
+    setMotivo("");
+    setOk("Conta liberada para pagar na entrega.");
+    void carregar();
+  }
+  return (
+    <div className="cfg-grupo" data-testid="lo-na-entrega-suspensas">
+      <p className="cfg-subtitulo">Contas suspensas</p>
+      {ok && <Aviso tipo="sucesso">{ok}</Aviso>}
+      {erro && <Aviso tipo="perigo">{erro}</Aviso>}
+      {lista && lista.length === 0 && <p className="lp-suave">Nenhuma conta suspensa.</p>}
+      <ul className="cfg-linhas">
+        {lista?.map((x) => (
+          <li key={x.lojaPedidoId} className="cfg-linha" data-testid={`suspensa-${x.lojaPedidoId}`}>
+            <span className="cfg-linha__nome">
+              {x.rotulo}
+              {x.bairro ? ` (${x.bairro})` : ""}: {x.porque}, {formatarDataHora(x.em)}
+            </span>
+            {aberta === x.lojaPedidoId ? (
+              <form className="cfg-grupo" onSubmit={(e) => void liberar(e, x.lojaPedidoId)}>
+                <Campo
+                  rotulo="Motivo da liberação"
+                  explicacao="Ao menos 10 letras. Fica registrado com o seu nome e a hora."
+                  exemplo="O cliente estava no hospital; confirmado por telefone"
+                  value={motivo}
+                  onChange={(e) => setMotivo(e.target.value)}
+                  maxLength={300}
+                />
+                <Botao type="submit" variante="secundario" disabled={motivo.trim().length < 10}>
+                  Liberar
+                </Botao>
+              </form>
+            ) : (
+              <Botao variante="secundario" onClick={() => (setAberta(x.lojaPedidoId), setMotivo(""), setErro(""))} aria-label={`Liberar ${x.rotulo}`}>
+                Liberar
+              </Botao>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

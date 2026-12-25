@@ -207,8 +207,8 @@ funcoes() { sql "SELECT coalesce(string_agg(p.proname, ',' ORDER BY p.proname), 
 # clube_mesa_descontos (o desconto de cada item, sem dizer de quem é).
 # Migração 0096 (fotos do cardápio): site_slug, porque a visão loja_foto lê a do site e o PostgreSQL confere as funções de uma
 # visão em quem consulta. Só troca letras de um texto (sem tabela, sem SECURITY DEFINER).
-[ "$(funcoes "has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,clube_carrinho_guardar,clube_codigo_comanda_novo,clube_conta_em_conferencia,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_da_sessao,clube_membro_ativo,clube_mesa_da_sessao,clube_mesa_descontos,clube_mesa_ligar,clube_mesa_para_outra,clube_mesa_trocar,clube_ofertas_descadastrar,clube_pontos_lotes,clube_pontos_vencer,clube_recebe_ofertas,clube_versao_vigente,fim_do_aviso,hoje_na_loja,loja_autor_tecnico,loja_codigo_tentar,loja_codigo_usar,loja_conta_apagar_clube,loja_conta_apagar_vinculos,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere,loja_funcionario_da_conta,site_slug,situacao_de_venda,turno_em" ] || falha "papel da loja executa outra função"
-[ "$(funcoes "p.prosecdef AND has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,clube_carrinho_guardar,clube_codigo_comanda_novo,clube_conta_em_conferencia,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_da_sessao,clube_mesa_da_sessao,clube_mesa_descontos,clube_mesa_ligar,clube_mesa_para_outra,clube_mesa_trocar,clube_ofertas_descadastrar,clube_pontos_vencer,clube_recebe_ofertas,loja_autor_tecnico,loja_codigo_tentar,loja_codigo_usar,loja_conta_apagar_clube,loja_conta_apagar_vinculos,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere,loja_funcionario_da_conta" ] || falha "papel da loja executa outra função do sistema (SECURITY DEFINER)"
+[ "$(funcoes "has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,clube_carrinho_guardar,clube_codigo_comanda_novo,clube_conta_em_conferencia,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_da_sessao,clube_membro_ativo,clube_mesa_da_sessao,clube_mesa_descontos,clube_mesa_ligar,clube_mesa_para_outra,clube_mesa_trocar,clube_ofertas_descadastrar,clube_pontos_lotes,clube_pontos_vencer,clube_recebe_ofertas,clube_versao_vigente,fim_do_aviso,hoje_na_loja,loja_autor_tecnico,loja_codigo_tentar,loja_codigo_usar,loja_conta_apagar_clube,loja_conta_apagar_vinculos,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere,loja_funcionario_da_conta,loja_na_entrega_suspensa,site_slug,situacao_de_venda,turno_em" ] || falha "papel da loja executa outra função"
+[ "$(funcoes "p.prosecdef AND has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,clube_carrinho_guardar,clube_codigo_comanda_novo,clube_conta_em_conferencia,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_da_sessao,clube_mesa_da_sessao,clube_mesa_descontos,clube_mesa_ligar,clube_mesa_para_outra,clube_mesa_trocar,clube_ofertas_descadastrar,clube_pontos_vencer,clube_recebe_ofertas,loja_autor_tecnico,loja_codigo_tentar,loja_codigo_usar,loja_conta_apagar_clube,loja_conta_apagar_vinculos,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere,loja_funcionario_da_conta,loja_na_entrega_suspensa" ] || falha "papel da loja executa outra função do sistema (SECURITY DEFINER)"
 [ "$(sql "SELECT count(*) FROM pg_roles WHERE rolname IN ('erp_site', 'erp_site_orcamento', 'erp_loja') AND 'log_error_verbosity=terse' = ANY (rolconfig)")" = 3 ] || falha "papéis do site e da loja sem registro de erro curto"
 # 2ª rodada da 0083: toda função que a loja alcança (as que ela executa, os gatilhos das tabelas que ela grava e os
 # gatilhos adiados) com o caminho de busca fixo, as temporárias por último.
@@ -495,6 +495,26 @@ como_loja "SELECT saida_id, ordem FROM entrega LIMIT 1" >/dev/null || falha "a l
 sem_permissao como_loja "SELECT count(*) FROM entrega_problema" "a loja leu o problema na entrega"
 sem_permissao como_loja "SELECT count(*) FROM equipe_aviso_inscricao" "a loja leu o aviso da equipe"
 ok "parte 4 das entregas: problema e iFood só de inserção, aviso da equipe com o mínimo de cada papel, a loja só com a parada"
+# Pagar na entrega (migração 0110, decisão 0073, E29 parte 5): dinheiro. A loja grava o pedido para pagar na entrega (no
+# "Pagar"); a gestão só lê esse pedido e grava (só inserção) o que o motoboy recebeu e a falta registrada pelo caixa; o worker
+# não lê nada disso; a loja nunca lê o recebimento do motoboy nem a falta.
+como_app "SELECT count(*) FROM loja_pedido_na_entrega, entrega_recebimento, entrega_recebimento_falta" >/dev/null || falha "a gestão não lê o pagar na entrega"
+como_app "INSERT INTO entrega_recebimento (entrega_id, pedido_id, forma, valor_centavos, por) SELECT 0, 0, 'pix', 1, 0 WHERE false" >/dev/null || falha "a gestão não grava o que o motoboy recebeu"
+como_app "INSERT INTO entrega_recebimento_falta (entrega_id, justificativa, por) SELECT 0, 'x', 0 WHERE false" >/dev/null || falha "a gestão não grava a falta do motoboy"
+sem_permissao como_app "INSERT INTO loja_pedido_na_entrega (loja_pedido_id, forma, valor_centavos, config_id) SELECT 0, 'pix', 1, 0 WHERE false" "a gestão gravou um pedido para pagar na entrega"
+sem_permissao como_app "UPDATE entrega_recebimento SET forma = forma WHERE false" "a gestão mudou o que o motoboy recebeu"
+sem_permissao como_app "UPDATE entrega_recebimento_falta SET justificativa = justificativa WHERE false" "a gestão mudou a falta do motoboy"
+for t in loja_pedido_na_entrega entrega_recebimento entrega_recebimento_falta entrega_recebimento_forma_diferente loja_na_entrega_liberacao loja_na_entrega_cancelamento; do
+  sem_permissao como_worker "SELECT count(*) FROM $t" "o worker leu $t"
+done
+como_app "INSERT INTO loja_na_entrega_liberacao (loja_pedido_id, motivo, por) SELECT 0, 'x', 0 WHERE false" >/dev/null || falha "a gestão não grava a liberação dos sócios"
+sem_permissao como_app "UPDATE entrega_recebimento_forma_diferente SET justificativa = justificativa WHERE false" "a gestão mudou a justificativa da forma diferente"
+sem_permissao como_loja "SELECT count(*) FROM loja_na_entrega_liberacao" "a loja leu as liberações dos sócios"
+como_loja "SELECT loja_na_entrega_suspensa(0, NULL)" >/dev/null || falha "a loja não pergunta se a conta está suspensa"
+como_loja "INSERT INTO loja_pedido_na_entrega (loja_pedido_id, forma, valor_centavos, config_id) SELECT 0, 'pix', 1, 0 WHERE false" >/dev/null || falha "a loja não grava o pedido para pagar na entrega"
+sem_permissao como_loja "SELECT count(*) FROM entrega_recebimento" "a loja leu o que o motoboy recebeu"
+sem_permissao como_loja "SELECT count(*) FROM entrega_recebimento_falta" "a loja leu a falta do motoboy"
+ok "pagar na entrega: a loja grava o pedido; a gestão lê e grava só o recebimento e a falta (só inserção); o worker não lê nada"
 compose up -d gestao loja site worker caddy
 curlk() { curl -sk --connect-to "$1:443:127.0.0.1:$PORTA_HTTPS" "${@:2}"; }
 for _ in $(seq 1 60); do

@@ -142,6 +142,16 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE ALL ON equipe_aviso_inscricao, equipe_aviso_envio FROM erp_app;
     GRANT SELECT (id, usuario_id, sessao_id, endpoint_resumo, criada_em, fim_em, fim_motivo), INSERT, UPDATE (fim_em, fim_motivo) ON equipe_aviso_inscricao TO erp_app;
     REVOKE INSERT ON equipe_aviso_inscricao FROM erp_worker;
+    -- Pagar na entrega (migração 0110, decisão 0073, E29 parte 5): dinheiro. O pedido para pagar na entrega só a loja grava (no
+    -- "Pagar"); a gestão só lê. O que o motoboy recebeu e a falta registrada pelo caixa, a gestão grava (só inserção; os
+    -- gatilhos conferem); o Pago continua só pelo caminho do caixa. O worker não precisa de nada disso.
+    -- Revisão do PR 414: a justificativa da forma diferente (M1) e a liberação das contas suspensas pelos sócios (M2), também só
+    -- de inserção pela gestão; o worker não lê nada disso.
+    REVOKE ALL ON loja_pedido_na_entrega, entrega_recebimento, entrega_recebimento_falta, entrega_recebimento_forma_diferente,
+      loja_na_entrega_liberacao, loja_na_entrega_cancelamento FROM erp_worker;
+    REVOKE INSERT, UPDATE ON loja_pedido_na_entrega FROM erp_app;
+    REVOKE UPDATE ON entrega_recebimento, entrega_recebimento_falta, entrega_recebimento_forma_diferente, loja_na_entrega_liberacao,
+      loja_na_entrega_cancelamento FROM erp_app;
     -- Funções (migração 0053): o aplicativo e o worker executam todas. Fica AQUI (e não só no papeis.ts) para os testes
     -- que aplicam estas permissões terem o mesmo que a implantação: num PostgreSQL novo (o CI), os papéis nascem depois
     -- das migrações, e as funções novas (como as da 0079, decisão 0061) ficavam sem EXECUTE para eles.
@@ -246,6 +256,10 @@ export const TABELAS_DA_LOJA = {
     "cliente_convenio_pedido", "cliente_funcionario_fim", "estoque_movimento",
     "estoque_movimento_item", "estoque_movimento_linha", "estoque_reserva_fim", "estoque_reserva_linha",
     "loja_pedido", "loja_pedido_contato", "loja_pedido_link", "mesa_sessao", "mesa_sessao_evento",
+    // Pagar na entrega (migração 0110, E29 parte 5): a loja grava a forma e o troco no "Pagar" (o banco confere a chave dos
+    // sócios, a conta, o valor, o máximo, o histórico e o pedido em aberto) e lê na página do pedido. Nunca o recebimento do
+    // motoboy nem o Pago do caixa.
+    "loja_pedido_na_entrega",
     "pedido_conta_evento", "pedido_desconto", "pedido_fim", "pedido_item_consumo", "pedido_pagamento",
     "pedido_pagamento_estorno", "pix_aviso", "pix_simulador_pagamento", "producao_ticket", "producao_ticket_item",
     // Para quem é cada item quando a conta tem alergia (migração 0102, H32 e H34): gravado no "Pagar" (só de inserção) e lido
@@ -420,6 +434,9 @@ export const FUNCOES_DA_LOJA: string[] = [
   // O desconto de funcionário da conta (decisão 0062): o vínculo ativo e se vale agora (a chave do cadastro), sem a loja
   // ler a chave nem a tabela dela.
   "loja_funcionario_da_conta(integer)",
+  // Pagar na entrega (migração 0110, revisão do PR 414, M2): se a conta ou o telefone está suspenso (SECURITY DEFINER, estreita:
+  // só um sim ou não; a loja não lê os pedidos de outras contas nem as liberações dos sócios).
+  "loja_na_entrega_suspensa(integer, text)",
   // As fotos do cardápio online (migração 0096): a visão loja_foto lê a site_produto_publico (os produtos que o site mostra),
   // que monta o endereço de cada produto com esta função, mesmo sem a loja usar o endereço (a foto liga pelo id). O PostgreSQL confere a permissão das FUNÇÕES de uma visão em quem consulta (as tabelas, no dono da visão).
   // Só troca letras de um texto (sem tabela, sem SECURITY DEFINER): a única função do site que a loja executa.

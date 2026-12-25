@@ -122,6 +122,7 @@ export * from "./entregas-dia";
 export * from "./entregas-rota";
 export * from "./equipe-avisos";
 export * from "./entregas-prestacao";
+export * from "./entregas-na-entrega";
 export * from "./caixa-funcionario";
 export * from "./convenios";
 export * from "./convenios-fatura";

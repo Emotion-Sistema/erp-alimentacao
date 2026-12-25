@@ -359,13 +359,13 @@ describe("com o pagamento online desligado, nada chega à cozinha nem baixa esto
     expect(await contar()).toEqual(antes);
   });
 
-  it("o banco não deixa ligar o pagar na entrega; o pagamento online começa desligado (a casa liga, E27)", async () => {
-    for (const coluna of ["pagar_na_entrega"]) {
-      await expect(
-        sql`INSERT INTO loja_online_config (unidade_id, aceita_entrega, aceita_retirada, pedido_minimo_centavos, faixa_minutos, prazo_extra_min, por, ${sql.ref(coluna)})
-            VALUES (${unidadeId}, true, true, 0, 30, 0, ${gerente.usuarioId}, true)`.execute(db),
-      ).rejects.toThrow(/check/i);
-    }
+  it("pagar na entrega nasce desligado e o banco só deixa um sócio ligar (E29 parte 5, H60); o pagamento online começa desligado (a casa liga, E27)", async () => {
+    expect((await configDaLojaOnline(db, unidadeId)).config).toMatchObject({ pagamentoOnline: false, pagarNaEntrega: false, naEntregaMaximoCentavos: 15_000, naEntregaPedidosAntes: 1 });
+    // O gerente (não sócio) não liga nem pelo banco; o resto (o pagar na entrega pela tela dos sócios) está em entregas-na-entrega.teste.ts.
+    await expect(
+      sql`INSERT INTO loja_online_config (unidade_id, aceita_entrega, aceita_retirada, pedido_minimo_centavos, faixa_minutos, prazo_extra_min, por, pagar_na_entrega)
+          VALUES (${unidadeId}, true, true, 0, 30, 0, ${gerenteNaoSocio.usuarioId}, true)`.execute(db),
+    ).rejects.toThrow(/loja_online_config_na_entrega_socio/);
     expect((await configDaLojaOnline(db, unidadeId)).config).toMatchObject({ pagamentoOnline: false, pagarNaEntrega: false });
   });
 });
@@ -405,7 +405,7 @@ describe("configuração na gestão (delivery.configurar)", () => {
       [{ pedidoMinimoCentavos: 10.5 }, /centavos inteiros/],
       [{ limitePorFaixa: 0 }, /1 a 500/],
       [{ prazoExtraMin: 181 }, /0 a 180/],
-      // Pagar na entrega continua desligado (o pagamento online, a casa liga: E27).
+      // Pagar na entrega não muda por aqui (só os sócios, pela rota própria: E29 parte 5, H60).
       [{ pagarNaEntrega: true }, /formato|Unrecognized|inválid/i],
       [{ pagamentoOnline: "sim" }, /pagamento online/],
     ] as const) {

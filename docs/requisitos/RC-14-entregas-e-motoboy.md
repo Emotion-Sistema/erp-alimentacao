@@ -34,6 +34,11 @@
 - Cartão: maquininha levada pelo motoboy; o comprovante é informado na prestação de contas.
 - Pix na entrega: evitar comprovante por foto. Preferir Pix gerado pelo sistema, com
   confirmação automática, que o motoboy mostra no celular.
+- **Construído na E29 parte 5 (decisão 0073, item 2f; responsável, 24/12/2026: dinheiro, maquininha e Pix na
+  maquininha):** chave geral dos sócios, desligada por padrão; só para conta com pedido concluído, até um valor máximo e
+  um em aberto por vez; o motoboy registra o que recebeu no Entregue (não é Pago); o caixa recebe e marca Pago na
+  prestação de contas (ou registra a falta, com justificativa). Sem integração com a maquininha; o Pix gerado pelo
+  sistema fica para depois.
 
 ## Motoboys do iFood
 Não usam o aplicativo. O caixa registra a retirada (código do pedido, identificação,

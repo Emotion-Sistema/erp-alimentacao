@@ -79,6 +79,7 @@ import {
   decidirPedidoDeVinculo,
   desfazerVinculo,
   salvarConfigDaLojaOnline,
+  salvarPagarNaEntrega,
   salvarBairroDaLojaOnline,
   painelDeFichas,
   importarFichas,
@@ -275,6 +276,7 @@ import { abrirCaixa, ativarTerminal, criarTerminal, fecharCaixa, lancarMovimento
 import { relatorioDosTempos, gargaloDaEstacao, acompanharEstimativas, definirCapacidadeDoTurno, marcarPrioridade, salvarConfigDaEstimativa, verCapacidadesPorTurno, verConfigDaEstimativa, verEstimativaDoPedido, verFilaAgora } from "@erp/dominio";
 import { aceitarSaida, liberarCodigo, minhasEntregas, montarSaida, passoNaEntrega, sairComASaida, tirarDoMotoboy, verExpedicao } from "@erp/dominio";
 import { aPagarAosMotoboys, fecharPrestacao, previaDaPrestacao, registrarAjusteDaPrestacao, salvarRegraDoMotoboy, verPrestacoes, verRegraDoMotoboy } from "@erp/dominio";
+import { dinheiroDosClientes, liberarPagarNaEntrega, receberDoMotoboy, registrarFaltaDoMotoboy, suspensoesDoPagarNaEntrega } from "@erp/dominio";
 import { abrirRetiradas, pedidosDosToques, revisarRetiradas, cuidarDoCelular, desfazerToque, entregarRetirada, escolherComoReceber, marcarRodadaEntregue, minhasRetiradas, pegarRetirada, enviarPeloElevador, escolherTelaDaEstacao, filaDaTela, gerarQrDaMesa, painelDaProducao, telasDasEstacoes, tocarItens } from "@erp/dominio";
 import {
   conferirOrigem,
@@ -675,6 +677,10 @@ export const anularRetiradaIfood = seguro(async (req) => json(await anularRetira
 export const verAPrestacao = seguro(async (req) => json(await verPrestacoes(obterBanco(), await ator(req))));
 export const previaDaPrestacaoDeContas = seguro(async (req) => json(await previaDaPrestacao(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Prestação inválida."))));
 export const fecharAPrestacao = seguro(async (req) => json(await fecharPrestacao(obterBanco(), await ator(req), await corpoJsonLimitado(req, 8 * 1024, "Prestação inválida."))));
+// Pagar na entrega (E29 parte 5, decisão 0073): o dinheiro dos clientes com os motoboys, o Pago do caixa e a falta.
+export const verDinheiroDosClientes = seguro(async (req) => json(await dinheiroDosClientes(obterBanco(), await ator(req))));
+export const receberDoMotoboyEMarcarPago = seguro(async (req) => json(await receberDoMotoboy(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Recebimento inválido."))));
+export const registrarFaltaNoRecebimento = seguro(async (req) => json(await registrarFaltaDoMotoboy(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Falta inválida."))));
 export const verARegraDoMotoboy = seguro(async (req) => json(await verRegraDoMotoboy(obterBanco(), await ator(req))));
 export const salvarARegraDoMotoboy = seguro(async (req) => json(await salvarRegraDoMotoboy(obterBanco(), await ator(req), await corpoJsonLimitado(req, 16 * 1024, "Regra inválida."))));
 
@@ -1451,6 +1457,11 @@ export const mudarPrecoDoSite = seguro(async (req) => json(await mudarPrecoNoSit
 // ---------- loja online (E26 parte 1, decisão 0051): regras e área de entrega (delivery.configurar) ----------
 export const verLojaOnlineNaGestao = seguro(async (req) => json(await verLojaOnline(obterBanco(), await ator(req))));
 export const gravarRegrasDaLojaOnline = seguro(async (req) => json(await salvarConfigDaLojaOnline(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
+// Pagar na entrega (E29 parte 5, decisão 0073, H60): só os sócios e o programador ligam e mudam os limites.
+// As contas suspensas do pagar na entrega (revisão do PR 414, M2): só os sócios veem e liberam, com o motivo.
+export const verSuspensoesDoPagarNaEntrega = seguro(async (req) => json(await suspensoesDoPagarNaEntrega(obterBanco(), await ator(req))));
+export const liberarOPagarNaEntrega = seguro(async (req) => json(await liberarPagarNaEntrega(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Liberação inválida."))));
+export const gravarPagarNaEntrega = seguro(async (req) => json(await salvarPagarNaEntrega(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
 export const gravarBairroDaLojaOnline = seguro(async (req) => json(await salvarBairroDaLojaOnline(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
 // ---------- Para empresas: pedidos de orçamento do site (E25.3, RC-07 §3.3) ----------
 export const verOrcamentosDeEmpresas = seguro(async (req) => json(await listarOrcamentos(obterBanco(), await ator(req), { situacao: new URL(req.url).searchParams.get("situacao") ?? "todos" })));

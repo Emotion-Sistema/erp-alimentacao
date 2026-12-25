@@ -57,7 +57,7 @@ const gatilhos = async () =>
   (
     await q<{ g: string }>(
       // Sem o da migração 0104 (o código da entrega, parte 2), que a ida aplica junto e tem o próprio teste.
-      "SELECT tgname::text AS g FROM pg_trigger WHERE NOT tgisinternal AND tgrelid::regclass::text IN ('entrega_saida', 'entrega', 'entrega_evento') AND tgname <> 'entrega_evento_exige_codigo' ORDER BY 1",
+      "SELECT tgname::text AS g FROM pg_trigger WHERE NOT tgisinternal AND tgrelid::regclass::text IN ('entrega_saida', 'entrega', 'entrega_evento') AND tgname NOT IN ('entrega_evento_exige_codigo', 'entrega_entregue_com_recebimento') ORDER BY 1",
     )
   ).map((r) => r.g);
 

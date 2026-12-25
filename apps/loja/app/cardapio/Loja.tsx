@@ -37,6 +37,7 @@ import type { ClubeDaConta } from "@erp/dominio/clube-membro";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import type { ContaDoCliente } from "@erp/dominio/cliente-conta";
 import type { RespostaDoPagar } from "@erp/dominio/loja-pagamento";
+import { FORMAS_NA_ENTREGA, NOME_DA_FORMA_NA_ENTREGA, TROCO_MAXIMO_CENTAVOS, type FormaNaEntrega } from "@erp/dominio/entregas-na-entrega";
 import { MOTIVO_CARRINHO_ENCERRADO } from "@erp/dominio/loja-acompanhar";
 import {
   contaSaiuDoAparelho,
@@ -90,6 +91,18 @@ const tokenDeTeste = (resultado: "A" | "R") => {
   return `SIMTOK${resultado}${Array.from(b, (x) => letras[x % letras.length]).join("")}`;
 };
 const carrinhoNovo = (): Carrinho => ({ chave: novaChave(), linhas: [], receber: "entrega", bairroId: null, endereco: { ...ENDERECO_VAZIO }, cliente: { nome: "", telefone: "" } });
+/**
+ * "Troco para quanto" em reais ("50", "100,00") para centavos inteiros (nunca número com vírgula). Vazio: nulo (sem troco).
+ * Fora do formato: indefinido (a tela pede de novo). O servidor confere o resto (maior que o total, até R$ 200,00 de troco).
+ */
+function centavosDoTexto(t: string): number | null | undefined {
+  const v = t.trim();
+  if (!v) return null;
+  const m = /^(\d{1,4})(?:,(\d{1,2}))?$/.exec(v);
+  if (!m) return undefined;
+  return Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0"));
+}
+
 /** Nome e telefone do convidado no formato que o servidor aceita (ele confere de novo). */
 const clienteParaEnviar = (c: Cliente) => {
   const nome = c.nome.trim().replace(/\s+/g, " ");
@@ -209,7 +222,19 @@ export function Loja() {
   const [pagarTocado, setPagarTocado] = useState(false);
   const [pagando, setPagando] = useState(false);
   const [erroPagar, setErroPagar] = useState("");
-  const [formaDePagar, setFormaDePagar] = useState<"pix" | "cartao">("pix");
+  const [formaDePagar, setFormaDePagar] = useState<"pix" | "cartao" | "na_entrega">("pix");
+  /** Pagar na entrega (E29 parte 5): como o cliente vai pagar na porta e, no dinheiro, a nota dele ("troco para quanto"). */
+  const [formaNaEntrega, setFormaNaEntrega] = useState<FormaNaEntrega>("dinheiro");
+  const [trocoPara, setTrocoPara] = useState("");
+  // A forma que vale na tela: pagar na entrega só quando o servidor oferece (a casa ligou e é entrega); sem pagamento online,
+  // é a única. O cartão só com o provedor de cartão no ambiente.
+  const formaEfetiva: "pix" | "cartao" | "na_entrega" =
+    revisao?.naEntrega && (formaDePagar === "na_entrega" || !cardapio?.loja.pagamentoOnline)
+      ? "na_entrega"
+      : formaDePagar === "cartao" && cardapio?.loja.formas.includes("cartao")
+        ? "cartao"
+        : "pix";
+  const usarNaEntrega = formaEfetiva === "na_entrega";
   const [cartaoDeTeste, setCartaoDeTeste] = useState<"A" | "R">("A");
   const [codigoDeTeste, setCodigoDeTeste] = useState("");
   const [conta, setConta] = useState<SituacaoDaConta | null>(null);
@@ -471,7 +496,13 @@ export function Loja() {
       setErroPagar(PAGAR_SEM_INTERNET);
       return;
     }
-    if (!revisao?.podePagar || !corpoDaRevisao || pagando || revisando) return;
+    const naEntrega = usarNaEntrega;
+    if (!revisao || !corpoDaRevisao || pagando || revisando || !(naEntrega ? revisao.naEntrega?.pode : revisao.podePagar)) return;
+    const troco = naEntrega && formaNaEntrega === "dinheiro" ? centavosDoTexto(trocoPara) : null;
+    if (troco === undefined) {
+      setErroPagar("Troco para quanto: escreva só o valor da nota, como 50 ou 100,00 (ou deixe em branco).");
+      return;
+    }
     setPagando(true);
     setErroPagar("");
     // Convênio em que a empresa paga tudo (decisão 0059): nada é cobrado online; o pedido é confirmado na hora.
@@ -480,8 +511,9 @@ export function Loja() {
       ...corpoDaRevisao,
       // Para quem é cada linha (H32): só com alergia registrada na conta (a revisão não precisa; o "Pagar" grava no item).
       ...(alergias ? { itens: corpoDaRevisao.itens.map((it, n) => ({ ...it, para: carrinho?.linhas[n]?.para ?? "titular" })) } : {}),
-      forma: cartao ? "cartao" : "pix",
-      ...(cartao ? { cartaoToken: tokenDeTeste(cartaoDeTeste), ...(cardapio?.loja.cartaoPedeCodigo ? { codigoDeTeste } : {}) } : {}),
+      forma: naEntrega ? "na_entrega" : cartao ? "cartao" : "pix",
+      ...(naEntrega ? { naEntrega: { forma: formaNaEntrega, ...(troco !== null ? { trocoParaCentavos: troco } : {}) } } : {}),
+      ...(cartao && !naEntrega ? { cartaoToken: tokenDeTeste(cartaoDeTeste), ...(cardapio?.loja.cartaoPedeCodigo ? { codigoDeTeste } : {}) } : {}),
       totalVistoCentavos: revisao.totalCentavos,
       aPagarVistoCentavos: revisao.aPagarCentavos,
       // A troca: os pontos que a tela mostrou (o servidor confere com o "preço do dia" e recusa se mudou).
@@ -988,18 +1020,52 @@ export function Loja() {
                     {revisao.pronto && <p className="lo-ok">Tudo certo com o pedido.</p>}
                   </>
                 )}
-                {loja.formas.includes("cartao") && revisao?.aPagarCentavos !== 0 && (
+                {(loja.formas.includes("cartao") || revisao?.naEntrega) && revisao?.aPagarCentavos !== 0 && (
                   <fieldset className="lo-grupo" data-testid="forma-de-pagar">
                     <legend>Como pagar</legend>
-                    {(["pix", "cartao"] as const).map((f) => (
+                    {([...(loja.pagamentoOnline ? (["pix"] as const) : []), ...(loja.formas.includes("cartao") ? (["cartao"] as const) : []), ...(revisao?.naEntrega ? (["na_entrega"] as const) : [])] as const).map((f) => (
                       <label key={f} className="lo-opcao">
-                        <input type="radio" name="forma-de-pagar" checked={formaDePagar === f} onChange={() => setFormaDePagar(f)} data-testid={`pagar-com-${f}`} />
-                        {f === "pix" ? "Pix" : "Cartão de crédito"}
+                        <input type="radio" name="forma-de-pagar" checked={formaEfetiva === f} onChange={() => setFormaDePagar(f)} data-testid={`pagar-com-${f}`} />
+                        {f === "pix" ? "Pix" : f === "cartao" ? "Cartão de crédito" : "Pagar na entrega"}
                       </label>
                     ))}
                   </fieldset>
                 )}
-                {formaDePagar === "cartao" && loja.formas.includes("cartao") && loja.simulacao && revisao?.aPagarCentavos !== 0 && (
+                {usarNaEntrega && revisao?.naEntrega && (
+                  <fieldset className="lo-grupo" data-testid="pagar-na-entrega">
+                    <legend>Como vai pagar na entrega</legend>
+                    <p className="lo-suave">Nada é cobrado agora. Você paga {textoDosCentavos(revisao.totalCentavos)} ao entregador, na porta.</p>
+                    {FORMAS_NA_ENTREGA.map((f) => (
+                      <label key={f} className="lo-opcao">
+                        <input type="radio" name="forma-na-entrega" checked={formaNaEntrega === f} onChange={() => setFormaNaEntrega(f)} data-testid={`na-entrega-${f}`} />
+                        {NOME_DA_FORMA_NA_ENTREGA[f]}
+                      </label>
+                    ))}
+                    {formaNaEntrega === "dinheiro" && (
+                      <label className="lo-campo">
+                        Troco para quanto? (deixe em branco se não precisa)
+                        <input
+                          className="lo-entrada"
+                          inputMode="decimal"
+                          autoComplete="off"
+                          maxLength={8}
+                          placeholder="Ex.: 50"
+                          value={trocoPara}
+                          onChange={(e) => setTrocoPara(e.target.value.replace(/[^0-9,]/g, ""))}
+                          data-testid="troco-para"
+                        />
+                        <span className="lo-suave">O entregador leva no máximo {textoDosCentavos(TROCO_MAXIMO_CENTAVOS)} de troco.</span>
+                      </label>
+                    )}
+                    {revisao.pontosDoClube ? <p className="lo-suave">Os pontos do Clube, por enquanto, só entram no pagamento online (Pix ou cartão).</p> : null}
+                    {!revisao.naEntrega.pode && revisao.naEntrega.motivo && (
+                      <p className="lo-aviso" data-testid="na-entrega-motivo">
+                        {revisao.naEntrega.motivo}
+                      </p>
+                    )}
+                  </fieldset>
+                )}
+                {formaEfetiva === "cartao" && loja.formas.includes("cartao") && loja.simulacao && revisao?.aPagarCentavos !== 0 && (
                   <fieldset className="lo-grupo lo-teste" data-testid="cartao-de-teste">
                     <legend>Cartão de teste</legend>
                     <p className="lo-suave">Ambiente de teste: não há campo de número de cartão e nada é cobrado. Escolha como a operadora de mentira responde.</p>
@@ -1020,12 +1086,16 @@ export function Loja() {
                 <button
                   type="button"
                   className="lo-botao lo-botao--largo"
-                  aria-disabled={!revisao?.podePagar || pagando || revisando || semInternet}
+                  aria-disabled={!(usarNaEntrega ? revisao?.naEntrega?.pode : revisao?.podePagar) || pagando || revisando || semInternet}
                   aria-describedby="lo-aviso-pagar"
                   onClick={() => void pagar()}
                   data-testid="botao-pagar"
                 >
-                  {revisao?.aPagarCentavos === 0 && revisao.faturaEmpresaCentavos > 0 && loja.pagamentoOnline
+                  {usarNaEntrega
+                    ? pagando
+                      ? "Enviando o pedido…"
+                      : "Fazer o pedido (pagar na entrega)"
+                    : revisao?.aPagarCentavos === 0 && revisao.faturaEmpresaCentavos > 0 && loja.pagamentoOnline
                     ? pagando
                       ? "Confirmando o pedido…"
                       : "Confirmar o pedido (a empresa paga)"
@@ -1042,8 +1112,12 @@ export function Loja() {
                 <p id="lo-aviso-pagar" className="lo-aviso" role={pagarTocado ? "status" : undefined} data-testid="aviso-pagar">
                   {erroPagar ||
                     (semInternet ? PAGAR_SEM_INTERNET : "") ||
-                    loja.avisoPagamento ||
-                    (revisao && !revisao.podePagar && pagarTocado ? "Resolva o que falta acima para pagar." : loja.simulacao ? "Ambiente de teste: o pagamento é simulado e nada é cobrado." : "")}
+                    (usarNaEntrega ? "" : loja.avisoPagamento) ||
+                    (revisao && !(usarNaEntrega ? revisao.naEntrega?.pode : revisao.podePagar) && pagarTocado
+                      ? "Resolva o que falta acima para pagar."
+                      : loja.simulacao && !usarNaEntrega
+                        ? "Ambiente de teste: o pagamento é simulado e nada é cobrado."
+                        : "")}
                 </p>
               </section>
             </>

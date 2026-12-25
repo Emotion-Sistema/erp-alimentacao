@@ -17,7 +17,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { Aviso, Botao, SeloDeSituacao, type Situacao } from "@erp/interface";
-import { textoDaEspera } from "@erp/dominio/caixa";
+import { reais, textoDaEspera } from "@erp/dominio/caixa";
 import { textoDoTempo } from "@erp/dominio/entregas-rota";
 import { OrdemSugerida } from "./OrdemSugerida";
 import {
@@ -162,11 +162,11 @@ export function Expedicao() {
   const selo = (p: PedidoNaExpedicao) => <SeloDeSituacao situacao={COR[p.situacao]}>{NOME_DA_SITUACAO_NA_EXPEDICAO[p.situacao]}</SeloDeSituacao>;
   const detalhe = (p: PedidoNaExpedicao) =>
     p.situacao === "entregue_falta_fechar"
-      ? `Entregue por ${p.motoboy ?? "motoboy"}: falta marcar Pago em Receber`
+      ? `Entregue por ${p.motoboy ?? "motoboy"}: receba ${p.naEntrega ? reais(p.naEntrega.valorCentavos) : "o dinheiro"} dele e marque Pago em Prestação de contas`
       : p.situacao === "voltou"
         ? `Voltou: ${p.motivo ?? ""}`
         : p.situacao === "com_motoboy" || p.situacao === "na_rua"
-          ? [`Com ${p.motoboy}`, p.confirmacao ? TEXTO_DO_CODIGO[p.confirmacao.situacao] : ""].filter(Boolean).join(". ")
+          ? [`Com ${p.motoboy}`, p.confirmacao ? TEXTO_DO_CODIGO[p.confirmacao.situacao] : "", p.naEntrega ? `Receber ${reais(p.naEntrega.valorCentavos)} na entrega` : ""].filter(Boolean).join(". ")
           : p.tentativas > 0
             ? `Já saiu ${p.tentativas}x`
             : "";

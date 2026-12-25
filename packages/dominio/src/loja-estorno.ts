@@ -35,6 +35,7 @@ import {
 import { validar } from "./loja-online-esquemas";
 import { atorDaLojaOnline, desfazerFaturaDoPedidoOnline } from "./loja-pagamento";
 import { contaQuitada } from "./pedidos";
+import { NA_ENTREGA_NA_RUA, naEntregaNaRua } from "./entregas-na-entrega";
 import { cancelarItemNaTrx } from "./pedidos-cancelar";
 import { pode } from "./permissoes";
 import { comLimite, ESPERA_DO_PROVEDOR_MS } from "./pix";
@@ -545,7 +546,7 @@ export async function verPedidoOnlineParaCancelar(db: Banco, ator: Ator | null, 
       JOIN produto pr ON pr.id = i.produto_id WHERE r.pedido_id = ${d.pedidoId} AND i.removido_em IS NULL ORDER BY i.id`.execute(db)
   ).rows;
   const entreguePeloMotoboy = (await sql`SELECT 1 FROM entrega e JOIN entrega_evento x ON x.entrega_id = e.id AND x.tipo = 'entregue' WHERE e.pedido_id = ${d.pedidoId}`.execute(db)).rows.length > 0;
-  const porque = porqueNaoCancela(o) ?? (entreguePeloMotoboy ? MOTOBOY_JA_ENTREGOU : null);
+  const porque = porqueNaoCancela(o) ?? (entreguePeloMotoboy ? MOTOBOY_JA_ENTREGOU : (await naEntregaNaRua(db, d.pedidoId)) ? NA_ENTREGA_NA_RUA : null);
   return {
     pedidoId: d.pedidoId,
     forma: o.forma,
@@ -556,6 +557,7 @@ export async function verPedidoOnlineParaCancelar(db: Banco, ator: Ator | null, 
     producao: await producaoDoPedido(db, d.pedidoId),
     podeCancelar: porque === null,
     porqueNao: porque,
+    naEntrega: (await sql`SELECT 1 FROM loja_pedido_na_entrega WHERE loja_pedido_id = ${o.loja_pedido_id}`.execute(db)).rows.length > 0,
   };
 }
 
@@ -566,6 +568,11 @@ const esquemaCancelar = z
       pedidoId: id("Pedido"),
       motivo: z.string({ error: "Escreva o motivo do cancelamento." }).trim().min(3, "Escreva o motivo do cancelamento.").max(200, "Motivo com no máximo 200 letras.").refine(semControle, "Motivo com caractere inválido."),
       materialServe: z.boolean({ error: "Diga se o material ainda serve (volta ao estoque) ou não (vira perda)." }),
+      /**
+       * Pagar na entrega (E29 parte 5, H78): o cliente pediu o cancelamento (suspende o pagar na entrega da conta e do telefone
+       * até um sócio liberar) ou foi motivo da loja (falta de item, loja fechou: não suspende). Obrigatório nesse pedido.
+       */
+      aPedidoDoCliente: z.boolean({ error: "Diga se o cancelamento foi a pedido do cliente ou por motivo da loja." }).optional(),
       chave: z.string({ error: "Chave do cancelamento inválida." }).min(8, "Chave do cancelamento inválida.").max(100, "Chave do cancelamento inválida.").refine(semControle, "Chave do cancelamento inválida."),
     },
     { error: "Cancelamento em formato inválido." },
@@ -630,7 +637,14 @@ export async function cancelarPedidoOnlinePago(
     // de um pedido entregue é estorno feito à mão, fora deste caminho.
     if ((await sql`SELECT 1 FROM entrega e JOIN entrega_evento x ON x.entrega_id = e.id AND x.tipo = 'entregue' WHERE e.pedido_id = ${d.pedidoId}`.execute(trx)).rows.length)
       throw new ErroDeRegra("conflito", MOTOBOY_JA_ENTREGOU);
+    // Pagar na entrega (E29 parte 5, H70): com o motoboy na rua, não cancela (ele pode já ter recebido sem sinal).
+    if (await naEntregaNaRua(trx, d.pedidoId)) throw new ErroDeRegra("conflito", NA_ENTREGA_NA_RUA);
     const producao = await producaoDoPedido(trx, d.pedidoId);
+    // Pagar na entrega (H78): quem pediu o cancelamento (o banco exige; a pedido do cliente, a conta fica suspensa).
+    const naEntrega = (await sql`SELECT 1 FROM loja_pedido_na_entrega WHERE loja_pedido_id = ${o.loja_pedido_id}`.execute(trx)).rows.length > 0;
+    if (naEntrega && d.aPedidoDoCliente === undefined) throw new ErroDeRegra("dados_invalidos", "Diga se o cancelamento foi a pedido do cliente ou por motivo da loja.");
+    if (naEntrega)
+      await sql`INSERT INTO loja_na_entrega_cancelamento (loja_pedido_id, a_pedido_do_cliente, por) VALUES (${o.loja_pedido_id}, ${d.aPedidoDoCliente!}, ${quem.usuarioId})`.execute(trx);
     // 2. O cancelamento gravado (o banco só deixa o pagamento pago ir para a devolução com ele).
     await sql`INSERT INTO loja_pedido_cancelamento (loja_pedido_id, chave, motivo, material_serve, producao, por)
       VALUES (${o.loja_pedido_id}, ${d.chave}, ${d.motivo}, ${d.materialServe}, ${producao}, ${quem.usuarioId})`.execute(trx);
