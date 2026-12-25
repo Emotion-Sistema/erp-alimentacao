@@ -3,6 +3,20 @@
 Atualizado em: 24/12/2026
 
 ## Em que pé estamos
+- **25/12, tarde (vale sobre os itens abaixo): S12 Clube E-MOTION e E29 Entregas 100% CONSTRUÍDOS e JUNTADOS**
+  (pedido do responsável "Finalize a S12 Clube Emotion e a E29", 24/12). Último commit da main: 0a194a0.
+  - **Juntados hoje:** 414 (E29 P5 pagar na entrega), 421 (ajustes finais P5: "outro motivo" vai aos sócios decidirem;
+    0113), 419 (Clube no QR da mesa; 0112), 422 (limite segue o item "para depois"; 0114). Migrações até a **0114**;
+    próxima livre **0115**.
+  - **Antes do ar (não depende de código):** jurídico (dossiê do Clube, arquivo final no fim do sistema); contador
+    (lista guardada para o fim); sócios cadastrarem a regra do motoboy e os bairros com taxa/tempo; campanhas e pagar na
+    entrega nascem desligados.
+  - **Esperando o responsável (página):** 2 escolhas do Clube no QR: prêmio junto com desconto do Clube (recomendado
+    manter) e presente "desconto em produto" valer na mesa pelo QR (recomendado). Opcional: suspensão por decisão dos
+    sócios continuar mesmo se o pedido fechar depois (hoje continua).
+  - **Próximo pela ordem combinada:** Portão 3 (roteiro). Pendências técnicas: Entregue do atendente (`retiradas.ts`)
+    com a mesma corrida do M1 da E29; conferir se o emissor fiscal rateia o desconto por item (contador disse "sim,
+    desconto no item"); PostgreSQL da sessão com `max_locks_per_transaction=64` (só local).
 - **25/12, manhã (vale sobre os itens abaixo):**
   - **Decisão do responsável (25/12, "Plano da mesa ok"):** desconto, pontos e troca do Clube valem SÓ em pedido feito
     pelo app da Emotion, inclusive pelo **QR Code da mesa** (já existe desde a E13, RC-20: o cliente escaneia, escolhe,
