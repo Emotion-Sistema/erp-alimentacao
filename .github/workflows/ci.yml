@@ -12,18 +12,52 @@ concurrency:
 permissions:
   contents: read
 
-# Três trabalhos em paralelo (pedido do responsável, 25/11/2026: aprovações mais rápidas):
-#  - "base": lint, tipos, migrações, testes contra o PostgreSQL real e build;
-#  - "tela": os testes de tela divididos em 2 partes, cada uma com o próprio banco e servidores;
-#  - "Lint, tipos, testes e build": o teste OBRIGATÓRIO da regra da main. Só fica verde se a base
-#    e as 2 partes da tela passarem (o nome não muda, para a regra "main protegida" continuar valendo).
+# Trabalhos em paralelo (pedido do responsável, 25/11/2026: aprovações mais rápidas):
+#  - "base": lint, tipos e build (sem banco);
+#  - "testes": a suíte do vitest contra o PostgreSQL real, dividida em 3 partes, cada uma com o próprio PostgreSQL;
+#  - "tela": os testes de tela divididos em partes, cada uma com o próprio banco e servidores;
+#  - "Lint, tipos, testes e build": o teste OBRIGATÓRIO da regra da main. Só fica verde se a base, as 3 partes
+#    dos testes e as partes da tela passarem (o nome não muda, para a regra "main protegida" continuar valendo).
 jobs:
+  # Antes (até 25/12/2026) a base fazia também os testes, um arquivo por vez: com 3.150 testes em 222 arquivos ela
+  # levava 24 min (testes 20 min, lint 0,5, tipos 1,5, build 2) e o PR 440 foi cancelado pelo limite de 25 min sem
+  # nenhum teste falhando. Agora os testes ficam no trabalho "testes" (abaixo) e a base leva uns 4 min.
   base:
-    name: Base (lint, tipos, testes e build)
+    name: Base (lint, tipos e build)
     runs-on: ubuntu-latest
-    # 25 min (era 15): em 19/12/2026 a suíte passou de 2.400 testes e a base levou 14 a 15 min; o PR 367
-    # foi cancelado pelo limite com todos os testes verdes, no meio do build. Os testes sozinhos levam ~11 min.
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Lint
+        run: pnpm lint
+      - name: Tipos
+        run: pnpm tipos
+      - name: Build
+        run: pnpm build
+
+  # A suíte do vitest em 3 partes (vitest --shard=parte/3). O vitest reparte os ARQUIVOS pelo resumo (sha1) do caminho de
+  # cada um: a mesma lista de arquivos dá sempre as mesmas partes, todo arquivo cai em exatamente uma parte e as partes
+  # têm o mesmo número de arquivos (na rodada da main de 25/12/2026: 6,4 / 7,2 / 6,6 min de testes por parte).
+  # Cada parte tem o próprio PostgreSQL e roda a preparação (scripts/testes-preparar.ts: apaga o banco de teste, aplica
+  # as migrações e cria os dados fictícios), como a suíte inteira fazia. Dentro da parte, um arquivo por vez e a ordem
+  # embaralhada (vitest.config.ts); cada parte sorteia a própria semente e a mostra no começo do passo
+  # ('Running tests with seed "..."'). Para repetir uma falha da parte 2, por exemplo:
+  #   pnpm teste --shard=2/3 --sequence.seed=<semente mostrada no passo da parte 2>
+  # Quando uma parte passar de uns 10 min, aumente para 4: acrescente "4" na lista e troque o "/3" por "/4".
+  testes:
+    name: Testes (parte ${{ matrix.parte }} de 3)
+    runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: ["1", "2", "3"]
     services:
       postgres:
         # Pelo espelho do Google (mirror.gcr.io), não pelo Docker Hub: em 16/12/2026 o Docker Hub recusou os runners
@@ -41,25 +75,21 @@ jobs:
       DATABASE_URL: postgres://erp:erp@localhost:5432/erp
       DATABASE_URL_TESTE: postgres://erp:erp@localhost:5432/erp_teste
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Lint
-        run: pnpm lint
-      - name: Tipos
-        run: pnpm tipos
       - name: Banco de teste
         run: PGPASSWORD=erp psql -h localhost -U erp -d erp -c "CREATE DATABASE erp_teste OWNER erp;"
+      # Só na parte 1: é o mesmo resultado nas três (o banco "erp", não o de teste).
       - name: Migrações aplicam, revertem e aplicam de novo
+        if: matrix.parte == '1'
         run: pnpm banco:migrar && pnpm banco:reverter && pnpm banco:migrar
-      - name: Testes (PostgreSQL real)
-        run: pnpm teste
-      - name: Build
-        run: pnpm build
+      - name: Testes (PostgreSQL real), parte ${{ matrix.parte }} de 3
+        run: pnpm teste --shard=${{ matrix.parte }}/3
 
   tela:
     name: Testes de tela (${{ matrix.parte }})
@@ -87,9 +117,9 @@ jobs:
     env:
       DATABASE_URL: postgres://erp:erp@localhost:5432/erp
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -100,7 +130,7 @@ jobs:
         run: echo "versao=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
       - name: Navegador guardado
         id: cache-pw
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.versao }}
@@ -116,7 +146,7 @@ jobs:
       - name: Pacotes do apt guardados
         if: steps.cache-pw.outputs.cache-hit == 'true'
         id: cache-apt
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/pacotes-apt
           key: apt-navegador-${{ steps.so.outputs.imagem }}-${{ steps.pw.outputs.versao }}
@@ -138,7 +168,7 @@ jobs:
           test "$ok" = 1
       - name: Guardar os pacotes do apt
         if: steps.cache-pw.outputs.cache-hit == 'true' && steps.cache-apt.outputs.cache-hit != 'true' && success()
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/pacotes-apt
           key: apt-navegador-${{ steps.so.outputs.imagem }}-${{ steps.pw.outputs.versao }}
@@ -155,7 +185,7 @@ jobs:
       # causa de uma falha que não se repete na sessão (só dados fictícios do banco de teste).
       - name: Retratos das falhas de tela
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: falhas-de-tela-parte-${{ matrix.parte }}
           path: |
@@ -168,13 +198,17 @@ jobs:
   verificar:
     name: Lint, tipos, testes e build
     runs-on: ubuntu-latest
-    needs: [base, tela]
+    # Depende de TODAS as partes: "needs.testes.result" só é "success" quando as 3 partes passam (uma parte que falha,
+    # é cancelada ou pulada deixa o resultado diferente de "success").
+    needs: [base, testes, tela]
     if: always()
     steps:
       - name: Tudo passou?
         run: |
-          echo "base: ${{ needs.base.result }} | tela: ${{ needs.tela.result }}"
-          test "${{ needs.base.result }}" = "success" && test "${{ needs.tela.result }}" = "success"
+          echo "base: ${{ needs.base.result }} | testes: ${{ needs.testes.result }} | tela: ${{ needs.tela.result }}"
+          test "${{ needs.base.result }}" = "success"
+          test "${{ needs.testes.result }}" = "success"
+          test "${{ needs.tela.result }}" = "success"
 
   homologacao:
     name: Ensaio da homologação (Docker)
@@ -185,7 +219,7 @@ jobs:
     env:
       ERP_ENSAIO_ESPELHO: mirror.gcr.io/library/
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # O ensaio do atualizador precisa da versão anterior (o commit antes deste, ou a main antes do PR).
           fetch-depth: 0
@@ -218,7 +252,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
       - name: Scripts do backup sem erro

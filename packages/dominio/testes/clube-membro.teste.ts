@@ -9,7 +9,7 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { criarBanco, sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
   apagarContaDoCliente,
@@ -914,7 +914,7 @@ describe("revisão do PR 365", () => {
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN CREATE ROLE erp_worker NOLOGIN; END IF; END $$`.execute(db);
     await sql.raw(PERMISSOES_DAS_TABELAS).execute(db);
     // Sem GRANT do papel ao usuário dos testes (revisão do PR 365, rodada 2): ele é superusuário e entra no papel direto.
-    const u = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
+    const u = new URL(urlDoBancoDeTeste());
     u.searchParams.set("options", "-c role=erp_app");
     const app = criarBanco(u.href, 2);
     try {

@@ -18,7 +18,7 @@ import { crc32, deflateSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import { removerFotoDoProduto, salvarCategoria, salvarFotoDoProduto, salvarProduto, salvarTipoDeProducao, type Ator } from "@erp/dominio";
-import { atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "../../../packages/dominio/testes/apoio";
+import { atorDoCargo, bancoDaLoja, bancoDeTeste, dadosPessoaisNaResposta, prepararDados } from "../../../packages/dominio/testes/apoio";
 import * as api from "../src/servidor/loja-online";
 
 let db: Banco;
@@ -269,7 +269,8 @@ describe("fotos no cardápio da loja online (ideia 27)", () => {
     const cab = [...r.headers.entries()].map(([k, v]) => `${k}: ${v}`).join("\n");
     expect(cab).not.toMatch(/enviad|usuario|gerente|sha256|\/home|\/tmp|produto_foto/i);
     const nome = (await sql<{ nome: string }>`SELECT u.nome FROM usuario u JOIN produto_foto f ON f.enviada_por = u.id WHERE f.produto_id = ${ids.comFoto} AND f.ativa`.execute(db)).rows[0]!.nome;
-    expect(texto).not.toContain(nome);
+    // Quem enviou a foto: valor por valor, não texto na resposta inteira (o cardápio traz nomes de outros arquivos).
+    expect(dadosPessoaisNaResposta(c, { iguais: [nome] })).toEqual([]);
     expect(idsDasFotos.length).toBeGreaterThan(0);
   });
 

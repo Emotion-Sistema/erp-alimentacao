@@ -107,18 +107,18 @@ novo_servidor "$RESTAURADO"
 # volta com o "erp backup colar-kit" (sem o par, os avisos dos aparelhos inscritos param). O original fica com o dele
 # (a reconciliação e o terceiro servidor, abaixo, voltam a ele).
 KIT_ORIGINAL="$(linhas_do_kit "$ERP_SEGREDOS")"
-[ "$(wc -l <<<"$KIT_ORIGINAL")" = 3 ] || falha "o kit do original não tem as três linhas (chave dos segredos e o par do Web Push)"
+[ "$(wc -l <<<"$KIT_ORIGINAL")" = "$(wc -w <<<"$VARIAVEIS_DO_KIT")" ] || falha "o kit do original não tem as $(wc -w <<<"$VARIAVEIS_DO_KIT") linhas ($VARIAVEIS_DO_KIT)"
 SEGREDOS_DO_ORIGINAL="$ERP_SEGREDOS"
 SEGREDOS_DO_RESTAURADO="$TEMP/erp-restaurado.env"
 escrever_segredos "$SEGREDOS_DO_RESTAURADO"
 [ "$(linhas_do_kit "$SEGREDOS_DO_RESTAURADO" | grep -cxFf <(echo "$KIT_ORIGINAL"))" = 0 ] || falha "o servidor novo devia nascer com chaves novas"
-for v in ERP_SENHA_POSTGRES ERP_SENHA_APP ERP_SENHA_WORKER ERP_SENHA_LOJA; do
+for v in ERP_SENHA_POSTGRES ERP_SENHA_APP ERP_SENHA_WORKER ERP_SENHA_LOJA ERP_SENHA_TOTEM; do
   [ "$(grep "^$v=" "$SEGREDOS_DO_RESTAURADO")" != "$(grep "^$v=" "$SEGREDOS_DO_ORIGINAL")" ] || falha "o servidor novo devia nascer com a senha $v nova"
 done
 { echo "----- só estas linhas de /opt/erp/segredos/erp.env -----"; echo "$KIT_ORIGINAL"; echo "-----"; } | colar_kit "$SEGREDOS_DO_RESTAURADO" 2>/dev/null || falha "colar o kit do original no servidor novo"
 [ "$(linhas_do_kit "$SEGREDOS_DO_RESTAURADO")" = "$KIT_ORIGINAL" ] || falha "depois de colar o kit, as chaves do servidor novo não são as do original"
 export ERP_SEGREDOS="$SEGREDOS_DO_RESTAURADO"
-ok "servidor novo com o erp.env dele (senhas e chaves novas); kit do original colado (chave dos segredos e par do Web Push iguais aos do original)"
+ok "servidor novo com o erp.env dele (senhas e chaves novas); kit do original colado (chaves dos segredos, do Clube e da entrega e par do Web Push iguais aos do original)"
 T0_RTO=$(agora_s)
 ERP_RESTAURAR_TEMPOS="$TEMP/tempos-ponto" medir restaurar_ate_o_ponto script_no "$RESTAURADO" restaurar.sh --ate "$PONTO_LOJA" --ligar --sim
 DIGITAL_RESTAURADO="$(sql_no "$RESTAURADO" "$DIGITAL")"
@@ -184,6 +184,17 @@ resumo_esperado="$(sed -n 's/^ERP_CHAVE_SEGREDOS=//p' <<<"$KIT_ORIGINAL" | tr -d
 resumo_gestao="$(no "$RESTAURADO" exec -T gestao sh -c 'printf %s "$ERP_CHAVE_SEGREDOS" | sha256sum | cut -d" " -f1')" || falha "a gestão restaurada não respondeu"
 [ "$resumo_gestao" = "$resumo_esperado" ] || falha "a gestão restaurada não recebeu a chave dos segredos do original"
 ok "worker restaurado com a chave privada do Web Push do original (a pública que sai dela é a do original) e gestão com a chave dos segredos do original (mesmo SHA-256)"
+# A chave do Clube (CPF dos membros, só na loja) e a do código da entrega (na gestão e na loja) são as do original
+# (revisão de segurança do Portão 3, M3: antes o kit não as levava e o servidor restaurado sorteava outras). Pelo SHA-256.
+resumo_da() { sed -n "s/^$1=//p" <<<"$KIT_ORIGINAL" | tr -d '\n' | sha256sum | cut -d' ' -f1; }
+resumo_no() { no "$RESTAURADO" exec -T "$1" sh -c "printf %s \"\$$2\" | sha256sum | cut -d' ' -f1"; }
+for par in loja:ERP_CHAVE_CLUBE gestao:ERP_CHAVE_ENTREGA loja:ERP_CHAVE_ENTREGA; do
+  servico="${par%%:*}" chave="${par#*:}"
+  [ -n "$(sed -n "s/^$chave=//p" <<<"$KIT_ORIGINAL")" ] || falha "o kit do original não tem $chave"
+  resumo="$(resumo_no "$servico" "$chave")" || falha "$servico restaurada não respondeu"
+  [ "$resumo" = "$(resumo_da "$chave")" ] || falha "$servico restaurada não recebeu a $chave do original"
+done
+ok "loja restaurada com a chave do Clube do original (o CPF dos membros continua legível) e gestão e loja com a chave do código da entrega do original (mesmo SHA-256)"
 # A reconciliação e o terceiro servidor voltam ao erp.env do original.
 export ERP_SEGREDOS="$SEGREDOS_DO_ORIGINAL"
 

@@ -4,7 +4,7 @@
  * homologação e o de produção também se chamam `erp`, mas têm gente de verdade.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { criarBanco, sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { CARGOS } from "../src/index";
 import { bancoAceitaMovimentoDeExemplo, exigirBancoDaSemente, exigirBancoDeExemplo, LOGINS_DA_SEMENTE, semearComTrava, semearMovimentoDeExemplo } from "../src/semente-movimento";
 import { bancoDeTeste, prepararDados } from "./apoio";
@@ -61,7 +61,7 @@ describe("trava da semente (pnpm banco:semente), antes do semear (decisão 0042,
   /** Um banco de verdade com outro nome, só com a tabela de usuários, para a trava ler. */
   async function comBanco(nome: string, logins: string[], fn: (outro: Banco) => Promise<void>) {
     await sql`CREATE DATABASE ${sql.id(nome)} TEMPLATE template0`.execute(db);
-    const url = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
+    const url = new URL(urlDoBancoDeTeste());
     url.pathname = `/${nome}`;
     const outro = criarBanco(url.href, 1);
     try {

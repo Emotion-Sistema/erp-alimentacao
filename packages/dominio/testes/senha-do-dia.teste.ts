@@ -46,7 +46,8 @@ import {
   tratarAvisoPix,
   tratarPagamentoOnlineNaTrx,
   type Ator,
-  type TotemDoAparelho,
+  hashToken,
+  type TotemNoServidor,
 } from "../src/index";
 import { textoDaSenha } from "../src/pedidos-comum";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoTotem, prepararDados, zerarJanelaDoTotem } from "./apoio";
@@ -63,7 +64,7 @@ let chapa: number;
 let semFicha: number;
 let pix: ProvedorPixSimulado;
 let pixDoTotem: ProvedorPixSimulado;
-let totem: TotemDoAparelho;
+let totem: TotemNoServidor;
 const sufixo = randomUUID().slice(0, 6).replace(/[^a-z0-9]/g, "x");
 let n = 0;
 const nome = (b: string) => `${b} ${sufixo} ${++n}`;
@@ -76,11 +77,12 @@ const esperar = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 const criados: number[] = [];
 
 /** Cadastra e pareia um totem pelo caminho de verdade (um por pedido nas rajadas: cada totem tem um Pix aberto por vez). */
-async function novoTotem(): Promise<TotemDoAparelho> {
+async function novoTotem(): Promise<TotemNoServidor> {
   await zerarJanelaDoTotem(db);
   await sql`DELETE FROM limite_tentativa WHERE chave LIKE 'totem_codigo:gerar:%'`.execute(db);
   const c = await cadastrarTotem(db, gerente, { nome: nome("Totem senha") });
-  return (await parearTotem(totemDb, { codigo: c.codigo }, { ip: ip() })).totem;
+  const r = await parearTotem(totemDb, { codigo: c.codigo }, { ip: ip() });
+  return { ...r.totem, tokenResumo: hashToken(r.token) };
 }
 
 beforeAll(async () => {
@@ -133,7 +135,7 @@ type Aviso = Awaited<ReturnType<ProvedorPixSimulado["pagar"]>>["aviso"];
 type Cobrado = { pedidoId: number; cobrancaId: number; txid: string };
 
 /** Um pedido do totem com o Pix aguardando (o "Pagar" de verdade, pelo papel do totem). */
-async function pedidoDoTotem(t: TotemDoAparelho = totem): Promise<Cobrado> {
+async function pedidoDoTotem(t: TotemNoServidor = totem): Promise<Cobrado> {
   const prato = await pratoComFicha();
   const cob = await pagarNoTotem(totemDb, t, { chave: `senha-${randomUUID()}`, modo: "aqui", itens: [{ produtoId: prato, quantidade: 1 }], nome: "Ana", totalVistoCentavos: 2500 }, pixDoTotem);
   const x = (
@@ -460,7 +462,10 @@ describe("onde aparece", () => {
     expect(await situacaoNoTotem(totemDb, totem, x.cobrancaId)).toMatchObject({ estado: "pago", pedidoId: x.pedidoId, senha: s.texto });
     // Outro totem não lê a senha deste pedido (nem pela função); o papel do totem não lê a tabela.
     const outro = await novoTotem();
-    expect((await sql<{ n: number | null }>`SELECT totem_senha_do_pedido(${x.pedidoId}, ${outro.id}) AS n`.execute(totemDb)).rows[0]!.n).toBeNull();
+    const daFuncao = async (token: string) => (await sql<{ n: number | null }>`SELECT totem_senha_do_pedido(${token}, ${x.cobrancaId}) AS n`.execute(totemDb)).rows[0]!.n;
+    expect(await daFuncao(outro.tokenResumo)).toBeNull();
+    expect(await daFuncao(hashToken("inventado"))).toBeNull();
+    expect(textoDaSenha((await daFuncao(totem.tokenResumo))!)).toBe(s.texto);
     await expect(sql`SELECT count(*) FROM pedido_senha`.execute(totemDb)).rejects.toThrow(/permission denied|permissão negada/);
     // A cozinha (o painel da gestão) e o histórico.
     const cartoes = (await painelDaProducao(db, gerente)).cartoes.filter((c) => c.pedidoId === x.pedidoId);
@@ -561,8 +566,8 @@ describe("só o banco grava; a loja não lê", () => {
         has_table_privilege('erp_worker', 'pedido_senha_dia', 'UPDATE') AS worker_grava,
         has_function_privilege('erp_app', 'pedido_senha_dar(integer, timestamptz)', 'EXECUTE') AS app_da,
         has_function_privilege('erp_totem', 'pedido_senha_dar(integer, timestamptz)', 'EXECUTE') AS totem_da,
-        has_function_privilege('erp_totem', 'totem_senha_do_pedido(integer, integer)', 'EXECUTE') AS totem_le,
-        has_function_privilege('erp_app', 'totem_senha_do_pedido(integer, integer)', 'EXECUTE') AS app_le_do_totem`.execute(db)
+        has_function_privilege('erp_totem', 'totem_senha_do_pedido(text, integer)', 'EXECUTE') AS totem_le,
+        has_function_privilege('erp_app', 'totem_senha_do_pedido(text, integer)', 'EXECUTE') AS app_le_do_totem`.execute(db)
     ).rows[0]!;
     expect(papeis).toEqual({ app_le: true, app_grava: false, worker_grava: false, app_da: false, totem_da: false, totem_le: true, app_le_do_totem: false });
   });

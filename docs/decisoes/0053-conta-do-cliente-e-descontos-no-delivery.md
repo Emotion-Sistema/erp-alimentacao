@@ -254,7 +254,7 @@ Fatos:
   - mudar: 60 por IP e por conta;
   - ligar funcionário ou convênio: 10 por IP e por conta;
   - fusíveis gerais bem acima do pico.
-  - **Como conta (registrado em 25/12/2026, hipótese para o "ok"):** "por minuto" é o minuto do relógio do banco (janela
+  - **Como conta (registrado em 25/12/2026; APROVADO pelo responsável em 26/12/2026, "Aceito as duas"):** "por minuto" é o minuto do relógio do banco (janela
     fixa, tabela `limite_publico`); os tetos por 10 minutos, hora e dia (`limite_tentativa`) também. Na virada, a mesma
     origem pode fazer até o dobro do teto em poucos segundos (medido: 49 buscas de CEP do mesmo IP em 0,36 s, com teto
     de 30), mas nunca mais que o dobro em 60 segundos seguidos, e a média fica no teto. Aceito porque quem tenta adivinhar

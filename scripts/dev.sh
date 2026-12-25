@@ -27,6 +27,11 @@ export DATABASE_URL_SITE_ORCAMENTO
 # aplicativos continuam no DATABASE_URL). Senha de ERP_SENHA_LOJA ou do mesmo .env.site.
 DATABASE_URL_LOJA="$(pnpm -s --filter @erp/banco papel-da-loja)"
 export DATABASE_URL_LOJA
+# Totem de autoatendimento (decisão 0066): o papel erp_totem, só com as funções do aparelho (nenhuma tabela). A tela do
+# totem ainda usa a fonte fictícia e não abre o banco; DATABASE_URL_TOTEM fica pronto para a fonte real (como o
+# DATABASE_URL_LOJA da loja). Senha de ERP_SENHA_TOTEM ou do mesmo .env.site.
+DATABASE_URL_TOTEM="$(pnpm -s --filter @erp/banco papel-do-totem)"
+export DATABASE_URL_TOTEM
 
 # Pix integrado (decisão 0043): no desenvolvimento local, o provedor de SIMULAÇÃO (declarado aqui; sem isso fica
 # desligado). Nunca em servidor exposto.

@@ -3,6 +3,92 @@
 Atualizado em: 24/12/2026
 
 ## Em que pé estamos
+- **26/12, noite 3 (vale sobre os itens abaixo):**
+  - JUNTADO 458 (T5 porta do cartão presencial + simulador, 0125); H80-H87 APROVADAS (PR 471).
+  - **PR 464 (mesa do QR):** revisor APROVADO na 3ª rodada; falta só texto B7 ("2 IPs bastam") e anotar Wi-Fi aberto
+    (confirmado pelo responsável) na 0034; juntar com CI verde.
+  - **Decisões do responsável:** "Comer aqui" = o atendente leva até a mesa (nunca "retire no balcão"); "Levar" = retire
+    no caixa. **Número da mesa no totem:** o cliente escolhe ao tocar "Comer aqui" e confirma antes de pagar; TV e
+    acompanhe mostram "leva até a mesa 12". Telas + fonte fictícia em `fix/totem-texto-pronto-por-modo` (construtor,
+    hipóteses H90+ na 0066); banco (coluna no pedido + validação) depois do PR 443.
+  - PR 443 (T2a): construtor corrigindo a 2ª rodada em `/home/user/wt-t2a`; depois 3ª rodada curta.
+  - Rodando também: P3 gestão, P3 reforços, P3 pago só pelo provedor, P3 papel da loja.
+- **26/12, noite 2 (vale sobre os itens abaixo):**
+  - JUNTADOS: 448 (devoluções), 459 (testes frágeis, inclusive estoque-recebimento:548), 461 (filas sem fome, revisor
+    APROVADO; baixos 2-4 anotados no PR), 462 (teste de carga), 463 (cérebro).
+  - **PR 458 (T5 porta do cartão + simulador, 0125):** revisor APROVADO com ressalvas; construtor corrige M1 (prazo
+    vencido sem consulta), B2, B3; B1 (comparar valor) e B4 (papel que chama iniciarCobranca) anotados na H86.
+    H80-H87 esperam o "ok" (pendência na página).
+  - **PR 464 (mesa: limite por grupo + cache 5 s):** revisor REPROVADO: M1 teste depende do relógio; M2 sem sessão
+    esgota o contador da mesa (já existia; decisão: contador da mesa só conta sessão válida da mesa); M3 teste de 2
+    unidades. Construtor corrigindo. Pergunta ao responsável: a loja tem Wi-Fi aberto aos clientes? (página).
+  - **PR 443 (T2a):** 2ª rodada REPROVADO sem ALTO (achados em scratchpad `rev443-rodada2.md`: testes de preço por
+    variação, reter estoque, 2 Pix em REPEATABLE READ, + baixos). Construtor novo em `/home/user/wt-t2a` juntando main e
+    corrigindo; depois 3ª rodada curta.
+  - **Disco encheu** (Docker build cache 38 GB): liberado com `docker builder prune --filter until=3h` e remoção de
+    worktrees antigas. Vigiar `df -h /` e apagar worktrees ao fechar cada PR.
+  - Falhas sem relação vistas: `operacao.teste.ts` "alerta cada sócio..." (tempo esgotado com carga 15) e
+    `pedidos-liberacao.teste.ts` ("out of shared memory"): investigar; reiniciar o PG quando houver poucos agentes.
+  - G3 (trava estoque_item no 5x) e G4 (painelDeContas) da carga: sem dono ainda.
+- **26/12, noite (vale sobre os itens abaixo):**
+  - **Teste de carga (PR 462, auto-merge):** 1x/2x/5x, 31 mil requisições, tudo consistente (estoque, uma vez só,
+    nada negativo, disputa exata). Relatório `docs/portao3/carga-2026-12-25.md`. Gargalos: **G1 bug** limite da mesa do
+    QR num contador só (chamar atendente falha após ~20 s) e **G2** cardápio da mesa recalculado a cada leitura → agente
+    em `fix/mesa-limite-por-rota` (passa pelo revisor). **G3** fila na trava `estoque_item FOR UPDATE` parando outras
+    telas no 5x com disputa e **G4** `painelDeContas` conta por conta: ainda sem dono (crítico: planejar antes).
+  - **PR 461 (filas sem fome):** CI verde; corrigiu Pix do caixa, pagamento online (3), fiscal e vigia do caixa.
+    Revisor rodando. Pendências no PR: cartão online com provedor desligado prende reserva sem alerta (precisa decisão
+    do responsável); avisos no celular gastam tentativa em erro de banco; "paga" com dados inválidos não vence.
+  - "out of shared memory" no PG local continua (afeta testes de vários agentes): reiniciar o PG (max_locks 256 já
+    configurado) quando houver poucos agentes.
+- **26/12, fim da tarde (vale sobre os itens abaixo):**
+  - **Decisões do responsável (página):** presente de aniversário só com 1 pedido pago; LGPD: ao excluir a conta (e 90 dias
+    após concluído o pedido sem conta), pedidos ficam com "Cliente", sem telefone/endereço ("já fazer"); segundo fator
+    obrigatório para financeiro e contador (enviado ao `fix/portao3-gestao-limites`); as 6 do desconto/pontos no totem
+    (ok, "certo com jurídico"); **ideias novas aceitas:** aparelho liberado pelo QR do sócio e sobremesa escondida do
+    app/totem com 3 ou menos (ver `ideias-do-cliente.md`). Aniversário e LGPD esperam o `fix/portao3-loja-papel-estreito`
+    (mesmos arquivos); QR do aparelho espera o `fix/portao3-gestao-limites`; regra das 3 vai com o T2c.
+  - JUNTADOS: 440 (T1b sem sinal), 452 (limite por faixa em banco próprio), 454 (pool espera fechar; erro de conexão
+    parada vira aviso). PR 448 (fila de devoluções) com auto-merge, resolvendo conflito.
+  - **PR 443 (T2a):** 2ª rodada do revisor (ALTO 1-2, MÉDIO 3-5 corrigidos; H50-H52 riscos residuais; conferir
+    `ERP_TOTEM_UNIDADE="1"` na homologação). CI com falha sem relação (`estoque-recebimento.teste.ts:548`, "120" por acaso)
+    → `fix/testes-frageis`.
+  - **Portão 3:** parte A (loja) sem nada grave de fora; médios M1 (erp_loja lê dados de todos → `fix/portao3-loja-papel-
+    estreito`, 0133), M2+M5 (pago sem provedor; chave do carrinho → `fix/portao3-pago-so-provedor`, 0132), M3 LGPD, M4
+    aniversário. Teste de carga rodando.
+  - **PG local:** `ALTER SYSTEM max_locks_per_transaction=256` feito; vale no próximo restart (fazer com poucos agentes).
+- **26/12, tarde (vale sobre os itens abaixo):**
+  - **PR 450 JUNTADO:** CI com a suíte em 3 partes (~6 min cada; PR 449 fechado). PR 453: responsável aceitou 5 min no
+    "Pronto" da TV e manter os limites por minuto do relógio (0053 H6 aprovada).
+  - **Portão 3 em preparação (ok do responsável, 26/12):** roteiro do ensaio pronto (PR 455, `docs/portao3/`; entregar ao
+    responsável só depois das correções de segurança, da carga e do T2a). Revisão de segurança parte B (site, totem,
+    infra) REPROVOU por 2 ALTOS na gestão: sem limite por IP no login (estranho trava o caixa com 5 tentativas) e corpo sem
+    tamanho (300 MB lidos sem sessão) → `fix/portao3-gestao-limites` (0130 se precisar; inclui M5 segundo fator);
+    médios/baixos → `fix/portao3-reforcos` (orçamento, CSP, kit sem `ERP_CHAVE_CLUBE`/`ENTREGA`, 0131 search_path,
+    overrides, actions por SHA). Relatório em `/tmp/.../scratchpad/portao3-seguranca-B.md` (efêmero; resumo aqui). Parte A
+    (loja/delivery) e teste de carga (`feat/portao3-carga`) rodando. Perguntas ao responsável na página: segundo fator
+    para financeiro e contador (rec. sim); aparelho cadastrado (rec. só cargos de dinheiro, depois do Portão 3).
+  - **Plano técnico T3b-2 e T2c** no cérebro (`cerebro/frentes/totens-plano-t3b2-t2c.md`, PR 456); 10 recomendações
+    perguntadas ao responsável (página). Migrações reservadas: 0125 T5, 0126 filas, 0127-0128 T3b-2, 0129 T2c, 0130-0131
+    Portão 3.
+  - Em andamento: T2a (fechando ALTO 1-2/MÉDIO 3-5 da revisão), T5 porta do cartão, fila de devoluções (PR 448), filas
+    em geral, testes frágeis, erro 57P01 do treino, PR 452 e PR 440 com a main nova.
+- **26/12, manhã (vale sobre os itens abaixo):**
+  - JUNTADOS: 431 (H36 Pix 15 min), 437 (Pago do caixa fecha na mesma transação; "caixa fechado no meio" vira
+    ErroDeRegra), 439 (totem na homologação: serviço `totem`, `totem.<domínio>`, `ERP_SENHA_TOTEM` gerada pelo
+    atualizador), **442** (T3b parte 1: conta do app no totem pelo QR, 0124, H70-H78; **H78 "Você é Ana? Sou eu / Não
+    sou eu"** antes de valer; desconto/troca de pontos exigirão confirmação no celular), 441/445/446/447 (testes:
+    janela do minuto, senha de cada papel no ensaio, **guarda do banco de teste** — vitest sem `DATABASE_URL_TESTE` para;
+    `pnpm teste` sem variável usa `erp_teste` com aviso; testes usam `urlDoBancoDeTeste()` —, nome sorteado "cpf").
+  - **CI:** a base passou de 24 min (3.150+ testes). PR 449 sobe o limite para 40 min (auto-merge); agente dividindo a
+    suíte em partes (`fix/ci-suite-em-partes`) e corrigindo `loja-pagamento.teste.ts:557` (limite 500 por faixa).
+  - Com revisor: **PR 443 (T2a motor, 0120, H38-H49)** — pré-revisão corrigida (B1 worker, A1 papel do totem, M1);
+    `erp_totem` agora lê tabelas do cardápio e colunas do próprio pedido + gatilho `totem_so_o_proprio` (revisor avalia).
+    PR 440 (T1b, 0121, H50-H55): ressalvas corrigidas; parado no limite de 25 min do CI → juntar a main depois do 449.
+  - Pronto esperando o T2a: `feat/totem-t2b-senha` (0123, H60-H64, senha só do totem). Investigando: fila de devoluções
+    (20 por volta, das mais antigas) — bug real ou só teste (`fix/teste-devolucao-lote`).
+  - Perguntas abertas ao responsável (página): tempo em "Pronto" na TV (rec. 5 min); limites por minuto do relógio
+    (rec. manter).
 - **26/12, madrugada (vale sobre os itens abaixo):**
   - JUNTADOS: **PR 430** (T1a aparelho, 0118, H37), **PR 428** (desconto no item da nota, 0117 + `loja_pedido_clube_item`;
     rateio do caixa/cortesia = hipóteses H10a-c para o contador), **PR 438** (T4 esqueleto: `/painel` TV e

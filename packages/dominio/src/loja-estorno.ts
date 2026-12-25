@@ -9,7 +9,9 @@
  *   duas vezes no provedor; a rodada só muda depois de uma recusa do provedor (nada foi devolvido). Falha de rede ou de
  *   tempo repete a MESMA chave.
  * - Falhou: tenta de novo com espera crescente (1, 2, 4, 8 minutos...). Depois de 5 falhas seguidas, para e avisa a
- *   gerência ("Tentar de novo" na tela Devoluções online, ou a devolução pelo banco).
+ *   gerência ("Tentar de novo" na tela Devoluções online, ou a devolução pelo banco). Também contam como falha (mesma
+ *   chave, mesma espera, alerta na 5ª): o provedor informar OUTRA devolução para a nossa chave e o erro ao gravar a resposta
+ *   (decisão 0058, complemento do ajuste 8).
  * - O pagamento só fica "estornado" com a confirmação do provedor (a resposta dele ao pedido ou à consulta, ou o aviso
  *   assinado). A confirmação repetida, em sequência ou ao mesmo tempo, não faz nada (a linha travada decide).
  * - A devolução nunca mexe no estoque: a reserva já foi solta quando o pagamento foi para "a devolver", e o que voltou da
@@ -115,11 +117,11 @@ export async function processarUmaDevolucao(
   opcoes: { forcar?: boolean; esperaDoProvedorMs?: number; origem?: "worker" | "pessoa"; por?: number } = {},
 ): Promise<ResultadoDaDevolucao> {
   const pego = (
-    await sql<{ id: number; provedor: string; id_pagamento: string; valor_centavos: number; estado: SituacaoDaDevolucao; rodada: number }>`
+    await sql<{ id: number; provedor: string; id_pagamento: string; valor_centavos: number; estado: SituacaoDaDevolucao; rodada: number; ocupado: string }>`
       UPDATE loja_estorno SET ocupado_ate = clock_timestamp() + make_interval(secs => ${OCUPADO_SEGUNDOS})
       WHERE id = ${estornoId} AND estado IN ('pendente', 'enviado') AND (ocupado_ate IS NULL OR ocupado_ate < clock_timestamp())
         ${opcoes.forcar ? sql`` : sql`AND proxima_em <= clock_timestamp()`}
-      RETURNING id, provedor, id_pagamento, valor_centavos, estado, rodada`.execute(db)
+      RETURNING id, provedor, id_pagamento, valor_centavos, estado, rodada, ocupado_ate::text AS ocupado`.execute(db)
   ).rows[0];
   if (!pego) return "ocupado";
   const prov = provedorDe(provedores, pego.provedor);
@@ -140,20 +142,62 @@ export async function processarUmaDevolucao(
       resposta = { tipo: "sem_resposta", detalhe: codigo === "tempo_esgotado" ? "tempo_esgotado" : "sem_resposta" };
     }
   }
-  return aplicarResposta(db, pego.id, resposta, opcoes.origem ?? "worker", opcoes.por ?? null, true);
+  try {
+    return await aplicarResposta(db, pego.id, resposta, opcoes.origem ?? "worker", opcoes.por ?? null, pego.ocupado);
+  } catch (e) {
+    // A resposta do provedor não foi gravada (nada mudou: a transação voltou). Conta como falha, em outra transação, com a
+    // mesma espera crescente e sem mudar a rodada nem a chave (a próxima tentativa consulta a mesma); na 5ª seguida, para e
+    // avisa a gerência. Sem isso ela voltava para a frente da fila a cada minuto, para sempre e sem aviso.
+    await erroAoGravar(db, pego.id, pego.ocupado, opcoes.origem ?? "worker", opcoes.por ?? null).catch((x) =>
+      console.error(JSON.stringify({ nivel: "erro", mensagem: "falha ao contar o erro da devolução online", estornoId: pego.id, erro: codigoDoErro(x) })),
+    );
+    throw e;
+  }
 }
+
+/** Erro ao gravar a resposta do provedor: uma falha (espera crescente; na 5ª seguida, para com o alerta). */
+async function erroAoGravar(db: Banco, estornoId: number, ocupado: string, origem: "worker" | "pessoa", porPessoa: number | null): Promise<void> {
+  await db.transaction().execute(async (trx) => {
+    const e = await lerEstorno(trx, estornoId, true);
+    if (!e || (e.estado !== "pendente" && e.estado !== "enviado")) return;
+    // Só quem ainda está com ela conta o erro (o tempo de "ocupado" pode ter vencido e outro worker a pegado).
+    const meu = (await sql<{ meu: boolean }>`SELECT ocupado_ate = ${ocupado}::timestamptz AS meu FROM loja_estorno WHERE id = ${e.id}`.execute(trx)).rows[0]?.meu;
+    if (!meu) return;
+    const por = porPessoa ?? (await atorDaLojaOnline(trx, e.unidade_id)).usuarioId;
+    const passo = (tipo: PassoDaDevolucao["tipo"], extra: { detalhe?: string | null } = {}) =>
+      sql`INSERT INTO loja_estorno_evento (estorno_id, tipo, origem, rodada, detalhe, por) VALUES (${e.id}, ${tipo}, ${origem}, ${e.rodada}, ${extra.detalhe ?? null}, ${por})`.execute(trx);
+    await falhar(trx, e, "erro_ao_gravar", por, passo, ocupado);
+  });
+}
+
+/** Solta a devolução só se quem a pegou foi este mesmo worker (ou botão): outro pode tê-la pegado depois que o tempo venceu. */
+const soltaSeFoiEste = (ocupado: string | null) => (ocupado ? sql`CASE WHEN ocupado_ate = ${ocupado}::timestamptz THEN NULL ELSE ocupado_ate END` : sql`ocupado_ate`);
 
 /**
  * Grava a resposta do provedor numa transação, com a devolução travada (o aviso, o worker e o botão passam por aqui).
  * Confirmada: a devolução e o pagamento ficam "estornado" (uma vez só: a repetida vira "repetido", sem efeito).
  */
-async function aplicarResposta(db: Banco, estornoId: number, r: Resposta, origem: "worker" | "aviso" | "pessoa", porPessoa: number | null, soltar: boolean): Promise<ResultadoDaDevolucao> {
+async function aplicarResposta(
+  db: Banco,
+  estornoId: number,
+  r: Resposta,
+  origem: "worker" | "aviso" | "pessoa",
+  porPessoa: number | null,
+  /** O `ocupado_ate` que o worker (ou o botão) gravou ao pegar a devolução; nulo no aviso, que não a pega. */
+  ocupado: string | null,
+): Promise<ResultadoDaDevolucao> {
   return db.transaction().execute(async (trx) => {
     const e = (await lerEstorno(trx, estornoId, true))!;
     const por = porPessoa ?? (await atorDaLojaOnline(trx, e.unidade_id)).usuarioId;
     const passo = (tipo: PassoDaDevolucao["tipo"], extra: { rodada?: number; idDevolucao?: string | null; valor?: number | null; detalhe?: string | null } = {}) =>
       sql`INSERT INTO loja_estorno_evento (estorno_id, tipo, origem, rodada, id_devolucao, valor_centavos, detalhe, por)
         VALUES (${e.id}, ${tipo}, ${origem}, ${extra.rodada ?? e.rodada}, ${extra.idDevolucao ?? null}, ${extra.valor ?? null}, ${extra.detalhe ?? null}, ${por})`.execute(trx);
+    // Resposta sem efeito (de outra devolução ou de uma rodada antiga) ao worker ou ao botão: solta a devolução e a põe no
+    // fim da fila (a próxima consulta daqui a CONSULTA_DA_DEVOLUCAO_SEGUNDOS). Sem isso ela ficava com a hora marcada antiga,
+    // era a primeira de toda volta e, com DEVOLUCOES_POR_VOLTA delas assim, as outras nunca eram devolvidas.
+    const soltarParaDepois = () =>
+      sql`UPDATE loja_estorno SET ocupado_ate = ${soltaSeFoiEste(ocupado)},
+        proxima_em = greatest(proxima_em, clock_timestamp() + make_interval(secs => ${CONSULTA_DA_DEVOLUCAO_SEGUNDOS})) WHERE id = ${e.id}`.execute(trx);
     if (e.estado === "estornado" || e.estado === "resolvido_a_mao") {
       if (r.tipo === "devolucao" && r.d.situacao === "devolvida") await passo("repetido", { idDevolucao: r.d.idDevolucao, valor: r.d.valorCentavos });
       return "repetido";
@@ -163,14 +207,14 @@ async function aplicarResposta(db: Banco, estornoId: number, r: Resposta, origem
       if (rodada === null || r.d.idPagamento !== e.id_pagamento) {
         // Resposta que não é desta devolução (outra chave ou outro pagamento): sem efeito, mas fica no histórico.
         await passo("desconhecida", { idDevolucao: r.d.idDevolucao, valor: r.d.valorCentavos, detalhe: rodada === null ? "chave_de_outra_devolucao" : "outro_pagamento" });
-        if (soltar) await sql`UPDATE loja_estorno SET ocupado_ate = NULL WHERE id = ${e.id}`.execute(trx);
+        if (ocupado) await soltarParaDepois();
         return "desconhecida";
       }
       if (r.d.situacao === "devolvida") {
         // Valor devolvido = valor pago, nunca outro: diferente, não marca como devolvido e para para a gerência conferir.
         if (r.d.valorCentavos !== e.valor_centavos) {
           await passo("valor_diferente", { rodada, idDevolucao: r.d.idDevolucao, valor: r.d.valorCentavos });
-          await parar(trx, e, "valor_diferente", por, `O provedor informou a devolução de ${reais(r.d.valorCentavos)} no pedido online ${e.pedido_id}, mas o pago foi ${reais(e.valor_centavos)}. Confira no provedor antes de tentar de novo.`);
+          await parar(trx, e, "valor_diferente", por, `O provedor informou a devolução de ${reais(r.d.valorCentavos)} no pedido online ${e.pedido_id}, mas o pago foi ${reais(e.valor_centavos)}. Confira no provedor antes de tentar de novo.`, ocupado);
           return "valor_diferente";
         }
         // A confirmação tem de ser da devolução pedida nesta rodada (revisão da 0059): com o identificador que o provedor deu
@@ -183,7 +227,11 @@ async function aplicarResposta(db: Banco, estornoId: number, r: Resposta, origem
           ).rows[0]?.id ?? (rodada === e.rodada ? e.id_devolucao : null);
         if (gravado ? gravado !== r.d.idDevolucao : origem === "aviso") {
           await passo("desconhecida", { rodada, idDevolucao: r.d.idDevolucao, valor: r.d.valorCentavos, detalhe: gravado ? "outra_devolucao" : "aviso_antes_do_pedido" });
-          if (soltar) await sql`UPDATE loja_estorno SET ocupado_ate = NULL WHERE id = ${e.id}`.execute(trx);
+          // O provedor confirmou OUTRA devolução para a nossa chave (na resposta ao worker ou ao botão): é falha, com a espera
+          // crescente e, na 5ª seguida, para e avisa a gerência. Nunca muda a rodada nem a chave: a próxima tentativa (e o
+          // "Tentar de novo") consulta a mesma, e o aviso assinado com a devolução pedida ainda confirma, mesmo parada.
+          if (gravado && ocupado) return falhar(trx, e, "outra_devolucao", por, passo, ocupado, false);
+          if (ocupado) await soltarParaDepois();
           return "desconhecida";
         }
         // Só a função do sistema confirma (gatilho da 0077, decisão 0059): ela grava o passo "devolvido" com o identificador
@@ -195,19 +243,19 @@ async function aplicarResposta(db: Banco, estornoId: number, r: Resposta, origem
       }
       // Resposta de uma rodada antiga (já recusada): não muda nada.
       if (rodada !== e.rodada) {
-        if (soltar) await sql`UPDATE loja_estorno SET ocupado_ate = NULL WHERE id = ${e.id}`.execute(trx);
+        if (ocupado) await soltarParaDepois();
         return "repetido";
       }
       if (r.d.situacao === "em_processamento") {
-        await sql`UPDATE loja_estorno SET estado = 'enviado', id_devolucao = coalesce(id_devolucao, ${r.d.idDevolucao}), ocupado_ate = NULL, erro = NULL,
+        await sql`UPDATE loja_estorno SET estado = 'enviado', id_devolucao = coalesce(id_devolucao, ${r.d.idDevolucao}), ocupado_ate = ${soltaSeFoiEste(ocupado)}, erro = NULL,
           proxima_em = clock_timestamp() + make_interval(secs => ${CONSULTA_DA_DEVOLUCAO_SEGUNDOS}) WHERE id = ${e.id}`.execute(trx);
         // Um passo só quando foi pedida agora (a consulta repetida enquanto o provedor processa não enche o histórico).
         if (e.estado !== "enviado") await passo("em_processamento", { idDevolucao: r.d.idDevolucao, valor: r.d.valorCentavos });
         return "em_processamento";
       }
-      return falhar(trx, e, "recusada", por, passo);
+      return falhar(trx, e, "recusada", por, passo, ocupado);
     }
-    return falhar(trx, e, r.detalhe, por, passo);
+    return falhar(trx, e, r.detalhe, por, passo, ocupado);
   });
 }
 
@@ -221,30 +269,38 @@ async function falhar(
   detalhe: string,
   por: number,
   passo: (tipo: PassoDaDevolucao["tipo"], extra?: { detalhe?: string | null }) => Promise<unknown>,
+  /** O `ocupado_ate` de quem pegou a devolução: só ele a solta (nulo: o aviso, que não a pega). */
+  ocupado: string | null,
+  /** Grava o passo da falha (o "outra devolução" já gravou o dele, com o identificador que o provedor informou). */
+  comPasso = true,
 ): Promise<ResultadoDaDevolucao> {
   const nova = detalhe === "recusada";
   const falhas = e.tentativas + 1;
-  await passo(nova ? "recusado" : "sem_resposta", { detalhe });
+  if (comPasso) await passo(nova ? "recusado" : "sem_resposta", { detalhe });
   if (falhas >= FALHAS_ATE_PARAR) {
-    await sql`UPDATE loja_estorno SET tentativas = ${falhas}, rodada = rodada + ${nova ? 1 : 0}, id_devolucao = ${nova ? null : e.id_devolucao}, ocupado_ate = NULL WHERE id = ${e.id}`.execute(trx);
-    await parar(
-      trx,
-      e,
-      detalhe,
-      por,
-      `A devolução de ${reais(e.valor_centavos)} do pedido online ${e.pedido_id} (${NOME_DA_FORMA_ONLINE[e.forma]}) falhou ${falhas} vezes seguidas no provedor. Toque em Tentar de novo em Devoluções online ou devolva pelo provedor, à mão.`,
-    );
+    await sql`UPDATE loja_estorno SET tentativas = ${falhas}, rodada = rodada + ${nova ? 1 : 0}, id_devolucao = ${nova ? null : e.id_devolucao} WHERE id = ${e.id}`.execute(trx);
+    await parar(trx, e, detalhe, por, textoDaParada(e, detalhe, falhas), ocupado);
     return "falhou";
   }
-  await sql`UPDATE loja_estorno SET tentativas = ${falhas}, erro = ${detalhe}, ocupado_ate = NULL, rodada = rodada + ${nova ? 1 : 0},
+  await sql`UPDATE loja_estorno SET tentativas = ${falhas}, erro = ${detalhe}, ocupado_ate = ${soltaSeFoiEste(ocupado)}, rodada = rodada + ${nova ? 1 : 0},
     id_devolucao = ${nova ? null : e.id_devolucao}, estado = ${nova ? "pendente" : e.estado},
     proxima_em = clock_timestamp() + make_interval(secs => ${esperaDaTentativa(falhas)}) WHERE id = ${e.id}`.execute(trx);
   return "tentar_depois";
 }
 
+/** O alerta da parada: o que a gerência confere antes do "Tentar de novo". */
+function textoDaParada(e: LinhaDoEstorno, detalhe: string, falhas: number): string {
+  const qual = `A devolução de ${reais(e.valor_centavos)} do pedido online ${e.pedido_id} (${NOME_DA_FORMA_ONLINE[e.forma]})`;
+  if (detalhe === "outra_devolucao")
+    return `${qual} parou depois de ${falhas} tentativas: o provedor informou outra devolução; confira no painel antes de tentar de novo.`;
+  if (detalhe === "erro_ao_gravar")
+    return `${qual} parou depois de ${falhas} erros seguidos ao gravar a resposta do provedor no sistema. Confira no painel do provedor se o dinheiro voltou antes de tentar de novo.`;
+  return `${qual} falhou ${falhas} vezes seguidas no provedor. Toque em Tentar de novo em Devoluções online ou devolva pelo provedor, à mão.`;
+}
+
 /** Para a devolução (só o "Tentar de novo" a põe de volta na fila) e avisa a gerência, uma vez. */
-async function parar(trx: Banco, e: LinhaDoEstorno, erro: string, por: number, texto: string) {
-  await sql`UPDATE loja_estorno SET estado = 'falhou', erro = ${erro}, ocupado_ate = NULL WHERE id = ${e.id}`.execute(trx);
+async function parar(trx: Banco, e: LinhaDoEstorno, erro: string, por: number, texto: string, ocupado: string | null) {
+  await sql`UPDATE loja_estorno SET estado = 'falhou', erro = ${erro}, ocupado_ate = ${soltaSeFoiEste(ocupado)} WHERE id = ${e.id}`.execute(trx);
   await sql`INSERT INTO loja_estorno_evento (estorno_id, tipo, origem, rodada, detalhe, por)
     SELECT ${e.id}, 'falhou', 'sistema', rodada, ${erro}, ${por} FROM loja_estorno WHERE id = ${e.id}`.execute(trx);
   await criarAlerta(trx, {
@@ -305,7 +361,7 @@ export async function tratarDevolucoesDoAviso(db: Banco, provedorNome: string, d
       res.push("desconhecida");
       continue;
     }
-    res.push(await aplicarResposta(db, e.id, { tipo: "devolucao", d }, "aviso", null, false));
+    res.push(await aplicarResposta(db, e.id, { tipo: "devolucao", d }, "aviso", null, null));
   }
   return res;
 }

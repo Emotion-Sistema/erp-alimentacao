@@ -67,7 +67,7 @@ import {
   type ProvedorPix,
 } from "../src/index";
 import { entrarNaEstacao } from "../src/estacao";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados, TODA_A_FILA } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -380,7 +380,9 @@ describe("o link de acompanhamento (E28, decisão 0068)", () => {
     expect((await sql`SELECT 1 FROM pedido_fim WHERE pedido_id = ${d.pedidoId} AND situacao = 'cancelado'`.execute(db)).rows).toHaveLength(1);
     expect((await ver(d.segredo, daqui(72)))?.situacao).toBe("a_devolver");
     // Quem devolve é o worker (no servidor, com o papel dele): o simulador com a conexão do sistema, não a da loja.
-    await processarDevolucoesOnline(db, { pix: new ProvedorPixSimulado(db), cartao: null });
+    // A fila pega as mais antigas primeiro, 20 por volta; com devoluções pendentes de outros arquivos da suíte no mesmo banco, a
+    // deste teste podia ficar para a próxima volta (CI dos PRs 414, 436 e 442). Uma volta com a fila toda (apoio.ts).
+    await processarDevolucoesOnline(db, { pix: new ProvedorPixSimulado(db), cartao: null }, { porVolta: TODA_A_FILA });
     expect((await ver(d.segredo))?.situacao).toBe("devolvido");
     expect((await ver(d.segredo, daqui(23)))?.situacao).toBe("devolvido");
     expect(await ver(d.segredo, daqui(25))).toBeNull();
@@ -535,7 +537,7 @@ describe("o link de acompanhamento (E28, decisão 0068)", () => {
     // A operadora cobrou depois: o worker acha o dinheiro e ele fica a devolver (o link continua o mesmo).
     const doWorker = new ProvedorCartaoSimulado(db);
     await doWorker.cobrarCartao(pendente!);
-    await conferirPagamentosOnline(db, new ProvedorPixSimulado(db), { cartao: doWorker, conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1 } });
+    await conferirPagamentosOnline(db, new ProvedorPixSimulado(db), { cartao: doWorker, conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, porVolta: TODA_A_FILA } });
     expect((await ver(acompanhar, daqui(25)))?.situacao).toBe("a_devolver");
   });
 

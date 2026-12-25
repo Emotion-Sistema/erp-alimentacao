@@ -627,6 +627,10 @@ async function cobrarNoCartao(
  */
 async function conferirUmPagamentoOnline(db: Banco, pagamentoId: number, provedor: ProvedorDePagamento, espera: number): Promise<"paga" | "recusada" | "ativa" | "expirada" | "desconhecida" | "sem_resposta"> {
   const lp = (await sql<{ txid: string | null; estado: string; forma: string }>`SELECT txid, estado, forma FROM loja_pagamento WHERE id = ${pagamentoId}`.execute(db)).rows[0];
+  // Consultado (ou tentado): vai para o fim da fila, com ou sem resposta (revisão das filas, PR 461). Antes só a resposta
+  // marcava a hora; o pagamento cujo provedor não respondia ficava com a hora velha, era o primeiro de toda volta e, com
+  // `porVolta` deles assim, os outros nunca eram conferidos (o Pix pago com o aviso perdido não ia para a cozinha).
+  await sql`UPDATE loja_pagamento SET conferida_em = clock_timestamp() WHERE id = ${pagamentoId}`.execute(db);
   if (!lp?.txid) return "desconhecida";
   let s;
   try {
@@ -634,7 +638,6 @@ async function conferirUmPagamentoOnline(db: Banco, pagamentoId: number, provedo
   } catch {
     return "sem_resposta";
   }
-  await sql`UPDATE loja_pagamento SET conferida_em = clock_timestamp() WHERE id = ${pagamentoId}`.execute(db);
   if (!s) return "desconhecida";
   if (s.situacao === "recusada") {
     if (lp.estado === "incerto") await encerrarIncerto(db, pagamentoId, false);
@@ -1029,6 +1032,23 @@ function textoDoAlerta(
 // ---------------------------------------------------------------- conferência (worker)
 
 /**
+ * Um pagamento por vez, cada um com o seu tratamento de erro (revisão das filas, PR 461): o erro de um (ex.: o provedor
+ * devolveu um pagamento com dados inválidos) conta como falha, vai para o registro (só o número do pagamento e a mensagem)
+ * e a volta segue. Antes o erro derrubava a volta inteira: os pagamentos depois dele, e o cartão inteiro (que vem depois
+ * do Pix), ficavam sem conferência enquanto ele estivesse na volta. O pagamento com erro já foi para o fim da fila (a hora
+ * da conferência é marcada antes da consulta).
+ */
+async function umDeCadaVez(pagamentoId: number, r: { falhas: number }, fazer: () => Promise<void>): Promise<void> {
+  try {
+    await fazer();
+  } catch (erro) {
+    r.falhas++;
+    console.error(JSON.stringify({ nivel: "erro", mensagem: "falha na conferência de um pagamento online", lojaPagamentoId: pagamentoId, erro: mensagemDoErro(erro) }));
+  }
+}
+const mensagemDoErro = (erro: unknown) => (erro instanceof Error ? erro.message : String(erro)).slice(0, 300);
+
+/**
  * Conferência do worker (a cada 30 s): o Pix "gerando" há tempo demais vira "falhou"; o que está aguardando é consultado
  * no provedor (aviso perdido ou vencido). Pago no provedor: trata como confirmação (o mesmo caminho do aviso). Pix vencido
  * e não pago: encerra (a reserva é solta). Sem resposta do provedor: tenta na próxima volta.
@@ -1053,26 +1073,33 @@ export async function conferirPagamentosOnline(
   const C = { ...CONFERENCIA_ONLINE, ...opcoes.conferencia };
   const espera = opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS;
   const cartao = opcoes.cartao ?? null;
+  // Cartão preso em "gerando" sem o provedor dele ligado neste worker: fica de fora da busca (revisão das filas, PR 461).
+  // Antes ele entrava, não mudava nada e, por ser o mais antigo, voltava primeiro em toda volta: com `porVolta` deles, o Pix
+  // preso em "gerando" nunca era encerrado e a reserva do estoque nunca era solta.
   const presos = (
     await sql<{ id: number; forma: string; provedor: string }>`SELECT id, forma, provedor FROM loja_pagamento WHERE estado = 'criando'
-      AND criado_em < now() - make_interval(secs => ${opcoes.gerandoNoMaximoSegundos ?? GERANDO_NO_MAXIMO_SEGUNDOS}) ORDER BY id LIMIT ${C.porVolta}`.execute(db)
+      AND criado_em < now() - make_interval(secs => ${opcoes.gerandoNoMaximoSegundos ?? GERANDO_NO_MAXIMO_SEGUNDOS})
+      AND (forma <> 'cartao' OR provedor = ${cartao?.nome ?? null}) ORDER BY id LIMIT ${C.porVolta}`.execute(db)
   ).rows;
-  for (const x of presos) {
-    // Cartão preso em "gerando": a cobrança pode ter passado. Pergunta pela nossa referência; sem o provedor ligado aqui,
-    // espera a próxima volta. Sem confirmação nem recusa: incerto (o pedido não é feito; o dinheiro continua vigiado).
-    if (x.forma === "cartao") {
-      if (!cartao || cartao.nome !== x.provedor) {
-        r.semResposta++;
-        continue;
+  for (const x of presos)
+    await umDeCadaVez(x.id, r, async () => {
+      // Cartão preso em "gerando": a cobrança pode ter passado. Pergunta pela nossa referência. Sem confirmação nem recusa:
+      // incerto (o pedido não é feito; o dinheiro continua vigiado).
+      if (x.forma === "cartao") {
+        // Defesa em dobro (revisão do PR 461, BAIXO 1): o filtro acima já tira o cartão sem o provedor dele; se o filtro
+        // mudar, o cartão continua pulado aqui, nunca vira "falhou" sem a operadora dizer.
+        if (!cartao || cartao.nome !== x.provedor) {
+          r.semResposta++;
+          return;
+        }
+        const s = await conferirUmPagamentoOnline(db, x.id, cartao, espera);
+        if (s === "paga") r.pagos++;
+        else if (s === "recusada") r.falhas++;
+        else if (s !== "ativa" && (await encerrarSemPagamento(db, x.id, "incerto"))) r.incertos++;
+        return;
       }
-      const s = await conferirUmPagamentoOnline(db, x.id, cartao, espera);
-      if (s === "paga") r.pagos++;
-      else if (s === "recusada") r.falhas++;
-      else if (s !== "ativa" && (await encerrarSemPagamento(db, x.id, "incerto"))) r.incertos++;
-      continue;
-    }
-    if (await encerrarSemPagamento(db, x.id, "falhou")) r.falhas++;
-  }
+      if (await encerrarSemPagamento(db, x.id, "falhou")) r.falhas++;
+    });
   for (const prov of [pix, cartao]) {
     if (!prov) continue;
     const lista = (
@@ -1082,19 +1109,20 @@ export async function conferirPagamentosOnline(
           AND (conferida_em IS NULL OR conferida_em < now() - make_interval(secs => ${C.intervaloSegundos}))
         ORDER BY coalesce(conferida_em, criado_em) LIMIT ${C.porVolta}`.execute(db)
     ).rows;
-    for (const x of lista) {
-      const s = await conferirUmPagamentoOnline(db, x.id, prov, espera);
-      if (s === "paga") r.pagos++;
-      else if (s === "recusada") r.falhas++;
-      else if (!x.vencida) {
-        if (s === "sem_resposta") r.semResposta++;
-      }
-      // Venceu (com a margem) e o provedor não diz que foi paga. Pix: encerra (se o pagamento chegar depois, vira
-      // devolução). Cartão: incerto, até o provedor dizer (nunca "nada cobrado" sem ele).
-      else if (x.forma === "cartao") {
-        if (await encerrarSemPagamento(db, x.id, "incerto")) r.incertos++;
-      } else if (await encerrarSemPagamento(db, x.id, "expirado")) r.expirados++;
-    }
+    for (const x of lista)
+      await umDeCadaVez(x.id, r, async () => {
+        const s = await conferirUmPagamentoOnline(db, x.id, prov, espera);
+        if (s === "paga") r.pagos++;
+        else if (s === "recusada") r.falhas++;
+        else if (!x.vencida) {
+          if (s === "sem_resposta") r.semResposta++;
+        }
+        // Venceu (com a margem) e o provedor não diz que foi paga. Pix: encerra (se o pagamento chegar depois, vira
+        // devolução). Cartão: incerto, até o provedor dizer (nunca "nada cobrado" sem ele).
+        else if (x.forma === "cartao") {
+          if (await encerrarSemPagamento(db, x.id, "incerto")) r.incertos++;
+        } else if (await encerrarSemPagamento(db, x.id, "expirado")) r.expirados++;
+      });
   }
   // O cartão incerto: consulta de tempos em tempos até o prazo; acabou o prazo sem resposta, falha com alerta.
   if (cartao) {
@@ -1106,13 +1134,14 @@ export async function conferirPagamentosOnline(
           AND (conferida_em IS NULL OR conferida_em < now() - make_interval(secs => ${C.intervaloSegundos}))
         ORDER BY coalesce(conferida_em, encerrado_em) LIMIT ${C.porVolta}`.execute(db)
     ).rows;
-    for (const x of incertos) {
-      const s = await conferirUmPagamentoOnline(db, x.id, cartao, espera);
-      if (s === "paga") r.pagos++;
-      else if (s === "recusada") r.falhas++;
-      else if (x.acabou && (await encerrarIncerto(db, x.id, true))) r.falhas++;
-      else if (s === "sem_resposta") r.semResposta++;
-    }
+    for (const x of incertos)
+      await umDeCadaVez(x.id, r, async () => {
+        const s = await conferirUmPagamentoOnline(db, x.id, cartao, espera);
+        if (s === "paga") r.pagos++;
+        else if (s === "recusada") r.falhas++;
+        else if (x.acabou && (await encerrarIncerto(db, x.id, true))) r.falhas++;
+        else if (s === "sem_resposta") r.semResposta++;
+      });
   }
   return r;
 }

@@ -25,7 +25,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { bancoDeTreinoExiste, criarBanco, sql, type Banco } from "@erp/banco";
+import { bancoDeTreinoExiste, criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
   CONTADOR_SEM_DESCONTO,
@@ -56,7 +56,7 @@ import { PESSOAS_DO_TREINO } from "../src/treino";
 import { atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "./apoio";
 
 const RAIZ = join(import.meta.dirname, "..", "..", "..");
-const URL_TESTE = process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste";
+const URL_TESTE = urlDoBancoDeTeste();
 const origem = { ip: "127.0.0.1", agente: "teste" };
 const SENHA = "uma-senha-longa-revisao";
 const s = randomUUID().slice(0, 6);

@@ -26,7 +26,8 @@
 --     da trava do pedido (não adiado) NÃO serve: os gatilhos do Clube viriam depois, com o contador preso. Um teste
 --     (senha-do-dia.teste.ts) recusa gatilho adiado novo que venha depois deste;
 --   - só o banco grava (funções SECURITY DEFINER, caminho de busca fixo, sem PUBLIC): a gestão e o worker só leem a tabela;
---     a loja não lê nada; o totem só lê a senha do PRÓPRIO pedido, pela função totem_senha_do_pedido (papeis-regras.ts).
+--     a loja não lê nada; o totem só lê a senha do PRÓPRIO pedido, pela função totem_senha_do_pedido (pelo token do aparelho e
+--     pela cobrança, como totem_cobranca da 0120; papeis-regras.ts).
 --     Nada se apaga nem muda (RC-17): a senha é só de inserção; o contador só avança de um em um.
 
 -- 1. O contador do dia (um por unidade e dia). Não é histórico: é a última senha dada naquele dia.
@@ -130,10 +131,12 @@ REVOKE ALL ON FUNCTION loja_pagamento_senha_do_dia() FROM PUBLIC;
 CREATE CONSTRAINT TRIGGER loja_pagamento_senha_do_dia AFTER UPDATE OF estado ON loja_pagamento DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
   WHEN (NEW.estado = 'pago' AND OLD.estado <> 'pago') EXECUTE FUNCTION loja_pagamento_senha_do_dia();
 
--- 5. O totem lê só a senha do PRÓPRIO pedido (o do totem que pergunta); nem a tabela, nem o volume do dia.
-CREATE FUNCTION totem_senha_do_pedido(p_pedido integer, p_totem integer) RETURNS integer
+-- 5. O totem lê só a senha do PRÓPRIO pedido, como a cobrança (totem_cobranca, 0120): achado pelo resumo do token do
+--    aparelho (pareado e não revogado) e pela cobrança dele; nem a tabela, nem o volume do dia.
+CREATE FUNCTION totem_senha_do_pedido(p_token_resumo text, p_cobranca integer) RETURNS integer
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-  SELECT s.numero FROM pedido_senha s JOIN loja_pedido o ON o.pedido_id = s.pedido_id
-  WHERE s.pedido_id = p_pedido AND o.ponto_de_venda = 'totem' AND o.totem_id = p_totem
+  SELECT s.numero FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id JOIN pedido_senha s ON s.pedido_id = o.pedido_id
+  JOIN totem t ON t.id = o.totem_id AND t.token_resumo = p_token_resumo AND t.pareado_em IS NOT NULL AND t.revogado_em IS NULL
+  WHERE lp.id = p_cobranca AND o.ponto_de_venda = 'totem'
 $$;
-REVOKE ALL ON FUNCTION totem_senha_do_pedido(integer, integer) FROM PUBLIC;
+REVOKE ALL ON FUNCTION totem_senha_do_pedido(text, integer) FROM PUBLIC;

@@ -10,7 +10,7 @@
 import { randomUUID } from "node:crypto";
 import { TOTP } from "otpauth";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { criarBanco, type Banco } from "@erp/banco";
+import { criarBanco, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { CARGOS, cpfFicticio, cpfFormatado, formatarMatricula, pode, QUEM_ATRIBUI, semear, SENHA_DE_TESTE } from "@erp/dominio";
 import * as r from "../src/servidor/rotas";
 
@@ -49,7 +49,7 @@ async function criar(cookie: string, cargo: string, cpf = cpfFicticio(), extra: 
 }
 
 beforeAll(async () => {
-  db = criarBanco(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste", 5);
+  db = criarBanco(urlDoBancoDeTeste(), 5);
   r.usarBanco(() => db);
   ({ unidadeId } = await semear(db));
 });

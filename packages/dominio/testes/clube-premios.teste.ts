@@ -12,7 +12,7 @@
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { criarBanco, sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
   abrirPedido,
@@ -112,6 +112,7 @@ import {
   notaEnviadaDoPedido,
   prepararDados,
   telefoneDeTeste,
+  TODA_A_FILA,
 } from "./apoio";
 
 let db: Banco;
@@ -164,7 +165,7 @@ async function erroDe(p: Promise<unknown>): Promise<{ codigo?: string; message: 
 }
 
 function bancoDoApp(papel: "erp_app" | "erp_worker" = "erp_app"): Banco {
-  const u = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
+  const u = new URL(urlDoBancoDeTeste());
   u.searchParams.set("options", `-c role=${papel}`);
   return criarBanco(u.href, 3);
 }
@@ -1400,7 +1401,7 @@ describe("a troca desfeita quando a cobrança falha ou fica incerta (revisão do
     expect(r.resultado?.message).toBe(CARTAO_NAO_CONFIRMADO);
     expect(r.estado).toBe("incerto");
     expect(await desfeitas(m.contaId, r.id)).toEqual([100]);
-    await conferirPagamentosOnline(app, pix, { cartao, conferencia: { intervaloSegundos: -1 } });
+    await conferirPagamentosOnline(app, pix, { cartao, conferencia: { intervaloSegundos: -1, porVolta: TODA_A_FILA } });
     expect((await sql<{ e: string }>`SELECT lp.estado AS e FROM loja_pagamento lp WHERE lp.loja_pedido_id = ${r.id}`.execute(db)).rows[0]!.e).toBe("estorno_pendente");
     expect(await desfeitas(m.contaId, r.id)).toEqual([100]);
     expect(await saldo(m.contaId)).toBe(114);

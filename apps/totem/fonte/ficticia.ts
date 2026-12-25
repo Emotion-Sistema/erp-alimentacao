@@ -7,6 +7,11 @@
  *  - `?simular=cheia` liga "cozinha cheia"; `semrede` mostra o totem fora do ar; `pixvence` nunca paga (o Pix vence em
  *    15 min); `devolucao` simula "pago, mas um item acabou". Dá para juntar: `?simular=cheia,pixvence`.
  * O Pix de exemplo é "pago" sozinho 9 segundos depois de gerado.
+ * A conta do app (PR T3b): o QR de exemplo "conecta" sozinho 6 segundos depois de gerado, como Ana, 320 pontos, e espera o
+ * "Sou eu" no totem (H78; sem ele em 2 minutos, acaba sozinha). Para revisar:
+ * `appvence` (ninguém aponta a câmera: o QR vence em 2 min), `semclube` (a conta não é do Clube: sem pontos) e
+ * `celularsai` (a pessoa toca "Desconectar" no celular 20 s depois de conectar) e `qrperdido` (o celular conecta, mas a tela
+ * não fica sabendo: para ver o totem assumir a conta quando pede outro QR, B4 da revisão do PR 442).
  */
 import {
   CATEGORIAS_FICTICIAS,
@@ -21,6 +26,7 @@ import {
 } from "./dados-ficticios";
 import type {
   CardapioDoTotem,
+  ContaNoTotem,
   CobrancaPix,
   Descanso,
   FonteDoTotem,
@@ -28,7 +34,10 @@ import type {
   PedidoDoTotem,
   PrevisaoDaCozinha,
   ProdutoDoTotem,
+  MotivoParaDesconectar,
+  QrDaConta,
   RevisaoDoPedido,
+  SituacaoDaConta,
   SituacaoDoPagamento,
   SituacaoDoTotem,
   Turno,
@@ -42,6 +51,13 @@ export type OpcoesDaFonteFicticia = {
   devolucao?: boolean;
   /** Segundos até o Pix de exemplo ser "pago". */
   segundosAtePagar?: number;
+  /** Conta do app: ninguém conecta (o QR vence), a conta não é do Clube, o celular desconecta depois de 20 s. */
+  appVence?: boolean;
+  semClube?: boolean;
+  celularSai?: boolean;
+  qrPerdido?: boolean;
+  /** Segundos até o QR de exemplo "conectar". */
+  segundosAteConectar?: number;
   /** Relógio (os testes de tela controlam o do navegador). */
   agora?: () => number;
 };
@@ -66,10 +82,28 @@ export function opcoesDoEndereco(busca: string): OpcoesDaFonteFicticia {
     semRede: simular.has("semrede"),
     pixVence: simular.has("pixvence"),
     devolucao: simular.has("devolucao"),
+    appVence: simular.has("appvence"),
+    semClube: simular.has("semclube"),
+    celularSai: simular.has("celularsai"),
+    qrPerdido: simular.has("qrperdido"),
   };
 }
 
 const QUINZE_MIN_MS = 15 * 60 * 1000;
+/** H11: o QR da conta vale 2 minutos. */
+const QR_VALE_MS = 2 * 60 * 1000;
+const CELULAR_SAI_MS = 20_000;
+/** A pessoa de exemplo (protótipo): só o primeiro nome e os pontos (H15). */
+const CONTA_DE_EXEMPLO: ContaNoTotem = { primeiroNome: "Ana", pontos: 320 };
+
+/**
+ * Só na fonte fictícia, para os testes de tela conferirem POR QUE a tela desconectou (H16): cada pedido de desconectar, na
+ * ordem, com a conta que estava ligada ("conta") ou só o QR aberto ("qr").
+ */
+export type RegistroDaFonteFicticia = { desconexoes: { motivo: MotivoParaDesconectar; havia: "conta" | "qr" | "nada" }[] };
+declare global {
+  var __totemFicticio: RegistroDaFonteFicticia | undefined;
+}
 
 export function criarFonteFicticia(o: OpcoesDaFonteFicticia = {}): FonteDoTotem {
   const agora = o.agora ?? (() => Date.now());
@@ -77,6 +111,12 @@ export function criarFonteFicticia(o: OpcoesDaFonteFicticia = {}): FonteDoTotem 
   const cobrancas = new Map<string, { criadaEm: number; cancelada: boolean; pago?: SituacaoDoPagamento }>();
   let numero = 0;
   let senha = 46;
+  let qr: { id: string; criadoEm: number } | null = null;
+  let conectada: { em: number; confirmada: boolean } | null = null;
+  let fimDaConta: "vencido" | "desconectado" | null = null;
+  const segundosAteConectar = o.segundosAteConectar ?? 6;
+  const registro: RegistroDaFonteFicticia = { desconexoes: [] };
+  globalThis.__totemFicticio = registro;
 
   const turnoAgora = (): Turno => o.turno ?? turnoDoRelogio(new Date(agora()));
   const previsao = (): PrevisaoDaCozinha => (o.cozinhaCheia ? { faixa: "30 a 40 min", minutos: 35 } : { faixa: "15 a 20 min", minutos: 18 });
@@ -218,6 +258,65 @@ export function criarFonteFicticia(o: OpcoesDaFonteFicticia = {}): FonteDoTotem 
 
     async chamarAtendente(): Promise<void> {
       // Exemplo: na fonte real, avisa a equipe (avisos que já existem, H25).
+    },
+
+    async qrDaConta(): Promise<QrDaConta> {
+      if (conectada) throw new Error("Já tem uma conta conectada neste totem. Toque em Sair antes.");
+      numero += 1;
+      qr = { id: String(numero), criadoEm: agora() };
+      fimDaConta = null;
+      return {
+        codigoId: qr.id,
+        endereco: "https://exemplo.invalid/totem#codigo-de-exemplo",
+        qrImagem: null,
+        venceEm: new Date(qr.criadoEm + QR_VALE_MS).toISOString(),
+      };
+    },
+
+    async situacaoDaConta(codigoId: string | null): Promise<SituacaoDaConta> {
+      const t = agora();
+      if (conectada && o.celularSai && t - conectada.em >= CELULAR_SAI_MS) {
+        conectada = null;
+        fimDaConta = "desconectado";
+      }
+      if (conectada && !conectada.confirmada && t - conectada.em >= QR_VALE_MS) {
+        conectada = null;
+        fimDaConta = "desconectado";
+      }
+      if (conectada && !conectada.confirmada) return { estado: "confirmar", primeiroNome: CONTA_DE_EXEMPLO.primeiroNome };
+      if (conectada) return { estado: "conectado", conta: o.semClube ? { ...CONTA_DE_EXEMPLO, pontos: null } : { ...CONTA_DE_EXEMPLO } };
+      if (qr && t - qr.criadoEm >= QR_VALE_MS) {
+        qr = null;
+        fimDaConta = "vencido";
+      }
+      if (qr && codigoId === qr.id) {
+        if (!o.appVence && t - qr.criadoEm >= segundosAteConectar * 1000) {
+          // O "celular" de exemplo confirmou: o QR vale uma vez só.
+          qr = null;
+          conectada = { em: t, confirmada: false };
+          if (o.qrPerdido) return { estado: "livre", fim: "vencido" };
+          return { estado: "confirmar", primeiroNome: CONTA_DE_EXEMPLO.primeiroNome };
+        }
+        return { estado: "aguardando", venceEm: new Date(qr.criadoEm + QR_VALE_MS).toISOString() };
+      }
+      return { estado: "livre", fim: codigoId ? fimDaConta : null };
+    },
+
+    async confirmarConta(): Promise<SituacaoDaConta> {
+      if (conectada) conectada.confirmada = true;
+      return this.situacaoDaConta(null);
+    },
+
+    async desconectarConta(motivo: MotivoParaDesconectar): Promise<void> {
+      registro.desconexoes.push({ motivo, havia: conectada ? "conta" : qr ? "qr" : "nada" });
+      qr = null;
+      conectada = null;
+      fimDaConta = null;
+    },
+
+    async batimento(): Promise<void> {
+      // A fictícia não chama nada (nem o relógio da batida liga com ela: fonte/batimento.ts). Na fonte de verdade, o "estou
+      // vivo" vai ao servidor (registrarBatimentoDoTotem, PR T1b).
     },
   };
 }

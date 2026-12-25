@@ -4,6 +4,8 @@
  * 0052) e `erp_site_orcamento` só executa registrar_orcamento (migração 0053, formulário Para empresas).
  * E27 parte 3 (decisão 0059): o mesmo para o papel da loja pública, `erp_loja` (só o que a loja online e a mesa usam);
  * para ele, as permissões (permissoesDaLoja) são aplicadas no banco a cada vez, porque o banco de teste é recriado.
+ * Decisão 0066: o mesmo para o papel do totem de autoatendimento, `erp_totem` (só as funções do aparelho, nenhuma tabela;
+ * permissoesDoTotem).
  * Na homologação quem faz isso é o papeis.ts, com as senhas do servidor. Recusado em produção. Precisa
  * de quem possa mudar papéis (no desenvolvimento e no CI o usuário `erp` é superusuário).
  *
@@ -15,7 +17,7 @@ import { randomBytes } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import pg from "pg";
-import { permissoesDaLoja } from "./papeis-regras";
+import { permissoesDaLoja, permissoesDoTotem } from "./papeis-regras";
 
 /** Raiz do repositório (onde está o pnpm-workspace.yaml), a partir da pasta atual. */
 function raiz(): string {
@@ -28,11 +30,17 @@ function raiz(): string {
   return d;
 }
 
-const PAPEIS_DO_SITE = { erp_site: "ERP_SENHA_SITE", erp_site_orcamento: "ERP_SENHA_SITE_ORCAMENTO", erp_loja: "ERP_SENHA_LOJA" } as const;
+const PAPEIS_DO_SITE = {
+  erp_site: "ERP_SENHA_SITE",
+  erp_site_orcamento: "ERP_SENHA_SITE_ORCAMENTO",
+  erp_loja: "ERP_SENHA_LOJA",
+  erp_totem: "ERP_SENHA_TOTEM",
+} as const;
 export type PapelDoSite = keyof typeof PAPEIS_DO_SITE;
 
 /**
- * A senha local de um papel do site. Com a variável de ambiente (`ERP_SENHA_SITE`, `ERP_SENHA_SITE_ORCAMENTO`) ligada,
+ * A senha local de um papel do site. Com a variável de ambiente (`ERP_SENHA_SITE`, `ERP_SENHA_SITE_ORCAMENTO`, `ERP_SENHA_LOJA`,
+ * `ERP_SENHA_TOTEM`) ligada,
  * vale ela, como nos testes de tela (playwright.config.ts). Os papéis valem para o PostgreSQL inteiro, não por banco:
  * duas cópias do projeto rodando testes ao mesmo tempo, cada uma com o próprio `.env.site`, trocavam a senha uma da outra
  * no meio da rodada (o site da outra passava a dar "password authentication failed"). Com a mesma variável nas duas,
@@ -40,6 +48,7 @@ export type PapelDoSite = keyof typeof PAPEIS_DO_SITE;
  */
 function senhaLocal(papel: PapelDoSite): string {
   const arquivo = join(raiz(), ".env.site");
+  if (!Object.hasOwn(PAPEIS_DO_SITE, papel)) throw new Error("Papel do site desconhecido.");
   const variavel = PAPEIS_DO_SITE[papel];
   const doAmbiente = process.env[variavel];
   if (doAmbiente) {
@@ -85,6 +94,14 @@ export function senhaLocalDaLoja(): string {
   return senhaLocal("erp_loja");
 }
 
+/** A senha local do erp_totem (o totem de autoatendimento: só as funções do aparelho; decisão 0066). */
+export function senhaLocalDoTotem(): string {
+  return senhaLocal("erp_totem");
+}
+
+/** As permissões que este banco dá ao papel (os papéis valem para o servidor inteiro; as permissões, por banco). */
+const PERMISSOES_DO_PAPEL: Partial<Record<PapelDoSite, () => string>> = { erp_loja: permissoesDaLoja, erp_totem: permissoesDoTotem };
+
 /** O login do papel já funciona com esta senha? */
 async function loginFunciona(url: string): Promise<boolean> {
   const c = new pg.Client({ connectionString: url, connectionTimeoutMillis: 3000 });
@@ -101,20 +118,26 @@ async function loginFunciona(url: string): Promise<boolean> {
 export async function ligarPapelDoSite(url: string, senha: string, papel: PapelDoSite = "erp_site"): Promise<string> {
   if (process.env.NODE_ENV === "production") throw new Error("Em produção a senha do site é do papeis.ts (segredos do servidor).");
   if (!/^[A-Za-z0-9_-]{16,128}$/.test(senha)) throw new Error("Senha do site: de 16 a 128 letras, números, _ ou -.");
-  if (!(papel in PAPEIS_DO_SITE)) throw new Error("Papel do site desconhecido.");
+  // Object.hasOwn, não "in": "constructor", "toString" e "__proto__" estão "in" qualquer objeto (herdados).
+  if (!Object.hasOwn(PAPEIS_DO_SITE, papel)) throw new Error("Papel do site desconhecido.");
   const u = new URL(url);
   u.username = papel;
   u.password = senha;
-  // A loja: as permissões são deste banco (o de teste é recriado a cada rodada); o papel vale para o servidor inteiro.
-  if (papel === "erp_loja") {
+  // A loja e o totem: as permissões são deste banco (o de teste é recriado a cada rodada); o papel vale para o servidor
+  // inteiro. format(%I) no próprio banco: o nome do papel nunca é colado no texto do comando.
+  const permissoes = Object.hasOwn(PERMISSOES_DO_PAPEL, papel) ? PERMISSOES_DO_PAPEL[papel] : undefined;
+  if (permissoes) {
     const c = new pg.Client({ connectionString: url });
     await c.connect();
     try {
-      await c.query(`DO $$ BEGIN
-          IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN CREATE ROLE erp_loja NOLOGIN; END IF;
-          EXECUTE format('GRANT CONNECT ON DATABASE %I TO erp_loja', current_database());
-        END $$`);
-      await c.query(permissoesDaLoja());
+      const { rows } = await c.query<{ criar: string | null; conectar: string }>(
+        `SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1) THEN format('CREATE ROLE %I NOLOGIN', $1::text) END AS criar,
+                format('GRANT CONNECT ON DATABASE %I TO %I', current_database(), $1::text) AS conectar`,
+        [papel],
+      );
+      if (rows[0]!.criar) await c.query(rows[0]!.criar);
+      await c.query(rows[0]!.conectar);
+      await c.query(permissoes());
     } finally {
       await c.end();
     }

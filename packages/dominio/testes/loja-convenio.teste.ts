@@ -10,7 +10,7 @@
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { criarBanco, sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
   abrirPedido,
@@ -33,10 +33,10 @@ import {
   FATURA_DESFEITA,
   ligarContaAoConvenio,
   pagarPedidoOnline,
+  processarDevolucoesOnline,
   pausarVenda,
   pedirCodigoDeEntrada,
   PIX_NAO_GERADO,
-  processarDevolucoesOnline,
   ProvedorCartaoSimulado,
   ProvedorPixSimulado,
   registrarEntrada,
@@ -59,7 +59,7 @@ import {
   type ProvedorPix,
 } from "../src/index";
 import { reservadoAtivo } from "../src/estoque-reserva-saldo";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados, TODA_A_FILA } from "./apoio";
 
 let db: Banco;
 /** Outra conexão para as disputas em paralelo. */
@@ -537,7 +537,7 @@ describe("a fatura desfeita por movimento compensatório (nada se apaga)", () =>
     expect(x.estado).toBe("incerto");
     expect(await faturaDo(x.pedido)).toEqual([{ valor: 2000, estornado: true, motivo: FATURA_DESFEITA, por: "sistema.loja_online" }]);
     // O worker acha a cobrança (consulta de verdade): o dinheiro do cartão volta; a fatura não muda mais.
-    await conferirPagamentosOnline(db, pix, { cartao, conferencia: { intervaloSegundos: -1 } });
+    await conferirPagamentosOnline(db, pix, { cartao, conferencia: { intervaloSegundos: -1, porVolta: TODA_A_FILA } });
     expect((await doCarrinho(pedir.chave)).estado).toBe("estorno_pendente");
     expect(await faturaDo(x.pedido)).toHaveLength(1);
     expect(await efeitos(x.pedido)).toMatchObject({ baixas: 0, tickets: 0, fim: "cancelado" });
@@ -612,7 +612,7 @@ describe("teto geral do que os pedidos online reservam juntos (sob a trava dos i
 });
 
 describe("gatilhos da parte 3: o banco recusa o atalho", () => {
-  const URL = process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste";
+  const URL = urlDoBancoDeTeste();
   let app: Banco;
   let worker: Banco;
   beforeAll(async () => {
@@ -842,13 +842,8 @@ describe("gatilhos da parte 3: o banco recusa o atalho", () => {
     expect((await sql<{ estado: string }>`SELECT estado FROM loja_estorno WHERE id = ${e.id}`.execute(db)).rows[0]!.estado).toBe("pendente");
     // O caminho de verdade (o worker, com a resposta do provedor), rodando como o papel do aplicativo: confirmado uma vez. O worker
     // pega as devoluções mais antigas primeiro, 20 por volta: com devoluções pendentes de outros arquivos da suíte (CI do PR 414,
-    // 25/12/2026), esta podia ficar para a próxima volta. Então, voltas até ela sair (no máximo 10).
-    let devolvidas = 0;
-    for (let volta = 0; volta < 10; volta++) {
-      devolvidas += (await processarDevolucoesOnline(app, { pix, cartao })).devolvidas;
-      if ((await sql<{ estado: string }>`SELECT estado FROM loja_estorno WHERE id = ${e.id}`.execute(db)).rows[0]!.estado !== "pendente") break;
-    }
-    expect(devolvidas).toBeGreaterThanOrEqual(1);
+    // 25/12/2026), esta podia ficar para a próxima volta. Uma volta com a fila toda (apoio.ts).
+    expect((await processarDevolucoesOnline(app, { pix, cartao }, { porVolta: TODA_A_FILA })).devolvidas).toBeGreaterThanOrEqual(1);
     const fim = (await sql<{ estado: string; pagamento: string; passos: number }>`
       SELECT e.estado, lp.estado AS pagamento, (SELECT count(*)::int FROM loja_estorno_evento v WHERE v.estorno_id = e.id AND v.tipo = 'devolvido') AS passos
       FROM loja_estorno e JOIN loja_pagamento lp ON lp.id = e.loja_pagamento_id WHERE e.id = ${e.id}`.execute(db)).rows[0]!;

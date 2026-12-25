@@ -189,12 +189,8 @@ test("Pix vencido: nada cobrado e dá para gerar outro; cancelar volta ao iníci
   await irAoCardapio(page);
   await pedirUmCheddar(page);
   await irAoPix(page);
-  // Toca na tela de vez em quando (a inatividade vale também aqui, como no protótipo).
-  for (let i = 0; i < 12; i++) {
-    await page.clock.fastForward(70_000);
-    await page.getByRole("heading", { name: "Pague com Pix" }).click();
-  }
-  await page.clock.fastForward(70_000);
+  // Sem tocar na tela (H36): a inatividade não vale no Pix; a tela espera os 15 min do próprio Pix.
+  for (let i = 0; i < 13; i++) await page.clock.fastForward(70_000);
   await expect(page.getByRole("heading", { name: "O tempo do Pix acabou" })).toBeVisible();
   await expect(page.getByText("Nada foi cobrado.")).toBeVisible();
   await page.getByRole("button", { name: "Gerar novo Pix" }).click();

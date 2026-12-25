@@ -56,6 +56,8 @@ export const NOME_DO_ERRO_DA_DEVOLUCAO: Record<string, string> = {
   resposta_invalida: "O provedor respondeu errado",
   provedor_desligado: "O provedor desta forma de pagamento está desligado aqui",
   valor_diferente: "O provedor devolveu um valor diferente",
+  outra_devolucao: "O provedor informou outra devolução",
+  erro_ao_gravar: "Erro ao gravar a resposta do provedor",
 };
 export const nomeDoErroDaDevolucao = (e: string | null) => (e ? (NOME_DO_ERRO_DA_DEVOLUCAO[e] ?? e) : null);
 

@@ -15,7 +15,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { criarBanco, sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
   abrirCaixa,
@@ -85,7 +85,7 @@ import {
   VERSAO_DO_ACEITE_DO_CLUBE,
   type Ator,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, comNotaFiscal, complementoDeTeste, descontoDaNotaFecha, notaEnviadaDoPedido, prepararDados, telefoneDeTeste } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, comNotaFiscal, complementoDeTeste, dadosPessoaisNaResposta, descontoDaNotaFecha, notaEnviadaDoPedido, prepararDados, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -122,7 +122,7 @@ async function erroDe(p: Promise<unknown>): Promise<{ codigo?: string; message: 
   throw new Error("era esperado um erro");
 }
 function bancoDoApp(): Banco {
-  const u = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
+  const u = new URL(urlDoBancoDeTeste());
   u.searchParams.set("options", "-c role=erp_app");
   return criarBanco(u.href, 4);
 }
@@ -181,27 +181,30 @@ afterAll(async () => {
 async function novaConta() {
   const email = `mesaclube.${s}.${++n}@exemplo.com`;
   const { codigoDeTeste } = await pedirCodigoDeEntrada(loja, { email }, enviadorSimulado);
-  const r = await entrarComCodigo(loja, { email, codigo: codigoDeTeste, cadastro: { nome: `Ana Mesa ${s}`, telefone: telefoneDeTeste(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
+  const telefone = telefoneDeTeste();
+  const r = await entrarComCodigo(loja, { email, codigo: codigoDeTeste, cadastro: { nome: `Ana Mesa ${s}`, telefone, aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
   if (!r.entrou) throw new Error("não entrou");
-  return { email, segredo: r.segredo, contaId: (await contaDaSessao(loja, r.segredo))!.contaId };
+  return { email, telefone, segredo: r.segredo, contaId: (await contaDaSessao(loja, r.segredo))!.contaId };
 }
 type Conta = Awaited<ReturnType<typeof novaConta>>;
-async function membro(alergias: { alergenicos: string[]; outra: boolean } | null = null): Promise<Conta> {
+/** O membro, com os dados do cadastro do Clube guardados (o teste confere que nenhum aparece onde não deve). */
+async function membro(alergias: { alergenicos: string[]; outra: boolean } | null = null): Promise<Conta & { cpf: string; complemento: string; nascimento: string }> {
   const c = await novaConta();
+  const cadastro = { cpf: cpfFicticio(), complemento: complementoDeTeste(), nascimento: "1990-03-10" };
   await entrarNoClube(
     loja,
     c.segredo,
     {
-      cpf: cpfFicticio(),
-      nascimento: "1990-03-10",
+      cpf: cadastro.cpf,
+      nascimento: cadastro.nascimento,
       cep: "36010-010",
-      endereco: { ...ENDERECO, complemento: complementoDeTeste() },
+      endereco: { ...ENDERECO, complemento: cadastro.complemento },
       ...(alergias ? { alergias } : {}),
       aceites: { clube: VERSAO_DO_ACEITE_DO_CLUBE, ...(alergias ? { alergias: VERSAO_DO_ACEITE_DAS_ALERGIAS } : {}) },
     },
     { ip: `198.51.100.${++n % 250}` },
   );
-  return c;
+  return { ...c, ...cadastro };
 }
 
 const criadas: number[] = [];
@@ -489,7 +492,8 @@ describe("os pontos no Pago do caixa (por conta, pelos itens de cada um)", () =>
 
 describe("o registro dos sócios (Comandas do Clube e a ficha) com as comandas pelo QR da mesa", () => {
   it("cada celular ligado é uma linha: a hora, a mesa, o celular, o desconto do Clube e o do caixa, o valor pago, a troca e os pontos (ou o limite do dia, ou tirado)", async () => {
-    const [ana, lia] = [await membro(), await membro()];
+    // A Lia com alergia: o registro dos sócios nunca a mostra (conferido no fim).
+    const [ana, lia] = [await membro(), await membro({ alergenicos: ["amendoim"], outra: true })];
     await darPontos(ana.contaId, 100);
     const linkDe = async (contaId: number, pedidoId: number) =>
       (await sql<{ id: number }>`SELECT id FROM mesa_sessao_clube WHERE conta_id = ${contaId} AND pedido_id = ${pedidoId}`.execute(db)).rows[0]!.id;
@@ -555,9 +559,22 @@ describe("o registro dos sócios (Comandas do Clube e a ficha) com as comandas p
     const ficha = await fichaDoMembro(app, socio, { contaId: lia.contaId });
     const esperadas = (await Promise.all([m2, m3, m4, m5].map(async (m) => `mesa-${await linkDe(lia.contaId, m.pedidoId)}`))).sort();
     expect(ficha.registroDeComandas.filter((x) => x.origem === "mesa").map((x) => x.chave).sort()).toEqual(esperadas);
-    // O filtro "Quem digitou" (uma pessoa da equipe) não traz os celulares; nada de CPF, e-mail ou alergia.
+    // O filtro "Quem digitou" (uma pessoa da equipe) não traz os celulares.
     expect((await comandasDoClube(app, socio, { porUsuarioId: atendente.usuarioId })).comandas.some((x) => x.origem === "mesa")).toBe(false);
-    expect(JSON.stringify(r)).not.toMatch(/@exemplo|cpf|alergia/i);
+    // Nada de CPF, e-mail, telefone, endereço, nascimento ou alergia. Nunca procurando texto na lista inteira: ela traz as comandas
+    // do dia de TODOS os arquivos de teste, com nomes de sufixo aleatório que às vezes formam "cpf" (o mesmo caso do PR 447).
+    // (1) A forma: cada linha (de qualquer arquivo) com as mesmas chaves da linha da Ana, e nenhuma delas de cadastro ou alergia.
+    const chavesDaLinha = Object.keys(doAna).sort();
+    expect(chavesDaLinha.filter((k) => /cpf|e-?mail|telefone|nascimento|cep|endereco|alerg/i.test(k))).toEqual([]);
+    for (const x of r.comandas) expect(Object.keys(x).sort(), x.chave).toEqual(chavesDaLinha);
+    // (2) Os dados únicos plantados na Ana e na Lia: nenhum em nenhum valor da lista; nada com cara de e-mail ou de CPF (a conta,
+    //     contaId, é a única chave "pessoal" que a tela interna mostra de propósito).
+    const plantados = [ana, lia].flatMap((x) => [x.cpf, x.email, x.telefone, x.complemento]).concat(ana.nascimento);
+    expect(dadosPessoaisNaResposta(r, { contem: plantados, chavesPermitidas: ["contaId"] })).toEqual([]);
+    // (3) Nas linhas deste teste (só nelas: os nomes são os que ele criou), nem a alergia da Lia nem palavra do cadastro.
+    const minhas = r.comandas.filter((x) => x.contaId === ana.contaId || x.contaId === lia.contaId);
+    expect(minhas).toHaveLength(5);
+    expect(JSON.stringify(minhas)).not.toMatch(/amendoim|alergi|cpf|@exemplo|nascimento|telefone/i);
   });
 });
 
@@ -1043,7 +1060,7 @@ describe("a nota fiscal: o desconto do Clube e o prêmio no item (contador, 25/1
   // O worker fiscal com o papel do servidor (erp_worker: não lê nada do Clube da mesa, só a função do desconto).
   let worker: Banco;
   beforeAll(() => {
-    const u = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
+    const u = new URL(urlDoBancoDeTeste());
     u.searchParams.set("options", "-c role=erp_worker");
     worker = criarBanco(u.href, 2);
   });

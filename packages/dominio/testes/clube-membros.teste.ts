@@ -13,7 +13,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { criarBanco, sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
   apagarContaDoCliente,
@@ -53,7 +53,7 @@ import {
   VERSAO_DO_ACEITE_DO_CLUBE,
   type Ator,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, encerrarOsAbertos, prepararDados, telefoneDeTeste } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, encerrarOsAbertos, prepararDados, telefoneDeTeste, TODA_A_FILA } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -78,7 +78,7 @@ const REGRAS = { ligado: true, descontoPb: 500, todasAsCategorias: true, categor
 const negado = /permission denied|permissão negada/;
 
 function bancoDoPapel(papel: "erp_app" | "erp_worker"): Banco {
-  const u = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
+  const u = new URL(urlDoBancoDeTeste());
   u.searchParams.set("options", `-c role=${papel}`);
   return criarBanco(u.href, 3);
 }
@@ -408,7 +408,7 @@ describe("os carrinhos que não viraram compra", () => {
     const k = chave();
     await guardar(m, k, [{ produtoId: suco, quantidade: 1 }]);
     const p = await pagar(m, k, [{ produtoId: suco, quantidade: 1 }]);
-    const conf = await conferirPagamentosOnline(db, pix, { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, margemDeExpiracaoSegundos: -3600, porVolta: 10_000 } });
+    const conf = await conferirPagamentosOnline(db, pix, { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, margemDeExpiracaoSegundos: -3600, porVolta: TODA_A_FILA } });
     expect(conf.expirados).toBeGreaterThanOrEqual(1);
     const aviso = (await pix.pagar(p.txid)).aviso;
     expect((await tratarAvisoPix(app, pix, aviso)).resultados).toEqual(["cobranca_expirada"]);

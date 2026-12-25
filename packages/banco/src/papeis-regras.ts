@@ -162,12 +162,19 @@ export const PERMISSOES_DAS_TABELAS = `
     -- Totens de autoatendimento (migração 0118, decisão 0066, PR T1a): a gestão cadastra o totem, gera e encerra os códigos
     -- de pareamento e revoga, só nas colunas dela (o código sem a hora: o banco põe a hora e o prazo); nunca lê o sal, o
     -- resumo do código nem o do token do aparelho, nem as tentativas de pareamento (só as funções do banco, chamadas pelo
-    -- papel do totem, gravam o pareamento). O worker não precisa de nada delas por enquanto (o batimento entra no PR T1b).
+    -- papel do totem, gravam o pareamento). O worker não lê nenhuma delas: a vigia do sinal (PR T1b) é uma função do banco.
     REVOKE ALL ON totem, totem_codigo, totem_tentativa FROM erp_app, erp_worker;
     GRANT SELECT (id, unidade_id, nome, criado_em, criado_por, pareado_em, pareado_por, revogado_em, revogado_por),
       INSERT (unidade_id, nome, criado_por), UPDATE (revogado_em, revogado_por) ON totem TO erp_app;
     GRANT SELECT (id, totem_id, criado_em, criado_por, expira_em, encerrado_em, encerramento),
       INSERT (totem_id, sal, resumo, criado_por), UPDATE (encerrado_em, encerramento) ON totem_codigo TO erp_app;
+    -- Batimento do totem (migração 0121, PR T1b): a última conexão só a batida grava (função do papel do totem); os episódios
+    -- "sem sinal" e os lembretes só a vigia grava (função do worker). A gestão só LÊ a última conexão (Configurações, Totens)
+    -- e, dos episódios, o número e quando acabaram (o alerta do episódio que acabou aparece resolvido pelo sistema). O worker,
+    -- nenhuma delas (só a função).
+    REVOKE ALL ON totem_conexao, totem_sem_sinal, totem_sem_sinal_lembrete FROM erp_app, erp_worker;
+    GRANT SELECT (totem_id, ultima_em) ON totem_conexao TO erp_app;
+    GRANT SELECT (id, fim_em) ON totem_sem_sinal TO erp_app;
     -- Senha do dia (migração 0123, decisão 0066, PR T2b): só o gatilho da confirmação do totem grava (SECURITY DEFINER); a
     -- gestão e o worker só leem (a senha e o contador do dia, sem dado pessoal).
     REVOKE INSERT, UPDATE ON pedido_senha, pedido_senha_dia FROM erp_app, erp_worker;
@@ -217,7 +224,18 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE EXECUTE ON FUNCTION totem_pareamento_tentar(text, text, text), totem_pareamento_usar(bigint, text), totem_do_token(text),
       totem_acesso_recusado(text, integer, text) FROM erp_app, erp_worker;
     -- Migração 0123: dar a senha do dia é só do gatilho (ninguém chama); ler a senha do próprio pedido é só do totem.
-    REVOKE EXECUTE ON FUNCTION pedido_senha_dar(integer, timestamptz), totem_senha_do_pedido(integer, integer) FROM erp_app, erp_worker;
+    REVOKE EXECUTE ON FUNCTION pedido_senha_dar(integer, timestamptz), totem_senha_do_pedido(text, integer) FROM erp_app, erp_worker;
+    -- Migração 0121: a batida é só do papel do totem (FUNCOES_DO_TOTEM); a vigia do sinal (sem parâmetro), só do worker; a
+    -- regra com o instante (totem_sinal_vigiar_em), de nenhum papel (revisão do PR 440, B1: só a vigia e os testes, como dono).
+    REVOKE EXECUTE ON FUNCTION totem_batimento(text), totem_sinal_vigiar_em(timestamptz) FROM erp_app, erp_worker;
+    REVOKE EXECUTE ON FUNCTION totem_sinal_vigiar() FROM erp_app;
+    -- Migração 0124 (PR T3b, a conta do app no totem): ninguém lê nem grava os códigos do QR e as conexões direto. O totem
+    -- pede o QR, a situação e desconecta (FUNCOES_DO_TOTEM); o celular, pela loja, vê a prévia, conecta, vê a própria conexão e
+    -- desconecta (FUNCOES_DA_LOJA). A gestão e o worker não executam nenhuma (a revogação desconecta por um gatilho).
+    REVOKE ALL ON totem_conta_codigo, totem_conta_conexao FROM erp_app, erp_worker;
+    REVOKE EXECUTE ON FUNCTION totem_conta_sessao(text), totem_conta_arrumar(integer, timestamptz), totem_conta_codigo_novo(text, bytea),
+      totem_conta_situacao(text, bigint), totem_conta_encerrar(text, text), totem_conta_previa(text, text), totem_conta_conectar(text, text, uuid),
+      totem_conta_do_celular(text), totem_conta_sair_celular(text), totem_conta_confirmar(text) FROM erp_app, erp_worker;
 `;
 
 /**
@@ -472,6 +490,13 @@ export const FUNCOES_DA_LOJA: string[] = [
   // Só troca letras de um texto (sem tabela, sem SECURITY DEFINER): a única função do site que a loja executa.
   "site_slug(text)",
   "situacao_de_venda(integer, text, integer, timestamp with time zone)",
+  // A conta do app no totem (migração 0124, PR T3b; SECURITY DEFINER, estreitas): a prévia "Conectar ao Totem X?" (o totem
+  // pela referência opaca, nunca pelo número), conectar (código de uso único, 2 minutos, só daquele totem), a conexão aberta da própria conta e "Desconectar". Recebem o segredo
+  // da sessão da conta e acham tudo pelo resumo no banco; a loja não lê nem grava as tabelas.
+  "totem_conta_previa(text, text)",
+  "totem_conta_conectar(text, text, uuid)",
+  "totem_conta_do_celular(text)",
+  "totem_conta_sair_celular(text)",
   "turno_em(integer, timestamp with time zone)",
 ];
 
@@ -517,6 +542,9 @@ export function permissoesDaLoja(): string {
  *     mínimo. NUNCA: o Pago, a baixa de estoque, os tickets e a outbox (a confirmação é da gestão, pelo aviso do provedor, e do
  *     worker), o caixa, o financeiro, a auditoria (só pela função), as sessões, a conta do cliente, o Clube, o convênio e os
  *     segredos. Os gatilhos da 0120 recusam o que o papel do totem não pode, mesmo nas tabelas que ele grava.
+ *   - A conta do app no totem (migração 0124, PR T3b): o QR da conta, a situação da conexão e desconectar, por funções estreitas.
+ *   - A batida (migração 0121, PR T1b): `totem_batimento`, pelo resumo do token; grava só a última conexão do próprio totem,
+ *     no máximo uma vez a cada 20 s.
  * Nada de tabela temporária. Tabela nova que o totem precise usar entra AQUI (e no teste `totem-pedido.teste.ts`).
  */
 export const TABELAS_DO_TOTEM = {
@@ -525,10 +553,13 @@ export const TABELAS_DO_TOTEM = {
    * de pessoa), os horários, a estimativa da fila e as regras. E as tabelas do simulador do Pix (só homologação e testes).
    */
   ler: [
-    "adicional", "alergenico", "categoria", "combo_opcao", "combo_parte", "estimativa_config", "estoque_contagem", "estoque_contagem_fim",
-    "estoque_contagem_item", "estoque_linha", "estoque_lote", "estoque_margem_online", "ficha", "ficha_config", "ficha_item", "ficha_pendencia",
+    "adicional", "alergenico", "categoria", "combo_opcao", "combo_parte", "estimativa_config",
+    "estoque_lote", "estoque_margem_online", "ficha", "ficha_config", "ficha_item", "ficha_pendencia",
     "ficha_versao", "grupo_adicional", "horario_unidade", "horario_unidade_data", "horario_venda", "horario_venda_data", "ingrediente",
-    "ingrediente_alergenico", "ingrediente_conversao", "loja_online_config", "pausa_venda", "pix_simulador_pagamento", "producao_ticket",
+    "ingrediente_alergenico", "ingrediente_conversao", "loja_online_config",
+    // O simulador do Pix (só homologação e testes; nunca na produção, conferir-sem-simulador.sh): o "Cancelar" pergunta ao banco
+    // simulado se já foi pago (H42). São só os Pix de mentira.
+    "pix_simulador_pagamento", "producao_ticket",
     "produto", "produto_acabou", "produto_acabou_fim", "produto_grupo_adicional", "produto_tamanho", "produto_tempo_medido",
     "rodada_estimativa", "tipo_producao", "tipo_producao_capacidade_turno", "treino_ambiente", "turno", "unidade",
   ],
@@ -538,11 +569,19 @@ export const TABELAS_DO_TOTEM = {
    * pagamento) dos outros: o do próprio pedido vem pelas funções do banco (totem_cobranca, totem_chave_usada).
    */
   lerColunas: {
+    // Sem os textos livres da equipe (revisão do PR T2a, BAIXO 8): o motivo da contagem e da pausa, a observação da linha do
+    // estoque e a observação e os valores do fim da contagem. Só o que a disponibilidade lê.
+    estoque_contagem: ["id", "tipo", "area", "dia", "aberta_por", "aberta_em"],
+    estoque_contagem_fim: ["contagem_id", "situacao", "movimento_id", "por", "em"],
+    estoque_contagem_item: ["id", "contagem_id", "item_id", "local", "motivo"],
+    estoque_linha: ["item_id", "area", "saudavel", "emergencia", "abastecimento", "aviso_guardado", "alterado_por", "alterado_em"],
+    pausa_venda: ["id", "unidade_id", "canal", "categoria_id", "inicio", "ate", "criada_por", "encerrada_em", "encerrada_por"],
     // Da equipe, só o nome e se está ativa (a disponibilidade lê a ficha com o nome de quem a gravou, como a loja; H46).
     usuario: ["id", "nome", "ativo"],
     produto_foto: ["id", "produto_id", "ativa"],
     pedido: ["id", "unidade_id", "tipo", "mesa", "canal", "aberto_por", "aberto_em", "servico_porcento"],
-    pedido_item: ["id", "rodada_id", "produto_id", "quantidade", "escolha", "origem", "lancado_por", "lancado_em", "chave", "removido_por",
+    // Sem a chave do lançamento (3ª revisão do PR T2a, BAIXO 8): o totem não lança com chave (é a do carrinho de cada pedido).
+    pedido_item: ["id", "rodada_id", "produto_id", "quantidade", "escolha", "origem", "lancado_por", "lancado_em", "removido_por",
       "removido_em", "unitario_centavos", "total_centavos", "preco", "veio_de", "sessao_id", "removido_sessao"],
     pedido_fim: ["pedido_id", "situacao"],
     pedido_conta_evento: ["id", "pedido_id", "tipo"],
@@ -562,18 +601,29 @@ export const TABELAS_DO_TOTEM = {
    */
   gravar: {
     pedido: { inserir: ["unidade_id", "tipo", "canal", "nome", "aberto_por"], mudar: ["aberto_em"] },
-    pedido_rodada: { inserir: null, mudar: null, ler: true },
-    pedido_item: { inserir: null, mudar: null },
-    pedido_rodada_evento: { inserir: null },
+    // A rodada e o item por coluna, SEM as colunas de horário (criada_em, enviada_em, lancado_em, removido_em): o horário é
+    // sempre o do banco (4ª revisão do PR T2a, BAIXO 1). O estado da rodada entra na lista só para o gatilho dar a recusa
+    // certa (nasce "aberta" e nunca muda); mudar no item, só o preço gravado no "Pagar".
+    pedido_rodada: { inserir: ["pedido_id", "numero", "estado", "criada_por"], mudar: ["estado"], ler: true },
+    pedido_item: {
+      inserir: ["rodada_id", "produto_id", "quantidade", "escolha", "observacao", "origem", "cliente", "lancado_por", "sessao_id", "chave",
+        "unitario_centavos", "total_centavos", "preco"],
+      mudar: ["unitario_centavos", "total_centavos", "preco"],
+    },
+    // O horário do histórico, da reserva e do fim da reserva é sempre o do banco (RC-17; 3ª revisão do PR T2a, MÉDIO 2): o
+    // totem não grava a coluna `em`. O autor, os gatilhos da 0120 conferem (o autor técnico do totem).
+    pedido_rodada_evento: { inserir: ["rodada_id", "de", "para", "por"] },
     pedido_fim: { inserir: ["pedido_id", "situacao", "por"] },
-    estoque_item: { inserir: null, mudar: null, ler: true },
+    // O item do estoque que falta nasce vazio, só com o que diz qual é (revisão do PR T2a, MÉDIO 3; o gatilho confere também).
+    estoque_item: { inserir: ["ingrediente_id", "preparo_id", "area_preparo"], mudar: ["atualizado_em"], ler: true },
     estoque_saldo: { mudar: ["quantidade"], ler: true },
-    estoque_reserva: { inserir: null, mudar: ["expira_em"], ler: true },
+    // A reserva: o "FOR UPDATE" pede a permissão de mudar o prazo; o gatilho recusa a mudança de verdade.
+    estoque_reserva: { inserir: ["rodada_id", "expira_em", "por"], mudar: ["expira_em"], ler: true },
     estoque_reserva_linha: { inserir: null, ler: true },
-    estoque_reserva_fim: { inserir: null, ler: true },
+    estoque_reserva_fim: { inserir: ["reserva_id", "situacao", "por"], ler: true },
     loja_pedido: { inserir: ["pedido_id", "chave", "receber", "subtotal_centavos", "taxa_entrega_centavos", "desconto_centavos", "total_centavos", "ponto_de_venda", "totem_id"] },
     loja_pagamento: { inserir: ["loja_pedido_id", "forma", "provedor", "valor_centavos"], mudar: ["estado", "txid", "copia_e_cola", "expira_em", "motivo", "encerrado_em"] },
-    pix_simulador_cobranca: { inserir: null, mudar: null, ler: true },
+    pix_simulador_cobranca: { inserir: ["txid", "valor_centavos", "expira_em"], ler: true },
   } as Record<string, { inserir?: string[] | null; mudar?: string[] | null; ler?: boolean }>,
 };
 
@@ -583,8 +633,16 @@ export const FUNCOES_DO_TOTEM: string[] = [
   "totem_pareamento_usar(bigint, text)",
   "totem_do_token(text)",
   "totem_acesso_recusado(text, integer, text)",
-  // A senha do dia do próprio pedido (migração 0123): nem a tabela, nem o volume do dia.
-  "totem_senha_do_pedido(integer, integer)",
+  // A senha do dia do próprio pedido (migração 0123), pelo token do aparelho e pela cobrança: nem a tabela, nem o volume do dia.
+  "totem_senha_do_pedido(text, integer)",
+  "totem_batimento(text)",
+  // A conta do app no totem (migração 0124, PR T3b): o QR de uso único, a situação (só o primeiro nome e os pontos, H15) e
+  // desconectar (H16). Pelo resumo do token do aparelho, como as de cima.
+  "totem_conta_codigo_novo(text, bytea)",
+  "totem_conta_situacao(text, bigint)",
+  "totem_conta_encerrar(text, text)",
+  // H78 (revisão do PR 442, M1): "Sou eu" na pergunta da conexão que chegou.
+  "totem_conta_confirmar(text)",
   // O pedido (migração 0120): o autor técnico do totem (sem ler o cadastro da equipe) e a conferência do pedido do totem,
   // que o gatilho do loja_pedido chama (SECURITY DEFINER: lê o cadastro dos totens, que o papel não lê).
   "totem_autor_tecnico()",
@@ -592,7 +650,7 @@ export const FUNCOES_DO_TOTEM: string[] = [
   // O próprio pedido (revisão do PR T2a, A1): se a linha é do pedido do totem (os gatilhos chamam), a cobrança do totem, a chave
   // do carrinho já usada e os pedidos do totem na última hora (H40).
   "totem_alvo_proprio(text, bigint)",
-  "totem_cobranca(integer, integer)",
+  "totem_cobranca(text, integer)",
   "totem_chave_usada(text)",
   "totem_pedidos_na_hora(integer)",
   // A reserva e o envio conferem o autor técnico da loja (o gatilho do fim do pedido e o recusarPedidoOnline): só o id e o nome.

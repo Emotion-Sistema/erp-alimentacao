@@ -60,7 +60,7 @@ export type CobrancaDoTotem = {
 /** Só o provedor confirma (a tela só lê). */
 export type SituacaoNoTotem =
   | { estado: "aguardando"; valorCentavos: number; copiaECola: string | null; venceEm: string | null }
-  /** `senha`: a senha do dia da unidade ("047"; T2b, migração 0123), dada na liberação para a cozinha. */
+  /** `senha`: a senha do dia da unidade ("047"; T2b, migração 0123), dada na confirmação do pagamento. */
   | { estado: "pago"; pedidoId: number; senha: string; pagoEm: string; previsao: PrevisaoNoTotem | null }
   | { estado: "vencido" }
   | { estado: "cancelado" }

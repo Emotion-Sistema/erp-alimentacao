@@ -210,6 +210,11 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   // nenhum aviso saindo para provar que ela funciona (o par do Web Push não é o do kit de recuperação?). Vem do worker, não
   // do vigia; vai para os mesmos cargos da operação (sócios, gerente geral, administrador e programador).
   "operacao.avisos_chave": { icone: "escudo", titulo: "Avisos no celular recusados", comoSai: "mao", destinos: [] },
+  // Totens de autoatendimento (decisão 0066, PR T1b, H51): o totem parou de bater com a loja aberta, e voltou. Vão aos gerentes
+  // e a quem gerencia os totens. Sem tela de destino: o gerente (não sócio) recebe e não abre Configurações, Totens (um
+  // destino esconderia o alerta dele); o que fazer está no texto.
+  "totem.sem_sinal": { icone: "sino", titulo: "Totem sem sinal", comoSai: "mao", destinos: [] },
+  "totem.voltou": { icone: "sino", titulo: "Totem voltou", comoSai: "mao", destinos: [] },
 };
 
 /** Tipos que só saem da lista com a ação feita ou com "Dar ciência" (o servidor recusa "Resolver"). */

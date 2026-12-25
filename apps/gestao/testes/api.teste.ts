@@ -3,7 +3,7 @@
  * alçada. Mesmas funções que o Next usa em app/api/.../route.ts.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { criarBanco, type Banco } from "@erp/banco";
+import { criarBanco, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { cpfFicticio, semear, SENHA_DE_TESTE } from "@erp/dominio";
 import { noMesmoMinutoDoRelogio } from "../../../packages/dominio/testes/apoio";
 import { entrarNaSessao, esquecerSaudeGuardada, novoUsuario, quemSouEu, sairDaSessao, saude, SAUDE_POR_MINUTO, usarBanco, verUsuarios } from "../src/servidor/rotas";
@@ -13,7 +13,7 @@ let db: Banco;
 let unidadeId: number;
 
 beforeAll(async () => {
-  db = criarBanco(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste", 5);
+  db = criarBanco(urlDoBancoDeTeste(), 5);
   usarBanco(() => db);
   ({ unidadeId } = await semear(db));
 });

@@ -23,8 +23,9 @@ As rotas ficam em `app/api/totem/...` e só repassam para `servidor/rotas.ts` (r
 | `GET /api/totem/pagamento/[id]` | Situação do pagamento (só o provedor confirma) |
 | `POST /api/totem/pagamento/[id]/cancelar` | Cancela o que ainda não foi pago |
 
-Toda rota (menos o pareamento) começa por `exigirTotem`. Banco: `DATABASE_URL_TOTEM`, no papel `erp_totem` (senha em
-`ERP_SENHA_TOTEM`, só no cofre); sem ela, o totem fica fora do ar. `ERP_TOTEM_UNIDADE`: a unidade deste servidor.
+Toda rota (menos o pareamento) começa por `exigirTotem`. Banco: `DATABASE_URL_TOTEM` (desenvolvimento) ou o `DATABASE_URL` do contêiner (homologação), sempre no papel `erp_totem` (senha em
+`ERP_SENHA_TOTEM`, só no cofre); sem ela, o totem fica fora do ar. `ERP_TOTEM_UNIDADE`: a unidade deste servidor
+(na partida, `instrumentation.ts` confere que ela existe no banco; se não existe, o servidor não sobe; na homologação o `atualizar.sh` a deriva).
 `CONFIAR_PROXY=1` só atrás do nosso proxy (o IP do pareamento). A fonte real (`fonte/servidor.ts`) é ligada na montagem com
 `NEXT_PUBLIC_TOTEM_FONTE=servidor`; sem isso vale a fictícia. Ainda não vêm do servidor (PR que liga as telas): fotos,
 "Combina com", atalhos do almoço, cozinha cheia, chamar atendente, comprovante e os ingredientes para tirar.
@@ -43,11 +44,18 @@ Interface `FonteDoTotem` (tudo assíncrono; dinheiro em centavos inteiros):
 | `situacaoDoPagamento(id)` | `aguardando`, `pago` (com senha, previsão e comprovante), `vencido` ou `devolvido`. Só a fonte confirma |
 | `cancelar(id)` | Recomeçar, Cancelar, inatividade |
 | `chamarAtendente(tela)` | Avisa a equipe (H25) |
+| `qrDaConta()` | "Tenho o app" (T3b, H11): QR de uso único, 2 min, só deste totem; o anterior deixa de valer |
+| `situacaoDaConta(codigoId)` | `aguardando` (o QR vale), `conectado` (SÓ primeiro nome e pontos, H15) ou `livre` |
+| `confirmarConta()` | H78: "Sou eu". A conta que chegou (`situacaoDaConta` = `confirmar`, só o primeiro nome) só vale depois disso |
+| `desconectarConta(motivo)` | H16: `sair`, `inatividade`, `cancelar`, `pagar`; `nao_sou_eu` (H78); e `reinicio` ao abrir o totem |
+| `batimento(estado?)` | "Estou vivo" a cada 30 s (PR T1b, H50), pelo relógio de `fonte/batimento.ts`, **só com a fonte de verdade** (com a fictícia o relógio nem liga). O estado de papel, impressora e maquininha é opcional e ignorado até haver hardware (H53) |
 
 `fonte/index.ts` escolhe a implementação. **Hoje é a FICTÍCIA** (`fonte/ficticia.ts` e `fonte/dados-ficticios.ts`):
 produtos e preços de exemplo do protótipo, alérgenos de exemplo, Pix que "paga" sozinho em 9 s. A tela mostra a marca
 "Dados de exemplo". Para revisar as telas (só na fictícia): `?horario=manha|almoco|tarde|noite` e
-`?simular=cheia,semrede,pixvence,devolucao`.
+`?simular=cheia,semrede,pixvence,devolucao`. Conta do app: o QR de exemplo "conecta" sozinho em 6 s como Ana, 320 pontos;
+`?simular=appvence` (ninguém conecta: o QR vence em 2 min), `semclube` (sem pontos) e `celularsai` (o celular desconecta 20 s
+depois), `qrperdido` (o celular conecta sem a tela ver; ao pedir outro QR, a tela assume a conta).
 
 A fonte real (T2a) já existe (veja acima); falta a **T2b** (senha diária) e ligar as telas a ela.
 
@@ -56,7 +64,7 @@ Duas páginas que só LEEM, pela fonte `FonteDoPainel` (`fonte/painel.ts`; `font
 
 | Método | Para quê |
 |---|---|
-| `filaDoPainel(unidadeId)` | Senhas "Preparando" (ordem de entrada) e "Pronto" (a mais nova primeiro), com hora do pronto e **só o primeiro nome** (H4/H15). A fonte já tira quem retirou ou passou de `MINUTOS_NO_PRONTO` (hipótese: 5 min, a confirmar). Falha sem conexão |
+| `filaDoPainel(unidadeId)` | Senhas "Preparando" (ordem de entrada) e "Pronto" (a mais nova primeiro), com hora do pronto e **só o primeiro nome** (H4/H15). A fonte já tira quem retirou ou passou de `MINUTOS_NO_PRONTO` (5 min, decidido pelo responsável em 26/12/2026). Falha sem conexão |
 | `acompanharPedido(codigo)` | Senha, etapa (Recebido · Preparando · Pronto), previsão e se já foi retirado. **Nenhum dado pessoal** (nem o nome), valor ou item. Código desconhecido: `{ encontrado: false }` |
 
 - **`/painel`**: TV deitada (1920 x 1080, encaixada por escala). Lê a cada 3 s. A senha que fica pronta entra suave, uma
@@ -77,11 +85,33 @@ tempo; a leitura pública tem limite de requisições e responde igual para cód
 produção (E14/E15) e a previsão da mesma conta do acompanhamento da E28; "retirado" vem da baixa no balcão. O QR da tela
 final passa a vir pronto em `comprovante.acompanharQr`.
 
+## Conta do app (T3b, primeira parte)
+O cartão "Tem o app E-MOTION?" do início e a tecla "Tenho o app" do topo mostram o QR; o celular confirma na página `/totem`
+da loja. Chegando a conta, o totem pergunta "Você é Ana?" (H78: só vale depois de "Sou eu"; "Não sou eu" desconecta e mostra
+um QR novo). Confirmada, a tela fica em "Onde você vai comer?" e mostra só o primeiro nome e os pontos; "Sair", 90 s sem toque,
+cancelar e pagar desconectam (H16). Regras e hipóteses (H70 a H77) no último adendo da decisão 0066.
+
+**Fonte real (quando o app do totem falar com o servidor)**: as três operações são as funções do domínio
+`qrDaContaNoTotem`, `situacaoDaContaNoTotem` e `desconectarContaDoTotem` (`packages/dominio/src/totem-conta.ts`), no papel
+`erp_totem`, com o token do cookie do aparelho. Rotas previstas, todas com `conferirOrigem`, corpo pequeno, sem cache e limite
+de requisições **por aparelho** (os totens saem pelo mesmo IP):
+- `POST /api/totem/conta/qr` → `{ codigoId, endereco, qrImagem, venceEm }`, com `endereco = enderecoDoQrDaConta(<endereço
+  público da loja>, codigo)` e o QR desenhado no servidor (o código não volta de novo);
+- `GET /api/totem/conta?codigo=<codigoId>` → `situacaoDaContaNoTotem`;
+- `POST /api/totem/conta/confirmar` → `confirmarContaNoTotem` ("Sou eu", H78);
+- `POST /api/totem/conta/sair` com `{ "motivo": "sair" | "inatividade" | "cancelar" | "pagar" | "reinicio" }`.
+Com o motor da T2a, o pagamento confirmado pelo provedor também deve desconectar no servidor (hoje a tela pede ao ver "pago").
+
 ## Telas
 Descanso por horário · Onde você vai comer? · Cardápio · Produto (alérgenos e "Combina com" em folha) · Observação ·
 Seu pedido (sem recomendações; talheres no Levar) · Nome para chamar · Como pagar · Pix · Pedido confirmado · Pix venceu ·
 Pago, mas acabou · Cancelado · Fora do ar. Janelas: inatividade (aviso aos 75 s, volta aos 90 s), acessibilidade (letra
 maior, alto contraste, tela mais baixa) e chamar atendente.
+
+## Homologação
+`https://totem.187-53-114-38.sslip.io` (serviço `totem` em `infra/homologacao/compose.yml`, com a fonte fictícia). O
+contêiner recebe o banco pelo papel `erp_totem` (só as funções do aparelho; senha `ERP_SENHA_TOTEM`, gerada no servidor),
+ainda sem uso pela tela. Detalhes no último adendo da decisão 0066.
 
 ## Testes
 - `pnpm teste` inclui `apps/totem/testes/` (fonte fictícia, dinheiro e "só tela").

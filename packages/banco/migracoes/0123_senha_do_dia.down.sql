@@ -7,7 +7,7 @@ BEGIN
   END IF;
 END $$;
 
-DROP FUNCTION totem_senha_do_pedido(integer, integer);
+DROP FUNCTION totem_senha_do_pedido(text, integer);
 DROP TRIGGER loja_pagamento_senha_do_dia ON loja_pagamento;
 DROP FUNCTION loja_pagamento_senha_do_dia();
 DROP FUNCTION pedido_senha_dar(integer, timestamptz);

@@ -4,7 +4,7 @@
  * A tela do totem não calcula preço, não decide o que está à venda, não confirma pagamento e não gera senha: tudo isso
  * vem por esta interface. Hoje a implementação é a FICTÍCIA (`ficticia.ts`, produtos de exemplo, nada real). Os próximos
  * PRs trocam a implementação, sem mudar a tela:
- *  - T1a (aparelho pareado): identidade do totem e `situacao()` real;
+ *  - T1a (aparelho pareado): identidade do totem e `situacao()` real; T1b: `batimento()` (a fictícia não chama nada);
  *  - T2a (motor "pagar antes do preparo"): `cardapio()`, `revisar()`, `pagarComPix()`, `situacaoDoPagamento()` e
  *    `cancelar()` pelo servidor (preço e horário da loja, reserva, confirmação só pelo provedor);
  *  - T2b (senha e origem): a senha do dia da unidade ("047") vem em `situacaoDoPagamento()` (migração 0123).
@@ -196,6 +196,49 @@ export type SituacaoDoPagamento =
   /** Pago, mas um item acabou no instante do pagamento: devolução automática. */
   | { estado: "devolvido"; numero: string };
 
+/**
+ * A conta do app no totem (PR T3b; H11 a H16). O QR leva ao celular um código de uso único que vale 2 minutos e só para
+ * este totem; na fonte real, `endereco` é a página do totem na loja com o código depois do "#".
+ */
+export type QrDaConta = {
+  /** Número do código (só para perguntar a situação; não é o código). */
+  codigoId: string;
+  /** O que vai no QR. */
+  endereco: string;
+  /** Imagem do QR pronta (data URL vinda do servidor). Nulo na fonte fictícia: a tela desenha um QR de exemplo. */
+  qrImagem: string | null;
+  /** Data e hora (ISO) em que o código vence. */
+  venceEm: string;
+};
+
+/** H15: o totem só sabe o primeiro nome e, se a pessoa é do Clube, os pontos. Nunca telefone, e-mail, CPF ou endereço. */
+export type ContaNoTotem = { primeiroNome: string; pontos: number | null };
+
+export type SituacaoDaConta =
+  /** Nada ligado. `fim`: o QR que venceu (ou foi trocado) ou a conexão que acabou (ex.: "Desconectar" no celular). */
+  | { estado: "livre"; fim: "vencido" | "desconectado" | null }
+  | { estado: "aguardando"; venceEm: string }
+  /**
+   * H78: uma conta conectou e o totem pergunta "Você é <primeiro nome>?". Ainda não vale (sem pontos, nada no topo): quem
+   * fotografou o QR na fila não entra no pedido de outra pessoa.
+   */
+  | { estado: "confirmar"; primeiroNome: string }
+  | { estado: "conectado"; conta: ContaNoTotem };
+
+/** H16: sair, 90 s sem toque, cancelar, pagar; o totem que abre de novo; e "Não sou eu" (H78). */
+export type MotivoParaDesconectar = "sair" | "inatividade" | "cancelar" | "pagar" | "reinicio" | "nao_sou_eu";
+
+/**
+ * H29 e H53 da 0066: papel, impressora e maquininha. A batida já aceita este estado, OPCIONAL, mas ele é ignorado até existir
+ * o aparelho escolhido e testado na loja (RC-04). Nenhuma compatibilidade com equipamento é presumida. Os mesmos nomes de
+ * `EstadoDoAparelhoDoTotem` (packages/dominio/src/totens-comum.ts; o app não importa o domínio).
+ */
+export type EstadoDoAparelho = {
+  papel?: "ok" | "acabando" | "acabou";
+  impressora?: "ok" | "parada";
+  maquininha?: "ok" | "desligada";
+};
+
 export interface FonteDoTotem {
   /** Verdadeiro na implementação de exemplo (a tela mostra a marca "exemplo"). */
   readonly ficticia: boolean;
@@ -212,4 +255,17 @@ export interface FonteDoTotem {
   cancelar(cobrancaId: string | null): Promise<void>;
   /** H25: avisa a equipe. */
   chamarAtendente(tela: string): Promise<void>;
+  /** "Tenho o app" (H11): um QR novo, que vale 2 minutos e uma vez só (o anterior deste totem deixa de valer). */
+  qrDaConta(): Promise<QrDaConta>;
+  /** Pergunta a situação: o QR ainda vale, a conta conectou (só primeiro nome e pontos, H15) ou nada ligado. */
+  situacaoDaConta(codigoId: string | null): Promise<SituacaoDaConta>;
+  /** "Sou eu" (H78): a conta que chegou passa a valer. Devolve a situação (conectado, com o primeiro nome e os pontos). */
+  confirmarConta(): Promise<SituacaoDaConta>;
+  /** Desconecta a conta e encerra o QR aberto (H16). */
+  desconectarConta(motivo: MotivoParaDesconectar): Promise<void>;
+  /**
+   * Batimento (PR T1b, H50): o "estou vivo" do aparelho, a cada 30 s (`fonte/batimento.ts`), SÓ na fonte de verdade: a
+   * fictícia não chama nada. Sem batida há 3 minutos, com a loja aberta, a gestão recebe o alerta "totem sem sinal".
+   */
+  batimento(estado?: EstadoDoAparelho): Promise<void>;
 }

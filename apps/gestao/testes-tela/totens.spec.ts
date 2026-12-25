@@ -3,13 +3,13 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { consultar, entrar, janelaEmGaveta, semEstouroDeLargura, sql } from "./ajudas";
-import { BANCO } from "./playwright.config";
+import { BANCO_DO_TOTEM } from "./playwright.config";
 
 /**
  * Configurações, Totens (decisão 0066, PR T1a; skill tela-da-gestao): o sócio pareia um totem pela gaveta (o código
- * aparece só ali), o aparelho digita o código (pelo domínio: o app do totem chega no T3a), a lista mostra a situação com a
- * palavra, "Gerar outro código" e "Revogar" com confirmação; o gerente (não sócio) não vê a seção e a API recusa (H35);
- * fotos nos 3 tamanhos, no claro e no escuro. Só dados fictícios.
+ * aparece só ali), o aparelho digita o código (pelo domínio, com o login do erp_totem: a tela do totem ainda não pareia), a
+ * lista mostra a situação com a palavra, "Gerar outro código" e "Revogar" com confirmação; o gerente (não sócio) não vê a
+ * seção e a API recusa (H35); o sinal do totem e a última conexão (PR T1b); fotos nos 3 tamanhos, no claro e no escuro. Só dados fictícios.
  */
 test.describe.configure({ mode: "serial" });
 
@@ -17,10 +17,11 @@ const PASTA = join(import.meta.dirname, "..", "test-results", "telas-totens");
 const s = Math.random().toString(36).slice(2, 6);
 const FORMATO = /^[2-9A-HJKMNP-Z]{5}-[2-9A-HJKMNP-Z]{5}$/;
 
-function parear(codigo: string): { id: number; nome: string } {
-  const saida = execFileSync("pnpm", ["exec", "tsx", "apps/gestao/testes-tela/totens-dados.ts", "parear", codigo], {
+function parear(codigo: string, modo: "parear" | "parear-e-bater" = "parear"): { id: number; nome: string } {
+  const saida = execFileSync("pnpm", ["exec", "tsx", "apps/gestao/testes-tela/totens-dados.ts", modo, codigo], {
     cwd: join(import.meta.dirname, "..", "..", ".."),
-    env: { ...process.env, DATABASE_URL: BANCO },
+    // O aparelho pelo papel dele (erp_totem, login de verdade), como o app do totem fará: só as funções do aparelho.
+    env: { ...process.env, DATABASE_URL: BANCO_DO_TOTEM },
     encoding: "utf8",
   });
   return JSON.parse(saida.trim().split("\n").at(-1)!) as { id: number; nome: string };
@@ -72,6 +73,9 @@ test("sócio: parear pela gaveta, o aparelho digita o código, gerar outro códi
   await expect(item).toContainText("Pareado");
   await expect(item).toContainText("com o código gerado por");
   await expect(item.getByRole("button", { name: "Gerar outro código" })).toHaveCount(0);
+  // PR T1b: pareado e ainda sem batida, o sinal diz que espera a primeira conexão.
+  await expect(page.getByTestId(`sinal-do-totem-${t.id}`)).toHaveText("Esperando a primeira conexão");
+  await expect(page.getByTestId(`ultima-conexao-${t.id}`)).toHaveText("Ainda não se conectou.");
 
   // Outro totem, que fica sem parear: "Gerar outro código" abre a gaveta com um código novo.
   const nome2 = `Totem do caixa ${s}`;
@@ -107,6 +111,33 @@ test("sócio: parear pela gaveta, o aparelho digita o código, gerar outro códi
   await semEstouroDeLargura(page);
 });
 
+test("sinal do totem (PR T1b): com sinal logo depois da batida; sem sinal e \"há X min\" quando o aparelho some", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await entrar(page, "gerente.geral", true);
+  await page.goto("/configuracoes?secao=totens");
+  const nome = `Totem do sinal ${s}`;
+  await page.getByTestId("parear-totem").click();
+  const gaveta = page.getByTestId("gaveta-totem");
+  await gaveta.getByTestId("nome-do-totem").fill(nome);
+  await gaveta.getByTestId("gerar-codigo-do-totem").click();
+  const codigo = (await gaveta.getByTestId("codigo-do-totem-texto").textContent())!.trim();
+  await gaveta.getByRole("button", { name: "Pronto" }).click();
+  const t = parear(codigo, "parear-e-bater");
+  await page.reload();
+  const sinal = page.getByTestId(`sinal-do-totem-${t.id}`);
+  await expect(sinal).toHaveText("Com sinal");
+  await expect(sinal).toHaveAttribute("data-situacao", "ok");
+  await expect(page.getByTestId(`ultima-conexao-${t.id}`)).toHaveText("Última conexão: há menos de 1 min.");
+  // O aparelho some há 12 minutos (só no banco de teste, com os gatilhos desligados nesta conexão).
+  sql(`SET session_replication_role = replica; UPDATE totem_conexao SET ultima_em = now() - interval '12 minutes 5 seconds' WHERE totem_id = ${t.id}`);
+  await page.reload();
+  await expect(sinal).toHaveText("Sem sinal");
+  await expect(sinal).toHaveAttribute("data-situacao", "urgente");
+  await expect(page.getByTestId(`ultima-conexao-${t.id}`)).toHaveText("Última conexão: há 12 min. Confira se o aparelho está ligado e com internet.");
+  await foto(page, "computador-sem-sinal-claro");
+  await semEstouroDeLargura(page);
+});
+
 test("gerente (não sócio): sem a seção Totens, a tela diz que o cargo não permite e a API recusa", async ({ page }) => {
   await entrar(page, "gerente");
   await page.goto("/configuracoes?secao=totens");
@@ -131,6 +162,9 @@ test("fotos: celular, tablet e computador, no claro e no escuro (a gaveta vira f
         await page.setViewportSize({ width: tam.width, height: tam.height });
         await page.goto("/configuracoes?secao=totens");
         await expect(page.getByTestId("lista-de-totens")).toBeVisible();
+        // O totem sem sinal do teste anterior: o selo e a última conexão cabem em cada tamanho (PR T1b).
+        await expect(page.getByText("Sem sinal", { exact: true }).first()).toBeVisible();
+        await expect(page.getByText(/Última conexão: há 1[2-9] min\./).first()).toBeVisible();
         await semEstouroDeLargura(page);
         await foto(page, `${tam.nome}-lista-${tema}`);
         await page.getByTestId("parear-totem").click();

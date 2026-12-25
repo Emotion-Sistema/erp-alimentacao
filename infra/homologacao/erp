@@ -59,7 +59,8 @@ case "${1:-ajuda}" in
         echo "envelope lacrado no cofre. Não mande por chat nem e-mail. Sem isto, o backup não pode ser lido."
         echo; echo "----- arquivo inteiro: /opt/erp/segredos/backup.env -----"; cat "$RAIZ/segredos/backup.env"
         # Do erp.env, só as chaves que o servidor restaurado precisa iguais (infra/backup/kit.sh): a que cifra o segundo
-        # fator, o Pix e os CPFs no banco, e o par do Web Push dos avisos no celular. As senhas do banco e o ERP_DOMINIO
+        # fator, o Pix e os CPFs no banco, a do Clube (CPF dos membros), a do código da entrega e o par do Web Push dos
+        # avisos no celular. As senhas do banco e o ERP_DOMINIO
         # ficam as do servidor novo (a restauração acerta a do superusuário; LEIA-ME.md).
         # shellcheck source=infra/backup/kit.sh
         . "$CODIGO/infra/backup/kit.sh"
@@ -71,7 +72,7 @@ case "${1:-ajuda}" in
       colar-kit)
         # shellcheck source=infra/backup/kit.sh
         . "$CODIGO/infra/backup/kit.sh"
-        echo "Cole as linhas do kit (ERP_CHAVE_SEGREDOS e as duas ERP_WEB_PUSH_CHAVE_*) e aperte Enter numa linha vazia."
+        echo "Cole as linhas do kit (ERP_CHAVE_SEGREDOS, ERP_CHAVE_CLUBE, ERP_CHAVE_ENTREGA e as duas ERP_WEB_PUSH_CHAVE_*) e aperte Enter numa linha vazia."
         echo "O que você colar NÃO aparece na tela (de propósito); aparece só o nome de cada linha recebida."
         colar_kit "$RAIZ/segredos/erp.env" </dev/tty || exit 1 ;;
       *) echo "uso: erp backup situacao | agora [completo|diferencial] | verificar | restaurar --ultimo|--ate \"AAAA-MM-DD HH:MM\" [...] | proteger | ligar | kit | colar-kit"; exit 1 ;;

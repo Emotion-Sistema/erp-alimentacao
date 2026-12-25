@@ -8,7 +8,7 @@
 #                     restaura no lugar (nada é apagado)
 #   --aceitar-lacuna  só com --ultimo: falta um pedaço do registro no destino; restaura até antes do buraco, sabendo
 #                     que perde o que veio depois
-#   --ligar           no fim, liga gestão, loja, site e Caddy, com confirmação explícita: o envio do registro fica
+#   --ligar           no fim, liga gestão, loja, site, totem e Caddy, com confirmação explícita: o envio do registro fica
 #                     DESLIGADO até o proteger (o que for feito antes dele só fica protegido pelo completo novo do
 #                     proteger). O worker NÃO liga (nem notas fiscais, tickets ou Pix saem) até o "erp backup proteger".
 #   --sim             não pergunta nada (ensaio)
@@ -66,6 +66,13 @@ perguntar() {
 
 backup_ligado || falha "falta o arquivo do backup ($ERP_BACKUP_ENV). Copie-o do kit de recuperação (LEIA-ME.md)."
 [ -f "$ERP_SEGREDOS" ] || falha "falta o arquivo de segredos do sistema ($ERP_SEGREDOS). Copie-o do kit de recuperação."
+# As senhas dos papéis que o compose exige (":?"): sem uma delas, nada do compose sobe (nem o banco). Quem as cria é o
+# preparo (servidor novo) ou o atualizador (servidor antigo); o kit só traz as chaves (dos segredos, do Clube, da entrega)
+# e o par do Web Push (infra/backup/kit.sh).
+for v in ERP_SENHA_LOJA ERP_SENHA_TOTEM; do
+  grep -qE "^$v=.+" "$ERP_SEGREDOS" ||
+    falha "falta $v em $ERP_SEGREDOS (senha do papel da loja ou do totem, gerada no próprio servidor). Rode o preparo (preparar-servidor.sh) ou 'erp atualizar', que criam as que faltam, e restaure de novo."
+done
 [ -n "$ERP_VERSAO" ] || falha "não sei a versão do sistema (ERP_VERSAO ou $ERP_RAIZ/estado/atual)."
 docker image inspect "erp-app:$ERP_VERSAO" >/dev/null 2>&1 || falha "falta a imagem do sistema erp-app:$ERP_VERSAO (no servidor novo: rode o preparo antes)."
 # Servidor novo: a imagem do banco com o pgBackRest ainda não existe (o preparo sobe o postgres:16 puro).
@@ -246,8 +253,8 @@ terminar
 # ---------- 7. migrações e papéis ----------
 comecar migracoes "Conferindo migrações e papéis do banco com a versão do sistema"
 # Servidor novo: o banco restaurado guarda a senha do superusuário do servidor ANTIGO. Acerta para a deste servidor (por
-# dentro do contêiner, sem senha; a senha vai pela entrada, nunca na linha de comando). Assim o kit só precisa da chave
-# dos segredos do aplicativo.
+# dentro do contêiner, sem senha; a senha vai pela entrada, nunca na linha de comando). Assim o kit só precisa das chaves
+# do aplicativo (infra/backup/kit.sh), não das senhas do banco.
 senha_postgres="$(grep -E '^ERP_SENHA_POSTGRES=' "$ERP_SEGREDOS" | cut -d= -f2-)"
 [[ "$senha_postgres" =~ ^[A-Za-z0-9]+$ ]] || falha "ERP_SENHA_POSTGRES ausente ou com caractere estranho em $ERP_SEGREDOS."
 echo "ALTER ROLE postgres PASSWORD '$senha_postgres';" | compose exec -T banco psql -U postgres -d postgres -q -v ON_ERROR_STOP=1 >/dev/null ||
@@ -300,8 +307,9 @@ terminar
 if [ "$ligar" = 1 ]; then
   comecar ligar "Ligando os aplicativos (sem o worker)"
   perguntar "ATENÇÃO: NÃO LANCE PEDIDOS antes do 'erp backup proteger': a cozinha não recebe pedidos até lá (o worker continua parado; nenhuma nota fiscal, ticket ou consulta de Pix sai). E o envio contínuo do registro está DESLIGADO: o que for feito agora só fica protegido pelo backup completo que o proteger faz."
+  servicos="${ERP_RESTAURAR_SERVICOS:-gestao loja site totem caddy}"
   # shellcheck disable=SC2086
-  compose up -d --no-deps ${ERP_RESTAURAR_SERVICOS:-gestao loja site caddy}
+  compose up -d --no-deps $servicos
   # Confere a gestão DENTRO do contêiner, sem o Caddy, de propósito: num servidor novo (situação A do LEIA-ME) o domínio
   # ainda aponta para o antigo até o passo 9, e o Caddy só consegue o certificado depois disso; esperar o HTTPS aqui
   # pararia a restauração sem defeito nenhum. Quem testa pelo HTTPS (o ensaio) espera o Caddy por conta própria.
@@ -313,6 +321,16 @@ if [ "$ligar" = 1 ]; then
   [ "$ok" = 1 ] || falha "a gestão não respondeu à saúde depois de ligar."
   echo "    gestão respondendo com o banco restaurado (conferido dentro do servidor; o endereço HTTPS pode levar mais alguns"
   echo "    segundos para o certificado e, num servidor novo, só funciona depois de apontar o domínio para ele)"
+  # O totem (decisão 0066), também por dentro: a página da tela responde.
+  if [[ " $servicos " == *" totem "* ]]; then
+    ok=0
+    for _ in $(seq 1 90); do
+      if compose exec -T totem node -e 'fetch("http://127.0.0.1:3003/").then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))' 2>/dev/null; then ok=1; break; fi
+      sleep 2
+    done
+    [ "$ok" = 1 ] || falha "o totem não respondeu depois de ligar."
+    echo "    totem respondendo (conferido dentro do servidor)"
+  fi
   terminar
 fi
 

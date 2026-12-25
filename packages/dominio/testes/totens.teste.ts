@@ -9,12 +9,15 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { criarBanco, sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
   cadastrarTotem,
   CODIGO_DO_TOTEM_NAO_SERVIU,
+  CODIGOS_DO_TOTEM_POR_HORA,
   codigoDoTotemNaTela,
+  cpfFicticio,
+  criarUsuario,
   exigirTotem,
   gerarCodigoDoTotem,
   hashSenha,
@@ -31,7 +34,7 @@ import {
   type Ator,
 } from "../src/index";
 import { hashToken } from "../src/sessao";
-import { atorDoCargo, bancoDeTeste, bancoDoTotem, prepararDados, zerarJanelaDoTotem } from "./apoio";
+import { atorDoCargo, bancoDeTeste, bancoDoTotem, naMesmaJanela, prepararDados, zerarJanelaDoTotem } from "./apoio";
 
 let db: Banco;
 let app: Banco;
@@ -50,7 +53,7 @@ let ips = 0;
 const ip = () => `10.${(ips >> 16) & 255}.${(ips >> 8) & 255}.${ips++ & 255}`;
 
 function bancoDoPapel(papel: "erp_app"): Banco {
-  const u = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
+  const u = new URL(urlDoBancoDeTeste());
   u.searchParams.set("options", `-c role=${papel} -c plan_cache_mode=force_generic_plan`);
   return criarBanco(u.href, 5);
 }
@@ -366,6 +369,32 @@ describe("limites do pareamento (H37)", () => {
     await expect(parearTotem(totemDb, { codigo: g.codigo }, { ip: ip() })).rejects.toThrow(PAREAMENTO_BLOQUEADO);
     await zerarJanelaDoTotem(db);
     expect((await parearTotem(totemDb, { codigo: g.codigo }, { ip: ip() })).totem.id).toBe(g.totemId);
+  });
+});
+
+describe("limite de códigos gerados por pessoa (H37, revisão do PR 439, B1)", () => {
+  it("cada pessoa gera no máximo 20 códigos por hora: o 21º é recusado, nada é gravado nele, e a outra pessoa continua", async () => {
+    // Uma pessoa só deste teste (administrador novo, criado pelo sócio investidor): não gasta o limite de quem os outros
+    // testes usam, e os outros não gastam o dela.
+    const dono = await atorDoCargo(db, "dono");
+    const login = `adm.limite.${s}`;
+    await criarUsuario(db, dono, { cpf: cpfFicticio(), nome: `Administrador limite ${s}`, login, senha: SENHA_DE_TESTE, cargo: "administrador", unidadeId });
+    const so = await atorDoCargo(db, "administrador", login);
+    expect(CODIGOS_DO_TOTEM_POR_HORA).toBe(20);
+    // A contagem é por hora cheia do relógio do banco: a rajada inteira na mesma hora (senão o 21º passaria).
+    await naMesmaJanela(db, ["hora"], async () => {
+      await zerarJanelaDoTotem(db);
+      const g = await cadastrarTotem(app, so, { nome: nome("Limite") }); // o 1º código
+      for (let i = 2; i <= CODIGOS_DO_TOTEM_POR_HORA; i++) await gerarCodigoDoTotem(app, so, g.totemId);
+      const antes = Number((await sql<{ n: string }>`SELECT count(*) AS n FROM totem_codigo WHERE totem_id = ${g.totemId}`.execute(db)).rows[0]!.n);
+      expect(antes).toBe(CODIGOS_DO_TOTEM_POR_HORA);
+      await expect(gerarCodigoDoTotem(app, so, g.totemId)).rejects.toThrow(/Muitos códigos de totem nesta hora/);
+      await expect(cadastrarTotem(app, so, { nome: nome("Limite 2") })).rejects.toThrow(/Muitos códigos de totem nesta hora/);
+      const depois = Number((await sql<{ n: string }>`SELECT count(*) AS n FROM totem_codigo WHERE totem_id = ${g.totemId}`.execute(db)).rows[0]!.n);
+      expect(depois).toBe(antes);
+      // A outra pessoa não é afetada.
+      await expect(gerarCodigoDoTotem(app, socio, (await cadastrarTotem(app, socio, { nome: nome("Outra pessoa") })).totemId)).resolves.toBeTruthy();
+    });
   });
 });
 
