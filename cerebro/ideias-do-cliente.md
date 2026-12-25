@@ -91,3 +91,6 @@ Classificação: **núcleo** | **evolução** | **adiar**.
 | Aviso por WhatsApp do andamento do pedido | Muito valorizado; depende de serviço pago e aprovação | adiar |
 | Aplicativo nas lojas (Android/iPhone) | Só se o instalável pelo navegador não bastar | adiar |
 | Cliente acompanhar o motoboy no mapa em tempo real (24/12) | Cliente vê onde está o pedido; precisa da localização do celular do motoboy (com tela apagada só com app de loja), serviço de mapa (grátis com limite ou pago; pesquisar sem contratar) e aviso ao motoboy pelo jurídico | adiar ("Mapa fica para depois", 24/12) |
+| Aparelho liberado pelo QR do sócio (26/12) | Todo aparelho, para entrar na gestão, lê um QR (2 min, uso único) que aparece na conta de um sócio (ou administrador/programador); fica liberado até revogar; lista em Configurações. Senha vazada sozinha não entra | núcleo (antes do ar); construir depois das correções de segurança do Portão 3 |
+| Sobremesa some do app e do totem com 3 ou menos (26/12) | Número por produto/categoria "esconder do app e do totem quando restar X ou menos" (3 nas sobremesas); balcão e mesa vendem até acabar; reserva ao pagar; falta rara = supervisor | núcleo do T2c; construir com/antes do T2c |
+

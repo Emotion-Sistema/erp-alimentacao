@@ -114,6 +114,7 @@ import {
   telefoneDeTeste,
   chaveDe,
   conferenciaDoWorker,
+  TODA_A_FILA,
 } from "./apoio";
 
 let db: Banco;
@@ -1402,7 +1403,7 @@ describe("a troca desfeita quando a cobrança falha ou fica incerta (revisão do
     expect(r.resultado?.message).toBe(CARTAO_NAO_CONFIRMADO);
     expect(r.estado).toBe("incerto");
     expect(await desfeitas(m.contaId, r.id)).toEqual([100]);
-    await conferirPagamentosOnline(app, pix, { cartao, conferencia: { intervaloSegundos: -1 } });
+    await conferirPagamentosOnline(app, pix, { cartao, conferencia: { intervaloSegundos: -1, porVolta: TODA_A_FILA } });
     expect((await sql<{ e: string }>`SELECT lp.estado AS e FROM loja_pagamento lp WHERE lp.loja_pedido_id = ${r.id}`.execute(db)).rows[0]!.e).toBe("estorno_pendente");
     expect(await desfeitas(m.contaId, r.id)).toEqual([100]);
     expect(await saldo(m.contaId)).toBe(114);

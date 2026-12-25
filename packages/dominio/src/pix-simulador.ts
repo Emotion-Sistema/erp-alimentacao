@@ -68,15 +68,31 @@ const esquemaDoAviso = z
   .strict()
   .refine((a) => a.pagamentos.length + (a.devolucoes?.length ?? 0) > 0);
 
-/** Confere a assinatura (hora + corpo) e o corpo de um aviso simulado (Pix e cartão; cada um com o seu segredo). */
-export function conferirAvisoSimulado(segredo: string, aviso: AvisoRecebido): AvisoConferido {
+/**
+ * Só a assinatura (hora + corpo) de um aviso simulado: comum ao Pix, ao cartão online e ao cartão presencial (cada um com
+ * o seu segredo). Nula: a assinatura confere e a hora está dentro da tolerância; senão, o motivo da recusa.
+ */
+export function motivoDaAssinaturaSimuladaRecusada(segredo: string, aviso: AvisoRecebido): "sem_assinatura" | "assinatura_invalida" | "aviso_fora_da_hora" | null {
   const cab = Object.fromEntries(Object.entries(aviso.cabecalhos).map(([k, v]) => [k.toLowerCase(), v]));
   const momento = cab[CABECALHO_MOMENTO] ?? "";
   const assinatura = cab[CABECALHO_ASSINATURA] ?? "";
-  if (!/^[0-9]{1,12}$/.test(momento) || !/^[0-9a-f]{64}$/.test(assinatura)) return { autentico: false, motivo: "sem_assinatura" };
+  if (!/^[0-9]{1,12}$/.test(momento) || !/^[0-9a-f]{64}$/.test(assinatura)) return "sem_assinatura";
   const esperada = createHmac("sha256", segredo).update(`${momento}.${aviso.corpo}`).digest();
-  if (!timingSafeEqual(esperada, Buffer.from(assinatura, "hex"))) return { autentico: false, motivo: "assinatura_invalida" };
-  if (Math.abs(Date.now() / 1000 - Number(momento)) > SIMULADOR_TOLERANCIA_SEGUNDOS) return { autentico: false, motivo: "aviso_fora_da_hora" };
+  if (!timingSafeEqual(esperada, Buffer.from(assinatura, "hex"))) return "assinatura_invalida";
+  if (Math.abs(Date.now() / 1000 - Number(momento)) > SIMULADOR_TOLERANCIA_SEGUNDOS) return "aviso_fora_da_hora";
+  return null;
+}
+
+/** Assina um corpo de aviso simulado (o que o "banco" ou a operadora mandaria), com a hora `momento` (segundos). */
+export function assinarCorpoSimulado(segredo: string, corpo: string, momento: number): AvisoRecebido {
+  const assinatura = createHmac("sha256", segredo).update(`${momento}.${corpo}`).digest("hex");
+  return { corpo, cabecalhos: { "content-type": "application/json", [CABECALHO_MOMENTO]: String(momento), [CABECALHO_ASSINATURA]: assinatura } };
+}
+
+/** Confere a assinatura (hora + corpo) e o corpo de um aviso simulado (Pix e cartão; cada um com o seu segredo). */
+export function conferirAvisoSimulado(segredo: string, aviso: AvisoRecebido): AvisoConferido {
+  const recusa = motivoDaAssinaturaSimuladaRecusada(segredo, aviso);
+  if (recusa) return { autentico: false, motivo: recusa };
   let dados: z.infer<typeof esquemaDoAviso>;
   try {
     dados = esquemaDoAviso.parse(JSON.parse(aviso.corpo));
@@ -96,8 +112,7 @@ export function assinarAvisoSimulado(segredo: string, pagamentos: PagamentoDoPro
     pagamentos: pagamentos.map((p) => ({ pagamento: p.idPagamento, txid: p.txid, centavos: p.valorCentavos, em: p.pagoEm.toISOString() })),
     ...(devolucoes.length ? { devolucoes: devolucoesParaOAviso(devolucoes) } : {}),
   });
-  const assinatura = createHmac("sha256", segredo).update(`${momento}.${corpo}`).digest("hex");
-  return { corpo, cabecalhos: { "content-type": "application/json", [CABECALHO_MOMENTO]: String(momento), [CABECALHO_ASSINATURA]: assinatura } };
+  return assinarCorpoSimulado(segredo, corpo, momento);
 }
 
 export class ProvedorPixSimulado implements ProvedorPix {

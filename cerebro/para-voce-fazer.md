@@ -15,12 +15,17 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   (3) A mensagem da nota fiscal ao dono e ao contador (regime, NCM/CFOP/CST, CSC, contingência, envio mensal).
   Ao terminar o sistema, o Claude junta tudo num documento só para o responsável mandar.
   (25/12) Lista única pronta para enviar no fim: `docs/contador/pendencias-consolidadas.md` (com o que já foi respondido).
-- [ ] 👉 (24/12) Clube H79: "ok" (aceitar por ora) ou "impedir" (conta apagada e recriada com o mesmo CPF ganha a
-  cortesia de novo no mesmo ano). Antes de ir ao ar.
-- [ ] 👉 (24/12) Entregas: quanto o motoboy recebe; bairros com taxa e tempo; pagar na entrega (sim/não, como); serviço de
-  mapa (agora não). Na página de acompanhamento.
+- [x] ✔ 24/12 (H79 aceita pelo responsável, com o aval do jurídico; fonte: status da decisão 0072 e
+  `00-estado-atual.md`, 24/12 fim da tarde) (24/12) Clube H79: "ok" (aceitar por ora) ou "impedir" (conta apagada e
+  recriada com o mesmo CPF ganha a cortesia de novo no mesmo ano). Antes de ir ao ar.
+- [x] ✔ 24/12 (respondido na página; fonte: status da decisão 0073 e `00-estado-atual.md`, 24/12 fim da tarde: H19 os
+  sócios definem na gestão a regra do motoboy e a taxa/tempo por bairro, e o valor é calculado pela regra; H21 pagar na
+  entrega: sim, dinheiro, maquininha e Pix na maquininha; H15 mapa: depois. Antes do ar os sócios ainda cadastram a regra
+  e os bairros) (24/12) Entregas: quanto o motoboy recebe; bairros com taxa e tempo; pagar na entrega (sim/não, como);
+  serviço de mapa (agora não). Na página de acompanhamento.
 - [x] (24/12, noite) **E29 Entregas, decisão 0073:** hipóteses aprovadas pela autorização de 24/12 à noite ("Faça o que for
-  melhor e o que recomenda"), menos H15, H19 e H21 (abertas, item acima). Se quiser mudar alguma, diga o número.
+  melhor e o que recomenda"), menos H15, H19 e H21 (abertas, item acima; respondidas em 24/12, ver o item acima).
+  Se quiser mudar alguma, diga o número.
   As principais, em palavras simples:
   1. H2: o atendente leva o pedido de entrega pronto ao caixa e toca "Levei ao caixa"; só então o caixa monta a saída.
   2. H3: o pedido de entrega só fecha quando o motoboy toca Entregue na porta do cliente.
@@ -76,7 +81,8 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   até os sócios definirem; parte 3); H17 mudou: pontos usados num pedido devolvido não voltam, e o regulamento diz isso
   (parte 3); H25 mudou: os sócios veem a lista e a ficha dos membros numa aba própria (parte 7, não construída agora);
   ideia nova da H11: perguntar se o pedido é para o titular ou para outra pessoa antes do alerta de alergia (parte 5).
-- [ ] 👉 (22/12) Clube, hipóteses novas da decisão 0072 (responder "ok" ou o número que quer mudar):
+- [x] ✔ 24/12 (H29, H30, H31 e H32 a H34 aprovadas como recomendado pela autorização de 24/12, noite; fonte: status da
+  decisão 0072) (22/12) Clube, hipóteses novas da decisão 0072 (responder "ok" ou o número que quer mudar):
   **Parte 7 (aba de membros dos sócios):** ✔ 22/12: só consulta; nome, endereço, telefone, compras, pontos e carrinhos
   sem compra (sem CPF inteiro e sem alergias); carrinhos guardados 6 meses (H28 respondida); quem apaga a conta sai de
   tudo; quem sai do Clube continua com a marca "saiu" **só se o jurídico aceitar (H35; até lá, sair do Clube apaga o
@@ -97,7 +103,8 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   novos; (H39) sem aviso antes de vencer por enquanto (a conta mostra quando vencem); (H40) pedido cancelado depois do
   vencimento tira só o que não venceu; (H41) a gestão não vê saldo de ninguém nesta parte, e o valor de referência do
   ponto fica para a parte 4; (H42) sem pontos retroativos; (H43) mesa e totem usam o mesmo extrato quando chegarem.
-- [ ] 👉 (23/12, na main pelo PR 396) Clube, **hipóteses novas H60 a H72** da decisão 0072 (responder "ok" ou o
+- [x] ✔ 24/12 (H60 a H70 e H72 aprovadas; H71 mudou: a cortesia de aniversário só vale se a pessoa pedir; fonte: decisão
+  0072, seção "Decisões finais do responsável (24/12/2026)") (23/12, na main pelo PR 396) Clube, **hipóteses novas H60 a H72** da decisão 0072 (responder "ok" ou o
   número que quer mudar). As principais: (H60) quem nasceu em 29/02 ganha o presente em 28/02 nos anos sem esse dia;
   (H61) o endereço comparado é CEP + número + complemento, ignorando também a pontuação; (H62) o telefone comparado é o da
   conta, pelo DDD e os últimos 8 números (com ou sem o 9); (H63) compara só com quem está no Clube agora, e só na entrada;
@@ -107,7 +114,8 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   administrador não); (H69) liberada, a pessoa vira membro na hora; (H70) o aceite do Clube ganhou uma frase (versão
   2026-12-23) e quem já é membro não aceita de novo; (H71) entrar na semana do aniversário dá o presente na hora; (H72) o
   presente em R$ guardado do cadastro antigo fica desligado e só vira pontos.
-- [ ] 👉 (23/12) Clube, **reconferência**: hoje, se o membro troca o endereço ou o telefone depois de entrar, o sistema não
+- [x] ✔ 24/12 (reconferência aprovada; fonte: decisão 0072, seção "Decisões finais do responsável (24/12/2026)"; feita no
+  PR 398) (23/12) Clube, **reconferência**: hoje, se o membro troca o endereço ou o telefone depois de entrar, o sistema não
   confere de novo, e a regra dos 2 entre 3 pode ser contornada. Recomendação: conferir de novo e mandar para a lista do
   gerente como "alteração para conferir", sem bloquear. Responder "ok" ou o que prefere.
 - [ ] 👉 (23/12) Testar as **fotos na loja** na homologação (PR 394): abrir o cardápio da loja no celular e ver se os
@@ -133,19 +141,25 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   criar um prêmio ligado a um produto (ex.: um café) com os pontos; na loja, com uma conta do Clube que já tenha pontos,
   pôr um item no carrinho, tocar "Trocar" no prêmio, conferir as linhas "Prêmio do Clube" e "Troca de pontos", pagar com o
   simulador e ver o extrato ("Troca por prêmio"). Os presentes só aparecem se você ligar algum (em pontos).
-- [ ] (22/12, do Claude; nada para você fazer) Dossiê do jurídico ganhou a seção dos prêmios e presentes
+- [x] ✔ 25/12 (seção existe; hoje com P1 a P15, conferido em `docs/juridico/clube-premios/modelo.html`)
+  (22/12, do Claude; nada para você fazer) Dossiê do jurídico ganhou a seção dos prêmios e presentes
   (`docs/juridico/clube-premios/`; desde 23/12, P1 a P9: a P1 reescrita com a regra dos 2 entre 3 e o pedido de ok para
   guardar um resumo dos dados depois da saída; P8 os membros atuais e o aceite novo; P9 o que o gerente vê e o cliente lê). Lista única: `docs/juridico/pendencias-consolidadas.md`.
-- [ ] (22/12, do Claude; nada para você fazer) Dossiê do jurídico ganhou a seção dos pontos (`docs/juridico/clube-pontos/`,
-  perguntas P1 a P6), para ir no arquivo único do fim do sistema. Lista única: `docs/juridico/pendencias-consolidadas.md`.
-- [ ] 👉 (19/12) Clube: mandar ao jurídico os 3 textos provisórios (aceite do Clube, das alergias e das ofertas, versão
+- [x] ✔ 25/12 (seção existe, P1 a P6, conferido em `docs/juridico/clube-pontos/modelo.html`)
+  (22/12, do Claude; nada para você fazer) Dossiê do jurídico ganhou a seção dos pontos (`docs/juridico/clube-pontos/`,
+  perguntas P1 a P6), para ir no arquivo único do fim do sistema.
+- [x] ✔ 25/12 (contador respondeu: (1) sim, desconto do Clube e prêmio como desconto no item; (2) não, pontos não usados
+  não vão à contabilidade; fonte: `00-estado-atual.md`, 25/12 manhã, e o item do contador no topo desta lista. O envio
+  ao jurídico segue no item "Jurídico: no final do sistema, enviar ao jurídico um arquivo único", abaixo)
+  (19/12) Clube: mandar ao jurídico os 3 textos provisórios (aceite do Clube, das alergias e das ofertas, versão
   2026-12-19, em `packages/dominio/src/clube-membro-comum.ts` ou na tela "Sua conta" da loja) e perguntar ao contador:
   (1) o desconto do Clube e o prêmio trocado por pontos aparecem na nota como desconto no item? (2) os pontos em aberto
   (com o valor que os sócios definirem, H14) precisam aparecer na contabilidade? (22/12: o PDF para o jurídico está sendo
   preparado por outra frente; os textos no código não mudam até a resposta.) Lista única: `docs/contador/pendencias-consolidadas.md`. Lista única: `docs/juridico/pendencias-consolidadas.md`.
 - [ ] 👉 (22/12) Jurídico: no final do sistema, enviar ao jurídico um arquivo único com todas as seções de
   `docs/juridico/`. O PDF do Clube já foi enviado a ele como prévia. Lista única: `docs/juridico/pendencias-consolidadas.md`.
-- [ ] 👉 (22/12) Clube (PR 365): perguntar ao contador como fica a nota com o desconto do Clube e com o prêmio por pontos. Lista única: `docs/contador/pendencias-consolidadas.md`.
+- [x] ✔ 25/12 (respondido: desconto do Clube e prêmio como desconto no item; fonte: `00-estado-atual.md`, 25/12 manhã;
+  o ajuste da nota está no PR 428) (22/12) Clube (PR 365): perguntar ao contador como fica a nota com o desconto do Clube e com o prêmio por pontos.
 - [ ] 👉 (18/12) Responder às hipóteses da decisão 0070 (aplicativo instalável da loja, E28 parte 2): "ok" ou o
   número que quer mudar. H5 e H6 já respondidas em 18/12 ("Ok, usar o botão": o endereço do convidado não preenche
   sozinho, o botão "Usar o último endereço (bairro Y)" mostra só o bairro e a rua aparece depois do toque; fica 30 dias).
@@ -261,7 +275,9 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 - [ ] 👉 (guia B2) Comprar o domínio emotionjf.com.br no Registro.br em nome da empresa (titular: o dono ou o CNPJ) e guardar a senha num cofre; não mexer no DNS ainda.
 - [ ] 👉 Fotos da pasta "E-MOTION": pedir ao marketing para renomear as 16 "IMG_" com o nome do produto (e o sabor dos sucos) e fotografar os produtos que faltam. ✔ 19/11/2026: fotos com IA aceitas, divergências ficam, preço do prato do dia é o da arte, executivos do dia escolhidos à mão (S2).
 - [ ] 👉 Juntar para o site: fotos da casa, dos pratos e de eventos feitos; texto da história; links do iFood, WhatsApp e Instagram; endereço; autorização das empresas que aparecerem no portfólio (pasta do Drive "06 Cardápio e produtos" ou nova "10 Site").
-- [ ] 👉 Pedir ao dono os textos de missão, visão e valores (pode ser rascunho; o Claude ajuda a lapidar) e os marcos da história da casa com ano.
+- [x] ✔ 25/12 (missão, visão e 8 valores recebidos no documento de cultura do RH; no site pelo PR 433, juntado em 25/12,
+  e em `cerebro/empresa/cultura.md`; fonte: `00-estado-atual.md`, 25/12 noite. A história da casa continua aberta no
+  item "Site (E25): mandar o texto da história", acima) Pedir ao dono os textos de missão, visão e valores (pode ser rascunho; o Claude ajuda a lapidar) e os marcos da história da casa com ano.
 - [ ] 👉 Pedir ao jurídico ou ao contador da empresa um modelo de autorização de uso de imagem e nome para os funcionários assinarem (site e redes). Lista única: `docs/juridico/pendencias-consolidadas.md`.
 - [x] Quem edita e quem publica o site: edita dono, administrador e gerente geral; publica só dono e administrador (confirmado em 18/11/2026).
 - [ ] 👉 Perguntar ao dono, para os serviços de empresas: quantidade mínima de pessoas, antecedência, capacidade do salão para eventos e até onde entrega.
