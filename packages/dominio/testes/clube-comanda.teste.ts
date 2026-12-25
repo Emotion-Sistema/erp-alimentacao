@@ -79,7 +79,7 @@ import {
   VERSAO_DO_ACEITE_DO_CLUBE,
   type Ator,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, prepararDados, telefoneDeTeste } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, naMesmaJanela, prepararDados, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -267,9 +267,13 @@ describe("o código do Clube e a identificação na comanda (H98)", () => {
   });
 
   it("o membro pede até 10 códigos por hora", async () => {
-    const m = await membro();
-    for (let i = 0; i < LIMITES_DA_COMANDA.codigosPorHora; i++) await codigo(m);
-    expect((await erroDe(codigo(m))).codigo).toBe("bloqueado");
+    // Janela fixa (a hora do relógio do banco): os pedidos numa hora só, com um membro novo a cada vez.
+    const recusa = await naMesmaJanela(db, ["hora"], async () => {
+      const m = await membro();
+      for (let i = 0; i < LIMITES_DA_COMANDA.codigosPorHora; i++) await codigo(m);
+      return (await erroDe(codigo(m))).codigo;
+    });
+    expect(recusa).toBe("bloqueado");
   });
 
   it("identifica pelo código: o primeiro nome e o alerta; uso único; errado, vencido, já identificada, paga e Clube desligado recusados; auditoria", async () => {
@@ -328,13 +332,17 @@ describe("o código do Clube e a identificação na comanda (H98)", () => {
   });
 
   it("limite de erros: 10 códigos errados em 10 minutos por pessoa, e nem confere o certo depois", async () => {
-    const login = `comanda.at.${s}.${++n}`;
-    await criarUsuario(db, socio, { cpf: cpfFicticio(), nome: `Atendente erro ${s}`, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
-    const quem = await atorDoCargo(db, "atendente", login);
     const pedidoId = await comanda();
-    for (let i = 0; i < LIMITES_DA_COMANDA.errosPorPessoa10min; i++) expect((await erroDe(identificarNaComanda(app, quem, { pedidoId, codigo: String(100000 + i) }))).message).toBe(CODIGO_INVALIDO);
-    const m = await membro();
-    expect((await erroDe(identificarNaComanda(app, quem, { pedidoId, codigo: await codigo(m) }))).message).toBe(ERROS_DEMAIS);
+    // Janela fixa (os 10 minutos do relógio do banco): os erros numa janela só, com uma pessoa nova a cada vez.
+    const depois = await naMesmaJanela(db, ["10min"], async () => {
+      const login = `comanda.at.${s}.${++n}`;
+      await criarUsuario(db, socio, { cpf: cpfFicticio(), nome: `Atendente erro ${s}`, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
+      const quem = await atorDoCargo(db, "atendente", login);
+      for (let i = 0; i < LIMITES_DA_COMANDA.errosPorPessoa10min; i++) expect((await erroDe(identificarNaComanda(app, quem, { pedidoId, codigo: String(100000 + i) }))).message).toBe(CODIGO_INVALIDO);
+      const m = await membro();
+      return (await erroDe(identificarNaComanda(app, quem, { pedidoId, codigo: await codigo(m) }))).message;
+    });
+    expect(depois).toBe(ERROS_DEMAIS);
   });
 
   it("dois ao mesmo tempo: dois códigos na mesma comanda, só um fica; o mesmo código em duas comandas, só uma", async () => {
@@ -811,15 +819,19 @@ describe("revisão do PR 408", () => {
   });
 
   it("M2: rajada de códigos errados de uma pessoa, em várias conexões: só 10 são conferidos", async () => {
-    const login = `comanda.raj.${s}.${++n}`;
-    await criarUsuario(db, socio, { cpf: cpfFicticio(), nome: `Atendente rajada ${s}`, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
-    const quem = await atorDoCargo(db, "atendente", login);
     const pedidoId = await comanda();
     const bancos = [app, outroApp, bancoDoApp(), bancoDoApp()];
     try {
-      const r = await Promise.allSettled(
-        Array.from({ length: 40 }, (_, i) => identificarNaComanda(bancos[i % bancos.length]!, quem, { pedidoId, codigo: String(200000 + i) })),
-      );
+      // Janela fixa (os 10 minutos do relógio do banco): a rajada numa janela só, com uma pessoa nova a cada vez.
+      const { quem, r } = await naMesmaJanela(db, ["10min"], async () => {
+        const login = `comanda.raj.${s}.${++n}`;
+        await criarUsuario(db, socio, { cpf: cpfFicticio(), nome: `Atendente rajada ${s}`, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
+        const quem = await atorDoCargo(db, "atendente", login);
+        const r = await Promise.allSettled(
+          Array.from({ length: 40 }, (_, i) => identificarNaComanda(bancos[i % bancos.length]!, quem, { pedidoId, codigo: String(200000 + i) })),
+        );
+        return { quem, r };
+      });
       const msgs = r.map((x) => (x.status === "rejected" ? (x.reason as Error).message : "passou"));
       expect(msgs.filter((x) => x === CODIGO_INVALIDO)).toHaveLength(LIMITES_DA_COMANDA.errosPorPessoa10min);
       expect(msgs.filter((x) => x === ERROS_DEMAIS)).toHaveLength(40 - LIMITES_DA_COMANDA.errosPorPessoa10min);
@@ -833,21 +845,29 @@ describe("revisão do PR 408", () => {
   it("M2: o teto da unidade também segura a rajada (várias pessoas, várias conexões); o código certo devolve a reserva", async () => {
     const chave = `clube-comanda:erro:unidade:${atendente.unidadeId}`;
     const zerar = () => sql`DELETE FROM limite_tentativa WHERE chave = ${chave}`.execute(db);
-    const pessoas: Ator[] = [];
-    for (let i = 0; i < 3; i++) {
-      const login = `comanda.uni.${s}.${++n}`;
-      await criarUsuario(db, socio, { cpf: cpfFicticio(), nome: `Atendente unidade ${s} ${i}`, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
-      pessoas.push(await atorDoCargo(db, "atendente", login));
-    }
+    const novasPessoas = async () => {
+      const pessoas: Ator[] = [];
+      for (let i = 0; i < 3; i++) {
+        const login = `comanda.uni.${s}.${++n}`;
+        await criarUsuario(db, socio, { cpf: cpfFicticio(), nome: `Atendente unidade ${s} ${i}`, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
+        pessoas.push(await atorDoCargo(db, "atendente", login));
+      }
+      return pessoas;
+    };
     const pedidoId = await comanda();
     const bancos = [app, outroApp, bancoDoApp(), bancoDoApp()];
     try {
-      // A unidade já com 55 erros nesta hora (só no banco de teste): faltam 5 para o teto de 60.
-      await zerar();
-      await sql`INSERT INTO limite_tentativa (chave, janela, contagem) VALUES (${chave}, date_trunc('hour', now()), ${LIMITES_DA_COMANDA.errosPorUnidadeHora - 5})`.execute(db);
-      const r = await Promise.allSettled(
-        Array.from({ length: 24 }, (_, i) => identificarNaComanda(bancos[i % bancos.length]!, pessoas[i % 3]!, { pedidoId, codigo: String(300000 + i) })),
-      );
+      // A unidade já com 55 erros nesta hora (só no banco de teste): faltam 5 para o teto de 60. Janela fixa (a hora do
+      // relógio do banco): a contagem montada e a rajada numa hora só, com pessoas novas a cada vez.
+      const { pessoas, r } = await naMesmaJanela(db, ["hora"], async () => {
+        const pessoas = await novasPessoas();
+        await zerar();
+        await sql`INSERT INTO limite_tentativa (chave, janela, contagem) VALUES (${chave}, date_trunc('hour', now()), ${LIMITES_DA_COMANDA.errosPorUnidadeHora - 5})`.execute(db);
+        const r = await Promise.allSettled(
+          Array.from({ length: 24 }, (_, i) => identificarNaComanda(bancos[i % bancos.length]!, pessoas[i % 3]!, { pedidoId, codigo: String(300000 + i) })),
+        );
+        return { pessoas, r };
+      });
       const msgs = r.map((x) => (x.status === "rejected" ? (x.reason as Error).message : "passou"));
       expect(msgs.filter((x) => x === CODIGO_INVALIDO)).toHaveLength(5);
       expect(msgs.filter((x) => x === ERROS_DEMAIS)).toHaveLength(19);
