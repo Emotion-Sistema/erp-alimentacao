@@ -3,6 +3,18 @@
 Atualizado em: 24/12/2026
 
 ## Em que pé estamos
+- **26/12, noite 4 (vale sobre os itens abaixo):**
+  - **PR 443 (T2a):** 3ª rodada REPROVADO só por 1 MÉDIO: cobrança do totem com `expira_em` de 1 ano + reserva
+    renovável → estoque preso. Correção pedida: (a) reservar só no pedido da transação; (b) `expira_em <= criado_em +
+    16 min`; BAIXO: INSERT por coluna em pedido_rodada/pedido_item sem horários. Depois 4ª rodada curta.
+  - **P3 (PRs abertos):** 465 infra (revisor APROVADO; corrigindo M1 aviso de kit incompleto, B1, B4; SHAs das ações
+    NÃO verificados contra as tags → se não houver como, voltar para `@v4`); 469 site/apps (renumerando 0132→0134;
+    tetos 5/30 por hora APROVADOS pelo responsável; depois revisor); 468 pago só pelo provedor (0132, revisor rodando);
+    470 papel da loja estreito (0133, revisor rodando). Ordem de merge: 443 → 468 → 470 (todos mexem em
+    loja-pagamento.ts). P3 gestão (0130) ainda construindo.
+  - Testes frágeis em `fix/testes-frageis-2`: fotos-api:273 (hash parece CPF), entregas-p4.spec:299 (aviso a mais),
+    loja-acompanhar.spec:693 (corrida do Sair), conexao.teste:114 (pool, PR 454).
+  - Página: sem perguntas abertas.
 - **26/12, noite 2 (vale sobre os itens abaixo):**
   - JUNTADOS: 448 (devoluções), 459 (testes frágeis, inclusive estoque-recebimento:548), 461 (filas sem fome, revisor
     APROVADO; baixos 2-4 anotados no PR), 462 (teste de carga), 463 (cérebro).
