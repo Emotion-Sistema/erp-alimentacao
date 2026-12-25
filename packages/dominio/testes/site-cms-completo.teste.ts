@@ -111,7 +111,8 @@ describe("páginas novas (migração 0071)", () => {
   it("o site vê quais seções ainda são provisórias (vitrine e prévia), sem nada interno", async () => {
     const r = await comoSite<{ chave: string; provisorios: string[] }>("SELECT chave, provisorios FROM vitrine_site_pagina WHERE chave IN ('quem-somos', 'avisos') ORDER BY chave");
     expect(r.find((x) => x.chave === "avisos")!.provisorios).toEqual([]);
-    expect(r.find((x) => x.chave === "quem-somos")!.provisorios).toEqual(expect.arrayContaining(["historia", "missao", "visao", "valores"]));
+    // A missão, a visão e os valores são os oficiais desde a 0119: sem o selo. A história continua provisória.
+    expect(r.find((x) => x.chave === "quem-somos")!.provisorios).toEqual(["google", "abertura", "historia", "valoresDaCasa"]);
     const colunas = await comoSite<{ column_name: string }>(
       "SELECT column_name FROM information_schema.columns WHERE table_name = 'vitrine_site_pagina' ORDER BY ordinal_position",
     );

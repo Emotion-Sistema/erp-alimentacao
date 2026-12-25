@@ -303,4 +303,37 @@ describe("revisão pela API: emitir de novo, descartar e o que o gerente vê", (
     expect(doSocio.venda!.pagamentos).toEqual([{ forma: "conta_funcionario", valorCentavos: 1100 }]);
     expect(doSocio.rotulo).toContain(nome);
   });
+
+  it("a parte do desconto fora dos itens (só o desconto de funcionário da loja online tem): o gerente não recebe; o sócio e o financeiro, sim", async () => {
+    const { pedidoId } = await notaDeUmPedido(true);
+    const id = await idDaNota(pedidoId);
+    // A venda guardada como a de um pedido online com desconto de funcionário sobre a entrega (só no banco de teste).
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`UPDATE fiscal_documento SET venda = venda || '{"descontoForaDosItensCentavos": 50}'::jsonb WHERE id = ${id}`.execute(trx);
+    });
+    const doGerente = await (await r.verNotaFiscal(req(`/api/fiscal/nota?id=${id}`, "GET", cookies.gerente))).text();
+    expect(doGerente).not.toContain("descontoForaDosItensCentavos");
+    // Nem o desconto de cada item (o total menos a soma dos itens daria a parte escondida).
+    expect((JSON.parse(doGerente) as DetalheDaNota).venda!.itens.some((i) => "descontoCentavos" in i)).toBe(false);
+    for (const quem of [cookies.socio, cookies.financeiro]) {
+      const v = (await (await r.verNotaFiscal(req(`/api/fiscal/nota?id=${id}`, "GET", quem))).json()) as DetalheDaNota;
+      expect(v.venda).toMatchObject({ descontoForaDosItensCentavos: 50, itens: [{ descontoCentavos: 0 }] });
+    }
+  });
+
+  it("convênio: quem não vê o convênio (gerente) recebe só o desconto total, sem o desconto de cada item; o financeiro recebe tudo", async () => {
+    const { pedidoId } = await notaDeUmPedido(true);
+    const id = await idDaNota(pedidoId);
+    // A venda guardada como a de um convênio com o desconto num item (só no banco de teste).
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`UPDATE fiscal_documento SET venda = jsonb_set(venda || '{"descontoTipo": "convenio"}'::jsonb, '{itens,0,descontoCentavos}', '180'::jsonb) WHERE id = ${id}`.execute(trx);
+    });
+    const g = (await (await r.verNotaFiscal(req(`/api/fiscal/nota?id=${id}`, "GET", cookies.gerente))).json()) as DetalheDaNota;
+    expect(g.venda).toMatchObject({ descontoTipo: "outro" });
+    expect(g.venda!.itens.some((i) => "descontoCentavos" in i)).toBe(false);
+    const f = (await (await r.verNotaFiscal(req(`/api/fiscal/nota?id=${id}`, "GET", cookies.financeiro))).json()) as DetalheDaNota;
+    expect(f.venda).toMatchObject({ descontoTipo: "convenio", itens: [{ descontoCentavos: 180 }] });
+  });
 });

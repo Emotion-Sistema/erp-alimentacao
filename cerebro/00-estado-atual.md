@@ -3,6 +3,55 @@
 Atualizado em: 24/12/2026
 
 ## Em que pé estamos
+- **26/12, madrugada (vale sobre os itens abaixo):**
+  - JUNTADOS: **PR 430** (T1a aparelho, 0118, H37), **PR 428** (desconto no item da nota, 0117 + `loja_pedido_clube_item`;
+    rateio do caixa/cortesia = hipóteses H10a-c para o contador), **PR 438** (T4 esqueleto: `/painel` TV e
+    `/acompanhe/[codigo]`, fonte fictícia em `apps/totem/fonte/painel.ts`), PR 434 (listas únicas do contador e do jurídico
+    para o FIM), PR 435 (cérebro). PR 436 (limpeza de pendências) com conflito resolvido, auto-merge.
+  - **Regra nova das obras em paralelo:** exportar também `ERP_SENHA_TOTEM=senha-local-paralela-totem` (o `erp_totem` tem
+    login nos testes; sem a variável cada cópia troca a senha do papel e derruba as outras).
+  - **PR 441** (teste instável do CEP): a causa era o TESTE (janela presa ao minuto do relógio, `date_trunc('minute')`);
+    15 testes passaram a usar `naMesmaJanela`. Auto-merge. Depois, juntar a main no **PR 431** (H36 Pix 15 min) para o CI.
+    **Pergunta ao responsável (0053 H6):** manter a contagem por minuto do relógio (até 2x numa virada)? Recomendo manter.
+  - **Decisão minha:** a senha do dia (T2b) vale **só para pedidos do totem** por ora; outros canais só com o "ok".
+  - **Pergunta ao responsável:** quanto tempo a senha fica em "Pronto" na TV (`MINUTOS_NO_PRONTO`, hipótese 5 min).
+    Antes da fonte real do T4: decidir se `/acompanhe` vai para `apps/loja` (provável).
+  - Em correção: PR 437 (Pago do caixa na mesma transação; pré-revisão com ressalvas baixas), PR 439 (totem na
+    homologação; revisor com ressalvas), T2a (pré-revisão REPROVOU: `erp_worker` sem permissão na confirmação; `erp_totem`
+    largo demais; chave do totem aceita na loja online), T2b (trava do contador × gatilhos do Clube; `erp_loja` lendo
+    `pedido_senha`; espera T2a). Em construção: T1b (0121), T3b conectar conta (0124, H70+).
+- **25/12, fim da noite (vale sobre os itens abaixo; responsável autorizou até 12 agentes):**
+  - JUNTADOS: PR 426 (Entregue do atendente trava o pedido e fecha na mesma transação; cancelamento online recusa pedido
+    já entregue), PR 433 (cultura oficial no site, migração 0119; `cerebro/empresa/cultura.md`), PR 432 (cérebro).
+  - **PR 431 (H36 Pix 15 min) parado** pelo teste instável `clube-api.teste.ts:190` (limite de CEP por minuto; falhou às
+    12:40:00, virada do minuto): `fix/limite-por-minuto-fronteira` investigando. Depois, juntar a main no 431 para rodar o CI.
+  - PR 430 (T1a): revisor aprovou com ressalvas; construtor corrigindo. Decisões minhas: limite global de pareamento só
+    AVISA (1 por hora por unidade), não bloqueia; teto alto só contra enchente; sem IP = recusado. Hipótese do T1a vira
+    **H37** (H36 é o Pix).
+  - PR 428 (desconto por item, 0117 + tabela `loja_pedido_clube_item`): ressalvas corrigidas; **2ª rodada do revisor**.
+  - Em construção: `feat/totem-t1b-batimento` (0121, H50+), `feat/totem-t2a-motor` (0120, H38+, inclui pareamento no app),
+    `feat/totem-t2b-senha` (0123, H60+), `feat/totem-t4-painel` (só tela), `feat/totem-homologacao` (compose +
+    `ERP_SENHA_TOTEM`), `fix/pago-caixa-mesma-transacao` (0122 se precisar), `docs/pendencias-contador-juridico`
+    (documentos únicos para o FIM: `docs/contador/` e `docs/juridico/pendencias-consolidadas.md`). Pré-revisores do T2a
+    e do Pago/senha. T1b/T2a/T2b/homologação só abrem PR depois do 430 na main.
+  - **Migrações reservadas:** 0118 T1a, 0120 T2a, 0121 T1b, 0122 Pago, 0123 T2b (0119 já usada pela cultura).
+- **25/12, noite (vale sobre os itens abaixo):**
+  - **Totens em construção** ("pode começar o totem pela passagem"): `feat/totem-t1a-aparelho` (migração **0118**, H35 =
+    sócios, administrador e programador gerenciam) rodando. **PR 429 JUNTADO**: esqueleto `apps/totem` (porta 3003, 26 telas
+    do protótipo, fonte de dados fictícia atrás de `apps/totem/fonte/tipos.ts`; `escolherFonte` é o ponto que T1a/T2a/T2b
+    trocam; `pnpm teste:totem`). **H36 (responsável: "Esperar os 15 min")**: na tela do Pix a inatividade não conta; PR 431
+    (auto-merge). H7 ("vende no totem") entra no T2a, ligada por padrão. Fora do esqueleto, para o T3b: "Tenho o app",
+    Clube, repetir pedido, continuar no celular; "CPF na nota" espera o contador. Totem não sobe na homologação (compose).
+  - **PR 427 JUNTADO** (66c4c81; 0115): presente "desconto em produto" no QR da mesa; travas da rodada numa vez só (H207);
+    "Confirmar com o atendente" conferido no banco (H208); H201 no texto das regras e na P15 do jurídico.
+  - **Em correção depois do revisor:** PR 426 (Entregue do atendente: CI vermelho por nome de teste com "atendente";
+    testes de corrida determinísticos; repetir Entregue em pedido cancelado dá conflito) e PR 428 (desconto por item na
+    nota, 0117: gravar no Pagar os itens do Clube online, não recalcular pela categoria atual; `mesmaVenda` com teste;
+    rateio do caixa/cortesia marcado como hipótese para o contador).
+  - **Cultura da empresa recebida** (documento de RH, 25/12): missão, visão e 8 valores. `feat/site-cultura-oficial`
+    (migração **0119**, só troca o texto provisório se ninguém editou no painel) e `cerebro/empresa/cultura.md`. Falta só a
+    **história da casa** (pendência na página).
+  - Página de andamento: obra "totens" e etapas T1a-T8 no roteiro.
 - **25/12, fim da tarde (vale sobre os itens abaixo):**
   - **Ordem nova do responsável:** os **TOTENS vêm antes do Portão 3** ("Antes disso, temos um chat 'Arquitetura totens
     inteligentes de autoatendimento'..."). A passagem chegou no **PR 424** (`claude/totem-passagem-1798195562`:

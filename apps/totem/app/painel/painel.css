@@ -1,0 +1,246 @@
+/*
+ * Painel de retirada (T4): TV deitada, desenhada em 1920 x 1080 e encaixada por escala. Feito para ler de longe: letras
+ * grandes, contraste alto, nada pisca. Nenhuma cor fixa: só variáveis do tema (packages/interface/src/tema.css).
+ * A coluna "Pronto" é escura com a senha no cartão dourado, como a senha da tela final do totem.
+ */
+.palco-tv {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: var(--totem-noite);
+}
+.painel-tv {
+  width: 1920px;
+  height: 1080px;
+  flex: none;
+  position: relative;
+  overflow: hidden;
+  transform: scale(var(--escala, 1));
+  transform-origin: center center;
+  display: flex;
+  flex-direction: column;
+  padding: 0 48px 44px;
+  background: var(--cor-fundo);
+  color: var(--cor-texto);
+  font-family: var(--fonte-texto);
+  font-size: 32px;
+  line-height: 1.25;
+  cursor: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.painel-tv h2,
+.painel-tv p,
+.painel-tv ol {
+  margin: 0;
+}
+
+/* Topo: logo, chamada, hora */
+.painel-topo {
+  flex: none;
+  height: 136px;
+  display: flex;
+  align-items: center;
+  gap: 40px;
+}
+.painel-topo img {
+  height: 84px;
+}
+.painel-chamada {
+  font-family: var(--fonte-titulo);
+  font-size: 44px;
+  font-weight: 700;
+  color: var(--cor-texto-suave);
+}
+.painel-exemplo {
+  font-size: 22px;
+  font-weight: 700;
+  padding: 4px 16px;
+  border-radius: 999px;
+  background: var(--situacao-atencao-fundo);
+  color: var(--situacao-atencao-texto);
+}
+.painel-hora {
+  margin-left: auto !important;
+  font-family: var(--fonte-titulo);
+  font-size: 56px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Sem conexão: aviso no topo, no lugar da chamada; as colunas ficam apagadas (nada some de repente) */
+.painel-sem-conexao {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 28px;
+  border-radius: 18px;
+  font-size: 36px;
+  background: var(--situacao-atencao-fundo);
+  color: var(--situacao-atencao-texto);
+  border: 3px solid currentColor;
+  white-space: nowrap;
+}
+.painel-sem-conexao svg {
+  width: 44px;
+  height: 44px;
+  flex: none;
+}
+.painel-tv[data-sem-conexao] .painel-colunas {
+  opacity: 0.35;
+  filter: grayscale(1);
+  transition: opacity 0.6s ease;
+}
+.painel-carregando {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 48px;
+  color: var(--cor-texto-suave);
+}
+
+/* Colunas */
+.painel-colunas {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 700px 1fr;
+  gap: 40px;
+}
+.coluna {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 36px;
+  padding: 32px 36px 36px;
+}
+.coluna h2 {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  font-family: var(--fonte-titulo);
+  font-size: 60px;
+  line-height: 1.1;
+  margin-bottom: 28px;
+}
+.coluna h2 svg {
+  width: 58px;
+  height: 58px;
+  flex: none;
+}
+.coluna--preparando {
+  background: var(--cor-cartao);
+  border: 3px solid var(--cor-borda-suave);
+}
+.coluna--pronto {
+  background: var(--cor-faixa-escura);
+  color: var(--cor-faixa-escura-texto);
+}
+.coluna-vazia {
+  font-size: 36px;
+  opacity: 0.8;
+}
+.coluna-mais {
+  margin-top: auto !important;
+  padding-top: 18px;
+  font-size: 30px;
+  font-weight: 700;
+  opacity: 0.85;
+}
+
+/* Senhas */
+.senhas {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 20px;
+  align-content: start;
+}
+.senhas--preparando {
+  grid-template-columns: repeat(3, 1fr);
+}
+.senhas--pronto {
+  grid-template-columns: repeat(2, 1fr);
+}
+.senha-tv {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-radius: 24px;
+  text-align: center;
+}
+.senha-tv b {
+  font-family: var(--fonte-titulo);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.senha-tv span {
+  font-weight: 700;
+  white-space: nowrap;
+}
+.senhas--preparando .senha-tv {
+  height: 150px;
+  background: var(--cor-fundo);
+  border: 2px solid var(--cor-borda-suave);
+}
+.senhas--preparando .senha-tv b {
+  font-size: 84px;
+}
+.senhas--preparando .senha-tv span {
+  font-size: 30px;
+  color: var(--cor-texto-suave);
+}
+.senhas--pronto .senha-tv {
+  height: 150px;
+  flex-direction: row;
+  gap: 28px;
+  background: var(--cor-ouro);
+  color: var(--cor-ouro-texto);
+}
+.senhas--pronto .senha-tv b {
+  font-size: 108px;
+}
+.senhas--pronto .senha-tv span {
+  font-size: 44px;
+}
+/* Até 4 prontas: cartões maiores */
+.senhas--poucas .senha-tv {
+  height: 320px;
+  flex-direction: column;
+  gap: 6px;
+}
+.senhas--poucas .senha-tv b {
+  font-size: 190px;
+}
+.senhas--poucas .senha-tv span {
+  font-size: 56px;
+}
+
+/* A senha que acabou de ficar pronta entra suave, uma vez (nada pisca). */
+.senha-tv--nova {
+  animation: senha-entra 0.9s ease-out both;
+}
+@keyframes senha-entra {
+  from {
+    opacity: 0;
+    transform: translateY(-16px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .painel-tv *,
+  .painel-tv *::before,
+  .painel-tv *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

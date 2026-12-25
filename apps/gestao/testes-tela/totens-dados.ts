@@ -1,0 +1,21 @@
+/**
+ * Dados do teste de tela dos totens (decisão 0066, PR T1a): o lado do aparelho, pelo caminho de verdade (o domínio, como o
+ * app do totem fará no PR T3a; o app do totem ainda não existe). Modo:
+ *   parear <codigo>   o totem digita o código e recebe o token (a saída é só o totem pareado, nunca o token).
+ * Uso: DATABASE_URL=<banco de teste> pnpm exec tsx apps/gestao/testes-tela/totens-dados.ts parear ABCDE-FGHJK
+ */
+import { criarBanco } from "@erp/banco";
+import { parearTotem } from "@erp/dominio";
+
+const url = process.env.DATABASE_URL ?? "";
+if (!/_teste(\?|$)/.test(url)) throw new Error("DATABASE_URL precisa apontar para um banco que termina em _teste.");
+const [modo, codigo] = process.argv.slice(2);
+if (modo !== "parear" || !codigo) throw new Error("Uso: parear <codigo>");
+const db = criarBanco(url, 2);
+try {
+  // IP fictício (documentação, RFC 5737): sem IP o pareamento é recusado (H37).
+  const r = await parearTotem(db, { codigo }, { ip: "198.51.100.77" });
+  console.log(JSON.stringify(r.totem));
+} finally {
+  await db.destroy();
+}

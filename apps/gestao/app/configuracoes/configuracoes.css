@@ -200,3 +200,10 @@
 }
 /* Pagamento dos motoboys (E29 parte 3, decisão 0073): o histórico das versões da regra. */
 .casca .cfg-motoboys__historico { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--espaco-2); font-size: 0.875rem; }
+/* Totens de autoatendimento (decisão 0066, PR T1a): o código de pareamento na gaveta (para ler e digitar no totem) e a
+   lista dos revogados, recolhida. */
+.cfg-totem-codigo { display: grid; gap: var(--espaco-2); }
+.cfg-totem-codigo > p { margin: 0; }
+.cfg-totem-codigo__codigo { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 1.375rem; font-weight: var(--peso-forte); letter-spacing: 0.12em; color: var(--cor-texto); }
+.cfg-totens-revogados { margin-top: var(--espaco-3); }
+.cfg-totens-revogados > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--cor-texto-suave); }

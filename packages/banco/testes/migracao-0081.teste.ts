@@ -28,10 +28,10 @@ const depois: string[] = [];
 const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
 const aplicadas = async () => (await q<{ versao: string }>("SELECT versao FROM migracao_aplicada ORDER BY versao DESC LIMIT 1"))[0]?.versao;
 const temColuna = async () => (await q("SELECT 1 FROM information_schema.columns WHERE table_name = 'usuario' AND column_name = 'matricula'")).length === 1;
-/** Pessoas (sem o técnico) na ordem de cadastro, com login e matrícula. */
+/** Pessoas (sem os autores técnicos: o da loja online e, desde a 0118, o do totem) na ordem de cadastro, com login e matrícula. */
 const pessoas = async () =>
   q<{ nome: string; login: string; matricula: number | null }>(
-    `SELECT nome, login, ${(await temColuna()) ? "matricula" : "NULL::int AS matricula"} FROM usuario WHERE login <> 'sistema.loja_online' ORDER BY criado_em, id`,
+    `SELECT nome, login, ${(await temColuna()) ? "matricula" : "NULL::int AS matricula"} FROM usuario WHERE login NOT IN ('sistema.loja_online', 'sistema.totem') ORDER BY criado_em, id`,
   );
 
 /** Ida: aplica a 0081 e as que vieram depois dela. */

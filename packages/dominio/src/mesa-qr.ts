@@ -42,6 +42,7 @@ import {
   type ClubeNoCelular,
 } from "./clube-mesa";
 import { premiosVigentes } from "./clube-premios";
+import { PRESENTE_NA_MESA_JA_USADO, PRESENTE_NA_MESA_SEM_CLUBE, PRESENTE_NAO_DISPONIVEL } from "./clube-presentes-comum";
 import { contaQuitada, esquemaLancar, inserirItem, pedidoFechado, RODADA_RESERVADA, reservaAtiva, type ItemLancado, type LinhaDoPedido } from "./pedidos";
 import { NOME_DO_CHAMADO, MOTIVOS_DO_CHAMADO, rotuloDoCliente, type MotivoDoChamado } from "./pedidos-comum";
 import { montarComanda } from "./pedidos-consulta";
@@ -319,7 +320,12 @@ export async function verMesaPublica(db: Banco, codigo: unknown, segredo: unknow
     segredoConta,
     abertos: (aberta?.itens ?? [])
       .filter((i) => i.sessaoId === s.id && !premios.has(i.id) && !i.problema && doMembro.has(i.id))
-      .map((i) => ({ produtoId: i.produtoId, totalCentavos: Math.floor(((i.totalCentavos ?? 0) * doMembro.get(i.id)!) / Math.max(i.quantidade, 1)) })),
+      .map((i) => ({
+        itemId: i.id,
+        produtoId: i.produtoId,
+        totalCentavos: Math.floor(((i.totalCentavos ?? 0) * doMembro.get(i.id)!) / Math.max(i.quantidade, 1)),
+        unitarioCentavos: Math.floor((i.totalCentavos ?? 0) / Math.max(i.quantidade, 1)),
+      })),
     jaDescontado: naCozinha.reduce((t, i) => t + (i.meu ? (i.clubeCentavos ?? 0) : 0), 0),
   });
   return {
@@ -701,3 +707,35 @@ export async function limitarRequisicoes(db: Banco, chaves: { chave: string; max
 
 /** Resumo curto do segredo/código para a chave do limite (sem guardar o segredo em texto). */
 export const chaveDoLimite = (prefixo: string, texto: string) => `${prefixo}:${createHash("sha256").update(texto).digest("base64url").slice(0, 22)}`;
+
+/**
+ * "Usar um presente do Clube" pelo celular da mesa (H198 a H206): o membro ligado e logado escolhe um presente de desconto (ou
+ * "Não usar", com `presenteId` nulo). Escolher não gasta o presente: o banco grava o uso no envio do atendente, se for o
+ * maior (vale o maior com o desconto do Clube dele). Tudo conferido pela função do banco (o celular, a sessão da conta, o
+ * membro, o presente disponível para a conta, um por pessoa na comanda).
+ */
+export async function presenteDoClubePelaMesa(db: Banco, codigo: unknown, segredo: unknown, segredoConta: unknown, dados: unknown): Promise<{ escolhido: number | null }> {
+  const d = validar(
+    z
+      .object({
+        presenteId: z.number({ error: "Presente inválido." }).int("Presente inválido.").positive("Presente inválido.").max(2_147_483_647, "Presente inválido.").nullable(),
+      })
+      .strict(),
+    dados,
+  );
+  return db.transaction().execute(async (trx) => {
+    const { s } = await travarDoMembro(trx, codigo, segredo, segredoConta);
+    if (await encerrouAgora(trx, s.id)) throw new ErroDeRegra("conflito", ENCERROU);
+    await sql`SELECT clube_mesa_presente(${segredo as string}, ${segredoConta as string}, ${d.presenteId})`
+      .execute(trx)
+      .catch((e: unknown) => {
+        const hint = e && typeof e === "object" ? (e as { hint?: string }).hint : undefined;
+        if (hint === "presente_mudou") throw new ErroDeRegra("conflito", PRESENTE_NAO_DISPONIVEL);
+        if (hint === "presente_ja_na_comanda") throw new ErroDeRegra("conflito", PRESENTE_NA_MESA_JA_USADO);
+        if (hint === "presente_encerrou") throw new ErroDeRegra("conflito", ENCERROU);
+        if (hint === "presente_sem_membro" || hint === "presente_sem_mesa") throw new ErroDeRegra("conflito", PRESENTE_NA_MESA_SEM_CLUBE);
+        throw e;
+      });
+    return { escolhido: d.presenteId };
+  });
+}
