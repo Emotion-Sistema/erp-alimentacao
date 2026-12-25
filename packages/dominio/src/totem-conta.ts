@@ -1,0 +1,200 @@
+/**
+ * Totem de autoatendimento, PR T3b (primeira parte): a conta do app ligada ao totem (decisão 0066, adendo H11 a H16;
+ * hipóteses H70 a H77; migração 0124). Só a conexão: desconto, pontos no pedido e carrinho único vêm nos próximos PRs.
+ *
+ * Lado do totem (papel de banco `erp_totem`; o token do aparelho vem do cookie `COOKIE_DO_TOTEM`; toda função começa por
+ * `exigirTotem`, que recusa totem revogado, token inventado e de outra unidade e registra a recusa):
+ *   - qrDaContaNoTotem: "Tenho o app". Sorteia um código de uso único (32 bytes, base64url), que vale 2 minutos e só para
+ *     este totem; o banco guarda só o resumo. Pedir outro encerra o anterior (H11: "muda a cada uso");
+ *   - situacaoDaContaNoTotem: a cada poucos segundos. "aguardando" (o QR ainda vale), "conectado" (SÓ o primeiro nome e, se a
+ *     conta é do Clube, os pontos; H15) ou "livre";
+ *   - desconectarContaDoTotem: "Sair", 90 s sem toque, cancelar, pagar (H16) e o totem que reinicia.
+ * Rotas do app do totem (ficam prontas para quando ele falar com o servidor; hoje a tela usa a fonte fictícia), todas com o
+ * cookie do aparelho, conferirOrigem, corpo pequeno, sem cache e o limite de requisições POR APARELHO (todos os totens saem
+ * pelo mesmo IP; H37):
+ *   POST /api/totem/conta/qr          → qrDaContaNoTotem; responde { codigoId, endereco, expiraEm, agora } (o endereço do QR é
+ *                                       enderecoDoQrDaConta(<endereço público da loja>, codigo); o código não volta de novo)
+ *   GET  /api/totem/conta?codigo=<id> → situacaoDaContaNoTotem
+ *   POST /api/totem/conta/sair        → desconectarContaDoTotem, corpo { "motivo": "sair" | "inatividade" | ... }
+ *
+ * Lado do celular (o app da loja, papel `erp_loja`; o segredo da sessão vem do cookie da conta; rotas
+ * `POST /api/loja/conta/totem-previa`, `totem-conectar`, `totem-ver` e `totem-sair`, com o limite de requisições da conta):
+ *   - previaDoTotemNoCelular: "Conectar ao Totem X?" com o primeiro nome da própria conta;
+ *   - conectarContaAoTotem: confirma. O código vale uma vez (dois celulares ao mesmo tempo: só o primeiro), só dentro do
+ *     prazo e só para o totem que a pessoa viu; tetos por conta e por IP;
+ *   - totemDoCelular e desconectarDoTotemPeloCelular: "Conectado ao Totem X" e "Desconectar".
+ * Toda falha do código (errado, vencido, já usado, trocado, de outro totem, de totem revogado) dá a MESMA mensagem.
+ */
+import { createHash, randomBytes } from "node:crypto";
+import { z } from "zod";
+import { sql, type Banco } from "@erp/banco";
+import { contaDaSessao } from "./cliente-conta";
+import { ErroDeRegra } from "./erros";
+import { reservarTentativa, resumoCurto } from "./limite-tentativa";
+import { validar } from "./loja-online-esquemas";
+import { hashToken } from "./sessao";
+import { exigirTotem } from "./totens";
+
+/** H11: o QR vale 2 minutos (o prazo é do banco, migração 0124). */
+export const QR_DA_CONTA_VALE_SEGUNDOS = 120;
+/** H74: a conexão dura no máximo 30 minutos; e acaba se o totem passar 90 s sem perguntar a situação. */
+export const CONEXAO_DA_CONTA_DURA_MINUTOS = 30;
+export const TOTEM_SEM_SINAL_SEGUNDOS = 90;
+/**
+ * H73: limites. No totem, 30 códigos de QR a cada 10 minutos por totem (no banco). No celular, conectar: 20 tentativas por
+ * hora por conta e 60 por hora por IP (no domínio, contadas antes de conferir e fora de transação: a que falha também conta),
+ * além do limite por minuto da rota da conta.
+ */
+export const LIMITES_DA_CONTA_NO_TOTEM = {
+  codigosPorTotem: 30,
+  janelaDosCodigosMinutos: 10,
+  conectarPorContaPorHora: 20,
+  conectarPorIpPorHora: 60,
+} as const;
+
+/** Os motivos do totem para desconectar (H16, mais o totem que reinicia). */
+export const MOTIVOS_PARA_DESCONECTAR_NO_TOTEM = ["sair", "inatividade", "cancelar", "pagar", "reinicio"] as const;
+export type MotivoParaDesconectarNoTotem = (typeof MOTIVOS_PARA_DESCONECTAR_NO_TOTEM)[number];
+
+/** O código do QR: 32 bytes sorteados, em base64url (43 caracteres). */
+export const FORMATO_DO_CODIGO_DO_QR = /^[A-Za-z0-9_-]{43}$/;
+/** A MESMA mensagem para tudo o que não serve: o celular não descobre se era errado, vencido, usado ou de outro totem. */
+export const QR_DO_TOTEM_NAO_SERVIU = "Esse código do totem não serve mais. No totem, toque em \"Tenho o app\" e aponte a câmera para o código novo.";
+export const ENTRE_PARA_CONECTAR = "Entre na sua conta de novo (o código chega no e-mail) e aponte a câmera para o totem.";
+export const TOTEM_JA_CONECTADO = "Já tem uma conta conectada neste totem. Toque em Sair antes.";
+export const MUITOS_CODIGOS_NO_TOTEM = "Muitos códigos neste totem agora. Espere alguns minutos ou peça no caixa.";
+export const MUITAS_CONEXOES = "Muitas tentativas de conectar. Espere um pouco e tente de novo.";
+
+/** O resumo guardado no banco: SHA-256 do código (o mesmo que as funções da 0124 calculam). */
+export const resumoDoCodigoDoQr = (codigo: string) => createHash("sha256").update(codigo, "utf8").digest();
+
+/** O código sorteado com o gerador seguro do sistema. */
+export const sortearCodigoDoQr = () => randomBytes(32).toString("base64url");
+
+/**
+ * O endereço que vai no QR: a página do totem na loja, com o código DEPOIS do "#" (o navegador não manda essa parte ao
+ * servidor nem a outros sites: não fica em registro de acesso nem no "de onde veio").
+ */
+export function enderecoDoQrDaConta(enderecoDaLoja: string, codigo: string): string {
+  if (!FORMATO_DO_CODIGO_DO_QR.test(codigo)) throw new Error("Código do QR inválido.");
+  return `${enderecoDaLoja.replace(/\/+$/, "")}/totem#${codigo}`;
+}
+
+const iso = (d: Date | string) => new Date(d).toISOString();
+
+// ---------------------------------------------------------------- totem (papel erp_totem)
+
+export type QrDaContaGerado = { codigoId: string; codigo: string; expiraEm: string; agora: string; valeSegundos: number };
+
+/** "Tenho o app": um QR novo (o anterior deste totem acaba). Já conectado: recusa ("Sair" antes). */
+export async function qrDaContaNoTotem(db: Banco, token: unknown, opcoes: { ip?: string | null } = {}): Promise<QrDaContaGerado> {
+  await exigirTotem(db, token, { ip: opcoes.ip });
+  const codigo = sortearCodigoDoQr();
+  const r = (
+    await sql<{ resultado: "ok" | "conectado" | "limite" | "sem_totem"; codigo_id: string | null; expira_em: Date | null; agora: Date }>`
+      SELECT resultado, codigo_id, expira_em, agora FROM totem_conta_codigo_novo(${hashToken(token as string)}, ${resumoDoCodigoDoQr(codigo)})`.execute(db)
+  ).rows[0]!;
+  if (r.resultado === "conectado") throw new ErroDeRegra("conflito", TOTEM_JA_CONECTADO);
+  if (r.resultado === "limite") throw new ErroDeRegra("bloqueado", MUITOS_CODIGOS_NO_TOTEM);
+  if (r.resultado !== "ok") throw new ErroDeRegra("nao_autenticado", "Este aparelho não está pareado como totem.");
+  return { codigoId: String(r.codigo_id), codigo, expiraEm: iso(r.expira_em!), agora: iso(r.agora), valeSegundos: QR_DA_CONTA_VALE_SEGUNDOS };
+}
+
+/** O que o totem pode saber da conta conectada: o primeiro nome e, se é do Clube, os pontos. Nada mais (H15). */
+export type ContaConectadaNoTotem = { primeiroNome: string; pontos: number | null };
+export type SituacaoDaContaNoTotem =
+  | { estado: "livre"; fim: "vencido" | "desconectado" | null }
+  | { estado: "aguardando"; expiraEm: string }
+  | { estado: "conectado"; conta: ContaConectadaNoTotem };
+
+const esquemaCodigoId = z.union([z.null(), z.string().regex(/^[1-9][0-9]{0,17}$/, "Código inválido.")], { error: "Código inválido." });
+
+/** A situação da conta no totem. `codigoId`: o número do QR que a tela mostra (ou nulo). */
+export async function situacaoDaContaNoTotem(db: Banco, token: unknown, codigoId: unknown, opcoes: { ip?: string | null } = {}): Promise<SituacaoDaContaNoTotem> {
+  const id = validar(esquemaCodigoId, codigoId ?? null);
+  await exigirTotem(db, token, { ip: opcoes.ip });
+  const r = (
+    await sql<{ estado: string; fim: "vencido" | "desconectado" | null; expira_em: Date | null; primeiro_nome: string | null; membro: boolean | null; pontos: number | null }>`
+      SELECT estado, fim, expira_em, primeiro_nome, membro, pontos FROM totem_conta_situacao(${hashToken(token as string)}, ${id}::bigint)`.execute(db)
+  ).rows[0]!;
+  if (r.estado === "conectado") return { estado: "conectado", conta: { primeiroNome: r.primeiro_nome ?? "", pontos: r.membro ? (r.pontos ?? 0) : null } };
+  if (r.estado === "aguardando") return { estado: "aguardando", expiraEm: iso(r.expira_em!) };
+  if (r.estado === "sem_totem") throw new ErroDeRegra("nao_autenticado", "Este aparelho não está pareado como totem.");
+  return { estado: "livre", fim: r.fim };
+}
+
+const esquemaDesconectar = z
+  .object({ motivo: z.enum(MOTIVOS_PARA_DESCONECTAR_NO_TOTEM, { error: "Motivo inválido." }) }, { error: "Dados inválidos." })
+  .strict();
+
+/** Desconecta a conta e encerra o QR aberto (H16). Sem nada aberto: `desconectou` falso (não é erro). */
+export async function desconectarContaDoTotem(db: Banco, token: unknown, dados: unknown, opcoes: { ip?: string | null } = {}): Promise<{ desconectou: boolean }> {
+  const d = validar(esquemaDesconectar, dados);
+  await exigirTotem(db, token, { ip: opcoes.ip });
+  const r = (await sql<{ ok: boolean }>`SELECT totem_conta_encerrar(${hashToken(token as string)}, ${d.motivo}) AS ok`.execute(db)).rows[0]!;
+  return { desconectou: r.ok };
+}
+
+// ---------------------------------------------------------------- celular (loja, papel erp_loja)
+
+const esquemaPrevia = z.object({ codigo: z.string({ error: QR_DO_TOTEM_NAO_SERVIU }).max(60, QR_DO_TOTEM_NAO_SERVIU) }, { error: QR_DO_TOTEM_NAO_SERVIU }).strict();
+const esquemaConectar = z
+  .object(
+    {
+      codigo: z.string({ error: QR_DO_TOTEM_NAO_SERVIU }).max(60, QR_DO_TOTEM_NAO_SERVIU),
+      totemId: z.number({ error: QR_DO_TOTEM_NAO_SERVIU }).int(QR_DO_TOTEM_NAO_SERVIU).positive(QR_DO_TOTEM_NAO_SERVIU).max(2_147_483_647, QR_DO_TOTEM_NAO_SERVIU),
+    },
+    { error: QR_DO_TOTEM_NAO_SERVIU },
+  )
+  .strict();
+
+export type PreviaDoTotem = { totem: { id: number; nome: string }; primeiroNome: string };
+
+/** "Conectar ao Totem X como Ana?": o código ainda vale e a conta está logada. Só lê. */
+export async function previaDoTotemNoCelular(db: Banco, segredo: unknown, dados: unknown): Promise<PreviaDoTotem> {
+  const d = validar(esquemaPrevia, dados);
+  const r = (
+    await sql<{ resultado: "ok" | "sem_conta" | "codigo_invalido"; totem_id: number | null; totem_nome: string | null; primeiro_nome: string | null }>`
+      SELECT resultado, totem_id, totem_nome, primeiro_nome FROM totem_conta_previa(${d.codigo}, ${typeof segredo === "string" ? segredo : null}::text)`.execute(db)
+  ).rows[0]!;
+  if (r.resultado === "sem_conta") throw new ErroDeRegra("nao_autenticado", ENTRE_PARA_CONECTAR);
+  if (r.resultado !== "ok") throw new ErroDeRegra("conflito", QR_DO_TOTEM_NAO_SERVIU);
+  return { totem: { id: r.totem_id!, nome: r.totem_nome! }, primeiroNome: r.primeiro_nome ?? "" };
+}
+
+/**
+ * Conecta a conta logada ao totem. Os tetos (por conta e por IP, por hora) são contados ANTES de conferir, fora de
+ * transação (a tentativa que falha também conta). Por isso `db` tem de ser o banco, nunca uma transação.
+ */
+export async function conectarContaAoTotem(db: Banco, segredo: unknown, dados: unknown, origem: { ip?: string | null } = {}): Promise<{ conectado: true; totem: { nome: string } }> {
+  if (db.isTransaction) throw new Error("conectarContaAoTotem não roda dentro de transação: as tentativas precisam ficar contadas.");
+  const d = validar(esquemaConectar, dados);
+  const conta = await contaDaSessao(db, segredo);
+  if (!conta) throw new ErroDeRegra("nao_autenticado", ENTRE_PARA_CONECTAR);
+  const ok = await reservarTentativa(db, [
+    { chave: `totem_conta:conectar:conta:${conta.contaId}`, maximo: LIMITES_DA_CONTA_NO_TOTEM.conectarPorContaPorHora, janela: "hora" },
+    ...(origem.ip ? [{ chave: `totem_conta:conectar:ip:${resumoCurto("ip", origem.ip)}`, maximo: LIMITES_DA_CONTA_NO_TOTEM.conectarPorIpPorHora, janela: "hora" as const }] : []),
+  ]);
+  if (!ok) throw new ErroDeRegra("bloqueado", MUITAS_CONEXOES);
+  const r = (
+    await sql<{ resultado: "conectado" | "sem_conta" | "codigo_invalido"; totem_nome: string | null }>`
+      SELECT resultado, totem_nome FROM totem_conta_conectar(${d.codigo}, ${segredo as string}, ${d.totemId}::integer)`.execute(db)
+  ).rows[0]!;
+  if (r.resultado === "sem_conta") throw new ErroDeRegra("nao_autenticado", ENTRE_PARA_CONECTAR);
+  if (r.resultado !== "conectado") throw new ErroDeRegra("conflito", QR_DO_TOTEM_NAO_SERVIU);
+  return { conectado: true, totem: { nome: r.totem_nome! } };
+}
+
+/** A conexão aberta da própria conta (para o celular mostrar "Conectado ao Totem X"). Sem conta ou sem conexão: nulo. */
+export async function totemDoCelular(db: Banco, segredo: unknown): Promise<{ totem: { nome: string }; desde: string } | null> {
+  if (typeof segredo !== "string") return null;
+  const r = (await sql<{ totem_nome: string; conectada_em: Date }>`SELECT totem_nome, conectada_em FROM totem_conta_do_celular(${segredo})`.execute(db)).rows[0];
+  return r ? { totem: { nome: r.totem_nome }, desde: iso(r.conectada_em) } : null;
+}
+
+/** "Desconectar do totem" pelo celular. Sem conta logada: pede para entrar. */
+export async function desconectarDoTotemPeloCelular(db: Banco, segredo: unknown): Promise<{ desconectou: boolean }> {
+  if (!(await contaDaSessao(db, segredo))) throw new ErroDeRegra("nao_autenticado", ENTRE_PARA_CONECTAR);
+  const r = (await sql<{ ok: boolean }>`SELECT totem_conta_sair_celular(${segredo as string}) AS ok`.execute(db)).rows[0]!;
+  return { desconectou: r.ok };
+}

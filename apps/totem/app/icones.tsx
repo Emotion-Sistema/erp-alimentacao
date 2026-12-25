@@ -34,6 +34,18 @@ const DESENHOS = {
       <path d="M12 10v4M12 17h.01" />
     </>
   ),
+  app: (
+    <>
+      <rect x="7" y="2" width="10" height="20" rx="2" />
+      <path d="M11 18h2" />
+    </>
+  ),
+  conta: (
+    <>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21a8 8 0 0 1 16 0" />
+    </>
+  ),
   mais: <path d="M12 5v14M5 12h14" />,
   check: <path d="M5 12.5l4.5 4.5L19 7" />,
   seta: <path d="M9 5l7 7-7 7" />,

@@ -139,3 +139,30 @@ describe("Pix de exemplo (nenhum provedor real)", () => {
     expect(await criarFonteFicticia().situacao()).toMatchObject({ noAr: true, formasDePagar: ["pix"] });
   });
 });
+
+describe("conta do app de exemplo (PR T3b)", () => {
+  it("o QR conecta sozinho em 6 s como Ana (só primeiro nome e pontos), vale uma vez e vence em 2 min", async () => {
+    let agora = Date.UTC(2026, 11, 21, 22, 0);
+    const f = criarFonteFicticia({ agora: () => agora });
+    const qr = await f.qrDaConta();
+    expect(new Date(qr.venceEm).getTime() - agora).toBe(120_000);
+    expect(qr.qrImagem).toBeNull();
+    expect(await f.situacaoDaConta(qr.codigoId)).toEqual({ estado: "aguardando", venceEm: qr.venceEm });
+    agora += 6_000;
+    const s = await f.situacaoDaConta(qr.codigoId);
+    expect(s).toEqual({ estado: "conectado", conta: { primeiroNome: "Ana", pontos: 320 } });
+    if (s.estado === "conectado") expect(Object.keys(s.conta).sort()).toEqual(["pontos", "primeiroNome"]);
+    await expect(f.qrDaConta()).rejects.toThrow(/Sair antes/);
+    await f.desconectarConta("sair");
+    expect(await f.situacaoDaConta(null)).toEqual({ estado: "livre", fim: null });
+    expect(globalThis.__totemFicticio?.desconexoes).toEqual([{ motivo: "sair", havia: "conta" }]);
+
+    const vence = criarFonteFicticia({ appVence: true, agora: () => agora });
+    const q2 = await vence.qrDaConta();
+    agora += 119_000;
+    expect((await vence.situacaoDaConta(q2.codigoId)).estado).toBe("aguardando");
+    agora += 1_000;
+    expect(await vence.situacaoDaConta(q2.codigoId)).toEqual({ estado: "livre", fim: "vencido" });
+    expect(opcoesDoEndereco("?simular=appvence,semclube,celularsai")).toMatchObject({ appVence: true, semClube: true, celularSai: true });
+  });
+});

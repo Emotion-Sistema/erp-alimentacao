@@ -47,9 +47,9 @@ function Inatividade({ aoAcabarOTempo }: { aoAcabarOTempo: () => void }) {
   );
 }
 
-/** Janelas por cima da tela: inatividade (H8), acessibilidade (H27) e chamar atendente (H25). */
+/** Janelas por cima da tela: inatividade (H8), acessibilidade (H27), chamar atendente (H25) e sair da conta (H16). */
 export function Janelas({ aoAcabarOTempo }: { aoAcabarOTempo: () => void }) {
-  const { janela, fecharJanela, acess, alternarAcess } = useTotem();
+  const { janela, fecharJanela, acess, alternarAcess, sairDaConta } = useTotem();
   if (janela === "inativo") return <Inatividade aoAcabarOTempo={aoAcabarOTempo} />;
   if (janela === "acess")
     return (
@@ -88,6 +88,23 @@ export function Janelas({ aoAcabarOTempo }: { aoAcabarOTempo: () => void }) {
           <button type="button" className="botao botao--largo" onClick={fecharJanela}>
             Ok
           </button>
+        </div>
+      </div>
+    );
+  if (janela === "sair")
+    return (
+      <div className="veu">
+        <div className="janela" role="dialog" aria-modal="true" aria-labelledby="sair-titulo">
+          <h2 id="sair-titulo">Sair da sua conta?</h2>
+          <p>O pedido continua aqui, mas sem pontos nem desconto do Clube.</p>
+          <div className="acoes">
+            <button type="button" className="botao botao--claro" onClick={fecharJanela}>
+              Continuar conectado
+            </button>
+            <button type="button" className="botao" onClick={sairDaConta}>
+              Sair
+            </button>
+          </div>
         </div>
       </div>
     );

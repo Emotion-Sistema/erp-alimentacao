@@ -18,11 +18,14 @@ import { contaSaiuDoAparelho, limparDadosDaConta, marcarContaNoAparelho, vigiarA
 
 type Situacao = { conta: ContaDoCliente | null; entrarDisponivel: boolean; simulacao: boolean };
 
-/** Veio da mesa (QR) para entrar na conta (decisão 0072, parte 5e): o caminho de volta, só para a página de uma mesa. */
+/**
+ * Veio da mesa (QR, decisão 0072, parte 5e) ou do totem (QR do totem, PR T3b) para entrar na conta: o caminho de volta, só
+ * para a página de uma mesa ou para a página do totem.
+ */
 function voltaDaMesa(): string | null {
   try {
     const v = new URLSearchParams(window.location.search).get("volta");
-    return v && /^\/mesa\/[A-Za-z0-9_-]{32}$/.test(v) ? v : null;
+    return v && (/^\/mesa\/[A-Za-z0-9_-]{32}$/.test(v) || v === "/totem") ? v : null;
   } catch {
     return null;
   }
@@ -90,9 +93,13 @@ export function Conta() {
       </div>
       {volta && (
         <section className="lo-cartao" data-testid="voltar-para-a-mesa">
-          <p>{situacao.conta ? "Pronto: volte para a mesa e toque \"Usar meu Clube nesta mesa\"." : "Entre na sua conta e depois volte para a mesa."}</p>
+          {volta === "/totem" ? (
+            <p>{situacao.conta ? "Pronto: volte para conectar ao totem." : "Entre na sua conta e depois volte para conectar ao totem."}</p>
+          ) : (
+            <p>{situacao.conta ? "Pronto: volte para a mesa e toque \"Usar meu Clube nesta mesa\"." : "Entre na sua conta e depois volte para a mesa."}</p>
+          )}
           <a className="lo-botao lo-botao--link" href={volta}>
-            Voltar para a mesa
+            {volta === "/totem" ? "Voltar para o totem" : "Voltar para a mesa"}
           </a>
         </section>
       )}

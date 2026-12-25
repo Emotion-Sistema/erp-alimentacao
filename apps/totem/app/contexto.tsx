@@ -4,11 +4,13 @@ import { createContext, useContext } from "react";
 import type {
   CardapioDoTotem,
   CobrancaPix,
+  ContaNoTotem,
   Descanso,
   FonteDoTotem,
   ItemDoPedido,
   ModoDeComer,
   ProdutoDoTotem,
+  QrDaConta,
   RevisaoDoPedido,
   SituacaoDoPagamento,
   SituacaoDoTotem,
@@ -30,7 +32,10 @@ export type Tela =
   | "cancelado"
   | "semrede";
 
-export type Janela = "acess" | "chamar" | "inativo";
+export type Janela = "acess" | "chamar" | "inativo" | "sair";
+
+/** O cartão "Tem o app?" do início (PR T3b): fechado, mostrando o QR, QR vencido ou sem conseguir gerar. */
+export type CartaoDoApp = { estado: "fechado" } | { estado: "qr"; qr: QrDaConta } | { estado: "vencido" } | { estado: "erro"; mensagem: string };
 
 export type LinhaDoCarrinho = ItemDoPedido & { chave: number };
 
@@ -88,6 +93,14 @@ export type ContextoDoTotem = {
   recomecar: () => void;
   avisar: (texto: string) => void;
   erro: string;
+  /** A conta do app conectada (H15: só o primeiro nome e os pontos) ou nula. */
+  conta: ContaNoTotem | null;
+  cartaoDoApp: CartaoDoApp;
+  /** "Tenho o app": um QR novo (H11), no início. */
+  pedirQrDaConta: () => void;
+  fecharQrDaConta: () => void;
+  /** "Sair" (H16): depois da confirmação. */
+  sairDaConta: () => void;
 };
 
 export const Contexto = createContext<ContextoDoTotem | null>(null);
