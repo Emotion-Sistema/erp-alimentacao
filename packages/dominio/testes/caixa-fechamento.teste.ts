@@ -45,7 +45,7 @@ import {
   situacaoDoCaixa,
   type Ator,
 } from "../src/index";
-import { atorDoCargo, bancoDeTeste, prepararDados, recontarEnvelopesDoCaixa } from "./apoio";
+import { atorDoCargo, bancoDeTeste, prepararDados, recontarEnvelopesDoCaixa, valoresNaResposta } from "./apoio";
 
 let db: Banco;
 let gerente: Ator;
@@ -302,8 +302,11 @@ describe("cofre e envelopes (parte 2)", () => {
     const pendentes = await listarEnvelopes(db, gerente);
     const doCaixa = pendentes.filter((e) => e.sessaoId === sessaoId);
     expect(doCaixa.map((e) => [e.numero, e.origem])).toEqual([[envSangria, "sangria"], [envFecha, "fechamento"]]);
-    // Às cegas: a lista não traz o valor.
-    expect(JSON.stringify(doCaixa)).not.toMatch(/3000|5000|Centavos/);
+    // Às cegas: a lista não traz o valor (campo por campo: um id deste banco compartilhado pode ser 3000 por acaso).
+    // A forma (sem o declarado, que é só dos sócios) e, campo por campo, nenhum dos valores.
+    for (const e of doCaixa) expect(Object.keys(e).sort()).toEqual(["em", "id", "numero", "operador", "origem", "recontagem", "sessaoId", "terminal"]);
+    expect(doCaixa.map((e) => e.recontagem)).toEqual([null, null]);
+    expect(valoresNaResposta(doCaixa, [3000, 5000], { semChaveCentavos: true })).toEqual([]);
     const [sang, fecha] = doCaixa;
     // O operador não reconta o próprio (nem tem a ação); o financeiro vê e não reconta.
     expect((await erroDe(recontarEnvelope(db, ator, { envelopeId: fecha!.id, encontrado: true, contado: { "5000": 1 } }))).codigo).toBe("sem_permissao");
@@ -358,15 +361,18 @@ describe("cofre e envelopes (parte 2)", () => {
     ]);
     // Nada na resposta liga um número de envelope a um valor. Decisão 0069: os totais da gaveta também esperam (com eles
     // dava para deduzir: contado menos o troco é o envelope do fechamento; o esperado desconta as sangrias).
-    expect(JSON.stringify(antes.movimentos)).not.toMatch(/2000|3000/);
-    expect(JSON.stringify(antes.envelopes)).not.toMatch(/2000|3000|5000/);
+    // Campo por campo, não no texto inteiro: um id (do caixa, da sessão, do movimento) pode ser 2000 ou 13000 por acaso.
+    expect(valoresNaResposta(antes.movimentos, [2000, 3000])).toEqual([]);
+    expect(valoresNaResposta(antes.envelopes, [2000, 3000, 5000])).toEqual([]);
     expect(antes).toMatchObject({ esperadoCentavos: null, contadoCentavos: null, diferencaCentavos: null, contadoDetalhe: null, situacao: "esperando_recontagem" });
     // A leitura continua com a mesma permissão: o caixa e o supervisor não leem o relatório.
     for (const quem of [ator, await atorDoCargo(db, "supervisor")]) expect((await erroDe(relatorioDoFechamento(db, quem, { sessaoId }))).codigo).toBe("sem_permissao");
     // No cofre, os mesmos envelopes seguem sem valor antes da recontagem.
     const doCaixa = (await listarEnvelopes(db, gerente)).filter((e) => e.sessaoId === sessaoId);
     expect(doCaixa.map((e) => e.numero)).toEqual([s1, s2, fe]);
-    expect(JSON.stringify(doCaixa)).not.toMatch(/2000|3000|5000|Centavos/);
+    for (const e of doCaixa) expect(Object.keys(e).sort()).toEqual(["em", "id", "numero", "operador", "origem", "recontagem", "sessaoId", "terminal"]);
+    expect(doCaixa.map((e) => e.recontagem)).toEqual([null, null, null]);
+    expect(valoresNaResposta(doCaixa, [2000, 3000, 5000], { semChaveCentavos: true })).toEqual([]);
     // Recontados s1 e o do fechamento: o relatório passa a trazer o número de s1, mas, com s2 ainda no cofre, nenhum valor
     // (decisão 0069, H8: um envelope recontado revelaria o outro pela conta).
     const id = (n: string) => doCaixa.find((e) => e.numero === n)!.id;

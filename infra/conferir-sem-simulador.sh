@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Trava do Pix (decisão 0043), do emissor fiscal (decisão 0048), do envio do código da conta do cliente (decisão 0053) e
-# do cartão da loja online (decisão 0058) e da busca de CEP do Clube (decisão 0072):
+# do cartão da loja online (decisão 0058), da busca de CEP do Clube (decisão 0072) e do cartão presencial do totem
+# (decisão 0066, H87):
 # a PRODUÇÃO nunca liga um simulador.
 #
 # A regra que vale é a do código: com ERP_AMBIENTE=producao os simuladores são recusados sempre (ambientePermiteSimulador
@@ -8,7 +9,7 @@
 # Por isso a configuração de produção PRECISA declarar ERP_AMBIENTE=producao, literal, numa linha só. Este script:
 #   1. EXIGE essa declaração em cada arquivo de configuração de produção (os que dão variáveis aos serviços);
 #   2. como reforço, RECUSA em qualquer arquivo conferido ERP_PIX_PROVEDOR=simulador, ERP_FISCAL_PROVEDOR=simulador,
-#      ERP_CARTAO_PROVEDOR=simulador, ERP_CEP_PROVEDOR=simulador e
+#      ERP_CARTAO_PROVEDOR=simulador, ERP_CEP_PROVEDOR=simulador, ERP_CARTAO_PRESENCIAL_PROVEDOR=simulador e
 #      ERP_AMBIENTE diferente de
 #      producao (homologacao, desenvolvimento, ${VARIAVEL}, valor em várias linhas: tudo que não for o literal).
 # Busca de texto não entende YAML ou JSON por inteiro; por isso a exigência (1) é o que protege, e a dúvida reprova.
@@ -51,6 +52,7 @@ nome_fiscal="${q}ERP_FISCAL_PROVEDOR${q}"
 nome_codigo="${q}ERP_CODIGO_ENVIO${q}"
 nome_cartao="${q}ERP_CARTAO_PROVEDOR${q}"
 nome_cep="${q}ERP_CEP_PROVEDOR${q}"
+nome_presencial="${q}ERP_CARTAO_PRESENCIAL_PROVEDOR${q}"
 sep="[[:space:]]*[:=][[:space:]]*"
 
 # Tudo depois de # é comentário: não declara nem atribui nada (nem "... # ERP_AMBIENTE: producao" no fim da linha).
@@ -78,6 +80,8 @@ for f in "${recusar[@]}"; do
   [ -n "$achados" ] && erros+="$f: liga o simulador de cartão da loja online (decisão 0058):"$'\n'"$achados"$'\n'
   achados="$(sem_comentario "$f" | grep -nIiE "${nome_cep}${sep}${q}simulador" || true)"
   [ -n "$achados" ] && erros+="$f: liga a busca de CEP simulada do Clube (decisão 0072):"$'\n'"$achados"$'\n'
+  achados="$(sem_comentario "$f" | grep -nIiE "${nome_presencial}${sep}${q}simulador" || true)"
+  [ -n "$achados" ] && erros+="$f: liga o simulador de cartão presencial do totem (decisão 0066, H87):"$'\n'"$achados"$'\n'
   # Toda linha que atribui ERP_AMBIENTE precisa atribuir exatamente producao.
   while IFS= read -r linha; do
     [ -z "$linha" ] && continue

@@ -1,7 +1,7 @@
 # 0066: totens de autoatendimento como novo ponto de venda do canal loja
 
 - Data: 16/12/2026
-- Status: **aceita** (H1 a H34 aprovadas). **Construção autorizada pelo responsável em 25/12/2026**, pelo chat principal; plano e passagem em `cerebro/frentes/totens-passagem.md`. **H1 a H10 APROVADAS pelo responsável (16/12/2026); H11 a H16 (adendo) APROVADAS (18/12/2026); H17 a H23 (sobremesa agora ou depois) APROVADAS (22/12/2026).** H24 a H34 (padrão alto, pesquisa de mercado) APROVADAS (22/12/2026). A escolha da maquininha
+- Status: **aceita** (H1 a H34 aprovadas). **Construção autorizada pelo responsável em 25/12/2026**, pelo chat principal; plano e passagem em `cerebro/frentes/totens-passagem.md`. **H1 a H10 APROVADAS pelo responsável (16/12/2026); H11 a H16 (adendo) APROVADAS (18/12/2026); H17 a H23 (sobremesa agora ou depois) APROVADAS (22/12/2026).** H24 a H34 (padrão alto, pesquisa de mercado) APROVADAS (22/12/2026). H80 a H87 (porta do cartão presencial, PR T5 parte 1) são HIPÓTESES para o "ok". A escolha da maquininha
   integrada (adquirente, modalidade e aparelho) e a forma de entregar a nota no totem aguardam o dono e o contador.
 - Assunto da sessão: auditoria do sistema e arquitetura dos totens (ideia nº 20; RC-03, linha "Totem de autoatendimento")
 
@@ -525,3 +525,58 @@ Mais hipóteses (para o "ok"):
   código** (o servidor invadido pularia): **60 pedidos por hora por totem**, os limites por minuto das rotas, a quantidade de
   cada linha da reserva e o teto da parte do livre. Fora dos dois: a senha do papel só no servidor (`ERP_SENHA_TOTEM`), o
   servidor do totem separado da gestão e a conferência diária com o extrato (H28, fase T6).
+
+## Adendo (26/12/2026): PR T5, primeira parte: a porta do cartão presencial e o simulador (H80 a H87, HIPÓTESES para o "ok")
+Construído na branch `feat/totem-t5-porta-cartao` (migração **0125**), pelas regras de sempre. **Só a porta e o simulador**:
+nenhuma adquirente foi escolhida (as perguntas de `cerebro/frentes/totens-pesquisa/perguntas-para-adquirentes.md` ainda não
+voltaram) e o aparelho não foi testado na loja (RC-04). **Nada muda para o cliente nem para a equipe**: o totem continua só
+com Pix (H10, H33); a porta não está ligada à cobrança do totem. O que entrou:
+- **A porta `ProvedorCartaoPresencial`** (`packages/dominio/src/cartao-presencial-provedor.ts`): iniciar a cobrança num
+  terminal (valor em centavos e a nossa referência, que é a chave de idempotência), consultar, cancelar antes da aprovação,
+  devolver o valor inteiro e conferir o aviso autenticado. Os tipos do pagamento e da devolução são os mesmos do Pix e do
+  cartão online (decisão 0058): nenhum campo de adquirente. O que falta confirmar com as adquirentes está escrito na porta,
+  pergunta por pergunta.
+- **O simulador `ProvedorCartaoPresencialSimulado`**: faz o papel da adquirente e da maquininha, guarda tudo no banco
+  (`cartao_presencial_simulador_cobranca` e `cartao_presencial_simulador_fim`, só de inserção; nenhum cartão existe), assina
+  os avisos como o Pix simulado (com outro segredo) e devolve pelo "banco" de devoluções simuladas da 0076. Nunca liga em
+  produção (o código recusa e `infra/conferir-sem-simulador.sh` reprova `ERP_CARTAO_PRESENCIAL_PROVEDOR=simulador`).
+- **O contrato de testes** (`packages/dominio/testes/contrato-cartao-presencial.ts`): os testes que todo provedor da porta
+  precisa passar. O simulador passa hoje; cada adaptador de adquirente vai passar pelo mesmo, no ambiente de teste dela.
+
+Hipóteses (para o "ok" do responsável):
+- **H80** O adaptador de uma adquirente real só é construído com as respostas **por escrito** (com o link da documentação) e
+  depois de o aparelho ser **testado na loja** (RC-04). Até lá, a porta e o simulador ficam prontos, e o piloto segue só com
+  Pix, fora do almoço (H10, H33).
+- **H81** **A referência é nossa e é a chave de idempotência**: uma por tentativa de pagar. A mesma referência de novo
+  (queda de rede, toque duplo) devolve a MESMA cobrança, nunca cobra duas vezes; com outro valor ou outro terminal, é
+  recusada. Cartão recusado, tempo esgotado ou cancelado: a nova tentativa usa **referência nova**.
+- **H82** **Cinco situações**: aguardando, aprovado, recusado, cancelado e expirado. As quatro últimas são **finais**: nunca
+  mudam. Aviso repetido não muda nada (o mesmo pagamento). Aviso velho ("aguardando" depois de "aprovado") é ignorado. Duas
+  finais diferentes para a mesma referência (ex.: "cancelado" depois de "aprovado") **não mudam nada sozinhas**: o sistema
+  consulta a adquirente e avisa a gerência (se uma delas é "aprovado", o dinheiro pode ter entrado). Aviso com assinatura
+  errada ou velho demais é recusado e não muda nada.
+- **H83** **Cancelar × aprovar**: vale o que a adquirente registrar primeiro. Se o cliente aprovou antes, o cancelamento não
+  cancela nada e devolve "aprovado"; o dinheiro só volta pela **devolução**. Antes de mandar outra cobrança ao mesmo
+  terminal, o sistema cancela a que está esperando (não supomos que o aparelho aceite duas ao mesmo tempo; pergunta 10).
+- **H84** **Devolução só do valor inteiro**, como no resto do sistema hoje (o cancelamento de pedido online pago). Devolução
+  parcial só se um dia o sistema passar a fazer em algum lugar, com decisão própria.
+- **H85** **O pedido só vai para a cozinha com a confirmação do provedor**: o aviso autenticado dele ou a consulta do nosso
+  servidor ao dele (quando o aviso se perde, como no Pix). **Nunca** pela tela do totem, pelo app do aparelho ou por um
+  resultado que a maquininha entregue só ao totem: o totem não é confiável para dizer que foi pago. Adquirente sem aviso
+  servidor a servidor não serve (pergunta 5, eliminatória).
+- **H86** **Como vai ligar (PR seguinte, depois da T2a, PR 443):** o mesmo motor de "pagar antes do preparo" que a T2a liga
+  ao totem com o Pix (o da loja online: a cobrança gravada antes de falar com o provedor, o gatilho
+  `loja_rodada_so_com_pagamento`, a baixa uma vez só na liberação, RC-01), com uma **forma de pagamento nova, "cartão presencial"**, ao lado de "pix" e "cartao". O totem
+  escolhe o terminal ligado a ele, mostra "Aproxime ou insira o cartão na maquininha" e espera; a confirmação chega **só
+  pelo aviso do provedor** (ou pela consulta do worker), nunca pelo totem. Recusado ou expirado: o totem oferece tentar de
+  novo (referência nova) ou pagar com Pix. "Cancelar" no totem cancela no terminal. O pedido que for cancelado depois de
+  pago devolve pela porta (a mesma devolução automática do pedido online). O cartão presencial só aparece no totem com o
+  provedor configurado e o terminal cadastrado; sem isso, só Pix.
+  Para esse PR (revisão do PR 458):
+  - **B1**: antes de liberar o pedido, o motor compara o `pagamento.valorCentavos` aprovado com o valor da cobrança gravada;
+    diferente, não libera e alerta (como o "valor_diferente" do Pix);
+  - **B4**: definir qual papel chama `iniciarCobranca` na homologação: o `erp_totem` não tem acesso às tabelas do simulador
+    (H87), então ou o servidor do totem fala com o provedor por outro papel, ou o simulador ganha funções estreitas.
+- **H87** O simulador **nunca liga em produção** (a mesma trava do Pix e do cartão online). As tabelas dele ficam no banco
+  como as do Pix simulado, **sem permissão nenhuma para a loja, o site e o totem** (só a gestão e o worker, pela regra de
+  sempre). **Todo adaptador de adquirente passa pelo mesmo contrato de testes** do simulador antes de ser ligado.

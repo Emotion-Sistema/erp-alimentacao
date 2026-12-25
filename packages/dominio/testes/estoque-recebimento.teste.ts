@@ -535,22 +535,35 @@ describe("quem pode confirmar", () => {
   });
 });
 
+/** As chaves de um recebimento pendente (RecebimentoPendente): uma chave nova com a quantidade aparece aqui. */
+const CHAVES_DO_RECEBIMENTO = [
+  "areaDestino", "areaOrigem", "emContagem", "enviadoPor", "enviadoPorMim", "ingredienteId", "itemId", "localOrigem", "localSugerido",
+  "movimentoId", "nome", "podeConfirmar", "preparoId", "quando", "quantidade", "recebidoPor", "recebimentoId", "unidade",
+];
+
 describe("contagem cega e desfazer", () => {
   it("com contagem aberta, quem não é da gestão não vê quanto há a receber", async () => {
     const x = await ingrediente("Biscoito");
     await entrada(x, "800", "guardado");
     // A contagem abre antes (com o item a receber, abrir é recusado) e a transferência chega durante.
     const c = await abrirContagem(db, supervisor, { tipo: "item", area: "cafeteria", itens: [{ ingredienteId: x }] });
-    await paraCafeteria(x, "120");
+    // Uma quantidade que nenhum id, hora ou nome pode ter por acaso (com 4 casas): "120" batia com o movimentoId "120" no banco
+    // novo da parte 1 do CI (PR 443).
+    const Q = "123.4567";
+    await paraCafeteria(x, Q);
     const doSup = (await recebimentosPendentes(db, supervisor)).find((r) => r.itemId !== undefined && r.nome.startsWith("Biscoito"))!;
     expect(doSup).toMatchObject({ quantidade: null, emContagem: true });
-    // Nenhum campo traz a quantidade (quantidade vem em texto; comparar o JSON inteiro falhava quando um id era 120).
-    expect(JSON.stringify(doSup, (_k, v: unknown) => (typeof v === "string" && /^120(\.0+)?$/.test(v) ? "VAZOU" : v))).not.toContain("VAZOU");
+    // Nenhum campo traz a quantidade: a forma (as chaves do recebimento) e, valor por valor, a quantidade (com ponto ou vírgula)
+    // em nenhum texto, em nenhum nível.
+    expect(Object.keys(doSup).sort()).toEqual(CHAVES_DO_RECEBIMENTO);
+    const vazou = (v: unknown): string[] =>
+      Array.isArray(v) ? v.flatMap(vazou) : v && typeof v === "object" ? Object.values(v).flatMap(vazou) : typeof v === "string" && /123[.,]4567/.test(v) ? [v] : [];
+    expect(vazou(doSup)).toEqual([]);
     expect(await areaNoPainel(supervisor, x, "cafeteria")).toMatchObject({ aReceber: null, livre: null, emContagem: true });
     // A gestão continua vendo (confirmado pelo responsável em 25/11/2026).
-    expect((await recebimentosPendentes(db, gerente, { area: "cafeteria" })).find((r) => r.recebimentoId === doSup.recebimentoId)).toMatchObject({ quantidade: "120", emContagem: false });
+    expect((await recebimentosPendentes(db, gerente, { area: "cafeteria" })).find((r) => r.recebimentoId === doSup.recebimentoId)).toMatchObject({ quantidade: Q, emContagem: false });
     await cancelarContagem(db, supervisor, { contagemId: c.id, observacao: "fim do teste" });
-    expect((await recebimentosPendentes(db, supervisor)).find((r) => r.recebimentoId === doSup.recebimentoId)).toMatchObject({ quantidade: "120" });
+    expect((await recebimentosPendentes(db, supervisor)).find((r) => r.recebimentoId === doSup.recebimentoId)).toMatchObject({ quantidade: Q });
     await recusarRecebimento(db, supervisor, { recebimentoId: doSup.recebimentoId, observacao: "fim do teste" });
   });
 
