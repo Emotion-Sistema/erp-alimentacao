@@ -67,7 +67,7 @@ import {
   VERSAO_DO_ACEITE_DO_CLUBE,
   type Ator,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, encerrarOsAbertos, prepararDados, versaoDoClubeDaquiA, zerarJanelaDoCodigoDaLoja, telefoneDeTeste } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, encerrarOsAbertos, naMesmaJanela, prepararDados, versaoDoClubeDaquiA, zerarJanelaDoCodigoDaLoja, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
 let outroDb: Banco;
@@ -327,22 +327,30 @@ describe("entrar no Clube", () => {
   });
 
   it(`as tentativas contam antes de conferir o CPF: ${LIMITES_DO_CLUBE.conta10min} em 10 minutos por conta, depois bloqueia`, async () => {
-    const c = await novaConta();
     const ruim = cpfFicticio().slice(0, 10) + "x";
-    for (let i = 0; i < LIMITES_DO_CLUBE.conta10min; i++) expect((await erroDe(entrarNoClube(loja, c.segredo, cadastro({ cpf: ruim }), { ip: ip() }))).codigo).toBe("dados_invalidos");
-    expect((await erroDe(entrarNoClube(loja, c.segredo, cadastro(), { ip: ip() }))).codigo).toBe("bloqueado");
+    // Janela fixa (os 10 minutos do relógio do banco): as tentativas numa janela só, com uma conta nova a cada vez.
+    const { c, recusa } = await naMesmaJanela(db, ["10min"], async () => {
+      const c = await novaConta();
+      for (let i = 0; i < LIMITES_DO_CLUBE.conta10min; i++) expect((await erroDe(entrarNoClube(loja, c.segredo, cadastro({ cpf: ruim }), { ip: ip() }))).codigo).toBe("dados_invalidos");
+      return { c, recusa: (await erroDe(entrarNoClube(loja, c.segredo, cadastro(), { ip: ip() }))).codigo };
+    });
+    expect(recusa).toBe("bloqueado");
     expect((await clubeDaConta(db, c.contaId)).membro).toBeNull();
   });
 
   it(`por IP: ${LIMITES_DO_CLUBE.ipDia} por dia, somando as contas`, async () => {
-    const mesmoIp = `203.0.113.${(n % 200) + 1}`;
-    await sql`DELETE FROM limite_tentativa WHERE chave LIKE 'clube:ip:%'`.execute(db);
-    for (let i = 0; i < LIMITES_DO_CLUBE.ipDia; i++) {
+    // Janela fixa (o dia do relógio do banco): as entradas num dia só, do zero a cada vez (os contadores por IP limpos).
+    const recusa = await naMesmaJanela(db, ["dia"], async () => {
+      const mesmoIp = `203.0.113.${(n % 200) + 1}`;
+      await sql`DELETE FROM limite_tentativa WHERE chave LIKE 'clube:ip:%'`.execute(db);
+      for (let i = 0; i < LIMITES_DO_CLUBE.ipDia; i++) {
+        const c = await novaConta();
+        expect((await erroDe(entrarNoClube(loja, c.segredo, cadastro({ cpf: "111" }), { ip: mesmoIp }))).codigo).toBe("dados_invalidos");
+      }
       const c = await novaConta();
-      expect((await erroDe(entrarNoClube(loja, c.segredo, cadastro({ cpf: "111" }), { ip: mesmoIp }))).codigo).toBe("dados_invalidos");
-    }
-    const c = await novaConta();
-    expect((await erroDe(entrarNoClube(loja, c.segredo, cadastro(), { ip: mesmoIp }))).codigo).toBe("bloqueado");
+      return (await erroDe(entrarNoClube(loja, c.segredo, cadastro(), { ip: mesmoIp }))).codigo;
+    });
+    expect(recusa).toBe("bloqueado");
   });
 });
 
