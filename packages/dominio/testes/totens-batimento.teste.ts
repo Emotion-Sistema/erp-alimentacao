@@ -112,6 +112,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  if (socio) await zerarCodigosDoSocio();
   if (datasEspeciais.length) await sql`UPDATE horario_unidade_data SET ativo = false WHERE id = ANY(${datasEspeciais}::int[])`.execute(db);
   await app?.destroy();
   await worker?.destroy();

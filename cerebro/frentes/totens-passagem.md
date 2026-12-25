@@ -103,6 +103,12 @@ Podem começar já: 1, 2, 3, 4, 5 (Pix simulado). 6 e 7 depois do Clube pronto p
 administrador e programador) e **H37** (limites do pareamento; a H36 é a do Pix do totem, PR 431). O lado do aparelho (`parearTotem`, `exigirTotem`, cookie
 `__Host-erp_totem`) está pronto no domínio; a tela de pareamento do totem e a senha do papel `erp_totem` (ERP_SENHA_TOTEM)
 entram no T3a.
+**Andamento (25/12/2026, noite):** PR 1 **T1a** juntado na `main` (#430). PR 2 **T1b Batimento** construído na branch
+`feat/totem-t1b-batimento` (migração **0121**; 0115 a 0120 eram de outros PRs): batida pelo papel `erp_totem` (função
+`totem_batimento`, ainda sem tabela nenhuma), última conexão numa linha por totem, alerta "totem sem sinal" uma vez por
+episódio e o "voltou", pelo worker a cada minuto (função `totem_sinal_vigiar`), e "Última conexão: há X min" na gestão.
+Hipóteses **H50 a H54** na 0066 (H35 a H49 reservadas). A rota do app do totem que leva a batida ao servidor entra no T3a,
+com a fonte de verdade (o relógio da batida já está no app e não liga com a fictícia).
 
 ## 5. O que ainda depende do responsável ou de terceiros
 - **Adquirentes**: respostas às perguntas (cartão presencial, vale-refeição). Sem isso, piloto só com Pix fora do almoço.

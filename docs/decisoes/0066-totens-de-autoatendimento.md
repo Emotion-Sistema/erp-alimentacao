@@ -263,3 +263,45 @@ Hipóteses (para o "ok" do responsável):
     passar (não é defesa do código; é só para o banco não encher);
   - a tentativa fica presa ao aparelho que a começou (o resumo do token). Quem tiver o papel do totem e chamar a segunda etapa
     com o número de outra tentativa não consegue nada: a tentativa continua esperando o dono.
+
+## Adendo (25/12/2026): PR T1b, o batimento e o "totem sem sinal" (H50 a H54, HIPÓTESES para o "ok")
+Construído no PR T1b (branch `feat/totem-t1b-batimento`, migração **0121**), pelas regras de sempre. As H35 a H49 ficam
+reservadas para os outros PRs do totem. O que entrou:
+- **Batida ("estou vivo")**: o totem pareado manda a batida por uma função estreita do papel do totem (`totem_batimento`,
+  SECURITY DEFINER, caminho de busca fixo), com o resumo do token; o domínio começa por `exigirTotem` (totem revogado, token
+  inventado ou de outra unidade: recusado e registrado) e a função confere de novo, sob a trava de leitura do totem (uma
+  revogação no meio do caminho também recusa). O papel `erp_totem` continua **sem nenhuma tabela**: ganhou só esta quinta
+  função. No app do totem, o relógio da batida (`apps/totem/fonte/batimento.ts`) só liga com a fonte de verdade; a fictícia
+  não chama nada. A rota do app que leva a batida ao servidor entra com a fonte de verdade (PR T3a), chamando
+  `registrarBatimentoDoTotem`.
+- **Última conexão sem crescer o histórico (RC-17)**: uma tabela com **uma linha por totem** (`totem_conexao`), que só anda
+  para a frente (gatilho: não volta no tempo, não se apaga). **Não é histórico, e por isso pode ser atualizada**: é o estado
+  "quando o aparelho falou pela última vez", como um relógio. Guardar cada batida seria uma linha a cada 30 segundos por
+  totem (cerca de 2.900 por dia por totem) sem nenhum fato a contar. O que é fato fica para sempre: cada episódio "sem sinal"
+  (`totem_sem_sinal`: o último sinal, quando a vigia viu, quando e como acabou; só é encerrado, uma vez; nada se apaga) e os
+  alertas (`aviso`, só de inserção).
+- **Vigia do worker**: a cada minuto, só pela função `totem_sinal_vigiar` (o worker não lê nenhuma tabela do totem). Um
+  episódio aberto por totem (índice único): duas vigias juntas não mandam dois alertas. O alerta nasce na mesma transação do
+  episódio. A batida depois do começo do episódio o encerra como "voltou", com o aviso; o totem revogado com episódio aberto
+  tem o episódio encerrado como "revogado", sem aviso.
+- **Gestão (Configurações, Totens)**: no totem pareado, o sinal com a palavra ("Com sinal", "Sem sinal", "Esperando a
+  primeira conexão") e "Última conexão: há X min", pelo relógio do servidor; a lista é lida de novo a cada minuto. A gestão
+  só LÊ a última conexão; não lê os episódios.
+
+Hipóteses (para o "ok" do responsável):
+- **H50** O totem bate a cada **30 segundos**; o banco grava no máximo **uma batida a cada 20 segundos** por totem (a mais cedo
+  não grava nada: o aparelho com defeito não enche o banco). **Sem batida há mais de 3 minutos** é "sem sinal".
+- **H51** O alerta "Totem sem sinal" (urgente) e o aviso "Totem voltou" (informação) vão aos **gerentes** (sócio gerente e
+  gerente) e a **quem gerencia os totens** (ação `totens.gerenciar`, H35: sócios, administrador e programador; a lista sai da
+  matriz e muda junto com ela). Chegam mesmo a quem está fora do turno, e ficam 12 horas na caixa de quem ainda não abriu o
+  aplicativo. **Um alerta por episódio**: enquanto o totem continua sem sinal, nada se repete; voltou e sumiu de novo, é outro
+  episódio, com outro alerta. Sem tela de destino (o gerente não abre Configurações, Totens; o que fazer está no texto).
+- **H52** **Só no horário da loja** (o da unidade, com as datas especiais), e com a loja **aberta há pelo menos 3 minutos** (quem
+  liga o totem na abertura tem esse tempo). Fora do horário nenhum episódio começa. O "voltou" sai **a qualquer hora**,
+  porque fecha um alerta que já saiu (o totem desligado de noite, depois de um alerta à tarde, avisa que voltou de manhã).
+- **H53** **Papel, impressora e maquininha (H29)**: a batida já aceita um estado opcional desses três, mas ele é **ignorado**
+  (não se grava, não avisa e não recusa a batida) até existir o aparelho escolhido e testado na loja (RC-04). Nenhuma
+  compatibilidade com equipamento é presumida; um PR próprio liga isso quando houver hardware.
+- **H54** Na gestão, "Sem sinal" vale pela mesma regra dos 3 minutos **a qualquer hora** (é um fato, também com a loja
+  fechada); só o alerta depende do horário. O totem pareado que **nunca bateu** conta do pareamento: "Esperando a primeira
+  conexão" nos 3 primeiros minutos, depois "Sem sinal".
