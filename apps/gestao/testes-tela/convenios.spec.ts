@@ -281,7 +281,8 @@ test.describe("Faturas das empresas (Financeiro)", () => {
 
 test("tamanhos (390, 1280, 1440) e temas (claro e escuro): sem estouro, cartões no celular", async ({ page }) => {
   for (const [login, caminho, lista, doisFatores] of [
-    [loginDoCargo("financeiro"), "/financeiro/faturas", "#faturas", false],
+    // O financeiro também entra com o segundo fator (decisão 0041, item 9).
+    [loginDoCargo("financeiro"), "/financeiro/faturas", "#faturas", true],
     [loginDoCargo("gerente_geral"), "/convenios", "#convenios", true],
   ] as const) {
     await page.context().clearCookies();
