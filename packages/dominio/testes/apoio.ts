@@ -125,7 +125,7 @@ export async function bancoDoTotem(db: Banco): Promise<Banco> {
 /**
  * Pareamento do totem (migração 0118): as janelas dos limites (10 minutos por IP, 15 minutos somando todas) são do banco
  * inteiro. Antes de cada teste que depende delas, as tentativas já gravadas saem da janela (recuam 16 minutos) e o aviso de
- * muitos erros sai da janela de uma hora (recua 61 minutos). Só no banco de teste e só pelo usuário dos testes (superusuário), com os gatilhos desligados nesta
+ * muitos erros sai da janela de uma hora (recua 61 minutos); a contagem de códigos gerados por pessoa na hora recomeça. Só no banco de teste e só pelo usuário dos testes (superusuário), com os gatilhos desligados nesta
  * transação.
  */
 export async function zerarJanelaDoTotem(db: Banco) {
@@ -134,6 +134,11 @@ export async function zerarJanelaDoTotem(db: Banco) {
     await sql`SET LOCAL session_replication_role = replica`.execute(trx);
     await sql`UPDATE totem_tentativa SET criada_em = criada_em - interval '16 minutes' WHERE criada_em > now() - interval '16 minutes'`.execute(trx);
     await sql`UPDATE aviso SET criado_em = criado_em - interval '61 minutes' WHERE tipo = 'totem.pareamento_erros' AND criado_em > now() - interval '61 minutes'`.execute(trx);
+    // Revisão do PR 439 (B1): os códigos gerados por pessoa nesta hora (20 por hora, CODIGOS_DO_TOTEM_POR_HORA) também
+    // recomeçam. O sócio gerente gera quase todos os códigos do totens.teste.ts: sem isto, um teste a mais com ele (aqui
+    // ou noutro arquivo, que roda antes pela ordem embaralhada) estourava o limite no meio. O limite em si tem um teste
+    // próprio, com uma pessoa só dele. São contadores (a contagem do app também apaga os vencidos), não histórico.
+    await sql`DELETE FROM limite_tentativa WHERE chave LIKE 'totem_codigo:gerar:%'`.execute(trx);
   });
 }
 

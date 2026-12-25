@@ -92,7 +92,13 @@ mensagem entre sessões (`send_message`); a conferência também.
 5. **Um assunto por PR.** Duas regras críticas nunca no mesmo PR.
 6. **Nada de quarentena:** nunca pular, desligar ou marcar teste como "instável" para passar.
 7. **Sessões em paralelo no mesmo computador** (raro): banco e portas próprios
-   (`DATABASE_URL_TESTE=.../erp_obra_a_teste`, `PORTA_TELA=3200`).
+   (`DATABASE_URL_TESTE=.../erp_obra_a_teste`, `PORTA_TELA=3200`). E as **mesmas senhas locais dos papéis do site, da
+   loja e do totem em todas as cópias**: os papéis valem para o PostgreSQL inteiro, não por banco. Sem a variável, cada
+   cópia sorteia a sua no próprio `.env.site` e roda `ALTER ROLE`, e as conexões abertas das outras cópias passam a dar
+   "password authentication failed". Exporte, em toda rodada (testes, `pnpm dev`, testes de tela):
+   `ERP_SENHA_SITE=senha-local-paralela-site ERP_SENHA_SITE_ORCAMENTO=senha-local-paralela-orcamento`
+   `ERP_SENHA_LOJA=senha-local-paralela-loja ERP_SENHA_TOTEM=senha-local-paralela-totem`. São senhas de mentira, só do
+   PostgreSQL local da sessão (nunca do servidor). Papel novo com login local entra nesta lista no mesmo PR.
 
 ## 6. Mensagens entre sessões (formato fixo)
 Toda mensagem de obra ou conferência ao maestro começa com uma destas etiquetas:

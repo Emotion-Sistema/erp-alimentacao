@@ -39,6 +39,11 @@ Desenho e motivos: `docs/decisoes/0014-homologacao-na-vps.md`.
 Endereço novo (como o do totem) chega sozinho com a versão que o traz: o atualizador cria a senha que faltar no
 `segredos/erp.env`, monta e sobe. Não precisa fazer nada no servidor.
 
+Se a versão com o totem falhar e o atualizador voltar para uma versão sem ele: a volta sobe só `gestao loja site worker
+caddy`, no compose da versão anterior e com `--remove-orphans`, então o contêiner do totem sai e o resto volta inteiro (sem
+"no such service"). Numa versão que já tem o totem, ele volta junto pelo Caddy (`depends_on`). O `ensaio-atualizador.sh`
+ensaia essa volta a cada PR (passo 0b).
+
 ## Comandos no servidor (se o Claude pedir)
 | Comando | Para quê |
 |---|---|

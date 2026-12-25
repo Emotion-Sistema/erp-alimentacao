@@ -48,6 +48,7 @@ export type PapelDoSite = keyof typeof PAPEIS_DO_SITE;
  */
 function senhaLocal(papel: PapelDoSite): string {
   const arquivo = join(raiz(), ".env.site");
+  if (!Object.hasOwn(PAPEIS_DO_SITE, papel)) throw new Error("Papel do site desconhecido.");
   const variavel = PAPEIS_DO_SITE[papel];
   const doAmbiente = process.env[variavel];
   if (doAmbiente) {
@@ -117,13 +118,14 @@ async function loginFunciona(url: string): Promise<boolean> {
 export async function ligarPapelDoSite(url: string, senha: string, papel: PapelDoSite = "erp_site"): Promise<string> {
   if (process.env.NODE_ENV === "production") throw new Error("Em produção a senha do site é do papeis.ts (segredos do servidor).");
   if (!/^[A-Za-z0-9_-]{16,128}$/.test(senha)) throw new Error("Senha do site: de 16 a 128 letras, números, _ ou -.");
-  if (!(papel in PAPEIS_DO_SITE)) throw new Error("Papel do site desconhecido.");
+  // Object.hasOwn, não "in": "constructor", "toString" e "__proto__" estão "in" qualquer objeto (herdados).
+  if (!Object.hasOwn(PAPEIS_DO_SITE, papel)) throw new Error("Papel do site desconhecido.");
   const u = new URL(url);
   u.username = papel;
   u.password = senha;
   // A loja e o totem: as permissões são deste banco (o de teste é recriado a cada rodada); o papel vale para o servidor
   // inteiro. format(%I) no próprio banco: o nome do papel nunca é colado no texto do comando.
-  const permissoes = PERMISSOES_DO_PAPEL[papel];
+  const permissoes = Object.hasOwn(PERMISSOES_DO_PAPEL, papel) ? PERMISSOES_DO_PAPEL[papel] : undefined;
   if (permissoes) {
     const c = new pg.Client({ connectionString: url });
     await c.connect();

@@ -41,5 +41,15 @@ conferindo a página e o papel, documentação. Nada em servidor nenhum.
 ## 👉 Ficou para o responsável
 Nada no servidor: depois de juntado, o atualizador da homologação gera a senha e sobe o totem sozinho.
 
+## Revisão (PR 439, aprovado com ressalvas) e o que mudou
+- M1: senhas locais paralelas de todos os papéis (`ERP_SENHA_SITE`, `ERP_SENHA_SITE_ORCAMENTO`, `ERP_SENHA_LOJA`,
+  `ERP_SENHA_TOTEM=senha-local-paralela-totem`) em `docs/06-maestro-e-obras.md` (seção 5, item 7) e na skill `abrir-obra`.
+  Fica para o maestro: o parágrafo de 16/12 no `00-estado-atual.md` só cita a da loja (obra não mexe no estado atual).
+- B1: o `zerarJanelaDoTotem` (beforeEach) zera a contagem de códigos por pessoa; teste próprio do limite de 20 com uma pessoa só dele.
+- B2: `Object.hasOwn` no lugar de `in` no `papel-do-site.ts` (`constructor` era aceito e chamava `Object()` como permissões).
+- B3: `ensaio-atualizador.sh` passo 0b: a volta da nova (com o totem) para a anterior (sem ele).
+- B4: `restaurar.sh` confere o totem depois de ligar e recusa, no começo, um `erp.env` sem `ERP_SENHA_LOJA`/`ERP_SENHA_TOTEM`.
+- P2: no ensaio, `PGPASSWORD` vai ao `docker compose exec` só pelo nome (o valor no ambiente, fora do `ps`).
+
 ## Skills usadas / skill que valeria criar
 `checklist-pr`.

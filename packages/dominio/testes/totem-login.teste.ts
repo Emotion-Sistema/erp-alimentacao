@@ -84,4 +84,13 @@ describe("o login do papel do totem (erp_totem) no desenvolvimento e nos testes"
     await expect(ligarPapelDoSite(URL_TESTE, "curta", "erp_totem")).rejects.toThrow(/de 16 a 128/);
     await expect(ligarPapelDoSite(URL_TESTE, senhaLocalDoTotem(), "erp_app" as never)).rejects.toThrow(/desconhecido/);
   });
+
+  it("revisão do PR 439 (B2): nome herdado de objeto (constructor, toString, __proto__...) não é papel", async () => {
+    for (const papel of ["constructor", "toString", "__proto__", "hasOwnProperty", "valueOf"]) {
+      await expect(ligarPapelDoSite(URL_TESTE, senhaLocalDoTotem(), papel as never), papel).rejects.toThrow(/desconhecido/);
+    }
+    // Nenhum papel com esses nomes nasceu no servidor.
+    const criados = await sql<{ n: string }>`SELECT count(*) AS n FROM pg_roles WHERE rolname IN ('constructor', 'toString', '__proto__', 'hasOwnProperty', 'valueOf')`.execute(db);
+    expect(Number(criados.rows[0]!.n)).toBe(0);
+  });
 });

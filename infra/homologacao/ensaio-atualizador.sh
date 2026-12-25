@@ -2,6 +2,8 @@
 # Ensaio do ATUALIZADOR da homologação (decisão 0067) numa máquina com Docker, sem tocar em servidor nenhum. Faz o que o
 # servidor faz quando chega uma versão, com o atualizador que o servidor teria instalado:
 #   0. "Servidor na versão anterior": o atualizar.sh da versão ANTERIOR instalado e o erp.env que ele deixa.
+#   0b. Uma versão de mentira em cima da NOVA sobe os aplicativos dela e pede a volta: tudo volta para a ANTERIOR (código,
+#      aplicativos e saúde); se a anterior não tem um serviço da nova (o totem, na primeira implantação dele), ele sai.
 #   1. Chega a versão NOVA: o atualizador da ANTERIOR tem de implantá-la (é a passagem que o servidor vai fazer).
 #   2. Chega uma versão seguinte de mentira que exige uma variável nova (":?" no compose, criada só pelo atualizador
 #      dela): o atualizador da NOVA tem de passar a vez ao dela ANTES de implantar. O contrato da troca é conferido com
@@ -170,18 +172,26 @@ atualizar || falha "o atualizador da versão anterior ($ANTERIOR) não rodou par
 mostrar
 ok "servidor na versão anterior ${ANTERIOR:0:12}, com o atualizador dela"
 
-# 1. Chega a NOVA: quem implanta é o atualizador da anterior (é o que o servidor vai fazer).
-publicar "$REPO" "$NOVO"
-if ! atualizar; then
-  falha "o atualizador da versão anterior não subiu a versão nova ${NOVO:0:12} (no ar: $(no_ar))"
-fi
-[ "$(no_ar)" = "$NOVO" ] || falha "a versão nova não ficou no ar (no ar: $(no_ar))"
-git -C "$RAIZ/codigo" show "$NOVO:infra/homologacao/atualizar.sh" > "$TEMP/esperado"
-cmp -s "$TEMP/esperado" "$RAIZ/bin/atualizar.sh" || falha "o atualizador instalado não é o da versão nova"
-git -C "$RAIZ/codigo" show "$NOVO:infra/homologacao/erp" > "$TEMP/esperado"
-cmp -s "$TEMP/esperado" "$TEMP/bin-erp/erp" || falha "o comando erp instalado não é o da versão nova"
-mostrar
-ok "o atualizador da versão anterior subiu a nova ${NOVO:0:12}; atualizador e comando erp agora são os dela"
+# A versão de cada serviço é a etiqueta da imagem (erp-app:<versão>, no compose). Só a gestão e o worker recebem também
+# ERP_VERSAO no ambiente; a loja, o site e o totem, não (por isso a versão não é lida do ambiente). Um contêiner por serviço.
+# O totem não está na lista da volta (atualizar.sh): volta junto pelo Caddy (depends_on).
+versao_em() {
+  "$DOCKER" ps -a -q --filter "label=com.docker.compose.project=$PROJETO" --filter "label=com.docker.compose.service=$1" > "$TEMP/ids-$1"
+  [ "$(wc -l < "$TEMP/ids-$1")" = 1 ] || { echo "($(wc -l < "$TEMP/ids-$1") contêineres)"; return 0; }
+  "$DOCKER" inspect -f '{{.Config.Image}} {{.State.Status}}' "$(cat "$TEMP/ids-$1")"
+}
+# A gestão responde à saúde com a versão que está no ar (a do ERP_VERSAO dela).
+saude_da_gestao() {
+  local _
+  for _ in $(seq 1 60); do
+    if "$DOCKER" exec "$("$DOCKER" ps -q --filter "label=com.docker.compose.project=$PROJETO" --filter "label=com.docker.compose.service=gestao")" node -e '
+        fetch("http://127.0.0.1:3000/api/saude").then(r => r.json())
+          .then(j => process.exit(j.ok && j.versao === process.env.ERP_VERSAO ? 0 : 1))
+          .catch(() => process.exit(1))' 2>/dev/null; then return 0; fi
+    sleep 2
+  done
+  return 1
+}
 
 # Uma versão de mentira em cima da NOVA, mudada por "$@" (comandos na pasta do código dela).
 SEGUINTE=""
@@ -195,6 +205,59 @@ versao_de_mentira() {
   SEGUINTE="$(git -C "$obra" rev-parse HEAD)"
   publicar "$obra" "$SEGUINTE"
 }
+
+# 0b. A volta da versão NOVA para a ANTERIOR (revisão do PR 439, B3): uma versão de mentira em cima da NOVA, cujo
+#     atualizar.sh sobe os aplicativos dela (o totem junto) e logo pede a volta. É o caso da primeira implantação do totem
+#     de verdade: a anterior não tem o serviço totem, e a volta (gestao loja site worker caddy, com --remove-orphans, no
+#     compose da anterior) tem de tirar o totem e deixar o resto na anterior, sem "no such service". Se a anterior já tem
+#     o totem, ele volta junto pelo Caddy (depends_on), na versão anterior.
+# A NOVA vai ao "GitHub" (sem rodar o atualizador) só para a versão de mentira nascer em cima dela.
+publicar "$REPO" "$NOVO"
+git -C "$REPO" show "$NOVO:infra/homologacao/atualizar.sh" > "$TEMP/do-novo-volta"
+[ "$(grep -c '|| voltar "subir os aplicativos"$' "$TEMP/do-novo-volta")" = 1 ] || falha "não achei onde pôr a volta do ensaio no atualizar.sh da nova"
+versao_de_mentira "$NOVO" '
+  sed -i "/|| voltar \"subir os aplicativos\"\$/a voltar \"ensaio: volta depois de subir os aplicativos da nova\"" infra/homologacao/atualizar.sh
+  [ "$(grep -c "ensaio: volta depois de subir" infra/homologacao/atualizar.sh)" = 1 ] || { echo "a volta do ensaio não entrou uma vez"; exit 1; }
+  bash -n infra/homologacao/atualizar.sh' "volta para a anterior depois de subir os aplicativos"
+VOLTA="$SEGUINTE"
+rc=0; atualizar || rc=$?
+[ "$rc" != 0 ] || falha "a versão que pede a volta devia sair com erro"
+tem "ensaio: volta depois de subir os aplicativos da nova" "$REGISTRO" || falha "a versão que pede a volta não chegou a subir os aplicativos"
+[ "$(no_ar)" = "$ANTERIOR" ] || falha "depois da volta, a versão no ar devia ser a anterior (no ar: $(no_ar))"
+[ "$(git -C "$RAIZ/codigo" rev-parse HEAD)" = "$ANTERIOR" ] || falha "depois da volta, o código do servidor não é o da anterior"
+for servico in gestao loja site worker; do
+  v="$(versao_em "$servico")"
+  [ "$v" = "erp-app:$ANTERIOR running" ] || falha "depois da volta para a anterior, o $servico está em \"$v\"; devia estar em erp-app:$ANTERIOR, rodando"
+done
+if git -C "$REPO" show "$ANTERIOR:infra/homologacao/compose.yml" | grep -qE '^  totem:$'; then
+  v="$(versao_em totem)"
+  [ "$v" = "erp-app:$ANTERIOR running" ] || falha "depois da volta, o totem está em \"$v\"; devia estar na anterior, rodando"
+  sobre_o_totem="o totem voltou junto, na anterior"
+else
+  "$DOCKER" ps -a -q --filter "label=com.docker.compose.project=$PROJETO" --filter "label=com.docker.compose.service=totem" > "$TEMP/ids-totem-volta"
+  [ ! -s "$TEMP/ids-totem-volta" ] || falha "depois da volta para a anterior (sem o totem), o contêiner do totem continuou"
+  sobre_o_totem="a anterior não tem o totem, e o contêiner dele saiu"
+fi
+saude_da_gestao || falha "depois da volta, a gestão não respondeu a saúde com a versão anterior"
+grep -qx "$VOLTA" "$RAIZ/estado/recusadas" || falha "a versão que pediu a volta não ficou nas recusadas"
+cmp -s <(git -C "$REPO" show "$ANTERIOR:infra/homologacao/atualizar.sh") "$RAIZ/bin/atualizar.sh" || falha "depois da volta, o atualizador instalado devia continuar o da anterior"
+mostrar
+ok "volta da nova para a anterior depois de subir os aplicativos: código, aplicativos e saúde na anterior; $sobre_o_totem"
+rm -f "$RAIZ/estado/tentativas-$VOLTA"
+
+# 1. Chega a NOVA: quem implanta é o atualizador da anterior (é o que o servidor vai fazer).
+publicar "$REPO" "$NOVO"
+if ! atualizar; then
+  falha "o atualizador da versão anterior não subiu a versão nova ${NOVO:0:12} (no ar: $(no_ar))"
+fi
+[ "$(no_ar)" = "$NOVO" ] || falha "a versão nova não ficou no ar (no ar: $(no_ar))"
+git -C "$RAIZ/codigo" show "$NOVO:infra/homologacao/atualizar.sh" > "$TEMP/esperado"
+cmp -s "$TEMP/esperado" "$RAIZ/bin/atualizar.sh" || falha "o atualizador instalado não é o da versão nova"
+git -C "$RAIZ/codigo" show "$NOVO:infra/homologacao/erp" > "$TEMP/esperado"
+cmp -s "$TEMP/esperado" "$TEMP/bin-erp/erp" || falha "o comando erp instalado não é o da versão nova"
+mostrar
+ok "o atualizador da versão anterior subiu a nova ${NOVO:0:12}; atualizador e comando erp agora são os dela"
+
 
 # 2. A seguinte exige uma variável nova; só o atualizador dela a cria. O atualizar.sh dela também ganha uma PARADA (só
 #    neste ensaio, com ERP_ENSAIO_PARADA): logo depois de "versão nova ...", antes de mexer no código, grava a contagem
@@ -281,14 +344,6 @@ tem "ensaio: erro de lógica depois de subir os aplicativos" "$REGISTRO" || falh
 [ "$(git -C "$RAIZ/codigo" rev-parse HEAD)" = "$ANTES" ] || falha "o código do servidor não voltou para a versão no ar"
 cmp -s "$TEMP/instalado" "$RAIZ/bin/atualizar.sh" || falha "o atualizar.sh com erro de lógica foi instalado"
 [ "$(cat "$RAIZ/estado/tentativas-$SEGUINTE" 2>/dev/null)" = 1 ] || falha "tentativas-$SEGUINTE devia valer 1 (contada uma vez)"
-# A versão de cada serviço é a etiqueta da imagem (erp-app:<versão>, no compose). Só a gestão e o worker recebem também
-# ERP_VERSAO no ambiente; a loja, o site e o totem, não (por isso a versão não é lida do ambiente). Um contêiner por serviço.
-# O totem não está na lista da volta (atualizar.sh): volta junto pelo Caddy (depends_on).
-versao_em() {
-  "$DOCKER" ps -a -q --filter "label=com.docker.compose.project=$PROJETO" --filter "label=com.docker.compose.service=$1" > "$TEMP/ids-$1"
-  [ "$(wc -l < "$TEMP/ids-$1")" = 1 ] || { echo "($(wc -l < "$TEMP/ids-$1") contêineres)"; return 0; }
-  "$DOCKER" inspect -f '{{.Config.Image}} {{.State.Status}}' "$(cat "$TEMP/ids-$1")"
-}
 for servico in gestao loja site totem worker; do
   v="$(versao_em "$servico")"
   [ "$v" = "erp-app:$ANTES running" ] || falha "depois da volta, o $servico está em \"$v\"; devia estar em erp-app:$ANTES, rodando"
@@ -305,4 +360,4 @@ done
 mostrar
 ok "atualizar.sh novo com erro de lógica depois de subir os aplicativos: quem passou a vez voltou a versão no ar (código, aplicativos e saúde), tentativa contada uma vez"
 
-echo "ENSAIO DO ATUALIZADOR: tudo certo (${ANTERIOR:0:12} -> ${NOVO:0:12} -> variável nova -> atualizador quebrado -> erro de lógica com volta)."
+echo "ENSAIO DO ATUALIZADOR: tudo certo (${ANTERIOR:0:12} -> volta da nova -> ${NOVO:0:12} -> variável nova -> atualizador quebrado -> erro de lógica com volta)."
