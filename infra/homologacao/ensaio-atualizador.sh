@@ -282,13 +282,14 @@ tem "ensaio: erro de lógica depois de subir os aplicativos" "$REGISTRO" || falh
 cmp -s "$TEMP/instalado" "$RAIZ/bin/atualizar.sh" || falha "o atualizar.sh com erro de lógica foi instalado"
 [ "$(cat "$RAIZ/estado/tentativas-$SEGUINTE" 2>/dev/null)" = 1 ] || falha "tentativas-$SEGUINTE devia valer 1 (contada uma vez)"
 # A versão de cada serviço é a etiqueta da imagem (erp-app:<versão>, no compose). Só a gestão e o worker recebem também
-# ERP_VERSAO no ambiente; a loja e o site, não (por isso a versão não é lida do ambiente). Um contêiner por serviço.
+# ERP_VERSAO no ambiente; a loja, o site e o totem, não (por isso a versão não é lida do ambiente). Um contêiner por serviço.
+# O totem não está na lista da volta (atualizar.sh): volta junto pelo Caddy (depends_on).
 versao_em() {
   "$DOCKER" ps -a -q --filter "label=com.docker.compose.project=$PROJETO" --filter "label=com.docker.compose.service=$1" > "$TEMP/ids-$1"
   [ "$(wc -l < "$TEMP/ids-$1")" = 1 ] || { echo "($(wc -l < "$TEMP/ids-$1") contêineres)"; return 0; }
   "$DOCKER" inspect -f '{{.Config.Image}} {{.State.Status}}' "$(cat "$TEMP/ids-$1")"
 }
-for servico in gestao loja site worker; do
+for servico in gestao loja site totem worker; do
   v="$(versao_em "$servico")"
   [ "$v" = "erp-app:$ANTES running" ] || falha "depois da volta, o $servico está em \"$v\"; devia estar em erp-app:$ANTES, rodando"
 done

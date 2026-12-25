@@ -301,7 +301,7 @@ if [ "$ligar" = 1 ]; then
   comecar ligar "Ligando os aplicativos (sem o worker)"
   perguntar "ATENÇÃO: NÃO LANCE PEDIDOS antes do 'erp backup proteger': a cozinha não recebe pedidos até lá (o worker continua parado; nenhuma nota fiscal, ticket ou consulta de Pix sai). E o envio contínuo do registro está DESLIGADO: o que for feito agora só fica protegido pelo backup completo que o proteger faz."
   # shellcheck disable=SC2086
-  compose up -d --no-deps ${ERP_RESTAURAR_SERVICOS:-gestao loja site caddy}
+  compose up -d --no-deps ${ERP_RESTAURAR_SERVICOS:-gestao loja site totem caddy}
   # Confere a gestão DENTRO do contêiner, sem o Caddy, de propósito: num servidor novo (situação A do LEIA-ME) o domínio
   # ainda aponta para o antigo até o passo 9, e o Caddy só consegue o certificado depois disso; esperar o HTTPS aqui
   # pararia a restauração sem defeito nenhum. Quem testa pelo HTTPS (o ensaio) espera o Caddy por conta própria.

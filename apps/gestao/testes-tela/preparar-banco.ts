@@ -28,4 +28,6 @@ await ligarPapelDoSite(url, process.env.ERP_SENHA_SITE ?? "");
 await ligarPapelDoSite(url, process.env.ERP_SENHA_SITE_ORCAMENTO ?? "", "erp_site_orcamento");
 // Login e permissões do papel da loja pública (só o que a loja online e a mesa usam; decisão 0059): a loja de teste roda nele.
 await ligarPapelDoSite(url, process.env.ERP_SENHA_LOJA ?? "", "erp_loja");
+// Login e permissões do papel do totem (só as funções do aparelho; decisão 0066): o teste dos totens pareia por ele.
+await ligarPapelDoSite(url, process.env.ERP_SENHA_TOTEM ?? "", "erp_totem");
 console.log("banco de tela pronto");

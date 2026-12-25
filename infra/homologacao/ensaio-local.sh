@@ -31,6 +31,7 @@ ERP_SENHA_WORKER=$(openssl rand -hex 24)
 ERP_SENHA_SITE=$(openssl rand -hex 24)
 ERP_SENHA_SITE_ORCAMENTO=$(openssl rand -hex 24)
 ERP_SENHA_LOJA=$(openssl rand -hex 24)
+ERP_SENHA_TOTEM=$(openssl rand -hex 24)
 ERP_CHAVE_SEGREDOS=$(openssl rand -base64 32)
 ERP_PIX_SIMULADOR_SEGREDO=$(openssl rand -hex 32)
 ERP_PIX_SIMULADOR_CODIGO=$(openssl rand -hex 8)
@@ -212,12 +213,24 @@ funcoes() { sql "SELECT coalesce(string_agg(p.proname, ',' ORDER BY p.proname), 
 [ "$(funcoes "has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,clube_carrinho_guardar,clube_codigo_comanda_novo,clube_conta_em_conferencia,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_da_sessao,clube_membro_ativo,clube_mesa_da_sessao,clube_mesa_descontos,clube_mesa_ligar,clube_mesa_para_outra,clube_mesa_presente,clube_mesa_presente_da_sessao,clube_mesa_previa,clube_mesa_trocar,clube_ofertas_descadastrar,clube_pontos_lotes,clube_pontos_vencer,clube_recebe_ofertas,clube_versao_vigente,fim_do_aviso,hoje_na_loja,loja_autor_tecnico,loja_codigo_tentar,loja_codigo_usar,loja_conta_apagar_clube,loja_conta_apagar_vinculos,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere,loja_funcionario_da_conta,loja_na_entrega_suspensa,site_slug,situacao_de_venda,turno_em" ] || falha "papel da loja executa outra função"
 [ "$(funcoes "p.prosecdef AND has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,clube_carrinho_guardar,clube_codigo_comanda_novo,clube_conta_em_conferencia,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_da_sessao,clube_mesa_da_sessao,clube_mesa_descontos,clube_mesa_ligar,clube_mesa_para_outra,clube_mesa_presente,clube_mesa_presente_da_sessao,clube_mesa_previa,clube_mesa_trocar,clube_ofertas_descadastrar,clube_pontos_vencer,clube_recebe_ofertas,loja_autor_tecnico,loja_codigo_tentar,loja_codigo_usar,loja_conta_apagar_clube,loja_conta_apagar_vinculos,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere,loja_funcionario_da_conta,loja_na_entrega_suspensa" ] || falha "papel da loja executa outra função do sistema (SECURITY DEFINER)"
 [ "$(sql "SELECT count(*) FROM pg_roles WHERE rolname IN ('erp_site', 'erp_site_orcamento', 'erp_loja') AND 'log_error_verbosity=terse' = ANY (rolconfig)")" = 3 ] || falha "papéis do site e da loja sem registro de erro curto"
-# Totem de autoatendimento (decisão 0066, migração 0118, PR T1a): o papel erp_totem existe sem login (a senha só chega no
-# T3a, com o app do totem) e executa só as quatro funções do aparelho (SECURITY DEFINER, estreitas; a gestão e o worker não,
-# nas linhas acima). NENHUMA tabela (revisão do PR 430, B5): nem a auditoria direto (a recusa de acesso vai pela função, com o
+# Totem de autoatendimento (decisão 0066, migração 0118, PR T1a): o papel erp_totem entra com a senha do servidor
+# (ERP_SENHA_TOTEM, a do erp.env; desde o PR do totem na homologação) e executa só as quatro funções do aparelho (SECURITY
+# DEFINER, estreitas; a gestão e o worker não, nas linhas acima). NENHUMA tabela (revisão do PR 430, B5): nem a auditoria direto (a recusa de acesso vai pela função, com o
 # autor técnico), nem o contador limite_tentativa (o limite por IP fica dentro da função de pareamento); sem tabela temporária.
 tabelas_do_totem() { sql "SELECT coalesce(string_agg(c.relname, ',' ORDER BY c.relname), '') FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'v', 'm', 'p') AND has_table_privilege('erp_totem', c.oid, '$1')"; }
-[ "$(sql "SELECT rolcanlogin FROM pg_roles WHERE rolname = 'erp_totem'")" = f ] || falha "papel do totem ausente ou com login antes do T3a"
+[ "$(sql "SELECT rolcanlogin FROM pg_roles WHERE rolname = 'erp_totem'")" = t ] || falha "papel do totem ausente ou sem login (ERP_SENHA_TOTEM)"
+# Entrando de verdade, pela senha: é o erp_totem, executa a função do aparelho e não lê nem grava tabela nenhuma (cada recusa
+# POR PERMISSÃO, como as do Clube abaixo). Senha errada não entra.
+como_totem() { compose exec -T -e PGPASSWORD="$(grep '^ERP_SENHA_TOTEM=' "$TEMP/erp.env" | cut -d= -f2)" banco psql -h 127.0.0.1 -U erp_totem -d erp -tA -v ON_ERROR_STOP=1 -c "$1"; }
+[ "$(como_totem "SELECT current_user")" = erp_totem ] || falha "o totem não entrou com a senha do servidor"
+[ "$(como_totem "SELECT count(*) FROM totem_do_token(repeat('0', 64))")" = 0 ] || falha "o totem não executa a função do aparelho"
+compose exec -T -e PGPASSWORD=senha-errada-do-ensaio banco psql -h 127.0.0.1 -U erp_totem -d erp -tA -c "SELECT 1" >/dev/null 2>&1 && falha "o totem entrou com a senha errada"
+for consulta in "SELECT count(*) FROM totem" "SELECT count(*) FROM totem_codigo" "SELECT count(*) FROM totem_tentativa" "SELECT count(*) FROM produto" \
+  "SELECT count(*) FROM auditoria" "SELECT count(*) FROM usuario" "SELECT count(*) FROM limite_tentativa" "INSERT INTO auditoria (acao, resultado) SELECT 'x', 'x' WHERE false" \
+  "UPDATE totem SET nome = nome WHERE false" "DELETE FROM limite_tentativa WHERE false" "CREATE TEMP TABLE intrusa_do_totem (x int)"; do
+  if saida="$(como_totem "$consulta" 2>&1)"; then falha "o totem conseguiu: $consulta"; fi
+  grep -qE "permission denied|permissão negada" <<<"$saida" || falha "o totem foi recusado por outro motivo ($saida): $consulta"
+done
 [ "$(funcoes "has_function_privilege('erp_totem', p.oid, 'EXECUTE')")" = "totem_acesso_recusado,totem_do_token,totem_pareamento_tentar,totem_pareamento_usar" ] || falha "papel do totem executa outra função"
 [ "$(funcoes "p.prosecdef AND has_function_privilege('erp_totem', p.oid, 'EXECUTE')")" = "totem_acesso_recusado,totem_do_token,totem_pareamento_tentar,totem_pareamento_usar" ] || falha "função do totem sem SECURITY DEFINER"
 for privilegio in SELECT INSERT UPDATE DELETE TRUNCATE; do
@@ -226,7 +239,7 @@ done
 [ "$(sql "SELECT has_table_privilege('erp_totem', 'limite_tentativa', 'DELETE') OR has_table_privilege('erp_totem', 'limite_tentativa', 'SELECT') OR has_table_privilege('erp_totem', 'auditoria', 'INSERT')")" = f ] || falha "o totem mexe no contador de tentativas ou grava na auditoria direto"
 [ "$(sql "SELECT has_database_privilege('erp_totem', current_database(), 'TEMP')")" = f ] || falha "o totem tem permissão de tabela temporária"
 [ "$(sql "SELECT has_column_privilege('erp_app', 'totem', 'token_resumo', 'SELECT') OR has_column_privilege('erp_app', 'totem_codigo', 'resumo', 'SELECT') OR has_column_privilege('erp_app', 'totem_codigo', 'criado_em', 'INSERT') OR has_table_privilege('erp_app', 'totem_tentativa', 'SELECT') OR has_table_privilege('erp_worker', 'totem', 'SELECT')")" = f ] || falha "a gestão lê o resumo do token ou do código, grava a hora do código, ou o worker lê os totens"
-ok "papel do totem (erp_totem) sem login, só com as quatro funções do aparelho e nenhuma tabela; a gestão não lê os resumos do totem nem grava a hora do código"
+ok "papel do totem (erp_totem) entra só com a senha do servidor, executa só as quatro funções do aparelho e não lê nem grava tabela nenhuma; a gestão não lê os resumos do totem nem grava a hora do código"
 # 2ª rodada da 0083: toda função que a loja alcança (as que ela executa, os gatilhos das tabelas que ela grava e os
 # gatilhos adiados) com o caminho de busca fixo, as temporárias por último.
 [ "$(funcoes "p.prolang IN (SELECT oid FROM pg_language WHERE lanname IN ('sql', 'plpgsql'))
@@ -545,7 +558,7 @@ como_loja "INSERT INTO loja_pedido_na_entrega (loja_pedido_id, forma, valor_cent
 sem_permissao como_loja "SELECT count(*) FROM entrega_recebimento" "a loja leu o que o motoboy recebeu"
 sem_permissao como_loja "SELECT count(*) FROM entrega_recebimento_falta" "a loja leu a falta do motoboy"
 ok "pagar na entrega: a loja grava o pedido; a gestão lê e grava só o recebimento e a falta (só inserção); o worker não lê nada"
-compose up -d gestao loja site worker caddy
+compose up -d gestao loja site totem worker caddy
 curlk() { curl -sk --connect-to "$1:443:127.0.0.1:$PORTA_HTTPS" "${@:2}"; }
 for _ in $(seq 1 60); do
   saude="$(curlk gestao.localhost "https://gestao.localhost/api/saude" || true)"
@@ -560,13 +573,27 @@ cab="$(curlk gestao.localhost -D - -o /dev/null https://gestao.localhost/)"
 grep -qi '^x-robots-tag: noindex' <<<"$cab" || falha "sem X-Robots-Tag"
 grep -qi '^strict-transport-security' <<<"$cab" || falha "sem HSTS"
 grep -qi '^x-powered-by' <<<"$cab" && falha "mostra X-Powered-By"
-for app in loja site; do
+for app in loja site totem; do
   [ "$(curlk "$app.localhost" -o /dev/null -w '%{http_code}' "https://$app.localhost/")" = 200 ] || falha "$app não abriu"
 done
+# Totem (decisão 0066): a tela pelo HTTPS, com os cabeçalhos do Caddy e a página do totem (o título dela); o contêiner fica
+# "healthy" (a saúde do compose) e recebeu o papel restrito, nunca o do aplicativo (conferido lá dentro: a senha não sai).
+pagina_totem="$(curlk totem.localhost -D - https://totem.localhost/)"
+grep -qi '^x-robots-tag: noindex' <<<"$pagina_totem" || falha "o totem sem X-Robots-Tag"
+grep -qi '^strict-transport-security' <<<"$pagina_totem" || falha "o totem sem HSTS"
+grep -qi '^x-powered-by' <<<"$pagina_totem" && falha "o totem mostra X-Powered-By"
+grep -qF 'E-MOTION: autoatendimento' <<<"$pagina_totem" || falha "o endereço do totem não mostrou a página do totem"
+for _ in $(seq 1 60); do
+  [ "$(docker inspect -f '{{.State.Health.Status}}' "$(compose ps -q totem)" 2>/dev/null || true)" = healthy ] && break
+  sleep 2
+done
+[ "$(docker inspect -f '{{.State.Health.Status}}' "$(compose ps -q totem)")" = healthy ] || falha "o contêiner do totem não ficou healthy"
+compose exec -T totem sh -c 'case "$DATABASE_URL" in postgres://erp_totem:?*@banco:5432/erp) exit 0 ;; esac; exit 1' \
+  || falha "o totem não recebeu o papel erp_totem"
 [ "$(curl -s -o /dev/null -w '%{http_code}' --connect-to "gestao.localhost:80:127.0.0.1:$PORTA_HTTP" http://gestao.localhost/)" = 308 ] || falha "HTTP não manda para HTTPS"
 # A loja lê o banco pelo papel dela (decisão 0059): o cardápio da loja online responde.
 [ "$(curlk loja.localhost -o /dev/null -w '%{http_code}' https://loja.localhost/api/loja/cardapio)" = 200 ] || falha "a loja não leu o cardápio pelo papel erp_loja"
-ok "cabeçalhos de segurança, loja e site no ar, HTTP vai para HTTPS; a loja lê pelo papel erp_loja"
+ok "cabeçalhos de segurança, loja, site e totem no ar (totem healthy, com o papel erp_totem), HTTP vai para HTTPS; a loja lê pelo papel erp_loja"
 
 corpo='{"login":"dono.ensaio","senha":"senha-do-ensaio-123"}'
 r="$(curlk gestao.localhost -D - -o "$TEMP/resp" -H 'content-type: application/json' -H 'origin: https://gestao.localhost' -d "$corpo" https://gestao.localhost/api/sessao)"

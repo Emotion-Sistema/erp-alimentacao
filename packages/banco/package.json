@@ -9,6 +9,7 @@
     "papel-do-site": "tsx src/cli.ts papel-do-site",
     "papel-do-orcamento": "tsx src/cli.ts papel-do-orcamento",
     "papel-da-loja": "tsx src/cli.ts papel-da-loja",
+    "papel-do-totem": "tsx src/cli.ts papel-do-totem",
     "tipos": "tsc -p ."
   },
   "dependencies": {
