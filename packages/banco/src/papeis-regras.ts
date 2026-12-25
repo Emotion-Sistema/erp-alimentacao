@@ -84,6 +84,12 @@ export const PERMISSOES_DAS_TABELAS = `
     -- gestão grava (o sócio, a regra; o caixa, a prestação), só de inserção (gatilhos); o worker não precisa de nada delas.
     REVOKE ALL ON entrega_regra_versao, entrega_regra_bairro, entrega_prestacao, entrega_prestacao_item, entrega_prestacao_diaria,
       entrega_prestacao_ajuste FROM erp_worker;
+    -- O Clube na comanda (migração 0106, decisão 0072, parte 5b): o código do app (só o resumo), a comanda identificada, o
+    -- fim e a cortesia lançada. A gestão lê a comanda (sem dado pessoal), nunca os códigos (revisão do PR 408, BAIXO 6), e
+    -- grava só pelas funções; o worker não lê nada.
+    REVOKE SELECT, INSERT, UPDATE ON clube_codigo_comanda FROM erp_app;
+    REVOKE INSERT, UPDATE ON pedido_clube, pedido_clube_fim, pedido_clube_cortesia FROM erp_app;
+    REVOKE ALL ON clube_codigo_comanda, pedido_clube, pedido_clube_fim, pedido_clube_cortesia FROM erp_worker;
     -- Avisos no celular da loja online (migração 0087, decisão 0071): o endereço e as chaves do aparelho do cliente. A gestão
     -- nunca lê o endereço, as chaves nem os avisos enviados; só pode ENCERRAR a inscrição (como a loja), para a exclusão a
     -- pedido da conta (LGPD) rodar com o papel do aplicativo também. O worker lê, cria os avisos e apaga os dados do aparelho.
@@ -124,12 +130,19 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE EXECUTE ON FUNCTION producao_alertas_de_alergia(bigint[]) FROM erp_worker;
     REVOKE EXECUTE ON FUNCTION pedido_item_para_quem_limpar(integer) FROM erp_app;
     -- A entrada no Clube que espera a conferência, para a cópia dos dados: só a loja (a da própria conta).
-    REVOKE EXECUTE ON FUNCTION clube_entrada_da_conta(integer) FROM erp_app, erp_worker;
+    REVOKE EXECUTE ON FUNCTION clube_entrada_da_sessao(text) FROM erp_app, erp_worker;
+    -- O código do Clube para a comanda: pedir é só da loja (pela sessão); a limpeza dos vencidos, só do worker.
+    REVOKE EXECUTE ON FUNCTION clube_codigo_comanda_novo(text), clube_codigo_comanda_livre(text[]) FROM erp_app, erp_worker;
+    REVOKE EXECUTE ON FUNCTION clube_codigos_comanda_limpar() FROM erp_app;
     -- Migração 0100: guardar o carrinho do membro é só da loja; apagar os carrinhos vencidos, só do worker.
     REVOKE EXECUTE ON FUNCTION clube_carrinho_guardar(integer, text, jsonb) FROM erp_app, erp_worker;
     REVOKE EXECUTE ON FUNCTION clube_carrinhos_vencer() FROM erp_app;
     -- A tentativa do código da entrega (migração 0104) é da gestão (o motoboy); o worker não executa.
     REVOKE EXECUTE ON FUNCTION entrega_codigo_tentar(integer, bytea, uuid, integer, timestamptz) FROM erp_worker;
+    -- Migração 0106: o Clube na comanda é da gestão (o atendente e o caixa); o worker não executa.
+    REVOKE EXECUTE ON FUNCTION clube_comanda_identificar(integer, text, integer), clube_comanda_tirar(integer, integer), clube_comanda_para_outra(integer, integer, integer),
+      clube_comanda_alerta(integer), clube_comanda_cortesia(integer, integer), clube_comanda_trocar(integer, integer, integer),
+      clube_comanda_cortesia_disponivel(integer) FROM erp_worker;
 `;
 
 /**
@@ -301,9 +314,13 @@ export const FUNCOES_DA_LOJA: string[] = [
   // A entrada no Clube com a conferência do cadastro repetido (migração 0097, H44; SECURITY DEFINER, estreita: compara com
   // as outras contas do Clube sem devolver nada delas, e grava só a entrada para conferir desta conta).
   "clube_entrada_conferir(integer, text, text, date, text, jsonb, boolean, text[], boolean, text, text, text)",
-  // A entrada que espera a conferência da própria conta, para a cópia dos dados (migração 0102, H97; SECURITY DEFINER,
-  // estreita: só a da conta pedida, com o CPF cifrado que a loja decifra só para o titular).
-  "clube_entrada_da_conta(integer)",
+  // A entrada que espera a conferência da própria conta, para a cópia dos dados (migração 0102, H97; desde a 0106, pelo segredo
+  // da sessão do aparelho, com o resumo calculado dentro do banco: SECURITY DEFINER, estreita, com o CPF cifrado que a loja decifra
+  // só para o titular).
+  "clube_entrada_da_sessao(text)",
+  // O código do Clube para a comanda (migração 0106, parte 5b; revisão do PR 408, BAIXOS 5 e 7; SECURITY DEFINER, estreita):
+  // recebe o segredo da sessão, acha a conta no banco, sorteia o código e grava só o resumo. A loja não lê nem grava a tabela.
+  "clube_codigo_comanda_novo(text)",
   // Se a própria conta tem uma entrada esperando a conferência (SECURITY DEFINER, estreita: só um sim ou não; a loja não lê a
   // tabela das entradas; revisão do PR 396, item 7).
   "clube_conta_em_conferencia(integer)",

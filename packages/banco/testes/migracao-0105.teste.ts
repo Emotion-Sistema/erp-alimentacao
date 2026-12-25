@@ -109,8 +109,7 @@ describe("migração 0105: regra do motoboy, prestação de contas e ajustes; id
     await expect(q("INSERT INTO entrega_prestacao (unidade_id, motoboy_id, modo, chave, fechada_por) VALUES ($1, $2, 'turno', gen_random_uuid(), $3)", [uni!.id, moto!.id, socio!.id])).rejects.toThrow(/sem nenhuma entrega/);
     await expect(q("INSERT INTO entrega_prestacao (unidade_id, motoboy_id, modo, chave, fechada_por) VALUES ($1, $2, 'turno', gen_random_uuid(), $2)", [uni!.id, moto!.id])).rejects.toThrow(/entrega_prestacao_nao_a_propria/);
 
-    // As migrações que vieram depois (ex.: a 0110, pagar na entrega) saem antes: a recusa é da volta da 0105 (com outra migração
-    // depois, o teste revertia a outra e a recusa nunca era tentada; o mesmo da 0102).
+    // As migrações que vieram depois (ex.: a 0106, o Clube na comanda) saem antes: a recusa é da volta da 0105.
     for (const v of depois) expect(await reverterUltima(URL, calado)).toBe(v);
     // B6: com uma versão da regra gravada, a volta é recusada (o histórico de dinheiro não se perde em silêncio).
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/Volta da 0105 recusada/);

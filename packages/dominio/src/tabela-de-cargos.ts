@@ -75,6 +75,8 @@ export const FRASE_DA_ACAO: Readonly<Record<Acao, { grupo: GrupoDaTabelaDeCargos
   "clube.gerenciar": { grupo: "Cardápio e site", frase: "Mudar o Clube E-MOTION: desconto, pontos, prêmios e campanhas" },
   "clube.conferir_entradas": { grupo: "Cardápio e site", frase: "Conferir as entradas no Clube que bateram com outra conta: liberar ou recusar" },
   "clube.ver_membros": { grupo: "Cardápio e site", frase: "Ver os membros do Clube e a ficha de cada um (compras, pontos e carrinhos), só para consulta" },
+  "clube.identificar_na_comanda": { grupo: "Cardápio e site", frase: "Identificar o membro do Clube na comanda pelo código do app" },
+  "clube.atender_na_comanda": { grupo: "Cardápio e site", frase: "Na comanda do Clube: trocar pontos por prêmio, lançar a cortesia de aniversário e marcar item para outra pessoa" },
   "site.precos": { grupo: "Cardápio e site", frase: "Mostrar ou esconder os preços no site" },
   "site.editar": { grupo: "Cardápio e site", frase: "Mudar textos, fotos e páginas do site (rascunho e prévia)" },
   "site.publicar": { grupo: "Cardápio e site", frase: "Publicar, agendar e tirar do ar as páginas do site" },

@@ -84,7 +84,17 @@ export type FichaDoMembro = {
   movimentos: MovimentoNaFicha[];
   movimentosCortados: boolean;
   carrinhos: CarrinhoNaFicha[];
+  /**
+   * Na loja (mesa e balcão; decisão 0072, parte 5b, H109): quantas comandas foram identificadas com esta conta, por quem da
+   * equipe digitou o código (o total, as de hoje e a última). Para os sócios verem se alguém usa a conta de outro.
+   */
+  comandas: ComandasNaFicha[];
 };
+
+/** H109 (revisão do PR 408, M4): cada conta do Clube entra em no máximo 5 comandas por dia (o banco confere). */
+export const COMANDAS_POR_DIA = 5;
+
+export type ComandasNaFicha = { porQuem: string; total: number; hoje: number; ultima: string };
 
 /** O que a aba diz sobre o que fica de fora (a tela mostra; o teste confere). */
 export const TEXTO_DO_QUE_NAO_APARECE =

@@ -239,6 +239,7 @@ import { contasAReceberDosFuncionarios, extratoParaOFinanceiro, faturamentoDoPer
 import { gerarMeuCodigoDaLoja, situacaoDoMeuCodigoDaLoja } from "@erp/dominio";
 import { aplicarDescontoFuncionario, extratoDoFuncionario, meuExtrato, mudarDescontoDoFuncionario, quitarContaDoFuncionario, relatorioDeConsumo, verDescontoDoFuncionario } from "@erp/dominio";
 import { aplicarDesconto, dividirConta, estornarPagamento, painelDeContas, pedirConta, quitarSemValor, receberPagamento, verConta } from "@erp/dominio";
+import { identificarNaComanda, marcarParaOutraPessoa, pedirCortesiaNaComanda, tirarDaComanda, trocarPontosNaComanda, verClubeNaComanda } from "@erp/dominio";
 import {
   AVISO_SEM_RESPOSTA_DO_BANCO,
   cancelarCobrancaPix,
@@ -1252,6 +1253,16 @@ export const receberNoCaixa = seguro(async (req) => json(await receberPagamento(
 export const quitarContaZerada = seguro(async (req) => json(await quitarSemValor(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
 export const estornarNoCaixa = seguro(async (req) => json(await estornarPagamento(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
 export const descontoNoCaixa = seguro(async (req) => json(await aplicarDesconto(obterBanco(), await ator(req), await corpoJsonLimitado(req, 16384, "Dados inválidos."))));
+// ---------- o Clube na comanda (decisão 0072, parte 5b) ----------
+export const verClubeDaComanda = seguro(async (req) => {
+  const id = new URL(req.url).searchParams.get("id") ?? "";
+  return json(await verClubeNaComanda(obterBanco(), await ator(req), /^[0-9]{1,10}$/.test(id) ? Number(id) : -1));
+});
+export const identificarClubeNaComanda = seguro(async (req) => json(await identificarNaComanda(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
+export const tirarClubeDaComanda = seguro(async (req) => json(await tirarDaComanda(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
+export const marcarItemParaOutraPessoa = seguro(async (req) => json(await marcarParaOutraPessoa(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
+export const pedirCortesiaDoClubeNaComanda = seguro(async (req) => json(await pedirCortesiaNaComanda(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
+export const trocarPontosDoClubeNaComanda = seguro(async (req) => json(await trocarPontosNaComanda(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
 export const pedirAConta = seguro(async (req) => json(await pedirConta(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
 export const dividirAConta = seguro(async (req) => json(await dividirConta(obterBanco(), await ator(req), await corpoJsonLimitado(req, 64 * 1024, "Dados inválidos."))));
 
