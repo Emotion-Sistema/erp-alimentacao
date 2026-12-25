@@ -596,8 +596,15 @@ export const TABELAS_DO_TOTEM = {
    */
   gravar: {
     pedido: { inserir: ["unidade_id", "tipo", "canal", "nome", "aberto_por"], mudar: ["aberto_em"] },
-    pedido_rodada: { inserir: null, mudar: null, ler: true },
-    pedido_item: { inserir: null, mudar: null },
+    // A rodada e o item por coluna, SEM as colunas de horário (criada_em, enviada_em, lancado_em, removido_em): o horário é
+    // sempre o do banco (4ª revisão do PR T2a, BAIXO 1). O estado da rodada entra na lista só para o gatilho dar a recusa
+    // certa (nasce "aberta" e nunca muda); mudar no item, só o preço gravado no "Pagar".
+    pedido_rodada: { inserir: ["pedido_id", "numero", "estado", "criada_por"], mudar: ["estado"], ler: true },
+    pedido_item: {
+      inserir: ["rodada_id", "produto_id", "quantidade", "escolha", "observacao", "origem", "cliente", "lancado_por", "sessao_id", "chave",
+        "unitario_centavos", "total_centavos", "preco"],
+      mudar: ["unitario_centavos", "total_centavos", "preco"],
+    },
     // O horário do histórico, da reserva e do fim da reserva é sempre o do banco (RC-17; 3ª revisão do PR T2a, MÉDIO 2): o
     // totem não grava a coluna `em`. O autor, os gatilhos da 0120 conferem (o autor técnico do totem).
     pedido_rodada_evento: { inserir: ["rodada_id", "de", "para", "por"] },

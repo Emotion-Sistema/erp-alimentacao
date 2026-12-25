@@ -501,16 +501,20 @@ chave dos lançamentos. Na homologação, `ERP_TOTEM_UNIDADE` vem do `erp.env` o
 se houver mais de uma), e o servidor do totem não sobe se a unidade não existir. As hipóteses extras do T2a, que eram H50 a H52,
 viraram **H56 a H58** (a H50 a H55 são do T1b).
 
+4ª revisão (26/12/2026): a reserva só no "Pagar" (o pedido que espera o Pix não reserva de novo), o Pix do totem com prazo de
+no máximo 16 minutos no banco, e a rodada e o item do totem gravados por coluna, sem os horários (H56 e H58 com o pior caso).
+
 Mais hipóteses (para o "ok"):
 - **H56** A linha da reserva que o papel do totem grava (quanto de cada insumo) NÃO é conferida no banco contra a ficha técnica:
-  a conta da ficha (frações, combos, adicionais, preparos) mora no código. Risco aceito: um servidor do totem adulterado
-  poderia reservar mais insumo do que o pedido precisa. O que o banco garante (3ª revisão): a linha só entra na reserva criada
-  na mesma transação; a reserva só nasce no pedido criado nessa transação ou no pedido do totem que espera o Pix e não terminou;
-  **uma reserva ativa por rodada**; no máximo **25 minutos** (o "Pagar" pede 20: 15 do Pix mais 5 de folga); e todo pedido que
-  o totem abre termina a transação com a cobrança, que conta nos **2 esperando o Pix por totem**. Assim, no pior caso, o
-  estoque fica preso por 2 pedidos por totem pareado, por até 25 minutos. O que fica SÓ no código: a quantidade de cada linha
-  (a ficha) e o teto da parte do livre. Ele nunca baixa nem cria estoque; a baixa de verdade, no envio, é sempre pela ficha
-  (gestão e worker).
+  a conta da ficha (frações, combos, adicionais, preparos) mora no código. O que o banco garante (4ª revisão): a reserva só
+  nasce **na transação que cria o pedido** (o "Pagar"); depois disso, nunca mais (nem quando ela vence); **uma por rodada**; no
+  máximo **25 minutos** (o "Pagar" pede 20: 15 do Pix mais 5 de folga); a linha só entra nessa reserva; todo pedido que o totem
+  abre termina a transação com a cobrança, que conta nos **2 esperando o Pix por totem**; e o Pix do totem vence em no máximo
+  **16 minutos** da gravação da cobrança (o worker encerra logo depois). **Pior caso real** (servidor do totem invadido): cada
+  pedido segura estoque por no máximo 25 minutos, mas como a quantidade de cada linha só é conferida no código, um pedido pode
+  reservar TODO o insumo; e como o limite de **60 pedidos por hora** também é só do código, repetindo o "Pagar" ele mantém o
+  estoque preso (o cardápio mostra "esgotado") enquanto estiver invadido. Nunca baixa nem cria estoque; a baixa de verdade, no
+  envio, é sempre pela ficha (gestão e worker). Sai do ar revogando o totem ou trocando a senha do papel.
 - **H57** O papel do totem não prova no banco QUAL totem está falando ao gravar (o `totem_id` do pedido e a mudança da cobrança
   para "aguardando" ou "falhou"): o servidor do totem recebe os tokens de todos os aparelhos. Risco aceito: um servidor do totem
   adulterado poderia gravar pedido em nome de outro totem da mesma casa ou encerrar a cobrança de outro totem que ainda espera o
@@ -519,9 +523,11 @@ Mais hipóteses (para o "ok"):
   da equipe; grava pedidos do totem (cada item no preço da loja, com a versão do preço igual à do banco), reservas e cobranças
   Pix (que só o provedor confirma). Ele NÃO marca Pago, não manda nada para a cozinha, não baixa nem cria estoque, não lê dados
   de clientes (chave do carrinho e do lançamento, contato, nome, observações, Pix dos outros), não mexe em comanda do salão nem
-  em pedido online, não grava outro autor nem outro horário (sempre `sistema.totem` e a hora do banco) e não apaga nada.
-  Defesas **no banco**: o papel com o mínimo, os gatilhos da 0120, no máximo **2 cobranças esperando o Pix por totem** (só em
-  READ COMMITTED; fora dele, o banco recusa a gravação), reserva de no máximo **25 minutos**, uma por rodada. Defesas **só no
+  em pedido online, não grava outro autor nem outro horário (sempre `sistema.totem` e a hora do banco: a rodada e o item por
+  coluna, sem as de horário; o encerramento da cobrança na hora do banco; a reserva e o Pix só com prazo curto) e não apaga
+  nada. Defesas **no banco**: o papel com o mínimo, os gatilhos da 0120, no máximo **2 cobranças esperando o Pix por totem** (só
+  em READ COMMITTED; fora dele, o banco recusa a gravação), o Pix de no máximo **16 minutos** da gravação, reserva só no
+  "Pagar", de no máximo **25 minutos**, uma por rodada. Defesas **só no
   código** (o servidor invadido pularia): **60 pedidos por hora por totem**, os limites por minuto das rotas, a quantidade de
   cada linha da reserva e o teto da parte do livre. Fora dos dois: a senha do papel só no servidor (`ERP_SENHA_TOTEM`), o
   servidor do totem separado da gestão e a conferência diária com o extrato (H28, fase T6).

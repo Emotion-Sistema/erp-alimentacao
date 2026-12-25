@@ -601,9 +601,10 @@ describe("revisão do PR T2a: o papel do totem só alcança o próprio pedido (A
     const autor = (await sql<{ id: number }>`SELECT id FROM totem_autor_tecnico()`.execute(db)).rows[0]!.id;
     await expect(sql`INSERT INTO estoque_reserva (rodada_id, expira_em, por) VALUES (${rodadaId}, now() + interval '10 minutes', ${autor})`.execute(totemDb)).rejects.toThrow(/só mexe no próprio pedido/);
     // A reserva de OUTRO pedido do motor (um pedido do totem de outro aparelho conta como o do totem; um online, não).
-    const doSalao = await sql`UPDATE pedido_item SET quantidade = 5 WHERE id = ${itemId}`.execute(totemDb).catch((e: Error) => e);
+    const doSalao = await sql`UPDATE pedido_item SET unitario_centavos = 1 WHERE id = ${itemId}`.execute(totemDb).catch((e: Error) => e);
     expect(String(doSalao)).toMatch(/só mexe no próprio pedido/);
-    await expect(sql`UPDATE pedido_item SET removido_em = now(), removido_por = ${autor} WHERE id = ${itemId}`.execute(totemDb)).rejects.toThrow(/só mexe no próprio pedido/);
+    // Tirar o item (e qualquer horário) o totem nem tem permissão (4ª revisão, BAIXO 1).
+    await expect(sql`UPDATE pedido_item SET removido_em = now(), removido_por = ${autor} WHERE id = ${itemId}`.execute(totemDb)).rejects.toThrow(negado);
     await expect(sql`INSERT INTO pedido_rodada_evento (rodada_id, de, para, por) VALUES (${rodadaId}, 'aberta', 'enviada', ${autor})`.execute(totemDb)).rejects.toThrow(/só mexe no próprio pedido/);
     // Uma reserva de uma comanda do salão: o totem não solta.
     const { reservarRodada } = await import("../src/index");
@@ -1085,20 +1086,22 @@ describe("3ª revisão do PR T2a: o preço por variação, a versão com os nome
     await expect(totemDb.transaction().execute((trx) => reservar(trx, rodada, b.item, { minutos: 10 }))).rejects.toThrow(/só mexe no próprio pedido/);
     await expect(sql`INSERT INTO estoque_reserva_linha (reserva_id, item_id, area, quantidade) VALUES (${reserva}, ${b.item}, 'cozinha', 5)`.execute(totemDb)).rejects.toThrow(/só mexe no próprio pedido/);
     expect(await saldos(b)).toEqual({ F: 10, R: 1, L: 9 });
-    // Sem reserva ativa (a gerência soltou), o pedido que espera o Pix pode reservar de novo, mas UMA vez, também com dois ao
-    // mesmo tempo (a trava da rodada).
+    // 4ª revisão (MÉDIO, V2 e V3): o pedido que espera o Pix NÃO reserva de novo, nem sem reserva ativa (a gerência soltou, ou
+    // a reserva venceu): só a transação do "Pagar" reserva. Uma reserva curta, de tudo, também não.
     await sql`INSERT INTO estoque_reserva_fim (reserva_id, situacao, por) VALUES (${reserva}, 'solta', ${gerente.usuarioId})`.execute(db);
-    const juntos = await Promise.allSettled(
-      [0, 1].map(() =>
-        totemDb.transaction().execute(async (trx) => {
-          await reservar(trx, rodada, b.item, { minutos: 10 });
-          await sql`SELECT pg_sleep(0.5)`.execute(trx);
-        }),
-      ),
-    );
-    expect(juntos.filter((x) => x.status === "fulfilled")).toHaveLength(1);
-    expect(String((juntos.find((x) => x.status === "rejected") as PromiseRejectedResult).reason)).toMatch(/só mexe no próprio pedido/);
-    expect(await reservasAtivas(rodada)).toBe(1);
+    expect(await reservasAtivas(rodada)).toBe(0);
+    for (const minutos of [24, 1])
+      await expect(totemDb.transaction().execute((trx) => reservar(trx, rodada, b.item, { minutos }))).rejects.toThrow(/só mexe no próprio pedido/);
+    expect(await reservasAtivas(rodada)).toBe(0);
+    // Uma reserva ativa por rodada, também dentro da transação do "Pagar".
+    await expect(
+      gravarComoTotem([{ produtoId: b.prato, escolha: {}, preco: certo }], {
+        antes: async (trx, g) => {
+          await reservar(trx, g.rodadaId, b.item, { minutos: 20 });
+          await reservar(trx, g.rodadaId, b.item, { minutos: 20 });
+        },
+      }),
+    ).rejects.toThrow(/só mexe no próprio pedido/);
     await cancelarNoTotem(totemDb, totem, c.cobrancaId, pixDoTotem);
     expect(await saldos(b)).toEqual({ F: 10, R: 0, L: 10 });
   });
@@ -1144,6 +1147,67 @@ describe("3ª revisão do PR T2a: o preço por variação, a versão com os nome
       }),
     ).rejects.toThrow(/só em READ COMMITTED/);
     for (const o of semCobranca) await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${o.pedido_id}, 'cancelado', ${gerente.usuarioId})`.execute(db);
+  });
+
+  it("4ª revisão, MÉDIO (V1): o totem não estica o prazo do Pix: no máximo 16 minutos da gravação da cobrança; o Pix de 15 min passa", async () => {
+    const b = await base("10");
+    const prazoLongo = /no máximo 15 minutos/;
+    // O "Pagar" de verdade: o Pix de 15 minutos passou pelo mesmo gatilho.
+    const c = await pagar(corpo(b.prato, 1));
+    const lp = (await sql<{ minutos: number }>`SELECT extract(epoch FROM expira_em - criado_em)::float / 60 AS minutos FROM loja_pagamento WHERE id = ${c.cobrancaId}`.execute(db)).rows[0]!;
+    expect(lp.minutos).toBeGreaterThan(14);
+    expect(lp.minutos).toBeLessThanOrEqual(16);
+    for (const prazo of ["365 days", "17 minutes"])
+      await expect(
+        sql`UPDATE loja_pagamento SET expira_em = criado_em + ${prazo}::interval WHERE id = ${c.cobrancaId}`.execute(totemDb),
+      ).rejects.toThrow(prazoLongo);
+    await cancelarNoTotem(totemDb, totem, c.cobrancaId, pixDoTotem);
+    // De "criando" para "aguardando" com um Pix de 1 ano (sem o domínio): recusado; de 15 minutos, passa.
+    const g = await gravarComoTotem([{ produtoId: b.prato, escolha: {}, preco: await precoDe(b.prato, {}) }]);
+    const pix15 = await pixDoTotem.criarCobranca({ valorCentavos: 2500, validadeSegundos: 900, descricao: "teste" });
+    await expect(
+      sql`UPDATE loja_pagamento SET estado = 'aguardando', txid = ${pix15.txid}, copia_e_cola = ${pix15.copiaECola}, expira_em = now() + interval '365 days' WHERE id = ${g.cobrancaId}`.execute(totemDb),
+    ).rejects.toThrow(prazoLongo);
+    await sql`UPDATE loja_pagamento SET estado = 'aguardando', txid = ${pix15.txid}, copia_e_cola = ${pix15.copiaECola}, expira_em = ${pix15.expiraEm} WHERE id = ${g.cobrancaId}`.execute(totemDb);
+    expect((await daCobranca(g.cobrancaId!)).estado).toBe("aguardando");
+    await cancelarNoTotem(totemDb, totem, g.cobrancaId, pixDoTotem);
+    expect(await saldos(b)).toEqual({ F: 10, R: 0, L: 10 });
+  });
+
+  it("4ª revisão, BAIXO 1: o totem não grava o horário da rodada nem do item (criada_em, lancado_em): é sempre o do banco", async () => {
+    const b = await base("10");
+    const certo = await precoDe(b.prato, {});
+    const pedidoNovo = async (trx: Banco) => (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, canal, aberto_por) VALUES (${totem.unidadeId}, 'balcao', 'loja', ${autor}) RETURNING id`.execute(trx)).rows[0]!.id;
+    await expect(
+      totemDb.transaction().execute(async (trx) => {
+        await sql`INSERT INTO pedido_rodada (pedido_id, numero, criada_por, criada_em) VALUES (${await pedidoNovo(trx)}, 1, ${autor}, now() - interval '30 days')`.execute(trx);
+      }),
+    ).rejects.toThrow(negado);
+    const comItem = async (trx: Banco, lancado: boolean) => {
+      const r = (await sql<{ id: number }>`INSERT INTO pedido_rodada (pedido_id, numero, criada_por) VALUES (${await pedidoNovo(trx)}, 1, ${autor}) RETURNING id`.execute(trx)).rows[0]!.id;
+      return lancado
+        ? sql`INSERT INTO pedido_item (rodada_id, produto_id, quantidade, escolha, lancado_por, lancado_em, unitario_centavos, total_centavos, preco)
+            VALUES (${r}, ${b.prato}, 1, '{}'::jsonb, ${autor}, now() - interval '30 days', 2500, 2500, ${JSON.stringify(certo)}::jsonb)`.execute(trx)
+        : (await sql<{ id: number }>`INSERT INTO pedido_item (rodada_id, produto_id, quantidade, escolha, lancado_por, unitario_centavos, total_centavos, preco)
+            VALUES (${r}, ${b.prato}, 1, '{}'::jsonb, ${autor}, 2500, 2500, ${JSON.stringify(certo)}::jsonb) RETURNING id`.execute(trx)).rows[0]!.id;
+    };
+    await expect(totemDb.transaction().execute((trx) => comItem(trx, true))).rejects.toThrow(negado);
+    await expect(
+      totemDb.transaction().execute(async (trx) => {
+        const item = (await comItem(trx, false)) as number;
+        await sql`UPDATE pedido_item SET lancado_em = now() - interval '30 days' WHERE id = ${item}`.execute(trx);
+      }),
+    ).rejects.toThrow(negado);
+    // O "Pagar" de verdade grava os horários do banco.
+    const c = await pagar(corpo(b.prato, 1));
+    // O encerramento da cobrança também é na hora do banco (o "Cancelar" de verdade, abaixo, passa).
+    await expect(
+      sql`UPDATE loja_pagamento SET estado = 'falhou', motivo = 'cobranca_encerrada', encerrado_em = now() - interval '30 days' WHERE id = ${c.cobrancaId}`.execute(totemDb),
+    ).rejects.toThrow(/só a hora do banco/);
+    const h = (await sql<{ ok: boolean }>`SELECT bool_and(r.criada_em > now() - interval '1 minute' AND i.lancado_em > now() - interval '1 minute') AS ok
+      FROM pedido_rodada r JOIN pedido_item i ON i.rodada_id = r.id WHERE r.pedido_id = ${(await daCobranca(c.cobrancaId)).pedido}`.execute(db)).rows[0]!;
+    expect(h.ok).toBe(true);
+    await cancelarNoTotem(totemDb, totem, c.cobrancaId, pixDoTotem);
   });
 
   it("BAIXO 5: com a permissão de gravar a quantidade aberta, o gatilho do item do estoque ainda recusa estoque com quantidade ou valor", async () => {

@@ -360,6 +360,17 @@ BEGIN
        OR (TG_OP = 'UPDATE' AND NEW.estado IS DISTINCT FROM OLD.estado AND NEW.estado NOT IN ('aguardando', 'falhou')) THEN
       RAISE EXCEPTION 'O totem não confirma pagamento: só o provedor.' USING ERRCODE = 'insufficient_privilege';
     END IF;
+    -- O prazo do Pix do totem (H36: 15 minutos), com 1 minuto de folga para o provedor responder, contado da hora em que o
+    -- banco gravou a cobrança (4ª revisão do PR T2a, MÉDIO): o worker só encerra depois deste prazo, então um prazo longo
+    -- seguraria a vaga dos 2 esperando o Pix.
+    IF TG_OP = 'UPDATE' AND NEW.expira_em IS NOT NULL AND NEW.expira_em > OLD.criado_em + interval '16 minutes' THEN
+      RAISE EXCEPTION 'O Pix do totem vale no máximo 15 minutos.' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    -- A hora do encerramento é a do banco (4ª revisão, BAIXO 1): o totem não grava outro horário.
+    IF TG_OP = 'UPDATE' AND NEW.encerrado_em IS DISTINCT FROM OLD.encerrado_em
+       AND (NEW.encerrado_em IS NULL OR abs(extract(epoch FROM NEW.encerrado_em - clock_timestamp())) > 60) THEN
+      RAISE EXCEPTION 'O totem grava só a hora do banco.' USING ERRCODE = 'insufficient_privilege';
+    END IF;
   END IF;
   RETURN NEW;
 END $$;
@@ -404,9 +415,9 @@ CREATE CONSTRAINT TRIGGER pedido_fim_do_totem_confere AFTER INSERT ON pedido_fim
 -- 9c. O papel do totem só mexe no PRÓPRIO pedido (revisão do PR T2a, A1): nos itens, nas rodadas, no histórico da rodada e na
 --     reserva de estoque, só do pedido aberto pelo autor técnico do totem (e que não é online); o saldo e o item do estoque, o
 --     papel do totem só trava (FOR UPDATE), nunca muda. Os outros papéis passam direto (um teste do usuário corrente).
---     Na reserva (3ª revisão do PR T2a, MÉDIO 2), além disso:
---       'reservar' (a rodada): só no pedido nascido NESTA transação, ou no pedido do totem com a cobrança esperando o Pix
---                  ("criando" ou "aguardando") e sem fim; e sem outra reserva ativa na mesma rodada;
+--     Na reserva (3ª revisão do PR T2a, MÉDIO 2; 4ª revisão, MÉDIO), além disso:
+--       'reservar' (a rodada): SÓ no pedido nascido NESTA transação (o domínio só reserva dentro do "Pagar"); depois, nunca
+--                  mais (nada de reservar de novo quando a reserva vence); e sem outra reserva ativa na mesma rodada;
 --       'reserva_nova' (a reserva): a linha (quanto de cada insumo) só entra na reserva nascida nesta transação;
 --       'soltar' (a reserva): só depois de a cobrança do pedido deixar de esperar o Pix (cancelar, Pix não gerado).
 CREATE FUNCTION totem_alvo_proprio(p_tipo text, p_id bigint) RETURNS boolean
@@ -426,10 +437,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
       AND (EXISTS (SELECT 1 FROM loja_pedido o WHERE o.pedido_id = p.id AND o.ponto_de_venda = 'totem') OR p.xmin = xid(pg_current_xact_id()))
       AND CASE
             WHEN p_tipo = 'reservar' THEN
-              (p.xmin = xid(pg_current_xact_id())
-               OR (EXISTS (SELECT 1 FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id
-                             WHERE o.pedido_id = p.id AND o.ponto_de_venda = 'totem' AND lp.estado IN ('criando', 'aguardando'))
-                   AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)))
+              p.xmin = xid(pg_current_xact_id())
               AND NOT EXISTS (SELECT 1 FROM estoque_reserva e WHERE e.rodada_id = p_id AND e.expira_em > clock_timestamp()
                                 AND NOT EXISTS (SELECT 1 FROM estoque_reserva_fim f WHERE f.reserva_id = e.id))
             WHEN p_tipo = 'reserva_nova' THEN
@@ -487,9 +495,8 @@ BEGIN
       IF NEW.expira_em > clock_timestamp() + interval '25 minutes' THEN
         RAISE EXCEPTION 'A reserva do totem dura no máximo 25 minutos.' USING ERRCODE = 'insufficient_privilege';
       END IF;
-      -- Uma reserva ativa por rodada: duas transações ao mesmo tempo passam uma de cada vez (a trava da rodada); o comando
-      -- seguinte (READ COMMITTED) já vê a reserva da outra.
-      PERFORM 1 FROM pedido_rodada r WHERE r.id = NEW.rodada_id FOR UPDATE;
+      -- Só a transação que criou o pedido reserva (e ninguém mais vê a rodada antes do fim dela): uma ativa por rodada é
+      -- conferida aqui mesmo, sem trava.
       ok := totem_alvo_proprio('reservar', NEW.rodada_id);
     WHEN 'estoque_reserva_linha' THEN
       ok := totem_alvo_proprio('reserva_nova', NEW.reserva_id);
