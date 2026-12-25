@@ -254,6 +254,13 @@ Fatos:
   - mudar: 60 por IP e por conta;
   - ligar funcionário ou convênio: 10 por IP e por conta;
   - fusíveis gerais bem acima do pico.
+  - **Como conta (registrado em 25/12/2026, hipótese para o "ok"):** "por minuto" é o minuto do relógio do banco (janela
+    fixa, tabela `limite_publico`); os tetos por 10 minutos, hora e dia (`limite_tentativa`) também. Na virada, a mesma
+    origem pode fazer até o dobro do teto em poucos segundos (medido: 49 buscas de CEP do mesmo IP em 0,36 s, com teto
+    de 30), mas nunca mais que o dobro em 60 segundos seguidos, e a média fica no teto. Aceito porque quem tenta adivinhar
+    (código, CPF) esbarra nos tetos por hora e por dia, e o fusível geral protege o banco. Trocar por janela deslizante
+    vale para todos os limites públicos e pede decisão nova. Os testes de limite rodam a rajada numa janela só
+    (`naMesmaJanela`): a falha do CI do PR 431 (CEP, 12:40:00 UTC) era a rajada atravessando a virada.
 - **H7.** (Substituída pela decisão 0061: código de uso único gerado na gestão.) Funcionário liga a conta com o usuário e a senha do sistema, com os limites próprios da loja do item 6. O RC-08
   fala em "código pessoal": no sistema, é o login de cada um, como no caixa (decisão 0038).
 - **H8.** Desconto de funcionário no delivery sobre produtos + entrega; convênio só sobre os produtos do convênio; vale

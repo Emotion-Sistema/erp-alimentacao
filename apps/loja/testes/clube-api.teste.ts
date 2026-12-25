@@ -17,7 +17,7 @@ import {
   VERSAO_DO_ACEITE_DO_CLUBE,
   type Ator,
 } from "@erp/dominio";
-import { atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, prepararDados, telefoneDeTeste } from "../../../packages/dominio/testes/apoio";
+import { atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, naMesmaJanela, prepararDados, telefoneDeTeste } from "../../../packages/dominio/testes/apoio";
 import * as conta from "../src/servidor/conta";
 
 let db: Banco;
@@ -51,6 +51,10 @@ afterAll(async () => {
 });
 
 const ipNovo = () => `192.0.2.${(++n % 250) + 1}`;
+// IPs só destes testes de limite (cada rajada, um novo: a contagem começa do zero mesmo se a rajada precisar repetir).
+let m = 0;
+const ipDoCep = () => `198.18.0.${(++m % 250) + 1}`;
+const ipDaCopia = () => `198.18.1.${(++m % 250) + 1}`;
 function req(caminho: string, opcoes: { metodo?: string; corpo?: unknown; cookie?: string; origem?: string | null; ip?: string; cru?: string } = {}) {
   const metodo = opcoes.metodo ?? "POST";
   const headers: Record<string, string> = { host: "localhost:3001", "x-forwarded-for": opcoes.ip ?? ipNovo() };
@@ -183,14 +187,21 @@ describe("API do Clube na conta", () => {
   });
 
   it("CEP: limite por IP e por aparelho por minuto (30)", async () => {
-    const cookie = await entrarPelaApi();
-    const ip = `198.18.0.${(n % 250) + 1}`;
-    for (let i = 0; i < 30; i++) expect((await agir("cep", { cookie, ip, corpo: { cep: "36010010" } })).status, `pedido ${i + 1}`).toBe(200);
-    // O 31º do mesmo IP (mesmo com outra conta): 429.
-    expect((await agir("cep", { cookie: await entrarPelaApi(), ip, corpo: { cep: "36010010" } })).status).toBe(429);
-    // O mesmo aparelho de outro IP também para (30 por aparelho); outro aparelho de outro IP continua.
-    expect((await agir("cep", { cookie, corpo: { cep: "36010010" } })).status).toBe(429);
-    expect((await agir("cep", { cookie: await entrarPelaApi(), corpo: { cep: "36010010" } })).status).toBe(200);
+    // O limite conta por minuto do relógio do banco (janela fixa): se a rajada atravessa a virada, a contagem recomeça e o
+    // 31º passa (falhou assim no CI do PR 431, às 12:40:00 UTC; reproduzido com a virada entre o 15º e o 16º pedido). Por
+    // isso a rajada fica numa janela só e começa do zero a cada vez (aparelho e IP novos).
+    const [doIp, doAparelho, outro] = await naMesmaJanela(db, ["minuto"], async () => {
+      const cookie = await entrarPelaApi();
+      const ip = ipDoCep();
+      for (let i = 0; i < 30; i++) expect((await agir("cep", { cookie, ip, corpo: { cep: "36010010" } })).status, `pedido ${i + 1}`).toBe(200);
+      // O 31º do mesmo IP (mesmo com outra conta), o mesmo aparelho de outro IP (30 por aparelho) e outro aparelho de outro IP.
+      return [
+        (await agir("cep", { cookie: await entrarPelaApi(), ip, corpo: { cep: "36010010" } })).status,
+        (await agir("cep", { cookie, corpo: { cep: "36010010" } })).status,
+        (await agir("cep", { cookie: await entrarPelaApi(), corpo: { cep: "36010010" } })).status,
+      ];
+    });
+    expect([doIp, doAparelho, outro]).toEqual([429, 429, 200]);
   });
 
   it("cópia dos dados (H24): Origin obrigatório, só a própria conta, CPF completo, como anexo e sem guardar; limite por IP e aparelho (5 por minuto)", async () => {
@@ -200,7 +211,7 @@ describe("API do Clube na conta", () => {
     expect((await agir("copia", { cookie, corpo: {}, origem: null })).status).toBe(403);
     expect((await agir("copia", { cookie, corpo: {}, origem: "https://golpe.exemplo.com" })).status).toBe(403);
     expect((await agir("copia", { cookie, corpo: { conta: 1 } })).status).toBe(400);
-    const ip = `198.18.1.${(n % 250) + 1}`;
+    const ip = ipDaCopia();
     const r = await agir("copia", { cookie, ip, corpo: {} });
     expect(r.status).toBe(200);
     expect(r.headers.get("cache-control")).toBe("no-store");
@@ -208,8 +219,14 @@ describe("API do Clube na conta", () => {
     const corpo = await r.json();
     expect(corpo.clube.cadastro.cpf).toBe(`${cpf.slice(0, 3)}.${cpf.slice(3, 6)}.${cpf.slice(6, 9)}-${cpf.slice(9)}`);
     // Por minuto: 5 por IP (a sexta do mesmo IP, mesmo de outra conta, para) e 5 por aparelho (a conta tem 3 por hora no domínio).
-    for (let i = 0; i < 4; i++) expect((await agir("copia", { ip, corpo: {} })).status, `sem conta ${i + 1}`).toBe(401);
-    expect((await agir("copia", { cookie: await entrarPelaApi(), ip, corpo: {} })).status).toBe(429);
+    // Janela fixa (o minuto do relógio do banco): se a virada caísse no meio, a sexta passaria. A rajada fica numa janela só,
+    // com um IP novo a cada vez.
+    const sexta = await naMesmaJanela(db, ["minuto"], async () => {
+      const outroIp = ipDaCopia();
+      for (let i = 0; i < 5; i++) expect((await agir("copia", { ip: outroIp, corpo: {} })).status, `sem conta ${i + 1}`).toBe(401);
+      return (await agir("copia", { cookie: await entrarPelaApi(), ip: outroIp, corpo: {} })).status;
+    });
+    expect(sexta).toBe(429);
   });
 
   it("código do Clube para a comanda (parte 5b): Origin, só membro, 6 números, corpo estrito, sem guardar o código", async () => {
