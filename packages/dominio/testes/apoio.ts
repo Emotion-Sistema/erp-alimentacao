@@ -466,3 +466,16 @@ export function descontoDaNotaFecha(nota: NotaParaEmitir): boolean {
   const soma = nota.itens.reduce((t, i) => t + i.descontoCentavos, 0) + nota.descontoForaDosItensCentavos;
   return soma === nota.descontoCentavos && nota.itens.every((i) => Number.isSafeInteger(i.descontoCentavos) && i.descontoCentavos >= 0 && i.descontoCentavos <= i.totalCentavos);
 }
+
+// ---------------------------------------------------------------- os workers com lote, no banco dividido pela suíte
+
+/**
+ * "A fila toda" para os workers que trabalham em lote (`porVolta` das devoluções online e das conferências do Pix e dos
+ * pagamentos online). O banco de teste é um só para a suíte inteira (um arquivo de cada vez, em ordem sorteada): o que os
+ * arquivos de antes deixaram na fila (Pix aguardando, cartão incerto, devolução pendente) vem ANTES do item do teste, que é
+ * o mais novo. Com o lote do servidor (20), o item do teste podia ficar para a próxima volta e o teste falhava conforme a
+ * ordem dos arquivos (CI dos PRs 414, 436 e 442). Com a fila toda numa volta só, o item do teste sempre é visto. O lote
+ * do servidor e a ordem da fila têm os próprios testes (loja-estorno, "fila" e "fila cheia"; loja-pagamento e pix, "no
+ * máximo ... por volta").
+ */
+export const TODA_A_FILA = 10_000;
