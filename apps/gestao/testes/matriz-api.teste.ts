@@ -653,7 +653,7 @@ describe("matriz pela API: cada cargo x cada rota protegida", () => {
     const enorme = await r.verPreviaDaFicha(
       req("/api/fichas/previa", "POST", gerente, { id: Number(INEXISTENTE), receita: { rende: "1", itens: [], observacoes: "x".repeat(r.LIMITE_DA_PREVIA_DA_FICHA) } }),
     );
-    expect(enorme.status).toBe(400);
+    expect(enorme.status).toBe(413);
     expect(((await enorme.json()) as { mensagem: string }).mensagem).toContain("Receita grande demais");
   });
 

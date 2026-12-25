@@ -12,6 +12,7 @@
 import { sql, type Banco } from "@erp/banco";
 import { z } from "zod";
 import { auditar } from "./auditoria";
+import { auditarSemQuem } from "./entrada-limite";
 import { CIENCIA_MAXIMO, CIENCIA_MINIMO, comoSaiDoAviso, destinoDoAviso, MINUTOS_PARA_DESFAZER } from "./central-de-alertas-comum";
 import { caixasCegos, leitorDoCaixa } from "./caixa-cego";
 import { ALERTAS_COM_A_DIFERENCA, semValorDaDiferenca, semValorDaSangria } from "./caixa-comum";
@@ -106,6 +107,11 @@ function exigirEntrada(ator: Ator | null): asserts ator is Ator {
 
 async function recusarSemEntrada(db: Banco, ator: Ator | null, acao: string) {
   if (ator && ator.segundoFator !== "pendente") return;
+  if (!ator) {
+    // Sem sessão: até 20 recusas por ação a cada 10 minutos (Portão 3; a auditoria não cresce sem fim com pedidos de fora).
+    await auditarSemQuem(db, { usuarioId: null, acao, resultado: "recusado", detalhes: { motivo: "sem_sessao" }, ip: null });
+    exigirEntrada(ator);
+  }
   await auditar(db, {
     usuarioId: ator?.usuarioId ?? null,
     acao,
@@ -278,7 +284,7 @@ export const RESOLVIDO_EM = sql`(CASE
  * inserção); o contador sai das repetições. Usa o apelido `a` para aviso.
  */
 export const CONTADOR_DO_AVISO = sql<string>`coalesce((
-  SELECT CASE WHEN a.dados->>'operacao' = 'login_bloqueado'
+  SELECT CASE WHEN a.dados->>'operacao' IN ('login_bloqueado', 'login_bloqueado_de_fora', 'segundo_fator_bloqueado', 'segundo_fator_teto_do_dia')
     THEN ' Até agora: bloqueado ' || (count(*) + 1) || ' vezes desde ' || to_char(a.criado_em AT TIME ZONE 'America/Sao_Paulo', 'DD/MM "às" HH24"h"MI')
       || ' (o último em ' || to_char(max(r.em) AT TIME ZONE 'America/Sao_Paulo', 'DD/MM "às" HH24"h"MI') || ').'
     ELSE ' Até agora: tentou ' || (count(*) + 1) || ' vezes desde as ' || to_char(a.criado_em AT TIME ZONE 'America/Sao_Paulo', 'HH24"h"MI')

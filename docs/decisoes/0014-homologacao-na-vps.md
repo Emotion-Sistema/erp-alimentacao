@@ -128,12 +128,97 @@ Conferido pelo responsável em 15/11/2026, já no ar: a senha é recusada no SSH
 navegador da Hostinger continua abrindo (é o acesso de emergência se a chave se perder).
 
 ## Fica para depois (com etapa)
-- **Limite de requisições** no login e nas rotas públicas: o login já bloqueia por
-  tentativas (E03); o limite por IP entra antes do site e do delivery públicos (Portão 3).
+- ~~**Limite de requisições** no login e nas rotas públicas: o login já bloqueia por
+  tentativas (E03); o limite por IP entra antes do site e do delivery públicos (Portão 3).~~
+  Feito em 26/12/2026: veja "Limites da gestão na internet (Portão 3)" abaixo.
 - **Web Push** (chaves VAPID no servidor): com os avisos com aplicativo fechado (0013).
 - **Backup fora do servidor e ensaio de restauração:** homologação só tem dados de teste;
   obrigatório antes da produção (E23, skill `ensaio-restauracao`).
 - **Instalar o atalho num Android real:** roteiro 👉 da E06.
+
+## Limites da gestão na internet (Portão 3, 26/12/2026)
+Status: **proposta**; as hipóteses H-P3-1 a H-P3-8 aguardam o "ok" do responsável. Vem da revisão de segurança do Portão 3
+(parte B, achados A1, A2 e M5), branch `fix/portao3-gestao-limites`.
+
+**O problema.** A gestão está na internet e não tinha limite por endereço em rota nenhuma. Com isso:
+- 200 logins inventados seguidos, do mesmo endereço, davam 200 respostas 401, cada uma com o argon2 (cerca de 45 ms de
+  processador) e uma linha nova na auditoria;
+- 5 senhas erradas na matrícula 8, de 5 endereços diferentes, bloqueavam a pessoa por 15 minutos, inclusive para a senha
+  certa. Qualquer um na internet deixava caixa, atendentes e motoboys sem entrar, com 5 pedidos a cada 15 minutos;
+- o corpo do pedido não tinha teto: 300 MB mandados ao login eram lidos inteiros, sem sessão (+624 MB de memória);
+- quem tinha a senha de um sócio tentava 480 códigos do segundo fator por dia, e ninguém ficava sabendo.
+
+**O que foi feito** (o desenho do bloqueio segue a ideia do "aparelho que pediu o código" da conta da loja, decisão 0053,
+item 12):
+1. **Aparelho conhecido.** Toda entrada certa grava no aparelho um cookie (`erp_aparelho`, HttpOnly, 400 dias, renovado a
+   cada entrada) ASSINADO pelo servidor com a chave dos segredos. Só tem esse cookie quem já entrou com sucesso naquele
+   aparelho. Os tablets e celulares da loja passam a ser conhecidos na primeira entrada de qualquer pessoa.
+   - **No aparelho conhecido**, vale o bloqueio de sempre: 5 senhas erradas travam a pessoa por 15 minutos (em todo lugar)
+     e avisam os sócios investidores, se for sócio ou programador.
+   - **De fora** (sem o cookie: outro aparelho, outro navegador, um estranho), as tentativas contam à parte e NUNCA travam
+     a pessoa nos aparelhos conhecidos (H-P3-1). Tetos de fora (só erros contam; acertar devolve):
+     - do mesmo endereço para a mesma pessoa: 5 em 10 minutos e 20 por dia. Chegou: aquele endereço fica trancado para a
+       pessoa (nem a senha certa entra dali). Acertar dali zera esses erros;
+     - do mesmo endereço, somando todos os logins (uma senha comum testada em muitas contas): 20 em 10 minutos e 100 por dia;
+     - para a mesma pessoa, somando todos os endereços: 20 por hora e 50 por dia. Chegou: a porta de fora fica trancada para
+       ela; nos aparelhos conhecidos, ela entra normalmente. Sócio e programador: os sócios investidores recebem o aviso
+       ("tentativas de fora trancadas"), com chave própria de agrupamento.
+     - O login que não existe tem os mesmos tetos (pelo que foi digitado, resumido): a resposta não revela quem existe.
+   - Sem o endereço confiável (fora do nosso proxy, sem `CONFIAR_PROXY=1`), tudo segue o bloqueio de sempre.
+   - Os caminhos de quem já está dentro (a liberação na hora, o desbloqueio da tela do caixa, o "continuar no turno")
+     seguem o bloqueio de sempre.
+2. **Limite por endereço, antes de tudo** (`apps/gestao/src/servidor/limites.ts`, no banco, tabela `limite_publico`):
+   contado ANTES de ler o corpo, de conferir a senha e de gravar qualquer recusa (H-P3-2):
+   - entrar: 30 por minuto por endereço e 600 por minuto de fora no total (contado por último). Do aparelho conhecido,
+     30 por minuto por aparelho, sem o limite do endereço: quem divide a internet da loja (um cliente no wi-fi, por
+     exemplo) não tira a vez dos aparelhos da loja;
+   - código do segundo fator: 20 por minuto por endereço;
+   - entrar, ativar e sair na estação da cozinha: 60 por minuto por estação e 20 por minuto por endereço sem estação;
+   - **fusível geral** de todas as rotas: 3.000 por minuto por endereço. Toda a loja sai pelo mesmo endereço; as telas que
+     mais consultam pedem a cada 2 segundos, e uma loja cheia fica bem abaixo de 600 por minuto.
+3. **A auditoria não cresce sem fim com recusas** (H-P3-3). Vão uma vez a cada 10 minutos: a recusa por limite (por
+   endereço ou aparelho) e a recusa de entrada bloqueada (por pessoa e origem). A recusa sem autor (sem sessão, por ação;
+   sem estação, por motivo) vai até 20 vezes a cada 10 minutos: o uso normal (uma sessão que venceu) fica todo registrado,
+   a enxurrada de um estranho não. O login que não existe, de fora, vai no máximo 200 vezes por hora. Os contadores ficam em
+   `limite_tentativa` e `limite_publico` (o worker limpa o que passou de dois dias). Os erros de senha de uma pessoa
+   continuam todos registrados: os tetos acima já limitam quantos são.
+4. **Corpo com teto** (A2; H-P3-4). Toda rota da gestão lê no máximo 64 KB, parando no limite (e recusando antes pelo
+   `Content-Length`): passou, **413**. Tetos próprios, com a permissão conferida ANTES de ler: entrar 4 KB, estação e
+   código do segundo fator 1 KB; ficha técnica (gravar e prévia) 128 KB; lista de pessoas do convênio 128 KB; lista colada
+   256 KB; lote de ingredientes 512 KB; página do site 300 KB; planilha cerca de 3,8 MB; fotos cerca de 10,7 MB (8 MB em
+   base64). O Caddy (`infra/homologacao/Caddyfile`, bloco `comum`, vale para gestão, loja, site, totem e treino) recusa
+   acima de 12 MB.
+5. **Segundo fator** (M5; H-P3-5 e H-P3-6). Além dos 5 erros que bloqueiam 15 minutos, um **teto de 20 erros por dia** por
+   pessoa (somando a entrada e o código digitado no aparelho do caixa). Passou: nem o código certo vale até o dia seguinte
+   (o dia do relógio do banco) ou até um sócio (ou o programador) zerar o segundo fator da pessoa, que zera também o teto.
+   **Cada bloqueio avisa** os sócios investidores e a própria pessoa (quem erra o código já acertou a senha: a senha pode
+   ter vazado); o teto do dia tem aviso próprio.
+
+**Hipóteses para o "ok" do responsável**
+- **H-P3-1.** O bloqueio duro (15 minutos para a pessoa) só vale para erros feitos num aparelho conhecido. Quem está de
+  fora tranca só a porta de fora.
+- **H-P3-2.** Os números do item 2 (30 entradas por minuto por endereço, 600 de fora no total, fusível de 3.000 por
+  minuto). Se a loja crescer muito, sobem.
+- **H-P3-3.** Recusa por limite registrada uma vez a cada 10 minutos; recusa sem autor (sem sessão, sem estação) até 20
+  vezes a cada 10 minutos por ação; o login que não existe no máximo 200 vezes por hora. O resto fica só nos contadores
+  (dois dias).
+- **H-P3-4.** Teto padrão do corpo de 64 KB; 12 MB no Caddy.
+- **H-P3-5.** Segundo fator: 20 erros por dia; depois, só amanhã ou com o "zerar segundo fator" de um sócio.
+- **H-P3-6.** Aviso aos sócios investidores (e à pessoa) a cada bloqueio do segundo fator, de qualquer cargo.
+- **H-P3-7.** O aparelho conhecido vale 400 dias e é renovado a cada entrada. Ele não dá acesso a nada (a senha continua
+  pedida); só muda qual contagem vale.
+- **H-P3-8.** Sem o endereço confiável (`CONFIAR_PROXY` desligado), os limites por endereço não contam e vale o bloqueio
+  de sempre. Na homologação e na produção o compose liga `CONFIAR_PROXY=1`.
+
+**Riscos que ficam**
+- Quem entra de um aparelho novo (ou de um navegador anônimo) durante um ataque de muitos endereços contra ele pode
+  esperar até uma hora (ou até o dia seguinte, se o teto do dia de fora acabar). Ele entra em qualquer aparelho onde já
+  entrou (os da loja, por exemplo).
+- Quem já entrou num aparelho conhecido (um funcionário, ou alguém com o aparelho de um funcionário na mão) consegue
+  bloquear outra pessoa por 15 minutos, como antes. Fica registrado na auditoria, com o endereço.
+- Fusível geral: alguém dentro da rede da loja que faça mais de 3.000 pedidos por minuto atrapalha as telas da loja por
+  até um minuto. Recomendação: o wi-fi de clientes numa rede separada.
+- Os contadores ficam no PostgreSQL: cada pedido grava uma linha a mais (um minuto por endereço). É o mesmo da loja.
 
 ## Alternativas descartadas
 - GitHub Actions entrando no servidor por SSH: exigiria guardar no GitHub uma chave com

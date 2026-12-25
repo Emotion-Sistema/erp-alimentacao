@@ -7,15 +7,25 @@ import { sql, type Banco } from "@erp/banco";
 import { Secret, TOTP } from "otpauth";
 import { z } from "zod";
 import { auditar } from "./auditoria";
+import { auditarSemQuem, auditarUmaVezNaJanela, reservarNaEntrada, zerarChaves } from "./entrada-limite";
 import { ErroDeRegra } from "./erros";
 import { podeAtribuir } from "./permissoes";
 import { cifrar, decifrar } from "./segredos";
 import { cargosVigentes, exigir, type Ator } from "./sessao";
-import { avisaAoMexerNoAcesso, avisarSociosInvestidores, conferirQuarentenaSobreProtegido, conferirSocioInvestidor, registrarSeRecusa, travarMudancaDeCargo } from "./socio-investidor";
+import { avisaAoMexerNoAcesso, avisarBloqueioDoSegundoFator, avisarSociosInvestidores, conferirQuarentenaSobreProtegido, conferirSocioInvestidor, registrarSeRecusa, travarMudancaDeCargo } from "./socio-investidor";
 
 export const SEGUNDO_FATOR_MAX_ERROS = 5;
 export const SEGUNDO_FATOR_BLOQUEIO_MIN = 15;
+/**
+ * Teto acumulado do dia (Portão 3, M5): sem ele, quem tem a senha tenta 5 códigos a cada 15 minutos para sempre (cerca de
+ * 480 por dia). Com ele, no máximo 20 erros por dia (o dia do relógio do banco); passou, só no dia seguinte ou depois que
+ * um sócio (ou o programador) zerar o segundo fator da pessoa. Os sócios são avisados.
+ */
+export const SEGUNDO_FATOR_MAX_ERROS_POR_DIA = 20;
+/** A chave do teto do dia de uma pessoa (em limite_tentativa). */
+export const chaveDoSegundoFatorDoDia = (usuarioId: number) => `2f:dia:${usuarioId}`;
 const EMISSOR = "ERP Alimentação";
+const MENSAGEM_DO_TETO_DO_DIA = "Muitos códigos errados hoje. Tente de novo amanhã ou peça a um sócio para zerar o seu segundo fator.";
 
 function totp(segredoBase32: string, login: string) {
   return new TOTP({ issuer: EMISSOR, label: login, secret: Secret.fromBase32(segredoBase32), digits: 6, period: 30, algorithm: "SHA1" });
@@ -24,7 +34,7 @@ function totp(segredoBase32: string, login: string) {
 /** Começa a configuração: gera o segredo (pendente até a pessoa confirmar um código). */
 export async function iniciarSegundoFator(db: Banco, ator: Ator | null): Promise<{ uri: string; segredo: string }> {
   if (!ator?.sessaoId) {
-    await auditar(db, { usuarioId: null, acao: "segundo_fator.iniciar", resultado: "recusado", detalhes: { motivo: "sem_sessao" } });
+    await auditarSemQuem(db, { usuarioId: null, acao: "segundo_fator.iniciar", resultado: "recusado", detalhes: { motivo: "sem_sessao" } });
     throw new ErroDeRegra("nao_autenticado", "Entre com seu usuário para continuar.");
   }
   if (ator.segundoFatorConfigurado) {
@@ -44,7 +54,7 @@ export async function iniciarSegundoFator(db: Banco, ator: Ator | null): Promise
  */
 export async function confirmarSegundoFator(db: Banco, ator: Ator | null, dados: unknown): Promise<Ator> {
   if (!ator?.sessaoId) {
-    await auditar(db, { usuarioId: null, acao: "segundo_fator.confirmar", resultado: "recusado", detalhes: { motivo: "sem_sessao" } });
+    await auditarSemQuem(db, { usuarioId: null, acao: "segundo_fator.confirmar", resultado: "recusado", detalhes: { motivo: "sem_sessao" } });
     throw new ErroDeRegra("nao_autenticado", "Entre com seu usuário para continuar.");
   }
   const parse = z.object({ codigo: z.string().trim().regex(/^[0-9]{6}$/) }).safeParse(dados);
@@ -66,13 +76,24 @@ export async function confirmarSegundoFator(db: Banco, ator: Ator | null, dados:
   const u = reserva.rows[0];
   if (!u) {
     await db.updateTable("sessao").set({ revogada_em: new Date() }).where("id", "=", sessaoId).where("revogada_em", "is", null).execute();
-    await auditar(db, { usuarioId: ator.usuarioId, acao: "segundo_fator.confirmar", resultado: "recusado", detalhes: { motivo: "bloqueado" }, ip: ator.ip });
+    // A recusa repetida (bloqueado) fica uma vez por janela de 10 minutos por pessoa (a auditoria não cresce sem fim).
+    await auditarUmaVezNaJanela(db, `2f-recusa:${ator.usuarioId}:bloqueado`, { usuarioId: ator.usuarioId, acao: "segundo_fator.confirmar", resultado: "recusado", detalhes: { motivo: "bloqueado" }, ip: ator.ip });
     throw new ErroDeRegra("bloqueado", mensagemBloqueio);
   }
+  const devolverATentativa = () =>
+    db.updateTable("usuario").set((eb) => ({ totp_erros: eb("totp_erros", "-", 1) })).where("id", "=", ator.usuarioId).where("totp_erros", ">", 0).execute();
   const guardado = u.totp_segredo ?? u.totp_pendente;
   if (!guardado) {
-    await db.updateTable("usuario").set((eb) => ({ totp_erros: eb("totp_erros", "-", 1) })).where("id", "=", ator.usuarioId).where("totp_erros", ">", 0).execute();
+    await devolverATentativa();
     throw new ErroDeRegra("dados_invalidos", "Configure o segundo fator primeiro.");
+  }
+  // O teto do dia (M5), reservado também antes de conferir: passou dele, a tentativa não é conferida.
+  const doDia = await reservarNaEntrada(db, [{ rotulo: "dia", chave: chaveDoSegundoFatorDoDia(ator.usuarioId), maximo: SEGUNDO_FATOR_MAX_ERROS_POR_DIA, janela: "dia" }]);
+  if (doDia.recusada) {
+    await devolverATentativa();
+    await db.updateTable("sessao").set({ revogada_em: new Date() }).where("id", "=", sessaoId).where("revogada_em", "is", null).execute();
+    await auditarUmaVezNaJanela(db, `2f-recusa:${ator.usuarioId}:teto_do_dia`, { usuarioId: ator.usuarioId, acao: "segundo_fator.confirmar", resultado: "recusado", detalhes: { motivo: "teto_do_dia" }, ip: ator.ip });
+    throw new ErroDeRegra("bloqueado", MENSAGEM_DO_TETO_DO_DIA);
   }
   const configurando = !u.totp_segredo;
 
@@ -89,14 +110,20 @@ export async function confirmarSegundoFator(db: Banco, ator: Ator | null, dados:
     const bloqueou = bloqueio.rows.length > 0;
     // Encerra só as sessões que ainda não passaram pelo segundo fator: quem só tem a senha
     // não consegue derrubar o administrador que já está dentro.
-    if (bloqueou) await db.updateTable("sessao").set({ revogada_em: new Date() }).where("usuario_id", "=", ator.usuarioId).where("revogada_em", "is", null).where("segundo_fator_ok", "=", false).execute();
+    // O erro que chegou ao teto do dia também tranca (até amanhã ou até um sócio zerar o segundo fator).
+    const tetoDoDia = (doDia.feitas[0]?.contagem ?? 0) >= SEGUNDO_FATOR_MAX_ERROS_POR_DIA;
+    if (bloqueou || tetoDoDia) await db.updateTable("sessao").set({ revogada_em: new Date() }).where("usuario_id", "=", ator.usuarioId).where("revogada_em", "is", null).where("segundo_fator_ok", "=", false).execute();
     await auditar(db, {
       usuarioId: ator.usuarioId,
       acao: "segundo_fator.confirmar",
       resultado: "falhou",
-      detalhes: { motivo: repetido ? "codigo_repetido" : "codigo_errado", bloqueou },
+      detalhes: { motivo: repetido ? "codigo_repetido" : "codigo_errado", bloqueou, ...(tetoDoDia ? { tetoDoDia } : {}) },
       ip: ator.ip,
     });
+    // Quem erra o código já acertou a senha: os sócios ficam sabendo de cada bloqueio (agrupado enquanto não visto).
+    if (tetoDoDia) await avisarBloqueioDoSegundoFator(db, ator.usuarioId, "teto_do_dia", { minutos: SEGUNDO_FATOR_BLOQUEIO_MIN, erros: SEGUNDO_FATOR_MAX_ERROS_POR_DIA });
+    else if (bloqueou) await avisarBloqueioDoSegundoFator(db, ator.usuarioId, "bloqueio", { minutos: SEGUNDO_FATOR_BLOQUEIO_MIN, erros: SEGUNDO_FATOR_MAX_ERROS });
+    if (tetoDoDia) throw new ErroDeRegra("bloqueado", MENSAGEM_DO_TETO_DO_DIA);
     if (bloqueou) throw new ErroDeRegra("bloqueado", mensagemBloqueio);
     throw new ErroDeRegra("dados_invalidos", "Código errado ou já usado. Espere o próximo código e tente de novo.");
   }
@@ -125,6 +152,8 @@ export async function confirmarSegundoFator(db: Banco, ator: Ator | null, dados:
       ip: ator.ip,
     });
   });
+  // Código certo: esta tentativa não conta no teto do dia (os erros de antes, sim).
+  await doDia.devolver();
   return { ...ator, segundoFator: "ok", segundoFatorConfigurado: true };
 }
 
@@ -160,6 +189,8 @@ export async function reiniciarSegundoFator(db: Banco, ator: Ator | null, usuari
         .set({ totp_segredo: null, totp_pendente: null, totp_ultimo_passo: null, totp_erros: 0, totp_bloqueado_ate: null })
         .where("id", "=", usuarioId)
         .execute();
+      // O teto do dia (M5) também volta a zero: um sócio conferiu e zerou.
+      await zerarChaves(trx, [chaveDoSegundoFatorDoDia(usuarioId)]);
       await trx.updateTable("sessao").set({ revogada_em: new Date() }).where("usuario_id", "=", usuarioId).where("revogada_em", "is", null).execute();
       await auditar(trx, { usuarioId: quem.usuarioId, acao: "segundo_fator.reiniciar", resultado: "permitido", alvoTipo: "usuario", alvoId: usuarioId, ip: quem.ip });
       // H7 (2ª rodada da revisão do PR 366): zerar o segundo fator de um sócio (investidor ou gerente) ou de um Programador
@@ -211,6 +242,13 @@ export async function conferirCodigoDoAutenticador(
     await audit("recusado", { motivo: "sem_segundo_fator" });
     throw new ErroDeRegra("sem_permissao", "Configure primeiro o segundo fator (entrando na gestão com o seu usuário).");
   }
+  // O mesmo teto do dia da entrada (M5): por pessoa, somando os dois caminhos.
+  const doDia = await reservarNaEntrada(db, [{ rotulo: "dia", chave: chaveDoSegundoFatorDoDia(usuarioId), maximo: SEGUNDO_FATOR_MAX_ERROS_POR_DIA, janela: "dia" }]);
+  if (doDia.recusada) {
+    await db.updateTable("usuario").set((eb) => ({ totp_erros: eb("totp_erros", "-", 1) })).where("id", "=", usuarioId).where("totp_erros", ">", 0).execute();
+    await auditarUmaVezNaJanela(db, `2f-recusa:${usuarioId}:teto_do_dia`, { usuarioId, acao: "segundo_fator.confirmar", resultado: "recusado", detalhes: { ...registro.contexto, pedidoPor: registro.pedidoPor, motivo: "teto_do_dia" }, ip: registro.ip });
+    throw new ErroDeRegra("bloqueado", MENSAGEM_DO_TETO_DO_DIA);
+  }
   const delta = totp(decifrar(u.totp_segredo), u.login).validate({ token: parse.data, window: 1 });
   const passo = delta === null ? null : TOTP.counter() + delta;
   const repetido = passo !== null && u.totp_ultimo_passo !== null && passo <= Number(u.totp_ultimo_passo);
@@ -220,7 +258,11 @@ export async function conferirCodigoDoAutenticador(
       WHERE id = ${usuarioId} AND totp_erros >= ${SEGUNDO_FATOR_MAX_ERROS}
       RETURNING id`.execute(db);
     const bloqueou = bloqueio.rows.length > 0;
-    await audit("falhou", { motivo: repetido ? "codigo_repetido" : "codigo_errado", bloqueou });
+    const tetoDoDia = (doDia.feitas[0]?.contagem ?? 0) >= SEGUNDO_FATOR_MAX_ERROS_POR_DIA;
+    await audit("falhou", { motivo: repetido ? "codigo_repetido" : "codigo_errado", bloqueou, ...(tetoDoDia ? { tetoDoDia } : {}) });
+    if (tetoDoDia) await avisarBloqueioDoSegundoFator(db, usuarioId, "teto_do_dia", { minutos: SEGUNDO_FATOR_BLOQUEIO_MIN, erros: SEGUNDO_FATOR_MAX_ERROS_POR_DIA });
+    else if (bloqueou) await avisarBloqueioDoSegundoFator(db, usuarioId, "bloqueio", { minutos: SEGUNDO_FATOR_BLOQUEIO_MIN, erros: SEGUNDO_FATOR_MAX_ERROS });
+    if (tetoDoDia) throw new ErroDeRegra("bloqueado", MENSAGEM_DO_TETO_DO_DIA);
     if (bloqueou) throw new ErroDeRegra("bloqueado", mensagemBloqueio);
     throw new ErroDeRegra("sem_permissao", "Código do autenticador errado ou já usado. Espere o próximo código e tente de novo.");
   }
@@ -233,5 +275,6 @@ export async function conferirCodigoDoAutenticador(
     .where((eb) => eb.or([eb("totp_bloqueado_ate", "is", null), eb("totp_bloqueado_ate", "<=", new Date())]))
     .executeTakeFirst();
   if (r.numUpdatedRows === 0n) throw new ErroDeRegra("sem_permissao", "Código do autenticador já usado. Espere o próximo código.");
+  await doDia.devolver();
   await audit("permitido", {});
 }

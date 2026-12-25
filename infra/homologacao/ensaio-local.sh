@@ -630,9 +630,22 @@ r="$(curlk gestao.localhost -D - -o "$TEMP/resp" -H 'content-type: application/j
 cookie="$(grep -i '^set-cookie: __Host-erp_sessao=' <<<"$r" || true)"
 grep -q 'Secure' <<<"$cookie" || falha "cookie de sessão sem Secure ou sem o prefixo __Host-"
 grep -q '"segundoFator":"pendente"' "$TEMP/resp" || falha "dono entrou sem pedir o segundo fator"
+# Portão 3 (A1): a entrada certa grava o aparelho conhecido (__Host-, HttpOnly, Secure).
+aparelho="$(grep -i '^set-cookie: __Host-erp_aparelho=' <<<"$r" || true)"
+grep -q 'HttpOnly' <<<"$aparelho" && grep -q 'Secure' <<<"$aparelho" || falha "a entrada certa não gravou o aparelho conhecido (__Host-, HttpOnly, Secure)"
 r="$(curlk gestao.localhost -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H 'origin: https://outro-site.exemplo' -d "$corpo" https://gestao.localhost/api/sessao)"
 [ "$r" = 403 ] || falha "login de outra origem não foi recusado ($r)"
-ok "login pelo HTTPS: cookie Secure, segundo fator pedido, outra origem recusada"
+ok "login pelo HTTPS: cookie Secure, segundo fator pedido, aparelho conhecido gravado, outra origem recusada"
+# Portão 3 (A2): corpo grande demais recebe 413 (o Caddy corta acima de 12 MB, o request_body do bloco comum; a gestão
+# recusa antes pelo tamanho declarado), e o login acima de 4 KB é recusado pela gestão.
+head -c $((13 * 1024 * 1024)) /dev/zero > "$TEMP/grande"
+r="$(curlk gestao.localhost -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H 'origin: https://gestao.localhost' --data-binary @"$TEMP/grande" https://gestao.localhost/api/sessao)"
+[ "$r" = 413 ] || falha "corpo de 13 MB não foi recusado ($r)"
+head -c $((64 * 1024)) /dev/zero > "$TEMP/medio"
+r="$(curlk gestao.localhost -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H 'origin: https://gestao.localhost' --data-binary @"$TEMP/medio" https://gestao.localhost/api/sessao)"
+[ "$r" = 413 ] || falha "corpo de 64 KB no login não foi recusado pela gestão ($r)"
+rm -f "$TEMP/grande" "$TEMP/medio"
+ok "corpo grande demais: 413 (13 MB, e o login acima de 4 KB)"
 
 ip="$(sql "SELECT ip FROM sessao ORDER BY criada_em DESC LIMIT 1")"
 [ -n "$ip" ] || falha "IP de quem entrou não chegou pelo proxy"
