@@ -3,6 +3,23 @@
 Atualizado em: 24/12/2026
 
 ## Em que pé estamos
+- **25/12, manhã (vale sobre os itens abaixo):**
+  - **Decisão do responsável (25/12, "Plano da mesa ok"):** desconto, pontos e troca do Clube valem SÓ em pedido feito
+    pelo app da Emotion, inclusive pelo **QR Code da mesa** (já existe desde a E13, RC-20: o cliente escaneia, escolhe,
+    toca o botão — que passa a se chamar **"Confirmar com o atendente"** —, o celular do atendente vibra com aviso
+    discreto, e só o atendente envia à cozinha). Pedido feito com o ATENDENTE: o código do Clube serve só para o alerta
+    de alergia e a cortesia de aniversário. Teto de 2 comandas por dia com pontos (H109, aprovado com 2) vale no pedido
+    pelo app na mesa. Registro "Comandas do Clube" para os sócios (horário, quem identificou, desconto de funcionário,
+    valor pago, pontos).
+  - **JUNTADOS:** 415 (E29 P4 avisos/previsão, da9df9d) e 416 (Clube 5c: atendente só alergia+cortesia, registro,
+    função do teto, 5b55ec5). A 0111 entrou antes da 0110 (o migrador aplica as que faltam).
+  - **Em andamento:** PR 414 (E29 P5 pagar na entrega, 0110) aprovado na 2ª rodada, recebendo ajuste da suspensão (H78:
+    só culpa do cliente) e o merge com a P4; **Clube 5e "Clube no QR da mesa"** (branch `feat/s12-clube-p5e-qr-mesa`,
+    0112; gatilho BEFORE INSERT calcula `ganha_pontos`; trava pedido antes da conta).
+  - **Contador:** todas as perguntas guardadas para o fim do sistema (para-voce-fazer). Clube na nota respondido: desconto
+    e prêmio como desconto no item (sim); pontos não usados não vão à contabilidade (não) → conferir se o emissor
+    fiscal rateia o desconto por item.
+  - Andamento: Clube 95% (falta o 5e), E29 85% (falta juntar a P5).
 - **25/12, madrugada (vale sobre os itens abaixo):**
   - **Clube 98%: TODAS as partes 1–7 JUNTADAS** (409 E29 P3 618160f; 408 Clube 5b 30c9c62; 411 6a 4617e6d; 412 6b 0881bb0).
     Falta o **ajuste 5c** pedido pelo responsável (25/12): no máximo **2 comandas por dia** ganham pontos (da 3ª em diante

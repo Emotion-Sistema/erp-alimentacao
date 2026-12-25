@@ -6,7 +6,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 
 - [ ] 👉 (25/12, GUARDADO PARA O FIM DO SISTEMA, decisão do responsável: "quando terminarmos tudo que está programado
   para o sistema eu vejo todas as pendências que cabem ao contador e retorno") Contador, lista consolidada:
-  (1) Clube na nota: desconto do Clube e prêmio por pontos como desconto no item? pontos não usados na contabilidade?
+  (1) Clube na nota: RESPONDIDO em 25/12 (desconto e prêmio como desconto no item: sim; pontos não usados: não).
   (2) Delivery em MG (RICMS/2023 Anexo V: art. 27 §5º NFC-e na entrega em domicílio só com operações internas; art. 29
   VIII a item 3 exige CPF e endereço do cliente na entrega; art. 29 VIII d forma de pagamento e troco; art. 32 nota não
   muda; art. 40 cancelamento só sem circulação, prazo do Ajuste SINIEF 19/16): precisa pedir CPF em todo pedido de
