@@ -9,10 +9,10 @@
 import type { IconeDoMenu } from "./aplicativos";
 import { CARGOS, NOME_DO_CARGO, pode, type Acao, type Cargo } from "./permissoes";
 
-export const CODIGOS_DAS_SECOES = ["caixa", "loja", "cozinha", "cardapio", "loja-online", "motoboys", "fiscal"] as const;
+export const CODIGOS_DAS_SECOES = ["caixa", "loja", "cozinha", "cardapio", "loja-online", "motoboys", "totens", "fiscal"] as const;
 export type CodigoDaSecao = (typeof CODIGOS_DAS_SECOES)[number];
 
-export const CODIGOS_DAS_TELAS = ["caixa", "horarios", "turnos", "tipos-producao", "estacoes", "precos-site", "loja-online", "motoboys", "fiscal"] as const;
+export const CODIGOS_DAS_TELAS = ["caixa", "horarios", "turnos", "tipos-producao", "estacoes", "precos-site", "loja-online", "motoboys", "totens", "fiscal"] as const;
 export type CodigoDaTela = (typeof CODIGOS_DAS_TELAS)[number];
 
 export type TelaDeConfiguracao = {
@@ -78,6 +78,15 @@ export const SECOES_DE_CONFIGURACOES: readonly SecaoDeConfiguracoes[] = [
     nome: "Motoboys",
     icone: "moto",
     telas: [{ codigo: "motoboys", nome: "Pagamento dos motoboys", caminhoAntigo: null, acao: "motoboys.regra_pagamento" }],
+  },
+  {
+    // Totens de autoatendimento (decisão 0066, PR T1a): cadastrar, parear pelo código de uso único e revogar os aparelhos da
+    // unidade. Nasceu aqui, sem endereço antigo. Só quem gerencia os totens (totens.gerenciar; H35: sócios, administrador e
+    // programador) vê a seção.
+    codigo: "totens",
+    nome: "Totens",
+    icone: "tablet",
+    telas: [{ codigo: "totens", nome: "Totens de autoatendimento", caminhoAntigo: null, acao: "totens.gerenciar" }],
   },
   {
     // Configuração fiscal da loja (E20 parte 1, decisão 0048): nasceu aqui, sem endereço antigo. Só quem muda

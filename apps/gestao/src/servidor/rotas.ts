@@ -244,6 +244,7 @@ import { caixasAbertos, contagemSurpresa, estornarQuitacao, quitacoesDoMeuCaixa 
 import { conferirFechamento, listarEnvelopes, listarFechamentos, recontarEnvelope, relatorioDoFechamento } from "@erp/dominio";
 import { contasAReceberDosFuncionarios, extratoParaOFinanceiro, faturamentoDoPeriodo, mudarAvisoDaConta, origemDoFaturamento, verAvisoDaConta } from "@erp/dominio";
 import { gerarMeuCodigoDaLoja, situacaoDoMeuCodigoDaLoja } from "@erp/dominio";
+import { cadastrarTotem, gerarCodigoDoTotem, listarTotens, revogarTotem } from "@erp/dominio";
 import { aplicarDescontoFuncionario, extratoDoFuncionario, meuExtrato, mudarDescontoDoFuncionario, quitarContaDoFuncionario, relatorioDeConsumo, verDescontoDoFuncionario } from "@erp/dominio";
 import { aplicarDesconto, dividirConta, estornarPagamento, painelDeContas, pedirConta, quitarSemValor, receberPagamento, verConta } from "@erp/dominio";
 import { identificarNaComanda, marcarParaOutraPessoa, membrosDoClubeNaMesa, pedirCortesiaNaComanda, tirarDaComanda, trocarPontosNaComanda, verClubeNaComanda } from "@erp/dominio";
@@ -568,6 +569,20 @@ export const revogar = seguroComId(async (req, p) => {
   await revogarEstacao(obterBanco(), await ator(req), idDe(p));
   return json({ ok: true });
 });
+
+// ---------- totens de autoatendimento (gestor; decisão 0066, PR T1a) ----------
+// O código de pareamento vai só na resposta de quem gerou (sem cache). O pareamento em si é do app do totem (PR T3a).
+
+export const verTotens = seguro(async (req) => json(await listarTotens(obterBanco(), await ator(req))));
+
+export const novoTotem = seguro(async (req) => json(await cadastrarTotem(obterBanco(), await ator(req), await corpoJsonLimitado(req, 512, "Dados inválidos.")), 201));
+
+/** Corpo pequeno e opcional (os botões mandam `{}`); o domínio recusa qualquer campo. */
+const corpoPequeno = async (req: Request) => (req.body ? corpoJsonLimitado(req, 256, "Dados inválidos.") : {});
+
+export const novoCodigoDoTotem = seguroComId(async (req, p) => json(await gerarCodigoDoTotem(obterBanco(), await ator(req), idDe(p), await corpoPequeno(req))));
+
+export const revogarOTotem = seguroComId(async (req, p) => json(await revogarTotem(obterBanco(), await ator(req), idDe(p), await corpoPequeno(req))));
 
 // ---------- tablet da estação (cookie da estação) ----------
 
