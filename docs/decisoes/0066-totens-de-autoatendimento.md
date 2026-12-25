@@ -285,6 +285,11 @@ Construído no PR T2a (branch `feat/totem-t2a-motor`, migração **0120**), pela
   `/parear`. A fonte fictícia continua o padrão (desenvolvimento e testes de tela).
 - **Gestão:** "Vende no totem" na janela do produto (aba Preço), para quem já edita o produto.
 
+Revisão prévia (25/12/2026): o worker (`erp_worker`) confirmava o pedido do totem e parava no Clube da mesa (sem permissão):
+agora o Clube da mesa só roda no pedido de mesa, com teste no papel do worker e da gestão; o papel do totem foi reduzido ao
+próprio pedido (H46); o "Pagar" da loja online com a chave de um pedido do totem é recusado e o banco só aceita link de
+acompanhamento de pedido online; o pedido do totem esperando o Pix não aparece nos pedidos abertos da equipe.
+
 Hipóteses (para o "ok" do responsável):
 - **H38** O "Pagar" do totem é uma porta própria (`pagarNoTotem`) sobre o mesmo motor, e não mais um parâmetro dentro do "Pagar"
   da loja online (que tem entrega, convênio, Clube e pagar na entrega, que o totem não usa): assim o online fica exatamente
@@ -292,9 +297,11 @@ Hipóteses (para o "ok" do responsável):
   próprio pedido.
 - **H39** Autor técnico `sistema.totem` em tudo do pedido do totem (abrir, itens, reserva, envio para a cozinha, cancelar e o
   vencido). A devolução automática segue com o autor da loja online (a máquina das devoluções é uma só).
-- **H40** Limites por aparelho: no máximo **2 pedidos esperando o Pix** por totem e **60 "Pagar" por hora** por totem (no banco,
-  sob a trava do totem), mais limites por minuto por aparelho nas rotas. Os tetos da reserva (parte do livre por pedido e
-  somados) e o máximo de unidades por pedido são os mesmos da Loja online (Configurações, Loja online).
+- **H40** Limites por aparelho: no máximo **2 pedidos esperando o Pix** por totem e **60 pedidos por hora** por totem (no banco,
+  sob a trava do totem), mais limites por minuto por aparelho nas rotas. Na conta da hora entram os que esperam o Pix e os
+  pagos; cancelado, vencido e Pix que não foi gerado NÃO contam ("Pagar" e "Cancelar" repetidos não travam o totem; quem segura
+  o estoque é o limite de 2 esperando o Pix). O máximo de unidades por pedido e a parte do livre que um pedido pode reservar são
+  os mesmos da Loja online (Configurações, Loja online).
 - **H41** O Pix do totem vale sempre **15 minutos** (H36), sem depender da validade do Pix da loja online; a reserva dura 20
   minutos (15 mais 5 de folga para a confirmação do banco), dentro do máximo de 1 hora.
 - **H42** "Cancelar" no totem pergunta antes ao provedor: se já foi pago, não cancela (o pedido vai para a cozinha); se não foi
@@ -305,5 +312,15 @@ Hipóteses (para o "ok" do responsável):
 - **H44** Até a senha diária (PR T2b), a senha mostrada no "Pedido confirmado" é o número do pedido.
 - **H45** Até o PR T3b, o pedido do totem não tem conta do app, desconto, convênio, Clube nem troca de pontos (o banco recusa).
 - **H46** O papel do totem lê, como a loja, o nome da equipe (id, nome e se está ativa: a disponibilidade lê a ficha com o nome
-  de quem a gravou) e os tickets da produção (a previsão pela fila real). Nunca o login, a senha, os pagamentos, a auditoria
-  ou o cadastro dos totens. O servidor do totem diz a unidade dele em `ERP_TOTEM_UNIDADE` (totem de outra unidade é recusado).
+  de quem a gravou) e a fila da cozinha (para a previsão), **sem** dado de outras pessoas: por coluna, nada de chave do
+  carrinho, IP, conta, contato, nome do pedido, observação, descrição do ticket ou Pix (txid, "copia e cola", pagamento) dos
+  outros; o do próprio pedido vem por funções do banco. Grava só no próprio pedido (um gatilho recusa itens, rodadas e reservas
+  de outro pedido) e nunca muda o saldo do estoque (só reserva). Nunca o login, a senha, os pagamentos, a auditoria ou o
+  cadastro dos totens. O servidor do totem diz a unidade dele em `ERP_TOTEM_UNIDADE` (totem de outra unidade é recusado).
+- **H47** O teto geral da reserva ("somados, os pedidos esperando o pagamento nunca reservam mais do que esta parte do livre")
+  é UM só para a loja online e o totem juntos (os dois esperam o pagamento do mesmo jeito). Com os dois ligados, um pode
+  ocupar a parte que o outro usaria; a casa ajusta o percentual em Configurações, Loja online.
+- **H48** "Vende no totem" desligado DEPOIS do "Pagar": o pedido já feito segue (o banco confere na gravação, como o preço
+  congelado do pedido online). Só os pedidos novos são recusados.
+- **H49** Totem revogado entre o "Pagar" e o Pix: o pedido já pago vai para a cozinha (o dinheiro já entrou e quem confirma é o
+  provedor). A revogação vale para tudo o que o aparelho pedir depois.
