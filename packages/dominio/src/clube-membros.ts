@@ -114,7 +114,7 @@ const esquemaDaFicha = z
 
 const MEMBRO_NAO_ENCONTRADO = "Membro não encontrado. A conta pode ter sido apagada: recarregue a lista.";
 
-const NOME_DO_DESCONTO: Record<string, string> = { clube: "Clube", funcionario: "Funcionário", convenio: "Convênio" };
+const NOME_DO_DESCONTO: Record<string, string> = { clube: "Clube", presente: "Presente do Clube", funcionario: "Funcionário", convenio: "Convênio" };
 
 function textoDoMovimento(tipo: TipoDeMovimentoDePontos, presente: keyof typeof NOME_DO_PRESENTE_NO_EXTRATO | null): string {
   if (tipo === "presente" && presente) return NOME_DO_PRESENTE_NO_EXTRATO[presente];
@@ -199,6 +199,17 @@ export async function fichaDoMembro(db: Banco, ator: Ator | null, dados: unknown
         ORDER BY k.mudou_em DESC, k.id DESC`.execute(trx)
     ).rows;
 
+    // H109 (revisão do PR 408, M4): as comandas identificadas com esta conta, por quem digitou o código.
+    const comandas = (
+      await sql<{ por_quem: string; total: number; hoje: number; ultima: Date }>`
+        SELECT u.nome AS por_quem, count(*)::int AS total,
+          count(*) FILTER (WHERE c.em >= date_trunc('day', clock_timestamp() AT TIME ZONE coalesce(un.fuso_horario, 'America/Sao_Paulo'))
+                                       AT TIME ZONE coalesce(un.fuso_horario, 'America/Sao_Paulo'))::int AS hoje,
+          max(c.em) AS ultima
+        FROM pedido_clube c JOIN usuario u ON u.id = c.por JOIN pedido p ON p.id = c.pedido_id JOIN unidade un ON un.id = p.unidade_id
+        WHERE c.conta_id = ${contaId}
+        GROUP BY u.id, u.nome ORDER BY max(c.em) DESC`.execute(trx)
+    ).rows;
     const iso = (d: Date) => new Date(d).toISOString();
     const linhasDeCompra = compras.slice(0, COMPRAS_NA_FICHA).map(
       (c): CompraNaFicha => ({
@@ -237,6 +248,7 @@ export async function fichaDoMembro(db: Banco, ator: Ator | null, dados: unknown
       movimentos: linhasDeMovimento,
       movimentosCortados: movimentos.length > MOVIMENTOS_NA_FICHA,
       carrinhos: linhasDeCarrinho,
+      comandas: comandas.map((c) => ({ porQuem: c.por_quem, total: c.total, hoje: c.hoje, ultima: iso(c.ultima) })),
     };
   });
 }

@@ -57,6 +57,12 @@
   que já existia, **Organizar motoboys** (`motoboys.organizar`), e o caixa confere só as entregas, sem valores (revisão do PR
   409); o que a casa deve aos motoboys ("A pagar aos motoboys") usa **`financeiro.ver`** e a diferença em dinheiro de uma
   prestação, **`financeiro.gerenciar`** (o caixa e o gerente não sócio não veem nem ajustam; ninguém ajusta a própria).
+- Atualizada em 24/12/2026, noite (decisão 0072, parte 5b; autorização do responsável para seguir as recomendações): duas
+  ações novas para o Clube na mesa e no balcão. **`clube.identificar_na_comanda`** (digitar o código do Clube que o cliente
+  mostra no app e ver o primeiro nome e o alerta de alergia da comanda; tirar o Clube da comanda): atendente, caixa,
+  supervisor, gerentes, sócios, administrador e programador. **`clube.atender_na_comanda`** (na comanda identificada: trocar
+  pontos por prêmio, lançar a cortesia de aniversário, marcar um item "para outra pessoa"): os mesmos, menos o caixa (quem
+  lança é quem atende). Nenhuma delas recebe nem marca pagamento ("só o caixa marca Pago" continua).
 
 ## Decisão
 
@@ -82,6 +88,8 @@ A permissão vem **só do cargo ativo**. O que não está listado é recusado e 
 | Mudar as regras do Clube E-MOTION: desconto, pontos, prêmios, presentes, campanhas, agendar e cancelar uma troca (`clube.gerenciar`; adendo da 0024, decisão 0072 parte 2): **só os sócios (investidor e gerente) e o programador**; o administrador só vê | ✓ (sócios; adm. não) | | | | | | | | | |
 | Conferir as entradas no Clube que bateram com outra conta: ver a lista (o critério e a conta, sem dado pessoal) e liberar ou recusar (`clube.conferir_entradas`; decisão 0072, H44, 23/12/2026; e o programador) | ✓ (sócios; adm. não) | ✓ | | | | | | | | |
 | Ver a aba "Clube: membros" (sócios): a lista dos membros e a ficha de cada um, com compras, pontos e carrinhos sem compra; só consulta, cada abertura na auditoria (`clube.ver_membros`; decisão 0072, parte 7, H30; e o programador) | ✓ (sócios; adm. não) | | | | | | | | | |
+| Identificar o membro do Clube na comanda pelo código do app e ver o nome e o alerta de alergia (`clube.identificar_na_comanda`; decisão 0072, parte 5b) | ✓ | ✓ | | ✓ | ✓ | ✓ | | | | |
+| Na comanda do Clube: trocar pontos por prêmio, lançar a cortesia de aniversário, marcar item "para outra pessoa" (`clube.atender_na_comanda`; decisão 0072, parte 5b) | ✓ | ✓ | | ✓ | ✓ | | | | | |
 | Lançar pedido (inclui ler o cardápio para lançar, `GET /api/cardapio`: nome, categoria, preço da loja, foto e tempo; nunca custo; 25/11/2026) | ✓ | ✓ | | ✓ | ✓ | | | | | |
 | Ver os próprios pedidos / todos | ✓ | ✓ | | – / ✓ | ✓ / – | – / ✓ | | | | |
 | Alterar pedido | ✓ | ✓ | | ✓ | ✓ (avisa os supervisores) | | | | | |

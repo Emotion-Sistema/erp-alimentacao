@@ -197,3 +197,4 @@
 .np-previsao { margin: var(--espaco-1) 0 var(--espaco-2); color: var(--cor-texto-suave); }
 .np-previsao b { color: var(--cor-texto); }
 .np-previsao--piorou { color: var(--cor-perigo); font-weight: var(--peso-forte); }
+

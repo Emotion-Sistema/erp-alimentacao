@@ -25,6 +25,7 @@ import { ErroDeRegra } from "./erros";
 import { configDaLojaOnline, esquemaRevisar, revisarComConvenio } from "./loja-online";
 import { travarConveniosDaConta } from "./cliente-conta";
 import { gravarItensDePremio, premioNaEntregaRecusado, PREMIOS_SO_NA_LOJA, TROCA_MUDOU_AGORA, trocaRecusada } from "./clube-premios";
+import { PRESENTE_MUDOU_AGORA, PRESENTE_SO_NA_LOJA, presenteNaEntregaRecusado, presenteRecusado } from "./clube-presentes";
 import { textoDosPontos } from "./clube-pontos-comum";
 import { resumoCurto } from "./limite-tentativa";
 import {
@@ -283,7 +284,7 @@ export async function pagarPedidoOnline(
     // espera este "Pagar" terminar, ou este "Pagar" espera a troca e já revisa com a versão nova.
     if (opcoes.contaId) await sql`SELECT pg_advisory_xact_lock_shared(hashtext('clube_regras'))`.execute(trx);
     // 3. Tudo de novo, dentro da transação e sem a memória da revisão (o limite do convênio também, sob a trava).
-    const { revisao: rev, convenio, clube, pontos, troca } = await revisarComConvenio(trx, paraRevisar, { contaId: opcoes.contaId, pagamentoNoAmbiente: true, simulacao: provedor.simulacao });
+    const { revisao: rev, convenio, clube, pontos, troca, presente } = await revisarComConvenio(trx, paraRevisar, { contaId: opcoes.contaId, pagamentoNoAmbiente: true, simulacao: provedor.simulacao });
     if (!rev.podePagar) throw new ErroDeRegra("conflito", rev.impedimentos[0] ?? rev.avisoPagamento ?? "O pedido não pode ser pago agora.");
     if (rev.totalCentavos !== totalVistoCentavos)
       throw new ErroDeRegra("conflito", `O total mudou para ${reais(rev.totalCentavos)}. Confira o pedido e toque em Pagar de novo.`);
@@ -364,12 +365,13 @@ export async function pagarPedidoOnline(
       await sql<{ id: number }>`
         INSERT INTO loja_pedido (pedido_id, chave, ip_resumo, conta_id, receber, bairro_id, subtotal_centavos, taxa_entrega_centavos,
           desconto_centavos, desconto_tipo, total_centavos, convenio_id, convenio_pessoa_id, fatura_centavos, clube_versao_id,
-          clube_pontos, clube_pontos_versao_id, resgate_pontos, resgate_centavos)
+          clube_pontos, clube_pontos_versao_id, resgate_pontos, resgate_centavos, clube_presente_id)
         VALUES (${pedidoId}, ${d.chave}, ${ipResumo}, ${opcoes.contaId}, ${rev.receber}, ${rev.receber === "entrega" ? rev.bairro!.id : null},
           ${rev.subtotalCentavos}, ${rev.taxaEntregaCentavos}, ${rev.descontoCentavos}, ${rev.desconto?.tipo ?? null}, ${rev.totalCentavos},
           ${convenio?.convenioId ?? null}, ${convenio?.pessoaId ?? null}, ${rev.faturaEmpresaCentavos},
           ${rev.desconto?.tipo === "clube" ? (clube?.versaoId ?? null) : null},
-          ${pontos?.pontos ?? 0}, ${pontos?.versaoId ?? null}, ${troca.pontos}, ${troca.centavos})
+          ${pontos?.pontos ?? 0}, ${pontos?.versaoId ?? null}, ${troca.pontos}, ${troca.centavos},
+          ${rev.desconto?.tipo === "presente" ? (presente?.presenteId ?? null) : null})
         RETURNING id`.execute(trx)
     ).rows[0]!.id;
     await sql`INSERT INTO loja_pedido_link (resumo, loja_pedido_id) VALUES (${resumoDoSegredo(acompanhar)}, ${lojaPedidoId})`.execute(trx);
@@ -425,6 +427,10 @@ export async function pagarPedidoOnline(
     if (trocaRecusada(e)) throw new ErroDeRegra("conflito", TROCA_MUDOU_AGORA);
     // O banco recusou a troca num pedido de entrega (0098; o servidor já recusa antes, na revisão): troca só na loja.
     if (premioNaEntregaRecusado(e)) throw new ErroDeRegra("conflito", PREMIOS_SO_NA_LOJA);
+    // O banco recusou o presente de desconto do Clube (usado agora em outro pedido, venceu ou foi encerrado no meio; parte
+    // 6a da 0072): nada foi gravado nem cobrado.
+    if (presenteRecusado(e)) throw new ErroDeRegra("conflito", PRESENTE_MUDOU_AGORA);
+    if (presenteNaEntregaRecusado(e)) throw new ErroDeRegra("conflito", PRESENTE_SO_NA_LOJA);
     // O banco confere o preço do cardápio na fatura da empresa e no resto zero (decisão 0060). O preço já foi conferido
     // acima nesta transação; o normal é o cardápio ter mudado entre as duas leituras: nada foi gravado nem cobrado.
     if (!precoForaDoCardapio(e)) throw e;

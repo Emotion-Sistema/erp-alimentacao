@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { ENTRADA_PARA_CONFERIR } from "../../../packages/dominio/src/clube-membro-comum";
 import { PREMIOS_SO_NA_LOJA } from "../../../packages/dominio/src/clube-premios-comum";
+import { PRESENTE_SO_NA_LOJA } from "../../../packages/dominio/src/clube-presentes-comum";
 import { cpfFicticio } from "../../../packages/dominio/src/matricula-comum";
 import { URL_LOJA } from "./playwright.config";
 import { abrirLojaParaOTeste, avisoNaTela, consultar, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
@@ -271,6 +272,42 @@ test("cortesia de aniversário (H73): o botão só na retirada e na semana; pedi
     await expect(page.getByTestId("extrato-de-pontos")).toContainText("Cortesia de aniversário");
   } finally {
     sql(`UPDATE clube_presente SET ligado = false WHERE tipo = 'aniversario'`);
+  }
+});
+
+test("presente de desconto em produto (parte 6a): na conta e no carrinho de retirada; usar mostra o desconto; na entrega, só o aviso", async ({ page }) => {
+  // 50% em 1 Refrigerante lata (R$ 6,50 -> R$ 3,25), maior que os 5% do Clube; criado como a gestão cria (pelo banco aqui).
+  const nomeDoPresente = `Presente tela ${Date.now()}`;
+  const id = consultar(`INSERT INTO clube_presente_desconto (nome, alvo, produto_id, percentual_pb, vale_ate, criado_por)
+    SELECT '${nomeDoPresente}', 'produto', p.id, 5000, clube_fim_do_dia_na_loja(hoje_na_loja() + 3), (SELECT id FROM usuario WHERE login = 'gerente.geral')
+    FROM produto p WHERE p.nome = 'Refrigerante lata' RETURNING id`);
+  try {
+    await criarConta(page, `tela.presente.${Date.now()}@exemplo.com`);
+    await pedirParaEntrar(page, cpfFicticio(), "1990-01-15", `Casa presente ${Date.now()}`);
+    await expect(page.getByText("Pronto: você está no Clube E-MOTION.")).toBeVisible();
+    await expect(page.getByTestId(`presente-na-conta-${id}`)).toContainText("50% em 1 unidade de Refrigerante lata");
+    await page.goto(URL_LOJA + "/cardapio");
+    await produto(page, "Refrigerante lata").getByRole("button", { name: "Adicionar Refrigerante lata" }).click();
+    await page.getByLabel("Entrega", { exact: true }).check();
+    await expect(page.getByTestId("usar-presente")).toHaveCount(0);
+    await expect(page.getByTestId("presentes-so-na-loja")).toContainText(PRESENTE_SO_NA_LOJA);
+    await page.getByLabel("Retirar na loja").check();
+    await expect(page.getByTestId("usar-presente")).toContainText(nomeDoPresente);
+    await page.getByTestId(`presente-${id}`).getByRole("button", { name: "Usar" }).click();
+    await expect(page.getByText(`Presente do Clube: ${nomeDoPresente} (50% em 1 unidade de Refrigerante lata)`)).toBeVisible();
+    await expect(page.getByTestId("resumo-desconto")).toHaveText("− R$ 3,25");
+    await page.getByTestId(`presente-${id}`).getByRole("button", { name: "Não usar" }).click();
+    // Sem o presente, vale o do Clube: 5% de R$ 6,50, para baixo.
+    await expect(page.getByTestId("resumo-desconto")).toHaveText("− R$ 0,32");
+    await semEstouroDeLargura(page);
+    // Usar e passar para a entrega: o presente sai do pedido (só o aviso).
+    await page.getByTestId(`presente-${id}`).getByRole("button", { name: "Usar" }).click();
+    await expect(page.getByTestId("resumo-desconto")).toHaveText("− R$ 3,25");
+    await page.getByLabel("Entrega", { exact: true }).check();
+    await expect(page.getByTestId("presentes-so-na-loja")).toBeVisible();
+    await expect(page.getByText(`Presente do Clube: ${nomeDoPresente}`)).toHaveCount(0);
+  } finally {
+    sql(`INSERT INTO clube_presente_desconto_fim (presente_id, por) SELECT ${id}, id FROM usuario WHERE login = 'gerente.geral'`);
   }
 });
 

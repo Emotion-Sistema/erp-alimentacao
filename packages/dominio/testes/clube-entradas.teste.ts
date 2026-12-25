@@ -547,8 +547,10 @@ describe("o prazo, a conta apagada e os papéis (H44)", () => {
       "vencer as entradas no Clube sem conferência",
       "apagar os carrinhos do Clube com mais de 6 meses",
       'apagar as escolhas "para quem" dos pedidos encerrados',
+      // A sexta (parte 5b): os códigos do Clube para a comanda vencidos e não usados.
+      "apagar os códigos do Clube vencidos",
     ]);
-    const [pontos, presentes, entradas] = tarefas as [TarefaDoWorker, TarefaDoWorker, TarefaDoWorker, TarefaDoWorker, TarefaDoWorker];
+    const [pontos, presentes, entradas] = tarefas as [TarefaDoWorker, TarefaDoWorker, TarefaDoWorker, TarefaDoWorker, TarefaDoWorker, TarefaDoWorker];
     const registros: [string, string][] = [];
     const feitas = await rodarCadaTarefa(
       [{ ...pontos, fazer: () => Promise.reject(new Error("pontos fora do ar")) }, { ...presentes, fazer: () => Promise.reject(new Error("presentes fora do ar")) }, entradas],

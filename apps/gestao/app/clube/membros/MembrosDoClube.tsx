@@ -14,6 +14,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
 import { reais } from "@erp/dominio/caixa";
 import {
+  COMANDAS_POR_DIA,
   NOME_DA_SITUACAO_DO_MEMBRO,
   NOME_DO_MOTIVO_DA_SAIDA,
   PRAZO_DOS_CARRINHOS_MESES,
@@ -304,6 +305,8 @@ function GavetaDoMembro({ membro: m, aoFechar }: { membro: MembroNaLista; aoFech
                 <dd>{telefoneParaLer(ficha.telefone)}</dd>
                 <dt>Endereço de entrega</dt>
                 <dd>{ficha.endereco ?? "Nenhum guardado na conta."}</dd>
+                <dt>Número da conta</dt>
+                <dd data-testid="ficha-conta">{ficha.contaId}</dd>
               </dl>
             </section>
             <section className="cad-gaveta__bloco" aria-label="No Clube" data-testid="ficha-periodos">
@@ -345,6 +348,22 @@ function GavetaDoMembro({ membro: m, aoFechar }: { membro: MembroNaLista; aoFech
                 </ul>
               )}
               {ficha.comprasCortadas && <p className="lp-suave">Mostrando só as compras mais recentes.</p>}
+            </section>
+            <section className="cad-gaveta__bloco" aria-label="Na loja" data-testid="ficha-comandas">
+              <h3>Na loja (mesa e balcão)</h3>
+              <p className="lp-suave">Quem da equipe digitou o código do Clube desta conta nas comandas (até {COMANDAS_POR_DIA} por dia).</p>
+              {ficha.comandas.length === 0 ? (
+                <p className="hor-vazio">Nenhuma comanda com esta conta.</p>
+              ) : (
+                <ul className="clube-ficha__lista">
+                  {ficha.comandas.map((c) => (
+                    <li key={c.porQuem + c.ultima}>
+                      <strong>{c.porQuem}</strong>: {c.total} {c.total === 1 ? "comanda" : "comandas"}
+                      {c.hoje > 0 ? ` (${c.hoje} hoje)` : ""}; a última em {formatarDataHora(c.ultima)}.
+                    </li>
+                  ))}
+                </ul>
+              )}
             </section>
           </PainelDaAba>
           <PainelDaAba id="pontos" atual={aba} prefixo={PREFIXO}>
