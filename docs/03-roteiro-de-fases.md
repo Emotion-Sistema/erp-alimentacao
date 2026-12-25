@@ -113,6 +113,19 @@ juntadas; as quatro que faltam voltam depois da E26.
 | **E35** Sorveteria: coleta automática | Só se a franquia tiver relatório ou API (RC-11) | Opus |
 | **E36** iFood | Integração, se o cliente quiser | Opus |
 
+## Bloco J: totem de autoatendimento (decisão 0066; autorizado em 25/12/2026)
+Fora da numeração E01-E36; segue a passagem `cerebro/frentes/totens-passagem.md` (ordem dos PRs, dependências, o que é
+crítico). Depende do pedido online (E26-E28) e do Clube (S12, decisão 0072) para a conta do app.
+
+| Etapa | Entrega | Critério |
+|---|---|---|
+| **T1** Aparelho | Cadastro, pareamento, revogação, batimento, Configurações → Totens | Totem revogado não vende; alerta de sem sinal |
+| **T2** Motor | Pagar antes do preparo no canal loja, senha diária, origem nos relatórios; sobremesa depois (PR próprio) | Uma baixa, cozinha só com pagamento confirmado, testes de concorrência |
+| **T3** Telas | `apps/totem` igual ao protótipo, Pix simulado, conta do app | Revisor e `pagina-publica`; testes de tela |
+| **T4** Senha pronta | Painel de retirada e acompanhar sem app | Homologação |
+| **T5** Cartão | Porta + simulador; adaptador com a adquirente escolhida | Teste na loja com o aparelho (RC-04) |
+| **T6-T8** | Financeiro e conferência; piloto; funil | Totais batem; ensaio registrado |
+
 ## O que cada etapa precisa do cliente
 | Etapas | Precisa de |
 |---|---|
