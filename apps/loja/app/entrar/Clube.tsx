@@ -164,7 +164,7 @@ function PremiosNaConta({ premios, saldo, cortesia, presentes }: { premios: Prem
                 <strong>{p.nome}</strong> <span>{p.texto}</span>
                 <span className="lo-suave">
                   {" "}
-                  (até {p.ate.slice(8, 10)}/{p.ate.slice(5, 7)}; use no carrinho de um pedido para retirar na loja)
+                  (até {p.ate.slice(8, 10)}/{p.ate.slice(5, 7)}; use no carrinho de um pedido para retirar na loja ou no pedido pelo QR Code da mesa)
                 </span>
               </li>
             ))}

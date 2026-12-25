@@ -1,0 +1,95 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { useTotem, type Acessibilidade } from "../contexto";
+import { Icone } from "../icones";
+
+/** H8: aviso de 15 s antes de apagar o pedido. */
+export const SEGUNDOS_DO_AVISO = 15;
+
+const OPCOES_ACESS: [keyof Acessibilidade, string, string][] = [
+  ["letra", "Letra maior", "Textos maiores na tela"],
+  ["contraste", "Alto contraste", "Fundo branco, letras pretas e bordas fortes"],
+  ["alcance", "Tela mais baixa", "Tudo o que se toca desce para a parte de baixo"],
+];
+
+function Inatividade({ aoAcabarOTempo }: { aoAcabarOTempo: () => void }) {
+  const { fecharJanela } = useTotem();
+  const [s, setS] = useState(SEGUNDOS_DO_AVISO);
+  const acabou = useRef(false);
+  useEffect(() => {
+    const t = window.setInterval(() => setS((x) => x - 1), 1_000);
+    return () => window.clearInterval(t);
+  }, []);
+  useEffect(() => {
+    if (s > 0 || acabou.current) return;
+    acabou.current = true;
+    aoAcabarOTempo();
+  }, [s, aoAcabarOTempo]);
+  return (
+    <div className="veu">
+      <div className="janela" role="alertdialog" aria-modal="true" aria-labelledby="inativo-titulo">
+        <h2 id="inativo-titulo">Ainda está aí?</h2>
+        <p>Por segurança, seu pedido será apagado em</p>
+        <div className="contagem" aria-live="assertive">
+          {Math.max(0, s)}
+        </div>
+        <div className="acoes">
+          <button type="button" className="botao botao--claro" onClick={aoAcabarOTempo}>
+            Recomeçar
+          </button>
+          <button type="button" className="botao" onClick={fecharJanela}>
+            Continuar
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Janelas por cima da tela: inatividade (H8), acessibilidade (H27) e chamar atendente (H25). */
+export function Janelas({ aoAcabarOTempo }: { aoAcabarOTempo: () => void }) {
+  const { janela, fecharJanela, acess, alternarAcess } = useTotem();
+  if (janela === "inativo") return <Inatividade aoAcabarOTempo={aoAcabarOTempo} />;
+  if (janela === "acess")
+    return (
+      <div className="veu">
+        <div className="janela" role="dialog" aria-modal="true" aria-labelledby="acess-titulo">
+          <h2 id="acess-titulo">Acessibilidade</h2>
+          <p>Toque para ligar ou desligar. Vale até o fim do seu pedido.</p>
+          <div className="lista-acess">
+            {OPCOES_ACESS.map(([k, nome, desc]) => (
+              <button type="button" key={k} className="opcao quadrada" aria-pressed={acess[k]} onClick={() => alternarAcess(k)}>
+                <span className="marca">
+                  <Icone nome="check" traco={3} />
+                </span>
+                <span className="opcao-txt">
+                  {nome}
+                  <small>{desc}</small>
+                </span>
+              </button>
+            ))}
+          </div>
+          <button type="button" className="botao botao--largo" onClick={fecharJanela}>
+            Pronto
+          </button>
+        </div>
+      </div>
+    );
+  if (janela === "chamar")
+    return (
+      <div className="veu">
+        <div className="janela" role="dialog" aria-modal="true" aria-labelledby="chamar-titulo">
+          <div className="icone-janela" aria-hidden="true">
+            <Icone nome="chamar" />
+          </div>
+          <h2 id="chamar-titulo">Já avisamos a equipe</h2>
+          <p>Alguém vem até você. Seu pedido continua aqui.</p>
+          <button type="button" className="botao botao--largo" onClick={fecharJanela}>
+            Ok
+          </button>
+        </div>
+      </div>
+    );
+  return null;
+}
