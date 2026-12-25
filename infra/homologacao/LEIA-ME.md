@@ -27,6 +27,18 @@ Desenho e motivos: `docs/decisoes/0014-homologacao-na-vps.md`.
    Microsoft Authenticator ou outro).
 8. Avise o Claude no chat: "homologação pronta" (ou mande o que apareceu, se deu erro).
 
+## Endereços da homologação
+| Endereço | O quê |
+|---|---|
+| `https://gestao.187-53-114-38.sslip.io` | Gestão (aplicativos por função) |
+| `https://loja.187-53-114-38.sslip.io` | Loja online e comanda pela mesa (QR Code) |
+| `https://site.187-53-114-38.sslip.io` | Site institucional |
+| `https://totem.187-53-114-38.sslip.io` | Totem de autoatendimento (decisão 0066). Por enquanto com **dados de exemplo** (marca na tela): nada é real |
+| `https://treino.187-53-114-38.sslip.io` | Ambiente de treino, quando ligado (`erp treino ligar`) |
+
+Endereço novo (como o do totem) chega sozinho com a versão que o traz: o atualizador cria a senha que faltar no
+`segredos/erp.env`, monta e sobe. Não precisa fazer nada no servidor.
+
 ## Comandos no servidor (se o Claude pedir)
 | Comando | Para quê |
 |---|---|

@@ -221,11 +221,14 @@ funcoes() { sql "SELECT coalesce(string_agg(p.proname, ',' ORDER BY p.proname), 
 tabelas_do_totem() { sql "SELECT coalesce(string_agg(c.relname, ',' ORDER BY c.relname), '') FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'v', 'm', 'p') AND has_table_privilege('erp_totem', c.oid, '$1')"; }
 [ "$(sql "SELECT rolcanlogin FROM pg_roles WHERE rolname = 'erp_totem'")" = t ] || falha "papel do totem ausente ou sem login (ERP_SENHA_TOTEM)"
 # Entrando de verdade, pela senha: é o erp_totem, executa a função do aparelho e não lê nem grava tabela nenhuma (cada recusa
-# POR PERMISSÃO, como as do Clube abaixo). Senha errada não entra.
-como_totem() { compose exec -T -e PGPASSWORD="$(grep '^ERP_SENHA_TOTEM=' "$TEMP/erp.env" | cut -d= -f2)" banco psql -h 127.0.0.1 -U erp_totem -d erp -tA -v ON_ERROR_STOP=1 -c "$1"; }
+# POR PERMISSÃO, como as do Clube abaixo). Pelo nome "banco" (a rede do compose, como o contêiner do totem entra), e não por
+# 127.0.0.1: na imagem do PostgreSQL, o 127.0.0.1 de dentro do próprio contêiner entra sem conferir a senha (trust); pela
+# rede, a senha é conferida (scram-sha-256). Senha errada não entra.
+como_totem() { compose exec -T -e PGPASSWORD="$(grep '^ERP_SENHA_TOTEM=' "$TEMP/erp.env" | cut -d= -f2)" banco psql -h banco -U erp_totem -d erp -tA -v ON_ERROR_STOP=1 -c "$1"; }
 [ "$(como_totem "SELECT current_user")" = erp_totem ] || falha "o totem não entrou com a senha do servidor"
 [ "$(como_totem "SELECT count(*) FROM totem_do_token(repeat('0', 64))")" = 0 ] || falha "o totem não executa a função do aparelho"
-compose exec -T -e PGPASSWORD=senha-errada-do-ensaio banco psql -h 127.0.0.1 -U erp_totem -d erp -tA -c "SELECT 1" >/dev/null 2>&1 && falha "o totem entrou com a senha errada"
+senha_errada="$(compose exec -T -e PGPASSWORD=senha-errada-do-ensaio banco psql -h banco -U erp_totem -d erp -tA -c "SELECT 1" 2>&1)" && falha "o totem entrou com a senha errada"
+grep -q "password authentication failed" <<<"$senha_errada" || falha "o totem com a senha errada foi recusado por outro motivo ($senha_errada)"
 for consulta in "SELECT count(*) FROM totem" "SELECT count(*) FROM totem_codigo" "SELECT count(*) FROM totem_tentativa" "SELECT count(*) FROM produto" \
   "SELECT count(*) FROM auditoria" "SELECT count(*) FROM usuario" "SELECT count(*) FROM limite_tentativa" "INSERT INTO auditoria (acao, resultado) SELECT 'x', 'x' WHERE false" \
   "UPDATE totem SET nome = nome WHERE false" "DELETE FROM limite_tentativa WHERE false" "CREATE TEMP TABLE intrusa_do_totem (x int)"; do
