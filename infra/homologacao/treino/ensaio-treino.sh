@@ -61,8 +61,10 @@ ok "erp treino ligar: banco do treino criado, migrado e com os dados fictícios;
 sql() { compose exec -T banco-treino psql -U postgres -d erp_treino -tA -v ON_ERROR_STOP=1 -c "$1"; }
 [ "$(sql "SELECT banco FROM treino_ambiente")" = erp_treino ] || falha "sem a marca de treino"
 [ "$(sql "SELECT count(*) FROM usuario WHERE nome LIKE '% Treino%'")" -ge 17 ] || falha "pessoas fictícias"
-[ "$(sql "SELECT count(*) FROM estoque_movimento WHERE origem_tipo = 'pedido'")" = 10 ] || falha "pedidos em andamento com baixa pela ficha"
-ok "marca de treino, pessoas fictícias e pedidos com baixa pela ficha"
+# 10 pedidos do salão e 2 de entrega da loja online (E29 parte 4, decisão 0073: o roteiro do motoboy), cada um com a baixa.
+[ "$(sql "SELECT count(*) FROM estoque_movimento WHERE origem_tipo = 'pedido'")" = 12 ] || falha "pedidos em andamento com baixa pela ficha"
+[ "$(sql "SELECT count(*) FROM entrega_pedido_aberto")" = 2 ] || falha "os dois pedidos de entrega do treino (Para sair)"
+ok "marca de treino, pessoas fictícias, pedidos com baixa pela ficha e dois de entrega para o motoboy"
 
 app="$(sed -n 's/^ERP_TREINO_SENHA_APP=//p' "$TEMP/segredos/treino.env")"
 como_app() { compose exec -T -e PGPASSWORD="$app" banco-treino psql -h 127.0.0.1 -U erp_app -d erp_treino -tA -v ON_ERROR_STOP=1 -c "$1"; }
@@ -132,7 +134,8 @@ quem_fez() { sql "SELECT count(*) FROM treino_registro r JOIN usuario u ON u.id 
 sql "INSERT INTO treino_registro (usuario_id, cargo, tarefa, feita) SELECT id, 'caixa', 'caixa-abrir', true FROM usuario WHERE login = 'caixa'" >/dev/null
 treino zerar >/dev/null 2>&1 || falha "zerar"
 [ "$(quem_fez)" = 1 ] || falha "o zerar perdeu quem já fez"
-[ "$(sql "SELECT count(*) FROM pedido")" = 10 ] || falha "o zerar não começou do zero"
+# 10 pedidos do salão e 2 de entrega da loja online (E29 parte 4).
+[ "$(sql "SELECT count(*) FROM pedido")" = 12 ] || falha "o zerar não começou do zero"
 ok "zerar começa do zero e devolve quem já fez o roteiro"
 
 # 5. Guardar falha (aqui: a senha do aplicativo errada): o zerar para, o arquivo bom fica e o banco não é apagado.

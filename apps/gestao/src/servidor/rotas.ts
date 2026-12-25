@@ -229,6 +229,7 @@ import QRCode from "qrcode";
 import { listarAutorizacoes, pedirAutorizacao, responderAutorizacao, verMinhaAutorizacao, verValorDaAutorizacao } from "@erp/dominio";
 import { desbloquearCaixa, iniciarContagemSurpresa, resumoDoDia } from "@erp/dominio";
 import { mudarPrecoNoSite, verPrecosNoSite } from "@erp/dominio";
+import { anularRetiradaDoIfood, avisosNoCelularDaEquipe, ligarAvisosNoCelular, meuDia, pararAvisosNoCelular, problemaNaEntrega, registrarRetiradaDoIfood, retiradasDoIfood } from "@erp/dominio";
 import { saudeDoBanco, saudePublica } from "@erp/dominio";
 import { contarPotes, historicoDeConsumo, movimentosDoSabor, painelDosPotes, pedidoAFranquia, perderPotes, poteAcabou, receberPotes, salvarSabor, trocarPote } from "@erp/dominio";
 import { listarOrcamentos, mudarSituacaoDoOrcamento, verOrcamento } from "@erp/dominio";
@@ -656,6 +657,19 @@ export const verMinhasEntregas = seguro(async (req) => json(await minhasEntregas
 export const aceitarMinhaSaida = seguro(async (req) => json(await aceitarSaida(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Saída inválida."))));
 export const sairComMinhaSaida = seguro(async (req) => json(await sairComASaida(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Saída inválida."))));
 export const passoDaEntrega = seguro(async (req) => json(await passoNaEntrega(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Entrega inválida."))));
+// E29 parte 4 (decisão 0073): o "Problema na entrega", o "Meu dia" e o aviso no celular do motoboy; a retirada do iFood no caixa.
+export const problemaDaEntrega = seguro(async (req) => json(await problemaNaEntrega(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Aviso inválido."))));
+export const verMeuDia = seguro(async (req) => json(await meuDia(obterBanco(), await ator(req))));
+export const verAvisosNoCelular = seguro(async (req) => json(await avisosNoCelularDaEquipe(obterBanco(), await ator(req))));
+export const conferirAvisosNoCelular = seguro(async (req) => {
+  const corpo = (await corpoJsonLimitado(req, 2048, "Aparelho inválido.")) as { endpoint?: unknown } | null;
+  return json(await avisosNoCelularDaEquipe(obterBanco(), await ator(req), corpo?.endpoint));
+});
+export const ligarAvisosNoCelularDaEquipe = seguro(async (req) => json(await ligarAvisosNoCelular(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Aparelho inválido."))));
+export const pararAvisosNoCelularDaEquipe = seguro(async (req) => json(await pararAvisosNoCelular(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Aparelho inválido."))));
+export const verRetiradasDoIfood = seguro(async (req) => json(await retiradasDoIfood(obterBanco(), await ator(req))));
+export const registrarRetiradaIfood = seguro(async (req) => json(await registrarRetiradaDoIfood(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Registro inválido."))));
+export const anularRetiradaIfood = seguro(async (req) => json(await anularRetiradaDoIfood(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Registro inválido."))));
 
 // ---------- prestação de contas do motoboy e a regra de quanto ele recebe (E29 parte 3, decisão 0073) ----------
 

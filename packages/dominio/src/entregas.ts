@@ -45,11 +45,15 @@ import {
 } from "./entregas-comum";
 import { ErroDeRegra } from "./erros";
 import { primeiroNome } from "./loja-acompanhar-comum";
+import { preverSaida, temposDosBairros } from "./entregas-rota";
 import { entregasDoPedido } from "./retiradas";
 import { conferirRecebimento, esquemaRecebimento, gravarRecebimento, pagarNaEntregaDosPedidos, recebimentosDasEntregas } from "./entregas-na-entrega";
 import { exigir, type Ator } from "./sessao";
 
 export * from "./entregas-comum";
+
+/** O tipo do aviso de saída nova ao motoboy (parte 4): vai também ao celular dele (Web Push), se ele ligou. */
+export const AVISO_DE_SAIDA_NOVA = "entrega.saida_nova";
 
 const MAIOR_ID = 2_147_483_647;
 /** O motoboy vê as saídas em andamento e as terminadas nas últimas 12 h. */
@@ -172,7 +176,7 @@ async function itensDosPedidos(db: Banco, pedidoIds: number[]): Promise<Map<numb
   return saida;
 }
 
-type PedidoDeEntrega = { id: number; nome: string | null; feito_em: Date; bairro: string };
+type PedidoDeEntrega = { id: number; nome: string | null; feito_em: Date; bairro: string; bairro_id: number | null };
 
 /**
  * Os pedidos de entrega da unidade já confirmados (algo foi para a cozinha) e não terminados, de qualquer dia: o que voltou
@@ -180,7 +184,7 @@ type PedidoDeEntrega = { id: number; nome: string | null; feito_em: Date; bairro
  */
 async function pedidosDeEntrega(db: Banco, unidadeId: number, pedidoIds?: number[]): Promise<PedidoDeEntrega[]> {
   const r = await sql<PedidoDeEntrega>`
-    SELECT p.id, p.nome, o.criado_em AS feito_em,
+    SELECT p.id, p.nome, o.criado_em AS feito_em, o.bairro_id,
       coalesce((SELECT v.nome FROM loja_online_bairro_versao v WHERE v.bairro_id = o.bairro_id AND v.em <= o.criado_em ORDER BY v.id DESC LIMIT 1),
                (SELECT v.nome FROM loja_online_bairro_versao v WHERE v.bairro_id = o.bairro_id ORDER BY v.id DESC LIMIT 1)) AS bairro
     ${
@@ -288,6 +292,34 @@ async function motoboysNoTurno(db: Banco, unidadeId: number, usuarioId?: number)
   return r.rows;
 }
 
+/** Por quanto tempo depois do Saí a última saída de um motoboy ainda conta para a volta estimada. */
+const VOLTA_OLHA_H = 6;
+
+/**
+ * A volta estimada de cada motoboy (parte 4; RC-14, sugestão 2): a última saída dele que já saiu (nas últimas `VOLTA_OLHA_H`
+ * horas), pela conta das paradas (entregas-rota-comum.ts). Só entra quem está na rua ou voltando (a volta ainda não passou);
+ * `voltaEm` nulo: um bairro da saída está sem tempo.
+ */
+async function voltasDosMotoboys(db: Banco, unidadeId: number, motoboyIds: number[], agora: Date): Promise<Map<number, { voltaEm: Date | null }>> {
+  const saida = new Map<number, { voltaEm: Date | null }>();
+  if (!motoboyIds.length) return saida;
+  const ultimas = (
+    await sql<{ motoboy_id: number; saida_id: number }>`
+      SELECT DISTINCT ON (s.motoboy_id) s.motoboy_id, s.id AS saida_id
+      FROM entrega_saida s
+      WHERE s.unidade_id = ${unidadeId} AND s.motoboy_id = ANY(${motoboyIds}::int[]) AND s.criada_em > now() - make_interval(hours => ${VOLTA_OLHA_H})
+        AND EXISTS (SELECT 1 FROM entrega e JOIN entrega_evento x ON x.entrega_id = e.id AND x.tipo = 'saiu' WHERE e.saida_id = s.id)
+      ORDER BY s.motoboy_id, s.id DESC`.execute(db)
+  ).rows;
+  for (const u of ultimas) {
+    const conta = await preverSaida(db, unidadeId, u.saida_id, agora);
+    const andando = conta.linhas.some((l) => l.saiu && !l.fim && !l.cancelado);
+    if (!andando && (conta.voltaEm === null || conta.voltaEm <= agora.getTime())) continue;
+    saida.set(u.motoboy_id, { voltaEm: conta.voltaEm !== null ? new Date(conta.voltaEm) : null });
+  }
+  return saida;
+}
+
 /** A tela Motoboys do caixa: a fila de expedição e os motoboys no turno. */
 export async function verExpedicao(db: Banco, ator: Ator | null): Promise<Expedicao> {
   const quem = await daUnidade(db, ator, "motoboys.organizar");
@@ -300,7 +332,12 @@ export async function verExpedicao(db: Banco, ator: Ator | null): Promise<Expedi
     pagarNaEntregaDosPedidos(db, pedidos.map((p) => p.id)),
   ]);
   const naRua = [...situacoes.values()].filter((x) => x.situacao === "na_rua" && x.entrega).map((x) => x.entrega!.id);
-  const confirmacoes = await confirmacoesDas(db, naRua);
+  const [confirmacoes, tempos, voltas] = await Promise.all([
+    confirmacoesDas(db, naRua),
+    // Parte 4 (ideia nº 23): o tempo de cada bairro (real ou cadastrado) e a volta estimada de cada motoboy.
+    temposDosBairros(db, quem.unidadeId, pedidos.map((p) => p.bairro_id)),
+    voltasDosMotoboys(db, quem.unidadeId, motoboys.map((m) => m.id), agora),
+  ]);
   const lista: PedidoNaExpedicao[] = pedidos.map((p) => {
     const s = situacoes.get(p.id)!;
     const e = s.entrega;
@@ -309,6 +346,8 @@ export async function verExpedicao(db: Banco, ator: Ator | null): Promise<Expedi
       pedidoId: p.id,
       rotulo: `Entrega: ${primeiroNome(p.nome) ?? p.id}`,
       bairro: p.bairro,
+      bairroId: p.bairro_id,
+      tempo: p.bairro_id !== null ? (tempos.get(p.bairro_id) ?? null) : null,
       itens: itens.get(p.id) ?? [],
       situacao: s.situacao,
       desde: s.desde.toISOString(),
@@ -331,7 +370,17 @@ export async function verExpedicao(db: Banco, ator: Ator | null): Promise<Expedi
     if (e.saiu && (!c.na_rua_desde || e.saiu < c.na_rua_desde)) c.na_rua_desde = e.saiu;
   }
   const deles = new Map(comEles.map((c) => [c.motoboy_id, c]));
-  const noTurno: MotoboyNoTurno[] = motoboys.map((m) => ({ usuarioId: m.id, nome: m.nome, comEle: deles.get(m.id)?.com_ele ?? 0, naRuaDesde: deles.get(m.id)?.na_rua_desde?.toISOString() ?? null }));
+  const noTurno: MotoboyNoTurno[] = motoboys.map((m) => {
+    const v = voltas.get(m.id);
+    return {
+      usuarioId: m.id,
+      nome: m.nome,
+      comEle: deles.get(m.id)?.com_ele ?? 0,
+      naRuaDesde: deles.get(m.id)?.na_rua_desde?.toISOString() ?? null,
+      voltaEm: v?.voltaEm ? v.voltaEm.toISOString() : null,
+      voltaSemPrevisao: v ? v.voltaEm === null : false,
+    };
+  });
   return { agora: agora.toISOString(), pedidos: lista, motoboys: noTurno, limitePorSaida: LIMITE_POR_SAIDA };
 }
 
@@ -378,6 +427,19 @@ export async function montarSaida(db: Banco, ator: Ator | null, dados: unknown):
         const anteriores = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM entrega WHERE pedido_id = ${pedidoId}`.execute(trx)).rows[0]!.n;
         await sql`INSERT INTO entrega (saida_id, pedido_id, ordem, tentativa) VALUES (${saidaId}, ${pedidoId}, ${i + 1}, ${anteriores + 1})`.execute(trx);
       }
+      // Parte 4 (RC-18, "entrega atribuída"): o aviso ao motoboy na central e no celular dele, mesmo com a tela apagada (o
+      // worker manda pelo Web Push a quem ligou "Avisar neste celular"; equipe-avisos-envio.ts). Na mesma transação: sem
+      // saída, sem aviso; uma saída, um aviso. Sem nome de cliente nem endereço (aparece na tela bloqueada).
+      const n = d.pedidoIds.length;
+      await criarAviso(trx, {
+        unidadeId: quem.unidadeId,
+        paraCargos: ["motoboy"],
+        paraUsuarioId: d.motoboyId,
+        tipo: AVISO_DE_SAIDA_NOVA,
+        prioridade: "urgente",
+        texto: `Saída nova: ${n} ${n === 1 ? "entrega" : "entregas"}. Abra Minhas entregas e toque em Aceitar a saída.`,
+        dados: { saidaId },
+      });
       return { saidaId };
     }, "Um dos pedidos já está com outro motoboy. Atualize a tela.");
   }), "Um dos pedidos já está com outro motoboy. Atualize a tela.");
@@ -472,14 +534,24 @@ export async function minhasEntregas(db: Banco, ator: Ator | null): Promise<Minh
       motivo: textoDoMotivo(l),
       confirmacao: durante ? (confirmacoes.get(l.id) ?? null) : null,
       em: { aceita: l.aceita?.toISOString() ?? null, saiu: l.saiu?.toISOString() ?? null, cheguei: l.cheguei?.toISOString() ?? null, fim: l.fim_em?.toISOString() ?? null },
+      previstaEm: null,
     };
-    const s = porSaida.get(l.saida_id) ?? { saidaId: l.saida_id, criadaEm: l.saida_criada_em.toISOString(), situacao: "terminada" as SaidaDoMotoboy["situacao"], entregas: [] };
+    const s = porSaida.get(l.saida_id) ?? { saidaId: l.saida_id, criadaEm: l.saida_criada_em.toISOString(), situacao: "terminada" as SaidaDoMotoboy["situacao"], entregas: [], voltaEm: null };
     s.entregas.push(entrega);
     porSaida.set(l.saida_id, s);
   }
   for (const s of porSaida.values()) {
     const andando = s.entregas.filter((e) => !TERMINOU.includes(e.situacao));
     s.situacao = !andando.length ? "terminada" : andando.some((e) => e.situacao === "saiu" || e.situacao === "cheguei") ? "na_rua" : andando.every((e) => e.situacao === "aceita") ? "aceita" : "recebida";
+    // Parte 4 (ideia nº 23): a previsão de cada parada e a volta, pela hora do servidor (antes do Saí, a conta conta de agora).
+    if (s.situacao === "terminada") continue;
+    const conta = await preverSaida(db, quem.unidadeId, s.saidaId, agora);
+    const porEntrega = new Map(conta.paradas.map((p) => [p.id, p]));
+    for (const e of s.entregas) {
+      const p = porEntrega.get(e.entregaId);
+      e.previstaEm = p && !p.terminou && p.previstaEm !== null ? new Date(p.previstaEm).toISOString() : null;
+    }
+    s.voltaEm = conta.voltaEm !== null ? new Date(conta.voltaEm).toISOString() : null;
   }
   // As em andamento primeiro (a mais antiga em cima); as terminadas depois (a mais nova em cima).
   const saidas = [...porSaida.values()].sort((a, b) => (a.situacao === "terminada" ? 1 : 0) - (b.situacao === "terminada" ? 1 : 0) || (a.situacao === "terminada" ? b.saidaId - a.saidaId : a.saidaId - b.saidaId));
@@ -753,18 +825,21 @@ export async function liberarCodigo(db: Banco, ator: Ator | null, dados: unknown
 
 /**
  * Para a página do pedido e os avisos (só leitura; a loja lê só o pedido, a tentativa, o passo e a hora): a entrega mais
- * nova do pedido saiu e não terminou (`saiuEm`), ou foi entregue (`entregueEm`).
+ * nova do pedido saiu e não terminou (`saiuEm`), ou foi entregue (`entregueEm`). `saidas`: quantas vezes o pedido saiu
+ * para a rua (a 2ª saída, depois de um Não entregue, avisa o cliente de novo; E29 parte 4, nota B4 da revisão do PR 399).
  */
-export async function entregaParaOCliente(db: Banco, pedidoId: number): Promise<{ saiuEm: Date | null; entregueEm: Date | null }> {
-  const r = await sql<{ saiu: Date | null; fim_tipo: string | null; fim_em: Date | null }>`
+export async function entregaParaOCliente(db: Banco, pedidoId: number): Promise<{ saiuEm: Date | null; entregueEm: Date | null; saidas: number }> {
+  const r = await sql<{ saiu: Date | null; fim_tipo: string | null; fim_em: Date | null; saidas: number }>`
     SELECT (SELECT x.em FROM entrega_evento x WHERE x.entrega_id = e.id AND x.tipo = 'saiu') AS saiu,
-      f.tipo AS fim_tipo, f.em AS fim_em
+      f.tipo AS fim_tipo, f.em AS fim_em,
+      (SELECT count(*)::int FROM entrega y WHERE y.pedido_id = e.pedido_id
+         AND EXISTS (SELECT 1 FROM entrega_evento z WHERE z.entrega_id = y.id AND z.tipo = 'saiu')) AS saidas
     FROM entrega e
     LEFT JOIN LATERAL (SELECT x.tipo, x.em FROM entrega_evento x WHERE x.entrega_id = e.id AND x.tipo IN ('entregue', 'nao_entregue', 'tirada') LIMIT 1) f ON true
     WHERE e.pedido_id = ${pedidoId} ORDER BY e.tentativa DESC LIMIT 1`.execute(db);
   const x = r.rows[0];
-  if (!x) return { saiuEm: null, entregueEm: null };
-  if (x.fim_tipo === "entregue") return { saiuEm: x.saiu, entregueEm: x.fim_em };
-  if (x.fim_tipo === null && x.saiu) return { saiuEm: x.saiu, entregueEm: null };
-  return { saiuEm: null, entregueEm: null };
+  if (!x) return { saiuEm: null, entregueEm: null, saidas: 0 };
+  if (x.fim_tipo === "entregue") return { saiuEm: x.saiu, entregueEm: x.fim_em, saidas: x.saidas };
+  if (x.fim_tipo === null && x.saiu) return { saiuEm: x.saiu, entregueEm: null, saidas: x.saidas };
+  return { saiuEm: null, entregueEm: null, saidas: x.saidas };
 }

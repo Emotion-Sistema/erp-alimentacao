@@ -45,6 +45,8 @@
     "./loja-online": "./src/loja-online-comum.ts",
     "./loja-acompanhar": "./src/loja-acompanhar-comum.ts",
     "./entregas": "./src/entregas-comum.ts",
+    "./entregas-rota": "./src/entregas-rota-comum.ts",
+    "./equipe-avisos-envio": "./src/equipe-avisos-envio.ts",
     "./entregas-prestacao": "./src/entregas-prestacao-comum.ts",
     "./entregas-na-entrega": "./src/entregas-na-entrega-comum.ts",
     "./loja-avisos": "./src/loja-avisos-comum.ts",

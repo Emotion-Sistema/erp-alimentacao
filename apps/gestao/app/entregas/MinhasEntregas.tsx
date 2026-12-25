@@ -17,6 +17,8 @@
  * - Parte 5 (pagar na entrega): o pedido mostra o que receber (a forma que o cliente escolheu, o valor e o troco a levar). No
  *   Entregue, o motoboy diz como o cliente pagou e, no dinheiro, quanto ele deu (o troco aparece na hora). Isso NÃO é Pago: na
  *   volta, o caixa recebe o dinheiro (ou confere o comprovante da maquininha) e marca Pago. O toque sem sinal guarda isso junto.
+ * - Parte 4: a previsão de cada parada e da volta (o tempo de cada bairro, sem mapa), o "Problema na entrega" (avisa o caixa e
+ *   o supervisor na hora), o "Meu dia" e o aviso no celular da saída nova, mesmo com a tela apagada.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Aviso, Botao, SeloDeSituacao, type Situacao } from "@erp/interface";
@@ -39,6 +41,9 @@ import { centavosDoTexto } from "@erp/dominio/produtos";
 import { FORMAS_NA_ENTREGA, NOME_DA_FORMA_NA_ENTREGA, textoDoReceber, type FormaNaEntrega } from "@erp/dominio/entregas-na-entrega";
 import { chamar } from "../chamar";
 import { AreaDeTexto, BotaoExemplos, Campo, Selecao } from "../Campo";
+import { AvisosNoCelular } from "./AvisosNoCelular";
+import { MeuDia } from "./MeuDia";
+import { ProblemaNaEntrega } from "./ProblemaNaEntrega";
 import "./entregas.css";
 
 const A_CADA_MS = 5_000;
@@ -203,6 +208,8 @@ export function MinhasEntregas() {
   const erroDaConsulta = useRef(false);
   /** De quem é a sessão neste aparelho (a fila de toques é dela). */
   const dono = useRef<number | null>(null);
+  /** Muda a cada toque que deu certo: o "Meu dia" lê de novo. */
+  const [versao, setVersao] = useState(0);
 
   const consultar = useCallback(async () => {
     if (parou.current) return;
@@ -270,6 +277,7 @@ export function MinhasEntregas() {
     if (!r.ok) setErro(r.mensagem);
     else setOk(feito);
     await consultar();
+    setVersao((v) => v + 1);
     return r.ok;
   }
 
@@ -310,6 +318,7 @@ export function MinhasEntregas() {
         erroDaConsulta.current = false;
         if (r.ok) {
           setErro("");
+          setVersao((v) => v + 1);
           setOk(FEITO[t.passo](t.cliente));
           if (t.passo === "entregue") setCodigoAberto((a) => (a === t.entregaId ? null : a));
           if (t.passo === "nao_entregue") setNaoEntregue((a) => (a === t.entregaId ? null : a));
@@ -382,6 +391,11 @@ export function MinhasEntregas() {
           </strong>
           <SeloDeSituacao situacao={COR[e.situacao]}>{NOME_DA_SITUACAO_DA_ENTREGA[e.situacao]}</SeloDeSituacao>
         </div>
+        {!terminou && e.situacao !== "cheguei" && (
+          <p className="en-suave" data-testid={`previsao-${e.entregaId}`}>
+            {e.previstaEm ? `Previsão de chegada: ${hora(e.previstaEm)}` : "Sem previsão (bairro sem tempo cadastrado)"}
+          </p>
+        )}
         {e.situacao === "cancelada" && <Aviso tipo="perigo">A loja cancelou este pedido: traga de volta.</Aviso>}
         {guardados.length > 0 && (
           <Aviso tipo="atencao">
@@ -481,6 +495,20 @@ export function MinhasEntregas() {
             <Botao variante="secundario" disabled={ocupado} onClick={() => (setNaoEntregue(e.entregaId), setMotivo(""), setObservacao(""))}>
               Não entregue
             </Botao>
+          </div>
+        )}
+        {!terminou && e.situacao !== "cancelada" && naoEntregue !== e.entregaId && !codigoNaTela && (
+          <div className="en-acoes">
+            <ProblemaNaEntrega
+              entregaId={e.entregaId}
+              cliente={e.cliente}
+              aoTerminar={(feito, falha) => {
+                erroDaConsulta.current = false;
+                setOk(feito);
+                setErro(falha);
+                if (feito) setVersao((v) => v + 1);
+              }}
+            />
           </div>
         )}
         {codigoNaTela && c && (
@@ -619,6 +647,9 @@ export function MinhasEntregas() {
               <h2>Saída das {hora(s.criadaEm)}</h2>
               <SeloDeSituacao situacao={COR_DA_SAIDA[s.situacao]}>{NOME_DA_SAIDA[s.situacao]}</SeloDeSituacao>
             </div>
+            <p className="en-suave" data-testid={`volta-${s.saidaId}`}>
+              {s.voltaEm ? `Volta prevista à loja: ${hora(s.voltaEm)}${s.situacao === "na_rua" ? "" : " (contando a partir de agora)"}` : "Sem previsão da volta (um bairro sem tempo cadastrado)"}
+            </p>
             <ol className="en-lista">
               {s.entregas.map((e) => (
                 entrega(e, s.saidaId === primeira && e.entregaId === proximaEntrega)
@@ -637,6 +668,8 @@ export function MinhasEntregas() {
           </section>
         );
       })}
+      {dados && <MeuDia versao={versao} />}
+      {dados && <AvisosNoCelular />}
       {feitas.length > 0 && (
         <section className="en-feitas" aria-label="Feitas nas últimas horas">
           <h2>Feitas nas últimas horas</h2>

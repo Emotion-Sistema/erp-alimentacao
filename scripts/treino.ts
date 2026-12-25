@@ -52,7 +52,7 @@ async function semearEDevolver(guardado: ProgressoGuardado): Promise<void> {
     const devolvidas = await devolverProgressoDoTreino(db, guardado);
     return { ...resumo, devolvidas };
   });
-  console.log(`treino pronto: ${r.pessoas} pessoas fictícias, ${r.produtosComFicha} produtos com ficha técnica, ${r.pedidos} pedidos em andamento.`);
+  console.log(`treino pronto: ${r.pessoas} pessoas fictícias, ${r.produtosComFicha} produtos com ficha técnica, ${r.pedidos} pedidos em andamento e ${r.entregas} pedidos de entrega para sair.`);
   if (r.devolvidas) console.log(`quem já fez o roteiro continua registrado (${r.devolvidas} marcação(ões) devolvidas).`);
   console.log(`Entre com o login do cargo (ex.: caixa, atendente, cozinheira, gerente). Senha de todos: ${SENHA_DO_TREINO}. Código da cozinha: ${CODIGO_DO_TREINO}.`);
   console.log(`Logins do treino: ${LOGINS_DO_TREINO.join(", ")}.`);
