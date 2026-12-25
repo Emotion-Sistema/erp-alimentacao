@@ -222,3 +222,6 @@ Também no protótipo, sem hipótese própria: "repetir meu último pedido" para
 da conta, E28), aviso de cozinha cheia com previsão maior e talheres/sacola perguntados só para quem leva.
 - **22/12/2026, ajuste da H31 pelo responsável:** o resumo do pedido fica **sem sugestões** ("retire recomendações"). A única
   sugestão do pedido é a "Combina com" na tela do produto.
+- **25/12/2026, H36 decidida pelo responsável ("Esperar os 15 min"):** na tela do Pix a inatividade (H8) **não conta**:
+  quem está pagando no app do banco não perde o pedido. A tela espera os 15 min do próprio Pix, com "Cancelar pedido"
+  sempre à mão. Depois que o Pix vence, a inatividade volta a valer (nada foi cobrado).

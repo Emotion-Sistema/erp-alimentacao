@@ -40,6 +40,23 @@ test("inatividade: o descanso não conta tempo", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Toque para começar o seu pedido" })).toBeVisible();
 });
 
+test("inatividade: a tela do Pix não conta tempo e espera os 15 min do Pix (H36)", async ({ page }) => {
+  await abrir(page, { busca: "?simular=pixvence" });
+  await irAoCardapio(page);
+  await pedirUmCheddar(page);
+  await irAoPix(page);
+  // 14 min sem tocar: nenhum aviso de inatividade, o pedido continua na tela do Pix.
+  for (let i = 0; i < 12; i++) await page.clock.fastForward(70_000);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Pague com Pix" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Cancelar pedido" })).toBeVisible();
+  // Aos 15 min o Pix vence; daí em diante a inatividade volta a contar.
+  await page.clock.fastForward(70_000);
+  await expect(page.getByRole("heading", { name: "O tempo do Pix acabou" })).toBeVisible();
+  await page.clock.fastForward(76_000);
+  await expect(page.getByRole("alertdialog", { name: "Ainda está aí?" })).toBeVisible();
+});
+
 async function confereChamar(page: Page, ondeEsta: string) {
   const b = page.getByRole("button", { name: "Chamar atendente" });
   await expect(b, `Chamar atendente em: ${ondeEsta}`).toBeVisible();
@@ -94,10 +111,7 @@ test("Chamar atendente também no Pix vencido e na devolução", async ({ page }
   await irAoCardapio(page);
   await pedirUmCheddar(page);
   await irAoPix(page);
-  for (let i = 0; i < 13; i++) {
-    await page.clock.fastForward(70_000);
-    if (await page.getByRole("heading", { name: "Pague com Pix" }).isVisible()) await page.getByRole("heading", { name: "Pague com Pix" }).click();
-  }
+  for (let i = 0; i < 13; i++) await page.clock.fastForward(70_000);
   await expect(page.getByRole("heading", { name: "O tempo do Pix acabou" })).toBeVisible();
   await confereChamar(page, "Pix vencido");
 });
