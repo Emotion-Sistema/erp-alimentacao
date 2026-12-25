@@ -34,6 +34,7 @@ import { CONFIG_PADRAO_DA_LOJA_ONLINE, LINHAS_NO_CARRINHO, type ItemRevisado } f
 import { esquemaItem, textoOpcional, validar } from "./loja-online-esquemas";
 import { atorDoTotemTecnico, encerrarSemPagamento, FOLGA_DA_RESERVA_MINUTOS } from "./loja-pagamento";
 import { PIX_NAO_GERADO } from "./loja-pagamento-comum";
+import { textoDaSenha } from "./pedidos-comum";
 import { inserirItem, reservarRodadaNaTrx, travarPedido } from "./pedidos";
 import { detalheDoPreco } from "./pedidos-consulta";
 import { comLimite, ESPERA_DO_PROVEDOR_MS } from "./pix";
@@ -406,11 +407,14 @@ export async function situacaoNoTotem(db: Banco, totem: TotemDoAparelho, cobranc
       return { estado: "aguardando", valorCentavos: c.valor_centavos, copiaECola: c.copia_e_cola, venceEm: c.expira_em ? new Date(c.expira_em).toISOString() : null };
     case "pago": {
       const a = await acompanhamentoDoPedido(db, { pedidoId: c.pedido_id, unidadeId: totem.unidadeId, receber: "retirada", fechado: c.fim === "fechado", minutosDeEntrega: 0, prazoExtraMin: 0 });
-      // H44: a senha é o número do pedido até a senha diária (T2b).
+      // A senha do dia (T2b, migração 0123): o banco a deu na confirmação, na mesma transação da liberação. O totem lê só a
+      // do próprio pedido (a função confere o totem; a cobrança já foi conferida acima pelo totem do aparelho).
+      const numero = (await sql<{ n: number | null }>`SELECT totem_senha_do_pedido(${c.pedido_id}, ${totem.id}) AS n`.execute(db)).rows[0]!.n;
+      if (numero === null) throw new Error(`Pedido ${c.pedido_id} do totem pago e sem a senha do dia.`);
       return {
         estado: "pago",
         pedidoId: c.pedido_id,
-        senha: String(c.pedido_id),
+        senha: textoDaSenha(numero),
         pagoEm: new Date(c.pago_em!).toISOString(),
         previsao: a.previsao ? { texto: a.previsao.texto, previstoPara: a.previsao.previstoPara } : null,
       };

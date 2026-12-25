@@ -157,7 +157,8 @@ async function vendasDoPeriodo(
     SELECT t.serie, NULL::int AS b, NULL::text AS origem,
       coalesce(sum(v.valor) FILTER (WHERE v.enviada_em < v.ate), 0)::text AS centavos,
       count(DISTINCT v.pedido_id) FILTER (WHERE v.enviada_em < v.ate)::int AS pedidos,
-      count(DISTINCT v.pedido_id) FILTER (WHERE v.enviada_em < v.ate AND v.canal = 'loja')::int AS pedidos_salao
+      -- O salão: o que a equipe lança no canal da loja; o totem, à parte (bloco "Por origem").
+      count(DISTINCT v.pedido_id) FILTER (WHERE v.enviada_em < v.ate AND v.canal = 'loja' AND v.origem <> 'totem')::int AS pedidos_salao
     FROM (VALUES ('atual'), ('anterior')) AS t(serie) LEFT JOIN v ON v.serie = t.serie
     GROUP BY t.serie
     UNION ALL

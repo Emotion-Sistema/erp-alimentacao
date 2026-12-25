@@ -336,7 +336,7 @@ export async function linhaDoTempo(db: Banco, ator: Ator | null, pedidoId: unkno
     add({ id: `envio-${r.id}`, em: r.enviada_em, tipo: "envio", texto: `Enviou para a produção (${r.qtd} ${r.qtd === 1 ? "item" : "itens"})`, quem: r.enviada, onde: null, parte: r.numero, atraso: false });
     if (r.movimento_id) add({ id: `estoque-${r.id}`, em: r.enviada_em, tipo: "estoque", texto: "Baixa do estoque pela ficha técnica (uma vez)", quem: null, onde: null, parte: r.numero, atraso: false });
   }
-  // A senha do dia (migração 0123): dada pelo banco no primeiro envio, uma vez só.
+  // A senha do dia (migração 0123; por enquanto só o totem): dada pelo banco na confirmação do pagamento, uma vez só.
   const senha = (
     await sql<{ numero: number; em: Date; parte: number }>`
       SELECT s.numero, s.em, ro.numero AS parte FROM pedido_senha s JOIN pedido_rodada ro ON ro.id = s.rodada_id WHERE s.pedido_id = ${p.id}`.execute(db)

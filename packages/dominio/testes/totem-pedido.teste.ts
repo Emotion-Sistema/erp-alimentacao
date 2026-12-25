@@ -237,7 +237,9 @@ describe("o fluxo inteiro (decisão 0066, itens 1 a 3; RC-01)", () => {
     const o = (await sql<{ ponto: string; totem_id: number }>`SELECT ponto_de_venda AS ponto, totem_id FROM loja_pedido WHERE pedido_id = ${x.pedido}`.execute(db)).rows[0]!;
     expect(o).toEqual({ ponto: "totem", totem_id: totem.id });
     const s = await situacaoNoTotem(totemDb, totem, cob.cobrancaId);
-    expect(s).toMatchObject({ estado: "pago", pedidoId: x.pedido, senha: String(x.pedido) });
+    // A senha do dia (T2b, migração 0123): a que o banco deu na liberação, lida pelo papel do totem.
+    const senhaDoDia = (await sql<{ numero: number }>`SELECT numero FROM pedido_senha WHERE pedido_id = ${x.pedido}`.execute(db)).rows[0]!.numero;
+    expect(s).toMatchObject({ estado: "pago", pedidoId: x.pedido, senha: String(senhaDoDia).padStart(3, "0") });
     // O caixa não vê o pedido do totem como conta aberta e não marca Pago nele (nem pela tela, nem direto no banco).
     expect((await painelDeContas(db, caixa)).some((p) => p.pedidoId === x.pedido)).toBe(false);
     await expect(receberPagamento(db, caixa, { pedidoId: x.pedido, forma: "dinheiro", valorCentavos: 7500, recebidoCentavos: 7500, chave: `rec-${randomUUID()}` })).rejects.toBeInstanceOf(ErroDeRegra);

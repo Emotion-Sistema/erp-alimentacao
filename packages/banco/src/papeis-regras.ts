@@ -164,8 +164,8 @@ export const PERMISSOES_DAS_TABELAS = `
       INSERT (unidade_id, nome, criado_por), UPDATE (revogado_em, revogado_por) ON totem TO erp_app;
     GRANT SELECT (id, totem_id, criado_em, criado_por, expira_em, encerrado_em, encerramento),
       INSERT (totem_id, sal, resumo, criado_por), UPDATE (encerrado_em, encerramento) ON totem_codigo TO erp_app;
-    -- Senha do dia (migração 0123, decisão 0066, PR T2b): só o gatilho do envio grava (SECURITY DEFINER); a gestão e o
-    -- worker só leem (a senha e o contador do dia, sem dado pessoal).
+    -- Senha do dia (migração 0123, decisão 0066, PR T2b): só o gatilho da confirmação do totem grava (SECURITY DEFINER); a
+    -- gestão e o worker só leem (a senha e o contador do dia, sem dado pessoal).
     REVOKE INSERT, UPDATE ON pedido_senha, pedido_senha_dia FROM erp_app, erp_worker;
     -- Funções (migração 0053): o aplicativo e o worker executam todas. Fica AQUI (e não só no papeis.ts) para os testes
     -- que aplicam estas permissões terem o mesmo que a implantação: num PostgreSQL novo (o CI), os papéis nascem depois
@@ -212,6 +212,8 @@ export const PERMISSOES_DAS_TABELAS = `
     -- (FUNCOES_DO_TOTEM).
     REVOKE EXECUTE ON FUNCTION totem_pareamento_tentar(text, text, text), totem_pareamento_usar(bigint, text), totem_do_token(text),
       totem_acesso_recusado(text, integer, text) FROM erp_app, erp_worker;
+    -- Migração 0123: dar a senha do dia é só do gatilho (ninguém chama); ler a senha do próprio pedido é só do totem.
+    REVOKE EXECUTE ON FUNCTION pedido_senha_dar(integer, timestamptz), totem_senha_do_pedido(integer, integer) FROM erp_app, erp_worker;
 `;
 
 /**
@@ -256,8 +258,6 @@ export const TABELAS_DA_LOJA = {
     "loja_online_bairro_versao", "loja_online_config", "loja_pedido_cancelamento", "mesa_numero", "mesa_qr",
     "pausa_venda", "pedido_conta_pedida", "pedido_divisao", "pedido_divisao_regra", "pedido_item_cancelamento",
     "pedido_prioridade", "pedido_rodada_entregue", "pedido_rodada_liberacao", "pedido_rodada_receber",
-    // A senha do dia (migração 0123): a loja lê a do pedido (a situação na produção do acompanhamento); só o gatilho grava.
-    "pedido_senha",
     "pedido_servico_config", "pix_cobranca", "producao_item_evento", "produto", "produto_acabou",
     "produto_acabou_fim", "produto_grupo_adicional", "produto_tamanho", "produto_tempo_medido",
     "retirada", "retirada_evento", "rodada_estimativa", "site_unidade", "tipo_producao",
@@ -557,6 +557,8 @@ export const FUNCOES_DO_TOTEM: string[] = [
   "totem_pareamento_usar(bigint, text)",
   "totem_do_token(text)",
   "totem_acesso_recusado(text, integer, text)",
+  // A senha do dia do próprio pedido (migração 0123): nem a tabela, nem o volume do dia.
+  "totem_senha_do_pedido(integer, integer)",
   // O pedido (migração 0120): o autor técnico do totem (sem ler o cadastro da equipe) e a conferência do pedido do totem,
   // que o gatilho do loja_pedido chama (SECURITY DEFINER: lê o cadastro dos totens, que o papel não lê).
   "totem_autor_tecnico()",

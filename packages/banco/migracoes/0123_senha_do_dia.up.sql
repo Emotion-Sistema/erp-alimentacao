@@ -1,26 +1,33 @@
 -- Totem de autoatendimento, PR T2b: a senha do dia por unidade (decisão 0066, item 9; hipóteses H60 a H64). A senha é o
--- número curto para chamar o cliente ("senha 047"): aparece no ticket da cozinha, no histórico e, nos próximos PRs, na
--- tela final do totem e no painel de retirada (T4).
---   - QUANDO nasce (H60): na liberação para a produção, isto é, no PRIMEIRO envio de rodada do pedido (pedido_rodada vira
---     'enviada'), de qualquer canal e tipo. É o ponto único por onde todo pedido passa (RC-01), na mesma transação da
---     baixa, dos tickets e da outbox. No pedido pago antes (online e totem) a confirmação do provedor e a liberação são a
---     mesma transação; pago que não pôde ir à cozinha (faltou insumo, conta mudou: devolução) não gasta senha;
---   - UMA vez por pedido: a chave é o próprio pedido. Envio repetido, reimpressão, reenvio, aviso repetido do provedor,
---     outra rodada do mesmo pedido, início do preparo e pagamento não geram outra senha;
---   - recomeça a cada dia, no fuso da unidade (unidade.fuso_horario; a casa: America/Sao_Paulo). O dia é o do instante do
---     envio (pedido_rodada.enviada_em), o mesmo que o relatório de vendas usa para a hora da venda;
---   - única e à prova de corrida: um contador por unidade e dia (pedido_senha_dia), avançado com a trava da linha do
---     contador (INSERT ... ON CONFLICT DO UPDATE), e UNIQUE (unidade, dia, número) na senha. Dois pagamentos no mesmo
---     instante esperam um pelo outro só nesse passo;
---   - não pula número (H61): o contador avança na própria transação do envio; se ela for desfeita (ROLLBACK, ou o ponto de
---     retorno do envio online), o avanço também é. Quem espera a trava lê o valor já gravado (READ COMMITTED, como todo o
---     sistema);
---   - o gatilho é ADIADO para o fim da transação (DEFERRABLE INITIALLY DEFERRED, como o loja_rodada_so_com_pagamento da
---     0077): a trava do contador é sempre a ÚLTIMA que a transação pega e dura só até o COMMIT. Nenhuma outra trava vem
---     depois dela, então ela não entra em ciclo de espera (deadlock) com as do estoque, do caixa ou da cobrança;
---   - só o banco grava (função SECURITY DEFINER, caminho de busca fixo, sem PUBLIC): o aplicativo, o worker, a loja e o
---     totem só leem (papeis-regras.ts). Nada se apaga nem muda (RC-17): a senha é só de inserção; o contador só avança de
---     um em um.
+-- número curto para chamar o cliente ("senha 047"): aparece na tela final do totem, no cartão da cozinha, no histórico e,
+-- depois, no painel de retirada (T4).
+--   - QUEM ganha (H60, por enquanto): SÓ o pedido do TOTEM (loja_pedido.ponto_de_venda = 'totem', migração 0120). Mesa,
+--     balcão, retirada e delivery continuam como hoje; levar a senha a outros canais pede o "ok" do responsável;
+--   - QUANDO nasce: na confirmação do pagamento pelo provedor (loja_pagamento vira 'pago'), que no totem é a MESMA transação
+--     da liberação para a cozinha (a baixa, os tickets e a outbox; gatilho loja_rodada_so_com_pagamento, 0077). Pago que
+--     não pôde ir à cozinha (faltou insumo, a loja fechou, a conta mudou: devolução) não vira 'pago' e não gasta senha;
+--   - UMA vez por pedido: a cobrança só vira 'pago' uma vez (loja_pagamento_so_avanca) e a chave da senha é o pedido. Aviso
+--     repetido do provedor, reimpressão, reenvio, início do preparo e cancelamento depois não geram outra senha nem reusam
+--     a que foi dada;
+--   - recomeça a cada dia, no fuso da unidade (unidade.fuso_horario; a casa: America/Sao_Paulo), pelo instante do envio à
+--     cozinha (pedido_rodada.enviada_em, o mesmo que o relatório de vendas usa). O fuso da sessão não conta;
+--   - única e à prova de corrida: um contador por unidade e dia (pedido_senha_dia), avançado com a trava da linha dele
+--     (INSERT ... ON CONFLICT DO UPDATE), e UNIQUE (unidade, dia, número) na senha;
+--   - não pula número (H61): o contador avança na própria transação; desfeita ela, o avanço também é. Por isso a trava do
+--     contador dura até o COMMIT;
+--   - ORDEM DAS TRAVAS (revisão do PR T2b): como a trava do contador dura até o COMMIT, ela tem de ser a ÚLTIMA da transação,
+--     senão entra em ciclo com outra (40P01). Na confirmação, depois do UPDATE da cobrança para 'pago' ainda rodam, no
+--     COMMIT, os gatilhos adiados do Clube (loja_pagamento_ganha_pontos e loja_pagamento_presente_boas_vindas, que pegam a
+--     trava clube_pontos:<conta>). Por isso a senha também é um gatilho ADIADO no MESMO evento (AFTER UPDATE OF estado em
+--     loja_pagamento), cujo nome vem depois dos dois na ordem alfabética, que é a ordem em que o PostgreSQL dispara gatilhos
+--     do mesmo evento: loja_pagamento_ganha_pontos, loja_pagamento_presente_boas_vindas, loja_pagamento_senha_do_dia. As
+--     instruções depois do UPDATE (pedido_pagamento, pedido_conta_evento, outbox_evento) não têm gatilho adiado. Assim, no
+--     COMMIT, a senha é a última coisa que trava: quem segura o contador não espera mais nada. Pegar o contador logo depois
+--     da trava do pedido (não adiado) NÃO serve: os gatilhos do Clube viriam depois, com o contador preso. Um teste
+--     (senha-do-dia.teste.ts) recusa gatilho adiado novo que venha depois deste;
+--   - só o banco grava (funções SECURITY DEFINER, caminho de busca fixo, sem PUBLIC): a gestão e o worker só leem a tabela;
+--     a loja não lê nada; o totem só lê a senha do PRÓPRIO pedido, pela função totem_senha_do_pedido (papeis-regras.ts).
+--     Nada se apaga nem muda (RC-17): a senha é só de inserção; o contador só avança de um em um.
 
 -- 1. O contador do dia (um por unidade e dia). Não é histórico: é a última senha dada naquele dia.
 CREATE TABLE pedido_senha_dia (
@@ -36,7 +43,7 @@ CREATE TABLE pedido_senha (
   unidade_id integer NOT NULL REFERENCES unidade (id),
   dia        date NOT NULL,
   numero     integer NOT NULL CHECK (numero BETWEEN 1 AND 99999),
-  -- A rodada cujo envio deu a senha (o primeiro envio do pedido).
+  -- A rodada cujo envio à cozinha deu a senha (o primeiro envio do pedido).
   rodada_id  integer NOT NULL UNIQUE REFERENCES pedido_rodada (id),
   em         timestamptz NOT NULL DEFAULT clock_timestamp(),
   CONSTRAINT pedido_senha_unica UNIQUE (unidade_id, dia, numero),
@@ -59,34 +66,74 @@ END $$;
 CREATE TRIGGER pedido_senha_dia_so_avanca BEFORE UPDATE OR DELETE ON pedido_senha_dia FOR EACH ROW EXECUTE FUNCTION pedido_senha_dia_so_avanca();
 CREATE TRIGGER pedido_senha_dia_sem_truncate BEFORE TRUNCATE ON pedido_senha_dia FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
--- 3. A senha nasce no primeiro envio do pedido, no fim da transação (gatilho adiado).
-CREATE FUNCTION pedido_senha_dar() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+-- 3. Dar a senha a um pedido (o miolo; só o gatilho chama: nenhum papel do sistema executa). Devolve o número: o que o pedido
+--    já tinha, ou o próximo do dia da unidade no instante `p_em` (o envio à cozinha), no fuso da unidade.
+CREATE FUNCTION pedido_senha_dar(p_pedido integer, p_em timestamptz) RETURNS integer
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
-  v_rodada  record;
   v_unidade integer;
   v_fuso    text;
+  v_rodada  integer;
   v_dia     date;
   v_numero  integer;
 BEGIN
-  -- A linha como está agora (o gatilho é adiado): só conta se a rodada continua enviada.
-  SELECT r.id, r.pedido_id, r.estado, r.enviada_em INTO v_rodada FROM pedido_rodada r WHERE r.id = NEW.id;
-  IF NOT FOUND OR v_rodada.estado <> 'enviada' THEN
-    RETURN NULL;
+  -- O pedido travado (quem confirma já o travou no envio: aqui não espera nada).
+  SELECT p.unidade_id, u.fuso_horario INTO v_unidade, v_fuso FROM pedido p JOIN unidade u ON u.id = p.unidade_id WHERE p.id = p_pedido FOR NO KEY UPDATE OF p;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'pedido % não existe', p_pedido USING ERRCODE = 'foreign_key_violation';
   END IF;
-  -- O pedido travado (quem envia já o travou: aqui não espera nada): duas rodadas do mesmo pedido não disputam a senha.
-  SELECT p.unidade_id, u.fuso_horario INTO v_unidade, v_fuso FROM pedido p JOIN unidade u ON u.id = p.unidade_id WHERE p.id = v_rodada.pedido_id FOR NO KEY UPDATE OF p;
   -- Uma vez por pedido: o pedido que já tem senha fica com ela.
-  IF EXISTS (SELECT 1 FROM pedido_senha s WHERE s.pedido_id = v_rodada.pedido_id) THEN
-    RETURN NULL;
+  SELECT s.numero INTO v_numero FROM pedido_senha s WHERE s.pedido_id = p_pedido;
+  IF FOUND THEN
+    RETURN v_numero;
   END IF;
-  v_dia := (v_rodada.enviada_em AT TIME ZONE v_fuso)::date;
+  SELECT r.id INTO v_rodada FROM pedido_rodada r WHERE r.pedido_id = p_pedido AND r.estado = 'enviada' ORDER BY r.numero LIMIT 1;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'o pedido % ainda não foi para a cozinha: sem senha do dia', p_pedido USING ERRCODE = 'check_violation';
+  END IF;
+  -- O dia pelo fuso da unidade (o da sessão não conta: AT TIME ZONE com o nome do fuso).
+  v_dia := (p_em AT TIME ZONE v_fuso)::date;
   -- O contador do dia, travado e avançado numa instrução só; desfeita a transação, o avanço também é.
   INSERT INTO pedido_senha_dia AS c (unidade_id, dia, ultima) VALUES (v_unidade, v_dia, 1)
-    ON CONFLICT (unidade_id, dia) DO UPDATE SET ultima = c.ultima + 1
+    ON CONFLICT (unidade_id, dia) DO UPDATE SET ultima = c.ultima + 1 WHERE c.ultima < 99999
     RETURNING c.ultima INTO v_numero;
-  INSERT INTO pedido_senha (pedido_id, unidade_id, dia, numero, rodada_id) VALUES (v_rodada.pedido_id, v_unidade, v_dia, v_numero, v_rodada.id);
+  -- Teto técnico (H62): 99.999 senhas num dia numa unidade (mais de uma por segundo, 24 horas) não acontece num totem; se
+  -- acontecer, a confirmação falha com este texto claro (o pagamento fica para a conferência do worker e a devolução).
+  IF v_numero IS NULL THEN
+    RAISE EXCEPTION 'a senha do dia da unidade % passou de 99999 em %', v_unidade, v_dia USING ERRCODE = 'check_violation';
+  END IF;
+  INSERT INTO pedido_senha (pedido_id, unidade_id, dia, numero, rodada_id) VALUES (p_pedido, v_unidade, v_dia, v_numero, v_rodada);
+  RETURN v_numero;
+END $$;
+REVOKE ALL ON FUNCTION pedido_senha_dar(integer, timestamptz) FROM PUBLIC;
+
+-- 4. O gatilho: a cobrança do TOTEM vira 'pago' (a confirmação do provedor, na transação da liberação). Adiado e com o nome
+--    depois dos gatilhos do Clube no mesmo evento (a ordem das travas, no cabeçalho).
+CREATE FUNCTION loja_pagamento_senha_do_dia() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  v_pedido integer;
+  v_em     timestamptz;
+BEGIN
+  -- A linha como está agora (o gatilho é adiado): só conta se a cobrança continua paga.
+  IF NOT EXISTS (SELECT 1 FROM loja_pagamento lp WHERE lp.id = NEW.id AND lp.estado = 'pago') THEN
+    RETURN NULL;
+  END IF;
+  SELECT o.pedido_id INTO v_pedido FROM loja_pedido o WHERE o.id = NEW.loja_pedido_id AND o.ponto_de_venda = 'totem';
+  IF NOT FOUND THEN
+    RETURN NULL;
+  END IF;
+  SELECT r.enviada_em INTO v_em FROM pedido_rodada r WHERE r.pedido_id = v_pedido AND r.estado = 'enviada' ORDER BY r.numero LIMIT 1;
+  PERFORM pedido_senha_dar(v_pedido, v_em);
   RETURN NULL;
 END $$;
-REVOKE ALL ON FUNCTION pedido_senha_dar() FROM PUBLIC;
-CREATE CONSTRAINT TRIGGER pedido_senha_no_envio AFTER INSERT OR UPDATE OF estado ON pedido_rodada
-  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.estado = 'enviada') EXECUTE FUNCTION pedido_senha_dar();
+REVOKE ALL ON FUNCTION loja_pagamento_senha_do_dia() FROM PUBLIC;
+CREATE CONSTRAINT TRIGGER loja_pagamento_senha_do_dia AFTER UPDATE OF estado ON loja_pagamento DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+  WHEN (NEW.estado = 'pago' AND OLD.estado <> 'pago') EXECUTE FUNCTION loja_pagamento_senha_do_dia();
+
+-- 5. O totem lê só a senha do PRÓPRIO pedido (o do totem que pergunta); nem a tabela, nem o volume do dia.
+CREATE FUNCTION totem_senha_do_pedido(p_pedido integer, p_totem integer) RETURNS integer
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT s.numero FROM pedido_senha s JOIN loja_pedido o ON o.pedido_id = s.pedido_id
+  WHERE s.pedido_id = p_pedido AND o.ponto_de_venda = 'totem' AND o.totem_id = p_totem
+$$;
+REVOKE ALL ON FUNCTION totem_senha_do_pedido(integer, integer) FROM PUBLIC;

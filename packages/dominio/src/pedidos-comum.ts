@@ -214,7 +214,7 @@ export type PedidoDoHistorico = {
   id: number;
   rotulo: string;
   canal: CanalDoHistorico;
-  /** Senha do dia ("047"); nula antes do primeiro envio para a produção (e nos pedidos de antes da migração 0123). */
+  /** Senha do dia ("047"; migração 0123): por enquanto só no pedido do totem, dada na confirmação do pagamento; senão nula. */
   senha: string | null;
   abertoEm: string;
   abertoPor: string;
@@ -256,7 +256,7 @@ export type LinhaDoTempo = {
   id: number;
   rotulo: string;
   canal: CanalDoHistorico;
-  /** Senha do dia ("047"); nula antes do primeiro envio para a produção. */
+  /** Senha do dia ("047"; migração 0123): por enquanto só no pedido do totem; senão nula. */
   senha: string | null;
   situacao: SituacaoDoHistorico;
   abertoEm: string;

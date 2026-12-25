@@ -7,8 +7,10 @@ BEGIN
   END IF;
 END $$;
 
-DROP TRIGGER pedido_senha_no_envio ON pedido_rodada;
-DROP FUNCTION pedido_senha_dar();
+DROP FUNCTION totem_senha_do_pedido(integer, integer);
+DROP TRIGGER loja_pagamento_senha_do_dia ON loja_pagamento;
+DROP FUNCTION loja_pagamento_senha_do_dia();
+DROP FUNCTION pedido_senha_dar(integer, timestamptz);
 DROP TABLE pedido_senha;
 DROP TABLE pedido_senha_dia;
 DROP FUNCTION pedido_senha_dia_so_avanca();

@@ -147,7 +147,6 @@ export type LinhaDoItem = {
   tipo_pedido: "mesa" | "balcao" | "retirada";
   mesa: string | null;
   nome: string | null;
-  senha: number | null;
   tempo_s: number | null;
   situacao: Situacao | null;
   situacao_em: Date | null;
@@ -169,7 +168,7 @@ export async function itensDaUnidade(db: Banco, unidadeId: number, filtro: { tip
       pi.quantidade AS pedido_qtd,
       coalesce((SELECT sum(c.quantidade)::int FROM pedido_item_cancelamento c WHERE c.pedido_item_id = pi.id), 0) AS tiradas_pedido,
       t.tipo_producao_id, tp.nome AS tipo_producao, tp.area, t.criado_em,
-      p.id AS pedido_id, p.tipo AS tipo_pedido, p.mesa, p.nome, sn.numero AS senha,
+      p.id AS pedido_id, p.tipo AS tipo_pedido, p.mesa, p.nome,
       pr.tempo_preparo_min * 60 AS tempo_s,
       v.situacao, v.em AS situacao_em, v.prazo_s,
       v.id::text AS ultimo_id, v.estacao_id AS ultimo_estacao, v.em AS ultimo_em
@@ -179,7 +178,6 @@ export async function itensDaUnidade(db: Banco, unidadeId: number, filtro: { tip
     JOIN pedido_item pi ON pi.id = i.pedido_item_id
     JOIN pedido_rodada ro ON ro.id = t.rodada_id
     JOIN pedido p ON p.id = ro.pedido_id
-    LEFT JOIN pedido_senha sn ON sn.pedido_id = p.id
     JOIN produto pr ON pr.id = i.produto_id
     LEFT JOIN LATERAL (
       SELECT x.id, x.situacao, x.em, x.prazo_s, x.estacao_id FROM producao_item_evento x
@@ -219,7 +217,24 @@ export async function nomesDasMesas(db: Banco, unidadeId: number): Promise<Map<s
 }
 
 /** Monta os cartões (um por ticket) e tira os que já saíram da tela. */
-function montarCartoes(linhas: LinhaDoItem[], mesas: Map<string, string>, agora: Date, ctx: { estacaoId: number | null; tela: TelaDaEstacao }): CartaoNaTela[] {
+/**
+ * A senha do dia dos pedidos dos cartões (migração 0123; por enquanto só os do totem). Lida à parte, e só pela gestão e pela
+ * estação: o `itensDaUnidade` também serve a loja (o papel `erp_loja` não lê as senhas).
+ */
+async function senhasDosPedidos(db: Banco, linhas: LinhaDoItem[]): Promise<Map<number, string>> {
+  const ids = [...new Set(linhas.map((l) => l.pedido_id))];
+  if (!ids.length) return new Map();
+  const r = await sql<{ pedido_id: number; numero: number }>`SELECT pedido_id, numero FROM pedido_senha WHERE pedido_id = ANY(${ids}::int[])`.execute(db);
+  return new Map(r.rows.map((x) => [x.pedido_id, textoDaSenha(x.numero)]));
+}
+
+function montarCartoes(
+  linhas: LinhaDoItem[],
+  mesas: Map<string, string>,
+  agora: Date,
+  ctx: { estacaoId: number | null; tela: TelaDaEstacao },
+  senhas: Map<number, string>,
+): CartaoNaTela[] {
   const porTicket = new Map<number, CartaoNaTela & { _ativo: boolean }>();
   const agoraMs = agora.getTime();
   for (const l of linhas) {
@@ -240,7 +255,7 @@ function montarCartoes(linhas: LinhaDoItem[], mesas: Map<string, string>, agora:
         ticketId: l.ticket_id,
         pedidoId: l.pedido_id,
         rotulo: rotuloDoPedido(l, mesas),
-        senha: l.senha === null ? null : textoDaSenha(l.senha),
+        senha: senhas.get(l.pedido_id) ?? null,
         tipoPedido: l.tipo_pedido,
         tipoProducaoId: l.tipo_producao_id,
         tipoProducao: l.tipo_producao,
@@ -316,7 +331,7 @@ export async function filaDaTela(db: Banco, token: string | null | undefined): P
     agora: agora.toISOString(),
     tela: cfg.tela,
     tipos: await nomesDosTipos(db, cfg.tipos),
-    cartoes: await comAlertasDeAlergia(db, montarCartoes(linhas, await nomesDasMesas(db, e.unidade_id), agora, { estacaoId: e.id, tela: cfg.tela })),
+    cartoes: await comAlertasDeAlergia(db, montarCartoes(linhas, await nomesDasMesas(db, e.unidade_id), agora, { estacaoId: e.id, tela: cfg.tela }, await senhasDosPedidos(db, linhas))),
   };
 }
 
@@ -326,7 +341,7 @@ export async function painelDaProducao(db: Banco, ator: Ator | null): Promise<Fi
   if (!quem.unidadeId) throw new ErroDeRegra("sem_permissao", "Escolha a unidade em que está trabalhando.");
   const agora = (await sql<{ agora: Date }>`SELECT now() AS agora`.execute(db)).rows[0]!.agora;
   const linhas = await itensDaUnidade(db, quem.unidadeId, { tipos: null, area: null });
-  const cartoes = montarCartoes(linhas, await nomesDasMesas(db, quem.unidadeId), agora, { estacaoId: null, tela: "tudo" });
+  const cartoes = montarCartoes(linhas, await nomesDasMesas(db, quem.unidadeId), agora, { estacaoId: null, tela: "tudo" }, await senhasDosPedidos(db, linhas));
   return { agora: agora.toISOString(), tela: "tudo", tipos: [], cartoes: await comAlertasDeAlergia(db, cartoes) };
 }
 
