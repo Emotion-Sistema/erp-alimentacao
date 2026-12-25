@@ -137,7 +137,7 @@ navegador da Hostinger continua abrindo (é o acesso de emergência se a chave s
 - **Instalar o atalho num Android real:** roteiro 👉 da E06.
 
 ## Limites da gestão na internet (Portão 3, 26/12/2026)
-Status: **proposta**; as hipóteses H-P3-1 a H-P3-8 aguardam o "ok" do responsável. Vem da revisão de segurança do Portão 3
+Status: **aceita**; H-P3-1 a H-P3-8 **APROVADAS pelo responsável em 26/12/2026** ("Aceito as regras"). Vem da revisão de segurança do Portão 3
 (parte B, achados A1, A2 e M5), branch `fix/portao3-gestao-limites`.
 
 **O problema.** A gestão está na internet e não tinha limite por endereço em rota nenhuma. Com isso:
@@ -194,7 +194,7 @@ item 12):
    **Cada bloqueio avisa** os sócios investidores e a própria pessoa (quem erra o código já acertou a senha: a senha pode
    ter vazado); o teto do dia tem aviso próprio.
 
-**Hipóteses para o "ok" do responsável**
+**Regras aprovadas pelo responsável em 26/12/2026** ("Aceito as regras"; eram as hipóteses H-P3-1 a H-P3-8)
 - **H-P3-1.** O bloqueio duro (15 minutos para a pessoa) só vale para erros feitos num aparelho conhecido. Quem está de
   fora tranca só a porta de fora.
 - **H-P3-2.** Os números do item 2 (30 entradas por minuto por endereço, 600 de fora no total, fusível de 3.000 por
