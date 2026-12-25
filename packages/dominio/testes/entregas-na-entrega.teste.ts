@@ -295,6 +295,7 @@ describe("as regras contra pedido falso (H62), no servidor e no banco", () => {
     expect((await erroDe(pedirNaEntrega(conta))).message).toMatch(/até R\$ 20,00/);
     // O histórico: sem pedido concluído, não.
     await ligar({ naEntregaPedidosAntes: 1 });
+    expect((await revisarPedidoOnline(loja, corpoDe(), { contaId: conta, pagamentoNoAmbiente: true, simulacao: true })).naEntrega).toMatchObject({ pode: false, motivo: expect.stringMatching(/primeiro pedido/) });
     expect((await erroDe(pedirNaEntrega(conta))).message).toMatch(/depois do seu primeiro pedido/);
     // Um em aberto: o segundo da mesma conta (e de outra conta com o mesmo telefone) é recusado.
     await ligar();
@@ -303,6 +304,11 @@ describe("as regras contra pedido falso (H62), no servidor e no banco", () => {
     const p1 = await pedirNaEntrega(c1, { forma: "dinheiro", trocoParaCentavos: 5000 });
     expect(p1.pedido.naEntrega).toEqual({ forma: "dinheiro", valorCentavos: TOTAL, trocoParaCentavos: 5000, trocoCentavos: 2000, pago: false });
     expect(p1.pedido.texto).toMatch(/Você paga R\$ 30,00 na entrega, em dinheiro \(troco para R\$ 50,00: o entregador leva R\$ 20,00 de troco\)/);
+    // A revisão (só leitura, sem o banco recusar nada) já diz por quê; o "Pagar" recusa; o banco recusa de novo.
+    expect((await revisarPedidoOnline(loja, corpoDe(), { contaId: c1, pagamentoNoAmbiente: true, simulacao: true })).naEntrega).toEqual({
+      pode: false,
+      motivo: "Você já tem um pedido para pagar na entrega a caminho. Assim que ele for entregue e pago, pode fazer outro.",
+    });
     expect((await erroDe(pedirNaEntrega(c1))).message).toMatch(/já tem um pedido para pagar na entrega/);
     expect((await erroDe(pedirNaEntrega(await contaNova(tel)))).message).toMatch(/já tem um pedido para pagar na entrega/);
     // Pelo banco, direto: o mesmo recusado (uma linha de configuração que não é a que vale, o valor errado, sem conta).
