@@ -52,7 +52,7 @@ import {
   type ProvedorPix,
 } from "../src/index";
 import { reservadoAtivo } from "../src/estoque-reserva-saldo";
-import { abrirSempre, atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDeTeste, prepararDados, TODA_A_FILA } from "./apoio";
 
 let db: Banco;
 /** Outra conexão para as rajadas em paralelo. */
@@ -75,7 +75,7 @@ const CLIENTE = () => ({ nome: "Cliente Pix Teste", telefone: telefone() });
  * teste dividido, os Pix que outros arquivos deixaram abertos vinham antes e o deste teste podia ficar fora da volta
  * (falhou com a semente 70708 em 18/12/2026). Aqui a volta é grande: o teste confere o encerramento, não o tamanho da volta.
  */
-const NO_FUTURO = { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, margemDeExpiracaoSegundos: -3600, porVolta: 10_000 } };
+const NO_FUTURO = { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, margemDeExpiracaoSegundos: -3600, porVolta: TODA_A_FILA } };
 
 beforeAll(async () => {
   db = bancoDeTeste();
@@ -382,7 +382,7 @@ describe("expirou ou o provedor falhou: nada cobrado, a reserva solta e o carrin
     await pagar(c);
     const x = await doCarrinho(c.chave);
     await pix.pagar(x.txid!); // o aviso se perdeu
-    expect((await conferirPagamentosOnline(db, pix, { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1 } })).pagos).toBeGreaterThanOrEqual(1);
+    expect((await conferirPagamentosOnline(db, pix, { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, porVolta: TODA_A_FILA } })).pagos).toBeGreaterThanOrEqual(1);
     expect(await efeitos(x.pedido)).toMatchObject({ baixas: 1, tickets: 1, pagos: 1 });
   });
 
@@ -413,7 +413,7 @@ describe("expirou ou o provedor falhou: nada cobrado, a reserva solta e o carrin
       if (!z) await new Promise((r) => setTimeout(r, 20));
     }
     expect(z?.estado).toBe("criando");
-    expect((await conferirPagamentosOnline(db, pix, { gerandoNoMaximoSegundos: -1 })).falhas).toBeGreaterThanOrEqual(1);
+    expect((await conferirPagamentosOnline(db, pix, { gerandoNoMaximoSegundos: -1, conferencia: { porVolta: TODA_A_FILA } })).falhas).toBeGreaterThanOrEqual(1);
     expect((await erroDe(pendurado)).message).toMatch(/Não deu para gerar o Pix/);
     expect((await doCarrinho(c3.chave)).estado).toBe("falhou");
     expect(await efeitos(z!.pedido)).toMatchObject({ baixas: 0, cancelado: 1 });

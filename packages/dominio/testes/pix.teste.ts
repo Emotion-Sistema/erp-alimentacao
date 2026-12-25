@@ -42,7 +42,7 @@ import {
   type CobrancaPix,
   type ProvedorPix,
 } from "../src/index";
-import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
+import { atorDoCargo, bancoDeTeste, prepararDados, TODA_A_FILA } from "./apoio";
 
 const SEGREDO_FICTICIO = "segredo-ficticio-so-para-o-teste-do-pix";
 let db: Banco;
@@ -332,7 +332,7 @@ describe("o aviso do provedor", () => {
     // A conferência do worker expira a vencida (aqui com a margem negativa: "venceu há uma hora").
     const b = await pedidoEnviado([[1300, 1]]);
     const cb = await gerar(b.pedidoId);
-    const r = await conferirCobrancasPix(db, provedor, { intervaloSegundos: 0, esperaInicialSegundos: 0, margemDeExpiracaoSegundos: -3600 });
+    const r = await conferirCobrancasPix(db, provedor, { intervaloSegundos: 0, esperaInicialSegundos: 0, margemDeExpiracaoSegundos: -3600, porVolta: TODA_A_FILA });
     expect(r.expiradas).toBeGreaterThanOrEqual(1);
     expect((await verCobrancaPix(db, caixa, { id: cb.id })).estado).toBe("expirada");
     const depois = { idPagamento: `SIMPAGDEPOIS${randomUUID().replace(/-/g, "").slice(0, 20).toUpperCase()}`, txid: await txidDe(cb), valorCentavos: 1300, pagoEm: new Date() };
@@ -420,8 +420,9 @@ describe("conferência de segurança do worker", () => {
     expect((await simularPagamentoPix(db, caixa, { id: c.id, semAviso: true }, provedor)).estado).toBe("aguardando");
     // Recém-gerada e consultada há pouco: a conferência ainda não consulta.
     expect((await conferirCobrancasPix(db, provedor)).pagas).toBe(0);
-    const r = await conferirCobrancasPix(db, provedor, { intervaloSegundos: 0, esperaInicialSegundos: 0 });
-    expect(r.pagas).toBe(1);
+    // A fila toda: as cobranças que outros arquivos deixaram aguardando vêm antes desta (apoio.ts, TODA_A_FILA).
+    const r = await conferirCobrancasPix(db, provedor, { intervaloSegundos: 0, esperaInicialSegundos: 0, porVolta: TODA_A_FILA });
+    expect(r.pagas).toBeGreaterThanOrEqual(1);
     expect(r.falhas).toBe(0);
     expect((await verCobrancaPix(db, caixa, { id: c.id })).estado).toBe("paga");
     expect((await calcularConta(db, pedidoId)).quitada).toBe(true);

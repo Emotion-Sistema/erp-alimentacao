@@ -43,7 +43,6 @@ import {
   pedidosDaConta,
   pedirCodigoDeEntrada,
   pegarRetirada,
-  processarDevolucoesOnline,
   ProvedorPixSimulado,
   registrarEntrada,
   revisarPedidoOnline,
@@ -67,7 +66,7 @@ import {
   type ProvedorPix,
 } from "../src/index";
 import { entrarNaEstacao } from "../src/estacao";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, devolverPeloWorker, prepararDados, TODA_A_FILA } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -379,8 +378,14 @@ describe("o link de acompanhamento (E28, decisão 0068)", () => {
     // O pedido foi cancelado agora; 3 dias depois, com o dinheiro ainda a devolver, o link continua valendo.
     expect((await sql`SELECT 1 FROM pedido_fim WHERE pedido_id = ${d.pedidoId} AND situacao = 'cancelado'`.execute(db)).rows).toHaveLength(1);
     expect((await ver(d.segredo, daqui(72)))?.situacao).toBe("a_devolver");
-    // Quem devolve é o worker (no servidor, com o papel dele): o simulador com a conexão do sistema, não a da loja.
-    await processarDevolucoesOnline(db, { pix: new ProvedorPixSimulado(db), cartao: null });
+    // Quem devolve é o worker (no servidor, com o papel dele): o simulador com a conexão do sistema, não a da loja. O worker
+    // pega as mais antigas primeiro, 20 por volta, e o banco é dividido pela suíte: com devoluções deixadas por outros
+    // arquivos, esta pode ficar para a volta seguinte (CI do PR 436, 25/12/2026). Então, voltas até ela sair da fila.
+    const estornoId = (
+      await sql<{ id: number }>`SELECT e.id FROM loja_estorno e JOIN loja_pagamento lp ON lp.id = e.loja_pagamento_id JOIN loja_pedido o ON o.id = lp.loja_pedido_id
+        WHERE o.chave = ${d.chave}`.execute(db)
+    ).rows[0]!.id;
+    expect((await devolverPeloWorker(db, { pix: new ProvedorPixSimulado(db), cartao: null }, estornoId)).devolvidas).toBeGreaterThanOrEqual(1);
     expect((await ver(d.segredo))?.situacao).toBe("devolvido");
     expect((await ver(d.segredo, daqui(23)))?.situacao).toBe("devolvido");
     expect(await ver(d.segredo, daqui(25))).toBeNull();
@@ -535,7 +540,7 @@ describe("o link de acompanhamento (E28, decisão 0068)", () => {
     // A operadora cobrou depois: o worker acha o dinheiro e ele fica a devolver (o link continua o mesmo).
     const doWorker = new ProvedorCartaoSimulado(db);
     await doWorker.cobrarCartao(pendente!);
-    await conferirPagamentosOnline(db, new ProvedorPixSimulado(db), { cartao: doWorker, conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1 } });
+    await conferirPagamentosOnline(db, new ProvedorPixSimulado(db), { cartao: doWorker, conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, porVolta: TODA_A_FILA } });
     expect((await ver(acompanhar, daqui(25)))?.situacao).toBe("a_devolver");
   });
 

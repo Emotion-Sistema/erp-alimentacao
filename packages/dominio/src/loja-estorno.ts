@@ -154,6 +154,12 @@ async function aplicarResposta(db: Banco, estornoId: number, r: Resposta, origem
     const passo = (tipo: PassoDaDevolucao["tipo"], extra: { rodada?: number; idDevolucao?: string | null; valor?: number | null; detalhe?: string | null } = {}) =>
       sql`INSERT INTO loja_estorno_evento (estorno_id, tipo, origem, rodada, id_devolucao, valor_centavos, detalhe, por)
         VALUES (${e.id}, ${tipo}, ${origem}, ${extra.rodada ?? e.rodada}, ${extra.idDevolucao ?? null}, ${extra.valor ?? null}, ${extra.detalhe ?? null}, ${por})`.execute(trx);
+    // Resposta sem efeito (de outra devolução ou de uma rodada antiga) ao worker ou ao botão: solta a devolução e a põe no
+    // fim da fila (a próxima consulta daqui a CONSULTA_DA_DEVOLUCAO_SEGUNDOS). Sem isso ela ficava com a hora marcada antiga,
+    // era a primeira de toda volta e, com DEVOLUCOES_POR_VOLTA delas assim, as outras nunca eram devolvidas.
+    const soltarParaDepois = () =>
+      sql`UPDATE loja_estorno SET ocupado_ate = NULL,
+        proxima_em = greatest(proxima_em, clock_timestamp() + make_interval(secs => ${CONSULTA_DA_DEVOLUCAO_SEGUNDOS})) WHERE id = ${e.id}`.execute(trx);
     if (e.estado === "estornado" || e.estado === "resolvido_a_mao") {
       if (r.tipo === "devolucao" && r.d.situacao === "devolvida") await passo("repetido", { idDevolucao: r.d.idDevolucao, valor: r.d.valorCentavos });
       return "repetido";
@@ -163,7 +169,7 @@ async function aplicarResposta(db: Banco, estornoId: number, r: Resposta, origem
       if (rodada === null || r.d.idPagamento !== e.id_pagamento) {
         // Resposta que não é desta devolução (outra chave ou outro pagamento): sem efeito, mas fica no histórico.
         await passo("desconhecida", { idDevolucao: r.d.idDevolucao, valor: r.d.valorCentavos, detalhe: rodada === null ? "chave_de_outra_devolucao" : "outro_pagamento" });
-        if (soltar) await sql`UPDATE loja_estorno SET ocupado_ate = NULL WHERE id = ${e.id}`.execute(trx);
+        if (soltar) await soltarParaDepois();
         return "desconhecida";
       }
       if (r.d.situacao === "devolvida") {
@@ -183,7 +189,7 @@ async function aplicarResposta(db: Banco, estornoId: number, r: Resposta, origem
           ).rows[0]?.id ?? (rodada === e.rodada ? e.id_devolucao : null);
         if (gravado ? gravado !== r.d.idDevolucao : origem === "aviso") {
           await passo("desconhecida", { rodada, idDevolucao: r.d.idDevolucao, valor: r.d.valorCentavos, detalhe: gravado ? "outra_devolucao" : "aviso_antes_do_pedido" });
-          if (soltar) await sql`UPDATE loja_estorno SET ocupado_ate = NULL WHERE id = ${e.id}`.execute(trx);
+          if (soltar) await soltarParaDepois();
           return "desconhecida";
         }
         // Só a função do sistema confirma (gatilho da 0077, decisão 0059): ela grava o passo "devolvido" com o identificador
@@ -195,7 +201,7 @@ async function aplicarResposta(db: Banco, estornoId: number, r: Resposta, origem
       }
       // Resposta de uma rodada antiga (já recusada): não muda nada.
       if (rodada !== e.rodada) {
-        if (soltar) await sql`UPDATE loja_estorno SET ocupado_ate = NULL WHERE id = ${e.id}`.execute(trx);
+        if (soltar) await soltarParaDepois();
         return "repetido";
       }
       if (r.d.situacao === "em_processamento") {
