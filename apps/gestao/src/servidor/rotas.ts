@@ -244,7 +244,7 @@ import { contasAReceberDosFuncionarios, extratoParaOFinanceiro, faturamentoDoPer
 import { gerarMeuCodigoDaLoja, situacaoDoMeuCodigoDaLoja } from "@erp/dominio";
 import { aplicarDescontoFuncionario, extratoDoFuncionario, meuExtrato, mudarDescontoDoFuncionario, quitarContaDoFuncionario, relatorioDeConsumo, verDescontoDoFuncionario } from "@erp/dominio";
 import { aplicarDesconto, dividirConta, estornarPagamento, painelDeContas, pedirConta, quitarSemValor, receberPagamento, verConta } from "@erp/dominio";
-import { identificarNaComanda, marcarParaOutraPessoa, pedirCortesiaNaComanda, tirarDaComanda, trocarPontosNaComanda, verClubeNaComanda } from "@erp/dominio";
+import { identificarNaComanda, marcarParaOutraPessoa, membrosDoClubeNaMesa, pedirCortesiaNaComanda, tirarDaComanda, trocarPontosNaComanda, verClubeNaComanda } from "@erp/dominio";
 import {
   AVISO_SEM_RESPOSTA_DO_BANCO,
   cancelarCobrancaPix,
@@ -1269,6 +1269,11 @@ export const descontoNoCaixa = seguro(async (req) => json(await aplicarDesconto(
 export const verClubeDaComanda = seguro(async (req) => {
   const id = new URL(req.url).searchParams.get("id") ?? "";
   return json(await verClubeNaComanda(obterBanco(), await ator(req), /^[0-9]{1,10}$/.test(id) ? Number(id) : -1));
+});
+// O Clube pelo QR da mesa (decisão 0072, parte 5e): o membro de cada celular da comanda (nome, alerta, pontos de hoje).
+export const verClubeDosCelularesDaMesa = seguro(async (req) => {
+  const id = new URL(req.url).searchParams.get("id") ?? "";
+  return json(await membrosDoClubeNaMesa(obterBanco(), await ator(req), /^[0-9]{1,10}$/.test(id) ? Number(id) : -1));
 });
 export const identificarClubeNaComanda = seguro(async (req) => json(await identificarNaComanda(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
 export const tirarClubeDaComanda = seguro(async (req) => json(await tirarDaComanda(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));

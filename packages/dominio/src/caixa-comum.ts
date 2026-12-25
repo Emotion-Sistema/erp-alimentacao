@@ -162,7 +162,18 @@ export type LinhaDaConta = {
    * quem ficou com ele.
    */
   premioDoClube?: boolean;
+  /**
+   * O desconto do Clube pelo app na mesa nesta linha (decisão 0072, parte 5e), já calculado pelo banco. Na divisão a linha vale
+   * o total menos ele (RC-20 §5b: o valor de cada item já vem com o desconto) e ele não é repartido entre os outros.
+   */
+  clubeDescontoCentavos?: number;
 };
+
+/** O motivo do desconto do Clube pelo app na mesa, na conta (parte 5e da 0072). */
+export const MOTIVO_DO_CLUBE_NA_MESA = "Clube E-MOTION (pedido pelo app na mesa)";
+/** H173: o desconto do caixa não soma com o do Clube da mesa; só entra se for maior (e então substitui). */
+export const clubeDaMesaEhMaior = (centavos: number) =>
+  `O desconto do Clube E-MOTION nos itens pedidos pelo app (${reais(centavos)}) é maior ou igual: vale o maior, fica o atual. Um desconto do caixa só entra se for maior, e então substitui o do Clube na conta inteira.`;
 
 export type ContaNoCaixa = {
   pedidoId: number;
@@ -170,6 +181,8 @@ export type ContaNoCaixa = {
   linhas: LinhaDaConta[];
   itensCentavos: number;
   desconto: DescontoDaConta | null;
+  /** O desconto do Clube pelo app na mesa que está dentro do desconto da conta (parte 5e da 0072); 0 sem ele. */
+  clubeDaMesaCentavos?: number;
   servicoPorcento: number;
   servicoCentavos: number;
   /** Taxa de entrega do pedido online (E27); 0 nos outros. */
@@ -291,8 +304,11 @@ export function partesPorPagador(
 ): { pagadores: ParteDoPagador[]; semDono: number; revisar: boolean } {
   // O prêmio do Clube na comanda (parte 5b da 0072) sai da partilha com o desconto dele: ninguém paga parte do prêmio do outro.
   const premio = todas.filter((l) => l.premioDoClube).reduce((t, l) => t + l.totalCentavos, 0);
-  const linhas = todas.filter((l) => !l.premioDoClube);
-  const descontoCentavos = Math.max(0, descontoTotal - premio);
+  // O desconto do Clube pelo app na mesa (parte 5e da 0072) fica na própria linha: quem paga a linha paga o valor com o
+  // desconto, e o desconto não é repartido entre os outros (RC-20 §5b).
+  const clube = todas.filter((l) => !l.premioDoClube).reduce((t, l) => t + (l.clubeDescontoCentavos ?? 0), 0);
+  const linhas = todas.filter((l) => !l.premioDoClube).map((l) => (l.clubeDescontoCentavos ? { ...l, totalCentavos: l.totalCentavos - l.clubeDescontoCentavos } : l));
+  const descontoCentavos = Math.max(0, descontoTotal - premio - clube);
   // Nomes iguais sem diferença de maiúsculas ("ana" e "Ana") são a mesma pessoa; vale a primeira grafia.
   const ordem: string[] = [];
   const itens = new Map<string, number>();
@@ -320,7 +336,8 @@ export function partesPorPagador(
     }
     let pesos = r.modo === "iguais" ? r.pagadores.map(() => 1) : r.pesos!;
     // Por valor que não fecha mais (item cancelado depois da divisão): vale em partes iguais.
-    if (r.modo === "valor" && pesos.reduce((a, b) => a + b, 0) !== l.totalCentavos) {
+    // Por valor, as partes somam o valor da linha sem o desconto do Clube da mesa (o que o caixa vê): repartem a linha com ele.
+    if (r.modo === "valor" && pesos.reduce((a, b) => a + b, 0) !== l.totalCentavos + (l.clubeDescontoCentavos ?? 0)) {
       revisar = true;
       pesos = r.pagadores.map(() => 1);
     }

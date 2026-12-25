@@ -2,7 +2,8 @@
 
 **Pedido do responsável (18/11/2026, ideia nº 11):** o cliente mira o QR Code da mesa e entra na
 mesma comanda do atendente; o que o cliente marca aparece para o atendente. Quando os dois terminam,
-o cliente toca **Encerrei**; o atendente vê que o cliente encerrou, confere os itens **em voz alta**
+o cliente toca **Confirmar com o atendente** (até 25/12/2026 o botão se chamava "Encerrei"); o atendente vê que o cliente
+pediu para confirmar, confere os itens **em voz alta**
 com ele e toca **Enviar para a cozinha**. Se houver erro, **Voltar ao cardápio**. Depois de enviado,
 o cliente não altera, mas pode **chamar o atendente** para ajustar. O cliente acompanha pelo celular
 o **tempo de preparo e as etapas** do pedido.
@@ -28,14 +29,16 @@ atendente) e o modelo de dados nasce na **E11** (pedido).
    aparelho do atendente, com o selo **"do cliente"**; o que o atendente lança aparece para o
    cliente. Cada um pode tirar o que ele mesmo marcou nesta rodada; o atendente pode tirar tudo.
    Observações por item (ex.: "sem cebola") também valem para os dois.
-4. **Cliente toca "Encerrei".** A parte dele fica travada; no atendente aparece
-   **"Cliente encerrou"** (com aviso e som curto), e o botão de conferência fica em destaque.
+4. **Cliente toca "Confirmar com o atendente"** (antes "Encerrei"; responsável, 25/12/2026). A parte dele fica travada; o
+   aparelho do atendente **vibra curto e mostra a faixa pequena "Para confirmar"** no topo, com a mesa e o nome, **sem
+   janela e sem tirar a tela da frente** (ele pode estar fazendo o pedido de outra pessoa); a mesa no mapa mostra o número
+   de quem pediu; na comanda, o selo **"Quer confirmar"** e o botão de conferência. (Decisão 0072, parte 5e, H180.)
 5. **Conferência em voz alta.** O atendente abre a tela **Conferir com o cliente**: a lista da
    rodada em letra grande, item por item, com quantidade e observação, quem marcou cada um e o
    total da rodada (se a casa mostrar preço, ver hipóteses).
    - **Tudo certo:** **Enviar para a cozinha**. A rodada vira pedido liberado para produção (RC-01):
      ticket nas telas do tipo certo (RC-10), baixa de estoque **uma única vez**, na mesma transação.
-   - **Algo errado:** **Voltar ao cardápio**. A rodada destrava para os dois, o "Encerrei" do cliente
+   - **Algo errado:** **Voltar ao cardápio**. A rodada destrava para os dois, o "Confirmar com o atendente" do cliente
      volta a desligado e a conferência recomeça quando ele encerrar de novo.
 6. **Depois de enviado, o cliente não altera.** Os itens enviados aparecem para ele como
    "Na cozinha", sem botão de tirar. Para mudar, o cliente toca **Chamar o atendente** (com o motivo
@@ -43,7 +46,7 @@ atendente) e o modelo de dados nasce na **E11** (pedido).
    aviso (RC-18). O ajuste é feito pelo atendente, pela regra da E13 (motivo obrigatório, aviso aos
    supervisores, movimento compensatório; nunca uma segunda baixa).
 7. **Pedir mais depois.** Com a mesa aberta, cliente e atendente podem começar uma **nova rodada**
-   (sobremesa, outro café): ela passa pelo mesmo "Encerrei" e pela mesma conferência.
+   (sobremesa, outro café): ela passa pelo mesmo "Confirmar com o atendente" e pela mesma conferência.
 8. **Acompanhar pelo celular** (RC-10 seção 8): por item, a etapa (Recebido, Na fila, Em preparo,
    Pronto, Entregue), o tempo previsto com contagem regressiva e o aviso quando fica pronto. Atualiza
    sozinho. O cliente nunca vê nome de funcionário, outra mesa nem dado interno.
@@ -53,7 +56,11 @@ atendente) e o modelo de dados nasce na **E11** (pedido).
    para avaliar), a sessão da mesa acaba no servidor e o link daquela comanda não aceita mais nada.
    O mesmo vale quando o atendente fecha ou transfere a mesa. Sair da mesa não desloga a conta do
    Clube (RC-21).
-10. **Entrar com o aplicativo E-MOTION:** na primeira vez, a página da mesa oferece "Entrar no Clube
+10. **Clube E-MOTION pelo QR (responsável, 25/12/2026; decisão 0072, parte 5e):** com a conta da loja logada no celular,
+   o pedido pela mesa é **pedido pelo app**: o desconto do Clube nos itens que o membro marca, os pontos quando o caixa marca
+   Pago, a troca de pontos por prêmio e "É para outra pessoa" nos itens (alergias). O pedido feito só com o atendente (o
+   código do Clube na comanda) tem só o alerta de alergia e a cortesia.
+11. **Entrar com o aplicativo E-MOTION:** na primeira vez, a página da mesa oferece "Entrar no Clube
    E-MOTION" (cadastro rápido, nunca obrigatório) e o desconto do aplicativo nos itens que o membro
    marca. Tudo no RC-21.
 
@@ -66,8 +73,8 @@ atendente) e o modelo de dados nasce na **E11** (pedido).
   naquele canal (RC-09; decisão 0016). Se um item acabar entre marcar e enviar, a conferência
   mostra "acabou" e o atendente troca com o cliente.
 - **Preço aplicado** fica gravado no pedido na hora do envio (regra do sistema).
-- **Tudo registrado:** quem marcou cada item (cliente, por aparelho, ou atendente), o "Encerrei", a
-  conferência, o envio e cada "Voltar ao cardápio", com horário (RC-17).
+- **Tudo registrado:** quem marcou cada item (cliente, por aparelho, ou atendente), o "Confirmar com o
+  atendente", a conferência, o envio e cada "Voltar ao cardápio", com horário (RC-17).
 
 ## 3. Segurança (é uma página pública)
 - O QR Code impresso leva a um endereço da **mesa** com um código longo e aleatório (não dá para
@@ -83,9 +90,9 @@ atendente) e o modelo de dados nasce na **E11** (pedido).
 ## 4. Telas
 - **Cliente (celular, página pública, marca E-MOTION com modo escuro do aparelho):** cardápio por
   categoria com busca, botão grande "Adicionar"; barra fixa embaixo "Na comanda (3)" que abre a
-  lista; botões **Encerrei** e **Chamar o atendente**; depois do envio, a linha do tempo de cada item.
+  lista; botões **Confirmar com o atendente** e **Chamar o atendente**; depois do envio, a linha do tempo de cada item.
 - **Atendente (aplicativo Atendimento, celular):** na mesa, a comanda ao vivo com os itens "do
-  cliente" e "do atendente"; selo "Cliente encerrou"; tela **Conferir com o cliente** em letra grande;
+  cliente" e "do atendente"; selo "Quer confirmar" e a faixa "Para confirmar" em qualquer tela; tela **Conferir com o cliente** em letra grande;
   **Enviar para a cozinha** (o botão cheio da tela) e **Voltar ao cardápio**; aviso de chamado.
 
 ## 5. Decisões do responsável (19/11/2026)
@@ -95,7 +102,7 @@ atendente) e o modelo de dados nasce na **E11** (pedido).
   pedido** no seu celular (aparece com o nome que digitar, ou "Cliente 1", "Cliente 2"; membro do
   Clube aparece com o nome do cadastro).
   - Todos os pedidos chegam ao atendente, separados por cliente, na mesma mesa.
-  - **Juntos ou separados:** cada cliente toca **Encerrei** quando termina. O atendente confere e
+  - **Juntos ou separados:** cada cliente toca **Confirmar com o atendente** quando termina. O atendente confere e
     envia para a cozinha **cada cliente separado** (quem já decidiu não espera os outros) ou **todos
     juntos** (a mesa toda sai junto da cozinha; com o "terminar juntos" do RC-10, nada esfria).
     O atendente escolhe na conferência; o padrão é juntos quando todos já encerraram.
@@ -178,7 +185,7 @@ Exemplo: dois amigos pedem uma porção para os dois, seja pelo QR de um deles o
 
 ## 7. Critérios de aceite
 1. Cliente e atendente marcam itens na mesma comanda e cada um vê o do outro em até 2 segundos.
-2. Cada celular é um cliente com o próprio pedido; a conferência de um cliente abre com o "Encerrei"
+2. Cada celular é um cliente com o próprio pedido; a conferência de um cliente abre com o "Confirmar com o atendente"
    dele; o atendente envia separado (por cliente) ou junto (a mesa toda); "Voltar ao cardápio"
    destrava só o cliente conferido.
 3. "Enviar para a cozinha" gera **um** ticket e **uma** baixa, mesmo com dois toques, dois aparelhos

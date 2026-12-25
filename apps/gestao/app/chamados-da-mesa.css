@@ -1,0 +1,14 @@
+/* "Para confirmar" (RC-20; responsável, 25/12/2026): faixa pequena e fixa no topo, sem janela. Só variáveis do tema. */
+.para-confirmar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px var(--espaco-2);
+  padding: 6px var(--espaco-4);
+  background: var(--cor-faixa-escura); color: var(--cor-faixa-escura-texto);
+  border-top: 1px solid var(--cor-linha);
+  font-size: var(--texto-pequeno);
+}
+.para-confirmar__rotulo { font-weight: var(--peso-forte); }
+.para-confirmar__chip {
+  display: inline-flex; align-items: center; min-height: 36px; padding: 0 12px; border-radius: 999px;
+  background: var(--cor-faixa-escura-texto); color: var(--cor-faixa-escura); font-weight: var(--peso-forte); text-decoration: none;
+}
+.para-confirmar__chip:focus-visible { outline: 3px solid var(--cor-primaria); outline-offset: 2px; }

@@ -1,7 +1,7 @@
 /**
  * Comanda pela mesa com o QR Code (E13 parte 3; RC-20; decisão 0034). Contra PostgreSQL real, só
  * dados fictícios. Critérios: o celular só marca com a comanda aberta, só mexe no que é dele, trava
- * no Encerrei, nunca envia; o envio do atendente baixa uma vez; código ou sessão inválidos não gravam.
+ * no "Confirmar com o atendente" (antes "Encerrei"), nunca envia; o envio do atendente baixa uma vez; código ou sessão inválidos não gravam.
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -21,6 +21,7 @@ import {
   lancarPelaMesa,
   limitarRequisicoes,
   marcarAcabou,
+  mesasOcupadas,
   mudarPelaMesa,
   registrarEntrada,
   salvarCategoria,
@@ -157,7 +158,7 @@ describe("cada celular é um cliente", () => {
     expect(await tirarPelaMesa(db, codigo, ana.segredo, { itemId: item })).toEqual({ itemId: item });
   });
 
-  it("Encerrei trava o celular e avisa; Voltar destrava; o envio do atendente baixa uma vez e libera para pedir mais", async () => {
+  it("\"Confirmar com o atendente\" (antes Encerrei) trava o celular e avisa (informativo, sem bipe); Voltar destrava; o envio do atendente baixa uma vez e libera para pedir mais", async () => {
     const codigo = await mesaComQr("m9");
     const prato = await pratoComEstoque(2000, "1000");
     const { pedidoId } = await abrirPedido(db, atendente, { tipo: "mesa", mesa: "m9" });
@@ -167,11 +168,14 @@ describe("cada celular é um cliente", () => {
     const { itemId, rodadaId } = await lancarPelaMesa(db, codigo, cel.segredo, { chave: chave(), produtoId: prato.id, quantidade: 1 });
     const dela = await lancarPelaMesa(db, codigo, out.segredo, { chave: chave(), produtoId: prato.id, quantidade: 2 });
     await Promise.all([encerrarPelaMesa(db, codigo, cel.segredo), encerrarPelaMesa(db, codigo, cel.segredo)]);
-    const avisos = await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = 'mesa.cliente_encerrou' AND (dados->>'pedidoId')::int = ${pedidoId}`.execute(db);
-    expect(avisos.rows[0]!.n).toBe(1);
-    expect((await erroDe(lancarPelaMesa(db, codigo, cel.segredo, { chave: chave(), produtoId: prato.id, quantidade: 1 }))).message).toMatch(/Encerrei/);
-    expect((await erroDe(mudarPelaMesa(db, codigo, cel.segredo, { itemId, quantidade: 4 }))).message).toMatch(/Encerrei/);
-    expect((await erroDe(tirarPelaMesa(db, codigo, cel.segredo, { itemId }))).message).toMatch(/Encerrei/);
+    const avisos = await sql<{ prioridade: string; texto: string }>`SELECT prioridade, texto FROM aviso WHERE tipo = 'mesa.cliente_encerrou' AND (dados->>'pedidoId')::int = ${pedidoId}`.execute(db);
+    expect(avisos.rows).toEqual([{ prioridade: "informativo", texto: expect.stringMatching(/^Mesa 9( \(.*\))?: Cliente 1 pediu para confirmar o pedido com o atendente\.$/) }]);
+    // A faixa do atendente e o mapa leem quem pediu para confirmar.
+    const ocupada = (await mesasOcupadas(db, atendente)).find((m) => m.pedidoId === pedidoId)!;
+    expect(ocupada).toMatchObject({ nome: expect.stringMatching(/^Mesa 9/), paraConfirmar: [{ sessaoId: expect.any(Number), rotulo: "Cliente 1", desde: expect.any(String) }] });
+    expect((await erroDe(lancarPelaMesa(db, codigo, cel.segredo, { chave: chave(), produtoId: prato.id, quantidade: 1 }))).message).toMatch(/pediu para confirmar com o atendente/);
+    expect((await erroDe(mudarPelaMesa(db, codigo, cel.segredo, { itemId, quantidade: 4 }))).message).toMatch(/pediu para confirmar com o atendente/);
+    expect((await erroDe(tirarPelaMesa(db, codigo, cel.segredo, { itemId }))).message).toMatch(/pediu para confirmar com o atendente/);
     let c = await verPedido(db, atendente, pedidoId);
     expect(c.clientes.map((x) => [x.rotulo, x.encerrou])).toEqual([["Cliente 1", true], ["Bia", false]]);
     // Voltar ao cardápio: destrava só este celular.

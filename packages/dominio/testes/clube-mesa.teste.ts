@@ -1,0 +1,671 @@
+/**
+ * Clube E-MOTION, parte 5e: o Clube no QR da mesa (S12, RC-20, RC-21; decisão 0072, H170 a H184; migração 0112; decisão do
+ * responsável de 25/12/2026, "Plano da mesa ok"). Contra PostgreSQL real, com os papéis da implantação: a página da mesa e a
+ * conta do cliente pelo `erp_loja`, a comanda, o caixa e a produção pelo `erp_app`; várias conexões nas disputas. Só dados
+ * fictícios (CPF de teste).
+ * Cobre: ligar o celular à conta (ao entrar com a conta logada, depois, repetir, sem conta, não membro, outra conta, a mesma
+ * conta em dois celulares, Clube desligado); o desconto só nos itens do membro e da categoria do Clube, gravado no envio com
+ * a versão (nunca nos itens de outro celular nem nos do atendente), o teto, fora do horário; a conta e a divisão (o desconto
+ * fica no item); o desconto do caixa (o maior; o menor recusado; tirar devolve o do Clube); os pontos no Pago (por conta, os
+ * itens de cada um, uma vez; estorno na reabertura; paga de novo; com o membro do código na mesma comanda); o teto de 2
+ * comandas por dia (rajada, também com o código na comanda); a troca de pontos pela mesa (a chave, tirar antes da cozinha
+ * devolve, 3 por membro, saldo para uma só em disputa, só a conta logada, desconto do caixa recusa); as alergias por item
+ * (titular por padrão, "para outra pessoa" só antes, na comanda e no ticket); RC-01 (uma baixa, um ticket); "só o caixa
+ * marca Pago"; os papéis (ninguém grava direto; a loja só pelas funções).
+ */
+import { randomUUID } from "node:crypto";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { criarBanco, sql, type Banco } from "@erp/banco";
+import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
+import {
+  abrirCaixa,
+  abrirPedido,
+  aplicarDesconto,
+  calcularConta,
+  CLUBE_NA_MESA_EM_OUTRO_CELULAR,
+  CLUBE_NA_MESA_NAO_MEMBRO,
+  CLUBE_NA_MESA_OUTRA_CONTA,
+  CLUBE_NA_MESA_SO_SEU,
+  clubeDaMesaEhMaior,
+  codigoDoClubeParaComanda,
+  conferirEstoque,
+  contaDaSessao,
+  cpfFicticio,
+  criarTerminal,
+  criarUsuario,
+  dividirConta,
+  encerrarPelaMesa,
+  ENCERROU,
+  entrarComCodigo,
+  entrarNaMesa,
+  entrarNoClube,
+  enviadorSimulado,
+  enviarRodada,
+  estornarPagamento,
+  gerarQrDaMesa,
+  identificarNaComanda,
+  lancarItem,
+  lancarPelaMesa,
+  ligarClubePelaMesa,
+  marcarParaOutraPessoa,
+  membrosDoClubeNaMesa,
+  MOTIVO_DO_CLUBE_NA_MESA,
+  mudarPelaMesa,
+  painelDaProducao,
+  paraOutraPessoaPelaMesa,
+  pedirCodigoDeEntrada,
+  receberPagamento,
+  registrarEntrada,
+  salvarCategoria,
+  salvarFicha,
+  salvarIngrediente,
+  salvarPremio,
+  salvarProduto,
+  salvarRegrasDoClube,
+  salvarTipoDeProducao,
+  sairDoClube,
+  SENHA_DE_TESTE,
+  situacaoDoCaixa,
+  tirarPelaMesa,
+  trocarPontosPelaMesa,
+  verMesaPublica,
+  VERSAO_DO_ACEITE,
+  VERSAO_DO_ACEITE_DAS_ALERGIAS,
+  VERSAO_DO_ACEITE_DO_CLUBE,
+  type Ator,
+} from "../src/index";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, prepararDados, telefoneDeTeste } from "./apoio";
+
+let db: Banco;
+let loja: Banco;
+let outraLoja: Banco;
+let app: Banco;
+let outroApp: Banco;
+let socio: Ator;
+let atendente: Ator;
+let supervisor: Ator;
+let caixa: Ator;
+let cozinheira: Ator;
+let prato: number;
+let suco: number;
+let cafe: number;
+let premioSuco: number;
+let catClube: number;
+const s = randomUUID().slice(0, 6).replace(/[^a-z0-9]/g, "x");
+let n = 0;
+const nome = (b: string) => `${b} ${s} ${++n}`;
+const ch = () => `mesa-clube-${s}-${++n}-${randomUUID().slice(0, 8)}`;
+const TODO_DIA = [1, 2, 3, 4, 5, 6, 7].map((dia) => ({ dia, modo: "todo_horario", inicio: null, fim: null }));
+let REGRAS: Record<string, unknown>;
+const ENDERECO = { rua: "Rua da Mesa", numero: "12", bairro: "Centro", cidade: "Juiz de Fora", uf: "MG" };
+const sup = { login: `mesaclube.sup.${s}`, senha: SENHA_DE_TESTE };
+const negado = /permission denied|permissão negada/;
+const MESAS = ["m7", "m8", "m9", "m10", "m11"];
+
+async function erroDe(p: Promise<unknown>): Promise<{ codigo?: string; message: string; code?: string }> {
+  try {
+    await p;
+  } catch (e) {
+    return e as { codigo?: string; message: string };
+  }
+  throw new Error("era esperado um erro");
+}
+function bancoDoApp(): Banco {
+  const u = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
+  u.searchParams.set("options", "-c role=erp_app");
+  return criarBanco(u.href, 4);
+}
+
+beforeAll(async () => {
+  db = bancoDeTeste();
+  await prepararDados(db);
+  await abrirSempre(db);
+  await sql`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN CREATE ROLE erp_app NOLOGIN; END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN CREATE ROLE erp_worker NOLOGIN; END IF; END $$`.execute(db);
+  await sql.raw(PERMISSOES_DAS_TABELAS).execute(db);
+  app = bancoDoApp();
+  outroApp = bancoDoApp();
+  loja = await bancoDaLoja(db);
+  outraLoja = await bancoDaLoja(db);
+  socio = await atorDoCargo(db, "gerente_geral");
+  atendente = await atorDoCargo(db, "atendente");
+  supervisor = await atorDoCargo(db, "supervisor");
+  cozinheira = await atorDoCargo(db, "cozinheira");
+  await criarUsuario(db, socio, { cpf: cpfFicticio(), nome: `Sup mesa ${s}`, login: sup.login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
+  const login = `mesaclube.cx.${s}`;
+  await criarUsuario(db, socio, { cpf: cpfFicticio(), nome: `Caixa mesa ${s}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+  caixa = await atorDoCargo(db, "caixa", login);
+  const t = (await criarTerminal(db, socio, { nome: `Mesa Clube ${s}` })).id;
+  await abrirCaixa(db, caixa, { terminalId: t, fundo: { "5000": 2 }, checklist: (await situacaoDoCaixa(db, caixa)).checklist, chave: ch() });
+  catClube = (await salvarCategoria(db, socio, { nome: `Mesa Clube ${s}` })).id;
+  const catFora = (await salvarCategoria(db, socio, { nome: `Mesa Fora ${s}` })).id;
+  const chapa = (await salvarTipoDeProducao(db, socio, { nome: `Chapa Mesa ${s}`, area: "cozinha" })).id;
+  const carne = (await salvarIngrediente(db, socio, { nome: nome("Carne Mesa"), unidadeBase: "g", area: "cozinha" })).id;
+  await registrarEntrada(db, socio, { itens: [{ ingredienteId: carne, quantidade: "100000", local: "em_uso", valorCentavos: 1000 }] });
+  prato = (await salvarProduto(db, socio, { nome: nome("Prato Mesa"), categoriaId: catClube, precoCentavos: 4550, tipoProducaoId: chapa, tempoPreparoMin: 10 })).id;
+  suco = (await salvarProduto(db, socio, { nome: nome("Suco Mesa"), categoriaId: catClube, precoCentavos: 1000, tipoProducaoId: chapa, tempoPreparoMin: 2 })).id;
+  cafe = (await salvarProduto(db, socio, { nome: nome("Café Mesa"), categoriaId: catFora, precoCentavos: 700, tipoProducaoId: chapa, tempoPreparoMin: 2 })).id;
+  for (const p of [prato, suco, cafe]) await salvarFicha(db, socio, { tipo: "produto", produtoId: p, receita: { rende: "1", itens: [{ ingredienteId: carne, quantidade: "10" }] } });
+  // 10% nos itens da categoria do Clube, sem teto, 1 ponto por real, todo dia.
+  REGRAS = { ligado: true, descontoPb: 1000, todasAsCategorias: false, categorias: [catClube], tetoDescontoCentavos: null, pontosPorReal: 1, pontosValidadeMeses: 12, horarios: TODO_DIA };
+  await salvarRegrasDoClube(db, socio, REGRAS);
+  premioSuco = (await salvarPremio(db, socio, { nome: nome("Suco do Clube"), pontos: 40, produtoId: suco })).id;
+});
+afterEach(async () => {
+  expect(await conferirEstoque(db)).toEqual([]);
+});
+afterAll(async () => {
+  await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) SELECT unnest(${criadas}::int[]), 'cancelado', ${socio.usuarioId}
+    ON CONFLICT (pedido_id) DO NOTHING`.execute(db);
+  await salvarRegrasDoClube(db, socio, { ...REGRAS, ligado: false, pontosPorReal: 0 });
+  await sql`INSERT INTO caixa_fechamento (sessao_id, contado_centavos, contado_detalhe, deixado_centavos, deixado_detalhe, chave, por)
+    SELECT s.id, 0, '{}', 0, '{}', 'fim-mesaclube-' || s.id, s.operador_id FROM caixa_sessao s JOIN usuario u ON u.id = s.operador_id
+    WHERE s.fechada_em IS NULL AND u.login = ${`mesaclube.cx.${s}`}`.execute(db);
+  await sql`UPDATE caixa_sessao s SET fechada_em = clock_timestamp() FROM usuario u WHERE u.id = s.operador_id AND s.fechada_em IS NULL AND u.login = ${`mesaclube.cx.${s}`}`.execute(db);
+  await abrirSempre(db);
+  for (const b of [loja, outraLoja, app, outroApp]) await b.destroy();
+  await db.destroy();
+});
+
+async function novaConta() {
+  const email = `mesaclube.${s}.${++n}@exemplo.com`;
+  const { codigoDeTeste } = await pedirCodigoDeEntrada(loja, { email }, enviadorSimulado);
+  const r = await entrarComCodigo(loja, { email, codigo: codigoDeTeste, cadastro: { nome: `Ana Mesa ${s}`, telefone: telefoneDeTeste(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
+  if (!r.entrou) throw new Error("não entrou");
+  return { email, segredo: r.segredo, contaId: (await contaDaSessao(loja, r.segredo))!.contaId };
+}
+type Conta = Awaited<ReturnType<typeof novaConta>>;
+async function membro(alergias: { alergenicos: string[]; outra: boolean } | null = null): Promise<Conta> {
+  const c = await novaConta();
+  await entrarNoClube(
+    loja,
+    c.segredo,
+    {
+      cpf: cpfFicticio(),
+      nascimento: "1990-03-10",
+      cep: "36010-010",
+      endereco: { ...ENDERECO, complemento: complementoDeTeste() },
+      ...(alergias ? { alergias } : {}),
+      aceites: { clube: VERSAO_DO_ACEITE_DO_CLUBE, ...(alergias ? { alergias: VERSAO_DO_ACEITE_DAS_ALERGIAS } : {}) },
+    },
+    { ip: `198.51.100.${++n % 250}` },
+  );
+  return c;
+}
+
+const criadas: number[] = [];
+/** A mesa livre (fecha o que estiver aberto nela, como o caixa faria), com QR novo e a comanda aberta pelo atendente. */
+async function mesaAberta(mesa: string, extra: { servico?: number } = {}) {
+  await sql`INSERT INTO pedido_fim (pedido_id, situacao, por)
+    SELECT p.id, 'cancelado', ${socio.usuarioId} FROM pedido p WHERE p.mesa = ${mesa} AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)`.execute(db);
+  const codigo = (await gerarQrDaMesa(db, supervisor, { mesa })).codigo;
+  const { pedidoId } = await abrirPedido(app, atendente, { tipo: "mesa", mesa });
+  if (extra.servico !== undefined) {
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`UPDATE pedido SET servico_porcento = ${extra.servico} WHERE id = ${pedidoId}`.execute(trx);
+    });
+  }
+  criadas.push(pedidoId);
+  return { codigo, pedidoId };
+}
+/** Um celular entra na mesa (com a conta logada, se houver). */
+const celular = async (codigo: string, nomeDoCliente: string, conta: Conta | null = null) => {
+  const r = await entrarNaMesa(loja, codigo, { nome: nomeDoCliente }, null, conta?.segredo ?? null);
+  return { ...r, conta };
+};
+type Celular = Awaited<ReturnType<typeof celular>>;
+const marcar = (codigo: string, c: Celular, produtoId: number, quantidade = 1) => lancarPelaMesa(loja, codigo, c.segredo, { chave: ch(), produtoId, quantidade });
+const rodadaAberta = async (pedidoId: number) => (await sql<{ id: number }>`SELECT id FROM pedido_rodada WHERE pedido_id = ${pedidoId} AND estado <> 'enviada'`.execute(db)).rows[0]!.id;
+const enviar = async (pedidoId: number) => enviarRodada(app, atendente, { pedidoId, rodadaId: await rodadaAberta(pedidoId) });
+const pagarTudo = async (pedidoId: number) => {
+  const c = await calcularConta(app, pedidoId);
+  return receberPagamento(app, caixa, { pedidoId, forma: "pix", valorCentavos: c.saldoCentavos, chave: ch() });
+};
+type Mov = { tipo: string; pontos: number; conta_evento_id: number | null; pedido_item_id: number | null };
+const extrato = async (contaId: number) =>
+  (await sql<Mov>`SELECT tipo, pontos, conta_evento_id, pedido_item_id FROM clube_ponto_movimento WHERE conta_id = ${contaId} ORDER BY id`.execute(db)).rows;
+const saldo = async (contaId: number) => (await sql<{ s: number }>`SELECT coalesce(sum(pontos), 0)::int AS s FROM clube_ponto_movimento WHERE conta_id = ${contaId}`.execute(db)).rows[0]!.s;
+async function darPontos(contaId: number, pontos: number) {
+  await db.transaction().execute(async (trx) => {
+    await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+    await sql`INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, expira_em, presente, presente_ref, por)
+      VALUES (${contaId}, 'presente', ${pontos}, now() + interval '30 days', 'sentimos_falta', ${`membro:${contaId}${++n}`.slice(0, 17)}, (SELECT id FROM usuario WHERE login = 'sistema.loja_online'))`.execute(trx);
+  });
+}
+const baixas = async (pedidoId: number) =>
+  (await sql<{ n: number }>`SELECT count(*)::int AS n FROM estoque_movimento WHERE origem_tipo = 'pedido' AND origem_id = ${String(pedidoId)}`.execute(db)).rows[0]!.n;
+const tickets = async (pedidoId: number) =>
+  (await sql<{ n: number }>`SELECT count(*)::int AS n FROM producao_ticket t JOIN pedido_rodada r ON r.id = t.rodada_id WHERE r.pedido_id = ${pedidoId}`.execute(db)).rows[0]!.n;
+const ligacoes = async (contaId: number) =>
+  (await sql<{ pedido_id: number; ganha_pontos: boolean }>`SELECT pedido_id, ganha_pontos FROM mesa_sessao_clube WHERE conta_id = ${contaId} ORDER BY id`.execute(db)).rows;
+const donos = async (pedidoId: number) =>
+  (
+    await sql<{ item: number; conta_id: number; desconto_pb: number; versao: boolean }>`
+      SELECT k.pedido_item_id AS item, k.conta_id, k.desconto_pb, k.versao_id IS NOT NULL AS versao FROM pedido_item_clube k JOIN pedido_item i ON i.id = k.pedido_item_id
+      JOIN pedido_rodada r ON r.id = i.rodada_id WHERE r.pedido_id = ${pedidoId} ORDER BY k.pedido_item_id`.execute(db)
+  ).rows;
+
+describe("ligar o celular da mesa à conta do Clube", () => {
+  it("liga ao entrar com a conta logada; sem conta, ou não membro, entra como sempre; ligar depois; repetir dá o mesmo", async () => {
+    const { codigo, pedidoId } = await mesaAberta(MESAS[0]!);
+    const ana = await membro();
+    const a = await celular(codigo, "Ana", ana);
+    expect(a.clube).toEqual({ ligado: true, ganhaPontos: true });
+    expect((await verMesaPublica(loja, codigo, a.segredo, ana.segredo)).clube).toMatchObject({ situacao: "ligado", nome: "Ana", percentual: "10%", ganhaPontos: true, temAlergias: false });
+    // Sem conta: entra como sempre e vê o convite (nunca obrigatório).
+    const bia = await celular(codigo, "Bia");
+    expect(bia.clube).toBeUndefined();
+    expect((await verMesaPublica(loja, codigo, bia.segredo, null)).clube).toEqual({ situacao: "entrar_na_conta" });
+    // Conta que não é do Clube: o convite para entrar no Clube; ligar é recusado.
+    const naoMembro = await novaConta();
+    expect((await verMesaPublica(loja, codigo, bia.segredo, naoMembro.segredo)).clube).toEqual({ situacao: "entrar_no_clube" });
+    expect((await erroDe(ligarClubePelaMesa(loja, codigo, bia.segredo, naoMembro.segredo))).message).toBe(CLUBE_NA_MESA_NAO_MEMBRO);
+    // Entrou na conta depois de entrar na mesa: "Usar meu Clube nesta mesa".
+    const bruna = await membro();
+    expect((await verMesaPublica(loja, codigo, bia.segredo, bruna.segredo)).clube).toEqual({ situacao: "pode_ligar" });
+    expect(await ligarClubePelaMesa(loja, codigo, bia.segredo, bruna.segredo)).toEqual({ ligado: true, ganhaPontos: true });
+    expect(await ligarClubePelaMesa(loja, codigo, bia.segredo, bruna.segredo)).toEqual({ ligado: true, ganhaPontos: true });
+    expect(await ligacoes(bruna.contaId)).toEqual([{ pedido_id: pedidoId, ganha_pontos: true }]);
+    // O mesmo celular com outra conta: recusado; outra conta logada vê "outra_conta" (os benefícios continuam na de antes).
+    expect((await erroDe(ligarClubePelaMesa(loja, codigo, bia.segredo, ana.segredo))).message).toBe(CLUBE_NA_MESA_OUTRA_CONTA);
+    expect((await verMesaPublica(loja, codigo, bia.segredo, ana.segredo)).clube).toEqual({ situacao: "outra_conta" });
+    expect((await verMesaPublica(loja, codigo, bia.segredo, null)).clube).toEqual({ situacao: "outra_conta" });
+    // A mesma conta em outro celular da mesma comanda: recusado (H172).
+    const outroCelular = await celular(codigo, "Ana de novo");
+    expect((await erroDe(ligarClubePelaMesa(loja, codigo, outroCelular.segredo, ana.segredo))).message).toBe(CLUBE_NA_MESA_EM_OUTRO_CELULAR);
+    // Sem celular válido, sem conta: nada é gravado.
+    expect((await erroDe(ligarClubePelaMesa(loja, codigo, "x".repeat(32), ana.segredo))).codigo).toBe("nao_autenticado");
+    expect((await erroDe(ligarClubePelaMesa(loja, codigo, outroCelular.segredo, null))).codigo).toBe("nao_autenticado");
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM mesa_sessao_clube WHERE pedido_id = ${pedidoId}`.execute(db)).rows[0]!.n).toBe(2);
+  });
+
+  it("Clube desligado: não liga; a mesa paga: o celular sai e não liga mais", async () => {
+    const { codigo, pedidoId } = await mesaAberta(MESAS[1]!);
+    const ana = await membro();
+    const a = await celular(codigo, "Ana");
+    await salvarRegrasDoClube(db, socio, { ...REGRAS, ligado: false });
+    try {
+      expect((await verMesaPublica(loja, codigo, a.segredo, ana.segredo)).clube).toEqual({ situacao: "desligado" });
+      expect((await erroDe(ligarClubePelaMesa(loja, codigo, a.segredo, ana.segredo))).message).toMatch(/pausado/);
+    } finally {
+      await salvarRegrasDoClube(db, socio, REGRAS);
+    }
+    await marcar(codigo, a, suco);
+    await enviar(pedidoId);
+    await pagarTudo(pedidoId);
+    expect((await erroDe(ligarClubePelaMesa(loja, codigo, a.segredo, ana.segredo))).codigo).toBe("nao_autenticado");
+    expect(await ligacoes(ana.contaId)).toEqual([]);
+  });
+});
+
+describe("o desconto do Clube só nos itens do membro (gravado no envio, com a versão)", () => {
+  it("desconto no prato da Ana (categoria do Clube); nada no café dela (fora), nos itens da Bia nem nos do atendente; a conta e a divisão", async () => {
+    const { codigo, pedidoId } = await mesaAberta(MESAS[0]!, { servico: 0 });
+    const ana = await membro();
+    const a = await celular(codigo, "Ana", ana);
+    const b = await celular(codigo, "Bia");
+    const pa = await marcar(codigo, a, prato);
+    const ca = await marcar(codigo, a, cafe);
+    const pb = await marcar(codigo, b, prato);
+    const at = await lancarItem(app, atendente, { pedidoId, produtoId: suco, quantidade: 1 });
+    // A prévia no celular da Ana (o que vale é o do envio).
+    const antes = await verMesaPublica(loja, codigo, a.segredo, ana.segredo);
+    expect(antes.clube).toMatchObject({ situacao: "ligado", previstoCentavos: 455 });
+    await encerrarPelaMesa(loja, codigo, a.segredo);
+    await encerrarPelaMesa(loja, codigo, b.segredo);
+    await enviar(pedidoId);
+    // O banco gravou o dono e o desconto de cada item do celular ligado, com a versão; nada nos outros.
+    expect(await donos(pedidoId)).toEqual([
+      { item: pa.itemId, conta_id: ana.contaId, desconto_pb: 1000, versao: true },
+      { item: ca.itemId, conta_id: ana.contaId, desconto_pb: 0, versao: true },
+    ]);
+    expect((await sql<{ item: number; c: number }>`SELECT pedido_item_id AS item, desconto_centavos AS c FROM clube_mesa_descontos(${pedidoId})`.execute(app)).rows).toEqual([{ item: pa.itemId, c: 455 }]);
+    const c = await calcularConta(app, pedidoId);
+    expect(c).toMatchObject({ itensCentavos: 4550 + 700 + 4550 + 1000, clubeDaMesaCentavos: 455, totalCentavos: 10800 - 455 });
+    expect(c.desconto).toMatchObject({ tipo: "valor", centavos: 455, motivo: MOTIVO_DO_CLUBE_NA_MESA, autorizadoPor: "Clube E-MOTION" });
+    expect(c.linhas.find((l) => l.itemId === pa.itemId)?.clubeDescontoCentavos).toBe(455);
+    expect(c.linhas.filter((l) => l.clubeDescontoCentavos).map((l) => l.itemId)).toEqual([pa.itemId]);
+    expect(c.linhas.find((l) => l.itemId === pb.itemId)?.clubeDescontoCentavos).toBeUndefined();
+    // O celular: a Ana vê o desconto no prato dela e o total dela; a Bia, nada.
+    const va = await verMesaPublica(loja, codigo, a.segredo, ana.segredo);
+    expect(va.naCozinha.filter((i) => i.meu).map((i) => i.clubeCentavos)).toEqual([455, 0]);
+    expect(va.meuTotalCentavos).toBe(4550 - 455 + 700);
+    const vb = await verMesaPublica(loja, codigo, b.segredo, null);
+    expect(vb.meuTotalCentavos).toBe(4550);
+    expect(JSON.stringify(vb.naCozinha.filter((i) => !i.meu))).not.toContain("clubeCentavos");
+    // A divisão por cliente: o desconto do Clube fica no item da Ana (não se reparte com a Bia).
+    expect(c.pagadores.map((p) => [p.pagador, p.totalCentavos])).toEqual(
+      expect.arrayContaining([
+        ["Ana", 4550 - 455 + 700],
+        ["Bia", 4550],
+      ]),
+    );
+    // Dividir o prato da Ana em partes iguais com a Bia: as duas pagam a metade do prato COM o desconto.
+    await dividirConta(app, caixa, { pedidoId, regras: [{ itemId: pa.itemId, modo: "iguais", pagadores: ["Ana", "Bia"], pesos: null }], chave: ch() });
+    const d = await calcularConta(app, pedidoId);
+    const parte = (q: string) => d.pagadores.find((p) => p.pagador === q)!.totalCentavos;
+    expect(parte("Ana") + parte("Bia")).toBe(Math.ceil(4095 / 2) + Math.floor(4095 / 2) + 700 + 4550);
+    expect(d.pagadores.reduce((t, p) => t + p.totalCentavos, 0)).toBe(d.totalCentavos);
+    // Por valor: as partes somam o prato sem o desconto (o que o caixa vê) e repartem o prato com o desconto.
+    await dividirConta(app, caixa, { pedidoId, regras: [{ itemId: pa.itemId, modo: "valor", pagadores: ["Ana", "Bia"], pesos: [3550, 1000] }], chave: ch() });
+    const v = await calcularConta(app, pedidoId);
+    expect(v.divisaoParaRevisar).toBe(false);
+    expect(v.pagadores.reduce((t, p) => t + p.totalCentavos, 0)).toBe(v.totalCentavos);
+    expect(at.itemId).toBeGreaterThan(0);
+  });
+
+  it("o teto da versão por membro na comanda (todas as rodadas); fora do horário, o item vai sem desconto mas continua do membro", async () => {
+    const { codigo, pedidoId } = await mesaAberta(MESAS[1]!, { servico: 0 });
+    await salvarRegrasDoClube(db, socio, { ...REGRAS, tetoDescontoCentavos: 600 });
+    try {
+      const ana = await membro();
+      const a = await celular(codigo, "Ana", ana);
+      await marcar(codigo, a, prato); // 455
+      await enviar(pedidoId);
+      await marcar(codigo, a, prato); // mais 455, o teto 600
+      await enviar(pedidoId);
+      const d = (await sql<{ c: number }>`SELECT desconto_centavos AS c FROM clube_mesa_descontos(${pedidoId}) ORDER BY pedido_item_id`.execute(app)).rows.map((x) => x.c);
+      expect(d.reduce((t, x) => t + x, 0)).toBe(600);
+      expect((await calcularConta(app, pedidoId)).clubeDaMesaCentavos).toBe(600);
+      // Fora do horário do desconto (hoje sem desconto): o item é do membro, sem desconto.
+      const dia = (await sql<{ d: number }>`SELECT extract(isodow FROM now() AT TIME ZONE coalesce((SELECT fuso_horario FROM unidade WHERE id = ${atendente.unidadeId}), 'America/Sao_Paulo'))::int AS d`.execute(db)).rows[0]!.d;
+      await salvarRegrasDoClube(db, socio, { ...REGRAS, horarios: TODO_DIA.map((h) => (h.dia === dia ? { ...h, modo: "sem_desconto" } : h)) });
+      const s3 = await marcar(codigo, a, suco);
+      expect((await verMesaPublica(loja, codigo, a.segredo, ana.segredo)).clube).toMatchObject({ situacao: "ligado", aviso: "O desconto do Clube não vale hoje.", previstoCentavos: 0 });
+      await enviar(pedidoId);
+      expect((await donos(pedidoId)).find((x) => x.item === s3.itemId)).toMatchObject({ conta_id: ana.contaId, desconto_pb: 0 });
+    } finally {
+      await salvarRegrasDoClube(db, socio, REGRAS);
+    }
+  });
+
+  it("o desconto do caixa não soma: o menor (ou igual) é recusado; o maior substitui o do Clube; tirar devolve o do Clube", async () => {
+    const { codigo, pedidoId } = await mesaAberta(MESAS[2]!, { servico: 0 });
+    const ana = await membro();
+    const a = await celular(codigo, "Ana", ana);
+    await marcar(codigo, a, prato, 2); // 910 de desconto
+    await lancarItem(app, atendente, { pedidoId, produtoId: cafe, quantidade: 1 });
+    await enviar(pedidoId);
+    expect((await calcularConta(app, pedidoId)).clubeDaMesaCentavos).toBe(910);
+    expect((await erroDe(aplicarDesconto(app, caixa, { pedidoId, tipo: "valor", valorCentavos: 500, motivo: "Cliente da casa", autorizacao: sup, chave: ch() }))).message).toBe(clubeDaMesaEhMaior(910));
+    expect((await erroDe(aplicarDesconto(app, caixa, { pedidoId, tipo: "valor", valorCentavos: 910, motivo: "Cliente da casa", autorizacao: sup, chave: ch() }))).message).toBe(clubeDaMesaEhMaior(910));
+    // 15% da conta (9800) = 1470: maior, substitui.
+    await aplicarDesconto(app, caixa, { pedidoId, tipo: "porcento", porcento: 15, motivo: "Cliente da casa", autorizacao: sup, chave: ch() });
+    const c = await calcularConta(app, pedidoId);
+    expect(c).toMatchObject({ clubeDaMesaCentavos: 0, desconto: { tipo: "porcento", centavos: 1470 } });
+    expect(c.linhas.some((l) => l.clubeDescontoCentavos)).toBe(false);
+    // Tirar o desconto do caixa: o do Clube volta.
+    await aplicarDesconto(app, caixa, { pedidoId, tipo: "nenhum", motivo: "Engano no desconto", autorizacao: sup, chave: ch() });
+    expect((await calcularConta(app, pedidoId)).clubeDaMesaCentavos).toBe(910);
+  });
+
+  it("saiu do Clube antes do envio: os itens vão sem dono e sem desconto", async () => {
+    const { codigo, pedidoId } = await mesaAberta(MESAS[3]!);
+    const ana = await membro();
+    const a = await celular(codigo, "Ana", ana);
+    await marcar(codigo, a, prato);
+    // Pelo caminho da loja (o que a pessoa faz em "Sua conta").
+    await sairDoClube(loja, ana.segredo, { confirmar: true });
+    await enviar(pedidoId);
+    expect(await donos(pedidoId)).toEqual([]);
+    expect((await calcularConta(app, pedidoId)).clubeDaMesaCentavos).toBe(0);
+  });
+});
+
+describe("os pontos no Pago do caixa (por conta, pelos itens de cada um)", () => {
+  it("só o membro, pelos itens dele, uma vez; reaberta sai (compensatório); paga de novo, entra de novo; sem a taxa de serviço", async () => {
+    const { codigo, pedidoId } = await mesaAberta(MESAS[0]!, { servico: 10 });
+    const ana = await membro();
+    const a = await celular(codigo, "Ana", ana);
+    const b = await celular(codigo, "Bia");
+    await marcar(codigo, a, prato);
+    await marcar(codigo, a, cafe);
+    await marcar(codigo, b, prato);
+    await enviar(pedidoId);
+    const c = await calcularConta(app, pedidoId);
+    expect(c).toMatchObject({ itensCentavos: 9800, desconto: { centavos: 455 }, servicoCentavos: 935 });
+    await pagarTudo(pedidoId);
+    // A base: 9345 (sem o serviço); a Ana fica com a parte dos itens dela (4795) = 47 pontos. A Bia não é do Clube.
+    expect((await extrato(ana.contaId)).map((x) => [x.tipo, x.pontos])).toEqual([["ganho", 47]]);
+    // Só o caixa marca Pago: nada do Clube da mesa cria pagamento.
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_pagamento WHERE pedido_id = ${pedidoId}`.execute(db)).rows[0]!.n).toBe(1);
+    const pg = (await sql<{ id: number }>`SELECT id FROM pedido_pagamento WHERE pedido_id = ${pedidoId}`.execute(db)).rows[0]!.id;
+    await estornarPagamento(app, caixa, { pagamentoId: pg, motivo: "Errado", autorizacao: sup });
+    expect((await extrato(ana.contaId)).map((x) => [x.tipo, x.pontos])).toEqual([["ganho", 47], ["estorno", -47]]);
+    await pagarTudo(pedidoId);
+    expect((await extrato(ana.contaId)).map((x) => [x.tipo, x.pontos])).toEqual([["ganho", 47], ["estorno", -47], ["ganho", 47]]);
+    expect(await saldo(ana.contaId)).toBe(47);
+  });
+
+  it("dois membros pelo celular e um pelo código na mesma comanda: cada um pelos seus itens; o do código fica com o resto", async () => {
+    const { codigo, pedidoId } = await mesaAberta(MESAS[1]!, { servico: 0 });
+    const [ana, bruna, carla] = [await membro(), await membro(), await membro()];
+    const a = await celular(codigo, "Ana", ana);
+    const b = await celular(codigo, "Bruna", bruna);
+    const d = await celular(codigo, "Dani");
+    await identificarNaComanda(app, atendente, { pedidoId, codigo: (await codigoDoClubeParaComanda(loja, carla.segredo, {})).codigo });
+    await marcar(codigo, a, prato); // 4550 - 455 = 4095 -> 40
+    await marcar(codigo, b, suco, 3); // 3000 - 300 = 2700 -> 27
+    await marcar(codigo, d, prato); // 4550 (da Carla, pelo código)
+    await lancarItem(app, atendente, { pedidoId, produtoId: cafe, quantidade: 1 }); // 700 (da Carla)
+    await enviar(pedidoId);
+    expect((await calcularConta(app, pedidoId)).clubeDaMesaCentavos).toBe(755);
+    await pagarTudo(pedidoId);
+    expect((await extrato(ana.contaId)).map((x) => x.pontos)).toEqual([40]);
+    expect((await extrato(bruna.contaId)).map((x) => x.pontos)).toEqual([27]);
+    expect((await extrato(carla.contaId)).map((x) => x.pontos)).toEqual([52]);
+    // O ganho forjado (outra conta, outro número, repetido) é recusado pelo banco.
+    const ev = (await sql<{ id: number }>`SELECT max(id) AS id FROM pedido_conta_evento WHERE pedido_id = ${pedidoId}`.execute(db)).rows[0]!.id;
+    for (const [conta, pts] of [
+      [ana.contaId, 41],
+      [ana.contaId, 40],
+      [(await membro()).contaId, 10],
+    ] as const) {
+      const e = await erroDe(
+        sql`INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, conta_evento_id, versao_id, expira_em, por)
+          VALUES (${conta}, 'ganho', ${pts}, ${ev}, (SELECT clube_versao_vigente()), 'infinity', ${caixa.usuarioId})`.execute(db),
+      );
+      expect(e.message).toMatch(/não confere|duplicate key|unique/);
+    }
+  });
+});
+
+describe("o teto de 2 comandas por dia com pontos (H109), também pelo celular da mesa", () => {
+  it("rajada: a mesma conta ligada em 4 mesas ao mesmo tempo, três voltas: exatamente 2 com pontos, nenhuma recusada, nenhum 40P01", async () => {
+    for (let volta = 0; volta < 3; volta++) {
+      const m = await membro();
+      const mesas = await Promise.all(MESAS.slice(0, 4).map((x) => mesaAberta(x)));
+      const cels = [];
+      for (const x of mesas) cels.push(await celular(x.codigo, "Ana"));
+      const r = await Promise.allSettled(cels.map((c, i) => ligarClubePelaMesa(i % 2 ? outraLoja : loja, mesas[i]!.codigo, c.segredo, m.segredo)));
+      expect(r.filter((x) => x.status === "rejected").map((x) => String((x as PromiseRejectedResult).reason))).toEqual([]);
+      expect((r as PromiseFulfilledResult<{ ganhaPontos: boolean }>[]).filter((x) => x.value.ganhaPontos)).toHaveLength(2);
+      expect((await ligacoes(m.contaId)).filter((x) => x.ganha_pontos)).toHaveLength(2);
+      // Os sócios: um alerta por comanda sem pontos.
+      const avisos = await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = 'clube_comanda_sem_pontos' AND (dados ->> 'contaId')::int = ${m.contaId}`.execute(db);
+      expect(avisos.rows[0]!.n).toBe(2);
+      // A que liga sem pontos: o celular diz; o desconto vale; paga, não dá pontos.
+      const semPontos = (await ligacoes(m.contaId)).find((x) => !x.ganha_pontos)!.pedido_id;
+      const i = mesas.findIndex((x) => x.pedidoId === semPontos);
+      expect((await verMesaPublica(loja, mesas[i]!.codigo, cels[i]!.segredo, m.segredo)).clube).toMatchObject({ situacao: "ligado", ganhaPontos: false });
+      await marcar(mesas[i]!.codigo, cels[i]!, prato);
+      await enviar(semPontos);
+      expect((await calcularConta(app, semPontos)).clubeDaMesaCentavos).toBe(455);
+      await pagarTudo(semPontos);
+      expect(await extrato(m.contaId)).toEqual([]);
+    }
+  });
+
+  it("o código na comanda e o celular da mesa contam juntos (a mesma trava): 2 pelo código, o celular liga sem pontos; disputa sem 40P01", async () => {
+    for (let volta = 0; volta < 3; volta++) {
+      const m = await membro();
+      const balcoes = [];
+      for (let i = 0; i < 2; i++) {
+        const id = (await abrirPedido(app, atendente, { tipo: "balcao" })).pedidoId;
+        criadas.push(id);
+        balcoes.push(id);
+      }
+      const mesas = await Promise.all(MESAS.slice(0, 2).map((x) => mesaAberta(x)));
+      const cels = [];
+      for (const x of mesas) cels.push(await celular(x.codigo, "Ana"));
+      const codigos = [];
+      for (let i = 0; i < 2; i++) codigos.push((await codigoDoClubeParaComanda(loja, m.segredo, {})).codigo);
+      const r = await Promise.allSettled([
+        identificarNaComanda(app, atendente, { pedidoId: balcoes[0]!, codigo: codigos[0]! }),
+        ligarClubePelaMesa(loja, mesas[0]!.codigo, cels[0]!.segredo, m.segredo),
+        identificarNaComanda(outroApp, supervisor, { pedidoId: balcoes[1]!, codigo: codigos[1]! }),
+        ligarClubePelaMesa(outraLoja, mesas[1]!.codigo, cels[1]!.segredo, m.segredo),
+      ]);
+      expect(r.filter((x) => x.status === "rejected").map((x) => String((x as PromiseRejectedResult).reason))).toEqual([]);
+      const comPontos =
+        (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_clube WHERE conta_id = ${m.contaId} AND ganha_pontos`.execute(db)).rows[0]!.n +
+        (await ligacoes(m.contaId)).filter((x) => x.ganha_pontos).length;
+      expect(comPontos).toBe(2);
+    }
+  });
+});
+
+describe("a troca de pontos por prêmio pelo app na mesa", () => {
+  it("os pontos saem na hora; a mesma chave troca uma vez; tirar antes da cozinha devolve; RC-01 uma baixa; o prêmio fora dos pontos da conta", async () => {
+    const { codigo, pedidoId } = await mesaAberta(MESAS[0]!, { servico: 0 });
+    const ana = await membro();
+    await darPontos(ana.contaId, 100);
+    const a = await celular(codigo, "Ana", ana);
+    const v = await verMesaPublica(loja, codigo, a.segredo, ana.segredo);
+    expect(v.clube).toMatchObject({ situacao: "ligado", pontosParaTrocar: 100, premios: expect.arrayContaining([{ premioId: premioSuco, nome: expect.any(String), pontos: 40, alcanca: true }]) });
+    const chave = ch();
+    expect(await trocarPontosPelaMesa(loja, codigo, a.segredo, ana.segredo, { premioId: premioSuco, pontosVistos: 40, chave })).toEqual({ trocou: true, pontos: 40 });
+    expect(await trocarPontosPelaMesa(loja, codigo, a.segredo, ana.segredo, { premioId: premioSuco, pontosVistos: 40, chave })).toEqual({ trocou: false, pontos: 40 });
+    expect(await saldo(ana.contaId)).toBe(60);
+    const item = (await sql<{ id: number }>`SELECT pedido_item_id AS id FROM clube_resgate_item WHERE pedido_id = ${pedidoId}`.execute(db)).rows;
+    expect(item).toHaveLength(1);
+    expect((await verMesaPublica(loja, codigo, a.segredo, ana.segredo)).naComanda.find((i) => i.id === item[0]!.id)).toMatchObject({ meu: true, premio: true });
+    // O prêmio é 1 unidade: mudar a quantidade é recusado; tirar antes da cozinha devolve os pontos (uma vez).
+    expect((await erroDe(mudarPelaMesa(loja, codigo, a.segredo, { itemId: item[0]!.id, quantidade: 2 }))).message).toMatch(/prêmio|1 unidade/i);
+    await tirarPelaMesa(loja, codigo, a.segredo, { itemId: item[0]!.id });
+    expect(await saldo(ana.contaId)).toBe(100);
+    // Troca de novo, com um prato: envia (uma baixa, um ticket por tipo) e paga.
+    await trocarPontosPelaMesa(loja, codigo, a.segredo, ana.segredo, { premioId: premioSuco, pontosVistos: 40, chave: ch() });
+    await marcar(codigo, a, prato);
+    const antes = await baixas(pedidoId);
+    const r1 = await enviar(pedidoId);
+    expect(await baixas(pedidoId)).toBe(antes + 1);
+    const t = await tickets(pedidoId);
+    // O reenvio da mesma rodada não baixa nem cria ticket de novo.
+    await enviarRodada(app, atendente, { pedidoId, rodadaId: r1.rodadaId });
+    expect([await baixas(pedidoId), await tickets(pedidoId)]).toEqual([antes + 1, t]);
+    const c = await calcularConta(app, pedidoId);
+    // O prêmio (1000) e o desconto do Clube no prato (455): os dois como desconto; o suco do prêmio sem desconto do Clube.
+    expect(c).toMatchObject({ itensCentavos: 5550, clubeDaMesaCentavos: 455, desconto: { centavos: 1455 }, totalCentavos: 4095 });
+    await pagarTudo(pedidoId);
+    // Os pontos da conta: o prato com o desconto (4095), sem o prêmio.
+    expect((await extrato(ana.contaId)).filter((x) => x.tipo === "ganho").map((x) => x.pontos)).toEqual([40]);
+  });
+
+  it("só a conta ligada e logada troca; a Bia (sem Clube) não; sem saldo, não; 3 prêmios por membro; com desconto do caixa, não", async () => {
+    const { codigo, pedidoId } = await mesaAberta(MESAS[1]!, { servico: 0 });
+    const ana = await membro();
+    await darPontos(ana.contaId, 200);
+    const a = await celular(codigo, "Ana", ana);
+    const b = await celular(codigo, "Bia");
+    const outra = await membro();
+    expect((await erroDe(trocarPontosPelaMesa(loja, codigo, a.segredo, outra.segredo, { premioId: premioSuco, pontosVistos: 40, chave: ch() }))).message).toBe(CLUBE_NA_MESA_SO_SEU);
+    expect((await erroDe(trocarPontosPelaMesa(loja, codigo, a.segredo, null, { premioId: premioSuco, pontosVistos: 40, chave: ch() }))).message).toBe(CLUBE_NA_MESA_SO_SEU);
+    expect((await erroDe(trocarPontosPelaMesa(loja, codigo, b.segredo, ana.segredo, { premioId: premioSuco, pontosVistos: 40, chave: ch() }))).message).toMatch(/Use o seu Clube/);
+    expect((await erroDe(trocarPontosPelaMesa(loja, codigo, a.segredo, ana.segredo, { premioId: premioSuco, pontosVistos: 41, chave: ch() }))).message).toMatch(/pede 40 pontos/);
+    for (let i = 0; i < 3; i++) await trocarPontosPelaMesa(loja, codigo, a.segredo, ana.segredo, { premioId: premioSuco, pontosVistos: 40, chave: ch() });
+    expect((await erroDe(trocarPontosPelaMesa(loja, codigo, a.segredo, ana.segredo, { premioId: premioSuco, pontosVistos: 40, chave: ch() }))).message).toMatch(/3 prêmios/);
+    expect(await saldo(ana.contaId)).toBe(80);
+    // Nada ficou gravado da 4ª (o item e os pontos voltam com a transação).
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM clube_resgate_item WHERE pedido_id = ${pedidoId}`.execute(db)).rows[0]!.n).toBe(3);
+    // Sem saldo.
+    const pobre = await membro();
+    const p = await celular(codigo, "Paula", pobre);
+    expect((await erroDe(trocarPontosPelaMesa(loja, codigo, p.segredo, pobre.segredo, { premioId: premioSuco, pontosVistos: 40, chave: ch() }))).message).toMatch(/não dão/);
+    // Com desconto do caixa na comanda (outra mesa): a troca não entra.
+    const outraMesa = await mesaAberta(MESAS[2]!);
+    const x = await celular(outraMesa.codigo, "Ana", (await membro()) as Conta);
+    await darPontos(x.conta!.contaId, 50);
+    await marcar(outraMesa.codigo, x, cafe);
+    await enviar(outraMesa.pedidoId);
+    await aplicarDesconto(app, caixa, { pedidoId: outraMesa.pedidoId, tipo: "porcento", porcento: 10, motivo: "Cliente da casa", autorizacao: sup, chave: ch() });
+    expect((await erroDe(trocarPontosPelaMesa(loja, outraMesa.codigo, x.segredo, x.conta!.segredo, { premioId: premioSuco, pontosVistos: 40, chave: ch() }))).message).toMatch(/desconto do caixa/);
+    expect(await saldo(x.conta!.contaId)).toBe(50);
+  });
+
+  it("duas trocas da mesma conta ao mesmo tempo, em duas mesas, com saldo para uma: só uma entra; três voltas, nenhum 40P01", async () => {
+    for (let volta = 0; volta < 3; volta++) {
+      const m = await membro();
+      await darPontos(m.contaId, 50);
+      const [x, y] = await Promise.all(MESAS.slice(0, 2).map((q) => mesaAberta(q)));
+      // A mesma conta não fica em dois celulares da mesma comanda; em duas comandas, sim.
+      const cx = await celular(x!.codigo, "Ana", m);
+      const cy = await celular(y!.codigo, "Ana", m);
+      const r = await Promise.allSettled([
+        trocarPontosPelaMesa(loja, x!.codigo, cx.segredo, m.segredo, { premioId: premioSuco, pontosVistos: 40, chave: ch() }),
+        trocarPontosPelaMesa(outraLoja, y!.codigo, cy.segredo, m.segredo, { premioId: premioSuco, pontosVistos: 40, chave: ch() }),
+      ]);
+      expect(r.filter((q) => q.status === "fulfilled")).toHaveLength(1);
+      const recusa = r.find((q) => q.status === "rejected") as PromiseRejectedResult;
+      expect(String(recusa.reason?.message)).toMatch(/não dão/);
+      expect(String(recusa.reason?.code ?? "")).not.toBe("40P01");
+      expect(await saldo(m.contaId)).toBe(10);
+    }
+  });
+});
+
+describe("as alergias por item (H32 a H34) na mesa", () => {
+  it("titular por padrão; \"para outra pessoa\" só antes da cozinha; o alerta na comanda (gestão) e no ticket; nada nos itens de outro celular", async () => {
+    const { codigo, pedidoId } = await mesaAberta(MESAS[0]!);
+    const ana = await membro({ alergenicos: ["gluten"], outra: false });
+    const a = await celular(codigo, "Ana", ana);
+    const b = await celular(codigo, "Bia");
+    const p1 = await marcar(codigo, a, prato);
+    const s1 = await marcar(codigo, a, suco);
+    const c1 = await marcar(codigo, a, cafe);
+    const pb = await marcar(codigo, b, prato);
+    expect((await verMesaPublica(loja, codigo, a.segredo, ana.segredo)).clube).toMatchObject({ temAlergias: true });
+    await paraOutraPessoaPelaMesa(loja, codigo, a.segredo, ana.segredo, { itemId: s1.itemId });
+    await paraOutraPessoaPelaMesa(loja, codigo, a.segredo, ana.segredo, { itemId: s1.itemId });
+    // Item de outro celular: "não encontrado" (não diz nada dele).
+    expect((await erroDe(paraOutraPessoaPelaMesa(loja, codigo, a.segredo, ana.segredo, { itemId: pb.itemId }))).codigo).toBe("nao_encontrado");
+    expect((await verMesaPublica(loja, codigo, a.segredo, ana.segredo)).naComanda.find((i) => i.id === s1.itemId)).toMatchObject({ paraOutra: true });
+    // O atendente vê o membro de cada celular (nome, alerta, os itens para outra pessoa); o caixa também; a cozinheira não.
+    const vistos = await membrosDoClubeNaMesa(app, atendente, pedidoId);
+    expect(vistos).toEqual([{ sessaoId: expect.any(Number), nome: "Ana", saiu: false, ganhaPontos: true, alerta: "ALERGIA: glúten", itensParaOutra: [s1.itemId] }]);
+    expect(JSON.stringify(vistos)).not.toMatch(/@|cpf|telefone|Ana Mesa/);
+    expect(await membrosDoClubeNaMesa(app, caixa, pedidoId)).toHaveLength(1);
+    expect((await erroDe(membrosDoClubeNaMesa(app, cozinheira, pedidoId))).codigo).toBe("sem_permissao");
+    // O atendente também marca, na conferência, um item do celular do membro.
+    await marcarParaOutraPessoa(app, atendente, { pedidoId, itemId: c1.itemId });
+    expect((await membrosDoClubeNaMesa(app, atendente, pedidoId))[0]!.itensParaOutra).toEqual([s1.itemId, c1.itemId]);
+    // Depois de pedir para confirmar, o celular não muda mais (o atendente ainda pode, antes da cozinha).
+    await encerrarPelaMesa(loja, codigo, a.segredo);
+    expect((await erroDe(paraOutraPessoaPelaMesa(loja, codigo, a.segredo, ana.segredo, { itemId: p1.itemId }))).message).toBe(ENCERROU);
+    await enviar(pedidoId);
+    expect((await erroDe(marcarParaOutraPessoa(app, atendente, { pedidoId, itemId: p1.itemId }))).message).toMatch(/já foi para a cozinha/);
+    // No ticket: o prato da Ana com o alerta; o suco e o café dela (para outra pessoa) sem; o prato da Bia sem.
+    const alerta = Object.fromEntries(
+      (await painelDaProducao(app, supervisor)).cartoes.filter((c) => c.pedidoId === pedidoId).flatMap((c) => c.itens.map((i) => [i.pedidoItemId, i.alerta])),
+    );
+    expect(alerta).toEqual({ [p1.itemId]: "ALERGIA: glúten", [s1.itemId]: null, [c1.itemId]: null, [pb.itemId]: null });
+  });
+});
+
+describe("os papéis: ninguém grava o Clube da mesa direto", () => {
+  it("a gestão só lê; a loja só pelas funções; o gatilho do envio é a única porta do dono do item", async () => {
+    for (const t of ["mesa_sessao_clube", "pedido_item_clube"]) {
+      expect((await erroDe(sql`SELECT count(*) FROM ${sql.table(t)}`.execute(loja))).message).toMatch(negado);
+      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM ${sql.table(t)}`.execute(app)).rows[0]!.n).toBeGreaterThan(0);
+    }
+    expect((await erroDe(sql`INSERT INTO mesa_sessao_clube (sessao_id, pedido_id, conta_id, ganha_pontos) VALUES (1, 1, 1, true)`.execute(app))).message).toMatch(negado);
+    expect((await erroDe(sql`INSERT INTO pedido_item_clube (pedido_item_id, link_id, conta_id, desconto_pb) VALUES (1, 1, 1, 0)`.execute(app))).message).toMatch(negado);
+    expect((await erroDe(sql`SELECT clube_mesa_ligar('x', 'y')`.execute(app))).message).toMatch(negado);
+    expect((await erroDe(sql`SELECT * FROM clube_mesa_membros(1)`.execute(loja))).message).toMatch(negado);
+    // Nem o superusuário grava o dono do item fora do envio (o gatilho confere a marca do envio); nada muda nem se apaga.
+    expect((await erroDe(sql`INSERT INTO pedido_item_clube (pedido_item_id, link_id, conta_id, desconto_pb) SELECT pedido_item_id, link_id, conta_id, 5000 FROM pedido_item_clube LIMIT 1`.execute(db))).message).toMatch(/só é gravado no envio/);
+    expect((await erroDe(sql`UPDATE pedido_item_clube SET desconto_pb = 5000`.execute(db))).message).toMatch(/não pode|recusad|alterad/i);
+    expect((await erroDe(sql`UPDATE mesa_sessao_clube SET ganha_pontos = true`.execute(db))).message).toMatch(/não pode|recusad|alterad/i);
+  });
+});

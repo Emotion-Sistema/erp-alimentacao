@@ -18,11 +18,23 @@ import { contaSaiuDoAparelho, limparDadosDaConta, marcarContaNoAparelho, vigiarA
 
 type Situacao = { conta: ContaDoCliente | null; entrarDisponivel: boolean; simulacao: boolean };
 
+/** Veio da mesa (QR) para entrar na conta (decisão 0072, parte 5e): o caminho de volta, só para a página de uma mesa. */
+function voltaDaMesa(): string | null {
+  try {
+    const v = new URLSearchParams(window.location.search).get("volta");
+    return v && /^\/mesa\/[A-Za-z0-9_-]{32}$/.test(v) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
 export function Conta() {
   const [situacao, setSituacao] = useState<Situacao | null>(null);
   const [erro, setErro] = useState("");
   const [ok, setOk] = useState("");
   const [ocupado, setOcupado] = useState(false);
+  const [volta, setVolta] = useState<string | null>(null);
+  useEffect(() => setVolta(voltaDaMesa()), []);
 
   const carregar = useCallback(async () => {
     const r = await chamar<Situacao>("/api/loja/conta");
@@ -76,6 +88,14 @@ export function Conta() {
           </p>
         )}
       </div>
+      {volta && (
+        <section className="lo-cartao" data-testid="voltar-para-a-mesa">
+          <p>{situacao.conta ? "Pronto: volte para a mesa e toque \"Usar meu Clube nesta mesa\"." : "Entre na sua conta e depois volte para a mesa."}</p>
+          <a className="lo-botao lo-botao--link" href={volta}>
+            Voltar para a mesa
+          </a>
+        </section>
+      )}
       {situacao.conta ? (
         <Logado conta={situacao.conta} ocupado={ocupado} agir={agir} />
       ) : situacao.entrarDisponivel ? (

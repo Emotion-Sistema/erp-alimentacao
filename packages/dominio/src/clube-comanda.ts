@@ -206,19 +206,26 @@ export async function identificarNaComanda(db: Banco, ator: Ator | null, dados: 
 
 /**
  * H109 (teto 2) e H154: a conta já ganha pontos em 2 comandas hoje e foi identificada em mais uma, sem pontos. Os sócios
- * (quem vê a aba dos sócios) recebem um alerta por comanda, uma vez por comanda, com o número da conta e do pedido (sem nome:
+ * (quem vê a aba dos sócios) recebem um alerta por comanda e conta, uma vez, com o número da conta e do pedido (sem nome:
  * a visão "Comandas do Clube", na aba dos sócios, mostra quem identificou, a hora, o desconto, o valor pago e os pontos).
+ * Desde a parte 5e (H174), também quando o celular da mesa (QR) é ligado ao Clube sem pontos (`origem` "mesa").
  */
-async function avisarSociosDaComandaSemPontos(db: Banco, unidadeId: number, pedidoId: number, contaId: number): Promise<void> {
-  const ja = await sql`SELECT 1 FROM aviso WHERE tipo = 'clube_comanda_sem_pontos' AND dados ->> 'pedidoId' = ${String(pedidoId)} AND criado_em > now() - interval '1 day'`.execute(db);
+export async function avisarSociosDaComandaSemPontos(db: Banco, unidadeId: number, pedidoId: number, contaId: number, origem: "codigo" | "mesa" = "codigo"): Promise<void> {
+  const ja = await sql`SELECT 1 FROM aviso WHERE tipo = 'clube_comanda_sem_pontos' AND dados ->> 'pedidoId' = ${String(pedidoId)}
+    AND dados ->> 'contaId' = ${String(contaId)} AND criado_em > now() - interval '1 day'`.execute(db);
   if (ja.rows.length > 0) return;
+  const como = origem === "mesa" ? "usou o Clube pelo QR da mesa em mais uma" : "foi identificada em mais uma";
+  const veja =
+    origem === "mesa"
+      ? "Veja em \"Clube: membros\" a ficha da conta."
+      : "Veja em \"Clube: membros\", na visão \"Comandas do Clube\", quem digitou o código, a hora, o desconto e o valor pago.";
   await criarAlerta(db, {
     unidadeId,
     paraCargos: CARGOS.filter((c) => pode(c, "clube.ver_membros")),
     tipo: "clube_comanda_sem_pontos",
-    texto: `Clube E-MOTION: a conta nº ${contaId} já ganha pontos em ${COMANDAS_COM_PONTOS_POR_DIA} comandas hoje e foi identificada em mais uma (pedido ${pedidoId}), sem pontos. Veja em "Clube: membros", na visão "Comandas do Clube", quem digitou o código, a hora, o desconto e o valor pago.`,
+    texto: `Clube E-MOTION: a conta nº ${contaId} já ganha pontos em ${COMANDAS_COM_PONTOS_POR_DIA} comandas hoje e ${como} (pedido ${pedidoId}), sem pontos. ${veja}`,
     prioridade: "normal",
-    dados: { pedidoId: String(pedidoId), contaId },
+    dados: { pedidoId: String(pedidoId), contaId, origem },
   });
 }
 

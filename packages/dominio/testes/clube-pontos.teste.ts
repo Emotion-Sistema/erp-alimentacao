@@ -235,11 +235,13 @@ describe("as regras dos pontos para o cliente", () => {
       TEXTO_DA_MUDANCA_DOS_PONTOS,
       TEXTOS_DOS_PONTOS_PROVISORIOS,
     ].join("\n");
-    expect({ v: VERSAO_DAS_REGRAS_DOS_PONTOS, r: resumo(todos) }).toEqual({ v: "2026-12-25", r: resumo(todos) });
-    expect(resumo(todos)).toBe("ec83eb751271884e");
+    expect({ v: VERSAO_DAS_REGRAS_DOS_PONTOS, r: resumo(todos) }).toEqual({ v: "2026-12-25b", r: resumo(todos) });
+    expect(resumo(todos)).toBe("d55696f889903691");
+    // Responsável, 25/12/2026 ("Plano da mesa ok", parte 5e): o pedido pelo QR Code da mesa com a conta logada é pelo app.
+    expect(TEXTO_DOS_PONTOS_ONDE_TROCA).toContain("Na mesa, pelo QR Code com a sua conta logada no celular, o pedido é pelo app");
     // Responsável, 25/12/2026 (H109 com teto 2): na loja, até 2 comandas por dia ganham pontos; nas outras o código continua.
     expect(TEXTO_DOS_PONTOS_ONDE_TROCA).toContain(`até ${COMANDAS_COM_PONTOS_POR_DIA} comandas por dia ganham pontos`);
-    expect(TEXTO_DOS_PONTOS_ONDE_TROCA).toMatch(/o código continua valendo para o aviso de alergia .*mas a comanda não dá pontos/);
+    expect(TEXTO_DOS_PONTOS_ONDE_TROCA).toMatch(/o Clube continua valendo para o aviso de alergia .*mas a comanda não dá pontos/);
     // Responsável, 24/12/2026: "ganha pontos no delivery, troca só na loja".
     expect(TEXTO_DOS_PONTOS_ONDE_TROCA).toMatch(/pedidos de entrega e nos de retirada.*só para consumir ou retirar na loja: nunca na entrega/);
     // Na loja (parte 5b; revisão do PR 408, BAIXO 13): quantos pontos por real, com o mesmo número do app.

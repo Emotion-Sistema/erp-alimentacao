@@ -108,6 +108,11 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE SELECT, INSERT, UPDATE ON clube_codigo_comanda FROM erp_app;
     REVOKE INSERT, UPDATE ON pedido_clube, pedido_clube_fim, pedido_clube_cortesia FROM erp_app;
     REVOKE ALL ON clube_codigo_comanda, pedido_clube, pedido_clube_fim, pedido_clube_cortesia FROM erp_worker;
+    -- O Clube no QR da mesa (migração 0112, decisão 0072, parte 5e): o celular ligado à conta e o dono e o desconto de cada
+    -- item (gravados no envio pelo gatilho). A gestão só lê (números de conta e de item, sem dado pessoal); ninguém grava
+    -- direto; o worker não lê nada.
+    REVOKE INSERT, UPDATE ON mesa_sessao_clube, pedido_item_clube FROM erp_app;
+    REVOKE ALL ON mesa_sessao_clube, pedido_item_clube FROM erp_worker;
     -- Avisos no celular da loja online (migração 0087, decisão 0071): o endereço e as chaves do aparelho do cliente. A gestão
     -- nunca lê o endereço, as chaves nem os avisos enviados; só pode ENCERRAR a inscrição (como a loja), para a exclusão a
     -- pedido da conta (LGPD) rodar com o papel do aplicativo também. O worker lê, cria os avisos e apaga os dados do aparelho.
@@ -159,6 +164,10 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE EXECUTE ON FUNCTION clube_comanda_identificar(integer, text, integer), clube_comanda_tirar(integer, integer), clube_comanda_para_outra(integer, integer, integer),
       clube_comanda_alerta(integer), clube_comanda_cortesia(integer, integer), clube_comanda_trocar(integer, integer, integer),
       clube_comanda_cortesia_disponivel(integer) FROM erp_worker;
+    -- Migração 0112: ligar o celular da mesa, trocar pontos pela mesa e ler o próprio celular são da loja (amarradas ao
+    -- segredo do celular); os membros dos celulares da comanda (nome e alerta), da gestão; o worker não executa nenhuma.
+    REVOKE EXECUTE ON FUNCTION clube_mesa_ligar(text, text), clube_mesa_trocar(text, integer, integer), clube_mesa_da_sessao(text), clube_mesa_sessao(text) FROM erp_app, erp_worker;
+    REVOKE EXECUTE ON FUNCTION clube_mesa_membros(integer) FROM erp_worker;
 `;
 
 /**
@@ -346,6 +355,14 @@ export const FUNCOES_DA_LOJA: string[] = [
   // O código do Clube para a comanda (migração 0106, parte 5b; revisão do PR 408, BAIXOS 5 e 7; SECURITY DEFINER, estreita):
   // recebe o segredo da sessão, acha a conta no banco, sorteia o código e grava só o resumo. A loja não lê nem grava a tabela.
   "clube_codigo_comanda_novo(text)",
+  // O Clube no QR da mesa (migração 0112, parte 5e; SECURITY DEFINER, estreitas): ligar o celular da mesa à conta logada e
+  // trocar pontos por prêmio pela mesa (recebem o segredo do celular e o da conta e acham tudo pelo resumo no banco), o Clube
+  // do próprio celular (a conta e se ganha pontos) e o desconto de cada item da comanda (sem dizer de quem é). A loja não lê
+  // nem grava as tabelas do Clube da mesa.
+  "clube_mesa_ligar(text, text)",
+  "clube_mesa_trocar(text, integer, integer)",
+  "clube_mesa_da_sessao(text)",
+  "clube_mesa_descontos(integer)",
   // Se a própria conta tem uma entrada esperando a conferência (SECURITY DEFINER, estreita: só um sim ou não; a loja não lê a
   // tabela das entradas; revisão do PR 396, item 7).
   "clube_conta_em_conferencia(integer)",

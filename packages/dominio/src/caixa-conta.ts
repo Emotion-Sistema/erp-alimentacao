@@ -26,8 +26,10 @@ import { saldoDoFuncionario } from "./caixa-funcionario";
 import { temDescontoDeFuncionario } from "./funcionario-desconto";
 import { conferirCodigoDoAutenticador } from "./segundo-fator";
 import {
+  clubeDaMesaEhMaior,
   DESCONTO_FUNCIONARIO_PADRAO,
   FORMAS_DA_MAQUININHA,
+  MOTIVO_DO_CLUBE_NA_MESA,
   FORMAS_DE_PAGAMENTO,
   PAGADOR_DA_MESA,
   parteEmCentavos,
@@ -144,13 +146,22 @@ export async function calcularConta(
   // pontos o cobrem inteiro; na conta (e na nota, como na loja online, H19) entra como desconto. Não soma com outro desconto
   // (H100: o banco recusa um e outro).
   const premioCentavos = online ? 0 : await premiosNaConta(db, pedidoId, linhas);
+  // O desconto do Clube pelo app na mesa (parte 5e da 0072): item por item, só nos itens de cada membro, calculado pelo banco
+  // (clube_mesa_descontos, a regra única) e só quando o caixa não lançou outro desconto (H173: o do caixa, maior ou igual,
+  // substitui). Soma com o prêmio, como na loja online. Na divisão, cada linha vai já com o desconto dela (RC-20 §5b).
+  const clubeDaMesaCentavos = online ? 0 : await descontoDoClubeDaMesaNaConta(db, pedidoId, linhas);
   // M1 da revisão do PR 408: a linha do prêmio fica marcada; na divisão ela e o desconto dela saem da partilha.
   const desconto: DescontoDaConta | null = online
     ? itensCentavos > 0 && online.desconto + online.resgate > 0
       ? { tipo: "valor", centavos: online.desconto + online.resgate, motivo: motivoOnline(online), autorizadoPor: "Loja online (sistema)" }
       : null
-    : premioCentavos > 0
-      ? { tipo: "valor", centavos: premioCentavos, motivo: "Prêmio do Clube E-MOTION (pontos)", autorizadoPor: "Clube E-MOTION" }
+    : premioCentavos + clubeDaMesaCentavos > 0
+      ? {
+          tipo: "valor",
+          centavos: premioCentavos + clubeDaMesaCentavos,
+          motivo: [...(clubeDaMesaCentavos > 0 ? [MOTIVO_DO_CLUBE_NA_MESA] : []), ...(premioCentavos > 0 ? ["Prêmio do Clube E-MOTION (pontos)"] : [])].join(" e "),
+          autorizadoPor: "Clube E-MOTION",
+        }
       : await descontoAtual(db, pedidoId, linhas, itensCentavos, opcoes.semPessoaDoConvenio === true);
   const entregaCentavos = online && itensCentavos > 0 ? online.entrega : 0;
   const base = itensCentavos - (desconto?.centavos ?? 0);
@@ -179,6 +190,7 @@ export async function calcularConta(
     linhas,
     itensCentavos,
     desconto,
+    clubeDaMesaCentavos,
     servicoPorcento: p.servico_porcento,
     servicoCentavos,
     entregaCentavos,
@@ -216,6 +228,21 @@ async function premiosNaConta(db: Banco, pedidoId: number, linhas: LinhaDaConta[
   ).rows.map((x) => x.id);
   for (const l of linhas) if (itens.includes(l.itemId)) l.premioDoClube = true;
   return linhas.filter((l) => l.premioDoClube).reduce((t, l) => t + l.totalCentavos, 0);
+}
+
+/** O desconto do Clube pelo app na mesa nas linhas da conta (parte 5e da 0072): o do banco, item por item; marca cada linha. */
+async function descontoDoClubeDaMesaNaConta(db: Banco, pedidoId: number, linhas: LinhaDaConta[]): Promise<number> {
+  const r = await sql<{ item: number; centavos: number }>`SELECT pedido_item_id AS item, desconto_centavos AS centavos FROM clube_mesa_descontos(${pedidoId})`.execute(db);
+  if (!r.rows.length) return 0;
+  const porItem = new Map(r.rows.map((x) => [x.item, x.centavos]));
+  let total = 0;
+  for (const l of linhas) {
+    const c = porItem.get(l.itemId);
+    if (!c || l.premioDoClube) continue;
+    l.clubeDescontoCentavos = Math.min(c, l.totalCentavos);
+    total += l.clubeDescontoCentavos;
+  }
+  return total;
 }
 
 async function descontoAtual(db: Banco, pedidoId: number, linhas: LinhaDaConta[], itens: number, semPessoa = false): Promise<DescontoDaConta | null> {
@@ -762,6 +789,10 @@ export async function aplicarDesconto(db: Banco, ator: Ator | null, dados: unkno
     // tirar, "Tirar o desconto" com motivo).
     if ((c.desconto?.tipo === "funcionario" || c.desconto?.tipo === "convenio") && d.tipo !== "nenhum" && novo < c.desconto.centavos)
       throw new ErroDeRegra("conflito", `O desconto ${c.desconto.tipo === "funcionario" ? "de funcionário" : "do convênio"} (${reais(c.desconto.centavos)}) é maior: vale o maior, fica o atual.`);
+    // O desconto do Clube pelo app na mesa (parte 5e da 0072, H173): não soma; o do caixa só entra se for maior ou igual (e
+    // então substitui o do Clube na conta inteira; "Tirar o desconto" devolve o do Clube).
+    if ((c.clubeDaMesaCentavos ?? 0) > 0 && d.tipo !== "nenhum" && novo <= c.clubeDaMesaCentavos!)
+      throw new ErroDeRegra("conflito", clubeDaMesaEhMaior(c.clubeDaMesaCentavos!));
     const base = c.itensCentavos - novo;
     const novoTotal = base + parteEmCentavos(base, c.servicoPorcento);
     if (novoTotal < c.pagoCentavos) throw new ErroDeRegra("conflito", `Já foram pagos ${reais(c.pagoCentavos)}: o total não pode ficar abaixo disso. Estorne um pagamento antes.`);

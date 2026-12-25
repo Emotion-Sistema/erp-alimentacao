@@ -125,6 +125,8 @@ describe("migração 0111: o teto de 2 comandas com pontos; ida, volta recusada,
     await semGatilhos("DELETE FROM pedido_clube");
 
     expect(await migrar(URL, calado)).toEqual(["0111", ...[...depois].reverse()]);
+    // As de depois voltam de novo para comparar: a 0112 (o Clube no QR da mesa) troca as mesmas 2 funções.
+    for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
     expect(await definicoes()).toEqual(trocadas);
     expect(await coluna()).toEqual({ nulo: "NO", padrao: null });
   });

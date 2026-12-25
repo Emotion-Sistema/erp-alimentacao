@@ -264,10 +264,32 @@ export async function mesasOcupadas(db: Banco, ator: Ator | null): Promise<MesaO
   const linhas = await abertosDaUnidade(db, quem.unidadeId, sql`p.mesa IS NOT NULL`);
   const vistas = new Set<string>();
   const saida: MesaOcupada[] = [];
+  const pedidos = linhas.filter((l) => l.mesa).map((l) => l.id);
+  // Quem pediu para confirmar com o atendente pelo QR (RC-20; responsável, 25/12/2026): o último entre "pediu para
+  // confirmar", "voltar ao cardápio" e "enviado" é o pedido de confirmar. A faixa do atendente e o contador da mesa leem daqui.
+  const confirmar = pedidos.length
+    ? (
+        await sql<{ pedido_id: number; id: number; numero: number; nome: string | null; desde: Date }>`
+          SELECT s.pedido_id, s.id, s.numero, s.nome, e.em AS desde FROM mesa_sessao s
+          JOIN LATERAL (SELECT x.tipo, x.em FROM mesa_sessao_evento x WHERE x.sessao_id = s.id AND x.tipo IN ('encerrou', 'voltou', 'enviado') ORDER BY x.id DESC LIMIT 1) e ON true
+          WHERE s.pedido_id = ANY(${pedidos}::int[]) AND e.tipo = 'encerrou'
+            AND NOT EXISTS (SELECT 1 FROM mesa_sessao_evento r WHERE r.sessao_id = s.id AND r.tipo = 'removida')
+          ORDER BY e.em, s.id`.execute(db)
+      ).rows
+    : [];
+  const nomes = await mesasPorCodigo(db, quem.unidadeId);
   for (const l of linhas) {
     if (!l.mesa || vistas.has(l.mesa)) continue;
     vistas.add(l.mesa);
-    saida.push({ codigo: l.mesa, pedidoId: l.id, abertoEm: l.aberto_em.toISOString(), enviados: l.enviados, esperando: l.esperando });
+    saida.push({
+      codigo: l.mesa,
+      nome: nomes.get(l.mesa)?.nome ?? "Mesa",
+      pedidoId: l.id,
+      abertoEm: l.aberto_em.toISOString(),
+      enviados: l.enviados,
+      esperando: l.esperando,
+      paraConfirmar: confirmar.filter((c) => c.pedido_id === l.id).map((c) => ({ sessaoId: c.id, rotulo: rotuloDoCliente(c), desde: c.desde.toISOString() })),
+    });
   }
   return saida;
 }
