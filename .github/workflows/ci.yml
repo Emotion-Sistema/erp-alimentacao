@@ -12,18 +12,52 @@ concurrency:
 permissions:
   contents: read
 
-# Três trabalhos em paralelo (pedido do responsável, 25/11/2026: aprovações mais rápidas):
-#  - "base": lint, tipos, migrações, testes contra o PostgreSQL real e build;
-#  - "tela": os testes de tela divididos em 2 partes, cada uma com o próprio banco e servidores;
-#  - "Lint, tipos, testes e build": o teste OBRIGATÓRIO da regra da main. Só fica verde se a base
-#    e as 2 partes da tela passarem (o nome não muda, para a regra "main protegida" continuar valendo).
+# Trabalhos em paralelo (pedido do responsável, 25/11/2026: aprovações mais rápidas):
+#  - "base": lint, tipos e build (sem banco);
+#  - "testes": a suíte do vitest contra o PostgreSQL real, dividida em 3 partes, cada uma com o próprio PostgreSQL;
+#  - "tela": os testes de tela divididos em partes, cada uma com o próprio banco e servidores;
+#  - "Lint, tipos, testes e build": o teste OBRIGATÓRIO da regra da main. Só fica verde se a base, as 3 partes
+#    dos testes e as partes da tela passarem (o nome não muda, para a regra "main protegida" continuar valendo).
 jobs:
+  # Antes (até 25/12/2026) a base fazia também os testes, um arquivo por vez: com 3.150 testes em 222 arquivos ela
+  # levava 24 min (testes 20 min, lint 0,5, tipos 1,5, build 2) e o PR 440 foi cancelado pelo limite de 25 min sem
+  # nenhum teste falhando. Agora os testes ficam no trabalho "testes" (abaixo) e a base leva uns 4 min.
   base:
-    name: Base (lint, tipos, testes e build)
+    name: Base (lint, tipos e build)
     runs-on: ubuntu-latest
-    # 25 min (era 15): em 19/12/2026 a suíte passou de 2.400 testes e a base levou 14 a 15 min; o PR 367
-    # foi cancelado pelo limite com todos os testes verdes, no meio do build. Os testes sozinhos levam ~11 min.
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Lint
+        run: pnpm lint
+      - name: Tipos
+        run: pnpm tipos
+      - name: Build
+        run: pnpm build
+
+  # A suíte do vitest em 3 partes (vitest --shard=parte/3). O vitest reparte os ARQUIVOS pelo resumo (sha1) do caminho de
+  # cada um: a mesma lista de arquivos dá sempre as mesmas partes, todo arquivo cai em exatamente uma parte e as partes
+  # têm o mesmo número de arquivos (na rodada da main de 25/12/2026: 6,4 / 7,2 / 6,6 min de testes por parte).
+  # Cada parte tem o próprio PostgreSQL e roda a preparação (scripts/testes-preparar.ts: apaga o banco de teste, aplica
+  # as migrações e cria os dados fictícios), como a suíte inteira fazia. Dentro da parte, um arquivo por vez e a ordem
+  # embaralhada (vitest.config.ts); cada parte sorteia a própria semente e a mostra no começo do passo
+  # ('Running tests with seed "..."'). Para repetir uma falha da parte 2, por exemplo:
+  #   pnpm teste --shard=2/3 --sequence.seed=<semente mostrada no passo da parte 2>
+  # Quando uma parte passar de uns 10 min, aumente para 4: acrescente "4" na lista e troque o "/3" por "/4".
+  testes:
+    name: Testes (parte ${{ matrix.parte }} de 3)
+    runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: ["1", "2", "3"]
     services:
       postgres:
         # Pelo espelho do Google (mirror.gcr.io), não pelo Docker Hub: em 16/12/2026 o Docker Hub recusou os runners
@@ -48,18 +82,14 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Lint
-        run: pnpm lint
-      - name: Tipos
-        run: pnpm tipos
       - name: Banco de teste
         run: PGPASSWORD=erp psql -h localhost -U erp -d erp -c "CREATE DATABASE erp_teste OWNER erp;"
+      # Só na parte 1: é o mesmo resultado nas três (o banco "erp", não o de teste).
       - name: Migrações aplicam, revertem e aplicam de novo
+        if: matrix.parte == '1'
         run: pnpm banco:migrar && pnpm banco:reverter && pnpm banco:migrar
-      - name: Testes (PostgreSQL real)
-        run: pnpm teste
-      - name: Build
-        run: pnpm build
+      - name: Testes (PostgreSQL real), parte ${{ matrix.parte }} de 3
+        run: pnpm teste --shard=${{ matrix.parte }}/3
 
   tela:
     name: Testes de tela (${{ matrix.parte }})
@@ -168,13 +198,17 @@ jobs:
   verificar:
     name: Lint, tipos, testes e build
     runs-on: ubuntu-latest
-    needs: [base, tela]
+    # Depende de TODAS as partes: "needs.testes.result" só é "success" quando as 3 partes passam (uma parte que falha,
+    # é cancelada ou pulada deixa o resultado diferente de "success").
+    needs: [base, testes, tela]
     if: always()
     steps:
       - name: Tudo passou?
         run: |
-          echo "base: ${{ needs.base.result }} | tela: ${{ needs.tela.result }}"
-          test "${{ needs.base.result }}" = "success" && test "${{ needs.tela.result }}" = "success"
+          echo "base: ${{ needs.base.result }} | testes: ${{ needs.testes.result }} | tela: ${{ needs.tela.result }}"
+          test "${{ needs.base.result }}" = "success"
+          test "${{ needs.testes.result }}" = "success"
+          test "${{ needs.tela.result }}" = "success"
 
   homologacao:
     name: Ensaio da homologação (Docker)
