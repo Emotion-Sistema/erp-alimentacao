@@ -402,7 +402,12 @@ const esquemaDasComandas = z
 export async function comandasDoClube(db: Banco, ator: Ator | null, dados: unknown): Promise<ComandasDoClube> {
   const quem = await exigir(db, ator, "clube.ver_membros", { tipo: "clube_comandas" });
   const d = validar(esquemaDasComandas, dados ?? {});
-  const dia = d.dia ?? (await sql<{ d: string }>`SELECT to_char(clock_timestamp() AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD') AS d`.execute(db)).rows[0]!.d;
+  // Sem dia, hoje no relógio da unidade de quem consulta (revisão do PR 416); sem unidade, o de São Paulo.
+  const dia =
+    d.dia ??
+    (
+      await sql<{ d: string }>`SELECT to_char(clock_timestamp() AT TIME ZONE coalesce((SELECT u.fuso_horario FROM unidade u WHERE u.id = ${quem.unidadeId ?? null}::int), 'America/Sao_Paulo'), 'YYYY-MM-DD') AS d`.execute(db)
+    ).rows[0]!.d;
   await auditar(db, {
     usuarioId: quem.usuarioId,
     acao: "clube.ver_membros",

@@ -105,7 +105,7 @@ export const COMANDAS_COM_PONTOS_POR_DIA = 2;
  * H109 (responsável, 25/12/2026) e H150: o aviso na comanda da 3ª em diante (o membro fica identificado: o alerta de alergia,
  * a troca e a cortesia continuam; a comanda não dá pontos; os sócios são avisados).
  */
-export const COMANDA_SEM_PONTOS_HOJE = `Esta comanda não ganha pontos: o membro já ganhou pontos em ${COMANDAS_COM_PONTOS_POR_DIA} comandas hoje (o limite do dia). O alerta de alergia, a troca de pontos e a cortesia continuam valendo.`;
+export const COMANDA_SEM_PONTOS_HOJE = `Esta comanda não ganha pontos: o membro já tem ${COMANDAS_COM_PONTOS_POR_DIA} comandas com pontos hoje (o limite do dia). O alerta de alergia, a troca de pontos e a cortesia continuam valendo.`;
 
 export type ComandasNaFicha = { porQuem: string; total: number; hoje: number; ultima: string };
 

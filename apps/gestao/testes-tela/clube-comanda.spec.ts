@@ -118,7 +118,7 @@ test("a 3ª comanda do dia (H109, teto 2): o membro fica na comanda com o alerta
   await clube.getByTestId("codigo-do-clube").fill("356812");
   await clube.getByRole("button", { name: "Identificar" }).click();
   await expect(clube.getByTestId("membro-da-comanda")).toHaveText("Lia");
-  await expect(clube.getByTestId("comanda-sem-pontos")).toHaveText(/^Esta comanda não ganha pontos: o membro já ganhou pontos em 2 comandas hoje/);
+  await expect(clube.getByTestId("comanda-sem-pontos")).toHaveText(/^Esta comanda não ganha pontos: o membro já tem 2 comandas com pontos hoje/);
   await expect(clube.getByTestId("alerta-da-comanda")).toHaveText("ALERGIA: glúten");
   expect(consultar(`SELECT string_agg(ganha_pontos::text, ',' ORDER BY id) FROM pedido_clube WHERE conta_id = ${conta}`)).toBe("true,true,false");
   await semEstouroDeLargura(page);

@@ -1157,13 +1157,13 @@ avisados (H150).
   para a comanda sem a marca; a conferência do extrato usa a mesma função, então o ganho forjado nela é recusado. Índices
   `pedido_clube_conta_em` (a contagem) e `pedido_clube_em` (a lista por dia). Nenhuma função nova, nenhum papel novo: as
   permissões ficam as da 0106 (o `CREATE OR REPLACE` guarda), `papeis-regras.ts` e o ensaio não mudam.
-- **Na comanda:** o bloco do Clube mostra, na 3ª em diante, "Esta comanda não ganha pontos: o membro já ganhou pontos em 2
-  comandas hoje (o limite do dia). O alerta de alergia, a troca de pontos e a cortesia continuam valendo." A identificação
+- **Na comanda:** o bloco do Clube mostra, na 3ª em diante, "Esta comanda não ganha pontos: o membro já tem 2 comandas com
+  pontos hoje (o limite do dia). O alerta de alergia, a troca de pontos e a cortesia continuam valendo." A identificação
   vai para a auditoria como permitida, com o resultado `identificado_sem_pontos` (nunca o código). Os sócios recebem um
   alerta por comanda sem pontos (`clube_comanda_sem_pontos`), só com o número da conta e do pedido.
 - **O registro dos sócios (H153):** na aba "Clube: membros" (`clube.ver_membros`: sócio investidor, sócio gerente e
   programador), a visão nova **"Comandas do Clube"** (`POST /api/clube/membros/comandas`): as comandas de um dia (padrão: hoje,
-  no relógio da loja) em que um membro foi identificado, com o filtro "Quem digitou". Cada linha: a hora do banco, o membro
+  no relógio da unidade de quem consulta; revisão do PR 416) em que um membro foi identificado, com o filtro "Quem digitou". Cada linha: a hora do banco, o membro
   (abre a ficha), a mesa ou o balcão e o número do pedido, quem digitou (e, se tirado, quem tirou e quando), o desconto que
   valeu na conta (o de funcionário com o nome do funcionário, em destaque; também convênio, percentual, valor, cortesia, e
   os prêmios do Clube trocados), o valor pago (o total da conta paga, com a taxa de serviço; "na conta de" quando pago na
@@ -1172,8 +1172,8 @@ avisados (H150).
   aba nova "Comandas" (o resumo por pessoa da equipe, que já existia, e "Cada comanda" com o mesmo registro). Nada de CPF,
   alergias, e-mail ou telefone nesse registro. Cada abertura da visão vai para a auditoria ANTES de ler
   (`alvo_tipo = clube_comandas`, `{ operacao: "abrir_comandas", dia, porUsuarioId? }`), como a lista e a ficha.
-- **Textos ao cliente:** regras dos pontos em versão **2026-12-25** ("Na loja, só 2 comandas por dia ganham pontos (as 2
-  primeiras do dia em que o seu código for digitado); nas outras do mesmo dia, o código continua valendo para o aviso de
+- **Textos ao cliente:** regras dos pontos em versão **2026-12-25** ("Na loja, até 2 comandas por dia ganham pontos; nas
+  outras do mesmo dia, o código continua valendo para o aviso de
   alergia (se você marcou alergias), a troca de pontos por prêmios e a cortesia de aniversário, mas a comanda não dá
   pontos."). Sem reaceite (sistema de teste, H75). Jurídico: `docs/juridico/clube-socios/` (resumo, a tabela de dados e a P7)
   e a P12 de `docs/juridico/clube-premios/` atualizada.

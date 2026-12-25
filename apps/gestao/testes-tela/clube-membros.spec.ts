@@ -160,11 +160,21 @@ test("Comandas do Clube: a hora, quem digitou, o desconto de funcionário, o val
   await expect(registro).toContainText(`Funcionário (${FUNCIONARIA}), 15%`);
   await expect(registro).toContainText("34 pontos");
   await expect(registro).toContainText("Sem pontos: passou do limite do dia (2 comandas)");
-  await expect(ficha.getByTestId("ficha-comandas")).toContainText("só 2 comandas ganham pontos");
+  await expect(ficha.getByTestId("ficha-comandas")).toContainText("até 2 comandas ganham pontos");
   await page.keyboard.press("Escape");
   // Outro dia: nada.
   await page.getByLabel("Dia").fill("2001-02-03");
   await expect(lista).toContainText("Nenhuma comanda com membro do Clube neste dia.");
+});
+
+test("o botão do alerta (\"Ver comandas\") abre direto a visão Comandas do Clube", async ({ page }) => {
+  await entrar(page, "gerente.geral", true);
+  await page.goto("/clube/membros?visao=comandas");
+  await expect(page.getByRole("tab", { name: "Comandas do Clube" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("comandas-do-clube")).toBeVisible();
+  // Escolher outra visão volta à lista dos membros.
+  await page.getByRole("tab", { name: /No Clube/ }).click();
+  await expect(page.getByTestId(`membro-${gil}`)).toBeVisible();
 });
 
 test("Comandas do Clube no celular: cartões, sem estourar a largura", async ({ page }) => {

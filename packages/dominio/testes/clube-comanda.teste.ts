@@ -798,7 +798,7 @@ describe("revisão do PR 408", () => {
     const semPontos = r[0]!.ganhaPontos ? pb : pa;
     // A comanda sem pontos continua com o membro (o nome e a troca para quem atende) e a tela diz que não ganha pontos.
     expect(await verClubeNaComanda(app, atendente, semPontos)).toMatchObject({ nome: "Maria", saiu: false, ganhaPontos: false, premios: expect.any(Array) });
-    expect(COMANDA_SEM_PONTOS_HOJE).toContain(`${COMANDAS_COM_PONTOS_POR_DIA} comandas hoje`);
+    expect(COMANDA_SEM_PONTOS_HOJE).toContain(`já tem ${COMANDAS_COM_PONTOS_POR_DIA} comandas com pontos hoje`);
     // Os sócios recebem um alerta por comanda sem pontos, com o número da conta, sem o nome.
     const avisos = (await sql<{ para: string[]; texto: string }>`SELECT para_cargos AS para, texto FROM aviso WHERE tipo = 'clube_comanda_sem_pontos' AND dados ->> 'pedidoId' = ${String(semPontos)}`.execute(db)).rows;
     expect(avisos).toHaveLength(1);

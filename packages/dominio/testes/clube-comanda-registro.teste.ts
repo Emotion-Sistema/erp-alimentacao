@@ -360,6 +360,24 @@ describe("o registro dos sócios: Comandas do Clube e a ficha (H153)", () => {
     expect((await comandasDoClube(app, socio, { dia: ontem })).comandas.some((x) => x.pedidoId === a.pedidoId)).toBe(true);
   });
 
+  it("revisão do PR 416: sem dia, o \"hoje\" é o da unidade de quem consulta (não o de São Paulo fixo)", async () => {
+    expect(socio.unidadeId).not.toBeNull();
+    const fusoAntes = (await sql<{ f: string | null }>`SELECT fuso_horario AS f FROM unidade WHERE id = ${socio.unidadeId}`.execute(db)).rows[0]!.f;
+    // Um fuso em que a data de agora é outra que a de São Paulo (um dos dois sempre é).
+    const datas = (
+      await sql<{ sp: string; kiri: string; menos12: string }>`SELECT to_char(clock_timestamp() AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD') AS sp,
+        to_char(clock_timestamp() AT TIME ZONE 'Pacific/Kiritimati', 'YYYY-MM-DD') AS kiri, to_char(clock_timestamp() AT TIME ZONE 'Etc/GMT+12', 'YYYY-MM-DD') AS menos12`.execute(db)
+    ).rows[0]!;
+    const [fuso, esperado] = datas.kiri !== datas.sp ? ["Pacific/Kiritimati", datas.kiri] : ["Etc/GMT+12", datas.menos12];
+    expect(esperado).not.toBe(datas.sp);
+    await sql`UPDATE unidade SET fuso_horario = ${fuso} WHERE id = ${socio.unidadeId}`.execute(db);
+    try {
+      expect((await comandasDoClube(app, socio, {})).dia).toBe(esperado);
+    } finally {
+      await sql`UPDATE unidade SET fuso_horario = ${fusoAntes} WHERE id = ${socio.unidadeId}`.execute(db);
+    }
+  });
+
   it("só sócio investidor, sócio gerente e programador veem; os outros são recusados (na auditoria); cada abertura vai para a auditoria com o dia e o filtro", async () => {
     for (const quem of [dono, socio, programador]) expect((await comandasDoClube(app, quem, {})).dia).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     for (const cargo of ["gerente", "administrador", "caixa", "atendente", "supervisor", "cozinheira"]) {

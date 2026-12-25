@@ -71,7 +71,7 @@ function Selo({ m }: { m: Pick<MembroNaLista, "situacao" | "motivoDaSaida"> }) {
   );
 }
 
-export function MembrosDoClube({ usuarioId }: { usuarioId: number }) {
+export function MembrosDoClube({ usuarioId, abrirComandas = false }: { usuarioId: number; abrirComandas?: boolean }) {
   const [lista, setLista] = useState<MembroNaLista[] | null>(null);
   const [cortada, setCortada] = useState(false);
   const [erro, setErro] = useState("");
@@ -80,6 +80,8 @@ export function MembrosDoClube({ usuarioId }: { usuarioId: number }) {
   const [aberta, setAberta] = useState<number | null>(null);
   const [prefs, setPrefs] = usarPreferenciaDaLista(`clube-membros.${usuarioId}`, PADRAO, validar);
   const celular = usarCelular();
+  // Veio do alerta ("Ver comandas"): começa em "Comandas do Clube" sem mudar a visão guardada da pessoa.
+  const [comandasPeloAlerta, setComandasPeloAlerta] = useState(abrirComandas);
 
   const carregar = useCallback(async (vivo: () => boolean = () => true) => {
     setErro("");
@@ -100,7 +102,7 @@ export function MembrosDoClube({ usuarioId }: { usuarioId: number }) {
 
   const todos = lista ?? [];
   const filtrados = todos.filter((m) => achaNaBusca(busca, m.nome, m.email, m.telefone, telefoneParaLer(m.telefone)));
-  const visao = prefs.visao;
+  const visao: Visao = comandasPeloAlerta ? "comandas" : prefs.visao;
   const naAba = filtrados.filter((m) => naVisao(m, visao));
 
   const todasAsColunas: ColunaDaLista<MembroNaLista>[] = [
@@ -167,7 +169,10 @@ export function MembrosDoClube({ usuarioId }: { usuarioId: number }) {
         rotulo="Visões dos membros"
         controla={ID_DA_LISTA}
         atual={visao}
-        aoEscolher={(v) => setPrefs({ ...prefs, visao: v as Visao })}
+        aoEscolher={(v) => {
+          setComandasPeloAlerta(false);
+          setPrefs({ ...prefs, visao: v as Visao });
+        }}
         visoes={VISOES.map((v) => ({ id: v, nome: NOME_DA_VISAO[v], ...(v === "comandas" ? {} : { contagem: filtrados.filter((m) => naVisao(m, v)).length }) }))}
       />
       {visao === "comandas" ? (
@@ -369,7 +374,7 @@ function GavetaDoMembro({ membro: m, aoFechar }: { membro: MembroNaLista; aoFech
             <section className="cad-gaveta__bloco" aria-label="Na loja" data-testid="ficha-comandas">
               <h3>Na loja (mesa e balcão)</h3>
               <p className="lp-suave">
-                Quem da equipe digitou o código do Clube desta conta nas comandas. Por dia, só {COMANDAS_COM_PONTOS_POR_DIA} comandas ganham pontos; as outras ficam identificadas
+                Quem da equipe digitou o código do Clube desta conta nas comandas. Por dia, até {COMANDAS_COM_PONTOS_POR_DIA} comandas ganham pontos; as outras ficam identificadas
                 sem pontos.
               </p>
               {ficha.comandas.length === 0 ? (
