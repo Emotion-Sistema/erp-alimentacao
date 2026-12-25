@@ -90,12 +90,12 @@ export class ProvedorCartaoPresencialSimulado implements ProvedorCartaoPresencia
     return this.segredoDado ?? segredoDoAmbiente(this.env, ROTULO_DO_SEGREDO);
   }
 
-  private async linha(db: Banco, referencia: string, travar = false): Promise<Linha | null> {
+  private async linha(db: Banco, referencia: string): Promise<Linha | null> {
     const r = await sql<Linha>`
       SELECT c.referencia, c.terminal, c.valor_centavos AS valor, c.expira_em, c.expira_em <= clock_timestamp() AS vencida,
              f.situacao AS fim, f.id_pagamento, f.em
       FROM cartao_presencial_simulador_cobranca c LEFT JOIN cartao_presencial_simulador_fim f ON f.referencia = c.referencia
-      WHERE c.referencia = ${referencia} ${travar ? sql`FOR UPDATE OF c` : sql``}`.execute(db);
+      WHERE c.referencia = ${referencia}`.execute(db);
     return r.rows[0] ?? null;
   }
 
@@ -105,8 +105,11 @@ export class ProvedorCartaoPresencialSimulado implements ProvedorCartaoPresencia
    */
   private async terminar(referencia: string, fim: SituacaoFinal): Promise<Linha | null> {
     return this.db.transaction().execute(async (trx) => {
-      const l = await this.linha(trx, referencia, true);
-      if (!l) return null;
+      // A trava da cobrança num comando SÓ DELA, e a leitura do fim no comando seguinte: num "FOR UPDATE" com o fim junto
+      // (LEFT JOIN), quem esperou a trava relê só a cobrança e continua vendo o fim de ANTES (sem o que o outro acabou de
+      // gravar), e gravaria um segundo fim (achado pelo teste de cancelar e aprovar ao mesmo tempo).
+      if (!(await sql`SELECT 1 FROM cartao_presencial_simulador_cobranca WHERE referencia = ${referencia} FOR UPDATE`.execute(trx)).rows.length) return null;
+      const l = (await this.linha(trx, referencia))!;
       if (l.fim) return l;
       const final = l.vencida ? "expirado" : fim;
       await sql`INSERT INTO cartao_presencial_simulador_fim (referencia, situacao, id_pagamento)

@@ -173,9 +173,9 @@ export function contratoDoProvedorCartaoPresencial(nome: string, montar: () => {
       expect(await provedor.consultarCobranca(ref)).toEqual(situacao);
     });
 
-    it("cancelar e aprovar AO MESMO TEMPO: um só vence, e o provedor, a consulta e o aviso concordam", async () => {
+    it("cancelar e aprovar AO MESMO TEMPO (20 vezes): um só vence, e o provedor, a consulta e o aviso concordam", async () => {
       const { provedor, controles } = montar();
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < 20; i++) {
         const ref = novaReferencia();
         await iniciar(ref);
         const [cancelada, aprovada] = await Promise.all([provedor.cancelarCobranca(ref), controles.aprovar(ref).catch(() => null)]);
