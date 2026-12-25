@@ -160,15 +160,21 @@ export type LinhaDoItem = {
  * Os itens dos tickets recentes da unidade, com a situação de agora (o último toque não desfeito) e o
  * último toque (para Desfazer). `tipos` nulo: todos. Também serve a gestão e o atendente.
  */
-export async function itensDaUnidade(db: Banco, unidadeId: number, filtro: { tipos?: number[] | null; area?: "cozinha" | null; pedidoId?: number; ticketItemIds?: number[] }): Promise<LinhaDoItem[]> {
+export async function itensDaUnidade(
+  db: Banco,
+  unidadeId: number,
+  /** `semTextos`: sem a descrição do item nem o nome do pedido (a previsão da fila não usa; o papel do totem não lê). */
+  filtro: { tipos?: number[] | null; area?: "cozinha" | null; pedidoId?: number; ticketItemIds?: number[]; semTextos?: boolean },
+): Promise<LinhaDoItem[]> {
   // Uma busca por item, direto no índice (ticket_item_id, id DESC): o último toque que vale (não é
   // "desfeito" nem foi desfeito). Não varre o histórico inteiro, que só cresce (RC-17).
   const r = await sql<LinhaDoItem>`
-    SELECT i.id::text AS item_id, i.ticket_id, t.rodada_id, i.produto_id, pp.ligada_em AS prioridade_em, i.pedido_item_id, i.descricao, i.quantidade,
+    SELECT i.id::text AS item_id, i.ticket_id, t.rodada_id, i.produto_id, pp.ligada_em AS prioridade_em, i.pedido_item_id,
+      ${filtro.semTextos ? sql`''::text` : sql`i.descricao`} AS descricao, i.quantidade,
       pi.quantidade AS pedido_qtd,
       coalesce((SELECT sum(c.quantidade)::int FROM pedido_item_cancelamento c WHERE c.pedido_item_id = pi.id), 0) AS tiradas_pedido,
       t.tipo_producao_id, tp.nome AS tipo_producao, tp.area, t.criado_em,
-      p.id AS pedido_id, p.tipo AS tipo_pedido, p.mesa, p.nome,
+      p.id AS pedido_id, p.tipo AS tipo_pedido, p.mesa, ${filtro.semTextos ? sql`NULL::text` : sql`p.nome`} AS nome,
       pr.tempo_preparo_min * 60 AS tempo_s,
       v.situacao, v.em AS situacao_em, v.prazo_s,
       v.id::text AS ultimo_id, v.estacao_id AS ultimo_estacao, v.em AS ultimo_em

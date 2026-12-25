@@ -10,7 +10,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
   ABERTOS_POR_TOTEM,
@@ -64,7 +64,11 @@ import { reservadoAtivo } from "../src/estoque-reserva-saldo";
 import { abrirSempre, atorDoCargo, bancoDeTeste, bancoDoTotem, prepararDados, zerarJanelaDoTotem } from "./apoio";
 
 let db: Banco;
-let outroDb: Banco;
+/** Os papéis de produção: a gestão (erp_app, a rota do aviso do Pix) e o worker (erp_worker, a conferência). */
+let app: Banco;
+let outroApp: Banco;
+let worker: Banco;
+let pixDoWorker: ProvedorPixSimulado;
 /** O papel do totem (erp_totem), com as permissões de cada implantação. */
 let totemDb: Banco;
 let gerente: Ator;
@@ -85,6 +89,12 @@ const ip = () => `10.77.${(ips >> 8) & 255}.${ips++ & 255}`;
 const REGRAS = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, limitePorFaixa: null, faixaMinutos: 30, prazoExtraMin: 0 };
 const NO_FUTURO = { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, margemDeExpiracaoSegundos: -3600, porVolta: 10_000 } };
 
+function bancoDoPapel(papel: "erp_app" | "erp_worker"): Banco {
+  const u = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
+  u.searchParams.set("options", `-c role=${papel} -c plan_cache_mode=force_generic_plan`);
+  return criarBanco(u.href, 5);
+}
+
 /** Cadastra e pareia um totem pelo caminho de verdade (a gestão gera o código; o aparelho troca pelo token). */
 async function novoTotem(): Promise<TotemDoAparelho & { token: string }> {
   await zerarJanelaDoTotem(db);
@@ -97,13 +107,15 @@ async function novoTotem(): Promise<TotemDoAparelho & { token: string }> {
 
 beforeAll(async () => {
   db = bancoDeTeste();
-  outroDb = bancoDeTeste();
   await prepararDados(db);
   await abrirSempre(db);
   await sql`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN CREATE ROLE erp_app NOLOGIN; END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN CREATE ROLE erp_worker NOLOGIN; END IF; END $$`.execute(db);
   await sql.raw(PERMISSOES_DAS_TABELAS).execute(db);
   totemDb = await bancoDoTotem(db);
+  app = bancoDoPapel("erp_app");
+  outroApp = bancoDoPapel("erp_app");
+  worker = bancoDoPapel("erp_worker");
   gerente = await atorDoCargo(db, "gerente_geral");
   atendente = await atorDoCargo(db, "atendente");
   caixa = await atorDoCargo(db, "caixa");
@@ -113,6 +125,7 @@ beforeAll(async () => {
   await salvarConfigDaLojaOnline(db, gerente, { ...REGRAS, pagamentoOnline: false, porcentoDoLivre: 100, porcentoGeralDoLivre: 100 });
   pix = new ProvedorPixSimulado(db);
   pixDoTotem = new ProvedorPixSimulado(totemDb);
+  pixDoWorker = new ProvedorPixSimulado(worker);
 });
 // Um totem por teste: os limites por aparelho (H40) de um teste não atrapalham o outro.
 beforeEach(async () => {
@@ -127,7 +140,9 @@ afterAll(async () => {
   await salvarConfigDaLojaOnline(db, gerente, { ...REGRAS, pagamentoOnline: false });
   await abrirSempre(db);
   await totemDb.destroy();
-  await outroDb.destroy();
+  await app.destroy();
+  await outroApp.destroy();
+  await worker.destroy();
   await db.destroy();
 });
 
@@ -201,7 +216,8 @@ async function pedidoDoTotemDireto(produtoId: number, canal: "loja" | "delivery"
 }
 const bancoPaga = async (txid: string) => {
   const { aviso } = await pix.pagar(txid);
-  return { aviso, tratar: (banco: Banco = db) => tratarAvisoPix(banco, pix, aviso) };
+  // O aviso pela gestão, no papel dela (erp_app), como a rota POST /api/pix/aviso/[provedor].
+  return { aviso, tratar: (banco: Banco = app) => tratarAvisoPix(banco, pix, aviso) };
 };
 
 describe("o fluxo inteiro (decisão 0066, itens 1 a 3; RC-01)", () => {
@@ -274,8 +290,8 @@ describe("uma baixa e um ticket, sempre (RC-01; skill teste-idempotencia-estoque
     const cob = await pagar(corpo(b.prato, 2));
     const x = await daCobranca(cob.cobrancaId);
     const { aviso } = await pix.pagar(x.txid!);
-    const juntos = await Promise.all(Array.from({ length: 5 }, (_, i) => tratarAvisoPix(i % 2 ? outroDb : db, pix, aviso)));
-    for (let i = 0; i < 5; i++) await tratarAvisoPix(db, pix, aviso);
+    const juntos = await Promise.all(Array.from({ length: 5 }, (_, i) => tratarAvisoPix(i % 2 ? outroApp : app, pix, aviso)));
+    for (let i = 0; i < 5; i++) await tratarAvisoPix(app, pix, aviso);
     const resultados = juntos.flatMap((r) => r.resultados);
     expect(resultados.filter((r) => r === "pago")).toHaveLength(1);
     expect(await efeitos(x.pedido)).toEqual({ baixas: 1, movimentos: 1, tickets: 1, pagos: 1, quitadas: 1, eventos: 1, cancelado: 0 });
@@ -287,16 +303,27 @@ describe("uma baixa e um ticket, sempre (RC-01; skill teste-idempotencia-estoque
     const cob = await pagar(corpo(b.prato, 1));
     const x = await daCobranca(cob.cobrancaId);
     const { tratar } = await bancoPaga(x.txid!);
-    await Promise.all([tratar(), conferirPagamentosOnline(outroDb, pix, { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, porVolta: 10_000 } }), tratar(outroDb)]);
+    await Promise.all([tratar(), conferirPagamentosOnline(worker, pixDoWorker, { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, porVolta: 10_000 } }), tratar(outroApp)]);
     expect(await efeitos(x.pedido)).toEqual({ baixas: 1, movimentos: 1, tickets: 1, pagos: 1, quitadas: 1, eventos: 1, cancelado: 0 });
     expect(await saldos(b)).toEqual({ F: 9, R: 0, L: 9 });
+  });
+
+  it("aviso perdido: o worker (papel erp_worker) acha o Pix pago no provedor e libera pelo mesmo caminho (B1 da revisão)", async () => {
+    const b = await base("10");
+    const cob = await pagar(corpo(b.prato, 2));
+    const x = await daCobranca(cob.cobrancaId);
+    await pix.pagar(x.txid!); // o aviso se perdeu
+    expect((await conferirPagamentosOnline(worker, pixDoWorker, { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, porVolta: 10_000 } })).pagos).toBeGreaterThanOrEqual(1);
+    expect(await efeitos(x.pedido)).toEqual({ baixas: 1, movimentos: 1, tickets: 1, pagos: 1, quitadas: 1, eventos: 1, cancelado: 0 });
+    expect(await saldos(b)).toEqual({ F: 8, R: 0, L: 8 });
+    expect((await situacaoNoTotem(totemDb, totem, cob.cobrancaId)).estado).toBe("pago");
   });
 
   it("vencido: o worker encerra (nada cobrado, a reserva solta); o Pix que chega depois não vai para a cozinha e o valor volta", async () => {
     const b = await base("10");
     const cob = await pagar(corpo(b.prato, 2));
     const x = await daCobranca(cob.cobrancaId);
-    expect((await conferirPagamentosOnline(db, pix, NO_FUTURO)).expirados).toBeGreaterThanOrEqual(1);
+    expect((await conferirPagamentosOnline(worker, pixDoWorker, NO_FUTURO)).expirados).toBeGreaterThanOrEqual(1);
     expect((await daCobranca(cob.cobrancaId)).estado).toBe("expirado");
     expect(await saldos(b)).toEqual({ F: 10, R: 0, L: 10 });
     expect(await situacaoNoTotem(totemDb, totem, cob.cobrancaId)).toEqual({ estado: "vencido" });
@@ -316,7 +343,7 @@ describe("uma baixa e um ticket, sempre (RC-01; skill teste-idempotencia-estoque
     const cob = await pagar(corpo(b.prato, 1));
     const x = await daCobranca(cob.cobrancaId);
     const { tratar } = await bancoPaga(x.txid!);
-    const [cancelou, tratou] = await Promise.allSettled([cancelarNoTotem(totemDb, totem, cob.cobrancaId, pixDoTotem), tratar(outroDb)]);
+    const [cancelou, tratou] = await Promise.allSettled([cancelarNoTotem(totemDb, totem, cob.cobrancaId, pixDoTotem), tratar(outroApp)]);
     expect(cancelou.status).toBe("rejected");
     expect(((cancelou as PromiseRejectedResult).reason as ErroDeRegra).message).toBe(PIX_JA_PAGO);
     expect((tratou as PromiseFulfilledResult<{ resultados: string[] }>).value.resultados).toEqual(["pago"]);
@@ -330,7 +357,7 @@ describe("uma baixa e um ticket, sempre (RC-01; skill teste-idempotencia-estoque
       const cob = await pagar(corpo(b.prato, 1));
       const x = await daCobranca(cob.cobrancaId);
       const { tratar } = await bancoPaga(x.txid!);
-      const [cancelou, tratou] = await Promise.allSettled([cancelarNoTotem(totemDb, totem, cob.cobrancaId, mudo), tratar(outroDb)]);
+      const [cancelou, tratou] = await Promise.allSettled([cancelarNoTotem(totemDb, totem, cob.cobrancaId, mudo), tratar(outroApp)]);
       const e = await efeitos(x.pedido);
       const lp = await daCobranca(cob.cobrancaId);
       expect(tratou.status).toBe("fulfilled");
@@ -520,10 +547,15 @@ describe("o aparelho: revogado, outro totem e os limites por aparelho (H40)", ()
     expect(await saldos(b)).toEqual({ F: 50, R: 0, L: 50 });
   });
 
-  it(`no máximo ${PEDIDOS_POR_HORA_POR_TOTEM} pedidos por hora por totem`, { timeout: 180_000 }, async () => {
+  it(`no máximo ${PEDIDOS_POR_HORA_POR_TOTEM} pedidos por hora por totem; cancelado e vencido não contam (L2 da revisão)`, { timeout: 240_000 }, async () => {
     const t = await novoTotem();
-    const b = await base("100");
-    for (let i = 0; i < PEDIDOS_POR_HORA_POR_TOTEM; i++) await cancelarNoTotem(totemDb, t, (await pagar(corpo(b.prato, 1), t)).cobrancaId, pixDoTotem);
+    const b = await base("200");
+    // "Pagar" e "Cancelar" de novo e de novo não travam o totem (o limite de 2 esperando o Pix segura o estoque).
+    for (let i = 0; i < 5; i++) await cancelarNoTotem(totemDb, t, (await pagar(corpo(b.prato, 1), t)).cobrancaId, pixDoTotem);
+    for (let i = 0; i < PEDIDOS_POR_HORA_POR_TOTEM; i++) {
+      const cob = await pagar(corpo(b.prato, 1), t);
+      await (await bancoPaga((await daCobranca(cob.cobrancaId)).txid!)).tratar();
+    }
     expect((await erroDe(pagar(corpo(b.prato, 1), t))).message).toBe(TOTEM_NO_LIMITE);
   });
 });
@@ -548,3 +580,88 @@ describe("o papel do totem (erp_totem): só o mínimo", () => {
     await cancelarNoTotem(totemDb, totem, cob.cobrancaId, pixDoTotem);
   });
 });
+
+describe("revisão do PR T2a: o papel do totem só alcança o próprio pedido (A1), o link é só do online (M1), a lista da equipe (L1)", () => {
+  it("o papel do totem não muda estoque, não reserva nem solta reserva de outro pedido, não mexe em comanda do salão", async () => {
+    const b = await base("10");
+    // Uma comanda do salão aberta, com item, e um pedido do totem esperando o Pix.
+    const salao = await abrirPedido(db, atendente, { tipo: "balcao" });
+    const { rodadaId, itemId } = await lancarItem(db, atendente, { pedidoId: salao.pedidoId, produtoId: b.prato, quantidade: 1, observacao: "Sem cebola" });
+    const cob = await pagar(corpo(b.prato, 1));
+    const saldo = (await sql<{ lote_id: number }>`SELECT lote_id FROM estoque_saldo WHERE item_id = ${b.item} LIMIT 1`.execute(db)).rows[0]!.lote_id;
+    await expect(sql`UPDATE estoque_saldo SET quantidade = quantidade + 500 WHERE lote_id = ${saldo}`.execute(totemDb)).rejects.toThrow(/não muda o estoque/);
+    await expect(sql`UPDATE estoque_item SET atualizado_em = atualizado_em WHERE id = ${b.item}`.execute(totemDb)).rejects.toThrow(/não muda o estoque|permission denied/);
+    const autor = (await sql<{ id: number }>`SELECT id FROM totem_autor_tecnico()`.execute(db)).rows[0]!.id;
+    await expect(sql`INSERT INTO estoque_reserva (rodada_id, expira_em, por) VALUES (${rodadaId}, now() + interval '10 minutes', ${autor})`.execute(totemDb)).rejects.toThrow(/só mexe no próprio pedido/);
+    // A reserva de OUTRO pedido do motor (um pedido do totem de outro aparelho conta como o do totem; um online, não).
+    const doSalao = await sql`UPDATE pedido_item SET quantidade = 5 WHERE id = ${itemId}`.execute(totemDb).catch((e: Error) => e);
+    expect(String(doSalao)).toMatch(/só mexe no próprio pedido/);
+    await expect(sql`UPDATE pedido_item SET removido_em = now(), removido_por = ${autor} WHERE id = ${itemId}`.execute(totemDb)).rejects.toThrow(/só mexe no próprio pedido/);
+    await expect(sql`INSERT INTO pedido_rodada_evento (rodada_id, de, para, por) VALUES (${rodadaId}, 'aberta', 'enviada', ${autor})`.execute(totemDb)).rejects.toThrow(/só mexe no próprio pedido/);
+    // Uma reserva de uma comanda do salão: o totem não solta.
+    const { reservarRodada } = await import("../src/index");
+    const r = await reservarRodada(db, atendente, { pedidoId: salao.pedidoId, rodadaId, minutos: 10 });
+    await expect(sql`INSERT INTO estoque_reserva_fim (reserva_id, situacao, por) VALUES (${r.reservaId}, 'solta', ${autor})`.execute(totemDb)).rejects.toThrow(/só mexe no próprio pedido/);
+    // Nada mudou na comanda do salão.
+    expect((await sql<{ q: number; obs: string; removido: Date | null }>`SELECT quantidade AS q, observacao AS obs, removido_em AS removido FROM pedido_item WHERE id = ${itemId}`.execute(db)).rows[0]).toEqual({ q: 1, obs: "Sem cebola", removido: null });
+    await sql`INSERT INTO estoque_reserva_fim (reserva_id, situacao, por) VALUES (${r.reservaId}, 'solta', ${gerente.usuarioId})`.execute(db);
+    await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${salao.pedidoId}, 'cancelado', ${gerente.usuarioId})`.execute(db);
+    await cancelarNoTotem(totemDb, totem, cob.cobrancaId, pixDoTotem);
+  });
+
+  it("o papel do totem não lê dado dos outros: chave, contato, nome, observações, descrição dos tickets nem o Pix das cobranças", async () => {
+    for (const consulta of [
+      "SELECT chave FROM loja_pedido LIMIT 1",
+      "SELECT ip_resumo FROM loja_pedido LIMIT 1",
+      "SELECT conta_id FROM loja_pedido LIMIT 1",
+      "SELECT nome FROM pedido LIMIT 1",
+      "SELECT observacao FROM pedido_item LIMIT 1",
+      "SELECT cliente FROM pedido_item LIMIT 1",
+      "SELECT descricao FROM producao_ticket_item LIMIT 1",
+      "SELECT txid FROM loja_pagamento LIMIT 1",
+      "SELECT copia_e_cola FROM loja_pagamento LIMIT 1",
+      "SELECT id_pagamento FROM loja_pagamento LIMIT 1",
+      "SELECT motivo FROM pedido_item_cancelamento LIMIT 1",
+      "SELECT 1 FROM loja_pedido_contato LIMIT 1",
+      "SELECT 1 FROM loja_pedido_link LIMIT 1",
+      "SELECT 1 FROM retirada LIMIT 1",
+    ])
+      await expect(sql.raw(consulta).execute(totemDb), consulta).rejects.toThrow(negado);
+    // Nem pela função da cobrança: só a do próprio totem.
+    const b = await base("10");
+    const cob = await pagar(corpo(b.prato, 1));
+    const outro = await novoTotem();
+    expect((await sql`SELECT * FROM totem_cobranca(${outro.id}, ${cob.cobrancaId})`.execute(totemDb)).rows).toEqual([]);
+    expect((await sql`SELECT * FROM totem_cobranca(${totem.id}, ${cob.cobrancaId})`.execute(totemDb)).rows).toHaveLength(1);
+    await cancelarNoTotem(totemDb, totem, cob.cobrancaId, pixDoTotem);
+  });
+
+  it("o 'Pagar' da loja online com a chave de um pedido do totem é recusado sem link; o banco só aceita link de pedido online", async () => {
+    const b = await base("10");
+    const c = corpo(b.prato, 1);
+    const cob = await pagar(c);
+    const x = await daCobranca(cob.cobrancaId);
+    const { pagarPedidoOnline, CARRINHO_JA_VIROU_PEDIDO } = await import("../src/index");
+    const e = await erroDe(
+      pagarPedidoOnline(db, { chave: c.chave, receber: "retirada", itens: [{ produtoId: b.prato, quantidade: 1 }], cliente: { nome: "Curioso", telefone: "32999990001" }, forma: "pix", totalVistoCentavos: 2500 }, { contaId: null }, pix),
+    );
+    expect(e.message).toBe(CARRINHO_JA_VIROU_PEDIDO);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido_link l JOIN loja_pedido o ON o.id = l.loja_pedido_id WHERE o.pedido_id = ${x.pedido}`.execute(db)).rows[0]!.n).toBe(0);
+    await expect(
+      sql`INSERT INTO loja_pedido_link (resumo, loja_pedido_id) SELECT decode(repeat('ab', 32), 'hex'), o.id FROM loja_pedido o WHERE o.pedido_id = ${x.pedido}`.execute(db),
+    ).rejects.toThrow(/só de pedido online/);
+    await cancelarNoTotem(totemDb, totem, cob.cobrancaId, pixDoTotem);
+  });
+
+  it("o pedido do totem esperando o Pix não aparece nos pedidos abertos da equipe; pago, aparece (para entregar)", async () => {
+    const { listarPedidosAbertos } = await import("../src/index");
+    const supervisor = await atorDoCargo(db, "supervisor");
+    const b = await base("10");
+    const cob = await pagar(corpo(b.prato, 1));
+    const x = await daCobranca(cob.cobrancaId);
+    for (const quem of [supervisor, caixa]) expect((await listarPedidosAbertos(db, quem)).some((p) => p.id === x.pedido), quem.login).toBe(false);
+    await (await bancoPaga(x.txid!)).tratar();
+    expect((await listarPedidosAbertos(db, supervisor)).some((p) => p.id === x.pedido)).toBe(true);
+  });
+});
+

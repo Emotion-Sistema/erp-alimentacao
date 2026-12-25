@@ -334,9 +334,11 @@ export async function pagarPedidoOnline(
   const criado = await db.transaction().execute(async (trx) => {
     // 1. A chave do carrinho: a mesma chave devolve o mesmo pedido (nada novo gravado).
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`loja_pedido:${d.chave}`}))`.execute(trx);
-    const ja = (await sql<{ id: number; links: number; vale: boolean }>`
-      SELECT o.id, (SELECT count(*)::int FROM loja_pedido_link l WHERE l.loja_pedido_id = o.id) AS links, ${linkVale()} AS vale
+    const ja = (await sql<{ id: number; links: number; vale: boolean; ponto: PontoDeVenda }>`
+      SELECT o.id, (SELECT count(*)::int FROM loja_pedido_link l WHERE l.loja_pedido_id = o.id) AS links, ${linkVale()} AS vale, o.ponto_de_venda AS ponto
       FROM loja_pedido o WHERE o.chave = ${d.chave}`.execute(trx)).rows[0];
+    // A chave de um pedido do totem (revisão do PR T2a, M1): nada de link para ele; a loja troca a chave, como no carrinho encerrado.
+    if (ja && ja.ponto !== "online") throw new ErroDeRegra("conflito", CARRINHO_JA_VIROU_PEDIDO, { motivo: MOTIVO_CARRINHO_ENCERRADO });
     if (ja) {
       // O link desse pedido já não vale (revisão do PR 344, M1): nada de link novo que não abre; a loja troca a chave.
       if (!ja.vale) throw new ErroDeRegra("conflito", CARRINHO_JA_VIROU_PEDIDO, { motivo: MOTIVO_CARRINHO_ENCERRADO });
