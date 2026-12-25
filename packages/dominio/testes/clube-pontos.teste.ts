@@ -54,6 +54,7 @@ import {
   vencerPontosDoClube,
   VERSAO_DAS_REGRAS_DOS_PONTOS,
   COMANDAS_COM_PONTOS_POR_DIA,
+  TEXTO_DO_CODIGO_COM_O_ATENDENTE,
   VERSAO_DO_ACEITE,
   VERSAO_DO_ACEITE_DO_CLUBE,
   type Ator,
@@ -234,12 +235,16 @@ describe("as regras dos pontos para o cliente", () => {
       TEXTO_DOS_PONTOS_NAO_SAO_DINHEIRO,
       TEXTO_DA_MUDANCA_DOS_PONTOS,
       TEXTOS_DOS_PONTOS_PROVISORIOS,
+      TEXTO_DO_CODIGO_COM_O_ATENDENTE,
     ].join("\n");
     expect({ v: VERSAO_DAS_REGRAS_DOS_PONTOS, r: resumo(todos) }).toEqual({ v: "2026-12-25", r: resumo(todos) });
-    expect(resumo(todos)).toBe("ec83eb751271884e");
+    expect(resumo(todos)).toBe("6426af81bf9072ce");
     // Responsável, 25/12/2026 (H109 com teto 2): na loja, até 2 comandas por dia ganham pontos; nas outras o código continua.
     expect(TEXTO_DOS_PONTOS_ONDE_TROCA).toContain(`até ${COMANDAS_COM_PONTOS_POR_DIA} comandas por dia ganham pontos`);
-    expect(TEXTO_DOS_PONTOS_ONDE_TROCA).toMatch(/o código continua valendo para o aviso de alergia .*mas a comanda não dá pontos/);
+    // Responsável, 25/12/2026 ("Plano da mesa ok"): pontos e troca pelo app (inclusive pelo QR Code da mesa); com o
+    // atendente, o código serve para o aviso de alergia e a cortesia.
+    expect(TEXTO_DOS_PONTOS_ONDE_TROCA).toMatch(/pelo app no QR Code da mesa.*Com o atendente \(sem o app\), o seu código do Clube serve para o aviso de alergia .*e para a cortesia de aniversário: esse pedido não dá pontos nem troca pontos por prêmios/);
+    expect(TEXTO_DO_CODIGO_COM_O_ATENDENTE).toMatch(/aviso de alergia e lançar a cortesia de aniversário\. Pontos, troca de prêmios e o desconto do Clube são só nos pedidos pelo app da Emotion, inclusive pelo QR Code da mesa/);
     // Responsável, 24/12/2026: "ganha pontos no delivery, troca só na loja".
     expect(TEXTO_DOS_PONTOS_ONDE_TROCA).toMatch(/pedidos de entrega e nos de retirada.*só para consumir ou retirar na loja: nunca na entrega/);
     // Na loja (parte 5b; revisão do PR 408, BAIXO 13): quantos pontos por real, com o mesmo número do app.
@@ -251,7 +256,7 @@ describe("as regras dos pontos para o cliente", () => {
     const r = regrasDosPontos({ pontosPorReal: 2, validadeMeses: 12 });
     expect(r[0]).toContain("Você ganha 2 pontos a cada R$ 1,00");
     expect(r[1]).toBe(TEXTO_DOS_PONTOS_ONDE_TROCA.replace("{pontos}", "2 pontos"));
-    expect(r[1]).toContain("Na loja, mostre ao atendente o seu código do Clube antes de pagar: você ganha 2 pontos a cada R$ 1,00 pago em produtos");
+    expect(r[1]).toContain("e também na loja, no pedido pelo app no QR Code da mesa: 2 pontos a cada R$ 1,00 pago em produtos");
     expect(r[3]).toContain("valem por 12 meses");
     // H17 (responsável, 22/12/2026): os pontos usados num pedido devolvido não voltam, e o saldo pode ficar negativo.
     expect(r).toContain(TEXTO_DOS_PONTOS_USADOS_NAO_VOLTAM);

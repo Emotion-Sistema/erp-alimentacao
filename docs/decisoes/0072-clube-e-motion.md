@@ -18,7 +18,10 @@
   aprovadas pela autorização de 24/12, noite (seção "Parte 6b em detalhe"); nenhuma campanha é enviada sem a chave geral, que
   nasce desligada, e o toque de um sócio. Ajuste 5c (H109 aprovada pelo responsável em 25/12/2026 com o teto de 2 comandas
   com pontos por dia e o registro para os sócios; migração 0111, branch `feat/s12-clube-p5c-limite-registro`; hipóteses H150
-  a H156, a regra da 3ª comanda confirmada pelo responsável em 25/12).** Nada no ar.
+  a H156, a regra da 3ª comanda confirmada pelo responsável em 25/12). Decisão do responsável de 25/12/2026 sobre o pedido
+  com o atendente ("Plano da mesa ok"): o código do Clube na comanda serve só para o alerta de alergia e a cortesia; pontos,
+  troca e desconto só nos pedidos pelo app (inclusive pelo QR Code da mesa); substitui a parte da H99/H100 sobre pontos e
+  troca pelo atendente; hipóteses H160 a H167 (seção "Pedido com o atendente").** Nada no ar.
 - Assunto da sessão: S12 Clube E-MOTION (RC-21; RC-07 S12; RC-13 §3a; RC-17; RC-06; ideias 12 e 21)
 - Continua: 0024 (base do Clube e o adendo de 17/12: só os sócios mudam, cada troca vale daqui para frente), 0053 (conta
   do cliente), 0057 a 0060 (pagamento online, convênio e papel da loja), 0061 e 0062 (desconto de funcionário), 0066
@@ -1206,6 +1209,65 @@ avisados (H150).
 - **H156. Onde fica:** dentro da aba que já existe ("Clube: membros"), como a 4ª visão ("Comandas do Clube") e na ficha, sem
   item de menu novo nem permissão nova. **Alternativa:** uma tela própria. **Recomendação:** dentro da aba (o responsável
   pediu "uma aba ou algum local do sistema dos sócios").
+
+### Pedido com o atendente: só o alerta de alergia e a cortesia (decisão do responsável, 25/12/2026)
+O responsável explicou (25/12/2026): "balcão ou mesa é o mesmo para quem tem celular ou não. Pois a ideia do desconto ou ponto
+é se o pedido for feito pelo celular usando o app da Emotion." Às perguntas do coordenador: nas mesas há QR Codes; o cliente
+escaneia, fica ligado àquela mesa e ao app, escolhe e toca "confirmar com o atendente"; o atendente confere e só ele envia
+para a cozinha. E, quando o membro pede com o ATENDENTE (sem o app) e só mostra o código do Clube: "Serve só para alerta de
+alergia e cortesia." O plano foi aprovado ("Plano da mesa ok"). **Isto substitui a parte da H99/H100 e da parte 5b sobre
+pontos e troca na comanda do atendente** (a H99, sem desconto do Clube na comanda do atendente, continua; agora também sem
+pontos e sem troca).
+
+O que mudou (migração 0111, a mesma deste ajuste, ampliada):
+- **Banco:** `pedido_clube.origem` ('atendente' pelo código, 'app' pelo pedido no app na mesa; as de antes ficam 'atendente'),
+  `codigo_id` só na do atendente (`pedido_clube_codigo_do_atendente`). `clube_comanda_identificar` (o atendente) grava
+  `origem = 'atendente'` e `ganha_pontos = false`, sem teto nem aviso. `clube_pontos_da_comanda` só dá pontos à comanda pelo app
+  com a marca (a conferência do extrato usa a mesma função: o ganho forjado na comanda do atendente é recusado).
+  `clube_comanda_trocar` recusa a comanda que não é pelo app (dica `troca_so_pelo_app`), e um gatilho novo na linha da troca
+  (`clube_resgate_item_comanda_pelo_app`) recusa de novo, por qualquer caminho. O teto do dia ficou numa função
+  reutilizável, **`clube_comanda_ganha_pontos_hoje(conta, pedido)`**: pega a trava da conta (a mesma da identificação, até o fim
+  da transação) e diz se uma comanda nova da conta ainda ganha pontos (as com pontos e não tiradas do dia, no fuso da unidade
+  do pedido, pela hora do banco, menos que 2). Nenhum papel a executa direto (`papeis-regras.ts` tira da gestão e do worker).
+- **Para o pedido pelo app na mesa (próxima parte, outro agente):** na mesma transação em que grava o pedido do membro na
+  mesa, a função dele (SECURITY DEFINER) chama `clube_comanda_ganha_pontos_hoje(conta, pedido)` e grava
+  `pedido_clube (pedido_id, conta_id, codigo_id = NULL, por, origem = 'app', ganha_pontos = <o resultado>)`; com `false`, chama
+  o aviso dos sócios do domínio (`avisarSociosDaComandaSemPontos`, tipo `clube_comanda_sem_pontos`, já no catálogo da central
+  com o botão "Ver comandas"). A partir daí, os pontos na conta paga, a troca (`clube_comanda_trocar`), o "Tirar" e o registro
+  dos sócios já funcionam (testados com esse caminho simulado no banco de teste).
+- **Na comanda (gestão):** o bloco do Clube mostra ao atendente (e ao caixa): "Pedido com o atendente: o código do Clube vale
+  para o alerta de alergia e a cortesia de aniversário. Pontos, troca de pontos por prêmios e desconto do Clube são só nos
+  pedidos pelo app da Emotion (inclusive pelo QR Code da mesa)." Sem a lista "Trocar pontos por prêmio"; a cortesia e o "para
+  outra pessoa" continuam.
+- **No app ("Sua conta"):** o texto do código passa a ser "Com o atendente (na mesa ou no balcão), mostre este código para ele
+  ver o seu aviso de alergia e lançar a cortesia de aniversário. Pontos, troca de prêmios e o desconto do Clube são só nos
+  pedidos pelo app da Emotion, inclusive pelo QR Code da mesa."
+- **Registro dos sócios:** a comanda do atendente aparece com "Sem pontos: pedido pelo atendente" (as de antes que já
+  ganharam pontos continuam com os pontos delas).
+- **Textos ao cliente:** regras dos pontos 2026-12-25 (ainda fora da `main`; ajustada nela) e regras dos prêmios em versão
+  nova **2026-12-25** (a troca na loja pelo app, no pedido pelo QR Code da mesa; com o atendente o código não troca pontos).
+  Jurídico: `clube-premios` (P12) e `clube-socios` (resumo), coerentes. Sem reaceite (teste).
+
+### Hipóteses do pedido com o atendente (todas reversíveis)
+- **H160. O pedido com o atendente não ganha pontos nem troca:** vale para mesa e balcão, para quem tem celular ou não; o código
+  serve para o alerta de alergia (na comanda e no ticket, com o "para outra pessoa") e para a cortesia de aniversário (os
+  pontos da cortesia entram na conta e são usados pelo app). *Decisão do responsável, 25/12/2026.*
+- **H161. O teto de 2 vale só no pedido pelo app na mesa** (H109 com teto 2), pela função `clube_comanda_ganha_pontos_hoje`; a
+  identificação do atendente nunca conta para a vez. **Recomendação:** sim.
+- **H162. O histórico não se reescreve:** as comandas identificadas antes ficam com a origem 'atendente' e a marca de pontos da
+  regra delas; os ganhos e as trocas já gravados ficam (o estorno da conta reaberta e a devolução do prêmio tirado antes da
+  cozinha continuam). Mas, daqui para frente, nenhuma comanda do atendente ganha pontos nem troca, nem as abertas de antes.
+  **Recomendação:** sim (eram só testes da homologação).
+- **H163. O caixa também vê o aviso** do pedido com o atendente (ele identifica na conta). **Recomendação:** sim.
+- **H164. O registro dos sócios mostra a origem:** a comanda do atendente aparece com "Sem pontos: pedido pelo atendente", com
+  a hora, quem digitou, o desconto e o valor pago, como as outras. **Recomendação:** sim.
+- **H165. Pedido pelo app sem o código do atendente:** a comanda pelo app não tem código (`codigo_id` nulo) e a do atendente
+  sempre tem (o banco confere). **Recomendação:** sim.
+- **H166. O desconto do Clube na mesa** é do pedido pelo app (a parte do QR Code); nada muda na comanda do atendente (H99).
+  **Recomendação:** sim.
+- **H167. Os textos falam do QR Code da mesa antes de ele existir:** as regras já dizem "inclusive pelo QR Code da mesa"; até a
+  próxima parte, na prática, os pontos e a troca na loja ficam só para o pedido de retirada pelo app. Os textos continuam
+  provisórios (jurídico). **Recomendação:** manter, como o responsável pediu.
 
 ### Evidência do ajuste 5c (25/12/2026)
 - `packages/dominio/testes/clube-comanda-registro.teste.ts` (7 testes; PostgreSQL real; a comanda, o caixa e a aba pelo

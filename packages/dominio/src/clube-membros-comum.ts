@@ -107,6 +107,13 @@ export const COMANDAS_COM_PONTOS_POR_DIA = 2;
  */
 export const COMANDA_SEM_PONTOS_HOJE = `Esta comanda não ganha pontos: o membro já tem ${COMANDAS_COM_PONTOS_POR_DIA} comandas com pontos hoje (o limite do dia). O alerta de alergia, a troca de pontos e a cortesia continuam valendo.`;
 
+/**
+ * Decisão do responsável (25/12/2026, "Plano da mesa ok"): o pedido feito com o ATENDENTE serve só para o alerta de alergia
+ * e a cortesia de aniversário. A comanda mostra isto (o atendente diz ao membro); a mesma ideia está nas regras ao cliente.
+ */
+export const TEXTO_DO_CLUBE_COM_O_ATENDENTE =
+  "Pedido com o atendente: o código do Clube vale para o alerta de alergia e a cortesia de aniversário. Pontos, troca de pontos por prêmios e desconto do Clube são só nos pedidos pelo app da Emotion (inclusive pelo QR Code da mesa).";
+
 export type ComandasNaFicha = { porQuem: string; total: number; hoje: number; ultima: string };
 
 /** Os pontos da comanda no registro dos sócios. */
@@ -120,7 +127,9 @@ export type PontosDaComanda =
   /** O Clube foi tirado da comanda (engano do atendente). */
   | "tirado"
   /** A comanda foi cancelada sem pagamento. */
-  | "cancelada";
+  | "cancelada"
+  /** O pedido foi feito com o atendente (decisão de 25/12/2026): o código vale só para o alerta e a cortesia. */
+  | "pelo_atendente";
 
 /**
  * Uma comanda (mesa ou balcão) em que um membro do Clube foi identificado: o registro para os sócios (responsável,
@@ -144,8 +153,10 @@ export type ComandaDoClube = {
   /** Se o Clube foi tirado da comanda depois (engano): quando e por quem. */
   tiradaEm: string | null;
   tiradaPor: string | null;
-  /** Se a comanda ganha pontos (decidido na identificação; H109, teto 2). */
+  /** Se a comanda ganha pontos (decidido na identificação; H109, teto 2; o pedido com o atendente nunca, H160). */
   ganhaPontos: boolean;
+  /** De onde veio: o atendente digitou o código, ou o membro pediu pelo app na mesa (QR Code). */
+  origem: "atendente" | "app";
   /** O desconto que valeu na conta (o último que o caixa lançou), em texto, ou nulo. */
   desconto: string | null;
   /** O desconto que valeu é o de funcionário. */
@@ -175,6 +186,8 @@ export function textoDosPontosDaComanda(c: Pick<ComandaDoClube, "situacaoDosPont
       return "Sem pontos: o Clube foi tirado da comanda";
     case "cancelada":
       return "Sem pontos: comanda cancelada";
+    case "pelo_atendente":
+      return "Sem pontos: pedido pelo atendente";
   }
 }
 

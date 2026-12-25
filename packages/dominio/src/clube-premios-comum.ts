@@ -23,10 +23,12 @@ export const PREMIOS_POR_PEDIDO = 3;
  * o pedido não for feito ou for cancelado). A letra "c" evita colidir com outra versão do mesmo dia (parte 5).
  * 2026-12-24d (revisão do PR 411, B6): o presente de 100% precisa de outro item pago no mesmo pedido. Junta os textos da
  * parte 5b (2026-12-24b) com os da parte 6a.
+ * 2026-12-25 (responsável, 25/12/2026, "Plano da mesa ok"): na loja, a troca é pelo app (no pedido pelo QR Code da mesa);
+ * com o atendente, o código do Clube não troca pontos (serve para o aviso de alergia e a cortesia de aniversário).
  */
-export const VERSAO_DAS_REGRAS_DOS_PREMIOS = "2026-12-24d";
+export const VERSAO_DAS_REGRAS_DOS_PREMIOS = "2026-12-25";
 export const TEXTO_DOS_PREMIOS_COMO_TROCA =
-  "Troque seus pontos por prêmios do cardápio no próprio pedido pelo app, logado na sua conta: num pedido para retirar na loja, escolha o prêmio no carrinho e ele entra no pedido sem custo, junto com pelo menos um item pago. Na loja (mesa ou balcão), peça ao atendente: com o seu código do Clube, ele lança o prêmio na comanda.";
+  "Troque seus pontos por prêmios do cardápio no próprio pedido pelo app, logado na sua conta: num pedido para retirar na loja, escolha o prêmio no carrinho e ele entra no pedido sem custo, junto com pelo menos um item pago. Na loja (mesa ou balcão), troque pelo app, no pedido pelo QR Code da mesa. Com o atendente, o código do Clube não troca pontos: serve para o aviso de alergia e a cortesia de aniversário.";
 export const TEXTO_DOS_PREMIOS_SO_NA_LOJA =
   "Os prêmios do Clube são só para consumir ou retirar na loja (você mesmo retira ou leva): nunca vão na entrega. Vale também para os pontos dos presentes. Você continua ganhando pontos nos pedidos de entrega.";
 /** O aviso do carrinho quando o pedido é (ou passa a ser) de entrega: os prêmios saem do carrinho. */
@@ -34,7 +36,7 @@ export const PREMIOS_SO_NA_LOJA = "Prêmios do Clube só para consumir ou retira
 export const TEXTO_DOS_PREMIOS_PRECO_DO_DIA =
   "Cada prêmio custa os pontos que aparecem na hora da troca. A E-MOTION pode mudar esse número; vale o do momento em que você toca em Pagar.";
 export const TEXTO_DOS_PREMIOS_QUANDO_SAEM =
-  "Os pontos saem do seu saldo quando você toca em Pagar (na loja, quando o atendente lança a troca). Se o pedido não for feito (o pagamento venceu, não foi confirmado ou a loja não conseguiu fazer o pedido), ou se o prêmio sair da comanda antes de ir para a cozinha, os pontos voltam.";
+  "Os pontos saem do seu saldo quando você toca em Pagar (no pedido pelo QR Code da mesa, quando o prêmio entra na comanda). Se o pedido não for feito (o pagamento venceu, não foi confirmado ou a loja não conseguiu fazer o pedido), ou se o prêmio sair da comanda antes de ir para a cozinha, os pontos voltam.";
 export const TEXTO_DOS_PREMIOS_SALDO = "Só dá para trocar quando o seu saldo cobre a troca inteira.";
 export const TEXTO_DOS_PREMIOS_NAO_ACUMULA =
   "O prêmio não muda o desconto do pedido pelo app: o desconto do Clube (ou o de funcionário ou de convênio) vale sobre os itens pagos, e o prêmio sai inteiro pelos pontos. Na loja (mesa ou balcão), a troca não soma com outro desconto da conta.";

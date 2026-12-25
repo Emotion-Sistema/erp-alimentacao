@@ -164,10 +164,27 @@ const comanda = async () => {
   criadas.push(id);
   return id;
 };
-const identificar = async (m: Membro, pedidoId?: number, quem: Ator = atendente, b: Banco = app) => {
+/**
+ * O pedido pelo app na mesa (QR Code; outra parte constrói), simulado pelo superusuário no banco de teste como a função dela
+ * vai fazer (decisão do responsável de 25/12/2026, H161): a marca do teto do dia pela função reutilizável e a identificação
+ * com origem 'app', na mesma transação. Só este caminho ganha pontos.
+ */
+const identificar = async (m: Membro, pedidoId?: number, quem: Ator = atendente, b: Banco = db) => {
   const p = pedidoId ?? (await comanda());
-  const v = await identificarNaComanda(b, quem, { pedidoId: p, codigo: await codigo(m) });
-  return { pedidoId: p, ganhaPontos: v!.ganhaPontos };
+  const ganhaPontos = await b.transaction().execute(
+    async (trx) =>
+      (
+        await sql<{ g: boolean }>`INSERT INTO pedido_clube (pedido_id, conta_id, codigo_id, por, origem, ganha_pontos)
+          VALUES (${p}, ${m.contaId}, NULL, ${quem.usuarioId}, 'app', clube_comanda_ganha_pontos_hoje(${m.contaId}, ${p})) RETURNING ganha_pontos AS g`.execute(trx)
+      ).rows[0]!.g,
+  );
+  return { pedidoId: p, ganhaPontos };
+};
+/** O pedido com o atendente: o código digitado na comanda (só o alerta e a cortesia). */
+const peloAtendente = async (m: Membro, pedidoId?: number, quem: Ator = atendente) => {
+  const p = pedidoId ?? (await comanda());
+  const v = await identificarNaComanda(app, quem, { pedidoId: p, codigo: await codigo(m) });
+  return { pedidoId: p, ganhaPontos: v!.ganhaPontos, origem: v!.origem };
 };
 const rodadaAberta = async (pedidoId: number) => (await sql<{ id: number }>`SELECT id FROM pedido_rodada WHERE pedido_id = ${pedidoId} AND estado <> 'enviada'`.execute(db)).rows[0]!.id;
 async function consumirEPagar(pedidoId: number, produtoId = prato, antesDePagar?: () => Promise<unknown>) {
@@ -227,30 +244,34 @@ describe("só 2 comandas por dia ganham pontos (H109, teto 2, responsável 25/12
     expect((await erroDe(sql`UPDATE pedido_clube SET ganha_pontos = true WHERE false`.execute(app))).message).toMatch(negado);
   });
 
-  it("rajada: seis comandas ao mesmo tempo, em quatro conexões, três voltas: exatamente 2 com pontos, nenhuma recusada, sem 40P01", async () => {
-    const bancos = [app, bancoDoApp(), bancoDoApp(), bancoDoApp()];
+  it("rajada: seis comandas pelo app ao mesmo tempo, em quatro conexões, três voltas: exatamente 2 com pontos, nenhuma recusada, sem 40P01", async () => {
+    const u = process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste";
+    const bancos = [db, criarBanco(u, 2), criarBanco(u, 2), criarBanco(u, 2)];
     const pessoas = [atendente, caixa, socio, atendente];
     try {
       for (let volta = 0; volta < 3; volta++) {
         const m = await membro();
         const pedidos = await Promise.all(Array.from({ length: 6 }, () => comanda()));
-        const codigos: string[] = [];
-        for (let i = 0; i < 6; i++) codigos.push(await codigo(m));
-        const r = await Promise.allSettled(pedidos.map((pedidoId, i) => identificarNaComanda(bancos[i % 4]!, pessoas[i % 4]!, { pedidoId, codigo: codigos[i]! })));
+        const r = await Promise.allSettled(pedidos.map((pedidoId, i) => identificar(m, pedidoId, pessoas[i % 4]!, bancos[i % 4]!)));
         const erros = r.filter((x) => x.status === "rejected").map((x) => String((x as PromiseRejectedResult).reason?.code ?? (x as PromiseRejectedResult).reason));
         expect(erros, `volta ${volta}`).toEqual([]);
-        const marcas = r.map((x) => (x as PromiseFulfilledResult<{ ganhaPontos: boolean } | null>).value!.ganhaPontos);
+        const marcas = r.map((x) => (x as PromiseFulfilledResult<{ ganhaPontos: boolean }>).value.ganhaPontos);
         expect(marcas.filter(Boolean), `volta ${volta}`).toHaveLength(COMANDAS_COM_PONTOS_POR_DIA);
         expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_clube WHERE conta_id = ${m.contaId} AND ganha_pontos`.execute(db)).rows[0]!.n).toBe(2);
         expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_clube WHERE conta_id = ${m.contaId}`.execute(db)).rows[0]!.n).toBe(6);
-        // Um alerta aos sócios por comanda sem pontos.
-        expect(
-          (await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = 'clube_comanda_sem_pontos' AND (dados ->> 'contaId')::int = ${m.contaId}`.execute(db)).rows[0]!.n,
-        ).toBe(4);
       }
     } finally {
       for (const b of bancos.slice(1)) await b.destroy();
     }
+  });
+
+  it("com o atendente nada ganha pontos nem gasta a vez do app; o teto não é para quem só chama a função de fora (nenhum papel a executa)", async () => {
+    const m = await membro();
+    for (let i = 0; i < 3; i++) expect(await peloAtendente(m)).toMatchObject({ ganhaPontos: false, origem: "atendente" });
+    expect((await identificar(m)).ganhaPontos).toBe(true);
+    expect((await erroDe(sql`SELECT clube_comanda_ganha_pontos_hoje(${m.contaId}, ${await comanda()})`.execute(app))).message).toMatch(negado);
+    // A identificação pelo app precisa vir sem o código do atendente (e a do atendente, com ele).
+    expect((await erroDe(sql`INSERT INTO pedido_clube (pedido_id, conta_id, codigo_id, por, origem, ganha_pontos) VALUES (${await comanda()}, ${m.contaId}, NULL, ${atendente.usuarioId}, 'atendente', false)`.execute(db))).message).toMatch(/pedido_clube_codigo_do_atendente/);
   });
 
   it("o engano do atendente não gasta a vez: tirar o Clube de uma comanda devolve a vez; a comanda tirada não dá pontos", async () => {
@@ -287,12 +308,14 @@ describe("o registro dos sócios: Comandas do Clube e a ficha (H153)", () => {
     const a = await identificar(m);
     const totalA = await consumirEPagar(a.pedidoId, prato, () => aplicarDescontoFuncionario(app, caixa, { pedidoId: a.pedidoId, identificacao: { login: funcionaria.login, senha: funcionaria.senha }, chave: ch() }));
     expect(totalA).toBe(3400);
-    // 2ª: aberta (a definir); 3ª: sem pontos (limite), paga; 4ª: tirada.
+    // 2ª: aberta (a definir); 3ª: sem pontos (limite), paga; 4ª: tirada; 5ª: com o atendente (sem pontos), paga.
     const b = await identificar(m, undefined, caixa);
     const c = await identificar(m);
     await consumirEPagar(c.pedidoId, suco);
     const d = await identificar(m);
     await tirarDaComanda(app, atendente, { pedidoId: d.pedidoId });
+    const e = await peloAtendente(m);
+    await consumirEPagar(e.pedidoId, suco);
 
     const r = await comandasDoClube(app, socio, {});
     expect(r.dia).toBe(await hojeNaLoja());
@@ -301,7 +324,7 @@ describe("o registro dos sócios: Comandas do Clube e a ficha (H153)", () => {
     const nomeDe = async (a: Ator) => (await sql<{ nome: string }>`SELECT nome FROM usuario WHERE id = ${a.usuarioId}`.execute(db)).rows[0]!.nome;
     const em = async (p: number) => (await sql<{ em: Date }>`SELECT em FROM pedido_clube WHERE pedido_id = ${p} ORDER BY id LIMIT 1`.execute(db)).rows[0]!.em.toISOString();
     // A mais recente primeiro.
-    expect(minhas.map((x) => x.pedidoId)).toEqual([d.pedidoId, c.pedidoId, b.pedidoId, a.pedidoId]);
+    expect(minhas.map((x) => x.pedidoId)).toEqual([e.pedidoId, d.pedidoId, c.pedidoId, b.pedidoId, a.pedidoId]);
     expect(por(a.pedidoId)).toEqual<ComandaDoClube>({
       id: expect.any(Number),
       pedidoId: a.pedidoId,
@@ -314,6 +337,7 @@ describe("o registro dos sócios: Comandas do Clube e a ficha (H153)", () => {
       tiradaEm: null,
       tiradaPor: null,
       ganhaPontos: true,
+      origem: "app",
       desconto: `Funcionário (${funcionaria.nome}), 15%`,
       descontoDeFuncionario: true,
       premios: 0,
@@ -328,6 +352,8 @@ describe("o registro dos sócios: Comandas do Clube e a ficha (H153)", () => {
     expect(textoDosPontosDaComanda(por(b.pedidoId))).toBe("A definir até o pagamento");
     expect(por(c.pedidoId)).toMatchObject({ ganhaPontos: false, valorPagoCentavos: 1000, situacaoDosPontos: "limite_do_dia", pontos: 0 });
     expect(textoDosPontosDaComanda(por(c.pedidoId))).toBe("Sem pontos: passou do limite do dia (2 comandas)");
+    expect(por(e.pedidoId)).toMatchObject({ origem: "atendente", ganhaPontos: false, valorPagoCentavos: 1000, situacaoDosPontos: "pelo_atendente", pontos: 0 });
+    expect(textoDosPontosDaComanda(por(e.pedidoId))).toBe("Sem pontos: pedido pelo atendente");
     expect(por(d.pedidoId)).toMatchObject({ ganhaPontos: false, situacaoDosPontos: "tirado", tiradaPor: await nomeDe(atendente), tiradaEm: expect.any(String) });
     // Nada do cadastro do Clube: nem o CPF (nem pedaço), nem a alergia, nem o e-mail ou o telefone.
     const tudo = JSON.stringify(r);

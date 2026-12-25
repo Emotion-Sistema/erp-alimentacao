@@ -159,6 +159,9 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE EXECUTE ON FUNCTION clube_comanda_identificar(integer, text, integer), clube_comanda_tirar(integer, integer), clube_comanda_para_outra(integer, integer, integer),
       clube_comanda_alerta(integer), clube_comanda_cortesia(integer, integer), clube_comanda_trocar(integer, integer, integer),
       clube_comanda_cortesia_disponivel(integer) FROM erp_worker;
+    -- Migração 0111 (ajuste 5c): o teto do dia (H109) é ajudante das funções do banco (o pedido pelo app na mesa vai usá-lo de
+    -- dentro de uma função própria); nem a gestão nem o worker o chamam direto.
+    REVOKE EXECUTE ON FUNCTION clube_comanda_ganha_pontos_hoje(integer, integer) FROM erp_app, erp_worker;
 `;
 
 /**

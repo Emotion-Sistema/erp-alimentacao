@@ -9,8 +9,8 @@ import { consultar, entrar, itensDoMenuAgrupado, semEstouroDeLargura, sql } from
  * nada do CPF nem do nascimento aparece. O gerente (não sócio) e o administrador não veem o item e recebem o bloqueio (e 403
  * na API). No celular, a lista vira cartões e nada estoura a largura.
  * Ajuste 5c (H109 com teto 2, H153): a visão "Comandas do Clube" com duas comandas do Gil montadas aqui (uma paga com o
- * desconto de funcionário e 34 pontos; outra sem pontos, passou do limite do dia), o filtro por quem digitou, a abertura na
- * auditoria, a ficha (aba Comandas) e o celular.
+ * desconto de funcionário e 34 pontos; outra sem pontos, passou do limite do dia; as duas pelo app) e uma do atendente (sem
+ * pontos, decisão de 25/12/2026), o filtro por quem digitou, a abertura na auditoria, a ficha (aba Comandas) e o celular.
  */
 test.describe.configure({ mode: "serial" });
 test.use({ viewport: { width: 1280, height: 900 } });
@@ -25,6 +25,7 @@ let hugo = 0;
 let produto = "";
 let comandaPaga = 0;
 let comandaSemPontos = 0;
+let comandaDoAtendente = 0;
 const FUNCIONARIA = `Rita Tela ${S}`;
 
 function conta(nome: string, email: string, telefone: string, endereco = "NULL"): number {
@@ -50,18 +51,19 @@ test.beforeAll(() => {
   const rita = consultar(`INSERT INTO usuario (nome, login) VALUES ('${FUNCIONARIA}', 'rita.tela.${S}') RETURNING id`);
   comandaPaga = Number(consultar(`INSERT INTO pedido (unidade_id, tipo, aberto_por) VALUES (${unidade}, 'balcao', ${atendente}) RETURNING id`));
   comandaSemPontos = Number(consultar(`INSERT INTO pedido (unidade_id, tipo, aberto_por) VALUES (${unidade}, 'balcao', ${atendente}) RETURNING id`));
+  comandaDoAtendente = Number(consultar(`INSERT INTO pedido (unidade_id, tipo, aberto_por) VALUES (${unidade}, 'balcao', ${atendente}) RETURNING id`));
   sql(`BEGIN; SET LOCAL session_replication_role = replica;
-       INSERT INTO clube_codigo_comanda (conta_id, resumo, expira_em) VALUES (${gil}, repeat('b', 63) || '1', now()), (${gil}, repeat('b', 63) || '2', now());
-       INSERT INTO pedido_clube (pedido_id, conta_id, codigo_id, por, ganha_pontos)
-         SELECT ${comandaPaga}, ${gil}, id, ${atendente}, true FROM clube_codigo_comanda WHERE resumo = repeat('b', 63) || '1';
-       INSERT INTO pedido_clube (pedido_id, conta_id, codigo_id, por, ganha_pontos)
-         SELECT ${comandaSemPontos}, ${gil}, id, ${caixa}, false FROM clube_codigo_comanda WHERE resumo = repeat('b', 63) || '2';
+       INSERT INTO clube_codigo_comanda (conta_id, resumo, expira_em) VALUES (${gil}, repeat('b', 63) || '1', now());
+       INSERT INTO pedido_clube (pedido_id, conta_id, codigo_id, por, origem, ganha_pontos) VALUES (${comandaPaga}, ${gil}, NULL, ${atendente}, 'app', true);
+       INSERT INTO pedido_clube (pedido_id, conta_id, codigo_id, por, origem, ganha_pontos) VALUES (${comandaSemPontos}, ${gil}, NULL, ${caixa}, 'app', false);
+       INSERT INTO pedido_clube (pedido_id, conta_id, codigo_id, por, origem, ganha_pontos)
+         SELECT ${comandaDoAtendente}, ${gil}, id, ${atendente}, 'atendente', false FROM clube_codigo_comanda WHERE resumo = repeat('b', 63) || '1';
        INSERT INTO pedido_desconto (pedido_id, tipo, porcento, motivo, autorizado_por, funcionario_id, chave, por)
          VALUES (${comandaPaga}, 'funcionario', 15, 'Desconto de funcionário', ${rita}, ${rita}, 'tela-membros-desc-${S}', ${caixa});
        INSERT INTO pedido_conta_evento (pedido_id, tipo, total_centavos, por) VALUES (${comandaPaga}, 'quitada', 3400, ${caixa});
        INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, conta_evento_id, versao_id, expira_em, por)
          SELECT ${gil}, 'ganho', 34, e.id, (SELECT max(id) FROM clube_regras_versao), now() + interval '1 year', ${caixa} FROM pedido_conta_evento e WHERE e.pedido_id = ${comandaPaga};
-       INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${comandaPaga}, 'fechado', ${caixa}), (${comandaSemPontos}, 'cancelado', ${caixa});
+       INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${comandaPaga}, 'fechado', ${caixa}), (${comandaSemPontos}, 'cancelado', ${caixa}), (${comandaDoAtendente}, 'cancelado', ${caixa});
        COMMIT;`);
   hugo = conta(`Hugo Tela ${S}`, `hugo.tela.${S}@exemplo.com`, `329${String(Date.now() + 9).slice(-8)}`);
   sql(`INSERT INTO clube_membro (conta_id) VALUES (${hugo});
@@ -143,6 +145,8 @@ test("Comandas do Clube: a hora, quem digitou, o desconto de funcionário, o val
   const semPontos = page.getByTestId(`comanda-do-clube-${idDe(comandaSemPontos)}`);
   await expect(semPontos).toContainText("Sem pontos: passou do limite do dia (2 comandas)");
   await expect(semPontos).toContainText("Conta ainda não paga");
+  // O pedido com o atendente (decisão do responsável de 25/12/2026): sem pontos.
+  await expect(page.getByTestId(`comanda-do-clube-${idDe(comandaDoAtendente)}`)).toContainText("Sem pontos: pedido pelo atendente");
   for (const dado of [CPF_DO_GIL, "529.982", NASCIMENTO_DO_GIL, "Rua do Clube Secreta"]) await expect(page.locator("body")).not.toContainText(dado);
   await semEstouroDeLargura(page);
   expect(Number(consultar("SELECT count(*) FROM auditoria WHERE acao = 'clube.ver_membros' AND alvo_tipo = 'clube_comandas'"))).toBe(antes + 1);
@@ -160,7 +164,7 @@ test("Comandas do Clube: a hora, quem digitou, o desconto de funcionário, o val
   await expect(registro).toContainText(`Funcionário (${FUNCIONARIA}), 15%`);
   await expect(registro).toContainText("34 pontos");
   await expect(registro).toContainText("Sem pontos: passou do limite do dia (2 comandas)");
-  await expect(ficha.getByTestId("ficha-comandas")).toContainText("até 2 comandas ganham pontos");
+  await expect(ficha.getByTestId("ficha-comandas")).toContainText("até 2 comandas por dia ganham pontos");
   await page.keyboard.press("Escape");
   // Outro dia: nada.
   await page.getByLabel("Dia").fill("2001-02-03");

@@ -2,11 +2,13 @@ import { expect, test } from "@playwright/test";
 import { abrirLojaParaOTeste, consultar, entrar, fecharPedidosAbertos, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
 
 /**
- * O Clube E-MOTION na comanda (decisão 0072, parte 5b). Um membro fictício (montado no banco de teste de tela, com os gatilhos
- * desligados só na montagem) com alergia a glúten e 200 pontos, um prêmio no café e um código do Clube conhecido. O atendente
- * lança um café, digita o código, vê o primeiro nome e o alerta, marca o café "para outra pessoa", troca pontos pelo prêmio e
- * envia; o gerente vê na Produção o alerta só no item do titular (no computador e no celular). O caixa vê o bloco do Clube
- * na conta (o nome e o alerta, sem troca nem cortesia) e, paga a conta, os pontos entram (revisão do PR 408, BAIXO 12). Só dados fictícios.
+ * O Clube E-MOTION na comanda (decisão 0072, parte 5b; decisão do responsável de 25/12/2026: o pedido com o atendente serve
+ * só para o alerta de alergia e a cortesia). Um membro fictício (montado no banco de teste de tela, com os gatilhos desligados
+ * só na montagem) com alergia a glúten e 200 pontos, um prêmio no café e um código do Clube conhecido. O atendente lança um
+ * café, digita o código, vê o primeiro nome, o alerta e o aviso de que pontos e troca são pelo app (sem "Trocar"), marca o café
+ * "para outra pessoa", lança um pão de queijo e envia; o gerente vê na Produção o alerta só no item do titular (no computador
+ * e no celular). O caixa vê o bloco do Clube na conta (o nome, o alerta e o aviso) e, paga a conta, nenhum ponto entra. Só
+ * dados fictícios.
  */
 test.describe.configure({ mode: "serial" });
 
@@ -76,55 +78,30 @@ for (const t of [
     // O café de antes é para outra pessoa.
     await clube.getByRole("button", { name: "É para outra pessoa" }).click();
     await expect(clube).toContainText("Para outra pessoa (sem o alerta)");
-    // A troca: o prêmio entra na comanda e os pontos saem.
-    await clube.locator("summary", { hasText: "Trocar pontos por prêmio" }).click();
-    await clube.locator("li", { hasText: `Café do Clube ${marca}` }).getByRole("button", { name: "Trocar" }).click();
-    await expect(clube).toContainText(`Café do Clube ${marca} na comanda (troca de pontos).`);
-    await expect(page.getByLabel("Quantidade de Café expresso")).toHaveCount(2);
-    expect(consultar(`SELECT clube_pontos_saldo(${conta})`)).toBe("160");
+    // Com o atendente: sem troca de pontos (só pelo app), e a comanda diz isso para o atendente contar ao membro.
+    await expect(clube.getByTestId("clube-com-o-atendente")).toHaveText(/^Pedido com o atendente: o código do Clube vale para o alerta de alergia e a cortesia de aniversário\. Pontos, troca de pontos por prêmios e desconto do Clube são só nos pedidos pelo app da Emotion/);
+    await expect(clube.getByText("Trocar pontos por prêmio")).toHaveCount(0);
+    // O item do titular (com o alerta na cozinha).
+    await page.getByRole("button", { name: /^Lançar Pão de queijo,/ }).click();
+    await expect(page.getByLabel("Quantidade de Pão de queijo")).toHaveText("1");
+    expect(consultar(`SELECT clube_pontos_saldo(${conta})`)).toBe("200");
     await semEstouroDeLargura(page);
     await page.getByTestId("enviar-cozinha").click();
     await expect(page.getByRole("status")).toContainText("Enviado para a cozinha");
 
-    // Na Produção (gerente): o alerta só no item do titular (o prêmio), não no "para outra pessoa".
+    // Na Produção (gerente): o alerta só no item do titular (o pão de queijo), não no "para outra pessoa".
     await page.context().clearCookies();
     await entrar(page, "gerente");
     await page.goto("/producao");
     const pedido = consultar(`SELECT pedido_id FROM pedido_clube WHERE conta_id = ${conta}`);
     const cartao = page.locator("article", { hasText: `Mesa` }).filter({ hasText: "ALERGIA" });
     await expect(page.getByText("ALERGIA: glúten")).toHaveCount(1);
-    await expect(cartao).toContainText("Café expresso");
+    await expect(cartao).toContainText("Pão de queijo");
     expect(consultar(`SELECT count(*) FROM producao_ticket t JOIN pedido_rodada r ON r.id = t.rodada_id WHERE r.pedido_id = ${pedido}`)).toBe("1");
   });
 }
 
-test("a 3ª comanda do dia (H109, teto 2): o membro fica na comanda com o alerta, e a tela avisa que ela não ganha pontos", async ({ page }) => {
-  const conta = membro(`Lia Tela ${marca}`);
-  // Duas comandas de hoje já com pontos (montadas no banco de teste, fechadas, com os gatilhos desligados só aqui).
-  sql(`SET session_replication_role = replica;
-    WITH p AS (INSERT INTO pedido (unidade_id, tipo, aberto_por) SELECT (SELECT id FROM unidade ORDER BY id LIMIT 1), 'balcao', u.id FROM usuario u, generate_series(1, 2) WHERE u.login = 'atendente' RETURNING id),
-         n AS (SELECT id, row_number() OVER (ORDER BY id) AS i FROM p),
-         c AS (INSERT INTO clube_codigo_comanda (conta_id, resumo, expira_em) SELECT ${conta}, md5(random()::text) || md5(random()::text), now() FROM generate_series(1, 2) RETURNING id),
-         k AS (SELECT id, row_number() OVER (ORDER BY id) AS i FROM c),
-         x AS (INSERT INTO pedido_fim (pedido_id, situacao, por) SELECT id, 'cancelado', (SELECT id FROM usuario WHERE login = 'caixa') FROM p)
-    INSERT INTO pedido_clube (pedido_id, conta_id, codigo_id, por, ganha_pontos)
-      SELECT n.id, ${conta}, k.id, (SELECT id FROM usuario WHERE login = 'atendente'), true FROM n JOIN k ON k.i = n.i;`);
-  codigo(conta, "356812");
-  await entrar(page, "atendente");
-  await page.goto("/atendimento/novo-pedido?mesa=6");
-  await page.getByRole("button", { name: /^Lançar Café expresso,/ }).click();
-  const clube = page.getByTestId("clube-na-comanda");
-  await clube.getByTestId("abrir-clube").click();
-  await clube.getByTestId("codigo-do-clube").fill("356812");
-  await clube.getByRole("button", { name: "Identificar" }).click();
-  await expect(clube.getByTestId("membro-da-comanda")).toHaveText("Lia");
-  await expect(clube.getByTestId("comanda-sem-pontos")).toHaveText(/^Esta comanda não ganha pontos: o membro já tem 2 comandas com pontos hoje/);
-  await expect(clube.getByTestId("alerta-da-comanda")).toHaveText("ALERGIA: glúten");
-  expect(consultar(`SELECT string_agg(ganha_pontos::text, ',' ORDER BY id) FROM pedido_clube WHERE conta_id = ${conta}`)).toBe("true,true,false");
-  await semEstouroDeLargura(page);
-});
-
-test("o caixa vê o bloco do Clube na conta (nome e alerta, sem troca nem cortesia) e, paga a conta, os pontos entram", async ({ page, browser }) => {
+test("o caixa vê o bloco do Clube na conta (nome, alerta e o aviso, sem troca nem cortesia) e, paga a conta, nenhum ponto entra", async ({ page, browser }) => {
   const conta = membro(`Joana Caixa ${marca}`);
   codigo(conta, "305918");
   await entrar(page, "atendente");
@@ -154,6 +131,7 @@ test("o caixa vê o bloco do Clube na conta (nome e alerta, sem troca nem cortes
   await expect(bloco.getByTestId("alerta-da-comanda")).toHaveText("ALERGIA: glúten");
   // O caixa identifica e tira, mas não troca pontos nem lança a cortesia (é de quem atende).
   await expect(bloco.getByText("Trocar pontos por prêmio")).toHaveCount(0);
+  await expect(bloco.getByTestId("clube-com-o-atendente")).toBeVisible();
   await expect(bloco.getByTestId("lancar-cortesia")).toHaveCount(0);
   await expect(bloco.getByRole("button", { name: "Tirar o Clube desta comanda" })).toBeVisible();
   await expect(caixa.locator("body")).not.toContainText("@exemplo.com");
@@ -162,6 +140,7 @@ test("o caixa vê o bloco do Clube na conta (nome e alerta, sem troca nem cortes
   await janela.getByTestId("valor-recebido").fill("100,00");
   await janela.getByTestId("confirmar-receber").click();
   await expect(caixa.getByText(/conta paga/)).toBeVisible();
-  expect(Number(consultar(`SELECT count(*) FROM clube_ponto_movimento WHERE conta_id = ${conta} AND tipo = 'ganho'`))).toBe(1);
+  // Decisão do responsável (25/12/2026): o pedido com o atendente não dá pontos.
+  expect(Number(consultar(`SELECT count(*) FROM clube_ponto_movimento WHERE conta_id = ${conta} AND tipo = 'ganho'`))).toBe(0);
   await caixa.context().close();
 });

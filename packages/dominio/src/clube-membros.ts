@@ -278,6 +278,7 @@ type LinhaDaComanda = {
   por_quem: string;
   por: number;
   ganha_pontos: boolean;
+  origem: "atendente" | "app";
   tirada_em: Date | null;
   tirada_por: string | null;
   desconto_tipo: string | null;
@@ -290,6 +291,7 @@ type LinhaDaComanda = {
   evento: "quitada" | "reaberta" | null;
   total: number | null;
   ganho: number;
+  teve_ganho: boolean;
   cancelada: boolean;
   na_conta_de: string | null;
 };
@@ -321,7 +323,7 @@ async function linhasDeComandas(db: Banco, filtro: ReturnType<typeof sql>, limit
   const r = await sql<LinhaDaComanda>`
     SELECT c.id, c.pedido_id, c.conta_id,
       CASE WHEN EXISTS (SELECT 1 FROM cliente_conta_fim cf WHERE cf.conta_id = c.conta_id) THEN NULL ELSE d.nome END AS membro,
-      p.unidade_id, p.tipo, p.mesa, p.nome AS nome_do_pedido, c.em, u.nome AS por_quem, c.por, c.ganha_pontos,
+      p.unidade_id, p.tipo, p.mesa, p.nome AS nome_do_pedido, c.em, u.nome AS por_quem, c.por, c.ganha_pontos, c.origem,
       fim.em AS tirada_em, uf.nome AS tirada_por,
       dd.tipo AS desconto_tipo, dd.porcento, dd.valor_centavos AS valor, ufu.nome AS funcionario, cv.empresa,
       clube_premios_da_comanda(p.id) AS premios,
@@ -330,6 +332,8 @@ async function linhasDeComandas(db: Banco, filtro: ReturnType<typeof sql>, limit
       ev.tipo AS evento, ev.total_centavos AS total,
       coalesce((SELECT sum(m.pontos)::int FROM clube_ponto_movimento m JOIN pedido_conta_evento e ON e.id = m.conta_evento_id
                 WHERE e.pedido_id = p.id AND m.conta_id = c.conta_id AND m.tipo IN ('ganho', 'estorno')), 0) AS ganho,
+      EXISTS (SELECT 1 FROM clube_ponto_movimento m JOIN pedido_conta_evento e ON e.id = m.conta_evento_id
+              WHERE e.pedido_id = p.id AND m.conta_id = c.conta_id AND m.tipo = 'ganho') AS teve_ganho,
       EXISTS (SELECT 1 FROM pedido_fim pf WHERE pf.pedido_id = p.id AND pf.situacao = 'cancelado') AS cancelada,
       (SELECT string_agg(DISTINCT uu.nome, ', ') FROM pedido_pagamento g JOIN usuario uu ON uu.id = g.funcionario_id
        WHERE g.pedido_id = p.id AND g.forma = 'conta_funcionario' AND NOT EXISTS (SELECT 1 FROM pedido_pagamento_estorno s WHERE s.pagamento_id = g.id)) AS na_conta_de
@@ -352,7 +356,18 @@ async function linhasDeComandas(db: Banco, filtro: ReturnType<typeof sql>, limit
   const iso = (d: Date) => new Date(d).toISOString();
   return r.rows.map((l): ComandaDoClube => {
     const paga = l.evento === "quitada";
-    const situacaoDosPontos = l.tirada_em ? "tirado" : !l.ganha_pontos ? "limite_do_dia" : paga ? "recebidos" : l.cancelada ? "cancelada" : "a_definir";
+    // O pedido com o atendente não dá pontos (decisão de 25/12/2026); as comandas de antes que já ganharam ficam como estão.
+    const situacaoDosPontos = l.tirada_em
+      ? "tirado"
+      : l.origem === "atendente" && !l.teve_ganho
+        ? "pelo_atendente"
+        : !l.ganha_pontos
+          ? "limite_do_dia"
+          : paga
+            ? "recebidos"
+            : l.cancelada
+              ? "cancelada"
+              : "a_definir";
     return {
       id: l.id,
       pedidoId: l.pedido_id,
@@ -365,6 +380,7 @@ async function linhasDeComandas(db: Banco, filtro: ReturnType<typeof sql>, limit
       tiradaEm: l.tirada_em ? iso(l.tirada_em) : null,
       tiradaPor: l.tirada_por,
       ganhaPontos: l.ganha_pontos,
+      origem: l.origem,
       desconto: textoDoDesconto(l),
       descontoDeFuncionario: l.desconto_tipo === "funcionario",
       premios: l.premios,
