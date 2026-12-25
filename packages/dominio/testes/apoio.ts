@@ -387,9 +387,15 @@ const PARECE_CPF = /(?<!\d)(\d{3}\.\d{3}\.\d{3}-\d{2}|\d{11})(?!\d)/;
  * `contem` (os dados únicos plantados no teste: o e-mail, o CPF, o telefone, o complemento do cliente fictício; no mínimo
  * 6 caracteres, para não bater por acaso); (4) texto igual a um dos `iguais` (nome ou login de funcionário, o número da
  * conta escrito como texto; um número solto não, porque um id do cardápio pode ser igual por acaso).
+ * `chavesPermitidas`: numa tela INTERNA (ex.: "Comandas do Clube" dos sócios), as chaves que ela mostra de propósito e que a
+ * regra (1) recusaria (ex.: "contaId"); só o nome exato da chave, o resto continua conferido.
  * Devolve a lista do que achou, "caminho: motivo"; vazia quando nada vazou.
  */
-export function dadosPessoaisNaResposta(resposta: unknown, plantados: { contem?: readonly string[]; iguais?: readonly (string | number)[] } = {}): string[] {
+export function dadosPessoaisNaResposta(
+  resposta: unknown,
+  plantados: { contem?: readonly string[]; iguais?: readonly (string | number)[]; chavesPermitidas?: readonly string[] } = {},
+): string[] {
+  const permitidas = new Set(plantados.chavesPermitidas ?? []);
   const contem = (plantados.contem ?? []).map(String);
   for (const c of contem) if (c.length < 6) throw new Error(`dado plantado curto demais para procurar dentro do texto: "${c}" (use "iguais")`);
   const soDigitos = (t: string) => t.replace(/[.\-\s/()]/g, "");
@@ -399,7 +405,7 @@ export function dadosPessoaisNaResposta(resposta: unknown, plantados: { contem?:
     if (Array.isArray(x)) return x.forEach((y, i) => andar(y, `${caminho}[${i}]`));
     if (x && typeof x === "object") {
       for (const [k, y] of Object.entries(x)) {
-        if (CHAVE_PESSOAL.test(k)) achados.push(`${caminho}.${k}: chave de dado pessoal`);
+        if (CHAVE_PESSOAL.test(k) && !permitidas.has(k)) achados.push(`${caminho}.${k}: chave de dado pessoal`);
         andar(y, `${caminho}.${k}`);
       }
       return;
@@ -418,6 +424,45 @@ export function dadosPessoaisNaResposta(resposta: unknown, plantados: { contem?:
       achados.push(`${caminho}: contém um dado plantado`);
   };
   andar(resposta, "$");
+  return achados;
+}
+
+// ---------------------------------------------------------------- valor em dinheiro numa resposta "às cegas"
+
+/** Chaves de id (do envelope, da sessão, do movimento, de usuário) e o número do envelope: nunca são dinheiro. */
+const CHAVE_DE_ID = /^id$|Id$|^numero$/;
+
+/**
+ * Procura VALORES em dinheiro (centavos) numa resposta que deve vir sem eles (a recontagem cega do caixa), campo por campo.
+ * NÃO procura o número no texto inteiro: os ids (do envelope, da sessão, do movimento, do caixa que operou) crescem com os
+ * outros arquivos de teste no mesmo banco, e um deles pode ser 3000 ou 13000 por acaso, conforme a ordem sorteada.
+ *
+ * Recusa: (1) número igual a um dos `centavos` fora das chaves de id ("id", "...Id", "numero"); (2) texto igual ao número
+ * ("3000"), com o número solto entre espaços ou pontuação ("de 3000.") ou o valor em reais ("30,00", "30.00", "R$ 30"); (3) com
+ * `semChaveCentavos`, qualquer chave com "Centavos" no nome (nem nula: a tela às cegas não tem o campo).
+ * Devolve a lista do que achou, "caminho: motivo"; vazia quando nada vazou.
+ */
+export function valoresNaResposta(resposta: unknown, centavos: readonly number[], opcoes: { semChaveCentavos?: boolean } = {}): string[] {
+  const textos = centavos.map((c) => {
+    const reais = Math.trunc(c / 100);
+    const resto = String(c % 100).padStart(2, "0");
+    return new RegExp(`(?<![\\p{L}\\d])${c}(?![\\p{L}\\d])|(?<![\\d.,])${reais}[.,]${resto}(?!\\d)|R\\$\\s?${reais}(?![\\d])`, "u");
+  });
+  const achados: string[] = [];
+  const andar = (x: unknown, caminho: string, chave: string): void => {
+    if (Array.isArray(x)) return x.forEach((y, i) => andar(y, `${caminho}[${i}]`, chave));
+    if (x && typeof x === "object") {
+      for (const [k, y] of Object.entries(x)) {
+        if (opcoes.semChaveCentavos && /Centavos/.test(k)) achados.push(`${caminho}.${k}: chave de valor`);
+        andar(y, `${caminho}.${k}`, k);
+      }
+      return;
+    }
+    if (CHAVE_DE_ID.test(chave)) return;
+    if (typeof x === "number" && centavos.includes(x)) achados.push(`${caminho}: o valor ${x}`);
+    if (typeof x === "string" && textos.some((r) => r.test(x))) achados.push(`${caminho}: texto com o valor ("${x}")`);
+  };
+  andar(resposta, "$", "");
   return achados;
 }
 

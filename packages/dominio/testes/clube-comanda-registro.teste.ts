@@ -52,7 +52,7 @@ import {
   type Ator,
   type ComandaDoClube,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, prepararDados, telefoneDeTeste } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, dadosPessoaisNaResposta, prepararDados, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -138,7 +138,11 @@ afterAll(async () => {
 async function membro(alergias: { alergenicos: string[]; outra: boolean } | null = null) {
   const email = `registro.${s}.${++n}@exemplo.com`;
   const { codigoDeTeste } = await pedirCodigoDeEntrada(loja, { email }, enviadorSimulado);
-  const r = await entrarComCodigo(loja, { email, codigo: codigoDeTeste, cadastro: { nome: `Joana Registro ${s}`, telefone: telefoneDeTeste(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
+  // Os dados do cadastro ficam guardados para o teste conferir que nenhum aparece no registro dos sócios.
+  const telefone = telefoneDeTeste();
+  const complemento = complementoDeTeste();
+  const nascimento = "1990-03-10";
+  const r = await entrarComCodigo(loja, { email, codigo: codigoDeTeste, cadastro: { nome: `Joana Registro ${s}`, telefone, aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
   if (!r.entrou) throw new Error("não entrou");
   const cpf = cpfFicticio();
   await entrarNoClube(
@@ -146,15 +150,15 @@ async function membro(alergias: { alergenicos: string[]; outra: boolean } | null
     r.segredo,
     {
       cpf,
-      nascimento: "1990-03-10",
+      nascimento,
       cep: "36010-010",
-      endereco: { ...ENDERECO, complemento: complementoDeTeste() },
+      endereco: { ...ENDERECO, complemento },
       ...(alergias ? { alergias } : {}),
       aceites: { clube: VERSAO_DO_ACEITE_DO_CLUBE, ...(alergias ? { alergias: VERSAO_DO_ACEITE_DAS_ALERGIAS } : {}) },
     },
     { ip: `198.51.100.${++n % 250}` },
   );
-  return { segredo: r.segredo, contaId: (await contaDaSessao(loja, r.segredo))!.contaId, cpf };
+  return { segredo: r.segredo, contaId: (await contaDaSessao(loja, r.segredo))!.contaId, cpf, email, telefone, complemento, nascimento };
 }
 type Membro = Awaited<ReturnType<typeof membro>>;
 const codigo = async (m: Membro) => (await codigoDoClubeParaComanda(loja, m.segredo, {})).codigo;
@@ -359,10 +363,21 @@ describe("o registro dos sócios: Comandas do Clube e a ficha (H153)", () => {
     expect(por(e.pedidoId)).toMatchObject({ origem: "atendente", ganhaPontos: false, valorPagoCentavos: 1000, situacaoDosPontos: "pelo_atendente", pontos: 0 });
     expect(textoDosPontosDaComanda(por(e.pedidoId))).toBe("Sem pontos: pedido pelo atendente");
     expect(por(d.pedidoId)).toMatchObject({ ganhaPontos: false, situacaoDosPontos: "tirado", tiradaPor: await nomeDe(atendente), tiradaEm: expect.any(String) });
-    // Nada do cadastro do Clube: nem o CPF (nem pedaço), nem a alergia, nem o e-mail ou o telefone.
-    const tudo = JSON.stringify(r);
-    expect(tudo).not.toContain(m.cpf.replace(/\D/g, "").slice(3, 9));
-    expect(tudo).not.toMatch(/amendoim|alergi|cpf|@exemplo|nascimento/i);
+    // Nada do cadastro do Clube: nem o CPF (nem pedaço), nem a alergia, nem o e-mail, o telefone, o endereço ou o nascimento.
+    // Nunca procurando texto na lista inteira: ela traz as comandas do dia de TODOS os arquivos de teste, com nomes de sufixo
+    // aleatório que às vezes formam "cpf" (o mesmo caso do PR 447). Três conferências:
+    // (1) a forma: o topo, cada pessoa e cada linha (de qualquer arquivo) só com as chaves do registro (a linha "a", conferida
+    //     inteira acima, é o modelo); uma chave nova, como "cpf" ou "alergias", aparece aqui;
+    const chavesDaLinha = Object.keys(por(a.pedidoId)).sort();
+    expect(Object.keys(r).sort()).toEqual(["comandas", "cortada", "dia", "pessoas"]);
+    for (const x of r.comandas) expect(Object.keys(x).sort(), x.chave).toEqual(chavesDaLinha);
+    for (const p of r.pessoas) expect(Object.keys(p).sort()).toEqual(["nome", "usuarioId"]);
+    // (2) os dados únicos plantados neste membro: nenhum em nenhum valor da lista, nada com cara de e-mail ou de CPF; a conta
+    //     (contaId) é a única chave "pessoal" que a tela interna mostra de propósito;
+    expect(dadosPessoaisNaResposta(r, { contem: [m.cpf, m.email, m.telefone, m.complemento, m.nascimento], chavesPermitidas: ["contaId"] })).toEqual([]);
+    // (3) nas linhas deste teste (só nelas: os nomes são os que ele criou), nem o pedaço do CPF, nem a alergia, nem palavra do cadastro.
+    expect(dadosPessoaisNaResposta(minhas, { contem: [m.cpf.slice(3, 9)], chavesPermitidas: ["contaId"] })).toEqual([]);
+    expect(JSON.stringify(minhas)).not.toMatch(/amendoim|alergi|cpf|@exemplo|nascimento/i);
 
     // A ficha do membro traz o mesmo registro.
     const ficha = await fichaDoMembro(app, socio, { contaId: m.contaId });
