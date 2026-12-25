@@ -419,3 +419,28 @@ Hipóteses (para o "ok" do responsável):
   congelado do pedido online). Só os pedidos novos são recusados.
 - **H49** Totem revogado entre o "Pagar" e o Pix: o pedido já pago vai para a cozinha (o dinheiro já entrou e quem confirma é o
   provedor). A revogação vale para tudo o que o aparelho pedir depois.
+
+2ª revisão (26/12/2026), com o papel `erp_totem` de verdade: o banco agora confere cada item do pedido do totem contra o
+cardápio da LOJA (`totem_preco_do_item`, a mesma conta da 0078 com os preços da loja: um item a R$ 0,01 é recusado); todo
+pedido que o papel do totem abre tem de virar pedido do totem na mesma transação (nada de pedido "fantasma"); o papel do totem
+nunca muda o estado da rodada (o envio para a cozinha é da gestão e do worker) e só mexe em pedido do totem, ou no que nasceu
+na própria transação; o item do estoque que ele cria nasce vazio; no máximo 2 cobranças esperando o Pix por totem também no
+banco; a cobrança só é lida com o resumo do token do próprio totem; sem os textos livres da equipe (motivo da pausa,
+observação do estoque, valores da contagem). O servidor do totem falha fechado sem `ERP_TOTEM_UNIDADE` válida (e na produção
+ela é obrigatória).
+
+Mais hipóteses (para o "ok"):
+- **H50** A linha da reserva que o papel do totem grava (quanto de cada insumo) NÃO é conferida no banco contra a ficha técnica:
+  a conta da ficha (frações, combos, adicionais, preparos) mora no código. Risco aceito: um servidor do totem adulterado
+  poderia reservar mais insumo do que o pedido precisa (segura o estoque por até 20 minutos; nunca baixa nem cria estoque, e o
+  teto da parte do livre continua no código). A baixa de verdade, no envio, é sempre pela ficha (gestão e worker).
+- **H51** O papel do totem não prova no banco QUAL totem está falando ao gravar (o `totem_id` do pedido e a mudança da cobrança
+  para "aguardando" ou "falhou"): o servidor do totem recebe os tokens de todos os aparelhos. Risco aceito: um servidor do totem
+  adulterado poderia gravar pedido em nome de outro totem da mesma casa ou encerrar a cobrança de outro totem que ainda espera o
+  Pix (o cliente veria o Pix vencer; se pagasse, a devolução automática devolve). A LEITURA da cobrança já exige o token.
+- **H52** Risco residual do servidor do totem invadido (com a senha do `erp_totem`): ele lê o cardápio, a fila da cozinha e o nome
+  da equipe; grava pedidos do totem, reservas por até 20 minutos e cobranças Pix (que só o provedor confirma). Ele NÃO marca
+  Pago, não manda nada para a cozinha, não baixa nem cria estoque, não lê dados de clientes (chave, contato, nome, observações,
+  Pix dos outros), não mexe em comanda do salão nem em pedido online, e não apaga nada. Defesas: a senha do papel só no
+  servidor (`ERP_SENHA_TOTEM`), o servidor do totem separado da gestão, limites por aparelho e no banco (2 esperando o Pix, 60
+  por hora), e a conferência diária com o extrato (H28, fase T6).

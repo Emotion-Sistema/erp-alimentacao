@@ -60,7 +60,7 @@ if [ -f "$SEGREDOS" ] && ! grep -q "^ERP_SENHA_LOJA=" "$SEGREDOS"; then
   echo "ERP_SENHA_LOJA=$(openssl rand -hex 24)" >> "$SEGREDOS"
   log "senha ERP_SENHA_LOJA criada"
 fi
-# Papel do totem de autoatendimento (decisão 0066, migração 0118): só as funções do aparelho, nenhuma tabela. O mesmo: gerada
+# Papel do totem de autoatendimento (decisão 0066, migrações 0118 e 0120): o aparelho e o próprio pedido (papeis-regras.ts). O mesmo: gerada
 # uma vez; a versão nova liga o login do papel (papeis.ts, no "migrar") e sobe o totem com ela.
 if [ -f "$SEGREDOS" ] && ! grep -q "^ERP_SENHA_TOTEM=" "$SEGREDOS"; then
   echo "ERP_SENHA_TOTEM=$(openssl rand -hex 24)" >> "$SEGREDOS"

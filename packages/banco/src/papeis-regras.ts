@@ -535,10 +535,13 @@ export const TABELAS_DO_TOTEM = {
    * de pessoa), os horários, a estimativa da fila e as regras. E as tabelas do simulador do Pix (só homologação e testes).
    */
   ler: [
-    "adicional", "alergenico", "categoria", "combo_opcao", "combo_parte", "estimativa_config", "estoque_contagem", "estoque_contagem_fim",
-    "estoque_contagem_item", "estoque_linha", "estoque_lote", "estoque_margem_online", "ficha", "ficha_config", "ficha_item", "ficha_pendencia",
+    "adicional", "alergenico", "categoria", "combo_opcao", "combo_parte", "estimativa_config",
+    "estoque_lote", "estoque_margem_online", "ficha", "ficha_config", "ficha_item", "ficha_pendencia",
     "ficha_versao", "grupo_adicional", "horario_unidade", "horario_unidade_data", "horario_venda", "horario_venda_data", "ingrediente",
-    "ingrediente_alergenico", "ingrediente_conversao", "loja_online_config", "pausa_venda", "pix_simulador_pagamento", "producao_ticket",
+    "ingrediente_alergenico", "ingrediente_conversao", "loja_online_config",
+    // O simulador do Pix (só homologação e testes; nunca na produção, conferir-sem-simulador.sh): o "Cancelar" pergunta ao banco
+    // simulado se já foi pago (H42). São só os Pix de mentira.
+    "pix_simulador_pagamento", "producao_ticket",
     "produto", "produto_acabou", "produto_acabou_fim", "produto_grupo_adicional", "produto_tamanho", "produto_tempo_medido",
     "rodada_estimativa", "tipo_producao", "tipo_producao_capacidade_turno", "treino_ambiente", "turno", "unidade",
   ],
@@ -548,6 +551,13 @@ export const TABELAS_DO_TOTEM = {
    * pagamento) dos outros: o do próprio pedido vem pelas funções do banco (totem_cobranca, totem_chave_usada).
    */
   lerColunas: {
+    // Sem os textos livres da equipe (revisão do PR T2a, BAIXO 8): o motivo da contagem e da pausa, a observação da linha do
+    // estoque e a observação e os valores do fim da contagem. Só o que a disponibilidade lê.
+    estoque_contagem: ["id", "tipo", "area", "dia", "aberta_por", "aberta_em"],
+    estoque_contagem_fim: ["contagem_id", "situacao", "movimento_id", "por", "em"],
+    estoque_contagem_item: ["id", "contagem_id", "item_id", "local", "motivo"],
+    estoque_linha: ["item_id", "area", "saudavel", "emergencia", "abastecimento", "aviso_guardado", "alterado_por", "alterado_em"],
+    pausa_venda: ["id", "unidade_id", "canal", "categoria_id", "inicio", "ate", "criada_por", "encerrada_em", "encerrada_por"],
     // Da equipe, só o nome e se está ativa (a disponibilidade lê a ficha com o nome de quem a gravou, como a loja; H46).
     usuario: ["id", "nome", "ativo"],
     produto_foto: ["id", "produto_id", "ativa"],
@@ -576,14 +586,15 @@ export const TABELAS_DO_TOTEM = {
     pedido_item: { inserir: null, mudar: null },
     pedido_rodada_evento: { inserir: null },
     pedido_fim: { inserir: ["pedido_id", "situacao", "por"] },
-    estoque_item: { inserir: null, mudar: null, ler: true },
+    // O item do estoque que falta nasce vazio, só com o que diz qual é (revisão do PR T2a, MÉDIO 3; o gatilho confere também).
+    estoque_item: { inserir: ["ingrediente_id", "preparo_id", "area_preparo"], mudar: ["atualizado_em"], ler: true },
     estoque_saldo: { mudar: ["quantidade"], ler: true },
     estoque_reserva: { inserir: null, mudar: ["expira_em"], ler: true },
     estoque_reserva_linha: { inserir: null, ler: true },
     estoque_reserva_fim: { inserir: null, ler: true },
     loja_pedido: { inserir: ["pedido_id", "chave", "receber", "subtotal_centavos", "taxa_entrega_centavos", "desconto_centavos", "total_centavos", "ponto_de_venda", "totem_id"] },
     loja_pagamento: { inserir: ["loja_pedido_id", "forma", "provedor", "valor_centavos"], mudar: ["estado", "txid", "copia_e_cola", "expira_em", "motivo", "encerrado_em"] },
-    pix_simulador_cobranca: { inserir: null, mudar: null, ler: true },
+    pix_simulador_cobranca: { inserir: ["txid", "valor_centavos", "expira_em"], ler: true },
   } as Record<string, { inserir?: string[] | null; mudar?: string[] | null; ler?: boolean }>,
 };
 
@@ -607,7 +618,7 @@ export const FUNCOES_DO_TOTEM: string[] = [
   // O próprio pedido (revisão do PR T2a, A1): se a linha é do pedido do totem (os gatilhos chamam), a cobrança do totem, a chave
   // do carrinho já usada e os pedidos do totem na última hora (H40).
   "totem_alvo_proprio(text, bigint)",
-  "totem_cobranca(integer, integer)",
+  "totem_cobranca(text, integer)",
   "totem_chave_usada(text)",
   "totem_pedidos_na_hora(integer)",
   // A reserva e o envio conferem o autor técnico da loja (o gatilho do fim do pedido e o recusarPedidoOnline): só o id e o nome.

@@ -17,13 +17,14 @@ import {
   cardapioDoTotem,
   ErroDeRegra,
   exigirTotem,
+  hashToken,
   pagarNoTotem,
   parearTotem,
   provedorPixDoAmbiente,
   revisarNoTotem,
   situacaoNoTotem,
   type ProvedorPix,
-  type TotemDoAparelho,
+  type TotemNoServidor,
 } from "@erp/dominio";
 import { bancoDoTotem } from "./banco";
 import { conferirOrigem, cookieDoTotem, corpoJson, ipDe, json, respostaDeErro, tokenDoTotem } from "./http";
@@ -73,12 +74,28 @@ function banco(): Banco {
 }
 
 /** O totem do cookie (recusa e registra se não valer) e o limite da rota por aparelho. */
-async function doTotem(req: Request, db: Banco, rota: Rota): Promise<TotemDoAparelho> {
-  // A unidade deste servidor do totem (ERP_TOTEM_UNIDADE; sem ela, a do próprio totem): totem de outra unidade é recusado.
-  const unidade = Number(process.env.ERP_TOTEM_UNIDADE);
-  const totem = await exigirTotem(db, tokenDoTotem(req), { ip: ipDe(req), ...(Number.isInteger(unidade) && unidade > 0 ? { unidadeId: unidade } : {}) });
+/**
+ * A unidade deste servidor do totem (ERP_TOTEM_UNIDADE): totem de outra unidade é recusado. Valor inválido derruba o servidor
+ * (nenhuma rota responde); na produção (ERP_AMBIENTE=producao) ela é obrigatória (revisão do PR T2a, BAIXO 6). Fora da
+ * produção, sem ela, vale a unidade do próprio totem.
+ */
+export function unidadeDoServidor(env: Record<string, string | undefined> = process.env): number | undefined {
+  const v = env.ERP_TOTEM_UNIDADE;
+  if (v === undefined || v === "") {
+    if (env.ERP_AMBIENTE === "producao") throw new Error("ERP_TOTEM_UNIDADE é obrigatória na produção (a unidade deste servidor do totem).");
+    return undefined;
+  }
+  if (!/^[1-9][0-9]{0,9}$/.test(v) || Number(v) > 2_147_483_647) throw new Error("ERP_TOTEM_UNIDADE inválida: use o número da unidade (ex.: 1).");
+  return Number(v);
+}
+
+/** O totem do cookie (recusa e registra se não valer) e o limite da rota por aparelho. */
+async function doTotem(req: Request, db: Banco, rota: Rota): Promise<TotemNoServidor> {
+  const unidade = unidadeDoServidor();
+  const token = tokenDoTotem(req);
+  const totem = await exigirTotem(db, token, { ip: ipDe(req), ...(unidade !== undefined ? { unidadeId: unidade } : {}) });
   limitar(rota, `totem:${totem.id}`);
-  return totem;
+  return { ...totem, tokenResumo: hashToken(token!) };
 }
 
 const idDaRota = (texto: string) => (/^[1-9][0-9]{0,9}$/.test(texto) ? Number(texto) : 0);

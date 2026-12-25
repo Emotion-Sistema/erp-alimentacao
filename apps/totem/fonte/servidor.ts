@@ -4,7 +4,8 @@
  * servidor; a fonte só traduz o formato do servidor para o das telas (`tipos.ts`). Dinheiro em centavos inteiros.
  *
  * O que ainda não vem do servidor (fica para o PR que liga as telas, T3a): fotos do descanso e do cardápio, "Combina com",
- * atalhos do almoço, "cozinha cheia", "Chamar atendente", o comprovante (nota e acompanhar) e os ingredientes para tirar.
+ * atalhos do almoço, "cozinha cheia", "Chamar atendente", o comprovante (nota e acompanhar), os ingredientes para tirar e a
+ * conta do app (T3b).
  */
 import { turnoDoRelogio } from "./ficticia";
 import type {
@@ -19,6 +20,8 @@ import type {
   PedidoDoTotem,
   PrevisaoDaCozinha,
   ProdutoDoTotem,
+  QrDaConta,
+  SituacaoDaConta,
   RevisaoDoPedido,
   SituacaoDoPagamento,
   SituacaoDoTotem,
@@ -310,6 +313,18 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     async chamarAtendente(): Promise<void> {
       // H25: a rota que avisa a equipe entra no PR que liga as telas (T3a).
     },
+
+    // A conta do app no totem (PR T3b): as rotas entram no PR que liga a conta à fonte real. Até lá, sem conta ligada.
+    async qrDaConta(): Promise<QrDaConta> {
+      throw new ErroDoServidor("conflito", "Entrar com o app ainda não está disponível neste totem. Peça sem o app, por favor.", 409);
+    },
+    async situacaoDaConta(): Promise<SituacaoDaConta> {
+      return { estado: "livre", fim: null };
+    },
+    async confirmarConta(): Promise<SituacaoDaConta> {
+      return { estado: "livre", fim: null };
+    },
+    async desconectarConta(): Promise<void> {},
   };
 }
 

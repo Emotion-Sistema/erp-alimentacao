@@ -60,6 +60,12 @@ import {
 } from "./totem-pedido-comum";
 import type { TotemDoAparelho } from "./totens-comum";
 
+/**
+ * O totem conferido por `exigirTotem`, com o resumo do token do cookie: as leituras da cobrança vão ao banco com ele (revisão
+ * do PR T2a, MÉDIO 5), e o banco só devolve a cobrança do totem desse token.
+ */
+export type TotemNoServidor = TotemDoAparelho & { tokenResumo: string };
+
 export * from "./totem-pedido-comum";
 
 const PRECO_MUDOU_AGORA = "O preço mudou agora. Confira o pedido e toque em Pagar de novo.";
@@ -263,7 +269,7 @@ export async function revisarNoTotem(db: Banco, totem: TotemDoAparelho, dados: u
  * A cobrança deste totem (nula: não existe ou é de outro totem; responde igual). Pela função do banco (o papel do totem não lê
  * as cobranças nem os pedidos dos outros: nem o "copia e cola", nem a chave, nem o nome).
  */
-async function cobrancaDoTotem(db: Banco, totem: TotemDoAparelho, cobrancaId: number) {
+async function cobrancaDoTotem(db: Banco, totem: TotemNoServidor, cobrancaId: number) {
   return (
     await sql<{
       id: number;
@@ -276,7 +282,7 @@ async function cobrancaDoTotem(db: Banco, totem: TotemDoAparelho, cobrancaId: nu
       pago_em: Date | null;
       txid: string | null;
       fim: string | null;
-    }>`SELECT id, pedido_id, estado, motivo, valor_centavos, copia_e_cola, expira_em, pago_em, txid, fim FROM totem_cobranca(${totem.id}, ${cobrancaId})`.execute(db)
+    }>`SELECT id, pedido_id, estado, motivo, valor_centavos, copia_e_cola, expira_em, pago_em, txid, fim FROM totem_cobranca(${totem.tokenResumo}, ${cobrancaId})`.execute(db)
   ).rows[0];
 }
 
@@ -291,7 +297,7 @@ const paraTela = (c: { id: number; pedido_id: number; valor_centavos: number; co
  */
 export async function pagarNoTotem(
   db: Banco,
-  totem: TotemDoAparelho,
+  totem: TotemNoServidor,
   dados: unknown,
   pix: ProvedorPix | null,
   opcoes: { esperaDoProvedorMs?: number } = {},
@@ -402,7 +408,7 @@ async function previsaoDoPedido(db: Banco, totem: TotemDoAparelho, pedidoId: num
 }
 
 /** A situação do pagamento (a tela pergunta a cada poucos segundos). Só lê: a tela nunca confirma nada. */
-export async function situacaoNoTotem(db: Banco, totem: TotemDoAparelho, cobrancaId: unknown): Promise<SituacaoNoTotem> {
+export async function situacaoNoTotem(db: Banco, totem: TotemNoServidor, cobrancaId: unknown): Promise<SituacaoNoTotem> {
   const id = validar(idDaCobranca, cobrancaId);
   const c = await cobrancaDoTotem(db, totem, id);
   if (!c) throw new ErroDeRegra("nao_encontrado", COBRANCA_NAO_ENCONTRADA);
@@ -428,7 +434,7 @@ export async function situacaoNoTotem(db: Banco, totem: TotemDoAparelho, cobranc
  */
 export async function cancelarNoTotem(
   db: Banco,
-  totem: TotemDoAparelho,
+  totem: TotemNoServidor,
   cobrancaId: unknown,
   pix: ProvedorPix | null,
   opcoes: { esperaDoProvedorMs?: number } = {},

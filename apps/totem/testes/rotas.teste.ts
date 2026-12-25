@@ -190,3 +190,29 @@ describe("o caminho inteiro pelas rotas", () => {
     }
   });
 });
+
+describe("a unidade do servidor do totem (ERP_TOTEM_UNIDADE; revisão do PR T2a, BAIXO 6)", () => {
+  it("valor inválido derruba o servidor (nenhuma rota responde); na produção, sem ela, também; fora da produção, sem ela, vale a do totem", async () => {
+    expect(api.unidadeDoServidor({})).toBeUndefined();
+    expect(api.unidadeDoServidor({ ERP_TOTEM_UNIDADE: "7" })).toBe(7);
+    for (const ruim of ["abc", "0", "-1", "1.5", " 1", "99999999999"]) expect(() => api.unidadeDoServidor({ ERP_TOTEM_UNIDADE: ruim }), ruim).toThrow(/ERP_TOTEM_UNIDADE inválida/);
+    expect(() => api.unidadeDoServidor({ ERP_AMBIENTE: "producao" })).toThrow(/obrigatória na produção/);
+    expect(api.unidadeDoServidor({ ERP_AMBIENTE: "producao", ERP_TOTEM_UNIDADE: "1" })).toBe(1);
+    // Pelas rotas: com o valor inválido, o totem pareado não é atendido (erro interno, sem detalhe), em todas.
+    const t = await parearPelaRota();
+    process.env.ERP_TOTEM_UNIDADE = "nao-e-numero";
+    for (const chamar of TODAS(t.token)) {
+      const r = await chamar();
+      expect(r.status).toBe(500);
+      expect(await dados(r)).toEqual({ erro: "interno", mensagem: "Algo deu errado. Chame o atendente, por favor." });
+    }
+    process.env.ERP_TOTEM_UNIDADE = "";
+    process.env.ERP_AMBIENTE = "producao";
+    try {
+      expect((await api.cardapio(req("cardapio", { token: t.token }))).status).toBe(500);
+    } finally {
+      delete process.env.ERP_AMBIENTE;
+    }
+  });
+});
+

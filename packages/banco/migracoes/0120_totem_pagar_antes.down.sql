@@ -8,6 +8,10 @@ BEGIN
 END $$;
 
 DROP TRIGGER loja_pedido_link_so_online ON loja_pedido_link;
+DROP TRIGGER totem_cobrancas_abertas ON loja_pagamento;
+DROP TRIGGER pedido_do_totem_tem_loja_pedido ON pedido;
+DROP FUNCTION totem_cobrancas_abertas();
+DROP FUNCTION pedido_do_totem_tem_loja_pedido();
 DROP TRIGGER totem_so_o_proprio ON pedido_item;
 DROP TRIGGER totem_so_o_proprio ON pedido_rodada;
 DROP TRIGGER totem_so_o_proprio ON pedido_rodada_evento;
@@ -19,7 +23,7 @@ DROP TRIGGER totem_so_o_proprio ON estoque_item;
 DROP FUNCTION loja_pedido_link_so_online();
 DROP FUNCTION totem_pedidos_na_hora(integer);
 DROP FUNCTION totem_chave_usada(text);
-DROP FUNCTION totem_cobranca(integer, integer);
+DROP FUNCTION totem_cobranca(text, integer);
 DROP FUNCTION totem_so_o_proprio();
 DROP FUNCTION totem_alvo_proprio(text, bigint);
 DROP TRIGGER pedido_fim_do_totem_confere ON pedido_fim;
@@ -39,6 +43,8 @@ DROP FUNCTION pedido_rodada_liberacao_do_totem();
 DROP FUNCTION pedido_aberto_pelo_totem();
 DROP FUNCTION loja_pedido_ponto_confere();
 DROP FUNCTION totem_pedido_confere(integer, integer, integer);
+DROP FUNCTION totem_item_no_preco_da_loja(integer);
+DROP FUNCTION totem_preco_do_item(integer, jsonb);
 DROP FUNCTION totem_autor_tecnico();
 
 DROP INDEX loja_pedido_do_totem;
