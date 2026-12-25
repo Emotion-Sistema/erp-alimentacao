@@ -64,13 +64,16 @@ describe("o login do papel do totem (erp_totem) no desenvolvimento e nos testes"
     expect(p.totem).toMatchObject({ id: g.totemId, nome: `Totem login ${s}` });
   });
 
-  it("não lê nem grava tabela nenhuma, nem cria tabela temporária", async () => {
+  // Desde o PR T2a (migração 0120) o totem lê o cardápio e grava o próprio pedido (totem-pedido.teste.ts); o resto continua
+  // fechado, também para quem entra com a senha.
+  it("não lê nem grava o que não é dele, nem cria tabela temporária", async () => {
     for (const consulta of [
       "SELECT count(*) FROM totem",
       "SELECT count(*) FROM totem_codigo",
       "SELECT count(*) FROM totem_tentativa",
-      "SELECT count(*) FROM produto",
-      "SELECT count(*) FROM usuario",
+      "SELECT chave FROM loja_pedido LIMIT 1",
+      "SELECT login FROM usuario LIMIT 1",
+      "SELECT count(*) FROM pedido_pagamento",
       "SELECT count(*) FROM auditoria",
       "UPDATE totem SET nome = nome WHERE false",
       "DELETE FROM limite_tentativa WHERE false",

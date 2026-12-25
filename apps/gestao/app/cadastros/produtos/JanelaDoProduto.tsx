@@ -124,6 +124,7 @@ export function JanelaDoProduto({
   const [descricao, setDescricao] = useState(produto?.descricao ?? "");
   const [mesmoPreco, setMesmoPreco] = useState(produto?.precoDeliveryCentavos == null);
   const [precoDelivery, setPrecoDelivery] = useState(produto?.precoDeliveryCentavos != null ? reais(produto.precoDeliveryCentavos) : "");
+  const [vendeNoTotem, setVendeNoTotem] = useState(produto?.vendeNoTotem ?? true);
   const [tamanhos, setTamanhos] = useState<LinhaDoTamanho[]>(() =>
     (produto?.tamanhos ?? []).map((t) => ({
       chave: novaChaveDeTamanho(),
@@ -265,6 +266,7 @@ export function JanelaDoProduto({
         precoCentavos: base,
         tempoPreparoMin: null,
         precoDeliveryCentavos: delivery,
+        vendeNoTotem,
         ordem: 0,
         ativo: true,
         tamanhos: lista,
@@ -374,6 +376,7 @@ export function JanelaDoProduto({
       precoCentavos: centavos,
       // Nulo = o delivery cobra o mesmo preço da loja.
       precoDeliveryCentavos: centavosDelivery,
+      vendeNoTotem,
       // Sempre a lista completa, na ordem: o que não vier fica inativo no servidor.
       tamanhos: listaDeTamanhos,
       gruposAdicionais: gruposLigados,
@@ -527,6 +530,7 @@ export function JanelaDoProduto({
                 <Campo rotulo={TP.janela.precoDelivery} explicacao={TP.janela.precoDeliveryAjuda} exemplo={TP.janela.precoDeliveryExemplo} value={precoDelivery} inputMode="decimal" maxLength={14} onChange={(e) => setPrecoDelivery(e.target.value)} autoComplete="off" />
               )}
             </Grupo>
+            <Marcador rotulo={TP.janela.vendeNoTotem} explicacao={TP.janela.vendeNoTotemAjuda} exemplo={TP.janela.vendeNoTotemExemplo} checked={vendeNoTotem} onChange={(e) => setVendeNoTotem(e.target.checked)} />
             {!eCombo && <TamanhosDoProduto tamanhos={tamanhos} aoMudar={mudarTamanhos} precoProprioNoDelivery={!mesmoPreco} acrescimoDiferente={acrescimoDiferente} aoMudarAcrescimoDiferente={setAcrescimoDiferente} />}
             <AdicionaisDoProduto ligados={gruposLigados} grupos={grupos} aoMudar={mudarGrupos} />
             <PreviaDoPreco produto={previa.produto} motivo={previa.motivo} grupos={grupos} produtos={produtos} />
