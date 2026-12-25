@@ -326,6 +326,9 @@ opção")**.
 - **B5:** o worker roda o aviso da equipe independente dos avisos da loja (cada um com o seu registro de erro).
 - **B6:** o tempo real dos bairros (a mediana do histórico) fica guardado por unidade, em cada processo, por 1 minuto (o cadastro
   não). Nos testes começa desligado; um teste liga e confere que vale o guardado até o prazo.
+- **B7 (informação, sem mudança):** possível excesso de avisos. A janela de 3 minutos não se burla com toques ao mesmo tempo (a
+  conferência é com o pedido travado), mas são 6 motivos por entrega e até 6 entregas por saída; cada aviso é urgente e sobe
+  para o superior se ninguém vê; não há limite por motoboy. Se acontecer na operação, um limite por motoboy entra num PR próprio.
 
 ### 3. Tempo de rota (ideia nº 23): o que existe, a opção grátis e as futuras
 - **Opção grátis, já existe:** o **tempo fixo por bairro**, cadastrado na tela Loja online (cada bairro tem taxa e tempo
