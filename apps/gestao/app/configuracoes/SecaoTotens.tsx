@@ -8,10 +8,21 @@
  * - "Parear totem": a gaveta pede o nome e mostra o código de pareamento (10 caracteres, vale 10 minutos, uma vez só). O
  *   código aparece só ali; fechou, some (o banco guarda só o resumo). "Gerar outro código" abre a mesma gaveta.
  * - "Revogar": pergunta antes; o aparelho perde o acesso na hora e não volta.
+ * - Totem pareado (PR T1b): o sinal com a palavra (Com sinal, Sem sinal, Esperando a primeira conexão) e "Última conexão: há
+ *   X min", pelo relógio do servidor (regra dos 3 minutos, a mesma do alerta "totem sem sinal").
  */
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
-import { codigoDoTotemNaTela, NOME_DA_SITUACAO_DO_TOTEM, type CodigoDoTotemGerado, type SituacaoDoTotem, type TotemDaLista } from "@erp/dominio/totens";
+import {
+  codigoDoTotemNaTela,
+  NOME_DA_SITUACAO_DO_TOTEM,
+  NOME_DO_SINAL_DO_TOTEM,
+  textoDaUltimaConexao,
+  type CodigoDoTotemGerado,
+  type SinalDoTotem,
+  type SituacaoDoTotem,
+  type TotemDaLista,
+} from "@erp/dominio/totens";
 import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
 import { chamar } from "../chamar";
 import { AjudaRecolhida, BotaoExemplos, Campo } from "../Campo";
@@ -24,6 +35,15 @@ const SELO: Readonly<Record<SituacaoDoTotem, "ok" | "atencao" | "info" | "inativ
   sem_codigo: "info",
   revogado: "inativo",
 };
+
+const SELO_DO_SINAL: Readonly<Record<SinalDoTotem, "ok" | "urgente" | "info">> = {
+  conectado: "ok",
+  sem_sinal: "urgente",
+  esperando: "info",
+};
+
+/** A lista é lida de novo a cada minuto, para o "há X min" e o sinal andarem sem recarregar a página. */
+const RELER_A_CADA_MS = 60_000;
 
 type Gaveta = { tipo: "novo" } | { tipo: "codigo"; totem: TotemDaLista };
 
@@ -43,6 +63,8 @@ export function Totens() {
   }, []);
   useEffect(() => {
     void carregar();
+    const t = window.setInterval(() => void carregar(), RELER_A_CADA_MS);
+    return () => window.clearInterval(t);
   }, [carregar]);
 
   async function revogar(t: TotemDaLista) {
@@ -88,7 +110,21 @@ export function Totens() {
               <li key={t.id} className="cfg-estacao" data-testid={`totem-${t.nome}`}>
                 <p className="cfg-estacao__nome">
                   {t.nome} <SeloDeSituacao situacao={SELO[t.situacao]}>{NOME_DA_SITUACAO_DO_TOTEM[t.situacao]}</SeloDeSituacao>
+                  {t.sinal && (
+                    <>
+                      {" "}
+                      <SeloDeSituacao situacao={SELO_DO_SINAL[t.sinal]} data-testid={`sinal-do-totem-${t.id}`}>
+                        {NOME_DO_SINAL_DO_TOTEM[t.sinal]}
+                      </SeloDeSituacao>
+                    </>
+                  )}
                 </p>
+                {t.sinal && (
+                  <p className="cfg-nota" data-testid={`ultima-conexao-${t.id}`}>
+                    {textoDaUltimaConexao(t.ultimaConexaoHaMinutos)}
+                    {t.sinal === "sem_sinal" && " Confira se o aparelho está ligado e com internet."}
+                  </p>
+                )}
                 <p className="cfg-nota">
                   Cadastrado por {t.criadoPor} em {formatarDataHora(t.criadoEm)}.
                   {t.pareadoEm && ` Pareado em ${formatarDataHora(t.pareadoEm)}, com o código gerado por ${t.pareadoPor}.`}
