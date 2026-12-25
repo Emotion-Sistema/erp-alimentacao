@@ -67,7 +67,8 @@ perguntar() {
 backup_ligado || falha "falta o arquivo do backup ($ERP_BACKUP_ENV). Copie-o do kit de recuperação (LEIA-ME.md)."
 [ -f "$ERP_SEGREDOS" ] || falha "falta o arquivo de segredos do sistema ($ERP_SEGREDOS). Copie-o do kit de recuperação."
 # As senhas dos papéis que o compose exige (":?"): sem uma delas, nada do compose sobe (nem o banco). Quem as cria é o
-# preparo (servidor novo) ou o atualizador (servidor antigo); o kit só traz a chave dos segredos e o par do Web Push.
+# preparo (servidor novo) ou o atualizador (servidor antigo); o kit só traz as chaves (dos segredos, do Clube, da entrega)
+# e o par do Web Push (infra/backup/kit.sh).
 for v in ERP_SENHA_LOJA ERP_SENHA_TOTEM; do
   grep -qE "^$v=.+" "$ERP_SEGREDOS" ||
     falha "falta $v em $ERP_SEGREDOS (senha do papel da loja ou do totem, gerada no próprio servidor). Rode o preparo (preparar-servidor.sh) ou 'erp atualizar', que criam as que faltam, e restaure de novo."
@@ -252,8 +253,8 @@ terminar
 # ---------- 7. migrações e papéis ----------
 comecar migracoes "Conferindo migrações e papéis do banco com a versão do sistema"
 # Servidor novo: o banco restaurado guarda a senha do superusuário do servidor ANTIGO. Acerta para a deste servidor (por
-# dentro do contêiner, sem senha; a senha vai pela entrada, nunca na linha de comando). Assim o kit só precisa da chave
-# dos segredos do aplicativo.
+# dentro do contêiner, sem senha; a senha vai pela entrada, nunca na linha de comando). Assim o kit só precisa das chaves
+# do aplicativo (infra/backup/kit.sh), não das senhas do banco.
 senha_postgres="$(grep -E '^ERP_SENHA_POSTGRES=' "$ERP_SEGREDOS" | cut -d= -f2-)"
 [[ "$senha_postgres" =~ ^[A-Za-z0-9]+$ ]] || falha "ERP_SENHA_POSTGRES ausente ou com caractere estranho em $ERP_SEGREDOS."
 echo "ALTER ROLE postgres PASSWORD '$senha_postgres';" | compose exec -T banco psql -U postgres -d postgres -q -v ON_ERROR_STOP=1 >/dev/null ||
