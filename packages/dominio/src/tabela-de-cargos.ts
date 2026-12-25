@@ -33,6 +33,7 @@ export const FRASE_DA_ACAO: Readonly<Record<Acao, { grupo: GrupoDaTabelaDeCargos
   "funcionarios.desconto": { grupo: "Pessoas e acesso", frase: "Ligar ou desligar o desconto de funcionário de cada pessoa (caixa e loja online)" },
   "estacoes.ver": { grupo: "Pessoas e acesso", frase: "Ver quem está em cada tablet da cozinha (estações)" },
   "estacoes.gerenciar": { grupo: "Pessoas e acesso", frase: "Cadastrar e desligar os tablets da cozinha (estações)" },
+  "totens.gerenciar": { grupo: "Configurações", frase: "Parear, ver e revogar os totens de autoatendimento" },
   "auditoria.ver": { grupo: "Pessoas e acesso", frase: "Ver a auditoria: quem fez o quê e quando" },
   "comunicados.enviar": { grupo: "Pessoas e acesso", frase: "Mandar comunicados para a equipe" },
   // Vendas e atendimento

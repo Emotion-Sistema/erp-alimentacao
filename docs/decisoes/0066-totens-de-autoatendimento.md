@@ -222,3 +222,68 @@ Também no protótipo, sem hipótese própria: "repetir meu último pedido" para
 da conta, E28), aviso de cozinha cheia com previsão maior e talheres/sacola perguntados só para quem leva.
 - **22/12/2026, ajuste da H31 pelo responsável:** o resumo do pedido fica **sem sugestões** ("retire recomendações"). A única
   sugestão do pedido é a "Combina com" na tela do produto.
+
+## Adendo (25/12/2026): PR T1a, o aparelho (H35 e H37, HIPÓTESES para o "ok")
+Construído no PR T1a (PR 430, branch `feat/totem-t1a-aparelho`, migração **0118**), pelas regras de sempre. A H36 é a do Pix
+do totem (PR 431); estas são a H35 e a **H37**. O que entrou:
+- **Cadastro e pareamento pelo gerente logado** (Configurações, Totens): o nome do totem e um **código de uso único** de 10
+  caracteres (sem 0, O, 1, I nem L, como o código da loja online da 0061), que vale **10 minutos** pelo relógio do banco
+  (um gatilho põe a hora e o prazo; a gestão não consegue gravar um código "do futuro") e serve uma vez só; "Gerar outro
+  código" encerra o anterior. O banco guarda só o sal e o resumo do código; o código aparece uma vez, na gaveta.
+- **No totem** (app `apps/totem`, ligado no PR T3a): digita o código, o app sorteia o token do aparelho e chama
+  `parearTotem` (domínio, `packages/dominio/src/totens.ts`), que usa duas funções estreitas do banco em transações separadas
+  (`totem_pareamento_tentar` e `totem_pareamento_usar`, como a 0061: desfazer a transação não apaga tentativa). A segunda
+  etapa só vale com o mesmo resumo do token da primeira: só o aparelho que começou a tentativa consegue terminá-la, e ela já
+  devolve o totem pareado. O token vai no cookie `__Host-erp_totem` (HttpOnly, Secure, SameSite=Strict); o banco fica só com o
+  resumo. Toda rota do totem começa por `exigirTotem(db, token, { unidadeId })`: totem revogado, token inventado ou de outra
+  unidade é recusado e registrado (com o autor técnico do totem).
+- **Revogar**: o aparelho perde o acesso na hora e não volta (outro aparelho é outro cadastro). Nada se apaga (RC-17). Cada
+  gestor só vê, gera código e revoga os totens da unidade do cargo ativo.
+- **Autor técnico `sistema.totem`** (migração 0118): nunca entra, sem senha, cargo, CPF nem matrícula; as travas da 0081
+  valem para ele. É o autor das tentativas de pareamento que não batem com nenhum código e das recusas de acesso do totem.
+- **Papel de banco `erp_totem`** (`permissoesDoTotem`, `papeis-regras.ts`): só as quatro funções do aparelho (parear em duas
+  etapas, achar pelo token e registrar a recusa de acesso) e **nenhuma tabela**: nem a auditoria direto, nem o contador
+  `limite_tentativa`. Ficou **sem login** até o PR "Totem na homologação" (adendo abaixo), que passou a gerar
+  `ERP_SENHA_TOTEM` no servidor. Cardápio, pedido e pagamento entram nos PRs seguintes.
+
+Hipóteses (para o "ok" do responsável):
+- **H35** Quem gerencia os totens (cadastrar, gerar o código, ver e revogar; ação `totens.gerenciar`): **os sócios (investidor
+  e gerente), o administrador e o programador**. O gerente (não sócio), o supervisor e o caixa, não. (A passagem de 25/12
+  pedia confirmar; está na matriz como hipótese.)
+- **H37** Limites do pareamento (revisão do PR 430, M2, decidida pelo revisor):
+  - código de 10 caracteres (31^10 combinações) que vale 10 minutos; cada pessoa gera no máximo 20 códigos por hora;
+  - **por IP: 10 tentativas a cada 10 minutos**, no próprio banco (só o resumo do IP fica gravado). O item 5 da decisão pede
+    limite "por aparelho, não por IP", porque todos os totens saem pelo mesmo IP; isso vale para o que vem DEPOIS do
+    pareamento. **Antes de parear não existe aparelho para contar**: o pareamento é a única parte limitada por IP (é raro e
+    feito por alguém da casa). **Sem o IP de quem pede, a tentativa é recusada** ("origem desconhecida");
+  - **muitos erros só avisam, não bloqueiam**: 20 tentativas erradas em 15 minutos, somando todas, mandam um alerta urgente
+    a quem gerencia os totens, **no máximo um por unidade a cada hora**. Bloquear todos deixaria qualquer pessoa com dois IPs
+    travar o pareamento para sempre quando a rota pública abrir (T3a), e adivinhar o código já é inviável;
+  - **teto contra encher a tabela**: 500 tentativas em 15 minutos, somando todas, bloqueiam novas tentativas até a janela
+    passar (não é defesa do código; é só para o banco não encher);
+  - a tentativa fica presa ao aparelho que a começou (o resumo do token). Quem tiver o papel do totem e chamar a segunda etapa
+    com o número de outra tentativa não consegue nada: a tentativa continua esperando o dono.
+
+## Adendo (25/12/2026): o totem na homologação (PR "Totem na homologação", branch `feat/totem-homologacao`)
+Sem regra nova de negócio nem migração; só infraestrutura, pelas regras de sempre (decisões 0014 e 0067).
+- **Endereço:** `https://totem.<domínio>`, hoje **`https://totem.187-53-114-38.sslip.io`**, com HTTPS e os cabeçalhos do Caddy
+  como a gestão, a loja e o site (`noindex`, HSTS, sem `X-Powered-By`). A tela abre com a **fonte FICTÍCIA** (marca "Dados de
+  exemplo"): nada do que aparece ali é real e o Pix "paga" sozinho, como no `pnpm dev`. A fonte real entra no T2a.
+- **Serviço `totem`** no `infra/homologacao/compose.yml`, da mesma imagem (`pnpm build` já monta o totem), porta 3003 só na
+  rede interna, com saúde do contêiner (`healthcheck`). O atualizador sobe o totem e confere a página antes de dar a versão
+  por boa; se algo falha, volta tudo para a versão anterior (o Caddy traz o totem junto). A restauração do backup também o liga.
+- **`ERP_SENHA_TOTEM`**: gerada **no servidor**, uma vez, em `/opt/erp/segredos/erp.env` (só root), pelo `atualizar.sh` (servidor
+  que já existe) e pelo `preparar-servidor.sh` (servidor novo), como a `ERP_SENHA_LOJA`. O `papeis.ts` (no "migrar") liga o
+  login do `erp_totem` com ela; o contêiner do totem recebe o endereço do banco com esse papel (nunca o do aplicativo). Nunca
+  no Git, no GitHub nem no chat. No desenvolvimento e nos testes, `ERP_SENHA_TOTEM` ou a senha sorteada em `.env.site` (fora do
+  Git); obras em paralelo no mesmo PostgreSQL usam a mesma, por exemplo `ERP_SENHA_TOTEM=senha-local-paralela-totem` (o papel é
+  do PostgreSQL inteiro, como o `erp_loja`). O `pnpm dev` liga o login (`DATABASE_URL_TOTEM`) e o teste de tela dos totens na
+  gestão pareia por ele.
+- **No servidor real não há nada a fazer à mão:** quando o PR for juntado na `main` e o CI passar, o fluxo de sempre marca a
+  branch `homologacao` e o atualizador do servidor (roda sozinho a cada minuto; `erp atualizar` só adianta) gera a senha,
+  monta, migra e sobe o totem. Isso é a **homologação, não a produção**: nada vai para a produção sem "Publique tudo".
+- **Evidência:** `ensaio-local.sh` (CI "Ensaio da homologação (Docker)"): o `erp_totem` entra com a senha do `erp.env`, executa a
+  função do aparelho, não lê nem grava tabela nenhuma (cada recusa por permissão) e não entra com senha errada; o endereço do
+  totem responde pelo HTTPS com os cabeçalhos e o título da tela; o contêiner fica `healthy` com o papel restrito.
+  `conferir-variaveis.sh`: a senha é criada num servidor antigo e num novo. `ensaio-atualizador.sh`: a volta deixa o totem na
+  versão anterior. `totem-login.teste.ts`: o login local do `erp_totem`.

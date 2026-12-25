@@ -271,6 +271,78 @@ export function repartir(total: number, pesos: readonly number[]): number[] {
   return partes;
 }
 
+// ---------------------------------------------------------------- o desconto item por item, na nota fiscal
+
+/**
+ * Uma parte do desconto da conta, para a nota fiscal (resposta do contador ao responsável, 25/12/2026: o desconto do Clube e
+ * o prêmio trocado por pontos aparecem na nota como desconto NO ITEM; decisão 0048, H10). `itens`: os itens a que a parte
+ * pertence, com a base de cada um (o máximo dela que cabe no item); nulo: a conta inteira (a base de cada item é o que
+ * sobrou dele depois das partes anteriores).
+ */
+export type ParteDoDescontoNaNota = { centavos: number; itens: { itemId: number; baseCentavos: number }[] | null };
+export type DescontoNosItens = {
+  /** O desconto de cada item (itemId), em centavos inteiros; os itens sem desconto ficam com 0. */
+  porItem: Map<number, number>;
+  /**
+   * O que não coube em item nenhum (a conta inteira já ficou zerada). Só o desconto de funcionário da loja online chega a
+   * isso, porque ele vale também sobre a taxa de entrega (cliente-conta.ts): como essa sobra aparece na nota é do contador.
+   */
+  foraDosItensCentavos: number;
+};
+
+/**
+ * O desconto da conta item por item, em centavos inteiros (nunca float), na ordem das partes (primeiro as de item certo:
+ * prêmio, Clube da mesa, cortesia, presente; depois as da conta inteira):
+ * - cada parte reparte o valor dela entre os itens a que pertence, na proporção da base de cada um, nunca acima do que
+ *   sobrou do item (`repartir`: cada item recebe o piso da sua fração e o RESTO DO ARREDONDAMENTO vai um centavo de cada
+ *   vez para os primeiros itens da lista, na ordem da conta: rodada e item; a mesma regra da divisão da conta);
+ * - o que passar dos itens a que a parte pertence cai, do mesmo jeito, sobre os outros itens da conta; o que passar da
+ *   conta inteira fica em `foraDosItensCentavos`.
+ * Sempre: a soma dos itens mais `foraDosItensCentavos` é a soma das partes, e nenhum item fica com desconto acima do valor
+ * dele. Determinístico: a mesma conta dá sempre o mesmo resultado.
+ */
+export function descontoNosItens(linhas: readonly { itemId: number; totalCentavos: number }[], partes: readonly ParteDoDescontoNaNota[]): DescontoNosItens {
+  const inteiro = (v: number) => Number.isSafeInteger(v) && v >= 0;
+  const resta = new Map<number, number>();
+  const porItem = new Map<number, number>();
+  for (const l of linhas) {
+    if (!inteiro(l.itemId) || !inteiro(l.totalCentavos) || resta.has(l.itemId)) throw new Error("Itens da conta inválidos para o desconto da nota.");
+    resta.set(l.itemId, l.totalCentavos);
+    porItem.set(l.itemId, 0);
+  }
+  const ordem = linhas.map((l) => l.itemId);
+  /** Reparte `valor` pelos itens com as bases dadas (na ordem da conta); devolve o que não coube. */
+  const aplicar = (valor: number, bases: Map<number, number>): number => {
+    const alvo = ordem.filter((id) => bases.has(id));
+    const pesos = alvo.map((id) => Math.min(bases.get(id)!, resta.get(id)!));
+    const cabe = Math.min(valor, pesos.reduce((a, b) => a + b, 0));
+    if (cabe <= 0) return valor;
+    repartir(cabe, pesos).forEach((c, i) => {
+      const id = alvo[i]!;
+      resta.set(id, resta.get(id)! - c);
+      porItem.set(id, porItem.get(id)! + c);
+    });
+    return valor - cabe;
+  };
+  let fora = 0;
+  for (const p of partes) {
+    if (!inteiro(p.centavos)) throw new Error("Parte do desconto inválida para a nota.");
+    let sobra = p.centavos;
+    if (p.itens !== null) {
+      const bases = new Map<number, number>();
+      for (const x of p.itens) {
+        if (!inteiro(x.itemId) || !inteiro(x.baseCentavos)) throw new Error("Parte do desconto inválida para a nota.");
+        // Item que não está mais na conta (cancelado depois): fica de fora; o mesmo item duas vezes soma as bases.
+        if (resta.has(x.itemId)) bases.set(x.itemId, (bases.get(x.itemId) ?? 0) + x.baseCentavos);
+      }
+      sobra = aplicar(sobra, bases);
+    }
+    sobra = aplicar(sobra, new Map(ordem.map((id) => [id, resta.get(id)!])));
+    fora += sobra;
+  }
+  return { porItem, foraDosItensCentavos: fora };
+}
+
 export type ModoDeDividir = "iguais" | "porcento" | "valor";
 /** Regra de divisão: de um item (itemId) ou da conta inteira (itemId nulo, só "iguais"). */
 export type RegraDeDivisao = { itemId: number | null; modo: ModoDeDividir; pagadores: string[]; pesos: number[] | null };
