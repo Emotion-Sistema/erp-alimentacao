@@ -215,8 +215,9 @@ funcoes() { sql "SELECT coalesce(string_agg(p.proname, ',' ORDER BY p.proname), 
 [ "$(sql "SELECT count(*) FROM pg_roles WHERE rolname IN ('erp_site', 'erp_site_orcamento', 'erp_loja') AND 'log_error_verbosity=terse' = ANY (rolconfig)")" = 3 ] || falha "papéis do site e da loja sem registro de erro curto"
 # Totem de autoatendimento (decisão 0066, migração 0118, PR T1a): o papel erp_totem entra com a senha do servidor
 # (ERP_SENHA_TOTEM, a do erp.env; desde o PR do totem na homologação) e executa só as quatro funções do aparelho (SECURITY
-# DEFINER, estreitas; a gestão e o worker não, nas linhas acima). NENHUMA tabela (revisão do PR 430, B5): nem a auditoria direto (a recusa de acesso vai pela função, com o
-# autor técnico), nem o contador limite_tentativa (o limite por IP fica dentro da função de pareamento); sem tabela temporária.
+# DEFINER, estreitas; a gestão e o worker não, nas linhas acima). NENHUMA tabela (revisão do PR 430, B5): nem a auditoria
+# direto (a recusa de acesso vai pela função, com o autor técnico), nem o contador limite_tentativa (o limite por IP fica
+# dentro da função de pareamento); sem tabela temporária.
 tabelas_do_totem() { sql "SELECT coalesce(string_agg(c.relname, ',' ORDER BY c.relname), '') FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'v', 'm', 'p') AND has_table_privilege('erp_totem', c.oid, '$1')"; }
 [ "$(sql "SELECT rolcanlogin FROM pg_roles WHERE rolname = 'erp_totem'")" = t ] || falha "papel do totem ausente ou sem login (ERP_SENHA_TOTEM)"
 # Entrando de verdade, pela senha: é o erp_totem, executa a função do aparelho e não lê nem grava tabela nenhuma (cada recusa
