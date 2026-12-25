@@ -35,6 +35,10 @@ import {
   type PreferenciasDaLista,
 } from "../lista-padrao";
 import { inteiroDoTexto, ordenarCampanhas } from "./contas";
+import type { DisparoDaCampanha } from "@erp/dominio/clube-campanhas";
+import { formatarDataHora } from "../formatar";
+import { ChavesDasCampanhas } from "./ChavesDasCampanhas";
+import { TEN } from "./EnvioDaCampanha";
 import { JanelaDaCampanha } from "./JanelaDaCampanha";
 import type { PropsDaAba } from "./TelaDoClube";
 import { TC, textoDoEnvio } from "./textos";
@@ -57,14 +61,20 @@ function Situacao({ c }: { c: Campanha }) {
 }
 
 /** O que aconteceu com a campanha: para quantos saiu ou o motivo do cancelamento. */
-function Desfecho({ c }: { c: Campanha }) {
+function Desfecho({ c, disparo }: { c: Campanha; disparo?: DisparoDaCampanha }) {
   if (c.motivoCancelamento)
     return (
       <span className="cad-texto-curto lp-suave" data-testid="motivo-do-cancelamento">
         {TC.campanhas.motivo(c.motivoCancelamento)}
       </span>
     );
-  if (c.destinatarios !== null) return <span className="lp-suave">{TC.campanhas.enviadaPara(c.destinatarios)}</span>;
+  if (c.destinatarios !== null)
+    return (
+      <span className="lp-suave" data-testid="envio-da-campanha">
+        {TC.campanhas.enviadaPara(c.destinatarios)}
+        {disparo ? ` por ${disparo.por} em ${formatarDataHora(disparo.em)}; ${disparo.entregues} entregues${disparo.pendentes ? `, ${disparo.pendentes} saindo` : ""}` : ""}
+      </span>
+    );
   return <span className="lp-suave">Ainda não saiu</span>;
 }
 
@@ -112,7 +122,7 @@ export function AbaCampanhas({ painel, podeGerenciar, avisar, recarregar, usuari
     { id: "publico", titulo: "Para quem", celula: (c) => NOME_DO_PUBLICO[c.publico], ordenar: (c) => NOME_DO_PUBLICO[c.publico] },
     ...(variasUnidades ? [{ id: "loja", titulo: "Loja", celula: (c) => nomeDaUnidade(c.unidadeId), ordenar: (c) => nomeDaUnidade(c.unidadeId) } satisfies ColunaDaLista<Campanha>] : []),
     { id: "situacao", titulo: "Situação", celula: (c) => <Situacao c={c} />, ordenar: (c) => VISOES.indexOf(c.situacao) },
-    { id: "desfecho", titulo: "Envio", celula: (c) => <Desfecho c={c} /> },
+    { id: "desfecho", titulo: "Envio", celula: (c) => <Desfecho c={c} disparo={painel.disparos?.[c.id]} /> },
     { id: "criada", titulo: "Criada por", celula: (c) => c.criadaPor, ordenar: (c) => c.criadaPor },
   ];
   const escondidas = new Set(prefs.escondidas);
@@ -133,6 +143,8 @@ export function AbaCampanhas({ painel, podeGerenciar, avisar, recarregar, usuari
 
   return (
     <>
+      {/* A chave geral (decisão 0072, parte 6b): nasce desligada; sem ela, nenhuma campanha sai. */}
+      {painel.chaves && <ChavesDasCampanhas chaves={painel.chaves} podeEnviar={!!painel.podeEnviarCampanhas} avisar={avisar} recarregar={recarregar} />}
       {/* O limite por semana é regra: fica no seu cartão. A lista vem embaixo, no molde da lista padrão (sem cartão em
           volta da tabela; conferência final da decisão 0042). */}
       <section className="hor-secao" aria-labelledby="clube-campanhas-limite-titulo" data-testid="limite-das-campanhas">
@@ -267,6 +279,13 @@ export function AbaCampanhas({ painel, podeGerenciar, avisar, recarregar, usuari
             setJanela(null);
             void recarregar();
             avisar(TC.campanhas.cancelada(c.titulo));
+          }}
+          podeEnviar={!!painel.podeEnviarCampanhas}
+          aoEnviada={(c, d) => {
+            setJanela(null);
+            void recarregar();
+            avisar(TEN.enviada(d));
+            void c;
           }}
         />
       )}

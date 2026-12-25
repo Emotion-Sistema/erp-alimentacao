@@ -14,7 +14,9 @@
   seguidas como recomendado. Parte 5b (o Clube na mesa e no balcão; migração 0106, branch
   `feat/s12-clube-p5b-mesa`) com as hipóteses H98 a H109, também seguidas como recomendado. Parte 6a (o presente de desconto
   em produto) construída em 24/12/2026, noite, migração 0107; H120 a H128 aprovadas pela autorização de 24/12, noite (seção
-  "Parte 6a em detalhe").** Nada no ar.
+  "Parte 6a em detalhe"). Parte 6b (as campanhas por notificação) construída em seguida, migração 0108; H129 a H139
+  aprovadas pela autorização de 24/12, noite (seção "Parte 6b em detalhe"); nenhuma campanha é enviada sem a chave geral, que
+  nasce desligada, e o toque de um sócio.** Nada no ar.
 - Assunto da sessão: S12 Clube E-MOTION (RC-21; RC-07 S12; RC-13 §3a; RC-17; RC-06; ideias 12 e 21)
 - Continua: 0024 (base do Clube e o adendo de 17/12: só os sócios mudam, cada troca vale daqui para frente), 0053 (conta
   do cliente), 0057 a 0060 (pagamento online, convênio e papel da loja), 0061 e 0062 (desconto de funcionário), 0066
@@ -83,7 +85,7 @@ Fatos (código em `main`, 1cd148f):
 | **3 (construída)** | **Pontos**: extrato, ganho no pagamento confirmado, compensatório, validade, saldo na conta, idempotência, concorrência | 0094 |
 | **4 (construída)** | **Prêmios e resgate** (preço do dia), **presentes automáticos** (boas-vindas, aniversário, sentimos sua falta), versões dos prêmios. **24/12/2026:** troca só na retirada, cortesia de aniversário só pedida, reconferência ao mudar endereço ou telefone | 0095, 0097, 0098 |
 | 5 | **Mesa** (faixa "Entrar no Clube", desconto só nos itens que o membro marca, alerta de alergia na comanda, sair ao pagar), cardápio marcando o que a pessoa evita, baixar uma cópia dos dados; **totem T3** junto da frente dos totens. **Desde 24/12/2026 também:** a troca de pontos por prêmio e a cortesia de aniversário lançadas pelo atendente, na mesa e no balcão (consumo na loja) | sim |
-| 6 | **Campanhas** por notificação (depende da 0071, Web Push) e "Novidades". Mandar mensagem a clientes pede confirmação específica do responsável. **Presente "desconto em % ou em produto"** entra aqui (H45, responsável, 23/12/2026); **presente ou desconto em R$ nunca** (proibido para sempre). **6a (o presente de desconto em produto) construída em 24/12/2026, noite** (seção "Parte 6a em detalhe"); 6b (as campanhas) em seguida | 0107 (6a) |
+| 6 | **Campanhas** por notificação (depende da 0071, Web Push) e "Novidades". Mandar mensagem a clientes pede confirmação específica do responsável. **Presente "desconto em % ou em produto"** entra aqui (H45, responsável, 23/12/2026); **presente ou desconto em R$ nunca** (proibido para sempre). **6a (o presente de desconto em produto) e 6b (as campanhas, a chave geral, o descadastro em um toque e o aviso antes de vencer, travado até o jurídico) construídas em 24/12/2026, noite** (seções "Parte 6a em detalhe" e "Parte 6b em detalhe") | 0107 (6a), 0108 (6b) |
 | 7 | **Aba de membros para os sócios** (decisão do responsável, 22/12/2026, que muda a H25): lista dos membros e a ficha de cada um com compras, uso de pontos e carrinhos que não viraram compra; só `dono`, `gerente_geral` e `programador`; toda abertura de ficha na auditoria; o carrinho passa a ficar guardado no servidor; o aceite tem de dizer isso (texto ao jurídico). **Construída em 24/12/2026, noite** (seção "Parte 7 em detalhe") | 0100 |
 
 Por que esta ordem: o desconto (parte 1) é a base do motivo para instalar e não depende de pontos. A permissão (parte 2)
@@ -1388,6 +1390,166 @@ O que foi construído:
   PUBLIC, gatilhos, permissões), volta recusada com presente, volta (a regra do tipo de desconto letra por letra) e ida.
 - Ajustados: `clube-premios.teste.ts` (versão 2026-12-24c e o resumo dos textos), `matriz-api.teste.ts` (as 2 rotas novas),
   ensaio da homologação (as recusas novas).
+
+## Parte 6b em detalhe (construída em 24/12/2026, noite; branch `feat/s12-clube-p6b-campanhas`, migração 0108)
+Pedido: as campanhas "só por notificação do aplicativo, só para quem aceitou" (RC-21) e o aviso antes de vencer (H39).
+**Mandar mensagem a clientes pede a confirmação específica do responsável** (CLAUDE.md), mesmo depois de "Publique tudo":
+por isso, nesta construção, **nenhuma campanha sai sozinha**. Há uma chave geral "Campanhas do Clube" que nasce
+**desligada**, só os sócios (e o programador) ligam, e mesmo ligada cada campanha só sai pelo toque de um sócio em "Enviar
+agora", depois da prévia. Nos testes, só um servidor de push falso local; nenhum dado real. Autorização de 24/12/2026, noite:
+H129 a H139 aplicadas como recomendado (**aprovadas pela autorização de 24/12, noite**; todas reversíveis).
+
+O que foi construído:
+- **Banco (migração 0108, reversível; a volta é recusada com campanha enviada, aparelho inscrito ou chave mudada):**
+  - `clube_chave` (só de inserção: qual chave, ligada ou não, quem, quando, motivo): sem linha, desligada
+    (`clube_chave_ligada`). A do aviso antes de vencer é **recusada pelo banco** (`clube_chave_confere`) até a resposta do
+    jurídico (pergunta 15): depois, uma migração nova tira a trava.
+  - `clube_ofertas_inscricao` e `_fim`: o aparelho em que o membro tocou "Receber ofertas neste celular" (o endereço do
+    servidor de push do navegador e as chaves públicas, como na 0071), na sessão da conta; o gatilho confere a sessão da
+    própria conta, o membro ativo com as ofertas aceitas e o teto de 5 aparelhos (trava da conta). Desligar as ofertas (na
+    conta ou pelo descadastro), sair do Clube ou apagar a conta encerram NA HORA (gatilhos em `clube_membro_dados`); sair da
+    conta, o worker encerra pela sessão. Terminada, o worker apaga o endereço e as chaves (a única mudança permitida).
+  - `clube_campanha_disparo` (só de inserção: quem, quando, quantas pessoas, quantos aparelhos, quantas ficaram de fora pelo
+    limite) e o gatilho que só deixa a campanha virar "enviada" com o disparo gravado; a enviada nunca muda.
+  - `clube_aviso_envio`: um aviso por aparelho (da campanha ou do vencimento), único por campanha e aparelho e por lote e
+    aparelho, com o código do descadastro (64 letras sorteadas; só o worker lê). Só anda para a frente.
+  - Funções: `clube_campanha_publico_agora` e `clube_campanha_previa` (só números), `clube_campanha_enviar` (a trava das
+    campanhas, a campanha agendada, a chave ligada, o Clube ligado, a casa aberta agora, o limite da semana pelas campanhas
+    ENVIADAS; grava os avisos, o disparo e a campanha enviada numa transação), `clube_campanha_passa_do_limite` (H132),
+    `clube_avisos_de_vencimento` (só com a chave, um aviso por lote que vence nos próximos 7 dias),
+    `clube_ofertas_descadastrar` (da loja, pelo código) e `clube_recebe_ofertas`.
+  - O aceite das ofertas em versão nova **2026-12-24** também no banco (`clube_versao_do_aceite`).
+  - Papéis: a gestão envia e vê a prévia só pelas funções, lê os disparos e conta os avisos, nunca lê o endereço, as chaves
+    nem o código; a loja insere a inscrição e o fim, lê só o resumo do endereço e descadastra pela função; o worker lê e manda,
+    sem enviar campanha nem criar aviso direto. `papeis-regras.ts`, `loja-papel.teste.ts` e o ensaio da homologação.
+- **Permissão nova `clube.enviar_campanhas`** (decisão 0011): sócio investidor, sócio gerente e programador; exclusiva.
+  Rotas `POST /api/clube/campanhas/chave`, `/previa` e `/enviar` (na matriz). Montar e agendar continua com `clube.gerenciar`.
+- **Domínio:** `clube-campanhas.ts` e `-comum.ts` (`mudarChaveDoClube`, `previaDaCampanha`, `enviarCampanha` com a confirmação
+  pelo número que o sócio viu, `disparosDasCampanhas`, `ligarOfertasNoAparelho`, `pararOfertasNoAparelho`,
+  `ofertasLigadasNoAparelho`, `descadastrarOfertas`) e `clube-avisos-envio.ts` (só do worker: limpar, cancelar o que não vale
+  mais, criar os avisos de vencimento e mandar; 2xx enviado, 404/410 encerra o aparelho, o resto tenta até 3 vezes). O painel
+  do Clube ganhou as chaves, os disparos e `podeEnviarCampanhas`.
+- **Worker:** a volta das ofertas do Clube junto da dos avisos do pedido (a cada 5 s), com registro só de números.
+- **Loja:** em "Sua conta", com as ofertas ligadas, "Ofertas neste celular" ("Receber ofertas neste celular" e "Parar neste
+  celular"; a permissão só no toque; iPhone sem o aplicativo, só a explicação); ações da conta `clube-ofertas-ligar`, `-parar`
+  e `-conferir` (Origin, limites por IP e aparelho); a rota pública `POST /api/loja/ofertas/parar` (`{ codigo }`, sem login,
+  Origin, 30 por minuto por IP, sempre a mesma resposta). O service worker mostra a oferta com o botão "Não quero mais
+  ofertas" (que chama a rota e mostra "Pronto: você não recebe mais ofertas do Clube...") e o toque no aviso abre o cardápio.
+- **Gestão (aba Campanhas):** o cartão "Chave geral: Campanhas do Clube" (Ligada ou Desligada, quem mudou e quando; ligar e
+  desligar com confirmação e motivo, só para quem pode enviar) e o "Aviso antes de vencer os pontos" com "Aguarda o
+  jurídico"; na gaveta da campanha agendada, "Enviar agora" (ver quantos recebem, marcar "Confirmo o envio desta mensagem a N
+  clientes", enviar); na lista, a campanha enviada com quem enviou, quando e quantos entregues.
+- **Jurídico:** `docs/juridico/clube-campanhas/` (o aceite das ofertas 2026-12-24, o funcionamento, os dados, P1 a P5).
+
+### Hipóteses da parte 6b (aprovadas pela autorização de 24/12, noite; todas reversíveis)
+- **H129. Chave geral desligada:** "Campanhas do Clube" nasce desligada; só `clube.enviar_campanhas` liga, com registro de
+  quem e quando; desligar cancela o que ainda não saiu. **Recomendação:** sim.
+- **H130. Envio só pelo toque:** agendar marca só a data prevista; o envio é o "Enviar agora" de um sócio, a qualquer hora
+  com a casa aberta, depois da prévia, confirmando o número. Não há envio automático na hora agendada (se quiserem depois, é
+  um PR próprio, com a confirmação do responsável). **Recomendação:** sim.
+- **H131. Público sem dado sensível:** todos os membros com o aceite e um aparelho; os aniversariantes do mês (pelo
+  nascimento do cadastro do Clube); quem não fez pedido online nos últimos 30 dias. Nunca alergias. **Recomendação:** sim.
+- **H132. Limite por pessoa:** no máximo 1 campanha a cada 24 horas e, em 7 dias corridos, o limite por semana dos sócios
+  (contando a campanha que o aparelho recebeu ou vai receber). Quem passou fica de fora daquela campanha (a prévia diz
+  quantos). **Recomendação:** sim.
+- **H133. Por aparelho:** as ofertas chegam só onde a pessoa tocar "Receber ofertas neste celular" (até 5 aparelhos), na
+  sessão da conta: sair da conta, desligar as ofertas, sair do Clube ou apagar a conta param. **Recomendação:** sim.
+- **H134. Descadastro em um toque:** o botão "Não quero mais ofertas" na notificação desliga as ofertas da CONTA (todos os
+  aparelhos), sem login, pelo código daquele aviso (sem prazo: 2ª rodada da revisão do PR 412); a resposta é sempre a mesma. **Recomendação:** sim.
+- **H135. Conteúdo:** o título e o texto da campanha, nada da pessoa; vale 24 horas no servidor de push, urgência baixa; o
+  toque abre o cardápio. **Recomendação:** sim.
+- **H136. Aviso antes de vencer:** 7 dias antes, um por lote, só para quem aceitou as ofertas e tem aparelho; construído e
+  **travado no banco** até a resposta do jurídico (pergunta 15 da seção do Clube; P4 da seção das campanhas). Liberar é uma
+  migração nova, com o texto em versão nova. **Recomendação:** assim até a resposta.
+- **H137. Aceite das ofertas 2026-12-24:** diz os aparelhos, o público, que as alergias não entram, o limite e o descadastro.
+  Os membros que aceitaram a versão 2026-12-19 não aceitam de novo agora (sistema de teste, H75); no lançamento, a P5.
+  **Recomendação:** sim.
+- **H138. Permissão própria:** `clube.enviar_campanhas` (os mesmos três cargos de `clube.gerenciar`), para que uma mudança
+  futura em quem gerencia o Clube não dê, sem querer, o poder de mandar mensagem a clientes. **Recomendação:** sim.
+- **H139. "Novidades" fica para depois:** a lista das ofertas recebidas dentro do aplicativo (proposta da minuta do aceite)
+  não entra agora; a notificação é o único canal. **Recomendação:** depois, se os sócios quiserem.
+
+Da revisão do PR 412 (H141 a H147, **aprovadas pela autorização de 24/12, noite**; todas reversíveis):
+- **H141. A campanha vale 24 horas e só sai com a casa aberta:** o worker só pega o aviso de campanha com a casa aberta
+  agora (`unidade_aberta_em`); o que não saiu em 24 horas (casa fechada, worker parado) é cancelado, nunca enviado dias
+  depois (a mesma validade do servidor de push). **Recomendação:** sim.
+- **H142. "Enviar agora" só com o envio pronto:** o worker grava uma batida (`processo_batimento`, "ofertas-do-clube") a cada
+  volta em que tem as chaves do Web Push; sem batida nos últimos 2 minutos, a gestão recusa o envio, sem gravar nada
+  ("avise o programador"). **Recomendação:** sim.
+- **H143. Sem trava por conta no envio:** a trava geral `clube:campanhas` já põe os envios em fila; a trava por conta
+  esgotaria a tabela de travas com muitos membros. Um aparelho ligado no meio do envio entra ou não, e o número final é
+  conferido contra o confirmado. **Recomendação:** sim.
+- **H144. Segmentação só com o aceite novo:** aniversariantes do mês e "sem pedir há 30 dias" só alcançam quem aceitou a versão
+  2026-12-24 (ou mais nova) do aceite das ofertas, que fala disso; "todos" alcança também quem aceitou a 2026-12-19. No banco
+  (`clube_campanha_publico_agora`). **Recomendação:** sim (amarrado no banco; para o lançamento, o jurídico responde a
+  pergunta 5 da seção das campanhas).
+- **H145. O banco confere o cargo:** ligar ou desligar uma chave e enviar exigem, também no banco
+  (`clube_pode_enviar_campanhas`), um usuário ativo com o cargo de sócio investidor, sócio gerente ou programador (a mesma
+  lista de `clube.enviar_campanhas`; um teste compara). **Recomendação:** sim.
+- **H146. Um aparelho, uma conta:** ligar as ofertas num aparelho em que outra conta já tinha ligado encerra a inscrição da
+  outra (motivo `outra_conta`): as ofertas de uma pessoa não chegam ao celular em que outra entrou. **Recomendação:** sim.
+- **H147. Descadastro no iPhone:** no aparelho que não mostra botões na notificação (Safari do iPhone), tocar na oferta abre a
+  página `/ofertas/parar` com o botão "Não quero mais ofertas" (o código vai no fragmento do endereço, que não chega ao
+  servidor nem ao registro de acesso). Se o descadastro falhar (sem internet, código vencido), aparece "Não deu para
+  desligar por aqui. Desligue as ofertas na sua conta", nunca em silêncio. O texto do aceite 2026-12-24 diz isso (a mesma
+  versão: ela não chegou à main). **Recomendação:** sim.
+- **H148 (2ª rodada da revisão do PR 412). A campanha é do dia:** o aviso de campanha que ainda não saiu quando o dia da loja
+  vira (meia-noite no fuso da unidade da campanha) é cancelado, mesmo com menos de 24 horas: uma campanha "Hoje..." não
+  chega na manhã seguinte (`clube_campanha_do_dia`, na limpeza e na pega do worker). **Recomendação:** sim.
+
+### Revisão do PR 412 (APROVADO COM RESSALVAS, 24/12/2026), corrigida na mesma branch
+1. **(M1)** H141 e H142 acima; teste com a casa fechada (espera, sai quando abre), o aviso de 25 horas (cancelado, também só
+   pelo envio sem a limpeza) e o "Enviar agora" sem a batida (recusado, a campanha continua agendada); na tela também.
+2. **(M2)** H147 acima: o service worker (o toque sem botões abre a página; o pedido que falha avisa), a página
+   (`apps/loja/app/ofertas/parar`), o texto do aceite e o jurídico; testes do service worker e de tela.
+3. **(M3)** testes dos erros do envio pelo worker: 404 e 410 (o aparelho termina, "sem_inscricao"), 503 (nova tentativa com
+   espera; na 3ª, "desistiu"; o aparelho continua), endereço fora da lista (não manda; o aparelho termina), tempo esgotado
+   (o envio leva o `AbortSignal`; resposta 0, nova tentativa) e a conexão derrubada.
+4. **(B1)** o `topic` do Web Push é fixo por aviso (resumo do id): o mesmo aviso enviado duas vezes troca o primeiro no
+   servidor de push; o aviso que já passou das tentativas (um worker caiu no meio) desiste sem mandar.
+5. **(B2)** H143 acima (a trava por conta saiu).
+6. **(B3)** H144 acima.
+7. **(B4)** H146 acima (`clube_ofertas_inscricao_confere`).
+8. **(B5)** o worker não pega aviso com o Clube desligado e cancela o que não saiu.
+9. **(B6)** H145 acima (o gatilho da chave e `clube_campanha_enviar`).
+10. **(B7)** a prévia devolve o resumo (SHA-256) do título, do texto e do público; o envio manda o número confirmado e o resumo,
+    e o banco recusa se o conteúdo mudou (`conteudo_mudou`) ou se o número final de pessoas não é o confirmado
+    (`publico_mudou`), sem gravar nada.
+11. **(B8, só anotar)** O limite global da rota pública `POST /api/loja/ofertas/parar` (`pararOfertas` em
+    `apps/loja/src/servidor/loja-online.ts`, `todos: 3000` por minuto) pode ser esgotado por muitos IPs ao mesmo tempo e
+    bloquear os descadastros por alguns minutos. É o mesmo padrão das outras rotas públicas; a conta continua desligando as
+    ofertas pela página da conta.
+12. **(B9)** o jurídico corrigido: `clube_aviso_envio` fica sempre (nada é apagado, RC-17), mesmo depois de a conta ser
+    apagada, só com a campanha, o número da conta, a situação, as horas e o código do descadastro (sem prazo); nunca o
+    texto da pessoa nem o endereço do aparelho.
+
+### 2ª rodada da revisão do PR 412 (APROVADO COM RESSALVAS, 24/12/2026), corrigida na mesma branch
+1. **(Baixo)** O código do descadastro não vence mais (antes, 60 dias): o toque num aviso antigo dizia "Pronto" sem desligar
+   nada. O código tem 256 bits sorteados e só desliga ofertas. Teste: aviso de 90 dias desliga de verdade.
+2. **H148** acima, com teste (o aviso de ontem, a 1 minuto da meia-noite, é cancelado; o de hoje sai).
+3. **(B8)** anotado no item 11 acima.
+4. **(B7 do PR 411)** anotado na seção da revisão do PR 411 (item 9).
+
+### Evidência da parte 6b (24/12/2026, migração 0108)
+- `packages/dominio/testes/clube-campanhas.teste.ts` (19 testes, 10 das revisões do PR 412; PostgreSQL real; a conta e o aparelho pela loja `erp_loja`, a
+  gestão pelo `erp_app`, o envio pelo `erp_worker`, um servidor de push falso que confere o VAPID e decifra): a chave nasce
+  desligada e, desligada, o envio é recusado (também chamando a função direto) e nada é gravado; gerente, administrador e
+  caixa recusados com a recusa na auditoria; dono, programador e sócio gerente ligam; repetir não grava; a chave só de
+  inserção; o aviso antes de vencer recusado pela gestão e pelo banco; só o membro com ofertas e aparelho recebe (sem ofertas,
+  conta comum e sem aparelho ficam de fora); a agendada não sai sozinha; a confirmação por outro número recusa; o conteúdo
+  só com o título, o texto, a etiqueta e o código (nada do nome); uma vez; a enviada não muda; a gestão não grava disparo
+  nem aviso nem vira "enviada" sem o disparo, e não lê o endereço nem o código; a auditoria só com números; o público
+  (aniversariantes do mês, sem pedir há 30 dias) e o limite por pessoa; dois sócios ao mesmo tempo, 3 voltas (um passa,
+  nenhum aviso em dobro, nenhum 40P01); desligar a chave no meio cancela; o limite da semana; a casa fechada; o descadastro
+  (código errado responde igual, a conta e os aparelhos param, o evento uma vez, a próxima campanha não vai, a loja não lê o
+  código); desligar as ofertas, sair do Clube e sair da conta param; parar só este; 5 aparelhos no máximo; a limpeza; o aviso
+  antes de vencer forçado só no teste (um por lote, o texto, sem repetir).
+- `packages/banco/testes/migracao-0108.teste.ts` (ida, papéis, a trava do vencimento, volta recusada, volta com o aceite letra
+  por letra, ida); `migracao-0100.teste.ts` e `migracao-0102.teste.ts` ajustados (as migrações depois delas).
+- `apps/loja/testes/ofertas-api.teste.ts` (Origin, conta, membro, o formato, a chave pública, o descadastro com a mesma
+  resposta e o limite), `apps/loja/testes/service-worker.teste.ts` (a oferta, o botão, o toque, o código fora do formato, e só
+  um pedido no trecho das ofertas), `matriz.teste.ts`, `matriz-api.teste.ts` (as 3 rotas), `loja-papel.teste.ts`,
+  `clube-membro.teste.ts` (o aceite das ofertas preso ao resumo), ensaio da homologação.
 
 ## Revisão do PR 365 (rodada 1, APROVADO COM AJUSTES), corrigido na mesma branch
 1. Endereço contado em letras no servidor e em bytes no banco: um endereço válido com letras de 3 bytes dava erro 500 e o

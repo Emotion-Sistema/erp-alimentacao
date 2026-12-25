@@ -15,6 +15,8 @@ import { chamar } from "../chamar";
 import { AjudaRecolhida, AreaDeTexto, BotaoExemplos, Campo, Selecao } from "../Campo";
 import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
 import type { PainelDoClube } from "./contas";
+import type { DisparoDaCampanha } from "@erp/dominio/clube-campanhas";
+import { EnvioDaCampanha } from "./EnvioDaCampanha";
 import { TC, textoDoEnvio } from "./textos";
 
 const TITULO_MAXIMO = 50;
@@ -35,6 +37,8 @@ export function JanelaDaCampanha({
   aoFechar,
   aoSalvo,
   aoCancelada,
+  podeEnviar,
+  aoEnviada,
 }: {
   campanha?: Campanha;
   unidades: PainelDoClube["unidades"];
@@ -42,6 +46,9 @@ export function JanelaDaCampanha({
   aoSalvo: (c: Campanha, criada: boolean) => void;
   /** Cancelar a campanha agendada (com motivo): só quando ela está sendo editada. */
   aoCancelada?: (c: Campanha) => void;
+  /** "Enviar agora" (decisão 0072, parte 6b): só para quem tem clube.enviar_campanhas e só na agendada. */
+  podeEnviar?: boolean;
+  aoEnviada?: (c: Campanha, d: DisparoDaCampanha) => void;
 }) {
   const [sujo, setSujo] = useState(false);
   const [titulo, setTitulo] = useState(campanha?.titulo ?? "");
@@ -165,6 +172,11 @@ export function JanelaDaCampanha({
             </div>
           </figure>
         </form>
+        {campanha && podeEnviar && aoEnviada && campanha.situacao === "agendada" && (
+          <div className="cad-gaveta__bloco">
+            <EnvioDaCampanha campanhaId={campanha.id} aoEnviada={(d) => aoEnviada(campanha, d)} />
+          </div>
+        )}
         {campanha && aoCancelada && (
           <div className="cad-gaveta__bloco">
             {!cancelando ? (

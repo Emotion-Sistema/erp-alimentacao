@@ -166,6 +166,9 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/clube/campanhas/cancelar", acao: "clube.gerenciar", chamar: (c) => r.cancelarCampanhaDoClube(req("/api/clube/campanhas/cancelar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/clube/regras/cancelar", acao: "clube.gerenciar", chamar: (c) => r.cancelarTrocaDoClube(req("/api/clube/regras/cancelar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/clube/referencia", acao: "clube.gerenciar", chamar: (c) => r.gravarReferenciaDoPonto(req("/api/clube/referencia", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/clube/campanhas/chave", acao: "clube.enviar_campanhas", chamar: (c) => r.mudarChaveDasCampanhas(req("/api/clube/campanhas/chave", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/clube/campanhas/previa", acao: "clube.enviar_campanhas", chamar: (c) => r.verPreviaDaCampanha(req("/api/clube/campanhas/previa", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/clube/campanhas/enviar", acao: "clube.enviar_campanhas", chamar: (c) => r.enviarCampanhaDoClube(req("/api/clube/campanhas/enviar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/clube/presentes-desconto", acao: "clube.gerenciar", chamar: (c) => r.criarPresenteDeDescontoDoClube(req("/api/clube/presentes-desconto", "POST", c, {})) },
   {
     metodo: "POST",

@@ -27,6 +27,7 @@ import {
   chavePublicaDoWebPush,
   contaDaSessao,
   avisosLigadosNoAparelho,
+  descadastrarOfertas,
   inscreverParaAvisos,
   pararAvisos,
   FORMATO_DO_SEGREDO,
@@ -139,6 +140,8 @@ export const LIMITES = {
   // "Os avisos estão ligados aqui?" (revisão do PR 363, rodada 2, item 7): uma vez a cada página aberta com os avisos
   // ligados. Separado do ligar e parar (abrir a página várias vezes não tira o "Avisar no celular").
   conferirAvisos: { ip: 60, carrinho: 0, link: 30, todos: 30_000 },
+  // "Não quero mais ofertas" na notificação do Clube (decisão 0072, parte 6b): um toque raro, sem login (o código do aviso).
+  pararOfertas: { ip: 30, carrinho: 0, todos: 3_000 },
 } satisfies Record<string, Limites>;
 
 async function limitar(db: Banco, rota: keyof typeof LIMITES, req: Request, chave: unknown, link: string | null = null) {
@@ -385,6 +388,7 @@ export function usarChavePublica(fn: () => string | null) {
   obterChavePublica = fn;
 }
 
+
 /** GET /api/loja/avisos: a chave pública do Web Push (nula: avisos desligados neste servidor; o botão não aparece). */
 export async function verChaveDosAvisos(req: Request): Promise<Response> {
   try {
@@ -436,6 +440,22 @@ export async function pararAvisosDoAparelho(req: Request, segredo: string): Prom
     const db = obterBanco();
     await limitar(db, "avisos", req, null, segredo);
     return json(await pararAvisos(db, segredo, await corpoJson(req, CORPO_DOS_AVISOS)));
+  } catch (e) {
+    return respostaDeErro(e, ERRO_INTERNO);
+  }
+}
+
+/**
+ * POST /api/loja/ofertas/parar (`{ codigo }`): o "Não quero mais ofertas" da notificação do Clube (decisão 0072, parte 6b,
+ * H134). Sem login: o código que veio cifrado no aviso é a chave. Desliga as ofertas da conta e todos os aparelhos dela. A
+ * resposta é sempre a mesma (`{ ok: true }`), com o código certo, errado ou vencido.
+ */
+export async function pararOfertasPeloAviso(req: Request): Promise<Response> {
+  try {
+    conferirOrigem(req, { exigir: true });
+    const db = obterBanco();
+    await limitar(db, "pararOfertas", req, null);
+    return json(await descadastrarOfertas(db, await corpoJson(req, 1024)));
   } catch (e) {
     return respostaDeErro(e, ERRO_INTERNO);
   }
