@@ -300,7 +300,8 @@ motivo da rejeição").
   categoria de agora do produto; revisão do PR 428, MÉDIO 1); pedido online de antes da 0117, sem esse registro: o desconto
   do Clube repartido pelos itens pagos, sem olhar a categoria (determinístico); o presente "desconto em produto" (parte 6a
   da 0072, um presente do Clube), no item em que o banco o pôs (`clube_presente_item_do_pedido`, migração 0117: o worker não
-  lê os presentes, então lê só o item e o desconto por essa função).
+  lê os presentes, então lê só o item e o desconto por essa função); o presente usado pelo celular da mesa (migração 0115,
+  H198 a H208 da 0072) já vem do banco no desconto da mesa de cada linha (`clube_mesa_descontos`) e vai no item do presente.
 - **HIPÓTESES (a confirmar com o contador; ele respondeu só sobre o Clube e o prêmio):**
   - **H10a.** A **cortesia** vai 100% nos itens da cortesia (as unidades dadas, pelo preço da unidade), e o **convênio** nos
     itens do convênio (os da pessoa, gravados quando ele entrou), na proporção do valor das unidades de cada um.
@@ -335,7 +336,7 @@ motivo da rejeição").
   funcionário, o simulador recusando), `fiscal-api.teste.ts` (a parte fora dos itens pela API, por cargo),
   `clube-mesa.teste.ts`, `clube-premios.teste.ts` e `clube-presentes.teste.ts` (Clube na mesa em parte dos itens com a conta
   dividida, prêmio com Clube, prêmio da loja online, presente, Clube da loja online pelos itens gravados no Pagar, a troca de
-  categoria depois e o pedido de antes da 0117) e `migracao-0117.teste.ts` (ida, volta recusada com registro, volta e ida).
+  categoria depois e o pedido de antes da 0117), `clube-mesa-presente.teste.ts` (o presente da mesa no prato) e `migracao-0117.teste.ts` (ida, volta recusada com registro, volta e ida).
   Sabotagens (23, todas vermelhas): o resto do arredondamento perdido; o Clube da mesa, o prêmio, o presente, a cortesia e o
   convênio na conta inteira; a nota sem o desconto do item; o simulador sem conferir; o item sem teto; o presente lido
   direto da tabela (o worker é recusado); a nota antiga sem o rateio; a sobra jogada fora dos itens; o Clube online sem o
