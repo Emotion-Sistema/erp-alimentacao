@@ -199,6 +199,7 @@ const ROTAS: Rota[] = [
   // A aba dos sócios (decisão 0072, parte 7, H30): só consulta (a lista e a ficha de uma conta que não existe).
   { metodo: "GET", caminho: "/api/clube/membros", acao: "clube.ver_membros", chamar: (c) => r.verMembrosDoClube(req("/api/clube/membros", "GET", c)) },
   { metodo: "POST", caminho: "/api/clube/membros/ficha", acao: "clube.ver_membros", chamar: (c) => r.verFichaDoMembro(req("/api/clube/membros/ficha", "POST", c, { contaId: Number(INEXISTENTE) })) },
+  { metodo: "POST", caminho: "/api/clube/membros/comandas", acao: "clube.ver_membros", chamar: (c) => r.verComandasDoClube(req("/api/clube/membros/comandas", "POST", c, { dia: "2000-01-01" })) },
   { metodo: "GET", caminho: "/api/cadastros/adicionais", acao: "cadastros.ver", chamar: (c) => r.verGruposDeAdicionais(req("/api/cadastros/adicionais", "GET", c)) },
   { metodo: "POST", caminho: "/api/cadastros/adicionais", acao: "cadastros.gerenciar", chamar: (c) => r.gravarGrupoDeAdicionais(req("/api/cadastros/adicionais", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/cadastros/tipos-producao", acao: "cadastros.ver", chamar: (c) => r.verTiposDeProducao(req("/api/cadastros/tipos-producao", "GET", c)) },

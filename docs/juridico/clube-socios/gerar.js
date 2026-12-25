@@ -16,7 +16,7 @@ const RAIZ = process.env.ERP_FONTE_DOMINIO
   ? path.resolve(process.env.ERP_FONTE_DOMINIO)
   : path.resolve(AQUI, "../../../packages/dominio/src");
 const SAIDA = path.resolve(process.argv[2] || path.join(AQUI, "clube-socios-juridico.pdf"));
-const N_PERGUNTAS = 6;
+const N_PERGUNTAS = 7;
 
 function carregarPlaywright() {
   for (const nome of ["playwright", "@playwright/test", "/opt/node-tools/node_modules/playwright"]) {
@@ -52,6 +52,8 @@ const valores = {
   TEXTO_DO_ACEITE_DO_CLUBE: esc(constante("TEXTO_DO_ACEITE_DO_CLUBE", "clube-membro-comum.ts")),
   TEXTO_DO_QUE_NAO_APARECE: esc(constante("TEXTO_DO_QUE_NAO_APARECE", "clube-membros-comum.ts")),
   PRAZO_DOS_CARRINHOS_MESES: numero("PRAZO_DOS_CARRINHOS_MESES", "clube-membros-comum.ts"),
+  TEXTO_DAS_COMANDAS_DO_CLUBE: esc(constante("TEXTO_DAS_COMANDAS_DO_CLUBE", "clube-membros-comum.ts")),
+  COMANDAS_COM_PONTOS_POR_DIA: numero("COMANDAS_COM_PONTOS_POR_DIA", "clube-membros-comum.ts"),
   RESPOSTAS: Array.from(
     { length: N_PERGUNTAS },
     (_, i) => `<div class="resposta"><div class="topo">Pergunta P${i + 1}</div><div class="linhas"></div></div>`,

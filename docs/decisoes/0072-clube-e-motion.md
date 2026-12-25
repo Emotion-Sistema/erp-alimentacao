@@ -16,7 +16,12 @@
   em produto) construída em 24/12/2026, noite, migração 0107; H120 a H128 aprovadas pela autorização de 24/12, noite (seção
   "Parte 6a em detalhe"). Parte 6b (as campanhas por notificação) construída em seguida, migração 0108; H129 a H139
   aprovadas pela autorização de 24/12, noite (seção "Parte 6b em detalhe"); nenhuma campanha é enviada sem a chave geral, que
-  nasce desligada, e o toque de um sócio.** Nada no ar.
+  nasce desligada, e o toque de um sócio. Ajuste 5c (H109 aprovada pelo responsável em 25/12/2026 com o teto de 2 comandas
+  com pontos por dia e o registro para os sócios; migração 0111, branch `feat/s12-clube-p5c-limite-registro`; hipóteses H150
+  a H156, a regra da 3ª comanda confirmada pelo responsável em 25/12). Decisão do responsável de 25/12/2026 sobre o pedido
+  com o atendente ("Plano da mesa ok"): o código do Clube na comanda serve só para o alerta de alergia e a cortesia; pontos,
+  troca e desconto só nos pedidos pelo app (inclusive pelo QR Code da mesa); substitui a parte da H99/H100 sobre pontos e
+  troca pelo atendente; hipóteses H160 a H167 (seção "Pedido com o atendente").** Nada no ar.
 - Assunto da sessão: S12 Clube E-MOTION (RC-21; RC-07 S12; RC-13 §3a; RC-17; RC-06; ideias 12 e 21)
 - Continua: 0024 (base do Clube e o adendo de 17/12: só os sócios mudam, cada troca vale daqui para frente), 0053 (conta
   do cliente), 0057 a 0060 (pagamento online, convênio e papel da loja), 0061 e 0062 (desconto de funcionário), 0066
@@ -1081,7 +1086,11 @@ cópia dos dados) e **5b** (o Clube na mesa e no balcão, pelo atendente e pelo 
   recusada, com o número da conta e do pedido, sem o nome; (3) a ficha do membro, na aba "Clube: membros", mostra quantas
   comandas cada pessoa da equipe identificou com aquela conta (total, de hoje e a última). **Alternativa:** sem teto, só a
   ficha; ou o teto menor (3). **Recomendação:** as três, com o teto de 5. *Aprovada pela autorização de 24/12, noite
-  (decisão do coordenador, revisão do PR 408).*
+  (decisão do coordenador, revisão do PR 408).* **Aprovada pelo responsável em 25/12/2026 com o teto 2** ("H109 ok, somente
+  duas comandas ganha pontos e mesmo assim deve-se haver um registro para os sócios saberem qual horário foi, se usou
+  desconto de funcionário, valor pago, e quantidade de pontos recebido. Crie uma aba para ou insira em algum local do
+  sistema dos sócios."): o teto passa a ser de **2 comandas por dia que ganham pontos**, e a 3ª em diante não é mais
+  recusada (H150). Ver "Ajuste 5c" abaixo.
 
 ### Revisão do PR 408 (REPROVADO por MÉDIOs pequenos, 24/12/2026), corrigida na mesma branch
 - **M1 (dinheiro):** na conta dividida, o desconto do prêmio era repartido entre todos (Ana com prato 45,50 e o café do
@@ -1135,6 +1144,149 @@ cópia dos dados) e **5b** (o Clube na mesa e no balcão, pelo atendente e pelo 
 - `apps/loja/testes/clube-api.teste.ts` (a ação `clube-codigo`), `apps/gestao/testes/matriz-api.teste.ts` (as 6 rotas, cargo
   por cargo), `packages/dominio/testes/matriz.teste.ts`, os textos presos às versões novas (`clube-pontos`, `clube-premios`),
   o ensaio da homologação (funções e recusas novas). Tela: `apps/gestao/testes-tela/clube-comanda.spec.ts`.
+
+## Ajuste 5c em detalhe (25/12/2026; branch `feat/s12-clube-p5c-limite-registro`, migração 0111)
+Decisão do responsável (25/12/2026, resposta à H109): "H109 ok, somente duas comandas ganha pontos e mesmo assim deve-se
+haver um registro para os sócios saberem qual horário foi, se usou desconto de funcionário, valor pago, e quantidade de
+pontos recebido. Crie uma aba para ou insira em algum local do sistema dos sócios." Sobre a 3ª comanda, o responsável
+confirmou em 25/12 ("ok, pode seguir assim"): o membro continua identificado, a comanda não ganha pontos e os sócios são
+avisados (H150).
+
+- **Banco (migração 0111, reversível; a volta é recusada com comanda identificada sem pontos):** `pedido_clube` ganha a marca
+  `ganha_pontos` (sem valor padrão: só a função de identificar grava; as identificações de antes ficaram com pontos, a regra
+  delas). `clube_comanda_identificar` (a mesma trava do pedido e depois da conta, o mesmo fuso da unidade e a hora do banco)
+  conta as identificações **com pontos e não tiradas** da conta no dia; com 2, a nova entra com `ganha_pontos = false` e
+  responde `identificado_sem_pontos:<conta>` (antes: `teto_do_dia`, recusada na 6ª). `clube_pontos_da_comanda` não dá pontos
+  para a comanda sem a marca; a conferência do extrato usa a mesma função, então o ganho forjado nela é recusado. Índices
+  `pedido_clube_conta_em` (a contagem) e `pedido_clube_em` (a lista por dia). Nenhuma função nova, nenhum papel novo: as
+  permissões ficam as da 0106 (o `CREATE OR REPLACE` guarda), `papeis-regras.ts` e o ensaio não mudam.
+- **Na comanda:** o bloco do Clube mostra, na 3ª em diante, "Esta comanda não ganha pontos: o membro já tem 2 comandas com
+  pontos hoje (o limite do dia). O alerta de alergia, a troca de pontos e a cortesia continuam valendo." A identificação
+  vai para a auditoria como permitida, com o resultado `identificado_sem_pontos` (nunca o código). Os sócios recebem um
+  alerta por comanda sem pontos (`clube_comanda_sem_pontos`), só com o número da conta e do pedido.
+- **O registro dos sócios (H153):** na aba "Clube: membros" (`clube.ver_membros`: sócio investidor, sócio gerente e
+  programador), a visão nova **"Comandas do Clube"** (`POST /api/clube/membros/comandas`): as comandas de um dia (padrão: hoje,
+  no relógio da unidade de quem consulta; revisão do PR 416) em que um membro foi identificado, com o filtro "Quem digitou". Cada linha: a hora do banco, o membro
+  (abre a ficha), a mesa ou o balcão e o número do pedido, quem digitou (e, se tirado, quem tirou e quando), o desconto que
+  valeu na conta (o de funcionário com o nome do funcionário, em destaque; também convênio, percentual, valor, cortesia, e
+  os prêmios do Clube trocados), o valor pago (o total da conta paga, com a taxa de serviço; "na conta de" quando pago na
+  conta de um funcionário) e os pontos ("34 pontos", "A definir até o pagamento", "Sem pontos: passou do limite do dia (2
+  comandas)", "Sem pontos: o Clube foi tirado da comanda", "Sem pontos: comanda cancelada"). Na **ficha** de cada membro, a
+  aba nova "Comandas" (o resumo por pessoa da equipe, que já existia, e "Cada comanda" com o mesmo registro). Nada de CPF,
+  alergias, e-mail ou telefone nesse registro. Cada abertura da visão vai para a auditoria ANTES de ler
+  (`alvo_tipo = clube_comandas`, `{ operacao: "abrir_comandas", dia, porUsuarioId? }`), como a lista e a ficha.
+- **Textos ao cliente:** regras dos pontos em versão **2026-12-25** ("Na loja, até 2 comandas por dia ganham pontos; nas
+  outras do mesmo dia, o código continua valendo para o aviso de
+  alergia (se você marcou alergias), a troca de pontos por prêmios e a cortesia de aniversário, mas a comanda não dá
+  pontos."). Sem reaceite (sistema de teste, H75). Jurídico: `docs/juridico/clube-socios/` (resumo, a tabela de dados e a P7)
+  e a P12 de `docs/juridico/clube-premios/` atualizada.
+
+### Hipóteses do ajuste 5c (todas reversíveis)
+- **H150. A 3ª comanda do dia em diante: identificada sem pontos.** O membro continua na comanda (o alerta de alergia, a
+  troca de pontos por prêmio e a cortesia de aniversário), a comanda não ganha pontos e os sócios são avisados; nada é
+  recusado pelo número do dia. *Confirmada pelo responsável em 25/12/2026 ("ok, pode seguir assim").* **Atenção:** na
+  comanda não existe desconto do Clube (H99, aprovada em 24/12: o desconto do Clube é o do aplicativo); a 3ª comanda tem
+  tudo o que as outras têm, menos os pontos. Se o responsável quis o desconto do Clube na comanda, é uma mudança da H99, a
+  perguntar.
+- **H151. O engano não gasta a vez:** a identificação tirada da comanda ("Tirar o Clube desta comanda", só com a comanda
+  aberta e sem prêmio) não conta para as 2; a comanda com pontos que depois é cancelada conta (não dá para tirar o Clube de
+  comanda fechada). **Alternativa:** contar toda identificação. **Recomendação:** sim (é o cliente quem perde com o engano).
+- **H152. O dia é o da identificação e a marca não muda:** conta o dia (no fuso da unidade, pela hora do banco) em que o
+  código foi digitado, não o do pagamento (a comanda identificada às 23h50 e paga às 0h10 conta no dia anterior). A marca é
+  decidida na identificação e não muda depois (pedido_clube só de inserção): se uma das 2 com pontos for tirada depois, a
+  que já entrou sem pontos continua sem. **Recomendação:** sim (o atendente sabe na hora e diz ao cliente).
+- **H153. O registro dos sócios:** lido do que já existe (nada novo gravado): o "desconto que valeu" é o último que o caixa
+  lançou (a regra "vale o maior" do caixa); o "valor pago" é o total da conta paga (com a taxa de serviço; o pagamento
+  parcial fica como "ainda não paga"); os pontos são o ganho menos o estorno da conta reaberta. A visão mostra um dia por vez
+  (até 1000 comandas, com o aviso se cortar) e a ficha as 200 mais recentes. O nome do funcionário do desconto aparece aos
+  sócios (é o que eles pediram ver; pergunta P7 ao jurídico). **Recomendação:** sim.
+- **H154. Um aviso por comanda sem pontos** (não um por dia por conta), para os mesmos cargos da aba dos sócios, só com o
+  número da conta e do pedido. **Alternativa:** um por dia por conta. **Recomendação:** um por comanda (o 2º já é sinal de
+  uso estranho).
+- **H155. Textos e aceites:** só as regras dos pontos mudam (2026-12-25); o aceite do Clube não muda (o registro não guarda
+  dado novo e o aceite já fala em "minhas compras, meus pontos"); a P7 pergunta ao jurídico se isso cobre a comanda na loja.
+  Sem reaceite (teste). **Recomendação:** sim.
+- **H156. Onde fica:** dentro da aba que já existe ("Clube: membros"), como a 4ª visão ("Comandas do Clube") e na ficha, sem
+  item de menu novo nem permissão nova. **Alternativa:** uma tela própria. **Recomendação:** dentro da aba (o responsável
+  pediu "uma aba ou algum local do sistema dos sócios").
+
+### Pedido com o atendente: só o alerta de alergia e a cortesia (decisão do responsável, 25/12/2026)
+O responsável explicou (25/12/2026): "balcão ou mesa é o mesmo para quem tem celular ou não. Pois a ideia do desconto ou ponto
+é se o pedido for feito pelo celular usando o app da Emotion." Às perguntas do coordenador: nas mesas há QR Codes; o cliente
+escaneia, fica ligado àquela mesa e ao app, escolhe e toca "confirmar com o atendente"; o atendente confere e só ele envia
+para a cozinha. E, quando o membro pede com o ATENDENTE (sem o app) e só mostra o código do Clube: "Serve só para alerta de
+alergia e cortesia." O plano foi aprovado ("Plano da mesa ok"). **Isto substitui a parte da H99/H100 e da parte 5b sobre
+pontos e troca na comanda do atendente** (a H99, sem desconto do Clube na comanda do atendente, continua; agora também sem
+pontos e sem troca).
+
+O que mudou (migração 0111, a mesma deste ajuste, ampliada):
+- **Banco:** `pedido_clube.origem` ('atendente' pelo código, 'app' pelo pedido no app na mesa; as de antes ficam 'atendente'),
+  `codigo_id` só na do atendente (`pedido_clube_codigo_do_atendente`). `clube_comanda_identificar` (o atendente) grava
+  `origem = 'atendente'` e `ganha_pontos = false`, sem teto nem aviso. `clube_pontos_da_comanda` só dá pontos à comanda pelo app
+  com a marca (a conferência do extrato usa a mesma função: o ganho forjado na comanda do atendente é recusado).
+  `clube_comanda_trocar` recusa a comanda que não é pelo app (dica `troca_so_pelo_app`), e um gatilho novo na linha da troca
+  (`clube_resgate_item_comanda_pelo_app`) recusa de novo, por qualquer caminho. O teto do dia ficou numa função
+  reutilizável, **`clube_comanda_ganha_pontos_hoje(conta, pedido)`**: pega a trava da conta (a mesma da identificação, até o fim
+  da transação) e diz se uma comanda nova da conta ainda ganha pontos (as com pontos e não tiradas do dia, no fuso da unidade
+  do pedido, pela hora do banco, menos que 2). Nenhum papel a executa direto (`papeis-regras.ts` tira da gestão e do worker).
+- **Para o pedido pelo app na mesa (próxima parte, outro agente):** na mesma transação em que grava o pedido do membro na
+  mesa, a função dele (SECURITY DEFINER) chama `clube_comanda_ganha_pontos_hoje(conta, pedido)` e grava
+  `pedido_clube (pedido_id, conta_id, codigo_id = NULL, por, origem = 'app', ganha_pontos = <o resultado>)`; com `false`, chama
+  o aviso dos sócios do domínio (`avisarSociosDaComandaSemPontos`, tipo `clube_comanda_sem_pontos`, já no catálogo da central
+  com o botão "Ver comandas"). A partir daí, os pontos na conta paga, a troca (`clube_comanda_trocar`), o "Tirar" e o registro
+  dos sócios já funcionam (testados com esse caminho simulado no banco de teste).
+- **Na comanda (gestão):** o bloco do Clube mostra ao atendente (e ao caixa): "Pedido com o atendente: o código do Clube vale
+  para o alerta de alergia e a cortesia de aniversário. Pontos, troca de pontos por prêmios e desconto do Clube são só nos
+  pedidos pelo app da Emotion (inclusive pelo QR Code da mesa)." Sem a lista "Trocar pontos por prêmio"; a cortesia e o "para
+  outra pessoa" continuam.
+- **No app ("Sua conta"):** o texto do código passa a ser "Com o atendente (na mesa ou no balcão), mostre este código para ele
+  ver o seu aviso de alergia e lançar a cortesia de aniversário. Pontos, troca de prêmios e o desconto do Clube são só nos
+  pedidos pelo app da Emotion, inclusive pelo QR Code da mesa."
+- **Registro dos sócios:** a comanda do atendente aparece com "Sem pontos: pedido pelo atendente" (as de antes que já
+  ganharam pontos continuam com os pontos delas).
+- **Textos ao cliente:** regras dos pontos 2026-12-25 (ainda fora da `main`; ajustada nela) e regras dos prêmios em versão
+  nova **2026-12-25** (a troca na loja pelo app, no pedido pelo QR Code da mesa; com o atendente o código não troca pontos).
+  Jurídico: `clube-premios` (P12) e `clube-socios` (resumo), coerentes. Sem reaceite (teste).
+
+### Hipóteses do pedido com o atendente (todas reversíveis)
+- **H160. O pedido com o atendente não ganha pontos nem troca:** vale para mesa e balcão, para quem tem celular ou não; o código
+  serve para o alerta de alergia (na comanda e no ticket, com o "para outra pessoa") e para a cortesia de aniversário (os
+  pontos da cortesia entram na conta e são usados pelo app). *Decisão do responsável, 25/12/2026.*
+- **H161. O teto de 2 vale só no pedido pelo app na mesa** (H109 com teto 2), pela função `clube_comanda_ganha_pontos_hoje`; a
+  identificação do atendente nunca conta para a vez. **Recomendação:** sim.
+- **H162. O histórico não se reescreve:** as comandas identificadas antes ficam com a origem 'atendente' e a marca de pontos da
+  regra delas; os ganhos e as trocas já gravados ficam (o estorno da conta reaberta e a devolução do prêmio tirado antes da
+  cozinha continuam). Mas, daqui para frente, nenhuma comanda do atendente ganha pontos nem troca, nem as abertas de antes.
+  **Recomendação:** sim (eram só testes da homologação).
+- **H163. O caixa também vê o aviso** do pedido com o atendente (ele identifica na conta). **Recomendação:** sim.
+- **H164. O registro dos sócios mostra a origem:** a comanda do atendente aparece com "Sem pontos: pedido pelo atendente", com
+  a hora, quem digitou, o desconto e o valor pago, como as outras. **Recomendação:** sim.
+- **H165. Pedido pelo app sem o código do atendente:** a comanda pelo app não tem código (`codigo_id` nulo) e a do atendente
+  sempre tem (o banco confere). **Recomendação:** sim.
+- **H166. O desconto do Clube na mesa** é do pedido pelo app (a parte do QR Code); nada muda na comanda do atendente (H99).
+  **Recomendação:** sim.
+- **H167. Os textos falam do QR Code da mesa antes de ele existir:** as regras já dizem "inclusive pelo QR Code da mesa"; até a
+  próxima parte, na prática, os pontos e a troca na loja ficam só para o pedido de retirada pelo app. Os textos continuam
+  provisórios (jurídico). **Recomendação:** manter, como o responsável pediu.
+
+### Evidência do ajuste 5c (25/12/2026)
+- `packages/dominio/testes/clube-comanda-registro.teste.ts` (7 testes; PostgreSQL real; a comanda, o caixa e a aba pelo
+  `erp_app`, o código pela loja): a 3ª e a 4ª sem pontos (o alerta e os prêmios continuam), pagas as quatro só as 2 primeiras
+  dão pontos, o ganho forjado na sem pontos recusado e a marca imutável; rajada de 6 comandas em 4 conexões, três voltas
+  (exatamente 2 com pontos, nenhuma recusada, nenhum 40P01, 4 avisos); tirar o Clube devolve a vez; a virada do dia no
+  fuso da unidade (as de ontem não contam, as de logo depois da meia-noite contam); o registro com todos os campos (o
+  desconto de funcionário de 15% com o nome, R$ 34,00 e 34 pontos; "a definir"; "sem pontos: limite"; "tirado"), a ordem,
+  a hora igual à do banco, a ficha com o mesmo registro, nada de CPF ou alergia; os filtros (pessoa, outro dia, dia
+  inválido, campo a mais); a lista na virada do dia; só os 3 cargos (6 cargos recusados, cada recusa na auditoria; sem
+  sessão); a auditoria com o dia e o filtro.
+- `packages/dominio/testes/clube-comanda.teste.ts`: os testes M4 reescritos para o teto 2 (a 2ª e a 3ª ao mesmo tempo:
+  uma com pontos, a outra sem; o aviso; a auditoria "permitido"; a ficha por pessoa).
+- `packages/banco/testes/migracao-0111.teste.ts`: as de depois voltam antes; ida (a marca sem valor padrão, os índices, as 2
+  funções trocadas, as mesmas permissões, o caminho de busca); volta recusada com comanda sem pontos; volta (as funções da
+  0106 letra por letra); ida de novo.
+- `apps/gestao/testes/matriz-api.teste.ts` (a rota nova, cargo por cargo), `clube-pontos.teste.ts` e
+  `clube-premios.teste.ts` (o texto preso à versão 2026-12-25). Tela: `clube-membros.spec.ts` (a visão, o filtro, a
+  auditoria, a ficha, o celular, o 403 da rota nova).
 
 ## Parte 7 em detalhe (construída em 24/12/2026, noite; branch `feat/s12-clube-p7-socios`, migração 0100)
 Pedido do responsável (22/12/2026, H25 mudada): "Sócios poderão ver quem são as pessoas e um relatório com toda a

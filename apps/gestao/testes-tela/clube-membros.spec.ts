@@ -8,6 +8,9 @@ import { consultar, entrar, itensDoMenuAgrupado, semEstouroDeLargura, sql } from
  * vê a lista (No Clube e Saíram), abre a ficha do Gil (dados, compras, pontos, carrinhos) e a abertura fica na auditoria;
  * nada do CPF nem do nascimento aparece. O gerente (não sócio) e o administrador não veem o item e recebem o bloqueio (e 403
  * na API). No celular, a lista vira cartões e nada estoura a largura.
+ * Ajuste 5c (H109 com teto 2, H153): a visão "Comandas do Clube" com duas comandas do Gil montadas aqui (uma paga com o
+ * desconto de funcionário e 34 pontos; outra sem pontos, passou do limite do dia; as duas pelo app) e uma do atendente (sem
+ * pontos, decisão de 25/12/2026), o filtro por quem digitou, a abertura na auditoria, a ficha (aba Comandas) e o celular.
  */
 test.describe.configure({ mode: "serial" });
 test.use({ viewport: { width: 1280, height: 900 } });
@@ -20,6 +23,10 @@ const resumo = (texto: string) => `encode(sha256(convert_to('${texto}', 'UTF8'))
 let gil = 0;
 let hugo = 0;
 let produto = "";
+let comandaPaga = 0;
+let comandaSemPontos = 0;
+let comandaDoAtendente = 0;
+const FUNCIONARIA = `Rita Tela ${S}`;
 
 function conta(nome: string, email: string, telefone: string, endereco = "NULL"): number {
   const id = Number(consultar("INSERT INTO cliente_conta DEFAULT VALUES RETURNING id"));
@@ -36,6 +43,28 @@ test.beforeAll(() => {
        INSERT INTO clube_membro_dados (conta_id, cpf_resumo, cpf_cifrado, nascimento, cep, endereco)
        VALUES (${gil}, ${resumo(`${CPF_DO_GIL}-${S}`)}, 'v1.QQ==.QQ==.QQ==', '${NASCIMENTO_DO_GIL}', '36010125', '${JSON.stringify({ rua: "Rua do Clube Secreta", numero: `5${S}`, bairro: "Centro", cidade: "Juiz de Fora", uf: "MG" })}'::jsonb);
        INSERT INTO clube_carrinho (conta_id, chave, itens) VALUES (${gil}, 'tela-membros-${S}', '[{"produtoId": ${p[0]}, "quantidade": 2}]'::jsonb)`);
+  // Duas comandas do Gil (ajuste 5c), montadas direto no banco de teste (os gatilhos desligados só aqui): a paga, com o
+  // desconto de funcionário de 15% (R$ 34,00) e 34 pontos; e a sem pontos (passou do limite do dia), ainda aberta.
+  const unidade = consultar("SELECT id FROM unidade ORDER BY id LIMIT 1");
+  const atendente = consultar("SELECT id FROM usuario WHERE login = 'atendente'");
+  const caixa = consultar("SELECT id FROM usuario WHERE login = 'caixa'");
+  const rita = consultar(`INSERT INTO usuario (nome, login) VALUES ('${FUNCIONARIA}', 'rita.tela.${S}') RETURNING id`);
+  comandaPaga = Number(consultar(`INSERT INTO pedido (unidade_id, tipo, aberto_por) VALUES (${unidade}, 'balcao', ${atendente}) RETURNING id`));
+  comandaSemPontos = Number(consultar(`INSERT INTO pedido (unidade_id, tipo, aberto_por) VALUES (${unidade}, 'balcao', ${atendente}) RETURNING id`));
+  comandaDoAtendente = Number(consultar(`INSERT INTO pedido (unidade_id, tipo, aberto_por) VALUES (${unidade}, 'balcao', ${atendente}) RETURNING id`));
+  sql(`BEGIN; SET LOCAL session_replication_role = replica;
+       INSERT INTO clube_codigo_comanda (conta_id, resumo, expira_em) VALUES (${gil}, repeat('b', 63) || '1', now());
+       INSERT INTO pedido_clube (pedido_id, conta_id, codigo_id, por, origem, ganha_pontos) VALUES (${comandaPaga}, ${gil}, NULL, ${atendente}, 'app', true);
+       INSERT INTO pedido_clube (pedido_id, conta_id, codigo_id, por, origem, ganha_pontos) VALUES (${comandaSemPontos}, ${gil}, NULL, ${caixa}, 'app', false);
+       INSERT INTO pedido_clube (pedido_id, conta_id, codigo_id, por, origem, ganha_pontos)
+         SELECT ${comandaDoAtendente}, ${gil}, id, ${atendente}, 'atendente', false FROM clube_codigo_comanda WHERE resumo = repeat('b', 63) || '1';
+       INSERT INTO pedido_desconto (pedido_id, tipo, porcento, motivo, autorizado_por, funcionario_id, chave, por)
+         VALUES (${comandaPaga}, 'funcionario', 15, 'Desconto de funcionário', ${rita}, ${rita}, 'tela-membros-desc-${S}', ${caixa});
+       INSERT INTO pedido_conta_evento (pedido_id, tipo, total_centavos, por) VALUES (${comandaPaga}, 'quitada', 3400, ${caixa});
+       INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, conta_evento_id, versao_id, expira_em, por)
+         SELECT ${gil}, 'ganho', 34, e.id, (SELECT max(id) FROM clube_regras_versao), now() + interval '1 year', ${caixa} FROM pedido_conta_evento e WHERE e.pedido_id = ${comandaPaga};
+       INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${comandaPaga}, 'fechado', ${caixa}), (${comandaSemPontos}, 'cancelado', ${caixa}), (${comandaDoAtendente}, 'cancelado', ${caixa});
+       COMMIT;`);
   hugo = conta(`Hugo Tela ${S}`, `hugo.tela.${S}@exemplo.com`, `329${String(Date.now() + 9).slice(-8)}`);
   sql(`INSERT INTO clube_membro (conta_id) VALUES (${hugo});
        INSERT INTO clube_membro_fim (membro_id, motivo) SELECT id, 'cliente' FROM clube_membro WHERE conta_id = ${hugo}`);
@@ -68,7 +97,8 @@ test("o sócio gerente vê a lista (No Clube e Saíram) e a ficha do Gil, sem o 
   await ficha.getByRole("tab", { name: "Compras" }).click();
   await expect(ficha.getByTestId("ficha-compras")).toContainText("Nenhuma compra enquanto no Clube.");
   await ficha.getByRole("tab", { name: "Pontos" }).click();
-  await expect(ficha.getByTestId("ficha-pontos")).toContainText("Saldo: 0 pontos");
+  // Os 34 pontos da comanda paga montada no início (ajuste 5c).
+  await expect(ficha.getByTestId("ficha-pontos")).toContainText("Saldo: 34 pontos");
   await ficha.getByRole("tab", { name: "Carrinhos sem compra" }).click();
   await expect(ficha.getByTestId("ficha-carrinhos")).toContainText(`2x ${produto}`);
   // Nada do cadastro do Clube: nem o CPF, nem o nascimento, nem o endereço do Clube.
@@ -95,6 +125,71 @@ test("no celular: a lista vira cartões e a ficha abre como folha, sem estourar 
   await semEstouroDeLargura(page);
 });
 
+test("Comandas do Clube: a hora, quem digitou, o desconto de funcionário, o valor pago e os pontos; o filtro; a auditoria; a ficha", async ({ page }) => {
+  await entrar(page, "gerente.geral", true);
+  await page.goto("/clube/membros");
+  const antes = Number(consultar("SELECT count(*) FROM auditoria WHERE acao = 'clube.ver_membros' AND alvo_tipo = 'clube_comandas'"));
+  await page.getByRole("tab", { name: "Comandas do Clube" }).click();
+  const lista = page.getByTestId("comandas-do-clube");
+  await expect(lista).toContainText("o CPF e as alergias nunca aparecem");
+  const idDe = (p: number) => consultar(`SELECT id FROM pedido_clube WHERE pedido_id = ${p}`);
+  const paga = page.getByTestId(`comanda-do-clube-${idDe(comandaPaga)}`);
+  await expect(paga).toContainText(`Gil Tela ${S}`);
+  await expect(paga).toContainText(`Balcão ${comandaPaga}`);
+  await expect(paga).toContainText(`Funcionário (${FUNCIONARIA}), 15%`);
+  await expect(paga).toContainText("R$ 34,00");
+  await expect(paga).toContainText("34 pontos");
+  // A hora do banco, no relógio da loja.
+  const hora = consultar(`SELECT to_char(em AT TIME ZONE 'America/Sao_Paulo', 'HH24:MI') FROM pedido_clube WHERE pedido_id = ${comandaPaga}`);
+  await expect(paga).toContainText(hora);
+  const semPontos = page.getByTestId(`comanda-do-clube-${idDe(comandaSemPontos)}`);
+  await expect(semPontos).toContainText("Sem pontos: passou do limite do dia (2 comandas)");
+  await expect(semPontos).toContainText("Conta ainda não paga");
+  // O pedido com o atendente (decisão do responsável de 25/12/2026): sem pontos.
+  await expect(page.getByTestId(`comanda-do-clube-${idDe(comandaDoAtendente)}`)).toContainText("Sem pontos: pedido pelo atendente");
+  for (const dado of [CPF_DO_GIL, "529.982", NASCIMENTO_DO_GIL, "Rua do Clube Secreta"]) await expect(page.locator("body")).not.toContainText(dado);
+  await semEstouroDeLargura(page);
+  expect(Number(consultar("SELECT count(*) FROM auditoria WHERE acao = 'clube.ver_membros' AND alvo_tipo = 'clube_comandas'"))).toBe(antes + 1);
+  // Filtro por quem digitou: o caixa (só a sem pontos).
+  await page.locator("button.lp-chip", { hasText: "Quem digitou" }).click();
+  await page.getByRole("menuitemradio", { name: consultar("SELECT nome FROM usuario WHERE login = 'caixa'") }).click();
+  await expect(semPontos).toBeVisible();
+  await expect(paga).toHaveCount(0);
+  expect(consultar("SELECT detalhes ->> 'porUsuarioId' FROM auditoria WHERE acao = 'clube.ver_membros' AND alvo_tipo = 'clube_comandas' ORDER BY id DESC LIMIT 1")).toBe(consultar("SELECT id FROM usuario WHERE login = 'caixa'"));
+  // A ficha do membro: a aba Comandas com o mesmo registro.
+  await semPontos.getByRole("button", { name: `Abrir a ficha de Gil Tela ${S}` }).click();
+  const ficha = page.getByTestId("ficha-do-membro");
+  await ficha.getByRole("tab", { name: "Comandas" }).click();
+  const registro = ficha.getByTestId("ficha-registro-de-comandas");
+  await expect(registro).toContainText(`Funcionário (${FUNCIONARIA}), 15%`);
+  await expect(registro).toContainText("34 pontos");
+  await expect(registro).toContainText("Sem pontos: passou do limite do dia (2 comandas)");
+  await expect(ficha.getByTestId("ficha-comandas")).toContainText("até 2 comandas por dia ganham pontos");
+  await page.keyboard.press("Escape");
+  // Outro dia: nada.
+  await page.getByLabel("Dia").fill("2001-02-03");
+  await expect(lista).toContainText("Nenhuma comanda com membro do Clube neste dia.");
+});
+
+test("o botão do alerta (\"Ver comandas\") abre direto a visão Comandas do Clube", async ({ page }) => {
+  await entrar(page, "gerente.geral", true);
+  await page.goto("/clube/membros?visao=comandas");
+  await expect(page.getByRole("tab", { name: "Comandas do Clube" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("comandas-do-clube")).toBeVisible();
+  // Escolher outra visão volta à lista dos membros.
+  await page.getByRole("tab", { name: /No Clube/ }).click();
+  await expect(page.getByTestId(`membro-${gil}`)).toBeVisible();
+});
+
+test("Comandas do Clube no celular: cartões, sem estourar a largura", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await entrar(page, "gerente.geral", true);
+  await page.goto("/clube/membros");
+  await page.getByRole("tab", { name: "Comandas do Clube" }).click();
+  await expect(page.getByTestId(`comanda-do-clube-${consultar(`SELECT id FROM pedido_clube WHERE pedido_id = ${comandaPaga}`)}`)).toContainText("34 pontos");
+  await semEstouroDeLargura(page);
+});
+
 for (const cargo of [
   { login: "gerente", segundoFator: false },
   { login: "administrador", segundoFator: true },
@@ -107,5 +202,6 @@ for (const cargo of [
     await expect(page.getByTestId(`membro-${gil}`)).toHaveCount(0);
     expect((await page.request.get("/api/clube/membros")).status()).toBe(403);
     expect((await page.request.post("/api/clube/membros/ficha", { data: { contaId: gil } })).status()).toBe(403);
+    expect((await page.request.post("/api/clube/membros/comandas", { data: {} })).status()).toBe(403);
   });
 }

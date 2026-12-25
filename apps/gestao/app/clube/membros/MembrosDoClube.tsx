@@ -3,9 +3,10 @@
 /**
  * Clube: membros, a aba dos sócios (decisão 0072, parte 7; H25 mudada pelo responsável em 22/12/2026; H30), na LISTA PADRÃO
  * (decisão 0042). Só consulta: nenhum botão de contato, campanha ou mudança.
- * - Visões: No Clube, Saíram e Todos. Colunas: nome, e-mail, telefone, situação, desde quando, compras, carrinhos sem compra
+ * - Visões: No Clube, Saíram, Todos e "Comandas do Clube" (ajuste 5c, H153: cada comanda identificada de um dia, com a hora,
+ *   quem digitou, o desconto, o valor pago e os pontos; filtros pelo dia e por quem digitou). Colunas: nome, e-mail, telefone, situação, desde quando, compras, carrinhos sem compra
  *   e pontos. Busca pelo nome, e-mail ou telefone.
- * - Gaveta (a ficha): Dados (com os períodos no Clube), Compras, Pontos e Carrinhos sem compra. Cada abertura da ficha (e da
+ * - Gaveta (a ficha): Dados (com os períodos no Clube), Compras, Comandas (na loja), Pontos e Carrinhos sem compra. Cada abertura da ficha (e da
  *   lista) é registrada na auditoria pelo servidor.
  * - O CPF e as alergias nunca aparecem (o servidor nem lê). A página confere a permissão no servidor e cada rota confere de
  *   novo.
@@ -14,7 +15,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
 import { reais } from "@erp/dominio/caixa";
 import {
-  COMANDAS_POR_DIA,
+  COMANDAS_COM_PONTOS_POR_DIA,
   NOME_DA_SITUACAO_DO_MEMBRO,
   NOME_DO_MOTIVO_DA_SAIDA,
   PRAZO_DOS_CARRINHOS_MESES,
@@ -27,6 +28,7 @@ import {
 import { JanelaModal, usarPedirFechar } from "../../cadastros/JanelaModal";
 import { chamar } from "../../chamar";
 import { formatarDataHora } from "../../formatar";
+import { ComandasDoClube, SeloDosPontos, textoDoDescontoDaComanda, textoDoValorPago } from "./ComandasDoClube";
 import {
   AbasDaGaveta,
   AbasDeVisoes,
@@ -52,9 +54,9 @@ import {
 
 const ID_DA_LISTA = "lista-de-membros-do-clube";
 const POR_PAGINA = 50;
-const VISOES = ["no_clube", "saiu", "todos"] as const;
+const VISOES = ["no_clube", "saiu", "todos", "comandas"] as const;
 type Visao = (typeof VISOES)[number];
-const NOME_DA_VISAO: Record<Visao, string> = { no_clube: "No Clube", saiu: "Saíram", todos: "Todos" };
+const NOME_DA_VISAO: Record<Visao, string> = { no_clube: "No Clube", saiu: "Saíram", todos: "Todos", comandas: "Comandas do Clube" };
 const PADRAO: PreferenciasDaLista<Visao> = { visao: "no_clube", escondidas: [], ordem: null };
 const validar = validadorDePreferencias(VISOES, PADRAO);
 const naVisao = (m: MembroNaLista, v: Visao) => v === "todos" || m.situacao === v;
@@ -69,7 +71,7 @@ function Selo({ m }: { m: Pick<MembroNaLista, "situacao" | "motivoDaSaida"> }) {
   );
 }
 
-export function MembrosDoClube({ usuarioId }: { usuarioId: number }) {
+export function MembrosDoClube({ usuarioId, abrirComandas = false }: { usuarioId: number; abrirComandas?: boolean }) {
   const [lista, setLista] = useState<MembroNaLista[] | null>(null);
   const [cortada, setCortada] = useState(false);
   const [erro, setErro] = useState("");
@@ -78,6 +80,8 @@ export function MembrosDoClube({ usuarioId }: { usuarioId: number }) {
   const [aberta, setAberta] = useState<number | null>(null);
   const [prefs, setPrefs] = usarPreferenciaDaLista(`clube-membros.${usuarioId}`, PADRAO, validar);
   const celular = usarCelular();
+  // Veio do alerta ("Ver comandas"): começa em "Comandas do Clube" sem mudar a visão guardada da pessoa.
+  const [comandasPeloAlerta, setComandasPeloAlerta] = useState(abrirComandas);
 
   const carregar = useCallback(async (vivo: () => boolean = () => true) => {
     setErro("");
@@ -98,7 +102,7 @@ export function MembrosDoClube({ usuarioId }: { usuarioId: number }) {
 
   const todos = lista ?? [];
   const filtrados = todos.filter((m) => achaNaBusca(busca, m.nome, m.email, m.telefone, telefoneParaLer(m.telefone)));
-  const visao = prefs.visao;
+  const visao: Visao = comandasPeloAlerta ? "comandas" : prefs.visao;
   const naAba = filtrados.filter((m) => naVisao(m, visao));
 
   const todasAsColunas: ColunaDaLista<MembroNaLista>[] = [
@@ -147,73 +151,88 @@ export function MembrosDoClube({ usuarioId }: { usuarioId: number }) {
         {TEXTO_DO_QUE_NAO_APARECE}
       </p>
       {cortada && <Aviso tipo="atencao">A lista mostra só os membros mais recentes. Use a busca para achar os outros.</Aviso>}
-      <BarraDaLista
-        direita={
-          !celular && (
-            <BotaoColunas
-              colunas={todasAsColunas.map((c) => ({ id: c.id, titulo: c.titulo, visivel: c.fixa || !escondidas.has(c.id), fixa: c.fixa }))}
-              aoMudar={(id, visivel) => setPrefs({ ...prefs, escondidas: visivel ? prefs.escondidas.filter((x) => x !== id) : [...prefs.escondidas, id] })}
-            />
-          )
-        }
-      >
-        <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo="Buscar membro" exemplo="Buscar pelo nome, e-mail ou telefone, ex.: Ana" />
-      </BarraDaLista>
+      {visao !== "comandas" && (
+        <BarraDaLista
+          direita={
+            !celular && (
+              <BotaoColunas
+                colunas={todasAsColunas.map((c) => ({ id: c.id, titulo: c.titulo, visivel: c.fixa || !escondidas.has(c.id), fixa: c.fixa }))}
+                aoMudar={(id, visivel) => setPrefs({ ...prefs, escondidas: visivel ? prefs.escondidas.filter((x) => x !== id) : [...prefs.escondidas, id] })}
+              />
+            )
+          }
+        >
+          <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo="Buscar membro" exemplo="Buscar pelo nome, e-mail ou telefone, ex.: Ana" />
+        </BarraDaLista>
+      )}
       <AbasDeVisoes
         rotulo="Visões dos membros"
         controla={ID_DA_LISTA}
         atual={visao}
-        aoEscolher={(v) => setPrefs({ ...prefs, visao: v as Visao })}
-        visoes={VISOES.map((v) => ({ id: v, nome: NOME_DA_VISAO[v], contagem: filtrados.filter((m) => naVisao(m, v)).length }))}
+        aoEscolher={(v) => {
+          setComandasPeloAlerta(false);
+          setPrefs({ ...prefs, visao: v as Visao });
+        }}
+        visoes={VISOES.map((v) => ({ id: v, nome: NOME_DA_VISAO[v], ...(v === "comandas" ? {} : { contagem: filtrados.filter((m) => naVisao(m, v)).length }) }))}
       />
-      <EstadoDaLista
-        id={ID_DA_LISTA}
-        carregando={!lista && !erro}
-        erro={erro}
-        textoCarregando="Carregando os membros…"
-        aoTentarDeNovo={() => void carregar()}
-        vazio={vazio}
-        acao={
-          !!busca.trim() && (
-            <Botao variante="secundario" onClick={() => setBusca("")}>
-              Limpar a busca
-            </Botao>
-          )
-        }
-      >
-        {celular ? (
-          <CartoesDaLista
-            rotulo="Membros do Clube"
-            id={ID_DA_LISTA}
-            linhas={linhas}
-            chave={(m) => String(m.contaId)}
-            propsDaLinha={propsDaLinha}
-            cartao={(m) => (
-              <CartaoQueAbre titulo={m.nome} rotulo={`Abrir a ficha de ${m.nome}`} aoAbrir={() => setAberta(m.contaId)} lado={<Selo m={m} />}>
-                <span className="lp-suave">
-                  {m.email}. {m.compras} {m.compras === 1 ? "compra" : "compras"}, {pontos(m.saldoDePontos)}.
-                </span>
-              </CartaoQueAbre>
-            )}
-          />
-        ) : (
-          <div className="lp-lista">
-            <TabelaPadrao
+      {visao === "comandas" ? (
+        <ComandasDoClube
+          aoAbrirMembro={(contaId) => {
+            if (!todos.some((m) => m.contaId === contaId)) return false;
+            setAberta(contaId);
+            return true;
+          }}
+        />
+      ) : (
+        <EstadoDaLista
+          id={ID_DA_LISTA}
+          carregando={!lista && !erro}
+          erro={erro}
+          textoCarregando="Carregando os membros…"
+          aoTentarDeNovo={() => void carregar()}
+          vazio={vazio}
+          acao={
+            !!busca.trim() && (
+              <Botao variante="secundario" onClick={() => setBusca("")}>
+                Limpar a busca
+              </Botao>
+            )
+          }
+        >
+          {celular ? (
+            <CartoesDaLista
               rotulo="Membros do Clube"
               id={ID_DA_LISTA}
-              colunas={colunas}
-              linhas={daPagina}
+              linhas={linhas}
               chave={(m) => String(m.contaId)}
-              ordem={prefs.ordem}
-              aoOrdenar={(o) => setPrefs({ ...prefs, ordem: o })}
-              aoAbrir={(m) => setAberta(m.contaId)}
-              linhaAberta={aberta === null ? null : String(aberta)}
               propsDaLinha={propsDaLinha}
+              cartao={(m) => (
+                <CartaoQueAbre titulo={m.nome} rotulo={`Abrir a ficha de ${m.nome}`} aoAbrir={() => setAberta(m.contaId)} lado={<Selo m={m} />}>
+                  <span className="lp-suave">
+                    {m.email}. {m.compras} {m.compras === 1 ? "compra" : "compras"}, {pontos(m.saldoDePontos)}.
+                  </span>
+                </CartaoQueAbre>
+              )}
             />
-            <Paginacao pagina={paginaValida} total={linhas.length} porPagina={POR_PAGINA} nome={["membro", "membros"]} aoMudar={setPagina} />
-          </div>
-        )}
-      </EstadoDaLista>
+          ) : (
+            <div className="lp-lista">
+              <TabelaPadrao
+                rotulo="Membros do Clube"
+                id={ID_DA_LISTA}
+                colunas={colunas}
+                linhas={daPagina}
+                chave={(m) => String(m.contaId)}
+                ordem={prefs.ordem}
+                aoOrdenar={(o) => setPrefs({ ...prefs, ordem: o })}
+                aoAbrir={(m) => setAberta(m.contaId)}
+                linhaAberta={aberta === null ? null : String(aberta)}
+                propsDaLinha={propsDaLinha}
+              />
+              <Paginacao pagina={paginaValida} total={linhas.length} porPagina={POR_PAGINA} nome={["membro", "membros"]} aoMudar={setPagina} />
+            </div>
+          )}
+        </EstadoDaLista>
+      )}
       {membroAberto && <GavetaDoMembro membro={membroAberto} aoFechar={() => setAberta(null)} />}
     </div>
   );
@@ -231,6 +250,7 @@ function Fechar() {
 const ABAS = [
   { id: "dados", nome: "Dados" },
   { id: "compras", nome: "Compras" },
+  { id: "comandas", nome: "Comandas" },
   { id: "pontos", nome: "Pontos" },
   { id: "carrinhos", nome: "Carrinhos sem compra" },
 ];
@@ -349,9 +369,14 @@ function GavetaDoMembro({ membro: m, aoFechar }: { membro: MembroNaLista; aoFech
               )}
               {ficha.comprasCortadas && <p className="lp-suave">Mostrando só as compras mais recentes.</p>}
             </section>
+          </PainelDaAba>
+          <PainelDaAba id="comandas" atual={aba} prefixo={PREFIXO}>
             <section className="cad-gaveta__bloco" aria-label="Na loja" data-testid="ficha-comandas">
               <h3>Na loja (mesa e balcão)</h3>
-              <p className="lp-suave">Quem da equipe digitou o código do Clube desta conta nas comandas (até {COMANDAS_POR_DIA} por dia).</p>
+              <p className="lp-suave">
+                Quem da equipe identificou esta conta nas comandas. Com o atendente, o código vale só para o alerta de alergia e a cortesia (sem pontos); pelo app, na
+                mesa, até {COMANDAS_COM_PONTOS_POR_DIA} comandas por dia ganham pontos.
+              </p>
               {ficha.comandas.length === 0 ? (
                 <p className="hor-vazio">Nenhuma comanda com esta conta.</p>
               ) : (
@@ -364,6 +389,30 @@ function GavetaDoMembro({ membro: m, aoFechar }: { membro: MembroNaLista; aoFech
                   ))}
                 </ul>
               )}
+            </section>
+            <section className="cad-gaveta__bloco" aria-label="Cada comanda" data-testid="ficha-registro-de-comandas">
+              <h3>Cada comanda</h3>
+              {ficha.registroDeComandas.length === 0 ? (
+                <p className="hor-vazio">Nenhuma comanda com esta conta.</p>
+              ) : (
+                <ul className="clube-ficha__lista">
+                  {ficha.registroDeComandas.map((c) => (
+                    <li key={c.id} data-testid={`registro-${c.id}`}>
+                      <strong>
+                        {formatarDataHora(c.identificadaEm)}: {c.onde} (pedido {c.pedidoId})
+                      </strong>{" "}
+                      <SeloDosPontos c={c} />
+                      <br />
+                      <span className="lp-suave">
+                        Digitou {c.porQuem}
+                        {c.tiradaEm ? `; tirado por ${c.tiradaPor} em ${formatarDataHora(c.tiradaEm)}` : ""}. Desconto: {textoDoDescontoDaComanda(c)}. Valor pago:{" "}
+                        {textoDoValorPago(c)}.
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {ficha.registroCortado && <p className="lp-suave">Mostrando só as comandas mais recentes.</p>}
             </section>
           </PainelDaAba>
           <PainelDaAba id="pontos" atual={aba} prefixo={PREFIXO}>
@@ -389,8 +438,7 @@ function GavetaDoMembro({ membro: m, aoFechar }: { membro: MembroNaLista; aoFech
             <section className="cad-gaveta__bloco" aria-label="Carrinhos sem compra" data-testid="ficha-carrinhos">
               <h3>Carrinhos que não viraram compra</h3>
               <p className="lp-suave">
-                Montados no aplicativo, logado, enquanto a pessoa estava no Clube. Ficam {PRAZO_DOS_CARRINHOS_MESES} meses depois da última mudança e são apagados de
-                vez.
+                Montados no aplicativo, logado, enquanto a pessoa estava no Clube. Ficam {PRAZO_DOS_CARRINHOS_MESES} meses depois da última mudança e são apagados de vez.
               </p>
               {ficha.carrinhos.length === 0 ? (
                 <p className="hor-vazio">Nenhum carrinho sem compra.</p>
