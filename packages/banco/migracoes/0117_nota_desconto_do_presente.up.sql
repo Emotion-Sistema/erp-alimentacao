@@ -32,7 +32,9 @@ CREATE TRIGGER loja_pedido_clube_item_imutavel BEFORE UPDATE OR DELETE ON loja_p
 CREATE TRIGGER loja_pedido_clube_item_sem_truncate BEFORE TRUNCATE ON loja_pedido_clube_item FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 COMMENT ON TABLE loja_pedido_clube_item IS 'Nota fiscal (0048, H10): os itens do pedido online que entraram no desconto do Clube, gravados pelo banco no Pagar.';
 
--- Ninguém grava direto: só o gatilho do pedido online (a marca vale só dentro dele).
+-- Quem barra a gestão, o worker e a loja é a PERMISSÃO (o REVOKE abaixo e em papeis-regras.ts): eles não gravam nesta tabela.
+-- A marca erp.loja_pedido_clube_item (ligada só dentro do gatilho) é só uma trava contra engano de quem tem permissão (o dono
+-- das tabelas, o superusuário, uma manutenção): ela não protege contra eles, que podem ligar a marca na própria sessão.
 CREATE FUNCTION loja_pedido_clube_item_so_pelo_pedido() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
   IF current_setting('erp.loja_pedido_clube_item', true) IS DISTINCT FROM 'sim' THEN

@@ -323,7 +323,15 @@ motivo da rejeição").
 - **Notas guardadas antes desta mudança** (sem o desconto por item): na emissão, o desconto delas é repartido pela conta
   inteira, na mesma regra; o aviso "a conta foi paga de novo com outra venda" não compara o desconto por item delas.
 - **Quem vê:** sem `funcionarios.consumo`, a gaveta da nota não traz `descontoForaDosItensCentavos` (ele só existe com o
-  desconto de funcionário da loja online; revisão do PR 428, BAIXO 4); o valor continua dentro do desconto da nota.
+  desconto de funcionário da loja online; revisão do PR 428, BAIXO 4); o valor continua dentro do desconto da nota. E o
+  desconto de cada item também sai quando o tipo do desconto fica escondido (funcionário sem `funcionarios.consumo`, convênio
+  sem ver o convênio) ou quando há essa parte fora dos itens (2ª revisão, BAIXO 2): senão o desconto da nota menos a soma dos
+  itens daria a parte escondida, e os itens diriam quais foram do convênio. A gaveta mostra então só o desconto total.
+- **Risco aceito (2ª revisão do PR 428, BAIXO 3):** no "Pagar", a conferência do desconto do Clube (gatilho da 0090, antes de
+  gravar o pedido online) e o registro dos itens (gatilho da 0117, logo depois) leem as categorias em dois momentos. Se alguém
+  salvar a categoria de um produto exatamente nesse instante, o registro pode levar outros itens que a conferência. Isso só
+  muda a divisão do desconto pelos itens na nota, **nunca o valor** (o desconto do pedido é o conferido e gravado). Juntar as
+  duas leituras pediria mudar o gatilho da 0090; não vale o risco agora.
 - **Não fecha:** se as partes não somam o desconto da conta, a nota não é montada (`ErroDeRegra` "conflito" com a mensagem: o
   worker registra a falha e alerta depois de 5; o "Emitir de novo" responde com a mensagem). Um prêmio de preço zero não
   conta como desconto do Clube (não tira o desconto do caixa da nota).
@@ -337,7 +345,9 @@ motivo da rejeição").
   `clube-mesa.teste.ts`, `clube-premios.teste.ts` e `clube-presentes.teste.ts` (Clube na mesa em parte dos itens com a conta
   dividida, prêmio com Clube, prêmio da loja online, presente, Clube da loja online pelos itens gravados no Pagar, a troca de
   categoria depois e o pedido de antes da 0117), `clube-mesa-presente.teste.ts` (o presente da mesa no prato) e `migracao-0117.teste.ts` (ida, volta recusada com registro, volta e ida).
-  Sabotagens (23, todas vermelhas): o resto do arredondamento perdido; o Clube da mesa, o prêmio, o presente, a cortesia e o
+  Na 2ª revisão: a categoria da versão desativada no meio do "Pagar" não entra no registro, e o desconto de cada item
+  escondido de quem não vê o tipo (domínio e API). Sabotagens (27, todas vermelhas; as 4 novas: o gatilho sem a categoria
+  ativa, o desconto por item para quem não vê o tipo, só sem o tipo escondido e só sem a parte fora). As 23 de antes: o resto do arredondamento perdido; o Clube da mesa, o prêmio, o presente, a cortesia e o
   convênio na conta inteira; a nota sem o desconto do item; o simulador sem conferir; o item sem teto; o presente lido
   direto da tabela (o worker é recusado); a nota antiga sem o rateio; a sobra jogada fora dos itens; o Clube online sem o
   registro do Pagar e pela categoria de agora; a comparação do novo Pago sempre e nunca com o desconto por item; a cortesia e

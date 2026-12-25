@@ -431,6 +431,33 @@ describe("as partes que não fecham e o prêmio de preço zero (revisão do PR 4
     expect(vendaParaQuemVe(venda, { funcionario: false, convenio: true })).not.toHaveProperty("descontoForaDosItensCentavos");
     expect(vendaParaQuemVe(venda, { funcionario: false, convenio: true })).toMatchObject({ descontoCentavos: 150 });
     expect(vendaParaQuemVe(venda, { funcionario: true, convenio: false })).toMatchObject({ descontoForaDosItensCentavos: 50 });
+    // Nem o desconto de cada item (o total menos a soma dos itens daria a parte escondida): só o desconto total.
+    const sem = vendaParaQuemVe(venda, { funcionario: false, convenio: true });
+    expect(sem.itens.some((i) => "descontoCentavos" in i)).toBe(false);
+    expect(vendaParaQuemVe(venda, { funcionario: true, convenio: false }).itens[0]).toMatchObject({ descontoCentavos: 100 });
+  });
+
+  it("o tipo escondido (funcionário ou convênio) esconde também o desconto de cada item; o tipo visível, sem parte fora, mantém", () => {
+    const venda = (descontoTipo: string) => ({
+      itens: [
+        { produtoId: 1, produto: "Prato", quantidade: 1, unitarioCentavos: 2000, totalCentavos: 2000, descontoCentavos: 200 },
+        { produtoId: 2, produto: "Suco", quantidade: 1, unitarioCentavos: 1000, totalCentavos: 1000, descontoCentavos: 0 },
+      ],
+      itensCentavos: 3000,
+      descontoCentavos: 200,
+      descontoTipo,
+      descontoForaDosItensCentavos: 0,
+      servicoCentavos: 0,
+      entregaCentavos: 0,
+      totalCentavos: 2800,
+      pagamentos: [{ forma: "pix", valorCentavos: 2800 }],
+    });
+    const temPorItem = (v: ReturnType<typeof vendaParaQuemVe>) => v.itens.every((i) => "descontoCentavos" in i);
+    expect(temPorItem(vendaParaQuemVe(venda("convenio"), { funcionario: true, convenio: false }))).toBe(false);
+    expect(temPorItem(vendaParaQuemVe(venda("funcionario"), { funcionario: false, convenio: true }))).toBe(false);
+    expect(vendaParaQuemVe(venda("funcionario"), { funcionario: false, convenio: true })).toMatchObject({ descontoCentavos: 200, descontoTipo: "outro" });
+    expect(temPorItem(vendaParaQuemVe(venda("convenio"), { funcionario: false, convenio: true }))).toBe(true);
+    expect(temPorItem(vendaParaQuemVe(venda("porcento"), { funcionario: false, convenio: false }))).toBe(true);
   });
 });
 

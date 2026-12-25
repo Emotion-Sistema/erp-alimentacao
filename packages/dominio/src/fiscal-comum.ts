@@ -164,9 +164,14 @@ export function vendaParaQuemVe(v: VendaDaNota, pode: { funcionario: boolean; co
   }
   // A parte do desconto fora dos itens só existe com o desconto de funcionário da loja online (que vale sobre a entrega): sem
   // funcionarios.consumo ela sai (revisão do PR 428, BAIXO 4); continua dentro do desconto da nota (`descontoCentavos`).
+  // E o desconto de cada item também sai quando o tipo fica escondido ou quando há essa parte (2ª revisão do PR 428, BAIXO 2):
+  // senão o desconto da nota menos a soma dos itens daria a parte escondida, e os itens diriam quais foram do convênio. A
+  // gaveta mostra então só o desconto total.
   const { descontoForaDosItensCentavos, ...resto } = v;
+  const semPorItem = descontoEscondido(v.descontoTipo) || (!pode.funcionario && (descontoForaDosItensCentavos ?? 0) > 0);
   return {
     ...resto,
+    itens: semPorItem ? v.itens.map(({ descontoCentavos: _d, ...i }) => (void _d, i)) : v.itens,
     ...(pode.funcionario && descontoForaDosItensCentavos !== undefined ? { descontoForaDosItensCentavos } : {}),
     descontoTipo: descontoEscondido(v.descontoTipo) ? DESCONTO_ESCONDIDO : v.descontoTipo,
     pagamentos: [...pagamentos].map(([forma, valorCentavos]) => ({ forma, valorCentavos })),

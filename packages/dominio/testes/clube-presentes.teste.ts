@@ -577,12 +577,44 @@ describe("a nota fiscal: o desconto do presente e o do Clube no item (contador, 
         await sql`UPDATE produto SET categoria_id = CASE WHEN id = ${prato} THEN ${almoco}::int ELSE ${bebidas}::int END WHERE id IN (${prato}, ${cafe})`.execute(db);
       }
       expect(await agora()).toEqual([224, 26]);
-      // Ninguém grava direto (nem a gestão, nem o superusuário fora do gatilho); nada muda.
+      // A gestão não grava direto: quem barra é a permissão (REVOKE). O superusuário sem a marca do gatilho é recusado pela trava
+      // contra engano (ela não o protege: ele pode ligar a marca). A loja nem lê.
       const item = (await sql<{ id: number }>`SELECT i.id FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id WHERE r.pedido_id = ${g.pedido_id} ORDER BY i.id LIMIT 1`.execute(db)).rows[0]!.id;
       expect((await erroDe(sql`INSERT INTO loja_pedido_clube_item (pedido_item_id, loja_pedido_id) VALUES (${item}, ${g.id})`.execute(app))).message).toMatch(negado);
       expect((await erroDe(sql`INSERT INTO loja_pedido_clube_item (pedido_item_id, loja_pedido_id) VALUES (${item}, ${g.id})`.execute(db))).message).toMatch(/só são gravados pelo banco/);
       expect((await erroDe(sql`SELECT count(*) FROM loja_pedido_clube_item`.execute(loja))).message).toMatch(negado);
     });
+  });
+});
+
+describe("o registro dos itens do Clube só leva categoria ATIVA da versão (2ª revisão do PR 428, BAIXO 1)", () => {
+  it("a categoria da versão desativada no meio do Pagar (depois da conferência do desconto): os itens dela não entram no registro", async () => {
+    const catTeste = (await salvarCategoria(db, socio, { nome: nome("Categoria que sai") })).id;
+    // Um gatilho só deste teste desativa a categoria logo depois de o pedido online nascer, antes do gatilho que grava os itens
+    // do Clube (os gatilhos AFTER correm em ordem de nome): a conferência do desconto (BEFORE) já viu a categoria ativa.
+    await sql.raw(`CREATE FUNCTION teste_desativa_categoria_${s}() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $f$
+      BEGIN UPDATE categoria SET ativo = false WHERE id = ${catTeste}; RETURN NULL; END $f$`).execute(db);
+    await sql.raw(`CREATE TRIGGER loja_pedido_aaa_teste_${s} AFTER INSERT ON loja_pedido FOR EACH ROW EXECUTE FUNCTION teste_desativa_categoria_${s}()`).execute(db);
+    const daCategoria = (await sql<{ c: number }>`SELECT categoria_id AS c FROM produto WHERE id = ${suco}`.execute(db)).rows[0]!.c;
+    await sql`UPDATE produto SET categoria_id = ${catTeste} WHERE id = ${suco}`.execute(db);
+    await salvarRegrasDoClube(db, socio, { ...REGRAS, todasAsCategorias: false, categorias: [almoco, catTeste] });
+    try {
+      const m = await membro();
+      const g = await pagar(m, DOIS_PRATOS_E_SUCO(), null);
+      // A conferência viu as duas categorias ativas: 5% de 6000 = 300.
+      expect(g).toMatchObject({ desconto_tipo: "clube", desconto_centavos: 300 });
+      expect((await sql<{ ativo: boolean }>`SELECT ativo FROM categoria WHERE id = ${catTeste}`.execute(db)).rows[0]!.ativo).toBe(false);
+      const gravados = (await sql<{ produto: number }>`SELECT i.produto_id AS produto FROM loja_pedido_clube_item k JOIN pedido_item i ON i.id = k.pedido_item_id WHERE k.loja_pedido_id = ${g.id}`.execute(db)).rows;
+      expect(gravados).toEqual([{ produto: prato }]);
+      // O valor não muda (300); só a divisão por item segue o registro: tudo no prato.
+      await confirmar(g.txid);
+      const porItem = await descontoDaContaNosItens(db, g.pedido_id, await calcularConta(db, g.pedido_id));
+      expect([...porItem.porItem.values()]).toEqual([300, 0]);
+    } finally {
+      await salvarRegrasDoClube(db, socio, REGRAS);
+      await sql.raw(`DROP TRIGGER loja_pedido_aaa_teste_${s} ON loja_pedido; DROP FUNCTION teste_desativa_categoria_${s}()`).execute(db);
+      await sql`UPDATE produto SET categoria_id = ${daCategoria} WHERE id = ${suco}`.execute(db);
+    }
   });
 });
 

@@ -101,7 +101,8 @@ describe("migração 0117: a função do presente e os itens do Clube do pedido 
     expect(await estado()).toEqual({ config: ["search_path=pg_catalog, public, pg_temp"], definer: true, volatil: "s", publico: false, loja: false, app: true, worker: true });
     expect(await tabela()).toEqual({ app_le: true, app_grava: false, worker_le: true, worker_grava: false, loja_le: false, gatilho_definer: true });
     expect(await tabelas()).toBe(antes + 1);
-    // Sem uso de presente no pedido: nada. Gravar direto: recusado (só o gatilho do pedido online).
+    // Sem uso de presente no pedido: nada. O dono das tabelas gravando direto, sem a marca do gatilho: recusado pela trava contra
+    // engano (quem barra a gestão e o worker é a permissão, conferida acima).
     expect(await q("SELECT * FROM clube_presente_item_do_pedido(1)")).toEqual([]);
     await expect(c.query("INSERT INTO loja_pedido_clube_item (pedido_item_id, loja_pedido_id) VALUES (1, 1)")).rejects.toThrow(/só são gravados pelo banco/);
 
