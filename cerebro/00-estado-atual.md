@@ -8,7 +8,7 @@ Atualizado em: 24/12/2026
     inteligentes de autoatendimento'..."). A passagem chegou no **PR 424** (`claude/totem-passagem-1798195562`:
     `cerebro/frentes/totens-passagem.md`, 0066 aceita, Bloco J): 12 PRs (T1a aparelho, T1b batimento, T2a motor pagar
     antes do preparo, T2b senha/origem, T3a telas+Pix, T3b conta do app, T2c sobremesa depois, T4 senha pronta, T5
-    cartão presencial, T6 financeiro, T7 piloto, T8 inteligência). Plano apresentado; **"ok" dado em 25/12 ("pode começar o totem pela passagem")**, T1a em construção. Perguntas: quem gerencia os totens (hipótese sócios, administrador, programador); em qual PR entra a H7
+    cartão presencial, T6 financeiro, T7 piloto, T8 inteligência). Plano apresentado; **"ok" dado em 25/12 ("pode começar o totem pela passagem")**, T1a em construção (`feat/totem-t1a-aparelho`, migração **0118**, H35 = gerenciam sócios, administrador e programador) e, em paralelo, o esqueleto visual `apps/totem` (`feat/totem-t3a-esqueleto`, porta 3003, dados de exemplo atrás de uma interface; sem banco). H7 ("vende no totem" por produto) entra no T2a, ligada por padrão. Página de andamento: obra "totens" e etapas T1a-T8 no roteiro (ordem 29.01-29.12). Perguntas: quem gerencia os totens (hipótese sócios, administrador, programador); em qual PR entra a H7
     ("vende no totem" por produto).
   - **Em andamento (autorizado "pode sim!"):** `fix/entregue-atendente-corrida` (mesma corrida do M1 da E29 no Entregue
     do atendente; migração 0116 se precisar); `fix/nota-desconto-por-item` (contador: desconto do Clube e prêmio como
