@@ -13,7 +13,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { sql, type Banco } from "@erp/banco";
-import { ambientePermiteEmissorSimulado, emissorPedido, type AmbienteFiscal, type EmissorFiscal, type NotaParaEmitir, type RespostaDoCancelamento, type RespostaDoEmissor } from "./fiscal-emissor";
+import { ambientePermiteEmissorSimulado, descontoDaNotaIncoerente, emissorPedido, type AmbienteFiscal, type EmissorFiscal, type NotaParaEmitir, type RespostaDoCancelamento, type RespostaDoEmissor } from "./fiscal-emissor";
 
 export const CENARIOS_DO_SIMULADOR_FISCAL = ["rejeitar", "sem_resposta", "sem_resposta_nao_recebida", "demora", "duplicada", "contingencia", "recusar_cancelamento", "numero_diferente"] as const;
 export type CenarioDoSimuladorFiscal = (typeof CENARIOS_DO_SIMULADOR_FISCAL)[number];
@@ -137,6 +137,14 @@ export class EmissorFiscalSimulado implements EmissorFiscal {
     // Já autorizada (ou em contingência): o provedor devolve a mesma nota, nunca outra.
     const antes = await this.ultima(nota.referencia);
     if (antes?.resultado === "autorizada") return this.resposta(antes, true);
+    // O desconto que não fecha (itens contra a nota): recusada, como um emissor real recusaria (o código é de mentira).
+    const incoerente = descontoDaNotaIncoerente(nota);
+    if (incoerente) {
+      const codigo = "SIMULADO-DESCONTO";
+      const motivo = `Rejeição simulada (teste): ${incoerente}.`;
+      await sql`INSERT INTO fiscal_simulador_nota (referencia, resultado, codigo, motivo, total_centavos) VALUES (${nota.referencia}, 'rejeitada', ${codigo}, ${motivo}, ${nota.totalCentavos})`.execute(this.db);
+      return { situacao: "rejeitada", codigo, motivo };
+    }
     const c = await this.cenario(nota.referencia, ["rejeitar", "sem_resposta", "sem_resposta_nao_recebida", "demora", "duplicada", "contingencia", "numero_diferente"]);
     switch (c?.cenario) {
       case "rejeitar": {

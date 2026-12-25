@@ -34,6 +34,12 @@ site.{$ERP_DOMINIO} {
 	reverse_proxy site:3002
 }
 
+# Totem de autoatendimento (decisão 0066): a tela do aparelho da loja.
+totem.{$ERP_DOMINIO} {
+	import comum
+	reverse_proxy totem:3003
+}
+
 {$ERP_DOMINIO} {
 	import comum
 	redir https://gestao.{$ERP_DOMINIO}{uri}

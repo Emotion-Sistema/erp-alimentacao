@@ -29,8 +29,8 @@ import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { criarAlerta } from "./avisos";
-import { calcularConta } from "./caixa-conta";
-import { reais } from "./caixa-comum";
+import { calcularConta, descontoDaContaNosItens } from "./caixa-conta";
+import { descontoNosItens, reais } from "./caixa-comum";
 import { ErroDeRegra } from "./erros";
 import {
   CAMPOS_FISCAIS,
@@ -384,19 +384,30 @@ async function evento(
       ${a?.chave ?? null}, ${a?.protocolo ?? e.protocolo ?? null}, ${a?.xml ?? null}, ${a?.autorizadaEm ?? null}, ${e.conferidoNoPortal ?? false})`.execute(trx);
 }
 
-/** A venda como está agora (a conta do pedido), em centavos. */
+/**
+ * A venda como está agora (a conta do pedido), em centavos, com o desconto de cada item (contador, 25/12/2026: o desconto
+ * vai na nota no item a que pertence; `descontoDaContaNosItens`).
+ */
 async function vendaDoPedido(trx: Banco, pedidoId: number): Promise<VendaDaNota & { quitada: boolean }> {
   const conta = await calcularConta(trx, pedidoId);
+  const nosItens = await descontoDaContaNosItens(trx, pedidoId, conta);
   const itens: ItemDaNota[] = (
-    await sql<{ produto_id: number; produto: string; qtd: number; unitario: number }>`
-      SELECT i.produto_id, pr.nome AS produto, (i.quantidade - coalesce(c.q, 0))::int AS qtd, i.unitario_centavos AS unitario
+    await sql<{ id: number; produto_id: number; produto: string; qtd: number; unitario: number }>`
+      SELECT i.id, i.produto_id, pr.nome AS produto, (i.quantidade - coalesce(c.q, 0))::int AS qtd, i.unitario_centavos AS unitario
       FROM pedido_item i
       JOIN pedido_rodada r ON r.id = i.rodada_id AND r.estado = 'enviada'
       JOIN produto pr ON pr.id = i.produto_id
       LEFT JOIN (SELECT pedido_item_id, sum(quantidade) AS q FROM pedido_item_cancelamento GROUP BY pedido_item_id) c ON c.pedido_item_id = i.id
       WHERE r.pedido_id = ${pedidoId} AND i.unitario_centavos IS NOT NULL AND i.quantidade - coalesce(c.q, 0) > 0
       ORDER BY r.numero, i.id`.execute(trx)
-  ).rows.map((l) => ({ produtoId: l.produto_id, produto: l.produto, quantidade: l.qtd, unitarioCentavos: l.unitario, totalCentavos: l.unitario * l.qtd }));
+  ).rows.map((l) => ({
+    produtoId: l.produto_id,
+    produto: l.produto,
+    quantidade: l.qtd,
+    unitarioCentavos: l.unitario,
+    totalCentavos: l.unitario * l.qtd,
+    descontoCentavos: nosItens.porItem.get(l.id) ?? 0,
+  }));
   const porForma = new Map<string, number>();
   for (const p of conta.pagamentos) if (!p.estorno) porForma.set(p.forma, (porForma.get(p.forma) ?? 0) + p.valorCentavos);
   return {
@@ -404,6 +415,7 @@ async function vendaDoPedido(trx: Banco, pedidoId: number): Promise<VendaDaNota 
     itensCentavos: conta.itensCentavos,
     descontoCentavos: conta.desconto?.centavos ?? 0,
     descontoTipo: conta.desconto?.tipo ?? null,
+    descontoForaDosItensCentavos: nosItens.foraDosItensCentavos,
     servicoCentavos: conta.servicoCentavos,
     entregaCentavos: conta.entregaCentavos,
     totalCentavos: conta.totalCentavos,
@@ -416,6 +428,7 @@ const soAVenda = (v: VendaDaNota): VendaDaNota => ({
   itensCentavos: v.itensCentavos,
   descontoCentavos: v.descontoCentavos,
   descontoTipo: v.descontoTipo,
+  descontoForaDosItensCentavos: v.descontoForaDosItensCentavos ?? 0,
   servicoCentavos: v.servicoCentavos,
   entregaCentavos: v.entregaCentavos ?? 0,
   totalCentavos: v.totalCentavos,
@@ -562,18 +575,25 @@ async function conciliar(trx: Banco, pedidoId: number, eventoId: string | null =
   return { criado, descartado };
 }
 
-/** A mesma venda? (forma canônica: o jsonb guardado não mantém a ordem das chaves) */
-const canonica = (v: VendaDaNota) =>
+/**
+ * A mesma venda? (forma canônica: o jsonb guardado não mantém a ordem das chaves). O desconto de cada item só entra quando a
+ * nota guardada o tem (as de antes do desconto por item não têm: compará-lo daria "outra venda" sem a venda mudar).
+ */
+const canonica = (v: VendaDaNota, porItem: boolean) =>
   JSON.stringify([
-    v.itens.map((i) => [i.produtoId, i.quantidade, i.unitarioCentavos, i.totalCentavos]),
+    v.itens.map((i) => [i.produtoId, i.quantidade, i.unitarioCentavos, i.totalCentavos, ...(porItem ? [i.descontoCentavos ?? 0] : [])]),
     v.descontoCentavos,
+    porItem ? (v.descontoForaDosItensCentavos ?? 0) : null,
     v.descontoTipo,
     v.servicoCentavos,
     v.entregaCentavos ?? 0,
     v.totalCentavos,
     [...v.pagamentos].map((p) => [p.forma, p.valorCentavos]).sort(),
   ]);
-const mesmaVenda = (a: VendaDaNota, b: VendaDaNota) => canonica(a) === canonica(b);
+const mesmaVenda = (agora: VendaDaNota, guardada: VendaDaNota) => {
+  const porItem = guardada.itens.every((i) => i.descontoCentavos !== undefined);
+  return canonica(agora, porItem) === canonica(guardada, porItem);
+};
 
 /**
  * Worker: trata os pedidos de nota da outbox (e as contas reabertas) dos últimos 30 dias, do mais antigo ao mais novo, um
@@ -884,19 +904,40 @@ async function montarNota(trx: Banco, documentoId: number): Promise<{ nota: Nota
     if (f.length > 0 && !falta.includes(frase)) falta.push(frase);
   }
   if (falta.length > 0) return { falta };
+  // A nota guardada antes do desconto por item (sem `descontoCentavos` nos itens): o desconto dela repartido pela conta
+  // inteira, na mesma regra (centavos inteiros; o resto nos primeiros itens). As de agora levam o de cada item, do Pago.
+  const antiga = d.venda.itens.some((i) => i.descontoCentavos === undefined);
+  const repartido = antiga
+    ? descontoNosItens(
+        d.venda.itens.map((i, k) => ({ itemId: k + 1, totalCentavos: i.totalCentavos })),
+        [{ centavos: d.venda.descontoCentavos, itens: null }],
+      )
+    : null;
   return {
     nota: {
       referencia: d.referencia,
       ambiente: "homologacao",
       regime: config.regime,
       numeracao: d.serie !== null && d.numero !== null ? { serie: d.serie, numero: d.numero } : null,
-      itens: d.venda.itens.map((i) => {
+      itens: d.venda.itens.map((i, k) => {
         const f = fiscais.get(i.produtoId)!;
-        return { produtoId: i.produtoId, descricao: i.produto, quantidade: i.quantidade, unitarioCentavos: i.unitarioCentavos, totalCentavos: i.totalCentavos, ncm: f.ncm!, cfop: f.cfop!, cst: f.cst!, origem: f.origem! };
+        return {
+          produtoId: i.produtoId,
+          descricao: i.produto,
+          quantidade: i.quantidade,
+          unitarioCentavos: i.unitarioCentavos,
+          totalCentavos: i.totalCentavos,
+          descontoCentavos: repartido ? repartido.porItem.get(k + 1)! : i.descontoCentavos!,
+          ncm: f.ncm!,
+          cfop: f.cfop!,
+          cst: f.cst!,
+          origem: f.origem!,
+        };
       }),
       itensCentavos: d.venda.itensCentavos,
       descontoCentavos: d.venda.descontoCentavos,
       descontoTipo: d.venda.descontoTipo,
+      descontoForaDosItensCentavos: repartido ? repartido.foraDosItensCentavos : (d.venda.descontoForaDosItensCentavos ?? 0),
       servicoCentavos: d.venda.servicoCentavos,
       entregaCentavos: d.venda.entregaCentavos ?? 0,
       totalCentavos: d.venda.totalCentavos,

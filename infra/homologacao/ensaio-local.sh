@@ -31,6 +31,7 @@ ERP_SENHA_WORKER=$(openssl rand -hex 24)
 ERP_SENHA_SITE=$(openssl rand -hex 24)
 ERP_SENHA_SITE_ORCAMENTO=$(openssl rand -hex 24)
 ERP_SENHA_LOJA=$(openssl rand -hex 24)
+ERP_SENHA_TOTEM=$(openssl rand -hex 24)
 ERP_CHAVE_SEGREDOS=$(openssl rand -base64 32)
 ERP_PIX_SIMULADOR_SEGREDO=$(openssl rand -hex 32)
 ERP_PIX_SIMULADOR_CODIGO=$(openssl rand -hex 8)
@@ -42,6 +43,10 @@ ERP_PORTA_HTTP=$PORTA_HTTP
 ERP_PORTA_HTTPS=$PORTA_HTTPS
 FIM
 mkdir -p "$TEMP/caddy"
+# As variáveis do erp.env valem só pelo arquivo, como no servidor. Uma exportada no terminal (ex.: a senha local paralela
+# ERP_SENHA_TOTEM=senha-local-paralela-totem das obras, docs/06) passaria por cima do --env-file no compose, e o ensaio
+# conferiria com a senha do arquivo um papel que o banco ligou com a outra.
+while IFS='=' read -r nome _; do [ -n "$nome" ] && unset "$nome"; done < "$TEMP/erp.env"
 compose() { ERP_VERSAO="$VERSAO" docker compose -p "$PROJETO" --env-file "$TEMP/erp.env" -f infra/homologacao/compose.yml "$@"; }
 falha() { echo "ENSAIO FALHOU: $*"; compose logs --tail 40 || true; exit 1; }
 ok() { echo "ok: $*"; }
@@ -70,7 +75,9 @@ compose run --rm migrar >/dev/null || falha "migrações de novo (idempotente)"
 ok "migrações aplicadas duas vezes com papéis separados"
 
 sql() { compose exec -T banco psql -U postgres -d erp -tA -v ON_ERROR_STOP=1 -c "$1"; }
-como_app() { compose exec -T -e PGPASSWORD="$(grep ERP_SENHA_APP "$TEMP/erp.env" | cut -d= -f2)" banco psql -h 127.0.0.1 -U erp_app -d erp -tA -v ON_ERROR_STOP=1 -c "$1"; }
+# As senhas dos papéis vão ao psql pelo AMBIENTE ("-e PGPASSWORD" só com o nome: o docker copia o valor do ambiente deste
+# comando), nunca na linha de comando, que qualquer um vê no "ps" (revisão do PR 439, P2).
+como_app() { PGPASSWORD="$(grep ERP_SENHA_APP "$TEMP/erp.env" | cut -d= -f2)" compose exec -T -e PGPASSWORD banco psql -h 127.0.0.1 -U erp_app -d erp -tA -v ON_ERROR_STOP=1 -c "$1"; }
 como_app "SELECT count(*) FROM auditoria" >/dev/null || falha "aplicativo não lê"
 como_app "DELETE FROM sessao" 2>/dev/null && falha "aplicativo conseguiu apagar"
 como_app "CREATE TABLE intrusa (x int)" 2>/dev/null && falha "aplicativo conseguiu criar tabela"
@@ -83,7 +90,7 @@ como_app "INSERT INTO funcionario_desconto_chave_mudanca (usuario_id, antes, dep
 ok "aplicativo lê e grava, mas não apaga, não cria tabela, não vê as migrações e não muda as unidades padrão"
 
 # Site (E25.2, migração 0052): o papel erp_site lê só as visões vitrine_*, nunca uma tabela.
-como_site() { compose exec -T -e PGPASSWORD="$(grep '^ERP_SENHA_SITE=' "$TEMP/erp.env" | cut -d= -f2)" banco psql -h 127.0.0.1 -U erp_site -d erp -tA -v ON_ERROR_STOP=1 -c "$1"; }
+como_site() { PGPASSWORD="$(grep '^ERP_SENHA_SITE=' "$TEMP/erp.env" | cut -d= -f2)" compose exec -T -e PGPASSWORD banco psql -h 127.0.0.1 -U erp_site -d erp -tA -v ON_ERROR_STOP=1 -c "$1"; }
 como_site "SELECT count(*) FROM vitrine_produto" >/dev/null || falha "site não lê a vitrine"
 como_site "SELECT count(*) FROM vitrine_categoria" >/dev/null || falha "site não lê as categorias da vitrine"
 como_site "SELECT count(*) FROM vitrine_equipe" >/dev/null || falha "site não lê a equipe autorizada (E25.6)"
@@ -95,7 +102,7 @@ como_site "SELECT registrar_orcamento(gen_random_uuid(), 'outro', NULL, current_
 ok "site lê só a vitrine: nenhuma tabela interna, nada de gravar"
 
 # Formulário Para empresas (E25.3, migração 0053): o papel erp_site_orcamento só executa registrar_orcamento.
-como_orcamento() { compose exec -T -e PGPASSWORD="$(grep '^ERP_SENHA_SITE_ORCAMENTO=' "$TEMP/erp.env" | cut -d= -f2)" banco psql -h 127.0.0.1 -U erp_site_orcamento -d erp -tA -v ON_ERROR_STOP=1 -c "$1"; }
+como_orcamento() { PGPASSWORD="$(grep '^ERP_SENHA_SITE_ORCAMENTO=' "$TEMP/erp.env" | cut -d= -f2)" compose exec -T -e PGPASSWORD banco psql -h 127.0.0.1 -U erp_site_orcamento -d erp -tA -v ON_ERROR_STOP=1 -c "$1"; }
 for t in empresa_orcamento empresa_orcamento_situacao aviso usuario vitrine_produto; do
   como_orcamento "SELECT 1 FROM $t LIMIT 1" 2>/dev/null && falha "o papel do orçamento conseguiu ler $t"
 done
@@ -103,7 +110,7 @@ como_orcamento "INSERT INTO empresa_orcamento_situacao (orcamento_id, situacao, 
 ok "papel do orçamento não lê nem grava nenhuma tabela direto (a função só roda depois do primeiro acesso)"
 
 # Loja pública (E27 parte 3, decisão 0059): o papel erp_loja lê e grava só o que a loja online e a mesa usam.
-como_loja() { compose exec -T -e PGPASSWORD="$(grep '^ERP_SENHA_LOJA=' "$TEMP/erp.env" | cut -d= -f2)" banco psql -h 127.0.0.1 -U erp_loja -d erp -tA -v ON_ERROR_STOP=1 -c "$1"; }
+como_loja() { PGPASSWORD="$(grep '^ERP_SENHA_LOJA=' "$TEMP/erp.env" | cut -d= -f2)" compose exec -T -e PGPASSWORD banco psql -h 127.0.0.1 -U erp_loja -d erp -tA -v ON_ERROR_STOP=1 -c "$1"; }
 como_loja "SELECT count(*) FROM produto" >/dev/null || falha "a loja não lê o cardápio"
 como_loja "SELECT count(*) FROM loja_pedido" >/dev/null || falha "a loja não lê os pedidos online"
 for t in auditoria sessao caixa_sessao caixa_config fin_lancamento convenio_fatura_quitacao empresa_orcamento loja_estorno; do
@@ -212,12 +219,28 @@ funcoes() { sql "SELECT coalesce(string_agg(p.proname, ',' ORDER BY p.proname), 
 [ "$(funcoes "has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,clube_carrinho_guardar,clube_codigo_comanda_novo,clube_conta_em_conferencia,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_da_sessao,clube_membro_ativo,clube_mesa_da_sessao,clube_mesa_descontos,clube_mesa_ligar,clube_mesa_para_outra,clube_mesa_presente,clube_mesa_presente_da_sessao,clube_mesa_previa,clube_mesa_trocar,clube_ofertas_descadastrar,clube_pontos_lotes,clube_pontos_vencer,clube_recebe_ofertas,clube_versao_vigente,fim_do_aviso,hoje_na_loja,loja_autor_tecnico,loja_codigo_tentar,loja_codigo_usar,loja_conta_apagar_clube,loja_conta_apagar_vinculos,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere,loja_funcionario_da_conta,loja_na_entrega_suspensa,site_slug,situacao_de_venda,turno_em" ] || falha "papel da loja executa outra função"
 [ "$(funcoes "p.prosecdef AND has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,clube_carrinho_guardar,clube_codigo_comanda_novo,clube_conta_em_conferencia,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_da_sessao,clube_mesa_da_sessao,clube_mesa_descontos,clube_mesa_ligar,clube_mesa_para_outra,clube_mesa_presente,clube_mesa_presente_da_sessao,clube_mesa_previa,clube_mesa_trocar,clube_ofertas_descadastrar,clube_pontos_vencer,clube_recebe_ofertas,loja_autor_tecnico,loja_codigo_tentar,loja_codigo_usar,loja_conta_apagar_clube,loja_conta_apagar_vinculos,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere,loja_funcionario_da_conta,loja_na_entrega_suspensa" ] || falha "papel da loja executa outra função do sistema (SECURITY DEFINER)"
 [ "$(sql "SELECT count(*) FROM pg_roles WHERE rolname IN ('erp_site', 'erp_site_orcamento', 'erp_loja') AND 'log_error_verbosity=terse' = ANY (rolconfig)")" = 3 ] || falha "papéis do site e da loja sem registro de erro curto"
-# Totem de autoatendimento (decisão 0066, migração 0118, PR T1a): o papel erp_totem existe sem login (a senha só chega no
-# T3a, com o app do totem) e executa só as funções do aparelho, desde a 0121 também a batida (SECURITY DEFINER, estreitas;
-# a gestão e o worker não, nas linhas acima). NENHUMA tabela (revisão do PR 430, B5): nem a auditoria direto (a recusa de acesso vai pela função, com o
-# autor técnico), nem o contador limite_tentativa (o limite por IP fica dentro da função de pareamento); sem tabela temporária.
+# Totem de autoatendimento (decisão 0066, migração 0118, PR T1a): o papel erp_totem entra com a senha do servidor
+# (ERP_SENHA_TOTEM, a do erp.env; desde o PR do totem na homologação) e executa só as funções do aparelho, desde a 0121 também a batida (SECURITY
+# DEFINER, estreitas; a gestão e o worker não, nas linhas acima). NENHUMA tabela (revisão do PR 430, B5): nem a auditoria
+# direto (a recusa de acesso vai pela função, com o autor técnico), nem o contador limite_tentativa (o limite por IP fica
+# dentro da função de pareamento); sem tabela temporária.
 tabelas_do_totem() { sql "SELECT coalesce(string_agg(c.relname, ',' ORDER BY c.relname), '') FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'v', 'm', 'p') AND has_table_privilege('erp_totem', c.oid, '$1')"; }
-[ "$(sql "SELECT rolcanlogin FROM pg_roles WHERE rolname = 'erp_totem'")" = f ] || falha "papel do totem ausente ou com login antes do T3a"
+[ "$(sql "SELECT rolcanlogin FROM pg_roles WHERE rolname = 'erp_totem'")" = t ] || falha "papel do totem ausente ou sem login (ERP_SENHA_TOTEM)"
+# Entrando de verdade, pela senha: é o erp_totem, executa a função do aparelho e não lê nem grava tabela nenhuma (cada recusa
+# POR PERMISSÃO, como as do Clube abaixo). Pelo nome "banco" (a rede do compose, como o contêiner do totem entra), e não por
+# 127.0.0.1: na imagem do PostgreSQL, o 127.0.0.1 de dentro do próprio contêiner entra sem conferir a senha (trust); pela
+# rede, a senha é conferida (scram-sha-256). Senha errada não entra.
+como_totem() { PGPASSWORD="$(grep '^ERP_SENHA_TOTEM=' "$TEMP/erp.env" | cut -d= -f2)" compose exec -T -e PGPASSWORD banco psql -h banco -U erp_totem -d erp -tA -v ON_ERROR_STOP=1 -c "$1"; }
+[ "$(como_totem "SELECT current_user")" = erp_totem ] || falha "o totem não entrou com a senha do servidor"
+[ "$(como_totem "SELECT count(*) FROM totem_do_token(repeat('0', 64))")" = 0 ] || falha "o totem não executa a função do aparelho"
+senha_errada="$(compose exec -T -e PGPASSWORD=senha-errada-do-ensaio banco psql -h banco -U erp_totem -d erp -tA -c "SELECT 1" 2>&1)" && falha "o totem entrou com a senha errada"
+grep -q "password authentication failed" <<<"$senha_errada" || falha "o totem com a senha errada foi recusado por outro motivo ($senha_errada)"
+for consulta in "SELECT count(*) FROM totem" "SELECT count(*) FROM totem_codigo" "SELECT count(*) FROM totem_tentativa" "SELECT count(*) FROM produto" \
+  "SELECT count(*) FROM auditoria" "SELECT count(*) FROM usuario" "SELECT count(*) FROM limite_tentativa" "INSERT INTO auditoria (acao, resultado) SELECT 'x', 'x' WHERE false" \
+  "UPDATE totem SET nome = nome WHERE false" "DELETE FROM limite_tentativa WHERE false" "CREATE TEMP TABLE intrusa_do_totem (x int)"; do
+  if saida="$(como_totem "$consulta" 2>&1)"; then falha "o totem conseguiu: $consulta"; fi
+  grep -qE "permission denied|permissão negada" <<<"$saida" || falha "o totem foi recusado por outro motivo ($saida): $consulta"
+done
 [ "$(funcoes "has_function_privilege('erp_totem', p.oid, 'EXECUTE')")" = "totem_acesso_recusado,totem_batimento,totem_do_token,totem_pareamento_tentar,totem_pareamento_usar" ] || falha "papel do totem executa outra função"
 [ "$(funcoes "p.prosecdef AND has_function_privilege('erp_totem', p.oid, 'EXECUTE')")" = "totem_acesso_recusado,totem_batimento,totem_do_token,totem_pareamento_tentar,totem_pareamento_usar" ] || falha "função do totem sem SECURITY DEFINER"
 for privilegio in SELECT INSERT UPDATE DELETE TRUNCATE; do
@@ -230,7 +253,7 @@ done
 # lê a última conexão.
 [ "$(sql "SELECT has_function_privilege('erp_worker', 'totem_sinal_vigiar(timestamptz)', 'EXECUTE') AND has_column_privilege('erp_app', 'totem_conexao', 'ultima_em', 'SELECT')")" = t ] || falha "o worker sem a vigia do sinal ou a gestão sem a última conexão"
 [ "$(sql "SELECT has_table_privilege('erp_worker', 'totem_conexao', 'SELECT') OR has_table_privilege('erp_worker', 'totem_sem_sinal', 'SELECT') OR has_table_privilege('erp_app', 'totem_conexao', 'UPDATE') OR has_table_privilege('erp_app', 'totem_sem_sinal', 'SELECT')")" = f ] || falha "o worker lê as tabelas do sinal do totem ou a gestão grava a conexão ou lê os episódios"
-ok "papel do totem (erp_totem) sem login, só com as cinco funções do aparelho e nenhuma tabela; a gestão não lê os resumos do totem nem grava a hora do código"
+ok "papel do totem (erp_totem) entra só com a senha do servidor, executa só as cinco funções do aparelho e não lê nem grava tabela nenhuma; a gestão não lê os resumos do totem nem grava a hora do código"
 # 2ª rodada da 0083: toda função que a loja alcança (as que ela executa, os gatilhos das tabelas que ela grava e os
 # gatilhos adiados) com o caminho de busca fixo, as temporárias por último.
 [ "$(funcoes "p.prolang IN (SELECT oid FROM pg_language WHERE lanname IN ('sql', 'plpgsql'))
@@ -299,7 +322,7 @@ recusado "não muda de login" "UPDATE usuario SET login = 'sistema.outro' WHERE 
 recusado "não é pessoa" "INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id) SELECT id, 'supervisor', (SELECT min(id) FROM unidade) FROM usuario WHERE login = 'sistema.loja_online'"
 recusado "não é pessoa" "INSERT INTO usuario_cpf (usuario_id, cpf_resumo, cpf_cifrado, por) SELECT id, repeat('a', 64), 'v1.a.b.c', id FROM usuario WHERE login = 'sistema.loja_online'"
 recusado usuario_login_com_letra "INSERT INTO usuario (nome, login) VALUES ('Ensaio', '4321')"
-como_worker() { compose exec -T -e PGPASSWORD="$(grep '^ERP_SENHA_WORKER=' "$TEMP/erp.env" | cut -d= -f2)" banco psql -h 127.0.0.1 -U erp_worker -d erp -tA -v ON_ERROR_STOP=1 -c "$1"; }
+como_worker() { PGPASSWORD="$(grep '^ERP_SENHA_WORKER=' "$TEMP/erp.env" | cut -d= -f2)" compose exec -T -e PGPASSWORD banco psql -h 127.0.0.1 -U erp_worker -d erp -tA -v ON_ERROR_STOP=1 -c "$1"; }
 como_worker "SELECT count(*) FROM usuario" >/dev/null || falha "worker não lê a equipe"
 como_worker "SELECT count(*) FROM usuario_cpf" 2>/dev/null && falha "o worker leu o CPF da equipe"
 # Decisão 0072, parte 3 (revisão do PR 381): o extrato de pontos do Clube só pelas funções e gatilhos do banco (SECURITY
@@ -549,7 +572,7 @@ como_loja "INSERT INTO loja_pedido_na_entrega (loja_pedido_id, forma, valor_cent
 sem_permissao como_loja "SELECT count(*) FROM entrega_recebimento" "a loja leu o que o motoboy recebeu"
 sem_permissao como_loja "SELECT count(*) FROM entrega_recebimento_falta" "a loja leu a falta do motoboy"
 ok "pagar na entrega: a loja grava o pedido; a gestão lê e grava só o recebimento e a falta (só inserção); o worker não lê nada"
-compose up -d gestao loja site worker caddy
+compose up -d gestao loja site totem worker caddy
 curlk() { curl -sk --connect-to "$1:443:127.0.0.1:$PORTA_HTTPS" "${@:2}"; }
 for _ in $(seq 1 60); do
   saude="$(curlk gestao.localhost "https://gestao.localhost/api/saude" || true)"
@@ -564,13 +587,27 @@ cab="$(curlk gestao.localhost -D - -o /dev/null https://gestao.localhost/)"
 grep -qi '^x-robots-tag: noindex' <<<"$cab" || falha "sem X-Robots-Tag"
 grep -qi '^strict-transport-security' <<<"$cab" || falha "sem HSTS"
 grep -qi '^x-powered-by' <<<"$cab" && falha "mostra X-Powered-By"
-for app in loja site; do
+for app in loja site totem; do
   [ "$(curlk "$app.localhost" -o /dev/null -w '%{http_code}' "https://$app.localhost/")" = 200 ] || falha "$app não abriu"
 done
+# Totem (decisão 0066): a tela pelo HTTPS, com os cabeçalhos do Caddy e a página do totem (o título dela); o contêiner fica
+# "healthy" (a saúde do compose) e recebeu o papel restrito, nunca o do aplicativo (conferido lá dentro: a senha não sai).
+pagina_totem="$(curlk totem.localhost -D - https://totem.localhost/)"
+grep -qi '^x-robots-tag: noindex' <<<"$pagina_totem" || falha "o totem sem X-Robots-Tag"
+grep -qi '^strict-transport-security' <<<"$pagina_totem" || falha "o totem sem HSTS"
+grep -qi '^x-powered-by' <<<"$pagina_totem" && falha "o totem mostra X-Powered-By"
+grep -qF 'E-MOTION: autoatendimento' <<<"$pagina_totem" || falha "o endereço do totem não mostrou a página do totem"
+for _ in $(seq 1 60); do
+  [ "$(docker inspect -f '{{.State.Health.Status}}' "$(compose ps -q totem)" 2>/dev/null || true)" = healthy ] && break
+  sleep 2
+done
+[ "$(docker inspect -f '{{.State.Health.Status}}' "$(compose ps -q totem)")" = healthy ] || falha "o contêiner do totem não ficou healthy"
+compose exec -T totem sh -c 'case "$DATABASE_URL" in postgres://erp_totem:?*@banco:5432/erp) exit 0 ;; esac; exit 1' \
+  || falha "o totem não recebeu o papel erp_totem"
 [ "$(curl -s -o /dev/null -w '%{http_code}' --connect-to "gestao.localhost:80:127.0.0.1:$PORTA_HTTP" http://gestao.localhost/)" = 308 ] || falha "HTTP não manda para HTTPS"
 # A loja lê o banco pelo papel dela (decisão 0059): o cardápio da loja online responde.
 [ "$(curlk loja.localhost -o /dev/null -w '%{http_code}' https://loja.localhost/api/loja/cardapio)" = 200 ] || falha "a loja não leu o cardápio pelo papel erp_loja"
-ok "cabeçalhos de segurança, loja e site no ar, HTTP vai para HTTPS; a loja lê pelo papel erp_loja"
+ok "cabeçalhos de segurança, loja, site e totem no ar (totem healthy, com o papel erp_totem), HTTP vai para HTTPS; a loja lê pelo papel erp_loja"
 
 corpo='{"login":"dono.ensaio","senha":"senha-do-ensaio-123"}'
 r="$(curlk gestao.localhost -D - -o "$TEMP/resp" -H 'content-type: application/json' -H 'origin: https://gestao.localhost' -d "$corpo" https://gestao.localhost/api/sessao)"

@@ -243,8 +243,8 @@ do totem (PR 431); estas são a H35 e a **H37**. O que entrou:
   valem para ele. É o autor das tentativas de pareamento que não batem com nenhum código e das recusas de acesso do totem.
 - **Papel de banco `erp_totem`** (`permissoesDoTotem`, `papeis-regras.ts`): só as quatro funções do aparelho (parear em duas
   etapas, achar pelo token e registrar a recusa de acesso) e **nenhuma tabela**: nem a auditoria direto, nem o contador
-  `limite_tentativa`. Fica **sem login** até o PR T3a (que gera `ERP_SENHA_TOTEM` no servidor). Cardápio, pedido e pagamento
-  entram nos PRs seguintes.
+  `limite_tentativa`. Ficou **sem login** até o PR "Totem na homologação" (adendo abaixo), que passou a gerar
+  `ERP_SENHA_TOTEM` no servidor. Cardápio, pedido e pagamento entram nos PRs seguintes.
 
 Hipóteses (para o "ok" do responsável):
 - **H35** Quem gerencia os totens (cadastrar, gerar o código, ver e revogar; ação `totens.gerenciar`): **os sócios (investidor
@@ -263,6 +263,30 @@ Hipóteses (para o "ok" do responsável):
     passar (não é defesa do código; é só para o banco não encher);
   - a tentativa fica presa ao aparelho que a começou (o resumo do token). Quem tiver o papel do totem e chamar a segunda etapa
     com o número de outra tentativa não consegue nada: a tentativa continua esperando o dono.
+
+## Adendo (25/12/2026): o totem na homologação (PR "Totem na homologação", branch `feat/totem-homologacao`)
+Sem regra nova de negócio nem migração; só infraestrutura, pelas regras de sempre (decisões 0014 e 0067).
+- **Endereço:** `https://totem.<domínio>`, hoje **`https://totem.187-53-114-38.sslip.io`**, com HTTPS e os cabeçalhos do Caddy
+  como a gestão, a loja e o site (`noindex`, HSTS, sem `X-Powered-By`). A tela abre com a **fonte FICTÍCIA** (marca "Dados de
+  exemplo"): nada do que aparece ali é real e o Pix "paga" sozinho, como no `pnpm dev`. A fonte real entra no T2a.
+- **Serviço `totem`** no `infra/homologacao/compose.yml`, da mesma imagem (`pnpm build` já monta o totem), porta 3003 só na
+  rede interna, com saúde do contêiner (`healthcheck`). O atualizador sobe o totem e confere a página antes de dar a versão
+  por boa; se algo falha, volta tudo para a versão anterior (o Caddy traz o totem junto). A restauração do backup também o liga.
+- **`ERP_SENHA_TOTEM`**: gerada **no servidor**, uma vez, em `/opt/erp/segredos/erp.env` (só root), pelo `atualizar.sh` (servidor
+  que já existe) e pelo `preparar-servidor.sh` (servidor novo), como a `ERP_SENHA_LOJA`. O `papeis.ts` (no "migrar") liga o
+  login do `erp_totem` com ela; o contêiner do totem recebe o endereço do banco com esse papel (nunca o do aplicativo). Nunca
+  no Git, no GitHub nem no chat. No desenvolvimento e nos testes, `ERP_SENHA_TOTEM` ou a senha sorteada em `.env.site` (fora do
+  Git); obras em paralelo no mesmo PostgreSQL usam a mesma, por exemplo `ERP_SENHA_TOTEM=senha-local-paralela-totem` (o papel é
+  do PostgreSQL inteiro, como o `erp_loja`). O `pnpm dev` liga o login (`DATABASE_URL_TOTEM`) e o teste de tela dos totens na
+  gestão pareia por ele.
+- **No servidor real não há nada a fazer à mão:** quando o PR for juntado na `main` e o CI passar, o fluxo de sempre marca a
+  branch `homologacao` e o atualizador do servidor (roda sozinho a cada minuto; `erp atualizar` só adianta) gera a senha,
+  monta, migra e sobe o totem. Isso é a **homologação, não a produção**: nada vai para a produção sem "Publique tudo".
+- **Evidência:** `ensaio-local.sh` (CI "Ensaio da homologação (Docker)"): o `erp_totem` entra com a senha do `erp.env`, executa a
+  função do aparelho, não lê nem grava tabela nenhuma (cada recusa por permissão) e não entra com senha errada; o endereço do
+  totem responde pelo HTTPS com os cabeçalhos e o título da tela; o contêiner fica `healthy` com o papel restrito.
+  `conferir-variaveis.sh`: a senha é criada num servidor antigo e num novo. `ensaio-atualizador.sh`: a volta deixa o totem na
+  versão anterior. `totem-login.teste.ts`: o login local do `erp_totem`.
 
 ## Adendo (25/12/2026): PR T1b, o batimento e o "totem sem sinal" (H50 a H54, HIPÓTESES para o "ok")
 Construído no PR T1b (branch `feat/totem-t1b-batimento`, migração **0121**), pelas regras de sempre. As H35 a H49 ficam

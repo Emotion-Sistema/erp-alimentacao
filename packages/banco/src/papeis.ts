@@ -14,11 +14,12 @@
  *               DEFINER; DELETE só nos contadores e na exclusão a pedido da conta do cliente; sem tabela temporária
  *               (2ª rodada da 0083).
  *   erp_totem:  o totem de autoatendimento (decisão 0066, migração 0118): só as funções do aparelho (parear, achar,
- *               recusar e, desde a 0121, a batida), nenhuma tabela (permissoesDoTotem em papeis-regras.ts). Sem
- *               ERP_SENHA_TOTEM fica sem login: o app do totem só chega no PR T3a, que passa a gerar a senha no servidor.
+ *               recusar e, desde a 0121, a batida), nenhuma tabela (permissoesDoTotem em papeis-regras.ts). A senha
+ *               ERP_SENHA_TOTEM é gerada no servidor (preparar-servidor.sh e atualizar.sh) desde que o app do totem
+ *               entrou na homologação.
  * As senhas vêm do servidor (/opt/erp/segredos/erp.env) por variável; nunca do Git.
- * ERP_SENHA_SITE e ERP_SENHA_SITE_ORCAMENTO podem faltar num servidor antigo (o atualizar.sh gera as que
- * faltam): aí o papel existe sem login e o site mostra o cardápio (ou o formulário) como indisponível, sem
+ * ERP_SENHA_SITE, ERP_SENHA_SITE_ORCAMENTO, ERP_SENHA_LOJA e ERP_SENHA_TOTEM podem faltar num servidor antigo (o
+ * atualizar.sh gera as que faltam): aí o papel existe sem login e o site mostra o cardápio (ou o formulário) como indisponível, sem
  * derrubar a implantação.
  */
 import pg from "pg";
@@ -40,7 +41,7 @@ const SENHAS_DO_SITE: Record<string, string> = {
   erp_site_orcamento: process.env.ERP_SENHA_SITE_ORCAMENTO ?? "",
   // A loja pública (decisão 0059). Num servidor antigo sem a senha, o atualizar.sh gera; sem ela, o papel fica sem login.
   erp_loja: process.env.ERP_SENHA_LOJA ?? "",
-  // O totem de autoatendimento (decisão 0066). Até o app do totem existir (PR T3a), a senha não é gerada: fica sem login.
+  // O totem de autoatendimento (decisão 0066). O mesmo da loja: sem a senha, o papel fica sem login.
   erp_totem: process.env.ERP_SENHA_TOTEM ?? "",
 };
 for (const [papel, senha] of Object.entries(SENHAS_DO_SITE)) if (senha) PAPEIS[papel] = senha;

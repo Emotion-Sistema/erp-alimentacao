@@ -69,6 +69,7 @@ ERP_SENHA_WORKER=$(openssl rand -hex 24)
 ERP_SENHA_SITE=$(openssl rand -hex 24)
 ERP_SENHA_SITE_ORCAMENTO=$(openssl rand -hex 24)
 ERP_SENHA_LOJA=$(openssl rand -hex 24)
+ERP_SENHA_TOTEM=$(openssl rand -hex 24)
 ERP_CHAVE_SEGREDOS=$(openssl rand -base64 32)
 ERP_PIX_SIMULADOR_SEGREDO=$(openssl rand -hex 32)
 ERP_PIX_SIMULADOR_CODIGO=$(openssl rand -hex 8)
@@ -83,6 +84,8 @@ grep -q '^ERP_SENHA_SITE=' "$RAIZ/segredos/erp.env" || echo "ERP_SENHA_SITE=$(op
 grep -q '^ERP_SENHA_SITE_ORCAMENTO=' "$RAIZ/segredos/erp.env" || echo "ERP_SENHA_SITE_ORCAMENTO=$(openssl rand -hex 24)" >> "$RAIZ/segredos/erp.env"
 # Papel da loja pública (E27 parte 3, decisão 0059): o mesmo, para servidor mais antigo.
 grep -q '^ERP_SENHA_LOJA=' "$RAIZ/segredos/erp.env" || echo "ERP_SENHA_LOJA=$(openssl rand -hex 24)" >> "$RAIZ/segredos/erp.env"
+# Papel do totem de autoatendimento (decisão 0066, migração 0118): o mesmo, para servidor mais antigo.
+grep -q '^ERP_SENHA_TOTEM=' "$RAIZ/segredos/erp.env" || echo "ERP_SENHA_TOTEM=$(openssl rand -hex 24)" >> "$RAIZ/segredos/erp.env"
 # Simulador do Pix da loja online (E27): o mesmo, para servidor mais antigo.
 grep -q '^ERP_PIX_SIMULADOR_SEGREDO=' "$RAIZ/segredos/erp.env" || echo "ERP_PIX_SIMULADOR_SEGREDO=$(openssl rand -hex 32)" >> "$RAIZ/segredos/erp.env"
 grep -q '^ERP_PIX_SIMULADOR_CODIGO=' "$RAIZ/segredos/erp.env" || echo "ERP_PIX_SIMULADOR_CODIGO=$(openssl rand -hex 8)" >> "$RAIZ/segredos/erp.env"

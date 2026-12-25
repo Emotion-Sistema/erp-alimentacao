@@ -1,7 +1,21 @@
 import { criarBanco, sql, type Banco } from "@erp/banco";
 import { randomUUID } from "node:crypto";
 import { TOTP } from "otpauth";
-import { confirmarSegundoFator, DINHEIRO, encerrarSemPagamento, entrar, exigeSegundoFator, iniciarSegundoFator, recontarEnvelope, semear, SENHA_DE_TESTE, type Ator } from "../src/index";
+import {
+  confirmarSegundoFator,
+  DINHEIRO,
+  EmissorFiscalSimulado,
+  encerrarSemPagamento,
+  entrar,
+  exigeSegundoFator,
+  iniciarSegundoFator,
+  recontarEnvelope,
+  rodarFiscal,
+  semear,
+  SENHA_DE_TESTE,
+  type Ator,
+  type NotaParaEmitir,
+} from "../src/index";
 import { LOGINS_TECNICOS } from "../src/usuarios-tecnicos";
 
 export function bancoDeTeste(): Banco {
@@ -125,7 +139,7 @@ export async function bancoDoTotem(db: Banco): Promise<Banco> {
 /**
  * Pareamento do totem (migração 0118): as janelas dos limites (10 minutos por IP, 15 minutos somando todas) são do banco
  * inteiro. Antes de cada teste que depende delas, as tentativas já gravadas saem da janela (recuam 16 minutos) e o aviso de
- * muitos erros sai da janela de uma hora (recua 61 minutos). Só no banco de teste e só pelo usuário dos testes (superusuário), com os gatilhos desligados nesta
+ * muitos erros sai da janela de uma hora (recua 61 minutos); a contagem de códigos gerados por pessoa na hora recomeça. Só no banco de teste e só pelo usuário dos testes (superusuário), com os gatilhos desligados nesta
  * transação.
  */
 export async function zerarJanelaDoTotem(db: Banco) {
@@ -134,6 +148,11 @@ export async function zerarJanelaDoTotem(db: Banco) {
     await sql`SET LOCAL session_replication_role = replica`.execute(trx);
     await sql`UPDATE totem_tentativa SET criada_em = criada_em - interval '16 minutes' WHERE criada_em > now() - interval '16 minutes'`.execute(trx);
     await sql`UPDATE aviso SET criado_em = criado_em - interval '61 minutes' WHERE tipo = 'totem.pareamento_erros' AND criado_em > now() - interval '61 minutes'`.execute(trx);
+    // Revisão do PR 439 (B1): os códigos gerados por pessoa nesta hora (20 por hora, CODIGOS_DO_TOTEM_POR_HORA) também
+    // recomeçam. O sócio gerente gera quase todos os códigos do totens.teste.ts: sem isto, um teste a mais com ele (aqui
+    // ou noutro arquivo, que roda antes pela ordem embaralhada) estourava o limite no meio. O limite em si tem um teste
+    // próprio, com uma pessoa só dele. São contadores (a contagem do app também apaga os vencidos), não histórico.
+    await sql`DELETE FROM limite_tentativa WHERE chave LIKE 'totem_codigo:gerar:%'`.execute(trx);
   });
 }
 
@@ -294,3 +313,49 @@ export const telefoneDeTeste = () => `329${String(++telefoneDaRodada % 100_000_0
 /** Um complemento de endereço único (o endereço do Clube é comparado pelo CEP, número e complemento, H44). */
 let complementoDaRodada = 0;
 export const complementoDeTeste = () => `Apto ${randomUUID().slice(0, 8)}-${++complementoDaRodada}`;
+
+// ---------------------------------------------------------------- a nota fiscal do pedido (emissor simulado)
+
+/**
+ * Liga a emissão de nota (decisão 0048) em todas as unidades enquanto `fn` roda e desliga no fim (os outros arquivos não
+ * pedem nota). Só o Pago feito com a emissão ligada pede a nota.
+ */
+export async function comNotaFiscal<T>(db: Banco, porUsuarioId: number, fn: () => Promise<T>): Promise<T> {
+  const ligar = (ligada: boolean) =>
+    sql`INSERT INTO fiscal_config (unidade_id, emissao_ligada, ambiente, regime, numeracao, por)
+      SELECT id, ${ligada}, 'homologacao', 'a_definir', 'provedor', ${porUsuarioId} FROM unidade`.execute(db);
+  await ligar(true);
+  try {
+    return await fn();
+  } finally {
+    await ligar(false);
+  }
+}
+
+const nuncaEstoura = () => new Promise<never>(() => undefined);
+/**
+ * A nota do pedido como foi ao emissor simulado: dá aos produtos do pedido que não têm o cadastro fiscal um FICTÍCIO (só o
+ * formato vale), roda o worker fiscal com o banco dado (o papel erp_worker, como no servidor) e devolve a última nota
+ * enviada e a situação. Erro se nenhuma nota foi enviada.
+ */
+export async function notaEnviadaDoPedido(db: Banco, worker: Banco, pedidoId: number, porUsuarioId: number): Promise<{ situacao: string; nota: NotaParaEmitir }> {
+  await sql`INSERT INTO produto_fiscal (produto_id, ncm, cfop, cst, origem, por)
+    SELECT DISTINCT i.produto_id, '12345678', '1234', '123', '9', ${porUsuarioId}::int
+    FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
+    WHERE r.pedido_id = ${pedidoId} AND NOT EXISTS (SELECT 1 FROM produto_fiscal f WHERE f.produto_id = i.produto_id)`.execute(db);
+  await rodarFiscal(worker, new EmissorFiscalSimulado(worker, { env: { NODE_ENV: "test" } }), { limiteEsgotado: nuncaEstoura, esperaSegundos: 0, perdidoSegundos: 0 });
+  const r = (
+    await sql<{ situacao: string; conteudo: NotaParaEmitir }>`
+      SELECT s.situacao, e.conteudo FROM fiscal_documento d JOIN fiscal_documento_situacao s ON s.documento_id = d.id
+      JOIN fiscal_envio e ON e.documento_id = d.id AND e.operacao = 'emitir'
+      WHERE d.pedido_id = ${pedidoId} ORDER BY d.sequencia DESC, e.id DESC LIMIT 1`.execute(db)
+  ).rows[0];
+  if (!r) throw new Error(`Nenhuma nota enviada do pedido ${pedidoId}.`);
+  return { situacao: r.situacao, nota: r.conteudo };
+}
+
+/** Confere a nota: o desconto de cada item entre 0 e o valor dele, e a soma dos itens (mais o que ficou fora) o da nota. */
+export function descontoDaNotaFecha(nota: NotaParaEmitir): boolean {
+  const soma = nota.itens.reduce((t, i) => t + i.descontoCentavos, 0) + nota.descontoForaDosItensCentavos;
+  return soma === nota.descontoCentavos && nota.itens.every((i) => Number.isSafeInteger(i.descontoCentavos) && i.descontoCentavos >= 0 && i.descontoCentavos <= i.totalCentavos);
+}
