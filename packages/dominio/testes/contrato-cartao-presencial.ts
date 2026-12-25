@@ -6,12 +6,13 @@
  * supõe formato de aviso, nome de campo ou regra de adquirente: só o que a porta promete.
  *
  * Cobre: idempotência pela referência (de novo, ao mesmo tempo, com outro valor), aviso repetido, aviso com assinatura
- * inválida recusado, aviso fora de ordem e velho, cancelar × aprovar (antes, depois e ao mesmo tempo), o prazo (vencido e
- * "o tempo acabou" na maquininha), a recusa e a devolução inteira.
+ * inválida recusado, aviso fora de ordem e velho, cancelar × aprovar (antes, depois e ao mesmo tempo), o prazo (vencido,
+ * com e sem consulta antes da aprovação, e "o tempo acabou" na maquininha), a recusa e a devolução inteira.
  */
 import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
+  CobrancaPresencialJaTerminada,
   combinarSituacaoPresencial,
   situacaoPresencialValida,
   type AvisoPresencialConferido,
@@ -26,7 +27,10 @@ export interface ControlesDoTerminal {
   terminal: string;
   /** A menor validade (segundos) que o provedor aceita, para o teste do prazo esperar pouco. */
   validadeCurtaSegundos: number;
-  /** O cliente paga e a adquirente aprova. Devolve o aviso que ela mandaria. Recusa (erro) cobrança já terminada. */
+  /**
+   * O cliente paga e a adquirente aprova. Devolve o aviso que ela mandaria. Cobrança já terminada: devolve a situação final
+   * que existia, ou dá o erro `CobrancaPresencialJaTerminada` (nenhum outro erro é aceito).
+   */
   aprovar(referencia: string): Promise<{ situacao: SituacaoPresencial; aviso: AvisoRecebido }>;
   recusar(referencia: string): Promise<{ situacao: SituacaoPresencial; aviso: AvisoRecebido }>;
   /** O tempo do cliente na maquininha acaba agora. */
@@ -44,6 +48,16 @@ const autentico = (a: AvisoPresencialConferido) => {
   return a;
 };
 const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Tenta aprovar: nula só se o controle recusou por a cobrança já ter terminado; qualquer outro erro reprova o teste. */
+async function tentarAprovar(controles: ControlesDoTerminal, referencia: string) {
+  try {
+    return await controles.aprovar(referencia);
+  } catch (e) {
+    if (e instanceof CobrancaPresencialJaTerminada) return null;
+    throw e;
+  }
+}
 
 export function contratoDoProvedorCartaoPresencial(nome: string, montar: () => { provedor: ProvedorCartaoPresencial; controles: ControlesDoTerminal }) {
   describe(`contrato da porta do cartão presencial: ${nome}`, () => {
@@ -156,7 +170,7 @@ export function contratoDoProvedorCartaoPresencial(nome: string, montar: () => {
       await iniciar(ref);
       expect(await provedor.cancelarCobranca(ref)).toEqual({ situacao: "cancelado" });
       expect(await provedor.cancelarCobranca(ref)).toEqual({ situacao: "cancelado" });
-      const tentativa = await controles.aprovar(ref).catch(() => null);
+      const tentativa = await tentarAprovar(controles, ref);
       if (tentativa) expect(tentativa.situacao).toEqual({ situacao: "cancelado" });
       expect(await provedor.consultarCobranca(ref)).toEqual({ situacao: "cancelado" });
       // Iniciar de novo com a MESMA referência não reabre: é a mesma cobrança, cancelada.
@@ -178,7 +192,7 @@ export function contratoDoProvedorCartaoPresencial(nome: string, montar: () => {
       for (let i = 0; i < 20; i++) {
         const ref = novaReferencia();
         await iniciar(ref);
-        const [cancelada, aprovada] = await Promise.all([provedor.cancelarCobranca(ref), controles.aprovar(ref).catch(() => null)]);
+        const [cancelada, aprovada] = await Promise.all([provedor.cancelarCobranca(ref), tentarAprovar(controles, ref)]);
         const final = await provedor.consultarCobranca(ref);
         expect(["aprovado", "cancelado"]).toContain(final?.situacao);
         expect(cancelada).toEqual(final);
@@ -195,7 +209,7 @@ export function contratoDoProvedorCartaoPresencial(nome: string, montar: () => {
       const { situacao, aviso } = await controles.recusar(ref);
       expect(situacao).toEqual({ situacao: "recusado" });
       expect(autentico(await provedor.conferirAviso(aviso)).cobrancas[0]).toMatchObject({ referencia: ref, situacao: "recusado" });
-      const tentativa = await controles.aprovar(ref).catch(() => null);
+      const tentativa = await tentarAprovar(controles, ref);
       if (tentativa) expect(tentativa.situacao).toEqual({ situacao: "recusado" });
       expect(await provedor.cancelarCobranca(ref)).toEqual({ situacao: "recusado" });
       expect(await provedor.consultarCobranca(ref)).toEqual({ situacao: "recusado" });
@@ -207,10 +221,25 @@ export function contratoDoProvedorCartaoPresencial(nome: string, montar: () => {
       await iniciar(ref, 2_000, controles.validadeCurtaSegundos);
       await esperar(controles.validadeCurtaSegundos * 1_000 + 600);
       expect(await provedor.consultarCobranca(ref)).toEqual({ situacao: "expirado" });
-      const tentativa = await controles.aprovar(ref).catch(() => null);
+      const tentativa = await tentarAprovar(controles, ref);
       if (tentativa) expect(tentativa.situacao).toEqual({ situacao: "expirado" });
       expect(await provedor.cancelarCobranca(ref)).toEqual({ situacao: "expirado" });
       expect(await provedor.consultarCobranca(ref)).toEqual({ situacao: "expirado" });
+    });
+
+    it("prazo: vencida e SEM consulta antes, a aprovação atrasada dá 'expirado' e nada é aprovado", async () => {
+      const { provedor, controles } = montar();
+      const ref = novaReferencia();
+      await iniciar(ref, 2_000, controles.validadeCurtaSegundos);
+      await esperar(controles.validadeCurtaSegundos * 1_000 + 600);
+      // Ninguém consultou: é a própria aprovação que precisa ver o prazo vencido.
+      const tentativa = await tentarAprovar(controles, ref);
+      if (tentativa) {
+        expect(tentativa.situacao).toEqual({ situacao: "expirado" });
+        expect(autentico(await provedor.conferirAviso(tentativa.aviso)).cobrancas[0]).toMatchObject({ referencia: ref, situacao: "expirado" });
+      }
+      expect(await provedor.consultarCobranca(ref)).toEqual({ situacao: "expirado" });
+      expect(await provedor.cancelarCobranca(ref)).toEqual({ situacao: "expirado" });
     });
 
     it("o tempo acaba na maquininha: 'expirado' na hora, com aviso, e a aprovação atrasada não passa", async () => {
@@ -220,7 +249,7 @@ export function contratoDoProvedorCartaoPresencial(nome: string, montar: () => {
       const { situacao, aviso } = await controles.esgotarTempo(ref);
       expect(situacao).toEqual({ situacao: "expirado" });
       expect(autentico(await provedor.conferirAviso(aviso)).cobrancas[0]).toMatchObject({ referencia: ref, situacao: "expirado" });
-      const tentativa = await controles.aprovar(ref).catch(() => null);
+      const tentativa = await tentarAprovar(controles, ref);
       if (tentativa) expect(tentativa.situacao).toEqual({ situacao: "expirado" });
       expect(await provedor.consultarCobranca(ref)).toEqual({ situacao: "expirado" });
     });

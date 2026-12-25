@@ -467,6 +467,11 @@ Hipóteses (para o "ok" do responsável):
   novo (referência nova) ou pagar com Pix. "Cancelar" no totem cancela no terminal. O pedido que for cancelado depois de
   pago devolve pela porta (a mesma devolução automática do pedido online). O cartão presencial só aparece no totem com o
   provedor configurado e o terminal cadastrado; sem isso, só Pix.
+  Para esse PR (revisão do PR 458):
+  - **B1**: antes de liberar o pedido, o motor compara o `pagamento.valorCentavos` aprovado com o valor da cobrança gravada;
+    diferente, não libera e alerta (como o "valor_diferente" do Pix);
+  - **B4**: definir qual papel chama `iniciarCobranca` na homologação: o `erp_totem` não tem acesso às tabelas do simulador
+    (H87), então ou o servidor do totem fala com o provedor por outro papel, ou o simulador ganha funções estreitas.
 - **H87** O simulador **nunca liga em produção** (a mesma trava do Pix e do cartão online). As tabelas dele ficam no banco
   como as do Pix simulado, **sem permissão nenhuma para a loja, o site e o totem** (só a gestão e o worker, pela regra de
   sempre). **Todo adaptador de adquirente passa pelo mesmo contrato de testes** do simulador antes de ser ligado.

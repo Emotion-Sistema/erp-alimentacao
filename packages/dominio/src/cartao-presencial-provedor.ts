@@ -2,8 +2,8 @@
  * A porta do CARTÃO PRESENCIAL (Totem T5, primeira parte; decisão 0066, H10, H33 e H80 a H87): a maquininha (ou pinpad) ao
  * lado do totem, comandada pelo nosso sistema. Nenhuma adquirente foi escolhida (as respostas às perguntas de
  * `cerebro/frentes/totens-pesquisa/perguntas-para-adquirentes.md` ainda não voltaram) e o aparelho não foi testado na loja
- * (RC-04). Por isso o sistema conversa com ela SÓ por esta interface, com o mínimo que as perguntas eliminatórias pedem
- * (1, 2, 5, 6, 9, 11 e 19):
+ * (RC-04). Por isso o sistema conversa com ela SÓ por esta interface, com o mínimo que pedem as perguntas eliminatórias
+ * (as marcadas com ★, de 1 a 6) e mais as 9, 11 e 19, que esta porta também exige:
  *   1. INICIAR uma cobrança num terminal: o valor em centavos e a NOSSA referência, que é a chave de idempotência (a
  *      mesma referência nunca cobra duas vezes; pergunta 9);
  *   2. CONSULTAR a situação pela referência (quando o aviso se perde; perguntas 6 e 12);
@@ -79,6 +79,18 @@ export interface ProvedorCartaoPresencial extends Pick<ProvedorDePagamento, "nom
    */
   cancelarCobranca(referencia: string): Promise<SituacaoPresencial | null>;
   conferirAviso(aviso: AvisoRecebido): Promise<AvisoPresencialConferido>;
+}
+
+/**
+ * O erro que um controle de teste (ou um adaptador) pode dar ao tentar aprovar uma cobrança que JÁ terminou (cancelada,
+ * recusada, expirada). É o único erro que o contrato de testes aceita nessa hora: qualquer outro (chave duplicada, falha do
+ * banco) reprova. O simulador não usa: ele devolve a situação final que já existia.
+ */
+export class CobrancaPresencialJaTerminada extends Error {
+  constructor(readonly situacao: SituacaoFinalPresencial["situacao"]) {
+    super(`A cobrança já terminou (${situacao}).`);
+    this.name = "CobrancaPresencialJaTerminada";
+  }
 }
 
 export type AmbienteDoCartaoPresencial = Ambiente & Partial<Record<"ERP_CARTAO_PRESENCIAL_PROVEDOR", string>>;
