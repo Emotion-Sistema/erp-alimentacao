@@ -8,8 +8,21 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { sql } from "@erp/banco";
 import { type Banco } from "@erp/banco";
 import {
+  abrirCaixa,
   abrirPedido,
+  calcularConta,
   cardapioDaUnidade,
+  celularEstaNaMesa,
+  criarTerminal,
+  criarUsuario,
+  cuidarDoCelular,
+  enviarRodada,
+  entrarNaMesa as entrarNaMesaPeloDominio,
+  lancarItem,
+  receberPagamento,
+  SENHA_DE_TESTE,
+  situacaoDoCaixa,
+  verPedido,
   chaveDoLimite,
   contaDaSessao,
   cpfFicticio,
@@ -34,7 +47,6 @@ import {
   bancoDeTeste,
   complementoDeTeste,
   dadosPessoaisNaResposta,
-  naMesmaJanela,
   prepararDados,
   telefoneDeTeste,
 } from "../../../packages/dominio/testes/apoio";
@@ -44,6 +56,10 @@ let db: Banco;
 let lojaDb: Banco;
 let atendente: Ator;
 let supervisor: Ator;
+let cozinheira: Ator;
+let gerente: Ator;
+/** A loja (unidade) só deste arquivo: as mesas dele não são as de outros arquivos (revisão do PR 464, N1). */
+let unidadeId: number;
 let produtoId: number;
 const BASE = "http://localhost:3001";
 
@@ -53,9 +69,18 @@ beforeAll(async () => {
   // A mesa roda no papel restrito da loja (erp_loja, decisão 0059), com as permissões da implantação.
   lojaDb = await bancoDaLoja(db);
   api.usarBanco(() => lojaDb);
-  const gerente = await atorDoCargo(db, "gerente_geral");
-  atendente = await atorDoCargo(db, "atendente");
-  supervisor = await atorDoCargo(db, "supervisor");
+  gerente = await atorDoCargo(db, "gerente_geral");
+  // Uma loja só deste arquivo, aberta o dia todo, com os mesmos funcionários fictícios trabalhando nela. Antes as mesas
+  // eram as da loja de teste, que outros arquivos também usam: o mesa-qr.teste.ts deixava a comanda da m6 com 30
+  // celulares (o máximo) e, conforme a ordem dos arquivos, o entrar daqui recebia 409 (revisão do PR 464, N1).
+  unidadeId = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, 'Loja da API da mesa' FROM unidade WHERE id = ${gerente.unidadeId} RETURNING id`.execute(db)).rows[0]!.id;
+  await sql`INSERT INTO horario_unidade (unidade_id, dia, aberta, abre, ultimo_pedido, fecha)
+    SELECT ${unidadeId}, d, true, '00:00', '24:00', '24:00' FROM generate_series(1, 7) d
+    ON CONFLICT (unidade_id, dia) DO UPDATE SET aberta = true, abre = '00:00', ultimo_pedido = '24:00', fecha = '24:00'`.execute(db);
+  await sql`INSERT INTO turno (unidade_id, nome, inicio, fim) VALUES (${unidadeId}, 'Dia todo', '00:00', '24:00')`.execute(db);
+  atendente = { ...(await atorDoCargo(db, "atendente")), unidadeId };
+  supervisor = { ...(await atorDoCargo(db, "supervisor")), unidadeId };
+  cozinheira = { ...(await atorDoCargo(db, "cozinheira")), unidadeId };
   const cat = (await salvarCategoria(db, gerente, { nome: "API da mesa" })).id;
   const chapa = (
     await salvarTipoDeProducao(db, gerente, {
@@ -191,7 +216,7 @@ describe("API pública da mesa", () => {
     const { codigo } = await gerarQrDaMesa(db, supervisor, { mesa: "m10" });
     // Sem ter entrado (foto do QR): um aviso por mesa e motivo a cada 5 minutos.
     for (let i = 0; i < 2; i++) expect((await chamar(api.chamar, codigo, { corpo: JSON.stringify({ motivo: "conta" }) })).status).toBe(200);
-    const semEntrar = await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = 'mesa.chamado' AND dados->>'mesa' = 'm10'`.execute(db);
+    const semEntrar = await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = 'mesa.chamado' AND dados->>'mesa' = 'm10' AND unidade_id = ${unidadeId}`.execute(db);
     expect(semEntrar.rows[0]!.n).toBe(1);
     await abrirPedido(db, atendente, { tipo: "mesa", mesa: "m10" });
     const e = await chamar(api.entrar, codigo, { corpo: JSON.stringify({ nome: "Caio" }) });
@@ -200,7 +225,7 @@ describe("API pública da mesa", () => {
     expect((await chamar(api.lancar, codigo, { cookie, corpo: JSON.stringify({ chave: "api-mesa-chamar-1", produtoId, quantidade: 1 }) })).status).toBe(200);
     const fim = await chamar(api.encerrei, codigo, { cookie, corpo: "{}" });
     expect(fim.status, await fim.clone().text()).toBe(200);
-    const depois = await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = 'mesa.chamado' AND dados->>'mesa' = 'm10'`.execute(db);
+    const depois = await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = 'mesa.chamado' AND dados->>'mesa' = 'm10' AND unidade_id = ${unidadeId}`.execute(db);
     expect(depois.rows[0]!.n).toBe(2);
   });
 
@@ -273,17 +298,20 @@ describe("API pública da mesa", () => {
   });
 
   it("limite de requisições por mesa: passou do máximo, 429", async () => {
-    // O limite conta por janela de minuto fixa (date_trunc no relógio do banco): se as 21 chamadas atravessassem a virada
-    // do minuto, a contagem recomeçava e a 21ª dava 404 (falhou assim na suíte de 16/12/2026; reproduzido começando a 20 ms
-    // da virada). Perto da virada espera o minuto novo, e se mesmo assim virar no meio, de novo com outra mesa.
-    const status = await naMesmaJanela(db, ["minuto"], async () => {
+    // Sem IP conhecido (aqui não há o nosso proxy), a mesa conta todos os pedidos. O relógio do limite fica fixo num minuto
+    // só deste teste: antes, se as chamadas atravessassem a virada do minuto, a contagem recomeçava (falhou assim na suíte
+    // de 16/12/2026).
+    api.usarRelogioDoLimite(() => new Date(Date.UTC(2098, 0, 1, 0, 0, 30)));
+    try {
+      const maximo = api.LIMITES_DA_MESA.chamar.mesa;
       const codigo = codigoQualquer();
       const st: number[] = [];
-      for (let i = 0; i < 21; i++) st.push((await chamar(api.chamar, codigo, { corpo: JSON.stringify({ motivo: "conta" }) })).status);
-      return st;
-    });
-    expect(status.slice(0, 20).every((s) => s === 404)).toBe(true);
-    expect(status[20]).toBe(429);
+      for (let i = 0; i <= maximo; i++) st.push((await chamar(api.chamar, codigo, { corpo: JSON.stringify({ motivo: "conta" }) })).status);
+      expect(st.slice(0, maximo).every((x) => x === 404)).toBe(true);
+      expect(st[maximo]).toBe(429);
+    } finally {
+      api.usarRelogioDoLimite(() => undefined);
+    }
   });
 });
 
@@ -400,12 +428,75 @@ describe("limite da mesa por grupo de rota (G1)", () => {
     const chamarIp = await vezes(L.chamar.ip + 1, () => chamar(api.chamar, codigoQualquer(), { ip: ipDoChamar, corpo: JSON.stringify({ motivo: "conta" }) }));
     expect(chamarIp.slice(0, -1).every((x) => x === 404)).toBe(true);
     expect(chamarIp.at(-1)).toBe(429);
-    // Três celulares da mesa, cada um do seu IP: 10 + 10 chamados passam (o máximo da mesa é 20), o 21º da mesa é barrado.
-    const [a, b, c] = [await entrarNaMesa(codigoDaMesa, "Gil"), await entrarNaMesa(codigoDaMesa, "Hugo"), await entrarNaMesa(codigoDaMesa, "Iara")];
-    const deA = await vezes(L.chamar.celular, () => chamar(api.chamar, codigoDaMesa, { ip: novoIp(), cookie: a, corpo: JSON.stringify({ motivo: "conta" }) }));
-    const deB = await vezes(L.chamar.mesa - L.chamar.celular, () => chamar(api.chamar, codigoDaMesa, { ip: novoIp(), cookie: b, corpo: JSON.stringify({ motivo: "conta" }) }));
-    expect([...deA, ...deB].every((x) => x === 200)).toBe(true);
-    expect((await chamar(api.chamar, codigoDaMesa, { ip: novoIp(), cookie: c, corpo: JSON.stringify({ motivo: "conta" }) })).status).toBe(429);
+    // Celulares da mesa, cada um do seu IP, cada um até o próprio máximo: juntos chegam ao máximo da mesa, e o chamado
+    // seguinte, de outro celular, é barrado.
+    const celulares = L.chamar.mesa / L.chamar.celular;
+    expect(Number.isInteger(celulares)).toBe(true);
+    for (let i = 0; i < celulares; i++) {
+      const cel = await entrarNaMesa(codigoDaMesa, `Gil ${i + 1}`);
+      const st = await vezes(L.chamar.celular, () => chamar(api.chamar, codigoDaMesa, { ip: novoIp(), cookie: cel, corpo: JSON.stringify({ motivo: "conta" }) }));
+      expect(st.every((x) => x === 200)).toBe(true);
+    }
+    const ultimo = await entrarNaMesa(codigoDaMesa, "Iara");
+    expect((await chamar(api.chamar, codigoDaMesa, { ip: novoIp(), cookie: ultimo, corpo: JSON.stringify({ motivo: "conta" }) })).status).toBe(429);
+  });
+
+  it("em todo grupo o limite da mesa fica acima do do IP: um IP sozinho, por mais vezes que entre, não fecha a mesa (B4)", async () => {
+    for (const [grupo, l] of Object.entries(L)) expect(l.ip, grupo).toBeLessThan(l.mesa);
+    // A prova no chamar: o mesmo IP entra várias vezes e chama com cada celular até o IP ser barrado.
+    const atacante = novoIp();
+    const vezesQueEntra = Math.ceil(L.chamar.ip / L.chamar.celular) + 1;
+    const st: number[] = [];
+    for (let i = 0; i < vezesQueEntra; i++) {
+      const cel = await entrarNaMesa(codigoDaMesa, `Rui ${i + 1}`, atacante);
+      st.push(...(await vezes(L.chamar.celular, () => chamar(api.chamar, codigoDaMesa, { ip: atacante, cookie: cel, corpo: JSON.stringify({ motivo: "conta" }) }))));
+    }
+    expect(st.slice(0, L.chamar.ip).every((x) => x === 200)).toBe(true);
+    expect(st.slice(L.chamar.ip).every((x) => x === 429)).toBe(true);
+    expect(await contagemDe(chaveDoLimite("mesa:chamar:mesa", codigoDaMesa))).toBe(L.chamar.ip);
+    // O cliente da mesa, de outro IP, ainda chama.
+    const cliente = await entrarNaMesa(codigoDaMesa, "Sara");
+    expect((await chamar(api.chamar, codigoDaMesa, { ip: novoIp(), cookie: cliente, corpo: JSON.stringify({ motivo: "conta" }) })).status).toBe(200);
+  });
+
+  it("celular tirado da mesa e comanda paga não contam mais na mesa (B6)", async () => {
+    const outraMesa = await gerarQrDaMesa(db, supervisor, { mesa: "m5" });
+    const { pedidoId } = await abrirPedido(db, atendente, { tipo: "mesa", mesa: "m5" });
+    const tirado = await entrarNaMesaPeloDominio(db, outraMesa.codigo, { nome: "Tito" });
+    const pagante = await entrarNaMesaPeloDominio(db, outraMesa.codigo, { nome: "Pia" });
+    for (const c of [tirado, pagante]) expect(await celularEstaNaMesa(lojaDb, outraMesa.codigo, c.segredo)).toBe(true);
+    // Código ou segredo inválido, ou o celular de uma mesa no código de outra: não está na mesa.
+    for (const [codigo, segredo] of [
+      [codigoQualquer(), tirado.segredo],
+      [outraMesa.codigo, randomBytes(24).toString("base64url")],
+      [outraMesa.codigo, null],
+      ["abc", tirado.segredo],
+      [codigoDaMesa, tirado.segredo],
+    ] as const)
+      expect(await celularEstaNaMesa(lojaDb, codigo, segredo)).toBe(false);
+
+    // Tirado pelo atendente ("Tirar da mesa"): não está mais, e o chamado dele não conta na mesa.
+    const sessaoTirado = (await verPedido(db, atendente, pedidoId)).clientes.find((c) => c.rotulo === "Tito")!.sessaoId;
+    await cuidarDoCelular(db, atendente, "removida", { pedidoId, sessaoId: sessaoTirado });
+    expect(await celularEstaNaMesa(lojaDb, outraMesa.codigo, tirado.segredo)).toBe(false);
+    expect(await celularEstaNaMesa(lojaDb, outraMesa.codigo, pagante.segredo)).toBe(true);
+    const cookieTirado = `erp_mesa=${tirado.segredo}`;
+    expect((await chamar(api.chamar, outraMesa.codigo, { ip: novoIp(), cookie: cookieTirado, corpo: JSON.stringify({ motivo: "conta" }) })).status).toBe(200);
+    expect(await contagemDe(chaveDoLimite("mesa:chamar:mesa", outraMesa.codigo))).toBe(0);
+
+    // Comanda paga pelo caixa (RC-21): o celular sai da mesa.
+    const login = `mesa.api.cx.${randomBytes(4).toString("hex")}`;
+    await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Caixa API da mesa ${login}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+    const caixa = { ...(await atorDoCargo(db, "caixa", login)), unidadeId };
+    const terminalId = (await criarTerminal(db, { ...gerente, unidadeId }, { nome: `Mesa ${login.slice(-8)}` })).id;
+    await abrirCaixa(db, caixa, { terminalId, fundo: { "5000": 2 }, checklist: (await situacaoDoCaixa(db, caixa)).checklist, chave: randomBytes(8).toString("hex") });
+    const { rodadaId } = await lancarItem(db, atendente, { pedidoId, produtoId, quantidade: 1 });
+    await enviarRodada(db, atendente, { pedidoId, rodadaId });
+    const conta = await calcularConta(db, pedidoId);
+    await receberPagamento(db, caixa, { pedidoId, forma: "pix", valorCentavos: conta.saldoCentavos, chave: randomBytes(8).toString("hex") });
+    expect(await celularEstaNaMesa(lojaDb, outraMesa.codigo, pagante.segredo)).toBe(false);
+    expect((await chamar(api.verMesa, outraMesa.codigo, { metodo: "GET", ip: novoIp(), cookie: `erp_mesa=${pagante.segredo}` })).status).toBe(200);
+    expect(await contagemDe(chaveDoLimite("mesa:ler:mesa", outraMesa.codigo))).toBe(0);
   });
 
   it("o celular barrado no próprio limite não gasta o contador da mesa inteira (do mais particular ao mais geral)", async () => {
@@ -553,9 +644,8 @@ describe("cardápio da mesa na memória (G2)", () => {
       calculos++;
       return cardapioDaUnidade(d, unidadeId);
     });
-    const cozinheira = await atorDoCargo(db, "cozinheira");
     // Uma 2ª loja só deste teste, aberta o dia todo (sem isso, depois das 23h o produto viria "fora do horário").
-    const u2 = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, 'Loja 2 da API da mesa' FROM unidade WHERE id = ${supervisor.unidadeId} RETURNING id`.execute(db)).rows[0]!.id;
+    const u2 = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, 'Loja 2 da API da mesa' FROM unidade WHERE id = ${gerente.unidadeId} RETURNING id`.execute(db)).rows[0]!.id;
     await sql`INSERT INTO horario_unidade (unidade_id, dia, aberta, abre, ultimo_pedido, fecha)
       SELECT ${u2}, d, true, '00:00', '24:00', '24:00' FROM generate_series(1, 7) d
       ON CONFLICT (unidade_id, dia) DO UPDATE SET aberta = true, abre = '00:00', ultimo_pedido = '24:00', fecha = '24:00'`.execute(db);
@@ -583,7 +673,6 @@ describe("cardápio da mesa na memória (G2)", () => {
 
   it("item que acabou: a leitura pode mostrar o cardápio antigo até o prazo, mas lançar pelo celular é recusado na hora", async () => {
     api.usarCalculoDoCardapio((d, unidadeId) => cardapioDaUnidade(d, unidadeId));
-    const cozinheira = await atorDoCargo(db, "cozinheira");
     const { codigo } = await gerarQrDaMesa(db, supervisor, { mesa: "m3" });
     await abrirPedido(db, atendente, { tipo: "mesa", mesa: "m3" });
     const cookie = (await chamar(api.entrar, codigo, { corpo: JSON.stringify({ nome: "Fabi" }) })).headers.get("set-cookie")!.split(";")[0]!;

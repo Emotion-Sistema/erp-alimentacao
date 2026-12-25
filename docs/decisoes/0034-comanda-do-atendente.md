@@ -132,10 +132,17 @@ O teste de carga do Portão 3 (`docs/portao3/carga-2026-12-25.md`, gargalos G1 e
 
    | Grupo (rotas) | Celular | IP | Mesa | Hipótese |
    |---|---|---|---|---|
-   | ler (`GET`) | 90 | 3600 | 1800 | 30 por celular; 90 = 3 abas. IP: 26 × 30 = 780 no 1x, folga até ~4,5x (antes 1800). Mesa: 60 celulares. |
+   | ler (`GET`) | 90 | 3600 | 7200 | 30 por celular; 90 = 3 abas. IP: 26 × 30 = 780 no 1x, folga até ~4,5x (antes 1800). Mesa: o dobro do IP (antes 1800). |
    | entrar | 10 | 20 | 30 | Cria linha no banco. IP: ~4 comandas × 2 a 3 celulares no mesmo Wi-Fi (até 12), com folga (antes 5, que barraria o Wi-Fi da loja no pior minuto). |
-   | marcar (itens, mudar, tirar, encerrei, Clube) | 60 | 300 | 300 | Um toque por segundo por celular. Sem mudança. |
-   | chamar | 10 | 20 | 20 | Toque raro; o domínio ainda junta os repetidos (um aviso a cada 5 min). Sem mudança. |
+   | marcar (itens, mudar, tirar, encerrei, Clube) | 60 | 300 | 600 | Um toque por segundo por celular. Mesa: o dobro do IP (antes 300). |
+   | chamar | 10 | 20 | 40 | Toque raro; o domínio ainda junta os repetidos (um aviso por motivo até "Atendi"). Mesa: o dobro do IP (antes 20). |
+
+   **A mesa acima do IP em todo grupo** (revisão do PR 464, B4): o IP é conferido antes da mesa e quem passa dele para ali,
+   então num minuto um IP sozinho conta na mesa no máximo o limite do IP, por mais vezes que tenha entrado (cada entrada é
+   um celular novo, com o próprio limite). Com chamar 20 por IP e 20 por mesa, quem entrava 2 vezes (2 × 10 chamados)
+   fechava o "Chamar o atendente" da mesa. Com a mesa no dobro do IP (ler, marcar, chamar), um IP sozinho nunca fecha a
+   mesa. No ler: 20 entradas × 90 = 1800, e a comanda cheia (30 celulares) × 90 = 2700, os dois abaixo dos 3600 do IP e
+   dos 7200 da mesa. No entrar a mesa conta todos, e o IP (20) também fica abaixo da mesa (30).
 
 2. **G2, cardápio:** cada leitura recalculava o cardápio inteiro com a disponibilidade (p95 298 ms no 1x, 12,6 s no 5x).
    **Agora o servidor da loja guarda o cardápio de cada unidade na memória pelo mesmo prazo da loja online
@@ -152,11 +159,16 @@ O teste de carga do Portão 3 (`docs/portao3/carga-2026-12-25.md`, gargalos G1 e
      aberto aos clientes; se houver, rever o limite do entrar por IP (ou contar pelo aparelho).
    - **B2:** 3600 leituras por minuto por IP deixam uma rede abusiva ler muito mais que antes. Cada leitura agora é barata
      (cardápio na memória) e o contador da mesa só conta quem está nela; medir de novo no cenário (c) da carga.
+   - **B5:** a exceção "sem IP conhecido" (a mesa conta todos) só fica fora da produção se o serviço da loja no ar tiver
+     `CONFIAR_PROXY: "1"`. Sem ele, a loja não sabe o IP de ninguém, e a mesa volta a contar todos os pedidos, como antes
+     do Portão 3: alguém de fora fecharia a mesa. A conferência está no procedimento de publicação (skill `publicar`,
+     item "Loja online"), que já exigia o mesmo para o "Pagar".
    - **B3:** o guardado vence pelo horário em que o cálculo COMEÇOU: com o banco lento, se um cálculo passar do prazo,
      a leitura seguinte começa outro, e por um tempo dois cálculos andam juntos. Só perde desempenho, nunca dá dado errado.
 
 Testes: `apps/loja/testes/mesa-api.teste.ts` (PostgreSQL real), com sabotagem de cada parte. Os testes do limite usam um
-relógio fixo para a janela do minuto (`usarRelogioDoLimite`, só nos testes), então não dependem do segundo em que começam.
+relógio fixo para a janela do minuto (`usarRelogioDoLimite`, só nos testes), então não dependem do segundo em que começam, e
+usam uma loja (unidade) só do arquivo, então não dependem da ordem dos arquivos (revisão do PR 464, N1).
 
 ## Consequências
 - A tela Produção ainda não mostra os pedidos enviados: isso é a E14 (o ticket e a outbox já nascem).

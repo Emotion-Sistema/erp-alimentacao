@@ -48,6 +48,23 @@
 - Ambiente: uma execução de sabotagem parou no preparo do banco (53200 "out of shared memory" no DROP SCHEMA, as outras
   sessões recriando os bancos delas ao mesmo tempo; o preparo tenta 6 vezes). Rodada de novo, deu o esperado.
 
+## Rodada 3 (2ª revisão do PR 464: reprovado só por N1; B4, B5 e B6 pedidos junto)
+- **N1:** os testes novos usavam a mesa m6 da loja de teste, que o `mesa-qr.teste.ts` deixa com 30 celulares (o máximo).
+  Conforme a ordem dos arquivos, o entrar recebia 409 (reproduzido com a semente 1798235787718: 4 falhas). Causa
+  corrigida: o `mesa-api.teste.ts` cria uma loja (unidade) só dele, aberta o dia todo, e todas as mesas dele são dessa loja
+  (a do M3 é outra loja própria). Os avisos contados pelo nome da mesa também filtram pela loja. Sabotagem (voltar à loja
+  compartilhada): 5 falhas com 409.
+- **B4:** a mesa ficou acima do IP em todo grupo (ler 7200, marcar 600, chamar 40; entrar continua 30 com IP 20): o IP
+  conta antes, então um IP sozinho, por mais vezes que entre, não fecha a mesa. Teste: o mesmo IP entra 3 vezes e chama
+  até ser barrado; a mesa contou 20 e o cliente de outro IP ainda chama. Sabotagem (chamar 20 por mesa): vermelho, também
+  sem a conferência "IP abaixo da mesa".
+- **B6:** testes de `celularEstaNaMesa` para celular tirado ("Tirar da mesa") e comanda paga pelo caixa (Pix no caixa
+  aberto), além de código ou segredo inválido e celular de outra mesa. Sabotagem (olhar só a sessão, sem tirado nem
+  paga): vermelho.
+- **B5:** anotado na 0034 e no `publicar` (a mesa também depende de `CONFIAR_PROXY: "1"`).
+- Sementes: a do revisor no conjunto dele (`apps/loja/testes` + `mesa-qr`); e 1798235787718, 20261225, 314159 e 7 nos 4
+  arquivos com mesas (mesa-qr, caixa-dividir, clube-mesa, mesa-api). Todas verdes; na 7 o mesa-api roda antes do mesa-qr.
+
 ## Pendências
 - Medir de novo o cenário (c) da carga depois que este PR entrar.
 - A carga pôs cada celular num IP; se a loja tiver Wi-Fi aberto aos clientes, vale um cenário com todos num IP só.

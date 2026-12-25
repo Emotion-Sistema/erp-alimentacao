@@ -97,20 +97,27 @@ type Acao = (db: Banco, codigo: string, segredo: string | null, req: Request) =>
  * (30 por minuto por celular), ~4 comandas novas no pior minuto; a rede Wi-Fi da loja pode pôr o salão inteiro num IP só.
  * "Mesa" conta só os celulares com sessão valendo nela, salvo no entrar (todos) e sem IP conhecido (todos): ver
  * MESA_CONTA_TODOS abaixo.
+ *
+ * A mesa acima do IP em todo grupo (revisão do PR 464, B4): o IP é conferido antes da mesa e quem passa dele para ali, então
+ * num minuto um IP sozinho conta na mesa no máximo o limite do IP, por mais vezes que tenha entrado (cada entrada é um
+ * celular novo, com o próprio limite de celular). Antes, chamar era 20 por IP e 20 por mesa: quem entrava 2 vezes
+ * (2 × 10 chamados) fechava o "Chamar o atendente" da mesa. Agora a mesa é o dobro do IP (ler, marcar, chamar): um IP
+ * sozinho nunca fecha a mesa; precisa de mais de 2 IPs no máximo. No ler: 20 entradas × 90 = 1800 e a comanda cheia
+ * (30 celulares) × 90 = 2700, os dois abaixo dos 3600 do IP e dos 7200 da mesa.
  */
 export const LIMITES_DA_MESA = {
   // 30 leituras por minuto por celular; 90 = a página aberta em até 3 abas. Por IP: o salão inteiro no Wi-Fi da loja
-  // (26 × 30 = 780 no 1x) e folga até ~4,5x. Por mesa: 60 celulares lendo juntos, bem mais que a maior mesa.
-  ler: { celular: 90, ip: 3600, mesa: 1800 },
+  // (26 × 30 = 780 no 1x) e folga até ~4,5x. Por mesa: o dobro do IP (uma leitura agora é barata: cardápio na memória).
+  ler: { celular: 90, ip: 3600, mesa: 7200 },
   // Entrar cria uma linha no banco. Por celular: 10 tentativas (nome recusado, toque repetido). Por IP: ~4 comandas
   // novas × 2 a 3 celulares no pior minuto, no mesmo Wi-Fi (até 12), com folga: 20. Por mesa: 30 (a mesa cheia e quem
   // tenta de novo). O IP TEM que ficar abaixo da mesa: no entrar a mesa conta todos, e um IP sozinho não pode fechá-la.
   entrar: { celular: 10, ip: 20, mesa: 30 },
-  // Marcar, mudar, tirar, "Encerrei" e o Clube: um toque por segundo por celular; por IP e por mesa, 300.
-  marcar: { celular: 60, ip: 300, mesa: 300 },
-  // Chamar o atendente: toque raro (o domínio ainda junta os repetidos em um aviso a cada 5 minutos). 10 por celular,
-  // 20 por IP e por mesa.
-  chamar: { celular: 10, ip: 20, mesa: 20 },
+  // Marcar, mudar, tirar, "Encerrei" e o Clube: um toque por segundo por celular; por IP 300; por mesa, o dobro.
+  marcar: { celular: 60, ip: 300, mesa: 600 },
+  // Chamar o atendente: toque raro (o domínio ainda junta os repetidos em um aviso por motivo até alguém tocar "Atendi").
+  // 10 por celular, 20 por IP; por mesa, o dobro.
+  chamar: { celular: 10, ip: 20, mesa: 40 },
 } satisfies Record<string, { celular: number; ip: number; mesa: number }>;
 type GrupoDaRota = keyof typeof LIMITES_DA_MESA;
 
