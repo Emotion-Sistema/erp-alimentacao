@@ -51,7 +51,7 @@ fi
 export ERP_CEP_PROVEDOR="${ERP_CEP_PROVEDOR:-simulador}"
 
 echo
-echo "Gestão: http://localhost:3000   Loja: http://localhost:3001   Site: http://localhost:3002"
+echo "Gestão: http://localhost:3000   Loja: http://localhost:3001   Site: http://localhost:3002   Totem: http://localhost:3003"
 echo "Entre na gestão com um usuário fictício (ex.: administrador). Senha: senha-de-teste-123"
 echo
 exec pnpm -r --parallel --filter './apps/*' dev
