@@ -43,6 +43,10 @@ ERP_PORTA_HTTP=$PORTA_HTTP
 ERP_PORTA_HTTPS=$PORTA_HTTPS
 FIM
 mkdir -p "$TEMP/caddy"
+# As variáveis do erp.env valem só pelo arquivo, como no servidor. Uma exportada no terminal (ex.: a senha local paralela
+# ERP_SENHA_TOTEM=senha-local-paralela-totem das obras, docs/06) passaria por cima do --env-file no compose, e o ensaio
+# conferiria com a senha do arquivo um papel que o banco ligou com a outra.
+while IFS='=' read -r nome _; do [ -n "$nome" ] && unset "$nome"; done < "$TEMP/erp.env"
 compose() { ERP_VERSAO="$VERSAO" docker compose -p "$PROJETO" --env-file "$TEMP/erp.env" -f infra/homologacao/compose.yml "$@"; }
 falha() { echo "ENSAIO FALHOU: $*"; compose logs --tail 40 || true; exit 1; }
 ok() { echo "ok: $*"; }

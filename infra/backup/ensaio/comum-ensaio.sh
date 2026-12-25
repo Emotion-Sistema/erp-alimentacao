@@ -24,6 +24,9 @@ REDES=()
 # shellcheck source=infra/backup/kit.sh
 . infra/backup/kit.sh
 
+# As senhas e chaves do servidor valem só pelo erp.env do ensaio. Uma exportada no terminal (ex.: a senha local paralela
+# ERP_SENHA_TOTEM das obras, docs/06) passaria por cima do --env-file no compose.
+while read -r nome; do unset "$nome"; done < <(compgen -e | grep -E '^ERP_(SENHA|CHAVE|PIX|WEB_PUSH)_' || true)
 porta_livre() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
 ok() { echo "ok: $*"; }
 titulo() { echo; echo "######## $*"; }

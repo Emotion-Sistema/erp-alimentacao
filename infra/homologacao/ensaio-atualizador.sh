@@ -24,6 +24,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 REPO="$PWD"
+# As senhas e chaves do servidor valem só pelo erp.env que o atualizador cria, como no servidor. Uma exportada no terminal
+# (ex.: a senha local paralela ERP_SENHA_TOTEM das obras, docs/06) passaria por cima do --env-file no compose.
+while read -r nome; do unset "$nome"; done < <(compgen -e | grep -E '^ERP_(SENHA|CHAVE|PIX|WEB_PUSH)_' || true)
 ANTERIOR="$(git rev-parse --verify "${ERP_ENSAIO_ANTERIOR:-HEAD^1}^{commit}")"
 NOVO="$(git rev-parse --verify "${ERP_ENSAIO_NOVO:-HEAD}^{commit}")"
 IMAGEM="${ERP_ENSAIO_IMAGEM:-erp-app:${ERP_VERSAO_ENSAIO:-$(printf '%040d' 0 | tr 0 e)}}"
