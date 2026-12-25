@@ -169,10 +169,12 @@ export const PERMISSOES_DAS_TABELAS = `
     GRANT SELECT (id, totem_id, criado_em, criado_por, expira_em, encerrado_em, encerramento),
       INSERT (totem_id, sal, resumo, criado_por), UPDATE (encerrado_em, encerramento) ON totem_codigo TO erp_app;
     -- Batimento do totem (migração 0121, PR T1b): a última conexão só a batida grava (função do papel do totem); os episódios
-    -- "sem sinal" só a vigia grava (função do worker). A gestão só LÊ a última conexão (Configurações, Totens); os episódios,
-    -- nem ela. O worker, nenhuma das duas (só a função).
-    REVOKE ALL ON totem_conexao, totem_sem_sinal FROM erp_app, erp_worker;
+    -- "sem sinal" e os lembretes só a vigia grava (função do worker). A gestão só LÊ a última conexão (Configurações, Totens)
+    -- e, dos episódios, o número e quando acabaram (o alerta do episódio que acabou aparece resolvido pelo sistema). O worker,
+    -- nenhuma delas (só a função).
+    REVOKE ALL ON totem_conexao, totem_sem_sinal, totem_sem_sinal_lembrete FROM erp_app, erp_worker;
     GRANT SELECT (totem_id, ultima_em) ON totem_conexao TO erp_app;
+    GRANT SELECT (id, fim_em) ON totem_sem_sinal TO erp_app;
     -- Funções (migração 0053): o aplicativo e o worker executam todas. Fica AQUI (e não só no papeis.ts) para os testes
     -- que aplicam estas permissões terem o mesmo que a implantação: num PostgreSQL novo (o CI), os papéis nascem depois
     -- das migrações, e as funções novas (como as da 0079, decisão 0061) ficavam sem EXECUTE para eles.
@@ -218,9 +220,10 @@ export const PERMISSOES_DAS_TABELAS = `
     -- (FUNCOES_DO_TOTEM).
     REVOKE EXECUTE ON FUNCTION totem_pareamento_tentar(text, text, text), totem_pareamento_usar(bigint, text), totem_do_token(text),
       totem_acesso_recusado(text, integer, text) FROM erp_app, erp_worker;
-    -- Migração 0121: a batida é só do papel do totem (FUNCOES_DO_TOTEM); a vigia do sinal, só do worker.
-    REVOKE EXECUTE ON FUNCTION totem_batimento(text) FROM erp_app, erp_worker;
-    REVOKE EXECUTE ON FUNCTION totem_sinal_vigiar(timestamptz) FROM erp_app;
+    -- Migração 0121: a batida é só do papel do totem (FUNCOES_DO_TOTEM); a vigia do sinal (sem parâmetro), só do worker; a
+    -- regra com o instante (totem_sinal_vigiar_em), de nenhum papel (revisão do PR 440, B1: só a vigia e os testes, como dono).
+    REVOKE EXECUTE ON FUNCTION totem_batimento(text), totem_sinal_vigiar_em(timestamptz) FROM erp_app, erp_worker;
+    REVOKE EXECUTE ON FUNCTION totem_sinal_vigiar() FROM erp_app;
 `;
 
 /**

@@ -312,7 +312,7 @@ reservadas para os outros PRs do totem. O que entrou:
   primeira conexão") e "Última conexão: há X min", pelo relógio do servidor; a lista é lida de novo a cada minuto. A gestão
   só LÊ a última conexão; não lê os episódios.
 
-Hipóteses (para o "ok" do responsável):
+Hipóteses (para o "ok" do responsável; a H55 veio na revisão, abaixo):
 - **H50** O totem bate a cada **30 segundos**; o banco grava no máximo **uma batida a cada 20 segundos** por totem (a mais cedo
   não grava nada: o aparelho com defeito não enche o banco). **Sem batida há mais de 3 minutos** é "sem sinal".
 - **H51** O alerta "Totem sem sinal" (urgente) e o aviso "Totem voltou" (informação) vão aos **gerentes** (sócio gerente e
@@ -329,3 +329,21 @@ Hipóteses (para o "ok" do responsável):
 - **H54** Na gestão, "Sem sinal" vale pela mesma regra dos 3 minutos **a qualquer hora** (é um fato, também com a loja
   fechada); só o alerta depende do horário. O totem pareado que **nunca bateu** conta do pareamento: "Esperando a primeira
   conexão" nos 3 primeiros minutos, depois "Sem sinal".
+
+Revisão do PR 440 (aprovado com ressalvas; ajustes na mesma branch):
+- **B1, a vigia sem hora inventada**: o worker executa só `totem_sinal_vigiar()`, **sem parâmetro** (sempre a hora do banco). A
+  regra mora em `totem_sinal_vigiar_em(instante)`, que **nenhum papel** executa (só a vigia e os testes, como dono do banco):
+  um worker com defeito não abre episódio nem manda alerta com uma hora inventada (episódio e alerta são fatos para sempre).
+- **B2, a rota da batida (para o PR T3a)**: a rota do app do totem que chama `registrarBatimentoDoTotem` precisa de **limite de
+  requisições por totem e por IP** (como a loja), além do limite de 20 segundos do banco: a recusa de token inválido grava na
+  auditoria e a batida faz consultas mesmo quando não grava. No banco, a batida cedo demais já é respondida por uma leitura
+  **sem trava nem escrita**; só depois dos 20 segundos ela trava e grava.
+- **B3, o alerta resolvido pelo sistema**: quando o totem volta, ou é revogado no meio do episódio, o alerta "Totem sem sinal"
+  do episódio (e os lembretes) aparece **resolvido, com "o sistema" como autor**, na central de alertas e no sino. Nada se apaga
+  nem muda no alerta: o fato é o fim do episódio (`totem_sem_sinal.fim_em`, gravado uma vez pela vigia); a gestão lê só o
+  número e o fim do episódio para isso.
+- **B4, o dia no texto**: "o último contato foi às 22:15" no mesmo dia; "ontem às 22:15" no dia anterior; "24/12 às 22:15" antes
+  (o dia da loja). O totem que nunca bateu: "não se conectou nenhuma vez desde o pareamento, ontem às 22:15".
+- **H55** (hipótese, decisão do revisor) **Lembrete do dia**: se o episódio ainda estiver aberto na **abertura seguinte da loja**
+  (passados os 3 minutos de loja aberta), sai **um lembrete por dia** ("continua sem sinal"), para as mesmas pessoas, com a
+  mesma prioridade (urgente). Fica registrado em `totem_sem_sinal_lembrete` (um por episódio e dia; só de inserção).

@@ -285,15 +285,15 @@ export async function parearTotem(db: Banco, dados: unknown, origem: { ip: strin
   return { token, totem: { id: t.id, nome: t.nome, unidadeId: t.unidade_id } };
 }
 
+/** A recusa de acesso do totem na auditoria, pela função do banco (sempre com o autor técnico do totem). */
+const recusarAcessoDoTotem = (db: Banco, motivo: "sem_token" | "token_invalido" | "outra_unidade", totemId: number | undefined, ip: string | null | undefined) =>
+  sql`SELECT totem_acesso_recusado(${motivo}, ${totemId ?? null}::integer, ${ip ?? null}::text)`.execute(db);
+
 /**
  * O totem do token (cookie do aparelho): pareado e não revogado e, se pedida, da unidade certa. Senão recusa e registra na
  * auditoria, pela função do banco, com o autor técnico do totem (o limite de requisições da rota impede que isso vire
  * enchente de registros). Toda rota do totem começa aqui.
  */
-/** A recusa de acesso do totem na auditoria, pela função do banco (sempre com o autor técnico do totem). */
-const recusarAcessoDoTotem = (db: Banco, motivo: "sem_token" | "token_invalido" | "outra_unidade", totemId: number | undefined, ip: string | null | undefined) =>
-  sql`SELECT totem_acesso_recusado(${motivo}, ${totemId ?? null}::integer, ${ip ?? null}::text)`.execute(db);
-
 export async function exigirTotem(db: Banco, token: unknown, opcoes: { unidadeId?: number; ip?: string | null } = {}): Promise<TotemDoAparelho> {
   const recusar = (motivo: "sem_token" | "token_invalido" | "outra_unidade", totemId?: number) => recusarAcessoDoTotem(db, motivo, totemId, opcoes.ip);
   if (typeof token !== "string" || token.length === 0) {
@@ -354,56 +354,67 @@ export const TIPOS_DE_AVISO_DO_SINAL_DO_TOTEM = { semSinal: "totem.sem_sinal", v
 /** Por quanto tempo o alerta de sinal fica na caixa de quem ainda não o recebeu (H51): 12 horas. */
 const ALERTA_DO_SINAL_VALE_MINUTOS = 12 * 60;
 
-const horaNaLoja = (d: Date, fuso: string) => d.toLocaleTimeString("pt-BR", { timeZone: fuso, hour: "2-digit", minute: "2-digit" });
+/** O dia (AAAA-MM-DD) de um instante no fuso da loja. */
+const diaNaLoja = (d: Date, fuso: string) => d.toLocaleDateString("en-CA", { timeZone: fuso, year: "numeric", month: "2-digit", day: "2-digit" });
+
+/**
+ * Quando, para o texto do alerta, pelo dia da loja (revisão do PR 440, B4): "às 22:15" no mesmo dia da vigia, "ontem às
+ * 22:15" no dia anterior, "24/12 às 22:15" antes disso.
+ */
+export function quandoNaLoja(d: Date, agora: Date, fuso: string): string {
+  const hora = d.toLocaleTimeString("pt-BR", { timeZone: fuso, hour: "2-digit", minute: "2-digit" });
+  const dia = diaNaLoja(d, fuso);
+  if (dia === diaNaLoja(agora, fuso)) return `às ${hora}`;
+  const ontem = new Date(`${diaNaLoja(agora, fuso)}T12:00:00Z`);
+  ontem.setUTCDate(ontem.getUTCDate() - 1);
+  if (dia === ontem.toISOString().slice(0, 10)) return `ontem às ${hora}`;
+  return `${dia.slice(8, 10)}/${dia.slice(5, 7)} às ${hora}`;
+}
 
 /**
  * A vigia do sinal dos totens, a cada minuto (worker). Numa transação: a função do banco abre os episódios "sem sinal" (um
- * por totem, só com a loja aberta há 3 minutos) e encerra os que voltaram; aqui sai um alerta por fato, na MESMA transação
- * (o alerta e o episódio nascem juntos ou nenhum dos dois). Duas vigias juntas não repetem (trava e índice único no banco).
- * `agora` só para testes.
+ * por totem, só com a loja aberta há 3 minutos), encerra os que voltaram e marca os lembretes do dia (H55); aqui sai um
+ * alerta por fato, na MESMA transação (o alerta e o fato nascem juntos ou nenhum dos dois). Duas vigias juntas não repetem
+ * (trava e índice único no banco). O worker chama a vigia sem instante (a hora do banco); `agora` só nos testes, que rodam
+ * como dono do banco (a regra com o instante não é de nenhum papel: revisão do PR 440, B1).
  */
-export async function vigiarSinalDosTotens(db: Banco, opcoes: { agora?: Date } = {}): Promise<{ semSinal: number; voltaram: number }> {
+export async function vigiarSinalDosTotens(db: Banco, opcoes: { agora?: Date } = {}): Promise<{ semSinal: number; voltaram: number; lembretes: number }> {
   const emTransacao = <T>(fn: (trx: Banco) => Promise<T>) => (db.isTransaction ? fn(db) : db.transaction().execute(fn));
   return emTransacao(async (trx) => {
+    type Fato = { evento: "sem_sinal" | "voltou" | "lembrete"; episodio: string; totem_id: number; unidade_id: number; nome: string; sinal_em: Date; nunca_bateu: boolean; agora: Date };
     const fatos = (
-      await sql<{ evento: "sem_sinal" | "voltou"; episodio: string; totem_id: number; unidade_id: number; nome: string; sinal_em: Date }>`
-        SELECT evento, episodio, totem_id, unidade_id, nome, sinal_em FROM totem_sinal_vigiar(${opcoes.agora ?? null}::timestamptz)`.execute(trx)
+      opcoes.agora
+        ? await sql<Fato>`SELECT evento, episodio, totem_id, unidade_id, nome, sinal_em, nunca_bateu, agora FROM totem_sinal_vigiar_em(${opcoes.agora}::timestamptz)`.execute(trx)
+        : await sql<Fato>`SELECT evento, episodio, totem_id, unidade_id, nome, sinal_em, nunca_bateu, agora FROM totem_sinal_vigiar()`.execute(trx)
     ).rows;
-    if (fatos.length === 0) return { semSinal: 0, voltaram: 0 };
+    const r = { semSinal: 0, voltaram: 0, lembretes: 0 };
+    if (fatos.length === 0) return r;
     const fusos = new Map(
       (await sql<{ id: number; fuso_horario: string }>`SELECT id, fuso_horario FROM unidade WHERE id = ANY(${sql.val([...new Set(fatos.map((f) => f.unidade_id))])}::int[])`.execute(trx)).rows.map(
         (u) => [u.id, u.fuso_horario],
       ),
     );
-    let semSinal = 0;
-    let voltaram = 0;
     for (const f of fatos) {
-      const hora = horaNaLoja(new Date(f.sinal_em), fusos.get(f.unidade_id) ?? "America/Sao_Paulo");
+      const quando = quandoNaLoja(new Date(f.sinal_em), new Date(f.agora), fusos.get(f.unidade_id) ?? "America/Sao_Paulo");
+      const ultimo = f.nunca_bateu ? `não se conectou nenhuma vez desde o pareamento, ${quando}` : `o último contato foi ${quando}`;
       const dados = { totemId: f.totem_id, episodio: Number(f.episodio), sinalEm: iso(f.sinal_em) };
-      if (f.evento === "sem_sinal") {
+      const base = { unidadeId: f.unidade_id, paraCargos: PARA_O_SINAL_DO_TOTEM, validadeMinutos: ALERTA_DO_SINAL_VALE_MINUTOS };
+      if (f.evento === "voltou") {
+        await criarAlerta(trx, { ...base, tipo: TIPOS_DE_AVISO_DO_SINAL_DO_TOTEM.voltou, prioridade: "informativo", texto: `${f.nome} voltou a ter sinal ${quando}.`, dados });
+        r.voltaram++;
+      } else {
+        const lembrete = f.evento === "lembrete";
         await criarAlerta(trx, {
-          unidadeId: f.unidade_id,
-          paraCargos: PARA_O_SINAL_DO_TOTEM,
+          ...base,
           tipo: TIPOS_DE_AVISO_DO_SINAL_DO_TOTEM.semSinal,
           prioridade: "urgente",
-          texto: `${f.nome} está sem sinal: o último contato foi às ${hora}. Confira se o aparelho está ligado e com internet. Enquanto isso, os clientes podem pedir no caixa.`,
-          dados,
-          validadeMinutos: ALERTA_DO_SINAL_VALE_MINUTOS,
+          texto: `${f.nome} ${lembrete ? "continua" : "está"} sem sinal: ${ultimo}. Confira se o aparelho está ligado e com internet. Enquanto isso, os clientes podem pedir no caixa.`,
+          dados: lembrete ? { ...dados, lembrete: diaNaLoja(new Date(f.agora), fusos.get(f.unidade_id) ?? "America/Sao_Paulo") } : dados,
         });
-        semSinal++;
-      } else {
-        await criarAlerta(trx, {
-          unidadeId: f.unidade_id,
-          paraCargos: PARA_O_SINAL_DO_TOTEM,
-          tipo: TIPOS_DE_AVISO_DO_SINAL_DO_TOTEM.voltou,
-          prioridade: "informativo",
-          texto: `${f.nome} voltou a ter sinal às ${hora}.`,
-          dados,
-          validadeMinutos: ALERTA_DO_SINAL_VALE_MINUTOS,
-        });
-        voltaram++;
+        if (lembrete) r.lembretes++;
+        else r.semSinal++;
       }
     }
-    return { semSinal, voltaram };
+    return r;
   });
 }

@@ -422,7 +422,7 @@ function voltaDosTotens() {
   if (saindo || totensEmAndamento) return;
   totensEmAndamento = vigiarSinalDosTotens(db)
     .then((r) => {
-      if (r.semSinal + r.voltaram > 0) log("info", "sinal dos totens", r);
+      if (r.semSinal + r.voltaram + r.lembretes > 0) log("info", "sinal dos totens", r);
     })
     .catch((erro: unknown) => {
       const texto = erro instanceof Error ? erro.message : String(erro);
