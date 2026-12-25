@@ -602,9 +602,14 @@ export async function conferirCobrancasPix(
     try {
       if (s?.situacao === "paga") {
         const res = await tratarPagamentoPix(db, provedor.nome, s.pagamento, "conferencia");
-        if (res === "pago") r.pagas++;
-        else if (res !== "repetido") r.alertas++;
-        continue;
+        if (res === "pago") {
+          r.pagas++;
+          continue;
+        }
+        // Sem efeito nesta cobrança (o pagamento já tinha sido tratado: "repetido") ou alerta: segue para os passos 2 e 3.
+        // Revisão das filas (PR 448): antes saía aqui sem mexer na cobrança; a "repetida" continuava aguardando com a mesma
+        // hora, era a primeira de toda volta, nunca vencia e, com 20 delas, nenhuma outra cobrança era conferida.
+        if (res !== "repetido") r.alertas++;
       }
       // 2. Vencida (com a margem) expira mesmo se a consulta falhou: nunca como paga; um pagamento que o banco
       //    avisar depois vira alerta. O banco dizer "expirada" também expira.

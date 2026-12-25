@@ -6,7 +6,7 @@
  * devolver, o estoque disputado entre o caixa e a loja, a reserva que expira, a loja que pausa no meio, o valor
  * adulterado e diferente, o provedor que falha e o simulador recusado em produção.
  */
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
@@ -48,8 +48,11 @@ import {
   reservarRodada,
   soltarReserva,
   tirarItem,
+  ProvedorCartaoSimulado,
   type Ator,
+  type ProvedorCartao,
   type ProvedorPix,
+  type SituacaoNoProvedor,
 } from "../src/index";
 import { reservadoAtivo } from "../src/estoque-reserva-saldo";
 import { abrirSempre, atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
@@ -638,5 +641,124 @@ describe("revisão: concorrência e o gatilho da cobrança", () => {
     expect((await erroDe(simularPagamentoOnline(db, r.acompanhar, pix, "qualquer", { ERP_AMBIENTE: "homologacao" }))).codigo).toBe("sem_permissao");
     expect((await verPedidoOnline(db, r.acompanhar, { simulacao: true, env: homolog }))?.simulacaoPedeCodigo).toBe(true);
     expect((await simularPagamentoOnline(db, r.acompanhar, pix, "codigo-de-teste-123", homolog)).situacao).toBe("pago");
+  });
+});
+
+describe("revisão das filas (PR 448): a conferência do worker não deixa ninguém para trás", () => {
+  /** Um Pix só de cada teste (outro nome): a fila do "aguardando" dele só tem os pagamentos daquele teste. A consulta é trocada. */
+  let filas = 0;
+  function pixDaFila(consultar: (txid: string) => Promise<SituacaoNoProvedor | null>): ProvedorPix {
+    return {
+      nome: `fila_${sufixo}_${++filas}`,
+      simulacao: true,
+      criarCobranca: (e) => pix.criarCobranca(e),
+      consultarCobranca: consultar,
+      conferirAviso: (a) => pix.conferirAviso(a),
+      devolver: (e) => pix.devolver(e),
+      consultarDevolucao: (c) => pix.consultarDevolucao(c),
+    };
+  }
+  const UMA_POR_VOLTA = { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, porVolta: 1 } };
+
+  it("o provedor não responde sobre um pagamento: ele vai para o fim da fila e o seguinte é conferido; vencido, encerra", async () => {
+    const b = await base("10");
+    let mudo = "";
+    const consultados: string[] = [];
+    const prov = pixDaFila(async (txid) => {
+      consultados.push(txid);
+      if (txid === mudo) throw new Error("o provedor não respondeu (teste)");
+      return { situacao: "ativa" };
+    });
+    const ca = corpo(b.prato, 1);
+    await pagar(ca, prov);
+    mudo = (await doCarrinho(ca.chave)).txid!;
+    const cb = corpo(b.prato, 1);
+    await pagar(cb, prov);
+    const txidB = (await doCarrinho(cb.chave)).txid!;
+    // Uma por volta. Antes, o que ficou sem resposta não marcava a hora e era o primeiro de toda volta: o B nunca era conferido.
+    for (let i = 0; i < 3; i++) await conferirPagamentosOnline(db, prov, UMA_POR_VOLTA);
+    expect(consultados).toContain(txidB);
+    expect(consultados.filter((t) => t === mudo).length).toBeLessThan(3);
+    // Vencidos (o mudo também, mesmo sem resposta): encerrados, a reserva solta.
+    const fim = await conferirPagamentosOnline(db, prov, { conferencia: { ...NO_FUTURO.conferencia } });
+    expect(fim.expirados).toBe(2);
+    expect(await saldos(b)).toEqual({ F: 10, R: 0, L: 10 });
+  });
+
+  it("o erro de um pagamento (o provedor devolveu dados inválidos) não derruba a volta: os outros são conferidos", async () => {
+    const b = await base("10");
+    let ruim = "";
+    const consultados: string[] = [];
+    const prov = pixDaFila(async (txid) => {
+      consultados.push(txid);
+      // Valor 0: tratarPagamentoPix recusa ("dados inválidos") e lança erro.
+      if (txid === ruim) return { situacao: "paga", pagamento: { idPagamento: `RUIM${sufixo}`, txid, valorCentavos: 0, pagoEm: new Date() } };
+      return { situacao: "ativa" };
+    });
+    const ca = corpo(b.prato, 1);
+    await pagar(ca, prov);
+    ruim = (await doCarrinho(ca.chave)).txid!;
+    const cb = corpo(b.prato, 1);
+    await pagar(cb, prov);
+    const txidB = (await doCarrinho(cb.chave)).txid!;
+    const r = await conferirPagamentosOnline(db, prov, { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, porVolta: 10 } });
+    expect(r.falhas).toBe(1);
+    expect(consultados).toEqual([ruim, txidB]);
+    // Nada foi dado como pago; os dois seguem aguardando até vencer.
+    expect(await doCarrinho(ca.chave)).toMatchObject({ estado: "aguardando" });
+    expect((await efeitos((await doCarrinho(ca.chave)).pedido)).pagos).toBe(0);
+    const fim = await conferirPagamentosOnline(db, prov, { conferencia: { ...NO_FUTURO.conferencia } });
+    expect(fim.expirados).toBe(1);
+    expect(fim.falhas).toBe(1);
+    expect(await doCarrinho(cb.chave)).toMatchObject({ estado: "expirado" });
+    // O ruim, vencido: como o provedor diz "paga" (com dados inválidos), nunca é encerrado às cegas; continua a erro no registro.
+    expect(await doCarrinho(ca.chave)).toMatchObject({ estado: "aguardando" });
+    await encerrarSemPagamento(db, (await doCarrinho(ca.chave)).pagamento, "expirado");
+    expect(await saldos(b)).toEqual({ F: 10, R: 0, L: 10 });
+  });
+
+  it("cartão preso em 'gerando' sem o provedor dele ligado não segura o Pix preso em 'gerando'", async () => {
+    const b = await base("10");
+    const simulado = new ProvedorCartaoSimulado(db);
+    let soltarCartao = (_e: Error) => undefined as void;
+    const travado: ProvedorCartao = {
+      nome: simulado.nome,
+      simulacao: true,
+      tokenValido: (t) => simulado.tokenValido(t),
+      cobrarCartao: () => new Promise((_, nao) => (soltarCartao = nao)),
+      consultarCobranca: (t) => simulado.consultarCobranca(t),
+      conferirAviso: (a) => simulado.conferirAviso(a),
+      devolver: (e) => simulado.devolver(e),
+      consultarDevolucao: (c) => simulado.consultarDevolucao(c),
+    };
+    const cc = { ...corpo(b.prato, 1, { forma: "cartao" }), cartaoToken: `SIMTOKA${randomBytes(12).toString("hex")}` };
+    const doCartao = pagarPedidoOnline(db, cc, { contaId: null, esperaDoProvedorMs: 30_000 }, pix, travado).catch((e: unknown) => e);
+    const criando = async (chave: string) => {
+      for (let i = 0; i < 200; i++) {
+        const x = (await sql<{ estado: string }>`SELECT lp.estado FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.chave = ${chave}`.execute(db)).rows[0];
+        if (x) return x.estado;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      return null;
+    };
+    expect(await criando(cc.chave)).toBe("criando");
+    let soltarPix = (_e: Error) => undefined as void;
+    const pixTravado: ProvedorPix = { ...pixDaFila(async () => null), nome: pix.nome, criarCobranca: () => new Promise((_, nao) => (soltarPix = nao)) };
+    const cp = corpo(b.prato, 1);
+    const doPix = pagarPedidoOnline(db, cp, { contaId: null, esperaDoProvedorMs: 30_000 }, pixTravado).catch((e: unknown) => e);
+    expect(await criando(cp.chave)).toBe("criando");
+    try {
+      // Sem o cartão ligado neste worker e uma por volta: antes, o cartão (o mais antigo) voltava primeiro em toda volta.
+      for (let i = 0; i < 3; i++) await conferirPagamentosOnline(db, pix, { gerandoNoMaximoSegundos: -1, conferencia: { porVolta: 1 } });
+      expect((await doCarrinho(cp.chave)).estado).toBe("falhou");
+      expect((await doCarrinho(cc.chave)).estado).toBe("criando");
+    } finally {
+      soltarPix(new Error("fora do ar (teste)"));
+      soltarCartao(new Error("o processo morreu (teste)"));
+      await Promise.all([doCartao, doPix]);
+    }
+    // O cartão: sem resposta da operadora, fica incerto (nunca "nada cobrado" sem ela), e o Pix não foi cobrado.
+    expect((await doCarrinho(cc.chave)).estado).toBe("incerto");
+    expect(await efeitos((await doCarrinho(cp.chave)).pedido)).toMatchObject({ baixas: 0, pagos: 0, cancelado: 1 });
   });
 });
