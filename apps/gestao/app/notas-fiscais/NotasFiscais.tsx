@@ -511,6 +511,7 @@ function GavetaDaNota({ id, aoFechar, aoMudar, aoAbrirOutra }: { id: number; aoF
                   <li key={k}>
                     <span>
                       {i.quantidade} × {i.produto}
+                      {(i.descontoCentavos ?? 0) > 0 && <small className="lp-suave"> (desconto no item: −{reais(i.descontoCentavos!)})</small>}
                     </span>
                     <span className="lp-numero">{reais(i.totalCentavos)}</span>
                   </li>

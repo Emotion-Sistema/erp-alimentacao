@@ -16,7 +16,7 @@ import {
   VERSAO_DO_ACEITE_DO_CLUBE,
   type Ator,
 } from "@erp/dominio";
-import { atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, prepararDados, telefoneDeTeste } from "../../../packages/dominio/testes/apoio";
+import { atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, naMesmaJanela, prepararDados, telefoneDeTeste } from "../../../packages/dominio/testes/apoio";
 import * as conta from "../src/servidor/conta";
 import * as online from "../src/servidor/loja-online";
 import { aparelhoFalso } from "../../../packages/dominio/testes/servidor-de-push-falso";
@@ -135,8 +135,14 @@ describe("as ofertas do Clube neste celular e o descadastro (parte 6b da 0072)",
   });
 
   it("limite: 30 por minuto por IP no descadastro", async () => {
-    const ip = `198.18.9.${(n % 250) + 1}`;
-    for (let i = 0; i < 30; i++) expect((await parar({ ip, corpo: { codigo: "b".repeat(64) } })).status, `pedido ${i + 1}`).toBe(200);
-    expect((await parar({ ip, corpo: { codigo: "b".repeat(64) } })).status).toBe(429);
+    // Janela fixa (o minuto do relógio do banco): se a rajada atravessasse a virada, o 31º passaria (como no CEP do Clube,
+    // CI do PR 431). Numa janela só, com um IP novo a cada vez.
+    let k = n;
+    const ultimo = await naMesmaJanela(db, ["minuto"], async () => {
+      const ip = `198.18.9.${(++k % 250) + 1}`;
+      for (let i = 0; i < 30; i++) expect((await parar({ ip, corpo: { codigo: "b".repeat(64) } })).status, `pedido ${i + 1}`).toBe(200);
+      return (await parar({ ip, corpo: { codigo: "b".repeat(64) } })).status;
+    });
+    expect(ultimo).toBe(429);
   });
 });
