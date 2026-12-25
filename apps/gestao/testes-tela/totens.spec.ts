@@ -3,13 +3,13 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { consultar, entrar, janelaEmGaveta, semEstouroDeLargura, sql } from "./ajudas";
-import { BANCO } from "./playwright.config";
+import { BANCO_DO_TOTEM } from "./playwright.config";
 
 /**
  * Configurações, Totens (decisão 0066, PR T1a; skill tela-da-gestao): o sócio pareia um totem pela gaveta (o código
- * aparece só ali), o aparelho digita o código (pelo domínio: o app do totem chega no T3a), a lista mostra a situação com a
- * palavra, "Gerar outro código" e "Revogar" com confirmação; o gerente (não sócio) não vê a seção e a API recusa (H35);
- * fotos nos 3 tamanhos, no claro e no escuro. Só dados fictícios.
+ * aparece só ali), o aparelho digita o código (pelo domínio, com o login do erp_totem: a tela do totem ainda não pareia), a
+ * lista mostra a situação com a palavra, "Gerar outro código" e "Revogar" com confirmação; o gerente (não sócio) não vê a
+ * seção e a API recusa (H35); fotos nos 3 tamanhos, no claro e no escuro. Só dados fictícios.
  */
 test.describe.configure({ mode: "serial" });
 
@@ -20,7 +20,8 @@ const FORMATO = /^[2-9A-HJKMNP-Z]{5}-[2-9A-HJKMNP-Z]{5}$/;
 function parear(codigo: string): { id: number; nome: string } {
   const saida = execFileSync("pnpm", ["exec", "tsx", "apps/gestao/testes-tela/totens-dados.ts", "parear", codigo], {
     cwd: join(import.meta.dirname, "..", "..", ".."),
-    env: { ...process.env, DATABASE_URL: BANCO },
+    // O aparelho pelo papel dele (erp_totem, login de verdade), como o app do totem fará: só as funções do aparelho.
+    env: { ...process.env, DATABASE_URL: BANCO_DO_TOTEM },
     encoding: "utf8",
   });
   return JSON.parse(saida.trim().split("\n").at(-1)!) as { id: number; nome: string };

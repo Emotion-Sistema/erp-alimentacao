@@ -49,8 +49,8 @@ computador dele.
    **Nenhuma senha ou chave do servidor fica no GitHub**, e o Claude não vê nenhuma.
    Migração não é desfeita na volta (as migrações são só de adicionar; skill
    `migracao-segura`): para isso existe a cópia feita antes.
-3. **Endereço sem domínio:** `https://gestao.187-53-114-38.sslip.io` (também `loja.` e
-   `site.`). O sslip.io devolve o IP escrito no nome, então funciona sem comprar domínio, e
+3. **Endereço sem domínio:** `https://gestao.187-53-114-38.sslip.io` (também `loja.`,
+   `site.` e `totem.`, este desde 25/12/2026, decisão 0066). O sslip.io devolve o IP escrito no nome, então funciona sem comprar domínio, e
    o Caddy tira o certificado HTTPS sozinho (Let's Encrypt, com ZeroSSL de reserva). Quando
    houver domínio (pergunta 56 do questionário), troca-se `ERP_DOMINIO` no servidor. Todo
    o ambiente responde `X-Robots-Tag: noindex` para não aparecer em buscador.

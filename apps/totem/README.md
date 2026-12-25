@@ -66,6 +66,11 @@ Seu pedido (sem recomendações; talheres no Levar) · Nome para chamar · Como 
 Pago, mas acabou · Cancelado · Fora do ar. Janelas: inatividade (aviso aos 75 s, volta aos 90 s), acessibilidade (letra
 maior, alto contraste, tela mais baixa) e chamar atendente.
 
+## Homologação
+`https://totem.187-53-114-38.sslip.io` (serviço `totem` em `infra/homologacao/compose.yml`, com a fonte fictícia). O
+contêiner recebe o banco pelo papel `erp_totem` (só as funções do aparelho; senha `ERP_SENHA_TOTEM`, gerada no servidor),
+ainda sem uso pela tela. Detalhes no último adendo da decisão 0066.
+
 ## Testes
 - `pnpm teste` inclui `apps/totem/testes/` (fonte fictícia, dinheiro e "só tela").
 - `pnpm teste:totem`: telas pelo navegador (não precisa de banco). Porta `PORTA_TELA + 3` (padrão 3103).
