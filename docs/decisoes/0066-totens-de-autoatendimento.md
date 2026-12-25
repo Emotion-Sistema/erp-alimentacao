@@ -263,3 +263,38 @@ Hipóteses (para o "ok" do responsável):
     passar (não é defesa do código; é só para o banco não encher);
   - a tentativa fica presa ao aparelho que a começou (o resumo do token). Quem tiver o papel do totem e chamar a segunda etapa
     com o número de outra tentativa não consegue nada: a tentativa continua esperando o dono.
+
+## Adendo (25/12/2026): PR T2b, a senha do dia e a origem "totem" (H60 a H64, HIPÓTESES para o "ok")
+Construído no PR T2b (branch `feat/totem-t2b-senha`, migração **0123**), pelas regras de sempre (item 9 da decisão). O que
+entrou:
+- **Senha do dia por unidade** (`pedido_senha` e o contador `pedido_senha_dia`): o banco dá a senha num gatilho do envio
+  para a produção, **adiado para o fim da transação** (como o `loja_rodada_so_com_pagamento` da 0077). Única por unidade e
+  dia (`UNIQUE (unidade, dia, número)`), à prova de corrida (o contador avança com a trava da linha dele, a última trava que a
+  transação pega, até o COMMIT: não entra em ciclo de espera com as do estoque, do caixa ou da cobrança). Desfeita a
+  transação (ou o ponto de retorno do envio online), o avanço também é: **não pula número**. Recomeça a cada dia, no fuso da
+  unidade (`unidade.fuso_horario`; a casa: America/Sao_Paulo), pelo instante do envio. Uma vez por pedido, para sempre: só de
+  inserção; o contador só avança de um em um; só o gatilho grava (SECURITY DEFINER), a gestão e o worker só leem.
+- **Onde aparece**: no cartão da cozinha (tela da produção e do elevador: "Senha 047"), no Histórico (coluna Senha, o
+  cartão do celular, a gaveta e o evento "Senha do dia: 047" na linha do tempo) e em `senhaDoPedido` (domínio), para a tela
+  final do totem (`situacaoDoPagamento` em `apps/totem/fonte/tipos.ts`) e o painel de retirada (T4).
+- **Origem "totem"** (`ORIGEM_DO_PEDIDO`, `packages/dominio/src/pedido-origem.ts`, lê `loja_pedido.ponto_de_venda` da 0120):
+  uma definição só para o Histórico (canal "Totem" no filtro e na coluna), o Relatório de vendas (linha "Totem" nas vendas por
+  canal) e a tela Hoje (bloco novo "Por origem": Caixa e mesas, Totem, Delivery).
+
+Hipóteses (para o "ok" do responsável):
+- **H60** A senha nasce na **liberação para a produção** (o primeiro envio de rodada do pedido), e não na confirmação do
+  pagamento: é o único ponto por onde todo pedido passa (RC-01), na mesma transação da baixa, dos tickets e da outbox; no
+  totem e no online pago antes, a confirmação do provedor e a liberação já são a mesma transação; e o pago que não pôde ir à
+  cozinha (faltou insumo, a conta mudou: devolução automática) não gasta senha. Por isso **todo pedido** ganha senha (mesa,
+  balcão, retirada, delivery e totem); quem decide mostrar é cada tela (o painel do T4 pode mostrar só balcão, retirada e
+  totem).
+- **H61** A contagem é por **unidade e dia do envio**, no fuso da unidade: o pedido enviado às 23h59 fica com a senha do dia
+  que acabava; o de 00h00, com a 001 do dia novo. Pedidos de antes da 0123 ficam sem senha (nada é refeito).
+- **H62** Formato: **três algarismos** ("001" a "999"); de 1000 em diante, o número inteiro ("1000"). Sem letra nem prefixo
+  por origem (uma fila só de números por unidade). Teto técnico de 99.999 por dia.
+- **H63** A origem "Totem" fica **separada** do balcão e da retirada da equipe e do delivery no Histórico, no Relatório de
+  vendas e na Hoje. Na Hoje, mesa, balcão e retirada da equipe aparecem juntos como **"Caixa e mesas"**. Para o supervisor
+  (que vê só o salão), o totem conta como salão (canal `loja`) e o delivery não aparece. O **financeiro não ganha** a linha
+  do totem agora: o lançamento vem do fechamento do caixa, e o pagamento do totem entra no T6 (item 10).
+- **H64** O pedido do totem no Histórico se chama **"Totem: Ana"** (com o nome para chamar) ou **"Totem, senha 047"** (sem
+  nome). Na cozinha o rótulo continua o do tipo (Balcão/Retirada, que diz comer aqui ou levar), com a senha ao lado.

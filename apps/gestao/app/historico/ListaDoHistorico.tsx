@@ -188,6 +188,7 @@ export function ListaDoHistorico({ usuarioId, todos, parametros, lista, opcoes, 
       ordenar: (p) => p.id,
     },
     { id: "canal", titulo: "Canal", celula: (p) => NOME_DO_CANAL_DO_HISTORICO[p.canal], ordenar: (p) => NOME_DO_CANAL_DO_HISTORICO[p.canal] },
+    { id: "senha", titulo: "Senha", celula: (p) => (p.senha ? <span className="lp-numero">{p.senha}</span> : "—"), ordenar: (p) => p.senha ?? "" },
     { id: "aberto", titulo: "Aberto em", celula: (p) => <span className="lp-numero">{quando(p.abertoEm, fuso)}</span>, ordenar: (p) => p.abertoEm },
     { id: "por", titulo: "Aberto por", celula: (p) => p.abertoPor, ordenar: (p) => p.abertoPor },
     { id: "itens", titulo: "Itens", alinhar: "fim", celula: (p) => <span className="lp-numero">{p.itens}</span>, ordenar: (p) => p.itens },
@@ -339,7 +340,8 @@ export function ListaDoHistorico({ usuarioId, todos, parametros, lista, opcoes, 
               cartao={(p) => (
                 <CartaoQueAbre titulo={p.rotulo} rotulo={`Ver o pedido ${p.id}: ${p.rotulo}`} aoAbrir={() => abrir(p)} lado={selo(p)}>
                   <span>
-                    Pedido {p.id}, {NOME_DO_CANAL_DO_HISTORICO[p.canal]}, {itensEnviados(p.itens)}
+                    Pedido {p.id}
+                    {p.senha ? `, senha ${p.senha}` : ""}, {NOME_DO_CANAL_DO_HISTORICO[p.canal]}, {itensEnviados(p.itens)}
                   </span>
                   <span>
                     Aberto por {p.abertoPor}, {quando(p.abertoEm, fuso)}
