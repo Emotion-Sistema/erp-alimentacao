@@ -638,18 +638,27 @@ test("só a conferência na gravação (sem evento storage): a geração sobe na
   await produto(page, "Refrigerante lata").getByRole("button", { name: "Adicionar Refrigerante lata" }).click();
   await expect.poll(() => carrinhoGuardado(page)).toContain("Refrigerante lata");
   const antes = await carrinhoGuardado(page);
-  // Outra aba (fingida) subiu a geração: na própria aba, o setItem não dispara o evento storage.
+  expect(antes).toContain('"quantidade":1');
+  // Outra aba (fingida) subiu a geração: na própria aba, o setItem não dispara o evento storage. Daqui em diante, toda
+  // gravação do carrinho nesta aba fica anotada na sessionStorage (passa pela recarga).
   await page.evaluate(() => {
     (window as unknown as { marcaDoTeste?: number }).marcaDoTeste = 1;
     const k = "emotion-loja-geracao-v1";
     localStorage.setItem(k, String((Number(localStorage.getItem(k)) || 0) + 1));
+    const gravar = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (this: Storage, chave: string, valor: string) {
+      if (this === localStorage && chave === "emotion-loja-carrinho-v1") sessionStorage.setItem("teste-gravou-o-carrinho", valor);
+      return gravar.call(this, chave, valor);
+    };
   });
   // Mais um toque: a aba é de antes, não grava (e recarrega).
   await produto(page, "Refrigerante lata").getByRole("button", { name: "Adicionar Refrigerante lata" }).click();
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { marcaDoTeste?: number }).marcaDoTeste ?? "recarregou").catch(() => "recarregando"), { timeout: 10_000 })
     .toBe("recarregou");
-  expect(await carrinhoGuardado(page)).toBe(antes);
+  expect(await page.evaluate(() => sessionStorage.getItem("teste-gravou-o-carrinho"))).toBeNull();
+  // E o carrinho de antes da subida sai do aparelho quando a aba recarrega (a loja o descarta e apaga ao ler).
+  await expect.poll(() => carrinhoGuardado(page)).toBe("");
 });
 
 test("a geração sobe 3 vezes seguidas (o 'Sair' faz isso): a aba recarrega UMA vez só, sem cancelar a própria recarga", async ({ page }) => {
@@ -724,6 +733,9 @@ test("a corrida do 'Sair': a outra aba recebe a conta (pedida antes da saída) s
   await page.waitForTimeout(3_000);
   // Confirmada a saída, a geração subiu de novo: a aba 1 não grava (recarrega) e nada da conta fica no aparelho.
   await expect.poll(marca, { timeout: 15_000 }).toBeNull();
+  // O carrinho, como a marca, a aba 1 de antes às vezes grava com a geração velha um instante depois da 2ª subida (falha
+  // local de 25/12: {"linhas":[],"endereco":{"rua":"Rua da Corrida",...},"geracao":"1"}). Ao contrário da marca, ele traz o
+  // endereço: a loja o apaga ao ler (lerGuardado), quando a aba recarrega pela subida. Por isso a conferência é estrita.
   await expect.poll(() => carrinhoGuardado(page)).not.toContain("Rua da Corrida");
   await page.unroute("**/api/loja/conta");
   await page.goto(URL_LOJA + "/meu-pedido");
