@@ -228,6 +228,7 @@ export type SituacaoDaConta =
 /** H16: sair, 90 s sem toque, cancelar, pagar; o totem que abre de novo; e "Não sou eu" (H78). */
 export type MotivoParaDesconectar = "sair" | "inatividade" | "cancelar" | "pagar" | "reinicio" | "nao_sou_eu";
 
+/**
  * H29 e H53 da 0066: papel, impressora e maquininha. A batida já aceita este estado, OPCIONAL, mas ele é ignorado até existir
  * o aparelho escolhido e testado na loja (RC-04). Nenhuma compatibilidade com equipamento é presumida. Os mesmos nomes de
  * `EstadoDoAparelhoDoTotem` (packages/dominio/src/totens-comum.ts; o app não importa o domínio).
