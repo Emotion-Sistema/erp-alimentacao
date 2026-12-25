@@ -101,13 +101,20 @@ const escolherMotoboy = async (caixa: Page) => {
   await expect(caixa.getByLabel("Motoboy", { exact: true }).locator("option", { hasText: "Teste motoboy" })).toHaveCount(1, { timeout: 15_000 });
   await caixa.getByLabel("Motoboy", { exact: true }).selectOption({ label: "Teste motoboy" });
 };
-/** Termina as entregas do motoboy que ficaram (os testes seguintes começam sem nada com ele). */
-const terminarAsDoMotoboy = () =>
-  sql(`INSERT INTO entrega_evento (entrega_id, tipo, motivo, por)
-       SELECT e.id, 'nao_entregue', 'ausente', s.motoboy_id FROM entrega e JOIN entrega_saida s ON s.id = e.saida_id JOIN usuario u ON u.id = s.motoboy_id
-       WHERE u.login = 'motoboy' AND EXISTS (SELECT 1 FROM entrega_evento x WHERE x.entrega_id = e.id AND x.tipo = 'saiu')
+/**
+ * Termina as entregas do motoboy que ficaram (os testes seguintes, deste arquivo e de entregas.spec.ts, começam sem nada com
+ * ele, mesmo se um teste daqui falhar no meio): na rua, "não entregue"; antes do Saí, tirada pelo caixa.
+ */
+const terminarAsDoMotoboy = () => {
+  const abertas = `FROM entrega e JOIN entrega_saida s ON s.id = e.saida_id JOIN usuario u ON u.id = s.motoboy_id
+       WHERE u.login = 'motoboy'
          AND NOT EXISTS (SELECT 1 FROM entrega_evento x WHERE x.entrega_id = e.id AND x.tipo IN ('entregue', 'nao_entregue', 'tirada'))
-         AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = e.pedido_id)`);
+         AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = e.pedido_id)`;
+  sql(`INSERT INTO entrega_evento (entrega_id, tipo, motivo, por) SELECT e.id, 'nao_entregue', 'ausente', s.motoboy_id ${abertas}
+         AND EXISTS (SELECT 1 FROM entrega_evento x WHERE x.entrega_id = e.id AND x.tipo = 'saiu')`);
+  sql(`INSERT INTO entrega_evento (entrega_id, tipo, por) SELECT e.id, 'tirada', (SELECT id FROM usuario WHERE login = 'caixa') ${abertas}`);
+};
+test.afterAll(() => terminarAsDoMotoboy());
 
 test("ordem sugerida, previsão de cada parada, Problema na entrega (um aviso só), Meu dia e a volta estimada", async ({ page, browser }) => {
   test.setTimeout(180_000);
@@ -142,7 +149,9 @@ test("ordem sugerida, previsão de cada parada, Problema na entrega (um aviso s�
   await saida.getByRole("button", { name: "Aceitar a saída" }).click();
   await saida.getByRole("button", { name: "Saí", exact: true }).click();
   await expect(perto.cliente.getByTestId("etapa-do-pedido")).toHaveText("Saiu para entrega", { timeout: 15_000 });
-  // A página do cliente da 2ª parada: a previsão soma a 1ª (a mesma conta da ordem sugerida: Saí + a 1ª + a 2ª).
+  // A página do cliente da 2ª parada: a previsão soma a 1ª (a mesma conta da ordem sugerida: Saí + a 1ª + a 2ª). Espera a
+  // página dele chegar ao "Saiu para entrega" (antes, a previsão é a da cozinha).
+  await expect(longe.cliente.getByTestId("etapa-do-pedido")).toHaveText("Saiu para entrega", { timeout: 30_000 });
   await expect(longe.cliente.getByTestId("previsto-para")).toBeVisible({ timeout: 20_000 });
   const previsto = await longe.cliente.getByTestId("previsto-para").textContent();
   const saiuEm = Number(consultar(`SELECT extract(epoch FROM x.em)::bigint FROM entrega_evento x JOIN entrega e ON e.id = x.entrega_id WHERE e.pedido_id = ${longe.pedidoId} AND x.tipo = 'saiu'`));
