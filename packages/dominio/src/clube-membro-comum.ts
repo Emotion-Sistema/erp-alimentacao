@@ -43,9 +43,18 @@ export const VERSAO_DO_ACEITE_DAS_ALERGIAS = "2026-12-19";
 export const TEXTO_DO_ACEITE_DAS_ALERGIAS =
   "Autorizo a E-MOTION a guardar as alergias que eu marcar, que são informação de saúde, só para me avisar no cardápio e avisar a equipe na hora de preparar o meu pedido. Elas nunca são usadas para ofertas nem aparecem em lista de clientes. Posso tirar as alergias a qualquer hora, e elas são apagadas na hora.";
 
-export const VERSAO_DO_ACEITE_DAS_OFERTAS = "2026-12-19";
+/**
+ * 2026-12-24 (parte 6b da 0072, H137, aprovada pela autorização do responsável de 24/12/2026, noite): o texto passa a dizer
+ * em que aparelhos as ofertas chegam (só onde eu ligar), para quem elas vão (todos os membros, os aniversariantes do mês ou
+ * quem está há um tempo sem pedir), que as alergias nunca entram nisso, o limite (no máximo uma por dia) e o descadastro em
+ * um toque na própria notificação. No banco também (clube_versao_do_aceite, migração 0108). Os membros que já aceitaram a
+ * versão 2026-12-19 não aceitam de novo (o sistema ainda é teste; resposta do responsável à H75). Revisão do PR 412 (M2): o
+ * texto diz como desligar no celular sem botões na notificação (ainda a mesma versão: ela não chegou à main). A segmentação
+ * (aniversário, tempo sem pedir) só alcança quem aceitou esta versão (no banco, `clube_campanha_publico_agora`, H144).
+ */
+export const VERSAO_DO_ACEITE_DAS_OFERTAS = "2026-12-24";
 export const TEXTO_DO_ACEITE_DAS_OFERTAS =
-  "Quero receber ofertas e novidades do Clube por notificação do aplicativo (nunca por WhatsApp, SMS ou e-mail). Posso desligar a qualquer hora.";
+  "Quero receber ofertas e novidades do Clube por notificação do aplicativo, nos aparelhos em que eu tocar em “Receber ofertas neste celular” (nunca por WhatsApp, SMS ou e-mail). As ofertas podem ir para todos os membros, só para quem faz aniversário no mês ou para quem está há um tempo sem pedir pelo aplicativo; minhas alergias nunca são usadas para isso. No máximo uma oferta por dia. Posso desligar a qualquer hora: na minha conta, ou em “Não quero mais ofertas” na própria notificação (no celular que não mostra esse botão, como o iPhone, tocar na notificação abre uma página com ele).";
 
 /**
  * O alerta de alergia que a equipe vê (parte 5 da 0072, H33): só os nomes das alergias, nunca o nome da pessoa nem o resto do

@@ -32,6 +32,7 @@ import {
 } from "@erp/dominio/clube-membro";
 import { NOME_DO_MOVIMENTO, TEXTOS_DOS_PONTOS_PROVISORIOS, textoDosPontos, type PontosDaConta } from "@erp/dominio/clube-pontos";
 import { NOME_DO_PRESENTE_NO_EXTRATO, PREMIOS_SO_NA_LOJA, TEXTO_DA_CORTESIA, TEXTOS_DOS_PREMIOS_PROVISORIOS, type CortesiaDeAniversario, type PremiosDaConta } from "@erp/dominio/clube-premios";
+import { OfertasNoCelular } from "./OfertasNoCelular";
 import type { PresenteDeDescontoNaConta } from "@erp/dominio/clube-presentes";
 import { chamar } from "./chamar";
 import type { Agir } from "./Conta";
@@ -474,9 +475,13 @@ function Membro({ clube, membro, ocupado, agir }: { clube: ClubeDaConta; membro:
       )}
 
       {membro.ofertas ? (
-        <button type="button" className="lo-botao lo-botao--secundario" disabled={ocupado} onClick={() => void agir("clube-ofertas", { ofertas: false }, "Ofertas desligadas.")}>
-          Desligar as ofertas
-        </button>
+        <>
+          {/* Parte 6b da 0072: as ofertas chegam só nos aparelhos em que a pessoa ligar (a permissão só no toque). */}
+          <OfertasNoCelular />
+          <button type="button" className="lo-botao lo-botao--secundario" disabled={ocupado} onClick={() => void agir("clube-ofertas", { ofertas: false }, "Ofertas desligadas.")}>
+            Desligar as ofertas
+          </button>
+        </>
       ) : (
         <div className="lo-form">
           <p className="lo-suave">{TEXTO_DO_ACEITE_DAS_OFERTAS}</p>

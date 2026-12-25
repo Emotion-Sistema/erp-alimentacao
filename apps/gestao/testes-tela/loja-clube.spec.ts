@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
+import { createECDH, randomBytes } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { ENTRADA_PARA_CONFERIR } from "../../../packages/dominio/src/clube-membro-comum";
 import { PREMIOS_SO_NA_LOJA } from "../../../packages/dominio/src/clube-premios-comum";
 import { PRESENTE_SO_NA_LOJA } from "../../../packages/dominio/src/clube-presentes-comum";
+import { OFERTAS_PARADAS, OFERTAS_PARAR_NAO_DEU } from "../../../packages/dominio/src/clube-campanhas-comum";
 import { cpfFicticio } from "../../../packages/dominio/src/matricula-comum";
 import { URL_LOJA } from "./playwright.config";
 import { abrirLojaParaOTeste, avisoNaTela, consultar, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
@@ -311,6 +313,61 @@ test("presente de desconto em produto (parte 6a): na conta e no carrinho de reti
   }
 });
 
+test("ofertas neste celular (parte 6b): o membro com ofertas liga só no toque; a loja grava o aparelho; parar encerra", async ({ page, context }) => {
+  await context.grantPermissions(["notifications"], { origin: URL_LOJA });
+  // O servidor de push de verdade não existe aqui: a inscrição do navegador é trocada por uma de mentira (o resto é o Chromium).
+  const e = createECDH("prime256v1");
+  e.generateKeys();
+  const aparelho = { endpoint: `https://fcm.googleapis.com/fcm/send/tela-ofertas-${randomBytes(8).toString("base64url")}`, p256dh: e.getPublicKey().toString("base64url"), auth: randomBytes(16).toString("base64url") };
+  await context.addInitScript((a) => {
+    const w = window as unknown as { __inscrito: boolean; __perguntas: number };
+    w.__perguntas = 0;
+    const original = Notification.requestPermission.bind(Notification);
+    Notification.requestPermission = ((...args: Parameters<typeof Notification.requestPermission>) => {
+      w.__perguntas++;
+      return original(...args);
+    }) as typeof Notification.requestPermission;
+    const b64 = (x: string) => Uint8Array.from(atob(x.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (x.length % 4)) % 4)), (c) => c.charCodeAt(0)).buffer;
+    const inscricao = (chave: ArrayBuffer | null) => ({
+      endpoint: a.endpoint,
+      expirationTime: null,
+      options: { applicationServerKey: chave, userVisibleOnly: true },
+      toJSON: () => ({ endpoint: a.endpoint, expirationTime: null, keys: { p256dh: a.p256dh, auth: a.auth } }),
+      unsubscribe: async () => true,
+    });
+    PushManager.prototype.getSubscription = async function () {
+      const k = localStorage.getItem("__chave_ofertas");
+      return (k ? inscricao(b64(k)) : null) as unknown as PushSubscription;
+    };
+    PushManager.prototype.subscribe = async function (o?: PushSubscriptionOptionsInit) {
+      const k = o?.applicationServerKey as Uint8Array;
+      const texto = btoa(String.fromCharCode(...k)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      localStorage.setItem("__chave_ofertas", texto);
+      return inscricao(b64(texto)) as unknown as PushSubscription;
+    };
+  }, aparelho);
+  const email = `tela.ofertas.${Date.now()}@exemplo.com`;
+  await criarConta(page, email);
+  await page.getByTestId("aceite-ofertas").check();
+  await pedirParaEntrar(page, cpfFicticio(), "1990-03-10", `Casa ofertas ${Date.now()}`);
+  await expect(page.getByText("Pronto: você está no Clube E-MOTION.")).toBeVisible();
+  const cartao = page.getByTestId("ofertas-no-celular");
+  await expect(cartao.getByTestId("receber-ofertas-no-celular")).toBeVisible();
+  // Abrir a conta nunca pergunta a permissão; só o toque.
+  expect(await page.evaluate(() => (window as unknown as { __perguntas: number }).__perguntas)).toBe(0);
+  await cartao.getByTestId("receber-ofertas-no-celular").click();
+  await expect(cartao.getByTestId("ofertas-ligadas-no-celular")).toBeVisible();
+  const ativa = () => consultar(`SELECT count(*) FROM clube_ofertas_inscricao i JOIN cliente_dados d ON d.conta_id = i.conta_id WHERE d.email = '${email}' AND NOT EXISTS (SELECT 1 FROM clube_ofertas_inscricao_fim f WHERE f.inscricao_id = i.id)`);
+  expect(ativa()).toBe("1");
+  // Recarregar: continua ligado (o servidor confere o aparelho).
+  await page.reload();
+  await expect(page.getByTestId("ofertas-ligadas-no-celular")).toBeVisible();
+  await page.getByTestId("parar-ofertas-no-celular").click();
+  await expect(page.getByTestId("receber-ofertas-no-celular")).toBeVisible();
+  expect(ativa()).toBe("0");
+  await semEstouroDeLargura(page);
+});
+
 /** Preenche e manda o formulário do Clube (o CEP pelo simulador, o número e um complemento). */
 async function pedirParaEntrar(page: Page, cpf: string, nascimento: string, complemento: string) {
   const clube = page.getByTestId("conta-clube");
@@ -457,4 +514,35 @@ test("com o Clube desligado, a conta diz que ainda não começou e não mostra o
   } finally {
     versao(true, 500);
   }
+});
+
+test("a página do descadastro (iPhone sem botões na notificação, revisão do PR 412, M2): o botão com o código; o resultado sempre aparece", async ({ page }) => {
+  const codigo = "c3".repeat(32);
+  const pedidos: unknown[] = [];
+  // O código de mentira: o servidor responde igual para qualquer código (nada a desligar); aqui só a tela.
+  await page.route("**/api/loja/ofertas/parar", async (rota) => {
+    pedidos.push(rota.request().postDataJSON());
+    await rota.continue();
+  });
+  await page.goto(URL_LOJA + `/ofertas/parar#${codigo}`);
+  const pagina = page.getByTestId("pagina-do-descadastro");
+  await expect(pagina).toContainText("Esta é uma oferta do Clube E-MOTION.");
+  await page.getByRole("button", { name: "Não quero mais ofertas" }).click();
+  await expect(page.getByTestId("descadastro-pronto")).toHaveText(OFERTAS_PARADAS);
+  expect(pedidos).toEqual([{ codigo }]);
+  await expect(page.getByRole("button", { name: "Não quero mais ofertas" })).toHaveCount(0);
+  await semEstouroDeLargura(page);
+  // O servidor recusou (ou sem internet): "não deu", com o caminho da conta.
+  await page.unroute("**/api/loja/ofertas/parar");
+  await page.route("**/api/loja/ofertas/parar", (rota) => rota.fulfill({ status: 503, body: "{}" }));
+  await page.goto(URL_LOJA + "/cardapio");
+  await page.goto(URL_LOJA + `/ofertas/parar#${codigo}`);
+  await page.getByRole("button", { name: "Não quero mais ofertas" }).click();
+  await expect(page.getByTestId("descadastro-nao-deu")).toHaveText(OFERTAS_PARAR_NAO_DEU);
+  await expect(pagina.getByRole("link", { name: "Ir para a sua conta" })).toBeVisible();
+  // Sem o código no endereço: "não deu", sem o botão.
+  await page.goto(URL_LOJA + "/cardapio");
+  await page.goto(URL_LOJA + "/ofertas/parar");
+  await expect(page.getByTestId("descadastro-nao-deu")).toHaveText(OFERTAS_PARAR_NAO_DEU);
+  await expect(page.getByRole("button", { name: "Não quero mais ofertas" })).toHaveCount(0);
 });

@@ -27,6 +27,7 @@ import {
 import { membrosDoClube } from "./clube-membro";
 import { pontosNaGestao, type PontosNaGestao } from "./clube-premios";
 import { presentesDeDescontoNaGestao, type PresenteDeDesconto } from "./clube-presentes";
+import { chavesNaGestao, disparosDasCampanhas, type ChavesNaGestao, type DisparoDaCampanha } from "./clube-campanhas";
 import { PONTOS_VALIDADE_MAXIMA_MESES, PONTOS_VALIDADE_MINIMA_MESES } from "./clube-pontos-comum";
 import { ErroDeRegra } from "./erros";
 import { horaValida } from "./horarios-comum";
@@ -462,6 +463,12 @@ export type PainelDoClube = {
   pontos: PontosNaGestao;
   /** Os presentes de desconto em produto (parte 6a da 0072), com quantos usos (só o número). */
   presentesDeDesconto: PresenteDeDesconto[];
+  /** As chaves do Clube (parte 6b da 0072): a geral das campanhas e a do aviso antes de vencer (travada até o jurídico). */
+  chaves: ChavesNaGestao;
+  /** O disparo de cada campanha enviada (quem, quando, quantos; só números), pelo id da campanha. */
+  disparos: Record<number, DisparoDaCampanha>;
+  /** Quem vê pode ligar a chave e enviar (`clube.enviar_campanhas`: sócios e programador). */
+  podeEnviarCampanhas: boolean;
 };
 
 /** Tudo o que a tela do Clube mostra. */
@@ -470,7 +477,7 @@ export async function verClube(db: Banco, ator: Ator | null): Promise<PainelDoCl
   // O dinheiro dos pontos (o valor de referência, o valor em aberto e os preços) só para quem muda o Clube (revisão do
   // PR 385, item 5): o gerente e o administrador, só com `clube.ver`, não recebem (dado financeiro, decisão 0041).
   const financeiro = pode(quem.cargoAtivo, "clube.gerenciar");
-  const [regras, premios, presentes, campanhas, categorias, produtos, unidades, vm, pontos, presentesDeDesconto] = await Promise.all([
+  const [regras, premios, presentes, campanhas, categorias, produtos, unidades, vm, pontos, presentesDeDesconto, chaves, disparos] = await Promise.all([
     carregarRegras(db),
     carregarPremios(db),
     carregarPresentes(db),
@@ -481,8 +488,24 @@ export async function verClube(db: Banco, ator: Ator | null): Promise<PainelDoCl
     versaoEMembros(db),
     pontosNaGestao(db, financeiro),
     presentesDeDescontoNaGestao(db),
+    chavesNaGestao(db),
+    disparosDasCampanhas(db),
   ]);
-  return { regras, premios, presentes, campanhas, categorias, produtos, unidades, ...vm, pontos, presentesDeDesconto };
+  return {
+    regras,
+    premios,
+    presentes,
+    campanhas,
+    categorias,
+    produtos,
+    unidades,
+    ...vm,
+    pontos,
+    presentesDeDesconto,
+    chaves,
+    disparos: Object.fromEntries(disparos),
+    podeEnviarCampanhas: pode(quem.cargoAtivo, "clube.enviar_campanhas"),
+  };
 }
 
 function traduzirErro(e: unknown): never {
@@ -809,7 +832,8 @@ async function travarCampanhas(trx: Banco): Promise<void> {
  * hora local da unidade. Regras, conferidas sob trava: pelo menos 5 minutos à frente e no máximo
  * 90 dias; dentro do horário da casa (unidade aberta); no máximo N campanhas na mesma semana
  * (segunda a domingo, contando agendadas e enviadas), com N das regras do Clube.
- * Nada é enviado aqui: o envio (só para quem aceitou ofertas) entra com o aplicativo do cliente.
+ * Nada é enviado aqui: agendar só marca a data prevista. O envio é o "Enviar agora" de um sócio (parte 6b da 0072,
+ * `enviarCampanha`, H130), só para quem aceitou ofertas e com a chave geral ligada.
  */
 export async function agendarCampanha(db: Banco, ator: Ator | null, dados: unknown): Promise<Campanha> {
   const quem = await exigir(db, ator, "clube.gerenciar", { tipo: "clube_campanha" });

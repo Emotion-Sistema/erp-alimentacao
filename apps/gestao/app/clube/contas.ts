@@ -18,6 +18,7 @@ import {
 } from "@erp/dominio/clube";
 import type { PontosNaGestao } from "@erp/dominio";
 import type { PresenteDeDesconto } from "@erp/dominio/clube-presentes";
+import type { ChavesNaGestao, DisparoDaCampanha } from "@erp/dominio/clube-campanhas";
 import { horaValida } from "@erp/dominio/horarios";
 import { centavosDoTexto, textoDosCentavos } from "@erp/dominio/produtos";
 import { reaisDoCampo, TC } from "./textos";
@@ -40,6 +41,10 @@ export type PainelDoClube = {
   pontos?: PontosNaGestao;
   /** Os presentes de desconto em produto (decisão 0072, parte 6a). */
   presentesDeDesconto?: PresenteDeDesconto[];
+  /** As chaves do Clube, os disparos das campanhas enviadas e se quem vê pode enviar (decisão 0072, parte 6b). */
+  chaves?: ChavesNaGestao;
+  disparos?: Record<number, DisparoDaCampanha>;
+  podeEnviarCampanhas?: boolean;
 };
 
 /** Um dia do horário do desconto como a tela edita (horas em texto). */

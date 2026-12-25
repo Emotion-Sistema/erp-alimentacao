@@ -45,6 +45,7 @@ import { BATIDA_A_CADA_MS, baterCoracao, PROCESSO_WORKER } from "@erp/dominio";
 import { conferirTreinoAoLigar } from "@erp/dominio";
 import { conferirPagamentosOnline, limparDadosCurtosDaLoja, marcarCodigosDaLojaVencidos, processarDevolucoesOnline, provedorCartaoDoAmbiente, rodarCadaTarefa, tarefasDoClubeNoWorker } from "@erp/dominio";
 import { chavesDoWebPush } from "@erp/dominio";
+import { rodarOfertasDoClube } from "@erp/dominio/clube-avisos-envio";
 import { rodarAvisosDaLoja } from "@erp/dominio/loja-avisos-envio";
 import { rodarAvisosDaEquipe } from "@erp/dominio/equipe-avisos-envio";
 
@@ -431,6 +432,12 @@ function voltaDosAvisos() {
         // A chave recusada (401/403) é erro de operação: o par do servidor não é o das inscrições (kit de recuperação?).
         // Sem a prova de que a chave funciona, nenhuma inscrição é encerrada e a operação recebe o alerta.
         log(r.desistiu + r.chaveRecusada + r.chaveEmEspera + r.chaveSemProva > 0 ? "erro" : "info", "avisos no celular", r);
+    })
+    // As ofertas do Clube (decisão 0072, parte 6b): as campanhas que um sócio enviou (com a chave geral ligada) e o aviso
+    // antes de vencer (travado até o jurídico). Só números no registro; nada do aparelho, do código ou do texto.
+    .then(() => rodarOfertasDoClube(db, webPush.chaves))
+    .then((o) => {
+      if (o && o.enviados + o.falhas + o.recusados + o.desistiu + o.canceladas + o.vencimento > 0) log(o.desistiu > 0 ? "erro" : "info", "ofertas do Clube no celular", o);
     })
     .catch((erro: unknown) => {
       const texto = erro instanceof Error ? erro.message : String(erro);
