@@ -202,6 +202,15 @@ test("o cliente pede para pagar na entrega; o motoboy registra o que recebeu (n�
   await expect(dinheiro.getByRole("status")).toContainText("marcado Pago. Pedido fechado.");
   expect(consultar(`SELECT p.forma || ' ' || p.valor_centavos || ' ' || u.login FROM pedido_pagamento p JOIN usuario u ON u.id = p.por WHERE p.pedido_id = ${pedidoId}`)).toBe(`dinheiro ${total} caixa`);
   expect(consultar(`SELECT situacao FROM pedido_fim WHERE pedido_id = ${pedidoId}`)).toBe("fechado");
+  // A prestação de contas do motoboy mostra o dinheiro do cliente já Pago e fecha (o próximo arquivo começa sem ela).
+  const prestacao = page.getByTestId("prestacao-de-contas");
+  await prestacao.getByRole("button", { name: "Prestar o fim do turno de Teste motoboy" }).click();
+  const gaveta = page.getByTestId("gaveta-prestacao");
+  await expect(gaveta.getByTestId("prestacao-dinheiro")).toContainText("Falta receber: R$ 0,00");
+  await expect(gaveta.getByTestId(`recebimento-${entregaId}`)).toContainText("Pago");
+  await expect(gaveta.getByTestId("prestacao-impedimento")).toHaveCount(0);
+  await gaveta.getByRole("button", { name: "Fechar a prestação" }).click();
+  await expect(prestacao.getByText(/^Prestação de Teste motoboy fechada:/)).toBeVisible();
   // A página do pedido para de perguntar no Entregue: ao abrir de novo, o cliente vê pago.
   await cliente.reload();
   await expect(cliente.getByText("Pedido entregue e pago. Obrigado!")).toBeVisible();
