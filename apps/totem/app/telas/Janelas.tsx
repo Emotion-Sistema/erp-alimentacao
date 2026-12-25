@@ -47,10 +47,28 @@ function Inatividade({ aoAcabarOTempo }: { aoAcabarOTempo: () => void }) {
   );
 }
 
-/** Janelas por cima da tela: inatividade (H8), acessibilidade (H27) e chamar atendente (H25). */
+/** Janelas por cima da tela: inatividade (H8), acessibilidade (H27), chamar atendente (H25) e sair da conta (H16). */
 export function Janelas({ aoAcabarOTempo }: { aoAcabarOTempo: () => void }) {
-  const { janela, fecharJanela, acess, alternarAcess } = useTotem();
+  const { janela, fecharJanela, acess, alternarAcess, sairDaConta, porConfirmar, souEu, naoSouEu } = useTotem();
   if (janela === "inativo") return <Inatividade aoAcabarOTempo={aoAcabarOTempo} />;
+  // H78: a conta que chegou pelo QR só vale depois do "Sou eu" (quem fotografou o QR na fila não entra no pedido de outra pessoa).
+  if (porConfirmar !== null)
+    return (
+      <div className="veu">
+        <div className="janela" role="alertdialog" aria-modal="true" aria-labelledby="sou-eu-titulo" aria-describedby="sou-eu-texto">
+          <h2 id="sou-eu-titulo">Você é {porConfirmar || "quem conectou"}?</h2>
+          <p id="sou-eu-texto">Uma conta do app acabou de se conectar a este totem. Se não foi você, toque em Não sou eu.</p>
+          <div className="acoes">
+            <button type="button" className="botao botao--claro" onClick={naoSouEu}>
+              Não sou eu
+            </button>
+            <button type="button" className="botao" onClick={souEu}>
+              Sou eu
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   if (janela === "acess")
     return (
       <div className="veu">
@@ -88,6 +106,23 @@ export function Janelas({ aoAcabarOTempo }: { aoAcabarOTempo: () => void }) {
           <button type="button" className="botao botao--largo" onClick={fecharJanela}>
             Ok
           </button>
+        </div>
+      </div>
+    );
+  if (janela === "sair")
+    return (
+      <div className="veu">
+        <div className="janela" role="dialog" aria-modal="true" aria-labelledby="sair-titulo">
+          <h2 id="sair-titulo">Sair da sua conta?</h2>
+          <p>O pedido continua aqui, mas sem pontos nem desconto do Clube.</p>
+          <div className="acoes">
+            <button type="button" className="botao botao--claro" onClick={fecharJanela}>
+              Continuar conectado
+            </button>
+            <button type="button" className="botao" onClick={sairDaConta}>
+              Sair
+            </button>
+          </div>
         </div>
       </div>
     );

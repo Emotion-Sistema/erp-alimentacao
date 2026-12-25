@@ -21,6 +21,10 @@ export function horaDaqui(minutos: number, agora = Date.now()): string {
 
 export const itensTexto = (n: number) => `${n} ${n === 1 ? "item" : "itens"}`;
 
+/** "1 ponto", "320 pontos", "1.250 pontos" (inteiros). */
+export const pontosTexto = (n: number, curto = false) =>
+  `${String(Math.trunc(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ".")} ${curto ? "pts" : Math.trunc(n) === 1 ? "ponto" : "pontos"}`;
+
 export function Foto({ src, alt, selo = true }: { src: string | null; alt: string; selo?: boolean }) {
   if (!src)
     return (
@@ -36,9 +40,12 @@ export function Foto({ src, alt, selo = true }: { src: string | null; alt: strin
   );
 }
 
-/** Teclas do topo: modo, acessibilidade (H27), chamar atendente (H25) e recomeçar. */
+/**
+ * Teclas do topo: modo, conta do app (PR T3b: "Tenho o app" ou o primeiro nome com os pontos, que abre o "Sair"),
+ * acessibilidade (H27), chamar atendente (H25) e recomeçar. No início, sem conta, o QR já está no cartão "Tem o app?".
+ */
 export function Topo({ comModo = true }: { comModo?: boolean }) {
-  const { modo, trocarModo, abrirJanela, chamarAtendente, recomecar } = useTotem();
+  const { modo, trocarModo, abrirJanela, chamarAtendente, recomecar, conta, pedirQrDaConta } = useTotem();
   return (
     <header className="topo">
       <img src="/marca/logo-horizontal.webp" alt="E-MOTION" />
@@ -48,6 +55,20 @@ export function Topo({ comModo = true }: { comModo?: boolean }) {
           <Icone nome={modo === "aqui" ? "aqui" : "levar"} />
           {modo === "aqui" ? "Comer aqui" : "Levar"} ▾
         </button>
+      )}
+      {conta ? (
+        <button type="button" className="tecla-topo tecla-topo--conta" onClick={() => abrirJanela("sair")} aria-label={`Conta de ${conta.primeiroNome || "quem está pedindo"}: toque para sair`}>
+          <Icone nome="conta" />
+          {conta.primeiroNome}
+          {conta.pontos !== null && ` · ${pontosTexto(conta.pontos, true)}`}
+        </button>
+      ) : (
+        comModo && (
+          <button type="button" className="tecla-topo" onClick={pedirQrDaConta}>
+            <Icone nome="app" />
+            Tenho o app
+          </button>
+        )
       )}
       <button type="button" className="tecla-topo" onClick={() => abrirJanela("acess")}>
         <Icone nome="acess" />
