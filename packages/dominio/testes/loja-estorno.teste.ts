@@ -480,8 +480,9 @@ describe("devolução automática pela porta (Pix e cartão)", () => {
     expect((await pix.devolver({ idPagamento: e.id_pagamento, valorCentavos: 1, chave: `DEV${e.id}R9` })).situacao).toBe("recusada");
   });
 
-  it("fila (CI do PR 436): a resposta sem efeito vai para o fim da fila; a devolução que o provedor não confirma não deixa as outras para trás", async () => {
-    // A: pedida ao provedor (em processamento) e, na consulta, o provedor responde com OUTRA devolução: sem efeito (decisão 0059).
+  it("fila (CI do PR 436): o provedor informa outra devolução: conta como falha e vai para o fim da fila; não deixa as outras para trás", async () => {
+    // A: pedida ao provedor (em processamento) e, na consulta, o provedor responde com OUTRA devolução: não confirma (decisão
+    // 0059) e conta como falha.
     const a = await pixADevolver(1);
     const b2 = await pixADevolver(1);
     const pedida = pixCom(async (d) => ({ ...(await pix.devolver(d)), situacao: "em_processamento", devolvidaEm: null }));
@@ -500,9 +501,9 @@ describe("devolução automática pela porta (Pix e cartão)", () => {
     await sql`UPDATE loja_estorno SET proxima_em = '2000-01-01T00:00:01Z' WHERE id = ${b2.e.id}`.execute(db);
     expect(await processarDevolucoesOnline(db, outra, { porVolta: 1 })).toMatchObject({ devolvidas: 0 });
     const depois = (await estornoDe(a.x.pagamento))!;
-    expect(depois).toMatchObject({ estado: "enviado", tentativas: 0 });
+    expect(depois).toMatchObject({ estado: "enviado", tentativas: 1, rodada: 1, erro: "outra_devolucao" });
     expect((await passos(a.e.id)).map((p) => p.tipo)).toEqual(["criado", "em_processamento", "desconhecida"]);
-    // Foi para o fim da fila (a próxima consulta, como a da pedida ao provedor), não ficou na frente com a hora antiga.
+    // Foi para o fim da fila (a espera da 1ª falha), não ficou na frente com a hora antiga.
     expect(new Date(depois.proxima_em).getTime()).toBeGreaterThan(Date.now() + 30_000);
     // A volta seguinte pega B (antes da correção, pegava A de novo, e B nunca saía).
     expect(await processarDevolucoesOnline(db, outra, { porVolta: 1 })).toMatchObject({ devolvidas: 1 });
@@ -527,6 +528,166 @@ describe("devolução automática pela porta (Pix e cartão)", () => {
     expect((await processarDevolucoesOnline(db, provedores)).devolvidas).toBeGreaterThanOrEqual(1);
     expect(await estornoDe(nova.x.pagamento)).toMatchObject({ estado: "estornado" });
     for (const x of antigas) expect(await estornoDe(x.x.pagamento)).toMatchObject({ estado: "estornado" });
+  });
+
+  it("o provedor informa outra devolução 5 vezes: espera crescente, para com o alerta, a mesma chave, nada novo no provedor; o aviso certo ainda confirma", async () => {
+    const pedida = pixCom(async (d) => ({ ...(await pix.devolver(d)), situacao: "em_processamento", devolvidaEm: null }));
+    /** Pedida ao provedor e, em toda consulta, o provedor responde com outra devolução. Conta os pedidos e as chaves. */
+    const comOutra = () => {
+      const chaves: string[] = [];
+      let pedidos = 0;
+      const prov = pixCom(
+        async (d) => {
+          pedidos++;
+          chaves.push(d.chave);
+          return { ...(await pix.devolver(d)), idDevolucao: "OUTRADEVOLUCAO9" };
+        },
+        async (c) => {
+          chaves.push(c);
+          const r = await pix.consultarDevolucao(c);
+          return r ? { ...r, idDevolucao: "OUTRADEVOLUCAO9" } : r;
+        },
+      );
+      return { prov, chaves, pedidos: () => pedidos };
+    };
+    const ate5 = async (e: { id: number }, pagamento: number, prov: ProvedoresOnline) => {
+      const esperas: number[] = [];
+      for (let i = 1; i <= 5; i++) {
+        const antes = Date.now();
+        const res = await processarUmaDevolucao(db, e.id, prov, { forcar: true });
+        const agora = (await estornoDe(pagamento))!;
+        if (i < 5) {
+          expect(res).toBe("tentar_depois");
+          expect(agora).toMatchObject({ estado: "enviado", tentativas: i, rodada: 1, erro: "outra_devolucao" });
+          esperas.push(Math.round((new Date(agora.proxima_em).getTime() - antes) / 60_000));
+        } else expect(res).toBe("falhou");
+      }
+      return esperas;
+    };
+    // 1. A: para na 5ª, com o alerta; a rodada, a chave e o identificador pedido não mudam; o provedor não recebeu pedido novo.
+    const a = await pixADevolver(1);
+    expect(await processarUmaDevolucao(db, a.e.id, pedida, { forcar: true })).toBe("em_processamento");
+    const pedidaA = (await estornoDe(a.x.pagamento))!;
+    const outraA = comOutra();
+    expect(await ate5(a.e, a.x.pagamento, outraA.prov)).toEqual([1, 2, 4, 8]);
+    expect(await estornoDe(a.x.pagamento)).toMatchObject({ estado: "falhou", tentativas: 5, rodada: 1, erro: "outra_devolucao" });
+    expect((await sql<{ id: string }>`SELECT id_devolucao AS id FROM loja_estorno WHERE id = ${a.e.id}`.execute(db)).rows[0]!.id).toBe(
+      (await sql<{ id: string }>`SELECT id_devolucao AS id FROM loja_estorno_evento WHERE estorno_id = ${a.e.id} AND tipo = 'em_processamento'`.execute(db)).rows[0]!.id,
+    );
+    expect(pedidaA.rodada).toBe(1);
+    expect(new Set(outraA.chaves)).toEqual(new Set([chaveDaDevolucao(a.e.id, 1)]));
+    expect(outraA.pedidos()).toBe(0);
+    expect(await devolucoesNoProvedor(a.e.id_pagamento)).toEqual([{ chave: chaveDaDevolucao(a.e.id, 1), situacao: "devolvida", valor_centavos: 2500 }]);
+    expect((await passos(a.e.id)).map((p) => p.tipo)).toEqual(["criado", "em_processamento", ...Array(5).fill("desconhecida"), "falhou"]);
+    const alertas = (await sql<{ texto: string }>`SELECT texto FROM aviso WHERE tipo = 'loja_online.devolucao_falhou' AND (dados ->> 'estornoId')::int = ${a.e.id}`.execute(db)).rows;
+    expect(alertas).toHaveLength(1);
+    expect(alertas[0]!.texto).toMatch(/o provedor informou outra devolução; confira no painel antes de tentar de novo/);
+    expect((await verDevolucaoOnline(db, gerente, { id: a.e.id })).podeTentarDeNovo).toBe(true);
+    // Parada: o aviso ASSINADO com a devolução pedida (o identificador gravado) ainda confirma, uma vez.
+    const idPedido = (await sql<{ id: string }>`SELECT id_devolucao AS id FROM loja_estorno WHERE id = ${a.e.id}`.execute(db)).rows[0]!.id;
+    const feita: DevolucaoDoProvedor = { chave: chaveDaDevolucao(a.e.id, 1), idPagamento: a.e.id_pagamento, idDevolucao: idPedido, valorCentavos: 2500, situacao: "devolvida", devolvidaEm: new Date() };
+    expect((await tratarAvisoPix(db, pix, pix.assinarAviso([], undefined, [feita]))).devolucoes).toEqual(["devolvido"]);
+    expect(await estornoDe(a.x.pagamento)).toMatchObject({ estado: "estornado" });
+    expect(await devolucoesNoProvedor(a.e.id_pagamento)).toHaveLength(1);
+    // 2. B: parada do mesmo jeito; o "Tentar de novo" pede com a MESMA chave (nunca uma rodada nova) e nada novo sai no provedor.
+    const b = await pixADevolver(1);
+    expect(await processarUmaDevolucao(db, b.e.id, pedida, { forcar: true })).toBe("em_processamento");
+    await ate5(b.e, b.x.pagamento, comOutra().prov);
+    const outraB = comOutra();
+    expect(await tentarDeNovoDevolucao(db, gerente, { id: b.e.id }, outraB.prov)).toMatchObject({ falhas: 1, erro: "outra_devolucao" });
+    expect(new Set(outraB.chaves)).toEqual(new Set([chaveDaDevolucao(b.e.id, 1)]));
+    expect(await estornoDe(b.x.pagamento)).toMatchObject({ rodada: 1, tentativas: 1 });
+    expect(await devolucoesNoProvedor(b.e.id_pagamento)).toHaveLength(1);
+    // O provedor de verdade responde com a devolução pedida: confirma.
+    expect(await processarUmaDevolucao(db, b.e.id, provedores, { forcar: true })).toBe("devolvido");
+    expect(await devolucoesNoProvedor(b.e.id_pagamento)).toHaveLength(1);
+  });
+
+  it("erro ao gravar a resposta do provedor: conta como falha, espera crescente, a mesma chave; na 5ª para com o alerta", async () => {
+    const { x, e } = await pixADevolver(1);
+    const lento = pixCom(async (d) => ({ chave: d.chave, idPagamento: d.idPagamento, idDevolucao: "PROCESSANDOERRO1", valorCentavos: d.valorCentavos, situacao: "em_processamento", devolvidaEm: null }));
+    // O banco recusa gravar o "em processamento" desta devolução (um gatilho só do teste): a gravação da resposta falha.
+    const gatilho = `teste_erro_ao_gravar_${sufixo}`;
+    await sql`CREATE FUNCTION ${sql.raw(gatilho)}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      IF NEW.tipo = 'em_processamento' AND NEW.estorno_id = ${sql.raw(String(e.id))} THEN RAISE EXCEPTION 'falha de teste ao gravar'; END IF;
+      RETURN NEW; END $$`.execute(db);
+    await sql`CREATE TRIGGER ${sql.raw(gatilho)} BEFORE INSERT ON loja_estorno_evento FOR EACH ROW EXECUTE FUNCTION ${sql.raw(gatilho)}()`.execute(db);
+    const erros: string[] = [];
+    const original = console.error;
+    console.error = (...a: unknown[]) => void erros.push(a.join(" "));
+    try {
+      // 1ª: pelo worker (o erro não para a volta; vira uma falha).
+      await sql`UPDATE loja_estorno SET proxima_em = '2000-01-01T00:00:00Z' WHERE id = ${e.id}`.execute(db);
+      const antes = Date.now();
+      expect(await processarDevolucoesOnline(db, lento, { porVolta: 1 })).toMatchObject({ falhas: 1, devolvidas: 0 });
+      const esperas = [Math.round((new Date((await estornoDe(x.pagamento))!.proxima_em).getTime() - antes) / 60_000)];
+      expect(await estornoDe(x.pagamento)).toMatchObject({ estado: "pendente", tentativas: 1, rodada: 1, erro: "erro_ao_gravar" });
+      // 2ª a 5ª: pelo botão de dentro (o mesmo caminho), cada uma recusada.
+      for (let i = 2; i <= 5; i++) {
+        const t = Date.now();
+        await expect(processarUmaDevolucao(db, e.id, lento, { forcar: true })).rejects.toThrow(/falha de teste ao gravar/);
+        const agora = (await estornoDe(x.pagamento))!;
+        if (i < 5) {
+          expect(agora).toMatchObject({ estado: "pendente", tentativas: i, rodada: 1, erro: "erro_ao_gravar" });
+          esperas.push(Math.round((new Date(agora.proxima_em).getTime() - t) / 60_000));
+        } else expect(agora).toMatchObject({ estado: "falhou", tentativas: 5, rodada: 1, erro: "erro_ao_gravar" });
+      }
+      expect(esperas).toEqual([1, 2, 4, 8]);
+    } finally {
+      console.error = original;
+      await sql`DROP TRIGGER ${sql.raw(gatilho)} ON loja_estorno_evento`.execute(db);
+      await sql`DROP FUNCTION ${sql.raw(gatilho)}()`.execute(db);
+    }
+    expect(erros.join("\n")).toMatch(/falha ao gravar a devolução online/);
+    expect((await passos(e.id)).map((p) => p.tipo)).toEqual(["criado", ...Array(5).fill("sem_resposta"), "falhou"]);
+    const alertas = (await sql<{ texto: string }>`SELECT texto FROM aviso WHERE tipo = 'loja_online.devolucao_falhou' AND (dados ->> 'estornoId')::int = ${e.id}`.execute(db)).rows;
+    expect(alertas).toHaveLength(1);
+    expect(alertas[0]!.texto).toMatch(/erros seguidos ao gravar a resposta do provedor/);
+    // A chave não mudou: o "Tentar de novo" pede com a mesma e o provedor devolve uma vez.
+    expect(await tentarDeNovoDevolucao(db, gerente, { id: e.id }, provedores)).toMatchObject({ situacao: "estornado" });
+    expect(await devolucoesNoProvedor(e.id_pagamento)).toEqual([{ chave: chaveDaDevolucao(e.id, 1), situacao: "devolvida", valor_centavos: 2500 }]);
+  });
+
+  it("decisão 0058: dois workers (duas conexões) e o botão ao mesmo tempo, com o provedor lento: um só fala com o provedor", async () => {
+    const { x, e } = await pixADevolver(1);
+    let chamadas = 0;
+    const devagar = pixCom(
+      async (d) => {
+        chamadas++;
+        await new Promise((r) => setTimeout(r, 500));
+        return pix.devolver(d);
+      },
+      async (c) => {
+        chamadas++;
+        return pix.consultarDevolucao(c);
+      },
+    );
+    const r = await Promise.allSettled([
+      processarUmaDevolucao(db, e.id, devagar),
+      processarUmaDevolucao(outroDb, e.id, devagar),
+      tentarDeNovoDevolucao(db, gerente, { id: e.id }, devagar),
+    ]);
+    expect(r.every((y) => y.status === "fulfilled")).toBe(true);
+    expect(chamadas).toBe(1);
+    expect(await estornoDe(x.pagamento)).toMatchObject({ estado: "estornado" });
+    expect(await devolucoesNoProvedor(e.id_pagamento)).toHaveLength(1);
+  });
+
+  it("o tempo de ocupado venceu e outro worker pegou a devolução: a resposta atrasada do primeiro não solta a do outro", async () => {
+    const { x, e } = await pixADevolver(1);
+    const outro = "2099-01-01 00:00:00+00";
+    const atrasado = pixCom(async (d) => {
+      const r = await pix.devolver(d);
+      // Enquanto o provedor respondia, o tempo venceu e outro worker pegou a devolução (gravou o ocupado dele).
+      await sql`UPDATE loja_estorno SET ocupado_ate = ${outro}::timestamptz WHERE id = ${e.id}`.execute(db);
+      return { ...r, situacao: "em_processamento", devolvidaEm: null };
+    });
+    expect(await processarUmaDevolucao(db, e.id, atrasado, { forcar: true })).toBe("em_processamento");
+    expect(await estornoDe(x.pagamento)).toMatchObject({ estado: "enviado" });
+    expect((await sql<{ meu: boolean }>`SELECT ocupado_ate = ${outro}::timestamptz AS meu FROM loja_estorno WHERE id = ${e.id}`.execute(db)).rows[0]!.meu).toBe(true);
+    // O outro worker termina e solta; a consulta confirma.
+    await sql`UPDATE loja_estorno SET ocupado_ate = NULL WHERE id = ${e.id}`.execute(db);
+    expect(await processarUmaDevolucao(db, e.id, provedores, { forcar: true })).toBe("devolvido");
   });
 
   it("resposta perdida: a próxima tentativa usa a MESMA chave e o provedor não devolve duas vezes", async () => {
