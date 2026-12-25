@@ -22,17 +22,24 @@ import {
   cancelarPedidoOnlinePago,
   CODIGO_DE_TESTE,
   conferirEstoque,
+  contaDaSessao,
   cpfFicticio,
   criarTerminal,
   criarUsuario,
+  decidirPedidoDeVinculo,
   desistirDoPedido,
   entrar,
+  entrarComCodigo,
+  enviadorSimulado,
   entregarRetirada,
   enviarRodada,
   ErroDeRegra,
   estornarPagamento,
   lancarItem,
+  ligarContaAoConvenio,
   marcarRodadaEntregue,
+  PEDIDO_CANCELADO,
+  pedirCodigoDeEntrada,
   pagarPedidoOnline,
   pegarRetirada,
   ProvedorPixSimulado,
@@ -43,14 +50,17 @@ import {
   salvarBairroDaLojaOnline,
   salvarCategoria,
   salvarConfigDaLojaOnline,
+  salvarConvenio,
   salvarFicha,
   salvarIngrediente,
+  salvarPessoaDoConvenio,
   salvarProduto,
   salvarTipoDeProducao,
   SENHA_DE_TESTE,
   simularPagamentoOnline,
   situacaoDoCaixa,
   tocarItens,
+  VERSAO_DO_ACEITE,
   verPedidoOnlineParaCancelar,
   type Ator,
 } from "../src/index";
@@ -64,6 +74,8 @@ let atendente: Ator;
 let caixa: Ator;
 let unidadeId: number;
 let burger: number;
+let cafe: number;
+let cat: number;
 let bairroId: number;
 let pix: ProvedorPixSimulado;
 let cozinha: { id: number; token: string };
@@ -104,21 +116,27 @@ beforeAll(async () => {
   atendente = await pessoa("atendente");
   caixa = await pessoa("caixa");
   await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Sup ${s}`, login: sup.login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
-  const t = (await criarTerminal(db, gerente, { nome: `Entregue atendente ${s}` })).id;
+  const t = (await criarTerminal(db, gerente, { nome: `Entregue balcão ${s}` })).id;
   await abrirCaixa(db, caixa, { terminalId: t, fundo: { "5000": 2 }, checklist: (await situacaoDoCaixa(db, caixa)).checklist, chave: ch() });
-  const cat = (await salvarCategoria(db, gerente, { nome: `Entregue atendente ${s}` })).id;
-  const chapa = (await salvarTipoDeProducao(db, gerente, { nome: `Chapa entatend ${s}`, area: "cozinha" })).id;
+  cat = (await salvarCategoria(db, gerente, { nome: `Entregue balcão ${s}` })).id;
+  const chapa = (await salvarTipoDeProducao(db, gerente, { nome: `Chapa balcão ${s}`, area: "cozinha" })).id;
   const carne = (await salvarIngrediente(db, gerente, { nome: nome("Carne"), unidadeBase: "g", area: "cozinha" })).id;
   await registrarEntrada(db, gerente, { itens: [{ ingredienteId: carne, quantidade: "100000", local: "em_uso", valorCentavos: 1000 }] });
   burger = (await salvarProduto(db, gerente, { nome: nome("Burger"), categoriaId: cat, precoCentavos: 2500, tipoProducaoId: chapa, tempoPreparoMin: 10 })).id;
   await salvarFicha(db, gerente, { tipo: "produto", produtoId: burger, receita: { rende: "1", itens: [{ ingredienteId: carne, quantidade: "150" }] } });
-  const v = await salvarBairroDaLojaOnline(db, gerente, { nome: `Bairro entatend ${s}`, taxaCentavos: 500, minutosEntrega: 20 });
-  bairroId = v.bairros.find((b) => b.nome === `Bairro entatend ${s}`)!.id;
+  // Um café (cafeteria), para a entrega em partes.
+  const balcaoCafe = (await salvarTipoDeProducao(db, gerente, { nome: `Cafeteria balcão ${s}`, area: "cafeteria" })).id;
+  const po = (await salvarIngrediente(db, gerente, { nome: nome("Pó"), unidadeBase: "g", area: "cafeteria" })).id;
+  await registrarEntrada(db, gerente, { itens: [{ ingredienteId: po, quantidade: "100000", local: "em_uso", valorCentavos: 1000 }] });
+  cafe = (await salvarProduto(db, gerente, { nome: nome("Café"), categoriaId: cat, precoCentavos: 500, tipoProducaoId: balcaoCafe, tempoPreparoMin: 2 })).id;
+  await salvarFicha(db, gerente, { tipo: "produto", produtoId: cafe, receita: { rende: "1", itens: [{ ingredienteId: po, quantidade: "10" }] } });
+  const v = await salvarBairroDaLojaOnline(db, gerente, { nome: `Bairro balcão ${s}`, taxaCentavos: 500, minutosEntrega: 20 });
+  bairroId = v.bairros.find((b) => b.nome === `Bairro balcão ${s}`)!.id;
   await salvarConfigDaLojaOnline(db, gerente, { ...REGRAS, pagamentoOnline: true });
   pix = new ProvedorPixSimulado(loja);
   for (const id of await elevadores()) await revogarEstacao(db, gerente, id);
   const coz = (await atorDoCargo(db, "cozinheira")).usuarioId;
-  cozinha = await cadastrarEstacao(db, gerente, { nome: nome("Tablet entatend") });
+  cozinha = await cadastrarEstacao(db, gerente, { nome: nome("Tablet balcão") });
   await entrarNaEstacao(db, cozinha.token, { usuarioId: coz, codigo: CODIGO_DE_TESTE });
 });
 afterEach(async () => {
@@ -155,12 +173,12 @@ function semImpasse(r: PromiseSettledResult<unknown>, onde: string) {
 }
 
 /** O "Pagar" pela loja (erp_loja) e a confirmação do banco (simulada): o pedido online pago vai para a cozinha. */
-async function pedidoOnlinePago(receber: "retirada" | "entrega" = "retirada") {
+async function pedidoOnlinePago(receber: "retirada" | "entrega" = "retirada", itens = [{ produtoId: burger, quantidade: 1 }]) {
   const corpo = {
     chave: `entatend-${randomUUID()}`,
     receber,
     ...(receber === "entrega" ? { bairroId, endereco: ENDERECO } : {}),
-    itens: [{ produtoId: burger, quantidade: 1 }],
+    itens,
     cliente: { nome: "Bia Balcão Fictícia", telefone: telefoneDeTeste() },
   };
   const rev = await revisarPedidoOnline(loja, corpo, { contaId: null, pagamentoNoAmbiente: true, simulacao: true });
@@ -179,10 +197,11 @@ async function pedidoDeBalcao() {
 }
 
 /** A cozinha termina; o aviso sai e o atendente toca Peguei. Devolve o aviso. */
-async function pegueiNoBalcao(pedidoId: number): Promise<number> {
+async function pegueiNoBalcao(pedidoId: number, area?: "cozinha" | "cafeteria"): Promise<number> {
   const itens = (
     await sql<{ id: number }>`SELECT i.id::int AS id FROM producao_ticket_item i JOIN producao_ticket t ON t.id = i.ticket_id
-      JOIN pedido_rodada r ON r.id = t.rodada_id WHERE r.pedido_id = ${pedidoId} ORDER BY i.id`.execute(db)
+      JOIN tipo_producao tp ON tp.id = t.tipo_producao_id
+      JOIN pedido_rodada r ON r.id = t.rodada_id WHERE r.pedido_id = ${pedidoId} AND (${area ?? null}::text IS NULL OR tp.area = ${area ?? null}) ORDER BY i.id`.execute(db)
   ).rows.map((x) => x.id);
   await tocarItens(db, cozinha.token, { ticketItemIds: itens, para: "pronto" });
   await abrirRetiradas(db, { pedidoIds: [pedidoId] });
@@ -211,6 +230,88 @@ const historia = async (pedidoId: number, retiradaId: number) =>
         EXISTS (SELECT 1 FROM loja_pedido_cancelamento c JOIN loja_pedido o ON o.id = c.loja_pedido_id WHERE o.pedido_id = ${pedidoId}) AS cancelamento,
         (SELECT lp.estado FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id WHERE o.pedido_id = ${pedidoId}) AS cobranca`.execute(db)
   ).rows[0]!;
+
+/**
+ * O desenho, de forma determinística (revisão do PR 426, M1): uma transação segura o pedido (FOR UPDATE), como o
+ * cancelamento faz; a ação dispara sem esperar a resposta; 200 ms depois, outra conexão confere se ela gravou algo; então a
+ * trava é solta. O desenho certo espera a trava do pedido ANTES de gravar; o antigo gravava com o pedido travado.
+ */
+async function comPedidoTravado<T>(pedidoId: number, acao: () => Promise<T>, gravou: () => Promise<boolean>) {
+  let soltar!: () => void;
+  const solto = new Promise<void>((r) => (soltar = r));
+  let avisar!: () => void;
+  const travado = new Promise<void>((r) => (avisar = r));
+  const segurando = db.transaction().execute(async (trx) => {
+    await sql`SELECT id FROM pedido WHERE id = ${pedidoId} FOR UPDATE`.execute(trx);
+    avisar();
+    await solto;
+  });
+  await travado;
+  const feito = acao().then(
+    (v) => ({ ok: true as const, v }),
+    (e: unknown) => ({ ok: false as const, e }),
+  );
+  await new Promise((r) => setTimeout(r, 200));
+  const durante = await gravou();
+  soltar();
+  await segurando;
+  return { durante, depois: await feito };
+}
+const entregueNoAviso = async (retiradaId: number) => (await sql`SELECT 1 FROM retirada_evento WHERE retirada_id = ${retiradaId} AND tipo = 'entregue'`.execute(db)).rows.length > 0;
+const rodadaMarcada = async (rodadaId: number) => (await sql`SELECT 1 FROM pedido_rodada_entregue WHERE rodada_id = ${rodadaId}`.execute(db)).rows.length > 0;
+const rodadaDe = async (pedidoId: number) => (await sql<{ id: number }>`SELECT id FROM pedido_rodada WHERE pedido_id = ${pedidoId} AND estado = 'enviada'`.execute(db)).rows[0]!.id;
+
+describe("o Entregue espera a trava do pedido antes de gravar (determinístico)", () => {
+  it("Entregue do aviso com o pedido travado por outra transação: nada é gravado até soltar; depois grava e fecha", async () => {
+    const pedidoId = await pedidoOnlinePago();
+    const retiradaId = await pegueiNoBalcao(pedidoId);
+    const r = await comPedidoTravado(pedidoId, () => entregarRetirada(db, atendente, { retiradaId }), () => entregueNoAviso(retiradaId));
+    expect(r.durante).toBe(false);
+    expect(r.depois.ok).toBe(true);
+    expect(await entregueNoAviso(retiradaId)).toBe(true);
+    expect(await fim(pedidoId)).toBe("fechado");
+  });
+
+  it("Entregue da rodada na comanda com o pedido travado por outra transação: nada é gravado até soltar; depois grava e fecha", async () => {
+    const pedidoId = await pedidoOnlinePago();
+    const rodadaId = await rodadaDe(pedidoId);
+    const r = await comPedidoTravado(pedidoId, () => marcarRodadaEntregue(db, atendente, { pedidoId, rodadaId }), () => rodadaMarcada(rodadaId));
+    expect(r.durante).toBe(false);
+    expect(r.depois.ok).toBe(true);
+    expect(await rodadaMarcada(rodadaId)).toBe(true);
+    expect(await fim(pedidoId)).toBe("fechado");
+  });
+
+  it("o cancelamento segura o pedido: o Entregue da comanda espera e, depois, é recusado (nunca entregue E cancelado)", async () => {
+    const pedidoId = await pedidoOnlinePago();
+    const rodadaId = await rodadaDe(pedidoId);
+    // O cancelamento real dentro da janela: a trava de teste segura o pedido, o Entregue e o cancelamento esperam; o
+    // cancelamento entra na fila primeiro (pede a trava antes), então vence; o Entregue vê o pedido cancelado.
+    let soltar!: () => void;
+    const solto = new Promise<void>((r) => (soltar = r));
+    let avisar!: () => void;
+    const travado = new Promise<void>((r) => (avisar = r));
+    const segurando = db.transaction().execute(async (trx) => {
+      await sql`SELECT id FROM pedido WHERE id = ${pedidoId} FOR UPDATE`.execute(trx);
+      avisar();
+      await solto;
+    });
+    await travado;
+    const cancelou = cancelar(pedidoId).then(() => "ok", (e: unknown) => e);
+    await new Promise((r) => setTimeout(r, 150));
+    const marcou = marcarRodadaEntregue(db, atendente, { pedidoId, rodadaId }).then(() => "ok", (e: unknown) => e);
+    await new Promise((r) => setTimeout(r, 150));
+    expect(await rodadaMarcada(rodadaId)).toBe(false);
+    soltar();
+    await segurando;
+    expect(await cancelou).toBe("ok");
+    const e = (await marcou) as ErroDeRegra;
+    expect(e).toBeInstanceOf(ErroDeRegra);
+    expect(e.message).toMatch(/fechado/);
+    expect(await rodadaMarcada(rodadaId)).toBe(false);
+    expect(await fim(pedidoId)).toBe("cancelado");
+  });
+});
 
 describe("Entregue do atendente e cancelamento ao mesmo tempo (o M1 da revisão do PR 399, agora no balcão)", () => {
   it(`corrida Entregue x cancelamento do pedido online pago (${RODADAS} rodadas): um só vence; nunca entregue E cancelado; sem impasse`, { timeout: 180_000 }, async () => {
@@ -303,6 +404,112 @@ describe("Entregue do atendente e cancelamento ao mesmo tempo (o M1 da revisão 
     await cancelar(pedidoId);
     expect((await erroDe(entregarRetirada(db, atendente, { retiradaId }))).message).toMatch(/fechado/);
     expect((await historia(pedidoId, retiradaId)).entregue).toBe(false);
+  });
+});
+
+describe("o Entregue da comanda, o pedido cancelado, o convênio e a entrega em partes", () => {
+  it(`corrida Entregue da rodada na comanda x cancelamento do pedido online pago (${RODADAS} rodadas): um só vence; sem impasse`, { timeout: 180_000 }, async () => {
+    for (let rodada = 0; rodada < RODADAS; rodada++) {
+      const onde = `rodada ${rodada}`;
+      const pedidoId = await pedidoOnlinePago();
+      const rodadaId = await rodadaDe(pedidoId);
+      const [marcou, cancelou] = await Promise.allSettled([marcarRodadaEntregue(db, atendente, { pedidoId, rodadaId }), cancelar(pedidoId)]);
+      semImpasse(marcou, onde);
+      semImpasse(cancelou, onde);
+      expect([marcou.status, cancelou.status].filter((x) => x === "fulfilled"), onde).toHaveLength(1);
+      const situacao = await fim(pedidoId);
+      if (marcou.status === "fulfilled") {
+        expect(situacao, onde).toBe("fechado");
+        expect(((cancelou as PromiseRejectedResult).reason as ErroDeRegra).message, onde).toBe(ATENDENTE_JA_ENTREGOU);
+      } else {
+        expect(situacao, onde).toBe("cancelado");
+        expect(await rodadaMarcada(rodadaId), onde).toBe(false);
+      }
+    }
+  });
+
+  it("\"Levei ao caixa\", a gerência cancela antes do Saí, e o atendente toca Entregue de novo: recusado (pedido cancelado)", async () => {
+    const pedidoId = await pedidoOnlinePago("entrega");
+    const retiradaId = await pegueiNoBalcao(pedidoId);
+    await entregarRetirada(db, atendente, { retiradaId });
+    await cancelar(pedidoId);
+    expect(await fim(pedidoId)).toBe("cancelado");
+    const e = await erroDe(entregarRetirada(db, atendente, { retiradaId }));
+    expect(e.codigo).toBe("conflito");
+    expect(e.message).toBe(PEDIDO_CANCELADO);
+    // O mesmo na comanda: a rodada marcada e o pedido cancelado depois.
+    const outro = await pedidoOnlinePago("entrega");
+    const rodadaId = await rodadaDe(outro);
+    await marcarRodadaEntregue(db, atendente, { pedidoId: outro, rodadaId });
+    await cancelar(outro);
+    expect((await erroDe(marcarRodadaEntregue(db, atendente, { pedidoId: outro, rodadaId }))).message).toBe(PEDIDO_CANCELADO);
+  });
+
+  it("entrega em partes: só a cozinha entregue (o café ainda não), o pedido continua aberto e o cancelamento já é recusado", async () => {
+    const pedidoId = await pedidoOnlinePago("retirada", [{ produtoId: burger, quantidade: 1 }, { produtoId: cafe, quantidade: 1 }]);
+    const rodadaId = await rodadaDe(pedidoId);
+    // "O que ficar pronto, pode trazer" (o pedido online não escolhe pela tela: gravado aqui, só no banco de teste, com o
+    // gatilho de "antes do envio" desligado o mínimo, nesta transação).
+    await db.transaction().execute(async (trx) => {
+      await sql`ALTER TABLE pedido_rodada_receber DISABLE TRIGGER pedido_rodada_receber_antes`.execute(trx);
+      await sql`INSERT INTO pedido_rodada_receber (rodada_id, modo, por) VALUES (${rodadaId}, 'partes', ${atendente.usuarioId})`.execute(trx);
+      await sql`ALTER TABLE pedido_rodada_receber ENABLE TRIGGER pedido_rodada_receber_antes`.execute(trx);
+    });
+    const cozinhaId = await pegueiNoBalcao(pedidoId, "cozinha");
+    expect((await sql<{ parte: string }>`SELECT parte FROM retirada WHERE id = ${cozinhaId}`.execute(db)).rows[0]!.parte).toBe("cozinha");
+    await entregarRetirada(db, atendente, { retiradaId: cozinhaId });
+    expect(await fim(pedidoId)).toBeNull();
+    expect(await verPedidoOnlineParaCancelar(db, gerente, { pedidoId })).toMatchObject({ podeCancelar: false, porqueNao: ATENDENTE_JA_ENTREGOU });
+    expect((await erroDe(cancelar(pedidoId))).message).toBe(ATENDENTE_JA_ENTREGOU);
+    // O café sai depois: tudo entregue e pago, fecha.
+    const cafeId = await pegueiNoBalcao(pedidoId, "cafeteria");
+    await entregarRetirada(db, atendente, { retiradaId: cafeId });
+    expect(await fim(pedidoId)).toBe("fechado");
+  });
+
+  it("convênio sem cobrança online (a empresa paga tudo): entregue no balcão, o cancelamento é recusado", async () => {
+    const dono = await atorDoCargo(db, "dono");
+    const cpf = cpfFicticio();
+    const regras = {
+      empresa: nome("Empresa Balcão"),
+      cnpj: null,
+      contato: null,
+      ativo: true,
+      vigenciaInicio: "2026-01-01",
+      vigenciaFim: null,
+      desconto: { tipo: "porcento", porcento: 20 },
+      categorias: [cat],
+      dias: [0, 1, 2, 3, 4, 5, 6],
+      horario: null,
+      identificacao: "cpf",
+      quemPaga: "empresa",
+      limite: { periodo: "mes", tipo: "valor", valor: 10_000_000 },
+      canais: ["salao", "balcao", "delivery"],
+      unidadesOnline: 5,
+    };
+    const convenioId = (await salvarConvenio(db, dono, { regras })).id;
+    await salvarPessoaDoConvenio(db, dono, { convenioId, nome: nome("Pessoa Balcão"), cpf });
+    const email = `balcao.${s}.${++n}@exemplo.com`;
+    const { codigoDeTeste } = await pedirCodigoDeEntrada(db, { email }, enviadorSimulado);
+    const entrou = await entrarComCodigo(db, { email, codigo: codigoDeTeste, cadastro: { nome: "Cliente Convênio Balcão", telefone: telefoneDeTeste(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
+    if (!entrou.entrou) throw new Error("não entrou");
+    const contaId = (await contaDaSessao(db, entrou.segredo))!.contaId;
+    await ligarContaAoConvenio(db, entrou.segredo, { cpf });
+    const vinculo = (await sql<{ id: number; codigo: string }>`SELECT id, codigo FROM cliente_convenio_pedido WHERE conta_id = ${contaId} AND pessoa_id IS NOT NULL`.execute(db)).rows[0]!;
+    await decidirPedidoDeVinculo(db, dono, { pedidoId: vinculo.id, aprovar: true, codigo: vinculo.codigo });
+    const corpo = { chave: `entatend-conv-${randomUUID()}`, receber: "retirada", itens: [{ produtoId: burger, quantidade: 1 }] };
+    const rev = await revisarPedidoOnline(loja, corpo, { contaId, pagamentoNoAmbiente: true, simulacao: true });
+    expect(rev.impedimentos).toEqual([]);
+    expect(rev.aPagarCentavos).toBe(0);
+    await pagarPedidoOnline(loja, { ...corpo, forma: "pix", totalVistoCentavos: rev.totalCentavos, aPagarVistoCentavos: 0 }, { contaId }, pix);
+    const pedidoId = (await sql<{ pedido_id: number }>`SELECT pedido_id FROM loja_pedido WHERE chave = ${corpo.chave}`.execute(db)).rows[0]!.pedido_id;
+    // Sem cobrança online: nenhuma linha de pagamento online (o "estado" que o cancelamento lê é nulo).
+    expect((await sql`SELECT 1 FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id WHERE o.pedido_id = ${pedidoId}`.execute(db)).rows).toHaveLength(0);
+    const retiradaId = await pegueiNoBalcao(pedidoId);
+    await entregarRetirada(db, atendente, { retiradaId });
+    expect(await fim(pedidoId)).toBe("fechado");
+    expect(await verPedidoOnlineParaCancelar(db, gerente, { pedidoId })).toMatchObject({ podeCancelar: false, porqueNao: ATENDENTE_JA_ENTREGOU });
+    expect((await erroDe(cancelar(pedidoId))).message).toBe(ATENDENTE_JA_ENTREGOU);
   });
 });
 

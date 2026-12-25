@@ -369,18 +369,22 @@ async function travarPedidoDaRetirada(trx: Banco, unidadeId: number, retiradaId:
   await sql`SELECT id FROM pedido WHERE id = ${dono.pedido_id} FOR UPDATE`.execute(trx);
 }
 
+/** O Entregue repetido num pedido que foi cancelado depois da primeira marca. */
+export const PEDIDO_CANCELADO = "Este pedido foi cancelado: não há o que entregar. Se tiver dúvida, fale com a gerência.";
+
 async function travarRetirada(trx: Banco, unidadeId: number, retiradaId: number) {
   const r = (
     await sql<{ id: number; para_usuario: number; pedido_id: number; rodada_id: number }>`
       SELECT id, para_usuario, pedido_id, rodada_id FROM retirada WHERE id = ${retiradaId} AND unidade_id = ${unidadeId} FOR UPDATE`.execute(trx)
   ).rows[0];
   if (!r) throw new ErroDeRegra("nao_encontrado", "Aviso não encontrado.");
-  const fechado = (await sql`SELECT 1 FROM pedido_fim WHERE pedido_id = ${r.pedido_id}`.execute(trx)).rows.length > 0;
+  const fim = (await sql<{ situacao: string }>`SELECT situacao FROM pedido_fim WHERE pedido_id = ${r.pedido_id}`.execute(trx)).rows[0]?.situacao ?? null;
+  const fechado = fim !== null;
   const rodadaEntregue = (await sql`SELECT 1 FROM pedido_rodada_entregue WHERE rodada_id = ${r.rodada_id}`.execute(trx)).rows.length > 0;
   const ev = (await sql<{ tipo: string; por: number | null; nome: string | null }>`
     SELECT e.tipo, e.por, u.nome FROM retirada_evento e LEFT JOIN usuario u ON u.id = e.por WHERE e.retirada_id = ${r.id}`.execute(trx)).rows;
   if (ev.some((e) => e.tipo === "desfeito")) throw new ErroDeRegra("conflito", "A produção desfez o Pronto: espere o novo aviso.");
-  return { ...r, fechado, rodadaEntregue, subiu: ev.some((e) => e.tipo === "subiu"), peguei: ev.find((e) => e.tipo === "peguei") ?? null, entregue: ev.find((e) => e.tipo === "entregue") ?? null };
+  return { ...r, fechado, cancelado: fim === "cancelado", rodadaEntregue, subiu: ev.some((e) => e.tipo === "subiu"), peguei: ev.find((e) => e.tipo === "peguei") ?? null, entregue: ev.find((e) => e.tipo === "entregue") ?? null };
 }
 
 /** "Peguei": eu vou buscar. Repetir não muda nada; se outra pessoa pegou antes, avisa quem. */
@@ -420,6 +424,9 @@ export async function entregarRetirada(db: Banco, ator: Ator | null, dados: unkn
       const r = await travarRetirada(trx, quem.unidadeId, d.retiradaId);
       // O mesmo toque de novo (toque duplo, reenvio): nada novo; se a conta ficou quitada, fecha agora.
       if (r.entregue || r.rodadaEntregue) {
+        // O pedido foi cancelado depois (ex.: o "Levei ao caixa" do pedido de entrega e a gerência cancelou antes do Saí):
+        // o toque de novo não responde "feito".
+        if (r.cancelado) throw new ErroDeRegra("conflito", PEDIDO_CANCELADO);
         await fecharPedidoNaTransacao(trx, r.pedido_id, quem.usuarioId, "pedidos.marcar_entregue");
         return { retiradaId: r.id };
       }
@@ -456,8 +463,11 @@ export async function marcarRodadaEntregue(db: Banco, ator: Ator | null, dados: 
       const r = (await sql<{ estado: string }>`SELECT estado FROM pedido_rodada WHERE id = ${d.rodadaId} AND pedido_id = ${d.pedidoId} FOR UPDATE`.execute(trx)).rows[0];
       if (!r) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
       const jaMarcada = (await sql`SELECT 1 FROM pedido_rodada_entregue WHERE rodada_id = ${d.rodadaId}`.execute(trx)).rows.length > 0;
+      const fim = (await sql<{ situacao: string }>`SELECT situacao FROM pedido_fim WHERE pedido_id = ${d.pedidoId}`.execute(trx)).rows[0]?.situacao ?? null;
+      // Cancelado depois da marca: o toque de novo não responde "feito".
+      if (jaMarcada && fim === "cancelado") throw new ErroDeRegra("conflito", PEDIDO_CANCELADO);
       if (!jaMarcada) {
-        if ((await sql`SELECT 1 FROM pedido_fim WHERE pedido_id = ${d.pedidoId}`.execute(trx)).rows.length) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
+        if (fim !== null) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
         if (r.estado !== "enviada") throw new ErroDeRegra("conflito", "Esta parte ainda não foi enviada.");
         await sql`INSERT INTO pedido_rodada_entregue (rodada_id, por) VALUES (${d.rodadaId}, ${quem.usuarioId})`.execute(trx);
       }

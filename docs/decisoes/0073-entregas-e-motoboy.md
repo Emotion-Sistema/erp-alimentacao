@@ -127,14 +127,17 @@ juntas" (a skill confere que a `main` tem a 0104 e a constante `ENTREGA_EXIGE_CO
   PR `fix/entregue-atendente-corrida`)**: o Entregue do aviso (`entregarRetirada`) e o da rodada na comanda
   (`marcarRodadaEntregue`) travam o PEDIDO antes de gravar e fecham na MESMA transação (`fecharPedidoNaTransacao`); sem a
   conta quitada fica "entregue, falta o Pago" e fecha no Pago do caixa; repetir não grava nem fecha de novo (nem depois de
-  fechado). O cancelamento do pedido online pago recusa o pedido que o atendente já entregou ao cliente, no todo ou em parte
+  fechado; num pedido CANCELADO depois da primeira marca, o toque de novo é recusado: "Este pedido foi cancelado"). O
+  cancelamento do pedido online pago recusa o pedido que o atendente já entregou ao cliente, no todo ou em parte
   ("já foi entregue ao cliente ... fale com o financeiro"; a tela de cancelar já mostra o porquê, antes do "já encerrado").
   O "Levei ao caixa" do pedido de entrega não conta (a comida não saiu da loja: antes do Saí ainda se cancela). Os outros
   caminhos já recusavam: o estorno do caixa, cancelar item e desistir recusam pedido fechado, e cancelar item e desistir
   recusam pedido online. Ordem de travas: pedido, depois retirada ou rodada, depois a conta e a sessão do caixa; o impasse
-  (40P01) que ainda acontecer vira "Atualize a tela". Sem migração. Testes em `retiradas-corrida.teste.ts`: corrida Entregue x
-  cancelamento (12 rodadas) e Entregue x estorno do caixa (12 rodadas), sem impasse; sabotagem (voltar ao desenho antigo)
-  deixa a corrida vermelha.
+  (40P01) que ainda acontecer vira "Atualize a tela". Sem migração. Testes em `retiradas-corrida.teste.ts`: determinísticos
+  (uma transação segura o pedido; o Entregue do aviso e o da comanda não gravam nada até soltar; com o cancelamento real na
+  janela, o Entregue da comanda é recusado), mais as corridas Entregue x cancelamento (aviso e comanda) e Entregue x estorno
+  do caixa (12 rodadas cada), sem impasse; convênio sem cobrança online e entrega em partes cobertos. Sabotagem (voltar ao
+  desenho antigo, cada Entregue por vez) deixa os determinísticos vermelhos em 5 de 5 execuções (revisão do PR 426).
 - **P4 (B4):** quando o pedido sai pela 2ª vez (depois de um Não entregue), mandar de novo o aviso "saiu para entrega" no
   celular do cliente (hoje o aviso de cada etapa sai uma vez só por inscrição).
 - **Limite de 50 tentativas por pedido** (`entrega.tentativa`): folgado para a operação real; se um dia faltar, sobe por
