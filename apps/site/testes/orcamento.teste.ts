@@ -5,7 +5,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { ligarPapelDoSite, senhaLocalDoOrcamento, sql, type Banco } from "@erp/banco";
+import { ligarPapelDoSite, senhaLocalDoOrcamento, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import {
   SERVICOS_DE_EMPRESA,
   cnpjValido,
@@ -56,7 +56,7 @@ const outroEndereco = () => `10.0.0.${++ip}`;
 beforeAll(async () => {
   db = bancoDeTeste();
   await prepararDados(db);
-  const url = process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste";
+  const url = urlDoBancoDeTeste();
   process.env.DATABASE_URL_SITE_ORCAMENTO = await ligarPapelDoSite(url, senhaLocalDoOrcamento(), "erp_site_orcamento");
   process.env.ORCAMENTO_LIMITE_POR_MINUTO = "5";
 });

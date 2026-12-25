@@ -13,7 +13,7 @@
  */
 import { createECDH, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { criarBanco, sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
   aceitarSaida,
@@ -72,7 +72,7 @@ import { entrarNaEstacao } from "../src/estacao";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "./apoio";
 import { aparelhoFalso, decifrar, ServidorDePushFalso, type AparelhoFalso } from "./servidor-de-push-falso";
 
-const URL_TESTE = process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste";
+const URL_TESTE = urlDoBancoDeTeste();
 let db: Banco;
 let loja: Banco;
 let worker: Banco;

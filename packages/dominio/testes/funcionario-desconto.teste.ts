@@ -13,7 +13,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
-import { criarBanco, sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { migrar, recriarBancoDeTeste, reverterUltima } from "../../banco/src/migrar";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
@@ -172,7 +172,7 @@ beforeAll(async () => {
     END $$`.execute(db);
   await sql`GRANT erp_app TO CURRENT_USER WITH INHERIT FALSE, SET TRUE`.execute(db);
   await sql.raw(PERMISSOES_DAS_TABELAS).execute(db);
-  const urlDoApp = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
+  const urlDoApp = new URL(urlDoBancoDeTeste());
   urlDoApp.searchParams.set("options", "-c role=erp_app");
   app = criarBanco(urlDoApp.href, 3);
   cat = (await salvarCategoria(db, socio, { nome: nome("Desconto") })).id;
@@ -765,7 +765,7 @@ describe("o contador externo nunca tem o desconto (migração 0084; responsável
   const vale = async (usuarioId: number) => (await sql<{ v: boolean }>`SELECT funcionario_tem_desconto(${usuarioId}) AS v`.execute(db)).rows[0]!.v;
   /** Grava a chave por cima dos gatilhos (só no banco de teste, pelo usuário dos testes), como uma chave "sim" antiga ou forjada. */
   async function gravarDireto(usuarioId: number, ligado: boolean) {
-    if (!/_teste(\?|$)/.test(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste")) throw new Error("Só no banco de teste.");
+    if (!/_teste(\?|$)/.test(urlDoBancoDeTeste())) throw new Error("Só no banco de teste.");
     await db.transaction().execute(async (trx) => {
       await sql`SET LOCAL session_replication_role = replica`.execute(trx);
       await sql`UPDATE funcionario_desconto_chave SET ligado = ${ligado} WHERE usuario_id = ${usuarioId}`.execute(trx);
@@ -1156,7 +1156,7 @@ describe("corrida: mudar cargo e desligar esperam quem já conferiu a chave, sem
 
 describe("migração 0080: o valor inicial, a ida, a volta e a ida", () => {
   it("\"sim\" para os ativos com cargo, menos quem só é contador; sem cargo, desligado e o autor técnico ficam \"não\" (sem linha, e seguem o padrão de quem entra novo se ganharem cargo); a volta recusa com tentativa \"sem_desconto\" ou mudança gravada", { timeout: 180_000 }, async () => {
-    const base = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
+    const base = new URL(urlDoBancoDeTeste());
     const proprio = new URL(base.href);
     proprio.pathname = `/${decodeURIComponent(base.pathname.slice(1)).replace(/_teste$/, "")}_m0080_teste`;
     const url = proprio.href;

@@ -6,7 +6,7 @@
  */
 import { deflateSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { criarBanco, sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { conferirEstoque, semear, SENHA_DE_TESTE } from "@erp/dominio";
 import * as r from "../src/servidor/rotas";
 
@@ -64,7 +64,7 @@ function png(w: number, h: number): Buffer {
 }
 
 beforeAll(async () => {
-  db = criarBanco(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste", 5);
+  db = criarBanco(urlDoBancoDeTeste(), 5);
   r.usarBanco(() => db);
   await semear(db);
   const i = await db.insertInto("ingrediente").values({ nome: NOME, unidade_base: "g", unidade_exibicao: "kg", area_estoque: "cozinha" }).returning("id").executeTakeFirstOrThrow();

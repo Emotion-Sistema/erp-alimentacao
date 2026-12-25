@@ -15,7 +15,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { criarBanco, sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
   abrirCaixa,
@@ -122,7 +122,7 @@ async function erroDe(p: Promise<unknown>): Promise<{ codigo?: string; message: 
   throw new Error("era esperado um erro");
 }
 function bancoDoApp(): Banco {
-  const u = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
+  const u = new URL(urlDoBancoDeTeste());
   u.searchParams.set("options", "-c role=erp_app");
   return criarBanco(u.href, 4);
 }
@@ -1043,7 +1043,7 @@ describe("a nota fiscal: o desconto do Clube e o prêmio no item (contador, 25/1
   // O worker fiscal com o papel do servidor (erp_worker: não lê nada do Clube da mesa, só a função do desconto).
   let worker: Banco;
   beforeAll(() => {
-    const u = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
+    const u = new URL(urlDoBancoDeTeste());
     u.searchParams.set("options", "-c role=erp_worker");
     worker = criarBanco(u.href, 2);
   });
