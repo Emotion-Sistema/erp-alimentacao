@@ -256,7 +256,8 @@ describe("a prestação de contas no caixa: as entregas, sem valores (RC-14; RC-
     expect(p).toMatchObject({ entregues: 2, naoEntregues: 1, canceladas: 0, impedimento: null, dinheiro: { pagarNaEntrega: false, aReceberCentavos: 0 } });
     expect(p.entregas.map((e) => e.resultado)).toEqual(["entregue", "entregue", "nao_entregue"]);
     // Nada de valor na resposta do caixa (nem na tela inteira).
-    expect(JSON.stringify(p)).not.toMatch(/valor|pelaRegra|devido|700/);
+    // O 700 (o valor da regra) como número; não o pedaço de uma hora ("05:50:27.700Z" fazia o teste falhar 1 vez em mil).
+    expect(JSON.stringify(p)).not.toMatch(/valor|pelaRegra|devido|(?<![.\d])700(?!\d)/);
     expect(JSON.stringify(await verPrestacoes(db, caixa))).not.toMatch(/valor|pelaRegra|devido|Centavos/);
     const antes = await estadoDosPedidos(x.pedidos);
     const r = await fechar(caixa, p);

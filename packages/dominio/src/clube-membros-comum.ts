@@ -139,8 +139,10 @@ export type PontosDaComanda =
  * CPF nem as alergias.
  */
 export type ComandaDoClube = {
-  /** O número da identificação (uma por código digitado). */
+  /** O número da identificação (uma por código digitado, ou uma por celular da mesa ligado ao Clube). */
   id: number;
+  /** A chave única da linha: o número da identificação ("12") ou, no celular da mesa, "mesa-" e o número ("mesa-7"). */
+  chave: string;
   pedidoId: number;
   contaId: number;
   /** O nome da conta, ou nulo se a conta foi apagada. */
@@ -149,16 +151,24 @@ export type ComandaDoClube = {
   onde: string;
   /** Data e hora do servidor em que o código foi digitado (ISO). */
   identificadaEm: string;
-  /** Quem da equipe digitou o código. */
+  /** Quem da equipe digitou o código; no celular da mesa, "Pelo app no celular (QR Code da mesa)". */
   porQuem: string;
-  porUsuarioId: number;
+  /** Quem da equipe digitou (nulo no celular da mesa: ninguém digitou). */
+  porUsuarioId: number | null;
+  /** O nome do celular na mesa ("Ana", "Cliente 2"), no pedido pelo QR Code; nulo nos outros. */
+  celular: string | null;
   /** Se o Clube foi tirado da comanda depois (engano): quando e por quem. */
   tiradaEm: string | null;
   tiradaPor: string | null;
   /** Se a comanda ganha pontos (decidido na identificação; H109, teto 2; o pedido com o atendente nunca, H160). */
   ganhaPontos: boolean;
-  /** De onde veio: o atendente digitou o código, ou o membro pediu pelo app na mesa (QR Code). */
-  origem: "atendente" | "app";
+  /**
+   * De onde veio: o atendente digitou o código; o pedido pelo app identificado na comanda; ou o celular da mesa ligado ao Clube
+   * pelo QR Code (parte 5e: o desconto e os pontos só nos itens dele).
+   */
+  origem: "atendente" | "app" | "mesa";
+  /** O desconto do Clube pelo app na mesa nos itens deste membro (centavos; 0 se não houve ou se o do caixa valeu no lugar). */
+  descontoDoClubeCentavos: number;
   /** O desconto que valeu na conta (o último que o caixa lançou), em texto, ou nulo. */
   desconto: string | null;
   /** O desconto que valeu é o de funcionário. */
@@ -198,7 +208,7 @@ export type ComandasDoClube = { dia: string; comandas: ComandaDoClube[]; cortada
 
 /** O que a visão das comandas diz sobre o que fica de fora (a tela mostra; o teste confere). */
 export const TEXTO_DAS_COMANDAS_DO_CLUBE =
-  "Cada comanda em que um membro do Clube foi identificado pelo código: a hora do sistema, quem digitou, o desconto, o valor pago e os pontos. Somente consulta; o CPF e as alergias nunca aparecem. Cada abertura fica registrada na auditoria.";
+  "Cada comanda em que um membro do Clube foi identificado pelo código ou pediu pelo app no QR Code da mesa (uma linha por celular): a hora do sistema, quem digitou (ou o celular), o desconto do Clube e o que o caixa lançou, o valor pago da comanda, a troca de prêmios e os pontos. Somente consulta; o CPF e as alergias nunca aparecem. Cada abertura fica registrada na auditoria.";
 
 /** O que a aba diz sobre o que fica de fora (a tela mostra; o teste confere). */
 export const TEXTO_DO_QUE_NAO_APARECE =

@@ -4,7 +4,8 @@
  * "Comandas do Clube", a visão da aba dos sócios (decisão 0072, ajuste 5c; H109 aprovada pelo responsável em 25/12/2026 com o
  * teto de 2, H153). Responsável: "deve-se haver um registro para os sócios saberem qual horário foi, se usou desconto de
  * funcionário, valor pago, e quantidade de pontos recebido". Uma linha por comanda (mesa ou balcão) em que um membro foi
- * identificado pelo código: a hora do sistema, quem digitou, onde, o desconto que valeu, o valor pago e os pontos. Filtros:
+ * identificado pelo código, ou pediu pelo app no QR Code da mesa (parte 5e: uma linha por celular, as que ganham pontos): a hora
+ * do sistema, quem digitou (ou o celular), onde, o desconto do Clube e o que o caixa lançou, o valor pago e os pontos. Filtros:
  * o dia e quem digitou. Só consulta; cada abertura vai para a auditoria pelo servidor. O CPF e as alergias nunca aparecem.
  */
 import { useCallback, useEffect, useState } from "react";
@@ -38,10 +39,15 @@ export function SeloDosPontos({ c }: { c: ComandaDoClube }) {
   return <SeloDeSituacao situacao={situacao}>{textoDosPontosDaComanda(c)}</SeloDeSituacao>;
 }
 
-/** "Funcionário (Rui), 15%" e os prêmios do Clube trocados, ou "Nenhum". */
+/** "Clube E-MOTION (app na mesa): R$ 4,55", "Funcionário (Rui), 15%" e os prêmios do Clube trocados, ou "Nenhum". */
 export function textoDoDescontoDaComanda(c: ComandaDoClube): string {
-  const partes = [c.desconto, c.premios > 0 ? `${c.premios} ${c.premios === 1 ? "prêmio" : "prêmios"} do Clube (${c.pontosTrocados} pontos)` : null].filter(Boolean);
+  const partes = [c.descontoDoClubeCentavos > 0 ? `Clube E-MOTION (app na mesa): ${reais(c.descontoDoClubeCentavos)}` : null, c.desconto, c.premios > 0 ? `${c.premios} ${c.premios === 1 ? "prêmio" : "prêmios"} do Clube (${c.pontosTrocados} pontos)` : null].filter(Boolean);
   return partes.length ? partes.join("; ") : "Nenhum";
+}
+
+/** Quem identificou: a pessoa da equipe, ou o celular da mesa ("Pelo app no celular (QR Code da mesa): Ana"). */
+export function quemNaComanda(c: ComandaDoClube): string {
+  return c.origem === "mesa" && c.celular ? `${c.porQuem}: ${c.celular}` : c.porQuem;
 }
 
 export function textoDoValorPago(c: ComandaDoClube): string {
@@ -116,7 +122,7 @@ export function ComandasDoClube({ aoAbrirMembro }: { aoAbrirMembro: (contaId: nu
       titulo: "Quem digitou",
       celula: (c) => (
         <>
-          {c.porQuem}
+          {quemNaComanda(c)}
           {c.tiradaEm && (
             <span className="lp-suave">
               {" "}
@@ -148,7 +154,7 @@ export function ComandasDoClube({ aoAbrirMembro }: { aoAbrirMembro: (contaId: nu
   ];
   const linhas = ordenarLinhas(dados?.comandas ?? [], colunas, ordem);
   const propsDaLinha = (c: ComandaDoClube) => ({
-    "data-testid": `comanda-do-clube-${c.id}`,
+    "data-testid": `comanda-do-clube-${c.chave}`,
   });
 
   return (
@@ -193,7 +199,7 @@ export function ComandasDoClube({ aoAbrirMembro }: { aoAbrirMembro: (contaId: nu
             rotulo="Comandas do Clube"
             id={ID_DA_LISTA}
             linhas={linhas}
-            chave={(c) => String(c.id)}
+            chave={(c) => c.chave}
             propsDaLinha={propsDaLinha}
             cartao={(c) => (
               <CartaoQueAbre
@@ -203,7 +209,7 @@ export function ComandasDoClube({ aoAbrirMembro }: { aoAbrirMembro: (contaId: nu
                 lado={<SeloDosPontos c={c} />}
               >
                 <span className="lp-suave">
-                  {c.onde} (pedido {c.pedidoId}); digitou {c.porQuem}. Desconto: {textoDoDescontoDaComanda(c)}. {textoDoValorPago(c)}.
+                  {c.onde} (pedido {c.pedidoId}); {c.origem === "mesa" ? quemNaComanda(c) : `digitou ${c.porQuem}`}. Desconto: {textoDoDescontoDaComanda(c)}. {textoDoValorPago(c)}.
                 </span>
               </CartaoQueAbre>
             )}
@@ -215,7 +221,7 @@ export function ComandasDoClube({ aoAbrirMembro }: { aoAbrirMembro: (contaId: nu
               id={ID_DA_LISTA}
               colunas={colunas}
               linhas={linhas}
-              chave={(c) => String(c.id)}
+              chave={(c) => c.chave}
               ordem={ordem}
               aoOrdenar={setOrdem}
               propsDaLinha={propsDaLinha}

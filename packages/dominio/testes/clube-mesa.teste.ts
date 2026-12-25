@@ -28,7 +28,12 @@ import {
   CLUBE_NA_MESA_SO_SEU,
   clubeDaMesaEhMaior,
   codigoDoClubeParaComanda,
+  comandasDoClube,
   conferirEstoque,
+  cuidarDoCelular,
+  fichaDoMembro,
+  PELO_CELULAR_DA_MESA,
+  textoDosPontosDaComanda,
   contaDaSessao,
   cpfFicticio,
   criarTerminal,
@@ -470,6 +475,78 @@ describe("os pontos no Pago do caixa (por conta, pelos itens de cada um)", () =>
       );
       expect(e.message).toMatch(/não confere|duplicate key|unique/);
     }
+  });
+});
+
+describe("o registro dos sócios (Comandas do Clube e a ficha) com as comandas pelo QR da mesa", () => {
+  it("cada celular ligado é uma linha: a hora, a mesa, o celular, o desconto do Clube e o do caixa, o valor pago, a troca e os pontos (ou o limite do dia, ou tirado)", async () => {
+    const [ana, lia] = [await membro(), await membro()];
+    await darPontos(ana.contaId, 100);
+    const linkDe = async (contaId: number, pedidoId: number) =>
+      (await sql<{ id: number }>`SELECT id FROM mesa_sessao_clube WHERE conta_id = ${contaId} AND pedido_id = ${pedidoId}`.execute(db)).rows[0]!.id;
+    // Ana: o prato com o desconto do Clube e a troca de um suco; paga.
+    const m1 = await mesaAberta(MESAS[0]!, { servico: 0 });
+    const a = await celular(m1.codigo, "Ana", ana);
+    await marcar(m1.codigo, a, prato);
+    await trocarPontosPelaMesa(loja, m1.codigo, a.segredo, ana.segredo, { premioId: premioSuco, pontosVistos: 40, chave: ch() });
+    await enviar(m1.pedidoId);
+    await pagarTudo(m1.pedidoId);
+    // Lia: duas comandas com pontos (na segunda o caixa dá 15%, maior que o do Clube, e vale no lugar dele), a 3ª sem pontos, e
+    // uma 4ª de onde o atendente tirou o celular sem nada ter ido para a cozinha (o engano).
+    const m2 = await mesaAberta(MESAS[1]!, { servico: 0 });
+    const l2 = await celular(m2.codigo, "Lia", lia);
+    await marcar(m2.codigo, l2, prato);
+    await enviar(m2.pedidoId);
+    const m3 = await mesaAberta(MESAS[2]!, { servico: 0 });
+    const l3 = await celular(m3.codigo, "Lia", lia);
+    await marcar(m3.codigo, l3, prato, 2);
+    await enviar(m3.pedidoId);
+    await aplicarDesconto(app, caixa, { pedidoId: m3.pedidoId, tipo: "porcento", porcento: 15, motivo: "Cliente da casa", autorizacao: sup, chave: ch() });
+    await pagarTudo(m3.pedidoId);
+    const m5 = await mesaAberta(MESAS[4]!, { servico: 0 });
+    await celular(m5.codigo, "Lia", lia);
+    const sessao = (await sql<{ id: number }>`SELECT sessao_id AS id FROM mesa_sessao_clube WHERE conta_id = ${lia.contaId} AND pedido_id = ${m5.pedidoId}`.execute(db)).rows[0]!.id;
+    await cuidarDoCelular(app, atendente, "removida", { pedidoId: m5.pedidoId, sessaoId: sessao });
+    const m4 = await mesaAberta(MESAS[3]!, { servico: 0 });
+    await celular(m4.codigo, "Lia", lia);
+    const r = await comandasDoClube(app, socio, {});
+    const linha = (chave: string) => r.comandas.find((x) => x.chave === chave)!;
+    const doAna = linha(`mesa-${await linkDe(ana.contaId, m1.pedidoId)}`);
+    expect(doAna).toMatchObject({
+      origem: "mesa",
+      onde: expect.stringMatching(/^Mesa 7/),
+      pedidoId: m1.pedidoId,
+      contaId: ana.contaId,
+      celular: "Ana",
+      porQuem: PELO_CELULAR_DA_MESA,
+      porUsuarioId: null,
+      ganhaPontos: true,
+      descontoDoClubeCentavos: 455,
+      desconto: null,
+      descontoDeFuncionario: false,
+      premios: 1,
+      pontosTrocados: 40,
+      valorPagoCentavos: 4095,
+      situacaoDosPontos: "recebidos",
+      pontos: 40,
+    });
+    expect(doAna.identificadaEm).toBe(
+      (await sql<{ em: Date }>`SELECT em FROM mesa_sessao_clube WHERE id = ${await linkDe(ana.contaId, m1.pedidoId)}`.execute(db)).rows[0]!.em.toISOString(),
+    );
+    expect(linha(`mesa-${await linkDe(lia.contaId, m2.pedidoId)}`)).toMatchObject({ ganhaPontos: true, descontoDoClubeCentavos: 455, valorPagoCentavos: null, situacaoDosPontos: "a_definir" });
+    expect(linha(`mesa-${await linkDe(lia.contaId, m3.pedidoId)}`)).toMatchObject({ ganhaPontos: true, descontoDoClubeCentavos: 0, desconto: "15% na conta", valorPagoCentavos: 7735, situacaoDosPontos: "recebidos", pontos: 77 });
+    const tirada = linha(`mesa-${await linkDe(lia.contaId, m5.pedidoId)}`);
+    expect(tirada).toMatchObject({ situacaoDosPontos: "tirado", tiradaPor: expect.any(String), tiradaEm: expect.any(String) });
+    const semPontos = linha(`mesa-${await linkDe(lia.contaId, m4.pedidoId)}`);
+    expect(semPontos).toMatchObject({ ganhaPontos: false, situacaoDosPontos: "limite_do_dia" });
+    expect(textoDosPontosDaComanda(semPontos)).toBe("Sem pontos: passou do limite do dia (2 comandas)");
+    // A ficha do membro: a aba "Comandas" com as mesmas linhas.
+    const ficha = await fichaDoMembro(app, socio, { contaId: lia.contaId });
+    const esperadas = (await Promise.all([m2, m3, m4, m5].map(async (m) => `mesa-${await linkDe(lia.contaId, m.pedidoId)}`))).sort();
+    expect(ficha.registroDeComandas.filter((x) => x.origem === "mesa").map((x) => x.chave).sort()).toEqual(esperadas);
+    // O filtro "Quem digitou" (uma pessoa da equipe) não traz os celulares; nada de CPF, e-mail ou alergia.
+    expect((await comandasDoClube(app, socio, { porUsuarioId: atendente.usuarioId })).comandas.some((x) => x.origem === "mesa")).toBe(false);
+    expect(JSON.stringify(r)).not.toMatch(/@exemplo|cpf|alergia/i);
   });
 });
 

@@ -22,7 +22,7 @@
   com o atendente ("Plano da mesa ok"): o código do Clube na comanda serve só para o alerta de alergia e a cortesia; pontos,
   troca e desconto só nos pedidos pelo app (inclusive pelo QR Code da mesa); substitui a parte da H99/H100 sobre pontos e
   troca pelo atendente; hipóteses H160 a H167 (seção "Pedido com o atendente"). Parte 5e (o Clube no QR da mesa; migração
-  0112, branch `feat/s12-clube-p5e-qr-mesa`, PR 419; hipóteses H170 a H185).** Nada no ar.
+  0112, branch `feat/s12-clube-p5e-qr-mesa`, PR 419; hipóteses H170 a H186).** Nada no ar.
 - Assunto da sessão: S12 Clube E-MOTION (RC-21; RC-07 S12; RC-13 §3a; RC-17; RC-06; ideias 12 e 21)
 - Continua: 0024 (base do Clube e o adendo de 17/12: só os sócios mudam, cada troca vale daqui para frente), 0053 (conta
   do cliente), 0057 a 0060 (pagamento online, convênio e papel da loja), 0061 e 0062 (desconto de funcionário), 0066
@@ -1346,6 +1346,12 @@ de alergia e a cortesia (ajuste 5c na `main`, H160 a H167: sem pontos, sem troca
   curto (150 ms) e mostra a faixa pequena **"Para confirmar"** no topo (um botão por mesa, que abre a comanda dela), sem
   janela e sem tirar o foco da tela; o mapa de mesas mostra o número em cada mesa. O aviso da central de alertas fica
   informativo (sem bipe nem notificação do sistema, para não vibrar duas vezes).
+- **O registro dos sócios (H186):** as comandas pelo QR (as que ganham pontos) entram na visão "Comandas do Clube" e na aba
+  "Comandas" da ficha, uma linha por celular ligado: a hora do banco, a mesa e o pedido, o membro e o nome do celular
+  ("Pelo app no celular (QR Code da mesa): Ana"), o desconto do Clube nos itens dele e o que o caixa lançou (o de funcionário em
+  destaque), o valor pago da comanda, a troca de prêmios dele e os pontos dele ("34 pontos", "A definir até o pagamento",
+  "Sem pontos: passou do limite do dia (2 comandas)", "Sem pontos: o Clube foi tirado da comanda" quando o atendente tirou o
+  celular sem nada ter ido para a cozinha). O filtro "Quem digitou" mostra só as do código (no celular ninguém da equipe digitou).
 - **O que não muda:** só o atendente envia para a cozinha; só o caixa marca Pago (nada do Clube da mesa recebe ou marca
   pagamento); RC-01: a baixa e o ticket nascem só no envio, uma vez (o gatilho do envio só grava a marca do Clube).
 - **Permissões:** nenhuma ação nova da matriz: a rota nova da gestão (`GET /api/pedidos/clube/mesa`) usa
@@ -1357,6 +1363,10 @@ de alergia e a cortesia (ajuste 5c na `main`, H160 a H167: sem pontos, sem troca
   (texto ao jurídico, P13 em `docs/juridico/clube-premios/`). Os aceites não mudam (H184).
 
 ### Hipóteses da parte 5e (todas reversíveis)
+- **H186. O registro dos sócios com o QR:** uma linha por celular ligado (não por comanda), com o desconto do Clube, a troca e os
+  pontos daquele membro; o "valor pago" é o total da comanda paga (como nas do código), não a parte do membro. **Alternativa:**
+  a parte do membro na divisão (o pagador da divisão não é a conta do Clube). **Recomendação:** assim. *Aprovada pela
+  autorização de 24/12.*
 - **H185. A comanda compartilhada com vários membros, por item** (revisão do PR 419): cada celular ligado é um membro, com os
   benefícios só nos itens dele (`mesa_sessao_clube` e `pedido_item_clube`); `pedido_clube` continua com no máximo um membro de
   pé por comanda (o código do atendente, ou um pedido pelo app sem celular), e o banco recusa o segundo; os dois podem estar
@@ -1422,7 +1432,7 @@ de alergia e a cortesia (ajuste 5c na `main`, H160 a H167: sem pontos, sem troca
   *Aprovada pela autorização de 24/12.*
 
 ### Evidência da parte 5e (25/12/2026)
-- `packages/dominio/testes/clube-mesa.teste.ts` (17 testes; PostgreSQL real; a mesa e a conta pelo `erp_loja`, a comanda, o caixa
+- `packages/dominio/testes/clube-mesa.teste.ts` (18 testes; PostgreSQL real; a mesa e a conta pelo `erp_loja`, a comanda, o caixa
   e a produção pelo `erp_app`, duas conexões de cada nas disputas): ligar (ao entrar com a conta, sem conta, não membro, depois,
   repetir, outra conta, a mesma conta em dois celulares, sem celular, sem conta, Clube desligado, mesa paga); o desconto só no
   prato da Ana (nada no café dela, fora da categoria; nada na Bia nem no atendente), com a versão, a prévia no celular, a conta,
@@ -1432,7 +1442,10 @@ de alergia e a cortesia (ajuste 5c na `main`, H160 a H167: sem pontos, sem troca
   ganho forjado recusado; o teto de 2 em rajada (4 mesas, 4 conexões, três voltas: exatamente 2 com pontos, nenhuma recusada,
   2 alertas aos sócios; a sem pontos tem desconto e não dá pontos); o código e 3 celulares da mesma conta em disputa (o código
   nunca com pontos, exatamente 2 celulares com pontos, sem 40P01); a marca de pontos decidida pelo banco, não por quem grava
-  (`pedido_clube` e o celular; o segundo membro de pé recusado); o membro da comanda pelo app e o do celular juntos (40 e 45); a troca (a chave, tirar devolve, 1 unidade, RC-01 uma baixa e o reenvio sem baixa nem ticket, o prêmio e o desconto
+  (`pedido_clube` e o celular; o segundo membro de pé recusado); o membro da comanda pelo app e o do celular juntos (40 e 45);
+  o registro dos sócios com o QR (a linha de cada celular: a mesa, o celular, o desconto do Clube de R$ 4,55, a troca de 40
+  pontos, R$ 40,95 pagos e 40 pontos; o desconto de 15% do caixa no lugar do Clube, R$ 77,35 e 77 pontos; "a definir"; o limite
+  do dia; o celular tirado; a ficha com as mesmas linhas; o filtro de quem digitou sem os celulares; nada de CPF ou alergia); a troca (a chave, tirar devolve, 1 unidade, RC-01 uma baixa e o reenvio sem baixa nem ticket, o prêmio e o desconto
   na conta, os pontos sem o prêmio; só a conta ligada e logada, a Bia não, o preço do dia, 3 por membro, sem saldo, com
   desconto do caixa não; duas trocas da mesma conta em duas mesas com saldo para uma, três voltas); as alergias (titular,
   "para outra pessoa" repetido, item de outro celular, o atendente e o caixa veem, a cozinheira não, o atendente marca, depois
@@ -1447,7 +1460,7 @@ de alergia e a cortesia (ajuste 5c na `main`, H160 a H167: sem pontos, sem troca
   `loja-papel.teste.ts` (as 4 funções da loja), `apps/gestao/testes/matriz-api.teste.ts` (a rota nova, cargo por cargo), o
   ensaio da homologação (as listas de funções e as recusas novas). Tela: `mesa-qr.spec.ts` (o botão novo; o atendente em
   outra tela, digitando: a faixa, uma vibração, nenhuma janela, o foco na busca; o número no mapa; o atalho para a mesa) e
-  `mesa-qr-clube.spec.ts` (o membro pelo QR: ligado ao entrar, a prévia, "É para outra pessoa", a troca, confirmar; o atendente
+  `mesa-qr-clube.spec.ts` (o membro pelo QR: ligado ao entrar, a linha em "Comandas do Clube" para os sócios, a prévia, "É para outra pessoa", a troca, confirmar; o atendente
   vê o membro e o alerta e confere; o desconto em cada item no celular; uma baixa; sem conta, o convite e a volta para a mesa).
 
 ## Parte 7 em detalhe (construída em 24/12/2026, noite; branch `feat/s12-clube-p7-socios`, migração 0100)

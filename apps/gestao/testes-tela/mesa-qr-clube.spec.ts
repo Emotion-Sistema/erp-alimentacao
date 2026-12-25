@@ -136,6 +136,23 @@ test("Clube no QR da mesa: o membro tem o desconto e os pontos nos itens dele; a
   expect(consultar(`SELECT count(*) || '|' || count(DISTINCT ti.pedido_item_id) FROM producao_ticket_item ti JOIN producao_ticket t ON t.id = ti.ticket_id JOIN pedido_rodada r ON r.id = t.rodada_id WHERE r.pedido_id = ${pedidoId}`)).toBe("3|3");
   await expect(page.getByTestId("item-na-comanda")).toHaveCount(1);
   await celular.close();
+
+  // Os sócios: a comanda pelo QR aparece em "Comandas do Clube" (uma linha pelo celular), com o desconto do Clube, a troca e os
+  // pontos ainda a definir (a conta não foi paga), e na ficha do membro.
+  const ligacao = consultar(`SELECT id FROM mesa_sessao_clube WHERE pedido_id = ${pedidoId}`);
+  await page.context().clearCookies();
+  await entrar(page, "gerente.geral", true);
+  await page.goto("/clube/membros");
+  await page.getByRole("tab", { name: "Comandas do Clube" }).click();
+  const linha = page.getByTestId(`comanda-do-clube-mesa-${ligacao}`);
+  await expect(linha).toContainText(`Joana Mesa ${marca}`);
+  await expect(linha).toContainText("Mesa 6");
+  await expect(linha).toContainText("Pelo app no celular (QR Code da mesa): Joana");
+  await expect(linha).toContainText("Clube E-MOTION (app na mesa): R$ 1,15");
+  await expect(linha).toContainText("1 prêmio do Clube (40 pontos)");
+  await expect(linha).toContainText("Conta ainda não paga");
+  await expect(linha).toContainText("A definir até o pagamento");
+  await expect(page.locator("body")).not.toContainText("@exemplo.com");
 });
 
 test("Clube no QR da mesa sem conta: o celular pede como sempre e vê o convite, com a volta para a mesa", async ({ page, browser }) => {

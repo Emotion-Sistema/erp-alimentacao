@@ -327,6 +327,7 @@ describe("o registro dos sócios: Comandas do Clube e a ficha (H153)", () => {
     expect(minhas.map((x) => x.pedidoId)).toEqual([e.pedidoId, d.pedidoId, c.pedidoId, b.pedidoId, a.pedidoId]);
     expect(por(a.pedidoId)).toEqual<ComandaDoClube>({
       id: expect.any(Number),
+      chave: expect.stringMatching(/^\d+$/),
       pedidoId: a.pedidoId,
       contaId: m.contaId,
       membro: `Joana Registro ${s}`,
@@ -334,10 +335,12 @@ describe("o registro dos sócios: Comandas do Clube e a ficha (H153)", () => {
       identificadaEm: await em(a.pedidoId),
       porQuem: await nomeDe(atendente),
       porUsuarioId: atendente.usuarioId,
+      celular: null,
       tiradaEm: null,
       tiradaPor: null,
       ganhaPontos: true,
       origem: "app",
+      descontoDoClubeCentavos: 0,
       desconto: `Funcionário (${funcionaria.nome}), 15%`,
       descontoDeFuncionario: true,
       premios: 0,
