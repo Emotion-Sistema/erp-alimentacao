@@ -143,6 +143,12 @@ O teste de carga do Portão 3 (`docs/portao3/carga-2026-12-25.md`, gargalos G1 e
    fechava o "Chamar o atendente" da mesa. Com a mesa no dobro do IP (ler, marcar, chamar), um IP sozinho nunca fecha a
    mesa. No ler: 20 entradas × 90 = 1800, e a comanda cheia (30 celulares) × 90 = 2700, os dois abaixo dos 3600 do IP e
    dos 7200 da mesa. No entrar a mesa conta todos, e o IP (20) também fica abaixo da mesa (30).
+   **Risco que sobra, aceito:** dois IPs no máximo já bastam para fechar a mesa no chamar e no marcar (2 × o IP é
+   exatamente o máximo da mesa, e o pedido seguinte, de qualquer celular, é barrado por até 1 minuto). Para isso é preciso
+   estar em 2 redes diferentes e entrar várias vezes na mesa (cada celular conta só o próprio limite), e cada entrada
+   aparece para o atendente na lista de celulares como "Cliente N", que ele pode tirar da mesa.
+   **Sugestão para depois:** um teto geral para todas as rotas da mesa, contado por último, como o "todos" da loja online
+   (`loja:<rota>:todos`), como fusível contra um ataque grande espalhado por muitas redes.
 
 2. **G2, cardápio:** cada leitura recalculava o cardápio inteiro com a disponibilidade (p95 298 ms no 1x, 12,6 s no 5x).
    **Agora o servidor da loja guarda o cardápio de cada unidade na memória pelo mesmo prazo da loja online

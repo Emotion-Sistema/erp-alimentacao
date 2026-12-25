@@ -102,8 +102,10 @@ type Acao = (db: Banco, codigo: string, segredo: string | null, req: Request) =>
  * num minuto um IP sozinho conta na mesa no máximo o limite do IP, por mais vezes que tenha entrado (cada entrada é um
  * celular novo, com o próprio limite de celular). Antes, chamar era 20 por IP e 20 por mesa: quem entrava 2 vezes
  * (2 × 10 chamados) fechava o "Chamar o atendente" da mesa. Agora a mesa é o dobro do IP (ler, marcar, chamar): um IP
- * sozinho nunca fecha a mesa; precisa de mais de 2 IPs no máximo. No ler: 20 entradas × 90 = 1800 e a comanda cheia
- * (30 celulares) × 90 = 2700, os dois abaixo dos 3600 do IP e dos 7200 da mesa.
+ * sozinho nunca fecha a mesa. Dois IPs no máximo já bastam (no chamar e no marcar, 2 × o IP = exatamente o máximo da
+ * mesa, e o pedido seguinte de qualquer um é barrado): fechar a mesa exige 2 redes diferentes e várias entradas na mesa,
+ * que o atendente vê na lista como "Cliente N". Fica aceito como risco que sobra (decisão 0034). No ler: 20 entradas × 90
+ * = 1800 e a comanda cheia (30 celulares) × 90 = 2700, os dois abaixo dos 3600 do IP e dos 7200 da mesa.
  */
 export const LIMITES_DA_MESA = {
   // 30 leituras por minuto por celular; 90 = a página aberta em até 3 abas. Por IP: o salão inteiro no Wi-Fi da loja
