@@ -215,13 +215,26 @@ export type MesaPublica = {
   clube: ClubeNoCelular | null;
 };
 
+/** De onde vem o cardápio da unidade na leitura da mesa (o servidor da loja passa o guardado alguns segundos na memória). */
+export type CardapioDaMesa = (db: Banco, unidadeId: number) => Promise<ItemDoCardapio[]>;
+
 /**
  * O que o celular vê: cardápio, a comanda e o estado dele. Sem sessão: cardápio e "chame o atendente". `segredoConta`: o da
  * conta do cliente da loja logada no celular (o Clube na mesa, parte 5e da 0072).
+ *
+ * `cardapioDe` (Portão 3, gargalo G2): o servidor da loja guarda o cardápio da unidade por poucos segundos, em vez de
+ * recalcular a disponibilidade a cada leitura de 2 s de cada celular. Só a leitura usa o guardado: lançar e enviar
+ * conferem a venda de novo, na transação (`inserirItem` e o envio, RC-01 e RC-09). Sem ele, calcula na hora.
  */
-export async function verMesaPublica(db: Banco, codigo: unknown, segredo: unknown, segredoConta: unknown = null): Promise<MesaPublica> {
+export async function verMesaPublica(
+  db: Banco,
+  codigo: unknown,
+  segredo: unknown,
+  segredoConta: unknown = null,
+  cardapioDe: CardapioDaMesa = (d, unidadeId) => cardapioDaUnidade(d, unidadeId),
+): Promise<MesaPublica> {
   const m = await mesaDoCodigo(db, codigo);
-  const cardapio = (await cardapioDaUnidade(db, m.unidadeId)).map((i) => ({ ...i, fotoId: null }));
+  const cardapio = (await cardapioDe(db, m.unidadeId)).map((i) => ({ ...i, fotoId: null }));
   const pedidoId = await comandaAbertaDaMesa(db, m.unidadeId, m.mesa);
   const vazio = { mesa: m.nome, aberta: pedidoId !== null, eu: null, cardapio, naComanda: [], naCozinha: [], previsoes: [], servicoPorcento: 0, totalDaMesaCentavos: 0, meuTotalCentavos: 0, clube: null };
   if (pedidoId === null) return vazio;

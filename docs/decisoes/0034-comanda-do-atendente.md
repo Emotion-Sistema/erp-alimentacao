@@ -102,11 +102,42 @@ chega ao servidor uma única vez"), mais os critérios do RC-20 (comanda pelo QR
    atendente e ao supervisor, um por motivo até alguém tocar "Atendi". Sem ter entrado (mesa fechada ou
    foto do QR), no máximo um aviso por mesa e motivo a cada 5 minutos.
 7. **Proteção da página pública:** limite de toques por minuto por celular, por mesa e por IP (tabela
-   `limite_publico`, contador que a loja pode limpar); POST só da própria origem; corpo até 8 KB;
+   `limite_publico`, contador que a loja pode limpar; um contador por grupo de rota desde 25/12/2026, ver
+   "Atualização: Portão 3" abaixo); POST só da própria origem; corpo até 8 KB;
    erros sem detalhe interno; `no-store` e `noindex`. A loja usa o papel `erp_app` (sem DDL; só no
    contador pode apagar).
 8. **Fica para depois:** foto e alérgenos na página da mesa; etapas do preparo para o cliente (E14/E16);
    dividir a conta e derrubar o celular quando a conta for paga (E17).
+
+## Atualização: Portão 3, limite por grupo de rota e cardápio na memória (25/12/2026)
+O teste de carga do Portão 3 (`docs/portao3/carga-2026-12-25.md`, gargalos G1 e G2) achou dois problemas na página da mesa.
+
+1. **G1, limite (defeito):** todas as rotas da mesa somavam no mesmo contador (`ip`, `mesa`, `cel`); só o máximo mudava.
+   Como a página lê a cada 2 s, em ~20 s o celular não conseguia mais "Chamar o atendente" e, depois de 1 minuto de
+   leitura, a próxima pessoa não entrava na mesa (42 de 88 entradas recusadas com 429 já no 1x). **Agora cada grupo de
+   rota tem o próprio contador** (`mesa:<grupo>:cel`, `mesa:<grupo>:ip`, `mesa:<grupo>:mesa`), como a loja online
+   (`loja:<rota>:ip`), e a conta vai do mais particular ao mais geral (celular, IP, mesa): quem passou do próprio
+   limite para ali e não gasta o contador da mesa inteira. Limites por minuto (`LIMITES_DA_MESA` em
+   `apps/loja/src/servidor/mesa.ts`), com as hipóteses da carga (47 lugares, ~26 celulares no almoço cheio, leitura a
+   cada 2 s = 30 por minuto por celular, ~4 comandas novas no pior minuto, o salão inteiro podendo estar num IP só pelo
+   Wi-Fi da loja):
+
+   | Grupo (rotas) | Celular | IP | Mesa | Hipótese |
+   |---|---|---|---|---|
+   | ler (`GET`) | 90 | 3600 | 1800 | 30 por celular; 90 = 3 abas. IP: 26 × 30 = 780 no 1x, folga até ~4,5x (antes 1800). Mesa: 60 celulares. |
+   | entrar | 10 | 20 | 30 | Cria linha no banco. IP: ~4 comandas × 2 a 3 celulares no mesmo Wi-Fi (até 12), com folga (antes 5, que barraria o Wi-Fi da loja no pior minuto). |
+   | marcar (itens, mudar, tirar, encerrei, Clube) | 60 | 300 | 300 | Um toque por segundo por celular. Sem mudança. |
+   | chamar | 10 | 20 | 20 | Toque raro; o domínio ainda junta os repetidos (um aviso a cada 5 min). Sem mudança. |
+
+2. **G2, cardápio:** cada leitura recalculava o cardápio inteiro com a disponibilidade (p95 298 ms no 1x, 12,6 s no 5x).
+   **Agora o servidor da loja guarda o cardápio de cada unidade na memória pelo mesmo prazo da loja online
+   (`LOJA_CACHE_SEGUNDOS`, padrão 5 s, no máximo 60; 0 desliga, como nos testes de tela).** Leituras que chegam juntas
+   esperam o mesmo cálculo; um cálculo que falhou não fica guardado. Consequência aceita: a página pode mostrar por até
+   5 s um item que acabou de esgotar ou de "acabou" (RC-09). Nunca vende por isso: lançar pelo celular e enviar pelo
+   atendente conferem a venda de novo no banco, na transação (RC-01); o guardado é só para a leitura. O domínio continua
+   sem memória: `verMesaPublica` recebe de onde vem o cardápio (padrão: calcula na hora).
+
+Testes: `apps/loja/testes/mesa-api.teste.ts` (PostgreSQL real), com sabotagem de cada parte.
 
 ## Consequências
 - A tela Produção ainda não mostra os pedidos enviados: isso é a E14 (o ticket e a outbox já nascem).
