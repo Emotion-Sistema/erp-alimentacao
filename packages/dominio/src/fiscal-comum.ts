@@ -162,8 +162,12 @@ export function vendaParaQuemVe(v: VendaDaNota, pode: { funcionario: boolean; co
     const f = formaEscondida(p.forma) ? FORMA_ESCONDIDA : p.forma;
     pagamentos.set(f, (pagamentos.get(f) ?? 0) + p.valorCentavos);
   }
+  // A parte do desconto fora dos itens só existe com o desconto de funcionário da loja online (que vale sobre a entrega): sem
+  // funcionarios.consumo ela sai (revisão do PR 428, BAIXO 4); continua dentro do desconto da nota (`descontoCentavos`).
+  const { descontoForaDosItensCentavos, ...resto } = v;
   return {
-    ...v,
+    ...resto,
+    ...(pode.funcionario && descontoForaDosItensCentavos !== undefined ? { descontoForaDosItensCentavos } : {}),
     descontoTipo: descontoEscondido(v.descontoTipo) ? DESCONTO_ESCONDIDO : v.descontoTipo,
     pagamentos: [...pagamentos].map(([forma, valorCentavos]) => ({ forma, valorCentavos })),
   };

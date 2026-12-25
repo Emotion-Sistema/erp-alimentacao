@@ -267,7 +267,10 @@ export async function descontoDaContaNosItens(db: Banco, pedidoId: number, conta
   const total = conta.desconto?.centavos ?? 0;
   const partes = total > 0 ? await partesDoDescontoNaNota(db, pedidoId, conta) : [];
   const soma = partes.reduce((t, p) => t + p.centavos, 0);
-  if (soma !== total) throw new Error(`O desconto da conta do pedido ${pedidoId} (${total}) não fecha com as partes dele (${soma}).`);
+  // Nunca uma nota com valores que não fecham: o worker registra a falha (e alerta depois de 5) e o "Emitir de novo" responde
+  // com a mensagem, sem erro do sistema.
+  if (soma !== total)
+    throw new ErroDeRegra("conflito", `O desconto da conta do pedido ${pedidoId} (${reais(total)}) não fecha com o desconto dos itens (${reais(soma)}): a nota não foi montada. Confira os descontos da conta.`);
   return descontoNosItens(conta.linhas, partes);
 }
 
@@ -275,8 +278,8 @@ export async function descontoDaContaNosItens(db: Banco, pedidoId: number, conta
 async function partesDoDescontoNaNota(db: Banco, pedidoId: number, conta: ContaNoCaixa): Promise<ParteDoDescontoNaNota[]> {
   const linhaInteira = (l: LinhaDaConta) => ({ itemId: l.itemId, baseCentavos: l.totalCentavos });
   const online = (
-    await sql<{ id: number; desconto: number; tipo: string | null; resgate: number; versao: number | null }>`
-      SELECT id, desconto_centavos AS desconto, desconto_tipo AS tipo, resgate_centavos AS resgate, clube_versao_id AS versao
+    await sql<{ id: number; desconto: number; tipo: string | null; resgate: number }>`
+      SELECT id, desconto_centavos AS desconto, desconto_tipo AS tipo, resgate_centavos AS resgate
       FROM loja_pedido WHERE pedido_id = ${pedidoId}`.execute(db)
   ).rows[0];
   if (online) {
@@ -294,10 +297,14 @@ async function partesDoDescontoNaNota(db: Banco, pedidoId: number, conta: ContaN
           const l = conta.linhas.find((y) => y.itemId === x.item);
           return l ? [linhaInteira(l)] : [];
         });
-      } else if (online.tipo === "clube" && online.versao !== null) {
-        const v = (await sql<{ todas: boolean; categorias: number[] }>`SELECT todas_as_categorias AS todas, categorias FROM clube_regras_versao WHERE id = ${online.versao}`.execute(db)).rows[0];
-        const participa = (l: LinhaDaConta) => v !== undefined && (v.todas || (l.categoriaId != null && v.categorias.includes(l.categoriaId)));
-        itens = pagas.filter(participa).map(linhaInteira);
+      } else if (online.tipo === "clube") {
+        // Os itens que entraram no desconto, gravados pelo banco no "Pagar" (migração 0117): nunca a categoria de agora do
+        // produto (trocar a categoria depois mudaria o item na nota emitida de novo). Pedido de antes da 0117, sem o registro:
+        // os itens pagos, sem olhar a categoria (determinístico: a mesma nota sempre).
+        const doClube = new Set(
+          (await sql<{ item: number }>`SELECT pedido_item_id AS item FROM loja_pedido_clube_item WHERE loja_pedido_id = ${online.id}`.execute(db)).rows.map((x) => x.item),
+        );
+        itens = (doClube.size > 0 ? pagas.filter((l) => doClube.has(l.itemId)) : pagas).map(linhaInteira);
       } else if (online.tipo === "convenio") itens = await itensDoConvenioNaNota(db, pedidoId, conta.linhas);
       else itens = pagas.map(linhaInteira);
       partes.push({ centavos: online.desconto, itens });
@@ -305,7 +312,8 @@ async function partesDoDescontoNaNota(db: Banco, pedidoId: number, conta: ContaN
     return partes;
   }
   // Comanda e mesa: o Clube (prêmio e desconto pelo app na mesa) não soma com outro desconto (H100 e H173).
-  const premio = conta.linhas.filter((l) => l.premioDoClube);
+  // Vale o valor, não a marca: um prêmio de preço zero não é desconto (e não tira o desconto do caixa da nota).
+  const premio = conta.linhas.filter((l) => l.premioDoClube && l.totalCentavos > 0);
   const clube = conta.linhas.filter((l) => !l.premioDoClube && (l.clubeDescontoCentavos ?? 0) > 0);
   if (premio.length > 0 || clube.length > 0)
     return [

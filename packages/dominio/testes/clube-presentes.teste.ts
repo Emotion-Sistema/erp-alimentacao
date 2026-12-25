@@ -58,6 +58,7 @@ import {
   salvarIngrediente,
   salvarProduto,
   salvarRegrasDoClube,
+  descontoDaContaNosItens,
   salvarTipoDeProducao,
   SENHA_DE_TESTE,
   TEXTO_DOS_PRESENTES_DE_DESCONTO,
@@ -541,6 +542,46 @@ describe("a nota fiscal: o desconto do presente e o do Clube no item (contador, 
       expect(descontos(x.nota)).toEqual([250, 30]);
       expect(x.nota).toMatchObject({ descontoCentavos: 280, totalCentavos: 5320 });
       expect(descontoDaNotaFecha(x.nota)).toBe(true);
+    });
+  });
+
+  it("os itens do Clube ficam gravados no Pagar: trocar a categoria depois não muda a nota; o pedido de antes da 0117 reparte pelos itens pagos", async () => {
+    await comNotaFiscal(db, socio.usuarioId, async () => {
+      const m = await membro();
+      await salvarRegrasDoClube(db, socio, { ...REGRAS, todasAsCategorias: false, categorias: [almoco] });
+      let g: Awaited<ReturnType<typeof pagar>>;
+      try {
+        g = await pagar(m, [{ produtoId: prato, quantidade: 2 }, { produtoId: cafe, quantidade: 1 }], null);
+      } finally {
+        await salvarRegrasDoClube(db, socio, REGRAS);
+      }
+      await confirmar(g.txid);
+      // O banco gravou, no Pagar, só o prato (o café é de bebidas).
+      const gravados = (await sql<{ produto: number }>`SELECT i.produto_id AS produto FROM loja_pedido_clube_item k JOIN pedido_item i ON i.id = k.pedido_item_id WHERE k.loja_pedido_id = ${g.id}`.execute(db)).rows;
+      expect(gravados).toEqual([{ produto: prato }]);
+      const r = await notaEnviadaDoPedido(db, worker, g.pedido_id, socio.usuarioId);
+      expect(descontos(r.nota)).toEqual([250, 0]);
+      const agora = async () => [...(await descontoDaContaNosItens(worker, g.pedido_id, await calcularConta(worker, g.pedido_id))).porItem.values()];
+      const bebidas = (await sql<{ c: number }>`SELECT categoria_id AS c FROM produto WHERE id = ${cafe}`.execute(db)).rows[0]!.c;
+      // O prato vai para bebidas e o café para o almoço: a nota (emitida de novo, ou comparada num novo Pago) não muda.
+      await sql`UPDATE produto SET categoria_id = CASE WHEN id = ${prato} THEN ${bebidas}::int ELSE ${almoco}::int END WHERE id IN (${prato}, ${cafe})`.execute(db);
+      try {
+        expect(await agora()).toEqual([250, 0]);
+        // Pedido de antes da 0117 (sem o registro; só no banco de teste): 250 repartido pelos itens pagos, sem olhar a categoria.
+        await db.transaction().execute(async (trx) => {
+          await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+          await sql`DELETE FROM loja_pedido_clube_item WHERE loja_pedido_id = ${g.id}`.execute(trx);
+        });
+        expect(await agora()).toEqual([224, 26]);
+      } finally {
+        await sql`UPDATE produto SET categoria_id = CASE WHEN id = ${prato} THEN ${almoco}::int ELSE ${bebidas}::int END WHERE id IN (${prato}, ${cafe})`.execute(db);
+      }
+      expect(await agora()).toEqual([224, 26]);
+      // Ninguém grava direto (nem a gestão, nem o superusuário fora do gatilho); nada muda.
+      const item = (await sql<{ id: number }>`SELECT i.id FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id WHERE r.pedido_id = ${g.pedido_id} ORDER BY i.id LIMIT 1`.execute(db)).rows[0]!.id;
+      expect((await erroDe(sql`INSERT INTO loja_pedido_clube_item (pedido_item_id, loja_pedido_id) VALUES (${item}, ${g.id})`.execute(app))).message).toMatch(negado);
+      expect((await erroDe(sql`INSERT INTO loja_pedido_clube_item (pedido_item_id, loja_pedido_id) VALUES (${item}, ${g.id})`.execute(db))).message).toMatch(/só são gravados pelo banco/);
+      expect((await erroDe(sql`SELECT count(*) FROM loja_pedido_clube_item`.execute(loja))).message).toMatch(negado);
     });
   });
 });

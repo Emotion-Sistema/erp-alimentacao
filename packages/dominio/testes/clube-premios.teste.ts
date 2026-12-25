@@ -630,6 +630,10 @@ describe("a nota fiscal: o prêmio e o desconto do Clube no item (contador, 25/1
       const m = await comPontos();
       const p = await pagarEConfirmar(m, DOIS_PRATOS_E_SUCO(), [premioCafe]);
       expect(p).toMatchObject({ resgate_centavos: 600, desconto_centavos: 300, total_centavos: 5700 });
+      // O banco gravou no Pagar os itens do desconto do Clube: os pagos, nunca o do prêmio (migração 0117).
+      const doClube = (await sql<{ produto: number }>`SELECT i.produto_id AS produto FROM loja_pedido_clube_item k JOIN pedido_item i ON i.id = k.pedido_item_id WHERE k.loja_pedido_id = ${p.id} ORDER BY i.id`.execute(db)).rows;
+      expect(doClube.map((x) => x.produto)).not.toContain(cafe);
+      expect(doClube).toHaveLength(2);
       const r = await notaEnviadaDoPedido(db, worker, p.pedido_id, gerente.usuarioId);
       expect(r.situacao).toBe("autorizada");
       expect(r.nota.itens.map((i) => i.totalCentavos)).toEqual([5000, 1000, 600]);

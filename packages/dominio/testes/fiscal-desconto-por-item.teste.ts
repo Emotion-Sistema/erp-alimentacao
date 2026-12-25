@@ -26,9 +26,12 @@ import {
   cpfFicticio,
   criarTerminal,
   criarUsuario,
+  descontoDaContaNosItens,
   descontoDaNotaIncoerente,
   descontoNosItens,
   dividirConta,
+  ErroDeRegra,
+  estornarPagamento,
   enviarRodada,
   lancarItem,
   receberPagamento,
@@ -39,6 +42,7 @@ import {
   salvarTipoDeProducao,
   situacaoDoCaixa,
   tratarPedidosDeNota,
+  vendaParaQuemVe,
   type Ator,
   type NotaParaEmitir,
 } from "../src/index";
@@ -119,8 +123,8 @@ async function pedidoEnviado(itens: { produtoId: number; quantidade: number }[],
 }
 const pagar = async (pedidoId: number) => {
   const c = await calcularConta(db, pedidoId);
-  await receberPagamento(db, caixa, { pedidoId, forma: "pix", valorCentavos: c.saldoCentavos, chave: ch() });
-  return c;
+  const depois = await receberPagamento(db, caixa, { pedidoId, forma: "pix", valorCentavos: c.saldoCentavos, chave: ch() });
+  return { ...c, pagamentoId: depois.pagamentos.filter((x) => !x.estorno).at(-1)!.id };
 };
 const nota = (pedidoId: number) => notaEnviadaDoPedido(db, worker, pedidoId, socio.usuarioId);
 const descontos = (x: NotaParaEmitir) => x.itens.map((i) => i.descontoCentavos);
@@ -226,16 +230,19 @@ describe("a nota de um pedido do caixa: o desconto no item", () => {
     });
   });
 
-  it("cortesia: só no item da cortesia (uma unidade da linha de duas); nada nos outros", async () => {
-    const [a, b] = [await produto(1500), await produto(800)];
+  it("cortesia: só nos itens da cortesia, pelo preço da unidade (1 de uma linha de 3 e uma linha inteira); nada no outro", async () => {
+    const [a, b, c] = [await produto(1000), await produto(1000), await produto(800)];
     await comNotaFiscal(db, socio.usuarioId, async () => {
-      const p = await pedidoEnviado([{ produtoId: a, quantidade: 1 }, { produtoId: b, quantidade: 2 }]);
-      await aplicarDesconto(db, caixa, { pedidoId: p.pedidoId, tipo: "cortesia", itens: [{ itemId: p.ids[1]!, quantidade: 1 }], motivo: "Demorou", autorizacao: sup, chave: ch() });
+      const p = await pedidoEnviado([{ produtoId: a, quantidade: 3 }, { produtoId: b, quantidade: 1 }, { produtoId: c, quantidade: 1 }]);
+      const cortesia = [{ itemId: p.ids[0]!, quantidade: 1 }, { itemId: p.ids[1]!, quantidade: 1 }];
+      await aplicarDesconto(db, caixa, { pedidoId: p.pedidoId, tipo: "cortesia", itens: cortesia, motivo: "Demorou", autorizacao: sup, chave: ch() });
       await pagar(p.pedidoId);
       const r = await nota(p.pedidoId);
       expect(r.situacao).toBe("autorizada");
-      expect(descontos(r.nota)).toEqual([0, 800]);
-      expect(r.nota).toMatchObject({ descontoCentavos: 800, totalCentavos: 1500 + 800 });
+      // A base é a unidade dada (R$ 10,00 da linha de R$ 30,00), não a linha inteira: [1000, 1000], nunca [1500, 500].
+      expect(r.nota.itens.map((i) => i.totalCentavos)).toEqual([3000, 1000, 800]);
+      expect(descontos(r.nota)).toEqual([1000, 1000, 0]);
+      expect(r.nota).toMatchObject({ descontoCentavos: 2000, totalCentavos: 4800 - 2000 });
       expect(descontoDaNotaFecha(r.nota)).toBe(true);
     });
   });
@@ -277,15 +284,17 @@ describe("a nota de um pedido do caixa: o desconto no item", () => {
       },
     });
     await salvarPessoaDoConvenio(db, socio, { convenioId: convenio.id, nome: pessoa, cpf });
-    const [prato, suco] = [await produto(2350, catConv), await produto(1000)];
+    const [prato, doce, suco] = [await produto(2350, catConv), await produto(1000, catConv), await produto(1000)];
     await comNotaFiscal(db, socio.usuarioId, async () => {
-      const p = await pedidoEnviado([{ produtoId: suco, quantidade: 1 }, { produtoId: prato, quantidade: 2 }], { nome: pessoa });
-      const c = await aplicarConvenio(db, caixa, { pedidoId: p.pedidoId, convenioId: convenio.id, identificacao: { cpf }, itens: [{ itemId: p.ids[1]!, quantidade: 1 }], chave: ch() });
-      expect(c.desconto).toMatchObject({ tipo: "convenio", centavos: 235 });
+      const p = await pedidoEnviado([{ produtoId: suco, quantidade: 1 }, { produtoId: prato, quantidade: 2 }, { produtoId: doce, quantidade: 1 }], { nome: pessoa });
+      // A pessoa: 1 dos 2 pratos e o doce (3350); 10% = 335, na proporção das UNIDADES dela (2350 e 1000): 235 e 100.
+      const itens = [{ itemId: p.ids[1]!, quantidade: 1 }, { itemId: p.ids[2]!, quantidade: 1 }];
+      const c = await aplicarConvenio(db, caixa, { pedidoId: p.pedidoId, convenioId: convenio.id, identificacao: { cpf }, itens, chave: ch() });
+      expect(c.desconto).toMatchObject({ tipo: "convenio", centavos: 335 });
       await pagar(p.pedidoId);
       const r = await nota(p.pedidoId);
-      expect(descontos(r.nota)).toEqual([0, 235]);
-      expect(r.nota).toMatchObject({ descontoCentavos: 235, descontoTipo: "convenio" });
+      expect(descontos(r.nota)).toEqual([0, 235, 100]);
+      expect(r.nota).toMatchObject({ descontoCentavos: 335, descontoTipo: "convenio" });
       expect(descontoDaNotaFecha(r.nota)).toBe(true);
     });
   });
@@ -341,6 +350,87 @@ describe("a nota de um pedido do caixa: o desconto no item", () => {
       expect(r.nota.descontoForaDosItensCentavos).toBe(0);
       expect(descontoDaNotaFecha(r.nota)).toBe(true);
     });
+  });
+});
+
+describe("um novo Pago com a nota autorizada: a mesma venda? (o desconto por item; revisão do PR 428, MÉDIO 2)", () => {
+  const conta_mudou = async (pedidoId: number) =>
+    (await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = 'fiscal.conta_mudou' AND dados ->> 'pedidoId' = ${String(pedidoId)}`.execute(db)).rows[0]!.n;
+  /** Pago, nota autorizada, a venda guardada mudada por `mudar` (só no banco de teste), estorno e o mesmo Pago de novo. */
+  async function pagoDeNovo(mudar: (venda: ReturnType<typeof sql>) => ReturnType<typeof sql>) {
+    const [a, b] = [await produto(1000), await produto(2000)];
+    return comNotaFiscal(db, socio.usuarioId, async () => {
+      const p = await pedidoEnviado([{ produtoId: a, quantidade: 1 }, { produtoId: b, quantidade: 1 }]);
+      await aplicarDesconto(db, caixa, { pedidoId: p.pedidoId, tipo: "valor", valorCentavos: 100, motivo: "De novo", autorizacao: sup, chave: ch() });
+      const pg = await pagar(p.pedidoId);
+      const r = await nota(p.pedidoId);
+      expect(r.situacao).toBe("autorizada");
+      // 100 em 1000 e 2000: 33 e 66 (99) e o 1 que sobra no primeiro.
+      expect(descontos(r.nota)).toEqual([34, 66]);
+      await db.transaction().execute(async (trx) => {
+        await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+        await sql`UPDATE fiscal_documento SET venda = ${mudar(sql`venda`)} WHERE pedido_id = ${p.pedidoId}`.execute(trx);
+      });
+      await estornarPagamento(db, caixa, { pagamentoId: pg.pagamentoId, motivo: "Errou a forma", autorizacao: sup });
+      await pagar(p.pedidoId);
+      await tratarPedidosDeNota(worker);
+      return p.pedidoId;
+    });
+  }
+
+  it("(i) a nota guardada no formato antigo (sem o desconto por item) e a mesma venda: nenhum falso 'paga de novo com outra venda'", async () => {
+    const pedidoId = await pagoDeNovo(
+      (v) => sql`(${v} - 'descontoForaDosItensCentavos') || jsonb_build_object('itens',
+        (SELECT jsonb_agg(x.i - 'descontoCentavos' ORDER BY x.k) FROM jsonb_array_elements(${v} -> 'itens') WITH ORDINALITY x(i, k)))`,
+    );
+    expect(await conta_mudou(pedidoId)).toBe(0);
+  });
+
+  it("(ii) a nota guardada no formato novo com o mesmo total e outra divisão por item: é outra venda (o alerta sai)", async () => {
+    const pedidoId = await pagoDeNovo(
+      (v) => sql`jsonb_set(jsonb_set(${v}, '{itens,0,descontoCentavos}', '33'::jsonb), '{itens,1,descontoCentavos}', '67'::jsonb)`,
+    );
+    expect(await conta_mudou(pedidoId)).toBe(1);
+  });
+
+  it("sem mudar nada (o formato novo, a mesma divisão): nenhum alerta", async () => {
+    const pedidoId = await pagoDeNovo((v) => sql`${v}`);
+    expect(await conta_mudou(pedidoId)).toBe(0);
+  });
+});
+
+describe("as partes que não fecham e o prêmio de preço zero (revisão do PR 428, BAIXO 6)", () => {
+  it("um prêmio de preço zero não tira o desconto do caixa da nota (ele não é desconto); partes que não fecham: erro de regra com a mensagem", async () => {
+    const a = await produto(1000);
+    const p = await pedidoEnviado([{ produtoId: a, quantidade: 1 }]);
+    const base = await calcularConta(db, p.pedidoId);
+    const linha = base.linhas[0]!;
+    const conta = (mudar: Partial<typeof base>) => ({ ...base, ...mudar });
+    // Caso teórico (o caixa e o banco recusam desconto junto de prêmio): a linha do prêmio de preço zero e o desconto do caixa.
+    const premioZero = { ...linha, itemId: linha.itemId + 100000, totalCentavos: 0, unitarioCentavos: 0, premioDoClube: true };
+    const r = await descontoDaContaNosItens(db, p.pedidoId, conta({ linhas: [premioZero, linha], desconto: { tipo: "valor", centavos: 100, motivo: "X", autorizadoPor: "Y" } }));
+    expect([...r.porItem.values()]).toEqual([0, 100]);
+    // O Clube da mesa de 50 dentro de um desconto de 80: não fecha; a nota não é montada, com a mensagem (nunca um erro do sistema).
+    const e = await descontoDaContaNosItens(db, p.pedidoId, conta({ linhas: [{ ...linha, clubeDescontoCentavos: 50 }], desconto: { tipo: "valor", centavos: 80, motivo: "X", autorizadoPor: "Clube E-MOTION" } })).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(ErroDeRegra);
+    expect(e).toMatchObject({ codigo: "conflito", message: expect.stringMatching(/não fecha com o desconto dos itens/) });
+  });
+
+  it("quem não vê o funcionário não recebe a parte do desconto fora dos itens (ela só existe com o desconto de funcionário online)", () => {
+    const venda = {
+      itens: [{ produtoId: 1, produto: "Pão", quantidade: 1, unitarioCentavos: 100, totalCentavos: 100, descontoCentavos: 100 }],
+      itensCentavos: 100,
+      descontoCentavos: 150,
+      descontoTipo: "valor",
+      descontoForaDosItensCentavos: 50,
+      servicoCentavos: 0,
+      entregaCentavos: 1000,
+      totalCentavos: 950,
+      pagamentos: [{ forma: "pix", valorCentavos: 950 }],
+    };
+    expect(vendaParaQuemVe(venda, { funcionario: false, convenio: true })).not.toHaveProperty("descontoForaDosItensCentavos");
+    expect(vendaParaQuemVe(venda, { funcionario: false, convenio: true })).toMatchObject({ descontoCentavos: 150 });
+    expect(vendaParaQuemVe(venda, { funcionario: true, convenio: false })).toMatchObject({ descontoForaDosItensCentavos: 50 });
   });
 });
 
