@@ -229,7 +229,7 @@ describe("o presente nunca é dinheiro (H45) e só os sócios criam", () => {
   it("o texto das regras dos prêmios fala do presente sem falar em reais; o texto do presente na conta", () => {
     const r = regrasDosPremios([]);
     expect(r).toContain(TEXTO_DOS_PRESENTES_DE_DESCONTO);
-    expect(TEXTO_DOS_PRESENTES_DE_DESCONTO).toMatch(/uma vez.*retirar na loja: nunca na entrega.*vale o maior.*não volta.*nunca é dinheiro/);
+    expect(TEXTO_DOS_PRESENTES_DE_DESCONTO).toMatch(/uma vez.*retirar na loja ou no pedido pelo QR Code da mesa: nunca na entrega.*vale o maior.*não volta.*nunca é dinheiro/);
     expect(r.join(" ")).not.toMatch(/R\$|reais|real\b|centavo|valor de referência/i);
     expect(textoDoPresenteDeDesconto({ alvo: "produto", percentualPb: 2000 }, "X-Burger")).toBe("20% em 1 unidade de X-Burger");
     expect(textoDoPresenteDeDesconto({ alvo: "produto", percentualPb: 10_000 }, "Café")).toBe("1 Café sem custo, junto de pelo menos 1 item pago");
@@ -719,7 +719,7 @@ describe("revisão do PR 411", () => {
     expect((await erroDoBanco(sql`SELECT loja_pedido_id FROM clube_presente_uso LIMIT 1`.execute(loja))).message).toMatch(negado);
     expect((await erroDoBanco(sql`SELECT desconto_centavos FROM clube_presente_uso LIMIT 1`.execute(loja))).message).toMatch(negado);
     await sql`SELECT presente_id, conta_id, desfeito_em FROM clube_presente_uso LIMIT 1`.execute(loja);
-    expect(PRESENTE_SO_NA_LOJA).toBe("Presentes do Clube só num pedido para retirar na loja. Para usar o presente, escolha Retirar na loja.");
+    expect(PRESENTE_SO_NA_LOJA).toBe("Presentes do Clube só num pedido para retirar na loja ou pelo QR Code da mesa, nunca na entrega. Para usar o presente aqui, escolha Retirar na loja.");
     expect(TEXTO_DOS_PRESENTES_DE_DESCONTO).not.toMatch(/consumir/);
     // B6: o de 100% avisa que precisa de outro item pago (no texto do presente e nas regras).
     expect(textoDoPresenteDeDesconto({ alvo: "categoria", percentualPb: 10_000 }, "Lanches")).toBe("1 produto de Lanches sem custo (o de maior preço no pedido), junto de pelo menos 1 item pago");

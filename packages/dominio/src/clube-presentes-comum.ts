@@ -4,7 +4,8 @@
  * sempre em pontos ou desconto em produtos"; "Desconto em R$ é proibido para sempre". Por isso o presente só tem PERCENTUAL
  * (pontos-base: 1 = 0,01%; 10000 = 100%) e vale em UMA unidade de um produto (ou de um produto de uma categoria): não existe
  * campo de valor em reais, nem aqui nem no banco. Dinheiro em centavos inteiros, nada de float. Os textos dizem só "num pedido
- * para retirar na loja" (o consumo na mesa entra quando a parte 5 ligar a conta à mesa; revisão do PR 411, B4).
+ * para retirar na loja" e, desde a 0115 (H198 a H206), "pelo QR Code da mesa": no pedido pelo celular da mesa ligado ao Clube,
+ * um presente por pessoa na comanda, gravado pelo banco no envio do atendente.
  */
 import { textoDoPercentual } from "./clube-comum";
 
@@ -72,7 +73,7 @@ export function descontoDoPresente(
 }
 
 /** Textos para o cliente (o das regras fica com as regras dos prêmios, `TEXTO_DOS_PRESENTES_DE_DESCONTO`, versionado lá). */
-export const PRESENTE_SO_NA_LOJA = "Presentes do Clube só num pedido para retirar na loja. Para usar o presente, escolha Retirar na loja.";
+export const PRESENTE_SO_NA_LOJA = "Presentes do Clube só num pedido para retirar na loja ou pelo QR Code da mesa, nunca na entrega. Para usar o presente aqui, escolha Retirar na loja.";
 export const PRESENTE_NAO_DISPONIVEL = "Este presente do Clube não está mais disponível (já foi usado, venceu ou foi encerrado).";
 export const PRESENTE_SO_PARA_MEMBRO = "Para usar um presente do Clube, entre na sua conta do Clube E-MOTION.";
 export const presenteSemItem = (nomeDoAlvo: string, alvo: AlvoDoPresente) =>
@@ -83,3 +84,12 @@ export const PRESENTE_FICA_GUARDADO = "Neste pedido vale outro desconto, que é 
 export const PRESENTE_MUDOU_AGORA = "O presente do Clube mudou agora (já foi usado, venceu ou foi encerrado). Confira o pedido e toque em Pagar de novo.";
 /** O que aparece no resumo do pedido. */
 export const textoDoDescontoDoPresente = (nome: string, texto: string) => `Presente do Clube: ${nome} (${texto})`;
+
+/** H198 a H206 (responsável, 25/12/2026, "Recomendações ok"): o presente de desconto em produto pelo celular da mesa (QR Code). */
+export const PRESENTE_NA_MESA_COMO =
+  "Um presente por pessoa na comanda. Ele entra quando o atendente mandar seus itens para a cozinha, na unidade de maior preço em que vale, se for maior que o desconto do Clube nos seus itens: vale o maior, nunca os dois. Se não entrar, fica guardado.";
+export const PRESENTE_NA_MESA_JA_USADO = "Você já usou um presente do Clube nesta comanda.";
+export const PRESENTE_NA_MESA_SEM_CLUBE = 'Use o seu Clube E-MOTION nesta mesa antes (o botão "Usar meu Clube nesta mesa").';
+/** Usado nesta comanda, mas agora vale outro desconto, maior (o do Clube nos seus itens ou um dado pelo caixa). */
+export const PRESENTE_NA_MESA_SEM_VALER = "Neste momento vale outro desconto, maior: os dois não somam. O presente já foi usado nesta comanda.";
+

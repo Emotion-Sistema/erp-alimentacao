@@ -17,6 +17,7 @@ import { precoDaEscolha, vendavel, type EscolhaNaTela, type ItemDoCardapio } fro
 import { NOME_DO_CHAMADO, type MotivoDoChamado } from "@erp/dominio/pedidos";
 import { textoDosPontos } from "@erp/dominio/clube-pontos";
 import { textoDosCentavos } from "@erp/dominio/produtos";
+import { PRESENTE_NA_MESA_COMO, PRESENTE_NA_MESA_SEM_VALER } from "@erp/dominio/clube-presentes";
 
 const ATUALIZAR_MS = 2_000;
 type Resposta<T> = { ok: boolean; status: number; dados?: T; mensagem: string };
@@ -242,6 +243,50 @@ export function Mesa({ codigo }: { codigo: string }) {
                 >
                   Pedir minha cortesia de aniversário ({textoDosPontos(membro.cortesia.pontos)})
                 </button>
+              )}
+              {membro.presente && (
+                <div className="mq-presente" data-testid="mq-presente">
+                  {membro.presente.situacao === "escolhido" ? (
+                    <p>
+                      <b>Presente do Clube escolhido:</b> {membro.presente.nome} ({membro.presente.texto}).{" "}
+                      {membro.presente.centavos !== null ? `Previsto: ${textoDosCentavos(membro.presente.centavos)} de desconto.` : "Marque um item em que ele vale."}
+                    </p>
+                  ) : (
+                    <p data-testid="mq-presente-usado">
+                      <b>Presente do Clube usado nesta comanda:</b> {membro.presente.nome}
+                      {membro.presente.centavos !== null ? ` (${textoDosCentavos(membro.presente.centavos)} de desconto)` : ""}.
+                      {membro.presente.situacao === "usado_sem_valer" ? ` ${PRESENTE_NA_MESA_SEM_VALER}` : ""}
+                    </p>
+                  )}
+                  {membro.presente.situacao === "escolhido" && (
+                    <button type="button" className="mq-link-botao" disabled={ocupado} onClick={() => void fazer("/clube/presente", { presenteId: null }, "Presente tirado: fica guardado.")} data-testid="mq-presente-nao-usar">
+                      Não usar o presente
+                    </button>
+                  )}
+                </div>
+              )}
+              {membro.presentes.length > 0 && membro.presente?.situacao !== "usado" && membro.presente?.situacao !== "usado_sem_valer" && (
+                <details className="mq-premios" data-testid="mq-presentes">
+                  <summary>Usar um presente do Clube</summary>
+                  <ul className="mq-lista">
+                    {membro.presentes.map((p) => (
+                      <li key={p.id} className="mq-produto" data-testid={`mq-presente-${p.id}`}>
+                        <div>
+                          <b>{p.nome}</b>
+                          <small className="mq-suave">{p.texto}</small>
+                        </div>
+                        {membro.presente?.id === p.id ? (
+                          <small className="mq-suave">Escolhido</small>
+                        ) : (
+                          <button type="button" className="mq-botao" disabled={ocupado} onClick={() => void fazer("/clube/presente", { presenteId: p.id }, `Presente escolhido: ${p.nome}.`)}>
+                            Usar
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mq-suave">{PRESENTE_NA_MESA_COMO}</p>
+                </details>
               )}
               {membro.premios.length > 0 && (
                 <details className="mq-premios">

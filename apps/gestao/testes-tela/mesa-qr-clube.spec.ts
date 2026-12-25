@@ -155,6 +155,57 @@ test("Clube no QR da mesa: o membro tem o desconto e os pontos nos itens dele; a
   await expect(page.locator("body")).not.toContainText("@exemplo.com");
 });
 
+test("Clube no QR da mesa: o presente de desconto em produto (H198): escolhe no celular, entra no envio do atendente, aparece usado", async ({ page, browser }) => {
+  const link = qrDaMesa("m6");
+  const presente = consultar(`INSERT INTO clube_presente_desconto (nome, alvo, produto_id, percentual_pb, vale_ate, criado_por)
+    SELECT 'Pão da casa ${marca}', 'produto', p.id, 5000, now() + interval '5 days', (SELECT id FROM usuario WHERE login = 'gerente.geral')
+    FROM produto p WHERE p.nome = 'Pão de queijo' RETURNING id`);
+  const preco = Number(consultar(`SELECT preco_centavos FROM produto WHERE nome = 'Pão de queijo'`));
+  try {
+    const celular = await browser.newContext({ viewport: { width: 360, height: 740 }, locale: "pt-BR", extraHTTPHeaders: { "x-forwarded-for": "198.18.74.19" } });
+    const cliente = await celular.newPage();
+    const conta = await criarConta(cliente, `mesa.presente.${marca}@exemplo.com`);
+    virarMembro(conta);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await entrar(page, "atendente");
+    await page.goto("/atendimento/novo-pedido?mesa=6");
+    await page.getByRole("button", { name: /^Lançar Café expresso,/ }).click();
+    await expect(page.getByLabel("Quantidade de Café expresso")).toHaveText("1");
+
+    await cliente.goto(link);
+    await cliente.getByLabel("Seu nome (opcional)").fill("Joana");
+    await cliente.getByRole("button", { name: "Entrar na comanda" }).click();
+    const clube = cliente.getByTestId("mq-clube");
+    await expect(clube.getByTestId("mq-clube-ligado")).toContainText("olá, Joana!");
+    await cliente.getByRole("button", { name: "Adicionar Café expresso" }).click();
+    await cliente.getByRole("button", { name: "Adicionar Pão de queijo" }).click();
+    await clube.getByTestId("mq-presentes").locator("summary", { hasText: "Usar um presente do Clube" }).click();
+    await clube.getByTestId(`mq-presente-${presente}`).getByRole("button", { name: "Usar" }).click();
+    await expect(clube.getByTestId("mq-presente")).toContainText(`Presente do Clube escolhido: Pão da casa ${marca}`);
+    await expect(clube.getByTestId("mq-presente")).toContainText("Previsto:");
+    // Escolher não gasta: nada gravado no uso.
+    expect(consultar(`SELECT count(*) FROM clube_presente_uso WHERE presente_id = ${presente}`)).toBe("0");
+    await semEstouroDeLargura(cliente);
+    await cliente.getByRole("button", { name: "Confirmar com o atendente" }).click();
+
+    const painel = page.getByTestId("clientes-da-mesa");
+    await expect(painel).toContainText("Quer confirmar", { timeout: 15_000 });
+    await painel.getByRole("button", { name: "Conferir" }).click();
+    await page.getByTestId("janela-conferir").getByTestId("enviar-do-cliente").click();
+    await expect(page.getByRole("status").filter({ hasText: "Enviado para a cozinha" })).toBeVisible();
+
+    // O banco usou o presente no envio (50% do pão, maior que os 10% do Clube nos dois itens dela): vale o maior.
+    await expect(clube.getByTestId("mq-presente-usado")).toContainText(`Presente do Clube usado nesta comanda: Pão da casa ${marca}`, { timeout: 15_000 });
+    const pedidoId = consultar(`SELECT id FROM pedido WHERE mesa = 'm6' AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = pedido.id)`);
+    expect(consultar(`SELECT count(*) FROM clube_presente_uso WHERE presente_id = ${presente} AND mesa_link_id IS NOT NULL`)).toBe("1");
+    expect(consultar(`SELECT sum(desconto_centavos) FROM clube_mesa_descontos(${pedidoId})`)).toBe(String(Math.floor(preco / 2)));
+    await expect(clube.getByTestId("mq-presentes")).toHaveCount(0);
+    await celular.close();
+  } finally {
+    sql(`INSERT INTO clube_presente_desconto_fim (presente_id, por) SELECT ${presente}, id FROM usuario WHERE login = 'gerente.geral' ON CONFLICT DO NOTHING`);
+  }
+});
+
 test("Clube no QR da mesa sem conta: o celular pede como sempre e vê o convite, com a volta para a mesa", async ({ page, browser }) => {
   const link = qrDaMesa("m6");
   await entrar(page, "atendente");
