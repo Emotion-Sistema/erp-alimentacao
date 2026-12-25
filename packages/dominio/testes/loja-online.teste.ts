@@ -18,7 +18,6 @@ import {
   pagarPedidoOnline,
   ProvedorPixSimulado,
   registrarEntrada,
-  pedidosNaFaixa,
   revisarPedidoOnline,
   salvarBairroDaLojaOnline,
   salvarCategoria,
@@ -32,7 +31,7 @@ import {
   type Ator,
   type RevisaoDoPedidoOnline,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDeTeste, comBancoSoDoTeste, prepararDados } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDeTeste, comBancoSoDoTeste, longeDaViradaDaFaixa, prepararDados } from "./apoio";
 
 let db: Banco;
 let gerente: Ator;
@@ -314,9 +313,8 @@ describe("disponibilidade, área, horário e limite", () => {
       const revisarAqui = () => revisarPedidoOnline(bd, { chave: chave(), receber: "retirada", cliente: CLIENTE, itens: [{ produtoId: p, quantidade: 1 }] });
       const cheia = (r: RevisaoDoPedidoOnline) => r.impedimentos.find((x) => x.startsWith("A cozinha está cheia agora."));
       const contar = async () => (await verLojaOnline(bd, ger)).pedidosNaFaixa;
-      // Perto da virada da faixa (a contagem recomeça), espera a faixa nova: o teste leva poucos segundos.
-      const faltam = (await pedidosNaFaixa(bd, u, 15)).acaba.getTime() - Date.now();
-      if (faltam < 60_000) await new Promise((ok) => setTimeout(ok, faltam + 1000));
+      // Perto da virada da faixa (a contagem recomeça), espera a faixa nova: daqui até o fim leva poucos segundos.
+      await longeDaViradaDaFaixa(bd, u, 15);
       expect(await contar()).toBe(0);
       expect(cheia(await revisarAqui())).toBeUndefined();
       // Dois pedidos do delivery nesta faixa (abertos agora, como o atendente faria; na E27, o pedido online pago).
@@ -332,7 +330,8 @@ describe("disponibilidade, área, horário e limite", () => {
       expect(cheia(await revisarAqui())).toBeUndefined();
       expect((await cardapioOnline(bd)).loja.cheia).toBe(false);
     });
-  });
+    // O banco novo (uns 2 s) e, perto da virada da faixa, a espera da faixa nova (até 16 s).
+  }, 60_000);
 
   it("estimativa pela fila: a entrega soma o tempo do bairro e o prazo a mais", async () => {
     const retirada = await revisar({ receber: "retirada" });

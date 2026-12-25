@@ -52,7 +52,7 @@ import {
   type ProvedorPix,
 } from "../src/index";
 import { reservadoAtivo } from "../src/estoque-reserva-saldo";
-import { abrirSempre, atorDoCargo, bancoDeTeste, comBancoSoDoTeste, prepararDados } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDeTeste, comBancoSoDoTeste, longeDaViradaDaFaixa, prepararDados } from "./apoio";
 
 let db: Banco;
 /** Outra conexão para as rajadas em paralelo. */
@@ -565,9 +565,8 @@ describe("revisão: ninguém segura o estoque sem pagar (B4)", () => {
         await salvarConfigDaLojaOnline(bd, ger, { ...REGRAS, pagamentoOnline: true, limitePorFaixa: 1 });
         const pagarAqui = (c: Record<string, unknown>, banco: Banco = bd) => pagarPedidoOnline(banco, c, { contaId: null }, provedor);
         const naFaixa = async () => (await pedidosNaFaixa(bd, loja, 30)).pedidos;
-        // Perto da virada da faixa (a contagem recomeça), espera a faixa nova: o teste leva poucos segundos.
-        const faltam = (await pedidosNaFaixa(bd, loja, 30)).acaba.getTime() - Date.now();
-        if (faltam < 60_000) await new Promise((ok) => setTimeout(ok, faltam + 1000));
+        // Perto da virada da faixa (a contagem recomeça), espera a faixa nova: daqui até o fim leva poucos segundos.
+        await longeDaViradaDaFaixa(bd, loja, 30);
         // Um pedido do delivery de OUTRA unidade na mesma faixa não conta para a loja online.
         const outraUnidade = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, ${`Outra faixa ${sufixo}`} FROM unidade WHERE id = ${loja} RETURNING id`.execute(bd)).rows[0]!.id;
         await sql`INSERT INTO pedido (unidade_id, tipo, canal, nome, aberto_por) VALUES (${outraUnidade}, 'retirada', 'delivery', 'Outra', ${ger.usuarioId})`.execute(bd);
@@ -598,7 +597,8 @@ describe("revisão: ninguém segura o estoque sem pagar (B4)", () => {
         await outro.destroy();
       }
     });
-  });
+    // O banco novo (uns 2 s) e, perto da virada da faixa, a espera da faixa nova (até 16 s).
+  }, 60_000);
 });
 
 describe("revisão: concorrência e o gatilho da cobrança", () => {
