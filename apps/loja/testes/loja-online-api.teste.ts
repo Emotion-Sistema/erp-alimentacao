@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import { provedorCartaoDoAmbiente, provedorPixDoAmbiente, salvarBairroDaLojaOnline, salvarCategoria, salvarConfigDaLojaOnline, salvarProduto, salvarTipoDeProducao, type Ator } from "@erp/dominio";
-import { atorDoCargo, bancoDaLoja, bancoDeTeste, naMesmaJanela, prepararDados } from "../../../packages/dominio/testes/apoio";
+import { atorDoCargo, bancoDaLoja, bancoDeTeste, dadosPessoaisNaResposta, naMesmaJanela, prepararDados } from "../../../packages/dominio/testes/apoio";
 import * as api from "../src/servidor/loja-online";
 
 let db: Banco;
@@ -186,7 +186,8 @@ describe("API pública da loja online", () => {
     expect(c.itens.find((i: { id: number }) => i.id === produtoId)).toMatchObject({ precoCentavos: 2800 });
     expect(c.bairros.find((b: { id: number }) => b.id === bairroId)).toEqual({ id: bairroId, nome: `Bairro API ${sufixo}`, taxaCentavos: 650, minutosEntrega: 20 });
     for (const k of chavesDe(c)) expect(k).not.toMatch(/custo|estoque|saldo|porcoes|usuario|login|^por$|ultima|ficha|margem|tempoPreparo|unidade|^ip$/i);
-    expect(texto).not.toContain(gerente.nome);
+    // Nome ou login de funcionário: valor por valor, não texto na resposta inteira (o cardápio traz nomes de outros arquivos).
+    expect(dadosPessoaisNaResposta(c, { iguais: [gerente.nome, gerente.login] })).toEqual([]);
   });
 
   it("revisar: o servidor faz a conta (preço do delivery x 2 + taxa do bairro)", async () => {

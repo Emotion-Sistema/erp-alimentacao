@@ -1,4 +1,4 @@
-import { criarBanco, sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { randomUUID } from "node:crypto";
 import { TOTP } from "otpauth";
 import {
@@ -19,7 +19,7 @@ import {
 import { LOGINS_TECNICOS } from "../src/usuarios-tecnicos";
 
 export function bancoDeTeste(): Banco {
-  return criarBanco(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste", 5);
+  return criarBanco(urlDoBancoDeTeste(), 5);
 }
 
 export async function prepararDados(db: Banco) {
@@ -112,7 +112,7 @@ export async function bancoDaLoja(db: Banco): Promise<Banco> {
     END $$`.execute(db);
   await sql`GRANT erp_loja TO CURRENT_USER WITH INHERIT FALSE, SET TRUE`.execute(db);
   await sql.raw(permissoesDaLoja()).execute(db);
-  const u = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
+  const u = new URL(urlDoBancoDeTeste());
   // Plano genérico sempre: o PostgreSQL confere a permissão de toda tabela da consulta do gatilho mesmo quando a condição
   // já é falsa, mas só quando o plano é o genérico (depois de algumas execuções na mesma conexão). Forçado aqui, uma
   // tabela que falte na lista da loja aparece no primeiro teste, e não depois de muitas vendas no servidor.
@@ -131,7 +131,7 @@ export async function bancoDoTotem(db: Banco): Promise<Banco> {
     END $$`.execute(db);
   await sql`GRANT erp_totem TO CURRENT_USER WITH INHERIT FALSE, SET TRUE`.execute(db);
   await sql.raw(permissoesDoTotem()).execute(db);
-  const u = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
+  const u = new URL(urlDoBancoDeTeste());
   u.searchParams.set("options", "-c role=erp_totem -c plan_cache_mode=force_generic_plan");
   return criarBanco(u.href, 5);
 }
@@ -143,7 +143,7 @@ export async function bancoDoTotem(db: Banco): Promise<Banco> {
  * transação.
  */
 export async function zerarJanelaDoTotem(db: Banco) {
-  if (!/_teste(\?|$)/.test(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste")) throw new Error("Só no banco de teste.");
+  if (!/_teste(\?|$)/.test(urlDoBancoDeTeste())) throw new Error("Só no banco de teste.");
   await db.transaction().execute(async (trx) => {
     await sql`SET LOCAL session_replication_role = replica`.execute(trx);
     await sql`UPDATE totem_tentativa SET criada_em = criada_em - interval '16 minutes' WHERE criada_em > now() - interval '16 minutes'`.execute(trx);
@@ -163,7 +163,7 @@ export async function zerarJanelaDoTotem(db: Banco) {
  * teste e só pelo usuário dos testes (superusuário): os gatilhos que travam a tabela ficam desligados nesta transação.
  */
 export async function zerarJanelaDoCodigoDaLoja(db: Banco) {
-  if (!/_teste(\?|$)/.test(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste")) throw new Error("Só no banco de teste.");
+  if (!/_teste(\?|$)/.test(urlDoBancoDeTeste())) throw new Error("Só no banco de teste.");
   await db.transaction().execute(async (trx) => {
     await sql`SET LOCAL session_replication_role = replica`.execute(trx);
     await sql`UPDATE loja_codigo_tentativa SET criada_em = criada_em - interval '16 minutes' WHERE criada_em > now() - interval '16 minutes'`.execute(trx);
@@ -219,7 +219,7 @@ export async function versaoDoClubeDaquiA(
   segundos: number,
   r: { ligado?: boolean; descontoPb: number; horarios: { dia: number; modo: string; inicio: string | null; fim: string | null }[]; pontosPorReal?: number; pontosValidadeMeses?: number | null },
 ): Promise<number> {
-  if (!/_teste(\?|$)/.test(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste")) throw new Error("Só no banco de teste.");
+  if (!/_teste(\?|$)/.test(urlDoBancoDeTeste())) throw new Error("Só no banco de teste.");
   return db.transaction().execute(async (trx) => {
     await sql`SET LOCAL session_replication_role = replica`.execute(trx);
     return (
@@ -313,6 +313,58 @@ export const telefoneDeTeste = () => `329${String(++telefoneDaRodada % 100_000_0
 /** Um complemento de endereço único (o endereço do Clube é comparado pelo CEP, número e complemento, H44). */
 let complementoDaRodada = 0;
 export const complementoDeTeste = () => `Apto ${randomUUID().slice(0, 8)}-${++complementoDaRodada}`;
+
+// ---------------------------------------------------------------- dado pessoal numa resposta pública
+
+/** Chaves que nunca vão numa resposta pública: dado pessoal do cliente ou o número interno da conta. */
+const CHAVE_PESSOAL = /cpf|e-?mail|telefone|whatsapp|nascimento|^cep$|endereco|^conta$|contaId|conta_id|segredo/i;
+/** Um valor com cara de e-mail (alguém@domínio.algo). */
+const PARECE_EMAIL = /[^\s@"<>]+@[^\s@"<>]+\.[a-z]{2,}/i;
+/** Um valor com cara de CPF: 11 dígitos seguidos ou no formato 000.000.000-00 (pega também o celular de 11 dígitos). */
+const PARECE_CPF = /(?<!\d)(\d{3}\.\d{3}\.\d{3}-\d{2}|\d{11})(?!\d)/;
+
+/**
+ * Procura dado pessoal numa resposta pública percorrendo o JSON chave por chave e valor por valor. NÃO procura texto na
+ * resposta inteira: o cardápio e os prêmios do Clube trazem nomes criados por outros arquivos de teste no mesmo banco, com
+ * sufixos aleatórios que às vezes formam "cpf" (CI do PR 440) ou levam "atendente" (PR 426).
+ *
+ * Recusa: (1) chave de dado pessoal em qualquer nível; (2) valor com cara de e-mail ou de CPF; (3) valor que contém um dos
+ * `contem` (os dados únicos plantados no teste: o e-mail, o CPF, o telefone, o complemento do cliente fictício; no mínimo
+ * 6 caracteres, para não bater por acaso); (4) texto igual a um dos `iguais` (nome ou login de funcionário, o número da
+ * conta escrito como texto; um número solto não, porque um id do cardápio pode ser igual por acaso).
+ * Devolve a lista do que achou, "caminho: motivo"; vazia quando nada vazou.
+ */
+export function dadosPessoaisNaResposta(resposta: unknown, plantados: { contem?: readonly string[]; iguais?: readonly (string | number)[] } = {}): string[] {
+  const contem = (plantados.contem ?? []).map(String);
+  for (const c of contem) if (c.length < 6) throw new Error(`dado plantado curto demais para procurar dentro do texto: "${c}" (use "iguais")`);
+  const soDigitos = (t: string) => t.replace(/[.\-\s/()]/g, "");
+  const iguais = new Set((plantados.iguais ?? []).map(String));
+  const achados: string[] = [];
+  const andar = (x: unknown, caminho: string): void => {
+    if (Array.isArray(x)) return x.forEach((y, i) => andar(y, `${caminho}[${i}]`));
+    if (x && typeof x === "object") {
+      for (const [k, y] of Object.entries(x)) {
+        if (CHAVE_PESSOAL.test(k)) achados.push(`${caminho}.${k}: chave de dado pessoal`);
+        andar(y, `${caminho}.${k}`);
+      }
+      return;
+    }
+    if (typeof x !== "string" && typeof x !== "number") return;
+    const t = String(x);
+    // Número só pela cara de CPF: um id do cardápio ou de um prêmio pode, por acaso, ser igual ao número da conta.
+    if (typeof x !== "string") {
+      if (PARECE_CPF.test(t)) achados.push(`${caminho}: número com cara de CPF`);
+      return;
+    }
+    if (iguais.has(t)) achados.push(`${caminho}: igual a um dado plantado ("${t}")`);
+    if (PARECE_EMAIL.test(t)) achados.push(`${caminho}: valor com cara de e-mail`);
+    if (PARECE_CPF.test(t)) achados.push(`${caminho}: valor com cara de CPF`);
+    for (const c of contem) if (t.toLowerCase().includes(c.toLowerCase()) || (/^\d+$/.test(soDigitos(c)) && soDigitos(t).includes(soDigitos(c))))
+      achados.push(`${caminho}: contém um dado plantado`);
+  };
+  andar(resposta, "$");
+  return achados;
+}
 
 // ---------------------------------------------------------------- a nota fiscal do pedido (emissor simulado)
 

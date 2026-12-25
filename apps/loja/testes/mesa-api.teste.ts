@@ -29,6 +29,7 @@ import {
   bancoDaLoja,
   bancoDeTeste,
   complementoDeTeste,
+  dadosPessoaisNaResposta,
   naMesmaJanela,
   prepararDados,
   telefoneDeTeste,
@@ -134,9 +135,11 @@ describe("API pública da mesa", () => {
     expect(corpo.eu.rotulo).toBe("Bia");
     expect(corpo.naComanda[0]).toMatchObject({ quantidade: 2, meu: true });
     expect(corpo.meuTotalCentavos).toBe(5000);
-    // Nada de funcionário (nome ou login), custo, estoque, ids internos de usuário ou do pedido.
-    expect(texto).not.toContain(atendente.nome);
-    expect(texto).not.toContain(atendente.login);
+    // Nada de funcionário (nome ou login), custo, estoque, ids internos de usuário ou do pedido. Valor por valor, não texto
+    // na resposta inteira: o cardápio traz nomes criados por outros arquivos de teste (no PR 426, "Entregue atendente").
+    expect(dadosPessoaisNaResposta(corpo, { iguais: [atendente.nome, atendente.login] })).toEqual([]);
+    // Fora do cardápio e do Clube (os catálogos com nomes de outros arquivos), nem dentro de outro texto.
+    expect(dadosPessoaisNaResposta({ ...corpo, cardapio: [], clube: null }, { contem: [atendente.nome] })).toEqual([]);
     const chaves = new Set<string>();
     const juntar = (x: unknown): void => {
       if (Array.isArray(x)) x.forEach(juntar);
@@ -202,13 +205,15 @@ describe("API pública da mesa", () => {
     try {
       // Uma conta fictícia do Clube, pela loja.
       const email = `mesa.api.${randomBytes(4).toString("hex")}@exemplo.com`;
+      // Os dados pessoais plantados (únicos): nenhum pode chegar ao celular da mesa.
+      const plantados = { cpf: cpfFicticio(), telefone: telefoneDeTeste(), complemento: complementoDeTeste() };
       const { codigoDeTeste } = await pedirCodigoDeEntrada(lojaDb, { email }, enviadorSimulado);
-      const r0 = await entrarComCodigo(lojaDb, { email, codigo: codigoDeTeste, cadastro: { nome: "Lia Mesa API", telefone: telefoneDeTeste(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
+      const r0 = await entrarComCodigo(lojaDb, { email, codigo: codigoDeTeste, cadastro: { nome: "Lia Mesa API", telefone: plantados.telefone, aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
       if (!r0.entrou) throw new Error("não entrou");
       await entrarNoClube(
         lojaDb,
         r0.segredo,
-        { cpf: cpfFicticio(), nascimento: "1991-05-20", cep: "36010-010", endereco: { rua: "Rua A", numero: "1", bairro: "Centro", cidade: "Juiz de Fora", uf: "MG", complemento: complementoDeTeste() }, aceites: { clube: VERSAO_DO_ACEITE_DO_CLUBE } },
+        { cpf: plantados.cpf, nascimento: "1991-05-20", cep: "36010-010", endereco: { rua: "Rua A", numero: "1", bairro: "Centro", cidade: "Juiz de Fora", uf: "MG", complemento: plantados.complemento }, aceites: { clube: VERSAO_DO_ACEITE_DO_CLUBE } },
         { ip: "198.51.100.77" },
       );
       const contaId = (await contaDaSessao(lojaDb, r0.segredo))!.contaId;
@@ -227,10 +232,11 @@ describe("API pública da mesa", () => {
       expect(await r.json()).toEqual({ ligado: true, ganhaPontos: null });
       // O que o celular vê: só o próprio Clube; nada da conta (nem o número), e-mail, CPF ou dado interno.
       const v = await chamar(api.verMesa, codigo, { metodo: "GET", cookie: `${mesa}; ${conta}` });
-      const texto = await v.text();
-      expect(JSON.parse(texto).clube).toMatchObject({ situacao: "ligado", nome: "Lia", percentual: "10%" });
-      expect(texto).not.toMatch(/@exemplo|cpf|"contaId"|"conta_id"/i);
-      expect(texto).not.toContain(`"${contaId}"`);
+      const visto = await v.json();
+      expect(visto.clube).toMatchObject({ situacao: "ligado", nome: "Lia", percentual: "10%" });
+      // Chave por chave e valor por valor, não texto na resposta inteira: o cardápio e os prêmios trazem nomes de outros
+      // arquivos de teste com sufixos aleatórios, que às vezes formam "cpf" (1ª rodada do CI do PR 440).
+      expect(dadosPessoaisNaResposta(visto, { contem: [email, plantados.cpf, plantados.telefone, plantados.complemento, "1991-05-20"], iguais: [contaId] })).toEqual([]);
       // A troca e o "para outra pessoa" também pedem a origem; corpo errado: 400 sem detalhe.
       expect((await chamar(api.clubeTrocar, codigo, { cookie: `${mesa}; ${conta}`, corpo: "{}", origem: "https://outro-site.example" })).status).toBe(403);
       const ruim = await chamar(api.clubeParaOutra, codigo, { cookie: `${mesa}; ${conta}`, corpo: JSON.stringify({ itemId: 1, mais: 1 }) });

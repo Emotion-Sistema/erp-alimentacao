@@ -10,7 +10,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { criarBanco, sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
   abrirCaixa,
@@ -83,7 +83,7 @@ async function erroDe(p: Promise<unknown>): Promise<{ codigo?: string; message: 
   throw new Error("era esperado um erro");
 }
 function bancoDoApp(): Banco {
-  const u = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
+  const u = new URL(urlDoBancoDeTeste());
   u.searchParams.set("options", "-c role=erp_app");
   return criarBanco(u.href, 4);
 }
@@ -245,7 +245,7 @@ describe("só 2 comandas por dia ganham pontos (H109, teto 2, responsável 25/12
   });
 
   it("rajada: seis comandas pelo app ao mesmo tempo, em quatro conexões, três voltas: exatamente 2 com pontos, nenhuma recusada, sem 40P01", async () => {
-    const u = process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste";
+    const u = urlDoBancoDeTeste();
     const bancos = [db, criarBanco(u, 2), criarBanco(u, 2), criarBanco(u, 2)];
     const pessoas = [atendente, caixa, socio, atendente];
     try {

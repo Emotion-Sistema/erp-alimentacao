@@ -7,11 +7,11 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { criarBanco, ligarPapelDoSite, senhaLocalDoTotem, sql, type Banco } from "@erp/banco";
+import { criarBanco, ligarPapelDoSite, senhaLocalDoTotem, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { cadastrarTotem, parearTotem, type Ator } from "../src/index";
 import { atorDoCargo, bancoDeTeste, prepararDados, zerarJanelaDoTotem } from "./apoio";
 
-const URL_TESTE = process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste";
+const URL_TESTE = urlDoBancoDeTeste();
 const negado = /permission denied|permissão negada/;
 const s = randomUUID().slice(0, 6);
 

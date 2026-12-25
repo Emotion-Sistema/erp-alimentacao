@@ -32,7 +32,7 @@
 import { randomUUID } from "node:crypto";
 import { TOTP } from "otpauth";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { criarBanco, sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import {
   atorDaSessao,
   avisarBloqueioDoLogin,
@@ -111,7 +111,7 @@ async function recusasDesde(desde: string | number, quem: number) {
 let dono: { cookie: string; id: number };
 
 beforeAll(async () => {
-  db = criarBanco(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste", 5);
+  db = criarBanco(urlDoBancoDeTeste(), 5);
   r.usarBanco(() => db);
   ({ unidadeId } = await semear(db));
   dono = await entrarComo("dono");

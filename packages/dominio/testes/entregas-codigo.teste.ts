@@ -11,7 +11,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { criarBanco, sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import {
   abrirRetiradas,
   aceitarSaida,
@@ -84,7 +84,7 @@ const ENDERECO = { rua: "Rua do Código Fictício", numero: "77", complemento: "
 const negado = /permission denied|permissão negada/;
 
 function bancoDoPapel(papel: "erp_app" | "erp_worker"): Banco {
-  const u = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
+  const u = new URL(urlDoBancoDeTeste());
   u.searchParams.set("options", `-c role=${papel} -c plan_cache_mode=force_generic_plan`);
   return criarBanco(u.href, 5);
 }

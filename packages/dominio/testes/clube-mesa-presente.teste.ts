@@ -14,7 +14,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { criarBanco, sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
   abrirCaixa,
@@ -126,7 +126,7 @@ async function erroDe(p: Promise<unknown>): Promise<{ codigo?: string; message: 
   throw new Error("era esperado um erro");
 }
 function bancoDoApp(): Banco {
-  const u = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
+  const u = new URL(urlDoBancoDeTeste());
   u.searchParams.set("options", "-c role=erp_app");
   return criarBanco(u.href, 4);
 }
@@ -685,7 +685,7 @@ describe("o presente do Clube pelo celular da mesa (H198 a H208)", () => {
 
 describe("a nota fiscal: o presente da mesa no produto do presente (contador, 25/12/2026; decisão 0048, H10)", () => {
   it("o presente usado pela mesa vai no item do presente (o prato da Ana); nada no café dela nem no suco da Bia", async () => {
-    const u = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
+    const u = new URL(urlDoBancoDeTeste());
     u.searchParams.set("options", "-c role=erp_worker");
     const worker = criarBanco(u.href, 2);
     try {
