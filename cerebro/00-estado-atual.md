@@ -3,6 +3,7 @@
 Atualizado em: 24/12/2026
 
 ## Em que pé estamos
+- **25/12, TOTEM AUTORIZADO PARA CONSTRUIR (vale sobre os itens de totem abaixo):** o responsável pediu que o chat principal execute "essa parte toda do totem". **Ler primeiro `cerebro/frentes/totens-passagem.md`** (decisões H1-H34, protótipo como especificação, fatos do sistema, 12 PRs na ordem com o que é crítico e as dependências, pendências de adquirente/contador/cozinha, o que não fazer). Decisão 0066 aceita; Bloco J no `docs/03-roteiro-de-fases.md`. Começar pelo PR T1a (aparelho), com o "ok" do responsável para a etapa nova (regra 6).
 - **25/12, tarde (vale sobre os itens abaixo): S12 Clube E-MOTION e E29 Entregas 100% CONSTRUÍDOS e JUNTADOS**
   (pedido do responsável "Finalize a S12 Clube Emotion e a E29", 24/12). Último commit da main: 0a194a0.
   - **Juntados hoje:** 414 (E29 P5 pagar na entrega), 421 (ajustes finais P5: "outro motivo" vai aos sócios decidirem;
