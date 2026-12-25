@@ -17,9 +17,11 @@ import {
   chaveDoLimite,
   chavePublicaDoWebPush,
   codigoDoClubeParaComanda,
+  conectarContaAoTotem,
   copiaDosDadosDaConta,
   contaDaSessao,
   desligarContaDoConvenio,
+  desconectarDoTotemPeloCelular,
   desligarContaDoFuncionario,
   enviadorDoAmbiente,
   entrarComCodigo,
@@ -40,11 +42,13 @@ import {
   pedirCodigoDeEntrada,
   pedirCortesiaDeAniversario,
   pedirDeNovoNaConta,
+  previaDoTotemNoCelular,
   resumoCurtoDoEmail,
   SESSAO_DIAS,
   sairDaContaDoCliente,
   sairDeTodosOsAparelhos,
   sairDoClube,
+  totemDoCelular,
   verContaDoCliente,
   type BuscadorDeCep,
   type EnviadorDeCodigo,
@@ -114,6 +118,11 @@ export const LIMITES_DA_CONTA = {
   // aberta. Os 5 aparelhos por conta, no banco.
   ofertasNoCelular: { ip: 20, aparelho: 20, email: 0, todos: 3_000 },
   conferirOfertas: { ip: 60, aparelho: 60, email: 0, todos: 30_000 },
+  // A conta do app no totem (migração 0124, PR T3b): a prévia "Conectar ao Totem X?", conectar e desconectar são toques raros
+  // (os tetos por conta e por IP, por hora, ficam no domínio); ver a conexão, uma vez por página aberta e a cada poucos
+  // segundos enquanto conectado.
+  totem: { ip: 20, aparelho: 20, email: 0, todos: 3_000 },
+  totemVer: { ip: 60, aparelho: 60, email: 0, todos: 30_000 },
 } as const;
 type Grupo = keyof typeof LIMITES_DA_CONTA;
 
@@ -149,6 +158,7 @@ const ACOES = [
   "codigo", "entrar", "dados", "guardar", "sair", "sair-de-todos", "apagar", "funcionario", "funcionario-desligar", "convenio",
   "convenio-desligar", "acompanhar", "pedir-de-novo", "clube-entrar", "clube-endereco", "clube-alergias", "clube-ofertas",
   "clube-sair", "clube-cortesia", "clube-codigo", "cep", "copia", "clube-ofertas-ligar", "clube-ofertas-parar", "clube-ofertas-conferir",
+  "totem-previa", "totem-conectar", "totem-ver", "totem-sair",
 ] as const;
 type AcaoDaConta = (typeof ACOES)[number];
 const GRUPO: Record<AcaoDaConta, Grupo> = {
@@ -184,6 +194,11 @@ const GRUPO: Record<AcaoDaConta, Grupo> = {
   "clube-ofertas-conferir": "conferirOfertas",
   // O código do Clube para a comanda (parte 5b da 0072): 6 números, 5 minutos, uso único; 10 por hora por conta no domínio.
   "clube-codigo": "mexer",
+  // A conta do app no totem (PR T3b): o código do QR vale 2 minutos, uma vez, só para aquele totem.
+  "totem-previa": "totem",
+  "totem-conectar": "totem",
+  "totem-ver": "totemVer",
+  "totem-sair": "totem",
 };
 
 /** POST /api/loja/conta/<ação>. */
@@ -254,6 +269,15 @@ export async function agirNaConta(req: Request, { params }: { params: Promise<{ 
         return json(await buscarCepDaConta(db, segredo, corpo, obterBuscador()));
       case "clube-codigo":
         return json(await codigoDoClubeParaComanda(db, segredo, corpo));
+      // A conta do app no totem (PR T3b): o totem só recebe o primeiro nome e os pontos (H15).
+      case "totem-previa":
+        return json(await previaDoTotemNoCelular(db, segredo, corpo));
+      case "totem-conectar":
+        return json(await conectarContaAoTotem(db, segredo, corpo, { ip: ipDe(req) }));
+      case "totem-ver":
+        return json({ conexao: await totemDoCelular(db, segredo) });
+      case "totem-sair":
+        return json(await desconectarDoTotemPeloCelular(db, segredo));
       case "copia":
         return json(await copiaDosDadosDaConta(db, segredo, corpo), 200, { "content-disposition": 'attachment; filename="meus-dados-emotion.json"' });
     }
