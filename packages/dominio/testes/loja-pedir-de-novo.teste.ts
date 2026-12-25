@@ -137,7 +137,7 @@ const itensDoPedido = (): Itens => [
 ];
 
 /** O "Pagar" pela loja (papel erp_loja), como a tela faz; com `confirmar`, o banco (simulado) confirma. */
-async function pagar(o: { receber?: "entrega" | "retirada"; itens?: Itens; contaId?: number | null; confirmar?: boolean } = {}) {
+async function pagar(o: { receber?: "entrega" | "retirada"; itens?: Itens; contaId?: number | null; segredoDaConta?: string; confirmar?: boolean } = {}) {
   const receber = o.receber ?? "retirada";
   const corpo = {
     chave: `de-novo-${randomUUID()}`,
@@ -148,7 +148,7 @@ async function pagar(o: { receber?: "entrega" | "retirada"; itens?: Itens; conta
   };
   const rev = await revisarPedidoOnline(loja, corpo, { contaId: o.contaId ?? null, pagamentoNoAmbiente: true, simulacao: true });
   expect(rev.impedimentos).toEqual([]);
-  const r = await pagarPedidoOnline(loja, { ...corpo, forma: "pix", totalVistoCentavos: rev.totalCentavos }, { contaId: o.contaId ?? null }, pix);
+  const r = await pagarPedidoOnline(loja, { ...corpo, forma: "pix", totalVistoCentavos: rev.totalCentavos }, { contaId: o.contaId ?? null, segredoDaConta: o.segredoDaConta ?? null }, pix);
   if (o.confirmar !== false) await simularPagamentoOnline(loja, r.acompanhar, pix, null, DURANTE);
   const x = (await sql<{ id: number; pedido_id: number }>`SELECT id, pedido_id FROM loja_pedido WHERE chave = ${corpo.chave}`.execute(db)).rows[0]!;
   return { segredo: r.acompanhar, ref: x.id, pedidoId: x.pedido_id, total: rev.totalCentavos };
@@ -232,7 +232,7 @@ describe("pedir de novo pelo link (Meu pedido deste aparelho)", () => {
   it("pedido feito COM conta: pelo link, sem sessão ou com OUTRA conta, os itens voltam sem a observação; com a conta dona, com ela", async () => {
     const a = await novaConta();
     const b = await novaConta();
-    const p = await pagar({ contaId: a.contaId, receber: "entrega" });
+    const p = await pagar({ contaId: a.contaId, segredoDaConta: a.segredo, receber: "entrega" });
     const escolha = { tamanhoId: lanche.tamanhos[1]!.id, adicionais: [{ id: bacon, quantidade: 2 }] };
     // 1. Só o link (outro aparelho, o mesmo celular depois do "Sair"): sem a observação, o resto igual.
     // 2. Logado em OUTRA conta: o mesmo.
@@ -348,7 +348,7 @@ describe("pedir de novo pela conta (Seus pedidos)", () => {
   it("a conta pede de novo os próprios pedidos; de outra conta, de convidado, ref errada ou sem sessão: recusa sem dizer de quem é", async () => {
     const a = await novaConta();
     const b = await novaConta();
-    const daA = await pagar({ contaId: a.contaId, receber: "entrega" });
+    const daA = await pagar({ contaId: a.contaId, segredoDaConta: a.segredo, receber: "entrega" });
     const convidado = await pagar();
     const x = await pedirDeNovoNaConta(loja, a.segredo, { ref: daA.ref });
     expect(x.receber).toBe("entrega");
@@ -373,7 +373,7 @@ describe("pedir de novo pela conta (Seus pedidos)", () => {
 
   it("apagar a conta a pedido (LGPD): o 'Pedir de novo' dos pedidos dela para na hora, pelo link e pela conta", async () => {
     const a = await novaConta();
-    const p = await pagar({ contaId: a.contaId });
+    const p = await pagar({ contaId: a.contaId, segredoDaConta: a.segredo });
     expect(await pedirDeNovoPeloLink(loja, p.segredo)).not.toBeNull();
     await apagarContaDoCliente(db, a.segredo, { confirmar: true });
     expect(await pedirDeNovoPeloLink(loja, p.segredo)).toBeNull();

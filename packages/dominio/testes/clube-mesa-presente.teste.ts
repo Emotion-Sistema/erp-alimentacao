@@ -250,7 +250,7 @@ async function pagarNaLoja(c: Conta, presenteId: number, banco: Banco = loja) {
   const itens = [{ produtoId: prato, quantidade: 1 }, { produtoId: cafe, quantidade: 1 }];
   const rev = await revisarPedidoOnline(banco, { chave: ch(), receber: "retirada", itens, presente: { presenteId } }, { contaId: c.contaId, pagamentoNoAmbiente: true });
   const corpo = { chave: ch(), receber: "retirada", itens, forma: "pix", totalVistoCentavos: rev.totalCentavos, presente: { presenteId } };
-  return pagarPedidoOnline(banco, corpo, { contaId: c.contaId }, pix, null);
+  return pagarPedidoOnline(banco, corpo, { contaId: c.contaId, segredoDaConta: c.segredo }, pix, null);
 }
 
 describe("o presente do Clube pelo celular da mesa (H198 a H208)", () => {

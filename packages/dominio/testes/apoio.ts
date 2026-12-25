@@ -1,5 +1,5 @@
 import { criarBanco, nomeDoBancoNaUrl, recriarBancoDeTeste, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { TOTP } from "otpauth";
 import {
   confirmarSegundoFator,
@@ -524,3 +524,15 @@ export function descontoDaNotaFecha(nota: NotaParaEmitir): boolean {
  * máximo ... por volta").
  */
 export const TODA_A_FILA = 10_000;
+
+/**
+ * Uma sessão de conta da loja só para o teste (o segredo do cookie), para a conta que o teste criou direto no banco. Pelo
+ * usuário dos testes (dono das tabelas), só no banco de teste. Desde a 0133 (Portão 3, M1) os dados pessoais da conta só saem
+ * do banco com o segredo da sessão: o "Pagar" da conta precisa dele.
+ */
+export async function sessaoDeTeste(db: Banco, contaId: number): Promise<string> {
+  if (!/_teste(\?|$)/.test(urlDoBancoDeTeste())) throw new Error("Só no banco de teste.");
+  const segredo = randomBytes(32).toString("base64url");
+  await sql`INSERT INTO cliente_sessao (conta_id, resumo, expira_em) VALUES (${contaId}, ${createHash("sha256").update(segredo, "utf8").digest()}, now() + interval '1 day')`.execute(db);
+  return segredo;
+}

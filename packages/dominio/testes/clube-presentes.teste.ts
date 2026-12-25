@@ -213,7 +213,7 @@ async function pagar(c: Conta, itens: Item[], presenteId: number | null, banco: 
   const rev = await revisar(c, itens, { ...presente, ...extra }, banco);
   const chave = chaveNova();
   const corpo = { chave, receber: "retirada", itens, forma: "pix", totalVistoCentavos: rev.totalCentavos, ...presente, ...extra };
-  const r = await pagarPedidoOnline(banco, corpo, { contaId: c.contaId }, pix, null);
+  const r = await pagarPedidoOnline(banco, corpo, { contaId: c.contaId, segredoDaConta: c.segredo }, pix, null);
   return { rev, chave, corpo, r, ...(await doPedido(chave))! };
 }
 async function confirmar(txid: string) {
@@ -329,7 +329,7 @@ describe("o presente no pedido (só no servidor; vale o maior; só na retirada; 
   it("vence o Clube: 20% na unidade do prato; gravado no pedido com o presente; o banco grava o uso; a conta não mostra mais", async () => {
     const m = await membro();
     const p = await presente({ percentualPb: 2000 });
-    expect((await clubeDaConta(loja, m.contaId)).presentes.map((x) => x.id)).toContain(p.id);
+    expect((await clubeDaConta(loja, m)).presentes.map((x) => x.id)).toContain(p.id);
     // Clube: 5% de R$ 60,00 = R$ 3,00. Presente: 20% de R$ 25,00 = R$ 5,00 (uma unidade, mesmo com 2 pratos).
     const sem = await revisar(m, DOIS_PRATOS_E_SUCO());
     expect(sem.desconto?.tipo).toBe("clube");
@@ -342,7 +342,7 @@ describe("o presente no pedido (só no servidor; vale o maior; só na retirada; 
     expect(await usos(p.id)).toEqual([{ conta_id: m.contaId, desconto_centavos: 500, desfeito: false }]);
     const uso = (await sql<{ unitario: number; pb: number; produto: number }>`SELECT u.unitario_centavos AS unitario, u.percentual_pb AS pb, i.produto_id AS produto FROM clube_presente_uso u JOIN pedido_item i ON i.id = u.pedido_item_id WHERE u.loja_pedido_id = ${g.id}`.execute(db)).rows[0]!;
     expect(uso).toEqual({ unitario: 2500, pb: 2000, produto: prato });
-    expect((await clubeDaConta(loja, m.contaId)).presentes.map((x) => x.id)).not.toContain(p.id);
+    expect((await clubeDaConta(loja, m)).presentes.map((x) => x.id)).not.toContain(p.id);
     // Uma vez por presente: na revisão seguinte, indisponível (impede o pedido até tirar).
     const de_novo = await revisar(m, DOIS_PRATOS_E_SUCO(), { presente: { presenteId: p.id } });
     expect(de_novo.impedimentos).toContain(PRESENTE_NAO_DISPONIVEL);
@@ -370,7 +370,7 @@ describe("o presente no pedido (só no servidor; vale o maior; só na retirada; 
     const g = await pagar(m, DOIS_PRATOS_E_SUCO(), p.id);
     expect(g).toMatchObject({ desconto_tipo: "clube", desconto_centavos: 300, clube_presente_id: null });
     expect(await usos(p.id)).toEqual([]);
-    expect((await clubeDaConta(loja, m.contaId)).presentes.map((x) => x.id)).toContain(p.id);
+    expect((await clubeDaConta(loja, m)).presentes.map((x) => x.id)).toContain(p.id);
     // Empate: vale o de antes (o Clube). 12% de R$ 25,00 = R$ 3,00 = 5% de R$ 60,00.
     const empate = await presente({ percentualPb: 1200 });
     const r2 = await revisar(m, DOIS_PRATOS_E_SUCO(), { presente: { presenteId: empate.id } });
@@ -393,7 +393,7 @@ describe("o presente no pedido (só no servidor; vale o maior; só na retirada; 
     expect(rev.podePagar).toBe(false);
     const chave = chaveNova();
     const corpo = { chave, itens: DOIS_PRATOS_E_SUCO(), forma: "pix", totalVistoCentavos: 6000, presente: { presenteId: p.id }, ...entrega };
-    expect((await erroDe(pagarPedidoOnline(loja, corpo, { contaId: m.contaId }, pix, null))).message).toBe(PRESENTE_SO_NA_LOJA);
+    expect((await erroDe(pagarPedidoOnline(loja, corpo, { contaId: m.contaId, segredoDaConta: m.segredo }, pix, null))).message).toBe(PRESENTE_SO_NA_LOJA);
     expect(await doPedido(chave)).toBeUndefined();
     expect(await usos(p.id)).toEqual([]);
   });
@@ -402,7 +402,7 @@ describe("o presente no pedido (só no servidor; vale o maior; só na retirada; 
     const p = await presente();
     const comum = await novaConta();
     expect((await revisar(comum, DOIS_PRATOS_E_SUCO(), { presente: { presenteId: p.id } })).impedimentos).toContain(PRESENTE_SO_PARA_MEMBRO);
-    expect((await clubeDaConta(loja, comum.contaId)).presentes).toEqual([]);
+    expect((await clubeDaConta(loja, comum)).presentes).toEqual([]);
     expect(
       (await revisarPedidoOnline(loja, { chave: chaveNova(), receber: "retirada", itens: DOIS_PRATOS_E_SUCO(), cliente: { nome: "Convidado", telefone: telefoneDeTeste() }, presente: { presenteId: p.id } }, { contaId: null, pagamentoNoAmbiente: true }))
         .impedimentos,
@@ -414,7 +414,7 @@ describe("o presente no pedido (só no servidor; vale o maior; só na retirada; 
     await salvarRegrasDoClube(db, socio, { ...REGRAS, ligado: false });
     try {
       expect((await revisar(m, DOIS_PRATOS_E_SUCO(), { presente: { presenteId: p.id } })).impedimentos).toContain(PRESENTE_SO_PARA_MEMBRO);
-      expect((await clubeDaConta(loja, m.contaId)).presentes).toEqual([]);
+      expect((await clubeDaConta(loja, m)).presentes).toEqual([]);
     } finally {
       await salvarRegrasDoClube(db, socio, REGRAS);
     }
@@ -428,7 +428,7 @@ describe("o presente no pedido (só no servidor; vale o maior; só na retirada; 
     ).rows[0]!.id;
     criados.push(vencido);
     expect((await revisar(m, DOIS_PRATOS_E_SUCO(), { presente: { presenteId: vencido } })).impedimentos).toContain(PRESENTE_NAO_DISPONIVEL);
-    expect((await clubeDaConta(loja, m.contaId)).presentes.map((x) => x.id)).not.toContain(vencido);
+    expect((await clubeDaConta(loja, m)).presentes.map((x) => x.id)).not.toContain(vencido);
     expect((await revisar(m, DOIS_PRATOS_E_SUCO(), { presente: { presenteId: 2_000_000_000 } })).impedimentos).toContain(PRESENTE_NAO_DISPONIVEL);
     // Formato: um só, só o id.
     expect((await erroDe(revisar(m, DOIS_PRATOS_E_SUCO(), { presente: { presenteId: p.id, descontoCentavos: 1 } }))).codigo).toBe("dados_invalidos");
@@ -454,7 +454,7 @@ describe("o presente no pedido (só no servidor; vale o maior; só na retirada; 
     const a = await pagar(m, DOIS_PRATOS_E_SUCO(), p.id);
     await encerrarSemPagamento(db, a.pagamento_id, "expirado");
     expect(await usos(p.id)).toEqual([{ conta_id: m.contaId, desconto_centavos: 500, desfeito: true }]);
-    expect((await clubeDaConta(loja, m.contaId)).presentes.map((x) => x.id)).toContain(p.id);
+    expect((await clubeDaConta(loja, m)).presentes.map((x) => x.id)).toContain(p.id);
     // O desfeito nunca volta a ficar de pé nem muda.
     expect((await erroDoBanco(sql`UPDATE clube_presente_uso SET desfeito_em = NULL WHERE presente_id = ${p.id}`.execute(db))).message).toMatch(/só desfeito, uma vez/);
     expect((await erroDoBanco(sql`DELETE FROM clube_presente_uso WHERE presente_id = ${p.id}`.execute(db))).message).toMatch(/só desfeito, uma vez/);
@@ -466,7 +466,7 @@ describe("o presente no pedido (só no servidor; vale o maior; só na retirada; 
       { conta_id: m.contaId, desconto_centavos: 500, desfeito: true },
       { conta_id: m.contaId, desconto_centavos: 500, desfeito: false },
     ]);
-    expect((await clubeDaConta(loja, m.contaId)).presentes.map((x) => x.id)).not.toContain(p.id);
+    expect((await clubeDaConta(loja, m)).presentes.map((x) => x.id)).not.toContain(p.id);
   });
 
   it("dois Pagar ao mesmo tempo da mesma conta com o mesmo presente: um passa; o outro recusa sem gravar; nenhuma espera mútua", async () => {
@@ -490,7 +490,7 @@ describe("o presente no pedido (só no servidor; vale o maior; só na retirada; 
     await encerrarPresenteDeDesconto(db, socio, { id: p.id });
     const chave = chaveNova();
     const corpo = { chave, receber: "retirada", itens: DOIS_PRATOS_E_SUCO(), forma: "pix", totalVistoCentavos: rev.totalCentavos, presente: { presenteId: p.id } };
-    expect((await erroDe(pagarPedidoOnline(loja, corpo, { contaId: m.contaId }, pix, null))).message).toBe(PRESENTE_NAO_DISPONIVEL);
+    expect((await erroDe(pagarPedidoOnline(loja, corpo, { contaId: m.contaId, segredoDaConta: m.segredo }, pix, null))).message).toBe(PRESENTE_NAO_DISPONIVEL);
     expect(await doPedido(chave)).toBeUndefined();
   });
 });
@@ -779,7 +779,7 @@ describe("revisão do PR 411", () => {
       const rev = await revisar(m, itens, { presente: { presenteId } });
       const chave = chaveNova();
       const corpo = { chave, receber: "retirada", itens, forma: "cartao", cartaoToken: `SIMTOK${r}${randomBytes(12).toString("hex")}`, totalVistoCentavos: rev.totalCentavos, presente: { presenteId } };
-      await pagarPedidoOnline(loja, corpo, { contaId: m.contaId }, pix, provedor).catch(() => undefined);
+      await pagarPedidoOnline(loja, corpo, { contaId: m.contaId, segredoDaConta: m.segredo }, pix, provedor).catch(() => undefined);
       return (await doPedido(chave))!;
     };
     const cartao = new ProvedorCartaoSimulado(db);
@@ -801,7 +801,7 @@ describe("revisão do PR 411", () => {
       const lp = (await sql<{ e: string }>`SELECT estado AS e FROM loja_pagamento WHERE id = ${g.pagamento_id}`.execute(db)).rows[0]!.e;
       expect([estado, lp]).toEqual([estado, estado.startsWith("estorno_pendente") ? "estorno_pendente" : estado]);
       expect(await usos(p.id)).toEqual([{ conta_id: m.contaId, desconto_centavos: 500, desfeito: true }]);
-      expect((await clubeDaConta(loja, m.contaId)).presentes.map((x) => x.id)).toContain(p.id);
+      expect((await clubeDaConta(loja, m)).presentes.map((x) => x.id)).toContain(p.id);
       // Nunca vai para a cozinha.
       expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_rodada WHERE pedido_id = ${g.pedido_id} AND estado = 'enviada'`.execute(db)).rows[0]!.n).toBe(0);
     };
@@ -836,7 +836,7 @@ describe("revisão do PR 411", () => {
     const m = await membro();
     const noCafe = await presente({ produtoId: cafe, percentualPb: 5000 });
     const naCategoria = await presente({ alvo: "categoria", categoriaId: almoco, percentualPb: 5000 });
-    const ids = async () => (await clubeDaConta(loja, m.contaId)).presentes.map((x) => x.id);
+    const ids = async () => (await clubeDaConta(loja, m)).presentes.map((x) => x.id);
     expect(await ids()).toEqual(expect.arrayContaining([noCafe.id, naCategoria.id]));
     await sql`UPDATE produto SET ativo = false WHERE id = ${cafe}`.execute(db);
     await sql`UPDATE categoria SET ativo = false WHERE id = ${almoco}`.execute(db);

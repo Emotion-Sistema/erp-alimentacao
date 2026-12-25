@@ -174,7 +174,7 @@ async function pedirEConfirmar(c: Conta | null, itens: Item[]) {
   const rev = await revisarPedidoOnline(loja, { chave: `alergias-${s}-${randomUUID()}`, receber: "retirada", itens: semPara }, { contaId: c?.contaId ?? null, pagamentoNoAmbiente: true });
   const chave = `alergias-${s}-${randomUUID()}`;
   const corpo = { chave, receber: "retirada", itens, forma: "pix", totalVistoCentavos: rev.totalCentavos, ...(c ? {} : { cliente: { nome: "Convidado Alergias", telefone: telefoneDeTeste() } }) };
-  await pagarPedidoOnline(loja, corpo, { contaId: c?.contaId ?? null }, pix, null);
+  await pagarPedidoOnline(loja, corpo, { contaId: c?.contaId ?? null, segredoDaConta: c?.segredo ?? null }, pix, null);
   const o = (
     await sql<{ pedido_id: number; txid: string }>`
       SELECT o.pedido_id, lp.txid FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.chave = ${chave}`.execute(db)

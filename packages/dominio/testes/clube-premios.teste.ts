@@ -299,7 +299,7 @@ async function pagar(c: Conta, itens = UM_SUCO(), premios: number[] = [], extra:
     ...(premios.length ? { premios: premios.map((premioId) => ({ premioId })), pontosVistos: rev.resgatePontos } : {}),
     ...extra,
   };
-  const r = await pagarPedidoOnline(banco, corpo, { contaId: c.contaId }, pix, null);
+  const r = await pagarPedidoOnline(banco, corpo, { contaId: c.contaId, segredoDaConta: c.segredo }, pix, null);
   return { rev, chave, corpo, r, ...(await doPedido(chave)) };
 }
 async function confirmar(txid: string) {
@@ -493,7 +493,7 @@ describe("a troca na revisão e no Pagar", () => {
     expect(p).toMatchObject({ resgate_pontos: 100, resgate_centavos: 600, subtotal_centavos: 6000, desconto_centavos: 300, total_centavos: 5700, clube_pontos: 114 });
     expect(await saldo(m.contaId)).toBe(14);
     // O mesmo carrinho (a mesma chave) de novo: o mesmo pedido, nenhuma troca a mais.
-    await pagarPedidoOnline(loja, p.corpo, { contaId: m.contaId }, pix, null);
+    await pagarPedidoOnline(loja, p.corpo, { contaId: m.contaId, segredoDaConta: m.segredo }, pix, null);
     expect((await extrato(m.contaId)).filter((x) => x.tipo === "resgate").map((x) => [x.pontos, x.loja_pedido_id])).toEqual([[-100, p.id]]);
     const item = (
       await sql<{ produto_id: number; quantidade: number; total: number; pontos: number }>`
@@ -549,12 +549,12 @@ describe("a troca na revisão e no Pagar", () => {
     await salvarPremio(db, socio, { id: premio, pontos: 70 });
     const chave = chaveNova();
     const corpo = { chave, receber: "retirada", itens: UM_SUCO(), forma: "pix", totalVistoCentavos: rev.totalCentavos, premios: [{ premioId: premio }], pontosVistos: 60 };
-    expect((await erroDe(pagarPedidoOnline(loja, corpo, { contaId: m.contaId }, pix, null))).message).toBe("A troca agora pede 70 pontos. Confira o pedido e toque em Pagar de novo.");
+    expect((await erroDe(pagarPedidoOnline(loja, corpo, { contaId: m.contaId, segredoDaConta: m.segredo }, pix, null))).message).toBe("A troca agora pede 70 pontos. Confira o pedido e toque em Pagar de novo.");
     expect((await sql`SELECT 1 FROM loja_pedido WHERE chave = ${chave}`.execute(db)).rows).toEqual([]);
     // Sem os pontos vistos, também recusa (formato).
     const { pontosVistos: _sem, ...semPontos } = corpo;
     void _sem;
-    expect((await erroDe(pagarPedidoOnline(loja, semPontos, { contaId: m.contaId }, pix, null))).codigo).toBe("dados_invalidos");
+    expect((await erroDe(pagarPedidoOnline(loja, semPontos, { contaId: m.contaId, segredoDaConta: m.segredo }, pix, null))).codigo).toBe("dados_invalidos");
     const p = await pagar(m, UM_SUCO(), [premio]);
     expect(p.resgate_pontos).toBe(70);
     const versao = (await sql<{ numero: number }>`SELECT v.numero FROM clube_resgate_item ri JOIN clube_premio_versao v ON v.id = ri.premio_versao_id WHERE ri.pedido_id = ${p.pedido_id}`.execute(db)).rows[0]!;
@@ -591,7 +591,7 @@ describe("a troca na revisão e no Pagar", () => {
     }
     await sairDoClube(loja, m.segredo, { confirmar: true });
     expect((await revisar(m, UM_SUCO(), { premios: [{ premioId: premioCafe }] })).impedimentos).toContain(PREMIO_SO_PARA_MEMBRO);
-    expect((await clubeDaConta(loja, m.contaId)).premios).toBeNull();
+    expect((await clubeDaConta(loja, m)).premios).toBeNull();
     // Saldo negativo (H17 "A"): sem troca até voltar.
     const neg = await membro();
     const a = await pagarEConfirmar(neg);
@@ -613,13 +613,13 @@ describe("a troca na revisão e no Pagar", () => {
   it("a conta da loja: os prêmios para trocar (sem produto e inativo não aparecem), as regras e o extrato com a troca", async () => {
     const m = await comPontos();
     const semProduto = (await salvarPremio(db, socio, { nome: nome("Brinde"), pontos: 3 })).id;
-    const c = await clubeDaConta(loja, m.contaId);
+    const c = await clubeDaConta(loja, m);
     expect(c.premios?.podeTrocar).toBe(true);
     expect(c.premios?.premios.find((p) => p.id === premioCafe)).toEqual({ id: premioCafe, nome: expect.any(String), descricao: "Um café coado", pontos: 100, disponivel: true, motivo: null });
     expect(c.premios?.premios.some((p) => p.id === semProduto)).toBe(false);
     expect(c.premios?.regras).toContain(TEXTO_DOS_PONTOS_USADOS_NAO_VOLTAM);
     await pagar(m, UM_SUCO(), [premioCafe]);
-    expect((await clubeDaConta(loja, m.contaId)).pontos?.extrato[0]).toMatchObject({ tipo: "resgate", pontos: -100, pedidoId: expect.any(Number) });
+    expect((await clubeDaConta(loja, m)).pontos?.extrato[0]).toMatchObject({ tipo: "resgate", pontos: -100, pedidoId: expect.any(Number) });
     // Nada interno na resposta: nem a versão, nem o produto, nem o valor de referência.
     expect(JSON.stringify(c.premios)).not.toMatch(/versao|produtoId|referencia|por"/);
   });
@@ -661,7 +661,7 @@ describe("troca só na loja (responsável, 24/12/2026: \"ganha pontos no deliver
     // O "Pagar" de entrega com prêmio (o corpo forjado, como se a tela mandasse): recusado no servidor, nada gravado.
     const chave = chaveNova();
     const e = await erroDe(
-      pagarPedidoOnline(loja, { chave, ...entrega, itens: UM_SUCO(), forma: "pix", totalVistoCentavos: r2.totalCentavos + 500, ...comPremio, pontosVistos: 100 }, { contaId: m.contaId }, pix, null),
+      pagarPedidoOnline(loja, { chave, ...entrega, itens: UM_SUCO(), forma: "pix", totalVistoCentavos: r2.totalCentavos + 500, ...comPremio, pontosVistos: 100 }, { contaId: m.contaId, segredoDaConta: m.segredo }, pix, null),
     );
     expect(e.message).toBe(PREMIOS_SO_NA_LOJA);
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = ${chave}`.execute(db)).rows[0]!.n).toBe(0);
@@ -671,7 +671,7 @@ describe("troca só na loja (responsável, 24/12/2026: \"ganha pontos no deliver
     expect(r3.podePagar).toBe(true);
     expect(r3.pontosDoClube).toBeGreaterThan(0);
     const chave2 = chaveNova();
-    await pagarPedidoOnline(loja, { chave: chave2, ...entrega, itens: UM_SUCO(), forma: "pix", totalVistoCentavos: r3.totalCentavos }, { contaId: m.contaId }, pix, null);
+    await pagarPedidoOnline(loja, { chave: chave2, ...entrega, itens: UM_SUCO(), forma: "pix", totalVistoCentavos: r3.totalCentavos }, { contaId: m.contaId, segredoDaConta: m.segredo }, pix, null);
     const g = await doPedido(chave2);
     await confirmar(g.txid);
     expect((await extrato(m.contaId)).filter((x) => x.tipo === "ganho" && x.loja_pedido_id === g.id).map((x) => x.pontos)).toEqual([r3.pontosDoClube]);
@@ -1015,9 +1015,9 @@ describe("presentes automáticos (desligados até um sócio ligar; só em pontos
       await darPresentesDoClube(worker);
       for (const c of [hojeNo, seisAtras, semPedir]) expect(await aniversarioDe(c.contaId)).toEqual([]);
       // A conta mostra a cortesia à disposição (até o 6º dia depois do aniversário), só na semana.
-      expect((await clubeDaConta(loja, hojeNo.contaId)).cortesia).toEqual({ pontos: 120, ate: await diaDaLoja(6) });
-      expect((await clubeDaConta(loja, seisAtras.contaId)).cortesia).toEqual({ pontos: 120, ate: await diaDaLoja(0) });
-      for (const c of [seteAtras, amanha, fora, saiu]) expect((await clubeDaConta(loja, c.contaId)).cortesia).toBeNull();
+      expect((await clubeDaConta(loja, hojeNo)).cortesia).toEqual({ pontos: 120, ate: await diaDaLoja(6) });
+      expect((await clubeDaConta(loja, seisAtras)).cortesia).toEqual({ pontos: 120, ate: await diaDaLoja(0) });
+      for (const c of [seteAtras, amanha, fora, saiu]) expect((await clubeDaConta(loja, c)).cortesia).toBeNull();
       // Corpo a mais (a forma de receber que o navegador mandava antes): recusado, nada entra. A cortesia não fica ligada a um
       // pedido; "nunca na entrega" é a garantia da troca, abaixo (revisão do PR 398, item 1).
       expect((await erroDe(pedirCortesiaDeAniversario(loja, hojeNo.segredo, { receber: "retirada" }))).codigo).toBe("dados_invalidos");
@@ -1025,7 +1025,7 @@ describe("presentes automáticos (desligados até um sócio ligar; só em pontos
       // Pedida na retirada: entra; vence no fim do 6º dia depois (hoje + 6), no relógio da loja; a referência é o ano do dia.
       expect(await pedir(hojeNo)).toBeNull();
       expect(await aniversarioDe(hojeNo.contaId)).toEqual([{ pontos: 120, ref: (await diaDaLoja(0)).slice(0, 4), expira: await fimDoDia(6) }]);
-      expect((await clubeDaConta(loja, hojeNo.contaId)).cortesia).toBeNull();
+      expect((await clubeDaConta(loja, hojeNo)).cortesia).toBeNull();
       // A segunda vez no ano: recusada.
       expect(await pedir(hojeNo)).toBe(CORTESIA_JA_PEDIDA);
       expect(await aniversarioDe(hojeNo.contaId)).toHaveLength(1);
@@ -1053,7 +1053,7 @@ describe("presentes automáticos (desligados até um sócio ligar; só em pontos
       const entrega = await entregaDeTeste();
       expect((await revisar(hojeNo, UM_SUCO(), { ...entrega, premios: [{ premioId: premioCafe }] })).impedimentos).toEqual([PREMIOS_SO_NA_LOJA]);
       const r1 = await revisar(hojeNo, UM_SUCO(), { premios: [{ premioId: premioCafe }] });
-      expect((await erroDe(pagarPedidoOnline(loja, { chave: chaveNova(), ...entrega, itens: UM_SUCO(), forma: "pix", totalVistoCentavos: r1.totalCentavos + 500, premios: [{ premioId: premioCafe }], pontosVistos: 100 }, { contaId: hojeNo.contaId }, pix, null))).message).toBe(PREMIOS_SO_NA_LOJA);
+      expect((await erroDe(pagarPedidoOnline(loja, { chave: chaveNova(), ...entrega, itens: UM_SUCO(), forma: "pix", totalVistoCentavos: r1.totalCentavos + 500, premios: [{ premioId: premioCafe }], pontosVistos: 100 }, { contaId: hojeNo.contaId, segredoDaConta: hojeNo.segredo }, pix, null))).message).toBe(PREMIOS_SO_NA_LOJA);
       expect(await saldo(hojeNo.contaId)).toBe(120);
       // Os 120 pontos da cortesia pagam o café de 100 (num pedido de retirada).
       await pagarEConfirmar(hojeNo, UM_SUCO(), [premioCafe]);
@@ -1073,16 +1073,16 @@ describe("presentes automáticos (desligados até um sócio ligar; só em pontos
     try {
       const tres = await membro(await nascidoEm(-3));
       expect(await aniversarioDe(tres.contaId)).toEqual([]);
-      expect((await clubeDaConta(loja, tres.contaId)).cortesia).toEqual({ pontos: 70, ate: await diaDaLoja(3) });
+      expect((await clubeDaConta(loja, tres)).cortesia).toEqual({ pontos: 70, ate: await diaDaLoja(3) });
       expect(await pedir(tres)).toBeNull();
       expect(await aniversarioDe(tres.contaId)).toEqual([{ pontos: 70, ref: (await diaDaLoja(-3)).slice(0, 4), expira: await fimDoDia(3) }]);
-      expect((await clubeDaConta(loja, tres.contaId)).pontos!.saldo).toBe(70);
+      expect((await clubeDaConta(loja, tres)).pontos!.saldo).toBe(70);
       // Fora da semana, ao entrar: nada; sair e entrar de novo na mesma semana não dá de novo o direito.
       const fora = await membro(await nascidoEm(-10));
-      expect((await clubeDaConta(loja, fora.contaId)).cortesia).toBeNull();
+      expect((await clubeDaConta(loja, fora)).cortesia).toBeNull();
       await sairDoClube(loja, tres.segredo, { confirmar: true });
       await entrarNoClube(loja, tres.segredo, cadastro(await nascidoEm(-3)), { ip: ip() });
-      expect((await clubeDaConta(loja, tres.contaId)).cortesia).toBeNull();
+      expect((await clubeDaConta(loja, tres)).cortesia).toBeNull();
       expect(await pedir(tres)).toBe(CORTESIA_JA_PEDIDA);
       expect(await aniversarioDe(tres.contaId)).toHaveLength(1);
       // Duas vezes ao mesmo tempo: entra uma só.
@@ -1094,7 +1094,7 @@ describe("presentes automáticos (desligados até um sócio ligar; só em pontos
       // Com a cortesia desligada: indisponível, e a conta não mostra.
       await salvarPresente(db, socio, { tipo: "aniversario", ...PRESENTE_DESLIGADO });
       const cinco = await membro(await nascidoEm(-1));
-      expect((await clubeDaConta(loja, cinco.contaId)).cortesia).toBeNull();
+      expect((await clubeDaConta(loja, cinco)).cortesia).toBeNull();
       expect(await pedir(cinco)).toBe(CORTESIA_INDISPONIVEL);
     } finally {
       await salvarPresente(db, socio, { tipo: "aniversario", ...PRESENTE_DESLIGADO });
@@ -1351,7 +1351,7 @@ describe("a troca desfeita quando a cobrança falha ou fica incerta (revisão do
     const rev = await revisar(c, itens, { premios: [{ premioId: premioCafe }] });
     const chave = chaveNova();
     const corpo = { chave, receber: "retirada", itens, forma: "cartao", cartaoToken: tokenDe(r), totalVistoCentavos: rev.totalCentavos, premios: [{ premioId: premioCafe }], pontosVistos: rev.resgatePontos };
-    const resultado = await pagarPedidoOnline(loja, corpo, { contaId: c.contaId }, pix, provedor).then(
+    const resultado = await pagarPedidoOnline(loja, corpo, { contaId: c.contaId, segredoDaConta: c.segredo }, pix, provedor).then(
       () => null,
       (e: Error) => e,
     );
@@ -1378,7 +1378,7 @@ describe("a troca desfeita quando a cobrança falha ou fica incerta (revisão do
     const rev = await revisar(m, itens, { premios: [{ premioId: premioCafe }] });
     const chave = chaveNova();
     const corpo = { chave, receber: "retirada", itens, forma: "pix", totalVistoCentavos: rev.totalCentavos, premios: [{ premioId: premioCafe }], pontosVistos: 100 };
-    expect((await erroDe(pagarPedidoOnline(loja, corpo, { contaId: m.contaId }, quebrado, null))).message).toBe(PIX_NAO_GERADO);
+    expect((await erroDe(pagarPedidoOnline(loja, corpo, { contaId: m.contaId, segredoDaConta: m.segredo }, quebrado, null))).message).toBe(PIX_NAO_GERADO);
     const o = (await sql<{ id: number; estado: string }>`SELECT o.id, lp.estado FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.chave = ${chave}`.execute(db)).rows[0]!;
     expect(o.estado).toBe("falhou");
     expect(await desfeitas(m.contaId, o.id)).toEqual([100]);
@@ -1449,7 +1449,7 @@ describe("prêmio com convênio da empresa (revisão do PR 385, item 3)", () => 
     await pagarPedidoOnline(
       loja,
       { chave, receber: "retirada", itens, forma: "pix", totalVistoCentavos: rev.totalCentavos, aPagarVistoCentavos: rev.aPagarCentavos, premios: [{ premioId: premioCafe }], pontosVistos: rev.resgatePontos },
-      { contaId: c.contaId },
+      { contaId: c.contaId, segredoDaConta: c.segredo },
       pix,
       null,
     );
@@ -1602,7 +1602,7 @@ describe("entrada liberada na conferência (H44)", () => {
       await liberarEntradaDoClube(app, gerente, { id, motivo: "Irmãs na mesma casa" });
       // Liberada na semana do aniversário: a cortesia NÃO entra sozinha (24/12/2026); ela fica à disposição para pedir.
       expect(await presentes(b.contaId)).toEqual([]);
-      expect((await clubeDaConta(loja, b.contaId)).cortesia).toMatchObject({ pontos: 30 });
+      expect((await clubeDaConta(loja, b)).cortesia).toMatchObject({ pontos: 30 });
       await pedirCortesiaDeAniversario(loja, b.segredo, {});
       expect((await presentes(b.contaId)).map((x) => [x[0], x[1]])).toEqual([["aniversario", 30]]);
       // As boas-vindas no primeiro pedido pago depois da liberação.

@@ -167,7 +167,7 @@ async function pagar(c: Conta | null, itens = DOIS_PRATOS_E_SUCO(), extra: Recor
   const rev = await revisar(c, itens, extra);
   const chave = `pontos-${s}-${randomUUID()}`;
   const corpo = { chave, receber: "retirada", itens, forma: "pix", totalVistoCentavos: rev.totalCentavos, ...extra, ...(c ? {} : { cliente: { nome: "Convidado Pontos", telefone: telefone() } }) };
-  await pagarPedidoOnline(loja, corpo, { contaId: c?.contaId ?? null }, pix, null);
+  await pagarPedidoOnline(loja, corpo, { contaId: c?.contaId ?? null, segredoDaConta: c?.segredo ?? null }, pix, null);
   const o = (
     await sql<{ id: number; pedido_id: number; clube_pontos: number; clube_pontos_versao_id: number | null; txid: string; pagamento_id: number }>`
       SELECT o.id, o.pedido_id, o.clube_pontos, o.clube_pontos_versao_id, lp.txid, lp.id AS pagamento_id FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id
@@ -288,7 +288,7 @@ describe("pontos desligados até os sócios definirem (H13 a H15)", () => {
       expect([...(await extrato(m.contaId)), ...(await extrato(comum.contaId))]).toEqual([]);
       // As regras na conta: os pontos ainda não começaram (com 0 por real).
       await salvarRegrasDoClube(db, socio, { ...REGRAS, pontosPorReal: 0 });
-      const cl = await clubeDaConta(loja, m.contaId);
+      const cl = await clubeDaConta(loja, m);
       expect(cl.pontos).toMatchObject({ ligados: false, saldo: 0, extrato: [], regras: [TEXTO_DOS_PONTOS_DESLIGADOS] });
     } finally {
       await salvarRegrasDoClube(db, socio, REGRAS);
@@ -329,7 +329,7 @@ describe("o ganho, uma vez só, na confirmação do pagamento", () => {
     // A validade: 12 meses contados do ganho (pela versão do pedido).
     const v = (await sql<{ ok: boolean; versao: number }>`SELECT expira_em = em + interval '12 months' AS ok, versao_id AS versao FROM clube_ponto_movimento WHERE id = ${e[0]!.id}`.execute(db)).rows[0]!;
     expect(v).toEqual({ ok: true, versao: p.clube_pontos_versao_id });
-    const cl = await clubeDaConta(loja, m.contaId);
+    const cl = await clubeDaConta(loja, m);
     expect(cl.pontos).toMatchObject({ ligados: true, saldo: 114, proximoVencimento: { pontos: 114 }, extrato: [{ tipo: "ganho", pontos: 114, pedidoId: p.pedido_id }] });
     expect(cl.pontos!.extrato[0]!.venceEm).toMatch(/^\d{2}\/\d{2}\/\d{4}$/);
     expect(cl.regrasDosPontos[0]).toContain("Você ganha 2 pontos a cada R$ 1,00");
@@ -367,7 +367,7 @@ describe("o ganho, uma vez só, na confirmação do pagamento", () => {
     });
     await new Promise((ok) => setTimeout(ok, 100));
     const chave = `pontos-${s}-${randomUUID()}`;
-    const pagando = pagarPedidoOnline(loja, { chave, receber: "retirada", itens: DOIS_PRATOS_E_SUCO(), forma: "pix", totalVistoCentavos: rev.totalCentavos }, { contaId: m.contaId }, pix, null);
+    const pagando = pagarPedidoOnline(loja, { chave, receber: "retirada", itens: DOIS_PRATOS_E_SUCO(), forma: "pix", totalVistoCentavos: rev.totalCentavos }, { contaId: m.contaId, segredoDaConta: m.segredo }, pix, null);
     await segura;
     await pagando;
     const o = (await sql<{ p: number; v: number }>`SELECT clube_pontos AS p, clube_pontos_versao_id AS v FROM loja_pedido WHERE chave = ${chave}`.execute(db)).rows[0]!;
@@ -522,7 +522,7 @@ describe("cancelamento e devolução (H16, H17)", () => {
       ["estorno", -114, e[0]!.id, p.id, gerente.usuarioId],
     ]);
     expect(await saldo(m.contaId)).toBe(0);
-    expect((await clubeDaConta(loja, m.contaId)).pontos?.extrato.map((x) => x.tipo)).toEqual(["estorno", "ganho"]);
+    expect((await clubeDaConta(loja, m)).pontos?.extrato.map((x) => x.tipo)).toEqual(["estorno", "ganho"]);
   });
 
   it("H17 'A': os pontos já usados quando o pedido é devolvido deixam o saldo negativo; os próximos cobrem a diferença primeiro", async () => {
@@ -533,7 +533,7 @@ describe("cancelamento e devolução (H16, H17)", () => {
     await cancelar(a.pedido_id);
     // Sai tudo o que o pedido deu (114), mesmo com 100 já usados: o saldo fica -100.
     expect(await saldo(m.contaId)).toBe(-100);
-    expect((await clubeDaConta(loja, m.contaId)).pontos).toMatchObject({ saldo: -100, proximoVencimento: null });
+    expect((await clubeDaConta(loja, m)).pontos).toMatchObject({ saldo: -100, proximoVencimento: null });
     const b = await pagarEConfirmar(m);
     expect(await saldo(m.contaId)).toBe(14);
     // O lote novo cobre a diferença primeiro: dele só sobram 14 para vencer.
@@ -541,7 +541,7 @@ describe("cancelamento e devolução (H16, H17)", () => {
     expect(lotes.map((l) => l.restante)).toEqual([0, 14]);
     const loteB = (await extrato(m.contaId)).find((x) => x.tipo === "ganho" && x.loja_pedido_id === b.id)!.id;
     await envelhecerLote(loteB);
-    expect((await clubeDaConta(loja, m.contaId)).pontos).toMatchObject({ saldo: 0 });
+    expect((await clubeDaConta(loja, m)).pontos).toMatchObject({ saldo: 0 });
     expect((await extrato(m.contaId)).filter((x) => x.tipo === "vencimento").map((x) => [x.pontos, x.lote_id])).toEqual([[-14, loteB]]);
   });
 });
@@ -650,7 +650,7 @@ describe("validade por lote (H15, H38)", () => {
     await vencerPontosDoClube(app);
     // Só esta conta: os outros arquivos de teste rodam no mesmo banco ao mesmo tempo e podem ter um lote vencendo agora.
     expect((await extrato(m.contaId)).filter((x) => x.tipo === "vencimento").map((x) => [x.lote_id, x.pontos])).toEqual([[loteA, -64]]);
-    expect((await clubeDaConta(loja, m.contaId)).pontos).toMatchObject({ saldo: 18, proximoVencimento: { pontos: 18 } });
+    expect((await clubeDaConta(loja, m)).pontos).toMatchObject({ saldo: 18, proximoVencimento: { pontos: 18 } });
     const venc = (await extrato(m.contaId)).filter((x) => x.tipo === "vencimento");
     expect(venc.map((x) => [x.pontos, x.lote_id, x.por])).toEqual([[-64, loteA, await autorTecnico()]]);
     // O pedido do lote vencido cancelado depois: sai só o que não venceu (114 - 64 = 50 que já tinham sido usados).
@@ -672,13 +672,13 @@ describe("sair do Clube e apagar a conta (H18)", () => {
     const m = await membro();
     await pagarEConfirmar(m);
     await sairDoClube(loja, m.segredo, { confirmar: true });
-    const fora = await clubeDaConta(loja, m.contaId);
+    const fora = await clubeDaConta(loja, m);
     expect(fora.membro).toBeNull();
     expect(fora.pontos).toMatchObject({ saldo: 114 });
     const p = await pagarEConfirmar(m);
     expect(p.clube_pontos).toBe(0);
     await entrarNoClube(loja, m.segredo, cadastro(), { ip: ip() });
-    expect((await clubeDaConta(loja, m.contaId)).pontos).toMatchObject({ saldo: 114 });
+    expect((await clubeDaConta(loja, m)).pontos).toMatchObject({ saldo: 114 });
   });
 
   it("apagar a conta zera os pontos por um movimento; depois, cancelar o pedido não grava nada; nada mais entra na conta", async () => {

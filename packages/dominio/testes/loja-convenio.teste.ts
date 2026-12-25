@@ -199,7 +199,7 @@ const corpo = (itens: { produtoId: number; quantidade: number }[], total: number
   ...extra,
 });
 const pagar = (c: Conta, b: Record<string, unknown>, provedor: ProvedorPix | null = pix, banco: Banco = loja, cartaoP: ProvedorCartao | null = null) =>
-  pagarPedidoOnline(banco, b, { contaId: c.contaId }, provedor, cartaoP);
+  pagarPedidoOnline(banco, b, { contaId: c.contaId, segredoDaConta: c.segredo }, provedor, cartaoP);
 async function doCarrinho(chave: string) {
   return (
     await sql<{ loja: number; pedido: number; fatura: number; pagamento: number | null; estado: string | null; txid: string | null; valor: number | null }>`

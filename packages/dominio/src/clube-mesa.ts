@@ -137,8 +137,11 @@ export async function clubeNoCelular(
     return ligadoAgora ? { situacao: "pode_ligar" } : { situacao: "desligado" };
   }
   const contaId = ligado.contaId;
-  const nome = (await sql<{ nome: string }>`SELECT nome FROM cliente_dados WHERE conta_id = ${contaId}`.execute(db)).rows[0]?.nome ?? "";
-  const temAlergias = (await sql`SELECT 1 FROM clube_membro_alergia WHERE conta_id = ${contaId}`.execute(db)).rows.length > 0;
+  // O nome e se tem alergia, só da conta da sessão deste celular (a mesma do celular da mesa, conferido acima), pelas funções
+  // do banco (Portão 3, M1): a loja não lê os dados pessoais das contas.
+  const segredoConta = ctx.segredoConta as string;
+  const nome = (await sql<{ nome: string }>`SELECT nome FROM loja_conta_dados(${segredoConta}) WHERE conta_id = ${contaId}`.execute(db)).rows[0]?.nome ?? "";
+  const temAlergias = (await sql<{ x: boolean }>`SELECT loja_clube_tem_alergia(${segredoConta}) AS x`.execute(db)).rows[0]!.x;
   // A prévia: a mesma regra da loja online (o banco grava a de verdade no envio); o teto conta o que já foi descontado.
   const categorias = ctx.abertos.length
     ? new Map(

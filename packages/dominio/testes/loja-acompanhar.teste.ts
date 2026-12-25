@@ -162,7 +162,7 @@ const ENDERECO = { rua: "Rua das Acácias Secretas", numero: "987", complemento:
 type Itens = { produtoId: number; quantidade: number }[];
 
 /** O "Pagar" pela loja (papel erp_loja), como a tela faz: revisa, paga e devolve o segredo do link e o pedido. */
-async function pagar(o: { receber: "entrega" | "retirada"; itens?: Itens; contaId?: number | null; nomeDoCliente?: string; tel?: string; chave?: string }) {
+async function pagar(o: { receber: "entrega" | "retirada"; itens?: Itens; contaId?: number | null; segredoDaConta?: string; nomeDoCliente?: string; tel?: string; chave?: string }) {
   const corpo = {
     chave: o.chave ?? `acomp-${randomUUID()}`,
     receber: o.receber,
@@ -172,7 +172,7 @@ async function pagar(o: { receber: "entrega" | "retirada"; itens?: Itens; contaI
   };
   const rev = await revisarPedidoOnline(loja, corpo, { contaId: o.contaId ?? null, pagamentoNoAmbiente: true, simulacao: true });
   expect(rev.impedimentos).toEqual([]);
-  const r = await pagarPedidoOnline(loja, { ...corpo, forma: "pix", totalVistoCentavos: rev.totalCentavos }, { contaId: o.contaId ?? null }, pix);
+  const r = await pagarPedidoOnline(loja, { ...corpo, forma: "pix", totalVistoCentavos: rev.totalCentavos }, { contaId: o.contaId ?? null, segredoDaConta: o.segredoDaConta ?? null }, pix);
   const pedidoId = (await sql<{ pedido_id: number }>`SELECT pedido_id FROM loja_pedido WHERE chave = ${corpo.chave}`.execute(db)).rows[0]!.pedido_id;
   return { segredo: r.acompanhar, pedidoId, chave: corpo.chave };
 }
@@ -463,7 +463,7 @@ describe("o link de acompanhamento (E28, decisão 0068)", () => {
     expect(await linksDe(velho.chave)).toBe(antes);
     // 2. A conta foi apagada (LGPD): o mesmo carrinho também não ganha link.
     const eu = await novaConta();
-    const daConta = await pagarEConfirmar({ receber: "retirada", contaId: eu.contaId });
+    const daConta = await pagarEConfirmar({ receber: "retirada", contaId: eu.contaId, segredoDaConta: eu.segredo });
     await apagarContaDoCliente(loja, eu.segredo, { confirmar: true });
     const antes2 = await linksDe(daConta.chave);
     expect((await erroDe(repetir(daConta.chave))).message).toBe(CARRINHO_JA_VIROU_PEDIDO);
@@ -486,7 +486,7 @@ describe("o link de acompanhamento (E28, decisão 0068)", () => {
     });
     const chave = `acomp-mesmo-instante-${randomUUID()}`;
     const corpo = { chave, receber: "retirada", itens: [{ produtoId: burger, quantidade: 1 }], forma: "pix", totalVistoCentavos: 2500 };
-    const r = await pagarPedidoOnline(loja, corpo, { contaId: eu.contaId }, comApagar);
+    const r = await pagarPedidoOnline(loja, corpo, { contaId: eu.contaId, segredoDaConta: eu.segredo }, comApagar);
     // A resposta sai com o Pix (o cliente vê o que pagar); só o link, a partir daqui, não abre (LGPD).
     expect(r.pedido.situacao).toBe("aguardando_pagamento");
     expect(r.pedido.pix?.copiaECola).toBeTruthy();
@@ -563,7 +563,7 @@ describe("a conta do cliente e a exclusão a pedido (LGPD)", () => {
   it("a conta lista só os próprios pedidos e pede um link novo; de outra conta ou de convidado: não encontrado; teto de links", async () => {
     const eu = await novaConta();
     const outra = await novaConta();
-    const p = await pagarEConfirmar({ receber: "retirada", contaId: eu.contaId });
+    const p = await pagarEConfirmar({ receber: "retirada", contaId: eu.contaId, segredoDaConta: eu.segredo });
     const convidado = await pagarEConfirmar({ receber: "retirada" });
     const lista = await pedidosDaConta(loja, eu.contaId);
     const meu = lista.find((x) => x.texto && x.receber === "retirada")!;
@@ -590,7 +590,7 @@ describe("a conta do cliente e a exclusão a pedido (LGPD)", () => {
   it("pedido feito COM conta: rua, número e complemento só para a conta dona; só o link (sem sessão, ou outra conta): o bairro; pedido de convidado: o endereço para quem tem o link", async () => {
     const dona = await novaConta();
     const outra = await novaConta();
-    const p = await pagarEConfirmar({ receber: "entrega", contaId: dona.contaId });
+    const p = await pagarEConfirmar({ receber: "entrega", contaId: dona.contaId, segredoDaConta: dona.segredo });
     const como = (contaId: number | null | undefined) => verPedidoOnline(loja, p.segredo, { simulacao: true, env: DURANTE, ...(contaId !== undefined ? { contaId } : {}) });
     const completo = { rua: ENDERECO.rua, numero: ENDERECO.numero, complemento: ENDERECO.complemento };
     // A conta dona (o cookie do aparelho logado nela): o endereço completo.
@@ -606,9 +606,9 @@ describe("a conta do cliente e a exclusão a pedido (LGPD)", () => {
     }
     // O "Pagar" repetido com a chave do pedido: com a conta dona, o endereço; sem ela, o bairro.
     const corpo = { chave: p.chave, receber: "entrega", bairroId, endereco: ENDERECO, itens: [{ produtoId: burger, quantidade: 2 }], cliente: { nome: "Ana Maria Souza", telefone: telefone() } };
-    const repetir = async (contaId: number | null) =>
-      (await pagarPedidoOnline(loja, { ...corpo, forma: "pix", totalVistoCentavos: (await revisarPedidoOnline(loja, corpo, { contaId, pagamentoNoAmbiente: true, simulacao: true })).totalCentavos }, { contaId }, pix)).pedido.endereco;
-    expect(await repetir(dona.contaId)).toEqual(completo);
+    const repetir = async (contaId: number | null, segredoDaConta: string | null = null) =>
+      (await pagarPedidoOnline(loja, { ...corpo, forma: "pix", totalVistoCentavos: (await revisarPedidoOnline(loja, corpo, { contaId, pagamentoNoAmbiente: true, simulacao: true })).totalCentavos }, { contaId, segredoDaConta }, pix)).pedido.endereco;
+    expect(await repetir(dona.contaId, dona.segredo)).toEqual(completo);
     expect(await repetir(null)).toBeNull();
     // A conta saiu do aparelho (sessão encerrada): o cookie dela não vale mais, então a loja lê sem conta: só o bairro.
     // (A rota pega a conta pela sessão: `contaDaSessao` de uma sessão encerrada é nula; conferido na API.)
@@ -619,7 +619,7 @@ describe("a conta do cliente e a exclusão a pedido (LGPD)", () => {
 
   it("apagar a conta a pedido invalida na hora todos os links dos pedidos dela (o do Pagar e os da conta)", async () => {
     const eu = await novaConta();
-    const p = await pagarEConfirmar({ receber: "entrega", contaId: eu.contaId });
+    const p = await pagarEConfirmar({ receber: "entrega", contaId: eu.contaId, segredoDaConta: eu.segredo });
     const [meu] = await pedidosDaConta(loja, eu.contaId);
     const { acompanhar } = await linkDoPedidoDaConta(loja, eu.segredo, { ref: meu!.ref });
     expect(await ver(p.segredo)).not.toBeNull();

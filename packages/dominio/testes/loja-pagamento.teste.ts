@@ -55,7 +55,7 @@ import {
   type SituacaoNoProvedor,
 } from "../src/index";
 import { reservadoAtivo } from "../src/estoque-reserva-saldo";
-import { abrirSempre, atorDoCargo, bancoDeTeste, comBancoSoDoTeste, longeDaViradaDaFaixa, prepararDados, TODA_A_FILA } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDeTeste, comBancoSoDoTeste, longeDaViradaDaFaixa, prepararDados, sessaoDeTeste, TODA_A_FILA } from "./apoio";
 
 let db: Banco;
 /** Outra conexão para as rajadas em paralelo. */
@@ -552,12 +552,13 @@ describe("revisão: ninguém segura o estoque sem pagar (B4)", () => {
     const conta = (await sql<{ id: number }>`INSERT INTO cliente_conta DEFAULT VALUES RETURNING id`.execute(db)).rows[0]!.id;
     await sql`INSERT INTO cliente_dados (conta_id, nome, email, telefone) VALUES (${conta}, 'Conta Teto', ${`teto.${randomUUID()}@exemplo.com`}, ${telefone()})`.execute(db);
     const daConta = (x: Record<string, unknown>) => { const { cliente: _c, ...sem } = x; void _c; return sem; };
-    for (let i = 0; i < 2; i++) await pagarPedidoOnline(db, daConta(corpo(b.prato, 1)), { contaId: conta }, pix);
-    expect((await erroDe(pagarPedidoOnline(db, daConta(corpo(b.prato, 1)), { contaId: conta }, pix))).message).toMatch(/já tem pedido esperando/);
+    const segredoDaConta = await sessaoDeTeste(db, conta);
+    for (let i = 0; i < 2; i++) await pagarPedidoOnline(db, daConta(corpo(b.prato, 1)), { contaId: conta, segredoDaConta }, pix);
+    expect((await erroDe(pagarPedidoOnline(db, daConta(corpo(b.prato, 1)), { contaId: conta, segredoDaConta }, pix))).message).toMatch(/já tem pedido esperando/);
     // Pagou um: libera a vaga.
     const um = (await sql<{ txid: string }>`SELECT lp.txid FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id WHERE o.conta_id = ${conta} ORDER BY lp.id LIMIT 1`.execute(db)).rows[0]!.txid;
     await (await bancoPaga(um)).tratar();
-    expect((await pagarPedidoOnline(db, daConta(corpo(b.prato, 1)), { contaId: conta }, pix)).pedido.situacao).toBe("aguardando_pagamento");
+    expect((await pagarPedidoOnline(db, daConta(corpo(b.prato, 1)), { contaId: conta, segredoDaConta }, pix)).pedido.situacao).toBe("aguardando_pagamento");
   });
 
   it("unidades por pedido e a parte do estoque livre que um pedido pode reservar", async () => {

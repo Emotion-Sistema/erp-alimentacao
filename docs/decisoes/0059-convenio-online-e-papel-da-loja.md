@@ -449,3 +449,53 @@ Testes novos (PostgreSQL real; cada um falhou com a sua parte da correção tira
 - `infra/homologacao/ensaio-local.sh`: o `erp_loja` lê o cardápio, não lê as tabelas internas nem o segundo fator, não
   apaga, não trunca, não muda preço; executa só as suas quatro funções e nenhuma SECURITY DEFINER; a loja responde o
   cardápio pelo papel dela.
+
+## Revisão do Portão 3, achado M1 (LGPD): os dados pessoais só pela sessão do aparelho (migração 0133, 26/12/2026)
+
+**Problema.** O papel `erp_loja` (o único processo exposto à internet) lia, mudava e apagava os dados pessoais de TODAS as
+contas: `cliente_dados` (nome, e-mail, telefone, endereço, carrinho), `clube_membro_dados` (CPF cifrado, nascimento, endereço)
+e `clube_membro_alergia` (dado de saúde, LGPD art. 11). Também criava sessão de conta e podia apontar a sua sessão para outra
+conta (`cliente_sessao` sem trava). Uma falha que desse SQL na loja levava tudo e deixava entrar em qualquer conta.
+
+**Decisão.** A loja não tem mais NENHUM acesso direto a essas três tabelas. Ela chega aos dados só por funções estreitas
+(`FUNCOES_DA_SESSAO_DA_LOJA` em `packages/banco/src/papeis-regras.ts`): SECURITY DEFINER, caminho de busca fixo, nenhuma para
+PUBLIC, nem para a gestão nem para o worker. Cada função recebe o **segredo** da sessão do aparelho (o cookie), calcula o
+resumo dentro do banco e mexe só na conta daquela sessão. Um segredo inventado, o resumo lido da tabela de sessões ou uma
+sessão encerrada não acham nada.
+- Entrar: a conta, os dados, o aceite e a sessão nascem só por `loja_conta_entrar`, que confere de novo que o código é do
+  mesmo e-mail, vale e não foi usado. A loja não insere mais conta nem sessão.
+- A sessão: a loja só grava o fim (permissão só na coluna `encerrada_em`); um gatilho recusa, para qualquer papel, trocar a
+  conta, o resumo ou o prazo de uma sessão, ou reabrir uma encerrada.
+- `clube_membro_ativo` passou a SECURITY DEFINER (só devolve o número do membro).
+- Pagar na entrega: `loja_na_entrega_da_conta(conta)` devolve só dois sim ou não (pedido aberto, suspensa), sem o telefone.
+- A gestão (`erp_app`) e o worker ficam como estavam.
+
+**Por que funções, e não RLS (segurança por linha).** As duas exigem o segredo da sessão. Ficamos com as funções porque:
+(1) com RLS a conta da sessão viveria num ajuste da conexão; com o banco de conexões reaproveitadas da loja, um ajuste
+esquecido passaria a conta de um cliente para o pedido seguinte de outra pessoa (vazamento silencioso), e cada consulta
+teria de rodar numa transação própria; (2) a função devolve só as colunas que o caminho usa (com RLS a linha inteira fica
+legível para a própria conta, e uma tabela nova sem política fica aberta); (3) é o mesmo desenho que já existia
+(`clube_entrada_da_sessao`, `totem_conta_*`) e cada função se testa sozinha.
+
+**A chave do CPF (`ERP_CHAVE_CLUBE`) continua na loja.** Ela ainda é necessária: cifrar o CPF e calcular o resumo na
+entrada do Clube, mostrar o CPF mascarado e a cópia dos dados (H24) do titular. O risco que ela trazia (decifrar o CPF de
+todos) caiu: a loja não lê mais os CPFs cifrados de ninguém, só o da própria sessão. Levar a cifra para dentro do banco
+(pgcrypto) poria a chave junto do dado cifrado (e dos backups), o que é pior. Fica como próximo passo só se o projeto ganhar
+um cofre que só o banco alcance.
+
+**O que fica para depois (próximos PRs, com o risco).**
+- `loja_pedido_contato` (nome, telefone e endereço de cada pedido online, também de convidado), `pedido.nome`,
+  `mesa_sessao.nome`, `pedido_item_para_quem.para` e `pix_cobranca.pagador`: a loja ainda LÊ essas colunas de todos os
+  pedidos (o "Pagar", o link do pedido e o teto de pedidos abertos por telefone usam). Risco: uma loja comprometida lista
+  nomes, telefones e endereços dos pedidos. Mexe no "Pagar" (`loja-pagamento.ts`), que está em outro PR (M2/M5): depois dele.
+- Uma loja comprometida ainda entra na conta de um e-mail que ela CONHEÇA (é ela quem sorteia e manda o código de entrada).
+  Sem a lista de e-mails, não há mais como varrer as contas. Fechar isso pede o código sorteado e enviado pelo worker.
+- A loja ainda insere `cliente_conta_fim` e `clube_membro_fim` de qualquer conta e encerra sessões de qualquer conta (só
+  estraga, não lê dado pessoal).
+
+**Testes.** `packages/dominio/testes/loja-dados-pessoais.teste.ts` (com os papéis reais): a loja não lê, não muda nem apaga
+direto (a sonda S1 da revisão), não cria nem desvia sessão; a sessão de A só alcança A; segredo forjado, vazio, fora do
+formato, o resumo lido da tabela e a sessão encerrada não alcançam nada; mudar A não mexe em B; apagar a conta, sair do Clube
+e a cópia dos dados continuam, só da própria conta; a gestão e o worker não executam as funções.
+`packages/banco/testes/migracao-0133.teste.ts`: ida, volta (devolve à loja exatamente as permissões de antes, sem apagar
+dado) e ida. `infra/homologacao/ensaio-local.sh` e `loja-papel.teste.ts`: as listas novas.
