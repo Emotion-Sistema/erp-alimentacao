@@ -75,14 +75,43 @@ CREATE TABLE loja_na_entrega_liberacao (
   por            integer NOT NULL REFERENCES usuario (id),
   em             timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+-- Quem pediu o cancelamento de um pedido para pagar na entrega (2ª rodada da revisão do PR 414, H78): a gerência diz, no
+-- cancelamento, se foi a pedido do cliente (conta como incidente) ou por motivo da loja (falta de item, loja fechou: não conta).
+-- Uma por pedido, só de inserção; o banco exige a linha no cancelamento (gatilho adiado abaixo).
+CREATE TABLE loja_na_entrega_cancelamento (
+  loja_pedido_id      integer PRIMARY KEY REFERENCES loja_pedido (id),
+  a_pedido_do_cliente boolean NOT NULL,
+  por                 integer NOT NULL REFERENCES usuario (id),
+  em                  timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+-- O incidente (H74 ajustada pela H78): sem culpa do cliente, não suspende. Conta: o Não entregue por motivo do cliente
+-- (ausente, recusou, endereço errado) sem entrega depois (o pedido não fechou com o Pago e o Entregue), ou o cancelamento a
+-- pedido do cliente. Não conta: o Não entregue com "outro motivo", o Não entregue seguido de entrega e Pago numa tentativa
+-- seguinte, e o cancelamento por motivo da loja.
 CREATE FUNCTION loja_na_entrega_incidente(p_loja_pedido integer) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT EXISTS (
     SELECT 1 FROM loja_pedido o JOIN loja_pedido_na_entrega n ON n.loja_pedido_id = o.id
     WHERE o.id = p_loja_pedido
-      AND (EXISTS (SELECT 1 FROM entrega e JOIN entrega_evento x ON x.entrega_id = e.id AND x.tipo = 'nao_entregue' WHERE e.pedido_id = o.pedido_id)
-           OR EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = o.pedido_id AND f.situacao = 'cancelado')))
+      AND ((EXISTS (SELECT 1 FROM entrega e JOIN entrega_evento x ON x.entrega_id = e.id AND x.tipo = 'nao_entregue'
+                    WHERE e.pedido_id = o.pedido_id AND x.motivo IN ('ausente', 'recusou', 'endereco_errado'))
+            AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = o.pedido_id AND f.situacao = 'fechado'))
+           OR EXISTS (SELECT 1 FROM loja_na_entrega_cancelamento c WHERE c.loja_pedido_id = o.id AND c.a_pedido_do_cliente)))
 $$;
+CREATE TRIGGER loja_na_entrega_cancelamento_imutavel BEFORE UPDATE OR DELETE ON loja_na_entrega_cancelamento FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
+CREATE TRIGGER loja_na_entrega_cancelamento_sem_truncate BEFORE TRUNCATE ON loja_na_entrega_cancelamento FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
+-- O cancelamento de um pedido para pagar na entrega diz quem pediu (no fim da transação: o domínio grava a linha antes do fim).
+CREATE FUNCTION pedido_fim_na_entrega_quem_pediu() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM loja_pedido o JOIN loja_pedido_na_entrega n ON n.loja_pedido_id = o.id WHERE o.pedido_id = NEW.pedido_id)
+     AND NOT EXISTS (SELECT 1 FROM loja_pedido o JOIN loja_na_entrega_cancelamento c ON c.loja_pedido_id = o.id WHERE o.pedido_id = NEW.pedido_id) THEN
+    RAISE EXCEPTION 'pedido_fim_na_entrega_quem_pediu: o cancelamento do pedido para pagar na entrega diz se foi a pedido do cliente' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NULL;
+END $$;
+CREATE CONSTRAINT TRIGGER pedido_fim_na_entrega_quem_pediu AFTER INSERT ON pedido_fim DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW WHEN (NEW.situacao = 'cancelado') EXECUTE FUNCTION pedido_fim_na_entrega_quem_pediu();
 -- A conta ou o telefone tem incidente sem liberação? Só um sim ou não (a loja pergunta por aqui, sem ler os pedidos dos outros).
 CREATE FUNCTION loja_na_entrega_suspensa(p_conta integer, p_telefone text) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
@@ -519,17 +548,19 @@ CREATE CONSTRAINT TRIGGER loja_pedido_pontos_zero_so_na_entrega AFTER INSERT ON 
 REVOKE ALL ON FUNCTION loja_online_config_na_entrega_socio(), loja_pedido_na_entrega_confere(), loja_pagamento_nao_na_entrega(),
   entrega_recebimento_confere(), entrega_entregue_com_recebimento(), pedido_pagamento_na_entrega(), pedido_conta_quitada_na_entrega(),
   entrega_recebimento_falta_confere(), loja_na_entrega_incidente(integer), loja_na_entrega_suspensa(integer, text),
-  loja_na_entrega_liberacao_confere(), entrega_recebimento_forma_diferente_confere(), entrega_prestacao_item_com_dinheiro() FROM PUBLIC;
+  loja_na_entrega_liberacao_confere(), entrega_recebimento_forma_diferente_confere(), entrega_prestacao_item_com_dinheiro(),
+  pedido_fim_na_entrega_quem_pediu() FROM PUBLIC;
 -- A mesma regra fica em papeis-regras.ts (aplicada a cada implantação): a loja grava o pedido para pagar na entrega (no
 -- "Pagar"); a gestão só lê o pedido e grava (só inserção) o recebimento e a falta; o worker não tem nada das tabelas novas.
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN
     REVOKE ALL ON loja_pedido_na_entrega, entrega_recebimento, entrega_recebimento_falta, entrega_recebimento_forma_diferente,
-      loja_na_entrega_liberacao FROM erp_worker;
+      loja_na_entrega_liberacao, loja_na_entrega_cancelamento FROM erp_worker;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN
     REVOKE INSERT, UPDATE ON loja_pedido_na_entrega FROM erp_app;
-    REVOKE UPDATE ON entrega_recebimento, entrega_recebimento_falta, entrega_recebimento_forma_diferente, loja_na_entrega_liberacao FROM erp_app;
+    REVOKE UPDATE ON entrega_recebimento, entrega_recebimento_falta, entrega_recebimento_forma_diferente, loja_na_entrega_liberacao,
+      loja_na_entrega_cancelamento FROM erp_app;
   END IF;
 END $$;

@@ -527,6 +527,8 @@ function GavetaDeCancelar({ aoFechar, aoCancelar }: { aoFechar: () => void; aoCa
   const [pedido, setPedido] = useState<PedidoOnlineParaCancelar | null>(null);
   const [motivo, setMotivo] = useState("");
   const [serve, setServe] = useState<boolean | null>(null);
+  /** Pagar na entrega (H78): o cliente pediu (suspende o pagar na entrega) ou motivo da loja. */
+  const [doCliente, setDoCliente] = useState<boolean | null>(null);
   const [revisando, setRevisando] = useState(false);
   const [erro, setErro] = useState("");
   const [gravando, setGravando] = useState(false);
@@ -552,13 +554,14 @@ function GavetaDeCancelar({ aoFechar, aoCancelar }: { aoFechar: () => void; aoCa
     if (!pedido) return;
     if (motivo.trim().length < 3) return setErro("Escreva o motivo do cancelamento.");
     if (serve === null) return setErro("Diga se o material ainda serve.");
+    if (pedido.naEntrega && doCliente === null) return setErro("Diga se o cancelamento foi a pedido do cliente ou por motivo da loja.");
     if (!revisando) {
       setErro("");
       return setRevisando(true);
     }
     setErro("");
     setGravando(true);
-    const r = await chamar<ResultadoDoCancelamento>("/api/devolucoes-online/cancelar", "POST", { pedidoId: pedido.pedidoId, motivo: motivo.trim(), materialServe: serve, chave });
+    const r = await chamar<ResultadoDoCancelamento>("/api/devolucoes-online/cancelar", "POST", { pedidoId: pedido.pedidoId, motivo: motivo.trim(), materialServe: serve, chave, ...(pedido.naEntrega ? { aPedidoDoCliente: doCliente } : {}) });
     setGravando(false);
     if (!r.ok || !r.dados) return setErro(r.mensagem);
     aoCancelar(r.dados);
@@ -567,7 +570,7 @@ function GavetaDeCancelar({ aoFechar, aoCancelar }: { aoFechar: () => void; aoCa
   const valor = pedido ? textoDosCentavos(pedido.valorCentavos) : "";
   // Convênio (decisão 0059): a parte da empresa sai da fatura; sem cobrança online, não há o que devolver ao cliente.
   const fatura = pedido && pedido.faturaCentavos > 0 ? textoDosCentavos(pedido.faturaCentavos) : "";
-  const formaNaTela = pedido ? (pedido.forma ? `${NOME_DA_FORMA_ONLINE[pedido.forma]}, ${valor}` : `Na fatura da empresa, ${fatura}`) : "";
+  const formaNaTela = pedido ? (pedido.forma ? `${NOME_DA_FORMA_ONLINE[pedido.forma]}, ${valor}` : pedido.naEntrega ? "Pagar na entrega (nada cobrado online)" : `Na fatura da empresa, ${fatura}`) : "";
   return (
     <JanelaModal
       titulo="Cancelar pedido online"
@@ -593,7 +596,7 @@ function GavetaDeCancelar({ aoFechar, aoCancelar }: { aoFechar: () => void; aoCa
           <Fechar />
           {pedido?.podeCancelar && (
             <Botao type="submit" form={`${idDoForm}-cancelar`} variante={revisando ? "perigo" : "primario"} disabled={gravando} data-testid={revisando ? "confirmar-cancelamento" : "revisar-cancelamento"}>
-              {gravando ? "Cancelando..." : revisando ? (pedido.forma ? `Cancelar e devolver ${valor}` : "Cancelar e tirar da fatura") : "Revisar"}
+              {gravando ? "Cancelando..." : revisando ? (pedido.forma ? `Cancelar e devolver ${valor}` : pedido.naEntrega ? "Cancelar o pedido" : "Cancelar e tirar da fatura") : "Revisar"}
             </Botao>
           )}
         </>
@@ -675,6 +678,16 @@ function GavetaDeCancelar({ aoFechar, aoCancelar }: { aoFechar: () => void; aoCa
               <OpcaoDoGrupo tipo="radio" name="serve" rotulo="Serve: volta ao estoque" checked={serve === true} onChange={() => (setServe(true), setRevisando(false))} data-testid="material-serve" />
               <OpcaoDoGrupo tipo="radio" name="serve" rotulo="Não serve: vira perda" checked={serve === false} onChange={() => (setServe(false), setRevisando(false))} data-testid="material-perda" />
             </Grupo>
+            {pedido.naEntrega && (
+              <Grupo
+                legenda="Quem pediu o cancelamento?"
+                explicacao="Pedido para pagar na entrega. A pedido do cliente: o pagar na entrega da conta e do telefone fica suspenso até um sócio liberar. Motivo da loja (faltou item, a loja fechou): nada é suspenso."
+                exemplo="O cliente ligou e desistiu: a pedido do cliente."
+              >
+                <OpcaoDoGrupo tipo="radio" name="quem" rotulo="A pedido do cliente" checked={doCliente === true} onChange={() => (setDoCliente(true), setRevisando(false))} data-testid="cancelamento-do-cliente" />
+                <OpcaoDoGrupo tipo="radio" name="quem" rotulo="Motivo da loja" checked={doCliente === false} onChange={() => (setDoCliente(false), setRevisando(false))} data-testid="cancelamento-da-loja" />
+              </Grupo>
+            )}
           </form>
         </AjudaRecolhida>
       )}
@@ -682,7 +695,7 @@ function GavetaDeCancelar({ aoFechar, aoCancelar }: { aoFechar: () => void; aoCa
         <Aviso tipo="atencao">
           <span data-testid="revisao-do-cancelamento">
             Confira: o pedido online {pedido.pedidoId} será cancelado, a cozinha recebe o cancelamento, {serve ? "o material volta ao estoque" : "o material vira perda"} e{" "}
-            {valor} voltam ao cliente pelo {pedido.forma === "pix" ? "Pix" : "cartão"}, sozinhos, pelo provedor. Não dá para desfazer.
+            {pedido.forma ? `${valor} voltam ao cliente pelo ${pedido.forma === "pix" ? "Pix" : "cartão"}, sozinhos, pelo provedor` : "nada foi cobrado online"}. Não dá para desfazer.
           </span>
         </Aviso>
       )}

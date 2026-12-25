@@ -557,6 +557,7 @@ export async function verPedidoOnlineParaCancelar(db: Banco, ator: Ator | null, 
     producao: await producaoDoPedido(db, d.pedidoId),
     podeCancelar: porque === null,
     porqueNao: porque,
+    naEntrega: (await sql`SELECT 1 FROM loja_pedido_na_entrega WHERE loja_pedido_id = ${o.loja_pedido_id}`.execute(db)).rows.length > 0,
   };
 }
 
@@ -567,6 +568,11 @@ const esquemaCancelar = z
       pedidoId: id("Pedido"),
       motivo: z.string({ error: "Escreva o motivo do cancelamento." }).trim().min(3, "Escreva o motivo do cancelamento.").max(200, "Motivo com no máximo 200 letras.").refine(semControle, "Motivo com caractere inválido."),
       materialServe: z.boolean({ error: "Diga se o material ainda serve (volta ao estoque) ou não (vira perda)." }),
+      /**
+       * Pagar na entrega (E29 parte 5, H78): o cliente pediu o cancelamento (suspende o pagar na entrega da conta e do telefone
+       * até um sócio liberar) ou foi motivo da loja (falta de item, loja fechou: não suspende). Obrigatório nesse pedido.
+       */
+      aPedidoDoCliente: z.boolean({ error: "Diga se o cancelamento foi a pedido do cliente ou por motivo da loja." }).optional(),
       chave: z.string({ error: "Chave do cancelamento inválida." }).min(8, "Chave do cancelamento inválida.").max(100, "Chave do cancelamento inválida.").refine(semControle, "Chave do cancelamento inválida."),
     },
     { error: "Cancelamento em formato inválido." },
@@ -634,6 +640,11 @@ export async function cancelarPedidoOnlinePago(
     // Pagar na entrega (E29 parte 5, H70): com o motoboy na rua, não cancela (ele pode já ter recebido sem sinal).
     if (await naEntregaNaRua(trx, d.pedidoId)) throw new ErroDeRegra("conflito", NA_ENTREGA_NA_RUA);
     const producao = await producaoDoPedido(trx, d.pedidoId);
+    // Pagar na entrega (H78): quem pediu o cancelamento (o banco exige; a pedido do cliente, a conta fica suspensa).
+    const naEntrega = (await sql`SELECT 1 FROM loja_pedido_na_entrega WHERE loja_pedido_id = ${o.loja_pedido_id}`.execute(trx)).rows.length > 0;
+    if (naEntrega && d.aPedidoDoCliente === undefined) throw new ErroDeRegra("dados_invalidos", "Diga se o cancelamento foi a pedido do cliente ou por motivo da loja.");
+    if (naEntrega)
+      await sql`INSERT INTO loja_na_entrega_cancelamento (loja_pedido_id, a_pedido_do_cliente, por) VALUES (${o.loja_pedido_id}, ${d.aPedidoDoCliente!}, ${quem.usuarioId})`.execute(trx);
     // 2. O cancelamento gravado (o banco só deixa o pagamento pago ir para a devolução com ele).
     await sql`INSERT INTO loja_pedido_cancelamento (loja_pedido_id, chave, motivo, material_serve, producao, por)
       VALUES (${o.loja_pedido_id}, ${d.chave}, ${d.motivo}, ${d.materialServe}, ${producao}, ${quem.usuarioId})`.execute(trx);

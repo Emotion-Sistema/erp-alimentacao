@@ -315,6 +315,14 @@ export async function receberDoMotoboy(db: Banco, ator: Ator | null, dados: unkn
       if (conta.saldoCentavos !== r.valorCentavos)
         throw new ErroDeRegra("conflito", `A conta deste pedido mudou (falta ${reais(conta.saldoCentavos)}): chame a gerência antes de marcar Pago.`);
       if (diferente) {
+        // A justificativa é uma por recebimento (a primeira fica; RC-17). Se outro caixa já justificou (o Pago dele foi desfeito
+        // depois), diz quem: a gerência resolve (revisão do PR 414, 2ª rodada).
+        const ja = (await sql<{ por: number; nome: string; forma: string }>`
+          SELECT d.por, u.nome, d.forma_caixa AS forma FROM entrega_recebimento_forma_diferente d JOIN usuario u ON u.id = d.por WHERE d.entrega_id = ${d.entregaId}`.execute(trx)).rows[0];
+        if (ja && (ja.por !== quem.usuarioId || ja.forma !== d.forma))
+          throw new ErroDeRegra("conflito", `Já há justificativa de outro caixa para este recebimento (${ja.nome}). Fale com a gerência.`);
+      }
+      if (diferente && !(await sql`SELECT 1 FROM entrega_recebimento_forma_diferente WHERE entrega_id = ${d.entregaId}`.execute(trx)).rows.length) {
         await sql`INSERT INTO entrega_recebimento_forma_diferente (entrega_id, forma_caixa, justificativa, por) VALUES (${d.entregaId}, ${d.forma}, ${d.justificativa!}, ${quem.usuarioId})`.execute(trx);
         await criarAlerta(trx, {
           unidadeId: quem.unidadeId,
@@ -437,9 +445,11 @@ export async function suspensoesDoPagarNaEntrega(db: Banco, ator: Ator | null): 
   const r = await sql<{ id: number; pedido_id: number; nome: string | null; bairro: string | null; motivo: string | null; nao_em: Date | null; cancelado_em: Date | null }>`
     SELECT o.id, o.pedido_id, p.nome,
       (SELECT v.nome FROM loja_online_bairro_versao v WHERE v.bairro_id = o.bairro_id AND v.em <= o.criado_em ORDER BY v.id DESC LIMIT 1) AS bairro,
-      (SELECT x.motivo FROM entrega e JOIN entrega_evento x ON x.entrega_id = e.id AND x.tipo = 'nao_entregue' WHERE e.pedido_id = o.pedido_id ORDER BY x.id DESC LIMIT 1) AS motivo,
-      (SELECT x.em FROM entrega e JOIN entrega_evento x ON x.entrega_id = e.id AND x.tipo = 'nao_entregue' WHERE e.pedido_id = o.pedido_id ORDER BY x.id DESC LIMIT 1) AS nao_em,
-      (SELECT f.em FROM pedido_fim f WHERE f.pedido_id = o.pedido_id AND f.situacao = 'cancelado') AS cancelado_em
+      (SELECT x.motivo FROM entrega e JOIN entrega_evento x ON x.entrega_id = e.id AND x.tipo = 'nao_entregue'
+         WHERE e.pedido_id = o.pedido_id AND x.motivo IN ('ausente', 'recusou', 'endereco_errado') ORDER BY x.id DESC LIMIT 1) AS motivo,
+      (SELECT x.em FROM entrega e JOIN entrega_evento x ON x.entrega_id = e.id AND x.tipo = 'nao_entregue'
+         WHERE e.pedido_id = o.pedido_id AND x.motivo IN ('ausente', 'recusou', 'endereco_errado') ORDER BY x.id DESC LIMIT 1) AS nao_em,
+      (SELECT c.em FROM loja_na_entrega_cancelamento c WHERE c.loja_pedido_id = o.id AND c.a_pedido_do_cliente) AS cancelado_em
     FROM loja_pedido_na_entrega n JOIN loja_pedido o ON o.id = n.loja_pedido_id JOIN pedido p ON p.id = o.pedido_id
     WHERE p.unidade_id = ${quem.unidadeId} AND loja_na_entrega_incidente(o.id)
       AND NOT EXISTS (SELECT 1 FROM loja_na_entrega_liberacao l WHERE l.loja_pedido_id = o.id)
@@ -449,7 +459,9 @@ export async function suspensoesDoPagarNaEntrega(db: Banco, ator: Ator | null): 
     pedidoId: x.pedido_id,
     rotulo: `Entrega: ${primeiroNome(x.nome) ?? x.pedido_id}`,
     bairro: x.bairro,
-    porque: x.nao_em ? `Não entregue: ${x.motivo ? (NOME_DO_MOTIVO[x.motivo as keyof typeof NOME_DO_MOTIVO] ?? x.motivo) : "sem motivo"}${x.cancelado_em ? ", depois cancelado" : ""}` : "Cancelado",
+    porque: x.nao_em
+      ? `Não entregue: ${x.motivo ? (NOME_DO_MOTIVO[x.motivo as keyof typeof NOME_DO_MOTIVO] ?? x.motivo) : "sem motivo"}${x.cancelado_em ? ", depois cancelado a pedido do cliente" : ""}`
+      : "Cancelado a pedido do cliente",
     em: (x.cancelado_em ?? x.nao_em)!.toISOString(),
   }));
 }

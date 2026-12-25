@@ -156,4 +156,6 @@ export type PedidoOnlineParaCancelar = {
   podeCancelar: boolean;
   /** Por que não dá para cancelar (nulo quando dá). */
   porqueNao: string | null;
+  /** Pedido para pagar na entrega (E29 parte 5, H78): o cancelamento diz se foi a pedido do cliente (suspende) ou da loja. */
+  naEntrega: boolean;
 };

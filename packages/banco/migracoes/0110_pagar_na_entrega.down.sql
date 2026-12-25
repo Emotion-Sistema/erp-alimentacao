@@ -6,7 +6,8 @@ DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM loja_pedido_na_entrega) OR EXISTS (SELECT 1 FROM entrega_recebimento) OR EXISTS (SELECT 1 FROM entrega_recebimento_falta)
      OR EXISTS (SELECT 1 FROM pedido_pagamento WHERE entrega_id IS NOT NULL) OR EXISTS (SELECT 1 FROM loja_online_config WHERE pagar_na_entrega)
-     OR EXISTS (SELECT 1 FROM loja_na_entrega_liberacao) OR EXISTS (SELECT 1 FROM entrega_recebimento_forma_diferente) THEN
+     OR EXISTS (SELECT 1 FROM loja_na_entrega_liberacao) OR EXISTS (SELECT 1 FROM entrega_recebimento_forma_diferente)
+     OR EXISTS (SELECT 1 FROM loja_na_entrega_cancelamento) THEN
     RAISE EXCEPTION 'Volta da 0110 recusada: há pedido para pagar na entrega, recebimento do motoboy, falta ou a chave ligada (RC-17). Faça o backup e trate à mão.';
   END IF;
 END $$;
@@ -25,7 +26,10 @@ DROP TABLE entrega_recebimento_falta;
 DROP TRIGGER entrega_entregue_com_recebimento ON entrega_evento;
 DROP TABLE entrega_recebimento;
 DROP TRIGGER loja_pagamento_nao_na_entrega ON loja_pagamento;
+DROP TRIGGER pedido_fim_na_entrega_quem_pediu ON pedido_fim;
+DROP FUNCTION pedido_fim_na_entrega_quem_pediu();
 DROP TABLE loja_na_entrega_liberacao;
+DROP TABLE loja_na_entrega_cancelamento;
 DROP FUNCTION loja_na_entrega_liberacao_confere();
 DROP TABLE loja_pedido_na_entrega;
 DROP TRIGGER loja_online_config_na_entrega_socio ON loja_online_config;

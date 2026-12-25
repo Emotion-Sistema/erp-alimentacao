@@ -50,7 +50,7 @@ afterAll(async () => {
   }
 });
 
-const TABELAS = ["entrega_recebimento", "entrega_recebimento_falta", "entrega_recebimento_forma_diferente", "loja_na_entrega_liberacao", "loja_pedido_na_entrega"];
+const TABELAS = ["entrega_recebimento", "entrega_recebimento_falta", "entrega_recebimento_forma_diferente", "loja_na_entrega_cancelamento", "loja_na_entrega_liberacao", "loja_pedido_na_entrega"];
 const FUNCOES = [
   "entrega_entregue_com_recebimento",
   "entrega_prestacao_item_com_dinheiro",
@@ -64,6 +64,7 @@ const FUNCOES = [
   "loja_pagamento_nao_na_entrega",
   "loja_pedido_na_entrega_confere",
   "pedido_conta_quitada_na_entrega",
+  "pedido_fim_na_entrega_quem_pediu",
   "pedido_pagamento_na_entrega",
 ];
 /** A conferência dos pontos do Clube (0094), que a 0110 troca e a volta devolve letra por letra (revisão do PR 414, BAIXO 1). */

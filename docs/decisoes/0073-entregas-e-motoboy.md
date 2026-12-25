@@ -334,6 +334,18 @@ Decisões do coordenador, seguindo a recomendação do revisor (H73 a H77, **apr
   depois dela (o executor aplica as pendentes em ordem de número, sem exigir sequência); as duas não mexem nas mesmas funções.
   Na homologação, conferir que as duas ficaram aplicadas.
 
+### 2f. 2ª rodada da revisão do PR 414 (aprovado, 3 BAIXO)
+- **Sem culpa do cliente, não suspende (H78):** só contam o **Não entregue por motivo do cliente** (ausente, recusou, endereço
+  errado) **sem entrega depois** (o pedido não fechou com o Pago e o Entregue numa tentativa seguinte) e o **cancelamento a pedido
+  do cliente**. O "outro motivo" do Não entregue e o cancelamento **por motivo da loja** (faltou item, a loja fechou) não suspendem.
+  No cancelamento de um pedido para pagar na entrega, a gerência diz quem pediu (Devoluções online › Cancelar pedido online;
+  obrigatório no servidor e no banco: `loja_na_entrega_cancelamento` e o adiado `pedido_fim_na_entrega_quem_pediu`).
+- **Os pontos do membro (H75):** testado o caminho positivo: o membro do Clube com os pontos ligados paga na entrega e o pedido
+  grava 0 pontos pelo adiado; o mesmo 0 fora do pagar na entrega é recusado.
+- **A justificativa da forma diferente é uma por recebimento** (a primeira fica, RC-17). Se outro caixa já justificou (só
+  acontece se o Pago dele for desfeito depois), a mensagem diz "Já há justificativa de outro caixa para este recebimento
+  (Fulano). Fale com a gerência."
+
 ### Pendências da parte 5
 - **Perguntas ao contador** (nenhuma regra fiscal nova foi inventada; a nota é pedida no Pago do caixa, o mesmo gatilho da
   E20, na forma que o caixa marcou; H72):
@@ -531,6 +543,8 @@ Decisões do coordenador, seguindo a recomendação do revisor (H73 a H77, **apr
 - **H75 (P5, BAIXO 1). 0 pontos** no pedido para pagar na entrega. **Aprovada pela autorização de 24/12.**
 - **H76 (P5, BAIXO 2). A trava da prestação no banco.** **Aprovada pela autorização de 24/12.**
 - **H77 (P5, BAIXO 3). Comprovante sem cara de cartão.** **Aprovada pela autorização de 24/12.**
+- **H78 (P5, 2ª rodada da revisão do PR 414). Só a culpa do cliente suspende**: o Não entregue por motivo do cliente sem entrega
+  depois, ou o cancelamento a pedido do cliente (a gerência diz no cancelamento). **Aprovada pela autorização de 24/12.**
 - **H72 (P5). Fiscal**: nenhuma regra nova; a nota é pedida no Pago do caixa, como na E20; as dúvidas vão ao contador
   (pendências da parte 5). Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
 

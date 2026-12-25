@@ -18,6 +18,14 @@ import {
   cadastrarEstacao,
   calcularConta,
   cancelarPedidoOnlinePago,
+  contaDaSessao,
+  entrarComCodigo,
+  entrarNoClube,
+  enviadorSimulado,
+  pedirCodigoDeEntrada,
+  salvarRegrasDoClube,
+  VERSAO_DO_ACEITE,
+  VERSAO_DO_ACEITE_DO_CLUBE,
   chaveDaEntrega,
   codigoDaEntrega,
   CODIGO_DE_TESTE,
@@ -67,7 +75,7 @@ import {
   type PreviaDaPrestacao,
 } from "../src/index";
 import { entrarNaEstacao } from "../src/estacao";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados, telefoneDeTeste } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, prepararDados, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -339,9 +347,9 @@ describe("as regras contra pedido falso (H62), no servidor e no banco", () => {
   });
 });
 
-/** Cancela pela gerência um pedido para pagar na entrega ainda na loja (sem nada cobrado). */
-async function cancelarTudo(pedidoId: number) {
-  await cancelarPedidoOnlinePago(db, gerente, { pedidoId, motivo: "Teste encerrado", materialServe: true, chave: `cancela-${randomUUID()}` }, null);
+/** Cancela pela gerência um pedido para pagar na entrega ainda na loja (sem nada cobrado); por padrão, por motivo da loja (H78). */
+async function cancelarTudo(pedidoId: number, aPedidoDoCliente = false) {
+  await cancelarPedidoOnlinePago(db, gerente, { pedidoId, motivo: "Teste encerrado", materialServe: true, chave: `cancela-${randomUUID()}`, aPedidoDoCliente }, null);
 }
 
 describe("o pedido vai para a cozinha sem Pago, com uma baixa só (RC-01)", () => {
@@ -743,7 +751,7 @@ describe("revisão do PR 414: a forma diferente, o comprovante, a conta suspensa
     expect((await erroDoBanco(sql`INSERT INTO loja_na_entrega_liberacao (loja_pedido_id, motivo, por) VALUES (${lp}, 'Cliente confirmou por telefone', ${gerente.usuarioId})`.execute(db))).message).toMatch(/loja_na_entrega_liberacao_socio/);
     expect((await erroDe(liberarPagarNaEntrega(db, socio, { lojaPedidoId: lp, motivo: "ok 123" }))).codigo).toBe("dados_invalidos");
     const lista = await suspensoesDoPagarNaEntrega(db, socio);
-    expect(lista.find((y) => y.lojaPedidoId === lp)).toMatchObject({ porque: "Não entregue: Cliente ausente, depois cancelado" });
+    expect(lista.find((y) => y.lojaPedidoId === lp)).toMatchObject({ porque: "Não entregue: Cliente ausente" });
     expect(JSON.stringify(lista)).not.toContain(tel);
     expect(await liberarPagarNaEntrega(db, socio, { lojaPedidoId: lp, motivo: "Cliente confirmou por telefone que estava fora" })).toEqual({ lojaPedidoId: lp, repetido: false });
     expect(await liberarPagarNaEntrega(db, socio, { lojaPedidoId: lp, motivo: "De novo, o mesmo toque do sócio" })).toEqual({ lojaPedidoId: lp, repetido: true });
@@ -781,5 +789,106 @@ describe("revisão do PR 414: a forma diferente, o comprovante, a conta suspensa
     expect(await estado(r.pedidoId)).toMatchObject({ fim: "fechado", pagamentos: 1 });
     await fechar(caixa, await previaDaPrestacao(db, caixa, { motoboyId: m.usuarioId, modo: "saida", saidaId: x.saidaId }));
     await ligar();
+  });
+});
+
+describe("2ª rodada da revisão do PR 414: sem culpa do cliente, não suspende (H78); os pontos do membro (H75)", () => {
+  const suspensa = async (contaId: number) => (await sql<{ s: boolean }>`SELECT loja_na_entrega_suspensa(${contaId}, NULL) AS s`.execute(loja)).rows[0]!.s;
+
+  it("cancelado por motivo da loja não suspende; a pedido do cliente suspende; o cancelamento sem dizer quem pediu é recusado (servidor e banco)", async () => {
+    await ligar();
+    const conta = await contaNova();
+    const p1 = await pedirNaEntrega(conta);
+    // Sem dizer quem pediu: recusado no servidor; no banco, o fim "cancelado" direto também.
+    expect((await erroDe(cancelarPedidoOnlinePago(db, gerente, { pedidoId: p1.pedidoId, motivo: "Teste encerrado", materialServe: true, chave: `cancela-${randomUUID()}` }, null))).message).toMatch(
+      /a pedido do cliente ou por motivo da loja/,
+    );
+    expect((await erroDoBanco(sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${p1.pedidoId}, 'cancelado', ${gerente.usuarioId})`.execute(db))).message).toMatch(/pedido_fim_na_entrega_quem_pediu/);
+    // A loja cancela (faltou item): a conta continua podendo pagar na entrega.
+    await cancelarTudo(p1.pedidoId, false);
+    expect(await suspensa(conta)).toBe(false);
+    const p2 = await pedirNaEntrega(conta);
+    // O cliente pediu o cancelamento: suspende.
+    await cancelarTudo(p2.pedidoId, true);
+    expect(await suspensa(conta)).toBe(true);
+    expect((await erroDe(pedirNaEntrega(conta))).message).toMatch(/suspenso para esta conta/);
+    const lp2 = (await sql<{ id: number }>`SELECT id FROM loja_pedido WHERE pedido_id = ${p2.pedidoId}`.execute(db)).rows[0]!.id;
+    expect((await suspensoesDoPagarNaEntrega(db, socio)).find((y) => y.lojaPedidoId === lp2)).toMatchObject({ porque: "Cancelado a pedido do cliente" });
+    await liberarPagarNaEntrega(db, socio, { lojaPedidoId: lp2, motivo: "Cliente explicou que foi um engano" });
+  });
+
+  it("Não entregue com outro motivo não suspende; Não entregue do cliente seguido de entrega e Pago na tentativa seguinte não fica suspenso", async () => {
+    await ligar();
+    const m = await pessoa("motoboy");
+    // "Outro motivo" (o portão do prédio quebrado): não é culpa do cliente.
+    const c1 = await contaNova();
+    const p1 = await pedirNaEntrega(c1);
+    const x1 = await naRua(m, [p1.pedidoId]);
+    await passoNaEntrega(db, m, { entregaId: x1.entregas[0]!, passo: "nao_entregue", motivo: "outro", observacao: "A moto quebrou no caminho" });
+    await cancelarTudo(p1.pedidoId, false);
+    expect(await suspensa(c1)).toBe(false);
+    // Cliente ausente na 1ª tentativa: suspenso enquanto o pedido não fecha; na 2ª, entregue e pago: não fica suspenso.
+    const c2 = await contaNova();
+    const p2 = await pedirNaEntrega(c2, { forma: "pix" });
+    const x2 = await naRua(m, [p2.pedidoId]);
+    await passoNaEntrega(db, m, { entregaId: x2.entregas[0]!, passo: "nao_entregue", motivo: "ausente" });
+    expect(await suspensa(c2)).toBe(true);
+    const { saidaId } = await montarSaida(db, caixa, { motoboyId: m.usuarioId, pedidoIds: [p2.pedidoId] });
+    await aceitarSaida(db, m, { saidaId });
+    await sairComASaida(db, m, { saidaId });
+    const e2 = await entregaDe(p2.pedidoId);
+    await entregue(m, e2, { forma: "pix" });
+    expect(await suspensa(c2)).toBe(true);
+    await receber(caixa, e2, PIX);
+    expect(await estado(p2.pedidoId)).toMatchObject({ fim: "fechado" });
+    expect(await suspensa(c2)).toBe(false);
+    const p3 = await pedirNaEntrega(c2);
+    await cancelarTudo(p3.pedidoId, false);
+  });
+
+  it("H75: o membro do Clube com pontos ligados paga na entrega e o pedido grava 0 pontos (o adiado aceita); fora do pagar na entrega, o 0 é recusado", async () => {
+    await ligar();
+    const TODO_DIA = [1, 2, 3, 4, 5, 6, 7].map((dia) => ({ dia, modo: "todo_horario", inicio: null, fim: null }));
+    const REGRAS = { ligado: true, descontoPb: 500, todasAsCategorias: true, categorias: [], tetoDescontoCentavos: null, pontosPorReal: 2, pontosValidadeMeses: 12, horarios: TODO_DIA };
+    await salvarRegrasDoClube(db, socio, REGRAS);
+    try {
+      const email = `na.entrega.clube.${randomUUID()}@exemplo.com`;
+      const { codigoDeTeste } = await pedirCodigoDeEntrada(loja, { email }, enviadorSimulado);
+      const r = await entrarComCodigo(loja, { email, codigo: codigoDeTeste, cadastro: { nome: "Membro Na Entrega", telefone: telefoneDeTeste(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
+      if (!r.entrou) throw new Error("não entrou");
+      const conta = (await contaDaSessao(loja, r.segredo))!.contaId;
+      await entrarNoClube(
+        loja,
+        r.segredo,
+        {
+          cpf: cpfFicticio(),
+          nascimento: "1991-03-15",
+          cep: "36010-010",
+          endereco: { rua: "Rua do Clube", numero: "9", complemento: complementoDeTeste(), bairro: "Centro", cidade: "Juiz de Fora", uf: "MG" },
+          aceites: { clube: VERSAO_DO_ACEITE_DO_CLUBE },
+        },
+        { ip: "198.51.100.77" },
+      );
+      const rev = await revisarPedidoOnline(loja, corpoDe(), { contaId: conta, pagamentoNoAmbiente: true, simulacao: true });
+      expect(rev.pontosDoClube).toBeGreaterThan(0);
+      const p = await pedirNaEntrega(conta);
+      const o = (await sql<{ id: number; total: number; p: number; v: number | null }>`SELECT id, total_centavos AS total, clube_pontos AS p, clube_pontos_versao_id AS v FROM loja_pedido WHERE pedido_id = ${p.pedidoId}`.execute(db)).rows[0]!;
+      expect({ p: o.p, v: o.v }).toEqual({ p: 0, v: null });
+      // O mesmo membro, um pedido online gravado direto com 0 pontos e SEM o pagar na entrega: o adiado recusa no fim.
+      expect(
+        (
+          await erroDoBanco(
+            db.transaction().execute(async (trx) => {
+              const ped = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, canal, nome, aberto_por) VALUES (${unidadeId}, 'retirada', 'delivery', 'Membro', ${socio.usuarioId}) RETURNING id`.execute(trx)).rows[0]!.id;
+              await sql`INSERT INTO loja_pedido (pedido_id, chave, conta_id, receber, bairro_id, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, total_centavos)
+                VALUES (${ped}, ${`direto-${randomUUID()}`}, ${conta}, 'entrega', ${bairroId}, 2500, 500, 0, ${TOTAL})`.execute(trx);
+            }),
+          )
+        ).message,
+      ).toMatch(/Pontos do Clube que não conferem/);
+      await cancelarTudo(p.pedidoId, false);
+    } finally {
+      await salvarRegrasDoClube(db, socio, { ...REGRAS, ligado: false, pontosPorReal: 0 });
+    }
   });
 });

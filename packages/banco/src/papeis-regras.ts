@@ -132,9 +132,10 @@ export const PERMISSOES_DAS_TABELAS = `
     -- Revisão do PR 414: a justificativa da forma diferente (M1) e a liberação das contas suspensas pelos sócios (M2), também só
     -- de inserção pela gestão; o worker não lê nada disso.
     REVOKE ALL ON loja_pedido_na_entrega, entrega_recebimento, entrega_recebimento_falta, entrega_recebimento_forma_diferente,
-      loja_na_entrega_liberacao FROM erp_worker;
+      loja_na_entrega_liberacao, loja_na_entrega_cancelamento FROM erp_worker;
     REVOKE INSERT, UPDATE ON loja_pedido_na_entrega FROM erp_app;
-    REVOKE UPDATE ON entrega_recebimento, entrega_recebimento_falta, entrega_recebimento_forma_diferente, loja_na_entrega_liberacao FROM erp_app;
+    REVOKE UPDATE ON entrega_recebimento, entrega_recebimento_falta, entrega_recebimento_forma_diferente, loja_na_entrega_liberacao,
+      loja_na_entrega_cancelamento FROM erp_app;
     -- Funções (migração 0053): o aplicativo e o worker executam todas. Fica AQUI (e não só no papeis.ts) para os testes
     -- que aplicam estas permissões terem o mesmo que a implantação: num PostgreSQL novo (o CI), os papéis nascem depois
     -- das migrações, e as funções novas (como as da 0079, decisão 0061) ficavam sem EXECUTE para eles.

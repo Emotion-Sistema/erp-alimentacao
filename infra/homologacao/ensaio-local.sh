@@ -459,7 +459,7 @@ como_app "INSERT INTO entrega_recebimento_falta (entrega_id, justificativa, por)
 sem_permissao como_app "INSERT INTO loja_pedido_na_entrega (loja_pedido_id, forma, valor_centavos, config_id) SELECT 0, 'pix', 1, 0 WHERE false" "a gestão gravou um pedido para pagar na entrega"
 sem_permissao como_app "UPDATE entrega_recebimento SET forma = forma WHERE false" "a gestão mudou o que o motoboy recebeu"
 sem_permissao como_app "UPDATE entrega_recebimento_falta SET justificativa = justificativa WHERE false" "a gestão mudou a falta do motoboy"
-for t in loja_pedido_na_entrega entrega_recebimento entrega_recebimento_falta entrega_recebimento_forma_diferente loja_na_entrega_liberacao; do
+for t in loja_pedido_na_entrega entrega_recebimento entrega_recebimento_falta entrega_recebimento_forma_diferente loja_na_entrega_liberacao loja_na_entrega_cancelamento; do
   sem_permissao como_worker "SELECT count(*) FROM $t" "o worker leu $t"
 done
 como_app "INSERT INTO loja_na_entrega_liberacao (loja_pedido_id, motivo, por) SELECT 0, 'x', 0 WHERE false" >/dev/null || falha "a gestão não grava a liberação dos sócios"
