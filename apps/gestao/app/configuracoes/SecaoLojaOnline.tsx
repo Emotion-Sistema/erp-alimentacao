@@ -18,7 +18,7 @@ import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
 import { reais } from "@erp/dominio/caixa";
 import { FAIXAS_DE_MINUTOS, type BairroNaGestao, type ConfigDaLojaOnline, type FaixaDeMinutos, type LojaOnlineNaGestao } from "@erp/dominio/loja-online";
 import { centavosDoTexto } from "@erp/dominio/produtos";
-import type { SuspensaoDoPagarNaEntrega } from "@erp/dominio/entregas-na-entrega";
+import type { ParaDecidirDoPagarNaEntrega, SuspensaoDoPagarNaEntrega } from "@erp/dominio/entregas-na-entrega";
 import { chamar } from "../chamar";
 import { Campo, Marcador, Selecao } from "../Campo";
 import { formatarDataHora } from "../formatar";
@@ -536,8 +536,78 @@ function PagarNaEntrega({ dados, aoSalvo }: { dados: LojaOnlineNaGestao; aoSalvo
           </Botao>
         )}
       </form>
+      {pode && <ParaDecidir />}
       {pode && <ContasSuspensas />}
     </Bloco>
+  );
+}
+
+/**
+ * O Não entregue com "Outro motivo" (H79): não suspende sozinho; o sócio decide, com o motivo, se suspende a conta e o telefone
+ * (aí vale como os outros incidentes, até liberar) ou não. Grava na hora.
+ */
+function ParaDecidir() {
+  const [lista, setLista] = useState<ParaDecidirDoPagarNaEntrega[] | null>(null);
+  const [aberta, setAberta] = useState<number | null>(null);
+  const [motivo, setMotivo] = useState("");
+  const [erro, setErro] = useState("");
+  const [ok, setOk] = useState("");
+  const carregar = useCallback(async () => {
+    const r = await chamar<ParaDecidirDoPagarNaEntrega[]>("/api/loja-online/pagar-na-entrega/para-decidir");
+    if (r.ok && r.dados) setLista(r.dados);
+    else setErro(r.mensagem);
+  }, []);
+  useEffect(() => {
+    void carregar();
+  }, [carregar]);
+  async function decidir(lojaPedidoId: number, suspender: boolean) {
+    setErro("");
+    const r = await chamar("/api/loja-online/pagar-na-entrega/decidir", "POST", { lojaPedidoId, suspender, motivo: motivo.trim() });
+    if (!r.ok) return setErro(r.mensagem);
+    setAberta(null);
+    setMotivo("");
+    setOk(suspender ? "Conta suspensa para pagar na entrega." : "Decidido: a conta continua podendo pagar na entrega.");
+    void carregar();
+  }
+  if (lista && lista.length === 0 && !ok && !erro) return null;
+  return (
+    <div className="cfg-grupo" data-testid="lo-na-entrega-para-decidir">
+      <p className="cfg-subtitulo">Não entregues por outro motivo: decida se suspende</p>
+      {ok && <Aviso tipo="sucesso">{ok}</Aviso>}
+      {erro && <Aviso tipo="perigo">{erro}</Aviso>}
+      <ul className="cfg-linhas">
+        {lista?.map((x) => (
+          <li key={x.lojaPedidoId} className="cfg-linha" data-testid={`para-decidir-${x.lojaPedidoId}`}>
+            <span className="cfg-linha__nome">
+              {x.rotulo}
+              {x.bairro ? ` (${x.bairro})` : ""}: {x.motoboy} escreveu &quot;{x.observacao ?? "outro motivo"}&quot;, {formatarDataHora(x.em)}
+            </span>
+            {aberta === x.lojaPedidoId ? (
+              <form className="cfg-grupo" onSubmit={(e) => e.preventDefault()}>
+                <Campo
+                  rotulo="Motivo da decisão"
+                  explicacao="Ao menos 10 letras. Fica registrado com o seu nome e a hora."
+                  exemplo="A moto quebrou: não foi culpa do cliente"
+                  value={motivo}
+                  onChange={(e) => setMotivo(e.target.value)}
+                  maxLength={300}
+                />
+                <Botao variante="secundario" disabled={motivo.trim().length < 10} onClick={() => void decidir(x.lojaPedidoId, false)}>
+                  Não suspender
+                </Botao>
+                <Botao variante="secundario" disabled={motivo.trim().length < 10} onClick={() => void decidir(x.lojaPedidoId, true)}>
+                  Suspender
+                </Botao>
+              </form>
+            ) : (
+              <Botao variante="secundario" onClick={() => (setAberta(x.lojaPedidoId), setMotivo(""), setErro(""))} aria-label={`Decidir ${x.rotulo}`}>
+                Decidir
+              </Botao>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

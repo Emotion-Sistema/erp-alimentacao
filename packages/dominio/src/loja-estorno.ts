@@ -690,7 +690,18 @@ export async function cancelarPedidoOnlinePago(
       resultado: "permitido",
       alvoTipo: "pedido",
       alvoId: d.pedidoId,
-      detalhes: { operacao: "cancelar_pedido_online", estornoId, valorCentavos: o.valor_centavos, faturaCentavos: fatura, forma: o.forma, motivo: d.motivo, materialServe: d.materialServe, producao },
+      detalhes: {
+        operacao: "cancelar_pedido_online",
+        estornoId,
+        valorCentavos: o.valor_centavos,
+        faturaCentavos: fatura,
+        forma: o.forma,
+        motivo: d.motivo,
+        materialServe: d.materialServe,
+        producao,
+        // Pagar na entrega (H78; revisão do PR 414, 3ª rodada): quem pediu o cancelamento fica também na auditoria.
+        ...(naEntrega ? { aPedidoDoCliente: d.aPedidoDoCliente } : {}),
+      },
       ip: quem.ip,
     });
     return { estornoId, repetido: false, fatura };

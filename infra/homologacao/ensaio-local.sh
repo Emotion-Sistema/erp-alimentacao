@@ -485,12 +485,16 @@ como_app "INSERT INTO entrega_recebimento_falta (entrega_id, justificativa, por)
 sem_permissao como_app "INSERT INTO loja_pedido_na_entrega (loja_pedido_id, forma, valor_centavos, config_id) SELECT 0, 'pix', 1, 0 WHERE false" "a gestão gravou um pedido para pagar na entrega"
 sem_permissao como_app "UPDATE entrega_recebimento SET forma = forma WHERE false" "a gestão mudou o que o motoboy recebeu"
 sem_permissao como_app "UPDATE entrega_recebimento_falta SET justificativa = justificativa WHERE false" "a gestão mudou a falta do motoboy"
-for t in loja_pedido_na_entrega entrega_recebimento entrega_recebimento_falta entrega_recebimento_forma_diferente loja_na_entrega_liberacao loja_na_entrega_cancelamento; do
+for t in loja_pedido_na_entrega entrega_recebimento entrega_recebimento_falta entrega_recebimento_forma_diferente loja_na_entrega_liberacao loja_na_entrega_cancelamento loja_na_entrega_decisao; do
   sem_permissao como_worker "SELECT count(*) FROM $t" "o worker leu $t"
 done
 como_app "INSERT INTO loja_na_entrega_liberacao (loja_pedido_id, motivo, por) SELECT 0, 'x', 0 WHERE false" >/dev/null || falha "a gestão não grava a liberação dos sócios"
 sem_permissao como_app "UPDATE entrega_recebimento_forma_diferente SET justificativa = justificativa WHERE false" "a gestão mudou a justificativa da forma diferente"
 sem_permissao como_loja "SELECT count(*) FROM loja_na_entrega_liberacao" "a loja leu as liberações dos sócios"
+# Migração 0113 (H79): a decisão dos sócios sobre o "Outro motivo", só de inserção pela gestão; nem a loja nem o worker leem.
+como_app "INSERT INTO loja_na_entrega_decisao (loja_pedido_id, suspende, motivo, por) SELECT 0, true, 'x', 0 WHERE false" >/dev/null || falha "a gestão não grava a decisão dos sócios"
+sem_permissao como_app "UPDATE loja_na_entrega_decisao SET motivo = motivo WHERE false" "a gestão mudou a decisão dos sócios"
+sem_permissao como_loja "SELECT count(*) FROM loja_na_entrega_decisao" "a loja leu a decisão dos sócios"
 como_loja "SELECT loja_na_entrega_suspensa(0, NULL)" >/dev/null || falha "a loja não pergunta se a conta está suspensa"
 como_loja "INSERT INTO loja_pedido_na_entrega (loja_pedido_id, forma, valor_centavos, config_id) SELECT 0, 'pix', 1, 0 WHERE false" >/dev/null || falha "a loja não grava o pedido para pagar na entrega"
 sem_permissao como_loja "SELECT count(*) FROM entrega_recebimento" "a loja leu o que o motoboy recebeu"
