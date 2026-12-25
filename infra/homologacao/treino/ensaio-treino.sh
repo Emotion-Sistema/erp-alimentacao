@@ -134,7 +134,8 @@ quem_fez() { sql "SELECT count(*) FROM treino_registro r JOIN usuario u ON u.id 
 sql "INSERT INTO treino_registro (usuario_id, cargo, tarefa, feita) SELECT id, 'caixa', 'caixa-abrir', true FROM usuario WHERE login = 'caixa'" >/dev/null
 treino zerar >/dev/null 2>&1 || falha "zerar"
 [ "$(quem_fez)" = 1 ] || falha "o zerar perdeu quem já fez"
-[ "$(sql "SELECT count(*) FROM pedido")" = 10 ] || falha "o zerar não começou do zero"
+# 10 pedidos do salão e 2 de entrega da loja online (E29 parte 4).
+[ "$(sql "SELECT count(*) FROM pedido")" = 12 ] || falha "o zerar não começou do zero"
 ok "zerar começa do zero e devolve quem já fez o roteiro"
 
 # 5. Guardar falha (aqui: a senha do aplicativo errada): o zerar para, o arquivo bom fica e o banco não é apagado.
