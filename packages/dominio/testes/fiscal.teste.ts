@@ -1092,7 +1092,9 @@ describe("regras gerais", () => {
     for (const quem of [caixa, supervisor]) {
       const v = await verNota(db, quem, { id }, emissor);
       expect(v.motivo, quem.cargoAtivo!).toBe("Total da nota [valor] difere da soma dos itens (vNF=[valor]).");
-      expect(JSON.stringify(v), quem.cargoAtivo!).not.toMatch(/15[.,]00/);
+      // O valor como número solto: não o pedaço de uma hora (os segundos 15 e os milésimos 00x, "13:20:15.004Z", batiam 1 vez
+      // em 6 mil por data da resposta; o mesmo caso do "05:50:27.700Z" de entregas-prestacao).
+      expect(JSON.stringify(v), quem.cargoAtivo!).not.toMatch(/(?<![\d:])15[.,]00(?!\d)/);
       expect((await listarNotas(db, quem)).find((x) => x.id === id)!.motivo, quem.cargoAtivo!).toBe("Total da nota [valor] difere da soma dos itens (vNF=[valor]).");
     }
   });

@@ -43,7 +43,7 @@ import {
   type CobrancaPix,
   type ProvedorPix,
 } from "../src/index";
-import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
+import { atorDoCargo, bancoDeTeste, prepararDados, TODA_A_FILA } from "./apoio";
 
 const SEGREDO_FICTICIO = "segredo-ficticio-so-para-o-teste-do-pix";
 let db: Banco;
@@ -333,7 +333,7 @@ describe("o aviso do provedor", () => {
     // A conferência do worker expira a vencida (aqui com a margem negativa: "venceu há uma hora").
     const b = await pedidoEnviado([[1300, 1]]);
     const cb = await gerar(b.pedidoId);
-    const r = await conferirCobrancasPix(db, provedor, { intervaloSegundos: 0, esperaInicialSegundos: 0, margemDeExpiracaoSegundos: -3600 });
+    const r = await conferirCobrancasPix(db, provedor, { intervaloSegundos: 0, esperaInicialSegundos: 0, margemDeExpiracaoSegundos: -3600, porVolta: TODA_A_FILA });
     expect(r.expiradas).toBeGreaterThanOrEqual(1);
     expect((await verCobrancaPix(db, caixa, { id: cb.id })).estado).toBe("expirada");
     const depois = { idPagamento: `SIMPAGDEPOIS${randomUUID().replace(/-/g, "").slice(0, 20).toUpperCase()}`, txid: await txidDe(cb), valorCentavos: 1300, pagoEm: new Date() };
@@ -419,11 +419,13 @@ describe("conferência de segurança do worker", () => {
     const { pedidoId } = await pedidoEnviado([[1750, 1]]);
     const c = await gerar(pedidoId);
     expect((await simularPagamentoPix(db, caixa, { id: c.id, semAviso: true }, provedor)).estado).toBe("aguardando");
-    // Recém-gerada e consultada há pouco: a conferência ainda não consulta.
-    expect((await conferirCobrancasPix(db, provedor)).pagas).toBe(0);
-    const r = await conferirCobrancasPix(db, provedor, { intervaloSegundos: 0, esperaInicialSegundos: 0 });
-    expect(r.pagas).toBe(1);
-    expect(r.falhas).toBe(0);
+    // Recém-gerada e consultada há pouco: a conferência ainda não consulta esta (as contas da volta são da fila toda, que
+    // outros arquivos dividem: o teste olha a cobrança dele).
+    await conferirCobrancasPix(db, provedor);
+    expect((await verCobrancaPix(db, caixa, { id: c.id })).estado).toBe("aguardando");
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pix_aviso WHERE cobranca_id = ${c.id}`.execute(db)).rows[0]!.n).toBe(0);
+    // A fila toda: as cobranças que outros arquivos deixaram aguardando vêm antes desta (apoio.ts, TODA_A_FILA).
+    await conferirCobrancasPix(db, provedor, { intervaloSegundos: 0, esperaInicialSegundos: 0, porVolta: TODA_A_FILA });
     expect((await verCobrancaPix(db, caixa, { id: c.id })).estado).toBe("paga");
     expect((await calcularConta(db, pedidoId)).quitada).toBe(true);
     const tardio = await provedor.pagar(await txidDe(c));
@@ -436,7 +438,7 @@ describe("conferência de segurança do worker", () => {
     const ids: number[] = [];
     for (let i = 0; i < 3; i++) ids.push((await gerar((await pedidoEnviado([[100 + i, 1]])).pedidoId)).id);
     expect((await conferirCobrancasPix(db, provedor, { intervaloSegundos: 0, esperaInicialSegundos: 0, porVolta: 2 })).consultadas).toBe(2);
-    await conferirCobrancasPix(db, provedor, { intervaloSegundos: 0, esperaInicialSegundos: 0, porVolta: 1000 });
+    await conferirCobrancasPix(db, provedor, { intervaloSegundos: 0, esperaInicialSegundos: 0, porVolta: TODA_A_FILA });
     const conferidas = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pix_cobranca WHERE id = ANY(${ids}::int[]) AND conferida_em IS NOT NULL`.execute(db)).rows[0]!.n;
     expect(conferidas).toBe(3);
     // Consultadas agora há pouco: esperam o intervalo (60 s) antes da próxima consulta.
@@ -545,7 +547,7 @@ describe("banco que não responde (revisão)", () => {
     const { pedidoId } = await pedidoEnviado([[910, 1]]);
     const c = await gerar(pedidoId);
     const inicio = Date.now();
-    const r = await conferirCobrancasPix(db, mudo, { intervaloSegundos: 0, esperaInicialSegundos: 0, porVolta: 1000, esperaDoProvedorMs: 150 });
+    const r = await conferirCobrancasPix(db, mudo, { intervaloSegundos: 0, esperaInicialSegundos: 0, porVolta: TODA_A_FILA, esperaDoProvedorMs: 150 });
     expect(Date.now() - inicio).toBeLessThan(150 * (r.falhas + 2) + 3000);
     expect(r.falhas).toBeGreaterThanOrEqual(1);
     expect(r.pagas).toBe(0);
@@ -558,7 +560,7 @@ describe("banco que não responde (revisão)", () => {
   it("vencida expira mesmo com a consulta falhando (nunca como paga); o pagamento que o banco avisar depois vira alerta", async () => {
     const { pedidoId } = await pedidoEnviado([[920, 1]]);
     const c = await gerar(pedidoId);
-    const r = await conferirCobrancasPix(db, comErro, { intervaloSegundos: 0, esperaInicialSegundos: 0, porVolta: 1000, margemDeExpiracaoSegundos: -3600, esperaDoProvedorMs: 150 });
+    const r = await conferirCobrancasPix(db, comErro, { intervaloSegundos: 0, esperaInicialSegundos: 0, porVolta: TODA_A_FILA, margemDeExpiracaoSegundos: -3600, esperaDoProvedorMs: 150 });
     expect(r.falhas).toBeGreaterThanOrEqual(1);
     expect(r.expiradas).toBeGreaterThanOrEqual(1);
     expect((await verCobrancaPix(db, caixa, { id: c.id })).estado).toBe("expirada");

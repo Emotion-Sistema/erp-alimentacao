@@ -31,7 +31,7 @@ import {
   type Ator,
   type RevisaoDoPedidoOnline,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDeTeste, comBancoSoDoTeste, longeDaViradaDaFaixa, prepararDados } from "./apoio";
 
 let db: Banco;
 let gerente: Ator;
@@ -300,21 +300,38 @@ describe("disponibilidade, área, horário e limite", () => {
   it("pedido mínimo e limite de pedidos por faixa (cozinha cheia)", async () => {
     await salvarConfigDaLojaOnline(db, gerente, { ...REGRAS, pedidoMinimoCentavos: 5000 });
     expect((await revisar()).impedimentos).toContain("O pedido mínimo é R$ 50,00 em produtos. Faltam R$ 2,00.");
-    await salvarConfigDaLojaOnline(db, gerente, { ...REGRAS, limitePorFaixa: 2, faixaMinutos: 15 });
-    const contar = async () => (await verLojaOnline(db, gerente)).pedidosNaFaixa;
-    const antes = await contar();
-    // Dois pedidos do delivery nesta faixa (abertos agora, como o atendente faria; na E27, o pedido online pago).
-    const novos: number[] = [];
-    for (let i = antes; i < 2; i++)
-      novos.push((await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, canal, aberto_por) VALUES (${unidadeId}, 'retirada', 'delivery', ${gerente.usuarioId}) RETURNING id`.execute(db)).rows[0]!.id);
-    expect(await contar()).toBeGreaterThanOrEqual(2);
-    const cheia = await revisar();
-    expect(cheia.impedimentos.find((x) => x.startsWith("A cozinha está cheia agora."))).toMatch(/Tente de novo a partir das \d\d:\d\d\.$/);
-    expect((await cardapioOnline(db)).loja.cheia).toBe(true);
-    // Pedido cancelado não conta.
-    for (const id of novos) await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${id}, 'cancelado', ${gerente.usuarioId})`.execute(db);
-    if (antes === 0) expect((await revisar()).impedimentos.some((x) => x.startsWith("A cozinha está cheia"))).toBe(false);
-  });
+    // O limite por faixa, num banco só deste teste: a faixa conta TODOS os pedidos do delivery da loja na faixa de agora, e
+    // no banco de teste compartilhado os outros arquivos (em ordem sorteada) deixam ali quantos quiserem. Antes, com pedidos
+    // de outros na faixa, a conferência "cancelado não conta" era pulada. Aqui a faixa começa vazia e tudo é conferido.
+    await comBancoSoDoTeste(db, "cheia", async (bd) => {
+      const ger = await atorDoCargo(bd, "gerente_geral");
+      const u = ger.unidadeId!;
+      const categoria = (await salvarCategoria(bd, ger, { nome: `Cheia ${sufixo}` })).id;
+      const tipo = (await salvarTipoDeProducao(bd, ger, { nome: `Chapa cheia ${sufixo}`, area: "cozinha" })).id;
+      const p = (await salvarProduto(bd, ger, { nome: nome("Prato"), categoriaId: categoria, precoCentavos: 2000, tipoProducaoId: tipo, tempoPreparoMin: 10 })).id;
+      await salvarConfigDaLojaOnline(bd, ger, { ...REGRAS, limitePorFaixa: 2, faixaMinutos: 15 });
+      const revisarAqui = () => revisarPedidoOnline(bd, { chave: chave(), receber: "retirada", cliente: CLIENTE, itens: [{ produtoId: p, quantidade: 1 }] });
+      const cheia = (r: RevisaoDoPedidoOnline) => r.impedimentos.find((x) => x.startsWith("A cozinha está cheia agora."));
+      const contar = async () => (await verLojaOnline(bd, ger)).pedidosNaFaixa;
+      // Perto da virada da faixa (a contagem recomeça), espera a faixa nova: daqui até o fim leva poucos segundos.
+      await longeDaViradaDaFaixa(bd, u, 15);
+      expect(await contar()).toBe(0);
+      expect(cheia(await revisarAqui())).toBeUndefined();
+      // Dois pedidos do delivery nesta faixa (abertos agora, como o atendente faria; na E27, o pedido online pago).
+      const novos: number[] = [];
+      for (let i = 0; i < 2; i++)
+        novos.push((await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, canal, aberto_por) VALUES (${u}, 'retirada', 'delivery', ${ger.usuarioId}) RETURNING id`.execute(bd)).rows[0]!.id);
+      expect(await contar()).toBe(2);
+      expect(cheia(await revisarAqui())).toMatch(/Tente de novo a partir das \d\d:\d\d\.$/);
+      expect((await cardapioOnline(bd)).loja.cheia).toBe(true);
+      // Pedido cancelado não conta.
+      await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${novos[0]!}, 'cancelado', ${ger.usuarioId})`.execute(bd);
+      expect(await contar()).toBe(1);
+      expect(cheia(await revisarAqui())).toBeUndefined();
+      expect((await cardapioOnline(bd)).loja.cheia).toBe(false);
+    });
+    // O banco novo (uns 2 s) e, perto da virada da faixa, a espera da faixa nova (até 16 s).
+  }, 60_000);
 
   it("estimativa pela fila: a entrega soma o tempo do bairro e o prazo a mais", async () => {
     const retirada = await revisar({ receber: "retirada" });

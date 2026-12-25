@@ -34,7 +34,7 @@ import {
   verPedido,
   type Ator,
 } from "../src/index";
-import { atorDoCargo, bancoDeTeste, naMesmaJanela, prepararDados } from "./apoio";
+import { atorDoCargo, bancoDeTeste, dadosPessoaisNaResposta, naMesmaJanela, prepararDados } from "./apoio";
 
 let db: Banco;
 let gerente: Ator;
@@ -146,7 +146,10 @@ describe("cada celular é um cliente", () => {
     expect(vista.eu).toMatchObject({ rotulo: "Cliente 2", encerrou: false });
     expect(vista.naComanda.map((i) => [i.de, i.quantidade, i.meu])).toEqual([["Ana", 3, false], ["Atendente", 1, false]]);
     const json = JSON.stringify(vista);
-    expect(json).not.toContain(atendente.nome);
+    // O nome e o login do atendente: valor por valor, não texto na resposta inteira (o cardápio traz nomes de produtos criados
+    // por outros arquivos de teste, como o "Entregue atendente" do PR 426); fora do cardápio, nem dentro de outro texto.
+    expect(dadosPessoaisNaResposta(vista, { iguais: [atendente.nome, atendente.login] })).toEqual([]);
+    expect(dadosPessoaisNaResposta({ ...vista, cardapio: [] }, { contem: [atendente.nome] })).toEqual([]);
     // Pelos nomes dos campos (nomes de produtos de outros testes podem ter qualquer palavra).
     const campos = new Set(json.match(/"[A-Za-z_]+":/g));
     for (const proibido of ["custo", "ficha", "porcoes", "lancadoPor", "usuario"]) expect([...campos].some((c) => c.toLowerCase().includes(proibido.toLowerCase()))).toBe(false);

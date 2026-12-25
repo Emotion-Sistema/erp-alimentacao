@@ -77,6 +77,18 @@ Fatos:
 - **Log sem a mensagem do provedor (revisão, ajuste 7):** o log grava só o código do erro (`tempo_esgotado` ou
   `erro_do_provedor`), nunca a mensagem crua, que poderia trazer token ou dado do cartão.
 - **Resposta que não é desta devolução (revisão, ajuste 8):** sem efeito, mas fica no histórico (`desconhecida`).
+  Complemento de 26/12/2026 (PR 448, a fila não pode travar):
+  - Resposta sem efeito ao worker ou ao botão (de uma rodada antiga): a devolução vai para o **fim da fila** (próxima
+    consulta em 60 s), nunca fica na frente com a hora marcada antiga. Antes, 20 delas travavam todas as outras.
+  - **O provedor informa OUTRA devolução** para a nossa chave (o identificador não é o que ele deu quando pedimos): é
+    **falha** (`outra_devolucao`), com a mesma espera crescente; na 5ª seguida, para com o alerta "o provedor informou
+    outra devolução; confira no painel antes de tentar de novo". A rodada e a chave **nunca** mudam (o "Tentar de novo"
+    pede com a mesma), e o aviso assinado com a devolução pedida ainda confirma, mesmo com ela parada.
+  - **Erro ao gravar** a resposta do provedor (a transação voltou, nada mudou): conta como falha (`erro_ao_gravar`), em
+    outra transação, com a espera crescente e sem mudar rodada nem chave; na 5ª seguida, para com o alerta do erro ao
+    gravar.
+  - Só quem pegou a devolução a solta: a resposta atrasada de um worker cujo tempo de ocupado venceu não solta a
+    devolução que outro worker pegou depois.
 - **"Estornado" só com a confirmação do provedor:** a resposta dele ao pedido ou à consulta, ou o aviso assinado. O banco
   recusa marcar o pagamento como devolvido sem a devolução confirmada. Valor confirmado diferente do pago: não marca,
   para e alerta.

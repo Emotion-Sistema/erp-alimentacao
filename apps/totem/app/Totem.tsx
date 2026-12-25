@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { escolherFonte } from "../fonte";
+import { iniciarBatimento } from "../fonte/batimento";
 import type {
   CardapioDoTotem,
   CobrancaPix,
@@ -103,6 +104,8 @@ export function Totem() {
 
   // A fonte só existe no navegador (a fictícia lê o endereço da página).
   useEffect(() => setFonte(escolherFonte(window.location.search)), []);
+  // A batida do aparelho (PR T1b): só com a fonte de verdade; com a fictícia não liga.
+  useEffect(() => (fonte ? iniciarBatimento(fonte) : undefined), [fonte]);
 
   // A tela é desenhada em 1080 x 1920 e encaixada no aparelho.
   useEffect(() => {
