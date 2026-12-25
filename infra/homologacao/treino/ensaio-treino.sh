@@ -67,7 +67,7 @@ sql() { compose exec -T banco-treino psql -U postgres -d erp_treino -tA -v ON_ER
 ok "marca de treino, pessoas fictícias, pedidos com baixa pela ficha e dois de entrega para o motoboy"
 
 app="$(sed -n 's/^ERP_TREINO_SENHA_APP=//p' "$TEMP/segredos/treino.env")"
-como_app() { compose exec -T -e PGPASSWORD="$app" banco-treino psql -h 127.0.0.1 -U erp_app -d erp_treino -tA -v ON_ERROR_STOP=1 -c "$1"; }
+como_app() { PGPASSWORD="$app" compose exec -T -e PGPASSWORD banco-treino psql -h 127.0.0.1 -U erp_app -d erp_treino -tA -v ON_ERROR_STOP=1 -c "$1"; }
 como_app "DELETE FROM treino_registro" 2>/dev/null && falha "o aplicativo do treino conseguiu apagar"
 ok "o papel do aplicativo do treino não apaga"
 

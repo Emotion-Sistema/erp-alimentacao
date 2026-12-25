@@ -112,7 +112,7 @@ SEGREDOS_DO_ORIGINAL="$ERP_SEGREDOS"
 SEGREDOS_DO_RESTAURADO="$TEMP/erp-restaurado.env"
 escrever_segredos "$SEGREDOS_DO_RESTAURADO"
 [ "$(linhas_do_kit "$SEGREDOS_DO_RESTAURADO" | grep -cxFf <(echo "$KIT_ORIGINAL"))" = 0 ] || falha "o servidor novo devia nascer com chaves novas"
-for v in ERP_SENHA_POSTGRES ERP_SENHA_APP ERP_SENHA_WORKER ERP_SENHA_LOJA; do
+for v in ERP_SENHA_POSTGRES ERP_SENHA_APP ERP_SENHA_WORKER ERP_SENHA_LOJA ERP_SENHA_TOTEM; do
   [ "$(grep "^$v=" "$SEGREDOS_DO_RESTAURADO")" != "$(grep "^$v=" "$SEGREDOS_DO_ORIGINAL")" ] || falha "o servidor novo devia nascer com a senha $v nova"
 done
 { echo "----- só estas linhas de /opt/erp/segredos/erp.env -----"; echo "$KIT_ORIGINAL"; echo "-----"; } | colar_kit "$SEGREDOS_DO_RESTAURADO" 2>/dev/null || falha "colar o kit do original no servidor novo"
