@@ -228,6 +228,11 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
   return {
     ficticia: false,
 
+    async batimento(): Promise<void> {
+      // A rota da batida (POST /api/totem/batimento, com limite por totem e por IP; revisão do PR 440, B2) entra no T3a, com a
+      // ligação das telas a esta fonte. Até lá a batida não sai daqui (o relógio da batida só liga com esta fonte).
+    },
+
     async situacao(): Promise<SituacaoDoTotem> {
       const turno = turnoDoRelogio(new Date(agora()));
       try {

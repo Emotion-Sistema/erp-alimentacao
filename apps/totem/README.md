@@ -24,7 +24,8 @@ As rotas ficam em `app/api/totem/...` e só repassam para `servidor/rotas.ts` (r
 | `POST /api/totem/pagamento/[id]/cancelar` | Cancela o que ainda não foi pago |
 
 Toda rota (menos o pareamento) começa por `exigirTotem`. Banco: `DATABASE_URL_TOTEM` (desenvolvimento) ou o `DATABASE_URL` do contêiner (homologação), sempre no papel `erp_totem` (senha em
-`ERP_SENHA_TOTEM`, só no cofre); sem ela, o totem fica fora do ar. `ERP_TOTEM_UNIDADE`: a unidade deste servidor.
+`ERP_SENHA_TOTEM`, só no cofre); sem ela, o totem fica fora do ar. `ERP_TOTEM_UNIDADE`: a unidade deste servidor
+(na partida, `instrumentation.ts` confere que ela existe no banco; se não existe, o servidor não sobe; na homologação o `atualizar.sh` a deriva).
 `CONFIAR_PROXY=1` só atrás do nosso proxy (o IP do pareamento). A fonte real (`fonte/servidor.ts`) é ligada na montagem com
 `NEXT_PUBLIC_TOTEM_FONTE=servidor`; sem isso vale a fictícia. Ainda não vêm do servidor (PR que liga as telas): fotos,
 "Combina com", atalhos do almoço, cozinha cheia, chamar atendente, comprovante e os ingredientes para tirar.

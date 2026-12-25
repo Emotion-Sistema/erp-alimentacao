@@ -575,7 +575,8 @@ export const TABELAS_DO_TOTEM = {
     usuario: ["id", "nome", "ativo"],
     produto_foto: ["id", "produto_id", "ativa"],
     pedido: ["id", "unidade_id", "tipo", "mesa", "canal", "aberto_por", "aberto_em", "servico_porcento"],
-    pedido_item: ["id", "rodada_id", "produto_id", "quantidade", "escolha", "origem", "lancado_por", "lancado_em", "chave", "removido_por",
+    // Sem a chave do lançamento (3ª revisão do PR T2a, BAIXO 8): o totem não lança com chave (é a do carrinho de cada pedido).
+    pedido_item: ["id", "rodada_id", "produto_id", "quantidade", "escolha", "origem", "lancado_por", "lancado_em", "removido_por",
       "removido_em", "unitario_centavos", "total_centavos", "preco", "veio_de", "sessao_id", "removido_sessao"],
     pedido_fim: ["pedido_id", "situacao"],
     pedido_conta_evento: ["id", "pedido_id", "tipo"],
@@ -597,14 +598,17 @@ export const TABELAS_DO_TOTEM = {
     pedido: { inserir: ["unidade_id", "tipo", "canal", "nome", "aberto_por"], mudar: ["aberto_em"] },
     pedido_rodada: { inserir: null, mudar: null, ler: true },
     pedido_item: { inserir: null, mudar: null },
-    pedido_rodada_evento: { inserir: null },
+    // O horário do histórico, da reserva e do fim da reserva é sempre o do banco (RC-17; 3ª revisão do PR T2a, MÉDIO 2): o
+    // totem não grava a coluna `em`. O autor, os gatilhos da 0120 conferem (o autor técnico do totem).
+    pedido_rodada_evento: { inserir: ["rodada_id", "de", "para", "por"] },
     pedido_fim: { inserir: ["pedido_id", "situacao", "por"] },
     // O item do estoque que falta nasce vazio, só com o que diz qual é (revisão do PR T2a, MÉDIO 3; o gatilho confere também).
     estoque_item: { inserir: ["ingrediente_id", "preparo_id", "area_preparo"], mudar: ["atualizado_em"], ler: true },
     estoque_saldo: { mudar: ["quantidade"], ler: true },
-    estoque_reserva: { inserir: null, mudar: ["expira_em"], ler: true },
+    // A reserva: o "FOR UPDATE" pede a permissão de mudar o prazo; o gatilho recusa a mudança de verdade.
+    estoque_reserva: { inserir: ["rodada_id", "expira_em", "por"], mudar: ["expira_em"], ler: true },
     estoque_reserva_linha: { inserir: null, ler: true },
-    estoque_reserva_fim: { inserir: null, ler: true },
+    estoque_reserva_fim: { inserir: ["reserva_id", "situacao", "por"], ler: true },
     loja_pedido: { inserir: ["pedido_id", "chave", "receber", "subtotal_centavos", "taxa_entrega_centavos", "desconto_centavos", "total_centavos", "ponto_de_venda", "totem_id"] },
     loja_pagamento: { inserir: ["loja_pedido_id", "forma", "provedor", "valor_centavos"], mudar: ["estado", "txid", "copia_e_cola", "expira_em", "motivo", "encerrado_em"] },
     pix_simulador_cobranca: { inserir: ["txid", "valor_centavos", "expira_em"], ler: true },

@@ -455,8 +455,8 @@ Hipóteses (para o "ok" do responsável):
   próprio pedido.
 - **H39** Autor técnico `sistema.totem` em tudo do pedido do totem (abrir, itens, reserva, envio para a cozinha, cancelar e o
   vencido). A devolução automática segue com o autor da loja online (a máquina das devoluções é uma só).
-- **H40** Limites por aparelho: no máximo **2 pedidos esperando o Pix** por totem e **60 pedidos por hora** por totem (no banco,
-  sob a trava do totem), mais limites por minuto por aparelho nas rotas. Na conta da hora entram os que esperam o Pix e os
+- **H40** Limites por aparelho: no máximo **2 pedidos esperando o Pix** por totem (no código e também no banco) e **60 pedidos
+  por hora** por totem (só no código, contado sob a trava do totem), mais limites por minuto por aparelho nas rotas. Na conta da hora entram os que esperam o Pix e os
   pagos; cancelado, vencido e Pix que não foi gerado NÃO contam ("Pagar" e "Cancelar" repetidos não travam o totem; quem segura
   o estoque é o limite de 2 esperando o Pix). O máximo de unidades por pedido e a parte do livre que um pedido pode reservar são
   os mesmos da Loja online (Configurações, Loja online).
@@ -492,18 +492,36 @@ banco; a cobrança só é lida com o resumo do token do próprio totem; sem os t
 observação do estoque, valores da contagem). O servidor do totem falha fechado sem `ERP_TOTEM_UNIDADE` válida (e na produção
 ela é obrigatória).
 
+3ª revisão (26/12/2026), de novo com o papel `erp_totem`: o preço por variação (tamanho, adicional no mínimo e no máximo do
+grupo, combo com acréscimo, opção de outra parte, parte faltando) tem teste no banco; a versão do preço gravada no item tem de
+ser igual à remontada pelo banco, com os nomes (a equipe vê no detalhe o que o cliente pagou); a reserva segue a H56 abaixo; o
+autor é sempre `sistema.totem` (item, rodada, histórico da rodada, reserva e fim da reserva) e o horário é o do banco; o totem
+só solta a reserva depois de a cobrança deixar de esperar o Pix; fora de READ COMMITTED o totem não grava; o totem não lê a
+chave dos lançamentos. Na homologação, `ERP_TOTEM_UNIDADE` vem do `erp.env` ou é a única unidade da casa (o `atualizar.sh` para
+se houver mais de uma), e o servidor do totem não sobe se a unidade não existir. As hipóteses extras do T2a, que eram H50 a H52,
+viraram **H56 a H58** (a H50 a H55 são do T1b).
+
 Mais hipóteses (para o "ok"):
 - **H56** A linha da reserva que o papel do totem grava (quanto de cada insumo) NÃO é conferida no banco contra a ficha técnica:
   a conta da ficha (frações, combos, adicionais, preparos) mora no código. Risco aceito: um servidor do totem adulterado
-  poderia reservar mais insumo do que o pedido precisa (segura o estoque por até 20 minutos; nunca baixa nem cria estoque, e o
-  teto da parte do livre continua no código). A baixa de verdade, no envio, é sempre pela ficha (gestão e worker).
+  poderia reservar mais insumo do que o pedido precisa. O que o banco garante (3ª revisão): a linha só entra na reserva criada
+  na mesma transação; a reserva só nasce no pedido criado nessa transação ou no pedido do totem que espera o Pix e não terminou;
+  **uma reserva ativa por rodada**; no máximo **25 minutos** (o "Pagar" pede 20: 15 do Pix mais 5 de folga); e todo pedido que
+  o totem abre termina a transação com a cobrança, que conta nos **2 esperando o Pix por totem**. Assim, no pior caso, o
+  estoque fica preso por 2 pedidos por totem pareado, por até 25 minutos. O que fica SÓ no código: a quantidade de cada linha
+  (a ficha) e o teto da parte do livre. Ele nunca baixa nem cria estoque; a baixa de verdade, no envio, é sempre pela ficha
+  (gestão e worker).
 - **H57** O papel do totem não prova no banco QUAL totem está falando ao gravar (o `totem_id` do pedido e a mudança da cobrança
   para "aguardando" ou "falhou"): o servidor do totem recebe os tokens de todos os aparelhos. Risco aceito: um servidor do totem
   adulterado poderia gravar pedido em nome de outro totem da mesma casa ou encerrar a cobrança de outro totem que ainda espera o
   Pix (o cliente veria o Pix vencer; se pagasse, a devolução automática devolve). A LEITURA da cobrança já exige o token.
 - **H58** Risco residual do servidor do totem invadido (com a senha do `erp_totem`): ele lê o cardápio, a fila da cozinha e o nome
-  da equipe; grava pedidos do totem, reservas por até 20 minutos e cobranças Pix (que só o provedor confirma). Ele NÃO marca
-  Pago, não manda nada para a cozinha, não baixa nem cria estoque, não lê dados de clientes (chave, contato, nome, observações,
-  Pix dos outros), não mexe em comanda do salão nem em pedido online, e não apaga nada. Defesas: a senha do papel só no
-  servidor (`ERP_SENHA_TOTEM`), o servidor do totem separado da gestão, limites por aparelho e no banco (2 esperando o Pix, 60
-  por hora), e a conferência diária com o extrato (H28, fase T6).
+  da equipe; grava pedidos do totem (cada item no preço da loja, com a versão do preço igual à do banco), reservas e cobranças
+  Pix (que só o provedor confirma). Ele NÃO marca Pago, não manda nada para a cozinha, não baixa nem cria estoque, não lê dados
+  de clientes (chave do carrinho e do lançamento, contato, nome, observações, Pix dos outros), não mexe em comanda do salão nem
+  em pedido online, não grava outro autor nem outro horário (sempre `sistema.totem` e a hora do banco) e não apaga nada.
+  Defesas **no banco**: o papel com o mínimo, os gatilhos da 0120, no máximo **2 cobranças esperando o Pix por totem** (só em
+  READ COMMITTED; fora dele, o banco recusa a gravação), reserva de no máximo **25 minutos**, uma por rodada. Defesas **só no
+  código** (o servidor invadido pularia): **60 pedidos por hora por totem**, os limites por minuto das rotas, a quantidade de
+  cada linha da reserva e o teto da parte do livre. Fora dos dois: a senha do papel só no servidor (`ERP_SENHA_TOTEM`), o
+  servidor do totem separado da gestão e a conferência diária com o extrato (H28, fase T6).

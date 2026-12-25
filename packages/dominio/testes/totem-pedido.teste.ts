@@ -45,6 +45,7 @@ import {
   salvarCategoria,
   salvarConfigDaLojaOnline,
   salvarFicha,
+  salvarGrupoDeAdicionais,
   salvarIngrediente,
   salvarProduto,
   salvarTipoDeProducao,
@@ -622,6 +623,8 @@ describe("revisão do PR T2a: o papel do totem só alcança o próprio pedido (A
       "SELECT conta_id FROM loja_pedido LIMIT 1",
       "SELECT nome FROM pedido LIMIT 1",
       "SELECT observacao FROM pedido_item LIMIT 1",
+      // A chave do lançamento (3ª revisão do PR T2a, BAIXO 8).
+      "SELECT chave FROM pedido_item LIMIT 1",
       "SELECT cliente FROM pedido_item LIMIT 1",
       "SELECT descricao FROM producao_ticket_item LIMIT 1",
       "SELECT txid FROM loja_pagamento LIMIT 1",
@@ -779,7 +782,7 @@ describe("2ª revisão do PR T2a: preço, pedido fantasma, estoque, falta na coz
     expect(await conferirEstoque(db)).toEqual([]);
   });
 
-  it("MÉDIO 4 (S6): o pedido do totem pago não vai para a cozinha com falta no estoque, mesmo sem a liberação gravada", async () => {
+  it("MÉDIO 4 (S6; 3ª revisão, BAIXO 4): o pedido do totem pago não vai para a cozinha com falta no estoque, mesmo sem a liberação gravada", async () => {
     const b = await base("1");
     const cob = await pagar(corpo(b.prato, 1));
     const x = await daCobranca(cob.cobrancaId);
@@ -793,14 +796,25 @@ describe("2ª revisão do PR T2a: preço, pedido fantasma, estoque, falta na coz
     await expect(
       db.transaction().execute(async (trx) => {
         // O pagamento confirmado (o que o aviso grava) e um envio que aceita a falta, com a recusa da liberação desligada SÓ
-        // nesta transação: sobra o gatilho da ida para a cozinha (totem_rodada_sem_falta).
+        // nesta transação. Depois do envio, a linha da liberação sai (o "nada se apaga" também desligado só aqui): sobra a
+        // falta no movimento, que só o gatilho da ida para a cozinha (totem_rodada_sem_falta, no fim da transação) recusa.
         await sql`ALTER TABLE pedido_rodada_liberacao DISABLE TRIGGER pedido_rodada_liberacao_do_totem`.execute(trx);
+        await sql`ALTER TABLE pedido_rodada_liberacao DISABLE TRIGGER pedido_rodada_liberacao_imutavel`.execute(trx);
         await sql`UPDATE loja_pagamento SET estado = 'pago', motivo = 'pago', id_pagamento = ${`SIM${randomUUID().replace(/-/g, "").slice(0, 20)}`}, valor_pago_centavos = valor_centavos,
           pago_em = clock_timestamp(), encerrado_em = clock_timestamp() WHERE id = ${cob.cobrancaId}`.execute(trx);
         await sql`INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, valor_centavos, chave, por, loja_pagamento_id)
           VALUES (${x.pedido}, NULL, 'pix', 2500, ${`loja-pagamento-${cob.cobrancaId}`}, NULL, ${cob.cobrancaId})`.execute(trx);
         const ator = await atorDoTotemTecnico(trx, totem.unidadeId);
         await enviarRodadaNaTrx(trx, ator, { pedidoId: x.pedido, rodadaId: rodada }, { id: gerente.usuarioId, nome: gerente.nome, cargo: "gerente_geral" });
+        await sql`DELETE FROM pedido_rodada_liberacao WHERE rodada_id = ${rodada}`.execute(trx);
+        // Os gatilhos voltam antes do fim da transação (a recusa vem no fim, pelo gatilho adiado).
+        await sql`ALTER TABLE pedido_rodada_liberacao ENABLE TRIGGER pedido_rodada_liberacao_do_totem`.execute(trx);
+        await sql`ALTER TABLE pedido_rodada_liberacao ENABLE TRIGGER pedido_rodada_liberacao_imutavel`.execute(trx);
+        // O cenário é o certo: sem liberação, com falta no movimento.
+        const cena = (await sql<{ lib: number; falta: number }>`SELECT
+          (SELECT count(*)::int FROM pedido_rodada_liberacao WHERE rodada_id = ${rodada}) AS lib,
+          (SELECT count(*)::int FROM estoque_movimento_item mi JOIN pedido_rodada r ON r.movimento_id = mi.movimento_id WHERE r.id = ${rodada} AND mi.faltou > 0) AS falta`.execute(trx)).rows[0]!;
+        expect(cena).toEqual({ lib: 0, falta: 1 });
       }),
     ).rejects.toThrow(/só vai para a cozinha com todo o estoque/);
     expect(await efeitos(x.pedido)).toMatchObject({ baixas: 0, movimentos: 0, tickets: 0 });
@@ -836,3 +850,367 @@ describe("2ª revisão do PR T2a: preço, pedido fantasma, estoque, falta na coz
   });
 });
 
+
+describe("3ª revisão do PR T2a: o preço por variação, a versão com os nomes, a reserva, o autor e o isolamento (papel erp_totem)", () => {
+  type Item = { produtoId: number; quantidade?: number; escolha: Record<string, unknown>; preco: Record<string, unknown>; unitario?: number };
+  type Gravado = { pedidoId: number; rodadaId: number; cobrancaId: number | null };
+  let refri: { id: number; lata: number; grande: number };
+  let suco: number;
+  let lanche: number;
+  let lancheComExtra: number;
+  let bacon: number;
+  let queijo: number;
+  let combo: { id: number; lanche: { parte: number; opcao: number }; bebida: { parte: number; refri: number; suco: number } };
+  let outroCombo: { parte: number; opcao: number };
+  let autor: number;
+
+  beforeAll(async () => {
+    const r = await salvarProduto(db, gerente, { nome: nome("Refri"), categoriaId: cat, precoCentavos: 600, tamanhos: [{ nome: "Lata", acrescimoCentavos: 0 }, { nome: "600 ml", acrescimoCentavos: 300 }] });
+    refri = { id: r.id, lata: r.tamanhos[0]!.id, grande: r.tamanhos[1]!.id };
+    suco = (await salvarProduto(db, gerente, { nome: nome("Suco"), categoriaId: cat, precoCentavos: 900 })).id;
+    lanche = (await salvarProduto(db, gerente, { nome: nome("X-Burguer"), categoriaId: cat, precoCentavos: 2500 })).id;
+    // Um grupo com mínimo 1 e máximo 2 escolhas.
+    const g = await salvarGrupoDeAdicionais(db, gerente, { nome: nome("Extra"), minimo: 1, maximo: 2, itens: [{ nome: "Bacon", precoCentavos: 500, maximoPorItem: 2 }, { nome: "Queijo", precoCentavos: 300 }] });
+    bacon = g.itens[0]!.id;
+    queijo = g.itens[1]!.id;
+    lancheComExtra = (await salvarProduto(db, gerente, { nome: nome("X-Extra"), categoriaId: cat, precoCentavos: 2500, gruposAdicionais: [g.id] })).id;
+    const c = await salvarProduto(db, gerente, {
+      nome: nome("Combo X"),
+      categoriaId: cat,
+      precoCentavos: 3200,
+      precoDeliveryCentavos: 3500,
+      combo: {
+        partes: [
+          { nome: "Lanche", opcoes: [{ produtoId: lanche, acrescimoCentavos: 0 }] },
+          { nome: "Bebida", opcoes: [{ produtoId: refri.id, tamanhoId: refri.lata, acrescimoCentavos: 0 }, { produtoId: suco, acrescimoCentavos: 300, acrescimoDeliveryCentavos: 400 }] },
+        ],
+      },
+    });
+    const [p0, p1] = c.combo!.partes;
+    combo = { id: c.id, lanche: { parte: p0!.id, opcao: p0!.opcoes[0]!.id }, bebida: { parte: p1!.id, refri: p1!.opcoes[0]!.id, suco: p1!.opcoes[1]!.id } };
+    const o = await salvarProduto(db, gerente, { nome: nome("Combo Y"), categoriaId: cat, precoCentavos: 100, combo: { partes: [{ nome: "A", opcoes: [{ produtoId: suco, acrescimoCentavos: 0 }] }] } });
+    outroCombo = { parte: o.combo!.partes[0]!.id, opcao: o.combo!.partes[0]!.opcoes[0]!.id };
+    autor = (await sql<{ id: number }>`SELECT id FROM totem_autor_tecnico()`.execute(db)).rows[0]!.id;
+  });
+
+  /** A versão do preço da LOJA que o domínio grava (o cálculo de verdade). */
+  const precoDe = async (produtoId: number, escolha: Record<string, unknown>) => (await calcularPrecoDoItem(db, produtoId, "loja", escolha as never)) as unknown as Record<string, unknown>;
+  const comboCom = (bebida: "refri" | "suco") => ({ combo: [{ parteId: combo.lanche.parte, opcaoId: combo.lanche.opcao }, { parteId: combo.bebida.parte, opcaoId: combo.bebida[bebida] }] });
+
+  /**
+   * Grava DIRETO no papel do totem (como um servidor do totem adulterado, sem o domínio), numa transação: o pedido, a rodada,
+   * os itens com a escolha e a versão do preço dadas, o pedido do totem e a cobrança em "criando". `antes` roda no meio (antes
+   * do pedido do totem), para mexer na reserva.
+   */
+  async function gravarComoTotem(itens: Item[], o: { cobrar?: boolean; antes?: (trx: Banco, g: { pedidoId: number; rodadaId: number }) => Promise<void> } = {}): Promise<Gravado> {
+    return totemDb.transaction().execute(async (trx) => {
+      const pedidoId = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, canal, aberto_por) VALUES (${totem.unidadeId}, 'balcao', 'loja', ${autor}) RETURNING id`.execute(trx)).rows[0]!.id;
+      const rodadaId = (await sql<{ id: number }>`INSERT INTO pedido_rodada (pedido_id, numero, criada_por) VALUES (${pedidoId}, 1, ${autor}) RETURNING id`.execute(trx)).rows[0]!.id;
+      let soma = 0;
+      for (const i of itens) {
+        const q = i.quantidade ?? 1;
+        const u = i.unitario ?? (i.preco.unitarioCentavos as number);
+        soma += u * q;
+        await sql`INSERT INTO pedido_item (rodada_id, produto_id, quantidade, escolha, lancado_por, unitario_centavos, total_centavos, preco)
+          VALUES (${rodadaId}, ${i.produtoId}, ${q}, ${JSON.stringify(i.escolha)}::jsonb, ${autor}, ${u}, ${u * q}, ${JSON.stringify(i.preco)}::jsonb)`.execute(trx);
+      }
+      if (o.antes) await o.antes(trx, { pedidoId, rodadaId });
+      const lo = (await sql<{ id: number }>`INSERT INTO loja_pedido (pedido_id, chave, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, total_centavos, ponto_de_venda, totem_id)
+        VALUES (${pedidoId}, ${`totem-${randomUUID()}`}, 'retirada', ${soma}, 0, 0, ${soma}, 'totem', ${totem.id}) RETURNING id`.execute(trx)).rows[0]!.id;
+      const cobrancaId =
+        o.cobrar === false ? null : (await sql<{ id: number }>`INSERT INTO loja_pagamento (loja_pedido_id, forma, provedor, valor_centavos) VALUES (${lo}, 'pix', 'simulador', ${soma}) RETURNING id`.execute(trx)).rows[0]!.id;
+      return { pedidoId, rodadaId, cobrancaId };
+    });
+  }
+  /** O caso certo passa (e é cancelado em seguida, para não contar nos 2 esperando o Pix). */
+  async function aceito(itens: Item[]) {
+    const g = await gravarComoTotem(itens);
+    expect(g.cobrancaId).toEqual(expect.any(Number));
+    await cancelarNoTotem(totemDb, totem, g.cobrancaId, pixDoTotem);
+    return g;
+  }
+  const precoRecusado = /não é o da loja/;
+  /** Uma reserva (com uma linha) gravada pelo papel do totem, na transação dada. */
+  async function reservar(trx: Banco, rodadaId: number, item: number, o: { minutos?: number; por?: number } = {}) {
+    const r = (await sql<{ id: number }>`INSERT INTO estoque_reserva (rodada_id, expira_em, por)
+      VALUES (${rodadaId}, clock_timestamp() + make_interval(mins => ${o.minutos ?? 20}), ${o.por ?? autor}) RETURNING id`.execute(trx)).rows[0]!.id;
+    await sql`INSERT INTO estoque_reserva_linha (reserva_id, item_id, area, quantidade) VALUES (${r}, ${item}, 'cozinha', 1)`.execute(trx);
+    return r;
+  }
+  const reservasAtivas = async (rodadaId: number) =>
+    (await sql<{ n: number }>`SELECT count(*)::int AS n FROM estoque_reserva r WHERE r.rodada_id = ${rodadaId} AND r.expira_em > clock_timestamp()
+      AND NOT EXISTS (SELECT 1 FROM estoque_reserva_fim f WHERE f.reserva_id = r.id)`.execute(db)).rows[0]!.n;
+  const rodadaDe = async (pedidoId: number) => (await sql<{ id: number }>`SELECT id FROM pedido_rodada WHERE pedido_id = ${pedidoId}`.execute(db)).rows[0]!.id;
+  const reservaDe = async (pedidoId: number) =>
+    (await sql<{ id: number }>`SELECT r.id FROM estoque_reserva r JOIN pedido_rodada d ON d.id = r.rodada_id WHERE d.pedido_id = ${pedidoId} ORDER BY r.id DESC LIMIT 1`.execute(db)).rows[0]!.id;
+
+  it("MÉDIO 1, tamanho: o 600 ml no preço dele passa; no preço da lata, ou sem tamanho, recusado", async () => {
+    const certo = await precoDe(refri.id, { tamanhoId: refri.grande });
+    expect(certo.unitarioCentavos).toBe(900);
+    await aceito([{ produtoId: refri.id, escolha: { tamanhoId: refri.grande }, preco: certo }]);
+    const daLata = await precoDe(refri.id, { tamanhoId: refri.lata });
+    await expect(gravarComoTotem([{ produtoId: refri.id, escolha: { tamanhoId: refri.grande }, preco: daLata }])).rejects.toThrow(precoRecusado);
+    await expect(gravarComoTotem([{ produtoId: refri.id, escolha: { tamanhoId: refri.grande }, preco: { ...certo, unitarioCentavos: 600 }, unitario: 600 }])).rejects.toThrow(precoRecusado);
+    await expect(gravarComoTotem([{ produtoId: refri.id, escolha: {}, preco: daLata }])).rejects.toThrow(precoRecusado);
+  });
+
+  it("MÉDIO 1, adicional: dentro do mínimo e do máximo do grupo passa; de graça, abaixo do mínimo ou acima do máximo, recusado", async () => {
+    const umBacon = await precoDe(lancheComExtra, { adicionais: [{ id: bacon, quantidade: 1 }] });
+    expect(umBacon.unitarioCentavos).toBe(3000);
+    await aceito([{ produtoId: lancheComExtra, escolha: { adicionais: [{ id: bacon, quantidade: 1 }] }, preco: umBacon }]);
+    // O máximo do grupo (2 escolhas: bacon e queijo).
+    const noMaximo = await precoDe(lancheComExtra, { adicionais: [{ id: bacon, quantidade: 1 }, { id: queijo, quantidade: 1 }] });
+    expect(noMaximo.unitarioCentavos).toBe(3300);
+    await aceito([{ produtoId: lancheComExtra, escolha: { adicionais: [{ id: bacon, quantidade: 1 }, { id: queijo, quantidade: 1 }] }, preco: noMaximo }]);
+    // O bacon de graça (o item no preço do lanche sem nada).
+    const deGraca = { ...umBacon, unitarioCentavos: 2500, adicionais: [{ ...(umBacon.adicionais as object[])[0]!, unitarioCentavos: 0, totalCentavos: 0 }] };
+    await expect(gravarComoTotem([{ produtoId: lancheComExtra, escolha: { adicionais: [{ id: bacon, quantidade: 1 }] }, preco: deGraca }])).rejects.toThrow(precoRecusado);
+    // Abaixo do mínimo (nenhum adicional, no preço do lanche sem nada).
+    await expect(gravarComoTotem([{ produtoId: lancheComExtra, escolha: { adicionais: [] }, preco: { ...umBacon, unitarioCentavos: 2500, adicionais: [] } }])).rejects.toThrow(precoRecusado);
+    // Acima do máximo (3 escolhas no grupo de no máximo 2), com a conta certa dos três.
+    const tres = { ...noMaximo, unitarioCentavos: 3800, adicionais: [{ ...(noMaximo.adicionais as object[])[0]!, quantidade: 2, totalCentavos: 1000 }, (noMaximo.adicionais as object[])[1]!] };
+    await expect(gravarComoTotem([{ produtoId: lancheComExtra, escolha: { adicionais: [{ id: bacon, quantidade: 2 }, { id: queijo, quantidade: 1 }] }, preco: tres }])).rejects.toThrow(precoRecusado);
+  });
+
+  it("MÉDIO 1, combo: com o acréscimo da opção passa; no preço da outra opção, com a parte de outro combo ou faltando parte, recusado", async () => {
+    const comSuco = await precoDe(combo.id, comboCom("suco"));
+    expect(comSuco.unitarioCentavos).toBe(3500);
+    await aceito([{ produtoId: combo.id, escolha: comboCom("suco"), preco: comSuco }]);
+    const comRefri = await precoDe(combo.id, comboCom("refri"));
+    await expect(gravarComoTotem([{ produtoId: combo.id, escolha: comboCom("suco"), preco: comRefri }])).rejects.toThrow(precoRecusado);
+    await expect(
+      gravarComoTotem([{ produtoId: combo.id, escolha: comboCom("suco"), preco: { ...comSuco, unitarioCentavos: 3200, combo: (comSuco.combo as object[]).map((x) => ({ ...x, acrescimoCentavos: 0 })) } }]),
+    ).rejects.toThrow(precoRecusado);
+    const comOutraParte = { combo: [{ parteId: combo.lanche.parte, opcaoId: combo.lanche.opcao }, { parteId: outroCombo.parte, opcaoId: outroCombo.opcao }] };
+    await expect(gravarComoTotem([{ produtoId: combo.id, escolha: comOutraParte, preco: comRefri }])).rejects.toThrow(precoRecusado);
+    const faltaParte = { combo: [{ parteId: combo.lanche.parte, opcaoId: combo.lanche.opcao }] };
+    await expect(gravarComoTotem([{ produtoId: combo.id, escolha: faltaParte, preco: { ...comRefri, combo: (comRefri.combo as object[]).slice(0, 1) } }])).rejects.toThrow(precoRecusado);
+  });
+
+  it("BAIXO 6: a versão do preço tem os nomes do banco: o produto da parte, a parte, o tamanho e o adicional trocados, recusados", async () => {
+    const comSuco = await precoDe(combo.id, comboCom("suco"));
+    const partes = comSuco.combo as { produtoId: number; produto: string; parte: string }[];
+    // O suco gravado como se fosse o lanche (o preço certo; a equipe veria outro produto no detalhe).
+    const trocado = { ...comSuco, combo: partes.map((x) => (x.produtoId === suco ? { ...x, produtoId: lanche, produto: "X-Burguer" } : x)) };
+    await expect(gravarComoTotem([{ produtoId: combo.id, escolha: comboCom("suco"), preco: trocado }])).rejects.toThrow(precoRecusado);
+    await expect(gravarComoTotem([{ produtoId: combo.id, escolha: comboCom("suco"), preco: { ...comSuco, combo: partes.map((x) => ({ ...x, produto: "Outro" })) } }])).rejects.toThrow(precoRecusado);
+    await expect(gravarComoTotem([{ produtoId: combo.id, escolha: comboCom("suco"), preco: { ...comSuco, combo: partes.map((x) => ({ ...x, parte: "Outra" })) } }])).rejects.toThrow(precoRecusado);
+    const grande = await precoDe(refri.id, { tamanhoId: refri.grande });
+    await expect(
+      gravarComoTotem([{ produtoId: refri.id, escolha: { tamanhoId: refri.grande }, preco: { ...grande, tamanho: { ...(grande.tamanho as object), nome: "2 litros" } } }]),
+    ).rejects.toThrow(precoRecusado);
+    const umBacon = await precoDe(lancheComExtra, { adicionais: [{ id: bacon, quantidade: 1 }] });
+    await expect(
+      gravarComoTotem([{ produtoId: lancheComExtra, escolha: { adicionais: [{ id: bacon, quantidade: 1 }] }, preco: { ...umBacon, adicionais: [{ ...(umBacon.adicionais as object[])[0]!, nome: "Picanha" }] } }]),
+    ).rejects.toThrow(precoRecusado);
+    // O certo passa (a recusa acima é dos nomes).
+    await aceito([{ produtoId: combo.id, escolha: comboCom("suco"), preco: comSuco }]);
+  });
+
+  it("MÉDIO 2 (S2, S7): o totem não reserva no pedido cancelado e não solta a reserva do pedido de outro totem que espera o Pix", async () => {
+    const b = await base("10");
+    const c = await pagar(corpo(b.prato, 1));
+    await cancelarNoTotem(totemDb, totem, c.cobrancaId, pixDoTotem);
+    const cancelada = await rodadaDe((await daCobranca(c.cobrancaId)).pedido);
+    await expect(totemDb.transaction().execute((trx) => reservar(trx, cancelada, b.item, { minutos: 20 }))).rejects.toThrow(/só mexe no próprio pedido/);
+    expect(await reservasAtivas(cancelada)).toBe(0);
+    // O pedido de OUTRO totem esperando o Pix: a reserva dele fica.
+    const outro = await novoTotem();
+    const d = await pagar(corpo(b.prato, 1), outro);
+    const doOutro = (await daCobranca(d.cobrancaId)).pedido;
+    await expect(sql`INSERT INTO estoque_reserva_fim (reserva_id, situacao, por) VALUES (${await reservaDe(doOutro)}, 'solta', ${autor})`.execute(totemDb)).rejects.toThrow(/só mexe no próprio pedido/);
+    expect(await reservasAtivas(await rodadaDe(doOutro))).toBe(1);
+    // O cancelar de verdade (a cobrança deixa de esperar o Pix e, na mesma transação, a reserva é solta) continua passando.
+    await cancelarNoTotem(totemDb, outro, d.cobrancaId, pixDoTotem);
+    expect(await saldos(b)).toEqual({ F: 10, R: 0, L: 10 });
+  });
+
+  it("MÉDIO 2 (S8): o pedido do totem sem a cobrança é recusado no fim da transação; nada fica reservado", async () => {
+    const b = await base("5");
+    const certo = await precoDe(b.prato, {});
+    await expect(
+      gravarComoTotem([{ produtoId: b.prato, quantidade: 5, escolha: {}, preco: certo }], { cobrar: false, antes: async (trx, g) => void (await reservar(trx, g.rodadaId, b.item)) }),
+    ).rejects.toThrow(/com a cobrança/);
+    expect(await saldos(b)).toEqual({ F: 5, R: 0, L: 5 });
+  });
+
+  it("MÉDIO 2 (S4, S5): o autor é sempre o técnico do totem: na rodada, no item, no histórico, na reserva e no fim da reserva", async () => {
+    const b = await base("10");
+    const certo = await precoDe(b.prato, {});
+    const autorFalso = /autor técnico do totem/;
+    const pedidoNovo = async (trx: Banco) => (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, canal, aberto_por) VALUES (${totem.unidadeId}, 'balcao', 'loja', ${autor}) RETURNING id`.execute(trx)).rows[0]!.id;
+    const rodadaNova = async (trx: Banco, por = autor) => (await sql<{ id: number }>`INSERT INTO pedido_rodada (pedido_id, numero, criada_por) VALUES (${await pedidoNovo(trx)}, 1, ${por}) RETURNING id`.execute(trx)).rows[0]!.id;
+    await expect(totemDb.transaction().execute((trx) => rodadaNova(trx, gerente.usuarioId))).rejects.toThrow(autorFalso);
+    await expect(
+      totemDb.transaction().execute(async (trx) => {
+        await sql`INSERT INTO pedido_item (rodada_id, produto_id, quantidade, escolha, lancado_por, unitario_centavos, total_centavos, preco)
+          VALUES (${await rodadaNova(trx)}, ${b.prato}, 1, '{}'::jsonb, ${gerente.usuarioId}, 2500, 2500, ${JSON.stringify(certo)}::jsonb)`.execute(trx);
+      }),
+    ).rejects.toThrow(autorFalso);
+    await expect(
+      totemDb.transaction().execute(async (trx) => {
+        await sql`INSERT INTO pedido_rodada_evento (rodada_id, de, para, por) VALUES (${await rodadaNova(trx)}, NULL, 'aberta', ${gerente.usuarioId})`.execute(trx);
+      }),
+    ).rejects.toThrow(autorFalso);
+    await expect(totemDb.transaction().execute(async (trx) => reservar(trx, await rodadaNova(trx), b.item, { por: gerente.usuarioId }))).rejects.toThrow(autorFalso);
+    await expect(
+      totemDb.transaction().execute(async (trx) => {
+        const r = await reservar(trx, await rodadaNova(trx), b.item);
+        await sql`INSERT INTO estoque_reserva_fim (reserva_id, situacao, por) VALUES (${r}, 'solta', ${gerente.usuarioId})`.execute(trx);
+      }),
+    ).rejects.toThrow(autorFalso);
+    // Num pedido do totem gravado, o histórico falso da rodada também (S5).
+    const c = await pagar(corpo(b.prato, 1));
+    const rodada = await rodadaDe((await daCobranca(c.cobrancaId)).pedido);
+    await expect(sql`INSERT INTO pedido_rodada_evento (rodada_id, de, para, por) VALUES (${rodada}, 'aberta', 'aberta', ${gerente.usuarioId})`.execute(totemDb)).rejects.toThrow(autorFalso);
+    // O horário é sempre o do banco: o totem não grava a coluna "em".
+    await expect(sql`INSERT INTO pedido_rodada_evento (rodada_id, de, para, por, em) VALUES (${rodada}, 'aberta', 'aberta', ${autor}, now() - interval '1 day')`.execute(totemDb)).rejects.toThrow(negado);
+    await cancelarNoTotem(totemDb, totem, c.cobrancaId, pixDoTotem);
+  });
+
+  it("MÉDIO 2: a reserva do totem dura no máximo 25 minutos, não muda de prazo, é uma por rodada e a linha só entra na reserva nova", async () => {
+    const b = await base("10");
+    const certo = await precoDe(b.prato, {});
+    await expect(
+      gravarComoTotem([{ produtoId: b.prato, escolha: {}, preco: certo }], { antes: async (trx, g) => void (await reservar(trx, g.rodadaId, b.item, { minutos: 26 })) }),
+    ).rejects.toThrow(/no máximo 25 minutos/);
+    const ok = await gravarComoTotem([{ produtoId: b.prato, escolha: {}, preco: certo }], { antes: async (trx, g) => void (await reservar(trx, g.rodadaId, b.item, { minutos: 24 })) });
+    await cancelarNoTotem(totemDb, totem, ok.cobrancaId, pixDoTotem);
+    // Um pedido do totem esperando o Pix, com a reserva do "Pagar".
+    const c = await pagar(corpo(b.prato, 1));
+    const pedido = (await daCobranca(c.cobrancaId)).pedido;
+    const rodada = await rodadaDe(pedido);
+    const reserva = await reservaDe(pedido);
+    await expect(sql`UPDATE estoque_reserva SET expira_em = expira_em + interval '30 minutes' WHERE id = ${reserva}`.execute(totemDb)).rejects.toThrow(/não pode ser alterad/);
+    await expect(totemDb.transaction().execute((trx) => reservar(trx, rodada, b.item, { minutos: 10 }))).rejects.toThrow(/só mexe no próprio pedido/);
+    await expect(sql`INSERT INTO estoque_reserva_linha (reserva_id, item_id, area, quantidade) VALUES (${reserva}, ${b.item}, 'cozinha', 5)`.execute(totemDb)).rejects.toThrow(/só mexe no próprio pedido/);
+    expect(await saldos(b)).toEqual({ F: 10, R: 1, L: 9 });
+    // Sem reserva ativa (a gerência soltou), o pedido que espera o Pix pode reservar de novo, mas UMA vez, também com dois ao
+    // mesmo tempo (a trava da rodada).
+    await sql`INSERT INTO estoque_reserva_fim (reserva_id, situacao, por) VALUES (${reserva}, 'solta', ${gerente.usuarioId})`.execute(db);
+    const juntos = await Promise.allSettled(
+      [0, 1].map(() =>
+        totemDb.transaction().execute(async (trx) => {
+          await reservar(trx, rodada, b.item, { minutos: 10 });
+          await sql`SELECT pg_sleep(0.5)`.execute(trx);
+        }),
+      ),
+    );
+    expect(juntos.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+    expect(String((juntos.find((x) => x.status === "rejected") as PromiseRejectedResult).reason)).toMatch(/só mexe no próprio pedido/);
+    expect(await reservasAtivas(rodada)).toBe(1);
+    await cancelarNoTotem(totemDb, totem, c.cobrancaId, pixDoTotem);
+    expect(await saldos(b)).toEqual({ F: 10, R: 0, L: 10 });
+  });
+
+  it("MÉDIO 2: o totem não muda o pedido depois de aberto (nem o horário de abertura, nem o de outra pessoa; o pedido é imutável)", async () => {
+    const b = await base("10");
+    const c = await pagar(corpo(b.prato, 1));
+    const pedido = (await daCobranca(c.cobrancaId)).pedido;
+    await expect(sql`UPDATE pedido SET aberto_em = aberto_em - interval '1 day' WHERE id = ${pedido}`.execute(totemDb)).rejects.toThrow(/não pode ser alterad/);
+    const salao = await abrirPedido(db, atendente, { tipo: "balcao" });
+    await expect(sql`UPDATE pedido SET aberto_em = aberto_em - interval '1 day' WHERE id = ${salao.pedidoId}`.execute(totemDb)).rejects.toThrow(/não pode ser alterad/);
+    await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${salao.pedidoId}, 'cancelado', ${gerente.usuarioId})`.execute(db);
+    await cancelarNoTotem(totemDb, totem, c.cobrancaId, pixDoTotem);
+  });
+
+  it("MÉDIO 3: fora de READ COMMITTED o totem não grava: três cobranças juntas em REPEATABLE READ, nenhuma; nem o pedido", async () => {
+    const b = await base("10");
+    for (let i = 0; i < 3; i++) await pedidoDoTotemDireto(b.prato, "loja");
+    const semCobranca = (await sql<{ id: number; pedido_id: number }>`SELECT o.id, o.pedido_id FROM loja_pedido o WHERE o.totem_id = ${totem.id}
+      AND NOT EXISTS (SELECT 1 FROM loja_pagamento lp WHERE lp.loja_pedido_id = o.id)`.execute(db)).rows;
+    expect(semCobranca).toHaveLength(3);
+    const juntos = await Promise.allSettled(
+      semCobranca.map((o) =>
+        totemDb.transaction().setIsolationLevel("repeatable read").execute(async (trx) => {
+          await sql`INSERT INTO loja_pagamento (loja_pedido_id, forma, provedor, valor_centavos) VALUES (${o.id}, 'pix', 'simulador', 2500)`.execute(trx);
+          await sql`SELECT pg_sleep(0.3)`.execute(trx);
+        }),
+      ),
+    );
+    expect(juntos.map((x) => x.status)).toEqual(["rejected", "rejected", "rejected"]);
+    for (const x of juntos) expect(String((x as PromiseRejectedResult).reason)).toMatch(/READ COMMITTED/);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id WHERE o.totem_id = ${totem.id}`.execute(db)).rows[0]!.n).toBe(0);
+    // Em SERIALIZABLE também; e o pedido (a rodada e os itens) idem.
+    await expect(
+      totemDb.transaction().setIsolationLevel("serializable").execute(async (trx) => {
+        await sql`INSERT INTO loja_pagamento (loja_pedido_id, forma, provedor, valor_centavos) VALUES (${semCobranca[0]!.id}, 'pix', 'simulador', 2500)`.execute(trx);
+      }),
+    ).rejects.toThrow(/READ COMMITTED/);
+    await expect(
+      totemDb.transaction().setIsolationLevel("repeatable read").execute(async (trx) => {
+        const p = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, canal, aberto_por) VALUES (${totem.unidadeId}, 'balcao', 'loja', ${autor}) RETURNING id`.execute(trx)).rows[0]!.id;
+        await sql`INSERT INTO pedido_rodada (pedido_id, numero, criada_por) VALUES (${p}, 1, ${autor})`.execute(trx);
+      }),
+    ).rejects.toThrow(/só em READ COMMITTED/);
+    for (const o of semCobranca) await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${o.pedido_id}, 'cancelado', ${gerente.usuarioId})`.execute(db);
+  });
+
+  it("BAIXO 5: com a permissão de gravar a quantidade aberta, o gatilho do item do estoque ainda recusa estoque com quantidade ou valor", async () => {
+    const ing = (await salvarIngrediente(db, gerente, { nome: nome("Pimenta"), unidadeBase: "g", area: "cozinha" })).id;
+    for (const valores of [sql`500, 0`, sql`0, 9999`]) {
+      // Só nesta transação (desfeita no fim): a permissão aberta e o papel do totem.
+      await expect(
+        db.transaction().execute(async (trx) => {
+          await sql`GRANT INSERT (quantidade, valor_centavos) ON estoque_item TO erp_totem`.execute(trx);
+          await sql`SET LOCAL ROLE erp_totem`.execute(trx);
+          await sql`INSERT INTO estoque_item (ingrediente_id, quantidade, valor_centavos) VALUES (${ing}, ${valores})`.execute(trx);
+          throw new Error("o item do estoque com quantidade ou valor foi aceito");
+        }),
+      ).rejects.toThrow(/não muda o estoque/);
+    }
+    expect((await sql`SELECT 1 FROM estoque_item WHERE ingrediente_id = ${ing}`.execute(db)).rows).toHaveLength(0);
+  });
+});
+
+describe("a batida do T1b (FOR SHARE no totem) e o Pagar ao mesmo tempo (PR 440 já na main)", () => {
+  it("a batida que segura a trava de leitura do totem não trava o Pagar; os dois gravam", async () => {
+    const b = await base("10");
+
+    const batida = totemDb.transaction().execute(async (trx) => {
+      const r = (await sql<{ gravado: boolean }>`SELECT gravado FROM totem_batimento(${totem.tokenResumo})`.execute(trx)).rows[0];
+      await sql`SELECT pg_sleep(1.5)`.execute(trx);
+      return { r, fim: Date.now() };
+    });
+    await new Promise((ok) => setTimeout(ok, 200));
+    const cob = await pagar(corpo(b.prato, 1));
+    const pagou = Date.now();
+    const { r, fim } = await batida;
+    expect(r).toEqual({ gravado: true });
+    expect(pagou).toBeLessThan(fim);
+    expect((await daCobranca(cob.cobrancaId)).estado).toBe("aguardando");
+    await cancelarNoTotem(totemDb, totem, cob.cobrancaId, pixDoTotem);
+  });
+
+  it("revogar no meio da batida e do Pagar: sem impasse; o Pagar passa antes da revogação ou é recusado, nunca grava depois dela", { timeout: 60_000 }, async () => {
+    for (let volta = 0; volta < 3; volta++) {
+      const t = await novoTotem();
+      const b = await base("10");
+      const batida = totemDb.transaction().execute(async (trx) => {
+        await sql`SELECT gravado FROM totem_batimento(${t.tokenResumo})`.execute(trx);
+        await sql`SELECT pg_sleep(0.6)`.execute(trx);
+      });
+      await new Promise((ok) => setTimeout(ok, 100));
+      const [pagou, revogou, bateu] = await Promise.allSettled([pagar(corpo(b.prato, 1), t), revogarTotem(db, gerente, t.id), batida]);
+      expect(revogou.status).toBe("fulfilled");
+      expect(bateu.status).toBe("fulfilled");
+      const quando = (await sql<{ revogado_em: Date; criado_em: Date | null }>`SELECT t.revogado_em, (SELECT o.criado_em FROM loja_pedido o WHERE o.totem_id = t.id) AS criado_em
+        FROM totem t WHERE t.id = ${t.id}`.execute(db)).rows[0]!;
+      expect(quando.revogado_em).not.toBeNull();
+      if (pagou.status === "fulfilled") {
+        // O Pagar pegou a trava de leitura do totem antes: a revogação esperou o commit dele (H49: o pedido feito segue).
+        expect(quando.criado_em).not.toBeNull();
+        await cancelarNoTotem(totemDb, t, pagou.value.cobrancaId, pixDoTotem).catch(() => undefined);
+        // Revogado: o cancelar pelo aparelho não acha mais o totem; a gerência solta e cancela.
+        await sql`INSERT INTO estoque_reserva_fim (reserva_id, situacao, por) SELECT r.id, 'solta', ${gerente.usuarioId}::int FROM estoque_reserva r
+          JOIN pedido_rodada d ON d.id = r.rodada_id JOIN loja_pedido o ON o.pedido_id = d.pedido_id WHERE o.totem_id = ${t.id}
+            AND NOT EXISTS (SELECT 1 FROM estoque_reserva_fim f WHERE f.reserva_id = r.id)`.execute(db);
+      } else {
+        expect(String(pagou.reason)).toMatch(/revogado|não pareado|Totem/);
+        expect(quando.criado_em).toBeNull();
+      }
+      expect(String(pagou.status === "rejected" ? pagou.reason : "")).not.toMatch(/deadlock|impasse/);
+      expect((await sql`SELECT * FROM totem_batimento(${t.tokenResumo})`.execute(totemDb)).rows).toEqual([]);
+    }
+  });
+});

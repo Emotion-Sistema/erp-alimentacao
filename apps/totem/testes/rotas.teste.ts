@@ -6,8 +6,8 @@
  * sem detalhe interno. Só dados fictícios.
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { sql, type Banco } from "@erp/banco";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import {
   cadastrarTotem,
   ProvedorPixSimulado,
@@ -216,3 +216,44 @@ describe("a unidade do servidor do totem (ERP_TOTEM_UNIDADE; revisão do PR T2a,
   });
 });
 
+
+describe("a unidade do servidor do totem na partida (3ª revisão do PR T2a, BAIXO 7)", () => {
+  it("a unidade de ERP_TOTEM_UNIDADE tem de existir no banco; se não existe, o servidor não sobe (com a frase do que fazer)", async () => {
+    const unidade = (await parearPelaRota()).unidadeId;
+    expect(await api.conferirUnidadeAoLigar(totemDb, { ERP_TOTEM_UNIDADE: String(unidade) })).toBe(unidade);
+    expect(await api.conferirUnidadeAoLigar(totemDb, {})).toBeUndefined();
+    await expect(api.conferirUnidadeAoLigar(totemDb, { ERP_TOTEM_UNIDADE: String(unidade + 100_000) })).rejects.toThrow(/essa unidade não existe no banco/);
+    await expect(api.conferirUnidadeAoLigar(totemDb, { ERP_AMBIENTE: "producao" })).rejects.toThrow(/obrigatória na produção/);
+    await expect(api.conferirUnidadeAoLigar(totemDb, { ERP_TOTEM_UNIDADE: "abc" })).rejects.toThrow(/ERP_TOTEM_UNIDADE inválida/);
+  });
+
+  it("a partida de verdade (instrumentation.ts): a unidade que não existe derruba o processo; a que existe, não", async () => {
+    const { register } = await import("../instrumentation");
+    const u = new URL(urlDoBancoDeTeste());
+    u.searchParams.set("options", "-c role=erp_totem");
+    const unidade = (await sql<{ id: number }>`SELECT min(id)::int AS id FROM unidade`.execute(db)).rows[0]!.id;
+    const saidas: number[] = [];
+    const sair = vi.spyOn(process, "exit").mockImplementation(((codigo?: number) => {
+      saidas.push(codigo ?? 0);
+      return undefined as never;
+    }) as typeof process.exit);
+    const erros = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const antes = { ...process.env };
+    try {
+      Object.assign(process.env, { NEXT_RUNTIME: "nodejs", DATABASE_URL_TOTEM: u.href, ERP_TOTEM_UNIDADE: String(unidade + 100_000) });
+      await register();
+      expect(saidas).toEqual([1]);
+      expect(String(erros.mock.calls[0]?.[0])).toMatch(/o servidor não sobe.*não existe no banco/);
+      process.env.ERP_TOTEM_UNIDADE = String(unidade);
+      await register();
+      expect(saidas).toEqual([1]);
+    } finally {
+      process.env = antes;
+      sair.mockRestore();
+      erros.mockRestore();
+      const g = globalThis as unknown as { __erpBancoDoTotem?: Banco };
+      await g.__erpBancoDoTotem?.destroy();
+      delete g.__erpBancoDoTotem;
+    }
+  });
+});

@@ -10,7 +10,7 @@
  * A confirmação do pagamento NÃO passa por aqui: só pelo aviso autenticado do provedor (gestão) e pela conferência do worker.
  */
 import QRCode from "qrcode";
-import type { Banco } from "@erp/banco";
+import { sql, type Banco } from "@erp/banco";
 import { LimitePorMinuto } from "@erp/dominio/limite-por-minuto";
 import {
   cancelarNoTotem,
@@ -87,6 +87,22 @@ export function unidadeDoServidor(env: Record<string, string | undefined> = proc
   }
   if (!/^[1-9][0-9]{0,9}$/.test(v) || Number(v) > 2_147_483_647) throw new Error("ERP_TOTEM_UNIDADE inválida: use o número da unidade (ex.: 1).");
   return Number(v);
+}
+
+/**
+ * Na partida do servidor do totem (instrumentation.ts; 3ª revisão do PR T2a, BAIXO 7): com ERP_TOTEM_UNIDADE, a unidade tem
+ * de existir no banco. Não existe (ou o banco não responde): erro com a frase do que fazer, e o servidor não sobe. Sem a
+ * variável fora da produção, nada a conferir (vale a unidade do próprio totem).
+ */
+export async function conferirUnidadeAoLigar(db: Banco, env: Record<string, string | undefined> = process.env): Promise<number | undefined> {
+  const unidade = unidadeDoServidor(env);
+  if (unidade === undefined) return undefined;
+  const achou = (await sql<{ id: number }>`SELECT id FROM unidade WHERE id = ${unidade}`.execute(db)).rows.length > 0;
+  if (!achou)
+    throw new Error(
+      `ERP_TOTEM_UNIDADE=${unidade}: essa unidade não existe no banco. Confira o número da unidade (ou faça o primeiro acesso, que cria a unidade) e suba o totem de novo.`,
+    );
+  return unidade;
 }
 
 /** O totem do cookie (recusa e registra se não valer) e o limite da rota por aparelho. */

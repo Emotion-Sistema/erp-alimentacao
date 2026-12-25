@@ -166,9 +166,10 @@ services:
       # O Pix do totem pelo provedor de SIMULAÇÃO, só nesta homologação (como a loja; trava: conferir-sem-simulador.sh). O
       # totem não assina avisos nem simula pagamento: só gera a cobrança e pergunta se foi paga (o aviso vai para a gestão).
       ERP_PIX_PROVEDOR: simulador
-      # A unidade deste servidor do totem (a única da casa, a primeira cadastrada): totem de outra unidade é recusado. Na
-      # produção é obrigatória (rotas.ts, unidadeDoServidor).
-      ERP_TOTEM_UNIDADE: "1"
+      # A unidade deste servidor do totem: totem de outra unidade é recusado. O atualizar.sh a deriva (a do erp.env, ou a única
+      # unidade da casa; com mais de uma, ele para); vazia antes do primeiro acesso. O totem confere na partida que ela existe
+      # (instrumentation.ts). Na produção é obrigatória (rotas.ts, unidadeDoServidor).
+      ERP_TOTEM_UNIDADE: ${ERP_TOTEM_UNIDADE:-}
     # Saúde do contêiner (docker ps mostra "healthy"); o atualizar.sh e o ensaio também conferem a página.
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3003/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
