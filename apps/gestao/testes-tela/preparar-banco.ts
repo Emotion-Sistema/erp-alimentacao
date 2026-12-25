@@ -22,7 +22,7 @@ await sql`
   END $$`.execute(db);
 await sql`CREATE TRIGGER teste_sessao_no_turno BEFORE INSERT ON sessao FOR EACH ROW EXECUTE FUNCTION teste_sessao_no_turno()`.execute(db);
 // Só neste banco de tela: os testes enviam muitos pedidos de orçamento do mesmo endereço e contam um aviso por pedido. O teto
-// por hora e o aviso agrupado (migração 0132) são testados em packages/dominio/testes/empresas.teste.ts.
+// por hora e o aviso agrupado (migração 0134) são testados em packages/dominio/testes/empresas.teste.ts.
 await sql`UPDATE empresa_orcamento_teto SET por_origem_hora = 100000, geral_hora = 1000000, janela_aviso_min = 0`.execute(db);
 await db.destroy();
 // Login do papel do site (só lê as visões vitrine_*), com a senha sorteada pelo playwright.config.ts.

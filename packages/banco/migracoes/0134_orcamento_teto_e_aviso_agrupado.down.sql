@@ -1,6 +1,6 @@
--- Volta da 0132: a função de antes (a da 0086, com o caminho de busca da 0131), com a chave vinda do site e um aviso por
+-- Volta da 0134: a função de antes (a da 0086, com o caminho de busca da 0131), com a chave vinda do site e um aviso por
 -- pedido; saem os tetos e a contagem por endereço. Os pedidos gravados ficam como estão (a coluna chave continua única e os
--- gravados pela 0132 têm a chave feita no banco, que continua válida). A contagem por endereço é técnica e de no máximo 2
+-- gravados pela 0134 têm a chave feita no banco, que continua válida). A contagem por endereço é técnica e de no máximo 2
 -- horas: apagar não perde histórico. O site da versão anterior volta a mandar a chave do navegador.
 DROP FUNCTION registrar_orcamento(text, text, text, date, time, integer, text, text, text, text, text, text, text, text, integer);
 DROP TABLE empresa_orcamento_origem;

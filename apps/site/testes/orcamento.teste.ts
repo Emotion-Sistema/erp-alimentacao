@@ -57,7 +57,7 @@ beforeAll(async () => {
   const url = urlDoBancoDeTeste();
   process.env.DATABASE_URL_SITE_ORCAMENTO = await ligarPapelDoSite(url, senhaLocalDoOrcamento(), "erp_site_orcamento");
   process.env.ORCAMENTO_LIMITE_POR_MINUTO = "5";
-  // Os outros testes deste arquivo não medem o teto por hora do banco (migração 0132): ele fica alto aqui, e o teste do
+  // Os outros testes deste arquivo não medem o teto por hora do banco (migração 0134): ele fica alto aqui, e o teste do
   // teto põe e tira o valor baixo. Um aviso por pedido (janela 0), como antes.
   await tetos(100_000, 1_000_000, 0);
 });
@@ -261,7 +261,7 @@ describe("receberOrcamento (como o formulário chama)", () => {
     expect((await receberOrcamento(campos(), outroEndereco())).situacao).toBe("recebido");
   });
 
-  it("teto por hora no banco (migração 0132): passou do teto do endereço, recusa sem gravar e pede o WhatsApp; outro endereço segue", async () => {
+  it("teto por hora no banco (migração 0134): passou do teto do endereço, recusa sem gravar e pede o WhatsApp; outro endereço segue", async () => {
     await tetos(2, 1_000_000, 0);
     try {
       const end = outroEndereco();

@@ -1,7 +1,7 @@
 /**
  * Para empresas (E25.3, migração 0053). Contra PostgreSQL real, só dados fictícios. O site grava pelo
  * papel erp_site_orcamento, que só executa registrar_orcamento (não lê nada); o mesmo pedido duas vezes
- * vira um registro (a chave é feita no banco, migração 0132); teto por hora por endereço e no total; um aviso por janela;
+ * vira um registro (a chave é feita no banco, migração 0134); teto por hora por endereço e no total; um aviso por janela;
  * o banco confere os campos; só quem tem empresas.ver vê e só quem tem
  * empresas.gerenciar muda a situação; o histórico fica; o aviso chega ao sino.
  */
@@ -35,7 +35,7 @@ beforeAll(async () => {
   const fuso = (await sql<{ fuso: string }>`SELECT fuso_horario AS fuso FROM site_unidade`.execute(db)).rows[0]!.fuso;
   hoje = hojeNoFuso(fuso);
   CONSENTIMENTO = (await sql<{ t: string }>`SELECT texto AS t FROM empresa_consentimento ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.t;
-  // Os testes que não medem o teto por hora nem a janela do aviso (migração 0132) rodam com teto alto e um aviso por pedido.
+  // Os testes que não medem o teto por hora nem a janela do aviso (migração 0134) rodam com teto alto e um aviso por pedido.
   // Os que medem mudam dentro de uma transação desfeita no fim (emTransacaoDesfeita).
   await sql`UPDATE empresa_orcamento_teto SET por_origem_hora = 100000, geral_hora = 1000000, janela_aviso_min = 0`.execute(db);
 });
@@ -329,7 +329,7 @@ describe("registro do pedido", () => {
     });
   });
 
-  it("os tetos de fábrica (migração 0132): 5 por endereço e 30 no total por hora, janela de 30 minutos; a linha não se apaga", async () => {
+  it("os tetos de fábrica (migração 0134): 5 por endereço e 30 no total por hora, janela de 30 minutos; a linha não se apaga", async () => {
     await emTransacaoDesfeita({ porOrigem: 1, janela: 0 }, async (_r, trx) => {
       await expect(sql`DELETE FROM empresa_orcamento_teto`.execute(trx)).rejects.toThrow();
     });

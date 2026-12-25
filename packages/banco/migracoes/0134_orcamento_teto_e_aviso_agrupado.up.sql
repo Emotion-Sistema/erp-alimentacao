@@ -1,4 +1,4 @@
--- 0132: o formulário Para empresas com teto por hora e aviso agrupado (revisão de segurança do Portão 3, parte B, achado
+-- 0134: o formulário Para empresas com teto por hora e aviso agrupado (revisão de segurança do Portão 3, parte B, achado
 -- M1). Antes: só 5 envios por minuto por endereço, contados na memória do site; a chave contra repetição vinha do
 -- navegador (bastava sortear outra); e cada pedido punha um aviso no sino. Reproduzido: 60 endereços criaram 300 pedidos e
 -- 300 avisos em segundos.

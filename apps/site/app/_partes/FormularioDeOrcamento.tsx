@@ -44,7 +44,7 @@ const ehServico = (v: string | undefined): v is ServicoDeEmpresa => !!v && (SERV
  * Pedido de orçamento em 3 etapas (protótipo v20). Sem JavaScript: as 3 etapas aparecem juntas e o
  * botão manda o formulário normal (a página volta com a resposta). Com JavaScript (classe com-js no
  * <html>): uma etapa por vez, com Continuar e Voltar, e o aviso de prazo curto (P10) aparece ao escolher
- * a data. Duplo toque ou reenvio não cria outro pedido: o banco reconhece o mesmo pedido no mesmo dia (migração 0132).
+ * a data. Duplo toque ou reenvio não cria outro pedido: o banco reconhece o mesmo pedido no mesmo dia (migração 0134).
  */
 type Props = {
   hoje: string;

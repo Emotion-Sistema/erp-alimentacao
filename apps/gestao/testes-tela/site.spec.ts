@@ -590,7 +590,7 @@ test.describe("Para empresas", () => {
     await page.getByTestId("outro-pedido").click();
     const f = page.getByTestId("formulario-orcamento");
     await expect(f.locator('fieldset[data-etapa="1"]')).toBeVisible();
-    // O navegador não manda chave nenhuma: quem reconhece o mesmo pedido é o banco (migração 0132).
+    // O navegador não manda chave nenhuma: quem reconhece o mesmo pedido é o banco (migração 0134).
     await expect(page.locator('input[name="chave"]')).toHaveCount(0);
     const segunda = empresaDeTeste();
     await preencherComJs(page, { servico: "almoco", data: diaDaLoja(16), empresa: segunda });

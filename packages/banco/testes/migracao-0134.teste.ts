@@ -1,5 +1,5 @@
 /**
- * Migrações 0131 (caminho de busca das funções do site com pg_temp) e 0132 (formulário Para empresas com teto por hora,
+ * Migrações 0131 (caminho de busca das funções do site com pg_temp) e 0134 (formulário Para empresas com teto por hora,
  * chave feita no banco e aviso agrupado), com o executor de verdade, num banco só deste arquivo, apagado no fim: as
  * migrações de depois e as duas voltam antes; a ida põe `pg_temp` nas 8 funções SECURITY DEFINER do site e troca a função
  * do orçamento (assinatura e retorno novos, nada para PUBLIC, EXECUTE ao papel do formulário); a volta tira tudo e devolve
@@ -12,12 +12,13 @@ import { migrar, recriarBancoDeTeste, reverterUltima, urlDoBancoDeTeste } from "
 const URL_TESTE = urlDoBancoDeTeste();
 const URL = (() => {
   const u = new globalThis.URL(URL_TESTE);
-  u.pathname = "/" + decodeURIComponent(u.pathname.slice(1)).replace(/_teste$/, "") + "_m0132_teste";
+  u.pathname = "/" + decodeURIComponent(u.pathname.slice(1)).replace(/_teste$/, "") + "_m0134_teste";
   return u.href;
 })();
 const calado = () => undefined;
 let c: pg.Client;
-const depois: string[] = [];
+/** As migrações da 0131 em diante (as duas deste teste e as de outros PRs no meio ou depois), em ordem. */
+const daqui: string[] = [];
 const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
 
 beforeAll(async () => {
@@ -33,10 +34,12 @@ beforeAll(async () => {
     await base.end();
   }
   await recriarBancoDeTeste(URL);
-  for (let v = await reverterUltima(URL, calado); v !== "0131"; v = await reverterUltima(URL, calado)) {
-    expect(v !== null && v > "0131").toBe(true);
-    if (v !== "0132") depois.push(v!);
+  for (let v = await reverterUltima(URL, calado); ; v = await reverterUltima(URL, calado)) {
+    expect(v !== null && v >= "0131").toBe(true);
+    daqui.unshift(v!);
+    if (v === "0131") break;
   }
+  expect(daqui).toContain("0134");
   c = new pg.Client({ connectionString: URL });
   await c.connect();
 }, 120_000);
@@ -84,7 +87,17 @@ const tabelas = async () =>
 const NOVA = "registrar_orcamento(text,text,text,date,time without time zone,integer,text,text,text,text,text,text,text,text,integer)";
 const ANTIGA = "registrar_orcamento(uuid,text,text,date,time without time zone,integer,text,text,text,text,text,text,text,text,integer)";
 
-describe("migrações 0131 e 0132: ida, volta e ida", () => {
+/** Volta as migrações de depois de `versao` (a mais nova primeiro), até `versao` ser a última aplicada. */
+async function voltarAte(versao: string) {
+  for (;;) {
+    const atual = (await q<{ v: string }>("SELECT max(versao) AS v FROM migracao_aplicada"))[0]!.v;
+    if (atual <= versao) return;
+    expect(daqui).toContain(atual);
+    expect(await reverterUltima(URL, calado)).toBe(atual);
+  }
+}
+
+describe("migrações 0131 e 0134: ida, volta e ida", () => {
   it("antes: as 8 funções sem pg_temp e a função antiga; ida, volta e ida de novo", { timeout: 120_000 }, async () => {
     // Antes das duas.
     const antes = await caminhos();
@@ -94,8 +107,8 @@ describe("migrações 0131 e 0132: ida, volta e ida", () => {
     expect(await tabelas()).toEqual([]);
 
     // Ida das duas.
-    expect(await migrar(URL, calado)).toEqual(["0131", "0132", ...[...depois].reverse()]);
-    for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
+    expect(await migrar(URL, calado)).toEqual(daqui);
+    await voltarAte("0134");
     const ida = await caminhos();
     for (const f of DO_SITE) expect(ida[f], f).toBe("search_path=pg_catalog, public, pg_temp");
     const [nova] = await doOrcamento();
@@ -113,8 +126,8 @@ describe("migrações 0131 e 0132: ida, volta e ida", () => {
     );
     expect(priv[0]!.ok).toBe(false);
 
-    // Volta da 0132: a função antiga, com as permissões de antes e o caminho da 0131; as tabelas saem.
-    expect(await reverterUltima(URL, calado)).toBe("0132");
+    // Volta da 0134: a função antiga, com as permissões de antes e o caminho da 0131; as tabelas saem.
+    expect(await reverterUltima(URL, calado)).toBe("0134");
     const [antiga] = await doOrcamento();
     expect(antiga!.assinatura).toBe(ANTIGA);
     expect(antiga!.retorno).toBe("boolean");
@@ -123,13 +136,14 @@ describe("migrações 0131 e 0132: ida, volta e ida", () => {
     expect((await caminhos()).registrar_orcamento).toBe("search_path=pg_catalog, public, pg_temp");
     expect(await tabelas()).toEqual([]);
 
-    // Volta da 0131: o caminho de antes.
+    // Volta da 0131 (e das de outros PRs entre ela e a 0134): o caminho de antes.
+    await voltarAte("0131");
     expect(await reverterUltima(URL, calado)).toBe("0131");
     const volta = await caminhos();
     for (const f of DO_SITE) expect(volta[f], f).toBe("search_path=pg_catalog, public");
 
     // Ida de novo.
-    expect(await migrar(URL, calado)).toEqual(["0131", "0132", ...[...depois].reverse()]);
+    expect(await migrar(URL, calado)).toEqual(daqui);
     expect((await doOrcamento()).map((x) => x.assinatura)).toEqual([NOVA]);
   });
 });
