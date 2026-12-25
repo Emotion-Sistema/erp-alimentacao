@@ -16,7 +16,7 @@
  */
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
-import { tentarFecharPedido } from "./caixa-conta";
+import { fecharPedidoNaTransacao } from "./caixa-conta";
 import { ErroDeRegra } from "./erros";
 import { CARGOS, pode } from "./permissoes";
 import type { LocalDeRetirada, MinhasRetiradas, ParteDaRetirada, RetiradaNaTela } from "./producao-comum";
@@ -346,18 +346,41 @@ async function itensDasRetiradas(db: Banco, lista: { id: number; rodadaId: numbe
 
 const esquemaRetirada = z.object({ retiradaId: z.number({ error: "Aviso inválido." }).int().positive().max(MAIOR_ID) }).strict();
 
+/**
+ * O impasse de travas (40P01) vira um aviso claro, sem detalhe técnico. Não deve acontecer (todo caminho trava na mesma
+ * ordem: pedido, depois retirada ou rodada; depois a conta e a sessão do caixa): é só a rede de segurança.
+ */
+async function semImpasse<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    if ((e as { code?: string }).code === "40P01") throw new ErroDeRegra("conflito", "Este pedido mudou agora mesmo. Atualize a tela.");
+    throw e;
+  }
+}
+
+/**
+ * Trava o pedido do aviso ANTES do aviso (a ordem única do projeto: pedido, depois retirada; a mesma do cancelamento, que
+ * trava a cobrança e depois o pedido). O dono do aviso nunca muda (a retirada é só de inserção): ler antes não deixa brecha.
+ */
+async function travarPedidoDaRetirada(trx: Banco, unidadeId: number, retiradaId: number): Promise<void> {
+  const dono = (await sql<{ pedido_id: number }>`SELECT pedido_id FROM retirada WHERE id = ${retiradaId} AND unidade_id = ${unidadeId}`.execute(trx)).rows[0];
+  if (!dono) throw new ErroDeRegra("nao_encontrado", "Aviso não encontrado.");
+  await sql`SELECT id FROM pedido WHERE id = ${dono.pedido_id} FOR UPDATE`.execute(trx);
+}
+
 async function travarRetirada(trx: Banco, unidadeId: number, retiradaId: number) {
   const r = (
     await sql<{ id: number; para_usuario: number; pedido_id: number; rodada_id: number }>`
       SELECT id, para_usuario, pedido_id, rodada_id FROM retirada WHERE id = ${retiradaId} AND unidade_id = ${unidadeId} FOR UPDATE`.execute(trx)
   ).rows[0];
   if (!r) throw new ErroDeRegra("nao_encontrado", "Aviso não encontrado.");
-  if ((await sql`SELECT 1 FROM pedido_fim WHERE pedido_id = ${r.pedido_id}`.execute(trx)).rows.length) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
+  const fechado = (await sql`SELECT 1 FROM pedido_fim WHERE pedido_id = ${r.pedido_id}`.execute(trx)).rows.length > 0;
   const rodadaEntregue = (await sql`SELECT 1 FROM pedido_rodada_entregue WHERE rodada_id = ${r.rodada_id}`.execute(trx)).rows.length > 0;
   const ev = (await sql<{ tipo: string; por: number | null; nome: string | null }>`
     SELECT e.tipo, e.por, u.nome FROM retirada_evento e LEFT JOIN usuario u ON u.id = e.por WHERE e.retirada_id = ${r.id}`.execute(trx)).rows;
   if (ev.some((e) => e.tipo === "desfeito")) throw new ErroDeRegra("conflito", "A produção desfez o Pronto: espere o novo aviso.");
-  return { ...r, rodadaEntregue, subiu: ev.some((e) => e.tipo === "subiu"), peguei: ev.find((e) => e.tipo === "peguei") ?? null, entregue: ev.find((e) => e.tipo === "entregue") ?? null };
+  return { ...r, fechado, rodadaEntregue, subiu: ev.some((e) => e.tipo === "subiu"), peguei: ev.find((e) => e.tipo === "peguei") ?? null, entregue: ev.find((e) => e.tipo === "entregue") ?? null };
 }
 
 /** "Peguei": eu vou buscar. Repetir não muda nada; se outra pessoa pegou antes, avisa quem. */
@@ -366,6 +389,7 @@ export async function pegarRetirada(db: Banco, ator: Ator | null, dados: unknown
   const d = validar(esquemaRetirada, dados);
   return db.transaction().execute(async (trx) => {
     const r = await travarRetirada(trx, quem.unidadeId, d.retiradaId);
+    if (r.fechado) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
     if (r.rodadaEntregue && !r.peguei) throw new ErroDeRegra("conflito", "Já foi entregue.");
     if (r.peguei) {
       if (r.peguei.por === quem.usuarioId) return { retiradaId: r.id };
@@ -378,23 +402,36 @@ export async function pegarRetirada(db: Banco, ator: Ator | null, dados: unknown
 }
 
 /**
- * "Entregue" na mesa (a parte que eu peguei). Repetir não muda nada. No pedido de entrega da loja online (E29, decisão
+ * "Entregue" na mesa, no balcão ou na retirada (a parte que eu peguei). No pedido de entrega da loja online (E29, decisão
  * 0073) é o "Levei ao caixa": o pedido entra na fila da expedição e não fecha (quem fecha é o Entregue do motoboy).
+ *
+ * O mesmo desenho do Entregue do motoboy (revisão do PR 399, M1): o PEDIDO é travado antes de gravar, e o Entregue e o
+ * fechamento (Pago e Entregue, E17) vão na MESMA transação. Assim o cancelamento do pedido online (que trava a cobrança e
+ * depois o pedido) nunca entra no meio: ou ele veio antes (e o Entregue é recusado, "já foi fechado"), ou vem depois e
+ * encontra o pedido entregue (e é recusado, "fale com o financeiro"). Sem a conta quitada, o pedido fica "entregue, falta
+ * o Pago" e fecha quando o caixa marcar Pago. Repetir não grava de novo; com a conta quitada, fecha (uma vez só).
  */
 export async function entregarRetirada(db: Banco, ator: Ator | null, dados: unknown): Promise<{ retiradaId: number }> {
   const quem = await daUnidade(db, ator, "pedidos.marcar_entregue");
   const d = validar(esquemaRetirada, dados);
-  const feito = await db.transaction().execute(async (trx) => {
-    const r = await travarRetirada(trx, quem.unidadeId, d.retiradaId);
-    if (r.entregue || r.rodadaEntregue) return { retiradaId: r.id, pedidoId: r.pedido_id };
-    if (!r.peguei) throw new ErroDeRegra("conflito", "Toque em Peguei antes de entregar.");
-    if (r.peguei.por !== quem.usuarioId) throw new ErroDeRegra("conflito", `Quem pegou foi ${r.peguei.nome ?? "outra pessoa"}: ela marca Entregue.`);
-    await sql`INSERT INTO retirada_evento (retirada_id, tipo, por) VALUES (${r.id}, 'entregue', ${quem.usuarioId})`.execute(trx);
-    return { retiradaId: r.id, pedidoId: r.pedido_id };
-  });
-  // Pago e Entregue: o pedido fecha (E17).
-  await tentarFecharPedido(db, feito.pedidoId, quem.usuarioId, "pedidos.marcar_entregue");
-  return { retiradaId: feito.retiradaId };
+  return semImpasse(() =>
+    db.transaction().execute(async (trx) => {
+      await travarPedidoDaRetirada(trx, quem.unidadeId, d.retiradaId);
+      const r = await travarRetirada(trx, quem.unidadeId, d.retiradaId);
+      // O mesmo toque de novo (toque duplo, reenvio): nada novo; se a conta ficou quitada, fecha agora.
+      if (r.entregue || r.rodadaEntregue) {
+        await fecharPedidoNaTransacao(trx, r.pedido_id, quem.usuarioId, "pedidos.marcar_entregue");
+        return { retiradaId: r.id };
+      }
+      if (r.fechado) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
+      if (!r.peguei) throw new ErroDeRegra("conflito", "Toque em Peguei antes de entregar.");
+      if (r.peguei.por !== quem.usuarioId) throw new ErroDeRegra("conflito", `Quem pegou foi ${r.peguei.nome ?? "outra pessoa"}: ela marca Entregue.`);
+      await sql`INSERT INTO retirada_evento (retirada_id, tipo, por) VALUES (${r.id}, 'entregue', ${quem.usuarioId})`.execute(trx);
+      // Pago e Entregue: o pedido fecha NA MESMA transação do Entregue (E17; M1).
+      await fecharPedidoNaTransacao(trx, r.pedido_id, quem.usuarioId, "pedidos.marcar_entregue");
+      return { retiradaId: r.id };
+    }),
+  );
 }
 
 const esquemaRodadaEntregue = z
@@ -404,24 +441,44 @@ const esquemaRodadaEntregue = z
   })
   .strict();
 
-/** "Entregue" da rodada inteira, na comanda (ex.: só bebida da geladeira). Repetir não muda nada. */
+/**
+ * "Entregue" da rodada inteira, na comanda (ex.: só bebida da geladeira). Repetir não muda nada. Como o Entregue do aviso:
+ * o pedido travado antes da rodada, e o fechamento na mesma transação.
+ */
 export async function marcarRodadaEntregue(db: Banco, ator: Ator | null, dados: unknown): Promise<{ rodadaId: number }> {
   const quem = await daUnidade(db, ator, "pedidos.marcar_entregue");
   const d = validar(esquemaRodadaEntregue, dados);
-  await db.transaction().execute(async (trx) => {
-    const r = (
-      await sql<{ estado: string; unidade_id: number }>`
-        SELECT r.estado, p.unidade_id FROM pedido_rodada r JOIN pedido p ON p.id = r.pedido_id
-        WHERE r.id = ${d.rodadaId} AND r.pedido_id = ${d.pedidoId} FOR UPDATE OF r`.execute(trx)
-    ).rows[0];
-    if (!r || r.unidade_id !== quem.unidadeId) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
-    if ((await sql`SELECT 1 FROM pedido_fim WHERE pedido_id = ${d.pedidoId}`.execute(trx)).rows.length) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
-    if (r.estado !== "enviada") throw new ErroDeRegra("conflito", "Esta parte ainda não foi enviada.");
-    await sql`INSERT INTO pedido_rodada_entregue (rodada_id, por) VALUES (${d.rodadaId}, ${quem.usuarioId}) ON CONFLICT (rodada_id) DO NOTHING`.execute(trx);
-  });
-  // Pago e Entregue: o pedido fecha (E17).
-  await tentarFecharPedido(db, d.pedidoId, quem.usuarioId, "pedidos.marcar_entregue");
-  return { rodadaId: d.rodadaId };
+  return semImpasse(() =>
+    db.transaction().execute(async (trx) => {
+      // A ordem de sempre: o pedido, depois a rodada.
+      const p = (await sql<{ unidade_id: number }>`SELECT unidade_id FROM pedido WHERE id = ${d.pedidoId} FOR UPDATE`.execute(trx)).rows[0];
+      if (!p || p.unidade_id !== quem.unidadeId) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
+      const r = (await sql<{ estado: string }>`SELECT estado FROM pedido_rodada WHERE id = ${d.rodadaId} AND pedido_id = ${d.pedidoId} FOR UPDATE`.execute(trx)).rows[0];
+      if (!r) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
+      const jaMarcada = (await sql`SELECT 1 FROM pedido_rodada_entregue WHERE rodada_id = ${d.rodadaId}`.execute(trx)).rows.length > 0;
+      if (!jaMarcada) {
+        if ((await sql`SELECT 1 FROM pedido_fim WHERE pedido_id = ${d.pedidoId}`.execute(trx)).rows.length) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
+        if (r.estado !== "enviada") throw new ErroDeRegra("conflito", "Esta parte ainda não foi enviada.");
+        await sql`INSERT INTO pedido_rodada_entregue (rodada_id, por) VALUES (${d.rodadaId}, ${quem.usuarioId})`.execute(trx);
+      }
+      // Pago e Entregue: o pedido fecha NA MESMA transação (E17; M1). Repetir não fecha duas vezes.
+      await fecharPedidoNaTransacao(trx, d.pedidoId, quem.usuarioId, "pedidos.marcar_entregue");
+      return { rodadaId: d.rodadaId };
+    }),
+  );
+}
+
+/**
+ * O atendente já entregou o pedido ao cliente (no todo ou em parte): um aviso marcado Entregue ou uma rodada marcada na
+ * comanda. No pedido de entrega da loja online, o Entregue do atendente é o "Levei ao caixa" (a comida não saiu da loja):
+ * não conta aqui. Para o cancelamento do pedido online recusar (o pedido travado por quem chama).
+ */
+export async function entreguePeloAtendente(db: Banco, pedidoId: number): Promise<boolean> {
+  const r = await sql<{ sim: boolean }>`
+    SELECT NOT EXISTS (SELECT 1 FROM loja_pedido o WHERE o.pedido_id = ${pedidoId} AND o.receber = 'entrega')
+      AND (EXISTS (SELECT 1 FROM retirada rt JOIN retirada_evento e ON e.retirada_id = rt.id AND e.tipo = 'entregue' WHERE rt.pedido_id = ${pedidoId})
+        OR EXISTS (SELECT 1 FROM pedido_rodada ro JOIN pedido_rodada_entregue e ON e.rodada_id = ro.id WHERE ro.pedido_id = ${pedidoId})) AS sim`.execute(db);
+  return r.rows[0]!.sim === true;
 }
 
 // ---------------------------------------------------------------- para a comanda
