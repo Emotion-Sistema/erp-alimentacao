@@ -313,5 +313,10 @@ export function criarFonteFicticia(o: OpcoesDaFonteFicticia = {}): FonteDoTotem 
       conectada = null;
       fimDaConta = null;
     },
+
+    async batimento(): Promise<void> {
+      // A fictícia não chama nada (nem o relógio da batida liga com ela: fonte/batimento.ts). Na fonte de verdade, o "estou
+      // vivo" vai ao servidor (registrarBatimentoDoTotem, PR T1b).
+    },
   };
 }

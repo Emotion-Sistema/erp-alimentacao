@@ -4,7 +4,7 @@
  * A tela do totem não calcula preço, não decide o que está à venda, não confirma pagamento e não gera senha: tudo isso
  * vem por esta interface. Hoje a implementação é a FICTÍCIA (`ficticia.ts`, produtos de exemplo, nada real). Os próximos
  * PRs trocam a implementação, sem mudar a tela:
- *  - T1a (aparelho pareado): identidade do totem e `situacao()` real;
+ *  - T1a (aparelho pareado): identidade do totem e `situacao()` real; T1b: `batimento()` (a fictícia não chama nada);
  *  - T2a (motor "pagar antes do preparo"): `cardapio()`, `revisar()`, `pagarComPix()`, `situacaoDoPagamento()` e
  *    `cancelar()` pelo servidor (preço e horário da loja, reserva, confirmação só pelo provedor);
  *  - T2b (senha e origem): a senha diária vem em `situacaoDoPagamento()`.
@@ -228,6 +228,17 @@ export type SituacaoDaConta =
 /** H16: sair, 90 s sem toque, cancelar, pagar; o totem que abre de novo; e "Não sou eu" (H78). */
 export type MotivoParaDesconectar = "sair" | "inatividade" | "cancelar" | "pagar" | "reinicio" | "nao_sou_eu";
 
+/**
+ * H29 e H53 da 0066: papel, impressora e maquininha. A batida já aceita este estado, OPCIONAL, mas ele é ignorado até existir
+ * o aparelho escolhido e testado na loja (RC-04). Nenhuma compatibilidade com equipamento é presumida. Os mesmos nomes de
+ * `EstadoDoAparelhoDoTotem` (packages/dominio/src/totens-comum.ts; o app não importa o domínio).
+ */
+export type EstadoDoAparelho = {
+  papel?: "ok" | "acabando" | "acabou";
+  impressora?: "ok" | "parada";
+  maquininha?: "ok" | "desligada";
+};
+
 export interface FonteDoTotem {
   /** Verdadeiro na implementação de exemplo (a tela mostra a marca "exemplo"). */
   readonly ficticia: boolean;
@@ -252,4 +263,9 @@ export interface FonteDoTotem {
   confirmarConta(): Promise<SituacaoDaConta>;
   /** Desconecta a conta e encerra o QR aberto (H16). */
   desconectarConta(motivo: MotivoParaDesconectar): Promise<void>;
+  /**
+   * Batimento (PR T1b, H50): o "estou vivo" do aparelho, a cada 30 s (`fonte/batimento.ts`), SÓ na fonte de verdade: a
+   * fictícia não chama nada. Sem batida há 3 minutos, com a loja aberta, a gestão recebe o alerta "totem sem sinal".
+   */
+  batimento(estado?: EstadoDoAparelho): Promise<void>;
 }

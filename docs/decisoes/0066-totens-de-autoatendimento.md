@@ -291,6 +291,66 @@ Sem regra nova de negócio nem migração; só infraestrutura, pelas regras de s
   `conferir-variaveis.sh`: a senha é criada num servidor antigo e num novo. `ensaio-atualizador.sh`: a volta deixa o totem na
   versão anterior. `totem-login.teste.ts`: o login local do `erp_totem`.
 
+## Adendo (25/12/2026): PR T1b, o batimento e o "totem sem sinal" (H50 a H54, HIPÓTESES para o "ok")
+Construído no PR T1b (branch `feat/totem-t1b-batimento`, migração **0121**), pelas regras de sempre. As H35 a H49 ficam
+reservadas para os outros PRs do totem. O que entrou:
+- **Batida ("estou vivo")**: o totem pareado manda a batida por uma função estreita do papel do totem (`totem_batimento`,
+  SECURITY DEFINER, caminho de busca fixo), com o resumo do token; o domínio começa por `exigirTotem` (totem revogado, token
+  inventado ou de outra unidade: recusado e registrado) e a função confere de novo, sob a trava de leitura do totem (uma
+  revogação no meio do caminho também recusa). O papel `erp_totem` continua **sem nenhuma tabela**: ganhou só esta quinta
+  função. No app do totem, o relógio da batida (`apps/totem/fonte/batimento.ts`) só liga com a fonte de verdade; a fictícia
+  não chama nada. A rota do app que leva a batida ao servidor entra com a fonte de verdade (PR T3a), chamando
+  `registrarBatimentoDoTotem`.
+- **Última conexão sem crescer o histórico (RC-17)**: uma tabela com **uma linha por totem** (`totem_conexao`), que só anda
+  para a frente (gatilho: não volta no tempo, não se apaga). **Não é histórico, e por isso pode ser atualizada**: é o estado
+  "quando o aparelho falou pela última vez", como um relógio. Guardar cada batida seria uma linha a cada 30 segundos por
+  totem (cerca de 2.900 por dia por totem) sem nenhum fato a contar. O que é fato fica para sempre: cada episódio "sem sinal"
+  (`totem_sem_sinal`: o último sinal, quando a vigia viu, quando e como acabou; só é encerrado, uma vez; nada se apaga) e os
+  alertas (`aviso`, só de inserção).
+- **Vigia do worker**: a cada minuto, só pela função `totem_sinal_vigiar` (o worker não lê nenhuma tabela do totem). Um
+  episódio aberto por totem (índice único): duas vigias juntas não mandam dois alertas. O alerta nasce na mesma transação do
+  episódio. A batida depois do começo do episódio o encerra como "voltou", com o aviso; o totem revogado com episódio aberto
+  tem o episódio encerrado como "revogado", sem aviso.
+- **Gestão (Configurações, Totens)**: no totem pareado, o sinal com a palavra ("Com sinal", "Sem sinal", "Esperando a
+  primeira conexão") e "Última conexão: há X min", pelo relógio do servidor; a lista é lida de novo a cada minuto. A gestão
+  só LÊ a última conexão; não lê os episódios.
+
+Hipóteses (para o "ok" do responsável; a H55 veio na revisão, abaixo):
+- **H50** O totem bate a cada **30 segundos**; o banco grava no máximo **uma batida a cada 20 segundos** por totem (a mais cedo
+  não grava nada: o aparelho com defeito não enche o banco). **Sem batida há mais de 3 minutos** é "sem sinal".
+- **H51** O alerta "Totem sem sinal" (urgente) e o aviso "Totem voltou" (informação) vão aos **gerentes** (sócio gerente e
+  gerente) e a **quem gerencia os totens** (ação `totens.gerenciar`, H35: sócios, administrador e programador; a lista sai da
+  matriz e muda junto com ela). Chegam mesmo a quem está fora do turno, e ficam 12 horas na caixa de quem ainda não abriu o
+  aplicativo. **Um alerta por episódio**: enquanto o totem continua sem sinal, nada se repete; voltou e sumiu de novo, é outro
+  episódio, com outro alerta. Sem tela de destino (o gerente não abre Configurações, Totens; o que fazer está no texto).
+- **H52** **Só no horário da loja** (o da unidade, com as datas especiais), e com a loja **aberta há pelo menos 3 minutos** (quem
+  liga o totem na abertura tem esse tempo). Fora do horário nenhum episódio começa. O "voltou" sai **a qualquer hora**,
+  porque fecha um alerta que já saiu (o totem desligado de noite, depois de um alerta à tarde, avisa que voltou de manhã).
+- **H53** **Papel, impressora e maquininha (H29)**: a batida já aceita um estado opcional desses três, mas ele é **ignorado**
+  (não se grava, não avisa e não recusa a batida) até existir o aparelho escolhido e testado na loja (RC-04). Nenhuma
+  compatibilidade com equipamento é presumida; um PR próprio liga isso quando houver hardware.
+- **H54** Na gestão, "Sem sinal" vale pela mesma regra dos 3 minutos **a qualquer hora** (é um fato, também com a loja
+  fechada); só o alerta depende do horário. O totem pareado que **nunca bateu** conta do pareamento: "Esperando a primeira
+  conexão" nos 3 primeiros minutos, depois "Sem sinal".
+
+Revisão do PR 440 (aprovado com ressalvas; ajustes na mesma branch):
+- **B1, a vigia sem hora inventada**: o worker executa só `totem_sinal_vigiar()`, **sem parâmetro** (sempre a hora do banco). A
+  regra mora em `totem_sinal_vigiar_em(instante)`, que **nenhum papel** executa (só a vigia e os testes, como dono do banco):
+  um worker com defeito não abre episódio nem manda alerta com uma hora inventada (episódio e alerta são fatos para sempre).
+- **B2, a rota da batida (para o PR T3a)**: a rota do app do totem que chama `registrarBatimentoDoTotem` precisa de **limite de
+  requisições por totem e por IP** (como a loja), além do limite de 20 segundos do banco: a recusa de token inválido grava na
+  auditoria e a batida faz consultas mesmo quando não grava. No banco, a batida cedo demais já é respondida por uma leitura
+  **sem trava nem escrita**; só depois dos 20 segundos ela trava e grava.
+- **B3, o alerta resolvido pelo sistema**: quando o totem volta, ou é revogado no meio do episódio, o alerta "Totem sem sinal"
+  do episódio (e os lembretes) aparece **resolvido, com "o sistema" como autor**, na central de alertas e no sino. Nada se apaga
+  nem muda no alerta: o fato é o fim do episódio (`totem_sem_sinal.fim_em`, gravado uma vez pela vigia); a gestão lê só o
+  número e o fim do episódio para isso.
+- **B4, o dia no texto**: "o último contato foi às 22:15" no mesmo dia; "ontem às 22:15" no dia anterior; "24/12 às 22:15" antes
+  (o dia da loja). O totem que nunca bateu: "não se conectou nenhuma vez desde o pareamento, ontem às 22:15".
+- **H55** (hipótese, decisão do revisor) **Lembrete do dia**: se o episódio ainda estiver aberto na **abertura seguinte da loja**
+  (passados os 3 minutos de loja aberta), sai **um lembrete por dia** ("continua sem sinal"), para as mesmas pessoas, com a
+  mesma prioridade (urgente). Fica registrado em `totem_sem_sinal_lembrete` (um por episódio e dia; só de inserção).
+
 ## Adendo (25/12/2026): PR T3b, primeira parte: ligar a conta do app ao totem (H70 a H77, HIPÓTESES para o "ok")
 Construído na branch `feat/totem-t3b-conectar` (migração **0124**), pelas regras de sempre. **Só a conexão** (H11, H15, H16):
 o desconto (H13), os pontos no pedido (H14), o carrinho único (H12) e "repetir o último pedido" ficam para os próximos PRs do
@@ -358,3 +418,5 @@ Revisão do PR 442 (25/12/2026; M1 decidido pela sessão principal: corrigir já
   o motivo real. Conectar trava a conta e depois os totens envolvidos **em ordem de número**; um impasse que ainda assim
   aconteça vira erro claro ("Tente de novo"), nunca erro 500. Se o servidor diz que o totem já tem conta, a tela do totem
   assume a conta (com a pergunta da H78) em vez de mostrar só o erro.
+- **26/12/2026, T4 decidido pelo responsável ("Aceito as duas"):** a senha fica no máximo **5 minutos** na coluna
+  "Pronto" da TV de retirada se ninguém der baixa no balcão (`MINUTOS_NO_PRONTO = 5`, `apps/totem/fonte/painel.ts`).
