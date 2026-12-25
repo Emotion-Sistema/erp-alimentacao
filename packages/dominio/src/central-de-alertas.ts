@@ -14,7 +14,7 @@
  */
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
-import { entregarAvisos, exigirQuemEntrou, RESOLVIDO_EM, TEXTO_ANTIGO_DA_QUITACAO, TEXTO_DO_AVISO, TIPOS_DA_CONTA_DO_FUNCIONARIO } from "./avisos";
+import { entregarAvisos, exigirQuemEntrou, RESOLVIDO_EM, RESOLVIDO_PELO_SISTEMA_EM, TEXTO_ANTIGO_DA_QUITACAO, TEXTO_DO_AVISO, TIPOS_DA_CONTA_DO_FUNCIONARIO } from "./avisos";
 import {
   aparenciaDoAviso,
   comoSaiDoAviso,
@@ -54,6 +54,8 @@ type LinhaDoAviso = {
   dados: Record<string, unknown> | null;
   visto_em: Date | null;
   resolvido_em: Date | null;
+  /** Resolvido pelo próprio sistema (o "Totem sem sinal" cujo episódio acabou; revisão do PR 440, B3). */
+  sistema_em: Date | null;
 };
 
 type Resolucao = { por: string | null; em: Date; justificativa?: string };
@@ -149,7 +151,8 @@ async function lerAvisos(db: Banco, quem: Quem, agora: Date, antesDe: string | n
   const limite = antesDe === null ? MAXIMO_DE_AVISOS : POR_PAGINA;
   const linhas = (
     await sql<LinhaDoAviso>`
-      SELECT a.id::text AS id, a.criado_em, a.tipo, ${TEXTO_DO_AVISO} AS texto, a.prioridade, a.natureza, a.expira_em, a.dados, d.visto_em, ${RESOLVIDO_EM} AS resolvido_em
+      SELECT a.id::text AS id, a.criado_em, a.tipo, ${TEXTO_DO_AVISO} AS texto, a.prioridade, a.natureza, a.expira_em, a.dados, d.visto_em, ${RESOLVIDO_EM} AS resolvido_em,
+        ${RESOLVIDO_PELO_SISTEMA_EM} AS sistema_em
       FROM aviso_destino d JOIN aviso a ON a.id = d.aviso_id
       WHERE ${filtro} AND ${recorte}
       ORDER BY a.id DESC LIMIT ${limite}`.execute(db)
@@ -211,6 +214,10 @@ async function montarCartoes(db: Banco, quem: Quem, agora: Date, linhas: LinhaDo
     } else if (l.resolvido_em) {
       estado = "resolvido";
       resolucao = { por: quem.nome, em: l.resolvido_em };
+    } else if (l.sistema_em) {
+      // O sistema resolveu (o totem voltou ou foi revogado): sai da lista em aberto, com "o sistema" como autor.
+      estado = "resolvido";
+      resolucao = { por: "o sistema", em: l.sistema_em };
     } else if (l.expira_em && l.expira_em <= agora) {
       // Aviso do turno que acabou sem ninguém resolver (o comunicado "até ler" não vence).
       estado = "encerrado";

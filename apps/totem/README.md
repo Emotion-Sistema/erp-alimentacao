@@ -29,6 +29,7 @@ Interface `FonteDoTotem` (tudo assíncrono; dinheiro em centavos inteiros):
 | `situacaoDaConta(codigoId)` | `aguardando` (o QR vale), `conectado` (SÓ primeiro nome e pontos, H15) ou `livre` |
 | `confirmarConta()` | H78: "Sou eu". A conta que chegou (`situacaoDaConta` = `confirmar`, só o primeiro nome) só vale depois disso |
 | `desconectarConta(motivo)` | H16: `sair`, `inatividade`, `cancelar`, `pagar`; `nao_sou_eu` (H78); e `reinicio` ao abrir o totem |
+| `batimento(estado?)` | "Estou vivo" a cada 30 s (PR T1b, H50), pelo relógio de `fonte/batimento.ts`, **só com a fonte de verdade** (com a fictícia o relógio nem liga). O estado de papel, impressora e maquininha é opcional e ignorado até haver hardware (H53) |
 
 `fonte/index.ts` escolhe a implementação. **Hoje é a FICTÍCIA** (`fonte/ficticia.ts` e `fonte/dados-ficticios.ts`):
 produtos e preços de exemplo do protótipo, alérgenos de exemplo, Pix que "paga" sozinho em 9 s. A tela mostra a marca
