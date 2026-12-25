@@ -26,6 +26,9 @@
   equipe"), devolução ("a equipe do caixa"), início ("O atendente leva até a sua mesa").
 - Testes de unidade e de tela (novo `testes-tela/mesa.spec.ts`), fotos, adendos na 0066 (texto por modo; H90 a H95) e README.
 
+- Depois, no mesmo PR: o símbolo do app (ícone da loja instalável) nas senhas da TV que vieram do app (`origem`, H96) e o
+  botão "Bancada" no fim da grade ("Seu lugar: Bancada. Está certo?"; "O atendente leva até a bancada", H97).
+
 ## O que foi decidido (e por quê)
 - H90 a H95 ficam como HIPÓTESES para o "ok" (lista do cadastro de mesas; número na entrega e na TV; mesa com comanda aberta é
   permitida porque o pedido do totem é separado; troca depois de pago com o atendente; coluna e validação no PR do banco).
@@ -33,14 +36,15 @@
 
 ## O que ficou pendente
 - PR do banco (depois da T2a): coluna da mesa do totem no pedido e validação no servidor.
-- Perguntas ao responsável: quem senta na bancada (sem número); taxa de serviço no pedido do totem com mesa (H92).
+- Respondidas pelo responsável no mesmo dia: "Não tem taxa de serviço na empresa" (H92 atualizada) e "Bancada" (a bancada
+  entra na grade, H97).
 
 ## O que deu errado ou surpreendeu
 - A coluna `pedido.mesa` de hoje só vale para `tipo='mesa'` (regra `pedido_mesa_no_tipo`): a mesa do totem vai precisar de
   outra forma no banco.
 
 ## 👉 Ficou para o responsável
-- Dar o "ok" (ou ajustar) as H90 a H95 e responder sobre a bancada e a taxa de serviço.
+- Dar o "ok" (ou ajustar) as H90 a H97.
 
 ## Skills usadas / skill que valeria criar
 - `checklist-pr`.

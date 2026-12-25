@@ -12,9 +12,9 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { escolherFonteDoPainel } from "../../../fonte";
-import { ETAPAS_DA_SENHA, NOME_DA_ETAPA_DA_SENHA, type AcompanhamentoDaSenha, type EtapaDaSenha, type FonteDoPainel, type ModoDeComer } from "../../../fonte/painel";
+import { ETAPAS_DA_SENHA, NOME_DA_ETAPA_DA_SENHA, type AcompanhamentoDaSenha, type EtapaDaSenha, type FonteDoPainel, type LugarNaLoja, type ModoDeComer } from "../../../fonte/painel";
 import { Icone } from "../../icones";
-import { horaCurta, useLeituraPeriodica } from "../../senha-pronta";
+import { horaCurta, nomeDoLugar, useLeituraPeriodica } from "../../senha-pronta";
 
 export const LEITURA_DO_ACOMPANHE_MS = 5_000;
 const ESPERA_DO_ERRO_MS = 10_000;
@@ -24,12 +24,12 @@ const TEXTO_DA_ETAPA: Record<Exclude<EtapaDaSenha, "pronto">, string> = {
   preparando: "O seu pedido está sendo preparado.",
 };
 
-/** O "Pronto" e o "entregue", pelo modo (H3/H9) e, no Comer aqui, com o número da mesa quando houver (H90). */
-function textosDoModo(modo: ModoDeComer, mesa: number | null): { pronto: string; prontoApoio: string; entregue: string } {
+/** O "Pronto" e o "entregue", pelo modo (H3/H9) e, no Comer aqui, com a mesa ou a bancada quando houver (H90/H97). */
+function textosDoModo(modo: ModoDeComer, mesa: LugarNaLoja | null): { pronto: string; prontoApoio: string; entregue: string } {
   if (modo === "levar") return { pronto: "Pronto! Retire no caixa.", prontoApoio: "Mostre a sua senha no caixa.", entregue: "Pedido retirado" };
   return {
-    pronto: mesa !== null ? `Pronto! O atendente já vai levar até a mesa ${mesa}.` : "Pronto! O atendente já vai levar até a sua mesa.",
-    prontoApoio: "É só aguardar na sua mesa.",
+    pronto: `Pronto! O atendente já vai levar até ${nomeDoLugar(mesa) ?? "a sua mesa"}.`,
+    prontoApoio: mesa === "bancada" ? "É só aguardar na bancada." : "É só aguardar na sua mesa.",
     entregue: "Pedido entregue",
   };
 }

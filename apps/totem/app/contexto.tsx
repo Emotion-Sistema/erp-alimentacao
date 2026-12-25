@@ -8,6 +8,7 @@ import type {
   Descanso,
   FonteDoTotem,
   ItemDoPedido,
+  LugarNaLoja,
   MesaDoTotem,
   ModoDeComer,
   ProdutoDoTotem,
@@ -26,7 +27,7 @@ export type Tela =
   | "pedido"
   /** H90: "Em qual mesa você está?" (depois de "Comer aqui", ou para trocar antes de pagar). */
   | "mesa"
-  /** H90: "Sua mesa: 12. Está certo?", no fim do pedido, antes de pagar. */
+  /** H90: "Sua mesa: 12. Está certo?" (ou "Seu lugar: Bancada.", H97), no fim do pedido, antes de pagar. */
   | "confirmarMesa"
   | "nome"
   | "pagamento"
@@ -68,12 +69,14 @@ export type ContextoDoTotem = {
   modo: ModoDeComer;
   escolherModo: (m: ModoDeComer) => void;
   trocarModo: () => void;
-  /** H90: as mesas da unidade (vazia: o totem não pergunta a mesa). */
+  /** H90: as mesas da unidade (sem mesas e sem bancada, o totem não pergunta o lugar). */
   mesas: MesaDoTotem[];
-  /** H90: a mesa escolhida no Comer aqui (nula até escolher). */
-  mesa: number | null;
+  /** H97: a unidade tem bancada (o botão "Bancada" no fim da grade). */
+  bancada: boolean;
+  /** H90/H97: a mesa (número) ou a bancada escolhida no Comer aqui (nula até escolher). */
+  mesa: LugarNaLoja | null;
   /** H90: escolheu na grade. Vindo do início, segue para o cardápio; vindo de "Trocar mesa", segue para pagar. */
-  escolherMesa: (numero: number) => void;
+  escolherMesa: (lugar: LugarNaLoja) => void;
   /** H90: "Trocar mesa" na confirmação. */
   trocarMesa: () => void;
   /** "Voltar" da grade de mesas: para onde veio (início ou confirmação). */

@@ -17,9 +17,12 @@
  *    online da E27); código errado e código vencido respondem igual ("não encontrado"), e a leitura tem limite de
  *    requisições.
  */
-import type { ModoDeComer } from "./tipos";
+import type { LugarNaLoja, ModoDeComer } from "./tipos";
 
-export type { ModoDeComer };
+export type { LugarNaLoja, ModoDeComer };
+
+/** H96: de onde veio o pedido da senha. "app": a loja online (site ou aplicativo); a TV mostra o símbolo do app. */
+export type OrigemDaSenha = "totem" | "app";
 
 /** Quanto tempo uma senha fica no "Pronto" se ninguém der baixa. Decidido pelo responsável em 26/12/2026: 5 minutos. */
 export const MINUTOS_NO_PRONTO = 5;
@@ -48,8 +51,10 @@ export type SenhaNoPainel = {
    * caixa). Não é dado pessoal: pode aparecer na TV.
    */
   modo: ModoDeComer;
-  /** H90/H91: o número da mesa, só no Comer aqui e quando o cliente escolheu. Nulo no Levar. */
-  mesa: number | null;
+  /** H90/H91/H97: a mesa (número) ou a bancada, só no Comer aqui e quando o cliente escolheu. Nulo no Levar. */
+  mesa: LugarNaLoja | null;
+  /** H96: "app" para o pedido feito pela loja online (retirada ou comer aqui; delivery não entra na TV). */
+  origem: OrigemDaSenha;
 };
 
 /** O que a TV mostra. A fonte já tira quem passou do tempo ou já recebeu o pedido. */
@@ -80,8 +85,8 @@ export type AcompanhamentoDaSenha =
       senha: string;
       /** H3: muda o texto do "Pronto" (aqui: o atendente leva até a mesa; levar: retire no caixa). */
       modo: ModoDeComer;
-      /** H90: o número da mesa (só no Comer aqui, quando houver). Não é dado pessoal. */
-      mesa: number | null;
+      /** H90/H97: a mesa (número) ou a bancada (só no Comer aqui, quando houver). Não é dado pessoal. */
+      mesa: LugarNaLoja | null;
       etapa: EtapaDaSenha;
       /** Nula quando já está pronto (ou a cozinha ainda não estimou). */
       previsao: PrevisaoDaSenha | null;

@@ -512,8 +512,7 @@ Hipóteses (para o "ok" do responsável):
 - **H91** O número escolhido aparece **para o atendente na entrega** e **na TV** (e no acompanhamento). Número de mesa não é dado
   pessoal.
 - **H92** O número pode ser de uma **mesa com comanda aberta**: o pedido do totem é **separado** (continua `tipo='balcao'`, pago
-  no totem) e não entra na conta da mesa. A confirmar no PR do banco: se a taxa de serviço (hoje só no `tipo='mesa'`) fica fora,
-  como hoje no balcão.
+  no totem) e não entra na conta da mesa. A empresa não cobra taxa de serviço (responsável, 26/12/2026).
 - **H93** **Trocar de mesa depois do pagamento fica com o atendente** (o totem não muda nada depois de pago).
 - **H94** Fica para o **PR do banco** (depois da T2a): uma coluna no pedido para a mesa do totem (a `pedido.mesa` de hoje só
   vale para `tipo='mesa'`, pela regra `pedido_mesa_no_tipo`; a forma sai do PR, pela skill `migracao-segura`) e a **validação
@@ -523,4 +522,27 @@ Hipóteses (para o "ok" do responsável):
   o pagamento; quem começou no Levar e trocou para Comer aqui escolhe a mesa antes de pagar; a inatividade (H8) vale nas duas
   telas novas e apaga a mesa junto com o pedido; "Chamar atendente" aparece nas duas. As **bancadas** do mapa não são mesas
   (não têm número) e não aparecem na grade. **Pergunta aberta ao responsável:** como fica quem vai sentar na bancada.
+  (Respondida em 26/12/2026: a bancada entra na grade; ver H97.)
+
+## Adendo (26/12/2026): símbolo do app nas senhas da TV (H96, HIPÓTESE para o "ok")
+Pedido do responsável (26/12/2026): "Coloca algum símbolo que lembre a emotion em pedidos feitos pelo app e que aparecem na TV,
+pode até ser o símbolo do app que vai no app que a pessoa baixar." O que entrou (mesma branch, PR 475; só tela e fonte fictícia):
+- A senha do painel ganhou `origem: "totem" | "app"`. Na TV, o cartão da senha que veio do app mostra o **ícone do app** (o
+  mesmo da loja instalável, `apps/totem/public/marca/icone-192.png`), pequeno: no canto do cartão na coluna "Pronto" e ao lado
+  do nome no "Preparando" (o cartão é estreito). Texto para o leitor de tela: "Pedido pelo app". Não cobre o número da senha.
+- O "Acompanhe pelo celular" não muda.
+- **H96** Os pedidos de **retirada** ou de **comer aqui** feitos pelo app (loja online: site ou aplicativo) entram na TV com a
+  **senha do dia** e o símbolo do app; **delivery não entra** na TV. A fonte real vem depois da T2b (senha diária) e da T4 real
+  (painel ligado ao servidor).
+
+## Adendo (26/12/2026): a bancada na escolha do lugar (H97, HIPÓTESE para o "ok")
+Decisão do responsável (26/12/2026), respondendo à pergunta da H95: "Bancada". O que entrou (mesma branch, PR 475):
+- Na tela "Em qual mesa você está?", um botão **"Bancada"**, do mesmo tamanho dos números, no fim da grade. A confirmação fica
+  **"Seu lugar: Bancada. Está certo?"**. Na TV, no acompanhamento e no confirmado: **"O atendente leva até a bancada"**
+  (a mesa com número continua "até a mesa 12").
+- Na fonte, o lugar é `LugarNaLoja = number | "bancada"` (no pedido, no pagamento confirmado, na senha da TV e no
+  acompanhamento); `mesasDaUnidade()` devolve `{ mesas, bancada }`.
+- **H97** As bancadas do mapa da loja (`MARCOS_DA_LOJA` em `packages/dominio/src/mesas.ts`, duas de 2 lugares, sem número)
+  entram na escolha como **um lugar só, "Bancada"**: o atendente procura nas duas. A unidade sem bancada no mapa não mostra o
+  botão. No PR do banco, o servidor aceita "bancada" só se a unidade tiver bancada.
 

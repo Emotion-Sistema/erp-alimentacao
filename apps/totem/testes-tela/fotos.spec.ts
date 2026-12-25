@@ -144,4 +144,17 @@ test.describe("mesa (H90)", () => {
     await expect(page.getByRole("heading", { name: "Pedido confirmado!" })).toBeVisible();
     await foto(page, "m-05-confirmado-mesa-9");
   });
+  test("bancada (H97): escolher e confirmar", async ({ page }) => {
+    await abrir(page);
+    await page.getByRole("button", { name: "Toque para começar o seu pedido" }).click();
+    await page.getByRole("button", { name: /^Comer aqui/ }).click();
+    await page.getByRole("list", { name: "Mesas" }).getByRole("button", { name: "Bancada" }).click();
+    await pedirUmCheddar(page);
+    await page.getByRole("button", { name: "Continuar" }).click();
+    await page.getByRole("button", { name: "Pular, só a senha" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Seu lugar: Bancada. Está certo?" })).toBeVisible();
+    await foto(page, "m-06-confirmar-bancada");
+    await page.getByRole("button", { name: "Trocar mesa" }).click();
+    await foto(page, "m-07-grade-com-bancada");
+  });
 });

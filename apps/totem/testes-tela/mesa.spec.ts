@@ -23,7 +23,9 @@ test("Comer aqui: pergunta a mesa numa grade de números grandes e segue para o 
   await expect(page.getByRole("button", { name: /^Comer aqui/ })).toContainText("O atendente leva até a sua mesa");
   await page.getByRole("button", { name: /^Comer aqui/ }).click();
   await expect(tituloDaGrade(page)).toBeVisible();
-  await expect(grade(page).getByRole("button")).toHaveCount(11);
+  // 11 mesas e a bancada (H97), no fim.
+  await expect(grade(page).getByRole("button")).toHaveCount(12);
+  await expect(grade(page).getByRole("button").last()).toHaveAccessibleName("Bancada");
   await expect(grade(page).getByRole("button", { name: "Mesa 9 (Mesão)" })).toContainText("Mesão");
   // Números grandes e fáceis de tocar.
   const caixa = (await grade(page).getByRole("button", { name: "Mesa 7" }).boundingBox())!;
@@ -35,6 +37,42 @@ test("Comer aqui: pergunta a mesa numa grade de números grandes e segue para o 
 
   await grade(page).getByRole("button", { name: "Mesa 7" }).click();
   await expect(page.getByRole("navigation", { name: "Categorias" })).toBeVisible();
+});
+
+test("H97: a bancada, do mesmo tamanho dos números; confirma \"Seu lugar: Bancada\" e o confirmado diz \"até a bancada\"", async ({ page }) => {
+  await abrir(page);
+  await page.getByRole("button", { name: "Toque para começar o seu pedido" }).click();
+  await page.getByRole("button", { name: /^Comer aqui/ }).click();
+  const bancada = (await grade(page).getByRole("button", { name: "Bancada" }).boundingBox())!;
+  const mesa1 = (await grade(page).getByRole("button", { name: "Mesa 1", exact: true }).boundingBox())!;
+  expect(Math.round(bancada.width)).toBe(Math.round(mesa1.width));
+  expect(Math.round(bancada.height)).toBe(Math.round(mesa1.height));
+  await grade(page).getByRole("button", { name: "Bancada" }).click();
+  await expect(page.getByRole("navigation", { name: "Categorias" })).toBeVisible();
+  await pedirUmCheddar(page);
+  await fecharPedido(page);
+  await expect(page.getByRole("heading", { level: 1, name: "Seu lugar: Bancada. Está certo?" })).toBeVisible();
+  await expect(page.getByText("Quando ficar pronto, o atendente leva o pedido até a bancada.")).toBeVisible();
+  // Trocar mostra a bancada marcada.
+  await page.getByRole("button", { name: "Trocar mesa" }).click();
+  await expect(grade(page).getByRole("button", { name: "Bancada" })).toHaveAttribute("aria-pressed", "true");
+  await grade(page).getByRole("button", { name: "Bancada" }).click();
+  await expect(comoPagar(page)).toBeVisible();
+  await page.getByRole("button", { name: /^Pix/ }).click();
+  await page.clock.fastForward(11_000);
+  await expect(page.getByRole("heading", { name: "Pedido confirmado!" })).toBeVisible();
+  await expect(page.getByText("Quando ficar pronto, o atendente leva até a bancada")).toBeVisible();
+});
+
+test("H97: na TV e no acompanhe, \"o atendente leva até a bancada\"", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.clock.install({ time: new Date("2026-12-21T19:30:00-03:00") });
+  await page.goto("/painel?simular=cheio");
+  await expect(page.getByRole("region", { name: "Pronto", exact: true }).getByText("O atendente leva até a bancada", { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/acompanhe/exemplo-7Qm2xV9cLp4RtZ8a?mesa=bancada&etapa=pronto");
+  await expect(page.getByRole("heading", { level: 1, name: "Pronto! O atendente já vai levar até a bancada." })).toBeVisible();
+  await expect(page.getByText("É só aguardar na bancada.")).toBeVisible();
 });
 
 test("Voltar na grade leva de volta para \"Onde você vai comer?\"", async ({ page }) => {

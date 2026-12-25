@@ -10,6 +10,7 @@ import type {
   Descanso as DadosDoDescanso,
   SituacaoDaConta,
   FonteDoTotem,
+  LugarNaLoja,
   MesaDoTotem,
   ModoDeComer,
   MotivoParaDesconectar,
@@ -77,7 +78,9 @@ export function Totem() {
   const [modo, setModo] = useState<ModoDeComer>("aqui");
   /** H90: as mesas da unidade e a escolhida. `mesaDepois`: para onde a grade de mesas segue depois da escolha. */
   const [mesas, setMesas] = useState<MesaDoTotem[]>([]);
-  const [mesa, setMesa] = useState<number | null>(null);
+  /** H97: a bancada entra na escolha como um lugar só. */
+  const [bancada, setBancada] = useState(false);
+  const [mesa, setMesa] = useState<LugarNaLoja | null>(null);
   const [mesaDepois, setMesaDepois] = useState<"cardapio" | "pagamento">("cardapio");
   const [carrinho, setCarrinho] = useState<LinhaDoCarrinho[]>([]);
   const [revisao, setRevisao] = useState<RevisaoDoPedido | null>(null);
@@ -129,7 +132,8 @@ export function Totem() {
       const [d, c, m] = await Promise.all([f.descanso(s.turno), f.cardapio(s.turno), f.mesasDaUnidade()]);
       setDescanso(d);
       setCardapio(c);
-      setMesas(m);
+      setMesas(m.mesas);
+      setBancada(m.bancada);
     } catch {
       setTela("semrede");
     }
@@ -383,6 +387,10 @@ export function Totem() {
       </div>
     );
 
+  /** H90/H97: a unidade tem onde escolher (mesas ou bancada) e o lugar escolhido ainda existe. */
+  const temLugares = mesas.length > 0 || bancada;
+  const lugarExiste = (l: LugarNaLoja | null) => (l === "bancada" ? bancada : l !== null && mesas.some((m) => m.numero === l));
+
   const ctx: ContextoDoTotem = {
     fonte,
     tela,
@@ -394,7 +402,7 @@ export function Totem() {
     escolherModo: (m) => {
       setModo(m);
       // H90: Comer aqui pergunta a mesa (se a unidade tem mesas cadastradas); Levar não pergunta.
-      if (m === "aqui" && mesas.length > 0) {
+      if (m === "aqui" && temLugares) {
         setMesaDepois("cardapio");
         setTela("mesa");
         return;
@@ -407,10 +415,11 @@ export function Totem() {
       setToast(novo === "aqui" ? "Agora é para comer aqui" : "Agora é para levar");
     },
     mesas,
+    bancada,
     mesa,
-    escolherMesa: (numero) => {
-      if (!mesas.some((m) => m.numero === numero)) return;
-      setMesa(numero);
+    escolherMesa: (lugar) => {
+      if (!lugarExiste(lugar)) return;
+      setMesa(lugar);
       setErro("");
       setTela(mesaDepois);
       setMesaDepois("cardapio");
@@ -425,15 +434,15 @@ export function Totem() {
       setTela(veioDaConfirmacao ? (mesa !== null ? "confirmarMesa" : "nome") : "inicio");
     },
     seguirParaPagar: () => {
-      if (modo !== "aqui" || mesas.length === 0) return setTela("pagamento");
-      // Sem mesa (trocou para Comer aqui depois do início): escolhe agora; com mesa, confirma.
-      if (mesa === null || !mesas.some((m) => m.numero === mesa)) {
+      if (modo !== "aqui" || !temLugares) return setTela("pagamento");
+      // Sem lugar (trocou para Comer aqui depois do início): escolhe agora; com lugar, confirma.
+      if (!lugarExiste(mesa)) {
         setMesaDepois("pagamento");
         return setTela("mesa");
       }
       setTela("confirmarMesa");
     },
-    voltarDoPagamento: () => setTela(modo === "aqui" && mesas.length > 0 && mesa !== null ? "confirmarMesa" : "nome"),
+    voltarDoPagamento: () => setTela(modo === "aqui" && temLugares && mesa !== null ? "confirmarMesa" : "nome"),
     carrinho,
     mudarQuantidade: (c, delta) =>
       setCarrinho((lista) => lista.flatMap((l) => (l.chave !== c ? [l] : l.quantidade + delta > 0 ? [{ ...l, quantidade: Math.min(20, l.quantidade + delta) }] : []))),

@@ -64,7 +64,24 @@ test("cada senha pronta diz o que acontece: Comer aqui, o atendente leva; Levar,
   await semEstourar(page);
 });
 
-/** Nada passa do cartão nem da TV: etiqueta numa linha, cartões dentro da coluna. */
+test("H96: o símbolo do app aparece só nas senhas feitas pelo app, nas duas colunas, sem cobrir o número", async ({ page }) => {
+  await abrirPainel(page);
+  // Ao abrir: a 048 (app) está em preparo; nenhuma outra tem o símbolo.
+  await expect(page.locator(".senha-tv-app")).toHaveCount(1);
+  await expect(senha(preparando(page), "048").getByRole("img", { name: "Pedido pelo app" })).toBeVisible();
+  await expect(senha(preparando(page), "048")).toHaveAttribute("aria-label", /pedido pelo app/);
+  await expect(senha(preparando(page), "047").locator(".senha-tv-app")).toHaveCount(0);
+  await expect(senha(pronto(page), "045").locator(".senha-tv-app")).toHaveCount(0);
+  // 51 s: a 048 ficou pronta (o símbolo vai junto) e a 050 (app) entrou na cozinha.
+  await andar(page, 51_000);
+  await expect(senha(pronto(page), "048").getByRole("img", { name: "Pedido pelo app" })).toBeVisible();
+  await expect(senha(preparando(page), "050").getByRole("img", { name: "Pedido pelo app" })).toBeVisible();
+  await expect(page.locator(".senha-tv-app")).toHaveCount(2);
+  for (const s of await page.locator('[data-origem="totem"]').all()) await expect(s.locator(".senha-tv-app")).toHaveCount(0);
+  await semEstourar(page);
+});
+
+/** Nada passa do cartão nem da TV: etiqueta numa linha, cartões dentro da coluna, símbolo do app longe do número. */
 async function semEstourar(page: Page) {
   const problemas = await page.evaluate(() => {
     const ruins: string[] = [];
@@ -77,6 +94,14 @@ async function semEstourar(page: Page) {
       // Cartão pequeno: uma linha. Cartão grande (até 4 prontas): no máximo duas linhas.
       const limite = el.closest(".senhas--poucas") ? 100 : 60;
       if (r.height > limite) ruins.push(`etiqueta alta demais: ${el.textContent}`);
+    }
+    const cruza = (a: DOMRect, b: DOMRect) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    for (const img of document.querySelectorAll<HTMLElement>(".senha-tv-app")) {
+      const cartao = img.closest(".senha-tv")!;
+      const r = img.getBoundingClientRect();
+      const c = cartao.getBoundingClientRect();
+      if (r.left < c.left - 1 || r.right > c.right + 1 || r.top < c.top - 1 || r.bottom > c.bottom + 1) ruins.push(`símbolo fora do cartão ${cartao.getAttribute("data-senha")}`);
+      if (cruza(r, cartao.querySelector("b")!.getBoundingClientRect())) ruins.push(`símbolo em cima do número ${cartao.getAttribute("data-senha")}`);
     }
     for (const col of document.querySelectorAll<HTMLElement>(".coluna")) {
       const c = col.getBoundingClientRect();
@@ -141,10 +166,15 @@ test("muitas senhas: só senha, primeiro nome e modo, e o resto vira 'e mais'", 
   for (const t of textos) expect(t.replace(/\s+/g, " ").trim()).toMatch(/^\d{3}( [A-Za-zÀ-ÿ]+)?$/);
   // Os prontos: o mesmo e a etiqueta do modo; os dois modos aparecem.
   const prontos = await pronto(page).locator(".senha-tv").allInnerTexts();
-  for (const t of prontos) expect(t.replace(/\s+/g, " ").trim()).toMatch(/^\d{3}( [A-Za-zÀ-ÿ]+)? (O atendente leva até a mesa( \d{1,3})?|Retire no caixa)$/);
+  for (const t of prontos) expect(t.replace(/\s+/g, " ").trim()).toMatch(/^\d{3}( [A-Za-zÀ-ÿ]+)? (O atendente leva até (a mesa( \d{1,3})?|a bancada)|Retire no caixa)$/);
   // Com mesa de 3 algarismos e sem mesa (Comer aqui sem número): os dois cabem.
   await expect(pronto(page).getByText("O atendente leva até a mesa 108", { exact: true })).toBeVisible();
   await expect(pronto(page).getByText("O atendente leva até a mesa", { exact: true })).toBeVisible();
+  // H97: a bancada.
+  await expect(pronto(page).getByText("O atendente leva até a bancada", { exact: true })).toBeVisible();
+  // H96: o símbolo do app nas duas colunas.
+  await expect(pronto(page).locator(".senha-tv-app").first()).toBeVisible();
+  await expect(preparando(page).locator(".senha-tv-app").first()).toBeVisible();
   await expect(pronto(page).locator('[data-modo="aqui"]').first()).toBeVisible();
   await expect(pronto(page).locator('[data-modo="levar"]').first()).toBeVisible();
   await expect(page.locator("body")).not.toContainText(/@|CPF|\(\d{2}\)/);

@@ -11,13 +11,14 @@ import type { MesaDoTotem } from "../../fonte/tipos";
  *
  * A lista vem da fonte (`mesasDaUnidade`, o cadastro de mesas da unidade); a tela não inventa mesa. O servidor confere de
  * novo que a mesa existe na unidade (no PR do banco). "Levar" não pergunta mesa.
+ * H97 (responsável, 26/12/2026: "Bancada"): a bancada entra no fim da grade, do mesmo tamanho, como um lugar só.
  */
 
 const nomeDaMesa = (m: MesaDoTotem) => (m.apelido ? `Mesa ${m.numero} (${m.apelido})` : `Mesa ${m.numero}`);
 
 /** "Em qual mesa você está?": grade de números grandes. Um toque escolhe e segue. */
 export function TelaMesa() {
-  const { mesas, mesa, escolherMesa, voltarDaMesa } = useTotem();
+  const { mesas, bancada, mesa, escolherMesa, voltarDaMesa } = useTotem();
   return (
     <section className="tela" aria-label="Escolha a sua mesa">
       <Topo comModo={false} />
@@ -42,6 +43,19 @@ export function TelaMesa() {
               </button>
             </li>
           ))}
+          {bancada && (
+            <li>
+              <button
+                type="button"
+                className={`mesa-botao mesa-botao--bancada${mesa === "bancada" ? " mesa-botao--escolhida" : ""}`}
+                aria-pressed={mesa === "bancada"}
+                aria-label="Bancada"
+                onClick={() => escolherMesa("bancada")}
+              >
+                <b>Bancada</b>
+              </button>
+            </li>
+          )}
         </ul>
         <div className="rodape-tela">
           <button type="button" className="link" onClick={voltarDaMesa}>
@@ -54,11 +68,15 @@ export function TelaMesa() {
   );
 }
 
-/** "Sua mesa: 12. Está certo?": no fim do pedido, antes de pagar. "Sim" e "Trocar mesa" do mesmo tamanho. */
+/**
+ * "Sua mesa: 12. Está certo?" (ou "Seu lugar: Bancada. Está certo?", H97): no fim do pedido, antes de pagar. "Sim" e
+ * "Trocar mesa" do mesmo tamanho.
+ */
 export function TelaConfirmarMesa() {
   const { mesas, mesa, trocarMesa, ir } = useTotem();
   if (mesa === null) return null;
-  const dados = mesas.find((m) => m.numero === mesa);
+  const naBancada = mesa === "bancada";
+  const dados = naBancada ? undefined : mesas.find((m) => m.numero === mesa);
   return (
     <section className="tela" aria-label="Confirme a sua mesa">
       <Topo comModo={false} />
@@ -66,12 +84,12 @@ export function TelaConfirmarMesa() {
       <div className="conteudo mesa-confirmar">
         <div>
           <p className="sobre">Comer aqui</p>
-          <h1 className="titulo">Sua mesa: {mesa}. Está certo?</h1>
-          <p className="suave mesa-explica">Quando ficar pronto, o atendente leva o pedido até a mesa {mesa}.</p>
+          <h1 className="titulo">{naBancada ? "Seu lugar: Bancada. Está certo?" : `Sua mesa: ${mesa}. Está certo?`}</h1>
+          <p className="suave mesa-explica">Quando ficar pronto, o atendente leva o pedido até {naBancada ? "a bancada" : `a mesa ${mesa}`}.</p>
         </div>
-        <div className="mesa-grande" aria-hidden="true">
-          <span>Mesa</span>
-          <b>{mesa}</b>
+        <div className={`mesa-grande${naBancada ? " mesa-grande--bancada" : ""}`} aria-hidden="true">
+          <span>{naBancada ? "Lugar" : "Mesa"}</span>
+          <b>{naBancada ? "Bancada" : mesa}</b>
           {dados?.apelido && <small>{dados.apelido}</small>}
         </div>
         <div className="mesa-acoes">

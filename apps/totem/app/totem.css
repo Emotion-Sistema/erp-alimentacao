@@ -630,7 +630,8 @@ body {
   margin: 0 -16px;
   padding: 8px 16px 32px;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  /* minmax(0, 1fr): todas as colunas do mesmo tamanho, mesmo com a palavra "Bancada". */
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 24px;
   align-content: start;
   min-height: 0;
@@ -668,6 +669,13 @@ body {
 .mesa-botao--escolhida {
   border-color: var(--botao);
   background: var(--escolhido-fundo);
+}
+.mesa-botao--bancada b {
+  font-size: 42px;
+}
+.mesa-grande--bancada b {
+  font-size: 120px;
+  padding: 20px 0 10px;
 }
 .mesa-grande {
   align-self: center;

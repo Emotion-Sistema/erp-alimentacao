@@ -3,10 +3,11 @@
 import { AjudaNoCanto, Qr, ResumoMini, horaDaqui } from "../comum";
 import { useTotem } from "../contexto";
 import { Icone } from "../icones";
+import { nomeDoLugar } from "../senha-pronta";
 
 /**
  * Pedido confirmado: senha grande, previsão e o que acontece quando ficar pronto (H3/H9, pedido do responsável em
- * 26/12/2026): Comer aqui, o atendente leva até a mesa (com o número que ficou no pedido, H90); Levar, retire no
+ * 26/12/2026): Comer aqui, o atendente leva até a mesa (com o número ou a bancada que ficou no pedido, H90/H97); Levar, retire no
  * caixa. Nunca "retire no balcão".
  * H26: comprovante sempre (nota por QR, WhatsApp ou e-mail, impressão para quem quiser; a forma da nota depende do
  * contador). QR "acompanhe pelo celular", sem app. Volta sozinho ao descanso em 20 s.
@@ -38,11 +39,7 @@ export function TelaPronto() {
           <div>
             <small>{modo === "aqui" ? "Comer aqui" : "Para levar"}</small>
             <b>
-              {modo === "levar"
-                ? "Quando ficar pronto, retire no caixa"
-                : pago.mesa !== null
-                  ? `Quando ficar pronto, o atendente leva até a mesa ${pago.mesa}`
-                  : "Quando ficar pronto, o atendente leva até a sua mesa"}
+              {modo === "levar" ? "Quando ficar pronto, retire no caixa" : `Quando ficar pronto, o atendente leva até ${nomeDoLugar(pago.mesa) ?? "a sua mesa"}`}
             </b>
           </div>
         </div>

@@ -4,14 +4,15 @@
  * Painel de retirada (T4, decisão 0066): a TV da loja, deitada (1920 x 1080), com duas colunas: "Preparando" e
  * "Pronto". Cada senha pronta diz o que acontece agora, pelo modo (H3): "Comer aqui", o atendente leva até a mesa (H9);
  * "Levar", retire no caixa (pedido do responsável, 26/12/2026). Nenhuma frase manda o cliente ao balcão.
- * Só LÊ da fonte (`fonte/painel.ts`): quem decide a etapa, o modo, quando a senha sai do "Pronto" (tempo ou entrega) e
- * o nome que aparece é a fonte. Nada pisca: a senha que fica pronta entra suave, uma vez.
+ * O pedido feito pelo app (loja online) leva o símbolo do app no canto do cartão (H96).
+ * Só LÊ da fonte (`fonte/painel.ts`): quem decide a etapa, o modo, a origem, quando a senha sai do "Pronto" (tempo ou
+ * entrega) e o nome que aparece é a fonte. Nada pisca: a senha que fica pronta entra suave, uma vez.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { escolherFonteDoPainel } from "../../fonte";
-import type { FilaDoPainel, FonteDoPainel, ModoDeComer, SenhaNoPainel } from "../../fonte/painel";
+import type { FilaDoPainel, FonteDoPainel, LugarNaLoja, ModoDeComer, SenhaNoPainel } from "../../fonte/painel";
 import { Icone } from "../icones";
-import { horaCurta, primeiroNomeParaMostrar, useLeituraPeriodica } from "../senha-pronta";
+import { horaCurta, nomeDoLugar, primeiroNomeParaMostrar, useLeituraPeriodica } from "../senha-pronta";
 
 /** De quanto em quanto tempo a TV pergunta à fonte. */
 export const LEITURA_DO_PAINEL_MS = 3_000;
@@ -19,10 +20,10 @@ export const LEITURA_DO_PAINEL_MS = 3_000;
 const CABEM_PREPARANDO = 12;
 const CABEM_PRONTOS = 8;
 
-/** O que a senha pronta diz, pelo modo (H3/H9) e, no Comer aqui, com o número da mesa quando houver (H90). */
-export function etiquetaDoPronto(modo: ModoDeComer, mesa: number | null): string {
+/** O que a senha pronta diz, pelo modo (H3/H9) e, no Comer aqui, com a mesa ou a bancada quando houver (H90/H97). */
+export function etiquetaDoPronto(modo: ModoDeComer, mesa: LugarNaLoja | null): string {
   if (modo === "levar") return "Retire no caixa";
-  return mesa !== null ? `O atendente leva até a mesa ${mesa}` : "O atendente leva até a mesa";
+  return `O atendente leva até ${nomeDoLugar(mesa) ?? "a mesa"}`;
 }
 
 /**
@@ -150,12 +151,27 @@ export function PainelDeRetirada() {
 function Senha({ s, nova = false, comModo = false }: { s: SenhaNoPainel; nova?: boolean; comModo?: boolean }) {
   const nome = primeiroNomeParaMostrar(s.primeiroNome);
   const etiqueta = etiquetaDoPronto(s.modo, s.mesa);
-  const rotulo = [`Senha ${s.senha}`, nome, comModo ? etiqueta : null].filter(Boolean).join(", ");
+  const doApp = s.origem === "app";
+  const icone = doApp ? <img className="senha-tv-app" src="/marca/icone-192.png" alt="Pedido pelo app" /> : null;
+  const rotulo = [`Senha ${s.senha}`, nome, doApp ? "pedido pelo app" : null, comModo ? etiqueta : null].filter(Boolean).join(", ");
   return (
-    <li className={`senha-tv${nova ? " senha-tv--nova" : ""}`} data-senha={s.senha} data-modo={comModo ? s.modo : undefined} aria-label={rotulo}>
+    <li
+      className={`senha-tv${nova ? " senha-tv--nova" : ""}`}
+      data-senha={s.senha}
+      data-modo={comModo ? s.modo : undefined}
+      data-origem={s.origem}
+      aria-label={rotulo}
+    >
+      {/* H96: o símbolo do app, pequeno: no canto do cartão pronto; ao lado do nome no Preparando (cartão estreito). */}
+      {comModo && icone}
       <div className="senha-tv-linha">
         <b>{s.senha}</b>
-        {nome && <span>{nome}</span>}
+        {(nome || (!comModo && icone)) && (
+          <span>
+            {!comModo && icone}
+            {nome}
+          </span>
+        )}
       </div>
       {comModo && (
         <small className="senha-tv-modo">
