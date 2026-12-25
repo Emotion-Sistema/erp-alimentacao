@@ -10,7 +10,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { criarBanco, sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
   ABERTOS_POR_TOTEM,
@@ -91,7 +91,7 @@ const REGRAS = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos
 const NO_FUTURO = { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, margemDeExpiracaoSegundos: -3600, porVolta: 10_000 } };
 
 function bancoDoPapel(papel: "erp_app" | "erp_worker"): Banco {
-  const u = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
+  const u = new URL(urlDoBancoDeTeste());
   u.searchParams.set("options", `-c role=${papel} -c plan_cache_mode=force_generic_plan`);
   return criarBanco(u.href, 5);
 }
