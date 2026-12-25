@@ -14,6 +14,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   conciliação financeira (NT 2023.004)? como lançar a taxa de entrega? Pix na maquininha = Pix ou cartão?
   (3) A mensagem da nota fiscal ao dono e ao contador (regime, NCM/CFOP/CST, CSC, contingência, envio mensal).
   Ao terminar o sistema, o Claude junta tudo num documento só para o responsável mandar.
+  (25/12) Lista única pronta para enviar no fim: `docs/contador/pendencias-consolidadas.md` (com o que já foi respondido).
 - [ ] 👉 (24/12) Clube H79: "ok" (aceitar por ora) ou "impedir" (conta apagada e recriada com o mesmo CPF ganha a
   cortesia de novo no mesmo ano). Antes de ir ao ar.
 - [ ] 👉 (24/12) Entregas: quanto o motoboy recebe; bairros com taxa e tempo; pagar na entrega (sim/não, como); serviço de
@@ -134,17 +135,17 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   simulador e ver o extrato ("Troca por prêmio"). Os presentes só aparecem se você ligar algum (em pontos).
 - [ ] (22/12, do Claude; nada para você fazer) Dossiê do jurídico ganhou a seção dos prêmios e presentes
   (`docs/juridico/clube-premios/`; desde 23/12, P1 a P9: a P1 reescrita com a regra dos 2 entre 3 e o pedido de ok para
-  guardar um resumo dos dados depois da saída; P8 os membros atuais e o aceite novo; P9 o que o gerente vê e o cliente lê).
+  guardar um resumo dos dados depois da saída; P8 os membros atuais e o aceite novo; P9 o que o gerente vê e o cliente lê). Lista única: `docs/juridico/pendencias-consolidadas.md`.
 - [ ] (22/12, do Claude; nada para você fazer) Dossiê do jurídico ganhou a seção dos pontos (`docs/juridico/clube-pontos/`,
-  perguntas P1 a P6), para ir no arquivo único do fim do sistema.
+  perguntas P1 a P6), para ir no arquivo único do fim do sistema. Lista única: `docs/juridico/pendencias-consolidadas.md`.
 - [ ] 👉 (19/12) Clube: mandar ao jurídico os 3 textos provisórios (aceite do Clube, das alergias e das ofertas, versão
   2026-12-19, em `packages/dominio/src/clube-membro-comum.ts` ou na tela "Sua conta" da loja) e perguntar ao contador:
   (1) o desconto do Clube e o prêmio trocado por pontos aparecem na nota como desconto no item? (2) os pontos em aberto
   (com o valor que os sócios definirem, H14) precisam aparecer na contabilidade? (22/12: o PDF para o jurídico está sendo
-  preparado por outra frente; os textos no código não mudam até a resposta.)
+  preparado por outra frente; os textos no código não mudam até a resposta.) Lista única: `docs/contador/pendencias-consolidadas.md`. Lista única: `docs/juridico/pendencias-consolidadas.md`.
 - [ ] 👉 (22/12) Jurídico: no final do sistema, enviar ao jurídico um arquivo único com todas as seções de
-  `docs/juridico/`. O PDF do Clube já foi enviado a ele como prévia.
-- [ ] 👉 (22/12) Clube (PR 365): perguntar ao contador como fica a nota com o desconto do Clube e com o prêmio por pontos.
+  `docs/juridico/`. O PDF do Clube já foi enviado a ele como prévia. Lista única: `docs/juridico/pendencias-consolidadas.md`.
+- [ ] 👉 (22/12) Clube (PR 365): perguntar ao contador como fica a nota com o desconto do Clube e com o prêmio por pontos. Lista única: `docs/contador/pendencias-consolidadas.md`.
 - [ ] 👉 (18/12) Responder às hipóteses da decisão 0070 (aplicativo instalável da loja, E28 parte 2): "ok" ou o
   número que quer mudar. H5 e H6 já respondidas em 18/12 ("Ok, usar o botão": o endereço do convidado não preenche
   sozinho, o botão "Usar o último endereço (bairro Y)" mostra só o bairro e a rua aparece depois do toque; fica 30 dias).
@@ -233,8 +234,8 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 - [ ] 👉 Totens: mandar `cerebro/frentes/totens-pesquisa/perguntas-para-adquirentes.md` ao comercial de 2 ou 3 adquirentes (sugestão: Mercado Pago e Cielo) e trazer as respostas por escrito, com os links da documentação.
 - [ ] 👉 Totens (relatório de alto padrão, 22/12/2026): ler `cerebro/frentes/totens-pesquisa/reports/Totem de alto padrão no Brasil.md` e decidir: adquirente (Mercado Pago Point ou Cielo Conecta têm documentação pública de totem), vale-refeição, piloto só com Pix fora do almoço ou esperar o cartão, nível de acessibilidade, nota impressa ou por QR, "pagar no caixa" pelo totem, quantos totens e quem cadastra alérgenos.
 - [ ] 👉 Totens: perguntar ao dono qual maquininha a loja usa (operadora e modelo) e se aceita uma que se ligue ao sistema (mesmas perguntas 13 a 15 de `docs/testes/roteiro-de-testes-e11-a-e16.md`). Sem isso, o totem começa só com Pix.
-- [ ] 👉 Totens (sobremesa depois, H23): perguntar ao contador se a nota pode sair no pagamento já com a sobremesa que será entregue depois.
-- [ ] 👉 Totens: perguntar ao contador como a nota deve ser entregue ao cliente no totem (impressa ou na tela) e se pede CPF na nota.
+- [ ] 👉 Totens (sobremesa depois, H23): perguntar ao contador se a nota pode sair no pagamento já com a sobremesa que será entregue depois. Lista única: `docs/contador/pendencias-consolidadas.md`.
+- [ ] 👉 Totens: perguntar ao contador como a nota deve ser entregue ao cliente no totem (impressa ou na tela) e se pede CPF na nota. Lista única: `docs/contador/pendencias-consolidadas.md`.
 - [x] 👉 Novo visual: escolhido o A (Balcão) em 25/11/2026.
 - [ ] 👉 Dar o "ok" (ou ajustar) o plano de implantação do novo visual (`cerebro/frentes/visual-limpo.md`, 25/11/2026).
 - [ ] 👉 Testar a versão 10 do A ("Ver como" cada cargo, tema claro/escuro, tela Mesas)
@@ -243,7 +244,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 - [x] 👉 GitHub Actions parado (19/11/2026) ✔ resolvido: repositório tornado público: conferir em github.com → Settings → Billing and plans se acabaram os minutos do mês ou há limite de gastos; decidir se espera virar o mês ou libera um limite (serviço pago: só com o seu ok). Trava o PR 115 (Clube) e tudo o que vier depois.
 - [x] 👉 Perguntas 1 e 2 das fichas ✔ 19/11/2026: fruta e alface em unidade; bife moído em g e bife pronto em disco em unidade; açaí, leite condensado, chantilly, creme de leite e molho de tomate em ml; sempre poder escolher a unidade no cadastro.
 - [x] ✔ 17/12/2026: Clube: percentual, pontos e prêmios ficam com os SÓCIOS na gestão (só eles mudam; cada troca vale daqui para frente; adendo da 0024). ✔ 18/12/2026: resgate pelo preço do prêmio no dia do resgate (confirmado).
-- [ ] 👉 Clube E-MOTION (RC-21, ideia nº 12): **19/11/2026: sem respostas ainda; o responsável pediu os campos já criados e totalmente personalizáveis pela equipe** (percentual, categorias, pontos, prêmios). (1) percentual do desconto de quem pede pelo app e se vale para tudo; ✔ 19/11/2026: código de entrada por **e-mail**; Clube a partir de **18 anos**; (3) quanto vale cada real em pontos e quais prêmios; (4) pedir ao jurídico ou contador o texto de privacidade e como o desconto aparece na nota.
+- [ ] 👉 Clube E-MOTION (RC-21, ideia nº 12): **19/11/2026: sem respostas ainda; o responsável pediu os campos já criados e totalmente personalizáveis pela equipe** (percentual, categorias, pontos, prêmios). (1) percentual do desconto de quem pede pelo app e se vale para tudo; ✔ 19/11/2026: código de entrada por **e-mail**; Clube a partir de **18 anos**; (3) quanto vale cada real em pontos e quais prêmios; (4) pedir ao jurídico ou contador o texto de privacidade e como o desconto aparece na nota. Lista única: `docs/contador/pendencias-consolidadas.md`. Lista única: `docs/juridico/pendencias-consolidadas.md`.
 - [x] 👉 Comanda pela mesa (RC-20): ✔ 19/11/2026 preço na mesa sim; cada celular é um cliente com o próprio pedido, enviado junto ou separado, e conta paga só a sua, juntando ou a mesa toda; QR opcional.
 - [x] 👉 Tipos de produção (0017) ✔ 19/11/2026: capacidade ajustável pelos gerentes; porções, salgados e almoço viram tipos próprios (mesma cozinha, locais diferentes).
 - [x] 👉 Horários da decisão 0016 ✔ 19/11/2026: o horário de venda é o de funcionamento já passado (uma janela por dia, nada passa da meia-noite).
@@ -256,12 +257,12 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 - [ ] 👉 Dar o "ok" para a E25 (site) quando a E07 terminar.
 - [x] Desconto de funcionário respondido (18/11/2026): delivery próprio com frete, sorveteria, não acumula (vale o maior), na hora ou na conta. Sorvete hoje no Mollsales.
 - [ ] 👉 Perguntar à franqueadora 60 Sabores: quando o caixa da E-MOTION sair do Mollsales, o sorvete precisa continuar sendo vendido no Mollsales? (Mollsales é o sistema por assinatura da Mollbyte, confirmado no site; perguntar à Mollbyte se existe API ou exportação de vendas, e se emite nota fiscal; lista em `docs/referencias/mollsales.md`.)
-- [ ] 👉 Conta do funcionário: fecha no fim do mês? Tem limite de valor? Alguém já desconta do salário (se sim, confirmar com o contador)?
+- [ ] 👉 Conta do funcionário: fecha no fim do mês? Tem limite de valor? Alguém já desconta do salário (se sim, confirmar com o contador)? Lista única: `docs/contador/pendencias-consolidadas.md`.
 - [ ] 👉 (guia B2) Comprar o domínio emotionjf.com.br no Registro.br em nome da empresa (titular: o dono ou o CNPJ) e guardar a senha num cofre; não mexer no DNS ainda.
 - [ ] 👉 Fotos da pasta "E-MOTION": pedir ao marketing para renomear as 16 "IMG_" com o nome do produto (e o sabor dos sucos) e fotografar os produtos que faltam. ✔ 19/11/2026: fotos com IA aceitas, divergências ficam, preço do prato do dia é o da arte, executivos do dia escolhidos à mão (S2).
 - [ ] 👉 Juntar para o site: fotos da casa, dos pratos e de eventos feitos; texto da história; links do iFood, WhatsApp e Instagram; endereço; autorização das empresas que aparecerem no portfólio (pasta do Drive "06 Cardápio e produtos" ou nova "10 Site").
 - [ ] 👉 Pedir ao dono os textos de missão, visão e valores (pode ser rascunho; o Claude ajuda a lapidar) e os marcos da história da casa com ano.
-- [ ] 👉 Pedir ao jurídico ou ao contador da empresa um modelo de autorização de uso de imagem e nome para os funcionários assinarem (site e redes).
+- [ ] 👉 Pedir ao jurídico ou ao contador da empresa um modelo de autorização de uso de imagem e nome para os funcionários assinarem (site e redes). Lista única: `docs/juridico/pendencias-consolidadas.md`.
 - [x] Quem edita e quem publica o site: edita dono, administrador e gerente geral; publica só dono e administrador (confirmado em 18/11/2026).
 - [ ] 👉 Perguntar ao dono, para os serviços de empresas: quantidade mínima de pessoas, antecedência, capacidade do salão para eventos e até onde entrega.
 - [x] 👉 Hipóteses da E09 respondidas em 25/11/2026: custo médio ok; quem recebe confirma (feito no PR 146); gestão vê quantidades na contagem ok.
@@ -275,7 +276,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 - [ ] 👉 Perguntar à franqueadora 60 Sabores: nome exato do sistema, se exporta relatórios ou tem API, e se o contrato permite integração (pendências 32 a 34).
 - [ ] 👉 Levar o questionário em PDF ("Perguntas para o dono") ao dono da empresa e trazer as respostas.
 - [ ] 👉 Abrir as sessões do Claude Code sempre em Opus 5.5.
-- [ ] 👉 Pedir à contabilidade a lista do que ela precisa receber todo mês e em que formato.
+- [ ] 👉 Pedir à contabilidade a lista do que ela precisa receber todo mês e em que formato. Lista única: `docs/contador/pendencias-consolidadas.md`.
 
 - [x] (respondido em 03/12/2026: supervisor ou gerente libera; sim) E11: responder quem autoriza vender um prato quando o estoque do sistema diz que acabou, e se o prato sem ficha completa pode ir para a cozinha sem baixar estoque.
 
@@ -293,7 +294,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 - [x] ✔ 16/12/2026: **ideia 19 (desconto de funcionário escolhido a dedo pela gerência) PRONTA** no PR 328 (branch `feat/desconto-funcionario-escolhido`; 2ª rodada do revisor corrigida em 16/12) (decisão 0062, migração 0080): **em homologação assim que o PR entrar na main** (até lá, só na branch).
 - [x] ✔ 16/12/2026 ("Ok para tudo!"; observação: na revisão, a H2 passou a valer também para quem estava sem cargo na migração e ganha cargo depois): Decisão 0062: dar o "ok" (ou corrigir) nas hipóteses: (H1) quem muda a chave é sócio investidor, administrador e sócio gerente; o Gerente (não sócio) só vê; (H2) quem for cadastrado depois começa com "sim", menos o contador; (H3) ninguém muda a própria chave; (H4) desligar a chave não desfaz a conta da loja já ligada: o desconto só deixa de valer e volta sozinho se ligar de novo; (H5) no caixa, sócios e administrador usam a senha e o código do autenticador; a conta de funcionário continua sem eles; (H6) um pedido da loja que já estava sendo pago quando a chave foi desligada sai com o desconto (o próximo, não).
 - [ ] 👉 Testar na homologação (depois que o PR da decisão 0062 entrar): 1) entre como sócio gerente, abra Pessoas → Funcionários e veja a coluna "Desconto" (o contador aparece "Sem desconto"); 2) abra um atendente de teste, aba Dados, e desligue "Desconto de funcionário"; 3) no caixa, tente dar o desconto de funcionário a ele: o sistema recusa; 4) ligue de novo e o desconto passa.
-- [ ] 👉 E20 (08/12/2026; guia C1): mandar ao dono a mensagem pronta (dados da empresa; contato do contador; sistema que emite nota hoje, série e último número; CNPJ da sorveteria; certificado A1 — nunca por e-mail/WhatsApp/chat) e o pedido ao contador (regime e tipo de nota por venda; emissor de notas por API; cadastro fiscal dos produtos: NCM, CFOP, situação tributária; habilitação NFC-e e CSC de homologação e produção; cancelamento e contingência; formato do XML e relatórios para o escritório). Nada contratado sem comparar custos.
+- [ ] 👉 E20 (08/12/2026; guia C1): mandar ao dono a mensagem pronta (dados da empresa; contato do contador; sistema que emite nota hoje, série e último número; CNPJ da sorveteria; certificado A1 — nunca por e-mail/WhatsApp/chat) e o pedido ao contador (regime e tipo de nota por venda; emissor de notas por API; cadastro fiscal dos produtos: NCM, CFOP, situação tributária; habilitação NFC-e e CSC de homologação e produção; cancelamento e contingência; formato do XML e relatórios para o escritório). Nada contratado sem comparar custos. Lista única: `docs/contador/pendencias-consolidadas.md`.
 - [x] E21 (09/12/2026, "ok para as duas"): dar o "ok" (ou corrigir) nas escolhas do lançamento do dia da sorveteria (decisão 0046, H1 a H9: formas de pagamento da franquia, até 31 dias para trás, quem lança) e do convênio de almoço (decisão 0047, H1 a H11: cadastro separado de Empresas, limite por pessoa, fatura cobre só os itens da pessoa, 5 erros bloqueiam o caixa, alerta a partir de 20 convênios no dia por caixa).
 - [x] ✔ 23/12/2026: E22, backup contínuo LIGADO na homologação (Backblaze B2, US East), kit guardado pelo responsável. Era: escolher o destino, criar o balde com chave só dele, `erp backup ligar` e `erp backup kit`.
 - [ ] 👉 E22: responder H1-H12 da decisão 0049 ("ok" ou o número que quer mudar).
