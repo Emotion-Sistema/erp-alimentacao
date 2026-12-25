@@ -71,6 +71,8 @@ export * from "./loja-pedir-de-novo";
 export * from "./loja-estorno";
 export * from "./cartao-provedor";
 export * from "./cartao-simulador";
+export * from "./cartao-presencial-provedor";
+export * from "./cartao-presencial-simulador";
 export * from "./site-vitrine";
 export * from "./site-cms";
 export * from "./site-cms-comum";

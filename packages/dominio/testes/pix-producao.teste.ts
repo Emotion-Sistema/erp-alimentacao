@@ -53,6 +53,10 @@ describe("a produção nunca liga o simulador Pix", () => {
         // Cartão da loja online (decisão 0058).
         ["cartao-simulador.env", "ERP_AMBIENTE=producao\nERP_CARTAO_PROVEDOR=simulador\n", 1],
         ["cartao-simulador.yml", "      ERP_AMBIENTE: producao\n      ERP_CARTAO_PROVEDOR: 'simulador'\n", 1],
+        // Cartão presencial do totem (decisão 0066, H87).
+        ["presencial-simulador.env", "ERP_AMBIENTE=producao\nERP_CARTAO_PRESENCIAL_PROVEDOR=simulador\n", 1],
+        ["presencial-simulador.json", '{ "ERP_AMBIENTE": "producao",\n  "ERP_CARTAO_PRESENCIAL_PROVEDOR": "simulador" }\n', 1],
+        ["presencial-real.env", "ERP_AMBIENTE=producao\nERP_CARTAO_PRESENCIAL_PROVEDOR=uma_adquirente\n", 0],
         ["codigo-simulador.yml", "      ERP_AMBIENTE: producao\n      ERP_CODIGO_ENVIO: \"simulador\"\n", 1],
         ["codigo-real.env", "ERP_AMBIENTE=producao\nERP_CODIGO_ENVIO=um_servico\n", 0],
         // Comentário não atribui nada (o próprio fluxo de produção explica a trava num comentário).
