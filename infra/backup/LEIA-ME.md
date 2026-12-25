@@ -33,12 +33,20 @@ continuam protegidos pelo acesso ao destino, mas troque as duas coisas (peça ao
 
 Para ver o kit no servidor: `erp backup kit` (mostra o `backup.env` inteiro e só as cinco linhas `ERP_CHAVE_SEGREDOS`,
 `ERP_CHAVE_CLUBE`, `ERP_CHAVE_ENTREGA`, `ERP_WEB_PUSH_CHAVE_PRIVADA` e `ERP_WEB_PUSH_CHAVE_PUBLICA` do `erp.env`; as
-senhas do banco e o endereço ficam as do servidor novo). Quem guardou o kit antes de 26/12/2026 (sem as linhas
-`ERP_CHAVE_CLUBE` e `ERP_CHAVE_ENTREGA`): rode `erp backup kit` de novo e troque o kit guardado pelo novo.
+senhas do banco e o endereço ficam as do servidor novo). Se o seu kit não tem as linhas `ERP_CHAVE_CLUBE` e
+`ERP_CHAVE_ENTREGA`: rode `erp backup kit` de novo e troque o kit guardado pelo novo.
 
 Se o servidor for restaurado SEM as duas linhas do Web Push, nada se perde do banco: o servidor novo cria um par novo, o
 servidor de push recusa os avisos dos aparelhos já inscritos (o worker encerra essas inscrições, motivo "chave recusada",
 sem insistir) e cada cliente, ao abrir o link do pedido, vê de novo "Avisar no celular".
+
+Se o servidor for restaurado SEM a linha do Clube (`ERP_CHAVE_CLUBE`), o banco volta inteiro, mas o servidor novo usa
+outra chave do Clube: os CPFs dos membros antigos aparecem mascarados (não dá para ler) e o "um CPF por conta" deixa de
+reconhecer os antigos, então a mesma pessoa consegue se inscrever de novo e ganhar a cortesia outra vez. Se for restaurado
+SEM a linha da entrega (`ERP_CHAVE_ENTREGA`), só os códigos das entregas que estavam na rua mudam: o motoboy pede o código
+de novo ao cliente ou o caixa libera o Entregue. Nos dois casos o `erp backup colar-kit` aceita o kit, mas avisa na tela
+qual linha faltou e o que acontece. Se ainda tiver a linha guardada em algum lugar, cole o kit de novo com ela antes de
+liberar o sistema.
 
 ## Dia a dia (nada a fazer)
 - Domingo 03h17: backup completo. Segunda a sábado 03h17: diferencial. Quarta 04h47: verificação de cada arquivo.

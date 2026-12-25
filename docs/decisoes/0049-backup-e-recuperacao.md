@@ -57,7 +57,13 @@ Fatos:
    Revisão (26/12/2026, revisão de segurança do Portão 3, M3): o kit leva `ERP_CHAVE_SEGREDOS`, `ERP_CHAVE_CLUBE` (CPF dos
    membros do Clube, decisão 0072), `ERP_CHAVE_ENTREGA` (código da entrega, decisão 0073) e o par do Web Push
    (`infra/backup/kit.sh`). Antes, sem a do Clube, o servidor restaurado sorteava outra e os CPFs ficavam ilegíveis. A CI
-   (`conferir-variaveis.sh`) recusa chave nova no `erp.env` que não esteja no kit nem na lista do que fica de fora.
+   (`conferir-variaveis.sh`) recusa chave nova no `erp.env` que não esteja no kit nem na lista do que fica de fora. Se o
+   seu kit não tem as linhas `ERP_CHAVE_CLUBE` e `ERP_CHAVE_ENTREGA`, rode `erp backup kit` de novo e troque o guardado;
+   o `colar-kit` aceita um kit sem elas, mas avisa qual faltou e o efeito (revisão do PR 465, M1).
+   Pendências anotadas na revisão do PR 465: (B2) a trava da CI só confere as variáveis que o `atualizar.sh` e o
+   `preparar-servidor.sh` criam; uma linha posta à mão no `erp.env` do servidor não é vista: fica para a E23 (produção).
+   (B3) as ações do GitHub presas por SHA não têm atualizador automático (dependabot) e as versões v4 de hoje rodam em
+   Node 20, que o GitHub está tirando: trocar para as versões novas, conferidas, antes da produção.
    A trava registra se a restauração **terminou** (depois das migrações); o `proteger` recusa a que parou no meio (subiria
    um banco vazio). O `--ligar` pede confirmação explícita (envio desligado até o proteger) e **não liga o worker**:
    com a trava, o worker não roda por nenhum caminho (o `atualizar.sh` sai, a restauração não o liga), então nenhuma

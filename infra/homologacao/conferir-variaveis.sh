@@ -93,7 +93,19 @@ done
 saida="$({ echo "----- só estas linhas -----"; linhas_do_kit "$original"; echo "-----"; } | colar_kit "$novo" 2>&1)" || falta "colar_kit recusou o kit inteiro"
 [ "$saida" = "kit colado em $novo: ERP_CHAVE_SEGREDOS ERP_CHAVE_CLUBE ERP_CHAVE_ENTREGA ERP_WEB_PUSH_CHAVE_PRIVADA ERP_WEB_PUSH_CHAVE_PUBLICA" ] || falta "colar_kit: confirmação errada: $saida"
 saida="$(echo "ERP_CHAVE_SEGREDOS=c2VncmVkby1kby1raXQ=" | colar_kit "$novo" 2>&1)" || falta "colar_kit recusou só a chave dos segredos"
-[ "$saida" = "kit colado em $novo: ERP_CHAVE_SEGREDOS" ] || falta "colar_kit: a confirmação listou o que não foi colado: $saida"
+[ "$(head -1 <<<"$saida")" = "kit colado em $novo: ERP_CHAVE_SEGREDOS" ] || falta "colar_kit: a confirmação listou o que não foi colado: $saida"
+# Revisão do PR 465, M1: kit pela metade é aceito, mas AVISA cada linha que faltou e o efeito (o Clube e a entrega também).
+grep -q "AVISO: o kit não trouxe ERP_CHAVE_CLUBE: os CPFs dos membros antigos do Clube aparecem mascarados e a mesma pessoa consegue se inscrever de novo" <<<"$saida" || falta "colar_kit: sem ERP_CHAVE_CLUBE, não avisou o efeito: $saida"
+grep -q "AVISO: o kit não trouxe ERP_CHAVE_ENTREGA: os códigos das entregas que estão na rua mudam" <<<"$saida" || falta "colar_kit: sem ERP_CHAVE_ENTREGA, não avisou o efeito: $saida"
+grep -q "AVISO: o kit não trouxe o par do Web Push" <<<"$saida" || falta "colar_kit: sem o par do Web Push, não avisou: $saida"
+! grep -q "não trouxe ERP_CHAVE_SEGREDOS" <<<"$saida" || falta "colar_kit avisou da chave dos segredos, que veio"
+# Um kit antigo, de 3 linhas (segredos e o par do Web Push): aceito, com o aviso do Clube e da entrega, e nada do resto.
+saida="$({ echo "----- só estas linhas -----"; linhas_do_kit "$original" | grep -E '^(ERP_CHAVE_SEGREDOS|ERP_WEB_PUSH_CHAVE_)'; echo "-----"; } | colar_kit "$novo" 2>&1)" || falta "colar_kit recusou o kit antigo de 3 linhas"
+[ "$(grep -c '^AVISO: ' <<<"$saida")" = 2 ] && grep -q "ERP_CHAVE_CLUBE" <<<"$saida" && grep -q "ERP_CHAVE_ENTREGA" <<<"$saida" || falta "colar_kit: o kit antigo de 3 linhas não avisou só do Clube e da entrega: $saida"
+# O kit inteiro: nenhum aviso.
+saida="$({ echo "----- só estas linhas -----"; linhas_do_kit "$original"; echo "-----"; } | colar_kit "$novo" 2>&1)" || falta "colar_kit recusou o kit inteiro"
+! grep -q '^AVISO: ' <<<"$saida" || falta "colar_kit avisou com o kit inteiro: $saida"
+echo "ERP_CHAVE_SEGREDOS=c2VncmVkby1kby1raXQ=" | colar_kit "$novo" 2>/dev/null || falta "colar_kit recusou só a chave dos segredos (2)"
 grep -qx 'ERP_CHAVE_SEGREDOS=c2VncmVkby1kby1raXQ=' "$novo" || falta "colar_kit não gravou a chave dos segredos"
 # Item 3: o temporário ao lado do erp.env sai em qualquer saída antes da troca (o "mv" falhou; um kill no meio).
 antes="$(sha256sum "$novo")"

@@ -13,8 +13,9 @@
 #                               "Avisar no celular".
 # As senhas do banco e o ERP_DOMINIO ficam as do servidor novo (a restauração acerta a do superusuário; LEIA-ME.md).
 # Ficam de fora de propósito: o segredo e o código do simulador do Pix (ERP_PIX_SIMULADOR_*; só da homologação, nenhum
-# dado do banco depende deles: o servidor novo sorteia outros) e as chaves do treino (ERP_TREINO_*; o treino tem dados de
-# mentira e é refeito com "erp treino zerar"). infra/homologacao/conferir-variaveis.sh confere esta lista contra o erp.env.
+# dado do banco depende deles: o servidor novo sorteia outros). As chaves do treino (ERP_TREINO_*) nem estão no erp.env:
+# ficam no treino.env, que o kit não lê (o treino tem dados de mentira e é refeito com "erp treino zerar").
+# infra/homologacao/conferir-variaveis.sh confere as duas listas contra o erp.env.
 # Lido com "." pelo comando erp (erp backup kit | erp backup colar-kit) e pelos ensaios. Nunca escreve um valor na tela
 # além do próprio kit pedido (o "erp backup kit").
 
@@ -143,4 +144,17 @@ colar_kit() {
   done
   [ "$(wc -w <<<"$gravadas")" = "${#novas[@]}" ] || { echo "o kit não ficou inteiro em $arq: confira o arquivo." >&2; return 1; }
   echo "kit colado em $arq: ${gravadas% }" >&2
+  # Kit sem alguma linha (por exemplo, um kit antigo, de 3 linhas): grava o que veio e AVISA o que faltou e o efeito de
+  # cada uma (revisão do PR 465, M1). Não recusa: quem restaura sem a linha pode não ter outra saída.
+  for nome in $VARIAVEIS_DO_KIT; do
+    [ -z "${novas[$nome]:-}" ] || continue
+    case "$nome" in
+      ERP_CHAVE_SEGREDOS) echo "AVISO: o kit não trouxe ERP_CHAVE_SEGREDOS: o segundo fator dos sócios, o Pix e os CPFs gravados no banco ficam ilegíveis." >&2 ;;
+      ERP_CHAVE_CLUBE) echo "AVISO: o kit não trouxe ERP_CHAVE_CLUBE: os CPFs dos membros antigos do Clube aparecem mascarados e a mesma pessoa consegue se inscrever de novo." >&2 ;;
+      ERP_CHAVE_ENTREGA) echo "AVISO: o kit não trouxe ERP_CHAVE_ENTREGA: os códigos das entregas que estão na rua mudam (o motoboy pede de novo ou o caixa libera)." >&2 ;;
+      ERP_WEB_PUSH_CHAVE_PRIVADA) echo "AVISO: o kit não trouxe o par do Web Push: os avisos no celular dos aparelhos já inscritos param (cada cliente toca de novo em \"Avisar no celular\")." >&2 ;;
+      ERP_WEB_PUSH_CHAVE_PUBLICA) ;;
+      *) echo "AVISO: o kit não trouxe $nome." >&2 ;;
+    esac
+  done
 }
