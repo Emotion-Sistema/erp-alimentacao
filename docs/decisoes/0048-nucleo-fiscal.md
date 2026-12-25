@@ -265,6 +265,13 @@ motivo da rejeição").
    na nota é do contador.
 10. **Desconto, taxa de serviço, convênio e conta do funcionário** vão na nota como valores separados (desconto com o
     tipo; pagamentos pela forma do sistema). Como cada um aparece na nota (pendência da decisão 0047) é do contador.
+    **Respondida em parte pelo contador ao responsável em 25/12/2026** (branch `fix/nota-desconto-por-item`, migração 0117):
+    "O desconto do Clube e o prêmio trocado por pontos aparecem na nota fiscal como desconto no item? **Sim!**" e "Os pontos
+    que o cliente ainda não usou precisam aparecer na contabilidade? **Não!**". O que mudou (seção "Desconto no item" abaixo):
+    cada desconto vai na nota **no item a que pertence**, e o da conta inteira é repartido entre os itens. A taxa de serviço
+    continua à parte (não é desconto). Como o desconto do item vai no XML do emissor real (o campo de desconto de cada item)
+    e como aparecem a taxa de serviço, o convênio, a conta do funcionário e a sobra do desconto de funcionário sobre a
+    entrega continuam com o contador, na integração (parte 2): nada disso foi inventado aqui.
 11. **Número que ficou sem nota** (nota descartada com a numeração do sistema): fica a inutilizar, a definir com o contador.
     **Mantida pelo responsável em 18/12/2026** (os números pulados vão para a lista de inutilizar, que fica com o contador).
 12. **Nota cancelada com o mesmo Pago não volta sozinha**: "Emitir de novo" (seção 3b). Com um Pago novo, volta sozinha.
@@ -281,6 +288,41 @@ motivo da rejeição").
     última hora saem da busca. O descarte conferido no portal é dos sócios e do administrador (`fiscal.configurar`).
 16. **A nota descartada conferida no portal é consultada por 24 horas** (a cada 10 minutos) pela referência; autorizada
     no emissor nesse tempo, alerta `fiscal.descartada_autorizada`. Depois disso, só o portal mostra.
+
+### Desconto no item (resposta do contador, 25/12/2026; H10)
+- **Onde está:** `descontoNosItens` (caixa-comum.ts, a regra pura) e `descontoDaContaNosItens` (caixa-conta.ts, as partes de
+  cada pedido). A venda guardada no Pago (`fiscal_documento.venda`) leva `descontoCentavos` em cada item e
+  `descontoForaDosItensCentavos`; a nota enviada ao emissor (`NotaParaEmitir`) também. Nada de float: centavos inteiros.
+- **Cada desconto no item dele:** o prêmio do Clube trocado por pontos (comanda, mesa e loja online), na linha do prêmio, o
+  valor dela inteiro; o desconto do Clube pelo app na mesa, nas linhas do membro (o de cada linha, o mesmo do banco,
+  `clube_mesa_descontos`); o desconto do Clube da loja online, nos itens das categorias da versão gravada no pedido; o
+  presente "desconto em produto" (parte 6a da 0072), no item em que o banco o pôs (`clube_presente_item_do_pedido`, migração
+  0117: o worker não lê os presentes, então lê só o item e o desconto por essa função); a cortesia, nos itens da cortesia;
+  o convênio, nos itens do convênio (os da pessoa, gravados quando ele entrou).
+- **Desconto da conta inteira** (o do caixa em porcentagem ou valor, o de funcionário no caixa e na loja online): repartido
+  entre os itens na proporção do valor de cada um, em centavos inteiros. **O resto do arredondamento vai um centavo de cada
+  vez para os primeiros itens da conta** (na ordem da conta: rodada e item), a mesma regra da divisão da conta (`repartir`).
+  Ex.: R$ 6,01 em itens de R$ 10,01, R$ 40,06 e R$ 9,99 = R$ 1,01, R$ 4,01 e R$ 0,99.
+- **Sempre:** a soma dos descontos dos itens (mais a sobra, abaixo) é o desconto da nota; nenhum item com desconto acima do
+  valor dele; o desconto de uma parte que passa dos itens dela cai sobre os outros itens da conta. O que passa da conta
+  inteira fica em `descontoForaDosItensCentavos`: só o desconto de funcionário da loja online chega a isso, porque ele vale
+  também sobre a taxa de entrega (cliente-conta.ts), num pedido de produtos baratos e entrega cara; como essa sobra aparece
+  na nota é do contador. O emissor simulado recusa a nota cujo desconto não fecha (`descontoDaNotaIncoerente`, código de
+  mentira `SIMULADO-DESCONTO`).
+- **Conta dividida:** a nota é uma só por pedido; a divisão (RC-20 §5b) não muda a nota, e a soma das partes dos pagadores é
+  o total da nota.
+- **Notas guardadas antes desta mudança** (sem o desconto por item): na emissão, o desconto delas é repartido pela conta
+  inteira, na mesma regra; o aviso "a conta foi paga de novo com outra venda" não compara o desconto por item delas.
+- **Pontos ainda não usados:** o contador disse que **não** precisam aparecer na contabilidade. Nada muda: o sistema já não
+  os lança em lugar nenhum do financeiro; os "pontos em aberto" da gestão do Clube continuam só como número (0072, H14 e H57).
+- **Testes** contra PostgreSQL real, com o worker no papel `erp_worker`: `fiscal-desconto-por-item.teste.ts` (a regra, 2000
+  contas sorteadas, porcentagem com resto e taxa de serviço, cortesia, funcionário, convênio, conta dividida, nota antiga, o
+  simulador recusando), `clube-mesa.teste.ts`, `clube-premios.teste.ts` e `clube-presentes.teste.ts` (Clube na mesa em parte
+  dos itens com a conta dividida, prêmio com Clube, prêmio da loja online, presente, Clube da loja online por categoria) e
+  `migracao-0117.teste.ts`. Sabotagens (13, todas vermelhas): o resto do arredondamento perdido, o Clube da mesa, o prêmio, o
+  presente, a cortesia e o convênio na conta inteira, o Clube online sem as categorias, a nota sem o desconto do item, o
+  simulador sem conferir, o item sem teto, o presente lido direto da tabela (o worker é recusado), a nota antiga sem o
+  rateio e a sobra jogada fora dos itens.
 
 ### Para as próximas etapas
 - **Delivery online (E27):** o Pago do provedor de pagamento online precisa gravar o evento "quitada" na conta

@@ -68,7 +68,20 @@ import {
   VERSAO_DO_ACEITE_DO_CLUBE,
   type Ator,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, encerrarOsAbertos, prepararDados, telefoneDeTeste, zerarJanelaDoCodigoDaLoja } from "./apoio";
+import {
+  abrirSempre,
+  atorDoCargo,
+  bancoDaLoja,
+  bancoDeTeste,
+  comNotaFiscal,
+  complementoDeTeste,
+  descontoDaNotaFecha,
+  encerrarOsAbertos,
+  notaEnviadaDoPedido,
+  prepararDados,
+  telefoneDeTeste,
+  zerarJanelaDoCodigoDaLoja,
+} from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -478,6 +491,57 @@ describe("o presente no pedido (só no servidor; vale o maior; só na retirada; 
     const corpo = { chave, receber: "retirada", itens: DOIS_PRATOS_E_SUCO(), forma: "pix", totalVistoCentavos: rev.totalCentavos, presente: { presenteId: p.id } };
     expect((await erroDe(pagarPedidoOnline(loja, corpo, { contaId: m.contaId }, pix, null))).message).toBe(PRESENTE_NAO_DISPONIVEL);
     expect(await doPedido(chave)).toBeUndefined();
+  });
+});
+
+describe("a nota fiscal: o desconto do presente e o do Clube no item (contador, 25/12/2026; decisão 0048, H10)", () => {
+  const descontos = (n: { itens: { descontoCentavos: number }[] }) => n.itens.map((i) => i.descontoCentavos);
+
+  it("o presente vai no item em que o banco o pôs (o prato), nada no suco; o worker (erp_worker) monta a nota", async () => {
+    await comNotaFiscal(db, socio.usuarioId, async () => {
+      const m = await membro();
+      const p = await presente({ percentualPb: 2000 });
+      const g = await pagar(m, DOIS_PRATOS_E_SUCO(), p.id);
+      expect(g).toMatchObject({ desconto_tipo: "presente", desconto_centavos: 500 });
+      await confirmar(g.txid);
+      const r = await notaEnviadaDoPedido(db, worker, g.pedido_id, socio.usuarioId);
+      expect(r.situacao).toBe("autorizada");
+      expect(r.nota.itens.map((i) => i.totalCentavos)).toEqual([5000, 1000]);
+      expect(descontos(r.nota)).toEqual([500, 0]);
+      expect(r.nota).toMatchObject({ descontoCentavos: 500, totalCentavos: 5500 });
+      expect(descontoDaNotaFecha(r.nota)).toBe(true);
+    });
+  });
+
+  it("o desconto do Clube da loja online: nos itens das categorias da versão (o café de fora fica sem); em todas, repartido", async () => {
+    await comNotaFiscal(db, socio.usuarioId, async () => {
+      const m = await membro();
+      const itens = [
+        { produtoId: prato, quantidade: 2 },
+        { produtoId: cafe, quantidade: 1 },
+      ];
+      await salvarRegrasDoClube(db, socio, { ...REGRAS, todasAsCategorias: false, categorias: [almoco] });
+      let g: Awaited<ReturnType<typeof pagar>>;
+      try {
+        g = await pagar(m, itens, null);
+      } finally {
+        await salvarRegrasDoClube(db, socio, REGRAS);
+      }
+      // 5% dos pratos (5000) = 250; o café (bebidas) não participa.
+      expect(g).toMatchObject({ desconto_tipo: "clube", desconto_centavos: 250 });
+      await confirmar(g.txid);
+      const r = await notaEnviadaDoPedido(db, worker, g.pedido_id, socio.usuarioId);
+      expect(descontos(r.nota)).toEqual([250, 0]);
+      expect(descontoDaNotaFecha(r.nota)).toBe(true);
+      // Em todas as categorias: 5% de 5600 = 280, repartido na proporção (250 e 30).
+      const t = await pagar(m, itens, null);
+      expect(t).toMatchObject({ desconto_tipo: "clube", desconto_centavos: 280 });
+      await confirmar(t.txid);
+      const x = await notaEnviadaDoPedido(db, worker, t.pedido_id, socio.usuarioId);
+      expect(descontos(x.nota)).toEqual([250, 30]);
+      expect(x.nota).toMatchObject({ descontoCentavos: 280, totalCentavos: 5320 });
+      expect(descontoDaNotaFecha(x.nota)).toBe(true);
+    });
   });
 });
 
