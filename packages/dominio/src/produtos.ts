@@ -100,6 +100,8 @@ const esquemaProduto = z.object(
       .optional(),
     /** Preço no delivery; nulo = igual ao da loja. */
     precoDeliveryCentavos: centavos("Preço no delivery", 1).nullable().optional(),
+    /** Vende no totem (H7 da decisão 0066); ausente: fica como está (novo: ligado). */
+    vendeNoTotem: z.boolean({ error: "Vende no totem: sim ou não (true ou false)." }).optional(),
     /** Lista completa e na ordem: o que não vier fica inativo. Ausente: fica como está. */
     tamanhos: z
       .array(esquemaTamanho, { error: "Tamanhos em formato inválido." })
@@ -155,6 +157,7 @@ const colunas = [
   "preco_centavos as precoCentavos",
   "tempo_preparo_min as tempoPreparoMin",
   "preco_delivery_centavos as precoDeliveryCentavos",
+  "vende_no_totem as vendeNoTotem",
   "combo as eCombo",
   "ordem",
   "ativo",
@@ -228,6 +231,7 @@ export async function listarProdutos(
       "p.preco_centavos as precoCentavos",
       "p.tempo_preparo_min as tempoPreparoMin",
       "p.preco_delivery_centavos as precoDeliveryCentavos",
+      "p.vende_no_totem as vendeNoTotem",
       "p.combo as eCombo",
       "p.ordem",
       "p.ativo",
@@ -449,6 +453,7 @@ export async function gravarProdutoNaTransacao(
     ...(d.precoDeliveryCentavos === undefined
       ? {}
       : { preco_delivery_centavos: d.precoDeliveryCentavos }),
+    ...(d.vendeNoTotem === undefined ? {} : { vende_no_totem: d.vendeNoTotem }),
     ...(d.ativo === undefined ? {} : { ativo: d.ativo }),
     tipo_producao_id: tipoDepois,
     combo: comboDepois,

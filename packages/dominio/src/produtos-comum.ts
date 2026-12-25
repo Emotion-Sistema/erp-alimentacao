@@ -19,6 +19,11 @@ export type Produto = {
   tempoPreparoMin: number | null;
   /** Preço no delivery; nulo = igual ao da loja (migração 0015). */
   precoDeliveryCentavos: number | null;
+  /**
+   * Vende no totem de autoatendimento (migração 0120, decisão 0066, H7): ligado por padrão. O totem só vende o que está
+   * marcado aqui E à venda na loja agora (RC-09).
+   */
+  vendeNoTotem: boolean;
   ordem: number;
   ativo: boolean;
   /** Tamanhos ativos, na ordem (vazio = produto sem tamanho). */

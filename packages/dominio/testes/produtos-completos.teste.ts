@@ -407,6 +407,7 @@ describe("precoDoItem (regra pura, a mesma da tela)", () => {
     precoCentavos: 1500,
     tempoPreparoMin: null,
     precoDeliveryCentavos: null,
+    vendeNoTotem: true,
     ordem: 10,
     ativo: true,
     tamanhos: [
