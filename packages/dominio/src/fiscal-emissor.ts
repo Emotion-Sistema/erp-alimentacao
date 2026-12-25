@@ -23,6 +23,12 @@ export type ItemParaEmitir = {
   quantidade: number;
   unitarioCentavos: number;
   totalCentavos: number;
+  /**
+   * O desconto deste item, em centavos (contador, 25/12/2026: o desconto do Clube e o prêmio trocado por pontos aparecem na
+   * nota como desconto no item; decisão 0048, H10). Nunca acima de `totalCentavos`. Como isso vai no XML do emissor real (o
+   * campo de desconto do item) o adaptador confirma com o contador na integração.
+   */
+  descontoCentavos: number;
   ncm: string;
   cfop: string;
   /** CST ou CSOSN, como está no cadastro (qual dos dois vale depende do regime: é do contador). */
@@ -39,9 +45,17 @@ export type NotaParaEmitir = {
   numeracao: { serie: number; numero: number } | null;
   itens: ItemParaEmitir[];
   itensCentavos: number;
-  /** Desconto e taxa de serviço: como aparecem na nota é do contador (o adaptador decide com ele). */
+  /**
+   * O desconto da nota inteira: a soma dos descontos dos itens mais `descontoForaDosItensCentavos` (o simulador recusa a nota
+   * que não fecha). A taxa de serviço vai à parte: como aparece na nota é do contador (o adaptador decide com ele).
+   */
   descontoCentavos: number;
   descontoTipo: string | null;
+  /**
+   * A parte do desconto que não coube nos itens (só o desconto de funcionário da loja online, que vale também sobre a taxa de
+   * entrega, quando passa do valor dos produtos; quase sempre 0). Como aparece na nota é do contador.
+   */
+  descontoForaDosItensCentavos: number;
   servicoCentavos: number;
   /** Taxa de entrega do pedido online: como aparece na nota (frete) é do contador (o adaptador decide com ele). */
   entregaCentavos: number;
@@ -99,6 +113,22 @@ export function emissorPedido(env: AmbienteFiscal = process.env as AmbienteFisca
   // No treino (decisão 0050) o emissor simulado já é o padrão.
   if (env.ERP_AMBIENTE === "treino") return "simulador";
   return env.NODE_ENV === "test" && env.ERP_AMBIENTE === undefined ? "simulador" : null;
+}
+
+/**
+ * O desconto da nota não fecha? (defesa do simulador, como um emissor real recusaria): cada item com desconto inteiro, de 0
+ * até o valor do item, e a soma dos itens mais o que ficou fora deles igual ao desconto da nota. Devolve o motivo ou nulo.
+ */
+export function descontoDaNotaIncoerente(nota: Pick<NotaParaEmitir, "itens" | "descontoCentavos" | "descontoForaDosItensCentavos">): string | null {
+  const inteiro = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+  if (!inteiro(nota.descontoCentavos) || !inteiro(nota.descontoForaDosItensCentavos)) return "desconto da nota inválido";
+  let soma = nota.descontoForaDosItensCentavos;
+  for (const i of nota.itens) {
+    if (!inteiro(i.descontoCentavos) || !inteiro(i.totalCentavos)) return `desconto inválido no item ${i.descricao}`;
+    if (i.descontoCentavos > i.totalCentavos) return `desconto acima do valor do item ${i.descricao}`;
+    soma += i.descontoCentavos;
+  }
+  return soma === nota.descontoCentavos ? null : "a soma dos descontos dos itens não é o desconto da nota";
 }
 
 const CHAVE = /^[A-Za-z0-9-]{1,100}$/;

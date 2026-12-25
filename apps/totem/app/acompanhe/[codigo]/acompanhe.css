@@ -1,0 +1,218 @@
+/*
+ * "Acompanhe pelo celular" (T4): página do celular do cliente, em pé, sempre no claro como o totem. Nenhuma cor fixa: só
+ * variáveis do tema (packages/interface/src/tema.css). O app do totem trava a rolagem da página (é tela cheia); aqui a
+ * página rola normalmente.
+ */
+html:has(.ac),
+body:has(.ac) {
+  height: auto;
+  min-height: 100%;
+  overflow: auto;
+  background: var(--cor-fundo);
+}
+.ac {
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 16px 18px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  color: var(--cor-texto);
+  font-family: var(--fonte-texto);
+  font-size: 18px;
+  line-height: 1.4;
+}
+.ac h1,
+.ac p {
+  margin: 0;
+}
+.ac-suave {
+  color: var(--cor-texto-suave);
+}
+
+.ac-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ac-topo img {
+  height: 40px;
+}
+.ac-exemplo {
+  font-size: 13px;
+  font-weight: 700;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--situacao-atencao-fundo);
+  color: var(--situacao-atencao-texto);
+}
+
+.ac-aviso {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  font-weight: 700;
+  background: var(--situacao-atencao-fundo);
+  color: var(--situacao-atencao-texto);
+}
+.ac-aviso svg {
+  width: 22px;
+  height: 22px;
+  flex: none;
+}
+
+/* Senha grande, no dourado como na tela final do totem */
+.ac-senha {
+  text-align: center;
+  background: var(--cor-ouro);
+  color: var(--cor-ouro-texto);
+  border-radius: 24px;
+  padding: 12px 16px 18px;
+}
+.ac-senha span {
+  display: block;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+.ac-senha b {
+  display: block;
+  font-family: var(--fonte-titulo);
+  font-size: 96px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.ac-cartao {
+  background: var(--cor-cartao);
+  border: 1px solid var(--cor-borda-suave);
+  border-radius: 20px;
+  padding: 20px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ac-cartao h1 {
+  font-family: var(--fonte-titulo);
+  font-size: 28px;
+  line-height: 1.15;
+}
+.ac-situacao--pronto {
+  background: var(--situacao-ok-fundo);
+  border: 3px solid var(--situacao-ok-texto);
+  color: var(--situacao-ok-texto);
+  text-align: center;
+  align-items: center;
+}
+.ac-situacao--pronto h1 {
+  font-size: 32px;
+}
+.ac-situacao--pronto p {
+  color: var(--cor-texto);
+}
+.ac-check {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--situacao-ok-texto);
+  color: var(--situacao-ok-fundo);
+}
+.ac-check svg {
+  width: 36px;
+  height: 36px;
+}
+
+/* Etapas: Recebido · Preparando · Pronto */
+.ac-etapas {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  width: 100%;
+  color: var(--cor-texto);
+}
+.ac-etapa {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+  font-size: 15px;
+  color: var(--cor-texto-suave);
+  position: relative;
+}
+.ac-etapa + .ac-etapa::before {
+  content: "";
+  position: absolute;
+  top: 17px;
+  right: calc(50% + 22px);
+  width: calc(100% - 38px);
+  height: 3px;
+  border-radius: 2px;
+  background: var(--cor-borda-suave);
+}
+.ac-etapa--feita + .ac-etapa::before,
+.ac-etapa--feita + .ac-etapa--feita::before {
+  background: var(--situacao-ok-texto);
+}
+.ac-etapa i {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-style: normal;
+  font-weight: 700;
+  border: 3px solid var(--cor-borda-suave);
+  background: var(--cor-cartao);
+}
+.ac-etapa i svg {
+  width: 20px;
+  height: 20px;
+}
+.ac-etapa--feita {
+  color: var(--situacao-ok-texto);
+}
+.ac-etapa--feita i {
+  border-color: var(--situacao-ok-texto);
+  background: var(--situacao-ok-texto);
+  color: var(--situacao-ok-fundo);
+}
+.ac-etapa--agora {
+  color: var(--cor-texto);
+  font-weight: 700;
+}
+.ac-etapa--agora:not(.ac-etapa--feita) i {
+  border-color: var(--cor-primaria);
+  color: var(--cor-primaria);
+}
+
+.ac-previsao {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--cor-borda-suave);
+}
+.ac-previsao svg {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  color: var(--cor-texto-suave);
+}
+.ac-faixa {
+  white-space: nowrap;
+}
+.ac-rodape {
+  font-size: 14px;
+  text-align: center;
+}

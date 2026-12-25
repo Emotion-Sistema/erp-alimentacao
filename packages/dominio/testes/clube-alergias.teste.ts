@@ -55,7 +55,7 @@ import {
   type Ator,
 } from "../src/index";
 import type { CartaoNaTela } from "../src/producao-comum";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, encerrarOsAbertos, prepararDados, telefoneDeTeste } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, encerrarOsAbertos, naMesmaJanela, prepararDados, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -506,17 +506,24 @@ describe("a cópia dos dados (H24)", () => {
     expect((await erroDe(copiaDosDadosDaConta(loja, "x".repeat(43), {}))).codigo).toBe("nao_autenticado");
     const c = await novaConta();
     expect((await erroDe(copiaDosDadosDaConta(loja, c.segredo, { contaId: 1 }))).codigo).toBe("dados_invalidos");
-    for (let i = 0; i < LIMITES_DA_COPIA.contaHora; i++) await copiaDosDadosDaConta(loja, c.segredo, {});
-    const e = await erroDe(copiaDosDadosDaConta(loja, c.segredo, {}));
+    // Janela fixa (a hora do relógio do banco): as cópias numa hora só, com uma conta nova a cada vez.
+    const { e, contaId } = await naMesmaJanela(db, ["hora"], async () => {
+      const outra = await novaConta();
+      for (let i = 0; i < LIMITES_DA_COPIA.contaHora; i++) await copiaDosDadosDaConta(loja, outra.segredo, {});
+      return { e: await erroDe(copiaDosDadosDaConta(loja, outra.segredo, {})), contaId: outra.contaId };
+    });
     expect(e).toMatchObject({ codigo: "bloqueado", message: COPIA_BLOQUEADA });
-    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM cliente_evento WHERE conta_id = ${c.contaId} AND tipo = 'copia_baixada'`.execute(db)).rows[0]!.n).toBe(LIMITES_DA_COPIA.contaHora);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM cliente_evento WHERE conta_id = ${contaId} AND tipo = 'copia_baixada'`.execute(db)).rows[0]!.n).toBe(LIMITES_DA_COPIA.contaHora);
   });
 
   it("o limite por dia: 10 cópias por conta (revisão do PR 404, item 6)", async () => {
-    const c = await novaConta();
-    // As cópias das horas anteriores de hoje (montadas no contador do dia).
-    await sql`INSERT INTO limite_tentativa (chave, janela, contagem) VALUES (${`copia:dia:conta:${c.contaId}`}, date_trunc('day', now()), ${LIMITES_DA_COPIA.contaDia})`.execute(db);
-    expect((await erroDe(copiaDosDadosDaConta(loja, c.segredo, {}))).codigo).toBe("bloqueado");
+    // As cópias das horas anteriores de hoje (montadas no contador do dia), no mesmo dia da cópia recusada (janela fixa).
+    const recusa = await naMesmaJanela(db, ["dia"], async () => {
+      const c = await novaConta();
+      await sql`INSERT INTO limite_tentativa (chave, janela, contagem) VALUES (${`copia:dia:conta:${c.contaId}`}, date_trunc('day', now()), ${LIMITES_DA_COPIA.contaDia})`.execute(db);
+      return (await erroDe(copiaDosDadosDaConta(loja, c.segredo, {}))).codigo;
+    });
+    expect(recusa).toBe("bloqueado");
   });
 
   it("a cópia traz a entrada no Clube que espera a conferência (CPF completo, só para o titular) e os vínculos (revisão do PR 404, item 3)", async () => {

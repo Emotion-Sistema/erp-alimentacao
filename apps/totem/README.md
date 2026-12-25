@@ -39,6 +39,32 @@ depois).
 Os próximos PRs trocam a implementação, sem mudar as telas: **T1a** (aparelho pareado), **T2a** (motor "pagar antes do
 preparo": cardápio, revisão e Pix pelo servidor), **T2b** (senha diária).
 
+## Senha pronta (T4): painel da TV e "Acompanhe pelo celular"
+Duas páginas que só LEEM, pela fonte `FonteDoPainel` (`fonte/painel.ts`; `fonte/index.ts` escolhe a implementação):
+
+| Método | Para quê |
+|---|---|
+| `filaDoPainel(unidadeId)` | Senhas "Preparando" (ordem de entrada) e "Pronto" (a mais nova primeiro), com hora do pronto e **só o primeiro nome** (H4/H15). A fonte já tira quem retirou ou passou de `MINUTOS_NO_PRONTO` (hipótese: 5 min, a confirmar). Falha sem conexão |
+| `acompanharPedido(codigo)` | Senha, etapa (Recebido · Preparando · Pronto), previsão e se já foi retirado. **Nenhum dado pessoal** (nem o nome), valor ou item. Código desconhecido: `{ encontrado: false }` |
+
+- **`/painel`**: TV deitada (1920 x 1080, encaixada por escala). Lê a cada 3 s. A senha que fica pronta entra suave, uma
+  vez (nada pisca; sem animação se o aparelho pedir menos movimento). Sem conexão: aviso no topo e colunas apagadas, sem
+  sumir com as senhas; volta sozinho. Até 12 em preparo e 8 prontas; o resto vira "e mais N".
+- **`/acompanhe/[codigo]`**: página do QR da tela final, para o celular (rola, aceita zoom, fora da busca, sem mandar o
+  endereço para outros sites). Lê a cada 5 s; sem conexão tenta de novo em 10 s sem apagar a senha; para quando retirado
+  ou não encontrado.
+
+**Hoje é a FICTÍCIA** (`fonte/painel-ficticio.ts`): roteiro fixo contado da abertura da tela (047 fica pronta aos 10 s,
+046 é retirada aos 40 s, 045 sai do Pronto aos 100 s...). Revisar (só na fictícia): `/painel?simular=cheio|semrede`,
+`/acompanhe/exemplo-7Qm2xV9cLp4RtZ8a` (anda sozinho: Recebido, Preparando aos 10 s, Pronto aos 40 s, retirado aos 3 min)
+e `?etapa=recebido|preparando|pronto|retirado`. Código com menos de 20 caracteres: "não encontrado".
+
+**Fonte real (depois da T2a e da T2b)**: o painel é um aparelho pareado (molde da T1a) e a unidade vem dele, nunca do
+endereço; o código do acompanhamento é um segredo longo que não dá para adivinhar, gerado com a senha, e vale só por um
+tempo; a leitura pública tem limite de requisições e responde igual para código errado ou vencido; a etapa vem da
+produção (E14/E15) e a previsão da mesma conta do acompanhamento da E28; "retirado" vem da baixa no balcão. O QR da tela
+final passa a vir pronto em `comprovante.acompanharQr`.
+
 ## Conta do app (T3b, primeira parte)
 O cartão "Tem o app E-MOTION?" do início e a tecla "Tenho o app" do topo mostram o QR; o celular confirma na página `/totem`
 da loja. Conectado, a tela volta para "Onde você vai comer?" e mostra só o primeiro nome e os pontos; "Sair", 90 s sem toque,
@@ -64,3 +90,4 @@ maior, alto contraste, tela mais baixa) e chamar atendente.
 - `pnpm teste` inclui `apps/totem/testes/` (fonte fictícia, dinheiro e "só tela").
 - `pnpm teste:totem`: telas pelo navegador (não precisa de banco). Porta `PORTA_TELA + 3` (padrão 3103).
 - `FOTOS_TOTEM=<pasta> pnpm teste:totem fotos.spec.ts`: fotos 1080 x 1920 para comparar com o protótipo.
+- `FOTOS_TOTEM=<pasta> pnpm teste:totem fotos-painel.spec.ts`: fotos do painel (1920 x 1080) e do acompanhe (celular).

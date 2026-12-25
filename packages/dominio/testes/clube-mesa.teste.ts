@@ -85,7 +85,7 @@ import {
   VERSAO_DO_ACEITE_DO_CLUBE,
   type Ator,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, prepararDados, telefoneDeTeste } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, comNotaFiscal, complementoDeTeste, descontoDaNotaFecha, notaEnviadaDoPedido, prepararDados, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -1036,6 +1036,68 @@ describe("revisão do PR 419", () => {
     const minhas = (await comandasDoClube(app, socio, {})).comandas.filter((y) => y.pedidoId === x.pedidoId);
     expect(minhas.find((y) => y.origem === "mesa")).toMatchObject({ situacaoDosPontos: "recebidos", pontos: 40 });
     expect(minhas.find((y) => y.origem === "atendente")).toMatchObject({ situacaoDosPontos: "pelo_atendente", pontos: 0, pontosTrocados: 0 });
+  });
+});
+
+describe("a nota fiscal: o desconto do Clube e o prêmio no item (contador, 25/12/2026; decisão 0048, H10)", () => {
+  // O worker fiscal com o papel do servidor (erp_worker: não lê nada do Clube da mesa, só a função do desconto).
+  let worker: Banco;
+  beforeAll(() => {
+    const u = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
+    u.searchParams.set("options", "-c role=erp_worker");
+    worker = criarBanco(u.href, 2);
+  });
+  afterAll(async () => {
+    await worker.destroy();
+  });
+  const descontos = (n: { itens: { descontoCentavos: number }[] }) => n.itens.map((i) => i.descontoCentavos);
+
+  it("o desconto do Clube só no prato da Ana (nada no café dela, nos itens da Bia nem no do atendente); a conta dividida fecha com a nota", async () => {
+    await comNotaFiscal(db, socio.usuarioId, async () => {
+      const { codigo, pedidoId } = await mesaAberta(MESAS[2]!, { servico: 10 });
+      const ana = await membro();
+      const a = await celular(codigo, "Ana", ana);
+      const b = await celular(codigo, "Bia");
+      await marcar(codigo, a, prato);
+      await marcar(codigo, a, cafe);
+      const pb = await marcar(codigo, b, prato);
+      await lancarItem(app, atendente, { pedidoId, produtoId: suco, quantidade: 1 });
+      await enviar(pedidoId);
+      // O prato da Bia dividido com a Ana: a nota não muda (é uma só), e as partes fecham com ela.
+      await dividirConta(app, caixa, { pedidoId, regras: [{ itemId: pb.itemId, modo: "iguais", pagadores: ["Ana", "Bia"], pesos: null }], chave: ch() });
+      const c = await calcularConta(app, pedidoId);
+      for (const p of c.pagadores) await receberPagamento(app, caixa, { pedidoId, forma: "pix", valorCentavos: p.saldoCentavos, pagador: p.pagador, chave: ch() });
+      const r = await notaEnviadaDoPedido(db, worker, pedidoId, socio.usuarioId);
+      expect(r.situacao).toBe("autorizada");
+      expect(r.nota.itens.map((i) => i.totalCentavos)).toEqual([4550, 700, 4550, 1000]);
+      expect(descontos(r.nota)).toEqual([455, 0, 0, 0]);
+      // Itens 10800, desconto 455, serviço 10% de 10345 = 1035 (à parte, não é desconto), total 11380.
+      expect(r.nota).toMatchObject({ itensCentavos: 10800, descontoCentavos: 455, descontoForaDosItensCentavos: 0, servicoCentavos: 1035, totalCentavos: 11380 });
+      expect(descontoDaNotaFecha(r.nota)).toBe(true);
+      expect(c.pagadores.reduce((t, p) => t + p.totalCentavos, 0)).toBe(r.nota.totalCentavos);
+      expect(c.pagadores.reduce((t, p) => t + p.descontoCentavos, 0) + 455).toBe(r.nota.descontoCentavos);
+    });
+  });
+
+  it("o prêmio trocado por pontos: desconto no item do prêmio (o valor dele inteiro); junto, o desconto do Clube no prato", async () => {
+    await comNotaFiscal(db, socio.usuarioId, async () => {
+      const { codigo, pedidoId } = await mesaAberta(MESAS[3]!, { servico: 0 });
+      const ana = await membro();
+      await darPontos(ana.contaId, 100);
+      const a = await celular(codigo, "Ana", ana);
+      await trocarPontosPelaMesa(loja, codigo, a.segredo, ana.segredo, { premioId: premioSuco, pontosVistos: 40, chave: ch() });
+      await marcar(codigo, a, prato);
+      await marcar(codigo, a, suco);
+      await enviar(pedidoId);
+      await pagarTudo(pedidoId);
+      const r = await notaEnviadaDoPedido(db, worker, pedidoId, socio.usuarioId);
+      expect(r.situacao).toBe("autorizada");
+      // O suco do prêmio (1000, todo desconto), o prato (10%: 455) e o suco pago (10%: 100).
+      expect(r.nota.itens.map((i) => i.totalCentavos)).toEqual([1000, 4550, 1000]);
+      expect(descontos(r.nota)).toEqual([1000, 455, 100]);
+      expect(r.nota).toMatchObject({ descontoCentavos: 1555, totalCentavos: 6550 - 1555 });
+      expect(descontoDaNotaFecha(r.nota)).toBe(true);
+    });
   });
 });
 

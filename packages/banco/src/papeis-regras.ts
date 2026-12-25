@@ -75,10 +75,14 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE ALL ON clube_carrinho FROM erp_worker;
     -- Presentes de desconto em produto do Clube (migração 0107, decisão 0072, parte 6a): a gestão cria e encerra (o código
     -- confere clube.gerenciar; o presente e o fim nunca mudam, gatilhos) e lê os usos; o uso só o banco grava e desfaz
-    -- (gatilhos do pedido online e da cobrança); o worker não precisa de nada.
+    -- (gatilhos do pedido online e da cobrança). O worker não lê nenhuma dessas tabelas: para a nota fiscal (migração 0117,
+    -- decisão 0048, H10) ele lê só o item e o desconto do presente do pedido, pela função clube_presente_item_do_pedido.
     REVOKE UPDATE ON clube_presente_desconto, clube_presente_desconto_fim FROM erp_app;
     REVOKE INSERT, UPDATE ON clube_presente_uso FROM erp_app;
     REVOKE ALL ON clube_presente_desconto, clube_presente_desconto_fim, clube_presente_uso FROM erp_worker;
+    -- Os itens do pedido online que entraram no desconto do Clube (migração 0117, decisão 0048, H10): só o gatilho do pedido
+    -- online grava (só de inserção); a gestão e o worker leem (a nota fiscal leva o desconto nesses itens).
+    REVOKE INSERT, UPDATE ON loja_pedido_clube_item FROM erp_app, erp_worker;
     -- Campanhas do Clube por notificação (migração 0108, decisão 0072, parte 6b): a chave geral e o disparo só de inserção (a
     -- gestão liga e desliga com clube.enviar_campanhas; o disparo só pela função do envio). Os aparelhos das ofertas: a gestão
     -- nunca lê o endereço, as chaves nem o código do descadastro, só conta (e encerra, na exclusão); o worker lê, manda e limpa,

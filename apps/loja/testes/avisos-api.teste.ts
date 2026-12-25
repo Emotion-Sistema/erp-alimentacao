@@ -23,7 +23,7 @@ import {
   VERSAO_DO_ACEITE,
   type Ator,
 } from "@erp/dominio";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "../../../packages/dominio/testes/apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, naMesmaJanela, prepararDados } from "../../../packages/dominio/testes/apoio";
 import { aparelhoFalso } from "../../../packages/dominio/testes/servidor-de-push-falso";
 import * as conta from "../src/servidor/conta";
 import * as api from "../src/servidor/loja-online";
@@ -110,13 +110,10 @@ async function entrarPelaApi(): Promise<string> {
 }
 /**
  * Os limites contam por janela de minuto fixa (no relógio do banco): uma rajada que atravessa a virada recomeça a conta e
- * o último pedido não dá 429. Como em mesa-api.teste.ts: perto da virada (passou do segundo 55), espera o minuto novo.
- * Cada rajada daqui leva bem menos de 5 s (os pedidos são criados antes).
+ * o último pedido não dá 429. Cada rajada daqui roda em `naMesmaJanela` (perto da virada espera o minuto novo e, se mesmo
+ * assim virar no meio, repete do zero): por isso cada vez usa código e IP novos. Antes era só a espera, sem conferir depois
+ * (uma rajada lenta, na máquina carregada, ainda podia atravessar; o CEP do Clube, sem nada, falhou assim no CI do PR 431).
  */
-async function longeDaViradaDoMinuto() {
-  const segundo = (await sql<{ s: number }>`SELECT extract(second FROM clock_timestamp())::float8 AS s`.execute(db)).rows[0]!.s;
-  if (segundo > 55) await new Promise((ok) => setTimeout(ok, Math.ceil((60.2 - segundo) * 1000)));
-}
 const motivoDe = async (ref: string) =>
   (await sql<{ motivo: string | null }>`SELECT f.motivo FROM loja_aviso_inscricao i LEFT JOIN loja_aviso_inscricao_fim f ON f.inscricao_id = i.id WHERE i.ref = ${ref}`.execute(db)).rows[0]?.motivo ?? null;
 
@@ -202,58 +199,80 @@ describe("avisos no celular pela API da loja (decisão 0071)", () => {
   });
 
   it("limite por código (10 por minuto, de IPs diferentes) e por IP; o código nunca vai para a tabela dos limites", async () => {
-    const segredo = await pedido();
     const a = aparelhoFalso().inscricao;
-    const status: number[] = [];
-    await longeDaViradaDoMinuto();
-    await atrasDoProxy(async () => {
-      for (let i = 0; i < 11; i++) status.push((await ligar(segredo, { corpo: a, ip: ipNovo() })).status);
+    // O primeiro código antes da rajada (criar um pedido é a parte lenta); se a rajada repetir, um código novo.
+    const usados = [await pedido()];
+    let vez = 0;
+    const status = await naMesmaJanela(db, ["minuto"], async () => {
+      if (vez++ > 0) usados.push(await pedido());
+      const segredo = usados.at(-1)!;
+      return atrasDoProxy(async () => {
+        const st: number[] = [];
+        for (let i = 0; i < 11; i++) st.push((await ligar(segredo, { corpo: a, ip: ipNovo() })).status);
+        return st;
+      });
     });
     expect(status.slice(0, 10).every((x) => x === 200)).toBe(true);
     expect(status[10]).toBe(429);
-    const ip = ipNovo();
-    const porIp: number[] = [];
-    // Os 21 pedidos antes da rajada (criar um pedido é a parte lenta).
+    // Os 21 pedidos antes da rajada (criar um pedido é a parte lenta). Se a rajada repetir, o IP é novo; cada pedido
+    // recebe um aparelho a mais (longe do teto de 10 por código e de 5 aparelhos por pedido).
     const pedidos: string[] = [];
     for (let i = 0; i < 21; i++) pedidos.push(await pedido());
-    await longeDaViradaDoMinuto();
-    await atrasDoProxy(async () => {
-      for (const outro of pedidos) porIp.push((await ligar(outro, { corpo: aparelhoFalso().inscricao, ip })).status);
-    });
+    const porIp = await naMesmaJanela(db, ["minuto"], () =>
+      atrasDoProxy(async () => {
+        const ip = ipNovo();
+        const st: number[] = [];
+        for (const outro of pedidos) st.push((await ligar(outro, { corpo: aparelhoFalso().inscricao, ip })).status);
+        return st;
+      }),
+    );
     expect(porIp.slice(0, 20).every((x) => x === 200)).toBe(true);
     expect(porIp[20]).toBe(429);
     const chaves = (await sql<{ chave: string }>`SELECT chave FROM limite_publico WHERE chave LIKE 'loja:avisos:%'`.execute(db)).rows.map((r) => r.chave);
-    expect(chaves.some((c) => c.includes(segredo) || c.includes(segredo.slice(0, 20)))).toBe(false);
+    for (const segredo of usados) expect(chaves.some((c) => c.includes(segredo) || c.includes(segredo.slice(0, 20)))).toBe(false);
   });
 
   it("conferir: limite próprio por código (30 por minuto, de IPs diferentes) e por IP (60); o código nunca vai para a tabela dos limites (revisão do PR 363, rodada 3, item 4)", async () => {
-    const segredo = await pedido();
     const a = aparelhoFalso().inscricao;
-    expect((await ligar(segredo, { corpo: a })).status).toBe(200);
-    const status: number[] = [];
-    await longeDaViradaDoMinuto();
-    await atrasDoProxy(async () => {
-      for (let i = 0; i < 31; i++) status.push((await conferir(segredo, { corpo: { endpoint: a.endpoint }, ip: ipNovo() })).status);
+    // O código ligado antes da rajada; se a rajada repetir, outro código ligado (a contagem do conferir começa do zero).
+    const usados: string[] = [];
+    const novoLigado = async () => {
+      usados.push(await pedido());
+      expect((await ligar(usados.at(-1)!, { corpo: a })).status).toBe(200);
+    };
+    await novoLigado();
+    let vez = 0;
+    const status = await naMesmaJanela(db, ["minuto"], async () => {
+      if (vez++ > 0) await novoLigado();
+      const segredo = usados.at(-1)!;
+      return atrasDoProxy(async () => {
+        const st: number[] = [];
+        for (let i = 0; i < 31; i++) st.push((await conferir(segredo, { corpo: { endpoint: a.endpoint }, ip: ipNovo() })).status);
+        return st;
+      });
     });
+    const segredo = usados.at(-1)!;
     expect(status.slice(0, 30).every((x) => x === 200)).toBe(true);
     expect(status[30]).toBe(429);
     // O limite do conferir é dele: ligar e parar o mesmo pedido continuam valendo.
     expect((await parar(segredo, { corpo: { endpoint: a.endpoint } })).status).toBe(200);
     // Por IP: 60 por minuto (códigos no formato certo, de pedidos que não existem: contam do mesmo jeito).
-    const ip = ipNovo();
-    const porIp: number[] = [];
-    await longeDaViradaDoMinuto();
-    await atrasDoProxy(async () => {
-      for (let i = 0; i < 61; i++) {
-        const outro = randomUUID().replace(/-/g, "").padEnd(43, "A").slice(0, 43);
-        porIp.push((await conferir(outro, { corpo: { endpoint: a.endpoint }, ip })).status);
-      }
-    });
+    const porIp = await naMesmaJanela(db, ["minuto"], () =>
+      atrasDoProxy(async () => {
+        const ip = ipNovo();
+        const st: number[] = [];
+        for (let i = 0; i < 61; i++) {
+          const outro = randomUUID().replace(/-/g, "").padEnd(43, "A").slice(0, 43);
+          st.push((await conferir(outro, { corpo: { endpoint: a.endpoint }, ip })).status);
+        }
+        return st;
+      }),
+    );
     expect(porIp.slice(0, 60).every((x) => x === 404)).toBe(true);
     expect(porIp[60]).toBe(429);
     const chaves = (await sql<{ chave: string }>`SELECT chave FROM limite_publico WHERE chave LIKE 'loja:conferirAvisos:%'`.execute(db)).rows.map((r) => r.chave);
     expect(chaves.length).toBeGreaterThan(0);
-    expect(chaves.some((c) => c.includes(segredo) || c.includes(segredo.slice(0, 20)))).toBe(false);
+    for (const sg of usados) expect(chaves.some((c) => c.includes(sg) || c.includes(sg.slice(0, 20)))).toBe(false);
   });
 
   it("pedido da conta: sem cookie ou com outra conta, recusado; com a conta dona, liga; 'Sair' para os avisos na hora", async () => {
