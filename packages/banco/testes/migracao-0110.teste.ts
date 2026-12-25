@@ -21,10 +21,6 @@ const depois: string[] = [];
 
 const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
 const ida = async () => expect(await migrar(URL, calado)).toEqual(["0110", ...[...depois].reverse()]);
-const volta = async () => {
-  for (const v of depois) expect(await reverterUltima(URL, calado)).toBe(v);
-  expect(await reverterUltima(URL, calado)).toBe("0110");
-};
 
 beforeAll(async () => {
   await recriarBancoDeTeste(URL);
@@ -127,13 +123,16 @@ describe("migração 0110: pagar na entrega; ida, volta recusada com dados, volt
     await ligar(socio!.id);
     await expect(q("UPDATE loja_online_config SET pagar_na_entrega = false")).rejects.toThrow(/RC-17/);
 
+    // As migrações que vieram depois (ex.: a 0111, do Clube) saem antes: a recusa é da volta da 0110 (o mesmo da 0102 e da 0105;
+    // sem isto, o teste revertia a outra e a recusa nunca era tentada).
+    for (const v of depois) expect(await reverterUltima(URL, calado)).toBe(v);
     // Com a chave ligada em alguma linha, a volta é recusada (o histórico de dinheiro não se perde em silêncio).
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/Volta da 0110 recusada/);
     expect(await tabelas()).toEqual(TABELAS);
     await semGatilhos("DELETE FROM loja_online_config WHERE pagar_na_entrega");
 
     // A volta (destrutiva, só em teste e sem dados): tudo some, a trava volta e a função da cozinha é a da 0095.
-    await volta();
+    expect(await reverterUltima(URL, calado)).toBe("0110");
     expect(await tabelas()).toEqual([]);
     expect(await funcoes()).toEqual([]);
     expect(await colunas()).toEqual([]);
