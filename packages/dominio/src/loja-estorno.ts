@@ -37,6 +37,7 @@ import { atorDaLojaOnline, desfazerFaturaDoPedidoOnline } from "./loja-pagamento
 import { contaQuitada } from "./pedidos";
 import { NA_ENTREGA_NA_RUA, naEntregaNaRua } from "./entregas-na-entrega";
 import { cancelarItemNaTrx } from "./pedidos-cancelar";
+import { entreguePeloAtendente } from "./retiradas";
 import { pode } from "./permissoes";
 import { comLimite, ESPERA_DO_PROVEDOR_MS } from "./pix";
 import { codigoDoErro, devolucaoValida, type DevolucaoDoProvedor, type ProvedorDePagamento } from "./pix-provedor";
@@ -529,11 +530,23 @@ function porqueNaoCancela(o: LinhaDoOnline): string | null {
   }
 }
 
+/**
+ * O atendente já entregou ao cliente (retirada no balcão; correção do mesmo M1 da revisão do PR 399): não cancela por aqui,
+ * como no motoboy; devolver o dinheiro de pedido entregue é estorno à mão, com o financeiro. Vem antes do "já encerrado" (o
+ * pedido entregue e pago fecha no mesmo toque), para a pessoa saber o porquê; o "já cancelado" continua primeiro.
+ */
+async function porqueNaoCancelaOuEntregue(db: Banco, o: LinhaDoOnline, pedidoId: number): Promise<string | null> {
+  if (!o.cancelado_por && (await entreguePeloAtendente(db, pedidoId))) return ATENDENTE_JA_ENTREGOU;
+  return porqueNaoCancela(o);
+}
+
 const esquemaPedido = z.object({ pedidoId: id("Pedido") }).strict();
 
 /** O pedido online, para a gerência conferir antes de cancelar (sem dado pessoal do cliente). */
 /** E29 (revisão do PR 399, M1): pedido entregue pelo motoboy não se cancela por aqui. */
 const MOTOBOY_JA_ENTREGOU = "O motoboy já entregou este pedido: ele não pode ser cancelado aqui. Se precisar devolver o dinheiro, fale com o financeiro.";
+/** O mesmo para o Entregue do atendente (retirada no balcão): a comida já está com o cliente. */
+export const ATENDENTE_JA_ENTREGOU = "Este pedido já foi entregue ao cliente: ele não pode ser cancelado aqui. Se precisar devolver o dinheiro, fale com o financeiro.";
 
 export async function verPedidoOnlineParaCancelar(db: Banco, ator: Ator | null, dados: unknown): Promise<PedidoOnlineParaCancelar> {
   const quem = await daUnidade(db, ator, "pagamento_online.devolver", "pedido");
@@ -546,7 +559,7 @@ export async function verPedidoOnlineParaCancelar(db: Banco, ator: Ator | null, 
       JOIN produto pr ON pr.id = i.produto_id WHERE r.pedido_id = ${d.pedidoId} AND i.removido_em IS NULL ORDER BY i.id`.execute(db)
   ).rows;
   const entreguePeloMotoboy = (await sql`SELECT 1 FROM entrega e JOIN entrega_evento x ON x.entrega_id = e.id AND x.tipo = 'entregue' WHERE e.pedido_id = ${d.pedidoId}`.execute(db)).rows.length > 0;
-  const porque = porqueNaoCancela(o) ?? (entreguePeloMotoboy ? MOTOBOY_JA_ENTREGOU : (await naEntregaNaRua(db, d.pedidoId)) ? NA_ENTREGA_NA_RUA : null);
+  const porque = (await porqueNaoCancelaOuEntregue(db, o, d.pedidoId)) ?? (entreguePeloMotoboy ? MOTOBOY_JA_ENTREGOU : (await naEntregaNaRua(db, d.pedidoId)) ? NA_ENTREGA_NA_RUA : null);
   return {
     pedidoId: d.pedidoId,
     forma: o.forma,
@@ -630,7 +643,9 @@ export async function cancelarPedidoOnlinePago(
     if (!o || o.unidade_id !== quem.unidadeId) throw new ErroDeRegra("nao_encontrado", "Pedido online não encontrado. Confira o número do pedido.");
     const junto = await repetido();
     if (junto) return junto;
-    const porque = porqueNaoCancela(o);
+    // Com o pedido travado acima: o Entregue do atendente (que trava o pedido antes e fecha na mesma transação) está gravado
+    // por inteiro ou ainda não começou.
+    const porque = await porqueNaoCancelaOuEntregue(trx, o, d.pedidoId);
     if (porque) throw new ErroDeRegra("conflito", porque);
     if ((await sql`SELECT 1 FROM pedido_fim WHERE pedido_id = ${d.pedidoId}`.execute(trx)).rows.length) throw new ErroDeRegra("conflito", "Este pedido já foi encerrado.");
     // O motoboy já entregou (E29, revisão do PR 399, M1; o pedido está travado acima): não cancela por aqui. Devolver o dinheiro

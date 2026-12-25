@@ -22,7 +22,8 @@
   com o atendente ("Plano da mesa ok"): o código do Clube na comanda serve só para o alerta de alergia e a cortesia; pontos,
   troca e desconto só nos pedidos pelo app (inclusive pelo QR Code da mesa); substitui a parte da H99/H100 sobre pontos e
   troca pelo atendente; hipóteses H160 a H167 (seção "Pedido com o atendente"). Parte 5e (o Clube no QR da mesa; migração
-  0112, branch `feat/s12-clube-p5e-qr-mesa`, PR 419, juntado em 4a2bad4; hipóteses H170 a H196; ajuste do "para depois" na migração 0114, H197).** Nada no ar.
+  0112, branch `feat/s12-clube-p5e-qr-mesa`, PR 419, juntado em 4a2bad4; hipóteses H170 a H196; ajuste do "para depois" na migração 0114, H197). O presente de desconto em produto também no QR Code da mesa (migração
+  0115, branch `feat/s12-clube-presente-na-mesa`, PR 427; responsável, 25/12/2026, "Recomendações ok"; hipóteses H198 a H208).** Nada no ar.
 - Assunto da sessão: S12 Clube E-MOTION (RC-21; RC-07 S12; RC-13 §3a; RC-17; RC-06; ideias 12 e 21)
 - Continua: 0024 (base do Clube e o adendo de 17/12: só os sócios mudam, cada troca vale daqui para frente), 0053 (conta
   do cliente), 0057 a 0060 (pagamento online, convênio e papel da loja), 0061 e 0062 (desconto de funcionário), 0066
@@ -1419,7 +1420,8 @@ de alergia e a cortesia (ajuste 5c na `main`, H160 a H167: sem pontos, sem troca
 - **H178. A troca pela mesa:** só a conta ligada E logada no celular troca (outra pessoa no celular não usa os pontos dela);
   até 3 prêmios por membro na comanda (antes: 3 por comanda; numa mesa com vários membros, cada um tem os seus); o prêmio soma
   com o desconto do Clube nos outros itens (como na loja online), não com o desconto do caixa (H102). **Recomendação:** sim.
-  *Aprovada pela autorização de 24/12.*
+  *Aprovada pela autorização de 24/12. Confirmada pelo responsável em 25/12/2026 ("Recomendações ok"): o prêmio trocado por
+  pontos continua valendo junto com o desconto do Clube no mesmo pedido.*
 - **H179. "É para outra pessoa" na mesa:** o padrão é o titular (o alerta vai); o cliente marca até pedir para confirmar e o
   atendente até a cozinha; não volta (para desfazer, tira e marca de novo). **Recomendação:** sim. *Aprovada pela autorização
   de 24/12 (como as H32 a H34 e a H100).*
@@ -1471,7 +1473,7 @@ de alergia e a cortesia (ajuste 5c na `main`, H160 a H167: sem pontos, sem troca
 - **H193. O código e o celular da mesma conta na mesma comanda** (B8): no registro dos sócios, os pontos e a troca aparecem
   só na linha do celular (de quem eles são); a linha do código fica "pelo atendente", sem pontos. **Recomendação:** assim.
 - **B6 (o prêmio soma com o desconto do Clube, H178):** mantido como está (coerente com a RC-13); o coordenador leva ao
-  responsável.
+  responsável. *Confirmado pelo responsável em 25/12/2026 ("Recomendações ok").*
 
 ### Hipóteses da revisão do PR 419 (3ª rodada, os 3 BAIXO; todas reversíveis)
 - **H194. O funcionário que volta ao serviço** (BAIXO 1): no envio, o item do celular não fica com o membro (sem desconto e
@@ -1534,6 +1536,81 @@ de alergia e a cortesia (ajuste 5c na `main`, H160 a H167: sem pontos, sem troca
   outra tela, digitando: a faixa, uma vibração, nenhuma janela, o foco na busca; o número no mapa; o atalho para a mesa) e
   `mesa-qr-clube.spec.ts` (o membro pelo QR: ligado ao entrar, a linha em "Comandas do Clube" para os sócios, a prévia, "É para outra pessoa", a troca, confirmar; o atendente
   vê o membro e o alerta e confere; o desconto em cada item no celular; uma baixa; sem conta, o convite e a volta para a mesa).
+
+## O presente de desconto também no QR Code da mesa (25/12/2026; migração 0115, branch `feat/s12-clube-presente-na-mesa`)
+Decisão do responsável (25/12/2026, "Recomendações ok"): o presente "desconto em produto" (parte 6a, H120 a H128 e H140)
+passa a valer também no pedido pelo QR Code da mesa, e não só no pedido de retirada pelo app; o prêmio trocado por pontos
+continua valendo junto com o desconto do Clube no mesmo pedido (H178 confirmada).
+
+- **Banco (0115, reversível; a volta é recusada com presente escolhido ou usado pela mesa):** `mesa_sessao_clube_presente` (a
+  escolha do celular, só de inserção, a última vale; só pela função `clube_mesa_presente` da loja, amarrada ao segredo do
+  celular e ao da sessão da conta); `clube_presente_uso` (o MESMO uso da 6a, com o índice único por presente e conta) aceita o
+  celular da mesa (`mesa_link_id`) no lugar do pedido online; o gatilho novo do envio `pedido_rodada_clube_presente` grava o
+  uso; `clube_mesa_descontos_por_conta` (a regra única do desconto da mesa) passa a dar a cada membro o maior entre o desconto
+  do Clube nos itens dele (`clube_mesa_descontos_so_do_clube`, o corpo da 0112) e o presente usado (`clube_mesa_presentes_da_comanda`);
+  `clube_mesa_presente_da_sessao` (loja) diz ao celular o presente escolhido ou usado e se vale agora.
+- **Celular:** "Usar um presente do Clube" no painel do Clube (os presentes que a conta pode usar agora), "Não usar o
+  presente", o escolhido com a prévia, o usado com o desconto (ou "neste momento vale outro desconto, maior").
+- **Conta do caixa e pontos:** o desconto do presente entra pela mesma regra do Clube da mesa (a linha do item, o "vale o
+  maior" do caixa, a divisão por item, os pontos pelo total pago).
+
+### Hipóteses do presente na mesa (todas reversíveis)
+- **H198. Quem e como:** só o membro ligado pelo celular da mesa, com a sessão da conta valendo nele (H190, H191), toca "Usar
+  um presente do Clube"; um presente por pessoa na comanda (como "um por pedido" na loja); nunca pelo código do atendente (o
+  código não tem a escolha). Como na loja, só entra se a pessoa escolher (H128). **Recomendação:** assim.
+- **H199. Escolher não gasta; o uso é no envio:** o banco grava o uso quando o atendente manda os itens do membro para a
+  cozinha, no mesmo registro da 6a (um uso de pé por presente e por conta): na disputa com o "Pagar" da loja ou com outra mesa
+  da mesma conta, um passa; o envio nunca falha por isso (o presente fica de fora e a comanda segue). Depois de usado, nem a
+  loja nem outra mesa usam. **Alternativa:** reservar o presente na escolha (gastaria sem a cozinha). **Recomendação:** assim.
+- **H200. A unidade e o valor:** a unidade de maior preço entre os itens do membro naquela rodada em que o presente vale (as
+  unidades do membro, H196; sem os prêmios); o percentual do preço dela, arredondado para baixo; nunca acima do preço. O de
+  100% só entra com outro item pago na comanda (como na loja, B6 do PR 411). Gravado com o preço e o percentual (o presente é a
+  própria versão, H124). **Recomendação:** assim.
+- **H201. Vale o maior, por pessoa:** no envio, o presente só entra se for maior que o desconto do Clube daquela pessoa na
+  comanda até ali (empate: o do Clube; o que não entrou fica guardado). Entrou, cada pessoa tem o maior dos dois, nunca os
+  dois: se depois o desconto do Clube dela passar o do presente (mais itens), vale o do Clube e o presente, já usado, não volta
+  (o texto das regras dos prêmios diz isso em linguagem simples, e a P15 pergunta ao jurídico se basta).
+  **Alternativa:** decidir só no Pago (o presente ficaria reservado sem saber se vai ser usado). **Recomendação:** assim.
+- **H202. Desistência e cancelamento:** a comanda desistida antes da cozinha não gasta nada (o presente continua disponível);
+  depois da cozinha, cancelar o item ou a comanda, ou devolver, não devolve o presente (como a H127). O uso pela mesa não se
+  desfaz (o banco recusa). **Recomendação:** assim.
+- **H203. O desconto do caixa e o convênio:** lançado antes do envio, o presente não entra (fica guardado). Lançado depois, o
+  do caixa só entra se for maior que o desconto do Clube da mesa (com o presente) e o substitui; o convênio pago pela empresa
+  substitui mesmo menor (H192); o presente já usado não volta; tirar o desconto do caixa devolve o do presente. **Recomendação:**
+  assim.
+- **H204. O limite do dia (H109):** o presente não depende de a comanda ganhar pontos (o limite de 2 por dia é dos pontos,
+  H150): vale também na 3ª comanda do dia. **Recomendação:** assim.
+- **H205. Na conta do caixa:** o desconto do presente aparece na mesma linha do Clube da mesa ("Clube E-MOTION (pedido pelo
+  app na mesa)"), no item dele; o registro dos sócios mostra o desconto do Clube daquela pessoa já com o presente.
+  **Alternativa:** uma linha "Presente do Clube" separada. **Recomendação:** assim (uma regra só, a de "vale o maior").
+- **H206. Os textos:** as regras dos prêmios (versão 2026-12-25c) e o texto da conta dizem que o presente vale também pelo QR
+  Code da mesa; o aviso do carrinho de entrega diz "num pedido para retirar na loja ou pelo QR Code da mesa"; pergunta P15 ao
+  jurídico (`docs/juridico/clube-premios/`). Os aceites não mudam (nada de dado pessoal novo: a escolha é o número do
+  presente). **Recomendação:** assim.
+
+- **H207. As travas das contas no envio, de uma vez** (revisão do PR 427, 1): o envio trava, antes de tudo e pela ordem do
+  número da conta, todas as contas com celular ligado ao Clube que têm item na rodada (gatilho `pedido_rodada_clube_a_travas`,
+  antes do da 0112 e do do presente). Sem isso, duas comandas com as mesmas duas contas trocadas (o primeiro envio de uma e o
+  presente da outra) se travavam em ordem cruzada (40P01). **Recomendação:** assim (trava a mais é inofensiva; a ordem é uma).
+- **H208. "Confirmar com o atendente" também no banco** (revisão do PR 427, 3): depois do toque, a escolha do presente espera
+  o atendente enviar ou devolver, como marcar e mudar itens (RC-20); o servidor já conferia; a função do banco confere de novo.
+  **Recomendação:** assim.
+
+### Evidência do presente na mesa (25/12/2026)
+- `packages/dominio/testes/clube-mesa-presente.teste.ts` (16 testes; PostgreSQL real; a mesa, a conta e o "Pagar" da loja pelo
+  `erp_loja`, a comanda e o caixa pelo `erp_app`): escolher não gasta; o uso no envio (a unidade, o preço, o percentual, o
+  celular); o presente no lugar do Clube (1365 contra 455); o reenvio sem uso novo; um por pessoa; depois de usado, nem a
+  loja (revisão e "Pagar") nem outra mesa; os pontos com o presente (38); vale o maior (menor e empate ficam guardados); "Não
+  usar"; o desconto do caixa (o igual recusado, o maior substitui, o presente não volta, tirar devolve; lançado antes, o
+  presente fica guardado); a comanda desistida; o 100% com e sem outro item pago; a categoria; sem Clube, outra conta e depois
+  de sair da conta (nada gravado); a disputa loja x mesa e mesa x mesa (um uso, o envio nunca falha, nenhum 40P01, três
+  voltas); os papéis. Da revisão do PR 427: as duas contas trocadas em duas comandas ao mesmo tempo, com uma pausa entre os
+  gatilhos (nenhum 40P01, duas voltas); o convênio da empresa depois do presente (H203, H192); o presente encerrado e o vencido
+  entre a escolha e o envio; o produto desativado (o envio do item recusado, nada do presente); o "para depois" (o presente na
+  cópia); a divisão por valor (as partes somam o total); a reabertura (os pontos saem, o presente fica); o item do presente
+  cancelado depois da cozinha (o desconto sai, a conta não fica negativa, o uso fica); dois membros com presente na mesma
+  comanda; o funcionário que volta ao serviço (o presente não entra); a escolha depois de "Confirmar com o atendente".
+  `packages/banco/testes/migracao-0115.teste.ts` (ida, volta recusada, volta letra por letra, ida).
 
 ## Parte 7 em detalhe (construída em 24/12/2026, noite; branch `feat/s12-clube-p7-socios`, migração 0100)
 Pedido do responsável (22/12/2026, H25 mudada): "Sócios poderão ver quem são as pessoas e um relatório com toda a

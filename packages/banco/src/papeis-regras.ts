@@ -113,6 +113,9 @@ export const PERMISSOES_DAS_TABELAS = `
     -- direto; o worker não lê nada.
     REVOKE INSERT, UPDATE ON mesa_sessao_clube, pedido_item_clube, mesa_sessao_clube_acesso, mesa_sessao_clube_pontos, pedido_item_clube_limite FROM erp_app;
     REVOKE ALL ON mesa_sessao_clube, pedido_item_clube, mesa_sessao_clube_acesso, mesa_sessao_clube_pontos, pedido_item_clube_limite FROM erp_worker;
+    -- Migração 0115 (H198): o presente escolhido pelo celular da mesa. A gestão só lê; o worker nada.
+    REVOKE INSERT, UPDATE ON mesa_sessao_clube_presente FROM erp_app;
+    REVOKE ALL ON mesa_sessao_clube_presente FROM erp_worker;
     -- Avisos no celular da loja online (migração 0087, decisão 0071): o endereço e as chaves do aparelho do cliente. A gestão
     -- nunca lê o endereço, as chaves nem os avisos enviados; só pode ENCERRAR a inscrição (como a loja), para a exclusão a
     -- pedido da conta (LGPD) rodar com o papel do aplicativo também. O worker lê, cria os avisos e apaga os dados do aparelho.
@@ -199,7 +202,8 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE EXECUTE ON FUNCTION clube_comanda_ganha_pontos_hoje(integer, integer) FROM erp_app, erp_worker;
     -- Migração 0112: ligar o celular da mesa, trocar pontos pela mesa e ler o próprio celular são da loja (amarradas ao
     -- segredo do celular); os membros dos celulares da comanda (nome e alerta), da gestão; o worker não executa nenhuma.
-    REVOKE EXECUTE ON FUNCTION clube_mesa_ligar(text, text), clube_mesa_trocar(text, text, integer, integer), clube_mesa_para_outra(text, text, integer), clube_mesa_da_sessao(text, text), clube_mesa_previa(text), clube_mesa_sessao(text) FROM erp_app, erp_worker;
+    REVOKE EXECUTE ON FUNCTION clube_mesa_ligar(text, text), clube_mesa_trocar(text, text, integer, integer), clube_mesa_para_outra(text, text, integer), clube_mesa_da_sessao(text, text), clube_mesa_previa(text), clube_mesa_sessao(text),
+      clube_mesa_presente(text, text, integer), clube_mesa_presente_da_sessao(text) FROM erp_app, erp_worker;
     REVOKE EXECUTE ON FUNCTION clube_mesa_membros(integer) FROM erp_worker;
     -- Migração 0118: parear e achar o totem pelo token são só do papel do totem (FUNCOES_DO_TOTEM).
     REVOKE EXECUTE ON FUNCTION totem_pareamento_tentar(text, text), totem_pareamento_usar(bigint), totem_do_token(text) FROM erp_app, erp_worker;
@@ -405,6 +409,9 @@ export const FUNCOES_DA_LOJA: string[] = [
   "clube_mesa_para_outra(text, text, integer)",
   "clube_mesa_da_sessao(text, text)",
   "clube_mesa_previa(text)",
+  // Migração 0115 (H198): escolher o presente e ler o do próprio celular.
+  "clube_mesa_presente(text, text, integer)",
+  "clube_mesa_presente_da_sessao(text)",
   "clube_mesa_descontos(integer)",
   // Se a própria conta tem uma entrada esperando a conferência (SECURITY DEFINER, estreita: só um sim ou não; a loja não lê a
   // tabela das entradas; revisão do PR 396, item 7).

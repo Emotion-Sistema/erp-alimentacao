@@ -117,7 +117,8 @@ export type ClubeDaConta = {
   cortesia: CortesiaDeAniversario | null;
   /**
    * Os presentes de desconto em produto que a conta pode usar agora (parte 6a da 0072): só membro ativo com o Clube ligado,
-   * os que valem e que a conta ainda não usou. Usar só num pedido para retirar na loja, um por pedido.
+   * os que valem e que a conta ainda não usou. Usar num pedido para retirar na loja (um por pedido) ou pelo QR Code da mesa
+   * (um por pessoa na comanda, H198).
    */
   presentes: PresenteDeDescontoNaConta[];
   /**
