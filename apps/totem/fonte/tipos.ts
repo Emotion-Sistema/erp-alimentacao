@@ -196,6 +196,38 @@ export type SituacaoDoPagamento =
   /** Pago, mas um item acabou no instante do pagamento: devolução automática. */
   | { estado: "devolvido"; numero: string };
 
+/**
+ * A conta do app no totem (PR T3b; H11 a H16). O QR leva ao celular um código de uso único que vale 2 minutos e só para
+ * este totem; na fonte real, `endereco` é a página do totem na loja com o código depois do "#".
+ */
+export type QrDaConta = {
+  /** Número do código (só para perguntar a situação; não é o código). */
+  codigoId: string;
+  /** O que vai no QR. */
+  endereco: string;
+  /** Imagem do QR pronta (data URL vinda do servidor). Nulo na fonte fictícia: a tela desenha um QR de exemplo. */
+  qrImagem: string | null;
+  /** Data e hora (ISO) em que o código vence. */
+  venceEm: string;
+};
+
+/** H15: o totem só sabe o primeiro nome e, se a pessoa é do Clube, os pontos. Nunca telefone, e-mail, CPF ou endereço. */
+export type ContaNoTotem = { primeiroNome: string; pontos: number | null };
+
+export type SituacaoDaConta =
+  /** Nada ligado. `fim`: o QR que venceu (ou foi trocado) ou a conexão que acabou (ex.: "Desconectar" no celular). */
+  | { estado: "livre"; fim: "vencido" | "desconectado" | null }
+  | { estado: "aguardando"; venceEm: string }
+  /**
+   * H78: uma conta conectou e o totem pergunta "Você é <primeiro nome>?". Ainda não vale (sem pontos, nada no topo): quem
+   * fotografou o QR na fila não entra no pedido de outra pessoa.
+   */
+  | { estado: "confirmar"; primeiroNome: string }
+  | { estado: "conectado"; conta: ContaNoTotem };
+
+/** H16: sair, 90 s sem toque, cancelar, pagar; o totem que abre de novo; e "Não sou eu" (H78). */
+export type MotivoParaDesconectar = "sair" | "inatividade" | "cancelar" | "pagar" | "reinicio" | "nao_sou_eu";
+
 export interface FonteDoTotem {
   /** Verdadeiro na implementação de exemplo (a tela mostra a marca "exemplo"). */
   readonly ficticia: boolean;
@@ -212,4 +244,12 @@ export interface FonteDoTotem {
   cancelar(cobrancaId: string | null): Promise<void>;
   /** H25: avisa a equipe. */
   chamarAtendente(tela: string): Promise<void>;
+  /** "Tenho o app" (H11): um QR novo, que vale 2 minutos e uma vez só (o anterior deste totem deixa de valer). */
+  qrDaConta(): Promise<QrDaConta>;
+  /** Pergunta a situação: o QR ainda vale, a conta conectou (só primeiro nome e pontos, H15) ou nada ligado. */
+  situacaoDaConta(codigoId: string | null): Promise<SituacaoDaConta>;
+  /** "Sou eu" (H78): a conta que chegou passa a valer. Devolve a situação (conectado, com o primeiro nome e os pontos). */
+  confirmarConta(): Promise<SituacaoDaConta>;
+  /** Desconecta a conta e encerra o QR aberto (H16). */
+  desconectarConta(motivo: MotivoParaDesconectar): Promise<void>;
 }

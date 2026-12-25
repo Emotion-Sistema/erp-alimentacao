@@ -13,9 +13,10 @@
  *               funções que elas usam (PERMISSOES_DA_LOJA em papeis-regras.ts), sem TRUNCATE e sem função SECURITY
  *               DEFINER; DELETE só nos contadores e na exclusão a pedido da conta do cliente; sem tabela temporária
  *               (2ª rodada da 0083).
- *   erp_totem:  o totem de autoatendimento (decisão 0066, migração 0118): só as quatro funções do aparelho, nenhuma
- *               tabela (permissoesDoTotem em papeis-regras.ts). A senha ERP_SENHA_TOTEM é gerada no servidor
- *               (preparar-servidor.sh e atualizar.sh) desde que o app do totem entrou na homologação.
+ *   erp_totem:  o totem de autoatendimento (decisão 0066, migrações 0118 e 0124): só as funções do aparelho e da
+ *               conta do app (FUNCOES_DO_TOTEM), nenhuma tabela (permissoesDoTotem em papeis-regras.ts). A senha
+ *               ERP_SENHA_TOTEM é gerada no servidor (preparar-servidor.sh e atualizar.sh) desde que o app do totem
+ *               entrou na homologação.
  * As senhas vêm do servidor (/opt/erp/segredos/erp.env) por variável; nunca do Git.
  * ERP_SENHA_SITE, ERP_SENHA_SITE_ORCAMENTO, ERP_SENHA_LOJA e ERP_SENHA_TOTEM podem faltar num servidor antigo (o
  * atualizar.sh gera as que faltam): aí o papel existe sem login e o site mostra o cardápio (ou o formulário) como indisponível, sem

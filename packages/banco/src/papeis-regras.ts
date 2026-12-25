@@ -213,6 +213,13 @@ export const PERMISSOES_DAS_TABELAS = `
     -- (FUNCOES_DO_TOTEM).
     REVOKE EXECUTE ON FUNCTION totem_pareamento_tentar(text, text, text), totem_pareamento_usar(bigint, text), totem_do_token(text),
       totem_acesso_recusado(text, integer, text) FROM erp_app, erp_worker;
+    -- Migração 0124 (PR T3b, a conta do app no totem): ninguém lê nem grava os códigos do QR e as conexões direto. O totem
+    -- pede o QR, a situação e desconecta (FUNCOES_DO_TOTEM); o celular, pela loja, vê a prévia, conecta, vê a própria conexão e
+    -- desconecta (FUNCOES_DA_LOJA). A gestão e o worker não executam nenhuma (a revogação desconecta por um gatilho).
+    REVOKE ALL ON totem_conta_codigo, totem_conta_conexao FROM erp_app, erp_worker;
+    REVOKE EXECUTE ON FUNCTION totem_conta_sessao(text), totem_conta_arrumar(integer, timestamptz), totem_conta_codigo_novo(text, bytea),
+      totem_conta_situacao(text, bigint), totem_conta_encerrar(text, text), totem_conta_previa(text, text), totem_conta_conectar(text, text, uuid),
+      totem_conta_do_celular(text), totem_conta_sair_celular(text), totem_conta_confirmar(text) FROM erp_app, erp_worker;
 `;
 
 /**
@@ -467,6 +474,13 @@ export const FUNCOES_DA_LOJA: string[] = [
   // Só troca letras de um texto (sem tabela, sem SECURITY DEFINER): a única função do site que a loja executa.
   "site_slug(text)",
   "situacao_de_venda(integer, text, integer, timestamp with time zone)",
+  // A conta do app no totem (migração 0124, PR T3b; SECURITY DEFINER, estreitas): a prévia "Conectar ao Totem X?" (o totem
+  // pela referência opaca, nunca pelo número), conectar (código de uso único, 2 minutos, só daquele totem), a conexão aberta da própria conta e "Desconectar". Recebem o segredo
+  // da sessão da conta e acham tudo pelo resumo no banco; a loja não lê nem grava as tabelas.
+  "totem_conta_previa(text, text)",
+  "totem_conta_conectar(text, text, uuid)",
+  "totem_conta_do_celular(text)",
+  "totem_conta_sair_celular(text)",
   "turno_em(integer, timestamp with time zone)",
 ];
 
@@ -512,6 +526,7 @@ export function permissoesDaLoja(): string {
  *     mínimo. NUNCA: o Pago, a baixa de estoque, os tickets e a outbox (a confirmação é da gestão, pelo aviso do provedor, e do
  *     worker), o caixa, o financeiro, a auditoria (só pela função), as sessões, a conta do cliente, o Clube, o convênio e os
  *     segredos. Os gatilhos da 0120 recusam o que o papel do totem não pode, mesmo nas tabelas que ele grava.
+ *   - A conta do app no totem (migração 0124, PR T3b): o QR da conta, a situação da conexão e desconectar, por funções estreitas.
  * Nada de tabela temporária. Tabela nova que o totem precise usar entra AQUI (e no teste `totem-pedido.teste.ts`).
  */
 export const TABELAS_DO_TOTEM = {
@@ -578,6 +593,13 @@ export const FUNCOES_DO_TOTEM: string[] = [
   "totem_pareamento_usar(bigint, text)",
   "totem_do_token(text)",
   "totem_acesso_recusado(text, integer, text)",
+  // A conta do app no totem (migração 0124, PR T3b): o QR de uso único, a situação (só o primeiro nome e os pontos, H15) e
+  // desconectar (H16). Pelo resumo do token do aparelho, como as de cima.
+  "totem_conta_codigo_novo(text, bytea)",
+  "totem_conta_situacao(text, bigint)",
+  "totem_conta_encerrar(text, text)",
+  // H78 (revisão do PR 442, M1): "Sou eu" na pergunta da conexão que chegou.
+  "totem_conta_confirmar(text)",
   // O pedido (migração 0120): o autor técnico do totem (sem ler o cadastro da equipe) e a conferência do pedido do totem,
   // que o gatilho do loja_pedido chama (SECURITY DEFINER: lê o cadastro dos totens, que o papel não lê).
   "totem_autor_tecnico()",

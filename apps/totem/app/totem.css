@@ -611,6 +611,110 @@ body {
   color: var(--apoio);
   font-size: 30px;
 }
+/* Conta do app (PR T3b): o cartão "Tem o app?", o QR que muda a cada uso e a conta conectada (só primeiro nome e pontos). */
+.app-cartao {
+  display: grid;
+  grid-template-columns: 250px 1fr;
+  gap: 40px;
+  align-items: center;
+  background: var(--faixa);
+  border-radius: 36px;
+  padding: 36px 40px;
+}
+.app-cartao h2 {
+  font-family: var(--titulo);
+  font-size: 50px;
+  line-height: 1.05;
+  margin: 0 0 12px;
+}
+.app-cartao p {
+  margin: 0 0 6px;
+  color: var(--apoio);
+}
+.app-cartao-icone {
+  width: 210px;
+  height: 210px;
+  border-radius: 50%;
+  background: var(--cartao);
+  color: var(--botao);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  justify-self: center;
+}
+.app-cartao-icone svg {
+  width: 110px;
+  height: 110px;
+}
+.app-botao {
+  margin-top: 18px;
+  min-height: 100px;
+}
+.app-botao svg {
+  width: 40px;
+  height: 40px;
+}
+.qr-renova {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 22px;
+  color: var(--apoio);
+  margin-top: 10px;
+}
+.qr-renova i {
+  flex: 1;
+  height: 8px;
+  border-radius: 8px;
+  background: var(--borda-suave);
+  overflow: hidden;
+}
+.qr-renova i::after {
+  content: "";
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: var(--ambar);
+  animation: esvaziar 120s linear forwards;
+  transform-origin: left;
+}
+@keyframes esvaziar {
+  to {
+    transform: scaleX(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .qr-renova i::after {
+    animation: none;
+  }
+}
+.app-ok {
+  background: var(--sucesso-fundo);
+  grid-template-columns: 150px 1fr;
+}
+.app-ok h2 {
+  color: var(--sucesso);
+}
+.app-ok-marca {
+  width: 130px;
+  height: 130px;
+  border-radius: 50%;
+  background: var(--sucesso);
+  color: var(--cartao);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.app-ok-marca svg {
+  width: 74px;
+  height: 74px;
+}
+.tecla-topo--conta {
+  background: var(--sucesso-fundo);
+  border-color: var(--sucesso);
+  color: var(--sucesso);
+}
+
 .inicio-rodape {
   margin-top: auto;
   display: flex;

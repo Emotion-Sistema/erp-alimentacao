@@ -43,11 +43,17 @@ Interface `FonteDoTotem` (tudo assíncrono; dinheiro em centavos inteiros):
 | `situacaoDoPagamento(id)` | `aguardando`, `pago` (com senha, previsão e comprovante), `vencido` ou `devolvido`. Só a fonte confirma |
 | `cancelar(id)` | Recomeçar, Cancelar, inatividade |
 | `chamarAtendente(tela)` | Avisa a equipe (H25) |
+| `qrDaConta()` | "Tenho o app" (T3b, H11): QR de uso único, 2 min, só deste totem; o anterior deixa de valer |
+| `situacaoDaConta(codigoId)` | `aguardando` (o QR vale), `conectado` (SÓ primeiro nome e pontos, H15) ou `livre` |
+| `confirmarConta()` | H78: "Sou eu". A conta que chegou (`situacaoDaConta` = `confirmar`, só o primeiro nome) só vale depois disso |
+| `desconectarConta(motivo)` | H16: `sair`, `inatividade`, `cancelar`, `pagar`; `nao_sou_eu` (H78); e `reinicio` ao abrir o totem |
 
 `fonte/index.ts` escolhe a implementação. **Hoje é a FICTÍCIA** (`fonte/ficticia.ts` e `fonte/dados-ficticios.ts`):
 produtos e preços de exemplo do protótipo, alérgenos de exemplo, Pix que "paga" sozinho em 9 s. A tela mostra a marca
 "Dados de exemplo". Para revisar as telas (só na fictícia): `?horario=manha|almoco|tarde|noite` e
-`?simular=cheia,semrede,pixvence,devolucao`.
+`?simular=cheia,semrede,pixvence,devolucao`. Conta do app: o QR de exemplo "conecta" sozinho em 6 s como Ana, 320 pontos;
+`?simular=appvence` (ninguém conecta: o QR vence em 2 min), `semclube` (sem pontos) e `celularsai` (o celular desconecta 20 s
+depois), `qrperdido` (o celular conecta sem a tela ver; ao pedir outro QR, a tela assume a conta).
 
 A fonte real (T2a) já existe (veja acima); falta a **T2b** (senha diária) e ligar as telas a ela.
 
@@ -76,6 +82,23 @@ endereço; o código do acompanhamento é um segredo longo que não dá para adi
 tempo; a leitura pública tem limite de requisições e responde igual para código errado ou vencido; a etapa vem da
 produção (E14/E15) e a previsão da mesma conta do acompanhamento da E28; "retirado" vem da baixa no balcão. O QR da tela
 final passa a vir pronto em `comprovante.acompanharQr`.
+
+## Conta do app (T3b, primeira parte)
+O cartão "Tem o app E-MOTION?" do início e a tecla "Tenho o app" do topo mostram o QR; o celular confirma na página `/totem`
+da loja. Chegando a conta, o totem pergunta "Você é Ana?" (H78: só vale depois de "Sou eu"; "Não sou eu" desconecta e mostra
+um QR novo). Confirmada, a tela fica em "Onde você vai comer?" e mostra só o primeiro nome e os pontos; "Sair", 90 s sem toque,
+cancelar e pagar desconectam (H16). Regras e hipóteses (H70 a H77) no último adendo da decisão 0066.
+
+**Fonte real (quando o app do totem falar com o servidor)**: as três operações são as funções do domínio
+`qrDaContaNoTotem`, `situacaoDaContaNoTotem` e `desconectarContaDoTotem` (`packages/dominio/src/totem-conta.ts`), no papel
+`erp_totem`, com o token do cookie do aparelho. Rotas previstas, todas com `conferirOrigem`, corpo pequeno, sem cache e limite
+de requisições **por aparelho** (os totens saem pelo mesmo IP):
+- `POST /api/totem/conta/qr` → `{ codigoId, endereco, qrImagem, venceEm }`, com `endereco = enderecoDoQrDaConta(<endereço
+  público da loja>, codigo)` e o QR desenhado no servidor (o código não volta de novo);
+- `GET /api/totem/conta?codigo=<codigoId>` → `situacaoDaContaNoTotem`;
+- `POST /api/totem/conta/confirmar` → `confirmarContaNoTotem` ("Sou eu", H78);
+- `POST /api/totem/conta/sair` com `{ "motivo": "sair" | "inatividade" | "cancelar" | "pagar" | "reinicio" }`.
+Com o motor da T2a, o pagamento confirmado pelo provedor também deve desconectar no servidor (hoje a tela pede ao ver "pago").
 
 ## Telas
 Descanso por horário · Onde você vai comer? · Cardápio · Produto (alérgenos e "Combina com" em folha) · Observação ·
