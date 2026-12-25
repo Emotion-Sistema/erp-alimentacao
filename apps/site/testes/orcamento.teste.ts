@@ -1,7 +1,8 @@
 /**
  * Formulário Para empresas (E25.3), do lado do site, contra PostgreSQL real e com o papel
- * erp_site_orcamento, como em produção: validação, limite por endereço, campo-armadilha, duplo envio
- * (mesma chave = um registro) e a resposta "Recebemos". Só dados fictícios.
+ * erp_site_orcamento, como em produção: validação, limite por endereço (no minuto, na memória, e por hora, no banco),
+ * campo-armadilha, duplo envio (o mesmo pedido = um registro; a chave é feita no banco) e a resposta "Recebemos". Só dados
+ * fictícios.
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -27,7 +28,6 @@ const hoje = () => hojeNoFuso(FUSO_DA_LOJA);
 
 /** Campos como o navegador manda (tudo texto). Empresa e pessoa inventadas; CNPJ de teste com dígito certo. */
 const campos = (extra: Record<string, string> = {}): Record<string, string> => ({
-  chave: randomUUID(),
   servico: "almoco",
   pacote: "Executivo",
   data: somarDias(hoje(), 15),
@@ -45,8 +45,6 @@ const campos = (extra: Record<string, string> = {}): Record<string, string> => (
   ...extra,
 });
 
-const registrosDaChave = async (chave: string) =>
-  (await sql<{ n: number }>`SELECT count(*)::int AS n FROM empresa_orcamento WHERE chave = ${chave}::uuid`.execute(db)).rows[0]!.n;
 const registrosDaEmpresa = async (empresa: string) =>
   (await sql<{ n: number }>`SELECT count(*)::int AS n FROM empresa_orcamento WHERE empresa = ${empresa}`.execute(db)).rows[0]!.n;
 
@@ -59,7 +57,12 @@ beforeAll(async () => {
   const url = urlDoBancoDeTeste();
   process.env.DATABASE_URL_SITE_ORCAMENTO = await ligarPapelDoSite(url, senhaLocalDoOrcamento(), "erp_site_orcamento");
   process.env.ORCAMENTO_LIMITE_POR_MINUTO = "5";
+  // Os outros testes deste arquivo não medem o teto por hora do banco (migração 0132): ele fica alto aqui, e o teste do
+  // teto põe e tira o valor baixo. Um aviso por pedido (janela 0), como antes.
+  await tetos(100_000, 1_000_000, 0);
 });
+const tetos = (porOrigem: number, geral: number, janela: number) =>
+  sql`UPDATE empresa_orcamento_teto SET por_origem_hora = ${porOrigem}, geral_hora = ${geral}, janela_aviso_min = ${janela}`.execute(db);
 beforeEach(async () => {
   await zerarOrcamentoParaTeste();
 });
@@ -107,7 +110,6 @@ describe("conta pura do pedido", () => {
       [{ whatsapp: "123" }, "whatsapp"],
       [{ whatsapp: "", email: "" }, "whatsapp"],
       [{ consentimento: "" }, "consentimento"],
-      [{ chave: "nao-e-uuid" }, "chave"],
       [{ detalhes: "x".repeat(1001) }, "detalhes"],
     ];
     for (const [extra, campo] of casos) {
@@ -185,7 +187,7 @@ describe("site e banco conferem igual", () => {
     for (const servico of SERVICOS_DE_EMPRESA) {
       const c = campos({ servico, data: somarDias(hoje(), 30) });
       expect((await receberOrcamento(c, outroEndereco())).situacao, servico).toBe("recebido");
-      expect(await registrosDaChave(c.chave!), servico).toBe(1);
+      expect(await registrosDaEmpresa(c.empresa!), servico).toBe(1);
     }
   });
 
@@ -203,26 +205,30 @@ describe("receberOrcamento (como o formulário chama)", () => {
     const c = campos();
     const r = await receberOrcamento(c, outroEndereco());
     expect(r.situacao).toBe("recebido");
-    expect(await registrosDaChave(c.chave!)).toBe(1);
-    const linha = (await sql<{ texto: string; autor: string }>`SELECT consentimento_texto AS texto, autor FROM empresa_orcamento WHERE chave = ${c.chave!}::uuid`.execute(db)).rows[0]!;
+    expect(await registrosDaEmpresa(c.empresa!)).toBe(1);
+    const linha = (await sql<{ texto: string; autor: string }>`SELECT consentimento_texto AS texto, autor FROM empresa_orcamento WHERE empresa = ${c.empresa!}`.execute(db)).rows[0]!;
     expect(linha.texto).toBe(CONSENTIMENTO_DO_ORCAMENTO);
     expect(linha.autor).toBe("site");
   });
 
-  it("duplo envio (mesma chave, ao mesmo tempo e depois) cria um registro só e responde igual", async () => {
+  it("duplo envio (o mesmo pedido, ao mesmo tempo e depois, até de outro endereço) cria um registro só e responde igual", async () => {
     const c = campos();
     const end = outroEndereco();
     const [a, b] = await Promise.all([receberOrcamento(c, end), receberOrcamento(c, end)]);
     const d = await receberOrcamento(c, end);
-    for (const r of [a, b, d]) expect(r.situacao).toBe("recebido");
-    expect(await registrosDaChave(c.chave!)).toBe(1);
+    // A chave é feita no banco: o navegador mandar uma "chave" (como o formulário antigo) não muda nada.
+    const e = await receberOrcamento({ ...c, chave: randomUUID() }, outroEndereco());
+    for (const r of [a, b, d, e]) expect(r.situacao).toBe("recebido");
+    expect(await registrosDaEmpresa(c.empresa!)).toBe(1);
+    // Outro pedido da mesma empresa (outra data) é outro registro.
+    expect((await receberOrcamento({ ...c, data: somarDias(hoje(), 16) }, end)).situacao).toBe("recebido");
+    expect(await registrosDaEmpresa(c.empresa!)).toBe(2);
   });
 
   it("campo-armadilha preenchido: responde 'Recebemos' e não grava nada", async () => {
     const c = campos({ [CAMPO_ARMADILHA]: "https://robo.exemplo" });
     const r = await receberOrcamento(c, outroEndereco());
     expect(r.situacao).toBe("recebido");
-    expect(await registrosDaChave(c.chave!)).toBe(0);
     expect(await registrosDaEmpresa(c.empresa!)).toBe(0);
   });
 
@@ -233,16 +239,15 @@ describe("receberOrcamento (como o formulário chama)", () => {
     if (r.situacao === "erro") {
       expect(r.erros.cnpj).toMatch(/CNPJ inválido/);
       expect(r.valores.empresa).toBe(c.empresa);
-      expect(r.valores.chave).toBe(c.chave);
     }
-    expect(await registrosDaChave(c.chave!)).toBe(0);
+    expect(await registrosDaEmpresa(c.empresa!)).toBe(0);
   });
 
   it("data perto: aceita e avisa na resposta", async () => {
     const c = campos({ servico: "noite", data: somarDias(hoje(), 3) });
     const r = await receberOrcamento(c, outroEndereco());
     expect(r).toMatchObject({ situacao: "recebido", prazoCurto: true });
-    expect(await registrosDaChave(c.chave!)).toBe(1);
+    expect(await registrosDaEmpresa(c.empresa!)).toBe(1);
   });
 
   it("limite por endereço: depois de 5 envios no minuto, recusa sem gravar; outro endereço segue", async () => {
@@ -252,8 +257,32 @@ describe("receberOrcamento (como o formulário chama)", () => {
     const r = await receberOrcamento(c, end);
     expect(r.situacao).toBe("falha");
     if (r.situacao === "falha") expect(r.mensagem).toMatch(/Espere 1 minuto/);
-    expect(await registrosDaChave(c.chave!)).toBe(0);
+    expect(await registrosDaEmpresa(c.empresa!)).toBe(0);
     expect((await receberOrcamento(campos(), outroEndereco())).situacao).toBe("recebido");
+  });
+
+  it("teto por hora no banco (migração 0132): passou do teto do endereço, recusa sem gravar e pede o WhatsApp; outro endereço segue", async () => {
+    await tetos(2, 1_000_000, 0);
+    try {
+      const end = outroEndereco();
+      // Dois pedidos (minutos diferentes não importam: a conta é da hora, no banco, e vale para todos os processos do site).
+      expect((await receberOrcamento(campos(), end)).situacao).toBe("recebido");
+      await zerarOrcamentoParaTeste(); // zera o limite da memória: só o banco segura
+      expect((await receberOrcamento(campos(), end)).situacao).toBe("recebido");
+      await zerarOrcamentoParaTeste();
+      const c = campos();
+      const r = await receberOrcamento(c, end);
+      expect(r.situacao).toBe("falha");
+      if (r.situacao === "falha") {
+        expect(r.mensagem).toMatch(/WhatsApp/);
+        expect(r.mensagem).not.toMatch(/limite_|erp_|postgres/i);
+        expect(r.valores.empresa).toBe(c.empresa);
+      }
+      expect(await registrosDaEmpresa(c.empresa!)).toBe(0);
+      expect((await receberOrcamento(campos(), outroEndereco())).situacao).toBe("recebido");
+    } finally {
+      await tetos(100_000, 1_000_000, 0);
+    }
   });
 
   it("sem o banco configurado: falha com mensagem simples, sem dado interno", async () => {

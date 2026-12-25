@@ -147,6 +147,8 @@ services:
       DATABASE_URL_SITE: postgres://erp_site:${ERP_SENHA_SITE:-}@banco:5432/erp
       # Formulário Para empresas (E25.3, migração 0053): grava só pela função registrar_orcamento.
       DATABASE_URL_SITE_ORCAMENTO: postgres://erp_site_orcamento:${ERP_SENHA_SITE_ORCAMENTO:-}@banco:5432/erp
+      # O Caddy sobrescreve o X-Forwarded-For; só por isso o IP dele é confiável (limites por endereço do site e do formulário).
+      CONFIAR_PROXY: "1"
 
   # Totem de autoatendimento (decisão 0066): a tela do aparelho da loja, em totem.<domínio>. Hoje só tela, com a fonte de
   # dados FICTÍCIA (a tela mostra "Dados de exemplo"; nada real, nenhum Pix de verdade). O endereço do banco já vem com o

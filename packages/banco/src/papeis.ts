@@ -124,7 +124,7 @@ await comoAdmin(async (c) => {
     REVOKE ALL ON ALL TABLES IN SCHEMA public FROM erp_site_orcamento;
     REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM erp_site_orcamento;
     GRANT USAGE ON SCHEMA public TO erp_site_orcamento;
-    GRANT EXECUTE ON FUNCTION registrar_orcamento(uuid, text, text, date, time, integer, text, text, text, text, text, text, text, text, integer) TO erp_site_orcamento;
+    GRANT EXECUTE ON FUNCTION registrar_orcamento(text, text, text, date, time, integer, text, text, text, text, text, text, text, text, integer) TO erp_site_orcamento;
     -- Medição própria do site (migração 0075): o mesmo papel de gravação do site soma as contagens do dia (só somas).
     GRANT EXECUTE ON FUNCTION site_contar(jsonb) TO erp_site_orcamento;
     ALTER ROLE erp_site_orcamento CONNECTION LIMIT 5;

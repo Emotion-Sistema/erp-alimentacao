@@ -3,7 +3,7 @@
 /**
  * Ação do formulário de orçamento (E25.3). Funciona com e sem JavaScript: sem ele o navegador manda o
  * formulário normal e o Next refaz a página com a resposta. Aberta ao público: tudo é conferido em
- * receberOrcamento (limite por endereço, campo-armadilha, validação, chave de idempotência) e de novo no
+ * receberOrcamento (limite por endereço, campo-armadilha, validação) e de novo no
  * banco. Nenhum dado interno volta.
  */
 import { headers } from "next/headers";
