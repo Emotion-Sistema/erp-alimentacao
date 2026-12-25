@@ -1,5 +1,5 @@
 -- 0115: Clube E-MOTION, o presente de desconto em produto também no pedido pelo QR Code da mesa (decisão 0072, parte 6a com a
--- parte 5e; responsável, 25/12/2026, "Recomendações ok"; hipóteses H198 a H206). Reversível (0115 down, recusada se já houver
+-- parte 5e; responsável, 25/12/2026, "Recomendações ok"; hipóteses H198 a H208). Reversível (0115 down, recusada se já houver
 -- presente escolhido ou usado pelo celular da mesa).
 --
 -- 1. A escolha (mesa_sessao_clube_presente): o membro ligado pelo celular da mesa, com a sessão da conta valendo nele, toca
@@ -140,6 +140,11 @@ BEGIN
      OR NOT coalesce((SELECT v.ligado FROM clube_regras_versao v WHERE v.id = clube_versao_vigente()), false) THEN
     RAISE EXCEPTION 'Presente pela mesa sem o membro do Clube neste celular: nada é gravado.' USING ERRCODE = 'check_violation', HINT = 'presente_sem_membro';
   END IF;
+  -- Depois de "Confirmar com o atendente", o celular não muda a comanda até o atendente enviar ou devolver (como marcar e
+  -- mudar itens, RC-20): a escolha do presente também (o servidor confere antes; o banco, de novo).
+  IF (SELECT e.tipo FROM mesa_sessao_evento e WHERE e.sessao_id = s.sessao_id AND e.tipo IN ('encerrou', 'voltou', 'enviado') ORDER BY e.id DESC LIMIT 1) = 'encerrou' THEN
+    RAISE EXCEPTION 'O celular pediu para confirmar com o atendente: a escolha do presente espera.' USING ERRCODE = 'check_violation', HINT = 'presente_encerrou';
+  END IF;
   IF EXISTS (SELECT 1 FROM clube_presente_uso u WHERE u.mesa_link_id = l.id) THEN
     RAISE EXCEPTION 'Este membro já usou um presente nesta comanda.' USING ERRCODE = 'check_violation', HINT = 'presente_ja_na_comanda';
   END IF;
@@ -177,6 +182,26 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
   WHERE e.presente_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM clube_presente_uso u WHERE u.mesa_link_id = eu.id)
 $$;
 REVOKE ALL ON FUNCTION clube_mesa_presente_da_sessao(text) FROM PUBLIC;
+
+-- 4c. As travas das contas no envio, todas de uma vez e em ordem (revisão do PR 427, 1): o gatilho da 0112 trava as contas
+--     do primeiro envio (o limite do dia) e o do presente, as dos presentes escolhidos; uma depois da outra, em duas comandas
+--     com as mesmas contas trocadas, a ordem se cruzaria (40P01). Este gatilho vem antes dos dois (pela ordem do nome) e trava
+--     de uma vez, pela ordem do número da conta, todas as contas com celular ligado ao Clube que têm item nesta rodada; as
+--     travas seguintes, na mesma transação, já são dela (a trava de transação vale de novo para quem já a tem).
+CREATE FUNCTION pedido_rodada_clube_travas() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  k record;
+BEGIN
+  FOR k IN SELECT DISTINCT l.conta_id FROM pedido_item i JOIN mesa_sessao_clube l ON l.sessao_id = i.sessao_id
+           WHERE i.rodada_id = NEW.id ORDER BY l.conta_id LOOP
+    PERFORM pg_advisory_xact_lock(hashtext('clube_comanda_conta'), k.conta_id);
+  END LOOP;
+  RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION pedido_rodada_clube_travas() FROM PUBLIC;
+CREATE TRIGGER pedido_rodada_clube_a_travas AFTER UPDATE OF estado ON pedido_rodada FOR EACH ROW
+  WHEN (NEW.estado = 'enviada' AND OLD.estado IS DISTINCT FROM 'enviada') EXECUTE FUNCTION pedido_rodada_clube_travas();
 
 -- 5. O uso no envio do atendente (depois do gatilho da 0112, pela ordem do nome): para cada membro desta rodada com presente
 --    escolhido e ainda sem uso na comanda. A trava da conta (a mesma da 0111) antes do uso; o pedido já está travado pelo envio.

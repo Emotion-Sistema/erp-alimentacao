@@ -7,6 +7,8 @@ DO $$ BEGIN
 END $$;
 DROP TRIGGER pedido_rodada_clube_presente ON pedido_rodada;
 DROP FUNCTION pedido_rodada_clube_presente();
+DROP TRIGGER pedido_rodada_clube_a_travas ON pedido_rodada;
+DROP FUNCTION pedido_rodada_clube_travas();
 DROP FUNCTION clube_mesa_presente_da_sessao(text);
 DROP FUNCTION clube_mesa_presente(text, text, integer);
 CREATE OR REPLACE FUNCTION clube_mesa_descontos_por_conta(p_pedido integer) RETURNS TABLE (pedido_item_id integer, conta_id integer, desconto_centavos integer)

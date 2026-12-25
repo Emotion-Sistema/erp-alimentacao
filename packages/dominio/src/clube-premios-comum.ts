@@ -29,7 +29,8 @@ export const PREMIOS_POR_PEDIDO = 3;
  * (como no app), mas não com o desconto dado pelo caixa; até 3 prêmios por pessoa na comanda.
  * 2026-12-25c (responsável, 25/12/2026, "Recomendações ok"; H198 a H206): o presente de desconto em produto vale também no
  * pedido pelo QR Code da mesa (um por pessoa na comanda; entra quando o atendente manda os itens para a cozinha, se for o
- * maior; desistiu antes da cozinha, fica guardado; depois, não volta).
+ * maior; desistiu antes da cozinha, fica guardado; depois, não volta; se o desconto do Clube passar o do presente depois, vale o
+ * do Clube e o presente usado não volta, H201).
  */
 export const VERSAO_DAS_REGRAS_DOS_PREMIOS = "2026-12-25c";
 export const TEXTO_DOS_PREMIOS_COMO_TROCA =
@@ -54,7 +55,7 @@ export const TEXTO_DO_PRESENTE_SENTIMOS_FALTA = "Sentimos sua falta: {pontos} qu
  * desconto em produtos"). Sempre nas regras, haja presente ou não.
  */
 export const TEXTO_DOS_PRESENTES_DE_DESCONTO =
-  "Presentes de desconto: de vez em quando a E-MOTION dá aos membros um desconto em um produto (por exemplo, uma porcentagem em um hambúrguer), que aparece na sua conta, no carrinho e na página da mesa até a data dele. Cada presente vale uma vez, em uma unidade do produto (a de maior preço no pedido), num pedido para retirar na loja ou no pedido pelo QR Code da mesa: nunca na entrega. Na mesa, escolha “Usar um presente do Clube” no seu celular (um por pessoa na comanda): ele entra quando o atendente mandar seus itens para a cozinha, num item seu. O presente que deixa o produto sem custo (100%) precisa de pelo menos um outro item pago no mesmo pedido. Ele não se soma com o desconto do Clube, de funcionário ou de convênio, nem com outro desconto dado pelo caixa: vale o maior, e o presente que não entrar fica guardado. Se o pedido não for feito (o pagamento venceu ou não foi confirmado, ou a comanda foi desistida antes de ir para a cozinha), o presente volta; se o pedido for feito e depois cancelado ou devolvido, não volta. Presente nunca é dinheiro.";
+  "Presentes de desconto: de vez em quando a E-MOTION dá aos membros um desconto em um produto (por exemplo, uma porcentagem em um hambúrguer), que aparece na sua conta, no carrinho e na página da mesa até a data dele. Cada presente vale uma vez, em uma unidade do produto (a de maior preço no pedido), num pedido para retirar na loja ou no pedido pelo QR Code da mesa: nunca na entrega. Na mesa, escolha “Usar um presente do Clube” no seu celular (um por pessoa na comanda): ele entra quando o atendente mandar seus itens para a cozinha, num item seu. Se depois o desconto do Clube nos seus itens da comanda ficar maior que o do presente (por exemplo, porque você pediu mais coisas), vale o do Clube, e o presente, que já foi usado, não volta. O presente que deixa o produto sem custo (100%) precisa de pelo menos um outro item pago no mesmo pedido. Ele não se soma com o desconto do Clube, de funcionário ou de convênio, nem com outro desconto dado pelo caixa: vale o maior, e o presente que não entrar fica guardado. Se o pedido não for feito (o pagamento venceu ou não foi confirmado, ou a comanda foi desistida antes de ir para a cozinha), o presente volta; se o pedido for feito e depois cancelado ou devolvido, não volta. Presente nunca é dinheiro.";
 export const TEXTOS_DOS_PREMIOS_PROVISORIOS = "Regras dos prêmios em revisão jurídica: podem mudar antes do lançamento.";
 /** Nenhum prêmio cadastrado ou à venda agora. */
 export const TEXTO_SEM_PREMIOS = "Ainda não há prêmios para trocar. Quando a E-MOTION cadastrar, eles aparecem aqui.";

@@ -732,6 +732,7 @@ export async function presenteDoClubePelaMesa(db: Banco, codigo: unknown, segred
         const hint = e && typeof e === "object" ? (e as { hint?: string }).hint : undefined;
         if (hint === "presente_mudou") throw new ErroDeRegra("conflito", PRESENTE_NAO_DISPONIVEL);
         if (hint === "presente_ja_na_comanda") throw new ErroDeRegra("conflito", PRESENTE_NA_MESA_JA_USADO);
+        if (hint === "presente_encerrou") throw new ErroDeRegra("conflito", ENCERROU);
         if (hint === "presente_sem_membro" || hint === "presente_sem_mesa") throw new ErroDeRegra("conflito", PRESENTE_NA_MESA_SEM_CLUBE);
         throw e;
       });

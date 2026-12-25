@@ -64,6 +64,7 @@ const NOVAS = [
   "clube_mesa_presente(text, text, integer)",
   "clube_mesa_presente_da_sessao(text)",
   "pedido_rodada_clube_presente()",
+  "pedido_rodada_clube_travas()",
 ];
 const definicoes = async () => Promise.all(TROCADAS.map(async (f) => (await q<{ d: string }>("SELECT pg_get_functiondef($1::regprocedure) AS d", [f]))[0]!.d));
 const novas = async () => (await q<{ f: string }>("SELECT to_regprocedure(x)::text AS f FROM unnest($1::text[]) x", [NOVAS])).map((r) => r.f).filter(Boolean);
@@ -116,7 +117,13 @@ describe("migração 0115: o presente do Clube pelo QR da mesa; ida, volta recus
     const g = (await q<{ d: string }>("SELECT pg_get_triggerdef(t.oid) AS d FROM pg_trigger t WHERE t.tgname = 'pedido_rodada_clube_presente'"))[0]!.d;
     expect(g).toContain("AFTER UPDATE OF estado ON public.pedido_rodada");
     expect(g).toContain("(new.estado = 'enviada'::text)");
-    expect("pedido_rodada_clube_da_mesa" < "pedido_rodada_clube_presente").toBe(true);
+    // O PostgreSQL dispara os gatilhos da mesma hora pela ordem do nome (bytes): as travas, o da 0112, o do presente.
+    expect(
+      (await q<{ t: string }>("SELECT tgname::text AS t FROM pg_trigger WHERE tgrelid = 'pedido_rodada'::regclass AND tgname LIKE 'pedido_rodada_clube_%' ORDER BY tgname COLLATE \"C\"")).map((r) => r.t),
+    ).toEqual(["pedido_rodada_clube_a_travas", "pedido_rodada_clube_da_mesa", "pedido_rodada_clube_presente"]);
+    // As travas das contas, todas de uma vez e em ordem, antes dos dois (revisão do PR 427, 1).
+    const travas = (await q<{ d: string }>("SELECT pg_get_triggerdef(t.oid) AS d FROM pg_trigger t WHERE t.tgname = 'pedido_rodada_clube_a_travas'"))[0]!.d;
+    expect(travas).toContain("AFTER UPDATE OF estado ON public.pedido_rodada");
     // A escolha só de inserção e sem TRUNCATE; o uso exige um lugar só (o pedido online ou o celular da mesa).
     expect((await q<{ n: number }>("SELECT count(*)::int AS n FROM pg_trigger WHERE tgrelid = 'mesa_sessao_clube_presente'::regclass AND (tgname LIKE '%so_insercao' OR tgname LIKE '%sem_truncate')"))[0]!.n).toBe(2);
     expect((await q("SELECT 1 FROM pg_constraint WHERE conname = 'clube_presente_uso_onde'")).length).toBe(1);
@@ -151,7 +158,7 @@ describe("migração 0115: o presente do Clube pelo QR da mesa; ida, volta recus
     expect(await novas()).toEqual([]);
     expect(await definicoes()).toEqual(antes.defs);
     expect(await colunas()).toEqual(antes.colunas);
-    expect((await q("SELECT 1 FROM pg_trigger WHERE tgname = 'pedido_rodada_clube_presente'")).length).toBe(0);
+    expect((await q("SELECT 1 FROM pg_trigger WHERE tgname IN ('pedido_rodada_clube_presente', 'pedido_rodada_clube_a_travas')")).length).toBe(0);
 
     expect(await migrar(URL, calado)).toEqual(["0115", ...[...depois].reverse()]);
     for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
