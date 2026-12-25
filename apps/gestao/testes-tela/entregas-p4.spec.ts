@@ -149,17 +149,17 @@ test("ordem sugerida, previsão de cada parada, Problema na entrega (um aviso s�
   await saida.getByRole("button", { name: "Aceitar a saída" }).click();
   await saida.getByRole("button", { name: "Saí", exact: true }).click();
   await expect(perto.cliente.getByTestId("etapa-do-pedido")).toHaveText("Saiu para entrega", { timeout: 15_000 });
-  // A página do cliente da 2ª parada: a previsão soma a 1ª (a mesma conta da ordem sugerida: Saí + a 1ª + a 2ª). Espera a
-  // página dele chegar ao "Saiu para entrega" (antes, a previsão é a da cozinha).
+  // A página do cliente da 2ª parada: a previsão soma a 1ª (Saí + o Centro + a Vila, 30 min). A conta exata está no teste do
+  // domínio; aqui, a página mostra uma hora entre Saí + 30 min e a conta da ordem sugerida (com o arredondamento de 5 em 5
+  // minutos da página e a folga de a loja e a gestão guardarem o tempo real por 1 min cada uma).
   await expect(longe.cliente.getByTestId("etapa-do-pedido")).toHaveText("Saiu para entrega", { timeout: 30_000 });
   await expect(longe.cliente.getByTestId("previsto-para")).toBeVisible({ timeout: 20_000 });
-  const previsto = await longe.cliente.getByTestId("previsto-para").textContent();
+  const [h, m] = (await longe.cliente.getByTestId("previsto-para").textContent())!.trim().split(":").map(Number);
   const saiuEm = Number(consultar(`SELECT extract(epoch FROM x.em)::bigint FROM entrega_evento x JOIN entrega e ON e.id = x.entrega_id WHERE e.pedido_id = ${longe.pedidoId} AND x.tipo = 'saiu'`));
-  const [h, m] = previsto!.trim().split(":").map(Number);
-  const alvo = new Date(saiuEm * 1000 + segunda * 60_000);
-  const local = new Date(alvo.toLocaleString("en-US", { timeZone: "America/Sao_Paulo" }));
-  const minutosDoDia = (h! * 60 + m!) - (local.getHours() * 60 + local.getMinutes());
-  expect((minutosDoDia + 1440) % 1440).toBeLessThanOrEqual(5);
+  const local = new Date(new Date(saiuEm * 1000).toLocaleString("en-US", { timeZone: "America/Sao_Paulo" }));
+  const depoisDoSai = (h! * 60 + m! - (local.getHours() * 60 + local.getMinutes()) + 1440) % 1440;
+  expect(depoisDoSai).toBeGreaterThanOrEqual(30);
+  expect(depoisDoSai).toBeLessThanOrEqual(Math.max(segunda, 31) + 10);
 
   // Problema na entrega: um toque duplo avisa uma vez só.
   const caio = saida.locator("[data-testid^='entrega-']", { hasText: "Caio" });

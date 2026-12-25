@@ -259,7 +259,9 @@ export type QuemPedeOsAvisos = { contaId: number | null; sessaoId: string | null
  * junto do link, para abrir o pedido ao tocar no aviso). O mesmo aparelho pedindo de novo recebe a mesma inscrição.
  * - link errado ou vencido: "não encontrado" (a mesma resposta do link);
  * - pedido de uma conta: só a conta dona logada (a inscrição leva a sessão: sai com a conta);
- * - pedido que não anda mais (entregue, saiu para entrega, pronto para retirada, cancelado, devolvido...): recusado;
+ * - pedido que não anda mais (entregue, pronto para retirada, cancelado, devolvido...): recusado. Na entrega, com o pedido na
+ *   rua, é aceito (E29 parte 4: ele ainda pode voltar e sair de novo); a saída daquele momento conta como já vista (a página
+ *   mostrava), e só uma saída DEPOIS do toque avisa "saiu de novo para entrega" (revisão do PR 415, B2);
  * - no máximo `APARELHOS_POR_PEDIDO` aparelhos ao mesmo tempo.
  * Só grava a inscrição (RC-01).
  */
@@ -429,9 +431,13 @@ async function prepararUmaInscricao(
   // trava, já com o que o outro gravou).
   await sql`SELECT 1 FROM loja_aviso_inscricao WHERE id = ${i.id} FOR UPDATE`.execute(trx);
   const estado = (
-    await sql<{ etapas: EtapaComAviso[] | null; saidas: number | null; viva: boolean }>`
+    await sql<{ etapas: EtapaComAviso[] | null; saidas: number | null; saidas_antes: number; viva: boolean }>`
       SELECT (SELECT array_agg(e.etapa) FROM loja_aviso_envio e WHERE e.inscricao_id = i.id AND e.situacao <> 'superado') AS etapas,
         (SELECT max(e.saida)::int FROM loja_aviso_envio e WHERE e.inscricao_id = i.id AND e.situacao <> 'superado' AND e.etapa = 'saiu_para_entrega') AS saidas,
+        -- As saídas que já tinham saído quando a pessoa ligou os avisos (a página mostrava): nunca avisam (revisão do PR 415, B2).
+        (SELECT count(*)::int FROM loja_pedido o JOIN entrega en ON en.pedido_id = o.pedido_id
+           JOIN entrega_evento x ON x.entrega_id = en.id AND x.tipo = 'saiu'
+         WHERE o.id = i.loja_pedido_id AND x.em <= i.criada_em) AS saidas_antes,
         (i.limpa_em IS NULL AND ${semFim}) AS viva
       FROM loja_aviso_inscricao i WHERE i.id = ${i.id}`.execute(trx)
   ).rows[0];
@@ -443,8 +449,9 @@ async function prepararUmaInscricao(
       r.criados += Number(x.numAffectedRows ?? 0);
     } else if (agora.passo === "saiu_para_entrega" && i.receber === "entrega" && (agora.saida ?? 1) > 1) {
       // Nova saída (E29 parte 4, nota B4): o pedido voltou com Não entregue e saiu de novo. Um aviso por saída: a que a pessoa
-      // já viu é a do toque (a 1ª, se ela ligou com o pedido na rua) ou a maior já avisada.
-      const vista = Math.max(ORDEM_DO_PASSO[i.etapa_inicial] >= ORDEM_DO_PASSO.saiu_para_entrega ? 1 : 0, estado.saidas ?? 0);
+      // já viu é a maior já avisada ou a última que tinha saído quando ela ligou os avisos (contada pela hora do Saí no
+      // servidor; ligar com o pedido na 2ª saída não avisa essa mesma saída; revisão do PR 415, B2).
+      const vista = Math.max(estado.saidas_antes, estado.saidas ?? 0);
       if (agora.saida! > vista) {
         const x = await sql`INSERT INTO loja_aviso_envio (inscricao_id, etapa, saida) VALUES (${i.id}, 'saiu_para_entrega', ${agora.saida!}) ON CONFLICT DO NOTHING`.execute(trx);
         r.criados += Number(x.numAffectedRows ?? 0);

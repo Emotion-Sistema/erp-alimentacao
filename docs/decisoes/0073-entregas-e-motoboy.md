@@ -312,6 +312,21 @@ opção")**.
     anda os envios, e não lê a retirada do iFood; a loja lê só a saída e a ordem da parada (conferido no ensaio da
     homologação).
 
+### 2e. Ajustes da revisão do PR 415 (parte 4; o revisor aprovou com ressalvas)
+- **M1, a volta da 0109 não reescreve histórico:** a volta é RECUSADA (como as das 0105 a 0108) se houver problema na entrega,
+  retirada do iFood (ou anulação), inscrição do aviso no celular da equipe ou aviso "saiu de novo para entrega" que já saiu,
+  desistiu ou ficou sem inscrição. Sem isso, só o aviso da 2ª saída ainda pendente (nunca saiu) vira "superado". Teste na
+  `migracao-0109.teste.ts`.
+- **B2, ligar os avisos com o pedido já na 2ª saída:** não manda mais um "saiu de novo" falso na hora. A saída que já tinha saído
+  quando a pessoa ligou (contada pela hora do Saí no servidor) conta como vista; só uma saída depois do toque avisa. Teste em
+  `loja-avisos.teste.ts`.
+- **B3, trocar o problema depois de falha de rede:** o aparelho sorteia chave nova quando o motoboy muda o problema ou o texto, e o
+  servidor recusa ("Atualize a tela") a mesma chave com outro motivo ou texto, em vez de devolver o problema antigo.
+- **B4:** o toque no aviso da gestão traz o aplicativo para a frente mesmo se a navegação falhar.
+- **B5:** o worker roda o aviso da equipe independente dos avisos da loja (cada um com o seu registro de erro).
+- **B6:** o tempo real dos bairros (a mediana do histórico) fica guardado por unidade, em cada processo, por 1 minuto (o cadastro
+  não). Nos testes começa desligado; um teste liga e confere que vale o guardado até o prazo.
+
 ### 3. Tempo de rota (ideia nº 23): o que existe, a opção grátis e as futuras
 - **Opção grátis, já existe:** o **tempo fixo por bairro**, cadastrado na tela Loja online (cada bairro tem taxa e tempo
   de entrega). A previsão do cliente depois do Saí é a hora do Saí + o tempo do bairro. **Nada foi contratado nem

@@ -1,8 +1,9 @@
 /**
  * Migração 0109 (E29 parte 4, decisão 0073: avisos e o dia do motoboy), com o executor de verdade, num banco só deste
  * arquivo, apagado no fim: ida (o problema na entrega, a retirada do iFood, a inscrição e o envio do aviso no celular da
- * equipe, a saída no aviso "saiu para entrega" do cliente, e os gatilhos de "nada muda nem se apaga"); volta (tudo some,
- * e o aviso da 2ª saída fica superado para a chave única de antes voltar); e ida de novo. As regras estão em
+ * equipe, a saída no aviso "saiu para entrega" do cliente, e os gatilhos de "nada muda nem se apaga"); volta RECUSADA com
+ * histórico (revisão do PR 415, M1); volta sem histórico (tudo some; o aviso pendente da 2ª saída em diante fica superado
+ * para a chave única de antes voltar); e ida de novo. As regras estão em
  * packages/dominio/testes/entregas-p4.teste.ts e loja-avisos.teste.ts. Só dados fictícios.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -21,9 +22,12 @@ const depois: string[] = [];
 
 const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
 const ida = async () => expect(await migrar(URL, calado)).toEqual(["0109", ...[...depois].reverse()]);
-const volta = async () => {
-  for (const v of depois) expect(await reverterUltima(URL, calado)).toBe(v);
-  expect(await reverterUltima(URL, calado)).toBe("0109");
+/** Só no banco de teste, com os gatilhos desligados: tira as linhas fictícias para a volta passar. */
+const semGatilhos = async (texto: string) => {
+  await c.query("BEGIN");
+  await c.query("SET LOCAL session_replication_role = replica");
+  await c.query(texto);
+  await c.query("COMMIT");
 };
 
 beforeAll(async () => {
@@ -125,8 +129,23 @@ describe("migração 0109: avisos e o dia do motoboy; ida, volta e ida", () => {
     await q("UPDATE equipe_aviso_envio SET situacao = 'enviado', terminado_em = now()");
     await expect(q("UPDATE equipe_aviso_envio SET situacao = 'desistiu'")).rejects.toThrow(/só anda para a frente/);
 
-    // A volta (destrutiva, só em teste): as tabelas somem; o aviso da 2ª saída fica superado e a chave de antes volta.
-    await volta();
+    // A volta é RECUSADA com histórico (RC-17; revisão do PR 415, M1): problema, retirada do iFood, inscrição da equipe ou aviso
+    // da 2ª saída que já saiu. As migrações de depois da 0109 voltam antes, para a volta chegar à 0109.
+    for (const v of depois) expect(await reverterUltima(URL, calado)).toBe(v);
+    const recusada = () => expect(reverterUltima(URL, calado)).rejects.toThrow(/Volta da 0109 recusada/);
+    await recusada();
+    expect(await tabelas()).toEqual(TABELAS);
+    await semGatilhos("DELETE FROM equipe_aviso_envio; DELETE FROM equipe_aviso_inscricao; DELETE FROM entrega_ifood_retirada_anulada; DELETE FROM entrega_ifood_retirada; DELETE FROM entrega_problema");
+    // Só o aviso da 2ª saída que já saiu: recusada do mesmo jeito (não reescreve o "enviado" como "superado").
+    await q("UPDATE loja_aviso_envio SET situacao = 'enviado', terminado_em = now() WHERE inscricao_id = $1 AND saida = 2", [ins!.id]);
+    await recusada();
+    expect((await q<{ situacao: string }>("SELECT situacao FROM loja_aviso_envio WHERE inscricao_id = $1 AND saida = 2", [ins!.id]))[0]!.situacao).toBe("enviado");
+    await semGatilhos(`DELETE FROM loja_aviso_envio WHERE inscricao_id = ${Number(ins!.id)} AND saida = 2`);
+    // O aviso da 3ª saída ainda pendente (nunca saiu) não impede: vira "superado".
+    await q("INSERT INTO loja_aviso_envio (inscricao_id, etapa, saida) VALUES ($1, 'saiu_para_entrega', 3)", [ins!.id]);
+
+    // A volta (destrutiva, só em teste e sem histórico): as tabelas somem; o pendente da 3ª saída fica superado e a chave de antes volta.
+    expect(await reverterUltima(URL, calado)).toBe("0109");
     expect(await tabelas()).toEqual([]);
     expect(await temSaida()).toBe(false);
     expect((await q<{ situacao: string }>("SELECT situacao FROM loja_aviso_envio WHERE inscricao_id = $1 ORDER BY id", [ins!.id])).map((x) => x.situacao)).toEqual(["enviado", "superado"]);

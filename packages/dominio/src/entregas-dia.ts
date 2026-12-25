@@ -77,9 +77,15 @@ export async function problemaNaEntrega(db: Banco, ator: Ator | null, dados: unk
       // A ordem de travas do projeto: o pedido, depois a entrega (a mesma do gatilho entrega_problema_confere).
       await sql`SELECT id FROM pedido WHERE id = ${e.pedido_id} FOR UPDATE`.execute(trx);
       await sql`SELECT id FROM entrega WHERE id = ${d.entregaId} FOR UPDATE`.execute(trx);
-      const mesmoToque = (await sql<{ id: number; entrega_id: number }>`SELECT id, entrega_id FROM entrega_problema WHERE chave = ${d.chave}::uuid`.execute(trx)).rows[0];
+      const mesmoToque = (
+        await sql<{ id: number; entrega_id: number; motivo: string; observacao: string | null }>`
+          SELECT id, entrega_id, motivo, observacao FROM entrega_problema WHERE chave = ${d.chave}::uuid`.execute(trx)
+      ).rows[0];
       if (mesmoToque) {
-        if (mesmoToque.entrega_id !== d.entregaId) throw new ErroDeRegra("conflito", "Toque inválido. Atualize a tela.");
+        // A chave é de UM toque: com outro pedido, motivo ou texto não é o mesmo toque (o aparelho sorteia chave nova quando o
+        // motoboy muda o que escolheu; revisão do PR 415, B3). Recusa em vez de devolver o problema antigo como se fosse o novo.
+        if (mesmoToque.entrega_id !== d.entregaId || mesmoToque.motivo !== d.motivo || (mesmoToque.observacao ?? null) !== (d.observacao ?? null))
+          throw new ErroDeRegra("conflito", "Toque inválido. Atualize a tela e avise de novo.");
         return { problemaId: Number(mesmoToque.id), avisou: false };
       }
       const terminou = (

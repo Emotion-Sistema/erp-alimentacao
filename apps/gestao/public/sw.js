@@ -36,7 +36,8 @@ self.addEventListener("notificationclick", (evento) => {
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((janelas) => {
       for (const j of janelas) {
         if (!("focus" in j)) continue;
-        if (abrir && "navigate" in j) return j.navigate(abrir).then((x) => (x || j).focus());
+        // A navegação pode falhar (janela de outra origem, navegação recusada): ao menos traz o aplicativo para a frente.
+        if (abrir && "navigate" in j) return j.navigate(abrir).then((x) => (x || j).focus()).catch(() => j.focus());
         return j.focus();
       }
       return self.clients.openWindow(abrir || "/");

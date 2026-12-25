@@ -28,6 +28,7 @@ import {
   entrar,
   entregarRetirada,
   ErroDeRegra,
+  guardarTemposDosBairros,
   liberarCodigo,
   ligarAvisosNoCelular,
   linhaDoTempo,
@@ -342,8 +343,10 @@ describe("Problema na entrega (RC-14): avisa o caixa e o supervisor na hora, uma
     expect(r1.avisou).toBe(true);
     // O mesmo toque reenviado (sem sinal): a mesma resposta, sem aviso novo.
     expect(await problemaNaEntrega(db, motoboy, { entregaId, motivo: "endereco", chave })).toEqual({ problemaId: r1.problemaId, avisou: false });
-    // A chave é do toque: o mesmo toque nunca vira outro problema, mesmo com outro conteúdo (o aparelho reenviou mexido).
-    expect(await problemaNaEntrega(db, motoboy, { entregaId, motivo: "acidente", chave })).toEqual({ problemaId: r1.problemaId, avisou: false });
+    // A chave é de um toque: a mesma chave com outro motivo ou texto não é o mesmo toque. Recusa ("Atualize a tela"), sem
+    // gravar nem avisar, e sem devolver o problema antigo como se fosse o novo (revisão do PR 415, B3).
+    expect((await erroDe(problemaNaEntrega(db, motoboy, { entregaId, motivo: "acidente", chave }))).codigo).toBe("conflito");
+    expect((await erroDe(problemaNaEntrega(db, motoboy, { entregaId, motivo: "outro", observacao: "Outro texto", chave }))).codigo).toBe("conflito");
     // O mesmo problema logo depois (outro toque): o caixa já sabe.
     expect((await problemaNaEntrega(db, motoboy, { entregaId, motivo: "endereco", chave: randomUUID() })).avisou).toBe(false);
     // Outro problema: avisa.
@@ -462,8 +465,9 @@ describe("tempo de rota grátis (ideia nº 23): a previsão de cada parada, a vo
 
   it("a volta do motoboy no caixa: na rua e voltando, pela conta das paradas; o tempo real do bairro com 5 entregas vale no lugar do cadastrado", async () => {
     const m = await pessoa("motoboy");
-    // Sem histórico: vale o cadastrado (30 min).
+    // Sem histórico: vale o cadastrado (30 min). O tempo real fica guardado por 1 min (como na loja e na gestão de verdade).
     const x = await pedidoNoCaixa("historico");
+    guardarTemposDosBairros(60_000);
     expect((await verExpedicao(db, caixa)).pedidos.find((p) => p.pedidoId === x.pedidoId)!.tempo).toMatchObject({ minutos: 30, origem: "cadastro", amostras: 0 });
     // 5 entregas de 12 minutos (o Saí gravado 12 min atrás; o Entregue agora, pela hora do servidor).
     for (let i = 0; i < 5; i++) {
@@ -480,6 +484,9 @@ describe("tempo de rota grátis (ideia nº 23): a previsão de cada parada, a vo
       await entregarSemCodigo(m, await entregaDe(p.pedidoId));
     }
     const y = await pedidoNoCaixa("historico");
+    // Com o tempo real guardado (revisão do PR 415, B6): o que foi lido antes vale até o prazo; depois, a leitura nova.
+    expect((await verExpedicao(db, caixa)).pedidos.find((p) => p.pedidoId === y.pedidoId)!.tempo).toMatchObject({ minutos: 30, origem: "cadastro" });
+    guardarTemposDosBairros(0);
     expect((await verExpedicao(db, caixa)).pedidos.find((p) => p.pedidoId === y.pedidoId)!.tempo).toMatchObject({ minutos: 12, origem: "historico", cadastroMin: 30, amostras: 5 });
     // Voltando: a última entrega terminou agora; a volta = agora + 12 (o tempo real do bairro).
     const v = (await verExpedicao(db, caixa)).motoboys.find((q) => q.usuarioId === m.usuarioId)!;

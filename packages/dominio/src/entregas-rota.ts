@@ -13,19 +13,22 @@ import { DIAS_DO_HISTORICO, MINUTOS_MAXIMOS, preverParadas, tempoQueVale, type P
 export * from "./entregas-rota-comum";
 
 /**
- * O tempo de cada bairro (H51): o cadastrado (a versão de agora do bairro) e o real pelo histórico da unidade (o do meio do
- * tempo do Saí ao Entregue da PRIMEIRA parada terminada de cada saída, nos últimos `DIAS_DO_HISTORICO` dias, até
- * `MINUTOS_MAXIMOS`).
+ * O tempo real (a mediana do histórico) muda devagar e a consulta lê o histórico da unidade inteira: fica guardado por unidade
+ * neste processo por `CACHE_DOS_TEMPOS_MS` (a página do cliente pergunta a cada 20 s e a tela do caixa a cada 5 s; revisão do
+ * PR 415, B6). O cadastro não fica guardado (mudou na Loja online, vale na hora). Nos testes o guardado começa desligado (cada
+ * teste vê o banco de agora); `guardarTemposDosBairros` liga com outro prazo.
  */
-export async function temposDosBairros(db: Banco, unidadeId: number, bairroIds: readonly (number | null)[]): Promise<Map<number, TempoDoBairro>> {
-  const ids = [...new Set(bairroIds.filter((b): b is number => b !== null))];
-  const saida = new Map<number, TempoDoBairro>();
-  if (!ids.length) return saida;
-  const [cadastro, historico] = await Promise.all([
-    sql<{ bairro_id: number; minutos: number }>`
-      SELECT DISTINCT ON (v.bairro_id) v.bairro_id, v.minutos_entrega AS minutos
-      FROM loja_online_bairro_versao v WHERE v.bairro_id = ANY(${ids}::int[]) ORDER BY v.bairro_id, v.id DESC`.execute(db),
-    sql<{ bairro_id: number; minutos: number; amostras: number }>`
+let CACHE_DOS_TEMPOS_MS = process.env.NODE_ENV === "test" ? 0 : 60_000;
+const historicoGuardado = new Map<number, { ate: number; porBairro: Map<number, { minutos: number; amostras: number }> }>();
+export function guardarTemposDosBairros(ms: number): void {
+  CACHE_DOS_TEMPOS_MS = ms;
+  historicoGuardado.clear();
+}
+
+async function historicoDaUnidade(db: Banco, unidadeId: number): Promise<Map<number, { minutos: number; amostras: number }>> {
+  const guardado = historicoGuardado.get(unidadeId);
+  if (guardado && guardado.ate > Date.now()) return guardado.porBairro;
+  const historico = await sql<{ bairro_id: number; minutos: number; amostras: number }>`
       WITH paradas AS (
         SELECT e.pedido_id, s.em AS saiu, f.em AS fim, f.tipo,
           row_number() OVER (PARTITION BY e.saida_id ORDER BY f.em, e.id) AS n
@@ -38,12 +41,30 @@ export async function temposDosBairros(db: Banco, unidadeId: number, bairroIds: 
         percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM x.fim - x.saiu) / 60)::float8 AS minutos,
         count(*)::int AS amostras
       FROM paradas x JOIN loja_pedido o ON o.pedido_id = x.pedido_id JOIN pedido p ON p.id = x.pedido_id
-      WHERE x.n = 1 AND x.tipo = 'entregue' AND p.unidade_id = ${unidadeId} AND o.bairro_id = ANY(${ids}::int[])
+      WHERE x.n = 1 AND x.tipo = 'entregue' AND p.unidade_id = ${unidadeId} AND o.bairro_id IS NOT NULL
         AND x.fim - x.saiu BETWEEN interval '0' AND make_interval(mins => ${MINUTOS_MAXIMOS})
-      GROUP BY o.bairro_id`.execute(db),
+      GROUP BY o.bairro_id`.execute(db);
+  const porBairro = new Map(historico.rows.map((h) => [h.bairro_id, { minutos: h.minutos, amostras: h.amostras }]));
+  if (CACHE_DOS_TEMPOS_MS > 0) historicoGuardado.set(unidadeId, { ate: Date.now() + CACHE_DOS_TEMPOS_MS, porBairro });
+  return porBairro;
+}
+
+/**
+ * O tempo de cada bairro (H51): o cadastrado (a versão de agora do bairro) e o real pelo histórico da unidade (o do meio do
+ * tempo do Saí ao Entregue da PRIMEIRA parada terminada de cada saída, nos últimos `DIAS_DO_HISTORICO` dias, até
+ * `MINUTOS_MAXIMOS`).
+ */
+export async function temposDosBairros(db: Banco, unidadeId: number, bairroIds: readonly (number | null)[]): Promise<Map<number, TempoDoBairro>> {
+  const ids = [...new Set(bairroIds.filter((b): b is number => b !== null))];
+  const saida = new Map<number, TempoDoBairro>();
+  if (!ids.length) return saida;
+  const [cadastro, his] = await Promise.all([
+    sql<{ bairro_id: number; minutos: number }>`
+      SELECT DISTINCT ON (v.bairro_id) v.bairro_id, v.minutos_entrega AS minutos
+      FROM loja_online_bairro_versao v WHERE v.bairro_id = ANY(${ids}::int[]) ORDER BY v.bairro_id, v.id DESC`.execute(db),
+    historicoDaUnidade(db, unidadeId),
   ]);
   const cad = new Map(cadastro.rows.map((c) => [c.bairro_id, c.minutos]));
-  const his = new Map(historico.rows.map((h) => [h.bairro_id, h]));
   for (const id of ids) saida.set(id, tempoQueVale(cad.get(id) ?? null, his.get(id) ?? null));
   return saida;
 }

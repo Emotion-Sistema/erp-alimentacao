@@ -24,7 +24,8 @@ export function ProblemaNaEntrega({ entregaId, cliente, aoTerminar }: { entregaI
   const [motivo, setMotivo] = useState<MotivoDoProblema | "">("");
   const [observacao, setObservacao] = useState("");
   const [ocupado, setOcupado] = useState(false);
-  // A mesma chave enquanto o formulário está aberto: tocar de novo depois de um erro de rede não avisa duas vezes.
+  // A mesma chave enquanto o motoboy não muda o que escolheu: tocar de novo depois de um erro de rede não avisa duas vezes. Mudou
+  // o problema ou o texto: é outro toque, chave nova (revisão do PR 415, B3; o servidor recusa a mesma chave com outro motivo).
   const [chave, setChave] = useState(chaveNova);
 
   async function avisar() {
@@ -61,11 +62,11 @@ export function ProblemaNaEntrega({ entregaId, cliente, aoTerminar }: { entregaI
         explicacao="O caixa e o supervisor recebem um aviso urgente na hora."
         exemplo="Não acho o endereço"
         value={motivo}
-        onChange={(ev) => setMotivo(ev.target.value as MotivoDoProblema | "")}
+        onChange={(ev) => (setMotivo(ev.target.value as MotivoDoProblema | ""), setChave(chaveNova()))}
         opcoes={[{ valor: "", texto: "Escolha o problema" }, ...MOTIVOS_DO_PROBLEMA.map((m) => ({ valor: m, texto: NOME_DO_PROBLEMA[m] }))]}
       />
       {motivo === "outro" && (
-        <AreaDeTexto rotulo="O que aconteceu" explicacao="Curto, até 200 letras. Sem dados do cliente." exemplo="A rua está fechada para obras" value={observacao} onChange={(ev) => setObservacao(ev.target.value)} maxLength={200} />
+        <AreaDeTexto rotulo="O que aconteceu" explicacao="Curto, até 200 letras. Sem dados do cliente." exemplo="A rua está fechada para obras" value={observacao} onChange={(ev) => (setObservacao(ev.target.value), setChave(chaveNova()))} maxLength={200} />
       )}
       <div className="en-acoes">
         <Botao type="submit" disabled={ocupado || !motivo || (motivo === "outro" && !observacao.trim())}>

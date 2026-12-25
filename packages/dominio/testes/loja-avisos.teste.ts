@@ -597,6 +597,37 @@ describe("o envio pelo worker (um aviso por etapa e por inscrição)", () => {
     expect((await inscricao(ref)).motivo).toBe("pedido_terminou");
   });
 
+  it("ligou os avisos com o pedido já na 2ª saída: essa saída não avisa (a página mostrava); só a saída depois do toque avisa (revisão do PR 415, B2)", async () => {
+    const p = await pagar({ receber: "entrega", nomeDoCliente: "Dora Segunda" });
+    await confirmar(p.segredo);
+    await tocar(p.pedidoId, "pronto");
+    const rt = await retirada(p.pedidoId);
+    await pegarRetirada(db, atendente, { retiradaId: rt });
+    await entregarRetirada(db, atendente, { retiradaId: rt });
+    const ultimaEntrega = async () => (await sql<{ id: number }>`SELECT id FROM entrega WHERE pedido_id = ${p.pedidoId} ORDER BY tentativa DESC LIMIT 1`.execute(db)).rows[0]!.id;
+    const saida = async () => {
+      const { saidaId } = await montarSaida(db, caixa, { motoboyId: motoboy.usuarioId, pedidoIds: [p.pedidoId] });
+      await aceitarSaida(db, motoboy, { saidaId });
+      await sairComASaida(db, motoboy, { saidaId });
+    };
+    await saida();
+    await passoNaEntrega(db, motoboy, { entregaId: await ultimaEntrega(), passo: "nao_entregue", motivo: "ausente" });
+    await saida();
+    // Na rua pela 2ª vez: a pessoa liga os avisos agora. Nada sai (ela já vê "Saiu para entrega" na página).
+    const { aparelho } = await inscrever(p.segredo);
+    await volta();
+    await volta();
+    expect(push.textosDe(aparelho)).toEqual([]);
+    // Voltou de novo e saiu pela 3ª vez: agora avisa, uma vez.
+    await passoNaEntrega(db, motoboy, { entregaId: await ultimaEntrega(), passo: "nao_entregue", motivo: "ausente" });
+    await volta();
+    await saida();
+    await volta();
+    await volta();
+    expect(push.textosDe(aparelho)).toEqual(["Pedido de Dora: saiu de novo para entrega"]);
+    await passoNaEntrega(db, motoboy, { entregaId: await ultimaEntrega(), passo: "nao_entregue", motivo: "ausente" });
+  });
+
   it("idempotência: voltas repetidas, voltas juntas e dois aparelhos: cada aparelho recebe cada etapa UMA vez; nenhuma escrita fora das tabelas dos avisos (RC-01)", async () => {
     const p = await pagar({ receber: "retirada" });
     const um = await inscrever(p.segredo);
