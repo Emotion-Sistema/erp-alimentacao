@@ -1,8 +1,8 @@
 /**
  * Dados do teste de tela dos totens (decisão 0066, PR T1a): o lado do aparelho, pelo caminho de verdade (o domínio, como o
- * app do totem fará no PR T3a; o app do totem ainda não existe). Modo:
+ * app do totem fará; a tela do totem ainda usa a fonte fictícia), no papel do totem (`erp_totem`, com login). Modo:
  *   parear <codigo>   o totem digita o código e recebe o token (a saída é só o totem pareado, nunca o token).
- * Uso: DATABASE_URL=<banco de teste> pnpm exec tsx apps/gestao/testes-tela/totens-dados.ts parear ABCDE-FGHJK
+ * Uso: DATABASE_URL=<banco de teste, usuário erp_totem> pnpm exec tsx apps/gestao/testes-tela/totens-dados.ts parear ABCDE-FGHJK
  */
 import { criarBanco } from "@erp/banco";
 import { parearTotem } from "@erp/dominio";

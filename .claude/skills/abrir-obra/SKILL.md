@@ -21,6 +21,9 @@ Nunca repasse "Publique tudo" a uma obra; publicar é só do maestro, com a fras
 ## Abrir
 1. Preencha TODOS os campos do P1: o seu session_id (get_session sem argumento), pacote, branch,
    reservas, leituras, objetivo, critérios de aceite numerados, raia e "não mexa".
+   Obras na MESMA máquina (mesmo PostgreSQL): banco e porta próprios e as senhas locais paralelas de todos os papéis
+   com login local (`ERP_SENHA_SITE`, `ERP_SENHA_SITE_ORCAMENTO`, `ERP_SENHA_LOJA`, `ERP_SENHA_TOTEM`), iguais em
+   todas; a lista está em `docs/06-maestro-e-obras.md` (seção 5, item 7).
 2. `create_session` com: `prompt` = P1 preenchido; `title` = `Obra <A|B> · <pacote>`;
    `source_url` = `https://github.com/Emotion-Sistema/erp-alimentacao`; `tags` = ["obra", "<etapa>"];
    `outcome_branch` = a branch reservada. Modelo: o mesmo da sessão (Opus 5.5).

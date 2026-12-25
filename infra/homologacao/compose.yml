@@ -51,6 +51,9 @@ services:
       ERP_SENHA_SITE_ORCAMENTO: ${ERP_SENHA_SITE_ORCAMENTO:-}
       # Papel da loja pública (E27 parte 3, decisão 0059): só o que a loja online e a mesa usam. O atualizar.sh gera.
       ERP_SENHA_LOJA: ${ERP_SENHA_LOJA:?}
+      # Papel do totem de autoatendimento (decisão 0066, migração 0118): só as funções do aparelho, nenhuma tabela. O
+      # atualizar.sh gera num servidor antigo; o preparar-servidor.sh, num novo.
+      ERP_SENHA_TOTEM: ${ERP_SENHA_TOTEM:?}
 
   # Primeiro acesso (cria o dono) e outras tarefas de terminal. Papel do aplicativo, sem DDL.
   ferramentas:
@@ -145,6 +148,25 @@ services:
       # Formulário Para empresas (E25.3, migração 0053): grava só pela função registrar_orcamento.
       DATABASE_URL_SITE_ORCAMENTO: postgres://erp_site_orcamento:${ERP_SENHA_SITE_ORCAMENTO:-}@banco:5432/erp
 
+  # Totem de autoatendimento (decisão 0066): a tela do aparelho da loja, em totem.<domínio>. Hoje só tela, com a fonte de
+  # dados FICTÍCIA (a tela mostra "Dados de exemplo"; nada real, nenhum Pix de verdade). O endereço do banco já vem com o
+  # papel restrito do totem (erp_totem: só as quatro funções do aparelho, nenhuma tabela; papeis-regras.ts), para quando a
+  # fonte real chegar (T2a); nunca o papel do aplicativo.
+  totem:
+    <<: *app
+    working_dir: /app/apps/totem
+    command: ["node_modules/.bin/next", "start", "-p", "3003"]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://erp_totem:${ERP_SENHA_TOTEM:?}@banco:5432/erp
+    # Saúde do contêiner (docker ps mostra "healthy"); o atualizar.sh e o ensaio também conferem a página.
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3003/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+
   worker:
     <<: *app
     working_dir: /app/apps/worker
@@ -181,7 +203,9 @@ services:
       - ${ERP_CADDY_EXTRA:-/opt/erp/caddy}:/etc/caddy/extra:ro
       - caddy-dados:/data
       - caddy-config:/config
-    depends_on: [gestao, loja, site]
+    # O totem também: a volta para a versão anterior sobe "gestao loja site worker caddy" (atualizar.sh), e o Caddy traz o
+    # totem junto quando a versão anterior o tem (numa versão sem ele, o --remove-orphans o tira).
+    depends_on: [gestao, loja, site, totem]
     # A rede da homologação (default) e uma rede só com o ambiente de treino (E24, decisão 0050): o Caddy chega à gestão
     # e à loja do treino sem que elas entrem na rede onde está o banco da homologação.
     networks: [default, borda-treino]

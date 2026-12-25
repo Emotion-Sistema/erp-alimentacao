@@ -23,7 +23,7 @@ As rotas ficam em `app/api/totem/...` e só repassam para `servidor/rotas.ts` (r
 | `GET /api/totem/pagamento/[id]` | Situação do pagamento (só o provedor confirma) |
 | `POST /api/totem/pagamento/[id]/cancelar` | Cancela o que ainda não foi pago |
 
-Toda rota (menos o pareamento) começa por `exigirTotem`. Banco: `DATABASE_URL_TOTEM`, no papel `erp_totem` (senha em
+Toda rota (menos o pareamento) começa por `exigirTotem`. Banco: `DATABASE_URL_TOTEM` (desenvolvimento) ou o `DATABASE_URL` do contêiner (homologação), sempre no papel `erp_totem` (senha em
 `ERP_SENHA_TOTEM`, só no cofre); sem ela, o totem fica fora do ar. `ERP_TOTEM_UNIDADE`: a unidade deste servidor.
 `CONFIAR_PROXY=1` só atrás do nosso proxy (o IP do pareamento). A fonte real (`fonte/servidor.ts`) é ligada na montagem com
 `NEXT_PUBLIC_TOTEM_FONTE=servidor`; sem isso vale a fictícia. Ainda não vêm do servidor (PR que liga as telas): fotos,
@@ -82,6 +82,11 @@ Descanso por horário · Onde você vai comer? · Cardápio · Produto (alérgen
 Seu pedido (sem recomendações; talheres no Levar) · Nome para chamar · Como pagar · Pix · Pedido confirmado · Pix venceu ·
 Pago, mas acabou · Cancelado · Fora do ar. Janelas: inatividade (aviso aos 75 s, volta aos 90 s), acessibilidade (letra
 maior, alto contraste, tela mais baixa) e chamar atendente.
+
+## Homologação
+`https://totem.187-53-114-38.sslip.io` (serviço `totem` em `infra/homologacao/compose.yml`, com a fonte fictícia). O
+contêiner recebe o banco pelo papel `erp_totem` (só as funções do aparelho; senha `ERP_SENHA_TOTEM`, gerada no servidor),
+ainda sem uso pela tela. Detalhes no último adendo da decisão 0066.
 
 ## Testes
 - `pnpm teste` inclui `apps/totem/testes/` (fonte fictícia, dinheiro e "só tela").
