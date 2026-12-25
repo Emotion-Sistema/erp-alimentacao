@@ -77,7 +77,11 @@ beforeAll(async () => {
   await salvarRegrasDoClube(db, socio, REGRAS);
 });
 
+/** O teto de códigos de pareamento por pessoa e por hora (H37) é do banco inteiro: os totens daqui não gastam o dos outros arquivos. */
+const zerarCodigosDoSocio = () => sql`DELETE FROM limite_tentativa WHERE chave = ${`totem_codigo:gerar:${socio.usuarioId}`}`.execute(db);
+
 afterAll(async () => {
+  if (socio) await zerarCodigosDoSocio();
   await salvarRegrasDoClube(db, socio, { ...REGRAS, ligado: false, pontosPorReal: 0 });
   for (const b of [app, loja, totemDb]) await b?.destroy();
   await db?.destroy();
@@ -86,7 +90,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await zerarJanelaDoTotem(db);
   // Os totens daqui são muitos: o teto de códigos de pareamento por pessoa e por hora (H37) não é o assunto.
-  await sql`DELETE FROM limite_tentativa WHERE chave = ${`totem_codigo:gerar:${socio.usuarioId}`}`.execute(db);
+  await zerarCodigosDoSocio();
 });
 
 /** Um totem cadastrado pelo sócio e pareado (papel do totem). */

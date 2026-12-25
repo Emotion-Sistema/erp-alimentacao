@@ -6,7 +6,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { type Banco } from "@erp/banco";
+import { sql, type Banco } from "@erp/banco";
 import { cadastrarTotem, ENTRE_PARA_CONECTAR, enviadorSimulado, parearTotem, qrDaContaNoTotem, QR_DO_TOTEM_NAO_SERVIU, situacaoDaContaNoTotem, VERSAO_DO_ACEITE, type Ator } from "@erp/dominio";
 import { atorDoCargo, bancoDaLoja, bancoDeTeste, naMesmaJanela, prepararDados } from "../../../packages/dominio/testes/apoio";
 import * as conta from "../src/servidor/conta";
@@ -25,8 +25,12 @@ beforeAll(async () => {
   conta.usarBanco(() => lojaDb);
   conta.usarEnviador(() => enviadorSimulado);
   socio = await atorDoCargo(db, "gerente_geral");
+  await zerarCodigosDoSocio();
 });
+/** O teto de códigos de pareamento por pessoa e por hora (H37) é do banco inteiro: nem os outros arquivos gastam o daqui, nem o contrário. */
+const zerarCodigosDoSocio = () => sql`DELETE FROM limite_tentativa WHERE chave = ${`totem_codigo:gerar:${socio.usuarioId}`}`.execute(db);
 afterAll(async () => {
+  if (socio) await zerarCodigosDoSocio();
   await lojaDb.destroy();
   await db.destroy();
 });
