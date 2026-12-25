@@ -152,6 +152,9 @@ export const ACOES = [
   // pedidos por faixa e prazo a mais. Gerência para cima: sócios, administrador e gerente (como o preço no site). A
   // pausa e os horários do delivery seguem nas rotas de sempre (`horarios.gerenciar`, os mesmos cargos).
   "delivery.configurar",
+  // Pagar na entrega (E29 parte 5, decisão 0073, H60): a chave geral da loja online e os limites contra pedido falso (valor
+  // máximo, pedidos concluídos antes). Só os sócios e o programador: é dinheiro que sai da loja sem pagamento online.
+  "delivery.pagar_na_entrega",
   // Pagamento online (E27 parte 2, decisão 0058; HIPÓTESE H7): ver a lista "Devoluções online" (gerência e financeiro) e
   // devolver: "Tentar de novo" a devolução pelo provedor e cancelar o pedido online pago (gerência: sócios, administrador
   // e gerente). O caixa não tem nenhuma das duas: ele nunca devolve pagamento online.
@@ -246,6 +249,9 @@ export const ACOES_EXCLUSIVAS: Readonly<Partial<Record<Acao, readonly Cargo[]>>>
   // A regra de quanto o motoboy recebe (decisão 0073, E29 parte 3): só os sócios e o programador; nem o administrador nem o
   // gerente (não sócio). Fica entre as exclusivas pelo mesmo motivo do aviso da conta (não ir ao administrador pelo TUDO).
   "motoboys.regra_pagamento": ["dono", "gerente_geral", "programador"],
+  // Ligar o pagar na entrega (decisão 0073, E29 parte 5, H60): só os sócios e o programador; nem o administrador nem o gerente
+  // (não sócio), que continuam com o resto da loja online (`delivery.configurar`). Exclusiva para não ir ao administrador.
+  "delivery.pagar_na_entrega": ["dono", "gerente_geral", "programador"],
   // Só os sócios mudam o Clube (responsável, 16 e 17/12/2026; adendo da 0024; decisão 0072, parte 2): percentual, pontos,
   // prêmios, presentes e campanhas mexem em dinheiro. Nem o administrador nem o gerente (não sócio); o programador também
   // ("Programador pode fazer tudo no sistema"). Ver (`clube.ver`) continua com a gerência.
@@ -289,10 +295,10 @@ const sem = (lista: readonly Acao[], ...tirar: (readonly Acao[] | Acao)[]) => {
 };
 
 export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
-  dono: [...TUDO, "funcionarios.aviso_conta", "motoboys.regra_pagamento", "clube.gerenciar", "clube.conferir_entradas", "clube.ver_membros", "clube.enviar_campanhas", "usuarios.nova_senha"], // Sócio investidor
+  dono: [...TUDO, "funcionarios.aviso_conta", "motoboys.regra_pagamento", "delivery.pagar_na_entrega", "clube.gerenciar", "clube.conferir_entradas", "clube.ver_membros", "clube.enviar_campanhas", "usuarios.nova_senha"], // Sócio investidor
   administrador: TUDO,
   // Sócio gerente: o mesmo que o sócio investidor (decisão 0041), mais a tela da cafeteria (decisão 0064).
-  gerente_geral: [...TUDO, "funcionarios.aviso_conta", "motoboys.regra_pagamento", "clube.gerenciar", "clube.conferir_entradas", "clube.ver_membros", "clube.enviar_campanhas", "producao.cafeteria"],
+  gerente_geral: [...TUDO, "funcionarios.aviso_conta", "motoboys.regra_pagamento", "delivery.pagar_na_entrega", "clube.gerenciar", "clube.conferir_entradas", "clube.ver_membros", "clube.enviar_campanhas", "producao.cafeteria"],
   // Gerente que não é sócio: tudo, exceto financeiro (RC-12, decisão 0008) e configuração do sistema.
   // É o que o gerente geral tinha até a decisão 0041.
   // Decisão 0048 (hipótese): nem a configuração fiscal da loja nem o cadastro fiscal dos produtos.

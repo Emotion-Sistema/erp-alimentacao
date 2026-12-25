@@ -134,6 +134,9 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/caixa/prestacao", acao: "motoboys.organizar", chamar: (c) => r.verAPrestacao(req("/api/caixa/prestacao", "GET", c)) },
   { metodo: "POST", caminho: "/api/caixa/prestacao/previa", acao: "motoboys.organizar", chamar: (c) => r.previaDaPrestacaoDeContas(req("/api/caixa/prestacao/previa", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/caixa/prestacao/fechar", acao: "motoboys.organizar", chamar: (c) => r.fecharAPrestacao(req("/api/caixa/prestacao/fechar", "POST", c, {})) },
+  { metodo: "GET", caminho: "/api/caixa/prestacao/dinheiro", acao: "motoboys.organizar", chamar: (c) => r.verDinheiroDosClientes(req("/api/caixa/prestacao/dinheiro", "GET", c)) },
+  { metodo: "POST", caminho: "/api/caixa/prestacao/receber", acao: "pagamento.marcar_pago", chamar: (c) => r.receberDoMotoboyEMarcarPago(req("/api/caixa/prestacao/receber", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/caixa/prestacao/falta", acao: "motoboys.organizar", chamar: (c) => r.registrarFaltaNoRecebimento(req("/api/caixa/prestacao/falta", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/motoboys/regra", acao: "motoboys.regra_pagamento", chamar: (c) => r.verARegraDoMotoboy(req("/api/motoboys/regra", "GET", c)) },
   { metodo: "POST", caminho: "/api/motoboys/regra", acao: "motoboys.regra_pagamento", chamar: (c) => r.salvarARegraDoMotoboy(req("/api/motoboys/regra", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/financeiro/motoboys", acao: "financeiro.ver", chamar: (c) => r.verAPagarAosMotoboys(req("/api/financeiro/motoboys", "GET", c)) },
@@ -217,6 +220,9 @@ const ROTAS: Rota[] = [
   // Loja online (E26 parte 1, decisão 0051): regras e bairros com delivery.configurar.
   { metodo: "GET", caminho: "/api/loja-online", acao: "delivery.configurar", chamar: (c) => r.verLojaOnlineNaGestao(req("/api/loja-online", "GET", c)) },
   { metodo: "POST", caminho: "/api/loja-online/regras", acao: "delivery.configurar", chamar: (c) => r.gravarRegrasDaLojaOnline(req("/api/loja-online/regras", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/loja-online/pagar-na-entrega", acao: "delivery.pagar_na_entrega", chamar: (c) => r.gravarPagarNaEntrega(req("/api/loja-online/pagar-na-entrega", "POST", c, {})) },
+  { metodo: "GET", caminho: "/api/loja-online/pagar-na-entrega/suspensos", acao: "delivery.pagar_na_entrega", chamar: (c) => r.verSuspensoesDoPagarNaEntrega(req("/api/loja-online/pagar-na-entrega/suspensos", "GET", c)) },
+  { metodo: "POST", caminho: "/api/loja-online/pagar-na-entrega/liberar", acao: "delivery.pagar_na_entrega", chamar: (c) => r.liberarOPagarNaEntrega(req("/api/loja-online/pagar-na-entrega/liberar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/loja-online/bairros", acao: "delivery.configurar", chamar: (c) => r.gravarBairroDaLojaOnline(req("/api/loja-online/bairros", "POST", c, {})) },
   // Para empresas (E25.3): lista e detalhe com empresas.ver; troca de situação com empresas.gerenciar.
   { metodo: "GET", caminho: "/api/empresas/orcamentos", acao: "empresas.ver", chamar: (c) => r.verOrcamentosDeEmpresas(req("/api/empresas/orcamentos", "GET", c)) },

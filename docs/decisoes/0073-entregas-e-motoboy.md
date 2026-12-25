@@ -7,6 +7,8 @@
   recebe: os sócios decidem na gestão; o valor devido é calculado sozinho pela regra que eles marcarem), H21 (pagar na
   entrega: **sim**, com dinheiro, maquininha e Pix na maquininha; é a parte 5, PR próprio) e H15 (mapa em tempo real: em
   decisão, fora do escopo agora). A parte 1 foi construída com as recomendações; tudo nela é reversível.
+- Parte 5 (pagar na entrega, migração 0110; itens 2f a 2h) construída na noite de 24/12/2026 com as hipóteses H60 a H78, **aprovadas pela
+  autorização de 24/12, noite** (seguem a resposta do responsável à H21: "Sim, com dinheiro, máquina e pix (na máquina)").
 - Assunto da sessão: E29 Entregas (RC-14; ideia nº 23, tempo de rota)
 
 ## Contexto
@@ -330,6 +332,129 @@ opção")**.
   conferência é com o pedido travado), mas são 6 motivos por entrega e até 6 entregas por saída; cada aviso é urgente e sobe
   para o superior se ninguém vê; não há limite por motoboy. Se acontecer na operação, um limite por motoboy entra num PR próprio.
 
+### 2f. A parte 5 como foi construída (pagar na entrega, migração 0110; 24/12/2026, noite)
+Regra crítica de **dinheiro e de pagamento**. **Só o caixa marca Pago** (ou o programador): nem o motoboy, nem a loja, nem o
+cliente. Tudo em centavos inteiros, só de inserção, com quem e quando (RC-17). **Nada fala com a maquininha** (não há API nem
+modelo definidos): o motoboy registra o que recebeu e o caixa confere.
+1. **A chave geral** (Configurações › Loja online, bloco "Pagar na entrega"; ação nova `delivery.pagar_na_entrega`, só os
+   sócios e o programador; H60): **nasce desligada**. A trava da 0068 (o CHECK que só aceitava "desligado") saiu; um gatilho
+   do banco recusa a linha nova da configuração que muda a chave ou os limites gravada por quem não tem cargo de sócio (ou
+   programador). Com ela, os limites contra pedido falso (H62): **valor máximo** do pedido (padrão R$ 150,00, de R$ 10,00 a
+   R$ 1.000,00) e **pedidos concluídos antes** (padrão 1; 0 = qualquer conta). As outras regras da loja online continuam com
+   `delivery.configurar` e não mexem na chave.
+2. **A loja** (só na entrega, com a chave ligada): o cliente escolhe "Pagar na entrega" e a forma (**dinheiro** com "troco
+   para quanto", **cartão na maquininha**, **Pix na maquininha**; H61). Só quem **entrou na conta** (o e-mail confirmado pelo
+   código de entrada), com os **pedidos concluídos** que a casa pede, **até o valor máximo**, **um em aberto por vez** (por
+   conta e por telefone), sem a fatura da empresa do convênio e sem troca por prêmio (H62; RC-07 O23). Troco para mais que o
+   total e com no máximo R$ 200,00 de troco (H63). O servidor confere tudo de novo no "Pagar", sob as travas, e o banco confere
+   outra vez ao gravar (`loja_pedido_na_entrega_confere`).
+3. **O pedido vai para a cozinha no "Pagar"**, sem pagamento online (H64): a reserva vira consumo (**uma baixa**, RC-01), os
+   tickets e a outbox, como no convênio pago pela empresa. O banco só deixa a rodada ir para a cozinha sem cobrança online, sem
+   Pago e com o valor do pedido (a função da 0095 ganhou esse caminho). **Nada é Pago aqui.** A página do pedido diz "Você paga
+   R$ X na entrega, em dinheiro (troco para R$ Y: o entregador leva R$ Z de troco). Nada foi cobrado agora."
+4. **O motoboy** vê o que receber (a forma, o valor e o troco a levar; H65). No **Entregue** (com o código da parte 2, ou
+   liberado sem código), ele diz como o cliente pagou (pode ter mudado na porta) e, no dinheiro, quanto o cliente deu (o troco
+   aparece na hora). Isso fica em `entrega_recebimento` e **não é Pago**: o pedido fica "Entregue, falta o Pago". O recebimento
+   é conferido **antes** do código (um valor errado não gasta tentativa). O banco exige o recebimento junto do Entregue de um
+   pedido para pagar na entrega (e o contrário), só pelo motoboy da saída, com o valor do pedido. O toque sem sinal guarda o
+   recebimento junto e o reenvio não grava outro.
+5. **O caixa recebe e marca Pago** (H66; `pagamento.marcar_pago`, com o caixa aberto): na tela Motoboys, o bloco **"Dinheiro
+   dos clientes com os motoboys"** (e o mesmo na gaveta da prestação) mostra cada pedido entregue (a forma que o motoboy
+   registrou, o valor, o troco que ele deu). "Receber e marcar Pago": a forma que o caixa confere (dinheiro, Pix, cartão de
+   débito ou de crédito com a bandeira e o número do comprovante da maquininha, como a maquininha avulsa do RC-13), pelo valor
+   do pedido. Grava o pagamento **na sessão de caixa dele** (o dinheiro entra na gaveta e no fechamento cego, pelo valor: o
+   troco o motoboy já devolveu), a conta "quitada" (que pede a nota fiscal, como no caixa, E20) e, com o Entregue, **o pedido
+   fecha**. O mesmo toque (a chave) devolve o mesmo; outro toque ouve "já foi marcado Pago por Fulano às HH:MM". O banco recusa
+   qualquer Pago de pedido para pagar na entrega que não venha de um recebimento do motoboy, com o valor dele, e a conta
+   "quitada" sem esse Pago.
+6. **Separado do que a casa deve ao motoboy**: o caixa vê o dinheiro **dos clientes** que o motoboy trouxe; o que a casa deve
+   a ele continua só no financeiro ("A pagar aos motoboys", H40).
+7. **A prestação não fecha** com dinheiro de cliente sem Pago nem falta (H67): "Receba do motoboy o dinheiro dos clientes e
+   marque Pago (ou registre a falta) antes de fechar".
+8. **A falta** (H68): o dinheiro não veio ou não bate (faltou, comprovante que não aparece): o caixa (`motoboys.organizar`)
+   registra com justificativa de ao menos 10 letras; a gerência, os sócios, o administrador e o financeiro recebem um alerta
+   urgente. Não marca Pago nem apaga nada: o pedido continua "Entregue, falta o Pago" e o caixa ainda recebe depois. A prestação
+   pode fechar.
+9. **Quem entregou não confere o próprio dinheiro** (H69): a mesma pessoa com os cargos Motoboy e Caixa não vê os próprios
+   recebimentos, não marca Pago nem registra a falta deles (domínio, com a recusa na auditoria, e banco:
+   `pedido_pagamento_na_entrega_nao_o_proprio`, `entrega_recebimento_falta_nao_a_propria`).
+10. **Cancelamento** (H70): antes do Saí, a gerência cancela pelo caminho de sempre (nada cobrado; o material volta ao estoque
+    por movimento compensatório). **Com o motoboy na rua, não cancela** (ele pode já ter recebido sem sinal): ele toca Não
+    entregue e traz de volta. **Depois de entregue**, não cancela por aqui (revisão do PR 399, M1): o recebimento continua e o
+    caixa recebe; devolver dinheiro de pedido entregue é estorno à mão com o financeiro. Nada se apaga.
+11. **Concorrência**: ordem de travas pedido, saída, entrega (a de sempre), depois a sessão do caixa. Dois caixas no mesmo
+    pedido: um Pago só. O Pago, o Entregue repetido e a prestação ao mesmo tempo: sem impasse. Dois "Pagar na entrega" da mesma
+    conta: um passa. O sócio desligando a chave enquanto pedem: a trava da configuração (compartilhada no "Pagar", exclusiva ao
+    salvar) faz um esperar o outro, e o pedido grava a versão que o permitiu.
+12. **Papéis do banco**: a loja grava e lê o pedido para pagar na entrega (nunca o recebimento nem a falta); a gestão lê o
+    pedido e grava (só inserção) o recebimento e a falta; o worker não tem nada das três tabelas. **A volta da 0110 é recusada**
+    com qualquer pedido para pagar na entrega, recebimento, falta, Pago de recebimento ou a chave ligada em alguma linha.
+
+### 2g. Ajustes da revisão do PR 414 (24/12/2026, noite; o revisor aprovou com ressalvas: 2 MÉDIO)
+Decisões do coordenador, seguindo a recomendação do revisor (H73 a H77, **aprovadas pela autorização de 24/12**):
+- **M1, a forma do caixa diferente da do motoboy (H73):** o motoboy registra dinheiro e o caixa marca Pix (a gaveta não muda):
+  agora só com a **justificativa** (ao menos 10 letras, a mesma regra da falta), gravada antes do Pago
+  (`entrega_recebimento_forma_diferente`, só de inserção, nunca por quem entregou), e um **alerta urgente** para a gerência, os
+  sócios, o administrador e o financeiro ("confira a gaveta e a maquininha"). O banco recusa o Pago numa forma que não confere
+  sem essa justificativa (`pedido_pagamento_na_entrega_forma`). O **Pix da maquininha pede o número do comprovante**, como o
+  cartão (domínio e banco: `pedido_pagamento_na_entrega_comprovante`); o dinheiro não.
+- **M2, pedido falso em série (H74):** um pedido para pagar na entrega com **Não entregue** (em qualquer tentativa) ou
+  **cancelado** suspende a **conta e o telefone** para pagar na entrega até um **sócio liberar** aquele pedido (Configurações ›
+  Loja online › Pagar na entrega › "Contas suspensas"; `delivery.pagar_na_entrega`, com o motivo de ao menos 10 letras e a
+  auditoria; `loja_na_entrega_liberacao`, só de inserção). Conferido no servidor (a revisão e o "Pagar" dizem "suspenso para
+  esta conta") e no banco (`loja_pedido_na_entrega_suspensa`, pela função estreita `loja_na_entrega_suspensa`, que a loja só
+  chama para saber sim ou não). A lista dos sócios mostra só o primeiro nome, o bairro, o porquê e a hora (nunca o telefone).
+- **BAIXO 1 (H75):** o pedido para pagar na entrega grava **0 pontos do Clube** (a conferência da 0094 aceita o 0; um adiado
+  confere que o 0 com pontos esperados só vale nesse pedido). A cópia dos dados mostra o que de fato foi gravado.
+- **BAIXO 2 (H76):** a trava "a prestação não fecha com dinheiro de cliente sem Pago nem falta" também no banco
+  (`entrega_prestacao_item_sem_receber`).
+- **BAIXO 3 (H77):** o número do comprovante com cara de número de cartão é recusado (o mesmo teste da loja).
+- **BAIXO 6:** testado: o pedido em aberto é entregue, pago e prestado depois de a chave ser desligada.
+- **BAIXO 7:** o texto do histórico ficou "primeiro pedido concluído (pago e entregue)" (o pedido para pagar na entrega concluído
+  também conta); o caixa fechado entre a leitura e o Pago vira "Este caixa foi fechado agora. Abra o caixa de novo para receber."
+- **BAIXO 4 (anotado):** depois que um sócio ligar a chave uma vez, **a volta da 0110 fica impossível** sem tratamento à mão (a
+  linha da configuração com a chave ligada fica no histórico, RC-17).
+- **BAIXO 5 (anotado):** a 0110 foi numerada antes da 0109 (parte 4) entrar. Num banco que já tenha a 0110, a 0109 é aplicada
+  depois dela (o executor aplica as pendentes em ordem de número, sem exigir sequência); as duas não mexem nas mesmas funções.
+  Na homologação, conferir que as duas ficaram aplicadas.
+
+### 2h. 2ª rodada da revisão do PR 414 (aprovado, 3 BAIXO)
+- **Sem culpa do cliente, não suspende (H78):** só contam o **Não entregue por motivo do cliente** (ausente, recusou, endereço
+  errado) **sem entrega depois** (o pedido não fechou com o Pago e o Entregue numa tentativa seguinte) e o **cancelamento a pedido
+  do cliente**. O "outro motivo" do Não entregue e o cancelamento **por motivo da loja** (faltou item, a loja fechou) não suspendem.
+  No cancelamento de um pedido para pagar na entrega, a gerência diz quem pediu (Devoluções online › Cancelar pedido online;
+  obrigatório no servidor e no banco: `loja_na_entrega_cancelamento` e o adiado `pedido_fim_na_entrega_quem_pediu`).
+- **Os pontos do membro (H75):** testado o caminho positivo: o membro do Clube com os pontos ligados paga na entrega e o pedido
+  grava 0 pontos pelo adiado; o mesmo 0 fora do pagar na entrega é recusado.
+- **A justificativa da forma diferente é uma por recebimento** (a primeira fica, RC-17). Se outro caixa já justificou (só
+  acontece se o Pago dele for desfeito depois), a mensagem diz "Já há justificativa de outro caixa para este recebimento
+  (Fulano). Fale com a gerência."
+
+### Pendências da parte 5
+- **Perguntas ao contador** (nenhuma regra fiscal nova foi inventada; a nota é pedida no Pago do caixa, o mesmo gatilho da
+  E20, na forma que o caixa marcou; H72):
+  1. No pagar na entrega, a NFC-e sai no Pago (na volta do motoboy, na prestação de contas). Pode ser assim, ou ela precisa sair
+     antes de o pedido sair da loja (a mercadoria circula sem a nota)?
+  2. Cartão na maquininha avulsa do motoboy (sem integração): o caixa digita a bandeira e o número do comprovante. O que mais a
+     nota pede (o tipo "não integrado", o CNPJ da credenciadora)?
+  3. Pix na maquininha: na nota vai como Pix ou como cartão?
+  4. Dinheiro com troco: o cliente deu mais e o motoboy devolveu o troco na porta; o caixa registra só o valor do pedido. A nota
+     precisa do troco?
+  5. A taxa de entrega recebida na porta entra na nota como nos pedidos online pagos?
+- **Pontos do Clube** (H71): o pedido para pagar na entrega de um membro não ganha os pontos nesta parte (o ganho de hoje é na
+  confirmação do pagamento online); a loja avisa. O crédito no Pago do caixa fica para um PR próprio, junto do Clube.
+- **Fundo de troco do motoboy**: quanto ele leva de troco do caixa (sangria ou suprimento para ele) fica fora do sistema nesta
+  parte; ele devolve ao caixa o valor de cada pedido (o troco dado sai do fundo e volta com o que o cliente deu).
+- **Maquininha do motoboy no fechamento**: o fechamento cego confere só o dinheiro (decisão 0039); conferir o relatório da
+  maquininha do motoboy com os Pagos de cartão marcados na prestação fica para a integração com a maquininha (RC-13).
+- **Pix gerado pelo sistema no celular do motoboy** (sugestão do RC-14): futuro, com o provedor Pix (a resposta do responsável
+  foi o Pix na maquininha).
+- **Estorno de pedido para pagar na entrega já pago e fechado**: à mão, com o financeiro (como na M1).
+- **Treinamento**: acrescentar o pagar na entrega aos roteiros do caixa e do motoboy (`docs/treinamento/`) depois que a parte 4
+  (que cria o do motoboy) entrar.
+- **Ligar em produção**: a chave nasce desligada; ligar é escolha dos sócios na gestão (sem migração), de preferência depois das
+  respostas do contador.
+
 ### 3. Tempo de rota (ideia nº 23): o que existe, a opção grátis e as futuras
 - **Opção grátis, já existe:** o **tempo fixo por bairro**, cadastrado na tela Loja online (cada bairro tem taxa e tempo
   de entrega). A previsão do cliente depois do Saí é a hora do Saí + o tempo do bairro. **Nada foi contratado nem
@@ -465,6 +590,47 @@ opção")**.
   o sistema calcula sozinho o valor de cada entrega pela regra marcada. **Confirmada pelo responsável em 24/12/2026 ("É a
   primeira opção")**: os sócios cadastram a regra uma vez e o sistema calcula sozinho; mudar a regra só vale dali em diante; o
   caixa não vê valores.
+- **H60 (P5). A chave geral**: "Pagar na entrega" desligado por padrão, numa ação nova (`delivery.pagar_na_entrega`) só dos
+  sócios e do programador, conferida também no banco. Recomendo: sim (é dinheiro que sai sem pagamento online). **Aprovada pela
+  autorização de 24/12, noite.**
+- **H61 (P5). As formas**: dinheiro (com troco), cartão na maquininha e Pix na maquininha, todas com a mesma chave; sem
+  integração com a maquininha. Recomendo: sim (resposta do responsável à H21). **Aprovada pela autorização de 24/12, noite.**
+- **H62 (P5). Contra pedido falso**: só com conta (e-mail confirmado), com pedidos concluídos antes (padrão 1), até um valor
+  máximo (padrão R$ 150,00), um em aberto por conta e por telefone; não no convênio com fatura nem com troca por prêmio.
+  Recomendo: sim (RC-07 O23: "pagar na entrega só para quem já pediu"); os sócios ajustam o máximo e os pedidos antes. **Aprovada
+  pela autorização de 24/12, noite.**
+- **H63 (P5). O troco**: "troco para quanto" opcional, maior que o total, com no máximo R$ 200,00 de troco por pedido.
+  Recomendo: sim (o motoboy não sai com muito dinheiro). **Aprovada pela autorização de 24/12, noite.**
+- **H64 (P5). O pedido vai para a cozinha no "Pagar"**, sem esperar pagamento, com a baixa (RC-01), como o convênio pago pela
+  empresa. Recomendo: sim (é o que "pagar na entrega" quer dizer; a trava são as regras da H62). **Aprovada pela autorização de
+  24/12, noite.**
+- **H65 (P5). O motoboy registra o que recebeu** no Entregue (a forma e, no dinheiro, quanto o cliente deu), e isso não é Pago.
+  Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
+- **H66 (P5). O Pago é do caixa**, por pedido, com o caixa aberto, pelo valor do pedido, na tela Motoboys; o dinheiro entra na
+  gaveta dele; no cartão, débito ou crédito com a bandeira e o comprovante; o caixa pode corrigir a forma pelo que tem na mão.
+  Recomendo: sim (RC-14: "o caixa confere, recebe o dinheiro e marca Pago"). **Aprovada pela autorização de 24/12, noite.**
+- **H67 (P5). A prestação não fecha** com dinheiro de cliente sem Pago nem falta. Recomendo: sim. **Aprovada pela autorização de
+  24/12, noite.**
+- **H68 (P5). A falta**: com justificativa de 10 letras, alerta para a gerência, os sócios, o administrador e o financeiro; não
+  marca Pago; o pedido espera. Recomendo: sim (RC-14: "diferença exige justificativa e fica registrada"). **Aprovada pela
+  autorização de 24/12, noite.**
+- **H69 (P5). Quem entregou não confere o próprio dinheiro** (dois cargos). Recomendo: sim. **Aprovada pela autorização de
+  24/12, noite.**
+- **H70 (P5). Cancelamento**: antes do Saí, sim; com o motoboy na rua, não; depois de entregue, não (M1). Recomendo: sim.
+  **Aprovada pela autorização de 24/12, noite.**
+- **H71 (P5). Pontos do Clube**: não entram no pagar na entrega nesta parte (a loja avisa); o crédito no Pago do caixa num PR
+  próprio. Recomendo: sim (o Clube está em obra nas partes 5b e 6). **Aprovada pela autorização de 24/12, noite.**
+- **H73 (P5, revisão do PR 414, M1). Forma diferente**: só com justificativa de 10 letras e alerta à gerência e ao financeiro;
+  o Pix da maquininha com o comprovante. **Aprovada pela autorização de 24/12.**
+- **H74 (P5, M2). Conta suspensa**: Não entregue ou cancelado suspende a conta e o telefone até um sócio liberar, com motivo.
+  **Aprovada pela autorização de 24/12.**
+- **H75 (P5, BAIXO 1). 0 pontos** no pedido para pagar na entrega. **Aprovada pela autorização de 24/12.**
+- **H76 (P5, BAIXO 2). A trava da prestação no banco.** **Aprovada pela autorização de 24/12.**
+- **H77 (P5, BAIXO 3). Comprovante sem cara de cartão.** **Aprovada pela autorização de 24/12.**
+- **H78 (P5, 2ª rodada da revisão do PR 414). Só a culpa do cliente suspende**: o Não entregue por motivo do cliente sem entrega
+  depois, ou o cancelamento a pedido do cliente (a gerência diz no cancelamento). **Aprovada pela autorização de 24/12.**
+- **H72 (P5). Fiscal**: nenhuma regra nova; a nota é pedida no Pago do caixa, como na E20; as dúvidas vão ao contador
+  (pendências da parte 5). Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
 
 - **H50 (P4). A ordem sugerida**: o bairro de menor tempo primeiro, os do mesmo bairro juntos, os sem tempo no fim; o caixa
   decide com "Usar a ordem sugerida" (a H7 continua). Alternativa: reordenar sozinho ao montar. Recomendo sugerir: o caixa
@@ -498,6 +664,8 @@ opção")**.
   entrega para sair. Recomendo: sim. **Aprovada pela autorização de 24/12.**
 
 ## Alternativas descartadas
+- **O motoboy marcar Pago na porta** (P5): quebra a regra "só o caixa marca Pago"; o dinheiro só é da casa quando chega à gaveta.
+- **Pagar na entrega para qualquer um** (P5): sem conta nem histórico, um pedido falso vai para a cozinha e gasta estoque (H62).
 - **O caixa marcar Entregue no lugar do motoboy**: o Entregue é de quem entrega (matriz); o caixa organiza.
 - **Fechar o pedido de entrega no toque do atendente, como antes**: o cliente veria "Entregue" com o pedido na rua.
 - **Uma tabela só com a situação da entrega mudando (UPDATE)**: perderia o histórico (RC-17); os eventos só de inserção
@@ -553,3 +721,17 @@ opção")**.
   parada no celular do motoboy e na página do cliente; o Problema na entrega com toque duplo gravando um só; o Meu dia; a
   volta no caixa; a retirada do iFood e a anulação; o aviso no celular ligado, a saída nova na bandeja e "Parar os avisos".
 - Sabotagens: tirar cada regra e ver o teste correspondente falhar (relato no PR).
+
+## Critério de aceite e evidência (parte 5)
+- Testes contra o PostgreSQL (`entregas-na-entrega.teste.ts`, com a loja no papel `erp_loja`): a chave desligada recusa na loja,
+  no servidor e no banco, e só um sócio liga; as regras contra pedido falso (conta, troco, máximo, histórico, um em aberto por
+  conta e por telefone) no servidor e no banco; o pedido vai para a cozinha com uma baixa e nenhum Pago; o motoboy registra o
+  que recebeu (centavos, troco), conferido antes do código, sem Pago; o reenvio não grava outro; o caixa recebe e marca Pago
+  (dinheiro na gaveta pelo valor; cartão com bandeira e comprovante), o pedido fecha; a loja, o motoboy e o caixa sem o caixa
+  aberto não marcam Pago; a pessoa com os cargos Motoboy e Caixa não confere o próprio (domínio e banco); a falta avisa e não
+  apaga; a prestação não fecha sem receber; cancelado na rua e depois de entregue recusado, antes do Saí cancela; concorrência
+  (dois caixas, Pago × Entregue repetido × prestação, dois "Pagar" da mesma conta, a chave desligando) sem 40P01.
+- Migração 0110 com ida, volta recusada com dados, volta (a trava da 0068 e a função da 0095 de volta) e ida
+  (`migracao-0110.teste.ts`); as rotas novas no teste da matriz pela API; os papéis no ensaio da homologação.
+- Sabotagens: tirar cada regra (o gatilho do Pago, o do recebimento, o da chave dos sócios, a conferência de quem entregou, a
+  trava da prestação, a chave desligada) e ver o teste correspondente falhar.

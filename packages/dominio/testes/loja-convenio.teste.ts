@@ -840,9 +840,15 @@ describe("gatilhos da parte 3: o banco recusa o atalho", () => {
     await expect(sql`SELECT loja_estorno_confirmar(${e.id}, 'SIMDEVX', 999, 1, 'worker', ${sistema})`.execute(app)).rejects.toThrow(/valor pago/);
     await expect(sql`SELECT loja_estorno_confirmar(${e.id}, 'SIMDEVX', 2500, ${e.rodada + 1}, 'worker', ${sistema})`.execute(app)).rejects.toThrow(/rodada pedida/);
     expect((await sql<{ estado: string }>`SELECT estado FROM loja_estorno WHERE id = ${e.id}`.execute(db)).rows[0]!.estado).toBe("pendente");
-    // O caminho de verdade (o worker, com a resposta do provedor), rodando como o papel do aplicativo: confirmado uma vez.
-    const feito = await processarDevolucoesOnline(app, { pix, cartao });
-    expect(feito.devolvidas).toBeGreaterThanOrEqual(1);
+    // O caminho de verdade (o worker, com a resposta do provedor), rodando como o papel do aplicativo: confirmado uma vez. O worker
+    // pega as devoluções mais antigas primeiro, 20 por volta: com devoluções pendentes de outros arquivos da suíte (CI do PR 414,
+    // 25/12/2026), esta podia ficar para a próxima volta. Então, voltas até ela sair (no máximo 10).
+    let devolvidas = 0;
+    for (let volta = 0; volta < 10; volta++) {
+      devolvidas += (await processarDevolucoesOnline(app, { pix, cartao })).devolvidas;
+      if ((await sql<{ estado: string }>`SELECT estado FROM loja_estorno WHERE id = ${e.id}`.execute(db)).rows[0]!.estado !== "pendente") break;
+    }
+    expect(devolvidas).toBeGreaterThanOrEqual(1);
     const fim = (await sql<{ estado: string; pagamento: string; passos: number }>`
       SELECT e.estado, lp.estado AS pagamento, (SELECT count(*)::int FROM loja_estorno_evento v WHERE v.estorno_id = e.id AND v.tipo = 'devolvido') AS passos
       FROM loja_estorno e JOIN loja_pagamento lp ON lp.id = e.loja_pagamento_id WHERE e.id = ${e.id}`.execute(db)).rows[0]!;

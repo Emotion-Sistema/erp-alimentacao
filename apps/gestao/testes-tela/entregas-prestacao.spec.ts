@@ -117,7 +117,7 @@ test("regra a definir: o caixa confere e fecha as entregas sem ver valor; o fina
   await expect(gaveta.getByTestId("prestacao-entregas")).toContainText("Entrega: Júlia");
   await expect(gaveta.getByTestId("prestacao-entregas")).toContainText("Entregue");
   await expect(gaveta.getByTestId("prestacao-resumo")).toContainText("entregue");
-  await expect(gaveta.getByTestId("prestacao-dinheiro")).toContainText("R$ 0,00 (os pedidos já vieram pagos");
+  await expect(gaveta.getByTestId("prestacao-dinheiro")).toContainText("Nenhum dinheiro de cliente com o motoboy nestas entregas");
   // Nenhum valor para o caixa (só o "dinheiro com o motoboy", que é a parte 5).
   expect(await gaveta.getByTestId("prestacao-entregas").innerText()).not.toMatch(/R\$/);
   await semEstouroDeLargura(page);

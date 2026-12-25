@@ -63,6 +63,8 @@ const MEMBROS: Acao = "clube.ver_membros";
 const CAMPANHAS: Acao = "clube.enviar_campanhas";
 /** A regra de quanto o motoboy recebe (decisão 0073, E29 parte 3): só os sócios (e o programador); nem o administrador. */
 const REGRA_MOTOBOY: Acao = "motoboys.regra_pagamento";
+/** Ligar o pagar na entrega (decisão 0073, E29 parte 5, H60): só os sócios (e o programador); nem o administrador nem o gerente. */
+const NA_ENTREGA: Acao = "delivery.pagar_na_entrega";
 
 /**
  * Só quem faz o trabalho, nem os sócios pelo cargo (marcar Pago, caixa, cozinha, cafeteria, entregas). O programador tem
@@ -75,11 +77,11 @@ const ESPERADO: Record<Cargo, Acao[]> = {
   // Decisão 0047 (hipótese): o cadastro dos convênios de empresas é dos sócios e do administrador.
   // Decisão 0048 (hipótese): a configuração fiscal e o cadastro fiscal dos produtos, só sócios e administrador.
   // Decisão 0011 (responsável, 19/12/2026): "Definir nova senha" de outra pessoa, só o sócio investidor e o programador.
-  dono: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", ...FINANCEIRO, "funcionarios.aviso_conta", "convenios.gerenciar", CHAVE, CLUBE, ENTRADAS, MEMBROS, CAMPANHAS, "usuarios.nova_senha", REGRA_MOTOBOY],
+  dono: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", ...FINANCEIRO, "funcionarios.aviso_conta", "convenios.gerenciar", CHAVE, CLUBE, ENTRADAS, MEMBROS, CAMPANHAS, "usuarios.nova_senha", REGRA_MOTOBOY, NA_ENTREGA],
   administrador: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", ...FINANCEIRO, "convenios.gerenciar", CHAVE],
   // Decisão 0041: o sócio gerente tem o mesmo que o sócio investidor; o gerente (não sócio), o que o
   // gerente geral tinha antes.
-  gerente_geral: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", ...FINANCEIRO, "funcionarios.aviso_conta", "convenios.gerenciar", CAFE, CHAVE, CLUBE, ENTRADAS, MEMBROS, CAMPANHAS, REGRA_MOTOBOY],
+  gerente_geral: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", ...FINANCEIRO, "funcionarios.aviso_conta", "convenios.gerenciar", CAFE, CHAVE, CLUBE, ENTRADAS, MEMBROS, CAMPANHAS, REGRA_MOTOBOY, NA_ENTREGA],
   // Decisão 0044: a conta do funcionário é dado do financeiro; o gerente (não sócio) não vê.
   gerente: [...GESTAO_SEM_FINANCEIRO, CAFE, ENTRADAS],
   // Decisão 0048 (hipótese): o financeiro e o contador veem as notas fiscais, sem reenviar nem cancelar.

@@ -305,7 +305,10 @@ describe("a resposta não diz o motivo (H44)", () => {
     expect(Math.max(...melhores) - Math.min(...melhores)).toBeLessThan(250);
   });
 
-  it("as tentativas continuam limitadas (5 em 10 minutos por conta), contadas antes de conferir", async () => {
+  // O tempo do teste cabe a espera da janela (até 20 s, a margem abaixo) mais a rajada (uns 7 s, o piso de 1 s em cada
+  // tentativa), até 3 vezes se a janela virar no meio: com os 20 s de sempre, a espera sozinha estourava o tempo (CI do PR 414,
+  // 25/12/2026, perto da virada dos 10 minutos).
+  it("as tentativas continuam limitadas (5 em 10 minutos por conta), contadas antes de conferir", { timeout: 90_000 }, async () => {
     const a = await membro();
     // A janela de 10 minutos é fixa e as 6 tentativas levam uns 7 s (o piso de 1 s em cada): fora da virada da janela (no CI
     // de 23/12/2026 a rajada atravessou as 20:40:00 e a 6ª não foi barrada). Conta nova a cada volta.

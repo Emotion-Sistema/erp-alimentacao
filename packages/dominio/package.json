@@ -48,6 +48,7 @@
     "./entregas-rota": "./src/entregas-rota-comum.ts",
     "./equipe-avisos-envio": "./src/equipe-avisos-envio.ts",
     "./entregas-prestacao": "./src/entregas-prestacao-comum.ts",
+    "./entregas-na-entrega": "./src/entregas-na-entrega-comum.ts",
     "./loja-avisos": "./src/loja-avisos-comum.ts",
     "./loja-avisos-envio": "./src/loja-avisos-envio.ts",
     "./clube-avisos-envio": "./src/clube-avisos-envio.ts",

@@ -9,7 +9,9 @@
  *   lança dinheiro; revisão do PR 409, M1). O valor de cada entrega é gravado pelo sistema, pela regra dos sócios, e fica com
  *   quem cuida do financeiro ("A pagar aos motoboys"), que também registra qualquer diferença em dinheiro.
  * - Bairro sem valor na regra por bairro: a prestação não fecha ("peça a um sócio"); os sócios são avisados.
- * - O toque repetido (a mesma chave enquanto a gaveta está aberta) devolve a mesma prestação. Nada aqui marca Pago.
+ * - O toque repetido (a mesma chave enquanto a gaveta está aberta) devolve a mesma prestação. Fechar não marca Pago.
+ * - Pagar na entrega (parte 5): o dinheiro dos clientes que o motoboy trouxe (DinheiroDosClientes.tsx): o caixa recebe e
+ *   marca Pago cada pedido (ou registra a falta) antes de fechar a prestação. Separado do que a casa deve ao motoboy.
  * - Quem decide tudo é o servidor (permissão, entregas, a própria prestação, dois caixas ao mesmo tempo).
  */
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
@@ -18,6 +20,7 @@ import { reais } from "@erp/dominio/caixa";
 import { NOME_DO_RESULTADO, type ModoDaPrestacao, type MotoboyParaPrestar, type PreviaDaPrestacao, type ResultadoDoFechamento, type TelaDaPrestacao } from "@erp/dominio/entregas-prestacao";
 import { chamar } from "../../chamar";
 import { JanelaModal, usarPedirFechar } from "../../cadastros/JanelaModal";
+import { DinheiroDosClientes, LinhaDoRecebimento } from "./DinheiroDosClientes";
 
 const A_CADA_MS = 10_000;
 const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
@@ -59,6 +62,7 @@ export function PrestacaoDeContas() {
           <span data-testid="prestacao-antigas">{`${plural(antigas, "entrega de mais de 30 dias está", "entregas de mais de 30 dias estão")} sem prestação: use Fim do turno do motoboy marcado.`}</span>
         </Aviso>
       )}
+      <DinheiroDosClientes aoMudar={() => void recarregar()} />
       {!dados && !erro && <p className="lp-suave">Carregando a prestação de contas...</p>}
       {dados && dados.motoboys.length === 0 && <p className="lp-suave">Nenhum motoboy com entrega para prestar. Quando ele voltar, as entregas terminadas aparecem aqui.</p>}
       <ul className="mb-prestacao__lista">
@@ -220,9 +224,21 @@ function GavetaDaPrestacao({
                 <span data-testid="prestacao-impedimento">{previa.impedimento}</span>
               </Aviso>
             )}
-            <p className="lp-suave" data-testid="prestacao-dinheiro">
-              Dinheiro com o motoboy: {reais(previa.dinheiro.aReceberCentavos)} (os pedidos já vieram pagos; pagar na entrega chega numa próxima parte).
-            </p>
+            {previa.dinheiro.recebimentos.length > 0 ? (
+              <div className="mb-dinheiro" data-testid="prestacao-dinheiro">
+                <h3 className="mb-subtitulo">Dinheiro dos clientes (pagar na entrega)</h3>
+                <p className="lp-suave">{`Falta receber: ${reais(previa.dinheiro.aReceberCentavos)}. O que a casa deve ao motoboy fica com o financeiro.`}</p>
+                <ul className="mb-dinheiro__lista">
+                  {previa.dinheiro.recebimentos.map((r) => (
+                    <LinhaDoRecebimento key={r.entregaId} r={r} aoMudar={() => void carregar()} />
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <p className="lp-suave" data-testid="prestacao-dinheiro">
+                Nenhum dinheiro de cliente com o motoboy nestas entregas (todas vieram pagas online ou na fatura).
+              </p>
+            )}
           </>
         )}
         <div aria-live="polite">{erro && <Aviso tipo="perigo">{erro}</Aviso>}</div>
