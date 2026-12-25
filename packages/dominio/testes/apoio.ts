@@ -377,6 +377,8 @@ const CHAVE_PESSOAL = /cpf|e-?mail|telefone|whatsapp|nascimento|^cep$|endereco|^
 const PARECE_EMAIL = /[^\s@"<>]+@[^\s@"<>]+\.[a-z]{2,}/i;
 /** Um valor com cara de CPF: 11 dígitos seguidos ou no formato 000.000.000-00 (pega também o celular de 11 dígitos). */
 const PARECE_CPF = /(?<!\d)(\d{3}\.\d{3}\.\d{3}-\d{2}|\d{11})(?!\d)/;
+/** Um pedaço de hash: só hexadecimal, 16 ou mais caracteres (ex.: a versão da foto, os 16 primeiros do sha256). */
+const PARECE_HASH = /^[0-9a-f]{16,}$/i;
 
 /**
  * Procura dado pessoal numa resposta pública percorrendo o JSON chave por chave e valor por valor. NÃO procura texto na
@@ -389,24 +391,35 @@ const PARECE_CPF = /(?<!\d)(\d{3}\.\d{3}\.\d{3}-\d{2}|\d{11})(?!\d)/;
  * conta escrito como texto; um número solto não, porque um id do cardápio pode ser igual por acaso).
  * `chavesPermitidas`: numa tela INTERNA (ex.: "Comandas do Clube" dos sócios), as chaves que ela mostra de propósito e que a
  * regra (1) recusaria (ex.: "contaId"); só o nome exato da chave, o resto continua conferido.
+ * `chavesDeHash`: as chaves cujo valor é um pedaço de hash sorteado (ex.: "versao" da foto, os 16 primeiros caracteres do
+ * sha256). Um hash tem 10 dígitos em 16 caracteres, e às vezes sorteia 11 dígitos seguidos, que a regra (2) leria como CPF
+ * (CI do PR 465). Nessas chaves, e só quando o valor é mesmo um hash (16 ou mais caracteres hexadecimais), a cara de CPF não
+ * é conferida; o resto (as regras 1, 3 e 4 e a cara de e-mail) continua. Um CPF solto (11 dígitos) ou formatado não tem cara
+ * de hash e continua recusado na mesma chave.
  * Devolve a lista do que achou, "caminho: motivo"; vazia quando nada vazou.
  */
 export function dadosPessoaisNaResposta(
   resposta: unknown,
-  plantados: { contem?: readonly string[]; iguais?: readonly (string | number)[]; chavesPermitidas?: readonly string[] } = {},
+  plantados: {
+    contem?: readonly string[];
+    iguais?: readonly (string | number)[];
+    chavesPermitidas?: readonly string[];
+    chavesDeHash?: readonly string[];
+  } = {},
 ): string[] {
   const permitidas = new Set(plantados.chavesPermitidas ?? []);
+  const deHash = new Set(plantados.chavesDeHash ?? []);
   const contem = (plantados.contem ?? []).map(String);
   for (const c of contem) if (c.length < 6) throw new Error(`dado plantado curto demais para procurar dentro do texto: "${c}" (use "iguais")`);
   const soDigitos = (t: string) => t.replace(/[.\-\s/()]/g, "");
   const iguais = new Set((plantados.iguais ?? []).map(String));
   const achados: string[] = [];
-  const andar = (x: unknown, caminho: string): void => {
-    if (Array.isArray(x)) return x.forEach((y, i) => andar(y, `${caminho}[${i}]`));
+  const andar = (x: unknown, caminho: string, chave: string): void => {
+    if (Array.isArray(x)) return x.forEach((y, i) => andar(y, `${caminho}[${i}]`, chave));
     if (x && typeof x === "object") {
       for (const [k, y] of Object.entries(x)) {
         if (CHAVE_PESSOAL.test(k) && !permitidas.has(k)) achados.push(`${caminho}.${k}: chave de dado pessoal`);
-        andar(y, `${caminho}.${k}`);
+        andar(y, `${caminho}.${k}`, k);
       }
       return;
     }
@@ -419,11 +432,12 @@ export function dadosPessoaisNaResposta(
     }
     if (iguais.has(t)) achados.push(`${caminho}: igual a um dado plantado ("${t}")`);
     if (PARECE_EMAIL.test(t)) achados.push(`${caminho}: valor com cara de e-mail`);
-    if (PARECE_CPF.test(t)) achados.push(`${caminho}: valor com cara de CPF`);
+    const hashSorteado = deHash.has(chave) && PARECE_HASH.test(t);
+    if (PARECE_CPF.test(t) && !hashSorteado) achados.push(`${caminho}: valor com cara de CPF`);
     for (const c of contem) if (t.toLowerCase().includes(c.toLowerCase()) || (/^\d+$/.test(soDigitos(c)) && soDigitos(t).includes(soDigitos(c))))
       achados.push(`${caminho}: contém um dado plantado`);
   };
-  andar(resposta, "$");
+  andar(resposta, "$", "");
   return achados;
 }
 
