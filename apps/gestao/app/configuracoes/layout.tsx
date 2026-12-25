@@ -3,6 +3,8 @@ import { metadadosDoApp } from "../manifesto-do-app";
 import "../cadastros/embalagens/embalagens.css";
 import "../cadastros/ingredientes.css";
 import "../cadastros/horarios/horarios.css";
+// A gaveta dos Totens (decisão 0066, PR T1a) usa o título da gaveta da lista padrão (olho, nome e linha de baixo).
+import "../cadastros/cadastros-lista.css";
 import "./configuracoes.css";
 
 export const metadata = metadadosDoApp("cadastros");

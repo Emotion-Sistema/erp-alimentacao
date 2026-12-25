@@ -98,6 +98,12 @@ Migrações: conferir a próxima livre na hora (em 25/12 a última era a **0114*
 
 Podem começar já: 1, 2, 3, 4, 5 (Pix simulado). 6 e 7 depois do Clube pronto para isso. 9 a 11 esperam terceiros.
 
+**Andamento (25/12/2026):** PR 1 **T1a Aparelho** construído na branch `feat/totem-t1a-aparelho` (migração **0118**; 0115 a
+0117 reservadas para outros PRs), esperando o revisor. Hipóteses novas na 0066: **H35** (quem gerencia: sócios,
+administrador e programador) e **H36** (limites do pareamento). O lado do aparelho (`parearTotem`, `exigirTotem`, cookie
+`__Host-erp_totem`) está pronto no domínio; a tela de pareamento do totem e a senha do papel `erp_totem` (ERP_SENHA_TOTEM)
+entram no T3a.
+
 ## 5. O que ainda depende do responsável ou de terceiros
 - **Adquirentes**: respostas às perguntas (cartão presencial, vale-refeição). Sem isso, piloto só com Pix fora do almoço.
 - **Contador**: forma da nota no totem (QR/impressa), CPF na nota, nota da sobremesa servida depois (H23).

@@ -13,6 +13,9 @@
  *               funções que elas usam (PERMISSOES_DA_LOJA em papeis-regras.ts), sem TRUNCATE e sem função SECURITY
  *               DEFINER; DELETE só nos contadores e na exclusão a pedido da conta do cliente; sem tabela temporária
  *               (2ª rodada da 0083).
+ *   erp_totem:  o totem de autoatendimento (decisão 0066, migração 0118): só as funções do aparelho, a auditoria e o
+ *               contador de tentativas (permissoesDoTotem em papeis-regras.ts). Sem ERP_SENHA_TOTEM fica sem login: o
+ *               app do totem só chega no PR T3a, que passa a gerar a senha no servidor.
  * As senhas vêm do servidor (/opt/erp/segredos/erp.env) por variável; nunca do Git.
  * ERP_SENHA_SITE e ERP_SENHA_SITE_ORCAMENTO podem faltar num servidor antigo (o atualizar.sh gera as que
  * faltam): aí o papel existe sem login e o site mostra o cardápio (ou o formulário) como indisponível, sem
@@ -20,7 +23,7 @@
  */
 import pg from "pg";
 import { migrar } from "./migrar";
-import { nomeDoBancoDosPapeis, PERMISSOES_DAS_TABELAS, permissoesDaLoja } from "./papeis-regras";
+import { nomeDoBancoDosPapeis, PERMISSOES_DAS_TABELAS, permissoesDaLoja, permissoesDoTotem } from "./papeis-regras";
 
 const exigir = (nome: string): string => {
   const v = process.env[nome];
@@ -37,6 +40,8 @@ const SENHAS_DO_SITE: Record<string, string> = {
   erp_site_orcamento: process.env.ERP_SENHA_SITE_ORCAMENTO ?? "",
   // A loja pública (decisão 0059). Num servidor antigo sem a senha, o atualizar.sh gera; sem ela, o papel fica sem login.
   erp_loja: process.env.ERP_SENHA_LOJA ?? "",
+  // O totem de autoatendimento (decisão 0066). Até o app do totem existir (PR T3a), a senha não é gerada: fica sem login.
+  erp_totem: process.env.ERP_SENHA_TOTEM ?? "",
 };
 for (const [papel, senha] of Object.entries(SENHAS_DO_SITE)) if (senha) PAPEIS[papel] = senha;
 
@@ -64,7 +69,7 @@ await comoAdmin(async (c) => {
   }
   for (const [papel, senha] of Object.entries(SENHAS_DO_SITE)) {
     if (senha) continue;
-    console.warn(`Senha do papel ${papel} não definida: ele fica sem login (o site mostra essa parte como indisponível).`);
+    console.warn(`Senha do papel ${papel} não definida: ele fica sem login (o site, a loja ou o totem mostram essa parte como indisponível).`);
     const { rows } = await c.query<{ cmd: string }>(
       `SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1)
          THEN format('ALTER ROLE %I NOLOGIN', $1::text)
@@ -81,7 +86,7 @@ await comoAdmin(async (c) => {
     DO $$ BEGIN
       EXECUTE format('ALTER DATABASE %I OWNER TO erp_dono', current_database());
       EXECUTE format('REVOKE ALL ON DATABASE %I FROM PUBLIC', current_database());
-      EXECUTE format('GRANT CONNECT ON DATABASE %I TO erp_app, erp_worker, erp_site, erp_site_orcamento, erp_loja', current_database());
+      EXECUTE format('GRANT CONNECT ON DATABASE %I TO erp_app, erp_worker, erp_site, erp_site_orcamento, erp_loja, erp_totem', current_database());
     END $$;
     ALTER SCHEMA public OWNER TO erp_dono;
     REVOKE CREATE ON SCHEMA public FROM PUBLIC;
@@ -137,7 +142,16 @@ await comoAdmin(async (c) => {
     ALTER ROLE erp_loja SET log_error_verbosity = 'terse';
     -- Revisão da decisão 0061: os valores das consultas da loja (o código do funcionário digitado pelo cliente, dados
     -- pessoais) nunca vão para o registro do PostgreSQL, mesmo com o registro de consultas ligado.
-    ALTER ROLE erp_loja SET log_parameter_max_length = 0;`);
+    ALTER ROLE erp_loja SET log_parameter_max_length = 0;
+    -- O totem de autoatendimento (decisão 0066, migração 0118): só o que o aparelho usa (as listas de papeis-regras.ts).
+    ${permissoesDoTotem()}
+    -- Limites do totem: no máximo 10 conexões; consulta para em 15 s; transação parada por 30 s cai; erro e valores das
+    -- consultas fora do registro do servidor (o código de pareamento digitado).
+    ALTER ROLE erp_totem CONNECTION LIMIT 10;
+    ALTER ROLE erp_totem SET statement_timeout = '15s';
+    ALTER ROLE erp_totem SET idle_in_transaction_session_timeout = '30s';
+    ALTER ROLE erp_totem SET log_error_verbosity = 'terse';
+    ALTER ROLE erp_totem SET log_parameter_max_length = 0;`);
   const visoes = await c.query<{ nome: string }>("SELECT viewname AS nome FROM pg_views WHERE schemaname = 'public' AND viewname LIKE 'vitrine\\_%'");
   for (const v of visoes.rows) {
     const { rows } = await c.query<{ cmd: string }>("SELECT format('GRANT SELECT ON %I TO erp_site', $1::text) AS cmd", [v.nome]);

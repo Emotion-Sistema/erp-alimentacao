@@ -405,6 +405,12 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/estacoes", acao: "estacoes.ver", chamar: (c) => r.verEstacoes(req("/api/estacoes", "GET", c)) },
   { metodo: "POST", caminho: "/api/estacoes", acao: "estacoes.gerenciar", chamar: (c) => r.cadastrarEsteAparelho(req("/api/estacoes", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/estacoes/[id]/revogar", acao: "estacoes.gerenciar", chamar: (c) => r.revogar(req(`/api/estacoes/${INEXISTENTE}/revogar`, "POST", c, {}), { id: INEXISTENTE }) },
+  // Totens de autoatendimento (decisão 0066, PR T1a, H35): sócios, administrador e programador. Corpo vazio (cadastrar recusa
+  // sem o nome) e alvo inexistente: nada muda.
+  { metodo: "GET", caminho: "/api/totens", acao: "totens.gerenciar", chamar: (c) => r.verTotens(req("/api/totens", "GET", c)) },
+  { metodo: "POST", caminho: "/api/totens", acao: "totens.gerenciar", chamar: (c) => r.novoTotem(req("/api/totens", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/totens/[id]/codigo", acao: "totens.gerenciar", chamar: (c) => r.novoCodigoDoTotem(req(`/api/totens/${INEXISTENTE}/codigo`, "POST", c, {}), { id: INEXISTENTE }) },
+  { metodo: "POST", caminho: "/api/totens/[id]/revogar", acao: "totens.gerenciar", chamar: (c) => r.revogarOTotem(req(`/api/totens/${INEXISTENTE}/revogar`, "POST", c, {}), { id: INEXISTENTE }) },
   // Estoque (E09, decisão 0027). AREA = cuidar de alguma área (cozinha ou salão).
   { metodo: "GET", caminho: "/api/estoque", ...AREA, chamar: (c) => r.verPainelDoEstoque(req("/api/estoque?area=inventada", "GET", c)) },
   { metodo: "GET", caminho: "/api/estoque/item", ...AREA, chamar: (c) => r.verItemDoEstoque(req(`/api/estoque/item?ingredienteId=${INEXISTENTE}`, "GET", c)) },
