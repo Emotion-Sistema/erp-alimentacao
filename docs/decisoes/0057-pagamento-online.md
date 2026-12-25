@@ -232,6 +232,37 @@ O revisor bloqueou a primeira versão. Corrigido:
   - o código da homologação;
   - o treino pagando pelo simulador.
 
+### Portão 3 (25/12/2026): a loja não confirma pagamento; a chave do carrinho só como resumo (migração 0132)
+Revisão de segurança da área pública, parte A, achados M2 e M5.
+
+**M2. Quem confirma o pagamento online:** só o aviso assinado do provedor (a rota da gestão) e a consulta ao provedor
+pelo worker. O processo da loja (papel `erp_loja`), o único exposto à internet, não confirma nada.
+- Antes, a loja chamava a confirmação em dois lugares: a consulta do cartão logo depois de cobrar e o "Simular pagamento"
+  da homologação. Com a loja comprometida, um pagamento inventado punha o pedido na cozinha de graça (sonda S3).
+- Agora a loja só **pede a conferência** (`loja_pagamento.conferir_pedido_em`) e espera a resposta. O worker olha os
+  pedidos de conferência a cada segundo, consulta o provedor e confirma pelo mesmo caminho de sempre. Ao responder, ele
+  limpa o pedido.
+- A tela continua igual para o cliente:
+  - o cartão aprovado já volta "pago" no "Pagar" quando o worker responde a tempo (até o tempo do provedor mais 3 s);
+  - senão, a tela mostra "Estamos confirmando o pagamento" e o link continua perguntando até o worker confirmar;
+  - o "Simular pagamento" paga só no banco simulado (sem assinar aviso) e o worker confirma pela consulta.
+- O banco recusa, quando quem grava é a loja ou o totem (gatilho `loja_pagamento_a_loja_nao_confirma`):
+  - a cobrança criada fora de "criando";
+  - o "pago", o "a devolver" e o "devolvido";
+  - qualquer gravação do pagamento do provedor (identificador, valor pago, hora) e da hora da consulta.
+  Sem o "pago", o gatilho da rodada (0077) não deixa o pedido ir para a cozinha.
+- A loja perdeu o acesso ao registro dos avisos (`pix_aviso`). Com a inserção, ela gravaria um "já tratado" falso e o
+  aviso verdadeiro viraria "repetido".
+
+**M5. A chave do carrinho não é a senha do pedido:**
+- em `loja_pedido.chave` fica só o resumo SHA-256 da chave (`loja_chave_resumo`, o mesmo do código). Os pedidos que já
+  existiam passaram ao resumo na migração;
+- o "Pagar" repetido só devolve o pedido (com link novo) com o MESMO corpo e a mesma conta. Fica gravado o resumo do corpo
+  (`loja_pedido.corpo_resumo`), calculado no servidor com a chave em texto, sem o token do cartão nem o código de teste.
+  Outro corpo, outra conta ou um pedido de antes da 0132 recebe 409 sem nenhum dado e sem link (sonda S2);
+- o link vencido continua com a resposta "carrinho encerrado" (a loja troca a chave), antes da conferência do corpo;
+- no máximo 5 links novos a cada 10 minutos por pedido pelo "Pagar" repetido, além do teto de 20.
+
 ## Hipóteses para o "ok" do responsável
 
 **Aprovadas pelo responsável em 15/12/2026** ("ok" na página de andamento).

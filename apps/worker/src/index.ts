@@ -43,7 +43,7 @@ import { conferirCobrancasPix, provedorPixDoAmbiente } from "@erp/dominio";
 import { emissorFiscalDoAmbiente, rodarFiscal } from "@erp/dominio";
 import { BATIDA_A_CADA_MS, baterCoracao, PROCESSO_WORKER } from "@erp/dominio";
 import { conferirTreinoAoLigar } from "@erp/dominio";
-import { conferirPagamentosOnline, limparDadosCurtosDaLoja, marcarCodigosDaLojaVencidos, processarDevolucoesOnline, provedorCartaoDoAmbiente, rodarCadaTarefa, tarefasDoClubeNoWorker } from "@erp/dominio";
+import { conferirPagamentosOnline, conferirPagamentosPedidos, limparDadosCurtosDaLoja, marcarCodigosDaLojaVencidos, processarDevolucoesOnline, provedorCartaoDoAmbiente, rodarCadaTarefa, tarefasDoClubeNoWorker } from "@erp/dominio";
 import { chavesDoWebPush } from "@erp/dominio";
 import { rodarOfertasDoClube } from "@erp/dominio/clube-avisos-envio";
 import { rodarAvisosDaLoja } from "@erp/dominio/loja-avisos-envio";
@@ -328,6 +328,30 @@ function voltaDoOnline() {
 }
 const relogioDoOnline = setInterval(voltaDoOnline, ONLINE_A_CADA_MS);
 
+// A conferência PEDIDA pela loja (Portão 3, M2): o cartão logo depois de cobrar e o "Simular pagamento" da homologação. A
+// loja não confirma pagamento (o banco recusa o "pago" gravado por ela): ela pede, e o worker consulta o provedor e confirma
+// pelo mesmo caminho da conferência de cima. A cada segundo (a loja espera a resposta para mostrar o pedido pago), num
+// temporizador próprio; nunca duas voltas juntas.
+const PEDIDAS_A_CADA_MS = 1_000;
+let pedidasEmAndamento: Promise<void> | null = null;
+let erroDasPedidas = { texto: "", em: 0 };
+function voltaDasPedidas() {
+  if (saindo || pedidasEmAndamento) return;
+  pedidasEmAndamento = conferirPagamentosPedidos(db, pix.provedor, { cartao: cartao.provedor })
+    .then((r) => {
+      if (r.pagas > 0 || r.semProvedor > 0) log(r.semProvedor > 0 ? "erro" : "info", "conferências pedidas pela loja", r);
+    })
+    .catch((erro: unknown) => {
+      const texto = erro instanceof Error ? erro.message : String(erro);
+      if (texto !== erroDasPedidas.texto || Date.now() - erroDasPedidas.em > 60_000) {
+        log("erro", "falha nas conferências pedidas pela loja", { erro: texto });
+        erroDasPedidas = { texto, em: Date.now() };
+      }
+    })
+    .finally(() => (pedidasEmAndamento = null));
+}
+const relogioDasPedidas = setInterval(voltaDasPedidas, PEDIDAS_A_CADA_MS);
+
 // Devolução automática dos pagamentos online (E27 parte 2, decisão 0058): a cada 30 s, num temporizador próprio, as
 // devoluções na hora marcada são pedidas ao provedor (Pix e cartão), uma de cada vez. Nunca duas voltas juntas neste
 // worker; dois workers juntos não devolvem duas vezes (a devolução fica "ocupada" e a chave de idempotência do provedor).
@@ -486,6 +510,7 @@ for (const sinal of ["SIGINT", "SIGTERM"] as const) {
     clearInterval(relogioDoFinanceiro);
     clearInterval(relogioDoPix);
     clearInterval(relogioDoOnline);
+    clearInterval(relogioDasPedidas);
     clearInterval(relogioDasDevolucoes);
     clearInterval(relogioDoFiscal);
     clearInterval(relogioDaLimpezaDaLoja);
@@ -500,6 +525,7 @@ for (const sinal of ["SIGINT", "SIGTERM"] as const) {
       financeiroEmAndamento,
       pixEmAndamento,
       onlineEmAndamento,
+      pedidasEmAndamento,
       devolucoesEmAndamento,
       fiscalEmAndamento,
       limpezaEmAndamento,

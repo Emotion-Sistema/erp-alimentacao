@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Request } from "@playwright/test";
 import { BANCO, CODIGO_DO_SIMULADOR, URL_LOJA } from "./playwright.config";
 import { abrirLojaParaOTeste, consultar, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
 
@@ -351,8 +351,15 @@ test("conta: a sessão termina por fora (Sair de todos em outro aparelho) e os l
  * por exemplo. Devolve a chave antiga. Só no banco de teste: a data recua sem os gatilhos.
  */
 async function carrinhoComChaveVencida(page: Page, nome: string, telefone: string): Promise<string> {
+  // A chave em texto só existe no aparelho (no banco, só o resumo; Portão 3, M5): pega a que foi no "Pagar".
+  let chave = "";
+  const pegar = (r: Request) => {
+    if (r.method() === "POST" && new URL(r.url()).pathname === "/api/loja/pedir") chave = (r.postDataJSON() as { chave: string }).chave;
+  };
+  page.on("request", pegar);
   const antigo = await pedirEPagar(page, { receber: "retirada", nome, telefone });
-  const chave = consultar(`SELECT chave FROM loja_pedido WHERE pedido_id = ${antigo}`);
+  page.off("request", pegar);
+  expect(chave).toMatch(/^[A-Za-z0-9_-]{20,100}$/);
   sql(`SET session_replication_role = replica; UPDATE loja_pedido SET criado_em = criado_em - interval '8 days' WHERE pedido_id = ${antigo};`);
   await page.goto(URL_LOJA + "/cardapio");
   await produto(page, "X-Bacon").getByRole("button", { name: "Adicionar X-Bacon" }).click();
@@ -390,7 +397,7 @@ test("'Pagar' com a chave de um carrinho cujo pedido já não vale: aviso, a loj
   await expect(page).toHaveURL(/\/pedido\/[A-Za-z0-9_-]{43}$/);
   await expect(page.getByTestId("situacao-do-pedido")).toHaveText("Aguardando o pagamento");
   expect(Number(pedidos())).toBe(Number(antes) + 1);
-  expect(consultar(`SELECT count(*) FROM loja_pedido WHERE chave = '${nova}'`)).toBe("1");
+  expect(consultar(`SELECT count(*) FROM loja_pedido WHERE chave = loja_chave_resumo('${nova}')`)).toBe("1");
 });
 
 test("a troca da chave usa o CÓDIGO da resposta, não o texto: com outra mensagem e o mesmo motivo, a chave troca", async ({ page }) => {

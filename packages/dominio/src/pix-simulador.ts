@@ -159,7 +159,16 @@ export class ProvedorPixSimulado implements ProvedorPix {
    * pagamento) e recusa cobrança vencida. `valorCentavos` diferente existe só para testar o alerta.
    */
   async pagar(txid: string, opcoes: { valorCentavos?: number } = {}): Promise<{ pagamento: PagamentoDoProvedor; aviso: AvisoRecebido }> {
-    const pagamento = await this.db.transaction().execute(async (trx) => {
+    const pagamento = await this.pagarNoBanco(txid, opcoes);
+    return { pagamento, aviso: this.assinarAviso([pagamento]) };
+  }
+
+  /**
+   * Só o pagamento no banco simulado, sem montar o aviso (sem o segredo): o "Simular pagamento" da loja pública (Portão 3,
+   * M2). Quem confirma o pedido é a consulta do worker, como num aviso perdido; a loja não assina nem trata aviso.
+   */
+  async pagarNoBanco(txid: string, opcoes: { valorCentavos?: number } = {}): Promise<PagamentoDoProvedor> {
+    return this.db.transaction().execute(async (trx) => {
       const c = (
         await sql<{ valor: number; vencida: boolean }>`SELECT valor_centavos AS valor, expira_em < clock_timestamp() AS vencida FROM pix_simulador_cobranca WHERE txid = ${txid} FOR UPDATE`.execute(trx)
       ).rows[0];
@@ -172,7 +181,6 @@ export class ProvedorPixSimulado implements ProvedorPix {
         RETURNING id_pagamento, pago_em`.execute(trx);
       return { idPagamento: r.rows[0]!.id_pagamento, txid, valorCentavos: opcoes.valorCentavos ?? c.valor, pagoEm: r.rows[0]!.pago_em };
     });
-    return { pagamento, aviso: this.assinarAviso([pagamento]) };
   }
 
   /** Devolução (E27 parte 2): o banco simulado devolve até o valor pago, uma vez por chave. */

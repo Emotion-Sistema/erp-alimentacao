@@ -4,10 +4,14 @@
  * - "Pagar": UMA transação confere tudo de novo, sem a memória da revisão (loja aberta, horário, área, mínimo, limite por
  *   faixa, preço, desconto e o estoque exato pela reserva da rodada inteira). Ela grava o pedido aguardando pagamento,
  *   a reserva de estoque com prazo e a cobrança em "criando". Depois o provedor gera o Pix, fora da transação.
- *   A chave do carrinho é a idempotência: clique duplo, recarregar e repetir devolvem o mesmo pedido.
- * - Confirmação: SÓ um aviso autêntico do provedor (ou a conferência do worker, que consulta o provedor) libera o pedido.
- *   Numa transação: a reserva vira consumo (uma baixa), os tickets e a outbox (o envio da rodada), o Pago sem caixa e o
- *   "quitada" (que pede a nota fiscal). O aviso repetido não faz nada. A tela do cliente só lê.
+ *   A chave do carrinho é a idempotência: clique duplo, recarregar e repetir (com o MESMO corpo) devolvem o mesmo pedido.
+ *   No banco fica só o resumo da chave e o resumo do corpo (Portão 3, M5): corpo diferente com a mesma chave recebe 409,
+ *   sem nenhum dado do pedido.
+ * - Confirmação: SÓ um aviso autêntico do provedor (a rota da gestão) ou a conferência do worker, que consulta o provedor,
+ *   libera o pedido. Numa transação: a reserva vira consumo (uma baixa), os tickets e a outbox (o envio da rodada), o Pago
+ *   sem caixa e o "quitada" (que pede a nota fiscal). O aviso repetido não faz nada. A tela do cliente só lê.
+ *   A loja pública NUNCA confirma (Portão 3, M2; o banco recusa o "pago" gravado pelo papel dela, migração 0132): no cartão
+ *   logo depois de cobrar e no "Simular pagamento" ela só PEDE a conferência ao worker e espera a resposta dele.
  * - Pagou e não dá para fazer (faltou insumo, a loja fechou, valor diferente, pagou depois de vencer): nada vai para a
  *   cozinha, o pagamento fica "estorno_pendente" e um alerta avisa quem cuida do caixa. A devolução pela porta é da
  *   parte 2.
@@ -56,7 +60,7 @@ import { pareceNumeroDeCartao, type ProvedorCartao } from "./cartao-provedor";
 import { sorteioDoSimulador } from "./simulador-devolucao";
 import { validar } from "./loja-online-esquemas";
 import { enviarRodadaNaTrx, inserirItem, reservarRodadaNaTrx, travarPedido } from "./pedidos";
-import { comLimite, ESPERA_DO_PROVEDOR_MS, tratarAvisoPix, tratarPagamentoPix } from "./pix";
+import { comLimite, ESPERA_DO_PROVEDOR_MS, tratarPagamentoPix } from "./pix";
 import { codigoDoErro, conferirCobrancaCriada, validadeDoPixEmMinutos, type PagamentoDoProvedor, type ProvedorDePagamento, type ProvedorPix } from "./pix-provedor";
 import { ProvedorPixSimulado } from "./pix-simulador";
 import { calcularPrecoDoItem } from "./preco-do-item";
@@ -151,6 +155,44 @@ export function naEntregaRecusadoPeloBanco(e: unknown): string | null {
 export const precoForaDoCardapio = (e: unknown): boolean =>
   !!e && typeof e === "object" && (e as { code?: unknown }).code === "23514" && /não é o do cardápio do delivery/.test(String((e as { message?: unknown }).message));
 const iguais = (a: string, b: string) => timingSafeEqual(createHash("sha256").update(a).digest(), createHash("sha256").update(b).digest());
+
+// ---------------------------------------------------------------- a chave do carrinho (Portão 3, M5; migração 0132)
+
+/**
+ * O resumo da chave do carrinho, o único gravado em loja_pedido.chave (o banco calcula o mesmo em loja_chave_resumo): quem lê
+ * o banco ou um backup não tira dele a chave que está no aparelho. SHA-256 em base64url (43 letras).
+ */
+export const resumoDaChaveDoCarrinho = (chave: string) => createHash("sha256").update(`loja_pedido_chave:${chave}`, "utf8").digest("base64url");
+
+/** O valor com as chaves dos objetos em ordem (o mesmo corpo escrito em outra ordem dá o mesmo resumo). */
+function emOrdem(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(emOrdem);
+  if (v && typeof v === "object") return Object.fromEntries(Object.keys(v).sort().map((k) => [k, emOrdem((v as Record<string, unknown>)[k])]));
+  return v;
+}
+
+/**
+ * O resumo do corpo do "Pagar" (já validado): tudo o que define o pedido, mais a conta logada (do cookie, no servidor), sem
+ * a chave, o token do cartão e o código de teste (o mesmo pedido tentado de novo pode vir com outro token). Com a chave em
+ * texto no resumo: sem ela, o resumo não serve para adivinhar o nome, o telefone ou o endereço.
+ */
+export function resumoDoCorpoDoPagar(chave: string, contaId: number | null, corpo: Record<string, unknown>): string {
+  const { chave: _chave, cartaoToken: _token, codigoDeTeste: _codigo, ...resto } = corpo;
+  void _chave;
+  void _token;
+  void _codigo;
+  return createHash("sha256").update(`loja_pedido_corpo:${chave}:${contaId ?? "convidado"}:${JSON.stringify(emOrdem(resto))}`, "utf8").digest("base64url");
+}
+
+/** A mesma chave com outro corpo (ou um pedido de antes da 0132, sem o resumo do corpo): 409 sem nenhum dado do pedido. */
+export const PAGAR_REPETIDO_DIFERENTE =
+  "Este carrinho já virou um pedido com outros dados. Abra o link do pedido que apareceu na tela, ou apague o carrinho deste aparelho para montar outro.";
+/**
+ * Links novos pelo "Pagar" repetido do mesmo carrinho: no máximo 5 a cada 10 minutos (o toque duplo, recarregar e a
+ * internet que caiu cabem com folga), além do teto de 20 por pedido (LINKS_POR_PEDIDO).
+ */
+export const LINKS_DO_PAGAR_REPETIDO = { porJanela: 5, janelaMinutos: 10 } as const;
+const PEDIDO_JA_FEITO = "Este pedido já foi feito. Abra o link do pedido que apareceu na tela.";
 
 // ---------------------------------------------------------------- o ator técnico
 
@@ -264,7 +306,14 @@ type LinhaDoPagamento = {
 export async function pagarPedidoOnline(
   db: Banco,
   dados: unknown,
-  opcoes: { contaId: number | null; ip?: string | null; esperaDoProvedorMs?: number; env?: AmbienteDoSimulador },
+  opcoes: {
+    contaId: number | null;
+    ip?: string | null;
+    esperaDoProvedorMs?: number;
+    env?: AmbienteDoSimulador;
+    /** Só nos testes e no treino: faz o papel do worker na conferência pedida pelo cartão (ConferenciaPedida). */
+    conferencia?: ConferenciaPedida;
+  },
   pix: ProvedorPix | null,
   cartao: ProvedorCartao | null = null,
 ): Promise<RespostaDoPagar> {
@@ -294,16 +343,26 @@ export async function pagarPedidoOnline(
 
   // O preço que o código calculou para cada item no "Pagar" (para saber, se o banco recusar o preço, se o cardápio mudou).
   const precosDoCodigo: { produtoId: number; escolha: EscolhaDoItem; unitarioCentavos: number }[] = [];
+  // No banco, só os resumos da chave e do corpo (Portão 3, M5).
+  const chaveNoBanco = resumoDaChaveDoCarrinho(d.chave);
+  const corpoResumo = resumoDoCorpoDoPagar(d.chave, opcoes.contaId, d);
   const criado = await db.transaction().execute(async (trx) => {
-    // 1. A chave do carrinho: a mesma chave devolve o mesmo pedido (nada novo gravado).
+    // 1. A chave do carrinho: a mesma chave com o MESMO corpo devolve o mesmo pedido (nada novo gravado além do link).
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`loja_pedido:${d.chave}`}))`.execute(trx);
-    const ja = (await sql<{ id: number; links: number; vale: boolean }>`
-      SELECT o.id, (SELECT count(*)::int FROM loja_pedido_link l WHERE l.loja_pedido_id = o.id) AS links, ${linkVale()} AS vale
-      FROM loja_pedido o WHERE o.chave = ${d.chave}`.execute(trx)).rows[0];
+    const ja = (await sql<{ id: number; links: number; recentes: number; vale: boolean; corpo: string | null }>`
+      SELECT o.id, (SELECT count(*)::int FROM loja_pedido_link l WHERE l.loja_pedido_id = o.id) AS links,
+        (SELECT count(*)::int FROM loja_pedido_link l WHERE l.loja_pedido_id = o.id
+           AND l.criado_em > clock_timestamp() - make_interval(mins => ${LINKS_DO_PAGAR_REPETIDO.janelaMinutos})) AS recentes,
+        ${linkVale()} AS vale, o.corpo_resumo AS corpo
+      FROM loja_pedido o WHERE o.chave = ${chaveNoBanco}`.execute(trx)).rows[0];
     if (ja) {
-      // O link desse pedido já não vale (revisão do PR 344, M1): nada de link novo que não abre; a loja troca a chave.
+      // O link desse pedido já não vale (revisão do PR 344, M1): nada de link novo que não abre; a loja troca a chave (sem
+      // nenhum dado do pedido: vale para qualquer corpo).
       if (!ja.vale) throw new ErroDeRegra("conflito", CARRINHO_JA_VIROU_PEDIDO, { motivo: MOTIVO_CARRINHO_ENCERRADO });
-      if (ja.links >= LINKS_POR_PEDIDO) throw new ErroDeRegra("conflito", "Este pedido já foi feito. Abra o link do pedido que apareceu na tela.");
+      // Só a chave não basta (Portão 3, M5): outro corpo (outro nome, outra entrega, outro total), outra conta ou um pedido de
+      // antes da 0132 recebe 409 sem nenhum dado do pedido e sem link novo.
+      if (ja.corpo === null || !iguais(ja.corpo, corpoResumo)) throw new ErroDeRegra("conflito", PAGAR_REPETIDO_DIFERENTE);
+      if (ja.links >= LINKS_POR_PEDIDO || ja.recentes >= LINKS_DO_PAGAR_REPETIDO.porJanela) throw new ErroDeRegra("conflito", PEDIDO_JA_FEITO);
       await sql`INSERT INTO loja_pedido_link (resumo, loja_pedido_id) VALUES (${resumoDoSegredo(acompanhar)}, ${ja.id})`.execute(trx);
       return null;
     }
@@ -400,13 +459,13 @@ export async function pagarPedidoOnline(
       await sql<{ id: number }>`
         INSERT INTO loja_pedido (pedido_id, chave, ip_resumo, conta_id, receber, bairro_id, subtotal_centavos, taxa_entrega_centavos,
           desconto_centavos, desconto_tipo, total_centavos, convenio_id, convenio_pessoa_id, fatura_centavos, clube_versao_id,
-          clube_pontos, clube_pontos_versao_id, resgate_pontos, resgate_centavos, clube_presente_id)
-        VALUES (${pedidoId}, ${d.chave}, ${ipResumo}, ${opcoes.contaId}, ${rev.receber}, ${rev.receber === "entrega" ? rev.bairro!.id : null},
+          clube_pontos, clube_pontos_versao_id, resgate_pontos, resgate_centavos, clube_presente_id, corpo_resumo)
+        VALUES (${pedidoId}, ${chaveNoBanco}, ${ipResumo}, ${opcoes.contaId}, ${rev.receber}, ${rev.receber === "entrega" ? rev.bairro!.id : null},
           ${rev.subtotalCentavos}, ${rev.taxaEntregaCentavos}, ${rev.descontoCentavos}, ${rev.desconto?.tipo ?? null}, ${rev.totalCentavos},
           ${convenio?.convenioId ?? null}, ${convenio?.pessoaId ?? null}, ${rev.faturaEmpresaCentavos},
           ${rev.desconto?.tipo === "clube" ? (clube?.versaoId ?? null) : null},
           ${naEntrega ? 0 : (pontos?.pontos ?? 0)}, ${naEntrega ? null : (pontos?.versaoId ?? null)}, ${troca.pontos}, ${troca.centavos},
-          ${rev.desconto?.tipo === "presente" ? (presente?.presenteId ?? null) : null})
+          ${rev.desconto?.tipo === "presente" ? (presente?.presenteId ?? null) : null}, ${corpoResumo})
         RETURNING id`.execute(trx)
     ).rows[0]!.id;
     await sql`INSERT INTO loja_pedido_link (resumo, loja_pedido_id) VALUES (${resumoDoSegredo(acompanhar)}, ${lojaPedidoId})`.execute(trx);
@@ -511,7 +570,7 @@ export async function pagarPedidoOnline(
   // 8. Fora da transação: o provedor gera a cobrança. Falhou: nada foi cobrado, a reserva é solta e o pedido cancelado.
   if (criado && "semCobranca" in criado) {
     // Nada foi cobrado online (a empresa paga tudo na fatura, ou o cliente paga na entrega): o pedido já está na cozinha.
-  } else if (criado && forma === "cartao") await cobrarNoCartao(db, cartao!, { ...criado, referencia: criado.referencia! }, d.cartaoToken!, validadeMin, opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS);
+  } else if (criado && forma === "cartao") await cobrarNoCartao(db, cartao!, { ...criado, referencia: criado.referencia! }, d.cartaoToken!, validadeMin, opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS, opcoes.conferencia);
   else if (criado && pix) {
     try {
       const c = await comLimite(
@@ -540,12 +599,46 @@ export async function pagarPedidoOnline(
 }
 
 /**
- * Cartão, fora da transação do "Pagar": cobra o token com a nossa referência e, logo depois, CONSULTA o provedor
- * (servidor a servidor): só a consulta (ou o aviso assinado) confirma. Recusado pela operadora: nada cobrado, a reserva é
- * solta. Sem resposta ao cobrar e o provedor não confirma nem nega (referência ainda desconhecida, consulta sem
- * resposta): o pagamento fica INCERTO (revisão da parte 2): o pedido não é feito e o cliente lê "Não conseguimos confirmar
- * o pagamento. Se for cobrado, o valor volta automaticamente"; o worker continua consultando e, cobrado, devolve. Nunca
- * "nada foi cobrado" sem o provedor dizer.
+ * Quem faz o papel do worker quando a loja pede a conferência (o cartão logo depois de cobrar, o "Simular pagamento"): nos
+ * testes e no treino, a conferência direta (conferirPagamentoPedido) pela conexão do WORKER; na loja de verdade, ninguém
+ * (a loja espera o worker responder, esperarAConferencia). A loja nunca confere sozinha (Portão 3, M2).
+ */
+export type ConferenciaPedida = (pagamentoId: number, esperaDoProvedorMs: number) => Promise<unknown>;
+/** Folga além da espera do provedor para o worker pegar a conferência pedida (ele olha a cada segundo). */
+export const FOLGA_DA_CONFERENCIA_MS = 3_000;
+/** A conferência pedida pela loja vale por este tempo; depois, fica para a conferência normal do worker (a cada 30 s). */
+export const CONFERENCIA_PEDIDA_VALE_MINUTOS = 10;
+
+/**
+ * A loja pede ao worker que consulte o provedor AGORA (Portão 3, M2): a loja só marca o pedido; quem consulta e confirma é
+ * o worker. Só da cobrança ainda aberta.
+ */
+export async function pedirConferencia(db: Banco, pagamentoId: number): Promise<void> {
+  await sql`UPDATE loja_pagamento SET conferir_pedido_em = clock_timestamp() WHERE id = ${pagamentoId} AND estado IN ('criando', 'aguardando')`.execute(db);
+}
+
+/**
+ * Espera o worker responder a conferência pedida (ele limpa o pedido ao responder) ou a cobrança sair de "criando" e
+ * "aguardando" (o aviso assinado pode chegar antes), até `ms`. Só lê.
+ */
+export async function esperarAConferencia(db: Banco, pagamentoId: number, ms: number, passoMs = 150): Promise<void> {
+  const fim = Date.now() + ms;
+  for (;;) {
+    const r = (await sql<{ estado: string; pedida: boolean }>`
+      SELECT estado, conferir_pedido_em IS NOT NULL AS pedida FROM loja_pagamento WHERE id = ${pagamentoId}`.execute(db)).rows[0];
+    if (!r || !r.pedida || (r.estado !== "criando" && r.estado !== "aguardando") || Date.now() >= fim) return;
+    await new Promise((ok) => setTimeout(ok, passoMs));
+  }
+}
+
+/**
+ * Cartão, fora da transação do "Pagar": cobra o token com a nossa referência e PEDE ao worker a consulta ao provedor
+ * (servidor a servidor): só a consulta do worker (ou o aviso assinado, na gestão) confirma; a loja não confirma nada
+ * (Portão 3, M2). Recusado pela operadora na hora: nada cobrado, a reserva é solta. Sem resposta ao cobrar e o worker não
+ * achou a cobrança no provedor (referência ainda desconhecida, consulta sem resposta, ou o worker não respondeu a tempo): o
+ * pagamento fica INCERTO (revisão da parte 2): o pedido não é feito e o cliente lê "Não conseguimos confirmar o pagamento.
+ * Se for cobrado, o valor volta automaticamente"; o worker continua consultando e, cobrado, devolve. Nunca "nada foi
+ * cobrado" sem o provedor dizer.
  */
 async function cobrarNoCartao(
   db: Banco,
@@ -554,6 +647,7 @@ async function cobrarNoCartao(
   token: string,
   validadeMin: number,
   espera: number,
+  conferencia?: ConferenciaPedida,
 ): Promise<void> {
   let resposta: "processando" | "recusada" | "sem_resposta";
   try {
@@ -573,11 +667,18 @@ async function cobrarNoCartao(
   }
   // A operadora recebeu: espera a confirmação (o aviso pode até já ter chegado e liberado o pedido).
   if (resposta === "processando") await sql`UPDATE loja_pagamento SET estado = 'aguardando' WHERE id = ${criado.pagamentoId} AND estado = 'criando'`.execute(db);
-  const r = await conferirUmPagamentoOnline(db, criado.pagamentoId, cartao, espera);
-  // Só quando o encerramento de fato mudou o estado: o aviso assinado pode ter chegado no meio e pago o pedido (então a
-  // tela mostra o pedido como está). A tela fica no carrinho com a frase certa (o mesmo carrinho leva ao mesmo pedido).
-  if (resposta === "sem_resposta" && r !== "paga" && r !== "recusada" && r !== "ativa" && (await encerrarSemPagamento(db, criado.pagamentoId, "incerto", "sem_confirmacao")))
-    throw new ErroDeRegra("conflito", CARTAO_NAO_CONFIRMADO);
+  // A consulta ao provedor é do worker: a loja pede e espera a resposta (o provedor tem `espera` para responder a ele).
+  await pedirConferencia(db, criado.pagamentoId);
+  if (conferencia) await conferencia(criado.pagamentoId, espera);
+  else await esperarAConferencia(db, criado.pagamentoId, espera + FOLGA_DA_CONFERENCIA_MS);
+  // Sem resposta ao cobrar e o provedor (pelo worker) não confirmou, não recusou e nem disse que conhece a cobrança (ela
+  // continua em "criando"): incerto. Só quando o encerramento de fato mudou o estado: o aviso assinado pode ter chegado no
+  // meio e pago o pedido (então a tela mostra o pedido como está). A tela fica no carrinho com a frase certa (o mesmo
+  // carrinho leva ao mesmo pedido).
+  if (resposta === "sem_resposta") {
+    const estado = (await sql<{ estado: string }>`SELECT estado FROM loja_pagamento WHERE id = ${criado.pagamentoId}`.execute(db)).rows[0]?.estado;
+    if (estado === "criando" && (await encerrarSemPagamento(db, criado.pagamentoId, "incerto", "sem_confirmacao"))) throw new ErroDeRegra("conflito", CARTAO_NAO_CONFIRMADO);
+  }
 }
 
 /**
@@ -1063,11 +1164,74 @@ export async function conferirPagamentosOnline(
   return r;
 }
 
+/**
+ * UMA conferência pedida pela loja (Portão 3, M2): consulta o provedor da cobrança e trata o que achou pelo mesmo caminho
+ * da conferência normal (pago: libera para a cozinha; recusado: encerra). Depois, responde à loja (limpa o pedido de
+ * conferência, só o que já estava pedido antes da consulta). Do worker; nos testes e no treino, a ConferenciaPedida.
+ * Nulo: a cobrança não existe, não está aberta, ou o provedor dela não está ligado aqui (o pedido fica para quem tem).
+ */
+export async function conferirPagamentoPedido(
+  db: Banco,
+  pagamentoId: number,
+  provedores: { pix?: ProvedorDePagamento | null; cartao?: ProvedorDePagamento | null },
+  espera = ESPERA_DO_PROVEDOR_MS,
+): Promise<Awaited<ReturnType<typeof conferirUmPagamentoOnline>> | null> {
+  const lp = (
+    // A hora do pedido em texto (com os microssegundos): a resposta limpa só o pedido que já existia antes da consulta.
+    await sql<{ provedor: string; aberta: boolean; pedido: string | null }>`
+      SELECT provedor, estado IN ('criando', 'aguardando') AS aberta, conferir_pedido_em::text AS pedido FROM loja_pagamento WHERE id = ${pagamentoId}`.execute(db)
+  ).rows[0];
+  if (!lp) return null;
+  const responder = () =>
+    sql`UPDATE loja_pagamento SET conferir_pedido_em = NULL WHERE id = ${pagamentoId} AND conferir_pedido_em <= ${lp.pedido}::timestamptz`.execute(db);
+  if (!lp.aberta) {
+    await responder();
+    return null;
+  }
+  const prov = [provedores.pix, provedores.cartao].find((x) => x && x.nome === lp.provedor) ?? null;
+  if (!prov) return null;
+  try {
+    return await conferirUmPagamentoOnline(db, pagamentoId, prov, espera);
+  } finally {
+    await responder();
+  }
+}
+
+/**
+ * As conferências pedidas pela loja (Portão 3, M2), a cada segundo no worker: o cartão logo depois de cobrar e o "Simular
+ * pagamento" da homologação. Cada uma consultada uma vez por pedido (a mesma cobrança, no máximo a cada 2 s); o pedido
+ * velho (mais de 10 minutos) ou de cobrança já encerrada só é limpo. O resto fica para a conferência normal (a cada 30 s).
+ */
+export async function conferirPagamentosPedidos(
+  db: Banco,
+  pix: ProvedorPix | null,
+  opcoes: { cartao?: ProvedorCartao | null; esperaDoProvedorMs?: number; porVolta?: number } = {},
+): Promise<{ conferidas: number; pagas: number; semProvedor: number }> {
+  const r = { conferidas: 0, pagas: 0, semProvedor: 0 };
+  await sql`UPDATE loja_pagamento SET conferir_pedido_em = NULL WHERE conferir_pedido_em IS NOT NULL
+    AND (estado NOT IN ('criando', 'aguardando') OR conferir_pedido_em < now() - make_interval(mins => ${CONFERENCIA_PEDIDA_VALE_MINUTOS}))`.execute(db);
+  const lista = (
+    await sql<{ id: number }>`SELECT id FROM loja_pagamento WHERE conferir_pedido_em IS NOT NULL
+      AND (conferida_em IS NULL OR conferida_em < now() - interval '2 seconds') ORDER BY conferir_pedido_em LIMIT ${opcoes.porVolta ?? CONFERENCIA_ONLINE.porVolta}`.execute(db)
+  ).rows;
+  for (const x of lista) {
+    const s = await conferirPagamentoPedido(db, x.id, { pix, cartao: opcoes.cartao ?? null }, opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS);
+    if (s === null) r.semProvedor++;
+    else {
+      r.conferidas++;
+      if (s === "paga") r.pagas++;
+    }
+  }
+  return r;
+}
+
 // ---------------------------------------------------------------- simulador (homologação e treino)
 
 /**
  * "Simular pagamento (teste)" do link de acompanhamento: só com o provedor de SIMULAÇÃO (que nunca liga em produção). O
- * banco simulado paga e manda o aviso ASSINADO pelo caminho de verdade (o mesmo do banco real): a tela não libera nada.
+ * banco simulado recebe o pagamento e a loja PEDE a conferência ao worker, que consulta o banco simulado pelo caminho de
+ * verdade (o mesmo de um aviso perdido) e libera o pedido. A loja não assina nem trata aviso, e a tela não libera nada
+ * (Portão 3, M2).
  */
 export type AmbienteDoSimulador = Partial<Record<"ERP_AMBIENTE" | "ERP_PIX_SIMULADOR_CODIGO", string>>;
 
@@ -1084,24 +1248,28 @@ export async function simularPagamentoOnline(
   env: AmbienteDoSimulador = process.env as AmbienteDoSimulador,
   /** A conta logada de quem simula (o endereço do pedido da conta só vai para ela; decisão 0068, 18/12/2026). */
   contaId: number | null = null,
+  /** Só nos testes e no treino: faz o papel do worker (ConferenciaPedida). Sem ela, a loja espera o worker responder. */
+  opcoes: { conferencia?: ConferenciaPedida; esperaMs?: number } = {},
 ): Promise<PedidoOnlinePublico> {
   if (!(pix instanceof ProvedorPixSimulado) || !pix.simulacao) throw new ErroDeRegra("nao_encontrado", "Não encontrado.");
   if (typeof segredo !== "string" || !FORMATO_DO_SEGREDO.test(segredo)) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
   // Homologação: só quem tem o código de teste (do cofre) simula; sem código configurado, ninguém.
   conferirCodigoDeTeste(codigo, env);
   const lp = (
-    await sql<{ txid: string | null; estado: string }>`
-      SELECT lp.txid, lp.estado FROM loja_pedido_link l JOIN loja_pedido o ON o.id = l.loja_pedido_id JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id
+    await sql<{ id: number; txid: string | null; estado: string }>`
+      SELECT lp.id, lp.txid, lp.estado FROM loja_pedido_link l JOIN loja_pedido o ON o.id = l.loja_pedido_id JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id
       WHERE l.resumo = ${resumoDoSegredo(segredo)} AND ${linkVale()}`.execute(db)
   ).rows[0];
   if (!lp) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
   if (lp.estado !== "aguardando" || !lp.txid) throw new ErroDeRegra("conflito", "Este pedido não está aguardando pagamento.");
-  let aviso;
   try {
-    aviso = (await pix.pagar(lp.txid)).aviso;
+    await pix.pagarNoBanco(lp.txid);
   } catch (e) {
     throw new ErroDeRegra("conflito", e instanceof Error ? e.message : "O banco simulado recusou.");
   }
-  await tratarAvisoPix(db, pix, aviso);
+  // Quem confirma é o worker (a consulta ao banco simulado): a loja pede e espera a resposta (a tela continua perguntando).
+  await pedirConferencia(db, lp.id);
+  if (opcoes.conferencia) await opcoes.conferencia(lp.id, ESPERA_DO_PROVEDOR_MS);
+  else await esperarAConferencia(db, lp.id, opcoes.esperaMs ?? ESPERA_DO_PROVEDOR_MS + FOLGA_DA_CONFERENCIA_MS);
   return (await verPedidoOnline(db, segredo, { simulacao: true, env, contaId }))!;
 }

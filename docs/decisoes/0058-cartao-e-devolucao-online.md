@@ -21,7 +21,8 @@ Fatos:
 - **A nossa referência.** No "Pagar", a cobrança de cartão nasce com uma referência sorteada por nós (`txid`), gravada
   antes de falar com o provedor. Se a resposta do provedor se perder, a consulta pela referência acha a cobrança: o
   dinheiro nunca fica sem dono.
-- **A confirmação é sempre autenticada.** Depois de cobrar, o servidor **consulta** o provedor (servidor a servidor); só a
+- **A confirmação é sempre autenticada.** Depois de cobrar, o servidor **consulta** o provedor (servidor a servidor; desde o
+  Portão 3, M2, quem consulta é o WORKER, a pedido da loja, e a loja só espera a resposta: decisão 0057); só a
   consulta ou o aviso assinado confirmam. A tela nunca confirma. A confirmação usa o mesmo caminho do Pix
   (`tratarPagamentoPix`, idempotente pelo identificador do pagamento): uma baixa, um ticket, o Pago sem caixa.
 - **Recusado pela operadora:** nada cobrado, a reserva é solta, o pedido é cancelado e o cliente fica no carrinho, com

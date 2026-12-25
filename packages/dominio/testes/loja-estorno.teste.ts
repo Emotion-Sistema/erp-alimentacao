@@ -47,10 +47,14 @@ import {
   resolverDevolucaoAMao,
 } from "../src/index";
 import { reservadoAtivo } from "../src/estoque-reserva-saldo";
-import { abrirSempre, atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDeTeste, bancoDoPapel, conferenciaDoWorker, prepararDados } from "./apoio";
 
 let db: Banco;
 let outroDb: Banco;
+/** O worker (papel erp_worker): quem consulta o provedor na conferência pedida pelo cartão (Portão 3, M2). */
+let conferente: Banco;
+/** A conferência pedida pelo cartão, feita pelo worker com o MESMO provedor de teste que a loja usou para cobrar. */
+const confere = (cartaoP: ProvedorCartao | null) => conferenciaDoWorker(conferente, { pix, cartao: cartaoP });
 let socio: Ator;
 let gerente: Ator;
 let cat: number;
@@ -69,6 +73,7 @@ const token = (r: "A" | "R") => `SIMTOK${r}${randomBytes(12).toString("hex")}`;
 beforeAll(async () => {
   db = bancoDeTeste();
   outroDb = bancoDeTeste();
+  conferente = await bancoDoPapel(outroDb, "erp_worker");
   await prepararDados(db);
   await abrirSempre(db);
   socio = await atorDoCargo(db, "gerente_geral");
@@ -86,6 +91,7 @@ afterEach(async () => {
 afterAll(async () => {
   await salvarConfigDaLojaOnline(db, socio, { ...REGRAS, pagamentoOnline: false });
   await abrirSempre(db);
+  await conferente.destroy();
   await outroDb.destroy();
   await db.destroy();
 });
@@ -128,7 +134,7 @@ async function doCarrinho(chave: string) {
   return (
     await sql<{ pagamento: number; pedido: number; estado: string; txid: string | null; motivo: string | null; forma: string }>`
       SELECT lp.id AS pagamento, o.pedido_id AS pedido, lp.estado, lp.txid, lp.motivo, lp.forma FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id
-      WHERE o.chave = ${chave}`.execute(db)
+      WHERE o.chave = loja_chave_resumo(${chave})`.execute(db)
   ).rows[0]!;
 }
 async function efeitos(pedidoId: number) {
@@ -202,7 +208,7 @@ describe("cartão pela porta, com o simulador (E27 parte 2)", () => {
   it("aprovado: só a consulta ao provedor libera; uma baixa, um ticket, o Pago como crédito sem caixa; o token não fica gravado", async () => {
     const b = await base("10");
     const c = comCartao(b.prato, 2);
-    const r = await pagarPedidoOnline(db, c, { contaId: null }, pix, cartao);
+    const r = await pagarPedidoOnline(db, c, { contaId: null, conferencia: confere(cartao) }, pix, cartao);
     expect(r.pedido).toMatchObject({ situacao: "pago", forma: "cartao", totalCentavos: 5000, pix: null });
     const x = await doCarrinho(c.chave);
     expect(x).toMatchObject({ estado: "pago", forma: "cartao" });
@@ -214,7 +220,7 @@ describe("cartão pela porta, com o simulador (E27 parte 2)", () => {
     expect(pg).toEqual({ forma: "credito", sessao_id: null, por: null, bandeira: null });
     // Nenhum lugar do pedido guarda o token (nem o número, que nunca existiu).
     const tudo = (await sql<{ j: string }>`SELECT (SELECT row_to_json(lp)::text FROM loja_pagamento lp WHERE lp.id = ${x.pagamento})
-      || (SELECT row_to_json(o)::text FROM loja_pedido o WHERE o.chave = ${c.chave}) AS j`.execute(db)).rows[0]!.j;
+      || (SELECT row_to_json(o)::text FROM loja_pedido o WHERE o.chave = loja_chave_resumo(${c.chave})) AS j`.execute(db)).rows[0]!.j;
     expect(tudo).not.toContain(c.cartaoToken as string);
     // A confirmação repetida (aviso assinado da operadora) não faz nada.
     const pago = (await cartao.consultarCobranca(x.txid!))!;
@@ -226,7 +232,7 @@ describe("cartão pela porta, com o simulador (E27 parte 2)", () => {
   it("recusado pela operadora: nada cobrado, a reserva solta, o pedido cancelado e o cliente vê 'recusado'", async () => {
     const b = await base("10");
     const c = comCartao(b.prato, 2, "R");
-    const r = await pagarPedidoOnline(db, c, { contaId: null }, pix, cartao);
+    const r = await pagarPedidoOnline(db, c, { contaId: null, conferencia: confere(cartao) }, pix, cartao);
     expect(r.pedido).toMatchObject({ situacao: "recusado", forma: "cartao" });
     expect(r.pedido.texto).toMatch(/recusado e nada foi cobrado/);
     expect(await doCarrinho(c.chave)).toMatchObject({ estado: "falhou", motivo: "cartao_recusado" });
@@ -238,14 +244,14 @@ describe("cartão pela porta, com o simulador (E27 parte 2)", () => {
     const b = await base("10");
     for (const numero of ["4111111111111111", "4111 1111 1111 1111", "5555-5555-5555-4444"]) {
       const c = corpo(b.prato, 1, { forma: "cartao", cartaoToken: numero });
-      expect((await erroDe(pagarPedidoOnline(db, c, { contaId: null }, pix, cartao))).message).toBe(NUMERO_DE_CARTAO_RECUSADO);
-      expect((await sql`SELECT 1 FROM loja_pedido WHERE chave = ${c.chave}`.execute(db)).rows).toHaveLength(0);
+      expect((await erroDe(pagarPedidoOnline(db, c, { contaId: null, conferencia: confere(cartao) }, pix, cartao))).message).toBe(NUMERO_DE_CARTAO_RECUSADO);
+      expect((await sql`SELECT 1 FROM loja_pedido WHERE chave = loja_chave_resumo(${c.chave})`.execute(db)).rows).toHaveLength(0);
     }
-    expect((await erroDe(pagarPedidoOnline(db, corpo(b.prato, 1, { forma: "cartao", cartaoToken: "TOKEN-QUALQUER-123" }), { contaId: null }, pix, cartao))).codigo).toBe("dados_invalidos");
+    expect((await erroDe(pagarPedidoOnline(db, corpo(b.prato, 1, { forma: "cartao", cartaoToken: "TOKEN-QUALQUER-123" }), { contaId: null, conferencia: confere(cartao) }, pix, cartao))).codigo).toBe("dados_invalidos");
     // Cartão sem token, ou Pix com token: formato inválido.
-    expect((await erroDe(pagarPedidoOnline(db, corpo(b.prato, 1, { forma: "cartao" }), { contaId: null }, pix, cartao))).codigo).toBe("dados_invalidos");
-    expect((await erroDe(pagarPedidoOnline(db, corpo(b.prato, 1, { cartaoToken: token("A") }), { contaId: null }, pix, cartao))).codigo).toBe("dados_invalidos");
-    expect((await erroDe(pagarPedidoOnline(db, comCartao(b.prato, 1), { contaId: null }, pix, null))).message).toMatch(/cartão não está disponível/);
+    expect((await erroDe(pagarPedidoOnline(db, corpo(b.prato, 1, { forma: "cartao" }), { contaId: null, conferencia: confere(cartao) }, pix, cartao))).codigo).toBe("dados_invalidos");
+    expect((await erroDe(pagarPedidoOnline(db, corpo(b.prato, 1, { cartaoToken: token("A") }), { contaId: null, conferencia: confere(cartao) }, pix, cartao))).codigo).toBe("dados_invalidos");
+    expect((await erroDe(pagarPedidoOnline(db, comCartao(b.prato, 1), { contaId: null, conferencia: confere(null) }, pix, null))).message).toMatch(/cartão não está disponível/);
     expect(await saldos(b)).toEqual({ F: 10, R: 0, L: 10 });
   });
 
@@ -266,7 +272,7 @@ describe("cartão pela porta, com o simulador (E27 parte 2)", () => {
     };
     const c = comCartao(b.prato, 2);
     try {
-      expect((await erroDe(pagarPedidoOnline(db, c, { contaId: null }, pix, atrasada))).message).toBe(CARTAO_NAO_CONFIRMADO);
+      expect((await erroDe(pagarPedidoOnline(db, c, { contaId: null, conferencia: confere(atrasada) }, pix, atrasada))).message).toBe(CARTAO_NAO_CONFIRMADO);
     } finally {
       console.error = original;
     }
@@ -276,7 +282,7 @@ describe("cartão pela porta, com o simulador (E27 parte 2)", () => {
     expect(x).toMatchObject({ estado: "incerto", motivo: "sem_confirmacao" });
     // O pedido não é feito (a reserva é solta) e o cliente lê a frase certa (o mesmo carrinho leva ao mesmo pedido).
     expect(await saldos(b)).toEqual({ F: 10, R: 0, L: 10 });
-    const tela = await pagarPedidoOnline(db, c, { contaId: null }, pix, cartao);
+    const tela = await pagarPedidoOnline(db, c, { contaId: null, conferencia: confere(cartao) }, pix, cartao);
     expect(tela.pedido).toMatchObject({ situacao: "sem_confirmacao" });
     expect(tela.pedido.texto).toMatch(/Se for cobrado, o valor volta automaticamente/);
     expect(tela.pedido.texto).not.toMatch(/nada foi cobrado/);
@@ -298,7 +304,7 @@ describe("cartão pela porta, com o simulador (E27 parte 2)", () => {
     // 1. Sem resposta e sem consulta: incerto. A operadora não conhece a referência (nunca recebeu): continua incerto até o
     //    prazo (o "desconhecida" não é prova de que não cobrou).
     const c = comCartao(b.prato, 1);
-    expect((await erroDe(pagarPedidoOnline(db, c, { contaId: null }, pix, semResposta))).message).toBe(CARTAO_NAO_CONFIRMADO);
+    expect((await erroDe(pagarPedidoOnline(db, c, { contaId: null, conferencia: confere(semResposta) }, pix, semResposta))).message).toBe(CARTAO_NAO_CONFIRMADO);
     const x = await doCarrinho(c.chave);
     expect(x.estado).toBe("incerto");
     await conferirPagamentosOnline(db, null, { cartao, conferencia: { intervaloSegundos: -1 } });
@@ -313,12 +319,12 @@ describe("cartão pela porta, com o simulador (E27 parte 2)", () => {
     // 2. O provedor diz que recusou: falha sem alerta (o provedor confirmou que não cobrou).
     const c2 = comCartao(b.prato, 1, "R");
     const recusaDepois: ProvedorCartao = { ...semResposta, cobrarCartao: async (e) => (await cartao.cobrarCartao(e), Promise.reject(new Error("caiu"))) };
-    expect((await erroDe(pagarPedidoOnline(db, c2, { contaId: null }, pix, recusaDepois))).message).toBe(CARTAO_NAO_CONFIRMADO);
+    expect((await erroDe(pagarPedidoOnline(db, c2, { contaId: null, conferencia: confere(recusaDepois) }, pix, recusaDepois))).message).toBe(CARTAO_NAO_CONFIRMADO);
     expect((await doCarrinho(c2.chave)).estado).toBe("incerto");
     await conferirPagamentosOnline(db, null, { cartao, conferencia: { intervaloSegundos: -1 } });
     // A recusa da operadora fica gravada como recusa: o cliente lê "cartão recusado, nada foi cobrado".
     expect(await doCarrinho(c2.chave)).toMatchObject({ estado: "falhou", motivo: "cartao_recusado" });
-    expect((await pagarPedidoOnline(db, c2, { contaId: null }, pix, cartao)).pedido).toMatchObject({ situacao: "recusado", texto: expect.stringMatching(/nada foi cobrado/) });
+    expect((await pagarPedidoOnline(db, c2, { contaId: null, conferencia: confere(cartao) }, pix, cartao)).pedido).toMatchObject({ situacao: "recusado", texto: expect.stringMatching(/nada foi cobrado/) });
     // 3. O banco: incerto só no cartão; incerto não vira pago.
     await expect(sql`UPDATE loja_pagamento SET estado = 'pago' WHERE id = ${x.pagamento}`.execute(db)).rejects.toThrow();
     expect(await saldos(b)).toEqual({ F: 10, R: 0, L: 10 });
@@ -328,12 +334,12 @@ describe("cartão pela porta, com o simulador (E27 parte 2)", () => {
     const b = await base("10");
     const c = comCartao(b.prato, 1);
     const travou: ProvedorCartao = { ...cartaoCom(), cobrarCartao: () => new Promise(() => undefined), consultarCobranca: () => new Promise(() => undefined) };
-    expect((await erroDe(pagarPedidoOnline(db, c, { contaId: null, esperaDoProvedorMs: 50 }, pix, travou))).message).toBe(CARTAO_NAO_CONFIRMADO);
+    expect((await erroDe(pagarPedidoOnline(db, c, { contaId: null, esperaDoProvedorMs: 50, conferencia: confere(travou) }, pix, travou))).message).toBe(CARTAO_NAO_CONFIRMADO);
     expect((await doCarrinho(c.chave)).estado).toBe("incerto");
     // Um "gerando" de verdade (o servidor caiu antes de chamar a operadora): o worker não sabe se cobrou: incerto.
     const c2 = comCartao(b.prato, 1);
     const caiu: ProvedorCartao = { ...cartaoCom(), cobrarCartao: () => Promise.reject(new Error("o processo morreu")), consultarCobranca: () => Promise.reject(new Error("fora")) };
-    await erroDe(pagarPedidoOnline(db, c2, { contaId: null }, pix, caiu));
+    await erroDe(pagarPedidoOnline(db, c2, { contaId: null, conferencia: confere(caiu) }, pix, caiu));
     const y = await doCarrinho(c2.chave);
     expect(y.estado).toBe("incerto");
     // O vencido (aguardando, a operadora disse "processando") que a consulta não confirma: incerto, não "expirado".
@@ -343,7 +349,7 @@ describe("cartão pela porta, com o simulador (E27 parte 2)", () => {
       cobrarCartao: async (e) => ({ situacao: "processando" as const, expiraEm: new Date(Date.now() + e.validadeSegundos * 1000) }),
       consultarCobranca: async () => ({ situacao: "ativa" as const }),
     };
-    await pagarPedidoOnline(db, c3, { contaId: null }, pix, processando);
+    await pagarPedidoOnline(db, c3, { contaId: null, conferencia: confere(processando) }, pix, processando);
     expect((await doCarrinho(c3.chave)).estado).toBe("aguardando");
     await conferirPagamentosOnline(db, null, { cartao: processando, conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, margemDeExpiracaoSegundos: -3600 } });
     expect(await doCarrinho(c3.chave)).toMatchObject({ estado: "incerto", motivo: "sem_confirmacao" });
@@ -367,7 +373,7 @@ describe("cartão pela porta, com o simulador (E27 parte 2)", () => {
         },
       };
       const c = comCartao(b.prato, 2);
-      const r = await pagarPedidoOnline(db, c, { contaId: null }, pix, rapido);
+      const r = await pagarPedidoOnline(db, c, { contaId: null, conferencia: confere(rapido) }, pix, rapido);
       await avisoEmCurso;
       const x = await doCarrinho(c.chave);
       expect(x.estado, ordem).toBe("pago");
@@ -391,7 +397,7 @@ describe("cartão pela porta, com o simulador (E27 parte 2)", () => {
       consultarDevolucao: (c) => cartao.consultarDevolucao(c),
     };
     const c = comCartao(b.prato, 1);
-    expect((await pagarPedidoOnline(db, c, { contaId: null }, pix, semConsulta)).pedido.situacao).toBe("aguardando_pagamento");
+    expect((await pagarPedidoOnline(db, c, { contaId: null, conferencia: confere(semConsulta) }, pix, semConsulta)).pedido.situacao).toBe("aguardando_pagamento");
     const x = await doCarrinho(c.chave);
     const s = (await cartao.consultarCobranca(x.txid!))!;
     if (s.situacao !== "paga") throw new Error("o simulador devia ter aprovado");
@@ -406,10 +412,10 @@ describe("cartão pela porta, com o simulador (E27 parte 2)", () => {
     // Homologação: sem o código de teste, nada é gravado.
     const env = { ERP_AMBIENTE: "homologacao", ERP_PIX_SIMULADOR_CODIGO: "codigo-de-teste-ficticio" };
     const c2 = comCartao(b.prato, 1);
-    expect((await erroDe(pagarPedidoOnline(db, c2, { contaId: null, env }, pix, cartao))).codigo).toBe("sem_permissao");
-    expect((await erroDe(pagarPedidoOnline(db, { ...c2, codigoDeTeste: "errado" }, { contaId: null, env }, pix, cartao))).codigo).toBe("sem_permissao");
-    expect((await sql`SELECT 1 FROM loja_pedido WHERE chave = ${c2.chave}`.execute(db)).rows).toHaveLength(0);
-    expect((await pagarPedidoOnline(db, { ...c2, codigoDeTeste: "codigo-de-teste-ficticio" }, { contaId: null, env }, pix, cartao)).pedido.situacao).toBe("pago");
+    expect((await erroDe(pagarPedidoOnline(db, c2, { contaId: null, env, conferencia: confere(cartao) }, pix, cartao))).codigo).toBe("sem_permissao");
+    expect((await erroDe(pagarPedidoOnline(db, { ...c2, codigoDeTeste: "errado" }, { contaId: null, env, conferencia: confere(cartao) }, pix, cartao))).codigo).toBe("sem_permissao");
+    expect((await sql`SELECT 1 FROM loja_pedido WHERE chave = loja_chave_resumo(${c2.chave})`.execute(db)).rows).toHaveLength(0);
+    expect((await pagarPedidoOnline(db, { ...c2, codigoDeTeste: "codigo-de-teste-ficticio" }, { contaId: null, env, conferencia: confere(cartao) }, pix, cartao)).pedido.situacao).toBe("pago");
   });
 
   it("o simulador de cartão nunca liga em produção; outro provedor (não existe ainda) deixa o cartão indisponível", () => {
@@ -601,7 +607,7 @@ describe("cancelar o pedido online pago (gerência; fim da H10)", () => {
   it("depois que a cozinha começou (cartão): o material que não serve vira perda e o dinheiro volta pelo provedor do cartão", async () => {
     const b = await base("10");
     const c = comCartao(b.prato, 2);
-    await pagarPedidoOnline(db, c, { contaId: null }, pix, cartao);
+    await pagarPedidoOnline(db, c, { contaId: null, conferencia: confere(cartao) }, pix, cartao);
     const x = await doCarrinho(c.chave);
     expect(await saldos(b)).toEqual({ F: 8, R: 0, L: 8 });
     // A cozinha toca "Em preparo" num item.
@@ -800,7 +806,7 @@ describe("revisão: ataques do revisor e os ajustes finais", () => {
       },
     };
     const c = comCartao(b.prato, 2);
-    const r = await pagarPedidoOnline(db, c, { contaId: null }, pix, avisoNoMeio);
+    const r = await pagarPedidoOnline(db, c, { contaId: null, conferencia: confere(avisoNoMeio) }, pix, avisoNoMeio);
     expect(r.pedido).toMatchObject({ situacao: "pago", forma: "cartao" });
     const x = await doCarrinho(c.chave);
     expect(x.estado).toBe("pago");
@@ -819,7 +825,7 @@ describe("revisão: ataques do revisor e os ajustes finais", () => {
       },
     };
     const c = comCartao(b.prato, 1);
-    await erroDe(pagarPedidoOnline(db, c, { contaId: null }, pix, atrasada));
+    await erroDe(pagarPedidoOnline(db, c, { contaId: null, conferencia: confere(atrasada) }, pix, atrasada));
     const x = await doCarrinho(c.chave);
     // O prazo acaba sem resposta: falha sem confirmação (com o alerta para conferir no painel).
     await conferirPagamentosOnline(db, null, { cartao, conferencia: { intervaloSegundos: -1 }, prazoDaDuvidaMinutos: -1 });
