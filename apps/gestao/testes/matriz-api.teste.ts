@@ -118,6 +118,16 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/entregas/aceitar", acao: "entregas.proprias", chamar: (c) => r.aceitarMinhaSaida(req("/api/entregas/aceitar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/entregas/sair", acao: "entregas.proprias", chamar: (c) => r.sairComMinhaSaida(req("/api/entregas/sair", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/entregas/passo", acao: "entregas.proprias", chamar: (c) => r.passoDaEntrega(req("/api/entregas/passo", "POST", c, {})) },
+  // E29 parte 4: o problema na entrega, o meu dia e o aviso no celular do motoboy; a retirada do iFood no caixa.
+  { metodo: "POST", caminho: "/api/entregas/problema", acao: "entregas.proprias", chamar: (c) => r.problemaDaEntrega(req("/api/entregas/problema", "POST", c, {})) },
+  { metodo: "GET", caminho: "/api/entregas/meu-dia", acao: "entregas.proprias", chamar: (c) => r.verMeuDia(req("/api/entregas/meu-dia", "GET", c)) },
+  { metodo: "GET", caminho: "/api/entregas/avisos", acao: "entregas.proprias", chamar: (c) => r.verAvisosNoCelular(req("/api/entregas/avisos", "GET", c)) },
+  { metodo: "POST", caminho: "/api/entregas/avisos", acao: "entregas.proprias", chamar: (c) => r.ligarAvisosNoCelularDaEquipe(req("/api/entregas/avisos", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/entregas/avisos/conferir", acao: "entregas.proprias", chamar: (c) => r.conferirAvisosNoCelular(req("/api/entregas/avisos/conferir", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/entregas/avisos/parar", acao: "entregas.proprias", chamar: (c) => r.pararAvisosNoCelularDaEquipe(req("/api/entregas/avisos/parar", "POST", c, {})) },
+  { metodo: "GET", caminho: "/api/caixa/ifood", acao: "motoboys.organizar", chamar: (c) => r.verRetiradasDoIfood(req("/api/caixa/ifood", "GET", c)) },
+  { metodo: "POST", caminho: "/api/caixa/ifood", acao: "motoboys.organizar", chamar: (c) => r.registrarRetiradaIfood(req("/api/caixa/ifood", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/caixa/ifood/anular", acao: "motoboys.organizar", chamar: (c) => r.anularRetiradaIfood(req("/api/caixa/ifood/anular", "POST", c, {})) },
   // Prestação de contas do motoboy (E29 parte 3, decisão 0073): no caixa, com "Organizar motoboys"; a regra de quanto ele recebe,
   // só os sócios e o programador; o que a casa deve aos motoboys e a diferença em dinheiro, só com o financeiro. Corpo vazio: a
   // permissão vem antes.

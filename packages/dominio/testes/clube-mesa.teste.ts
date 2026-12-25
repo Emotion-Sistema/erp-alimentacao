@@ -56,6 +56,7 @@ import {
   pedirCodigoDeEntrada,
   receberPagamento,
   registrarEntrada,
+  resumoDoCodigoDoClube,
   salvarCategoria,
   salvarFicha,
   salvarIngrediente,
@@ -438,7 +439,7 @@ describe("os pontos no Pago do caixa (por conta, pelos itens de cada um)", () =>
     expect(await saldo(ana.contaId)).toBe(47);
   });
 
-  it("dois membros pelo celular e um pelo código na mesma comanda: cada um pelos seus itens; o do código fica com o resto", async () => {
+  it("dois membros pelo celular e um pelo código na mesma comanda (H185): cada celular pelos seus itens; o do código (atendente) nada", async () => {
     const { codigo, pedidoId } = await mesaAberta(MESAS[1]!, { servico: 0 });
     const [ana, bruna, carla] = [await membro(), await membro(), await membro()];
     const a = await celular(codigo, "Ana", ana);
@@ -454,7 +455,8 @@ describe("os pontos no Pago do caixa (por conta, pelos itens de cada um)", () =>
     await pagarTudo(pedidoId);
     expect((await extrato(ana.contaId)).map((x) => x.pontos)).toEqual([40]);
     expect((await extrato(bruna.contaId)).map((x) => x.pontos)).toEqual([27]);
-    expect((await extrato(carla.contaId)).map((x) => x.pontos)).toEqual([52]);
+    // O pedido com o atendente (o código) serve só para o alerta e a cortesia (0111): a Carla não ganha pontos.
+    expect(await extrato(carla.contaId)).toEqual([]);
     // O ganho forjado (outra conta, outro número, repetido) é recusado pelo banco.
     const ev = (await sql<{ id: number }>`SELECT max(id) AS id FROM pedido_conta_evento WHERE pedido_id = ${pedidoId}`.execute(db)).rows[0]!.id;
     for (const [conta, pts] of [
@@ -497,7 +499,7 @@ describe("o teto de 2 comandas por dia com pontos (H109), também pelo celular d
     }
   });
 
-  it("o código na comanda e o celular da mesa contam juntos (a mesma trava): 2 pelo código, o celular liga sem pontos; disputa sem 40P01", async () => {
+  it("o código do atendente não gasta a vez; os celulares contam; disputa de código e celular da mesma conta sem 40P01", async () => {
     for (let volta = 0; volta < 3; volta++) {
       const m = await membro();
       const balcoes = [];
@@ -506,7 +508,7 @@ describe("o teto de 2 comandas por dia com pontos (H109), também pelo celular d
         criadas.push(id);
         balcoes.push(id);
       }
-      const mesas = await Promise.all(MESAS.slice(0, 2).map((x) => mesaAberta(x)));
+      const mesas = await Promise.all(MESAS.slice(0, 3).map((x) => mesaAberta(x)));
       const cels = [];
       for (const x of mesas) cels.push(await celular(x.codigo, "Ana"));
       const codigos = [];
@@ -516,13 +518,62 @@ describe("o teto de 2 comandas por dia com pontos (H109), também pelo celular d
         ligarClubePelaMesa(loja, mesas[0]!.codigo, cels[0]!.segredo, m.segredo),
         identificarNaComanda(outroApp, supervisor, { pedidoId: balcoes[1]!, codigo: codigos[1]! }),
         ligarClubePelaMesa(outraLoja, mesas[1]!.codigo, cels[1]!.segredo, m.segredo),
+        ligarClubePelaMesa(loja, mesas[2]!.codigo, cels[2]!.segredo, m.segredo),
       ]);
       expect(r.filter((x) => x.status === "rejected").map((x) => String((x as PromiseRejectedResult).reason))).toEqual([]);
-      const comPontos =
-        (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_clube WHERE conta_id = ${m.contaId} AND ganha_pontos`.execute(db)).rows[0]!.n +
-        (await ligacoes(m.contaId)).filter((x) => x.ganha_pontos).length;
-      expect(comPontos).toBe(2);
+      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_clube WHERE conta_id = ${m.contaId} AND ganha_pontos`.execute(db)).rows[0]!.n).toBe(0);
+      expect((await ligacoes(m.contaId)).filter((x) => x.ganha_pontos)).toHaveLength(2);
     }
+  });
+
+  it("a marca de pontos é do banco, não de quem grava (revisão do PR 419): pedido_clube e o celular da mesa; um membro de pé por comanda em pedido_clube", async () => {
+    const m = await membro();
+    const sistema = (await sql<{ id: number }>`SELECT id FROM usuario WHERE login = 'sistema.loja_online'`.execute(db)).rows[0]!.id;
+    const balcao = async () => {
+      const id = (await abrirPedido(app, atendente, { tipo: "balcao" })).pedidoId;
+      criadas.push(id);
+      return id;
+    };
+    const marca = async (pedidoId: number) =>
+      (await sql<{ g: boolean }>`SELECT ganha_pontos AS g FROM pedido_clube WHERE pedido_id = ${pedidoId} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.g;
+    // O atendente nunca ganha pontos, mesmo que quem grava mande "true" (o superusuário, só no banco de teste).
+    const p1 = await balcao();
+    const cod = await codigoDoClubeParaComanda(loja, m.segredo, {});
+    await sql`INSERT INTO pedido_clube (pedido_id, conta_id, codigo_id, por, origem, ganha_pontos)
+      SELECT ${p1}, ${m.contaId}, c.id, ${atendente.usuarioId}, 'atendente', true FROM clube_codigo_comanda c WHERE c.resumo = ${resumoDoCodigoDoClube(cod.codigo)}`.execute(db);
+    expect(await marca(p1)).toBe(false);
+    // Pelo app: o teto do dia decide (as 2 primeiras sim, mesmo mandando "false"; a 3ª não, mesmo mandando "true").
+    const marcas = [];
+    for (const enviado of [false, false, true]) {
+      const p = await balcao();
+      await sql`INSERT INTO pedido_clube (pedido_id, conta_id, codigo_id, por, origem, ganha_pontos) VALUES (${p}, ${m.contaId}, NULL, ${sistema}, 'app', ${enviado})`.execute(db);
+      marcas.push(await marca(p));
+    }
+    expect(marcas).toEqual([true, true, false]);
+    // O celular da mesa da mesma conta: o teto já está cheio; o banco grava "false" mesmo mandando "true".
+    const { codigo, pedidoId } = await mesaAberta(MESAS[3]!);
+    const c = await celular(codigo, "Ana");
+    const sessao = (await sql<{ id: number }>`SELECT id FROM mesa_sessao WHERE pedido_id = ${pedidoId} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.id;
+    await sql`INSERT INTO mesa_sessao_clube (sessao_id, pedido_id, conta_id, ganha_pontos) VALUES (${sessao}, ${pedidoId}, ${m.contaId}, true)`.execute(db);
+    expect(await ligacoes(m.contaId)).toEqual([{ pedido_id: pedidoId, ganha_pontos: false }]);
+    expect(c.numero).toBeGreaterThan(0);
+    // Um membro de pé por comanda em pedido_clube: o segundo é recusado pelo banco (clube_comanda_ativa pega a última linha).
+    const e = await erroDe(sql`INSERT INTO pedido_clube (pedido_id, conta_id, codigo_id, por, origem, ganha_pontos) VALUES (${p1}, ${(await membro()).contaId}, NULL, ${sistema}, 'app', true)`.execute(db));
+    expect(e.message).toMatch(/já tem um membro do Clube identificado/);
+  });
+
+  it("o membro da comanda pelo app (pedido_clube) e o do celular na mesma comanda (H185): cada um pelos seus itens", async () => {
+    const { codigo, pedidoId } = await mesaAberta(MESAS[4]!, { servico: 0 });
+    const [ana, dora] = [await membro(), await membro()];
+    const sistema = (await sql<{ id: number }>`SELECT id FROM usuario WHERE login = 'sistema.loja_online'`.execute(db)).rows[0]!.id;
+    await sql`INSERT INTO pedido_clube (pedido_id, conta_id, codigo_id, por, origem, ganha_pontos) VALUES (${pedidoId}, ${dora.contaId}, NULL, ${sistema}, 'app', false)`.execute(db);
+    const a = await celular(codigo, "Ana", ana);
+    await marcar(codigo, a, prato); // 4095 com o desconto -> 40
+    await lancarItem(app, atendente, { pedidoId, produtoId: prato, quantidade: 1 }); // 4550, da Dora (o membro da comanda)
+    await enviar(pedidoId);
+    await pagarTudo(pedidoId);
+    expect((await extrato(ana.contaId)).map((x) => x.pontos)).toEqual([40]);
+    expect((await extrato(dora.contaId)).map((x) => x.pontos)).toEqual([45]);
   });
 });
 

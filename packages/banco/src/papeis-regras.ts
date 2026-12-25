@@ -131,6 +131,17 @@ export const PERMISSOES_DAS_TABELAS = `
     GRANT SELECT (entrega_id, sal, criado_em), INSERT ON entrega_codigo TO erp_app;
     REVOKE INSERT, UPDATE ON entrega_codigo_tentativa FROM erp_app;
     REVOKE UPDATE ON entrega_codigo_liberacao FROM erp_app;
+    -- E29 parte 4 (migração 0109, decisão 0073): o "Problema na entrega" e a retirada pelos motoboys do iFood, só de inserção
+    -- (a gestão grava e lê; ninguém muda). O worker só lê o problema e não lê a retirada do iFood.
+    REVOKE UPDATE ON entrega_problema, entrega_ifood_retirada, entrega_ifood_retirada_anulada FROM erp_app;
+    REVOKE INSERT, UPDATE ON entrega_problema FROM erp_worker;
+    REVOKE ALL ON entrega_ifood_retirada, entrega_ifood_retirada_anulada FROM erp_worker;
+    -- O aviso no celular da equipe (migração 0109): a gestão liga e para o aviso do próprio aparelho (grava a inscrição e o fim),
+    -- sem nunca ler o endereço nem as chaves do aparelho, nem os envios. O worker lê, termina e esvazia as inscrições (não cria)
+    -- e cria e anda os envios.
+    REVOKE ALL ON equipe_aviso_inscricao, equipe_aviso_envio FROM erp_app;
+    GRANT SELECT (id, usuario_id, sessao_id, endpoint_resumo, criada_em, fim_em, fim_motivo), INSERT, UPDATE (fim_em, fim_motivo) ON equipe_aviso_inscricao TO erp_app;
+    REVOKE INSERT ON equipe_aviso_inscricao FROM erp_worker;
     -- Funções (migração 0053): o aplicativo e o worker executam todas. Fica AQUI (e não só no papeis.ts) para os testes
     -- que aplicam estas permissões terem o mesmo que a implantação: num PostgreSQL novo (o CI), os papéis nascem depois
     -- das migrações, e as funções novas (como as da 0079, decisão 0061) ficavam sem EXECUTE para eles.
@@ -164,6 +175,9 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE EXECUTE ON FUNCTION clube_comanda_identificar(integer, text, integer), clube_comanda_tirar(integer, integer), clube_comanda_para_outra(integer, integer, integer),
       clube_comanda_alerta(integer), clube_comanda_cortesia(integer, integer), clube_comanda_trocar(integer, integer, integer),
       clube_comanda_cortesia_disponivel(integer) FROM erp_worker;
+    -- Migração 0111 (ajuste 5c): o teto do dia (H109) é ajudante das funções do banco (o pedido pelo app na mesa vai usá-lo de
+    -- dentro de uma função própria); nem a gestão nem o worker o chamam direto.
+    REVOKE EXECUTE ON FUNCTION clube_comanda_ganha_pontos_hoje(integer, integer) FROM erp_app, erp_worker;
     -- Migração 0112: ligar o celular da mesa, trocar pontos pela mesa e ler o próprio celular são da loja (amarradas ao
     -- segredo do celular); os membros dos celulares da comanda (nome e alerta), da gestão; o worker não executa nenhuma.
     REVOKE EXECUTE ON FUNCTION clube_mesa_ligar(text, text), clube_mesa_trocar(text, integer, integer), clube_mesa_da_sessao(text), clube_mesa_sessao(text) FROM erp_app, erp_worker;
@@ -323,7 +337,9 @@ export const TABELAS_DA_LOJA = {
     // Entregas do motoboy (migração 0099, decisão 0073, E29 parte 1): a página do pedido mostra "Saiu para entrega" no Saí
     // e "Entregue" no Entregue do motoboy. Só o pedido, a tentativa, o passo e a hora: nem a saída (quem é o motoboy, quem
     // montou), nem o motivo e o texto do "não entregue".
-    entrega: ["id", "pedido_id", "tentativa"],
+    // E29 parte 4 (migração 0109, ideia nº 23): a previsão da parada do cliente soma as paradas antes da dele na mesma saída;
+    // por isso a loja lê o número da saída e a ordem da parada (nunca a saída em si: quem é o motoboy, quem montou).
+    entrega: ["id", "pedido_id", "tentativa", "saida_id", "ordem"],
     entrega_evento: ["entrega_id", "tipo", "em"],
     // O código da entrega (migração 0104, E29 parte 2): a página do pedido mostra os 4 números com o pedido na rua. Só o sal
     // (o código sai do sal e da chave das entregas, que a loja tem): nem o resumo, nem as tentativas do motoboy, nem as

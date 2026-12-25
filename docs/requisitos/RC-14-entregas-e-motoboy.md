@@ -54,3 +54,12 @@ horário). O pedido do iFood é lançado manualmente até a integração (evolu�
 3. Toque em "Entregue" sem sinal é enviado ao reconectar, uma única vez.
 4. Prestação de contas bate com os pedidos de pagamento na entrega; só o caixa (ou o Programador, decisão do responsável de 19/12/2026) marca Pago.
 5. Entrega não realizada volta para a fila do caixa com o motivo.
+
+## Situação (24/12/2026)
+E29 (decisão 0073): parte 1 (expedição e aplicativo do motoboy) e parte 2 (código de confirmação) na `main`; parte 3
+(prestação de contas) em revisão; **parte 4** construída (migração 0109): "Problema na entrega" que avisa o caixa e o
+supervisor na hora, aviso no celular da saída nova mesmo com a tela apagada, "Meu dia" (entregas e tempo médio, sem
+valores), volta estimada de cada motoboy no caixa, ordem sugerida das paradas e previsão de cada parada pelo tempo do
+bairro (o real pelo histórico ou o cadastrado; sem serviço de mapa), registro da retirada pelos motoboys do iFood, a saída e
+a entrega na linha do tempo do pedido e o roteiro de treino do motoboy. Avaliação da entrega pelo cliente (sugestão 4),
+"está chegando" (sugestão 3, segunda metade) e localização no mapa (sugestão 5) continuam para depois.

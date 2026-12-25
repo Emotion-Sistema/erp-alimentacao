@@ -374,8 +374,8 @@ function GavetaDoMembro({ membro: m, aoFechar }: { membro: MembroNaLista; aoFech
             <section className="cad-gaveta__bloco" aria-label="Na loja" data-testid="ficha-comandas">
               <h3>Na loja (mesa e balcão)</h3>
               <p className="lp-suave">
-                Quem da equipe digitou o código do Clube desta conta nas comandas. Por dia, até {COMANDAS_COM_PONTOS_POR_DIA} comandas ganham pontos; as outras ficam identificadas
-                sem pontos.
+                Quem da equipe identificou esta conta nas comandas. Com o atendente, o código vale só para o alerta de alergia e a cortesia (sem pontos); pelo app, na
+                mesa, até {COMANDAS_COM_PONTOS_POR_DIA} comandas por dia ganham pontos.
               </p>
               {ficha.comandas.length === 0 ? (
                 <p className="hor-vazio">Nenhuma comanda com esta conta.</p>

@@ -33,6 +33,7 @@ import {
 } from "./pedidos-comum";
 import { pode, type Acao } from "./permissoes";
 import { NOME_DO_LOCAL_DE_RETIRADA, type LocalDeRetirada } from "./producao-comum";
+import { NOME_DO_MOTIVO as NOME_DO_MOTIVO_DA_ENTREGA, NOME_DO_PROBLEMA, type MotivoDoProblema, type MotivoNaoEntregue } from "./entregas-comum";
 import { exigir, type Ator } from "./sessao";
 
 const MAIOR_ID = 2_147_483_647;
@@ -488,6 +489,81 @@ export async function linhaDoTempo(db: Banco, ator: Ator | null, pedidoId: unkno
       WHERE ro.pedido_id = ${p.id}`.execute(db)
   ).rows;
   for (const m of marcadas) add({ id: `entregue-${m.rodada_id}`, em: m.em, tipo: "entrega", texto: "Marcou entregue na comanda", quem: m.por, onde: null, parte: m.numero, atraso: false });
+
+  // A saída e a entrega do motoboy (E29, decisão 0073; parte 4): montar a saída, cada passo do motoboy, o problema avisado,
+  // o código errado e a liberação do caixa, cada um com quem e quando (hora do servidor). Nunca o código.
+  const saidas = (
+    await sql<{ entrega_id: number; tentativa: number; ordem: number; criada_em: Date; montou: string; motoboy: string; paradas: number }>`
+      SELECT e.id AS entrega_id, e.tentativa, e.ordem, e.criada_em, um.nome AS montou, uo.nome AS motoboy,
+        (SELECT count(*)::int FROM entrega x WHERE x.saida_id = e.saida_id) AS paradas
+      FROM entrega e JOIN entrega_saida s ON s.id = e.saida_id JOIN usuario um ON um.id = s.criada_por JOIN usuario uo ON uo.id = s.motoboy_id
+      WHERE e.pedido_id = ${p.id} ORDER BY e.tentativa`.execute(db)
+  ).rows;
+  if (saidas.length) {
+    const ids = saidas.map((x) => x.entrega_id);
+    const deQual = new Map(saidas.map((x) => [x.entrega_id, x]));
+    const [passos, problemas, erros, liberacoes] = await Promise.all([
+      sql<{ id: number; entrega_id: number; tipo: string; motivo: string | null; observacao: string | null; por: string; em: Date }>`
+        SELECT x.id, x.entrega_id, x.tipo, x.motivo, x.observacao, u.nome AS por, x.em FROM entrega_evento x JOIN usuario u ON u.id = x.por
+        WHERE x.entrega_id = ANY(${ids}::int[]) ORDER BY x.id`.execute(db),
+      sql<{ id: number; entrega_id: number; motivo: MotivoDoProblema; observacao: string | null; por: string; em: Date }>`
+        SELECT x.id, x.entrega_id, x.motivo, x.observacao, u.nome AS por, x.em FROM entrega_problema x JOIN usuario u ON u.id = x.por
+        WHERE x.entrega_id = ANY(${ids}::int[]) ORDER BY x.id`.execute(db),
+      sql<{ id: number; entrega_id: number; por: string; em: Date }>`
+        SELECT x.id, x.entrega_id, u.nome AS por, x.recebido_em AS em FROM entrega_codigo_tentativa x JOIN usuario u ON u.id = x.por
+        WHERE x.entrega_id = ANY(${ids}::int[]) AND NOT x.acertou ORDER BY x.id`.execute(db),
+      sql<{ id: number; entrega_id: number; tipo: string; motivo: string; por: string; em: Date }>`
+        SELECT x.id, x.entrega_id, x.tipo, x.motivo, u.nome AS por, x.em FROM entrega_codigo_liberacao x JOIN usuario u ON u.id = x.por
+        WHERE x.entrega_id = ANY(${ids}::int[]) ORDER BY x.id`.execute(db),
+    ]);
+    for (const x of saidas)
+      add({
+        id: `saida-${x.entrega_id}`,
+        em: x.criada_em,
+        tipo: "entrega",
+        texto: `Saída montada para ${x.motoboy}${x.tentativa > 1 ? ` (${x.tentativa}ª tentativa)` : ""}: ${x.ordem}ª de ${x.paradas} ${x.paradas === 1 ? "parada" : "paradas"}`,
+        quem: x.montou,
+        onde: null,
+        parte: null,
+        atraso: false,
+      });
+    const TEXTO_DO_PASSO: Record<string, string> = {
+      aceita: "O motoboy aceitou a saída",
+      saiu: "Saiu para entrega",
+      cheguei: "O motoboy chegou ao endereço",
+      entregue: "Entregue pelo motoboy",
+      tirada: "Tirado do motoboy pelo caixa (antes de sair)",
+    };
+    for (const x of passos.rows) {
+      const motivo = x.motivo ? (x.motivo === "outro" && x.observacao ? x.observacao : (NOME_DO_MOTIVO_DA_ENTREGA[x.motivo as MotivoNaoEntregue] ?? x.motivo)) : "";
+      const texto = x.tipo === "nao_entregue" ? `Não entregue: ${motivo}` : (TEXTO_DO_PASSO[x.tipo] ?? x.tipo);
+      const t = deQual.get(x.entrega_id)!.tentativa;
+      add({ id: `entrega-passo-${x.id}`, em: x.em, tipo: "entrega", texto: t > 1 ? `${texto} (${t}ª tentativa)` : texto, quem: x.por, onde: null, parte: null, atraso: x.tipo === "nao_entregue" });
+    }
+    for (const x of problemas.rows)
+      add({
+        id: `entrega-problema-${x.id}`,
+        em: x.em,
+        tipo: "alerta",
+        texto: `Problema na entrega: ${x.motivo === "outro" && x.observacao ? x.observacao : NOME_DO_PROBLEMA[x.motivo]} (aviso ao caixa e ao supervisor)`,
+        quem: x.por,
+        onde: null,
+        parte: null,
+        atraso: true,
+      });
+    for (const x of erros.rows) add({ id: `entrega-codigo-${x.id}`, em: x.em, tipo: "alerta", texto: "Código da entrega errado", quem: x.por, onde: null, parte: null, atraso: true });
+    for (const x of liberacoes.rows)
+      add({
+        id: `entrega-liberacao-${x.id}`,
+        em: x.em,
+        tipo: "entrega",
+        texto: `${x.tipo === "sem_codigo" ? "Liberou a entrega sem o código" : "Deu mais 3 tentativas para o código"}: ${x.motivo}`,
+        quem: x.por,
+        onde: null,
+        parte: null,
+        atraso: false,
+      });
+  }
 
   const fim = (await sql<{ situacao: string; por: string; em: Date }>`SELECT f.situacao, coalesce(u.nome, ${AUTOR_DO_PROVEDOR_PIX}) AS por, f.em FROM pedido_fim f LEFT JOIN usuario u ON u.id = f.por WHERE f.pedido_id = ${p.id}`.execute(db)).rows[0];
   if (fim) add({ id: `fim-${p.id}`, em: fim.em, tipo: "fim", texto: fim.situacao === "cancelado" ? "Pedido cancelado" : "Pedido fechado", quem: fim.por, onde: null, parte: null, atraso: false });

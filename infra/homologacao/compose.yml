@@ -80,6 +80,9 @@ services:
       # cliente; a gestão confere o que o motoboy digitou). Gerada pelo atualizar.sh em segredos/erp.env; sem ela, as
       # entregas saem sem código e só o caixa libera o Entregue.
       ERP_CHAVE_ENTREGA: ${ERP_CHAVE_ENTREGA:-}
+      # Aviso no celular do motoboy (E29 parte 4, decisão 0073): só a chave PÚBLICA do Web Push (a mesma da loja; vai ao
+      # navegador). A privada fica só no worker. Sem ela, o motoboy não liga o aviso com a tela apagada (o app continua tocando).
+      ERP_WEB_PUSH_CHAVE_PUBLICA: ${ERP_WEB_PUSH_CHAVE_PUBLICA:-}
       # Link do QR Code das mesas (RC-20).
       ENDERECO_DA_LOJA: https://loja.${ERP_DOMINIO:?}
       # O Caddy sobrescreve o X-Forwarded-For; só por isso o IP dele é confiável.

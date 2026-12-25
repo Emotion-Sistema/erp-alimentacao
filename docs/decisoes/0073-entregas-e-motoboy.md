@@ -246,13 +246,97 @@ opção")**.
   um pouco antes do fim de uma entrega e só aparecer depois; o domínio e o banco usam a mesma conta (a hora gravada), então não
   divergem. Se um dia importar, a versão passa a valer pela hora da confirmação.
 
+### 2d. A parte 4 como foi construída (avisos e o dia do motoboy, migração 0109; 24/12/2026, noite; sem dinheiro)
+1. **Saída nova avisa o motoboy** (RC-18, "entrega atribuída"): montar a saída grava, na MESMA transação, um aviso urgente da
+   central (E05) só para o motoboy dela: "Saída nova: N entregas. Abra Minhas entregas e toque em Aceitar a saída." Sem nome
+   do cliente nem endereço (aparece na tela bloqueada). Saída recusada não avisa; uma saída, um aviso.
+2. **Aviso no celular, mesmo com a tela apagada** (H54): no Minhas entregas, o cartão "Aviso no celular" com **"Avisar neste
+   celular"** (a permissão do navegador só é pedida no toque). É Web Push com o MESMO par de chaves e a mesma lista de
+   servidores de push da loja online (0071); a gestão recebe só a chave pública (compose da homologação e do treino). A
+   inscrição fica no banco (`equipe_aviso_inscricao`) ligada à **sessão** de quem ligou: "Sair", sessão vencida ou revogada
+   param os avisos (o worker encerra e esvazia o endereço e as chaves do aparelho). Um aparelho, uma inscrição: outro motoboy
+   que liga no mesmo celular encerra a anterior. O worker (na volta dos avisos da loja, a cada 5 s) cria UM envio por aviso e
+   por aparelho (`equipe_aviso_envio`, chave única: duas voltas e dois workers não repetem), só dos tipos da lista
+   (`entrega.saida_nova`), só para quem age com o cargo do aviso (quem trocou para outro cargo não recebe), com validade de
+   15 min; 404/410 encerra a inscrição; outro erro tenta de novo (até 4 vezes); 401/403 não encerra (o alerta da chave
+   recusada já vem dos avisos da loja, que usam o mesmo par). O toque no aviso abre Minhas entregas. Sem a chave no servidor
+   ou sem suporte no navegador, o cartão explica e o aplicativo continua com os dois bipes da tela aberta.
+3. **"Problema na entrega"** (H53; RC-14): botão em cada entrega em andamento, com o problema (Não acho o endereço, O cliente
+   não atende, Problema na moto, Acidente, Trânsito ou atraso, Outro com texto). Avisa **o caixa e o supervisor** no turno,
+   urgente, na hora (urgente não visto sobe para o superior, como todo aviso da E05). Registrado em `entrega_problema` (só de
+   inserção, com quem e quando). O mesmo toque (chave sorteada pelo aparelho) grava uma vez; o mesmo problema na mesma
+   entrega em menos de 3 minutos não avisa de novo ("O caixa já recebeu este aviso há instantes"). Só o motoboy da saída
+   (outro: "não encontrada"), só com a entrega em andamento; o gatilho do banco confere de novo, travando o pedido e depois a
+   entrega (a ordem do projeto: pedido, saída, entrega, prestação). Teste de 10 rodadas com o Não entregue ao mesmo tempo:
+   nenhum impasse (40P01).
+4. **Meu dia** (H55): no Minhas entregas, as entregas do dia da loja (fuso da unidade), entregues e não entregues, as saídas,
+   os problemas avisados e o **tempo médio do Saí ao Entregue**, sempre pela hora do servidor (`entrega_evento.em`), nunca
+   pela do aparelho (`tocado_em`, §2b item 9; teste com a hora do aparelho diferente). Sem valores (parte 3 e 5).
+5. **Tempo de rota grátis, sem mapa** (ideia nº 23; H50, H51, H52; `entregas-rota-comum.ts`, a MESMA conta na gestão e na
+   loja):
+   - **O tempo de cada bairro**: o **real**, pelo histórico (o do meio, a mediana, do Saí ao Entregue da primeira parada
+     terminada de cada saída, nos últimos 60 dias, com pelo menos 5 entregas, até 180 min; hora do servidor); senão o
+     **cadastrado** na Loja online; senão **sem tempo** (zero no cadastro é sem tempo). O caixa vê na coluna Bairro (ex.: "15
+     min (cadastrado)", "12 min (real, de 8 entregas)").
+   - **A ordem sugerida** (H50), em "Montar a saída": o bairro mais perto primeiro, os do mesmo bairro juntos, os sem tempo
+     no fim, com quanto tempo depois do Saí cada parada chega e a volta à loja. O caixa decide: "Usar a ordem sugerida" só
+     troca a ordem marcada (a H7 continua: vale a ordem do caixa).
+   - **A previsão de cada parada** (H52): a 1ª, o tempo do bairro dela; cada seguinte no mesmo bairro, +5 min; em outro
+     bairro, o tempo desse bairro; a parada terminada vale a hora do fim, o Cheguei conta 3 min na porta, e a parada
+     atrasada faz as seguintes contarem de agora. A volta: o tempo do último bairro. O motoboy vê a previsão de cada parada e
+     da volta; o **cliente vê a previsão da sua parada** na página do pedido (antes: a hora do Saí mais o tempo do bairro);
+     com um bairro sem tempo nesta parada ou antes, a página não mostra previsão (antes, com zero, dizia "a qualquer
+     momento"). A loja lê para isso só a saída (o número) e a ordem da parada, nunca quem é o motoboy.
+   - **A volta estimada de cada motoboy** no caixa (H56; RC-14, sugestão 2): "Volta por volta das 20:45" na lista dos
+     motoboys no turno, pela última saída dele (6 h), na rua ou "Voltando" (as paradas terminaram e a hora prevista ainda
+     não passou); "Volta sem previsão" com bairro sem tempo.
+   - **Nada de serviço de mapa** (H15 continua aberta: "Mapa fica para depois").
+6. **Motoboys do iFood** (H57; RC-14): na tela Motoboys, o caixa registra a retirada (o código do pedido no iFood, quem
+   retirou e a hora do servidor; `entrega_ifood_retirada`, só de inserção, o mesmo toque uma vez). Registrado por engano:
+   "Anular", com o motivo (um registro novo, uma vez; nada se apaga). Lista do dia. Sem integração com o iFood (o pedido do
+   iFood continua lançado à mão).
+7. **"Saiu de novo para entrega"** (H58; nota B4 da revisão do PR 399): o aviso no celular do cliente sai também na 2ª saída
+   (depois de um Não entregue), um por saída (`loja_aviso_envio.saida` entra na chave única), com etiqueta própria (o aparelho
+   toca de novo). A inscrição do pedido de entrega passa a terminar só no Entregue ou no fim do pedido (antes terminava no
+   Saí). O "saiu" de uma saída que já voltou não sai mais.
+8. **Linha do tempo do pedido** (RC-17): a saída montada (para quem, a tentativa, a parada e quem montou), o aceite, o Saí,
+   o Cheguei, o Entregue e o Não entregue (com o motivo, em destaque), o tirado pelo caixa, o problema avisado, o código
+   errado e a liberação do caixa (com o motivo), cada um com quem e quando. Nunca o código.
+9. **Treino** (H59; 0050, H7; "Treino deve simular tudo"): o roteiro do motoboy (`docs/treinamento/motoboy.md`: aceitar e
+   sair, problema na entrega, não entregue, entregar com a liberação do caixa, Meu dia) e duas tarefas novas no do caixa
+   (montar a saída e liberar a entrega sem o código), conferidos na tela pelo `pnpm teste:treino`. O treino nasce com dois
+   pedidos de entrega da loja online, pagos pelo Pix de simulação e já em Para sair (Joana Treino e Pedro Treino); o aviso no
+   celular do motoboy usa o par de chaves do treino.
+10. **Papéis do banco**: a gestão grava e lê o problema e a retirada do iFood (ninguém muda); liga e para o aviso do próprio
+    aparelho sem ler o endereço nem as chaves, nem os envios; o worker lê o problema, lê e termina as inscrições (não cria) e
+    anda os envios, e não lê a retirada do iFood; a loja lê só a saída e a ordem da parada (conferido no ensaio da
+    homologação).
+
+### 2e. Ajustes da revisão do PR 415 (parte 4; o revisor aprovou com ressalvas)
+- **M1, a volta da 0109 não reescreve histórico:** a volta é RECUSADA (como as das 0105 a 0108) se houver problema na entrega,
+  retirada do iFood (ou anulação), inscrição do aviso no celular da equipe ou aviso "saiu de novo para entrega" que já saiu,
+  desistiu ou ficou sem inscrição. Sem isso, só o aviso da 2ª saída ainda pendente (nunca saiu) vira "superado". Teste na
+  `migracao-0109.teste.ts`.
+- **B2, ligar os avisos com o pedido já na 2ª saída:** não manda mais um "saiu de novo" falso na hora. A saída que já tinha saído
+  quando a pessoa ligou (contada pela hora do Saí no servidor) conta como vista; só uma saída depois do toque avisa. Teste em
+  `loja-avisos.teste.ts`.
+- **B3, trocar o problema depois de falha de rede:** o aparelho sorteia chave nova quando o motoboy muda o problema ou o texto, e o
+  servidor recusa ("Atualize a tela") a mesma chave com outro motivo ou texto, em vez de devolver o problema antigo.
+- **B4:** o toque no aviso da gestão traz o aplicativo para a frente mesmo se a navegação falhar.
+- **B5:** o worker roda o aviso da equipe independente dos avisos da loja (cada um com o seu registro de erro).
+- **B6:** o tempo real dos bairros (a mediana do histórico) fica guardado por unidade, em cada processo, por 1 minuto (o cadastro
+  não). Nos testes começa desligado; um teste liga e confere que vale o guardado até o prazo.
+- **B7 (informação, sem mudança):** possível excesso de avisos. A janela de 3 minutos não se burla com toques ao mesmo tempo (a
+  conferência é com o pedido travado), mas são 6 motivos por entrega e até 6 entregas por saída; cada aviso é urgente e sobe
+  para o superior se ninguém vê; não há limite por motoboy. Se acontecer na operação, um limite por motoboy entra num PR próprio.
+
 ### 3. Tempo de rota (ideia nº 23): o que existe, a opção grátis e as futuras
 - **Opção grátis, já existe:** o **tempo fixo por bairro**, cadastrado na tela Loja online (cada bairro tem taxa e tempo
   de entrega). A previsão do cliente depois do Saí é a hora do Saí + o tempo do bairro. **Nada foi contratado nem
   cadastrado nesta sessão.** Hoje quem cadastra é quem tem `delivery.configurar` (sócios, administrador e gerente); se o
   responsável quiser só os sócios, é mudança de permissão (H14).
 - **Parte 4 (grátis, sem mapa):** ordem sugerida na saída pelo tempo do bairro (o mais perto primeiro) e a previsão de
-  cada parada somando as anteriores; ajuste pelo histórico (a média real de cada bairro, das entregas feitas).
+  cada parada somando as anteriores; ajuste pelo histórico (a média real de cada bairro, das entregas feitas). **Construída na parte 4 (§2d, item 5).**
 - **Opções futuras com mapa (para o responsável decidir; nenhuma contratada; preço e condições "a confirmar" com cada
   empresa):**
   | Serviço | O que faz | Observação |
@@ -382,6 +466,37 @@ opção")**.
   primeira opção")**: os sócios cadastram a regra uma vez e o sistema calcula sozinho; mudar a regra só vale dali em diante; o
   caixa não vê valores.
 
+- **H50 (P4). A ordem sugerida**: o bairro de menor tempo primeiro, os do mesmo bairro juntos, os sem tempo no fim; o caixa
+  decide com "Usar a ordem sugerida" (a H7 continua). Alternativa: reordenar sozinho ao montar. Recomendo sugerir: o caixa
+  conhece a rua. **Aprovada pela autorização de 24/12.**
+- **H51 (P4). O tempo do bairro**: o real (mediana do Saí ao Entregue da primeira parada terminada de cada saída, 60 dias,
+  pelo menos 5 entregas, até 180 min) vale no lugar do cadastrado; sem os dois, "sem tempo" (zero no cadastro é sem tempo).
+  A mediana, e não a média simples: um Entregue esquecido por uma hora não puxa a conta. Recomendo: sim. **Aprovada pela
+  autorização de 24/12.**
+- **H52 (P4). A conta das paradas**: mesmo bairro +5 min; outro bairro, o tempo dele (sem mapa, a conta de quem sai da loja:
+  promete um pouco a mais, nunca a menos); Cheguei, 3 min na porta; atrasado, as seguintes contam de agora; a volta, o tempo
+  do último bairro. Sem tempo: sem previsão (a página do cliente não promete hora). Recomendo: sim; os 5 e os 3 minutos são
+  ajustáveis no código. **Aprovada pela autorização de 24/12.**
+- **H53 (P4). Problema na entrega**: os 6 motivos (com "Outro" e texto), aviso urgente ao caixa e ao supervisor no turno, o
+  mesmo problema da mesma entrega não avisa de novo por 3 min; da saída recebida até o fim da entrega. Foto: não (LGPD, como
+  a H10). Recomendo: sim. **Aprovada pela autorização de 24/12.**
+- **H54 (P4). Aviso no celular do motoboy**: o mesmo par de chaves da loja (sem chave nova no cofre), só com o toque, ligado
+  à sessão, um aparelho uma inscrição, só a saída nova, sem nome nem endereço do cliente, 15 min de validade. Se o celular for
+  do motoboy (pendência 39 do RC-12), vale igual: o aviso sai com a sessão. Recomendo: sim. **Aprovada pela autorização de
+  24/12.**
+- **H55 (P4). Meu dia**: o dia da loja, entregues, não entregues, saídas, problemas e o tempo médio do Saí ao Entregue, pela
+  hora do servidor; sem valores (os valores são da prestação de contas, P3, e de pagar na entrega, P5). Recomendo: sim.
+  **Aprovada pela autorização de 24/12.**
+- **H56 (P4). A volta estimada no caixa**: pela última saída do motoboy (até 6 h), na rua ou "Voltando" até a hora prevista.
+  Recomendo: sim. **Aprovada pela autorização de 24/12.**
+- **H57 (P4). Motoboys do iFood**: quem organiza os motoboys registra o código do pedido no iFood (2 a 30 letras e números,
+  com # e -), quem retirou (o nome que ele disse) e a hora; anula com motivo; sem integração (o RC-14 pede só o registro).
+  Recomendo: sim. **Aprovada pela autorização de 24/12.**
+- **H58 (P4). "Saiu de novo para entrega"** na 2ª saída, um aviso por saída; a inscrição do pedido de entrega termina só no
+  Entregue (ou no fim do pedido). Recomendo: sim. **Aprovada pela autorização de 24/12.**
+- **H59 (P4). Treino**: o roteiro do motoboy com 5 tarefas e 2 tarefas novas do caixa; o treino nasce com 2 pedidos de
+  entrega para sair. Recomendo: sim. **Aprovada pela autorização de 24/12.**
+
 ## Alternativas descartadas
 - **O caixa marcar Entregue no lugar do motoboy**: o Entregue é de quem entrega (matriz); o caixa organiza.
 - **Fechar o pedido de entrega no toque do atendente, como antes**: o cliente veria "Entregue" com o pedido na rua.
@@ -423,3 +538,18 @@ opção")**.
 - Sabotagens: tirar cada regra (a trava, a chave do toque, o gatilho do Entregue, a permissão, a conferência do código) e
   ver o teste correspondente falhar.
 
+## Critério de aceite e evidência (parte 4)
+- Testes contra o PostgreSQL (`entregas-p4.teste.ts`, a loja no papel `erp_loja`): a saída nova avisa o motoboy uma vez; o
+  Web Push com o servidor de push falso (cifrado, assinado, uma vez com duas voltas juntas, sai com a sessão, outro motoboy no
+  mesmo aparelho, cargo trocado não recebe, 410 encerra, erro passageiro tenta de novo); o problema avisa o caixa e o
+  supervisor uma vez (o mesmo toque, o mesmo problema seguido, outro motoboy, depois do fim, o gatilho do banco); problema e
+  Não entregue ao mesmo tempo sem impasse (10 rodadas); o Meu dia pela hora do servidor, nunca `tocado_em`; a previsão da
+  parada do cliente (2ª parada soma a 1ª; bairro sem tempo sem previsão; terminou a 1ª, a 2ª conta do fim); a volta no caixa;
+  o tempo real com 5 entregas no lugar do cadastrado; a retirada do iFood; a linha do tempo. A conta pura das paradas em
+  `entregas-rota.teste.ts`; o "saiu de novo para entrega" em `loja-avisos.teste.ts`.
+- Migração 0109 com ida, volta e ida (`migracao-0109.teste.ts`); as rotas novas no teste da matriz pela API; os papéis no
+  ensaio da homologação.
+- Testes de tela (`entregas-p4.spec.ts`, Chromium inteiro): a ordem sugerida e "Usar a ordem sugerida"; a previsão de cada
+  parada no celular do motoboy e na página do cliente; o Problema na entrega com toque duplo gravando um só; o Meu dia; a
+  volta no caixa; a retirada do iFood e a anulação; o aviso no celular ligado, a saída nova na bandeja e "Parar os avisos".
+- Sabotagens: tirar cada regra e ver o teste correspondente falhar (relato no PR).

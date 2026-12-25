@@ -78,6 +78,8 @@ type Pego = {
   id: number;
   inscricao_id: number;
   etapa: EtapaComAviso;
+  /** A vez que o pedido saiu para a rua (só no "saiu para entrega"; E29 parte 4). */
+  saida: number;
   tentativas: number;
   // A resposta da tentativa ANTERIOR e quando chegou (o "pegar" não muda): 401/403 de novo pode encerrar a inscrição.
   resposta_antes: number | null;
@@ -112,14 +114,16 @@ export function montarAviso(chaves: ChavesDoWebPush, p: { endpoint: string; p256
 }
 
 /** O conteúdo de um aviso: o primeiro nome e a etapa (nada de endereço, telefone, valores ou itens). */
-export function conteudoDoAviso(p: { ref: string; etapa: EtapaComAviso; nome: string | null; conta: boolean; naFatura: boolean }): ConteudoDoAviso {
+export function conteudoDoAviso(p: { ref: string; etapa: EtapaComAviso; nome: string | null; conta: boolean; naFatura: boolean; saida?: number }): ConteudoDoAviso {
+  // A 2ª saída em diante (E29 parte 4, nota B4): "saiu de novo para entrega", com etiqueta própria (o aparelho toca de novo).
+  const novaSaida = p.etapa === "saiu_para_entrega" && (p.saida ?? 1) > 1;
   return {
     titulo: TITULO_DO_AVISO,
-    texto: textoDoAviso(primeiroNome(p.nome), p.etapa, p.naFatura),
+    texto: textoDoAviso(primeiroNome(p.nome), p.etapa, p.naFatura, novaSaida),
     etapa: p.etapa,
     ref: p.ref,
     conta: p.conta,
-    etiqueta: `${p.ref}:${p.etapa}`,
+    etiqueta: novaSaida ? `${p.ref}:${p.etapa}:${p.saida}` : `${p.ref}:${p.etapa}`,
   };
 }
 
@@ -148,8 +152,8 @@ export async function enviarAvisosPendentes(
             AND ${linkVale()}
           ORDER BY x.proxima_em, x.id LIMIT ${opcoes.limite ?? 50}
           FOR UPDATE OF x SKIP LOCKED)
-        RETURNING e.id, e.inscricao_id, e.etapa, e.tentativas, e.resposta, e.resposta_em)
-      SELECT pg.id, pg.inscricao_id, pg.etapa, pg.tentativas, pg.resposta AS resposta_antes, pg.resposta_em AS resposta_antes_em, i.ref, i.endpoint, i.p256dh, i.auth, i.sessao_id IS NOT NULL AS conta,
+        RETURNING e.id, e.inscricao_id, e.etapa, e.saida, e.tentativas, e.resposta, e.resposta_em)
+      SELECT pg.id, pg.inscricao_id, pg.etapa, pg.saida, pg.tentativas, pg.resposta AS resposta_antes, pg.resposta_em AS resposta_antes_em, i.ref, i.endpoint, i.p256dh, i.auth, i.sessao_id IS NOT NULL AS conta,
         p.nome, (lp.id IS NULL) AS na_fatura, o.pedido_id, p.unidade_id, o.receber, lp.estado, lp.motivo, f.situacao AS fim
       FROM pegos pg JOIN loja_aviso_inscricao i ON i.id = pg.inscricao_id JOIN loja_pedido o ON o.id = i.loja_pedido_id
         JOIN pedido p ON p.id = o.pedido_id LEFT JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id
@@ -167,7 +171,9 @@ export async function enviarAvisosPendentes(
       continue;
     }
     // O pedido voltou (a cozinha desfez a etapa do aviso) ou não anda mais: o aviso não sai (item 2 da revisão do PR 363).
-    if (!avisoAindaVale(await passoDoPedido(db, a), a.etapa)) {
+    // E29 parte 4: o "saiu" de uma saída que já voltou (o pedido está na rua de novo, em outra saída) também não sai.
+    const passoAgora = await passoDoPedido(db, a);
+    if (!avisoAindaVale(passoAgora, a.etapa) || (a.etapa === "saiu_para_entrega" && passoAgora.passo === "saiu_para_entrega" && (passoAgora.saida ?? 1) !== a.saida)) {
       await sql`UPDATE loja_aviso_envio SET situacao = 'superado', terminado_em = clock_timestamp() WHERE id = ${a.id} AND situacao = 'pendente'`.execute(db);
       r.voltaram++;
       continue;
@@ -175,7 +181,7 @@ export async function enviarAvisosPendentes(
     // Sem resposta (rede, tempo esgotado, erro ao montar): 0.
     let status: number;
     try {
-      const pedido = montarAviso(chaves, a, conteudoDoAviso({ ref: a.ref, etapa: a.etapa, nome: a.nome, conta: a.conta, naFatura: a.na_fatura }));
+      const pedido = montarAviso(chaves, a, conteudoDoAviso({ ref: a.ref, etapa: a.etapa, nome: a.nome, conta: a.conta, naFatura: a.na_fatura, saida: a.saida }));
       const headers = Object.fromEntries(Object.entries(pedido.headers).map(([k, v]) => [k, String(v)]));
       status = (await enviar(pedido.endpoint, { method: "POST", headers, body: pedido.body ? new Uint8Array(pedido.body) : null, redirect: "manual", signal: AbortSignal.timeout(TEMPO_DO_ENVIO_MS) })).status;
     } catch {

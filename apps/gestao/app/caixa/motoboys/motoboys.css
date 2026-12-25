@@ -37,3 +37,20 @@
 .casca .mb-prestacao__fechadas { font-size: 0.875rem; }
 .casca .mb-prestacao__entregas li { display: flex; justify-content: space-between; gap: var(--espaco-3); border-bottom: 1px solid var(--cor-linha); padding: var(--espaco-1) 0; }
 .casca .mb-prestacao__total { margin: var(--espaco-3) 0; }
+/* E29 parte 4 (decisão 0073): a ordem sugerida das paradas, a volta prevista e os motoboys do iFood. */
+.casca .mb-ordem { display: grid; gap: var(--espaco-2); }
+.casca .mb-ordem__titulo { font-size: 0.875rem; font-weight: var(--peso-forte); margin: 0; }
+.casca .mb-ordem__lista { margin: 0; padding-left: var(--espaco-4); display: grid; gap: var(--espaco-1); font-size: 0.875rem; }
+.casca .mb-ordem__lista li span:last-child { margin-left: var(--espaco-2); }
+.casca .mb-ifood {
+  border: 1px solid var(--cor-linha);
+  border-radius: var(--raio-pequeno);
+  background: var(--cor-cartao);
+  padding: var(--espaco-3);
+  margin: var(--espaco-4) 0 0;
+  display: grid;
+  gap: var(--espaco-3);
+}
+.casca .mb-ifood__form { display: grid; gap: var(--espaco-2); max-width: 32rem; }
+.casca .mb-ifood__lista { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--espaco-2); font-size: 0.875rem; }
+.casca .mb-ifood__item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--espaco-2); border-bottom: 1px solid var(--cor-linha); padding-bottom: var(--espaco-2); }

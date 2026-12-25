@@ -1,11 +1,11 @@
 "use client";
 
 /**
- * O Clube E-MOTION na comanda (decisão 0072, parte 5b). O cliente mostra o código do Clube no app ("Sua conta", 6 números
- * que valem 5 minutos); o atendente (ou o caixa) digita e a comanda fica com o membro: o primeiro nome e o alerta de alergia
- * (só os nomes). Quem lança também troca pontos por prêmio (o item entra na comanda e os pontos saem na hora), lança a
- * cortesia de aniversário quando o cliente pede e marca um item "para outra pessoa" (sem o alerta na cozinha). O saldo do
- * cliente não aparece em número: só se os pontos dão para cada prêmio. Nada aqui recebe nem marca pagamento.
+ * O Clube E-MOTION na comanda (decisão 0072, parte 5b; ajuste 5c). O cliente mostra o código do Clube no app ("Sua conta",
+ * 6 números que valem 5 minutos); o atendente (ou o caixa) digita e a comanda fica com o membro: o primeiro nome e o alerta de
+ * alergia (só os nomes). Decisão do responsável (25/12/2026): o pedido com o atendente serve SÓ para o alerta e a cortesia
+ * de aniversário (quem lança pede a cortesia e marca um item "para outra pessoa"); pontos e troca de pontos por prêmio são
+ * do pedido pelo app na mesa (QR Code), que mostra a troca aqui. Nada aqui recebe nem marca pagamento.
  */
 import { useCallback, useEffect, useState } from "react";
 import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
@@ -24,8 +24,12 @@ type ClubeDaComanda = {
   premios: { premioId: number; nome: string; pontos: number; alcanca: boolean }[] | null;
   cortesia: { pontos: number; ate: string } | null;
   premiosNaComanda: number;
-  /** H109 (teto 2): da 3ª comanda do dia em diante o membro fica identificado, mas a comanda não ganha pontos. */
+  /** H109 (teto 2): no pedido pelo app, da 3ª comanda do dia em diante a comanda não ganha pontos. */
   ganhaPontos: boolean;
+  /** "atendente": o código digitado (só o alerta e a cortesia, decisão de 25/12/2026); "app": o pedido pelo app na mesa. */
+  origem: "atendente" | "app";
+  /** O que dizer ao membro no pedido com o atendente (nulo no pedido pelo app). */
+  aviso: string | null;
 };
 
 const dataCurta = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
@@ -107,7 +111,12 @@ export function ClubeNaComanda({ pedidoId, itensAbertos, aoMudar }: { pedidoId: 
           <span data-testid="membro-saiu">O membro desta comanda saiu do Clube ou apagou a conta: os pontos não entram. Tire o Clube desta comanda.</span>
         </Aviso>
       )}
-      {!clube.saiu && !clube.ganhaPontos && (
+      {!clube.saiu && clube.aviso && (
+        <p className="np-aviso" role="note" data-testid="clube-com-o-atendente">
+          {clube.aviso}
+        </p>
+      )}
+      {!clube.saiu && clube.origem === "app" && !clube.ganhaPontos && (
         <Aviso tipo="atencao">
           <span data-testid="comanda-sem-pontos">{COMANDA_SEM_PONTOS_HOJE}</span>
         </Aviso>

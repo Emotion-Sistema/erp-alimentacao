@@ -53,8 +53,8 @@ export const TITULO_DO_AVISO = "E-MOTION";
  * O texto do aviso: só o primeiro nome (o que o link mostra para qualquer pessoa que o tenha) e a etapa. Nada de endereço,
  * telefone, valores, itens nem nome de funcionário (H3). No convênio (a empresa paga na fatura), "pedido confirmado".
  */
-export function textoDoAviso(nome: string | null, etapa: EtapaComAviso, naFatura = false): string {
-  const frase = etapa === "pago" && naFatura ? "pedido confirmado" : FRASE_DO_AVISO[etapa];
+export function textoDoAviso(nome: string | null, etapa: EtapaComAviso, naFatura = false, novaSaida = false): string {
+  const frase = etapa === "pago" && naFatura ? "pedido confirmado" : etapa === "saiu_para_entrega" && novaSaida ? "saiu de novo para entrega" : FRASE_DO_AVISO[etapa];
   return nome ? `Pedido de ${nome}: ${frase}` : `Seu pedido: ${frase}`;
 }
 

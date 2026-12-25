@@ -1,26 +1,29 @@
--- 0112: Clube E-MOTION, parte 5e (decisão 0072; decisão do responsável de 25/12/2026, "Plano da mesa ok"; H170 a H184): o
+-- 0112: Clube E-MOTION, parte 5e (decisão 0072; decisão do responsável de 25/12/2026, "Plano da mesa ok"; H170 a H185): o
 -- Clube no QR da mesa. Reversível (0112 down, recusada se já houver celular da mesa ligado a uma conta do Clube).
 --
 -- Responsável, 25/12/2026: o desconto e os pontos do Clube valem para os pedidos feitos pelo app da E-MOTION, INCLUSIVE pelo
 -- QR Code da mesa. O cliente escaneia, fica ligado àquela mesa e ao app; o atendente vê tudo o que ele pede; o pedido só vai
 -- para a cozinha quando o ATENDENTE confirma com o cliente e envia. Pedido feito só com o atendente (o código do Clube na
--- comanda): só o alerta de alergia e a cortesia (H99 continua para ele).
+-- comanda): só o alerta de alergia e a cortesia (0111: sem pontos, sem troca, sem desconto).
 --
 -- 1. O celular da mesa ligado à conta do Clube (mesa_sessao_clube): só pela função da loja, amarrada ao segredo do celular e
 --    ao da conta (o banco acha os dois pelo resumo; a loja não lê a tabela). Uma conta por celular, um celular por conta na
---    comanda. Na hora de ligar, o banco decide se a comanda ganha pontos (H109, teto 2 por dia, contando também as comandas
---    identificadas pelo código: a mesma contagem e a mesma trava da 0111).
+--    comanda; vários membros na mesma comanda, cada um no seu celular (H185). Na inserção, um gatilho decide se a comanda
+--    ganha pontos (H109, teto 2 por dia: a função da 0111, que passa a contar também os celulares da mesa, com a trava da
+--    conta), ignorando o valor enviado; o mesmo gatilho passa a valer para pedido_clube (o atendente nunca ganha pontos; o
+--    pedido pelo app, pelo teto), e recusa um segundo membro de pé na mesma comanda em pedido_clube.
 -- 2. O que é de cada membro (pedido_item_clube): no envio para a cozinha (a rodada vira "enviada"), o gatilho grava, para cada
 --    item do celular ligado, a conta dona e o desconto do Clube que vale naquele instante (a versão vigente, ligada, no
 --    horário do desconto pelo relógio da unidade, a categoria que participa e ativa, o prêmio fora), com a versão. Ninguém
 --    grava direto. O desconto em centavos sai da função clube_mesa_descontos (a regra única: a gestão, a loja e os pontos
 --    leem dela): por conta, piso(soma(valor x pb) / 10000), com o teto da versão, repartido pelos itens; só quando o caixa
 --    não lançou outro desconto (H173: o desconto do caixa, maior ou igual, substitui o do Clube).
--- 3. Os pontos da conta paga: um ganho POR CONTA (o membro de cada celular, pelos itens dele; o membro do código, pelo
---    resto, como na 5b), proporcional ao valor de cada um no total pago sem a taxa de serviço e sem a parte da empresa.
+-- 3. Os pontos da conta paga: um ganho POR CONTA (o membro de cada celular, pelos itens dele; o membro da comanda
+--    identificado pelo app, se houver, pelo resto; o do atendente, nada), proporcional ao valor de cada um no total pago sem a taxa de serviço e sem a parte da empresa.
 --    Reaberta: um estorno por ganho. As chaves únicas passam a ser (marca da conta, conta).
 -- 4. A troca de pontos por prêmio pelo app na mesa (clube_mesa_trocar, da loja): o item do prêmio no celular do membro, a
---    mesma conferência da 5b (o dono do item no lugar do membro da comanda; até 3 prêmios por membro).
+--    mesma conferência da 5b (o dono do item pelo app no lugar do membro da comanda; até 3 prêmios por membro); a segunda
+--    camada da 0111 ("troca só pelo app") passa a aceitar o celular da mesa.
 -- 5. As alergias: o dono do item (o membro do celular; sem celular ligado, o membro do código) no ticket; "para outra pessoa"
 --    também nos itens do celular; a comanda mostra o alerta de cada membro (clube_mesa_membros, só a gestão).
 -- 6. "Só o atendente envia" e "só o caixa marca Pago" continuam: nada aqui envia, recebe ou marca pagamento. RC-01: o gatilho
@@ -93,39 +96,86 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
 $$;
 REVOKE ALL ON FUNCTION clube_dono_do_item(integer) FROM PUBLIC;
 
+-- O dono do item para os pontos e a troca: só o pedido PELO APP (o membro do celular ligado; sem celular ligado, o membro da
+-- comanda identificado pelo app, origem 'app'). O pedido com o atendente (o código) não troca nem ganha pontos (0111).
+CREATE FUNCTION clube_dono_app_do_item(p_item integer) RETURNS integer
+LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT CASE WHEN l.id IS NOT NULL THEN l.conta_id
+              ELSE (SELECT a.conta_id FROM clube_comanda_ativa(r.pedido_id) a JOIN pedido_clube c ON c.id = a.id WHERE c.origem = 'app') END
+  FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
+  LEFT JOIN mesa_sessao_clube l ON l.sessao_id = i.sessao_id
+  WHERE i.id = p_item
+$$;
+REVOKE ALL ON FUNCTION clube_dono_app_do_item(integer) FROM PUBLIC;
+
 -- Os prêmios do Clube que valem na comanda, de um dono (até 3 por membro, H178).
 CREATE FUNCTION clube_premios_do_dono(p_pedido integer, p_conta integer) RETURNS integer
 LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT count(*)::int FROM clube_resgate_item ri JOIN pedido_item i ON i.id = ri.pedido_item_id JOIN pedido p ON p.id = ri.pedido_id
   WHERE ri.pedido_id = p_pedido AND p.canal = 'loja' AND i.removido_em IS NULL
-    AND clube_dono_do_item(i.id) IS NOT DISTINCT FROM p_conta
+    AND clube_dono_app_do_item(i.id) IS NOT DISTINCT FROM p_conta
     AND i.quantidade > coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = i.id), 0)
     AND NOT EXISTS (SELECT 1 FROM clube_ponto_movimento m WHERE m.pedido_item_id = i.id AND m.tipo = 'resgate_desfeito')
 $$;
 REVOKE ALL ON FUNCTION clube_premios_do_dono(integer, integer) FROM PUBLIC;
 
--- H109 (teto 2) para o código na comanda e para o celular da mesa, numa conta só: esta comanda ganha pontos se já ganha
--- (outra identificação com pontos da mesma conta nela) ou se a conta ganha pontos em menos de 2 comandas hoje (no fuso da
--- unidade do pedido, pela hora do banco). Contam: o código com pontos não tirado (H151) e o celular ligado com pontos, não
--- tirado da mesa pelo atendente, ou que já mandou algo para a cozinha (H174). Quem chama segura a trava da conta.
-CREATE FUNCTION clube_comanda_ganha_pontos_hoje(p_conta integer, p_pedido integer) RETURNS boolean
-LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-  WITH ini AS (
-    SELECT date_trunc('day', clock_timestamp() AT TIME ZONE coalesce(u.fuso_horario, 'America/Sao_Paulo')) AT TIME ZONE coalesce(u.fuso_horario, 'America/Sao_Paulo') AS desde
-    FROM pedido p JOIN unidade u ON u.id = p.unidade_id WHERE p.id = p_pedido
-  ), com_pontos AS (
-    SELECT x.pedido_id FROM pedido_clube x, ini
-    WHERE x.conta_id = p_conta AND x.ganha_pontos AND x.em >= ini.desde
-      AND NOT EXISTS (SELECT 1 FROM pedido_clube_fim f WHERE f.pedido_clube_id = x.id)
-    UNION
-    SELECT l.pedido_id FROM mesa_sessao_clube l, ini
-    WHERE l.conta_id = p_conta AND l.ganha_pontos AND l.em >= ini.desde
-      AND (NOT EXISTS (SELECT 1 FROM mesa_sessao_evento e WHERE e.sessao_id = l.sessao_id AND e.tipo = 'removida')
-           OR EXISTS (SELECT 1 FROM pedido_item_clube k WHERE k.link_id = l.id))
-  )
-  SELECT EXISTS (SELECT 1 FROM com_pontos c WHERE c.pedido_id = p_pedido) OR (SELECT count(*) FROM com_pontos) < 2
-$$;
-REVOKE ALL ON FUNCTION clube_comanda_ganha_pontos_hoje(integer, integer) FROM PUBLIC;
+-- H109 (teto 2; 0111): esta comanda nova da conta, agora, ainda ganha pontos? Pega a trava da conta (a mesma da 0111; vale até o
+-- fim da transação). Desde a 0112 contam juntos, numa conta só: o pedido pelo app em pedido_clube (origem 'app', com pontos,
+-- não tirado, H151) e o celular da mesa ligado com pontos (não tirado da mesa pelo atendente, ou que já mandou algo para a
+-- cozinha: o engano não gasta a vez, H174). A comanda que já ganha pontos para esta conta continua ganhando (mais de uma
+-- identificação da mesma conta na mesma comanda conta uma vez). O dia é o do fuso da unidade do pedido, pela hora do banco.
+CREATE OR REPLACE FUNCTION clube_comanda_ganha_pontos_hoje(p_conta integer, p_pedido integer) RETURNS boolean
+LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  v_fuso text;
+  v_desde timestamptz;
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtext('clube_comanda_conta'), p_conta);
+  SELECT coalesce(u.fuso_horario, 'America/Sao_Paulo') INTO v_fuso FROM pedido p JOIN unidade u ON u.id = p.unidade_id WHERE p.id = p_pedido;
+  IF v_fuso IS NULL THEN
+    RAISE EXCEPTION 'Pedido não encontrado.' USING ERRCODE = 'no_data_found';
+  END IF;
+  v_desde := date_trunc('day', clock_timestamp() AT TIME ZONE v_fuso) AT TIME ZONE v_fuso;
+  RETURN (
+    WITH com_pontos AS (
+      SELECT x.pedido_id FROM pedido_clube x
+      WHERE x.conta_id = p_conta AND x.ganha_pontos AND x.em >= v_desde
+        AND NOT EXISTS (SELECT 1 FROM pedido_clube_fim f WHERE f.pedido_clube_id = x.id)
+      UNION
+      SELECT l.pedido_id FROM mesa_sessao_clube l
+      WHERE l.conta_id = p_conta AND l.ganha_pontos AND l.em >= v_desde
+        AND (NOT EXISTS (SELECT 1 FROM mesa_sessao_evento e WHERE e.sessao_id = l.sessao_id AND e.tipo = 'removida')
+             OR EXISTS (SELECT 1 FROM pedido_item_clube k WHERE k.link_id = l.id))
+    )
+    SELECT EXISTS (SELECT 1 FROM com_pontos c WHERE c.pedido_id = p_pedido) OR (SELECT count(*) FROM com_pontos) < 2);
+END $$;
+
+-- A garantia do teto não depende de quem grava (revisão do PR 419): na inserção, o banco decide a marca dele mesmo, ignorando o
+-- valor enviado. Pedido com o ATENDENTE (o código): nunca ganha pontos (decisão do responsável de 25/12/2026). Pelo app: pelo
+-- teto do dia. Também aqui: uma comanda tem no máximo um membro identificado de pé em pedido_clube (clube_comanda_ativa pega
+-- a última linha; os vários membros da mesa ficam nos celulares, mesa_sessao_clube, H185).
+CREATE FUNCTION pedido_clube_ganha_pontos() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM clube_comanda_ativa(NEW.pedido_id)) THEN
+    RAISE EXCEPTION 'Esta comanda já tem um membro do Clube identificado.' USING ERRCODE = 'check_violation', HINT = 'ja_identificada';
+  END IF;
+  NEW.ganha_pontos := CASE WHEN NEW.origem = 'app' THEN clube_comanda_ganha_pontos_hoje(NEW.conta_id, NEW.pedido_id) ELSE false END;
+  RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION pedido_clube_ganha_pontos() FROM PUBLIC;
+CREATE TRIGGER pedido_clube_ganha_pontos BEFORE INSERT ON pedido_clube FOR EACH ROW EXECUTE FUNCTION pedido_clube_ganha_pontos();
+
+-- O mesmo para o celular da mesa: o banco decide a marca (o teto do dia), ignorando o valor enviado.
+CREATE FUNCTION mesa_sessao_clube_ganha_pontos() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  NEW.ganha_pontos := clube_comanda_ganha_pontos_hoje(NEW.conta_id, NEW.pedido_id);
+  NEW.em := clock_timestamp();
+  RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION mesa_sessao_clube_ganha_pontos() FROM PUBLIC;
+CREATE TRIGGER mesa_sessao_clube_ganha_pontos BEFORE INSERT ON mesa_sessao_clube FOR EACH ROW EXECUTE FUNCTION mesa_sessao_clube_ganha_pontos();
 
 -- 1a. Ligar o celular da mesa à conta do Clube (loja). Recebe os dois segredos (o do celular da mesa e o da sessão da conta)
 --     e acha tudo pelo resumo dentro do banco. Respostas: ligado, ligado_sem_pontos:<conta> (H109: o número da conta vai só
@@ -168,9 +218,10 @@ BEGIN
   IF EXISTS (SELECT 1 FROM mesa_sessao_clube x WHERE x.pedido_id = s.pedido_id AND x.conta_id = v_conta) THEN
     RETURN 'em_outro_celular';
   END IF;
-  PERFORM pg_advisory_xact_lock(hashtext('clube_comanda_conta'), v_conta);
-  v_pontos := clube_comanda_ganha_pontos_hoje(v_conta, s.pedido_id);
-  INSERT INTO mesa_sessao_clube (sessao_id, pedido_id, conta_id, ganha_pontos) VALUES (s.sessao_id, s.pedido_id, v_conta, v_pontos);
+  -- O gatilho da inserção decide a marca (o teto do dia), com a trava da conta: o pedido já está travado (o pedido, depois a
+  -- conta, a ordem da 0106 e da 0111).
+  INSERT INTO mesa_sessao_clube (sessao_id, pedido_id, conta_id, ganha_pontos) VALUES (s.sessao_id, s.pedido_id, v_conta, false)
+  RETURNING ganha_pontos INTO v_pontos;
   IF v_pontos THEN
     RETURN 'ligado';
   END IF;
@@ -337,7 +388,8 @@ REVOKE ALL ON FUNCTION clube_ganho_da_comanda_da_conta(integer, integer) FROM PU
 -- 3b. Os pontos de uma conta paga da comanda (H101, H43, H109 e H176): a base é o total pago sem a taxa de serviço e sem a
 --     parte da empresa (convênio). Cada linha da conta (o item enviado menos o cancelado, menos o desconto do Clube da mesa; o
 --     prêmio vale zero) é de um dono: o membro do celular que a marcou (gravado no envio), se a comanda dele ganha pontos; as
---     outras, do membro do código na comanda, se a comanda dele ganha pontos. Cada dono ativo fica com a parte da base na
+--     outras, do membro da comanda identificado PELO APP (origem 'app'), se ela ganha pontos. O pedido com o atendente (o
+--     código) não dá pontos (0111). Cada dono ativo fica com a parte da base na
 --     proporção das linhas dele (piso), em reais inteiros. Sem dono do Clube na comanda: nada. A conferência do extrato usa
 --     esta mesma função.
 CREATE OR REPLACE FUNCTION clube_pontos_da_comanda(p_evento integer) RETURNS TABLE (conta_id integer, pontos integer, versao_id integer)
@@ -364,7 +416,7 @@ BEGIN
   base := greatest(coalesce(base, 0) - fatura, 0);
   FOR r IN
     WITH codigo AS (
-      SELECT a.conta_id, c.ganha_pontos FROM clube_comanda_ativa(e.pedido_id) a JOIN pedido_clube c ON c.id = a.id
+      SELECT a.conta_id, c.ganha_pontos AND c.origem = 'app' AS ganha_pontos FROM clube_comanda_ativa(e.pedido_id) a JOIN pedido_clube c ON c.id = a.id
     ), descontos AS (
       SELECT d.pedido_item_id, d.desconto_centavos FROM clube_mesa_descontos_por_conta(e.pedido_id) d
     ), linhas AS (
@@ -485,7 +537,7 @@ BEGIN
     -- ligado, nada vencido por gravar e o saldo (positivo) que cobre a troca. Duas trocas da mesma conta passam uma de cada
     -- vez (a trava da conta).
     SELECT x.pedido_id, x.pontos INTO ri FROM clube_resgate_item x WHERE x.pedido_item_id = m.pedido_item_id;
-    IF ri.pedido_id IS NULL OR clube_dono_do_item(m.pedido_item_id) IS DISTINCT FROM m.conta_id OR m.pontos <> -ri.pontos
+    IF ri.pedido_id IS NULL OR clube_dono_app_do_item(m.pedido_item_id) IS DISTINCT FROM m.conta_id OR m.pontos <> -ri.pontos
        OR clube_membro_ativo(m.conta_id) IS NULL
        OR NOT coalesce((SELECT x.ligado FROM clube_regras_versao x WHERE x.id = clube_versao_vigente()), false)
        OR (clube_pontos_algum_vencido(m.conta_id)
@@ -508,8 +560,8 @@ BEGIN
   RETURN m;
 END $$;
 
--- 4a. O item do prêmio na comanda: o dono do item (o membro do celular que trocou, ou o do código) no lugar do membro da
---     comanda; até 3 prêmios valendo por membro (H178). O resto é o da 0106.
+-- 4a. O item do prêmio na comanda: o dono do item pelo app (o membro do celular que trocou, ou o da comanda pelo app) no lugar
+--     do membro da comanda; até 3 prêmios valendo por membro (H178). O resto é o da 0106.
 CREATE OR REPLACE FUNCTION clube_resgate_item_confere() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   i record;
@@ -524,7 +576,7 @@ BEGIN
   -- comanda aberta, o item de um dono do Clube, na rodada que ainda não foi para a cozinha, no preço da loja, até 3 prêmios
   -- valendo por dono, sem outro desconto na conta (H100).
   IF i.canal = 'loja' THEN
-    d := clube_dono_do_item(i.id);
+    d := clube_dono_app_do_item(i.id);
     IF i.id IS NULL OR i.pedido_id <> NEW.pedido_id OR i.removido_em IS NOT NULL OR i.quantidade <> 1 OR i.escolha IS DISTINCT FROM '{}'::jsonb
        OR (SELECT r.estado FROM pedido_item x JOIN pedido_rodada r ON r.id = x.rodada_id WHERE x.id = i.id) = 'enviada'
        OR d IS NULL OR NOT clube_comanda_aberta(NEW.pedido_id)
@@ -545,6 +597,16 @@ BEGIN
      OR NEW.valor_centavos IS DISTINCT FROM i.total_centavos OR NOT loja_item_no_preco_do_cardapio(i.id)
      OR (SELECT count(*) FROM clube_resgate_item x WHERE x.pedido_id = NEW.pedido_id) >= 3 THEN
     RAISE EXCEPTION 'Item de prêmio do Clube que não confere com o prêmio e o cardápio: o pedido online não é gravado.' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+
+-- 4b. A troca só pelo app (0111, a segunda camada): o celular da mesa ligado ao Clube também é pedido pelo app.
+CREATE OR REPLACE FUNCTION clube_resgate_item_comanda_pelo_app() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pedido p WHERE p.id = NEW.pedido_id AND p.canal = 'loja') AND clube_dono_app_do_item(NEW.pedido_item_id) IS NULL THEN
+    RAISE EXCEPTION 'A troca de pontos por prêmio é só no pedido pelo app: nada é gravado.' USING ERRCODE = 'check_violation', HINT = 'troca_so_pelo_app';
   END IF;
   RETURN NEW;
 END $$;
@@ -606,61 +668,6 @@ BEGIN
   RETURN NULL;
 END $$;
 
--- 1c. Identificar pelo código na comanda (0111), agora com a contagem do teto que inclui os celulares da mesa.
-CREATE OR REPLACE FUNCTION clube_comanda_identificar(p_pedido integer, p_resumo text, p_por integer) RETURNS text
-LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-DECLARE
-  k record;
-  n integer;
-  v_pontos boolean;
-BEGIN
-  IF NOT EXISTS (SELECT 1 FROM usuario u WHERE u.id = p_por AND u.ativo) THEN
-    RAISE EXCEPTION 'Identificar na comanda sem uma pessoa ativa da equipe.' USING ERRCODE = 'check_violation';
-  END IF;
-  PERFORM 1 FROM pedido p WHERE p.id = p_pedido FOR UPDATE;
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'Pedido não encontrado.' USING ERRCODE = 'no_data_found';
-  END IF;
-  IF NOT clube_comanda_aberta(p_pedido) THEN
-    RETURN 'fechada';
-  END IF;
-  IF EXISTS (SELECT 1 FROM clube_comanda_ativa(p_pedido)) THEN
-    RETURN 'ja_identificada';
-  END IF;
-  IF NOT coalesce((SELECT v.ligado FROM clube_regras_versao v WHERE v.id = clube_versao_vigente()), false) THEN
-    RETURN 'clube_desligado';
-  END IF;
-  SELECT count(*) INTO n FROM clube_codigo_comanda c
-  WHERE c.resumo = p_resumo AND c.expira_em > clock_timestamp() AND NOT EXISTS (SELECT 1 FROM pedido_clube x WHERE x.codigo_id = c.id);
-  IF n <> 1 THEN
-    RETURN 'codigo_invalido';
-  END IF;
-  SELECT c.id, c.conta_id INTO k FROM clube_codigo_comanda c
-  WHERE c.resumo = p_resumo AND c.expira_em > clock_timestamp() AND NOT EXISTS (SELECT 1 FROM pedido_clube x WHERE x.codigo_id = c.id)
-  FOR UPDATE;
-  IF clube_membro_ativo(k.conta_id) IS NULL THEN
-    RETURN 'codigo_invalido';
-  END IF;
-  -- H109 (revisão do PR 408, M4): quem da equipe é ligado à conta (mesmo que o vínculo já tenha terminado) não identifica a
-  -- conta dele.
-  IF EXISTS (SELECT 1 FROM cliente_funcionario f WHERE f.conta_id = k.conta_id AND f.usuario_id = p_por) THEN
-    RETURN 'proprio_funcionario';
-  END IF;
-  -- H109 (responsável, 25/12/2026: "somente duas comandas ganha pontos"): no dia (no fuso da unidade, pela hora do banco),
-  -- só 2 comandas da conta ganham pontos, uma conta de cada vez (a trava da conta). Contam as identificações com pontos que
-  -- não foram tiradas da comanda (H151) e, desde a 0112, os celulares da mesa ligados com pontos (H174).
-  PERFORM pg_advisory_xact_lock(hashtext('clube_comanda_conta'), k.conta_id);
-  v_pontos := clube_comanda_ganha_pontos_hoje(k.conta_id, p_pedido);
-  INSERT INTO pedido_clube (pedido_id, conta_id, codigo_id, por, ganha_pontos) VALUES (p_pedido, k.conta_id, k.id, p_por, v_pontos);
-  IF v_pontos THEN
-    RETURN 'identificado';
-  END IF;
-  RETURN 'identificado_sem_pontos:' || k.conta_id;
-EXCEPTION WHEN unique_violation THEN
-  -- O mesmo código usado ao mesmo tempo em outra comanda: só uma fica com ele.
-  RETURN 'codigo_invalido';
-END $$;
-
 -- 6. Permissões (o papeis.ts reaplica a cada implantação a partir de papeis-regras.ts; aqui, para quem migra sem ele). A gestão
 --    lê as tabelas novas (sem dado pessoal: números de conta e de item) e só grava pelo gatilho do envio; o worker não lê
 --    nada delas; a loja liga, troca e lê só o próprio celular pelas funções (amarradas ao segredo), e o desconto de cada item
@@ -671,7 +678,7 @@ DO $$ BEGIN
     REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON mesa_sessao_clube, pedido_item_clube FROM erp_app;
     REVOKE EXECUTE ON FUNCTION clube_mesa_ligar(text, text), clube_mesa_trocar(text, integer, integer), clube_mesa_da_sessao(text), clube_mesa_sessao(text) FROM erp_app;
     GRANT EXECUTE ON FUNCTION clube_mesa_descontos(integer), clube_mesa_descontos_por_conta(integer), clube_mesa_membros(integer), clube_dono_do_item(integer),
-      clube_premios_do_dono(integer, integer), clube_ganho_da_comanda_da_conta(integer, integer), clube_comanda_ganha_pontos_hoje(integer, integer) TO erp_app;
+      clube_dono_app_do_item(integer), clube_premios_do_dono(integer, integer), clube_ganho_da_comanda_da_conta(integer, integer) TO erp_app;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN
     REVOKE ALL ON mesa_sessao_clube, pedido_item_clube FROM erp_worker;

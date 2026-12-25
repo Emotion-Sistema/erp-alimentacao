@@ -58,7 +58,7 @@ afterAll(async () => {
 });
 
 const TROCADAS = [
-  "clube_comanda_identificar(integer, text, integer)",
+  "clube_comanda_ganha_pontos_hoje(integer, integer)",
   "clube_pontos_da_comanda(integer)",
   "pedido_conta_evento_pontos_do_clube()",
   "clube_ponto_movimento_confere_comanda(clube_ponto_movimento)",
@@ -66,12 +66,15 @@ const TROCADAS = [
   "clube_comanda_para_outra(integer, integer, integer)",
   "producao_alertas_de_alergia(bigint[])",
   "clube_membro_alergia_limpa_para_quem()",
+  "clube_resgate_item_comanda_pelo_app()",
 ];
 const NOVAS = [
   "clube_mesa_sessao(text)",
   "clube_dono_do_item(integer)",
+  "clube_dono_app_do_item(integer)",
   "clube_premios_do_dono(integer, integer)",
-  "clube_comanda_ganha_pontos_hoje(integer, integer)",
+  "pedido_clube_ganha_pontos()",
+  "mesa_sessao_clube_ganha_pontos()",
   "clube_mesa_ligar(text, text)",
   "clube_mesa_da_sessao(text)",
   "pedido_rodada_clube_da_mesa()",
@@ -134,7 +137,10 @@ describe("migração 0112: o Clube no QR da mesa; ida, volta recusada, volta let
     expect((await novas()).length).toBe(NOVAS.length);
     const trocadas = await definicoes();
     for (const [i, d] of trocadas.entries()) expect(d, TROCADAS[i]).not.toBe(antes.defs[i]);
-    expect(trocadas[0]).toContain("clube_comanda_ganha_pontos_hoje");
+    expect(trocadas[0]).toContain("mesa_sessao_clube");
+    expect(trocadas[8]).toContain("clube_dono_app_do_item");
+    // A marca de pontos decidida pelo banco na inserção (revisão do PR 419): o gatilho em pedido_clube e no celular da mesa.
+    expect((await q<{ n: number }>("SELECT count(*)::int AS n FROM pg_trigger WHERE tgname IN ('pedido_clube_ganha_pontos', 'mesa_sessao_clube_ganha_pontos') AND NOT tgisinternal"))[0]!.n).toBe(2);
     expect(trocadas[1]).toContain("clube_mesa_descontos_por_conta");
     expect(trocadas[4]).toContain("clube_premios_do_dono");
     expect(await chaves()).toEqual(["(conta_evento_id, conta_id) WHERE (tipo = 'estorno'::text)", "(conta_evento_id, conta_id) WHERE (tipo = 'ganho'::text)"]);
@@ -185,7 +191,7 @@ describe("migração 0112: o Clube no QR da mesa; ida, volta recusada, volta let
     expect(await novas()).toEqual([]);
     expect(await definicoes()).toEqual(antes.defs);
     expect(await chaves()).toEqual(antes.chaves);
-    expect((await q("SELECT 1 FROM pg_trigger WHERE tgname = 'pedido_rodada_clube_da_mesa'")).length).toBe(0);
+    expect((await q("SELECT 1 FROM pg_trigger WHERE tgname IN ('pedido_rodada_clube_da_mesa', 'pedido_clube_ganha_pontos')")).length).toBe(0);
 
     expect(await migrar(URL, calado)).toEqual(["0112", ...[...depois].reverse()]);
     expect(await definicoes()).toEqual(trocadas);

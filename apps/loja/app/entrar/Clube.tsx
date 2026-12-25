@@ -30,7 +30,7 @@ import {
   type ClubeDaConta,
   type EnderecoDoMembro,
 } from "@erp/dominio/clube-membro";
-import { NOME_DO_MOVIMENTO, TEXTOS_DOS_PONTOS_PROVISORIOS, textoDosPontos, type PontosDaConta } from "@erp/dominio/clube-pontos";
+import { NOME_DO_MOVIMENTO, TEXTO_DO_CODIGO_COM_O_ATENDENTE, TEXTOS_DOS_PONTOS_PROVISORIOS, textoDosPontos, type PontosDaConta } from "@erp/dominio/clube-pontos";
 import { NOME_DO_PRESENTE_NO_EXTRATO, PREMIOS_SO_NA_LOJA, TEXTO_DA_CORTESIA, TEXTOS_DOS_PREMIOS_PROVISORIOS, type CortesiaDeAniversario, type PremiosDaConta } from "@erp/dominio/clube-premios";
 import { OfertasNoCelular } from "./OfertasNoCelular";
 import type { PresenteDeDescontoNaConta } from "@erp/dominio/clube-presentes";
@@ -372,7 +372,8 @@ function Membro({ clube, membro, ocupado, agir }: { clube: ClubeDaConta; membro:
   const [outra, setOutra] = useState(membro.alergias?.outra ?? false);
   const [aceiteAlergias, setAceiteAlergias] = useState(false);
   const [sair, setSair] = useState(false);
-  // O código do Clube para a mesa e o balcão (parte 5b da 0072): 6 números, vale 5 minutos, uma vez.
+  // O código do Clube para o pedido com o atendente (parte 5b da 0072; decisão de 25/12/2026: só o aviso de alergia e a
+  // cortesia): 6 números, vale 5 minutos, uma vez.
   const [codigo, setCodigo] = useState<{ codigo: string; minutos: number } | null>(null);
   const nomes = new Map(clube.alergenicosDaCasa.map((a) => [a.codigo, a.nome]));
   const alergiasNaTela = membro.alergias ? [...membro.alergias.alergenicos.map((c) => nomes.get(c) ?? c), ...(membro.alergias.outra ? ["outra alergia"] : [])] : [];
@@ -390,7 +391,9 @@ function Membro({ clube, membro, ocupado, agir }: { clube: ClubeDaConta; membro:
         )}
       </p>
       <section className="lo-clube-codigo" aria-label="Código do Clube na loja" data-testid="codigo-do-clube">
-        <p className="lo-suave">Na mesa ou no balcão, mostre este código ao atendente para ganhar os pontos, trocar prêmios e pedir a cortesia de aniversário.</p>
+        <p className="lo-suave" data-testid="codigo-do-clube-para-que">
+          {TEXTO_DO_CODIGO_COM_O_ATENDENTE}
+        </p>
         {codigo ? (
           <p>
             <strong className="lo-clube-codigo__numero" data-testid="codigo-do-clube-numero">

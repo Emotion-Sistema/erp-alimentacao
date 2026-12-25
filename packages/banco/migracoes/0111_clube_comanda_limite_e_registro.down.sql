@@ -1,10 +1,14 @@
--- Volta da 0111 (Clube, ajuste 5c). Recusada se já houver comanda identificada sem pontos: a volta faria essa comanda ganhar
--- pontos quando paga (e apagaria a marca, RC-17).
+-- Volta da 0111 (Clube, ajuste 5c). Recusada se já houver comanda identificada depois dela (do atendente, sem pontos, ou
+-- pelo app): a volta faria essa comanda ganhar pontos e trocar (e apagaria a marca, RC-17).
 DO $$ BEGIN
-  IF EXISTS (SELECT 1 FROM pedido_clube WHERE NOT ganha_pontos) THEN
-    RAISE EXCEPTION 'Volta da 0111 recusada: há comanda do Clube identificada sem pontos (passou do limite do dia).';
+  IF EXISTS (SELECT 1 FROM pedido_clube WHERE NOT ganha_pontos OR origem <> 'atendente' OR codigo_id IS NULL) THEN
+    RAISE EXCEPTION 'Volta da 0111 recusada: há comanda do Clube identificada sem pontos ou pelo app.';
   END IF;
 END $$;
+
+DROP TRIGGER clube_resgate_item_comanda_pelo_app ON clube_resgate_item;
+DROP FUNCTION clube_resgate_item_comanda_pelo_app();
+DROP FUNCTION clube_comanda_ganha_pontos_hoje(integer, integer);
 
 -- As funções da 0106, letra por letra.
 CREATE OR REPLACE FUNCTION clube_comanda_identificar(p_pedido integer, p_resumo text, p_por integer) RETURNS text
@@ -96,6 +100,35 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION clube_pontos_da_comanda(integer) FROM PUBLIC;
 
+CREATE OR REPLACE FUNCTION clube_comanda_trocar(p_item integer, p_premio integer, p_por integer) RETURNS integer
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  i record;
+  v record;
+  pc record;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM usuario u WHERE u.id = p_por AND u.ativo) THEN
+    RAISE EXCEPTION 'Troca na comanda sem uma pessoa ativa da equipe.' USING ERRCODE = 'check_violation';
+  END IF;
+  SELECT x.id, x.produto_id, r.pedido_id INTO i FROM pedido_item x JOIN pedido_rodada r ON r.id = x.rodada_id WHERE x.id = p_item;
+  -- A trava do pedido primeiro (o pedido, depois a conta, como nas outras funções da comanda).
+  PERFORM 1 FROM pedido p WHERE p.id = i.pedido_id FOR UPDATE;
+  SELECT x.* INTO v FROM clube_premio_versao x WHERE x.id = clube_premio_vigente(p_premio);
+  SELECT a.id, a.conta_id INTO pc FROM clube_comanda_ativa(i.pedido_id) a;
+  IF i.id IS NULL OR v.id IS NULL OR pc.id IS NULL THEN
+    RAISE EXCEPTION 'Troca na comanda sem o item, o prêmio ou o membro: nada é gravado.' USING ERRCODE = 'check_violation';
+  END IF;
+  PERFORM clube_pontos_vencer(pc.conta_id);
+  INSERT INTO clube_resgate_item (pedido_item_id, pedido_id, premio_id, premio_versao_id, pontos, valor_centavos)
+  VALUES (i.id, i.pedido_id, p_premio, v.id, v.pontos, (SELECT p.preco_centavos FROM produto p WHERE p.id = i.produto_id));
+  INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, pedido_item_id, por) VALUES (pc.conta_id, 'resgate', -v.pontos, i.id, p_por);
+  RETURN v.pontos;
+END $$;
+REVOKE ALL ON FUNCTION clube_comanda_trocar(integer, integer, integer) FROM PUBLIC;
+
 DROP INDEX pedido_clube_em;
 DROP INDEX pedido_clube_conta_em;
+ALTER TABLE pedido_clube DROP CONSTRAINT pedido_clube_codigo_do_atendente;
+ALTER TABLE pedido_clube ALTER COLUMN codigo_id SET NOT NULL;
 ALTER TABLE pedido_clube DROP COLUMN ganha_pontos;
+ALTER TABLE pedido_clube DROP COLUMN origem;

@@ -136,7 +136,44 @@ Ao terminar cada tarefa, marque **Fiz esta tarefa** na tela **Meu treino** (toqu
 - **Ninguém respondeu.** A aprovação vale 10 minutos. Ligue para o supervisor ou use a senha de quem está ao lado.
 - **Mudei o valor depois de pedir.** O pedido vale só para aquele valor. Peça de novo.
 
-## 7. Fechar o caixa às cegas
+## 7. Montar a saída do motoboy
+
+**Antes:** pedidos de entrega em Para sair (o treino já começa com dois: Joana Treino e Pedro Treino) e o motoboy com o aplicativo aberto no celular dele.
+
+1. Peça ao motoboy para entrar no aplicativo dele com o cargo Motoboy (no treino, o login **motoboy**): só quem está no turno recebe saída.
+2. Abra **Motoboys** no menu.
+3. Na linha **Entrega: Joana**, toque em **Marcar**.
+4. Na linha **Entrega: Pedro**, toque em **Marcar**.
+5. Confira a **Ordem sugerida**: o bairro mais perto primeiro, com o tempo de cada parada desde a saída.
+6. Em **Motoboy**, escolha **Motoboy próprio Treino**.
+7. Toque em **Montar a saída**.
+
+**Como saber que deu certo:** Aparece **Saída montada para Motoboy próprio Treino** e o celular dele toca (e avisa mesmo com a tela apagada, se ele ligou o aviso).
+
+**Erros comuns**
+
+- **O motoboy não aparece na lista.** Ele precisa entrar no aplicativo com o cargo Motoboy. Peça para ele sair e entrar de novo.
+- **O pedido não tem o botão Marcar.** Ainda não chegou ao caixa: o atendente precisa trazer a sacola e tocar Levei ao caixa.
+
+## 8. Liberar a entrega quando o cliente está sem o código
+
+**Antes:** o motoboy na rua com a entrega da Joana (roteiro do motoboy) e o cliente sem o celular para mostrar o código.
+
+1. Abra **Motoboys** no menu.
+2. Toque na aba **Com motoboy**.
+3. Na linha **Entrega: Joana**, toque em **Cliente sem o código**.
+4. Na loja de verdade, ligue para o cliente ANTES: ele confirma que pode entregar sem o código. Você nunca vê o código.
+5. Em **O que fazer**, escolha **Entregar sem o código (o cliente confirmou por telefone)**.
+6. Em **O que o cliente disse**, escreva **Liguei para a cliente: ela está sem bateria**.
+7. Toque em **Confirmar**.
+
+**Como saber que deu certo:** Aparece que a entrega foi **liberada sem o código**: o motoboy já pode tocar Entregue.
+
+**Erros comuns**
+
+- **O botão Confirmar não liga.** Escreva o que o cliente disse (ao menos 3 letras).
+
+## 9. Fechar o caixa às cegas
 
 **Antes:** o caixa aberto.
 

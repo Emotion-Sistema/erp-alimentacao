@@ -180,8 +180,8 @@ ok "loja pública (erp_loja) lê o cardápio, mas não lê as tabelas internas, 
 # suas; os papéis do site com erro "terse" no registro (sem a linha com dados pessoais).
 funcoes() { sql "SELECT coalesce(string_agg(p.proname, ',' ORDER BY p.proname), '') FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND $1"; }
 [ "$(funcoes "has_function_privilege('public', p.oid, 'EXECUTE')")" = "" ] || falha "alguma função executa para PUBLIC"
-[ "$(funcoes "NOT has_function_privilege('erp_app', p.oid, 'EXECUTE')")" = "clube_alteracao_reconferir,clube_avisos_de_vencimento,clube_campanha_resumo,clube_carrinho_guardar,clube_carrinhos_vencer,clube_codigo_comanda_livre,clube_codigo_comanda_novo,clube_codigos_comanda_limpar,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_da_sessao,clube_entradas_vencer,clube_mesa_da_sessao,clube_mesa_ligar,clube_mesa_sessao,clube_mesa_trocar,clube_ofertas_descadastrar,clube_presente_aniversario,pedido_item_para_quem_limpar" ] || falha "aplicativo sem EXECUTE em alguma função (ou com uma que é só da loja ou do worker)"
-[ "$(funcoes "NOT has_function_privilege('erp_worker', p.oid, 'EXECUTE')")" = "clube_alteracao_certo,clube_alteracao_reconferir,clube_alteracao_tirar,clube_campanha_enviar,clube_campanha_previa,clube_campanha_resumo,clube_carrinho_guardar,clube_codigo_comanda_livre,clube_codigo_comanda_novo,clube_comanda_alerta,clube_comanda_cortesia,clube_comanda_cortesia_disponivel,clube_comanda_identificar,clube_comanda_para_outra,clube_comanda_tirar,clube_comanda_trocar,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_da_sessao,clube_entrada_liberar,clube_entrada_recusar,clube_mesa_da_sessao,clube_mesa_ligar,clube_mesa_membros,clube_mesa_sessao,clube_mesa_trocar,clube_ofertas_descadastrar,clube_pode_enviar_campanhas,clube_presente_aniversario,entrega_codigo_tentar,producao_alertas_de_alergia" ] || falha "worker sem EXECUTE em alguma função (ou com uma que é só da loja ou da gestão)"
+[ "$(funcoes "NOT has_function_privilege('erp_app', p.oid, 'EXECUTE')")" = "clube_alteracao_reconferir,clube_avisos_de_vencimento,clube_campanha_resumo,clube_carrinho_guardar,clube_carrinhos_vencer,clube_codigo_comanda_livre,clube_codigo_comanda_novo,clube_codigos_comanda_limpar,clube_comanda_ganha_pontos_hoje,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_da_sessao,clube_entradas_vencer,clube_mesa_da_sessao,clube_mesa_ligar,clube_mesa_sessao,clube_mesa_trocar,clube_ofertas_descadastrar,clube_presente_aniversario,pedido_item_para_quem_limpar" ] || falha "aplicativo sem EXECUTE em alguma função (ou com uma que é só da loja ou do worker)"
+[ "$(funcoes "NOT has_function_privilege('erp_worker', p.oid, 'EXECUTE')")" = "clube_alteracao_certo,clube_alteracao_reconferir,clube_alteracao_tirar,clube_campanha_enviar,clube_campanha_previa,clube_campanha_resumo,clube_carrinho_guardar,clube_codigo_comanda_livre,clube_codigo_comanda_novo,clube_comanda_alerta,clube_comanda_cortesia,clube_comanda_cortesia_disponivel,clube_comanda_ganha_pontos_hoje,clube_comanda_identificar,clube_comanda_para_outra,clube_comanda_tirar,clube_comanda_trocar,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_da_sessao,clube_entrada_liberar,clube_entrada_recusar,clube_mesa_da_sessao,clube_mesa_ligar,clube_mesa_membros,clube_mesa_sessao,clube_mesa_trocar,clube_ofertas_descadastrar,clube_pode_enviar_campanhas,clube_presente_aniversario,entrega_codigo_tentar,producao_alertas_de_alergia" ] || falha "worker sem EXECUTE em alguma função (ou com uma que é só da loja ou da gestão)"
 [ "$(funcoes "has_function_privilege('erp_site_orcamento', p.oid, 'EXECUTE')")" = "registrar_orcamento,site_contar" ] || falha "papel do orçamento executa outra função"
 [ "$(funcoes "has_function_privilege('erp_site', p.oid, 'EXECUTE')")" = "site_cardapio_da_previa,site_foto_da_previa,site_fotos_da_previa,site_ler_previa,site_situacao_da_categoria,site_slug" ] || falha "papel do site executa outra função"
 # A loja pública (decisões 0059, 0061 e 0062): só as que ela chama; SECURITY DEFINER, só as estreitas (nunca a confirmação da
@@ -427,6 +427,11 @@ sem_permissao como_worker "SELECT count(*) FROM pedido_clube" "o worker leu as c
 sem_permissao como_worker "SELECT clube_comanda_identificar(0, '', 0) WHERE false" "o worker identifica na comanda"
 sem_permissao como_loja "SELECT count(*) FROM clube_codigo_comanda" "a loja leu os códigos do Clube"
 sem_permissao como_loja "SELECT clube_comanda_identificar(0, '', 0) WHERE false" "a loja identifica na comanda"
+# Migração 0111 (ajuste 5c): o teto do dia é ajudante do banco (nenhum papel o chama direto); a marca de pontos só pelas
+# funções (a gestão não muda a comanda identificada).
+sem_permissao como_app "SELECT clube_comanda_ganha_pontos_hoje(0, 0) WHERE false" "a gestão chamou o teto do dia direto"
+sem_permissao como_worker "SELECT clube_comanda_ganha_pontos_hoje(0, 0) WHERE false" "o worker chamou o teto do dia direto"
+sem_permissao como_app "UPDATE pedido_clube SET ganha_pontos = true WHERE false" "a gestão mudou a marca de pontos da comanda"
 sem_permissao como_loja "INSERT INTO clube_codigo_comanda (conta_id, resumo, expira_em) SELECT 0, repeat('0', 64), now() WHERE false" "a loja gravou direto um código do Clube"
 como_loja "SELECT clube_codigo_comanda_novo('x') WHERE false" >/dev/null || falha "a loja não pede o código do Clube pela função"
 sem_permissao como_app "SELECT count(*) FROM clube_codigo_comanda" "a gestão leu os códigos do Clube"
@@ -464,6 +469,28 @@ sem_permissao como_loja "SELECT count(*) FROM entrega_codigo_tentativa" "a loja 
 sem_permissao como_loja "SELECT count(*) FROM entrega_codigo_liberacao" "a loja leu as liberações do código"
 sem_permissao como_loja "SELECT * FROM entrega_codigo_tentar(0, NULL, gen_random_uuid(), 0, NULL)" "a loja executa a tentativa do código"
 ok "código da entrega: a gestão lê o sal e tenta só pela função; o worker não lê nada; a loja lê só o sal"
+
+# E29 parte 4 (migração 0109, decisão 0073): o problema na entrega e a retirada do iFood só de inserção (a gestão grava e lê;
+# ninguém muda); o worker só lê o problema; o aviso no celular da equipe: a gestão grava a inscrição e o fim, sem ler o
+# endereço nem as chaves do aparelho, nem os envios; o worker lê, termina e esvazia (não cria) e anda os envios; a loja lê
+# só a saída e a ordem da parada (a previsão do cliente), nunca a saída em si.
+como_app "INSERT INTO entrega_problema (entrega_id, motivo, chave, por) SELECT 0, 'moto', gen_random_uuid(), 0 WHERE false" >/dev/null || falha "a gestão não grava o problema na entrega"
+sem_permissao como_app "UPDATE entrega_problema SET motivo = motivo WHERE false" "a gestão mudou um problema na entrega"
+como_app "INSERT INTO entrega_ifood_retirada (unidade_id, codigo, entregador, chave, por) SELECT 0, 'AB', 'Fulano', gen_random_uuid(), 0 WHERE false" >/dev/null || falha "a gestão não registra a retirada do iFood"
+sem_permissao como_app "UPDATE entrega_ifood_retirada SET codigo = codigo WHERE false" "a gestão mudou uma retirada do iFood"
+como_worker "SELECT count(*) FROM entrega_problema" >/dev/null || falha "o worker não lê o problema na entrega"
+sem_permissao como_worker "INSERT INTO entrega_problema (entrega_id, motivo, chave, por) SELECT 0, 'moto', gen_random_uuid(), 0 WHERE false" "o worker gravou um problema na entrega"
+sem_permissao como_worker "SELECT count(*) FROM entrega_ifood_retirada" "o worker leu a retirada do iFood"
+como_app "SELECT id, usuario_id, sessao_id, endpoint_resumo, fim_em FROM equipe_aviso_inscricao LIMIT 1" >/dev/null || falha "a gestão não lê a inscrição do aviso da equipe"
+sem_permissao como_app "SELECT endpoint FROM equipe_aviso_inscricao LIMIT 1" "a gestão leu o endereço do aparelho da equipe"
+sem_permissao como_app "SELECT count(*) FROM equipe_aviso_envio" "a gestão leu os envios do aviso da equipe"
+como_worker "SELECT endpoint, p256dh, auth FROM equipe_aviso_inscricao LIMIT 1" >/dev/null || falha "o worker não lê a inscrição do aviso da equipe"
+sem_permissao como_worker "INSERT INTO equipe_aviso_inscricao (usuario_id, sessao_id, endpoint_resumo) SELECT 0, '', decode('00', 'hex') WHERE false" "o worker criou uma inscrição do aviso da equipe"
+como_worker "INSERT INTO equipe_aviso_envio (inscricao_id, aviso_id) SELECT 0, 0 WHERE false" >/dev/null || falha "o worker não cria os envios do aviso da equipe"
+como_loja "SELECT saida_id, ordem FROM entrega LIMIT 1" >/dev/null || falha "a loja não lê a parada (a previsão do cliente)"
+sem_permissao como_loja "SELECT count(*) FROM entrega_problema" "a loja leu o problema na entrega"
+sem_permissao como_loja "SELECT count(*) FROM equipe_aviso_inscricao" "a loja leu o aviso da equipe"
+ok "parte 4 das entregas: problema e iFood só de inserção, aviso da equipe com o mínimo de cada papel, a loja só com a parada"
 compose up -d gestao loja site worker caddy
 curlk() { curl -sk --connect-to "$1:443:127.0.0.1:$PORTA_HTTPS" "${@:2}"; }
 for _ in $(seq 1 60); do
@@ -517,6 +544,9 @@ privada="$(grep '^ERP_WEB_PUSH_CHAVE_PRIVADA=' "$TEMP/erp.env" | cut -d= -f2)"
 [ "${#publica}" = 87 ] && [ "${#privada}" = 43 ] || falha "as chaves do Web Push não foram geradas"
 grep -q "\"chave\":\"$publica\"" <<<"$(curlk loja.localhost https://loja.localhost/api/loja/avisos)" || falha "a loja não mostrou a chave pública do Web Push"
 compose exec -T loja printenv ERP_WEB_PUSH_CHAVE_PRIVADA >/dev/null 2>&1 && falha "a chave privada do Web Push chegou à loja"
+# O aviso no celular do motoboy (E29 parte 4, decisão 0073): a gestão recebe só a pública (a mesma), nunca a privada.
+[ "$(compose exec -T gestao printenv ERP_WEB_PUSH_CHAVE_PUBLICA 2>/dev/null)" = "$publica" ] || falha "a gestão não recebeu a chave pública do Web Push"
+compose exec -T gestao printenv ERP_WEB_PUSH_CHAVE_PRIVADA >/dev/null 2>&1 && falha "a chave privada do Web Push chegou à gestão"
 for _ in $(seq 1 30); do
   compose logs worker 2>/dev/null | grep -q "avisos no celular ligados" && break
   sleep 2
