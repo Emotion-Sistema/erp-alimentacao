@@ -121,19 +121,23 @@ test("ordem sugerida, previsão de cada parada, Problema na entrega (um aviso s�
   terminarAsDoMotoboy();
   const { page: motoboy } = await motoboyNoCelular(browser);
   const longe = await pedirParaEntrega(browser, "Vera", "Vila Exemplo (R$ 9,00)");
-  const perto = await pedirParaEntrega(browser, "Caio", "Centro (exemplo) (R$ 5,00)");
+  // O Jardim (20 min) e a Vila (30 min) são só deste arquivo, e aqui nunca há Entregue neles: o tempo é sempre o cadastrado
+  // (sem tempo real pelo histórico), e a conta das paradas é exata (revisão do PR 415, 2ª rodada).
+  const perto = await pedirParaEntrega(browser, "Caio", "Jardim Exemplo (R$ 7,00)");
   await caixaNoComputador(page);
-  // O caixa marca o mais longe primeiro; a ordem sugerida põe o Centro (15 min) antes da Vila (30 min).
+  // O caixa marca o mais longe primeiro; a ordem sugerida põe o Jardim (20 min) antes da Vila (30 min).
   await marcar(page, longe.pedidoId, "Entrega: Vera");
   await marcar(page, perto.pedidoId, "Entrega: Caio");
   const ordem = page.getByTestId("ordem-sugerida");
   await expect(ordem).toContainText("Ordem sugerida");
-  // O tempo do Centro pode ser o cadastrado (15 min) ou o real, se outros testes já entregaram lá; a Vila (30 min) vem depois.
   await expect(ordem.locator("li").first()).toContainText("Entrega: Caio");
+  await expect(ordem.locator("li").first()).toContainText("+20 min");
   await expect(ordem.locator("li").nth(1)).toContainText("Entrega: Vera");
-  await expect(ordem.locator("li").nth(1)).toContainText(/\+\d+ min/);
-  const segunda = Number(/\+(\d+) min/.exec((await ordem.locator("li").nth(1).textContent()) ?? "")![1]);
-  await expect(page.getByTestId("ordem-volta")).toContainText("Volta à loja em cerca de");
+  // A 2ª parada soma a 1ª: 20 + 30 min; a volta, mais 30.
+  await expect(ordem.locator("li").nth(1)).toContainText("+50 min");
+  const segunda = 50;
+  await expect(page.getByTestId("ordem-volta")).toContainText("Volta à loja em cerca de 80 min depois do Saí.");
+  await expect(page.getByTestId(`entrega-${perto.pedidoId}`)).toContainText("20 min (cadastrado)");
   await expect(page.getByTestId(`entrega-${longe.pedidoId}`)).toContainText("30 min (cadastrado)");
   await ordem.getByRole("button", { name: "Usar a ordem sugerida" }).click();
   await expect(page.getByTestId(`entrega-${perto.pedidoId}`).getByRole("button", { name: /Desmarcar/ })).toHaveText("1º, desmarcar");
@@ -149,17 +153,16 @@ test("ordem sugerida, previsão de cada parada, Problema na entrega (um aviso s�
   await saida.getByRole("button", { name: "Aceitar a saída" }).click();
   await saida.getByRole("button", { name: "Saí", exact: true }).click();
   await expect(perto.cliente.getByTestId("etapa-do-pedido")).toHaveText("Saiu para entrega", { timeout: 15_000 });
-  // A página do cliente da 2ª parada: a previsão soma a 1ª (Saí + o Centro + a Vila, 30 min). A conta exata está no teste do
-  // domínio; aqui, a página mostra uma hora entre Saí + 30 min e a conta da ordem sugerida (com o arredondamento de 5 em 5
-  // minutos da página e a folga de a loja e a gestão guardarem o tempo real por 1 min cada uma).
+  // A página do cliente da 2ª parada: a previsão soma a 1ª (Saí + 20 + 30 = 50 min), com o arredondamento de 5 em 5 minutos
+  // da página e o minuto do Saí. A conta antiga (Saí + o bairro dele, 30 min) daria de 30 a 35: fica vermelha.
   await expect(longe.cliente.getByTestId("etapa-do-pedido")).toHaveText("Saiu para entrega", { timeout: 30_000 });
   await expect(longe.cliente.getByTestId("previsto-para")).toBeVisible({ timeout: 20_000 });
   const [h, m] = (await longe.cliente.getByTestId("previsto-para").textContent())!.trim().split(":").map(Number);
   const saiuEm = Number(consultar(`SELECT extract(epoch FROM x.em)::bigint FROM entrega_evento x JOIN entrega e ON e.id = x.entrega_id WHERE e.pedido_id = ${longe.pedidoId} AND x.tipo = 'saiu'`));
   const local = new Date(new Date(saiuEm * 1000).toLocaleString("en-US", { timeZone: "America/Sao_Paulo" }));
   const depoisDoSai = (h! * 60 + m! - (local.getHours() * 60 + local.getMinutes()) + 1440) % 1440;
-  expect(depoisDoSai).toBeGreaterThanOrEqual(30);
-  expect(depoisDoSai).toBeLessThanOrEqual(Math.max(segunda, 31) + 10);
+  expect(depoisDoSai).toBeGreaterThanOrEqual(segunda);
+  expect(depoisDoSai).toBeLessThanOrEqual(segunda + 7);
 
   // Problema na entrega: um toque duplo avisa uma vez só.
   const caio = saida.locator("[data-testid^='entrega-']", { hasText: "Caio" });
