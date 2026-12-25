@@ -8,7 +8,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, type Banco } from "@erp/banco";
 import {
   abrirPedido,
   calcularConta,
@@ -52,7 +52,7 @@ import {
   type ProvedorPix,
 } from "../src/index";
 import { reservadoAtivo } from "../src/estoque-reserva-saldo";
-import { abrirSempre, atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDeTeste, comBancoSoDoTeste, longeDaViradaDaFaixa, prepararDados } from "./apoio";
 
 let db: Banco;
 /** Outra conexão para as rajadas em paralelo. */
@@ -547,30 +547,58 @@ describe("revisão: ninguém segura o estoque sem pagar (B4)", () => {
   });
 
   it("o limite por faixa conta os pagos e os que esperam o pagamento: com 1 vaga, dois Pagar ao mesmo tempo, só 1 passa", async () => {
-    const b = await base("50");
-    // Um pedido do delivery de OUTRA unidade na mesma faixa (outro arquivo de teste pode deixar) não conta para a loja online.
-    // A ocupação vem da PRÓPRIA regra (a mesma consulta do "Pagar"), nunca de uma cópia dela no teste.
-    const loja = (await sql<{ id: number }>`SELECT id FROM site_unidade`.execute(db)).rows[0]!.id;
-    const outraUnidade = (await sql<{ id: number }>`SELECT id FROM unidade WHERE id <> ${loja} ORDER BY id LIMIT 1`.execute(db)).rows[0]?.id;
-    if (outraUnidade) await sql`INSERT INTO pedido (unidade_id, tipo, canal, nome, aberto_por) VALUES (${outraUnidade}, 'retirada', 'delivery', 'Outra', ${gerente.usuarioId})`.execute(db);
-    const ocupadas = (await pedidosNaFaixa(db, loja, 30)).pedidos;
-    await REGRAS_COM({ limitePorFaixa: ocupadas + 1 });
-    try {
-      // Duas conexões, cinco "Pagar" ao mesmo tempo disputando a última vaga sob a trava da faixa: só um passa.
-      const cs = Array.from({ length: 5 }, () => corpo(b.prato, 1));
-      const r = await Promise.allSettled(cs.map((c, i) => pagar(c, pix, i % 2 ? outroDb : db)));
-      expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
-      for (const x of r.filter((y): y is PromiseRejectedResult => y.status === "rejected")) expect((x.reason as ErroDeRegra).message).toMatch(/A cozinha está cheia agora/);
-      expect((await pedidosNaFaixa(db, loja, 30)).pedidos).toBe(ocupadas + 1);
-      // Quem só espera o pagamento ocupa a vaga; vencido, ela volta.
-      const aceito = cs[r.findIndex((x) => x.status === "fulfilled")]!;
-      expect((await erroDe(pagar(corpo(b.prato, 1)))).message).toMatch(/A cozinha está cheia agora/);
-      expect(await encerrarSemPagamento(db, (await doCarrinho(aceito.chave)).pagamento, "expirado")).toBe(true);
-      expect((await pagar(corpo(b.prato, 1))).pedido.situacao).toBe("aguardando_pagamento");
-    } finally {
-      await REGRAS_COM({ limitePorFaixa: null });
-    }
-  });
+    // Num banco só deste teste. A faixa conta TODOS os pedidos do delivery da loja na faixa de agora; no banco de teste
+    // compartilhado, os outros arquivos (em ordem sorteada) deixavam ali mais de 499 e o "limite = ocupados + 1" passava do
+    // máximo de 500 (falhou assim no CI em 25/12/2026). Aqui a faixa começa vazia e o limite é 1, sempre.
+    await comBancoSoDoTeste(db, "faixa", async (bd, url) => {
+      const outro = criarBanco(url, 5);
+      try {
+        const ger = await atorDoCargo(bd, "gerente_geral");
+        const provedor = new ProvedorPixSimulado(bd);
+        const categoria = (await salvarCategoria(bd, ger, { nome: `Faixa ${sufixo}` })).id;
+        const tipo = (await salvarTipoDeProducao(bd, ger, { nome: `Chapa faixa ${sufixo}`, area: "cozinha" })).id;
+        const carne = (await salvarIngrediente(bd, ger, { nome: nome("Carne"), unidadeBase: "g", area: "cozinha" })).id;
+        await registrarEntrada(bd, ger, { itens: [{ ingredienteId: carne, quantidade: "50", local: "em_uso", valorCentavos: 1000 }] });
+        const prato = (await salvarProduto(bd, ger, { nome: nome("Burger"), categoriaId: categoria, precoCentavos: 2500, tipoProducaoId: tipo, tempoPreparoMin: 10 })).id;
+        await salvarFicha(bd, ger, { tipo: "produto", produtoId: prato, receita: { rende: "1", itens: [{ ingredienteId: carne, quantidade: "1" }] } });
+        const loja = (await sql<{ id: number }>`SELECT id FROM site_unidade`.execute(bd)).rows[0]!.id;
+        await salvarConfigDaLojaOnline(bd, ger, { ...REGRAS, pagamentoOnline: true, limitePorFaixa: 1 });
+        const pagarAqui = (c: Record<string, unknown>, banco: Banco = bd) => pagarPedidoOnline(banco, c, { contaId: null }, provedor);
+        const naFaixa = async () => (await pedidosNaFaixa(bd, loja, 30)).pedidos;
+        // Perto da virada da faixa (a contagem recomeça), espera a faixa nova: daqui até o fim leva poucos segundos.
+        await longeDaViradaDaFaixa(bd, loja, 30);
+        // Um pedido do delivery de OUTRA unidade na mesma faixa não conta para a loja online.
+        const outraUnidade = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, ${`Outra faixa ${sufixo}`} FROM unidade WHERE id = ${loja} RETURNING id`.execute(bd)).rows[0]!.id;
+        await sql`INSERT INTO pedido (unidade_id, tipo, canal, nome, aberto_por) VALUES (${outraUnidade}, 'retirada', 'delivery', 'Outra', ${ger.usuarioId})`.execute(bd);
+        // A ocupação vem da PRÓPRIA regra (a mesma consulta do "Pagar"), nunca de uma cópia dela no teste.
+        expect(await naFaixa()).toBe(0);
+        // Duas conexões, cinco "Pagar" ao mesmo tempo disputando a única vaga sob a trava da faixa: só um passa.
+        const cs = Array.from({ length: 5 }, () => corpo(prato, 1));
+        const r = await Promise.allSettled(cs.map((c, i) => pagarAqui(c, i % 2 ? outro : bd)));
+        expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+        for (const x of r.filter((y): y is PromiseRejectedResult => y.status === "rejected")) expect((x.reason as ErroDeRegra).message).toMatch(/A cozinha está cheia agora/);
+        expect(await naFaixa()).toBe(1);
+        // Quem só espera o pagamento ocupa a vaga; vencido, ela volta.
+        const aceito = cs[r.findIndex((x) => x.status === "fulfilled")]!;
+        expect((await erroDe(pagarAqui(corpo(prato, 1)))).message).toMatch(/A cozinha está cheia agora/);
+        const pagamento = (await sql<{ id: number }>`SELECT lp.id FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id WHERE o.chave = ${aceito.chave}`.execute(bd)).rows[0]!.id;
+        expect(await encerrarSemPagamento(bd, pagamento, "expirado")).toBe(true);
+        expect(await naFaixa()).toBe(0);
+        const segundo = corpo(prato, 1);
+        expect((await pagarAqui(segundo)).pedido.situacao).toBe("aguardando_pagamento");
+        // O pago também ocupa: pago pelo banco (aviso assinado), a faixa continua cheia.
+        const txid = (await sql<{ txid: string }>`SELECT lp.txid FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id WHERE o.chave = ${segundo.chave}`.execute(bd)).rows[0]!.txid;
+        const { aviso } = await provedor.pagar(txid);
+        expect((await tratarAvisoPix(bd, provedor, aviso)).resultados).toEqual(["pago"]);
+        expect(await naFaixa()).toBe(1);
+        expect((await erroDe(pagarAqui(corpo(prato, 1)))).message).toMatch(/A cozinha está cheia agora/);
+        expect(await conferirEstoque(bd)).toEqual([]);
+      } finally {
+        await outro.destroy();
+      }
+    });
+    // O banco novo (uns 2 s) e, perto da virada da faixa, a espera da faixa nova (até 16 s).
+  }, 60_000);
 });
 
 describe("revisão: concorrência e o gatilho da cobrança", () => {

@@ -1,4 +1,4 @@
-import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
+import { criarBanco, nomeDoBancoNaUrl, recriarBancoDeTeste, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { randomUUID } from "node:crypto";
 import { TOTP } from "otpauth";
 import {
@@ -9,6 +9,7 @@ import {
   entrar,
   exigeSegundoFator,
   iniciarSegundoFator,
+  pedidosNaFaixa,
   recontarEnvelope,
   rodarFiscal,
   semear,
@@ -16,6 +17,7 @@ import {
   type Ator,
   type NotaParaEmitir,
 } from "../src/index";
+import { turnosDoDiaTodo } from "../src/semente";
 import { LOGINS_TECNICOS } from "../src/usuarios-tecnicos";
 
 export function bancoDeTeste(): Banco {
@@ -52,6 +54,49 @@ export async function abrirSempre(db: Banco) {
 
 /** Segredos do segundo fator dos usuários de teste (configurados na primeira entrada). */
 const segredos = new Map<number, string>();
+
+/**
+ * Um banco de teste NOVO, só de um teste: migrado, com a semente, turnos do dia todo e a loja aberta (o mesmo que o
+ * globalSetup faz), e apagado no fim. `fn` recebe a conexão e a URL dele (para abrir uma segunda conexão).
+ *
+ * Para o teste que mede uma contagem do banco INTEIRO que nenhum filtro do teste separa. Exemplo: o limite de pedidos por
+ * faixa conta todos os pedidos do delivery da loja online (a primeira unidade) na faixa de agora; no banco de teste
+ * compartilhado pelos arquivos, em ordem sorteada, os outros deixam ali quantos quiserem (com mais de 499, o "limite =
+ * ocupados + 1" passava do máximo de 500 e o teste caía). Aqui a faixa começa vazia, sempre.
+ *
+ * O nome vem do banco de teste da sessão (erp_x_teste -> erp_x_isolado_<rotulo>_teste): cada sessão e cada parte do CI têm
+ * o seu. O "_isolado_" no meio é para não cair no banco de teste de outra sessão (sem ele, o erp_teste compartilhado daria
+ * erp_faixa_teste, que pode ser o banco próprio de alguém). Não dê a um banco seu um nome com "_isolado_".
+ * Os segredos do segundo fator guardados aqui voltam como estavam (os usuários do banco novo têm os mesmos ids da semente).
+ */
+export async function comBancoSoDoTeste<T>(db: Banco, rotulo: string, fn: (isolado: Banco, url: string) => Promise<T>): Promise<T> {
+  if (!/^[a-z0-9]{1,16}$/.test(rotulo)) throw new Error(`Rótulo do banco só do teste: até 16 letras minúsculas ou números (veio "${rotulo}").`);
+  const url = new URL(urlDoBancoDeTeste());
+  const nome = `${nomeDoBancoNaUrl(url.href).replace(/_teste$/, "")}_isolado_${rotulo}_teste`;
+  if (!/^[a-z0-9_]{1,63}$/.test(nome)) throw new Error(`Nome do banco só do teste inválido: "${nome}".`);
+  url.pathname = `/${nome}`;
+  await recriarBancoDeTeste(url.href);
+  const isolado = criarBanco(url.href, 5);
+  const segredosAntes = new Map(segredos);
+  try {
+    const { unidadeId } = await semear(isolado);
+    await turnosDoDiaTodo(isolado, unidadeId);
+    await abrirSempre(isolado);
+    return await fn(isolado, url.href);
+  } finally {
+    segredos.clear();
+    for (const [id, segredo] of segredosAntes) segredos.set(id, segredo);
+    await isolado.destroy();
+    // Sem FORCE: derrubar uma conexão que ainda está fechando vira um erro solto no vitest ("terminating connection due to
+    // administrator command"). Espera as conexões do banco novo terminarem (até 10 s) e só então apaga.
+    for (let i = 0; i < 100; i++) {
+      const abertas = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = ${nome}`.execute(db)).rows[0]!.n;
+      if (abertas === 0) break;
+      await new Promise((ok) => setTimeout(ok, 100));
+    }
+    await sql`DROP DATABASE IF EXISTS ${sql.id(nome)}`.execute(db);
+  }
+}
 
 export const codigoAgora = (segredo: string) => TOTP.generate({ secret: segredoDe(segredo) });
 const segredoDe = (base32: string) => new TOTP({ secret: base32 }).secret;
@@ -228,6 +273,16 @@ export async function versaoDoClubeDaquiA(
           ${r.pontosValidadeMeses ?? null}, ${JSON.stringify(r.horarios)}::jsonb) RETURNING id`.execute(trx)
     ).rows[0]!.id;
   });
+}
+
+/**
+ * O limite de pedidos por faixa recomeça a contagem na virada da faixa (15, 30 ou 60 minutos, pelo relógio do banco). Se
+ * faltam menos de `margemS` segundos para a virada, espera a faixa nova: o teste que enche a faixa e confere "cheia" leva
+ * poucos segundos e não pode atravessar a virada. Espera no máximo `margemS` + 1 s (o teste precisa de tempo para isso).
+ */
+export async function longeDaViradaDaFaixa(db: Banco, unidadeId: number, faixaMinutos: 15 | 30 | 60, margemS = 15): Promise<void> {
+  const faltamMs = (await pedidosNaFaixa(db, unidadeId, faixaMinutos)).acaba.getTime() - Date.now();
+  if (faltamMs < margemS * 1000) await new Promise((ok) => setTimeout(ok, Math.max(faltamMs, 0) + 1000));
 }
 
 /** As janelas fixas dos limites: `limite_publico` (minuto) e `limite_tentativa` (10 minutos, hora, dia). */
