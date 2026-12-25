@@ -87,7 +87,9 @@ describe("migração 0123: a senha do dia; ida, volta, ida e volta recusada com 
     );
     for (const x of f) expect(x, x.f).toEqual({ f: x.f, definer: true, config: ["search_path=pg_catalog, public, pg_temp"], publico: false });
     expect(f).toHaveLength(3);
-    // A gestão e o worker só leem (as permissões que a implantação aplica, papeis-regras.ts): quem grava é o gatilho.
+    // A gestão e o worker só leem (as permissões que a implantação aplica, papeis-regras.ts): quem grava é o gatilho. As
+    // permissões citam tabelas das migrações de depois: com todas aplicadas, e depois elas voltam de novo.
+    await migrar(URL, calado);
     await c.query(PERMISSOES_DAS_TABELAS);
     for (const papel of ["erp_app", "erp_worker"])
       for (const tabela of ["pedido_senha", "pedido_senha_dia"]) {
@@ -99,6 +101,7 @@ describe("migração 0123: a senha do dia; ida, volta, ida e volta recusada com 
         )[0];
         expect(p, `${papel} ${tabela}`).toEqual({ ler: true, inserir: false, mudar: false });
       }
+    for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
 
     // 2. Volta sem dados: nada fica.
     expect(await reverterUltima(URL, calado)).toBe("0123");

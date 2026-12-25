@@ -80,7 +80,7 @@ const criados: number[] = [];
 async function novoTotem(): Promise<TotemNoServidor> {
   await zerarJanelaDoTotem(db);
   await sql`DELETE FROM limite_tentativa WHERE chave LIKE 'totem_codigo:gerar:%'`.execute(db);
-  const c = await cadastrarTotem(db, gerente, { nome: nome("Totem senha") });
+  const c = await cadastrarTotem(db, gerente, { nome: nome("Totem T2b") });
   const r = await parearTotem(totemDb, { codigo: c.codigo }, { ip: ip() });
   return { ...r.totem, tokenResumo: hashToken(r.token) };
 }
@@ -98,10 +98,10 @@ beforeAll(async () => {
   dono = await atorDoCargo(db, "dono");
   supervisor = await atorDoCargo(db, "supervisor");
   atendente = await atorDoCargo(db, "atendente");
-  cat = (await salvarCategoria(db, gerente, { nome: nome("Senha") })).id;
-  chapa = (await salvarTipoDeProducao(db, gerente, { nome: nome("Chapa senha"), area: "cozinha" })).id;
+  cat = (await salvarCategoria(db, gerente, { nome: nome("Categoria T2b") })).id;
+  chapa = (await salvarTipoDeProducao(db, gerente, { nome: nome("Chapa T2b"), area: "cozinha" })).id;
   // O do balcão: sem ficha (a loja física vende sem ficha; nada de estoque a travar).
-  semFicha = (await salvarProduto(db, gerente, { nome: nome("Café senha"), categoriaId: cat, precoCentavos: 800, tipoProducaoId: chapa, tempoPreparoMin: 2 })).id;
+  semFicha = (await salvarProduto(db, gerente, { nome: nome("Café T2b"), categoriaId: cat, precoCentavos: 800, tipoProducaoId: chapa, tempoPreparoMin: 2 })).id;
   await salvarConfigDaLojaOnline(db, gerente, { ...REGRAS, pagamentoOnline: true, porcentoDoLivre: 100, porcentoGeralDoLivre: 100 });
   pix = new ProvedorPixSimulado(db);
   pixDoTotem = new ProvedorPixSimulado(totemDb);
@@ -124,9 +124,9 @@ afterAll(async () => {
  * cada pedido tem o seu: a trava do saldo de um ingrediente comum enfileiraria os pagamentos antes da senha.
  */
 async function pratoComFicha(): Promise<number> {
-  const carne = (await salvarIngrediente(db, gerente, { nome: nome("Carne senha"), unidadeBase: "g", area: "cozinha" })).id;
+  const carne = (await salvarIngrediente(db, gerente, { nome: nome("Carne T2b"), unidadeBase: "g", area: "cozinha" })).id;
   await registrarEntrada(db, gerente, { itens: [{ ingredienteId: carne, quantidade: "1000", local: "em_uso", valorCentavos: 1000 }] });
-  const id = (await salvarProduto(db, gerente, { nome: nome("Burger senha"), categoriaId: cat, precoCentavos: 2500, tipoProducaoId: chapa, tempoPreparoMin: 10 })).id;
+  const id = (await salvarProduto(db, gerente, { nome: nome("Burger T2b"), categoriaId: cat, precoCentavos: 2500, tipoProducaoId: chapa, tempoPreparoMin: 10 })).id;
   await salvarFicha(db, gerente, { tipo: "produto", produtoId: id, receita: { rende: "1", itens: [{ ingredienteId: carne, quantidade: "1" }] } });
   return id;
 }
@@ -137,7 +137,7 @@ type Cobrado = { pedidoId: number; cobrancaId: number; txid: string };
 /** Um pedido do totem com o Pix aguardando (o "Pagar" de verdade, pelo papel do totem). */
 async function pedidoDoTotem(t: TotemNoServidor = totem): Promise<Cobrado> {
   const prato = await pratoComFicha();
-  const cob = await pagarNoTotem(totemDb, t, { chave: `senha-${randomUUID()}`, modo: "aqui", itens: [{ produtoId: prato, quantidade: 1 }], nome: "Ana", totalVistoCentavos: 2500 }, pixDoTotem);
+  const cob = await pagarNoTotem(totemDb, t, { chave: `t2b-${randomUUID()}`, modo: "aqui", itens: [{ produtoId: prato, quantidade: 1 }], nome: "Ana", totalVistoCentavos: 2500 }, pixDoTotem);
   const x = (
     await sql<{ pedido: number; txid: string }>`SELECT o.pedido_id AS pedido, lp.txid FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id WHERE lp.id = ${cob.cobrancaId}`.execute(db)
   ).rows[0]!;
@@ -148,10 +148,10 @@ const avisoDe = async (c: { txid: string }): Promise<Aviso> => (await pix.pagar(
 
 /** Um pedido online (delivery) por Pix, com a cobrança aguardando. */
 async function pedidoOnline(): Promise<{ pedidoId: number; aviso: Aviso }> {
-  const chave = `senha-on-${randomUUID()}`;
+  const chave = `t2b-on-${randomUUID()}`;
   await pagarPedidoOnline(
     db,
-    { chave, receber: "retirada", itens: [{ produtoId: await pratoComFicha(), quantidade: 1 }], cliente: { nome: "Cliente Senha Teste", telefone: telefone() }, forma: "pix", totalVistoCentavos: 2500 },
+    { chave, receber: "retirada", itens: [{ produtoId: await pratoComFicha(), quantidade: 1 }], cliente: { nome: "Cliente T2b Teste", telefone: telefone() }, forma: "pix", totalVistoCentavos: 2500 },
     { contaId: null },
     pix,
   );
@@ -187,7 +187,7 @@ const erros = (r: PromiseSettledResult<unknown>[]) => r.filter((x) => x.status =
 // ---------------------------------------------------------------- o miolo, com o instante escolhido
 
 async function loja(): Promise<number> {
-  return (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, ${nome("Loja senha")} FROM unidade WHERE id = ${gerente.unidadeId} RETURNING id`.execute(db)).rows[0]!
+  return (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, ${nome("Loja T2b")} FROM unidade WHERE id = ${gerente.unidadeId} RETURNING id`.execute(db)).rows[0]!
     .id;
 }
 /**
