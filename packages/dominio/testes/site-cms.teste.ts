@@ -20,6 +20,8 @@ import {
   conferirVersaoDoSite,
   CONTEUDO_INICIAL,
   criarPaginaDoSite,
+  CULTURA_OFICIAL,
+  CULTURA_PROVISORIA_DA_0071,
   criarPreviaDoSite,
   devolverPedidoDoSite,
   enviarFotoDoSite,
@@ -98,17 +100,46 @@ describe("conteúdo inicial (migração 0069)", () => {
     expect(r.rows.map((x) => x.chave).sort()).toEqual(CONTEUDO_INICIAL.map((c) => c.chave).sort());
     for (const c of CONTEUDO_INICIAL) {
       const v = r.rows.find((x) => x.chave === c.chave)!;
-      expect(v.conteudo, c.chave).toEqual(c.conteudo);
-      expect(v.provisorios, c.chave).toEqual(c.provisorios);
+      if (c.chave === "quem-somos") {
+        // A versão 1 do Quem somos (0071) tinha a missão, a visão e os valores provisórios, com o selo; a 0119 trocou.
+        expect(v.conteudo, c.chave).toEqual({ ...c.conteudo, ...CULTURA_PROVISORIA_DA_0071 });
+        expect(v.provisorios, c.chave).toEqual(["google", "abertura", "historia", "missao", "visao", "valores", "valoresDaCasa"]);
+      } else {
+        expect(v.conteudo, c.chave).toEqual(c.conteudo);
+        expect(v.provisorios, c.chave).toEqual(c.provisorios);
+      }
       expect([v.origem, v.feita_por]).toEqual(["arquivo", null]);
       // O conteúdo inicial é completo (passa na conferência de publicar).
       expect(arrumarConteudo(c.modelo, c.conteudo).ok, c.chave).toBe(true);
     }
-    // Só as versões 1 (a 0075 publica também uma versão nova da Privacidade, de origem "arquivo").
+    // Só as versões 1 (a 0075 e a 0119 publicam também versões novas da Privacidade e do Quem somos, de origem "arquivo").
     const publicadas = await sql<{ n: number }>`
       SELECT count(*)::int AS n FROM site_publicacao p JOIN site_versao v ON v.id = p.versao_id
       WHERE p.origem = 'arquivo' AND p.acao = 'publicar' AND v.numero = 1`.execute(db);
     expect(publicadas.rows[0]!.n).toBe(CONTEUDO_INICIAL.length);
+  });
+
+  it("a 0119 publicou a cultura oficial no Quem somos: a versão 2 é o conteúdo de site-cms-inicial.ts, com as mesmas fotos", async () => {
+    const r = await sql<{ id: number; numero: number; conteudo: unknown; provisorios: string[]; origem: string; feita_por: number | null; nota: string; publicada: boolean }>`
+      SELECT v.id, v.numero, v.conteudo, v.provisorios, v.origem, v.feita_por, v.nota,
+        EXISTS (SELECT 1 FROM site_publicacao p WHERE p.versao_id = v.id AND p.origem = 'arquivo' AND p.acao = 'publicar') AS publicada
+      FROM site_versao v JOIN site_pagina g ON g.id = v.pagina_id
+      WHERE g.chave = 'quem-somos' AND v.origem = 'arquivo' AND v.numero > 1`.execute(db);
+    expect(r.rows).toHaveLength(1);
+    const v = r.rows[0]!;
+    const c = CONTEUDO_INICIAL.find((x) => x.chave === "quem-somos")!;
+    expect(v).toMatchObject({ numero: 2, origem: "arquivo", feita_por: null, publicada: true });
+    expect(v.nota).toMatch(/^Cultura oficial \(migração 0119\):/);
+    expect(v.conteudo).toEqual(c.conteudo);
+    expect(v.provisorios).toEqual(c.provisorios);
+    expect((v.conteudo as typeof c.conteudo & typeof CULTURA_OFICIAL).valores).toEqual(CULTURA_OFICIAL.valores);
+    expect(arrumarConteudo("quem-somos", v.conteudo).ok).toBe(true);
+    const fotos = await sql<{ v: number; foto_id: number }>`
+      SELECT x.numero AS v, vf.foto_id FROM site_versao_foto vf JOIN site_versao x ON x.id = vf.versao_id JOIN site_pagina g ON g.id = x.pagina_id
+      WHERE g.chave = 'quem-somos' AND x.numero IN (1, 2) ORDER BY vf.foto_id`.execute(db);
+    const de = (n: number) => fotos.rows.filter((f) => f.v === n).map((f) => f.foto_id);
+    expect(de(1).length).toBeGreaterThan(0);
+    expect(de(2)).toEqual(de(1));
   });
 
   it("as fotos que vieram com o site batem com os arquivos (sha256) e estão na biblioteca", async () => {
