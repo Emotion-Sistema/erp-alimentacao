@@ -256,6 +256,8 @@ export const TABELAS_DA_LOJA = {
     "loja_online_bairro_versao", "loja_online_config", "loja_pedido_cancelamento", "mesa_numero", "mesa_qr",
     "pausa_venda", "pedido_conta_pedida", "pedido_divisao", "pedido_divisao_regra", "pedido_item_cancelamento",
     "pedido_prioridade", "pedido_rodada_entregue", "pedido_rodada_liberacao", "pedido_rodada_receber",
+    // A senha do dia (migração 0123): a loja lê a do pedido (a situação na produção do acompanhamento); só o gatilho grava.
+    "pedido_senha",
     "pedido_servico_config", "pix_cobranca", "producao_item_evento", "produto", "produto_acabou",
     "produto_acabou_fim", "produto_grupo_adicional", "produto_tamanho", "produto_tempo_medido",
     "retirada", "retirada_evento", "rodada_estimativa", "site_unidade", "tipo_producao",
