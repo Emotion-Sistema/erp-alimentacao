@@ -73,6 +73,12 @@ export const PERMISSOES_DAS_TABELAS = `
     -- apaga os que passaram de 6 meses pela função clube_carrinhos_vencer; a exclusão da conta apaga pelo gatilho.
     REVOKE INSERT, UPDATE ON clube_carrinho FROM erp_app;
     REVOKE ALL ON clube_carrinho FROM erp_worker;
+    -- Presentes de desconto em produto do Clube (migração 0107, decisão 0072, parte 6a): a gestão cria e encerra (o código
+    -- confere clube.gerenciar; o presente e o fim nunca mudam, gatilhos) e lê os usos; o uso só o banco grava e desfaz
+    -- (gatilhos do pedido online e da cobrança); o worker não precisa de nada.
+    REVOKE UPDATE ON clube_presente_desconto, clube_presente_desconto_fim FROM erp_app;
+    REVOKE INSERT, UPDATE ON clube_presente_uso FROM erp_app;
+    REVOKE ALL ON clube_presente_desconto, clube_presente_desconto_fim, clube_presente_uso FROM erp_worker;
     -- Entregas do motoboy (migração 0099, decisão 0073; revisão do PR 399, B3): só a gestão grava (o caixa e o motoboy, pelas
     -- rotas); o worker só lê (a etapa da página do pedido e os avisos no celular).
     REVOKE INSERT, UPDATE ON entrega_saida, entrega, entrega_evento FROM erp_worker;
@@ -273,6 +279,13 @@ export const TABELAS_DA_LOJA = {
     // (para as regras na conta). Nem o valor de referência do ponto (só da gestão), nem a mensagem do presente.
     clube_premio_versao: ["id", "premio_id", "nome", "descricao", "pontos", "produto_id", "ativo"],
     clube_presente: ["tipo", "ligado", "beneficio", "valor", "validade_dias", "dias_sem_pedir"],
+    // Os presentes de desconto em produto (migração 0107, parte 6a): o que a conta e o carrinho mostram (nem quem criou), e
+    // se foi encerrado (nem quem, nem o motivo).
+    clube_presente_desconto: ["id", "nome", "alvo", "produto_id", "categoria_id", "percentual_pb", "vale_ate", "criado_em"],
+    clube_presente_desconto_fim: ["presente_id"],
+    // Dos usos (migração 0107): só qual presente, de que conta e se foi desfeito (a conta sabe o que já usou). Nem o pedido,
+    // nem o item, nem o valor (revisão do PR 411, B3).
+    clube_presente_uso: ["presente_id", "conta_id", "desfeito_em"],
     // Da foto do produto (migração 0096, ideia 27), só o que o cardápio da unidade confere (qual é a foto ativa): nem o
     // arquivo, nem quem enviou, nem quando. O arquivo que a loja mostra vem só da visão loja_foto (a regra do site).
     produto_foto: ["id", "produto_id", "ativa"],

@@ -26,6 +26,7 @@ import {
 } from "./clube-comum";
 import { membrosDoClube } from "./clube-membro";
 import { pontosNaGestao, type PontosNaGestao } from "./clube-premios";
+import { presentesDeDescontoNaGestao, type PresenteDeDesconto } from "./clube-presentes";
 import { PONTOS_VALIDADE_MAXIMA_MESES, PONTOS_VALIDADE_MINIMA_MESES } from "./clube-pontos-comum";
 import { ErroDeRegra } from "./erros";
 import { horaValida } from "./horarios-comum";
@@ -459,6 +460,8 @@ export type PainelDoClube = {
   membros: number;
   /** O valor de referência do ponto, os pontos em aberto (só o número) e os preços do delivery para a sugestão (parte 4). */
   pontos: PontosNaGestao;
+  /** Os presentes de desconto em produto (parte 6a da 0072), com quantos usos (só o número). */
+  presentesDeDesconto: PresenteDeDesconto[];
 };
 
 /** Tudo o que a tela do Clube mostra. */
@@ -467,7 +470,7 @@ export async function verClube(db: Banco, ator: Ator | null): Promise<PainelDoCl
   // O dinheiro dos pontos (o valor de referência, o valor em aberto e os preços) só para quem muda o Clube (revisão do
   // PR 385, item 5): o gerente e o administrador, só com `clube.ver`, não recebem (dado financeiro, decisão 0041).
   const financeiro = pode(quem.cargoAtivo, "clube.gerenciar");
-  const [regras, premios, presentes, campanhas, categorias, produtos, unidades, vm, pontos] = await Promise.all([
+  const [regras, premios, presentes, campanhas, categorias, produtos, unidades, vm, pontos, presentesDeDesconto] = await Promise.all([
     carregarRegras(db),
     carregarPremios(db),
     carregarPresentes(db),
@@ -477,8 +480,9 @@ export async function verClube(db: Banco, ator: Ator | null): Promise<PainelDoCl
     db.selectFrom("unidade").select(["id", "nome"]).orderBy("id").execute(),
     versaoEMembros(db),
     pontosNaGestao(db, financeiro),
+    presentesDeDescontoNaGestao(db),
   ]);
-  return { regras, premios, presentes, campanhas, categorias, produtos, unidades, ...vm, pontos };
+  return { regras, premios, presentes, campanhas, categorias, produtos, unidades, ...vm, pontos, presentesDeDesconto };
 }
 
 function traduzirErro(e: unknown): never {

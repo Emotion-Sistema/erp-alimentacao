@@ -280,6 +280,46 @@ test("liga um presente em pontos (os outros benefícios não ligam, parte 4) e d
   await expect(page.getByTestId("presente-aniversario").getByTestId("situacao-do-presente")).toHaveText("Desligado");
 });
 
+test("presente de desconto em produto (parte 6a): só percentual (sem campo em reais), cria com a prévia, encerra com motivo; o gerente só vê", async ({ page }) => {
+  const nome = `Presente ${SUFIXO}`;
+  await entrar(page, "gerente.geral", true);
+  await page.goto("/clube");
+  await abrirAba(page, "Presentes");
+  const novo = page.getByTestId("novo-presente-de-desconto");
+  await expect(novo.getByLabel(/R\$/)).toHaveCount(0);
+  await novo.getByRole("button", { name: "Criar presente" }).click();
+  await expect(avisoNaTela(page)).toHaveText("Escreva o nome do presente (de 2 a 60 letras).");
+  await novo.getByLabel("Nome do presente").fill(nome);
+  await novo.getByLabel("Produto", { exact: true }).selectOption({ label: "Café expresso" });
+  await novo.getByLabel("Desconto (%)").fill("100");
+  await expect(novo.getByTestId("previa-presente-de-desconto")).toHaveText("O membro vai ver: 1 Café expresso sem custo, junto de pelo menos 1 item pago");
+  await novo.getByLabel("Desconto (%)").fill("20");
+  await expect(novo.getByTestId("previa-presente-de-desconto")).toHaveText("O membro vai ver: 20% em 1 unidade de Café expresso");
+  const ate = consultar(`SELECT to_char(hoje_na_loja() + 7, 'YYYY-MM-DD')`);
+  await novo.getByLabel("Vale até").fill(ate);
+  await novo.getByRole("button", { name: "Criar presente" }).click();
+  await expect(page.getByTestId("aviso-rapido")).toContainText("Presente criado.");
+  const id = consultar(`SELECT id FROM clube_presente_desconto WHERE nome = '${nome}'`);
+  const linha = page.getByTestId(`presente-de-desconto-${id}`);
+  await expect(linha).toContainText(`20% em 1 unidade de Café expresso. Até ${brasileiro(ate)}. Usado por 0 membros.`);
+  await expect(linha).toContainText("Valendo");
+  await semEstouroDeLargura(page);
+  await linha.getByRole("button", { name: "Encerrar" }).click();
+  await linha.getByLabel("Motivo (opcional)").fill("Teste de tela");
+  await linha.getByRole("button", { name: "Sim, encerrar" }).click();
+  await expect(page.getByTestId("aviso-rapido")).toContainText("Presente encerrado.");
+  await expect(page.getByTestId(`presente-de-desconto-${id}`)).toContainText("Encerrado");
+  await expect(page.getByTestId(`presente-de-desconto-${id}`).getByRole("button", { name: "Encerrar" })).toHaveCount(0);
+  expect(consultar(`SELECT motivo FROM clube_presente_desconto_fim WHERE presente_id = ${id}`)).toBe("Teste de tela");
+  // O gerente (só clube.ver) vê a lista, sem o formulário nem o botão; a API recusa.
+  await entrar(page, "gerente");
+  await page.goto("/clube");
+  await abrirAba(page, "Presentes");
+  await expect(page.getByTestId(`presente-de-desconto-${id}`)).toBeVisible();
+  await expect(page.getByTestId("novo-presente-de-desconto")).toHaveCount(0);
+  expect((await page.request.post("/api/clube/presentes-desconto", { data: { nome: "X x", alvo: "produto", produtoId: 1, percentualPb: 100, valeAte: ate } })).status()).toBe(403);
+});
+
 test("valor de referência do ponto: salva, mostra os pontos em aberto e sugere os pontos do prêmio", async ({ page }) => {
   await entrar(page, "gerente.geral", true);
   await page.goto("/clube");

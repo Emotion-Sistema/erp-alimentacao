@@ -20,6 +20,7 @@ import { cardapioDaUnidade } from "./cardapio";
 import { vendavel, type SituacaoDoProduto } from "./cardapio-comum";
 import { pontosDoClubeNoPedido } from "./clube-pontos";
 import { esquemaPremiosDoCarrinho, premiosDoPedido, type PremioParaGravar } from "./clube-premios";
+import { esquemaPresenteDoCarrinho, presenteNoPedido } from "./clube-presentes";
 import { calcularDisponibilidade } from "./disponibilidade";
 import { ErroDeRegra } from "./erros";
 import { faixaEHorario, lerCenario, preverNoCenario, unidadesDasPartes } from "./estimativa";
@@ -261,6 +262,8 @@ export const esquemaRevisar = z
       cliente: esquemaCliente.optional(),
       /** Prêmios do Clube trocados por pontos (parte 4 da 0072): só o id de cada um; 1 unidade cada. */
       premios: esquemaPremiosDoCarrinho.optional(),
+      /** O presente de desconto do Clube (parte 6a da 0072): só o id; um por pedido; o desconto é do servidor. */
+      presente: esquemaPresenteDoCarrinho.optional(),
     },
     { error: "Pedido em formato inválido." },
   )
@@ -299,6 +302,8 @@ export async function revisarComConvenio(
   pontos: { pontos: number; versaoId: number } | null;
   /** A troca por prêmios (parte 4 da 0072): os prêmios com a versão e o produto, para o "Pagar" gravar. */
   troca: { linhas: PremioParaGravar[]; pontos: number; centavos: number };
+  /** O presente de desconto do Clube que venceu o "vale o maior" (parte 6a da 0072), para o "Pagar" gravar; nulo sem ele. */
+  presente: { presenteId: number } | null;
 }> {
   const d = validar(esquemaRevisar, dados);
   const contaId = opcoes.contaId ?? null;
@@ -404,16 +409,27 @@ export async function revisarComConvenio(
     pedidoMinimoCentavos: config.pedidoMinimoCentavos,
   };
   const semDesconto = contasDoPedidoOnline(regras);
+  const pagos = itens
+    .filter((i) => !i.problema && i.unitarioCentavos !== null)
+    .map((i) => ({ indice: i.indice, produtoId: i.produtoId, categoriaId: categoriaDe.get(i.produtoId)!, quantidade: i.quantidade, unitarioCentavos: i.unitarioCentavos! }));
+  // O presente de desconto do Clube escolhido no carrinho (parte 6a da 0072): só membro, só na retirada, que vale e não foi
+  // usado; o desconto sobre a unidade de maior preço em que ele vale (só os itens pagos: o prêmio não entra).
+  const presente = await presenteNoPedido(db, contaId, d.presente?.presenteId, d.receber, pagos);
+  impedimentos.push(...presente.impedimentos);
   // Desconto da conta logada (funcionário ou convênio; vale o maior), sobre o que de fato entra no pedido. O convênio
   // confere o limite da pessoa e diz a parte da empresa (E27 parte 3, decisão 0059).
   const daConta = contaId
-    ? await descontoDaConta(db, u.id, contaId, {
-        itens: itens
-          .filter((i) => !i.problema && i.unitarioCentavos !== null)
-          .map((i) => ({ indice: i.indice, categoriaId: categoriaDe.get(i.produtoId)!, quantidade: i.quantidade, unitarioCentavos: i.unitarioCentavos! })),
-        subtotalCentavos: subtotal,
-        taxaCentavos: semDesconto.taxaEntregaCentavos,
-      })
+    ? await descontoDaConta(
+        db,
+        u.id,
+        contaId,
+        {
+          itens: pagos.map((i) => ({ indice: i.indice, categoriaId: i.categoriaId, quantidade: i.quantidade, unitarioCentavos: i.unitarioCentavos })),
+          subtotalCentavos: subtotal,
+          taxaCentavos: semDesconto.taxaEntregaCentavos,
+        },
+        { convenio: true, presente: presente.candidato },
+      )
     : { desconto: null, avisos: [] };
   const contas = contasDoPedidoOnline({ ...regras, descontoCentavos: daConta.desconto?.centavos ?? 0 });
   const convenio = daConta.desconto?.convenio && contas.descontoCentavos === daConta.desconto.centavos ? daConta.desconto.convenio : null;
@@ -466,7 +482,7 @@ export async function revisarComConvenio(
     resgateCentavos: troca.centavos,
     saldoDePontos: troca.saldo,
     desconto: daConta.desconto && contas.descontoCentavos > 0 ? { tipo: daConta.desconto.tipo, texto: daConta.desconto.texto } : null,
-    avisos: daConta.avisos,
+    avisos: [...daConta.avisos, ...presente.avisos],
     identificacao,
     bairro: bairro ? { id: bairro.id, nome: bairro.nome } : null,
     endereco,
@@ -478,7 +494,8 @@ export async function revisarComConvenio(
   };
   // O desconto do Clube que venceu (decisão 0072): a versão das regras vai gravada no pedido.
   const clube = daConta.desconto?.clube && contas.descontoCentavos > 0 ? daConta.desconto.clube : null;
-  return { revisao, convenio, clube, pontos: pontos && pontos.pontos > 0 ? pontos : null, troca };
+  const presenteQueVale = daConta.desconto?.presente && contas.descontoCentavos === daConta.desconto.centavos ? daConta.desconto.presente : null;
+  return { revisao, convenio, clube, pontos: pontos && pontos.pontos > 0 ? pontos : null, troca, presente: presenteQueVale };
 }
 
 // ---------------------------------------------------------------- gestão

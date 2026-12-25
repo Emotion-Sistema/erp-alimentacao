@@ -114,7 +114,7 @@ const esquemaDaFicha = z
 
 const MEMBRO_NAO_ENCONTRADO = "Membro não encontrado. A conta pode ter sido apagada: recarregue a lista.";
 
-const NOME_DO_DESCONTO: Record<string, string> = { clube: "Clube", funcionario: "Funcionário", convenio: "Convênio" };
+const NOME_DO_DESCONTO: Record<string, string> = { clube: "Clube", presente: "Presente do Clube", funcionario: "Funcionário", convenio: "Convênio" };
 
 function textoDoMovimento(tipo: TipoDeMovimentoDePontos, presente: keyof typeof NOME_DO_PRESENTE_NO_EXTRATO | null): string {
   if (tipo === "presente" && presente) return NOME_DO_PRESENTE_NO_EXTRATO[presente];
