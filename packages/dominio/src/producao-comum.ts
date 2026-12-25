@@ -96,6 +96,8 @@ export type CartaoNaTela = {
   pedidoId: number;
   /** "Mesa 4", "Balcão: Ana", "Retirada: João". */
   rotulo: string;
+  /** Senha do dia para chamar o cliente ("047"; migração 0123): o banco dá no primeiro envio do pedido. */
+  senha: string | null;
   tipoPedido: "mesa" | "balcao" | "retirada";
   tipoProducaoId: number;
   tipoProducao: string;

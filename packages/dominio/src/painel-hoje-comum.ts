@@ -29,6 +29,16 @@ export function acaoDoDinheiro(periodo: PeriodoDoPainel): Acao {
   return periodo === "mes" ? "faturamento.ver" : "caixa.fechamentos_ver";
 }
 
+/** As origens da tela Hoje: o caixa e as mesas juntos (mesa, balcão e retirada da equipe), o totem e o delivery. */
+export const ORIGENS_DO_PAINEL = ["loja", "totem", "delivery"] as const;
+export type OrigemDoPainel = (typeof ORIGENS_DO_PAINEL)[number];
+export const NOME_DA_ORIGEM_DO_PAINEL: Readonly<Record<OrigemDoPainel, string>> = {
+  loja: "Caixa e mesas",
+  totem: "Totem",
+  delivery: "Delivery",
+};
+export type LinhaDaOrigem = { origem: OrigemDoPainel; nome: string; pedidos: number | null; valorCentavos: number | null };
+
 /** Um número do período e o do período anterior equivalente. */
 export type NumeroComparado = { atual: number; anterior: number };
 
@@ -63,6 +73,12 @@ export type PainelDeHoje = {
   vendas: { totalCentavos: NumeroComparado; ticketMedioCentavos: NumeroComparado } | null;
   /** Quantos pedidos (o supervisor conta só os do salão, como no Histórico). Nulo sem a ação. */
   pedidos: (NumeroComparado & { soSalao: boolean }) | null;
+  /**
+   * O período por origem (decisão 0066, PR T2b): o caixa e as mesas (o que a equipe lança), o totem e o delivery, cada um
+   * separado. Só as origens com venda, nessa ordem. `pedidos` nulo sem `pedidos.ver_todos`; `valorCentavos` nulo sem o
+   * dinheiro do período. O supervisor (só o salão) não vê o delivery. Nulo sem nenhuma das duas ações.
+   */
+  origens: LinhaDaOrigem[] | null;
   /** Tempo médio do envio à cozinha até ficar pronto (segundos). Nulo sem a ação; `atual` nulo sem medida. */
   preparo: { atual: number | null; anterior: number | null; medidos: number } | null;
   /**

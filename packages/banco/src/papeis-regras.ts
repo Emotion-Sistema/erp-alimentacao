@@ -164,6 +164,9 @@ export const PERMISSOES_DAS_TABELAS = `
       INSERT (unidade_id, nome, criado_por), UPDATE (revogado_em, revogado_por) ON totem TO erp_app;
     GRANT SELECT (id, totem_id, criado_em, criado_por, expira_em, encerrado_em, encerramento),
       INSERT (totem_id, sal, resumo, criado_por), UPDATE (encerrado_em, encerramento) ON totem_codigo TO erp_app;
+    -- Senha do dia (migração 0123, decisão 0066, PR T2b): só o gatilho do envio grava (SECURITY DEFINER); a gestão e o
+    -- worker só leem (a senha e o contador do dia, sem dado pessoal).
+    REVOKE INSERT, UPDATE ON pedido_senha, pedido_senha_dia FROM erp_app, erp_worker;
     -- Funções (migração 0053): o aplicativo e o worker executam todas. Fica AQUI (e não só no papeis.ts) para os testes
     -- que aplicam estas permissões terem o mesmo que a implantação: num PostgreSQL novo (o CI), os papéis nascem depois
     -- das migrações, e as funções novas (como as da 0079, decisão 0061) ficavam sem EXECUTE para eles.

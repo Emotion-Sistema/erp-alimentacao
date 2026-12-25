@@ -26,6 +26,7 @@ import type { Acao } from "./permissoes";
 import { travarListaParaLer } from "./posicao";
 import { aplicarNumeros, nomeDaMesa } from "./mesas";
 import { numerosGravados } from "./mesas-numeros";
+import { textoDaSenha } from "./pedidos-comum";
 import { JANELA_HORAS } from "./producao-entrega";
 import {
   DESFAZER_S,
@@ -146,6 +147,7 @@ export type LinhaDoItem = {
   tipo_pedido: "mesa" | "balcao" | "retirada";
   mesa: string | null;
   nome: string | null;
+  senha: number | null;
   tempo_s: number | null;
   situacao: Situacao | null;
   situacao_em: Date | null;
@@ -167,7 +169,7 @@ export async function itensDaUnidade(db: Banco, unidadeId: number, filtro: { tip
       pi.quantidade AS pedido_qtd,
       coalesce((SELECT sum(c.quantidade)::int FROM pedido_item_cancelamento c WHERE c.pedido_item_id = pi.id), 0) AS tiradas_pedido,
       t.tipo_producao_id, tp.nome AS tipo_producao, tp.area, t.criado_em,
-      p.id AS pedido_id, p.tipo AS tipo_pedido, p.mesa, p.nome,
+      p.id AS pedido_id, p.tipo AS tipo_pedido, p.mesa, p.nome, sn.numero AS senha,
       pr.tempo_preparo_min * 60 AS tempo_s,
       v.situacao, v.em AS situacao_em, v.prazo_s,
       v.id::text AS ultimo_id, v.estacao_id AS ultimo_estacao, v.em AS ultimo_em
@@ -177,6 +179,7 @@ export async function itensDaUnidade(db: Banco, unidadeId: number, filtro: { tip
     JOIN pedido_item pi ON pi.id = i.pedido_item_id
     JOIN pedido_rodada ro ON ro.id = t.rodada_id
     JOIN pedido p ON p.id = ro.pedido_id
+    LEFT JOIN pedido_senha sn ON sn.pedido_id = p.id
     JOIN produto pr ON pr.id = i.produto_id
     LEFT JOIN LATERAL (
       SELECT x.id, x.situacao, x.em, x.prazo_s, x.estacao_id FROM producao_item_evento x
@@ -237,6 +240,7 @@ function montarCartoes(linhas: LinhaDoItem[], mesas: Map<string, string>, agora:
         ticketId: l.ticket_id,
         pedidoId: l.pedido_id,
         rotulo: rotuloDoPedido(l, mesas),
+        senha: l.senha === null ? null : textoDaSenha(l.senha),
         tipoPedido: l.tipo_pedido,
         tipoProducaoId: l.tipo_producao_id,
         tipoProducao: l.tipo_producao,

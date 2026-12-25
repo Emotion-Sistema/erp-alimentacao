@@ -18,6 +18,7 @@ import {
   CANAIS_DO_HISTORICO,
   SITUACOES_DO_HISTORICO,
   NOME_DO_MOTIVO,
+  textoDaSenha,
   NOME_DO_CHAMADO,
   rotuloDoCliente,
   type MotivoDoChamado,
@@ -31,6 +32,7 @@ import {
   type TempoDaEtapa,
   type TipoDeMotivo,
 } from "./pedidos-comum";
+import { ORIGEM_DO_PEDIDO, SENHA_DO_PEDIDO } from "./pedido-origem";
 import { pode, type Acao } from "./permissoes";
 import { NOME_DO_LOCAL_DE_RETIRADA, type LocalDeRetirada } from "./producao-comum";
 import { NOME_DO_MOTIVO as NOME_DO_MOTIVO_DA_ENTREGA, NOME_DO_PROBLEMA, type MotivoDoProblema, type MotivoNaoEntregue } from "./entregas-comum";
@@ -138,18 +140,20 @@ async function mesasPorCodigo(db: Banco, unidadeId: number) {
   return new Map(mesas.map((m) => [m.codigo, { numero: m.numero, nome: nomeDaMesa(m) }]));
 }
 
-function rotulo(p: { id: number; tipo: string; canal: string; mesa: string | null; nome: string | null }, mesas: Map<string, { nome: string }>): string {
-  if (p.canal === "delivery") return `Delivery ${p.id}`;
+function rotulo(p: { id: number; tipo: string; origem: CanalDoHistorico; mesa: string | null; nome: string | null; senha: number | null }, mesas: Map<string, { nome: string }>): string {
+  if (p.origem === "delivery") return `Delivery ${p.id}`;
+  if (p.origem === "totem") return p.nome ? `Totem: ${p.nome}` : p.senha !== null ? `Totem, senha ${textoDaSenha(p.senha)}` : `Totem ${p.id}`;
   if (p.tipo === "mesa" && p.mesa) return mesas.get(p.mesa)?.nome ?? "Mesa";
   if (p.tipo === "retirada") return `Retirada: ${p.nome ?? p.id}`;
   return p.nome ? `Balcão: ${p.nome}` : `Balcão ${p.id}`;
 }
-const canalDe = (p: { tipo: string; canal: string }): CanalDoHistorico => (p.canal === "delivery" ? "delivery" : (p.tipo as CanalDoHistorico));
-
 type LinhaDoPedido = {
   id: number;
   tipo: string;
   canal: string;
+  /** A origem (os canais da busca: o totem separado do balcão; pedido-origem.ts). */
+  origem: CanalDoHistorico;
+  senha: number | null;
   mesa: string | null;
   nome: string | null;
   aberto_em: Date;
@@ -201,7 +205,7 @@ export async function buscarPedidos(db: Banco, ator: Ator | null, dados: unknown
       ? sql`EXISTS (SELECT 1 FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id JOIN produto pr ON pr.id = i.produto_id
                     WHERE r.pedido_id = p.id AND pr.nome ILIKE ${semCuringa(f.produto)})`
       : null,
-    f.canal === "delivery" ? sql`p.canal = 'delivery'` : f.canal ? sql`p.canal = 'loja' AND p.tipo = ${f.canal}` : null,
+    f.canal ? sql`${ORIGEM_DO_PEDIDO} = ${f.canal}` : null,
   ].filter((c): c is NonNullable<typeof c> => c !== null);
   const depois = [
     f.situacao ? sql`b.situacao = ${f.situacao}` : null,
@@ -212,7 +216,8 @@ export async function buscarPedidos(db: Banco, ator: Ator | null, dados: unknown
   const linhas = (
     await sql<LinhaDoPedido>`
       SELECT b.* FROM (
-        SELECT p.id, p.tipo, p.canal, p.mesa, p.nome, p.aberto_em, u.nome AS aberto_por, ${ITENS} AS itens, ${TOTAL} AS total, ${SITUACAO} AS situacao
+        SELECT p.id, p.tipo, p.canal, ${ORIGEM_DO_PEDIDO} AS origem, ${SENHA_DO_PEDIDO} AS senha, p.mesa, p.nome, p.aberto_em, u.nome AS aberto_por,
+          ${ITENS} AS itens, ${TOTAL} AS total, ${SITUACAO} AS situacao
         FROM pedido p JOIN usuario u ON u.id = p.aberto_por
         LEFT JOIN pedido_fim f ON f.pedido_id = p.id
         WHERE ${sql.join(condicoes, sql` AND `)}
@@ -226,7 +231,8 @@ export async function buscarPedidos(db: Banco, ator: Ator | null, dados: unknown
       (l): PedidoDoHistorico => ({
         id: l.id,
         rotulo: rotulo(l, mesas),
-        canal: canalDe(l),
+        canal: l.origem,
+        senha: l.senha === null ? null : textoDaSenha(l.senha),
         abertoEm: l.aberto_em.toISOString(),
         abertoPor: l.aberto_por,
         itens: l.itens,
@@ -273,7 +279,7 @@ export async function linhaDoTempo(db: Banco, ator: Ator | null, pedidoId: unkno
   if (!pid.success) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
   const p = (
     await sql<LinhaDoPedido & { aberto_por_id: number; fuso: string }>`
-      SELECT (SELECT fuso_horario FROM unidade WHERE id = p.unidade_id) AS fuso, p.id, p.tipo, p.canal, p.mesa, p.nome, p.aberto_em, u.nome AS aberto_por, p.aberto_por AS aberto_por_id, ${ITENS} AS itens, ${TOTAL} AS total, ${SITUACAO} AS situacao
+      SELECT (SELECT fuso_horario FROM unidade WHERE id = p.unidade_id) AS fuso, p.id, p.tipo, p.canal, ${ORIGEM_DO_PEDIDO} AS origem, ${SENHA_DO_PEDIDO} AS senha, p.mesa, p.nome, p.aberto_em, u.nome AS aberto_por, p.aberto_por AS aberto_por_id, ${ITENS} AS itens, ${TOTAL} AS total, ${SITUACAO} AS situacao
       FROM pedido p JOIN usuario u ON u.id = p.aberto_por LEFT JOIN pedido_fim f ON f.pedido_id = p.id
       WHERE p.id = ${pid.data} AND p.unidade_id = ${quem.unidadeId} AND ${doAlcance(quem)}`.execute(db)
   ).rows[0];
@@ -330,6 +336,12 @@ export async function linhaDoTempo(db: Banco, ator: Ator | null, pedidoId: unkno
     add({ id: `envio-${r.id}`, em: r.enviada_em, tipo: "envio", texto: `Enviou para a produção (${r.qtd} ${r.qtd === 1 ? "item" : "itens"})`, quem: r.enviada, onde: null, parte: r.numero, atraso: false });
     if (r.movimento_id) add({ id: `estoque-${r.id}`, em: r.enviada_em, tipo: "estoque", texto: "Baixa do estoque pela ficha técnica (uma vez)", quem: null, onde: null, parte: r.numero, atraso: false });
   }
+  // A senha do dia (migração 0123): dada pelo banco no primeiro envio, uma vez só.
+  const senha = (
+    await sql<{ numero: number; em: Date; parte: number }>`
+      SELECT s.numero, s.em, ro.numero AS parte FROM pedido_senha s JOIN pedido_rodada ro ON ro.id = s.rodada_id WHERE s.pedido_id = ${p.id}`.execute(db)
+  ).rows[0];
+  if (senha) add({ id: `senha-${p.id}`, em: senha.em, tipo: "envio", texto: `Senha do dia: ${textoDaSenha(senha.numero)}`, quem: null, onde: null, parte: senha.parte, atraso: false });
 
   const tickets = (
     await sql<{ id: number; tipo: string; criado_em: Date; parte: number; recebido_em: Date | null; estacao: string | null; enviada_em: Date }>`
@@ -627,7 +639,8 @@ export async function linhaDoTempo(db: Banco, ator: Ator | null, pedidoId: unkno
   return {
     id: p.id,
     rotulo: rotulo(p, mesas),
-    canal: canalDe(p),
+    canal: p.origem,
+    senha: p.senha === null ? null : textoDaSenha(p.senha),
     situacao: p.situacao,
     abertoEm: p.aberto_em.toISOString(),
     abertoPor: p.aberto_por,
