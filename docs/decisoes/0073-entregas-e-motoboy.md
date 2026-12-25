@@ -430,6 +430,19 @@ Decisões do coordenador, seguindo a recomendação do revisor (H73 a H77, **apr
   acontece se o Pago dele for desfeito depois), a mensagem diz "Já há justificativa de outro caixa para este recebimento
   (Fulano). Fale com a gerência."
 
+### 2i. 3ª rodada da revisão do PR 414 (os 3 BAIXO; migração 0113, PR próprio, 25/12/2026)
+- **O "outro motivo" vai para os sócios decidirem (H79):** o Não entregue com "Outro motivo" num pedido para pagar na entrega
+  continua **sem suspender sozinho** (H78), mas agora **avisa a gerência** (gerente, gerente geral, sócios e administrador, com o
+  que o motoboy escreveu) e entra na lista **"Não entregues por outro motivo: decida se suspende"** em Configurações › Loja online
+  (só os sócios e o programador veem). O sócio escolhe **Suspender** ou **Não suspender**, com o motivo (ao menos 10 letras).
+  A decisão é uma por pedido, fica gravada com autor e hora (`loja_na_entrega_decisao`, só de inserção) e na auditoria.
+  "Suspender" vale como os outros incidentes: a conta e o telefone ficam suspensos até um sócio liberar aquele pedido.
+- **A auditoria do cancelamento guarda quem pediu:** no cancelamento de um pedido para pagar na entrega, a auditoria
+  (`pagamento_online.devolver`, `cancelar_pedido_online`) passa a ter `aPedidoDoCliente`.
+- **O banco confere a linha de quem pediu (H80):** o gatilho adiado `loja_na_entrega_cancelamento_confere` só aceita a linha
+  de um pedido para pagar na entrega, gravada por quem cancela pedido online (sócios, administrador, gerente, programador), e
+  junto do fim "cancelado" do pedido na mesma transação.
+
 ### Pendências da parte 5
 - **Perguntas ao contador** (nenhuma regra fiscal nova foi inventada; a nota é pedida no Pago do caixa, o mesmo gatilho da
   E20, na forma que o caixa marcou; H72):
@@ -629,6 +642,11 @@ Decisões do coordenador, seguindo a recomendação do revisor (H73 a H77, **apr
 - **H77 (P5, BAIXO 3). Comprovante sem cara de cartão.** **Aprovada pela autorização de 24/12.**
 - **H78 (P5, 2ª rodada da revisão do PR 414). Só a culpa do cliente suspende**: o Não entregue por motivo do cliente sem entrega
   depois, ou o cancelamento a pedido do cliente (a gerência diz no cancelamento). **Aprovada pela autorização de 24/12.**
+- **H79 (P5, 3ª rodada da revisão do PR 414). O "outro motivo" os sócios decidem**: avisa a gerência e espera a decisão do
+  sócio (suspender ou não, com o motivo); não suspende sozinho. Recomendo: sim. **Aprovada pela autorização de 24/12.**
+- **H80 (P5, 3ª rodada da revisão do PR 414). Quem pediu o cancelamento, conferido no banco**: só de pedido para pagar na
+  entrega, por quem cancela pedido online, junto do cancelamento na mesma transação. Recomendo: sim. **Aprovada pela
+  autorização de 24/12.**
 - **H72 (P5). Fiscal**: nenhuma regra nova; a nota é pedida no Pago do caixa, como na E20; as dúvidas vão ao contador
   (pendências da parte 5). Recomendo: sim. **Aprovada pela autorização de 24/12, noite.**
 

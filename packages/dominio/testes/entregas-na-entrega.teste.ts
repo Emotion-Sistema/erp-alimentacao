@@ -42,7 +42,9 @@ import {
   ErroDeRegra,
   fecharPrestacao,
   liberarCodigo,
+  decidirPagarNaEntrega,
   liberarPagarNaEntrega,
+  paraDecidirDoPagarNaEntrega,
   minhasEntregas,
   montarSaida,
   pagarPedidoOnline,
@@ -890,5 +892,86 @@ describe("2ª rodada da revisão do PR 414: sem culpa do cliente, não suspende 
     } finally {
       await salvarRegrasDoClube(db, socio, { ...REGRAS, ligado: false, pontosPorReal: 0 });
     }
+  });
+});
+
+describe("3ª rodada da revisão do PR 414: o Outro motivo para os sócios decidirem (H79), a auditoria e o banco no cancelamento (H80)", () => {
+  const suspensa = async (contaId: number) => (await sql<{ s: boolean }>`SELECT loja_na_entrega_suspensa(${contaId}, NULL) AS s`.execute(loja)).rows[0]!.s;
+  const lojaPedidoDe = async (pedidoId: number) => (await sql<{ id: number }>`SELECT id FROM loja_pedido WHERE pedido_id = ${pedidoId}`.execute(db)).rows[0]!.id;
+
+  it("o Não entregue com Outro motivo avisa a gerência e espera os sócios: suspender suspende (até liberar); não suspender, não; só os sócios decidem", async () => {
+    await ligar();
+    const m = await pessoa("motoboy");
+    const c1 = await contaNova();
+    const p1 = await pedirNaEntrega(c1);
+    const x1 = await naRua(m, [p1.pedidoId]);
+    await passoNaEntrega(db, m, { entregaId: x1.entregas[0]!, passo: "nao_entregue", motivo: "outro", observacao: "O cliente pediu para voltar amanhã" });
+    const alertas = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = 'entrega.na_entrega_outro_motivo' AND dados ->> 'pedidoId' = ${String(p1.pedidoId)}`.execute(db)).rows[0]!.n;
+    expect(alertas).toBe(1);
+    expect(await suspensa(c1)).toBe(false);
+    const lp1 = await lojaPedidoDe(p1.pedidoId);
+    const lista = await paraDecidirDoPagarNaEntrega(db, socio);
+    expect(lista.find((y) => y.lojaPedidoId === lp1)).toMatchObject({ observacao: "O cliente pediu para voltar amanhã", motoboy: m.nome });
+    // Só os sócios veem e decidem (servidor e banco); o motivo com 10 letras.
+    for (const cargo of ["gerente", "administrador", "caixa"]) {
+      expect((await erroDe(paraDecidirDoPagarNaEntrega(db, await atorDoCargo(db, cargo)))).codigo, cargo).toBe("sem_permissao");
+      expect((await erroDe(decidirPagarNaEntrega(db, await atorDoCargo(db, cargo), { lojaPedidoId: lp1, suspender: true, motivo: "O cliente sumiu de novo" }))).codigo, cargo).toBe("sem_permissao");
+    }
+    expect((await erroDoBanco(sql`INSERT INTO loja_na_entrega_decisao (loja_pedido_id, suspende, motivo, por) VALUES (${lp1}, true, 'O cliente sumiu de novo', ${gerente.usuarioId})`.execute(db))).message).toMatch(
+      /loja_na_entrega_decisao_socio/,
+    );
+    expect((await erroDe(decidirPagarNaEntrega(db, socio, { lojaPedidoId: lp1, suspender: true, motivo: "curto 1" }))).codigo).toBe("dados_invalidos");
+    // Suspender: a conta fica suspensa; o mesmo toque devolve a mesma decisão; sai da lista; o sócio libera como os outros.
+    expect(await decidirPagarNaEntrega(db, socio, { lojaPedidoId: lp1, suspender: true, motivo: "Terceira vez que o cliente pede para voltar" })).toEqual({ lojaPedidoId: lp1, suspende: true, repetido: false });
+    expect(await decidirPagarNaEntrega(db, socio, { lojaPedidoId: lp1, suspender: false, motivo: "Mudei de ideia agora mesmo" })).toEqual({ lojaPedidoId: lp1, suspende: true, repetido: true });
+    expect(await suspensa(c1)).toBe(true);
+    expect((await paraDecidirDoPagarNaEntrega(db, socio)).some((y) => y.lojaPedidoId === lp1)).toBe(false);
+    expect((await suspensoesDoPagarNaEntrega(db, socio)).find((y) => y.lojaPedidoId === lp1)?.porque).toBe("Não entregue por outro motivo: os sócios decidiram suspender");
+    await cancelarTudo(p1.pedidoId, false);
+    await liberarPagarNaEntrega(db, socio, { lojaPedidoId: lp1, motivo: "Conversamos com o cliente pelo telefone" });
+    expect(await suspensa(c1)).toBe(false);
+    expect((await erroDoBanco(sql`DELETE FROM loja_na_entrega_decisao WHERE loja_pedido_id = ${lp1}`.execute(db))).message).toMatch(/RC-17/);
+    // Não suspender: a conta segue podendo pagar na entrega.
+    const c2 = await contaNova();
+    const p2 = await pedirNaEntrega(c2);
+    const x2 = await naRua(m, [p2.pedidoId]);
+    await passoNaEntrega(db, m, { entregaId: x2.entregas[0]!, passo: "nao_entregue", motivo: "outro", observacao: "A moto quebrou no caminho" });
+    const lp2 = await lojaPedidoDe(p2.pedidoId);
+    await decidirPagarNaEntrega(db, socio, { lojaPedidoId: lp2, suspender: false, motivo: "A moto quebrou: não foi culpa do cliente" });
+    expect(await suspensa(c2)).toBe(false);
+    await cancelarTudo(p2.pedidoId, false);
+    // Sem Outro motivo não há o que decidir (servidor e banco).
+    const p3 = await pedirNaEntrega(await contaNova());
+    const lp3 = await lojaPedidoDe(p3.pedidoId);
+    expect((await erroDe(decidirPagarNaEntrega(db, socio, { lojaPedidoId: lp3, suspender: true, motivo: "Não tem o que decidir aqui" }))).message).toMatch(/não tem um Não entregue/);
+    expect((await erroDoBanco(sql`INSERT INTO loja_na_entrega_decisao (loja_pedido_id, suspende, motivo, por) VALUES (${lp3}, true, 'Não tem o que decidir aqui', ${socio.usuarioId})`.execute(db))).message).toMatch(
+      /loja_na_entrega_decisao_outro/,
+    );
+    await cancelarTudo(p3.pedidoId, false);
+  });
+
+  it("a auditoria do cancelamento guarda quem pediu; o banco confere a linha de quem pediu (pedido para pagar na entrega, o cargo, junto do cancelamento)", async () => {
+    await ligar();
+    const p1 = await pedirNaEntrega(await contaNova());
+    await cancelarTudo(p1.pedidoId, true);
+    const aud = (await sql<{ d: { aPedidoDoCliente?: boolean } }>`SELECT detalhes AS d FROM auditoria WHERE acao = 'pagamento_online.devolver' AND alvo_id = ${String(p1.pedidoId)} AND resultado = 'permitido' ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.d;
+    expect(aud.aPedidoDoCliente).toBe(true);
+    // Fora do pedido para pagar na entrega: recusado.
+    const corpo = corpoDe({ cliente: { nome: "Convidado Fictício", telefone: telefoneDeTeste() } });
+    const rev = await revisarPedidoOnline(loja, corpo, { contaId: null, pagamentoNoAmbiente: true, simulacao: true });
+    await pagarPedidoOnline(loja, { ...corpo, forma: "pix", totalVistoCentavos: rev.totalCentavos }, { contaId: null }, pix);
+    const pix1 = (await sql<{ id: number; pedido_id: number }>`SELECT id, pedido_id FROM loja_pedido WHERE chave = ${corpo.chave}`.execute(db)).rows[0]!;
+    const naTrx = (lojaPedidoId: number, pedidoId: number, por: number, comFim: boolean) =>
+      db.transaction().execute(async (trx) => {
+        await sql`INSERT INTO loja_na_entrega_cancelamento (loja_pedido_id, a_pedido_do_cliente, por) VALUES (${lojaPedidoId}, false, ${por})`.execute(trx);
+        if (comFim) await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${pedidoId}, 'cancelado', ${por})`.execute(trx);
+      });
+    expect((await erroDoBanco(naTrx(pix1.id, pix1.pedido_id, gerente.usuarioId, false))).message).toMatch(/loja_na_entrega_cancelamento_pedido/);
+    // Um pedido para pagar na entrega aberto: sem o cancelamento junto, ou por um cargo que não cancela, recusado.
+    const p2 = await pedirNaEntrega(await contaNova());
+    const lp2 = await lojaPedidoDe(p2.pedidoId);
+    expect((await erroDoBanco(naTrx(lp2, p2.pedidoId, gerente.usuarioId, false))).message).toMatch(/loja_na_entrega_cancelamento_junto/);
+    expect((await erroDoBanco(naTrx(lp2, p2.pedidoId, caixa.usuarioId, true))).message).toMatch(/loja_na_entrega_cancelamento_cargo/);
+    await cancelarTudo(p2.pedidoId, false);
   });
 });

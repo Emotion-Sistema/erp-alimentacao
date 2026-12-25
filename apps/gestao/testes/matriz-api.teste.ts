@@ -223,6 +223,8 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/loja-online/pagar-na-entrega", acao: "delivery.pagar_na_entrega", chamar: (c) => r.gravarPagarNaEntrega(req("/api/loja-online/pagar-na-entrega", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/loja-online/pagar-na-entrega/suspensos", acao: "delivery.pagar_na_entrega", chamar: (c) => r.verSuspensoesDoPagarNaEntrega(req("/api/loja-online/pagar-na-entrega/suspensos", "GET", c)) },
   { metodo: "POST", caminho: "/api/loja-online/pagar-na-entrega/liberar", acao: "delivery.pagar_na_entrega", chamar: (c) => r.liberarOPagarNaEntrega(req("/api/loja-online/pagar-na-entrega/liberar", "POST", c, {})) },
+  { metodo: "GET", caminho: "/api/loja-online/pagar-na-entrega/para-decidir", acao: "delivery.pagar_na_entrega", chamar: (c) => r.verParaDecidirDoPagarNaEntrega(req("/api/loja-online/pagar-na-entrega/para-decidir", "GET", c)) },
+  { metodo: "POST", caminho: "/api/loja-online/pagar-na-entrega/decidir", acao: "delivery.pagar_na_entrega", chamar: (c) => r.decidirOPagarNaEntrega(req("/api/loja-online/pagar-na-entrega/decidir", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/loja-online/bairros", acao: "delivery.configurar", chamar: (c) => r.gravarBairroDaLojaOnline(req("/api/loja-online/bairros", "POST", c, {})) },
   // Para empresas (E25.3): lista e detalhe com empresas.ver; troca de situação com empresas.gerenciar.
   { metodo: "GET", caminho: "/api/empresas/orcamentos", acao: "empresas.ver", chamar: (c) => r.verOrcamentosDeEmpresas(req("/api/empresas/orcamentos", "GET", c)) },
