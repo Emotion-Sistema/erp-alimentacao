@@ -11,7 +11,7 @@
  * A gestão guarda só o sal e o resumo do código; o código aparece uma vez, na resposta de quem gerou.
  *
  * Lado do aparelho (o app do totem, PR T3a, com o papel de banco `erp_totem`; sem pessoa logada):
- *   - parearTotem(db, { codigo }, { ip }): troca o código por um token novo. Devolve o token UMA vez; o app grava no
+ *   - parearTotem(db, { codigo }, { ip }): troca o código por um token novo (sem o IP, recusado). Devolve o token UMA vez; o app grava no
  *     cookie `COOKIE_DO_TOTEM` (`__Host-`, HttpOnly, Secure, SameSite=Strict, caminho "/") e o banco fica só com o resumo.
  *     O app do totem vai expor isso numa rota própria, por exemplo `POST /api/totem/parear` com `{ "codigo": "ABCDE-FGHJK" }`,
  *     com conferirOrigem, corpo pequeno e o limite de requisições (como a loja), e responder só `{ id, nome }` e o cookie;
@@ -23,7 +23,7 @@ import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { ErroDeRegra } from "./erros";
-import { reservarTentativa, resumoCurto } from "./limite-tentativa";
+import { reservarTentativa } from "./limite-tentativa";
 import { semControle, validar } from "./loja-online-esquemas";
 import { exigir, hashToken, novoToken, type Ator } from "./sessao";
 import {
@@ -33,8 +33,8 @@ import {
   CODIGO_DO_TOTEM_VALE_MINUTOS,
   CODIGOS_DO_TOTEM_POR_HORA,
   FORMATO_DO_CODIGO_DO_TOTEM,
-  LIMITE_DO_PAREAMENTO,
   normalizarCodigoDoTotem,
+  ORIGEM_DESCONHECIDA,
   PAREAMENTO_BLOQUEADO,
   TOTEM_NAO_PAREADO,
   type CodigoDoTotemGerado,
@@ -98,15 +98,15 @@ async function encerrarAbertos(trx: Banco, a: Ator, totemId: number, como: "subs
       await auditar(trx, { usuarioId: a.usuarioId, acao: ACAO, resultado: "permitido", alvoTipo: "totem", alvoId: totemId, detalhes: { operacao, codigo: c.id }, ip: a.ip });
 }
 
-/** Um código novo para o totem, valendo 10 minutos (a mesma hora no início e no fim: a regra do banco). Dentro da transação. */
+/** Um código novo para o totem, valendo 10 minutos pelo relógio do banco. Dentro da transação. */
 async function novoCodigo(trx: Banco, a: Ator, totemId: number): Promise<CodigoDoTotemGerado> {
   const codigo = sortearCodigoDoTotem();
   const sal = randomBytes(16);
+  // A hora e o prazo são do banco (gatilho totem_codigo_hora_do_banco): agora e mais 10 minutos.
   const novo = (
     await sql<{ id: string; expira_em: Date; agora: Date }>`
-      WITH h AS (SELECT clock_timestamp() AS agora)
-      INSERT INTO totem_codigo (totem_id, sal, resumo, criado_em, criado_por, expira_em)
-      SELECT ${totemId}, ${sal}, ${resumoDoCodigoDoTotem(sal, codigo)}, h.agora, ${a.usuarioId}, h.agora + make_interval(mins => ${CODIGO_DO_TOTEM_VALE_MINUTOS}) FROM h
+      INSERT INTO totem_codigo (totem_id, sal, resumo, criado_por)
+      VALUES (${totemId}, ${sal}, ${resumoDoCodigoDoTotem(sal, codigo)}, ${a.usuarioId})
       RETURNING id, expira_em, criado_em AS agora`.execute(trx)
   ).rows[0]!;
   // Na auditoria, o número do código (nunca o código).
@@ -236,12 +236,15 @@ export async function listarTotens(db: Banco, ator: Ator | null): Promise<TotemD
 
 const esquemaParear = z.object({ codigo: z.string({ error: FORMATO_DO_CODIGO_DO_TOTEM }).max(40, FORMATO_DO_CODIGO_DO_TOTEM) }, { error: FORMATO_DO_CODIGO_DO_TOTEM }).strict();
 
+/** O resumo do IP para o limite por IP (no banco fica só o resumo, nunca o IP). */
+export const resumoDaOrigemDoTotem = (ip: string) => createHash("sha256").update(`totem-ip:${ip}`, "utf8").digest("hex");
+
 /**
- * O aparelho troca o código de pareamento por um token novo. Antes, o limite por IP (10 a cada 10 minutos); depois, as
- * duas etapas do banco, cada uma na sua transação (por isso `db` tem de ser o banco, nunca uma transação):
- *   1. totem_pareamento_tentar: registra a tentativa (com o resumo do token) e confere o código, sem dizer; o limite
- *      total (20 erros em 15 minutos, todos os totens) é contado ali;
- *   2. totem_pareamento_usar: dá o resultado; se bateu, o totem fica pareado com o resumo deste token.
+ * O aparelho troca o código de pareamento por um token novo. Sem o IP, recusado (H37: o limite é por IP). Depois, as duas
+ * etapas do banco, cada uma na sua transação (por isso `db` tem de ser o banco, nunca uma transação):
+ *   1. totem_pareamento_tentar: registra a tentativa (com o resumo do token e o do IP) e confere o código, sem dizer; os
+ *      limites (10 por IP a cada 10 minutos; teto de 500 em 15 minutos, somando todas) são contados ali;
+ *   2. totem_pareamento_usar, com o mesmo resumo do token: dá o resultado e, se bateu, devolve o totem pareado.
  * Qualquer falha (errado, vencido, já usado, trocado por outro, totem revogado) dá a MESMA mensagem. Devolve o token uma
  * vez, para o cookie do aparelho; o banco fica só com o resumo.
  */
@@ -250,25 +253,24 @@ export async function parearTotem(db: Banco, dados: unknown, origem: { ip: strin
   const d = validar(esquemaParear, dados);
   const codigo = normalizarCodigoDoTotem(d.codigo);
   if (!codigo) throw new ErroDeRegra("dados_invalidos", FORMATO_DO_CODIGO_DO_TOTEM);
-  if (origem.ip && !(await reservarTentativa(db, [{ chave: `totem_parear:ip:${resumoCurto("ip", origem.ip)}`, maximo: LIMITE_DO_PAREAMENTO.porIp10min, janela: "10min" }])))
-    throw new ErroDeRegra("bloqueado", PAREAMENTO_BLOQUEADO);
+  if (!origem.ip || !origem.ip.trim()) throw new ErroDeRegra("sem_permissao", ORIGEM_DESCONHECIDA);
   const token = novoToken();
   const resumo = hashToken(token);
-  const tentativa = (await sql<{ id: string | null }>`SELECT totem_pareamento_tentar(${codigo}, ${resumo}) AS id`.execute(db)).rows[0]!.id;
+  const tentativa = (await sql<{ id: string | null }>`SELECT totem_pareamento_tentar(${codigo}, ${resumo}, ${resumoDaOrigemDoTotem(origem.ip.trim())}) AS id`.execute(db)).rows[0]!.id;
   if (tentativa === null) throw new ErroDeRegra("bloqueado", PAREAMENTO_BLOQUEADO);
-  const totemId = (await sql<{ id: number | null }>`SELECT totem_pareamento_usar(${tentativa}) AS id`.execute(db)).rows[0]!.id;
-  if (totemId === null) throw new ErroDeRegra("sem_permissao", CODIGO_DO_TOTEM_NAO_SERVIU);
-  const t = (await sql<{ id: number; unidade_id: number; nome: string }>`SELECT id, unidade_id, nome FROM totem_do_token(${resumo})`.execute(db)).rows[0]!;
+  const t = (await sql<{ id: number; unidade_id: number; nome: string }>`SELECT id, unidade_id, nome FROM totem_pareamento_usar(${tentativa}, ${resumo})`.execute(db)).rows[0];
+  if (!t) throw new ErroDeRegra("sem_permissao", CODIGO_DO_TOTEM_NAO_SERVIU);
   return { token, totem: { id: t.id, nome: t.nome, unidadeId: t.unidade_id } };
 }
 
 /**
  * O totem do token (cookie do aparelho): pareado e não revogado e, se pedida, da unidade certa. Senão recusa e registra na
- * auditoria (o limite de requisições da rota impede que isso vire enchente de registros). Toda rota do totem começa aqui.
+ * auditoria, pela função do banco, com o autor técnico do totem (o limite de requisições da rota impede que isso vire
+ * enchente de registros). Toda rota do totem começa aqui.
  */
 export async function exigirTotem(db: Banco, token: unknown, opcoes: { unidadeId?: number; ip?: string | null } = {}): Promise<TotemDoAparelho> {
-  const recusar = async (motivo: string, totemId?: number) =>
-    auditar(db, { usuarioId: null, acao: "totem.acesso", resultado: "recusado", alvoTipo: "totem", alvoId: totemId, detalhes: { motivo }, ip: opcoes.ip ?? null });
+  const recusar = async (motivo: "sem_token" | "token_invalido" | "outra_unidade", totemId?: number) =>
+    sql`SELECT totem_acesso_recusado(${motivo}, ${totemId ?? null}::integer, ${opcoes.ip ?? null}::text)`.execute(db);
   if (typeof token !== "string" || token.length === 0) {
     await recusar("sem_token");
     throw new ErroDeRegra("nao_autenticado", TOTEM_NAO_PAREADO);

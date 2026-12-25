@@ -4,10 +4,12 @@
  * matrícula, nunca entra, as travas da 0081 valendo para ele), as três tabelas e as três funções estreitas (SECURITY
  * DEFINER, caminho de busca fixo, nenhuma para PUBLIC, só para o erp_totem); a volta sem dados devolve as travas da 0081
  * letra por letra e tira tudo; ida de novo; com um totem cadastrado, a volta é recusada (RC-17). Só dados fictícios.
+ * As travas "de antes" vêm de um SEGUNDO banco, que nunca recebeu a 0118 (revisão do PR 430, B2): comparar a volta com o
+ * banco depois da própria volta não pegaria um erro no arquivo de volta.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
-import { migrar, recriarBancoDeTeste, reverterUltima } from "../src/index";
+import { listarMigracoes, migrar, recriarBancoDeTeste, reverterUltima } from "../src/index";
 
 const URL_TESTE = process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste";
 const URL = (() => {
@@ -20,6 +22,24 @@ let c: pg.Client;
 const depois: string[] = [];
 
 const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
+/** As travas de um banco que nunca recebeu a 0118 (nem as de depois): o executor de verdade, com elas marcadas como feitas. */
+let semA0118: Awaited<ReturnType<typeof travas>>;
+const URL_REF = (() => {
+  const u = new globalThis.URL(URL);
+  u.pathname = u.pathname.replace(/_m0118_teste$/, "_m0118ref_teste");
+  return u.href;
+})();
+async function comoAdmin(fn: (a: pg.Client) => Promise<void>) {
+  const admin = new globalThis.URL(URL);
+  admin.pathname = "/postgres";
+  const a = new pg.Client({ connectionString: admin.href });
+  await a.connect();
+  try {
+    await fn(a);
+  } finally {
+    await a.end();
+  }
+}
 
 beforeAll(async () => {
   const base = new pg.Client({ connectionString: URL_TESTE });
@@ -33,6 +53,23 @@ beforeAll(async () => {
     END $$`);
   } finally {
     await base.end();
+  }
+  // O banco de referência: as migrações até a de antes da 0118, pelo executor (a 0118 e as de depois marcadas como feitas).
+  const nomeRef = decodeURIComponent(new globalThis.URL(URL_REF).pathname.slice(1));
+  await comoAdmin(async (a) => {
+    await a.query(`DROP DATABASE IF EXISTS "${nomeRef}" WITH (FORCE)`);
+    await a.query(`CREATE DATABASE "${nomeRef}"`);
+  });
+  const ref = new pg.Client({ connectionString: URL_REF });
+  await ref.connect();
+  try {
+    await ref.query("CREATE TABLE migracao_aplicada (versao text PRIMARY KEY, nome text NOT NULL, aplicada_em timestamptz NOT NULL DEFAULT now())");
+    for (const m of await listarMigracoes()) if (m.versao >= "0118") await ref.query("INSERT INTO migracao_aplicada (versao, nome) VALUES ($1, $2)", [m.versao, m.nome]);
+    await migrar(URL_REF, calado);
+    semA0118 = await travas(ref);
+  } finally {
+    await ref.end();
+    await comoAdmin((a) => a.query(`DROP DATABASE IF EXISTS "${nomeRef}" WITH (FORCE)`).then(() => undefined));
   }
   await recriarBancoDeTeste(URL);
   for (let v = await reverterUltima(URL, calado); v !== "0118"; v = await reverterUltima(URL, calado)) {
@@ -63,19 +100,22 @@ const ida = async () => {
 };
 
 const TRAVAS = ["usuario_matricula_guardar()", "usuario_tecnico_guardar()", "usuario_tecnico_sem_pessoa()"];
-const FUNCOES = ["totem_pareamento_tentar(text, text)", "totem_pareamento_usar(bigint)", "totem_do_token(text)"];
+const FUNCOES = ["totem_pareamento_tentar(text, text, text)", "totem_pareamento_usar(bigint, text)", "totem_do_token(text)", "totem_acesso_recusado(text, integer, text)"];
 const TABELAS = ["totem", "totem_codigo", "totem_tentativa"];
 
 /** As travas do autor técnico (0081): o texto das funções, com dono e permissões, e as duas regras da tabela de usuários. */
-const travas = async () => ({
-  funcoes: await q<{ d: string; acl: string | null; definer: boolean }>(
-    "SELECT pg_get_functiondef(p.oid) AS d, p.proacl::text AS acl, p.prosecdef AS definer FROM pg_proc p WHERE p.oid = ANY($1::regprocedure[]) ORDER BY p.proname",
-    [TRAVAS],
-  ),
-  regras: await q<{ nome: string; d: string }>(
-    "SELECT conname AS nome, pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conrelid = 'usuario'::regclass AND conname IN ('usuario_matricula_obrigatoria', 'usuario_tecnico_nao_entra') ORDER BY conname",
-  ),
-});
+async function travas(cliente: pg.Client = c) {
+  const r = async <T extends pg.QueryResultRow>(texto: string, valores: unknown[] = []) => (await cliente.query<T>(texto, valores)).rows;
+  return {
+    funcoes: await r<{ d: string; acl: string | null; definer: boolean }>(
+      "SELECT pg_get_functiondef(p.oid) AS d, p.proacl::text AS acl, p.prosecdef AS definer FROM pg_proc p WHERE p.oid = ANY($1::regprocedure[]) ORDER BY p.proname",
+      [TRAVAS],
+    ),
+    regras: await r<{ nome: string; d: string }>(
+      "SELECT conname AS nome, pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conrelid = 'usuario'::regclass AND conname IN ('usuario_matricula_obrigatoria', 'usuario_tecnico_nao_entra') ORDER BY conname",
+    ),
+  };
+}
 const tabelas = async () => (await q<{ t: string }>("SELECT table_name AS t FROM information_schema.tables WHERE table_name = ANY($1) ORDER BY 1", [TABELAS])).map((x) => x.t);
 const funcoes = async () => (await q<{ f: string }>("SELECT p.proname AS f FROM pg_proc p WHERE p.proname LIKE 'totem\\_%' ORDER BY 1")).map((x) => x.f);
 const tecnico = async () => (await q<{ ativo: boolean; senha_hash: string | null; matricula: number | null }>("SELECT ativo, senha_hash, matricula FROM usuario WHERE login = 'sistema.totem'"))[0];
@@ -83,7 +123,9 @@ const tecnico = async () => (await q<{ ativo: boolean; senha_hash: string | null
 describe("migração 0118: o aparelho do totem; ida, volta letra por letra, ida e volta recusada com dados", () => {
   it("ida, volta sem dados, ida de novo e volta recusada com um totem", { timeout: 120_000 }, async () => {
     // Antes (a 0118 voltou no começo): as travas da 0081, sem nada do totem.
+    // O banco que recebeu a 0118 e a volta dela tem as mesmas travas do banco que nunca a recebeu.
     const antes = await travas();
+    expect(antes).toEqual(semA0118);
     expect(antes.regras.map((r) => r.d)).toEqual([
       "CHECK (((matricula IS NOT NULL) OR (login = 'sistema.loja_online'::text)))",
       expect.stringContaining("(lower(login) <> 'sistema.loja_online'::text)"),
@@ -102,7 +144,16 @@ describe("migração 0118: o aparelho do totem; ida, volta letra por letra, ida 
     // 1. Ida.
     await ida();
     expect(await tabelas()).toEqual(TABELAS);
-    expect(await funcoes()).toEqual(["totem_codigo_so_encerra", "totem_do_token", "totem_pareamento_tentar", "totem_pareamento_usar", "totem_so_avanca", "totem_tentativa_so_avalia"]);
+    expect(await funcoes()).toEqual([
+      "totem_acesso_recusado",
+      "totem_codigo_hora_do_banco",
+      "totem_codigo_so_encerra",
+      "totem_do_token",
+      "totem_pareamento_tentar",
+      "totem_pareamento_usar",
+      "totem_so_avanca",
+      "totem_tentativa_so_avalia",
+    ]);
     // O autor técnico: desligado, sem senha e sem matrícula; as travas da 0081 valem para ele.
     expect(await tecnico()).toEqual({ ativo: false, senha_hash: null, matricula: null });
     await expect(q("UPDATE usuario SET senha_hash = 'x' WHERE login = 'sistema.totem'")).rejects.toThrow(/usuario_tecnico_nao_entra/);
@@ -147,7 +198,7 @@ describe("migração 0118: o aparelho do totem; ida, volta letra por letra, ida 
 
     // 2. Volta sem dados: as travas da 0081 letra por letra; nada do totem fica.
     expect(await reverterUltima(URL, calado)).toBe("0118");
-    expect(await travas()).toEqual(antes);
+    expect(await travas()).toEqual(semA0118);
     expect(await tabelas()).toEqual([]);
     expect(await funcoes()).toEqual([]);
     expect(await tecnico()).toBeUndefined();

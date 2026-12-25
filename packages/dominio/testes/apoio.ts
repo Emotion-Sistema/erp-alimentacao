@@ -123,9 +123,9 @@ export async function bancoDoTotem(db: Banco): Promise<Banco> {
 }
 
 /**
- * Pareamento do totem (migração 0118): a janela de 15 minutos do limite total é do banco inteiro. Antes de cada teste que
- * depende dela, as tentativas já gravadas saem da janela (recuam 16 minutos), e o aviso do limite também; o contador por
- * IP da rota é zerado. Só no banco de teste e só pelo usuário dos testes (superusuário), com os gatilhos desligados nesta
+ * Pareamento do totem (migração 0118): as janelas dos limites (10 minutos por IP, 15 minutos somando todas) são do banco
+ * inteiro. Antes de cada teste que depende delas, as tentativas já gravadas saem da janela (recuam 16 minutos) e o aviso de
+ * muitos erros sai da janela de uma hora (recua 61 minutos). Só no banco de teste e só pelo usuário dos testes (superusuário), com os gatilhos desligados nesta
  * transação.
  */
 export async function zerarJanelaDoTotem(db: Banco) {
@@ -133,8 +133,7 @@ export async function zerarJanelaDoTotem(db: Banco) {
   await db.transaction().execute(async (trx) => {
     await sql`SET LOCAL session_replication_role = replica`.execute(trx);
     await sql`UPDATE totem_tentativa SET criada_em = criada_em - interval '16 minutes' WHERE criada_em > now() - interval '16 minutes'`.execute(trx);
-    await sql`UPDATE aviso SET criado_em = criado_em - interval '16 minutes' WHERE tipo = 'totem.pareamento_limite' AND criado_em > now() - interval '16 minutes'`.execute(trx);
-    await sql`DELETE FROM limite_tentativa WHERE chave LIKE 'totem\_%'`.execute(trx);
+    await sql`UPDATE aviso SET criado_em = criado_em - interval '61 minutes' WHERE tipo = 'totem.pareamento_erros' AND criado_em > now() - interval '61 minutes'`.execute(trx);
   });
 }
 

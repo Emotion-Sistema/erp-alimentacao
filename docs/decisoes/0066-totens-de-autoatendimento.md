@@ -223,27 +223,43 @@ da conta, E28), aviso de cozinha cheia com previsão maior e talheres/sacola per
 - **22/12/2026, ajuste da H31 pelo responsável:** o resumo do pedido fica **sem sugestões** ("retire recomendações"). A única
   sugestão do pedido é a "Combina com" na tela do produto.
 
-## Adendo (25/12/2026): PR T1a, o aparelho (H35 e H36, HIPÓTESES para o "ok")
-Construído no PR T1a (branch `feat/totem-t1a-aparelho`, migração **0118**), pelas regras de sempre. O que entrou:
+## Adendo (25/12/2026): PR T1a, o aparelho (H35 e H37, HIPÓTESES para o "ok")
+Construído no PR T1a (PR 430, branch `feat/totem-t1a-aparelho`, migração **0118**), pelas regras de sempre. A H36 é a do Pix
+do totem (PR 431); estas são a H35 e a **H37**. O que entrou:
 - **Cadastro e pareamento pelo gerente logado** (Configurações, Totens): o nome do totem e um **código de uso único** de 10
-  caracteres (sem 0, O, 1, I nem L, como o código da loja online da 0061), que vale **10 minutos** e serve uma vez só; "Gerar
-  outro código" encerra o anterior. O banco guarda só o sal e o resumo do código; o código aparece uma vez, na gaveta.
+  caracteres (sem 0, O, 1, I nem L, como o código da loja online da 0061), que vale **10 minutos** pelo relógio do banco
+  (um gatilho põe a hora e o prazo; a gestão não consegue gravar um código "do futuro") e serve uma vez só; "Gerar outro
+  código" encerra o anterior. O banco guarda só o sal e o resumo do código; o código aparece uma vez, na gaveta.
 - **No totem** (app `apps/totem`, ligado no PR T3a): digita o código, o app sorteia o token do aparelho e chama
   `parearTotem` (domínio, `packages/dominio/src/totens.ts`), que usa duas funções estreitas do banco em transações separadas
-  (`totem_pareamento_tentar` e `totem_pareamento_usar`, como a 0061: desfazer a transação não apaga tentativa). O token vai
-  no cookie `__Host-erp_totem` (HttpOnly, Secure, SameSite=Strict); o banco fica só com o resumo. Toda rota do totem começa
-  por `exigirTotem(db, token, { unidadeId })`: totem revogado, token inventado ou de outra unidade é recusado e registrado.
-- **Revogar**: o aparelho perde o acesso na hora e não volta (outro aparelho é outro cadastro). Nada se apaga (RC-17).
+  (`totem_pareamento_tentar` e `totem_pareamento_usar`, como a 0061: desfazer a transação não apaga tentativa). A segunda
+  etapa só vale com o mesmo resumo do token da primeira: só o aparelho que começou a tentativa consegue terminá-la, e ela já
+  devolve o totem pareado. O token vai no cookie `__Host-erp_totem` (HttpOnly, Secure, SameSite=Strict); o banco fica só com o
+  resumo. Toda rota do totem começa por `exigirTotem(db, token, { unidadeId })`: totem revogado, token inventado ou de outra
+  unidade é recusado e registrado (com o autor técnico do totem).
+- **Revogar**: o aparelho perde o acesso na hora e não volta (outro aparelho é outro cadastro). Nada se apaga (RC-17). Cada
+  gestor só vê, gera código e revoga os totens da unidade do cargo ativo.
 - **Autor técnico `sistema.totem`** (migração 0118): nunca entra, sem senha, cargo, CPF nem matrícula; as travas da 0081
-  valem para ele. É o autor das tentativas de pareamento que não batem com nenhum código.
-- **Papel de banco `erp_totem`** (`permissoesDoTotem`, `papeis-regras.ts`): só as três funções do aparelho, a auditoria (só
-  inserir) e o contador de tentativas por IP. Nenhuma tabela. Fica **sem login** até o PR T3a (que gera `ERP_SENHA_TOTEM`
-  no servidor). Cardápio, pedido e pagamento entram nos PRs seguintes.
+  valem para ele. É o autor das tentativas de pareamento que não batem com nenhum código e das recusas de acesso do totem.
+- **Papel de banco `erp_totem`** (`permissoesDoTotem`, `papeis-regras.ts`): só as quatro funções do aparelho (parear em duas
+  etapas, achar pelo token e registrar a recusa de acesso) e **nenhuma tabela**: nem a auditoria direto, nem o contador
+  `limite_tentativa`. Fica **sem login** até o PR T3a (que gera `ERP_SENHA_TOTEM` no servidor). Cardápio, pedido e pagamento
+  entram nos PRs seguintes.
 
 Hipóteses (para o "ok" do responsável):
 - **H35** Quem gerencia os totens (cadastrar, gerar o código, ver e revogar; ação `totens.gerenciar`): **os sócios (investidor
   e gerente), o administrador e o programador**. O gerente (não sócio), o supervisor e o caixa, não. (A passagem de 25/12
   pedia confirmar; está na matriz como hipótese.)
-- **H36** Limites do pareamento: código de 10 caracteres que vale 10 minutos; na rota do totem, 10 tentativas por IP a cada
-  10 minutos; no banco, **20 tentativas erradas em 15 minutos, somando todos os totens** (todos saem pelo mesmo IP), bloqueiam
-  o pareamento por 15 minutos e avisam quem gerencia os totens; cada pessoa gera no máximo 20 códigos por hora.
+- **H37** Limites do pareamento (revisão do PR 430, M2, decidida pelo revisor):
+  - código de 10 caracteres (31^10 combinações) que vale 10 minutos; cada pessoa gera no máximo 20 códigos por hora;
+  - **por IP: 10 tentativas a cada 10 minutos**, no próprio banco (só o resumo do IP fica gravado). O item 5 da decisão pede
+    limite "por aparelho, não por IP", porque todos os totens saem pelo mesmo IP; isso vale para o que vem DEPOIS do
+    pareamento. **Antes de parear não existe aparelho para contar**: o pareamento é a única parte limitada por IP (é raro e
+    feito por alguém da casa). **Sem o IP de quem pede, a tentativa é recusada** ("origem desconhecida");
+  - **muitos erros só avisam, não bloqueiam**: 20 tentativas erradas em 15 minutos, somando todas, mandam um alerta urgente
+    a quem gerencia os totens, **no máximo um por unidade a cada hora**. Bloquear todos deixaria qualquer pessoa com dois IPs
+    travar o pareamento para sempre quando a rota pública abrir (T3a), e adivinhar o código já é inviável;
+  - **teto contra encher a tabela**: 500 tentativas em 15 minutos, somando todas, bloqueiam novas tentativas até a janela
+    passar (não é defesa do código; é só para o banco não encher);
+  - a tentativa fica presa ao aparelho que a começou (o resumo do token). Quem tiver o papel do totem e chamar a segunda etapa
+    com o número de outra tentativa não consegue nada: a tentativa continua esperando o dono.

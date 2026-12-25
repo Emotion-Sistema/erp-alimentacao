@@ -45,6 +45,9 @@ test("sócio: parear pela gaveta, o aparelho digita o código, gerar outro códi
   const gaveta = page.getByTestId("gaveta-totem");
   await expect(gaveta).toBeVisible();
   await janelaEmGaveta(page, gaveta);
+  // Um só laranja forte: com a gaveta aberta, "Parear totem" vira secundário e o forte é o "Gerar código" da gaveta.
+  await expect(page.getByTestId("parear-totem")).toHaveClass(/erp-botao--secundario/);
+  await expect(gaveta.getByTestId("gerar-codigo-do-totem")).toHaveClass(/erp-botao--primario/);
   await gaveta.getByTestId("gerar-codigo-do-totem").click();
   await expect(gaveta.getByRole("alert")).toContainText("Dê um nome ao totem");
   const nome = `Totem da entrada ${s}`;
@@ -58,6 +61,7 @@ test("sócio: parear pela gaveta, o aparelho digita o código, gerar outro códi
   const codigo = (await texto.textContent())!.trim();
   await gaveta.getByRole("button", { name: "Pronto" }).click();
   await expect(gaveta).toHaveCount(0);
+  await expect(page.getByTestId("parear-totem")).toHaveClass(/erp-botao--primario/);
   const item = page.getByTestId(`totem-${nome}`);
   await expect(item).toContainText("Esperando o código");
 

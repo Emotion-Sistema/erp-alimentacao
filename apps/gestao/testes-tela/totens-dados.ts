@@ -13,7 +13,8 @@ const [modo, codigo] = process.argv.slice(2);
 if (modo !== "parear" || !codigo) throw new Error("Uso: parear <codigo>");
 const db = criarBanco(url, 2);
 try {
-  const r = await parearTotem(db, { codigo }, { ip: null });
+  // IP fictício (documentação, RFC 5737): sem IP o pareamento é recusado (H37).
+  const r = await parearTotem(db, { codigo }, { ip: "198.51.100.77" });
   console.log(JSON.stringify(r.totem));
 } finally {
   await db.destroy();

@@ -156,14 +156,14 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE UPDATE ON entrega_recebimento, entrega_recebimento_falta, entrega_recebimento_forma_diferente, loja_na_entrega_liberacao,
       loja_na_entrega_cancelamento, loja_na_entrega_decisao FROM erp_app;
     -- Totens de autoatendimento (migração 0118, decisão 0066, PR T1a): a gestão cadastra o totem, gera e encerra os códigos
-    -- de pareamento e revoga, só nas colunas dela; nunca lê o sal, o resumo do código nem o do token do aparelho, nem as
-    -- tentativas de pareamento (só as funções do banco, chamadas pelo papel do totem, gravam o pareamento). O worker não
-    -- precisa de nada delas por enquanto (o batimento entra no PR T1b).
+    -- de pareamento e revoga, só nas colunas dela (o código sem a hora: o banco põe a hora e o prazo); nunca lê o sal, o
+    -- resumo do código nem o do token do aparelho, nem as tentativas de pareamento (só as funções do banco, chamadas pelo
+    -- papel do totem, gravam o pareamento). O worker não precisa de nada delas por enquanto (o batimento entra no PR T1b).
     REVOKE ALL ON totem, totem_codigo, totem_tentativa FROM erp_app, erp_worker;
     GRANT SELECT (id, unidade_id, nome, criado_em, criado_por, pareado_em, pareado_por, revogado_em, revogado_por),
       INSERT (unidade_id, nome, criado_por), UPDATE (revogado_em, revogado_por) ON totem TO erp_app;
     GRANT SELECT (id, totem_id, criado_em, criado_por, expira_em, encerrado_em, encerramento),
-      INSERT (totem_id, sal, resumo, criado_em, criado_por, expira_em), UPDATE (encerrado_em, encerramento) ON totem_codigo TO erp_app;
+      INSERT (totem_id, sal, resumo, criado_por), UPDATE (encerrado_em, encerramento) ON totem_codigo TO erp_app;
     -- Funções (migração 0053): o aplicativo e o worker executam todas. Fica AQUI (e não só no papeis.ts) para os testes
     -- que aplicam estas permissões terem o mesmo que a implantação: num PostgreSQL novo (o CI), os papéis nascem depois
     -- das migrações, e as funções novas (como as da 0079, decisão 0061) ficavam sem EXECUTE para eles.
@@ -205,8 +205,10 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE EXECUTE ON FUNCTION clube_mesa_ligar(text, text), clube_mesa_trocar(text, text, integer, integer), clube_mesa_para_outra(text, text, integer), clube_mesa_da_sessao(text, text), clube_mesa_previa(text), clube_mesa_sessao(text),
       clube_mesa_presente(text, text, integer), clube_mesa_presente_da_sessao(text) FROM erp_app, erp_worker;
     REVOKE EXECUTE ON FUNCTION clube_mesa_membros(integer) FROM erp_worker;
-    -- Migração 0118: parear e achar o totem pelo token são só do papel do totem (FUNCOES_DO_TOTEM).
-    REVOKE EXECUTE ON FUNCTION totem_pareamento_tentar(text, text), totem_pareamento_usar(bigint), totem_do_token(text) FROM erp_app, erp_worker;
+    -- Migração 0118: parear, achar o totem pelo token e registrar a recusa de acesso são só do papel do totem
+    -- (FUNCOES_DO_TOTEM).
+    REVOKE EXECUTE ON FUNCTION totem_pareamento_tentar(text, text, text), totem_pareamento_usar(bigint, text), totem_do_token(text),
+      totem_acesso_recusado(text, integer, text) FROM erp_app, erp_worker;
 `;
 
 /**
@@ -497,27 +499,21 @@ export function permissoesDaLoja(): string {
 
 /**
  * O papel do totem de autoatendimento (`erp_totem`, decisão 0066; migração 0118, PR T1a): o app do totem (apps/totem,
- * PR T3a). Como o `erp_loja`, no lugar de `erp_app`, só com o mínimo. Por enquanto, só o aparelho: parear pelo código de
- * uso único, achar o totem pelo token (as três funções estreitas, SECURITY DEFINER, que acham tudo pelo resumo no banco),
- * registrar na auditoria (só inserir: a recusa do token fica registrada) e o contador de tentativas por IP da rota de
- * pareamento (`limite_tentativa`, como a loja). Nenhuma tabela do totem (o cadastro, os códigos e as tentativas só pelas
- * funções), nenhuma do caixa, do financeiro, das sessões da gestão ou das telas internas, nenhuma sequência. O cardápio,
+ * PR T3a). Como o `erp_loja`, no lugar de `erp_app`, só com o mínimo. Por enquanto, só o aparelho, e NENHUMA tabela (revisão
+ * do PR 430, B5): parear pelo código de uso único (o limite por IP fica dentro da função, pelo resumo do IP), achar o totem
+ * pelo token e registrar a recusa de acesso na auditoria (sempre com o autor técnico `sistema.totem`). São as quatro funções
+ * estreitas, SECURITY DEFINER, que acham tudo pelo resumo no banco. Nada de sequência, nada de tabela temporária. O cardápio,
  * o pedido e o pagamento entram nos PRs seguintes (T2a, T3a), AQUI e no teste `totens.teste.ts`.
  */
-export const TABELAS_DO_TOTEM = {
-  /** Só inserir, sem ler o que já existe: a auditoria. */
-  soInserir: ["auditoria"],
-  /** Ler, inserir, mudar e apagar: o contador de tentativas por IP (não é histórico; limpo ao passar de dois dias). */
-  contador: ["limite_tentativa"],
-};
-
-/** As funções que o totem chama direto (SECURITY DEFINER, estreitas; migração 0118). */
-export const FUNCOES_DO_TOTEM: string[] = ["totem_pareamento_tentar(text, text)", "totem_pareamento_usar(bigint)", "totem_do_token(text)"];
+export const FUNCOES_DO_TOTEM: string[] = [
+  "totem_pareamento_tentar(text, text, text)",
+  "totem_pareamento_usar(bigint, text)",
+  "totem_do_token(text)",
+  "totem_acesso_recusado(text, integer, text)",
+];
 
 /** O SQL das permissões do papel do totem (o papeis.ts aplica a cada implantação; os testes também). */
 export function permissoesDoTotem(): string {
-  const t = TABELAS_DO_TOTEM;
-  const lista = (x: string[]) => x.map((n) => `"${n}"`).join(", ");
   const partes = [
     // Sem tabela temporária (como a loja, 2ª rodada da 0083).
     "DO $$ BEGIN EXECUTE format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC, erp_totem', current_database()); END $$;",
@@ -526,8 +522,6 @@ export function permissoesDoTotem(): string {
     "REVOKE ALL ON ALL ROUTINES IN SCHEMA public FROM erp_totem;",
     "GRANT USAGE ON SCHEMA public TO erp_totem;",
   ];
-  if (t.soInserir.length) partes.push(`GRANT INSERT ON ${lista(t.soInserir)} TO erp_totem;`);
-  if (t.contador.length) partes.push(`GRANT SELECT, INSERT, UPDATE, DELETE ON ${lista(t.contador)} TO erp_totem;`);
   for (const f of FUNCOES_DO_TOTEM) partes.push(`GRANT EXECUTE ON FUNCTION ${f} TO erp_totem;`);
   return partes.join("\n");
 }

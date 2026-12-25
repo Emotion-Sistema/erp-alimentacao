@@ -67,7 +67,8 @@ export function Totens() {
         explicacao="Cada totem é um aparelho da loja onde o cliente faz o pedido sozinho. Para ligar um aparelho, toque em Parear totem e digite o código no próprio totem. Revogar desliga o aparelho na hora."
         largo
         acao={
-          <Botao onClick={() => (setMensagem(null), setGaveta({ tipo: "novo" }))} data-testid="parear-totem">
+          // Um só laranja forte: com a gaveta aberta, o botão forte é o dela (como em Produtos).
+          <Botao variante={gaveta ? "secundario" : "primario"} onClick={() => (setMensagem(null), setGaveta({ tipo: "novo" }))} data-testid="parear-totem">
             <Icone nome="mais" />
             Parear totem
           </Botao>

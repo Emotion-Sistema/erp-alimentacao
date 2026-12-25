@@ -9,9 +9,10 @@ BEGIN
   END IF;
 END $$;
 
+DROP FUNCTION totem_acesso_recusado(text, integer, text);
 DROP FUNCTION totem_do_token(text);
-DROP FUNCTION totem_pareamento_usar(bigint);
-DROP FUNCTION totem_pareamento_tentar(text, text);
+DROP FUNCTION totem_pareamento_usar(bigint, text);
+DROP FUNCTION totem_pareamento_tentar(text, text, text);
 ALTER TABLE totem DROP CONSTRAINT totem_codigo_usado_fk;
 ALTER TABLE totem_codigo DROP CONSTRAINT totem_codigo_tentativa;
 DROP TABLE totem_tentativa;
@@ -19,6 +20,7 @@ DROP TABLE totem_codigo;
 DROP TABLE totem;
 DROP FUNCTION totem_tentativa_so_avalia();
 DROP FUNCTION totem_codigo_so_encerra();
+DROP FUNCTION totem_codigo_hora_do_banco();
 DROP FUNCTION totem_so_avanca();
 
 -- As travas da 0081 de volta (primeiro a que guarda a linha, para o autor técnico do totem poder sair).

@@ -100,7 +100,7 @@ Podem começar já: 1, 2, 3, 4, 5 (Pix simulado). 6 e 7 depois do Clube pronto p
 
 **Andamento (25/12/2026):** PR 1 **T1a Aparelho** construído na branch `feat/totem-t1a-aparelho` (migração **0118**; 0115 a
 0117 reservadas para outros PRs), esperando o revisor. Hipóteses novas na 0066: **H35** (quem gerencia: sócios,
-administrador e programador) e **H36** (limites do pareamento). O lado do aparelho (`parearTotem`, `exigirTotem`, cookie
+administrador e programador) e **H37** (limites do pareamento; a H36 é a do Pix do totem, PR 431). O lado do aparelho (`parearTotem`, `exigirTotem`, cookie
 `__Host-erp_totem`) está pronto no domínio; a tela de pareamento do totem e a senha do papel `erp_totem` (ERP_SENHA_TOTEM)
 entram no T3a.
 

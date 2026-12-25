@@ -6,17 +6,21 @@
 /**
  * O código de pareamento: 10 caracteres sem os que se confundem (sem 0 e O, sem 1, I e L), como o código da loja online
  * (decisão 0061): 31^10, cerca de 8 × 10^14 combinações. Vale 10 minutos e serve uma vez só; um código novo encerra o
- * anterior. Hipótese H36 da 0066.
+ * anterior. Hipótese H37 da 0066.
  */
 export const ALFABETO_DO_CODIGO_DO_TOTEM = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 export const CARACTERES_DO_CODIGO_DO_TOTEM = 10;
 export const CODIGO_DO_TOTEM_VALE_MINUTOS = 10;
 /**
- * Limites do pareamento (H36 da 0066). No banco (totem_pareamento_tentar, migração 0118): 20 tentativas sem sucesso em 15
- * minutos, somando todos os totens, bloqueiam o pareamento (os totens saem todos pelo mesmo IP). Na rota do totem, antes
- * do banco: 10 tentativas por IP a cada 10 minutos. O teste confere os números do banco.
+ * Limites do pareamento (H37 da 0066; revisão do PR 430, M2), todos no banco (totem_pareamento_tentar, migração 0118):
+ * - por IP: 10 tentativas a cada 10 minutos. Antes de parear não existe aparelho para contar (a 0066 pede limite por
+ *   aparelho, não por IP, para o que vem depois do pareamento); sem IP, a tentativa é recusada;
+ * - aviso: 20 tentativas erradas em 15 minutos, somando todas, avisam quem gerencia os totens (um aviso por unidade a cada
+ *   hora). NÃO bloqueiam: bloquear todos deixaria qualquer pessoa com dois IPs travar o pareamento para sempre, e adivinhar
+ *   o código já é inviável (31^10 combinações, 10 minutos);
+ * - teto: 500 tentativas em 15 minutos, somando todas, só contra encher a tabela.
  */
-export const LIMITE_DO_PAREAMENTO = { total: 20, janelaMinutos: 15, porIp10min: 10 } as const;
+export const LIMITE_DO_PAREAMENTO = { porIp: 10, janelaIpMinutos: 10, avisoErros: 20, janelaMinutos: 15, avisoACadaMinutos: 60, teto: 500 } as const;
 /** Quantos códigos a mesma pessoa gera por hora (contra clique repetido sem fim). */
 export const CODIGOS_DO_TOTEM_POR_HORA = 20;
 
@@ -42,7 +46,9 @@ export function codigoDoTotemNaTela(codigo: string): string {
 export const FORMATO_DO_CODIGO_DO_TOTEM = "O código tem 10 letras e números (não tem 0, O, 1, I nem L). Confira na tela da gestão e digite de novo.";
 /** A MESMA mensagem para errado, vencido, já usado, trocado e totem revogado: o totem não descobre qual foi. */
 export const CODIGO_DO_TOTEM_NAO_SERVIU = "Esse código não serviu. Peça a quem gerou para conferir ou gerar outro código na gestão.";
-export const PAREAMENTO_BLOQUEADO = "Muitas tentativas erradas. Espere 15 minutos e peça um código novo na gestão.";
+export const PAREAMENTO_BLOQUEADO = "Muitas tentativas deste lugar. Espere 10 minutos e peça um código novo na gestão.";
+/** Sem o IP de quem pede, o limite por IP não vale: recusado (H37). */
+export const ORIGEM_DESCONHECIDA = "Não foi possível identificar a origem deste aparelho. Confira a internet e tente de novo.";
 export const TOTEM_NAO_PAREADO = "Este aparelho não está pareado como totem.";
 
 /**
