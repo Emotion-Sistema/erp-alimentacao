@@ -22,7 +22,7 @@
   com o atendente ("Plano da mesa ok"): o código do Clube na comanda serve só para o alerta de alergia e a cortesia; pontos,
   troca e desconto só nos pedidos pelo app (inclusive pelo QR Code da mesa); substitui a parte da H99/H100 sobre pontos e
   troca pelo atendente; hipóteses H160 a H167 (seção "Pedido com o atendente"). Parte 5e (o Clube no QR da mesa; migração
-  0112, branch `feat/s12-clube-p5e-qr-mesa`, PR 419; hipóteses H170 a H196).** Nada no ar.
+  0112, branch `feat/s12-clube-p5e-qr-mesa`, PR 419, juntado em 4a2bad4; hipóteses H170 a H196; ajuste do "para depois" na migração 0114, H197).** Nada no ar.
 - Assunto da sessão: S12 Clube E-MOTION (RC-21; RC-07 S12; RC-13 §3a; RC-17; RC-06; ideias 12 e 21)
 - Continua: 0024 (base do Clube e o adendo de 17/12: só os sócios mudam, cada troca vale daqui para frente), 0053 (conta
   do cliente), 0057 a 0060 (pagamento online, convênio e papel da loja), 0061 e 0062 (desconto de funcionário), 0066
@@ -1487,6 +1487,14 @@ de alergia e a cortesia (ajuste 5c na `main`, H160 a H167: sem pontos, sem troca
   `pedido_item_clube.quantidade` guarda as unidades do membro; o desconto e os pontos ficam só nelas; o resto do item fica sem
   dono. A prévia do celular segue a mesma conta (`clube_mesa_previa`). **Alternativa:** o aumento criar um item novo (o toque
   repetido criaria itens a mais, sem a conferência do "de"). **Recomendação:** assim.
+- **H197. O limite segue o item deixado "para depois"** (BAIXO depois do PR 419; migração 0114, branch
+  `fix/clube-mesa-para-depois`): no envio por partes (decisão 0034), o item que fica para depois é copiado para a rodada
+  seguinte com a quantidade inteira, a mesma hora e `veio_de` apontando o de antes; o limite gravado no de antes vale também
+  para a cópia (e para a cópia da cópia): a conta das unidades do membro (`clube_mesa_quantidade_do_dono`) olha o item e toda a
+  sua origem, e vale a menor quantidade gravada. **Alternativa:** copiar a linha do limite junto com o item.
+  **Recomendação:** seguir a origem (uma regra só, sem gravar nada na cópia). Evidência: `clube-mesa.teste.ts` (o prato com 1
+  de 3 unidades da Ana deixado para depois duas vezes: 1 unidade dela e R$ 4,55 de desconto) e `migracao-0114.teste.ts` (ida,
+  volta letra por letra, mesmas permissões); sabotagens: só o próprio item (vermelho) e só um passo da origem (vermelho).
 
 ### Evidência da parte 5e (25/12/2026)
 - `packages/dominio/testes/clube-mesa.teste.ts` (18 testes; PostgreSQL real; a mesa e a conta pelo `erp_loja`, a comanda, o caixa

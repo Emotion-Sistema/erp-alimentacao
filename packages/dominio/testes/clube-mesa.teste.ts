@@ -1002,6 +1002,29 @@ describe("revisão do PR 419", () => {
     expect((await extrato(ana.contaId)).map((e) => e.pontos)).toEqual([40]);
   });
 
+  it("H197: o limite do membro segue o item deixado para depois pelo atendente (duas vezes); a cópia não volta às unidades inteiras", async () => {
+    const x = await mesaAberta(MESAS[4]!, { servico: 0 });
+    const ana = await membro();
+    const a = await celular(x.codigo, "Ana", ana);
+    const item = await marcar(x.codigo, a, prato);
+    const outro = await marcar(x.codigo, a, suco);
+    await sairDaContaDoCliente(loja, ana.segredo);
+    await mudarPelaMesa(loja, x.codigo, a.segredo, { itemId: item.itemId, quantidade: 3, de: 1 }); // 1 dela, 2 sem dono
+    // O atendente manda só o suco; o prato fica para depois (a cópia na rodada seguinte, com as 3 unidades).
+    await enviarRodada(app, atendente, { pedidoId: x.pedidoId, rodadaId: await rodadaAberta(x.pedidoId), itens: [outro.itemId] });
+    const copia = async (de: number) => (await sql<{ id: number; q: number }>`SELECT id, quantidade AS q FROM pedido_item WHERE veio_de = ${de}`.execute(db)).rows[0]!;
+    const c1 = await copia(item.itemId);
+    expect(c1.q).toBe(3);
+    // De novo para depois: manda só um café marcado agora (sem dono, a conta saiu).
+    const cafe1 = await marcar(x.codigo, a, cafe);
+    await enviarRodada(app, atendente, { pedidoId: x.pedidoId, rodadaId: await rodadaAberta(x.pedidoId), itens: [cafe1.itemId] });
+    const c2 = await copia(c1.id);
+    await enviar(x.pedidoId);
+    expect((await sql<{ q: number }>`SELECT quantidade AS q FROM pedido_item_clube WHERE pedido_item_id = ${c2.id}`.execute(db)).rows).toEqual([{ q: 1 }]);
+    expect((await sql<{ d: number }>`SELECT desconto_centavos AS d FROM clube_mesa_descontos(${x.pedidoId}) WHERE pedido_item_id = ${c2.id}`.execute(db)).rows).toEqual([{ d: 455 }]);
+    expect((await donos(x.pedidoId)).map((d) => d.item)).toEqual([outro.itemId, c2.id]);
+  });
+
   it("B8: o código do atendente e o celular da mesma conta na mesma comanda: os pontos e a troca aparecem só na linha do celular", async () => {
     const x = await mesaAberta(MESAS[0]!, { servico: 0 });
     const ana = await membro();
