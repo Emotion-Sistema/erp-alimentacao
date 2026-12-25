@@ -33,6 +33,7 @@ import {
   FATURA_DESFEITA,
   ligarContaAoConvenio,
   pagarPedidoOnline,
+  processarDevolucoesOnline,
   pausarVenda,
   pedirCodigoDeEntrada,
   PIX_NAO_GERADO,
@@ -58,7 +59,7 @@ import {
   type ProvedorPix,
 } from "../src/index";
 import { reservadoAtivo } from "../src/estoque-reserva-saldo";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, devolverPeloWorker, prepararDados, TODA_A_FILA } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados, TODA_A_FILA } from "./apoio";
 
 let db: Banco;
 /** Outra conexão para as disputas em paralelo. */
@@ -841,8 +842,8 @@ describe("gatilhos da parte 3: o banco recusa o atalho", () => {
     expect((await sql<{ estado: string }>`SELECT estado FROM loja_estorno WHERE id = ${e.id}`.execute(db)).rows[0]!.estado).toBe("pendente");
     // O caminho de verdade (o worker, com a resposta do provedor), rodando como o papel do aplicativo: confirmado uma vez. O worker
     // pega as devoluções mais antigas primeiro, 20 por volta: com devoluções pendentes de outros arquivos da suíte (CI do PR 414,
-    // 25/12/2026), esta podia ficar para a próxima volta. Então, voltas até ela sair da fila (apoio.ts).
-    expect((await devolverPeloWorker(app, { pix, cartao }, e.id)).devolvidas).toBeGreaterThanOrEqual(1);
+    // 25/12/2026), esta podia ficar para a próxima volta. Uma volta com a fila toda (apoio.ts).
+    expect((await processarDevolucoesOnline(app, { pix, cartao }, { porVolta: TODA_A_FILA })).devolvidas).toBeGreaterThanOrEqual(1);
     const fim = (await sql<{ estado: string; pagamento: string; passos: number }>`
       SELECT e.estado, lp.estado AS pagamento, (SELECT count(*)::int FROM loja_estorno_evento v WHERE v.estorno_id = e.id AND v.tipo = 'devolvido') AS passos
       FROM loja_estorno e JOIN loja_pagamento lp ON lp.id = e.loja_pagamento_id WHERE e.id = ${e.id}`.execute(db)).rows[0]!;

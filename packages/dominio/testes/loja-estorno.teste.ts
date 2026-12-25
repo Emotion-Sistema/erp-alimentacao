@@ -48,7 +48,7 @@ import {
   resolverDevolucaoAMao,
 } from "../src/index";
 import { reservadoAtivo } from "../src/estoque-reserva-saldo";
-import { abrirSempre, atorDoCargo, bancoDeTeste, devolverPeloWorker, prepararDados, TODA_A_FILA } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDeTeste, prepararDados, TODA_A_FILA } from "./apoio";
 
 let db: Banco;
 let outroDb: Banco;
@@ -432,8 +432,9 @@ describe("devolução automática pela porta (Pix e cartão)", () => {
     // Antes da confirmação: continua "a devolver".
     expect((await verPedidoOnline(db, r.acompanhar))?.situacao).toBe("a_devolver");
     const antes = await movimentos();
-    // O worker, com o lote do servidor, até esta sair da fila (outros arquivos deixam devoluções antes dela: apoio.ts).
-    const v = await devolverPeloWorker(db, provedores, e.id);
+    // A fila pega as mais antigas primeiro, 20 por volta; com devoluções pendentes de outros arquivos da suíte no mesmo banco, a
+    // deste teste podia ficar para a próxima volta (CI dos PRs 414, 436 e 442). Uma volta com a fila toda (apoio.ts).
+    const v = await processarDevolucoesOnline(db, provedores, { porVolta: TODA_A_FILA });
     expect(v.devolvidas).toBeGreaterThanOrEqual(1);
     expect(await estornoDe(x.pagamento)).toMatchObject({ estado: "estornado" });
     expect(await doCarrinho(c.chave)).toMatchObject({ estado: "estornado", motivo: "loja_fechada" });
@@ -454,7 +455,7 @@ describe("devolução automática pela porta (Pix e cartão)", () => {
     await expect(sql`UPDATE loja_estorno SET valor_centavos = 1 WHERE id = ${e2.id}`.execute(db)).rejects.toThrow(/não muda/);
     await expect(sql`DELETE FROM loja_estorno WHERE id = ${e2.id}`.execute(db)).rejects.toThrow();
     await expect(sql`INSERT INTO loja_estorno (loja_pagamento_id, provedor, forma, id_pagamento, valor_centavos) VALUES (${y.pagamento}, 'simulador', 'pix', 'OUTRO1', 1)`.execute(db)).rejects.toThrow();
-    await devolverPeloWorker(db, provedores, e2.id);
+    await processarDevolucoesOnline(db, provedores, { porVolta: TODA_A_FILA });
     await expect(sql`UPDATE loja_estorno SET estado = 'pendente' WHERE id = ${e2.id}`.execute(db)).rejects.toThrow(/já confirmada/);
   });
 
@@ -522,8 +523,8 @@ describe("devolução automática pela porta (Pix e cartão)", () => {
     // Uma volta (o lote do servidor): as antigas; a nova fica para a próxima. Era o que o teste do link de acompanhamento fazia.
     expect(await processarDevolucoesOnline(db, provedores)).toMatchObject({ devolvidas: DEVOLUCOES_POR_VOLTA });
     expect(await estornoDe(nova.x.pagamento)).toMatchObject({ estado: "pendente" });
-    // As voltas até ela sair da fila (apoio.ts): a próxima chega.
-    expect(await devolverPeloWorker(db, provedores, nova.e.id)).toMatchObject({ voltas: 1, devolvidas: expect.any(Number) });
+    // A volta seguinte chega a ela (as processadas saíram da fila): nenhuma fica para trás.
+    expect((await processarDevolucoesOnline(db, provedores)).devolvidas).toBeGreaterThanOrEqual(1);
     expect(await estornoDe(nova.x.pagamento)).toMatchObject({ estado: "estornado" });
     for (const x of antigas) expect(await estornoDe(x.x.pagamento)).toMatchObject({ estado: "estornado" });
   });

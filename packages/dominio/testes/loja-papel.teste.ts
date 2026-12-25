@@ -220,6 +220,12 @@ describe("o papel da loja pública (erp_loja)", () => {
       "loja_funcionario_da_conta(integer)",
       // Migração 0110 (revisão do PR 414, M2): se a conta está suspensa para pagar na entrega (só sim ou não).
       "loja_na_entrega_suspensa(integer,text)",
+      // Migração 0124 (PR T3b): a conta do app no totem, pelo segredo da sessão da conta: a prévia, conectar (uso único, só
+      // daquele totem), a conexão aberta da própria conta e "Desconectar".
+      "totem_conta_conectar(text,text,uuid)",
+      "totem_conta_do_celular(text)",
+      "totem_conta_previa(text,text)",
+      "totem_conta_sair_celular(text)",
     ]);
     expect(executa.map((f) => f.nome).sort()).toEqual([
       "capacidade_por_quem_entrou(integer)",
@@ -267,6 +273,11 @@ describe("o papel da loja pública (erp_loja)", () => {
       // As fotos do cardápio online (migração 0096): a visão loja_foto lê a do site, que usa esta função (só troca letras).
       "site_slug(text)",
       "situacao_de_venda(integer,text,integer,timestamp with time zone)",
+      // Migração 0124: a conta do app no totem (acima).
+      "totem_conta_conectar(text,text,uuid)",
+      "totem_conta_do_celular(text)",
+      "totem_conta_previa(text,text)",
+      "totem_conta_sair_celular(text)",
       "turno_em(integer,timestamp with time zone)",
     ]);
     // Toda SECURITY DEFINER nova da 0077 e da 0079 com o search_path fixo terminando em pg_temp.

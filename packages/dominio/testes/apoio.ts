@@ -9,14 +9,12 @@ import {
   entrar,
   exigeSegundoFator,
   iniciarSegundoFator,
-  processarDevolucoesOnline,
   recontarEnvelope,
   rodarFiscal,
   semear,
   SENHA_DE_TESTE,
   type Ator,
   type NotaParaEmitir,
-  type ProvedoresOnline,
 } from "../src/index";
 import { LOGINS_TECNICOS } from "../src/usuarios-tecnicos";
 
@@ -417,35 +415,11 @@ export function descontoDaNotaFecha(nota: NotaParaEmitir): boolean {
 // ---------------------------------------------------------------- os workers com lote, no banco dividido pela suíte
 
 /**
- * "A fila toda" para os workers que trabalham em lote (`porVolta` da conferência dos pagamentos online, por exemplo). O
- * banco de teste é um só para a suíte inteira (um arquivo de cada vez, em ordem sorteada): o que os arquivos de antes
- * deixaram na fila (Pix aguardando, cartão incerto, devolução pendente) vem ANTES do item do teste, que é o mais novo. Com
- * o lote do servidor (20), o item do teste podia ficar para a próxima volta e o teste falhava conforme a ordem dos arquivos
- * (CI do PR 436, 25/12/2026). Com a fila toda numa volta só, o item do teste sempre é visto.
+ * "A fila toda" para os workers que trabalham em lote (`porVolta` das devoluções online e das conferências do Pix e dos
+ * pagamentos online). O banco de teste é um só para a suíte inteira (um arquivo de cada vez, em ordem sorteada): o que os
+ * arquivos de antes deixaram na fila (Pix aguardando, cartão incerto, devolução pendente) vem ANTES do item do teste, que é
+ * o mais novo. Com o lote do servidor (20), o item do teste podia ficar para a próxima volta e o teste falhava conforme a
+ * ordem dos arquivos (CI dos PRs 414, 436 e 442). Com a fila toda numa volta só, o item do teste sempre é visto. O lote
+ * do servidor e a ordem da fila têm os próprios testes (loja-estorno, "fila" e "fila cheia").
  */
 export const TODA_A_FILA = 10_000;
-
-/**
- * O worker das devoluções online, volta a volta e com o lote do servidor, até a devolução `estornoId` sair da hora marcada
- * (devolvida, parada ou remarcada pelo worker). Cada volta tira da hora marcada as mais antigas (o lote): a do teste chega
- * na vez dela, por mais devoluções que os outros arquivos tenham deixado. Se ela não sai em `voltas`, o worker a está
- * deixando para trás (o defeito que a fila por hora marcada evita): o teste falha com a conta das voltas.
- */
-export async function devolverPeloWorker(
-  db: Banco,
-  provedores: ProvedoresOnline,
-  estornoId: number,
-  opcoes: { voltas?: number; porVolta?: number } = {},
-): Promise<{ voltas: number; devolvidas: number }> {
-  const voltas = opcoes.voltas ?? 50;
-  let devolvidas = 0;
-  for (let volta = 1; volta <= voltas; volta++) {
-    devolvidas += (await processarDevolucoesOnline(db, provedores, opcoes.porVolta ? { porVolta: opcoes.porVolta } : {})).devolvidas;
-    const naHora = (
-      await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_estorno WHERE id = ${estornoId} AND estado IN ('pendente', 'enviado')
-        AND proxima_em <= clock_timestamp()`.execute(db)
-    ).rows[0]!.n;
-    if (naHora === 0) return { voltas: volta, devolvidas };
-  }
-  throw new Error(`A devolução ${estornoId} continuou na hora marcada depois de ${voltas} voltas do worker: ficou para trás na fila.`);
-}
