@@ -35,6 +35,9 @@
  * chave do servidor) e limpa as inscrições que terminaram. Sem as chaves, só limpa. RC-01: só as tabelas dos avisos.
  * Na mesma volta, o aviso no celular da equipe (E29 parte 4, decisão 0073): a saída nova chega ao celular do motoboy que
  * ligou "Avisar neste celular", mesmo com a tela apagada (um por aviso e por aparelho; sai com a sessão).
+ * Totem sem sinal (decisão 0066, PR T1b, migração 0121): a cada minuto (e ao subir), num temporizador próprio, a vigia do
+ * sinal dos totens: sem batida há 3 minutos com a loja aberta, UM alerta por episódio aos gerentes e a quem gerencia os
+ * totens; a batida de volta encerra o episódio com o aviso "voltou". Só pela função do banco (nenhuma tabela do totem).
  */
 import { PgBoss } from "pg-boss";
 import { criarBanco, urlDoBanco } from "@erp/banco";
@@ -43,6 +46,7 @@ import { conferirCobrancasPix, provedorPixDoAmbiente } from "@erp/dominio";
 import { emissorFiscalDoAmbiente, rodarFiscal } from "@erp/dominio";
 import { BATIDA_A_CADA_MS, baterCoracao, PROCESSO_WORKER } from "@erp/dominio";
 import { conferirTreinoAoLigar } from "@erp/dominio";
+import { vigiarSinalDosTotens } from "@erp/dominio";
 import { conferirPagamentosOnline, limparDadosCurtosDaLoja, marcarCodigosDaLojaVencidos, processarDevolucoesOnline, provedorCartaoDoAmbiente, rodarCadaTarefa, tarefasDoClubeNoWorker } from "@erp/dominio";
 import { chavesDoWebPush } from "@erp/dominio";
 import { rodarOfertasDoClube } from "@erp/dominio/clube-avisos-envio";
@@ -409,6 +413,28 @@ function voltaDosCodigosDaLoja() {
 }
 voltaDosCodigosDaLoja();
 const relogioDosCodigosDaLoja = setInterval(voltaDosCodigosDaLoja, CODIGOS_DA_LOJA_A_CADA_MS);
+// Totem sem sinal (decisão 0066, PR T1b): a cada minuto (e ao subir), nunca duas voltas juntas neste worker; dois workers
+// juntos não repetem alerta (trava e índice único do banco). Erro não para o worker.
+const TOTENS_A_CADA_MS = 60 * 1000;
+let totensEmAndamento: Promise<void> | null = null;
+let erroDosTotens = { texto: "", em: 0 };
+function voltaDosTotens() {
+  if (saindo || totensEmAndamento) return;
+  totensEmAndamento = vigiarSinalDosTotens(db)
+    .then((r) => {
+      if (r.semSinal + r.voltaram > 0) log("info", "sinal dos totens", r);
+    })
+    .catch((erro: unknown) => {
+      const texto = erro instanceof Error ? erro.message : String(erro);
+      if (texto !== erroDosTotens.texto || Date.now() - erroDosTotens.em > 60_000) {
+        log("erro", "falha na vigia do sinal dos totens", { erro: texto });
+        erroDosTotens = { texto, em: Date.now() };
+      }
+    })
+    .finally(() => (totensEmAndamento = null));
+}
+voltaDosTotens();
+const relogioDosTotens = setInterval(voltaDosTotens, TOTENS_A_CADA_MS);
 // Avisos no celular da loja online (E28 parte 3, decisão 0071): a cada 5 s (e ao subir), nunca duas voltas juntas. O motivo
 // de estar desligado vai ao log; a chave, nunca.
 const webPush = chavesDoWebPush();
@@ -490,6 +516,7 @@ for (const sinal of ["SIGINT", "SIGTERM"] as const) {
     clearInterval(relogioDoFiscal);
     clearInterval(relogioDaLimpezaDaLoja);
     clearInterval(relogioDosCodigosDaLoja);
+    clearInterval(relogioDosTotens);
     clearInterval(relogioDosAvisos);
     clearInterval(relogioDosPontos);
     await Promise.all([
@@ -504,6 +531,7 @@ for (const sinal of ["SIGINT", "SIGTERM"] as const) {
       fiscalEmAndamento,
       limpezaEmAndamento,
       codigosEmAndamento,
+      totensEmAndamento,
       avisosEmAndamento,
       pontosEmAndamento,
     ]);

@@ -219,5 +219,10 @@ export function criarFonteFicticia(o: OpcoesDaFonteFicticia = {}): FonteDoTotem 
     async chamarAtendente(): Promise<void> {
       // Exemplo: na fonte real, avisa a equipe (avisos que já existem, H25).
     },
+
+    async batimento(): Promise<void> {
+      // A fictícia não chama nada (nem o relógio da batida liga com ela: fonte/batimento.ts). Na fonte de verdade, o "estou
+      // vivo" vai ao servidor (registrarBatimentoDoTotem, PR T1b).
+    },
   };
 }

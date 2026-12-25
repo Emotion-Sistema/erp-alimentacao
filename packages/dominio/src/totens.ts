@@ -17,17 +17,24 @@
  *     com conferirOrigem, corpo pequeno e o limite de requisições (como a loja), e responder só `{ id, nome }` e o cookie;
  *   - exigirTotem(db, token, { unidadeId }): o totem do cookie, pareado e não revogado (e da unidade pedida); senão recusa
  *     e registra. Toda rota do totem começa por aqui.
+ *   - registrarBatimentoDoTotem(db, token, { unidadeId, estado }): o "estou vivo" (PR T1b, H50), a cada 30 s; o banco grava
+ *     no máximo uma batida a cada 20 s. O estado do papel, da impressora e da maquininha (H29) é aceito e ignorado (H53).
+ *
+ * Lado do worker (PR T1b): vigiarSinalDosTotens, a cada minuto: o alerta "totem sem sinal" (um por episódio) e o "voltou".
  */
 import { createHash, randomBytes, randomInt } from "node:crypto";
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
+import { criarAlerta } from "./avisos";
+import { CARGOS, pode, type Cargo } from "./permissoes";
 import { ErroDeRegra } from "./erros";
 import { reservarTentativa } from "./limite-tentativa";
 import { semControle, validar } from "./loja-online-esquemas";
 import { exigir, hashToken, novoToken, type Ator } from "./sessao";
 import {
   ALFABETO_DO_CODIGO_DO_TOTEM,
+  BATIMENTO_DO_TOTEM_A_CADA_SEGUNDOS,
   CARACTERES_DO_CODIGO_DO_TOTEM,
   CODIGO_DO_TOTEM_NAO_SERVIU,
   CODIGO_DO_TOTEM_VALE_MINUTOS,
@@ -37,7 +44,11 @@ import {
   ORIGEM_DESCONHECIDA,
   PAREAMENTO_BLOQUEADO,
   TOTEM_NAO_PAREADO,
+  TOTEM_SEM_SINAL_MINUTOS,
+  type BatimentoDoTotem,
   type CodigoDoTotemGerado,
+  type EstadoDoAparelhoDoTotem,
+  type SinalDoTotem,
   type SituacaoDoTotem,
   type TotemDaLista,
   type TotemDoAparelho,
@@ -205,10 +216,17 @@ export async function listarTotens(db: Banco, ator: Ator | null): Promise<TotemD
       revogado_em: Date | null;
       revogado_por: string | null;
       codigo_ate: Date | null;
+      ultima_em: Date | null;
+      ha_minutos: number | null;
+      sem_sinal: boolean;
     }>`
       SELECT t.id, t.nome, t.criado_em, uc.nome AS criado_por, t.pareado_em, up.nome AS pareado_por, t.revogado_em, ur.nome AS revogado_por,
-        (SELECT c.expira_em FROM totem_codigo c WHERE c.totem_id = t.id AND c.encerrado_em IS NULL AND c.expira_em > now()) AS codigo_ate
+        (SELECT c.expira_em FROM totem_codigo c WHERE c.totem_id = t.id AND c.encerrado_em IS NULL AND c.expira_em > now()) AS codigo_ate,
+        -- A última batida (PR T1b) e o sinal pela regra dos 3 minutos, no relógio do banco (o totem que nunca bateu conta do pareamento).
+        b.ultima_em, floor(extract(epoch FROM now() - b.ultima_em) / 60)::int AS ha_minutos,
+        coalesce(coalesce(b.ultima_em, t.pareado_em) < now() - make_interval(mins => ${TOTEM_SEM_SINAL_MINUTOS}), false) AS sem_sinal
       FROM totem t
+      LEFT JOIN totem_conexao b ON b.totem_id = t.id
       JOIN usuario uc ON uc.id = t.criado_por
       LEFT JOIN usuario up ON up.id = t.pareado_por
       LEFT JOIN usuario ur ON ur.id = t.revogado_por
@@ -217,6 +235,7 @@ export async function listarTotens(db: Banco, ator: Ator | null): Promise<TotemD
   ).rows;
   return linhas.map((t) => {
     const situacao: SituacaoDoTotem = t.revogado_em ? "revogado" : t.pareado_em ? "pareado" : t.codigo_ate ? "aguardando" : "sem_codigo";
+    const sinal: SinalDoTotem | null = situacao !== "pareado" ? null : t.sem_sinal ? "sem_sinal" : t.ultima_em ? "conectado" : "esperando";
     return {
       id: t.id,
       nome: t.nome,
@@ -228,6 +247,9 @@ export async function listarTotens(db: Banco, ator: Ator | null): Promise<TotemD
       revogadoEm: t.revogado_em ? iso(t.revogado_em) : null,
       revogadoPor: t.revogado_por,
       codigoAte: situacao === "aguardando" && t.codigo_ate ? iso(t.codigo_ate) : null,
+      sinal,
+      ultimaConexaoEm: t.ultima_em ? iso(t.ultima_em) : null,
+      ultimaConexaoHaMinutos: t.ultima_em ? Math.max(0, Number(t.ha_minutos)) : null,
     };
   });
 }
@@ -268,9 +290,12 @@ export async function parearTotem(db: Banco, dados: unknown, origem: { ip: strin
  * auditoria, pela função do banco, com o autor técnico do totem (o limite de requisições da rota impede que isso vire
  * enchente de registros). Toda rota do totem começa aqui.
  */
+/** A recusa de acesso do totem na auditoria, pela função do banco (sempre com o autor técnico do totem). */
+const recusarAcessoDoTotem = (db: Banco, motivo: "sem_token" | "token_invalido" | "outra_unidade", totemId: number | undefined, ip: string | null | undefined) =>
+  sql`SELECT totem_acesso_recusado(${motivo}, ${totemId ?? null}::integer, ${ip ?? null}::text)`.execute(db);
+
 export async function exigirTotem(db: Banco, token: unknown, opcoes: { unidadeId?: number; ip?: string | null } = {}): Promise<TotemDoAparelho> {
-  const recusar = async (motivo: "sem_token" | "token_invalido" | "outra_unidade", totemId?: number) =>
-    sql`SELECT totem_acesso_recusado(${motivo}, ${totemId ?? null}::integer, ${opcoes.ip ?? null}::text)`.execute(db);
+  const recusar = (motivo: "sem_token" | "token_invalido" | "outra_unidade", totemId?: number) => recusarAcessoDoTotem(db, motivo, totemId, opcoes.ip);
   if (typeof token !== "string" || token.length === 0) {
     await recusar("sem_token");
     throw new ErroDeRegra("nao_autenticado", TOTEM_NAO_PAREADO);
@@ -287,4 +312,98 @@ export async function exigirTotem(db: Banco, token: unknown, opcoes: { unidadeId
     throw new ErroDeRegra("sem_permissao", "Este totem é de outra unidade.");
   }
   return { id: t.id, nome: t.nome, unidadeId: t.unidade_id };
+}
+
+// ---------------------------------------------------------------- batimento (PR T1b, migração 0121)
+
+/**
+ * O "estou vivo" do totem (H50). Começa por exigirTotem (totem revogado, token inventado ou de outra unidade: recusado e
+ * registrado); depois a função estreita do banco, com o resumo do token, confere de novo (a revogação no meio do caminho
+ * também recusa) e grava a última conexão, no máximo uma vez a cada 20 segundos: a batida mais cedo responde `gravado: false`
+ * e não grava nada. O estado do aparelho (H29, tipo EstadoDoAparelhoDoTotem) é opcional e IGNORADO (H53): nem lido, nem
+ * gravado, nem registrado, nem motivo para recusar a batida. Quando houver aparelho escolhido e testado na loja (RC-04), um PR
+ * próprio passa a conferir, gravar e avisar.
+ */
+export async function registrarBatimentoDoTotem(
+  db: Banco,
+  token: unknown,
+  opcoes: { unidadeId?: number; ip?: string | null; estado?: EstadoDoAparelhoDoTotem } = {},
+): Promise<BatimentoDoTotem> {
+  const t = await exigirTotem(db, token, { unidadeId: opcoes.unidadeId, ip: opcoes.ip });
+  const r = (
+    await sql<{ totem_id: number; gravado: boolean; ultima_em: Date }>`SELECT totem_id, gravado, ultima_em FROM totem_batimento(${hashToken(token as string)})`.execute(db)
+  ).rows[0];
+  if (!r || r.totem_id !== t.id) {
+    // Revogado entre a conferência e a batida.
+    await recusarAcessoDoTotem(db, "token_invalido", undefined, opcoes.ip);
+    throw new ErroDeRegra("nao_autenticado", TOTEM_NAO_PAREADO);
+  }
+  return { gravado: r.gravado, ultimaEm: iso(r.ultima_em), proximaEmSegundos: BATIMENTO_DO_TOTEM_A_CADA_SEGUNDOS };
+}
+
+// ---------------------------------------------------------------- "totem sem sinal" (worker, PR T1b)
+
+/**
+ * Quem recebe os alertas de sinal do totem (H51): os gerentes (sócio gerente e gerente) e quem gerencia os totens (a ação
+ * `totens.gerenciar`, H35: sócios, administrador e programador). Tirado da matriz: se a H35 mudar, muda junto.
+ */
+export const PARA_O_SINAL_DO_TOTEM: readonly Cargo[] = [...new Set<Cargo>(["gerente_geral", "gerente", ...CARGOS.filter((c) => pode(c, "totens.gerenciar"))])];
+
+export const TIPOS_DE_AVISO_DO_SINAL_DO_TOTEM = { semSinal: "totem.sem_sinal", voltou: "totem.voltou" } as const;
+
+/** Por quanto tempo o alerta de sinal fica na caixa de quem ainda não o recebeu (H51): 12 horas. */
+const ALERTA_DO_SINAL_VALE_MINUTOS = 12 * 60;
+
+const horaNaLoja = (d: Date, fuso: string) => d.toLocaleTimeString("pt-BR", { timeZone: fuso, hour: "2-digit", minute: "2-digit" });
+
+/**
+ * A vigia do sinal dos totens, a cada minuto (worker). Numa transação: a função do banco abre os episódios "sem sinal" (um
+ * por totem, só com a loja aberta há 3 minutos) e encerra os que voltaram; aqui sai um alerta por fato, na MESMA transação
+ * (o alerta e o episódio nascem juntos ou nenhum dos dois). Duas vigias juntas não repetem (trava e índice único no banco).
+ * `agora` só para testes.
+ */
+export async function vigiarSinalDosTotens(db: Banco, opcoes: { agora?: Date } = {}): Promise<{ semSinal: number; voltaram: number }> {
+  const emTransacao = <T>(fn: (trx: Banco) => Promise<T>) => (db.isTransaction ? fn(db) : db.transaction().execute(fn));
+  return emTransacao(async (trx) => {
+    const fatos = (
+      await sql<{ evento: "sem_sinal" | "voltou"; episodio: string; totem_id: number; unidade_id: number; nome: string; sinal_em: Date }>`
+        SELECT evento, episodio, totem_id, unidade_id, nome, sinal_em FROM totem_sinal_vigiar(${opcoes.agora ?? null}::timestamptz)`.execute(trx)
+    ).rows;
+    if (fatos.length === 0) return { semSinal: 0, voltaram: 0 };
+    const fusos = new Map(
+      (await sql<{ id: number; fuso_horario: string }>`SELECT id, fuso_horario FROM unidade WHERE id = ANY(${sql.val([...new Set(fatos.map((f) => f.unidade_id))])}::int[])`.execute(trx)).rows.map(
+        (u) => [u.id, u.fuso_horario],
+      ),
+    );
+    let semSinal = 0;
+    let voltaram = 0;
+    for (const f of fatos) {
+      const hora = horaNaLoja(new Date(f.sinal_em), fusos.get(f.unidade_id) ?? "America/Sao_Paulo");
+      const dados = { totemId: f.totem_id, episodio: Number(f.episodio), sinalEm: iso(f.sinal_em) };
+      if (f.evento === "sem_sinal") {
+        await criarAlerta(trx, {
+          unidadeId: f.unidade_id,
+          paraCargos: PARA_O_SINAL_DO_TOTEM,
+          tipo: TIPOS_DE_AVISO_DO_SINAL_DO_TOTEM.semSinal,
+          prioridade: "urgente",
+          texto: `${f.nome} está sem sinal: o último contato foi às ${hora}. Confira se o aparelho está ligado e com internet. Enquanto isso, os clientes podem pedir no caixa.`,
+          dados,
+          validadeMinutos: ALERTA_DO_SINAL_VALE_MINUTOS,
+        });
+        semSinal++;
+      } else {
+        await criarAlerta(trx, {
+          unidadeId: f.unidade_id,
+          paraCargos: PARA_O_SINAL_DO_TOTEM,
+          tipo: TIPOS_DE_AVISO_DO_SINAL_DO_TOTEM.voltou,
+          prioridade: "informativo",
+          texto: `${f.nome} voltou a ter sinal às ${hora}.`,
+          dados,
+          validadeMinutos: ALERTA_DO_SINAL_VALE_MINUTOS,
+        });
+        voltaram++;
+      }
+    }
+    return { semSinal, voltaram };
+  });
 }
