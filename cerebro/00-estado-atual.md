@@ -3,6 +3,22 @@
 Atualizado em: 24/12/2026
 
 ## Em que pé estamos
+- **26/12, fim da tarde (vale sobre os itens abaixo):**
+  - **Decisões do responsável (página):** presente de aniversário só com 1 pedido pago; LGPD: ao excluir a conta (e 90 dias
+    após concluído o pedido sem conta), pedidos ficam com "Cliente", sem telefone/endereço ("já fazer"); segundo fator
+    obrigatório para financeiro e contador (enviado ao `fix/portao3-gestao-limites`); as 6 do desconto/pontos no totem
+    (ok, "certo com jurídico"); **ideias novas aceitas:** aparelho liberado pelo QR do sócio e sobremesa escondida do
+    app/totem com 3 ou menos (ver `ideias-do-cliente.md`). Aniversário e LGPD esperam o `fix/portao3-loja-papel-estreito`
+    (mesmos arquivos); QR do aparelho espera o `fix/portao3-gestao-limites`; regra das 3 vai com o T2c.
+  - JUNTADOS: 440 (T1b sem sinal), 452 (limite por faixa em banco próprio), 454 (pool espera fechar; erro de conexão
+    parada vira aviso). PR 448 (fila de devoluções) com auto-merge, resolvendo conflito.
+  - **PR 443 (T2a):** 2ª rodada do revisor (ALTO 1-2, MÉDIO 3-5 corrigidos; H50-H52 riscos residuais; conferir
+    `ERP_TOTEM_UNIDADE="1"` na homologação). CI com falha sem relação (`estoque-recebimento.teste.ts:548`, "120" por acaso)
+    → `fix/testes-frageis`.
+  - **Portão 3:** parte A (loja) sem nada grave de fora; médios M1 (erp_loja lê dados de todos → `fix/portao3-loja-papel-
+    estreito`, 0133), M2+M5 (pago sem provedor; chave do carrinho → `fix/portao3-pago-so-provedor`, 0132), M3 LGPD, M4
+    aniversário. Teste de carga rodando.
+  - **PG local:** `ALTER SYSTEM max_locks_per_transaction=256` feito; vale no próximo restart (fazer com poucos agentes).
 - **26/12, tarde (vale sobre os itens abaixo):**
   - **PR 450 JUNTADO:** CI com a suíte em 3 partes (~6 min cada; PR 449 fechado). PR 453: responsável aceitou 5 min no
     "Pronto" da TV e manter os limites por minuto do relógio (0053 H6 aprovada).
