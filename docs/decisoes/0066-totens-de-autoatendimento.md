@@ -358,3 +358,5 @@ Revisão do PR 442 (25/12/2026; M1 decidido pela sessão principal: corrigir já
   o motivo real. Conectar trava a conta e depois os totens envolvidos **em ordem de número**; um impasse que ainda assim
   aconteça vira erro claro ("Tente de novo"), nunca erro 500. Se o servidor diz que o totem já tem conta, a tela do totem
   assume a conta (com a pergunta da H78) em vez de mostrar só o erro.
+- **26/12/2026, T4 decidido pelo responsável ("Aceito as duas"):** a senha fica no máximo **5 minutos** na coluna
+  "Pronto" da TV de retirada se ninguém der baixa no balcão (`MINUTOS_NO_PRONTO = 5`, `apps/totem/fonte/painel.ts`).
