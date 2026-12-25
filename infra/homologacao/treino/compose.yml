@@ -87,6 +87,8 @@ services:
       # Código da entrega do treino (E29 parte 2, decisão 0073): a chave própria das entregas do treino (gerada pelo
       # treino.sh, outra que a da homologação), a mesma na loja do treino.
       ERP_CHAVE_ENTREGA: ${ERP_TREINO_CHAVE_ENTREGA:-}
+      # Aviso no celular do motoboy (E29 parte 4, decisão 0073; "Treino deve simular tudo"): só a pública do par DO TREINO.
+      ERP_WEB_PUSH_CHAVE_PUBLICA: ${ERP_TREINO_WEB_PUSH_CHAVE_PUBLICA:-}
       ENDERECO_DA_LOJA: https://loja-treino.${ERP_DOMINIO:?}
       CONFIAR_PROXY: "1"
 

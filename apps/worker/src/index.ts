@@ -33,6 +33,8 @@
  * entrega: nunca atrasa ticket), lê a etapa dos pedidos com aparelho inscrito, cria um aviso por etapa e por inscrição
  * (chave única: reinício e duas voltas juntas não repetem), manda pelo Web Push (cifrado para o aparelho, assinado com a
  * chave do servidor) e limpa as inscrições que terminaram. Sem as chaves, só limpa. RC-01: só as tabelas dos avisos.
+ * Na mesma volta, o aviso no celular da equipe (E29 parte 4, decisão 0073): a saída nova chega ao celular do motoboy que
+ * ligou "Avisar neste celular", mesmo com a tela apagada (um por aviso e por aparelho; sai com a sessão).
  */
 import { PgBoss } from "pg-boss";
 import { criarBanco, urlDoBanco } from "@erp/banco";
@@ -45,6 +47,7 @@ import { conferirPagamentosOnline, limparDadosCurtosDaLoja, marcarCodigosDaLojaV
 import { chavesDoWebPush } from "@erp/dominio";
 import { rodarOfertasDoClube } from "@erp/dominio/clube-avisos-envio";
 import { rodarAvisosDaLoja } from "@erp/dominio/loja-avisos-envio";
+import { rodarAvisosDaEquipe } from "@erp/dominio/equipe-avisos-envio";
 
 const log = (nivel: string, mensagem: string, extra: Record<string, unknown> = {}) =>
   console.log(JSON.stringify({ quando: new Date().toISOString(), processo: "worker", nivel, mensagem, ...extra }));
@@ -413,9 +416,25 @@ log("info", webPush.chaves ? "avisos no celular ligados" : "avisos no celular de
 const AVISOS_A_CADA_MS = 5_000;
 let avisosEmAndamento: Promise<void> | null = null;
 let erroDosAvisos = { texto: "", em: 0 };
+let erroDosAvisosDaEquipe = { texto: "", em: 0 };
 function voltaDosAvisos() {
   if (saindo || avisosEmAndamento) return;
-  avisosEmAndamento = rodarAvisosDaLoja(db, webPush.chaves)
+  // O aviso no celular da equipe (E29 parte 4, decisão 0073: a saída nova do motoboy), com o MESMO par de chaves, na mesma
+  // volta (nunca duas voltas juntas) mas INDEPENDENTE dos avisos da loja: a falha de um não atrasa nem cala o outro, cada um
+  // com o seu registro de erro (revisão do PR 415, B5).
+  const daEquipe = rodarAvisosDaEquipe(db, webPush.chaves)
+    .then((equipe) => {
+      if (equipe.criados + equipe.enviados + equipe.falhas + equipe.recusados + equipe.desistiu + equipe.vencidos + equipe.encerradas > 0)
+        log(equipe.desistiu > 0 ? "erro" : "info", "avisos no celular da equipe", equipe);
+    })
+    .catch((erro: unknown) => {
+      const texto = erro instanceof Error ? erro.message : String(erro);
+      if (texto !== erroDosAvisosDaEquipe.texto || Date.now() - erroDosAvisosDaEquipe.em > 60_000) {
+        log("erro", "falha nos avisos no celular da equipe", { erro: texto });
+        erroDosAvisosDaEquipe = { texto, em: Date.now() };
+      }
+    });
+  const daLoja = rodarAvisosDaLoja(db, webPush.chaves)
     .then((r) => {
       if (r.criados + r.enviados + r.falhas + r.recusados + r.chaveRecusada + r.chaveEmEspera + r.chaveSemProva + r.voltaram + r.desistiu + r.encerradas > 0)
         // A chave recusada (401/403) é erro de operação: o par do servidor não é o das inscrições (kit de recuperação?).
@@ -434,7 +453,9 @@ function voltaDosAvisos() {
         log("erro", "falha nos avisos no celular", { erro: texto });
         erroDosAvisos = { texto, em: Date.now() };
       }
-    })
+    });
+  avisosEmAndamento = Promise.all([daLoja, daEquipe])
+    .then(() => undefined)
     .finally(() => (avisosEmAndamento = null));
 }
 voltaDosAvisos();

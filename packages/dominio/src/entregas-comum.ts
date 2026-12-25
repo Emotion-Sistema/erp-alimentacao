@@ -3,6 +3,8 @@
  * entregas) recebem do servidor. Sem banco: pode ir para o navegador.
  */
 
+import type { TempoDoBairro } from "./entregas-rota-comum";
+
 /**
  * O Entregue do motoboy pede o código de 4 dígitos do cliente (E29 parte 2, decisão 0073, H17). A parte 1 deixava DESLIGADO;
  * a parte 2 (migração 0104) LIGA junto com a regra. É também o critério objetivo da trava da skill `publicar` (revisão do PR
@@ -75,6 +77,10 @@ export type PedidoNaExpedicao = {
   /** "Entrega: Ana" (o primeiro nome do cliente). */
   rotulo: string;
   bairro: string;
+  /** O bairro (para a ordem sugerida: as paradas do mesmo bairro juntas; parte 4). */
+  bairroId: number | null;
+  /** O tempo do bairro que vale para a conta das paradas: o real pelo histórico ou o cadastrado (parte 4, H51). */
+  tempo: TempoDoBairro | null;
   itens: ItemDaEntrega[];
   situacao: SituacaoNaExpedicao;
   /** Desde quando está nesta situação (ISO). */
@@ -100,6 +106,13 @@ export type MotoboyNoTurno = {
   comEle: number;
   /** Desde quando está na rua (o Saí mais antigo da saída em andamento), ou nulo. */
   naRuaDesde: string | null;
+  /**
+   * Parte 4 (RC-14, sugestão 2): a hora estimada da volta à loja (ISO), pela conta das paradas da última saída dele (o tempo
+   * de cada bairro; entregas-rota-comum.ts). Nulo: não está na rua, já devia ter voltado, ou um bairro da saída está sem tempo.
+   */
+  voltaEm: string | null;
+  /** Na rua, mas sem previsão da volta (um bairro da saída sem tempo). */
+  voltaSemPrevisao: boolean;
 };
 
 export type Expedicao = { agora: string; pedidos: PedidoNaExpedicao[]; motoboys: MotoboyNoTurno[]; limitePorSaida: number };
@@ -140,6 +153,8 @@ export type EntregaDoMotoboy = {
   /** Na rua: pedir o código, travado ou liberado pelo caixa. O motoboy nunca recebe o código. */
   confirmacao: ConfirmacaoDaEntrega | null;
   em: { aceita: string | null; saiu: string | null; cheguei: string | null; fim: string | null };
+  /** Parte 4: a hora prevista desta parada (ISO), somando as anteriores; nulo depois do fim ou com bairro sem tempo. */
+  previstaEm: string | null;
 };
 
 export type SaidaDoMotoboy = {
@@ -148,6 +163,8 @@ export type SaidaDoMotoboy = {
   /** recebida (falta aceitar) -> aceita (falta o Saí) -> na_rua -> terminada. */
   situacao: "recebida" | "aceita" | "na_rua" | "terminada";
   entregas: EntregaDoMotoboy[];
+  /** Parte 4: a volta prevista à loja (ISO); nulo terminada ou com bairro sem tempo. */
+  voltaEm: string | null;
 };
 
 /** `usuarioId`: de quem é a lista (o aparelho guarda os toques sem sinal separados por pessoa; revisão do PR 403). */
@@ -161,3 +178,43 @@ export function enderecoNoMapa(e: EnderecoDaEntrega): string {
 
 /** WhatsApp do cliente (H12): o número brasileiro com o 55 na frente. */
 export const whatsappDo = (telefone: string) => `https://wa.me/55${telefone.replace(/\D/g, "")}`;
+
+// ---------------------------------------------------------------- parte 4: avisos e o dia do motoboy (decisão 0073)
+
+/** Os motivos do "Problema na entrega" (H53). O texto é só no "Outro". */
+export const MOTIVOS_DO_PROBLEMA = ["endereco", "cliente_nao_atende", "moto", "acidente", "atraso", "outro"] as const;
+export type MotivoDoProblema = (typeof MOTIVOS_DO_PROBLEMA)[number];
+export const NOME_DO_PROBLEMA: Record<MotivoDoProblema, string> = {
+  endereco: "Não acho o endereço",
+  cliente_nao_atende: "O cliente não atende",
+  moto: "Problema na moto",
+  acidente: "Acidente",
+  atraso: "Trânsito ou atraso",
+  outro: "Outro problema",
+};
+/** O mesmo problema da mesma entrega dentro deste tempo não avisa de novo (o caixa já sabe; H53). */
+export const PROBLEMA_REPETIDO_MIN = 3;
+
+/** "Meu dia" do motoboy (RC-14), no dia da loja, pela hora do servidor. Sem valores (parte 3 e 5). */
+export type MeuDia = {
+  /** O dia da loja (AAAA-MM-DD, no fuso da unidade). */
+  dia: string;
+  saidas: number;
+  entregues: number;
+  naoEntregues: number;
+  /** Tempo médio do Saí ao Entregue, em minutos (nulo: nenhuma entrega hoje). Hora do servidor, nunca a do aparelho. */
+  tempoMedioMin: number | null;
+  problemas: number;
+  entregas: { entregaId: number; fimEm: string; bairro: string; situacao: "entregue" | "nao_entregue"; minutos: number | null }[];
+};
+
+/** Uma retirada de pedido do iFood pelo entregador do iFood (só o registro; sem integração). */
+export type RetiradaDoIfood = {
+  id: number;
+  codigo: string;
+  entregador: string;
+  observacao: string | null;
+  por: string;
+  em: string;
+  anulada: { motivo: string; por: string; em: string } | null;
+};

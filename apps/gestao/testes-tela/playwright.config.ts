@@ -100,6 +100,8 @@ export default defineConfig({
         ERP_CARTAO_PROVEDOR: "simulador",
         // Núcleo fiscal (decisão 0048): o emissor de simulação, também só como na homologação.
         ERP_FISCAL_PROVEDOR: "simulador",
+        // Aviso no celular do motoboy (E29 parte 4): só a chave pública, como na homologação (a privada fica com o teste).
+        ERP_WEB_PUSH_CHAVE_PUBLICA: process.env.ERP_WEB_PUSH_CHAVE_PUBLICA!,
       },
       url: `http://localhost:${PORTA}/api/saude`,
       timeout: 300_000,

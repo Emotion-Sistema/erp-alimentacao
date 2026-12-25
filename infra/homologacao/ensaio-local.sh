@@ -449,6 +449,28 @@ sem_permissao como_loja "SELECT count(*) FROM entrega_codigo_tentativa" "a loja 
 sem_permissao como_loja "SELECT count(*) FROM entrega_codigo_liberacao" "a loja leu as liberações do código"
 sem_permissao como_loja "SELECT * FROM entrega_codigo_tentar(0, NULL, gen_random_uuid(), 0, NULL)" "a loja executa a tentativa do código"
 ok "código da entrega: a gestão lê o sal e tenta só pela função; o worker não lê nada; a loja lê só o sal"
+
+# E29 parte 4 (migração 0109, decisão 0073): o problema na entrega e a retirada do iFood só de inserção (a gestão grava e lê;
+# ninguém muda); o worker só lê o problema; o aviso no celular da equipe: a gestão grava a inscrição e o fim, sem ler o
+# endereço nem as chaves do aparelho, nem os envios; o worker lê, termina e esvazia (não cria) e anda os envios; a loja lê
+# só a saída e a ordem da parada (a previsão do cliente), nunca a saída em si.
+como_app "INSERT INTO entrega_problema (entrega_id, motivo, chave, por) SELECT 0, 'moto', gen_random_uuid(), 0 WHERE false" >/dev/null || falha "a gestão não grava o problema na entrega"
+sem_permissao como_app "UPDATE entrega_problema SET motivo = motivo WHERE false" "a gestão mudou um problema na entrega"
+como_app "INSERT INTO entrega_ifood_retirada (unidade_id, codigo, entregador, chave, por) SELECT 0, 'AB', 'Fulano', gen_random_uuid(), 0 WHERE false" >/dev/null || falha "a gestão não registra a retirada do iFood"
+sem_permissao como_app "UPDATE entrega_ifood_retirada SET codigo = codigo WHERE false" "a gestão mudou uma retirada do iFood"
+como_worker "SELECT count(*) FROM entrega_problema" >/dev/null || falha "o worker não lê o problema na entrega"
+sem_permissao como_worker "INSERT INTO entrega_problema (entrega_id, motivo, chave, por) SELECT 0, 'moto', gen_random_uuid(), 0 WHERE false" "o worker gravou um problema na entrega"
+sem_permissao como_worker "SELECT count(*) FROM entrega_ifood_retirada" "o worker leu a retirada do iFood"
+como_app "SELECT id, usuario_id, sessao_id, endpoint_resumo, fim_em FROM equipe_aviso_inscricao LIMIT 1" >/dev/null || falha "a gestão não lê a inscrição do aviso da equipe"
+sem_permissao como_app "SELECT endpoint FROM equipe_aviso_inscricao LIMIT 1" "a gestão leu o endereço do aparelho da equipe"
+sem_permissao como_app "SELECT count(*) FROM equipe_aviso_envio" "a gestão leu os envios do aviso da equipe"
+como_worker "SELECT endpoint, p256dh, auth FROM equipe_aviso_inscricao LIMIT 1" >/dev/null || falha "o worker não lê a inscrição do aviso da equipe"
+sem_permissao como_worker "INSERT INTO equipe_aviso_inscricao (usuario_id, sessao_id, endpoint_resumo) SELECT 0, '', decode('00', 'hex') WHERE false" "o worker criou uma inscrição do aviso da equipe"
+como_worker "INSERT INTO equipe_aviso_envio (inscricao_id, aviso_id) SELECT 0, 0 WHERE false" >/dev/null || falha "o worker não cria os envios do aviso da equipe"
+como_loja "SELECT saida_id, ordem FROM entrega LIMIT 1" >/dev/null || falha "a loja não lê a parada (a previsão do cliente)"
+sem_permissao como_loja "SELECT count(*) FROM entrega_problema" "a loja leu o problema na entrega"
+sem_permissao como_loja "SELECT count(*) FROM equipe_aviso_inscricao" "a loja leu o aviso da equipe"
+ok "parte 4 das entregas: problema e iFood só de inserção, aviso da equipe com o mínimo de cada papel, a loja só com a parada"
 compose up -d gestao loja site worker caddy
 curlk() { curl -sk --connect-to "$1:443:127.0.0.1:$PORTA_HTTPS" "${@:2}"; }
 for _ in $(seq 1 60); do
@@ -502,6 +524,9 @@ privada="$(grep '^ERP_WEB_PUSH_CHAVE_PRIVADA=' "$TEMP/erp.env" | cut -d= -f2)"
 [ "${#publica}" = 87 ] && [ "${#privada}" = 43 ] || falha "as chaves do Web Push não foram geradas"
 grep -q "\"chave\":\"$publica\"" <<<"$(curlk loja.localhost https://loja.localhost/api/loja/avisos)" || falha "a loja não mostrou a chave pública do Web Push"
 compose exec -T loja printenv ERP_WEB_PUSH_CHAVE_PRIVADA >/dev/null 2>&1 && falha "a chave privada do Web Push chegou à loja"
+# O aviso no celular do motoboy (E29 parte 4, decisão 0073): a gestão recebe só a pública (a mesma), nunca a privada.
+[ "$(compose exec -T gestao printenv ERP_WEB_PUSH_CHAVE_PUBLICA 2>/dev/null)" = "$publica" ] || falha "a gestão não recebeu a chave pública do Web Push"
+compose exec -T gestao printenv ERP_WEB_PUSH_CHAVE_PRIVADA >/dev/null 2>&1 && falha "a chave privada do Web Push chegou à gestão"
 for _ in $(seq 1 30); do
   compose logs worker 2>/dev/null | grep -q "avisos no celular ligados" && break
   sleep 2

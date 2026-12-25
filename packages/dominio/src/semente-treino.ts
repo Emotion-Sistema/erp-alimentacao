@@ -12,7 +12,9 @@
  *   - caixas "Caixa 1" e "Caixa 2" e um fechamento com R$ 20,00 a menos, para o gerente conferir, num terminal só do
  *     treino ("Caixa do treino", desativado: nenhum aluno abre nele);
  *   - pedidos em andamento, lançados e enviados pelas regras de verdade (baixa pela ficha, tickets da cozinha): alguns
- *     esperando na cozinha, alguns prontos para buscar e algumas mesas já entregues, com a conta para o caixa receber.
+ *     esperando na cozinha, alguns prontos para buscar e algumas mesas já entregues, com a conta para o caixa receber;
+ *   - dois pedidos de ENTREGA da loja online, pagos pelo Pix de simulação, já no caixa ("Para sair"), para o roteiro do
+ *     motoboy e do caixa (E29 parte 4, decisão 0073; H7 da 0050): Joana Treino e Pedro Treino, em bairros de exemplo.
  * Os pedidos são lançados por atendente2 e atendente3: o login `atendente` começa sem nada, para o roteiro.
  */
 import { randomBytes } from "node:crypto";
@@ -40,6 +42,10 @@ import {
   salvarIngrediente,
   semear,
   situacaoDoCaixa,
+  pagarPedidoOnline,
+  ProvedorPixSimulado,
+  revisarPedidoOnline,
+  simularPagamentoOnline,
   type Ator,
 } from "./index";
 import { gravarCpf } from "./funcionario-cpf";
@@ -47,7 +53,7 @@ import { cpfFicticio } from "./matricula-comum";
 import { CARGOS_DA_ESTACAO } from "./permissoes";
 import { CODIGO_DO_TREINO, exigirBancoDoTreino, marcarBancoDeTreino, PESSOAS_DO_TREINO, SENHA_DO_TREINO, TERMINAL_DO_FECHAMENTO_DO_TREINO, type AmbienteDoTreino } from "./treino";
 
-export type ResumoDoTreino = { pessoas: number; produtosComFicha: number; pedidos: number };
+export type ResumoDoTreino = { pessoas: number; produtosComFicha: number; pedidos: number; entregas: number };
 
 export async function semearTreino(db: Banco, env: AmbienteDoTreino = process.env as AmbienteDoTreino): Promise<ResumoDoTreino> {
   await exigirBancoDoTreino(db, "zerar", env);
@@ -72,7 +78,8 @@ export async function semearTreino(db: Banco, env: AmbienteDoTreino = process.en
     prazoExtraMin: config.prazoExtraMin,
     pagamentoOnline: true,
   });
-  return { pessoas: PESSOAS_DO_TREINO.length, produtosComFicha, pedidos };
+  const entregas = await pedidosDeEntregaDoTreino(db);
+  return { pessoas: PESSOAS_DO_TREINO.length, produtosComFicha, pedidos, entregas };
 }
 
 /** As pessoas da semente ganham o nome do treino e a senha do treino; as extras nascem com o cargo. */
@@ -283,5 +290,43 @@ async function pedidosEmAndamento(db: Banco, gerente: Ator): Promise<number> {
     }
   }
   await revogarEstacao(db, gerente, tablet.id);
+  return n;
+}
+
+/** Os clientes fictícios dos pedidos de entrega do treino (o roteiro do motoboy usa os nomes). */
+export const CLIENTES_DE_ENTREGA_DO_TREINO = ["Joana Treino", "Pedro Treino"] as const;
+
+/**
+ * Dois pedidos de entrega da loja online (E29 parte 4, decisão 0073; "Treino deve simular tudo"), pelo caminho de verdade:
+ * revisar, "Pagar" pelo Pix de SIMULAÇÃO (o único do treino) e a confirmação simulada. Só bebida da geladeira (não passa
+ * pela cozinha): os dois já ficam "Para sair" na tela Motoboys do caixa. Endereço e telefone inventados.
+ */
+async function pedidosDeEntregaDoTreino(db: Banco): Promise<number> {
+  const produto = (await sql<{ id: number }>`SELECT id FROM produto WHERE nome = 'Refrigerante lata'`.execute(db)).rows[0];
+  const bairros = (
+    await sql<{ id: number }>`
+      SELECT b.id FROM loja_online_bairro b
+      JOIN LATERAL (SELECT ativo FROM loja_online_bairro_versao v WHERE v.bairro_id = b.id ORDER BY v.id DESC LIMIT 1) v ON v.ativo
+      ORDER BY b.id LIMIT 2`.execute(db)
+  ).rows;
+  if (!produto || !bairros.length) return 0;
+  const env = { ERP_AMBIENTE: "treino" } as const;
+  const pix = new ProvedorPixSimulado(db, { segredo: randomBytes(24).toString("hex"), env });
+  let n = 0;
+  for (const [i, nome] of CLIENTES_DE_ENTREGA_DO_TREINO.entries()) {
+    const corpo = {
+      chave: `treino-entrega-${randomBytes(8).toString("hex")}`,
+      receber: "entrega" as const,
+      bairroId: bairros[i % bairros.length]!.id,
+      endereco: { rua: `Rua do Treino ${i + 1}`, numero: String(100 + i), complemento: "Casa", referencia: "Portão de exemplo", cep: "36000000" },
+      itens: [{ produtoId: produto.id, quantidade: 2 }],
+      cliente: { nome, telefone: `3299999010${i}` },
+    };
+    const rev = await revisarPedidoOnline(db, corpo, { contaId: null, pagamentoNoAmbiente: true, simulacao: true });
+    if (rev.impedimentos.length) continue;
+    const r = await pagarPedidoOnline(db, { ...corpo, forma: "pix", totalVistoCentavos: rev.totalCentavos }, { contaId: null, env }, pix);
+    await simularPagamentoOnline(db, r.acompanhar, pix, null, env);
+    n++;
+  }
   return n;
 }
