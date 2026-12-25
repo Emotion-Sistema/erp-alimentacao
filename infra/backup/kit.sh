@@ -2,15 +2,26 @@
 # O kit de recuperação (E22, decisão 0049; E28 parte 3, decisão 0071; revisão do PR 363, item 3): as linhas do arquivo de
 # segredos do sistema (/opt/erp/segredos/erp.env) que o servidor restaurado precisa IGUAIS às do servidor que sumiu.
 #   ERP_CHAVE_SEGREDOS          cifra o segundo fator dos sócios, o Pix e os CPFs no banco: sem ela, ficam ilegíveis.
+#   ERP_CHAVE_CLUBE             cifra e resume o CPF dos membros do Clube (decisão 0072, H9): sem ela, os CPFs ficam
+#                               ilegíveis e o "um CPF por conta" deixa de reconhecer os antigos (a mesma pessoa entraria
+#                               de novo e ganharia a cortesia outra vez). Revisão de segurança do Portão 3, M3.
+#   ERP_CHAVE_ENTREGA           o código das entregas que estão na rua (decisão 0073): com outra, o código muda na página
+#                               do cliente e o motoboy não consegue marcar Entregue sem o caixa.
 #   ERP_WEB_PUSH_CHAVE_PRIVADA  o par de chaves dos avisos no celular da loja online: cada aparelho inscrito só aceita
 #   ERP_WEB_PUSH_CHAVE_PUBLICA  aviso assinado com ESTE par. Com um par novo, o servidor de push recusa todos (401/403):
 #                               nenhum aviso chega, o worker alerta os sócios e cada cliente teria de tocar de novo em
 #                               "Avisar no celular".
 # As senhas do banco e o ERP_DOMINIO ficam as do servidor novo (a restauração acerta a do superusuário; LEIA-ME.md).
+# Ficam de fora de propósito: o segredo e o código do simulador do Pix (ERP_PIX_SIMULADOR_*; só da homologação, nenhum
+# dado do banco depende deles: o servidor novo sorteia outros) e as chaves do treino (ERP_TREINO_*; o treino tem dados de
+# mentira e é refeito com "erp treino zerar"). infra/homologacao/conferir-variaveis.sh confere esta lista contra o erp.env.
 # Lido com "." pelo comando erp (erp backup kit | erp backup colar-kit) e pelos ensaios. Nunca escreve um valor na tela
 # além do próprio kit pedido (o "erp backup kit").
 
-VARIAVEIS_DO_KIT="ERP_CHAVE_SEGREDOS ERP_WEB_PUSH_CHAVE_PRIVADA ERP_WEB_PUSH_CHAVE_PUBLICA"
+VARIAVEIS_DO_KIT="ERP_CHAVE_SEGREDOS ERP_CHAVE_CLUBE ERP_CHAVE_ENTREGA ERP_WEB_PUSH_CHAVE_PRIVADA ERP_WEB_PUSH_CHAVE_PUBLICA"
+# As que ficam de fora do kit (veja acima): a conferência do erp.env exige que toda chave do arquivo esteja numa das duas.
+# shellcheck disable=SC2034 # lida por quem carrega este arquivo (infra/homologacao/conferir-variaveis.sh)
+VARIAVEIS_FORA_DO_KIT="ERP_DOMINIO ERP_SENHA_POSTGRES ERP_SENHA_DONO ERP_SENHA_APP ERP_SENHA_WORKER ERP_SENHA_SITE ERP_SENHA_SITE_ORCAMENTO ERP_SENHA_LOJA ERP_SENHA_TOTEM ERP_PIX_SIMULADOR_SEGREDO ERP_PIX_SIMULADOR_CODIGO"
 
 # linhas_do_kit <erp.env>: as linhas do kit, na ordem acima (só as que existem no arquivo).
 linhas_do_kit() {
@@ -19,7 +30,7 @@ linhas_do_kit() {
 }
 
 # colar_kit <erp.env>: lê da entrada as linhas do kit (como o "erp backup kit" mostrou; até uma linha vazia ou o fim) e
-# troca, no erp.env, cada uma pela do kit. As linhas "-----" do kit são puladas. O nome tem de ser EXATAMENTE um dos três
+# troca, no erp.env, cada uma pela do kit. As linhas "-----" do kit são puladas. O nome tem de ser EXATAMENTE um dos do kit
 # (revisão do PR 363, rodada 2, item 1: "ERP_CHAVE_SEGREDOS ERP_WEB_PUSH_CHAVE_PRIVADA=x" não passa). Qualquer outra
 # linha, valor com caractere estranho, o mesmo nome duas vezes ou o par do Web Push pela metade: recusa sem mexer em nada,
 # com o número da linha (nada do valor vai para a tela).
