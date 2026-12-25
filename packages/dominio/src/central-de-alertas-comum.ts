@@ -97,6 +97,8 @@ const HISTORICO: DestinoDoAlerta = { texto: "Ver", caminho: "/historico", exige:
 // Notas fiscais (E20 parte 1, decisão 0048): quem cuida do fiscal corrige e reenvia (ou cancela) na tela das notas.
 const NOTAS: DestinoDoAlerta = { texto: "Ver", caminho: "/notas-fiscais", exige: ["fiscal.ver"] };
 // Devoluções online (E27 parte 2, decisão 0058): a devolução é automática; a tela mostra a fila e o "Tentar de novo".
+// Clube E-MOTION na comanda (decisão 0072, ajuste 5c; revisão do PR 416): a visão "Comandas do Clube" da aba dos sócios.
+const COMANDAS_DO_CLUBE: DestinoDoAlerta = { texto: "Ver comandas", caminho: "/clube/membros?visao=comandas", exige: ["clube.ver_membros"] };
 const DEVOLUCOES: DestinoDoAlerta = { texto: "Ver", caminho: "/devolucoes-online", exige: ["pagamento_online.ver_devolucoes"] };
 
 /** Marcador: o destino do estoque depende da área do aviso (cozinha ou salão). */
@@ -184,6 +186,10 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   // S4 (E25.5, decisão 0054): o horário ou os dados da casa mudaram; atualizar o Perfil da Empresa no Google à mão.
   "site.google": { icone: "sino", titulo: "Atualize também no Google", comoSai: "mao", destinos: [] },
   "site.publicada": { icone: "recibo", titulo: "Página do site publicada", comoSai: "mao", destinos: [{ texto: "Ver", caminho: "/site", exige: ["site.editar"] }] },
+  // Clube na comanda (decisão 0072): a 3ª comanda do dia em diante entra sem pontos (ajuste 5c, H109 com teto 2, H154);
+  // o tipo antigo da parte 5b (a 6ª comanda recusada) fica para os avisos que já existirem.
+  clube_comanda_sem_pontos: { icone: "pessoa", titulo: "Comanda do Clube sem pontos (limite do dia)", comoSai: "mao", destinos: [COMANDAS_DO_CLUBE] },
+  clube_comanda_teto: { icone: "pessoa", titulo: "Comanda do Clube recusada (limite do dia)", comoSai: "mao", destinos: [COMANDAS_DO_CLUBE] },
   codigo_bloqueado: { icone: "pessoa", titulo: "Código pessoal bloqueado", comoSai: "mao", destinos: [{ texto: "Ver", caminho: "/funcionarios", exige: ["usuarios.ver"] }] },
   // H5 da decisão 0011: alguém mexeu (ou tentou mexer) num sócio investidor ou deu esse cargo. Vai a cada sócio
   // investidor e à pessoa mexida, com qualquer cargo com que ela entre; sem tela de destino (o que fazer está no texto).

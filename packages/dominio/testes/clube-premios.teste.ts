@@ -349,7 +349,7 @@ describe("as regras dos prêmios para o cliente", () => {
       TEXTO_DO_PRESENTE_SENTIMOS_FALTA,
       TEXTOS_DOS_PREMIOS_PROVISORIOS,
     ].join("\n");
-    expect({ v: VERSAO_DAS_REGRAS_DOS_PREMIOS, r: resumo(todos) }).toEqual({ v: "2026-12-24d", r: resumo(todos) });
+    expect({ v: VERSAO_DAS_REGRAS_DOS_PREMIOS, r: resumo(todos) }).toEqual({ v: "2026-12-25", r: resumo(todos) });
     expect(resumo(todos)).toBe(RESUMO_DOS_TEXTOS_DOS_PREMIOS);
     const sem = regrasDosPremios([]);
     expect(sem).toContain(TEXTO_DOS_PONTOS_USADOS_NAO_VOLTAM);
@@ -382,7 +382,7 @@ describe("as regras dos prêmios para o cliente", () => {
     ]).join(" ");
     expect(todasAsRegras).not.toMatch(/R\$|reais|real\b|centavo|valor de referência|vale R/i);
     // A ordem dos lotes mudou na parte 4 (os que vencem primeiro): o texto da validade e a versão das regras dos pontos.
-    expect(VERSAO_DAS_REGRAS_DOS_PONTOS).toBe("2026-12-24b");
+    expect(VERSAO_DAS_REGRAS_DOS_PONTOS).toBe("2026-12-25");
     expect(TEXTO_DOS_PONTOS_VALIDADE).toContain("os que vencem primeiro vão primeiro");
   });
 });
@@ -1620,5 +1620,5 @@ describe("apagar a conta com troca em andamento", () => {
   });
 });
 
-/** O resumo dos textos dos prêmios na versão 2026-12-24d, com os da parte 5b (mudou o texto, mude a versão e este resumo). */
-const RESUMO_DOS_TEXTOS_DOS_PREMIOS = "c6f4914adceeacc3";
+/** O resumo dos textos dos prêmios na versão 2026-12-25 (a troca na loja pelo app; mudou o texto, mude a versão e este resumo). */
+const RESUMO_DOS_TEXTOS_DOS_PREMIOS = "f93017165ce158df";

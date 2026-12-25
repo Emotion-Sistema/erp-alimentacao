@@ -102,6 +102,7 @@ import {
   encerrarPresenteDeDesconto,
   alteracoesDoClube,
   listaDeMembrosDoClube,
+  comandasDoClube,
   fichaDoMembro,
   entradasDoClube,
   liberarEntradaDoClube,
@@ -807,6 +808,8 @@ export const tirarDoClubePorAlteracao = seguro(async (req) => json(await tirarDo
 // um. Só consulta; o domínio registra cada abertura na auditoria. A ficha por POST (o número da conta vai no corpo).
 export const verMembrosDoClube = seguro(async (req) => json(await listaDeMembrosDoClube(obterBanco(), await ator(req))));
 export const verFichaDoMembro = seguro(async (req) => json(await fichaDoMembro(obterBanco(), await ator(req), await corpoJsonLimitado(req, 256, "Membro não encontrado."))));
+// As comandas do Clube (ajuste 5c, H153): o registro de cada comanda identificada de um dia, com o filtro por quem digitou.
+export const verComandasDoClube = seguro(async (req) => json(await comandasDoClube(obterBanco(), await ator(req), await corpoJsonLimitado(req, 256, "Dados inválidos."))));
 
 // Foto do produto (decisão 0022). Confere a permissão ANTES de ler o arquivo.
 const LIMITE_DA_FOTO = Math.ceil(FOTO_BYTES_MAXIMO / 3) * 4 + 16 * 1024;

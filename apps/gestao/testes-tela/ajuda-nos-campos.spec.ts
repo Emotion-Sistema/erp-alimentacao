@@ -405,6 +405,15 @@ test.describe("telas internas do administrador", () => {
     await conferirAjuda(page, "clube (agendar campanha)", 4);
   });
 
+  test("Clube: membros, a visão Comandas do Clube (ajuste 5c): o campo do dia", async ({ page }) => {
+    await page.context().clearCookies();
+    await entrar(page, "gerente.geral", true);
+    await page.goto("/clube/membros");
+    await page.getByRole("tab", { name: "Comandas do Clube" }).click();
+    await expect(page.getByTestId("comandas-do-clube")).toBeVisible();
+    await conferirAjuda(page, "/clube/membros (comandas)", 1);
+  });
+
   test("Pagamento dos motoboys (Configurações, só os sócios): os três formatos", async ({ page }) => {
     // E29 parte 3 (decisão 0073): o formato, o valor por entrega e se a não entregue conta; a diária; os bairros.
     await page.context().clearCookies();

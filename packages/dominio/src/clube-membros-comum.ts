@@ -89,12 +89,114 @@ export type FichaDoMembro = {
    * equipe digitou o código (o total, as de hoje e a última). Para os sócios verem se alguém usa a conta de outro.
    */
   comandas: ComandasNaFicha[];
+  /** O registro de cada comanda em que esta conta foi identificada (ajuste 5c, H109 com teto 2), a mais recente primeiro. */
+  registroDeComandas: ComandaDoClube[];
+  registroCortado: boolean;
 };
 
-/** H109 (revisão do PR 408, M4): cada conta do Clube entra em no máximo 5 comandas por dia (o banco confere). */
-export const COMANDAS_POR_DIA = 5;
+/**
+ * H109 (responsável, 25/12/2026: "somente duas comandas ganha pontos"): por dia (no fuso da unidade), só 2 comandas de cada
+ * conta ganham pontos; da 3ª em diante o membro continua identificado (alerta de alergia, troca e cortesia), mas a comanda
+ * não dá pontos e os sócios são avisados. O banco confere (migração 0111).
+ */
+export const COMANDAS_COM_PONTOS_POR_DIA = 2;
+
+/**
+ * H109 (responsável, 25/12/2026) e H150: o aviso na comanda da 3ª em diante (o membro fica identificado: o alerta de alergia,
+ * a troca e a cortesia continuam; a comanda não dá pontos; os sócios são avisados).
+ */
+export const COMANDA_SEM_PONTOS_HOJE = `Esta comanda não ganha pontos: o membro já tem ${COMANDAS_COM_PONTOS_POR_DIA} comandas com pontos hoje (o limite do dia). O alerta de alergia, a troca de pontos e a cortesia continuam valendo.`;
+
+/**
+ * Decisão do responsável (25/12/2026, "Plano da mesa ok"): o pedido feito com o ATENDENTE serve só para o alerta de alergia
+ * e a cortesia de aniversário. A comanda mostra isto (o atendente diz ao membro); a mesma ideia está nas regras ao cliente.
+ */
+export const TEXTO_DO_CLUBE_COM_O_ATENDENTE =
+  "Pedido com o atendente: o código do Clube vale para o alerta de alergia e a cortesia de aniversário. Pontos, troca de pontos por prêmios e desconto do Clube são só nos pedidos pelo app da Emotion (inclusive pelo QR Code da mesa).";
 
 export type ComandasNaFicha = { porQuem: string; total: number; hoje: number; ultima: string };
+
+/** Os pontos da comanda no registro dos sócios. */
+export type PontosDaComanda =
+  /** A conta foi paga e a comanda ganhou estes pontos (já sem o que saiu por estorno). */
+  | "recebidos"
+  /** Passou do limite do dia: identificada sem pontos (H109, teto 2). */
+  | "limite_do_dia"
+  /** A conta ainda não foi paga (ou foi reaberta): os pontos saem quando o caixa marcar a conta paga. */
+  | "a_definir"
+  /** O Clube foi tirado da comanda (engano do atendente). */
+  | "tirado"
+  /** A comanda foi cancelada sem pagamento. */
+  | "cancelada"
+  /** O pedido foi feito com o atendente (decisão de 25/12/2026): o código vale só para o alerta e a cortesia. */
+  | "pelo_atendente";
+
+/**
+ * Uma comanda (mesa ou balcão) em que um membro do Clube foi identificado: o registro para os sócios (responsável,
+ * 25/12/2026: "qual horário foi, se usou desconto de funcionário, valor pago, e quantidade de pontos recebido"). Nunca o
+ * CPF nem as alergias.
+ */
+export type ComandaDoClube = {
+  /** O número da identificação (uma por código digitado). */
+  id: number;
+  pedidoId: number;
+  contaId: number;
+  /** O nome da conta, ou nulo se a conta foi apagada. */
+  membro: string | null;
+  /** "Mesa 4", "Balcão 123", "Balcão: Ana". */
+  onde: string;
+  /** Data e hora do servidor em que o código foi digitado (ISO). */
+  identificadaEm: string;
+  /** Quem da equipe digitou o código. */
+  porQuem: string;
+  porUsuarioId: number;
+  /** Se o Clube foi tirado da comanda depois (engano): quando e por quem. */
+  tiradaEm: string | null;
+  tiradaPor: string | null;
+  /** Se a comanda ganha pontos (decidido na identificação; H109, teto 2; o pedido com o atendente nunca, H160). */
+  ganhaPontos: boolean;
+  /** De onde veio: o atendente digitou o código, ou o membro pediu pelo app na mesa (QR Code). */
+  origem: "atendente" | "app";
+  /** O desconto que valeu na conta (o último que o caixa lançou), em texto, ou nulo. */
+  desconto: string | null;
+  /** O desconto que valeu é o de funcionário. */
+  descontoDeFuncionario: boolean;
+  /** Prêmios do Clube trocados nesta comanda (valendo) e os pontos que saíram por eles. */
+  premios: number;
+  pontosTrocados: number;
+  /** O total pago na conta (com a taxa de serviço), em centavos; nulo se a conta não está paga. */
+  valorPagoCentavos: number | null;
+  /** Parte paga na conta de um funcionário (o nome), se houve. */
+  naContaDe: string | null;
+  situacaoDosPontos: PontosDaComanda;
+  /** Os pontos que a comanda deu (só em "recebidos"; zero se a conta não deu pontos). */
+  pontos: number;
+};
+
+/** O texto dos pontos da comanda no registro (a tela mostra; o teste confere). */
+export function textoDosPontosDaComanda(c: Pick<ComandaDoClube, "situacaoDosPontos" | "pontos">): string {
+  switch (c.situacaoDosPontos) {
+    case "recebidos":
+      return c.pontos > 0 ? `${c.pontos.toLocaleString("pt-BR")} ${c.pontos === 1 ? "ponto" : "pontos"}` : "Nenhum ponto (a conta não deu pontos)";
+    case "limite_do_dia":
+      return `Sem pontos: passou do limite do dia (${COMANDAS_COM_PONTOS_POR_DIA} comandas)`;
+    case "a_definir":
+      return "A definir até o pagamento";
+    case "tirado":
+      return "Sem pontos: o Clube foi tirado da comanda";
+    case "cancelada":
+      return "Sem pontos: comanda cancelada";
+    case "pelo_atendente":
+      return "Sem pontos: pedido pelo atendente";
+  }
+}
+
+/** O que a visão "Comandas do Clube" traz: o dia escolhido, as comandas e quem da equipe já identificou alguma (o filtro). */
+export type ComandasDoClube = { dia: string; comandas: ComandaDoClube[]; cortada: boolean; pessoas: { usuarioId: number; nome: string }[] };
+
+/** O que a visão das comandas diz sobre o que fica de fora (a tela mostra; o teste confere). */
+export const TEXTO_DAS_COMANDAS_DO_CLUBE =
+  "Cada comanda em que um membro do Clube foi identificado pelo código: a hora do sistema, quem digitou, o desconto, o valor pago e os pontos. Somente consulta; o CPF e as alergias nunca aparecem. Cada abertura fica registrada na auditoria.";
 
 /** O que a aba diz sobre o que fica de fora (a tela mostra; o teste confere). */
 export const TEXTO_DO_QUE_NAO_APARECE =
