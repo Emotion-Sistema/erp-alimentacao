@@ -302,7 +302,8 @@ Hipóteses (para o "ok" do responsável):
   sozinho (devolução automática) e a gerência recebe o alerta "pedido do totem".
 - **H43** "Vende no totem" começa ligado para **todos** os produtos (o totem só mostra o que também está à venda na loja agora,
   RC-09). Quem muda é quem já edita o produto (`cadastros.gerenciar`).
-- **H44** Até a senha diária (PR T2b), a senha mostrada no "Pedido confirmado" é o número do pedido.
+- **H44** Até a senha diária (PR T2b), a senha mostrada no "Pedido confirmado" é o número do pedido. **Substituída pelo PR
+  T2b (H60 a H64): a tela mostra a senha do dia.**
 - **H45** Até o PR T3b, o pedido do totem não tem conta do app, desconto, convênio, Clube nem troca de pontos (o banco recusa).
 - **H46** O papel do totem lê, como a loja, o nome da equipe (id, nome e se está ativa: a disponibilidade lê a ficha com o nome
   de quem a gravou) e os tickets da produção (a previsão pela fila real). Nunca o login, a senha, os pagamentos, a auditoria
@@ -310,34 +311,44 @@ Hipóteses (para o "ok" do responsável):
 ## Adendo (25/12/2026): PR T2b, a senha do dia e a origem "totem" (H60 a H64, HIPÓTESES para o "ok")
 Construído no PR T2b (branch `feat/totem-t2b-senha`, migração **0123**), pelas regras de sempre (item 9 da decisão). O que
 entrou:
-- **Senha do dia por unidade** (`pedido_senha` e o contador `pedido_senha_dia`): o banco dá a senha num gatilho do envio
-  para a produção, **adiado para o fim da transação** (como o `loja_rodada_so_com_pagamento` da 0077). Única por unidade e
-  dia (`UNIQUE (unidade, dia, número)`), à prova de corrida (o contador avança com a trava da linha dele, a última trava que a
-  transação pega, até o COMMIT: não entra em ciclo de espera com as do estoque, do caixa ou da cobrança). Desfeita a
-  transação (ou o ponto de retorno do envio online), o avanço também é: **não pula número**. Recomeça a cada dia, no fuso da
-  unidade (`unidade.fuso_horario`; a casa: America/Sao_Paulo), pelo instante do envio. Uma vez por pedido, para sempre: só de
-  inserção; o contador só avança de um em um; só o gatilho grava (SECURITY DEFINER), a gestão e o worker só leem.
-- **Onde aparece**: no cartão da cozinha (tela da produção e do elevador: "Senha 047"), no Histórico (coluna Senha, o
-  cartão do celular, a gaveta e o evento "Senha do dia: 047" na linha do tempo) e em `senhaDoPedido` (domínio), para a tela
-  final do totem (`situacaoDoPagamento` em `apps/totem/fonte/tipos.ts`) e o painel de retirada (T4).
+- **Senha do dia por unidade** (`pedido_senha` e o contador `pedido_senha_dia`), **só no pedido do totem** (H60). O banco dá a
+  senha num gatilho da confirmação do pagamento (`loja_pagamento` vira `pago`), que no totem é a mesma transação da
+  liberação para a cozinha. Única por unidade e dia (`UNIQUE (unidade, dia, número)`), à prova de corrida (o contador avança
+  com a trava da linha dele) e **sem pular número**: desfeita a transação, o avanço também é; pago que não foi à cozinha
+  (loja fechou, faltou insumo, a conta mudou: devolução) não gasta senha. Recomeça a cada dia, no fuso da unidade
+  (`unidade.fuso_horario`; a casa: America/Sao_Paulo), pelo instante do envio à cozinha; o fuso da sessão não conta. Uma vez
+  por pedido, para sempre: só de inserção; o contador só avança de um em um.
+- **A ordem das travas** (revisão prévia do PR T2b): a trava do contador dura até o COMMIT e por isso é a **última** da
+  transação. O gatilho é adiado e fica no MESMO evento dos gatilhos do Clube (`loja_pagamento_ganha_pontos` e
+  `loja_pagamento_presente_boas_vindas`, que pegam a trava `clube_pontos:<conta>`), com o nome depois deles na ordem
+  alfabética (a ordem em que o PostgreSQL dispara gatilhos do mesmo evento): `loja_pagamento_senha_do_dia`. Pegar o contador
+  logo depois da trava do pedido não serviria: os gatilhos do Clube viriam depois, com o contador preso. Um teste recusa
+  gatilho adiado novo que dispare depois. Com o contador preso, o balcão e o delivery da unidade não esperam; só outra
+  confirmação do totem da mesma unidade espera o COMMIT.
+- **Quem lê**: a gestão e o worker leem a tabela (só números); a loja (papel público) não lê nada; o totem lê só a senha do
+  PRÓPRIO pedido, pela função `totem_senha_do_pedido(pedido, totem)`, em `situacaoNoTotem`, depois do `exigirTotem` e da
+  cobrança do aparelho. `senhaDoPedido` (domínio) não confere permissão: é para as telas internas, depois da conferência.
+- **Onde aparece**: a tela final do totem (`situacaoDoPagamento` em `apps/totem/fonte/tipos.ts`; substitui a H44), o cartão
+  da cozinha e do elevador ("Senha 047"), o Histórico (coluna Senha, o cartão do celular, a gaveta e o evento "Senha do dia:
+  047") e, depois, o painel de retirada (T4).
 - **Origem "totem"** (`ORIGEM_DO_PEDIDO`, `packages/dominio/src/pedido-origem.ts`, lê `loja_pedido.ponto_de_venda` da 0120):
   uma definição só para o Histórico (canal "Totem" no filtro e na coluna), o Relatório de vendas (linha "Totem" nas vendas por
   canal) e a tela Hoje (bloco novo "Por origem": Caixa e mesas, Totem, Delivery).
 
 Hipóteses (para o "ok" do responsável):
-- **H60** A senha nasce na **liberação para a produção** (o primeiro envio de rodada do pedido), e não na confirmação do
-  pagamento: é o único ponto por onde todo pedido passa (RC-01), na mesma transação da baixa, dos tickets e da outbox; no
-  totem e no online pago antes, a confirmação do provedor e a liberação já são a mesma transação; e o pago que não pôde ir à
-  cozinha (faltou insumo, a conta mudou: devolução automática) não gasta senha. Por isso **todo pedido** ganha senha (mesa,
-  balcão, retirada, delivery e totem); quem decide mostrar é cada tela (o painel do T4 pode mostrar só balcão, retirada e
-  totem).
-- **H61** A contagem é por **unidade e dia do envio**, no fuso da unidade: o pedido enviado às 23h59 fica com a senha do dia
-  que acabava; o de 00h00, com a 001 do dia novo. Pedidos de antes da 0123 ficam sem senha (nada é refeito).
-- **H62** Formato: **três algarismos** ("001" a "999"); de 1000 em diante, o número inteiro ("1000"). Sem letra nem prefixo
-  por origem (uma fila só de números por unidade). Teto técnico de 99.999 por dia.
+- **H60** Por enquanto, **só o pedido do totem** ganha a senha do dia, na confirmação do pagamento pelo provedor (que no
+  totem é a mesma transação da liberação para a cozinha). Mesa, balcão, retirada e delivery continuam como hoje. Levar a
+  senha a outros canais pede o "ok" do responsável depois (decisão do chat principal na revisão do PR T2b, 25/12/2026).
+- **H61** A contagem é por **unidade e dia do envio à cozinha**, no fuso da unidade: o pedido enviado às 23h59 fica com a
+  senha do dia que acabava; o de 00h00, com a 001 do dia novo. Senha de pedido cancelado ou devolvido depois **não volta**
+  (o próximo pega o número seguinte).
+- **H62** Formato: **três algarismos** ("001" a "999"); de 1000 em diante, o número inteiro ("1000"). Sem letra nem prefixo.
+  Teto técnico de 99.999 por unidade e dia (mais de uma por segundo, 24 horas): se um dia passar, a confirmação falha com um
+  erro claro ("a senha do dia da unidade passou de 99999") e o pagamento cai na conferência e na devolução de sempre.
 - **H63** A origem "Totem" fica **separada** do balcão e da retirada da equipe e do delivery no Histórico, no Relatório de
-  vendas e na Hoje. Na Hoje, mesa, balcão e retirada da equipe aparecem juntos como **"Caixa e mesas"**. Para o supervisor
-  (que vê só o salão), o totem conta como salão (canal `loja`) e o delivery não aparece. O **financeiro não ganha** a linha
-  do totem agora: o lançamento vem do fechamento do caixa, e o pagamento do totem entra no T6 (item 10).
+  vendas e na Hoje. Na Hoje, mesa, balcão e retirada da equipe aparecem juntos como **"Caixa e mesas"**; o número "Pedidos do
+  salão" do supervisor não conta o totem (que aparece à parte em "Por origem"); o supervisor não vê o delivery. O
+  **financeiro não ganha** a linha do totem agora: o lançamento vem do fechamento do caixa, e o pagamento do totem entra no
+  T6 (item 10).
 - **H64** O pedido do totem no Histórico se chama **"Totem: Ana"** (com o nome para chamar) ou **"Totem, senha 047"** (sem
-  nome). Na cozinha o rótulo continua o do tipo (Balcão/Retirada, que diz comer aqui ou levar), com a senha ao lado.
+  nome). Na cozinha o rótulo continua o do tipo (Balcão ou Retirada, que diz comer aqui ou levar), com a senha ao lado.

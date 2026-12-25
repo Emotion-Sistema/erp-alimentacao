@@ -63,9 +63,12 @@ const ida = async () => {
 };
 const tabelas = async () =>
   (await q<{ t: string }>("SELECT table_name AS t FROM information_schema.tables WHERE table_name IN ('pedido_senha', 'pedido_senha_dia') ORDER BY 1")).map((x) => x.t);
-const funcoes = async () => (await q<{ f: string }>("SELECT proname AS f FROM pg_proc WHERE proname LIKE 'pedido\\_senha%' ORDER BY 1")).map((x) => x.f);
+const funcoes = async () =>
+  (await q<{ f: string }>("SELECT proname AS f FROM pg_proc WHERE proname LIKE 'pedido\\_senha%' OR proname IN ('loja_pagamento_senha_do_dia', 'totem_senha_do_pedido') ORDER BY 1")).map(
+    (x) => x.f,
+  );
 const gatilho = async () =>
-  (await q<{ adiado: boolean; deferivel: boolean }>("SELECT tginitdeferred AS adiado, tgdeferrable AS deferivel FROM pg_trigger WHERE tgname = 'pedido_senha_no_envio'"))[0];
+  (await q<{ adiado: boolean; deferivel: boolean }>("SELECT tginitdeferred AS adiado, tgdeferrable AS deferivel FROM pg_trigger WHERE tgname = 'loja_pagamento_senha_do_dia' AND tgrelid = 'loja_pagamento'::regclass"))[0];
 
 describe("migração 0123: a senha do dia; ida, volta, ida e volta recusada com dados", () => {
   it("ida, volta sem dados, ida de novo e volta recusada com uma senha dada", { timeout: 120_000 }, async () => {
@@ -75,14 +78,15 @@ describe("migração 0123: a senha do dia; ida, volta, ida e volta recusada com 
     // 1. Ida.
     await ida();
     expect(await tabelas()).toEqual(["pedido_senha", "pedido_senha_dia"]);
-    expect(await funcoes()).toEqual(["pedido_senha_dar", "pedido_senha_dia_so_avanca"]);
+    expect(await funcoes()).toEqual(["loja_pagamento_senha_do_dia", "pedido_senha_dar", "pedido_senha_dia_so_avanca", "totem_senha_do_pedido"]);
     expect(await gatilho()).toEqual({ adiado: true, deferivel: true });
-    const f = (
-      await q<{ definer: boolean; config: string[]; publico: boolean }>(
-        "SELECT prosecdef AS definer, proconfig AS config, has_function_privilege('public', oid, 'EXECUTE') AS publico FROM pg_proc WHERE proname = 'pedido_senha_dar'",
-      )
-    )[0];
-    expect(f).toEqual({ definer: true, config: ["search_path=pg_catalog, public, pg_temp"], publico: false });
+    // As três do banco: SECURITY DEFINER, caminho de busca fixo e nenhuma para PUBLIC.
+    const f = await q<{ f: string; definer: boolean; config: string[]; publico: boolean }>(
+      `SELECT proname AS f, prosecdef AS definer, proconfig AS config, has_function_privilege('public', oid, 'EXECUTE') AS publico FROM pg_proc
+       WHERE proname IN ('pedido_senha_dar', 'loja_pagamento_senha_do_dia', 'totem_senha_do_pedido') ORDER BY 1`,
+    );
+    for (const x of f) expect(x, x.f).toEqual({ f: x.f, definer: true, config: ["search_path=pg_catalog, public, pg_temp"], publico: false });
+    expect(f).toHaveLength(3);
     // A gestão e o worker só leem (as permissões que a implantação aplica, papeis-regras.ts): quem grava é o gatilho.
     await c.query(PERMISSOES_DAS_TABELAS);
     for (const papel of ["erp_app", "erp_worker"])
@@ -111,6 +115,9 @@ describe("migração 0123: a senha do dia; ida, volta, ida e volta recusada com 
     const pessoa = (await q<{ id: number }>("INSERT INTO usuario (nome, login, senha_hash) VALUES ('Pessoa Fictícia', 'pessoa.ficticia.0123', 'x') RETURNING id"))[0]!.id;
     const p = (await q<{ id: number }>("INSERT INTO pedido (unidade_id, tipo, nome, canal, aberto_por) VALUES ($1, 'balcao', 'Cliente', 'loja', $2) RETURNING id", [u, pessoa]))[0]!.id;
     await q("INSERT INTO pedido_rodada (pedido_id, numero, estado, criada_por, enviada_por, enviada_em) VALUES ($1, 1, 'enviada', $2, $2, now())", [p, pessoa]);
+    // Só o pedido do totem ganha senha pelo gatilho (H60); o balcão enviado, não. O miolo dá a senha a qualquer pedido enviado.
+    expect(await q("SELECT numero FROM pedido_senha WHERE pedido_id = $1", [p])).toEqual([]);
+    await q("SELECT pedido_senha_dar($1, now())", [p]);
     expect(await q("SELECT numero FROM pedido_senha WHERE pedido_id = $1", [p])).toEqual([{ numero: 1 }]);
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/A 0123 não volta/);
     expect(await tabelas()).toEqual(["pedido_senha", "pedido_senha_dia"]);
