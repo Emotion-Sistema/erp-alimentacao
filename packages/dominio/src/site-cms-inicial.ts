@@ -413,9 +413,41 @@ const eventos: ConteudoDe<"servico"> = {
 
 // ---------------------------------------------------------------------------------------------------------------
 // E25.5 (CMS completo, migração 0071): o que ainda estava em apps/site/app/conteudo.ts. Continua PROVISÓRIO: a história,
-// a missão, a visão e os valores dependem do dono (nada inventado: é o mesmo texto que já estava no site, só descrevendo
+// a abertura e o jeito da casa dependem do dono (nada inventado: é o mesmo texto que já estava no site, só descrevendo
 // a casa) e os textos do cardápio por turno vieram do protótipo.
+// A missão, a visão e os valores são os OFICIAIS desde a migração 0119 (abaixo); a 0071 gravou os provisórios.
 // ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * A missão, a visão e os valores que a migração 0071 gravou como PROVISÓRIOS na versão 1 do Quem somos. A 0119 só os
+ * troca pelos oficiais se a página ainda tiver exatamente este texto (um teste confere que a 0071 e a 0119 dizem o mesmo).
+ */
+export const CULTURA_PROVISORIA_DA_0071 = {
+  missao: "Servir comida feita com cuidado, do café ao jantar, e fazer cada pessoa se sentir em casa.",
+  visao: "Ser a casa preferida de Juiz de Fora para comer bem em qualquer hora do dia.",
+  valores: ["Respeito a quem atende e a quem é atendido", "Ingrediente bom e receita certa", "Pontualidade", "Transparência"],
+} satisfies Pick<ConteudoDe<"quem-somos">, "missao" | "visao" | "valores">;
+
+/**
+ * A cultura OFICIAL da casa (documento "Definição da Cultura", consultoria de gestão de pessoas, enviado pelo responsável
+ * em 25/12/2026; cerebro/empresa/cultura.md), palavra por palavra. Cada valor é "Título: texto" (o site põe o título em
+ * negrito). A migração 0119 grava este texto no Quem somos que ainda estiver com o provisório da 0071.
+ */
+export const CULTURA_OFICIAL = {
+  missao:
+    "Servir lanches e refeições saborosas, bem preparadas, com ingredientes frescos, acessíveis ao dia a dia e com um atendimento acolhedor que faz o cliente se sentir em casa.",
+  visao: "Ser referência em atendimento diferenciado e sabores que cativam a fidelidade dos clientes.",
+  valores: [
+    "Respeito: valorizar todas as pessoas, respeitando as diferenças, as normas e os procedimentos.",
+    "Trabalho em equipe: colaborar, compartilhar conhecimentos e assumir coletivamente a responsabilidade pelos resultados.",
+    "Ética e transparência: agir com honestidade, integridade e coerência em todas as situações.",
+    "Cordialidade: tratar clientes, colegas e parceiros com educação, empatia e gentileza.",
+    "Excelência: buscar continuamente a qualidade dos produtos, serviços, processos e atendimento.",
+    "Responsabilidade e comprometimento: cumprir os compromissos assumidos, cuidar dos recursos da empresa e contribuir para os resultados.",
+    "Aprendizado contínuo: ter humildade para aprender, maturidade para receber feedback e disposição para evoluir.",
+    "Sustentabilidade: agir com consciência ambiental, responsabilidade social e equilíbrio econômico.",
+  ],
+} satisfies Pick<ConteudoDe<"quem-somos">, "missao" | "visao" | "valores">;
 
 const quemSomos: ConteudoDe<"quem-somos"> = {
   google: { titulo: "Quem somos", descricao: "Quem somos: a {nome}, com café, almoço e brasa no mesmo balcão em {cidade}. Conheça a casa." },
@@ -429,9 +461,7 @@ const quemSomos: ConteudoDe<"quem-somos"> = {
     { foto: f("mr-catra", "Hambúrguer com bacon e batatas fritas") },
   ],
   historia: { resumo: "A {nome} é uma casa em {cidade} com café, almoço e brasa no mesmo balcão.", marcos: [] },
-  missao: "Servir comida feita com cuidado, do café ao jantar, e fazer cada pessoa se sentir em casa.",
-  visao: "Ser a casa preferida de Juiz de Fora para comer bem em qualquer hora do dia.",
-  valores: ["Respeito a quem atende e a quem é atendido", "Ingrediente bom e receita certa", "Pontualidade", "Transparência"],
+  ...CULTURA_OFICIAL,
   valoresDaCasa: [
     { titulo: "Feito aqui", texto: "Pão de queijo, blend do hambúrguer e molhos preparados na nossa cozinha." },
     { titulo: "Brasa de verdade", texto: "Carne no ponto que você pediu, do executivo ao hambúrguer." },
@@ -509,8 +539,9 @@ export const CONTEUDO_INICIAL: readonly ConteudoInicial[] = [
   { chave: "visite", modelo: "visite", conteudo: visite, provisorios: ["google", "antesDeVir"] },
   { chave: "perguntas", modelo: "perguntas", conteudo: perguntas, provisorios: ["google", "perguntas"] },
   { chave: "privacidade", modelo: "privacidade", conteudo: privacidade, provisorios: ["google", "aviso", "introducao", "secoes", "contato"] },
-  // E25.5 (migração 0071). A história, a missão, a visão e os valores dependem do dono: provisórios. As fotos são reais.
-  { chave: "quem-somos", modelo: "quem-somos", conteudo: quemSomos, provisorios: ["google", "abertura", "historia", "missao", "visao", "valores", "valoresDaCasa"] },
+  // E25.5 (migração 0071). A abertura, a história e o jeito da casa dependem do dono: provisórios. As fotos são reais.
+  // A missão, a visão e os valores são os oficiais (migração 0119; a versão 1 da 0071 tinha os provisórios, com o selo).
+  { chave: "quem-somos", modelo: "quem-somos", conteudo: quemSomos, provisorios: ["google", "abertura", "historia", "valoresDaCasa"] },
   { chave: "cardapio", modelo: "cardapio", conteudo: cardapio, provisorios: ["google", "turnos", "categorias"] },
   { chave: "agenda", modelo: "agenda", conteudo: agenda, provisorios: ["google"] },
   { chave: "avisos", modelo: "avisos", conteudo: avisos, provisorios: [] },
