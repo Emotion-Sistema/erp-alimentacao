@@ -49,6 +49,7 @@ import { montarComanda } from "./pedidos-consulta";
 import { calcularPrecoDoItem } from "./preco-do-item";
 import { exigir, type Ator } from "./sessao";
 import { semInvisiveis } from "./texto-invisivel";
+import { validar } from "./validar";
 
 const MAIOR_ID = 2_147_483_647;
 /** Celulares ATIVOS por comanda: uma mesa grande cabe; uma foto do QR espalhada, não. O atendente libera vaga com "Tirar". */
@@ -66,12 +67,6 @@ const FORMATO_DO_CODIGO = /^[A-Za-z0-9_-]{32}$/;
 
 const resumo = (texto: string) => createHash("sha256").update(texto, "utf8").digest();
 const segredoNovo = () => randomBytes(24).toString("base64url");
-
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const r = esquema.safeParse(dados);
-  if (!r.success) throw new ErroDeRegra("dados_invalidos", [...new Set(r.error.issues.map((i) => i.message))].join(" "));
-  return r.data;
-}
 
 // ---------------------------------------------------------------- gestão: gerar o QR
 
