@@ -175,6 +175,8 @@ export type PedidoDoTotem = {
   itens: ItemDoPedido[];
   /** H4: opcional. */
   nome: string;
+  /** D7: "Mostrar meu primeiro nome na TV" (padrão: não; só vale com o nome). */
+  nomeNaTv?: boolean;
   /** Só no Levar: a sacola sempre vai; talheres e guardanapo são perguntados (padrão: não). */
   talheres: boolean;
   /**
