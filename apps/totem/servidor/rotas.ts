@@ -15,13 +15,18 @@ import { LimitePorMinuto } from "@erp/dominio/limite-por-minuto";
 import {
   cancelarNoTotem,
   cardapioDoTotem,
+  confirmarContaNoTotem,
+  desconectarContaDoTotem,
+  enderecoDoQrDaConta,
   ErroDeRegra,
   exigirTotem,
   hashToken,
   pagarNoTotem,
   parearTotem,
   provedorPixDoAmbiente,
+  qrDaContaNoTotem,
   revisarNoTotem,
+  situacaoDaContaNoTotem,
   situacaoNoTotem,
   type ProvedorPix,
   type TotemNoServidor,
@@ -56,6 +61,12 @@ export const LIMITES = {
   pagar: { porChave: 10, todos: 1_200 },
   pagamento: { porChave: 60, todos: 12_000 },
   cancelar: { porChave: 20, todos: 2_400 },
+  // A conta do app (PR T3b; ligadas na parte 2a). O QR: no banco, 30 a cada 10 minutos por totem (H73). A situação: a tela
+  // pergunta a cada 2 s com o QR aberto e a cada 5 s com a conta ligada (30 por minuto, com folga).
+  contaQr: { porChave: 20, todos: 2_400 },
+  conta: { porChave: 60, todos: 12_000 },
+  contaConfirmar: { porChave: 20, todos: 2_400 },
+  contaSair: { porChave: 30, todos: 3_600 },
 } satisfies Record<string, { porChave: number; todos: number }>;
 type Rota = keyof typeof LIMITES;
 const limites = new Map<Rota, { porChave: LimitePorMinuto; todos: LimitePorMinuto }>();
@@ -186,6 +197,76 @@ export async function cancelar(req: Request, id: string): Promise<Response> {
     const totem = await doTotem(req, db, "cancelar");
     await corpoJson(req, 256);
     return json(await cancelarNoTotem(db, totem, idDaRota(id), obterPix(db)));
+  } catch (e) {
+    return respostaDeErro(e);
+  }
+}
+
+// ---------------------------------------------------------------- a conta do app (PR T3b; rotas ligadas na parte 2a)
+
+/**
+ * O endereço público da loja (o QR da conta leva o celular a `<loja>/totem#<código>`): ENDERECO_DA_LOJA ou, sem ele, o do
+ * próprio totem com "loja." no lugar de "totem." (como a homologação: totem.<domínio> e loja.<domínio>). Sem os dois, "Tenho o
+ * app" fica indisponível (o pedido sem o app segue normal).
+ */
+export function enderecoDaLojaParaOTotem(req: Request, env: Record<string, string | undefined> = process.env): string {
+  const fixo = env.ENDERECO_DA_LOJA;
+  if (fixo && URL.canParse(fixo)) return new URL(fixo).origin;
+  const u = new URL(req.url);
+  const host = req.headers.get("host") ?? u.host;
+  if (host.startsWith("totem.")) return `https://loja.${host.slice(6)}`;
+  throw new ErroDeRegra("conflito", "Entrar com o app não está disponível neste totem agora. Peça sem o app, por favor.");
+}
+
+/** POST /api/totem/conta/qr: "Tenho o app" (H11). Um QR de uso único, 2 minutos, só deste totem (o anterior acaba). */
+export async function contaQr(req: Request): Promise<Response> {
+  try {
+    conferirOrigem(req);
+    const db = banco();
+    await doTotem(req, db, "contaQr");
+    await corpoJson(req, 256);
+    const loja = enderecoDaLojaParaOTotem(req);
+    const q = await qrDaContaNoTotem(db, tokenDoTotem(req), { ip: ipDe(req) });
+    const endereco = enderecoDoQrDaConta(loja, q.codigo);
+    // O código vai só dentro do endereço (depois do "#", H70) e da imagem do QR; não volta de novo em nenhuma rota.
+    return json({ codigoId: q.codigoId, endereco, expiraEm: q.expiraEm, agora: q.agora, qrImagem: await QRCode.toDataURL(endereco, { margin: 1, width: 480, errorCorrectionLevel: "M" }) });
+  } catch (e) {
+    return respostaDeErro(e);
+  }
+}
+
+/** GET /api/totem/conta?codigo=<id>: a situação (o QR ainda vale, "Você é Ana?", conectado só com o primeiro nome e os pontos). */
+export async function conta(req: Request): Promise<Response> {
+  try {
+    const db = banco();
+    await doTotem(req, db, "conta");
+    const codigo = new URL(req.url).searchParams.get("codigo");
+    return json(await situacaoDaContaNoTotem(db, tokenDoTotem(req), codigo === null || codigo === "" ? null : codigo, { ip: ipDe(req) }));
+  } catch (e) {
+    return respostaDeErro(e);
+  }
+}
+
+/** POST /api/totem/conta/confirmar: "Sou eu" (H78). */
+export async function contaConfirmar(req: Request): Promise<Response> {
+  try {
+    conferirOrigem(req);
+    const db = banco();
+    await doTotem(req, db, "contaConfirmar");
+    await corpoJson(req, 256);
+    return json(await confirmarContaNoTotem(db, tokenDoTotem(req), { ip: ipDe(req) }));
+  } catch (e) {
+    return respostaDeErro(e);
+  }
+}
+
+/** POST /api/totem/conta/sair `{ "motivo": "sair" | "inatividade" | "cancelar" | "pagar" | "reinicio" | "nao_sou_eu" }` (H16). */
+export async function contaSair(req: Request): Promise<Response> {
+  try {
+    conferirOrigem(req);
+    const db = banco();
+    await doTotem(req, db, "contaSair");
+    return json(await desconectarContaDoTotem(db, tokenDoTotem(req), await corpoJson(req, 256), { ip: ipDe(req) }));
   } catch (e) {
     return respostaDeErro(e);
   }

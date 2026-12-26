@@ -1,0 +1,656 @@
+/**
+ * Totem T3b parte 2a: a conta do app conectada ao totem entra no pedido e ganha pontos (decisão 0066, H13 e H14; decisões do
+ * responsável de 26/12/2026; migração 0141; hipóteses H100 a H109). Contra o PostgreSQL de verdade e com os papéis de verdade:
+ * o totem como `erp_totem`, o celular como `erp_loja`, a confirmação do Pix pela gestão (`erp_app`, o aviso) e pelo worker
+ * (`erp_worker`, a conferência). Cobre: a regra única (as duas leituras das entradas dão o mesmo, e a escolha pura dá o mesmo
+ * que `descontoDaConta`), a leitura só com a conexão aberta e confirmada, os pontos calculados no "Pagar" e ganhos UMA vez no
+ * Pago com a cozinha (aviso repetido, worker junto, as duas confirmações ao mesmo tempo), estornados no cancelamento, o
+ * funcionário em serviço sem pontos, o alerta acima de 3 pedidos no dia, a tela e o servidor concordando sobre a conta, as
+ * travas sem impasse (40P01) com o celular e o totem mexendo na conexão durante o "Pagar", e o banco recusando o servidor do
+ * totem adulterado. Só dados fictícios.
+ */
+import { randomUUID } from "node:crypto";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
+import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
+import {
+  atorDoTotemTecnico,
+  cadastrarTotem,
+  calcularPrecoDoItem,
+  CARGOS,
+  destinoDoAviso,
+  pode,
+  cancelarPedidoOnlinePago,
+  confirmarContaNoTotem,
+  conectarContaAoTotem,
+  conferirEstoque,
+  conferirPagamentosOnline,
+  CONTA_ENTROU_NO_TOTEM,
+  CONTA_SAIU_DO_TOTEM,
+  contaDaSessao,
+  cpfFicticio,
+  criarUsuario,
+  descontoDaConta,
+  desconectarContaDoTotem,
+  desconectarDoTotemPeloCelular,
+  entradasDaConta,
+  entradasDaContaNoTotem,
+  enviadorSimulado,
+  entrarComCodigo,
+  entrarNoClube,
+  ErroDeRegra,
+  escolherDescontoDaConta,
+  hashToken,
+  inserirItem,
+  mudarChaveDoDesconto,
+  pagarNoTotem,
+  parearTotem,
+  pedirCodigoDeEntrada,
+  processarDevolucoesOnline,
+  ProvedorPixSimulado,
+  qrDaContaNoTotem,
+  registrarEntrada,
+  revisarNoTotem,
+  salvarCategoria,
+  salvarConfigDaLojaOnline,
+  salvarFicha,
+  salvarIngrediente,
+  salvarProduto,
+  salvarRegrasDoClube,
+  salvarTipoDeProducao,
+  SENHA_DE_TESTE,
+  situacaoDaContaNoTotem,
+  situacaoNoTotem,
+  travarPedido,
+  tratarAvisoPix,
+  VERSAO_DO_ACEITE,
+  VERSAO_DO_ACEITE_DAS_ALERGIAS,
+  VERSAO_DO_ACEITE_DO_CLUBE,
+  type Ator,
+  type TotemNoServidor,
+} from "../src/index";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoTotem, complementoDeTeste, passarSegundoFator, prepararDados, telefoneDeTeste, zerarJanelaDoTotem } from "./apoio";
+
+let db: Banco;
+let app: Banco;
+let worker: Banco;
+let loja: Banco;
+let totemDb: Banco;
+let socio: Ator;
+let dono: Ator;
+let pix: ProvedorPixSimulado;
+let pixDoTotem: ProvedorPixSimulado;
+let pixDoWorker: ProvedorPixSimulado;
+let cat: number;
+let chapa: number;
+const s = randomUUID().slice(0, 6).replace(/[^a-z0-9]/g, "x");
+let n = 0;
+const nome = (b: string) => `${b} ${s} ${++n}`;
+let ips = 0;
+const ip = () => `10.78.${(ips >> 8) & 255}.${ips++ & 255}`;
+const negado = /permission denied|permissão negada/;
+const TODO_DIA = [1, 2, 3, 4, 5, 6, 7].map((dia) => ({ dia, modo: "todo_horario", inicio: null, fim: null }));
+/** 5% no app, 1 ponto por real, validade de 12 meses. */
+const REGRAS = { ligado: true, descontoPb: 500, todasAsCategorias: true, categorias: [] as number[], tetoDescontoCentavos: null, pontosPorReal: 1, pontosValidadeMeses: 12, horarios: TODO_DIA };
+const ENDERECO = { rua: "Rua do Totem", numero: "5", bairro: "Centro", cidade: "Juiz de Fora", uf: "MG" };
+const REGRAS_DA_LOJA = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, limitePorFaixa: null, faixaMinutos: 30, prazoExtraMin: 0 };
+const AGORA_NO_WORKER = { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, porVolta: 10_000 } };
+
+function bancoDoPapel(papel: "erp_app" | "erp_worker"): Banco {
+  const u = new URL(urlDoBancoDeTeste());
+  u.searchParams.set("options", `-c role=${papel} -c plan_cache_mode=force_generic_plan`);
+  return criarBanco(u.href, 5);
+}
+
+beforeAll(async () => {
+  db = bancoDeTeste();
+  await prepararDados(db);
+  await abrirSempre(db);
+  await sql`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN CREATE ROLE erp_app NOLOGIN; END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN CREATE ROLE erp_worker NOLOGIN; END IF; END $$`.execute(db);
+  await sql.raw(PERMISSOES_DAS_TABELAS).execute(db);
+  totemDb = await bancoDoTotem(db);
+  loja = await bancoDaLoja(db);
+  app = bancoDoPapel("erp_app");
+  worker = bancoDoPapel("erp_worker");
+  socio = await atorDoCargo(db, "gerente_geral");
+  dono = await passarSegundoFator(db, await atorDoCargo(db, "dono"));
+  await salvarRegrasDoClube(db, socio, REGRAS);
+  cat = (await salvarCategoria(db, socio, { nome: `Totem pontos ${s}` })).id;
+  chapa = (await salvarTipoDeProducao(db, socio, { nome: `Chapa pontos ${s}`, area: "cozinha" })).id;
+  await salvarConfigDaLojaOnline(db, socio, { ...REGRAS_DA_LOJA, pagamentoOnline: false, porcentoDoLivre: 100, porcentoGeralDoLivre: 100 });
+  pix = new ProvedorPixSimulado(db);
+  pixDoTotem = new ProvedorPixSimulado(totemDb);
+  pixDoWorker = new ProvedorPixSimulado(worker);
+});
+
+const zerarCodigos = () => sql`DELETE FROM limite_tentativa WHERE chave LIKE 'totem_codigo:gerar:%' OR chave LIKE 'totem_conta:%'`.execute(db);
+
+beforeEach(async () => {
+  await zerarJanelaDoTotem(db);
+  await zerarCodigos();
+});
+afterEach(async () => {
+  expect(await conferirEstoque(db)).toEqual([]);
+});
+afterAll(async () => {
+  await processarDevolucoesOnline(db, { pix, cartao: null }, { porVolta: 10_000 });
+  if (socio) {
+    await zerarCodigos();
+    await salvarRegrasDoClube(db, socio, { ...REGRAS, ligado: false, pontosPorReal: 0 });
+    await salvarConfigDaLojaOnline(db, socio, { ...REGRAS_DA_LOJA, pagamentoOnline: false });
+  }
+  for (const b of [app, worker, loja, totemDb]) await b?.destroy();
+  await db?.destroy();
+});
+
+async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
+  try {
+    await p;
+  } catch (e) {
+    if (e instanceof ErroDeRegra) return e;
+    throw e;
+  }
+  throw new Error("era esperado um erro e a ação foi aceita");
+}
+async function erroDoBanco(p: Promise<unknown>): Promise<string> {
+  try {
+    await p;
+  } catch (e) {
+    return (e as Error).message;
+  }
+  throw new Error("era esperada uma recusa do banco e a gravação foi aceita");
+}
+
+type Totem = TotemNoServidor & { token: string; ref: string };
+/** Um totem cadastrado e pareado pelo caminho de verdade (a gestão gera o código; o aparelho troca pelo token). */
+async function novoTotem(): Promise<Totem> {
+  await zerarCodigos();
+  const c = await cadastrarTotem(db, socio, { nome: nome("Totem") });
+  const r = await parearTotem(totemDb, { codigo: c.codigo }, { ip: ip() });
+  const ref = (await sql<{ ref: string }>`SELECT ref FROM totem WHERE id = ${r.totem.id}`.execute(db)).rows[0]!.ref;
+  return { ...r.totem, token: r.token, tokenResumo: hashToken(r.token), ref };
+}
+
+/** Uma conta da loja logada num celular (dados fictícios); `clube`: entra no Clube. */
+async function novaConta({ clube = true, nomeDaConta = `Joana Pereira ${s}`, alergias = null as { alergenicos: string[]; outra: boolean } | null } = {}) {
+  const email = `pontos.${s}.${++n}@exemplo.com`;
+  const { codigoDeTeste } = await pedirCodigoDeEntrada(loja, { email }, enviadorSimulado);
+  const r = await entrarComCodigo(loja, { email, codigo: codigoDeTeste, cadastro: { nome: nomeDaConta, telefone: telefoneDeTeste(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
+  if (!r.entrou) throw new Error("não entrou");
+  if (clube)
+    await entrarNoClube(
+      loja,
+      r.segredo,
+      {
+        cpf: cpfFicticio(),
+        nascimento: "1991-04-12",
+        cep: "36010-010",
+        endereco: { ...ENDERECO, complemento: complementoDeTeste() },
+        ...(alergias ? { alergias } : {}),
+        aceites: { clube: VERSAO_DO_ACEITE_DO_CLUBE, ...(alergias ? { alergias: VERSAO_DO_ACEITE_DAS_ALERGIAS } : {}) },
+      },
+      { ip: `198.51.100.${++n % 250}` },
+    );
+  return { segredo: r.segredo, contaId: (await contaDaSessao(loja, r.segredo))!.contaId };
+}
+type Conta = Awaited<ReturnType<typeof novaConta>>;
+
+/** O totem pede o QR, o celular conecta e (por padrão) a pessoa toca "Sou eu" no totem (H78). */
+async function conectar(t: Totem, c: Conta, { confirmar = true } = {}) {
+  const qr = await qrDaContaNoTotem(totemDb, t.token);
+  await conectarContaAoTotem(loja, c.segredo, { codigo: qr.codigo, totemRef: t.ref }, { ip: ip() });
+  if (confirmar) await confirmarContaNoTotem(totemDb, t.token);
+}
+
+/** Alguém da equipe com a conta ligada (vínculo de funcionário); `deTurno`: entrou na gestão (em serviço). */
+async function funcionarioDaConta(c: Conta, { deTurno }: { deTurno: boolean }) {
+  const login = `totem.pontos.${s}.${++n}`;
+  await criarUsuario(db, socio, { cpf: cpfFicticio(), nome: `Func Totem ${s} ${n}`, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
+  const func = await atorDoCargo(db, "atendente", login);
+  await db.transaction().execute(async (trx) => {
+    await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+    await sql`INSERT INTO cliente_funcionario (conta_id, usuario_id) VALUES (${c.contaId}, ${func.usuarioId})`.execute(trx);
+  });
+  if (!deTurno) await sql`UPDATE sessao SET revogada_em = now() WHERE usuario_id = ${func.usuarioId} AND revogada_em IS NULL`.execute(db);
+  return func;
+}
+
+/** Ingrediente com `emUso` g e um prato de R$ 25,00 na loja que gasta 1 g. */
+async function base(emUso: string) {
+  const carne = (await salvarIngrediente(db, socio, { nome: nome("Carne"), unidadeBase: "g", area: "cozinha" })).id;
+  await registrarEntrada(db, socio, { itens: [{ ingredienteId: carne, quantidade: emUso, local: "em_uso", valorCentavos: 1000 }] });
+  const prato = await salvarProduto(db, socio, { nome: nome("Burger"), categoriaId: cat, precoCentavos: 2590, precoDeliveryCentavos: 3000, tipoProducaoId: chapa, tempoPreparoMin: 10 });
+  await salvarFicha(db, socio, { tipo: "produto", produtoId: prato.id, receita: { rende: "1", itens: [{ ingredienteId: carne, quantidade: "1" }] } });
+  return { carne, prato: prato.id };
+}
+const corpo = (prato: number, quantidade: number, extra: Record<string, unknown> = {}) => ({
+  chave: `totem-${randomUUID()}`,
+  modo: "aqui",
+  itens: [{ produtoId: prato, quantidade }],
+  totalVistoCentavos: 2590 * quantidade,
+  ...extra,
+});
+const revisar = (t: Totem, prato: number, quantidade = 1) => revisarNoTotem(totemDb, t, { modo: "aqui", itens: [{ produtoId: prato, quantidade }] }, { pix: pixDoTotem });
+
+/** O que o pedido do totem gravou da conta (lido como dono: o papel do totem não lê). */
+async function doPedido(cobrancaId: number) {
+  return (
+    await sql<{ loja_pedido_id: number; pedido_id: number; conta_id: number | null; clube_pontos: number; versao: number | null; conexao: string | null; txid: string | null }>`
+      SELECT o.id AS loja_pedido_id, o.pedido_id, o.conta_id, o.clube_pontos, o.clube_pontos_versao_id AS versao, o.totem_conexao_id AS conexao, lp.txid
+      FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id WHERE lp.id = ${cobrancaId}`.execute(db)
+  ).rows[0]!;
+}
+async function movimentos(lojaPedidoId: number) {
+  return (
+    await sql<{ tipo: string; pontos: number }>`SELECT tipo, pontos FROM clube_ponto_movimento WHERE loja_pedido_id = ${lojaPedidoId} AND tipo IN ('ganho', 'estorno') ORDER BY id`.execute(db)
+  ).rows;
+}
+const bancoPaga = async (txid: string) => {
+  const { aviso } = await pix.pagar(txid);
+  return (banco: Banco = app) => tratarAvisoPix(banco, pix, aviso);
+};
+/** As duas leituras podem cair em minutos vizinhos: o dia tem de ser o mesmo e a hora, no formato "HH:MM". */
+function semMinuto<T extends { momento: { dia: number; hora: string } | null }>(e: T) {
+  expect(e.momento?.hora).toMatch(/^[0-2][0-9]:[0-5][0-9]$/);
+  return { ...e, momento: e.momento ? { dia: e.momento.dia } : null };
+}
+const versaoVigente = async () => (await sql<{ id: number }>`SELECT clube_versao_vigente() AS id`.execute(db)).rows[0]!.id;
+
+describe("a regra única: as duas leituras das entradas e a escolha pura (plano, seção A, item 1)", () => {
+  it("o totem lê as mesmas entradas que a leitura com cadastro, e a escolha pura dá o mesmo que descontoDaConta (sem convênio)", async () => {
+    const t = await novoTotem();
+    const carrinho = { itens: [{ indice: 0, categoriaId: cat, quantidade: 2, unitarioCentavos: 2590 }], subtotalCentavos: 5180, taxaCentavos: 0 };
+    const casos: { rotulo: string; conta: () => Promise<Conta> }[] = [
+      { rotulo: "membro do Clube", conta: () => novaConta() },
+      { rotulo: "sem Clube", conta: () => novaConta({ clube: false }) },
+      {
+        rotulo: "funcionário fora do serviço e membro (vale o maior)",
+        conta: async () => {
+          const c = await novaConta();
+          await funcionarioDaConta(c, { deTurno: false });
+          return c;
+        },
+      },
+      {
+        rotulo: "funcionário com a chave \"não\"",
+        conta: async () => {
+          const c = await novaConta();
+          const f = await funcionarioDaConta(c, { deTurno: false });
+          await mudarChaveDoDesconto(db, dono, f.usuarioId, { ligado: false });
+          return c;
+        },
+      },
+      {
+        rotulo: "funcionário em serviço",
+        conta: async () => {
+          const c = await novaConta();
+          await funcionarioDaConta(c, { deTurno: true });
+          return c;
+        },
+      },
+    ];
+    for (const caso of casos) {
+      const c = await caso.conta();
+      await conectar(t, c);
+      const noTotem = await entradasDaContaNoTotem(totemDb, t.tokenResumo, { travar: false });
+      expect(noTotem, caso.rotulo).not.toBeNull();
+      const { conexaoId, ...entradasDoTotem } = noTotem!;
+      expect(conexaoId).toMatch(/^[1-9][0-9]*$/);
+      const comCadastro = await entradasDaConta(db, t.unidadeId, c.contaId, { emServico: true });
+      expect(semMinuto(entradasDoTotem), caso.rotulo).toEqual(semMinuto(comCadastro));
+      const puro = escolherDescontoDaConta(comCadastro, carrinho);
+      const antigo = await descontoDaConta(db, t.unidadeId, c.contaId, carrinho, { convenio: false });
+      expect(puro.avisos, caso.rotulo).toEqual(antigo.avisos);
+      expect(puro.desconto, caso.rotulo).toEqual(antigo.desconto ? { tipo: antigo.desconto.tipo, texto: antigo.desconto.texto, centavos: antigo.desconto.centavos, ...(antigo.desconto.clube ? { clube: antigo.desconto.clube } : {}) } : null);
+      await desconectarContaDoTotem(totemDb, t.token, { motivo: "sair" });
+    }
+  });
+
+  it("categorias desativadas saem do Clube nas duas leituras, e fora do horário do desconto as duas avisam igual", async () => {
+    const t = await novoTotem();
+    const outra = (await salvarCategoria(db, socio, { nome: `Totem desativada ${s}` })).id;
+    const SO_UMA_HORA = [1, 2, 3, 4, 5, 6, 7].map((dia) => ({ dia, modo: "janela", inicio: "03:00", fim: "03:01" }));
+    try {
+      // A versão guarda as duas; a categoria desativada DEPOIS sai sozinha do Clube (revisão do PR 365, item 7).
+      await salvarRegrasDoClube(db, socio, { ...REGRAS, todasAsCategorias: false, categorias: [cat, outra], horarios: SO_UMA_HORA });
+      await sql`UPDATE categoria SET ativo = false WHERE id = ${outra}`.execute(db);
+      const c = await novaConta();
+      await conectar(t, c);
+      const { conexaoId: _c, ...noTotem } = (await entradasDaContaNoTotem(totemDb, t.tokenResumo, { travar: false }))!;
+      void _c;
+      const comCadastro = await entradasDaConta(db, t.unidadeId, c.contaId, { emServico: true });
+      expect(semMinuto(noTotem)).toEqual(semMinuto(comCadastro));
+      expect(noTotem.regras!.categorias).toEqual([cat]);
+      const carrinho = { itens: [{ indice: 0, categoriaId: cat, quantidade: 1, unitarioCentavos: 2590 }], subtotalCentavos: 2590, taxaCentavos: 0 };
+      const antigo = await descontoDaConta(db, t.unidadeId, c.contaId, carrinho, { convenio: false });
+      expect(escolherDescontoDaConta(noTotem, carrinho).avisos).toEqual(antigo.avisos);
+    } finally {
+      await salvarRegrasDoClube(db, socio, REGRAS);
+    }
+  });
+});
+
+describe("a leitura do totem só com a conexão aberta e confirmada (H78)", () => {
+  it("antes do \"Sou eu\", depois de Sair, no celular desconectado e com o token de outro totem: nada; o Revisar só mostra a conta confirmada", async () => {
+    const b = await base("10");
+    const t = await novoTotem();
+    const outro = await novoTotem();
+    const c = await novaConta();
+    expect(await entradasDaContaNoTotem(totemDb, t.tokenResumo, { travar: false })).toBeNull();
+    expect((await revisar(t, b.prato)).conta).toBeNull();
+    await conectar(t, c, { confirmar: false });
+    expect((await situacaoDaContaNoTotem(totemDb, t.token, null)).estado).toBe("confirmar");
+    expect(await entradasDaContaNoTotem(totemDb, t.tokenResumo, { travar: false })).toBeNull();
+    expect((await revisar(t, b.prato)).conta).toBeNull();
+    await confirmarContaNoTotem(totemDb, t.token);
+    expect((await revisar(t, b.prato, 2)).conta).toEqual({ pontos: 51 });
+    expect(await entradasDaContaNoTotem(totemDb, outro.tokenResumo, { travar: false })).toBeNull();
+    expect((await revisar(outro, b.prato)).conta).toBeNull();
+    await desconectarDoTotemPeloCelular(loja, c.segredo);
+    expect(await entradasDaContaNoTotem(totemDb, t.tokenResumo, { travar: false })).toBeNull();
+    // A conexão com o totem 90 s sem perguntar (desligou, travou) também não vale, mesmo antes da arrumação gravar o fim.
+    await conectar(t, c);
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`UPDATE totem_conta_conexao SET visto_em = now() - interval '91 seconds', conectada_em = now() - interval '92 seconds',
+        confirmada_em = now() - interval '91 seconds', expira_em = now() - interval '92 seconds' + interval '30 minutes'
+        WHERE totem_id = ${t.id} AND encerrada_em IS NULL`.execute(trx);
+    });
+    expect(await entradasDaContaNoTotem(totemDb, t.tokenResumo, { travar: false })).toBeNull();
+  });
+
+  it("o papel do totem não lê conta, Clube, conexões nem o número da conta do pedido; e não grava a conta direto", async () => {
+    for (const consulta of [
+      sql`SELECT conta_id FROM loja_pedido LIMIT 1`,
+      sql`SELECT * FROM totem_conta_conexao LIMIT 1`,
+      sql`SELECT * FROM clube_ponto_movimento LIMIT 1`,
+      sql`SELECT * FROM clube_membro LIMIT 1`,
+      sql`SELECT * FROM cliente_funcionario LIMIT 1`,
+      sql`SELECT * FROM clube_regras_versao LIMIT 1`,
+      sql`SELECT clube_conta_em_servico(1, 1)`,
+      sql`SELECT * FROM loja_funcionario_da_conta(1)`,
+      sql`SELECT totem_conta_conexao_vale(NULL::totem_conta_conexao, now())`,
+      sql`INSERT INTO loja_pedido (pedido_id, chave, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, total_centavos, ponto_de_venda, totem_id, conta_id)
+        VALUES (1, 'x', 'retirada', 1, 0, 0, 1, 'totem', 1, 1)`,
+    ])
+      expect(await erroDoBanco(consulta.execute(totemDb))).toMatch(negado);
+    // A gestão e o worker não leem as entradas do totem.
+    for (const b of [app, worker]) expect(await erroDoBanco(sql`SELECT * FROM totem_conta_entradas('x', false)`.execute(b))).toMatch(negado);
+    // Com as travas, só em READ COMMITTED (a releitura depois das travas).
+    const t = await novoTotem();
+    expect(
+      await erroDoBanco(
+        totemDb.transaction().setIsolationLevel("repeatable read").execute((trx) => sql`SELECT * FROM totem_conta_entradas(${t.tokenResumo}, true)`.execute(trx)),
+      ),
+    ).toMatch(/READ COMMITTED/);
+  });
+});
+
+describe("os pontos: calculados no Pagar, ganhos UMA vez no Pago com a cozinha, estornados no cancelamento (H14; 0094)", () => {
+  it("Pagar grava a conta (pelo banco, da conexão) e os pontos; só o Pago com a cozinha dá o ganho; aviso repetido e o worker não dão de novo", async () => {
+    const b = await base("10");
+    const t = await novoTotem();
+    const c = await novaConta();
+    await conectar(t, c);
+    const rev = await revisar(t, b.prato, 2);
+    expect(rev).toMatchObject({ totalCentavos: 5180, podePagar: true, conta: { pontos: 51 } });
+    const cob = await pagarNoTotem(totemDb, t, corpo(b.prato, 2, { comConta: true }), pixDoTotem);
+    const p = await doPedido(cob.cobrancaId);
+    expect(p).toMatchObject({ conta_id: c.contaId, clube_pontos: 51, versao: await versaoVigente() });
+    expect(p.conexao).toMatch(/^[1-9][0-9]*$/);
+    // Esperando o Pix: nenhum ponto.
+    expect(await movimentos(p.loja_pedido_id)).toEqual([]);
+    const tratar = await bancoPaga(p.txid!);
+    expect((await tratar()).resultados).toEqual(["pago"]);
+    expect(await movimentos(p.loja_pedido_id)).toEqual([{ tipo: "ganho", pontos: 51 }]);
+    // Aviso repetido (gestão), o worker conferindo e o aviso de novo: nada novo.
+    await tratar();
+    await conferirPagamentosOnline(worker, pixDoWorker, AGORA_NO_WORKER);
+    await tratar();
+    expect(await movimentos(p.loja_pedido_id)).toEqual([{ tipo: "ganho", pontos: 51 }]);
+    // O totem vê os pontos novos da conta (H15, H76).
+    expect(await situacaoDaContaNoTotem(totemDb, t.token, null)).toMatchObject({ estado: "conectado", conta: { pontos: 51 } });
+    expect((await situacaoNoTotem(totemDb, t, cob.cobrancaId)).estado).toBe("pago");
+  });
+
+  it("o aviso do Pix e a conferência do worker ao mesmo tempo, várias vezes: um ganho só, sem impasse", async () => {
+    const b = await base("20");
+    for (let i = 0; i < 4; i++) {
+      const t = await novoTotem();
+      const c = await novaConta();
+      await conectar(t, c);
+      const cob = await pagarNoTotem(totemDb, t, corpo(b.prato, 1, { comConta: true }), pixDoTotem);
+      const p = await doPedido(cob.cobrancaId);
+      const tratar = await bancoPaga(p.txid!);
+      const r = await Promise.allSettled([tratar(), conferirPagamentosOnline(worker, pixDoWorker, AGORA_NO_WORKER), tratar(), conferirPagamentosOnline(worker, pixDoWorker, AGORA_NO_WORKER)]);
+      expect(r.filter((x) => x.status === "rejected").map((x) => String((x as PromiseRejectedResult).reason))).toEqual([]);
+      expect(await movimentos(p.loja_pedido_id)).toEqual([{ tipo: "ganho", pontos: 25 }]);
+    }
+  });
+
+  it("o cancelamento do pedido pago (gerência) estorna os pontos uma vez; o cancelamento repetido não estorna de novo", async () => {
+    const b = await base("10");
+    const t = await novoTotem();
+    const c = await novaConta();
+    await conectar(t, c);
+    const cob = await pagarNoTotem(totemDb, t, corpo(b.prato, 3, { comConta: true }), pixDoTotem);
+    const p = await doPedido(cob.cobrancaId);
+    await (await bancoPaga(p.txid!))();
+    expect(await movimentos(p.loja_pedido_id)).toEqual([{ tipo: "ganho", pontos: 77 }]);
+    const chave = `cancela-${randomUUID()}`;
+    const cancelar = () => cancelarPedidoOnlinePago(app, socio, { pedidoId: p.pedido_id, motivo: "Cliente desistiu no balcão", materialServe: true, chave }, { pix, cartao: null });
+    await cancelar();
+    await cancelar();
+    expect(await movimentos(p.loja_pedido_id)).toEqual([
+      { tipo: "ganho", pontos: 77 },
+      { tipo: "estorno", pontos: -77 },
+    ]);
+  });
+
+  it("o Pix vencido ou cancelado no totem não dá ponto nenhum; o pago que não foi para a cozinha (devolução) também não", async () => {
+    const b = await base("10");
+    const t = await novoTotem();
+    const c = await novaConta();
+    await conectar(t, c);
+    const cob = await pagarNoTotem(totemDb, t, corpo(b.prato, 1, { comConta: true }), pixDoTotem);
+    const p = await doPedido(cob.cobrancaId);
+    await conferirPagamentosOnline(worker, pixDoWorker, { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, margemDeExpiracaoSegundos: -3600, porVolta: 10_000 } });
+    // Pago depois de vencer: não vai para a cozinha (devolução automática), nenhum ganho.
+    await (await bancoPaga(p.txid!))();
+    expect(await movimentos(p.loja_pedido_id)).toEqual([]);
+  });
+
+  it("funcionário em serviço: o Revisar mostra 0 pontos, o Pagar grava 0 e o Pago não dá ganho; fora do serviço, ganha", async () => {
+    const b = await base("10");
+    const t = await novoTotem();
+    const c = await novaConta();
+    const func = await funcionarioDaConta(c, { deTurno: true });
+    await conectar(t, c);
+    expect((await revisar(t, b.prato, 2)).conta).toEqual({ pontos: 0 });
+    const cob = await pagarNoTotem(totemDb, t, corpo(b.prato, 2, { comConta: true }), pixDoTotem);
+    const p = await doPedido(cob.cobrancaId);
+    expect(p).toMatchObject({ conta_id: c.contaId, clube_pontos: 0, versao: null });
+    await (await bancoPaga(p.txid!))();
+    expect(await movimentos(p.loja_pedido_id)).toEqual([]);
+    // Saiu da gestão (fora do serviço): o próximo pedido ganha.
+    await sql`UPDATE sessao SET revogada_em = now() WHERE usuario_id = ${func.usuarioId} AND revogada_em IS NULL`.execute(db);
+    expect((await revisar(t, b.prato)).conta).toEqual({ pontos: 25 });
+    const cob2 = await pagarNoTotem(totemDb, t, corpo(b.prato, 1, { comConta: true }), pixDoTotem);
+    const p2 = await doPedido(cob2.cobrancaId);
+    await (await bancoPaga(p2.txid!))();
+    expect(await movimentos(p2.loja_pedido_id)).toEqual([{ tipo: "ganho", pontos: 25 }]);
+  });
+
+  it("H110: o membro com alergia registrada no Clube: a cozinha recebe o alerta de alergia no pedido do totem (todos os itens dele)", async () => {
+    const b = await base("10");
+    const t = await novoTotem();
+    const c = await novaConta({ alergias: { alergenicos: ["gluten"], outra: false } });
+    await conectar(t, c);
+    const p = await doPedido((await pagarNoTotem(totemDb, t, corpo(b.prato, 1, { comConta: true }), pixDoTotem)).cobrancaId);
+    await (await bancoPaga(p.txid!))();
+    const itens = (await sql<{ id: string }>`SELECT ti.id FROM producao_ticket_item ti JOIN producao_ticket k ON k.id = ti.ticket_id JOIN pedido_rodada r ON r.id = k.rodada_id
+      WHERE r.pedido_id = ${p.pedido_id}`.execute(db)).rows.map((x) => x.id);
+    expect(itens.length).toBe(1);
+    const alertas = (await sql<{ nomes: string[]; outra: boolean }>`SELECT nomes, outra FROM producao_alertas_de_alergia(${itens}::bigint[])`.execute(app)).rows;
+    expect(alertas).toHaveLength(1);
+    expect(alertas[0]!.nomes.join(" ").toLowerCase()).toMatch(/gl[uú]ten/);
+  });
+
+  it("conta sem Clube: o pedido leva a conta e nenhum ponto", async () => {
+    const b = await base("10");
+    const t = await novoTotem();
+    const c = await novaConta({ clube: false });
+    await conectar(t, c);
+    expect((await revisar(t, b.prato)).conta).toEqual({ pontos: 0 });
+    const p = await doPedido((await pagarNoTotem(totemDb, t, corpo(b.prato, 1, { comConta: true }), pixDoTotem)).cobrancaId);
+    expect(p).toMatchObject({ conta_id: c.contaId, clube_pontos: 0, versao: null });
+    await (await bancoPaga(p.txid!))();
+    expect(await movimentos(p.loja_pedido_id)).toEqual([]);
+  });
+
+  it("sem teto diário de pontos; acima de 3 pedidos do totem com pontos no dia, os sócios recebem UM alerta por conta", async () => {
+    const b = await base("20");
+    const t = await novoTotem();
+    const c = await novaConta();
+    await conectar(t, c);
+    const alertas = async () =>
+      (await sql<{ texto: string; para: string[] }>`SELECT texto, para_cargos AS para FROM aviso WHERE tipo = 'clube_totem_muitos_pedidos' AND dados ->> 'contaId' = ${String(c.contaId)}`.execute(db)).rows;
+    for (let i = 1; i <= 5; i++) {
+      const p = await doPedido((await pagarNoTotem(totemDb, t, corpo(b.prato, 1, { comConta: true }), pixDoTotem)).cobrancaId);
+      await (await bancoPaga(p.txid!))();
+      expect(await movimentos(p.loja_pedido_id)).toEqual([{ tipo: "ganho", pontos: 25 }]);
+      expect((await alertas()).length, `depois do pedido ${i}`).toBe(i <= 3 ? 0 : 1);
+    }
+    const [a] = await alertas();
+    expect(a!.texto).toContain(`conta nº ${c.contaId}`);
+    expect(a!.texto).not.toContain("Joana");
+    // Os cargos do banco são os que veem os membros do Clube (mudou um, mude o outro), e a central leva à lista de membros.
+    expect([...a!.para].sort()).toEqual(CARGOS.filter((x) => pode(x, "clube.ver_membros")).sort());
+    expect(destinoDoAviso("dono", "clube_totem_muitos_pedidos", "alerta", {}).destino).toMatchObject({ caminho: "/clube/membros" });
+    expect(destinoDoAviso("gerente", "clube_totem_muitos_pedidos", "alerta", {})).toEqual({ visivel: false, destino: null });
+  });
+});
+
+describe("a tela e o servidor concordam sobre a conta (H102)", () => {
+  it("a tela com conta e o servidor sem; a tela sem conta e o servidor com; a conexão sem o \"Sou eu\" não conta", async () => {
+    const b = await base("10");
+    const t = await novoTotem();
+    const c = await novaConta();
+    expect((await erroDe(pagarNoTotem(totemDb, t, corpo(b.prato, 1, { comConta: true }), pixDoTotem))).message).toBe(CONTA_SAIU_DO_TOTEM);
+    await conectar(t, c, { confirmar: false });
+    // Sem o "Sou eu": é como se não houvesse conta (o pedido sai sem ela).
+    const semConta = await doPedido((await pagarNoTotem(totemDb, t, corpo(b.prato, 1), pixDoTotem)).cobrancaId);
+    expect(semConta).toMatchObject({ conta_id: null, clube_pontos: 0, conexao: null });
+    await confirmarContaNoTotem(totemDb, t.token);
+    expect((await erroDe(pagarNoTotem(totemDb, t, corpo(b.prato, 1), pixDoTotem))).message).toBe(CONTA_ENTROU_NO_TOTEM);
+    // Nada ficou preso: o pedido recusado não reservou estoque (a transação voltou).
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE totem_id = ${t.id}`.execute(db)).rows[0]!.n).toBe(1);
+  });
+});
+
+describe("travas na ordem do plano: sem impasse (40P01) com a conexão mexendo durante o Pagar", () => {
+  it("Pagar com conta x Desconectar no celular x situação no totem x Sair x a conta indo para outro totem x a confirmação de outro pedido da conta", async () => {
+    const b = await base("60");
+    for (let rodada = 0; rodada < 6; rodada++) {
+      const t = await novoTotem();
+      const outro = await novoTotem();
+      const c = await novaConta();
+      await conectar(t, c);
+      // Um pedido da conta esperando o Pix, que será confirmado no meio do Pagar seguinte.
+      const anterior = await doPedido((await pagarNoTotem(totemDb, t, corpo(b.prato, 1, { comConta: true }), pixDoTotem)).cobrancaId);
+      const tratar = await bancoPaga(anterior.txid!);
+      const qrDoOutro = await qrDaContaNoTotem(totemDb, outro.token);
+      const mexer = [
+        () => desconectarDoTotemPeloCelular(loja, c.segredo),
+        () => situacaoDaContaNoTotem(totemDb, t.token, null),
+        () => desconectarContaDoTotem(totemDb, t.token, { motivo: "sair" }),
+        () => conectarContaAoTotem(loja, c.segredo, { codigo: qrDoOutro.codigo, totemRef: outro.ref }, { ip: ip() }),
+        () => conferirPagamentosOnline(worker, pixDoWorker, AGORA_NO_WORKER),
+      ];
+      const r = await Promise.allSettled([pagarNoTotem(totemDb, t, corpo(b.prato, 1, { comConta: true }), pixDoTotem), tratar(), mexer[rodada % mexer.length]!(), situacaoDaContaNoTotem(totemDb, t.token, null)]);
+      const pagar = r[0]!;
+      // O Pagar ou passa com a conta, ou é recusado com a frase de sempre (a conexão acabou antes dele); nunca impasse.
+      if (pagar.status === "fulfilled") expect((await doPedido(pagar.value.cobrancaId)).conta_id).toBe(c.contaId);
+      else expect((pagar.reason as Error).message, `rodada ${rodada}`).toBe(CONTA_SAIU_DO_TOTEM);
+      for (const x of r.slice(1)) expect(x.status === "rejected" ? String((x as PromiseRejectedResult).reason) : "ok", `rodada ${rodada}`).toBe("ok");
+      expect(await movimentos(anterior.loja_pedido_id)).toEqual([{ tipo: "ganho", pontos: 25 }]);
+      // Os pedidos esperando o Pix desta rodada saem (o estoque volta), para a próxima.
+      await conferirPagamentosOnline(worker, pixDoWorker, { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, margemDeExpiracaoSegundos: -3600, porVolta: 10_000 } });
+    }
+  });
+});
+
+describe("o banco recusa o servidor do totem adulterado (sabotagens no banco)", () => {
+  /**
+   * Monta um pedido do totem direto (sem o domínio, como um servidor adulterado) e grava o loja_pedido com o que for pedido.
+   * Desfaz sempre no fim (aceito: devolve "aceito"; recusado: a mensagem do banco).
+   */
+  async function gravarDireto(t: Totem, prato: number, extra: { conexao?: string | null; conta?: number | null; pontos?: number; versao?: number | null }) {
+    const ACEITO = "aceito";
+    try {
+      await db.transaction().execute(async (trx) => {
+        const ator = await atorDoTotemTecnico(trx, t.unidadeId);
+        const p = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, canal, aberto_por) VALUES (${t.unidadeId}, 'balcao', 'loja', ${ator.usuarioId}) RETURNING id`.execute(trx)).rows[0]!.id;
+        const linha = await travarPedido(trx, ator, p);
+        const r = await inserirItem(trx, t.unidadeId, linha, { pedidoId: p, produtoId: prato, quantidade: 1 }, { usuarioId: ator.usuarioId });
+        const preco = await calcularPrecoDoItem(trx, prato, "loja", {});
+        await sql`UPDATE pedido_item SET unitario_centavos = ${preco.unitarioCentavos}, total_centavos = ${preco.unitarioCentavos}, preco = ${JSON.stringify(preco)}::jsonb WHERE id = ${r.itemId}`.execute(trx);
+        await sql`INSERT INTO loja_pedido (pedido_id, chave, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, total_centavos, ponto_de_venda, totem_id,
+            totem_conexao_id, conta_id, clube_pontos, clube_pontos_versao_id)
+          VALUES (${p}, ${`totem-${randomUUID()}`}, 'retirada', ${preco.unitarioCentavos}, 0, 0, ${preco.unitarioCentavos}, 'totem', ${t.id},
+            ${extra.conexao ?? null}::bigint, ${extra.conta ?? null}::int, ${extra.pontos ?? 0}, ${extra.versao ?? null}::int)`.execute(trx);
+        await sql`SET CONSTRAINTS ALL IMMEDIATE`.execute(trx);
+        throw new Error(ACEITO);
+      });
+    } catch (e) {
+      return (e as Error).message;
+    }
+    return "?";
+  }
+  const conexaoAberta = async (t: Totem) =>
+    (await sql<{ id: string }>`SELECT id FROM totem_conta_conexao WHERE totem_id = ${t.id} AND encerrada_em IS NULL`.execute(db)).rows[0]?.id ?? null;
+  const ultimaConexao = async (t: Totem) => (await sql<{ id: string }>`SELECT id FROM totem_conta_conexao WHERE totem_id = ${t.id} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.id;
+
+  it("conta sem conexão, conexão sem \"Sou eu\", de outro totem, encerrada ou com outra conta: recusado; a certa passa e a conta vem dela", async () => {
+    const b = await base("10");
+    const t = await novoTotem();
+    const outro = await novoTotem();
+    const c = await novaConta();
+    const intrusa = await novaConta();
+    const v = await versaoVigente();
+    const SO_PELA_CONEXAO = /só entra no pedido do totem/;
+    // A conta sem a conexão.
+    expect(await gravarDireto(t, b.prato, { conta: c.contaId, pontos: 25, versao: v })).toMatch(SO_PELA_CONEXAO);
+    // Conexão sem o "Sou eu".
+    await conectar(t, c, { confirmar: false });
+    expect(await gravarDireto(t, b.prato, { conexao: await conexaoAberta(t), pontos: 25, versao: v })).toMatch(SO_PELA_CONEXAO);
+    await confirmarContaNoTotem(totemDb, t.token);
+    const certa = (await conexaoAberta(t))!;
+    // A conexão de outro totem; a certa com a conta de outra pessoa.
+    expect(await gravarDireto(outro, b.prato, { conexao: certa, pontos: 25, versao: v })).toMatch(SO_PELA_CONEXAO);
+    expect(await gravarDireto(t, b.prato, { conexao: certa, conta: intrusa.contaId, pontos: 25, versao: v })).toMatch(SO_PELA_CONEXAO);
+    // A certa: aceita (a conta vem da conexão, mesmo sem mandar).
+    expect(await gravarDireto(t, b.prato, { conexao: certa, pontos: 25, versao: v })).toBe("aceito");
+    // Os pontos errados (a mais, a menos, sem versão, zero com pontos esperados): recusados, exatos no totem.
+    for (const errado of [{ pontos: 26, versao: v }, { pontos: 24, versao: v }, { pontos: 25, versao: null }, { pontos: 0, versao: null }])
+      expect(await gravarDireto(t, b.prato, { conexao: certa, ...errado })).toMatch(/Pontos do Clube que não conferem/);
+    // Desconto continua recusado no pedido do totem (parte 2b).
+    expect(
+      await erroDoBanco(
+        sql`INSERT INTO loja_pedido (pedido_id, chave, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, desconto_tipo, total_centavos, ponto_de_venda, totem_id)
+          VALUES (1, ${`totem-${randomUUID()}`}, 'retirada', 100, 0, 10, 'funcionario', 90, 'totem', ${t.id})`.execute(db),
+      ),
+    ).toMatch(/loja_pedido_do_totem|desconto|check/i);
+    // Encerrada: recusada.
+    await desconectarContaDoTotem(totemDb, t.token, { motivo: "sair" });
+    expect(await gravarDireto(t, b.prato, { conexao: await ultimaConexao(t), pontos: 25, versao: v })).toMatch(SO_PELA_CONEXAO);
+    // A conexão no pedido online: recusada.
+    expect(
+      await erroDoBanco(
+        sql`INSERT INTO loja_pedido (pedido_id, chave, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, total_centavos, totem_conexao_id)
+          VALUES (1, ${`online-${randomUUID()}`}, 'retirada', 100, 0, 0, 100, ${certa}::bigint)`.execute(db),
+      ),
+    ).toMatch(/loja_pedido_conexao_so_no_totem/);
+  });
+});

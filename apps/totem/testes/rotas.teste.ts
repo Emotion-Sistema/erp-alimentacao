@@ -10,7 +10,14 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import {
   cadastrarTotem,
+  conectarContaAoTotem,
+  CONTA_SAIU_DO_TOTEM,
+  contaDaSessao,
+  enviadorSimulado,
+  entrarComCodigo,
+  pedirCodigoDeEntrada,
   ProvedorPixSimulado,
+  VERSAO_DO_ACEITE,
   registrarEntrada,
   revogarTotem,
   salvarCategoria,
@@ -20,7 +27,7 @@ import {
   salvarTipoDeProducao,
   type Ator,
 } from "@erp/dominio";
-import { atorDoCargo, bancoDeTeste, bancoDoTotem, prepararDados, zerarJanelaDoTotem } from "../../../packages/dominio/testes/apoio";
+import { atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoTotem, prepararDados, telefoneDeTeste, zerarJanelaDoTotem } from "../../../packages/dominio/testes/apoio";
 import * as api from "../servidor/rotas";
 
 let db: Banco;
@@ -92,6 +99,11 @@ const TODAS = (token: string | null) => [
   () => api.pagar(req("pagar", { metodo: "POST", corpo: { ...pedido(), chave: `totem-${randomUUID()}`, totalVistoCentavos: 2500 }, token })),
   () => api.pagamento(req("pagamento/1", { token }), "1"),
   () => api.cancelar(req("pagamento/1/cancelar", { metodo: "POST", corpo: {}, token }), "1"),
+  // A conta do app (PR T3b; ligadas na parte 2a).
+  () => api.contaQr(req("conta/qr", { metodo: "POST", corpo: {}, token })),
+  () => api.conta(req("conta", { token })),
+  () => api.contaConfirmar(req("conta/confirmar", { metodo: "POST", corpo: {}, token })),
+  () => api.contaSair(req("conta/sair", { metodo: "POST", corpo: { motivo: "sair" }, token })),
 ];
 
 describe("pareamento pela rota (T1a)", () => {
@@ -125,7 +137,7 @@ describe("toda rota começa por exigirTotem", () => {
         expect(await dados(r)).toEqual({ erro: "nao_autenticado", mensagem: "Este aparelho não está pareado como totem." });
       }
     const depois = Number((await sql<{ n: string }>`SELECT count(*) AS n FROM auditoria WHERE acao = 'totem.acesso'`.execute(db)).rows[0]!.n);
-    expect(depois - antes).toBe(10);
+    expect(depois - antes).toBe(TODAS(null).length * 2);
   });
 
   it("totem revogado: 401 em todas; de outra unidade: 403 em todas", async () => {
@@ -188,6 +200,56 @@ describe("o caminho inteiro pelas rotas", () => {
     } finally {
       api.usarBanco(() => totemDb);
     }
+  });
+});
+
+describe("a conta do app pelas rotas (PR T3b; ligadas na parte 2a)", () => {
+  it("QR (endereço da loja com o código depois do \"#\" e a imagem), situação, \"Sou eu\", revisar com a conta, pagar com a conta e sair", async () => {
+    const loja = await bancoDaLoja(db);
+    try {
+      await sql`DELETE FROM limite_tentativa WHERE chave LIKE 'totem_conta:%'`.execute(db);
+      const t = await parearPelaRota();
+      const ref = (await sql<{ ref: string }>`SELECT ref FROM totem WHERE id = ${t.id}`.execute(db)).rows[0]!.ref;
+      const q = await dados(await api.contaQr(req("conta/qr", { metodo: "POST", corpo: {}, token: t.token })));
+      // Sem ENDERECO_DA_LOJA: o do totem com "loja." no lugar de "totem." (homologação). O código só depois do "#" (H70).
+      expect(q.endereco).toMatch(/^https:\/\/loja\.local\/totem#[A-Za-z0-9_-]{43}$/);
+      expect(q).toMatchObject({ codigoId: expect.stringMatching(/^[0-9]+$/), qrImagem: expect.stringMatching(/^data:image\/png;base64,/) });
+      expect(Object.keys(q).sort()).toEqual(["agora", "codigoId", "endereco", "expiraEm", "qrImagem"]);
+      expect(await dados(await api.conta(req(`conta?codigo=${q.codigoId as string}`, { token: t.token })))).toMatchObject({ estado: "aguardando" });
+      // O celular (a loja) conecta; o totem pergunta "Você é ...?" e a pessoa confirma.
+      const email = `rotas.totem.${sufixo}.${ips}@exemplo.com`;
+      const { codigoDeTeste } = await pedirCodigoDeEntrada(loja, { email }, enviadorSimulado);
+      const e = await entrarComCodigo(loja, { email, codigo: codigoDeTeste, cadastro: { nome: `Bia Rotas ${sufixo}`, telefone: telefoneDeTeste(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
+      if (!e.entrou) throw new Error("não entrou");
+      expect((await contaDaSessao(loja, e.segredo))!.contaId).toBeGreaterThan(0);
+      await conectarContaAoTotem(loja, e.segredo, { codigo: (q.endereco as string).split("#")[1], totemRef: ref }, { ip: "203.0.113.9" });
+      expect(await dados(await api.conta(req("conta", { token: t.token })))).toEqual({ estado: "confirmar", primeiroNome: "Bia" });
+      expect(await dados(await api.contaConfirmar(req("conta/confirmar", { metodo: "POST", corpo: {}, token: t.token })))).toEqual({ estado: "conectado", conta: { primeiroNome: "Bia", pontos: null } });
+      // Sem Clube: a conta entra no pedido, sem pontos.
+      expect(await dados(await api.revisar(req("revisar", { metodo: "POST", corpo: pedido(), token: t.token })))).toMatchObject({ conta: { pontos: 0 } });
+      const pago = await api.pagar(req("pagar", { metodo: "POST", corpo: { ...pedido(), chave: `totem-${randomUUID()}`, totalVistoCentavos: 2500, comConta: true }, token: t.token }));
+      expect(pago.status).toBe(200);
+      const cob = await dados(pago);
+      expect(JSON.stringify(cob)).not.toMatch(/conta|Bia/i);
+      await api.cancelar(req(`pagamento/${String(cob.cobrancaId)}/cancelar`, { metodo: "POST", corpo: {}, token: t.token }), String(cob.cobrancaId));
+      expect(await dados(await api.contaSair(req("conta/sair", { metodo: "POST", corpo: { motivo: "sair" }, token: t.token })))).toEqual({ desconectou: true });
+      // Depois de sair: a tela que ainda acha que tem conta é recusada com a frase certa (409).
+      const r = await api.pagar(req("pagar", { metodo: "POST", corpo: { ...pedido(), chave: `totem-${randomUUID()}`, totalVistoCentavos: 2500, comConta: true }, token: t.token }));
+      expect(r.status).toBe(409);
+      expect(await dados(r)).toEqual({ erro: "conflito", mensagem: CONTA_SAIU_DO_TOTEM });
+      // Motivo desconhecido e sem origem: recusados.
+      expect((await api.contaSair(req("conta/sair", { metodo: "POST", corpo: { motivo: "qualquer" }, token: t.token }))).status).toBe(400);
+      expect((await api.contaQr(req("conta/qr", { metodo: "POST", corpo: {}, token: t.token, origem: null }))).status).toBe(403);
+    } finally {
+      await loja.destroy();
+    }
+  });
+
+  it("o endereço da loja: ENDERECO_DA_LOJA vale; sem ele e fora de totem.<domínio>, \"Tenho o app\" fica indisponível", () => {
+    const r = new Request("http://10.0.0.5:3003/api/totem/conta/qr", { headers: { host: "10.0.0.5:3003" } });
+    expect(api.enderecoDaLojaParaOTotem(r, { ENDERECO_DA_LOJA: "https://loja.exemplo.com.br/qualquer" })).toBe("https://loja.exemplo.com.br");
+    expect(() => api.enderecoDaLojaParaOTotem(r, {})).toThrow(/não está disponível/);
+    expect(api.enderecoDaLojaParaOTotem(new Request("https://totem.exemplo.com.br/x", { headers: { host: "totem.exemplo.com.br" } }), {})).toBe("https://loja.exemplo.com.br");
   });
 });
 

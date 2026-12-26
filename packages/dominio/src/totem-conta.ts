@@ -1,6 +1,8 @@
 /**
  * Totem de autoatendimento, PR T3b (primeira parte): a conta do app ligada ao totem (decisão 0066, adendo H11 a H16;
- * hipóteses H70 a H77; migração 0124). Só a conexão: desconto, pontos no pedido e carrinho único vêm nos próximos PRs.
+ * hipóteses H70 a H77; migração 0124). Parte 2a (migração 0141, H100 a H109): as entradas da conta conectada e confirmada
+ * (`entradasDaContaNoTotem`) e os pontos do pedido (`pontosNoTotem`); o desconto, a troca de pontos e o carrinho único vêm
+ * nas partes 2b e 2c.
  *
  * Lado do totem (papel de banco `erp_totem`; o token do aparelho vem do cookie `COOKIE_DO_TOTEM`; toda função começa por
  * `exigirTotem`, que recusa totem revogado, token inventado e de outra unidade e registra a recusa):
@@ -12,7 +14,7 @@
  *   - confirmarContaNoTotem: "Sou eu" (H78). Antes disso a conexão não vale: quem fotografou o QR na fila e conectou a própria
  *     conta primeiro não entra no pedido de outra pessoa ("Não sou eu" desconecta, com o motivo gravado);
  *   - desconectarContaDoTotem: "Sair", 90 s sem toque, cancelar, pagar (H16), "Não sou eu" (H78) e o totem que reinicia.
- * Rotas do app do totem (ficam prontas para quando ele falar com o servidor; hoje a tela usa a fonte fictícia), todas com o
+ * Rotas do app do totem (apps/totem/servidor/rotas.ts, ligadas no PR T3b parte 2a; a fonte real as usa), todas com o
  * cookie do aparelho, conferirOrigem, corpo pequeno, sem cache e o limite de requisições POR APARELHO (todos os totens saem
  * pelo mesmo IP; H37):
  *   POST /api/totem/conta/qr          → qrDaContaNoTotem; responde { codigoId, endereco, expiraEm, agora } (o endereço do QR é
@@ -34,6 +36,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { contaDaSessao } from "./cliente-conta";
+import { pontosDoPagamentoDaConta, regrasDaLinha, type EntradasDaConta, type LinhaDasRegras } from "./desconto-da-conta";
 import { ErroDeRegra } from "./erros";
 import { reservarTentativa, resumoCurto } from "./limite-tentativa";
 import { validar } from "./loja-online-esquemas";
@@ -167,6 +170,54 @@ export async function desconectarContaDoTotem(db: Banco, token: unknown, dados: 
   await exigirTotem(db, token, { ip: opcoes.ip });
   const r = await semImpasse(async () => (await sql<{ ok: boolean }>`SELECT totem_conta_encerrar(${hashToken(token as string)}, ${d.motivo}) AS ok`.execute(db)).rows[0]!);
   return { desconectou: r.ok };
+}
+
+// ---------------------------------------------------------------- entradas e pontos (PR T3b parte 2a, migração 0141)
+
+/** As entradas da conta conectada e confirmada no totem, com o número da conexão (o que vai no pedido; nunca o da conta). */
+export type EntradasDaContaNoTotem = EntradasDaConta & { conexaoId: string };
+
+/**
+ * O que a conta conectada tem direito agora, pela função estreita do banco (o papel do totem não lê conta, Clube nem
+ * funcionário): só para a conexão aberta e confirmada ("Sou eu", H78) deste totem; sem ela, nulo. `travar` (só dentro da
+ * transação do "Pagar", em READ COMMITTED): as travas na ordem do plano (a da conta, a linha do totem FOR SHARE e as regras
+ * do Clube) e a releitura depois delas. Recebe o resumo do token (o totem já conferido por `exigirTotem`).
+ */
+export async function entradasDaContaNoTotem(db: Banco, tokenResumo: string, opcoes: { travar: boolean }): Promise<EntradasDaContaNoTotem | null> {
+  const r = (
+    await sql<
+      LinhaDasRegras & {
+        conexao_id: string;
+        membro: boolean;
+        em_servico: boolean;
+        funcionario: boolean;
+        funcionario_vale: boolean;
+        funcionario_porcento: number;
+        dia: number | null;
+        hora: string | null;
+      }
+    >`SELECT conexao_id, membro, em_servico, funcionario, funcionario_vale, funcionario_porcento, versao_id, ligado, desconto_pb, todas_as_categorias,
+        categorias, teto_desconto_centavos, pontos_por_real, pontos_validade_meses, horarios, dia, hora
+      FROM totem_conta_entradas(${tokenResumo}, ${opcoes.travar})`.execute(db)
+  ).rows[0];
+  if (!r) return null;
+  return {
+    conexaoId: String(r.conexao_id),
+    funcionario: r.funcionario ? { vale: r.funcionario_vale, porcento: r.funcionario_porcento } : null,
+    membro: r.membro,
+    emServico: r.em_servico,
+    regras: regrasDaLinha(r),
+    momento: r.dia !== null && r.hora !== null ? { dia: r.dia, hora: r.hora } : null,
+  };
+}
+
+/**
+ * Os pontos que o pedido do totem dá (H14): os do Clube para o membro ativo, menos para quem está em serviço (decisão do
+ * responsável, 26/12/2026, item 2: funcionário de turno tem o desconto de funcionário, mas não o Clube nem os pontos). Sem
+ * teto diário (item 3; acima de 3 pedidos no dia os sócios recebem um alerta, pelo banco). Nulo: não dá pontos.
+ */
+export function pontosNoTotem(e: EntradasDaConta, totalCentavos: number): { pontos: number; versaoId: number } | null {
+  return e.emServico ? null : pontosDoPagamentoDaConta(e, totalCentavos);
 }
 
 // ---------------------------------------------------------------- celular (loja, papel erp_loja)

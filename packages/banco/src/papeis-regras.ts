@@ -269,6 +269,9 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE EXECUTE ON FUNCTION totem_conta_sessao(text), totem_conta_arrumar(integer, timestamptz), totem_conta_codigo_novo(text, bytea),
       totem_conta_situacao(text, bigint), totem_conta_encerrar(text, text), totem_conta_previa(text, text), totem_conta_conectar(text, text, uuid),
       totem_conta_do_celular(text), totem_conta_sair_celular(text), totem_conta_confirmar(text) FROM erp_app, erp_worker;
+    -- Migração 0141 (PR T3b parte 2a): as entradas da conta conectada ao totem são só do papel do totem (FUNCOES_DO_TOTEM); a regra
+    -- "a conexão vale agora", só das funções do banco.
+    REVOKE EXECUTE ON FUNCTION totem_conta_entradas(text, boolean), totem_conta_conexao_vale(totem_conta_conexao, timestamptz) FROM erp_app, erp_worker;
     -- Migração 0133 (Portão 3, M1): os dados pessoais da conta e do Clube pela sessão do aparelho são só da loja
     -- (FUNCOES_DA_LOJA). A gestão e o worker continuam lendo e gravando como antes, sem estas funções.
     REVOKE EXECUTE ON FUNCTION ${FUNCOES_DA_SESSAO_DA_LOJA.join(", ")} FROM erp_app, erp_worker;
@@ -595,6 +598,8 @@ export function permissoesDaLoja(): string {
  *     worker), o caixa, o financeiro, a auditoria (só pela função), as sessões, a conta do cliente, o Clube, o convênio e os
  *     segredos. Os gatilhos da 0120 recusam o que o papel do totem não pode, mesmo nas tabelas que ele grava.
  *   - A conta do app no totem (migração 0124, PR T3b): o QR da conta, a situação da conexão e desconectar, por funções estreitas.
+ *     Parte 2a (migração 0141): as entradas da conta conectada e confirmada (totem_conta_entradas) e, no loja_pedido, só o
+ *     número da conexão e os pontos (a conta, o banco preenche pela conexão; o totem continua sem ler a conta).
  *   - A batida (migração 0121, PR T1b): `totem_batimento`, pelo resumo do token; grava só a última conexão do próprio totem,
  *     no máximo uma vez a cada 20 s.
  * Nada de tabela temporária. Tabela nova que o totem precise usar entra AQUI (e no teste `totem-pedido.teste.ts`).
@@ -673,7 +678,12 @@ export const TABELAS_DO_TOTEM = {
     estoque_reserva: { inserir: ["rodada_id", "expira_em", "por"], mudar: ["expira_em"], ler: true },
     estoque_reserva_linha: { inserir: null, ler: true },
     estoque_reserva_fim: { inserir: ["reserva_id", "situacao", "por"], ler: true },
-    loja_pedido: { inserir: ["pedido_id", "chave", "receber", "subtotal_centavos", "taxa_entrega_centavos", "desconto_centavos", "total_centavos", "ponto_de_venda", "totem_id"] },
+    // A conta do app (migração 0141, PR T3b parte 2a): o totem grava só o número da conexão confirmada e os pontos; a conta, o
+    // banco preenche pela conexão (o totem não escreve nem lê o número da conta).
+    loja_pedido: {
+      inserir: ["pedido_id", "chave", "receber", "subtotal_centavos", "taxa_entrega_centavos", "desconto_centavos", "total_centavos", "ponto_de_venda", "totem_id",
+        "totem_conexao_id", "clube_pontos", "clube_pontos_versao_id"],
+    },
     loja_pagamento: { inserir: ["loja_pedido_id", "forma", "provedor", "valor_centavos"], mudar: ["estado", "txid", "copia_e_cola", "expira_em", "motivo", "encerrado_em"] },
     pix_simulador_cobranca: { inserir: ["txid", "valor_centavos", "expira_em"], ler: true },
   } as Record<string, { inserir?: string[] | null; mudar?: string[] | null; ler?: boolean }>,
@@ -695,6 +705,9 @@ export const FUNCOES_DO_TOTEM: string[] = [
   "totem_conta_encerrar(text, text)",
   // H78 (revisão do PR 442, M1): "Sou eu" na pergunta da conexão que chegou.
   "totem_conta_confirmar(text)",
+  // As entradas da conta conectada e confirmada (migração 0141, PR T3b parte 2a): membro, em serviço, funcionário, as regras do
+  // Clube e o momento da unidade; nunca o número da conta, o nome, o contato ou o saldo. Com as travas do "Pagar".
+  "totem_conta_entradas(text, boolean)",
   // O pedido (migração 0120): o autor técnico do totem (sem ler o cadastro da equipe) e a conferência do pedido do totem,
   // que o gatilho do loja_pedido chama (SECURITY DEFINER: lê o cadastro dos totens, que o papel não lê).
   "totem_autor_tecnico()",

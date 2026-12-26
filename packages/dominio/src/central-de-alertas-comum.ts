@@ -194,6 +194,9 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   clube_comanda_teto: { icone: "pessoa", titulo: "Comanda do Clube recusada (limite do dia)", comoSai: "mao", destinos: [COMANDAS_DO_CLUBE] },
   // Clube no QR da mesa (parte 5e; M2 da revisão do PR 419): uma conta ligada a alguém da equipe usou o Clube fora do serviço.
   clube_mesa_funcionario: { icone: "pessoa", titulo: "Conta de funcionário usou o Clube na mesa", comoSai: "mao", destinos: [COMANDAS_DO_CLUBE] },
+  // Clube no totem (PR T3b parte 2a, migração 0141): sem teto diário de pontos; acima de 3 pedidos do totem com pontos no mesmo
+  // dia, um alerta por conta (decisão do responsável, 26/12/2026, item 3). Gravado pelo banco, no ganho.
+  clube_totem_muitos_pedidos: { icone: "pessoa", titulo: "Muitos pedidos do totem com pontos hoje", comoSai: "mao", destinos: [{ texto: "Ver membros", caminho: "/clube/membros", exige: ["clube.ver_membros"] }] },
   codigo_bloqueado: { icone: "pessoa", titulo: "Código pessoal bloqueado", comoSai: "mao", destinos: [{ texto: "Ver", caminho: "/funcionarios", exige: ["usuarios.ver"] }] },
   // H5 da decisão 0011: alguém mexeu (ou tentou mexer) num sócio investidor ou deu esse cargo. Vai a cada sócio
   // investidor e à pessoa mexida, com qualquer cargo com que ela entre; sem tela de destino (o que fazer está no texto).

@@ -199,6 +199,11 @@ export type RevisaoDoPedido = {
   quantidadeDeItens: number;
   previsao: PrevisaoDaCozinha;
   podePagar: boolean;
+  /**
+   * Os pontos do Clube que este pedido dá quando for pago (PR T3b parte 2a, H14): só com a conta do app conectada e confirmada
+   * ("Sou eu"); 0 quando a conta não é do Clube (ou a pessoa está em serviço); nulo sem conta. O servidor calcula.
+   */
+  pontos: number | null;
 };
 
 export type CobrancaPix = {
@@ -287,8 +292,11 @@ export interface FonteDoTotem {
   /** H90/H97: as mesas (e se há bancada) da unidade do totem, para o "Comer aqui". Sem nenhuma, o totem não pergunta. */
   mesasDaUnidade(): Promise<LugaresDaUnidade>;
   revisar(pedido: PedidoDoTotem): Promise<RevisaoDoPedido>;
-  /** O total que a tela mostrou vai junto só para conferir (o servidor nunca cobra por ele). */
-  pagarComPix(pedido: PedidoDoTotem, totalVistoCentavos: number): Promise<CobrancaPix>;
+  /**
+   * O total que a tela mostrou vai junto só para conferir (o servidor nunca cobra por ele). `comConta`: a tela mostra a conta do
+   * app conectada (o servidor recusa se não for o que ele vê: a pessoa nunca paga com uma conta diferente da que viu; H102).
+   */
+  pagarComPix(pedido: PedidoDoTotem, totalVistoCentavos: number, comConta?: boolean): Promise<CobrancaPix>;
   situacaoDoPagamento(cobrancaId: string): Promise<SituacaoDoPagamento>;
   /** Cancelar o pedido (Recomeçar, Cancelar, inatividade). Com cobrança aberta, ela é cancelada. */
   cancelar(cobrancaId: string | null): Promise<void>;
