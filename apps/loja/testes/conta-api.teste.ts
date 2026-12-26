@@ -8,7 +8,13 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
+  AVISO_DO_FUSIVEL_DO_CODIGO,
+  CHAVE_DO_ENVIO_DE_TODOS,
+  chaveDoEnvioDaRede,
   cpfFicticio, criarUsuario,
+  MUITOS_CODIGOS_AGORA,
+  MUITOS_CODIGOS_DESTA_REDE,
+  TETOS_DO_ENVIO_DO_CODIGO,
   ENTRADAS_POR_EMAIL,
   enviadorSimulado,
   gerarMeuCodigoDaLoja,
@@ -202,6 +208,122 @@ describe("limites e convênio pela API", () => {
       expect(outroIp).toBe(200);
     } finally {
       Object.assign(conta.LIMITES_DA_CONTA.ver, original);
+      if (antes === undefined) delete process.env.CONFIAR_PROXY;
+      else process.env.CONFIAR_PROXY = antes;
+    }
+  });
+
+  it("B5 (Portão 3, parte A, revisão do PR 486): o corpo inválido e a repetição não gastam os tetos do envio; a rede (IPv6 por /56) antes do de todos; o fusível avisa o gestor uma vez", async () => {
+    expect(conta.LIMITES_DA_CONTA.codigo.todos).toBe(0);
+    expect(TETOS_DO_ENVIO_DO_CODIGO).toEqual({ rede: 10, todos: 100 });
+    const antes = process.env.CONFIAR_PROXY;
+    process.env.CONFIAR_PROXY = "1";
+    const rodada = Math.floor(Math.random() * 200) + 20;
+    const ip = (n: number) => `10.${rodada}.9.${n}`;
+    const email = () => `api.${s}.b5.${randomUUID().slice(0, 6)}@exemplo.com`;
+    const pedir = (deIp: string, corpo: unknown = { email: email() }) => agir("codigo", { ip: deIp, corpo });
+    const JANELA = sql`date_bin(interval '10 minutes', now(), timestamptz '2000-01-01 00:00:00+00')`;
+    const contagem = async (chave: string) =>
+      (await sql<{ c: number }>`SELECT coalesce(max(contagem), 0)::int AS c FROM limite_tentativa WHERE chave = ${chave} AND janela = ${JANELA}`.execute(db)).rows[0]!.c;
+    const linhasDoMinuto = async () => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM limite_publico WHERE chave = 'cliente:codigo:todos'`.execute(db)).rows[0]!.n;
+    const alertas = async () => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = ${AVISO_DO_FUSIVEL_DO_CODIGO} AND criado_em >= ${JANELA}`.execute(db)).rows[0]!.n;
+    // Começa um contador da janela num valor e devolve como volta ao que era, para não barrar os outros testes.
+    const voltar: (() => Promise<unknown>)[] = [];
+    async function contadorEm(chave: string, valor: number) {
+      const antigo = await contagem(chave);
+      await sql`INSERT INTO limite_tentativa (chave, janela, contagem) VALUES (${chave}, ${JANELA}, ${valor})
+        ON CONFLICT (chave, janela) DO UPDATE SET contagem = ${valor}`.execute(db);
+      voltar.push(() => sql`UPDATE limite_tentativa SET contagem = ${antigo} WHERE chave = ${chave} AND janela = ${JANELA}`.execute(db));
+    }
+    try {
+      await naMesmaJanela(db, ["10min"], async () => {
+        // 1. A sonda do revisor: 30 corpos inválidos, cada um de uma rede, não gastam nada (nem o fusível do minuto).
+        const todosAntes = await contagem(CHAVE_DO_ENVIO_DE_TODOS);
+        // Cada um com um texto diferente: o limite por e-mail da rota (3 por minuto) só barra o mesmo texto.
+        const invalidos = (i: number) => [{}, { email: `x${i}` }, { email: i }, { email: `a${i}@b` }, { email: email(), extra: 1 }, { email: `a\u200Bb${i}@exemplo.com` }][i % 6];
+        for (let i = 0; i < 30; i++) expect((await pedir(ip(100 + i), invalidos(i))).status, `inválido ${i}`).toBe(400);
+        expect(await contagem(CHAVE_DO_ENVIO_DE_TODOS)).toBe(todosAntes);
+        for (let i = 0; i < 30; i++) expect(await contagem(chaveDoEnvioDaRede(ip(100 + i)))).toBe(0);
+        expect(await linhasDoMinuto()).toBe(0);
+        // 2. A repetição barrada no teto do e-mail (3 por minuto) não gasta: 4 pedidos do mesmo e-mail, 3 envios.
+        const repetido = email();
+        const st = [];
+        for (let i = 0; i < 4; i++) st.push((await pedir(ip(200 + i), { email: repetido })).status);
+        expect(st).toEqual([200, 200, 200, 429]);
+        expect(await contagem(CHAVE_DO_ENVIO_DE_TODOS)).toBe(todosAntes + 3);
+        // 3. A rede no teto: barrada (429) antes do de todos, que não muda; outra rede segue.
+        await contadorEm(chaveDoEnvioDaRede(ip(1)), TETOS_DO_ENVIO_DO_CODIGO.rede);
+        const todosNaRede = await contagem(CHAVE_DO_ENVIO_DE_TODOS);
+        const barrada = await pedir(ip(1));
+        expect(barrada.status).toBe(429);
+        expect((await barrada.json()).mensagem).toBe(MUITOS_CODIGOS_DESTA_REDE);
+        expect(await contagem(CHAVE_DO_ENVIO_DE_TODOS)).toBe(todosNaRede);
+        expect((await pedir(ip(2))).status).toBe(200);
+        // 4. IPv6 pela faixa /56: dois /64 da mesma casa dividem o teto; outra /56 segue.
+        const casa = `2001:db8:${rodada.toString(16)}:1200`;
+        await contadorEm(chaveDoEnvioDaRede(`2001:db8:${rodada.toString(16)}:1200::/56`), TETOS_DO_ENVIO_DO_CODIGO.rede);
+        expect((await pedir(`${casa}::1`)).status).toBe(429);
+        expect((await pedir(`2001:db8:${rodada.toString(16)}:12ff::1`)).status).toBe(429);
+        expect((await pedir(`2001:db8:${rodada.toString(16)}:1300::1`)).status).toBe(200);
+        // 5. O fusível de todos: barrado de qualquer rede, e os gestores recebem UM alerta na janela.
+        await contadorEm(CHAVE_DO_ENVIO_DE_TODOS, TETOS_DO_ENVIO_DO_CODIGO.todos);
+        for (const n of [3, 4]) {
+          const r = await pedir(ip(n));
+          expect(r.status).toBe(429);
+          expect((await r.json()).mensagem).toBe(MUITOS_CODIGOS_AGORA);
+        }
+        expect(await alertas()).toBe(1);
+        const alerta = await sql<{ prioridade: string; para_cargos: string[] }>`SELECT prioridade, para_cargos FROM aviso WHERE tipo = ${AVISO_DO_FUSIVEL_DO_CODIGO} ORDER BY id DESC LIMIT 1`.execute(db);
+        expect(alerta.rows[0]).toMatchObject({ prioridade: "urgente", para_cargos: expect.arrayContaining(["dono", "gerente_geral"]) });
+      });
+    } finally {
+      for (const v of voltar.reverse()) await v();
+      if (antes === undefined) delete process.env.CONFIAR_PROXY;
+      else process.env.CONFIAR_PROXY = antes;
+    }
+  });
+
+  it("B5 (revisão do PR 486, 2ª rodada): o código que não saiu vence na hora, não ocupa vaga e não gasta o teto do e-mail: a pessoa ainda entra com o código que recebeu", async () => {
+    const antes = process.env.CONFIAR_PROXY;
+    process.env.CONFIAR_PROXY = "1";
+    const rodada = Math.floor(Math.random() * 200) + 20;
+    const email = `api.${s}.b5b.${randomUUID().slice(0, 6)}@exemplo.com`;
+    const JANELA = sql`date_bin(interval '10 minutes', now(), timestamptz '2000-01-01 00:00:00+00')`;
+    const tetoDoEmail = async () =>
+      (await sql<{ c: number }>`SELECT coalesce(max(contagem), 0)::int AS c FROM limite_tentativa WHERE chave = ${`codigo:em:${resumoCurtoDoEmail(email)}`}
+        AND janela = date_trunc('hour', now())`.execute(db)).rows[0]!.c;
+    let voltar: (() => Promise<unknown>) | null = null;
+    try {
+      await naMesmaJanela(db, ["10min", "hora"], async () => {
+        // 1. O código A chega (o simulador devolve o código na resposta) e o aparelho ganha o cookie do código.
+        const a = await agir("codigo", { ip: `10.${rodada}.11.1`, corpo: { email } });
+        expect(a.status).toBe(200);
+        const codigoA = (await a.json()).codigoDeTeste as string;
+        const cookieDoCodigo = a.headers.get("set-cookie")!.split(";")[0]!;
+        expect(await tetoDoEmail()).toBe(1);
+        // 2. O fusível de todos dispara, e a pessoa pede de novo 2 vezes no mesmo aparelho: 429 nas duas.
+        const antigo = (await sql<{ c: number }>`SELECT coalesce(max(contagem), 0)::int AS c FROM limite_tentativa WHERE chave = ${CHAVE_DO_ENVIO_DE_TODOS} AND janela = ${JANELA}`.execute(db)).rows[0]!.c;
+        await sql`INSERT INTO limite_tentativa (chave, janela, contagem) VALUES (${CHAVE_DO_ENVIO_DE_TODOS}, ${JANELA}, ${TETOS_DO_ENVIO_DO_CODIGO.todos})
+          ON CONFLICT (chave, janela) DO UPDATE SET contagem = ${TETOS_DO_ENVIO_DO_CODIGO.todos}`.execute(db);
+        voltar = () => sql`UPDATE limite_tentativa SET contagem = ${antigo} WHERE chave = ${CHAVE_DO_ENVIO_DE_TODOS} AND janela = ${JANELA}`.execute(db);
+        for (const n of [2, 3]) expect((await agir("codigo", { ip: `10.${rodada}.11.${n}`, cookie: cookieDoCodigo, corpo: { email } })).status).toBe(429);
+        // Os dois que não saíram: gravados, mas já vencidos (nada apagado); o teto do e-mail não foi gasto.
+        const linhas = await sql<{ vencido: boolean }>`SELECT expira_em <= now() AS vencido FROM cliente_codigo
+          WHERE email_resumo = sha256(convert_to(${`email:${email}`}, 'UTF8')) ORDER BY id`.execute(db);
+        expect(linhas.rows.map((x) => x.vencido)).toEqual([false, true, true]);
+        expect(await tetoDoEmail()).toBe(1);
+        await voltar();
+        voltar = null;
+        // 3. Entra com o código A, no mesmo aparelho.
+        const r = await agir("entrar", {
+          cookie: cookieDoCodigo,
+          corpo: { email, codigo: codigoA, cadastro: { nome: "Cliente B5", telefone: "32999993333", aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } },
+        });
+        expect(r.status, await r.clone().text()).toBe(200);
+        expect((await r.json()).entrou).toBe(true);
+      });
+    } finally {
+      if (voltar) await (voltar as () => Promise<unknown>)();
       if (antes === undefined) delete process.env.CONFIAR_PROXY;
       else process.env.CONFIAR_PROXY = antes;
     }

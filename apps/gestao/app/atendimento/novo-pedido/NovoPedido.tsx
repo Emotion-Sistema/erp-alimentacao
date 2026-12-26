@@ -44,6 +44,7 @@ import { ClientesDaMesa, ConferirCliente } from "./ClientesDaMesa";
 import { ClubeNaComanda } from "./ClubeNaComanda";
 import type { MembroNaMesa } from "@erp/dominio";
 import { EscolherItem, type ItemEscolhido } from "./EscolherItem";
+import { usarOrdemDasLeituras } from "../../usar-ordem-das-leituras";
 
 /** Texto do selo de cada situação (nulo = sem selo). */
 export function textoDaSituacao(p: Pick<ItemDoCardapio, "situacao" | "voltaAs">): string | null {
@@ -229,11 +230,15 @@ export function NovoPedido({
     [buscarDaMesa, usarPedido],
   );
 
+  const novaLeitura = usarOrdemDasLeituras();
   const recarregar = useCallback(
     async (id: number) => {
+      const vale = novaLeitura();
       const r = await chamar<ComandaDoPedido>(`/api/pedidos/comanda?id=${id}`);
       // Resposta de um pedido que já não é o da tela (a tela voltou à mesa, ou abriu outro): não vale mais.
       if (id !== pedidoAtual.current) return;
+      // Lançar o primeiro item faz duas leituras juntas: a mais antiga (a comanda ainda vazia) pode chegar por último.
+      if (!vale()) return;
       // Mesa: o pedido fechou (ou não existe mais para quem só lança): volta a procurar a comanda aberta da mesa.
       if (daMesa && (r.status === 404 || (r.ok && r.dados?.fechado))) return procurarNaMesa(true);
       if (r.ok && r.dados) {
@@ -244,7 +249,7 @@ export function NovoPedido({
       else if (r.status !== 0) setErro(r.mensagem);
       setCarregandoComanda(false);
     },
-    [daMesa, procurarNaMesa],
+    [daMesa, procurarNaMesa, novaLeitura],
   );
 
   useEffect(() => {

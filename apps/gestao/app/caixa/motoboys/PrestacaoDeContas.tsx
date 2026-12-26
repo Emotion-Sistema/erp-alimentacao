@@ -22,6 +22,7 @@ import { chamar } from "../../chamar";
 import { diaEHoraNaLoja, horaNaLoja } from "../../formatar";
 import { JanelaModal, usarPedirFechar } from "../../cadastros/JanelaModal";
 import { DinheiroDosClientes, LinhaDoRecebimento } from "./DinheiroDosClientes";
+import { usarOrdemDasLeituras } from "../../usar-ordem-das-leituras";
 
 const A_CADA_MS = 10_000;
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
@@ -32,13 +33,16 @@ export function PrestacaoDeContas() {
   const [ok, setOk] = useState("");
   const [aberta, setAberta] = useState<{ motoboy: MotoboyParaPrestar; modo: ModoDaPrestacao; saidaId: number | null } | null>(null);
 
+  const novaLeitura = usarOrdemDasLeituras();
   const recarregar = useCallback(async () => {
+    const vale = novaLeitura();
     const r = await chamar<TelaDaPrestacao>("/api/caixa/prestacao");
+    if (!vale()) return;
     if (r.ok && r.dados) {
       setDados(r.dados);
       setErro("");
     } else setErro(r.mensagem);
-  }, []);
+  }, [novaLeitura]);
   useEffect(() => {
     void recarregar();
     const t = setInterval(() => void recarregar(), A_CADA_MS);

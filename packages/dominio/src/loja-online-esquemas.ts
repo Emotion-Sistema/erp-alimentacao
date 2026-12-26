@@ -6,6 +6,7 @@ import { z } from "zod";
 import { ErroDeRegra } from "./erros";
 import { QUANTIDADE_POR_LINHA } from "./loja-online-comum";
 import { esquemaEscolha } from "./pedidos";
+import { semInvisiveis } from "./texto-invisivel";
 
 const MAIOR_ID = 2_147_483_647;
 
@@ -15,7 +16,8 @@ export function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
   return r.data;
 }
 
-export const semControle = (v: string) => !/\p{Cc}/u.test(v);
+/** Sem caractere de controle, invisível nem de direção (Portão 3, B3): a mesma conferência da mesa e do totem. */
+export const semControle = semInvisiveis;
 export const id = (mensagem: string) => z.number({ error: mensagem }).int(mensagem).positive(mensagem).max(MAIOR_ID, mensagem);
 export const texto = (rotulo: string, min: number, max: number) =>
   z
@@ -93,6 +95,9 @@ export const esquemaEmail = z
   .toLowerCase()
   .max(120, "E-mail: no máximo 120 letras.")
   .regex(/^[^@\s\p{Cc}]+@[^@\s\p{Cc}]+\.[^@\s\p{Cc}]+$/u, "E-mail inválido: confira (ex.: nome@exemplo.com).")
+  // Sem caractere invisível nem de direção (Portão 3, B3, revisão do PR 486): o mesmo e-mail com um "largura zero" no meio
+  // seria outra conta e outro limite por e-mail.
+  .refine(semInvisiveis, "E-mail inválido: confira (ex.: nome@exemplo.com).")
   .refine((v) => v.length >= 6, "E-mail inválido: confira (ex.: nome@exemplo.com).");
 
 /** Telefone com DDD: guarda só os números (10 ou 11). */

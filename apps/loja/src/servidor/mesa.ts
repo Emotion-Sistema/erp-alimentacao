@@ -20,6 +20,7 @@ import {
   chaveDoLimite,
   encerrarPelaMesa,
   entrarNaMesa,
+  exigirFormatoDoQr,
   lancarPelaMesa,
   limitarRequisicoes,
   mudarPelaMesa,
@@ -110,17 +111,22 @@ type Acao = (db: Banco, codigo: string, segredo: string | null, req: Request) =>
 export const LIMITES_DA_MESA = {
   // 30 leituras por minuto por celular; 90 = a página aberta em até 3 abas. Por IP: o salão inteiro no Wi-Fi da loja
   // (26 × 30 = 780 no 1x) e folga até ~4,5x. Por mesa: o dobro do IP (uma leitura agora é barata: cardápio na memória).
-  ler: { celular: 90, ip: 3600, mesa: 7200 },
+  ler: { celular: 90, ip: 3600, mesa: 7200, todos: 60_000 },
   // Entrar cria uma linha no banco. Por celular: 10 tentativas (nome recusado, toque repetido). Por IP: ~4 comandas
   // novas × 2 a 3 celulares no pior minuto, no mesmo Wi-Fi (até 12), com folga: 20. Por mesa: 30 (a mesa cheia e quem
   // tenta de novo). O IP TEM que ficar abaixo da mesa: no entrar a mesa conta todos, e um IP sozinho não pode fechá-la.
-  entrar: { celular: 10, ip: 20, mesa: 30 },
+  entrar: { celular: 10, ip: 20, mesa: 30, todos: 3_000 },
   // Marcar, mudar, tirar, "Encerrei" e o Clube: um toque por segundo por celular; por IP 300; por mesa, o dobro.
-  marcar: { celular: 60, ip: 300, mesa: 600 },
+  marcar: { celular: 60, ip: 300, mesa: 600, todos: 30_000 },
   // Chamar o atendente: toque raro (o domínio ainda junta os repetidos em um aviso por motivo até alguém tocar "Atendi").
   // 10 por celular, 20 por IP; por mesa, o dobro.
-  chamar: { celular: 10, ip: 20, mesa: 40 },
-} satisfies Record<string, { celular: number; ip: number; mesa: number }>;
+  chamar: { celular: 10, ip: 20, mesa: 40, todos: 3_000 },
+  // "todos" (Portão 3, parte A, B1): o fusível geral de cada grupo, somando todas as mesas de todas as lojas, contado por
+  // último (como o `loja:<rota>:todos` da loja online). Contra um ataque espalhado por muitas redes, que nenhum limite por
+  // IP pega. Hipótese H-B1 da decisão 0034: dezenas de vezes acima do pico de uma loja cheia (ler 780, entrar ~12,
+  // marcar ~30 e chamar ~5 por minuto no 1x da carga de 25/12/2026); disparar exige 17 redes no ler, 100 no marcar e 150
+  // no entrar e no chamar.
+} satisfies Record<string, { celular: number; ip: number; mesa: number; todos: number }>;
 type GrupoDaRota = keyof typeof LIMITES_DA_MESA;
 
 /**
@@ -140,9 +146,14 @@ export function usarRelogioDoLimite(fn: () => Date | undefined) {
 }
 
 /**
- * Embrulha cada rota: confere a origem do POST e o limite do grupo antes de qualquer regra. Do mais particular ao mais
- * geral (celular, IP, mesa): quem passou do próprio limite para ali e não gasta o contador seguinte, como a loja online
- * faz com o teto geral. O contador da mesa vem por último e só para quem está nela (acima).
+ * Embrulha cada rota: confere a origem do POST e o limite do grupo antes de qualquer regra. Quem passou de um limite para
+ * ali e não gasta o contador seguinte, como a loja online faz com o teto geral.
+ * - Celular com sessão valendo nesta mesa: celular, IP e mesa, nessa ordem (o celular abusado não gasta o IP do Wi-Fi da
+ *   loja). Ele NÃO passa pelo fusível geral (revisão do PR 486, M2): já tem o próprio limite e o teto de 30 por comanda, e
+ *   um ataque espalhado que esgote o fusível não para a página de quem está sentado.
+ * - Sem sessão valendo (sem cookie, cookie inventado, mesa que não existe): IP antes do celular (revisão do PR 486, B1),
+ *   para o IP barrado não gravar a linha do celular inventado; depois a mesa (só no entrar ou sem IP) e o fusível geral.
+ * Conferir a sessão vem antes dos limites: é uma leitura pelo índice, mais barata que as gravações dos contadores.
  */
 function rota(acao: Acao, grupo: GrupoDaRota) {
   const limites = LIMITES_DA_MESA[grupo];
@@ -150,20 +161,20 @@ function rota(acao: Acao, grupo: GrupoDaRota) {
     try {
       if (req.method !== "GET") conferirOrigem(req);
       const { codigo } = await params;
+      // Código fora do formato: 404 sem tocar no banco (B1), nem no contador do limite.
+      exigirFormatoDoQr(codigo);
       const segredo = lerCookie(req);
       const db = obterBanco();
       const quem = ip(req);
       const agora = relogioDoLimite();
-      await limitarRequisicoes(
-        db,
-        [
-          ...(segredo ? [{ chave: chaveDoLimite(`mesa:${grupo}:cel`, segredo), maximo: limites.celular }] : []),
-          ...(quem ? [{ chave: chaveDoLimite(`mesa:${grupo}:ip`, quem), maximo: limites.ip }] : []),
-        ],
-        agora,
-      );
-      if (MESA_CONTA_TODOS.has(grupo) || !quem || (await celularEstaNaMesa(db, codigo, segredo)))
+      const naMesa = segredo ? await celularEstaNaMesa(db, codigo, segredo) : false;
+      const doCelular = segredo ? [{ chave: chaveDoLimite(`mesa:${grupo}:cel`, segredo), maximo: limites.celular }] : [];
+      const doIp = quem ? [{ chave: chaveDoLimite(`mesa:${grupo}:ip`, quem), maximo: limites.ip }] : [];
+      await limitarRequisicoes(db, naMesa ? [...doCelular, ...doIp] : [...doIp, ...doCelular], agora);
+      if (MESA_CONTA_TODOS.has(grupo) || !quem || naMesa)
         await limitarRequisicoes(db, [{ chave: chaveDoLimite(`mesa:${grupo}:mesa`, codigo), maximo: limites.mesa }], agora);
+      // Por último, o fusível geral do grupo (B1), só para quem não está na mesa (M2 da revisão do PR 486).
+      if (!naMesa) await limitarRequisicoes(db, [{ chave: `mesa:${grupo}:todos`, maximo: limites.todos }], agora);
       return await acao(db, codigo, segredo, req);
     } catch (e) {
       return respostaDeErro(e);
@@ -175,7 +186,7 @@ export const verMesa = rota(async (db, codigo, segredo, req) => json(await verMe
 
 export const entrar = rota(
   async (db, codigo, segredo, req) => {
-    const r = await entrarNaMesa(db, codigo, await corpo(req), segredo, lerCookieDoCliente(req));
+    const r = await entrarNaMesa(db, codigo, await corpo(req), segredo, lerCookieDoCliente(req), relogioDoLimite());
     const seguro = process.env.NODE_ENV === "production" ? "; Secure" : "";
     return json({ numero: r.numero, ...(r.clube ? { clube: r.clube } : {}) }, 200, { "set-cookie": `${COOKIE_MESA}=${r.segredo}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${DURACAO_S}${seguro}` });
   },

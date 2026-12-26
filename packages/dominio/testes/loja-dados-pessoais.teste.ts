@@ -44,7 +44,9 @@ const s = randomUUID().slice(0, 6).replace(/[^a-z0-9]/g, "x");
 let n = 0;
 const negado = /permission denied|permissão negada/;
 const TODO_DIA = [1, 2, 3, 4, 5, 6, 7].map((dia) => ({ dia, modo: "todo_horario", inicio: null, fim: null }));
-const REGRAS = { ligado: true, descontoPb: 0, todasAsCategorias: true, categorias: [], tetoDescontoCentavos: null, pontosPorReal: 1, pontosValidadeMeses: 12, horarios: TODO_DIA };
+// Sem pontos (pontosPorReal 0): as regras do Clube são do banco inteiro, e os pontos ligados mudam o que a conta de outros
+// arquivos de teste mostra (o texto das regras dos pontos). No fim, o Clube volta desligado, como os outros arquivos deixam.
+const REGRAS = { ligado: true, descontoPb: 0, todasAsCategorias: true, categorias: [], tetoDescontoCentavos: null, pontosPorReal: 0, pontosValidadeMeses: 12, horarios: TODO_DIA };
 const ENDERECO = { rua: "Rua Fictícia das Sondas", numero: "77", bairro: "Centro", cidade: "Juiz de Fora", uf: "MG" };
 const segredoInventado = () => randomBytes(32).toString("base64url");
 
@@ -67,6 +69,7 @@ beforeAll(async () => {
   await salvarRegrasDoClube(db, await atorDoCargo(db, "gerente_geral"), REGRAS);
 });
 afterAll(async () => {
+  await salvarRegrasDoClube(db, await atorDoCargo(db, "gerente_geral"), { ...REGRAS, ligado: false });
   await loja?.destroy();
   await app?.destroy();
   await worker?.destroy();

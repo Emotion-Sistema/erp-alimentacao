@@ -51,6 +51,7 @@ import {
   type ColunaDaLista,
   type PreferenciasDaLista,
 } from "../lista-padrao";
+import { usarOrdemDasLeituras } from "../usar-ordem-das-leituras";
 
 const ID_DA_LISTA = "lista-de-devolucoes";
 const POR_PAGINA = 50;
@@ -102,16 +103,18 @@ export function DevolucoesOnline({ usuarioId }: { usuarioId: number }) {
   const [prefs, setPrefs] = usarPreferenciaDaLista(`devolucoes-online.${usuarioId}`, PADRAO, validar);
   const celular = usarCelular();
 
+  const novaLeitura = usarOrdemDasLeituras();
   const carregar = useCallback(async (d: number, vivo: () => boolean = () => true) => {
+    const vale = novaLeitura();
     setErro("");
     const r = await chamar<{ devolucoes: DevolucaoOnline[]; cortado: boolean; podeDevolver: boolean }>(`/api/devolucoes-online?dias=${d}`);
-    if (!vivo()) return;
+    if (!vivo() || !vale()) return;
     if (r.ok && r.dados) {
       setLista(r.dados.devolucoes);
       setCortado(r.dados.cortado);
       setPodeDevolver(r.dados.podeDevolver);
     } else setErro(r.mensagem);
-  }, []);
+  }, [novaLeitura]);
 
   useEffect(() => {
     let vivo = true;

@@ -13,14 +13,16 @@
  *   ou volta ao cardápio.
  */
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { MesaOcupada } from "@erp/dominio/pedidos";
+import { conhecidosNaAba, vibrar } from "./aviso-sonoro";
 import { chamar } from "./chamar";
+import { usarConsultaPeriodica } from "./usar-consulta-periodica";
 import "./chamados-da-mesa.css";
 
 const A_CADA_MS = 4_000;
 const A_CADA_ESCONDIDA_MS = 12_000;
-const CHAVE_CONHECIDOS = "erp-para-confirmar-conhecidos";
+const naAba = conhecidosNaAba<string>("erp-para-confirmar-conhecidos");
 
 declare global {
   interface Window {
@@ -30,31 +32,11 @@ declare global {
 
 const chaveDe = (c: { sessaoId: number; desde: string }) => `${c.sessaoId}@${c.desde}`;
 
-function lerConhecidos(): Set<string> | null {
-  try {
-    const v = sessionStorage.getItem(CHAVE_CONHECIDOS);
-    return v ? new Set(JSON.parse(v) as string[]) : null;
-  } catch {
-    return null;
-  }
-}
-function gravarConhecidos(ids: Set<string>) {
-  try {
-    sessionStorage.setItem(CHAVE_CONHECIDOS, JSON.stringify([...ids]));
-  } catch {
-    /* sem armazenamento: só perde a vibração ao trocar de página */
-  }
-}
-
 /** Vibração curta (nada aqui pode quebrar a tela). Os testes de tela leem window.__vibracoes. */
 function vibrarCurto() {
   const padrao = 150;
   window.__vibracoes = [...(window.__vibracoes ?? []), padrao];
-  try {
-    navigator.vibrate?.(padrao);
-  } catch {
-    /* sem vibração */
-  }
+  vibrar(padrao);
 }
 
 export function ChamadosDaMesa() {
@@ -72,37 +54,15 @@ export function ChamadosDaMesa() {
     if (!r.ok || !r.dados) return;
     const comPedido = r.dados.filter((m) => m.paraConfirmar.length > 0);
     // Guardado na aba: trocar de página monta de novo e não pode perder (nem repetir) a vibração.
-    const antes = conhecidos.current ?? lerConhecidos();
+    const antes = conhecidos.current ?? naAba.ler();
     const agora = new Set(comPedido.flatMap((m) => m.paraConfirmar.map(chaveDe)));
     conhecidos.current = agora;
-    gravarConhecidos(agora);
+    naAba.gravar(agora);
     if (antes && [...agora].some((k) => !antes.has(k))) vibrarCurto();
     setMesas(comPedido);
   }, []);
 
-  useEffect(() => {
-    let tempo: ReturnType<typeof setTimeout>;
-    let vivo = true;
-    const agendar = () => {
-      tempo = setTimeout(
-        async () => {
-          await consultar();
-          if (vivo && !parou.current) agendar();
-        },
-        document.hidden ? A_CADA_ESCONDIDA_MS : A_CADA_MS,
-      );
-    };
-    void consultar().then(() => vivo && !parou.current && agendar());
-    const aoVoltar = () => {
-      if (!document.hidden) void consultar();
-    };
-    document.addEventListener("visibilitychange", aoVoltar);
-    return () => {
-      vivo = false;
-      clearTimeout(tempo);
-      document.removeEventListener("visibilitychange", aoVoltar);
-    };
-  }, [consultar]);
+  usarConsultaPeriodica(consultar, parou, { aCadaMs: A_CADA_MS, aCadaEscondidaMs: A_CADA_ESCONDIDA_MS });
 
   if (mesas.length === 0) return null;
   return (

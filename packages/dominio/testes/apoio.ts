@@ -1,4 +1,4 @@
-import { criarBanco, nomeDoBancoNaUrl, recriarBancoDeTeste, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
+import { criarBanco, nomeDoBancoNaUrl, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { TOTP } from "otpauth";
 import {
@@ -22,6 +22,7 @@ import {
 } from "../src/index";
 import { turnosDoDiaTodo } from "../src/semente";
 import { LOGINS_TECNICOS } from "../src/usuarios-tecnicos";
+import { copiarDoMolde } from "../../banco/src/molde-de-teste";
 
 export function bancoDeTeste(): Banco {
   return criarBanco(urlDoBancoDeTeste(), 5);
@@ -59,8 +60,9 @@ export async function abrirSempre(db: Banco) {
 const segredos = new Map<number, string>();
 
 /**
- * Um banco de teste NOVO, só de um teste: migrado, com a semente, turnos do dia todo e a loja aberta (o mesmo que o
- * globalSetup faz), e apagado no fim. `fn` recebe a conexão e a URL dele (para abrir uma segunda conexão).
+ * Um banco de teste NOVO, só de um teste: com todas as migrações (cópia do molde, packages/banco/src/molde-de-teste.ts), a
+ * semente, turnos do dia todo e a loja aberta (o mesmo que o globalSetup faz), e apagado no fim. `fn` recebe a conexão e a
+ * URL dele (para abrir uma segunda conexão).
  *
  * Para o teste que mede uma contagem do banco INTEIRO que nenhum filtro do teste separa. Exemplo: o limite de pedidos por
  * faixa conta todos os pedidos do delivery da loja online (a primeira unidade) na faixa de agora; no banco de teste
@@ -78,7 +80,7 @@ export async function comBancoSoDoTeste<T>(db: Banco, rotulo: string, fn: (isola
   const nome = `${nomeDoBancoNaUrl(url.href).replace(/_teste$/, "")}_isolado_${rotulo}_teste`;
   if (!/^[a-z0-9_]{1,63}$/.test(nome)) throw new Error(`Nome do banco só do teste inválido: "${nome}".`);
   url.pathname = `/${nome}`;
-  await recriarBancoDeTeste(url.href);
+  await copiarDoMolde(url.href);
   const isolado = criarBanco(url.href, 5);
   const segredosAntes = new Map(segredos);
   try {
@@ -600,6 +602,41 @@ export async function sessaoDeTeste(db: Banco, contaId: number): Promise<string>
   return segredo;
 }
 
+/**
+ * Um pedido da conta, só para o teste: a comanda em que ela estava identificada, gravada direto no banco (sem os gatilhos,
+ * como os outros ajustes de relógio daqui). Por padrão, PAGO (um pagamento de R$ 10,00 que não foi devolvido) e encerrado
+ * (fechado). Desde a 0137 (decisão do responsável de 26/12/2026; revisão do PR 493, M4) o presente de aniversário do Clube só
+ * vale com pelo menos 1 pedido pago; os testes do aniversário que não são sobre essa regra usam isto para cumprir a condição.
+ * As opções montam os casos que NÃO contam (cancelado, sem pagamento, pagamento devolvido, conta tirada da comanda), para os
+ * testes da regra; o caminho de verdade (o pedido online pago e entregue) está em loja-acompanhar.teste.ts.
+ */
+export async function pedidoPagoDeTeste(
+  db: Banco,
+  contaId: number,
+  opcoes: { situacao?: "fechado" | "cancelado"; pagamentoCentavos?: number | null; devolvido?: boolean; tirada?: boolean } = {},
+): Promise<number> {
+  if (!/_teste(\?|$)/.test(urlDoBancoDeTeste())) throw new Error("Só no banco de teste.");
+  const { situacao = "fechado", pagamentoCentavos = 1000, devolvido = false, tirada = false } = opcoes;
+  return db.transaction().execute(async (trx) => {
+    await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+    const u = (await sql<{ unidade: number; usuario: number }>`SELECT (SELECT id FROM unidade ORDER BY id LIMIT 1) AS unidade, (SELECT id FROM usuario ORDER BY id LIMIT 1) AS usuario`.execute(trx)).rows[0]!;
+    const pedidoId = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, aberto_por) VALUES (${u.unidade}, 'balcao', ${u.usuario}) RETURNING id`.execute(trx)).rows[0]!.id;
+    const pc = (
+      await sql<{ id: number }>`INSERT INTO pedido_clube (pedido_id, conta_id, por, origem, ganha_pontos) VALUES (${pedidoId}, ${contaId}, ${u.usuario}, 'app', false) RETURNING id`.execute(trx)
+    ).rows[0]!.id;
+    if (tirada) await sql`INSERT INTO pedido_clube_fim (pedido_clube_id, por) VALUES (${pc}, ${u.usuario})`.execute(trx);
+    if (pagamentoCentavos !== null) {
+      const g = (
+        await sql<{ id: number }>`INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, valor_centavos, chave, por)
+          VALUES (${pedidoId}, 1, 'pix', ${pagamentoCentavos}, ${`teste-pago-${pedidoId}`}, ${u.usuario}) RETURNING id`.execute(trx)
+      ).rows[0]!.id;
+      if (devolvido) await sql`INSERT INTO pedido_pagamento_estorno (pagamento_id, motivo, autorizado_por, por) VALUES (${g}, 'Teste: devolvido', ${u.usuario}, ${u.usuario})`.execute(trx);
+    }
+    await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${pedidoId}, ${situacao}, ${u.usuario})`.execute(trx);
+    return pedidoId;
+  });
+}
+
 /** Conta as consultas que passam por este Banco (um plugin do Kysely vê cada consulta antes de ir ao PostgreSQL). */
 export function contadorDeConsultas(db: Banco): { banco: Banco; zerar: () => void; total: () => number } {
   let n = 0;
@@ -611,4 +648,19 @@ export function contadorDeConsultas(db: Banco): { banco: Banco; zerar: () => voi
     transformResult: async (a) => a.result,
   });
   return { banco, zerar: () => void (n = 0), total: () => n };
+}
+
+/**
+ * Só no banco de teste: marca como "já avisados" todos os tickets parados que não são destes pedidos (sem os gatilhos), para o
+ * próximo `avisarParados` gravar um aviso só com os destes (o aviso mostra no máximo 5 pedidos; os de outros arquivos de teste,
+ * que ficaram parados no banco compartilhado, empurrariam os do teste para fora do texto).
+ */
+export async function soEstesParados(db: Banco, pedidoIds: number[]): Promise<void> {
+  if (!/_teste(\?|$)/.test(urlDoBancoDeTeste())) throw new Error("Só no banco de teste.");
+  await db.transaction().execute(async (trx) => {
+    await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+    await sql`INSERT INTO producao_ticket_parado (ticket_id, aviso_id)
+      SELECT t.id, 0 FROM producao_ticket t JOIN pedido_rodada r ON r.id = t.rodada_id
+      WHERE r.pedido_id <> ALL(${pedidoIds}::int[]) AND NOT EXISTS (SELECT 1 FROM producao_ticket_parado x WHERE x.ticket_id = t.id)`.execute(trx);
+  });
 }

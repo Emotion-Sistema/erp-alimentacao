@@ -25,6 +25,7 @@ import {
 import { chamar } from "../../chamar";
 import { AreaDeTexto, BotaoExemplos, Campo, Selecao } from "../../Campo";
 import { horaNaLoja } from "../../formatar";
+import { usarOrdemDasLeituras } from "../../usar-ordem-das-leituras";
 
 const A_CADA_MS = 10_000;
 const NOME_DA_FORMA_DO_CAIXA: Record<FormaDoCaixaNaEntrega, string> = { dinheiro: "Dinheiro", pix: "Pix", debito: "Cartão de débito", credito: "Cartão de crédito" };
@@ -187,13 +188,16 @@ export function DinheiroDosClientes({ aoMudar }: { aoMudar: () => void }) {
   const [lista, setLista] = useState<RecebimentoNoCaixa[] | null>(null);
   const [erro, setErro] = useState("");
   const [ok, setOk] = useState("");
+  const novaLeitura = usarOrdemDasLeituras();
   const recarregar = useCallback(async () => {
+    const vale = novaLeitura();
     const r = await chamar<RecebimentoNoCaixa[]>("/api/caixa/prestacao/dinheiro");
+    if (!vale()) return;
     if (r.ok && r.dados) {
       setLista(r.dados);
       setErro("");
     } else setErro(r.mensagem);
-  }, []);
+  }, [novaLeitura]);
   useEffect(() => {
     void recarregar();
     const t = setInterval(() => void recarregar(), A_CADA_MS);

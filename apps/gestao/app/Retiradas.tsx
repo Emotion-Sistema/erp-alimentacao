@@ -13,64 +13,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Aviso, Botao } from "@erp/interface";
 import { NOME_DO_LOCAL_DE_RETIRADA, type MinhasRetiradas, type RetiradaNaTela } from "@erp/dominio/producao";
+import { avisarComDoisBipes, conhecidosNaAba } from "./aviso-sonoro";
 import { chamar } from "./chamar";
+import { usarConsultaPeriodica } from "./usar-consulta-periodica";
+import { usarOrdemDasLeituras } from "./usar-ordem-das-leituras";
 import "./retiradas.css";
 
 const A_CADA_MS = 3_000;
 const A_CADA_ESCONDIDA_MS = 10_000;
-const CHAVE_CONHECIDAS = "erp-retiradas-conhecidas";
-
-declare global {
-  interface Window {
-    __sons?: string[];
-  }
-}
-
-function lerConhecidas(): Set<number> | null {
-  try {
-    const v = sessionStorage.getItem(CHAVE_CONHECIDAS);
-    return v ? new Set(JSON.parse(v) as number[]) : null;
-  } catch {
-    return null;
-  }
-}
-function gravarConhecidas(ids: Set<number>) {
-  try {
-    sessionStorage.setItem(CHAVE_CONHECIDAS, JSON.stringify([...ids]));
-  } catch {
-    /* sem armazenamento: só perde o bipe ao trocar de página */
-  }
-}
-
-/** Dois bipes e vibração. Nada aqui pode quebrar a tela. */
-async function tocarAviso(audio: { current: AudioContext | null }) {
-  window.__sons = [...(window.__sons ?? []), "retirada"];
-  try {
-    const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (Ctx) {
-      audio.current ??= new Ctx();
-      const ctx = audio.current;
-      if (ctx.state === "suspended") await ctx.resume();
-      for (let i = 0; i < 2; i++) {
-        const osc = ctx.createOscillator();
-        const ganho = ctx.createGain();
-        osc.frequency.value = i === 0 ? 660 : 990;
-        ganho.gain.value = 0.18;
-        osc.connect(ganho).connect(ctx.destination);
-        const ini = ctx.currentTime + i * 0.22;
-        osc.start(ini);
-        osc.stop(ini + 0.18);
-      }
-    }
-  } catch {
-    /* sem som */
-  }
-  try {
-    navigator.vibrate?.([250, 120, 250]);
-  } catch {
-    /* sem vibração */
-  }
-}
+const naAba = conhecidosNaAba<number>("erp-retiradas-conhecidas");
 
 const juntar = (lista: string[]) => (lista.length <= 1 ? (lista[0] ?? "") : `${lista.slice(0, -1).join(", ")} e ${lista[lista.length - 1]}`);
 export const ondeBuscar = (r: RetiradaNaTela) => juntar(r.locais.map((l) => NOME_DO_LOCAL_DE_RETIRADA[l]));
@@ -88,51 +39,32 @@ export function Retiradas() {
   const audio = useRef<AudioContext | null>(null);
   const janela = useRef<HTMLDialogElement>(null);
 
+  const novaLeitura = usarOrdemDasLeituras();
   const consultar = useCallback(async () => {
     if (parou.current) return;
+    const vale = novaLeitura();
     const r = await chamar<MinhasRetiradas>("/api/retiradas");
     if (r.status === 401 || r.status === 403) {
       parou.current = true;
       return;
     }
-    if (!r.ok || !r.dados) return;
+    // Uma leitura de antes do Peguei, que chega depois, traria o aviso de volta (e apitaria de novo).
+    if (!vale() || !r.ok || !r.dados) return;
     const d = r.dados;
     // Guardado na aba: trocar de página monta de novo e não pode perder (nem repetir) o bipe.
-    const antes = conhecidas.current ?? lerConhecidas();
+    const antes = conhecidas.current ?? naAba.ler();
     const paraMim = d.aguardando.filter((x) => x.paraMim);
     conhecidas.current = new Set(paraMim.map((x) => x.id));
-    gravarConhecidas(conhecidas.current);
+    naAba.gravar(conhecidas.current);
     const novas = paraMim.filter((x) => !antes?.has(x.id));
     if (novas.length > 0) {
-      void tocarAviso(audio);
+      void avisarComDoisBipes(audio, "retirada");
       if (d.podePegar) setAberta((atual) => atual ?? novas[0]!.id);
     }
     setDados(d);
-  }, []);
+  }, [novaLeitura]);
 
-  useEffect(() => {
-    let tempo: ReturnType<typeof setTimeout>;
-    let vivo = true;
-    const agendar = () => {
-      tempo = setTimeout(
-        async () => {
-          await consultar();
-          if (vivo && !parou.current) agendar();
-        },
-        document.hidden ? A_CADA_ESCONDIDA_MS : A_CADA_MS,
-      );
-    };
-    void consultar().then(() => vivo && !parou.current && agendar());
-    const aoVoltar = () => {
-      if (!document.hidden) void consultar();
-    };
-    document.addEventListener("visibilitychange", aoVoltar);
-    return () => {
-      vivo = false;
-      clearTimeout(tempo);
-      document.removeEventListener("visibilitychange", aoVoltar);
-    };
-  }, [consultar]);
+  usarConsultaPeriodica(consultar, parou, { aCadaMs: A_CADA_MS, aCadaEscondidaMs: A_CADA_ESCONDIDA_MS });
 
   const atual = aberta === null ? null : (dados?.aguardando.find((x) => x.id === aberta) ?? dados?.aEntregar.find((x) => x.id === aberta) ?? null);
   const paraEntregar = atual !== null && (dados?.aEntregar.some((x) => x.id === atual.id) ?? false);

@@ -23,6 +23,8 @@ import {
   aplicarDesconto,
   aplicarDescontoFuncionario,
   calcularConta,
+  calcularContas,
+  cancelarItemEnviado,
   cpfFicticio,
   criarTerminal,
   criarUsuario,
@@ -43,6 +45,7 @@ import {
   situacaoDoCaixa,
   tratarPedidosDeNota,
   vendaParaQuemVe,
+  verConta,
   type Ator,
   type NotaParaEmitir,
 } from "../src/index";
@@ -295,8 +298,55 @@ describe("a nota de um pedido do caixa: o desconto no item", () => {
       const r = await nota(p.pedidoId);
       expect(descontos(r.nota)).toEqual([0, 235, 100]);
       expect(r.nota).toMatchObject({ descontoCentavos: 335, descontoTipo: "convenio" });
+      expect(r.nota.itens.map((i) => [i.produtoId, i.quantidade, i.unitarioCentavos, i.totalCentavos])).toEqual([[suco, 1, 1000, 1000], [prato, 2, 2350, 4700], [doce, 1, 1000, 1000]]);
       expect(descontoDaNotaFecha(r.nota)).toBe(true);
     });
+  });
+
+  it("a nota inteira, campo a campo: o mesmo produto em duas linhas e em outra rodada, cancelado em parte e por inteiro, cortesia, taxa de serviço e duas formas", async () => {
+    const [a, b, c] = [await produto(1999), await produto(700), await produto(1250)];
+    await comNotaFiscal(db, socio.usuarioId, async () => {
+      const p = await pedidoEnviado([{ produtoId: a, quantidade: 2 }, { produtoId: b, quantidade: 3 }, { produtoId: a, quantidade: 1 }, { produtoId: c, quantidade: 1 }], { servico: 10 });
+      // Segunda rodada, com o mesmo produto de novo; um item marcado e não enviado fica fora.
+      const outra = await lancarItem(db, atendente, { pedidoId: p.pedidoId, produtoId: a, quantidade: 4 });
+      await enviarRodada(db, atendente, { pedidoId: p.pedidoId, rodadaId: outra.rodadaId });
+      for (const [itemId, quantidade] of [[p.ids[1]!, 1], [p.ids[3]!, 1], [outra.itemId, 1], [outra.itemId, 1]] as const)
+        await cancelarItemEnviado(db, socio, { pedidoId: p.pedidoId, pedidoItemId: itemId, quantidade, materialServe: false, motivoTipo: "outro", motivo: "Cliente desistiu", chave: ch() });
+      await aplicarDesconto(db, caixa, { pedidoId: p.pedidoId, tipo: "cortesia", itens: [{ itemId: p.ids[2]!, quantidade: 1 }], motivo: "Demorou", autorizacao: sup, chave: ch() });
+      await receberPagamento(db, caixa, { pedidoId: p.pedidoId, forma: "dinheiro", valorCentavos: 3000, recebidoCentavos: 5000, chave: ch() });
+      await pagar(p.pedidoId);
+      const nomes = new Map((await sql<{ id: number; nome: string }>`SELECT id, nome FROM produto WHERE id = ANY(${[a, b]}::int[])`.execute(db)).rows.map((x) => [x.id, x.nome]));
+      const linha = (produtoId: number, quantidade: number, unitarioCentavos: number, descontoCentavos: number) => ({
+        produtoId, produto: nomes.get(produtoId), quantidade, unitarioCentavos, totalCentavos: quantidade * unitarioCentavos, descontoCentavos,
+      });
+      const r = await nota(p.pedidoId);
+      expect(r.situacao).toBe("autorizada");
+      const itens = [linha(a, 2, 1999, 0), linha(b, 2, 700, 0), linha(a, 1, 1999, 1999), linha(a, 2, 1999, 0)];
+      // Itens 11395, cortesia 1999, serviço 10% de 9396 = 940, total 10336 (3000 em dinheiro e 7336 no Pix).
+      const valores = {
+        itensCentavos: 11395, descontoCentavos: 1999, descontoTipo: "cortesia", descontoForaDosItensCentavos: 0, servicoCentavos: 940, entregaCentavos: 0,
+        totalCentavos: 10336, pagamentos: [{ forma: "dinheiro", valorCentavos: 3000 }, { forma: "pix", valorCentavos: 7336 }],
+      };
+      const venda = (await sql<{ v: unknown }>`SELECT venda AS v FROM fiscal_documento WHERE pedido_id = ${p.pedidoId}`.execute(db)).rows[0]!.v;
+      expect(venda).toEqual({ itens, ...valores });
+      expect(r.nota).toMatchObject({ ...valores, itens: itens.map(({ produto: descricao, ...i }) => ({ ...i, descricao })) });
+      expect(r.nota.itens).toHaveLength(4);
+    });
+  });
+
+  it("a conta que vai para a tela do caixa não ganha campo: cada linha só com o que a tela já recebia (sem o número do produto)", async () => {
+    const p = await pedidoEnviado([{ produtoId: await produto(1000), quantidade: 2 }]);
+    const campos = ["categoriaId", "cliente", "itemId", "produto", "quantidade", "totalCentavos", "unitarioCentavos"];
+    const [uma, tela, lote] = [await calcularConta(db, p.pedidoId), await verConta(db, caixa, { pedidoId: p.pedidoId }), (await calcularContas(db, [p.pedidoId])).get(p.pedidoId)!];
+    for (const c of [uma, tela, lote]) {
+      expect(c.linhas.map((l) => Object.keys(l).sort())).toEqual([campos]);
+      expect(JSON.stringify(c)).not.toMatch(/produtoId|produto_id/);
+    }
+    expect(Object.keys(uma).sort()).toEqual([
+      "clubeDaMesaCentavos", "contaPedidaEm", "desconto", "divisao", "divisaoParaRevisar", "entregaCentavos", "entregue", "fechado", "itensCentavos", "linhas", "naoEnviados", "pagadores",
+      "pagamentos", "pagoCentavos", "pagoSemDonoCentavos", "pedidoId", "quitada", "rotulo", "saldoCentavos", "servicoCentavos", "servicoPorcento", "totalCentavos",
+    ]);
+    expect(Object.keys(tela).sort()).toEqual([...Object.keys(uma), "notaFiscal"].sort());
   });
 
   it("conta dividida: a nota é uma só e fecha com as partes (a soma das partes é o total da nota, os descontos também)", async () => {

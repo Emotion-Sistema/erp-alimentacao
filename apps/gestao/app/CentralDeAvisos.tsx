@@ -5,10 +5,13 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Aviso, Botao } from "@erp/interface";
+import { conhecidosNaAba, tocarBipes, vibrar, type SaidaDeSom } from "./aviso-sonoro";
 import { Campo } from "./Campo";
 import { chamar } from "./chamar";
 import { horaNaLoja } from "./formatar";
 import { LUGAR_DO_AVISO_DO_TURNO } from "./lugares-da-casca";
+import { usarConsultaPeriodica } from "./usar-consulta-periodica";
+import { usarOrdemDasLeituras } from "./usar-ordem-das-leituras";
 
 /** Um aviso da caixa da pessoa (GET /api/avisos), como o servidor devolve. */
 export type AvisoDaCaixa = {
@@ -31,33 +34,10 @@ const A_CADA_MS = 15_000;
 const A_CADA_ESCONDIDA_MS = 30_000;
 
 /** Bipe curto (dois se urgente), vibração e notificação do sistema. Tudo opcional: nada aqui pode quebrar a central. */
-async function avisarNoAparelho(novos: AvisoDaCaixa[], audio: { current: AudioContext | null }) {
+async function avisarNoAparelho(novos: AvisoDaCaixa[], audio: SaidaDeSom) {
   const urgente = novos.some((n) => n.prioridade === "urgente");
-  try {
-    const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (Ctx) {
-      audio.current ??= new Ctx();
-      const ctx = audio.current;
-      if (ctx.state === "suspended") await ctx.resume();
-      for (let i = 0; i < (urgente ? 2 : 1); i++) {
-        const osc = ctx.createOscillator();
-        const ganho = ctx.createGain();
-        osc.frequency.value = 880;
-        ganho.gain.value = 0.15;
-        osc.connect(ganho).connect(ctx.destination);
-        const ini = ctx.currentTime + i * 0.3;
-        osc.start(ini);
-        osc.stop(ini + 0.15);
-      }
-    }
-  } catch {
-    /* sem som: segue */
-  }
-  try {
-    navigator.vibrate?.(urgente ? [200, 100, 200] : 200);
-  } catch {
-    /* sem vibração */
-  }
+  await tocarBipes(audio, urgente ? [880, 880] : [880], { volume: 0.15, duracao: 0.15, aCada: 0.3 });
+  vibrar(urgente ? [200, 100, 200] : 200);
   try {
     if (typeof Notification !== "undefined" && Notification.permission === "granted") {
       const titulo = novos.length > 1 ? `${novos.length} avisos novos` : "Aviso novo";
@@ -75,22 +55,7 @@ async function avisarNoAparelho(novos: AvisoDaCaixa[], audio: { current: AudioCo
 
 type Turno = { noTurno: boolean; turnoAcabou: boolean; podeContinuar: boolean; recebeAte: string | null; turnoAtual: { nome: string; fim: string } | null };
 
-const CHAVE_CONHECIDOS = "erp-avisos-conhecidos";
-function lerConhecidos(): Set<string> | null {
-  try {
-    const v = sessionStorage.getItem(CHAVE_CONHECIDOS);
-    return v ? new Set(JSON.parse(v) as string[]) : null;
-  } catch {
-    return null;
-  }
-}
-function gravarConhecidos(ids: Set<string>) {
-  try {
-    sessionStorage.setItem(CHAVE_CONHECIDOS, JSON.stringify([...ids]));
-  } catch {
-    /* sem armazenamento: só perde o bipe ao trocar de página */
-  }
-}
+const naAba = conhecidosNaAba<string>("erp-avisos-conhecidos");
 
 export function CentralDeAvisos() {
   const [avisos, setAvisos] = useState<AvisoDaCaixa[]>([]);
@@ -106,19 +71,21 @@ export function CentralDeAvisos() {
   const [lugarDoAvisoDoTurno, setLugarDoAvisoDoTurno] = useState<HTMLElement | null>(null);
   useEffect(() => setLugarDoAvisoDoTurno(document.getElementById(LUGAR_DO_AVISO_DO_TURNO)), [atual]);
 
+  const novaLeitura = usarOrdemDasLeituras();
   const consultar = useCallback(async () => {
     if (parou.current) return;
+    const vale = novaLeitura();
     const r = await chamar<AvisoDaCaixa[]>("/api/avisos");
     if (r.status === 401) {
       parou.current = true;
       return;
     }
-    if (!r.ok || !r.dados) return;
+    if (!vale() || !r.ok || !r.dados) return;
     const lista = r.dados;
     // Guardado na aba: trocar de página monta a central de novo e não pode perder o bipe.
-    const antes = conhecidos.current ?? lerConhecidos();
+    const antes = conhecidos.current ?? naAba.ler();
     conhecidos.current = new Set(lista.map((a) => a.id));
-    gravarConhecidos(conhecidos.current);
+    naAba.gravar(conhecidos.current);
     if (antes) {
       const novos = lista.filter((a) => a.situacao === "novo" && !antes.has(a.id) && a.prioridade !== "informativo");
       if (novos.length > 0) void avisarNoAparelho(novos, audio);
@@ -126,34 +93,10 @@ export function CentralDeAvisos() {
     setAvisos(lista);
     const t = await chamar<Turno>("/api/eu/turno");
     if (t.ok && t.dados) setTurno(t.dados);
-  }, []);
+  }, [novaLeitura]);
 
   // Consulta ao montar, a cada 15 s (30 s com a aba escondida) e quando a janela volta ao foco.
-  useEffect(() => {
-    let tempo: ReturnType<typeof setTimeout>;
-    let vivo = true;
-    const agendar = () => {
-      tempo = setTimeout(
-        async () => {
-          await consultar();
-          if (vivo && !parou.current) agendar();
-        },
-        document.hidden ? A_CADA_ESCONDIDA_MS : A_CADA_MS,
-      );
-    };
-    void consultar().then(() => vivo && !parou.current && agendar());
-    const aoVoltar = () => {
-      if (!document.hidden) void consultar();
-    };
-    window.addEventListener("focus", aoVoltar);
-    document.addEventListener("visibilitychange", aoVoltar);
-    return () => {
-      vivo = false;
-      clearTimeout(tempo);
-      window.removeEventListener("focus", aoVoltar);
-      document.removeEventListener("visibilitychange", aoVoltar);
-    };
-  }, [consultar]);
+  usarConsultaPeriodica(consultar, parou, { aCadaMs: A_CADA_MS, aCadaEscondidaMs: A_CADA_ESCONDIDA_MS, noFoco: true });
 
   // Notificação já permitida: registra o service worker (pedir a permissão fica na central de alertas).
   useEffect(() => {

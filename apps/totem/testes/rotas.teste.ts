@@ -169,6 +169,22 @@ describe("o caminho inteiro pelas rotas", () => {
     expect(await dados(ruim)).toEqual({ erro: "dados_invalidos", mensagem: "Pedido não encontrado neste totem." });
   });
 
+  it("B3 (Portão 3, parte A): nome para chamar ou observação com caractere invisível ou de direção é recusado (400); emoji e acento passam", async () => {
+    const t = await parearPelaRota();
+    const revisar = (corpo: unknown) => api.revisar(req("revisar", { metodo: "POST", corpo, token: t.token }));
+    for (const corpo of [
+      { ...pedido(), nome: "Ana \u202Eodigep\u202C" },
+      { ...pedido(), nome: "Bia\u3164" },
+      { modo: "aqui", itens: [{ produtoId: prato, quantidade: 1, observacao: "sem\u200Bcebola" }] },
+    ]) {
+      const r = await revisar(corpo);
+      expect(r.status, JSON.stringify(corpo)).toBe(400);
+      expect((await dados(r)).mensagem).toMatch(/caractere inválido/);
+    }
+    const ok = await revisar({ modo: "aqui", itens: [{ produtoId: prato, quantidade: 1, observacao: "Sem cebola ❤️‍🔥" }], nome: "José 👨‍👩‍👧" });
+    expect(ok.status).toBe(200);
+  });
+
   it("limite por aparelho (a situação do Pix: 60 por minuto); outro totem segue", async () => {
     api.usarBanco(() => totemDb);
     const t = await parearPelaRota();
