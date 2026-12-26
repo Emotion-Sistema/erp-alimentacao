@@ -65,6 +65,7 @@ import {
   type Ator,
   type ProvedorPix,
   type TotemNoServidor,
+  resumoDaChaveDoCarrinho,
 } from "../src/index";
 import { reservadoAtivo } from "../src/estoque-reserva-saldo";
 import { abrirSempre, atorDoCargo, bancoDeTeste, bancoDoTotem, prepararDados, zerarJanelaDoTotem } from "./apoio";
@@ -283,7 +284,7 @@ describe("o fluxo inteiro (decisão 0066, itens 1 a 3; RC-01)", () => {
     const c = corpo(b.prato, 2, { modo: "levar", nome: undefined });
     const r = await Promise.all([pagar(c), pagar(c, totem, pixDoTotem, totemDb), pagar(c)]);
     expect(new Set(r.map((x) => x.cobrancaId)).size).toBe(1);
-    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = ${c.chave}`.execute(db)).rows[0]!.n).toBe(1);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = loja_chave_resumo(${c.chave})`.execute(db)).rows[0]!.n).toBe(1);
     expect(await saldos(b)).toEqual({ F: 10, R: 2, L: 8 });
     const x = await daCobranca(r[0]!.cobrancaId);
     expect((await sql<{ tipo: string; nome: string | null }>`SELECT tipo, nome FROM pedido WHERE id = ${x.pedido}`.execute(db)).rows[0]).toEqual({ tipo: "retirada", nome: null });
@@ -406,7 +407,7 @@ describe("sem liberação sem saldo no totem (decisão 0066, item 3)", () => {
     await enviarRodada(db, atendente, { pedidoId: p.pedidoId, rodadaId });
     const antes = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pix_simulador_cobranca`.execute(db)).rows[0]!.n;
     expect((await erroDe(pagar(c))).message).toBe(SEM_ESTOQUE_NO_TOTEM);
-    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = ${c.chave}`.execute(db)).rows[0]!.n).toBe(0);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = loja_chave_resumo(${c.chave})`.execute(db)).rows[0]!.n).toBe(0);
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pix_simulador_cobranca`.execute(db)).rows[0]!.n).toBe(antes);
     expect(await saldos(b)).toEqual({ F: 1, R: 0, L: 1 });
     await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${p.pedidoId}, 'cancelado', ${gerente.usuarioId})`.execute(db);
@@ -763,10 +764,10 @@ describe("2ª revisão do PR T2a: preço, pedido fantasma, estoque, falta na coz
         const falso = { ...preco, unitarioCentavos: 1, baseCentavos: 1 };
         await sql`UPDATE pedido_item SET unitario_centavos = 1, total_centavos = 1, preco = ${JSON.stringify(falso)}::jsonb WHERE id = ${r.itemId}`.execute(trx);
         await sql`INSERT INTO loja_pedido (pedido_id, chave, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, total_centavos, ponto_de_venda, totem_id)
-          VALUES (${p}, ${chave}, 'retirada', 1, 0, 0, 1, 'totem', ${totem.id})`.execute(trx);
+          VALUES (${p}, ${resumoDaChaveDoCarrinho(chave)}, 'retirada', 1, 0, 0, 1, 'totem', ${totem.id})`.execute(trx);
       }),
     ).rejects.toThrow(/não é o da loja/);
-    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = ${chave}`.execute(db)).rows[0]!.n).toBe(0);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = loja_chave_resumo(${chave})`.execute(db)).rows[0]!.n).toBe(0);
   });
 
   it("ALTO 2a: o papel do totem abre um pedido sem virar pedido do totem: recusado no fim da transação; nada aparece para a equipe", async () => {

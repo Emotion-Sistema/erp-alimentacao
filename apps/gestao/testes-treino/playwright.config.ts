@@ -15,6 +15,8 @@ const NAVEGADOR = process.env.CHROMIUM_PATH || (existsSync("/opt/pw-browsers/chr
  */
 const PORTA = Number(process.env.PORTA_TREINO ?? 3200);
 const PORTA_LOJA = PORTA + 1;
+/** O papel do worker na conferência pedida pela loja (Portão 3, M2; testes-tela/conferente.ts). */
+const PORTA_CONFERENTE = PORTA + 5;
 export const URL_LOJA_TREINO = `http://localhost:${PORTA_LOJA}`;
 // Banco do treino dos testes: precisa ter "treino" no nome (a trava) e terminar em _teste (é apagado a cada execução).
 export const BANCO_TREINO = process.env.DATABASE_URL_TREINO_TELA ?? "postgres://erp:erp@localhost:5432/erp_treino_teste";
@@ -95,6 +97,19 @@ export default defineConfig({
       env: { ...AMBIENTE, DATABASE_URL: BANCO_DA_LOJA_TREINO },
       url: `${URL_LOJA_TREINO}/`,
       timeout: 300_000,
+      reuseExistingServer: !!process.env.REUSAR_SERVIDOR,
+      stdout: "ignore",
+    },
+    {
+      // A conferência PEDIDA pela loja (Portão 3, M2): o "Simular pagamento" do treino é confirmado pelo worker (no servidor
+      // de treino, o worker-treino). Aqui, só esta parte do worker, no papel erp_worker, depois da gestão responder.
+      command:
+        `node -e 'const u=process.argv[1];(async()=>{for(let i=0;i<900;i++){try{if((await fetch(u)).ok)process.exit(0)}catch{}await new Promise(r=>setTimeout(r,1000))}process.exit(1)})()' http://localhost:${PORTA}/api/saude` +
+        " && pnpm exec tsx apps/gestao/testes-tela/conferente.ts",
+      cwd: "../../..",
+      env: { DATABASE_URL: BANCO_TREINO, ERP_AMBIENTE: "treino", PORTA_DO_CONFERENTE: String(PORTA_CONFERENTE) },
+      url: `http://127.0.0.1:${PORTA_CONFERENTE}/`,
+      timeout: 900_000,
       reuseExistingServer: !!process.env.REUSAR_SERVIDOR,
       stdout: "ignore",
     },

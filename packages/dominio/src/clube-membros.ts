@@ -62,7 +62,7 @@ const COMPRA_CONFIRMADA = sql`((NOT EXISTS (SELECT 1 FROM loja_pagamento lp WHER
 const ENQUANTO_NO_CLUBE = sql`EXISTS (SELECT 1 FROM clube_membro m LEFT JOIN clube_membro_fim f ON f.membro_id = m.id
   WHERE m.conta_id = o.conta_id AND o.criado_em >= m.entrou_em AND (f.em IS NULL OR o.criado_em <= f.em))`;
 /** O carrinho guardado não virou compra (nenhum pedido confirmado da conta com a chave dele). */
-const CARRINHO_SEM_COMPRA = sql`NOT EXISTS (SELECT 1 FROM loja_pedido o WHERE o.chave = k.chave AND o.conta_id = k.conta_id AND ${COMPRA_CONFIRMADA})`;
+const CARRINHO_SEM_COMPRA = sql`NOT EXISTS (SELECT 1 FROM loja_pedido o WHERE o.chave = loja_chave_resumo(k.chave) AND o.conta_id = k.conta_id AND ${COMPRA_CONFIRMADA})`;
 
 type LinhaDaLista = {
   conta_id: number;
@@ -198,7 +198,7 @@ export async function fichaDoMembro(db: Banco, ator: Ator | null, dados: unknown
     const carrinhos = (
       await sql<{ id: number; comecou_em: Date; mudou_em: Date; apaga_em: Date; chegou: boolean; itens: ItemNaFicha[] }>`
         SELECT k.id::int AS id, k.comecou_em, k.mudou_em, k.mudou_em + make_interval(months => ${PRAZO_DOS_CARRINHOS_MESES}) AS apaga_em,
-          EXISTS (SELECT 1 FROM loja_pedido o WHERE o.chave = k.chave AND o.conta_id = k.conta_id) AS chegou,
+          EXISTS (SELECT 1 FROM loja_pedido o WHERE o.chave = loja_chave_resumo(k.chave) AND o.conta_id = k.conta_id) AS chegou,
           coalesce((SELECT jsonb_agg(jsonb_build_object('nome', coalesce(p.nome, 'Produto que não existe mais'), 'quantidade', (e ->> 'quantidade')::int) ORDER BY n)
                     FROM jsonb_array_elements(k.itens) WITH ORDINALITY AS x(e, n) LEFT JOIN produto p ON p.id = (e ->> 'produtoId')::int), '[]'::jsonb) AS itens
         FROM clube_carrinho k

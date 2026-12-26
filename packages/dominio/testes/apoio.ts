@@ -2,6 +2,7 @@ import { criarBanco, nomeDoBancoNaUrl, recriarBancoDeTeste, sql, urlDoBancoDeTes
 import { randomUUID } from "node:crypto";
 import { TOTP } from "otpauth";
 import {
+  conferirPagamentoPedido,
   confirmarSegundoFator,
   DINHEIRO,
   EmissorFiscalSimulado,
@@ -11,11 +12,13 @@ import {
   iniciarSegundoFator,
   pedidosNaFaixa,
   recontarEnvelope,
+  resumoDaChaveDoCarrinho,
   rodarFiscal,
   semear,
   SENHA_DE_TESTE,
   type Ator,
   type NotaParaEmitir,
+  type ProvedorDePagamento,
 } from "../src/index";
 import { turnosDoDiaTodo } from "../src/semente";
 import { LOGINS_TECNICOS } from "../src/usuarios-tecnicos";
@@ -166,6 +169,30 @@ export async function bancoDaLoja(db: Banco): Promise<Banco> {
 }
 
 /**
+ * Uma conexão no papel do worker (`erp_worker`) ou do aplicativo da gestão (`erp_app`), com as MESMAS permissões que a
+ * implantação aplica (PERMISSOES_DAS_TABELAS), como `bancoDaLoja`.
+ */
+export async function bancoDoPapel(db: Banco, papel: "erp_worker" | "erp_app"): Promise<Banco> {
+  const { PERMISSOES_DAS_TABELAS } = await import("../../banco/src/papeis-regras");
+  await sql`DO $$ BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN CREATE ROLE erp_app NOLOGIN; END IF;
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN CREATE ROLE erp_worker NOLOGIN; END IF;
+    END $$`.execute(db);
+  await sql.raw(PERMISSOES_DAS_TABELAS).execute(db);
+  const u = new URL(urlDoBancoDeTeste());
+  u.searchParams.set("options", `-c role=${papel} -c plan_cache_mode=force_generic_plan`);
+  return criarBanco(u.href, 4);
+}
+
+/**
+ * O worker na conferência pedida pela loja (Portão 3, M2): a loja pede a conferência e quem consulta o provedor e confirma
+ * é o worker, pela conexão do papel dele. Nos testes, a ConferenciaPedida do "Pagar" e do "Simular pagamento".
+ */
+export function conferenciaDoWorker(worker: Banco, provedores: { pix?: ProvedorDePagamento | null; cartao?: ProvedorDePagamento | null }) {
+  return (pagamentoId: number, esperaDoProvedorMs?: number) => conferirPagamentoPedido(worker, pagamentoId, provedores, esperaDoProvedorMs);
+}
+
+/**
  * Uma conexão no papel do totem de autoatendimento (`erp_totem`, decisão 0066, migração 0118), com as MESMAS permissões
  * que a implantação aplica (permissoesDoTotem), como `bancoDaLoja`.
  */
@@ -242,15 +269,27 @@ export async function recontarEnvelopesDoCaixa(db: Banco, quem: Ator, sessaoId: 
   for (const e of envs) await recontarEnvelope(db, quem, { envelopeId: e.id, encontrado: true, contado: emCedulas(e.valor) });
 }
 
+/** As chaves de carrinho sorteadas por `chaveDe`, por prefixo (no banco fica só o resumo delas; Portão 3, M5). */
+const chavesSorteadas = new Map<string, string[]>();
+/** Uma chave de carrinho `<prefixo>-<sorteio>`, guardada para `encerrarOsAbertos` achar o pedido dela pelo resumo. */
+export function chaveDe(prefixo: string): string {
+  const chave = `${prefixo}-${randomUUID()}`;
+  chavesSorteadas.set(prefixo, [...(chavesSorteadas.get(prefixo) ?? []), chave]);
+  return chave;
+}
+
 /**
- * Encerra (vencido, como o worker faria) os pagamentos online ainda abertos dos pedidos cujo carrinho começa com `prefixo`.
- * Para o arquivo de teste que deixa pedidos esperando o Pix de propósito: um Pix aberto para sempre ocuparia a volta da
- * conferência do worker em outro arquivo (ela trata no máximo 20 por vez, do mais antigo para o mais novo).
+ * Encerra (vencido, como o worker faria) os pagamentos online ainda abertos dos pedidos cujo carrinho foi sorteado por
+ * `chaveDe(prefixo)`. Para o arquivo de teste que deixa pedidos esperando o Pix de propósito: um Pix aberto para sempre
+ * ocuparia a volta da conferência do worker em outro arquivo (ela trata no máximo 20 por vez, do mais antigo para o mais
+ * novo). No banco, só o resumo da chave (migração 0132): por isso as chaves ficam guardadas aqui.
  */
 export async function encerrarOsAbertos(db: Banco, prefixo: string): Promise<void> {
+  const resumos = (chavesSorteadas.get(prefixo) ?? []).map(resumoDaChaveDoCarrinho);
+  if (!resumos.length) return;
   const abertos = await sql<{ id: number }>`
     SELECT lp.id FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id
-    WHERE o.chave LIKE ${`${prefixo.replace(/[%_\\]/g, (c) => `\\${c}`)}%`} AND lp.estado IN ('criando', 'aguardando')`.execute(db);
+    WHERE o.chave = ANY(${resumos}::text[]) AND lp.estado IN ('criando', 'aguardando')`.execute(db);
   for (const x of abertos.rows) await encerrarSemPagamento(db, x.id, "expirado");
 }
 

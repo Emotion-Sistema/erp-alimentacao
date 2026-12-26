@@ -58,10 +58,12 @@ import {
   type PedidoNaExpedicao,
 } from "../src/index";
 import { entrarNaEstacao } from "../src/estacao";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados, telefoneDeTeste } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, conferenciaDoWorker, bancoDeTeste, prepararDados, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
+/** O worker (papel erp_worker) na conferência pedida pelo "Simular pagamento" (Portão 3, M2). */
+let conferente: Banco;
 let gerente: Ator;
 let atendente: Ator;
 let caixa: Ator;
@@ -103,6 +105,7 @@ beforeAll(async () => {
   await prepararDados(db);
   await abrirSempre(db);
   loja = await bancoDaLoja(db);
+  conferente = await bancoDoPapel(db, "erp_worker");
   gerente = await atorDoCargo(db, "gerente_geral");
   unidadeId = gerente.unidadeId!;
   atendente = await pessoa("atendente");
@@ -141,6 +144,7 @@ afterAll(async () => {
   await abrirSempre(db);
   await revogarEstacao(db, gerente, cozinha.id);
   await loja.destroy();
+  await conferente.destroy();
   await db.destroy();
 });
 
@@ -167,8 +171,8 @@ async function pedidoPago(o: { receber?: "entrega" | "retirada"; itens?: { produ
   const rev = await revisarPedidoOnline(loja, corpo, { contaId: null, pagamentoNoAmbiente: true, simulacao: true });
   expect(rev.impedimentos).toEqual([]);
   const r = await pagarPedidoOnline(loja, { ...corpo, forma: "pix", totalVistoCentavos: rev.totalCentavos }, { contaId: null }, pix);
-  await simularPagamentoOnline(loja, r.acompanhar, pix, null, DURANTE);
-  const pedidoId = (await sql<{ pedido_id: number }>`SELECT pedido_id FROM loja_pedido WHERE chave = ${corpo.chave}`.execute(db)).rows[0]!.pedido_id;
+  await simularPagamentoOnline(loja, r.acompanhar, pix, null, DURANTE, null, { conferencia: conferenciaDoWorker(conferente, { pix: new ProvedorPixSimulado(conferente) }) });
+  const pedidoId = (await sql<{ pedido_id: number }>`SELECT pedido_id FROM loja_pedido WHERE chave = loja_chave_resumo(${corpo.chave})`.execute(db)).rows[0]!.pedido_id;
   return { segredo: r.acompanhar, pedidoId, telefone: corpo.cliente.telefone };
 }
 
