@@ -346,7 +346,7 @@ describe("a leitura do totem só com a conexão aberta e confirmada (H78)", () =
     expect(await entradasDaContaNoTotem(totemDb, t.tokenResumo, { travar: false })).toBeNull();
     expect((await revisar(t, b.prato)).conta).toBeNull();
     await confirmarContaNoTotem(totemDb, t.token);
-    expect((await revisar(t, b.prato, 2)).conta).toEqual({ pontos: 51 });
+    expect((await revisar(t, b.prato, 2)).conta).toMatchObject({ pontos: 51 });
     expect(await entradasDaContaNoTotem(totemDb, outro.tokenResumo, { travar: false })).toBeNull();
     expect((await revisar(outro, b.prato)).conta).toBeNull();
     await desconectarDoTotemPeloCelular(loja, c.segredo);
@@ -469,7 +469,7 @@ describe("os pontos: calculados no Pagar, ganhos UMA vez no Pago com a cozinha, 
     const c = await novaConta();
     const func = await funcionarioDaConta(c, { deTurno: true });
     await conectar(t, c);
-    expect((await revisar(t, b.prato, 2)).conta).toEqual({ pontos: 0 });
+    expect((await revisar(t, b.prato, 2)).conta).toMatchObject({ pontos: 0 });
     const cob = await pagarNoTotem(totemDb, t, corpo(b.prato, 2, { comConta: true }), pixDoTotem);
     const p = await doPedido(cob.cobrancaId);
     expect(p).toMatchObject({ conta_id: c.contaId, clube_pontos: 0, versao: null });
@@ -477,7 +477,7 @@ describe("os pontos: calculados no Pagar, ganhos UMA vez no Pago com a cozinha, 
     expect(await movimentos(p.loja_pedido_id)).toEqual([]);
     // Saiu da gestão (fora do serviço): o próximo pedido ganha.
     await sql`UPDATE sessao SET revogada_em = now() WHERE usuario_id = ${func.usuarioId} AND revogada_em IS NULL`.execute(db);
-    expect((await revisar(t, b.prato)).conta).toEqual({ pontos: 25 });
+    expect((await revisar(t, b.prato)).conta).toMatchObject({ pontos: 25 });
     const cob2 = await pagarNoTotem(totemDb, t, corpo(b.prato, 1, { comConta: true }), pixDoTotem);
     const p2 = await doPedido(cob2.cobrancaId);
     await (await bancoPaga(p2.txid!))();
@@ -504,7 +504,7 @@ describe("os pontos: calculados no Pagar, ganhos UMA vez no Pago com a cozinha, 
     const t = await novoTotem();
     const c = await novaConta({ clube: false });
     await conectar(t, c);
-    expect((await revisar(t, b.prato)).conta).toEqual({ pontos: 0 });
+    expect((await revisar(t, b.prato)).conta).toMatchObject({ pontos: 0 });
     const p = await doPedido((await pagarNoTotem(totemDb, t, corpo(b.prato, 1, { comConta: true }), pixDoTotem)).cobrancaId);
     expect(p).toMatchObject({ conta_id: c.contaId, clube_pontos: 0, versao: null });
     await (await bancoPaga(p.txid!))();
@@ -649,7 +649,7 @@ describe("o banco recusa o servidor do totem adulterado (sabotagens no banco)", 
     // Os pontos errados (a mais, a menos, sem versão, zero com pontos esperados): recusados, exatos no totem.
     for (const errado of [{ pontos: 26, versao: v }, { pontos: 24, versao: v }, { pontos: 25, versao: null }, { pontos: 0, versao: null }])
       expect(await gravarDireto(t, b.prato, { conexao: certa, ...errado })).toMatch(/Pontos do Clube que não conferem/);
-    // Desconto continua recusado no pedido do totem (parte 2b).
+    // Desconto sem a conexão e sem a autorização do celular: recusado (parte 2b, migração 0151).
     expect(
       await erroDoBanco(
         sql`INSERT INTO loja_pedido (pedido_id, chave, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, desconto_tipo, total_centavos, ponto_de_venda, totem_id)
@@ -750,7 +750,7 @@ describe("B4 (revisão do PR 538): a conta muda no meio do Pagar, e a pessoa vê
     const c2 = await novaConta();
     const func = await funcionarioDaConta(c2, { deTurno: false });
     await conectar(t2, c2);
-    expect((await revisar(t2, b.prato)).conta).toEqual({ pontos: 25 });
+    expect((await revisar(t2, b.prato)).conta).toMatchObject({ pontos: 25 });
     const e2 = await noMeioDoPagar(
       b.carne,
       () => pagarNoTotem(totemDb, t2, corpo(b.prato, 1, { comConta: true }), pixDoTotem),

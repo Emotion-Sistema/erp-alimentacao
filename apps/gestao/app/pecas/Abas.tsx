@@ -1,6 +1,6 @@
 "use client";
 
-/** Abas das telas do estoque (mesmo jeito das de Fichas): setas do teclado trocam de aba. */
+/** Abas de dentro da tela (estoque, Funcionários e o site; mesmo jeito das de Fichas): setas do teclado trocam de aba. */
 import { useId, type ReactNode } from "react";
 
 export function Abas<T extends string>({ rotulo, abas, atual, aoTrocar, children }: { rotulo: string; abas: { valor: T; texto: string }[]; atual: T; aoTrocar: (a: T) => void; children: ReactNode }) {

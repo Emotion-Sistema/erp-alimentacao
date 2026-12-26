@@ -1,4 +1,4 @@
-# 2026-12-27: o painel do caixa calcula as contas em lote (G4 do teste de carga)
+# 2026-12-26: o painel do caixa calcula as contas em lote (G4 do teste de carga)
 
 - Assunto da sessão: gargalo G4 do relatório de carga (`docs/portao3/carga-2026-12-25.md`): o painel de contas do caixa
   calculava a conta pedido por pedido.

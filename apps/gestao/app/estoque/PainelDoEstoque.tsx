@@ -38,8 +38,9 @@ import {
   validadorDePreferencias,
   type ColunaDaLista,
   type PreferenciasDaLista,
+  colunasDaLista,
 } from "../lista-padrao";
-import { Abas } from "./Abas";
+import { Abas } from "../pecas/Abas";
 import { consulta, custoMedio, podeTentarDeNovo, dia, hojeNaLoja, leiturasDaBusca, q4, qtd, reais, somarDias, textoQ4 } from "./comum";
 import type { ContextoDoEstoque } from "./contexto";
 import { Contagens } from "./Contagens";
@@ -241,8 +242,7 @@ export function PainelDoEstoque({ contexto, areasDaPagina, titulo, usuarioId }: 
         ] satisfies ColunaDaLista<ItemDoPainel>[])
       : []),
   ];
-  const escondidas = new Set(prefs.escondidas);
-  const colunas = todasAsColunas.filter((c) => c.fixa || !escondidas.has(c.id));
+  const { colunas, botaoColunas } = colunasDaLista(todasAsColunas, prefs, setPrefs);
   const ordenados = ordenarLinhas(filtrados, todasAsColunas, prefs.ordem);
 
   return (
@@ -299,10 +299,7 @@ export function PainelDoEstoque({ contexto, areasDaPagina, titulo, usuarioId }: 
               <BarraDaLista
                 direita={
                   !celular && (
-                    <BotaoColunas
-                      colunas={todasAsColunas.map((c) => ({ id: c.id, titulo: c.titulo, visivel: c.fixa || !escondidas.has(c.id), fixa: c.fixa }))}
-                      aoMudar={(id, visivel) => setPrefs({ ...prefs, escondidas: visivel ? prefs.escondidas.filter((x) => x !== id) : [...prefs.escondidas, id] })}
-                    />
+                    <BotaoColunas {...botaoColunas} />
                   )
                 }
               >

@@ -2442,3 +2442,10 @@ body {
   font-size: 1.5rem;
   font-weight: 700;
 }
+
+/* PR T3b parte 2b: o desconto e a troca de pontos da conta, com a confirmação no celular. */
+.beneficios { display: grid; gap: 16px; margin: 20px 0; padding: 20px; border-radius: 16px; background: var(--cartao); border: 1px solid var(--borda-suave); }
+.beneficios .premios { display: grid; gap: 10px; }
+.beneficios .confirmar-no-celular { text-align: center; }
+.beneficios .digitos { font-size: 96px; font-weight: 800; letter-spacing: 0.2em; margin: 8px 0; }
+.beneficios .confirmado { display: flex; gap: 8px; align-items: center; font-weight: 700; }

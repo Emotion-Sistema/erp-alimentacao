@@ -231,3 +231,48 @@ test("\"Sou eu\" demorado, sem zerar: a conta entra quando a resposta chega", as
   await page.clock.runFor(6_000);
   await expect(page.getByRole("region", { name: "Conta do app conectada" })).toContainText("Olá, Ana!");
 });
+
+test("PR T3b parte 2b: o desconto do Clube só com os 2 números no celular; o total cai e o Pix cobra o valor com desconto", async ({ page }) => {
+  await abrir(page);
+  await page.getByRole("button", { name: "Toque para começar o seu pedido" }).click();
+  await conectarNoInicio(page);
+  await comerAqui(page);
+  await pedirUmCheddar(page);
+  const bloco = page.getByRole("region", { name: "Desconto e pontos da sua conta" });
+  await expect(bloco).toContainText("Clube E-MOTION (5% no app): −R$ 1,74");
+  await expect(bloco).toContainText("confirme no seu celular");
+  // Sem confirmar, o total é o cheio (dá para pagar assim).
+  await expect(page.locator(".contas .total").last()).toHaveText("R$ 34,90");
+  await bloco.getByRole("button", { name: "Confirmar no celular" }).click();
+  await expect(bloco.getByTestId("digitos-do-totem")).toHaveText("47");
+  await expect(bloco).toContainText("No seu celular, na página do totem, digite estes números:");
+  // O celular de exemplo confirma 6 s depois; a tela pergunta a cada 2 s.
+  await page.clock.fastForward(8_000);
+  await expect(bloco).toContainText("Confirmado no seu celular");
+  await expect(page.locator(".contas")).toContainText("Desconto");
+  await expect(page.locator(".contas .total").last()).toHaveText("R$ 33,16");
+  await irAoPix(page);
+  await expect(page.locator(".pix-valor")).toHaveText("R$ 33,16");
+});
+
+test("PR T3b parte 2b: o prêmio do Clube pede a confirmação (sem ela não continua); mudar o pedido depois pede de novo", async ({ page }) => {
+  await abrir(page);
+  await page.getByRole("button", { name: "Toque para começar o seu pedido" }).click();
+  await conectarNoInicio(page);
+  await comerAqui(page);
+  await pedirUmCheddar(page);
+  const bloco = page.getByRole("region", { name: "Desconto e pontos da sua conta" });
+  await expect(bloco).toContainText("Trocar pontos (você tem 320 pontos)");
+  await bloco.getByRole("button", { name: /Café coado do Clube · 100 pontos/ }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Para trocar pontos, confirme no seu celular" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Continuar" })).toBeDisabled();
+  await bloco.getByRole("button", { name: "Confirmar no celular" }).click();
+  await page.clock.fastForward(8_000);
+  await expect(bloco).toContainText("Confirmado no seu celular");
+  await expect(page.locator(".contas")).toContainText("Troca de pontos");
+  await expect(page.getByRole("button", { name: "Continuar" })).toBeEnabled();
+  // Tirou o prêmio: a confirmação não vale mais (o valor mudou); o botão volta.
+  await bloco.getByRole("button", { name: /Café coado do Clube · 100 pontos/ }).click();
+  await expect(bloco.getByRole("button", { name: "Confirmar no celular" })).toBeVisible();
+  await expect(page.locator(".contas .total").last()).toHaveText("R$ 34,90");
+});

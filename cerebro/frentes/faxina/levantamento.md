@@ -1,10 +1,10 @@
 # Faxina do código, fase 1: levantamento
 
-Data: 26/12/2026. Base: `main` e1098b4. Nada do sistema foi alterado. Oito levantamentos por área e um revisor, todos no Opus 5.6.
+Data: 25/12/2026. Base: `main` e1098b4. Nada do sistema foi alterado. Oito levantamentos por área e um revisor, todos no Opus 5.6.
 Detalhe e prova de cada item: `areas/<letra>.md` (a caixa, b estoque, c loja, d totem, e gestão, f banco, g testes, h worker) e
 `areas/parecer-do-revisor.md` (diz também que **teste-fotografia** é indispensável em cada item crítico: ler antes de mexer).
 Onde uma área e o parecer discordam, **vale o parecer e esta lista**. Os números daqui são os que o responsável usa para aprovar.
-A coluna "Situação" foi calculada contra os PRs abertos em 26/12; **refazer antes de cada PR**.
+A coluna "Situação" foi calculada contra os PRs abertos em 25/12; **refazer antes de cada PR**.
 Já resolvido por outro chat: painel do caixa em lote (A1, A2, F3), no PR 485. Tamanho: P até 100 linhas, M até 400, G acima.
 
 ## Fazer (44); os 10 primeiros são os de maior ganho com menor risco

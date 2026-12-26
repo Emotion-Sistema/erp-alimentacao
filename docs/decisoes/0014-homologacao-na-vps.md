@@ -137,7 +137,7 @@ navegador da Hostinger continua abrindo (é o acesso de emergência se a chave s
 - **Instalar o atalho num Android real:** roteiro 👉 da E06.
 
 ## Limites da gestão na internet (Portão 3, 26/12/2026)
-Status: **aceita**; H-P3-1 a H-P3-8 **APROVADAS pelo responsável em 26/12/2026** ("Aceito as regras"); os textos revistos de H-P3-1, H-P3-2 e H-P3-7 **APROVADOS pelo responsável em 28/12/2026** ("ok" às 3 regras). Vem da revisão de segurança do Portão 3
+Status: **aceita**; H-P3-1 a H-P3-8 **APROVADAS pelo responsável em 25/12/2026** ("Aceito as regras"); os textos revistos de H-P3-1, H-P3-2 e H-P3-7 **APROVADOS pelo responsável em 26/12/2026** ("ok" às 3 regras). Vem da revisão de segurança do Portão 3
 (parte B, achados A1, A2 e M5), branch `fix/portao3-gestao-limites`.
 
 **O problema.** A gestão está na internet e não tinha limite por endereço em rota nenhuma. Com isso:
@@ -218,22 +218,22 @@ item 12):
    **Cada bloqueio avisa** os sócios investidores e a própria pessoa (quem erra o código já acertou a senha: a senha pode
    ter vazado); o teto do dia tem aviso próprio.
 
-**Regras aprovadas pelo responsável em 26/12/2026** ("Aceito as regras"; eram as hipóteses H-P3-1 a H-P3-8)
+**Regras aprovadas pelo responsável em 25/12/2026** ("Aceito as regras"; eram as hipóteses H-P3-1 a H-P3-8)
 - **H-P3-1.** O bloqueio duro (15 minutos para a pessoa) só vale para erros feitos num aparelho conhecido. Quem está de
-  fora tranca só a porta de fora. **Texto revisto em 27/12/2026; APROVADO pelo responsável em 28/12/2026 ("ok")** (revisão do PR 467, 2ª
+  fora tranca só a porta de fora. **Texto revisto em 26/12/2026; APROVADO pelo responsável em 26/12/2026 ("ok")** (revisão do PR 467, 2ª
   rodada, MÉDIO B): "Nos computadores e tablets da loja, mesmo antes de a pessoa entrar neles, as tentativas contam pelo
   aparelho e não pelo endereço da internet da loja. Assim, um cliente no wi-fi aberto não fecha o login dos funcionários."
-  **Acréscimo da 3ª rodada (APROVADO pelo responsável em 28/12/2026):** "Somando todos os aparelhos da loja, cada pessoa tem um teto de 20 tentativas
+  **Acréscimo da 3ª rodada (APROVADO pelo responsável em 26/12/2026):** "Somando todos os aparelhos da loja, cada pessoa tem um teto de 20 tentativas
   erradas por hora e 50 por dia; juntar cookies de vários aparelhos não dá mais chances contra a mesma pessoa."
-- **H-P3-2.** Os números do item 2. Texto aprovado em 26/12: "30 entradas por minuto por endereço, 600 de fora no total,
-  fusível de 3.000 por minuto". **Mudou na revisão do PR 467; APROVADO pelo responsável em 27/12/2026 ("ok"):** quem já entrou conta pela
+- **H-P3-2.** Os números do item 2. Texto aprovado em 25/12: "30 entradas por minuto por endereço, 600 de fora no total,
+  fusível de 3.000 por minuto". **Mudou na revisão do PR 467; APROVADO pelo responsável em 25/12/2026 ("ok"):** quem já entrou conta pela
   própria sessão, estação ou aparelho (1.200 por minuto), não pelo endereço da loja; quem não entrou, 600 por minuto por
   endereço; o teto geral de 600 entradas de fora saiu (fica só para login que não existe, 1.000 em 10 minutos); o código
-  do segundo fator conta por pessoa. **Texto revisto em 27/12/2026; APROVADO pelo responsável em 28/12/2026 ("ok")** (revisão do PR 467, 2ª
+  do segundo fator conta por pessoa. **Texto revisto em 26/12/2026; APROVADO pelo responsável em 26/12/2026 ("ok")** (revisão do PR 467, 2ª
   rodada, MÉDIO A): "Quando alguém enche o teto de logins que não existem (1.000 em 10 minutos, vindos de muitos
   endereços), por até 10 minutos ninguém entra pela internet de um aparelho novo, exista o login ou não. É assim para não
   revelar quem existe. Os aparelhos da loja e os aparelhos onde cada pessoa já entrou continuam funcionando." **Acréscimo da
-  3ª rodada (APROVADO pelo responsável em 28/12/2026):** "Enquanto o ataque durar, esse fechamento de 10 minutos pode ser repetido sem parar por
+  3ª rodada (APROVADO pelo responsável em 26/12/2026):** "Enquanto o ataque durar, esse fechamento de 10 minutos pode ser repetido sem parar por
   quem tem uns 50 endereços ou um bloco IPv6; os aparelhos da loja e os já ligados a cada pessoa continuam entrando."
 - **H-P3-3.** Recusa por limite registrada uma vez a cada 10 minutos; recusa sem autor (sem sessão, sem estação) até 20
   vezes a cada 10 minutos por ação; o login que não existe no máximo 200 vezes por hora. O resto fica só nos contadores
@@ -242,9 +242,9 @@ item 12):
 - **H-P3-5.** Segundo fator: 20 erros por dia; depois, só amanhã ou com o "zerar segundo fator" de um sócio.
 - **H-P3-6.** Aviso aos sócios investidores (e à pessoa) a cada bloqueio do segundo fator, de qualquer cargo.
 - **H-P3-7.** O aparelho conhecido vale 400 dias e é renovado a cada entrada. Ele não dá acesso a nada (a senha continua
-  pedida); só muda qual contagem vale. **Mudou na revisão do PR 467; APROVADO pelo responsável em 27/12/2026 ("ok"):** vale só para quem já
+  pedida); só muda qual contagem vale. **Mudou na revisão do PR 467; APROVADO pelo responsável em 25/12/2026 ("ok"):** vale só para quem já
   entrou com sucesso naquele aparelho, o cookie só sai depois do segundo fator, e desligar a pessoa revoga. **Texto revisto
-  em 27/12/2026; APROVADO pelo responsável em 28/12/2026 ("ok")** (revisão do PR 467, 3ª rodada): "Cada pessoa cria no máximo 3 aparelhos
+  em 26/12/2026; APROVADO pelo responsável em 26/12/2026 ("ok")** (revisão do PR 467, 3ª rodada): "Cada pessoa cria no máximo 3 aparelhos
   conhecidos novos por dia. Passou disso, ela entra normalmente, mas aquele aparelho não fica conhecido. Entrar num aparelho
   que já é conhecido (o computador da loja) continua valendo."
 - **H-P3-8.** Sem o endereço confiável (`CONFIAR_PROXY` desligado), os limites por endereço não contam e vale o bloqueio

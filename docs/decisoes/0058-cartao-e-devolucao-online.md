@@ -78,7 +78,7 @@ Fatos:
 - **Log sem a mensagem do provedor (revisão, ajuste 7):** o log grava só o código do erro (`tempo_esgotado` ou
   `erro_do_provedor`), nunca a mensagem crua, que poderia trazer token ou dado do cartão.
 - **Resposta que não é desta devolução (revisão, ajuste 8):** sem efeito, mas fica no histórico (`desconhecida`).
-  Complemento de 26/12/2026 (PR 448, a fila não pode travar):
+  Complemento de 25/12/2026 (PR 448, a fila não pode travar):
   - Resposta sem efeito ao worker ou ao botão (de uma rodada antiga): a devolução vai para o **fim da fila** (próxima
     consulta em 60 s), nunca fica na frente com a hora marcada antiga. Antes, 20 delas travavam todas as outras.
   - **O provedor informa OUTRA devolução** para a nossa chave (o identificador não é o que ele deu quando pedimos): é

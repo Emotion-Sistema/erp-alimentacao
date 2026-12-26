@@ -9,11 +9,11 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
 import type { CartaoDaEquipe, EquipeDoSite, PessoaDaEquipe, SituacaoNaEquipe } from "@erp/dominio";
-import { JanelaModal, usarPedirFechar } from "../../cadastros/JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../../pecas/JanelaModal";
 import { ErroDaFoto, reduzirFoto } from "../../cadastros/produtos/reduzirFoto";
 import { chamar } from "../../chamar";
 import { AjudaRecolhida, AreaDeTexto, Campo, Marcador, Selecao } from "../../Campo";
-import { Abas } from "../../estoque/Abas";
+import { Abas } from "../../pecas/Abas";
 import { formatarDataHora } from "../../formatar";
 import {
   achaNaBusca,

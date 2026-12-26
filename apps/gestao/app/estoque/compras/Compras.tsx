@@ -6,7 +6,7 @@
  */
 import { useState } from "react";
 import { TopoDaLista } from "../../lista-padrao";
-import { Abas } from "../Abas";
+import { Abas } from "../../pecas/Abas";
 import type { ContextoDoEstoque } from "../contexto";
 import { TE } from "../textos";
 import { EntradaDeMercadoria } from "./EntradaDeMercadoria";

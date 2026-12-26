@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
 import { reais, type CaixaAberto, type ResultadoDaSurpresa } from "@erp/dominio/caixa";
-import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../pecas/JanelaModal";
 import { ContagemDeDinheiro, contagemParaEnviar, type Quantidades } from "../caixa/ContagemDeDinheiro";
 import { chamar } from "../chamar";
 import { desdeDe, quandoDe } from "./comum";
