@@ -1,4 +1,5 @@
 import { randomInt } from "node:crypto";
+import { revogarAparelhosDaPessoa } from "./entrada-limite";
 import { sql, type Banco } from "@erp/banco";
 import { z } from "zod";
 import { auditar } from "./auditoria";
@@ -550,6 +551,8 @@ export async function desligarUsuario(db: Banco, ator: Ator | null, usuarioId: n
       const r = await trx.updateTable("usuario").set({ ativo: false, desligado_em: agora }).where("id", "=", usuarioId).where("ativo", "=", true).executeTakeFirst();
       if (r.numUpdatedRows === 0n) throw new ErroDeRegra("conflito", "Este usuário já está desligado.");
       await trx.updateTable("sessao").set({ revogada_em: agora }).where("usuario_id", "=", usuarioId).where("revogada_em", "is", null).execute();
+      // Os aparelhos conhecidos dela deixam de valer (revisão do PR 467, MÉDIO 2; migração 0130).
+      await revogarAparelhosDaPessoa(trx, usuarioId, quem.usuarioId, "desligada");
       const saidas = await trx
         .updateTable("estacao_presenca")
         .set({ saiu_em: agora, motivo_saida: "desligado", ativa_desde: null })

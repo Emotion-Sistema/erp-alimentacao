@@ -7,7 +7,7 @@
  *  - T1a (aparelho pareado): identidade do totem e `situacao()` real; T1b: `batimento()` (a fictícia não chama nada);
  *  - T2a (motor "pagar antes do preparo"): `cardapio()`, `revisar()`, `pagarComPix()`, `situacaoDoPagamento()` e
  *    `cancelar()` pelo servidor (preço e horário da loja, reserva, confirmação só pelo provedor);
- *  - T2b (senha e origem): a senha diária vem em `situacaoDoPagamento()`.
+ *  - T2b (senha e origem): a senha do dia da unidade ("047") vem em `situacaoDoPagamento()` (migração 0123).
  *
  * Dinheiro sempre em centavos inteiros. Textos já prontos para mostrar (a tela não monta regra a partir deles).
  */

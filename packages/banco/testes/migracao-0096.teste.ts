@@ -4,50 +4,10 @@
  * ativa, ligada pelo ID do produto, sem quem enviou; dois nomes com o mesmo endereço no site não trocam de foto; a site_slug ganha o caminho de busca fixo, com o
  * mesmo resultado); volta (a visão some e a site_slug volta a ser como era); e ida de novo. O que a loja mostra e o papel dela estão em apps/loja/testes/fotos-api.teste.ts. Só dados fictícios.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import pg from "pg";
-import { migrar, recriarBancoDeTeste, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { describe, expect, it } from "vitest";
+import { bancoDaMigracao } from "./apoio";
 
-const URL_TESTE = urlDoBancoDeTeste();
-const URL = (() => {
-  const u = new globalThis.URL(URL_TESTE);
-  u.pathname = "/" + decodeURIComponent(u.pathname.slice(1)).replace(/_teste$/, "") + "_m0096_teste";
-  return u.href;
-})();
-const calado = () => undefined;
-let c: pg.Client;
-const depois: string[] = [];
-
-const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
-const ida = async () => expect(await migrar(URL, calado)).toEqual(["0096", ...[...depois].reverse()]);
-const volta = async () => {
-  for (const v of depois) expect(await reverterUltima(URL, calado)).toBe(v);
-  expect(await reverterUltima(URL, calado)).toBe("0096");
-};
-
-beforeAll(async () => {
-  await recriarBancoDeTeste(URL);
-  for (let v = await reverterUltima(URL, calado); v !== "0096"; v = await reverterUltima(URL, calado)) {
-    expect(v !== null && v > "0096").toBe(true);
-    depois.push(v!);
-  }
-  c = new pg.Client({ connectionString: URL });
-  await c.connect();
-}, 120_000);
-
-afterAll(async () => {
-  await c?.end();
-  const admin = new globalThis.URL(URL);
-  const nome = decodeURIComponent(admin.pathname.slice(1));
-  admin.pathname = "/postgres";
-  const a = new pg.Client({ connectionString: admin.href });
-  await a.connect();
-  try {
-    await a.query(`DROP DATABASE IF EXISTS "${nome}" WITH (FORCE)`);
-  } finally {
-    await a.end();
-  }
-});
+const { q, ida, volta } = bancoDaMigracao("0096");
 
 const existe = async () => (await q<{ ok: boolean }>("SELECT to_regclass('public.loja_foto') IS NOT NULL AS ok"))[0]!.ok;
 const colunas = async () =>

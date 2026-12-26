@@ -63,14 +63,14 @@ describe("importar planilha pela API", () => {
     expect(await db.selectFrom("produto").select("id").where("nome", "like", `Api ${S}%`).execute()).toHaveLength(2);
   });
 
-  it("pedido maior que o limite: recusado pelo cabeçalho e também quando o cabeçalho mente", async () => {
+  it("pedido maior que o limite: recusado (413) pelo cabeçalho e também quando o cabeçalho mente", async () => {
     // Maior que o pedido inteiro (arquivo de 2 MB + folga das correções do painel).
     const grande = corpo("x".repeat(4 * 1024 * 1024));
     const pelo = await r.conferirImportacao(req("/api/cadastros/importar/conferir", "POST", gerente, grande));
-    expect(pelo.status).toBe(400);
+    expect(pelo.status).toBe(413);
     expect(((await pelo.json()) as { mensagem: string }).mensagem).toContain("máximo é 2 MB");
     const mentindo = await r.conferirImportacao(req("/api/cadastros/importar/conferir", "POST", gerente, grande, { "content-length": "10" }));
-    expect(mentindo.status).toBe(400);
+    expect(mentindo.status).toBe(413);
     // Arquivo de 2 MB + 1 byte (cabe no pedido, mas não no limite do arquivo).
     const justo = await r.conferirImportacao(req("/api/cadastros/importar/conferir", "POST", gerente, corpo("y".repeat(2 * 1024 * 1024 + 1))));
     expect(justo.status).toBe(400);
@@ -85,11 +85,11 @@ describe("importar planilha pela API", () => {
     const demais = corpo(csv, { correcoes: Array.from({ length: 8000 }, () => ({ linha: 2, coluna: 0, valor: "x".repeat(500) })) });
     for (const cab of [{}, { "content-length": "10" }] as Record<string, string>[]) {
       const x = await r.conferirImportacao(req("/api/cadastros/importar/conferir", "POST", gerente, demais, cab));
-      expect(x.status).toBe(400);
+      expect(x.status).toBe(413);
       expect(((await x.json()) as { mensagem: string }).mensagem).toContain("Correções demais de uma vez");
     }
     const fichas = await r.importarFichasDaPlanilha(req("/api/fichas/importar", "POST", gerente, JSON.stringify({ arquivo: { nome: "f.csv", conteudo: "eA==" }, aplicar: false, correcoes: JSON.parse(demais).correcoes })));
-    expect(fichas.status).toBe(400);
+    expect(fichas.status).toBe(413);
     expect(((await fichas.json()) as { mensagem: string }).mensagem).toContain("Correções demais de uma vez");
   });
 

@@ -110,7 +110,7 @@ async function somas(db: Banco, unidadeId: number, i: IntervalosDoPainel, porHor
     : sql`((v.enviada_em AT TIME ZONE ${i.fuso})::date - (v.de AT TIME ZONE ${i.fuso})::date)::int`;
   const r = await sql<Linha>`
     WITH v AS MATERIALIZED (
-      SELECT s.serie, s.de, s.ate, x.pedido_id, x.canal, x.tipo, x.enviada_em, x.produto_id, x.quantidade, x.valor
+      SELECT s.serie, s.de, s.ate, x.pedido_id, x.origem, x.enviada_em, x.produto_id, x.quantidade, x.valor
       FROM (VALUES ('atual', ${i.de}::timestamptz, ${i.ate}::timestamptz, ${i.ate}::timestamptz),
                    ('anterior', ${i.antDe}::timestamptz, ${i.antAte}::timestamptz, ${i.antAteGrafico}::timestamptz)) AS s(serie, de, ate, ate_g)
       JOIN LATERAL (${itensVendidos(unidadeId, sql`s.de`, sql`s.ate_g`)}) x ON true
@@ -122,7 +122,7 @@ async function somas(db: Banco, unidadeId: number, i: IntervalosDoPainel, porHor
     UNION ALL
     SELECT 'balde', v.serie, (${balde})::text, sum(v.valor)::text, 0, 0 FROM v GROUP BY 2, 3
     UNION ALL
-    SELECT 'canal', n.serie, CASE WHEN n.canal = 'delivery' THEN 'delivery' ELSE n.tipo END, sum(n.valor)::text, count(DISTINCT n.pedido_id)::int, 0
+    SELECT 'canal', n.serie, n.origem, sum(n.valor)::text, count(DISTINCT n.pedido_id)::int, 0
     FROM n WHERE n.serie = 'atual' GROUP BY 2, 3
     ${comProdutos ? sql`UNION ALL
     SELECT 'produto', n.serie, n.produto_id::text, sum(n.valor)::text, 0, sum(n.quantidade)::int
