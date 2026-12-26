@@ -37,7 +37,7 @@
 .hor-abas__aba { padding: 0 var(--espaco-5); }
 .hor-abas__painel { min-width: 0; }
 @media (max-width: 40rem) { .hor-abas__lista { width: 100%; flex-wrap: nowrap; } .hor-abas__aba { flex: 1 1 0; padding: 0 var(--espaco-2); } }
-/* O conteúdo da aba (estoque/Abas.tsx: estoque, Funcionários e o site): o mesmo espaço da tela. */
+/* O conteúdo da aba (pecas/Abas.tsx: estoque, Funcionários e o site): o mesmo espaço da tela. */
 .est-painel { display: grid; gap: var(--espaco-3); min-width: 0; }
 .est-painel > * { min-width: 0; margin: 0; }
 

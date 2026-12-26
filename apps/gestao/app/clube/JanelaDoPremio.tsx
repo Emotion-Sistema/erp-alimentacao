@@ -12,7 +12,7 @@ import { textoDaReferencia } from "@erp/dominio/clube-premios";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import { chamar } from "../chamar";
 import { AjudaRecolhida, AreaDeTexto, BotaoExemplos, Campo, Selecao } from "../Campo";
-import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../pecas/JanelaModal";
 import { inteiroDoTexto, type PainelDoClube } from "./contas";
 import { TC } from "./textos";
 

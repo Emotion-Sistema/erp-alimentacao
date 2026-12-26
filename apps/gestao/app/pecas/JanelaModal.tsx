@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Janela por cima da tela (popup) usada para adicionar e editar ingredientes.
+ * Janela por cima da tela (a gaveta), comum a todas as telas da gestão.
  *
  * Usa <dialog> nativo em modo modal: o resto da página fica inerte (o foco não sai daqui), o
  * cabeçalho com o título e o botão Fechar ficam parados e só o corpo rola. No celular ocupa a tela

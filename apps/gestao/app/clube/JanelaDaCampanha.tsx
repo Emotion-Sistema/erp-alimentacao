@@ -13,7 +13,7 @@ import { Aviso, Botao, Icone } from "@erp/interface";
 import { NOME_DO_PUBLICO, PUBLICOS, type Campanha, type Publico } from "@erp/dominio/clube";
 import { chamar } from "../chamar";
 import { AjudaRecolhida, AreaDeTexto, BotaoExemplos, Campo, Selecao } from "../Campo";
-import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../pecas/JanelaModal";
 import type { PainelDoClube } from "./contas";
 import type { DisparoDaCampanha } from "@erp/dominio/clube-campanhas";
 import { EnvioDaCampanha } from "./EnvioDaCampanha";
