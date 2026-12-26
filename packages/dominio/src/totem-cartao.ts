@@ -39,7 +39,7 @@ import {
 } from "./cartao-presencial-provedor";
 import { ErroDeRegra } from "./erros";
 import { tratarDevolucoesDoAviso, type ResultadoDaDevolucao } from "./loja-estorno";
-import { encerrarSemPagamento, PRAZO_DA_DUVIDA_MINUTOS } from "./loja-pagamento";
+import { encerrarSemPagamento, PRAZO_DA_DUVIDA_MINUTOS, resumoDaChaveDoCarrinho } from "./loja-pagamento";
 import { RECUSAS_REGISTRADAS_POR_MINUTO, tratarPagamentoPix } from "./pix";
 import { codigoDoErro, comLimite, ESPERA_DO_PROVEDOR_MS, type AvisoRecebido } from "./pix-provedor";
 import { exigir, type Ator } from "./sessao";
@@ -168,6 +168,13 @@ export async function situacaoDoCartaoNoTotem(db: Banco, totem: TotemNoServidor,
 
 // ---------------------------------------------------------------- pagar
 
+/** A cobrança já gravada com a chave deste carrinho (nula: nenhuma, ou a chave em formato inválido, que o "Pagar" recusa). */
+async function pagamentoDaChave(db: Banco, dados: unknown): Promise<number | null> {
+  const chave = (dados as { chave?: unknown } | null)?.chave;
+  if (typeof chave !== "string" || !/^[A-Za-z0-9_-]{20,100}$/.test(chave)) return null;
+  return (await sql<{ pagamento: number | null }>`SELECT pagamento FROM totem_chave_usada(${resumoDaChaveDoCarrinho(chave)})`.execute(db)).rows[0]?.pagamento ?? null;
+}
+
 /** A nossa referência: uma por tentativa de pagar (H81), letras e números (o formato que a porta aceita). */
 const novaReferencia = () => `TC${sorteioDoSimulador(30)}`;
 
@@ -192,7 +199,9 @@ export async function pagarComCartaoNoTotem(
   if (!t || t.provedor !== provedor.nome || !terminalValido(t.terminal)) throw new ErroDeRegra("conflito", CARTAO_DO_TOTEM_INDISPONIVEL);
   // H83: a cobrança anterior deste totem que ainda espera na maquininha é cancelada antes (o cancelamento só vale confirmado
   // pela consulta; se não valeu, o banco recusa a nova cobrança no mesmo terminal e a tela pede para esperar).
-  if (t.aberta_id && t.aberta_referencia) await cancelarNoProvedor(db, totem, t.aberta_id, t.aberta_referencia, provedor, espera).catch(() => undefined);
+  // A cobrança que espera e é DESTE MESMO carrinho (toque duplo, tela recarregada) não é cancelada: o "Pagar" devolve ela mesma.
+  if (t.aberta_id && t.aberta_referencia && (await pagamentoDaChave(db, dados)) !== t.aberta_id)
+    await cancelarNoProvedor(db, totem, t.aberta_id, t.aberta_referencia, provedor, espera).catch(() => undefined);
   const referencia = novaReferencia();
   const resposta = (pagamentoId: number, pedidoId: number, valorCentavos: number) => async (): Promise<CobrancaDoCartaoNoTotem> => ({
     forma: "cartao_presencial",

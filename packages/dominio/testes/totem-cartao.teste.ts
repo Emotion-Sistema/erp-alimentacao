@@ -233,6 +233,21 @@ describe("o fluxo inteiro (H85, H86; RC-01)", () => {
     expect(await situacaoDoCartaoNoTotem(totemDb, totem, cob.cobrancaId)).toMatchObject({ estado: "pago", pedidoId: x.pedido, senha: expect.any(String) });
   });
 
+  it("toque duplo (em sequência e ao mesmo tempo): a mesma cobrança, que continua na maquininha (o Pagar repetido não cancela a própria)", async () => {
+    const b = await base("10");
+    const c = corpo(b.prato, 1);
+    const primeiro = await pagarCartao(c);
+    const outros = await Promise.all([pagarCartao(c), pagarCartao(c), pagarCartao(c)]);
+    for (const x of outros) expect(x).toMatchObject({ cobrancaId: primeiro.cobrancaId, situacao: { estado: "na_maquininha" } });
+    expect((await daCobranca(primeiro.cobrancaId)).estado).toBe("aguardando");
+    expect(await saldos(b)).toEqual({ F: 10, R: 1, L: 9 });
+    const d = corpo(b.prato, 1);
+    const juntos = await Promise.all([pagarCartao(d), pagarCartao(d)]);
+    expect(juntos[1]!.cobrancaId).toBe(juntos[0]!.cobrancaId);
+    expect(await saldos(b)).toEqual({ F: 10, R: 1, L: 9 });
+    await cancelarCartaoNoTotem(totemDb, totem, juntos[0]!.cobrancaId, cartaoDoTotem);
+  });
+
   it("o aviso só acorda (H240): um corpo que diz 'aprovado' de uma cobrança que espera não paga nada; decide a consulta", async () => {
     const b = await base("10");
     const cob = await pagarCartao(corpo(b.prato, 1));
