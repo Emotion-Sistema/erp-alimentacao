@@ -976,9 +976,9 @@ os pontos da troca, mas não a confirmação). As outras hipóteses deste adendo
 **A sobremesa para depois foi cancelada pelo responsável** (26/12/2026): "a sobremesa só é pedida no momento em que a pessoa quer
 comer; pediu é porque quer comer; evita toda uma confusão". Quem quiser sobremesa depois de comer faz um **pedido novo** (no totem,
 no app ou com o atendente), depois de terminar o anterior. Com isso perdem o efeito: o adendo de 22/12/2026 (H17 a H23, que tinham
-sido aprovadas), a parte B do plano `cerebro/frentes/totens-plano-t3b2-t2c.md` e as hipóteses H140 a H154 escritas no PR 611
-(rodada para depois, reserva de 55 minutos, prazo de 45 minutos, "Pode preparar a sobremesa" no app, "Enviar agora" e "A sobremesa
-acabou: encerrar" na comanda). O PR 611 foi fechado sem juntar; a branch `feat/totem-t2c-sobremesa` fica só como registro. Também
+sido aprovadas), a parte B do plano `cerebro/frentes/totens-plano-t3b2-t2c.md` e as hipóteses do PR 611 (rodada para depois), que
+nunca entraram na main (reserva de 55 minutos, prazo de 45 minutos, "Pode preparar a sobremesa" no app, "Enviar agora" e "A
+sobremesa acabou: encerrar" na comanda). O PR 611 foi fechado sem juntar; a branch `feat/totem-t2c-sobremesa` fica só como registro. Também
 decidido no mesmo dia: o app e o totem não sugerem sobremesa como complemento ("Combina com"), num PR próprio.
 
 **A regra das 3 fica** (ideia aceita em 25/12/2026), num PR próprio, `feat/regra-das-3` (migração **0154**): na categoria, "Esconder
