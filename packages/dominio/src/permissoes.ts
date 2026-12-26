@@ -464,6 +464,15 @@ export function ehContadorExterno(cargos: readonly string[]): boolean {
 }
 
 /**
+ * Dar `cargo` a quem tem `atuais` juntaria o cargo de contador com outro cargo (recusado: o contador não é funcionário,
+ * decisão 0041, item 9). Vale para os dois lados: o contador não ganha outro cargo, e quem tem outro cargo não ganha o de
+ * contador. Usado no cadastro (`darCargo`) e nas pessoas de teste.
+ */
+export function juntaCargoComContador(atuais: readonly string[], cargo: string): boolean {
+  return cargo === CARGO_DO_CONTADOR_EXTERNO ? atuais.some((c) => c !== CARGO_DO_CONTADOR_EXTERNO) : ehContadorExterno(atuais);
+}
+
+/**
  * Dos cargos com segundo fator, quem usa a conta de funcionário (comprar e pagar depois) com a senha e os 6 números do
  * celular: só o financeiro (decisão 0041, item 9). Sócios, administrador e programador continuam sem a conta (decisões
  * 0061 e 0062, H5); o contador não é funcionário.

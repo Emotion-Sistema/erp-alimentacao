@@ -21,7 +21,7 @@ import { autorizacaoDoCaixa, conferirQuemAutoriza, dinheiroEsperado, sessaoAbert
 import { consumirAutorizacao } from "./caixa-autorizacao";
 import { vigiarDescontoOuEstorno } from "./caixa-vigia";
 import { cargosVigentes, conferirLoginESenha } from "./sessao";
-import { CARGOS_DA_CONTA_COM_CODIGO, ehContadorExterno, exigeSegundoFator, QUEM_NAO_USA_A_CONTA } from "./permissoes";
+import { CARGOS_DA_CONTA_COM_CODIGO, ehContadorExterno, exigeSegundoFator, QUEM_DIGITA_O_CODIGO_NA_CONTA, QUEM_DIGITA_O_CODIGO_NO_DESCONTO, QUEM_NAO_USA_A_CONTA } from "./permissoes";
 import { saldoDoFuncionario } from "./caixa-funcionario";
 import { CONTADOR_NAO_E_FUNCIONARIO, temDescontoDeFuncionario } from "./funcionario-desconto";
 import { conferirCodigoDoAutenticador } from "./segundo-fator";
@@ -1319,7 +1319,7 @@ export async function identificarFuncionario(
       throw new ErroDeRegra("sem_permissao", FUNCIONARIO_SEM_DESCONTO(u.nome));
     }
     if (exigeSegundoFator(cargos.map((c) => c.cargo)))
-      await conferirCodigoDoAutenticador(db, u.id, opcoes.desconto.codigo, { contexto, ip: quem.ip, pedidoPor: quem.usuarioId });
+      await conferirCodigoDoAutenticador(db, u.id, opcoes.desconto.codigo, { contexto, ip: quem.ip, pedidoPor: quem.usuarioId, quem: QUEM_DIGITA_O_CODIGO_NO_DESCONTO });
     return u;
   }
   // Na conta de funcionário, quem entra com o código do celular: o financeiro usa com a senha e o código (decisão 0041,
@@ -1328,7 +1328,7 @@ export async function identificarFuncionario(
   if (exigeSegundoFator(cods)) {
     if (cods.some((c) => exigeSegundoFator([c]) && !(CARGOS_DA_CONTA_COM_CODIGO as readonly string[]).includes(c)))
       throw new ErroDeRegra("sem_permissao", `Quem entra com o código do celular como ${QUEM_NAO_USA_A_CONTA} ainda não usa a conta de funcionário.`);
-    await conferirCodigoDoAutenticador(db, u.id, opcoes.codigo, { contexto, ip: quem.ip, pedidoPor: quem.usuarioId });
+    await conferirCodigoDoAutenticador(db, u.id, opcoes.codigo, { contexto, ip: quem.ip, pedidoPor: quem.usuarioId, quem: QUEM_DIGITA_O_CODIGO_NA_CONTA });
   }
   return u;
 }
