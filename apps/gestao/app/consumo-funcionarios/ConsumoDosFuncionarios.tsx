@@ -12,11 +12,11 @@ import { reais, type ConsumoDoFuncionario } from "@erp/dominio/caixa";
 import { textoDecimos, variacaoEmDecimos } from "@erp/dominio/relatorio-vendas";
 import { chamar } from "../chamar";
 import { BotaoExemplos, Campo } from "../Campo";
+import { mesNaLoja } from "../formatar";
 import { JanelaModal } from "../cadastros/JanelaModal";
 import { EstadoDaLista } from "../lista-padrao";
 import { BarrasDoPainel, BlocoDoPainel, LinhaDoDetalhe, NumeroDoPainel, NumerosDoPainel, PeriodosDoPainel, TopoDaGaveta, type Variacao } from "../painel/Painel";
 
-const mesAtual = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit" }).format(new Date()).slice(0, 7);
 /** "2026-12" e -1 viram "2026-11". */
 function somarMeses(mes: string, n: number): string {
   const [a, m] = mes.split("-").map(Number) as [number, number];
@@ -46,9 +46,9 @@ function variacao(atual: number, anterior: number | null): Variacao | null {
 }
 
 export function ConsumoDosFuncionarios() {
-  const [mes, setMes] = useState(mesAtual);
+  const [mes, setMes] = useState(mesNaLoja);
   const [periodo, setPeriodo] = useState<Periodo>("este");
-  const [outro, setOutro] = useState(mesAtual);
+  const [outro, setOutro] = useState(mesNaLoja);
   const [linhas, setLinhas] = useState<ConsumoDoFuncionario[] | null>(null);
   const [anterior, setAnterior] = useState<ConsumoDoFuncionario[] | null>(null);
   const [erro, setErro] = useState("");
@@ -88,8 +88,8 @@ export function ConsumoDosFuncionarios() {
           rotulo="Mês"
           atual={periodo}
           opcoes={[
-            { id: "este", texto: "Este mês", aoEscolher: () => (setPeriodo("este"), setMes(mesAtual())) },
-            { id: "passado", texto: "Mês passado", aoEscolher: () => (setPeriodo("passado"), setMes(somarMeses(mesAtual(), -1))) },
+            { id: "este", texto: "Este mês", aoEscolher: () => (setPeriodo("este"), setMes(mesNaLoja())) },
+            { id: "passado", texto: "Mês passado", aoEscolher: () => (setPeriodo("passado"), setMes(somarMeses(mesNaLoja(), -1))) },
             { id: "outro", texto: "Outro mês", icone: "calendario", aoEscolher: () => setDetalhe("outro") },
           ]}
         />
@@ -230,7 +230,7 @@ export function ConsumoDosFuncionarios() {
             <Botao
               onClick={() => {
                 if (!/^\d{4}-\d{2}$/.test(outro)) return;
-                setPeriodo(outro === mesAtual() ? "este" : outro === somarMeses(mesAtual(), -1) ? "passado" : "outro");
+                setPeriodo(outro === mesNaLoja() ? "este" : outro === somarMeses(mesNaLoja(), -1) ? "passado" : "outro");
                 setMes(outro);
                 setDetalhe(null);
               }}
@@ -241,7 +241,7 @@ export function ConsumoDosFuncionarios() {
         >
           <div className="pn-detalhe">
             <BotaoExemplos />
-            <Campo rotulo="Mês" explicacao="Escolha o mês do relatório." exemplo="2026-12" type="month" value={outro} max={mesAtual()} onChange={(e) => setOutro(e.target.value)} />
+            <Campo rotulo="Mês" explicacao="Escolha o mês do relatório." exemplo="2026-12" type="month" value={outro} max={mesNaLoja()} onChange={(e) => setOutro(e.target.value)} />
           </div>
         </JanelaModal>
       )}

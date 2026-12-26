@@ -9,7 +9,7 @@ import { z } from "zod";
 import { auditar } from "./auditoria";
 import { auditarSemQuem, auditarUmaVezNaJanela, reservarNaEntrada, zerarChaves } from "./entrada-limite";
 import { ErroDeRegra } from "./erros";
-import { podeAtribuir } from "./permissoes";
+import { podeAtribuir, QUEM_TEM_SEGUNDO_FATOR } from "./permissoes";
 import { cifrar, decifrar } from "./segredos";
 import { cargosVigentes, exigir, type Ator } from "./sessao";
 import { avisaAoMexerNoAcesso, avisarBloqueioDoSegundoFator, avisarSociosInvestidores, conferirQuarentenaSobreProtegido, conferirSocioInvestidor, registrarSeRecusa, travarMudancaDeCargo } from "./socio-investidor";
@@ -204,8 +204,9 @@ export async function reiniciarSegundoFator(db: Banco, ator: Ator | null, usuari
 }
 
 /**
- * Confere o código do aplicativo autenticador de uma pessoa que NÃO está numa sessão dela: o sócio ou o administrador que
- * se identifica no aparelho do caixa para o desconto de funcionário (decisão 0062). A senha sozinha nunca basta para quem
+ * Confere o código do aplicativo autenticador de uma pessoa que NÃO está numa sessão dela: quem tem segundo fator e se
+ * identifica no aparelho do caixa para o desconto de funcionário (decisão 0062) ou, o financeiro, para a conta de
+ * funcionário (decisão 0041, item 9). A senha sozinha nunca basta para quem
  * tem cargo com segundo fator (decisão 0041, item 6): com o código, é o mesmo que ele faz para entrar. As mesmas regras de
  * confirmarSegundoFator: só o segredo já configurado (nunca o pendente); os erros contam por PESSOA, com a tentativa
  * reservada antes da conferência, e 5 erros bloqueiam por 15 minutos; um código já usado (aqui ou ao entrar) não vale de
@@ -215,10 +216,11 @@ export async function conferirCodigoDoAutenticador(
   db: Banco,
   usuarioId: number,
   codigo: unknown,
-  registro: { contexto: Record<string, unknown>; ip: string | null; pedidoPor: number },
+  /** `quem`: quem digita o código ali, para a frase de "falta o código" (sem ele, todos os cargos com segundo fator). */
+  registro: { contexto: Record<string, unknown>; ip: string | null; pedidoPor: number; quem?: string },
 ): Promise<void> {
   const parse = z.string().trim().regex(/^[0-9]{6}$/).safeParse(codigo);
-  if (!parse.success) throw new ErroDeRegra("dados_invalidos", "Sócios e administrador: digite também os 6 números do aplicativo autenticador.");
+  if (!parse.success) throw new ErroDeRegra("dados_invalidos", `Quem entra com o código do celular (${registro.quem ?? QUEM_TEM_SEGUNDO_FATOR}): digite também os 6 números do aplicativo autenticador.`);
   const audit = (resultado: "permitido" | "falhou" | "recusado", detalhes: Record<string, unknown>) =>
     auditar(db, { usuarioId, acao: "segundo_fator.confirmar", resultado, detalhes: { ...registro.contexto, pedidoPor: registro.pedidoPor, ...detalhes }, ip: registro.ip });
   const mensagemBloqueio = `Muitos códigos errados. Espere ${SEGUNDO_FATOR_BLOQUEIO_MIN} minutos e tente de novo.`;

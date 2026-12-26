@@ -690,7 +690,7 @@ export async function contagemSurpresa(db: Banco, ator: Ator | null, dados: unkn
  * funcionário, que é fiado) mais as quitações da conta do funcionário não estornadas.
  */
 export async function montarResumoDoDia(db: Banco, unidadeId: number, dia: string, opcoes: { esconder?: boolean } = {}): Promise<ResumoDoDia> {
-  // Intervalo do dia (usa os índices por data): da meia-noite à meia-noite seguinte, no fuso da loja.
+  // Intervalo do dia (não há índice por data em pedido_pagamento: lê os pagamentos da unidade): da meia-noite à meia-noite seguinte, no fuso da loja.
   const ini = sql`(${dia}::date)::timestamp AT TIME ZONE 'America/Sao_Paulo'`;
   const fim = sql`(${dia}::date + 1)::timestamp AT TIME ZONE 'America/Sao_Paulo'`;
   const noDia = (coluna: ReturnType<typeof sql>) => sql`${coluna} >= ${ini} AND ${coluna} < ${fim}`;

@@ -27,12 +27,13 @@ import {
   type PagamentoDaConta,
 } from "@erp/dominio/caixa";
 import { centavosDoTexto } from "@erp/dominio/produtos";
-import { QUEM_TEM_SEGUNDO_FATOR } from "@erp/dominio/permissoes";
+import { QUEM_DIGITA_O_CODIGO_NA_CONTA, QUEM_DIGITA_O_CODIGO_NO_DESCONTO } from "@erp/dominio/permissoes";
 import type { CobrancaPix, PixNoCaixa } from "@erp/dominio/pix";
 import { NOME_DA_SITUACAO_DA_NOTA, SELO_DA_SITUACAO_DA_NOTA } from "@erp/dominio/fiscal";
 import { NOME_DA_IDENTIFICACAO, type ConvenioNoCaixa } from "@erp/dominio/convenios";
 import { chamar } from "../../chamar";
 import { AjudaRecolhida, Campo, Selecao } from "../../Campo";
+import { horaNaLoja, reaisNoCampo } from "../../formatar";
 import { JanelaModal } from "../../cadastros/JanelaModal";
 import { chamarComRepeticao, novaChave } from "../../atendimento/acoes-do-pedido";
 import { PedirAoGerente } from "../PedirAoGerente";
@@ -40,9 +41,7 @@ import { PainelDoPix } from "./PainelDoPix";
 import { ClubeNaComanda } from "../../atendimento/novo-pedido/ClubeNaComanda";
 import { ContextoDoRodape, NoRodape, usarEnvioUnico } from "./rodape-da-gaveta";
 
-const emTexto = (c: number) => reais(c).replace("R$ ", "");
 
-const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
 export function JanelaDaConta({ pedidoId, aoFechar, aoPago }: { pedidoId: number; aoFechar: () => void; aoPago: (texto: string) => void }) {
   const [conta, setConta] = useState<ContaNoCaixa | null>(null);
@@ -244,9 +243,9 @@ export function JanelaDaConta({ pedidoId, aoFechar, aoPago }: { pedidoId: number
                             )}
                           </span>
                           <span className="hor-cat__descricao">
-                            {hora(p.em)}, {p.por}
+                            {horaNaLoja(p.em)}, {p.por}
                             {p.comprovante ? `, comprovante ${p.comprovante}` : ""}
-                            {p.estorno ? `. Estornado às ${hora(p.estorno.em)} (${p.estorno.motivo}; autorizou ${p.estorno.autorizadoPor})` : ""}
+                            {p.estorno ? `. Estornado às ${horaNaLoja(p.estorno.em)} (${p.estorno.motivo}; autorizou ${p.estorno.autorizadoPor})` : ""}
                           </span>
                           {!p.estorno && !conta.fechado && (
                             <span className="hor-cat__acoes">
@@ -337,7 +336,7 @@ function FormularioDeReceber({
   const cabeNaFatura = naFatura ? Math.min(naFatura.faturaDisponivelCentavos, conta.saldoCentavos) : 0;
   const formas = FORMAS_DE_PAGAMENTO.filter((f) => f !== "fatura_empresa" || cabeNaFatura > 0);
   const [forma, setForma] = useState<FormaDePagamento>(cabeNaFatura > 0 ? "fatura_empresa" : "dinheiro");
-  const [valor, setValor] = useState(emTexto(cabeNaFatura > 0 ? cabeNaFatura : parte ? Math.min(parte.saldoCentavos, conta.saldoCentavos) : conta.saldoCentavos));
+  const [valor, setValor] = useState(reaisNoCampo(cabeNaFatura > 0 ? cabeNaFatura : parte ? Math.min(parte.saldoCentavos, conta.saldoCentavos) : conta.saldoCentavos));
   // Depois de lançar na fatura o que cabia, o resto vai em outra forma.
   useEffect(() => {
     if (forma === "fatura_empresa" && cabeNaFatura === 0) setForma("dinheiro");
@@ -347,6 +346,8 @@ function FormularioDeReceber({
   const [comprovante, setComprovante] = useState("");
   const [funcLogin, setFuncLogin] = useState("");
   const [funcSenha, setFuncSenha] = useState("");
+  /** Decisão 0041, item 9: o financeiro digita também o código do celular (a senha sozinha não basta). */
+  const [funcCodigo, setFuncCodigo] = useState("");
   const [erro, setErro] = useState("");
   const [gravando, setGravando] = useState(false);
   const [chave, setChave] = useState(() => novaChave("caixa-receber"));
@@ -370,16 +371,17 @@ function FormularioDeReceber({
       ...(forma === "dinheiro" ? { recebidoCentavos: rec } : {}),
       ...(maquininha ? { bandeira, comprovante: comprovante.trim() } : {}),
       ...(pagador ? { pagador } : {}),
-      ...(forma === "conta_funcionario" ? { funcionario: { login: funcLogin, senha: funcSenha } } : {}),
+      ...(forma === "conta_funcionario" ? { funcionario: { login: funcLogin, senha: funcSenha, ...(funcCodigo.trim() ? { codigo: funcCodigo.trim() } : {}) } } : {}),
       chave,
     });
     setFuncSenha("");
+    setFuncCodigo("");
     setGravando(false);
     // Chave nova só quando o servidor respondeu (gravou ou recusou pela regra). Sem resposta ou erro do
     // servidor, a próxima tentativa usa a mesma chave: se ele tinha gravado, não cobra de novo.
     if (r.ok || (r.status >= 400 && r.status < 500)) setChave(novaChave("caixa-receber"));
     if (!r.ok || !r.dados) return setErro(r.mensagem);
-    setValor(emTexto(r.dados.saldoCentavos));
+    setValor(reaisNoCampo(r.dados.saldoCentavos));
     setRecebido("");
     setComprovante("");
     aoMudar(r.dados, `${NOME_DA_FORMA[forma]} de ${reais(v)} recebido${troco ? `. Troco: ${reais(troco)}` : ""}.`);
@@ -525,6 +527,17 @@ function FormularioDeReceber({
           <legend>O funcionário se identifica (o valor vai para a conta dele)</legend>
           <Campo rotulo="Usuário do funcionário" explicacao="O próprio funcionário digita, na sua frente." exemplo="maria.atendente" autoComplete="off" required value={funcLogin} onChange={(e) => setFuncLogin(e.target.value)} data-testid="login-funcionario" />
           <Campo rotulo="Senha do funcionário" explicacao="A senha não fica guardada neste aparelho." exemplo="A senha de entrar no sistema." type="password" autoComplete="off" required value={funcSenha} onChange={(e) => setFuncSenha(e.target.value)} data-testid="senha-funcionario" />
+          <Campo
+            rotulo={`Código do celular (só ${QUEM_DIGITA_O_CODIGO_NA_CONTA})`}
+            explicacao="Os 6 números do aplicativo autenticador da pessoa. Os outros cargos deixam em branco. O contador externo não tem conta de funcionário."
+            exemplo="482913"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={6}
+            value={funcCodigo}
+            onChange={(e) => setFuncCodigo(e.target.value.replace(/\D/g, ""))}
+            data-testid="codigo-autenticador-conta"
+          />
         </fieldset>
       )}
       <NoRodape erro={erro}>
@@ -924,8 +937,8 @@ function FormularioDeDesconto({ conta, aoMudar, aoVoltar }: { conta: ContaNoCaix
           <Campo rotulo="Usuário do funcionário" explicacao="Ninguém aplica na própria compra: outro caixa lança." exemplo="maria.atendente" autoComplete="off" required value={login} onChange={(e) => setLogin(e.target.value)} data-testid="login-autoriza" />
           <Campo rotulo="Senha do funcionário" explicacao="A senha não fica guardada neste aparelho." exemplo="A senha de entrar no sistema." type="password" autoComplete="off" required value={senha} onChange={(e) => setSenha(e.target.value)} data-testid="senha-autoriza" />
           <Campo
-            rotulo="Código do autenticador (só quem entra com o código do celular)"
-            explicacao={`Os 6 números do aplicativo autenticador da pessoa (${QUEM_TEM_SEGUNDO_FATOR}). Os outros cargos deixam em branco. Quem tem o desconto é a gerência que escolhe, no cadastro de funcionários.`}
+            rotulo="Código do celular (só quem entra com ele)"
+            explicacao={`Os 6 números do aplicativo autenticador da pessoa (${QUEM_DIGITA_O_CODIGO_NO_DESCONTO}). Os outros cargos deixam em branco. Quem tem o desconto é a gerência que escolhe, no cadastro de funcionários. O contador externo não tem desconto.`}
             exemplo="482913"
             inputMode="numeric"
             autoComplete="one-time-code"

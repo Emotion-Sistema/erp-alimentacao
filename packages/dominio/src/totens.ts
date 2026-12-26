@@ -30,7 +30,7 @@ import { criarAlerta } from "./avisos";
 import { CARGOS, pode, type Cargo } from "./permissoes";
 import { ErroDeRegra } from "./erros";
 import { reservarTentativa } from "./limite-tentativa";
-import { semControle, validar } from "./loja-online-esquemas";
+import { semControle } from "./loja-online-esquemas";
 import { exigir, hashToken, novoToken, type Ator } from "./sessao";
 import {
   ALFABETO_DO_CODIGO_DO_TOTEM,
@@ -53,6 +53,7 @@ import {
   type TotemDaLista,
   type TotemDoAparelho,
 } from "./totens-comum";
+import { validar } from "./validar";
 
 export * from "./totens-comum";
 

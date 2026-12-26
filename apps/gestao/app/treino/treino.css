@@ -28,6 +28,6 @@
   .tr-tarefa__resumo, .tr-tarefa__feita { min-height: 48px; }
 }
 @media print {
-  .casca__topo, .menu-g, .casca__trilho, .barra, .faixa-treino__moldura, .tr-cabeca__lado .erp-botao, .tr-tarefa__feita { display: none !important; }
+  .casca__topo, .menu-g, .barra, .faixa-treino__moldura, .tr-cabeca__lado .erp-botao, .tr-tarefa__feita { display: none !important; }
   .tr-tarefa { break-inside: avoid; }
 }

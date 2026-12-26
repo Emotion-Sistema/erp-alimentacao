@@ -175,7 +175,8 @@ item 12):
        os mesmos números (5 em 10 minutos por pessoa e aparelho; 20 em 10 minutos e 100 por dia por aparelho) e sem o teto
        geral dos inexistentes. A entrada certa liga o aparelho à pessoa. A mesma pessoa, **somando todos os aparelhos da
        loja**, tem o seu teto à parte: 20 por hora e 50 por dia (revisão do PR 467, 3ª rodada: quem juntasse cookies de vários
-       aparelhos ganharia cotas novas contra a mesma pessoa).
+       aparelhos ganharia cotas novas contra a mesma pessoa). **Os dois tetos da pessoa somam:** 20 por hora pelos aparelhos
+       da loja mais 20 pelos endereços, ou seja, até 40 tentativas erradas por hora e 100 por dia contra a mesma pessoa.
      - **No máximo 3 aparelhos novos por pessoa por dia** (revisão do PR 467, 3ª rodada). Acima disso a entrada funciona,
        mas não vira aparelho conhecido novo (sem cookie novo). Ligar a pessoa a um aparelho que já existe (o computador da
        loja) não conta.
@@ -270,6 +271,10 @@ item 12):
   login existe e está travado. Aceito: só aparece depois de 5 erros num aparelho da pessoa.
 - **Baixo (anotado na revisão do PR 467):** o teto de 200 registros por hora de logins inexistentes na auditoria é geral;
   numa enxurrada, os de quem digitou errado de verdade nessa hora podem não aparecer (o contador fica).
+- Quem tem qualquer cookie de aparelho (de um aparelho da loja ou de onde já entrou) consegue encher o teto da loja de um
+  funcionário novo, errando a senha dele: o primeiro acesso dele nos aparelhos da loja fica trancado por até 1 hora (20
+  erros), ou o dia todo (50 erros). Em casa, sem cookie, ele entra normalmente (o teto pelos endereços é outro). Fica na
+  auditoria, com o endereço (revisão do PR 467, 4ª rodada).
 - Os contadores ficam no PostgreSQL: cada pedido grava uma linha a mais (um minuto por endereço). É o mesmo da loja.
 
 ## Alternativas descartadas

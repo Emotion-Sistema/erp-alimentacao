@@ -123,8 +123,6 @@ export function textoDoPagarNaEntrega(s: SituacaoDoPedidoOnline, p: PagarNaEntre
   return `Pedido confirmado e já na cozinha. Você paga ${reais(p.valorCentavos)} na entrega, ${como}. Nada foi cobrado agora.`;
 }
 
-/** Cartão recusado pela operadora (nada cobrado): a tela mostra e o carrinho ganha uma chave nova. */
-export const CARTAO_RECUSADO = "O cartão foi recusado e nada foi cobrado. Tente outro cartão ou o Pix.";
 /** Cartão sem confirmação nem recusa da operadora (revisão da parte 2): nunca "nada foi cobrado" sem o provedor dizer. */
 export const CARTAO_NAO_CONFIRMADO = "Não conseguimos confirmar o pagamento. Se for cobrado, o valor volta automaticamente.";
 /** Nunca o número do cartão: só o token do provedor (decisão 0058). */

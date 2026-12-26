@@ -17,7 +17,6 @@
 .clube__painel { display: grid; gap: var(--espaco-4); min-width: 0; }
 .clube__painel > * { min-width: 0; margin: 0; }
 .clube__lista { grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); }
-.clube__nota { margin: 0; font-size: var(--texto-pequeno); color: var(--cor-texto-suave); overflow-wrap: anywhere; }
 .clube__presente--desligado { border-style: dashed; }
 
 /* Prévia do desconto e frases calculadas: uma parte do mesmo cartão, separada por uma linha fina (layout novo). */

@@ -19,7 +19,7 @@ export type ItemDoMenu = {
    * "Seu cargo não permite".
    */
   exigeUmaDe?: readonly Acao[];
-  /** Etapa em que a tela de verdade chega (enquanto isso, a tela diz isso). */
+  /** Só para tela ainda em construção (`paginaDoItem`): a etapa em que ela chega, que a página mostra. */
   etapa?: string;
   /** Ícone na barra de baixo do celular (desenhos em apps/gestao/app/icones-do-menu.ts). */
   icone: IconeDoMenu;
@@ -105,7 +105,6 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         caminho: "/caixa",
         texto: "Início do turno",
         acao: "caixa.operar",
-        etapa: "E17",
         icone: "turno",
         curto: "Turno",
       },
@@ -122,7 +121,6 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         texto: "Histórico de pedidos",
         curto: "Histórico",
         acao: "caixa.operar",
-        etapa: "E15",
         icone: "relogio",
       },
       {
@@ -142,7 +140,6 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         caminho: "/caixa/motoboys",
         texto: "Motoboys",
         acao: "motoboys.organizar",
-        etapa: "E29",
         icone: "moto",
       },
       {
@@ -169,14 +166,12 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         caminho: "/atendimento",
         texto: "Mesas",
         acao: "pedidos.lancar",
-        etapa: "E13",
         icone: "mesa",
       },
       {
         caminho: "/atendimento/novo-pedido",
         texto: "Novo pedido",
         acao: "pedidos.lancar",
-        etapa: "E13",
         icone: "recibo",
       },
       {
@@ -184,7 +179,6 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         texto: "Meus pedidos",
         // Quem lança (atendente, supervisor, gerente): o supervisor vê todos e não tem ver_proprios.
         acao: "pedidos.lancar",
-        etapa: "E13",
         icone: "lista",
       },
       {
@@ -192,7 +186,6 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         caminho: "/historico",
         texto: "Histórico",
         acao: "pedidos.ver_proprios",
-        etapa: "E15",
         icone: "relogio",
       },
       {
@@ -222,7 +215,6 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         caminho: "/producao",
         texto: "Visão geral",
         acao: "producao.ver",
-        etapa: "E14",
         icone: "chama",
       },
     ],
@@ -241,7 +233,6 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         texto: "Estoque da cozinha",
         curto: "Cozinha",
         acao: "estoque.cozinha",
-        etapa: "E09",
         icone: "caixa",
       },
       {
@@ -249,7 +240,6 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         texto: "Estoque do salão",
         curto: "Salão",
         acao: "estoque.salao",
-        etapa: "E09",
         icone: "salao",
       },
       {
@@ -259,7 +249,6 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         texto: "Potes de sorvete",
         curto: "Sorvete",
         acao: "estoque.salao",
-        etapa: "E21",
         icone: "sorvete",
       },
       {
@@ -269,14 +258,12 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         texto: "Fechamento da sorveteria",
         curto: "Sorveteria",
         acao: "sorveteria.lancar",
-        etapa: "E21",
         icone: "sorvete",
       },
       {
         caminho: "/estoque/compras",
         texto: "Compras do estoque",
         acao: "compras.gerenciar",
-        etapa: "E10",
         icone: "carrinho",
         curto: "Compras",
       },
@@ -296,7 +283,6 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         // `exigirAreasDosCustos`). O financeiro não cuida de nenhuma área, mas vê os custos (responsável, 15/12/2026;
         // decisão 0064).
         exigeUmaDe: ["estoque.cozinha", "estoque.salao", "custos.ver_estoque"],
-        etapa: "E08",
         icone: "moeda",
         curto: "Custos",
       },
@@ -334,7 +320,6 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         texto: "Histórico de pedidos",
         curto: "Histórico",
         acao: "pedidos.cancelar",
-        etapa: "E15",
         icone: "relogio",
       },
       {
@@ -641,7 +626,6 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         caminho: "/entregas",
         texto: "Minhas entregas",
         acao: "entregas.proprias",
-        etapa: "E29",
         icone: "entrega",
         curto: "Entregas",
       },

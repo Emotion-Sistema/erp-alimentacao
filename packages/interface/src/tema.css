@@ -313,7 +313,6 @@ a:hover {
   color: var(--cor-ouro-texto);
 }
 /* Números de largura igual onde se compara valor (preço, relógio, caixa). */
-.erp-numeros,
 time,
 .erp-tabela td {
   font-variant-numeric: tabular-nums;
@@ -507,13 +506,6 @@ input[type="radio"] {
   background: var(--selo-perigo-fundo);
 }
 
-/* Páginas simples (loja e site) */
-.erp-pagina {
-  max-width: 48rem;
-  margin: 0 auto;
-  padding: var(--espaco-5) var(--espaco-4);
-}
-
 /* Tabela: rola dentro da própria caixa; em tela estreita cada linha vira um bloco */
 .erp-tabela-rolagem {
   overflow-x: auto;
@@ -698,14 +690,6 @@ input[type="radio"] {
   list-style: none;
   margin: 0 0 var(--espaco-5);
   padding: 0;
-}
-
-/* Tela ainda não construída */
-.erp-em-construcao {
-  border-left: 6px solid var(--cor-ambar);
-}
-.erp-em-construcao__etapa {
-  font-weight: var(--peso-forte);
 }
 
 /* Casca das páginas públicas (loja e site) */
@@ -990,57 +974,7 @@ input[type="radio"] {
   text-decoration: line-through;
 }
 
-/* Item de lista */
-.erp-item {
-  display: grid;
-  gap: var(--espaco-4);
-  min-width: 0;
-  padding: var(--espaco-5);
-  background: var(--cor-cartao);
-  border: 1px solid var(--cor-borda-suave);
-  border-radius: var(--raio-grande);
-  box-shadow: var(--sombra-1);
-  transition:
-    box-shadow var(--transicao),
-    border-color var(--transicao);
-}
-.erp-item__cabeca {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--espaco-2) var(--espaco-4);
-}
-.erp-item__titulo {
-  margin: 0;
-  font-family: var(--fonte-destaque);
-  font-size: var(--texto-grande);
-  font-weight: var(--peso-forte);
-  overflow-wrap: anywhere;
-  min-width: 0;
-}
-.erp-item__corpo {
-  display: grid;
-  gap: var(--espaco-4);
-  min-width: 0;
-  padding-top: var(--espaco-4);
-  border-top: 1px solid var(--cor-borda-suave);
-}
-.erp-item__acoes {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--espaco-2);
-  padding-top: var(--espaco-4);
-  border-top: 1px solid var(--cor-borda-suave);
-}
-@media (max-width: 40rem) {
-  .erp-item {
-    padding: var(--espaco-4);
-  }
-  .erp-item__acoes > * {
-    flex: 1 1 100%;
-  }
-}
+/* Seção de um item (SecaoDoItem) */
 .erp-secao {
   display: grid;
   gap: var(--espaco-2);

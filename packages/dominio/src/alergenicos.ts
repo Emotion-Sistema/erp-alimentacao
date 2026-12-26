@@ -19,6 +19,7 @@ import {
   type TipoDeAlergenico,
 } from "./fichas-comum";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 const MAIOR_ID = 2_147_483_647;
 const ALERGENICOS_POR_INGREDIENTE = 60;
@@ -85,12 +86,6 @@ export const TRAVA_DA_LISTA_DE_ALERGENICOS = "alergenicos:lista";
 async function travarLista(trx: Banco, modo: "mudar" | "conferir"): Promise<void> {
   if (modo === "mudar") await sql`SELECT pg_advisory_xact_lock(hashtext(${TRAVA_DA_LISTA_DE_ALERGENICOS}))`.execute(trx);
   else await sql`SELECT pg_advisory_xact_lock_shared(hashtext(${TRAVA_DA_LISTA_DE_ALERGENICOS}))`.execute(trx);
-}
-
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const p = esquema.safeParse(dados);
-  if (!p.success) throw new ErroDeRegra("dados_invalidos", [...new Set(p.error.issues.map((i) => i.message))].join(" "));
-  return p.data;
 }
 
 // ---------------------------------------------------------------- catálogo

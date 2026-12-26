@@ -8,7 +8,7 @@
  */
 import { useState } from "react";
 import type { TabelaDeCargos } from "@erp/dominio/tabela-de-cargos";
-import { AbasDeVisoes, BarraDaLista, BotaoColunas, BuscaDaLista, usarCelular, usarPreferenciaDaLista } from "../lista-padrao";
+import { AbasDeVisoes, BarraDaLista, BotaoColunas, BuscaDaLista, semAcento, usarCelular, usarPreferenciaDaLista } from "../lista-padrao";
 
 type Preferencias = { escondidos: string[]; cargoNoCelular: string };
 const PADRAO: Preferencias = { escondidos: [], cargoNoCelular: "" };
@@ -21,7 +21,6 @@ function validar(v: unknown): Preferencias | null {
   };
 }
 
-const semAcento = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
 
 function Marca({ pode }: { pode: boolean }) {
   return (

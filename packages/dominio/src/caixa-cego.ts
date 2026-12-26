@@ -7,18 +7,6 @@ import { pode } from "./permissoes";
 import { cargosVigentes } from "./sessao";
 
 /**
- * Quem pode recontar envelopes nesta loja (decisão 0069): alguém com QUALQUER cargo vigente na loja que tenha
- * `caixa.conferir` (não só o cargo ativo: trocar de cargo não abre o valor). Para esta pessoa, o valor declarado de um
- * envelope e os números da gaveta ficam escondidos até a recontagem. `unidadeId` nulo: em qualquer loja (auditoria).
- */
-export async function recontaNaLoja(db: Banco, usuarioId: number, unidadeId: number | null): Promise<boolean> {
-  return (await cargosVigentes(db, usuarioId)).some((c) => (unidadeId === null || c.unidadeId === unidadeId) && pode(c.cargo, "caixa.conferir"));
-}
-
-/** Algum envelope deste caixa (sangria ou fechamento) ainda sem a recontagem (regra do banco, migração 0085). */
-export const envelopeEsperando = (sessao: ReturnType<typeof sql>) => sql`caixa_envelope_esperando(${sessao})`;
-
-/**
  * Os sócios (sócio investidor = `dono`, sócio gerente = `gerente_geral`) veem tudo sobre dinheiro, sempre (responsável,
  * 18/12/2026): o valor das sangrias e dos envelopes e os números da gaveta, sem "Ver o valor" e sem registro de quem viu.
  * O programador também, como os sócios (responsável: "Programador pode fazer tudo"; decisões 0011 e 0069, migração 0092).
@@ -40,7 +28,11 @@ export const paraQuemNaoVeTudo = PARA_A_GERENCIA.filter((c) => !(CARGOS_QUE_VEEM
  */
 export const CEGO_SO_PELO_SEGUINTE: readonly string[] = ["seguinte_aberto", "seguinte"];
 
-/** Como esta pessoa lê o caixa desta loja (`unidadeId` nulo: em qualquer loja). */
+/**
+ * Como esta pessoa lê o caixa desta loja (`unidadeId` nulo: em qualquer loja, na auditoria). `reconta`: tem QUALQUER cargo
+ * vigente na loja com `caixa.conferir` (não só o cargo ativo: trocar de cargo não abre o valor); para ela, o valor declarado
+ * de um envelope e os números da gaveta ficam escondidos até a recontagem (decisão 0069).
+ */
 export type LeitorDoCaixa = { usuarioId: number; socio: boolean; reconta: boolean };
 
 export async function leitorDoCaixa(db: Banco, usuarioId: number, unidadeId: number | null): Promise<LeitorDoCaixa> {
