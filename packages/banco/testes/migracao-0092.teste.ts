@@ -9,66 +9,17 @@
  * O comportamento (o que o Programador lê) está em packages/dominio/testes/sangria-cega.teste.ts. As migrações que vieram
  * depois da 0092 são desfeitas no começo e refeitas junto em cada ida. Só dados fictícios.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import pg from "pg";
-import { migrar, reverterUltima, urlDoBancoDeTeste } from "../src/index";
-import { copiarDoMolde } from "../src/molde-de-teste";
+import { describe, expect, it } from "vitest";
+import { bancoDaMigracao } from "./apoio";
 
-const URL_TESTE = urlDoBancoDeTeste();
-const URL = (() => {
-  const u = new globalThis.URL(URL_TESTE);
-  u.pathname = "/" + decodeURIComponent(u.pathname.slice(1)).replace(/_teste$/, "") + "_m0092_teste";
-  return u.href;
-})();
-const calado = () => undefined;
-let c: pg.Client;
-const depois: string[] = [];
-const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
+const { q, ida, volta } = bancoDaMigracao("0092");
 
-const ida = async () => expect(await migrar(URL, calado)).toEqual(["0092", ...[...depois].reverse()]);
-const volta = async () => {
-  for (const v of depois) expect(await reverterUltima(URL, calado)).toBe(v);
-  expect(await reverterUltima(URL, calado)).toBe("0092");
-};
 const definicao = async () => (await q<{ def: string }>("SELECT pg_get_functiondef('caixa_ve_tudo(integer, integer)'::regprocedure) AS def"))[0]!.def;
 const permissoes = async () =>
   q<{ papel: string; pode: boolean }>(
     `SELECT r.papel, has_function_privilege(r.papel, 'caixa_ve_tudo(integer, integer)', 'EXECUTE') AS pode
      FROM (VALUES ('erp_app'), ('erp_worker')) AS r(papel) ORDER BY 1`,
   );
-
-beforeAll(async () => {
-  const base = new pg.Client({ connectionString: URL_TESTE });
-  await base.connect();
-  try {
-    await base.query(`DO $$ BEGIN
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN CREATE ROLE erp_app NOLOGIN; END IF;
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN CREATE ROLE erp_worker NOLOGIN; END IF;
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN CREATE ROLE erp_loja NOLOGIN; END IF;
-    END $$`);
-  } finally {
-    await base.end();
-  }
-  await copiarDoMolde(URL);
-  for (let v = await reverterUltima(URL, calado); v !== "0092"; v = await reverterUltima(URL, calado)) {
-    expect(v !== null && v > "0092").toBe(true);
-    depois.push(v!);
-  }
-  c = new pg.Client({ connectionString: URL });
-  await c.connect();
-}, 120_000);
-
-afterAll(async () => {
-  await c?.end();
-  const a = new pg.Client({ connectionString: URL_TESTE });
-  await a.connect();
-  try {
-    const nome = decodeURIComponent(new globalThis.URL(URL).pathname.slice(1));
-    await a.query(`DROP DATABASE IF EXISTS "${nome}" WITH (FORCE)`);
-  } finally {
-    await a.end();
-  }
-});
 
 describe("migração 0092: o Programador vê tudo no caixa", () => {
   it("ida, volta e ida de novo: a regra do banco aceita o programador só com a 0092; os sócios sempre; os outros nunca; as permissões ficam", async () => {
