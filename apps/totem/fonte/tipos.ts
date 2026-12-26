@@ -47,8 +47,10 @@ export type FormaDePagar = "pix" | "cartao";
 export type PrevisaoDaCozinha = {
   /** Texto pronto, ex.: "15 a 20 min". */
   faixa: string;
-  /** Minutos usados para a hora prevista ("previsto para 12:35"). */
+  /** Minutos usados para a hora prevista ("previsto para 12:35"), contados de `agora`. */
   minutos: number;
+  /** A hora do servidor (ISO) quando fez a previsão. Sem ela (fonte de exemplo), conta do relógio do aparelho. */
+  agora?: string;
 };
 
 export type SituacaoDoTotem = {
