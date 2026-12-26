@@ -65,7 +65,6 @@ const ROTAS: Rota[] = [
   // Ambiente de treino (E24, decisão 0050): o roteiro de quem entrou; fora do servidor de treino responde 404.
   { metodo: "GET", caminho: "/api/treino", acao: "sessao" },
   { metodo: "POST", caminho: "/api/treino", acao: "sessao" },
-  // Quem já fez o roteiro: a permissão é conferida antes (403 registrado); com permissão, fora do treino, 404.
   { metodo: "GET", caminho: "/api/avisos", acao: "sessao" },
   { metodo: "POST", caminho: "/api/avisos/vistos", acao: "sessao" },
   { metodo: "POST", caminho: "/api/avisos/[id]/resolver", acao: "sessao" },
