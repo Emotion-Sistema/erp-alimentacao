@@ -41,6 +41,9 @@ caso nao "roteiro de treino (treino-documentos.teste.ts lê a pasta)" docs/trein
 caso nao "decisão 0042 (inventario-das-telas.teste.ts lê)" docs/01-requisitos.md docs/decisoes/0042-layout-novo-da-gestao.md
 caso nao "decisão 0011 (conferir-pessoas-de-teste.sh lê)" docs/decisoes/0011-matriz-de-permissoes-e-acesso.md
 
+registro="$(printf '%s\0' $'docs/a\n::error::x.ts' | bash "$REGRA" --lista 2>&1 >/dev/null)"
+conferir 1 "nome com quebra de linha não solta linha no registro" "$(wc -l <<<"$registro")"
+
 echo "== PR de mentira, como o GitHub monta"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 g() { git -C "$T" -c user.name=teste -c user.email=teste@exemplo.invalid -c commit.gpgsign=false "$@"; }
@@ -49,7 +52,7 @@ montar() {
   g checkout -q -b "$1" base; (cd "$T" && eval "$2"); g add -A; g commit -qm "$1"
   g checkout -q --detach main; g merge -q --no-ff -m junta "$1"
 }
-veio() { (cd "$T" && GITHUB_EVENT_NAME="${1:-pull_request}" bash "$REGRA" 2>/dev/null); }
+veio() { (cd "$T" && GITHUB_EVENT_NAME="${1:-pull_request}" GITHUB_BASE_REF="${2-main}" bash "$REGRA" 2>/dev/null); }
 g init -q -b main; mkdir -p "$T"/{docs,cerebro,packages}
 echo a >"$T/docs/a.md"; echo a >"$T/cerebro/a.md"; seq 40 >"$T/packages/a.md"; g add -A; g commit -qm base; g branch base
 echo novo >"$T/raiz.ts"; g add -A; g commit -qm "a main andou com código"
@@ -57,6 +60,18 @@ montar texto "echo b >docs/a.md; echo b >cerebro/novo.md"
 conferir sim "PR só de texto, com a main já andada" "$(veio)"
 conferir nao "o mesmo commit num push na main" "$(veio push)"
 conferir nao "o mesmo commit rodado à mão" "$(veio workflow_dispatch)"
+conferir nao "PR empilhado: a base é outro ramo" "$(veio pull_request feat/outro)"
+conferir nao "PR sem base informada" "$(veio pull_request "")"
+montar link "ln -s ../packages/a.md docs/link.md"
+conferir nao "link simbólico com nome de texto" "$(veio)"
+montar vira-link "rm docs/a.md; ln -s ../packages/a.md docs/a.md"
+conferir nao "texto que vira link simbólico" "$(veio)"
+montar submodulo "git update-index --add --cacheinfo 160000,$(g rev-parse HEAD),docs/sub.md; mkdir docs/sub.md"
+conferir nao "submódulo com nome de texto" "$(veio)"
+montar permissao "chmod +x docs/a.md"
+conferir sim "texto que só muda de permissão" "$(veio)"
+montar espaco "echo x >'docs/um nome (novo) é.md'"
+conferir sim "nome com espaço e acento num PR" "$(veio)"
 montar misto "echo b >docs/a.md; echo b >packages/b.ts"
 conferir nao "PR misturado" "$(veio)"
 montar apaga "rm docs/a.md"
@@ -68,7 +83,7 @@ conferir nao "PR que move um arquivo do pacote para docs/ (renomeado)" "$(veio)"
 g checkout -q --detach texto
 conferir nao "commit que não é junção" "$(veio)"
 git clone -q --depth 1 "file://$T" "$T/raso"
-conferir nao "checkout sem o commit anterior" "$(cd "$T/raso" && GITHUB_EVENT_NAME=pull_request bash "$REGRA" 2>/dev/null)"
+conferir nao "checkout sem o commit anterior" "$(cd "$T/raso" && GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=main bash "$REGRA" 2>/dev/null)"
 
 echo "== nenhum teste lê texto sem a regra saber"
 # Todo arquivo de teste (ou programa que um teste ou o CI roda) que cita docs/ ou cerebro/ FORA de comentário. Apareceu um novo:
