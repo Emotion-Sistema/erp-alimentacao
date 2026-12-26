@@ -12,6 +12,16 @@ Atualizado em: 24/12/2026
 - A faxina não mexe em arquivo de PR aberto. O painel do caixa em lote ficou com o PR 485.
 
 ## Em que pé estamos
+- **28/12, manhã (vale sobre os itens abaixo):**
+  - JUNTADO 470. Auto-merge ligado: 481 (T2b, aprovado), 486 (baixos da loja, aprovado), 490 (G3 PR1, aprovado).
+  - **467:** 4ª rodada do revisor (teto por pessoa no aparelho da loja; máx. 3 aparelhos novos/dia). Texto revisto
+    H-P3-1/2/7 na página.
+  - **493 (LGPD+aniversário, 0137):** REPROVADO (nome nos avisos; testes de cancelado/comanda tirada; nome do totem;
+    pedido de R$ 0 não conta como pago) → corrigindo.
+  - **Perguntas abertas na página (4):** login da gestão (3 pontos), limites da loja/mesa (H-B1/H-B5), senha para
+    pedidos do app, telefone embaralhado de calote no "pagar na entrega".
+  - Em construção: financeiro/contador no caixa; ensaio espera cada app (`fix/ensaio-espera-cada-app`); PR 516 testes
+    frágeis (+ terminal ocupado). Depois do 481: T3b-2a (conta do app no totem). G3 PR2-PR5 a seguir.
 - **28/12, madrugada (vale sobre os itens abaixo):**
   - JUNTADOS: 485 (painel do caixa em lote, 17 consultas, foto única REPEATABLE READ). 470 com auto-merge.
   - **467 (login gestão):** 3ª rodada REPROVADO só por 1 MÉDIO (cookies de "aparelho da loja" fabricados escapam do
