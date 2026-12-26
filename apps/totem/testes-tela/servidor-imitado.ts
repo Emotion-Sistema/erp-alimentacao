@@ -99,6 +99,8 @@ export class ServidorImitado {
       if (this.perderPagar) return r.abort();
       return ok({ cobrancaId: c.id, valorCentavos: corpo!.totalVistoCentavos, venceEm: VENCE_EM, qrImagem: QR });
     }
+    // O "estou vivo" a cada 30 s (servidor/rotas-batimento.ts).
+    if (rota === "batimento") return ok({ proximaEmSegundos: 30 });
     if (rota === "conta/qr") return ok({ codigoId: "7", endereco: "https://loja.exemplo/totem#x", expiraEm: VENCE_EM, qrImagem: QR });
     if (rota === "conta/sair") {
       this.conta = null;

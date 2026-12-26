@@ -35,7 +35,8 @@ describe("o app do totem: telas só de tela, rotas só pelo servidor do totem", 
     expect(rotas.length).toBeGreaterThan(0);
     for (const r of rotas) {
       expect(r, r).toMatch(/[/\\]app[/\\]api[/\\]totem[/\\].*route\.ts$/);
-      expect(readFileSync(r, "utf8"), r).toMatch(/from "(\.\.\/)+servidor\/rotas"/);
+      // servidor/rotas.ts ou o arquivo próprio de um assunto (servidor/rotas-<assunto>.ts, ex.: rotas-batimento.ts).
+      expect(readFileSync(r, "utf8"), r).toMatch(/from "(\.\.\/)+servidor\/rotas(-[a-z-]+)?"/);
     }
   });
   it("toda rota do servidor do totem, menos o pareamento, começa por exigirTotem (doTotem)", () => {

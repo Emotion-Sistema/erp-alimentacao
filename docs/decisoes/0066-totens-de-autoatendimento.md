@@ -972,3 +972,28 @@ pontos uma vez) e o pago depois de vencer (sem ganho e sem devolver de novo).
 confere; o presente de desconto fica fora do totem por enquanto; o desconto do Clube também pede os 2 números; Pix que falha devolve
 os pontos da troca, mas não a confirmação). As outras hipóteses deste adendo seguem para o "ok".
 
+
+## Adendo (26/12/2026): a rota da batida do totem (H205 a H209, HIPÓTESES para o "ok")
+Construído na branch `feat/totem-batimento-rota`, sem migração (checklist da revisão do PR 440, B2). A batida do PR T1b agora chega
+ao servidor: o relógio do app (`apps/totem/fonte/batimento.ts`, a cada 30 s, só com a fonte de verdade) chama, pela fonte real,
+`POST /api/totem/batimento` (`apps/totem/servidor/rotas-batimento.ts`), que confere a origem, lê um corpo pequeno e chama
+`registrarBatimentoDoTotem` (começa por `exigirTotem`; grava pela função `totem_batimento` do papel `erp_totem`, uma vez a cada
+20 s, H50). O papel do totem não ganhou nada. A "Última conexão" da gestão e o alerta "totem sem sinal" / "voltou" do worker já
+existiam: agora andam com o aparelho de verdade.
+- **H205** **Limite por IP antes do banco**, só para quem o servidor do totem ainda não conhece (sem cookie, token inventado, totem
+  revogado ou de outra unidade): **30 batidas por minuto por IP**. Passou disso, a resposta é "muitas batidas" (429) sem tocar no
+  banco nem na auditoria. Os 30 cobrem o religar de muitos totens juntos (a primeira batida de cada um depois de o servidor subir).
+- **H206** **O totem de verdade não conta no limite do IP** depois da primeira batida aceita (todos os totens saem pelo mesmo IP da
+  loja, e do wi-fi dos clientes: uma enxurrada de batidas falsas ali não pode deixar o totem de verdade "sem sinal"). Ele continua
+  conferido no banco a **cada** batida (a revogação vale na hora; o recusado volta a contar no IP) e tem o **limite por totem: 6
+  por minuto** (ele bate 2; a folga é para a tela que recarrega), além de um fusível geral de 6.000 por minuto. Quem é "conhecido"
+  fica só na memória do servidor do totem (até 1.000 totens); ao reiniciar o servidor, a primeira batida de cada totem volta a
+  contar no IP.
+- **H207** **Resposta sem nada interno**: só `{ proximaEmSegundos, agora }` (nem o número do totem, nem se gravou, nem a hora da
+  última conexão). Totem não pareado ou revogado: **401** com "Este aparelho não está pareado como totem."; de outra unidade:
+  **403**; limite: **429**; banco fora do ar: **409** com a frase de fora do ar. Sem cache e fora da busca, como as outras rotas.
+- **H208** **Corpo de até 256 bytes** (`{}` ou `{ "estado": {...} }`). O estado do papel, da impressora e da maquininha continua
+  **ignorado** (H53); a fonte só o manda quando houver aparelho (hoje manda `{}`). Corpo maior ou JSON quebrado: 400.
+- **H209** O **aparelho recusado** (401/403) espaça a batida junto com as outras perguntas da fonte real: **uma pergunta por minuto**
+  (a mesma espera que já valia para o cardápio e o pagamento), para não encher a auditoria; reconhecido de novo, volta na batida
+  seguinte.
