@@ -40,13 +40,15 @@ import {
   CaixaDeSelecao,
   CartoesDaLista,
   ChipDeFiltro,
+  conferirColunasEOrdem,
   EstadoDaLista,
   ordenarLinhas,
   TabelaPadrao,
+  semAcento,
   usarCelular,
   usarPreferenciaDaLista,
   type ColunaDaLista,
-  type Ordem,
+  type ColunasEOrdem,
 } from "../../lista-padrao";
 import { baixarArquivo, hojeNaLoja, q4, qtd, reais } from "../comum";
 import type { ContextoDoEstoque } from "../contexto";
@@ -59,19 +61,13 @@ const SEM_FORNECEDOR = "sem";
 type Linha = ItemDaReposicao;
 const chaveDe = (i: Linha) => `${i.itemId}:${i.area}`;
 
-type Preferencias = { aba: AbaDaReposicao; escondidas: string[]; ordem: Ordem };
+type Preferencias = ColunasEOrdem & { aba: AbaDaReposicao };
 const PADRAO: Preferencias = { aba: "cozinha", escondidas: ["area", "desde"], ordem: null };
 function validarPreferencias(v: unknown): Preferencias | null {
-  if (!v || typeof v !== "object") return null;
-  const x = v as Partial<Preferencias>;
-  const aba = x.aba === "salao" ? "salao" : "cozinha";
-  const escondidas = Array.isArray(x.escondidas) ? x.escondidas.filter((c): c is string => typeof c === "string").slice(0, 20) : PADRAO.escondidas;
-  const o = x.ordem as Ordem;
-  const ordem = o && typeof o.coluna === "string" && (o.sentido === "asc" || o.sentido === "desc") ? { coluna: o.coluna, sentido: o.sentido } : null;
-  return { aba, escondidas, ordem };
+  const comum = conferirColunasEOrdem(v, PADRAO.escondidas);
+  return comum && { aba: (v as Partial<Preferencias>).aba === "salao" ? "salao" : "cozinha", ...comum };
 }
 
-const semAcento = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
 const qtdNaPlanilha = (v: string | null) => (v === null ? "" : v.replace(".", ","));
 const nomeDoArquivo = (t: string) => semAcento(t).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "fornecedor";
 
