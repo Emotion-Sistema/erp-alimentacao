@@ -826,7 +826,7 @@ celular da própria conta (com os 2 dígitos) e amarrada à conexão e ao valor,
 Os testes de servidor adulterado gravam como `erp_totem` (o papel de verdade), e conferem também, como dono, o que o papel do
 totem nem consegue mandar (a conta).
 
-## Adendo (28/12/2026): PR T3b parte 2b, o desconto e a troca de pontos no totem, com a confirmação no celular (H113 a H124, HIPÓTESES para o "ok")
+## Adendo (26/12/2026): PR T3b parte 2b, o desconto e a troca de pontos no totem, com a confirmação no celular (H113 a H124, HIPÓTESES para o "ok")
 Construído na branch `feat/totem-t3b2b-desconto-troca` (migração **0144**), pelo plano `cerebro/frentes/totens-plano-t3b2-t2c.md`
 (seção A), pela decisão do responsável de 26/12/2026 (item 1: conferência por número de 2 dígitos contra golpe; item 2: em serviço,
 desconto de funcionário sim, Clube e pontos não), pela regra da revisão do PR 442 (desconto ou troca só com a confirmação no
@@ -890,7 +890,7 @@ Hipóteses (para o "ok" do responsável):
 - **H124** A página `/totem` da loja pergunta ao servidor a cada 3 s enquanto a conta está conectada (para mostrar o "Sou eu" e a
   confirmação pedida), dentro do limite que já existia (60 por minuto por aparelho).
 
-Revisão do PR 567 (28/12/2026): **B1** o papel do totem só grava a linha da troca em pedido do PRÓPRIO totem (gatilho que olha o
+Revisão do PR 567 (26/12/2026): **B1** o papel do totem só grava a linha da troca em pedido do PRÓPRIO totem (gatilho que olha o
 papel que grava e o autor técnico do pedido; a regra geral "toda troca com a saída dos pontos na mesma transação", para todo
 papel, vem num PR próprio na main). **L1** testes que gravam direto como `erp_totem` com outro prêmio de mesmos pontos e com a
 autorização vencida. **L2** só o papel do totem abre pedido com o autor técnico do totem. **L3** a volta da 0144 apaga as
