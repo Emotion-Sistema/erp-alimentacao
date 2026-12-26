@@ -13,6 +13,7 @@ import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
   atenderChamadoNaTrx,
+  CHAMADO_DO_TOTEM_VENCIDO,
   cadastrarTotem,
   caixaDeAvisos,
   centralDeAlertas,
@@ -271,6 +272,62 @@ describe("'atendido' (gestão, erp_app)", () => {
     // O atendente da unidade certa marca.
     await app.transaction().execute(async (trx) => expect(await atenderChamadoNaTrx(trx, atendente, a!.dados)).toBe(true));
     expect((await chamados(t.id))[0]).toMatchObject({ fim: "atendido", atendido_por: atendente.usuarioId });
+  });
+
+  it("'atendido' no meio do toque (transação aberta da gestão): o toque espera, sem erro; o chamado fica atendido e o toque abre outro", async () => {
+    const t = await totemPareado();
+    await chamar(t);
+    await recuar(t.id, 6); // aberto há 6 minutos: o toque fecharia como "sem resposta"
+    const [velho] = await chamados(t.id);
+    let toque: Promise<{ situacao: string }> | null = null;
+    let terminou = false;
+    await app.transaction().execute(async (trx) => {
+      expect(await atenderChamadoNaTrx(trx, atendente, { chamado: velho!.id })).toBe(true);
+      toque = chamar(t).finally(() => (terminou = true));
+      await new Promise((r) => setTimeout(r, 300));
+      expect(terminou).toBe(false); // espera o "atendido"
+    });
+    expect((await toque!).situacao).toBe("chamado");
+    const [v, novo] = await chamados(t.id);
+    expect(v).toMatchObject({ fim: "atendido", atendido_por: atendente.usuarioId });
+    expect(novo).toMatchObject({ fim: null });
+  });
+
+  it("o 'atendido' que chega no meio do toque: não acha o chamado aberto (nada muda, sem erro)", async () => {
+    const t = await totemPareado();
+    await chamar(t);
+    await recuar(t.id, 6);
+    const [velho] = await chamados(t.id);
+    let atendeu: Promise<boolean> | null = null;
+    await totemDb.transaction().execute(async (trx) => {
+      expect((await chamarAtendenteNoTotem(trx, { id: t.id, tokenResumo: t.resumo }, {})).situacao).toBe("chamado");
+      atendeu = app.transaction().execute((g) => atenderChamadoNaTrx(g, atendente, { chamado: velho!.id }));
+      await new Promise((r) => setTimeout(r, 300));
+    });
+    expect(await atendeu!).toBe(false);
+    expect((await chamados(t.id))[0]).toMatchObject({ fim: "sem_resposta", atendido_por: null });
+  });
+
+  it("aviso vencido (o turno acabou): 'Resolver' é recusado com a frase clara e o chamado não muda", async () => {
+    const t = await totemPareado();
+    await chamar(t);
+    const [a] = await avisos(t.id);
+    await caixaDeAvisos(app, atendente);
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`UPDATE aviso SET expira_em = now() - interval '1 minute' WHERE id = ${a!.id}::bigint`.execute(trx);
+    });
+    const e = await erroDe(resolverAviso(app, atendente, Number(a!.id)));
+    expect([e.codigo, e.message]).toEqual(["conflito", CHAMADO_DO_TOTEM_VENCIDO]);
+    expect((await chamados(t.id))[0]).toMatchObject({ fim: null, atendido_por: null });
+  });
+
+  it("a gestão não fecha o chamado como 'sem resposta' (só o sistema); só marca 'atendido'", async () => {
+    const t = await totemPareado();
+    await chamar(t);
+    const [c] = await chamados(t.id);
+    await expect(sql`UPDATE totem_chamado SET fim = 'sem_resposta' WHERE id = ${c!.id}::bigint`.execute(app)).rejects.toThrow(/só fica "sem resposta" pelo sistema/);
+    expect((await chamados(t.id))[0]).toMatchObject({ fim: null });
   });
 
   it("nada se apaga e o horário é do banco: encerrar uma vez só, sem apagar nem mudar o que nasceu (RC-17)", async () => {

@@ -31,6 +31,9 @@ export const TELAS_DO_CHAMADO = [
   "pagamento", "pix", "pronto", "vencido", "devolucao", "cancelado", "semrede",
 ] as const;
 
+/** "Resolver" o aviso do chamado depois que ele venceu (o turno em que nasceu acabou). */
+export const CHAMADO_DO_TOTEM_VENCIDO = "Este chamado do totem já venceu (o turno acabou). Não dá mais para marcar como atendido.";
+
 /** A ação de quem marca "atendido" (a mesma do chamado da mesa, `cuidarDoCelular`). */
 export const ACAO_DE_ATENDER_O_TOTEM = "pedidos.lancar" as const;
 

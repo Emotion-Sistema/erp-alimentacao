@@ -10,7 +10,8 @@
 --   - o aviso (tipo totem.chamado, urgente, operacional: vale até o fim do turno) vai para os cargos de atendimento da unidade
 --     do totem, atendente e supervisor (os mesmos do chamado da mesa; H220). O texto tem o nome do totem, o horário e a tela em
 --     que o cliente está (o motivo que a tela tem; H224). Nenhum dado pessoal: o totem não sabe quem é o cliente;
---   - "atendido": a gestão marca, com autor e horário do banco (RC-17), uma vez; o "sem resposta" é do sistema. Nada se apaga.
+--   - "atendido": a gestão marca, com autor e horário do banco (RC-17), uma vez; o "sem resposta" é só do sistema (a função do
+--     totem; o gatilho recusa de qualquer outro papel). Nada se apaga.
 
 -- 1. Os chamados.
 CREATE TABLE totem_chamado (
@@ -48,6 +49,11 @@ BEGIN
      OR (NEW.id, NEW.totem_id, NEW.unidade_id, NEW.tela, NEW.criado_em) IS DISTINCT FROM (OLD.id, OLD.totem_id, OLD.unidade_id, OLD.tela, OLD.criado_em) THEN
     RAISE EXCEPTION 'O chamado do totem só é encerrado, uma vez.' USING ERRCODE = 'check_violation';
   END IF;
+  -- "Sem resposta" só pela função do totem (que roda como o dono dela); a gestão só marca "atendido".
+  IF NEW.fim = 'sem_resposta' AND current_user::text IS DISTINCT FROM (SELECT pg_get_userbyid(p.proowner)::text FROM pg_proc p
+                                     WHERE p.oid = 'totem_chamado_abrir(text, text)'::regprocedure) THEN
+    RAISE EXCEPTION 'O chamado do totem só fica "sem resposta" pelo sistema.' USING ERRCODE = 'check_violation';
+  END IF;
   NEW.fim_em := greatest(now(), OLD.criado_em);
   RETURN NEW;
 END $$;
@@ -71,13 +77,14 @@ DECLARE
   v_id     bigint;
   v_em     timestamptz;
   v_onde   text;
+  v_fuso   text;
 BEGIN
   IF p_token_resumo IS NULL OR p_token_resumo !~ '^[0-9a-f]{64}$' THEN
     RETURN;
   END IF;
   SELECT t.id, t.unidade_id, t.nome INTO v_totem, v_unid, v_nome FROM totem t
   WHERE t.token_resumo = p_token_resumo AND t.pareado_em IS NOT NULL AND t.revogado_em IS NULL
-  FOR SHARE;
+  FOR SHARE OF t;
   IF v_totem IS NULL THEN
     RETURN;
   END IF;
@@ -85,7 +92,8 @@ BEGIN
   PERFORM pg_advisory_xact_lock(hashtext('totem_chamado'), v_totem);
   v_tela := CASE WHEN p_tela IN ('inicio', 'mesa', 'cardapio', 'produto', 'observacao', 'pedido', 'confirmarMesa', 'nome',
     'pagamento', 'pix', 'pronto', 'vencido', 'devolucao', 'cancelado', 'semrede') THEN p_tela END;
-  SELECT * INTO v_aberto FROM totem_chamado c WHERE c.totem_id = v_totem AND c.fim_em IS NULL;
+  -- Travado: um "atendido" da gestão ao mesmo tempo termina antes (e aí o chamado já não está aberto) ou espera este toque.
+  SELECT * INTO v_aberto FROM totem_chamado c WHERE c.totem_id = v_totem AND c.fim_em IS NULL FOR UPDATE;
   IF v_aberto.id IS NOT NULL AND v_aberto.criado_em > now() - interval '5 minutes' THEN
     RETURN QUERY SELECT 'ja_chamado'::text, v_aberto.id, v_aberto.criado_em;
     RETURN;
@@ -98,7 +106,12 @@ BEGIN
   END IF;
   IF v_aberto.id IS NOT NULL THEN
     -- Aberto há 5 minutos sem "atendido": fecha como sem resposta (o sistema) e abre outro, com um aviso novo (H222).
-    UPDATE totem_chamado c SET fim = 'sem_resposta' WHERE c.id = v_aberto.id;
+    UPDATE totem_chamado c SET fim = 'sem_resposta' WHERE c.id = v_aberto.id AND c.fim_em IS NULL;
+    IF NOT FOUND THEN
+      -- Atendido no meio do caminho: nada novo.
+      RETURN QUERY SELECT 'ja_chamado'::text, v_aberto.id, v_aberto.criado_em;
+      RETURN;
+    END IF;
   END IF;
   INSERT INTO totem_chamado (totem_id, unidade_id, tela) VALUES (v_totem, v_unid, v_tela) RETURNING id, criado_em INTO v_id, v_em;
   v_onde := CASE v_tela
@@ -118,10 +131,12 @@ BEGIN
     WHEN 'cancelado' THEN 'com o pedido cancelado'
     WHEN 'semrede' THEN 'com o totem sem internet'
   END;
+  -- O horário no fuso da unidade do totem.
+  SELECT u.fuso_horario INTO v_fuso FROM unidade u WHERE u.id = v_unid;
   INSERT INTO aviso (unidade_id, para_cargos, tipo, texto, prioridade, natureza, expira_em, dados)
   VALUES (
     v_unid, ARRAY['atendente', 'supervisor']::text[], 'totem.chamado',
-    left(v_nome || ': um cliente chamou o atendente às ' || to_char(v_em AT TIME ZONE 'America/Sao_Paulo', 'HH24"h"MI')
+    left(v_nome || ': um cliente chamou o atendente às ' || to_char(v_em AT TIME ZONE coalesce(v_fuso, 'America/Sao_Paulo'), 'HH24"h"MI')
       || coalesce(' (' || v_onde || ')', '') || '.', 500),
     'urgente', 'operacional', fim_do_aviso(v_unid, now()),
     jsonb_build_object('chamado', v_id::text, 'totemId', v_totem) || CASE WHEN v_tela IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('tela', v_tela) END

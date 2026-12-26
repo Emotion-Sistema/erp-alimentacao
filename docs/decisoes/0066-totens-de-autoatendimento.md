@@ -997,5 +997,12 @@ na central de alertas. Nenhum canal novo.
   `pedidos.lancar`, a mesma do "atendido" da mesa; sem ação nova na matriz). Fica gravado **quem e quando** (hora do banco; RC-17),
   uma vez. Para os outros que receberam, o aviso aparece resolvido, com o nome de quem atendeu. O "Desfazer" da central desfaz só a
   resolução da pessoa; o chamado continua atendido (o fato não se apaga).
+- **Limites da rota, de propósito no próprio arquivo** (`LIMITES_DO_CHAMADO` em `rotas-chamado.ts`, com o seu `limitar` e a contagem
+  por IP de quem chega sem o cookie): é a regra das rotas novas do totem (um arquivo por assunto, sem crescer o `LIMITES` de
+  `rotas.ts`). Quem toca nas duas listas ajusta as duas.
+- **Revisão (26/12/2026, sem bloqueio; pontos leves):** o toque e o "atendido" ao mesmo tempo não dão erro (o chamado aberto é lido
+  travado; o "sem resposta" só fecha o que ainda está aberto, senão "já chamamos"); "Resolver" só enquanto o aviso vale (depois, a
+  frase "Este chamado do totem já venceu (o turno acabou)..."); "sem resposta" só pelo sistema (o gatilho recusa da gestão); o
+  horário do aviso no fuso da unidade.
 - **H226** Os chamados ficam para sempre (tabela `totem_chamado`, só encerra uma vez; a volta da 0159 é recusada com dados). A gestão
   lê e só marca o atendido; o papel do totem não lê nem grava a tabela nem os avisos; o worker e a loja não leem.
