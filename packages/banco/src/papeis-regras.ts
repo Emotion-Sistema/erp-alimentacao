@@ -282,12 +282,14 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE EXECUTE ON FUNCTION loja_pedido_anonimizavel(integer), loja_pedido_anonimizar(integer), loja_conta_anonimizar_pedidos(integer),
       clube_conta_tem_pedido_pago(integer) FROM erp_app, erp_worker;
     REVOKE EXECUTE ON FUNCTION loja_pedidos_anonimizar(integer) FROM erp_app;
-    -- Migração 0143 (LGPD, o telefone de quem não recebeu o pagar na entrega; decisão do responsável de 28/12/2026): o resumo
+    -- Migração 0143 (LGPD, o telefone de quem não recebeu o pagar na entrega; decisão do responsável de 26/12/2026): o resumo
     -- do telefone ninguém lê, nem a gestão nem o worker (só as funções do banco); a loja só grava (TABELAS_DA_LOJA). As
     -- funções novas também não são deles.
-    REVOKE ALL ON loja_na_entrega_telefone FROM erp_app, erp_worker;
+    REVOKE ALL ON loja_na_entrega_telefone, loja_na_entrega_telefone_vencido FROM erp_app, erp_worker;
     REVOKE EXECUTE ON FUNCTION loja_na_entrega_resolvido(integer), loja_na_entrega_suspensa(integer, bytea, text), loja_na_entrega_da_conta(integer, bytea),
-      loja_na_entrega_telefone_conferir(integer) FROM erp_app, erp_worker;
+      loja_na_entrega_telefone_conferir(integer), loja_na_entrega_telefone_prazo(), loja_na_entrega_telefone_venceu(integer) FROM erp_app, erp_worker;
+    -- O prazo máximo do resumo (H32): a volta de hora em hora é do worker; a gestão não executa.
+    REVOKE EXECUTE ON FUNCTION loja_na_entrega_telefones_vencer(integer) FROM erp_app;
 `;
 
 /**
@@ -397,7 +399,7 @@ export const TABELAS_DA_LOJA = {
     // conta). Nunca lê o endereço nem as chaves do aparelho, nem os avisos enviados; nunca muda nem apaga (quem limpa é o
     // worker).
     "loja_aviso_inscricao", "loja_aviso_inscricao_fim",
-    // O resumo do telefone de quem paga na entrega (migração 0143, decisão do responsável de 28/12/2026): a loja grava no
+    // O resumo do telefone de quem paga na entrega (migração 0143, decisão do responsável de 26/12/2026): a loja grava no
     // "Pagar" e nunca lê, muda nem apaga (só as funções do banco leem; sai quando o problema é resolvido).
     "loja_na_entrega_telefone",
     // Os aparelhos que recebem as ofertas do Clube (migração 0108, parte 6b): a loja liga e para (o banco confere o membro, a

@@ -1,5 +1,5 @@
 /**
- * LGPD, o telefone de quem não recebeu um pedido "pagar na entrega" (decisão do responsável, opção B, 28/12/2026; decisão
+ * LGPD, o telefone de quem não recebeu um pedido "pagar na entrega" (decisão do responsável, opção B, 26/12/2026; decisão
  * 0053; migração 0143), contra PostgreSQL real, com os papéis reais (a loja `erp_loja`, a gestão `erp_app` e o worker
  * `erp_worker`) e só com dados fictícios.
  * Cobre: o calote, a conta apagada e a conta nova com o mesmo telefone (em outro formato) continua suspensa (na hora e pelo
@@ -58,6 +58,7 @@ import {
   suspensoesDoPagarNaEntrega,
   telefoneNormalizado,
   tocarItens,
+  vencerResumosDoTelefone,
   verContaDoCliente,
   type Ator,
 } from "../src/index";
@@ -250,14 +251,16 @@ beforeAll(async () => {
 }, 180_000);
 afterEach(async () => {
   expect(await conferirEstoque(db)).toEqual([]);
-  // A regra de sempre (0143): pedido para pagar na entrega sem o problema resolvido tem a linha do resumo; resolvido, não tem.
+  // A regra de sempre (0143): pedido para pagar na entrega sem o problema resolvido tem a linha do resumo (ou o registro de que
+  // ela saiu pelo prazo de 2 anos, H32); resolvido, não tem.
   // Só os deste arquivo: outros arquivos montam casos com os gatilhos desligados (session_replication_role = replica).
   const quebrados = (
-    await sql<{ id: number; resolvido: boolean; linha: boolean }>`
+    await sql<{ id: number; resolvido: boolean; linha: boolean; vencido: boolean }>`
       SELECT n.loja_pedido_id AS id, loja_na_entrega_resolvido(n.loja_pedido_id) AS resolvido,
-        EXISTS (SELECT 1 FROM loja_na_entrega_telefone r WHERE r.loja_pedido_id = n.loja_pedido_id) AS linha
+        EXISTS (SELECT 1 FROM loja_na_entrega_telefone r WHERE r.loja_pedido_id = n.loja_pedido_id) AS linha,
+        EXISTS (SELECT 1 FROM loja_na_entrega_telefone_vencido v WHERE v.loja_pedido_id = n.loja_pedido_id) AS vencido
       FROM loja_pedido_na_entrega n WHERE n.loja_pedido_id = ANY(${[...deste]}::int[])`.execute(db)
-  ).rows.filter((x) => x.resolvido === x.linha);
+  ).rows.filter((x) => x.resolvido === x.linha && !(x.linha === false && x.vencido));
   expect(quebrados).toEqual([]);
 });
 afterAll(async () => {
@@ -422,6 +425,109 @@ describe("problema resolvido: o resumo sai e a pessoa não fica mais suspensa", 
     expect(await suspensaNaLoja(await contaNova(t3), t3)).toBe(true);
     await liberar(p3.lp);
     expect(await temLinha(p3.lp)).toBe(false);
+  });
+});
+
+/** Só para montar o caso: o resumo passa a ter sido gravado `intervalo` atrás (os gatilhos desligados nesta transação). */
+async function envelhecer(lp: number, intervalo: string) {
+  await db.transaction().execute(async (trx) => {
+    await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+    await sql`UPDATE loja_na_entrega_telefone SET criado_em = criado_em - ${intervalo}::interval WHERE loja_pedido_id = ${lp}`.execute(trx);
+  });
+}
+const saiuPorPrazo = async (lp: number) =>
+  (await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_na_entrega_telefone_vencido WHERE loja_pedido_id = ${lp}`.execute(db)).rows[0]!.n === 1;
+const suspensaPelaConta = async (conta: number) => (await sql<{ s: boolean }>`SELECT suspensa AS s FROM loja_na_entrega_da_conta(${conta}, NULL)`.execute(loja)).rows[0]!.s;
+
+describe("prazo máximo de guarda: 2 anos (H32)", () => {
+  it("vencido sai (fica o registro, sem o resumo; a suspensão pelo telefone acaba e a da conta continua); não vencido fica", async () => {
+    const t1 = celular();
+    const a1 = await contaNova(t1);
+    const p1 = await calote(a1);
+    const t2 = celular();
+    const p2 = await calote(await contaNova(t2));
+    await envelhecer(p1.lp, "2 years 1 day");
+    await envelhecer(p2.lp, "2 years -1 day");
+    expect(await vencerResumosDoTelefone(worker)).toBeGreaterThanOrEqual(1);
+    expect(await temLinha(p1.lp)).toBe(false);
+    expect(await saiuPorPrazo(p1.lp)).toBe(true);
+    expect(await temLinha(p2.lp)).toBe(true);
+    expect(await saiuPorPrazo(p2.lp)).toBe(false);
+    // O registro: só o pedido e a hora (nem o resumo, nem o telefone).
+    expect((await sql<{ c: string }>`SELECT column_name AS c FROM information_schema.columns WHERE table_name = 'loja_na_entrega_telefone_vencido' ORDER BY 1`.execute(db)).rows.map((x) => x.c)).toEqual(["em", "loja_pedido_id"]);
+    // A conta nova com o telefone vencido volta a poder; a conta do calote continua suspensa pela conta; o não vencido, não.
+    const b1 = await contaNova(t1);
+    expect((await revisarDa(b1)).naEntrega).toEqual({ pode: true, motivo: null });
+    expect(await suspensaPelaConta(a1)).toBe(true);
+    expect((await erroDe(pedirNaEntrega(await contaNova(t2)))).message).toBe(NA_ENTREGA_INDISPONIVEL);
+    // Rodar de novo não muda nada; o perdão depois do prazo continua funcionando (sem resumo para tirar).
+    await vencerResumosDoTelefone(worker);
+    expect(await temLinha(p2.lp)).toBe(true);
+    await liberar(p1.lp);
+    expect(await suspensaPelaConta(a1)).toBe(false);
+    await liberar(p2.lp);
+    const q = await pedirNaEntrega(b1);
+    await cancelar(q.pedidoId);
+  });
+
+  it("ninguém tira antes do prazo: nem o dono, nem o worker direto, nem um registro de prazo inventado; só o banco decide a hora", async () => {
+    const p = await calote(await contaNova(celular()));
+    await envelhecer(p.lp, "2 years -1 hour");
+    expect((await erroDe(sql`DELETE FROM loja_na_entrega_telefone WHERE loja_pedido_id = ${p.lp}`.execute(db))).message).toMatch(/loja_na_entrega_telefone_nao_resolvido/);
+    expect((await erroDe(sql`INSERT INTO loja_na_entrega_telefone_vencido (loja_pedido_id) VALUES (${p.lp})`.execute(db))).message).toMatch(/loja_na_entrega_telefone_vencido_antes/);
+    const negado = /permission denied|permissão negada/;
+    expect((await erroDe(sql`DELETE FROM loja_na_entrega_telefone WHERE loja_pedido_id = ${p.lp}`.execute(worker))).message).toMatch(negado);
+    expect((await erroDe(sql`INSERT INTO loja_na_entrega_telefone_vencido (loja_pedido_id) VALUES (${p.lp})`.execute(worker))).message).toMatch(negado);
+    for (const b of [app, loja]) expect((await erroDe(sql`SELECT loja_na_entrega_telefones_vencer(10)`.execute(b))).message).toMatch(negado);
+    expect((await erroDe(sql`SELECT loja_na_entrega_telefones_vencer(0)`.execute(worker))).message).toMatch(/Limite do prazo/);
+    await vencerResumosDoTelefone(worker);
+    expect(await temLinha(p.lp)).toBe(true);
+    // O registro de prazo não muda nem sai.
+    await envelhecer(p.lp, "2 hours");
+    await vencerResumosDoTelefone(worker);
+    expect(await saiuPorPrazo(p.lp)).toBe(true);
+    expect((await erroDe(sql`DELETE FROM loja_na_entrega_telefone_vencido WHERE loja_pedido_id = ${p.lp}`.execute(db))).message).toMatch(/RC-17|não pode ser alterado/);
+    expect((await erroDe(sql`UPDATE loja_na_entrega_telefone_vencido SET em = now() WHERE loja_pedido_id = ${p.lp}`.execute(db))).message).toMatch(/RC-17|não pode ser alterado/);
+    await liberar(p.lp);
+  });
+
+  it("corrida com o Pago (o worker segura a transação; o Pago espera e termina) e com o perdão (a liberação aberta enquanto o worker tira)", async () => {
+    // 1. O Pago depois de um Não entregue, enquanto o worker tira o resumo vencido.
+    const c = await contaNova(celular());
+    const p = await pedirNaEntrega(c);
+    await naoEntregue(await naRua(p.pedidoId));
+    const e2 = await naRua(p.pedidoId, false);
+    await envelhecer(p.lp, "2 years 1 day");
+    const w = await conexaoDoPapel("erp_worker");
+    try {
+      await w.query("BEGIN");
+      expect((await w.query<{ n: number }>("SELECT loja_na_entrega_telefones_vencer(10000) AS n")).rows[0]!.n).toBeGreaterThanOrEqual(1);
+      let terminou = false;
+      const pago = entregueEPago(e2).then(() => (terminou = true));
+      await new Promise((r) => setTimeout(r, 400));
+      expect(terminou).toBe(false);
+      await w.query("COMMIT");
+      await pago;
+    } finally {
+      await w.end();
+    }
+    expect(await temLinha(p.lp)).toBe(false);
+    expect(await saiuPorPrazo(p.lp)).toBe(true);
+    expect((await sql<{ r: boolean }>`SELECT loja_na_entrega_resolvido(${p.lp}) AS r`.execute(db)).rows[0]!.r).toBe(true);
+    // 2. A liberação aberta (o resumo ainda lá); o worker tira por prazo e termina; a liberação termina sem erro.
+    const q = await calote(await contaNova(celular()));
+    await envelhecer(q.lp, "2 years 1 day");
+    const gestao = await conexaoDoPapel("erp_app");
+    try {
+      await gestao.query("BEGIN");
+      await gestao.query("INSERT INTO loja_na_entrega_liberacao (loja_pedido_id, motivo, por) VALUES ($1, 'Cliente explicou que viajou', $2)", [q.lp, socio.usuarioId]);
+      expect(await vencerResumosDoTelefone(worker)).toBeGreaterThanOrEqual(1);
+      expect(await saiuPorPrazo(q.lp)).toBe(true);
+      await gestao.query("COMMIT");
+    } finally {
+      await gestao.end();
+    }
+    expect(await temLinha(q.lp)).toBe(false);
   });
 });
 

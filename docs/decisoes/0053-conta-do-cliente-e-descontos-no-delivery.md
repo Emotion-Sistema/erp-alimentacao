@@ -469,12 +469,12 @@ vínculos somem". Os pedidos de convidado não tinham prazo nenhum.
 **Riscos e o que fica para depois.**
 - **Pagar na entrega:** a suspensão também vale pelo telefone (revisão do PR 414). Quem apaga a conta depois de um pedido
   não entregue perdia o telefone dos pedidos, e uma conta nova com o mesmo telefone não ficava suspensa.
-  **DECIDIDO pelo responsável em 28/12/2026: opção B (construída na migração 0143).** Guardar só uma versão embaralhada do
+  **DECIDIDO pelo responsável em 26/12/2026: opção B (construída na migração 0143).** Guardar só uma versão embaralhada do
   telefone (um resumo com chave, que é um pseudônimo: continua dado pessoal), e só dos pedidos de "pagar na entrega" com
   problema ainda não resolvido.
   Assim, quem apaga a conta e tenta de novo com o mesmo telefone continua suspenso. O resto da exclusão não muda (o telefone
-  em si sai, como hoje). **Confirmar com o jurídico** na lista final (`docs/juridico/pendencias-consolidadas.md`, J6.6). Como
-  ficou: a seção "O telefone de quem não recebeu o pagar na entrega", abaixo.
+  em si sai, como hoje). A consulta ao jurídico nesta parte foi dispensada pelo responsável (26/12/2026). Como ficou: a seção
+  "O telefone de quem não recebeu o pagar na entrega", abaixo.
 - O nome digitado na mesa (`mesa_sessao.nome`), o pagador do caixa (`pedido_pagamento.pagador`, `pix_cobranca.pagador`) e a
   divisão da conta (`pedido_divisao_regra.pagadores`) não são do pedido online e não entram aqui. Prazo deles: pendente.
 - Pendências da revisão do PR 493 (anotadas, sem correção agora):
@@ -497,7 +497,7 @@ vínculos somem". Os pedidos de convidado não tinham prazo nenhum.
   recusa conta viva;
 - a migração: ida, volta, ida; a volta é recusada com um contato anonimizado.
 
-## O telefone de quem não recebeu o pagar na entrega (decisão do responsável, opção B, 28/12/2026; migração 0143)
+## O telefone de quem não recebeu o pagar na entrega (decisão do responsável, opção B, 26/12/2026; migração 0143)
 
 **Problema.** Quem não recebe um pedido "pagar na entrega" (o cliente ausente, que recusou, o endereço errado, o
 cancelamento a pedido dele ou a decisão dos sócios de suspender) fica suspenso pela conta e pelo telefone, até um sócio
@@ -513,13 +513,14 @@ resumo sai. O número em claro nunca fica guardado depois da anonimização.
 - **O resumo é um pseudônimo, não um dado anônimo** (revisão do PR 569, B1). Continua dado pessoal pela LGPD. Os celulares
   do Brasil são poucos: quem tiver a chave das entregas e uma cópia da tabela (ou de um backup) acha o número testando
   todos. A empresa, com a chave, consegue voltar ao número. Sem a chave, a cópia sozinha não basta. O resumo fica guardado
-  sem prazo final enquanto o problema não for resolvido. A pergunta ao jurídico está em
-  `docs/juridico/pendencias-consolidadas.md` (J6.6).
+  enquanto o problema não for resolvido, **no máximo 2 anos** (H32). A consulta ao jurídico nesta parte foi dispensada pelo
+  responsável em 26/12/2026 ("Faça o que você julgar ser o melhor nessa parte"); este é o texto que vale.
 - A regra da suspensão (`loja_na_entrega_suspensa`) compara a conta **ou o resumo**. Funciona igual com e sem conta apagada.
   O "um pedido para pagar na entrega em aberto por telefone" também compara o resumo.
 - O resumo sai na mesma transação em que o problema fica resolvido: o pedido pago (fechado), o perdão de um sócio, o
-  cancelamento sem culpa do cliente, ou a decisão dos sócios de não suspender.
-- O banco garante, para qualquer papel: o resumo não muda; só sai com o problema resolvido; um problema em aberto nunca fica
+  cancelamento sem culpa do cliente, ou a decisão dos sócios de não suspender. Sem isso, sai no máximo 2 anos depois de
+  criado (H32).
+- O banco garante, para qualquer papel: o resumo não muda; só sai com o problema resolvido ou com o prazo vencido; um problema em aberto nunca fica
   sem o resumo (se duas transações se cruzam, a segunda é recusada e a pessoa tenta de novo).
 - Quem vê o resumo: ninguém. A gestão e o worker não têm acesso à tabela; a loja só grava. Só as funções do banco leem. Não
   vai para tela, registro, aviso, outbox, auditoria nem exportação (coberto por teste).
@@ -549,7 +550,9 @@ resumo sai. O número em claro nunca fica guardado depois da anonimização.
   telefone e a chave juntos sem dar à gestão ou ao worker a leitura do telefone. Enquanto o pedido está em andamento, o
   telefone em claro já está no pedido (o motoboy usa), então o resumo não expõe nada a mais. Quando o pedido conclui sem
   problema, o resumo sai.
-- **H28. O que é "resolvido".** Com o pedido concluído (fechado ou cancelado) e: um sócio liberou; ou não há incidente (as
+- **H28. O que é "resolvido".** **Aprovada pelo responsável em 26/12/2026:** o pedido para pagar na entrega cancelado a
+  pedido do cliente continua problema em aberto e mantém a suspensão até os sócios decidirem. Como funciona: com o pedido
+  concluído (fechado ou cancelado) e: um sócio liberou; ou não há incidente (as
   regras de hoje, 0110 e 0113) nem um "Não entregue por outro motivo" esperando a decisão dos sócios. O "outro motivo" que
   espera a decisão guarda o resumo até os sócios decidirem (se decidirem suspender e o resumo já tivesse saído, a suspensão
   pelo telefone não funcionaria).
@@ -557,11 +560,25 @@ resumo sai. O número em claro nunca fica guardado depois da anonimização.
   números): sem espaços, traços e parênteses, sem o "+55" e sem o "0" da operadora. O celular antigo de 8 números (começa
   com 6, 7, 8 ou 9) ganha o 9 da frente: "(32) 9987-0011" e "(32) 99987-0011" dão o mesmo resumo. O fixo (começa com 2 a 5)
   fica como está.
-- **H30. Os pedidos de antes da 0143.** Não têm resumo (a chave não está no banco para calcular). Os ainda não resolvidos
+- **H30. Os pedidos de antes da 0143.** **Aprovada pelo responsável em 26/12/2026:** quando o cliente de um desses pedidos
+  apagar a conta, a suspensão pelo telefone acaba (só vale a da conta). Não têm resumo (a chave não está no banco para calcular). Os ainda não resolvidos
   ganharam uma linha sem resumo: para eles vale o telefone em claro, como antes, enquanto ele existir. Depois da anonimização,
   só a conta (o mesmo risco de antes, só para esses pedidos).
 - **H31. A volta da 0143** é recusada se algum resumo guardado for de um pedido já sem o telefone: sem o resumo, a
   suspensão sumiria em silêncio.
+
+**H32. Prazo máximo de guarda: 2 anos (decisão; escolhida pela sessão principal com a autorização do responsável de
+26/12/2026, "Faça o que você julgar ser o melhor nessa parte").**
+- O resumo de um problema ainda não resolvido sai sozinho 2 anos depois de criado (no "Pagar" do pedido). A suspensão pelo
+  telefone termina. A suspensão pela conta, se a conta ainda existir, não muda.
+- Quem confere é o banco, pela hora em que ele mesmo gravou o resumo (ninguém muda essa hora) e pelo relógio dele. Quem chama
+  não manda hora nenhuma. O gatilho que só deixava apagar com o problema resolvido aceita também "venceu os 2 anos".
+- Fica o registro de que o resumo saiu por prazo (`loja_na_entrega_telefone_vencido`: só o pedido e a hora, sem o resumo e
+  sem o telefone; só de inserção). Ninguém lê nem grava esse registro direto.
+- Quem tira: o worker, de hora em hora (`loja_na_entrega_telefones_vencer`, até 500 por volta, numa volta própria). O pedido
+  que está sendo resolvido no mesmo instante fica para a volta seguinte.
+- O prazo está numa função do banco (`loja_na_entrega_telefone_prazo()`, padrão 2 anos). Mudar o prazo é uma migração nova.
+- Os pedidos de antes da 0143 (linha sem resumo) contam os 2 anos a partir da 0143.
 
 **Trocar a chave das entregas (`ERP_CHAVE_ENTREGA`).** A mesma chave faz o código de 4 números da entrega e o resumo do
 telefone.
@@ -582,7 +599,8 @@ telefone.
 **Riscos e o que fica para depois.**
 - Os backups guardam os resumos (e, por cerca de 4 semanas, o telefone de antes da anonimização: B6, acima). Quem tiver a
   chave das entregas e um backup acha os números testando todos (é um pseudônimo, acima).
-- O "outro motivo" que os sócios nunca decidem guarda o resumo para sempre. Aparece na tela "Para decidir" dos sócios.
+- O "outro motivo" que os sócios nunca decidem guarda o resumo até o prazo de 2 anos (H32). Aparece na tela "Para decidir"
+  dos sócios.
 
 **Testes** (PostgreSQL real, papéis reais; `packages/dominio/testes/lgpd-telefone-calote.teste.ts` e
 `packages/banco/testes/migracao-0143.teste.ts`):
@@ -598,6 +616,9 @@ telefone.
 - o banco recusa: apagar o resumo de um problema em aberto, mudar, esvaziar a tabela, gravar sem resumo, com o tamanho
   errado, fora do "Pagar" ou sem o pedido para pagar na entrega, e o pedido para pagar na entrega sem o resumo; a loja não
   lê, não muda, não apaga e não executa a função da suspensão direto; a gestão e o worker não têm nada;
+- o prazo de 2 anos (H32): o vencido sai e fica o registro (sem o resumo); a suspensão pelo telefone acaba e a da conta
+  continua; o não vencido fica; ninguém tira antes (nem o dono, nem o worker direto, nem um registro inventado); as corridas
+  com o Pago e com o perdão;
 - a resposta pública: suspenso pelo telefone, pedido em aberto de outra conta com o mesmo telefone e a loja sem a chave dão
   exatamente a mesma resposta; o motivo exato fica só na auditoria;
 - a migração: ida (os pedidos de antes sem resumo), volta letra por letra, ida, volta recusada com resumo de pedido

@@ -611,7 +611,7 @@ export async function pagarPedidoOnline(
       if (troco !== null && troco <= rev.totalCentavos) throw new ErroDeRegra("dados_invalidos", `O troco é para um valor maior que o total (${reais(rev.totalCentavos)}). Sem troco, deixe em branco.`);
       if (troco !== null && troco - rev.totalCentavos > TROCO_MAXIMO_CENTAVOS)
         throw new ErroDeRegra("dados_invalidos", `O motoboy leva no máximo ${reais(TROCO_MAXIMO_CENTAVOS)} de troco. Escolha uma nota menor ou pague com Pix ou cartão.`);
-      // O resumo do telefone (decisão do responsável, opção B, 28/12/2026; migração 0143): a suspensão pelo telefone compara o
+      // O resumo do telefone (decisão do responsável, opção B, 26/12/2026; migração 0143): a suspensão pelo telefone compara o
       // resumo, e continua valendo depois que a conta for apagada. Sem a chave das entregas, não há pagar na entrega.
       const resumo = resumoDoTelefoneNaEntrega(contato.telefone);
       if (!resumo) throw new RecusaDoNaEntrega("sem_chave_das_entregas");

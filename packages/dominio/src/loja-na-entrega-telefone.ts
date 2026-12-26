@@ -1,5 +1,5 @@
 /**
- * O resumo do telefone de quem paga na entrega (decisão do responsável, opção B, 28/12/2026; decisão 0053; migração 0143).
+ * O resumo do telefone de quem paga na entrega (decisão do responsável, opção B, 26/12/2026; decisão 0053; migração 0143).
  *
  * Quem não recebe um pedido "pagar na entrega" fica suspenso pela conta e pelo telefone. Para a suspensão pelo telefone
  * continuar depois que a conta é apagada (e o telefone sai dos pedidos, 0137), o banco guarda só um RESUMO do telefone,
@@ -11,8 +11,11 @@
  *   testando todos. Sem a chave, a cópia sozinha não basta.
  * - Antes do resumo, o telefone é normalizado: o mesmo número escrito de jeitos diferentes dá o mesmo resumo.
  * - O resumo nunca vai para tela, registro, aviso, outbox nem exportação: só para o banco, no "Pagar" e na revisão do carrinho.
+ * - Prazo máximo de guarda (H32): o resumo de um problema ainda não resolvido sai sozinho 2 anos depois de criado (a volta
+ *   do worker, `vencerResumosDoTelefone`). O prazo e a hora são do banco (loja_na_entrega_telefone_prazo).
  */
 import { createHmac } from "node:crypto";
+import { sql, type Banco } from "@erp/banco";
 import { chaveDaEntrega } from "./entregas-codigo";
 
 /** O rótulo da chave deste uso (nunca o mesmo do código da entrega). */
@@ -43,4 +46,16 @@ export function resumoDoTelefoneNaEntrega(telefone: string, k: Buffer | null = c
   if (!k || !t) return null;
   const chaveDoUso = createHmac("sha256", k).update(ROTULO, "utf8").digest();
   return createHmac("sha256", chaveDoUso).update(t, "utf8").digest();
+}
+
+/** Quantos resumos vencidos o worker tira por volta (o resto fica para a próxima). */
+export const RESUMOS_VENCIDOS_POR_VOLTA = 500;
+
+/**
+ * Prazo máximo de guarda (H32; decisão 0053): tira os resumos do telefone com mais de 2 anos, mesmo com o problema ainda
+ * aberto. A suspensão pelo telefone termina; a pela conta continua. O banco decide quais (pelo relógio dele) e grava que
+ * saíram por prazo, sem o resumo. Roda no worker de hora em hora. Devolve quantos saíram.
+ */
+export async function vencerResumosDoTelefone(db: Banco, limite = RESUMOS_VENCIDOS_POR_VOLTA): Promise<number> {
+  return (await sql<{ n: number }>`SELECT loja_na_entrega_telefones_vencer(${limite}) AS n`.execute(db)).rows[0]!.n;
 }

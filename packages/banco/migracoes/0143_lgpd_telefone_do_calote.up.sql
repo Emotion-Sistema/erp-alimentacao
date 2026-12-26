@@ -1,4 +1,4 @@
--- 0143: LGPD, o telefone de quem não recebeu um pedido "pagar na entrega" (decisão do responsável, opção B, 28/12/2026;
+-- 0143: LGPD, o telefone de quem não recebeu um pedido "pagar na entrega" (decisão do responsável, opção B, 26/12/2026;
 -- decisão 0053, risco "Pagar na entrega" da seção da 0137).
 --
 -- O problema: quem não recebe um pedido para pagar na entrega (o incidente da 0110/0113) fica suspenso pela conta E pelo
@@ -22,6 +22,9 @@
 --   - Os pedidos de antes desta migração não têm resumo (não há a chave no banco para calcular). Os que ainda não estão
 --     resolvidos ganham uma linha SEM resumo: enquanto o telefone em claro existir, a regra antiga (o telefone) vale para eles;
 --     depois da anonimização, só a conta (o risco que já existia).
+--   - PRAZO MÁXIMO (H32, escolhido pela sessão principal com autorização do responsável de 26/12/2026): o resumo de um problema
+--     ainda não resolvido sai sozinho 2 anos depois de criado (o "Pagar" do pedido). A suspensão pelo telefone termina; a pela
+--     conta não muda. Quem confere o prazo é o banco, pelo relógio dele; fica o registro de que saiu por prazo (sem o resumo).
 -- Ninguém lê o resumo: a gestão e o worker não têm acesso à tabela; a loja só insere. Só as funções do banco (SECURITY
 -- DEFINER) leem. O resumo não vai para tela, registro, aviso, outbox nem exportação.
 
@@ -118,15 +121,51 @@ CREATE TRIGGER loja_na_entrega_telefone_nasce BEFORE INSERT ON loja_na_entrega_t
 CREATE TRIGGER loja_na_entrega_telefone_imutavel BEFORE UPDATE ON loja_na_entrega_telefone FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER loja_na_entrega_telefone_sem_truncate BEFORE TRUNCATE ON loja_na_entrega_telefone FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
--- Apagar a linha: só com o problema resolvido (vale para qualquer papel, até o dono). Quem apaga é a função abaixo.
+-- O prazo máximo de guarda do resumo (H32): 2 anos. Mudar o prazo é uma migração nova (troca esta função).
+CREATE FUNCTION loja_na_entrega_telefone_prazo() RETURNS interval
+LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$ SELECT interval '2 years' $$;
+
+-- O resumo deste pedido já passou do prazo? Pela hora em que o banco gravou o resumo (o gatilho põe a hora; ninguém muda) e
+-- pelo relógio do banco (nunca uma hora mandada por quem chama).
+CREATE FUNCTION loja_na_entrega_telefone_venceu(p_loja_pedido integer) RETURNS boolean
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT EXISTS (SELECT 1 FROM loja_na_entrega_telefone r
+                 WHERE r.loja_pedido_id = p_loja_pedido AND r.criado_em <= clock_timestamp() - loja_na_entrega_telefone_prazo())
+$$;
+
+-- O registro de que o resumo saiu por prazo (sem o resumo e sem o telefone): só o pedido e a hora. Só de inserção, e só no
+-- momento em que o resumo vencido sai (o gatilho abaixo grava).
+CREATE TABLE loja_na_entrega_telefone_vencido (
+  loja_pedido_id integer PRIMARY KEY REFERENCES loja_pedido (id),
+  em             timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE FUNCTION loja_na_entrega_telefone_vencido_confere() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF NOT loja_na_entrega_telefone_venceu(NEW.loja_pedido_id) THEN
+    RAISE EXCEPTION 'loja_na_entrega_telefone_vencido_antes: o registro de prazo só junto da saída de um resumo vencido' USING ERRCODE = 'check_violation';
+  END IF;
+  NEW.em := clock_timestamp();
+  RETURN NEW;
+END $$;
+CREATE TRIGGER loja_na_entrega_telefone_vencido_confere BEFORE INSERT ON loja_na_entrega_telefone_vencido FOR EACH ROW EXECUTE FUNCTION loja_na_entrega_telefone_vencido_confere();
+CREATE TRIGGER loja_na_entrega_telefone_vencido_imutavel BEFORE UPDATE OR DELETE ON loja_na_entrega_telefone_vencido FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
+CREATE TRIGGER loja_na_entrega_telefone_vencido_sem_truncate BEFORE TRUNCATE ON loja_na_entrega_telefone_vencido FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
+
+-- Apagar a linha: só com o problema resolvido, ou com o prazo vencido (H32; aí fica o registro de que saiu por prazo). Vale para
+-- qualquer papel, até o dono. Quem apaga são as funções abaixo.
 CREATE FUNCTION loja_na_entrega_telefone_so_resolvido() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
-  IF NOT loja_na_entrega_resolvido(OLD.loja_pedido_id) THEN
-    RAISE EXCEPTION 'loja_na_entrega_telefone_nao_resolvido: o resumo do telefone só sai com o problema do pagar na entrega resolvido'
-      USING ERRCODE = 'check_violation';
+  IF loja_na_entrega_resolvido(OLD.loja_pedido_id) THEN
+    RETURN OLD;
   END IF;
-  RETURN OLD;
+  IF loja_na_entrega_telefone_venceu(OLD.loja_pedido_id) THEN
+    INSERT INTO loja_na_entrega_telefone_vencido (loja_pedido_id) VALUES (OLD.loja_pedido_id) ON CONFLICT DO NOTHING;
+    RETURN OLD;
+  END IF;
+  RAISE EXCEPTION 'loja_na_entrega_telefone_nao_resolvido: o resumo do telefone só sai com o problema do pagar na entrega resolvido (ou com o prazo vencido)'
+    USING ERRCODE = 'check_violation';
 END $$;
 CREATE TRIGGER loja_na_entrega_telefone_so_resolvido BEFORE DELETE ON loja_na_entrega_telefone FOR EACH ROW EXECUTE FUNCTION loja_na_entrega_telefone_so_resolvido();
 
@@ -146,10 +185,33 @@ BEGIN
   END IF;
   IF loja_na_entrega_resolvido(p_loja_pedido) THEN
     DELETE FROM loja_na_entrega_telefone WHERE loja_pedido_id = p_loja_pedido;
-  ELSIF NOT EXISTS (SELECT 1 FROM loja_na_entrega_telefone r WHERE r.loja_pedido_id = p_loja_pedido) THEN
+  ELSIF NOT EXISTS (SELECT 1 FROM loja_na_entrega_telefone r WHERE r.loja_pedido_id = p_loja_pedido)
+        AND NOT EXISTS (SELECT 1 FROM loja_na_entrega_telefone_vencido v WHERE v.loja_pedido_id = p_loja_pedido) THEN
     RAISE EXCEPTION 'loja_na_entrega_telefone_falta: o pedido mudou agora (o problema já estava resolvido); atualize e confira de novo'
       USING ERRCODE = 'check_violation';
   END IF;
+END $$;
+
+-- O worker (de hora em hora): tira até p_limite resumos vencidos (H32). O que está em uso por outra transação (o mesmo pedido
+-- sendo resolvido agora) fica para a próxima volta. Devolve quantos saíram.
+CREATE FUNCTION loja_na_entrega_telefones_vencer(p_limite integer) RETURNS integer
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  r record;
+  n integer := 0;
+BEGIN
+  IF p_limite IS NULL OR p_limite NOT BETWEEN 1 AND 10000 THEN
+    RAISE EXCEPTION 'Limite do prazo do resumo fora de 1 a 10000.' USING ERRCODE = 'check_violation';
+  END IF;
+  FOR r IN
+    SELECT x.loja_pedido_id FROM loja_na_entrega_telefone x WHERE x.criado_em <= clock_timestamp() - loja_na_entrega_telefone_prazo()
+    ORDER BY x.criado_em, x.loja_pedido_id LIMIT p_limite
+  LOOP
+    CONTINUE WHEN NOT pg_try_advisory_xact_lock(hashtext('loja_na_entrega_telefone:' || r.loja_pedido_id));
+    DELETE FROM loja_na_entrega_telefone WHERE loja_pedido_id = r.loja_pedido_id AND loja_na_entrega_telefone_venceu(r.loja_pedido_id);
+    IF FOUND THEN n := n + 1; END IF;
+  END LOOP;
+  RETURN n;
 END $$;
 
 -- Os gatilhos da conferência (no fim da transação): o resumo gravado, o fim do pedido, a liberação e a decisão dos sócios.
@@ -258,23 +320,27 @@ END $$;
 
 REVOKE ALL ON FUNCTION loja_na_entrega_resolvido(integer), loja_na_entrega_suspensa(integer, bytea, text), loja_na_entrega_da_conta(integer, bytea),
   loja_na_entrega_telefone_nasce(), loja_na_entrega_telefone_so_resolvido(), loja_na_entrega_telefone_conferir(integer),
-  loja_na_entrega_telefone_gatilho() FROM PUBLIC;
+  loja_na_entrega_telefone_gatilho(), loja_na_entrega_telefone_prazo(), loja_na_entrega_telefone_venceu(integer),
+  loja_na_entrega_telefone_vencido_confere(), loja_na_entrega_telefones_vencer(integer) FROM PUBLIC;
 -- As mesmas regras ficam em papeis-regras.ts (a implantação reaplica): a loja só INSERE o resumo (nunca lê, muda ou apaga) e
--- executa só a função da revisão do carrinho; a gestão e o worker não têm nada da tabela nem das funções novas.
+-- executa só a função da revisão do carrinho; a gestão e o worker não têm nada da tabela nem das funções novas, salvo o worker,
+-- que executa a volta do prazo (H32). O registro de prazo ninguém lê nem grava direto.
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN
-    REVOKE ALL ON loja_na_entrega_telefone FROM erp_app;
+    REVOKE ALL ON loja_na_entrega_telefone, loja_na_entrega_telefone_vencido FROM erp_app;
     REVOKE EXECUTE ON FUNCTION loja_na_entrega_resolvido(integer), loja_na_entrega_suspensa(integer, bytea, text), loja_na_entrega_da_conta(integer, bytea),
-      loja_na_entrega_telefone_conferir(integer) FROM erp_app;
+      loja_na_entrega_telefone_conferir(integer), loja_na_entrega_telefone_prazo(), loja_na_entrega_telefone_venceu(integer),
+      loja_na_entrega_telefones_vencer(integer) FROM erp_app;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN
-    REVOKE ALL ON loja_na_entrega_telefone FROM erp_worker;
+    REVOKE ALL ON loja_na_entrega_telefone, loja_na_entrega_telefone_vencido FROM erp_worker;
     REVOKE EXECUTE ON FUNCTION loja_na_entrega_resolvido(integer), loja_na_entrega_suspensa(integer, bytea, text), loja_na_entrega_da_conta(integer, bytea),
-      loja_na_entrega_telefone_conferir(integer) FROM erp_worker;
+      loja_na_entrega_telefone_conferir(integer), loja_na_entrega_telefone_prazo(), loja_na_entrega_telefone_venceu(integer) FROM erp_worker;
+    GRANT EXECUTE ON FUNCTION loja_na_entrega_telefones_vencer(integer) TO erp_worker;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN
-    REVOKE ALL ON loja_na_entrega_telefone FROM erp_loja;
+    REVOKE ALL ON loja_na_entrega_telefone, loja_na_entrega_telefone_vencido FROM erp_loja;
     GRANT INSERT ON loja_na_entrega_telefone TO erp_loja;
     GRANT EXECUTE ON FUNCTION loja_na_entrega_da_conta(integer, bytea) TO erp_loja;
   END IF;

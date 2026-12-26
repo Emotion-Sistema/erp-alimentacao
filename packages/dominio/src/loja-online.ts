@@ -673,7 +673,7 @@ export async function porQueSemPagarNaEntrega(
   if (x.unidades > x.config.unidadesPorPedido) return so(`No máximo ${x.config.unidadesPorPedido} unidades por pedido online. Para um pedido maior, fale com a loja.`);
   if (x.totalCentavos > x.config.naEntregaMaximoCentavos)
     return so(`Pagar na entrega vale para pedidos de até ${textoDosCentavos(x.config.naEntregaMaximoCentavos)}. Pague com Pix ou cartão.`);
-  // O resumo do telefone da conta (decisão do responsável, opção B, 28/12/2026; migração 0143): o telefone só pela sessão do
+  // O resumo do telefone da conta (decisão do responsável, opção B, 26/12/2026; migração 0143): o telefone só pela sessão do
   // aparelho (Portão 3, M1), e só o resumo vai ao banco. Sem a chave das entregas, não há pagar na entrega.
   const telefone = x.segredoDaConta
     ? (await sql<{ telefone: string }>`SELECT telefone FROM loja_conta_dados(${x.segredoDaConta}::text) WHERE conta_id = ${x.contaId}`.execute(db)).rows[0]?.telefone

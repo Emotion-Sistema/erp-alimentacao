@@ -1,6 +1,6 @@
 /**
  * Migração 0143 (LGPD: só o resumo do telefone de quem não recebeu o pagar na entrega; decisão do responsável, opção B, de
- * 28/12/2026), com o executor de verdade, num banco só deste arquivo, apagado no fim: as migrações de depois e a própria 0143
+ * 26/12/2026), com o executor de verdade, num banco só deste arquivo, apagado no fim: as migrações de depois e a própria 0143
  * voltam antes; os pedidos de antes (um em andamento, um resolvido) entram sem o resumo; a ida cria a tabela, as regras e as
  * funções (SECURITY DEFINER, caminho de busca fixo, nenhuma para PUBLIC, nenhuma para a gestão e o worker; a loja só insere);
  * o pedido em andamento de antes ganha a linha sem resumo, o resolvido não; a volta tira tudo e devolve as funções da 0110 e
@@ -67,7 +67,11 @@ const NOVAS = [
   "loja_na_entrega_telefone_conferir(integer)",
   "loja_na_entrega_telefone_gatilho()",
   "loja_na_entrega_telefone_nasce()",
+  "loja_na_entrega_telefone_prazo()",
   "loja_na_entrega_telefone_so_resolvido()",
+  "loja_na_entrega_telefone_vencido_confere()",
+  "loja_na_entrega_telefone_venceu(integer)",
+  "loja_na_entrega_telefones_vencer(integer)",
 ];
 const ANTIGAS = ["loja_na_entrega_da_conta(integer)", "loja_na_entrega_suspensa(integer,text)"];
 const TROCADAS = ["loja_pedido_na_entrega_confere()", ...ANTIGAS];
@@ -131,6 +135,7 @@ describe("migração 0143: só o resumo do telefone do problema do pagar na entr
       "loja_na_entrega_telefone.loja_na_entrega_telefone_nasce",
       "loja_na_entrega_telefone.loja_na_entrega_telefone_sem_truncate",
       "loja_na_entrega_telefone.loja_na_entrega_telefone_so_resolvido",
+      "loja_na_entrega_telefone_vencido.loja_na_entrega_telefone_vencido_confere",
       "pedido_fim.pedido_fim_na_entrega_telefone",
     ]);
     expect((await definicoes())["loja_pedido_na_entrega_confere()"]).toContain("loja_pedido_na_entrega_resumo");
@@ -149,7 +154,7 @@ describe("migração 0143: só o resumo do telefone do problema do pagar na entr
     for (const x of cfg) {
       expect([x.f, x.definer, x.cfg, x.publico], x.f).toEqual([x.f, true, ["search_path=pg_catalog, public, pg_temp"], false]);
       if (!x.f.endsWith("()")) {
-        expect([x.f, x.app, x.worker], x.f).toEqual([x.f, false, false]);
+        expect([x.f, x.app, x.worker], x.f).toEqual([x.f, false, x.f === "loja_na_entrega_telefones_vencer(integer)"]);
         expect([x.f, x.loja], x.f).toEqual([x.f, x.f === "loja_na_entrega_da_conta(integer,bytea)"]);
       }
     }
@@ -157,6 +162,10 @@ describe("migração 0143: só o resumo do telefone do problema do pagar na entr
     for (const papel of ["erp_app", "erp_worker", "erp_loja"])
       for (const p of ["SELECT", "UPDATE", "DELETE", "TRUNCATE"]) expect([papel, p, await tab(papel, p)]).toEqual([papel, p, false]);
     expect(await tab("erp_loja", "INSERT")).toBe(true);
+    // O registro de prazo (H32): ninguém lê nem grava direto.
+    for (const papel of ["erp_app", "erp_worker", "erp_loja"])
+      for (const p of ["SELECT", "INSERT", "UPDATE", "DELETE"])
+        expect([papel, p, (await q<{ s: boolean }>(`SELECT has_table_privilege('${papel}', 'loja_na_entrega_telefone_vencido', '${p}') AS s`))[0]!.s]).toEqual([papel, p, false]);
     expect(await tab("erp_app", "INSERT")).toBe(false);
     expect(await tab("erp_worker", "INSERT")).toBe(false);
 

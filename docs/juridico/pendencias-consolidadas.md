@@ -155,18 +155,11 @@ Por que importa, para toda esta parte: mandar oferta exige aceite e jeito fácil
 - Hoje: as fontes mandam decidir "com o contador" (e "com o cliente"); está também no arquivo do contador (C4 e K3).
 - Fonte: RC-17 "Privacidade e guarda"; 0047 H7.
 
-**J6.6. Telefone embaralhado de quem não pagou na entrega** (decidido pelo responsável em 28/12/2026, opção B; construído na migração 0143, decisão 0053; a pergunta ao jurídico continua).
-- Pergunta: depois que a pessoa apaga a conta, podemos guardar uma versão embaralhada do telefone, só dos pedidos de "pagar
-  na entrega" com problema ainda não resolvido, para continuar suspendendo quem tenta de novo com o mesmo telefone? Pode ficar
-  sem prazo final? Precisa constar na política de privacidade? O que o jurídico precisa saber:
-  - **é um pseudônimo** (continua dado pessoal pela LGPD), não um dado anônimo;
-  - **a empresa, com a chave, consegue voltar ao número**: os celulares do Brasil são poucos, e quem tem a chave das
-    entregas e uma cópia da tabela (ou do backup) acha o número testando todos;
-  - **fica guardado sem prazo final** enquanto o problema não for resolvido (só sai quando o pedido é pago, perdoado por um
-    sócio, cancelado sem culpa do cliente ou decidido pelos sócios que não suspende).
-- Por que importa: é um dado pessoal que fica depois da exclusão a pedido (LGPD).
-- Hoje: construído na migração 0143 (PR 569), à espera da resposta do jurídico.
-- Fonte: 0053, "O contato dos pedidos online depois da exclusão e do prazo", "Riscos e o que fica para depois".
+**J6.6. Telefone embaralhado de quem não pagou na entrega: SAIU da lista.** Em 26/12/2026 o responsável dispensou a
+consulta ao jurídico nesta parte ("Esquece essa parada de jurídico. Faça o que você julgar ser o melhor nessa parte."). O
+texto que vale fica na decisão 0053 (seção "O telefone de quem não recebeu o pagar na entrega"): o resumo é um pseudônimo e
+continua dado pessoal pela LGPD; a empresa, com a chave, consegue voltar ao número; fica guardado só enquanto o problema não
+for resolvido, no máximo 2 anos (H32).
 
 ## Lista para marcar (o responsável marca conforme o jurídico responde)
 
@@ -180,7 +173,6 @@ Por que importa, para toda esta parte: mandar oferta exige aceite e jeito fácil
 - [ ] J6.3 Autorização de uso de imagem
 - [ ] J6.4 Serviço de mapa
 - [ ] J6.5 Prazos de guarda fora do Clube
-- [ ] J6.6 Telefone embaralhado de quem não pagou na entrega (depois da exclusão da conta)
 
 ## Pontos que não batem entre as fontes (para o responsável ver; nada foi decidido)
 1. **H79 do Clube:** a 0072 e `cerebro/00-estado-atual.md` (24/12, fim da tarde) dizem "aceita, com o aval do
