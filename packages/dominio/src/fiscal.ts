@@ -62,6 +62,7 @@ import { CARGOS, pode, type Cargo } from "./permissoes";
 import { nomesDasMesas, nomesParaTextoGravado, rotuloDoPedido } from "./producao-telas";
 import { exigir, type Ator } from "./sessao";
 import { alertarRegistroInvalido } from "./operacao";
+import { anotarFalhaDoEvento, textoDoErro } from "./outbox-falha";
 import { validar } from "./validar";
 
 export * from "./fiscal-comum";
@@ -678,29 +679,19 @@ export async function tratarPedidosDeNota(db: Banco, opcoes: { limite?: number }
 type EventoPego = { id: string; pedidoId: string | null; unidadeId: string | null };
 
 async function registrarFalha(db: Banco, ev: EventoPego, erro: unknown): Promise<boolean> {
-  const t = semSegredos(erro instanceof Error ? erro.message : String(erro)).slice(0, 500);
-  return db.transaction().execute(async (trx) => {
-    await sql`INSERT INTO outbox_falha (consumidor, evento_id, erro) VALUES (${CONSUMIDOR}, ${ev.id}::bigint, ${t})`.execute(trx);
-    const n = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM outbox_falha WHERE consumidor = ${CONSUMIDOR} AND evento_id = ${ev.id}::bigint`.execute(trx)).rows[0]!.n;
-    if (n < FALHAS_DO_FISCAL_NO_MAXIMO) return false;
-    const desistiu = await sql`INSERT INTO outbox_tratado (consumidor, evento_id, resultado) VALUES (${CONSUMIDOR}, ${ev.id}::bigint, 'falhou')
-      ON CONFLICT (consumidor, evento_id) DO NOTHING RETURNING evento_id`.execute(trx);
-    if (desistiu.rows.length === 0) return false;
+  return anotarFalhaDoEvento(db, { consumidor: CONSUMIDOR, eventoId: ev.id, erro: semSegredos(textoDoErro(erro)), maximo: FALHAS_DO_FISCAL_NO_MAXIMO }, async (trx) => {
     // Só com o pedido e a unidade de verdade o alerta vai a quem cuida do fiscal na loja; senão, à operação.
     const p = (await sql<{ pedido: number; unidade: number }>`SELECT id AS pedido, unidade_id AS unidade FROM pedido WHERE id::text = ${ev.pedidoId} AND unidade_id::text = ${ev.unidadeId}`.execute(trx)).rows[0];
-    if (!p) {
-      await alertarRegistroInvalido(trx, { tipo: "operacao.evento_fiscal", oQue: "Uma nota fiscal não foi criada", eventoId: ev.id });
-      return true;
-    }
-    await criarAlerta(trx, {
-      unidadeId: p.unidade,
-      paraCargos: CARGOS_DO_FISCAL,
-      tipo: "fiscal.falhou",
-      prioridade: "urgente",
-      texto: `A nota do pedido ${p.pedido} não foi criada (${FALHAS_DO_FISCAL_NO_MAXIMO} tentativas com erro). Chame o suporte.`,
-      dados: { eventoId: ev.id, pedidoId: p.pedido },
-    });
-    return true;
+    if (!p) await alertarRegistroInvalido(trx, { tipo: "operacao.evento_fiscal", oQue: "Uma nota fiscal não foi criada", eventoId: ev.id });
+    else
+      await criarAlerta(trx, {
+        unidadeId: p.unidade,
+        paraCargos: CARGOS_DO_FISCAL,
+        tipo: "fiscal.falhou",
+        prioridade: "urgente",
+        texto: `A nota do pedido ${p.pedido} não foi criada (${FALHAS_DO_FISCAL_NO_MAXIMO} tentativas com erro). Chame o suporte.`,
+        dados: { eventoId: ev.id, pedidoId: p.pedido },
+      });
   });
 }
 

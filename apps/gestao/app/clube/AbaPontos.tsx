@@ -34,6 +34,7 @@ import {
   validadorDePreferencias,
   type ColunaDaLista,
   type PreferenciasDaLista,
+  colunasDaLista,
 } from "../lista-padrao";
 import { inteiroDoTexto } from "./contas";
 import { JanelaDoPremio } from "./JanelaDoPremio";
@@ -143,8 +144,7 @@ export function AbaPontos({ painel, podeGerenciar, avisar, recarregar, usuarioId
     { id: "situacao", titulo: "Situação", celula: situacao, ordenar: (p) => (p.ativo ? 0 : 1) },
     ...(podeGerenciar ? [{ id: "ativo", titulo: "Ativo", fixa: true, alinhar: "centro", largura: "5.5rem", celula: interruptor } satisfies ColunaDaLista<Premio>] : []),
   ];
-  const escondidas = new Set(prefs.escondidas);
-  const colunas = todasAsColunas.filter((c) => c.fixa || !escondidas.has(c.id));
+  const { colunas, botaoColunas } = colunasDaLista(todasAsColunas, prefs, setPrefs);
   const linhas = ordenarLinhas(naAba, todasAsColunas, prefs.ordem);
   const propsDaLinha = (p: Premio) => ({ "data-testid": `premio-${p.nome}`, className: p.ativo ? undefined : "lp-linha--desligada" });
   const vazio =
@@ -243,10 +243,7 @@ export function AbaPontos({ painel, podeGerenciar, avisar, recarregar, usuarioId
             <BarraDaLista
               direita={
                 !celular && (
-                  <BotaoColunas
-                    colunas={todasAsColunas.map((c) => ({ id: c.id, titulo: c.titulo, visivel: c.fixa || !escondidas.has(c.id), fixa: c.fixa }))}
-                    aoMudar={(id, visivel) => setPrefs({ ...prefs, escondidas: visivel ? prefs.escondidas.filter((x) => x !== id) : [...prefs.escondidas, id] })}
-                  />
+                  <BotaoColunas {...botaoColunas} />
                 )
               }
             >

@@ -45,13 +45,14 @@ import {
   validadorDePreferencias,
   type ColunaDaLista,
   type PreferenciasDaLista,
+  colunasDaLista,
+  usarPagina,
 } from "../../lista-padrao";
 import { SelosDeAlergenicos } from "./AlergenicosDaFicha";
 import { quando, textoDoCusto } from "./contas";
 import { TF } from "./textos";
 
 const L = TF.lista;
-const POR_PAGINA = 50;
 const ID_DA_LISTA = "lista-de-fichas";
 
 const PADRAO: PreferenciasDaLista<VisaoDeFichas> = { visao: "todas", escondidas: ["alergenicos", "margemDelivery", "atualizada"], ordem: null };
@@ -125,7 +126,6 @@ export function ListaDeFichas({
   const [visaoDoEndereco, setVisaoDoEndereco] = useState(visaoInicial);
   const [busca, setBusca] = useState("");
   const [tipo, setTipo] = useState("");
-  const [pagina, setPagina] = useState(1);
 
   const visoes = visoesDeFichas(podeVerCusto);
   const pedida = visaoDoEndereco ?? prefs.visao;
@@ -143,11 +143,6 @@ export function ListaDeFichas({
   const naAba = filtradas.filter((f) => fichaNaVisao(f, visao, limiteCustoPb, podeVerCusto));
 
   const chaveDoFiltro = `${visao}|${tipo}|${termo}`;
-  const [filtroAnterior, setFiltroAnterior] = useState(chaveDoFiltro);
-  if (filtroAnterior !== chaveDoFiltro) {
-    setFiltroAnterior(chaveDoFiltro);
-    setPagina(1);
-  }
 
   const abrir = (f: ResumoDaFicha) => router.push(`/cadastros/fichas/${f.id}`);
   const nomeDaFicha = (f: ResumoDaFicha) => (
@@ -198,12 +193,9 @@ export function ListaDeFichas({
         ] satisfies ColunaDaLista<ResumoDaFicha>[])
       : []),
   ];
-  const escondidas = new Set(prefs.escondidas);
-  const colunas = todasAsColunas.filter((c) => c.fixa || !escondidas.has(c.id));
+  const { colunas, botaoColunas } = colunasDaLista(todasAsColunas, prefs, setPrefs);
   const ordenadas = ordenarLinhas(naAba, todasAsColunas, prefs.ordem);
-  const paginas = Math.max(1, Math.ceil(ordenadas.length / POR_PAGINA));
-  const paginaValida = Math.min(pagina, paginas);
-  const daPagina = celular ? ordenadas : ordenadas.slice((paginaValida - 1) * POR_PAGINA, paginaValida * POR_PAGINA);
+  const { daPagina, paginacao } = usarPagina(ordenadas, chaveDoFiltro, { inteira: celular });
   const propsDaLinha = (f: ResumoDaFicha) => ({ "data-testid": `ficha-${f.nome}`, className: fichaForaDeUso(f) ? "fl-linha--fora" : undefined });
 
   const filtrando = !!(tipo || termo);
@@ -217,10 +209,7 @@ export function ListaDeFichas({
           <BarraDaLista
             direita={
               !celular && (
-                <BotaoColunas
-                  colunas={todasAsColunas.map((c) => ({ id: c.id, titulo: c.titulo, visivel: c.fixa || !escondidas.has(c.id), fixa: c.fixa }))}
-                  aoMudar={(id, visivel) => setPrefs({ ...prefs, escondidas: visivel ? prefs.escondidas.filter((x) => x !== id) : [...prefs.escondidas, id] })}
-                />
+                <BotaoColunas {...botaoColunas} />
               )
             }
           >
@@ -298,7 +287,7 @@ export function ListaDeFichas({
               aoAbrir={abrir}
               propsDaLinha={propsDaLinha}
             />
-            <Paginacao pagina={paginaValida} total={ordenadas.length} porPagina={POR_PAGINA} nome={L.nome} aoMudar={setPagina} />
+            <Paginacao {...paginacao} nome={L.nome} />
           </div>
         )}
       </EstadoDaLista>

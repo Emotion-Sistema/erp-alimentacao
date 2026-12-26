@@ -20,10 +20,11 @@ import { centavosDoTexto } from "@erp/dominio/produtos";
 import { chamar } from "../chamar";
 import { AjudaRecolhida, AreaDeTexto, BotaoExemplos, Campo, Marcador } from "../Campo";
 import { horaNaLoja } from "../formatar";
-import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../pecas/JanelaModal";
 import { chamarComRepeticao, novaChave } from "../atendimento/acoes-do-pedido";
 import { CartoesDaLista, EstadoDaLista, TabelaPadrao, usarCelular, type ColunaDaLista } from "../lista-padrao";
 import { NumeroDoPainel, NumerosDoPainel } from "../painel/Painel";
+import { Autorizacao } from "./Autorizacao";
 import { ContagemDeDinheiro, contagemParaEnviar, somaDaTela, type Quantidades } from "./ContagemDeDinheiro";
 import { PedirAoGerente } from "./PedirAoGerente";
 
@@ -224,7 +225,7 @@ function Movimentos({ movimentos }: { movimentos: Movimento[] }) {
 }
 
 /**
- * Chave nova só quando o servidor respondeu (gravou ou recusou pela regra), como em Receber (JanelaDaConta.tsx). Sem resposta
+ * Chave nova só quando o servidor respondeu (gravou ou recusou pela regra), como em Receber (FormularioDeReceber.tsx). Sem resposta
  * ou com erro do servidor, a próxima tentativa usa a mesma chave: se ele tinha gravado, o suprimento não entra duas vezes.
  */
 const servidorRespondeu = (r: { ok: boolean; status: number }) => r.ok || (r.status >= 400 && r.status < 500);
@@ -509,30 +510,7 @@ function JanelaDoMovimento({
             falta={motivo.trim().length < 3 ? "Escreva o motivo antes de pedir." : tipo === "sangria" && !envelope.trim() ? "Digite o número do envelope antes de pedir." : undefined}
             aoAprovar={(id) => void enviar({ autorizacaoId: id })}
           />
-          <fieldset className="cx-autoriza">
-            <legend>Ou quem está ao lado autoriza (supervisor ou gerente)</legend>
-            <Campo
-              rotulo="Usuário de quem autoriza"
-              explicacao="A pessoa digita o próprio usuário e a senha aqui, na sua frente."
-              exemplo="maria.supervisora"
-              autoComplete="off"
-              required
-              value={login}
-              onChange={(e) => setLogin(e.target.value)}
-              data-testid="login-autoriza"
-            />
-            <Campo
-              rotulo="Senha de quem autoriza"
-              explicacao="A senha não fica guardada neste aparelho."
-              exemplo="A senha de entrar no sistema."
-              type="password"
-              autoComplete="off"
-              required
-              value={senha}
-              onChange={(e) => setSenha(e.target.value)}
-              data-testid="senha-autoriza"
-            />
-          </fieldset>
+          <Autorizacao login={login} senha={senha} setLogin={setLogin} setSenha={setSenha} />
         </form>
       </AjudaRecolhida>
     </JanelaModal>

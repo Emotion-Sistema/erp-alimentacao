@@ -71,7 +71,7 @@ Posição: a lista é a dos produtos ativos da categoria escolhida. Trocar a cat
 a lista e põe "no fim". A tela só manda `posicao` para produto novo, quando a pessoa mudou o lugar
 ou quando mudou a categoria (editar o preço não desfaz a ordem que outra pessoa mudou).
 
-A janela é o `<dialog class="janela">` de `../JanelaModal.tsx`: nenhuma regra `> *` pode zerar a
+A janela é o `<dialog class="janela">` de `../../pecas/JanelaModal.tsx`: nenhuma regra `> *` pode zerar a
 margem dele (use `> :not(dialog)`, PR 54).
 
 Dados fictícios: `packages/dominio/src/semente.ts` cria alguns produtos inventados.

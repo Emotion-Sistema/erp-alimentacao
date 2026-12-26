@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { abrirLojaParaOTeste, consultar, entrar, fecharPedidosAbertos, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
+import { perguntarDeNovo } from "./perguntar-de-novo";
 
 // Aviso ao atendente, Peguei e Entregue (E15; RC-10 critérios 4 a 6; decisão 0036): "tudo junto" dá um
 // aviso com os dois lugares; "pode trazer" dá um por área; sem Peguei o aviso sobe para os outros;
@@ -84,8 +85,8 @@ test("tudo junto: um aviso só quando as duas áreas acabam, com os dois lugares
   await expect(atendente.getByTestId("marcar-entregue")).toBeVisible();
 
   await ficarPronto(tablet, 8, "Hambúrgueres");
-  // Só a cozinha pronta: nada de aviso ainda (a consulta é a cada 3 s).
-  await atendente.waitForTimeout(4_000);
+  // Só a cozinha pronta: nada de aviso ainda.
+  await perguntarDeNovo(atendente, "/api/retiradas");
   await expect(atendente.getByTestId("faixa-retiradas")).toHaveCount(0);
   await ficarPronto(tablet, 8, "Cafeteria");
 
@@ -137,7 +138,7 @@ test("o que ficar pronto, pode trazer: um aviso por área; sem Peguei, sobe para
   await aviso.getByRole("button", { name: "Depois" }).click();
   await expect(atendente.getByTestId("faixa-retiradas").getByRole("button", { name: /Pronto: Mesa 9/ })).toBeVisible();
   // O colega ainda não recebe (é de quem enviou).
-  await colega.waitForTimeout(4_000);
+  await perguntarDeNovo(colega, "/api/retiradas");
   await expect(colega.getByTestId("faixa-retiradas")).toHaveCount(0);
 
   // Passou 1 minuto sem Peguei (o worker grava "subiu"; aqui gravado direto).
@@ -190,7 +191,7 @@ test("Marcar entregue na comanda: a rodada fica entregue e não sai aviso depois
   await atendente.getByTestId("confirmar-entregue").click();
   await expect(atendente.getByTestId("rodada-entregue")).toContainText("Entregue às");
   await ficarPronto(tablet, 10, "Cafeteria");
-  await atendente.waitForTimeout(4_000);
+  await perguntarDeNovo(atendente, "/api/retiradas");
   await expect(atendente.getByTestId("faixa-retiradas")).toHaveCount(0);
   const pedido = consultar(`SELECT id FROM pedido WHERE mesa = 'm10' AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = pedido.id)`);
   expect(consultar(`SELECT count(*) FROM retirada WHERE pedido_id = ${pedido}`)).toBe("0");

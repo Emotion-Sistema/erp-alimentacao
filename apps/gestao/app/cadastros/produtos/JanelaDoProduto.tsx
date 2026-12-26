@@ -41,7 +41,7 @@ import { AjudaRecolhida, AreaDeTexto, Campo, Grupo, Marcador, OpcaoDoGrupo, Sele
 import { reaisNoCampo } from "../../formatar";
 import { AbasDaGaveta, PainelDaAba } from "../../lista-padrao";
 import { PosicaoNaLista } from "../PosicaoNaLista";
-import { JanelaModal, usarPedirFechar } from "../JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../../pecas/JanelaModal";
 import type { Categoria } from "../horarios/contas";
 import { AdicionaisDoProduto } from "./AdicionaisDoProduto";
 import { FiscalDoProduto, type ControleDoFiscal } from "./FiscalDoProduto";

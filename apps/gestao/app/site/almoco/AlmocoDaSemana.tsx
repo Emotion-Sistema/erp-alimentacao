@@ -9,7 +9,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
 import { ALMOCO_PRATOS_MAXIMO } from "@erp/dominio/site-cms";
 import type { AlmocoDaSemana as Semana, DiaDoAlmoco, PratoDoAlmoco } from "@erp/dominio";
-import { JanelaModal, usarPedirFechar } from "../../cadastros/JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../../pecas/JanelaModal";
 import { chamar } from "../../chamar";
 import { AjudaRecolhida, Selecao } from "../../Campo";
 import { formatarDataHora } from "../../formatar";

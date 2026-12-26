@@ -19,7 +19,7 @@ import type { VisaoDeFichas } from "@erp/dominio/fichas";
 import { chamar } from "../../chamar";
 import { BotaoExemplos } from "../../Campo";
 import { EstadoDaLista, TopoDaLista } from "../../lista-padrao";
-import { AvisoComDesfazer, type AvisoRapido } from "../embalagens/AvisoComDesfazer";
+import { AvisoComDesfazer, type AvisoRapido } from "../../pecas/AvisoComDesfazer";
 import { CatalogoDeAlergenicos } from "./CatalogoDeAlergenicos";
 import { CustosDeReferencia } from "./CustosDeReferencia";
 import { ImportarFichas } from "./ImportarFichas";

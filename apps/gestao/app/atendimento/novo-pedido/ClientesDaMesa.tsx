@@ -16,7 +16,7 @@ import { Botao, SeloDeSituacao } from "@erp/interface";
 import { NOME_DO_CHAMADO, type ClienteNaMesa, type ItemDaComanda } from "@erp/dominio/pedidos";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import { chamar } from "../../chamar";
-import { JanelaModal } from "../../cadastros/JanelaModal";
+import { JanelaModal } from "../../pecas/JanelaModal";
 import { RodapeDaJanela } from "./RodapeDaJanela";
 
 export function ClientesDaMesa({

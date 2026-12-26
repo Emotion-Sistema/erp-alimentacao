@@ -6,7 +6,6 @@ import { TopoDaLista } from "../lista-padrao";
 import { carregarAtor } from "../sessao-servidor";
 import { MeuRoteiro, type TarefaNaTela } from "./MeuRoteiro";
 import { QuemJaFez } from "./QuemJaFez";
-import "../cadastros/horarios/horarios.css";
 import "../configuracoes/configuracoes.css";
 import "./treino.css";
 

@@ -7,7 +7,7 @@
  */
 import type { ReactNode } from "react";
 import { Botao } from "@erp/interface";
-import { usarPedirFechar } from "../../cadastros/JanelaModal";
+import { usarPedirFechar } from "../../pecas/JanelaModal";
 
 export function RodapeDaJanela({ erro, falta, children }: { erro: string; falta?: string | null; children: ReactNode }) {
   const pedirFechar = usarPedirFechar();

@@ -43,6 +43,7 @@ import { entreguePeloAtendente } from "./retiradas";
 import { pode } from "./permissoes";
 import { codigoDoErro, comLimite, devolucaoValida, ESPERA_DO_PROVEDOR_MS, type DevolucaoDoProvedor, type ProvedorDePagamento } from "./pix-provedor";
 import { exigir, type Ator } from "./sessao";
+import { naoDesfeito } from "./toque-que-vale";
 import { validar } from "./validar";
 
 export * from "./loja-estorno-comum";
@@ -524,7 +525,7 @@ async function producaoDoPedido(db: Banco, pedidoId: number): Promise<"antes" | 
         SELECT 1 FROM producao_item_evento v JOIN producao_ticket_item ti ON ti.id = v.ticket_item_id JOIN producao_ticket t ON t.id = ti.ticket_id
         JOIN pedido_rodada r ON r.id = t.rodada_id
         WHERE r.pedido_id = ${pedidoId} AND v.situacao IN ('preparo', 'pronto', 'enviado')
-          AND NOT EXISTS (SELECT 1 FROM producao_item_evento x WHERE x.desfaz = v.id)) AS comecou`.execute(db)
+          AND ${naoDesfeito("v")}) AS comecou`.execute(db)
   ).rows[0]!;
   return r.comecou ? "depois" : "antes";
 }

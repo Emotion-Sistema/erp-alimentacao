@@ -66,6 +66,7 @@ import {
   type Ator,
 } from "../src/index";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
+import { desligarGatilhoDoAviso, religarGatilhoDoAviso } from "./aviso-trava";
 
 let db: Banco;
 let emissor: EmissorFiscalSimulado;
@@ -644,9 +645,9 @@ describe("timeout, demora, resposta duplicada e contingência", () => {
     expect(a[0]!.texto).toMatch(/há 1[01] minutos \(2 tentativas sem resposta\)/);
     // Uma hora depois, ainda sem resposta: repete.
     await db.transaction().execute(async (trx) => {
-      await sql`ALTER TABLE aviso DISABLE TRIGGER aviso_so_insercao`.execute(trx);
+      await desligarGatilhoDoAviso(trx);
       await sql`UPDATE aviso SET criado_em = criado_em - interval '61 minutes' WHERE tipo = 'fiscal.sem_resposta' AND dados ->> 'documentoId' = ${String(id)}`.execute(trx);
-      await sql`ALTER TABLE aviso ENABLE TRIGGER aviso_so_insercao`.execute(trx);
+      await religarGatilhoDoAviso(trx);
     });
     await alertarNotasSemResposta(db);
     expect(await alertas("fiscal.sem_resposta", p.pedidoId)).toHaveLength(2);
