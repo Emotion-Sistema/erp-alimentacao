@@ -47,6 +47,7 @@ import { calcularPrecoDoItem } from "./preco-do-item";
 import { JANELA_HORAS } from "./producao-entrega";
 import { itensDaUnidade, nomesDasMesas, PRAZO_PADRAO_S, quantasValem, rotuloDoPedido, type LinhaDoItem } from "./producao-telas";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 export * from "./estimativa-comum";
 
@@ -65,12 +66,6 @@ export const PROMETIDO_ATE_S = 180;
 export const PIORAS_POR_RODADA = 3;
 /** Fila longa: no máximo um aviso por área a cada 30 minutos. */
 export const FILA_ALERTA_A_CADA_MIN = 30;
-
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const r = esquema.safeParse(dados);
-  if (!r.success) throw new ErroDeRegra("dados_invalidos", [...new Set(r.error.issues.map((i) => i.message))].join(" "));
-  return r.data;
-}
 
 async function exigirUma(db: Banco, ator: Ator | null, acoes: Acao[], alvo: { tipo: string; id?: number }): Promise<Ator & { unidadeId: number }> {
   const acao = acoes.find((a) => pode(ator?.cargoAtivo, a)) ?? acoes[0]!;

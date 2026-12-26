@@ -13,18 +13,13 @@ import { q4DoBanco, textoQ4 } from "./estoque-comum";
 import { FUSO_DA_LOJA } from "./fuso-da-loja";
 import { pode } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 const data = z.iso.date({ error: "Data em formato inválido (use AAAA-MM-DD)." });
 const esquemaPeriodo = z
   .object({ desde: data, ate: data, area: z.enum(AREAS_ESTOQUE, { error: "Área de estoque inválida." }).optional() }, { error: "Período em formato inválido." })
   .refine((p) => p.desde <= p.ate, "A data inicial vem antes da final.")
   .refine((p) => (Date.parse(p.ate) - Date.parse(p.desde)) / 86_400_000 <= 366, "Período de no máximo 1 ano.");
-
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const p = esquema.safeParse(dados);
-  if (!p.success) throw new ErroDeRegra("dados_invalidos", [...new Set(p.error.issues.map((i) => i.message))].join(" "));
-  return p.data;
-}
 
 async function areasDoPedido(db: Banco, ator: Ator | null, area?: AreaEstoque) {
   const { ator: a, areas } = await m.exigirAreasDosCustos(db, ator);

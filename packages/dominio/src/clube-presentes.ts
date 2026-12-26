@@ -26,6 +26,7 @@ import {
 import { FUSO_DA_LOJA } from "./fuso-da-loja";
 import type { FormaDeReceber } from "./loja-online-comum";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 export * from "./clube-presentes-comum";
 
@@ -213,12 +214,6 @@ const esquemaEncerrar = z
 function recusaDoBanco(e: unknown): never {
   if (e && typeof e === "object" && (e as { code?: unknown }).code === "23514") throw new ErroDeRegra("dados_invalidos", "Dados do presente fora do formato. Confira e tente de novo.");
   throw e;
-}
-
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const r = esquema.safeParse(dados);
-  if (!r.success) throw new ErroDeRegra("dados_invalidos", [...new Set(r.error.issues.map((i) => i.message))].join(" "));
-  return r.data;
 }
 
 /** Todos os presentes de desconto (os de agora primeiro), com quantos usos (só o número). */

@@ -56,6 +56,7 @@ import {
 import { PREMIO_NA_COMANDA, premiosValendoNaComanda } from "./clube-comanda";
 import { ErroDeRegra } from "./erros";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 export * from "./convenios-comum";
 
@@ -63,11 +64,6 @@ const MAIOR_ID = 2_147_483_647;
 /** Identificações erradas seguidas do mesmo caixa, em 10 minutos, antes de bloquear (protege a lista de tentativa e erro). */
 export const TENTATIVAS_DE_IDENTIFICACAO = 5;
 
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const r = esquema.safeParse(dados);
-  if (!r.success) throw new ErroDeRegra("dados_invalidos", [...new Set(r.error.issues.map((i) => i.message))].join(" "));
-  return r.data;
-}
 const semControle = (v: string) => !/\p{Cc}/u.test(v);
 const id = (rotulo: string) => z.number({ error: `${rotulo} inválido.` }).int(`${rotulo} inválido.`).positive(`${rotulo} inválido.`).max(MAIOR_ID, `${rotulo} inválido.`);
 const chave = z.string({ error: "Chave inválida." }).min(8, "Chave inválida.").max(100, "Chave inválida.").regex(/^[\x20-\x7e]+$/, "Chave inválida.");

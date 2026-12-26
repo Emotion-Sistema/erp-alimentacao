@@ -15,14 +15,9 @@ import { estoqueDoItem, exigirAlgumaArea } from "./estoque";
 import { FORMATO_DO_CODIGO, leiturasDaEtiqueta } from "./etiquetas-comum";
 import { pode } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 export * from "./etiquetas-comum";
-
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const p = esquema.safeParse(dados);
-  if (!p.success) throw new ErroDeRegra("dados_invalidos", [...new Set(p.error.issues.map((i) => i.message))].join(" "));
-  return p.data;
-}
 
 const MSG_CODIGO = "Use de 2 a 5 letras sem acento (pode ter número depois da primeira letra), como BAC.";
 

@@ -23,6 +23,7 @@ import {
   type Tamanho,
 } from "./produtos-comum";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 export * from "./produtos-comum";
 
@@ -137,16 +138,6 @@ const esquemaProduto = z.object(
   },
   { error: "Dados do produto em formato inválido." },
 );
-
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const p = esquema.safeParse(dados);
-  if (!p.success)
-    throw new ErroDeRegra(
-      "dados_invalidos",
-      [...new Set(p.error.issues.map((i) => i.message))].join(" "),
-    );
-  return p.data;
-}
 
 const colunas = [
   "id",

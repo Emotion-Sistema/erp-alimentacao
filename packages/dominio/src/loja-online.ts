@@ -47,7 +47,7 @@ import {
   type LojaOnlineNaGestao,
   type RevisaoDoPedidoOnline,
 } from "./loja-online-comum";
-import { esquemaCliente, esquemaEndereco, esquemaItem, id, texto, validar } from "./loja-online-esquemas";
+import { esquemaCliente, esquemaEndereco, esquemaItem, id, texto } from "./loja-online-esquemas";
 import { detalheDoPreco } from "./pedidos-consulta";
 import { pode } from "./permissoes";
 import { calcularPrecoDoItem } from "./preco-do-item";
@@ -55,6 +55,7 @@ import { contasDeClientes, descontoDaConta, type ConvenioNaCompra } from "./clie
 import { textoDosCentavos, type EscolhaDoItem } from "./produtos-comum";
 import { NA_ENTREGA_LIMITES } from "./entregas-na-entrega-comum";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 export * from "./loja-online-comum";
 

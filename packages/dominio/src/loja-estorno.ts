@@ -34,7 +34,6 @@ import {
   type PedidoOnlineParaCancelar,
   type SituacaoDaDevolucao,
 } from "./loja-estorno-comum";
-import { validar } from "./loja-online-esquemas";
 import { atorDaLojaOnline, desfazerFaturaDoPedidoOnline } from "./loja-pagamento";
 import { contaQuitada } from "./pedidos";
 import { NA_ENTREGA_NA_RUA, naEntregaNaRua } from "./entregas-na-entrega";
@@ -44,6 +43,7 @@ import { pode } from "./permissoes";
 import { comLimite, ESPERA_DO_PROVEDOR_MS } from "./pix";
 import { codigoDoErro, devolucaoValida, type DevolucaoDoProvedor, type ProvedorDePagamento } from "./pix-provedor";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 export * from "./loja-estorno-comum";
 
