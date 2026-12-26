@@ -16,7 +16,7 @@ import { sql, type Banco } from "@erp/banco";
 import { criarAlerta } from "./avisos";
 import { calcularConta } from "./caixa-conta";
 import { reais } from "./caixa-comum";
-import { paraQuemNaoVeTudo, paraQuemVeTudo } from "./caixa-cego";
+import { PARA_A_GERENCIA, paraQuemNaoVeTudo, paraQuemVeTudo } from "./caixa-cego";
 
 export const LIMITES_DA_VIGIA = {
   diferencasEm30Dias: 3,
@@ -27,7 +27,6 @@ export const LIMITES_DA_VIGIA = {
   minutosContaSemPagar: 30,
 } as const;
 
-const PARA = ["gerente_geral", "gerente", "dono", "administrador"] as const;
 /** As contas pedidas e não pagas são lidas em páginas deste tamanho, até este número de páginas por volta. */
 const CONTAS_POR_PAGINA = 100;
 const PAGINAS_NO_MAXIMO = 20;
@@ -36,7 +35,7 @@ const PAGINAS_NO_MAXIMO = 20;
 async function alertarUmaVez(trx: Banco, unidadeId: number, tipo: string, chave: string, texto: string, dados: Record<string, unknown>): Promise<boolean> {
   const r = await sql`INSERT INTO caixa_vigia_alerta (tipo, chave) VALUES (${tipo}, ${chave}) ON CONFLICT DO NOTHING RETURNING tipo`.execute(trx);
   if (!r.rows.length) return false;
-  await criarAlerta(trx, { unidadeId, paraCargos: PARA, tipo: `caixa.${tipo}`, prioridade: "normal", texto, dados });
+  await criarAlerta(trx, { unidadeId, paraCargos: PARA_A_GERENCIA, tipo: `caixa.${tipo}`, prioridade: "normal", texto, dados });
   return true;
 }
 
