@@ -285,7 +285,7 @@ describe("o Pago pede a nota", () => {
   });
 
   it("item cancelado: a nota leva só o que ficou na conta (sem, com um e com dois cancelamentos; o cancelado inteiro não vai), na ordem da conta", async () => {
-    const itens = [];
+    const itens: { id: number; nome: string; preco: number; quantidade: number; cancelar: number[] }[] = [];
     for (const [preco, quantidade, cancelar] of [
       [1000, 3, []],
       [700, 4, [1]],
