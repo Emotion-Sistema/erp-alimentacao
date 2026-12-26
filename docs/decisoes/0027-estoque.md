@@ -188,6 +188,46 @@ saldo esperava a fila inteira só para ouvir "sem saldo". Agora, **sem saldo, re
   recusam cedo; margem do delivery; corrida; Pagar online sem pedido gravado; Pix confirmado e transferência do guardado
   durante a leitura cedo, com uma pausa que só existe nos testes), com sabotagens.
 
+### Nota de 28/12/2026: fila própria do envio (plano G3, PR 2)
+Na disputa pelo mesmo item, cada envio espera a trava do estoque segurando uma conexão. Com uma fila só, de 10 conexões
+fixas, os envios parados ocupavam todas, e o caixa, a cozinha e "Meus pedidos" esperavam junto (carga de 25/12, G3).
+Agora:
+- **Uma fila pequena e separada para a transação que trava o estoque** no envio da comanda (`enviarRodada`, rota
+  `POST /api/pedidos/enviar` da gestão) e no "Pagar" da loja online (`pagarPedidoOnline`, rota `/api/loja/pedir`):
+  `bancoDoEnvio` (gestão, papel erp_app) e `bancoDoEnvioDaLoja` (loja, papel erp_loja), no mesmo banco e no mesmo papel da
+  fila geral. Só a transação passa por ela; as conferências de antes (sessão, liberação do supervisor), a auditoria da
+  recusa e tudo o que o "Pagar" faz depois da transação (o provedor, a cobrança em "aguardando", soltar a reserva se o
+  Pix falhar, ler o pedido) continuam na fila geral, que espera o quanto for preciso: nada fica pela metade por falta de
+  conexão.
+- **Espera máxima de 5 s por uma conexão da fila do envio** (`ESPERA_DA_FILA_DO_ENVIO_MS`). Passou disso, recusa ANTES de
+  abrir a transação, sem nada gravado (nem pedido, reserva, baixa, ticket, outbox ou auditoria de saldo): "Muitos pedidos
+  ao mesmo tempo. Toque em Enviar de novo." (ou "Toque em Pagar de novo."), conflito (409), motivo `fila_do_envio`. Só os
+  dois erros do pg-pool de falta de conexão a tempo viram essa recusa (`semConexaoATempo`), e só se a transação ainda não
+  começou; qualquer outro erro sai como veio. O toque de novo é seguro: o envio repetido devolve o já enviado e a mesma
+  chave do carrinho devolve o mesmo pedido.
+- **Tamanho das filas por variável**, conferido ao ligar (instrumentation.ts da gestão e da loja: valor errado, o servidor
+  não sobe e diz o que fazer): `ERP_BANCO_CONEXOES` (a geral, padrão 10, de 1 a 50) e `ERP_BANCO_CONEXOES_ENVIO` (a do
+  envio, padrão 4, de 1 a 20). Na loja, a geral, a das fotos (1) e a do envio somadas cabem no limite do papel erp_loja
+  (`LIMITE_DE_CONEXOES_DA_LOJA`, 20; o padrão soma 15). No compose da homologação as variáveis não estão ligadas: vale o
+  padrão até alguém medir e mudar.
+- **Hipóteses (o plano não decidia; foi a opção mais segura):**
+  - A confirmação do pagamento online (aviso do Pix ou do cartão na gestão, conferência do worker) **não** usa a fila do
+    envio: ali uma recusa por fila cheia viraria devolução do dinheiro de um pedido já pago, como na recusa cedo. Ela
+    continua na fila geral e espera a trava como sempre.
+  - O totem **não** ganha fila do envio neste PR: o papel erp_totem tem limite de 10 conexões, a fila do totem já usa as 10,
+    e são poucos aparelhos pagando um de cada vez. Fica com a fila de sempre; a espera máxima do "Pagar" do totem é o PR 5
+    do plano.
+  - `reservarRodada` (sem rota) e o "Enviar" da estação da produção (outra coisa: o elevador) ficam como estão.
+  - 4 conexões no envio: mais que isso só aumenta a fila na mesma trava; menos que isso faz envios de itens diferentes
+    esperarem uns aos outros. Medir na carga (cenário f) e ajustar pela variável.
+- Não muda o RC-01, a ordem das travas nem a conta do livre para venda (L = F - B - R): a transação é a mesma, só a conexão
+  vem de outra fila. Evidência: `packages/dominio/testes/fila-do-envio.teste.ts` (os dois erros do pg-pool de verdade;
+  fila cheia sem nada gravado e o mesmo toque depois com uma baixa só; a fila geral respondendo com os envios parados na
+  trava; 12 envios com duas fichas dos mesmos itens em ordem trocada, sem 40P01 e nunca mais conexões que o tamanho da
+  fila; espera curta com a trava presa; o "Pagar" com a fila cheia e com ela ocupada depois da transação),
+  `apps/gestao/testes/fila-do-envio-api.teste.ts` (a rota e o aviso do Pix com a fila cheia),
+  `apps/loja/testes/fila-do-envio-api.teste.ts` e `packages/banco/testes/conexoes-do-banco.teste.ts`, com sabotagens.
+
 ## Alternativas descartadas
 - Saldo calculado só pela soma das linhas: lento e difícil de travar; o saldo materializado com
   a linha ao lado dá as duas coisas.
