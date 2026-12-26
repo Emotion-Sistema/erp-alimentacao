@@ -12,6 +12,18 @@ Atualizado em: 24/12/2026
 - A faxina não mexe em arquivo de PR aberto. O painel do caixa em lote ficou com o PR 485.
 
 ## Em que pé estamos
+- **27/12, fim da noite (vale sobre os itens abaixo):**
+  - JUNTADOS: 468 (pago só pelo provedor), 473 (2º fator financeiro/contador), 487 (testes frágeis "Rua"), 484 (0074).
+    Auto-merge ligado: 470 (dados pessoais, juntando main), 485 (painel do caixa em lote, revisor APROVADO + B1-B3).
+  - **PR 467 (login gestão):** 2ª rodada REPROVADO (MÉDIO A enumeração com teto cheio; MÉDIO B Wi-Fi na 1ª entrada)
+    → corrigido, push pedido; 3ª rodada do revisor a seguir. Textos novos H-P3-1 e H-P3-2 na página para o "ok".
+  - **PR 486 (baixos da loja, 0136):** REPROVADO (B5 trava entrada por código de todos sem custo; fusível da mesa
+    barra quem está sentado) → corrigindo. H-B2 aprovada; H-B1 e H-B5 voltam ao responsável com o texto novo (aviso
+    na página).
+  - **PR 481 (T2b):** corrigindo teste da virada do dia + 3 baixos. **LGPD/aniversário** (0137) e
+    **financeiro/contador no caixa** (`fix/funcionario-financeiro-contador`) em construção. **G3 PR1 recusa cedo** em
+    construção. Faxina em outro chat: fase 1 feita, responsável escolhendo itens.
+  - Lição: um PR de cérebro por vez (os blocos no mesmo lugar conflitam entre si).
 - **27/12, noite (vale sobre os itens abaixo):**
   - **Decisão 0074:** Opus 5.6 onde a sessão principal julgar necessário ("Vale para tudo que você julgar
     necessário"). Verificado: subagente com apelido `opus` herda o 5.5 desta sessão; o `revisor` passou a declarar
