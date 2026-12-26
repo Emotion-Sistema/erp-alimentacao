@@ -79,6 +79,28 @@
 histórico. Em homologação ou produção não se roda; voltar atrás lá é uma migração nova que desliga o uso, sem apagar
 nada (skill `migracao-segura`).
 
+## Adendo (28/12/2026): o contador externo não vai ao site (migração 0142)
+Pergunta na página de andamento: o contador aparece na página "Equipe" do site? Resposta do responsável (28/12/2026):
+**"Tirar".** O contador é de uma empresa terceirizada contratada, não é funcionário (decisão 0041, item 9).
+- **No site:** a visão `equipe_no_site` (a base de `vitrine_equipe` e `vitrine_equipe_foto`) deixa de fora quem tem o cargo de
+  contador valendo, em qualquer unidade, com ou sem outro cargo (dado antigo). O cartão e a foto saem juntos. O site guarda a
+  lista na memória por até 30 s (`VITRINE_CACHE_SEGUNDOS`), então a mudança aparece em até 30 s; a foto para no pedido
+  seguinte (sem memória no site). Mas o navegador de quem já viu a página pode guardar a foto por até 1 hora
+  (`Cache-Control: private, max-age=3600`, como antes para quem sai do site). O site não exporta a lista para nenhum outro lugar (sem página estática, sem arquivo).
+- **Na gestão:** a lista "Equipe no site" não mostra a pessoa com cargo de contador (em qualquer unidade), e registrar a autorização dele é recusado com a frase "O
+  contador é de uma empresa contratada, não é da equipe: não vai ao site." O gatilho do banco recusa também (segunda trava).
+- **Nada é apagado (RC-17):** uma autorização registrada antes, de quem depois virou contador, continua gravada, sem
+  retirada; só não vai ao site. Se o cargo de contador sair e a pessoa tiver outro cargo na loja do site, **a autorização
+  antiga volta a valer sozinha** e o cartão volta ao site (sem registro novo; revisão do PR 563, L3, anotado sem mudar o
+  comportamento).
+- Sem coluna nova, sem função nova e sem mudança de permissão. A volta da 0142 devolve a visão e o gatilho da 0072.
+- Testes (PostgreSQL real): `packages/dominio/testes/site-equipe.teste.ts` (bloco "o contador externo não vai ao site":
+  a pessoa com cargo de contador, na loja do site ou em outra unidade, não sai na lista do site nem na foto; todos os
+  outros cargos continuam saindo; a gestão não lista nem registra; o banco recusa direto, e a recusa dele vira a frase do
+  contador) e `packages/banco/testes/migracao-0142.teste.ts` (ida, volta e ida). Cada
+  parte foi sabotada (a visão sem o filtro, o gatilho sem a conferência, o domínio sem o filtro e sem a recusa) e o teste
+  ficou vermelho.
+
 ## Alternativas descartadas
 - **Usar a biblioteca de fotos do site para a equipe:** qualquer página do painel poderia usar a foto de uma pessoa sem
   a autorização dela, e retirar a autorização não tiraria a foto dessas páginas.

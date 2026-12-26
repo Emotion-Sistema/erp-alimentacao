@@ -115,11 +115,16 @@ test("favoritos, visitados por último e esconder ficam guardados por pessoa", a
   await expect(page.getByRole("heading", { level: 1, name: "Auditoria" })).toBeAttached();
   await expect(page.getByTestId("titulo-da-tela")).toHaveText("Auditoria");
 
-  // Mostrar de novo.
+  // Mostrar de novo. Como no esconder, a tela só muda quando o servidor confirma (PR 392): espera a resposta antes de
+  // conferir. Sem esperar, com o servidor um pouco lento (o CI), o "Pronto" fechava a edição antes da confirmação e a
+  // lista, lida na hora, ainda vinha sem a Auditoria (falha no CI do PR 559).
   await lado.getByRole("button", { name: "Arrumar o menu" }).click();
+  const gravouMostrar = guardou(page, "esconder");
   await lado.getByRole("button", { name: "Mostrar Auditoria no menu" }).click();
+  expect((await gravouMostrar).status()).toBe(200);
+  await expect(lado.getByRole("button", { name: "Esconder Auditoria do menu" })).toBeVisible();
   await lado.getByRole("button", { name: "Pronto" }).click();
-  expect(await itensDoMenuAgrupado(page)).toContain("Auditoria");
+  await expect.poll(() => itensDoMenuAgrupado(page)).toContain("Auditoria");
 
   // Outra pessoa não vê as escolhas do gerente.
   await page.context().clearCookies();

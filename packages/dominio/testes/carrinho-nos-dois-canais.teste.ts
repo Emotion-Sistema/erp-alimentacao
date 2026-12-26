@@ -318,8 +318,9 @@ describe("o mesmo carrinho na loja online e no totem", () => {
 
   it("a previsão conta a quantidade de cada linha, no item simples e em cada parte do combo", async () => {
     // Um lugar só na chapa e 20 minutos cada: 5 unidades levam 80 minutos a mais que 1. "Um lugar só" é a capacidade
-    // cadastrada, que só vale sem ninguém nos tablets da loja (decisão 0065): outro arquivo pode ter deixado gente entrada
-    // num tablet de tela "Tudo" (duas pessoas: capacidade 2 e só 40 minutos a mais; CI de 26/12/2026).
+    // cadastrada, que só vale sem ninguém nos tablets da loja (decisão 0065): outro arquivo, que roda antes numa ordem
+    // sorteada, pode ter deixado gente entrada num tablet de tela "Tudo" (pedidos-historico e matricula-funcionario deixavam
+    // 2: 40 minutos a mais; o acessos-e03 deixa 3: 20 minutos a mais; CI e suíte local de 26/12/2026).
     await ninguemNosTablets(db, gerente.unidadeId!);
     const umPorVez = (await salvarTipoDeProducao(db, gerente, { nome: `Um por vez ${sufixo}`, area: "cozinha", capacidade: 1 })).id;
     const item = await produto("Um por vez", { tipoProducaoId: umPorVez, tempoPreparoMin: 20 });

@@ -6,7 +6,7 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { banco, sql, type Banco } from "@erp/banco";
+import { banco, bancoDoEnvio, sql, type Banco } from "@erp/banco";
 import {
   arquivoDaFotoDoSite,
   cancelarAgendamentoDoSite,
@@ -304,10 +304,19 @@ export type Parametros = Record<string, string>;
 type Manipulador = (req: Request) => Promise<Response>;
 type ManipuladorComParametros = (req: Request, p: Parametros) => Promise<Response>;
 
-/** Permite trocar o banco nos testes. */
+/** Permite trocar o banco nos testes (a fila do envio vai junto: o mesmo banco, até `usarBancoDoEnvio`). */
 let obterBanco: () => Banco = banco;
 export function usarBanco(fn: () => Banco) {
   obterBanco = fn;
+  obterBancoDoEnvio = fn;
+}
+/**
+ * A fila própria do envio (plano G3, PR 2; decisão 0027): poucas conexões, só para a transação do envio da comanda, que
+ * trava o estoque. Na disputa pelo mesmo item, quem espera a trava ocupa só esta fila; as outras rotas seguem na geral.
+ */
+let obterBancoDoEnvio: () => Banco = bancoDoEnvio;
+export function usarBancoDoEnvio(fn: () => Banco) {
+  obterBancoDoEnvio = fn;
 }
 
 const ator = (req: Request) => atorDaSessao(obterBanco(), tokenDaRequisicao(req), ipDaRequisicao(req));
@@ -942,7 +951,7 @@ export const lancarItemNoPedido = seguro(async (req) => json(await lancarItem(ob
 export const mudarItemDoPedido = seguro(async (req) => json(await mudarItem(obterBanco(), await ator(req), await corpoJson(req))));
 export const tirarItemDoPedido = seguro(async (req) => json(await tirarItem(obterBanco(), await ator(req), await corpoJson(req))));
 export const enviarParaAProducao = seguro(async (req) => {
-  const r = await enviarRodada(obterBanco(), await ator(req), await corpoJson(req));
+  const r = await enviarRodada(obterBanco(), await ator(req), await corpoJson(req), { filaDoEnvio: obterBancoDoEnvio() });
   // O prometido ao cliente sai na hora (o worker também grava, se isto falhar).
   if (!r.repetido && r.tickets.length) await gravarPrometidoSemFalhar(r.rodadaId);
   return json(r);

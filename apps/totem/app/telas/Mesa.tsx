@@ -2,6 +2,7 @@
 
 import { Etapas, Topo } from "../comum";
 import { useTotem } from "../contexto";
+import { nomeDoLugar } from "../senha-pronta";
 import type { MesaDoTotem } from "../../fonte/tipos";
 
 /**
@@ -85,7 +86,7 @@ export function TelaConfirmarMesa() {
         <div>
           <p className="sobre">Comer aqui</p>
           <h1 className="titulo">{naBancada ? "Seu lugar: Bancada. Está certo?" : `Sua mesa: ${mesa}. Está certo?`}</h1>
-          <p className="suave mesa-explica">Quando ficar pronto, o atendente leva o pedido até {naBancada ? "a bancada" : `a mesa ${mesa}`}.</p>
+          <p className="suave mesa-explica">Quando ficar pronto, o atendente leva o pedido até {nomeDoLugar(mesa)}.</p>
         </div>
         <div className={`mesa-grande${naBancada ? " mesa-grande--bancada" : ""}`} aria-hidden="true">
           <span>{naBancada ? "Lugar" : "Mesa"}</span>

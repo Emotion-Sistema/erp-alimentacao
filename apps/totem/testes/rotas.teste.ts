@@ -100,6 +100,7 @@ const TODAS = (token: string | null) => [
   () => api.pagar(req("pagar", { metodo: "POST", corpo: { ...pedido(), chave: `totem-${randomUUID()}`, totalVistoCentavos: 2500 }, token })),
   () => api.pagamento(req("pagamento/1", { token }), "1"),
   () => api.cancelar(req("pagamento/1/cancelar", { metodo: "POST", corpo: {}, token }), "1"),
+  () => api.procurar(req("pagamento/procurar", { metodo: "POST", corpo: { chave: `totem-${randomUUID()}` }, token })),
   // A conta do app (PR T3b; ligadas na parte 2a).
   () => api.contaQr(req("conta/qr", { metodo: "POST", corpo: {}, token })),
   () => api.conta(req("conta", { token })),
@@ -231,6 +232,8 @@ describe("o caminho inteiro pelas rotas", () => {
     const t = await parearPelaRota();
     const card = await dados(await api.cardapio(req("cardapio", { token: t.token })));
     const item = (card.itens as { id: number; precoCentavos: number }[]).find((i) => i.id === prato);
+    // A hora do servidor vai junto (o relógio do aparelho pode estar errado).
+    expect(Math.abs(Date.parse(card.agora as string) - Date.now())).toBeLessThan(60_000);
     // O preço da loja, não o do delivery.
     expect(item?.precoCentavos).toBe(2500);
     // Nada interno (chave por chave e texto por texto, fora os nomes do cadastro) nem nome ou login de ninguém da equipe
@@ -274,6 +277,30 @@ describe("o caminho inteiro pelas rotas", () => {
     }
     const ok = await revisar({ modo: "aqui", itens: [{ produtoId: prato, quantidade: 1, observacao: "Sem cebola ❤️‍🔥" }], nome: "José 👨‍👩‍👧" });
     expect(ok.status).toBe(200);
+  });
+
+  it("a cobrança pela chave: só a deste totem; chave de outro, inventada ou malfeita não diz nada", async () => {
+    const t = await parearPelaRota();
+    const outro = await parearPelaRota();
+    const chave = `totem-${randomUUID()}`;
+    const cob = await dados(await api.pagar(req("pagar", { metodo: "POST", corpo: { ...pedido(), chave, totalVistoCentavos: 2500 }, token: t.token })));
+    const procurar = async (corpo: unknown, token: string, origem?: string) => {
+      const r = await api.procurar(req("pagamento/procurar", { metodo: "POST", corpo, token, origem }));
+      return [r.status, await dados(r)];
+    };
+    expect(await procurar({ chave }, t.token)).toEqual([200, { cobrancaId: cob.cobrancaId }]);
+    expect(await procurar({ chave }, outro.token)).toEqual([200, { cobrancaId: null }]);
+    expect(await procurar({ chave: `totem-${randomUUID()}` }, t.token)).toEqual([200, { cobrancaId: null }]);
+    for (const ruim of [{}, { chave: "curta" }, { chave: 1 }, { chave, mais: 1 }]) expect((await procurar(ruim, t.token))[0]).toBe(400);
+    expect((await procurar({ chave }, t.token, "https://outro.site"))[0]).toBe(403);
+    // Só lê: a cobrança continua como estava.
+    const id = String(cob.cobrancaId);
+    expect(await dados(await api.pagamento(req(`pagamento/${id}`, { token: t.token }), id))).toMatchObject({ estado: "aguardando" });
+    // O QR só vem quando pedido.
+    expect(await dados(await api.pagamento(req(`pagamento/${id}`, { token: t.token }), id))).not.toHaveProperty("qrImagem");
+    expect(await dados(await api.pagamento(req(`pagamento/${id}?qr=1`, { token: t.token }), id))).toMatchObject({ estado: "aguardando", qrImagem: cob.qrImagem });
+    await api.cancelar(req(`pagamento/${id}/cancelar`, { metodo: "POST", corpo: {}, token: t.token }), id);
+    expect(await dados(await api.pagamento(req(`pagamento/${id}?qr=1`, { token: t.token }), id))).toEqual({ estado: "cancelado", agora: expect.any(String) });
   });
 
   it("limite por aparelho (a situação do Pix: 60 por minuto); outro totem segue", async () => {

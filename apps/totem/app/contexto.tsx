@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext } from "react";
+import type { FimDaCobranca } from "../fonte/retomada";
 import type {
   CardapioDoTotem,
   CobrancaPix,
@@ -57,6 +58,12 @@ export type Montagem = {
 
 export type Acessibilidade = { letra: boolean; contraste: boolean; alcance: boolean };
 
+/** O que o pedido pago diz na tela da senha (como foi gravado no servidor). */
+export type PedidoFeito = { modo: ModoDeComer; nome: string; talheres: boolean };
+
+/** A cobrança de um pedido de antes que acabou sem ninguém ver (o totem reiniciou no meio). */
+export type FimDeAntes = { modo: ModoDeComer; fim: FimDaCobranca; antiga?: boolean };
+
 export type Pago = Extract<SituacaoDoPagamento, { estado: "pago" }>;
 
 export type ContextoDoTotem = {
@@ -88,6 +95,8 @@ export type ContextoDoTotem = {
   carrinho: LinhaDoCarrinho[];
   mudarQuantidade: (chave: number, delta: number) => void;
   revisao: RevisaoDoPedido | null;
+  /** A revisão falhou (vai de novo sozinha) ou o servidor recusou o pedido: a frase para o cliente. */
+  avisoDaRevisao: string | null;
   nome: string;
   setNome: (n: string) => void;
   talheres: boolean;
@@ -100,11 +109,17 @@ export type ContextoDoTotem = {
   abrirFolha: (id: number) => void;
   fecharFolha: () => void;
   cobranca: CobrancaPix | null;
+  /** Cancelando a cobrança (esperando o servidor dizer se ela acabou ou já foi paga). */
+  encerrando: boolean;
   pagarComPix: () => Promise<void>;
   trocarFormaDePagar: () => void;
+  /** "Cancelar pedido" e "Recomeçar". */
   cancelarPedido: () => void;
   pago: Pago | null;
   pedidoPago: RevisaoDoPedido | null;
+  feito: PedidoFeito | null;
+  fimDeAntes: FimDeAntes | null;
+  fecharFimDeAntes: () => void;
   devolucao: string | null;
   acess: Acessibilidade;
   alternarAcess: (k: keyof Acessibilidade) => void;
@@ -112,7 +127,6 @@ export type ContextoDoTotem = {
   abrirJanela: (j: Janela) => void;
   fecharJanela: () => void;
   chamarAtendente: () => void;
-  recomecar: () => void;
   avisar: (texto: string) => void;
   erro: string;
   /** A conta do app conectada (H15: só o primeiro nome e os pontos) ou nula. */
