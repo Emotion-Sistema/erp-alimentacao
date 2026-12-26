@@ -43,9 +43,12 @@ import {
   type Ator,
   type ContaNoPainel,
 } from "../src/index";
-import { atorDoCargo, bancoDeTeste, contadorDeConsultas, prepararDados } from "./apoio";
+import { abrirBancoSoDoTeste, atorDoCargo, bancoDeTeste, contadorDeConsultas } from "./apoio";
 
 let db: Banco;
+/** O banco de teste da suíte: só para abrir e apagar o banco só deste arquivo (abaixo). */
+let principal: Banco;
+let fecharOBanco: () => Promise<void>;
 let gerente: Ator;
 let atendente: Ator;
 let caixa: Ator;
@@ -388,8 +391,11 @@ async function painelDeAntes(ator: Ator): Promise<ContaNoPainel[]> {
 }
 
 beforeAll(async () => {
-  db = bancoDeTeste();
-  await prepararDados(db);
+  // Um banco só deste arquivo (copiado do molde, com a semente): o painel mostra no máximo 300 contas abertas da loja, das
+  // mais antigas para as mais novas, e na suíte inteira num banco só os outros arquivos deixam centenas de contas abertas (271
+  // numa suíte local de 26/12/2026): as deste arquivo, as mais novas, ficavam de fora, e o "+10 contas" batia no teto.
+  principal = bancoDeTeste();
+  ({ isolado: db, fechar: fecharOBanco } = await abrirBancoSoDoTeste(principal, "painellote"));
   gerente = await atorDoCargo(db, "gerente_geral");
   atendente = await atorDoCargo(db, "atendente");
   dono = await atorDoCargo(db, "dono");
@@ -408,12 +414,9 @@ beforeAll(async () => {
 }, 180_000);
 
 afterAll(async () => {
-  await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) SELECT unnest(${todos}::int[]), 'cancelado', ${gerente.usuarioId} ON CONFLICT (pedido_id) DO NOTHING`.execute(db);
-  await sql`INSERT INTO caixa_fechamento (sessao_id, contado_centavos, contado_detalhe, deixado_centavos, deixado_detalhe, chave, por)
-    SELECT s.id, 0, '{}', 0, '{}', 'fim-lote-' || s.id, s.operador_id FROM caixa_sessao s JOIN usuario u ON u.id = s.operador_id
-    WHERE s.fechada_em IS NULL AND u.login = ${`lote.cx.${s}`}`.execute(db);
-  await sql`UPDATE caixa_sessao s SET fechada_em = clock_timestamp() FROM usuario u WHERE u.id = s.operador_id AND s.fechada_em IS NULL AND u.login = ${`lote.cx.${s}`}`.execute(db);
-  await db.destroy();
+  // O banco só deste arquivo é apagado inteiro (os pedidos e o caixa dele não ficam para ninguém).
+  await fecharOBanco?.();
+  await principal.destroy();
 });
 
 describe("todas as contas de uma vez = a conta de cada pedido (G4)", () => {

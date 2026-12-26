@@ -140,6 +140,21 @@ const segredos = new Map<number, string>();
  * Os segredos do segundo fator guardados aqui voltam como estavam (os usuários do banco novo têm os mesmos ids da semente).
  */
 export async function comBancoSoDoTeste<T>(db: Banco, rotulo: string, fn: (isolado: Banco, url: string) => Promise<T>): Promise<T> {
+  const b = await abrirBancoSoDoTeste(db, rotulo);
+  try {
+    return await fn(b.isolado, b.url);
+  } finally {
+    await b.fechar();
+  }
+}
+
+/**
+ * O mesmo banco só do teste de `comBancoSoDoTeste`, aberto e fechado à parte: para o ARQUIVO inteiro (aberto no beforeAll,
+ * `fechar` no afterAll). Exemplo: o painel do caixa mostra no máximo 300 contas abertas da loja, do pedido mais antigo para o
+ * mais novo; na suíte inteira num banco só, os outros arquivos deixam centenas de contas abertas (271 numa suíte local de
+ * 26/12/2026), e as do teste do painel, as mais novas, ficavam de fora.
+ */
+export async function abrirBancoSoDoTeste(db: Banco, rotulo: string): Promise<{ isolado: Banco; url: string; fechar: () => Promise<void> }> {
   if (!/^[a-z0-9]{1,16}$/.test(rotulo)) throw new Error(`Rótulo do banco só do teste: até 16 letras minúsculas ou números (veio "${rotulo}").`);
   const url = new URL(urlDoBancoDeTeste());
   const nome = `${nomeDoBancoNaUrl(url.href).replace(/_teste$/, "")}_isolado_${rotulo}_teste`;
@@ -148,12 +163,7 @@ export async function comBancoSoDoTeste<T>(db: Banco, rotulo: string, fn: (isola
   await copiarDoMolde(url.href);
   const isolado = criarBanco(url.href, 5);
   const segredosAntes = new Map(segredos);
-  try {
-    const { unidadeId } = await semear(isolado);
-    await turnosDoDiaTodo(isolado, unidadeId);
-    await abrirSempre(isolado);
-    return await fn(isolado, url.href);
-  } finally {
+  const fechar = async () => {
     segredos.clear();
     for (const [id, segredo] of segredosAntes) segredos.set(id, segredo);
     await isolado.destroy();
@@ -165,7 +175,16 @@ export async function comBancoSoDoTeste<T>(db: Banco, rotulo: string, fn: (isola
       await new Promise((ok) => setTimeout(ok, 100));
     }
     await sql`DROP DATABASE IF EXISTS ${sql.id(nome)}`.execute(db);
+  };
+  try {
+    const { unidadeId } = await semear(isolado);
+    await turnosDoDiaTodo(isolado, unidadeId);
+    await abrirSempre(isolado);
+  } catch (e) {
+    await fechar();
+    throw e;
   }
+  return { isolado, url: url.href, fechar };
 }
 
 export const codigoAgora = (segredo: string) => TOTP.generate({ secret: segredoDe(segredo) });
