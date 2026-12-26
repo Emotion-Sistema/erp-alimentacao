@@ -1,5 +1,5 @@
 /**
- * Aparelho liberado pelo QR do sócio (ideia aprovada pelo responsável em 25/12/2026; decisão 0075; migração 0145).
+ * Aparelho liberado pelo QR do sócio (ideia aprovada pelo responsável em 25/12/2026; decisão 0075; migração 0150).
  *
  * "Todo aparelho, para entrar na gestão, lê um QR. O QR vale 2 minutos, serve uma vez só e aparece na conta de um sócio, ou
  * de um administrador ou programador. Depois disso, o aparelho fica liberado até alguém revogar. Há uma lista dos
@@ -94,7 +94,7 @@ export async function portaoDosAparelhos(db: Banco): Promise<PortaoDosAparelhos>
       SELECT p.exigir, p.mudado_em, u.nome, p.motivo FROM aparelho_portao p LEFT JOIN usuario u ON u.id = p.mudado_por
       ORDER BY p.id DESC LIMIT 1`.execute(db)
   ).rows[0];
-  // Sem linha (impossível depois da 0145): o mais seguro é exigir.
+  // Sem linha (impossível depois da 0150): o mais seguro é exigir.
   if (!r) return { exigir: true, mudadoEm: iso(new Date()), mudadoPor: null, motivo: "" };
   return { exigir: r.exigir, mudadoEm: iso(r.mudado_em), mudadoPor: r.nome, motivo: r.motivo };
 }
