@@ -74,7 +74,8 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE INSERT, UPDATE ON clube_ponto_movimento FROM erp_app, erp_worker;
     -- Prêmios e troca do Clube (migração 0095, decisão 0072, parte 4): as versões dos prêmios só o banco grava (o gatilho do
     -- catálogo, a cada gravação na gestão); os itens de prêmio do pedido só a loja grava, no "Pagar" (o banco confere). O
-    -- valor de referência do ponto é da gestão (só de inserção); o worker não precisa dele.
+    -- valor de referência do ponto é da gestão (só de inserção); o worker não precisa dele. Desde a 0147, a linha da troca de
+    -- qualquer papel só fica com a saída dos pontos na mesma transação (a conferência do fim da transação).
     REVOKE INSERT, UPDATE ON clube_premio_versao, clube_resgate_item FROM erp_app, erp_worker;
     -- O worker só lê o catálogo de prêmios e os presentes (a função dos presentes é do banco): nunca grava (revisão do PR
     -- 385, item 6).
@@ -344,7 +345,8 @@ export const TABELAS_DA_LOJA = {
    */
   inserir: [
     "cartao_simulador_cobranca", "cliente_conta_fim", "cliente_convenio_fim", "clube_membro_fim",
-    // Os itens de prêmio do Clube no "Pagar" (migração 0095, parte 4): o banco confere cada um (versão, pontos, preço).
+    // Os itens de prêmio do Clube no "Pagar" (migração 0095, parte 4): o banco confere cada um (versão, pontos, preço) e,
+    // desde a 0147, recusa no fim da transação a linha sem a saída dos pontos (do pedido online ou do item, pelas funções).
     "clube_resgate_item",
     "cliente_convenio_pedido", "cliente_funcionario_fim", "estoque_movimento",
     "estoque_movimento_item", "estoque_movimento_linha", "estoque_reserva_fim", "estoque_reserva_linha",

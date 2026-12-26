@@ -760,7 +760,8 @@ describe("disputas e o banco recusando o forjado", () => {
     const m = await comPontos();
     const por = await autorTecnico();
     // Um pedido em andamento só para montar os itens (pelo superusuário, como faria a loja, sem o "Pagar").
-    const montar = async (fn: (trx: Banco, pedido: number, item: number) => Promise<unknown>, quantidade = 1, produto = cafe, unitario = 600) =>
+    // `confirmar`: chega ao COMMIT (a conferência do fim da transação, 0147, roda); sem ele, a transação volta no fim.
+    const montar = async (fn: (trx: Banco, pedido: number, item: number) => Promise<unknown>, quantidade = 1, produto = cafe, unitario = 600, confirmar = false) =>
       erroDoBanco(
         db.transaction().execute(async (trx) => {
           const pedido = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, canal, nome, aberto_por) VALUES ((SELECT id FROM site_unidade), 'retirada', 'delivery', 'Forjado', ${por}) RETURNING id`.execute(trx)).rows[0]!.id;
@@ -770,7 +771,7 @@ describe("disputas e o banco recusando o forjado", () => {
           ).rows[0]!.id;
           await precificar(trx, item, unitario, quantidade);
           await fn(trx, pedido, item);
-          throw new Error("chegou ao fim sem recusa");
+          if (!confirmar) throw new Error("chegou ao fim sem recusa");
         }),
       );
     /** O preço do cardápio gravado no item, como o "Pagar" grava (o banco confere com loja_item_no_preco_do_cardapio). */
@@ -843,6 +844,19 @@ describe("disputas e o banco recusando o forjado", () => {
         })
       ).message,
     ).toMatch(/Desconto do Clube acima do percentual/);
+    // 0147 (revisão de segurança de 28/12/2026): a linha certa do prêmio sem o pedido online (os pontos não saem) é recusada
+    // no fim da transação, pelo dono do banco e pela loja; com a conferência pedida na hora, logo no INSERT.
+    const semPontos = /sem a saída dos pontos na mesma transação/;
+    expect((await montar((trx, p, i) => item(trx, p, i), 1, cafe, 600, true)).message).toMatch(semPontos);
+    expect((await montar(async (trx, p, i) => { await sql`SET CONSTRAINTS ALL IMMEDIATE`.execute(trx); await item(trx, p, i); }, 1, cafe, 600)).message).toMatch(semPontos);
+    expect(
+      (
+        await montar(async (trx, p, i) => {
+          await sql`SET LOCAL ROLE erp_loja`.execute(trx);
+          await item(trx, p, i);
+        }, 1, cafe, 600, true)
+      ).message,
+    ).toMatch(semPontos);
     // Depois de gravado o pedido online, item de prêmio a mais não entra.
     expect((await montar(async (trx, p, i) => { await pedidoOnline(trx, p, 0, 0); await item(trx, p, i); })).message).toMatch(/Item de prêmio do Clube|não mudam depois/);
     // A loja, a gestão e o worker não gravam no extrato; a gestão e o worker não gravam item de prêmio.
