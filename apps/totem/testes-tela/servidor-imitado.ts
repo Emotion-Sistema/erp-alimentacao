@@ -18,6 +18,8 @@ export class ServidorImitado {
   errosDaRevisao: { status: number; mensagem: string }[] = [];
   /** O cancelar não chega ao servidor. */
   cancelarSemRede = false;
+  /** As próximas perguntas da situação do pagamento que ficam sem resposta. */
+  falhasDaSituacao = 0;
   /** O "pagar" chega e grava, mas a resposta se perde. */
   perderPagar = false;
   /** Segura a resposta do "pagar" até soltar. */
@@ -90,6 +92,10 @@ export class ServidorImitado {
       if (c.noBanco === "paga") return erro(409, "O Pix deste pedido já foi pago: o pedido vai para a cozinha. Aguarde a confirmação na tela.");
       if (c.estado === "aguardando") c.estado = "cancelado";
     }
+    if (!acao && this.falhasDaSituacao > 0) {
+      this.falhasDaSituacao -= 1;
+      return r.abort();
+    }
     if (c.estado === "pago") return ok({ estado: "pago", pedidoId: 700 + c.id, senha: "047", pagoEm: QUANDO.noite, previsao: null });
     if (c.estado === "devolvido") return ok({ estado: "devolvido", pedidoId: 700 + c.id });
     if (c.estado === "aguardando")
@@ -105,14 +111,18 @@ export class ServidorImitado {
 
   /** Do descanso até a tela do Pix (para levar). */
   async irAoPix() {
+    await this.irAoPagamento();
+    await this.page.getByRole("button", { name: /^Pix/ }).click();
+    if (!this.segurarPagar) await expect(this.tela("Pague com Pix")).toBeVisible();
+  }
+  async irAoPagamento() {
     const { page } = this;
     await this.irAoProduto();
     await page.getByRole("button", { name: /^Adicionar · / }).click();
     await page.getByRole("button", { name: /Ver pedido/ }).click();
     await page.getByRole("button", { name: "Continuar" }).click();
     await page.getByRole("button", { name: "Pular, só a senha" }).click();
-    await page.getByRole("button", { name: /^Pix/ }).click();
-    if (!this.segurarPagar) await expect(this.tela("Pague com Pix")).toBeVisible();
+    await expect(this.tela("Como você quer pagar?")).toBeVisible();
   }
   async irAoProduto() {
     const { page } = this;

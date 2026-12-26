@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext } from "react";
+import type { FimDaCobranca } from "../fonte/retomada";
 import type {
   CardapioDoTotem,
   CobrancaPix,
@@ -60,6 +61,9 @@ export type Acessibilidade = { letra: boolean; contraste: boolean; alcance: bool
 /** O que o pedido pago diz na tela da senha (como foi gravado no servidor). */
 export type PedidoFeito = { modo: ModoDeComer; nome: string; talheres: boolean };
 
+/** A cobrança de um pedido de antes que acabou sem ninguém ver (o totem reiniciou no meio). */
+export type FimDeAntes = { modo: ModoDeComer; fim: FimDaCobranca };
+
 export type Pago = Extract<SituacaoDoPagamento, { estado: "pago" }>;
 
 export type ContextoDoTotem = {
@@ -114,6 +118,8 @@ export type ContextoDoTotem = {
   pago: Pago | null;
   pedidoPago: RevisaoDoPedido | null;
   feito: PedidoFeito | null;
+  fimDeAntes: FimDeAntes | null;
+  fecharFimDeAntes: () => void;
   devolucao: string | null;
   acess: Acessibilidade;
   alternarAcess: (k: keyof Acessibilidade) => void;

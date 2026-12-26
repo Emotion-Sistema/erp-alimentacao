@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useTotem, type Acessibilidade } from "../contexto";
+import { useTotem, type Acessibilidade, type FimDeAntes } from "../contexto";
 import { Icone } from "../icones";
 
 /** H8: aviso de 15 s antes de apagar o pedido. */
@@ -47,9 +47,46 @@ function Inatividade({ aoAcabarOTempo }: { aoAcabarOTempo: () => void }) {
   );
 }
 
-/** Janelas por cima da tela: inatividade (H8), acessibilidade (H27), chamar atendente (H25) e sair da conta (H16). */
+/**
+ * A senha (ou a devolução) de um pedido pago antes de o totem reiniciar, por cima do pedido que alguém já está montando. Quem
+ * está ali quase sempre é quem pagou; se for outro, vê só o número e segue. Sai sozinha em 20 s, e o pedido continua embaixo.
+ */
+function PedidoDeAntes({ antes: { modo, fim } }: { antes: FimDeAntes }) {
+  const { fecharFimDeAntes } = useTotem();
+  return (
+    <div className="veu">
+      <div className="janela" role="alertdialog" aria-modal="true" aria-labelledby="antes-titulo" aria-describedby="antes-texto">
+        {fim.estado === "pago" ? (
+          <>
+            <h2 id="antes-titulo">Senha do pedido anterior</h2>
+            <div className="contagem" aria-label={`Senha ${fim.senha}`}>
+              {fim.senha}
+            </div>
+            <p id="antes-texto">
+              Um pedido pago neste totem ainda não tinha mostrado a senha. É seu? Guarde o número:{" "}
+              {modo === "levar" ? "quando ficar pronto, retire no caixa." : "o atendente leva quando ficar pronto."}
+            </p>
+          </>
+        ) : (
+          <>
+            <h2 id="antes-titulo">O pedido anterior não pôde ser feito</h2>
+            <p id="antes-texto">
+              O valor volta sozinho para quem pagou. É seu? Se precisar, o caixa consulta pelo número <b>{fim.numero}</b>.
+            </p>
+          </>
+        )}
+        <button type="button" className="botao botao--largo" onClick={fecharFimDeAntes}>
+          Continuar o pedido
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Janelas por cima da tela: a senha de antes, inatividade (H8), acessibilidade (H27), chamar atendente (H25) e sair da conta (H16). */
 export function Janelas({ aoAcabarOTempo }: { aoAcabarOTempo: () => void }) {
-  const { janela, fecharJanela, acess, alternarAcess, sairDaConta, porConfirmar, souEu, naoSouEu } = useTotem();
+  const { janela, fecharJanela, acess, alternarAcess, sairDaConta, porConfirmar, souEu, naoSouEu, fimDeAntes } = useTotem();
+  if (fimDeAntes) return <PedidoDeAntes antes={fimDeAntes} />;
   if (janela === "inativo") return <Inatividade aoAcabarOTempo={aoAcabarOTempo} />;
   // H78: a conta que chegou pelo QR só vale depois do "Sou eu" (quem fotografou o QR na fila não entra no pedido de outra pessoa).
   if (porConfirmar !== null)

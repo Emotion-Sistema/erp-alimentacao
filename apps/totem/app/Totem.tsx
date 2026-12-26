@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { escolherFonte, type FonteDaTela } from "../fonte";
 import { iniciarBatimento } from "../fonte/batimento";
+import { EsperandoACobrancaDeAntes, FimDaCobrancaDeAntes } from "../fonte/retomada";
 import { ErroDoServidor } from "../fonte/servidor";
 import type {
   CardapioDoTotem,
@@ -28,6 +29,7 @@ import {
   type LinhaDoCarrinho,
   type Montagem,
   type Pago,
+  type FimDeAntes,
   type PedidoFeito,
   type Tela,
 } from "./contexto";
@@ -65,6 +67,10 @@ const CONSULTA_DO_PAGAMENTO_MS = 2_000;
  * pode desconectar, o totem pode ser revogado). */
 const CONSULTA_DO_QR_MS = 2_000;
 const VIGIA_DA_CONTA_MS = 5_000;
+/** A cobrança de antes que não deu para resolver: tenta de novo logo, com espaço crescente; depois, a cada 30 s. */
+const RETOMAR_DE_NOVO_MS = [5_000, 10_000, 20_000, 30_000];
+/** Pagando, com a cobrança de antes paga e sem confirmar: de quanto em quanto tempo passa pela porta de novo. */
+const ESPERAR_A_DE_ANTES_MS = 5_000;
 /** Fora do ar (loja fechada, servidor ou rede): de quanto em quanto tempo tenta voltar sozinho (DF4). */
 const TENTAR_VOLTAR_MS = 15_000;
 /** Descanso parado: de quanto em quanto tempo lê de novo o turno, o cardápio e se a loja está aberta (DF5). */
@@ -109,6 +115,15 @@ export function Totem() {
   const [pedidoPago, setPedidoPago] = useState<RevisaoDoPedido | null>(null);
   /** Como foi feito o pedido desta cobrança: é o que a senha mostra, mesmo que o cliente mexa no resto da tela depois. */
   const [feito, setFeito] = useState<PedidoFeito | null>(null);
+  /** O fim da cobrança de um pedido de antes, por cima do pedido que está sendo montado (que continua guardado). */
+  const [fimDeAntes, setFimDeAntes] = useState<FimDeAntes | null>(null);
+  const fimDeAntesRef = useRef<FimDeAntes | null>(null);
+  const mostrarFimDeAntes = useCallback((f: FimDeAntes | null) => {
+    fimDeAntesRef.current = f;
+    setFimDeAntes(f);
+  }, []);
+  /** Pagar esperando a confirmação da cobrança de antes. */
+  const [esperandoADeAntes, setEsperandoADeAntes] = useState(false);
   const [devolucao, setDevolucao] = useState<string | null>(null);
   const [acess, setAcess] = useState<Acessibilidade>(ACESS_DESLIGADA);
   const [janela, setJanela] = useState<Janela | null>(null);
@@ -148,11 +163,14 @@ export function Totem() {
   // A batida do aparelho (PR T1b): só com a fonte de verdade; com a fictícia não liga.
   useEffect(() => (fonte ? iniciarBatimento(fonte) : undefined), [fonte]);
 
-  /**
-   * O totem abriu (ou voltou a funcionar) e a cobrança de antes ficou guardada no aparelho: volta para o Pix, a senha ou a
-   * devolução dela. Só se ninguém começou outro pedido.
-   */
+  /** Resolve a cobrança que ficou guardada no aparelho (veja o corpo, mais abaixo). */
   const retomarRef = useRef<(f: FonteDaTela) => Promise<void>>(async () => undefined);
+  /** A senha ou a devolução está (ou esteve) na tela cheia: ao sair dela, o aparelho esquece a cobrança. */
+  const fimNaTelaRef = useRef(false);
+  const esquecerOFimVisto = useCallback(() => {
+    if (fimNaTelaRef.current) fonte?.fimVisto?.();
+    fimNaTelaRef.current = false;
+  }, [fonte]);
 
   /** `soNoDescanso`: a leitura de tempos em tempos; quem começou um pedido neste meio-tempo não é tirado da tela. */
   const carregar = useCallback(async (f: FonteDaTela, { soNoDescanso = false } = {}) => {
@@ -176,7 +194,8 @@ export function Totem() {
 
   const zerarPedido = useCallback(() => {
     vezRef.current += 1;
-    fonte?.terminou?.();
+    esquecerOFimVisto();
+    setEsperandoADeAntes(false);
     setCarrinho([]);
     setRevisao(null);
     setNome("");
@@ -193,7 +212,7 @@ export function Totem() {
     setDevolucao(null);
     setJanela(null);
     setErro("");
-  }, [fonte, guardarCobranca]);
+  }, [esquecerOFimVisto, guardarCobranca]);
 
   /**
    * H16: a conta sai do totem (e o QR aberto deixa de valer) ao tocar "Sair", por inatividade, ao cancelar e ao pagar. A
@@ -229,6 +248,7 @@ export function Totem() {
       if (s.estado === "vencido") return;
       setJanela(null);
       setFolha(null);
+      fimNaTelaRef.current = true;
       if (s.estado === "pago") {
         setPago(s);
         desconectar("pagar");
@@ -277,9 +297,21 @@ export function Totem() {
     }
   }, [fonte, concluirCobranca]);
 
+  /**
+   * O totem reiniciou com uma cobrança sem fim conhecido. Ninguém montando pedido: volta para o Pix, a senha ou a devolução
+   * dela, na tela cheia. Já há um pedido começado: o fim aparece por cima, por pouco tempo, e o pedido continua embaixo; a que
+   * ainda está aberta fica para a porta do Pagar (porta-do-pagar.ts), que não gera outra sem resolver esta.
+   */
   retomarRef.current = async (f) => {
-    const r = await f.retomar?.().catch(() => null);
-    if (!r || cobrancaRef.current || pedidoRef.current.itens.length || !["descanso", "inicio", "semrede"].includes(telaRef.current)) return;
+    const ocupado = () => cobrancaRef.current !== null || fimNaTelaRef.current || fimDeAntesRef.current !== null || pagandoRef.current !== 0;
+    const semPedido = () => pedidoRef.current.itens.length === 0 && ["descanso", "inicio", "semrede"].includes(telaRef.current);
+    if (!f.retomar || !f.pendente?.()) return;
+    // Quem chamou pode ter acabado de zerar o pedido: espera a tela ficar como vai ficar.
+    await new Promise((ok) => window.setTimeout(ok, 0));
+    if (ocupado()) return;
+    const r = await f.retomar({ soNaTela: !semPedido() }).catch(() => null);
+    if (!r || ocupado()) return;
+    if (!semPedido()) return "fim" in r ? mostrarFimDeAntes(r) : undefined;
     setModo(r.modo);
     setFeito({ modo: r.modo, nome: "", talheres: false });
     if ("fim" in r) return concluirCobranca(r.fim);
@@ -290,6 +322,50 @@ export function Totem() {
   useEffect(() => {
     if (fonte) void carregar(fonte);
   }, [fonte, carregar]);
+
+  // Enquanto houver cobrança guardada por resolver, tenta de novo, em qualquer tela antes do Pagar: em 5, 10, 20 e a cada 30 s.
+  useEffect(() => {
+    if (!fonte?.retomar) return;
+    let vezes = 0;
+    let t: number;
+    const marcar = () => {
+      const espera = RETOMAR_DE_NOVO_MS[Math.min(vezes, RETOMAR_DE_NOVO_MS.length - 1)]!;
+      t = window.setTimeout(async () => {
+        // Com uma cobrança na tela, quem pergunta é a consulta do pagamento: a conta recomeça.
+        const porResolver = fonte.pendente?.() && !cobrancaRef.current;
+        vezes = porResolver ? vezes + 1 : 0;
+        if (porResolver) await retomarRef.current(fonte);
+        if (!parado) marcar();
+      }, espera);
+    };
+    let parado = false;
+    marcar();
+    return () => {
+      parado = true;
+      window.clearTimeout(t);
+    };
+  }, [fonte]);
+
+  // O fim da cobrança de antes sai sozinho no mesmo tempo da senha.
+  const fecharFimDeAntes = useCallback(() => {
+    if (!fimDeAntesRef.current) return;
+    fonte?.fimVisto?.();
+    mostrarFimDeAntes(null);
+  }, [fonte, mostrarFimDeAntes]);
+  useEffect(() => {
+    if (!fimDeAntes) return;
+    const t = window.setTimeout(fecharFimDeAntes, VOLTA_AO_DESCANSO_MS);
+    return () => window.clearTimeout(t);
+  }, [fimDeAntes, fecharFimDeAntes]);
+
+  // Pagando, com a cobrança de antes por confirmar: tenta de novo sozinho, enquanto o cliente fica na tela de pagar.
+  const pagarRef = useRef<() => Promise<void>>(async () => undefined);
+  useEffect(() => {
+    if (!esperandoADeAntes) return;
+    if (tela !== "pagamento" && tela !== "vencido") return setEsperandoADeAntes(false);
+    const t = window.setInterval(() => void pagarRef.current(), ESPERAR_A_DE_ANTES_MS);
+    return () => window.clearInterval(t);
+  }, [esperandoADeAntes, tela]);
 
   // Parado no descanso, o turno e o cardápio não envelhecem (DF5).
   useEffect(() => {
@@ -525,10 +601,12 @@ export function Totem() {
     (t: Tela) => {
       setJanela(null);
       setFolha(null);
+      // "Fazer outro pedido", na devolução: já foi vista.
+      if (FIM_DO_PAGAMENTO.has(telaRef.current)) esquecerOFimVisto();
       if (t === "descanso") return void encerrarCobranca().then((livre) => livre && voltarAoDescanso());
       setTela(t);
     },
-    [voltarAoDescanso, encerrarCobranca],
+    [voltarAoDescanso, encerrarCobranca, esquecerOFimVisto],
   );
 
   if (!fonte)
@@ -644,7 +722,8 @@ export function Totem() {
       const vez = vezRef.current;
       if (!revisao?.podePagar || pagandoRef.current === vez) return;
       pagandoRef.current = vez;
-      setErro("");
+      // Esperando a cobrança de antes, a frase fica na tela entre uma tentativa e outra.
+      if (!esperandoADeAntes) setErro("");
       try {
         // Uma cobrança por vez: a que ficou aberta (o cliente saiu da tela do Pix) acaba antes, ou a tela mostra que foi paga.
         if (!(await encerrarCobranca())) return;
@@ -656,6 +735,7 @@ export function Totem() {
           descarteRef.current = fonte.cancelar(c.id).catch(() => undefined);
           return;
         }
+        setEsperandoADeAntes(false);
         guardarCobranca(c);
         fonte.mostrada?.(c.id, pedido.modo);
         setPedidoPago(revisao);
@@ -663,6 +743,11 @@ export function Totem() {
         if (telaRef.current !== "semrede") setTela("pix");
       } catch (e) {
         if (vezRef.current !== vez) return;
+        setEsperandoADeAntes(e instanceof EsperandoACobrancaDeAntes);
+        if (e instanceof FimDaCobrancaDeAntes) {
+          setErro("");
+          return mostrarFimDeAntes(e);
+        }
         setErro(e instanceof Error ? e.message : "Não deu para gerar o Pix agora. Tente de novo ou pague no caixa.");
       } finally {
         if (pagandoRef.current === vez) pagandoRef.current = 0;
@@ -681,6 +766,8 @@ export function Totem() {
     pago,
     pedidoPago,
     feito,
+    fimDeAntes,
+    fecharFimDeAntes,
     devolucao,
     acess,
     alternarAcess: (k) => setAcess((a) => ({ ...a, [k]: !a[k] })),
@@ -747,6 +834,8 @@ export function Totem() {
       setToast("Você saiu da sua conta");
     },
   };
+
+  pagarRef.current = ctx.pagarComPix;
 
   const classes = ["totem", acess.letra && "letra-maior", acess.contraste && "contraste", acess.alcance && "alcance"].filter(Boolean).join(" ");
 
