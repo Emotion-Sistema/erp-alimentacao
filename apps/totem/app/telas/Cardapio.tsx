@@ -137,13 +137,13 @@ function CartaoDoProduto({ p }: { p: ProdutoDoTotem }) {
 }
 
 function BarraDoPedido() {
-  const { revisao, carrinho, ir } = useTotem();
+  const { revisao, avisoDaRevisao, carrinho, ir } = useTotem();
   const tem = carrinho.length > 0;
   return (
     <div className="barra">
       <div className="barra-info" aria-live="polite">
         <b>{tem && revisao ? reais(revisao.totalCentavos) : "Seu pedido"}</b>
-        <span>{tem && revisao ? itensTexto(revisao.quantidadeDeItens) : "Toque num produto para começar"}</span>
+        <span>{tem && revisao ? itensTexto(revisao.quantidadeDeItens) : tem && avisoDaRevisao ? "Conferindo…" : "Toque num produto para começar"}</span>
       </div>
       <button type="button" className="botao" onClick={() => ir("pedido")} disabled={!tem}>
         Ver pedido <Icone nome="seta" traco={2.6} />

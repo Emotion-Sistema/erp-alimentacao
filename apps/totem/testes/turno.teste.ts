@@ -25,3 +25,12 @@ describe.each(FONTES)("turno e título na fonte %s", (_nome, criar) => {
     expect((await f.descanso(turno)).titulo).toBe(titulo);
   });
 });
+
+it("na fonte real, com a hora do servidor, o turno é o dela, não o do relógio do aparelho", async () => {
+  const noServidor = new Date(2026, 11, 21, 12, 0);
+  const cardapio = { agora: noServidor.toISOString(), loja: { aberta: true, texto: "", pagamento: true }, itens: [], nomesDosAlergenicos: {} };
+  for (const erroEmHoras of [7, -7]) {
+    const f = criarFonteDoServidor({ agora: () => noServidor.getTime() + erroEmHoras * 3_600_000, buscar: async () => new Response(JSON.stringify(cardapio)), gaveta: null });
+    expect((await f.situacao()).turno).toBe("almoco");
+  }
+});

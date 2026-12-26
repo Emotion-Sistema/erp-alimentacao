@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AjudaNoCanto, Etapas, Qr, Topo, reais } from "../comum";
+import { AjudaNoCanto, AvisoDaRevisao, Etapas, Qr, Topo, reais } from "../comum";
 import { useTotem } from "../contexto";
 import { DesenhoCartao, DesenhoPix, Icone } from "../icones";
 
@@ -54,6 +54,7 @@ export function TelaPagamento() {
             </svg>
           </button>
         </div>
+        <AvisoDaRevisao />
         {erro && (
           <div className="aviso aviso--alerta" role="alert">
             <Icone nome="alerta" />
@@ -84,7 +85,7 @@ function useRelogio(venceEm: string | undefined): string {
 
 /** Pix: QR na tela, vence em 15 min. Só segue quando o banco confirma pela fonte (nunca pela tela). */
 export function TelaPix() {
-  const { cobranca, trocarFormaDePagar, cancelarPedido } = useTotem();
+  const { cobranca, encerrando, trocarFormaDePagar, cancelarPedido, erro } = useTotem();
   const relogio = useRelogio(cobranca?.venceEm);
   if (!cobranca) return null;
   return (
@@ -118,13 +119,19 @@ export function TelaPix() {
         </div>
         <div className="esperando" role="status">
           <div className="giro" aria-hidden="true" />
-          Aguardando a confirmação do banco…
+          {encerrando ? "Cancelando…" : "Aguardando a confirmação do banco…"}
         </div>
+        {erro && (
+          <div className="aviso aviso--alerta" role="alert">
+            <Icone nome="alerta" />
+            <span>{erro}</span>
+          </div>
+        )}
         <div className="rodape-tela">
-          <button type="button" className="link" onClick={trocarFormaDePagar}>
+          <button type="button" className="link" disabled={encerrando} onClick={trocarFormaDePagar}>
             ‹ Trocar a forma de pagar
           </button>
-          <button type="button" className="link" onClick={cancelarPedido}>
+          <button type="button" className="link" disabled={encerrando} onClick={cancelarPedido}>
             Cancelar pedido
           </button>
         </div>
