@@ -521,7 +521,8 @@ describe("desconectar (H16) e o registro com hora (RC-17)", () => {
       sql`TRUNCATE totem_conta_conexao`,
       sql`TRUNCATE totem_conta_codigo CASCADE`,
     ])
-      await expect(q.execute(db)).rejects.toThrow(/só de inserção|só anda|só é encerrado|não pode ser alterado|RC-17/);
+      // Desde a 0141 o pedido do totem aponta para a conexão: o TRUNCATE sem CASCADE é recusado antes pela chave estrangeira.
+      await expect(q.execute(db)).rejects.toThrow(/só de inserção|só anda|só é encerrado|não pode ser alterado|RC-17|referenced in a foreign key|referenciada/);
     await desconectarContaDoTotem(totemDb, t.token, { motivo: "sair" });
     // Encerrada não muda mais (nem o motivo, nem o último contato).
     await expect(sql`UPDATE totem_conta_conexao SET encerramento = 'pagar' WHERE id = ${x!.id}`.execute(db)).rejects.toThrow(/só anda/);

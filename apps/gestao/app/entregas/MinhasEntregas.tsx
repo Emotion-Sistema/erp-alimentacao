@@ -44,6 +44,7 @@ import { chamar } from "../chamar";
 import { AreaDeTexto, BotaoExemplos, Campo, Selecao } from "../Campo";
 import { horaNaLoja, reaisNoCampo } from "../formatar";
 import { usarConsultaPeriodica } from "../usar-consulta-periodica";
+import { usarOrdemDasLeituras } from "../usar-ordem-das-leituras";
 import { AvisosNoCelular } from "./AvisosNoCelular";
 import { MeuDia } from "./MeuDia";
 import { ProblemaNaEntrega } from "./ProblemaNaEntrega";
@@ -161,14 +162,17 @@ export function MinhasEntregas() {
   /** Muda a cada toque que deu certo: o "Meu dia" lê de novo. */
   const [versao, setVersao] = useState(0);
 
+  const novaLeitura = usarOrdemDasLeituras();
   const consultar = useCallback(async () => {
     if (parou.current) return;
+    const vale = novaLeitura();
     const r = await chamar<Dados>("/api/entregas");
     if (r.status === 401 || r.status === 403) {
       parou.current = true;
       setErro(r.mensagem);
       return;
     }
+    if (!vale()) return;
     if (!r.ok || !r.dados) {
       erroDaConsulta.current = true;
       setErro(r.mensagem);
@@ -191,7 +195,7 @@ export function MinhasEntregas() {
       erroDaConsulta.current = false;
       setErro("");
     }
-  }, []);
+  }, [novaLeitura]);
 
   usarConsultaPeriodica(consultar, parou, { aCadaMs: A_CADA_MS, aCadaEscondidaMs: A_CADA_ESCONDIDA_MS });
 

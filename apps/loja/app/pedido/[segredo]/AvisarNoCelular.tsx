@@ -21,28 +21,12 @@
 import { useEffect, useState } from "react";
 import type { PedidoOnlinePublico } from "@erp/dominio/loja-pagamento";
 import { AVISOS_ACABARAM, AVISOS_BLOQUEADOS, AVISOS_FALHARAM, AVISOS_LIGADOS, AVISOS_NAO_PERMITIDOS, AVISOS_NO_IPHONE, AVISOS_PARADOS, pedidoAindaAvisa } from "@erp/dominio/loja-avisos";
+import { inscrever, inscricaoDaChave, inscricaoDoNavegador, pedirPermissao, suporteDosAvisos } from "@erp/interface/avisos-do-navegador";
+import { chaveDosAvisos } from "../../chave-dos-avisos";
 import { esquecerLigacaoDoAviso, guardarLigacaoDoAviso, ligacaoDoAviso } from "../../meu-pedido/avisos";
 import { geracaoDaAba, podeGravar } from "../../meu-pedido/guardados";
 
 type Estado = "carregando" | "escondido" | "iphone" | "desligado" | "ligando" | "ligado";
-
-const deBase64url = (s: string) => {
-  const b = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (s.length % 4)) % 4));
-  return Uint8Array.from(b, (c) => c.charCodeAt(0));
-};
-const mesmaChave = (a: ArrayBuffer | null | undefined, b: Uint8Array) => {
-  if (!a) return false;
-  const x = new Uint8Array(a);
-  return x.length === b.length && x.every((v, i) => v === b[i]);
-};
-/** O service worker pronto, com tempo máximo (no navegador que nunca o ativa, não fica girando para sempre). */
-async function servicoPronto(): Promise<ServiceWorkerRegistration> {
-  await navigator.serviceWorker.register("/sw.js");
-  return Promise.race([
-    navigator.serviceWorker.ready,
-    new Promise<never>((_, nao) => setTimeout(() => nao(new Error("service worker sem resposta")), 10_000)),
-  ]);
-}
 
 /**
  * Os avisos deste pedido ainda chegam a este navegador: ele tem a inscrição, feita com a chave pública de agora do
@@ -51,9 +35,8 @@ async function servicoPronto(): Promise<ServiceWorkerRegistration> {
 async function avisosAindaLigados(segredo: string, chave: string): Promise<boolean> {
   let endpoint: string;
   try {
-    const reg = await navigator.serviceWorker.getRegistration();
-    const inscricao = await reg?.pushManager.getSubscription();
-    if (!inscricao || !mesmaChave(inscricao.options.applicationServerKey, deBase64url(chave))) return false;
+    const inscricao = await inscricaoDaChave(chave);
+    if (!inscricao) return false;
     endpoint = inscricao.endpoint;
   } catch {
     // Não deu para conferir: fica como estava (o worker encerra a inscrição se o servidor de push recusar).
@@ -82,21 +65,15 @@ export function AvisarNoCelular({ segredo, pedido }: { segredo: string; pedido: 
   useEffect(() => {
     let parado = false;
     void (async () => {
-      const suporta = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
-      if (!suporta) {
-        // iPhone no navegador (sem o aplicativo na Tela de Início): o Safari só dá avisos ao aplicativo instalado.
-        const instalado = window.matchMedia?.("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
-        setEstado(/iPhone|iPad|iPod/.test(navigator.userAgent) && !instalado ? "iphone" : "escondido");
-        return;
-      }
+      const suporte = suporteDosAvisos();
+      if (suporte !== "tem") return setEstado(suporte === "iphone" ? "iphone" : "escondido");
       try {
-        const r = await fetch("/api/loja/avisos", { cache: "no-store" });
-        const j = (await r.json().catch(() => ({}))) as { chave?: unknown };
+        const k = await chaveDosAvisos();
         if (parado) return;
-        if (!r.ok || typeof j.chave !== "string") return setEstado("escondido");
-        setChave(j.chave);
+        if (k === null) return setEstado("escondido");
+        setChave(k);
         let ligado = !!(await ligacaoDoAviso(segredo, geracaoDaAba()));
-        if (ligado && !(await avisosAindaLigados(segredo, j.chave))) {
+        if (ligado && !(await avisosAindaLigados(segredo, k))) {
           // A inscrição deste navegador acabou, é de outra chave do servidor ou não é a deste pedido: os avisos deste
           // pedido não chegam mais aqui.
           await esquecerLigacaoDoAviso(segredo);
@@ -122,20 +99,12 @@ export function AvisarNoCelular({ segredo, pedido }: { segredo: string; pedido: 
     if (Notification.permission === "denied") return setMensagem(AVISOS_BLOQUEADOS);
     setEstado("ligando");
     try {
-      const permissao = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
+      const permissao = await pedirPermissao();
       if (permissao !== "granted") {
         setEstado("desligado");
         return setMensagem(permissao === "denied" ? AVISOS_BLOQUEADOS : AVISOS_NAO_PERMITIDOS);
       }
-      const reg = await servicoPronto();
-      const bytes = deBase64url(chave);
-      let inscricao = await reg.pushManager.getSubscription();
-      // Inscrição feita com outra chave do servidor (troca de chave): refaz.
-      if (inscricao && !mesmaChave(inscricao.options.applicationServerKey, bytes)) {
-        await inscricao.unsubscribe().catch(() => undefined);
-        inscricao = null;
-      }
-      inscricao ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes });
+      const inscricao = await inscrever(chave);
       const r = await fetch(`/api/loja/pedido/${encodeURIComponent(segredo)}/avisos`, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -159,8 +128,7 @@ export function AvisarNoCelular({ segredo, pedido }: { segredo: string; pedido: 
   async function parar() {
     setMensagem("");
     try {
-      const reg = await navigator.serviceWorker.getRegistration();
-      const inscricao = await reg?.pushManager.getSubscription();
+      const inscricao = await inscricaoDoNavegador();
       if (inscricao) {
         const r = await fetch(`/api/loja/pedido/${encodeURIComponent(segredo)}/avisos/parar`, {
           method: "POST",

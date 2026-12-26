@@ -276,11 +276,11 @@ import {
   type ProvedorCartao,
 } from "@erp/dominio";
 import { abrirCaixa, ativarTerminal, criarTerminal, fecharCaixa, lancarMovimentoDoCaixa, lerAjustesDoCaixa, salvarAjustesDoCaixa, situacaoDoCaixa } from "@erp/dominio";
-import { relatorioDosTempos, gargaloDaEstacao, acompanharEstimativas, definirCapacidadeDoTurno, marcarPrioridade, salvarConfigDaEstimativa, verCapacidadesPorTurno, verConfigDaEstimativa, verEstimativaDoPedido, verFilaAgora } from "@erp/dominio";
+import { relatorioDosTempos, filaDaTelaComGargalo, acompanharEstimativas, definirCapacidadeDoTurno, marcarPrioridade, salvarConfigDaEstimativa, verCapacidadesPorTurno, verConfigDaEstimativa, verEstimativaDoPedido, verFilaAgora } from "@erp/dominio";
 import { aceitarSaida, liberarCodigo, minhasEntregas, montarSaida, passoNaEntrega, sairComASaida, tirarDoMotoboy, verExpedicao } from "@erp/dominio";
 import { aPagarAosMotoboys, fecharPrestacao, previaDaPrestacao, registrarAjusteDaPrestacao, salvarRegraDoMotoboy, verPrestacoes, verRegraDoMotoboy } from "@erp/dominio";
 import { decidirPagarNaEntrega, dinheiroDosClientes, liberarPagarNaEntrega, paraDecidirDoPagarNaEntrega, receberDoMotoboy, registrarFaltaDoMotoboy, suspensoesDoPagarNaEntrega } from "@erp/dominio";
-import { abrirRetiradas, pedidosDosToques, revisarRetiradas, cuidarDoCelular, desfazerToque, entregarRetirada, escolherComoReceber, marcarRodadaEntregue, minhasRetiradas, pegarRetirada, enviarPeloElevador, escolherTelaDaEstacao, filaDaTela, gerarQrDaMesa, painelDaProducao, telasDasEstacoes, tocarItens } from "@erp/dominio";
+import { abrirRetiradas, pedidosDosToques, revisarRetiradas, cuidarDoCelular, desfazerToque, entregarRetirada, escolherComoReceber, marcarRodadaEntregue, minhasRetiradas, pegarRetirada, enviarPeloElevador, escolherTelaDaEstacao, gerarQrDaMesa, painelDaProducao, telasDasEstacoes, tocarItens } from "@erp/dominio";
 import {
   conferirOrigem,
   cookieApagado,
@@ -695,12 +695,7 @@ export const ticketsRecebidosEstacao = seguro(async (req) =>
 // ---------- telas da produção (E14, decisão 0035) ----------
 
 /** O que este tablet mostra: cartões, situação de cada item e o relógio do servidor. */
-export const producaoDaEstacao = seguro(async (req) => {
-  const f = await filaDaTela(obterBanco(), tokenDaEstacao(req));
-  // Tela Geral: a fila de cada tipo (gargalo à vista, E16).
-  if (f.tela === "geral" || f.tela === "tudo") f.gargalo = await gargaloDaEstacao(obterBanco(), tokenDaEstacao(req));
-  return json(f);
-});
+export const producaoDaEstacao = seguro(async (req) => json(await filaDaTelaComGargalo(obterBanco(), tokenDaEstacao(req))));
 /** Fila, Iniciar ou Pronto (um item ou "tudo pronto"), em nome de quem está ativo no tablet. */
 export const tocarNaProducao = seguro(async (req) => {
   const r = await tocarItens(obterBanco(), tokenDaEstacao(req), await corpoJsonLimitado(req, 8 * 1024, "Itens inválidos."), { ip: ipDaRequisicao(req) });

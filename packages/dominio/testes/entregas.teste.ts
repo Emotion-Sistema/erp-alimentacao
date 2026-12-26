@@ -58,7 +58,7 @@ import {
   type PedidoNaExpedicao,
 } from "../src/index";
 import { entrarNaEstacao } from "../src/estacao";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, conferenciaDoWorker, bancoDeTeste, prepararDados, telefoneDeTeste } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, conferenciaDoWorker, bancoDeTeste, contadorDeConsultas, prepararDados, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -390,6 +390,40 @@ describe("expedição no caixa e aplicativo do motoboy (E29 parte 1, decisão 00
     await terminar(a.pedidoId);
   });
 
+  it("a fila com vários pedidos: cada um com a sua situação e a sua hora; a quantidade de consultas não cresce com os pedidos", { timeout: 60_000 }, async () => {
+    const naCozinha = await pedidoPago();
+    const pronto = await pedidoPago();
+    await prontoNaCozinha(pronto.pedidoId);
+    await abrirRetiradas(db, { pedidoIds: [pronto.pedidoId] });
+    const soBebida = await pedidoPago({ itens: [{ produtoId: refri, quantidade: 1 }] });
+    const trazido = await pedidoNoCaixa();
+    const trazidoDepois = await pedidoNoCaixa();
+
+    const hora = async (consulta: ReturnType<typeof sql<{ em: Date }>>) => (await consulta.execute(db)).rows[0]!.em.toISOString();
+    const feito = (id: number) => hora(sql<{ em: Date }>`SELECT criado_em AS em FROM loja_pedido WHERE pedido_id = ${id}`);
+    const levado = (id: number) => hora(sql<{ em: Date }>`SELECT e.em FROM retirada_evento e JOIN retirada r ON r.id = e.retirada_id WHERE r.pedido_id = ${id} AND e.tipo = 'entregue'`);
+    const esperado = [
+      [naCozinha.pedidoId, "na_cozinha", await feito(naCozinha.pedidoId)],
+      [pronto.pedidoId, "pronto_para_buscar", await hora(sql<{ em: Date }>`SELECT criada_em AS em FROM retirada WHERE pedido_id = ${pronto.pedidoId}`)],
+      [soBebida.pedidoId, "para_sair", await feito(soBebida.pedidoId)], // não passa pela cozinha: ninguém precisa trazer
+      [trazido.pedidoId, "para_sair", await levado(trazido.pedidoId)],
+      [trazidoDepois.pedidoId, "para_sair", await levado(trazidoDepois.pedidoId)],
+    ];
+    const meus = esperado.map((x) => x[0]);
+    const c = contadorDeConsultas(db);
+    const fila = (await verExpedicao(c.banco, caixa)).pedidos;
+    expect(fila.filter((x) => meus.includes(x.pedidoId)).map((x) => [x.pedidoId, x.situacao, x.desde])).toEqual(esperado);
+
+    const antes = c.total();
+    const mais = [await pedidoPago(), await pedidoPago(), await pedidoPago()];
+    c.zerar();
+    expect((await verExpedicao(c.banco, caixa)).pedidos).toHaveLength(fila.length + mais.length);
+    expect(c.total()).toBe(antes);
+    // Nada fica na fila dos outros testes.
+    for (const p of [naCozinha, pronto, ...mais]) await noCaixa(p.pedidoId);
+    for (const p of [naCozinha, pronto, soBebida, trazido, trazidoDepois, ...mais]) await terminar(p.pedidoId);
+  });
+
   it("montar a saída: só pedido que chegou ao caixa, só pedido de entrega, só motoboy no turno, de 1 a 6 pedidos, sem repetir", async () => {
     const naCozinha = await pedidoPago();
     expect((await erroDe(montarSaida(db, caixa, { motoboyId: motoboy.usuarioId, pedidoIds: [naCozinha.pedidoId] }))).message).toMatch(/ainda não chegou ao caixa/);
@@ -451,6 +485,76 @@ describe("expedição no caixa e aplicativo do motoboy (E29 parte 1, decisão 00
     expect(e.entregas[0]).toMatchObject({ situacao: "cancelada", telefone: null });
     expect((await erroDe(passoNaEntrega(db, motoboy, { entregaId: e.entregas[0]!.entregaId, passo: "entregue", ...TOQUE() }))).message).toMatch(/cancelou/);
     expect(await naFila(p.pedidoId)).toBeUndefined();
+  });
+
+  it("Minhas entregas: a janela de 12 h é pela hora em que a saída foi criada; fora dela só a entrega em andamento; endereço e telefone só do que falta entregar", { timeout: 60_000 }, async () => {
+    const m = await pessoa("motoboy");
+    const saida = async (quantos: number, ate: "recebida" | "aceita" | "na_rua" = "na_rua") => {
+      const pedidos = [];
+      for (let i = 0; i < quantos; i++) pedidos.push(await pedidoNoCaixa());
+      const { saidaId } = await montarSaida(db, caixa, { motoboyId: m.usuarioId, pedidoIds: pedidos.map((p) => p.pedidoId) });
+      if (ate !== "recebida") await aceitarSaida(db, m, { saidaId });
+      if (ate === "na_rua") await sairComASaida(db, m, { saidaId });
+      const entregas = [];
+      for (const p of pedidos) entregas.push({ ...p, entregaId: await entregaDe(p.pedidoId) });
+      return { saidaId, entregas };
+    };
+    /** A saída "de ontem": só o teste muda a hora dela (o gatilho de só inserção fica desligado o mínimo, nesta transação). */
+    const envelhecer = (saidaId: number, horas: number) =>
+      db.transaction().execute(async (trx) => {
+        await sql`ALTER TABLE entrega_saida DISABLE TRIGGER entrega_saida_imutavel`.execute(trx);
+        await sql`UPDATE entrega_saida SET criada_em = criada_em - make_interval(hours => ${horas}) WHERE id = ${saidaId}`.execute(trx);
+        await sql`ALTER TABLE entrega_saida ENABLE TRIGGER entrega_saida_imutavel`.execute(trx);
+      });
+    const cancelar = (pedidoId: number) => sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${pedidoId}, 'cancelado', ${gerente.usuarioId})`.execute(db);
+
+    const velhaNaRua = await saida(2); // uma entregue e a outra ainda na rua
+    await entregar(m, velhaNaRua.entregas[0]!.entregaId);
+    const velhaRecebida = await saida(1, "recebida");
+    const velhaEntregueAgora = await saida(1);
+    await entregar(m, velhaEntregueAgora.entregas[0]!.entregaId);
+    const velhaCancelada = await saida(1);
+    await cancelar(velhaCancelada.entregas[0]!.pedidoId);
+    const velhaNaoEntregue = await saida(1); // o pedido continua aberto (volta ao caixa), a entrega terminou
+    await passoNaEntrega(db, m, { entregaId: velhaNaoEntregue.entregas[0]!.entregaId, passo: "nao_entregue", motivo: "ausente", chave: randomUUID() });
+    for (const x of [velhaNaRua, velhaRecebida, velhaEntregueAgora, velhaCancelada, velhaNaoEntregue]) await envelhecer(x.saidaId, 13);
+
+    const novaCancelada = await saida(1);
+    await cancelar(novaCancelada.entregas[0]!.pedidoId);
+    const novaTirada = await saida(1, "aceita");
+    await tirarDoMotoboy(db, caixa, { entregaId: novaTirada.entregas[0]!.entregaId });
+    const novaEntregue = await saida(1);
+    await entregar(m, novaEntregue.entregas[0]!.entregaId);
+    await envelhecer(novaEntregue.saidaId, 11); // quase no fim da janela: ainda aparece
+
+    const retrato = async (banco: Banco = db) =>
+      (await minhasEntregas(banco, m)).saidas.map((x) => [x.saidaId, x.situacao, x.entregas.map((e) => [e.entregaId, e.ordem, e.situacao, e.telefone, ...Object.values(e.endereco)])]);
+    const COMPLETO = [ENDERECO.rua, ENDERECO.numero, ENDERECO.complemento, ENDERECO.referencia, NOME_DO_BAIRRO];
+    const MINIMO = [null, "", "", null, null, NOME_DO_BAIRRO];
+    const esperado = [
+      [velhaNaRua.saidaId, "na_rua", [[velhaNaRua.entregas[1]!.entregaId, 2, "saiu", velhaNaRua.entregas[1]!.telefone, ...COMPLETO]]],
+      [velhaRecebida.saidaId, "recebida", [[velhaRecebida.entregas[0]!.entregaId, 1, "recebida", null, ...COMPLETO]]],
+      [novaEntregue.saidaId, "terminada", [[novaEntregue.entregas[0]!.entregaId, 1, "entregue", ...MINIMO]]],
+      [novaTirada.saidaId, "terminada", [[novaTirada.entregas[0]!.entregaId, 1, "tirada", ...MINIMO]]],
+      [novaCancelada.saidaId, "terminada", [[novaCancelada.entregas[0]!.entregaId, 1, "cancelada", ...MINIMO]]],
+    ];
+    expect(await retrato()).toEqual(esperado);
+
+    // A saída de outra loja (a mesma pessoa pode ser motoboy das duas) não aparece: nem a nova, nem a velha em andamento.
+    await expect(
+      db.transaction().execute(async (trx) => {
+        const outra = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, ${nome("Outra loja")} FROM unidade WHERE id = ${unidadeId} RETURNING id`.execute(trx)).rows[0]!.id;
+        await sql`ALTER TABLE entrega_saida DISABLE TRIGGER entrega_saida_imutavel`.execute(trx);
+        await sql`UPDATE entrega_saida SET unidade_id = ${outra} WHERE id IN (${novaEntregue.saidaId}, ${velhaRecebida.saidaId})`.execute(trx);
+        expect(await retrato(trx)).toEqual(esperado.filter((x) => x[0] !== novaEntregue.saidaId && x[0] !== velhaRecebida.saidaId));
+        throw new Error("desfazer o teste");
+      }),
+    ).rejects.toThrow("desfazer o teste");
+
+    // Nada fica na fila dos outros testes.
+    await entregar(m, velhaNaRua.entregas[1]!.entregaId);
+    await tirarDoMotoboy(db, caixa, { entregaId: velhaRecebida.entregas[0]!.entregaId });
+    for (const x of [velhaRecebida, velhaNaoEntregue, novaTirada]) await terminar(x.entregas[0]!.pedidoId);
   });
 });
 

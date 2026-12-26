@@ -172,6 +172,8 @@ services:
       # unidade da casa; com mais de uma, ele para); vazia antes do primeiro acesso. O totem confere na partida que ela existe
       # (instrumentation.ts). Na produção é obrigatória (rotas.ts, unidadeDoServidor).
       ERP_TOTEM_UNIDADE: ${ERP_TOTEM_UNIDADE:-}
+      # "Tenho o app" (PR T3b parte 2a): o QR leva o celular à página do totem na loja (<loja>/totem#<código>).
+      ENDERECO_DA_LOJA: https://loja.${ERP_DOMINIO:?}
     # Saúde do contêiner (docker ps mostra "healthy"); o atualizar.sh e o ensaio também conferem a página.
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3003/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]

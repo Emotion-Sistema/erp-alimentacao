@@ -47,9 +47,10 @@ import { ErroDeRegra } from "./erros";
 import { primeiroNome } from "./loja-acompanhar-comum";
 import { pedidoNoTextoGravado } from "./producao-telas";
 import { preverSaida, temposDosBairros } from "./entregas-rota";
-import { entregasDoPedido } from "./retiradas";
+import { entregasDosPedidos, type EntregaDaRodada } from "./retiradas";
 import { AVISADOS_DO_OUTRO_MOTIVO, conferirRecebimento, esquemaRecebimento, gravarRecebimento, pagarNaEntregaDosPedidos, recebimentosDasEntregas } from "./entregas-na-entrega";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 export * from "./entregas-comum";
 
@@ -61,12 +62,6 @@ const MAIOR_ID = 2_147_483_647;
 const JANELA_DO_MOTOBOY_H = 12;
 /** Os passos que encerram uma entrega. */
 type Final = "entregue" | "nao_entregue" | "tirada";
-
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const r = esquema.safeParse(dados);
-  if (!r.success) throw new ErroDeRegra("dados_invalidos", [...new Set(r.error.issues.map((i) => i.message))].join(" "));
-  return r.data;
-}
 
 async function daUnidade(db: Banco, ator: Ator | null, acao: "motoboys.organizar" | "entregas.proprias" | "entregas.liberar_codigo") {
   const quem = await exigir(db, ator, acao, { tipo: "entrega" });
@@ -225,9 +220,10 @@ async function ondeEstaASacola(db: Banco, pedidoIds: number[]): Promise<Map<numb
       AND NOT EXISTS (SELECT 1 FROM retirada_evento d WHERE d.retirada_id = rt.id AND d.tipo IN ('desfeito', 'entregue'))
     GROUP BY rt.pedido_id`.execute(db);
   const avisoDe = new Map(avisos.rows.map((a) => [a.pedido_id, a.criada_em]));
+  const entregasDe = await entregasDosPedidos(db, pedidoIds);
   for (const id of pedidoIds) {
     const minhas = rodadas.rows.filter((r) => r.pedido_id === id);
-    const entregas = await entregasDoPedido(db, id);
+    const entregas = entregasDe.get(id) ?? new Map<number, EntregaDaRodada>(); // pedido sem rodada enviada: vazio
     const naoTrazidas = minhas.filter((r) => r.producao && !entregas.get(r.rodada_id)?.entregue);
     if (!naoTrazidas.length) {
       const ultima = minhas.map((r) => entregas.get(r.rodada_id)?.entregueEm).filter((x): x is string => !!x).sort().at(-1);
@@ -483,9 +479,18 @@ async function travarEntrega(trx: Banco, entregaId: number, dono: { unidadeId: n
 export async function minhasEntregas(db: Banco, ator: Ator | null): Promise<MinhasEntregas> {
   const quem = await daUnidade(db, ator, "entregas.proprias");
   const agora = (await sql<{ agora: Date }>`SELECT now() AS agora`.execute(db)).rows[0]!.agora;
+  // Primeiro a escolha pelos índices (as saídas criadas nas últimas 12 h e o que está na lista dos pedidos de entrega
+  // abertos), depois a montagem: sem ela, a tela (que pergunta a cada 5 s) montava todas as entregas que a pessoa já fez. A
+  // escolha só tira da frente o que o filtro de baixo tiraria: quem decide o que aparece continua sendo ele.
   const linhas = (
     await sql<LinhaDaEntrega & { saida_criada_em: Date }>`
-      SELECT q.*, s2.criada_em AS saida_criada_em FROM (${LER_ENTREGA} WHERE s.motoboy_id = ${quem.usuarioId} AND s.unidade_id = ${quem.unidadeId}) q
+      SELECT q.*, s2.criada_em AS saida_criada_em FROM (${LER_ENTREGA} WHERE s.motoboy_id = ${quem.usuarioId} AND s.unidade_id = ${quem.unidadeId}
+        AND e.id IN (
+          SELECT n.id FROM entrega_saida sn JOIN entrega n ON n.saida_id = sn.id
+          WHERE sn.motoboy_id = ${quem.usuarioId} AND sn.criada_em > now() - make_interval(hours => ${JANELA_DO_MOTOBOY_H})
+          UNION
+          SELECT n.id FROM entrega_pedido_aberto a JOIN entrega n ON n.pedido_id = a.pedido_id
+        )) q
       JOIN entrega_saida s2 ON s2.id = q.saida_id
       WHERE s2.criada_em > now() - make_interval(hours => ${JANELA_DO_MOTOBOY_H})
          OR (q.fim_tipo IS NULL AND q.pedido_fim IS NULL)
@@ -607,7 +612,6 @@ export async function sairComASaida(db: Banco, ator: Ator | null, dados: unknown
 }
 
 export const PASSOS_DO_MOTOBOY = ["cheguei", "entregue", "nao_entregue"] as const;
-export type PassoDoMotoboy = (typeof PASSOS_DO_MOTOBOY)[number];
 
 const esquemaPasso = z
   .object({

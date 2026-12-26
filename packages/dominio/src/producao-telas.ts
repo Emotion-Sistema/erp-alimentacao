@@ -352,18 +352,27 @@ async function comAlertasDeAlergia(db: Banco, cartoes: CartaoNaTela[]): Promise<
   return cartoes.map((c) => ({ ...c, itens: c.itens.map((i) => ({ ...i, alerta: alertas.get(i.id) ?? null })) }));
 }
 
-/** O que o tablet mostra (pelo token da estação; não precisa de pessoa ativa para ver). */
-export async function filaDaTela(db: Banco, token: string | null | undefined): Promise<FilaDaTela> {
+/** A fila da tela e o que foi lido para montá-la (quem faz o gargalo usa as mesmas linhas, sem ler a fila de novo). */
+export type FilaLida = { fila: FilaDaTela; unidadeId: number; agora: Date; linhas: LinhaDoItem[] };
+
+/** Confere o aparelho e lê a fila da tela dele, uma vez. */
+export async function lerFilaDaTela(db: Banco, token: string | null | undefined): Promise<FilaLida> {
   const e = await exigirEstacao(db, token);
   const cfg = await configDaEstacao(db, e.id);
   const agora = (await sql<{ agora: Date }>`SELECT now() AS agora`.execute(db)).rows[0]!.agora;
   const linhas = await itensDaUnidade(db, e.unidade_id, filtroDaTela(cfg));
-  return {
+  const fila: FilaDaTela = {
     agora: agora.toISOString(),
     tela: cfg.tela,
     tipos: await nomesDosTipos(db, cfg.tipos),
     cartoes: await comAlertasDeAlergia(db, montarCartoes(linhas, await nomesDasMesas(db, e.unidade_id), agora, { estacaoId: e.id, tela: cfg.tela }, await senhasDosPedidos(db, linhas))),
   };
+  return { fila, unidadeId: e.unidade_id, agora, linhas };
+}
+
+/** O que o tablet mostra (pelo token da estação; não precisa de pessoa ativa para ver). */
+export async function filaDaTela(db: Banco, token: string | null | undefined): Promise<FilaDaTela> {
+  return (await lerFilaDaTela(db, token)).fila;
 }
 
 /** A visão da gestão (supervisor, gerente): tudo da unidade, só para ver (não muda situação). */

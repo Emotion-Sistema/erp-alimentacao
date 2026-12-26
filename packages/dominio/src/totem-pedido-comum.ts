@@ -46,6 +46,12 @@ export type RevisaoNoTotem = {
   previsao: PrevisaoNoTotem | null;
   impedimentos: string[];
   podePagar: boolean;
+  /**
+   * A conta do app conectada e confirmada no totem ("Sou eu", H78; PR T3b parte 2a), ou nula. `pontos`: os pontos do Clube que
+   * este pedido dá quando for pago e for para a cozinha (0: a conta não é do Clube, os pontos estão desligados ou a pessoa está
+   * em serviço). O desconto entra na parte 2b. Nada da conta além disso (H15).
+   */
+  conta: { pontos: number } | null;
 };
 
 /** A cobrança Pix do pedido do totem: o "copia e cola" vira o QR na tela. */
@@ -77,3 +83,9 @@ export const TOTEM_NO_LIMITE = "Este totem fez muitos pedidos nesta hora. Chame 
 export const SEM_ESTOQUE_NO_TOTEM = "Enquanto você escolhia, um item acabou. Confira o pedido e tente de novo. Nada foi cobrado.";
 export const PIX_JA_PAGO = "O Pix deste pedido já foi pago: o pedido vai para a cozinha. Aguarde a confirmação na tela.";
 export const COBRANCA_NAO_ENCONTRADA = "Pedido não encontrado neste totem.";
+/** H102: a tela pagou achando que havia conta conectada, mas a conexão já tinha acabado (Sair, 90 s parado, 30 minutos). */
+export const CONTA_SAIU_DO_TOTEM = "Sua conta do app saiu do totem. Conecte de novo pelo \"Tenho o app\" ou pague sem a conta.";
+/** B4 (revisão do PR 538): no meio do "Pagar", os pontos da conta mudaram (por exemplo, a pessoa entrou no turno). */
+export const CONTA_MUDOU_NO_TOTEM = "Os pontos da sua conta mudaram agora. Confira o pedido e toque em Pagar de novo. Nada foi cobrado.";
+/** H102: a tela pagou sem conta, mas uma conta acabou de ser confirmada neste totem. */
+export const CONTA_ENTROU_NO_TOTEM = "Sua conta do app acabou de entrar neste totem. Confira o pedido e toque em Pagar de novo.";

@@ -11,6 +11,7 @@ import { chamar } from "./chamar";
 import { horaNaLoja } from "./formatar";
 import { LUGAR_DO_AVISO_DO_TURNO } from "./lugares-da-casca";
 import { usarConsultaPeriodica } from "./usar-consulta-periodica";
+import { usarOrdemDasLeituras } from "./usar-ordem-das-leituras";
 
 /** Um aviso da caixa da pessoa (GET /api/avisos), como o servidor devolve. */
 export type AvisoDaCaixa = {
@@ -70,14 +71,16 @@ export function CentralDeAvisos() {
   const [lugarDoAvisoDoTurno, setLugarDoAvisoDoTurno] = useState<HTMLElement | null>(null);
   useEffect(() => setLugarDoAvisoDoTurno(document.getElementById(LUGAR_DO_AVISO_DO_TURNO)), [atual]);
 
+  const novaLeitura = usarOrdemDasLeituras();
   const consultar = useCallback(async () => {
     if (parou.current) return;
+    const vale = novaLeitura();
     const r = await chamar<AvisoDaCaixa[]>("/api/avisos");
     if (r.status === 401) {
       parou.current = true;
       return;
     }
-    if (!r.ok || !r.dados) return;
+    if (!vale() || !r.ok || !r.dados) return;
     const lista = r.dados;
     // Guardado na aba: trocar de página monta a central de novo e não pode perder o bipe.
     const antes = conhecidos.current ?? naAba.ler();
@@ -90,7 +93,7 @@ export function CentralDeAvisos() {
     setAvisos(lista);
     const t = await chamar<Turno>("/api/eu/turno");
     if (t.ok && t.dados) setTurno(t.dados);
-  }, []);
+  }, [novaLeitura]);
 
   // Consulta ao montar, a cada 15 s (30 s com a aba escondida) e quando a janela volta ao foco.
   usarConsultaPeriodica(consultar, parou, { aCadaMs: A_CADA_MS, aCadaEscondidaMs: A_CADA_ESCONDIDA_MS, noFoco: true });
