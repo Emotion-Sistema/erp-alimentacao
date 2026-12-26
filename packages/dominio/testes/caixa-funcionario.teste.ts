@@ -8,7 +8,6 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
-  ErroDeRegra,
   SENHA_DE_TESTE,
   abrirCaixa,
   abrirPedido,
@@ -35,6 +34,7 @@ import {
   verDescontoDoFuncionario,
   type Ator,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -51,16 +51,6 @@ const ch = () => `teste-func-${sufixo}-${++n}`;
 const sup = { login: `func.sup.${sufixo}`, senha: SENHA_DE_TESTE };
 const ana = { login: `func.ana.${sufixo}`, senha: SENHA_DE_TESTE };
 let anaId: number;
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 async function pedidoEnviado(preco: number) {
   const { pedidoId } = await abrirPedido(db, atendente, { tipo: "balcao" });

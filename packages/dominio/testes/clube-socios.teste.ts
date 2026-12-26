@@ -13,7 +13,6 @@ import {
   cancelarTrocaAgendada,
   cpfFicticio,
   criarUsuario,
-  ErroDeRegra,
   salvarPremio,
   salvarPresente,
   salvarRegrasDoClube,
@@ -21,6 +20,7 @@ import {
   verClube,
   type Ator,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados, versaoDoClubeDaquiA } from "./apoio";
 
 let db: Banco;
@@ -35,15 +35,6 @@ const s = randomUUID().slice(0, 6);
 const TODO_DIA = [1, 2, 3, 4, 5, 6, 7].map((dia) => ({ dia, modo: "todo_horario", inicio: null, fim: null }));
 const REGRAS = { ligado: false, descontoPb: 1000, todasAsCategorias: true, categorias: [], tetoDescontoCentavos: null, horarios: TODO_DIA };
 
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 const vigente = async () => (await sql<{ id: number; desconto_pb: number }>`SELECT id, desconto_pb FROM clube_regras_versao WHERE id = clube_versao_vigente()`.execute(db)).rows[0]!;
 /** "AAAA-MM-DDTHH:MM" no relógio da loja, daqui a `minutos`. */
 const daquiA = async (minutos: number) =>

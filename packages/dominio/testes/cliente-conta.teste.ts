@@ -64,6 +64,7 @@ import {
   verLojaOnline,
   type Ator,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { abrirSempre, atorDoCargo, bancoDeTeste, cargoDeDadoAntigo, naMesmaJanela, prepararDados, zerarJanelaDoCodigoDaLoja } from "./apoio";
 import { anotarConvenios } from "./apoio-convenios";
 
@@ -122,16 +123,6 @@ function cpfSorteado(): string {
 /** Resumo do texto do aceite da versão 2026-12-10: mudou o texto, mude a versão e este resumo. */
 const RESUMO_DO_ACEITE = "66150e88cd04df385a939d1388faad5ef4d120c0b937f60d8607bfd6f07862aa";
 const telefone = () => `329${String(10_000_000 + Math.floor(Math.random() * 89_999_999)).slice(0, 8)}`;
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 /** Cria a conta pelo caminho de verdade (código pelo simulador) e devolve o segredo do aparelho. */
 async function novaConta(dados: { email?: string; nome?: string; telefone?: string } = {}) {
