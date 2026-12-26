@@ -7,7 +7,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
   arquivoDaFoto,
-  ErroDeRegra,
   formatoPelosBytes,
   FOTO_GRAVADA_MAXIMO,
   QUALIDADES,
@@ -19,6 +18,7 @@ import {
   salvarProduto,
   type Ator,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -38,16 +38,6 @@ beforeAll(async () => {
   cat = (await salvarCategoria(db, gerente, { nome: `Fotos ${sufixo}` })).id;
 });
 afterAll(() => db.destroy());
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 const produto = async () => (await salvarProduto(db, gerente, { nome: `Foto ${sufixo} ${n++}`, categoriaId: cat, precoCentavos: 1000 })).id;
 const imagem = (w: number, h: number, formato: "jpeg" | "png" | "webp" | "gif" = "jpeg") =>

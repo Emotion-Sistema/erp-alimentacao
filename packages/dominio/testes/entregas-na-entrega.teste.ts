@@ -9,9 +9,10 @@
  * avisa e não apaga; cancelado depois de entregue (não cancela, nada some); o motoboy na rua (não cancela); nada é apagado.
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
+  ESTOQUE_OCUPADO_NO_PAGAR,
   abrirCaixa,
   abrirRetiradas,
   aceitarSaida,
@@ -39,7 +40,6 @@ import {
   dinheiroEsperado,
   entrar,
   entregarRetirada,
-  ErroDeRegra,
   fecharPrestacao,
   liberarCodigo,
   decidirPagarNaEntrega,
@@ -79,6 +79,7 @@ import {
 } from "../src/index";
 import { entrarNaEstacao } from "../src/estacao";
 import { resumoDoTelefoneNaEntrega } from "../src/loja-na-entrega-telefone";
+import { erroDe } from "./ajudas";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, prepararDados, sessaoDeTeste, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
@@ -178,15 +179,6 @@ afterAll(async () => {
   await db.destroy();
 });
 
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 async function erroDoBanco(p: Promise<unknown>): Promise<{ code?: string; message: string }> {
   try {
     await p;
@@ -1016,5 +1008,98 @@ describe("3ª rodada da revisão do PR 414: o Outro motivo para os sócios decid
     expect((await erroDoBanco(sql`INSERT INTO loja_na_entrega_decisao (loja_pedido_id, suspende, motivo, por) VALUES (${lp}, true, 'Tentando suspender depois de pago', ${socio.usuarioId})`.execute(db))).message).toMatch(
       /loja_na_entrega_decisao_outro/,
     );
+  });
+});
+
+describe("espera máxima pela trava do estoque no Pagar (plano G3, PR 5): pagar na entrega (o pedido vai para a cozinha no próprio Pagar)", () => {
+  /** Outra conexão prende a linha do item do estoque (a carne do burger) até `soltar()`. */
+  async function prenderACarne(): Promise<{ soltar: () => Promise<void> }> {
+    const item = (await sql<{ id: number }>`SELECT e.id FROM estoque_item e JOIN ingrediente i ON i.id = e.ingrediente_id WHERE i.nome LIKE ${`Carne ${s} %`}`.execute(db)).rows[0]!.id;
+    let liberar!: () => void;
+    const solto = new Promise<void>((ok) => (liberar = ok));
+    let pronto!: () => void;
+    const presa = new Promise<void>((ok) => (pronto = ok));
+    const fim = db.transaction().execute(async (trx) => {
+      await sql`SELECT id FROM estoque_item WHERE id = ${item} FOR UPDATE`.execute(trx);
+      pronto();
+      await solto;
+    });
+    await presa;
+    return {
+      soltar: async () => {
+        liberar();
+        await fim;
+      },
+    };
+  }
+  async function preparar(conta: number) {
+    const corpo = corpoDe();
+    const rev = await revisarPedidoOnline(loja, corpo, { contaId: conta, pagamentoNoAmbiente: true, simulacao: true });
+    const pagar = () => pagarPedidoOnline(loja, { ...corpo, forma: "na_entrega", naEntrega: { forma: "dinheiro" }, totalVistoCentavos: rev.totalCentavos }, { contaId: conta, segredoDaConta: segredoDe(conta) }, pix);
+    const pedidoDoCarrinho = async () => (await sql<{ pedido_id: number }>`SELECT pedido_id FROM loja_pedido WHERE chave = loja_chave_resumo(${corpo.chave})`.execute(db)).rows.map((x) => x.pedido_id);
+    return { pagar, pedidoDoCarrinho };
+  }
+  const ticketsNaOutbox = async (pedidoId: number) =>
+    (await sql<{ n: number }>`SELECT count(*)::int AS n FROM outbox_evento WHERE tipo = 'producao.ticket_criado' AND dados ->> 'pedidoId' = ${String(pedidoId)}`.execute(db)).rows[0]!.n;
+  const tudo = async () =>
+    (
+      await sql<Record<string, number>>`SELECT (SELECT count(*)::int FROM pedido) AS pedidos, (SELECT count(*)::int FROM loja_pedido) AS "lojaPedidos",
+        (SELECT count(*)::int FROM loja_pedido_na_entrega) AS "naEntrega", (SELECT count(*)::int FROM loja_na_entrega_telefone) AS telefones,
+        (SELECT count(*)::int FROM estoque_reserva) AS reservas, (SELECT count(*)::int FROM estoque_movimento) AS movimentos,
+        (SELECT count(*)::int FROM producao_ticket) AS tickets, (SELECT count(*)::int FROM outbox_evento) AS outbox`.execute(db)
+    ).rows[0]!;
+
+  it("trava presa MENOS que a espera: o Pagar espera e o pedido vai para a cozinha; uma baixa, um ticket, um evento do ticket", async () => {
+    vi.stubEnv("ERP_ESPERA_ESTOQUE_MS", "2000");
+    try {
+      await ligar();
+      const x = await preparar(await contaNova());
+      const trava = await prenderACarne();
+      const pagando = x.pagar();
+      try {
+        for (let k = 0; k < 500; k++) {
+          const r = await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'
+            AND query LIKE '%FROM estoque_item e %FOR UPDATE OF e%'`.execute(db);
+          if (r.rows[0]!.n > 0) break;
+          await new Promise((ok) => setTimeout(ok, 20));
+        }
+      } finally {
+        await trava.soltar();
+      }
+      expect((await pagando).pedido.situacao).toBe("na_fatura");
+      const [pedidoId] = await x.pedidoDoCarrinho();
+      expect(await estado(pedidoId!)).toMatchObject({ fim: null, pagamentos: 0, movimentos: 1, tickets: 1 });
+      expect(await ticketsNaOutbox(pedidoId!)).toBe(1);
+      await cancelarTudo(pedidoId!);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("trava presa MAIS que a espera: \"Toque em Pagar de novo\" sem pedido, reserva, baixa, ticket nem outbox; a mesma chave depois vai uma vez só", async () => {
+    vi.stubEnv("ERP_ESPERA_ESTOQUE_MS", "300");
+    try {
+      await ligar();
+      const x = await preparar(await contaNova());
+      const antes = await tudo();
+      const trava = await prenderACarne();
+      try {
+        const e = await erroDe(x.pagar());
+        expect([e.codigo, e.message, e.dados]).toEqual(["conflito", ESTOQUE_OCUPADO_NO_PAGAR, { motivo: "estoque_ocupado" }]);
+        expect(await tudo()).toEqual(antes);
+        expect(await x.pedidoDoCarrinho()).toEqual([]);
+      } finally {
+        await trava.soltar();
+      }
+      expect((await x.pagar()).pedido.situacao).toBe("na_fatura");
+      expect((await x.pagar()).pedido.situacao).toBe("na_fatura");
+      const pedidos = await x.pedidoDoCarrinho();
+      expect(pedidos).toHaveLength(1);
+      expect(await estado(pedidos[0]!)).toMatchObject({ fim: null, pagamentos: 0, movimentos: 1, tickets: 1 });
+      expect(await ticketsNaOutbox(pedidos[0]!)).toBe(1);
+      await cancelarTudo(pedidos[0]!);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

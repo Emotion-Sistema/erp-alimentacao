@@ -43,6 +43,7 @@ import {
   type CobrancaPix,
   type ProvedorPix,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados, TODA_A_FILA } from "./apoio";
 
 const SEGREDO_FICTICIO = "segredo-ficticio-so-para-o-teste-do-pix";
@@ -56,16 +57,6 @@ let tipo: number;
 const sufixo = randomUUID().slice(0, 6);
 let n = 0;
 const ch = () => `teste-pix-${sufixo}-${++n}`;
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 async function novoCaixaAberto(): Promise<Ator> {
   const login = `pix.cx.${sufixo}.${++n}`;

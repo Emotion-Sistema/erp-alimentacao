@@ -14,7 +14,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
   CARGOS_DA_ESTACAO,
-  ErroDeRegra,
   abrirCaixa,
   abrirPedido,
   calcularConta,
@@ -32,6 +31,7 @@ import {
   situacaoDoCaixa,
   type Ator,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -44,16 +44,6 @@ let tipo: number;
 const sufixo = randomUUID().slice(0, 6);
 let n = 0;
 const ch = () => `teste-prog-caixa-${sufixo}-${++n}`;
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 async function pedidoEnviado(preco: number) {
   const { pedidoId } = await abrirPedido(db, atendente, { tipo: "balcao" });

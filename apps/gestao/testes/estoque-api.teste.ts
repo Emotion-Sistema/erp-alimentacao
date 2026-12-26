@@ -7,10 +7,10 @@
 import { deflateSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
-import { conferirEstoque, semear, SENHA_DE_TESTE } from "@erp/dominio";
+import { conferirEstoque, semear } from "@erp/dominio";
 import * as r from "../src/servidor/rotas";
+import { entrarPelaApi, req } from "./ajudas-da-api";
 
-const BASE = "http://gestao.teste";
 let db: Banco;
 const S = Math.random().toString(36).slice(2, 8).replace(/[0-9]/g, "q");
 const NOME = `Arroz api ${S}`;
@@ -20,18 +20,7 @@ let cozinheira = "";
 let supervisor = "";
 let caixa = "";
 
-function req(caminho: string, metodo: string, cookie?: string, corpo?: unknown) {
-  const headers = new Headers();
-  if (cookie) headers.set("cookie", cookie);
-  if (corpo !== undefined) headers.set("content-type", "application/json");
-  return new Request(BASE + caminho, { method: metodo, headers, body: corpo === undefined ? undefined : JSON.stringify(corpo) });
-}
-
-async function entrarComo(login: string): Promise<string> {
-  const e = await r.entrarNaSessao(req("/api/sessao", "POST", undefined, { login, senha: SENHA_DE_TESTE }));
-  expect(e.status, login).toBe(200);
-  return (e.headers.get("set-cookie") ?? "").split(";")[0]!;
-}
+const entrarComo = async (login: string) => (await entrarPelaApi(db, login)).cookie;
 
 /** PNG liso gerado aqui (sem foto real). */
 function png(w: number, h: number): Buffer {

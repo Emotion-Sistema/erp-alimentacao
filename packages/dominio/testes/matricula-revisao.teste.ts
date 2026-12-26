@@ -54,6 +54,7 @@ import {
 import { cpfsVigentes, decifrarCpf, gravarCpf } from "../src/funcionario-cpf";
 import { cpfValido, FORA_DO_RELOGIO, somenteDigitos } from "../src/matricula-comum";
 import { PESSOAS_DO_TREINO } from "../src/treino";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDaLoja, bancoDeTeste, cargoDeDadoAntigo, prepararDados } from "./apoio";
 
 const RAIZ = join(import.meta.dirname, "..", "..", "..");
@@ -70,16 +71,6 @@ let adm: Ator;
 let gerente: Ator;
 let gerente2: Ator;
 let tecnicoId: number;
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 async function novaPessoa(cargo = "atendente", quem: Ator = adm, uni = unidadeId, cpf = cpfFicticio()) {
   const login = `rev.${s}.${++n}`;

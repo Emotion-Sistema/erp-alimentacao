@@ -15,7 +15,6 @@ import {
   conferirEstoque,
   consumirNaTransacao,
   corrigirCustoDaEntrada,
-  ErroDeRegra,
   estoqueDoItem,
   FOTOS_POR_NOTA,
   importarSaldoInicial,
@@ -27,6 +26,7 @@ import {
   salvarIngrediente,
   type Ator,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -48,16 +48,6 @@ afterEach(async () => {
   expect(await conferirEstoque(db)).toEqual([]);
 });
 afterAll(() => db.destroy());
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 async function ingrediente(base: string, unidadeBase: "g" | "ml" | "un" = "g", area = "cozinha"): Promise<{ id: number; nome: string }> {
   const nm = nome(base);

@@ -27,6 +27,7 @@ import {
   type FichaParaConta,
   type IngredienteParaAlergenicos,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -48,16 +49,6 @@ beforeAll(async () => {
   cat = (await salvarCategoria(db, gerente, { nome: `Alergenicos ${sufixo}` })).id;
 });
 afterAll(() => db.destroy());
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 const ingrediente = async (base: string, unidadeBase: "g" | "ml" | "un" = "g") => (await salvarIngrediente(db, gerente, { nome: nome(base), unidadeBase, area: "cozinha" })).id;
 /** A conferência que a tela veria agora (como o servidor a devolve: ISO em milissegundos). */

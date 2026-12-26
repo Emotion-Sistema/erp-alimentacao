@@ -64,6 +64,26 @@
   background: var(--situacao-atencao-fundo);
   color: var(--situacao-atencao-texto);
 }
+/* "Ligar som": discreto (o navegador só deixa tocar depois de um toque); some depois do primeiro. */
+.painel-ligar-som {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 18px;
+  border-radius: 999px;
+  border: 2px solid var(--cor-borda-suave);
+  background: transparent;
+  color: var(--cor-texto-suave);
+  font: inherit;
+  font-size: 22px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.painel-ligar-som svg {
+  width: 26px;
+  height: 26px;
+  flex: none;
+}
 .painel-hora {
   margin-left: auto !important;
   font-family: var(--fonte-titulo);
@@ -270,8 +290,8 @@
   flex-direction: row;
   gap: calc(24px * var(--s));
 }
-/* No cartão em linha do app, o símbolo fica no canto: a linha reserva o espaço dele dos dois lados (continua centrada). */
-.senhas--pronto[data-nivel="linha"] .senha-tv[data-origem="app"] .senha-tv-linha {
+/* No cartão em linha com símbolo (app ou balcão), ele fica no canto: a linha reserva o espaço dos dois lados (continua centrada). */
+.senhas--pronto[data-nivel="linha"] .senha-tv:not([data-origem="totem"]) .senha-tv-linha {
   padding: 0 calc(46px * var(--s));
   box-sizing: border-box;
 }
@@ -342,35 +362,53 @@
   flex: none;
 }
 
-/* H96: o símbolo do app, pequeno; nunca em cima do número. */
-.senha-tv-app {
+/*
+ * O símbolo da origem, pequeno; nunca em cima do número. App (H96): o ícone do app. Balcão (atendente e caixa, ideia 28):
+ * uma pessoa atrás do balcão, em quadrado escuro com o traço dourado (destaca no cartão claro e no dourado).
+ */
+.senha-tv-origem {
+  box-sizing: border-box;
   width: calc(30px * var(--s));
   height: calc(30px * var(--s));
   border-radius: calc(8px * var(--s));
   flex: none;
 }
-.senhas--pronto[data-nivel="grande"] .senha-tv > .senha-tv-app,
-.senhas--pronto[data-nivel="linha"] .senha-tv > .senha-tv-app {
+/* Mais forte que as regras do nome (`.senha-tv span`), para manter as cores do símbolo dentro do nome. */
+.senhas .senha-tv .senha-tv-balcao {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: var(--cor-faixa-escura);
+  color: var(--cor-faixa-escura-texto);
+}
+/* O desenho ocupa 3/4 do quadrado (a margem é proporcional ao tamanho do símbolo). */
+.senhas .senha-tv .senha-tv-balcao svg {
+  width: 76%;
+  height: 76%;
+}
+.senhas--pronto[data-nivel="grande"] .senha-tv > .senha-tv-origem,
+.senhas--pronto[data-nivel="linha"] .senha-tv > .senha-tv-origem {
   position: absolute;
   top: calc(12px * var(--s));
   right: calc(12px * var(--s));
 }
-.senhas--pronto[data-nivel="grande"] .senha-tv > .senha-tv-app {
+.senhas--pronto[data-nivel="grande"] .senha-tv > .senha-tv-origem {
   width: calc(64px * var(--s));
   height: calc(64px * var(--s));
   border-radius: calc(16px * var(--s));
 }
-.senhas--pronto[data-nivel="linha"] .senha-tv > .senha-tv-app {
+.senhas--pronto[data-nivel="linha"] .senha-tv > .senha-tv-origem {
   width: calc(40px * var(--s));
   height: calc(40px * var(--s));
   border-radius: calc(10px * var(--s));
 }
-.senhas--preparando .senha-tv span .senha-tv-app {
-  display: inline-block;
+.senhas--preparando .senha-tv span .senha-tv-origem {
+  display: inline-flex;
   vertical-align: -0.2em;
   margin-right: calc(8px * var(--s));
 }
-.senhas--preparando[data-nivel="compacto"] .senha-tv-app {
+.senhas--preparando[data-nivel="compacto"] .senha-tv-origem {
   width: calc(22px * var(--s));
   height: calc(22px * var(--s));
 }

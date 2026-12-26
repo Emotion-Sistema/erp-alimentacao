@@ -37,6 +37,7 @@ import {
   type Ator,
   type Cargo,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados, zerarJanelaDoCodigoDaLoja } from "./apoio";
 
 let db: Banco;
@@ -48,16 +49,6 @@ const s = randomUUID().slice(0, 6).replace(/[^a-z0-9]/g, "x");
 let n = 0;
 const negado = /permission denied|permissão negada/;
 const origem = { ip: null };
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("esperava um erro de regra");
-}
 
 /** Uma conta de cliente da loja, criada pelo papel da loja. */
 async function novaConta(banco: Banco = loja) {

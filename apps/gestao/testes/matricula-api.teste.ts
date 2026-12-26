@@ -8,38 +8,19 @@
  * - criar com CPF de pessoa desligada: 409 com os dados da volta; com `readmitir`, 201 e a mesma matrícula.
  */
 import { randomUUID } from "node:crypto";
-import { TOTP } from "otpauth";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { criarBanco, urlDoBancoDeTeste, type Banco } from "@erp/banco";
-import { CARGOS, cpfFicticio, cpfFormatado, formatarMatricula, pode, QUEM_ATRIBUI, semear, SENHA_DE_TESTE } from "@erp/dominio";
+import { CARGOS, cpfFicticio, cpfFormatado, formatarMatricula, pode, QUEM_ATRIBUI, semear } from "@erp/dominio";
 import * as r from "../src/servidor/rotas";
+import { BASE, entrarPelaApi, req } from "./ajudas-da-api";
 
-const BASE = "http://gestao.teste";
 let db: Banco;
 let unidadeId: number;
 const s = randomUUID().slice(0, 6);
 let n = 0;
 
-function req(caminho: string, metodo: string, cookie?: string, corpo?: unknown) {
-  const headers = new Headers();
-  if (cookie) headers.set("cookie", cookie);
-  if (corpo !== undefined) headers.set("content-type", "application/json");
-  return new Request(BASE + caminho, { method: metodo, headers, body: corpo === undefined ? undefined : JSON.stringify(corpo) });
-}
-
 /** Entra pela API (com o segundo fator, para quem exige). `login` pode ser a matrícula. */
-async function entrarComo(login: string, senha = SENHA_DE_TESTE): Promise<string> {
-  const e = await r.entrarNaSessao(req("/api/sessao", "POST", undefined, { login, senha }));
-  expect(e.status, login).toBe(200);
-  const cookie = (e.headers.get("set-cookie") ?? "").split(";")[0]!;
-  const corpo = (await e.json()) as { segundoFator: string; id: number };
-  if (corpo.segundoFator !== "pendente") return cookie;
-  await db.updateTable("usuario").set({ totp_segredo: null, totp_pendente: null, totp_ultimo_passo: null }).where("id", "=", corpo.id).execute();
-  const { segredo } = (await (await r.novoSegundoFator(req("/api/segundo-fator", "POST", cookie, {}))).json()) as { segredo: string };
-  const ok = await r.confirmarSegundo(req("/api/sessao/segundo-fator", "POST", cookie, { codigo: TOTP.generate({ secret: new TOTP({ secret: segredo }).secret }) }));
-  expect(ok.status).toBe(200);
-  return cookie;
-}
+const entrarComo = async (login: string, senha?: string) => (await entrarPelaApi(db, login, senha)).cookie;
 const loginDo = (cargo: string) => cargo.replace("_", ".");
 
 async function criar(cookie: string, cargo: string, cpf = cpfFicticio(), extra: Record<string, unknown> = {}) {

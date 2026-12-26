@@ -14,7 +14,6 @@ import {
   CARGOS,
   cpfFicticio, criarUsuario,
   desligarUsuario,
-  ErroDeRegra,
   fotoDaEquipe,
   fraseDaRecusaDoGatilho,
   pode,
@@ -25,6 +24,7 @@ import {
   type Ator,
   type Cargo,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -42,16 +42,6 @@ beforeAll(async () => {
   unidadeId = (await sql<{ id: number }>`SELECT id FROM site_unidade`.execute(db)).rows[0]!.id;
 });
 afterAll(() => db.destroy());
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 /** Uma pessoa fictícia nova, atendente na unidade do site. */
 async function pessoa(): Promise<number> {

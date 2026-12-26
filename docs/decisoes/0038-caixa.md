@@ -145,7 +145,8 @@ cortesia de um item fica repartido na proporção de todos (não só de quem
 consumiu o item); escolher quem paga pela lista de clientes da mesa (hoje é por nome; dois clientes
 do QR com o mesmo nome viram uma pessoa só); o resto dos centavos vai para os primeiros da lista na
 ordem em que o caixa os lista (não gira entre itens). Produto: a rota `/api/estacao/tickets` (fila das
-telas, 200 por vez, mais antigos primeiro) não filtra pelos tipos da tela; a tela real usa outra rota.
+telas, 200 por vez, mais antigos primeiro) não filtra pelos tipos da tela; a tela real usa outra rota (a de cima saiu em
+26/12/2026, faxina, item 52).
 
 ## Decisão: parte 4, desconto e conta do funcionário (migração 0047; RC-13 §3a)
 24. **Desconto de funcionário (15%, regra real da casa):** o caixa escolhe "Funcionário" no desconto e o

@@ -8,10 +8,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { turnosDoDiaTodo } from "../src/semente";
 import {
-  caixaDeAvisos, continuarNoTurno, criarAviso, mudarMargemDeTroca, verTurnos, cpfFicticio, criarUsuario, darCargo, enviarComunicado, entrar, ErroDeRegra, listarComunicados, marcarVistos,
+  caixaDeAvisos, continuarNoTurno, criarAviso, mudarMargemDeTroca, verTurnos, cpfFicticio, criarUsuario, darCargo, enviarComunicado, entrar, listarComunicados, marcarVistos,
   resolverAviso, SENHA_DE_TESTE, situacaoDoTurno, tirarCargo, trocarCargoAtivo, type Ator,
   abrirContagem, cancelarContagem, registrarEntrada, salvarIngrediente,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, comTurnosSoMeus, passarSegundoFator, prepararDados } from "./apoio";
 import { exigeSegundoFator } from "../src/permissoes";
 
@@ -25,16 +26,6 @@ beforeAll(async () => {
   ({ unidadeId } = await prepararDados(db));
 });
 afterAll(() => db.destroy());
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 let contador = 0;
 /** Pessoa nova, já dentro (sessão aberta = no turno). */

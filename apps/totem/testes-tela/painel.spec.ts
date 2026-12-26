@@ -81,6 +81,48 @@ test("H96: o símbolo do app aparece só nas senhas feitas pelo app, nas duas co
   await semEstourar(page);
 });
 
+test("balcão (ideia 28): o pedido feito com a equipe tem o próprio símbolo, nas duas colunas, sem cobrir o número", async ({ page }) => {
+  await abrirPainel(page);
+  // Ao abrir, nenhum pedido do balcão.
+  await expect(page.locator(".senha-tv-balcao")).toHaveCount(0);
+  // 31 s: a 051 (Comer aqui) e a 052 (Levar), feitas com a equipe, entram na cozinha.
+  await andar(page, 31_000);
+  for (const s of ["051", "052"]) {
+    await expect(senha(preparando(page), s).getByRole("img", { name: "Pedido com a equipe" })).toBeVisible();
+    await expect(senha(preparando(page), s)).toHaveAttribute("data-origem", "balcao");
+    await expect(senha(preparando(page), s)).toHaveAttribute("aria-label", /pedido com a equipe/);
+    // Não é o símbolo do app.
+    await expect(senha(preparando(page), s).locator(".senha-tv-app")).toHaveCount(0);
+  }
+  await expect(senha(preparando(page), "051")).toHaveAttribute("aria-label", "Senha 051, Elisa, pedido com a equipe");
+  await semEstourar(page);
+  // 121 s: as duas ficam prontas (com a 049) e o símbolo vai junto, no canto do cartão.
+  await andar(page, 87_000);
+  await andar(page, 3_000);
+  await expect(senha(pronto(page), "052")).toBeVisible();
+  await expect(senha(pronto(page), "051").getByRole("img", { name: "Pedido com a equipe" })).toBeVisible();
+  await expect(senha(pronto(page), "052").getByRole("img", { name: "Pedido com a equipe" })).toBeVisible();
+  await expect(senha(pronto(page), "052")).toHaveAttribute("aria-label", "Senha 052, pedido com a equipe, Retire no caixa");
+  // Os três tipos lado a lado: totem sem símbolo, app com o do app, balcão com o do balcão.
+  await expect(senha(pronto(page), "049").locator(".senha-tv-origem")).toHaveCount(0);
+  await expect(senha(pronto(page), "048").getByRole("img", { name: "Pedido pelo app" })).toBeVisible();
+  // O símbolo é desenho com as cores do tema (nenhuma imagem de fora) e não escreve "balcão" na tela.
+  await expect(page.locator("body")).not.toContainText(/balc[aã]o/i);
+  await semEstourar(page);
+});
+
+test("balcão (ideia 28): no painel cheio e no cartão enxuto o símbolo também aparece e cabe", async ({ page }) => {
+  await abrirPainel(page, "?simular=cheio");
+  await expect(pronto(page).getByRole("img", { name: "Pedido com a equipe" }).first()).toBeVisible();
+  await expect(preparando(page).getByRole("img", { name: "Pedido com a equipe" }).first()).toBeVisible();
+  await semEstourar(page);
+  await abrirPainel(page, "?senhas=30");
+  await expect(pronto(page).locator(".senhas")).toHaveAttribute("data-nivel", "compacto");
+  await expect(pronto(page).getByRole("img", { name: "Pedido com a equipe" }).first()).toBeVisible();
+  await expect(preparando(page).getByRole("img", { name: "Pedido com a equipe" }).first()).toBeVisible();
+  await semEstourar(page);
+});
+
 /**
  * Nada passa do cartão nem da TV: textos e símbolos dentro do cartão, etiqueta numa linha (duas no cartão grande), cartões
  * dentro da coluna, símbolo do app longe do número, número da senha com pelo menos 60 px (H99).
@@ -101,7 +143,8 @@ async function semEstourar(page: Page) {
       if (r.height > limite) ruins.push(`etiqueta alta demais: ${el.textContent}`);
     }
     const cruza = (a: DOMRect, b: DOMRect) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-    for (const img of document.querySelectorAll<HTMLElement>(".senha-tv-app")) {
+    // O símbolo da origem: o do app (H96) e o do balcão (ideia 28).
+    for (const img of document.querySelectorAll<HTMLElement>(".senha-tv-origem")) {
       const cartao = img.closest(".senha-tv")!;
       const r = img.getBoundingClientRect();
       const c = cartao.getBoundingClientRect();

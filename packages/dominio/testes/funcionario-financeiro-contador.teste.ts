@@ -23,7 +23,6 @@ import {
   criarUsuario,
   darCargo,
   enviarRodada,
-  ErroDeRegra,
   extratoDoFuncionario,
   lancarItem,
   QUEM_DIGITA_O_CODIGO_NA_CONTA,
@@ -38,6 +37,7 @@ import {
   type Ator,
   type Cargo,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, cargoDeDadoAntigo, codigoAgora, prepararDados, segredoDoTeste } from "./apoio";
 
 let db: Banco;
@@ -51,16 +51,6 @@ let tipo: number;
 const sufixo = randomUUID().slice(0, 6);
 let n = 0;
 const ch = () => `teste-finc-${sufixo}-${++n}`;
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 async function pedidoEnviado(preco = 4000) {
   const { pedidoId } = await abrirPedido(db, atendente, { tipo: "balcao" });
