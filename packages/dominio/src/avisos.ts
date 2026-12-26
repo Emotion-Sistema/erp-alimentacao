@@ -12,6 +12,7 @@
 import { sql, type Banco } from "@erp/banco";
 import { z } from "zod";
 import { auditar } from "./auditoria";
+import { CONTAGEM_ABERTA } from "./contagem-aberta";
 import { auditarSemQuem } from "./entrada-limite";
 import { CIENCIA_MAXIMO, CIENCIA_MINIMO, comoSaiDoAviso, destinoDoAviso, MINUTOS_PARA_DESFAZER } from "./central-de-alertas-comum";
 import { caixasCegos, leitorDoCaixa } from "./caixa-cego";
@@ -238,7 +239,7 @@ export async function caixaDeAvisos(db: Banco, ator: Ator | null, filtro: { ante
         sql<boolean>`NOT EXISTS (
           SELECT 1 FROM estoque_contagem c JOIN estoque_contagem_item ci ON ci.contagem_id = c.id
           WHERE ci.item_id::text = a.dados->>'itemId' AND c.area = a.dados->>'area'
-            AND NOT EXISTS (SELECT 1 FROM estoque_contagem_fim f WHERE f.contagem_id = c.id))`,
+            AND ${CONTAGEM_ABERTA})`,
       ),
     )
     .orderBy("a.id", "desc")

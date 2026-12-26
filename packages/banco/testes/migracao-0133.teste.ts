@@ -11,6 +11,8 @@ import { FUNCOES_DA_SESSAO_DA_LOJA } from "../src/papeis-regras";
 import { bancoDaMigracao, calado } from "./apoio";
 
 const { URL, q, idaSoDela: ida } = bancoDaMigracao("0133");
+/** As funções da sessão da loja como eram na 0133 (a 0143 trocou loja_na_entrega_da_conta pela que recebe o resumo do telefone). */
+const DA_SESSAO_NA_0133 = FUNCOES_DA_SESSAO_DA_LOJA.map((f) => (f === "loja_na_entrega_da_conta(integer, bytea)" ? "loja_na_entrega_da_conta(integer)" : f));
 
 const TABELAS = ["cliente_conta", "cliente_dados", "cliente_sessao", "clube_membro_alergia", "clube_membro_dados"];
 /** O que a loja pode em cada tabela (e na coluna do fim da sessão). */
@@ -54,9 +56,9 @@ describe("migração 0133: os dados pessoais só pela sessão; ida, volta (devol
       `SELECT p.oid::regprocedure::text AS f, p.prosecdef AS definer, p.proconfig AS config, has_function_privilege('public', p.oid, 'EXECUTE') AS publico,
          has_function_privilege('erp_app', p.oid, 'EXECUTE') AS app, has_function_privilege('erp_worker', p.oid, 'EXECUTE') AS worker
        FROM pg_proc p WHERE p.oid = ANY($1::regprocedure[]) ORDER BY 1`,
-      [FUNCOES_DA_SESSAO_DA_LOJA],
+      [DA_SESSAO_NA_0133],
     );
-    expect(permissoes).toHaveLength(FUNCOES_DA_SESSAO_DA_LOJA.length);
+    expect(permissoes).toHaveLength(DA_SESSAO_NA_0133.length);
     for (const p of permissoes) expect(p, p.f).toEqual({ f: p.f, definer: true, config: ["search_path=pg_catalog, public, pg_temp"], publico: false, app: false, worker: false });
     // O gatilho: a sessão só ganha o fim.
     const conta = (await q<{ id: number }>("INSERT INTO cliente_conta DEFAULT VALUES RETURNING id"))[0]!.id;
@@ -77,6 +79,6 @@ describe("migração 0133: os dados pessoais só pela sessão; ida, volta (devol
     // 3. Ida de novo.
     await ida();
     expect(await daLoja()).toEqual(["cliente_conta:SELECT", "cliente_sessao:SELECT"]);
-    expect(await funcoes()).toHaveLength(FUNCOES_DA_SESSAO_DA_LOJA.length + 3);
+    expect(await funcoes()).toHaveLength(DA_SESSAO_NA_0133.length + 3);
   });
 });

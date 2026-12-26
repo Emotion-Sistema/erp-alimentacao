@@ -48,6 +48,7 @@ import { calcularPrecosDosItens, type PrecoCalculado } from "./preco-do-item";
 import { JANELA_HORAS } from "./producao-entrega";
 import { itensDaUnidade, nomesDasMesas, nomesParaTextoGravado, PRAZO_PADRAO_S, quantasValem, rotuloDoPedido, type LinhaDoItem } from "./producao-telas";
 import { exigir, type Ator } from "./sessao";
+import { naoDesfeito } from "./toque-que-vale";
 import { validar } from "./validar";
 
 export * from "./estimativa-comum";
@@ -587,13 +588,13 @@ export async function calcularTemposMedidos(db: Banco, opcoes: { forcar?: boolea
         JOIN produto pr ON pr.id = i.produto_id
         -- Só itens de 1 unidade: um lote de 3 tocado de uma vez não é o tempo de um.
         WHERE e.situacao = 'preparo' AND e.em > now() - make_interval(days => ${MEDIR_DIAS}) AND pr.tempo_preparo_min IS NOT NULL AND i.quantidade = 1
-          AND NOT EXISTS (SELECT 1 FROM producao_item_evento d WHERE d.desfaz = e.id)
+          AND ${naoDesfeito("e")}
         ORDER BY e.ticket_item_id, e.id DESC
       ), medida AS (
         SELECT x.produto_id, x.unidade_id, x.em,
           extract(epoch FROM (
             SELECT min(f.em) FROM producao_item_evento f WHERE f.ticket_item_id = x.ticket_item_id AND f.situacao = 'pronto' AND f.id > x.id
-              AND NOT EXISTS (SELECT 1 FROM producao_item_evento d WHERE d.desfaz = f.id)) - x.em) AS s,
+              AND ${naoDesfeito("f")}) - x.em) AS s,
           x.tempo_preparo_min
         FROM inicio x
       ), amostra AS (
@@ -747,7 +748,7 @@ async function avisarAreaAtrasada(db: Banco, ro: RodadaAcompanhada, e: Estimativ
       SELECT max(v.em) AS em FROM producao_ticket t JOIN tipo_producao tp ON tp.id = t.tipo_producao_id
       JOIN producao_ticket_item i ON i.ticket_id = t.id
       JOIN LATERAL (SELECT x.em FROM producao_item_evento x WHERE x.ticket_item_id = i.id AND x.situacao = 'pronto'
-                    AND NOT EXISTS (SELECT 1 FROM producao_item_evento d WHERE d.desfaz = x.id) ORDER BY x.id DESC LIMIT 1) v ON true
+                    AND ${naoDesfeito("x")} ORDER BY x.id DESC LIMIT 1) v ON true
       WHERE t.rodada_id = ${ro.rodada_id} AND tp.area = ANY(${prontas}::text[])`.execute(db)
   ).rows[0]?.em;
   if (!desde || c.agora.getTime() - desde.getTime() < c.config.areaAtrasoS * 1000) return 0;
@@ -828,7 +829,7 @@ export async function relatorioDosTempos(db: Banco, ator: Ator | null, dados: un
         -- Cada item que ainda vale (não tirado por inteiro): quando ficou pronto pela primeira vez (sem desfeito).
         SELECT t.rodada_id,
           (SELECT min(x.em) FROM producao_item_evento x WHERE x.ticket_item_id = i.id AND x.situacao = 'pronto'
-             AND NOT EXISTS (SELECT 1 FROM producao_item_evento y WHERE y.desfaz = x.id)) AS pronto_em
+             AND ${naoDesfeito("x")}) AS pronto_em
         FROM producao_ticket t JOIN producao_ticket_item i ON i.ticket_id = t.id JOIN pedido_item pi ON pi.id = i.pedido_item_id
         WHERE t.rodada_id IN (SELECT rodada_id FROM r)
           AND coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = pi.id), 0) < pi.quantidade

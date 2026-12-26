@@ -49,6 +49,11 @@ termine com: `👉 Para publicar, envie: Publique tudo`.
    5 envios por hora NO TOTAL (o teto por endereço do banco vira o teto da cidade inteira). O log do site diz "sem
    CONFIAR_PROXY=1" uma vez. Confira no compose da produção e, depois de publicar, que dois pedidos de orçamento de teste
    de aparelhos diferentes chegam ao sino.
+   **Aparelho liberado pelo QR do sócio (decisão 0075, resposta do responsável de 26/12):** a produção vai ao ar com
+   "Exigir aparelho liberado" LIGADO. Só vale depois que as duas partes (banco e telas) estiverem na `main`. Antes de
+   publicar, confira que pelo menos o celular de um sócio está liberado (senão ninguém entra; o caminho de socorro é
+   `erp liberar-aparelho <login>` no servidor) e, depois de publicar, que a chave está ligada na produção. Se a chave
+   estiver desligada, ligue só com o responsável por perto para liberar o celular dele, e confirme com ele.
 2. **Listar** em linguagem simples o que vai entrar no ar (diferença entre `producao` e `main`).
 3. **Publicar:** atualizar a branch `producao` com a `main` e enviar. O GitHub Actions
    faz a implantação no servidor com as credenciais guardadas no GitHub. Você nunca usa

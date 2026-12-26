@@ -49,6 +49,7 @@ import { CARGOS_QUE_LIBERAM } from "./pedidos";
 import { NOME_DO_CARGO, pode, type Acao, type Cargo } from "./permissoes";
 import { resultadoDaSorveteria } from "./sorveteria-leitura";
 import { exigir, type Ator } from "./sessao";
+import { naoDesfeito } from "./toque-que-vale";
 
 export * from "./painel-hoje-comum";
 
@@ -215,7 +216,7 @@ async function tempoDePreparo(db: Banco, unidadeId: number, i: IntervalosDoPaine
       FROM (
         SELECT t.id AS ticket_id, r.enviada_em,
           (SELECT min(e.em) FROM producao_item_evento e WHERE e.ticket_item_id = ti.id AND e.situacao = 'pronto'
-             AND NOT EXISTS (SELECT 1 FROM producao_item_evento d WHERE d.desfaz = e.id)) AS pronto_em
+             AND ${naoDesfeito("e")}) AS pronto_em
         FROM producao_ticket t
         JOIN pedido_rodada r ON r.id = t.rodada_id
         JOIN pedido p ON p.id = r.pedido_id

@@ -21,6 +21,7 @@ import {
   type Ator,
 } from "../src/index";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
+import { desligarGatilhoDoAviso, religarGatilhoDoAviso } from "./aviso-trava";
 
 let db: Banco;
 let gerente: Ator;
@@ -55,10 +56,10 @@ async function avisosDe(ingredienteId: number, tipo?: string) {
 /** Só no teste: o aviso nasceu `minutos` atrás e vale por mais uma hora (o turno real da hora do teste não importa). */
 async function envelhecer(ids: string[], minutos: number, valeMaisMinutos = 60) {
   await db.transaction().execute(async (trx) => {
-    await sql`ALTER TABLE aviso DISABLE TRIGGER aviso_so_insercao`.execute(trx);
+    await desligarGatilhoDoAviso(trx);
     await sql`UPDATE aviso SET criado_em = now() - make_interval(secs => ${Math.round(minutos * 60)}), expira_em = now() + make_interval(mins => ${valeMaisMinutos})
       WHERE id = ANY(${ids}::bigint[])`.execute(trx);
-    await sql`ALTER TABLE aviso ENABLE TRIGGER aviso_so_insercao`.execute(trx);
+    await religarGatilhoDoAviso(trx);
   });
 }
 

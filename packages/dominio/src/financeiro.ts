@@ -716,12 +716,15 @@ export const CARGOS_DO_AVISO_DA_CONTA = ["dono", "gerente_geral", "administrador
  */
 export async function avisarContasDosFuncionarios(db: Banco): Promise<{ avisados: number }> {
   const limite = await limiteDoAvisoDaConta(db);
+  // Quem já foi avisado desde a última quitação nem entra na lista (a volta é a cada 5 minutos); a conferência que vale é a
+  // de dentro da trava, em avisarUm.
   const acima = (
-    await sql<{ f: number; saldo: string; desde: number }>`
+    await sql<{ f: number }>`
       WITH m AS (${movimentosDaConta})
-      SELECT m.f, sum(m.v)::text AS saldo,
-        coalesce((SELECT max(q.id) FROM funcionario_conta_quitacao q WHERE q.funcionario_id = m.f), 0) AS desde
-      FROM m GROUP BY m.f HAVING sum(m.v) > ${limite}`.execute(db)
+      SELECT m.f FROM m GROUP BY m.f
+      HAVING sum(m.v) > ${limite}
+        AND NOT EXISTS (SELECT 1 FROM funcionario_conta_aviso a WHERE a.funcionario_id = m.f
+          AND a.desde_quitacao_id = coalesce((SELECT max(q.id) FROM funcionario_conta_quitacao q WHERE q.funcionario_id = m.f), 0))`.execute(db)
   ).rows;
   let avisados = 0;
   const erros = new ItensComErro();
