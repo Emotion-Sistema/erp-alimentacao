@@ -18,8 +18,6 @@ export const NOME_DA_FORMA_NA_ENTREGA: Readonly<Record<FormaNaEntrega, string>> 
 
 /** O troco que o motoboy leva ou devolve num pedido (H63): no máximo R$ 200,00. */
 export const TROCO_MAXIMO_CENTAVOS = 20_000;
-/** O padrão da casa (H62): pedidos de até R$ 150,00 e a conta com ao menos 1 pedido concluído antes. */
-export const NA_ENTREGA_PADRAO = { maximoCentavos: 15_000, pedidosAntes: 1 } as const;
 /** Os limites que os sócios podem escolher (o banco confere os mesmos). */
 export const NA_ENTREGA_LIMITES = { maximoMin: 1_000, maximoMax: 100_000, pedidosAntesMax: 20 } as const;
 

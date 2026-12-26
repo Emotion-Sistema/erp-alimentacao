@@ -18,14 +18,9 @@ import {
   type TipoDeFonteDaSorveteria,
   type VersaoDoDiaDaSorveteria,
 } from "./sorveteria-comum";
+import { validar } from "./validar";
 
 export const ALVO = { tipo: "sorveteria_dia" } as const;
-
-export function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const r = esquema.safeParse(dados);
-  if (!r.success) throw new ErroDeRegra("dados_invalidos", [...new Set(r.error.issues.map((i) => i.message))].join(" "));
-  return r.data;
-}
 
 /**
  * O dia de hoje da loja (no fuso dela) e o mais antigo que ainda se lança (hoje − 31). `agora` só para testes (relógio

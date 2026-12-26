@@ -21,9 +21,9 @@ import { autorizacaoDoCaixa, conferirQuemAutoriza, dinheiroEsperado, sessaoAbert
 import { consumirAutorizacao } from "./caixa-autorizacao";
 import { vigiarDescontoOuEstorno } from "./caixa-vigia";
 import { cargosVigentes, conferirLoginESenha } from "./sessao";
-import { exigeSegundoFator, QUEM_TEM_SEGUNDO_FATOR } from "./permissoes";
+import { CARGOS_DA_CONTA_COM_CODIGO, ehContadorExterno, exigeSegundoFator, QUEM_NAO_USA_A_CONTA } from "./permissoes";
 import { saldoDoFuncionario } from "./caixa-funcionario";
-import { temDescontoDeFuncionario } from "./funcionario-desconto";
+import { CONTADOR_NAO_E_FUNCIONARIO, temDescontoDeFuncionario } from "./funcionario-desconto";
 import { conferirCodigoDoAutenticador } from "./segundo-fator";
 import {
   clubeDaMesaEhMaior,
@@ -863,7 +863,11 @@ const esquemaReceber = z
       .transform((s) => s.trim())
       .pipe(z.string().regex(/^[0-9A-Za-z-]{4,40}$/, "Número do comprovante: de 4 a 40 letras ou números."))
       .optional(),
-    funcionario: z.object({ login: z.string(), senha: z.string() }, { error: "Identificação do funcionário inválida." }).strict().optional(),
+    // O financeiro digita também o código do celular (decisão 0041, item 9).
+    funcionario: z
+      .object({ login: z.string(), senha: z.string(), codigo: z.string().max(20, "Código do autenticador inválido.").optional() }, { error: "Identificação do funcionário inválida." })
+      .strict()
+      .optional(),
     pagador: z
       .string()
       .transform((v) => v.trim())
@@ -909,7 +913,9 @@ export async function receberPagamento(db: Banco, ator: Ator | null, dados: unkn
     return calcularConta(db, d.pedidoId);
   }
   const sessaoId = await sessaoDoCaixa(db, quem);
-  const funcionario = d.funcionario ? await identificarFuncionario(db, quem, d.funcionario, { operacao: "conta_funcionario", pedidoId: d.pedidoId }) : null;
+  const funcionario = d.funcionario
+    ? await identificarFuncionario(db, quem, { login: d.funcionario.login, senha: d.funcionario.senha }, { operacao: "conta_funcionario", pedidoId: d.pedidoId }, { codigo: d.funcionario.codigo })
+    : null;
   await db.transaction().execute(async (trx) => {
     const p = await travar(trx, quem.unidadeId, d.pedidoId);
     const junto = (await sql<{ por: number; pedido_id: number }>`SELECT por, pedido_id FROM pedido_pagamento WHERE chave = ${d.chave}`.execute(trx)).rows[0];
@@ -1279,15 +1285,18 @@ export const FUNCIONARIO_SEM_DESCONTO = (nome: string) =>
  * controle de tentativas). Precisa estar ativo, com cargo vigente na empresa, e não ser o operador do
  * caixa (ninguém aplica na própria compra: outro caixa lança).
  * Desconto de funcionário (decisão 0062): quem decide é a chave "Desconto de funcionário" do cadastro, para todos os
- * cargos (a regra única do banco). Sócios e administrador têm segundo fator: a senha sozinha não basta (decisão 0041,
- * item 6), então digitam também o código do aplicativo autenticador. A conta de funcionário continua sem eles.
+ * cargos (a regra única do banco). Quem tem segundo fator digita também o código do aplicativo autenticador: a senha
+ * sozinha não basta (decisão 0041, item 6).
+ * Conta de funcionário: o financeiro usa com a senha e o código (decisão 0041, item 9); sócios, administrador e
+ * programador continuam sem ela.
+ * O contador (mesmo com outro cargo junto, de dado antigo) não tem nem um nem outro: é de empresa terceirizada (item 9).
  */
 export async function identificarFuncionario(
   db: Banco,
   quem: Ator & { unidadeId: number },
   dados: unknown,
   contexto: Record<string, unknown>,
-  opcoes: { desconto?: { codigo: string | undefined } } = {},
+  opcoes: { desconto?: { codigo: string | undefined }; codigo?: string | undefined } = {},
 ): Promise<{ id: number; nome: string }> {
   let u: { id: number; nome: string };
   try {
@@ -1299,6 +1308,11 @@ export async function identificarFuncionario(
   if (u.id === quem.usuarioId) throw new ErroDeRegra("sem_permissao", "Ninguém aplica na própria compra: chame outro caixa para lançar.");
   const cargos = await cargosVigentes(db, u.id);
   if (cargos.length === 0) throw new ErroDeRegra("sem_permissao", "Funcionário sem cargo ativo: o desconto e a conta não valem.");
+  const cods = cargos.map((c) => c.cargo);
+  if (ehContadorExterno(cods)) {
+    await auditar(db, { usuarioId: quem.usuarioId, acao: "caixa.operar", resultado: "recusado", alvoTipo: "usuario", alvoId: u.id, detalhes: { ...contexto, motivo: "contador_externo" }, ip: quem.ip });
+    throw new ErroDeRegra("sem_permissao", CONTADOR_NAO_E_FUNCIONARIO(u.nome));
+  }
   if (opcoes.desconto) {
     if (!(await temDescontoDeFuncionario(db, u.id))) {
       await auditar(db, { usuarioId: quem.usuarioId, acao: "caixa.operar", resultado: "recusado", alvoTipo: "usuario", alvoId: u.id, detalhes: { ...contexto, motivo: "sem_desconto" }, ip: quem.ip });
@@ -1308,11 +1322,14 @@ export async function identificarFuncionario(
       await conferirCodigoDoAutenticador(db, u.id, opcoes.desconto.codigo, { contexto, ip: quem.ip, pedidoPor: quem.usuarioId });
     return u;
   }
-  // Na conta de funcionário (não no desconto), quem entra com o código do celular (CARGOS_COM_SEGUNDO_FATOR) continua fora:
-  // a senha sozinha não basta para eles (decisão 0041, item 6). Desde 26/12/2026 isso inclui o financeiro e o contador
-  // (item 9); se eles devem usar a conta, é pergunta ao responsável (revisão do PR 473, M1): o comportamento não mudou.
-  if (exigeSegundoFator(cargos.map((c) => c.cargo)))
-    throw new ErroDeRegra("sem_permissao", `Quem entra com segundo fator, o código do celular (${QUEM_TEM_SEGUNDO_FATOR}), ainda não usa a conta de funcionário (a senha sozinha não basta).`);
+  // Na conta de funcionário, quem entra com o código do celular: o financeiro usa com a senha e o código (decisão 0041,
+  // item 9: "Ok quanto a 6 números do celular além da senha"); os outros cargos com segundo fator (sócios, administrador,
+  // programador) continuam sem a conta, mesmo se tiverem também o de financeiro.
+  if (exigeSegundoFator(cods)) {
+    if (cods.some((c) => exigeSegundoFator([c]) && !(CARGOS_DA_CONTA_COM_CODIGO as readonly string[]).includes(c)))
+      throw new ErroDeRegra("sem_permissao", `Quem entra com o código do celular como ${QUEM_NAO_USA_A_CONTA} ainda não usa a conta de funcionário.`);
+    await conferirCodigoDoAutenticador(db, u.id, opcoes.codigo, { contexto, ip: quem.ip, pedidoPor: quem.usuarioId });
+  }
   return u;
 }
 

@@ -435,6 +435,9 @@ test("desconto de funcionário, conta do funcionário e quitação no caixa", as
   await janela.getByRole("button", { name: "Aplicar" }).click();
   await expect(janela.getByText(/Desconto de funcionário \(15%\)/)).toBeVisible();
   await janela.getByRole("button", { name: "Conta do funcionário", exact: true }).click();
+  // Decisão 0041, item 9: o campo dos 6 números do celular (só o financeiro digita; a atendente deixa em branco).
+  await expect(janela.getByTestId("codigo-autenticador-conta")).toBeVisible();
+  await expect(janela.getByText("Código do celular (só financeiro)", { exact: true })).toBeVisible();
   await janela.getByTestId("login-funcionario").fill("atendente");
   await janela.getByTestId("senha-funcionario").fill("senha-de-teste-123");
   await janela.getByTestId("confirmar-receber").click();
