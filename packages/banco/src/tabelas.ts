@@ -107,6 +107,8 @@ export interface SessaoTabela {
   turno_ate: Instante | null; // "Continuo no turno": vale até o fim deste turno
   /** O aparelho conhecido de onde a sessão nasceu (migração 0145): revogar o aparelho encerra a sessão. */
   aparelho_id: Generated<string | null>;
+  /** O aparelho LIBERADO em que a sessão está (migração 0145; marcado uma vez): revogá-lo encerra a sessão. */
+  aparelho_liberado_id: Generated<string | null>;
 }
 
 export interface EstacaoTabela {

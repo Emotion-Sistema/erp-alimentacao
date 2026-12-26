@@ -431,6 +431,7 @@ export async function entrar(
         agente: origem.agente?.slice(0, 300) ?? null,
         cargo_ativo: cargos[0]?.cargo ?? null,
         aparelho_id: aparelho.aparelhoId,
+        aparelho_liberado_id: aparelho.liberado ? aparelho.aparelhoId : null,
       })
       .execute();
     await auditar(trx, { usuarioId: usuario.id, acao: "sessao.entrar", resultado: "permitido", detalhes: { cargoAtivo: cargos[0]?.cargo ?? null, via: usuario.via }, ip: origem.ip });

@@ -156,10 +156,25 @@ CREATE TRIGGER aparelho_portao_sem_truncate BEFORE TRUNCATE ON aparelho_portao F
 INSERT INTO aparelho_portao (exigir, motivo)
   VALUES (false, 'Início (migração 0145): em preparação. Libere os aparelhos e depois ligue "Exigir aparelho liberado" em Configurações.');
 
--- 4. A sessão guarda de que aparelho veio.
+-- 4. A sessão guarda de que aparelho veio (`aparelho_id`, gravado ao nascer e nunca mudado) e em que aparelho LIBERADO ela
+--    está (`aparelho_liberado_id`: ao nascer, o de origem, se ele é liberado; ou marcado uma vez, depois, por "Liberar este
+--    aparelho" ou por ligar o portão, no aparelho que quem pediu provou ter). Revogar o aparelho liberado encerra as sessões
+--    dele; ligar o portão encerra as que não estão em aparelho liberado (revisão do PR 574, L5: a origem não se reescreve).
 ALTER TABLE sessao ADD COLUMN aparelho_id bigint REFERENCES aparelho_conhecido(id);
+ALTER TABLE sessao ADD COLUMN aparelho_liberado_id bigint REFERENCES aparelho_conhecido(id);
 -- Serve à revogação (as sessões abertas do aparelho) e à lista (a última entrada de cada aparelho).
-CREATE INDEX sessao_aparelho ON sessao (aparelho_id, criada_em) WHERE aparelho_id IS NOT NULL;
+CREATE INDEX sessao_aparelho_liberado ON sessao (aparelho_liberado_id, criada_em) WHERE aparelho_liberado_id IS NOT NULL;
+CREATE FUNCTION sessao_aparelho_nao_muda() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF NEW.aparelho_id IS DISTINCT FROM OLD.aparelho_id THEN
+    RAISE EXCEPTION 'Sessão: o aparelho de origem não muda (RC-17).' USING ERRCODE = 'check_violation';
+  END IF;
+  IF OLD.aparelho_liberado_id IS NOT NULL AND NEW.aparelho_liberado_id IS DISTINCT FROM OLD.aparelho_liberado_id THEN
+    RAISE EXCEPTION 'Sessão: o aparelho liberado é marcado uma vez só.' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER sessao_aparelho_nao_muda BEFORE UPDATE OF aparelho_id, aparelho_liberado_id ON sessao FOR EACH ROW EXECUTE FUNCTION sessao_aparelho_nao_muda();
 
 -- 5. O worker não precisa de nada disto. A implantação reaplica as permissões (packages/banco/src/papeis-regras.ts), que
 --    repetem estes REVOKE e estreitam o que a gestão muda.

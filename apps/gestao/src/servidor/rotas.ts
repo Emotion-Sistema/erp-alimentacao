@@ -678,15 +678,20 @@ export const revogarOTotem = seguroComId(async (req, p) => json(await revogarTot
 // O código do QR vai só na resposta de quem gerou (sem cache). A leitura é pública (o aparelho novo ainda não entrou): limite
 // por minuto antes de tudo, corpo pequeno, a mesma recusa para todo erro, e a resposta só com o nome e o cookie novo.
 
-/** O endereço da gestão como o navegador de quem gerou o QR pediu (atrás do Caddy, o Host original). */
+/**
+ * O endereço da gestão que o QR abre: o configurado no servidor (ENDERECO_DA_GESTAO, no compose da homologação e do treino;
+ * revisão do PR 574, L8) ou, sem ele (desenvolvimento), o que o navegador de quem gerou pediu.
+ */
 function enderecoDaGestao(req: Request): string {
+  const fixo = process.env.ENDERECO_DA_GESTAO;
+  if (fixo && URL.canParse(fixo)) return new URL(fixo).origin;
   const url = new URL(req.url);
   const host = req.headers.get("host") || url.host;
   return `${process.env.NODE_ENV === "production" ? "https:" : url.protocol}//${host}`;
 }
 
 /** A tela de entrada pergunta: este aparelho está liberado, e "Exigir aparelho liberado" está ligado? Sem sessão. */
-export const verSituacaoDoAparelho = seguro(async (req) => json(await situacaoDoAparelho(obterBanco(), tokenDoAparelho(req))));
+export const verSituacaoDoAparelho = seguro(async (req) => json(await situacaoDoAparelho(obterBanco(), tokenDoAparelho(req), (await ator(req)) !== null)));
 
 /** O aparelho novo lê o QR (ou digita o código). Pública: o limite por minuto vem antes de ler o corpo. */
 export const lerQrDoAparelho = seguro(async (req) => {
@@ -721,7 +726,9 @@ export const novoQrDeAparelho = seguro(async (req) => {
 
 export const cancelarOQrDeAparelho = seguroComId(async (req, p) => json(await cancelarQrDoAparelho(obterBanco(), await ator(req), idDe(p), await corpoPequeno(req))));
 
-export const revogarOAparelho = seguroComId(async (req, p) => json(await revogarAparelho(obterBanco(), await ator(req), idDe(p), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
+export const revogarOAparelho = seguroComId(async (req, p) =>
+  json(await revogarAparelho(obterBanco(), await ator(req), idDe(p), await corpoJsonLimitado(req, 1024, "Dados inválidos."), { aparelho: tokenDoAparelho(req) })),
+);
 
 export const mudarOPortaoDosAparelhos = seguro(async (req) =>
   json(await mudarPortaoDosAparelhos(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."), { aparelho: tokenDoAparelho(req) })),

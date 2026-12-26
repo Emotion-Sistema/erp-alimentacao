@@ -37,8 +37,10 @@ import {
 import { ErroDeRegra } from "./erros";
 import { reservarParaDevolver, reservarTentativa } from "./limite-tentativa";
 import { semControle } from "./loja-online-esquemas";
-import { pode, type Cargo } from "./permissoes";
+import { CARGOS, NOME_DO_CARGO, pode, type Cargo } from "./permissoes";
 import { cargosVigentes, exigir, type Ator } from "./sessao";
+import { conferirCodigoDoAutenticador } from "./segundo-fator";
+import { cargoForaDaQuarentena, horasDaQuarentenaDoSocio } from "./socio-investidor";
 import { resumoComChave } from "./segredos";
 import { validar } from "./validar";
 import {
@@ -64,8 +66,13 @@ const LIBERAR = "aparelhos.liberar" as const;
 const GERENCIAR = "aparelhos.gerenciar" as const;
 /** Trava do portão: ligar ou desligar (exclusiva) e abrir sessão (compartilhada) não se cruzam. */
 const TRAVA_DO_PORTAO = "aparelho-portao";
-/** Quem recebe os avisos dos aparelhos no sino (H10): os sócios e o programador. */
-const QUEM_E_AVISADO: readonly Cargo[] = ["dono", "gerente_geral", "programador"];
+/**
+ * Quem recebe os avisos dos aparelhos no sino (H10): os sócios, o administrador (decisão da sessão principal, 26/12/2026,
+ * revisão do PR 574) e o programador.
+ */
+const QUEM_E_AVISADO: readonly Cargo[] = ["dono", "gerente_geral", "administrador", "programador"];
+/** Os cargos que liberam aparelho (os que têm `aparelhos.liberar`): para "o último aparelho de quem pode liberar". */
+const CARGOS_QUE_LIBERAM: readonly string[] = CARGOS.filter((c) => pode(c, LIBERAR));
 const iso = (d: Date | string) => new Date(d).toISOString();
 
 /** O resumo guardado do código: HMAC com a chave dos segredos (sem a chave, o banco não devolve o código). */
@@ -101,10 +108,19 @@ export async function aparelhoLiberado(db: Banco, token: string | null | undefin
   return r.rows[0] ?? null;
 }
 
-/** O que a tela de entrada pergunta (sem sessão): este aparelho está liberado, e o portão está ligado? */
-export async function situacaoDoAparelho(db: Banco, token: string | null | undefined): Promise<SituacaoDoAparelho> {
-  const [liberado, portao] = await Promise.all([aparelhoLiberado(db, token), portaoDosAparelhos(db)]);
-  return { liberado: !!liberado, nome: liberado?.nome ?? null, exigido: portao.exigir };
+/**
+ * O que a tela de entrada pergunta (sem sessão): este aparelho está liberado? Se o portão está ligado, só diz a quem já é
+ * conhecido (sessão válida ou cookie de um aparelho do banco, não revogado); a um estranho, `exigido` vem nulo, com o mesmo
+ * formato (revisão do PR 574, L8). A tela de entrada mostra o login e o campo do código nos dois casos.
+ */
+export async function situacaoDoAparelho(db: Banco, token: string | null | undefined, temSessao = false): Promise<SituacaoDoAparelho> {
+  const liberado = await aparelhoLiberado(db, token);
+  const conhecido =
+    temSessao ||
+    !!liberado ||
+    (aparelhoConhecido(token) &&
+      (await sql`SELECT 1 FROM aparelho_conhecido WHERE resumo = ${resumoGuardadoDoAparelho(token!)} AND revogado_em IS NULL`.execute(db)).rows.length > 0);
+  return { liberado: !!liberado, nome: liberado?.nome ?? null, exigido: conhecido ? (await portaoDosAparelhos(db)).exigir : null };
 }
 
 /** A recusa da entrada num aparelho não liberado: na auditoria até 20 vezes a cada 10 minutos por origem; 403 com a marca. */
@@ -163,6 +179,30 @@ async function exigirNaConta(db: Banco, ator: Ator | null, acao: typeof LIBERAR 
     throw new ErroDeRegra("sem_permissao", "Faça isso entrando com o seu usuário, no seu aparelho (não no tablet da cozinha).");
   }
   return a;
+}
+
+/**
+ * A quarentena do sócio investidor e do programador novos (H5 e H7 da decisão 0011; 24 h, ERP_QUARENTENA_SOCIO_HORAS)
+ * também vale para gerar o QR, revogar aparelho e desligar o portão (decisão da sessão principal, 26/12/2026, revisão do
+ * PR 574): uma conta recém-criada não abre a porta de aparelhos. Pelo cargo ATIVO, como as outras quarentenas. Fora da
+ * transação: a recusa fica na auditoria.
+ */
+async function conferirQuarentena(db: Banco, a: Ator, acao: typeof LIBERAR | typeof GERENCIAR, operacao: string): Promise<void> {
+  if (a.cargoAtivo !== "dono" && a.cargoAtivo !== "programador") return;
+  const horas = horasDaQuarentenaDoSocio();
+  if (await cargoForaDaQuarentena(db, a.usuarioId, a.cargoAtivo, horas)) return;
+  await auditar(db, { usuarioId: a.usuarioId, acao, resultado: "recusado", detalhes: { operacao, motivo: a.cargoAtivo === "dono" ? "socio_investidor_em_quarentena" : "programador_em_quarentena" }, ip: a.ip });
+  throw new ErroDeRegra(
+    "sem_permissao",
+    `Você recebeu o cargo de ${NOME_DO_CARGO[a.cargoAtivo]} há menos de ${horas} horas. Até completar ${horas} horas, você não gera QR de liberação, não revoga aparelho nem desliga "Exigir aparelho liberado".`,
+  );
+}
+
+/** A trava da pessoa e depois a do QR dela, nesta ordem em todo lugar (revisão do PR 574, L6). Dentro da transação. */
+async function travarQrDaPessoa(trx: Banco, usuarioId: number): Promise<{ nome: string; ativo: boolean } | undefined> {
+  const u = (await sql<{ nome: string; ativo: boolean }>`SELECT nome, ativo FROM usuario WHERE id = ${usuarioId} FOR UPDATE`.execute(trx)).rows[0];
+  await sql`SELECT pg_advisory_xact_lock(hashtext(${`aparelho-qr:${usuarioId}`}))`.execute(trx);
+  return u;
 }
 
 /** De onde vem a tentativa, para os limites e a auditoria: o aparelho da loja (cookie válido) ou o endereço. */
@@ -227,8 +267,9 @@ async function novoQr(trx: Banco, usuarioId: number, nome: string, via: "conta" 
 export async function gerarQrDoAparelho(db: Banco, ator: Ator | null, dados: unknown): Promise<QrDoAparelhoGerado> {
   const a = await exigirNaConta(db, ator, LIBERAR);
   const d = validar(esquemaNome, dados);
+  await conferirQuarentena(db, a, LIBERAR, "gerar_qr");
   return db.transaction().execute(async (trx) => {
-    await sql`SELECT pg_advisory_xact_lock(hashtext(${`aparelho-qr:${a.usuarioId}`}))`.execute(trx);
+    await travarQrDaPessoa(trx, a.usuarioId);
     if (!(await reservarTentativa(trx, [{ chave: `aqr:gerar:${a.usuarioId}`, maximo: QRS_DO_APARELHO_POR_HORA, janela: "hora" }])))
       throw new ErroDeRegra("bloqueado", "Muitos QR de liberação nesta hora. Use o último que você gerou ou espere um pouco.");
     const trocados = await encerrarAbertos(trx, a.usuarioId, "substituido", a.usuarioId);
@@ -251,7 +292,7 @@ export async function cancelarQrDoAparelho(db: Banco, ator: Ator | null, qrId: n
   const a = await exigirNaConta(db, ator, LIBERAR, { tipo: "aparelho_qr", id: qrId });
   validar(esquemaVazio, dados);
   return db.transaction().execute(async (trx) => {
-    await sql`SELECT pg_advisory_xact_lock(hashtext(${`aparelho-qr:${a.usuarioId}`}))`.execute(trx);
+    await travarQrDaPessoa(trx, a.usuarioId);
     const q = (
       await sql<{ id: string; aberto: boolean }>`
         SELECT id::text AS id, (usado_em IS NULL AND encerrado_em IS NULL) AS aberto FROM aparelho_qr
@@ -393,14 +434,19 @@ export async function liberarEsteAparelho(
 ): Promise<{ token: string; nome: string; aparelhoId: number }> {
   const a = await exigirNaConta(db, ator, LIBERAR);
   const d = validar(esquemaNome, dados);
-  const ja = await aparelhoLiberado(db, origem.aparelho);
-  if (ja) throw new ErroDeRegra("conflito", `Este aparelho já está liberado ("${ja.nome}").`);
   return db.transaction().execute(async (trx) => {
+    // As travas primeiro (o portão e a linha da sessão), e só então as conferências: dois toques ao mesmo tempo (o cookie
+    // ainda não chegou ao navegador) fazem UM aparelho; o segundo recebe a recusa (revisão do PR 574, L7).
     await sql`SELECT pg_advisory_xact_lock(hashtext(${TRAVA_DO_PORTAO}))`.execute(trx);
+    const sessao = (await sql<{ liberado: string | null }>`SELECT aparelho_liberado_id::text AS liberado FROM sessao WHERE id = ${a.sessaoId} FOR UPDATE`.execute(trx)).rows[0];
+    const ja = await aparelhoLiberado(trx, origem.aparelho);
+    if (ja) throw new ErroDeRegra("conflito", `Este aparelho já está liberado ("${ja.nome}").`);
     if ((await portaoDosAparelhos(trx)).exigir)
       throw new ErroDeRegra("conflito", "Com \"Exigir aparelho liberado\" ligado, um aparelho novo é liberado só pelo QR mostrado na conta de um sócio.");
+    if (sessao?.liberado) throw new ErroDeRegra("conflito", "Este aparelho acabou de ser liberado. Atualize a tela.");
     const novo = await criarAparelhoLiberado(trx, { porId: a.usuarioId, nome: d.nome, via: "este_aparelho", agente: origem.agente, tokenVindo: origem.aparelho });
-    await sql`UPDATE sessao SET aparelho_id = ${novo.id}::bigint WHERE id = ${a.sessaoId} AND revogada_em IS NULL`.execute(trx);
+    // A origem da sessão fica como nasceu (RC-17); só se marca, uma vez, o aparelho liberado em que ela está (L5).
+    await sql`UPDATE sessao SET aparelho_liberado_id = ${novo.id}::bigint WHERE id = ${a.sessaoId} AND revogada_em IS NULL AND aparelho_liberado_id IS NULL`.execute(trx);
     await sql`INSERT INTO aparelho_conhecido_pessoa (aparelho_id, usuario_id) VALUES (${novo.id}::bigint, ${a.usuarioId})`.execute(trx);
     await auditar(trx, { usuarioId: a.usuarioId, acao: LIBERAR, resultado: "permitido", alvoTipo: "aparelho", alvoId: novo.id, detalhes: { operacao: "liberar_este", nome: d.nome, trocado: novo.trocado }, ip: a.ip });
     await avisar(trx, `Aparelhos: ${a.nome} liberou o próprio aparelho "${d.nome}" (sem QR, em preparação), em ${quando.format(new Date())}. Se você não reconhece, revogue em Configurações, Aparelhos.`, "normal", {
@@ -435,13 +481,13 @@ export async function listarAparelhos(db: Banco, ator: Ator | null, origem: { ap
   }>`
     SELECT a.id::text AS id, a.nome, a.via, a.liberado_em, lp.nome AS liberado_por, a.agente,
       u.criada_em AS ultima_em, u.nome AS ultima_pessoa,
-      (SELECT count(*)::int FROM sessao s WHERE s.aparelho_id = a.id AND s.revogada_em IS NULL AND s.expira_em > now()) AS abertas,
+      (SELECT count(*)::int FROM sessao s WHERE s.aparelho_liberado_id = a.id AND s.revogada_em IS NULL AND s.expira_em > now()) AS abertas,
       a.resumo = ${meu} AS este, a.revogado_em, rp.nome AS revogado_por, a.motivo
     FROM aparelho_conhecido a
     JOIN usuario lp ON lp.id = a.liberado_por
     LEFT JOIN usuario rp ON rp.id = a.revogado_por
     LEFT JOIN LATERAL (
-      SELECT s.criada_em, x.nome FROM sessao s JOIN usuario x ON x.id = s.usuario_id WHERE s.aparelho_id = a.id ORDER BY s.criada_em DESC LIMIT 1
+      SELECT s.criada_em, x.nome FROM sessao s JOIN usuario x ON x.id = s.usuario_id WHERE s.aparelho_liberado_id = a.id ORDER BY s.criada_em DESC LIMIT 1
     ) u ON true
     WHERE a.liberado_em IS NOT NULL
     ORDER BY (a.revogado_em IS NULL) DESC, a.liberado_em DESC
@@ -467,26 +513,80 @@ export async function listarAparelhos(db: Banco, ator: Ator | null, origem: { ap
 }
 
 const esquemaRevogar = z
-  .object({ motivo: z.string({ error: "Diga por que está revogando (ex.: celular perdido)." }).trim().min(3, "Diga por que está revogando (ex.: celular perdido).").max(200, "O motivo tem no máximo 200 letras.") }, { error: "Dados inválidos." })
+  .object(
+    {
+      motivo: z.string({ error: "Diga por que está revogando (ex.: celular perdido)." }).trim().min(3, "Diga por que está revogando (ex.: celular perdido).").max(200, "O motivo tem no máximo 200 letras."),
+      confirmado: z.boolean().optional(),
+    },
+    { error: "Dados inválidos." },
+  )
   .strict();
 
 /**
- * Revoga o aparelho liberado: na hora, as sessões abertas nele acabam e ele não entra mais. Nada se apaga; revogado não volta
- * (para usar de novo, outro QR: é outro aparelho na lista).
+ * O aparelho liberado em que entra (ou entrou) alguém que pode liberar (sócio, administrador, programador, ativo e com o
+ * cargo): uma sessão dele naquele aparelho, ou o "Liberar este aparelho" que ele mesmo fez. `a` é o aparelho da consulta.
  */
-export async function revogarAparelho(db: Banco, ator: Ator | null, aparelhoId: number, dados: unknown): Promise<{ id: number; revogadoEm: string; sessoesEncerradas: number }> {
+const deQuemLibera = sql`(
+  EXISTS (SELECT 1 FROM sessao s JOIN usuario u ON u.id = s.usuario_id AND u.ativo
+          JOIN usuario_perfil p ON p.usuario_id = u.id AND p.removido_em IS NULL AND p.perfil_codigo = ANY(${[...CARGOS_QUE_LIBERAM]}::text[])
+          WHERE s.aparelho_liberado_id = a.id)
+  OR (a.via = 'este_aparelho' AND EXISTS (SELECT 1 FROM usuario u JOIN usuario_perfil p ON p.usuario_id = u.id AND p.removido_em IS NULL
+          AND p.perfil_codigo = ANY(${[...CARGOS_QUE_LIBERAM]}::text[]) WHERE u.id = a.liberado_por AND u.ativo)))`;
+
+export const ULTIMO_APARELHO_DE_QUEM_LIBERA =
+  'Este é o último aparelho liberado em que entra um sócio, o administrador ou o programador. Revogar agora deixaria todos de fora. Antes, libere outro aparelho seu com o QR (Configurações, Aparelhos). Se este aparelho foi perdido, desligue "Exigir aparelho liberado" ou use o comando erp liberar-aparelho no servidor.';
+export const REVOGAR_O_PROPRIO_APARELHO =
+  "Este é o aparelho em que você está agora. Revogar encerra a sua sessão na hora e este aparelho não entra mais. Confirme para revogar.";
+
+/**
+ * Revoga o aparelho liberado: na hora, as sessões abertas nele acabam e ele não entra mais. Nada se apaga; revogado não volta
+ * (para usar de novo, outro QR: é outro aparelho na lista). Revisão do PR 574, L3: com o portão ligado, o ÚLTIMO aparelho de
+ * quem pode liberar não é revogado (ninguém mais conseguiria liberar pela tela); revogar o próprio aparelho pede
+ * `confirmado: true`. A quarentena de sócio e programador novos vale aqui.
+ */
+export async function revogarAparelho(
+  db: Banco,
+  ator: Ator | null,
+  aparelhoId: number,
+  dados: unknown,
+  origem: { aparelho: string | null } = { aparelho: null },
+): Promise<{ id: number; revogadoEm: string; sessoesEncerradas: number }> {
   const a = await exigirNaConta(db, ator, GERENCIAR, { tipo: "aparelho", id: aparelhoId });
   const d = validar(esquemaRevogar, dados);
+  await conferirQuarentena(db, a, GERENCIAR, "revogar");
   return db.transaction().execute(async (trx) => {
-    const r = (
-      await sql<{ nome: string; revogado_em: Date }>`
-        UPDATE aparelho_conhecido SET revogado_em = now(), revogado_por = ${a.usuarioId}, motivo = ${d.motivo}
-        WHERE id = ${aparelhoId} AND liberado_em IS NOT NULL AND revogado_em IS NULL RETURNING nome, revogado_em`.execute(trx)
+    // A trava do portão: duas revogações ao mesmo tempo não deixam, juntas, ninguém de fora.
+    await sql`SELECT pg_advisory_xact_lock(hashtext(${TRAVA_DO_PORTAO}))`.execute(trx);
+    const alvo = (
+      await sql<{ nome: string; resumo: string; de_quem_libera: boolean }>`
+        SELECT a.nome, a.resumo, ${deQuemLibera} AS de_quem_libera FROM aparelho_conhecido a
+        WHERE a.id = ${aparelhoId} AND a.liberado_em IS NOT NULL AND a.revogado_em IS NULL FOR UPDATE`.execute(trx)
     ).rows[0];
-    if (!r) throw new ErroDeRegra("nao_encontrado", "Aparelho não encontrado ou já revogado.");
-    const encerradas = (await sql`UPDATE sessao SET revogada_em = now() WHERE aparelho_id = ${aparelhoId} AND revogada_em IS NULL RETURNING 1`.execute(trx)).rows.length;
-    await auditar(trx, { usuarioId: a.usuarioId, acao: GERENCIAR, resultado: "permitido", alvoTipo: "aparelho", alvoId: aparelhoId, detalhes: { operacao: "revogar", nome: r.nome, motivo: d.motivo, sessoesEncerradas: encerradas }, ip: a.ip });
-    await avisar(trx, `Aparelhos: ${a.nome} revogou o aparelho "${r.nome}" em ${quando.format(new Date())} (motivo: ${d.motivo}).`, "informativo", {
+    if (!alvo) throw new ErroDeRegra("nao_encontrado", "Aparelho não encontrado ou já revogado.");
+    const daSessao = (await sql<{ liberado: string | null }>`SELECT aparelho_liberado_id::text AS liberado FROM sessao WHERE id = ${a.sessaoId}`.execute(trx)).rows[0]?.liberado;
+    const proprio = daSessao === String(aparelhoId) || (aparelhoConhecido(origem.aparelho) && resumoGuardadoDoAparelho(origem.aparelho!) === alvo.resumo);
+    if (proprio && d.confirmado !== true) throw new ErroDeRegra("conflito", REVOGAR_O_PROPRIO_APARELHO, { confirmar: true });
+    if (alvo.de_quem_libera && (await portaoDosAparelhos(trx)).exigir) {
+      const outro = await sql`
+        SELECT 1 FROM aparelho_conhecido a WHERE a.id <> ${aparelhoId} AND a.liberado_em IS NOT NULL AND a.revogado_em IS NULL AND ${deQuemLibera} LIMIT 1`.execute(trx);
+      if (outro.rows.length === 0) throw new ErroDeRegra("conflito", ULTIMO_APARELHO_DE_QUEM_LIBERA, { ultimoAparelho: true });
+    }
+    const r = (
+      await sql<{ revogado_em: Date }>`
+        UPDATE aparelho_conhecido SET revogado_em = now(), revogado_por = ${a.usuarioId}, motivo = ${d.motivo}
+        WHERE id = ${aparelhoId} RETURNING revogado_em`.execute(trx)
+    ).rows[0]!;
+    const encerradas = (await sql`UPDATE sessao SET revogada_em = now() WHERE aparelho_liberado_id = ${aparelhoId} AND revogada_em IS NULL RETURNING 1`.execute(trx)).rows.length;
+    await auditar(trx, {
+      usuarioId: a.usuarioId,
+      acao: GERENCIAR,
+      resultado: "permitido",
+      alvoTipo: "aparelho",
+      alvoId: aparelhoId,
+      detalhes: { operacao: "revogar", nome: alvo.nome, motivo: d.motivo, sessoesEncerradas: encerradas, proprio },
+      ip: a.ip,
+    });
+    await avisar(trx, `Aparelhos: ${a.nome} revogou o aparelho "${alvo.nome}" em ${quando.format(new Date())} (motivo: ${d.motivo}).`, "informativo", {
       operacao: "revogado",
       aparelhoId,
       autorId: a.usuarioId,
@@ -500,6 +600,8 @@ const esquemaPortao = z
     {
       exigir: z.boolean({ error: "Diga se é para exigir aparelho liberado (sim ou não)." }),
       motivo: z.string().trim().max(200, "O motivo tem no máximo 200 letras.").optional(),
+      /** Desligar: os 6 números do aplicativo autenticador de quem desliga, na hora. */
+      codigo: z.string().max(12).optional(),
     },
     { error: "Dados inválidos." },
   )
@@ -507,8 +609,10 @@ const esquemaPortao = z
 
 /**
  * Liga ou desliga "Exigir aparelho liberado". Ligar: só de um aparelho liberado (quem liga não se tranca para fora); a sessão
- * de quem liga passa a ser deste aparelho, e as sessões abertas em aparelhos não liberados acabam na hora. Desligar: com o
- * motivo, e os sócios recebem um aviso urgente.
+ * de quem liga fica marcada neste aparelho, e as sessões abertas fora de aparelho liberado acabam na hora. Desligar
+ * (decisão da sessão principal, 26/12/2026, revisão do PR 574): com o motivo, o código do aplicativo autenticador de quem
+ * desliga, conferido de novo na hora, fora da quarentena de sócio e programador novos; os sócios, o administrador e o
+ * programador recebem um aviso urgente.
  */
 export async function mudarPortaoDosAparelhos(
   db: Banco,
@@ -518,7 +622,13 @@ export async function mudarPortaoDosAparelhos(
 ): Promise<{ exigir: boolean; sessoesEncerradas: number }> {
   const a = await exigirNaConta(db, ator, GERENCIAR);
   const d = validar(esquemaPortao, dados);
-  if (!d.exigir && (!d.motivo || d.motivo.length < 3)) throw new ErroDeRegra("dados_invalidos", "Diga por que está desligando (ex.: troca de todos os aparelhos).");
+  if (!d.exigir) {
+    if (!d.motivo || d.motivo.length < 3) throw new ErroDeRegra("dados_invalidos", "Diga por que está desligando (ex.: troca de todos os aparelhos).");
+    await conferirQuarentena(db, a, GERENCIAR, "desligar_portao");
+    if (d.codigo === undefined) throw new ErroDeRegra("dados_invalidos", "Para desligar, digite também os 6 números do aplicativo autenticador.", { pedirCodigo: true });
+    // Fora da transação: os erros do código contam e ficam na auditoria mesmo quando a mudança não acontece.
+    await conferirCodigoDoAutenticador(db, a.usuarioId, d.codigo, { contexto: { acao: "aparelhos.desligar_portao" }, ip: a.ip, pedidoPor: a.usuarioId });
+  }
   return db.transaction().execute(async (trx) => {
     await sql`SELECT pg_advisory_xact_lock(hashtext(${TRAVA_DO_PORTAO}))`.execute(trx);
     const atual = await portaoDosAparelhos(trx);
@@ -527,12 +637,13 @@ export async function mudarPortaoDosAparelhos(
     if (d.exigir) {
       const este = await aparelhoLiberado(trx, origem.aparelho);
       if (!este) throw new ErroDeRegra("conflito", "Libere este aparelho antes de ligar (senão você fica de fora).");
-      await sql`UPDATE sessao SET aparelho_id = ${este.id}::bigint WHERE id = ${a.sessaoId} AND revogada_em IS NULL`.execute(trx);
+      // A sessão de quem liga fica marcada neste aparelho (uma vez; a origem dela não muda: L5).
+      await sql`UPDATE sessao SET aparelho_liberado_id = ${este.id}::bigint WHERE id = ${a.sessaoId} AND revogada_em IS NULL AND aparelho_liberado_id IS NULL`.execute(trx);
       encerradas = (
         await sql`
           UPDATE sessao s SET revogada_em = now()
           WHERE s.revogada_em IS NULL AND s.expira_em > now()
-            AND NOT EXISTS (SELECT 1 FROM aparelho_conhecido x WHERE x.id = s.aparelho_id AND x.liberado_em IS NOT NULL AND x.revogado_em IS NULL)
+            AND NOT EXISTS (SELECT 1 FROM aparelho_conhecido x WHERE x.id = s.aparelho_liberado_id AND x.liberado_em IS NOT NULL AND x.revogado_em IS NULL)
           RETURNING 1`.execute(trx)
       ).rows.length;
     }
@@ -563,12 +674,12 @@ export async function gerarQrPeloServidor(db: Banco, login: string, nome = "Libe
   if (!/^[a-z0-9][a-z0-9._-]{0,99}$/.test(digitado) || !/[a-z]/.test(digitado)) throw new ErroDeRegra("dados_invalidos", "Informe o nome de usuário (login) da pessoa, por exemplo maria.silva.");
   const n = validar(textoDoNome, nome);
   return db.transaction().execute(async (trx) => {
-    const u = (await sql<{ id: number; nome: string; ativo: boolean }>`SELECT id, nome, ativo FROM usuario WHERE lower(login) = ${digitado} FOR UPDATE`.execute(trx)).rows[0];
-    if (!u) throw new ErroDeRegra("nao_encontrado", `Não há ninguém com o login "${digitado}".`);
+    const achado = (await sql<{ id: number }>`SELECT id FROM usuario WHERE lower(login) = ${digitado}`.execute(trx)).rows[0];
+    if (!achado) throw new ErroDeRegra("nao_encontrado", `Não há ninguém com o login "${digitado}".`);
+    const u = { id: achado.id, ...(await travarQrDaPessoa(trx, achado.id))! };
     if (!u.ativo) throw new ErroDeRegra("conflito", `"${digitado}" está desligado.`);
     if (!(await cargosVigentes(trx, u.id)).some((c) => pode(c.cargo, LIBERAR)))
       throw new ErroDeRegra("conflito", `"${digitado}" não tem um cargo que libera aparelhos (sócio, administrador ou programador).`);
-    await sql`SELECT pg_advisory_xact_lock(hashtext(${`aparelho-qr:${u.id}`}))`.execute(trx);
     const trocados = await encerrarAbertos(trx, u.id, "substituido", null);
     const qr = await novoQr(trx, u.id, n, "servidor");
     await auditar(trx, {

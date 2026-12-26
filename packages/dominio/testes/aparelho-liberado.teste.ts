@@ -39,13 +39,15 @@ import {
   resumoDoCodigoDoAparelho,
   revogarAparelho,
   revogarAparelhosDaPessoa,
+  REVOGAR_O_PROPRIO_APARELHO,
+  ULTIMO_APARELHO_DE_QUEM_LIBERA,
   SENHA_DE_TESTE,
   situacaoDoAparelho,
   sortearCodigoDoAparelho,
   APARELHO_NAO_LIBERADO,
   type Ator,
 } from "../src/index";
-import { atorDoCargo, bancoDeTeste, comBancoSoDoTeste, naMesmaJanela, passarSegundoFator, prepararDados } from "./apoio";
+import { atorDoCargo, bancoDeTeste, codigoAgora, comBancoSoDoTeste, naMesmaJanela, passarSegundoFator, prepararDados, segredoDoTeste } from "./apoio";
 
 let db: Banco;
 let app: Banco;
@@ -94,6 +96,8 @@ async function entrarNoAparelho(banco: Banco, login: string, aparelho: string | 
   return exigeSegundoFator(r.ator.cargos) ? passarSegundoFator(banco, r.ator) : r.ator;
 }
 const loginDo = (cargo: string) => cargo.replace("_", ".");
+/** Um código do autenticador que não é o de agora (o último número trocado). */
+const codigoErrado = (usuarioId: number) => codigoAgora(segredoDoTeste(usuarioId)!).replace(/.$/, (c) => String((Number(c) + 5) % 10));
 
 beforeAll(async () => {
   db = bancoDeTeste();
@@ -185,7 +189,11 @@ describe("ler o QR no aparelho novo (sem sessão)", () => {
     expect(aparelhoConhecido(r.token)).toBe(true);
     expect(await aparelhoLiberado(db, r.token)).toEqual({ id: String(r.aparelhoId), nome: qr.nome });
     expect(await situacaoDoAparelho(app, r.token)).toEqual({ liberado: true, nome: qr.nome, exigido: false });
-    expect(await situacaoDoAparelho(app, velho)).toEqual({ liberado: false, nome: null, exigido: false });
+    // O cookie trocado (revogado) é de um estranho: não diz se o portão está ligado (L8); com sessão, diz.
+    expect(await situacaoDoAparelho(app, velho)).toEqual({ liberado: false, nome: null, exigido: null });
+    expect(await situacaoDoAparelho(app, null)).toEqual({ liberado: false, nome: null, exigido: null });
+    expect(await situacaoDoAparelho(app, emitirAparelho())).toEqual({ liberado: false, nome: null, exigido: null });
+    expect(await situacaoDoAparelho(app, null, true)).toEqual({ liberado: false, nome: null, exigido: false });
     const linha = (
       await sql<{ liberado_por: number; via: string; agente: string; nome: string }>`SELECT liberado_por, via, agente, nome FROM aparelho_conhecido WHERE id = ${r.aparelhoId}`.execute(db)
     ).rows[0]!;
@@ -199,7 +207,7 @@ describe("ler o QR no aparelho novo (sem sessão)", () => {
     expect(aud[0]).toMatchObject({ usuario_id: socio.usuarioId, resultado: "permitido", ip: o.ip, detalhes: { operacao: "ler_qr", qr: qr.id, nome: qr.nome } });
     const aviso = await sql<{ texto: string; para_cargos: string[] }>`SELECT texto, para_cargos FROM aviso WHERE tipo = 'aparelhos.seguranca' AND (dados->>'aparelhoId')::bigint = ${r.aparelhoId}`.execute(db);
     expect(aviso.rows.length).toBeGreaterThan(0);
-    expect(aviso.rows[0]!.para_cargos).toEqual(["dono", "gerente_geral", "programador"]);
+    expect(aviso.rows[0]!.para_cargos).toEqual(["dono", "gerente_geral", "administrador", "programador"]);
     expect(aviso.rows[0]!.texto).toContain(qr.nome);
   });
 
@@ -387,9 +395,16 @@ describe("o portão ligado (num banco só deste teste)", () => {
 
         // Desligar: só com motivo; aviso urgente; volta a entrar com a senha.
         await expect(mudarPortaoDosAparelhos(appIso, s1, { exigir: false }, { aparelho: meu.token })).rejects.toThrow(/por que está desligando/);
-        await mudarPortaoDosAparelhos(appIso, s1, { exigir: false, motivo: "Fim do teste" }, { aparelho: meu.token });
-        const urgente = await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = 'aparelhos.seguranca' AND dados->>'operacao' = 'portao_desligado' AND prioridade = 'urgente'`.execute(iso);
-        expect(urgente.rows[0]!.n).toBeGreaterThan(0);
+        // Desligar pede o código do autenticador de novo, na hora: sem ele ou errado, o portão continua ligado.
+        await expect(mudarPortaoDosAparelhos(appIso, s1, { exigir: false, motivo: "Fim do teste" }, { aparelho: meu.token })).rejects.toThrow(/6 números do aplicativo autenticador/);
+        await sql`UPDATE usuario SET totp_ultimo_passo = NULL, totp_erros = 0 WHERE id = ${s1.usuarioId}`.execute(iso);
+        await expect(mudarPortaoDosAparelhos(appIso, s1, { exigir: false, motivo: "Fim do teste", codigo: codigoErrado(s1.usuarioId) }, { aparelho: meu.token })).rejects.toThrow(/errado/);
+        expect((await portaoDosAparelhos(appIso)).exigir).toBe(true);
+        await sql`UPDATE usuario SET totp_ultimo_passo = NULL, totp_erros = 0 WHERE id = ${s1.usuarioId}`.execute(iso);
+        await mudarPortaoDosAparelhos(appIso, s1, { exigir: false, motivo: "Fim do teste", codigo: codigoAgora(segredoDoTeste(s1.usuarioId)!) }, { aparelho: meu.token });
+        const urgente = await sql<{ para_cargos: string[] }>`SELECT para_cargos FROM aviso WHERE tipo = 'aparelhos.seguranca' AND dados->>'operacao' = 'portao_desligado' AND prioridade = 'urgente'`.execute(iso);
+        expect(urgente.rows.length).toBeGreaterThan(0);
+        expect(urgente.rows[0]!.para_cargos).toEqual(["dono", "gerente_geral", "administrador", "programador"]);
         expect((await entrar(appIso, { login: "caixa", senha: SENHA_DE_TESTE }, { ip: ip(), agente: "teste", aparelho: null, portaPublica: true })).ator.usuarioId).toBe(caixaId);
         const historico = await sql<{ exigir: boolean; autor: boolean }>`SELECT exigir, mudado_por IS NOT NULL AS autor FROM aparelho_portao ORDER BY id`.execute(iso);
         expect(historico.rows).toEqual([
@@ -452,3 +467,91 @@ describe("o portão ligado (num banco só deste teste)", () => {
     });
   });
 });
+
+describe("revisão do PR 574", () => {
+  it("L6: o QR da conta e o do terminal do servidor ao mesmo tempo, para a mesma pessoa: os dois saem, sem impasse, e só um fica aberto", async () => {
+    for (let vez = 0; vez < 3; vez++) {
+      const [daConta, doServidor] = await Promise.allSettled([gerarQrDoAparelho(app, socio, { nome: nome("Corrida da conta") }), gerarQrPeloServidor(db, "gerente.geral", nome("Corrida do servidor"))]);
+      expect(daConta.status).toBe("fulfilled");
+      expect(doServidor.status).toBe("fulfilled");
+      const abertos = await sql<{ n: number }>`SELECT count(*)::int AS n FROM aparelho_qr WHERE criado_por = ${socio.usuarioId} AND usado_em IS NULL AND encerrado_em IS NULL`.execute(db);
+      expect(abertos.rows[0]!.n).toBe(1);
+    }
+  });
+
+  it("L7 e L5: dois toques em \"Liberar este aparelho\" ao mesmo tempo fazem UM aparelho; a origem da sessão não muda; o aparelho liberado é marcado uma vez", async () => {
+    const adm = await atorDoCargo(db, "administrador");
+    const origemAntes = (await sql<{ a: string | null }>`SELECT aparelho_id::text AS a FROM sessao WHERE id = ${adm.sessaoId}`.execute(db)).rows[0]!.a;
+    const nomeDoToque = nome("Dois toques");
+    const toques = await Promise.allSettled([1, 2].map(() => liberarEsteAparelho(app, adm, { nome: nomeDoToque }, { aparelho: null, agente: "teste" })));
+    expect(toques.filter((t) => t.status === "fulfilled")).toHaveLength(1);
+    expect((toques.find((t) => t.status === "rejected") as PromiseRejectedResult).reason.message).toMatch(/acabou de ser liberado/);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM aparelho_conhecido WHERE nome = ${nomeDoToque}`.execute(db)).rows[0]!.n).toBe(1);
+    const sessao = (await sql<{ a: string | null; l: string | null }>`SELECT aparelho_id::text AS a, aparelho_liberado_id::text AS l FROM sessao WHERE id = ${adm.sessaoId}`.execute(db)).rows[0]!;
+    expect(sessao.a).toBe(origemAntes);
+    expect(sessao.l).toBe(String((toques.find((t) => t.status === "fulfilled") as PromiseFulfilledResult<{ aparelhoId: number }>).value.aparelhoId));
+    // O banco não deixa reescrever a origem nem trocar o aparelho liberado já marcado (RC-17).
+    await expect(sql`UPDATE sessao SET aparelho_id = ${sessao.l}::bigint WHERE id = ${adm.sessaoId}`.execute(db)).rejects.toThrow(/aparelho de origem não muda/);
+    await expect(sql`UPDATE sessao SET aparelho_liberado_id = NULL WHERE id = ${adm.sessaoId}`.execute(db)).rejects.toThrow(/marcado uma vez só/);
+  });
+
+  it("L3 e a quarentena: revogar o próprio aparelho pede confirmação; o último aparelho de quem libera não sai com o portão ligado; sócio novo não gera QR, não revoga nem desliga", { timeout: 120_000 }, async () => {
+    await comBancoSoDoTeste(db, "aparelhosrev", async (iso, url) => {
+      await aplicarPapeis(iso);
+      const appIso = bancoDoPapel(url, "erp_app");
+      try {
+        const s1 = await atorDoCargo(iso, "gerente_geral");
+        const meu = await liberarEsteAparelho(appIso, s1, { nome: "Celular do sócio" }, { aparelho: null, agente: "teste" });
+        await mudarPortaoDosAparelhos(appIso, s1, { exigir: true }, { aparelho: meu.token });
+        // O próprio aparelho: sem confirmar, recusado (nada muda).
+        await expect(revogarAparelho(appIso, s1, meu.aparelhoId, { motivo: "Teste" }, { aparelho: meu.token })).rejects.toThrow(REVOGAR_O_PROPRIO_APARELHO);
+        // Confirmado, mas é o último aparelho de quem libera, com o portão ligado: recusado com o caminho.
+        await expect(revogarAparelho(appIso, s1, meu.aparelhoId, { motivo: "Teste", confirmado: true }, { aparelho: meu.token })).rejects.toThrow(ULTIMO_APARELHO_DE_QUEM_LIBERA);
+        expect(await aparelhoLiberado(iso, meu.token)).not.toBeNull();
+        // Um tablet onde só o caixa entra não conta: continua sendo o último.
+        const qrTablet = await gerarQrDoAparelho(appIso, s1, { nome: "Tablet do caixa" });
+        const tablet = await liberarAparelhoPeloQr(appIso, { codigo: qrTablet.codigo }, origem());
+        await entrar(appIso, { login: "caixa", senha: SENHA_DE_TESTE }, { ip: ip(), agente: "teste", aparelho: tablet.token, portaPublica: true });
+        await expect(revogarAparelho(appIso, s1, meu.aparelhoId, { motivo: "Teste", confirmado: true }, { aparelho: meu.token })).rejects.toThrow(ULTIMO_APARELHO_DE_QUEM_LIBERA);
+        // O administrador entra num segundo aparelho: agora o sócio revoga o dele (confirmado), e a sessão dele cai.
+        const qrAdm = await gerarQrDoAparelho(appIso, s1, { nome: "Computador do administrador" });
+        const doAdm = await liberarAparelhoPeloQr(appIso, { codigo: qrAdm.codigo }, origem());
+        const adm = await entrarNoAparelho(iso, "administrador", doAdm.token);
+        const rev = await revogarAparelho(appIso, s1, meu.aparelhoId, { motivo: "Celular trocado", confirmado: true }, { aparelho: meu.token });
+        expect(rev.sessoesEncerradas).toBe(1);
+        expect((await sql<{ ok: boolean }>`SELECT revogada_em IS NOT NULL AS ok FROM sessao WHERE id = ${s1.sessaoId}`.execute(iso)).rows[0]!.ok).toBe(true);
+        expect((await sql<{ d: Record<string, unknown> }>`SELECT detalhes AS d FROM auditoria WHERE acao = 'aparelhos.gerenciar' AND alvo_tipo = 'aparelho' AND alvo_id = ${String(meu.aparelhoId)}`.execute(iso)).rows[0]!.d).toMatchObject({ proprio: true });
+        // Outro aparelho (não o próprio) sai sem confirmação.
+        expect((await revogarAparelho(appIso, adm, tablet.aparelhoId, { motivo: "Tablet trocado" }, { aparelho: doAdm.token })).sessoesEncerradas).toBe(1);
+
+        // Quarentena: um sócio investidor recém-criado (cargo dado há menos de 24 h) não gera QR, não revoga, não desliga.
+        const dono = await entrarNoAparelho(iso, "dono", doAdm.token);
+        const login = `dono.novo.${s}`;
+        await criarUsuario(iso, dono, { cpf: cpfFicticio(), nome: `Sócio novo ${login}`, login, senha: SENHA_DE_TESTE, cargo: "dono", unidadeId: dono.unidadeId });
+        const novo = await entrarNoAparelho(iso, login, doAdm.token);
+        await expect(gerarQrDoAparelho(appIso, novo, { nome: "Do sócio novo" })).rejects.toThrow(/há menos de 24 horas/);
+        await expect(revogarAparelho(appIso, novo, doAdm.aparelhoId, { motivo: "Teste" }, { aparelho: doAdm.token })).rejects.toThrow(/há menos de 24 horas/);
+        await sql`UPDATE usuario SET totp_ultimo_passo = NULL WHERE id = ${novo.usuarioId}`.execute(iso);
+        await expect(
+          mudarPortaoDosAparelhos(appIso, novo, { exigir: false, motivo: "Teste", codigo: codigoAgora(segredoDoTeste(novo.usuarioId)!) }, { aparelho: doAdm.token }),
+        ).rejects.toThrow(/há menos de 24 horas/);
+        expect((await portaoDosAparelhos(iso)).exigir).toBe(true);
+        const recusas = await sql<{ d: string }>`SELECT detalhes->>'operacao' AS d FROM auditoria WHERE usuario_id = ${novo.usuarioId} AND detalhes->>'motivo' = 'socio_investidor_em_quarentena' ORDER BY id`.execute(iso);
+        expect(recusas.rows.map((x) => x.d)).toEqual(["gerar_qr", "revogar", "desligar_portao"]);
+        // Fora da quarentena (o mesmo cargo, com 25 h), gera.
+        await semGatilhosNo(iso, sql`UPDATE usuario_perfil SET criado_em = criado_em - interval '25 hours' WHERE usuario_id = ${novo.usuarioId}`);
+        expect((await gerarQrDoAparelho(appIso, novo, { nome: "Do sócio, depois" })).codigo).toMatch(/^[2-9A-HJKMNP-Z]{10}$/);
+      } finally {
+        await appIso.destroy();
+      }
+    });
+  });
+});
+
+/** Só no banco de teste: um ajuste com os gatilhos desligados (simular o tempo passando). */
+async function semGatilhosNo(banco: Banco, comando: ReturnType<typeof sql>) {
+  await banco.transaction().execute(async (trx) => {
+    await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+    await comando.execute(trx);
+  });
+}

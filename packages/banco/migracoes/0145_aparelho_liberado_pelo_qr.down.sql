@@ -8,7 +8,10 @@ BEGIN
   END IF;
 END $$;
 
-DROP INDEX sessao_aparelho;
+DROP TRIGGER sessao_aparelho_nao_muda ON sessao;
+DROP FUNCTION sessao_aparelho_nao_muda();
+DROP INDEX sessao_aparelho_liberado;
+ALTER TABLE sessao DROP COLUMN aparelho_liberado_id;
 ALTER TABLE sessao DROP COLUMN aparelho_id;
 
 DROP TABLE aparelho_portao;

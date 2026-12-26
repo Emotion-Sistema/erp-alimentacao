@@ -33,9 +33,15 @@ banco guarda só o resumo dele. Ele não dá acesso a nada: só decide qual cont
   senha (H9). A mesma resposta para todos: "Este aparelho ainda não está liberado...".
 - **Ligar** só de um aparelho liberado (quem liga não se tranca para fora). Ao ligar, as sessões abertas em aparelhos não
   liberados acabam na hora.
-- **Desligar** pede o motivo e manda aviso urgente aos sócios.
-- A sessão guarda de que aparelho veio. A entrada confere o aparelho de novo dentro da transação, com as travas do portão e
-  da linha do aparelho: ligar o portão ou revogar o aparelho no meio de uma entrada não deixa sessão aberta.
+- **Desligar** pede o motivo e **o código do aplicativo autenticador de novo, na hora**, e manda aviso urgente aos sócios,
+  ao administrador e ao programador (decisão da sessão principal, 26/12/2026).
+- A sessão guarda de que aparelho veio (`aparelho_id`, gravado ao nascer e nunca mudado) e em que aparelho liberado ela está
+  (`aparelho_liberado_id`, marcado uma vez: ao nascer ou por "Liberar este aparelho" e por ligar o portão). O banco não
+  deixa reescrever nenhum dos dois (revisão do PR 574, L5). A entrada confere o aparelho de novo dentro da transação, com as
+  travas do portão e da linha do aparelho: ligar o portão ou revogar o aparelho no meio de uma entrada não deixa sessão
+  aberta.
+- A situação pública do aparelho (a tela de entrada) só diz se o portão está ligado a quem já é conhecido (sessão válida
+  ou cookie de um aparelho do banco); a um estranho, a resposta tem o mesmo formato, sem essa informação (L8).
 
 ### 3. O QR
 - Código de 10 caracteres sem 0, O, 1, I nem L (o mesmo alfabeto do totem), mostrado no QR e em texto, para o computador
@@ -85,20 +91,37 @@ Na produção, o sistema vai ao ar com o portão **ligado** (aprovado em 26/12/2
   revogar e ligar ou desligar o portão): sócio investidor, sócio gerente, administrador e programador.
 - O gerente (não sócio) não tem nenhuma das duas.
 - Sempre com a sessão da própria pessoa: o tablet da cozinha não gera QR.
+- **Quarentena** (decisão da sessão principal, 26/12/2026): o sócio investidor e o programador que receberam o cargo há
+  menos de 24 horas (a mesma quarentena das decisões 0011, H5 e H7) não geram QR, não revogam aparelho e não desligam o
+  portão.
+- **Revogar** (revisão do PR 574, L3): com o portão ligado, o último aparelho liberado em que entra alguém que pode liberar
+  não é revogado; a mensagem aponta o caminho (liberar outro aparelho antes, desligar o portão ou `erp liberar-aparelho`).
+  Revogar o aparelho em que a própria pessoa está pede uma confirmação a mais.
 
 ### 8. Auditoria e avisos (RC-17, H10)
 - Tudo vai para a auditoria com autor, hora e endereço: gerar, cancelar, ler (certo ou errado, com o motivo), liberar,
   revogar e ligar ou desligar.
 - A leitura certa fica em nome de quem gerou o QR. O código que não existe vai até 20 vezes a cada 10 minutos por origem.
   O QR de verdade recusado (usado, vencido, trocado) vai sempre.
-- Cada liberação avisa os sócios e o programador no sino, com quem liberou, o nome do aparelho e a hora. O aviso é urgente
+- Cada liberação avisa os sócios, o administrador (decisão da sessão principal, 26/12/2026) e o programador no sino, com quem liberou, o nome do aparelho e a hora. O aviso é urgente
   quando a liberação veio do terminal do servidor. Revogar gera um aviso informativo; desligar o portão, um aviso urgente.
 - Nada se apaga. Revogado não volta: para usar o aparelho de novo, lê-se outro QR, e ele aparece na lista como outro
   aparelho.
 
 ### 9. Sem nenhum aparelho liberado (H6)
 `erp liberar-aparelho <login>` no terminal do servidor. Ele mostra um código de 10 minutos em nome de quem pode liberar.
-Fica na auditoria, sem autor (o terminal), e os sócios recebem um aviso urgente.
+O código é digitado no campo do código de liberação da tela de entrada do aparelho, ou em `/liberar-aparelho` (seção 4,
+item 2); não no "Liberar este aparelho", que pede sessão. Fica na auditoria, sem autor (o terminal), e os sócios recebem
+um aviso urgente. A CI confere o comando (`infra/homologacao/conferir-liberar-aparelho.sh`).
+
+### 10. Endurecimentos decididos pela sessão principal (26/12/2026, revisão do PR 574; reversíveis)
+- (a) Desligar o portão exige confirmar de novo o segundo fator na hora e gera aviso urgente aos sócios, ao administrador
+  e ao programador.
+- (b) A quarentena de 24 h de sócio investidor e programador novos também vale para gerar QR, revogar aparelho e desligar o
+  portão.
+- (c) O administrador também recebe os avisos de liberação no sino.
+- O endereço que o QR abre é o configurado no servidor (`ENDERECO_DA_GESTAO`, no compose da homologação e do treino); sem
+  ele (desenvolvimento), o endereço que o navegador pediu (L8).
 
 ### Respostas do responsável (26/12/2026, "Tudo sim!")
 1. **APROVADO:** motoboys e funcionários que entram pelo próprio celular precisam, uma vez, de um sócio por perto para
@@ -121,7 +144,7 @@ Fica na auditoria, sem autor (o terminal), e os sócios recebem um aviso urgente
 - **H8.** Revogar derruba na hora as sessões abertas no aparelho; revogado não volta.
 - **H9.** Com o portão ligado, o aparelho não liberado é recusado antes de conferir a senha: não se sabe se a senha
   estava certa, e um estranho não consegue travar ninguém.
-- **H10.** Cada liberação avisa os sócios e o programador no sino.
+- **H10.** Cada liberação avisa os sócios, o administrador e o programador no sino.
 - **H11.** Quem gera o QR dá o nome do aparelho (2 a 40 letras).
 - **H12.** Qualquer erro na leitura recebe a mesma mensagem (vencido, usado, trocado, errado); o motivo fica na auditoria.
 - **H13.** O aparelho liberado não vence com o tempo. Mas o navegador guarda o cookie por até 400 dias depois da última

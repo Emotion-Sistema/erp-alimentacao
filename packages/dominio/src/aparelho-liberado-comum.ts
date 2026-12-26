@@ -61,8 +61,11 @@ export interface QrDoAparelhoGerado {
 export interface SituacaoDoAparelho {
   liberado: boolean;
   nome: string | null;
-  /** "Exigir aparelho liberado" está ligado (sem isso, a entrada continua como antes). */
-  exigido: boolean;
+  /**
+   * "Exigir aparelho liberado" está ligado (sem isso, a entrada continua como antes). Nulo para quem não é conhecido (sem
+   * sessão e sem cookie de aparelho do banco): um estranho não descobre se o portão está ligado (revisão do PR 574, L8).
+   */
+  exigido: boolean | null;
 }
 
 export interface PortaoDosAparelhos {

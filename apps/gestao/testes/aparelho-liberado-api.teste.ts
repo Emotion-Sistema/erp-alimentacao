@@ -33,9 +33,10 @@ function pedido(caminho: string, o: { corpo?: unknown; cookie?: string; metodo?:
 const cookieDe = (resp: Response, nome: string) => resp.headers.getSetCookie().find((c) => c.startsWith(`${nome}=`));
 const valor = (c: string | undefined) => c!.split(";")[0]!;
 const junto = (...partes: (string | undefined)[]) => partes.filter(Boolean).join("; ");
+const codigoDe = (segredo: string) => TOTP.generate({ secret: new TOTP({ secret: segredo }).secret });
 
 /** Entra pela API como a pessoa faria (com o cookie do aparelho, se houver), passando o segundo fator quando o cargo pede. */
-async function entrarComo(banco: Banco, login: string, aparelho?: string): Promise<Response & { sessao?: string }> {
+async function entrarComo(banco: Banco, login: string, aparelho?: string): Promise<Response & { sessao?: string; segredo?: string }> {
   const e = await r.entrarNaSessao(pedido("/api/sessao", { corpo: { login, senha: SENHA_DE_TESTE }, cookie: aparelho }));
   if (e.status !== 200) return e;
   const sessao = valor(cookieDe(e, "erp_sessao"));
@@ -44,8 +45,9 @@ async function entrarComo(banco: Banco, login: string, aparelho?: string): Promi
     await banco.updateTable("usuario").set({ totp_segredo: null, totp_pendente: null, totp_ultimo_passo: null }).where("id", "=", corpo.id).execute();
     const novo = await r.novoSegundoFator(pedido("/api/segundo-fator", { corpo: {}, cookie: sessao }));
     const { segredo } = (await novo.json()) as { segredo: string };
-    const ok = await r.confirmarSegundo(pedido("/api/sessao/segundo-fator", { corpo: { codigo: TOTP.generate({ secret: new TOTP({ secret: segredo }).secret }) }, cookie: junto(sessao, aparelho) }));
+    const ok = await r.confirmarSegundo(pedido("/api/sessao/segundo-fator", { corpo: { codigo: codigoDe(segredo) }, cookie: junto(sessao, aparelho) }));
     expect(ok.status).toBe(200);
+    return Object.assign(e, { sessao, segredo });
   }
   return Object.assign(e, { sessao });
 }
@@ -72,7 +74,9 @@ describe("o caminho inteiro pela API (num banco só deste teste)", () => {
         const entrada = await entrarComo(iso, "gerente.geral");
         expect(entrada.status).toBe(200);
         const sessaoDoSocio = entrada.sessao!;
-        expect(((await (await r.verSituacaoDoAparelho(pedido("/api/aparelho", { metodo: "GET" }))).json()) as object)).toEqual({ liberado: false, nome: null, exigido: false });
+        expect(((await (await r.verSituacaoDoAparelho(pedido("/api/aparelho", { metodo: "GET" }))).json()) as object)).toEqual({ liberado: false, nome: null, exigido: null });
+        // Com a sessão (de quem já entrou), a tela sabe se o portão está ligado (L8).
+        expect(await (await r.verSituacaoDoAparelho(pedido("/api/aparelho", { metodo: "GET", cookie: sessaoDoSocio }))).json()).toEqual({ liberado: false, nome: null, exigido: false });
 
         // "Liberar este aparelho": o cookie novo, só HttpOnly.
         const este = await r.liberarOEsteAparelho(pedido("/api/aparelho/este", { corpo: { nome: "Celular do sócio" }, cookie: sessaoDoSocio }));
@@ -143,10 +147,26 @@ describe("o caminho inteiro pela API (num banco só deste teste)", () => {
 
         // Desligar (com motivo) devolve a entrada só com a senha.
         expect((await r.mudarOPortaoDosAparelhos(pedido("/api/aparelhos/portao", { corpo: { exigir: false }, cookie: socio }))).status).toBe(400);
-        expect((await r.mudarOPortaoDosAparelhos(pedido("/api/aparelhos/portao", { corpo: { exigir: false, motivo: "Fim do teste" }, cookie: socio }))).status).toBe(200);
+        // Um estranho (sem cookie nem sessão) não descobre que o portão está ligado (L8).
+        expect(await (await r.verSituacaoDoAparelho(pedido("/api/aparelho", { metodo: "GET" }))).json()).toEqual({ liberado: false, nome: null, exigido: null });
+        const semCodigo = await r.mudarOPortaoDosAparelhos(pedido("/api/aparelhos/portao", { corpo: { exigir: false, motivo: "Fim do teste" }, cookie: socio }));
+        expect(semCodigo.status).toBe(400);
+        expect(((await semCodigo.json()) as { dados: unknown }).dados).toEqual({ pedirCodigo: true });
+        await iso.updateTable("usuario").set({ totp_ultimo_passo: null }).where("login", "=", "gerente.geral").execute();
+        const desligar = await r.mudarOPortaoDosAparelhos(pedido("/api/aparelhos/portao", { corpo: { exigir: false, motivo: "Fim do teste", codigo: codigoDe(entrada.segredo!) }, cookie: socio }));
+        expect(desligar.status).toBe(200);
+        // O endereço do QR é o configurado no servidor, nunca o Host que chegou (L8).
+        process.env.ENDERECO_DA_GESTAO = "https://gestao.configurada.teste";
+        try {
+          const comFixo = await r.novoQrDeAparelho(pedido("/api/aparelhos/qr", { corpo: { nome: "Outro tablet" }, cookie: socio, cabecalhos: { host: "atacante.teste" } }));
+          const q2 = (await comFixo.json()) as { endereco: string; codigoNaTela: string };
+          expect(q2.endereco).toBe(`https://gestao.configurada.teste/liberar-aparelho#${q2.codigoNaTela}`);
+        } finally {
+          delete process.env.ENDERECO_DA_GESTAO;
+        }
         expect((await r.entrarNaSessao(pedido("/api/sessao", { corpo: { login: "caixa", senha: SENHA_DE_TESTE } }))).status).toBe(200);
         const total = await sql<{ n: number }>`SELECT count(*)::int AS n FROM aparelho_qr`.execute(iso);
-        expect(total.rows[0]!.n).toBe(1);
+        expect(total.rows[0]!.n).toBe(2);
       } finally {
         r.usarBanco(() => db);
       }
