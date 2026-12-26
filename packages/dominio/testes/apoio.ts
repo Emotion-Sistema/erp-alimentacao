@@ -594,7 +594,7 @@ export async function sessaoDeTeste(db: Banco, contaId: number): Promise<string>
  * Um pedido PAGO e encerrado (fechado) da conta, só para o teste: a comanda em que ela estava identificada, gravada direto no
  * banco (sem os gatilhos, como os outros ajustes de relógio daqui). Desde a 0137 (decisão do responsável de 26/12/2026) o
  * presente de aniversário do Clube só vale com pelo menos 1 pedido pago; os testes do aniversário que não são sobre essa regra
- * usam isto para cumprir a condição. A regra em si tem os próprios testes, com pedidos de verdade (clube-premios.teste.ts).
+ * usam isto para cumprir a condição. A regra em si tem os próprios testes, com pedidos de verdade (loja-acompanhar.teste.ts).
  */
 export async function pedidoPagoDeTeste(db: Banco, contaId: number): Promise<number> {
   if (!/_teste(\?|$)/.test(urlDoBancoDeTeste())) throw new Error("Só no banco de teste.");
@@ -606,4 +606,17 @@ export async function pedidoPagoDeTeste(db: Banco, contaId: number): Promise<num
     await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${pedidoId}, 'fechado', ${u.usuario})`.execute(trx);
     return pedidoId;
   });
+}
+
+/** Conta as consultas que passam por este Banco (um plugin do Kysely vê cada consulta antes de ir ao PostgreSQL). */
+export function contadorDeConsultas(db: Banco): { banco: Banco; zerar: () => void; total: () => number } {
+  let n = 0;
+  const banco = db.withPlugin({
+    transformQuery: (a) => {
+      n++;
+      return a.node;
+    },
+    transformResult: async (a) => a.result,
+  });
+  return { banco, zerar: () => void (n = 0), total: () => n };
 }
