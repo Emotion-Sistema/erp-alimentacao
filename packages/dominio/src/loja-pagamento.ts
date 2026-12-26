@@ -22,19 +22,31 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
+import { auditar } from "./auditoria";
 import { criarAlerta } from "./avisos";
 import { PARA_A_GERENCIA } from "./caixa-cego";
 import { reais } from "./caixa-comum";
 import { calcularConta, travarMesDoConvenio } from "./caixa-conta";
 import { ErroDeRegra } from "./erros";
 import { transacaoNaFilaDoEnvio } from "./fila-do-envio";
-import { configDaLojaOnline, esquemaRevisar, NA_ENTREGA_DESLIGADO, NA_ENTREGA_HISTORICO, NA_ENTREGA_SUSPENSA, revisarComConvenio } from "./loja-online";
+import {
+  configDaLojaOnline,
+  esquemaRevisar,
+  NA_ENTREGA_ABERTO,
+  NA_ENTREGA_DESLIGADO,
+  NA_ENTREGA_HISTORICO,
+  NA_ENTREGA_INDISPONIVEL,
+  NA_ENTREGA_SUSPENSA,
+  revisarComConvenio,
+  type MotivoInternoDoNaEntrega,
+} from "./loja-online";
 import { FORMAS_NA_ENTREGA, trocoDe, TROCO_MAXIMO_CENTAVOS, type PagarNaEntregaDoPedido } from "./entregas-na-entrega-comum";
 import { travarConveniosDaConta } from "./cliente-conta";
 import { gravarItensDePremio, premioNaEntregaRecusado, PREMIOS_SO_NA_LOJA, TROCA_MUDOU_AGORA, trocaRecusada } from "./clube-premios";
 import { PRESENTE_MUDOU_AGORA, PRESENTE_SO_NA_LOJA, presenteNaEntregaRecusado, presenteRecusado } from "./clube-presentes";
 import { textoDosPontos } from "./clube-pontos-comum";
 import { resumoCurto } from "./limite-tentativa";
+import { resumoDoTelefoneNaEntrega } from "./loja-na-entrega-telefone";
 import {
   acompanhamentoDoPedido,
   CARRINHO_JA_VIROU_PEDIDO,
@@ -155,11 +167,31 @@ export const descontoDeFuncionarioRecusado = (e: unknown): boolean =>
   typeof e === "object" &&
   (e as { code?: unknown }).code === "23514" &&
   /^(Desconto (de funcionário (sem a chave|acima do percentual)|do Clube )|Pontos do Clube que não conferem )/.test(String((e as { message?: unknown }).message));
+/** O motivo exato de uma recusa do banco que tem a resposta genérica (só pelo telefone; revisão do PR 569, L1), ou nulo. */
+export function naEntregaRecusadoPeloTelefone(e: unknown): MotivoInternoDoNaEntrega | null {
+  if (!e || typeof e !== "object" || (e as { code?: unknown }).code !== "23514") return null;
+  const m = String((e as { message?: unknown }).message);
+  if (/loja_pedido_na_entrega_suspensa_telefone/.test(m)) return "suspensa_pelo_telefone";
+  if (/loja_pedido_na_entrega_aberto_telefone/.test(m)) return "aberto_pelo_telefone";
+  if (/loja_pedido_na_entrega_resumo/.test(m)) return "sem_chave_das_entregas";
+  return null;
+}
+/**
+ * A recusa por um motivo do pagar na entrega que dá a resposta genérica (NA_ENTREGA_INDISPONIVEL), com o motivo exato só para
+ * a auditoria interna (a resposta pública leva só a mensagem e o código, nunca `interno`).
+ */
+class RecusaDoNaEntrega extends ErroDeRegra {
+  constructor(readonly interno: MotivoInternoDoNaEntrega) {
+    super("conflito", NA_ENTREGA_INDISPONIVEL);
+  }
+}
 /** A recusa do banco ao pagar na entrega (migração 0110): a frase para o cliente, ou nulo se não for essa recusa. */
 export function naEntregaRecusadoPeloBanco(e: unknown): string | null {
   if (!e || typeof e !== "object" || (e as { code?: unknown }).code !== "23514") return null;
   const m = String((e as { message?: unknown }).message);
-  if (/loja_pedido_na_entrega_aberto/.test(m)) return "Você já tem um pedido para pagar na entrega a caminho. Assim que ele for entregue e pago, pode fazer outro.";
+  // Só pelo telefone: a resposta genérica, antes das outras (os códigos começam igual; revisão do PR 569, L1).
+  if (naEntregaRecusadoPeloTelefone(e)) return NA_ENTREGA_INDISPONIVEL;
+  if (/loja_pedido_na_entrega_aberto/.test(m)) return NA_ENTREGA_ABERTO;
   if (/loja_pedido_na_entrega_historico/.test(m)) return NA_ENTREGA_HISTORICO;
   if (/loja_pedido_na_entrega_suspensa/.test(m)) return NA_ENTREGA_SUSPENSA;
   if (/loja_pedido_na_entrega_|Pedido para pagar na entrega/.test(m)) return NA_ENTREGA_DESLIGADO;
@@ -439,11 +471,17 @@ export async function pagarPedidoOnline(
     // espera este "Pagar" terminar, ou este "Pagar" espera a troca e já revisa com a versão nova.
     if (opcoes.contaId) await sql`SELECT pg_advisory_xact_lock_shared(hashtext('clube_regras'))`.execute(trx);
     // 3. Tudo de novo, dentro da transação e sem a memória da revisão (o limite do convênio também, sob a trava).
-    const { revisao: rev, convenio, clube, pontos, troca, presente } = await revisarComConvenio(trx, paraRevisar, { contaId: opcoes.contaId, pagamentoNoAmbiente: true, simulacao });
+    const { revisao: rev, naEntregaInterno, convenio, clube, pontos, troca, presente } = await revisarComConvenio(trx, paraRevisar, {
+      contaId: opcoes.contaId,
+      segredoDaConta: opcoes.segredoDaConta ?? null,
+      pagamentoNoAmbiente: true,
+      simulacao,
+    });
     if (naEntrega) {
       // Pagar na entrega: pronto (nada impede) e dentro das regras contra pedido falso (H62), conferidas de novo aqui, sob as
       // travas; o banco confere tudo outra vez ao gravar.
       if (!rev.pronto) throw new ErroDeRegra("conflito", rev.impedimentos[0] ?? "O pedido não pode ser feito agora.");
+      if (!rev.naEntrega?.pode && naEntregaInterno && rev.naEntrega?.motivo === NA_ENTREGA_INDISPONIVEL) throw new RecusaDoNaEntrega(naEntregaInterno);
       if (!rev.naEntrega?.pode) throw new ErroDeRegra("conflito", rev.naEntrega?.motivo ?? NA_ENTREGA_DESLIGADO);
     } else if (!rev.podePagar) throw new ErroDeRegra("conflito", rev.impedimentos[0] ?? rev.avisoPagamento ?? "O pedido não pode ser pago agora.");
     if (rev.totalCentavos !== totalVistoCentavos)
@@ -574,6 +612,11 @@ export async function pagarPedidoOnline(
       if (troco !== null && troco <= rev.totalCentavos) throw new ErroDeRegra("dados_invalidos", `O troco é para um valor maior que o total (${reais(rev.totalCentavos)}). Sem troco, deixe em branco.`);
       if (troco !== null && troco - rev.totalCentavos > TROCO_MAXIMO_CENTAVOS)
         throw new ErroDeRegra("dados_invalidos", `O motoboy leva no máximo ${reais(TROCO_MAXIMO_CENTAVOS)} de troco. Escolha uma nota menor ou pague com Pix ou cartão.`);
+      // O resumo do telefone (decisão do responsável, opção B, 26/12/2026; migração 0143): a suspensão pelo telefone compara o
+      // resumo, e continua valendo depois que a conta for apagada. Sem a chave das entregas, não há pagar na entrega.
+      const resumo = resumoDoTelefoneNaEntrega(contato.telefone);
+      if (!resumo) throw new RecusaDoNaEntrega("sem_chave_das_entregas");
+      await sql`INSERT INTO loja_na_entrega_telefone (loja_pedido_id, resumo) VALUES (${lojaPedidoId}, ${resumo})`.execute(trx);
       await sql`INSERT INTO loja_pedido_na_entrega (loja_pedido_id, forma, valor_centavos, troco_para_centavos, config_id)
         VALUES (${lojaPedidoId}, ${naEntrega.forma}, ${rev.totalCentavos}, ${troco}, ${configId}::bigint)`.execute(trx);
       await enviarRodadaNaTrx(trx, ator, { pedidoId, rodadaId }, null);
@@ -609,6 +652,24 @@ export async function pagarPedidoOnline(
     ).rows[0]!.id;
     return { pagamentoId, pedidoId, valorCentavos: rev.aPagarCentavos, referencia };
   }).catch(async (e: unknown) => {
+    // O pagar na entrega recusado com a resposta genérica (revisão do PR 569, L1): o motivo exato fica na auditoria interna
+    // (fora da transação, que já voltou); a pessoa recebe só a mensagem genérica. Nunca o telefone nem o resumo.
+    const interno = e instanceof RecusaDoNaEntrega ? e.interno : naEntregaRecusadoPeloTelefone(e);
+    if (interno) {
+      try {
+        await auditar(db, {
+          usuarioId: ator.usuarioId,
+          acao: "loja_online.na_entrega_recusado",
+          resultado: "recusado",
+          alvoTipo: "cliente_conta",
+          alvoId: opcoes.contaId ?? undefined,
+          detalhes: { motivo: interno },
+        });
+      } catch {
+        console.error(JSON.stringify({ nivel: "erro", mensagem: "pagar na entrega: a auditoria da recusa não foi gravada" }));
+      }
+      throw new ErroDeRegra("conflito", NA_ENTREGA_INDISPONIVEL);
+    }
     // O banco recusou o desconto de funcionário (o percentual ou a chave mudou depois da revisão): o total mudou.
     if (descontoDeFuncionarioRecusado(e)) throw new ErroDeRegra("conflito", TOTAL_MUDOU_AGORA);
     // O banco recusou a troca por prêmio (outro pedido gastou os pontos, um lote venceu, ou o prêmio mudou no meio): nada
