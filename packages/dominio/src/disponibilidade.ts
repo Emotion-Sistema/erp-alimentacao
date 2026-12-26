@@ -146,8 +146,7 @@ export async function calcularDisponibilidade(
     if (!c) return null;
     return c.map((x) => {
       const ref = x.ingredienteId !== null ? `i${x.ingredienteId}` : `p${x.preparoId}`;
-      const [n, d] = x.exata.split("/");
-      return { ref, area: areaDaProducao ?? itemDa.get(ref)?.area ?? "cozinha", f: new Fracao(BigInt(n!), BigInt(d!)) };
+      return { ref, area: areaDaProducao ?? itemDa.get(ref)?.area ?? "cozinha", f: Fracao.deTexto(x.exata) };
     });
   };
   /** Porções que o livre cobre (nulo = sem limite). Itens repetidos somam antes. */
