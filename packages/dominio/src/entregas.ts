@@ -47,9 +47,10 @@ import { ErroDeRegra } from "./erros";
 import { primeiroNome } from "./loja-acompanhar-comum";
 import { pedidoNoTextoGravado } from "./producao-telas";
 import { preverSaida, temposDosBairros } from "./entregas-rota";
-import { entregasDoPedido } from "./retiradas";
+import { entregasDosPedidos, type EntregaDaRodada } from "./retiradas";
 import { AVISADOS_DO_OUTRO_MOTIVO, conferirRecebimento, esquemaRecebimento, gravarRecebimento, pagarNaEntregaDosPedidos, recebimentosDasEntregas } from "./entregas-na-entrega";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 export * from "./entregas-comum";
 
@@ -61,12 +62,6 @@ const MAIOR_ID = 2_147_483_647;
 const JANELA_DO_MOTOBOY_H = 12;
 /** Os passos que encerram uma entrega. */
 type Final = "entregue" | "nao_entregue" | "tirada";
-
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const r = esquema.safeParse(dados);
-  if (!r.success) throw new ErroDeRegra("dados_invalidos", [...new Set(r.error.issues.map((i) => i.message))].join(" "));
-  return r.data;
-}
 
 async function daUnidade(db: Banco, ator: Ator | null, acao: "motoboys.organizar" | "entregas.proprias" | "entregas.liberar_codigo") {
   const quem = await exigir(db, ator, acao, { tipo: "entrega" });
@@ -225,9 +220,10 @@ async function ondeEstaASacola(db: Banco, pedidoIds: number[]): Promise<Map<numb
       AND NOT EXISTS (SELECT 1 FROM retirada_evento d WHERE d.retirada_id = rt.id AND d.tipo IN ('desfeito', 'entregue'))
     GROUP BY rt.pedido_id`.execute(db);
   const avisoDe = new Map(avisos.rows.map((a) => [a.pedido_id, a.criada_em]));
+  const entregasDe = await entregasDosPedidos(db, pedidoIds);
   for (const id of pedidoIds) {
     const minhas = rodadas.rows.filter((r) => r.pedido_id === id);
-    const entregas = await entregasDoPedido(db, id);
+    const entregas = entregasDe.get(id) ?? new Map<number, EntregaDaRodada>(); // pedido sem rodada enviada: vazio
     const naoTrazidas = minhas.filter((r) => r.producao && !entregas.get(r.rodada_id)?.entregue);
     if (!naoTrazidas.length) {
       const ultima = minhas.map((r) => entregas.get(r.rodada_id)?.entregueEm).filter((x): x is string => !!x).sort().at(-1);
@@ -616,7 +612,6 @@ export async function sairComASaida(db: Banco, ator: Ator | null, dados: unknown
 }
 
 export const PASSOS_DO_MOTOBOY = ["cheguei", "entregue", "nao_entregue"] as const;
-export type PassoDoMotoboy = (typeof PASSOS_DO_MOTOBOY)[number];
 
 const esquemaPasso = z
   .object({

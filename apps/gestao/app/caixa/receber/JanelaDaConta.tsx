@@ -30,7 +30,7 @@ import { centavosDoTexto } from "@erp/dominio/produtos";
 import { QUEM_DIGITA_O_CODIGO_NA_CONTA, QUEM_DIGITA_O_CODIGO_NO_DESCONTO } from "@erp/dominio/permissoes";
 import type { CobrancaPix, PixNoCaixa } from "@erp/dominio/pix";
 import { NOME_DA_SITUACAO_DA_NOTA, SELO_DA_SITUACAO_DA_NOTA } from "@erp/dominio/fiscal";
-import { NOME_DA_IDENTIFICACAO, type ConvenioNoCaixa } from "@erp/dominio/convenios";
+import { comMinuscula, NOME_DA_IDENTIFICACAO, type ConvenioNoCaixa } from "@erp/dominio/convenios";
 import { chamar } from "../../chamar";
 import { AjudaRecolhida, Campo, Selecao } from "../../Campo";
 import { horaNaLoja, reaisNoCampo } from "../../formatar";
@@ -876,7 +876,7 @@ function FormularioDeDesconto({ conta, aoMudar, aoVoltar }: { conta: ContaNoCaix
               {convenio && (
                 <>
                   <p className="cx-nota" data-testid="convenio-regra">
-                    {convenio.descontoTexto}; {convenio.quemPaga === "empresa" ? "a empresa paga na fatura do mês" : "a pessoa paga na hora"}; {convenio.limiteTexto.toLowerCase()}.
+                    {convenio.descontoTexto}; {convenio.quemPaga === "empresa" ? "a empresa paga na fatura do mês" : "a pessoa paga na hora"}; {comMinuscula(convenio.limiteTexto)}.
                   </p>
                   {convenio.foraAgora && (
                     <Aviso tipo="atencao">

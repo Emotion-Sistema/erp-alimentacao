@@ -198,6 +198,8 @@ test.describe("No caixa", () => {
     await conta.getByTestId("convenio-empresa").selectOption({ label: d.empresa });
     await expect(conta.getByTestId("convenio-regra")).toContainText("10% de desconto");
     await expect(conta.getByTestId("convenio-regra")).toContainText("a empresa paga na fatura do mês");
+    // O limite no meio da frase: só a primeira letra vira minúscula (o "R$" continua maiúsculo).
+    await expect(conta.getByTestId("convenio-regra")).toContainText("; até R$ 100,00 por dia, por pessoa.");
     // Um só item que vale: ele já vem marcado como da pessoa do convênio.
     await expect(conta.getByTestId("itens-do-convenio").getByRole("checkbox")).toBeChecked();
     await conta.getByTestId("convenio-identificacao").fill("111.444.777-35");

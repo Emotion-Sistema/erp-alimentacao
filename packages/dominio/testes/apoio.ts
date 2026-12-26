@@ -1,4 +1,4 @@
-import { criarBanco, nomeDoBancoNaUrl, recriarBancoDeTeste, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
+import { criarBanco, nomeDoBancoNaUrl, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { TOTP } from "otpauth";
 import {
@@ -22,6 +22,7 @@ import {
 } from "../src/index";
 import { turnosDoDiaTodo } from "../src/semente";
 import { LOGINS_TECNICOS } from "../src/usuarios-tecnicos";
+import { copiarDoMolde } from "../../banco/src/molde-de-teste";
 
 export function bancoDeTeste(): Banco {
   return criarBanco(urlDoBancoDeTeste(), 5);
@@ -59,8 +60,9 @@ export async function abrirSempre(db: Banco) {
 const segredos = new Map<number, string>();
 
 /**
- * Um banco de teste NOVO, só de um teste: migrado, com a semente, turnos do dia todo e a loja aberta (o mesmo que o
- * globalSetup faz), e apagado no fim. `fn` recebe a conexão e a URL dele (para abrir uma segunda conexão).
+ * Um banco de teste NOVO, só de um teste: com todas as migrações (cópia do molde, packages/banco/src/molde-de-teste.ts), a
+ * semente, turnos do dia todo e a loja aberta (o mesmo que o globalSetup faz), e apagado no fim. `fn` recebe a conexão e a
+ * URL dele (para abrir uma segunda conexão).
  *
  * Para o teste que mede uma contagem do banco INTEIRO que nenhum filtro do teste separa. Exemplo: o limite de pedidos por
  * faixa conta todos os pedidos do delivery da loja online (a primeira unidade) na faixa de agora; no banco de teste
@@ -78,7 +80,7 @@ export async function comBancoSoDoTeste<T>(db: Banco, rotulo: string, fn: (isola
   const nome = `${nomeDoBancoNaUrl(url.href).replace(/_teste$/, "")}_isolado_${rotulo}_teste`;
   if (!/^[a-z0-9_]{1,63}$/.test(nome)) throw new Error(`Nome do banco só do teste inválido: "${nome}".`);
   url.pathname = `/${nome}`;
-  await recriarBancoDeTeste(url.href);
+  await copiarDoMolde(url.href);
   const isolado = criarBanco(url.href, 5);
   const segredosAntes = new Map(segredos);
   try {

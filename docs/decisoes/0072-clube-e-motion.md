@@ -1239,8 +1239,8 @@ O que mudou (migração 0111, a mesma deste ajuste, ampliada):
 - **Para o pedido pelo app na mesa (próxima parte, outro agente):** na mesma transação em que grava o pedido do membro na
   mesa, a função dele (SECURITY DEFINER) chama `clube_comanda_ganha_pontos_hoje(conta, pedido)` e grava
   `pedido_clube (pedido_id, conta_id, codigo_id = NULL, por, origem = 'app', ganha_pontos = <o resultado>)`; com `false`, chama
-  o aviso dos sócios do domínio (`avisarSociosDaComandaSemPontos`, tipo `clube_comanda_sem_pontos`, já no catálogo da central
-  com o botão "Ver comandas"). A partir daí, os pontos na conta paga, a troca (`clube_comanda_trocar`), o "Tirar" e o registro
+  o aviso dos sócios do domínio (tipo `clube_comanda_sem_pontos`, já no catálogo da central com o botão "Ver comandas"; na
+  parte 5e o aviso ficou no envio da rodada, em `pedidos.ts`). A partir daí, os pontos na conta paga, a troca (`clube_comanda_trocar`), o "Tirar" e o registro
   dos sócios já funcionam (testados com esse caminho simulado no banco de teste).
 - **Na comanda (gestão):** o bloco do Clube mostra ao atendente (e ao caixa): "Pedido com o atendente: o código do Clube vale
   para o alerta de alergia e a cortesia de aniversário. Pontos, troca de pontos por prêmios e desconto do Clube são só nos
