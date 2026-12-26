@@ -5,9 +5,12 @@
  */
 import { beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
-import { bancoDaMigracao } from "./apoio";
+import { reverterUltima } from "../src/index";
+import { bancoDaMigracao, calado } from "./apoio";
 
 const { URL: url, q, ida, idaSoDela, volta } = bancoDaMigracao("0149");
+/** Depois de `idaSoDela` (as migrações de depois já voltaram). */
+const voltaSoDela = async () => expect(await reverterUltima(url, calado)).toBe("0149");
 type Consulta = (texto: string, valores?: unknown[]) => Promise<{ id: number }[]>;
 const daConexao = (texto: string, valores: unknown[] = []) => q<{ id: number }>(texto, valores);
 let pessoa = 0;
@@ -38,14 +41,14 @@ describe("migração 0149", () => {
     await terminar(a);
     expect(await lista()).toEqual([c, d]);
 
-    await volta();
+    await voltaSoDela();
     expect(await criados()).toEqual(SEM);
     // Sem a lista, o pedido continua nascendo e terminando.
     const e = await abrir();
     await terminar(c);
     await idaSoDela();
     expect(await lista()).toEqual([d, e]);
-    await volta();
+    await voltaSoDela();
   });
 
   it.each(["nasce", "termina"])("um pedido que %s enquanto a migração roda: ela espera, e a lista sai certa", { timeout: 60_000 }, async (oQue) => {
