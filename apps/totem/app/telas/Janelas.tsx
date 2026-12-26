@@ -139,6 +139,21 @@ export function Janelas({ aoAcabarOTempo }: { aoAcabarOTempo: () => void }) {
         </div>
       </div>
     );
+  if (janela === "jaChamado")
+    return (
+      <div className="veu">
+        <div className="janela" role="dialog" aria-modal="true" aria-labelledby="ja-chamado-titulo">
+          <div className="icone-janela" aria-hidden="true">
+            <Icone nome="chamar" />
+          </div>
+          <h2 id="ja-chamado-titulo">A equipe já foi chamada</h2>
+          <p>Alguém já está vindo até você. Seu pedido continua aqui.</p>
+          <button type="button" className="botao botao--largo" onClick={fecharJanela}>
+            Ok
+          </button>
+        </div>
+      </div>
+    );
   if (janela === "chamar")
     return (
       <div className="veu">

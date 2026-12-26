@@ -40,7 +40,8 @@ export type Tela =
   | "cancelado"
   | "semrede";
 
-export type Janela = "acess" | "chamar" | "inativo" | "sair";
+/** "chamar": a equipe acabou de ser avisada; "jaChamado": já havia um chamado aberto (H25, migração 0159). */
+export type Janela = "acess" | "chamar" | "jaChamado" | "inativo" | "sair";
 
 /** O cartão "Tem o app?" do início (PR T3b): fechado, mostrando o QR, QR vencido ou sem conseguir gerar. */
 export type CartaoDoApp = { estado: "fechado" } | { estado: "qr"; qr: QrDaConta } | { estado: "vencido" } | { estado: "erro"; mensagem: string };

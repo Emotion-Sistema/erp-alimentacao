@@ -61,7 +61,8 @@ async function confereChamar(page: Page, ondeEsta: string) {
   const b = page.getByRole("button", { name: "Chamar atendente" });
   await expect(b, `Chamar atendente em: ${ondeEsta}`).toBeVisible();
   await b.click();
-  const j = page.getByRole("dialog", { name: "Já avisamos a equipe" });
+  // O primeiro toque avisa; os seguintes, com o chamado aberto (5 minutos), mostram "já chamamos" (migração 0159).
+  const j = page.getByRole("dialog", { name: /^(Já avisamos a equipe|A equipe já foi chamada)$/ });
   await expect(j).toBeVisible();
   await j.getByRole("button", { name: "Ok" }).click();
   await expect(j).toBeHidden();
@@ -100,6 +101,38 @@ test("Chamar atendente aparece e avisa em todas as telas do cliente (H25)", asyn
   await page.getByRole("button", { name: "Recomeçar" }).click();
   await expect(page.getByRole("heading", { name: "Pedido cancelado" })).toBeVisible();
   await confereChamar(page, "cancelado");
+});
+
+test("Chamar atendente: 'chamamos' no primeiro toque e 'já chamamos' no seguinte; depois de 5 minutos, chama de novo (H25)", async ({ page }) => {
+  await abrir(page);
+  await irAoCardapio(page);
+  const chamar = page.getByRole("button", { name: "Chamar atendente" });
+  await chamar.click();
+  const primeira = page.getByRole("dialog", { name: "Já avisamos a equipe" });
+  await expect(primeira).toBeVisible();
+  await expect(primeira).toContainText("Alguém vem até você. Seu pedido continua aqui.");
+  await primeira.getByRole("button", { name: "Ok" }).click();
+  await expect(primeira).toBeHidden();
+
+  await chamar.click();
+  const de_novo = page.getByRole("dialog", { name: "A equipe já foi chamada" });
+  await expect(de_novo).toBeVisible();
+  await expect(de_novo).toContainText("Alguém já está vindo até você. Seu pedido continua aqui.");
+  // A janela cabe na tela do totem (1080 x 1920) e o "Ok" é grande para o dedo.
+  const caixa = await de_novo.boundingBox();
+  expect(caixa && caixa.x >= 0 && caixa.y >= 0 && caixa.x + caixa.width <= 1080 && caixa.y + caixa.height <= 1920).toBe(true);
+  expect((await de_novo.getByRole("button", { name: "Ok" }).boundingBox())!.height).toBeGreaterThanOrEqual(100);
+  await de_novo.getByRole("button", { name: "Ok" }).click();
+  await expect(de_novo).toBeHidden();
+
+  // 5 minutos depois (tocando na tela para não cair na inatividade), o chamado sem resposta é feito de novo.
+  for (let i = 0; i < 5; i++) {
+    await page.clock.fastForward(61_000);
+    await page.getByRole("button", { name: "Acessibilidade" }).click();
+    await page.getByRole("dialog", { name: "Acessibilidade" }).getByRole("button", { name: "Pronto" }).click();
+  }
+  await chamar.click();
+  await expect(primeira).toBeVisible();
 });
 
 test("Chamar atendente também no Pix vencido e na devolução", async ({ page }) => {

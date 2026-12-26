@@ -35,7 +35,8 @@ describe("o app do totem: telas só de tela, rotas só pelo servidor do totem", 
     expect(rotas.length).toBeGreaterThan(0);
     for (const r of rotas) {
       expect(r, r).toMatch(/[/\\]app[/\\]api[/\\]totem[/\\].*route\.ts$/);
-      expect(readFileSync(r, "utf8"), r).toMatch(/from "(\.\.\/)+servidor\/rotas"/);
+      // rotas.ts ou um arquivo próprio do assunto (rotas-<assunto>.ts, com os limites dele).
+      expect(readFileSync(r, "utf8"), r).toMatch(/from "(\.\.\/)+servidor\/rotas(-[a-z-]+)?"/);
     }
   });
   it("toda rota do servidor do totem, menos o pareamento, começa por exigirTotem (doTotem)", () => {
@@ -53,6 +54,21 @@ describe("o app do totem: telas só de tela, rotas só pelo servidor do totem", 
       const antes = corpo!.slice(0, corpo!.indexOf("doTotem("));
       expect(corpo, nome).toContain("doTotem(");
       expect(antes, nome).not.toMatch(/corpoJson|NoTotem\(|cardapioDoTotem|acharCobrancaDoTotem/);
+    }
+  });
+  it("rotas-<assunto>.ts: toda rota começa por exigirTotem, antes de ler o corpo ou chamar o domínio", () => {
+    const proprios = readdirSync(join(APP, "servidor")).filter((n) => /^rotas-[a-z-]+\.ts$/.test(n));
+    expect(proprios).toContain("rotas-chamado.ts");
+    for (const n of proprios) {
+      const fonte = readFileSync(join(APP, "servidor", n), "utf8");
+      const funcoes = [...fonte.matchAll(/export async function (\w+)\(req: Request[^)]*\): Promise<Response> \{([^]*?)\n\}/g)];
+      expect(funcoes.length, n).toBeGreaterThan(0);
+      for (const [, nome, corpo] of funcoes) {
+        expect(corpo, `${n} ${nome}`).toContain("conferirOrigem(req)");
+        const antes = corpo!.slice(0, corpo!.indexOf("exigirTotem("));
+        expect(corpo, `${n} ${nome}`).toContain("exigirTotem(");
+        expect(antes, `${n} ${nome}`).not.toMatch(/corpoJson|NoTotem\(/);
+      }
     }
   });
   it("telas e fonte não importam banco nem domínio", () => {

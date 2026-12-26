@@ -23,6 +23,7 @@ As rotas ficam em `app/api/totem/...` e só repassam para `servidor/rotas.ts` (r
 | `GET /api/totem/pagamento/[id]` | Situação do pagamento (só o provedor confirma). `?qr=1`: com o QR, para o totem que reiniciou |
 | `POST /api/totem/pagamento/procurar` | `{ "chave": "totem-..." }`: a cobrança do "Pagar" cuja resposta se perdeu (para cancelar) |
 | `POST /api/totem/pagamento/[id]/cancelar` | Cancela o que ainda não foi pago |
+| `POST /api/totem/chamar` | `{ "tela": "pix" }`: "Chamar atendente" (H25). Arquivo próprio `servidor/rotas-chamado.ts` (com os limites dele; regra em `totem-chamado.ts`). Responde `{ situacao: "chamado" \| "ja_chamado", chamadoEm }` |
 
 Toda rota (menos o pareamento) começa por `exigirTotem`. Banco: `DATABASE_URL_TOTEM` (desenvolvimento) ou o `DATABASE_URL` do contêiner (homologação), sempre no papel `erp_totem` (senha em
 `ERP_SENHA_TOTEM`, só no cofre); sem ela, o totem fica fora do ar. `ERP_TOTEM_UNIDADE`: a unidade deste servidor
@@ -52,7 +53,7 @@ Interface `FonteDoTotem` (tudo assíncrono; dinheiro em centavos inteiros):
 | `pagarComPix(pedido, totalVisto)` | Gera a cobrança (QR, vence em 15 min). O total visto vai só para conferir |
 | `situacaoDoPagamento(id)` | `aguardando`, `pago` (com senha, previsão, comprovante e a mesa que ficou no pedido), `vencido` ou `devolvido`. Só a fonte confirma |
 | `cancelar(id)` | Recomeçar, Cancelar, trocar a forma, inatividade. Depois, a tela pergunta `situacaoDoPagamento`: só segue se acabou sem pagamento |
-| `chamarAtendente(tela)` | Avisa a equipe (H25) |
+| `chamarAtendente(tela)` | Avisa a equipe (H25): "chamado" ou "ja_chamado" (chamado aberto há menos de 5 min; a tela mostra "A equipe já foi chamada") |
 | `qrDaConta()` | "Tenho o app" (T3b, H11): QR de uso único, 2 min, só deste totem; o anterior deixa de valer |
 | `situacaoDaConta(codigoId)` | `aguardando` (o QR vale), `conectado` (SÓ primeiro nome e pontos, H15) ou `livre` |
 | `confirmarConta()` | H78: "Sou eu". A conta que chegou (`situacaoDaConta` = `confirmar`, só o primeiro nome) só vale depois disso |
