@@ -33,15 +33,13 @@ import { reais } from "@erp/dominio/caixa";
 import { chamar } from "../chamar";
 import { AjudaRecolhida, AreaDeTexto, Campo, Grupo, Marcador, OpcaoDoGrupo, Selecao } from "../Campo";
 import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
-import { formatarDataHora } from "../formatar";
+import { formatarDataHora, hojeNaLoja, reaisNoCampo } from "../formatar";
 import { AbasDaGaveta, PainelDaAba } from "../lista-padrao";
 import { SeloDoConvenio } from "./Convenios";
 
 type Aba = "acordo" | "regras" | "caixa" | "pessoas" | "historico";
 type Categoria = { id: number; nome: string; ativo: boolean };
 
-const hoje = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-const emTexto = (c: number) => reais(c).replace("R$ ", "");
 
 type Formulario = {
   empresa: string;
@@ -75,7 +73,7 @@ const VAZIO: Formulario = {
   cnpj: "",
   contato: "",
   ativo: true,
-  vigenciaInicio: hoje(),
+  vigenciaInicio: hojeNaLoja(),
   vigenciaFim: "",
   descontoTipo: "porcento",
   porcento: "",
@@ -106,7 +104,7 @@ function doConvenio(c: DetalheDoConvenio): Formulario {
     vigenciaFim: c.vigenciaFim ?? "",
     descontoTipo: c.desconto.tipo,
     porcento: c.desconto.tipo === "porcento" ? String(c.desconto.porcento) : "",
-    valor: c.desconto.tipo === "valor" ? emTexto(c.desconto.valorCentavos) : "",
+    valor: c.desconto.tipo === "valor" ? reaisNoCampo(c.desconto.valorCentavos) : "",
     todos: c.categorias === null,
     categorias: c.categorias ?? [],
     dias: c.dias,
@@ -118,7 +116,7 @@ function doConvenio(c: DetalheDoConvenio): Formulario {
     comLimite: c.limite !== null,
     limitePeriodo: c.limite?.periodo ?? "dia",
     limiteTipo: c.limite?.tipo ?? "valor",
-    limiteValor: c.limite ? (c.limite.tipo === "valor" ? emTexto(c.limite.valor) : String(c.limite.valor)) : "",
+    limiteValor: c.limite ? (c.limite.tipo === "valor" ? reaisNoCampo(c.limite.valor) : String(c.limite.valor)) : "",
     canais: c.canais,
     unidadesOnline: String(c.unidadesOnline),
   };

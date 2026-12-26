@@ -261,9 +261,6 @@ export const TC = {
   },
 };
 
-/** 1250 -> "12,50" (para pôr num campo de reais). */
-export const reaisDoCampo = (centavos: number) => textoDosCentavos(centavos).replace("R$ ", "");
-
 const DIAS_DA_SEMANA = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
 
 /** "2026-11-24T15:00" -> "Terça, 24/11/2026 às 15:00" (hora da loja, sem conversão). */

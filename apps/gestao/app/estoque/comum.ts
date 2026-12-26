@@ -56,10 +56,7 @@ export function dia(iso: string | null | undefined): string {
   return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
 }
 
-/** Hoje no fuso da loja (AAAA-MM-DD). */
-export function hojeNaLoja(): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
-}
+export { hojeNaLoja } from "../formatar";
 
 /** Soma dias a uma data AAAA-MM-DD. */
 export function somarDias(iso: string, dias: number): string {
