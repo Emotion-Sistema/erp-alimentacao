@@ -634,6 +634,9 @@ describe("revisão do PR 412 (APROVADO COM RESSALVAS)", () => {
     expect(topicos).toHaveLength(2);
     expect(topicos[0]).toMatch(/^[A-Za-z0-9_-]{32}$/);
     expect(topicos[1]).toBe(topicos[0]);
+    // Guarda por 24 horas e sem pressa.
+    const envio = push.recebidos.filter((x) => x.endpoint === a.inscricao.endpoint)[0]!;
+    expect({ ttl: envio.cabecalhos.ttl, urgencia: envio.cabecalhos.urgency }).toEqual({ ttl: "86400", urgencia: "low" });
     // Tentativas no limite (um worker pegou e caiu antes de gravar a resposta): a próxima volta desiste, sem mandar.
     await envelhecer();
     const id2 = await campanha();
