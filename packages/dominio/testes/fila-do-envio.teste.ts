@@ -13,7 +13,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { createServer, type Server, type Socket } from "node:net";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import {
   abrirPedido,
@@ -435,6 +435,12 @@ describe("envio da comanda pela fila do envio (gestão, erp_app)", () => {
   });
 
   it("4. espera curta com a trava presa: quem não pega conexão recusa sem gravar; tocando de novo, a conta fecha (5 de 8, uma baixa cada)", async () => {
+    // Este caso segura a trava do estoque por mais de 3 s (a espera máxima padrão do PR 3): mede só a fila do envio, então a
+    // espera do estoque fica no teto (10 s), e os 2 com conexão continuam parados na trava até ela soltar.
+    vi.stubEnv("ERP_ESPERA_ESTOQUE_MS", "10000");
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
     const b = await base("750");
     const pedidos: { pedidoId: number; rodadaId: number }[] = [];
     for (let i = 0; i < 8; i++) pedidos.push(await comanda(b.prato, 1));
