@@ -425,12 +425,15 @@ describe("concorrência, unidade e volume", () => {
   it("histórico grande (100 mil toques em 25 mil itens antigos): a fila lê só o último toque de cada item, não o histórico", async () => {
     const p = await enviarPedido();
     const t = await tablet("tudo");
-    // Meses de uso: 25 mil itens antigos (fora da janela de 12 h), 4 toques cada. Os gatilhos que só
-    // deixam gravar ticket no envio ficam desligados só dentro desta transação (o teste monta o passado).
+    // Meses de uso: 25 mil itens antigos (fora da janela de 12 h), 4 toques cada, gravados direto, sem os gatilhos (o teste
+    // monta o passado; nada aqui é a regra medida). session_replication_role = replica só dentro desta transação: desliga
+    // os gatilhos que só deixam gravar ticket no envio E as conferências das chaves estrangeiras, que custavam uma consulta
+    // por linha (300 mil para os 100 mil toques). Medido em 26/12/2026 (máquina folgada): a montagem caiu de 2,4 s para
+    // 0,6 s e o teste inteiro de 2,8 s para 1,0 s; no CI do PR 623, com a máquina carregada, a montagem antiga passou dos
+    // 20 s do limite. As linhas apontam só para o que existe (o ticket, o item, a cozinheira e o tablet deste teste).
     const tipoVelho = (await salvarTipoDeProducao(db, gerente, { nome: nome("Tipo antigo"), area: "cozinha" })).id;
     await db.transaction().execute(async (trx) => {
-      await sql`ALTER TABLE producao_ticket DISABLE TRIGGER producao_ticket_so_no_envio`.execute(trx);
-      await sql`ALTER TABLE producao_ticket_item DISABLE TRIGGER producao_ticket_item_so_no_envio`.execute(trx);
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
       const tk = (
         await sql<{ id: number }>`INSERT INTO producao_ticket (rodada_id, tipo_producao_id, criado_em)
           SELECT rodada_id, ${tipoVelho}, now() - interval '13 hours' FROM producao_ticket WHERE id = ${p.tickets[0]!.ticketId} RETURNING id`.execute(trx)
@@ -439,8 +442,6 @@ describe("concorrência, unidade e volume", () => {
         SELECT ${tk}, pedido_item_id, produto_id, quantidade, descricao FROM producao_ticket_item, generate_series(1, 25000) WHERE id = ${p.cafeItem}`.execute(trx);
       await sql`INSERT INTO producao_item_evento (ticket_item_id, situacao, por, estacao_id, em)
         SELECT i.id, 'fila', ${coz}, ${t.id}, now() - interval '13 hours' FROM producao_ticket_item i, generate_series(1, 4) WHERE i.ticket_id = ${tk}`.execute(trx);
-      await sql`ALTER TABLE producao_ticket ENABLE TRIGGER producao_ticket_so_no_envio`.execute(trx);
-      await sql`ALTER TABLE producao_ticket_item ENABLE TRIGGER producao_ticket_item_so_no_envio`.execute(trx);
     });
     await tocarItens(db, t.token, { ticketItemIds: [p.cafeItem], para: "fila" });
     await sql`ANALYZE producao_item_evento`.execute(db);

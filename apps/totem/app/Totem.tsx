@@ -111,6 +111,8 @@ export function Totem() {
   /** A revisão ainda não respondeu (vai de novo sozinha) ou foi recusada: o que dizer ao cliente. */
   const [avisoDaRevisao, setAvisoDaRevisao] = useState<string | null>(null);
   const [nome, setNome] = useState("");
+  /** D7: "Mostrar meu primeiro nome na TV" (padrão: não). */
+  const [nomeNaTv, setNomeNaTv] = useState(false);
   const [talheres, setTalheres] = useState(false);
   const [montagem, setMontagem] = useState<Montagem | null>(null);
   const [folha, setFolha] = useState<Montagem | null>(null);
@@ -208,6 +210,7 @@ export function Totem() {
     setCarrinho([]);
     setRevisao(null);
     setNome("");
+    setNomeNaTv(false);
     setTalheres(false);
     setModo("aqui");
     setMesa(null);
@@ -436,6 +439,7 @@ export function Totem() {
     () => ({
       modo,
       nome: nome.trim(),
+      nomeNaTv: nomeNaTv && nome.trim() !== "",
       talheres: modo === "levar" && talheres,
       itens: carrinho.map(({ chave: _c, ...it }) => it),
       // H90: a mesa só vai no Comer aqui.
@@ -444,7 +448,7 @@ export function Totem() {
       premios,
       autorizacaoId: confirmacao?.estado === "autorizada" ? confirmacao.autorizacaoId : null,
     }),
-    [modo, nome, talheres, carrinho, mesa, premios, confirmacao],
+    [modo, nome, nomeNaTv, talheres, carrinho, mesa, premios, confirmacao],
   );
   // O pedido mudou (itens, modo, prêmios) depois de pedir a confirmação: ela não vale mais (o valor é outro); pede de novo.
   const pedidoDaConfirmacao = JSON.stringify([modo, carrinho.map(({ chave: _c, ...it }) => it), premios]);
@@ -736,6 +740,8 @@ export function Totem() {
     avisoDaRevisao,
     nome,
     setNome,
+    nomeNaTv,
+    setNomeNaTv,
     talheres,
     setTalheres,
     montagem,

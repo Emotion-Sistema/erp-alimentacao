@@ -269,7 +269,7 @@ export interface CategoriaTabela {
   descricao: string | null;
   ordem: Generated<number>;
   ativo: Generated<boolean>;
-  /** Migração 0154 (regra das 3): some do app e do totem com esta quantidade de porções ou menos (nulo: não some). */
+  /** Migração 0159 (regra das 3): some do app e do totem com esta quantidade de porções ou menos (nulo: não some). */
   esconder_online_com: number | null;
   criado_em: Instante;
   atualizado_em: Instante;

@@ -1,5 +1,5 @@
 /**
- * A regra das 3 (ideia aceita pelo responsável em 25/12/2026; decisão 0066, adendo de 26/12/2026; migração 0154): o produto de
+ * A regra das 3 (ideia aceita pelo responsável em 25/12/2026; decisão 0066, adendo de 26/12/2026; migração 0159): o produto de
  * categoria marcada some do app (a loja online) e do totem quando restam N porções ou menos; o balcão e a mesa vendem até acabar.
  * Contra o PostgreSQL de verdade, com o totem no papel dele (`erp_totem`) e a loja no dela (`erp_loja`). Cobre: o cardápio do totem e
  * o da loja online (esgotado com N ou menos), o carrinho que só aceita o que passa de N (somado no carrinho todo), o prêmio do Clube

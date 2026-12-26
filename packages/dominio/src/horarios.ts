@@ -27,7 +27,7 @@ export type Categoria = {
   descricao: string | null;
   ordem: number;
   ativo: boolean;
-  /** Regra das 3 (migração 0154): some do app e do totem com esta quantidade de porções ou menos; nulo, não some. */
+  /** Regra das 3 (migração 0159): some do app e do totem com esta quantidade de porções ou menos; nulo, não some. */
   esconderOnlineCom: number | null;
 };
 export type DiaDaUnidade = { dia: number; aberta: boolean; abre: string | null; ultimoPedido: string | null; fecha: string | null };

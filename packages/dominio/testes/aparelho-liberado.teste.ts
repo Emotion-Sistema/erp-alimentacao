@@ -39,6 +39,7 @@ import {
   resumoDoCodigoDoAparelho,
   revogarAparelho,
   revogarAparelhosDaPessoa,
+  situacaoDoQrDoAparelho,
   REVOGAR_O_PROPRIO_APARELHO,
   ULTIMO_APARELHO_DE_QUEM_LIBERA,
   SENHA_DE_TESTE,
@@ -613,5 +614,27 @@ describe("revisão do PR 574, rodada 2: B1, sem impasse entre a leitura do QR e 
       });
       await corrida(() => gerarQrPeloServidor(db, "gerente.geral", nome("Servidor")));
     }
+  });
+});
+
+describe("revisão do PR 616: a situação do QR para a gaveta de quem gerou", () => {
+  it("aberto, usado (com o nome do aparelho), cancelado e vencido; o QR de outra pessoa não é achado; nunca o código", async () => {
+    await sql`DELETE FROM limite_tentativa WHERE chave = ${`aqr:gerar:${socio.usuarioId}`}`.execute(db);
+    const qr = await gerarQrDoAparelho(app, socio, { nome: nome("Situação") });
+    expect(await situacaoDoQrDoAparelho(app, socio, qr.id)).toEqual({ situacao: "aberto", aparelho: null });
+    await expect(situacaoDoQrDoAparelho(app, dono, qr.id)).rejects.toThrow("QR não encontrado.");
+    await expect(situacaoDoQrDoAparelho(app, caixa, qr.id)).rejects.toThrow("Seu cargo não permite esta ação.");
+    const r = await liberarAparelhoPeloQr(app, { codigo: qr.codigo }, origem());
+    const usado = await situacaoDoQrDoAparelho(app, socio, qr.id);
+    expect(usado).toEqual({ situacao: "usado", aparelho: qr.nome });
+    expect(JSON.stringify(usado)).not.toContain(qr.codigo);
+    expect(r.nome).toBe(qr.nome);
+    const outro = await gerarQrDoAparelho(app, socio, { nome: nome("Cancelado") });
+    await cancelarQrDoAparelho(app, socio, outro.id);
+    expect((await situacaoDoQrDoAparelho(app, socio, outro.id)).situacao).toBe("cancelado");
+    const vence = await gerarQrDoAparelho(app, socio, { nome: nome("Vence") });
+    await envelhecerQr(db, vence.id, 3);
+    expect((await situacaoDoQrDoAparelho(app, socio, vence.id)).situacao).toBe("vencido");
+    await cancelarQrDoAparelho(app, socio, vence.id);
   });
 });

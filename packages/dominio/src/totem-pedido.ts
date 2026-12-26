@@ -106,6 +106,8 @@ const esquemaPedido = {
     .max(LINHAS_NO_CARRINHO, `No máximo ${LINHAS_NO_CARRINHO} itens no pedido.`),
   /** H4: o nome para chamar, opcional. */
   nome: textoOpcional("Nome para chamar", 40),
+  /** D7 (migração 0156): "Mostrar meu primeiro nome na TV". Sem o campo (ou sem o nome): só a senha na TV. */
+  nomeNaTv: z.boolean({ error: "Pedido em formato inválido." }).optional(),
 };
 /**
  * PR T3b parte 2b: os prêmios do Clube que a pessoa escolheu (só o id; 1 unidade de cada, no máximo 3; o preço e os pontos são
@@ -584,8 +586,8 @@ export async function pagarNoTotem(
     // 4. O pedido (canal loja; comer aqui = balcão, levar = retirada; H3, H38), aberto pelo autor técnico do totem (H39).
     const pedidoId = (
       await sql<{ id: number }>`
-        INSERT INTO pedido (unidade_id, tipo, canal, nome, aberto_por)
-        VALUES (${totem.unidadeId}, ${d.modo === "aqui" ? "balcao" : "retirada"}, 'loja', ${d.nome ?? null}, ${ator.usuarioId}) RETURNING id`.execute(trx)
+        INSERT INTO pedido (unidade_id, tipo, canal, nome, nome_na_tv, aberto_por)
+        VALUES (${totem.unidadeId}, ${d.modo === "aqui" ? "balcao" : "retirada"}, 'loja', ${d.nome ?? null}, ${d.nomeNaTv === true && !!d.nome}, ${ator.usuarioId}) RETURNING id`.execute(trx)
     ).rows[0]!.id;
     const p = await travarPedido(trx, ator, pedidoId);
     let rodadaId = 0;

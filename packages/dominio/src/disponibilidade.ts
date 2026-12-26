@@ -49,7 +49,7 @@ export type DisponibilidadeDoProduto = {
   /** Adicionais esgotados (o grupo segue oferecendo os outros). */
   adicionaisEsgotados: number[];
   /**
-   * A regra das 3 (ideia aceita pelo responsável em 25/12/2026; migração 0154): só na conta PÚBLICA (o app e o totem), as porções
+   * A regra das 3 (ideia aceita pelo responsável em 25/12/2026; migração 0159): só na conta PÚBLICA (o app e o totem), as porções
    * que a categoria guarda para o balcão e a mesa. Com ela, `porcoes` já vem sem essas (o que o app e o totem podem vender).
    */
   guardadasParaOBalcao?: number;
