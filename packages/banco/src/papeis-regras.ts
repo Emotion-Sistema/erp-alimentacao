@@ -715,7 +715,8 @@ export const TABELAS_DO_TOTEM = {
    * pedido do totem; o saldo e o item do estoque o totem só trava (o "FOR UPDATE" pede a permissão de mudar), nunca muda.
    */
   gravar: {
-    pedido: { inserir: ["unidade_id", "tipo", "canal", "nome", "aberto_por"], mudar: ["aberto_em"] },
+    // O nome na TV (migração 0156, decisão D7 de 26/12/2026): o totem marca o sim só no pedido que cria (inserção); mudar, nunca.
+    pedido: { inserir: ["unidade_id", "tipo", "canal", "nome", "nome_na_tv", "aberto_por"], mudar: ["aberto_em"] },
     // A rodada e o item por coluna, SEM as colunas de horário (criada_em, enviada_em, lancado_em, removido_em): o horário é
     // sempre o do banco (4ª revisão do PR T2a, BAIXO 1). O estado da rodada entra na lista só para o gatilho dar a recusa
     // certa (nasce "aberta" e nunca muda); mudar no item, só o preço gravado no "Pagar".

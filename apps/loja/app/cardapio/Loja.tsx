@@ -123,6 +123,8 @@ export function Loja() {
   /** Pagar na entrega (E29 parte 5): como o cliente vai pagar na porta e, no dinheiro, a nota dele ("troco para quanto"). */
   const [formaNaEntrega, setFormaNaEntrega] = useState<FormaNaEntrega>("dinheiro");
   const [trocoPara, setTrocoPara] = useState("");
+  /** D7 (26/12/2026): o primeiro nome na TV da loja, só na retirada e só por escolha (padrão: não). */
+  const [nomeNaTv, setNomeNaTv] = useState(false);
   // A forma que vale na tela: pagar na entrega só quando o servidor oferece (a casa ligou e é entrega); sem pagamento online,
   // é a única. O cartão só com o provedor de cartão no ambiente.
   const formaEfetiva: "pix" | "cartao" | "na_entrega" =
@@ -432,6 +434,8 @@ export function Loja() {
       aPagarVistoCentavos: revisao.aPagarCentavos,
       // A troca: os pontos que a tela mostrou (o servidor confere com o "preço do dia" e recusa se mudou).
       ...(revisao.premios.length ? { pontosVistos: revisao.resgatePontos } : {}),
+      // D7: o sim para o primeiro nome na TV (só na retirada; sem o campo, só a senha).
+      ...(nomeNaTv && corpoDaRevisao.receber === "retirada" ? { nomeNaTv: true } : {}),
     });
     if (!r.ok || !r.dados) {
       if (r.status >= 400 && r.status < 500) desfecho("recusado");
@@ -448,6 +452,7 @@ export function Loja() {
     setPremiosEscolhidos([]);
     setPresenteEscolhido(null);
     setCortesia(null);
+    setNomeNaTv(false);
     // Convidado: o endereço desta entrega fica neste aparelho para a próxima (E28 parte 2, decisão 0070). Pedido da conta:
     // quem guarda é a conta, no servidor (nada no aparelho).
     const entregaDoConvidado = carrinho && !r.dados.logado && !r.dados.pedido.logado && carrinho.receber === "entrega" && carrinho.bairroId !== null;
@@ -807,6 +812,16 @@ export function Loja() {
                       {conta?.entrarDisponivel && <a href="/entrar">Entrar na conta (opcional)</a>}
                     </p>
                   </>
+                )}
+                {carrinho.receber === "retirada" && (
+                  <label className="lo-opcao lo-opcao--texto" data-testid="nome-na-tv">
+                    <input type="checkbox" checked={nomeNaTv} onChange={(e) => setNomeNaTv(e.target.checked)} />
+                    <span>
+                      Mostrar meu primeiro nome na TV da loja
+                      <br />
+                      <span className="lo-suave">Só o primeiro nome, junto com a senha. Sem marcar, a TV mostra só a senha.</span>
+                    </span>
+                  </label>
                 )}
               </fieldset>
 

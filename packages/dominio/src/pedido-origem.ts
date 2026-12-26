@@ -43,7 +43,7 @@ export type SenhaDoDiaNoPainel = {
   pedidoId: number;
   /** A senha pronta para mostrar ("047"). */
   senha: string;
-  /** Só o primeiro nome (H4/H15), quando o cliente deu um. */
+  /** Só o primeiro nome (H4/H15), e só quando a pessoa escolheu mostrar na TV (D7, migração 0156); senão, nulo. */
   primeiroNome: string | null;
   /** "aqui" (Comer aqui no totem, `tipo='balcao'`) ou "levar" (o Levar do totem e a retirada do app). */
   modo: "aqui" | "levar";
@@ -59,7 +59,7 @@ export type SenhaDoDiaNoPainel = {
  */
 export async function senhasDoDiaNoPainel(db: Banco, unidadeId: number, agora: Date | null = null): Promise<SenhaDoDiaNoPainel[]> {
   const r = await sql<{ pedido_id: number; numero: number; nome: string | null; tipo: string; ponto: "online" | "totem" }>`
-    SELECT s.pedido_id, s.numero, p.nome, p.tipo, o.ponto_de_venda AS ponto
+    SELECT s.pedido_id, s.numero, CASE WHEN p.nome_na_tv THEN p.nome END AS nome, p.tipo, o.ponto_de_venda AS ponto
     FROM pedido_senha s JOIN unidade u ON u.id = s.unidade_id JOIN pedido p ON p.id = s.pedido_id JOIN loja_pedido o ON o.pedido_id = s.pedido_id
     WHERE s.unidade_id = ${unidadeId} AND s.dia = (coalesce(${agora}::timestamptz, now()) AT TIME ZONE u.fuso_horario)::date
       AND (o.ponto_de_venda = 'totem' OR o.receber = 'retirada')

@@ -75,6 +75,8 @@ const esquemaAbrir = z
       mesa: z.string({ error: "Mesa inválida." }).regex(/^[a-z0-9_]{1,20}$/, "Mesa inválida.").optional(),
       /** Nome para chamar (balcão e retirada; obrigatório na retirada). */
       nome: textoCurto("Nome para chamar", 40).optional(),
+      /** D7 (migração 0156): o cliente quer o primeiro nome na TV (o atendente pergunta). Sem o campo: só a senha. */
+      nomeNaTv: z.boolean({ error: "Pedido em formato inválido." }).optional(),
     },
     { error: "Pedido em formato inválido." },
   )
@@ -82,6 +84,7 @@ const esquemaAbrir = z
   .refine((p) => (p.tipo === "mesa") === (p.mesa !== undefined), "Pedido de mesa precisa da mesa (e só ele).")
   .refine((p) => p.tipo !== "mesa" || p.nome === undefined, "Pedido de mesa não leva nome: a mesa já diz quem é.")
   .refine((p) => p.tipo !== "retirada" || p.nome !== undefined, "Retirada: diga o nome para chamar o cliente.")
+  .refine((p) => p.nomeNaTv !== true || p.nome !== undefined, "Nome na TV: diga o nome para chamar o cliente.")
   .refine((p) => p.mesa === undefined || MESAS_DA_LOJA.some((m) => m.codigo === p.mesa), "Mesa não encontrada no mapa da loja.");
 
 export type PedidoAberto = { pedidoId: number; jaAberto: boolean };
@@ -112,8 +115,8 @@ export async function abrirPedido(db: Banco, ator: Ator | null, dados: unknown):
     // Taxa de serviço que vale agora (só na mesa; decisão 0034), gravada no pedido.
     const servico = d.tipo === "mesa" ? await servicoPorcentoDaUnidade(trx, quem.unidadeId) : 0;
     const r = await sql<{ id: number }>`
-      INSERT INTO pedido (unidade_id, tipo, mesa, nome, chave, aberto_por, servico_porcento)
-      VALUES (${quem.unidadeId}, ${d.tipo}, ${d.mesa ?? null}, ${d.nome ?? null}, ${d.chave ?? null}, ${quem.usuarioId}, ${servico}) RETURNING id`.execute(trx);
+      INSERT INTO pedido (unidade_id, tipo, mesa, nome, nome_na_tv, chave, aberto_por, servico_porcento)
+      VALUES (${quem.unidadeId}, ${d.tipo}, ${d.mesa ?? null}, ${d.nome ?? null}, ${d.nomeNaTv === true}, ${d.chave ?? null}, ${quem.usuarioId}, ${servico}) RETURNING id`.execute(trx);
     return { pedidoId: r.rows[0]!.id, jaAberto: false };
   });
 }
