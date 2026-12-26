@@ -2,20 +2,35 @@
 
 /**
  * Painel de retirada (T4, decisão 0066): a TV da loja, deitada (1920 x 1080), com duas colunas: "Preparando" e
- * "Pronto! Retire no balcão". Só LÊ da fonte (`fonte/painel.ts`): quem decide a etapa, quando a senha sai do "Pronto"
- * (tempo ou retirada) e o nome que aparece é a fonte. Nada pisca: a senha que fica pronta entra suave, uma vez.
+ * "Pronto". Cada senha pronta diz o que acontece agora, pelo modo (H3): "Comer aqui", o atendente leva até a mesa (H9);
+ * "Levar", retire no caixa (pedido do responsável, 26/12/2026). Nenhuma frase manda o cliente ao balcão.
+ * O pedido feito pelo app (loja online) leva o símbolo do app no canto do cartão (H96).
+ * Todas as senhas aparecem (pedido do responsável, 26/12/2026): os cartões de cada coluna se ajustam sozinhos à quantidade,
+ * entre o tamanho ideal (máximo) e o mínimo de leitura; no mínimo, o cartão fica enxuto; só no caso extremo há páginas
+ * (`ajuste.ts`, H98/H99).
+ * Só LÊ da fonte (`fonte/painel.ts`): quem decide a etapa, o modo, a origem, quando a senha sai do "Pronto" (tempo ou
+ * entrega) e o nome que aparece é a fonte. Nada pisca: a senha que fica pronta entra suave, uma vez.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { escolherFonteDoPainel } from "../../fonte";
-import type { FilaDoPainel, FonteDoPainel, SenhaNoPainel } from "../../fonte/painel";
+import type { FilaDoPainel, FonteDoPainel, LugarNaLoja, ModoDeComer, SenhaNoPainel } from "../../fonte/painel";
 import { Icone } from "../icones";
-import { horaCurta, primeiroNomeParaMostrar, useLeituraPeriodica } from "../senha-pronta";
+import { ajustarColuna, MOLDES_DO_PREPARO, MOLDES_DO_PRONTO, type Molde, type NivelDoPreparo, type NivelDoPronto } from "./ajuste";
+import { horaCurta, nomeDoLugar, primeiroNomeParaMostrar, useLeituraPeriodica } from "../senha-pronta";
 
 /** De quanto em quanto tempo a TV pergunta à fonte. */
 export const LEITURA_DO_PAINEL_MS = 3_000;
-/** Quantas senhas cabem em cada coluna; o resto vira "e mais N". */
-const CABEM_PREPARANDO = 12;
-const CABEM_PRONTOS = 8;
+/** H98: no caso extremo (nem o cartão enxuto no mínimo cabe), as páginas se alternam a cada 8 s. */
+export const TROCA_DE_PAGINA_MS = 8_000;
+/** O espaço das senhas antes da primeira medida (px da TV de 1920 x 1080); depois vale o medido. */
+const ESPACO_DO_PREPARO = { largura: 622, altura: 732 };
+const ESPACO_DO_PRONTO = { largura: 1012, altura: 738 };
+
+/** O que a senha pronta diz, pelo modo (H3/H9) e, no Comer aqui, com a mesa ou a bancada quando houver (H90/H97). */
+export function etiquetaDoPronto(modo: ModoDeComer, mesa: LugarNaLoja | null): string {
+  if (modo === "levar") return "Retire no caixa";
+  return `O atendente leva até ${nomeDoLugar(mesa) ?? "a mesa"}`;
+}
 
 /**
  * A unidade do painel. Na fonte fictícia, `?unidade=` (padrão 1). Na real, a unidade vem do aparelho pareado e o
@@ -82,7 +97,7 @@ export function PainelDeRetirada() {
             <p className="painel-sem-conexao" role="alert">
               <Icone nome="alerta" traco={2.4} />
               <span>
-                <b>Sem conexão:</b> confira as senhas no balcão.
+                <b>Sem conexão:</b> se precisar, pergunte no caixa.
               </span>
             </p>
           ) : (
@@ -95,42 +110,28 @@ export function PainelDeRetirada() {
         </header>
 
         {!fila ? (
-          <p className="painel-carregando">{semConexao ? "O painel está sem conexão. Chamamos as senhas no balcão." : "Carregando as senhas…"}</p>
+          <p className="painel-carregando">{semConexao ? "O painel está sem conexão. Se precisar, pergunte no caixa." : "Carregando as senhas…"}</p>
         ) : (
           <div className="painel-colunas">
-            <section className="coluna coluna--preparando" aria-labelledby="titulo-preparando">
-              <h2 id="titulo-preparando">
-                <Icone nome="relogio" traco={2.4} />
-                <span>Preparando</span>
-              </h2>
-              {preparando.length === 0 ? (
-                <p className="coluna-vazia">Nenhum pedido em preparo agora.</p>
-              ) : (
-                <ol className="senhas senhas--preparando">
-                  {preparando.slice(0, CABEM_PREPARANDO).map((s) => (
-                    <Senha key={s.senha} s={s} />
-                  ))}
-                </ol>
-              )}
-              {preparando.length > CABEM_PREPARANDO && <p className="coluna-mais">e mais {preparando.length - CABEM_PREPARANDO} em preparo</p>}
-            </section>
-
-            <section className="coluna coluna--pronto" aria-labelledby="titulo-pronto">
-              <h2 id="titulo-pronto">
-                <Icone nome="check" traco={3} />
-                <span>Pronto! Retire no balcão</span>
-              </h2>
-              {prontos.length === 0 ? (
-                <p className="coluna-vazia">As senhas prontas aparecem aqui.</p>
-              ) : (
-                <ol className={`senhas senhas--pronto${prontos.length <= 4 ? " senhas--poucas" : ""}`} aria-live="polite">
-                  {prontos.slice(0, CABEM_PRONTOS).map((s) => (
-                    <Senha key={s.senha} s={s} nova={novas.has(s.senha)} />
-                  ))}
-                </ol>
-              )}
-              {prontos.length > CABEM_PRONTOS && <p className="coluna-mais">e mais {prontos.length - CABEM_PRONTOS} prontas: chame no balcão</p>}
-            </section>
+            <Coluna
+              tipo="preparando"
+              titulo="Preparando"
+              icone={<Icone nome="relogio" traco={2.4} />}
+              vazia="Nenhum pedido em preparo agora."
+              senhas={preparando}
+              moldes={MOLDES_DO_PREPARO}
+              espacoInicial={ESPACO_DO_PREPARO}
+            />
+            <Coluna
+              tipo="pronto"
+              titulo="Pronto"
+              icone={<Icone nome="check" traco={3} />}
+              vazia="As senhas prontas aparecem aqui."
+              senhas={prontos}
+              moldes={MOLDES_DO_PRONTO}
+              espacoInicial={ESPACO_DO_PRONTO}
+              novas={novas}
+            />
           </div>
         )}
       </main>
@@ -138,12 +139,147 @@ export function PainelDeRetirada() {
   );
 }
 
-function Senha({ s, nova = false }: { s: SenhaNoPainel; nova?: boolean }) {
-  const nome = primeiroNomeParaMostrar(s.primeiroNome);
+type Espaco = { largura: number; altura: number };
+
+/**
+ * Uma coluna da TV. Mede o próprio espaço (em px da TV: a escala da tela não entra na conta), calcula o ajuste dos cartões
+ * pela quantidade de senhas e, só no caso extremo, alterna as páginas.
+ */
+function Coluna<N extends NivelDoPreparo | NivelDoPronto>({
+  tipo,
+  titulo,
+  icone,
+  vazia,
+  senhas,
+  moldes,
+  espacoInicial,
+  novas,
+}: {
+  tipo: "preparando" | "pronto";
+  titulo: string;
+  icone: ReactNode;
+  vazia: string;
+  senhas: SenhaNoPainel[];
+  moldes: readonly Molde<N>[];
+  espacoInicial: Espaco;
+  novas?: ReadonlySet<string>;
+}) {
+  const area = useRef<HTMLDivElement>(null);
+  const [espaco, setEspaco] = useState<Espaco>(espacoInicial);
+  // Mede antes de pintar: a primeira imagem já sai no tamanho certo.
+  useLayoutEffect(() => {
+    const el = area.current;
+    if (!el) return;
+    const medir = () => setEspaco((e) => (e.largura === el.clientWidth && e.altura === el.clientHeight ? e : { largura: el.clientWidth, altura: el.clientHeight }));
+    medir();
+    const observador = new ResizeObserver(medir);
+    observador.observe(el);
+    return () => observador.disconnect();
+  }, []);
+
+  const ajuste = useMemo(() => ajustarColuna(senhas.length, espaco.largura, espaco.altura, moldes), [senhas.length, espaco, moldes]);
+  const [pagina, setPagina] = useState(0);
+  useEffect(() => {
+    setPagina(0);
+    if (ajuste.paginas <= 1) return;
+    const t = window.setInterval(() => setPagina((p) => (p + 1) % ajuste.paginas), TROCA_DE_PAGINA_MS);
+    return () => window.clearInterval(t);
+  }, [ajuste.paginas]);
+  const atual = Math.min(pagina, ajuste.paginas - 1);
+  const visiveis = ajuste.paginas > 1 ? senhas.slice(atual * ajuste.porPagina, (atual + 1) * ajuste.porPagina) : senhas;
+  const estilo = {
+    "--s": ajuste.escala,
+    "--cw": `${ajuste.largura}px`,
+    "--ch": `${ajuste.altura}px`,
+    "--vao": `${ajuste.vao}px`,
+    gridTemplateColumns: `repeat(${ajuste.colunas}, ${ajuste.largura}px)`,
+  } as CSSProperties;
+
   return (
-    <li className={`senha-tv${nova ? " senha-tv--nova" : ""}`} data-senha={s.senha} aria-label={nome ? `Senha ${s.senha}, ${nome}` : `Senha ${s.senha}`}>
-      <b>{s.senha}</b>
-      {nome && <span>{nome}</span>}
+    <section className={`coluna coluna--${tipo}`} aria-labelledby={`titulo-${tipo}`}>
+      <h2>
+        {icone}
+        {/* Só o título dá nome à coluna (o "1/2" da página não entra). */}
+        <span id={`titulo-${tipo}`}>{titulo}</span>
+        {ajuste.paginas > 1 && (
+          <span className="coluna-pagina" aria-label={`Página ${atual + 1} de ${ajuste.paginas}`}>
+            {atual + 1}/{ajuste.paginas}
+          </span>
+        )}
+      </h2>
+      <div className="coluna-area" ref={area}>
+        {senhas.length === 0 ? (
+          <p className="coluna-vazia">{vazia}</p>
+        ) : (
+          <ol
+            key={ajuste.paginas > 1 ? `pagina-${atual}` : "todas"}
+            className={`senhas senhas--${tipo}${ajuste.paginas > 1 ? " senhas--pagina" : ""}`}
+            data-nivel={ajuste.nivel}
+            style={estilo}
+            aria-live={tipo === "pronto" ? "polite" : undefined}
+          >
+            {visiveis.map((s) => (
+              <Senha key={s.senha} s={s} nova={novas?.has(s.senha) ?? false} comModo={tipo === "pronto"} nivel={ajuste.nivel} />
+            ))}
+          </ol>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** H98: a etiqueta curta do cartão enxuto: "M12", "Bancada", "Mesa" (sem número) ou "Caixa". */
+export function etiquetaCurta(modo: SenhaNoPainel["modo"], mesa: SenhaNoPainel["mesa"]): string {
+  if (modo === "levar") return "Caixa";
+  if (mesa === "bancada") return "Bancada";
+  return mesa === null ? "Mesa" : `M${mesa}`;
+}
+
+/**
+ * Uma senha. Na coluna "Pronto" (`comModo`), com a etiqueta do modo: a longa nos cartões completos e a curta ("M12",
+ * "Caixa") no enxuto. No Preparando enxuto, só o número. O leitor de tela ouve sempre tudo (nome, app e modo).
+ */
+function Senha({ s, nova = false, comModo = false, nivel }: { s: SenhaNoPainel; nova?: boolean; comModo?: boolean; nivel: NivelDoPreparo | NivelDoPronto }) {
+  const nome = primeiroNomeParaMostrar(s.primeiroNome);
+  const etiqueta = etiquetaDoPronto(s.modo, s.mesa);
+  const doApp = s.origem === "app";
+  const compacto = nivel === "compacto";
+  const icone = doApp ? <img className="senha-tv-app" src="/marca/icone-192.png" alt="Pedido pelo app" /> : null;
+  const iconeDoModo = <Icone nome={s.modo === "aqui" ? "aqui" : "levar"} traco={2.4} />;
+  const rotulo = [`Senha ${s.senha}`, nome, doApp ? "pedido pelo app" : null, comModo ? etiqueta : null].filter(Boolean).join(", ");
+  return (
+    <li
+      className={`senha-tv${nova ? " senha-tv--nova" : ""}`}
+      data-senha={s.senha}
+      data-modo={comModo ? s.modo : undefined}
+      data-origem={s.origem}
+      aria-label={rotulo}
+    >
+      {/* H96: o símbolo do app, pequeno: no canto do cartão pronto completo; ao lado do nome no Preparando. */}
+      {comModo && !compacto && icone}
+      <div className="senha-tv-linha">
+        <b>{s.senha}</b>
+        {!compacto && (nome || (!comModo && icone)) && (
+          <span>
+            {!comModo && icone}
+            {nome}
+          </span>
+        )}
+      </div>
+      {comModo && !compacto && (
+        <small className="senha-tv-modo">
+          {iconeDoModo}
+          {etiqueta}
+        </small>
+      )}
+      {comModo && compacto && (
+        <small className="senha-tv-curta">
+          {icone}
+          {iconeDoModo}
+          {etiquetaCurta(s.modo, s.mesa)}
+        </small>
+      )}
+      {!comModo && compacto && icone}
     </li>
   );
 }

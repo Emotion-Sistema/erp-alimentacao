@@ -6,7 +6,7 @@ import type { PedidoDoTotem } from "../fonte/tipos";
  * A fonte FICTÍCIA do totem (decisão 0066): só imita o servidor para as telas. Estes testes garantem que ela continua
  * coerente com a interface (a tela confia no que ela devolve) e que nada nela finge ser real.
  */
-const pedido = (itens: PedidoDoTotem["itens"]): PedidoDoTotem => ({ modo: "aqui", nome: "", talheres: false, itens });
+const pedido = (itens: PedidoDoTotem["itens"], mesa: PedidoDoTotem["mesa"] = 4): PedidoDoTotem => ({ modo: "aqui", nome: "", talheres: false, itens, mesa });
 const item = (produtoId: number, quantidade = 1, opcoes: string[] = []) => ({ produtoId, quantidade, opcoes, sem: [], observacao: "" });
 
 describe("turno pelo relógio (como o protótipo)", () => {
@@ -104,7 +104,28 @@ describe("Pix de exemplo (nenhum provedor real)", () => {
     const s1 = await f.situacaoDoPagamento(c.id);
     const s2 = await f.situacaoDoPagamento(c.id);
     expect(s1).toEqual(s2);
-    expect(s1).toMatchObject({ estado: "pago", senha: "047" });
+    expect(s1).toMatchObject({ estado: "pago", senha: "047", mesa: 4 });
+  });
+
+  it("H90/H97: mesas de exemplo (1 a 11, a 9 é o Mesão) e a bancada; Comer aqui exige lugar da unidade; Levar não leva", async () => {
+    let agora = Date.parse("2026-12-21T19:30:00-03:00");
+    const f = criarFonteFicticia({ turno: "noite", agora: () => agora });
+    const { mesas, bancada } = await f.mesasDaUnidade();
+    expect(mesas.map((m) => m.numero)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    expect(mesas.find((m) => m.numero === 9)?.apelido).toBe("Mesão");
+    expect(bancada).toBe(true);
+    const naBancada = await f.pagarComPix(pedido([item(1)], "bancada"), 3490);
+    await expect(f.pagarComPix(pedido([item(1)], null), 3490)).rejects.toThrow("Escolha a sua mesa de novo.");
+    await expect(f.pagarComPix(pedido([item(1)], 42), 3490)).rejects.toThrow("Escolha a sua mesa de novo.");
+    const levar = await f.pagarComPix({ ...pedido([item(1)], 7), modo: "levar" }, 3490);
+    agora += 9_000;
+    expect(await f.situacaoDoPagamento(levar.id)).toMatchObject({ estado: "pago", mesa: null });
+    expect(await f.situacaoDoPagamento(naBancada.id)).toMatchObject({ estado: "pago", mesa: "bancada" });
+    // Sem mesas nem bancada, o Comer aqui segue sem lugar (e a bancada não vale).
+    const sem = criarFonteFicticia({ turno: "noite", semMesas: true });
+    expect(await sem.mesasDaUnidade()).toEqual({ mesas: [], bancada: false });
+    await expect(sem.pagarComPix(pedido([item(1)], null), 3490)).resolves.toBeTruthy();
+    expect(opcoesDoEndereco("?simular=semmesas").semMesas).toBe(true);
   });
 
   it("recusa total diferente do que a tela mostrou e pedido que não pode pagar", async () => {

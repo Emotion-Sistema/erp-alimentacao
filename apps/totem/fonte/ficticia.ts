@@ -5,7 +5,9 @@
  * Para revisar as telas (só nesta fonte; a real ignora):
  *  - `?horario=manha|almoco|tarde|noite` troca o turno (sem isso, vale o relógio);
  *  - `?simular=cheia` liga "cozinha cheia"; `semrede` mostra o totem fora do ar; `pixvence` nunca paga (o Pix vence em
- *    15 min); `devolucao` simula "pago, mas um item acabou". Dá para juntar: `?simular=cheia,pixvence`.
+ *    15 min); `devolucao` simula "pago, mas um item acabou"; `semmesas` simula a unidade sem mesas nem bancada (o
+ *    "Comer aqui" não pergunta o lugar, H90). Dá para juntar: `?simular=cheia,pixvence`.
+ * Lugares de exemplo: mesas 1 a 11 (a 9 é o Mesão) e a bancada, como o mapa padrão da loja (H97).
  * O Pix de exemplo é "pago" sozinho 9 segundos depois de gerado.
  * A conta do app (PR T3b): o QR de exemplo "conecta" sozinho 6 segundos depois de gerado, como Ana, 320 pontos, e espera o
  * "Sou eu" no totem (H78; sem ele em 2 minutos, acaba sozinha). Para revisar:
@@ -20,6 +22,7 @@ import {
   FOTO,
   GRUPOS_DA_TORTA,
   GRUPOS_DO_EXECUTIVO,
+  MESAS_FICTICIAS,
   ORDEM_POR_TURNO,
   PRODUTOS_FICTICIOS,
   type ProdutoFicticio,
@@ -31,6 +34,8 @@ import type {
   Descanso,
   FonteDoTotem,
   GrupoDeOpcoes,
+  LugaresDaUnidade,
+  MesaDoTotem,
   PedidoDoTotem,
   PrevisaoDaCozinha,
   ProdutoDoTotem,
@@ -49,6 +54,8 @@ export type OpcoesDaFonteFicticia = {
   semRede?: boolean;
   pixVence?: boolean;
   devolucao?: boolean;
+  /** H90: a unidade sem mesas nem bancada (o totem não pergunta o lugar). */
+  semMesas?: boolean;
   /** Segundos até o Pix de exemplo ser "pago". */
   segundosAtePagar?: number;
   /** Conta do app: ninguém conecta (o QR vence), a conta não é do Clube, o celular desconecta depois de 20 s. */
@@ -82,6 +89,7 @@ export function opcoesDoEndereco(busca: string): OpcoesDaFonteFicticia {
     semRede: simular.has("semrede"),
     pixVence: simular.has("pixvence"),
     devolucao: simular.has("devolucao"),
+    semMesas: simular.has("semmesas"),
     appVence: simular.has("appvence"),
     semClube: simular.has("semclube"),
     celularSai: simular.has("celularsai"),
@@ -108,7 +116,10 @@ declare global {
 export function criarFonteFicticia(o: OpcoesDaFonteFicticia = {}): FonteDoTotem {
   const agora = o.agora ?? (() => Date.now());
   const segundosAtePagar = o.segundosAtePagar ?? 9;
-  const cobrancas = new Map<string, { criadaEm: number; cancelada: boolean; pago?: SituacaoDoPagamento }>();
+  const cobrancas = new Map<string, { criadaEm: number; cancelada: boolean; mesa: PedidoDoTotem["mesa"]; pago?: SituacaoDoPagamento }>();
+  const mesas: MesaDoTotem[] = o.semMesas ? [] : MESAS_FICTICIAS.map((m) => ({ ...m }));
+  const temBancada = !o.semMesas;
+  const lugarExiste = (l: PedidoDoTotem["mesa"]) => (l === "bancada" ? temBancada : mesas.some((m) => m.numero === l));
   let numero = 0;
   let senha = 46;
   let qr: { id: string; criadoEm: number } | null = null;
@@ -215,6 +226,10 @@ export function criarFonteFicticia(o: OpcoesDaFonteFicticia = {}): FonteDoTotem 
       return [...lista.filter((p) => !p.leve).slice(0, 3 - leve.length), ...leve].map((p) => p.id);
     },
 
+    async mesasDaUnidade(): Promise<LugaresDaUnidade> {
+      return { mesas: mesas.map((m) => ({ ...m })), bancada: temBancada };
+    },
+
     async revisar(pedido: PedidoDoTotem): Promise<RevisaoDoPedido> {
       return revisarAgora(pedido);
     },
@@ -223,10 +238,15 @@ export function criarFonteFicticia(o: OpcoesDaFonteFicticia = {}): FonteDoTotem 
       const r = revisarAgora(pedido);
       if (!r.podePagar) throw new Error("Pedido vazio ou com item fora de venda.");
       if (r.totalCentavos !== totalVistoCentavos) throw new Error("O total mudou. Confira o pedido de novo.");
+      // H90/H97 (o servidor fará o mesmo no PR do banco): no Comer aqui, a mesa ou a bancada precisa existir na unidade; no
+      // Levar, não vai lugar.
+      const mesa = pedido.modo === "aqui" ? pedido.mesa : null;
+      const temLugares = mesas.length > 0 || temBancada;
+      if (pedido.modo === "aqui" && temLugares && !lugarExiste(mesa)) throw new Error("Escolha a sua mesa de novo.");
       numero += 1;
       const id = `ficticio-${numero}`;
       const criadaEm = agora();
-      cobrancas.set(id, { criadaEm, cancelada: false });
+      cobrancas.set(id, { criadaEm, cancelada: false, mesa });
       return { id, valorCentavos: r.totalCentavos, venceEm: new Date(criadaEm + QUINZE_MIN_MS).toISOString(), qrImagem: null };
     },
 
@@ -246,6 +266,7 @@ export function criarFonteFicticia(o: OpcoesDaFonteFicticia = {}): FonteDoTotem 
           previsao: previsao(),
           pagoEm: new Date(agora()).toISOString(),
           comprovante: { notaQr: null, acompanharQr: null },
+          mesa: c.mesa,
         };
       }
       return c.pago;

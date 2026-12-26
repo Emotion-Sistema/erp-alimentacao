@@ -1,7 +1,8 @@
 /*
  * Painel de retirada (T4): TV deitada, desenhada em 1920 x 1080 e encaixada por escala. Feito para ler de longe: letras
  * grandes, contraste alto, nada pisca. Nenhuma cor fixa: só variáveis do tema (packages/interface/src/tema.css).
- * A coluna "Pronto" é escura com a senha no cartão dourado, como a senha da tela final do totem.
+ * A coluna "Pronto" é escura com a senha no cartão dourado, como a senha da tela final do totem. Cada senha pronta tem
+ * a etiqueta do modo (H3/H9): "O atendente leva até a mesa" ou "Retire no caixa", em faixa invertida, sem piscar.
  */
 .palco-tv {
   position: fixed;
@@ -145,81 +146,233 @@
   font-size: 36px;
   opacity: 0.8;
 }
-.coluna-mais {
-  margin-top: auto !important;
-  padding-top: 18px;
-  font-size: 30px;
-  font-weight: 700;
-  opacity: 0.85;
+/* Página do caso extremo (H98): "1/2" no título da coluna. */
+.coluna-pagina {
+  margin-left: auto;
+  font-family: var(--fonte-texto);
+  font-size: 34px;
+  font-weight: 800;
+  padding: 4px 18px;
+  border-radius: 999px;
+  border: 3px solid currentColor;
+  font-variant-numeric: tabular-nums;
+}
+/* O espaço das senhas: a TV mede este quadro e o ajuste (ajuste.ts) escolhe o tamanho dos cartões. */
+.coluna-area {
+  flex: 1;
+  min-height: 0;
+  position: relative;
 }
 
-/* Senhas */
+/*
+ * Senhas. O tamanho vem do ajuste automático (H98/H99): --cw e --ch (cartão), --vao e --s (escala em relação ao ideal; as
+ * letras acompanham). Nada corta nem rola; a troca de tamanho é suave.
+ */
 .senhas {
   list-style: none;
   padding: 0;
+  margin: 0;
   display: grid;
-  gap: 20px;
+  gap: var(--vao);
   align-content: start;
+  justify-content: start;
 }
-.senhas--preparando {
-  grid-template-columns: repeat(3, 1fr);
+.senhas--pagina {
+  animation: pagina-entra 0.6s ease-out both;
 }
-.senhas--pronto {
-  grid-template-columns: repeat(2, 1fr);
+@keyframes pagina-entra {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 .senha-tv {
+  position: relative;
+  box-sizing: border-box;
+  width: var(--cw);
+  height: var(--ch);
+  padding: 0 calc(12px * var(--s));
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  border-radius: 24px;
+  gap: calc(8px * var(--s));
+  border-radius: calc(24px * var(--s));
   text-align: center;
+  transition:
+    width 0.6s ease,
+    height 0.6s ease;
+}
+.senha-tv-linha {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
 }
 .senha-tv b {
   font-family: var(--fonte-titulo);
   font-variant-numeric: tabular-nums;
   line-height: 1;
+  transition: font-size 0.6s ease;
 }
 .senha-tv span {
   font-weight: 700;
   white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: font-size 0.6s ease;
 }
+
+/* Preparando */
 .senhas--preparando .senha-tv {
-  height: 150px;
   background: var(--cor-fundo);
   border: 2px solid var(--cor-borda-suave);
-}
-.senhas--preparando .senha-tv b {
-  font-size: 84px;
+  gap: 0;
 }
 .senhas--preparando .senha-tv span {
-  font-size: 30px;
   color: var(--cor-texto-suave);
 }
+.senhas--preparando[data-nivel="normal"] .senha-tv b {
+  font-size: calc(84px * var(--s));
+}
+.senhas--preparando[data-nivel="normal"] .senha-tv span {
+  font-size: calc(30px * var(--s));
+}
+.senhas--preparando[data-nivel="compacto"] .senha-tv {
+  padding: 0 calc(5px * var(--s));
+}
+.senhas--preparando[data-nivel="compacto"] .senha-tv b {
+  font-size: calc(96px * var(--s));
+}
+
+/* Pronto: cartão dourado */
 .senhas--pronto .senha-tv {
-  height: 150px;
-  flex-direction: row;
-  gap: 28px;
   background: var(--cor-ouro);
   color: var(--cor-ouro-texto);
 }
-.senhas--pronto .senha-tv b {
-  font-size: 108px;
+.senhas--pronto[data-nivel="grande"] .senha-tv {
+  gap: calc(12px * var(--s));
 }
-.senhas--pronto .senha-tv span {
-  font-size: 44px;
+.senhas--pronto[data-nivel="grande"] .senha-tv-linha {
+  gap: calc(4px * var(--s));
 }
-/* Até 4 prontas: cartões maiores */
-.senhas--poucas .senha-tv {
-  height: 320px;
-  flex-direction: column;
-  gap: 6px;
+.senhas--pronto[data-nivel="grande"] .senha-tv b {
+  font-size: calc(160px * var(--s));
 }
-.senhas--poucas .senha-tv b {
-  font-size: 190px;
+.senhas--pronto[data-nivel="grande"] .senha-tv span {
+  font-size: calc(54px * var(--s));
 }
-.senhas--poucas .senha-tv span {
-  font-size: 56px;
+.senhas--pronto[data-nivel="linha"] .senha-tv-linha {
+  flex-direction: row;
+  gap: calc(24px * var(--s));
+}
+/* No cartão em linha do app, o símbolo fica no canto: a linha reserva o espaço dele dos dois lados (continua centrada). */
+.senhas--pronto[data-nivel="linha"] .senha-tv[data-origem="app"] .senha-tv-linha {
+  padding: 0 calc(46px * var(--s));
+  box-sizing: border-box;
+}
+/* O nome longo encolhe (com reticências) antes de empurrar o cartão. */
+.senhas--pronto[data-nivel="linha"] .senha-tv-linha span {
+  min-width: 0;
+  flex-shrink: 1;
+}
+.senhas--pronto[data-nivel="linha"] .senha-tv b {
+  font-size: calc(92px * var(--s));
+}
+.senhas--pronto[data-nivel="linha"] .senha-tv span {
+  font-size: calc(42px * var(--s));
+}
+.senhas--pronto[data-nivel="compacto"] .senha-tv b {
+  font-size: calc(104px * var(--s));
+}
+
+/* A etiqueta longa do modo: faixa invertida (texto dourado no fundo escuro). */
+.senha-tv-modo {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(10px * var(--s));
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: calc(3px * var(--s)) calc(16px * var(--s));
+  border-radius: 999px;
+  background: var(--cor-ouro-texto);
+  color: var(--cor-ouro);
+  font-size: calc(26px * var(--s));
+  font-weight: 800;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.senha-tv-modo svg {
+  width: 1.15em;
+  height: 1.15em;
+  flex: none;
+}
+/* No cartão grande, a etiqueta pode quebrar em duas linhas equilibradas; o ícone vai junto com a primeira palavra. */
+.senhas--pronto[data-nivel="grande"] .senha-tv-modo {
+  display: inline-block;
+  font-size: calc(30px * var(--s));
+  padding: calc(5px * var(--s)) calc(20px * var(--s));
+  white-space: normal;
+  text-wrap: balance;
+  border-radius: calc(28px * var(--s));
+}
+.senhas--pronto[data-nivel="grande"] .senha-tv-modo svg {
+  display: inline-block;
+  vertical-align: -0.2em;
+  margin-right: 0.3em;
+}
+/* No cartão enxuto (H98): só "M12", "Bancada" ou "Caixa", com o ícone de mesa ou de caixa. */
+.senha-tv-curta {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(8px * var(--s));
+  max-width: 100%;
+  font-size: calc(36px * var(--s));
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.senha-tv-curta svg {
+  width: 0.9em;
+  height: 0.9em;
+  flex: none;
+}
+
+/* H96: o símbolo do app, pequeno; nunca em cima do número. */
+.senha-tv-app {
+  width: calc(30px * var(--s));
+  height: calc(30px * var(--s));
+  border-radius: calc(8px * var(--s));
+  flex: none;
+}
+.senhas--pronto[data-nivel="grande"] .senha-tv > .senha-tv-app,
+.senhas--pronto[data-nivel="linha"] .senha-tv > .senha-tv-app {
+  position: absolute;
+  top: calc(12px * var(--s));
+  right: calc(12px * var(--s));
+}
+.senhas--pronto[data-nivel="grande"] .senha-tv > .senha-tv-app {
+  width: calc(64px * var(--s));
+  height: calc(64px * var(--s));
+  border-radius: calc(16px * var(--s));
+}
+.senhas--pronto[data-nivel="linha"] .senha-tv > .senha-tv-app {
+  width: calc(40px * var(--s));
+  height: calc(40px * var(--s));
+  border-radius: calc(10px * var(--s));
+}
+.senhas--preparando .senha-tv span .senha-tv-app {
+  display: inline-block;
+  vertical-align: -0.2em;
+  margin-right: calc(8px * var(--s));
+}
+.senhas--preparando[data-nivel="compacto"] .senha-tv-app {
+  width: calc(22px * var(--s));
+  height: calc(22px * var(--s));
 }
 
 /* A senha que acabou de ficar pronta entra suave, uma vez (nada pisca). */
