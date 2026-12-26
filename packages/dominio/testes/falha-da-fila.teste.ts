@@ -88,11 +88,17 @@ describe.each(FILAS)("$fila", { timeout: 60_000 }, (f) => {
       expect(await tratados(banco)).toEqual([]);
       expect(await avisos(banco, evento)).toEqual([]);
 
-      await banco.transaction().execute(async (trx) => {
-        await sql`SET LOCAL session_replication_role = replica`.execute(trx);
-        await sql`UPDATE outbox_falha SET em = em - interval '1 hour'`.execute(trx);
-        await sql`INSERT INTO outbox_falha (consumidor, evento_id, em, erro) SELECT ${f.fila}, ${evento}::bigint, now() - interval '1 hour', 'antigo' FROM generate_series(1, 3)`.execute(trx);
-      });
+      // Mais duas falhas antigas (a espera passou): a próxima é a 4ª e ainda não desiste.
+      const passarEspera = () =>
+        banco.transaction().execute(async (trx) => {
+          await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+          await sql`UPDATE outbox_falha SET em = em - interval '1 hour'`.execute(trx);
+        });
+      await sql`INSERT INTO outbox_falha (consumidor, evento_id, erro) SELECT ${f.fila}, ${evento}::bigint, 'antigo' FROM generate_series(1, 2)`.execute(banco);
+      await passarEspera();
+      expect(await f.rodar(banco)).toMatchObject({ falhas: 1, desistidos: 0 });
+      expect(await avisos(banco, evento)).toEqual([]);
+      await passarEspera();
       expect(await f.rodar(banco)).toMatchObject({ falhas: 1, desistidos: 1 });
       expect((await tratados(banco)).map(({ consumidor, resultado }) => ({ consumidor, resultado }))).toEqual([{ consumidor: f.fila, resultado: "falhou" }]);
       expect(await avisos(banco, evento)).toEqual([{ ...f.aviso, prioridade: "urgente", unidade_id: 1, dados: { eventoId: evento, ...f.dados } }]);
@@ -118,6 +124,16 @@ describe.each(FILAS)("$fila", { timeout: 60_000 }, (f) => {
       await expect(f.rodar(banco)).rejects.toThrow("erro do teste");
       expect(await falhas(banco)).toEqual([]);
       expect(await tratados(banco)).toEqual([]);
+    }));
+
+  it("se a desistência não ficar gravada, o aviso também não sai (é a mesma transação)", () =>
+    comBancoSoDoTeste(db, `junto${f.fila}`, async (banco) => {
+      const evento = await preparar(banco, f);
+      await jaErrou4(banco, f.fila, evento);
+      await sql.raw("CREATE CONSTRAINT TRIGGER zz_teste_fim AFTER INSERT ON outbox_tratado DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION teste_falha()").execute(banco);
+      await expect(f.rodar(banco)).rejects.toThrow("erro do teste");
+      expect(await avisos(banco, evento)).toEqual([]);
+      expect(await falhas(banco)).toEqual([]);
     }));
 });
 
