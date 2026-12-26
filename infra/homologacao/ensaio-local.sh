@@ -641,8 +641,21 @@ cab="$(curlk gestao.localhost -D - -o /dev/null https://gestao.localhost/)"
 grep -qi '^x-robots-tag: noindex' <<<"$cab" || falha "sem X-Robots-Tag"
 grep -qi '^strict-transport-security' <<<"$cab" || falha "sem HSTS"
 grep -qi '^x-powered-by' <<<"$cab" && falha "mostra X-Powered-By"
+# Cada app pelo HTTPS com novas tentativas, como a saúde da gestão acima (CI do PR 486, 26/12/2026: "site não abriu"). A
+# gestão responder não quer dizer que os outros endereços já respondem: num volume novo, o Caddy ainda pode estar criando
+# (ou recriando) o certificado local de um deles, e antes cada app era testado uma vez só.
+esperar_https() {
+  local codigo=""
+  for _ in $(seq 1 60); do
+    codigo="$(curlk "$1" -o /dev/null -w '%{http_code}' "https://$1/" || true)"
+    [ "$codigo" = 200 ] && return 0
+    sleep 2
+  done
+  echo "$1 respondeu ${codigo:-nada} depois de 2 minutos" >&2
+  return 1
+}
 for app in loja site totem; do
-  [ "$(curlk "$app.localhost" -o /dev/null -w '%{http_code}' "https://$app.localhost/")" = 200 ] || falha "$app não abriu"
+  esperar_https "$app.localhost" || falha "$app não abriu"
 done
 # Totem (decisão 0066): a tela pelo HTTPS, com os cabeçalhos do Caddy e a página do totem (o título dela); o contêiner fica
 # "healthy" (a saúde do compose) e recebeu o papel restrito, nunca o do aplicativo (conferido lá dentro: a senha não sai).
