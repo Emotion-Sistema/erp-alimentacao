@@ -141,6 +141,17 @@ export function Totem() {
   /** PR T3b parte 2b: os prêmios do Clube escolhidos e a confirmação no celular (os 2 números na tela). */
   const [premios, setPremios] = useState<number[]>([]);
   const [confirmacao, setConfirmacao] = useState<ConfirmacaoNaTela | null>(null);
+  /** Muda quando a confirmação deixa de valer: os 2 números pedidos antes disso, se chegarem depois, não aparecem. */
+  const pedidaRef = useRef(0);
+  const esquecerConfirmacao = useCallback(() => {
+    pedidaRef.current += 1;
+    setConfirmacao(null);
+  }, []);
+  /** Sem a conta (ou com outra), nada de desconto nem troca (PR T3b parte 2b). */
+  const esquecerBeneficios = useCallback(() => {
+    setPremios([]);
+    esquecerConfirmacao();
+  }, [esquecerConfirmacao]);
   const chave = useRef(0);
   const telaRef = useRef<Tela>("descanso");
   telaRef.current = tela;
@@ -221,9 +232,8 @@ export function Totem() {
     setDevolucao(null);
     setJanela(null);
     setErro("");
-    setPremios([]);
-    setConfirmacao(null);
-  }, [esquecerOFimVisto, guardarCobranca]);
+    esquecerBeneficios();
+  }, [esquecerOFimVisto, guardarCobranca, esquecerBeneficios]);
 
   /**
    * H16: a conta sai do totem (e o QR aberto deixa de valer) ao tocar "Sair", por inatividade, ao cancelar e ao pagar. A
@@ -238,12 +248,10 @@ export function Totem() {
       setConta(null);
       setPorConfirmar(null);
       setCartaoDoApp(QR_FECHADO);
-      // Sem a conta, nada de desconto nem troca (PR T3b parte 2b).
-      setPremios([]);
-      setConfirmacao(null);
+      esquecerBeneficios();
       if (havia && fonte) void fonte.desconectarConta(motivo).catch(() => undefined);
     },
-    [fonte],
+    [fonte, esquecerBeneficios],
   );
 
   const voltarAoDescanso = useCallback((motivo: MotivoParaDesconectar = "cancelar") => {
@@ -450,9 +458,9 @@ export function Totem() {
   const pedidoDaConfirmacao = JSON.stringify([modo, carrinho.map(({ chave: _c, ...it }) => it), premios]);
   const pedidoDaConfirmacaoRef = useRef(pedidoDaConfirmacao);
   useEffect(() => {
-    if (pedidoDaConfirmacaoRef.current !== pedidoDaConfirmacao) setConfirmacao(null);
+    if (pedidoDaConfirmacaoRef.current !== pedidoDaConfirmacao) esquecerConfirmacao();
     pedidoDaConfirmacaoRef.current = pedidoDaConfirmacao;
-  }, [pedidoDaConfirmacao]);
+  }, [pedidoDaConfirmacao, esquecerConfirmacao]);
   // Esperando o celular: pergunta a cada 2 s. Autorizada: o pedido revisa de novo com ela (o total cai). Vencida ou encerrada
   // (3 números errados, a conta saiu): a tela avisa e oferece pedir de novo.
   const esperandoCelular = confirmacao?.estado === "aguardando" ? confirmacao.autorizacaoId : null;
@@ -612,6 +620,8 @@ export function Totem() {
           porConfirmarRef.current = null;
           setConta(null);
           setPorConfirmar(null);
+          // O que era da conta que saiu não fica no pedido: sem conta, o prêmio nem aparece para tirar, e seria da próxima.
+          esquecerBeneficios();
           if (eraConta) setToast("Sua conta saiu deste totem. O pedido continua aqui.");
         }
       } catch {
@@ -622,7 +632,7 @@ export function Totem() {
       parar = true;
       window.clearInterval(t);
     };
-  }, [fonte, conectada]);
+  }, [fonte, conectada, esquecerBeneficios]);
 
   useEffect(() => {
     if (!toast) return;
@@ -799,8 +809,12 @@ export function Totem() {
         if (telaRef.current !== "semrede") setTela("pix");
       } catch (e) {
         if (vezRef.current !== vez) return;
-        // A confirmação do celular não vale mais (o pedido mudou, venceu, já foi usada): a tela esquece e oferece pedir de novo.
-        if (e instanceof Error && /Confirmar no celular/.test(e.message)) setConfirmacao(null);
+        // A confirmação do celular não vale mais (o pedido mudou, venceu, já foi usada num Pix que não foi pago): a tela esquece e
+        // volta ao pedido, onde está o botão e o total certo. Daqui, o próximo toque cobraria o preço cheio, ou não faria nada.
+        if (e instanceof Error && /Confirmar no celular/.test(e.message)) {
+          esquecerConfirmacao();
+          if (["pagamento", "vencido"].includes(telaRef.current)) setTela("pedido");
+        }
         setEsperandoADeAntes(e instanceof EsperandoACobrancaDeAntes);
         if (e instanceof FimDaCobrancaDeAntes) {
           setErro("");
@@ -893,12 +907,14 @@ export function Totem() {
     confirmacao,
     pedirConfirmacao: () => {
       setErro("");
+      const pedida = (pedidaRef.current += 1);
+      const vale = () => pedidaRef.current === pedida;
       fonte
         .pedirConfirmacao({ ...pedido, autorizacaoId: null })
-        .then((c) => setConfirmacao({ ...c, estado: "aguardando" }))
-        .catch((e) => setErro(e instanceof Error ? e.message : "Não deu para pedir a confirmação agora. Tente de novo."));
+        .then((c) => vale() && setConfirmacao({ ...c, estado: "aguardando" }))
+        .catch((e) => vale() && setErro(e instanceof Error ? e.message : "Não deu para pedir a confirmação agora. Tente de novo."));
     },
-    cancelarConfirmacao: () => setConfirmacao(null),
+    cancelarConfirmacao: esquecerConfirmacao,
     sairDaConta: () => {
       desconectar("sair");
       setJanela(null);

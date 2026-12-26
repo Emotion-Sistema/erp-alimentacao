@@ -7,7 +7,10 @@ import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
+  autorizarNoCelular,
   cadastrarTotem,
+  confirmacaoDoTotemNoCelular,
+  contaDaSessao,
   conectarContaAoTotem,
   conferirPagamentosOnline,
   cpfFicticio,
@@ -20,6 +23,7 @@ import {
   salvarCategoria,
   salvarFicha,
   salvarIngrediente,
+  salvarPremio,
   salvarProduto,
   salvarRegrasDoClube,
   salvarTipoDeProducao,
@@ -39,6 +43,8 @@ let totemDb: Banco;
 let worker: Banco;
 let gerente: Ator;
 let prato: number;
+/** O prêmio do Clube: um café, por 100 pontos. */
+let premio: number;
 let cookie: string;
 let totemId: number;
 let fonte: ReturnType<typeof criarFonteDoServidor>;
@@ -57,6 +63,8 @@ let falhas = 0;
 let comoFalha: "cai antes" | "resposta se perde" = "cai antes";
 /** O gerador do Pix no banco simulado sem responder. */
 let bancoMudo = false;
+/** Segura a resposta do "Pagar" (já gravado no servidor) até soltar. */
+let segurarOPagar: Promise<void> | null = null;
 
 /** O `fetch` da fonte, ligado direto nas rotas do servidor do totem. */
 const buscar: typeof fetch = async (caminho, o) => {
@@ -70,8 +78,9 @@ const buscar: typeof fetch = async (caminho, o) => {
     headers: { ...(o?.headers as Record<string, string>), host: "totem.local", origin: BASE, cookie, "x-forwarded-for": "10.77.0.1" },
   });
   const [, rota, id, acao] = /^\/api\/totem\/(\w+)(?:\/(\w+))?(?:\/(\w+))?$/.exec(String(caminho).split("?")[0]!)!;
-  const daConta = { qr: api.contaQr, confirmar: api.contaConfirmar, sair: api.contaSair }[id ?? ""];
+  const daConta = { qr: api.contaQr, confirmar: api.contaConfirmar, sair: api.contaSair, confirmacao: acao ? (r: Request) => api.contaConfirmacaoSituacao(r, acao) : api.contaConfirmacao }[id ?? ""];
   const r = await (rota === "conta" ? (daConta ?? api.conta)(req) : rota === "pagar" ? api.pagar(req) : rota === "pagamento" && id === "procurar" ? api.procurar(req) : rota === "pagamento" && acao === "cancelar" ? api.cancelar(req, id!) : rota === "pagamento" ? api.pagamento(req, id!) : rota === "revisar" ? api.revisar(req) : api.cardapio(req));
+  if (rota === "pagar") await segurarOPagar;
   if (falhou || rede === "resposta se perde" || (rede === "o pagar se perde" && rota === "pagar")) throw new TypeError("Failed to fetch");
   return r;
 };
@@ -95,12 +104,16 @@ beforeAll(async () => {
   await registrarEntrada(db, gerente, { itens: [{ ingredienteId: carne, quantidade: "500", local: "em_uso", valorCentavos: 1000 }] });
   prato = (await salvarProduto(db, gerente, { nome: `Prato fonte Pix ${sufixo}`, categoriaId: cat, precoCentavos: 2500, precoDeliveryCentavos: 2900, tipoProducaoId: tipo, tempoPreparoMin: 10 })).id;
   await salvarFicha(db, gerente, { tipo: "produto", produtoId: prato, receita: { rende: "1", itens: [{ ingredienteId: carne, quantidade: "1" }] } });
+  const cafe = (await salvarProduto(db, gerente, { nome: `Café do prêmio ${sufixo}`, categoriaId: cat, precoCentavos: 800, precoDeliveryCentavos: 900, tipoProducaoId: tipo, tempoPreparoMin: 2 })).id;
+  await salvarFicha(db, gerente, { tipo: "produto", produtoId: cafe, receita: { rende: "1", itens: [{ ingredienteId: carne, quantidade: "1" }] } });
+  premio = (await salvarPremio(db, gerente, { nome: `Café do Clube ${sufixo}`, pontos: 100, produtoId: cafe })).id;
   process.env.CONFIAR_PROXY = "1";
 });
 beforeEach(async () => {
   rede = "boa";
   falhas = 0;
   bancoMudo = false;
+  segurarOPagar = null;
   api.usarBanco(() => totemDb);
   // Um totem por teste, pareado pela rota (os limites por aparelho não passam de um teste para o outro).
   await zerarJanelaDoTotem(db);
@@ -645,6 +658,103 @@ describe("a conta do app, os pontos e a porta do Pagar", () => {
     ]);
     // Nada de quem é no aparelho.
     expect(JSON.stringify([...aparelho])).not.toMatch(/Ana|Bia/);
+  });
+
+  /** Uma pessoa com 100 pontos (gravados direto, como presente: só dá para um prêmio), já conectada neste totem. */
+  async function comCemPontos(nome: string) {
+    const segredo = await pessoa(nome);
+    const contaId = (await contaDaSessao(loja, segredo))!.contaId;
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, expira_em, presente, presente_ref, por)
+        VALUES (${contaId}, 'presente', 100, now() + interval '30 days', 'sentimos_falta', ${`membro:${contaId}${++n}`.slice(0, 17)}, (SELECT id FROM usuario WHERE login = 'sistema.loja_online'))`.execute(trx);
+    });
+    await conectar(segredo);
+    const saldo = async () => (await sql<{ s: number }>`SELECT coalesce(sum(pontos), 0)::int AS s FROM clube_ponto_movimento WHERE conta_id = ${contaId}`.execute(db)).rows[0]!.s;
+    return { segredo, saldo };
+  }
+  const comPremio = (quantidade = 1): PedidoDoTotem => {
+    const p = novoPedido();
+    return { ...p, itens: [{ ...p.itens[0]!, quantidade }], premios: [premio] };
+  };
+  /** "Confirmar no celular": o totem mostra os 2 números, e a pessoa os digita no celular dela. */
+  async function confirmado(segredo: string, p: PedidoDoTotem): Promise<PedidoDoTotem> {
+    const c = await fonte.pedirConfirmacao(p);
+    await autorizarNoCelular(loja, segredo, { ref: (await confirmacaoDoTotemNoCelular(loja, segredo))!.ref, digitos: c.digitos });
+    return { ...p, autorizacaoId: c.autorizacaoId };
+  }
+
+  it("ponto gasto: o Pagar sem resposta repetido gasta uma vez; cancelado, vencido ou recarregado, o ponto volta uma vez", async () => {
+    const ana = await comCemPontos("Ana");
+    // Sem resposta, e repetido: a mesma cobrança, o ponto sai uma vez.
+    const p = await confirmado(ana.segredo, comPremio());
+    rede = "o pagar se perde";
+    await erroDe(fonte.pagarComPix(p, 2375, true));
+    rede = "boa";
+    const a = await fonte.pagarComPix(p, 2375, true);
+    expect(await estados()).toEqual(["aguardando"]);
+    expect(await ana.saldo()).toBe(0);
+    await fonte.cancelar(a.id);
+    await fonte.cancelar(a.id);
+    expect(await ana.saldo()).toBe(100);
+    // A confirmação do celular é de uso único: o mesmo pedido não gera outra cobrança com ela.
+    expect(await erroDe(fonte.pagarComPix(p, 2375, true))).toMatchObject({ status: 409, message: expect.stringContaining("Confirmar no celular") });
+    expect(await estados()).toEqual(["falhou"]);
+    // Confirmado de novo; o Pix vence (o worker passa duas vezes).
+    const q = await confirmado(ana.segredo, comPremio());
+    await fonte.pagarComPix(q, 2375, true);
+    expect(await ana.saldo()).toBe(0);
+    const VENCIDO = { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, margemDeExpiracaoSegundos: -3600, porVolta: 10_000 } };
+    for (let i = 0; i < 2; i++) await conferirPagamentosOnline(worker, new ProvedorPixSimulado(worker), VENCIDO);
+    expect(await ana.saldo()).toBe(100);
+    // Sem resposta, e o totem recarrega: a cobrança que ninguém viu é cancelada.
+    const r = await confirmado(ana.segredo, comPremio());
+    rede = "o pagar se perde";
+    await erroDe(fonte.pagarComPix(r, 2375, true));
+    rede = "boa";
+    expect(await ana.saldo()).toBe(0);
+    await reiniciar().retomar();
+    expect(await ana.saldo()).toBe(100);
+    // Pago: gasto uma vez, com o ganho do que pagou.
+    const f = await confirmado(ana.segredo, comPremio());
+    await fonte.pagarComPix(f, 2375, true);
+    await pagarNoBanco();
+    await Promise.all([conferirNoWorker(), conferirNoWorker()]);
+    expect(await estados()).toEqual(["falhou", "expirado", "falhou", "pago"]);
+    expect(await ana.saldo()).toBe(23);
+  });
+
+  it("ponto gasto num Pagar sem resposta, e a pessoa muda o pedido: a cobrança que ninguém viu acaba, e o ponto dá para o prêmio de novo", async () => {
+    const ana = await comCemPontos("Ana");
+    const p = await confirmado(ana.segredo, comPremio());
+    rede = "o pagar se perde";
+    await erroDe(fonte.pagarComPix(p, 2375, true));
+    rede = "boa";
+    // O MESMO pedido revisado de novo não mexe nela: o Pagar repetido devolve a mesma cobrança.
+    await fonte.revisar(p);
+    expect(await estados()).toEqual(["aguardando"]);
+    const outro = comPremio(2);
+    expect((await fonte.revisar(outro)).beneficios!.saldo).toBe(100);
+    expect(await estados()).toEqual(["falhou"]);
+    const q = await confirmado(ana.segredo, outro);
+    await fonte.pagarComPix(q, 4750, true);
+    expect(await estados()).toEqual(["falhou", "aguardando"]);
+    expect(await ana.saldo()).toBe(0);
+  });
+
+  it("com o Pagar ainda no caminho, revisar outro pedido não mexe na cobrança dele", async () => {
+    const ana = await comCemPontos("Ana");
+    const p = await confirmado(ana.segredo, comPremio());
+    let soltar = () => {};
+    segurarOPagar = new Promise<void>((ok) => (soltar = ok));
+    const pagando = fonte.pagarComPix(p, 2375, true);
+    await expect.poll(estados).toEqual(["aguardando"]);
+    await fonte.revisar(comPremio(2));
+    expect(await estados()).toEqual(["aguardando"]);
+    soltar();
+    segurarOPagar = null;
+    await pagando;
+    expect(await estados()).toEqual(["aguardando"]);
   });
 
   it("com a mesma conta, sem ninguém entrar nem sair, a chave não muda: o Pagar repetido devolve a mesma cobrança", async () => {

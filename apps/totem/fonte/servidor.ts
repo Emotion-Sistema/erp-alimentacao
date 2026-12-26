@@ -313,6 +313,19 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     if (naTela.pagando === chave) naTela.guardarPagando(null);
   }
 
+  /** Quantos "Pagar" estão no caminho agora. */
+  let pagandoAgora = 0;
+  /**
+   * O "Pagar" com a conta que ficou sem resposta já gastou os pontos da troca. A pessoa mudou o pedido (ou saiu e voltou): a
+   * cobrança que ninguém viu acaba ANTES de o servidor dizer o saldo; senão o ponto só voltaria quando o Pix vencesse, e o prêmio
+   * não daria para escolher. O mesmo pedido, que ainda pode repetir o "Pagar", ou um "Pagar" no caminho: não mexe. Sem conseguir,
+   * segue (a porta do Pagar resolve depois).
+   */
+  async function soltarOsPontos(pedido: PedidoDoTotem): Promise<void> {
+    if (!naTela.pagando || pagandoAgora > 0 || semResposta?.comConta === false || tentativas.get(pedido)?.chave === naTela.pagando) return;
+    await acertarSemResposta().catch(() => undefined);
+  }
+
   /** Como está a cobrança guardada, com o que a porta do Pagar precisa saber. */
   async function verGuardada({ comQr = false } = {}): Promise<{ situacao: CobrancaGuardada; antiga: boolean; s: SituacaoNoServidorDoPix | null; g: Guardada | null }> {
     const g = naTela.atual;
@@ -484,6 +497,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
 
     async revisar(pedido: PedidoDoTotem): Promise<RevisaoDoPedido> {
       await acertarConta();
+      await soltarOsPontos(pedido);
       const r = await chamar<RevisaoNoServidor>("revisar", pedidoParaOServidor(pedido));
       ultimaPrevisao = previsaoNaTela(r.previsao, agora() + desvio);
       return {
@@ -524,11 +538,14 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       naTela.guardarPagando(t.chave);
       semResposta = t;
       let c: CobrancaNoServidor;
+      pagandoAgora += 1;
       try {
         c = await chamar<CobrancaNoServidor>("pagar", { ...pedidoParaOServidor(pedido), chave: t.chave, totalVistoCentavos, comConta });
       } catch (e) {
         if (t.cobrancaId === null && e instanceof ErroDoServidor && e.status === 409) t.acabou = true;
         throw e;
+      } finally {
+        pagandoAgora -= 1;
       }
       const id = String(c.cobrancaId);
       t.cobrancaId = id;
@@ -601,6 +618,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     desconectarConta: (motivo: MotivoParaDesconectar) => sairDaConta(motivo),
     // O desconto e a troca (PR T3b parte 2b): pedir a confirmação no celular (sem a confirmação antiga) e a situação dela.
     async pedirConfirmacao(pedido: PedidoDoTotem): Promise<ConfirmacaoNoTotem> {
+      await acertarConta();
       const corpo = pedidoParaOServidor({ ...pedido, autorizacaoId: null });
       const c = await chamar<{ autorizacaoId: string; digitos: string; venceEm: string; totalCentavos: number }>("conta/confirmacao", corpo);
       return { autorizacaoId: c.autorizacaoId, digitos: c.digitos, venceEm: c.venceEm, totalCentavos: c.totalCentavos };

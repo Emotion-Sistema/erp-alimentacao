@@ -9,6 +9,7 @@ import { QUANDO } from "./ajudas";
 type Cobranca = { id: number; chave: string; estado: "aguardando" | "pago" | "vencido" | "cancelado" | "devolvido"; noBanco: "aberta" | "paga"; valor: number };
 const QR = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
 const VENCE_EM = new Date(Date.parse(QUANDO.noite) + 15 * 60_000).toISOString();
+const pedidoDe = (corpo: Record<string, unknown>) => JSON.stringify([corpo.modo, corpo.itens, corpo.premios ?? []]);
 export class ServidorImitado {
   aberta = true;
   foraDoAr = false;
@@ -18,6 +19,14 @@ export class ServidorImitado {
   revogado = false;
   /** A conta do app no servidor: o celular "conecta" quando o teste muda aqui; o "Sou eu" confirma e o sair apaga. */
   conta: { primeiroNome: string; pontos: number; confirmada: boolean } | null = null;
+  /**
+   * O Clube da conta (só quando o teste liga): desconto de R$ 1,50 e um prêmio de 100 pontos. A confirmação do celular vale uma vez
+   * só e só para o pedido em que foi pedida, como no servidor.
+   */
+  clube = false;
+  confirmacoes: { id: string; pedido: string; estado: "aguardando" | "autorizada" | "usada" | "encerrada" }[] = [];
+  /** Segura a resposta do "Confirmar no celular" até soltar. */
+  segurarConfirmacao: Promise<void> | null = null;
   /** Erros que o próximo "revisar" devolve, um por vez. */
   errosDaRevisao: { status: number; mensagem: string }[] = [];
   /** O cancelar não chega ao servidor. */
@@ -50,6 +59,19 @@ export class ServidorImitado {
 
   constructor(readonly page: Page) {}
 
+  private beneficios(corpo: Record<string, unknown>, subtotal: number) {
+    const PREMIO = { premioId: 3, nome: "Café do Clube", pontos: 100, valorCentavos: 800, disponivel: true, motivo: null };
+    const premios = this.conta?.confirmada ? ((corpo.premios as unknown[] | undefined) ?? []).map(() => PREMIO) : [];
+    const c = this.confirmacoes.find((x) => x.id === corpo.autorizacaoId);
+    const autorizada = c?.estado === "autorizada" && c.pedido === pedidoDe(corpo);
+    const semConta = !this.conta?.confirmada && !!(corpo.premios as unknown[] | undefined)?.length;
+    return {
+      total: subtotal - (autorizada ? 150 : 0),
+      impedimentos: semConta ? ["Para trocar pontos, conecte a sua conta do Clube pelo \"Tenho o app\"."] : premios.length && !autorizada ? ["Para trocar pontos, confirme no seu celular (ou tire o prêmio do pedido)."] : [],
+      conta: { saldo: 300, desconto: { tipo: "clube", texto: "Clube (5% no app)", centavos: 150 }, premios, disponiveis: [PREMIO], resgatePontos: premios.length * 100, autorizada, precisaConfirmar: !autorizada },
+    };
+  }
+
   chamadas = (rota: string) => this.pedidos.filter((p) => p.rota === rota).length;
   abertas = () => this.cobrancas.filter((c) => c.estado === "aguardando");
   /** O cliente paga no aplicativo do banco. `confirmar`: o aviso do provedor já chegou ao servidor. */
@@ -80,25 +102,40 @@ export class ServidorImitado {
       const e = this.errosDaRevisao.shift();
       if (e) return erro(e.status, e.mensagem);
       const itens = (corpo!.itens as { quantidade: number }[]).map((i) => ({ nome: "Cheddar", detalhe: [], quantidade: i.quantidade, totalCentavos: 3000 * i.quantidade, problema: null }));
-      const totalCentavos = itens.reduce((s, i) => s + i.totalCentavos, 0);
+      const subtotalCentavos = itens.reduce((s, i) => s + i.totalCentavos, 0);
+      const doClube = this.clube ? this.beneficios(corpo!, subtotalCentavos) : null;
+      const totalCentavos = doClube?.total ?? subtotalCentavos;
       return ok({
         itens,
+        subtotalCentavos,
+        descontoCentavos: subtotalCentavos - totalCentavos,
         totalCentavos,
         unidades: itens.length,
         previsao: { texto: "15 a 20 min", previstoPara: new Date(this.agora + 20 * 60_000).toISOString() },
-        impedimentos: [],
-        podePagar: true,
-        conta: this.conta?.confirmada ? { pontos: Math.floor(totalCentavos / 100) } : null,
+        impedimentos: doClube?.impedimentos ?? [],
+        podePagar: !doClube?.impedimentos.length,
+        conta: this.conta?.confirmada ? { pontos: Math.floor(totalCentavos / 100), ...doClube?.conta } : null,
       });
     }
     if (rota === "pagar") {
       let c = this.cobrancas.find((x) => x.chave === corpo!.chave);
       if (c && c.estado !== "aguardando") return erro(409, "Este pedido já foi feito. Recomece o pedido.");
+      const conf = this.confirmacoes.find((x) => x.id === corpo!.autorizacaoId);
+      if (!c && conf && conf.estado !== "autorizada") return erro(409, 'Esta confirmação do celular já foi usada. Toque em "Confirmar no celular" de novo. Nada foi cobrado.');
+      if (!c && conf) conf.estado = "usada";
       if (!c) this.cobrancas.push((c = { id: this.cobrancas.length + 1, chave: String(corpo!.chave), estado: "aguardando", noBanco: "aberta", valor: Number(corpo!.totalVistoCentavos) }));
       await this.segurarPagar;
       if (this.perderPagar) return r.abort();
       return ok({ cobrancaId: c.id, valorCentavos: corpo!.totalVistoCentavos, venceEm: VENCE_EM, qrImagem: QR });
     }
+    if (rota === "conta/confirmacao") {
+      for (const x of this.confirmacoes) if (x.estado === "aguardando") x.estado = "encerrada";
+      const c = { id: String(this.confirmacoes.length + 1), pedido: pedidoDe(corpo!), estado: "aguardando" as const };
+      this.confirmacoes.push(c);
+      await this.segurarConfirmacao;
+      return ok({ autorizacaoId: c.id, digitos: "47", venceEm: VENCE_EM, descontoCentavos: 150, resgatePontos: 0, totalCentavos: 0 });
+    }
+    if (rota.startsWith("conta/confirmacao/")) return ok({ estado: this.confirmacoes.find((x) => x.id === rota.split("/")[2])?.estado ?? "nao_existe" });
     if (rota === "conta/qr") return ok({ codigoId: "7", endereco: "https://loja.exemplo/totem#x", expiraEm: VENCE_EM, qrImagem: QR });
     if (rota === "conta/sair") {
       this.conta = null;
