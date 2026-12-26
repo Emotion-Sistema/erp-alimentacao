@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { abrirLojaParaOTeste, consultar, entrar, itensDoMenuAgrupado, SENHA, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
 
 // Caixa (E17 parte 1, decisão 0038): o caixa confere a lista, conta o troco, abre, faz uma sangria com a
@@ -586,25 +586,47 @@ test("a resposta que se perde depois de gravar não lança o suprimento duas vez
     await page.getByTestId("confirmar-fechar").click();
   }
 
-  // Abrir: gravou e veio 502. Tocar de novo abre (a mesma abertura), em vez de "Você já tem um caixa aberto".
-  await expect(page.getByTestId("abrir-caixa")).toBeVisible();
-  const chips = page.getByTestId("abrir-caixa").getByRole("group", { name: "Terminal" }).getByRole("button");
-  if ((await chips.count()) > 1) await chips.first().click();
-  for (const caixa of await page.getByTestId("checklist").getByRole("checkbox").all()) await caixa.check();
-  await page.getByTestId("fundo-5000").fill("3");
-  const pediuMotivo = page.waitForResponse("**/api/caixa/abrir");
-  await page.route("**/api/caixa/abrir", async (r) => {
-    const resposta = await r.fetch();
-    await r.fulfill(resposta.ok() ? { status: 502, contentType: "text/html", body: "<h1>502</h1>" } : { response: resposta });
-  });
-  await page.getByTestId("abrir").click();
-  if ((await pediuMotivo).status() === 400) {
-    await page.getByTestId("motivo-fundo").fill("Teste de tela");
+  /** Preenche a abertura e perde a resposta depois de gravar (se o servidor pede o motivo da diferença, escreve e tenta de novo). */
+  const abrirPerdendoAResposta = async (notasDe50: string) => {
+    await expect(page.getByTestId("abrir-caixa")).toBeVisible();
+    const chips = page.getByTestId("abrir-caixa").getByRole("group", { name: "Terminal" }).getByRole("button");
+    if ((await chips.count()) > 1) await chips.first().click();
+    for (const caixa of await page.getByTestId("checklist").getByRole("checkbox").all()) await caixa.check();
+    await page.getByTestId("fundo-5000").fill(notasDe50);
+    await page.route("**/api/caixa/abrir", async (r) => {
+      const resposta = await r.fetch();
+      await r.fulfill(resposta.ok() ? { status: 502, contentType: "text/html", body: "<h1>502</h1>" } : { response: resposta });
+    });
     await page.getByTestId("abrir").click();
-  }
-  await expect(page.getByText(NAO_CONCLUIU)).toBeVisible();
-  await page.unroute("**/api/caixa/abrir");
-  const sessao = consultar(`SELECT ${doCaixa}`);
+    const motivo = page.getByTestId("motivo-fundo");
+    await expect(page.getByText(NAO_CONCLUIU).or(motivo)).toBeVisible();
+    if (await motivo.isVisible()) {
+      await motivo.fill("Teste de tela");
+      await page.getByTestId("abrir").click();
+    }
+    await expect(page.getByText(NAO_CONCLUIU)).toBeVisible();
+    await page.unroute("**/api/caixa/abrir");
+    return consultar(`SELECT ${doCaixa}`);
+  };
+  /** Fecha (passagem: o dinheiro todo fica) e perde a resposta depois de gravar. */
+  const fechar = page.getByTestId("janela-fechar");
+  const fecharPerdendoAResposta = async (notasDe50: string) => {
+    await page.getByRole("button", { name: "Fechar o caixa" }).click();
+    await fechar.getByTestId("contado-5000").fill(notasDe50);
+    await fechar.getByTestId("passagem").check();
+    await perderAResposta("/api/caixa/fechar", "erro");
+    await fechar.getByTestId("confirmar-fechar").click();
+    await expect(fechar.getByText(NAO_CONCLUIU)).toBeVisible();
+    await page.unroute("**/api/caixa/fechar");
+  };
+  const fecharAJanela = async (janela: Locator) => {
+    await janela.getByRole("button", { name: "Cancelar" }).click();
+    await janela.getByRole("button", { name: "Descartar", exact: true }).click();
+    await expect(janela).toBeHidden();
+  };
+
+  // Abrir: gravou e veio 502. Tocar de novo abre (a mesma abertura), em vez de "Você já tem um caixa aberto".
+  const sessao = await abrirPerdendoAResposta("3");
   await page.getByTestId("abrir").click();
   await expect(page.getByTestId("caixa-aberto")).toBeVisible();
   expect(consultar(`SELECT ${doCaixa}`)).toBe(sessao);
@@ -651,21 +673,70 @@ test("a resposta que se perde depois de gravar não lança o suprimento duas vez
   await janela.getByTestId("valor").fill("60,00");
   await janela.getByTestId("senha-autoriza").fill(SENHA);
   await janela.getByRole("button", { name: "Lançar suprimento" }).click();
-  await expect(janela.getByText("O lançamento anterior já tinha entrado, com outro valor.")).toBeVisible();
+  await expect(janela.getByText("O lançamento anterior já tinha entrado, com outro valor ou motivo.")).toBeVisible();
   expect(suprimentos()).toBe("3:15000");
   await page.reload();
   await expect(page.getByTestId("numero-suprimentos")).toContainText("3");
 
-  // Fechar: gravou e veio 502. Tocar de novo confirma, em vez de "Não há caixa aberto para fechar".
-  await page.getByRole("button", { name: "Fechar o caixa" }).click();
-  const fechar = page.getByTestId("janela-fechar");
-  await fechar.getByTestId("contado-5000").fill("6");
-  await fechar.getByTestId("passagem").check();
-  await perderAResposta("/api/caixa/fechar", "erro");
+  // Fechou a janela depois da resposta perdida: a lista já mostra o que entrou, e lançar o MESMO de novo não entra em dobro.
+  const lancar = async (valor: string, motivoDoTeste: string) => {
+    await page.getByRole("button", { name: "Suprimento" }).click();
+    await janela.getByTestId("valor").fill(valor);
+    await janela.getByTestId("motivo").fill(motivoDoTeste);
+    await janela.getByTestId("login-autoriza").fill("supervisor");
+    await janela.getByTestId("senha-autoriza").fill(SENHA);
+    await janela.getByRole("button", { name: "Lançar suprimento" }).click();
+  };
+  const perderEFechar = async () => {
+    await perderAResposta("/api/caixa/movimento", "erro");
+    await lancar("70,00", "Moedas");
+    await expect(janela.getByText(NAO_CONCLUIU)).toBeVisible();
+    await page.unroute("**/api/caixa/movimento");
+    await fecharAJanela(janela);
+  };
+  await perderEFechar();
+  await expect(page.getByTestId("numero-suprimentos")).toContainText("4");
+  expect(suprimentos()).toBe("4:22000");
+  await lancar("70,00", "Moedas");
+  await expect(page.getByText("a tentativa anterior já tinha entrado, e nada foi lançado de novo")).toBeVisible();
+  expect(suprimentos()).toBe("4:22000");
+  // E a chave guardada não gruda: o mesmo valor e motivo, agora de verdade outro lançamento, entra.
+  await lancar("70,00", "Moedas");
+  await expect(page.getByText("Suprimento de R$ 70,00 lançada.")).toBeVisible();
+  expect(suprimentos()).toBe("5:29000");
+  // Outro lançamento depois de uma resposta perdida: entra, com chave própria.
+  await perderEFechar();
+  expect(suprimentos()).toBe("6:36000");
+  await lancar("70,00", "Cédulas miúdas");
+  await expect(page.getByText("Suprimento de R$ 70,00 lançada.")).toBeVisible();
+  expect(suprimentos()).toBe("7:43000");
+
+  // Fechar: gravou e veio 502; a pessoa recontou. A tela não diz que a contagem nova ficou registrada, nem mostra valor.
+  await fecharPerdendoAResposta("2");
+  await fechar.getByTestId("contado-5000").fill("5");
   await fechar.getByTestId("confirmar-fechar").click();
-  await expect(fechar.getByText(NAO_CONCLUIU)).toBeVisible();
-  await page.unroute("**/api/caixa/fechar");
+  const recusa = fechar.getByText("O seu caixa já tinha sido fechado na primeira tentativa");
+  await expect(recusa).toBeVisible();
+  await expect(recusa).not.toContainText("R$");
+  await expect(page.getByText("Caixa fechado.")).toHaveCount(0);
+  expect(consultar(`SELECT contado_centavos FROM caixa_fechamento WHERE sessao_id = ${sessao}`)).toBe("10000");
+  // Fechando a janela, a tela já mostra o caixa fechado.
+  await fecharAJanela(fechar);
+
+  // Abrir com o troco recontado depois da resposta perdida: não diz "aberto" para a contagem que não foi gravada.
+  const outra = await abrirPerdendoAResposta("4");
+  expect(outra).not.toBe(sessao);
+  await page.getByTestId("fundo-5000").fill("9");
+  await page.getByTestId("abrir").click();
+  await expect(page.getByText("O seu caixa já tinha sido aberto na primeira tentativa")).toBeVisible();
+  await expect(page.getByTestId("caixa-aberto")).toHaveCount(0);
+  expect(consultar(`SELECT fundo_centavos FROM caixa_sessao WHERE id = ${outra}`)).toBe("20000");
+  await page.reload();
+  await expect(page.getByTestId("caixa-aberto")).toBeVisible();
+
+  // Fechar de novo com a MESMA contagem: confirma, em vez de "Não há caixa aberto para fechar".
+  await fecharPerdendoAResposta("4");
   await fechar.getByTestId("confirmar-fechar").click();
   await expect(page.getByText("Caixa fechado.")).toBeVisible();
-  expect(consultar(`SELECT count(*) FROM caixa_fechamento WHERE sessao_id = ${sessao}`)).toBe("1");
+  expect(consultar(`SELECT count(*) FROM caixa_fechamento WHERE sessao_id = ${outra}`)).toBe("1");
 });

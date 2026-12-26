@@ -13,9 +13,9 @@
  * - sangria, suprimento e fechamento abrem na gaveta (no celular, folha de baixo), com o botão forte no rodapé.
  * Só layout: as mesmas rotas, os mesmos corpos e as mesmas conferências de antes (o servidor confere tudo de novo).
  */
-import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react";
 import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
-import { reais, type SituacaoDoCaixa } from "@erp/dominio/caixa";
+import { reais, type RespostaDoMovimento, type SituacaoDoCaixa } from "@erp/dominio/caixa";
 import { centavosDoTexto } from "@erp/dominio/produtos";
 import { chamar } from "../chamar";
 import { AjudaRecolhida, AreaDeTexto, BotaoExemplos, Campo, Marcador } from "../Campo";
@@ -27,6 +27,13 @@ import { ContagemDeDinheiro, contagemParaEnviar, somaDaTela, type Quantidades } 
 import { PedirAoGerente } from "./PedirAoGerente";
 
 const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+
+/**
+ * O lançamento que ficou sem resposta (a internet caiu, ou o servidor deu erro depois de receber): pode ter entrado. Se a
+ * pessoa fecha a janela, abre de novo e lança o MESMO (valor, motivo e envelope iguais), vai com a mesma chave; qualquer
+ * diferença é outro lançamento, com chave própria.
+ */
+type SemResposta = { chave: string; conteudo: string };
 
 type Movimento = NonNullable<SituacaoDoCaixa["sessao"]>["movimentos"][number];
 
@@ -51,6 +58,14 @@ export function InicioDoTurno() {
       vivo = false;
     };
   }, [recarregar]);
+
+  const semResposta = useRef<SemResposta | null>(null);
+  // Fechou a janela com algo sem resposta: relê o caixa, para a tela mostrar o que o servidor gravou (o lançamento, o caixa
+  // já fechado).
+  const fecharJanela = (perdeuResposta: boolean) => {
+    setJanela(null);
+    if (perdeuResposta) void recarregar();
+  };
 
   const s = dados?.sessao ?? null;
   const abrirJanela = (j: "sangria" | "suprimento" | "fechar") => (setOk(""), setJanela(j));
@@ -132,7 +147,8 @@ export function InicioDoTurno() {
       {janela && janela !== "fechar" && (
         <JanelaDoMovimento
           tipo={janela}
-          aoFechar={() => setJanela(null)}
+          semResposta={semResposta}
+          aoFechar={fecharJanela}
           aoSalvo={(d, texto) => {
             setJanela(null);
             setDados(d);
@@ -143,8 +159,9 @@ export function InicioDoTurno() {
       {janela === "fechar" && (
         <JanelaDeFechar
           pixAguardando={s?.pixAguardando ?? 0}
-          aoFechar={() => setJanela(null)}
+          aoFechar={fecharJanela}
           aoFechado={(r) => {
+            semResposta.current = null;
             setJanela(null);
             const pix = [
               r.pixPagos > 0 ? `${r.pixPagos} Pix ${r.pixPagos === 1 ? "pago entrou" : "pagos entraram"} na conta` : "",
@@ -357,11 +374,13 @@ function AbrirCaixa({ dados, aoAbrir }: { dados: SituacaoDoCaixa; aoAbrir: (d: S
 
 function JanelaDoMovimento({
   tipo,
+  semResposta,
   aoFechar,
   aoSalvo,
 }: {
   tipo: "sangria" | "suprimento";
-  aoFechar: () => void;
+  semResposta: RefObject<SemResposta | null>;
+  aoFechar: (perdeuResposta: boolean) => void;
   aoSalvo: (d: SituacaoDoCaixa, texto: string) => void;
 }) {
   const [sujo, setSujo] = useState(false);
@@ -385,22 +404,37 @@ function JanelaDoMovimento({
     setErro("");
     const centavos = centavosDoTexto(valor);
     if (!centavos) return setErro("Digite o valor em reais, como 50,00.");
+    const conteudo = JSON.stringify([tipo, centavos, motivo.trim(), tipo === "sangria" ? envelope.trim().toUpperCase() : ""]);
+    // O mesmo lançamento que ficou sem resposta numa janela já fechada: a mesma chave (se entrou, não entra de novo).
+    const deAntes = semResposta.current !== null && semResposta.current.chave !== chave && semResposta.current.conteudo === conteudo ? semResposta.current.chave : null;
+    const chaveUsada = deAntes ?? chave;
     setGravando(true);
-    const r = await chamarComRepeticao<SituacaoDoCaixa>("/api/caixa/movimento", {
+    const r = await chamarComRepeticao<RespostaDoMovimento>("/api/caixa/movimento", {
       tipo,
       valorCentavos: centavos,
       motivo,
       ...(tipo === "sangria" ? { envelope } : {}),
       autorizacao,
-      chave,
+      chave: chaveUsada,
     });
     setGravando(false);
-    if (servidorRespondeu(r)) setChave(novaChave(`caixa-${tipo}`));
+    if (servidorRespondeu(r)) {
+      if (semResposta.current?.chave === chaveUsada) semResposta.current = null;
+      setChave(novaChave(`caixa-${tipo}`));
+    } else {
+      semResposta.current = { chave: chaveUsada, conteudo };
+      setChave(chaveUsada);
+    }
     if (!r.ok || !r.dados) {
       setSenha("");
       return setErro(r.mensagem);
     }
-    aoSalvo(r.dados, `${nome} de ${reais(centavos)} lançada.`);
+    aoSalvo(
+      r.dados,
+      deAntes && r.dados.repetido
+        ? `${nome} de ${reais(centavos)}: a tentativa anterior já tinha entrado, e nada foi lançado de novo. Confira a lista; se for outro lançamento, lance mais uma vez.`
+        : `${nome} de ${reais(centavos)} lançada.`,
+    );
   }
 
   return (
@@ -427,7 +461,7 @@ function JanelaDoMovimento({
       }
       sujo={sujo}
       aoMexer={() => setSujo(true)}
-      aoFechar={aoFechar}
+      aoFechar={() => aoFechar(semResposta.current !== null)}
       data-testid="janela-movimento"
     >
       <AjudaRecolhida>
@@ -511,7 +545,7 @@ function Cancelar() {
 
 type FechamentoFeito = { sessaoId: number; pixCancelados: number; pixPagos: number; pixAviso?: string };
 
-function JanelaDeFechar({ pixAguardando, aoFechar, aoFechado }: { pixAguardando: number; aoFechar: () => void; aoFechado: (r: FechamentoFeito) => void }) {
+function JanelaDeFechar({ pixAguardando, aoFechar, aoFechado }: { pixAguardando: number; aoFechar: (perdeuResposta: boolean) => void; aoFechado: (r: FechamentoFeito) => void }) {
   const [sujo, setSujo] = useState(false);
   const [contado, setContado] = useState<Quantidades>({});
   const [deixado, setDeixado] = useState<Quantidades>({});
@@ -522,6 +556,7 @@ function JanelaDeFechar({ pixAguardando, aoFechar, aoFechado }: { pixAguardando:
   const [erro, setErro] = useState("");
   const [gravando, setGravando] = useState(false);
   const [chave, setChave] = useState(() => novaChave("caixa-fechar"));
+  const [mostrarOGravado, setMostrarOGravado] = useState(false);
   const idDoForm = useId();
 
   async function fechar(e: FormEvent) {
@@ -542,6 +577,8 @@ function JanelaDeFechar({ pixAguardando, aoFechar, aoFechado }: { pixAguardando:
     });
     setGravando(false);
     if (servidorRespondeu(r)) setChave(novaChave("caixa-fechar"));
+    // Falhou depois de talvez gravar: ao fechar a janela, a tela relê o caixa (que pode já estar fechado).
+    if (!r.ok) setMostrarOGravado(true);
     if (!r.ok) {
       if (/pela metade/.test(r.mensagem)) setPedePendencia(true);
       return setErro(r.mensagem);
@@ -573,7 +610,7 @@ function JanelaDeFechar({ pixAguardando, aoFechar, aoFechado }: { pixAguardando:
       }
       sujo={sujo}
       aoMexer={() => setSujo(true)}
-      aoFechar={aoFechar}
+      aoFechar={() => aoFechar(mostrarOGravado)}
       data-testid="janela-fechar"
     >
       <AjudaRecolhida>

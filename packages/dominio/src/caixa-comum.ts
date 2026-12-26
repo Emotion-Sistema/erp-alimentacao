@@ -82,6 +82,8 @@ export type SituacaoDoCaixa = {
   checklist: string[];
   limiteGavetaCentavos: number;
 };
+/** `repetido`: a chave já tinha lançado este mesmo movimento; nada entrou de novo (a resposta de antes se perdeu). */
+export type RespostaDoMovimento = SituacaoDoCaixa & { repetido?: true };
 
 // ---------------------------------------------------------------- conta e recebimento (parte 2)
 
