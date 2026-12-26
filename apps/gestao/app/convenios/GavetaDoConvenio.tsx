@@ -29,7 +29,6 @@ import {
   type RegrasDoConvenio,
 } from "@erp/dominio/convenios";
 import { centavosDoTexto } from "@erp/dominio/produtos";
-import { reais } from "@erp/dominio/caixa";
 import { chamar } from "../chamar";
 import { AjudaRecolhida, AreaDeTexto, Campo, Grupo, Marcador, OpcaoDoGrupo, Selecao } from "../Campo";
 import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";

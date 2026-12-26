@@ -12,7 +12,6 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { Aviso, SeloDeSituacao } from "@erp/interface";
-import { reais } from "@erp/dominio/caixa";
 import { descreverRegra, FORMATOS_DA_REGRA, NOME_DO_FORMATO, type FormatoDaRegra, type TelaDaRegraDoMotoboy } from "@erp/dominio/entregas-prestacao";
 import { centavosDoTexto } from "@erp/dominio/produtos";
 import { chamar } from "../chamar";
