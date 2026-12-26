@@ -203,16 +203,20 @@ type LinhaDoCarrinho = { produtoId: number; quantidade: number; escolha?: unknow
 export const itensParaEnviar = <L extends LinhaDoCarrinho>(linhas: L[]) =>
   linhas.map((l) => ({ produtoId: l.produtoId, quantidade: l.quantidade, ...(l.escolha ? { escolha: l.escolha as L["escolha"] } : {}), ...(l.observacao ? { observacao: l.observacao } : {}) }));
 
+/** O pedido em que o carrinho virou ao "Pagar": o link dele e os itens que foram. */
+export type PedidoGerado = { link: string; itens: string };
+
 /**
- * O link do pedido em que o carrinho guardado se transformou (`pagoNoPedido`), se os itens ainda são os do "Pagar"
- * (`pagoCom`). Nulo: o carrinho é outro (montado ou mudado depois) e nenhum pedido o apaga. Vazio: virou pedido numa versão
- * anterior da loja, que não guardava o link.
+ * O link do pedido em que o carrinho guardado se transformou, se os itens são os do "Pagar" (mudar e voltar ao que era conta
+ * como igual). Nulo: o carrinho é outro (montado ou mudado depois) e nenhum pedido o apaga. Vazio: virou pedido numa versão
+ * anterior da loja, que só guardava os itens (`pagoCom`).
  */
-function pedidoDoCarrinho(): string | null {
+function linkDoCarrinho(): string | null {
   try {
-    const c = JSON.parse(lerTexto(CARRINHO) ?? "null") as { linhas?: LinhaDoCarrinho[]; pagoCom?: unknown; pagoNoPedido?: unknown } | null;
-    if (!c || typeof c.pagoCom !== "string" || !Array.isArray(c.linhas) || JSON.stringify(itensParaEnviar(c.linhas)) !== c.pagoCom) return null;
-    return typeof c.pagoNoPedido === "string" ? c.pagoNoPedido : "";
+    const c = JSON.parse(lerTexto(CARRINHO) ?? "null") as { linhas?: LinhaDoCarrinho[]; pagoCom?: unknown; gerado?: Partial<PedidoGerado> | null } | null;
+    if (!c || !Array.isArray(c.linhas)) return null;
+    const { link, itens } = c.gerado ?? { link: "", itens: typeof c.pagoCom === "string" ? c.pagoCom : undefined };
+    return typeof link === "string" && itens === JSON.stringify(itensParaEnviar(c.linhas)) ? link : null;
   } catch {
     return null;
   }
@@ -221,14 +225,19 @@ function pedidoDoCarrinho(): string | null {
 /**
  * O pedido deste link está confirmado: se o carrinho guardado é o que virou ESTE pedido, ele sai do aparelho; o carrinho novo
  * de quem só voltou para ver um pedido antigo fica. O mesmo pedido pode ter outro link (o de "Seus pedidos", da conta): então
- * quem diz se o carrinho já foi pago é o pedido dele, lido uma vez (`confirmado`).
+ * quem diz se o carrinho já foi pago é o pedido dele (`confirmado`; nulo: não deu para saber). Devolve se ficou resolvido
+ * (falso: tentar de novo daqui a pouco).
  */
-export async function apagarCarrinhoPago(segredo: string, confirmado: (segredo: string) => Promise<boolean>) {
-  const doCarrinho = pedidoDoCarrinho();
-  if (doCarrinho === null) return;
-  if (doCarrinho !== "" && doCarrinho !== segredo && !(await confirmado(doCarrinho))) return;
+export async function apagarCarrinhoPago(segredo: string, confirmado: (segredo: string) => Promise<boolean | null>): Promise<boolean> {
+  const link = linkDoCarrinho();
+  if (link === null) return true;
+  if (link !== "" && link !== segredo) {
+    const pago = await confirmado(link);
+    if (!pago) return pago === false;
+  }
   // Enquanto o servidor respondia, a pessoa pode ter mudado o carrinho em outra aba, ou a conta ter saído do aparelho.
-  if (pedidoDoCarrinho() === doCarrinho && podeGravar()) apagar(CARRINHO);
+  if (linkDoCarrinho() === link && podeGravar()) apagar(CARRINHO);
+  return true;
 }
 
 // ---------------------------------------------------------------- a conta no aparelho
