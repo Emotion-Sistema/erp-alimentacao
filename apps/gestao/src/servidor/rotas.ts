@@ -761,8 +761,6 @@ export const ativarEstacao = seguro(async (req) => {
 
 export const estenderTurnoEstacao = seguro(async (req) => json({ fimEm: await estenderTurno(obterBanco(), tokenDaEstacao(req)) }));
 
-/** Tickets que esta tela ainda não confirmou (ao abrir e ao voltar a conectar). E11 parte 2. */
-
 /** A tela confirma que recebeu ("entregue ao terminal"); confirmar de novo não muda nada. */
 export const ticketsRecebidosEstacao = seguro(async (req) =>
   json(await confirmarTicketsRecebidos(obterBanco(), tokenDaEstacao(req), await corpoJsonLimitado(req, 8 * 1024, "Lista de tickets inválida."))),
