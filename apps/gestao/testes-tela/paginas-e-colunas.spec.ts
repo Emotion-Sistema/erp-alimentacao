@@ -103,3 +103,75 @@ test("Produtos: mudar a busca limpa o que estava marcado", async ({ page }) => {
   await page.locator(".lp-busca input").fill("a");
   await expect(page.locator(".lp-selecao")).toHaveCount(0);
 });
+
+test("Reposição: mudar a busca, o fornecedor ou a aba limpa o que estava marcado (o pedido de compra nunca leva item fora da vista)", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await entrar(page, "programador", true);
+  const item = (n: number, area: string, fornecedor: string) => ({
+    itemId: 900000 + n, ingredienteId: n, preparoId: null, nome: nome(n), unidade: "kg", area, situacao: "repor", quantidade: "1", aReceber: "0", saudavel: "5", emergencia: "1",
+    paraRepor: "4", usandoGuardado: false, fornecedor: { id: 900000 + n, nome: fornecedor, prazoEntregaDias: 2 }, desde: QUANDO, emUso: "1", guardado: "0", duraDias: 3, valorSugeridoCentavos: "400",
+  });
+  await page.route("**/api/estoque/reposicao", (rota) =>
+    rota.fulfill({ json: { itens: [item(1, "cozinha", "Moinho teste"), item(2, "cozinha", "Mercado teste"), item(3, "bebidas_salao", "Bebidas teste")], podeVerCusto: true, diasDoRitmo: 28 } }),
+  );
+  await page.goto("/estoque/compras");
+  const tela = page.getByTestId("reposicao");
+  const caixas = tela.locator("table.lp-tabela tbody [role=checkbox]");
+  const barra = tela.locator(".lp-selecao");
+  const marcarAsDuas = async () => {
+    await expect(caixas).toHaveCount(2);
+    for (const i of [0, 1]) await caixas.nth(i).click();
+    await expect(barra).toContainText("2 selecionados");
+  };
+  const nadaMarcado = async () => {
+    await expect(barra).toHaveCount(0);
+    await expect(tela.locator("table.lp-tabela tbody [role=checkbox][aria-checked=true]")).toHaveCount(0);
+  };
+
+  // Busca: some a seleção, e o que saiu da vista não volta marcado ao limpar a busca.
+  await marcarAsDuas();
+  await tela.locator(".lp-busca input").fill("001");
+  await expect(caixas).toHaveCount(1);
+  await nadaMarcado();
+  await tela.locator(".lp-busca input").fill("");
+  await expect(caixas).toHaveCount(2);
+  await nadaMarcado();
+
+  // Fornecedor.
+  await marcarAsDuas();
+  await tela.locator(".lp-chip", { hasText: /^Fornecedor/ }).click();
+  await page.getByRole("menuitemradio", { name: "Mercado teste" }).click();
+  await expect(caixas).toHaveCount(1);
+  await nadaMarcado();
+  await tela.locator(".lp-chip", { hasText: /^Fornecedor/ }).click();
+  await page.getByRole("menuitemradio").first().click();
+  await expect(caixas).toHaveCount(2);
+
+  // Aba.
+  await marcarAsDuas();
+  await tela.getByRole("tab", { name: /^Salão/ }).click();
+  await expect(caixas).toHaveCount(1);
+  await nadaMarcado();
+});
+
+test("a lista encolheu com a pessoa na última página: mostra a última que existe, nunca uma página vazia", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.clock.install();
+  await entrar(page, "programador", true);
+  // Devoluções lê de novo sozinha a cada 30 s: ninguém mexeu em filtro, então a chave não muda.
+  const lista = LISTAS.find((l) => l.nome === "Devoluções online")!;
+  let quantas = TOTAL;
+  await page.route(`**${lista.api}`, (rota) => {
+    const r = lista.resposta(null) as { devolucoes: unknown[] };
+    return rota.fulfill({ json: { ...r, devolucoes: r.devolucoes.slice(0, quantas) } });
+  });
+  await page.goto(lista.caminho);
+  await proxima(page);
+  await proxima(page);
+  await expect(paginacao(page)).toContainText("101–120 de 120");
+  quantas = 60;
+  await page.clock.runFor(31_000);
+  await expect(paginacao(page)).toContainText("51–60 de 60");
+  await expect(paginacao(page)).toContainText("Página 2 de 2");
+  await expect(page.locator("table.lp-tabela tbody tr")).toHaveCount(10);
+});
