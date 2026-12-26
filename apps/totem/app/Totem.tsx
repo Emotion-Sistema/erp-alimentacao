@@ -115,7 +115,12 @@ export function Totem() {
   }, []);
   const [encerrando, setEncerrando] = useState(false);
   const encerrandoRef = useRef(false);
-  const pagandoRef = useRef(false);
+  /** Muda a cada pedido zerado: a resposta de um "Pagar" do pedido anterior não vale para o seguinte (DF10). */
+  const vezRef = useRef(1);
+  /** A vez que está gerando o Pix (0: nenhuma). */
+  const pagandoRef = useRef(0);
+  /** O cancelamento de uma cobrança que chegou tarde (o cliente já tinha saído do pagamento). */
+  const descarteRef = useRef<Promise<void>>(Promise.resolve());
   const contaRef = useRef<ContaNoTotem | null>(null);
   contaRef.current = conta;
   const cartaoRef = useRef<CartaoDoApp>(QR_FECHADO);
@@ -144,6 +149,7 @@ export function Totem() {
   }, []);
 
   const zerarPedido = useCallback(() => {
+    vezRef.current += 1;
     setCarrinho([]);
     setRevisao(null);
     setNome("");
@@ -252,10 +258,13 @@ export function Totem() {
     if (fonte) void fonte.desconectarConta("reinicio").catch(() => undefined);
   }, [fonte]);
 
-  // H6: sem internet não vende. Volta sozinho quando a rede voltar.
+  // H6: sem internet não vende. Volta sozinho quando a rede voltar. Com um Pix aberto (DF2), não zera: a consulta do pagamento,
+  // logo abaixo, volta para a tela certa (a senha, o Pix ou o vencido).
   useEffect(() => {
     const caiu = () => setTela("semrede");
-    const voltou = () => voltarAoDescanso();
+    const voltou = () => {
+      if (!cobrancaRef.current) voltarAoDescanso();
+    };
     window.addEventListener("offline", caiu);
     window.addEventListener("online", voltou);
     return () => {
@@ -276,6 +285,8 @@ export function Totem() {
     }),
     [modo, nome, talheres, carrinho, mesa],
   );
+  const pedidoRef = useRef(pedido);
+  pedidoRef.current = pedido;
   useEffect(() => {
     if (!fonte || !pedido.itens.length) return setRevisao(null);
     let valendo = true;
@@ -318,14 +329,22 @@ export function Totem() {
     if (!cobranca || !fonte) return;
     let parar = false;
     const consultar = async () => {
+      if (telaRef.current === "semrede" && navigator.onLine === false) return;
       try {
         const s = await fonte.situacaoDoPagamento(cobranca.id);
-        if (parar || s.estado === "aguardando") return;
+        if (parar) return;
+        const estavaSemRede = telaRef.current === "semrede";
+        if (s.estado === "aguardando") {
+          if (estavaSemRede) setTela("pix");
+          return;
+        }
         // Cancelando: quem trata o fim sem pagamento é o próprio cancelar.
         if (s.estado === "vencido" && encerrandoRef.current) return;
         concluirCobranca(s);
-        if (s.estado === "vencido" && telaRef.current === "pix") setTela("vencido");
-      } catch {
+        if (s.estado === "vencido" && (estavaSemRede || telaRef.current === "pix")) setTela("vencido");
+      } catch (e) {
+        // O servidor não reconhece mais este totem (revogado): não adianta esperar por esta cobrança.
+        if (!parar && e instanceof ErroDoServidor && [401, 403, 404].includes(e.status)) return voltarAoDescanso("reinicio");
         // Sem resposta agora: tenta de novo na próxima volta.
       }
     };
@@ -334,7 +353,7 @@ export function Totem() {
       parar = true;
       window.clearInterval(t);
     };
-  }, [cobranca, fonte, concluirCobranca]);
+  }, [cobranca, fonte, concluirCobranca, voltarAoDescanso]);
 
   // O QR da conta na tela: o celular conectou? Conectou: volta para "Onde você vai comer?" (H11), nunca pula a escolha.
   useEffect(() => {
@@ -537,20 +556,29 @@ export function Totem() {
     cobranca,
     encerrando,
     pagarComPix: async () => {
-      if (!revisao?.podePagar || pagandoRef.current) return;
-      pagandoRef.current = true;
+      const vez = vezRef.current;
+      if (!revisao?.podePagar || pagandoRef.current === vez) return;
+      pagandoRef.current = vez;
       setErro("");
       try {
         // Uma cobrança por vez: a que ficou aberta (o cliente saiu da tela do Pix) acaba antes, ou a tela mostra que foi paga.
         if (!(await encerrarCobranca())) return;
+        await descarteRef.current;
         const c = await fonte.pagarComPix(pedido, revisao.totalCentavos);
+        // O Pix demorou e o cliente recomeçou, voltou ou mudou o pedido (DF10): não aparece, e a cobrança é cancelada (ninguém
+        // viu o QR). A rede caiu nesse meio-tempo: a cobrança fica guardada e a tela volta com ela.
+        if (vezRef.current !== vez || pedidoRef.current !== pedido || !["pagamento", "vencido", "semrede"].includes(telaRef.current)) {
+          descarteRef.current = fonte.cancelar(c.id).catch(() => undefined);
+          return;
+        }
         guardarCobranca(c);
         setPedidoPago(revisao);
-        setTela("pix");
+        if (telaRef.current !== "semrede") setTela("pix");
       } catch (e) {
+        if (vezRef.current !== vez) return;
         setErro(e instanceof Error ? e.message : "Não deu para gerar o Pix agora. Tente de novo ou pague no caixa.");
       } finally {
-        pagandoRef.current = false;
+        if (pagandoRef.current === vez) pagandoRef.current = 0;
       }
     },
     trocarFormaDePagar: async () => {

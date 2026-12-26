@@ -65,6 +65,7 @@ export function TelaCancelado() {
  * aviso não chegaria (como no protótipo).
  */
 export function TelaSemRede() {
+  const { cobranca } = useTotem();
   return (
     <section className="tela" aria-label="Totem sem internet">
       <div className="conteudo problema problema--centro">
@@ -74,6 +75,14 @@ export function TelaSemRede() {
         </div>
         <h1 className="titulo">Este totem está fora do ar agora</h1>
         <p>Faça seu pedido no caixa. Já avisamos a equipe.</p>
+        {cobranca && (
+          <div className="aviso aviso--info">
+            <Icone nome="info" traco={2.2} />
+            <span>
+              Já pagou com Pix? <b>Espere aqui:</b> a senha aparece quando a internet voltar.
+            </span>
+          </div>
+        )}
       </div>
     </section>
   );

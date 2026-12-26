@@ -10,6 +10,8 @@ type Cobranca = { id: number; chave: string; estado: "aguardando" | "pago" | "ve
 export class ServidorImitado {
   aberta = true;
   foraDoAr = false;
+  /** O totem foi revogado: toda rota recusa. */
+  revogado = false;
   /** Erros que o próximo "revisar" devolve, um por vez. */
   errosDaRevisao: { status: number; mensagem: string }[] = [];
   /** O cancelar não chega ao servidor. */
@@ -57,6 +59,7 @@ export class ServidorImitado {
     this.pedidos.push({ rota: rota.replace(/\d+/, "N"), corpo });
     const ok = (json: unknown) => r.fulfill({ json });
     const erro = (status: number, mensagem: string) => r.fulfill({ status, json: { erro: status === 429 ? "bloqueado" : "conflito", mensagem } });
+    if (this.revogado) return r.fulfill({ status: 401, json: { erro: "nao_autenticado", mensagem: "Este aparelho não está pareado como totem." } });
     if (this.foraDoAr) return erro(500, "Algo deu errado. Chame o atendente, por favor.");
     if (rota === "cardapio")
       return ok({ loja: { aberta: this.aberta, texto: "", pagamento: true }, itens: [this.item], nomesDosAlergenicos: { leite: "Leite", gluten: "Glúten", soja: "Soja" } });
