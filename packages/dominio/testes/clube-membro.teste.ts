@@ -195,7 +195,7 @@ const corpo = (itens: { produtoId: number; quantidade: number }[], total: number
   totalVistoCentavos: total,
   ...extra,
 });
-const pagar = (c: Conta, b: Record<string, unknown>, banco: Banco = loja) => pagarPedidoOnline(banco, b, { contaId: c.contaId }, pix, null);
+const pagar = (c: Conta, b: Record<string, unknown>, banco: Banco = loja) => pagarPedidoOnline(banco, b, { contaId: c.contaId, segredoDaConta: c.segredo }, pix, null);
 const doPedido = async (chave: string) =>
   (
     await sql<{ desconto_centavos: number; desconto_tipo: string | null; clube_versao_id: number | null; total_centavos: number; subtotal_centavos: number }>`
@@ -231,7 +231,7 @@ describe("entrar no Clube", () => {
       cadastro({ endereco: { ...ENDERECO, rua: "a\u0007b" } }),
     ];
     for (const d of casos) expect((await erroDe(entrarNoClube(loja, c.segredo, d))).codigo, JSON.stringify(d)).toBe("dados_invalidos");
-    expect((await clubeDaConta(db, c.contaId)).membro).toBeNull();
+    expect((await clubeDaConta(db, c)).membro).toBeNull();
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM clube_membro WHERE conta_id = ${c.contaId}`.execute(db)).rows[0]!.n).toBe(0);
   });
 
@@ -249,7 +249,7 @@ describe("entrar no Clube", () => {
   it("18 anos ou mais pela data da loja: um dia antes dos 18 recusa (e o banco também); no dia dos 18, entra", async () => {
     const c = await novaConta();
     expect((await erroDe(entrarNoClube(loja, c.segredo, cadastro({ nascimento: await haAnos(18, 1) })))).message).toBe(MENOR_DE_IDADE);
-    expect((await clubeDaConta(db, c.contaId)).membro).toBeNull();
+    expect((await clubeDaConta(db, c)).membro).toBeNull();
     const dia18 = await haAnos(18);
     const r = await entrarNoClube(loja, c.segredo, cadastro({ nascimento: dia18 }));
     expect(r.membro?.nascimento).toBe(dia18);
@@ -261,7 +261,7 @@ describe("entrar no Clube", () => {
         ${JSON.stringify({ ...ENDERECO, complemento: complementoDeTeste() })}::jsonb, false, null, null, ${VERSAO_DO_ACEITE_DO_CLUBE}, null, null)`.execute(loja),
     );
     expect(e.message).toMatch(/18 anos/);
-    expect((await clubeDaConta(db, outra.contaId)).membro).toBeNull();
+    expect((await clubeDaConta(db, outra)).membro).toBeNull();
     expect(await hojeNaLoja()).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
@@ -270,7 +270,7 @@ describe("entrar no Clube", () => {
     await salvarRegrasDoClube(db, socio, { ...REGRAS_DO_CLUBE, ligado: false });
     try {
       expect((await erroDe(entrarNoClube(loja, c.segredo, cadastro()))).message).toBe(CLUBE_FECHADO);
-      expect((await clubeDaConta(db, c.contaId)).aberto).toBe(false);
+      expect((await clubeDaConta(db, c)).aberto).toBe(false);
     } finally {
       await salvarRegrasDoClube(db, socio, REGRAS_DO_CLUBE);
     }
@@ -307,8 +307,8 @@ describe("entrar no Clube", () => {
     // Digitado com pontos e traço: o mesmo CPF (e, com a entrada já esperando, a mesma resposta).
     const comPontos = `${a.cpf.slice(0, 3)}.${a.cpf.slice(3, 6)}.${a.cpf.slice(6, 9)}-${a.cpf.slice(9)}`;
     expect((await erroDe(entrarNoClube(loja, b.segredo, cadastro({ cpf: comPontos })))).message).toBe(ENTRADA_PARA_CONFERIR);
-    expect((await clubeDaConta(db, b.contaId)).membro).toBeNull();
-    expect((await clubeDaConta(db, b.contaId)).conferencia).toBe(true);
+    expect((await clubeDaConta(db, b)).membro).toBeNull();
+    expect((await clubeDaConta(db, b)).conferencia).toBe(true);
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM clube_membro WHERE conta_id = ${b.contaId}`.execute(db)).rows[0]!.n).toBe(0);
     expect((await sql<{ tipo: string }>`SELECT tipo FROM cliente_evento WHERE conta_id = ${b.contaId} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.tipo).toBe("clube_conferencia");
   });
@@ -335,7 +335,7 @@ describe("entrar no Clube", () => {
       return { c, recusa: (await erroDe(entrarNoClube(loja, c.segredo, cadastro(), { ip: ip() }))).codigo };
     });
     expect(recusa).toBe("bloqueado");
-    expect((await clubeDaConta(db, c.contaId)).membro).toBeNull();
+    expect((await clubeDaConta(db, c)).membro).toBeNull();
   });
 
   it(`por IP: ${LIMITES_DO_CLUBE.ipDia} por dia, somando as contas`, async () => {
@@ -371,17 +371,22 @@ describe("alergias (dado sensível)", () => {
     expect((await mudarAlergiasDoClube(loja, c.segredo, { alergias: null })).membro?.alergias).toBeNull();
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM clube_membro_alergia WHERE conta_id = ${c.contaId}`.execute(db)).rows[0]!.n).toBe(0);
     expect((await sql<{ tipo: string }>`SELECT tipo FROM cliente_evento WHERE conta_id = ${c.contaId} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.tipo).toBe("alergias_retiradas");
-    // Depois de tirar, o aceite antigo não serve: o banco recusa gravar direto (uma loja que pule o domínio).
-    const e = await erroDoBanco(sql`INSERT INTO clube_membro_alergia (conta_id, alergenicos) VALUES (${c.contaId}, ARRAY['ovos'])`.execute(loja));
+    // Depois de tirar, o aceite antigo não serve: o banco recusa gravar direto (o gatilho vale para qualquer papel). A loja
+    // nem chega à tabela (Portão 3, M1): só pelas funções da sessão.
+    const e = await erroDoBanco(sql`INSERT INTO clube_membro_alergia (conta_id, alergenicos) VALUES (${c.contaId}, ARRAY['ovos'])`.execute(db));
     expect(e.message).toMatch(/aceite próprio/);
+    await expect(sql`INSERT INTO clube_membro_alergia (conta_id, alergenicos) VALUES (${c.contaId}, ARRAY['ovos'])`.execute(loja)).rejects.toThrow(negado);
+    expect((await erroDoBanco(sql`SELECT loja_clube_guardar_alergias(${c.segredo}, ARRAY['ovos'], false)`.execute(loja))).message).toMatch(/aceite próprio/);
   });
 
   it("o banco recusa alergias de quem nunca aceitou e de quem não é membro", async () => {
     const m = await membro();
-    expect((await erroDoBanco(sql`INSERT INTO clube_membro_alergia (conta_id, alergenicos) VALUES (${m.contaId}, ARRAY['ovos'])`.execute(loja))).message).toMatch(/aceite próprio/);
+    expect((await erroDoBanco(sql`INSERT INTO clube_membro_alergia (conta_id, alergenicos) VALUES (${m.contaId}, ARRAY['ovos'])`.execute(db))).message).toMatch(/aceite próprio/);
     const c = await novaConta();
     await sql`INSERT INTO cliente_aceite (conta_id, tipo, versao) VALUES (${c.contaId}, 'alergias', ${VERSAO_DO_ACEITE_DAS_ALERGIAS})`.execute(loja);
-    expect((await erroDoBanco(sql`INSERT INTO clube_membro_alergia (conta_id, alergenicos) VALUES (${c.contaId}, ARRAY['ovos'])`.execute(loja))).message).toMatch(/membro ativo/);
+    expect((await erroDoBanco(sql`INSERT INTO clube_membro_alergia (conta_id, alergenicos) VALUES (${c.contaId}, ARRAY['ovos'])`.execute(db))).message).toMatch(/membro ativo/);
+    // Pela função da loja, quem não é membro ativo: nada (nulo), sem gravar.
+    expect((await sql<{ m: boolean | null }>`SELECT loja_clube_guardar_alergias(${c.segredo}, ARRAY['ovos'], false) AS m`.execute(loja)).rows[0]!.m).toBeNull();
   });
 });
 
@@ -394,8 +399,9 @@ describe("corrigir, ofertas e sair", () => {
     expect(r.membro?.endereco.complemento).toBeUndefined();
     expect((await sql<{ tipo: string }>`SELECT tipo FROM cliente_evento WHERE conta_id = ${m.contaId} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.tipo).toBe("clube_endereco_mudou");
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM cliente_evento WHERE conta_id = ${m.contaId} AND tipo::text ILIKE '%Nova%'`.execute(db)).rows[0]!.n).toBe(0);
-    expect((await erroDoBanco(sql`UPDATE clube_membro_dados SET nascimento = '1980-01-01' WHERE conta_id = ${m.contaId}`.execute(loja))).message).toMatch(/não mudam/);
-    expect((await erroDoBanco(sql`UPDATE clube_membro_dados SET cpf_resumo = ${"b".repeat(64)} WHERE conta_id = ${m.contaId}`.execute(loja))).message).toMatch(/não mudam/);
+    expect((await erroDoBanco(sql`UPDATE clube_membro_dados SET nascimento = '1980-01-01' WHERE conta_id = ${m.contaId}`.execute(db))).message).toMatch(/não mudam/);
+    expect((await erroDoBanco(sql`UPDATE clube_membro_dados SET cpf_resumo = ${"b".repeat(64)} WHERE conta_id = ${m.contaId}`.execute(db))).message).toMatch(/não mudam/);
+    await expect(sql`UPDATE clube_membro_dados SET nascimento = '1980-01-01' WHERE conta_id = ${m.contaId}`.execute(loja)).rejects.toThrow(negado);
     expect((await erroDe(mudarEnderecoDoClube(loja, m.segredo, { cep: "36015000", endereco: ENDERECO, cpf: "1" }))).codigo).toBe("dados_invalidos");
   });
 
@@ -425,7 +431,7 @@ describe("corrigir, ofertas e sair", () => {
     // Entra de novo, com o mesmo CPF (e as alergias pedem o aceite de novo).
     const r = await entrarNoClube(loja, c.segredo, cadastro({ cpf }));
     expect(r.membro?.alergias).toBeNull();
-    expect((await erroDoBanco(sql`INSERT INTO clube_membro_alergia (conta_id, alergenicos) VALUES (${c.contaId}, ARRAY['leite'])`.execute(loja))).message).toMatch(/aceite próprio/);
+    expect((await erroDoBanco(sql`INSERT INTO clube_membro_alergia (conta_id, alergenicos) VALUES (${c.contaId}, ARRAY['leite'])`.execute(db))).message).toMatch(/aceite próprio/);
   });
 
   it("apagar a conta apaga o cadastro do Clube: nenhum CPF, nascimento, CEP ou rua no banco inteiro", async () => {
@@ -772,7 +778,7 @@ describe("a troca de regra disputando com o Pagar", () => {
 });
 
 describe("papéis", () => {
-  it("a loja lê as versões e o membro; insere o fim; não insere o membro nem o cadastro (só pela função da entrada); muda e apaga só o cadastro e as alergias; não apaga a marca", async () => {
+  it("a loja lê as versões e o membro; insere o fim; não insere o membro nem o cadastro (só pela função da entrada); o cadastro e as alergias, só pelas funções da sessão; não apaga a marca", async () => {
     const priv = async (papel: string, tabela: string, acao: string) =>
       (await sql<{ p: boolean }>`SELECT has_table_privilege(${papel}, ${tabela}, ${acao}) AS p`.execute(db)).rows[0]!.p;
     expect(await priv("erp_loja", "clube_regras_versao", "SELECT")).toBe(true);
@@ -784,9 +790,10 @@ describe("papéis", () => {
       expect(await priv("erp_loja", t, "UPDATE"), t).toBe(false);
       expect(await priv("erp_loja", t, "DELETE"), t).toBe(false);
     }
-    for (const a of ["SELECT", "UPDATE", "DELETE"]) expect(await priv("erp_loja", "clube_membro_dados", a), `clube_membro_dados ${a}`).toBe(true);
-    expect(await priv("erp_loja", "clube_membro_dados", "INSERT")).toBe(false);
-    for (const a of ["SELECT", "INSERT", "UPDATE", "DELETE"]) expect(await priv("erp_loja", "clube_membro_alergia", a), `clube_membro_alergia ${a}`).toBe(true);
+    // Portão 3, M1 (migração 0133): o cadastro (com o CPF cifrado) e as alergias (dado de saúde), nenhum acesso direto da loja:
+    // só pelas funções que recebem o segredo da sessão (loja-dados-pessoais.teste.ts).
+    for (const t of ["clube_membro_dados", "clube_membro_alergia"])
+      for (const a of ["SELECT", "INSERT", "UPDATE", "DELETE"]) expect(await priv("erp_loja", t, a), `${t} ${a}`).toBe(false);
     for (const a of ["TRUNCATE", "TRIGGER", "REFERENCES"]) expect(await priv("erp_loja", "clube_membro_dados", a), a).toBe(false);
   });
 });
@@ -804,10 +811,10 @@ describe("revisão do PR 365", () => {
     const outra = await novaConta();
     const e = await erroDe(entrarNoClube(loja, outra.segredo, cadastro({ endereco: longo })));
     expect([e.codigo, e.message]).toEqual(["dados_invalidos", ENDERECO_LONGO]);
-    expect((await clubeDaConta(db, outra.contaId)).membro).toBeNull();
+    expect((await clubeDaConta(db, outra)).membro).toBeNull();
     const e2 = await erroDe(mudarEnderecoDoClube(loja, c.segredo, { cep: "36010010", endereco: longo }));
     expect([e2.codigo, e2.message]).toEqual(["dados_invalidos", ENDERECO_LONGO]);
-    expect((await clubeDaConta(db, c.contaId)).membro?.endereco).toEqual(medio);
+    expect((await clubeDaConta(db, c)).membro?.endereco).toEqual(medio);
     // Corrigir com letras de vários bytes dentro do teto: aceito.
     const outroMedio = { ...medio, rua: "Avenida Ípsilon ".padEnd(100, "ã") };
     expect((await mudarEnderecoDoClube(loja, c.segredo, { cep: "36010010", endereco: outroMedio })).membro?.endereco).toEqual(outroMedio);
@@ -815,7 +822,7 @@ describe("revisão do PR 365", () => {
     // 4 bytes contam 2 letras e dão menos), acima do teto do servidor: o banco nunca recusa um endereço que o servidor deixou.
     const maximo = { ...longo, numero: "1234567890" };
     expect(Buffer.byteLength(JSON.stringify(maximo))).toBeGreaterThan(1050);
-    await sql`UPDATE clube_membro_dados SET endereco = ${JSON.stringify(maximo)}::jsonb WHERE conta_id = ${c.contaId}`.execute(loja);
+    expect((await sql<{ m: boolean | null }>`SELECT loja_clube_mudar_endereco(${c.segredo}, '36010010', ${JSON.stringify(maximo)}::jsonb) AS m`.execute(loja)).rows[0]!.m).toBe(true);
   });
 
   it("item 3: a chave de mentira só nos testes e no desenvolvimento; produção, homologação e treino sem chave, ou chave curta: nulo", () => {
@@ -937,8 +944,9 @@ describe("revisão do PR 365", () => {
       expect(await membrosDoClube(app)).toBe(await membrosDoClube(db));
       // A função da exclusão não apaga o cadastro de conta viva (nem pela loja nem pela gestão).
       for (const b of [app, loja]) expect((await erroDoBanco(sql`SELECT loja_conta_apagar_clube(${m.contaId})`.execute(b))).message).toMatch(/conta apagada a pedido/);
-      // A exclusão a pedido pelo erp_app: apaga o cadastro e as alergias e grava o fim "conta_apagada".
-      await apagarContaDoCliente(app, m.segredo, { confirmar: true });
+      // A exclusão a pedido (pela loja, o caminho da conta; desde a 0133 a gestão não executa as funções da sessão): apaga o
+      // cadastro e as alergias e grava o fim "conta_apagada".
+      await apagarContaDoCliente(loja, m.segredo, { confirmar: true });
       for (const t of ["clube_membro_dados", "clube_membro_alergia"])
         expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM ${sql.table(t)} WHERE conta_id = ${m.contaId}`.execute(db)).rows[0]!.n, t).toBe(0);
       expect((await sql<{ motivo: string }>`SELECT f.motivo FROM clube_membro_fim f JOIN clube_membro x ON x.id = f.membro_id WHERE x.conta_id = ${m.contaId}`.execute(db)).rows).toEqual([{ motivo: "conta_apagada" }]);

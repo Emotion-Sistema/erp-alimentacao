@@ -68,6 +68,12 @@ let semFicha: number;
 let pix: ProvedorPixSimulado;
 let pixDoTotem: ProvedorPixSimulado;
 let totem: TotemNoServidor;
+/** O fuso de verdade da unidade do totem, guardado uma vez: volta no fim de cada teste do relógio e no afterAll (mesmo se um
+ * teste estourar o tempo e o `finally` não rodar a tempo). */
+let fusoOriginal: string | null = null;
+const devolverOFuso = async () => {
+  if (fusoOriginal !== null) await sql`UPDATE unidade SET fuso_horario = ${fusoOriginal} WHERE id = ${totem.unidadeId}`.execute(db);
+};
 const sufixo = randomUUID().slice(0, 6).replace(/[^a-z0-9]/g, "x");
 let n = 0;
 const nome = (b: string) => `${b} ${sufixo} ${++n}`;
@@ -109,8 +115,12 @@ beforeAll(async () => {
   pix = new ProvedorPixSimulado(db);
   pixDoTotem = new ProvedorPixSimulado(totemDb);
   totem = await novoTotem();
+  const f = (await sql<{ f: string }>`SELECT fuso_horario AS f FROM unidade WHERE id = ${totem.unidadeId}`.execute(db)).rows[0]!.f;
+  // Um fuso de teste que ficou de uma rodada interrompida não é o original: o da casa.
+  fusoOriginal = f.startsWith("TBB") ? "America/Sao_Paulo" : f;
 });
 afterAll(async () => {
+  await devolverOFuso();
   await sql`DELETE FROM limite_tentativa WHERE chave LIKE 'totem_codigo:gerar:%'`.execute(db);
   await salvarConfigDaLojaOnline(db, gerente, { ...REGRAS, pagamentoOnline: false });
   await abrirSempre(db);
@@ -434,6 +444,12 @@ describe("recomeça a cada dia, por unidade, no fuso da loja", () => {
     const p = await comSenhaEm(u, "2026-12-24T16:00:00Z");
     expect(await senhas([p])).toEqual([]);
     expect(await contador(u, "2026-12-24")).toBe(99999);
+    // A gerência recebe um alerta urgente, um só por unidade e dia (o segundo pedido no teto não repete).
+    const p2 = await comSenhaEm(u, "2026-12-24T16:05:00Z");
+    expect(await senhas([p2])).toEqual([]);
+    const alertas = (await sql<{ para_cargos: string[]; prioridade: string; natureza: string }>`
+      SELECT para_cargos, prioridade, natureza FROM aviso WHERE tipo = 'totem.senha_no_teto' AND unidade_id = ${u}`.execute(db)).rows;
+    expect(alertas).toEqual([{ para_cargos: ["dono", "administrador", "gerente_geral", "gerente"], prioridade: "urgente", natureza: "alerta" }]);
   });
 });
 
@@ -598,12 +614,11 @@ async function fusoParaMarcar(segundosLocais: number, oeste: boolean): Promise<s
   return `TBB${k > 0 ? "-" : "+"}${dois(Math.floor(p / 3600))}:${dois(Math.floor((p % 3600) / 60))}:${dois(p % 60)}`;
 }
 async function comFusoDaUnidade<T>(fuso: string, fn: () => Promise<T>): Promise<T> {
-  const antes = (await sql<{ f: string }>`SELECT fuso_horario AS f FROM unidade WHERE id = ${totem.unidadeId}`.execute(db)).rows[0]!.f;
   await sql`UPDATE unidade SET fuso_horario = ${fuso} WHERE id = ${totem.unidadeId}`.execute(db);
   try {
     return await fn();
   } finally {
-    await sql`UPDATE unidade SET fuso_horario = ${antes} WHERE id = ${totem.unidadeId}`.execute(db);
+    await devolverOFuso();
   }
 }
 

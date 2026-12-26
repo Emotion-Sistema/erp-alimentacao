@@ -101,9 +101,15 @@ BEGIN
     RETURNING c.ultima INTO v_numero;
   -- Teto técnico (H62): 99.999 senhas num dia numa unidade (mais de uma por segundo, 24 horas) não acontece num totem. Se
   -- acontecer, o pedido fica SEM senha (a tela do totem, a cozinha e o histórico mostram o número do pedido, como nos pagos
-  -- antes da 0123) e a confirmação segue: falhar aqui faria o aviso do provedor falhar inteiro e se repetir para sempre.
+  -- antes da 0123) e a confirmação segue: falhar aqui faria o aviso do provedor falhar inteiro e se repetir para sempre. A
+  -- gerência recebe um alerta urgente (um por unidade e dia), além do aviso no log do banco.
   IF v_numero IS NULL THEN
     RAISE WARNING 'a senha do dia da unidade % passou de 99999 em %: o pedido % fica com o número do pedido', v_unidade, v_dia, p_pedido;
+    INSERT INTO aviso (unidade_id, para_cargos, tipo, texto, prioridade, natureza, expira_em)
+    SELECT v_unidade, ARRAY['dono', 'administrador', 'gerente_geral', 'gerente'], 'totem.senha_no_teto',
+           'A senha do dia do totem passou de 99.999 hoje. Os pedidos seguem para a cozinha sem senha: o totem, a cozinha e o histórico mostram o número do pedido. Confira se há algo errado com o totem.',
+           'urgente', 'alerta', now() + interval '2 days'
+    WHERE NOT EXISTS (SELECT 1 FROM aviso a WHERE a.tipo = 'totem.senha_no_teto' AND a.unidade_id = v_unidade AND a.criado_em > now() - interval '1 day');
     RETURN NULL;
   END IF;
   INSERT INTO pedido_senha (pedido_id, unidade_id, dia, numero, rodada_id) VALUES (p_pedido, v_unidade, v_dia, v_numero, v_rodada);

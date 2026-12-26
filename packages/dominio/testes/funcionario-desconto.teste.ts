@@ -552,7 +552,7 @@ describe("loja online: a mesma chave", () => {
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM cliente_funcionario x JOIN cliente_funcionario_fim y ON y.vinculo_id = x.id WHERE x.conta_id = ${f.contaId}`.execute(db)).rows[0]!.n).toBe(0);
     expect((await situacaoDoMeuCodigoDaLoja(db, f.ator)).semDesconto).toBe(true);
     // O "Pagar" com o total de antes (com desconto) é recusado: o total mudou.
-    expect((await erroDe(pagarPedidoOnline(loja, corpoDoPagar(4250), { contaId: f.contaId }, pix))).message).toMatch(/total mudou/);
+    expect((await erroDe(pagarPedidoOnline(loja, corpoDoPagar(4250), { contaId: f.contaId, segredoDaConta: f.segredo }, pix))).message).toMatch(/total mudou/);
     await mudarChaveDoDesconto(db, dono, f.id, { ligado: true });
     expect(await revisar(f.contaId)).toMatchObject({ descontoCentavos: 750, totalCentavos: 4250 });
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_codigo_funcionario WHERE usuario_id = ${f.id}`.execute(db)).rows[0]!.n).toBe(1);
@@ -660,7 +660,7 @@ describe("loja online: a mesma chave", () => {
     });
     await pegouTrava;
     const c = corpoDoPagar(4250);
-    const pagando = erroDe(pagarPedidoOnline(loja, c, { contaId: f.contaId }, pix));
+    const pagando = erroDe(pagarPedidoOnline(loja, c, { contaId: f.contaId, segredoDaConta: f.segredo }, pix));
     try {
       await esperarAlguemTravado();
       // A gerência baixa o percentual da casa para 10% enquanto o "Pagar" está no meio.
@@ -715,7 +715,7 @@ describe("corrida: a chave desligada no meio de um \"Pagar\" da loja online", ()
       await sql`SELECT pg_advisory_unlock(hashtext(${trava}))`.execute(c);
     });
     await pegouTrava;
-    const pagando = pagarPedidoOnline(loja, corpoDoPagar(4250), { contaId: f.contaId }, pix);
+    const pagando = pagarPedidoOnline(loja, corpoDoPagar(4250), { contaId: f.contaId, segredoDaConta: f.segredo }, pix);
     await esperarAlguemTravado();
     // A gerência desliga agora: espera o "Pagar" (a conferência travou a chave para leitura até o fim da transação).
     const desligando = mudarChaveDoDesconto(db, dono, f.id, { ligado: false });
@@ -750,7 +750,7 @@ describe("corrida: a chave desligada no meio de um \"Pagar\" da loja online", ()
     });
     await pegouTrava;
     const c = corpoDoPagar(4250);
-    const pagando = erroDe(pagarPedidoOnline(loja, c, { contaId: f.contaId }, pix));
+    const pagando = erroDe(pagarPedidoOnline(loja, c, { contaId: f.contaId, segredoDaConta: f.segredo }, pix));
     await esperarAlguemTravado();
     expect(await resolvido(pagando)).toBe(false);
     soltar();
@@ -799,7 +799,7 @@ describe("o contador externo nunca tem o desconto (migração 0084; responsável
     const sem = await revisar(f.contaId);
     expect(sem).toMatchObject({ descontoCentavos: 0, totalCentavos: 5000, desconto: null });
     expect(sem.avisos).toContain(DESCONTO_DE_FUNCIONARIO_NAO_VALE);
-    expect((await erroDe(pagarPedidoOnline(loja, corpoDoPagar(4250), { contaId: f.contaId }, pix))).message).toMatch(/total mudou/);
+    expect((await erroDe(pagarPedidoOnline(loja, corpoDoPagar(4250), { contaId: f.contaId, segredoDaConta: f.segredo }, pix))).message).toMatch(/total mudou/);
     // Loja comprometida: o banco recusa gravar o pedido online com o desconto de funcionário dele.
     const autor = (await sql<{ id: number }>`SELECT id FROM loja_autor_tecnico()`.execute(loja)).rows[0]!.id;
     const unidade = (await sql<{ id: number }>`SELECT id FROM site_unidade`.execute(db)).rows[0]!.id;
@@ -959,13 +959,13 @@ describe("corrida: mudar cargo e desligar esperam quem já conferiu a chave, sem
   }
 
   /** Um "Pagar" de verdade parado logo DEPOIS da conferência da chave (na trava do cliente, passo 4b do "Pagar"). */
-  async function pagarParadoDepoisDaConferencia(contaId: number) {
+  async function pagarParadoDepoisDaConferencia(contaId: number, segredoDaConta: string) {
     const trava = `loja_cliente:conta:${contaId}`;
     const soltar = await segurar(
       (c) => sql`SELECT pg_advisory_lock(hashtext(${trava}))`.execute(c),
       (c) => sql`SELECT pg_advisory_unlock(hashtext(${trava}))`.execute(c),
     );
-    const pagando = pagarPedidoOnline(loja, corpoDoPagar(4250), { contaId }, pix);
+    const pagando = pagarPedidoOnline(loja, corpoDoPagar(4250), { contaId, segredoDaConta }, pix);
     await esperarAlguemTravado();
     return { pagando, soltar };
   }
@@ -977,7 +977,7 @@ describe("corrida: mudar cargo e desligar esperam quem já conferiu a chave, sem
     ]) {
       await zerarJanelaDoCodigoDaLoja(db);
       const f = await funcionarioLigadoNaLoja();
-      const pagar = await pagarParadoDepoisDaConferencia(f.contaId);
+      const pagar = await pagarParadoDepoisDaConferencia(f.contaId, f.segredo);
       const mudando = mudar.fazer(f.id);
       try {
         // A sonda S1 do revisor: antes, a mudança terminava na hora e o pedido gravava o desconto depois dela.
@@ -998,7 +998,7 @@ describe("corrida: mudar cargo e desligar esperam quem já conferiu a chave, sem
     await zerarJanelaDoCodigoDaLoja(db);
     const f = await funcionarioLigadoNaLoja();
     await darCargo(db, dono, f.id, { cargo: "motoboy" });
-    const pagar = await pagarParadoDepoisDaConferencia(f.contaId);
+    const pagar = await pagarParadoDepoisDaConferencia(f.contaId, f.segredo);
     const tirando = tirarCargo(db, dono, f.id, { cargo: "motoboy" });
     try {
       expect(await resolvido(tirando)).toBe(false);
@@ -1023,7 +1023,7 @@ describe("corrida: mudar cargo e desligar esperam quem já conferiu a chave, sem
     try {
       desligando = desligarUsuario(db, dono, f.id);
       await esperarAlguemTravado();
-      pagando = erroDe(pagarPedidoOnline(loja, c, { contaId: f.contaId }, pix));
+      pagando = erroDe(pagarPedidoOnline(loja, c, { contaId: f.contaId, segredoDaConta: f.segredo }, pix));
       expect(await resolvido(pagando)).toBe(false);
     } finally {
       await soltarPessoa();
