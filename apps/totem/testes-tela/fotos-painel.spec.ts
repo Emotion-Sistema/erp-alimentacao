@@ -39,6 +39,14 @@ test.describe("painel (TV)", () => {
     await foto(page, "t4-04-painel-sem-conexao");
     await context.setOffline(false);
   });
+  // Ajuste automático dos cartões (H98/H99): poucas, médio, cheio e o caso extremo (páginas).
+  for (const [nome, n] of [["poucas", 3], ["medio", 10], ["cheio", 30], ["extremo", 80]] as const)
+    test(`painel: ajuste ${nome} (${n} em cada coluna)`, async ({ page }) => {
+      await page.clock.install({ time: new Date(QUANDO.noite) });
+      await page.goto(`/painel?senhas=${n}`);
+      await expect(page.getByRole("region", { name: "Pronto", exact: true }).locator(".senha-tv").first()).toBeVisible();
+      await foto(page, `t4-06-painel-ajuste-${nome}`);
+    });
   test("painel cheio", async ({ page }) => {
     await page.clock.install({ time: new Date(QUANDO.noite) });
     await page.goto("/painel?simular=cheio");

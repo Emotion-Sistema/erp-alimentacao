@@ -90,6 +90,14 @@ describe("painel de retirada (fonte fictícia)", () => {
     expect(cheio.preparando.some((s) => s.origem === "app")).toBe(true);
   });
 
+  it("?senhas=N: N prontas e N em preparo, todas dentro do tempo do Pronto", async () => {
+    for (const n of [1, 6, 20, 40, 80]) {
+      const fila = await criarFontePainelFicticia({ agora: relogio().agora, online: () => true, quantidade: n }).filaDoPainel(1);
+      expect(fila.prontos).toHaveLength(n);
+      expect(fila.preparando).toHaveLength(n);
+    }
+  });
+
   it("sem conexão a fonte falha (a TV mostra o aviso)", async () => {
     await expect(criarFontePainelFicticia({ semRede: true }).filaDoPainel(1)).rejects.toThrow();
     let online = false;
@@ -100,8 +108,16 @@ describe("painel de retirada (fonte fictícia)", () => {
   });
 
   it("lê as opções de revisão do endereço", () => {
-    expect(opcoesDoPainelPeloEndereco("?simular=semrede,cheio&etapa=pronto&modo=levar&mesa=12")).toEqual({ semRede: true, cheio: true, etapa: "pronto", modo: "levar", mesa: 12 });
-    expect(opcoesDoPainelPeloEndereco("?etapa=qualquer&modo=balcao&mesa=abc")).toEqual({ semRede: false, cheio: false, etapa: null, modo: null, mesa: null });
+    expect(opcoesDoPainelPeloEndereco("?simular=semrede,cheio&etapa=pronto&modo=levar&mesa=12&senhas=40")).toEqual({
+      semRede: true,
+      cheio: true,
+      etapa: "pronto",
+      modo: "levar",
+      mesa: 12,
+      quantidade: 40,
+    });
+    expect(opcoesDoPainelPeloEndereco("?etapa=qualquer&modo=balcao&mesa=abc&senhas=0")).toEqual({ semRede: false, cheio: false, etapa: null, modo: null, mesa: null, quantidade: null });
+    expect(opcoesDoPainelPeloEndereco("?senhas=201").quantidade).toBeNull();
     expect(opcoesDoPainelPeloEndereco("?mesa=nenhuma").mesa).toBe("nenhuma");
     expect(opcoesDoPainelPeloEndereco("?mesa=bancada").mesa).toBe("bancada");
     expect(opcoesDoPainelPeloEndereco("?mesa=0").mesa).toBeNull();

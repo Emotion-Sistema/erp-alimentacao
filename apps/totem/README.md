@@ -81,7 +81,11 @@ Duas páginas que só LEEM, pela fonte `FonteDoPainel` (`fonte/painel.ts`; `font
 
 - **`/painel`**: TV deitada (1920 x 1080, encaixada por escala). Lê a cada 3 s. A senha que fica pronta entra suave, uma
   vez (nada pisca; sem animação se o aparelho pedir menos movimento). Sem conexão: aviso no topo e colunas apagadas, sem
-  sumir com as senhas; volta sozinho. Até 12 em preparo e 8 prontas; o resto vira "e mais N".
+  sumir com as senhas; volta sozinho. **Todas as senhas aparecem** (H98/H99): os cartões de cada coluna se ajustam sozinhos à
+  quantidade (`app/painel/ajuste.ts`), do tamanho ideal (máximo) até o mínimo de leitura (número da senha com 60 px); no
+  mínimo, o cartão fica enxuto (número e "M12", "Bancada", "Mesa" ou "Caixa"); só no caso extremo (mais de 42 prontas ou de
+  32 em preparo) as senhas se alternam em páginas a cada 8 s, com "1/2" no título. Revisar: `/painel?senhas=N` (N em cada
+  coluna).
 - **`/acompanhe/[codigo]`**: página do QR da tela final, para o celular (rola, aceita zoom, fora da busca, sem mandar o
   endereço para outros sites). Lê a cada 5 s; sem conexão tenta de novo em 10 s sem apagar a senha; para quando retirado
   ou não encontrado.

@@ -26,6 +26,9 @@
   equipe"), devolução ("a equipe do caixa"), início ("O atendente leva até a sua mesa").
 - Testes de unidade e de tela (novo `testes-tela/mesa.spec.ts`), fotos, adendos na 0066 (texto por modo; H90 a H95) e README.
 
+- Depois, no mesmo PR, a TV com todas as senhas expostas ("sempre faça todos os prontos e os em preparo ficarem expostos"):
+  acabou o "e mais N"; os cartões se ajustam sozinhos por coluna (máximo = o ideal de hoje; mínimo = número com 60 px); no
+  mínimo, cartão enxuto (número e "M12"/"Caixa"); páginas a cada 8 s só no caso extremo (H98/H99).
 - Depois, no mesmo PR: o símbolo do app (ícone da loja instalável) nas senhas da TV que vieram do app (`origem`, H96) e o
   botão "Bancada" no fim da grade ("Seu lugar: Bancada. Está certo?"; "O atendente leva até a bancada", H97).
 

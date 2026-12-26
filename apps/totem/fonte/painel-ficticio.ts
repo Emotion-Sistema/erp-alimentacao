@@ -15,6 +15,7 @@
  * Para revisar as telas (só nesta fonte; a real ignora):
  *  - `?simular=semrede`: a fonte sempre falha (sem conexão). Com o aparelho sem internet ela também falha;
  *  - `?simular=cheio`: o painel com muitas senhas (para ver como a TV se ajeita);
+ *  - `?senhas=N` (1 a 200): N senhas em preparo e N prontas, para conferir o ajuste automático dos cartões (H98/H99);
  *  - `?etapa=recebido|preparando|pronto|retirado`: o acompanhamento parado numa etapa;
  *  - `?modo=aqui|levar`: o acompanhamento em "Comer aqui" ou "Levar";
  *  - `?mesa=N` (1 a 999): a mesa do acompanhamento no Comer aqui; `?mesa=bancada`: a bancada (H97); `?mesa=nenhuma`: sem.
@@ -26,6 +27,8 @@ export type EtapaFixa = EtapaDaSenha | "retirado";
 export type OpcoesDoPainelFicticio = {
   semRede?: boolean;
   cheio?: boolean;
+  /** N senhas em cada coluna (`?senhas=N`), para o ajuste automático. */
+  quantidade?: number | null;
   etapa?: EtapaFixa | null;
   /** O acompanhamento num modo fixo (sem isto, o modo sai do código). */
   modo?: ModoDeComer | null;
@@ -52,7 +55,13 @@ export function opcoesDoPainelPeloEndereco(busca: string): OpcoesDoPainelFictici
     etapa: ehEtapaFixa(etapa) ? etapa : null,
     modo: ehModo(modo) ? modo : null,
     mesa: mesaDoEndereco(p.get("mesa")),
+    quantidade: quantidadeDoEndereco(p.get("senhas")),
   };
+}
+
+function quantidadeDoEndereco(v: string | null): number | null {
+  const n = Number(v);
+  return v !== null && /^\d{1,3}$/.test(v) && n >= 1 && n <= 200 ? n : null;
 }
 
 function mesaDoEndereco(v: string | null): LugarNaLoja | "nenhuma" | null {
@@ -108,6 +117,29 @@ function roteiroCheio(): SenhaDoRoteiro[] {
   }));
 }
 
+/**
+ * `?senhas=N`: N prontas (ficaram prontas nos últimos 4 minutos, a mais nova primeiro) e N em preparo. Misturam modos, lugares
+ * (mesa, bancada, sem lugar), origem (totem e app) e nomes (curtos, longos e sem nome).
+ */
+function roteiroComQuantidade(n: number): SenhaDoRoteiro[] {
+  const nomes = ["Ana", null, "Maximiliano", "Bruno", null, "Iara", "Heitor", null];
+  const lugares: (LugarNaLoja | null)[] = [12, "bancada", 108, null, 3];
+  return Array.from({ length: 2 * n }, (_, i) => {
+    const pronta = i < n;
+    const modo: ModoDeComer = i % 3 === 1 ? "levar" : "aqui";
+    return {
+      senha: String(100 + i).padStart(3, "0"),
+      nome: nomes[i % nomes.length] ?? null,
+      modo,
+      mesa: modo === "aqui" ? (lugares[i % lugares.length] ?? null) : null,
+      origem: i % 4 === 2 ? "app" : "totem",
+      entra: -1000 + i,
+      pronto: pronta ? -240 + Math.floor((i * 230) / n) : null,
+      retira: null,
+    };
+  });
+}
+
 const PREPARANDO_ATE_S = 10;
 const PRONTO_ATE_S = 40;
 const RETIRADO_EM_S = 180;
@@ -140,7 +172,7 @@ export function criarFontePainelFicticia(o: OpcoesDoPainelFicticio = {}): FonteD
   const agora = o.agora ?? (() => Date.now());
   const online = o.online ?? (() => (typeof navigator === "undefined" ? true : navigator.onLine !== false));
   const inicio = agora();
-  const roteiro = o.cheio ? roteiroCheio() : ROTEIRO;
+  const roteiro = o.quantidade ? roteiroComQuantidade(o.quantidade) : o.cheio ? roteiroCheio() : ROTEIRO;
   const abertos = new Map<string, number>();
 
   const conferirRede = () => {

@@ -657,3 +657,22 @@ Decisão do responsável (26/12/2026), respondendo à pergunta da H95: "Bancada"
   entram na escolha como **um lugar só, "Bancada"**: o atendente procura nas duas. A unidade sem bancada no mapa não mostra o
   botão. No PR do banco, o servidor aceita "bancada" só se a unidade tiver bancada.
 
+## Adendo (26/12/2026): todas as senhas expostas na TV, com ajuste automático (H98 e H99, HIPÓTESES para o "ok")
+Pedido do responsável (26/12/2026): "Sempre faça todos os prontos e os em preparo ficarem expostos, ou seja, faça com que
+essas tabelas sejam ajustáveis de forma automática de acordo com a quantidade de pedido, mas tendo sempre um tamanho ideal
+máximo e mínimo quando a quantidade de pedidos não precisar encurtar o tamanho de todos." O que entrou (mesma branch, PR 475;
+só tela e fonte fictícia):
+- Acabou o "e mais N". Toda senha em Preparando e em Pronto aparece.
+- Cada coluna se ajusta pela própria quantidade (`apps/totem/app/painel/ajuste.ts`): com poucas senhas, o cartão fica no
+  **tamanho máximo** (o ideal de hoje, sem crescer além dele); com mais, todos diminuem por igual até o **mínimo**; a conta
+  escolhe quantas colunas e linhas deixam o maior cartão no espaço da coluna. Nada corta nem rola; nada pisca; a troca de
+  tamanho é suave (0,6 s; sem movimento se o aparelho pedir menos movimento).
+- **H99** **Tamanho mínimo:** o número da senha nunca fica com menos de **60 px** na TV de 1920 x 1080 (para ler a uns
+  5 metros); a etiqueta longa ("O atendente leva até a mesa 12") nunca com menos de 22 px. Máximos (os de hoje): no Pronto,
+  cartão de 496 x 340 (até 4 senhas) ou 496 x 152; no Preparando, 196 x 150.
+- **H98** **No mínimo, se ainda não couber:** primeiro some o nome e a etiqueta longa, e fica o número da senha com um ícone
+  pequeno de mesa ou de caixa e a etiqueta curta ("M12", "Bancada", "Mesa" sem número, ou "Caixa"; o símbolo do app continua).
+  O leitor de tela continua ouvindo tudo (nome, app e modo). **Só se nem assim couber** (caso extremo: na TV de hoje, mais de
+  42 prontas ou de 32 em preparo), as senhas que sobram **alternam em páginas a cada 8 segundos**, com o indicador "1/2" no
+  título da coluna.
+
