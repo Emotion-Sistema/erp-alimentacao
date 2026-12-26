@@ -2,7 +2,7 @@
 
 | Item | Situação | Observação |
 |---|---|---|
-| Domínio | **emotionjf.com.br**, a comprar (responsável, 18/11/2026) | Um domínio atende tudo por subdomínios (RC-07 seção 1) |
+| Domínio | **emotionjf.com.br**, comprado no Registro.br (responsável, 26/12/2026) | Um domínio atende tudo por subdomínios (RC-07 seção 1) |
 | Site institucional atual | A confirmar se existe | Será construído (RC-07) |
 | Delivery próprio | Não existe | Será construído (RC-08) |
 | iFood | Em uso | Integração é evolução |

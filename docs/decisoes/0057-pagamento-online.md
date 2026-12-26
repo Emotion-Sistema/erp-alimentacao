@@ -303,7 +303,7 @@ pelo worker. O processo da loja (papel `erp_loja`), o único exposto à internet
   o pagamento pago e o teto geral do que os pedidos online reservam juntos.~~ Feito na decisão 0059 (migração 0077).
 - O recebido online no financeiro (E21): conciliação com o extrato do provedor.
 - ~~A exclusão da conta (0053) e o contato dos pedidos online: por quanto tempo o nome, o telefone e o endereço do
-  pedido ficam depois da entrega.~~ Decidido pelo responsável em 26/12/2026 (migração 0137, seção nova da decisão 0053).
+  pedido ficam depois da entrega.~~ Decidido pelo responsável em 25/12/2026 (migração 0137, seção nova da decisão 0053).
 - O acompanhamento completo (E28) e a entrega (E29).
 - **O pedido online pago ainda não fecha** (Pago e Entregue, decisão 0031). Falta o "Entregue", que vem com a entrega e a
   retirada do delivery (E28 e E29).

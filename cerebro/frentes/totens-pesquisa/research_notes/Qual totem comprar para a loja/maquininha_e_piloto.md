@@ -1,6 +1,6 @@
-# Maquininha Mercado Pago Point ao lado do totem e kit de piloto barato (pesquisa de 26/12/2026)
+# Maquininha Mercado Pago Point ao lado do totem e kit de piloto barato (pesquisa de 25/12/2026)
 
-Preços observados em 26/12/2026 nas páginas indicadas. Preço de loja muda todo dia: conferir no dia da compra.
+Preços observados em 25/12/2026 nas páginas indicadas. Preço de loja muda todo dia: conferir no dia da compra.
 "Não confirmado" quer dizer que não achei fonte que prove. Contexto do cérebro: a loja já recebe no Itaú, no
 Mercado Pago e na Unicred (`cerebro/00-estado-atual.md`, item E19), então o Mercado Pago já é uma conta existente.
 
@@ -26,7 +26,7 @@ Point Air e Point Mini não constam como integráveis.
   - o bloco `----[mla, mlm, mlc]----` (Argentina, México, Chile) diz "no modo PDV ou SELF_SERVICE" e descreve o modo
     SELF_SERVICE como "processada em tempo real entre o totem utilizado pelo comprador e o Mercado Pago".
 
-  Lido no HTML da página em 26/12/2026 — [Integrar processamento de pagamentos, BR](https://www.mercadopago.com.br/developers/pt/docs/mp-point/integrate-payment-processing)
+  Lido no HTML da página em 25/12/2026 — [Integrar processamento de pagamentos, BR](https://www.mercadopago.com.br/developers/pt/docs/mp-point/integrate-payment-processing)
 - A API antiga do Point está sendo descontinuada, e a documentação recomenda a API de Orders para integrações novas — [Point legado, BR](https://www.mercadopago.com.br/developers/pt/docs/mp-point-legacy/landing)
 - Para totem, a Pixmaq (empresa de vending) vende o próprio controlador e suportes para Point Air, Point Air 2,
   Point Pro 2 e Point Pro 3. A integração com Mercado Pago custa R$ 15,00 por máquina por mês, mais a mensalidade do
@@ -153,7 +153,7 @@ cancelamento, reembolso e impressão personalizada (esta só na Point Smart 1 e 
 ## 4. Preço, onde comprar e taxas (Point Smart 2 e Point Pro 3)
 
 ### Takeaway
-Na loja oficial, em 26/12/2026: **Point Smart 2 a R$ 199,90 à vista** (ou 12x R$ 16,65; preço cheio R$ 840,80) e
+Na loja oficial, em 25/12/2026: **Point Smart 2 a R$ 199,90 à vista** (ou 12x R$ 16,65; preço cheio R$ 840,80) e
 **Point Pro 3 a R$ 109,90** (ou 12x R$ 9,15; preço cheio R$ 718,00). O valor é uma **taxa de adesão**: o aparelho
 fica em **comodato**. Não há aluguel. A garantia é de 3 anos. A taxa por venda é igual nos dois modelos e cai conforme
 o faturamento do mês. O dinheiro cai na hora.
@@ -187,7 +187,7 @@ o faturamento do mês. O dinheiro cai na hora.
 
 ### Inferences
 - O custo do aparelho é pequeno perto de um totem. Dá para comprar uma Smart 2 e uma Pro 3 e testar as duas no
-  piloto (R$ 309,80 juntas, no preço de 26/12/2026).
+  piloto (R$ 309,80 juntas, no preço de 25/12/2026).
 - Para o almoço, a taxa que mais pesa é a do vale, que não está publicada. Precisa vir por escrito.
 
 ### Gaps
@@ -228,7 +228,7 @@ Nenhum anúncio lido confirma o encaixe da Point Smart 2.
 ## 6. Tablet Android de 10" a 13" para o piloto
 
 ### Takeaway
-Opções com Google Play na KaBuM em 26/12/2026, de R$ 1.481 a R$ 1.803 no Pix:
+Opções com Google Play na KaBuM em 25/12/2026, de R$ 1.481 a R$ 1.803 no Pix:
 - **Samsung Galaxy Tab A11+ 11"** (R$ 1.623,55);
 - **Xiaomi Redmi Pad 2 11"** (R$ 1.619);
 - **Lenovo Idea Tab 11"** (R$ 1.803,12);
@@ -300,7 +300,7 @@ antifurto de balcão custa R$ 159. A CKS Totem fabrica sob orçamento (vertical,
 ## 8. Impressora térmica de 80 mm com rede (Ethernet)
 
 ### Takeaway
-Na KaBuM (26/12/2026), modelos de 80 mm com Ethernet e guilhotina custam de **R$ 497 a R$ 914** no Pix:
+Na KaBuM (25/12/2026), modelos de 80 mm com Ethernet e guilhotina custam de **R$ 497 a R$ 914** no Pix:
 
 | Modelo | Preço no Pix |
 |---|---|
@@ -346,7 +346,7 @@ linha.
 - A Point Smart 2 e a Point Pro 3 vêm com chip 4G e Wi-Fi e carregador USB-C — [Point Smart 2](https://www.mercadopago.com.br/ferramentas-para-vender/maquininhas-point/point-smart); [Point Pro 3](https://www.mercadopago.com.br/ferramentas-para-vender/maquininhas-point/point-pro-3)
 
 ### Inferences
-- Soma estimada de um kit de piloto, com os preços de 26/12/2026:
+- Soma estimada de um kit de piloto, com os preços de 25/12/2026:
   - tablet Tab A11+: R$ 1.624;
   - pedestal Ajsom: R$ 1.090;
   - Point Smart 2: R$ 200;

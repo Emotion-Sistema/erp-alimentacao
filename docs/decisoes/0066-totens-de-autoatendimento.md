@@ -1,7 +1,7 @@
 # 0066: totens de autoatendimento como novo ponto de venda do canal loja
 
 - Data: 16/12/2026
-- Status: **aceita** (H1 a H34 aprovadas). **Construção autorizada pelo responsável em 25/12/2026**, pelo chat principal; plano e passagem em `cerebro/frentes/totens-passagem.md`. **H1 a H10 APROVADAS pelo responsável (16/12/2026); H11 a H16 (adendo) APROVADAS (18/12/2026); H17 a H23 (sobremesa agora ou depois) APROVADAS (22/12/2026).** H24 a H34 (padrão alto, pesquisa de mercado) APROVADAS (22/12/2026). H80 a H87 (porta do cartão presencial, PR T5 parte 1) APROVADAS pelo responsável (26/12/2026, página "Andamento do ERP"). H90 a H95 (número da mesa no Comer aqui, adendo de 26/12/2026) são HIPÓTESES para o "ok". **H96 (senha do dia e símbolo do app nos pedidos do app; a construir) e H100 a H112 (conta do app no pedido do totem e pontos) APROVADAS pelo responsável em 28/12/2026** ("ok"). A escolha da maquininha
+- Status: **aceita** (H1 a H34 aprovadas). **Construção autorizada pelo responsável em 25/12/2026**, pelo chat principal; plano e passagem em `cerebro/frentes/totens-passagem.md`. **H1 a H10 APROVADAS pelo responsável (16/12/2026); H11 a H16 (adendo) APROVADAS (18/12/2026); H17 a H23 (sobremesa agora ou depois) APROVADAS (22/12/2026).** H24 a H34 (padrão alto, pesquisa de mercado) APROVADAS (22/12/2026). H80 a H87 (porta do cartão presencial, PR T5 parte 1) APROVADAS pelo responsável (25/12/2026, página "Andamento do ERP"). H90 a H95 (número da mesa no Comer aqui, adendo de 25/12/2026) são HIPÓTESES para o "ok". **H96 (senha do dia e símbolo do app nos pedidos do app; a construir) e H100 a H112 (conta do app no pedido do totem e pontos) APROVADAS pelo responsável em 26/12/2026** ("ok"). A escolha da maquininha
   integrada (adquirente, modalidade e aparelho) e a forma de entregar a nota no totem aguardam o dono e o contador.
 - Assunto da sessão: auditoria do sistema e arquitetura dos totens (ideia nº 20; RC-03, linha "Totem de autoatendimento")
 
@@ -418,7 +418,7 @@ Revisão do PR 442 (25/12/2026; M1 decidido pela sessão principal: corrigir já
   o motivo real. Conectar trava a conta e depois os totens envolvidos **em ordem de número**; um impasse que ainda assim
   aconteça vira erro claro ("Tente de novo"), nunca erro 500. Se o servidor diz que o totem já tem conta, a tela do totem
   assume a conta (com a pergunta da H78) em vez de mostrar só o erro.
-- **26/12/2026, T4 decidido pelo responsável ("Aceito as duas"):** a senha fica no máximo **5 minutos** na coluna
+- **25/12/2026, T4 decidido pelo responsável ("Aceito as duas"):** a senha fica no máximo **5 minutos** na coluna
   "Pronto" da TV de retirada se ninguém der baixa no balcão (`MINUTOS_NO_PRONTO = 5`, `apps/totem/fonte/painel.ts`).
 
 
@@ -484,7 +484,7 @@ Hipóteses (para o "ok" do responsável):
 - **H49** Totem revogado entre o "Pagar" e o Pix: o pedido já pago vai para a cozinha (o dinheiro já entrou e quem confirma é o
   provedor). A revogação vale para tudo o que o aparelho pedir depois.
 
-2ª revisão (26/12/2026), com o papel `erp_totem` de verdade: o banco agora confere cada item do pedido do totem contra o
+2ª revisão (25/12/2026), com o papel `erp_totem` de verdade: o banco agora confere cada item do pedido do totem contra o
 cardápio da LOJA (`totem_preco_do_item`, a mesma conta da 0078 com os preços da loja: um item a R$ 0,01 é recusado); todo
 pedido que o papel do totem abre tem de virar pedido do totem na mesma transação (nada de pedido "fantasma"); o papel do totem
 nunca muda o estado da rodada (o envio para a cozinha é da gestão e do worker) e só mexe em pedido do totem, ou no que nasceu
@@ -493,7 +493,7 @@ banco; a cobrança só é lida com o resumo do token do próprio totem; sem os t
 observação do estoque, valores da contagem). O servidor do totem falha fechado sem `ERP_TOTEM_UNIDADE` válida (e na produção
 ela é obrigatória).
 
-3ª revisão (26/12/2026), de novo com o papel `erp_totem`: o preço por variação (tamanho, adicional no mínimo e no máximo do
+3ª revisão (25/12/2026), de novo com o papel `erp_totem`: o preço por variação (tamanho, adicional no mínimo e no máximo do
 grupo, combo com acréscimo, opção de outra parte, parte faltando) tem teste no banco; a versão do preço gravada no item tem de
 ser igual à remontada pelo banco, com os nomes (a equipe vê no detalhe o que o cliente pagou); a reserva segue a H56 abaixo; o
 autor é sempre `sistema.totem` (item, rodada, histórico da rodada, reserva e fim da reserva) e o horário é o do banco; o totem
@@ -502,7 +502,7 @@ chave dos lançamentos. Na homologação, `ERP_TOTEM_UNIDADE` vem do `erp.env` o
 se houver mais de uma), e o servidor do totem não sobe se a unidade não existir. As hipóteses extras do T2a, que eram H50 a H52,
 viraram **H56 a H58** (a H50 a H55 são do T1b).
 
-4ª revisão (26/12/2026): a reserva só no "Pagar" (o pedido que espera o Pix não reserva de novo), o Pix do totem com prazo de
+4ª revisão (25/12/2026): a reserva só no "Pagar" (o pedido que espera o Pix não reserva de novo), o Pix do totem com prazo de
 no máximo 16 minutos no banco, e a rodada e o item do totem gravados por coluna, sem os horários (H56 e H58 com o pior caso).
 
 Mais hipóteses (para o "ok"):
@@ -544,7 +544,7 @@ Mais hipóteses (para o "ok"):
   cada linha da reserva e o teto da parte do livre. Fora dos dois: a senha do papel só no servidor (`ERP_SENHA_TOTEM`), o
   servidor do totem separado da gestão e a conferência diária com o extrato (H28, fase T6).
 
-## Adendo (26/12/2026): PR T5, primeira parte: a porta do cartão presencial e o simulador (H80 a H87, APROVADAS em 26/12/2026)
+## Adendo (25/12/2026): PR T5, primeira parte: a porta do cartão presencial e o simulador (H80 a H87, APROVADAS em 25/12/2026)
 Construído na branch `feat/totem-t5-porta-cartao` (migração **0125**), pelas regras de sempre. **Só a porta e o simulador**:
 nenhuma adquirente foi escolhida (as perguntas de `cerebro/frentes/totens-pesquisa/perguntas-para-adquirentes.md` ainda não
 voltaram) e o aparelho não foi testado na loja (RC-04). **Nada muda para o cliente nem para a equipe**: o totem continua só
@@ -599,8 +599,8 @@ Hipóteses (para o "ok" do responsável):
   como as do Pix simulado, **sem permissão nenhuma para a loja, o site e o totem** (só a gestão e o worker, pela regra de
   sempre). **Todo adaptador de adquirente passa pelo mesmo contrato de testes** do simulador antes de ser ligado.
 
-## Adendo (26/12/2026): texto de pronto por modo (pedido do responsável)
-Pedido do responsável (26/12/2026): "tem atendente que leva o pedido até a mesa. Logo, não deve ficar escrito vá até o balcão
+## Adendo (25/12/2026): texto de pronto por modo (pedido do responsável)
+Pedido do responsável (25/12/2026): "tem atendente que leva o pedido até a mesa. Logo, não deve ficar escrito vá até o balcão
 retirar e sim que já está pronto o atendente levará. Quando for para alguém somente levar para casa e não comer no local pode
 ficar escrito que pode ser retirado no caixa." Regra, nas telas do cliente (TV, "Acompanhe pelo celular" e totem):
 - **Comer aqui** (H3, `tipo='balcao'`): o atendente leva até a mesa (H9). **Nenhuma tela diz "retire no balcão".**
@@ -614,8 +614,8 @@ retire no caixa". A fonte do painel passou a mandar o modo (`"aqui" | "levar"`) 
 pessoal). Os outros textos que mandavam ao balcão viraram "caixa" ou "equipe" (sem conexão: "se precisar, pergunte no caixa").
 Os nomes técnicos (`tipo='balcao'`) e as telas da equipe não mudaram.
 
-## Adendo (26/12/2026): número da mesa no Comer aqui (H90 a H95, HIPÓTESES para o "ok")
-Pedido do responsável (26/12/2026), para o atendente achar o cliente: "o cliente seleciona no totem o número da mesa em que
+## Adendo (25/12/2026): número da mesa no Comer aqui (H90 a H95, HIPÓTESES para o "ok")
+Pedido do responsável (25/12/2026), para o atendente achar o cliente: "o cliente seleciona no totem o número da mesa em que
 está ou ficará, fará isso quando confirmar que é para comer no local e também ao fechar o pedido como uma forma de confirmar."
 
 **Neste PR, só as telas e a fonte fictícia** (mesma branch do adendo acima). O banco e o servidor ficam para depois do PR 443
@@ -635,7 +635,7 @@ Hipóteses (para o "ok" do responsável):
 - **H91** O número escolhido aparece **para o atendente na entrega** e **na TV** (e no acompanhamento). Número de mesa não é dado
   pessoal.
 - **H92** O número pode ser de uma **mesa com comanda aberta**: o pedido do totem é **separado** (continua `tipo='balcao'`, pago
-  no totem) e não entra na conta da mesa. A empresa não cobra taxa de serviço (responsável, 26/12/2026).
+  no totem) e não entra na conta da mesa. A empresa não cobra taxa de serviço (responsável, 25/12/2026).
 - **H93** **Trocar de mesa depois do pagamento fica com o atendente** (o totem não muda nada depois de pago).
 - **H94** Fica para o **PR do banco** (depois da T2a): uma coluna no pedido para a mesa do totem (a `pedido.mesa` de hoje só
   vale para `tipo='mesa'`, pela regra `pedido_mesa_no_tipo`; a forma sai do PR, pela skill `migracao-segura`) e a **validação
@@ -645,29 +645,29 @@ Hipóteses (para o "ok" do responsável):
   o pagamento; quem começou no Levar e trocou para Comer aqui escolhe a mesa antes de pagar; a inatividade (H8) vale nas duas
   telas novas e apaga a mesa junto com o pedido; "Chamar atendente" aparece nas duas. As **bancadas** do mapa não são mesas
   (não têm número) e não aparecem na grade. **Pergunta aberta ao responsável:** como fica quem vai sentar na bancada.
-  (Respondida em 26/12/2026: a bancada entra na grade; ver H97.)
+  (Respondida em 25/12/2026: a bancada entra na grade; ver H97.)
 
-## Adendo (26/12/2026): símbolo do app nas senhas da TV (H96, APROVADO pelo responsável em 28/12/2026; a construir)
-Pedido do responsável (26/12/2026): "Coloca algum símbolo que lembre a emotion em pedidos feitos pelo app e que aparecem na TV,
+## Adendo (25/12/2026): símbolo do app nas senhas da TV (H96, APROVADO pelo responsável em 26/12/2026; a construir)
+Pedido do responsável (25/12/2026): "Coloca algum símbolo que lembre a emotion em pedidos feitos pelo app e que aparecem na TV,
 pode até ser o símbolo do app que vai no app que a pessoa baixar." O que entrou (mesma branch, PR 475; só tela e fonte fictícia):
 - A senha do painel ganhou `origem: "totem" | "app"`. Na TV, o cartão da senha que veio do app mostra o **ícone do app** (o
   mesmo da loja instalável, `apps/totem/public/marca/icone-192.png`), pequeno: no canto do cartão na coluna "Pronto" e ao lado
   do nome no "Preparando" (o cartão é estreito). Texto para o leitor de tela: "Pedido pelo app". Não cobre o número da senha.
-- O "Acompanhe pelo celular" não muda. (28/12/2026: com a H96 aprovada, a **senha** do pedido do app passa a aparecer no
+- O "Acompanhe pelo celular" não muda. (26/12/2026: com a H96 aprovada, a **senha** do pedido do app passa a aparecer no
   "Acompanhe"; se o símbolo do app também vai para lá não foi dito, então fica de fora até o responsável pedir.)
 - **H96** Os pedidos de **retirada** ou de **comer aqui** feitos pelo app (loja online: site ou aplicativo) entram na TV com a
   **senha do dia** e o símbolo do app; **delivery não entra** na TV. A fonte real vem depois da T2b (senha diária) e da T4 real
   (painel ligado ao servidor).
-  **APROVADO pelo responsável em 28/12/2026 ("ok"), com esta regra:** os pedidos do app (loja online: site ou aplicativo)
+  **APROVADO pelo responsável em 26/12/2026 ("ok"), com esta regra:** os pedidos do app (loja online: site ou aplicativo)
   para **retirar** ou **comer aqui** ganham a senha **da mesma sequência do totem** (a do dia da unidade, sem repetir no dia) e
   aparecem na TV com o símbolo do app e no "Acompanhe". **Delivery não ganha senha.** Isto muda a H60 (abaixo).
-  **A construir** (outro PR): conferido em 28/12/2026 no código da `main`, a senha do dia só nasce no pedido do totem (o gatilho
+  **A construir** (outro PR): conferido em 26/12/2026 no código da `main`, a senha do dia só nasce no pedido do totem (o gatilho
   da migração 0123 só olha `loja_pedido.ponto_de_venda = 'totem'`, e `totem_senha_do_pedido` também). Falta levar a senha aos
   pedidos do app de retirada e de comer aqui, na mesma sequência; o momento exato em que ela nasce nesses pedidos fica para o
   PR que construir, pelas regras da 0123 (uma vez por pedido, sem pular número).
 
-## Adendo (26/12/2026): a bancada na escolha do lugar (H97, HIPÓTESE para o "ok")
-Decisão do responsável (26/12/2026), respondendo à pergunta da H95: "Bancada". O que entrou (mesma branch, PR 475):
+## Adendo (25/12/2026): a bancada na escolha do lugar (H97, HIPÓTESE para o "ok")
+Decisão do responsável (25/12/2026), respondendo à pergunta da H95: "Bancada". O que entrou (mesma branch, PR 475):
 - Na tela "Em qual mesa você está?", um botão **"Bancada"**, do mesmo tamanho dos números, no fim da grade. A confirmação fica
   **"Seu lugar: Bancada. Está certo?"**. Na TV, no acompanhamento e no confirmado: **"O atendente leva até a bancada"**
   (a mesa com número continua "até a mesa 12").
@@ -677,8 +677,8 @@ Decisão do responsável (26/12/2026), respondendo à pergunta da H95: "Bancada"
   entram na escolha como **um lugar só, "Bancada"**: o atendente procura nas duas. A unidade sem bancada no mapa não mostra o
   botão. No PR do banco, o servidor aceita "bancada" só se a unidade tiver bancada.
 
-## Adendo (26/12/2026): todas as senhas expostas na TV, com ajuste automático (H98 e H99, HIPÓTESES para o "ok")
-Pedido do responsável (26/12/2026): "Sempre faça todos os prontos e os em preparo ficarem expostos, ou seja, faça com que
+## Adendo (25/12/2026): todas as senhas expostas na TV, com ajuste automático (H98 e H99, HIPÓTESES para o "ok")
+Pedido do responsável (25/12/2026): "Sempre faça todos os prontos e os em preparo ficarem expostos, ou seja, faça com que
 essas tabelas sejam ajustáveis de forma automática de acordo com a quantidade de pedido, mas tendo sempre um tamanho ideal
 máximo e mínimo quando a quantidade de pedidos não precisar encurtar o tamanho de todos." O que entrou (mesma branch, PR 475;
 só tela e fonte fictícia):
@@ -727,7 +727,7 @@ Hipóteses (para o "ok" do responsável):
 - **H60** Por enquanto, **só o pedido do totem** ganha a senha do dia, na confirmação do pagamento pelo provedor (que no
   totem é a mesma transação da liberação para a cozinha). Mesa, balcão, retirada e delivery continuam como hoje. Levar a
   senha a outros canais pede o "ok" do responsável depois (decisão do chat principal na revisão do PR T2b, 25/12/2026).
-  **Mudou em 28/12/2026 (APROVADO pelo responsável, H96):** os pedidos do app para retirar ou comer aqui também ganham a senha,
+  **Mudou em 26/12/2026 (APROVADO pelo responsável, H96):** os pedidos do app para retirar ou comer aqui também ganham a senha,
   da mesma sequência do totem (sem repetir no dia); o delivery continua sem senha. **A construir** (hoje só o totem ganha).
 - **H61** A contagem é por **unidade e dia do envio à cozinha**, no fuso da unidade: o pedido enviado às 23h59 fica com a
   senha do dia que acabava; o de 00h00, com a 001 do dia novo. Senha de pedido cancelado ou devolvido depois **não volta**
@@ -745,9 +745,9 @@ Hipóteses (para o "ok" do responsável):
 - **H64** O pedido do totem no Histórico se chama **"Totem: Ana"** (com o nome para chamar) ou **"Totem, senha 047"** (sem
   nome). Na cozinha o rótulo continua o do tipo (Balcão ou Retirada, que diz comer aqui ou levar), com a senha ao lado.
 
-## Adendo (28/12/2026): PR T3b parte 2a, a conta do app no pedido do totem e os pontos (H100 a H112, APROVADAS pelo responsável em 28/12/2026)
+## Adendo (26/12/2026): PR T3b parte 2a, a conta do app no pedido do totem e os pontos (H100 a H112, APROVADAS pelo responsável em 26/12/2026)
 Construído na branch `feat/totem-t3b2a-conta-pontos` (migração **0141**), pelo plano `cerebro/frentes/totens-plano-t3b2-t2c.md`
-(seção A, parte 2a) e pelas 6 decisões do responsável de 26/12/2026. **Só a conta e os pontos**: o desconto (funcionário e Clube),
+(seção A, parte 2a) e pelas 6 decisões do responsável de 25/12/2026. **Só a conta e os pontos**: o desconto (funcionário e Clube),
 a confirmação de 2 dígitos no celular, a troca de pontos, o carrinho ligado à conta e "repetir o último pedido" ficam para as
 partes 2b e 2c (a porta fica aberta: a regra única do desconto já existe e o pedido já guarda a conexão). O que entrou:
 - **Regra única, duas leituras** (plano, item 1): `escolherDescontoDaConta` e `pontosDoPagamentoDaConta` são funções puras sobre
@@ -770,7 +770,7 @@ partes 2b e 2c (a porta fica aberta: a regra única do desconto já existe e o p
   origem conferida, corpo pequeno e limite por aparelho) e a fonte real ligada a elas; o "Revisar" mostra "Você ganha N pontos
   quando o pedido for pago"; o "Pagar" manda se a tela mostrava a conta.
 
-Hipóteses (APROVADAS pelo responsável em 28/12/2026, "ok" às regras do totem com a conta do app, H100 a H112):
+Hipóteses (APROVADAS pelo responsável em 26/12/2026, "ok" às regras do totem com a conta do app, H100 a H112):
 - **H100** O totem nunca escreve nem lê o número da conta: grava só o número da conexão confirmada e o banco preenche a conta.
   Assim nem um servidor do totem adulterado põe a conta de outra pessoa no pedido (o banco recusa conexão de outro totem, sem o
   "Sou eu", encerrada, vencida ou com outra conta).
@@ -785,13 +785,13 @@ Hipóteses (APROVADAS pelo responsável em 28/12/2026, "ok" às regras do totem 
   "pago" (H16). A confirmação do Pix (gestão e worker) nunca mexe na conexão (cruzaria a trava do estoque com a da conta). Os
   pontos já estão gravados no pedido: desconectar antes do Pago não os perde.
 - **H104** "Em serviço" é a regra que já existe para o Clube na mesa (0112): conta ligada a alguém da equipe com a sessão da gestão
-  valendo, de turno e com cargo na unidade do totem. Em serviço, o pedido do totem leva a conta mas dá 0 pontos (decisão de 26/12,
+  valendo, de turno e com cargo na unidade do totem. Em serviço, o pedido do totem leva a conta mas dá 0 pontos (decisão de 25/12,
   item 2); o desconto de funcionário entra na parte 2b. Saindo da gestão, o próximo pedido ganha.
-- **H105** Sem teto diário de pontos no totem (decisão de 26/12, item 3). Acima de 3 pedidos do totem que ganharam pontos na
+- **H105** Sem teto diário de pontos no totem (decisão de 25/12, item 3). Acima de 3 pedidos do totem que ganharam pontos na
   mesma unidade e no mesmo dia (no fuso da unidade), sai **um** alerta por conta e por dia para quem vê os membros do Clube (os
   dois sócios e o programador), com o número da conta e do pedido, sem nome. Pedido sem pontos (sem Clube, em serviço) não conta.
 - **H106** O presente de boas-vindas do Clube (0095) também vale no primeiro pedido pago do totem com a conta, MENOS no pedido
-  feito em serviço (revisão do PR 538, M1; decisão de 26/12, item 2: em serviço, sem Clube nem pontos): esse pedido não dá o
+  feito em serviço (revisão do PR 538, M1; decisão de 25/12, item 2: em serviço, sem Clube nem pontos): esse pedido não dá o
   presente e **não conta como o primeiro pedido pago**, então a pessoa ainda ganha o presente depois, no primeiro pedido pago fora
   do serviço. Quem estava em serviço fica gravado no pedido pelo próprio banco, na hora do "Pagar" (`totem_em_servico`; o totem
   não escolhe), e vale para os pontos (0) e para o presente (o gatilho do Pago e a conferência do movimento).
@@ -814,7 +814,7 @@ Hipóteses (APROVADAS pelo responsável em 28/12/2026, "ok" às regras do totem 
   dependa dessa condição (a função da 0137, `clube_conta_tem_pedido_pago`, que entrou na main com o PR 493): o presente de
   aniversário (`clube_presente_aniversario`) e a cortesia do Clube (`clube_cortesia_disponivel` e `clube_cortesia_pedir`).
 
-Revisão do PR 538 (28/12/2026): **M1** corrigido (H106 acima). Baixos: B1 (testes da sessão da conta encerrada e da conexão de
+Revisão do PR 538 (26/12/2026): **M1** corrigido (H106 acima). Baixos: B1 (testes da sessão da conta encerrada e da conexão de
 mais de 30 minutos), B3 (a volta da 0141 tira do papel do totem o que ela deu), B4 (H111) e B5 (H108) feitos.
 **B2, risco aceito junto com a H57:** o `totem_id` do pedido do totem é o que o servidor do totem diz; o banco confere que a
 conexão é do MESMO totem do pedido, aberta e confirmada, mas não prova qual aparelho está falando, porque o servidor do totem tem
