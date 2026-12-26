@@ -1,5 +1,5 @@
 /**
- * Migração 0137 (faxina, item 32: situacao_de_venda responde sempre uma linha, e o banco passa a saber), com o executor de
+ * Migração 0140 (faxina, item 32: situacao_de_venda responde sempre uma linha, e o banco passa a saber), com o executor de
  * verdade, num banco só deste arquivo, apagado no fim: a ida muda só a estimativa (o corpo e as permissões ficam); a volta
  * devolve a de antes; ida de novo. E a resposta tem mesmo uma linha só, em todos os caminhos da função. Só dados fictícios.
  */
@@ -10,7 +10,7 @@ import { migrar, recriarBancoDeTeste, reverterUltima, urlDoBancoDeTeste } from "
 const URL_TESTE = urlDoBancoDeTeste();
 const URL = (() => {
   const u = new globalThis.URL(URL_TESTE);
-  u.pathname = "/" + decodeURIComponent(u.pathname.slice(1)).replace(/_teste$/, "") + "_m0137_teste";
+  u.pathname = "/" + decodeURIComponent(u.pathname.slice(1)).replace(/_teste$/, "") + "_m0140_teste";
   return u.href;
 })();
 const calado = () => undefined;
@@ -34,8 +34,8 @@ beforeAll(async () => {
     await base.end();
   }
   await recriarBancoDeTeste(URL);
-  for (let v = await reverterUltima(URL, calado); v !== "0137"; v = await reverterUltima(URL, calado)) {
-    expect(v !== null && v > "0137").toBe(true);
+  for (let v = await reverterUltima(URL, calado); v !== "0140"; v = await reverterUltima(URL, calado)) {
+    expect(v !== null && v > "0140").toBe(true);
     depois.push(v!);
   }
   c = new pg.Client({ connectionString: URL });
@@ -57,7 +57,7 @@ afterAll(async () => {
 });
 
 const ida = async () => {
-  expect(await migrar(URL, calado)).toEqual(["0137", ...[...depois].reverse()]);
+  expect(await migrar(URL, calado)).toEqual(["0140", ...[...depois].reverse()]);
   for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
 };
 const funcao = async () =>
@@ -67,25 +67,25 @@ const funcao = async () =>
     )
   )[0]!;
 
-describe("migração 0137", () => {
+describe("migração 0140", () => {
   it("ida, volta e ida: muda só a estimativa de linhas; o corpo e as permissões da função ficam", async () => {
     const antes = await funcao();
     expect(antes.linhas).toBe(1000);
     await ida();
     expect(await funcao()).toEqual({ ...antes, linhas: 1 });
-    expect(await reverterUltima(URL, calado)).toBe("0137");
+    expect(await reverterUltima(URL, calado)).toBe("0140");
     expect(await funcao()).toEqual(antes);
     await ida();
     expect((await funcao()).linhas).toBe(1);
   }, 60_000);
 
   it("a resposta tem uma linha só, em todos os caminhos", async () => {
-    const empresa = (await q<{ id: number }>("INSERT INTO empresa (razao_social, nome_fantasia) VALUES ('Empresa fictícia 0137', 'Fictícia 0137') RETURNING id"))[0]!.id;
-    const unidade = (await q<{ id: number }>("INSERT INTO unidade (empresa_id, nome) VALUES ($1, 'Loja fictícia 0137') RETURNING id", [empresa]))[0]!.id;
+    const empresa = (await q<{ id: number }>("INSERT INTO empresa (razao_social, nome_fantasia) VALUES ('Empresa fictícia 0140', 'Fictícia 0140') RETURNING id"))[0]!.id;
+    const unidade = (await q<{ id: number }>("INSERT INTO unidade (empresa_id, nome) VALUES ($1, 'Loja fictícia 0140') RETURNING id", [empresa]))[0]!.id;
     const categoria = async (nome: string, ativo = true) => (await q<{ id: number }>("INSERT INTO categoria (nome, ativo) VALUES ($1, $2) RETURNING id", [nome, ativo]))[0]!.id;
-    const aberta = await categoria("Aberta 0137");
-    const fechada = await categoria("Fechada 0137");
-    const inativa = await categoria("Inativa 0137", false);
+    const aberta = await categoria("Aberta 0140");
+    const fechada = await categoria("Fechada 0140");
+    const inativa = await categoria("Inativa 0140", false);
     /** Quinta, 24/12/2026, na hora dada (fuso de São Paulo). */
     const linhas = async (categoriaId: number | null, hora: string, canal = "loja") =>
       (await q<{ aberta: boolean; motivo: string | null }>("SELECT aberta, motivo FROM situacao_de_venda($1, $2, $3, $4)", [unidade, canal, categoriaId, `2026-12-24T${hora}:00-03:00`])).map((x) => [x.aberta, x.motivo]);
@@ -101,7 +101,7 @@ describe("migração 0137", () => {
     await q("INSERT INTO horario_venda (unidade_id, canal, categoria_id, dia, modo, inicio, fim) SELECT $1, 'delivery', NULL, d, 'fechado', NULL, NULL FROM generate_series(1, 7) d", [unidade]);
     expect(await linhas(fechada, "12:00")).toEqual([[false, "categoria_fechada"]]);
     expect(await linhas(aberta, "12:00", "delivery")).toEqual([[false, "canal_fechado"]]);
-    await q("INSERT INTO pausa_venda (unidade_id, inicio, motivo, criada_por) SELECT $1, '2026-12-24T11:00:00-03:00', 'Teste da 0137', min(id) FROM usuario", [unidade]);
+    await q("INSERT INTO pausa_venda (unidade_id, inicio, motivo, criada_por) SELECT $1, '2026-12-24T11:00:00-03:00', 'Teste da 0140', min(id) FROM usuario", [unidade]);
     expect(await linhas(aberta, "12:00")).toEqual([[false, "pausado"]]);
   });
 });

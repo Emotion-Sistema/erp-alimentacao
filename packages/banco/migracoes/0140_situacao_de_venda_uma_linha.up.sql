@@ -1,4 +1,4 @@
--- 0137: o banco sabe que "pode vender agora" responde UMA linha (faxina, item 32).
+-- 0140: o banco sabe que "pode vender agora" responde UMA linha (faxina, item 32).
 --
 -- situacao_de_venda (migração 0010) devolve sempre exatamente uma linha, mas foi criada sem dizer isso, e o PostgreSQL supõe
 -- 1.000 linhas por produto. Na conferência do lançamento, do "Pagar" e da comanda ("acabou" e horário de cada produto) a conta
