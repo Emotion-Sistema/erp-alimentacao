@@ -437,7 +437,7 @@ describe("reserva", () => {
       await trava.soltar();
       await pagar.catch(() => undefined);
     }
-    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = ${chave}`.execute(db)).rows[0]!.n).toBe(0);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = loja_chave_resumo(${chave})`.execute(db)).rows[0]!.n).toBe(0);
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido`.execute(db)).rows[0]!.n).toBe(pedidosAntes);
     expect(await reservadoAtivo(db, b.item, "cozinha")).toBe(0n);
     // Sem a trava, a mesma resposta.
@@ -457,7 +457,7 @@ describe("confirmação do Pix: a conferência cedo nunca roda (uma recusa ali d
       pix,
     );
     const x = (
-      await sql<{ pedido: number; txid: string }>`SELECT o.pedido_id AS pedido, lp.txid FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.chave = ${chave}`.execute(db)
+      await sql<{ pedido: number; txid: string }>`SELECT o.pedido_id AS pedido, lp.txid FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.chave = loja_chave_resumo(${chave})`.execute(db)
     ).rows[0]!;
     criados.push(x.pedido);
     return { ...b, ...x };

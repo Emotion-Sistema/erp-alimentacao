@@ -27,7 +27,7 @@ liberação do supervisor, com reserva ativa da rodada nem na confirmação do P
   5b); ligada no Pix (7b falha); a conferência cedo esquecendo o reservado e a margem (o teste do mesmo texto e o caso 4);
   a conferência cedo recusando com saldo exato (casos 2, 4 e 6); a conta pura sem a margem (o teste da conta e o caso 4).
 - Suítes `pedidos*`, `loja-pagamento`, `pix-concorrencia`, `totem-pedido`, `estoque*`, `clube-mesa*` e `disponibilidade`:
-  23 arquivos, 392 testes, verdes.
+  23 arquivos, 392 testes, verdes (e, depois de juntar a main nova, 24 arquivos com `loja-pago-so-provedor`, 403 testes).
 - Nota curta na decisão 0027 ("recusa cedo do estoque").
 
 ## Medida antes e depois (cenário f, a disputa; 1x e 5x)
@@ -47,6 +47,11 @@ Consistência ok nas 8 medições (nada negativo, uma baixa por rodada, 0 deadlo
 Os PRs seguintes do plano (a fila de conexões do envio, a espera máxima, a trava mais curta) atacam o resto.
 
 ## O que deu errado ou surpreendeu
+- O 1º CI ficou vermelho nos meus casos 7a e 7b (parte 3): o CI testa o PR junto com a main mais nova, e nela já estava o
+  PR 468 (a chave do carrinho guardada só como resumo). O teste procurava `loja_pedido.chave = chave` e não achava. Causa
+  achada, não era instabilidade: juntei a main na branch (merge, sem forçar o push) e o teste passou a usar
+  `loja_chave_resumo(chave)`, como o `loja-pagamento.teste.ts`. A conferência do 5b, que pela mesma razão passava sem
+  conferir nada, também. Rodado de novo com a main nova: 24 suítes, 403 testes, verdes; lint e tipos verdes.
 - No 5x, o "marcar item pelo celular da mesa" na disputa ficou mais lento na branch (p50 474 para 2164 ms; repetiu nas
   duas rodadas). Causa: `lancarPelaMesa` trava o pedido da mesa. Com as recusas cedo, a gestão libera conexões mais
   rápido, o envio de uma mesa chega antes à fila da trava do estoque segurando o pedido da mesa, e o próximo celular da
