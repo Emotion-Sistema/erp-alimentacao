@@ -16,7 +16,7 @@ beforeAll(() => {
 afterAll(() => db.destroy());
 
 const AGENDADAS = [
-  { name: "caixa-resumo-do-dia", cron: "40 23 * * *", missed: null },
+  { name: "caixa-resumo-do-dia", cron: "40 23 * * *", missed: "once" },
   { name: "caixa-vigia", cron: "*/5 * * * *", missed: null },
   { name: "estimativa-tempos-medidos", cron: "20 * * * *", missed: null },
   { name: "estoque-avisos-subir", cron: "*/5 * * * *", missed: null },
