@@ -116,6 +116,15 @@ describe.each(FILAS)("$fila", { timeout: 60_000 }, (f) => {
       expect(await avisos(banco, evento)).toEqual([]);
     }));
 
+  it("conta só as falhas desta fila: as de outra fila com o mesmo evento não fazem desistir antes", () =>
+    comBancoSoDoTeste(db, `outra${f.fila}`, async (banco) => {
+      const evento = await preparar(banco, f);
+      await jaErrou4(banco, FILAS.find((x) => x.fila !== f.fila)!.fila, evento);
+      expect(await f.rodar(banco)).toMatchObject({ falhas: 1, desistidos: 0 });
+      expect(await tratados(banco)).toEqual([]);
+      expect(await avisos(banco, evento)).toEqual([]);
+    }));
+
   it("se o aviso não puder ser gravado, nada fica pela metade: a tentativa volta inteira", () =>
     comBancoSoDoTeste(db, `aviso${f.fila}`, async (banco) => {
       const evento = await preparar(banco, f);
