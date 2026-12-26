@@ -780,7 +780,7 @@ export async function painelDeContas(db: Banco, ator: Ator | null): Promise<Cont
   const { abertos, lote } = await numaFotoSo(db, async (foto) => {
     const abertos = (
       await sql<{ id: number; tipo: "mesa" | "balcao" | "retirada"; aberto_em: Date }>`
-        SELECT p.id, p.tipo, p.aberto_em FROM pedido p
+        SELECT p.id, p.tipo, p.aberto_em FROM pedido_aberto l JOIN pedido p ON p.id = l.pedido_id
         WHERE p.unidade_id = ${quem.unidadeId} AND p.canal = 'loja'
           AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)
           AND EXISTS (SELECT 1 FROM pedido_rodada r WHERE r.pedido_id = p.id AND r.estado = 'enviada')
