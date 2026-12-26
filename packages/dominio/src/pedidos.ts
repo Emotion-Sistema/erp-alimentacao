@@ -18,7 +18,7 @@ import { transacaoNaFilaDoEnvio } from "./fila-do-envio";
 import { esperaDoEstoqueEstourou, esperaDoEstoqueMs, traduzirEsperaDoEstoque } from "./estoque-espera";
 import { consumirNaTransacao, motorDoEstoque, quantoHaParaVenda, type ItemDoConsumo } from "./estoque";
 import { q4DaFracao, textoQ4 } from "./estoque-comum";
-import { fotoParaVenda } from "./estoque-reserva-saldo";
+import { chaveDoPar, fotosParaVenda } from "./estoque-reserva-saldo";
 import { impedimentoDeVenda } from "./disponibilidade";
 import { criarAlerta, criarAviso } from "./avisos";
 import { quemCuidaDaArea } from "./estoque-reposicao-estado";
@@ -1001,11 +1001,12 @@ export async function reservarRodadaNaTrx(
     });
     const faltam: string[] = [];
     const linhas = [...somas.values()].filter((x) => x.q > 0n).sort((a, b) => a.itemId - b.itemId || a.area.localeCompare(b.area));
+    // Uma leitura só para todos os itens e áreas (o livre, o reservado, a margem e o reservado online no mesmo instante): sem a
+    // trava, leituras separadas podiam juntar o antes e o depois de uma gravação de outra conexão.
+    // Delivery segura a margem de segurança do item (RC-09; decisão 0033).
+    const fotos = await fotosParaVenda(trx, linhas, { margem: p.canal === "delivery", online: opcoes.porcentoGeralDoLivre !== undefined, cedo });
     for (const x of linhas) {
-      // Uma leitura só por item e área (o livre, o reservado, a margem e o reservado online no mesmo instante): sem a
-      // trava, leituras separadas podiam juntar o antes e o depois de uma gravação de outra conexão.
-      // Delivery segura a margem de segurança do item (RC-09; decisão 0033).
-      const f = await fotoParaVenda(trx, x.itemId, x.area, { margem: p.canal === "delivery", online: opcoes.porcentoGeralDoLivre !== undefined, cedo });
+      const f = fotos.get(chaveDoPar(x))!;
       const margem = f.margem;
       // Livre para venda (L = F - B - R): em uso + guardado sem bloqueio nem vencido, menos o reservado ativo.
       const bruto = quantoHaParaVenda(f.livre, f.reservado, 0n);
@@ -1037,8 +1038,9 @@ export async function reservarRodadaNaTrx(
       INSERT INTO estoque_reserva (rodada_id, expira_em, por)
       VALUES (${rodadaId}, clock_timestamp() + make_interval(mins => ${minutos}), ${quem.usuarioId}) RETURNING id, expira_em`.execute(trx)
   ).rows[0]!;
-  for (const x of linhas)
-    await sql`INSERT INTO estoque_reserva_linha (reserva_id, item_id, area, quantidade) VALUES (${r.id}, ${x.itemId}, ${x.area}, ${textoQ4(x.q)}::numeric)`.execute(trx);
+  await sql`
+    INSERT INTO estoque_reserva_linha (reserva_id, item_id, area, quantidade)
+    SELECT ${r.id}::int, x.item_id, x.area, x.q FROM unnest(${linhas.map((x) => x.itemId)}::int[], ${linhas.map((x) => x.area)}::text[], ${linhas.map((x) => textoQ4(x.q))}::numeric[]) AS x(item_id, area, q)`.execute(trx);
   return { reservaId: r.id, expiraEm: r.expira_em };
 }
 

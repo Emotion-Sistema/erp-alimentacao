@@ -43,7 +43,7 @@ import { pode } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
 import { criarAviso } from "./avisos";
 import { avaliarReposicao, conferirReposicao, type ParParaReavaliar } from "./estoque-reposicao-estado";
-import { fotoParaVenda, reservadoAtivo } from "./estoque-reserva-saldo";
+import { chaveDoPar, fotosParaVenda } from "./estoque-reserva-saldo";
 
 type Trx = Banco;
 const VALOR_MAXIMO_CENTAVOS = 10_000_000_000; // R$ 100 milhões num lançamento
@@ -230,34 +230,67 @@ type Filtro = {
   loteId?: number;
 };
 
+type LinhaDoPedaco = { item_id: number; lote_id: number; area: AreaEstoque; local: LocalDoEstoque; bloqueado: boolean; quantidade: string; validade: string | null; vencido: boolean };
+const COLUNAS_DO_PEDACO = sql`s.item_id, s.lote_id, s.area, s.local, s.bloqueado, s.quantidade::text AS quantidade,
+      to_char(l.validade, 'YYYY-MM-DD') AS validade, coalesce(l.validade < hoje_na_loja(), false) AS vencido`;
+/** O vencido primeiro, depois o que vence antes. */
+const ORDEM_DOS_PEDACOS = sql`coalesce(l.validade < hoje_na_loja(), false) DESC, l.validade ASC NULLS LAST, l.id`;
+const paraPedaco = (p: LinhaDoPedaco): Pedaco => ({
+  loteId: p.lote_id,
+  area: p.area,
+  local: p.local,
+  bloqueado: p.bloqueado,
+  quantidade: q4DoBanco(p.quantidade),
+  validade: p.validade,
+  vencido: p.vencido,
+});
+const livreParaUso = (p: Pedaco) => !p.bloqueado && !p.vencido;
+
 async function pedacos(trx: Trx, itemId: number, f: Filtro): Promise<Pedaco[]> {
-  const r = await sql<{ lote_id: number; area: AreaEstoque; local: LocalDoEstoque; bloqueado: boolean; quantidade: string; validade: string | null; vencido: boolean }>`
-    SELECT s.lote_id, s.area, s.local, s.bloqueado, s.quantidade::text AS quantidade,
-      to_char(l.validade, 'YYYY-MM-DD') AS validade, coalesce(l.validade < hoje_na_loja(), false) AS vencido
+  const r = await sql<LinhaDoPedaco>`
+    SELECT ${COLUNAS_DO_PEDACO}
     FROM estoque_saldo s JOIN estoque_lote l ON l.id = s.lote_id
     WHERE s.item_id = ${itemId} AND s.area = ${f.area} AND s.local = ${f.local} AND s.quantidade > 0
       AND (${f.loteId ?? null}::int IS NULL OR s.lote_id = ${f.loteId ?? null}::int)
-    ORDER BY coalesce(l.validade < hoje_na_loja(), false) DESC, l.validade ASC NULLS LAST, l.id`.execute(trx);
-  const todos = r.rows.map((p) => ({
-    loteId: p.lote_id,
-    area: p.area,
-    local: p.local,
-    bloqueado: p.bloqueado,
-    quantidade: q4DoBanco(p.quantidade),
-    validade: p.validade,
-    vencido: p.vencido,
-  }));
-  if (f.modo === "livre") return todos.filter((p) => !p.bloqueado && !p.vencido);
+    ORDER BY ${ORDEM_DOS_PEDACOS}`.execute(trx);
+  const todos = r.rows.map(paraPedaco);
+  if (f.modo === "livre") return todos.filter(livreParaUso);
   if (f.modo === "bloqueado") return todos.filter((p) => p.bloqueado);
   return todos.filter((p) => !p.bloqueado); // vencidos primeiro (a ordem já põe), depois o livre
+}
+
+type LivreDoPar = { emUso: Pedaco[]; guardado: Pedaco[] };
+
+/** O livre (sem bloqueio nem vencido) de cada item e área, em uso e guardado, numa leitura só; na mesma ordem de `pedacos`. */
+async function livresDosPares(trx: Trx, pares: readonly { itemId: number; area: AreaEstoque }[]): Promise<Map<string, LivreDoPar>> {
+  const m = new Map<string, LivreDoPar>(pares.map((p) => [chaveDoPar(p), { emUso: [], guardado: [] }]));
+  if (!pares.length) return m;
+  const r = await sql<LinhaDoPedaco>`
+    SELECT ${COLUNAS_DO_PEDACO}
+    FROM unnest(${pares.map((p) => p.itemId)}::int[], ${pares.map((p) => p.area)}::text[]) AS x(item_id, area)
+    JOIN estoque_saldo s ON s.item_id = x.item_id AND s.area = x.area AND s.local IN ('em_uso', 'guardado') AND s.quantidade > 0
+    JOIN estoque_lote l ON l.id = s.lote_id
+    ORDER BY ${ORDEM_DOS_PEDACOS}`.execute(trx);
+  for (const x of r.rows) {
+    const p = paraPedaco(x);
+    if (livreParaUso(p)) m.get(chaveDoPar({ itemId: x.item_id, area: x.area }))![p.local === "em_uso" ? "emUso" : "guardado"].push(p);
+  }
+  return m;
 }
 
 // ---------------------------------------------------------------- lançamento
 
 type Estado = { q: bigint; v: bigint; dq: bigint; dv: bigint; faltou: bigint; estimado: boolean; tocado: boolean; ultimo: { c: bigint; q: bigint } | null; informado: bigint | null };
 
-/** Um movimento em construção: muda saldos, cria lotes e, no fim, grava o resumo por item. */
+type Mexida = { itemId: number; loteId: number; area: AreaEstoque; local: LocalDoSaldo; bloqueado: boolean; delta: bigint; automatica: boolean };
+
+/**
+ * Um movimento em construção: muda saldos, cria lotes e, no fim, grava o resumo por item.
+ * `emLote` (a baixa da venda): `mexer` só anota, e os saldos e as linhas são gravados juntos no `fechar`, para encurtar o tempo
+ * com a trava dos itens. Quem liga não pode reler do banco um saldo que já mexeu neste lançamento.
+ */
 class Lancamento {
+  private readonly mexidas: Mexida[] = [];
   private readonly estados = new Map<number, Estado>();
   /** Cada (item, área) cujo saldo mudou: o estado de reposição é reavaliado no fechamento (E10). */
   private readonly tocados = new Map<string, ParParaReavaliar>();
@@ -265,6 +298,7 @@ class Lancamento {
     private readonly trx: Trx,
     readonly movimentoId: string,
     readonly itens: Map<number, ItemTravado>,
+    private readonly emLote = false,
   ) {}
 
   item(itemId: number): ItemTravado {
@@ -290,28 +324,51 @@ class Lancamento {
 
   async mexer(itemId: number, loteId: number, area: AreaEstoque, local: LocalDoSaldo, bloqueado: boolean, delta: bigint, automatica = false): Promise<void> {
     if (delta === 0n) return;
-    const q = textoQ4(delta);
-    if (delta > 0n) {
-      await sql`
-        INSERT INTO estoque_saldo (lote_id, area, local, bloqueado, item_id, quantidade)
-        VALUES (${loteId}, ${area}, ${local}, ${bloqueado}, ${itemId}, ${q}::numeric)
-        ON CONFLICT (lote_id, area, local, bloqueado) DO UPDATE SET quantidade = estoque_saldo.quantidade + EXCLUDED.quantidade`.execute(this.trx);
-    } else {
-      // Saída: o pedaço tem de existir e ter o bastante (o banco recusa negativo).
-      const r = await sql`
-        UPDATE estoque_saldo SET quantidade = quantidade + ${q}::numeric
-        WHERE lote_id = ${loteId} AND area = ${area} AND local = ${local} AND bloqueado = ${bloqueado} AND item_id = ${itemId}`.execute(this.trx);
-      if (Number(r.numAffectedRows ?? 0) !== 1) throw new Error("Saída de um saldo que não existe.");
-    }
-    await this.trx
-      .insertInto("estoque_movimento_linha")
-      .values({ movimento_id: this.movimentoId, item_id: itemId, lote_id: loteId, area, local, bloqueado, quantidade: q, automatica })
-      .execute();
+    this.mexidas.push({ itemId, loteId, area, local, bloqueado, delta, automatica });
+    if (!this.emLote) await this.gravarMexidas();
     this.tocar(itemId);
     // Passagem automática saindo do guardado = o consumo começou (ou continua) a usar o guardado.
     const k = `${itemId}:${area}`;
     const usou = automatica && local === "guardado" && delta < 0n;
     this.tocados.set(k, { itemId, area, usouGuardado: usou || (this.tocados.get(k)?.usouGuardado ?? false) });
+  }
+
+  /**
+   * Grava o que `mexer` anotou: a soma de cada pedaço de saldo num comando e as linhas do movimento em outro, na ordem em que
+   * aconteceram (o id segue o ordinal). O que passou pelo em uso e saiu soma zero, e o pedaço nasce zerado, como antes.
+   */
+  private async gravarMexidas(): Promise<void> {
+    if (!this.mexidas.length) return;
+    const linhas = this.mexidas.splice(0);
+    const somas = new Map<string, Mexida>();
+    for (const m of linhas) {
+      const k = `${m.loteId}:${m.area}:${m.local}:${m.bloqueado}`;
+      const ja = somas.get(k);
+      if (ja) ja.delta += m.delta;
+      else somas.set(k, { ...m });
+    }
+    const colunas = (l: readonly Mexida[]) =>
+      sql`${l.map((m) => m.itemId)}::int[], ${l.map((m) => m.loteId)}::int[], ${l.map((m) => m.area)}::text[], ${l.map((m) => m.local)}::text[], ${l.map((m) => m.bloqueado)}::boolean[], ${l.map((m) => textoQ4(m.delta))}::numeric[]`;
+    const saem = [...somas.values()].filter((m) => m.delta < 0n);
+    const entram = [...somas.values()].filter((m) => m.delta >= 0n);
+    if (saem.length) {
+      // Saída: o pedaço tem de existir e ter o bastante (o banco recusa negativo).
+      const r = await sql`
+        UPDATE estoque_saldo s SET quantidade = s.quantidade + x.q
+        FROM unnest(${colunas(saem)}) AS x(item_id, lote_id, area, local, bloqueado, q)
+        WHERE s.lote_id = x.lote_id AND s.area = x.area AND s.local = x.local AND s.bloqueado = x.bloqueado AND s.item_id = x.item_id`.execute(this.trx);
+      if (Number(r.numAffectedRows ?? 0) !== saem.length) throw new Error("Saída de um saldo que não existe.");
+    }
+    if (entram.length)
+      await sql`
+        INSERT INTO estoque_saldo (lote_id, area, local, bloqueado, item_id, quantidade)
+        SELECT x.lote_id, x.area, x.local, x.bloqueado, x.item_id, x.q FROM unnest(${colunas(entram)}) AS x(item_id, lote_id, area, local, bloqueado, q)
+        ON CONFLICT (lote_id, area, local, bloqueado) DO UPDATE SET quantidade = estoque_saldo.quantidade + EXCLUDED.quantidade`.execute(this.trx);
+    await sql`
+      INSERT INTO estoque_movimento_linha (movimento_id, item_id, lote_id, area, local, bloqueado, quantidade, automatica)
+      SELECT ${this.movimentoId}::bigint, x.item_id, x.lote_id, x.area, x.local, x.bloqueado, x.q, x.automatica
+      FROM unnest(${colunas(linhas)}, ${linhas.map((m) => m.automatica)}::boolean[]) WITH ORDINALITY AS x(item_id, lote_id, area, local, bloqueado, q, automatica, ordem)
+      ORDER BY x.ordem`.execute(this.trx);
   }
 
   async novoLote(itemId: number, validade: string | null, codigo: string | null): Promise<number> {
@@ -392,38 +449,30 @@ class Lancamento {
   }
 
   async fechar(): Promise<void> {
-    for (const [itemId, e] of [...this.estados].sort((a, b) => a[0] - b[0])) {
-      if (!e.tocado) continue;
+    await this.gravarMexidas();
+    const mudados = [...this.estados].sort((a, b) => a[0] - b[0]).filter(([, e]) => e.tocado);
+    for (const [, e] of mudados) {
       if (e.q < 0n || e.v < 0n) throw new Error("Saldo negativo no fechamento do movimento.");
       // Zerou a quantidade: o valor zera junto (o que sobrar de arredondamento sai neste movimento).
       if (e.q === 0n && e.v !== 0n) {
         e.dv -= e.v;
         e.v = 0n;
       }
-      await this.trx
-        .insertInto("estoque_movimento_item")
-        .values({
-          movimento_id: this.movimentoId,
-          item_id: itemId,
-          quantidade: textoQ4(e.dq),
-          valor_centavos: e.dv.toString(),
-          quantidade_depois: textoQ4(e.q),
-          valor_depois: e.v.toString(),
-          faltou: textoQ4(e.faltou),
-          custo_estimado: e.estimado,
-          valor_informado: e.informado === null ? null : e.informado.toString(),
-        })
-        .execute();
-      await this.trx
-        .updateTable("estoque_item")
-        .set({
-          quantidade: textoQ4(e.q),
-          valor_centavos: e.v.toString(),
-          atualizado_em: sql<Date>`clock_timestamp()`,
-          ...(e.ultimo ? { ultimo_custo_centavos: e.ultimo.c.toString(), ultimo_custo_quantidade: textoQ4(e.ultimo.q) } : {}),
-        })
-        .where("id", "=", itemId)
-        .execute();
+    }
+    if (mudados.length) {
+      const coluna = <T>(valor: (e: Estado) => T) => mudados.map(([, e]) => valor(e));
+      const ids = mudados.map(([itemId]) => itemId);
+      await sql`
+        INSERT INTO estoque_movimento_item (movimento_id, item_id, quantidade, valor_centavos, quantidade_depois, valor_depois, faltou, custo_estimado, valor_informado)
+        SELECT ${this.movimentoId}::bigint, x.* FROM unnest(${ids}::int[], ${coluna((e) => textoQ4(e.dq))}::numeric[], ${coluna((e) => e.dv.toString())}::bigint[],
+          ${coluna((e) => textoQ4(e.q))}::numeric[], ${coluna((e) => e.v.toString())}::bigint[], ${coluna((e) => textoQ4(e.faltou))}::numeric[],
+          ${coluna((e) => e.estimado)}::boolean[], ${coluna((e) => e.informado?.toString() ?? null)}::bigint[]) AS x`.execute(this.trx);
+      await sql`
+        UPDATE estoque_item i SET quantidade = x.q, valor_centavos = x.v, atualizado_em = clock_timestamp()
+        FROM unnest(${ids}::int[], ${coluna((e) => textoQ4(e.q))}::numeric[], ${coluna((e) => e.v.toString())}::bigint[]) AS x(id, q, v) WHERE i.id = x.id`.execute(this.trx);
+      // O último custo só muda na compra (nunca na venda).
+      for (const [itemId, e] of mudados)
+        if (e.ultimo) await this.trx.updateTable("estoque_item").set({ ultimo_custo_centavos: e.ultimo.c.toString(), ultimo_custo_quantidade: textoQ4(e.ultimo.q) }).where("id", "=", itemId).execute();
     }
     // Linhas de reposição (E10): na mesma transação e sob a mesma trava do item, para cada (item,
     // área) que mudou. Todo caminho que muda saldo passa por aqui (mexer -> fechar).
@@ -1108,20 +1157,24 @@ export async function consumirNaTransacao(trx: Trx, dados: DadosDoConsumo): Prom
     origemTipo: d.origemTipo ?? null,
     origemId: d.origemId ?? null,
   });
-  const l = new Lancamento(trx, mov, itens);
+  const l = new Lancamento(trx, mov, itens, true);
   const pedidos = somarPorItemEArea(d.itens, exatas, ids, itens);
+  // Tudo o que a conta lê vem de uma vez, já com os itens travados: por item seriam várias idas ao banco com os outros esperando.
+  const comSaida = pedidos.filter((p) => p.q > 0n);
+  const livres = await livresDosPares(trx, comSaida);
+  // Venda: o que outros pedidos reservaram e a margem do delivery (canal online é rígido, RC-09) não estão livres.
+  const fotos = d.reservas ? await fotosParaVenda(trx, comSaida, { exceto: d.reservas.exceto, margem: d.reservas.margemOnline === true }) : null;
   const faltas: ResultadoDoConsumo["faltas"] = [];
   const usouGuardado: ResultadoDoConsumo["usouGuardado"] = [];
   const semSaldo: string[] = [];
-  for (const p of pedidos) {
-    if (p.q === 0n) continue;
+  for (const p of comSaida) {
     const item = l.item(p.itemId);
-    // Venda: o que outros pedidos reservaram não está livre (o item já está travado: a conta vale).
+    // Os itens já estão travados: a conta vale.
     let limite = p.q;
-    if (d.reservas) {
-      const { reservado: r, margem: m } = await foraDaVenda(trx, item.id, p.area, d.reservas);
+    const foto = fotos?.get(chaveDoPar(p));
+    if (foto) {
+      const { livre, reservado: r, margem: m } = foto;
       if (r + m > 0n) {
-        const livre = await livreDaArea(trx, item.id, p.area);
         const paraVenda = quantoHaParaVenda(livre, r, m);
         if (paraVenda < limite) limite = paraVenda;
         // Liberação sem saldo não come o que está reservado (pedido pago aguardando, decisão 0031
@@ -1132,7 +1185,8 @@ export async function consumirNaTransacao(trx: Trx, dados: DadosDoConsumo): Prom
         }
       }
     }
-    const gasto = await gastarDaArea(trx, l, item.id, p.area, limite);
+    const { emUso, guardado } = livres.get(chaveDoPar(p))!;
+    const gasto = await gastarDosPedacos(l, item.id, p.area, limite, emUso, () => guardado);
     const trazido = gasto.trazido;
     const falta = gasto.falta + (p.q - limite);
     if (trazido > 0n) usouGuardado.push({ itemId: item.id, nome: item.nome, unidade: item.unidade, quantidade: textoQ4(trazido) });
@@ -1147,7 +1201,7 @@ export async function consumirNaTransacao(trx: Trx, dados: DadosDoConsumo): Prom
     l.saida(item.id, p.q - falta);
   }
   if (semSaldo.length) throw recusaSemSaldo(semSaldo);
-  if (pedidos.every((p) => p.q === 0n)) throw new ErroDeRegra("dados_invalidos", "Nada para consumir (as quantidades deram zero).");
+  if (!comSaida.length) throw new ErroDeRegra("dados_invalidos", "Nada para consumir (as quantidades deram zero).");
   await l.fechar();
   return { movimentoId: mov, repetido: false, faltas, usouGuardado };
 }
@@ -1188,26 +1242,6 @@ function somarPorItemEArea(linhas: readonly ItemDoConsumo[], exatas: readonly Fr
     .sort((a, b) => a.itemId - b.itemId || a.area.localeCompare(b.area));
 }
 
-/** O livre da área: em uso e guardado, sem bloqueio nem vencido. Só com o item travado (duas leituras). */
-async function livreDaArea(trx: Trx, itemId: number, area: AreaEstoque): Promise<bigint> {
-  return (await pedacos(trx, itemId, { area, local: "em_uso", modo: "livre" }))
-    .concat(await pedacos(trx, itemId, { area, local: "guardado", modo: "livre" }))
-    .reduce((a, b) => a + b.quantidade, 0n);
-}
-
-/**
- * O que não está à venda: o reservado por outros pedidos e (delivery sem reserva própria, RC-09) a margem online. Só com o
- * item travado; sem a trava, `fotoParaVenda`.
- */
-async function foraDaVenda(trx: Trx, itemId: number, area: AreaEstoque, reservas: NonNullable<DadosDoConsumo["reservas"]>): Promise<{ reservado: bigint; margem: bigint }> {
-  const reservado = await reservadoAtivo(trx, itemId, area, reservas.exceto);
-  // Margem do delivery (canal online é rígido, RC-09): vale também aqui, na transação do envio.
-  const margem = reservas.margemOnline
-    ? q4DoBanco((await sql<{ q: string }>`SELECT quantidade::text AS q FROM estoque_margem_online WHERE item_id = ${itemId} ORDER BY id DESC LIMIT 1`.execute(trx)).rows[0]?.q ?? "0")
-    : 0n;
-  return { reservado, margem };
-}
-
 /** A recusa da baixa por falta: o sinal em `dados` diz a quem chama que foi falta de saldo, sem ler o texto. */
 const recusaSemSaldo = (itens: readonly string[]) => new ErroDeRegra("conflito", `Sem saldo: ${itens.join("; ")}.`, { semSaldo: true });
 
@@ -1220,18 +1254,19 @@ function textoDaFalta(item: ItemTravado, area: AreaEstoque, precisa: bigint, ha:
 
 /**
  * A conferência cedo (`recusarSemTravar`): lê os itens sem `FOR UPDATE` e faz a mesma conta da parte travada. Faltou:
- * recusa já, com o mesmo texto. Não grava nada. Para cada item e área, o livre (em uso + guardado), o reservado e a
- * margem vêm de UMA instrução só (`fotoParaVenda`): um retrato só do banco, nunca metade de uma gravação de outra
+ * recusa já, com o mesmo texto. Não grava nada. O livre (em uso + guardado), o reservado e a margem de todos os itens
+ * vêm de UMA instrução só (`fotosParaVenda`): um retrato só do banco, nunca metade de uma gravação de outra
  * conexão. O retrato pode ser de um instante antes de quem está com a trava terminar (ex.: uma entrada sendo gravada);
  * por isso ela só RECUSA cedo: quem passa aqui é conferido de novo, com a trava, na baixa.
  */
 async function recusarSemTravar(trx: Trx, d: { itens: readonly ItemDoConsumo[]; reservas?: DadosDoConsumo["reservas"]; mostrarSaldo?: boolean }, ids: readonly number[], exatas: readonly Fracao[]): Promise<void> {
   const itens = await lerItens(trx, ids);
   const semSaldo: string[] = [];
-  for (const p of somarPorItemEArea(d.itens, exatas, ids, itens)) {
-    if (p.q === 0n) continue;
+  const pedidos = somarPorItemEArea(d.itens, exatas, ids, itens).filter((p) => p.q > 0n);
+  const fotos = await fotosParaVenda(trx, pedidos, { exceto: d.reservas?.exceto ?? null, margem: d.reservas?.margemOnline === true, cedo: true });
+  for (const p of pedidos) {
     const item = itens.get(p.itemId)!;
-    const f = await fotoParaVenda(trx, item.id, p.area, { exceto: d.reservas?.exceto ?? null, margem: d.reservas?.margemOnline === true, cedo: true });
+    const f = fotos.get(chaveDoPar(p))!;
     // Sem `reservas` (uso interno), a parte travada não desconta o reservado: aqui também não.
     const ha = d.reservas ? quantoHaParaVenda(f.livre, f.reservado, f.margem) : quantoHaParaVenda(f.livre, 0n, 0n);
     if (ha < p.q) semSaldo.push(textoDaFalta(item, p.area, p.q, ha, d.mostrarSaldo));
@@ -1244,13 +1279,17 @@ async function recusarSemTravar(trx: Trx, d: { itens: readonly ItemDoConsumo[]; 
  * (linhas automáticas) e gasta. Não mexe no valor. Devolve o que faltou e o que veio do guardado.
  */
 async function gastarDaArea(trx: Trx, l: Lancamento, itemId: number, area: AreaEstoque, q: bigint): Promise<{ falta: bigint; trazido: bigint }> {
-  const emUso = await pedacos(trx, itemId, { area, local: "em_uso", modo: "livre" });
+  const ler = (local: LocalDoEstoque) => pedacos(trx, itemId, { area, local, modo: "livre" });
+  return gastarDosPedacos(l, itemId, area, q, await ler("em_uso"), () => ler("guardado"));
+}
+
+/** `gastarDaArea` com o livre já lido (o guardado só é pedido se o em uso não bastar). */
+async function gastarDosPedacos(l: Lancamento, itemId: number, area: AreaEstoque, q: bigint, emUso: readonly Pedaco[], lerGuardado: () => readonly Pedaco[] | Promise<readonly Pedaco[]>): Promise<{ falta: bigint; trazido: bigint }> {
   const r1 = await l.tirar(itemId, emUso, q);
   let falta = q - r1.tirado;
   let trazido = 0n;
   if (falta > 0n) {
-    const guardado = await pedacos(trx, itemId, { area, local: "guardado", modo: "livre" });
-    const r2 = await l.tirar(itemId, guardado, falta, true);
+    const r2 = await l.tirar(itemId, await lerGuardado(), falta, true);
     for (const x of r2.de) {
       await l.mexer(itemId, x.p.loteId, area, "em_uso", false, x.q, true);
       await l.mexer(itemId, x.p.loteId, area, "em_uso", false, -x.q);
