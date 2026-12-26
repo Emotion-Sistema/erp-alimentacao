@@ -62,6 +62,7 @@ export * from "./clube-comanda";
 export * from "./clube-mesa";
 export * from "./loja-codigo-funcionario";
 export * from "./totens";
+export * from "./totem-pedido";
 export * from "./totem-conta";
 export * from "./funcionario-desconto";
 export * from "./loja-pagamento";

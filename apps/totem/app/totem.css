@@ -3,7 +3,8 @@
  * A tela é desenhada em 1080 x 1920 (em pé) e encaixada no aparelho por escala. Nenhuma cor fixa: os nomes curtos
  * abaixo são apelidos das variáveis do tema (packages/interface/src/tema.css), como no protótipo.
  */
-.totem {
+.totem,
+.parear {
   --fundo: var(--cor-fundo);
   --faixa: var(--cor-superficie);
   --cartao: var(--cor-cartao);
@@ -2380,4 +2381,55 @@ body {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* Pareamento do aparelho (PR T2a): tela simples, só para alguém da casa. */
+.parear {
+  height: 100%;
+  overflow: auto;
+  box-sizing: border-box;
+  font-family: var(--texto-f);
+  font-size: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 32px;
+  padding: 48px 24px;
+  background: var(--fundo);
+  color: var(--texto);
+}
+.parear__logo {
+  width: min(320px, 70vw);
+}
+.parear__form {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  width: min(560px, 100%);
+}
+.parear__campo {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-weight: 600;
+}
+.parear__campo input {
+  font: inherit;
+  font-size: 2rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  padding: 16px;
+  border-radius: 12px;
+  border: 2px solid var(--borda);
+  background: var(--cartao);
+  color: var(--texto);
+}
+.parear__erro {
+  color: var(--erro);
+  font-weight: 600;
+}
+.parear__ok {
+  font-size: 1.5rem;
+  font-weight: 700;
 }
