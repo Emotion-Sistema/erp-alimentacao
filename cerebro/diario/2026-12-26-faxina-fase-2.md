@@ -1,4 +1,4 @@
-# 2026-12-26: faxina do código, fase 2 (em andamento)
+# 2026-12-26: faxina do código, fase 2 (terminada)
 
 - Assunto da sessão: fazer as 44 melhorias "fazer" e os 16 defeitos do levantamento (`cerebro/frentes/faxina/levantamento.md`)
 - Branches: `fix/faxina-<n>-...` e `fix/faxina-defeito-<n>-...` (os `-v2` valem sobre os sem sufixo)
@@ -16,18 +16,24 @@ outro chat não é tocado: o item espera.
 - Defeito 7: só o aviso rápido foi consertado; o espaçamento das telas (12 ou 16 px) continua esperando o responsável.
 - Convênio depois de alguém ter pago: recusado com a mesma regra do desconto comum.
 
-## Onde está cada item (26/12, 06h de Brasília)
-- **Na `main`:** 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 19, 21, 22, 23, 24, 25, 26, 28, 29, 30, 31, 32, 34, 36, 38, 41, 42, 43, 44.
-- **Em PR nosso:** 4; em construção: 33 e sobras de 7, 13 e 19.
-- **Esperam o 486:** 20, 35, 37 e defeitos 1 e 5 (e a leitura de cookie do item 22, `cardapio-comum` do 9, `Mesa.tsx` da resposta atrasada).
-- **Esperam o 538:** 16 e 18 (worker parte 2), 27, 39, 40 e defeitos 10 a 14.
-- **Defeitos na `main`:** 2, 3, 4, 6, 7, 8, 9, 15 e quase todo o 16.
-- **Achados no caminho e já consertados:** a comanda que sumia da tela por até 10 s quando a resposta antiga chegava por último (13 telas,
-  PR 540 e 548), e quatro testes que caíam por acaso (endereço sorteado, comandas do Clube, Ctrl+C no kit de recuperação, número solto).
-- As "talvez" (45 a 73) não foram feitas.
+- Alertas de evento de pagamento inválido: no máximo 3 por pessoa a cada 6 horas.
+- Totem: a senha antiga aparece por 20 segundos, e só até 30 minutos depois do pagamento; depois disso, só o aviso "procure o caixa".
+- Item 40: sobrou uma ligação em círculo (loja-pagamento e pix); tirar pediria outro desenho. Item 35: o ganho medido foi pequeno.
+
+## Onde está cada item (fim, 26/12)
+- **Na `main`, do PR 488 em diante:** as 44 melhorias e os 16 defeitos. Os últimos: 553 (defeito 5, itens 35 e 37), 554 (16, 18, resto do defeito 16),
+  555 (39, 40), 556 (resposta atrasada na mesa), 557 (sobras de 9, 19, 22 e 38), 558 (defeito 1 e item 20), 561 (19, fiscal), 562 (27 e
+  defeitos 10 a 14, com os achados baixos da revisão).
+- **Falta uma linha:** o comentário em `papeis-regras.ts` (item 7), que está em PR do outro chat. O `validar` de `pedidos.ts` foi por último (PR 571).
+- **Achados no caminho e já consertados:** item que sumia da tela por resposta atrasada (13 telas da gestão e a mesa, PRs 540, 548 e 556); seis
+  testes que falhavam por acaso ou conferiam a coisa errada (endereço sorteado, comandas do Clube, Ctrl+C no kit de recuperação, texto do
+  worker, "Ligado" da entrega, nome de produto "Sem estoque" no cardápio do totem).
+- **Pagamento do totem:** seis rodadas de revisão e um segundo revisor no fim. A rodada depois do PR 538 achou pontos na conta errada (corrigido).
 
 ## Lições
 - `git stash` é compartilhado entre worktrees: proibido com trilhas em paralelo.
 - `pnpm tipos` abre 7 processos por vez: usar fila de comandos pesados com vários agentes.
 - Commit "esquecido": conferir a lista item por item antes de dizer que acabou (o 4 e o 33 quase ficaram).
 - O CI atrasa mais de uma hora com muitos PRs; PR só de `cerebro/` ou `docs/` também roda tudo.
+- Teste que procura uma palavra no texto inteiro da resposta quebra com dados de outros testes: conferir os nomes dos campos.
+- Depois de juntar um PR grande de outro chat, a revisão do nosso tem de ser refeita: o 538 mudou o risco do pagamento do totem.

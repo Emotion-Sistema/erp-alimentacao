@@ -2,10 +2,10 @@
 
 import { Etapas, ResumoMini, Topo } from "../comum";
 import { useTotem } from "../contexto";
+import { letrasParaEscrever } from "../../fonte/observacao";
 
 const FILAS = ["QWERTYUIOP", "ASDFGHJKLÇ", "ZXCVBNM"];
 const MAX_NOME = 20;
-const MAX_OBSERVACAO = 200;
 
 /** Primeira letra de cada palavra maiúscula, o resto minúscula (como no protótipo). */
 function teclar(valor: string, tecla: string, max: number): string {
@@ -44,14 +44,15 @@ function Teclado({ aoTeclar, ok, aoOk }: { aoTeclar: (t: string) => void; ok: st
 }
 
 /**
- * Nome para chamar (H4: opcional, aparece junto com a senha) ou, com `observacao`, a observação do item (até 200 letras),
- * que vai para a cozinha junto com ele.
+ * Nome para chamar (H4: opcional, aparece junto com a senha) ou, com `observacao`, a observação do item, que vai
+ * para a cozinha junto com ele (até 140 letras, contando os "Sem ..." marcados; a tela mostra quantas cabem).
  */
 export function TelaNome({ observacao = false }: { observacao?: boolean }) {
   const { nome, setNome, montagem, setMontagem, revisao, talheres, modo, ir, seguirParaPagar } = useTotem();
 
   if (observacao) {
     const valor = montagem?.observacao ?? "";
+    const maximo = letrasParaEscrever(montagem?.sem ?? []);
     return (
       <section className="tela" aria-label="Sua observação">
         <Topo />
@@ -70,11 +71,14 @@ export function TelaNome({ observacao = false }: { observacao?: boolean }) {
               <button type="button" className="link" onClick={() => ir("produto")}>
                 ‹ Voltar ao produto
               </button>
+              <span className="suave" role="status">
+                {valor.length >= maximo ? `Não cabe mais: ${maximo} letras` : `${valor.length} de ${maximo} letras`}
+              </span>
             </div>
           </div>
           <Teclado
             ok="Salvar"
-            aoTeclar={(t) => montagem && setMontagem({ ...montagem, observacao: teclar(valor, t, MAX_OBSERVACAO) })}
+            aoTeclar={(t) => montagem && setMontagem({ ...montagem, observacao: teclar(valor, t, maximo) })}
             aoOk={() => ir("produto")}
           />
         </div>
