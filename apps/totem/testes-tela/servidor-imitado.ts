@@ -1,0 +1,115 @@
+import { expect, type Page, type Route } from "@playwright/test";
+import { QUANDO } from "./ajudas";
+
+/**
+ * As telas com a fonte REAL (`?fonte=servidor`) e as respostas do servidor imitadas, com as mesmas regras do servidor de
+ * verdade no que a tela depende: a mesma chave devolve a mesma cobrança aberta e é recusada depois que ela acaba; cancelar
+ * uma cobrança já paga é recusado. (As regras de verdade estão nos testes com o PostgreSQL.)
+ */
+type Cobranca = { id: number; chave: string; estado: "aguardando" | "pago" | "vencido" | "cancelado" | "devolvido"; noBanco: "aberta" | "paga" };
+export class ServidorImitado {
+  aberta = true;
+  foraDoAr = false;
+  /** Erros que o próximo "revisar" devolve, um por vez. */
+  errosDaRevisao: { status: number; mensagem: string }[] = [];
+  /** O cancelar não chega ao servidor. */
+  cancelarSemRede = false;
+  /** Segura a resposta do "pagar" até soltar. */
+  segurarPagar: Promise<void> | null = null;
+  cobrancas: Cobranca[] = [];
+  pedidos: { rota: string; corpo: Record<string, unknown> | null }[] = [];
+
+  item = {
+    id: 1,
+    nome: "Cheddar",
+    categoria: { id: 1, nome: "Lanches", ordem: 1 },
+    precoCentavos: 3000,
+    situacao: "disponivel",
+    voltaAs: null,
+    escolhas: {
+      tamanhos: [],
+      combo: null,
+      grupos: [{ id: 5, nome: "Extra", minimo: 0, maximo: 1, itens: [{ id: 9, nome: "Bacon", precoCentavos: 500, maximoPorItem: 1, esgotado: false }] }],
+    },
+    alergenicos: { conferido: true, contem: [] as string[], tracos: [] as string[], opcionais: ["leite", "gluten"] },
+  };
+
+  constructor(readonly page: Page) {}
+
+  chamadas = (rota: string) => this.pedidos.filter((p) => p.rota === rota).length;
+  abertas = () => this.cobrancas.filter((c) => c.estado === "aguardando");
+  /** O cliente paga no aplicativo do banco. `confirmar`: o aviso do provedor já chegou ao servidor. */
+  pagarNoBanco({ confirmar = true } = {}) {
+    const c = this.cobrancas.at(-1)!;
+    c.noBanco = "paga";
+    if (confirmar) c.estado = "pago";
+  }
+
+  async abrir() {
+    await this.page.route("**/api/totem/**", (r) => this.responder(r));
+    await this.page.clock.install({ time: new Date(QUANDO.noite) });
+    await this.page.goto("/?fonte=servidor");
+  }
+
+  private async responder(r: Route): Promise<void> {
+    const rota = new URL(r.request().url()).pathname.replace("/api/totem/", "");
+    const corpo = r.request().postData() ? (r.request().postDataJSON() as Record<string, unknown>) : null;
+    this.pedidos.push({ rota: rota.replace(/\d+/, "N"), corpo });
+    const ok = (json: unknown) => r.fulfill({ json });
+    const erro = (status: number, mensagem: string) => r.fulfill({ status, json: { erro: status === 429 ? "bloqueado" : "conflito", mensagem } });
+    if (this.foraDoAr) return erro(500, "Algo deu errado. Chame o atendente, por favor.");
+    if (rota === "cardapio")
+      return ok({ loja: { aberta: this.aberta, texto: "", pagamento: true }, itens: [this.item], nomesDosAlergenicos: { leite: "Leite", gluten: "Glúten", soja: "Soja" } });
+    if (rota === "revisar") {
+      const e = this.errosDaRevisao.shift();
+      if (e) return erro(e.status, e.mensagem);
+      const itens = (corpo!.itens as { quantidade: number }[]).map((i) => ({ nome: "Cheddar", detalhe: [], quantidade: i.quantidade, totalCentavos: 3000 * i.quantidade, problema: null }));
+      const totalCentavos = itens.reduce((s, i) => s + i.totalCentavos, 0);
+      return ok({ itens, totalCentavos, unidades: itens.length, previsao: null, impedimentos: [], podePagar: true });
+    }
+    if (rota === "pagar") {
+      let c = this.cobrancas.find((x) => x.chave === corpo!.chave);
+      if (c && c.estado !== "aguardando") return erro(409, "Este pedido já foi feito. Recomece o pedido.");
+      if (!c) this.cobrancas.push((c = { id: this.cobrancas.length + 1, chave: String(corpo!.chave), estado: "aguardando", noBanco: "aberta" }));
+      await this.segurarPagar;
+      return ok({ cobrancaId: c.id, valorCentavos: corpo!.totalVistoCentavos, venceEm: new Date(Date.parse(QUANDO.noite) + 15 * 60_000).toISOString(), qrImagem: "data:image/gif;base64,R0lGODlhAQABAAAAACw=" });
+    }
+    const [, id, acao] = /^pagamento\/(\d+)(\/cancelar)?$/.exec(rota)!;
+    const c = this.cobrancas.find((x) => x.id === Number(id))!;
+    if (acao) {
+      if (this.cancelarSemRede) return r.abort();
+      if (c.noBanco === "paga") return erro(409, "O Pix deste pedido já foi pago: o pedido vai para a cozinha. Aguarde a confirmação na tela.");
+      if (c.estado === "aguardando") c.estado = "cancelado";
+    }
+    if (c.estado === "pago") return ok({ estado: "pago", pedidoId: 700 + c.id, senha: "047", pagoEm: QUANDO.noite, previsao: null });
+    if (c.estado === "devolvido") return ok({ estado: "devolvido", pedidoId: 700 + c.id });
+    return ok({ estado: c.estado });
+  }
+
+  /** Do descanso até a tela do Pix (para levar). */
+  async irAoPix() {
+    const { page } = this;
+    await this.irAoProduto();
+    await page.getByRole("button", { name: /^Adicionar · / }).click();
+    await page.getByRole("button", { name: /Ver pedido/ }).click();
+    await page.getByRole("button", { name: "Continuar" }).click();
+    await page.getByRole("button", { name: "Pular, só a senha" }).click();
+    await page.getByRole("button", { name: /^Pix/ }).click();
+    if (!this.segurarPagar) await expect(this.tela("Pague com Pix")).toBeVisible();
+  }
+  async irAoProduto() {
+    const { page } = this;
+    await page.getByRole("button", { name: "Toque para começar o seu pedido" }).click();
+    await page.getByRole("button", { name: /^Levar/ }).click();
+    await page.locator(".produto", { hasText: "Cheddar" }).first().click();
+    await expect(this.tela("Cheddar")).toBeVisible();
+  }
+  tela = (titulo: string) => this.page.getByRole("heading", { level: 1, name: titulo });
+  /** Passa o tempo da tela (consultas de 2 em 2 s), esperando as respostas de verdade no caminho. */
+  async passar(ms: number) {
+    for (let t = 0; t < ms; t += 1_000) {
+      await this.page.clock.runFor(1_000);
+      await this.page.waitForTimeout(20);
+    }
+  }
+}

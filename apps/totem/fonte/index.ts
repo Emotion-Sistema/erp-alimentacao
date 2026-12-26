@@ -1,7 +1,8 @@
 /**
  * Qual fonte de dados o totem usa. Padrão: a FICTÍCIA (exemplo, nada real), em desenvolvimento e nos testes de tela. Com
  * `NEXT_PUBLIC_TOTEM_FONTE=servidor` na montagem, a REAL (fonte/servidor.ts: as rotas /api/totem, que começam por
- * exigirTotem e usam o papel erp_totem). As telas não mudam. Veja o README do app.
+ * exigirTotem e usam o papel erp_totem). As telas não mudam. Veja o README do app. Na montagem de exemplo, `?fonte=servidor`
+ * no endereço abre as telas com a real (os testes de tela imitam as respostas); quem não é totem pareado vê "fora do ar".
  */
 import { criarFonteFicticia, opcoesDoEndereco } from "./ficticia";
 import type { FonteDoPainel } from "./painel";
@@ -12,7 +13,7 @@ import type { FonteDoTotem } from "./tipos";
 export type * from "./tipos";
 
 export function escolherFonte(busca: string): FonteDoTotem {
-  if (process.env.NEXT_PUBLIC_TOTEM_FONTE === "servidor") return criarFonteDoServidor();
+  if (process.env.NEXT_PUBLIC_TOTEM_FONTE === "servidor" || new URLSearchParams(busca).get("fonte") === "servidor") return criarFonteDoServidor();
   return criarFonteFicticia(opcoesDoEndereco(busca));
 }
 

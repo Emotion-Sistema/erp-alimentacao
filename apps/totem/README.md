@@ -43,7 +43,7 @@ Interface `FonteDoTotem` (tudo assíncrono; dinheiro em centavos inteiros):
 | `revisar(pedido)` | O servidor confere o pedido e devolve linhas, total, previsão e se pode pagar. `linhas` na mesma ordem de `itens` |
 | `pagarComPix(pedido, totalVisto)` | Gera a cobrança (QR, vence em 15 min). O total visto vai só para conferir |
 | `situacaoDoPagamento(id)` | `aguardando`, `pago` (com senha, previsão, comprovante e a mesa que ficou no pedido), `vencido` ou `devolvido`. Só a fonte confirma |
-| `cancelar(id)` | Recomeçar, Cancelar, inatividade |
+| `cancelar(id)` | Recomeçar, Cancelar, trocar a forma, inatividade. Depois, a tela pergunta `situacaoDoPagamento`: só segue se acabou sem pagamento |
 | `chamarAtendente(tela)` | Avisa a equipe (H25) |
 | `qrDaConta()` | "Tenho o app" (T3b, H11): QR de uso único, 2 min, só deste totem; o anterior deixa de valer |
 | `situacaoDaConta(codigoId)` | `aguardando` (o QR vale), `conectado` (SÓ primeiro nome e pontos, H15) ou `livre` |
@@ -55,7 +55,8 @@ Interface `FonteDoTotem` (tudo assíncrono; dinheiro em centavos inteiros):
 produtos e preços de exemplo do protótipo, alérgenos de exemplo, Pix que "paga" sozinho em 9 s. A tela mostra a marca
 "Dados de exemplo". Para revisar as telas (só na fictícia): `?horario=manha|almoco|tarde|noite` e
 `?simular=cheia,semrede,pixvence,devolucao,semmesas`. Lugares de exemplo: mesas 1 a 11 (a 9 é o Mesão) e a bancada;
-`semmesas` simula a unidade sem mesas nem bancada. Conta do app: o QR de exemplo "conecta" sozinho em 6 s como Ana, 320 pontos;
+`semmesas` simula a unidade sem mesas nem bancada. `?fonte=servidor` abre as telas com a fonte real (os testes
+`servidor-*.spec.ts` imitam as respostas). Conta do app: o QR de exemplo "conecta" sozinho em 6 s como Ana, 320 pontos;
 `?simular=appvence` (ninguém conecta: o QR vence em 2 min), `semclube` (sem pontos) e `celularsai` (o celular desconecta 20 s
 depois), `qrperdido` (o celular conecta sem a tela ver; ao pedir outro QR, a tela assume a conta).
 

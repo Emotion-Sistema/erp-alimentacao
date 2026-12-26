@@ -3,12 +3,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { escolherFonte } from "../fonte";
 import { iniciarBatimento } from "../fonte/batimento";
+import { ErroDoServidor } from "../fonte/servidor";
 import type {
   CardapioDoTotem,
   CobrancaPix,
   ContaNoTotem,
   Descanso as DadosDoDescanso,
   SituacaoDaConta,
+  SituacaoDoPagamento,
   FonteDoTotem,
   LugarNaLoja,
   MesaDoTotem,
@@ -103,8 +105,17 @@ export function Totem() {
   /** H78: a conta que chegou pelo QR e espera o "Sou eu" (só o primeiro nome). Até lá, não vale. */
   const [porConfirmar, setPorConfirmar] = useState<string | null>(null);
   const chave = useRef(0);
+  const telaRef = useRef<Tela>("descanso");
+  telaRef.current = tela;
+  /** A cobrança que ainda pode ser paga. Só sai daqui quando a fonte diz como ela acabou (DF1 e DF3 da faxina). */
   const cobrancaRef = useRef<CobrancaPix | null>(null);
-  cobrancaRef.current = cobranca;
+  const guardarCobranca = useCallback((c: CobrancaPix | null) => {
+    cobrancaRef.current = c;
+    setCobranca(c);
+  }, []);
+  const [encerrando, setEncerrando] = useState(false);
+  const encerrandoRef = useRef(false);
+  const pagandoRef = useRef(false);
   const contaRef = useRef<ContaNoTotem | null>(null);
   contaRef.current = conta;
   const cartaoRef = useRef<CartaoDoApp>(QR_FECHADO);
@@ -142,13 +153,13 @@ export function Totem() {
     setMesaDepois("cardapio");
     setMontagem(null);
     setFolha(null);
-    setCobranca(null);
+    guardarCobranca(null);
     setPago(null);
     setPedidoPago(null);
     setDevolucao(null);
     setJanela(null);
     setErro("");
-  }, []);
+  }, [guardarCobranca]);
 
   /**
    * H16: a conta sai do totem (e o QR aberto deixa de valer) ao tocar "Sair", por inatividade, ao cancelar e ao pagar. A
@@ -176,11 +187,61 @@ export function Totem() {
     if (fonte) void carregar(fonte);
   }, [fonte, carregar, zerarPedido, desconectar]);
 
-  const soltarCobranca = useCallback(() => {
+  /** A cobrança acabou, e a fonte disse como: paga (a senha), devolvida ou sem pagamento (só esquece). */
+  const concluirCobranca = useCallback(
+    (s: Exclude<SituacaoDoPagamento, { estado: "aguardando" }>) => {
+      guardarCobranca(null);
+      setErro("");
+      if (s.estado === "vencido") return;
+      setJanela(null);
+      setFolha(null);
+      if (s.estado === "pago") {
+        setPago(s);
+        desconectar("pagar");
+        setTela("pronto");
+      } else {
+        setDevolucao(s.numero);
+        setTela("devolucao");
+      }
+    },
+    [guardarCobranca, desconectar],
+  );
+
+  /**
+   * Antes de cancelar, recomeçar, trocar a forma ou gerar outro Pix: cancela a cobrança e pergunta como ela ficou. Verdadeiro
+   * só quando não há cobrança ou a fonte confirmou que ela acabou SEM pagamento. Já paga: a tela da senha. Paga mas ainda sem
+   * confirmar, ou sem resposta: fica no Pix, com o aviso (nunca "nada foi cobrado" sem saber; nunca duas cobranças).
+   */
+  const encerrarCobranca = useCallback(async (): Promise<boolean> => {
     const c = cobrancaRef.current;
-    if (c && fonte) void fonte.cancelar(c.id).catch(() => undefined);
-    setCobranca(null);
-  }, [fonte]);
+    if (!c || !fonte) return true;
+    if (encerrandoRef.current) return false;
+    encerrandoRef.current = true;
+    setEncerrando(true);
+    setErro("");
+    let aviso = "Não deu para cancelar agora. Tente de novo. Se você já pagou, espere a senha aqui.";
+    try {
+      await fonte.cancelar(c.id).catch((e) => {
+        // O servidor recusou cancelar: o Pix já foi pago e falta só a confirmação chegar.
+        if (e instanceof ErroDoServidor && e.status === 409) aviso = e.message;
+      });
+      const s = await fonte.situacaoDoPagamento(c.id).catch(() => null);
+      // A consulta de 2 em 2 segundos já tratou (pagou neste meio-tempo).
+      if (cobrancaRef.current !== c) return false;
+      if (s && s.estado !== "aguardando") {
+        concluirCobranca(s);
+        return s.estado === "vencido";
+      }
+      setErro(aviso);
+      setJanela(null);
+      setFolha(null);
+      if (telaRef.current !== "semrede") setTela("pix");
+      return false;
+    } finally {
+      encerrandoRef.current = false;
+      setEncerrando(false);
+    }
+  }, [fonte, concluirCobranca]);
 
   useEffect(() => {
     if (fonte) void carregar(fonte);
@@ -251,23 +312,19 @@ export function Totem() {
     return () => window.clearTimeout(t);
   }, [tela, voltarAoDescanso]);
 
-  // Pix: só a fonte (o provedor, na real) diz que foi pago. Nunca a tela.
+  // Pix: só a fonte (o provedor, na real) diz que foi pago. Nunca a tela. Pergunta enquanto houver cobrança aberta, mesmo que
+  // o cliente tenha saído da tela do Pix (ex.: tocou em "Tenho o app"): quem pagou sempre vê a senha.
   useEffect(() => {
-    if (tela !== "pix" || !cobranca || !fonte) return;
+    if (!cobranca || !fonte) return;
     let parar = false;
     const consultar = async () => {
       try {
         const s = await fonte.situacaoDoPagamento(cobranca.id);
-        if (parar) return;
-        if (s.estado === "pago") {
-          setPago(s);
-          desconectar("pagar");
-          setTela("pronto");
-        } else if (s.estado === "vencido") setTela("vencido");
-        else if (s.estado === "devolvido") {
-          setDevolucao(s.numero);
-          setTela("devolucao");
-        }
+        if (parar || s.estado === "aguardando") return;
+        // Cancelando: quem trata o fim sem pagamento é o próprio cancelar.
+        if (s.estado === "vencido" && encerrandoRef.current) return;
+        concluirCobranca(s);
+        if (s.estado === "vencido" && telaRef.current === "pix") setTela("vencido");
       } catch {
         // Sem resposta agora: tenta de novo na próxima volta.
       }
@@ -277,7 +334,7 @@ export function Totem() {
       parar = true;
       window.clearInterval(t);
     };
-  }, [tela, cobranca, fonte, desconectar]);
+  }, [cobranca, fonte, concluirCobranca]);
 
   // O QR da conta na tela: o celular conectou? Conectou: volta para "Onde você vai comer?" (H11), nunca pula a escolha.
   useEffect(() => {
@@ -367,10 +424,10 @@ export function Totem() {
     (t: Tela) => {
       setJanela(null);
       setFolha(null);
-      if (t === "descanso") return voltarAoDescanso();
+      if (t === "descanso") return void encerrarCobranca().then((livre) => livre && voltarAoDescanso());
       setTela(t);
     },
-    [voltarAoDescanso],
+    [voltarAoDescanso, encerrarCobranca],
   );
 
   if (!fonte)
@@ -478,25 +535,30 @@ export function Totem() {
     },
     fecharFolha: () => setFolha(null),
     cobranca,
+    encerrando,
     pagarComPix: async () => {
-      if (!revisao?.podePagar) return;
+      if (!revisao?.podePagar || pagandoRef.current) return;
+      pagandoRef.current = true;
       setErro("");
       try {
+        // Uma cobrança por vez: a que ficou aberta (o cliente saiu da tela do Pix) acaba antes, ou a tela mostra que foi paga.
+        if (!(await encerrarCobranca())) return;
         const c = await fonte.pagarComPix(pedido, revisao.totalCentavos);
-        setCobranca(c);
+        guardarCobranca(c);
         setPedidoPago(revisao);
         setTela("pix");
       } catch (e) {
         setErro(e instanceof Error ? e.message : "Não deu para gerar o Pix agora. Tente de novo ou pague no caixa.");
+      } finally {
+        pagandoRef.current = false;
       }
     },
-    trocarFormaDePagar: () => {
-      soltarCobranca();
-      setTela("pagamento");
+    trocarFormaDePagar: async () => {
+      if (await encerrarCobranca()) setTela("pagamento");
     },
     // "Cancelar pedido" (Pix) e "Recomeçar" (topo): a mesma coisa.
-    cancelarPedido: () => {
-      soltarCobranca();
+    cancelarPedido: async () => {
+      if (!(await encerrarCobranca())) return;
       desconectar("cancelar");
       zerarPedido();
       setTela("cancelado");
@@ -587,9 +649,8 @@ export function Totem() {
           {tela === "cancelado" && <TelaCancelado />}
           {tela === "semrede" && <TelaSemRede />}
           <Janelas
-            aoAcabarOTempo={() => {
-              soltarCobranca();
-              voltarAoDescanso("inatividade");
+            aoAcabarOTempo={async () => {
+              if (await encerrarCobranca()) voltarAoDescanso("inatividade");
             }}
           />
           {toast && (

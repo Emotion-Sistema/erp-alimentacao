@@ -100,6 +100,8 @@ export type ContextoDoTotem = {
   abrirFolha: (id: number) => void;
   fecharFolha: () => void;
   cobranca: CobrancaPix | null;
+  /** Cancelando a cobrança (esperando o servidor dizer se ela acabou ou já foi paga). */
+  encerrando: boolean;
   pagarComPix: () => Promise<void>;
   trocarFormaDePagar: () => void;
   /** "Cancelar pedido" e "Recomeçar". */

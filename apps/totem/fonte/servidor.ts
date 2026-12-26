@@ -187,6 +187,9 @@ export type OpcoesDaFonteDoServidor = {
   chave?: () => string;
 };
 
+/** Sem resposta nesse tempo, conta como sem rede (o "Pagar" espera o banco gerar o Pix: alguns segundos). */
+const ESPERA_DA_RESPOSTA_MS = 20_000;
+
 const chaveSorteada = () => {
   const bytes = new Uint8Array(24);
   crypto.getRandomValues(bytes);
@@ -197,8 +200,21 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
   const buscar = o.buscar ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
   const agora = o.agora ?? (() => Date.now());
   const novaChave = o.chave ?? chaveSorteada;
-  /** Uma chave por pedido da tela: o toque duplo e a tela recarregada no "Pagar" devolvem a mesma cobrança. */
-  const chaves = new WeakMap<PedidoDoTotem, string>();
+  /**
+   * Uma chave por pedido da tela: o toque duplo e o "Pagar" repetido devolvem a mesma cobrança. A chave só é trocada
+   * (`acabou`) depois de o SERVIDOR dizer que a cobrança dela acabou sem pagamento ("vencido" ou "cancelado"), ou recusar o
+   * "Pagar" (409) sem que esta tela tenha recebido cobrança nenhuma: nada foi gravado, ou o Pix não foi gerado; sem QR na
+   * tela, ninguém pagou. Sem resposta (rede, erro interno) ou já paga: a chave continua a mesma, e o servidor não cobra de novo.
+   */
+  type Tentativa = { chave: string; cobrancaId: string | null; acabou: boolean };
+  const tentativas = new WeakMap<PedidoDoTotem, Tentativa>();
+  const porCobranca = new Map<string, Tentativa>();
+  function anotar(cobrancaId: string, s: SituacaoNoServidorDoPix) {
+    const t = porCobranca.get(cobrancaId);
+    if (!t || (s.estado !== "vencido" && s.estado !== "cancelado")) return;
+    t.acabou = true;
+    porCobranca.delete(cobrancaId);
+  }
   let ultimoCardapio: { em: number; dados: CardapioNoServidor } | null = null;
   let ultimaPrevisao: PrevisaoDaCozinha = { faixa: "", minutos: 0 };
 
@@ -209,6 +225,9 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       body: corpo === undefined ? undefined : JSON.stringify(corpo),
       credentials: "same-origin",
       cache: "no-store",
+      signal: AbortSignal.timeout(ESPERA_DA_RESPOSTA_MS),
+    }).catch(() => {
+      throw new ErroDoServidor("sem_resposta", "Sem resposta agora. Tente de novo.", 0);
     });
     const dados = (await r.json().catch(() => null)) as (T & { erro?: string; mensagem?: string }) | null;
     if (!r.ok || !dados) throw new ErroDoServidor(dados?.erro ?? "interno", dados?.mensagem ?? "Algo deu errado. Chame o atendente, por favor.", r.status);
@@ -291,14 +310,25 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     },
 
     async pagarComPix(pedido: PedidoDoTotem, totalVistoCentavos: number): Promise<CobrancaPix> {
-      let chave = chaves.get(pedido);
-      if (!chave) chaves.set(pedido, (chave = novaChave()));
-      const c = await chamar<CobrancaNoServidor>("pagar", { ...pedidoParaOServidor(pedido), chave, totalVistoCentavos });
-      return { id: String(c.cobrancaId), valorCentavos: c.valorCentavos, venceEm: c.venceEm, qrImagem: c.qrImagem };
+      let t = tentativas.get(pedido);
+      if (!t || t.acabou) tentativas.set(pedido, (t = { chave: novaChave(), cobrancaId: null, acabou: false }));
+      let c: CobrancaNoServidor;
+      try {
+        c = await chamar<CobrancaNoServidor>("pagar", { ...pedidoParaOServidor(pedido), chave: t.chave, totalVistoCentavos });
+      } catch (e) {
+        if (t.cobrancaId === null && e instanceof ErroDoServidor && e.status === 409) t.acabou = true;
+        throw e;
+      }
+      const id = String(c.cobrancaId);
+      t.cobrancaId = id;
+      t.acabou = false;
+      porCobranca.set(id, t);
+      return { id, valorCentavos: c.valorCentavos, venceEm: c.venceEm, qrImagem: c.qrImagem };
     },
 
     async situacaoDoPagamento(cobrancaId: string): Promise<SituacaoDoPagamento> {
       const s = await chamar<SituacaoNoServidorDoPix>(`pagamento/${encodeURIComponent(cobrancaId)}`);
+      anotar(cobrancaId, s);
       switch (s.estado) {
         case "pago":
           return { estado: "pago", senha: s.senha, previsao: previsaoNaTela(s.previsao, agora()), pagoEm: s.pagoEm, comprovante: { notaQr: null, acompanharQr: null }, mesa: null };
@@ -312,7 +342,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     },
 
     async cancelar(cobrancaId: string | null): Promise<void> {
-      if (cobrancaId) await chamar(`pagamento/${encodeURIComponent(cobrancaId)}/cancelar`, {});
+      if (cobrancaId) anotar(cobrancaId, await chamar<SituacaoNoServidorDoPix>(`pagamento/${encodeURIComponent(cobrancaId)}/cancelar`, {}));
     },
 
     async chamarAtendente(): Promise<void> {
