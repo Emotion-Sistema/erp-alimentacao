@@ -155,7 +155,7 @@ describe("o caminho inteiro pelas rotas", () => {
     expect((await api.pagar(req("pagar", { metodo: "POST", corpo: corpoPagar, token: t.token, origem: "https://outro.site" }))).status).toBe(403);
     expect((await api.pagar(req("pagar", { metodo: "POST", corpo: JSON.stringify({ ...corpoPagar, observacao: "x".repeat(20_000) }), token: t.token }))).status).toBe(400);
     expect((await api.pagar(req("pagar", { metodo: "POST", corpo: "{quebrado", token: t.token }))).status).toBe(400);
-    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = ${corpoPagar.chave}`.execute(db)).rows[0]!.n).toBe(0);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = loja_chave_resumo(${corpoPagar.chave})`.execute(db)).rows[0]!.n).toBe(0);
     const r = await api.pagar(req("pagar", { metodo: "POST", corpo: corpoPagar, token: t.token }));
     expect(r.status).toBe(200);
     const cob = await dados(r);

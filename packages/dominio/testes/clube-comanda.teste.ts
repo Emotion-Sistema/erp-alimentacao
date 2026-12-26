@@ -197,6 +197,22 @@ async function membro(alergias: { alergenicos: string[]; outra: boolean } | null
   return c;
 }
 const codigo = async (c: Conta) => (await codigoDoClubeParaComanda(loja, c.segredo, {})).codigo;
+/**
+ * Códigos "errados" que com certeza não valem: nenhum código do Clube (ativo ou não) tem o mesmo resumo. Os de verdade são 6
+ * números sorteados e valem 5 minutos, e este arquivo deixa dezenas ativos (medido: 21 antes do M2). Um número fixo
+ * (200000 + i) às vezes era o código de verdade de um membro: a tentativa identificava o membro, as seguintes viam "já
+ * identificada" e a conta dos "inválidos" saía menor (CI do PR 469: 5 em vez de 10). Os arquivos rodam um de cada vez e
+ * nada sorteia código durante as rajadas.
+ */
+async function codigosErrados(quantos: number, desde: number): Promise<string[]> {
+  const existem = new Set((await sql<{ resumo: string }>`SELECT resumo FROM clube_codigo_comanda`.execute(db)).rows.map((x) => x.resumo));
+  const errados: string[] = [];
+  for (let c = desde; errados.length < quantos; c++) {
+    const numero = String(c % 1_000_000).padStart(6, "0");
+    if (!existem.has(resumoDoCodigoDoClube(numero))) errados.push(numero);
+  }
+  return errados;
+}
 /** As comandas abertas aqui (encerradas no fim: o banco de teste é o mesmo dos outros arquivos, e a lista dos pedidos abertos
  * de quem atende mostra no máximo 300). */
 const criadas: number[] = [];
@@ -287,7 +303,7 @@ describe("o código do Clube e a identificação na comanda (H98)", () => {
     const outra = await comanda();
     expect((await erroDe(identificarNaComanda(app, atendente, { pedidoId: outra, codigo: cod }))).message).toBe(CODIGO_INVALIDO);
     // Errado, vencido, já identificada.
-    expect((await erroDe(identificarNaComanda(app, atendente, { pedidoId: outra, codigo: "000000" }))).message).toBe(CODIGO_INVALIDO);
+    expect((await erroDe(identificarNaComanda(app, atendente, { pedidoId: outra, codigo: (await codigosErrados(1, 0))[0]! }))).message).toBe(CODIGO_INVALIDO);
     const velho = await codigo(m);
     await db.transaction().execute(async (trx) => {
       await sql`SET LOCAL session_replication_role = replica`.execute(trx);
@@ -338,7 +354,8 @@ describe("o código do Clube e a identificação na comanda (H98)", () => {
       const login = `comanda.at.${s}.${++n}`;
       await criarUsuario(db, socio, { cpf: cpfFicticio(), nome: `Atendente erro ${s}`, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
       const quem = await atorDoCargo(db, "atendente", login);
-      for (let i = 0; i < LIMITES_DA_COMANDA.errosPorPessoa10min; i++) expect((await erroDe(identificarNaComanda(app, quem, { pedidoId, codigo: String(100000 + i) }))).message).toBe(CODIGO_INVALIDO);
+      const errados = await codigosErrados(LIMITES_DA_COMANDA.errosPorPessoa10min, 100000);
+      for (const codigo of errados) expect((await erroDe(identificarNaComanda(app, quem, { pedidoId, codigo }))).message).toBe(CODIGO_INVALIDO);
       const m = await membro();
       return (await erroDe(identificarNaComanda(app, quem, { pedidoId, codigo: await codigo(m) }))).message;
     });
@@ -827,14 +844,14 @@ describe("revisão do PR 408", () => {
         const login = `comanda.raj.${s}.${++n}`;
         await criarUsuario(db, socio, { cpf: cpfFicticio(), nome: `Atendente rajada ${s}`, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
         const quem = await atorDoCargo(db, "atendente", login);
-        const r = await Promise.allSettled(
-          Array.from({ length: 40 }, (_, i) => identificarNaComanda(bancos[i % bancos.length]!, quem, { pedidoId, codigo: String(200000 + i) })),
-        );
+        const errados = await codigosErrados(40, 200000);
+        const r = await Promise.allSettled(errados.map((codigo, i) => identificarNaComanda(bancos[i % bancos.length]!, quem, { pedidoId, codigo })));
         return { quem, r };
       });
       const msgs = r.map((x) => (x.status === "rejected" ? (x.reason as Error).message : "passou"));
-      expect(msgs.filter((x) => x === CODIGO_INVALIDO)).toHaveLength(LIMITES_DA_COMANDA.errosPorPessoa10min);
-      expect(msgs.filter((x) => x === ERROS_DEMAIS)).toHaveLength(40 - LIMITES_DA_COMANDA.errosPorPessoa10min);
+      // Todas as respostas contadas (numa falha, aparece o que veio no lugar).
+      const contagem = (lista: string[]) => lista.reduce<Record<string, number>>((t, x) => ({ ...t, [x]: (t[x] ?? 0) + 1 }), {});
+      expect(contagem(msgs)).toEqual({ [CODIGO_INVALIDO]: LIMITES_DA_COMANDA.errosPorPessoa10min, [ERROS_DEMAIS]: 40 - LIMITES_DA_COMANDA.errosPorPessoa10min });
       // A auditoria tem só as 10 conferidas.
       expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE acao = 'clube.identificar_na_comanda' AND usuario_id = ${quem.usuarioId}`.execute(db)).rows[0]!.n).toBe(10);
     } finally {
@@ -864,7 +881,7 @@ describe("revisão do PR 408", () => {
         await zerar();
         await sql`INSERT INTO limite_tentativa (chave, janela, contagem) VALUES (${chave}, date_trunc('hour', now()), ${LIMITES_DA_COMANDA.errosPorUnidadeHora - 5})`.execute(db);
         const r = await Promise.allSettled(
-          Array.from({ length: 24 }, (_, i) => identificarNaComanda(bancos[i % bancos.length]!, pessoas[i % 3]!, { pedidoId, codigo: String(300000 + i) })),
+          (await codigosErrados(24, 300000)).map((codigo, i) => identificarNaComanda(bancos[i % bancos.length]!, pessoas[i % 3]!, { pedidoId, codigo })),
         );
         return { pessoas, r };
       });

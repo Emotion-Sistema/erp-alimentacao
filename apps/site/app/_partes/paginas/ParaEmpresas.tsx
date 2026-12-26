@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { SERVICOS_DE_EMPRESA, hojeNoFuso, type ServicoDeEmpresa } from "@erp/dominio/empresas";
 import type { ConteudoDe } from "@erp/dominio/site-cms";
 import { Casca } from "../../casca";
@@ -231,7 +230,6 @@ export function PaginaParaEmpresas({ site, c, busca }: { site: Site; c: Conteudo
               <p className="site-aviso">Na prévia o formulário não aparece. No site, ele fica aqui.</p>
             ) : (
               <FormularioDeOrcamento
-                chave={randomUUID()}
                 hoje={hojeNoFuso(FUSO_DA_LOJA)}
                 servicoInicial={servico}
                 pacoteInicial={pacote}

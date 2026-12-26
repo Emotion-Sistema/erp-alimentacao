@@ -4,7 +4,7 @@ import "./painel.css";
 
 export const metadata: Metadata = {
   title: "E-MOTION: senhas",
-  description: "Painel de retirada da E-MOTION: senhas em preparo e prontas.",
+  description: "Painel de senhas da E-MOTION: em preparo e prontas.",
 };
 
 /** Painel de retirada (T4): a TV da loja, deitada. Fora da busca (herda do app do totem). */
