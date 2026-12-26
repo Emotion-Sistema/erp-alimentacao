@@ -18,6 +18,8 @@ export class ServidorImitado {
   /** O totem foi revogado: toda rota recusa. */
   revogado = false;
   /** A conta do app no servidor: o celular "conecta" quando o teste muda aqui; o "Sou eu" confirma e o sair apaga. */
+  /** O banco não gera o Pix: o pedido foi gravado e cancelado, e a confirmação do celular já foi usada. */
+  semPix = false;
   /** O preço do Cheddar agora (o cardápio que a tela já leu não muda). */
   preco = 3000;
   conta: { primeiroNome: string; pontos: number; confirmada: boolean } | null = null;
@@ -130,6 +132,7 @@ export class ServidorImitado {
       const total = this.clube ? this.beneficios(corpo!, subtotal).total : subtotal;
       if (!c && total !== corpo!.totalVistoCentavos) return erro(409, `O total mudou para R$ ${(total / 100).toFixed(2).replace(".", ",")}. Confira o pedido e toque em Pagar de novo.`);
       if (!c && conf) conf.estado = "usada";
+      if (!c && this.semPix) return erro(409, "Não foi possível gerar o Pix agora. Tente de novo em alguns instantes. Nada foi cobrado.");
       if (!c) this.cobrancas.push((c = { id: this.cobrancas.length + 1, chave: String(corpo!.chave), estado: "aguardando", noBanco: "aberta", valor: Number(corpo!.totalVistoCentavos) }));
       await this.segurarPagar;
       if (this.perderPagar) return r.abort();

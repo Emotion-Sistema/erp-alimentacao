@@ -350,10 +350,11 @@ export function acoesDoPix({
         // Recusado: o servidor viu outra coisa (o preço mudou, um item acabou). Sem revisar de novo, a recusa se repetiria.
         if (e instanceof ErroDoServidor && e.status === 409) {
           setRecusas((n) => n + 1);
-          // A confirmação do celular não vale mais (o pedido mudou, venceu, já foi usada num Pix que não foi pago): a tela esquece.
-          if (/Confirmar no celular/.test(e.message)) esquecerConfirmacao();
+          // Com a confirmação do celular, ela não vale mais (o pedido mudou, venceu, já foi usada num Pix que não saiu ou não foi
+          // pago): a tela esquece, e a pessoa confirma de novo em vez de pagar o preço cheio sem perceber.
+          if (pedido.autorizacaoId) esquecerConfirmacao();
           // "Confira o pedido" (e o botão de confirmar) é em "Seu pedido", com o total certo: a pessoa vê antes de pagar de novo.
-          if (/Confirmar no celular|Confira o pedido/.test(e.message) && ["pagamento", "vencido"].includes(telaRef.current)) setTela("pedido");
+          if ((pedido.autorizacaoId || /Confira o pedido/.test(e.message)) && ["pagamento", "vencido"].includes(telaRef.current)) setTela("pedido");
         }
         setEsperandoADeAntes(e instanceof EsperandoACobrancaDeAntes);
         if (e instanceof FimDaCobrancaDeAntes) {
