@@ -21,6 +21,7 @@ import {
   abrirPedido,
   ambientePermiteEmissorSimulado,
   calcularConta,
+  cancelarItemEnviado,
   cancelarNotasPedidas,
   consultarNotasEmAberto,
   aplicarConvenio,
@@ -281,6 +282,36 @@ describe("o Pago pede a nota", () => {
     await rodarFiscal(db, emissor, RAPIDO);
     expect(Number((await sql<{ n: string }>`SELECT count(*)::text AS n FROM estoque_movimento`.execute(db)).rows[0]!.n)).toBe(depoisDoPedido);
     expect(depoisDoPedido).toBeGreaterThanOrEqual(movimentosAntes);
+  });
+
+  it("item cancelado: a nota leva só o que ficou na conta (sem, com um e com dois cancelamentos; o cancelado inteiro não vai), na ordem da conta", async () => {
+    const itens = [];
+    for (const [preco, quantidade, cancelar] of [
+      [1000, 3, []],
+      [700, 4, [1]],
+      [500, 6, [1, 2]],
+      [900, 2, [1, 1]],
+      [300, 1, []],
+    ] as [number, number, number[]][]) itens.push({ ...(await produto(preco)), preco, quantidade, cancelar });
+    const pedidoId = (await abrirPedido(db, atendente, { tipo: "balcao" })).pedidoId;
+    criados.push(pedidoId);
+    const lancados = [];
+    for (const i of itens) lancados.push(await lancarItem(db, atendente, { pedidoId, produtoId: i.id, quantidade: i.quantidade }));
+    await enviarRodada(db, atendente, { pedidoId, rodadaId: lancados[0]!.rodadaId });
+    for (const [k, i] of itens.entries())
+      for (const quantidade of i.cancelar)
+        await cancelarItemEnviado(db, supervisor, { pedidoId, pedidoItemId: lancados[k]!.itemId, quantidade, materialServe: true, motivoTipo: "outro", motivo: "Lançado a mais", chave: ch() });
+    const total = 3 * 1000 + 3 * 700 + 3 * 500 + 300;
+    expect((await receberPagamento(db, caixa, { pedidoId, forma: "dinheiro", valorCentavos: total, recebidoCentavos: total, chave: ch() })).quitada).toBe(true);
+    await tratarPedidosDeNota(db);
+    const venda = (await sql<{ venda: Record<string, unknown> }>`SELECT venda FROM fiscal_documento WHERE pedido_id = ${pedidoId}`.execute(db)).rows[0]!.venda;
+    const linha = (k: number, quantidade: number) => ({
+      produtoId: itens[k]!.id, produto: itens[k]!.nome, quantidade, unitarioCentavos: itens[k]!.preco, totalCentavos: itens[k]!.preco * quantidade, descontoCentavos: 0,
+    });
+    expect(venda).toMatchObject({ itensCentavos: total, descontoCentavos: 0, servicoCentavos: 0, entregaCentavos: 0, totalCentavos: total, pagamentos: [{ forma: "dinheiro", valorCentavos: total }] });
+    expect(venda.itens).toEqual([linha(0, 3), linha(1, 3), linha(2, 3), linha(4, 1)]);
+    await enviarNotasPendentes(db, emissor, RAPIDO);
+    expect(await situacao(pedidoId)).toBe("autorizada");
   });
 
   it("emissão desligada: o Pago não pede nota (e nada fica para trás para ser emitido depois)", async () => {
