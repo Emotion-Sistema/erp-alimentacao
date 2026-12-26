@@ -30,7 +30,8 @@ import {
   type ItemDoCardapio,
 } from "@erp/dominio";
 import { lerCookieDoCliente } from "./conta";
-import { conferirOrigem, corpoJson, ipDe, json, respostaDeErro } from "./http";
+import { conferirOrigem, corpoJson, ipDe, json, lerCookie, respostaDeErro } from "./http";
+import { MemoriaCurta } from "./memoria-curta";
 
 const PREFIXO = process.env.NODE_ENV === "production" ? "__Host-" : "";
 export const COOKIE_MESA = `${PREFIXO}erp_mesa`;
@@ -42,7 +43,7 @@ const CORPO_MAXIMO = 8 * 1024;
 let obterBanco: () => Banco = bancoDaLoja;
 export function usarBanco(fn: () => Banco) {
   obterBanco = fn;
-  cardapios.clear();
+  cardapios.limpar();
 }
 
 /**
@@ -52,39 +53,14 @@ export function usarBanco(fn: () => Banco) {
  * tela): a página pode mostrar por até esse tempo um item que acabou de esgotar, mas lançar e enviar conferem a venda de
  * novo no banco, na transação. Um por unidade (poucas); quem chega enquanto o cálculo anda espera o mesmo cálculo.
  */
-const cacheMs = () => {
-  const s = Number(process.env.LOJA_CACHE_SEGUNDOS ?? 5);
-  return Number.isFinite(s) && s >= 0 ? Math.min(s, 60) * 1000 : 5000;
-};
-const cardapios = new Map<number, { em: number; dados: Promise<ItemDoCardapio[]> }>();
+const cardapios = new MemoriaCurta<number, ItemDoCardapio[]>();
 let calcularCardapio: CardapioDaMesa = (db, unidadeId) => cardapioDaUnidade(db, unidadeId);
 /** Os testes trocam o cálculo (por exemplo, por um que conta quantas vezes calculou). */
 export function usarCalculoDoCardapio(fn: CardapioDaMesa) {
   calcularCardapio = fn;
-  cardapios.clear();
+  cardapios.limpar();
 }
-const cardapioGuardado: CardapioDaMesa = (db, unidadeId) => {
-  const prazo = cacheMs();
-  if (prazo === 0) return calcularCardapio(db, unidadeId);
-  const agora = Date.now();
-  const guardado = cardapios.get(unidadeId);
-  if (guardado && agora - guardado.em < prazo) return guardado.dados;
-  const dados = calcularCardapio(db, unidadeId);
-  cardapios.set(unidadeId, { em: agora, dados });
-  // Cálculo que falhou não fica guardado: a próxima leitura tenta de novo.
-  dados.catch(() => {
-    if (cardapios.get(unidadeId)?.dados === dados) cardapios.delete(unidadeId);
-  });
-  return dados;
-};
-
-function lerCookie(req: Request): string | null {
-  for (const parte of (req.headers.get("cookie") ?? "").split(";")) {
-    const [nome, ...valor] = parte.trim().split("=");
-    if (nome === COOKIE_MESA) return valor.join("=") || null;
-  }
-  return null;
-}
+const cardapioGuardado: CardapioDaMesa = (db, unidadeId) => cardapios.ler(unidadeId, () => calcularCardapio(db, unidadeId));
 
 const corpo = (req: Request) => corpoJson(req, CORPO_MAXIMO);
 const ip = ipDe;
@@ -163,7 +139,7 @@ function rota(acao: Acao, grupo: GrupoDaRota) {
       const { codigo } = await params;
       // Código fora do formato: 404 sem tocar no banco (B1), nem no contador do limite.
       exigirFormatoDoQr(codigo);
-      const segredo = lerCookie(req);
+      const segredo = lerCookie(req, COOKIE_MESA);
       const db = obterBanco();
       const quem = ip(req);
       const agora = relogioDoLimite();
