@@ -371,6 +371,19 @@ describe("casos do caixa que entram no lançamento", () => {
     expect(await doCaixa(ontem, hoje, "diferenca")).toEqual([doHoje[1]]);
     const anteontem = (await sql<{ d: string }>`SELECT to_char(${hoje}::date - 2, 'YYYY-MM-DD') AS d`.execute(db)).rows[0]!.d;
     expect(await doCaixa(anteontem, anteontem)).toEqual([]);
+    // Um caixa de um dia só, no meio de um período que começa antes e termina depois: entra inteiro.
+    const { ator: ator2, sessaoId: umDia } = await caixaAberto();
+    const p = await pedidoEnviado(700);
+    await receberPagamento(db, ator2, { pedidoId: p, forma: "pix", valorCentavos: 700, chave: ch() });
+    await recontarEnvelopesDoCaixa(db, gerente, (await fecharCaixa(db, ator2, { contado: { "5000": 2 }, deixado: {}, envelope: env(), chave: ch() })).sessaoId);
+    await lancarFechamento(db, umDia);
+    const [diaDele, antes, depois] = (
+      await sql<{ d: string }>`SELECT to_char(d + x, 'YYYY-MM-DD') AS d FROM (SELECT (em AT TIME ZONE 'America/Sao_Paulo')::date AS d FROM pedido_pagamento WHERE pedido_id = ${p}) q, unnest(ARRAY[0, -1, 1]) WITH ORDINALITY u(x, n) ORDER BY n`.execute(db)
+    ).rows.map((x) => x.d) as [string, string, string];
+    const doUmDia = async (de: string, ate: string) =>
+      (await origemDoFaturamento(db, financeiro, { de, ate, grupo: "recebido", sessaoId: umDia })).itens.map((i) => [i.competencia, i.tipo, i.pedidoId, i.valorCentavos]);
+    for (const [de, ate] of [[antes, depois], [antes, diaDele], [diaDele, depois], [diaDele, diaDele]] as const) expect(await doUmDia(de, ate), `${de} a ${ate}`).toEqual([[diaDele, "venda", p, 700]]);
+    for (const dia of [antes, depois]) expect(await doUmDia(dia, dia), dia).toEqual([]);
   });
 });
 
