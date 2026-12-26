@@ -18,8 +18,8 @@ decidir() {
   local arquivo quantos=0
   while IFS= read -r -d '' arquivo; do
     quantos=$((quantos + 1))
-    if [[ "$arquivo" == *$'\n'* || "$arquivo" == *..* || ! "$arquivo" =~ $TEXTO ]]; then echo "não é só texto: $arquivo" >&2; echo nao; return; fi
-    if [[ "$arquivo" =~ $LIDO_POR_TESTE ]]; then echo "um teste lê este arquivo: $arquivo" >&2; echo nao; return; fi
+    if [[ "$arquivo" == *$'\n'* || "$arquivo" == *..* || ! "$arquivo" =~ $TEXTO ]]; then echo "não é só texto: $(printf %q "$arquivo")" >&2; echo nao; return; fi
+    if [[ "$arquivo" =~ $LIDO_POR_TESTE ]]; then echo "um teste lê este arquivo: $(printf %q "$arquivo")" >&2; echo nao; return; fi
   done
   if [ "$quantos" = 0 ]; then echo "nenhum arquivo na lista: na dúvida, roda tudo" >&2; echo nao; return; fi
   echo "só texto ($quantos arquivo(s))" >&2
@@ -29,9 +29,18 @@ decidir() {
 if [ "${1:-}" = --lista ]; then decidir; exit 0; fi
 
 if [ "${GITHUB_EVENT_NAME:-}" != pull_request ]; then echo "não é PR (${GITHUB_EVENT_NAME:-sem evento}): roda tudo" >&2; echo nao; exit 0; fi
+# PR empilhado (a base é outro ramo): "só texto" valeria só para o pedaço de cima. Quando a base virasse a main, o CI não rodaria de
+# novo e o código do ramo de baixo entraria sem testes. Então roda tudo.
+if [ "${GITHUB_BASE_REF:-}" != main ]; then echo "a base do PR não é a main ($(printf %q "${GITHUB_BASE_REF:-}")): roda tudo" >&2; echo nao; exit 0; fi
 # No PR, o GitHub testa a junção do PR com a main: o primeiro pai é a main, o segundo é o PR. A diferença para o primeiro pai é
 # exatamente o que o PR muda. --no-renames: arquivo de código movido para docs/ aparece também no lugar de onde saiu.
 if ! git rev-parse --verify --quiet 'HEAD^2' >/dev/null; then echo "o commit não é a junção do PR: roda tudo" >&2; echo nao; exit 0; fi
-lista="$(mktemp)"; trap 'rm -f "$lista"' EXIT
-if ! git diff --name-only --no-renames -z 'HEAD^1' HEAD >"$lista"; then echo "não consegui comparar com a main: roda tudo" >&2; echo nao; exit 0; fi
+mudancas="$(mktemp)"; lista="$(mktemp)"; trap 'rm -f "$mudancas" "$lista"' EXIT
+if ! git diff --raw --no-abbrev --no-renames -z 'HEAD^1' HEAD >"$mudancas"; then echo "não consegui comparar com a main: roda tudo" >&2; echo nao; exit 0; fi
+# Cada mudança: ":modo-antes modo-depois resumo resumo letra" e o nome. Só arquivo comum (100644, 100755) ou nenhum (000000: criado
+# ou apagado) pode ser texto; link simbólico e submódulo com nome de texto, não.
+while IFS= read -r -d '' dados && IFS= read -r -d '' arquivo; do
+  if [[ ! "$dados" =~ ^:(000000|100644|100755)\ (000000|100644|100755)\  ]]; then echo "não é arquivo comum: $(printf %q "$arquivo")" >&2; echo nao; exit 0; fi
+  printf '%s\0' "$arquivo" >>"$lista"
+done <"$mudancas"
 decidir <"$lista"
