@@ -972,3 +972,7 @@ pontos uma vez) e o pago depois de vencer (sem ganho e sem devolver de novo).
 confere; o presente de desconto fica fora do totem por enquanto; o desconto do Clube também pede os 2 números; Pix que falha devolve
 os pontos da troca, mas não a confirmação). As outras hipóteses deste adendo seguem para o "ok".
 
+## Adendo (26/12/2026): desconto e pontos quando a internet cai ou o preço muda (faxina, depois dos PRs 562 e 567)
+Regras que o totem passou a garantir: (1) nunca gera cobrança de valor diferente do último total que a pessoa viu; se mudou, volta a "Seu pedido" com o valor novo e
+o motivo; (2) a conta que sai leva junto o prêmio escolhido e a confirmação; (3) os 2 números só aparecem para o pedido e a conta que os pediram; (4) a cobrança de um
+"Pagar" sem resposta acaba antes de o servidor dizer o saldo, para os pontos não ficarem presos; (5) estoque ocupado não gasta a confirmação do celular.
