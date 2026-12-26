@@ -74,3 +74,28 @@ test("caixa: início do turno", async ({ page }) => {
   await entrar(page, "caixa");
   await fotografar(page, "caixa", [{ nome: "caixa", caminho: "/caixa" }]);
 });
+
+// Aparelho liberado pelo QR do sócio (decisão 0075): Configurações, Aparelhos, Minha conta (o bloco "Liberar um aparelho
+// novo") e a tela de entrada (o botão "Tenho um código de liberação"), antes e depois, no claro e no escuro.
+// Só esta parte: FOTOS_LAYOUT=<pasta> pnpm teste:tela fotos-do-layout.spec.ts -g "aparelhos"
+test("aparelhos: Configurações, Minha conta e a entrada", async ({ page }) => {
+  await entrar(page, "gerente.geral", true);
+  await fotografar(page, "gerente.geral", [
+    { nome: "aparelhos", caminho: "/configuracoes?secao=aparelhos" },
+    { nome: "minha-conta-socio", caminho: "/minha-conta" },
+  ]);
+  // A entrada não tem sessão nem tema da pessoa: segue o tema do aparelho.
+  await page.context().clearCookies();
+  for (const tema of ["claro", "escuro"] as const) {
+    await page.emulateMedia({ colorScheme: tema === "claro" ? "light" : "dark" });
+    for (const t of TAMANHOS) {
+      await page.setViewportSize({ width: t.width, height: t.height });
+      await page.goto("/entrar");
+      await expect(page.getByRole("heading", { name: "Entrar", level: 1 })).toBeVisible();
+      await page.waitForLoadState("networkidle");
+      const pasta = join(PASTA!, t.nome);
+      mkdirSync(pasta, { recursive: true });
+      await page.screenshot({ path: join(pasta, `entrada-${tema}.png`) });
+    }
+  }
+});

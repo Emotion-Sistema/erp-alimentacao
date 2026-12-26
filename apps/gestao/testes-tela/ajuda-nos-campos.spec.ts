@@ -53,6 +53,17 @@ test("entrada (login) tem ajuda em todos os campos", async ({ page }) => {
   await semEstouroDeLargura(page);
 });
 
+test("aparelho liberado (decisão 0075): o código de liberação na entrada e em /liberar-aparelho tem ajuda", async ({ page }) => {
+  await page.goto("/entrar");
+  await page.getByTestId("tenho-codigo-de-liberacao").click();
+  await expect(page.getByTestId("codigo-de-liberacao")).toBeVisible();
+  await conferirAjuda(page, "entrar (código de liberação)", 1);
+  await page.goto("/liberar-aparelho");
+  await expect(page.getByTestId("codigo-de-liberacao")).toBeVisible();
+  await conferirAjuda(page, "liberar-aparelho", 1);
+  await semEstouroDeLargura(page);
+});
+
 test("segundo fator tem ajuda no campo do código", async ({ page }) => {
   zerarSegundoFator("administrador");
   await page.goto("/entrar");
@@ -428,6 +439,39 @@ test.describe("telas internas do administrador", () => {
     await formato.selectOption("por_bairro");
     await conferirAjuda(page, "configurações (motoboys, por bairro)", 3);
     await formato.selectOption("a_definir");
+  });
+
+  test("Aparelhos (Configurações, decisão 0075): nome deste aparelho, nome do aparelho novo, motivo de revogar, motivo e código de desligar", async ({ page }) => {
+    // Este navegador ainda não tem aparelho liberado: em preparação, o formulário "Liberar este aparelho".
+    await page.goto("/configuracoes?secao=aparelhos");
+    await expect(page.getByTestId("form-liberar-este")).toBeVisible();
+    await conferirAjuda(page, "configurações (aparelhos, liberar este)", 1);
+    await page.getByTestId("nome-deste-aparelho").fill(`Celular da ajuda ${Date.now().toString(36)}`);
+    await page.getByTestId("liberar-este-aparelho").click();
+    await expect(page.getByText("Este aparelho foi liberado")).toBeVisible();
+    // A gaveta do QR: o nome do aparelho novo.
+    await page.getByTestId("liberar-aparelho-novo").click();
+    await expect(page.getByTestId("nome-do-aparelho")).toBeVisible();
+    await conferirAjuda(page, "configurações (aparelhos, gaveta do QR)", 1);
+    await page.getByTestId("fechar-gaveta-qr").click();
+    await expect(page.getByTestId("gaveta-qr")).toHaveCount(0);
+    // Revogar: o motivo (o formulário só abre; nada é revogado).
+    const linha = page.getByTestId("lista-de-aparelhos").locator("li").first();
+    await linha.getByRole("button", { name: "Revogar" }).click();
+    await expect(linha.getByLabel("Por que revogar")).toBeVisible();
+    await conferirAjuda(page, "configurações (aparelhos, revogar)", 1);
+    await linha.getByRole("button", { name: "Cancelar" }).click();
+    // Desligar (só com a chave ligada): o motivo e o código do autenticador. A chave é ligada e desligada direto no banco
+    // (só no banco de tela), para os outros testes continuarem entrando só com a senha.
+    sql("INSERT INTO aparelho_portao (exigir, mudado_por, motivo) SELECT true, id, 'Teste da ajuda nos campos' FROM usuario WHERE login = 'administrador'");
+    try {
+      await page.reload();
+      await page.getByTestId("desligar-portao").click();
+      await expect(page.getByTestId("motivo-desligar")).toBeVisible();
+      await conferirAjuda(page, "configurações (aparelhos, desligar)", 2);
+    } finally {
+      sql("INSERT INTO aparelho_portao (exigir, mudado_por, motivo) SELECT false, id, 'Fim do teste da ajuda nos campos' FROM usuario WHERE login = 'administrador'");
+    }
   });
 
   test("exemplo abre e fecha, 'todos' vale para a tela e a escolha sobrevive ao recarregar", async ({ page }) => {
