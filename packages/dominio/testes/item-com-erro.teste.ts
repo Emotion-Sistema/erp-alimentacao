@@ -1,30 +1,24 @@
 /**
- * Um item com erro não segura os seguintes nas filas do worker (avisos da loja online e conta do funcionário acima do
- * limite; a vigia do caixa está em caixa-autorizacao.teste.ts). O erro é de um gatilho só do teste que recusa a PRIMEIRA
- * gravação (a contagem é uma sequência, que não volta atrás): não importa em que ordem os itens são tratados. Banco só
- * deste teste, com as linhas gravadas direto.
+ * Nas filas do worker, um item com erro não segura os seguintes, e o pedido de encerrar para entre um item e outro: avisos
+ * da loja online e da equipe, e conta do funcionário acima do limite (a vigia do caixa está em caixa-autorizacao.teste.ts;
+ * o Clube, em clube-campanhas.teste.ts). O erro é de um gatilho só do teste que recusa a PRIMEIRA gravação (a contagem é
+ * uma sequência, que não volta atrás): não importa em que ordem os itens são tratados. Banco só de cada teste, com as
+ * linhas gravadas direto.
  */
-import { createECDH } from "node:crypto";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
-import { avisarContasDosFuncionarios, chavesDoWebPush, type ChavesDoWebPush } from "../src/index";
+import { avisarContasDosFuncionarios } from "../src/index";
 import { prepararAvisos } from "../src/loja-avisos";
+import { rodarAvisosDaEquipe } from "../src/equipe-avisos-envio";
 import { rodarAvisosDaLoja } from "../src/loja-avisos-envio";
 import { bancoDeTeste, comBancoSoDoTeste } from "./apoio";
-import { aparelhoFalso } from "./servidor-de-push-falso";
+import { chavesNovas, pedidosPagosComAparelho, saidaNovaComAparelhos } from "./avisos-apoio";
 
 let db: Banco;
 beforeAll(() => {
   db = bancoDeTeste();
 });
 afterAll(() => db.destroy());
-
-function chavesNovas(): ChavesDoWebPush {
-  const e = createECDH("prime256v1");
-  e.generateKeys();
-  const r = chavesDoWebPush({ ERP_WEB_PUSH_CHAVE_PRIVADA: e.getPrivateKey().toString("base64url").padStart(43, "A"), ERP_WEB_PUSH_CONTATO: "mailto:avisos@exemplo.com" });
-  return r.chaves ?? chavesNovas();
-}
 
 /** A primeira gravação que casa com `quando` dá erro; as outras passam. */
 async function falharNaPrimeira(banco: Banco, tabela: string, quando: string) {
@@ -35,23 +29,6 @@ async function falharNaPrimeira(banco: Banco, tabela: string, quando: string) {
     CREATE TRIGGER zz_teste_falha BEFORE ${quando} EXECUTE FUNCTION teste_falha_${tabela}();`).execute(banco);
 }
 
-/** `quantos` pedidos online pagos, sem nada na cozinha (já "pronto" para entrega), cada um com um aparelho a avisar. */
-async function pedidosPagosComAparelho(banco: Banco, quantos: number) {
-  const unidade = (await sql<{ id: number }>`SELECT id FROM unidade ORDER BY id LIMIT 1`.execute(banco)).rows[0]!.id;
-  await banco.transaction().execute(async (trx) => {
-    await sql`SET LOCAL session_replication_role = replica`.execute(trx);
-    for (let id = 900001; id <= 900000 + quantos; id++) {
-      const { inscricao: a } = aparelhoFalso();
-      await sql`INSERT INTO pedido (id, unidade_id, tipo, canal, aberto_por) OVERRIDING SYSTEM VALUE VALUES (${id}, ${unidade}, 'retirada', 'delivery', 1)`.execute(trx);
-      await sql`INSERT INTO loja_pedido (id, pedido_id, chave, receber, bairro_id, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, total_centavos)
-        OVERRIDING SYSTEM VALUE VALUES (${id}, ${id}, ${`chave-${id}`}, 'entrega', 1, 1000, 0, 0, 1000)`.execute(trx);
-      await sql`INSERT INTO loja_pagamento (loja_pedido_id, forma, provedor, valor_centavos, estado, motivo, encerrado_em, id_pagamento, pago_em, valor_pago_centavos, txid, copia_e_cola, expira_em)
-        VALUES (${id}, 'pix', 'simulado', 1000, 'pago', 'pago', now(), ${`E${id}`}, now(), 1000, ${`TX${id}`}, 'copia-e-cola', now())`.execute(trx);
-      await sql`INSERT INTO loja_aviso_inscricao (id, loja_pedido_id, endpoint, p256dh, auth, endpoint_resumo, etapa_inicial)
-        OVERRIDING SYSTEM VALUE VALUES (${id}, ${id}, ${a.endpoint}, ${a.keys.p256dh}, ${a.keys.auth}, sha256(${`x${id}`}::bytea), 'aguardando')`.execute(trx);
-    }
-  });
-}
 const situacoes = async (banco: Banco) => (await sql<{ s: string }>`SELECT situacao AS s FROM loja_aviso_envio ORDER BY id`.execute(banco)).rows.map((x) => x.s);
 
 it("avisos da loja: a inscrição que dá erro ao preparar não segura as seguintes, e sai na volta seguinte (um aviso cada)", { timeout: 60_000 }, () =>
@@ -80,6 +57,38 @@ it("avisos da loja: o aviso que dá erro ao enviar não segura os outros da volt
     // O que falhou espera a vez dele (o prazo de quem pegou): a volta seguinte não manda nada de novo.
     expect(await rodarAvisosDaLoja(banco, chavesNovas(), { enviar })).toMatchObject({ enviados: 0, comErro: 0 });
     expect(enviados).toHaveLength(3);
+  }));
+
+const naoSairam = async (banco: Banco, tabela: string) =>
+  (await sql<{ tentativas: number; na_vez: boolean }>`SELECT tentativas, proxima_em <= clock_timestamp() AS na_vez FROM ${sql.table(tabela)} WHERE situacao = 'pendente'`.execute(banco)).rows;
+
+/** Um envio falso que, no primeiro aviso, recebe o pedido de encerrar o worker. */
+function encerrandoNoPrimeiro() {
+  const enviados: string[] = [];
+  return { enviados, parar: () => enviados.length >= 1, enviar: async (url: string) => (enviados.push(url), { status: 201 }) };
+}
+
+it("encerrar: o aviso da loja em andamento termina, os outros ficam pendentes e saem uma vez na próxima vida do worker", { timeout: 60_000 }, () =>
+  comBancoSoDoTeste(db, "encerraloja", async (banco) => {
+    await pedidosPagosComAparelho(banco, 3);
+    const e = encerrandoNoPrimeiro();
+    expect(await rodarAvisosDaLoja(banco, chavesNovas(), e)).toMatchObject({ criados: 3, enviados: 1 });
+    // Os que não saíram não foram pegos: sem gastar tentativa e sem esperar.
+    expect(await naoSairam(banco, "loja_aviso_envio")).toEqual(Array(2).fill({ tentativas: 0, na_vez: true }));
+    expect(await rodarAvisosDaLoja(banco, chavesNovas(), { enviar: e.enviar })).toMatchObject({ criados: 0, enviados: 2 });
+    expect(new Set(e.enviados).size).toBe(3);
+    expect(e.enviados).toHaveLength(3);
+  }));
+
+it("encerrar: o aviso da equipe em andamento termina, os outros ficam pendentes e saem uma vez na próxima vida do worker", { timeout: 60_000 }, () =>
+  comBancoSoDoTeste(db, "encerraequipe", async (banco) => {
+    await saidaNovaComAparelhos(banco, 3);
+    const e = encerrandoNoPrimeiro();
+    expect(await rodarAvisosDaEquipe(banco, chavesNovas(), e)).toMatchObject({ criados: 3, enviados: 1 });
+    expect(await naoSairam(banco, "equipe_aviso_envio")).toEqual(Array(2).fill({ tentativas: 0, na_vez: true }));
+    expect(await rodarAvisosDaEquipe(banco, chavesNovas(), { enviar: e.enviar })).toMatchObject({ criados: 0, enviados: 2 });
+    expect(new Set(e.enviados).size).toBe(3);
+    expect(e.enviados).toHaveLength(3);
   }));
 
 it("conta do funcionário acima do limite: o que dá erro não segura os outros, o erro sobe no fim, e cada um é avisado uma vez", { timeout: 60_000 }, () =>

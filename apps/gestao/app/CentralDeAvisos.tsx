@@ -11,7 +11,7 @@ import { chamar } from "./chamar";
 import { horaNaLoja } from "./formatar";
 import { LUGAR_DO_AVISO_DO_TURNO } from "./lugares-da-casca";
 import { usarConsultaPeriodica } from "./usar-consulta-periodica";
-import { usarOrdemDasLeituras } from "./usar-ordem-das-leituras";
+import { usarOrdemDasLeituras } from "@erp/interface/usar-ordem-das-leituras";
 
 /** Um aviso da caixa da pessoa (GET /api/avisos), como o servidor devolve. */
 export type AvisoDaCaixa = {

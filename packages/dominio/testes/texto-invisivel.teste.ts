@@ -5,7 +5,8 @@
  */
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { semControle, textoOpcional, validar } from "../src/loja-online-esquemas";
+import { semControle, textoOpcional } from "../src/loja-online-esquemas";
+import { validar } from "../src/validar";
 import { temCaractereInvisivel } from "../src/index";
 
 const aceitos = [

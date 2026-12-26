@@ -16,7 +16,7 @@ import { NOME_DO_LOCAL_DE_RETIRADA, type MinhasRetiradas, type RetiradaNaTela } 
 import { avisarComDoisBipes, conhecidosNaAba } from "./aviso-sonoro";
 import { chamar } from "./chamar";
 import { usarConsultaPeriodica } from "./usar-consulta-periodica";
-import { usarOrdemDasLeituras } from "./usar-ordem-das-leituras";
+import { usarOrdemDasLeituras } from "@erp/interface/usar-ordem-das-leituras";
 import "./retiradas.css";
 
 const A_CADA_MS = 3_000;

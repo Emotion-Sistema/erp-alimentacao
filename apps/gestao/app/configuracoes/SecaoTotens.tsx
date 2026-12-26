@@ -28,7 +28,7 @@ import { chamar } from "../chamar";
 import { AjudaRecolhida, BotaoExemplos, Campo } from "../Campo";
 import { formatarDataHora } from "../formatar";
 import { Bloco, ErroDaLeitura } from "./contexto";
-import { usarOrdemDasLeituras } from "../usar-ordem-das-leituras";
+import { usarOrdemDasLeituras } from "@erp/interface/usar-ordem-das-leituras";
 
 const SELO: Readonly<Record<SituacaoDoTotem, "ok" | "atencao" | "info" | "inativo">> = {
   pareado: "ok",

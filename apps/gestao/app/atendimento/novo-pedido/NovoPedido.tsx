@@ -44,7 +44,7 @@ import { ClientesDaMesa, ConferirCliente } from "./ClientesDaMesa";
 import { ClubeNaComanda } from "./ClubeNaComanda";
 import type { MembroNaMesa } from "@erp/dominio";
 import { EscolherItem, type ItemEscolhido } from "./EscolherItem";
-import { usarOrdemDasLeituras } from "../../usar-ordem-das-leituras";
+import { usarOrdemDasLeituras } from "@erp/interface/usar-ordem-das-leituras";
 
 /** Texto do selo de cada situação (nulo = sem selo). */
 export function textoDaSituacao(p: Pick<ItemDoCardapio, "situacao" | "voltaAs">): string | null {

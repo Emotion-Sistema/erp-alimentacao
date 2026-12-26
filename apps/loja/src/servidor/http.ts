@@ -94,6 +94,15 @@ export function conferirOrigem(req: Request, { exigir = false }: { exigir?: bool
   if (!host || host.toLowerCase() !== pedido.toLowerCase()) throw new ErroDeRegra("sem_permissao", "Requisição de outra origem recusada.");
 }
 
+/** O valor do primeiro cookie com este nome exato (o valor pode ter "="); sem ele ou vazio, nulo. */
+export function lerCookie(req: Request, cookie: string): string | null {
+  for (const parte of (req.headers.get("cookie") ?? "").split(";")) {
+    const [nome, ...valor] = parte.trim().split("=");
+    if (nome === cookie) return valor.join("=") || null;
+  }
+  return null;
+}
+
 /** Lê o corpo JSON com teto de bytes: recusa antes de ler (cabeçalho) e corta ao ler (quem mente ou manda em pedaços). */
 export async function corpoJson(req: Request, maximo: number): Promise<unknown> {
   const GRANDE = "Pedido grande demais.";

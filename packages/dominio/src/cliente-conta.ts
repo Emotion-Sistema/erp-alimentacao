@@ -46,8 +46,9 @@ import { reservarParaDevolver, reservarTentativa, resumoCurto, type ChaveDaTenta
 import { novoLinkDoPedidoDaConta, pedidosDaConta } from "./loja-acompanhar";
 import { encerrarAvisosDaConta } from "./loja-avisos";
 import { LINHAS_NO_CARRINHO, type EnderecoDeEntrega, type ItemNoCarrinho } from "./loja-online-comum";
-import { esquemaEmail, esquemaEndereco, esquemaItem, esquemaTelefone, id, texto, validar } from "./loja-online-esquemas";
+import { esquemaEmail, esquemaEndereco, esquemaItem, esquemaTelefone, id, texto } from "./loja-online-esquemas";
 import { FORMATO_DO_CODIGO_DA_LOJA, normalizarCodigoDaLoja } from "./loja-codigo-comum";
+import { validar } from "./validar";
 
 export * from "./cliente-conta-comum";
 export * from "./cliente-codigo-envio";

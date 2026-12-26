@@ -34,7 +34,7 @@ import { AreaDeTexto, BotaoExemplos, Selecao } from "../../Campo";
 import { horaNaLoja } from "../../formatar";
 import { AbasDeVisoes, CartaoQueAbre, CartoesDaLista, EstadoDaLista, ordenarLinhas, TabelaPadrao, usarCelular, type ColunaDaLista, type Ordem } from "../../lista-padrao";
 import { PrestacaoDeContas } from "./PrestacaoDeContas";
-import { usarOrdemDasLeituras } from "../../usar-ordem-das-leituras";
+import { usarOrdemDasLeituras } from "@erp/interface/usar-ordem-das-leituras";
 import "./motoboys.css";
 
 const A_CADA_MS = 5_000;

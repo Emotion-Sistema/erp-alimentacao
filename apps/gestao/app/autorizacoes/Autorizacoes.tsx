@@ -22,7 +22,7 @@ import type { PedidoDeAutorizacao } from "@erp/dominio/caixa";
 import { chamar } from "../chamar";
 import { formatarDataHora } from "../formatar";
 import { AbasDeVisoes, CartaoQueAbre, CartoesDaLista, EstadoDaLista, TopoDaLista } from "../lista-padrao";
-import { usarOrdemDasLeituras } from "../usar-ordem-das-leituras";
+import { usarOrdemDasLeituras } from "@erp/interface/usar-ordem-das-leituras";
 
 type SituacaoDoPedido = PedidoDeAutorizacao["situacao"];
 const NOME: Record<Exclude<SituacaoDoPedido, "esperando">, string> = {

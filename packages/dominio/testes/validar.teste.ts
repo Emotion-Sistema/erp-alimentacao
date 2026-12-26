@@ -9,9 +9,15 @@ import { z } from "zod";
 import {
   abrirContagem,
   cadastrarEmLote,
+  chamarPelaMesa,
   dividirConta,
+  entrarComCodigo,
   ErroDeRegra,
+  guardarNaContaDoCliente,
+  lancarPelaMesa,
   montarSaida,
+  mudarDadosDoCliente,
+  mudarPelaMesa,
   receberPotes,
   registrarEntrada,
   salvarFornecedor,
@@ -19,6 +25,7 @@ import {
   salvarModeloDeEmbalagem,
   salvarProduto,
   salvarSemanaDaUnidade,
+  trocarPontosPelaMesa,
   type Ator,
 } from "../src/index";
 import { validar as validarRepetindo } from "../src/estoque-esquemas";
@@ -51,6 +58,32 @@ describe("a conferência dos dados", () => {
   it("dado certo passa e volta como o formato manda (sem espaço em volta, sem campo a mais)", () => {
     const nome = z.object({ nome: z.string().trim() });
     for (const conferir of [validar, validarRepetindo]) expect(conferir(nome, { nome: " Ana ", outro: 1 })).toEqual({ nome: "Ana" });
+  });
+});
+
+describe("a mesa pelo QR e a conta do cliente (público): cada mensagem uma vez só, antes de olhar o código ou a conta", () => {
+  let db: Banco;
+  beforeAll(() => {
+    db = bancoDeTeste();
+  });
+  afterAll(() => db.destroy());
+
+  it.each<[string, (dados: unknown) => Promise<unknown>, unknown, string]>([
+    ["mesa: trocar pontos", (d) => trocarPontosPelaMesa(db, "x", "x", "x", d), { premioId: -0.5, pontosVistos: 0.5, chave: 1 }, "Prêmio não encontrado. Pontos inválidos. Chave inválida."],
+    ["mesa: marcar", (d) => lancarPelaMesa(db, "x", "x", d), { produtoId: "x", quantidade: 0, chave: "!" }, "Chave inválida. Produto não encontrado. Quantidade de 1 a 99."],
+    ["mesa: marcar com dois adicionais errados", (d) => lancarPelaMesa(db, "x", "x", d), { produtoId: 1, quantidade: 1, chave: "marcar-de-teste", escolha: { adicionais: [{}, {}] } }, "Adicional não encontrado. Quantidade do adicional inválida."],
+    ["mesa: mudar", (d) => mudarPelaMesa(db, "x", "x", d), { itemId: 1, quantidade: 0 }, "Quantidade de 1 a 99."],
+    ["mesa: chamar", (d) => chamarPelaMesa(db, "x", "x", d), {}, "Escolha o motivo."],
+    ["conta: guardar o carrinho", (d) => guardarNaContaDoCliente(db, "x", d), { carrinho: [{}, {}], endereco: { rua: 1 } }, "Rua: texto inválido. Número inválido. Bairro não encontrado. Produto não encontrado. Quantidade inválida."],
+    ["conta: nome e telefone", (d) => mudarDadosDoCliente(db, "x", d), { nome: "A", telefone: "1" }, "Nome: pelo menos 2 letras. Telefone: o DDD e o número (10 ou 11 números)."],
+    ["conta: entrar", (d) => entrarComCodigo(db, d, { ip: null, aparelho: null }), { email: "x", codigo: "1" }, "E-mail inválido: confira (ex.: nome@exemplo.com). O código tem 6 números."],
+  ])("%s", async (_, fn, dados, texto) => {
+    const e = await fn(dados).then(
+      () => null,
+      (x: unknown) => x,
+    );
+    expect(e).toBeInstanceOf(ErroDeRegra);
+    expect({ codigo: (e as ErroDeRegra).codigo, mensagem: (e as ErroDeRegra).message }).toEqual({ codigo: "dados_invalidos", mensagem: texto });
   });
 });
 
