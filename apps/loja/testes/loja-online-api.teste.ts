@@ -187,7 +187,8 @@ describe("API pública da loja online", () => {
     expect(c.bairros.find((b: { id: number }) => b.id === bairroId)).toEqual({ id: bairroId, nome: `Bairro API ${sufixo}`, taxaCentavos: 650, minutosEntrega: 20 });
     for (const k of chavesDe(c)) expect(k).not.toMatch(/custo|estoque|saldo|porcoes|usuario|login|^por$|ultima|ficha|margem|tempoPreparo|unidade|^ip$/i);
     // Nome ou login de funcionário: valor por valor, não texto na resposta inteira (o cardápio traz nomes de outros arquivos).
-    expect(dadosPessoaisNaResposta(c, { iguais: [gerente.nome, gerente.login] })).toEqual([]);
+    // A versão da foto (de produtos com foto de outros arquivos) é um pedaço do sha256: às vezes tem 11 dígitos seguidos.
+    expect(dadosPessoaisNaResposta(c, { iguais: [gerente.nome, gerente.login], chavesDeHash: ["versao"] })).toEqual([]);
   });
 
   it("revisar: o servidor faz a conta (preço do delivery x 2 + taxa do bairro)", async () => {
