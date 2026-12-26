@@ -260,11 +260,29 @@ describe("a prestação de contas no caixa: as entregas, sem valores (RC-14; RC-
     await entregue(m, x.entregas[1]!);
     await naoEntregue(m, x.entregas[2]!);
     const p = await porSaida(m, x.saidaId);
-    expect(p).toMatchObject({ entregues: 2, naoEntregues: 1, canceladas: 0, impedimento: null, dinheiro: { pagarNaEntrega: false, aReceberCentavos: 0 } });
-    expect(p.entregas.map((e) => e.resultado)).toEqual(["entregue", "entregue", "nao_entregue"]);
-    // Nada de valor na resposta do caixa (nem na tela inteira).
-    // O 700 (o valor da regra) como número; não o pedaço de uma hora ("05:50:27.700Z" fazia o teste falhar 1 vez em mil).
-    expect(JSON.stringify(p)).not.toMatch(/valor|pelaRegra|devido|(?<![.\d])700(?!\d)/);
+    // A resposta do caixa inteira, campo por campo: só as entregas, nenhum valor a pagar ao motoboy (nem o da regra, nem o total).
+    // Um campo a mais já falha. O 700 da regra não é procurado solto no texto: ele aparece por acaso no número de um pedido
+    // (CI de 26/12/2026) ou no pedaço de uma hora.
+    const hora = expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    const daEntrega = (i: number) => ({ entregaId: x.entregas[i], saidaId: x.saidaId, pedidoId: x.pedidos[i], rotulo: "Entrega: Dora", saiuEm: hora, fimEm: hora });
+    expect(p).toStrictEqual({
+      motoboyId: m.usuarioId,
+      motoboy: m.nome,
+      modo: "saida",
+      saidaId: x.saidaId,
+      entregas: [
+        { ...daEntrega(0), bairro: NOME_DO_BAIRRO, resultado: "entregue", motivo: null },
+        { ...daEntrega(1), bairro: NOME_DO_BAIRRO_2, resultado: "entregue", motivo: null },
+        { ...daEntrega(2), bairro: NOME_DO_BAIRRO, resultado: "nao_entregue", motivo: "Cliente ausente" },
+      ],
+      entregues: 2,
+      naoEntregues: 1,
+      canceladas: 0,
+      naRua: 0,
+      impedimento: null,
+      dinheiro: { pagarNaEntrega: false, aReceberCentavos: 0, recebimentos: [] },
+    });
+    // E nada de valor na tela inteira.
     expect(JSON.stringify(await verPrestacoes(db, caixa))).not.toMatch(/valor|pelaRegra|devido|Centavos/);
     const antes = await estadoDosPedidos(x.pedidos);
     const r = await fechar(caixa, p);

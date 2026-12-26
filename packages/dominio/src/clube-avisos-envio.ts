@@ -35,13 +35,13 @@ export function conteudoDaOferta(a: { id: string; tipo: "campanha" | "vencimento
   return { tipo: "clube", titulo: TITULO_DAS_OFERTAS, texto: textoDoVencimento(a.pontos ?? 0, diaNaLoja(a.vence_em ?? new Date(), fuso)), etiqueta: `clube:vencimento:${a.id}`, parar: a.descadastro };
 }
 
-/** Encerra o que não vale mais e limpa os dados dos aparelhos que pararam. */
+/** Encerra o que não vale mais e limpa os dados dos aparelhos que pararam (só relê quem ainda tem os dados: a já limpa tem fim). */
 export async function limparOfertasDoClube(db: Banco): Promise<{ encerradas: number; canceladas: number; limpas: number }> {
   const encerradas = await sql`
     INSERT INTO clube_ofertas_inscricao_fim (inscricao_id, motivo)
     SELECT i.id, CASE WHEN EXISTS (SELECT 1 FROM cliente_sessao s WHERE s.id = i.sessao_id AND s.encerrada_em IS NULL AND s.expira_em > now()) THEN 'ofertas_desligadas' ELSE 'saiu_da_conta' END
     FROM clube_ofertas_inscricao i
-    WHERE NOT EXISTS (SELECT 1 FROM clube_ofertas_inscricao_fim f WHERE f.inscricao_id = i.id)
+    WHERE i.limpa_em IS NULL AND NOT EXISTS (SELECT 1 FROM clube_ofertas_inscricao_fim f WHERE f.inscricao_id = i.id)
       AND (NOT clube_ofertas_inscricao_ativa(i.id) OR NOT clube_recebe_ofertas(i.conta_id))
     ON CONFLICT DO NOTHING`.execute(db);
   const canceladas = await sql`

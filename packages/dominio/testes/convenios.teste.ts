@@ -39,7 +39,9 @@ import {
   listarConvenios,
   quitarFatura,
   relatorioDoFechamento,
+  reais,
   receberPagamento,
+  resumoDasRegras,
   salvarCategoria,
   salvarConvenio,
   salvarPessoaDoConvenio,
@@ -186,6 +188,25 @@ afterAll(async () => {
 });
 
 describe("cadastro do convênio", () => {
+  it("o resumo das regras (histórico e auditoria) escreve o limite com 'R$' maiúsculo", async () => {
+    const limites: [RegrasDoConvenio["limite"], string][] = [
+      [null, "sem limite"],
+      [{ tipo: "valor", valor: 100000, periodo: "mes" }, `até ${reais(100000)} por mês, por pessoa`],
+      [{ tipo: "valor", valor: 5000, periodo: "dia" }, `até ${reais(5000)} por dia, por pessoa`],
+      [{ tipo: "quantidade", valor: 1, periodo: "dia" }, "até 1 compra por dia, por pessoa"],
+      [{ tipo: "quantidade", valor: 20, periodo: "mes" }, "até 20 compras por mês, por pessoa"],
+    ];
+    for (const [limite, texto] of limites) {
+      expect(resumoDasRegras(base({ limite }))).toBe(
+        `10% de desconto; todos os produtos, todos os dias; identificação: cpf; a pessoa paga na hora; ${texto}; salão (mesa), balcão, retirada`,
+      );
+    }
+    const c = await salvarConvenio(db, dono, { regras: base({ limite: { tipo: "valor", valor: 100000, periodo: "mes" } }) });
+    expect(c.historico[0]!.resumo).toContain("até R$ 1.000,00 por mês");
+    const auditado = await sql<{ regras: string }>`SELECT detalhes ->> 'regras' AS regras FROM auditoria WHERE acao = 'convenios.gerenciar' AND alvo_tipo = 'convenio' AND alvo_id = ${String(c.id)}`.execute(db);
+    expect(auditado.rows.map((x) => x.regras)).toEqual([c.historico[0]!.resumo]);
+  });
+
   it("sócios e administrador cadastram; gerente (não sócio), financeiro, caixa e supervisor são recusados e ficam na auditoria", async () => {
     const c = await salvarConvenio(db, admin, { regras: base({ cnpj: "11.222.333/0001-81" }) });
     expect(c).toMatchObject({ versao: 1, situacao: "vigente", cnpj: "11222333000181" });
@@ -431,6 +452,43 @@ describe("revisão: só a compra da pessoa, o que o gerente vê, tentativas em p
     expect((await erroDe(receberPagamento(db, caixa, { pedidoId: p, forma: "fatura_empresa", valorCentavos: 100, chave: ch() }))).message).toMatch(/Nada mais desta conta vai para a fatura/);
     // O limite de 1 compra por dia foi usado por esta compra.
     expect((await erroDe(aplicarConvenio(db, caixa, { pedidoId: await pedido([[3000, almoco]]), convenioId: id, identificacao: { cpf: CPF_MARIA }, chave: ch() }))).message).toMatch(/já usou 1 de 1 compra/);
+  });
+
+  it("depois de alguém ter pago: o convênio que deixaria a parte dele menor do que pagou é recusado e nada fica gravado; sem isso, entra", async () => {
+    const conv = await convenioCom(base({ desconto: { tipo: "porcento", porcento: 20 }, identificacao: "lista" }), [{ nome: "Beto Souza" }]);
+    const daMesa = async () => {
+      const { pedidoId } = await abrirPedido(db, atendente, { tipo: "balcao" });
+      criados.push(pedidoId);
+      const doCliente = async (cliente: string) => lancarItem(db, atendente, { pedidoId, produtoId: await produto(5000, almoco), quantidade: 1, cliente });
+      await doCliente("Ana");
+      const { itemId, rodadaId } = await doCliente("Beto");
+      await enviarRodada(db, atendente, { pedidoId, rodadaId });
+      return { pedidoId, doBeto: itemId };
+    };
+    const pagar = (pedidoId: number, pagador: string, valorCentavos: number) =>
+      receberPagamento(db, caixa, { pedidoId, forma: "dinheiro", valorCentavos, recebidoCentavos: valorCentavos, pagador, chave: ch() });
+    const convenio = (p: { pedidoId: number; doBeto: number }) =>
+      aplicarConvenio(db, caixa, { pedidoId: p.pedidoId, convenioId: conv, identificacao: { nome: "Beto Souza" }, itens: [{ itemId: p.doBeto, quantidade: 1 }], chave: ch() });
+    const gravado = async (pedidoId: number) =>
+      (await sql<{ descontos: number; auditoria: number }>`SELECT (SELECT count(*)::int FROM pedido_desconto WHERE pedido_id = ${pedidoId}) AS descontos,
+        (SELECT count(*)::int FROM auditoria WHERE alvo_tipo = 'pedido' AND alvo_id = ${String(pedidoId)} AND detalhes ->> 'operacao' = 'desconto_convenio') AS auditoria`.execute(db)).rows[0]!;
+
+    // A Ana pagou a parte dela inteira (R$ 50,00): com R$ 10,00 de convênio repartidos na conta, a parte dela cairia para R$ 45,00.
+    const paga = await daMesa();
+    await pagar(paga.pedidoId, "Ana", 5000);
+    const e = await erroDe(convenio(paga));
+    expect([e.codigo, e.message]).toEqual(["conflito", `Ana já pagou ${reais(5000)}: com este desconto a parte dele ficaria menor. Estorne antes.`]);
+    expect(await gravado(paga.pedidoId)).toEqual({ descontos: 0, auditoria: 0 });
+    expect(await calcularConta(db, paga.pedidoId)).toMatchObject({ desconto: null, totalCentavos: 10000, pagoCentavos: 5000 });
+    // A mesma conta do desconto comum, a mesma recusa, com a mesma mensagem.
+    const comum = await erroDe(aplicarDesconto(db, caixa, { pedidoId: paga.pedidoId, tipo: "valor", valorCentavos: 1000, motivo: "Mesma conta", autorizacao: sup, chave: ch() }));
+    expect(comum.message).toBe(e.message);
+
+    // Quem pagou menos do que a parte que sobra não impede; sem ninguém pago, também não.
+    const emParte = await daMesa();
+    await pagar(emParte.pedidoId, "Ana", 4500);
+    expect(await convenio(emParte)).toMatchObject({ totalCentavos: 9000, saldoCentavos: 4500 });
+    expect(await convenio(await daMesa())).toMatchObject({ totalCentavos: 9000, saldoCentavos: 9000 });
   });
 
   it("cancelar item marcado (inteiro ou parte) depois de pagar na fatura é recusado; item de outra pessoa, não", async () => {

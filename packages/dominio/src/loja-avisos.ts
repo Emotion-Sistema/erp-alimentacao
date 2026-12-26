@@ -352,14 +352,15 @@ const semFim = sql`NOT EXISTS (SELECT 1 FROM loja_aviso_inscricao_fim f WHERE f.
 
 /**
  * Encerra as inscrições cujo link venceu ou cuja sessão da conta terminou, marca os avisos pendentes delas como "sem
- * inscrição" e apaga o endereço e as chaves do aparelho de toda inscrição terminada. `agora` só nos testes.
+ * inscrição" e apaga o endereço e as chaves do aparelho de toda inscrição terminada. Roda a cada 5 s: só olha as que ainda
+ * têm os dados do aparelho (o índice parcial `limpa_em IS NULL`); a já limpa sempre tem fim. `agora` só nos testes.
  */
 export async function encerrarELimparAvisos(db: Banco, agora: Date | null = null): Promise<{ encerradas: number; limpas: number }> {
   const venceu = await sql`
     INSERT INTO loja_aviso_inscricao_fim (inscricao_id, motivo)
     SELECT i.id, CASE WHEN ${sessaoVale} THEN 'link_vencido' ELSE 'saiu_da_conta' END
     FROM loja_aviso_inscricao i JOIN loja_pedido o ON o.id = i.loja_pedido_id
-    WHERE ${semFim} AND (NOT ${linkVale(agora)} OR NOT ${sessaoVale})
+    WHERE i.limpa_em IS NULL AND ${semFim} AND (NOT ${linkVale(agora)} OR NOT ${sessaoVale})
     ON CONFLICT DO NOTHING`.execute(db);
   await sql`
     UPDATE loja_aviso_envio e SET situacao = 'sem_inscricao', terminado_em = clock_timestamp()
