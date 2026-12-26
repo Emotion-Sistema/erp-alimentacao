@@ -128,6 +128,28 @@ describe("pareamento pela rota (T1a)", () => {
   });
 });
 
+/** Defeito 16 da faxina: com IPv6, uma pessoa trocava de endereço a cada tentativa e chegava sozinha ao teto de todos. */
+describe("o endereço que conta no limite do pareamento", () => {
+  const tentar = (ip: string) => api.parear(req("parear", { metodo: "POST", corpo: { codigo: "ABCDEFGHJK" }, ip }));
+
+  it("IPv6 conta pela faixa /64: a 11ª tentativa da mesma faixa é bloqueada, outra faixa segue", async () => {
+    await zerarJanelaDoTotem(db);
+    api.usarBanco(() => totemDb);
+    const status: number[] = [];
+    for (let i = 1; i <= 11; i++) status.push((await tentar(`2001:db8:7:1:${i.toString(16)}::9`)).status);
+    expect(status).toEqual([...Array(10).fill(403), 429]);
+    expect((await tentar("2001:db8:7:2::9")).status).toBe(403);
+    await zerarJanelaDoTotem(db);
+  });
+
+  it("IPv4 escrito como IPv6 conta um por um (nunca todos na mesma faixa)", async () => {
+    await zerarJanelaDoTotem(db);
+    api.usarBanco(() => totemDb);
+    for (let i = 1; i <= 12; i++) expect((await tentar(`::ffff:198.51.100.${i}`)).status).toBe(403);
+    await zerarJanelaDoTotem(db);
+  });
+});
+
 describe("toda rota começa por exigirTotem", () => {
   it("sem cookie e com token inventado: 401 em todas, e a recusa fica na auditoria", async () => {
     const antes = Number((await sql<{ n: string }>`SELECT count(*) AS n FROM auditoria WHERE acao = 'totem.acesso'`.execute(db)).rows[0]!.n);

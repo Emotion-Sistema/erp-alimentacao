@@ -55,18 +55,20 @@ export class LimitePorMinuto {
 
 // ---------------------------------------------------------------- o endereço que conta no limite (loja e totem)
 
-/** IPv4 como veio; IPv4 escrito como IPv6 ("::ffff:203.0.113.9") conta como o IPv4; IPv6 pela faixa /64. */
-export function enderecoDoLimite(ip: string): string {
+/** IPv4 como veio; IPv4 escrito como IPv6 ("::ffff:203.0.113.9") conta como o IPv4; IPv6 pela faixa /64 (ou /56). */
+export function enderecoDoLimite(ip: string, faixa: 64 | 56 = 64): string {
   const mapeado = /^(?:0{0,4}:){0,5}:?ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(ip.trim());
   if (mapeado) return mapeado[1]!;
-  return ip.includes(":") ? blocoV6(ip) : ip;
+  return ip.includes(":") ? blocoV6(ip, faixa) : ip;
 }
 
-/** Os 4 primeiros grupos (/64) de um IPv6, já expandindo o "::". */
-export function blocoV6(ip: string): string {
+/** Os 4 primeiros grupos (/64) de um IPv6, já expandindo o "::"; com 56, o 4º grupo fica só com os 2 primeiros dígitos. */
+export function blocoV6(ip: string, faixa: 64 | 56 = 64): string {
   const [esq = "", dir] = ip.toLowerCase().split("::");
   const a = esq ? esq.split(":") : [];
   const b = dir !== undefined && dir !== "" ? dir.split(":") : [];
   const meio = dir !== undefined ? Array(Math.max(0, 8 - a.length - b.length)).fill("0") : [];
-  return [...a, ...meio, ...b].slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":") + "::/64";
+  const g = [...a, ...meio, ...b].slice(0, 4);
+  if (faixa === 56) g[3] = `${(g[3] ?? "0").padStart(4, "0").slice(0, 2)}00`;
+  return g.map((x) => x.replace(/^0+(?=.)/, "")).join(":") + `::/${faixa}`;
 }
