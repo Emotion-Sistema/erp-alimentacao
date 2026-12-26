@@ -4,9 +4,13 @@
  * perguntas que os usavam continuam lendo por índice, na mesma ordem. Só dados fictícios.
  */
 import { describe, expect, it } from "vitest";
-import { bancoDaMigracao } from "./apoio";
+import { reverterUltima } from "../src/index";
+import { bancoDaMigracao, calado } from "./apoio";
 
-const { c, q, idaSoDela, volta } = bancoDaMigracao("0148");
+const { URL: url, c, q, idaSoDela } = bancoDaMigracao("0148");
+
+/** Depois de `idaSoDela` (as migrações de depois já voltaram). */
+const voltaSoDela = async () => expect(await reverterUltima(url, calado)).toBe("0148");
 
 /** O índice que sai e o que fica fazendo o trabalho dele. */
 const SAEM = {
@@ -50,7 +54,7 @@ describe("migração 0148", () => {
     const sem = new Map([...antes].filter(([nome]) => !(nome in SAEM)));
     await idaSoDela();
     expect(await indices()).toEqual(sem);
-    await volta();
+    await voltaSoDela();
     expect(await indices()).toEqual(antes);
     await idaSoDela();
     expect(await indices()).toEqual(sem);
