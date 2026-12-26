@@ -258,7 +258,7 @@ export const PERMISSOES_DAS_TABELAS = `
       totem_acesso_recusado(text, integer, text) FROM erp_app, erp_worker;
     -- Migração 0123: dar a senha do dia é só do gatilho (ninguém chama); ler a senha do próprio pedido é só do totem.
     REVOKE EXECUTE ON FUNCTION pedido_senha_dar(integer, timestamptz), totem_senha_do_pedido(text, integer) FROM erp_app, erp_worker;
-    -- Migração 0142 (H130 a H137): ler a senha do pedido pelo link (o "Acompanhe" do app) é só da loja (FUNCOES_DA_LOJA).
+    -- Migração 0145 (H130 a H137): ler a senha do pedido pelo link (o "Acompanhe" do app) é só da loja (FUNCOES_DA_LOJA).
     REVOKE EXECUTE ON FUNCTION loja_senha_do_pedido(bytea) FROM erp_app, erp_worker;
     -- Migração 0121: a batida é só do papel do totem (FUNCOES_DO_TOTEM); a vigia do sinal (sem parâmetro), só do worker; a
     -- regra com o instante (totem_sinal_vigiar_em), de nenhum papel (revisão do PR 440, B1: só a vigia e os testes, como dono).
@@ -547,7 +547,7 @@ export const FUNCOES_DA_LOJA: string[] = [
   // Pagar na entrega (migração 0110, revisão do PR 414, M2): se a conta ou o telefone está suspenso (SECURITY DEFINER, estreita:
   // só um sim ou não; a loja não lê os pedidos de outras contas nem as liberações dos sócios).
   "loja_na_entrega_suspensa(integer, text)",
-  // A senha do dia do pedido do app para retirar (migração 0142, H130 a H137): o "Acompanhe" do celular. Pelo resumo do link
+  // A senha do dia do pedido do app para retirar (migração 0145, H130 a H137): o "Acompanhe" do celular. Pelo resumo do link
   // que a página já achou; só o número, só o pedido online (SECURITY DEFINER, estreita). A loja continua sem ler pedido_senha.
   "loja_senha_do_pedido(bytea)",
   // As fotos do cardápio online (migração 0096): a visão loja_foto lê a site_produto_publico (os produtos que o site mostra),

@@ -17,14 +17,14 @@ export const ORIGEM_DO_PEDIDO = sql<string>`(CASE
   ELSE p.tipo END)`;
 
 /**
- * O número da senha do dia do pedido `p` (o totem e o app para retirar, migrações 0123 e 0142; nulo sem senha), pedaço de
+ * O número da senha do dia do pedido `p` (o totem e o app para retirar, migrações 0123 e 0145; nulo sem senha), pedaço de
  * SQL como a origem. O texto ("047") é do `textoDaSenha` (o `lpad` do PostgreSQL corta o número de 4 algarismos).
  */
 export const SENHA_DO_PEDIDO = sql<number | null>`(SELECT s.numero FROM pedido_senha s WHERE s.pedido_id = p.id)`;
 
 /**
  * A senha do dia de um pedido ("047"), para as telas internas (gestão, estação, painel de retirada do T4). Só lê: quem DÁ a
- * senha é o banco, na confirmação do pagamento do totem ou do app para retirar (migrações 0123 e 0142). Nula sem senha
+ * senha é o banco, na confirmação do pagamento do totem ou do app para retirar (migrações 0123 e 0145). Nula sem senha
  * (delivery, pedido da equipe, ou ainda não pago). SEM conferência de permissão: chame só depois de conferir quem pede e o
  * pedido, com o papel da gestão (os papéis públicos não leem a tabela; o totem lê a do próprio pedido pela função
  * `totem_senha_do_pedido`, depois do `exigirTotem` e da cobrança do aparelho, em `situacaoNoTotem`; a loja, a do pedido do

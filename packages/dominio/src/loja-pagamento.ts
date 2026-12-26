@@ -983,7 +983,7 @@ export async function verPedidoOnline(
   // Rua, número e complemento: no pedido de convidado, para quem tem o link; no pedido da conta, só para a conta dona
   // (decisão 0068, resposta de 18/12/2026). Os outros veem o bairro.
   const mostraEndereco = o.conta_id === null || (typeof opcoes.contaId === "number" && opcoes.contaId === o.conta_id);
-  // A senha do dia (migração 0142, H130 a H137): só o pedido para retirar, já pago pelo provedor (antes, ele não tem senha e
+  // A senha do dia (migração 0145, H130 a H137): só o pedido para retirar, já pago pelo provedor (antes, ele não tem senha e
   // nem pergunta). A loja não lê a tabela das senhas: só a deste link, pela função estreita.
   const numeroDaSenha =
     situacao === "pago" && o.receber === "retirada"

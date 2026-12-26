@@ -261,7 +261,7 @@ describe("o endereço do pedido da conta só para a conta dona (decisão 0068, r
   });
 });
 
-describe("a senha do dia no Acompanhe (decisão 0066, H130 a H137; migração 0142)", () => {
+describe("a senha do dia no Acompanhe (decisão 0066, H130 a H137; migração 0145)", () => {
   it("retirada: sem senha antes de pagar; depois do pagamento confirmado (pelo worker), a senha do banco; entrega: nunca", async () => {
     // Retirada: o "Pagar" pela API e o "Simular pagamento", que pede a conferência ao worker (a loja não confirma).
     const r = await pedirPelaApi(`acomp-api-senha-${randomUUID()}`);
@@ -281,7 +281,7 @@ describe("a senha do dia no Acompanhe (decisão 0066, H130 a H137; migração 01
     expect(pago.senha).toBe(texto);
     expect(await (await ver(acompanhar)).json()).toMatchObject({ situacao: "pago", senha: texto, receber: "retirada" });
     // Entrega: paga e na cozinha, sem senha (o delivery não entra na TV nem é chamado por senha).
-    const bairro = `Bairro API app0142 ${s}`;
+    const bairro = `Bairro API app0145 ${s}`;
     const bairroId = (await salvarBairroDaLojaOnline(db, gerente, { nome: bairro, taxaCentavos: 500, minutosEntrega: 20 })).bairros.find((b) => b.nome === bairro)!.id;
     const corpo = { chave: `acomp-api-senha-e-${randomUUID()}`, receber: "entrega", bairroId, endereco: { rua: "Rua do App", numero: "7" }, itens: [{ produtoId, quantidade: 1 }], cliente: { nome: "Elisa Teste", telefone: telefone() }, forma: "pix", totalVistoCentavos: 3500 };
     const e = await atrasDoProxy(() =>

@@ -819,11 +819,11 @@ totem nem consegue mandar (a conta).
 ## Adendo (28/12/2026): a senha do dia também no pedido do app (H130 a H137, HIPÓTESES para o "ok")
 Pedido aprovado pelo responsável em 28/12/2026: "Pedidos feitos pelo app ou loja online para retirar ou comer aqui ganham
 senha, na mesma sequência do totem; os números não se repetem no dia; aparecem na TV com o símbolo do app; a senha também
-aparece no Acompanhe do celular; delivery não ganha senha." Construído na branch `feat/senha-pedido-app` (migração **0142**),
+aparece no Acompanhe do celular; delivery não ganha senha." Construído na branch `feat/senha-pedido-app` (migração **0145**),
 pelas regras de sempre. Muda a H60 (antes, só o totem ganhava). O que entrou:
 - **O banco dá a senha** pelo MESMO gatilho do totem (`loja_pagamento_senha_do_dia`, 0123), agora também para o pedido da
   loja online com `receber = 'retirada'`. Mesmo contador, mesma trava, mesma regra do dia, mesma ordem das travas (o gatilho
-  continua o último a travar). Só a condição de quem ganha mudou; as tabelas e os dados não mudam. A volta da 0142 devolve
+  continua o último a travar). Só a condição de quem ganha mudou; as tabelas e os dados não mudam. A volta da 0145 devolve
   o gatilho de antes e não apaga senha nenhuma.
 - **O "Acompanhe" do celular** (a página do link do pedido, `apps/loja`) mostra "Sua senha 047" no alto, só depois do
   pagamento confirmado e só na retirada. A loja lê só a senha do pedido do link, pela função nova `loja_senha_do_pedido`
@@ -846,7 +846,7 @@ Hipóteses (para o "ok" do responsável):
   assinado ou a conferência do worker), na mesma transação da liberação para a cozinha; nunca pelo retorno da tela. Uma vez
   por pedido: aviso repetido, o worker junto com o aviso, o reenvio da outbox e do ticket não geram outra. Pago que não foi
   à cozinha (a loja fechou, faltou insumo: devolução) não gasta número; a senha de pedido cancelado depois não volta. Uma
-  cobrança gravada "pago" à mão, sem o pedido liberado, não ganha senha e não falha (até a 0142, o gatilho recusava e o
+  cobrança gravada "pago" à mão, sem o pedido liberado, não ganha senha e não falha (até a 0145, o gatilho recusava e o
   "pago" à mão do totem falhava inteiro; agora ele só não dá senha, como os pontos do Clube).
 - **H133** O pedido do app **todo pago pela empresa do convênio** vai à cozinha no "Pagar", sem cobrança online: por
   enquanto fica **sem senha** (a regra pede o pagamento confirmado pelo provedor). A cozinha e o caixa o chamam pelo nome,

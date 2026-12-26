@@ -1,4 +1,4 @@
--- Volta da 0142: o gatilho volta a dar a senha só ao pedido do totem (como na 0123) e a loja deixa de ler a senha do link.
+-- Volta da 0145: o gatilho volta a dar a senha só ao pedido do totem (como na 0123) e a loja deixa de ler a senha do link.
 -- Nada se apaga: as senhas já dadas a pedidos do app ficam (RC-17; a tabela é só de inserção), e a gestão continua lendo.
 DROP FUNCTION loja_senha_do_pedido(bytea);
 

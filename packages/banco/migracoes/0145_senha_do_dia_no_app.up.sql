@@ -42,7 +42,7 @@ BEGIN
   END IF;
   -- A senha nasce na liberação para a cozinha (H132). Cobrança 'pago' sem o pedido liberado (nunca pelo caminho de verdade:
   -- a confirmação libera na mesma transação; só um 'pago' gravado à mão, que os outros gatilhos também não premiam) não ganha
-  -- senha nem gasta número, e não derruba quem gravou (até a 0142, o miolo recusava, e o 'pago' à mão falhava inteiro).
+  -- senha nem gasta número, e não derruba quem gravou (até a 0145, o miolo recusava, e o 'pago' à mão falhava inteiro).
   SELECT r.enviada_em INTO v_em FROM pedido_rodada r WHERE r.pedido_id = v_pedido AND r.estado = 'enviada' ORDER BY r.numero LIMIT 1;
   IF NOT FOUND THEN
     RETURN NULL;
