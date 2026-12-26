@@ -558,7 +558,7 @@ describe("A2: corpo do pedido com teto", () => {
   it("nenhuma rota lê mais que o teto padrão de quem não entrou (varre todas as rotas exportadas)", async () => {
     process.env.CONFIAR_PROXY = "0"; // sem o fusível: muitas rotas seguidas
     try {
-      const fora = new Set(["usarBanco", "esquecerSaudeGuardada", "usarProvedorPix", "usarProvedorCartao", "usarEmissorFiscal"]);
+      const fora = new Set(["usarBanco", "usarBancoDoEnvio", "esquecerSaudeGuardada", "usarProvedorPix", "usarProvedorCartao", "usarEmissorFiscal"]);
       const leram: string[] = [];
       const aceitas: string[] = [];
       let rotas = 0;
