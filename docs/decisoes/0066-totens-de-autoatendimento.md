@@ -222,6 +222,7 @@ Também no protótipo, sem hipótese própria: "repetir meu último pedido" para
 da conta, E28), aviso de cozinha cheia com previsão maior e talheres/sacola perguntados só para quem leva.
 - **22/12/2026, ajuste da H31 pelo responsável:** o resumo do pedido fica **sem sugestões** ("retire recomendações"). A única
   sugestão do pedido é a "Combina com" na tela do produto.
+- **26/12/2026, ajuste da H31 pelo responsável:** o "Combina com" **nunca sugere sobremesa** (ver o adendo de 26/12/2026 no fim).
 - **25/12/2026, H36 decidida pelo responsável ("Esperar os 15 min"):** na tela do Pix a inatividade (H8) **não conta**:
   quem está pagando no app do banco não perde o pedido. A tela espera os 15 min do próprio Pix, com "Cancelar pedido"
   sempre à mão. Depois que o Pix vence, a inatividade volta a valer (nada foi cobrado).
@@ -972,3 +973,18 @@ pontos uma vez) e o pago depois de vencer (sem ganho e sem devolver de novo).
 confere; o presente de desconto fica fora do totem por enquanto; o desconto do Clube também pede os 2 números; Pix que falha devolve
 os pontos da troca, mas não a confirmação). As outras hipóteses deste adendo seguem para o "ok".
 
+## Adendo (26/12/2026): o "Combina com" nunca sugere sobremesa (decisão do responsável)
+Pedido do responsável: "Não recomendar complemento de sobremesas quando o cliente estiver fazendo pedido no app ou totem.
+Senão a pessoa vai querer na hora e pode dar confusão." No mesmo dia ele decidiu que a sobremesa só é pedida na hora de
+comer, como pedido novo (no totem, no app ou com o atendente).
+
+- **Muda a H31:** o "Combina com" da tela do produto **nunca sugere sobremesa**, nem quando ela é "a mais pedida junto". A
+  sobremesa sai da lista antes de escolher as até 3 sugestões; a opção leve continua.
+- **Vale para qualquer sugestão futura no app** (loja online e app instalável) e no totem. Hoje a loja online não tem
+  sugestão de produto; a única é o "Combina com" do totem.
+- **Uma regra só:** `sugestoesSemSobremesa` em `packages/dominio/src/sugestoes-comum.ts` (`@erp/dominio/sugestoes`). A
+  sobremesa é reconhecida pelo nome da categoria (doce, sobremesa, bolo, torta), o mesmo critério do ícone "doces" do
+  totem; o cadastro de categorias ainda não tem marca de "sobremesa". Como as telas e a fonte do totem não importam o
+  domínio, o totem tem uma cópia (`apps/totem/fonte/sugestoes.ts`) que um teste mantém igual à do domínio. A fonte fictícia
+  já usa a regra; a fonte real (ainda sem "Combina com" do servidor) vai usá-la no servidor do totem; a tela do produto
+  tira de novo, por garantia.

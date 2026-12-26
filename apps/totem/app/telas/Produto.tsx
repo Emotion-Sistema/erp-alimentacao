@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { cabeNaObservacao } from "../../fonte/observacao";
+import { sugestoesSemSobremesa } from "../../fonte/sugestoes";
 import type { GrupoDeOpcoes } from "../../fonte/tipos";
 import { AjudaNoCanto, Alergenos, Foto, Quantidade, SeloDemora, reais } from "../comum";
 import { useTotem, type Montagem } from "../contexto";
@@ -75,7 +76,7 @@ function Grupo({ g, m, mudar }: { g: GrupoDeOpcoes; m: Montagem; mudar: (m: Mont
 
 /**
  * Escolher e personalizar. H34: alérgenos logo abaixo da descrição, antes de adicionar. H31: "Combina com" (até 3, com
- * uma opção leve) abre uma folha por cima, sem tirar o cliente do produto.
+ * uma opção leve, nunca sobremesa) abre uma folha por cima, sem tirar o cliente do produto.
  */
 export function TelaProduto() {
   const { montagem: m, setMontagem, adicionarMontagem, ir, fonte, situacao, cardapio, carrinho, abrirFolha, avisar } = useTotem();
@@ -98,7 +99,11 @@ export function TelaProduto() {
   if (!m) return null;
   const p = m.produto;
   const falta = grupoQueFalta(m);
-  const sugestoes = combina.flatMap((i) => cardapio?.produtos.find((x) => x.id === i && x.situacao === "a_venda") ?? []);
+  // Sobremesa nunca é sugerida (adendo de 26/12/2026 da 0066): a fonte já tira; a tela tira de novo, por garantia.
+  const sugestoes = sugestoesSemSobremesa(
+    combina.flatMap((i) => cardapio?.produtos.find((x) => x.id === i && x.situacao === "a_venda") ?? []),
+    (s) => cardapio?.categorias.find((c) => c.id === s.categoriaId)?.nome,
+  );
   /** Marcar ou desmarcar "Sem ...": só marca se ainda cabe, junto com a observação escrita. */
   const tirar = (t: string) => {
     const novo = { ...m, sem: m.sem.includes(t) ? m.sem.filter((x) => x !== t) : [...m.sem, t] };
