@@ -26,7 +26,7 @@ import {
   type Cargo,
 } from "../src/index";
 import { entrarNaEstacao, sairDaEstacao } from "../src/estacao";
-import { atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "./apoio";
+import { atorDoCargo, bancoDaLoja, bancoDeTeste, ninguemNosTablets, prepararDados } from "./apoio";
 
 let db: Banco;
 let u: number;
@@ -89,9 +89,7 @@ afterAll(() => db.destroy());
 const entra = (t: keyof typeof tablet, p: keyof typeof pessoa) => entrarNaEstacao(db, tablet[t].token, { usuarioId: pessoa[p], codigo: CODIGO_DE_TESTE });
 const sai = (t: keyof typeof tablet, p: keyof typeof pessoa) => sairDaEstacao(db, tablet[t].token, { usuarioId: pessoa[p] });
 /** Todo mundo sai de todos os tablets desta loja (cada teste começa sem ninguém). */
-const ninguem = () =>
-  sql`UPDATE estacao_presenca SET saiu_em = now(), motivo_saida = 'saiu', ativa_desde = NULL
-    WHERE saiu_em IS NULL AND estacao_id IN (SELECT id FROM estacao WHERE unidade_id = ${u})`.execute(db);
+const ninguem = () => ninguemNosTablets(db, u);
 /** [capacidade, de onde vem, pessoas] de cada tipo deste arquivo. */
 async function capacidades() {
   const t = await tiposComCapacidade(db, u);

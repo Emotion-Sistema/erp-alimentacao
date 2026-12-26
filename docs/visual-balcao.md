@@ -107,7 +107,7 @@ Parte 12a (aplicativos de função do caixa e do motoboy): o **menu simples** co
 identidade nova com as mesmas peças. Tela de operação rápida: os botões do topo **à vista também no celular** (a `lp-topo__acoes`
 some no celular; use uma barra própria, ex.: `.cx-acoes`), passos numerados com o **resumo fixo e o forte** à direita (Início do
 turno), lista padrão com a primeira linha urgente como o único forte (Receber) e a gaveta com o **forte de cada passo no rodapé**
-(um portal para o rodapé, com `form=` no botão: `caixa/receber/JanelaDaConta.tsx`). Estilo em `caixa/caixa.css` (prefixo `cx-`).
+(um portal para o rodapé, com `form=` no botão: `caixa/receber/FormularioDeReceber.tsx`). Estilo em `caixa/caixa.css` (prefixo `cx-`).
 Telas faltantes (nenhuma peça nova): lista padrão **montada no servidor**, quando a leitura não tem rota (a página do servidor
 chama o domínio; a lista só troca o endereço com `router.push` dentro de `useTransition`, que dá o "carregando"; a falha que não
 é recusa do domínio vira "Tentar de novo" com `router.refresh()`): `historico/ListaDoHistorico.tsx`. A gaveta de detalhe também

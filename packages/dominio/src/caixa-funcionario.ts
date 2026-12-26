@@ -15,6 +15,7 @@ import { auditar } from "./auditoria";
 import { autorizacaoDoCaixa, conferirQuemAutoriza, dinheiroEsperado, sessaoAbertaDe } from "./caixa";
 import { consumirAutorizacao } from "./caixa-autorizacao";
 import { reais, type ConsumoDoFuncionario, type ExtratoDoFuncionario, type LancamentoDaContaDoFuncionario } from "./caixa-comum";
+import { chaveRepetida } from "./caixa-conferencias";
 import { porcentoDoFuncionario } from "./caixa-conta";
 import { ErroDeRegra } from "./erros";
 import { pode } from "./permissoes";
@@ -142,22 +143,15 @@ const esquemaQuitar = z
 export async function quitarContaDoFuncionario(db: Banco, ator: Ator | null, dados: unknown): Promise<ExtratoDoFuncionario> {
   const quem = await exigir(db, ator, "pagamento.marcar_pago", { tipo: "funcionario_conta" });
   const d = validar(esquemaQuitar, dados);
-  const repetido = (await sql<{ por: number; funcionario_id: number }>`SELECT por, funcionario_id FROM funcionario_conta_quitacao WHERE chave = ${d.chave}`.execute(db)).rows[0];
-  if (repetido) {
-    if (repetido.por !== quem.usuarioId || repetido.funcionario_id !== d.funcionarioId) throw new ErroDeRegra("conflito", "Chave já usada.");
-    return montarExtrato(db, d.funcionarioId);
-  }
+  const dono = { por: quem.usuarioId, alvo: d.funcionarioId };
+  if (await chaveRepetida(db, "funcionario_conta_quitacao", d.chave, dono)) return montarExtrato(db, d.funcionarioId);
   if (d.funcionarioId === quem.usuarioId) throw new ErroDeRegra("sem_permissao", "A própria conta é quitada com outro caixa.");
   const sessao = await sessaoAbertaDe(db, quem.usuarioId);
   if (!sessao || sessao.unidade_id !== quem.unidadeId) throw new ErroDeRegra("conflito", "Abra o caixa antes de receber (Início do turno).");
   await db.transaction().execute(async (trx) => {
     // Uma quitação por vez para o mesmo funcionário (trava consultiva pelo id dele).
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`conta_funcionario:${d.funcionarioId}`}))`.execute(trx);
-    const junto = (await sql<{ por: number; funcionario_id: number }>`SELECT por, funcionario_id FROM funcionario_conta_quitacao WHERE chave = ${d.chave}`.execute(trx)).rows[0];
-    if (junto) {
-      if (junto.por !== quem.usuarioId || junto.funcionario_id !== d.funcionarioId) throw new ErroDeRegra("conflito", "Chave já usada.");
-      return;
-    }
+    if (await chaveRepetida(trx, "funcionario_conta_quitacao", d.chave, dono)) return;
     if ((await sql`SELECT 1 FROM caixa_sessao WHERE id = ${sessao.id} AND fechada_em IS NULL FOR SHARE`.execute(trx)).rows.length === 0)
       throw new ErroDeRegra("conflito", "Abra o caixa antes de receber (Início do turno).");
     const saldo = await saldoDoFuncionario(trx, d.funcionarioId);
