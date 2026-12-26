@@ -41,6 +41,7 @@ import { centavosDoTexto } from "@erp/dominio/produtos";
 import { FORMAS_NA_ENTREGA, NOME_DA_FORMA_NA_ENTREGA, textoDoReceber, type FormaNaEntrega } from "@erp/dominio/entregas-na-entrega";
 import { chamar } from "../chamar";
 import { AreaDeTexto, BotaoExemplos, Campo, Selecao } from "../Campo";
+import { horaNaLoja, reaisNoCampo } from "../formatar";
 import { AvisosNoCelular } from "./AvisosNoCelular";
 import { MeuDia } from "./MeuDia";
 import { ProblemaNaEntrega } from "./ProblemaNaEntrega";
@@ -130,7 +131,6 @@ const COR: Record<SituacaoDaEntrega, Situacao> = {
 };
 const NOME_DA_SAIDA: Record<SaidaDoMotoboy["situacao"], string> = { recebida: "Nova", aceita: "Aceita", na_rua: "Na rua", terminada: "Terminada" };
 const COR_DA_SAIDA: Record<SaidaDoMotoboy["situacao"], Situacao> = { recebida: "atencao", aceita: "info", na_rua: "info", terminada: "inativo" };
-const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
 declare global {
   interface Window {
@@ -393,7 +393,7 @@ export function MinhasEntregas() {
         </div>
         {!terminou && e.situacao !== "cheguei" && (
           <p className="en-suave" data-testid={`previsao-${e.entregaId}`}>
-            {e.previstaEm ? `Previsão de chegada: ${hora(e.previstaEm)}` : "Sem previsão (bairro sem tempo cadastrado)"}
+            {e.previstaEm ? `Previsão de chegada: ${horaNaLoja(e.previstaEm)}` : "Sem previsão (bairro sem tempo cadastrado)"}
           </p>
         )}
         {e.situacao === "cancelada" && <Aviso tipo="perigo">A loja cancelou este pedido: traga de volta.</Aviso>}
@@ -442,7 +442,7 @@ export function MinhasEntregas() {
         {terminou && (
           <p className="en-suave">
             {e.endereco.bairro}
-            {e.em.fim ? `, às ${hora(e.em.fim)}` : ""}
+            {e.em.fim ? `, às ${horaNaLoja(e.em.fim)}` : ""}
             {e.motivo ? `. ${e.motivo}` : ""}
           </p>
         )}
@@ -483,7 +483,7 @@ export function MinhasEntregas() {
                     setCodigoAberto(e.entregaId),
                     setCodigo(""),
                     setFormaRecebida(ne?.forma ?? "dinheiro"),
-                    setRecebidoTexto(ne?.trocoParaCentavos ? reais(ne.trocoParaCentavos).replace("R$ ", "") : ne ? reais(ne.valorCentavos).replace("R$ ", "") : ""),
+                    setRecebidoTexto(ne?.trocoParaCentavos ? reaisNoCampo(ne.trocoParaCentavos) : ne ? reaisNoCampo(ne.valorCentavos) : ""),
                     setErro(""),
                     setOk("")
                   )}
@@ -642,13 +642,13 @@ export function MinhasEntregas() {
       {andando.map((s) => {
         const proximaEntrega = s.entregas.find((e) => e.situacao === "saiu" || e.situacao === "cheguei")?.entregaId ?? null;
         return (
-          <section key={s.saidaId} className="en-saida" aria-label={`Saída das ${hora(s.criadaEm)}`} data-testid={`saida-${s.saidaId}`}>
+          <section key={s.saidaId} className="en-saida" aria-label={`Saída das ${horaNaLoja(s.criadaEm)}`} data-testid={`saida-${s.saidaId}`}>
             <div className="en-saida__topo">
-              <h2>Saída das {hora(s.criadaEm)}</h2>
+              <h2>Saída das {horaNaLoja(s.criadaEm)}</h2>
               <SeloDeSituacao situacao={COR_DA_SAIDA[s.situacao]}>{NOME_DA_SAIDA[s.situacao]}</SeloDeSituacao>
             </div>
             <p className="en-suave" data-testid={`volta-${s.saidaId}`}>
-              {s.voltaEm ? `Volta prevista à loja: ${hora(s.voltaEm)}${s.situacao === "na_rua" ? "" : " (contando a partir de agora)"}` : "Sem previsão da volta (um bairro sem tempo cadastrado)"}
+              {s.voltaEm ? `Volta prevista à loja: ${horaNaLoja(s.voltaEm)}${s.situacao === "na_rua" ? "" : " (contando a partir de agora)"}` : "Sem previsão da volta (um bairro sem tempo cadastrado)"}
             </p>
             <ol className="en-lista">
               {s.entregas.map((e) => (

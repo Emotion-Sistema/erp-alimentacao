@@ -36,6 +36,7 @@ import { tituloDoPedido, type ClienteNaMesa, type ComandaDoPedido, type ItemDaCo
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import { chamar } from "../../chamar";
 import { Campo } from "../../Campo";
+import { horaNaLoja } from "../../formatar";
 import { achaNaBusca, BuscaDaLista, EstadoDaLista } from "../../lista-padrao";
 import { chamarComRepeticao, novaChave } from "../acoes-do-pedido";
 import { AlterarItem, type Alteracao } from "./AlterarItem";
@@ -67,7 +68,6 @@ const ATUALIZAR_COM_CLIENTES_MS = 2_000;
 const PODE_LIBERAR = "O supervisor ou o gerente pode liberar com a senha.";
 
 const itensTexto = (n: number) => (n === 1 ? "1 item" : `${n} itens`);
-const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
 type Janela = { produto: ItemDoCardapio; item?: ItemDaComanda } | null;
 type Envio = { totalCentavos: number; liberacao: { nome: string; faltaram: string[] } | null };
@@ -645,15 +645,15 @@ export function NovoPedido({
           )}
           {carregandoComanda && <p className="np-vazio">Carregando a comanda…</p>}
           {enviadas.map((r) => (
-            <section key={r.id} className="np-rodada" aria-label={`Enviado às ${hora(r.enviadaEm!)}`}>
+            <section key={r.id} className="np-rodada" aria-label={`Enviado às ${horaNaLoja(r.enviadaEm!)}`}>
               <h2 className="np-rodada__titulo">
                 <Icone nome="ok" />
-                Na cozinha desde {hora(r.enviadaEm!)}
+                Na cozinha desde {horaNaLoja(r.enviadaEm!)}
               </h2>
               {r.previsao && <LinhaDaPrevisao previsao={r.previsao} />}
               {r.entregue ? (
                 <p className="np-rodada__entregue" data-testid="rodada-entregue">
-                  Entregue às {hora(r.entregueEm!)}
+                  Entregue às {horaNaLoja(r.entregueEm!)}
                   {r.entreguePor ? ` por ${r.entreguePor}` : ""}
                 </p>
               ) : (
@@ -843,7 +843,7 @@ export function NovoPedido({
           )}
           {!liberar && !fechado && comanda?.seEnviarAgora && vaoAgora.length > 0 && (
             <p className="np-previsao" data-testid="se-enviar-agora">
-              Se enviar agora: <b>{comanda.seEnviarAgora.texto}</b>, pronto por volta de {hora(comanda.seEnviarAgora.previstoPara)}.
+              Se enviar agora: <b>{comanda.seEnviarAgora.texto}</b>, pronto por volta de {horaNaLoja(comanda.seEnviarAgora.previstoPara)}.
             </p>
           )}
           {!liberar && (
@@ -945,8 +945,8 @@ function LinhaDaPrevisao({ previsao }: { previsao: PrevisaoNaTela }) {
   const piorou = previsao.piorou;
   return (
     <p className={`np-previsao${piorou ? " np-previsao--piorou" : ""}`} data-testid="previsao-da-rodada">
-      Previsto: <b>{previsao.texto}</b>, por volta de {hora(previsao.previstoPara)}
-      {piorou ? ` (prometido para ${hora(previsao.prometidoPara!)}: avise o cliente)` : ""}
+      Previsto: <b>{previsao.texto}</b>, por volta de {horaNaLoja(previsao.previstoPara)}
+      {piorou ? ` (prometido para ${horaNaLoja(previsao.prometidoPara!)}: avise o cliente)` : ""}
       {previsao.areas.length > 1 ? `. ${previsao.areas.map((a) => `${a.area === "cozinha" ? "Cozinha" : "Cafeteria"}: ${a.pronta ? "pronta" : a.texto}`).join(", ")}` : ""}.
     </p>
   );

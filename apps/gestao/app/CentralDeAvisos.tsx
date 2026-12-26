@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import { Aviso, Botao } from "@erp/interface";
 import { Campo } from "./Campo";
 import { chamar } from "./chamar";
+import { horaNaLoja } from "./formatar";
 import { LUGAR_DO_AVISO_DO_TURNO } from "./lugares-da-casca";
 
 /** Um aviso da caixa da pessoa (GET /api/avisos), como o servidor devolve. */
@@ -73,7 +74,6 @@ async function avisarNoAparelho(novos: AvisoDaCaixa[], audio: { current: AudioCo
 }
 
 type Turno = { noTurno: boolean; turnoAcabou: boolean; podeContinuar: boolean; recebeAte: string | null; turnoAtual: { nome: string; fim: string } | null };
-const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
 const CHAVE_CONHECIDOS = "erp-avisos-conhecidos";
 function lerConhecidos(): Set<string> | null {
@@ -196,7 +196,7 @@ export function CentralDeAvisos() {
         createPortal(
           <Aviso tipo="atencao" data-testid="turno-acabou">
             {turno.noTurno && turno.recebeAte
-              ? `Seu turno acabou. Você ainda recebe avisos até ${hora(turno.recebeAte)} para passar o turno; depois, saia para a próxima pessoa entrar.`
+              ? `Seu turno acabou. Você ainda recebe avisos até ${horaNaLoja(turno.recebeAte)} para passar o turno; depois, saia para a próxima pessoa entrar.`
               : "Você está fora do seu turno: os avisos do turno não chegam mais para você. Saia para a próxima pessoa entrar."}
             {turno.podeContinuar && turno.turnoAtual && (
               <form

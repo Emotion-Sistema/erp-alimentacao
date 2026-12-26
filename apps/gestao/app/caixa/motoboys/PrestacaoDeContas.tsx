@@ -19,12 +19,11 @@ import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
 import { reais } from "@erp/dominio/caixa";
 import { NOME_DO_RESULTADO, type ModoDaPrestacao, type MotoboyParaPrestar, type PreviaDaPrestacao, type ResultadoDoFechamento, type TelaDaPrestacao } from "@erp/dominio/entregas-prestacao";
 import { chamar } from "../../chamar";
+import { diaEHoraNaLoja, horaNaLoja } from "../../formatar";
 import { JanelaModal, usarPedirFechar } from "../../cadastros/JanelaModal";
 import { DinheiroDosClientes, LinhaDoRecebimento } from "./DinheiroDosClientes";
 
 const A_CADA_MS = 10_000;
-const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
-const diaEHora = (iso: string) => new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
 
 export function PrestacaoDeContas() {
@@ -78,8 +77,8 @@ export function PrestacaoDeContas() {
             </span>
             <span className="mb-prestacao__botoes">
               {m.saidas.map((s) => (
-                <Botao key={s.saidaId} variante="secundario" onClick={() => setAberta({ motoboy: m, modo: "saida", saidaId: s.saidaId })} aria-label={`Prestar a saída de ${diaEHora(s.criadaEm)} de ${m.nome}`}>
-                  {`Saída de ${diaEHora(s.criadaEm)}`}
+                <Botao key={s.saidaId} variante="secundario" onClick={() => setAberta({ motoboy: m, modo: "saida", saidaId: s.saidaId })} aria-label={`Prestar a saída de ${diaEHoraNaLoja(s.criadaEm)} de ${m.nome}`}>
+                  {`Saída de ${diaEHoraNaLoja(s.criadaEm)}`}
                 </Botao>
               ))}
               <Botao variante="secundario" onClick={() => setAberta({ motoboy: m, modo: "turno", saidaId: null })} aria-label={`Prestar o fim do turno de ${m.nome}`}>
@@ -97,7 +96,7 @@ export function PrestacaoDeContas() {
               <li key={f.prestacaoId}>
                 <strong>{f.motoboy}</strong>
                 {`: ${f.modo === "saida" ? "saída" : "fim do turno"}, ${plural(f.entregas, "entrega", "entregas")} (${plural(f.entregues, "entregue", "entregues")})`}
-                <span className="lp-suave">{` (fechada por ${f.fechadaPor} às ${hora(f.fechadaEm)})`}</span>
+                <span className="lp-suave">{` (fechada por ${f.fechadaPor} às ${horaNaLoja(f.fechadaEm)})`}</span>
               </li>
             ))}
           </ul>
@@ -210,7 +209,7 @@ function GavetaDaPrestacao({
                 <li key={x.entregaId}>
                   <span>
                     <strong>{x.rotulo}</strong>
-                    <span className="lp-suave">{` ${x.bairro}, ${diaEHora(x.saiuEm)}`}</span>
+                    <span className="lp-suave">{` ${x.bairro}, ${diaEHoraNaLoja(x.saiuEm)}`}</span>
                   </span>
                   <span>{`${NOME_DO_RESULTADO[x.resultado]}${x.motivo ? ` (${x.motivo})` : ""}`}</span>
                 </li>

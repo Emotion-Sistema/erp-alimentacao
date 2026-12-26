@@ -12,7 +12,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Aviso, Botao, Celula, SeloDeSituacao, Tabela } from "@erp/interface";
 import type { FilaAgora, RelatorioDosTempos } from "@erp/dominio/estimativa";
 import { chamar } from "../chamar";
-import { formatarDataHora } from "../formatar";
+import { formatarDataHora, horaNaLoja } from "../formatar";
 import { EstadoDaLista } from "../lista-padrao";
 import { BlocoDoPainel, NumeroDoPainel, NumerosDoPainel, PeriodosDoPainel } from "../painel/Painel";
 
@@ -21,7 +21,6 @@ const PERIODOS = [1, 7, 30] as const;
 const NOME_DA_AREA = { cozinha: "Cozinha", cafeteria: "Cafeteria" } as const;
 
 const minutos = (s: number) => (s <= 0 ? "sem fila" : `${Math.ceil(s / 60)} min`);
-const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
 export function TemposDaProducao() {
   const [fila, setFila] = useState<FilaAgora | null>(null);
@@ -155,8 +154,8 @@ export function TemposDaProducao() {
                       <tr key={`${p.pedidoId}-${p.enviadaEm}`}>
                         <Celula rotulo="Pedido">{p.rotulo}</Celula>
                         <Celula rotulo="Enviado">{formatarDataHora(p.enviadaEm)}</Celula>
-                        <Celula rotulo="Prometido">{hora(p.prometidoPara)}</Celula>
-                        <Celula rotulo="Pronto">{hora(p.prontaEm)}</Celula>
+                        <Celula rotulo="Prometido">{horaNaLoja(p.prometidoPara)}</Celula>
+                        <Celula rotulo="Pronto">{horaNaLoja(p.prontaEm)}</Celula>
                         <Celula rotulo="Atraso">
                           <SeloDeSituacao situacao="urgente">Atrasou {p.atrasoMin} min</SeloDeSituacao>
                         </Celula>

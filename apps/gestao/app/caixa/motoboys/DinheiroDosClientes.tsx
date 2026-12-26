@@ -24,9 +24,9 @@ import {
 } from "@erp/dominio/entregas-na-entrega";
 import { chamar } from "../../chamar";
 import { AreaDeTexto, BotaoExemplos, Campo, Selecao } from "../../Campo";
+import { horaNaLoja } from "../../formatar";
 
 const A_CADA_MS = 10_000;
-const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
 const NOME_DA_FORMA_DO_CAIXA: Record<FormaDoCaixaNaEntrega, string> = { dinheiro: "Dinheiro", pix: "Pix", debito: "Cartão de débito", credito: "Cartão de crédito" };
 const SITUACAO = { a_receber: "atencao", pago: "ok", falta: "urgente" } as const;
 
@@ -81,15 +81,15 @@ export function LinhaDoRecebimento({ r, aoMudar }: { r: RecebimentoNoCaixa; aoMu
     <li className="mb-dinheiro__linha" data-testid={`recebimento-${r.entregaId}`}>
       <span className="mb-dinheiro__quem">
         <strong>{r.rotulo}</strong>
-        <span className="lp-suave">{` com ${r.motoboy}, entregue às ${hora(r.entregueEm)}`}</span>
+        <span className="lp-suave">{` com ${r.motoboy}, entregue às ${horaNaLoja(r.entregueEm)}`}</span>
       </span>
       <span className="mb-dinheiro__valor">
         {`${reais(r.valorCentavos)} em ${NOME_DA_FORMA_NA_ENTREGA[r.forma].toLocaleLowerCase("pt-BR")}`}
         {r.recebidoCentavos !== null && r.trocoCentavos > 0 ? <span className="lp-suave">{` (o cliente deu ${reais(r.recebidoCentavos)}; troco de ${reais(r.trocoCentavos)})`}</span> : null}
       </span>
       <SeloDeSituacao situacao={SITUACAO[r.situacao]}>{NOME_DA_SITUACAO_DO_RECEBIMENTO[r.situacao]}</SeloDeSituacao>
-      {r.pago && <span className="lp-suave">{`${NOME_DA_FORMA_DO_CAIXA[r.pago.forma]}, por ${r.pago.por} às ${hora(r.pago.em)}`}</span>}
-      {r.falta && <span className="lp-suave">{`Falta: "${r.falta.justificativa}" (${r.falta.por}, ${hora(r.falta.em)})`}</span>}
+      {r.pago && <span className="lp-suave">{`${NOME_DA_FORMA_DO_CAIXA[r.pago.forma]}, por ${r.pago.por} às ${horaNaLoja(r.pago.em)}`}</span>}
+      {r.falta && <span className="lp-suave">{`Falta: "${r.falta.justificativa}" (${r.falta.por}, ${horaNaLoja(r.falta.em)})`}</span>}
       {r.situacao !== "pago" && aberto === null && (
         <span className="mb-dinheiro__botoes">
           <Botao variante="secundario" onClick={() => (setAberto("receber"), setErro(""))} aria-label={`Receber e marcar Pago: ${r.rotulo}`}>
