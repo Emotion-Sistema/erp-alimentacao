@@ -12,6 +12,7 @@ import type { QrDoAparelhoGerado } from "@erp/dominio/aparelhos";
 import { JanelaModal, usarPedirFechar } from "./pecas/JanelaModal";
 import { chamar } from "./chamar";
 import { AjudaRecolhida, BotaoExemplos, Campo } from "./Campo";
+import "./cadastros/cadastros-lista.css";
 import "./liberar-aparelho/liberar-aparelho.css";
 
 type QrComDesenho = QrDoAparelhoGerado & { qrSvg: string; endereco: string };
