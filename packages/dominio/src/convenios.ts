@@ -21,8 +21,9 @@ import { randomBytes, randomInt, scrypt } from "node:crypto";
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
-import { pagouAMais, parteEmCentavos, reais, type ContaNoCaixa } from "./caixa-comum";
+import { reais, type ContaNoCaixa } from "./caixa-comum";
 import { calcularConta, semPagamentoNaFatura, travar } from "./caixa-conta";
+import { chaveRepetida, contaAceitaDesconto, descontoCabeNoJaPago, ninguemPagouAMais } from "./caixa-conferencias";
 import { vigiarDescontoOuEstorno } from "./caixa-vigia";
 import {
   CANAIS_DO_CONVENIO,
@@ -730,11 +731,8 @@ export type ContaComConvenio = ContaNoCaixa & { limiteTexto: string | null };
 export async function aplicarConvenio(db: Banco, ator: Ator | null, dados: unknown): Promise<ContaComConvenio> {
   const quem = await daUnidade(db, ator, "caixa.operar");
   const d = validar(esquemaAplicar, dados);
-  const repetido = (await sql<{ por: number; pedido_id: number }>`SELECT por, pedido_id FROM pedido_desconto WHERE chave = ${d.chave}`.execute(db)).rows[0];
-  if (repetido) {
-    if (repetido.por !== quem.usuarioId || repetido.pedido_id !== d.pedidoId) throw new ErroDeRegra("conflito", "Chave já usada.");
-    return { ...(await calcularConta(db, d.pedidoId)), limiteTexto: null };
-  }
+  const dono = { por: quem.usuarioId, alvo: d.pedidoId };
+  if (await chaveRepetida(db, "pedido_desconto", d.chave, dono)) return { ...(await calcularConta(db, d.pedidoId)), limiteTexto: null };
   const p0 = (await sql<{ unidade_id: number; canal: string; tipo: string }>`SELECT unidade_id, canal, tipo FROM pedido WHERE id = ${d.pedidoId}`.execute(db)).rows[0];
   if (!p0 || p0.unidade_id !== quem.unidadeId) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
   const antes = (await versoesAtuais(db, quem.unidadeId, d.convenioId))[0];
@@ -752,11 +750,7 @@ export async function aplicarConvenio(db: Banco, ator: Ator | null, dados: unkno
   let limiteTexto: string | null = null;
   await db.transaction().execute(async (trx) => {
     const p = await travar(trx, quem.unidadeId, d.pedidoId);
-    const junto = (await sql<{ por: number; pedido_id: number }>`SELECT por, pedido_id FROM pedido_desconto WHERE chave = ${d.chave}`.execute(trx)).rows[0];
-    if (junto) {
-      if (junto.por !== quem.usuarioId || junto.pedido_id !== d.pedidoId) throw new ErroDeRegra("conflito", "Chave já usada.");
-      return;
-    }
+    if (await chaveRepetida(trx, "pedido_desconto", d.chave, dono)) return;
     if (p.canal !== "loja") throw new ErroDeRegra("conflito", "O convênio no delivery funciona quando a loja online existir (E26).");
     // A versão e a pessoa lidas DE NOVO com a trava compartilhada do convênio: quem muda o convênio ou a lista (trava
     // exclusiva) espera, e uma suspensão gravada antes vale aqui.
@@ -769,9 +763,7 @@ export async function aplicarConvenio(db: Banco, ator: Ator | null, dados: unkno
     if (regras.identificacao !== modo) throw new ErroDeRegra("conflito", "O convênio acabou de mudar: identifique a pessoa de novo.");
     if (!(await pessoasAtuais(trx, d.convenioId)).some((x) => x.id === pessoa.id && x.ativa)) throw new ErroDeRegra("conflito", `${pessoa.nome} saiu da lista do convênio.`);
     const c = await calcularConta(trx, d.pedidoId);
-    if (c.fechado) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
-    if (c.quitada) throw new ErroDeRegra("conflito", "A conta deste pedido já foi paga: para dar desconto, estorne o pagamento antes.");
-    if (c.linhas.length === 0) throw new ErroDeRegra("conflito", "Nada deste pedido foi para a cozinha ainda.");
+    contaAceitaDesconto(c);
     if (c.divisao) throw new ErroDeRegra("conflito", "A conta está dividida: o convênio vale para a compra de uma pessoa. Receba as partes sem o convênio ou abra um pedido para ela.");
     semPagamentoNaFatura(c);
     // Os itens que valem: todos ou só os das categorias do acordo (a categoria do produto agora).
@@ -804,9 +796,7 @@ export async function aplicarConvenio(db: Banco, ator: Ator | null, dados: unkno
     const soOClubeDaMesa = (c.clubeDaMesaCentavos ?? 0) > 0 && c.desconto?.centavos === c.clubeDaMesaCentavos;
     if (c.desconto && c.desconto.centavos >= desconto && !(regras.quemPaga === "empresa" && soOClubeDaMesa))
       throw new ErroDeRegra("conflito", `O desconto que já está na conta (${reais(c.desconto.centavos)}) é maior ou igual ao do convênio (${reais(desconto)}): vale o maior, fica o atual.`);
-    const base = c.itensCentavos - desconto;
-    if (base + parteEmCentavos(base, c.servicoPorcento) < c.pagoCentavos)
-      throw new ErroDeRegra("conflito", `Já foram pagos ${reais(c.pagoCentavos)}: o total não pode ficar abaixo disso. Estorne um pagamento antes.`);
+    descontoCabeNoJaPago(c, desconto);
     // Limite por pessoa: uma aplicação por vez para a mesma pessoa (trava), lendo o que já foi usado depois da trava.
     if (regras.limite) {
       await sql`SELECT pg_advisory_xact_lock(hashtext(${`convenio_pessoa:${pessoa.id}`}))`.execute(trx);
@@ -837,8 +827,7 @@ export async function aplicarConvenio(db: Banco, ator: Ator | null, dados: unkno
         ${versao.id}, ${pessoa.id}, ${noConvenio}, ${agora.data}::date)`.execute(trx);
     // Conta separada por cliente: o desconto entra na conta inteira e não pode deixar quem já pagou com parte menor do que
     // pagou (a mesma regra e a mesma frase do desconto do caixa e do de funcionário).
-    const aMais = pagouAMais((await calcularConta(trx, d.pedidoId)).pagadores);
-    if (aMais) throw new ErroDeRegra("conflito", `${aMais.pagador} já pagou ${reais(aMais.pagoCentavos)}: com este desconto a parte dele ficaria menor. Estorne antes.`);
+    ninguemPagouAMais(await calcularConta(trx, d.pedidoId));
     await vigiarDescontoOuEstorno(trx, quem.unidadeId, quem.usuarioId);
     await auditar(trx, {
       usuarioId: quem.usuarioId,

@@ -674,6 +674,8 @@ describe("fatura da empresa", () => {
     const k = ch();
     await quitarFatura(db, financeiro, { faturaId, forma: "pix", valorCentavos: 2000, recebidoEm: hoje.data, chave: k });
     const parte = await quitarFatura(db, financeiro, { faturaId, forma: "pix", valorCentavos: 2000, recebidoEm: hoje.data, chave: k });
+    // A mesma chave, de outra pessoa: recusada (não responde como se fosse o toque duplo dela).
+    expect(await erroDe(quitarFatura(db, dono, { faturaId, forma: "pix", valorCentavos: 2000, recebidoEm: hoje.data, chave: k }))).toMatchObject({ codigo: "conflito", message: "Chave já usada." });
     expect(parte).toMatchObject({ situacao: "paga_em_parte", quitadoCentavos: 2000, emAbertoCentavos: 2500 });
     expect((await erroDe(quitarFatura(db, financeiro, { faturaId, forma: "boleto", valorCentavos: 2600, recebidoEm: hoje.data, chave: ch() }))).message).toMatch(/maior do que falta receber \(R\$ 25,00\)/);
     await expect(sql`INSERT INTO convenio_fatura_quitacao (fatura_id, forma, valor_centavos, recebido_em, chave, por) VALUES (${faturaId}, 'pix', 2600, ${hoje.data}::date, ${ch()}, ${financeiro.usuarioId})`.execute(db)).rejects.toThrow(
