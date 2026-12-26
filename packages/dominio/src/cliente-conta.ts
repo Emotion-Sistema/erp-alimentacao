@@ -221,25 +221,20 @@ export async function entrarComCodigo(db: Banco, dados: unknown, origem: Origem 
     const esperado = resumoDoCodigo(d.email, d.codigo);
     const c = validos.find((x) => timingSafeEqual(Buffer.from(x.codigo_resumo), esperado));
     if (!c) return { erro: new ErroDeRegra("nao_autenticado", validos.length ? "Código errado. Confira e tente de novo." : "Código vencido ou não pedido. Peça um código novo.") };
-    let contaId = (await sql<{ conta_id: number }>`SELECT conta_id FROM cliente_dados WHERE email = ${d.email}`.execute(trx)).rows[0]?.conta_id;
-    const criada = contaId === undefined;
-    if (criada) {
-      if (!d.cadastro) return { precisaCadastro: true as const };
-      contaId = (await sql<{ id: number }>`INSERT INTO cliente_conta DEFAULT VALUES RETURNING id`.execute(trx)).rows[0]!.id;
-      await sql`INSERT INTO cliente_dados (conta_id, nome, email, telefone) VALUES (${contaId}, ${d.cadastro.nome}, ${d.email}, ${d.cadastro.telefone})`.execute(trx);
-      await sql`INSERT INTO cliente_aceite (conta_id, tipo, versao) VALUES (${contaId}, 'conta', ${VERSAO_DO_ACEITE})`.execute(trx);
-      await evento(trx, contaId, "criada");
-    }
-    await sql`UPDATE cliente_codigo SET usado_em = now() WHERE id = ${c.id}`.execute(trx);
+    // A conta (achada pelo e-mail ou criada, com o cadastro e o aceite), o uso do código e a sessão nascem só pela função do
+    // banco (Portão 3, M1): a loja não lê os dados das contas nem insere sessão. O banco também confere que o código é deste
+    // e-mail, vale e não foi usado: isso pega erro de programação, não uma loja comprometida (ela grava cliente_codigo; ver a
+    // decisão 0059, M1 da revisão do PR 470).
+    const e = (
+      await sql<{ situacao: "entrou" | "precisa_cadastro"; conta_id: number | null; expira_em: Date | null; criada: boolean }>`
+        SELECT situacao, conta_id, expira_em, criada FROM loja_conta_entrar(${d.email}, ${c.id}, ${segredo}, ${SESSAO_DIAS},
+          ${d.cadastro?.nome ?? null}::text, ${d.cadastro?.telefone ?? null}::text, ${d.cadastro ? VERSAO_DO_ACEITE : null}::text)`.execute(trx)
+    ).rows[0]!;
+    if (e.situacao === "precisa_cadastro") return { precisaCadastro: true as const };
     // O aparelho tinha outra sessão (outra conta ou a mesma): ela acaba aqui.
     if (anterior) await sql`UPDATE cliente_sessao SET encerrada_em = now() WHERE id = ${anterior.sessaoId} AND encerrada_em IS NULL`.execute(trx);
-    const s = (
-      await sql<{ expira_em: Date }>`
-        INSERT INTO cliente_sessao (conta_id, resumo, expira_em) VALUES (${contaId!}, ${sha(segredo)}, now() + make_interval(days => ${SESSAO_DIAS}))
-        RETURNING expira_em`.execute(trx)
-    ).rows[0]!;
-    await evento(trx, contaId!, "entrou");
-    return { expiraEm: new Date(s.expira_em), criada };
+    await evento(trx, e.conta_id!, "entrou");
+    return { expiraEm: new Date(e.expira_em!), criada: e.criada };
   });
   if ("erro" in r) throw r.erro;
   if ("precisaCadastro" in r) return { entrou: false, precisaCadastro: true };
@@ -251,11 +246,9 @@ export async function entrarComCodigo(db: Banco, dados: unknown, origem: Origem 
 /** A conta do aparelho (segredo do cookie), ou nulo: sem cookie, vencida, encerrada ou conta apagada. */
 export async function contaDaSessao(db: Banco, segredo: unknown): Promise<{ contaId: number; sessaoId: string } | null> {
   if (typeof segredo !== "string" || !FORMATO_DO_SEGREDO.test(segredo)) return null;
-  const r = await sql<{ conta_id: number; id: string }>`
-    SELECT s.conta_id, s.id FROM cliente_sessao s
-    WHERE s.resumo = ${sha(segredo)} AND s.encerrada_em IS NULL AND s.expira_em > now()
-      AND EXISTS (SELECT 1 FROM cliente_dados d WHERE d.conta_id = s.conta_id)`.execute(db);
-  return r.rows[0] ? { contaId: r.rows[0].conta_id, sessaoId: r.rows[0].id } : null;
+  // Pela função do banco (Portão 3, M1): o resumo é calculado lá dentro, e a loja não lê os dados das contas.
+  const r = await sql<{ conta_id: number; sessao_id: string }>`SELECT conta_id, sessao_id FROM loja_sessao_da_conta(${segredo})`.execute(db);
+  return r.rows[0] ? { contaId: r.rows[0].conta_id, sessaoId: r.rows[0].sessao_id } : null;
 }
 
 async function exigirConta(db: Banco, segredo: unknown): Promise<{ contaId: number; sessaoId: string }> {
@@ -290,10 +283,12 @@ const pedidosAguardando = (db: Banco, contaId: number) =>
 export async function verContaDoCliente(db: Banco, segredo: unknown, opcoes: { buscaDeCep?: boolean } = {}): Promise<ContaDoCliente | null> {
   const c = await contaDaSessao(db, segredo);
   if (!c) return null;
+  // Só os dados da conta desta sessão (função do banco, Portão 3, M1). A sessão acabou entre as duas consultas: sem conta.
   const d = (
     await sql<{ nome: string; email: string; telefone: string; endereco: EnderecoDeEntrega | null; carrinho: ItemNoCarrinho[] | null }>`
-      SELECT nome, email, telefone, endereco, carrinho FROM cliente_dados WHERE conta_id = ${c.contaId}`.execute(db)
-  ).rows[0]!;
+      SELECT nome, email, telefone, endereco, carrinho FROM loja_conta_dados(${segredo as string}) WHERE conta_id = ${c.contaId}`.execute(db)
+  ).rows[0];
+  if (!d) return null;
   const unidadeId = await unidadeDaLoja(db);
   const empresas: string[] = [];
   for (const v of (await conveniosAprovados(db, c.contaId)).rows) {
@@ -305,7 +300,7 @@ export async function verContaDoCliente(db: Banco, segredo: unknown, opcoes: { b
     funcionario: (await funcionarioAtivo(db, c.contaId)).rows.length > 0,
     convenios: { empresas, codigosAguardando: (await pedidosAguardando(db, c.contaId)).rows.map((p) => p.codigo) },
     pedidos: await pedidosDaConta(db, c.contaId),
-    clube: await clubeDaConta(db, c.contaId, opcoes.buscaDeCep ?? false),
+    clube: await clubeDaConta(db, { contaId: c.contaId, segredo: segredo as string }, opcoes.buscaDeCep ?? false),
   };
 }
 
@@ -325,9 +320,9 @@ export async function mudarDadosDoCliente(db: Banco, segredo: unknown, dados: un
   const d = validar(esquemaDados, dados);
   const { contaId } = await exigirConta(db, segredo);
   await db.transaction().execute(async (trx) => {
-    const r = await sql`UPDATE cliente_dados SET nome = ${d.nome}, telefone = ${d.telefone}, atualizado_em = now()
-      WHERE conta_id = ${contaId} AND (nome <> ${d.nome} OR telefone <> ${d.telefone})`.execute(trx);
-    if (Number(r.numAffectedRows ?? 0) > 0) await evento(trx, contaId, "dados_mudaram");
+    const mudou = (await sql<{ m: boolean | null }>`SELECT loja_conta_mudar_dados(${segredo as string}, ${d.nome}, ${d.telefone}) AS m`.execute(trx)).rows[0]!.m;
+    if (mudou === null) throw new ErroDeRegra("nao_autenticado", "Entre na sua conta de novo (o código chega no e-mail).");
+    if (mudou) await evento(trx, contaId, "dados_mudaram");
   });
   return (await verContaDoCliente(db, segredo))!;
 }
@@ -357,15 +352,17 @@ export async function guardarNaContaDoCliente(db: Banco, segredo: unknown, dados
   const { contaId } = await exigirConta(db, segredo);
   await db.transaction().execute(async (trx) => {
     if (d.endereco !== undefined) {
-      const r = await sql`UPDATE cliente_dados SET endereco = ${d.endereco === null ? null : JSON.stringify(d.endereco)}::jsonb, atualizado_em = now()
-        WHERE conta_id = ${contaId} AND endereco IS DISTINCT FROM ${d.endereco === null ? null : JSON.stringify(d.endereco)}::jsonb`.execute(trx);
-      if (Number(r.numAffectedRows ?? 0) > 0) await evento(trx, contaId, "endereco_mudou");
+      const mudou = (
+        await sql<{ m: boolean | null }>`SELECT loja_conta_guardar_endereco(${segredo as string}, ${d.endereco === null ? null : JSON.stringify(d.endereco)}::jsonb) AS m`.execute(trx)
+      ).rows[0]!.m;
+      if (mudou === null) throw new ErroDeRegra("nao_autenticado", "Entre na sua conta de novo (o código chega no e-mail).");
+      if (mudou) await evento(trx, contaId, "endereco_mudou");
     }
     // "Para quem" (Clube, parte 5 da 0072) não fica guardado no carrinho: diria que a conta tem alergia (e o carrinho guardado
     // aparece para os sócios, parte 7). Vale só no pedido.
     const carrinho = d.carrinho ? d.carrinho.map(({ para: _para, ...i }) => i) : d.carrinho;
     if (carrinho !== undefined)
-      await sql`UPDATE cliente_dados SET carrinho = ${carrinho === null ? null : JSON.stringify(carrinho)}::jsonb WHERE conta_id = ${contaId}`.execute(trx);
+      await sql`SELECT loja_conta_guardar_carrinho(${segredo as string}, ${carrinho === null ? null : JSON.stringify(carrinho)}::jsonb)`.execute(trx);
     if (d.chave !== undefined && carrinho && carrinho.length > 0) {
       const itens = carrinho.map((i) => ({ produtoId: i.produtoId, quantidade: i.quantidade }));
       await sql`SELECT clube_carrinho_guardar(${contaId}, ${d.chave}, ${JSON.stringify(itens)}::jsonb)`.execute(trx);
@@ -409,13 +406,14 @@ export async function apagarContaDoCliente(db: Banco, segredo: unknown, dados: u
   validar(esquemaApagar, dados);
   const { contaId } = await exigirConta(db, segredo);
   await db.transaction().execute(async (trx) => {
-    const d = (await sql<{ email: string }>`SELECT email FROM cliente_dados WHERE conta_id = ${contaId} FOR UPDATE`.execute(trx)).rows[0];
-    if (!d) return;
-    const h = resumoCurtoDoEmail(d.email);
-    await sql`DELETE FROM cliente_codigo WHERE email_resumo = ${resumoDoEmail(d.email)}`.execute(trx);
+    // Os dados pessoais saem pela função do banco (Portão 3, M1), que só apaga os da conta desta sessão e devolve o e-mail,
+    // para limpar os códigos e os contadores dele. Já apagada (outra aba): nada.
+    const email = (await sql<{ email: string | null }>`SELECT loja_conta_apagar_dados(${segredo as string}) AS email`.execute(trx)).rows[0]!.email;
+    if (!email) return;
+    const h = resumoCurtoDoEmail(email);
+    await sql`DELETE FROM cliente_codigo WHERE email_resumo = ${resumoDoEmail(email)}`.execute(trx);
     await sql`DELETE FROM limite_tentativa WHERE chave LIKE ${`%${h}%`} OR chave LIKE ${`%:conta:${contaId}`}`.execute(trx);
     await sql`DELETE FROM limite_publico WHERE chave LIKE ${`%${h}%`}`.execute(trx);
-    await sql`DELETE FROM cliente_dados WHERE conta_id = ${contaId}`.execute(trx);
     await sql`UPDATE cliente_sessao SET encerrada_em = now() WHERE conta_id = ${contaId} AND encerrada_em IS NULL`.execute(trx);
     // Os avisos no celular dos pedidos da conta param (o worker apaga o endereço e as chaves dos aparelhos; decisão 0071).
     await encerrarAvisosDaConta(trx, { contaId });
