@@ -65,12 +65,14 @@ describe("o papel da loja pública (erp_loja)", () => {
       WHERE n.nspname = 'public' AND c.relkind IN ('r', 'v') AND c.relname = ANY(${nomes}::text[])`.execute(db)).rows.map((x) => x.nome);
     expect(nomes.filter((x) => !existem.includes(x))).toEqual([]);
     for (const f of FUNCOES_DA_LOJA) expect((await sql<{ ok: boolean }>`SELECT to_regprocedure(${f}) IS NOT NULL AS ok`.execute(db)).rows[0]!.ok, f).toBe(true);
-    // Apagar só nas tabelas da exclusão a pedido e nos contadores (como o erp_app, decisão 0053).
-    expect([...t.apagar].sort()).toEqual(
-      // Os vínculos não (revisão da 0061): só pela função loja_conta_apagar_vinculos, com a conta já apagada.
-      // O cadastro do Clube e as alergias (dado pessoal, decisão 0072): apagados ao sair do Clube e na exclusão.
-      ["cliente_codigo", "cliente_dados", "clube_membro_alergia", "clube_membro_dados", "limite_publico", "limite_tentativa"].sort(),
-    );
+    // Apagar só nos códigos de entrada e nos contadores. Os vínculos não (revisão da 0061): só pela função
+    // loja_conta_apagar_vinculos, com a conta já apagada. Os dados pessoais da conta, o cadastro do Clube e as alergias
+    // (Portão 3, M1, migração 0133): só pelas funções da sessão, ao sair do Clube e na exclusão a pedido.
+    expect([...t.apagar].sort()).toEqual(["cliente_codigo", "limite_publico", "limite_tentativa"].sort());
+    // Os dados pessoais (Portão 3, M1): em nenhuma lista da loja; a sessão, só o fim.
+    const todasAsListas = [...t.ler, ...t.inserir, ...t.mudar, ...t.soMudar, ...t.soInserir, ...t.apagar, ...Object.keys(t.colunas)];
+    for (const tabela of ["cliente_dados", "clube_membro_dados", "clube_membro_alergia", "usuario_cpf"]) expect(todasAsListas, tabela).not.toContain(tabela);
+    expect(t.mudarColunas).toEqual({ cliente_sessao: ["encerrada_em"] });
   });
 
   it("não lê o que não é da loja: auditoria, sessões da gestão, financeiro, caixa (e a credencial do Pix nele), a fatura... e o segundo fator", async () => {
@@ -191,6 +193,9 @@ describe("o papel da loja pública (erp_loja)", () => {
       "clube_entrada_conferir(integer,text,text,date,text,jsonb,boolean,text[],boolean,text,text,text)",
       // Migração 0102 (revisão do PR 404, item 3): a entrada que espera a conferência da própria conta, para a cópia dos dados.
       "clube_entrada_da_sessao(text)",
+      // Portão 3, M1 (migração 0133): o membro ativo da conta (só o número do membro), SECURITY DEFINER para a loja não ler as
+      // tabelas dos dados pessoais.
+      "clube_membro_ativo(integer)",
       // Migração 0112 (parte 5e da 0072): o Clube no QR da mesa, amarrado ao segredo do celular (e ao da conta): o próprio
       // celular, o desconto de cada item (sem a conta), ligar, trocar pontos e "é para outra pessoa" pela mesa (revisão do PR
       // 419, B5: a troca e o "para outra pessoa" conferem também a sessão da conta no banco).
@@ -209,17 +214,35 @@ describe("o papel da loja pública (erp_loja)", () => {
       // Migração 0108: se a conta recebe ofertas (só sim ou não), para ligar o aparelho.
       "clube_recebe_ofertas(integer)",
       "loja_autor_tecnico()",
+      // Portão 3, M1 (migração 0133): os dados pessoais da conta e do Clube só pela sessão do aparelho (o segredo do cookie,
+      // com o resumo calculado no banco): cada uma mexe só na conta daquela sessão. E pagar na entrega pela conta (só dois sim
+      // ou não, sem o telefone).
+      "loja_clube_apagar_cadastro(text)",
+      "loja_clube_cadastro(text)",
+      "loja_clube_guardar_alergias(text,text[],boolean)",
+      "loja_clube_mudar_endereco(text,text,jsonb)",
+      "loja_clube_mudar_ofertas(text,boolean)",
+      "loja_clube_tem_alergia(text)",
+      "loja_clube_tirar_alergias(text)",
       "loja_codigo_tentar(integer,text)",
       "loja_codigo_usar(bigint,integer)",
       "loja_conta_apagar_clube(integer)",
+      "loja_conta_apagar_dados(text)",
       "loja_conta_apagar_vinculos(integer)",
+      "loja_conta_dados(text)",
+      "loja_conta_entrar(text,bigint,text,integer,text,text,text)",
+      "loja_conta_guardar_carrinho(text,jsonb)",
+      "loja_conta_guardar_endereco(text,jsonb)",
+      "loja_conta_mudar_dados(text,text,text)",
       "loja_convenio_para_conferir(integer,text)",
       "loja_convenio_pessoa_ativa(integer,integer)",
       "loja_convenio_pessoa_do_resumo(integer,text,text,text)",
       "loja_fatura_online_confere(integer,integer,integer,integer,integer)",
       "loja_funcionario_da_conta(integer)",
       // Migração 0110 (revisão do PR 414, M2): se a conta está suspensa para pagar na entrega (só sim ou não).
+      "loja_na_entrega_da_conta(integer)",
       "loja_na_entrega_suspensa(integer,text)",
+      "loja_sessao_da_conta(text)",
       // Migração 0124 (PR T3b): a conta do app no totem, pelo segredo da sessão da conta: a prévia, conectar (uso único, só
       // daquele totem), a conexão aberta da própria conta e "Desconectar".
       "totem_conta_conectar(text,text,uuid)",
@@ -239,7 +262,7 @@ describe("o papel da loja pública (erp_loja)", () => {
       "clube_cortesia_pedir(integer)",
       "clube_entrada_conferir(integer,text,text,date,text,jsonb,boolean,text[],boolean,text,text,text)",
       "clube_entrada_da_sessao(text)",
-      // Clube E-MOTION (decisão 0072): a versão que vale agora e o membro ativo da conta (não são SECURITY DEFINER).
+      // Clube E-MOTION (decisão 0072): o membro ativo da conta (SECURITY DEFINER desde a 0133, acima).
       "clube_membro_ativo(integer)",
       // Migração 0112: o Clube no QR da mesa (acima).
       "clube_mesa_da_sessao(text,text)",
@@ -260,16 +283,34 @@ describe("o papel da loja pública (erp_loja)", () => {
       "fim_do_aviso(integer,timestamp with time zone)",
       "hoje_na_loja()",
       "loja_autor_tecnico()",
+      // Portão 3, M1 (migração 0133): os dados pessoais da conta e do Clube só pela sessão do aparelho (o segredo do cookie,
+      // com o resumo calculado no banco): cada uma mexe só na conta daquela sessão. E pagar na entrega pela conta (só dois sim
+      // ou não, sem o telefone).
+      "loja_clube_apagar_cadastro(text)",
+      "loja_clube_cadastro(text)",
+      "loja_clube_guardar_alergias(text,text[],boolean)",
+      "loja_clube_mudar_endereco(text,text,jsonb)",
+      "loja_clube_mudar_ofertas(text,boolean)",
+      "loja_clube_tem_alergia(text)",
+      "loja_clube_tirar_alergias(text)",
       "loja_codigo_tentar(integer,text)",
       "loja_codigo_usar(bigint,integer)",
       "loja_conta_apagar_clube(integer)",
+      "loja_conta_apagar_dados(text)",
       "loja_conta_apagar_vinculos(integer)",
+      "loja_conta_dados(text)",
+      "loja_conta_entrar(text,bigint,text,integer,text,text,text)",
+      "loja_conta_guardar_carrinho(text,jsonb)",
+      "loja_conta_guardar_endereco(text,jsonb)",
+      "loja_conta_mudar_dados(text,text,text)",
       "loja_convenio_para_conferir(integer,text)",
       "loja_convenio_pessoa_ativa(integer,integer)",
       "loja_convenio_pessoa_do_resumo(integer,text,text,text)",
       "loja_fatura_online_confere(integer,integer,integer,integer,integer)",
       "loja_funcionario_da_conta(integer)",
+      "loja_na_entrega_da_conta(integer)",
       "loja_na_entrega_suspensa(integer,text)",
+      "loja_sessao_da_conta(text)",
       // As fotos do cardápio online (migração 0096): a visão loja_foto lê a do site, que usa esta função (só troca letras).
       "site_slug(text)",
       "situacao_de_venda(integer,text,integer,timestamp with time zone)",

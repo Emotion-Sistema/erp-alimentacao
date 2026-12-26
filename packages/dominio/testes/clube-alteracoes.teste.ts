@@ -334,7 +334,7 @@ describe("a conferência na gestão", () => {
         { decisao: "tirada", por: socio.usuarioId, motivo: null },
       ]);
       // A conta vê só que não está no Clube (os pontos parados), como quem saiu; pode pedir para entrar de novo.
-      const vista = await clubeDaConta(loja, b.contaId);
+      const vista = await clubeDaConta(loja, b);
       expect([vista.membro, vista.conferencia, vista.pontos!.saldo]).toEqual([null, false, 25]);
     } finally {
       await salvarPresente(db, socio, { tipo: "aniversario", ligado: false, beneficio: "pontos", valor: 1, validadeDias: 30 });
