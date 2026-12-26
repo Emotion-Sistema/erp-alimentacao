@@ -7,7 +7,7 @@ Atualizado em: 26/12/2026
   diário `diario/2026-12-26-faxina-fase-2.md`.
 - **Produção ainda não existe** (não há branch `producao`): tudo o que está na `main` já vai sozinho para a homologação, que está na internet. A
   correção do defeito 1 (auditoria do totem) já está valendo lá desde 26/12, 13h20 UTC.
-- **Fase 3 em andamento (26/12):** o responsável aprovou TODAS as "talvez" (45 a 73). 20 das 29 já na `main`; situação por item no diário
+- **Fase 3 em andamento (26/12):** o responsável aprovou TODAS as "talvez" (45 a 73). 21 das 29 já na `main` (50, 51 e 53 terminam no PR 609); situação por item no diário
   `diario/2026-12-26-faxina-fase-3.md`. Esperam o PR 574: 65, 73, "PR só de texto", 52 e 61. Em construção: 49, 57 e 58.
 - **Sobra de uma linha, com o outro chat:** o comentário no começo de `packages/banco/src/papeis-regras.ts` cita um teste que não existe
   (`papeis-permissoes.teste.ts`); confira se já não está em PR.
