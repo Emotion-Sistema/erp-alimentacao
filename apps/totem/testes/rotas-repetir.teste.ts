@@ -2,7 +2,8 @@
  * A rota "repetir o último pedido" do totem (PR T3b parte 2c; `servidor/rotas-repetir.ts`), contra o PostgreSQL de verdade e no
  * papel de verdade do totem (`erp_totem`). Cobre: sem cookie, token inventado, totem revogado e de outra unidade (recusado),
  * sem origem, de outra origem e corpo grande (recusado), sem a conta confirmada (409 com a frase do que fazer), a resposta sem
- * valor nem dado pessoal, e o limite por aparelho (o 21º no minuto: 429; outro totem segue). Só dados fictícios.
+ * valor nem dado pessoal, o limite por aparelho (o 21º no minuto: 429; outro totem segue) e, sem cookie, o mesmo limite por IP
+ * das outras rotas (o cardápio e o repetir somam). Só dados fictícios.
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -56,9 +57,9 @@ afterAll(async () => {
   await db.destroy();
 });
 
-type Opcoes = { corpo?: unknown; token?: string | null; origem?: string | null };
+type Opcoes = { corpo?: unknown; token?: string | null; origem?: string | null; ip?: string };
 function req(o: Opcoes = {}): Request {
-  const h: Record<string, string> = { host: "totem.local", "x-forwarded-for": `10.89.0.${(ips++ % 250) + 1}`, "content-type": "application/json" };
+  const h: Record<string, string> = { host: "totem.local", "x-forwarded-for": o.ip ?? `10.89.0.${(ips++ % 250) + 1}`, "content-type": "application/json" };
   if (o.token) h.cookie = `__Host-erp_totem=${o.token}`;
   if (o.origem !== null) h.origin = o.origem ?? BASE;
   const corpo = o.corpo === undefined ? {} : o.corpo;
@@ -119,6 +120,21 @@ describe("POST /api/totem/conta/repetir", () => {
     const corpo = await dados(r);
     expect(corpo).toEqual({ itens: [] });
     expect(JSON.stringify(corpo)).not.toMatch(/Carla|centavos|conta/i);
+  });
+
+  it("sem cookie, o repetir e o cardápio somam no MESMO limite por IP das outras rotas (limitarSemTotem)", async () => {
+    api.usarBanco(() => totemDb);
+    const ip = "10.89.9.9";
+    const cardapio = () => api.cardapio(new Request(`${BASE}/api/totem/cardapio`, { headers: { host: "totem.local", "x-forwarded-for": ip } }));
+    const metade = Math.floor(api.LIMITES.semTotem.porChave / 2);
+    for (let i = 0; i < metade; i++) expect((await cardapio()).status).toBe(401);
+    for (let i = metade; i < api.LIMITES.semTotem.porChave; i++) expect((await contaRepetir(req({ ip }))).status).toBe(401);
+    // Passou da cota somada: as duas rotas recusam com 429, sem tocar no banco.
+    expect((await contaRepetir(req({ ip }))).status).toBe(429);
+    expect((await cardapio()).status).toBe(429);
+    // Outro IP segue.
+    expect((await contaRepetir(req({ ip: "10.89.9.10" }))).status).toBe(401);
+    api.usarBanco(() => totemDb);
   });
 
   it("limite por aparelho: o 21º no minuto é 429; outro totem segue", async () => {

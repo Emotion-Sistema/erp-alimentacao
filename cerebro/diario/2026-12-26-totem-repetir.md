@@ -24,4 +24,6 @@ o coordenador pediu para esperar a faxina em `apps/totem` e fazer o merge da mai
 - `telas.teste.ts` no PADRÃO ÚNICO (cópia da referência da vitrine, só a linha `rotas-repetir.ts`, porta `exigirTotem(`).
   `rotas.ts` voltou a ser igual ao da main: a rota do repetir confere o totem sozinha (como a da vitrine).
 - `infra/homologacao/ensaio-local.sh`: as duas funções novas nas listas exatas (totem; gestão e worker sem elas).
+- 3ª rodada: o limite "sem cookie" é o mesmo das outras rotas (`limitarSemTotem`, exportada de `rotas.ts` igual à branch
+  `feat/totem-chamar-atendente` b2a78885); teste: o cardápio e o repetir somam no mesmo limite por IP (sabotagem vermelha).
 

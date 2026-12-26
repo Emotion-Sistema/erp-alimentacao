@@ -2,7 +2,8 @@
  * "Repetir o último pedido" (decisão 0066, PR T3b parte 2c): a rota do totem, em arquivo próprio, com os próprios limites (não no
  * `LIMITES` de rotas.ts). A regra fica no domínio (`packages/dominio/src/totem-repetir.ts`); aqui só HTTP, como as outras rotas do
  * totem:
- *   - a origem do POST conferida; sem o cookie do totem (não é totem), o limite por IP vem ANTES do banco;
+ *   - a origem do POST conferida; sem o cookie do totem (não é totem), o limite por IP vem ANTES do banco, e é o mesmo das
+ *     outras rotas (`limitarSemTotem`, de rotas.ts);
  *   - a porta: `exigirTotem` (o token do cookie `__Host-erp_totem`; revogado, inventado ou de outra unidade: recusado e
  *     registrado) e, logo depois, o limite por aparelho e o fusível de todos os totens (saem pelo mesmo IP);
  *   - a conta conectada e confirmada é conferida NO BANCO, pelo resumo do token do aparelho (o totem nunca diz de quem é a conta);
@@ -15,14 +16,13 @@ import { ErroDeRegra, exigirTotem, hashToken, ultimoPedidoNoTotem } from "@erp/d
 import { LimitePorMinuto } from "@erp/dominio/limite-por-minuto";
 import { bancoDoTotem } from "./banco";
 import { conferirOrigem, corpoJson, ipDe, json, respostaDeErro, tokenDoTotem } from "./http";
-import { unidadeDoServidor } from "./rotas";
+import { limitarSemTotem, unidadeDoServidor } from "./rotas";
 
 /**
- * Por minuto. A tela pergunta ao abrir o cardápio com a conta confirmada e de novo ao tocar "Repetir". Sem cookie (não é
- * totem), por IP, como em rotas.ts.
+ * Por minuto, por aparelho. A tela pergunta ao abrir o cardápio com a conta confirmada e de novo ao tocar "Repetir". Sem cookie
+ * (não é totem), o MESMO limite por IP das outras rotas (`limitarSemTotem`, de rotas.ts): um estranho não ganha outra cota.
  */
 export const LIMITES_DO_REPETIR = {
-  semTotem: { porChave: 60, todos: 6_000 },
   repetir: { porChave: 20, todos: 2_400 },
 };
 type Limite = keyof typeof LIMITES_DO_REPETIR;
@@ -52,8 +52,8 @@ export async function contaRepetir(req: Request): Promise<Response> {
   try {
     conferirOrigem(req);
     const token = tokenDoTotem(req);
-    // Sem cookie não é totem: conta por IP antes de tocar no banco (como rotas.ts).
-    if (!token && !permitir("semTotem", `ip:${ipDe(req) ?? "desconhecido"}`)) throw new ErroDeRegra("bloqueado", MUITOS);
+    // Sem cookie não é totem: conta por IP antes de tocar no banco, no MESMO limite das outras rotas do totem.
+    if (!token) limitarSemTotem(req);
     const db = obterBanco();
     if (!db) throw new ErroDeRegra("conflito", "O totem está fora do ar agora. Peça no caixa, por favor.");
     // O aparelho (recusa e registra se não valer) e o limite dele.
