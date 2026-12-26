@@ -1,10 +1,11 @@
 /**
  * A rota da foto do totem (PR A3, decisão 0066, H215 a H217; skill pagina-publica): GET /api/totem/foto/<produto>?v=<versão>.
  * O molde é a foto da loja online (apps/loja/src/servidor/loja-online.ts, `verFoto`), com o que o totem pede a mais:
- *   - o aparelho: como toda rota do totem, começa por `exigirTotem` (o token do cookie `__Host-erp_totem`); sem cookie, o limite
- *     por IP vem ANTES do banco;
- *   - os limites desta rota ficam AQUI (não no `LIMITES` de rotas.ts): por aparelho e um fusível geral (todos os totens saem
- *     pelo mesmo IP), em memória; passou, 429;
+ *   - o aparelho: como toda rota do totem, começa por `exigirTotem` (o token do cookie `__Host-erp_totem`). Exceção escrita
+ *     (H217): sem cookie, o limite por IP vem ANTES (o MESMO de rotas.ts, `limitarSemTotem`, somando todas as rotas do
+ *     aparelho), e não lê o banco;
+ *   - o limite da foto fica AQUI (não no `LIMITES` de rotas.ts): por aparelho e um fusível geral (todos os totens saem pelo
+ *     mesmo IP), em memória; passou, 429;
  *   - só a foto que o totem pode mostrar (`fotosDoTotem`: a visão loja_foto, só dos produtos que vendem no totem); foto inativa,
  *     tirada, de outro produto ou de produto fora do totem: 404;
  *   - o tipo do conteúdo conferido nos bytes (só WebP de verdade sai como image/webp; H216), `nosniff` e a foto sem script
@@ -19,14 +20,13 @@ import { MemoriaDeFotos } from "@erp/dominio/memoria-de-fotos";
 import type { Banco } from "@erp/banco";
 import { bancoDoTotem } from "./banco";
 import { ipDe, json, respostaDeErro, tokenDoTotem } from "./http";
-import { unidadeDoServidor } from "./rotas";
+import { limitarSemTotem, unidadeDoServidor } from "./rotas";
 
 /**
  * Por minuto. A primeira vez que o totem abre o cardápio pede todas as fotos de uma vez (umas 100 com o descanso); depois, o
- * aparelho guarda (endereço com a versão). Sem cookie (não é totem), por IP, como em rotas.ts.
+ * aparelho guarda (endereço com a versão). Sem cookie (não é totem), o limite por IP é o de rotas.ts (`limitarSemTotem`).
  */
 export const LIMITES_DA_VITRINE = {
-  semTotem: { porChave: 60, todos: 6_000 },
   foto: { porChave: 600, todos: 12_000 },
 };
 type Rota = keyof typeof LIMITES_DA_VITRINE;
@@ -78,17 +78,17 @@ const naoEncontrada = () => json({ erro: "nao_encontrado", mensagem: "Foto não 
 export async function foto(req: Request, produto: string): Promise<Response> {
   try {
     const token = tokenDoTotem(req);
-    // 1. Sem cookie não é totem: conta por IP antes de tocar no banco (como rotas.ts).
-    if (!token && !permitir("semTotem", `ip:${ipDe(req) ?? "desconhecido"}`)) return muitas();
-    // 2. O id (só dígitos): torto, 404 sem ler o banco.
-    const id = idDaFotoNaLoja(produto);
-    if (id === null) return naoEncontrada();
+    // 1. Sem cookie não é totem: conta por IP antes de tocar no banco, no limite de todas as rotas do aparelho (rotas.ts).
+    if (!token) limitarSemTotem(req);
     const db = obterBanco();
     if (!db) throw new ErroDeRegra("conflito", "O totem está fora do ar agora. Peça no caixa, por favor.");
-    // 3. O aparelho (recusa e registra se não valer) e o limite dele.
+    // 2. O aparelho (recusa e registra se não valer) e o limite dele.
     const unidade = unidadeDoServidor();
     const totem = await exigirTotem(db, token, { ip: ipDe(req), ...(unidade !== undefined ? { unidadeId: unidade } : {}) });
     if (!permitir("foto", `totem:${totem.id}`)) return muitas();
+    // 3. O id (só dígitos): torto, 404 sem ler as fotos.
+    const id = idDaFotoNaLoja(produto);
+    if (id === null) return naoEncontrada();
     // 4. A versão que vale agora: sem foto (ou fora do totem), 404; versão errada ou faltando, 308; já tem, 304.
     const f = (await versoesDasFotos(db)).get(id);
     if (!f) return naoEncontrada();

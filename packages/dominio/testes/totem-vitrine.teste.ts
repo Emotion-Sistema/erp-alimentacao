@@ -20,6 +20,10 @@ import {
   hashToken,
   parearTotem,
   pausarVenda,
+  ProvedorPixSimulado,
+  revisarNoTotem,
+  pagarNoTotem,
+  cancelarNoTotem,
   registrarEntrada,
   removerFotoDoProduto,
   salvarCategoria,
@@ -228,6 +232,36 @@ describe("o cardápio do totem com a vitrine, num banco só deste teste", () => 
       expect(v.cozinhaCheia).toBe(loja);
     }
     // O pedido do totem (canal loja) não conta para a faixa do delivery, como na loja: as duas continuam iguais.
+    await salvarConfigDaLojaOnline(iso.isolado, ger, { ...REGRAS });
+  }, 60_000);
+
+  it("H210 (revisão, L4): com a cozinha cheia, o totem continua no ar, e revisar e pagar pelo papel do totem não são recusados", async () => {
+    const u = ger.unidadeId!;
+    const tipo = (await salvarTipoDeProducao(iso.isolado, ger, { nome: nome("Grelha"), area: "cozinha" })).id;
+    const cat = (await salvarCategoria(iso.isolado, ger, { nome: nome("Cheia vende") })).id;
+    const carne = (await salvarIngrediente(iso.isolado, ger, { nome: nome("Carne cheia"), unidadeBase: "g", area: "cozinha" })).id;
+    await registrarEntrada(iso.isolado, ger, { itens: [{ ingredienteId: carne, quantidade: "100", local: "em_uso", valorCentavos: 1000 }] });
+    const prato = (await salvarProduto(iso.isolado, ger, { nome: nome("Burger cheio"), categoriaId: cat, precoCentavos: 2500, tipoProducaoId: tipo, tempoPreparoMin: 20 })).id;
+    await salvarFicha(iso.isolado, ger, { tipo: "produto", produtoId: prato, receita: { rende: "1", itens: [{ ingredienteId: carne, quantidade: "1" }] } });
+    // A cozinha cheia: limite 1 e um pedido do delivery na faixa.
+    await salvarConfigDaLojaOnline(iso.isolado, ger, { ...REGRAS, limitePorFaixa: 1, faixaMinutos: 15, porcentoDoLivre: 100, porcentoGeralDoLivre: 100 });
+    await longeDaViradaDaFaixa(iso.isolado, u, 15);
+    await sql`INSERT INTO pedido (unidade_id, tipo, canal, aberto_por) VALUES (${u}, 'retirada', 'delivery', ${ger.usuarioId})`.execute(iso.isolado);
+    expect(await cardapioOnline(iso.isolado).then((c) => c.loja.cheia)).toBe(true);
+    const pix = new ProvedorPixSimulado(isoTotemDb);
+    const c = await cardapioDoTotem(isoTotemDb, totem, { pix });
+    expect(c.vitrine.cozinhaCheia).toBe(true);
+    expect(c.vitrine.demoraMais).toContain(prato);
+    // No ar: a loja aberta e o Pix ligado (a cozinha cheia só avisa).
+    expect(c.loja).toMatchObject({ aberta: true, pagamento: true });
+    expect(c.itens.find((i) => i.id === prato)?.situacao).toBe("disponivel");
+    const pedido = { modo: "aqui", itens: [{ produtoId: prato, quantidade: 1 }] };
+    const r = await revisarNoTotem(isoTotemDb, totem, pedido, { pix });
+    expect(r.impedimentos).toEqual([]);
+    expect(r.podePagar).toBe(true);
+    const cobranca = await pagarNoTotem(isoTotemDb, totem, { ...pedido, chave: `totem-${randomUUID()}`, totalVistoCentavos: r.totalCentavos }, pix);
+    expect(cobranca.valorCentavos).toBe(2500);
+    await cancelarNoTotem(isoTotemDb, totem, cobranca.cobrancaId, pix);
     await salvarConfigDaLojaOnline(iso.isolado, ger, { ...REGRAS });
   }, 60_000);
 

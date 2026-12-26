@@ -979,12 +979,15 @@ Construído na branch `feat/totem-vitrine-real`, **sem migração** (a permissã
 da foto em `apps/totem/servidor/rotas-vitrine.ts` (`GET /api/totem/foto/<produto>?v=<versão>`); na fonte real
 (`apps/totem/fonte/servidor.ts`) só o corpo de `situacao`, `descanso`, `cardapio` e `revisar` mudou (a tradução fica em
 `fonte/vitrine.ts`). O cardápio do totem (`cardapioDoTotem`) passa a levar o campo `vitrine`: as versões das fotos, a cozinha
-cheia, os pratos de preparo longo, os atalhos do almoço e as fotos do descanso. A regra da cozinha cheia saiu do meio do
-`cardapioOnline` para uma função única, `cozinhaCheiaAgora` (loja-online.ts), que a loja online e o totem chamam.
+cheia, os pratos de preparo longo, os atalhos do almoço e as fotos do descanso. A conta da cozinha cheia do aviso do cardápio
+saiu do meio do `cardapioOnline` para a função `cozinhaCheiaAgora` (loja-online.ts), que o aviso do cardápio da loja online e o
+totem chamam (a revisão e o "Pagar" da loja online continuam com a conferência deles, que recusa o pedido do delivery).
 
 Hipóteses (para o "ok" do responsável):
 - **H210** **Cozinha cheia no totem é a MESMA da loja online**: a faixa de horário de agora já tem o limite de pedidos do delivery
-  (Configurações, Loja online, "limite por faixa"). Sem limite configurado, nunca cheia. No totem ela só avisa (a faixa "Cozinha
+  (Configurações, Loja online, "limite por faixa"). Conta **só os pedidos do delivery** na faixa (os do atendente e da loja
+  online, menos os cancelados e os Pix vencidos); os do salão, do caixa e do próprio totem (canal loja) **não contam**. Sem limite
+  configurado, nunca cheia. No totem ela só avisa (a faixa "Cozinha
   cheia agora" e o selo "Demora mais agora"); o totem **continua vendendo** (a loja física não tem esse limite). Um teste confere
   que o totem e a loja dizem o mesmo no mesmo estado (livre, cheia, e com pedido cancelado).
 - **H211** **A foto do totem é a mesma da loja online e do site**: a foto ativa de um produto ativo de categoria ativa (a visão
@@ -1005,7 +1008,8 @@ Hipóteses (para o "ok" do responsável):
   responde 404 e fica no registro do servidor (o envio pela gestão já refaz tudo em WebP: isto é a segunda barreira).
 - **H217** **Limites e cache da rota da foto** (em memória, no arquivo dela): 600 por minuto por aparelho (a primeira abertura do
   cardápio pede todas as fotos de uma vez), 12.000 somando todos os totens, e 60 por minuto por IP sem o cookie do totem (antes de
-  ler o banco). A rota começa por `exigirTotem` como as outras. Com a versão no endereço o aparelho guarda a foto para sempre
+  ler o banco; é o MESMO limite das outras rotas do aparelho, `limitarSemTotem` de rotas.ts, somando todas: a exceção escrita à
+  regra "o aparelho primeiro"). Com o cookie, a rota começa por `exigirTotem` como as outras, antes até de conferir o id. Com a versão no endereço o aparelho guarda a foto para sempre
   (`private, immutable`); versão errada ou faltando leva à certa (308).
 - **H218** Antes da primeira previsão do servidor (a fonte real só sabe a faixa de tempo depois de revisar um pedido), a faixa da
   cozinha cheia diz "os pedidos estão levando mais tempo", sem número (antes ficava "pedidos levando " com o número vazio).

@@ -11,6 +11,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { sql, type Banco } from "@erp/banco";
 import { cadastrarTotem, parearTotem, removerFotoDoProduto, revogarTotem, salvarCategoria, salvarFotoDoProduto, salvarProduto, type Ator } from "@erp/dominio";
 import { atorDoCargo, bancoDeTeste, bancoDoTotem, prepararDados, zerarJanelaDoTotem } from "../../../packages/dominio/testes/apoio";
+import { cardapio, LIMITES, usarBanco } from "../servidor/rotas";
 import { foto, LIMITES_DA_VITRINE, usarBancoDaVitrine } from "../servidor/rotas-vitrine";
 
 let db: Banco;
@@ -21,6 +22,7 @@ const sufixo = randomUUID().slice(0, 6);
 let n = 0;
 let ips = 0;
 const LIMITES_ANTES = structuredClone(LIMITES_DA_VITRINE);
+const SEM_TOTEM_ANTES = { ...LIMITES.semTotem };
 
 function png(largura: number, altura: number, cor: [number, number, number]): Buffer {
   const bloco = (tipo: string, dados: Buffer) => {
@@ -53,7 +55,8 @@ beforeAll(async () => {
 });
 afterEach(() => {
   Object.assign(LIMITES_DA_VITRINE.foto, LIMITES_ANTES.foto);
-  Object.assign(LIMITES_DA_VITRINE.semTotem, LIMITES_ANTES.semTotem);
+  Object.assign(LIMITES.semTotem, SEM_TOTEM_ANTES);
+  usarBanco(() => totemDb);
   usarBancoDaVitrine(() => totemDb);
 });
 afterAll(async () => {
@@ -157,11 +160,15 @@ describe("só a foto que o totem pode mostrar", () => {
     expect((await chamar(String(b.id), b.versao, { token })).status).toBe(404);
   });
 
-  it("id torto: 404 sem ler o banco", async () => {
-    usarBancoDaVitrine(() => {
-      throw new Error("leu o banco");
-    });
-    for (const torto of ["0", "-1", "01", "1e3", "0x1", " 1", "abc", "99999999999", "2147483648", "1.webp", "1;DROP"]) expect((await chamar(torto, null, { token: "qualquer" })).status, torto).toBe(404);
+  it("id torto: primeiro o aparelho (sem ele, 401); com ele, 404 sem ler as fotos", async () => {
+    const { token } = await novoTotem();
+    const tortos = ["0", "-1", "01", "1e3", "0x1", " 1", "abc", "99999999999", "2147483648", "1.webp", "1;DROP"];
+    for (const torto of tortos) expect((await chamar(torto, null, { token: "token-inventado-que-nao-e-de-ninguem" })).status, torto).toBe(401);
+    for (const torto of tortos) {
+      const r = await chamar(torto, null, { token });
+      expect(r.status, torto).toBe(404);
+      expect(await r.json()).toEqual({ erro: "nao_encontrado", mensagem: "Foto não encontrada." });
+    }
   });
 
   it("H216: arquivo que não é WebP de verdade não sai como imagem (404 e o registro no log, sem detalhe para o aparelho)", async () => {
@@ -205,19 +212,22 @@ describe("os limites da rota da foto (em memória)", () => {
     expect((await chamar(String(p.id), p.versao, { token: t2.token })).status).toBe(429);
   });
 
-  it("sem cookie, por IP, ANTES do banco: passou, 429 sem tocar no banco", async () => {
-    LIMITES_DA_VITRINE.semTotem.porChave = 2;
+  it("sem cookie, por IP, ANTES do banco, no MESMO limite das outras rotas do aparelho (rotas.ts, semTotem)", async () => {
+    LIMITES.semTotem.porChave = 3;
+    usarBanco(() => totemDb);
     const ip = "10.57.0.9";
-    for (let i = 0; i < 2; i++) expect((await chamar("1", null, { ip })).status).toBe(401);
+    // O cardápio (rotas.ts) e a foto somam no mesmo limite: 2 + 1 = 3; a 4ª, de qualquer rota, é 429.
+    for (let i = 0; i < 2; i++) expect((await cardapio(new Request("http://totem.local/api/totem/cardapio", { headers: { host: "totem.local", "x-forwarded-for": ip } }))).status).toBe(401);
+    expect((await chamar("1", null, { ip })).status).toBe(401);
+    // Daqui em diante, sem banco nenhum: o 429 vem antes de ler (sem o limite, o banco que falha daria 500).
     usarBancoDaVitrine(() => {
       throw new Error("leu o banco");
     });
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      // O usarBancoDaVitrine recomeça os limites: as 2 de novo, agora já sem banco (o que passa daí é 429 antes de ler).
-      for (let i = 0; i < 2; i++) expect((await chamar("1", null, { ip })).status).toBe(500);
       const r = await chamar("1", null, { ip });
       expect(r.status).toBe(429);
+      expect(await r.json()).toEqual({ erro: "bloqueado", mensagem: "Muitos toques seguidos. Espere um minuto e tente de novo." });
       // Outro IP ainda passa pelo limite (e só então tentaria o banco).
       expect((await chamar("1", null, { ip: "10.57.0.10" })).status).toBe(500);
     } finally {

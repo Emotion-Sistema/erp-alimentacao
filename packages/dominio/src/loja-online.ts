@@ -211,7 +211,8 @@ export async function pedidosNaFaixa(db: Banco, unidadeId: number, faixaMinutos:
 
 /**
  * A cozinha está cheia agora: a faixa de horário de agora já tem o limite de pedidos do delivery (Configurações, Loja online).
- * Sem limite, nunca. A regra única da loja online (`cheia` no cardápio) e do totem (a faixa "cozinha cheia", totem-vitrine.ts).
+ * Sem limite, nunca. Conta só os pedidos do delivery (`pedidosNaFaixa`). É a conta do aviso do cardápio da loja online (`cheia`)
+ * e da faixa "cozinha cheia" do totem (totem-vitrine.ts, H210); a revisão da loja online confere a faixa à parte (e recusa).
  */
 export async function cozinhaCheiaAgora(db: Banco, unidadeId: number, config: Pick<ConfigDaLojaOnline, "limitePorFaixa" | "faixaMinutos">): Promise<boolean> {
   if (config.limitePorFaixa === null) return false;
