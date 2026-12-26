@@ -44,7 +44,6 @@ import {
   anotarNoPagar,
   CARRINHO,
   chaveJaVirouPedido,
-  chaveNaoServeMais,
   contaSaiuDoAparelho,
   enderecoDoConvidado,
   esquecerEnderecoDoConvidado,
@@ -58,6 +57,7 @@ import {
   mesmoCarrinho,
   pegarPedidoDeNovo,
   podeGravar,
+  precisaDeOutraChave,
   vigiarAparelho,
   vigiarCarrinho,
   type EnderecoGuardado,
@@ -189,9 +189,6 @@ const comEndereco = (c: Carrinho, e: EnderecoGuardado): Carrinho => ({
   bairroId: e.bairroId,
   endereco: { rua: e.rua, numero: e.numero, complemento: e.complemento, referencia: e.referencia, cep: e.cep },
 });
-
-/** O que vai à revisão, sem a chave do carrinho (para comparar o conteúdo). */
-const semAChave = ({ chave: _chave, ...corpo }: { chave: string }) => JSON.stringify(corpo);
 
 /** O que o "Pedir de novo" mostra no carrinho: o que mudou de preço e o que não entrou (o servidor disse). */
 type AvisoDoPedirDeNovo = { entraram: number; mudou: { nome: string; aviso: string }[]; fora: { nome: string; quantidade: number; aviso: string }[] };
@@ -466,10 +463,6 @@ export function Loja() {
     };
   }, [carrinho, logado, premiosEscolhidos, presenteValido]);
   const textoDaRevisao = corpoDaRevisao ? JSON.stringify(corpoDaRevisao) : "";
-  // A chave já virou um pedido (feito em outra aba, ou cuja resposta tinha se perdido) e o carrinho mudou: segue com outra.
-  useEffect(() => {
-    if (corpoDaRevisao && chaveNaoServeMais(corpoDaRevisao.chave, semAChave(corpoDaRevisao))) mudarCarrinho((c) => (c.chave === corpoDaRevisao.chave ? { ...c, chave: novaChave() } : c));
-  }, [corpoDaRevisao, mudarCarrinho]);
   useEffect(() => {
     if (!textoDaRevisao) {
       setRevisao(null);
@@ -538,9 +531,13 @@ export function Loja() {
     // Convênio em que a empresa paga tudo (decisão 0059): nada é cobrado online; o pedido é confirmado na hora.
     const cartao = revisao.aPagarCentavos > 0 && formaDePagar === "cartao" && cardapio?.loja.formas.includes("cartao");
     const itensNoPagar = JSON.stringify(corpoDaRevisao.itens);
-    const desfecho = await anotarNoPagar({ chave: corpoDaRevisao.chave, montagem: carrinho!.montagem, itens: itensNoPagar, corpo: semAChave(corpoDaRevisao) });
+    // A chave desta aba pode já ter virado um pedido (feito em outra, ou cuja resposta tinha se perdido).
+    const chave = precisaDeOutraChave(corpoDaRevisao.chave, itensNoPagar) ? novaChave() : corpoDaRevisao.chave;
+    if (chave !== corpoDaRevisao.chave) mudarCarrinho((c) => ({ ...c, chave }));
+    const desfecho = await anotarNoPagar({ chave, montagem: carrinho!.montagem, itens: itensNoPagar, linhas: carrinho!.linhas });
     const r = await chamar<RespostaDoPagar>("/api/loja/pedir", {
       ...corpoDaRevisao,
+      chave,
       // Para quem é cada linha (H32): só com alergia registrada na conta (a revisão não precisa; o "Pagar" grava no item).
       ...(alergias ? { itens: corpoDaRevisao.itens.map((it, n) => ({ ...it, para: carrinho?.linhas[n]?.para ?? "titular" })) } : {}),
       forma: naEntrega ? "na_entrega" : cartao ? "cartao" : "pix",

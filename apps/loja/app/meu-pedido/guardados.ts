@@ -238,17 +238,20 @@ export const itensParaEnviar = <L extends LinhaDoCarrinho>(linhas: L[]) =>
 type CarrinhoGerado = {
   montagem: string;
   itens: string;
-  /** Resumo curto da chave usada (a chave em si é a senha do pedido e não fica aqui) e do que foi com ela. */
+  /** Resumo do que o cliente vê na página do pedido (quantidade e nome de cada item), para saber qual tentativa virou pedido. */
+  produtos: string;
+  /** Resumo curto da chave usada (a chave em si é a senha do pedido e não fica aqui). */
   chave: string;
-  corpo: string;
   /** O resumo da chave, como o servidor o guarda. Nulo: navegador sem o SHA-256 (página sem HTTPS). */
   pedido: string | null;
   /** O link do pedido. Nulo: a resposta do "Pagar" não chegou (o pedido pode existir ou não). */
   link: string | null;
   em: string;
 };
-/** O carrinho que vai ao "Pagar": `corpo` é o que vai à revisão, sem a chave. */
-export type CarrinhoNoPagar = { chave: string; montagem: string; itens: string; corpo: string };
+/** O carrinho que vai ao "Pagar": `itens` como foram à revisão. */
+export type CarrinhoNoPagar = { chave: string; montagem: string; itens: string; linhas: ItemVisto[] };
+type ItemVisto = { nome: string; quantidade: number };
+const resumoDosProdutos = (l: ItemVisto[]) => resumoCurto(JSON.stringify(l.map((x) => `${x.quantidade} ${x.nome}`).sort()));
 
 /** Resumo curto de um texto (cyrb53, 53 bits): só para comparar igualdade, nunca segredo. */
 function resumoCurto(t: string): string {
@@ -285,40 +288,42 @@ function gerados(): CarrinhoGerado[] {
 const regravarGerados = (l: CarrinhoGerado[]) => escrever(GERADOS, JSON.stringify(l.slice(0, NO_MAXIMO)));
 
 /**
- * Antes de mandar o "Pagar": anota o carrinho, para o caso de a resposta se perder. Se um "Pagar" anterior com a mesma chave
- * ficou sem resposta, vale o primeiro (o servidor recusa o segundo se for diferente). Devolve o desfecho, a chamar com a
- * resposta: o link (virou pedido), "recusado" (o servidor recusou este) ou nada (sem resposta: fica anotado).
+ * Antes de mandar o "Pagar": anota a tentativa, para o caso de a resposta se perder. Tentativas com a mesma chave e itens
+ * diferentes ficam as duas (não se sabe qual chegou ao servidor; `carrinhoDoPedidoSai` descobre). Devolve o desfecho, a chamar
+ * quando a resposta chega: o link (esta virou pedido) ou "recusado" (esta, não).
  */
-export async function anotarNoPagar(c: CarrinhoNoPagar): Promise<(r: { link: string } | "recusado" | null) => void> {
+export async function anotarNoPagar(c: CarrinhoNoPagar): Promise<(r: { link: string } | "recusado") => void> {
   const novo: CarrinhoGerado = {
     montagem: c.montagem,
     itens: resumoCurto(c.itens),
+    produtos: resumoDosProdutos(c.linhas),
     chave: resumoCurto(c.chave),
-    corpo: resumoCurto(c.chave + c.corpo),
     pedido: await resumoDaChave(c.chave),
     link: null,
     em: new Date().toISOString(),
   };
-  const outros = () => gerados().filter((x) => x.chave !== novo.chave);
-  const jaHavia = gerados().some((x) => x.chave === novo.chave);
-  if (!jaHavia && podeGravar()) regravarGerados([novo, ...outros()]);
+  const esta = (x: CarrinhoGerado) => x.chave === novo.chave && x.itens === novo.itens;
+  const jaHavia = gerados().some(esta);
+  if (!jaHavia && podeGravar()) regravarGerados([novo, ...gerados()]);
   return (r) => {
-    if (r === null || !podeGravar()) return;
-    if (r !== "recusado") regravarGerados([{ ...novo, link: r.link }, ...outros()]);
-    else if (!jaHavia) regravarGerados(outros());
+    if (!podeGravar()) return;
+    if (r !== "recusado") regravarGerados([{ ...novo, link: r.link }, ...gerados().filter((x) => x.chave !== novo.chave)]);
+    // Uma tentativa igual, de antes, ficou sem resposta: essa ainda pode ter virado pedido.
+    else if (!jaHavia) regravarGerados(gerados().filter((x) => !esta(x)));
   };
 }
 
+/** O carrinho que virou pedido com esta chave (outra aba pode ainda estar com ela). */
 const daChave = (chave: string) => gerados().find((x) => x.link !== null && x.chave === resumoCurto(chave));
-/** Esta chave já virou um pedido (outra aba pode ainda estar com ela). */
 export const chaveJaVirouPedido = (chave: string) => daChave(chave) !== undefined;
 /**
- * Esta chave já virou um pedido e o que está no carrinho mudou: o servidor recusaria ("já virou um pedido com outros dados"), e
- * o carrinho precisa de outra. Com o MESMO conteúdo a chave fica: tocar de novo em Pagar devolve o mesmo pedido, sem repetir.
+ * No toque em Pagar: esta chave já virou um pedido e os itens agora são outros, então o servidor recusaria ("já virou um pedido
+ * com outros dados") e este precisa de outra. Com os MESMOS itens a chave fica, e o servidor decide: tudo igual devolve o mesmo
+ * pedido, sem repetir; outra forma de pagar ou outro endereço, recusa.
  */
-export function chaveNaoServeMais(chave: string, corpo: string): boolean {
+export function precisaDeOutraChave(chave: string, itens: string): boolean {
   const g = daChave(chave);
-  return g !== undefined && g.corpo !== resumoCurto(chave + corpo);
+  return g !== undefined && g.itens !== resumoCurto(itens);
 }
 
 /** Os dois são o mesmo carrinho, com os mesmos itens. */
@@ -330,24 +335,28 @@ export const mesmoCarrinho = <L extends LinhaDoCarrinho>(a: { montagem: string; 
  * montagem com os mesmos itens; mudar e voltar ao que era conta como igual). O carrinho novo de quem só voltou para ver um pedido
  * antigo fica. Este link não está na lista (o de "Seus pedidos", ou a resposta do "Pagar" que se perdeu): `qualDeles` pergunta ao
  * servidor qual dos carrinhos anotados virou este pedido (nulo: nenhum; indefinido: não deu para saber). Devolve se ficou
- * resolvido (falso: tentar de novo daqui a pouco).
+ * resolvido (falso: tentar de novo daqui a pouco). `itens`: os do pedido, como a página mostra.
  */
-export async function carrinhoDoPedidoSai(link: string, qualDeles: (resumos: string[]) => Promise<string | null | undefined>): Promise<boolean> {
+export async function carrinhoDoPedidoSai(link: string, itens: ItemVisto[], qualDeles: (resumos: string[]) => Promise<string | null | undefined>): Promise<boolean> {
   let g = gerados().find((x) => x.link === link);
   if (!g) {
-    const resumos = gerados().flatMap((x) => (x.pedido === null ? [] : [x.pedido]));
+    const resumos = [...new Set(gerados().flatMap((x) => (x.pedido === null ? [] : [x.pedido])))];
     const qual = resumos.length ? await qualDeles(resumos) : null;
     if (qual === undefined) return false;
-    g = gerados().find((x) => x.pedido !== null && x.pedido === qual);
+    let deles = qual === null ? [] : gerados().filter((x) => x.pedido === qual);
+    // Mais de uma tentativa sem resposta com a mesma chave: a que virou pedido é a que tem os produtos dele. Na dúvida, o carrinho fica.
+    if (deles.length > 1) deles = deles.filter((x) => x.produtos === resumoDosProdutos(itens));
+    g = deles.length === 1 ? deles[0] : undefined;
     // A resposta do "Pagar" tinha se perdido: agora se sabe que a chave virou pedido.
-    if (g?.link === null && podeGravar()) regravarGerados(gerados().map((x) => (x.pedido === qual ? { ...x, link } : x)));
+    if (g?.link === null && podeGravar()) regravarGerados([{ ...g, link }, ...gerados().filter((x) => x.pedido !== qual)]);
   }
   try {
     const c = JSON.parse(lerTexto(CARRINHO) ?? "null") as { montagem?: unknown; linhas?: LinhaDoCarrinho[]; pagoCom?: unknown } | null;
     if (!c || !Array.isArray(c.linhas)) return true;
-    const itens = JSON.stringify(itensParaEnviar(c.linhas));
-    // Sem `montagem`: gravado pela versão anterior da loja, que só sabia que os itens já tinham ido ao "Pagar".
-    const eOCarrinho = typeof c.montagem === "string" ? g !== undefined && c.montagem === g.montagem && resumoCurto(itens) === g.itens : c.pagoCom === itens;
+    const noCarrinho = JSON.stringify(itensParaEnviar(c.linhas));
+    // Sem `montagem`: gravado pela versão anterior da loja, que só sabia que os itens já tinham ido ao "Pagar" (um desses,
+    // mexido já nesta versão, ganha `montagem` e fica no aparelho: só na semana da troca de versão).
+    const eOCarrinho = typeof c.montagem === "string" ? g !== undefined && c.montagem === g.montagem && resumoCurto(noCarrinho) === g.itens : c.pagoCom === noCarrinho;
     if (eOCarrinho && podeGravar()) apagar(CARRINHO);
   } catch {
     /* carrinho fora do formato: o cardápio descarta ao abrir */
