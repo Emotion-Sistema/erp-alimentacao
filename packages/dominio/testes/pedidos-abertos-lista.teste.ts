@@ -255,11 +255,37 @@ it("ninguém mexe na lista direto: nem a gestão e o worker com as permissões d
     await expect(sql`TRUNCATE pedido_aberto`.execute(b)).rejects.toThrow(/RC-17/);
     expect(await divergencia(b)).toEqual([]);
 
-    // Se um pedido terminado sobrasse na lista, a tela não o mostraria: quem decide é o pedido_fim.
-    await sql`INSERT INTO pedido_aberto (pedido_id) VALUES (${terminado})`.execute(b);
-    const supervisor = await atorDoCargo(b, "supervisor");
-    const mostrados = (await listarPedidosAbertos(b, supervisor)).map((x) => x.id);
-    expect([mostrados.includes(aberto), mostrados.includes(terminado)]).toEqual([true, false]);
+  }),
+);
+
+it("pedido terminado que sobrasse na lista não aparece em nenhuma tela: quem decide é o pedido_fim", { timeout: 60_000 }, () =>
+  comBancoSoDoTeste(db, "listasobra", async (b) => {
+    const [gerente, atendente, supervisor, caixa] = [await atorDoCargo(b, "gerente_geral"), await atorDoCargo(b, "atendente"), await atorDoCargo(b, "supervisor"), await atorDoCargo(b, "caixa")];
+    const categoriaId = (await salvarCategoria(b, gerente, { nome: "Sobra" })).id;
+    const tipoProducaoId = (await salvarTipoDeProducao(b, gerente, { nome: "Chapa da sobra", area: "cozinha" })).id;
+    const produtoId = (await salvarProduto(b, gerente, { nome: "Lanche da sobra", categoriaId, precoCentavos: 1000, tipoProducaoId, tempoPreparoMin: 5 })).id;
+    const enviado = async (mesa: string) => {
+      const { pedidoId } = await abrirPedido(b, atendente, { tipo: "mesa", mesa });
+      const { rodadaId } = await lancarItem(b, atendente, { pedidoId, produtoId, quantidade: 1 });
+      await enviarRodada(b, atendente, { pedidoId, rodadaId });
+      return pedidoId;
+    };
+    const [aberto, terminado] = [await enviado("m4"), await enviado("m5")];
+    const telas = async () => ({
+      doAtendente: (await listarPedidosAbertos(b, atendente)).map((x) => x.id),
+      deTodos: (await listarPedidosAbertos(b, supervisor)).map((x) => x.id),
+      mesas: (await mesasOcupadas(b, atendente)).map((x) => x.pedidoId),
+      caixa: (await painelDeContas(b, caixa)).map((x) => x.pedidoId),
+    });
+    // Antes de terminar, os dois aparecem em todas: o que some depois some pelo fim, não por outro filtro.
+    for (const [tela, ids] of Object.entries(await telas())) expect(ids, tela).toEqual(expect.arrayContaining([aberto, terminado]));
+    await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${terminado}, 'fechado', ${caixa.usuarioId})`.execute(b);
+    await sql`INSERT INTO pedido_aberto (pedido_id) VALUES (${terminado})`.execute(b); // a sobra, posta pelo dono do banco
+    expect(await naLista(b, terminado)).toBe(true);
+    for (const [tela, ids] of Object.entries(await telas())) {
+      expect(ids, tela).toContain(aberto);
+      expect(ids, tela).not.toContain(terminado);
+    }
   }),
 );
 
