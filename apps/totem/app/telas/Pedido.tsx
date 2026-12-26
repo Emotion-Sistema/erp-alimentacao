@@ -1,6 +1,6 @@
 "use client";
 
-import { Etapas, FaixaCozinhaCheia, Foto, Quantidade, Topo, horaDaqui, itensTexto, reais } from "../comum";
+import { Etapas, FaixaCozinhaCheia, Foto, Quantidade, Topo, horaDaqui, itensTexto, pontosTexto, reais } from "../comum";
 import { useTotem } from "../contexto";
 import { Icone } from "../icones";
 
@@ -95,6 +95,12 @@ export function TelaPedido() {
               <dt className="total">Total</dt>
               <dd className="total">{reais(revisao.totalCentavos)}</dd>
             </dl>
+            {/* PR T3b parte 2a (H14): com a conta do app confirmada, os pontos que o pedido dá quando for pago. */}
+            {revisao.pontos !== null && revisao.pontos > 0 && (
+              <p className="pontos-do-pedido" aria-live="polite">
+                Você ganha {pontosTexto(revisao.pontos)} quando o pedido for pago.
+              </p>
+            )}
             <div className="previsao">
               <Icone nome="relogio" />
               <span>

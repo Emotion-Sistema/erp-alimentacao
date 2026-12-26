@@ -182,6 +182,8 @@ export function criarFonteFicticia(o: OpcoesDaFonteFicticia = {}): FonteDoTotem 
       quantidadeDeItens,
       previsao: previsao(),
       podePagar: quantidadeDeItens > 0 && linhas.every((l) => l.aVenda),
+      // A conta de exemplo (H14): 1 ponto por real inteiro, só confirmada e do Clube.
+      pontos: conectada?.confirmada ? (o.semClube ? 0 : Math.floor(totalCentavos / 100)) : null,
     };
   }
 
