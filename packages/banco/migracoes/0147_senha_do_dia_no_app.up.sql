@@ -1,4 +1,4 @@
--- Senha do dia também no pedido do APP (decisão 0066, H130 a H137; pedido do responsável de 28/12/2026). A loja online (site
+-- Senha do dia também no pedido do APP (decisão 0066, H130 a H137; pedido do responsável de 26/12/2026). A loja online (site
 -- ou aplicativo) para RETIRAR na loja ganha a senha do dia, na MESMA sequência do totem; o delivery (entregar no endereço)
 -- não ganha. Até aqui (H60, migração 0123) só o pedido do totem ganhava.
 --   - QUANDO nasce: no mesmo momento do totem. O gatilho é o mesmo (loja_pagamento_senha_do_dia, adiado, no UPDATE da

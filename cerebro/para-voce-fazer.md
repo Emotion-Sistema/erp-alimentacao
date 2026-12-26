@@ -12,7 +12,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   3. PR que só mexe em `cerebro/` ou `docs/` roda todos os testes do sistema e atrasa a fila: pode passar a rodar só o básico? Recomendação: sim.
   4. As melhorias "talvez" (45 a 73): fazer alguma? Recomendação: só a 65 (teste da ordem das migrações).
 
-## Senha do dia no pedido do app (28/12)
+## Senha do dia no pedido do app (26/12)
 
 - [ ] 👉 Dar o "ok" (ou corrigir) nas hipóteses H130 a H137 da decisão 0066 (PR `feat/senha-pedido-app`, migração 0147). E
   responder a H133: o pedido do app todo pago pela empresa do convênio também ganha senha? Recomendação: sim.

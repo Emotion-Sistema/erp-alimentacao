@@ -838,8 +838,8 @@ passados 30 minutos do pagamento, não aparece mais: só o aviso para procurar o
 4. No PR do desconto e da troca de pontos (567), refazer os cenários de queda e retomada com ponto gasto.
 5. Sair da conta não fecha o Pix já aberto: se outra pessoa pagar aquele QR, os pontos vão para a conta que fez o pedido.
 
-## Adendo (28/12/2026): a senha do dia também no pedido do app (H130 a H137, HIPÓTESES para o "ok")
-Pedido aprovado pelo responsável em 28/12/2026: "Pedidos feitos pelo app ou loja online para retirar ou comer aqui ganham
+## Adendo (26/12/2026): a senha do dia também no pedido do app (H130 a H137, HIPÓTESES para o "ok")
+Pedido aprovado pelo responsável em 26/12/2026: "Pedidos feitos pelo app ou loja online para retirar ou comer aqui ganham
 senha, na mesma sequência do totem; os números não se repetem no dia; aparecem na TV com o símbolo do app; a senha também
 aparece no Acompanhe do celular; delivery não ganha senha." Construído na branch `feat/senha-pedido-app` (migração **0147**),
 pelas regras de sempre. Muda a H60 (antes, só o totem ganhava). O que entrou:
