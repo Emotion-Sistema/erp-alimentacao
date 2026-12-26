@@ -87,21 +87,27 @@ export async function rodarAvisosDaEquipe(db: Banco, chaves: ChavesDoWebPush | n
     FROM aviso a WHERE a.id = x.aviso_id AND x.situacao = 'pendente'
       AND ((a.expira_em IS NOT NULL AND a.expira_em <= now()) OR a.criado_em <= now() - make_interval(secs => ${VALIDADE_DO_AVISO_DA_EQUIPE_S}))`.execute(db);
   r.vencidos = Number(vencidos.numAffectedRows ?? 0);
-  const pegos = (
+  // Os da vez são escolhidos antes e PEGOS um a um, na hora de mandar (mais uma tentativa, e a próxima vez daqui a PEGO_POR_S:
+  // se este worker cair, outro tenta depois). O que o encerramento deixa para depois não foi pego: não gasta tentativa nem
+  // espera, e sai assim que o worker volta. Dois workers não pegam o mesmo (a trava, e a vez conferida de novo ao pegar).
+  const naVez = sql`
+          FROM equipe_aviso_envio y JOIN equipe_aviso_inscricao i ON i.id = y.inscricao_id
+          WHERE y.situacao = 'pendente' AND y.proxima_em <= clock_timestamp() AND y.tentativas < 20 AND i.fim_em IS NULL`;
+  const daVez = (await sql<{ id: number }>`SELECT v.id FROM (SELECT y.id ${naVez} ORDER BY y.proxima_em, y.id LIMIT 50) v ORDER BY v.id`.execute(db)).rows;
+  const pegar = async (id: number) => (
     await sql<Pego>`
       WITH pegos AS (
         UPDATE equipe_aviso_envio x SET tentativas = x.tentativas + 1, proxima_em = clock_timestamp() + make_interval(secs => ${PEGO_POR_S})
         WHERE x.id IN (
-          SELECT y.id FROM equipe_aviso_envio y JOIN equipe_aviso_inscricao i ON i.id = y.inscricao_id
-          WHERE y.situacao = 'pendente' AND y.proxima_em <= clock_timestamp() AND y.tentativas < 20 AND i.fim_em IS NULL
-          ORDER BY y.proxima_em, y.id LIMIT 50 FOR UPDATE OF y SKIP LOCKED)
+          SELECT y.id ${naVez} AND y.id = ${id} FOR UPDATE OF y SKIP LOCKED)
         RETURNING x.id, x.inscricao_id, x.tentativas, x.aviso_id)
       SELECT pg.id, pg.inscricao_id, pg.tentativas, i.endpoint, i.p256dh, i.auth, a.texto, a.id::text AS aviso_id, a.dados
-      FROM pegos pg JOIN equipe_aviso_inscricao i ON i.id = pg.inscricao_id JOIN aviso a ON a.id = pg.aviso_id
-      ORDER BY pg.id`.execute(db)
-  ).rows;
-  for (const a of pegos) {
+      FROM pegos pg JOIN equipe_aviso_inscricao i ON i.id = pg.inscricao_id JOIN aviso a ON a.id = pg.aviso_id`.execute(db)
+  ).rows[0];
+  for (const { id } of daVez) {
     if (opcoes.parar?.()) break;
+    const a = await pegar(id);
+    if (!a) continue;
     const terminar = (situacao: "enviado" | "sem_inscricao" | "desistiu", resposta: number) =>
       sql`UPDATE equipe_aviso_envio SET situacao = ${situacao}, resposta = ${resposta}, terminado_em = clock_timestamp() WHERE id = ${a.id} AND situacao = 'pendente'`.execute(db);
     if (!a.endpoint || !endpointPermitido(a.endpoint)) {

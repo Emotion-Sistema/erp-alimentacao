@@ -164,7 +164,10 @@ await agendarTarefas(boss, fuso, [
 // Entrega à produção: laço próprio de 1 s (o agendador do pg-boss vai de minuto em minuto e a meta do
 // RC-01 é o ticket chegar em 3 s). Uma volta por vez; erro numa volta não para o laço.
 let saindo = false;
-/** As voltas que mandam para fora (avisos no celular, Pix, devoluções e notas) param entre um item e outro quando chega o pedido de encerrar. */
+/**
+ * As voltas que mandam para fora (avisos no celular, Pix, pagamento online, devoluções e notas) param entre um item e outro
+ * quando chega o pedido de encerrar.
+ */
 const parar = () => saindo;
 let voltaEmAndamento: Promise<void> = Promise.resolve();
 const ENTREGA_A_CADA_MS = 1000;
@@ -227,8 +230,8 @@ async function voltaDaEntrega() {
 }
 voltaEmAndamento = voltaDaEntrega();
 
-// As outras tarefas repetidas, cada uma no seu temporizador (temporizador.ts): fora do laço da entrega, nunca duas voltas juntas, erro não para o
-// worker, e o encerramento espera a volta em andamento de todas.
+// As outras tarefas repetidas, cada uma no seu temporizador (temporizador.ts): fora do laço da entrega, nunca duas voltas
+// juntas, erro não para o worker, e o encerramento espera a volta em andamento de todas.
 const { repetir, encerrar: encerrarTemporizadores } = criarTemporizadores(log);
 
 // Vitrine do site (E25.2): temporizador próprio, fora do laço da entrega à produção (RC-01). A cada 15 s
@@ -285,7 +288,7 @@ repetir({
   aoSubir: false,
   aoFalhar: "falha na conferência dos pagamentos online",
   fazer: async () => {
-    const r = await conferirPagamentosOnline(db, pix.provedor, { cartao: cartao.provedor });
+    const r = await conferirPagamentosOnline(db, pix.provedor, { cartao: cartao.provedor, parar });
     if (r.pagos + r.expirados + r.falhas > 0) log("info", "conferência dos pagamentos online", r);
   },
 });
@@ -301,7 +304,7 @@ repetir({
   aoSubir: false,
   aoFalhar: "falha nas conferências pedidas pela loja",
   fazer: async () => {
-    const r = await conferirPagamentosPedidos(db, pix.provedor, { cartao: cartao.provedor });
+    const r = await conferirPagamentosPedidos(db, pix.provedor, { cartao: cartao.provedor, parar });
     for (const nome of r.provedoresSemLigar)
       if (!provedoresJaAvisados.has(nome)) {
         provedoresJaAvisados.add(nome);
@@ -340,8 +343,7 @@ repetir({
 });
 
 // Loja online (E26 parte 2, decisão 0053, LGPD): limpeza curta a cada hora (e ao subir), mesmo sem movimento na loja:
-// códigos de entrada com mais de um dia e contagens de tentativas com mais de 2 dias; e o contato dos pedidos que já podem
-// ficar sem ele (conta apagada, ou sem conta e concluído há 90 dias). Erro não para o worker.
+// códigos de entrada com mais de um dia e contagens de tentativas com mais de 2 dias. Erro não para o worker.
 repetir({
   aCadaMs: 60 * 60 * 1000,
   aoSubir: true,

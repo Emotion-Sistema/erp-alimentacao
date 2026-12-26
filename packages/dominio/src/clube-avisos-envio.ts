@@ -84,14 +84,12 @@ type Pego = {
 export async function enviarOfertasPendentes(db: Banco, chaves: ChavesDoWebPush, opcoes: { enviar?: Enviar; limite?: number; parar?: Parar } = {}) {
   const r = { enviados: 0, falhas: 0, recusados: 0, desistiu: 0 };
   const fuso = (await sql<{ f: string }>`SELECT ${FUSO_DA_LOJA} AS f`.execute(db)).rows[0]!.f;
-  // Pega (mais uma tentativa e a próxima vez daqui a 2 min): só o que vale agora (o aparelho ativo, quem recebe ofertas, a
-  // chave do tipo ligada). Dois workers não pegam o mesmo (SKIP LOCKED).
-  const pegos = (
-    await sql<Pego>`
-      WITH pegos AS (
-        UPDATE clube_aviso_envio e SET tentativas = e.tentativas + 1, proxima_em = clock_timestamp() + make_interval(secs => ${PEGO_POR_S})
-        WHERE e.id IN (
-          SELECT x.id FROM clube_aviso_envio x
+  // Os da vez são escolhidos antes e PEGOS um a um, na hora de mandar (mais uma tentativa, e a próxima vez daqui a PEGO_POR_S:
+  // se este worker cair, outro tenta depois). O que o encerramento deixa para depois não foi pego: não gasta tentativa nem
+  // espera, e sai assim que o worker volta. Dois workers não pegam o mesmo (a trava, e a vez conferida de novo ao pegar).
+  // Só o que vale agora (o aparelho ativo, quem recebe ofertas, a chave do tipo ligada), conferido também ao pegar.
+  const naVez = sql`
+          FROM clube_aviso_envio x
           WHERE x.situacao = 'pendente' AND x.proxima_em <= clock_timestamp() AND x.tentativas < 20
             AND x.criado_em >= now() - make_interval(secs => ${VALIDADE_DA_OFERTA_S})
             AND clube_ofertas_inscricao_ativa(x.inscricao_id) AND clube_recebe_ofertas(x.conta_id)
@@ -99,16 +97,22 @@ export async function enviarOfertasPendentes(db: Banco, chaves: ChavesDoWebPush,
             -- O Clube ligado (B5) e, na campanha, a casa aberta agora (M1): com a casa fechada o aviso espera (e vence em 24 h).
             AND coalesce((SELECT v.ligado FROM clube_regras_versao v WHERE v.id = clube_versao_vigente()), false)
             AND (x.tipo <> 'campanha' OR unidade_aberta_em((SELECT c.unidade_id FROM clube_campanha c WHERE c.id = x.campanha_id), clock_timestamp()))
-            AND (x.tipo <> 'campanha' OR clube_campanha_do_dia(x.campanha_id, x.criado_em))
-          ORDER BY x.proxima_em, x.id LIMIT ${opcoes.limite ?? 100}
-          FOR UPDATE OF x SKIP LOCKED)
+            AND (x.tipo <> 'campanha' OR clube_campanha_do_dia(x.campanha_id, x.criado_em))`;
+  const daVez = (await sql<{ id: string }>`SELECT v.id FROM (SELECT x.id ${naVez} ORDER BY x.proxima_em, x.id LIMIT ${opcoes.limite ?? 100}) v ORDER BY v.id`.execute(db)).rows;
+  const pegar = async (id: string) => (
+    await sql<Pego>`
+      WITH pegos AS (
+        UPDATE clube_aviso_envio e SET tentativas = e.tentativas + 1, proxima_em = clock_timestamp() + make_interval(secs => ${PEGO_POR_S})
+        WHERE e.id IN (
+          SELECT x.id ${naVez} AND x.id = ${id} FOR UPDATE OF x SKIP LOCKED)
         RETURNING e.id, e.tipo, e.tentativas, e.campanha_id, e.pontos, e.vence_em, e.descadastro, e.inscricao_id)
       SELECT pg.id, pg.tipo, pg.tentativas, c.titulo, c.texto, pg.pontos, pg.vence_em, pg.descadastro, pg.inscricao_id, i.endpoint, i.p256dh, i.auth
-      FROM pegos pg JOIN clube_ofertas_inscricao i ON i.id = pg.inscricao_id LEFT JOIN clube_campanha c ON c.id = pg.campanha_id
-      ORDER BY pg.id`.execute(db)
-  ).rows;
-  for (const a of pegos) {
+      FROM pegos pg JOIN clube_ofertas_inscricao i ON i.id = pg.inscricao_id LEFT JOIN clube_campanha c ON c.id = pg.campanha_id`.execute(db)
+  ).rows[0];
+  for (const { id } of daVez) {
     if (opcoes.parar?.()) break;
+    const a = await pegar(id);
+    if (!a) continue;
     const terminar = (situacao: "enviado" | "sem_inscricao" | "desistiu", resposta: number) =>
       sql`UPDATE clube_aviso_envio SET situacao = ${situacao}, resposta = ${resposta}, terminado_em = clock_timestamp() WHERE id = ${a.id} AND situacao = 'pendente'`.execute(db);
     // Já tentou o bastante (um worker que caiu no meio, B1): desiste sem mandar de novo.

@@ -257,7 +257,8 @@ describe("o envio: só quem aceitou ofertas, do público, com o aparelho, e só 
     // O worker recebeu o pedido de encerrar no meio: termina o aviso em andamento e deixa o outro pendente; ele sai depois.
     const antesDeEncerrar = push.recebidos.length;
     expect((await rodarOfertasDoClube(worker, chaves, { enviar: push.enviar, parar: () => push.recebidos.length > antesDeEncerrar })).enviados).toBe(1);
-    await sql`UPDATE clube_aviso_envio SET proxima_em = now() WHERE situacao = 'pendente'`.execute(db);
+    // O que não saiu não foi pego: sem gastar tentativa e sem esperar.
+    expect((await sql`SELECT tentativas FROM clube_aviso_envio WHERE situacao = 'pendente' AND proxima_em <= clock_timestamp()`.execute(db)).rows).toEqual([{ tentativas: 0 }]);
     expect((await volta()).enviados).toBe(1);
     for (const a of [a1, a2]) {
       const [c] = recebidos(a);
