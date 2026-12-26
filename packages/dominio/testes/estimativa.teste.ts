@@ -36,7 +36,7 @@ import {
   tiposComCapacidade,
   verCapacidadesPorTurno,
   verConfigDaEstimativa,
-  verEstimativaDoPedido,
+  verPedido,
   verFilaAgora,
   type Ator,
 } from "../src/index";
@@ -579,17 +579,18 @@ describe("quem vê", () => {
     await comCozinheiraNaGeral(async () => {
       const s = await cenario();
       const p = await pedido([{ produtoId: s.burger, quantidade: 1 }]);
-      expect((await verEstimativaDoPedido(db, atendente, { pedidoId: p.pedidoId })).rodadas[p.rodadaId]!.prontoS).toBeGreaterThan(0);
-      expect((await verEstimativaDoPedido(db, await atorDoCargo(db, "caixa"), { pedidoId: p.pedidoId })).rodadas[p.rodadaId]).toBeTruthy();
-      expect((await erroDe(verEstimativaDoPedido(db, await atorDoCargo(db, "cozinheira"), { pedidoId: p.pedidoId }))).codigo).toBe("sem_permissao");
-      expect((await erroDe(verEstimativaDoPedido(db, atendente, { pedidoId: 999999999 }))).codigo).toBe("nao_encontrado");
+      // A previsão do pedido chega pela comanda, com a permissão dela.
+      const naComanda = async (quem: typeof atendente) => (await verPedido(db, quem, p.pedidoId)).rodadas.find((x) => x.id === p.rodadaId)!;
+      expect((await naComanda(atendente)).previsao).toBeTruthy();
+      expect((await naComanda(await atorDoCargo(db, "caixa"))).previsao).toBeTruthy();
+      expect((await erroDe(verPedido(db, await atorDoCargo(db, "cozinheira"), p.pedidoId))).codigo).toBe("sem_permissao");
+      expect((await erroDe(verPedido(db, atendente, 999999999))).codigo).toBe("nao_encontrado");
       // Pedido de verdade de outra loja: para quem está nesta, não existe.
       const u = await outraUnidade();
       const deLa = await abrirPedido(db, { ...atendente, unidadeId: u }, { tipo: "balcao", nome: "Cliente Teste" });
-      expect((await erroDe(verEstimativaDoPedido(db, atendente, { pedidoId: deLa.pedidoId }))).codigo).toBe("nao_encontrado");
+      expect((await erroDe(verPedido(db, atendente, deLa.pedidoId))).codigo).toBe("nao_encontrado");
       // Tablet desta loja não liga prioridade em pedido da outra.
       expect((await erroDe(marcarPrioridade(db, geral.token, { pedidoId: deLa.pedidoId, ligada: true }))).codigo).toBe("nao_encontrado");
-      expect((await erroDe(verEstimativaDoPedido(db, atendente, { pedidoId: "1" }))).codigo).toBe("dados_invalidos");
       expect((await erroDe(verFilaAgora(db, await atorDoCargo(db, "financeiro")))).codigo).toBe("sem_permissao");
       expect((await verFilaAgora(db, await atorDoCargo(db, "cozinheira"))).areas).toHaveLength(2);
     });

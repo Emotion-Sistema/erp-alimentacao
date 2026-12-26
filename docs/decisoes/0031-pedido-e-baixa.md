@@ -66,6 +66,8 @@ A E11 sai em partes, cada uma com revisor:
 11. **Recuperação (critério 5):** o ticket já está gravado desde o envio; a tela que abre ou volta a
     conectar busca a fila gravada (`GET /api/estacao/tickets`) e o worker que volta entrega o que ficou
     pendente.
+    **Nota (26/12/2026, faxina, item 52):** desde a E14 a tela busca a fila por `GET /api/estacao/producao` (decisão 0035), que
+    também lê o que está gravado. `GET /api/estacao/tickets` ficou sem uso e saiu; a confirmação abaixo continua.
 12. **Confirmação do terminal** (`POST /api/estacao/tickets/recebidos`, pelo token da estação, corpo
     até 8 KB): "entregue ao terminal", diferente de "visto pelo operador" (botão Fila, E14). Confirmar
     de novo não muda nada.

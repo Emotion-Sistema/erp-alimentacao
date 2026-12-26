@@ -18,6 +18,7 @@ import {
   APARELHOS_NOVOS_POR_DIA,
   aparelhoConhecidoDaPessoa,
   AUDITORIA_SEM_QUEM_POR_JANELA,
+  cadastrarEstacao,
   cpfFicticio,
   criarUsuario,
   desligarUsuario,
@@ -467,6 +468,33 @@ describe("A1: segundo fator, estação e fusível geral", () => {
       }
       expect((await auditoriaSemQuem("estacao.acesso", "sem_token")) - antes).toBeLessThanOrEqual(AUDITORIA_SEM_QUEM_POR_JANELA);
     });
+  });
+
+  it("cada porta da estação, sozinha, tem o limite: por endereço sem o cookie e por estação com ele", async () => {
+    const gestor = await atorDoCargo(db, "gerente_geral");
+    const portas = { entrar: r.entrarEstacao, ativar: r.ativarEstacao, sair: r.sairEstacao };
+    for (const [porta, chamar] of Object.entries(portas))
+      await noMesmoMinutoDoRelogio(async () => {
+        usarLimitesDaGestao({ estacaoSemEstacaoPorEndereco: 3, estacaoPorEstacao: 4 });
+        try {
+          const vezes = async (n: number, cookie?: string) => {
+            const st = [];
+            for (let i = 0; i < n; i++) st.push((await chamar(pedido(`/api/estacao/${porta}`, { corpo: { usuarioId: 1, codigo: "x" }, ip, cookie }))).status);
+            return st;
+          };
+          const ip = novoIp();
+          const sem = await vezes(5);
+          expect(sem.slice(0, 3), porta).not.toContain(429);
+          expect(sem.slice(3), porta).toEqual([429, 429]);
+          // A estação cadastrada, no mesmo endereço já recusado, conta pela estação.
+          const { token } = await cadastrarEstacao(db, gestor, { nome: `Limite ${porta} ${randomInt(1e9)}` });
+          const com = await vezes(6, `erp_estacao=${token}`);
+          expect(com.slice(0, 4), porta).not.toContain(429);
+          expect(com.slice(4), porta).toEqual([429, 429]);
+        } finally {
+          usarLimitesDaGestao();
+        }
+      });
   });
 
   it("fusível geral: quem não entrou conta por endereço (com o limite baixado para o teste)", async () => {

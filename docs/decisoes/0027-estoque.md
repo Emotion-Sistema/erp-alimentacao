@@ -166,16 +166,17 @@ saldo esperava a fila inteira só para ouvir "sem saldo". Agora, **sem saldo, re
   (`quantoHaParaVenda`), usada pelas duas partes. Faltou: o mesmo "Sem saldo: ..." de sempre (e a mesma auditoria
   `sem_saldo` no envio). Havendo saldo, segue e confere de novo com a trava: **a conferência travada é a que vale** (outro
   envio pode levar o saldo nesse meio tempo, e aí ela recusa). A conferência cedo só recusa; nunca libera nada.
-- **Uma leitura só por item e área** (revisão do PR 490): sem a trava, o livre do em uso e do guardado, o reservado, a
-  margem e (na reserva) o reservado pela loja online vêm de UM único SELECT (`fotoParaVenda`). No READ COMMITTED cada
+- **Uma leitura só** (revisão do PR 490; desde a faxina, item 49, uma para todos os itens e áreas do pedido): sem a trava, o
+  livre do em uso e do guardado, o reservado, a margem e (na reserva) o reservado pela loja online vêm de UM único SELECT
+  (`fotosParaVenda`). No READ COMMITTED cada
   instrução enxerga um retrato só do banco: uma gravação de outra conexão (um Pix confirmado, uma transferência do
   guardado para o em uso) aparece inteira ou não aparece. Leituras separadas juntavam o "antes" de uma com o "depois" da
   outra e recusavam uma venda que cabia (ex.: R = 4 lido antes do Pix, F = 6 lido depois: a conta dava 2 em vez de 6).
 - **O que a conferência cedo garante, exatamente:** a recusa cedo só acontece se, num instante real e já gravado (o do
   retrato), o livre para venda daquele item e área era menor que o pedido. Ela não sabe o que está sendo gravado e ainda
   não terminou (uma entrada ou um desbloqueio em andamento, com a trava): nesse caso recusa como se o pedido tivesse
-  chegado um instante antes dessa gravação, e o atendente toca em Enviar de novo. Itens diferentes podem vir de
-  instantes diferentes; cada um é conferido no seu próprio retrato.
+  chegado um instante antes dessa gravação, e o atendente toca em Enviar de novo. Todos os itens do pedido vêm do mesmo
+  retrato (faxina, item 49).
 - Ligada só no envio da comanda (`enviarRodada`) e na reserva (`reservarRodada`, Pagar da loja online, totem), que roda o
   mesmo laço do que falta antes e depois da trava, com a mesma leitura única.
 - **Nunca** com a venda liberada pelo supervisor (`permitirFalta`), nunca com reserva ativa da rodada (a reserva já segura
@@ -310,13 +311,22 @@ gravados depois da baixa, com a trava presa: 3 instruções a mais por ticket. A
 - **Fica com a trava presa** o que depende da baixa: o movimento e as linhas dele, a reposição e os avisos do estoque, a
   liberação do supervisor, a reserva convertida, o evento `pedido.rodada_enviada` (leva o movimento), a rodada enviada
   (com os gatilhos do Clube), a rodada seguinte do envio por partes e o "enviado" da mesa.
-- **Medida (sem carga real, PostgreSQL local, na sessão):** instruções com a trava presa, 1 ticket de 1 item: 24 -> 20;
-  4 tickets de 3 itens: 33 -> 20 (não cresce mais com os tickets). Tempo com a trava presa, medido de fora por outra
-  conexão (mediana de 15 envios, 3 rodadas antes e 3 depois): 1 ticket, cerca de 18 ms -> 14 a 16 ms; 4 tickets, 19 a 22 ms
-  -> 12 a 13 ms. O cenário f da carga mede o efeito no pico.
+- **Medida deste PR, sozinho** (PostgreSQL local, sem carga real; antes da baixa em lote): 1 ticket de 1 item, 24 -> 20
+  instruções com a trava presa; 4 tickets de 3 itens, 33 -> 20 (não cresce mais com os tickets).
+- **Com a baixa em lote** (faxina, item 49, na mesma data): com a trava presa, o saldo, a reserva e a margem de todos os itens
+  vêm de uma leitura cada, e os saldos, as linhas, o resumo e a reposição são gravados juntos; antes da trava, preços e fichas
+  da rodada são lidos uma vez. As linhas, a ordem, os avisos e as recusas são os mesmos. Medido com este PR já dentro, 4 rodadas
+  de cada, alternadas: 3 lanches com 13 insumos, 117 -> 21 consultas e 51 a 71 ms -> 12 a 17 ms com a trava presa (o envio
+  inteiro, 79 a 113 -> 26 a 39 ms); 1 insumo só, sem diferença (21 consultas, 9 a 13 ms nos dois); 40 envios dos mesmos itens,
+  10 ao mesmo tempo, 2,4 a 3,4 s -> 0,7 a 1,0 s.
+- **Carga do Portão 3 em 5x** (2 rodadas sem o item 49 e 2 com ele; a máquina dividida com outros trabalhos): Enviar no almoço
+  (a), mediana 98 e 111 -> 60 e 79 ms, p95 172 e 198 -> 108 e 132 ms, p99 214 e 301 -> 138 e 161 ms (46 a 76 envios por
+  rodada). Na disputa (f) não deu para ver ganho: mediana 2,3 e 3,0 s -> 2,4 e 2,6 s. Consistência ok, sem impasse e sem
+  resposta inesperada nas quatro.
 - Evidência: `packages/dominio/testes/envio-trava-curta.teste.ts` (a contagem, a medida, quem perde a corrida no trecho
   travado sem deixar nada, a recusa cedo antes da gravação, reenvio, entrega e confirmação repetidas à estação, aviso do
-  Pix repetido e ao mesmo tempo) e `pedidos-envio-lote.teste.ts` (a ordem dos inserts na transação), com sabotagens.
+  Pix repetido e ao mesmo tempo) e `pedidos-envio-lote.teste.ts` (a ordem dos inserts na transação) e
+  `envio-estoque-lote.teste.ts` (o que a baixa em lote grava, e as idas ao banco que não crescem com os insumos), com sabotagens.
 
 ### Nota de 26/12/2026: espera máxima no Pagar da loja online e do totem (plano G3, PR 5)
 A mesma espera máxima do PR 3 (por trava de linha, ERP_ESPERA_ESTOQUE_MS, padrão 3 s) agora vale também na reserva do
