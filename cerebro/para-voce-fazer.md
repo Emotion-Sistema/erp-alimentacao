@@ -2,6 +2,11 @@
 
 Lista viva do que depende do responsável. O Claude acrescenta e marca como feito.
 
+## Faxina do código (26/12)
+
+- [ ] 👉 Ler `cerebro/frentes/faxina/relatorio.pdf` e dizer os números que aprova: melhorias (1 a 44, e as "talvez" 45 a 73) e, à parte,
+  os defeitos (1 a 16).
+
 ## Agora (para começar)
 
 - [ ] 👉 (25/12, GUARDADO PARA O FIM DO SISTEMA, decisão do responsável: "quando terminarmos tudo que está programado

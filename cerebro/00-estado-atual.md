@@ -2,6 +2,15 @@
 
 Atualizado em: 24/12/2026
 
+## Faxina do código (chat próprio; atualizado em 26/12/2026)
+- **Fase 1 (levantamento) PRONTA**, nada do sistema mudou: `cerebro/frentes/faxina/levantamento.md` (44 fazer, 29 talvez, 15
+  defeitos), com relatório em HTML e PDF e as provas em `areas/`. **Fase 2 espera a aprovação do responsável, item por item.**
+- **Para o chat que coordena, defeitos que ninguém está corrigindo** (o responsável decide quem faz): já valem na homologação:
+  auditoria do totem sem limite pela internet (DF9a), suprimento em dobro (a-D1), pedido antigo apaga o carrinho novo (c-D3), tarefa
+  agendada que falha em silêncio (h-D1). **Antes do 1º Pix de verdade:** Pix online pago que some (c-D1) e o mesmo ao cancelar no
+  totem (c-D2). **Antes do T3a:** DF1 a DF8 em `areas/d.md`; **DF1 e DF3 no mesmo PR**, senão nasce cobrança em dobro.
+- A faxina não mexe em arquivo de PR aberto. O painel do caixa em lote ficou com o PR 485.
+
 ## Em que pé estamos
 - **27/12, noite (vale sobre os itens abaixo):**
   - **Decisão 0074:** Opus 5.6 onde a sessão principal julgar necessário ("Vale para tudo que você julgar
