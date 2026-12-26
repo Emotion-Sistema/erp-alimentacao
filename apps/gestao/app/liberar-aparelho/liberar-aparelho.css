@@ -1,7 +1,7 @@
 /* Aparelho liberado pelo QR do sócio (decisão 0075): o QR na gaveta e a página que o aparelho novo abre. */
 .apl-qr { display: grid; gap: var(--espaco-2); justify-items: start; }
 .apl-qr > p { margin: 0; }
-.apl-qr__desenho { width: 220px; max-width: 100%; background: #fff; padding: var(--espaco-2); border-radius: var(--raio-controle); }
+.apl-qr__desenho { width: 220px; max-width: 100%; background: var(--cor-cartao); padding: var(--espaco-2); border-radius: var(--raio-controle); }
 .apl-qr__desenho svg { display: block; width: 100%; height: auto; }
 .apl-pagina { max-width: 28rem; margin: 0 auto; padding: var(--espaco-5) var(--espaco-4); display: grid; gap: var(--espaco-3); }
 .apl-pagina h1 { margin: 0; font-size: 1.375rem; }
