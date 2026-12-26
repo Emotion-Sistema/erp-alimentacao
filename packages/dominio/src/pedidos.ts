@@ -26,6 +26,7 @@ import { consumoDaFicha } from "./fichas";
 import { CARGOS, exigeSegundoFator, pode } from "./permissoes";
 import { calcularPrecoDoItem } from "./preco-do-item";
 import { cargosVigentes, conferirLoginESenha, exigir, type Ator } from "./sessao";
+import { semInvisiveis } from "./texto-invisivel";
 
 function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
   const p = esquema.safeParse(dados);
@@ -46,7 +47,7 @@ const textoCurto = (rotulo: string, max: number) =>
     .trim()
     .min(1, `${rotulo} vazio.`)
     .max(max, `${rotulo} com no máximo ${max} letras.`)
-    .refine((v) => !/\p{Cc}/u.test(v), `${rotulo} com caractere inválido.`);
+    .refine(semInvisiveis, `${rotulo} com caractere inválido.`);
 
 /** Itens numa rodada (o maior pedido de uma mesa cabe com folga). */
 export const ITENS_POR_RODADA = 100;

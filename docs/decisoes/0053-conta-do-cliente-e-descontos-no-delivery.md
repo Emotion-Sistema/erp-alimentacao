@@ -261,6 +261,24 @@ Fatos:
     (código, CPF) esbarra nos tetos por hora e por dia, e o fusível geral protege o banco. Trocar por janela deslizante
     vale para todos os limites públicos e pede decisão nova. Os testes de limite rodam a rajada numa janela só
     (`naMesmaJanela`): a falha do CI do PR 431 (CEP, 12:40:00 UTC) era a rajada atravessando a virada.
+  - **H-B5, o fusível do "mandar código" (Portão 3, parte A, B5; registrado em 27/12/2026, aguarda o "ok"):** o código
+    manda e-mail, e o fusível geral de 3.000 por minuto deixava muitas redes fazerem a loja mandar até cerca de 4 milhões
+    de e-mails por dia para endereços quaisquer (custo e reputação do domínio, quando houver serviço de e-mail contratado).
+    Agora (`apps/loja/src/servidor/conta.ts`, `LIMITES_DA_CONTA.codigo` e `LIMITES_POR_HORA`):
+    - por minuto: 10 por IP e 3 por e-mail (como antes) e o fusível geral em **120** (antes 3.000);
+    - por hora, contados depois dos do minuto (tabela `limite_tentativa`): **30 por IP** e **600 no total**. O do IP vem
+      antes do geral: quem passou do próprio teto não gasta o de todos;
+    - os de cada e-mail no domínio continuam (5 por hora e 10 por dia).
+    Hipótese: no pior caso esperado, ~20 códigos por minuto e ~200 por hora (todas as lojas, numa campanha de ofertas),
+    com folga de 3 a 6 vezes; 30 por hora por IP cobre o Wi-Fi da loja com muita gente entrando. O máximo de e-mails cai
+    para 600 por hora (14.400 por dia).
+    **Risco que sobra, aceito até o "ok":** um ataque com 20 redes ou mais barra a entrada por código de todos por até 1
+    hora (12 redes por até 1 minuto). Quem já entrou continua (a sessão dura 90 dias) e o pedido sem conta não usa código.
+    **Fica para depois:** um desafio (captcha) depois de um patamar, se o ataque aparecer de verdade. Teste:
+    `apps/loja/testes/conta-api.teste.ts` ("B5"), com sabotagem.
+- **B3 do Portão 3, parte A (caracteres invisíveis):** os textos que o público escreve na loja online (nome, endereço,
+  observação) e no totem (nome para chamar) recusam também os caracteres invisíveis e de direção (Unicode Cf), pela mesma
+  função da mesa. Ver a decisão 0034, "Atualização: Portão 3, parte A".
 - **H7.** (Substituída pela decisão 0061: código de uso único gerado na gestão.) Funcionário liga a conta com o usuário e a senha do sistema, com os limites próprios da loja do item 6. O RC-08
   fala em "código pessoal": no sistema, é o login de cada um, como no caixa (decisão 0038).
 - **H8.** Desconto de funcionário no delivery sobre produtos + entrega; convênio só sobre os produtos do convênio; vale

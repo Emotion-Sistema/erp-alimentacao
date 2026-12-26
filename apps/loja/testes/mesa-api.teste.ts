@@ -18,6 +18,7 @@ import {
   cuidarDoCelular,
   enviarRodada,
   entrarNaMesa as entrarNaMesaPeloDominio,
+  ENTRADAS_POR_MINUTO_NA_COMANDA,
   lancarItem,
   receberPagamento,
   SENHA_DE_TESTE,
@@ -288,6 +289,55 @@ describe("API pública da mesa", () => {
     });
   });
 
+  it("B1 (Portão 3, parte A): código fora do formato responde 404 sem gravar nenhuma linha no contador do limite", async () => {
+    const linhasDaMesa = async () => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM limite_publico WHERE chave LIKE 'mesa:%'`.execute(db)).rows[0]!.n;
+    const antes = await linhasDaMesa();
+    const invalidos = ["nao-e-um-codigo", "x".repeat(33), "a".repeat(31), `${"a".repeat(31)}!`, "../../etc/passwd".padEnd(32, "a"), `${"a".repeat(31)}‮`];
+    for (const codigo of invalidos)
+      for (const [rota, metodo] of [[api.verMesa, "GET"], [api.entrar, "POST"], [api.chamar, "POST"], [api.lancar, "POST"]] as const) {
+        const r = await chamar(rota, codigo, { metodo, corpo: metodo === "POST" ? JSON.stringify({ motivo: "conta" }) : undefined });
+        expect(r.status, `${metodo} ${codigo}`).toBe(404);
+        expect((await r.json()).mensagem).toMatch(/QR Code/);
+      }
+    expect(await linhasDaMesa()).toBe(antes);
+  });
+
+  it("B3 (Portão 3, parte A): nome ou observação com caractere invisível ou de direção é recusado; emoji e acento passam", async () => {
+    const { codigo } = await gerarQrDaMesa(db, supervisor, { mesa: "m2" });
+    await abrirPedido(db, atendente, { tipo: "mesa", mesa: "m2" });
+    const sessoes = async () => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM mesa_sessao s JOIN mesa_qr q ON q.id = s.mesa_qr_id WHERE q.unidade_id = ${unidadeId} AND q.mesa = 'm2'`.execute(db)).rows[0]!.n;
+    const antes = await sessoes();
+    for (const nome of ["Ana ‮odigep‬", "Bia​", "Caio⁦x⁩", "‏dani"]) {
+      const r = await chamar(api.entrar, codigo, { corpo: JSON.stringify({ nome }) });
+      expect(r.status, JSON.stringify(nome)).toBe(400);
+      expect((await r.json()).mensagem).toBe("Nome com caractere inválido.");
+    }
+    expect(await sessoes()).toBe(antes);
+    const ok = await chamar(api.entrar, codigo, { corpo: JSON.stringify({ nome: "José 👨‍👩‍👧 🏳️‍🌈" }) });
+    expect(ok.status).toBe(200);
+    const cookie = ok.headers.get("set-cookie")!.split(";")[0]!;
+    const comInvisivel = await chamar(api.lancar, codigo, { cookie, corpo: JSON.stringify({ chave: "api-mesa-b3-1", produtoId, quantidade: 1, observacao: "sem​cebola" }) });
+    expect(comInvisivel.status).toBe(400);
+    const l = await chamar(api.lancar, codigo, { cookie, corpo: JSON.stringify({ chave: "api-mesa-b3-2", produtoId, quantidade: 1, observacao: "Sem cebola, pão de açúcar 🧀" }) });
+    expect(l.status).toBe(200);
+    const { itemId } = await l.json();
+    const mudar = await chamar(api.mudar, codigo, { cookie, corpo: JSON.stringify({ itemId, observacao: "inverte ‮assim" }) });
+    expect(mudar.status).toBe(400);
+    expect((await mudar.json()).mensagem).toBe("Observação com caractere inválido.");
+    const gravado = await sql<{ observacao: string; nome: string }>`SELECT i.observacao, s.nome FROM pedido_item i JOIN mesa_sessao s ON s.id = i.sessao_id WHERE i.id = ${itemId}`.execute(db);
+    expect(gravado.rows[0]).toEqual({ observacao: "Sem cebola, pão de açúcar 🧀", nome: "José 👨‍👩‍👧 🏳️‍🌈" });
+  });
+
+  it("B4 (Portão 3, parte A): o cardápio da mesa só tem os campos que a loja online mostra (sem tempo de preparo nem foto do cadastro)", async () => {
+    const { codigo } = await gerarQrDaMesa(db, supervisor, { mesa: "m1" });
+    const v = await chamar(api.verMesa, codigo, { metodo: "GET" });
+    expect(v.status).toBe(200);
+    const corpo = (await v.json()) as { cardapio: Record<string, unknown>[] };
+    expect(corpo.cardapio.find((i) => i.id === produtoId)).toMatchObject({ precoCentavos: 2500, situacao: "disponivel" });
+    for (const i of corpo.cardapio) expect(Object.keys(i).sort()).toEqual(["categoria", "escolhas", "id", "nome", "precoCentavos", "situacao", "voltaAs"]);
+    expect(JSON.stringify(corpo)).not.toMatch(/tempoPreparo|fotoId/);
+  });
+
   it("corpo grande demais e JSON quebrado são recusados", async () => {
     const grande = await chamar(api.chamar, codigoQualquer(), {
       corpo: JSON.stringify({ motivo: "x".repeat(9000) }),
@@ -546,6 +596,35 @@ describe("limite da mesa por grupo de rota (G1)", () => {
     expect(rajadaLer.every((x) => x === 200)).toBe(true);
     expect((await chamar(api.verMesa, codigoDaMesa, { metodo: "GET", ip: novoIp(), cookie: cliente })).status).toBe(200);
     expect(await contagemDe(chaveDoLimite("mesa:ler:mesa", codigoDaMesa))).toBe(L.ler.mesa);
+  });
+
+  it("B1 (Portão 3, parte A): o fusível geral de cada grupo (mesa:<grupo>:todos) barra até o cliente da mesa, é contado por último e não barra os outros grupos", async () => {
+    for (const [grupo, l] of Object.entries(L)) expect(l.todos, grupo).toBeGreaterThan(l.mesa);
+    const cel = await entrarNaMesa(codigoDaMesa, "Quim");
+    await contadorEm("mesa:chamar:todos", L.chamar.todos);
+    expect((await chamar(api.chamar, codigoDaMesa, { ip: novoIp(), cookie: cel, corpo: JSON.stringify({ motivo: "conta" }) })).status).toBe(429);
+    expect((await chamar(api.verMesa, codigoDaMesa, { metodo: "GET", ip: novoIp(), cookie: cel })).status).toBe(200);
+    // Contado por último: o pedido barrado antes (no IP) não gasta o fusível.
+    const rede = novoIp();
+    await contadorEm(chaveDoLimite("mesa:ler:ip", rede), L.ler.ip);
+    const antes = await contagemDe("mesa:ler:todos");
+    expect((await chamar(api.verMesa, codigoDaMesa, { metodo: "GET", ip: rede, cookie: cel })).status).toBe(429);
+    expect(await contagemDe("mesa:ler:todos")).toBe(antes);
+  });
+
+  it("B2 (Portão 3, parte A): a comanda aceita no máximo ENTRADAS_POR_MINUTO_NA_COMANDA entradas por minuto, de redes diferentes; no minuto seguinte entra", async () => {
+    // Uma loja só deste teste: uma comanda nova, sem as entradas dos outros testes.
+    const u = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, 'Loja B2 da API da mesa' FROM unidade WHERE id = ${gerente.unidadeId} RETURNING id`.execute(db)).rows[0]!.id;
+    await sql`INSERT INTO turno (unidade_id, nome, inicio, fim) VALUES (${u}, 'Dia todo', '00:00', '24:00')`.execute(db);
+    const { codigo } = await gerarQrDaMesa(db, { ...supervisor, unidadeId: u }, { mesa: "m1" });
+    await abrirPedido(db, { ...atendente, unidadeId: u }, { tipo: "mesa", mesa: "m1" });
+    const entrar = (i: number) => chamar(api.entrar, codigo, { ip: novoIp(), corpo: JSON.stringify({ nome: `Entra ${i}` }) });
+    const st = await vezes(ENTRADAS_POR_MINUTO_NA_COMANDA + 1, entrar);
+    expect(st.slice(0, -1).every((x) => x === 200)).toBe(true);
+    expect(st.at(-1)).toBe(429);
+    // O minuto seguinte (um ano à frente: não cruza com o minuto de outro teste).
+    janela = new Date(janela.getTime() + 365 * 24 * 60 * 60 * 1000);
+    expect((await entrar(99)).status).toBe(200);
   });
 
   it("sem IP conhecido (fora do nosso proxy) o pedido sem sessão conta na mesa, como antes: nunca fica sem limite", async () => {

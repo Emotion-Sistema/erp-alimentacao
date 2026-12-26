@@ -32,6 +32,12 @@ export type ItemDoCardapio = {
   escolhas: EscolhasDoCardapio | null;
 };
 
+/**
+ * O item do cardápio na página pública da mesa (Portão 3, parte A, B4): o mesmo que a loja online mostra, sem a foto (a
+ * mesa ainda não mostra) e sem o tempo de preparo do cadastro (a previsão vem calculada, E16).
+ */
+export type ItemDoCardapioNaMesa = Omit<ItemDoCardapio, "fotoId" | "tempoPreparoMin">;
+
 /** O que o atendente escolhe antes de lançar (E13). Preços da loja, em centavos. */
 export type EscolhasDoCardapio = {
   tamanhos: { id: number; nome: string; acrescimoCentavos: number; esgotado: boolean }[];

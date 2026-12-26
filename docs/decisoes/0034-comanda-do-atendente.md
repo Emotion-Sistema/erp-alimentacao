@@ -88,8 +88,8 @@ chega ao servidor uma única vez"), mais os critérios do RC-20 (comanda pelo QR
    é sempre o atendente (hipótese: evita mesa aberta por foto do QR).
 3. **Cada celular é um cliente** ("Ana" ou "Cliente 2"), com segredo próprio num cookie HttpOnly (12 h);
    o banco guarda só o resumo (o IP não é guardado). Entrar de novo com o mesmo celular não cria outro
-   cliente. No máximo 30 celulares ativos por comanda (o atendente libera vaga com "Tirar da mesa") e 50
-   contando os tirados.
+   cliente. No máximo 30 celulares ativos por comanda (o atendente libera vaga com "Tirar da mesa"); os
+   tirados não contam desde 27/12/2026 (B2 do Portão 3, parte A, abaixo), com no máximo 12 entradas por minuto.
 4. **O cliente marca, muda e tira só o que ELE marcou**, na rodada aberta, até tocar Encerrei. Vê os
    itens dos outros (rotulados "Ana", "Atendente"), sem botões. Nunca vê nome de funcionário, custo,
    estoque nem outra mesa. **Só o atendente envia** (RC-01 igual: baixa e ticket só no envio).
@@ -148,8 +148,7 @@ O teste de carga do Portão 3 (`docs/portao3/carga-2026-12-25.md`, gargalos G1 e
    exatamente o máximo da mesa, e o pedido seguinte, de qualquer celular, é barrado por até 1 minuto). Para isso é preciso
    estar em 2 redes diferentes e entrar várias vezes na mesa (cada celular conta só o próprio limite), e cada entrada
    aparece para o atendente na lista de celulares como "Cliente N", que ele pode tirar da mesa.
-   **Sugestão para depois:** um teto geral para todas as rotas da mesa, contado por último, como o "todos" da loja online
-   (`loja:<rota>:todos`), como fusível contra um ataque grande espalhado por muitas redes.
+   **Feito em 27/12/2026 (B1 do Portão 3, parte A, abaixo):** o fusível geral de cada grupo, `mesa:<grupo>:todos`.
 
 2. **G2, cardápio:** cada leitura recalculava o cardápio inteiro com a disponibilidade (p95 298 ms no 1x, 12,6 s no 5x).
    **Agora o servidor da loja guarda o cardápio de cada unidade na memória pelo mesmo prazo da loja online
@@ -177,6 +176,63 @@ O teste de carga do Portão 3 (`docs/portao3/carga-2026-12-25.md`, gargalos G1 e
 Testes: `apps/loja/testes/mesa-api.teste.ts` (PostgreSQL real), com sabotagem de cada parte. Os testes do limite usam um
 relógio fixo para a janela do minuto (`usarRelogioDoLimite`, só nos testes), então não dependem do segundo em que começam, e
 usam uma loja (unidade) só do arquivo, então não dependem da ordem dos arquivos (revisão do PR 464, N1).
+
+## Atualização: Portão 3, parte A, achados baixos da loja (27/12/2026)
+A revisão de segurança da área pública (Portão 3, parte A) deixou 6 achados baixos. O B6 (CSP) entrou no PR 469. Os
+outros cinco ficam assim (hipóteses H-B1 e H-B2 aguardam o "ok" do responsável):
+
+1. **B1, código inventado e fusível geral:** a rota da mesa recusa o código fora do formato (32 letras, números, "-" ou
+   "_") com o mesmo 404 do QR que não existe, **antes** de contar o limite, sem tocar no banco (`exigirFormatoDoQr`). Antes,
+   50 GETs com códigos inventados gravavam 50 linhas novas no contador. E cada grupo de rota ganhou um **fusível geral**,
+   `mesa:<grupo>:todos`, somando todas as mesas de todas as lojas, contado por último (quem foi barrado antes não gasta o
+   fusível), como o `loja:<rota>:todos` da loja online. **H-B1:** dezenas de vezes acima do pico de uma loja cheia (carga
+   de 25/12/2026, 1x):
+
+   | Grupo | Pico de uma loja (1x, por minuto) | Fusível (por minuto) | Redes para disparar |
+   |---|---|---|---|
+   | ler | 780 | 60.000 | 17 |
+   | entrar | ~12 | 3.000 | 150 |
+   | marcar | ~30 | 30.000 | 100 |
+   | chamar | ~5 | 3.000 | 150 |
+
+   **Risco que sobra, aceito:** um código no formato certo, mas inventado, ainda grava a linha do contador da mesa no
+   entrar (lá a mesa conta todos), limitado pelo fusível do entrar. Quem dispara um fusível barra aquele grupo em todas as
+   mesas por até 1 minuto, como na loja online.
+2. **B2, os tirados não contam mais:** antes a comanda aceitava 50 celulares **contando os tirados**, e quem tinha a foto
+   do QR esgotava a comanda: ninguém mais entrava, mesmo com o atendente tirando os falsos. Agora:
+   - continuam no máximo **30 celulares ativos** (o atendente libera vaga com "Tirar da mesa");
+   - os tirados **não contam** no teto. O número "Cliente N" continua na ordem de chegada e vai até 9999 (migração 0136;
+     antes 50);
+   - **teto novo de entradas por minuto na comanda: 12 (H-B2).** Conta só as entradas que deram certo, na mesma transação
+     (a recusada desfaz a conta), no minuto do relógio do banco (`limite_publico`, chave `mesa:entrou:<pedido>`). Quem já
+     está na mesa e entra de novo com o mesmo celular não conta nem é barrado. Hipótese: uma mesa de até 12 pessoas
+     entrando no mesmo minuto ainda cabe (a maior mesa tem 6 lugares; a carga viu ~4 comandas novas × 2 a 3 celulares no
+     pior minuto da loja inteira). Passou disso, a resposta é "Muitas entradas seguidas nesta mesa. Espere um minuto e
+     tente de novo." (429).
+   **Risco que sobra, aceito:** quem tem a foto do QR ainda ocupa as 30 vagas em menos de 3 minutos. O atendente vê cada
+   entrada na lista ("Cliente N") e tira; se a foto continuar sendo usada, "Gerar QR Code da mesa" de novo invalida o QR
+   antigo e todos os celulares que entraram por ele (parte 3, item 1). **Fica para depois:** avisar o atendente quando a
+   comanda passar de X celulares, e tirar vários de uma vez.
+3. **B3, caracteres invisíveis e de direção:** o nome do celular na mesa, a observação do item (lançar pela mesa e pelo
+   atendente, mudar pela mesa), e os textos da loja online e do totem (nome, endereço, observação, nome para chamar)
+   recusam também os caracteres de formato (Unicode Cf): os de direção (U+202A a U+202E, U+2066 a U+2069, U+200E, U+200F,
+   U+061C), os de largura zero (U+200B, U+2060, U+FEFF), o hífen invisível (U+00AD) e os demais do grupo. Antes passavam
+   (o convidado "Ana" com o texto invertido ficava gravado igual no pedido e aparecia nas telas da equipe e da cozinha). É
+   uma função só, no servidor (`packages/dominio/src/texto-invisivel.ts`), usada pelos esquemas da loja online (que o
+   totem também usa), da mesa e do lançar. **Emoji e acento passam:** o "junta emoji" (U+200D) entre dois emojis
+   (família, bandeira do arco-íris, tom de pele) e as letras-etiqueta só dentro da bandeira de região (Inglaterra,
+   Escócia); acento, combinado ou não, não é Cf. Recusar (e não limpar calado) segue o que o sistema já fazia com os de
+   controle: a pessoa vê "caractere inválido" e corrige.
+4. **B4, o cardápio da mesa igual ao da loja online:** a página da mesa entregava o item inteiro do cadastro, com o tempo
+   de preparo. Agora vai só o que a loja online mostra: id, nome, categoria, preço, situação, "volta às" e escolhas
+   (`ItemDoCardapioNaMesa`; sem foto, que a mesa ainda não mostra). Os ids de rodada e de item continuam: a página precisa
+   deles para mudar e tirar o próprio item e para a previsão.
+5. **B5, o "mandar código" da conta:** na decisão 0053 (H-B5).
+
+Testes (PostgreSQL real, cada um com sabotagem que o deixa vermelho): `apps/loja/testes/mesa-api.teste.ts` (B1, B2, B3,
+B4), `packages/dominio/testes/mesa-qr.teste.ts` (B2), `apps/loja/testes/loja-online-api.teste.ts` (B3),
+`packages/dominio/testes/texto-invisivel.teste.ts` (B3, a lista de casos e o esquema do totem) e
+`apps/loja/testes/conta-api.teste.ts` (B5).
 
 ## Consequências
 - A tela Produção ainda não mostra os pedidos enviados: isso é a E14 (o ticket e a outbox já nascem).

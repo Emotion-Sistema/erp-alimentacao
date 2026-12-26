@@ -42,6 +42,7 @@ import {
   pedirCodigoDeEntrada,
   pedirCortesiaDeAniversario,
   pedirDeNovoNaConta,
+  reservarTentativa,
   previaDoTotemNoCelular,
   resumoCurtoDoEmail,
   SESSAO_DIAS,
@@ -101,7 +102,8 @@ const resumoDoEmail = (c: unknown) =>
  */
 export const LIMITES_DA_CONTA = {
   ver: { ip: 120, aparelho: 120, email: 0, todos: 60_000 },
-  codigo: { ip: 10, aparelho: 0, email: 3, todos: 3_000 },
+  // O fusível do código (Portão 3, parte A, B5): 120 por minuto (antes 3.000) e, por hora, LIMITES_POR_HORA abaixo.
+  codigo: { ip: 10, aparelho: 0, email: 3, todos: 120 },
   entrar: { ip: 30, aparelho: 0, email: 10, todos: 6_000 },
   mexer: { ip: 60, aparelho: 60, email: 0, todos: 20_000 },
   funcionario: { ip: 10, aparelho: 10, email: 0, todos: 600 },
@@ -126,6 +128,20 @@ export const LIMITES_DA_CONTA = {
 } as const;
 type Grupo = keyof typeof LIMITES_DA_CONTA;
 
+/**
+ * Tetos por HORA (tabela `limite_tentativa`, no relógio do banco), contados depois dos do minuto (Portão 3, parte A, B5).
+ * Só o "mandar código", que envia e-mail: com o fusível só por minuto (3.000), muitas redes faziam a loja mandar até cerca
+ * de 4 milhões de e-mails por dia para endereços quaisquer (custo e reputação do domínio). Hipótese H-B5 da decisão 0053:
+ * no pior caso esperado, ~20 códigos por minuto e ~200 por hora (todas as lojas, numa campanha de ofertas); folga de 3 a 6
+ * vezes. Com isso o máximo é 600 e-mails por hora (14.400 por dia). Por IP, 30 por hora (o Wi-Fi da loja com muita gente
+ * entrando). Barrar a entrada por código de todos por uma hora exige 20 redes; quem já entrou continua (a sessão dura
+ * SESSAO_DIAS dias) e o pedido sem conta não usa código.
+ */
+export const LIMITES_POR_HORA: Partial<Record<Grupo, { ip: number; todos: number }>> = {
+  codigo: { ip: 30, todos: 600 },
+};
+const MUITOS_CODIGOS_AGORA = "Muitos códigos pedidos agora. Espere alguns minutos e tente de novo, ou peça sem conta.";
+
 async function limitar(db: Banco, grupo: Grupo, req: Request, ctx: { segredo: string | null; corpo?: unknown }) {
   const l = LIMITES_DA_CONTA[grupo];
   const ip = ipDe(req);
@@ -137,6 +153,16 @@ async function limitar(db: Banco, grupo: Grupo, req: Request, ctx: { segredo: st
     // Por último: quem passou do próprio limite não gasta o fusível de todos.
     { chave: `cliente:${grupo}:todos`, maximo: l.todos },
   ]);
+  // Depois do minuto, os tetos por hora (B5): o do IP antes do de todos (quem passou do próprio não gasta o geral).
+  const h = LIMITES_POR_HORA[grupo];
+  if (
+    h &&
+    !(await reservarTentativa(db, [
+      ...(ip ? [{ chave: chaveDoLimite(`cliente:${grupo}:ip-hora`, ip), maximo: h.ip, janela: "hora" as const }] : []),
+      { chave: `cliente:${grupo}:todos-hora`, maximo: h.todos, janela: "hora" as const },
+    ]))
+  )
+    throw new ErroDeRegra("bloqueado", MUITOS_CODIGOS_AGORA);
 }
 
 /** GET /api/loja/conta: a conta deste aparelho (ou nula) e se dá para entrar (há envio de código ligado). */
