@@ -104,6 +104,11 @@ como_app "UPDATE unidade_medida SET fator = 900 WHERE codigo = 'kg'" 2>/dev/null
 como_app "SELECT count(*) FROM funcionario_desconto_chave_mudanca" >/dev/null || falha "aplicativo não lê o histórico da chave do desconto"
 como_app "INSERT INTO funcionario_desconto_chave_mudanca (usuario_id, antes, depois, por) SELECT 1, false, true, 1 WHERE false" 2>/dev/null && falha "aplicativo gravou direto no histórico da chave do desconto"
 [ "$(sql "SELECT rolsuper FROM pg_roles WHERE rolname = 'erp_dono'")" = f ] || falha "dono do esquema é superusuário"
+# Aparelho liberado pelo QR (migração 0145, decisão 0075): a gestão marca só o uso e o encerramento do QR (nunca o resumo nem
+# o prazo) e não muda o portão (só inserção).
+como_app "UPDATE aparelho_qr SET resumo = resumo WHERE false" 2>/dev/null && falha "aplicativo mudou o resumo do QR de liberação"
+como_app "UPDATE aparelho_qr SET expira_em = expira_em WHERE false" 2>/dev/null && falha "aplicativo mudou o prazo do QR de liberação"
+como_app "UPDATE aparelho_portao SET exigir = exigir WHERE false" 2>/dev/null && falha "aplicativo mudou o portão dos aparelhos"
 ok "aplicativo lê e grava, mas não apaga, não cria tabela, não vê as migrações e não muda as unidades padrão"
 
 # Site (E25.2, migração 0052): o papel erp_site lê só as visões vitrine_*, nunca uma tabela.
@@ -133,7 +138,7 @@ como_loja() { como_papel erp_loja ERP_SENHA_LOJA "$1"; }
 senha_do_papel_conferida erp_loja como_loja
 como_loja "SELECT count(*) FROM produto" >/dev/null || falha "a loja não lê o cardápio"
 como_loja "SELECT count(*) FROM loja_pedido" >/dev/null || falha "a loja não lê os pedidos online"
-for t in auditoria sessao caixa_sessao caixa_config fin_lancamento convenio_fatura_quitacao empresa_orcamento loja_estorno; do
+for t in auditoria sessao caixa_sessao caixa_config fin_lancamento convenio_fatura_quitacao empresa_orcamento loja_estorno aparelho_conhecido aparelho_qr aparelho_portao; do
   como_loja "SELECT * FROM $t LIMIT 1" 2>/dev/null && falha "a loja conseguiu ler a tabela interna $t"
 done
 como_loja "SELECT totp_segredo FROM usuario LIMIT 1" 2>/dev/null && falha "a loja leu o segundo fator"
@@ -275,7 +280,7 @@ done
 for privilegio in DELETE TRUNCATE; do
   [ "$(tabelas_do_totem $privilegio)" = "" ] || falha "o totem tem $privilegio em alguma tabela"
 done
-for t in totem totem_codigo totem_tentativa pedido_senha pedido_senha_dia pedido_pagamento pedido_pagamento_estorno estoque_movimento outbox_evento producao_ticket_item auditoria sessao cliente_dados loja_pedido_contato loja_pedido_link; do
+for t in totem totem_codigo totem_tentativa pedido_senha pedido_senha_dia pedido_pagamento pedido_pagamento_estorno estoque_movimento outbox_evento producao_ticket_item auditoria sessao cliente_dados loja_pedido_contato loja_pedido_link aparelho_conhecido aparelho_qr aparelho_portao; do
   [ "$(sql "SELECT has_table_privilege('erp_totem', '$t', 'SELECT') OR has_table_privilege('erp_totem', '$t', 'INSERT')")" = f ] || falha "o totem lê ou grava $t inteira"
 done
 [ "$(sql "SELECT has_column_privilege('erp_totem', 'loja_pedido', 'chave', 'SELECT') OR has_column_privilege('erp_totem', 'pedido', 'nome', 'SELECT') OR has_column_privilege('erp_totem', 'pedido_item', 'observacao', 'SELECT') OR has_column_privilege('erp_totem', 'producao_ticket_item', 'descricao', 'SELECT') OR has_column_privilege('erp_totem', 'loja_pagamento', 'copia_e_cola', 'SELECT') OR has_column_privilege('erp_totem', 'loja_pagamento', 'txid', 'SELECT') OR has_column_privilege('erp_totem', 'usuario', 'login', 'SELECT') OR has_column_privilege('erp_totem', 'usuario', 'senha_hash', 'SELECT') OR has_column_privilege('erp_totem', 'pausa_venda', 'motivo', 'SELECT') OR has_column_privilege('erp_totem', 'estoque_linha', 'observacao', 'SELECT') OR has_column_privilege('erp_totem', 'estoque_contagem_fim', 'valores', 'SELECT') OR has_column_privilege('erp_totem', 'estoque_item', 'quantidade', 'INSERT') OR has_column_privilege('erp_totem', 'estoque_item', 'valor_centavos', 'INSERT') OR has_column_privilege('erp_totem', 'pedido_item', 'chave', 'SELECT') OR has_column_privilege('erp_totem', 'estoque_reserva', 'em', 'INSERT') OR has_column_privilege('erp_totem', 'pedido_rodada_evento', 'em', 'INSERT') OR has_column_privilege('erp_totem', 'estoque_reserva_fim', 'em', 'INSERT') OR has_column_privilege('erp_totem', 'pedido_rodada', 'criada_em', 'INSERT') OR has_column_privilege('erp_totem', 'pedido_item', 'lancado_em', 'INSERT') OR has_column_privilege('erp_totem', 'pedido_item', 'lancado_em', 'UPDATE') OR has_column_privilege('erp_totem', 'loja_pedido', 'conta_id', 'SELECT') OR has_column_privilege('erp_totem', 'loja_pedido', 'conta_id', 'INSERT') OR has_column_privilege('erp_totem', 'loja_pedido', 'totem_conexao_id', 'SELECT')")" = f ] || falha "o totem lê dado dos outros (chave, nome, observação, Pix, login, senha, motivo da pausa, observação do estoque, valores da contagem, a conta do pedido) ou cria estoque com quantidade, lê a chave dos lançamentos, grava o horário da reserva e do histórico ou grava a conta do pedido (só o banco, pela conexão; 0141)"
@@ -360,6 +365,9 @@ como_worker() { como_papel erp_worker ERP_SENHA_WORKER "$1"; }
 senha_do_papel_conferida erp_worker como_worker
 como_worker "SELECT count(*) FROM usuario" >/dev/null || falha "worker não lê a equipe"
 como_worker "SELECT count(*) FROM usuario_cpf" 2>/dev/null && falha "o worker leu o CPF da equipe"
+for t in aparelho_conhecido aparelho_qr aparelho_portao; do
+  como_worker "SELECT count(*) FROM $t" 2>/dev/null && falha "o worker leu $t (aparelho liberado, migração 0145)"
+done
 # Decisão 0072, parte 3 (revisão do PR 381): o extrato de pontos do Clube só pelas funções e gatilhos do banco (SECURITY
 # DEFINER); o aplicativo e o worker só leem.
 for papel in como_app como_worker; do
