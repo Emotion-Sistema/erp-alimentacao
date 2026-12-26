@@ -26,6 +26,7 @@ import {
   type SituacaoDeReposicao,
 } from "./estoque-reposicao-estado";
 import { Fracao } from "./fichas-comum";
+import { FUSO_DA_LOJA } from "./fuso-da-loja";
 import { pode } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
 import { respostaDaReposicao, type ItemDaReposicao, type Reposicao } from "./reposicao-comum";
@@ -422,7 +423,7 @@ export async function reavaliarReposicao(db: Banco, opcoes: { agora?: Date } = {
   const dia = (
     await sql<{ d: string }>`
       SELECT to_char(CASE WHEN ${agora}::timestamptz IS NULL THEN hoje_na_loja()
-        ELSE (${agora}::timestamptz AT TIME ZONE coalesce((SELECT fuso_horario FROM unidade ORDER BY id LIMIT 1), 'America/Sao_Paulo'))::date END, 'YYYY-MM-DD') AS d`.execute(db)
+        ELSE (${agora}::timestamptz AT TIME ZONE ${FUSO_DA_LOJA})::date END, 'YYYY-MM-DD') AS d`.execute(db)
   ).rows[0]!.d;
   // Lote com saldo livre que venceu depois da última avaliação (ou item ainda sem estado na área
   // dele ou numa área com linha). O resto não muda com o dia.
@@ -598,7 +599,7 @@ async function consumoELivre(db: Banco, pares: readonly { itemId: number; area: 
       JOIN estoque_movimento m ON m.id = l.movimento_id
       LEFT JOIN estoque_movimento o ON o.id = m.estorno_de
       WHERE (m.tipo IN ('consumo', 'producao', 'devolucao') OR (m.tipo = 'estorno' AND o.tipo IN ('consumo', 'producao')))
-        AND (m.criado_em AT TIME ZONE coalesce((SELECT fuso_horario FROM unidade ORDER BY id LIMIT 1), 'America/Sao_Paulo'))::date BETWEEN ${de}::date AND ${ate}::date
+        AND (m.criado_em AT TIME ZONE ${FUSO_DA_LOJA})::date BETWEEN ${de}::date AND ${ate}::date
       GROUP BY l.item_id, l.area, m.id, m.tipo
     ),
     consumo AS (

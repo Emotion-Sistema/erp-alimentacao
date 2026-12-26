@@ -22,6 +22,7 @@ import { sql, type Banco } from "@erp/banco";
 import { criarAviso, type Prioridade } from "./avisos";
 import { ErroDeRegra } from "./erros";
 import { quemCuidaDaArea } from "./estoque-reposicao-estado";
+import { FUSO_DA_LOJA } from "./fuso-da-loja";
 import { pode, type Cargo } from "./permissoes";
 import {
   DIAS_DO_RECEBIMENTO_ATRASADO,
@@ -481,7 +482,7 @@ async function conferirEmUso(trx: Trx, s: SaborTravado, esperado: string | null)
   const atual = await emUsoDo(trx, s.id);
   if ((atual?.id ?? null) !== esperado) {
     const quem = await sql<{ nome: string; hora: string }>`
-      SELECT u.nome, to_char(m.em AT TIME ZONE coalesce((SELECT fuso_horario FROM unidade ORDER BY id LIMIT 1), 'America/Sao_Paulo'), 'HH24:MI') AS hora
+      SELECT u.nome, to_char(m.em AT TIME ZONE ${FUSO_DA_LOJA}, 'HH24:MI') AS hora
       FROM sorvete_movimento m JOIN usuario u ON u.id = m.autor_id
       WHERE m.sabor_id = ${s.id} AND m.tipo IN ('abertura', 'troca', 'fim', 'perda') ORDER BY m.id DESC LIMIT 1`.execute(trx);
     const q = quem.rows[0];
@@ -820,7 +821,7 @@ export async function historicoDeConsumo(db: Banco, ator: Ator | null, filtro: u
   const r = await sql<{ inicio: string; fim: string; fuso: string }>`
     WITH d AS (SELECT coalesce(${f.ate ?? null}::date, hoje_na_loja()) AS ate)
     SELECT to_char(CASE WHEN ${periodo} = 'dia' THEN d.ate - ${quantos - 1}::int ELSE date_trunc('week', d.ate)::date - ${(quantos - 1) * 7}::int END, 'YYYY-MM-DD') AS inicio,
-      to_char(d.ate, 'YYYY-MM-DD') AS fim, coalesce((SELECT fuso_horario FROM unidade ORDER BY id LIMIT 1), 'America/Sao_Paulo') AS fuso
+      to_char(d.ate, 'YYYY-MM-DD') AS fim, ${FUSO_DA_LOJA} AS fuso
     FROM d`.execute(db);
   const { inicio, fim, fuso } = r.rows[0]!;
   const passo = periodo === "dia" ? 1 : 7;
