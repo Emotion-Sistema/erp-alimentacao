@@ -28,6 +28,7 @@ import { chamar } from "../chamar";
 import { AjudaRecolhida, BotaoExemplos, Campo } from "../Campo";
 import { formatarDataHora } from "../formatar";
 import { Bloco, ErroDaLeitura } from "./contexto";
+import { usarOrdemDasLeituras } from "../usar-ordem-das-leituras";
 
 const SELO: Readonly<Record<SituacaoDoTotem, "ok" | "atencao" | "info" | "inativo">> = {
   pareado: "ok",
@@ -55,12 +56,15 @@ export function Totens() {
   const [gravando, setGravando] = useState(false);
   const [gaveta, setGaveta] = useState<Gaveta | null>(null);
 
+  const novaLeitura = usarOrdemDasLeituras();
   const carregar = useCallback(async () => {
+    const vale = novaLeitura();
     setErroLeitura("");
     const r = await chamar<TotemDaLista[]>("/api/totens");
+    if (!vale()) return;
     if (r.ok && r.dados) setLista(r.dados);
     else setErroLeitura(r.mensagem);
-  }, []);
+  }, [novaLeitura]);
   useEffect(() => {
     void carregar();
     const t = window.setInterval(() => void carregar(), RELER_A_CADA_MS);

@@ -7,6 +7,7 @@ import { CIENCIA_MAXIMO, CIENCIA_MINIMO, PALAVRA_DA_SITUACAO, type CartaoDeAlert
 import { chamar } from "../chamar";
 import { EVENTO_AVISOS_MUDARAM } from "../CentralDeAvisos";
 import { ICONES_DO_MENU } from "../icones-do-menu";
+import { usarOrdemDasLeituras } from "../usar-ordem-das-leituras";
 import "./alertas.css";
 
 type Aba = "urgentes" | "todos" | "resolvidos";
@@ -87,8 +88,11 @@ export function CentralDeAlertasTela() {
   const jaVistos = useRef(new Set<string>());
   const tempoDoDesfazer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const novaLeitura = usarOrdemDasLeituras();
   const carregar = useCallback(async () => {
+    const vale = novaLeitura();
     const r = await chamar<CentralDeAlertas>("/api/avisos/central");
+    if (!vale()) return;
     if (!r.ok || !r.dados) {
       if (r.status !== 401) setErro(r.mensagem);
       return;
@@ -96,7 +100,7 @@ export function CentralDeAlertasTela() {
     setErro("");
     setCentral(r.dados);
     setRelogio({ servidor: new Date(r.dados.agora).getTime(), local: Date.now() });
-  }, []);
+  }, [novaLeitura]);
 
   useEffect(() => {
     void carregar();

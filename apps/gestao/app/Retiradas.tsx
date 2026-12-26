@@ -16,6 +16,7 @@ import { NOME_DO_LOCAL_DE_RETIRADA, type MinhasRetiradas, type RetiradaNaTela } 
 import { avisarComDoisBipes, conhecidosNaAba } from "./aviso-sonoro";
 import { chamar } from "./chamar";
 import { usarConsultaPeriodica } from "./usar-consulta-periodica";
+import { usarOrdemDasLeituras } from "./usar-ordem-das-leituras";
 import "./retiradas.css";
 
 const A_CADA_MS = 3_000;
@@ -38,14 +39,17 @@ export function Retiradas() {
   const audio = useRef<AudioContext | null>(null);
   const janela = useRef<HTMLDialogElement>(null);
 
+  const novaLeitura = usarOrdemDasLeituras();
   const consultar = useCallback(async () => {
     if (parou.current) return;
+    const vale = novaLeitura();
     const r = await chamar<MinhasRetiradas>("/api/retiradas");
     if (r.status === 401 || r.status === 403) {
       parou.current = true;
       return;
     }
-    if (!r.ok || !r.dados) return;
+    // Uma leitura de antes do Peguei, que chega depois, traria o aviso de volta (e apitaria de novo).
+    if (!vale() || !r.ok || !r.dados) return;
     const d = r.dados;
     // Guardado na aba: trocar de página monta de novo e não pode perder (nem repetir) o bipe.
     const antes = conhecidas.current ?? naAba.ler();
@@ -58,7 +62,7 @@ export function Retiradas() {
       if (d.podePegar) setAberta((atual) => atual ?? novas[0]!.id);
     }
     setDados(d);
-  }, []);
+  }, [novaLeitura]);
 
   usarConsultaPeriodica(consultar, parou, { aCadaMs: A_CADA_MS, aCadaEscondidaMs: A_CADA_ESCONDIDA_MS });
 
