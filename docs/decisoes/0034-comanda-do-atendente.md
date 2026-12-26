@@ -236,8 +236,10 @@ outros cinco ficam assim (H-B2 APROVADA pelo responsável em 27/12/2026; H-B1, r
    controle: a pessoa vê "caractere inválido" e corrige.
    **Acrescentado depois da revisão do PR 486:** recusa também os que não são Cf mas não aparecem (separador de linha e de
    parágrafo U+2028 e U+2029, os preenchimentos do coreano U+115F, U+1160, U+3164 e U+FFA0, o braile vazio U+2800) e mais de
-   4 marcas de acento seguidas (o texto "derretido" que cobre as linhas vizinhas). Na loja e no totem, os espaços estranhos
-   já viravam um espaço comum antes da conferência; na mesa, são recusados. Aceita o "não junta" (U+200C) e o "junta"
+   4 marcas de acento seguidas (o texto "derretido" que cobre as linhas vizinhas). Dos espaços, só o separador de linha e o
+   de parágrafo (U+2028 e U+2029) são recusados; os outros espaços visíveis (como o espaço que não quebra, U+00A0) passam.
+   Na loja e no totem, todo espaço, inclusive esses dois, já vira um espaço comum antes da conferência, então lá eles
+   chegam como espaço; na mesa, que não faz essa troca, U+2028 e U+2029 são recusados. Aceita o "não junta" (U+200C) e o "junta"
    (U+200D) entre duas letras do árabe (persa) e das escritas indianas, e o "junta emoji" depois do seletor de texto
    (U+FE0E, como em "❤︎‍🔥"). O e-mail da conta também passa pela conferência (decisão 0053).
 4. **B4, o cardápio da mesa igual ao da loja online:** a página da mesa entregava o item inteiro do cadastro, com o tempo

@@ -283,14 +283,19 @@ Fatos:
     Hipótese: no pior caso esperado, ~20 códigos por minuto e ~200 por hora (todas as lojas, numa campanha de ofertas);
     100 por 10 minutos dá folga de 3 vezes no ritmo da hora e cabe a rajada de um minuto cheio.
     **Risco que sobra, aceito até o "ok":**
-    - quem quiser travar a entrada por código de todos precisa fazer a loja MANDAR 100 e-mails em 10 minutos, de pelo menos
-      10 redes diferentes (10 casas, ou 10 faixas /56 de um servidor alugado). Consegue parar a entrada por código por até
-      10 minutos de cada vez, repetindo enquanto durar o ataque. O gestor recebe o alerta. Quem já entrou continua (a sessão
-      dura 90 dias) e o pedido sem conta não usa código;
+    - quem quiser travar a entrada por código de todos precisa fazer a loja MANDAR 100 e-mails de verdade em 10 minutos, de
+      pelo menos 10 redes diferentes. Isso não é difícil: um túnel IPv6 gratuito costuma dar um /48, que tem 256 faixas /56.
+      Então uma pessoa sozinha ainda consegue parar a entrada por código por até 10 minutos, várias vezes seguidas, desde
+      que faça a loja mandar 100 e-mails de verdade a cada vez (o que custa e-mails à loja, mas não ao atacante). O gestor
+      recebe o alerta a cada janela em que isso acontece. Quem já entrou continua (a sessão dura 90 dias) e o pedido sem
+      conta não usa código. Fica como risco aceito até o "ok";
     - **Wi-Fi aberto da loja e IP de operadora móvel:** muita gente sai pelo mesmo endereço. Um cliente mal-intencionado
       nessa rede pode esgotar os 10 da rede, e os outros clientes da mesma rede ficam sem código por até 10 minutos (a
       janela limita o efeito). No celular, trocar do Wi-Fi para os dados móveis resolve na hora;
-    - o código já gravado de um pedido barrado no teto não chega a ser mandado (fica sem uso e some em um dia).
+    - **o pedido barrado nos tetos da loja (ou com falha no envio) não atrapalha o código que a pessoa já recebeu**
+      (revisão do PR 486, 2ª rodada): o código desse pedido fica gravado, mas vence na hora (muda só o prazo, nada é apagado)
+      e não ocupa uma das 2 vagas de códigos aceitos; os tetos do e-mail (5 por hora e 10 por dia) voltam. Só o limite por
+      minuto do e-mail na rota (3 por minuto) continua gasto, porque ele é contado antes do envio.
     **Fica para depois:** um desafio (captcha) depois de um patamar, se o ataque aparecer de verdade. Teste:
     `apps/loja/testes/conta-api.teste.ts` ("B5"), com a sonda do revisor (30 corpos inválidos não gastam nada) e
     sabotagens.

@@ -67,3 +67,10 @@ sabotagem. Registrar nas decisões 0034 (mesa) e 0053 (conta da loja). Fora do e
 - Mais 16 sabotagens, todas vermelhas (uma delas repetida sem a conferência da constante, para provar o comportamento).
 - Surpresa: a loja e o totem trocam qualquer espaço (inclusive U+2028) por um espaço comum antes da conferência; só a
   mesa, que não faz essa troca, recusa o U+2028.
+
+## 2ª rodada da revisão (aprovado, com 2 baixos antes de juntar)
+- O código gravado antes do envio barrado ocupava uma das 2 vagas aceitas: dois pedidos barrados tiravam da lista o código
+  que a pessoa recebeu. Agora, quando o envio não sai, o código vence na hora (`expira_em = criado_em + 1 ms`, por UPDATE,
+  sem apagar; o CHECK da tabela não deixa igualar ao `criado_em`), fica fora das vagas (`CODIGO_QUE_SAIU`, prazo acima de
+  1 segundo) e os tetos do e-mail voltam (`reservarParaDevolver`). Mexi em `cliente-conta.ts`, liberado depois do PR 470.
+- 0034: só U+2028 e U+2029 são recusados entre os espaços; 0053: o túnel IPv6 gratuito (/48) no risco da H-B5.

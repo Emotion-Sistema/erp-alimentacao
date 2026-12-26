@@ -283,6 +283,52 @@ describe("limites e convênio pela API", () => {
     }
   });
 
+  it("B5 (revisão do PR 486, 2ª rodada): o código que não saiu vence na hora, não ocupa vaga e não gasta o teto do e-mail: a pessoa ainda entra com o código que recebeu", async () => {
+    const antes = process.env.CONFIAR_PROXY;
+    process.env.CONFIAR_PROXY = "1";
+    const rodada = Math.floor(Math.random() * 200) + 20;
+    const email = `api.${s}.b5b.${randomUUID().slice(0, 6)}@exemplo.com`;
+    const JANELA = sql`date_bin(interval '10 minutes', now(), timestamptz '2000-01-01 00:00:00+00')`;
+    const tetoDoEmail = async () =>
+      (await sql<{ c: number }>`SELECT coalesce(max(contagem), 0)::int AS c FROM limite_tentativa WHERE chave = ${`codigo:em:${resumoCurtoDoEmail(email)}`}
+        AND janela = date_trunc('hour', now())`.execute(db)).rows[0]!.c;
+    let voltar: (() => Promise<unknown>) | null = null;
+    try {
+      await naMesmaJanela(db, ["10min", "hora"], async () => {
+        // 1. O código A chega (o simulador devolve o código na resposta) e o aparelho ganha o cookie do código.
+        const a = await agir("codigo", { ip: `10.${rodada}.11.1`, corpo: { email } });
+        expect(a.status).toBe(200);
+        const codigoA = (await a.json()).codigoDeTeste as string;
+        const cookieDoCodigo = a.headers.get("set-cookie")!.split(";")[0]!;
+        expect(await tetoDoEmail()).toBe(1);
+        // 2. O fusível de todos dispara, e a pessoa pede de novo 2 vezes no mesmo aparelho: 429 nas duas.
+        const antigo = (await sql<{ c: number }>`SELECT coalesce(max(contagem), 0)::int AS c FROM limite_tentativa WHERE chave = ${CHAVE_DO_ENVIO_DE_TODOS} AND janela = ${JANELA}`.execute(db)).rows[0]!.c;
+        await sql`INSERT INTO limite_tentativa (chave, janela, contagem) VALUES (${CHAVE_DO_ENVIO_DE_TODOS}, ${JANELA}, ${TETOS_DO_ENVIO_DO_CODIGO.todos})
+          ON CONFLICT (chave, janela) DO UPDATE SET contagem = ${TETOS_DO_ENVIO_DO_CODIGO.todos}`.execute(db);
+        voltar = () => sql`UPDATE limite_tentativa SET contagem = ${antigo} WHERE chave = ${CHAVE_DO_ENVIO_DE_TODOS} AND janela = ${JANELA}`.execute(db);
+        for (const n of [2, 3]) expect((await agir("codigo", { ip: `10.${rodada}.11.${n}`, cookie: cookieDoCodigo, corpo: { email } })).status).toBe(429);
+        // Os dois que não saíram: gravados, mas já vencidos (nada apagado); o teto do e-mail não foi gasto.
+        const linhas = await sql<{ vencido: boolean }>`SELECT expira_em <= now() AS vencido FROM cliente_codigo
+          WHERE email_resumo = sha256(convert_to(${`email:${email}`}, 'UTF8')) ORDER BY id`.execute(db);
+        expect(linhas.rows.map((x) => x.vencido)).toEqual([false, true, true]);
+        expect(await tetoDoEmail()).toBe(1);
+        await voltar();
+        voltar = null;
+        // 3. Entra com o código A, no mesmo aparelho.
+        const r = await agir("entrar", {
+          cookie: cookieDoCodigo,
+          corpo: { email, codigo: codigoA, cadastro: { nome: "Cliente B5", telefone: "32999993333", aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } },
+        });
+        expect(r.status, await r.clone().text()).toBe(200);
+        expect((await r.json()).entrou).toBe(true);
+      });
+    } finally {
+      if (voltar) await (voltar as () => Promise<unknown>)();
+      if (antes === undefined) delete process.env.CONFIAR_PROXY;
+      else process.env.CONFIAR_PROXY = antes;
+    }
+  });
+
   it("pedido de convênio pela API: a mesma resposta (sem empresa), Origin obrigatório", async () => {
     const cookie = await entrarPelaApi(`api.${s}.conv@exemplo.com`);
     const r = await agir("convenio", { cookie, corpo: { cpf: "529.982.247-25" } });
