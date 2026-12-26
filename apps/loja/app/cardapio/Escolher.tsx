@@ -30,8 +30,10 @@ export function Escolher({ produto, aoFechar, aoConfirmar }: { produto: ItemDoCa
   const { x, tamanhoId, escolherTamanho, combo, escolherNoCombo, marcado, cheio, marcar, escolha, unitarioCentavos, falta } = usarEscolhaDoItem(produto);
   const [obs, setObs] = useState("");
   const titulo = useRef<HTMLHeadingElement>(null);
+  // O foco vai ao título só ao abrir. `aoFechar` muda a cada desenho da tela (que se atualiza sozinha): junto com o Esc, o foco
+  // voltaria ao título com o cliente escrevendo a observação.
+  useEffect(() => titulo.current?.focus(), []);
   useEffect(() => {
-    titulo.current?.focus();
     const esc = (e: KeyboardEvent) => e.key === "Escape" && aoFechar();
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
