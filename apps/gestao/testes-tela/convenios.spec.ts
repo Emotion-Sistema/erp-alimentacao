@@ -1,9 +1,7 @@
-import { execFileSync } from "node:child_process";
-import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { nomeDoMes } from "../../../packages/dominio/src/financeiro-comum";
 import { abrirLojaParaOTeste, consultar, entrar, janelaEmGaveta, loginDoCargo, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
-import { BANCO } from "./playwright.config";
+import { lerDados } from "./rodar-dados";
 
 // Convênio de almoço para empresas (E21 parte 4, S9, decisão 0047): o cadastro (lista padrão com gaveta, as 6 escolhas,
 // revisar antes de salvar, a lista de pessoas e o histórico), o uso no caixa (identificação errada recusada, o desconto
@@ -32,17 +30,11 @@ const reais = (c: number) => `R$ ${Math.floor(c / 100).toLocaleString("pt-BR")},
 test.beforeAll(() => {
   // A loja aberta só enquanto os pedidos são lançados; o horário volta como estava.
   abrirLojaParaOTeste();
-  let saida: string;
   try {
-    saida = execFileSync("pnpm", ["exec", "tsx", "apps/gestao/testes-tela/convenios-dados.ts"], {
-      cwd: join(import.meta.dirname, "..", "..", ".."),
-      env: { ...process.env, DATABASE_URL: BANCO },
-      encoding: "utf8",
-    });
+    d = lerDados<Dados>("convenios-dados.ts");
   } finally {
     voltarHorarioDaLoja();
   }
-  d = JSON.parse(saida.trim().split("\n").at(-1)!) as Dados;
 });
 
 test.afterAll(() => {

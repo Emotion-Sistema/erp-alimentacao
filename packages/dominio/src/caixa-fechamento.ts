@@ -690,34 +690,40 @@ export async function contagemSurpresa(db: Banco, ator: Ator | null, dados: unkn
  * funcionário, que é fiado) mais as quitações da conta do funcionário não estornadas.
  */
 export async function montarResumoDoDia(db: Banco, unidadeId: number, dia: string, opcoes: { esconder?: boolean } = {}): Promise<ResumoDoDia> {
-  // Intervalo do dia (não há índice por data em pedido_pagamento: lê os pagamentos da unidade): da meia-noite à meia-noite seguinte, no fuso da loja.
+  // Intervalo do dia: da meia-noite à meia-noite seguinte, no fuso da loja.
   const ini = sql`(${dia}::date)::timestamp AT TIME ZONE 'America/Sao_Paulo'`;
   const fim = sql`(${dia}::date + 1)::timestamp AT TIME ZONE 'America/Sao_Paulo'`;
   const noDia = (coluna: ReturnType<typeof sql>) => sql`${coluna} >= ${ini} AND ${coluna} < ${fim}`;
+  // Não há índice por data nos pagamentos: lê só os dos caixas que estiveram abertos no dia (índice por caixa), e não os da
+  // história toda. Só se recebe, estorna e quita com o caixa aberto (o banco recusa); a folga de um dia cobre uma linha gravada
+  // rente à abertura ou ao fechamento. Quem decide o que é do dia continua sendo `noDia`. Em lista (ARRAY), o banco usa o
+  // índice também num dia antigo; com JOIN, ele superestimava os caixas e lia a tabela inteira.
+  const nosCaixasDoDia = (sessao: ReturnType<typeof sql>) => sql`${sessao} = ANY (ARRAY(SELECT s.id FROM caixa_sessao s WHERE s.unidade_id = ${unidadeId}
+    AND s.aberta_em < ${fim} + interval '1 day' AND (s.fechada_em IS NULL OR s.fechada_em >= ${ini} - interval '1 day')))`;
   const recebido = (
     await sql<{ forma: FormaDePagamento; quantidade: string; centavos: string }>`
       SELECT forma, count(*)::text AS quantidade, sum(valor)::text AS centavos FROM (
-        SELECT p.forma, p.valor_centavos AS valor FROM pedido_pagamento p JOIN caixa_sessao s ON s.id = p.sessao_id
-        WHERE s.unidade_id = ${unidadeId} AND ${noDia(sql`p.em`)} AND p.forma NOT IN ('conta_funcionario', 'fatura_empresa')
+        SELECT p.forma, p.valor_centavos AS valor FROM pedido_pagamento p
+        WHERE ${nosCaixasDoDia(sql`p.sessao_id`)} AND ${noDia(sql`p.em`)} AND p.forma NOT IN ('conta_funcionario', 'fatura_empresa')
           AND NOT EXISTS (SELECT 1 FROM pedido_pagamento_estorno e WHERE e.pagamento_id = p.id)
         UNION ALL
-        SELECT q.forma, q.valor_centavos FROM funcionario_conta_quitacao q JOIN caixa_sessao s ON s.id = q.sessao_id
-        WHERE s.unidade_id = ${unidadeId} AND ${noDia(sql`q.em`)}
+        SELECT q.forma, q.valor_centavos FROM funcionario_conta_quitacao q
+        WHERE ${nosCaixasDoDia(sql`q.sessao_id`)} AND ${noDia(sql`q.em`)}
           AND NOT EXISTS (SELECT 1 FROM funcionario_quitacao_estorno e WHERE e.quitacao_id = q.id)
       ) x GROUP BY forma ORDER BY forma`.execute(db)
   ).rows.map((x) => ({ forma: x.forma, bandeira: null, quantidade: Number(x.quantidade), centavos: Number(x.centavos) }));
   const n = (
     await sql<{ fiado: string; estornos: string; estornado: string; descontos: string; fechamentos: string; diferenca: string; cego: boolean; para_conferir: string; envelopes: string }>`
       SELECT
-        (SELECT coalesce(sum(p.valor_centavos), 0) FROM pedido_pagamento p JOIN caixa_sessao s ON s.id = p.sessao_id
-          WHERE s.unidade_id = ${unidadeId} AND ${noDia(sql`p.em`)} AND p.forma = 'conta_funcionario'
+        (SELECT coalesce(sum(p.valor_centavos), 0) FROM pedido_pagamento p
+          WHERE ${nosCaixasDoDia(sql`p.sessao_id`)} AND ${noDia(sql`p.em`)} AND p.forma = 'conta_funcionario'
             AND NOT EXISTS (SELECT 1 FROM pedido_pagamento_estorno e WHERE e.pagamento_id = p.id))::text AS fiado,
-        ((SELECT count(*) FROM pedido_pagamento_estorno e JOIN caixa_sessao s ON s.id = e.sessao_id WHERE s.unidade_id = ${unidadeId} AND ${noDia(sql`e.em`)})
-          + (SELECT count(*) FROM funcionario_quitacao_estorno e JOIN caixa_sessao s ON s.id = e.sessao_id WHERE s.unidade_id = ${unidadeId} AND ${noDia(sql`e.em`)}))::text AS estornos,
-        ((SELECT coalesce(sum(p.valor_centavos), 0) FROM pedido_pagamento_estorno e JOIN caixa_sessao s ON s.id = e.sessao_id
-          JOIN pedido_pagamento p ON p.id = e.pagamento_id WHERE s.unidade_id = ${unidadeId} AND ${noDia(sql`e.em`)})
-          + (SELECT coalesce(sum(q.valor_centavos), 0) FROM funcionario_quitacao_estorno e JOIN caixa_sessao s ON s.id = e.sessao_id
-          JOIN funcionario_conta_quitacao q ON q.id = e.quitacao_id WHERE s.unidade_id = ${unidadeId} AND ${noDia(sql`e.em`)}))::text AS estornado,
+        ((SELECT count(*) FROM pedido_pagamento_estorno e WHERE ${nosCaixasDoDia(sql`e.sessao_id`)} AND ${noDia(sql`e.em`)})
+          + (SELECT count(*) FROM funcionario_quitacao_estorno e WHERE ${nosCaixasDoDia(sql`e.sessao_id`)} AND ${noDia(sql`e.em`)}))::text AS estornos,
+        ((SELECT coalesce(sum(p.valor_centavos), 0) FROM pedido_pagamento_estorno e
+          JOIN pedido_pagamento p ON p.id = e.pagamento_id WHERE ${nosCaixasDoDia(sql`e.sessao_id`)} AND ${noDia(sql`e.em`)})
+          + (SELECT coalesce(sum(q.valor_centavos), 0) FROM funcionario_quitacao_estorno e
+          JOIN funcionario_conta_quitacao q ON q.id = e.quitacao_id WHERE ${nosCaixasDoDia(sql`e.sessao_id`)} AND ${noDia(sql`e.em`)}))::text AS estornado,
         (SELECT count(*) FROM pedido_desconto d JOIN pedido p ON p.id = d.pedido_id
           WHERE p.unidade_id = ${unidadeId} AND d.tipo IN ('porcento', 'valor', 'cortesia', 'funcionario', 'convenio') AND ${noDia(sql`d.em`)})::text AS descontos,
         (SELECT count(*) FROM caixa_sessao s WHERE s.unidade_id = ${unidadeId} AND ${noDia(sql`s.fechada_em`)})::text AS fechamentos,

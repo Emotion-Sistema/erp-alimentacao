@@ -404,7 +404,12 @@ describe("expirou ou o provedor falhou: nada cobrado, a reserva solta e o carrin
     for (const [i, k] of [2, 0, 1].entries())
       await sql`UPDATE loja_pagamento SET conferida_em = '2000-01-01T00:00:00Z'::timestamptz + make_interval(secs => ${i}) WHERE id = ${x[k]!.pagamento}`.execute(db);
     for (const y of x) await pix.pagar(y.txid!);
-    const umaVolta = { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, porVolta: 2 } };
+    // Só a fila dos que esperam o pagamento: a volta também consulta, com o limite dela (5), os Pix ENCERRADOS de todas as
+    // lojas (pagos depois de encerrar viram devolução, e contam em "pagos"). Outro arquivo deixa um assim (o clube-presentes:
+    // pago no banco simulado com o aviso perdido, encerrado no fim dele), e, conforme a ordem dos arquivos e os 60 s entre
+    // as consultas de um encerrado, ele cabia nesta volta: 3 pagos em vez de 2 (suíte local de 26/12/2026). A fila dos
+    // encerrados tem os testes dela (loja-pagamento-encerradas).
+    const umaVolta = { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, porVolta: 2, encerradasPorVolta: 0 } };
     expect((await conferirPagamentosOnline(db, pix, umaVolta)).pagos).toBe(2);
     expect([(await doCarrinho(x[2]!.chave)).estado, (await doCarrinho(x[0]!.chave)).estado, (await doCarrinho(x[1]!.chave)).estado]).toEqual(["pago", "pago", "aguardando"]);
     // A volta seguinte começa pela que ficou de fora (as pagas saíram da fila).

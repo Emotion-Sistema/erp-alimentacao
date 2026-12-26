@@ -1,9 +1,9 @@
-import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { consultar, entrar, janelaEmGaveta, semEstouroDeLargura, sql } from "./ajudas";
 import { BANCO_DO_TOTEM } from "./playwright.config";
+import { lerDados } from "./rodar-dados";
 
 /**
  * Configurações, Totens (decisão 0066, PR T1a; skill tela-da-gestao): o sócio pareia um totem pela gaveta (o código
@@ -18,13 +18,8 @@ const s = Math.random().toString(36).slice(2, 6);
 const FORMATO = /^[2-9A-HJKMNP-Z]{5}-[2-9A-HJKMNP-Z]{5}$/;
 
 function parear(codigo: string, modo: "parear" | "parear-e-bater" = "parear"): { id: number; nome: string } {
-  const saida = execFileSync("pnpm", ["exec", "tsx", "apps/gestao/testes-tela/totens-dados.ts", modo, codigo], {
-    cwd: join(import.meta.dirname, "..", "..", ".."),
-    // O aparelho pelo papel dele (erp_totem, login de verdade), como o app do totem fará: só as funções do aparelho.
-    env: { ...process.env, DATABASE_URL: BANCO_DO_TOTEM },
-    encoding: "utf8",
-  });
-  return JSON.parse(saida.trim().split("\n").at(-1)!) as { id: number; nome: string };
+  // O aparelho pelo papel dele (erp_totem, login de verdade), como o app do totem fará: só as funções do aparelho.
+  return lerDados("totens-dados.ts", [modo, codigo], { DATABASE_URL: BANCO_DO_TOTEM });
 }
 
 async function foto(page: Page, nome: string) {

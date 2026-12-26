@@ -24,6 +24,7 @@
 import { sql, type Banco } from "@erp/banco";
 import { criarAviso } from "./avisos";
 import { AREAS_ESTOQUE, NOME_DA_AREA, type AreaEstoque } from "./cadastros";
+import { CONTAGEM_ABERTA } from "./contagem-aberta";
 import { q4DoBanco, textoQ4, valorDaSaida } from "./estoque-comum";
 import { quemCuidaDaArea } from "./estoque-reposicao-estado";
 import { areasDoAtor } from "./estoque";
@@ -231,7 +232,7 @@ export async function avisarValidades(db: Banco, opcoes: { dia?: string; agora?:
         AND NOT EXISTS (
           SELECT 1 FROM estoque_contagem c JOIN estoque_contagem_item ci ON ci.contagem_id = c.id
           WHERE ci.item_id = t.item_id AND c.area = t.area
-            AND NOT EXISTS (SELECT 1 FROM estoque_contagem_fim f WHERE f.contagem_id = c.id))
+            AND ${CONTAGEM_ABERTA})
       ORDER BY t.validade, t.lote_id, t.area`.execute(trx);
     let perto = 0;
     let vencidos = 0;
