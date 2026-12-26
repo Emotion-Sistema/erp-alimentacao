@@ -5,7 +5,7 @@
 
 ## Onde está cada item (fim, 26/12)
 Tudo na `main`, do PR 581 em diante: 45 (589, migração 0149), 46 (581), 47 (584), 48 (582), 49 (621), 50 (585 e 609), 51 (609), 52 e 61 (619), 53 (583 e 609), 54 passo A (588),
-55 e o conserto da observação (601), 56 (591), 57 e 58 (PR do totem), 59 (596), 60 e 62 (602), 63 (603), 64 (586), 65 (615), 66 (587, migração 0148), 67 (599 e 605),
+55 e o conserto da observação (601), 56 (591), 57 e 58 (632), 59 (596), 60 e 62 (602), 63 (603), 64 (586), 65 (615), 66 (587, migração 0148), 67 (599 e 605),
 68 (605), 69 (592), 70 (593), 71 (597), 72 (595), 73 (617) e PR só de texto (614).
 
 ## Medidas que valem lembrar
@@ -21,7 +21,7 @@ Tudo na `main`, do PR 581 em diante: 45 (589, migração 0149), 46 (581), 47 (58
 - 72: tarefa com hora marcada pode começar até 30 s depois; tentativas de uma que falha ficam a 30 s uma da outra.
 
 ## Achados e consertos no caminho
-- **Totem, seis defeitos** no encontro do PR 562 com o 567 (prêmio que ficava marcado para a próxima conta, "Gerar novo Pix" que não fazia nada ou cobrava o preço cheio
+- **Totem, seis defeitos** (PR 631) no encontro do PR 562 com o 567 (prêmio que ficava marcado para a próxima conta, "Gerar novo Pix" que não fazia nada ou cobrava o preço cheio
   sem mostrar antes, números de confirmação atrasados, pontos presos por 15 min, recusa que se repetia com preço mudado). Nenhum ponto gasto em dobro, nenhuma segunda cobrança.
 - Cardápio online: a cada 60 s o cursor saía da observação e o texto do cliente se perdia.
 - O revisor barrou duas versões: PR empilhado passava como "só texto"; servidor com restauração pendente ficava sem as chaves.

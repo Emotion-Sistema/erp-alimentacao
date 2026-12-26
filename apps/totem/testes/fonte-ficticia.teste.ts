@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { COMBINA_FICTICIO, PRODUTOS_FICTICIOS } from "../fonte/dados-ficticios";
 import { criarFonteFicticia, opcoesDoEndereco, turnoDoRelogio } from "../fonte/ficticia";
 import type { PedidoDoTotem } from "../fonte/tipos";
 
@@ -69,6 +70,16 @@ describe("Combina com (H31)", () => {
       expect(ids).not.toContain(id);
       if (id !== 53) expect(ids).toContain(53);
     }
+  });
+
+  it("nunca sugere sobremesa, nem a mais pedida junto (adendo de 26/12/2026 da 0066)", async () => {
+    const f = criarFonteFicticia();
+    const sobremesas = new Set(PRODUTOS_FICTICIOS.filter((p) => p.cat === "doces").map((p) => p.id));
+    // A torta (40) está entre os mais pedidos juntos: sem a regra, ela seria a 2ª sugestão.
+    expect(COMBINA_FICTICIO.some((id) => sobremesas.has(id))).toBe(true);
+    expect(await f.combinaCom(1, "noite")).toEqual([50, 21, 53]);
+    for (const turno of ["manha", "almoco", "tarde", "noite"] as const)
+      for (const p of PRODUTOS_FICTICIOS) for (const id of await f.combinaCom(p.id, turno)) expect(sobremesas.has(id), `${p.nome} (${turno}) sugeriu ${id}`).toBe(false);
   });
 });
 

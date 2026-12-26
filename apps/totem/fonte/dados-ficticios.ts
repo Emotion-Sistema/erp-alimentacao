@@ -79,7 +79,10 @@ export const GRUPOS_DA_TORTA: GrupoDeOpcoes[] = [
   { id: "acompanhar", nome: "Acompanhar com", regra: "Opcional, até 2", minimo: 0, maximo: 2, definePreco: false, padrao: [], opcoes: [op("acompanhar", 1, "Sorvete (60 g)", 690), op("acompanhar", 2, "Calda quente", 690), op("acompanhar", 3, "Licor", 690)] },
 ];
 
-/** "Combina com": pelos mais pedidos juntos (sem IA), sempre com a opção leve (H31). */
+/**
+ * "Combina com": pelos mais pedidos juntos (sem IA), sempre com a opção leve (H31). A torta (40) está aqui de propósito,
+ * como "a mais pedida junto": a sobremesa nunca é sugerida (adendo de 26/12/2026 da 0066) e a fonte a tira.
+ */
 export const COMBINA_FICTICIO = [50, 40, 21, 53];
 
 /** H30: ordem das categorias por turno. */

@@ -174,6 +174,8 @@ export type PedidoDoTotem = {
   itens: ItemDoPedido[];
   /** H4: opcional. */
   nome: string;
+  /** D7: "Mostrar meu primeiro nome na TV" (padrão: não; só vale com o nome). */
+  nomeNaTv?: boolean;
   /** Só no Levar: a sacola sempre vai; talheres e guardanapo são perguntados (padrão: não). */
   talheres: boolean;
   /**
@@ -322,7 +324,7 @@ export interface FonteDoTotem {
   situacao(): Promise<SituacaoDoTotem>;
   descanso(turno: Turno): Promise<Descanso>;
   cardapio(turno: Turno): Promise<CardapioDoTotem>;
-  /** "Combina com" (H31): até 3 produtos, sempre com uma opção leve. Ids do cardápio. */
+  /** "Combina com" (H31): até 3 produtos, sempre com uma opção leve, nunca sobremesa (adendo de 26/12/2026). Ids do cardápio. */
   combinaCom(produtoId: number, turno: Turno): Promise<number[]>;
   /** H90/H97: as mesas (e se há bancada) da unidade do totem, para o "Comer aqui". Sem nenhuma, o totem não pergunta. */
   mesasDaUnidade(): Promise<LugaresDaUnidade>;

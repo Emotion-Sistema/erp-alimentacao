@@ -83,10 +83,13 @@ export function previsaoParaOCliente(agoraMs: number, segundos: number): { texto
   return { texto: textoDaFaixa(faixa), previstoPara: new Date(alvo).toISOString() };
 }
 
-/** Só o primeiro nome (o pedido guarda o nome inteiro; a página do link mostra o mínimo). */
+/**
+ * Só o primeiro nome (o pedido guarda o nome inteiro; a página do link mostra o mínimo). Até 20 caracteres contados por
+ * letra ou símbolo inteiro (Array.from): um emoji nunca é partido ao meio.
+ */
 export function primeiroNome(nome: string | null): string | null {
   const p = (nome ?? "").trim().split(/\s+/)[0] ?? "";
-  return p ? p.slice(0, 20) : null;
+  return p ? Array.from(p).slice(0, 20).join("") : null;
 }
 
 /** O acompanhamento (só depois de confirmado: pago, ou na fatura do convênio). Sem nome de funcionário nem dado interno. */

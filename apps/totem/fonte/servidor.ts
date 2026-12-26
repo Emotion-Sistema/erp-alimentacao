@@ -11,6 +11,7 @@
 import { observacaoParaACozinha } from "./observacao";
 import { portaDoPagar, type CobrancaGuardada } from "./porta-do-pagar";
 import { criarGaveta, EsperandoACobrancaDeAntes, FimDaCobrancaDeAntes, fimAntigo, gavetaDoNavegador, type FimDaCobranca, type Gaveta, type Guardada, type Retomada, type RetomaCobranca } from "./retomada";
+import { ehCategoriaDeSobremesa } from "./sugestoes";
 import type {
   AlergenosDoProduto,
   CardapioDoTotem,
@@ -130,7 +131,7 @@ function icone(nome: string): NomeDoIconeDeCategoria {
   if (/hamb|burg|lanche/.test(n)) return "hamburguer";
   if (/por[cç]/.test(n)) return "porcoes";
   if (/caf[eé]|salgad/.test(n)) return "cafe";
-  if (/doce|sobremesa|bolo|torta/.test(n)) return "doces";
+  if (ehCategoriaDeSobremesa(n)) return "doces";
   if (/bebida|suco|refri|[aá]gua/.test(n)) return "bebidas";
   return "almoco";
 }
@@ -206,6 +207,8 @@ export function pedidoParaOServidor(p: PedidoDoTotem) {
       return { produtoId: i.produtoId, quantidade: i.quantidade, ...(Object.keys(escolha).length ? { escolha } : {}), ...(obs ? { observacao: obs } : {}) };
     }),
     ...(p.nome.trim() ? { nome: p.nome.trim() } : {}),
+    // D7: o sim para o primeiro nome na TV, só com o nome (sem o campo, o servidor grava "não").
+    ...(p.nome.trim() && p.nomeNaTv ? { nomeNaTv: true } : {}),
     // PR T3b parte 2b: os prêmios escolhidos e a confirmação do celular (só quando há).
     ...(p.premios?.length ? { premios: p.premios.map((premioId) => ({ premioId })) } : {}),
     ...(p.autorizacaoId ? { autorizacaoId: p.autorizacaoId } : {}),
@@ -311,6 +314,19 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       if (dela?.chave === chave) dela.acabou = true;
     }
     if (naTela.pagando === chave) naTela.guardarPagando(null);
+  }
+
+  /** Quantos "Pagar" estão no caminho agora. */
+  let pagandoAgora = 0;
+  /**
+   * O "Pagar" com a conta que ficou sem resposta já gastou os pontos da troca. A pessoa mudou o pedido (ou saiu e voltou): a
+   * cobrança que ninguém viu acaba ANTES de o servidor dizer o saldo; senão o ponto só voltaria quando o Pix vencesse, e o prêmio
+   * não daria para escolher. O mesmo pedido, que ainda pode repetir o "Pagar", ou um "Pagar" no caminho: não mexe. Sem conseguir,
+   * segue (a porta do Pagar resolve depois).
+   */
+  async function soltarOsPontos(pedido: PedidoDoTotem): Promise<void> {
+    if (!naTela.pagando || pagandoAgora > 0 || semResposta?.comConta === false || tentativas.get(pedido)?.chave === naTela.pagando) return;
+    await acertarSemResposta().catch(() => undefined);
   }
 
   /** Como está a cobrança guardada, com o que a porta do Pagar precisa saber. */
@@ -474,6 +490,8 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     },
 
     async combinaCom(): Promise<number[]> {
+      // Ainda não vem do servidor. Quando vier, a lista passa por `sugestoesSemSobremesa` (packages/dominio/src/sugestoes-comum.ts) no
+      // servidor do totem: sobremesa nunca é sugerida (adendo de 26/12/2026 da 0066). A tela do produto também tira, por garantia.
       return [];
     },
 
@@ -484,6 +502,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
 
     async revisar(pedido: PedidoDoTotem): Promise<RevisaoDoPedido> {
       await acertarConta();
+      await soltarOsPontos(pedido);
       const r = await chamar<RevisaoNoServidor>("revisar", pedidoParaOServidor(pedido));
       ultimaPrevisao = previsaoNaTela(r.previsao, agora() + desvio);
       return {
@@ -524,11 +543,14 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       naTela.guardarPagando(t.chave);
       semResposta = t;
       let c: CobrancaNoServidor;
+      pagandoAgora += 1;
       try {
         c = await chamar<CobrancaNoServidor>("pagar", { ...pedidoParaOServidor(pedido), chave: t.chave, totalVistoCentavos, comConta });
       } catch (e) {
         if (t.cobrancaId === null && e instanceof ErroDoServidor && e.status === 409) t.acabou = true;
         throw e;
+      } finally {
+        pagandoAgora -= 1;
       }
       const id = String(c.cobrancaId);
       t.cobrancaId = id;
@@ -601,6 +623,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     desconectarConta: (motivo: MotivoParaDesconectar) => sairDaConta(motivo),
     // O desconto e a troca (PR T3b parte 2b): pedir a confirmação no celular (sem a confirmação antiga) e a situação dela.
     async pedirConfirmacao(pedido: PedidoDoTotem): Promise<ConfirmacaoNoTotem> {
+      await acertarConta();
       const corpo = pedidoParaOServidor({ ...pedido, autorizacaoId: null });
       const c = await chamar<{ autorizacaoId: string; digitos: string; venceEm: string; totalCentavos: number }>("conta/confirmacao", corpo);
       return { autorizacaoId: c.autorizacaoId, digitos: c.digitos, venceEm: c.venceEm, totalCentavos: c.totalCentavos };
