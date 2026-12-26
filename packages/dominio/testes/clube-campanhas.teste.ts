@@ -254,7 +254,12 @@ describe("o envio: só quem aceitou ofertas, do público, com o aparelho, e só 
     expect((await erroDe(enviarCampanha(db, socio, { id, resumo: await resumoDe(id), confirmo: 5 }))).message).toMatch(/^O público mudou: agora são 1 cliente/);
     const d = await enviarCampanha(app, socio, { id, resumo: await resumoDe(id), confirmo: 1 });
     expect(d).toMatchObject({ destinatarios: 1, aparelhos: 2, pulados: 0, pendentes: 2, entregues: 0, por: expect.any(String) });
-    expect((await volta()).enviados).toBe(2);
+    // O worker recebeu o pedido de encerrar no meio: termina o aviso em andamento e deixa o outro pendente; ele sai depois.
+    const antesDeEncerrar = push.recebidos.length;
+    expect((await rodarOfertasDoClube(worker, chaves, { enviar: push.enviar, parar: () => push.recebidos.length > antesDeEncerrar })).enviados).toBe(1);
+    // O que não saiu não foi pego: sem gastar tentativa e sem esperar.
+    expect((await sql`SELECT tentativas FROM clube_aviso_envio WHERE situacao = 'pendente' AND proxima_em <= clock_timestamp()`.execute(db)).rows).toEqual([{ tentativas: 0 }]);
+    expect((await volta()).enviados).toBe(1);
     for (const a of [a1, a2]) {
       const [c] = recebidos(a);
       expect(c).toMatchObject({ tipo: "clube", titulo: "Natal do Clube", texto: "Panetone com 20% de desconto para retirar na loja.", parar: expect.stringMatching(/^[0-9a-f]{64}$/) });
@@ -630,6 +635,9 @@ describe("revisão do PR 412 (APROVADO COM RESSALVAS)", () => {
     expect(topicos).toHaveLength(2);
     expect(topicos[0]).toMatch(/^[A-Za-z0-9_-]{32}$/);
     expect(topicos[1]).toBe(topicos[0]);
+    // Guarda por 24 horas e sem pressa.
+    const envio = push.recebidos.filter((x) => x.endpoint === a.inscricao.endpoint)[0]!;
+    expect({ ttl: envio.cabecalhos.ttl, urgencia: envio.cabecalhos.urgency }).toEqual({ ttl: "86400", urgencia: "low" });
     // Tentativas no limite (um worker pegou e caiu antes de gravar a resposta): a próxima volta desiste, sem mandar.
     await envelhecer();
     const id2 = await campanha();

@@ -560,11 +560,12 @@ export const CONFERENCIA_PIX = { porVolta: 20, intervaloSegundos: 60, esperaInic
  * Também as ENCERRADAS sem pagamento (canceladas por qualquer motivo, ou vencidas) até 30 minutos depois da
  * validade: o QR continua pagável no banco até vencer e o aviso pode ter se perdido (ex.: banco fora do ar no
  * fechamento do caixa). Pagamento achado numa encerrada vira o alerta de sempre; nunca Pago, nunca duas vezes.
+ * `parar`: o worker está encerrando; para entre uma cobrança e outra (as que faltam vão na próxima volta).
  */
 export async function conferirCobrancasPix(
   db: Banco,
   provedor: ProvedorPix,
-  opcoes: { porVolta?: number; intervaloSegundos?: number; esperaInicialSegundos?: number; margemDeExpiracaoSegundos?: number; encerradasMinutos?: number; esperaDoProvedorMs?: number } = {},
+  opcoes: { porVolta?: number; intervaloSegundos?: number; esperaInicialSegundos?: number; margemDeExpiracaoSegundos?: number; encerradasMinutos?: number; esperaDoProvedorMs?: number; parar?: () => boolean } = {},
 ): Promise<{ consultadas: number; pagas: number; alertas: number; expiradas: number; falhas: number }> {
   const o = { ...CONFERENCIA_PIX, esperaDoProvedorMs: ESPERA_DO_PROVEDOR_MS, ...opcoes };
   const r = { consultadas: 0, pagas: 0, alertas: 0, expiradas: 0, falhas: 0 };
@@ -585,6 +586,7 @@ export async function conferirCobrancasPix(
   const log = (c: { id: number }, erro: unknown) =>
     console.error(JSON.stringify({ nivel: "erro", mensagem: "falha na conferência do Pix", cobrancaId: c.id, erro: (erro as Error)?.message }));
   for (const c of lista) {
+    if (opcoes.parar?.()) break;
     // 1. Consulta, com limite de tempo: um banco mudo conta como falha e a volta segue.
     let s: Awaited<ReturnType<ProvedorPix["consultarCobranca"]>> | undefined;
     try {

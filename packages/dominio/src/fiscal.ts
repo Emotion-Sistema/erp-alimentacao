@@ -61,6 +61,7 @@ import { respostaInvalida, type EmissorFiscal, type NotaParaEmitir, type Respost
 import { CARGOS, pode, type Cargo } from "./permissoes";
 import { nomesDasMesas, nomesParaTextoGravado, rotuloDoPedido } from "./producao-telas";
 import { exigir, type Ator } from "./sessao";
+import { alertarRegistroInvalido } from "./operacao";
 
 export * from "./fiscal-comum";
 
@@ -598,7 +599,8 @@ const mesmaVenda = (agora: VendaDaNota, guardada: VendaDaNota) => {
  * Worker: trata os pedidos de nota da outbox (e as contas reabertas) dos últimos 30 dias, do mais antigo ao mais novo, um
  * por transação. Dois workers juntos: cada evento fica travado por quem o pegou (SKIP LOCKED) e reservado em
  * `outbox_tratado` na mesma transação; o pedido fica travado enquanto a nota é conciliada. Erro: tenta de novo depois de
- * 2, 4, 8, 16 s; no 5º, desiste e alerta.
+ * 2, 4, 8, 16 s; no 5º, desiste e alerta. O evento com dados inválidos também conta tentativa: não fica para sempre na
+ * frente da fila, segurando as outras notas.
  */
 export async function tratarPedidosDeNota(db: Banco, opcoes: { limite?: number } = {}): Promise<{ criados: number; semEfeito: number; falhas: number; desistidos: number }> {
   const limite = Math.min(opcoes.limite ?? LOTE, LOTE);
@@ -606,6 +608,7 @@ export async function tratarPedidosDeNota(db: Banco, opcoes: { limite?: number }
   const pular: string[] = [];
   for (let i = 0; i < limite; i++) {
     let ev = null as { id: string; tipo: string; contaEventoId: number; pedidoId: number; unidadeId: number } | null;
+    let pego = null as EventoPego | null;
     let achou = false as boolean;
     try {
       await db.transaction().execute(async (trx) => {
@@ -623,6 +626,7 @@ export async function tratarPedidosDeNota(db: Banco, opcoes: { limite?: number }
         ).rows[0];
         if (!e) return;
         achou = true;
+        pego = { id: e.id, pedidoId: e.pedido_id, unidadeId: e.unidade_id };
         if (!/^\d{1,10}$/.test(e.agregado_id) || !/^\d{1,10}$/.test(e.pedido_id ?? "") || !/^\d{1,10}$/.test(e.unidade_id ?? "")) throw new Error(`Evento ${e.id} com dados inválidos.`);
         ev = { id: e.id, tipo: e.tipo, contaEventoId: Number(e.agregado_id), pedidoId: Number(e.pedido_id), unidadeId: Number(e.unidade_id) };
         // Reserva o evento: se outro worker já o tratou (entre a leitura e a trava), não faz nada.
@@ -663,10 +667,10 @@ export async function tratarPedidosDeNota(db: Banco, opcoes: { limite?: number }
         else r.semEfeito++;
       });
     } catch (erro) {
-      if (!achou || ev === null) throw erro; // nem achou o evento (banco fora?): o worker registra e tenta de novo
+      if (pego === null) throw erro; // nem achou o evento (banco fora?): o worker registra e tenta de novo
       r.falhas++;
-      pular.push((ev as { id: string }).id);
-      if (await registrarFalha(db, ev, erro)) r.desistidos++;
+      pular.push((pego as EventoPego).id);
+      if (await registrarFalha(db, pego, erro)) r.desistidos++;
       continue;
     }
     if (!achou) break;
@@ -674,7 +678,10 @@ export async function tratarPedidosDeNota(db: Banco, opcoes: { limite?: number }
   return r;
 }
 
-async function registrarFalha(db: Banco, ev: { id: string; pedidoId: number; unidadeId: number }, erro: unknown): Promise<boolean> {
+/** O evento como veio (o pedido e a unidade podem ser inválidos: só o texto). */
+type EventoPego = { id: string; pedidoId: string | null; unidadeId: string | null };
+
+async function registrarFalha(db: Banco, ev: EventoPego, erro: unknown): Promise<boolean> {
   const t = semSegredos(erro instanceof Error ? erro.message : String(erro)).slice(0, 500);
   return db.transaction().execute(async (trx) => {
     await sql`INSERT INTO outbox_falha (consumidor, evento_id, erro) VALUES (${CONSUMIDOR}, ${ev.id}::bigint, ${t})`.execute(trx);
@@ -683,13 +690,19 @@ async function registrarFalha(db: Banco, ev: { id: string; pedidoId: number; uni
     const desistiu = await sql`INSERT INTO outbox_tratado (consumidor, evento_id, resultado) VALUES (${CONSUMIDOR}, ${ev.id}::bigint, 'falhou')
       ON CONFLICT (consumidor, evento_id) DO NOTHING RETURNING evento_id`.execute(trx);
     if (desistiu.rows.length === 0) return false;
+    // Só com o pedido e a unidade de verdade o alerta vai a quem cuida do fiscal na loja; senão, à operação.
+    const p = (await sql<{ pedido: number; unidade: number }>`SELECT id AS pedido, unidade_id AS unidade FROM pedido WHERE id::text = ${ev.pedidoId} AND unidade_id::text = ${ev.unidadeId}`.execute(trx)).rows[0];
+    if (!p) {
+      await alertarRegistroInvalido(trx, { tipo: "operacao.evento_fiscal", oQue: "Uma nota fiscal não foi criada", eventoId: ev.id });
+      return true;
+    }
     await criarAlerta(trx, {
-      unidadeId: ev.unidadeId,
+      unidadeId: p.unidade,
       paraCargos: CARGOS_DO_FISCAL,
       tipo: "fiscal.falhou",
       prioridade: "urgente",
-      texto: `A nota do pedido ${ev.pedidoId} não foi criada (${FALHAS_DO_FISCAL_NO_MAXIMO} tentativas com erro). Chame o suporte.`,
-      dados: { eventoId: ev.id, pedidoId: ev.pedidoId },
+      texto: `A nota do pedido ${p.pedido} não foi criada (${FALHAS_DO_FISCAL_NO_MAXIMO} tentativas com erro). Chame o suporte.`,
+      dados: { eventoId: ev.id, pedidoId: p.pedido },
     });
     return true;
   });
@@ -711,6 +724,8 @@ type Opcoes = {
   limiteEsgotado?: (chamada: ChamadaAoEmissor) => Promise<unknown>;
   esperaSegundos?: number;
   perdidoSegundos?: number;
+  /** O worker está encerrando: a volta para entre uma nota e outra, antes de pegar a seguinte (ela fica como está). */
+  parar?: () => boolean;
 };
 type Chamada<T> = { ok: true; valor: T; ms: number } | { ok: false; erro: string; ms: number };
 
@@ -962,6 +977,7 @@ export async function enviarNotasPendentes(db: Banco, emissor: EmissorFiscal, op
   // Antes cada pulo contava no `limite`: com `limite` notas assim, as mais antigas, nenhuma nota nova era enviada. O pulo
   // tem o seu próprio teto (cada nota é pulada no máximo uma vez por volta, então a volta sempre termina).
   for (let i = 0, pulos = 0; i < limite && pulos < PULOS_POR_VOLTA_NO_MAXIMO; ) {
+    if (opcoes.parar?.()) break;
     const pego = await db.transaction().execute(async (trx) => {
       const cand = (
         await sql<{ id: number; pedido_id: number }>`
@@ -1052,6 +1068,7 @@ export async function consultarNotasEmAberto(db: Banco, emissor: EmissorFiscal, 
     -- outras (inclusive a contingência que já foi transmitida) nunca eram consultadas.
     ORDER BY coalesce(u.respondido_em, u.em), d.id LIMIT 1`.execute(trx);
   for (let i = 0; i < limite; i++) {
+    if (opcoes.parar?.()) break;
     const pego = await db.transaction().execute(async (trx) => {
       const cand = (await precisa(trx, null)).rows[0];
       if (!cand) return null;
@@ -1146,6 +1163,7 @@ export async function cancelarNotasPedidas(db: Banco, emissor: EmissorFiscal, op
     -- mais antiga (revisão das filas, PR 461): o cancelamento sem resposta vai para o fim da fila e não segura os outros.
     ORDER BY CASE WHEN u.em IS NULL OR u.em < s.desde THEN 0 ELSE 1 END, coalesce(u.respondido_em, u.em), d.id LIMIT 1`.execute(trx);
   for (let i = 0; i < limite; i++) {
+    if (opcoes.parar?.()) break;
     const pego = await db.transaction().execute(async (trx) => {
       const cand = (await precisa(trx, null)).rows[0];
       if (!cand) return null;

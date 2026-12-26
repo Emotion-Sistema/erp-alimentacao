@@ -23,6 +23,29 @@ const aparelhoTerminado = (banco: Banco, tabela: string, dono: string, valores: 
   });
 const limpa = async (banco: Banco, tabela: string) => (await sql`SELECT 1 FROM ${sql.table(tabela)} WHERE id = 900001 AND limpa_em IS NOT NULL`.execute(banco)).rows.length === 1;
 
+/** Quantas conexões do worker esperam uma trava com esta tabela na consulta. */
+const paradasEm = async (banco: Banco, tabela: string) =>
+  (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE ${`%${tabela}%`}`.execute(banco)).rows[0]!.n;
+
+it("com os avisos da loja falhando, a volta espera a equipe acabar: a da equipe nunca roda duas vezes junta", { timeout: 120_000 }, () =>
+  comBancoSoDoTeste(db, "avisoserro", async (isolado, url) => {
+    // Só os avisos da loja usam esta tabela: sem ela, toda volta deles falha na hora.
+    await sql`ALTER TABLE loja_aviso_inscricao_fim RENAME TO loja_aviso_inscricao_fim_fora`.execute(isolado);
+    let worker: Awaited<ReturnType<typeof ligarWorker>> | undefined;
+    try {
+      await isolado.transaction().execute(async (trava) => {
+        await sql`LOCK TABLE equipe_aviso_inscricao IN ACCESS EXCLUSIVE MODE`.execute(trava);
+        worker = await ligarWorker(url);
+        await esperarAte("os avisos da loja falharem", () => worker!.linhas.some((l) => l.mensagem === "falha nos avisos no celular"));
+        await esperarAte("a volta da equipe parar na trava", async () => (await paradasEm(isolado, "equipe_aviso_inscricao")) === 1);
+        await new Promise((ok) => setTimeout(ok, 6_000));
+        expect(await paradasEm(isolado, "equipe_aviso_inscricao")).toBe(1);
+      });
+    } finally {
+      expect(await worker?.encerrar()).toBe(0);
+    }
+  }));
+
 it("a campanha demorada não segura os avisos do pedido nem os da equipe, nunca roda duas vezes junta, e termina no encerramento", { timeout: 120_000 }, () =>
   comBancoSoDoTeste(db, "avisoscel", async (isolado, url) => {
     await isolado.transaction().execute(async (trx) => {
@@ -30,8 +53,7 @@ it("a campanha demorada não segura os avisos do pedido nem os da equipe, nunca 
       await sql`INSERT INTO loja_pedido (id, pedido_id, chave, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, total_centavos, criado_em)
         OVERRIDING SYSTEM VALUE VALUES (900001, 900001, 'chave-900001', 'retirada', 1000, 0, 0, 1000, now() - interval '1 year')`.execute(trx);
     });
-    const paradas = async () =>
-      (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%clube_ofertas_inscricao_fim%'`.execute(isolado)).rows[0]!.n;
+    const paradas = () => paradasEm(isolado, "clube_ofertas_inscricao_fim");
 
     let worker: Awaited<ReturnType<typeof ligarWorker>> | undefined;
     let saida: Promise<number | null> | undefined;
