@@ -214,10 +214,19 @@ export async function pedidoDaMesa(db: Banco, ator: Ator | null, codigo: unknown
 
 type LinhaAberta = { id: number; tipo: PedidoAbertoDaLista["tipo"]; mesa: string | null; nome: string | null; aberto_em: Date; aberto_por: string; enviados: number; esperando: number; enviado_centavos: number };
 
-/** Contagens de um conjunto de pedidos abertos da unidade (enviados, esperando, total enviado). */
+/**
+ * Contagens de um conjunto de pedidos abertos da unidade (enviados, esperando, total enviado).
+ * Primeiro os abertos (poucos), depois o filtro de quem pede: numa consulta só, o "abriu ou lançou item" fazia o banco
+ * juntar os itens de todos os pedidos já feitos. O limite de 300 fica DEPOIS do filtro: antes dele, com mais de 300
+ * abertos, a pessoa perdia os seus (o teste pedidos-abertos-limite fotografa).
+ */
 async function abertosDaUnidade(db: Banco, unidadeId: number, filtro: ReturnType<typeof sql>) {
   return (
     await sql<LinhaAberta>`
+      WITH abertos AS MATERIALIZED (
+        SELECT a.id, a.tipo, a.mesa, a.nome, a.aberto_em, a.aberto_por FROM pedido a
+        WHERE a.unidade_id = ${unidadeId} AND a.canal = 'loja' AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = a.id)
+      )
       SELECT p.id, p.tipo, p.mesa, p.nome, p.aberto_em, u.nome AS aberto_por,
         coalesce((SELECT sum(i.quantidade - coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = i.id), 0))
                   FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
@@ -227,8 +236,8 @@ async function abertosDaUnidade(db: Banco, unidadeId: number, filtro: ReturnType
         coalesce((SELECT sum(i.unitario_centavos * (i.quantidade - coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = i.id), 0)))
                   FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
                   WHERE r.pedido_id = p.id AND r.estado = 'enviada' AND i.removido_em IS NULL), 0)::int AS enviado_centavos
-      FROM pedido p JOIN usuario u ON u.id = p.aberto_por
-      WHERE p.unidade_id = ${unidadeId} AND p.canal = 'loja' AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id) AND ${filtro}
+      FROM abertos p JOIN usuario u ON u.id = p.aberto_por
+      WHERE ${filtro}
         -- O pedido do totem esperando o Pix não é da equipe (revisão do PR T2a, L1): só aparece depois de pago (na cozinha).
         AND NOT EXISTS (SELECT 1 FROM loja_pedido o WHERE o.pedido_id = p.id AND o.ponto_de_venda = 'totem'
                           AND NOT EXISTS (SELECT 1 FROM pedido_rodada r WHERE r.pedido_id = p.id AND r.estado = 'enviada'))

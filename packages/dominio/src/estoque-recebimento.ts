@@ -18,25 +18,16 @@
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
-import { AREAS_ESTOQUE, NOME_DA_AREA, type AreaEstoque } from "./cadastros";
+import { NOME_DA_AREA, type AreaEstoque } from "./cadastros";
 import { ErroDeRegra } from "./erros";
 import { motorDoEstoque as m, type Lancado } from "./estoque";
 import { LOCAIS, q4DoBanco, textoQ4, type LocalDoEstoque } from "./estoque-comum";
+import { area, chave, id, validarSemRepetir as validar } from "./estoque-esquemas";
 import { pode } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
 
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const p = esquema.safeParse(dados);
-  if (!p.success) throw new ErroDeRegra("dados_invalidos", [...new Set(p.error.issues.map((i) => i.message))].join(" "));
-  return p.data;
-}
+const idDoRecebimento = id("Recebimento não encontrado.");
 
-const idDoRecebimento = z.number({ error: "Recebimento não encontrado." }).int("Recebimento não encontrado.").positive("Recebimento não encontrado.").max(2_147_483_647, "Recebimento não encontrado.");
-const chave = z
-  .string({ error: "Chave do lançamento em formato inválido." })
-  .min(8, "Chave do lançamento em formato inválido.")
-  .max(200, "Chave do lançamento em formato inválido.")
-  .refine((v) => !/\p{Cc}/u.test(v), "Chave do lançamento em formato inválido.");
 
 const esquemaConfirmar = z.object(
   {
@@ -214,7 +205,7 @@ export type RecebimentoPendente = {
   enviadoPorMim: boolean;
 };
 
-const esquemaPendentes = z.object({ area: z.enum(AREAS_ESTOQUE, { error: "Área de estoque inválida." }).optional() }, { error: "Filtro em formato inválido." });
+const esquemaPendentes = z.object({ area: area.optional() }, { error: "Filtro em formato inválido." });
 
 /** Recebimentos que esperam confirmação nas áreas da pessoa (ou numa delas), o mais antigo primeiro. */
 export async function recebimentosPendentes(db: Banco, ator: Ator | null, filtro: unknown = {}): Promise<RecebimentoPendente[]> {
