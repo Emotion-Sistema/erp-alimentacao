@@ -2,8 +2,9 @@
  * Pix online pago com o aviso perdido e o provedor fora do ar no vencimento (faxina, defeito 8), e o Pix do totem cancelado e
  * pago (defeito 9; decisão 0066, H42). Contra PostgreSQL real, com o papel de cada processo (o worker confere e devolve, a
  * gestão recebe o aviso, o totem cancela), só dados fictícios e o provedor de SIMULAÇÃO.
- * A conferência continua perguntando pelas encerradas até 30 minutos depois da validade (a janela do Pix do caixa, decisão
- * 0043): achou pago, uma devolução só, o pedido não reabre e o estoque não muda.
+ * A conferência continua perguntando pelas encerradas por 30 minutos (a janela do Pix do caixa, decisão 0043), contados da
+ * validade ou do encerramento: achou pago, uma devolução só, o pedido não reabre e o estoque não muda. A janela acabou sem o
+ * provedor responder: um alerta à gerência, uma vez.
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -17,6 +18,7 @@ import {
   conferirPagamentosOnline,
   estoqueDoItem,
   hashToken,
+  nomeDoMotivoDaDevolucao,
   pagarNoTotem,
   pagarPedidoOnline,
   parearTotem,
@@ -132,7 +134,8 @@ const passar = (id: number, minutos: number) =>
   db.transaction().execute(async (t) => {
     await sql`SET LOCAL session_replication_role = replica`.execute(t);
     await sql`UPDATE loja_pagamento SET expira_em = expira_em - make_interval(mins => ${minutos}), criado_em = criado_em - make_interval(mins => ${minutos}),
-      conferida_em = conferida_em - make_interval(mins => ${minutos}), encerrado_em = encerrado_em - make_interval(mins => ${minutos}) WHERE id = ${id}`.execute(t);
+      conferida_em = conferida_em - make_interval(mins => ${minutos}), encerrado_em = encerrado_em - make_interval(mins => ${minutos}),
+      respondida_em = respondida_em - make_interval(mins => ${minutos}), sem_resposta_em = sem_resposta_em - make_interval(mins => ${minutos}) WHERE id = ${id}`.execute(t);
     await sql`UPDATE pix_simulador_pagamento SET pago_em = pago_em - make_interval(mins => ${minutos}) WHERE txid = (SELECT txid FROM loja_pagamento WHERE id = ${id})`.execute(t);
   });
 /** Passa da validade e da margem (a validade é a gravada na cobrança, com um minuto a mais que a margem). */
@@ -158,6 +161,10 @@ const situacao = async (id: number) =>
         (SELECT count(*)::int FROM pedido_pagamento p WHERE p.pedido_id = o.pedido_id) AS pagos
       FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id LEFT JOIN pedido_fim f ON f.pedido_id = o.pedido_id WHERE lp.id = ${id}`.execute(db)
   ).rows[0]!;
+/** Os alertas "Pix não conferido" desta cobrança. */
+const naoConferidos = async (id: number) =>
+  (await sql<{ texto: string; dados: Record<string, unknown>; para_cargos: string[] }>`SELECT texto, dados, para_cargos FROM aviso
+    WHERE tipo = 'loja_online.pix_sem_confirmacao' AND dados ->> 'lojaPagamentoId' = ${String(id)}`.execute(db)).rows;
 /** O pedido não foi feito e nada foi devolvido. */
 const PARADO = { devolucoes: 0, devolvido: 0, alertas: 0, fim: "cancelado", baixas: 0, tickets: 0, pagos: 0 };
 /** O pedido não foi feito e o dinheiro voltou inteiro, uma vez, com um alerta. */
@@ -181,7 +188,7 @@ describe("Pix online pago com o aviso perdido e o provedor fora do ar no vencime
     return () => tratarAvisoPix(app, prov, aviso);
   };
 
-  it("a janela é a do Pix do caixa (30 minutos depois da validade, cada uma no máximo a cada 60 s)", () => {
+  it("a janela é a do Pix do caixa (30 minutos, cada uma no máximo a cada 60 s)", () => {
     expect([CONFERENCIA_ONLINE.encerradasMinutos, CONFERENCIA_ONLINE.encerradasIntervaloSegundos]).toEqual([CONFERENCIA_PIX.encerradasMinutos, CONFERENCIA_PIX.intervaloSegundos]);
   });
 
@@ -244,26 +251,149 @@ describe("Pix online pago com o aviso perdido e o provedor fora do ar no vencime
     expect(await situacao(x.id)).toEqual({ ...DEVOLVIDO, motivo: "confirmado_apos_encerrar", devolvido: 1900 });
   });
 
-  it("o provedor fica mudo o tempo todo: pergunta até 30 minutos depois da validade e para, sem alerta (como o Pix do caixa)", async () => {
-    const x = await pagoQueVenceu();
+  /** O provedor fica mudo do vencimento até o fim da janela, de 5 em 5 minutos; devolve quantas vezes perguntou. */
+  async function mudoAteOFim(id: number) {
     consultados = [];
-    let voltas = 0;
-    // Está 1 a 2 minutos depois da validade e da margem de 1; de 5 em 5 minutos, até sair da janela.
-    const dentro = async () => (await sql<{ v: boolean }>`SELECT expira_em + interval '30 minutes' >= clock_timestamp() AS v FROM loja_pagamento WHERE id = ${x.id}`.execute(db)).rows[0]!.v;
-    for (await passar(x.id, 5); await dentro(); await passar(x.id, 5)) {
+    const acabou = async () => (await sql<{ v: boolean }>`SELECT greatest(expira_em, encerrado_em) + interval '30 minutes' < clock_timestamp() AS v FROM loja_pagamento WHERE id = ${id}`.execute(db)).rows[0]!.v;
+    for (await passar(id, 5); !(await acabou()); await passar(id, 5)) {
       expect((await volta()).semResposta).toBe(1);
-      voltas++;
+      expect(await naoConferidos(id)).toEqual([]);
     }
-    expect(voltas).toBeGreaterThanOrEqual(5);
-    expect(consultados).toHaveLength(voltas);
-    // Passou da janela: não pergunta mais, nem com o provedor de volta. O aviso do provedor, se chegar, ainda devolve.
+    expect(consultados.length).toBeGreaterThanOrEqual(5);
+    return consultados.length;
+  }
+
+  it("o provedor fica mudo o tempo todo: no fim da janela, um alerta à gerência e para; o aviso atrasado ainda devolve uma vez", async () => {
+    const x = await pagoQueVenceu();
+    const vezes = await mudoAteOFim(x.id);
+    // A última pergunta, com dois workers ao mesmo tempo: um alerta só.
+    await Promise.all([volta(worker), volta(outroWorker)]);
+    const alertas = await naoConferidos(x.id);
+    expect(alertas).toHaveLength(1);
+    expect(alertas[0]!.texto).toContain(`Pix não conferido: confira no banco. O banco não respondeu se o Pix de R$ 25,00 do pedido online ${x.pedido} foi pago`);
+    // Só o pedido e o valor: nenhum dado do cliente.
+    expect(alertas[0]!.dados).toEqual({ lojaPagamentoId: x.id, pedidoId: x.pedido, valorCentavos: 2500 });
+    expect(JSON.stringify(alertas)).not.toContain("Cliente Teste");
+    expect(alertas[0]!.para_cargos).toEqual(expect.arrayContaining(["gerente", "dono"]));
+    // Avisou: não pergunta mais nem avisa de novo, nem com o provedor de volta.
+    const depois = consultados.length;
+    expect(depois).toBeGreaterThan(vezes);
     fora = false;
-    await volta();
-    expect(consultados).toHaveLength(voltas);
+    for (let i = 0; i < 3; i++) {
+      await passar(x.id, 5);
+      await volta();
+    }
+    expect(consultados).toHaveLength(depois);
+    expect(await naoConferidos(x.id)).toHaveLength(1);
     expect(await situacao(x.id)).toEqual({ ...PARADO, estado: "expirado", motivo: "expirado" });
-    expect((await (await avisoAtrasado(x.txid))()).resultados).toEqual(["cobranca_expirada"]);
+    const avisar = await avisoAtrasado(x.txid);
+    await Promise.all([avisar(), avisar()]);
+    await Promise.all([volta(worker), volta(outroWorker)]);
     await volta();
     expect(await situacao(x.id)).toEqual({ ...DEVOLVIDO, motivo: "confirmado_apos_encerrar" });
+    expect(await naoConferidos(x.id)).toHaveLength(1);
+  });
+
+  it("a última pergunta, depois da janela: respondeu que foi pago, devolve sem alerta de não conferido", async () => {
+    const x = await pagoQueVenceu();
+    await mudoAteOFim(x.id);
+    fora = false;
+    await volta();
+    expect(await situacao(x.id)).toEqual({ ...DEVOLVIDO, motivo: "confirmado_apos_encerrar" });
+    expect(await naoConferidos(x.id)).toEqual([]);
+  });
+
+  it("a última pergunta, depois da janela: respondeu que não foi pago, não alerta nem pergunta mais", async () => {
+    const x = await pagarNaLoja();
+    fora = true;
+    await vencer(x.id);
+    await volta();
+    await mudoAteOFim(x.id);
+    fora = false;
+    await volta();
+    const vezes = consultados.length;
+    await passar(x.id, 5);
+    await volta();
+    expect(consultados).toHaveLength(vezes);
+    expect(await naoConferidos(x.id)).toEqual([]);
+    expect(await situacao(x.id)).toEqual({ ...PARADO, estado: "expirado", motivo: "expirado" });
+  });
+
+  it("não pago e respondido depois da validade, uma vez que seja: não alerta, mesmo com o provedor mudo no resto da janela", async () => {
+    const x = await pagarNaLoja();
+    fora = true;
+    await vencer(x.id);
+    await volta();
+    fora = false;
+    await passar(x.id, 2);
+    await volta(); // respondeu: vencida e não paga
+    fora = true;
+    for (let i = 0; i < 8; i++) {
+      await passar(x.id, 5);
+      await volta();
+    }
+    expect(await naoConferidos(x.id)).toEqual([]);
+    expect(await situacao(x.id)).toEqual({ ...PARADO, estado: "expirado", motivo: "expirado" });
+  });
+
+  it("respondeu só ANTES da validade (o QR ainda podia ser pago) e depois ficou mudo: alerta", async () => {
+    const x = await pagarNaLoja();
+    await passar(x.id, 1);
+    expect(await volta()).toMatchObject({ pagos: 0, semResposta: 0 }); // respondeu "ativa"
+    await banco.pagar(x.txid);
+    fora = true;
+    await vencer(x.id);
+    await volta();
+    await mudoAteOFim(x.id);
+    await volta();
+    expect(await naoConferidos(x.id)).toHaveLength(1);
+  });
+
+  it("o worker ficou parado 35 minutos depois da validade e o provedor não respondeu às primeiras perguntas: continua perguntando e devolve", async () => {
+    const x = await pagarNaLoja();
+    await banco.pagar(x.txid);
+    await vencer(x.id);
+    await passar(x.id, 35);
+    fora = true;
+    expect(await volta()).toMatchObject({ expirados: 1 });
+    // A janela conta do encerramento: mais 10 minutos sem resposta, e ainda não é hora de avisar a gerência.
+    for (let i = 0; i < 5; i++) {
+      await passar(x.id, 2);
+      expect((await volta()).semResposta).toBe(1);
+      expect(await naoConferidos(x.id)).toEqual([]);
+    }
+    fora = false;
+    await passar(x.id, 2);
+    await volta();
+    expect(await situacao(x.id)).toEqual({ ...DEVOLVIDO, motivo: "confirmado_apos_encerrar" });
+    expect(await naoConferidos(x.id)).toEqual([]);
+  });
+
+  it("o provedor diz que foi pago com dados inválidos até o fim da janela: um alerta, e para", async () => {
+    const x = await pagoQueVenceu();
+    fora = false;
+    const certo = prov;
+    prov = { ...certo, consultarCobranca: async (txid) => (consultados.push(txid), { situacao: "paga", pagamento: { idPagamento: `RUIM${sufixo}`, txid, valorCentavos: 0, pagoEm: new Date() } }) };
+    await passar(x.id, 2);
+    expect(await volta()).toMatchObject({ falhas: 1, pagos: 0 });
+    expect(await naoConferidos(x.id)).toEqual([]);
+    await passar(x.id, 35);
+    expect(await volta()).toMatchObject({ falhas: 1, pagos: 0 });
+    expect(await naoConferidos(x.id)).toHaveLength(1);
+    consultados = [];
+    await passar(x.id, 5);
+    await volta();
+    expect(consultados).toEqual([]);
+    expect(await naoConferidos(x.id)).toHaveLength(1);
+  });
+
+  it("a loja pública e o totem não gravam quando o provedor respondeu nem que a gerência foi avisada (o banco recusa)", async () => {
+    const x = await pagarNaLoja();
+    await expect(sql`UPDATE loja_pagamento SET respondida_em = now() WHERE id = ${x.id}`.execute(loja)).rejects.toThrow(/não grava o pagamento do provedor nem a consulta/);
+    await expect(sql`UPDATE loja_pagamento SET sem_resposta_em = now() WHERE id = ${x.id}`.execute(loja)).rejects.toThrow(/não grava o pagamento do provedor nem a consulta/);
+    await expect(sql`UPDATE loja_pagamento SET respondida_em = now() WHERE id = ${x.id}`.execute(totemDb)).rejects.toThrow(/permission denied|permissão negada/);
+    await vencer(x.id);
+    await volta();
   });
 
   it("vencido e não pago: continua expirado, sem devolução nem alerta", async () => {
@@ -316,6 +446,19 @@ describe("Pix do totem cancelado e pago com o aviso perdido (defeito 9; decisão
     return { id: cobrancaId, txid: (await sql<{ txid: string }>`SELECT txid FROM loja_pagamento WHERE id = ${cobrancaId}`.execute(db)).rows[0]!.txid };
   }
 
+  /** O texto do alerta "a devolver" desta cobrança. */
+  const textoADevolver = async (id: number) =>
+    (await sql<{ texto: string }>`SELECT texto FROM aviso WHERE tipo = 'loja_online.a_devolver' AND dados ->> 'lojaPagamentoId' = ${String(id)}`.execute(db)).rows.map((a) => a.texto);
+  /** Devolvido com o motivo certo: foi cancelado no totem; não venceu. */
+  async function conferirCancelado(id: number) {
+    expect(await situacao(id)).toEqual({ ...DEVOLVIDO, motivo: "cobranca_encerrada" });
+    const [texto, ...outros] = await textoADevolver(id);
+    expect(outros).toEqual([]);
+    expect(texto).toMatch(/recebido no pedido do totem \d+, que tinha sido cancelado no totem antes de o banco confirmar o pagamento/);
+    expect(texto).not.toMatch(/vence|vencid/);
+    expect(nomeDoMotivoDaDevolucao("cobranca_encerrada")).toBe("Cancelado no totem antes da confirmação");
+  }
+
   it("já pago e o provedor mudo ao cancelar: o worker acha e devolve uma vez", async () => {
     const x = await pagarNoAparelho();
     await banco.pagar(x.txid);
@@ -325,7 +468,7 @@ describe("Pix do totem cancelado e pago com o aviso perdido (defeito 9; decisão
     fora = false;
     await passar(x.id, 2);
     await volta();
-    expect(await situacao(x.id)).toMatchObject(DEVOLVIDO);
+    await conferirCancelado(x.id);
   });
 
   it("cancelado e o QR pago depois: o worker acha e devolve uma vez", async () => {
@@ -339,6 +482,27 @@ describe("Pix do totem cancelado e pago com o aviso perdido (defeito 9; decisão
       await passar(x.id, 2);
       await volta();
     }
-    expect(await situacao(x.id)).toMatchObject(DEVOLVIDO);
+    await conferirCancelado(x.id);
+  });
+
+  it("cancelado, pago, e quem chega é o aviso do banco: o mesmo motivo, sem dizer que venceu", async () => {
+    const x = await pagarNoAparelho();
+    await cancelarNoTotem(totemDb, totem, x.id, prov);
+    const { aviso } = await banco.pagar(x.txid);
+    expect((await tratarAvisoPix(app, prov, aviso)).resultados).toEqual(["cobranca_expirada"]);
+    await volta();
+    await conferirCancelado(x.id);
+  });
+
+  it("cancelado e o provedor mudo até o fim da janela: o alerta diz que é do totem", async () => {
+    const x = await pagarNoAparelho();
+    fora = true;
+    await cancelarNoTotem(totemDb, totem, x.id, prov);
+    await vencer(x.id);
+    await volta();
+    expect(await naoConferidos(x.id)).toEqual([]);
+    await passar(x.id, 35);
+    await volta();
+    expect((await naoConferidos(x.id)).map((a) => a.texto)).toEqual([expect.stringMatching(/do pedido do totem \d+ foi pago/)]);
   });
 });
