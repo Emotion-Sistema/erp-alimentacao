@@ -45,7 +45,7 @@ export function Foto({ src, alt, selo = true }: { src: string | null; alt: strin
  * acessibilidade (H27), chamar atendente (H25) e recomeçar. No início, sem conta, o QR já está no cartão "Tem o app?".
  */
 export function Topo({ comModo = true }: { comModo?: boolean }) {
-  const { modo, trocarModo, abrirJanela, chamarAtendente, recomecar, conta, pedirQrDaConta } = useTotem();
+  const { modo, trocarModo, abrirJanela, chamarAtendente, cancelarPedido, conta, pedirQrDaConta } = useTotem();
   return (
     <header className="topo">
       <img src="/marca/logo-horizontal.webp" alt="E-MOTION" />
@@ -78,7 +78,7 @@ export function Topo({ comModo = true }: { comModo?: boolean }) {
         <Icone nome="chamar" />
         Chamar atendente
       </button>
-      <button type="button" className="tecla-topo" onClick={recomecar}>
+      <button type="button" className="tecla-topo" onClick={cancelarPedido}>
         <Icone nome="recomecar" />
         Recomeçar
       </button>

@@ -29,6 +29,7 @@ import {
   type Pago,
   type Tela,
 } from "./contexto";
+import { useEscala } from "./escala";
 import { Icone } from "./icones";
 import { TelaCardapio } from "./telas/Cardapio";
 import { TelaDescanso } from "./telas/Descanso";
@@ -96,7 +97,7 @@ export function Totem() {
   const [janela, setJanela] = useState<Janela | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [erro, setErro] = useState("");
-  const [escala, setEscala] = useState(1);
+  const escala = useEscala(1080, 1920);
   const [conta, setConta] = useState<ContaNoTotem | null>(null);
   const [cartaoDoApp, setCartaoDoApp] = useState<CartaoDoApp>(QR_FECHADO);
   /** H78: a conta que chegou pelo QR e espera o "Sou eu" (só o primeiro nome). Até lá, não vale. */
@@ -115,14 +116,6 @@ export function Totem() {
   useEffect(() => setFonte(escolherFonte(window.location.search)), []);
   // A batida do aparelho (PR T1b): só com a fonte de verdade; com a fictícia não liga.
   useEffect(() => (fonte ? iniciarBatimento(fonte) : undefined), [fonte]);
-
-  // A tela é desenhada em 1080 x 1920 e encaixada no aparelho.
-  useEffect(() => {
-    const ajustar = () => setEscala(Math.min(window.innerWidth / 1080, window.innerHeight / 1920));
-    ajustar();
-    window.addEventListener("resize", ajustar);
-    return () => window.removeEventListener("resize", ajustar);
-  }, []);
 
   const carregar = useCallback(async (f: FonteDoTotem) => {
     try {
@@ -501,6 +494,7 @@ export function Totem() {
       soltarCobranca();
       setTela("pagamento");
     },
+    // "Cancelar pedido" (Pix) e "Recomeçar" (topo): a mesma coisa.
     cancelarPedido: () => {
       soltarCobranca();
       desconectar("cancelar");
@@ -520,12 +514,6 @@ export function Totem() {
         .chamarAtendente(tela)
         .then(() => setJanela("chamar"))
         .catch(() => setToast("Não conseguimos avisar a equipe. Peça ajuda no caixa."));
-    },
-    recomecar: () => {
-      soltarCobranca();
-      desconectar("cancelar");
-      zerarPedido();
-      setTela("cancelado");
     },
     avisar: setToast,
     erro,

@@ -102,6 +102,7 @@ export type ContextoDoTotem = {
   cobranca: CobrancaPix | null;
   pagarComPix: () => Promise<void>;
   trocarFormaDePagar: () => void;
+  /** "Cancelar pedido" e "Recomeçar". */
   cancelarPedido: () => void;
   pago: Pago | null;
   pedidoPago: RevisaoDoPedido | null;
@@ -112,7 +113,6 @@ export type ContextoDoTotem = {
   abrirJanela: (j: Janela) => void;
   fecharJanela: () => void;
   chamarAtendente: () => void;
-  recomecar: () => void;
   avisar: (texto: string) => void;
   erro: string;
   /** A conta do app conectada (H15: só o primeiro nome e os pontos) ou nula. */

@@ -3,7 +3,7 @@
 import { AjudaNoCanto, Qr, ResumoMini, horaDaqui } from "../comum";
 import { useTotem } from "../contexto";
 import { Icone } from "../icones";
-import { nomeDoLugar } from "../senha-pronta";
+import { horaCurta, nomeDoLugar } from "../senha-pronta";
 
 /**
  * Pedido confirmado: senha grande, previsão e o que acontece quando ficar pronto (H3/H9, pedido do responsável em
@@ -15,7 +15,6 @@ import { nomeDoLugar } from "../senha-pronta";
 export function TelaPronto() {
   const { pago, pedidoPago, nome, modo, talheres, avisar, ir } = useTotem();
   if (!pago) return null;
-  const hora = new Date(pago.pagoEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
   const semente = Number(pago.senha) || 47;
   return (
     <section className="tela tela--pronto" aria-label="Pedido confirmado">
@@ -51,7 +50,7 @@ export function TelaPronto() {
             extra={
               <div className="pago-com">
                 <span>Pago com Pix</span>
-                <span>{hora}</span>
+                <span>{horaCurta(pago.pagoEm)}</span>
               </div>
             }
           />
