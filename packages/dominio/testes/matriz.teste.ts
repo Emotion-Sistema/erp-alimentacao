@@ -67,7 +67,7 @@ const REGRA_MOTOBOY: Acao = "motoboys.regra_pagamento";
 const NA_ENTREGA: Acao = "delivery.pagar_na_entrega";
 /** Gerenciar os totens de autoatendimento (decisão 0066, H35, hipótese): os sócios, o administrador e o programador. */
 const TOTENS: Acao = "totens.gerenciar";
-/** Aparelho liberado pelo QR (decisão 0075, H2, hipótese): gerar o QR, ver e revogar; os sócios, o administrador e o programador. */
+/** Aparelho liberado pelo QR (decisão 0075, H2 aprovada em 26/12/2026): gerar o QR, ver e revogar; os sócios, o administrador e o programador. */
 const APARELHOS: Acao[] = ["aparelhos.liberar", "aparelhos.gerenciar"];
 
 /**

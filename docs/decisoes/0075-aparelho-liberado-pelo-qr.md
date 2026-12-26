@@ -1,7 +1,8 @@
 # 0075: Aparelho liberado pelo QR do sócio
 
 - Data: 27/12/2026
-- Status: proposta (ideia aprovada pelo responsável em 26/12/2026; as hipóteses H1 a H13 abaixo aguardam o ok dele)
+- Status: aceita em parte. A ideia foi aprovada pelo responsável em 26/12/2026, e as três perguntas do PR 574 também,
+  em 26/12/2026 ("Tudo sim!"; veja "Respostas do responsável"). As outras hipóteses aguardam o ok dele.
 - Assunto da sessão: segurança da entrada na gestão; PR 1 de 2 (banco, regras e API). As telas vêm no PR 2.
 
 ## Contexto
@@ -67,7 +68,8 @@ O portão nasce **desligado** ("em preparação"): até um sócio ligar, nada mu
 2. Ele libera, com o QR, cada aparelho da loja e o de cada pessoa que entra pelo próprio celular.
 3. Ele liga "Exigir aparelho liberado".
 
-Na produção, o sistema vai ao ar com o portão **ligado** (anotar na conferência da skill `publicar`).
+Na produção, o sistema vai ao ar com o portão **ligado** (aprovado em 26/12/2026; a conferência entra na skill
+`publicar`).
 
 ### 6. Aparelhos da loja (H7)
 - Cada aparelho (o computador do caixa, os tablets e celulares de atendimento, o celular de quem entra pelo próprio)
@@ -98,12 +100,21 @@ Na produção, o sistema vai ao ar com o portão **ligado** (anotar na conferên
 `erp liberar-aparelho <login>` no terminal do servidor. Ele mostra um código de 10 minutos em nome de quem pode liberar.
 Fica na auditoria, sem autor (o terminal), e os sócios recebem um aviso urgente.
 
-### Hipóteses (a confirmar pelo responsável)
+### Respostas do responsável (26/12/2026, "Tudo sim!")
+1. **APROVADO:** motoboys e funcionários que entram pelo próprio celular precisam, uma vez, de um sócio por perto para
+   ler o QR (item 6).
+2. **APROVADO (H2):** o gerente (não sócio) não gera QR nem revoga. Só os sócios, o administrador e o programador.
+3. **APROVADO (H4):** "Exigir aparelho liberado" nasce desligado e é ligado na homologação quando as telas ficarem
+   prontas (PR 2). O sistema vai ao ar já com ele ligado; a conferência entra na skill `publicar` (o coordenador cuida).
+
+### Hipóteses (a confirmar pelo responsável, menos H2 e H4, aprovadas em 26/12/2026)
 - **H1.** A liberação é do aparelho, não da pessoa: no tablet liberado, toda a equipe entra com o próprio usuário e senha.
-- **H2.** Geram o QR e revogam: os dois sócios, o administrador e o programador. O gerente (não sócio), não.
+- **H2 (APROVADA em 26/12/2026).** Geram o QR e revogam: os dois sócios, o administrador e o programador. O gerente
+  (não sócio), não.
 - **H3.** O QR mostra também o código em texto, para o computador sem câmera.
-- **H4.** O portão nasce desligado e um sócio liga quando os aparelhos estiverem liberados. Ligar derruba as sessões de
-  aparelhos não liberados.
+- **H4 (APROVADA em 26/12/2026).** O portão nasce desligado e um sócio liga quando os aparelhos estiverem liberados (na
+  homologação, quando as telas ficarem prontas; na produção, vai ao ar ligado). Ligar derruba as sessões de aparelhos
+  não liberados.
 - **H5.** Em preparação, o sócio libera o próprio aparelho sem QR ("Liberar este aparelho").
 - **H6.** Sem nenhum aparelho liberado, `erp liberar-aparelho <login>` no servidor.
 - **H7.** As estações da cozinha e os totens seguem com o cadastro próprio.
@@ -131,7 +142,7 @@ Fica na auditoria, sem autor (o terminal), e os sócios recebem um aviso urgente
 - O que fica de risco: alguém que convença um sócio a mandar foto do QR (ele vale 2 minutos, e o aviso no sino mostra a
   liberação na hora). Também quem pega na mão um aparelho já liberado e sabe a senha de alguém: nesse caso, revogar o
   aparelho derruba a sessão na hora.
-- Muda a rotina da loja: cada aparelho novo precisa de um sócio por perto uma vez (perguntas no relatório do PR).
+- Muda a rotina da loja: cada aparelho novo precisa de um sócio por perto uma vez (aprovado em 26/12/2026).
 - Custo: uma consulta a mais em cada entrada e uma coluna a mais na sessão.
 
 ## Critério de aceite e evidência

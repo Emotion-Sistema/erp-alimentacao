@@ -57,8 +57,8 @@
   para pagar na entrega continua só com **`pagamento.marcar_pago`** (caixa e programador), na prestação de contas; a falta de
   dinheiro do motoboy é registrada por quem organiza os motoboys (`motoboys.organizar`). Quem entregou nunca marca Pago nem
   registra a falta do pedido que entregou (domínio e banco).
-- Atualizada em 27/12/2026 (decisão 0075, aparelho liberado pelo QR do sócio; **HIPÓTESE H2**, a confirmar pelo
-  responsável): duas ações novas. **`aparelhos.liberar`** (gerar o QR de liberação de 2 minutos e, em preparação, "Liberar
+- Atualizada em 27/12/2026 (decisão 0075, aparelho liberado pelo QR do sócio; H2 **APROVADA pelo responsável em
+  26/12/2026**): duas ações novas. **`aparelhos.liberar`** (gerar o QR de liberação de 2 minutos e, em preparação, "Liberar
   este aparelho") e **`aparelhos.gerenciar`** (Configurações, Aparelhos: ver os liberados, revogar e ligar ou desligar
   "Exigir aparelho liberado"). Ficam no TUDO (sócios, administrador e, como toda ação, o programador); o gerente (não sócio)
   não tem nenhuma das duas.
@@ -99,7 +99,7 @@ A permissão vem **só do cargo ativo**. O que não está listado é recusado e 
 | Ligar ou desligar o desconto de funcionário de cada pessoa (chave do cadastro, vale no caixa e na loja online; decisão 0062; `funcionarios.desconto`; ninguém muda a própria) | ✓ | | | | | | | | | |
 | Cadastrar estações / ver estações | ✓ / ✓ | ✓ / ✓ | | – / ✓ | | | | | | |
 | Totens de autoatendimento: cadastrar, gerar o código de pareamento, ver e revogar (`totens.gerenciar`; decisão 0066, PR T1a; **hipótese H35**; e o programador) | ✓ | | | | | | | | | |
-| Aparelho liberado pelo QR: gerar o QR de liberação e, em preparação, liberar o próprio aparelho (`aparelhos.liberar`); ver os liberados, revogar e ligar ou desligar "Exigir aparelho liberado" (`aparelhos.gerenciar`) (decisão 0075; **hipótese H2**; e o programador) | ✓ | | | | | | | | | |
+| Aparelho liberado pelo QR: gerar o QR de liberação e, em preparação, liberar o próprio aparelho (`aparelhos.liberar`); ver os liberados, revogar e ligar ou desligar "Exigir aparelho liberado" (`aparelhos.gerenciar`) (decisão 0075; H2 aprovada em 26/12/2026; e o programador) | ✓ | | | | | | | | | |
 | Ver auditoria | ✓ | ✓ | | | | | | | | |
 | Configuração do sistema | ✓ | | | | | | | | | |
 | Enviar comunicados e ver quem leu (E05, decisão 0013) | ✓ | ✓ | | | | | | | | |
