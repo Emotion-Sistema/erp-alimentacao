@@ -98,12 +98,52 @@ CREATE TRIGGER totem_cartao_cobranca_confere BEFORE INSERT ON totem_cartao_cobra
 
 -- 3. A cobrança online aceita o cartão presencial (só no pedido do totem). Como o cartão online, o identificador (txid) é a
 --    NOSSA referência, gravada já no "Pagar", antes de falar com o provedor; sem "copia e cola".
+--    As regras novas entram NOT VALID (a troca da regra não lê a tabela com a trava pesada) e são conferidas logo depois, com a
+--    trava leve (revisão do PR 633, L7).
 ALTER TABLE loja_pagamento DROP CONSTRAINT loja_pagamento_forma_check;
-ALTER TABLE loja_pagamento ADD CONSTRAINT loja_pagamento_forma_check CHECK (forma IN ('pix', 'cartao', 'cartao_presencial'));
+ALTER TABLE loja_pagamento ADD CONSTRAINT loja_pagamento_forma_check CHECK (forma IN ('pix', 'cartao', 'cartao_presencial')) NOT VALID;
 ALTER TABLE loja_pagamento DROP CONSTRAINT loja_pagamento_incerto;
-ALTER TABLE loja_pagamento ADD CONSTRAINT loja_pagamento_incerto CHECK (estado <> 'incerto' OR forma IN ('cartao', 'cartao_presencial'));
+ALTER TABLE loja_pagamento ADD CONSTRAINT loja_pagamento_incerto CHECK (estado <> 'incerto' OR forma IN ('cartao', 'cartao_presencial')) NOT VALID;
 ALTER TABLE loja_estorno DROP CONSTRAINT loja_estorno_forma_check;
-ALTER TABLE loja_estorno ADD CONSTRAINT loja_estorno_forma_check CHECK (forma IN ('pix', 'cartao', 'cartao_presencial'));
+ALTER TABLE loja_estorno ADD CONSTRAINT loja_estorno_forma_check CHECK (forma IN ('pix', 'cartao', 'cartao_presencial')) NOT VALID;
+ALTER TABLE loja_pagamento VALIDATE CONSTRAINT loja_pagamento_forma_check;
+ALTER TABLE loja_pagamento VALIDATE CONSTRAINT loja_pagamento_incerto;
+ALTER TABLE loja_estorno VALIDATE CONSTRAINT loja_estorno_forma_check;
+
+-- O papel do totem leva a PRÓPRIA cobrança do cartão presencial também a "incerto" (revisão do PR 633, B1): o cliente cancelou no
+-- totem e o provedor não conhece a cobrança (a resposta do "mandar" pode ter se perdido e a ordem estar na maquininha). Nunca
+-- "nada cobrado" sem o provedor dizer: o pedido não é feito, a reserva é solta e o worker continua consultando. Só com o motivo
+-- "sem_confirmacao" (o totem não grava outro porquê). O resto é a regra da 0120, sem mudança.
+CREATE OR REPLACE FUNCTION loja_pagamento_pelo_totem() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF current_user = 'erp_totem' THEN
+    IF NOT EXISTS (SELECT 1 FROM loja_pedido o WHERE o.id = NEW.loja_pedido_id AND o.ponto_de_venda = 'totem') THEN
+      RAISE EXCEPTION 'O totem só mexe na cobrança do pedido do totem.' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    IF (TG_OP = 'INSERT' AND NEW.estado <> 'criando')
+       OR (TG_OP = 'UPDATE' AND NEW.estado IS DISTINCT FROM OLD.estado AND NEW.estado NOT IN ('aguardando', 'falhou')
+           AND NOT (NEW.estado = 'incerto' AND NEW.forma = 'cartao_presencial' AND NEW.motivo = 'sem_confirmacao')) THEN
+      RAISE EXCEPTION 'O totem não confirma pagamento: só o provedor.' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    IF TG_OP = 'UPDATE' AND NEW.expira_em IS NOT NULL AND NEW.expira_em > OLD.criado_em + interval '16 minutes' THEN
+      RAISE EXCEPTION 'O Pix do totem vale no máximo 15 minutos.' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    IF TG_OP = 'UPDATE' AND NEW.encerrado_em IS DISTINCT FROM OLD.encerrado_em
+       AND (NEW.encerrado_em IS NULL OR abs(extract(epoch FROM NEW.encerrado_em - clock_timestamp())) > 60) THEN
+      RAISE EXCEPTION 'O totem grava só a hora do banco.' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+  END IF;
+  RETURN NEW;
+END $$;
+-- E a reserva sai junto também quando o totem leva a própria cobrança a "incerto" (a mesma regra da 0135).
+DROP TRIGGER totem_cobranca_encerrada_solta_reserva ON loja_pagamento;
+CREATE TRIGGER totem_cobranca_encerrada_solta_reserva AFTER UPDATE OF estado ON loja_pagamento
+  FOR EACH ROW WHEN (NEW.estado IN ('falhou', 'expirado', 'incerto') AND OLD.estado IS DISTINCT FROM NEW.estado)
+  EXECUTE FUNCTION totem_cobranca_encerrada_solta_reserva();
+
+-- Os avisos do cartão do totem na gestão: UM por cobrança e tipo (o aviso repetido e o worker não repetem; revisão do PR 633, L4).
+CREATE UNIQUE INDEX aviso_do_cartao_do_totem ON aviso (tipo, (dados->>'lojaPagamentoId'))
+  WHERE tipo IN ('totem.maquininha_sem_resposta', 'totem.cartao_conferir', 'totem.cartao_sem_confirmacao', 'totem.cartao_conflito');
 
 -- O cartão presencial: só no pedido do totem; o prazo é o do banco (3 minutos da gravação, H245), nunca o que o servidor mandar.
 -- O papel do totem só grava a referência (txid) na cobrança do cartão presencial (no Pix, quem dá o txid é o provedor).

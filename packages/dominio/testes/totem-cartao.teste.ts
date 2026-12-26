@@ -43,6 +43,9 @@ import {
   pagarNoTotemPelo,
   situacaoDoCartaoNoTotem,
   TerminalOcupado,
+  TOTEM_COM_PAGAMENTO_ABERTO,
+  conferirPagamentosOnline,
+  ProvedorCartaoSimulado,
   tratarAvisoCartaoPresencial,
   tratarAvisoPix,
   type Ator,
@@ -453,6 +456,7 @@ describe("a maquininha do totem (totem_terminal, migração 0161)", () => {
       const adulterado: CartaoNoPagarDoTotem<null> = {
         nome: maquininha.nome,
         reservaMinutos: 8,
+        comPagamentoAberto: "aberto",
         gravar: async (trx, x) => {
           const id = (
             await sql<{ id: number }>`INSERT INTO loja_pagamento (loja_pedido_id, forma, provedor, valor_centavos, txid)
@@ -473,6 +477,7 @@ describe("a maquininha do totem (totem_terminal, migração 0161)", () => {
       pagarNoTotemPelo(totemDb, totem, corpo(b.prato, 1), null, {
         nome: maquininha.nome,
         reservaMinutos: 8,
+        comPagamentoAberto: "aberto",
         gravar: async (t, x) =>
           (await sql<{ id: number }>`INSERT INTO loja_pagamento (loja_pedido_id, forma, provedor, valor_centavos, txid) VALUES (${x.lojaPedidoId}, 'pix', 'simulador', ${x.valorCentavos}, 'PIXDOTOTEM1') RETURNING id`.execute(t)).rows[0]!.id,
         repetido: async () => null,
@@ -608,6 +613,8 @@ describe("concorrência com o Pix do mesmo pedido: só uma forma ganha", () => {
       const ganhou = cobrancas[0]!;
       // Quem pediu a outra forma recebe "já foi feito" (nunca uma segunda cobrança); quem pediu a mesma, a mesma cobrança.
       for (const x of r) if (x.status === "fulfilled") expect(x.value.cobrancaId).toBe(ganhou.id);
+      // Quem perdeu ouve só "já foi feito" (revisão do PR 633, L1), nunca "o Pix não foi gerado".
+      for (const x of r) if (x.status === "rejected") expect((x.reason as Error).message).toBe("Este pedido já foi feito. Recomece o pedido.");
       expect(r.filter((x) => x.status === "fulfilled").length).toBeGreaterThanOrEqual(2);
       expect(await saldos(b)).toEqual({ F: 10, R: 1, L: 9 });
       if (ganhou.forma === "cartao_presencial") await avisar((await maquininha.aprovar((await daCobranca(ganhou.id)).txid)).aviso);
@@ -644,5 +651,125 @@ describe("o papel do totem (erp_totem): só o mínimo", () => {
     const x = await daCobranca(cob.cobrancaId);
     expect((new Date(x.expira_em).getTime() - Date.now()) / 60_000).toBeLessThanOrEqual(3);
     await cancelarCartaoNoTotem(totemDb, totem, cob.cobrancaId, cartaoDoTotem);
+  });
+});
+
+describe("revisão do PR 633", () => {
+  it("B1: o Pagar sem resposta ('enviando') e o cliente cancela; o provedor não conhece a cobrança: INCERTA (nunca 'nada cobrado'), a gerência é avisada", async () => {
+    const b = await base("10");
+    const perdida = comDefeito(cartaoDoTotem, { iniciarCobranca: async (e) => (await cartaoDoTotem.iniciarCobranca(e), foraDoAr()) });
+    const mudo = comDefeito(cartaoDoTotem, { iniciarCobranca: foraDoAr });
+    for (const provedor of [mudo, perdida]) {
+      const cob = await pagarCartao(corpo(b.prato, 1), provedor);
+      expect(cob.situacao.estado).toBe("enviando");
+      // O totem cancela com um provedor que diz "não conheço" (a resposta da criação se perdeu no adaptador).
+      const naoConhece = comDefeito(cartaoDoTotem, { cancelarCobranca: async () => null, consultarCobranca: async () => null });
+      expect(await cancelarCartaoNoTotem(totemDb, totem, cob.cobrancaId, naoConhece)).toEqual({ estado: "sem_confirmacao" });
+      expect(await daCobranca(cob.cobrancaId)).toMatchObject({ estado: "incerto", motivo: "sem_confirmacao" });
+      expect(await saldos(b)).toEqual({ F: 10, R: 0, L: 10 });
+      // O worker continua consultando e avisa a gerência (uma vez).
+      await conferirCartoesDoTotem(worker, cartaoDoWorker, AGORA);
+      await conferirCartoesDoTotem(worker, cartaoDoWorker, AGORA);
+      const x = await daCobranca(cob.cobrancaId);
+      if (provedor === perdida) {
+        // A ordem estava mesmo na maquininha: o worker pede o cancelamento e decide pela consulta (cancelado: nada cobrado).
+        expect(x).toMatchObject({ estado: "falhou", motivo: "cobranca_encerrada" });
+      } else {
+        expect(x).toMatchObject({ estado: "incerto" });
+        expect(await alertas("totem.maquininha_sem_resposta", cob.cobrancaId)).toBe(1);
+      }
+    }
+  });
+
+  it("L5: cancelado (e vencido) que o provedor depois diz aprovado, pela consulta: uma devolução, nenhuma baixa", async () => {
+    for (const fim of ["cancelado", "expirado"] as const) {
+      const b = await base("10");
+      const cob = await pagarCartao(corpo(b.prato, 1));
+      const x = await daCobranca(cob.cobrancaId);
+      if (fim === "cancelado") await cancelarCartaoNoTotem(totemDb, totem, cob.cobrancaId, cartaoDoTotem);
+      else {
+        await maquininha.passarDoPrazo(x.txid);
+        await conferirCartoesDoTotem(worker, cartaoDoWorker, AGORA);
+      }
+      expect((await daCobranca(cob.cobrancaId)).estado).toBe(fim === "cancelado" ? "falhou" : "expirado");
+      // A adquirente (pela consulta) diz que foi aprovado: o dinheiro entrou depois do fim.
+      const aprovadoDepois = comDefeito(cartaoDaGestao, {
+        consultarCobranca: async (r) => ({ situacao: "aprovado", pagamento: { idPagamento: `CPRPAG${fim.toUpperCase()}${cob.cobrancaId}`, txid: r, valorCentavos: 2500, pagoEm: new Date() } }),
+      });
+      const acorda = maquininha.assinarAviso([{ referencia: x.txid, em: new Date(), situacao: fim }]);
+      expect((await tratarAvisoCartaoPresencial(app, aprovadoDepois, acorda)).resultados).toEqual([{ referencia: x.txid, resultado: "a_devolver" }]);
+      expect((await tratarAvisoCartaoPresencial(app, aprovadoDepois, acorda)).resultados).toEqual([{ referencia: x.txid, resultado: "repetido" }]);
+      expect(await daCobranca(cob.cobrancaId)).toMatchObject({ estado: "estorno_pendente" });
+      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_estorno WHERE loja_pagamento_id = ${cob.cobrancaId}`.execute(db)).rows[0]!.n).toBe(1);
+      expect(await efeitos(x.pedido)).toMatchObject({ baixas: 0, movimentos: 0, tickets: 0, pagos: 0, cancelado: 1 });
+      expect(await saldos(b)).toEqual({ F: 10, R: 0, L: 10 });
+    }
+  });
+
+  it("L2: o cartão online e o presencial com o MESMO nome de provedor: a conferência online não mexe no presencial e a devolução vai pela forma", async () => {
+    const b = await base("10");
+    const cartaoOnline = new ProvedorCartaoSimulado(db);
+    const mesmoNome = (base: ProvedorCartaoPresencialSimulado) => ({ ...comDefeito(base, {}), nome: cartaoOnline.nome });
+    const totemB = await novoTotem();
+    await ligarMaquininhaAoTotem(app, gerente, cartaoOnline.nome, { totemId: totemB.id, terminal: novoTerminal() });
+    const cob = await pagarCartao(corpo(b.prato, 1), mesmoNome(cartaoDoTotem), totemB);
+    const x = await daCobranca(cob.cobrancaId);
+    await maquininha.chegarAoTerminal(x.txid);
+    await conferirCartoesDoTotem(worker, mesmoNome(cartaoDoWorker), VENCIDO);
+    expect((await daCobranca(cob.cobrancaId)).estado).toBe("incerto");
+    // A conferência do cartão ONLINE (o mesmo nome) não toca no cartão do totem, nem depois do prazo da dúvida.
+    await conferirPagamentosOnline(worker, null, { cartao: cartaoOnline, prazoDaDuvidaMinutos: -1, gerandoNoMaximoSegundos: -1, conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, margemDeExpiracaoSegundos: -3600, porVolta: 10_000 } });
+    expect((await daCobranca(cob.cobrancaId)).estado).toBe("incerto");
+    // Aprovado depois: a devolução pela porta do cartão PRESENCIAL (pela forma), mesmo com o online ligado com o mesmo nome.
+    const { aviso } = await maquininha.aprovar(x.txid);
+    expect((await tratarAvisoCartaoPresencial(app, mesmoNome(cartaoDaGestao), aviso)).resultados).toEqual([{ referencia: x.txid, resultado: "a_devolver" }]);
+    await processarDevolucoesOnline(worker, { pix: null, cartao: cartaoOnline, cartaoPresencial: mesmoNome(cartaoDoWorker) }, { porVolta: 10_000 });
+    expect((await daCobranca(cob.cobrancaId)).estado).toBe("estornado");
+    const id = (await sql<{ id: string }>`SELECT id_pagamento AS id FROM loja_pagamento WHERE id = ${cob.cobrancaId}`.execute(db)).rows[0]!.id;
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM simulador_devolucao WHERE id_pagamento = ${id} AND provedor = ${maquininha.nome}`.execute(db)).rows[0]!.n).toBe(1);
+  });
+
+  it("L3: a devolução do aviso só acorda: decide a consulta (um aviso de devolução que o provedor não confirma não muda nada)", async () => {
+    const b = await base("10");
+    const cob = await pagarCartao(corpo(b.prato, 1));
+    const x = await daCobranca(cob.cobrancaId);
+    await maquininha.chegarAoTerminal(x.txid);
+    await conferirCartoesDoTotem(worker, cartaoDoWorker, VENCIDO);
+    await avisar((await maquininha.aprovar(x.txid)).aviso);
+    expect((await daCobranca(cob.cobrancaId)).estado).toBe("estorno_pendente");
+    const e = (await sql<{ id: number; id_pagamento: string }>`SELECT id, id_pagamento FROM loja_estorno WHERE loja_pagamento_id = ${cob.cobrancaId}`.execute(db)).rows[0]!;
+    // Um aviso assinado diz "devolvida", mas o provedor não conhece essa devolução: nada muda.
+    const falsa = { chave: `DEV${e.id}R1`, idPagamento: e.id_pagamento, idDevolucao: "SIMDEVFALSA0000000000000000000000", valorCentavos: 2500, situacao: "devolvida" as const, devolvidaEm: new Date() };
+    expect((await avisar(maquininha.assinarAviso([], Math.floor(Date.now() / 1000), [falsa]))).devolucoes).toEqual([]);
+    expect((await daCobranca(cob.cobrancaId)).estado).toBe("estorno_pendente");
+    await processarDevolucoesOnline(worker, { pix: null, cartao: null, cartaoPresencial: cartaoDoWorker }, { porVolta: 10_000 });
+    expect((await daCobranca(cob.cobrancaId)).estado).toBe("estornado");
+  });
+
+  it("L8: o limite de pedidos esperando o pagamento no totem, no cartão, não fala em Pix", async () => {
+    const b = await base("10");
+    const outro = await novoTotem();
+    await ligarMaquininhaAoTotem(app, gerente, maquininha.nome, { totemId: outro.id, terminal: novoTerminal() });
+    await pagarNoTotem(totemDb, outro, corpo(b.prato, 1), pixDoTotem);
+    await pagarNoTotem(totemDb, outro, corpo(b.prato, 1), pixDoTotem);
+    const m = (await erroDe(pagarCartao(corpo(b.prato, 1), cartaoDoTotem, outro))).message;
+    expect(m).toBe(TOTEM_COM_PAGAMENTO_ABERTO);
+    expect(m).not.toMatch(/Pix/);
+  });
+
+  it("2ª revisão, L1 e L3: o papel do totem leva a própria cobrança do cartão a 'incerto' só com 'sem_confirmacao', e a reserva sai junto", async () => {
+    const b = await base("10");
+    const cob = await pagarCartao(corpo(b.prato, 2));
+    expect(await saldos(b)).toEqual({ F: 10, R: 2, L: 8 });
+    // Outro motivo (o "recusado" é do provedor): recusado pelo banco.
+    await expect(
+      sql`UPDATE loja_pagamento SET estado = 'incerto', motivo = 'cartao_recusado', encerrado_em = clock_timestamp() WHERE id = ${cob.cobrancaId}`.execute(totemDb),
+    ).rejects.toThrow(/O totem não confirma pagamento/);
+    expect(await saldos(b)).toEqual({ F: 10, R: 2, L: 8 });
+    await sql`UPDATE loja_pagamento SET estado = 'incerto', motivo = 'sem_confirmacao', encerrado_em = clock_timestamp() WHERE id = ${cob.cobrancaId}`.execute(totemDb);
+    expect(await daCobranca(cob.cobrancaId)).toMatchObject({ estado: "incerto", motivo: "sem_confirmacao" });
+    expect(await saldos(b)).toEqual({ F: 10, R: 0, L: 10 });
+    // A maquininha é liberada pelo worker (o pedido ainda não estava encerrado: o worker resolve pela consulta).
+    await conferirCartoesDoTotem(worker, cartaoDoWorker, AGORA);
   });
 });

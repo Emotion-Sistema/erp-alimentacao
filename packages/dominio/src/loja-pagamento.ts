@@ -1376,7 +1376,7 @@ export async function conferirPagamentosOnline(
     const lista = (
       await sql<{ id: number; vencida: boolean; forma: string }>`
         SELECT id, forma, expira_em < now() - make_interval(secs => ${C.margemDeExpiracaoSegundos}) AS vencida FROM loja_pagamento
-        WHERE estado = 'aguardando' AND provedor = ${prov.nome} AND criado_em < now() - make_interval(secs => ${C.esperaInicialSegundos})
+        WHERE estado = 'aguardando' AND provedor = ${prov.nome} AND forma <> 'cartao_presencial' AND criado_em < now() - make_interval(secs => ${C.esperaInicialSegundos})
           AND (conferida_em IS NULL OR conferida_em < now() - make_interval(secs => ${C.intervaloSegundos}))
         ORDER BY coalesce(conferida_em, criado_em) LIMIT ${C.porVolta}`.execute(db)
     ).rows;
@@ -1401,7 +1401,7 @@ export async function conferirPagamentosOnline(
     const incertos = (
       await sql<{ id: number; acabou: boolean }>`
         SELECT id, encerrado_em < now() - make_interval(mins => ${prazo}) AS acabou FROM loja_pagamento
-        WHERE estado = 'incerto' AND provedor = ${cartao.nome}
+        WHERE estado = 'incerto' AND provedor = ${cartao.nome} AND forma = 'cartao'
           AND (conferida_em IS NULL OR conferida_em < now() - make_interval(secs => ${C.intervaloSegundos}))
         ORDER BY coalesce(conferida_em, encerrado_em) LIMIT ${C.porVolta}`.execute(db)
     ).rows;

@@ -6,12 +6,14 @@
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import { bancoDeTeste, comBancoSoDoTeste } from "../../../packages/dominio/testes/apoio";
-import { esperarAte, ligarWorker } from "./apoio";
+import { aquecerWorker, comWorker, esperarAte, ligarWorker, PRAZO_PARA_AQUECER_MS, type WorkerLigado } from "./apoio";
 
 let db: Banco;
 beforeAll(() => {
   db = bancoDeTeste();
 });
+// A compilação a frio fica fora do prazo do "worker no ar" (apoio.ts, PRAZO_PARA_AQUECER_MS).
+beforeAll(aquecerWorker, PRAZO_PARA_AQUECER_MS);
 afterAll(() => db.destroy());
 
 /** Um aparelho cuja sessão ou pedido já terminou: a próxima volta tem de encerrar e limpar (gravado direto, sem gatilhos). */
@@ -31,8 +33,8 @@ it("com os avisos da loja falhando, a volta espera a equipe acabar: a da equipe 
   comBancoSoDoTeste(db, "avisoserro", async (isolado, url) => {
     // Só os avisos da loja usam esta tabela: sem ela, toda volta deles falha na hora.
     await sql`ALTER TABLE loja_aviso_inscricao_fim RENAME TO loja_aviso_inscricao_fim_fora`.execute(isolado);
-    let worker: Awaited<ReturnType<typeof ligarWorker>> | undefined;
-    try {
+    let worker: WorkerLigado | undefined;
+    await comWorker(() => worker, async () => {
       await isolado.transaction().execute(async (trava) => {
         await sql`LOCK TABLE equipe_aviso_inscricao IN ACCESS EXCLUSIVE MODE`.execute(trava);
         worker = await ligarWorker(url);
@@ -41,9 +43,7 @@ it("com os avisos da loja falhando, a volta espera a equipe acabar: a da equipe 
         await new Promise((ok) => setTimeout(ok, 6_000));
         expect(await paradasEm(isolado, "equipe_aviso_inscricao")).toBe(1);
       });
-    } finally {
-      expect(await worker?.encerrar()).toBe(0);
-    }
+    });
   }));
 
 it("a campanha demorada não segura os avisos do pedido nem os da equipe, nunca roda duas vezes junta, e termina no encerramento", { timeout: 120_000 }, () =>

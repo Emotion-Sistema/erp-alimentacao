@@ -41,7 +41,7 @@ import { ErroDeRegra } from "./erros";
 import { tratarDevolucoesDoAviso, type ResultadoDaDevolucao } from "./loja-estorno";
 import { encerrarSemPagamento, PRAZO_DA_DUVIDA_MINUTOS, resumoDaChaveDoCarrinho } from "./loja-pagamento";
 import { RECUSAS_REGISTRADAS_POR_MINUTO, tratarPagamentoPix } from "./pix";
-import { codigoDoErro, comLimite, ESPERA_DO_PROVEDOR_MS, type AvisoRecebido } from "./pix-provedor";
+import { codigoDoErro, comLimite, devolucaoValida, ESPERA_DO_PROVEDOR_MS, type AvisoRecebido, type DevolucaoDoProvedor } from "./pix-provedor";
 import { exigir, type Ator } from "./sessao";
 import { sorteioDoSimulador } from "./simulador-devolucao";
 import { pagarNoTotemPelo, situacaoNoTotem, type CartaoNoPagarDoTotem, type TotemNoServidor } from "./totem-pedido";
@@ -73,6 +73,8 @@ export const CARTAO_JA_APROVADO = "O cartão já foi aprovado. O pedido vai para
 export const MAQUININHA_NAO_RESPONDEU = "A maquininha não respondeu. Se ela cobrar, o valor volta sozinho.";
 export const CANCELAMENTO_NAO_VALEU = "A maquininha está terminando o pagamento e não deu para cancelar agora. Se ela cobrar, o valor volta sozinho.";
 export const COBRANCA_DO_CARTAO_NAO_ENCONTRADA = "Pagamento não encontrado.";
+/** O limite de pedidos esperando o pagamento por totem (H40), com o texto do cartão (revisão do PR 633, L8). */
+export const TOTEM_COM_PAGAMENTO_ABERTO = "Este totem já tem pedidos esperando o pagamento. Termine ou cancele o pagamento aberto antes.";
 
 // ---------------------------------------------------------------- o contrato com a tela (T5-2c)
 
@@ -212,6 +214,7 @@ export async function pagarComCartaoNoTotem(
   });
   const meio: CartaoNoPagarDoTotem<CobrancaDoCartaoNoTotem> = {
     nome: provedor.nome,
+    comPagamentoAberto: TOTEM_COM_PAGAMENTO_ABERTO,
     reservaMinutos: CARTAO_NO_TOTEM.reservaMinutos,
     gravar: async (trx, c) => {
       const id = (
@@ -303,7 +306,7 @@ async function cancelarNoProvedor(
   referencia: string,
   provedor: ProvedorCartaoPresencial,
   espera: number,
-): Promise<"encerrada" | "aprovada" | "esperando"> {
+): Promise<"encerrada" | "aprovada" | "esperando" | "incerta"> {
   let s: SituacaoPresencial | null;
   try {
     await comLimite(provedor.cancelarCobranca(referencia), espera);
@@ -315,8 +318,14 @@ async function cancelarNoProvedor(
   }
   if (s?.situacao === "aprovado") return "aprovada";
   if (s?.situacao === "aguardando" || s?.situacao === "conferir") return "esperando";
-  // O provedor não conhece a referência: nada chegou ao terminal (só o "Pagar" deste totem manda essa referência).
-  await encerrarSemPagamento(db, pagamentoId, "falhou", s ? MOTIVO_DO_FIM[s.situacao] : "cobranca_encerrada", totem.id);
+  // O provedor não conhece a referência (revisão do PR 633, B1): a resposta do "mandar" pode ter se perdido com a ordem já na
+  // maquininha. Nunca "nada cobrado" sem o provedor dizer: o pedido não é feito, a reserva é solta, a cobrança fica INCERTA e o
+  // worker continua consultando (e avisa a gerência; o papel do totem não cria aviso).
+  if (!s) {
+    await encerrarSemPagamento(db, pagamentoId, "incerto", "sem_confirmacao", totem.id);
+    return "incerta";
+  }
+  await encerrarSemPagamento(db, pagamentoId, "falhou", MOTIVO_DO_FIM[s.situacao], totem.id);
   return "encerrada";
 }
 
@@ -336,6 +345,7 @@ export async function cancelarCartaoNoTotem(
     const r = await cancelarNoProvedor(db, totem, id, c.txid, provedor, opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS);
     if (r === "aprovada") throw new ErroDeRegra("conflito", CARTAO_JA_APROVADO);
     if (r === "esperando") throw new ErroDeRegra("conflito", CANCELAMENTO_NAO_VALEU);
+    // "incerta": a tela mostra "sem_confirmacao" (nunca "nada cobrado").
   }
   const depois = await situacaoDoCartaoNoTotem(db, totem, id);
   if (depois.estado === "pago") throw new ErroDeRegra("conflito", CARTAO_JA_APROVADO);
@@ -376,8 +386,15 @@ function gravadaDa(c: LinhaDaCobranca): SituacaoPresencial | null {
 }
 
 /** Um alerta por cobrança e tipo (o aviso repetido e o worker não repetem o alerta), na transação com a cobrança travada. */
-async function alertarUmaVez(trx: Banco, c: LinhaDaCobranca, tipo: string, texto: string, extra: Record<string, unknown> = {}): Promise<void> {
-  const ja = (await sql`SELECT 1 FROM aviso WHERE tipo = ${tipo} AND dados->>'lojaPagamentoId' = ${String(c.id)} LIMIT 1`.execute(trx)).rows.length > 0;
+type TipoDoAvisoDoCartao = "totem.maquininha_sem_resposta" | "totem.cartao_conferir" | "totem.cartao_sem_confirmacao" | "totem.cartao_conflito";
+async function alertarUmaVez(trx: Banco, c: LinhaDaCobranca, tipo: TipoDoAvisoDoCartao, texto: string, extra: Record<string, unknown> = {}): Promise<void> {
+  // Pelo índice parcial único da 0161 (aviso_do_cartao_do_totem; revisão do PR 633, L4): o IN repete o filtro dele para o
+  // planejador usar o índice, sem varrer os avisos.
+  const ja =
+    (
+      await sql`SELECT 1 FROM aviso WHERE tipo = ${tipo} AND tipo IN ('totem.maquininha_sem_resposta', 'totem.cartao_conferir', 'totem.cartao_sem_confirmacao', 'totem.cartao_conflito')
+        AND dados->>'lojaPagamentoId' = ${String(c.id)} LIMIT 1`.execute(trx)
+    ).rows.length > 0;
   if (ja) return;
   await criarAlerta(trx, { unidadeId: c.unidade_id, paraCargos: PARA_A_GERENCIA, tipo, texto, dados: { lojaPagamentoId: c.id, pedidoId: c.pedido_id, valorCentavos: c.valor_centavos, ...extra } });
 }
@@ -391,6 +408,12 @@ const doPedido = (c: LinhaDaCobranca) => `do pedido ${c.pedido_id} do totem`;
  */
 async function ficarIncerta(db: Banco, pagamentoId: number): Promise<boolean> {
   if (!(await encerrarSemPagamento(db, pagamentoId, "incerto"))) return false;
+  await avisarSemResposta(db, pagamentoId);
+  return true;
+}
+
+/** O aviso "a maquininha não respondeu", uma vez por cobrança (também da que o totem deixou incerta ao cancelar, B1). */
+async function avisarSemResposta(db: Banco, pagamentoId: number): Promise<void> {
   await db.transaction().execute(async (trx) => {
     const c = (await lerCobranca(trx, pagamentoId, true))!;
     await alertarUmaVez(
@@ -400,7 +423,6 @@ async function ficarIncerta(db: Banco, pagamentoId: number): Promise<boolean> {
       `A maquininha não respondeu ao pagamento de ${reais(c.valor_centavos)} ${doPedido(c)}. O pedido não foi feito. Confira se a maquininha está ligada e com internet. Se ela cobrou, o valor volta sozinho (acompanhe em Devoluções online).`,
     );
   });
-  return true;
 }
 
 /** A cobrança incerta que o provedor resolveu sem dinheiro (recusado, cancelado, vencido), ou cujo prazo da dúvida acabou. */
@@ -484,7 +506,7 @@ async function cobrancaDaReferencia(db: Banco, provedorNome: string, referencia:
  * O aviso do provedor do cartão presencial (a rota pública `/api/cartao-presencial/aviso/[provedor]` chama). Sem
  * autenticidade: registrado como recusado (no máximo 20 por minuto), sem efeito. Autêntico: o aviso só ACORDA o sistema (H240):
  * cada referência é CONSULTADA no provedor e vale o que a consulta disser; o que o corpo diz não decide nada. As devoluções do
- * aviso vão pelo caminho de sempre (a devolução confirmada pelo provedor).
+ * aviso também só acordam: cada uma é CONSULTADA no provedor (consultarDevolucao) e vai pelo caminho de sempre.
  */
 export async function tratarAvisoCartaoPresencial(
   db: Banco,
@@ -524,7 +546,17 @@ export async function tratarAvisoCartaoPresencial(
     resultados.push({ referencia, resultado: s ? await aplicarSituacao(db, provedor.nome, id, s, "aviso") : "desconhecida" });
   }
   if (!conferido.devolucoes.length) return { autentico: true, resultados };
-  return { autentico: true, resultados, devolucoes: await tratarDevolucoesDoAviso(db, provedor.nome, conferido.devolucoes) };
+  // As devoluções também só acordam (H240; revisão do PR 633, L3): vale o que o provedor responde à CONSULTA de cada uma.
+  const consultadas: DevolucaoDoProvedor[] = [];
+  for (const chave of [...new Set(conferido.devolucoes.map((x) => x.chave))]) {
+    try {
+      const d = await comLimite(provedor.consultarDevolucao(chave), espera);
+      if (d && devolucaoValida(d) && d.chave === chave) consultadas.push(d);
+    } catch {
+      // Sem resposta: o worker das devoluções consulta de novo.
+    }
+  }
+  return { autentico: true, resultados, devolucoes: consultadas.length ? await tratarDevolucoesDoAviso(db, provedor.nome, consultadas) : [] };
 }
 
 // ---------------------------------------------------------------- o worker
@@ -587,7 +619,10 @@ export async function conferirCartoesDoTotem(
         r.semResposta++;
         if (x.estado === "criando" || (x.estado === "aguardando" && x.vencida)) {
           if (await ficarIncerta(db, x.id)) r.incertos++;
-        } else if (x.estado === "incerto" && x.acabou && (await encerrarIncerta(db, x.id, "sem_confirmacao"))) r.encerrados++;
+        } else if (x.estado === "incerto") {
+          if (x.acabou && (await encerrarIncerta(db, x.id, "sem_confirmacao"))) r.encerrados++;
+          else await avisarSemResposta(db, x.id);
+        }
         continue;
       }
       if ((s.situacao === "aguardando" || s.situacao === "conferir") && x.estado === "aguardando" && x.vencida) {

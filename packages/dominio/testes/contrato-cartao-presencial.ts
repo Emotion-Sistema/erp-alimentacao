@@ -9,7 +9,8 @@
  * inválida recusado, aviso fora de ordem e velho, cancelar × aprovar (antes, depois e ao mesmo tempo), o prazo (vencido,
  * com e sem consulta antes da aprovação, e "o tempo acabou" na maquininha), a recusa e a devolução inteira. Desde a T5-2a
  * (Mercado Pago Point, H240 a H244): uma cobrança esperando por terminal, o cancelamento que não vale com o cliente já
- * pagando e o "conferir" do resultado que ficou na tela do aparelho.
+ * pagando e o "conferir" do resultado que ficou na tela do aparelho. O motor decide sempre pela CONSULTA (da cobrança e da
+ * devolução), nunca pelo corpo do aviso: por isso a consulta tem de dizer o mesmo que o aviso autêntico (H240).
  */
 import { randomBytes } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";

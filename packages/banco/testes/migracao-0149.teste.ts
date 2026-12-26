@@ -9,7 +9,7 @@ import { migrar, nomeDoBancoNaUrl, reverterUltima } from "../src/index";
 import { PERMISSOES_DAS_TABELAS } from "../src/papeis-regras";
 import { bancoDaMigracao, calado } from "./apoio";
 
-const { URL: url, q, depois, ida, idaSoDela, volta } = bancoDaMigracao("0149");
+const { URL: url, q, ida, idaSoDela, volta } = bancoDaMigracao("0149");
 /** Depois de `idaSoDela` (as migrações de depois já voltaram). */
 const voltaSoDela = async () => expect(await reverterUltima(url, calado)).toBe("0149");
 type Consulta = (texto: string, valores?: unknown[]) => Promise<{ id: number }[]>;
@@ -88,22 +88,25 @@ describe("migração 0149", () => {
       // A venda parada continua valendo, e uma nova entra sem esperar.
       await outra.query("COMMIT");
       const nova = await abrir();
-      await ida();
+      // As migrações de depois voltam ANTES de a venda parar (as que também têm o limite, como a 0161, desistiriam antes de
+      // chegar à 0149): só a volta da 0149 é testada com a trava.
+      await idaSoDela();
       expect(await lista()).toEqual(expect.arrayContaining([parado, nova]));
-      // O limite é só da migração: a conexão que migrou volta ao normal (SET LOCAL), e a volta também o tem. As de depois voltam
-      // ANTES de parar a venda: a trava que se testa é a da volta da 0149, e não a de uma migração de depois que também tem
-      // lock_timeout na volta (a 0161, por exemplo, desistiria primeiro e o teste passaria pela migração errada).
-      for (const v of depois) expect(await reverterUltima(url, calado)).toBe(v);
+      // O limite é só da migração: a conexão que migrou volta ao normal (SET LOCAL), e a volta também o tem.
       await outra.query("BEGIN");
       await abrir(async (texto, valores = []) => (await outra.query<{ id: number }>(texto, valores)).rows);
-      await expect(voltaSoDela()).rejects.toThrow(/lock timeout/);
+      // A volta é a da 0149 (a última aplicada: as de depois já voltaram), e é ela que desiste pela trava. O executor da volta não
+      // põe a versão na mensagem (o da ida põe): a versão é conferida pela lista das aplicadas, antes e depois.
+      const ultima = async () => (await q<{ v: string }>("SELECT max(versao) AS v FROM migracao_aplicada"))[0]!.v;
+      expect(await ultima()).toBe("0149");
+      await expect(reverterUltima(url, calado)).rejects.toThrow(/lock timeout/);
+      expect(await ultima()).toBe("0149");
       expect((await criados()).tabela).toBe("pedido_aberto");
       await outra.query("ROLLBACK");
-      expect(await migrar(url, calado)).toEqual([...depois].reverse());
     } finally {
       await outra.end();
     }
-    await volta();
+    await voltaSoDela();
     expect(await criados()).toEqual(SEM);
   });
 

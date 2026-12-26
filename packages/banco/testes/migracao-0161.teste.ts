@@ -27,10 +27,19 @@ const tabelas = async () => (await q<{ t: string }>("SELECT table_name AS t FROM
 const funcoes = async () => (await q<{ f: string }>("SELECT proname AS f FROM pg_proc WHERE proname = ANY($1) ORDER BY 1", [FUNCOES])).map((x) => x.f);
 const forma = async () => (await q<{ d: string }>("SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conname = 'loja_pagamento_forma_check'"))[0]!.d;
 
+const regrasDoTotem = async () =>
+  (
+    await q<{ funcao: string; gatilho: string }>(
+      "SELECT pg_get_functiondef('loja_pagamento_pelo_totem'::regproc) AS funcao, (SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgname = 'totem_cobranca_encerrada_solta_reserva') AS gatilho",
+    )
+  )[0]!;
+
 describe("migração 0161: o cartão presencial do totem; ida, volta, ida e volta recusada com dados", () => {
   it("ida, volta sem dados (tudo sai e as regras da cobrança voltam às da 0076), ida de novo e volta recusada com uma marca do simulador", { timeout: 120_000 }, async () => {
     expect(await tabelas()).toEqual([]);
     expect(await forma()).not.toMatch(/cartao_presencial/);
+    // A regra do papel do totem na cobrança (0120) e o gatilho que solta a reserva (0135), como estavam antes da 0161.
+    const antes = await regrasDoTotem();
 
     // 1. Ida.
     await ida();
@@ -43,6 +52,8 @@ describe("migração 0161: o cartão presencial do totem; ida, volta, ida e volt
     expect(await tabelas()).toEqual([]);
     expect(await funcoes()).toEqual([]);
     expect(await forma()).not.toMatch(/cartao_presencial/);
+    // A volta devolve a função da 0120 e o WHEN do gatilho da 0135, iguais aos de antes.
+    expect(await regrasDoTotem()).toEqual(antes);
 
     // 3. Ida de novo. O simulador: uma cobrança esperando por terminal, o prazo de 30 s a 3 h e o cancelamento.
     await ida();
