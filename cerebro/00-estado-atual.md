@@ -3,6 +3,23 @@
 Atualizado em: 24/12/2026
 
 ## Em que pé estamos
+- **27/12, madrugada (vale sobre os itens abaixo):**
+  - JUNTADOS: 443 (T2a pagar antes do preparo, 4ª rodada APROVADO), 464 (mesa do QR), 465 (P3 infra; SHAs das
+    ações conferidos por mim com `git ls-remote`), 458 (T5 porta do cartão).
+  - **Decisões do responsável (26/12):** sem taxa de serviço na empresa; bancada entra na grade da mesa do totem;
+    símbolo do app (ícone) nas senhas da TV dos pedidos do app (H96); regras do login da gestão (H-P3-1..8) APROVADAS;
+    tetos do orçamento 5/30 APROVADOS; Wi-Fi aberto confirmado. **Quer passo a passo com links quando eu pedir para
+    refazer o kit de recuperação.**
+  - **PRs abertos e estado:** 475 (telas da mesa + bancada + ícone do app, CI); T2b senha (abrindo PR após juntar
+    main); 468 (pago só pelo provedor, revisor APROVADO; corrigindo MÉDIO da fila + adaptando ao totem) → depois 470
+    (dados pessoais, revisor APROVADO, pronto, espera o 468); 469 (site/apps, REPROVADO: limpeza do resumo do IP em
+    2 h, sal por hora, teste de concorrência, skill publicar); 467 (gestão, REPROVADO: ALTO fusível por IP derruba a
+    loja no Wi-Fi → contar por sessão; cookie de aparelho ligado às pessoas, migração 0130, base do "aparelho pelo QR
+    do sócio"); 473 (2º fator fin/contador, REPROVADO leve: teste do cargo ativo, mensagens); `fix/totem-reserva-falhou`
+    (0135, reserva solta no "falhou" + H56); `fix/testes-frageis-2` (4 testes).
+  - **Pergunta aberta na página:** liberar a conta de funcionário para financeiro/contador com o código do celular.
+  - Depois do 468: começar T3b-2 e T2c (plano em `cerebro/frentes/totens-plano-t3b2-t2c.md`).
+  - PG local reiniciado (max_locks 256 ativo). Máquina reiniciou uma vez; agentes retomados.
 - **26/12, noite 3 (vale sobre os itens abaixo):**
   - JUNTADO 458 (T5 porta do cartão presencial + simulador, 0125); H80-H87 APROVADAS (PR 471).
   - **PR 464 (mesa do QR):** revisor APROVADO na 3ª rodada; falta só texto B7 ("2 IPs bastam") e anotar Wi-Fi aberto
