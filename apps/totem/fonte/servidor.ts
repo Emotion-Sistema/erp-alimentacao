@@ -8,7 +8,6 @@
  * conta do app (T3b). A mesa ou a bancada do Comer aqui (H90 a H97) entra com o PR do banco (H94): até lá, esta fonte diz que
  * a unidade não tem onde escolher (o totem não pergunta) e não manda lugar nenhum ao servidor.
  */
-import { turnoDoRelogio } from "./ficticia";
 import type {
   AlergenosDoProduto,
   CardapioDoTotem,
@@ -29,6 +28,7 @@ import type {
   SituacaoDoTotem,
   Turno,
 } from "./tipos";
+import { TITULO_DO_TURNO, turnoDoRelogio } from "./turno";
 
 // ---------------------------------------------------------------- o formato do servidor (totem-pedido-comum.ts)
 
@@ -78,13 +78,6 @@ export class ErroDoServidor extends Error {
 }
 
 // ---------------------------------------------------------------- traduções
-
-const TITULOS: Record<Turno, string> = {
-  manha: "Manhã – Conheça nossos cafés e salgados",
-  almoco: "Almoço – Conheça nossos pratos do dia",
-  tarde: "Tarde – Conheça nossos cafés e doces",
-  noite: "Noite – Conheça nossos hambúrgueres e porções",
-};
 
 function icone(nome: string): NomeDoIconeDeCategoria {
   const n = nome.toLocaleLowerCase("pt-BR");
@@ -247,7 +240,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     },
 
     async descanso(turno: Turno): Promise<Descanso> {
-      return { titulo: TITULOS[turno], fotos: [] };
+      return { titulo: TITULO_DO_TURNO[turno], fotos: [] };
     },
 
     async cardapio(): Promise<CardapioDoTotem> {
