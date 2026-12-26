@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import { apagarContaDoCliente, contaDaSessao, entrarComCodigo, enviadorSimulado, limparDadosCurtosDaLoja, pedirCodigoDeEntrada, VERSAO_DO_ACEITE } from "../src/index";
-import { bancoDeTeste, prepararDados } from "./apoio";
+import { bancoDaLoja, bancoDeTeste, prepararDados } from "./apoio";
 
 const URL = urlDoBancoDeTeste();
 /** A mesma URL do teste, mas a conexão já começa no papel dado (precisa ser membro dele, com SET). */
@@ -22,6 +22,7 @@ const comoPapel = (papel: string) => {
 let db: Banco;
 let app: Banco;
 let worker: Banco;
+let loja: Banco;
 const s = randomUUID().slice(0, 6);
 
 beforeAll(async () => {
@@ -40,10 +41,12 @@ beforeAll(async () => {
   await sql.raw(PERMISSOES_DAS_TABELAS).execute(db);
   app = comoPapel("erp_app");
   worker = comoPapel("erp_worker");
+  loja = await bancoDaLoja(db);
 });
 afterAll(async () => {
   await app?.destroy();
   await worker?.destroy();
+  await loja?.destroy();
   await db.destroy();
 });
 
@@ -63,9 +66,12 @@ async function contaComVinculos() {
 }
 
 describe("o aplicativo (erp_app) só apaga nas tabelas da exclusão", () => {
-  it("a exclusão a pedido roda como erp_app: apaga dados, vínculos e códigos; ficam a conta, o fim, o aceite e os eventos", async () => {
+  // A exclusão a pedido é da conta, na loja (o papel erp_loja; desde a 0133, Portão 3, M1, os dados pessoais só pelas funções
+  // da sessão, que a gestão não executa). A gestão continua com o DELETE de antes nos dados da conta (abaixo, o que ela NÃO apaga).
+  it("a exclusão a pedido (pela loja): apaga dados, vínculos e códigos; ficam a conta, o fim, o aceite e os eventos", async () => {
     const c = await contaComVinculos();
-    await apagarContaDoCliente(app, c.segredo, { confirmar: true });
+    await expect(apagarContaDoCliente(app, c.segredo, { confirmar: true })).rejects.toThrow(negado);
+    await apagarContaDoCliente(loja, c.segredo, { confirmar: true });
     for (const t of ["cliente_dados", "cliente_funcionario", "cliente_convenio_pedido"])
       expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM ${sql.table(t)} WHERE conta_id = ${c.contaId}`.execute(db)).rows[0]!.n, t).toBe(0);
     for (const t of ["cliente_conta_fim", "cliente_aceite", "cliente_evento"])
