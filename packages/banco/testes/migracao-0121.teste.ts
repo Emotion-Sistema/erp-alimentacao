@@ -5,61 +5,12 @@
  * PUBLIC: a batida só para o erp_totem, a vigia só para o erp_worker; a gestão só lê a última conexão); a volta sem dados tira
  * tudo; ida de novo; com uma batida gravada, a volta é recusada (RC-17). Só dados fictícios.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import pg from "pg";
-import { migrar, reverterUltima, urlDoBancoDeTeste } from "../src/index";
-import { copiarDoMolde } from "../src/molde-de-teste";
+import { describe, expect, it } from "vitest";
+import { reverterUltima } from "../src/index";
+import { bancoDaMigracao, calado } from "./apoio";
 
-const URL_TESTE = urlDoBancoDeTeste();
-const URL = (() => {
-  const u = new globalThis.URL(URL_TESTE);
-  u.pathname = "/" + decodeURIComponent(u.pathname.slice(1)).replace(/_teste$/, "") + "_m0121_teste";
-  return u.href;
-})();
-const calado = () => undefined;
-let c: pg.Client;
-const depois: string[] = [];
-const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
+const { URL, q, idaSoDela: ida, recomecar } = bancoDaMigracao("0121");
 
-beforeAll(async () => {
-  const base = new pg.Client({ connectionString: URL_TESTE });
-  await base.connect();
-  try {
-    await base.query(`DO $$ BEGIN
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN CREATE ROLE erp_app NOLOGIN; END IF;
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN CREATE ROLE erp_worker NOLOGIN; END IF;
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_totem') THEN CREATE ROLE erp_totem NOLOGIN; END IF;
-    END $$`);
-  } finally {
-    await base.end();
-  }
-  await copiarDoMolde(URL);
-  for (let v = await reverterUltima(URL, calado); v !== "0121"; v = await reverterUltima(URL, calado)) {
-    expect(v !== null && v > "0121").toBe(true);
-    depois.push(v!);
-  }
-  c = new pg.Client({ connectionString: URL });
-  await c.connect();
-}, 120_000);
-
-afterAll(async () => {
-  await c?.end();
-  const admin = new globalThis.URL(URL);
-  const nome = decodeURIComponent(admin.pathname.slice(1));
-  admin.pathname = "/postgres";
-  const a = new pg.Client({ connectionString: admin.href });
-  await a.connect();
-  try {
-    await a.query(`DROP DATABASE IF EXISTS "${nome}" WITH (FORCE)`);
-  } finally {
-    await a.end();
-  }
-});
-
-const ida = async () => {
-  expect(await migrar(URL, calado)).toEqual(["0121", ...[...depois].reverse()]);
-  for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
-};
 const TABELAS = ["totem_conexao", "totem_sem_sinal", "totem_sem_sinal_lembrete"];
 const tabelas = async () => (await q<{ t: string }>("SELECT table_name AS t FROM information_schema.tables WHERE table_name = ANY($1) ORDER BY 1", [TABELAS])).map((x) => x.t);
 const funcoes = async () =>
@@ -133,15 +84,8 @@ describe("migração 0121: batimento do totem; ida, volta, ida e volta recusada 
       const pessoa = (await q<{ id: number }>("INSERT INTO usuario (nome, login, senha_hash) VALUES ('Pessoa Fictícia', 'pessoa.ficticia.0121b', 'x') RETURNING id"))[0]!.id;
       return { unidade, pessoa };
     };
-    const novo = async () => {
-      await c.end();
-      await copiarDoMolde(URL);
-      for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
-      c = new pg.Client({ connectionString: URL });
-      await c.connect();
-    };
     // Só um episódio (o totem nunca bateu: nenhuma linha de conexão).
-    await novo();
+    await recomecar();
     const a = await dados();
     const totem = (await q<{ id: number }>("INSERT INTO totem (unidade_id, nome, criado_por) VALUES ($1, 'Totem 0121b', $2) RETURNING id", [a.unidade, a.pessoa]))[0]!.id;
     await q("INSERT INTO totem_sem_sinal (totem_id, ultimo_sinal_em, aberto_em) VALUES ($1, now() - interval '10 minutes', now())", [totem]);
@@ -149,7 +93,7 @@ describe("migração 0121: batimento do totem; ida, volta, ida e volta recusada 
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/A 0121 não volta/);
     expect(await tabelas()).toEqual(TABELAS);
     // Só um alerta de sinal (nenhum episódio, nenhuma batida).
-    await novo();
+    await recomecar();
     const b = await dados();
     await q("INSERT INTO aviso (unidade_id, para_cargos, tipo, texto, natureza, prioridade, expira_em) VALUES ($1, ARRAY['gerente'], 'totem.sem_sinal', 'Totem fictício sem sinal', 'alerta', 'urgente', now() + interval '12 hours')", [b.unidade]);
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/A 0121 não volta/);
@@ -158,11 +102,7 @@ describe("migração 0121: batimento do totem; ida, volta, ida e volta recusada 
 
   it("sem dados, a volta tira tudo, e a ida volta igual", { timeout: 120_000 }, async () => {
     // Um banco novo, sem nenhuma batida: a volta passa.
-    await c.end();
-    await copiarDoMolde(URL);
-    for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
-    c = new pg.Client({ connectionString: URL });
-    await c.connect();
+    await recomecar();
     expect(await tabelas()).toEqual(TABELAS);
     expect(await reverterUltima(URL, calado)).toBe("0121");
     expect(await tabelas()).toEqual([]);

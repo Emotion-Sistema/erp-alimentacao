@@ -5,58 +5,11 @@
  * voltam letra por letra, a regra do extrato e as colunas voltam ao de antes, nada da 0106 fica); e ida de novo. Só dados
  * fictícios.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import pg from "pg";
-import { migrar, reverterUltima, urlDoBancoDeTeste } from "../src/index";
-import { copiarDoMolde } from "../src/molde-de-teste";
+import { describe, expect, it } from "vitest";
+import { reverterUltima } from "../src/index";
+import { bancoDaMigracao, calado } from "./apoio";
 
-const URL_TESTE = urlDoBancoDeTeste();
-const URL = (() => {
-  const u = new globalThis.URL(URL_TESTE);
-  u.pathname = "/" + decodeURIComponent(u.pathname.slice(1)).replace(/_teste$/, "") + "_m0106_teste";
-  return u.href;
-})();
-const calado = () => undefined;
-let c: pg.Client;
-const depois: string[] = [];
-
-const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
-const ida = async () => expect(await migrar(URL, calado)).toEqual(["0106", ...[...depois].reverse()]);
-
-beforeAll(async () => {
-  const base = new pg.Client({ connectionString: URL_TESTE });
-  await base.connect();
-  try {
-    await base.query(`DO $$ BEGIN
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN CREATE ROLE erp_app NOLOGIN; END IF;
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN CREATE ROLE erp_worker NOLOGIN; END IF;
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN CREATE ROLE erp_loja NOLOGIN; END IF;
-    END $$`);
-  } finally {
-    await base.end();
-  }
-  await copiarDoMolde(URL);
-  for (let v = await reverterUltima(URL, calado); v !== "0106"; v = await reverterUltima(URL, calado)) {
-    expect(v !== null && v > "0106").toBe(true);
-    depois.push(v!);
-  }
-  c = new pg.Client({ connectionString: URL });
-  await c.connect();
-}, 120_000);
-
-afterAll(async () => {
-  await c?.end();
-  const admin = new globalThis.URL(URL);
-  const nome = decodeURIComponent(admin.pathname.slice(1));
-  admin.pathname = "/postgres";
-  const a = new pg.Client({ connectionString: admin.href });
-  await a.connect();
-  try {
-    await a.query(`DROP DATABASE IF EXISTS "${nome}" WITH (FORCE)`);
-  } finally {
-    await a.end();
-  }
-});
+const { URL, q, depois, ida, semGatilhos } = bancoDaMigracao("0106");
 
 const TROCADAS = ["clube_pontos_lotes(integer)", "clube_ponto_movimento_confere()", "clube_resgate_item_confere()", "producao_alertas_de_alergia(bigint[])", "clube_membro_alergia_limpa_para_quem()"];
 const definicoes = async () => Promise.all(TROCADAS.map(async (f) => (await q<{ d: string }>("SELECT pg_get_functiondef($1::regprocedure) AS d", [f]))[0]!.d));
@@ -68,13 +21,6 @@ const existe = async () =>
     await q<{ t: boolean; f: boolean }>(`SELECT to_regclass('public.pedido_clube') IS NOT NULL AND to_regclass('public.clube_codigo_comanda') IS NOT NULL AS t,
       to_regprocedure('clube_comanda_identificar(integer, text, integer)') IS NOT NULL AS f`)
   )[0]!;
-/** Só no banco de teste, com os gatilhos desligados (as chaves estrangeiras também): uma linha fictícia. */
-const semGatilhos = async (texto: string) => {
-  await c.query("BEGIN");
-  await c.query("SET LOCAL session_replication_role = replica");
-  await c.query(texto);
-  await c.query("COMMIT");
-};
 
 describe("migração 0106: o Clube na comanda; ida, volta recusada, volta letra por letra e ida", () => {
   it("a ida cria tudo; a volta é recusada com dado da comanda; a volta devolve as funções e a regra de antes; a ida de novo", { timeout: 120_000 }, async () => {
