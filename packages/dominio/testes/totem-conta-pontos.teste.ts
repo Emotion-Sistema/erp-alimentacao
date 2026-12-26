@@ -649,7 +649,7 @@ describe("o banco recusa o servidor do totem adulterado (sabotagens no banco)", 
     // Os pontos errados (a mais, a menos, sem versão, zero com pontos esperados): recusados, exatos no totem.
     for (const errado of [{ pontos: 26, versao: v }, { pontos: 24, versao: v }, { pontos: 25, versao: null }, { pontos: 0, versao: null }])
       expect(await gravarDireto(t, b.prato, { conexao: certa, ...errado })).toMatch(/Pontos do Clube que não conferem/);
-    // Desconto sem a conexão e sem a autorização do celular: recusado (parte 2b, migração 0142).
+    // Desconto sem a conexão e sem a autorização do celular: recusado (parte 2b, migração 0144).
     expect(
       await erroDoBanco(
         sql`INSERT INTO loja_pedido (pedido_id, chave, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, desconto_tipo, total_centavos, ponto_de_venda, totem_id)

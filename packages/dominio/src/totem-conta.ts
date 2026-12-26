@@ -1,7 +1,7 @@
 /**
  * Totem de autoatendimento, PR T3b (primeira parte): a conta do app ligada ao totem (decisão 0066, adendo H11 a H16;
  * hipóteses H70 a H77; migração 0124). Parte 2a (migração 0141, H100 a H109): as entradas da conta conectada e confirmada
- * (`entradasDaContaNoTotem`) e os pontos do pedido (`pontosNoTotem`). Parte 2b (migração 0142, H113 a H124): a confirmação do
+ * (`entradasDaContaNoTotem`) e os pontos do pedido (`pontosNoTotem`). Parte 2b (migração 0144, H113 a H124): a confirmação do
  * desconto e da troca no celular da própria conta (`confirmacaoDoTotemNoCelular` e `autorizarNoCelular`, com os 2 dígitos que o
  * totem mostra; o lado do totem fica em totem-pedido.ts). O carrinho único vem na parte 2c.
  *
@@ -290,7 +290,7 @@ export async function desconectarDoTotemPeloCelular(db: Banco, segredo: unknown)
   return { desconectou: r.ok };
 }
 
-// ---------------------------------------------------------------- a confirmação no celular (PR T3b parte 2b, migração 0142)
+// ---------------------------------------------------------------- a confirmação no celular (PR T3b parte 2b, migração 0144)
 
 /** A MESMA mensagem para a confirmação que não serve (vencida, encerrada, usada, de outra conta, de conexão que acabou). */
 export const CONFIRMACAO_NAO_SERVE_NO_CELULAR = "Esta confirmação não vale mais. No totem, toque em \"Confirmar no celular\" de novo.";

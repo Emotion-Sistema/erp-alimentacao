@@ -15,7 +15,7 @@
 --     devolvidos quando o Pix vence, falha ou é cancelado (loja_pagamento_desfaz_resgate). O subtotal é o dos itens pagos; a
 --     soma de todos os itens é o subtotal mais o valor dos prêmios.
 --   - Convênio e presente de desconto continuam fora do totem (H13; H116).
--- Só adiciona (e troca três funções do gatilho e uma regra, guardadas letra por letra na volta). Reversível (0142 down).
+-- Só adiciona (e troca três funções do gatilho e uma regra, guardadas letra por letra na volta). Reversível (0144 down).
 
 -- 1. A autorização no celular. Só de inserção e com os passos permitidos (RC-17): os erros só sobem, a autorização é gravada
 --    uma vez e o fim é gravado uma vez. A hora, o código opaco do celular (ref) e os 2 dígitos são sempre do banco.
@@ -134,7 +134,7 @@ BEGIN
   END IF;
   NEW.conta_id := c.conta_id;
   NEW.totem_em_servico := clube_conta_em_servico(c.conta_id, (SELECT p.unidade_id FROM pedido p WHERE p.id = NEW.pedido_id));
-  -- 0142 (PR T3b parte 2b): o desconto e a troca só com a autorização do celular, desta conexão e destes valores.
+  -- 0144 (PR T3b parte 2b): o desconto e a troca só com a autorização do celular, desta conexão e destes valores.
   IF NEW.totem_autorizacao_id IS NOT NULL OR NEW.desconto_centavos > 0 OR NEW.resgate_pontos > 0 THEN
     IF NEW.totem_em_servico AND (NEW.desconto_tipo = 'clube' OR NEW.resgate_pontos > 0) THEN
       RAISE EXCEPTION 'Em serviço, o pedido do totem não tem o desconto do Clube nem a troca de pontos.' USING ERRCODE = 'check_violation', HINT = 'totem_em_servico';
@@ -160,7 +160,7 @@ BEGIN
     RAISE EXCEPTION 'A loja online só grava pedido online.' USING ERRCODE = 'insufficient_privilege';
   END IF;
   IF NEW.ponto_de_venda = 'totem' THEN
-    -- 0142: a soma dos itens do pedido do totem é o subtotal (itens pagos) mais o valor dos prêmios trocados por pontos.
+    -- 0144: a soma dos itens do pedido do totem é o subtotal (itens pagos) mais o valor dos prêmios trocados por pontos.
     PERFORM totem_pedido_confere(NEW.pedido_id, NEW.totem_id, NEW.subtotal_centavos + NEW.resgate_centavos);
   END IF;
   RETURN NEW;
@@ -181,7 +181,7 @@ BEGIN
   SELECT x.id, x.produto_id, x.quantidade, x.total_centavos, x.removido_em, x.escolha, r.pedido_id, pe.canal, pe.aberto_por, r.estado AS rodada INTO i
     FROM pedido_item x JOIN pedido_rodada r ON r.id = x.rodada_id JOIN pedido pe ON pe.id = r.pedido_id WHERE x.id = NEW.pedido_item_id;
   SELECT x.* INTO v FROM clube_premio_versao x WHERE x.id = NEW.premio_versao_id;
-  -- 0142 (PR T3b parte 2b): a troca no pedido do totem.
+  -- 0144 (PR T3b parte 2b): a troca no pedido do totem.
   IF i.canal = 'loja' AND i.aberto_por IS NOT DISTINCT FROM (SELECT a.id FROM totem_autor_tecnico() a) THEN
     IF i.id IS NULL OR i.pedido_id <> NEW.pedido_id OR i.removido_em IS NOT NULL OR i.quantidade <> 1 OR i.escolha IS DISTINCT FROM '{}'::jsonb
        OR i.rodada = 'enviada'

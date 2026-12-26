@@ -817,7 +817,7 @@ Os testes de servidor adulterado gravam como `erp_totem` (o papel de verdade), e
 totem nem consegue mandar (a conta).
 
 ## Adendo (28/12/2026): PR T3b parte 2b, o desconto e a troca de pontos no totem, com a confirmação no celular (H113 a H124, HIPÓTESES para o "ok")
-Construído na branch `feat/totem-t3b2b-desconto-troca` (migração **0142**), pelo plano `cerebro/frentes/totens-plano-t3b2-t2c.md`
+Construído na branch `feat/totem-t3b2b-desconto-troca` (migração **0144**), pelo plano `cerebro/frentes/totens-plano-t3b2-t2c.md`
 (seção A), pela decisão do responsável de 26/12/2026 (item 1: conferência por número de 2 dígitos contra golpe; item 2: em serviço,
 desconto de funcionário sim, Clube e pontos não), pela regra da revisão do PR 442 (desconto ou troca só com a confirmação no
 celular da própria conta) e pela nota B2 da revisão do PR 538 (a autorização amarrada à conexão e ao valor, nunca ao `totem_id`).
@@ -828,7 +828,7 @@ O que entrou:
 - **No celular**, na página `/totem` da loja (a mesma do "Conectar"): "O Totem 2 pede para usar: Desconto de funcionário −R$ 3,89
   (pedido de R$ 25,90: você paga R$ 22,01). Só confirme se você está na frente do totem agora." e o campo para **digitar os 2
   números**. Só com eles o desconto e o prêmio entram no total.
-- **No banco (0142)**: a tabela da autorização (só de inserção; os passos permitidos: erros, autorizada e fim, uma vez cada), a
+- **No banco (0144)**: a tabela da autorização (só de inserção; os passos permitidos: erros, autorizada e fim, uma vez cada), a
   coluna `loja_pedido.totem_autorizacao_id` (uso único, por índice único), a regra do pedido do totem refeita (desconto de
   funcionário ou do Clube e troca, só com a autorização; convênio, fatura e presente, nunca), o gatilho da conexão (0141) que confere
   a autorização (a MESMA conexão do pedido, autorizada no celular, sem fim, no prazo, com exatamente o tipo e o valor do desconto, o

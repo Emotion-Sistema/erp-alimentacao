@@ -125,7 +125,7 @@ A desconexão ao pagar fica com a tela (ao ver "pago"), numa chamada separada: a
 pontos quando o pedido for pago") e o "Pagar" manda `comConta` (o que a tela mostra; tem de bater com o servidor, H102). Os pontos
 ficam gravados no pedido e entram na conta só no Pago com o pedido na cozinha (uma vez).
 
-**Desconto e troca de pontos (parte 2b, migração 0142, H113 a H124)**: com a conta confirmada, o "Revisar" devolve também o
+**Desconto e troca de pontos (parte 2b, migração 0144, H113 a H124)**: com a conta confirmada, o "Revisar" devolve também o
 desconto que a conta tem direito (o maior entre funcionário e Clube; em serviço, sem o Clube; o texto da tela nunca diz
 "funcionário"), os prêmios para trocar e os escolhidos (`premios` no corpo, até 3). Nada disso entra no total sem a **confirmação
 no celular**: a tecla "Confirmar no celular" chama `POST /api/totem/conta/confirmacao` (o corpo é o pedido; o servidor recalcula e

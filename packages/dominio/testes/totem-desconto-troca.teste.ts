@@ -1,7 +1,7 @@
 /**
  * Totem T3b parte 2b: o desconto da conta do app (funcionário ou Clube) e a troca de pontos no pedido do totem, com a
  * confirmação no celular da própria conta (os 2 dígitos que o totem mostra; decisão 0066, H13; decisões do responsável de
- * 26/12/2026; migração 0142; hipóteses H113 a H124). Contra o PostgreSQL de verdade e com os papéis de verdade: o totem como
+ * 26/12/2026; migração 0144; hipóteses H113 a H124). Contra o PostgreSQL de verdade e com os papéis de verdade: o totem como
  * `erp_totem`, o celular como `erp_loja`, a confirmação do Pix pela gestão (`erp_app`) e pelo worker (`erp_worker`). Cobre: o
  * desconto que vale (o maior, pela regra única) só com a confirmação; o celular que vê o que vai usar e digita os 2 dígitos; os
  * dígitos errados, a confirmação vencida, a conta que saiu do totem, os pontos que não dão, a troca em dobro, duas confirmações

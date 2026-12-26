@@ -1,11 +1,11 @@
--- Reverte a 0142 (só em desenvolvimento). Com algum pedido do totem com desconto, troca ou autorização, a reversão é RECUSADA:
+-- Reverte a 0144 (só em desenvolvimento). Com algum pedido do totem com desconto, troca ou autorização, a reversão é RECUSADA:
 -- a regra da 0141 não aceitaria o pedido e apagar a coluna perderia qual autorização do celular ele usou (RC-17).
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM loja_pedido WHERE totem_autorizacao_id IS NOT NULL
                OR (ponto_de_venda = 'totem' AND (desconto_centavos > 0 OR resgate_pontos > 0)))
      OR EXISTS (SELECT 1 FROM clube_resgate_item ri JOIN pedido p ON p.id = ri.pedido_id WHERE p.aberto_por = (SELECT a.id FROM totem_autor_tecnico() a)) THEN
-    RAISE EXCEPTION 'A 0142 não volta: há pedido do totem com desconto ou troca de pontos (o histórico não se apaga).';
+    RAISE EXCEPTION 'A 0144 não volta: há pedido do totem com desconto ou troca de pontos (o histórico não se apaga).';
   END IF;
 END $$;
 
