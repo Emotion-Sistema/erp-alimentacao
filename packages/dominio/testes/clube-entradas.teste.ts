@@ -176,12 +176,12 @@ describe("o que bloqueia a entrada (H44)", () => {
     const d = (await sql<{ t: string }>`SELECT cpf_resumo || cpf_cifrado AS t FROM clube_entrada_conferencia_dados WHERE conferencia_id = ${conf.id}`.execute(db)).rows[0]!.t;
     expect(d).not.toContain(a.cad.cpf);
     // A conta mostra a espera (sem o formulário), e mais nada do Clube; o evento sem o dado.
-    const clube = await clubeDaConta(loja, b.contaId);
+    const clube = await clubeDaConta(loja, b);
     expect([clube.membro, clube.conferencia]).toEqual([null, true]);
     expect((await sql<{ tipo: string }>`SELECT tipo FROM cliente_evento WHERE conta_id = ${b.contaId} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.tipo).toBe("clube_conferencia");
     // A conta de quem já estava no Clube não muda nada.
     expect(await ehMembro(a.contaId)).toBe(true);
-    expect((await clubeDaConta(loja, a.contaId)).conferencia).toBe(false);
+    expect((await clubeDaConta(loja, a)).conferencia).toBe(false);
   });
 
   it("cada par bloqueia: nascimento e endereço, nascimento e telefone, endereço e telefone; os três também", async () => {
@@ -357,7 +357,7 @@ describe("a conferência na gestão (H44)", () => {
     const r = await liberarEntradaDoClube(app, socio, { id: conf.id, motivo: "  Mãe e filha na mesma casa, conferido na loja  " });
     expect(r).toMatchObject({ id: conf.id, situacao: "liberada", decisao: { por: expect.any(String), motivo: "Mãe e filha na mesma casa, conferido na loja" } });
     expect(await ehMembro(b.contaId)).toBe(true);
-    const membroB = await clubeDaConta(loja, b.contaId);
+    const membroB = await clubeDaConta(loja, b);
     expect(membroB.membro).toMatchObject({ nascimento: cad.nascimento, cep: "36010010", endereco: cad.endereco });
     expect(membroB.membro!.cpf).toBe(`***.${cad.cpf.slice(3, 6)}.${cad.cpf.slice(6, 9)}-**`);
     expect(membroB.conferencia).toBe(false);
@@ -409,7 +409,7 @@ describe("a conferência na gestão (H44)", () => {
     expect(r).toMatchObject({ situacao: "recusada", decisao: { motivo: null } });
     expect(await ehMembro(b.contaId)).toBe(false);
     expect(await dadosGuardados(conf.id)).toBe(0);
-    expect((await clubeDaConta(loja, b.contaId)).conferencia).toBe(false);
+    expect((await clubeDaConta(loja, b)).conferencia).toBe(false);
     expect((await sql<{ tipo: string }>`SELECT tipo FROM cliente_evento WHERE conta_id = ${b.contaId} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.tipo).toBe("clube_entrada_recusada");
     // Pede de novo: confere de novo (e cai de novo na conferência, com uma entrada nova).
     const outra = await bloqueada(b, cad);
@@ -529,7 +529,7 @@ describe("o prazo, a conta apagada e os papéis (H44)", () => {
     expect(await dadosGuardados(conf.id)).toBe(0);
     expect((await sql<{ decisao: string; por: number | null }>`SELECT decisao, por FROM clube_entrada_decisao WHERE conferencia_id = ${conf.id}`.execute(db)).rows[0]).toEqual({ decisao: "vencida", por: null });
     expect((await entradasDoClube(app, gerente)).find((x) => x.id === conf.id)!.situacao).toBe("vencida");
-    expect((await clubeDaConta(loja, b.contaId)).conferencia).toBe(false);
+    expect((await clubeDaConta(loja, b)).conferencia).toBe(false);
     // Vencida, não se decide mais.
     expect((await erroDe(liberarEntradaDoClube(app, socio, { id: conf.id }))).message).toBe(ENTRADA_JA_CONFERIDA);
   });
@@ -642,8 +642,11 @@ describe("o prazo, a conta apagada e os papéis (H44)", () => {
     } finally {
       await salvarRegrasDoClube(db, socio, REGRAS_DO_CLUBE);
     }
-    // A loja continua corrigindo o cadastro de quem é membro (endereço e ofertas).
-    expect(Number((await sql`UPDATE clube_membro_dados SET ofertas = ofertas WHERE conta_id = ${a.contaId}`.execute(loja)).numAffectedRows)).toBe(1);
+    // A loja continua corrigindo o cadastro de quem é membro (endereço e ofertas), só pela função da sessão (Portão 3, M1):
+    // a do membro responde (falso: nada mudou); direto na tabela, recusado.
+    const ofertas = (await sql<{ o: boolean }>`SELECT ofertas AS o FROM clube_membro_dados WHERE conta_id = ${a.contaId}`.execute(db)).rows[0]!.o;
+    expect((await sql<{ m: boolean | null }>`SELECT loja_clube_mudar_ofertas(${a.segredo}, ${ofertas}) AS m`.execute(loja)).rows[0]!.m).toBe(false);
+    await expect(sql`UPDATE clube_membro_dados SET ofertas = ofertas WHERE conta_id = ${a.contaId}`.execute(loja)).rejects.toThrow(/permission denied|permissão negada/);
   });
 
   it("os papéis: a loja só entra pela função; a gestão só lê a lista e decide pelas funções; o worker só vence; o cadastro guardado, ninguém lê", async () => {

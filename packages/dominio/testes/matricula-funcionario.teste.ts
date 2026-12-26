@@ -473,7 +473,8 @@ describe("o papel da loja e o site não leem a matrícula nem o CPF", () => {
       WHERE n.nspname = 'public' AND has_function_privilege('erp_loja', p.oid, 'EXECUTE') AND pg_get_function_result(p.oid) ~* '(matricula|cpf)'`.execute(db);
     // A única exceção, que não é da equipe: a entrada no Clube que espera a conferência devolve à loja o CPF CIFRADO do próprio
     // cliente (a da sessão do próprio aparelho), para a cópia dos dados dele (migração 0102, revisão do PR 404, item 3). Nenhuma devolve
-    // matrícula nem o CPF de funcionário.
-    expect(funcoes.rows).toEqual([{ f: "clube_entrada_da_sessao(text)" }]);
+    // matrícula nem o CPF de funcionário. Desde a 0133 (Portão 3, M1), também o cadastro do Clube da própria sessão (o CPF
+    // cifrado do cliente, que a loja lia direto na tabela de todos e agora só lê o da sessão do aparelho).
+    expect(funcoes.rows.map((x) => x.f).sort()).toEqual(["clube_entrada_da_sessao(text)", "loja_clube_cadastro(text)"]);
   });
 });

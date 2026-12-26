@@ -317,7 +317,17 @@ export async function pedir(req: Request): Promise<Response> {
     }
     // O provedor e a conta vêm do servidor (ambiente e cookie do aparelho); o valor é recalculado no domínio.
     // Cartão: o corpo traz só o token do provedor; o domínio recusa um número de cartão sem gravar nem escrever em log.
-    return json(await pagarPedidoOnline(db, corpo, { contaId: await contaDoAparelho(db, req), ip, conferencia: obterConferencia() }, obterPix(db), obterCartao(db)));
+    // O segredo da sessão vai junto: os dados pessoais da conta (nome, telefone, alergia) só saem do banco por ele (Portão 3, M1).
+    const segredoDaConta = lerCookieDoCliente(req);
+    return json(
+      await pagarPedidoOnline(
+        db,
+        corpo,
+        { contaId: await contaDoAparelho(db, req), segredoDaConta: typeof segredoDaConta === "string" ? segredoDaConta : null, ip, conferencia: obterConferencia() },
+        obterPix(db),
+        obterCartao(db),
+      ),
+    );
   } catch (e) {
     return respostaDeErro(e, ERRO_INTERNO);
   }
