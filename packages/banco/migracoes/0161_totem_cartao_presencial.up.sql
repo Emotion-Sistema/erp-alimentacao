@@ -112,8 +112,8 @@ ALTER TABLE loja_estorno VALIDATE CONSTRAINT loja_estorno_forma_check;
 
 -- O papel do totem leva a PRÓPRIA cobrança do cartão presencial também a "incerto" (revisão do PR 633, B1): o cliente cancelou no
 -- totem e o provedor não conhece a cobrança (a resposta do "mandar" pode ter se perdido e a ordem estar na maquininha). Nunca
--- "nada cobrado" sem o provedor dizer: o pedido não é feito, a reserva é solta e o worker continua consultando. O resto é a
--- regra da 0120, sem mudança.
+-- "nada cobrado" sem o provedor dizer: o pedido não é feito, a reserva é solta e o worker continua consultando. Só com o motivo
+-- "sem_confirmacao" (o totem não grava outro porquê). O resto é a regra da 0120, sem mudança.
 CREATE OR REPLACE FUNCTION loja_pagamento_pelo_totem() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
   IF current_user = 'erp_totem' THEN
@@ -122,7 +122,7 @@ BEGIN
     END IF;
     IF (TG_OP = 'INSERT' AND NEW.estado <> 'criando')
        OR (TG_OP = 'UPDATE' AND NEW.estado IS DISTINCT FROM OLD.estado AND NEW.estado NOT IN ('aguardando', 'falhou')
-           AND NOT (NEW.estado = 'incerto' AND NEW.forma = 'cartao_presencial')) THEN
+           AND NOT (NEW.estado = 'incerto' AND NEW.forma = 'cartao_presencial' AND NEW.motivo = 'sem_confirmacao')) THEN
       RAISE EXCEPTION 'O totem não confirma pagamento: só o provedor.' USING ERRCODE = 'insufficient_privilege';
     END IF;
     IF TG_OP = 'UPDATE' AND NEW.expira_em IS NOT NULL AND NEW.expira_em > OLD.criado_em + interval '16 minutes' THEN

@@ -756,4 +756,20 @@ describe("revisão do PR 633", () => {
     expect(m).toBe(TOTEM_COM_PAGAMENTO_ABERTO);
     expect(m).not.toMatch(/Pix/);
   });
+
+  it("2ª revisão, L1 e L3: o papel do totem leva a própria cobrança do cartão a 'incerto' só com 'sem_confirmacao', e a reserva sai junto", async () => {
+    const b = await base("10");
+    const cob = await pagarCartao(corpo(b.prato, 2));
+    expect(await saldos(b)).toEqual({ F: 10, R: 2, L: 8 });
+    // Outro motivo (o "recusado" é do provedor): recusado pelo banco.
+    await expect(
+      sql`UPDATE loja_pagamento SET estado = 'incerto', motivo = 'cartao_recusado', encerrado_em = clock_timestamp() WHERE id = ${cob.cobrancaId}`.execute(totemDb),
+    ).rejects.toThrow(/O totem não confirma pagamento/);
+    expect(await saldos(b)).toEqual({ F: 10, R: 2, L: 8 });
+    await sql`UPDATE loja_pagamento SET estado = 'incerto', motivo = 'sem_confirmacao', encerrado_em = clock_timestamp() WHERE id = ${cob.cobrancaId}`.execute(totemDb);
+    expect(await daCobranca(cob.cobrancaId)).toMatchObject({ estado: "incerto", motivo: "sem_confirmacao" });
+    expect(await saldos(b)).toEqual({ F: 10, R: 0, L: 10 });
+    // A maquininha é liberada pelo worker (o pedido ainda não estava encerrado: o worker resolve pela consulta).
+    await conferirCartoesDoTotem(worker, cartaoDoWorker, AGORA);
+  });
 });
