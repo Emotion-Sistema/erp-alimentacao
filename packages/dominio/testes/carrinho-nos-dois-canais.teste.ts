@@ -33,7 +33,7 @@ import {
   type Ator,
   type TotemNoServidor,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoTotem, prepararDados, zerarJanelaDoTotem } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoTotem, ninguemNosTablets, prepararDados, zerarJanelaDoTotem } from "./apoio";
 
 type Linha = { produtoId: number; quantidade: number; escolha?: Record<string, unknown>; observacao?: string };
 /** Uma linha da resposta, curta: [nome, detalhe, preço da unidade, total, problema]. */
@@ -317,7 +317,10 @@ describe("o mesmo carrinho na loja online e no totem", () => {
   });
 
   it("a previsão conta a quantidade de cada linha, no item simples e em cada parte do combo", async () => {
-    // Um lugar só na chapa e 20 minutos cada: 5 unidades levam 80 minutos a mais que 1.
+    // Um lugar só na chapa e 20 minutos cada: 5 unidades levam 80 minutos a mais que 1. "Um lugar só" é a capacidade
+    // cadastrada, que só vale sem ninguém nos tablets da loja (decisão 0065): outro arquivo pode ter deixado gente entrada
+    // num tablet de tela "Tudo" (duas pessoas: capacidade 2 e só 40 minutos a mais; CI de 26/12/2026).
+    await ninguemNosTablets(db, gerente.unidadeId!);
     const umPorVez = (await salvarTipoDeProducao(db, gerente, { nome: `Um por vez ${sufixo}`, area: "cozinha", capacidade: 1 })).id;
     const item = await produto("Um por vez", { tipoProducaoId: umPorVez, tempoPreparoMin: 20 });
     const combo = await produto("Combo um por vez", { tipoProducaoId: null, tempoPreparoMin: null, combo: { partes: [{ nome: "Prato", opcoes: [{ produtoId: item.id, tamanhoId: null, acrescimoCentavos: 0 }] }] } });

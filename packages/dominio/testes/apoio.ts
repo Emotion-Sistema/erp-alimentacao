@@ -56,6 +56,17 @@ export async function abrirSempre(db: Banco) {
   await sql`UPDATE pausa_venda SET encerrada_em = now(), encerrada_por = (SELECT id FROM usuario WHERE login <> ALL(${[...LOGINS_TECNICOS]}::text[]) ORDER BY id LIMIT 1) WHERE encerrada_em IS NULL`.execute(db);
 }
 
+/**
+ * Todo mundo sai dos tablets da loja (decisão 0065: com alguém num tablet da área, a capacidade de cada tipo passa a ser
+ * quantas pessoas entraram nos tablets que mostram o tipo). Para o teste que mede a previsão com a capacidade cadastrada:
+ * outro arquivo pode ter deixado gente entrada (num tablet de tela "Tudo", ela conta em todo tipo, até no recém-criado), e a
+ * ordem dos arquivos é sorteada.
+ */
+export async function ninguemNosTablets(db: Banco, unidadeId: number) {
+  await sql`UPDATE estacao_presenca SET saiu_em = now(), motivo_saida = 'saiu', ativa_desde = NULL
+    WHERE saiu_em IS NULL AND estacao_id IN (SELECT id FROM estacao WHERE unidade_id = ${unidadeId})`.execute(db);
+}
+
 /** Segredos do segundo fator dos usuários de teste (configurados na primeira entrada). */
 const segredos = new Map<number, string>();
 
