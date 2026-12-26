@@ -840,7 +840,7 @@ passados 30 minutos do pagamento, não aparece mais: só o aviso para procurar o
 
 ## Adendo (26/12/2026): PR T3b parte 2b, o desconto e a troca de pontos no totem, com a confirmação no celular (H113 a H124, HIPÓTESES para o "ok")
 Construído na branch `feat/totem-t3b2b-desconto-troca` (migração **0144**), pelo plano `cerebro/frentes/totens-plano-t3b2-t2c.md`
-(seção A), pela decisão do responsável de 26/12/2026 (item 1: conferência por número de 2 dígitos contra golpe; item 2: em serviço,
+(seção A), pela decisão do responsável de 25/12/2026 (item 1: conferência por número de 2 dígitos contra golpe; item 2: em serviço,
 desconto de funcionário sim, Clube e pontos não), pela regra da revisão do PR 442 (desconto ou troca só com a confirmação no
 celular da própria conta) e pela nota B2 da revisão do PR 538 (a autorização amarrada à conexão e ao valor, nunca ao `totem_id`).
 O que entrou:
@@ -886,7 +886,7 @@ Hipóteses (para o "ok" do responsável):
   (H178 da 0072): o desconto é calculado só sobre os itens pagos.
 - **H118** **A tela do totem é pública**: o desconto de funcionário aparece como "Desconto da sua conta do app" (o celular da própria
   pessoa mostra "Desconto de funcionário"); o totem não mostra por que um desconto não vale (como a H109).
-- **H119** **Todo desconto no totem pede a confirmação no celular**, também o do Clube (a decisão de 26/12 falava de funcionário e
+- **H119** **Todo desconto no totem pede a confirmação no celular**, também o do Clube (a decisão de 25/12 falava de funcionário e
   troca; a regra da revisão do PR 442 pede para qualquer desconto). Sem confirmar, a pessoa paga o preço cheio normalmente (e ganha
   os pontos do preço cheio); com prêmio no pedido, sem confirmar, não paga (tira o prêmio ou confirma).
 - **H120** **Em serviço**: o desconto de funcionário vale; o do Clube e a troca, não. O banco recusa os dois mesmo com uma

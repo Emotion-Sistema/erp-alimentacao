@@ -1,5 +1,5 @@
 -- Totem de autoatendimento, PR T3b parte 2b: o desconto da conta do app (funcionário ou Clube) e a troca de pontos por prêmio
--- no pedido do totem, com a confirmação no celular da própria conta (decisão 0066, H13; decisões do responsável de 26/12/2026,
+-- no pedido do totem, com a confirmação no celular da própria conta (decisão 0066, H13; decisões do responsável de 25/12/2026,
 -- item 1; regra da revisão do PR 442 e nota B2 da revisão do PR 538; plano cerebro/frentes/totens-plano-t3b2-t2c.md, seção A;
 -- hipóteses H113 a H124).
 --   - O totem PEDE a confirmação (totem_conta_pedir_confirmacao) com o desconto, o subtotal e os prêmios. O banco sorteia 2
@@ -9,7 +9,7 @@
 --   - O pedido do totem só leva desconto ou prêmio com a autorização: o gatilho da conexão (0141) confere que ela é da MESMA
 --     conexão do pedido, foi autorizada no celular, não venceu, não acabou e tem exatamente o desconto, o subtotal, os pontos e
 --     os prêmios do pedido. Uso único (índice único no loja_pedido). O funcionário em serviço tem o desconto de funcionário, mas
---     não o Clube nem a troca (decisão do responsável, 26/12, item 2).
+--     não o Clube nem a troca (decisão do responsável, 25/12, item 2).
 --   - A troca no totem usa a máquina da loja online (0095/0098): o item do prêmio (1 unidade, sem escolha) no preço da LOJA
 --     (o do totem), a linha clube_resgate_item, os pontos tirados UMA vez no INSERT do pedido (loja_pedido_resgata_pontos) e
 --     devolvidos quando o Pix vence, falha ou é cancelado (loja_pagamento_desfaz_resgate). O subtotal é o dos itens pagos; a
@@ -112,7 +112,7 @@ ALTER TABLE loja_pedido VALIDATE CONSTRAINT loja_pedido_do_totem;
 --    troca, a autorização do celular desta MESMA conexão (travada: duas gravações ao mesmo tempo passam uma de cada vez),
 --    autorizada, sem fim, dentro dos 10 minutos e com exatamente o tipo e o valor do desconto, o subtotal, os pontos e os
 --    prêmios do pedido (os itens de prêmio já gravados). O totem_id não entra na autorização (nota B2 da revisão do PR 538): ela
---    vale pela conexão, que o banco confere. Em serviço, sem o Clube e sem troca (decisão do responsável, 26/12, item 2).
+--    vale pela conexão, que o banco confere. Em serviço, sem o Clube e sem troca (decisão do responsável, 25/12, item 2).
 CREATE OR REPLACE FUNCTION loja_pedido_conexao_do_totem() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE

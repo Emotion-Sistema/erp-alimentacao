@@ -319,7 +319,7 @@ async function revisar(
   const premiosDoPedido: PremioDaContaNoTotem[] = [];
   if (conta) {
     // O desconto: a regra única (a mesma do online), sobre os itens pagos que deram preço; convênio e presente nunca no totem
-    // (H13, H116); em serviço, sem o Clube (decisão do responsável, 26/12, item 2). Os avisos da escolha não vão para a tela
+    // (H13, H116); em serviço, sem o Clube (decisão do responsável, 25/12, item 2). Os avisos da escolha não vão para a tela
     // pública do totem (H109).
     const pagos = pedido.flatMap((i, n) => {
       const it = itens[n]!;
