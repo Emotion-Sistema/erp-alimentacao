@@ -145,6 +145,7 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/pedidos/itens/mudar", acao: "pedidos.lancar", chamar: (c) => r.mudarItemDoPedido(req("/api/pedidos/itens/mudar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/pedidos/itens/tirar", acao: "pedidos.lancar", chamar: (c) => r.tirarItemDoPedido(req("/api/pedidos/itens/tirar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/pedidos/enviar", acao: "pedidos.lancar", chamar: (c) => r.enviarParaAProducao(req("/api/pedidos/enviar", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/pedidos/sobremesa", acao: "pedidos.lancar", chamar: (c) => r.enviarSobremesaDoPedido(req("/api/pedidos/sobremesa", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/pedidos/servico", acao: "pedidos.lancar", ou: ["configuracao.gerenciar"], chamar: (c) => r.verTaxaDeServicoDaUnidade(req("/api/pedidos/servico", "GET", c)) },
   { metodo: "POST", caminho: "/api/pedidos/servico", acao: "configuracao.gerenciar", chamar: (c) => r.gravarTaxaDeServico(req("/api/pedidos/servico", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/pedidos/itens/alterar", acao: "pedidos.alterar", chamar: (c) => r.alterarItemEnviado(req("/api/pedidos/itens/alterar", "POST", c, {})) },

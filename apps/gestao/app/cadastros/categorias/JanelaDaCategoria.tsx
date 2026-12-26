@@ -14,7 +14,7 @@ import { useId, useState, type FormEvent } from "react";
 import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
 import { NOME_DO_CANAL, textoDaSituacao, type Canal } from "@erp/dominio/horarios";
 import { chamar } from "../../chamar";
-import { AjudaRecolhida, AreaDeTexto, Campo } from "../../Campo";
+import { AjudaRecolhida, AreaDeTexto, Campo, Marcador } from "../../Campo";
 import { AbasDaGaveta, PainelDaAba } from "../../lista-padrao";
 import { PosicaoNaLista, type ItemDaLista } from "../PosicaoNaLista";
 import { JanelaModal, usarPedirFechar } from "../../pecas/JanelaModal";
@@ -66,6 +66,8 @@ export function JanelaDaCategoria({
   const [horarioMudou, setHorarioMudou] = useState(false);
   const [nome, setNome] = useState(categoria?.nome ?? "");
   const [descricao, setDescricao] = useState(categoria?.descricao ?? "");
+  const [depois, setDepois] = useState(categoria?.podeFicarParaDepois ?? false);
+  const [esconder, setEsconder] = useState(categoria?.esconderOnlineCom == null ? "" : String(categoria.esconderOnlineCom));
   const indice = categoria ? itens.findIndex((i) => i.id === categoria.id) : -1;
   const posicaoInicial = indice >= 0 ? indice + 1 : itens.filter((i) => i.id !== categoria?.id).length + 1;
   const [posicao, setPosicao] = useState(posicaoInicial);
@@ -80,11 +82,18 @@ export function JanelaDaCategoria({
       setAba("dados");
       return setErro(TC.janela.faltaNome);
     }
+    const esconderNumero = esconder.trim() === "" ? null : Number(esconder);
+    if (esconderNumero !== null && (!Number.isInteger(esconderNumero) || esconderNumero < 1 || esconderNumero > 99)) {
+      setAba("dados");
+      return setErro(TC.janela.esconderErro);
+    }
     setGravando(true);
     const r = await chamar<Categoria>("/api/cadastros/categorias", "POST", {
       ...(categoria ? { id: categoria.id } : {}),
       nome: nome.trim(),
       descricao: descricao.trim() || null,
+      podeFicarParaDepois: depois,
+      esconderOnlineCom: esconderNumero,
       // Categoria desativada não entra na lista: a posição só vale para as ativas.
       // Só manda a posição se a pessoa mudou (ou é novo): editar o nome não desfaz a ordem que outra pessoa mudou.
       ...(!categoria || (categoria.ativo && posicao !== posicaoInicial) ? { posicao } : {}),
@@ -158,6 +167,18 @@ export function JanelaDaCategoria({
               <Campo rotulo={TC.janela.nome} explicacao={TC.janela.nomeAjuda} exemplo={TC.janela.nomeExemplo} value={nome} maxLength={40} onChange={(e) => setNome(e.target.value)} required autoComplete="off" />
               <AreaDeTexto rotulo={TC.janela.descricao} explicacao={TC.janela.descricaoAjuda} exemplo={TC.janela.descricaoExemplo} value={descricao} maxLength={300} rows={2} onChange={(e) => setDescricao(e.target.value)} />
               {(!categoria || categoria.ativo) && <PosicaoNaLista feminino rotulo={TC.janela.posicao} itens={itens} atualId={categoria?.id} nomeDoAtual={nome.trim()} posicao={posicao} aoMudar={setPosicao} />}
+              <Marcador rotulo={TC.janela.depois} explicacao={TC.janela.depoisAjuda} exemplo={TC.janela.depoisExemplo} checked={depois} onChange={(e) => setDepois(e.target.checked)} data-testid="categoria-depois" />
+              <Campo
+                rotulo={TC.janela.esconder}
+                explicacao={TC.janela.esconderAjuda}
+                exemplo={TC.janela.esconderExemplo}
+                value={esconder}
+                inputMode="numeric"
+                maxLength={2}
+                onChange={(e) => setEsconder(e.target.value.replace(/[^0-9]/g, ""))}
+                autoComplete="off"
+                data-testid="categoria-esconder"
+              />
             </form>
           </AjudaRecolhida>
         ) : (
@@ -169,6 +190,10 @@ export function JanelaDaCategoria({
               <dd>{categoria.descricao ?? TC.lista.semDescricao}</dd>
               <dt>{TC.janela.posicao}</dt>
               <dd>{categoria.ativo && indice >= 0 ? TC.cartao.posicao(indice + 1) : TC.lista.desativada}</dd>
+              <dt>{TC.janela.depois}</dt>
+              <dd>{categoria.podeFicarParaDepois ? "Sim" : "Não"}</dd>
+              <dt>{TC.janela.esconder}</dt>
+              <dd>{categoria.esconderOnlineCom ?? TC.janela.esconderVazio}</dd>
             </dl>
           )
         )}

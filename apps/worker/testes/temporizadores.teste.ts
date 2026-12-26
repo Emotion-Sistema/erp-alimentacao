@@ -40,6 +40,8 @@ const AO_SUBIR = [
   "falha na limpeza do teto do formulário Para empresas",
   "falha ao marcar os códigos da loja vencidos",
   "falha na vigia do sinal dos totens",
+  // A sobremesa guardada do pedido do totem (PR T2c): a cada 2 s, ao subir.
+  "falha ao mandar as sobremesas guardadas",
   "falha nos avisos no celular da equipe",
   "falha nos avisos no celular",
   "falha nas ofertas do Clube no celular",
@@ -90,6 +92,7 @@ const INTERVALOS = {
   tetoDoOrcamento: 10 * MINUTO,
   codigosDaLoja: MINUTO,
   totens: MINUTO,
+  sobremesas: 2 * SEGUNDO,
   avisosNoCelular: 5 * SEGUNDO,
   ofertasDoClube: 5 * SEGUNDO,
   tarefasDoClube: HORA,

@@ -10,7 +10,7 @@
  */
 import { useEffect, useState } from "react";
 import type { ContaDoCliente } from "@erp/dominio/cliente-conta";
-import type { PedidoDaConta, PedidoDeNovo } from "@erp/dominio/loja-acompanhar";
+import type { PedidoDaConta, PedidoDeNovo, SobremesaNaConta } from "@erp/dominio/loja-acompanhar";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import { contaSaiuDoAparelho, guardarPedido, levarParaPedirDeNovo, marcarContaNoAparelho, pedidosGuardados, vigiarAparelho, type PedidoGuardado } from "./guardados";
 
@@ -161,13 +161,17 @@ export function PedidosDaConta({ pedidos }: { pedidos: PedidoDaConta[] }) {
         {pedidos.map((p) => (
           <li key={p.ref}>
             <span>
-              {quando(p.em)} · {p.receber === "entrega" ? "Entrega" : "Retirada"} · {textoDosCentavos(p.totalCentavos)}
+              {quando(p.em)} · {p.doTotem ? "No totem" : p.receber === "entrega" ? "Entrega" : "Retirada"} · {textoDosCentavos(p.totalCentavos)}
               <span className="lo-suave lo-lista-pedidos__texto">{p.texto}</span>
             </span>
+            {p.sobremesa && <SobremesaGuardada pedidoRef={p.ref} inicial={p.sobremesa} />}
             <span className="lo-lista-pedidos__botoes">
-              <button type="button" className="lo-botao lo-botao--secundario" disabled={abrindo !== null} onClick={() => void acompanhar(p.ref)}>
-                Acompanhar
-              </button>
+              {/* O pedido do totem não tem link de acompanhamento (a senha e o QR "acompanhe" ficam na tela do totem). */}
+              {!p.doTotem && (
+                <button type="button" className="lo-botao lo-botao--secundario" disabled={abrindo !== null} onClick={() => void acompanhar(p.ref)}>
+                  Acompanhar
+                </button>
+              )}
               <button
                 type="button"
                 className="lo-botao lo-botao--secundario"
@@ -192,5 +196,52 @@ export function PedidosDaConta({ pedidos }: { pedidos: PedidoDaConta[] }) {
         </p>
       )}
     </section>
+  );
+}
+
+/**
+ * A sobremesa guardada de um pedido do totem (PR T2c, H20 e H21): "Pode preparar a sobremesa" vale uma vez; o servidor manda para a
+ * cozinha e a previsão aparece. Sem o toque, ela vai sozinha na hora mostrada.
+ */
+function SobremesaGuardada({ pedidoRef, inicial }: { pedidoRef: number; inicial: SobremesaNaConta }) {
+  const [s, setS] = useState(inicial);
+  const [enviando, setEnviando] = useState(false);
+  const [erro, setErro] = useState("");
+  const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  async function pedir() {
+    setEnviando(true);
+    setErro("");
+    try {
+      const r = await fetch("/api/loja/conta/sobremesa", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ref: pedidoRef }) });
+      const j = (await r.json().catch(() => ({}))) as SobremesaNaConta & { mensagem?: string };
+      if (!r.ok) setErro(j.mensagem ?? "Não deu para pedir a sobremesa. Tente de novo.");
+      else setS(j);
+    } catch {
+      setErro("Sem conexão. Confira a internet e tente de novo.");
+    } finally {
+      setEnviando(false);
+    }
+  }
+  return (
+    <span className="lo-sobremesa" data-testid="sobremesa-guardada">
+      <b>Sua sobremesa: {s.itens.join(", ")}</b>
+      {s.estado === "guardada" && (
+        <>
+          <span className="lo-suave">Guardada até você pedir. Se não pedir, ela vai para a cozinha às {hora(s.vaiAs)}.</span>
+          <button type="button" className="lo-botao" disabled={enviando} onClick={() => void pedir()} data-testid="pode-preparar">
+            {enviando ? "Pedindo…" : "Pode preparar a sobremesa"}
+          </button>
+        </>
+      )}
+      {s.estado === "pedida" && <span role="status">Pedido recebido: a cozinha já vai preparar.</span>}
+      {s.estado === "enviada" && (
+        <span role="status">{s.previsao ? `Está sendo preparada: fica pronta em ${s.previsao.texto}.` : "Está sendo preparada. O atendente leva até você."}</span>
+      )}
+      {erro && (
+        <span className="lo-erro" role="alert">
+          {erro}
+        </span>
+      )}
+    </span>
   );
 }

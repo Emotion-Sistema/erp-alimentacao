@@ -167,6 +167,11 @@ export type ItemDoPedido = {
   /** Ingredientes a tirar (nomes de `podeTirar`). */
   sem: string[];
   observacao: string;
+  /**
+   * PR T2c (H17 a H19): a sobremesa que a pessoa quer receber DEPOIS de comer. Só vale com a conta do app conectada, no Comer
+   * aqui e no que o servidor diz que pode (`RevisaoDoPedido.sobremesa.podeDepois`).
+   */
+  depois?: boolean;
 };
 
 export type PedidoDoTotem = {
@@ -237,6 +242,12 @@ export type RevisaoDoPedido = {
   descontoCentavos: number;
   /** O desconto e a troca da conta conectada (nulo sem conta). */
   beneficios: BeneficiosDaConta | null;
+  /**
+   * A sobremesa no fim do pedido (PR T2c), na ordem das linhas: `podeDepois`, o item pode ficar para depois agora; `depois`, vai
+   * ficar guardado. Ela vai para a cozinha quando a pessoa toca "Pode preparar a sobremesa" no app, ou sozinha em
+   * `prazoMinutos` depois do pagamento. Nula na fonte que ainda não tem (nada é oferecido).
+   */
+  sobremesa: { podeDepois: boolean[]; depois: boolean[]; prazoMinutos: number } | null;
 };
 
 export type CobrancaPix = {

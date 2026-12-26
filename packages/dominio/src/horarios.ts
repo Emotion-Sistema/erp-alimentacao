@@ -21,7 +21,17 @@ import { validar } from "./validar";
 export * from "./horarios-comum";
 
 // ---------- tipos que a tela recebe ----------
-export type Categoria = { id: number; nome: string; descricao: string | null; ordem: number; ativo: boolean };
+export type Categoria = {
+  id: number;
+  nome: string;
+  descricao: string | null;
+  ordem: number;
+  ativo: boolean;
+  /** PR T2c (H18, migração 0154): no totem, com a conta do app e no Comer aqui, o item pode ficar para depois de comer. */
+  podeFicarParaDepois: boolean;
+  /** Regra das 3 (migração 0154): some do app e do totem com esta quantidade de porções ou menos; nulo, não some. */
+  esconderOnlineCom: number | null;
+};
 export type DiaDaUnidade = { dia: number; aberta: boolean; abre: string | null; ultimoPedido: string | null; fecha: string | null };
 export type DataDaUnidade = DiaDaUnidade & { id: number; data: string; motivo: string };
 export type ModoDoDia = "segue" | "fechado" | "aberto";
@@ -145,7 +155,18 @@ const esquemaCategoria = z.object({
   /** Lugar na lista (1 = primeiro) entre as ativas; o sistema renumera a ordem. Vence `ordem`. */
   posicao: z.number({ error: "Posição: um número inteiro." }).int("Posição: um número inteiro.").min(1, "Posição de 1 em diante.").max(9999).optional(),
   ativo: z.boolean().optional(),
+  podeFicarParaDepois: z.boolean({ error: "Ficar para depois: sim ou não." }).optional(),
+  esconderOnlineCom: z
+    .number({ error: "Esconder do app e do totem: um número de 1 a 99 (ou vazio)." })
+    .int("Esconder do app e do totem: um número de 1 a 99 (ou vazio).")
+    .min(1, "Esconder do app e do totem: um número de 1 a 99 (ou vazio).")
+    .max(99, "Esconder do app e do totem: um número de 1 a 99 (ou vazio).")
+    .nullable()
+    .optional(),
 });
+
+/** As colunas da categoria como o domínio devolve. */
+const COLUNAS_DA_CATEGORIA = ["id", "nome", "descricao", "ordem", "ativo", "pode_ficar_para_depois as podeFicarParaDepois", "esconder_online_com as esconderOnlineCom"] as const;
 
 // ---------- leitura ----------
 const H = (col: string) => sql<string | null>`to_char(${sql.ref(col)}, 'HH24:MI')`;
@@ -159,7 +180,7 @@ export async function listarCategorias(db: Banco, ator: Ator | null): Promise<Ca
   await exigir(db, ator, "cadastros.ver", { tipo: "categoria" });
   return db
     .selectFrom("categoria")
-    .select(["id", "nome", "descricao", "ordem", "ativo"])
+    .select(COLUNAS_DA_CATEGORIA)
     .orderBy("ativo", "desc")
     .orderBy("ordem")
     .orderBy("nome")
@@ -572,11 +593,18 @@ export async function retomarVenda(db: Banco, ator: Ator | null, dados: unknown)
 export async function salvarCategoria(db: Banco, ator: Ator | null, dados: unknown): Promise<Categoria> {
   const quem = await exigir(db, ator, "cadastros.gerenciar", { tipo: "categoria" });
   const d = validar(esquemaCategoria, dados);
-  const colunas = ["id", "nome", "descricao", "ordem", "ativo"] as const;
+  const colunas = COLUNAS_DA_CATEGORIA;
   try {
     const salvo = await db.transaction().execute(async (trx) => {
       await travarLista(trx, "categoria");
-      const valores = { nome: d.nome, ...(d.descricao === undefined ? {} : { descricao: d.descricao }), ...(d.ordem === undefined ? {} : { ordem: d.ordem }), ...(d.ativo === undefined ? {} : { ativo: d.ativo }) };
+      const valores = {
+        nome: d.nome,
+        ...(d.descricao === undefined ? {} : { descricao: d.descricao }),
+        ...(d.ordem === undefined ? {} : { ordem: d.ordem }),
+        ...(d.ativo === undefined ? {} : { ativo: d.ativo }),
+        ...(d.podeFicarParaDepois === undefined ? {} : { pode_ficar_para_depois: d.podeFicarParaDepois }),
+        ...(d.esconderOnlineCom === undefined ? {} : { esconder_online_com: d.esconderOnlineCom }),
+      };
       let antes: Categoria | undefined;
       let s: Categoria;
       if (d.id) {

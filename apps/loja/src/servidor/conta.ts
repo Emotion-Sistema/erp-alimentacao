@@ -44,6 +44,7 @@ import {
   pedirCodigoDeEntrada,
   pedirCortesiaDeAniversario,
   pedirDeNovoNaConta,
+  pedirSobremesaNaConta,
   comTetosDoEnvio,
   previaDoTotemNoCelular,
   resumoCurtoDoEmail,
@@ -195,6 +196,9 @@ const GRUPO = {
   "totem-sair": "totem",
   // O desconto e a troca no totem (PR T3b parte 2b): "Usar" com os 2 dígitos que o totem mostra (3 erros encerram, no banco).
   "totem-autorizar": "totem",
+  // A sobremesa guardada de um pedido do totem da conta (PR T2c, H20): "Pode preparar a sobremesa" (uma vez; quem manda é o
+  // worker, a loja só pede e espera alguns segundos para mostrar a previsão).
+  sobremesa: "totem",
 } as const satisfies Record<string, Grupo>;
 type AcaoDaConta = keyof typeof GRUPO;
 /** Só as chaves escritas acima: palavra interna da linguagem ("toString") não é ação. */
@@ -282,6 +286,8 @@ export async function agirNaConta(req: Request, { params }: { params: Promise<{ 
         return json(await autorizarNoCelular(db, segredo, corpo));
       case "totem-sair":
         return json(await desconectarDoTotemPeloCelular(db, segredo));
+      case "sobremesa":
+        return json(await pedirSobremesaNaConta(db, segredo, corpo));
       case "copia":
         return json(await copiaDosDadosDaConta(db, segredo, corpo), 200, { "content-disposition": 'attachment; filename="meus-dados-emotion.json"' });
     }

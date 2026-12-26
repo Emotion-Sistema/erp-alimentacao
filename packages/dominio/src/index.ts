@@ -72,6 +72,7 @@ export * from "./loja-codigo-funcionario";
 export * from "./totens";
 export * from "./totem-pedido";
 export * from "./totem-conta";
+export * from "./totem-sobremesa";
 export * from "./funcionario-desconto";
 export * from "./loja-pagamento";
 export * from "./loja-acompanhar";

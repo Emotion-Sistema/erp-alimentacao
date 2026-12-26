@@ -89,7 +89,7 @@ async function situacaoDosPremios(db: Banco, unidadeId: number, versoes: VersaoD
         ).rows.map((r) => r.id)
       : [],
   );
-  const disp = ids.length ? await calcularDisponibilidade(db, { unidadeId, canal: "delivery", produtoIds: [...noCardapio] }) : new Map();
+  const disp = ids.length ? await calcularDisponibilidade(db, { unidadeId, canal: "delivery", produtoIds: [...noCardapio], publico: true }) : new Map();
   const saida = new Map<number, { versao: VersaoDoPremio; valorCentavos: number | null; problema: string | null }>();
   for (const v of ativos) {
     if (!noCardapio.has(v.produtoId!)) {

@@ -42,6 +42,7 @@ import { entregaParaOCliente } from "./entregas";
 import { previsaoDaParadaDoCliente } from "./entregas-rota";
 import { codigoParaOCliente } from "./entregas-codigo";
 import { entregasDoPedido } from "./retiradas";
+import { sobremesasDaConta } from "./totem-sobremesa";
 
 export * from "./loja-acompanhar-comum";
 
@@ -251,11 +252,13 @@ const TEXTO_NA_CONTA: Record<SituacaoDoPedidoOnline, string> = {
 
 /** Os pedidos online da conta cujo link ainda vale (os 10 mais novos). Só a própria conta chama (pelo cookie). */
 export async function pedidosDaConta(db: Banco, contaId: number, agora: Date | null = null): Promise<PedidoDaConta[]> {
-  const r = await sql<{ id: number; criado_em: Date; receber: "entrega" | "retirada"; total: number; estado: EstadoDoPagamentoOnline | null; motivo: string | null; fim: string | null }>`
-    SELECT o.id, o.criado_em, o.receber, o.total_centavos AS total, lp.estado, lp.motivo, f.situacao AS fim
+  const r = await sql<{ id: number; criado_em: Date; receber: "entrega" | "retirada"; total: number; estado: EstadoDoPagamentoOnline | null; motivo: string | null; fim: string | null; totem: boolean }>`
+    SELECT o.id, o.criado_em, o.receber, o.total_centavos AS total, lp.estado, lp.motivo, f.situacao AS fim, o.ponto_de_venda = 'totem' AS totem
     FROM loja_pedido o LEFT JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id LEFT JOIN pedido_fim f ON f.pedido_id = o.pedido_id
     WHERE o.conta_id = ${contaId} AND ${linkVale(agora)}
     ORDER BY o.id DESC LIMIT 10`.execute(db);
+  // A sobremesa guardada dos pedidos do totem (PR T2c): o botão "Pode preparar a sobremesa" sai daqui.
+  const sobremesas = await sobremesasDaConta(db, contaId, r.rows.filter((x) => x.totem).map((x) => x.id));
   return r.rows.map((x) => {
     const s = situacaoDoPedidoOnline(x.estado, x.motivo, x.fim === "cancelado");
     return {
@@ -264,6 +267,8 @@ export async function pedidosDaConta(db: Banco, contaId: number, agora: Date | n
       receber: x.receber,
       totalCentavos: x.total,
       texto: (s === "pago" || s === "na_fatura") && x.fim === "fechado" ? "Concluído" : TEXTO_NA_CONTA[s],
+      doTotem: x.totem,
+      sobremesa: sobremesas.get(x.id) ?? null,
     };
   });
 }

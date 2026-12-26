@@ -100,6 +100,8 @@ const GRUPO_DE_CADA_ACAO: Record<string, string> = {
   "totem-conectar": "totem",
   "totem-ver": "totemVer",
   "totem-sair": "totem",
+  // A sobremesa guardada do pedido do totem (PR T2c): "Pode preparar a sobremesa".
+  sobremesa: "totem",
 };
 
 describe("as ações da conta", () => {

@@ -72,7 +72,7 @@ import {
 } from "./loja-pagamento-comum";
 import { pareceNumeroDeCartao, type ProvedorCartao } from "./cartao-provedor";
 import { sorteioDoSimulador } from "./simulador-devolucao";
-import { enviarRodadaNaTrx, inserirItem, reservarRodadaNaTrx, travarPedido } from "./pedidos";
+import { enviarRodadaNaTrx, inserirItem, renovarReservaDaSobremesa, reservarRodadaNaTrx, travarPedido } from "./pedidos";
 import { textoDaSenha } from "./pedidos-comum";
 import { tratarPagamentoPix } from "./pix";
 import { codigoDoErro, comLimite, conferirCobrancaCriada, ESPERA_DO_PROVEDOR_MS, validadeDoPixEmMinutos, type PagamentoDoProvedor, type ProvedorDePagamento, type ProvedorPix } from "./pix-provedor";
@@ -1169,10 +1169,15 @@ export async function tratarPagamentoOnlineNaTrx(trx: Banco, pagamentoId: number
     else {
       // O envio da rodada (a reserva vira consumo: uma baixa, os tickets e a outbox). Falhou por regra (faltou insumo, um
       // produto acabou ou saiu do horário): volta ao ponto de retorno e nada da baixa fica.
-      const rodada = (await sql<{ id: number }>`SELECT id FROM pedido_rodada WHERE pedido_id = ${lp.pedido_id} ORDER BY numero LIMIT 1`.execute(trx)).rows[0]!;
+      // A rodada principal: a sobremesa guardada para depois (PR T2c) fica fora deste envio.
+      const rodada = (await sql<{ id: number }>`SELECT id FROM pedido_rodada WHERE pedido_id = ${lp.pedido_id} AND NOT para_depois ORDER BY numero LIMIT 1`.execute(trx)).rows[0]!;
       await sql`SAVEPOINT envio_online`.execute(trx);
       try {
         await enviarRodadaNaTrx(trx, ator, { pedidoId: lp.pedido_id, rodadaId: rodada.id }, null);
+        // A sobremesa guardada (PR T2c, H19 e H21): a reserva dela passa a valer 55 minutos a partir de agora (o prazo de 45 e a
+        // folga), na mesma transação. Sem estoque para ela (só se a reserva do "Pagar" venceu antes da confirmação e o saldo foi
+        // para outro pedido): o pedido inteiro não é feito e o valor inteiro volta (não há devolução parcial; 0058, H4).
+        if (lp.ponto === "totem") await renovarReservaDaSobremesa(trx, ator, lp.pedido_id);
         // A conta do pedido liberado tem de ser exatamente o valor cobrado e pago (mais a parte da empresa na fatura, com o
         // convênio; decisão 0059): senão, nada vai para a cozinha.
         const conta = await calcularConta(trx, lp.pedido_id);

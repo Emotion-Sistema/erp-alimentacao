@@ -55,6 +55,12 @@ export type RodadaDaComanda = {
   entreguePor: string | null;
   /** Enviada e ainda na produção: a previsão de agora (E16). Nula: não passa pela produção. */
   previsao: PrevisaoNaTela | null;
+  /**
+   * A sobremesa guardada para depois do pedido do totem (PR T2c), ainda não enviada: paga, vai quando o cliente pedir no app, no
+   * prazo (`vaiAs`) ou no "Enviar agora". `pedida`: o cliente já pediu; `faltou`: uma tentativa não deu (falta de estoque).
+   * Nula nas outras rodadas.
+   */
+  guardada: { vaiAs: string | null; pedida: boolean; faltou: boolean } | null;
 };
 
 /** A previsão como a tela mostra (E16; decisão 0037): faixa, horário e cada área. */

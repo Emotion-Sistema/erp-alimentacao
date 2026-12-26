@@ -89,7 +89,20 @@ export type RevisaoNoTotem = {
   podePagar: boolean;
   /** A conta do app conectada e confirmada no totem, ou nula. */
   conta: ContaNoPedidoDoTotem | null;
+  /**
+   * A sobremesa no fim do pedido (PR T2c; H17 a H19), na ordem de `itens`: `podeDepois`, se o item pode ficar para depois AGORA
+   * (a conta do app conectada e confirmada, Comer aqui e a categoria marcada na gestão); `depois`, se ele vai ficar guardado neste
+   * pedido (só quando pode). Vai para a cozinha quando a pessoa toca "Pode preparar a sobremesa" no app, ou sozinha em
+   * `prazoMinutos` depois do pagamento.
+   */
+  sobremesa: { podeDepois: boolean[]; depois: boolean[]; prazoMinutos: number };
 };
+
+/** H21: sem o toque no app, a sobremesa guardada vai sozinha para a cozinha 45 minutos depois do pagamento (o banco confere). */
+export const SOBREMESA_PRAZO_MINUTOS = 45;
+export const DEPOIS_SO_COM_A_CONTA = "Para guardar a sobremesa para depois, conecte a conta do app (toque em Tenho o app) e escolha Comer aqui.";
+export const DEPOIS_SO_DA_SOBREMESA = "Só a sobremesa pode ficar para depois. Toque em Agora no item.";
+export const DEPOIS_COM_ALGO_AGORA = "Para guardar a sobremesa para depois, peça também algo para agora.";
 
 /** H117: no máximo 3 prêmios por pedido (como na loja online; o banco confere também). */
 export const PREMIOS_POR_PEDIDO_NO_TOTEM = 3;

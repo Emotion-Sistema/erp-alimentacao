@@ -179,7 +179,16 @@ export async function recusarPedidoOnline(trx: Banco, pedidoId: number, usuarioI
 }
 
 /** Trava o pedido (toda mudança do pedido passa por aqui, em ordem: pedido, depois rodada). */
-export async function travarPedido(trx: Banco, quem: { unidadeId: number; usuarioId?: number }, pedidoId: number): Promise<LinhaDoPedido> {
+export async function travarPedido(
+  trx: Banco,
+  quem: { unidadeId: number; usuarioId?: number },
+  pedidoId: number,
+  /**
+   * `contaPaga` (PR T2c): a sobremesa guardada do pedido do totem vai para a cozinha DEPOIS do Pago (a conta já está quitada desde a
+   * confirmação do Pix). Só o envio dela (`enviarRodadaNaTrx` com `sobremesaGuardada`) passa isto; nada mais muda num pedido pago.
+   */
+  opcoes: { contaPaga?: boolean } = {},
+): Promise<LinhaDoPedido> {
   const r = await sql<Omit<LinhaDoPedido, "fechado">>`SELECT p.id, p.unidade_id, p.canal FROM pedido p WHERE p.id = ${pedidoId} FOR UPDATE`.execute(trx);
   const p = r.rows[0];
   // Outra unidade responde igual a "não existe".
@@ -189,7 +198,7 @@ export async function travarPedido(trx: Banco, quem: { unidadeId: number; usuari
   // outro aparelho desistia da comanda) vê o fechamento que acabou de ser gravado.
   if (await pedidoFechado(trx, p.id)) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
   // Conta paga não muda (o caixa estorna, com autorização, se precisar).
-  if (await contaQuitada(trx, p.id)) throw new ErroDeRegra("conflito", "A conta deste pedido já foi paga. Para outro pedido, abra outra comanda.");
+  if (!opcoes.contaPaga && (await contaQuitada(trx, p.id))) throw new ErroDeRegra("conflito", "A conta deste pedido já foi paga. Para outro pedido, abra outra comanda.");
   return { ...p, fechado: false };
 }
 
@@ -232,8 +241,15 @@ export async function inserirItem(
   p: LinhaDoPedido,
   d: z.infer<typeof esquemaLancar>,
   autor: AutorDoItem,
+  /**
+   * `paraDepois` (PR T2c, migração 0154): o item vai na rodada PARA DEPOIS do pedido do totem (a sobremesa que a pessoa marcou
+   * "depois de comer"), criada aqui se ainda não houver. O banco só aceita essa rodada no pedido do totem de comer aqui, antes do
+   * pedido do totem (loja_pedido) ser gravado.
+   */
+  opcoes: { paraDepois?: boolean } = {},
 ): Promise<ItemLancado> {
   const doCliente = "sessaoId" in autor;
+  const paraDepois = opcoes.paraDepois === true;
   if (d.chave) {
     const ja = await sql<{ id: number; rodada_id: number; dono: boolean }>`
       SELECT i.id, i.rodada_id, (r.pedido_id = ${p.id} AND ${doCliente ? sql`i.sessao_id = ${autor.sessaoId}` : sql`i.lancado_por = ${autor.usuarioId}`}) AS dono
@@ -248,13 +264,16 @@ export async function inserirItem(
   // Horário de venda do canal e da categoria, e o "acabou" da produção (RC-09; decisão 0033).
   const impede = await impedimentoDeVenda(trx, unidadeId, p.canal, [d.produtoId, ...preco.combo.map((c) => c.produtoId)]);
   if (impede) throw new ErroDeRegra("conflito", impede);
-  let rodada = (await sql<{ id: number; estado: string }>`SELECT id, estado FROM pedido_rodada WHERE pedido_id = ${p.id} AND estado <> 'enviada'`.execute(trx)).rows[0];
+  // A rodada aberta do pedido (a sobremesa guardada para depois nunca é "a rodada aberta": ela tem a dela; PR T2c).
+  let rodada = (
+    await sql<{ id: number; estado: string }>`SELECT id, estado FROM pedido_rodada WHERE pedido_id = ${p.id} AND estado <> 'enviada' AND para_depois = ${paraDepois}`.execute(trx)
+  ).rows[0];
   if (!rodada) {
     // O evento da rodada pede um funcionário: aberta pelo cliente, fica com quem abriu o pedido.
     const por = doCliente ? sql`(SELECT aberto_por FROM pedido WHERE id = ${p.id})` : sql`${autor.usuarioId}`;
     const n = await sql<{ id: number; estado: string }>`
-      INSERT INTO pedido_rodada (pedido_id, numero, criada_por)
-      VALUES (${p.id}, (SELECT coalesce(max(numero), 0) + 1 FROM pedido_rodada WHERE pedido_id = ${p.id}), ${por})
+      INSERT INTO pedido_rodada (pedido_id, numero, criada_por${paraDepois ? sql`, para_depois` : sql``})
+      VALUES (${p.id}, (SELECT coalesce(max(numero), 0) + 1 FROM pedido_rodada WHERE pedido_id = ${p.id}), ${por}${paraDepois ? sql`, true` : sql``})
       RETURNING id, estado`.execute(trx);
     rodada = n.rows[0]!;
     await sql`INSERT INTO pedido_rodada_evento (rodada_id, de, para, por) VALUES (${rodada.id}, NULL, 'aberta', ${por})`.execute(trx);
@@ -568,10 +587,14 @@ export async function enviarRodadaNaTrx(
   quem: Ator & { unidadeId: number },
   d: DadosDoEnvio,
   liberadoPor: { id: number; nome: string; cargo: string } | null,
-  opcoes: { recusarSemTravar?: boolean; esperaMaximaDoEstoqueMs?: number } = {},
+  /**
+   * `sobremesaGuardada` (PR T2c): o envio da sobremesa guardada do pedido do totem, já pago (a conta quitada não impede; só a rodada
+   * para depois, inteira, sem envio por partes). Quem chama trava a cobrança antes (`enviarSobremesaNaTrx`).
+   */
+  opcoes: { recusarSemTravar?: boolean; esperaMaximaDoEstoqueMs?: number; sobremesaGuardada?: boolean } = {},
 ): Promise<ResultadoDoEnvio> {
   {
-    const p = await travarPedido(trx, quem, d.pedidoId).catch(async (e: unknown) => {
+    const p = await travarPedido(trx, quem, d.pedidoId, { contaPaga: opcoes.sobremesaGuardada === true }).catch(async (e: unknown) => {
       // Pedido fechado depois do envio: o reenvio ainda devolve o que foi enviado.
       if (e instanceof ErroDeRegra && e.codigo === "conflito") {
         const r = await sql<{ id: number; estado: string }>`SELECT r.id, r.estado FROM pedido_rodada r JOIN pedido p ON p.id = r.pedido_id WHERE r.id = ${d.rodadaId} AND p.id = ${d.pedidoId} AND p.unidade_id = ${quem.unidadeId}`.execute(trx);
@@ -581,12 +604,14 @@ export async function enviarRodadaNaTrx(
     });
     if (p === null) return repetirEnvio(trx, d, d.pedidoId, d.rodadaId);
     const rodada = (
-      await sql<{ id: number; estado: string; criada: string }>`
-        SELECT id, estado, (extract(epoch FROM criada_em) * 1000000)::bigint::text AS criada FROM pedido_rodada
+      await sql<{ id: number; estado: string; criada: string; para_depois: boolean }>`
+        SELECT id, estado, (extract(epoch FROM criada_em) * 1000000)::bigint::text AS criada, para_depois FROM pedido_rodada
         WHERE id = ${d.rodadaId} AND pedido_id = ${p.id} FOR UPDATE`.execute(trx)
     ).rows[0];
     if (!rodada) throw new ErroDeRegra("nao_encontrado", "Rodada não encontrada.");
     if (rodada.estado === "enviada") return repetirEnvio(trx, d, p.id, rodada.id);
+    // A conta paga só deixa passar a sobremesa guardada, inteira (PR T2c).
+    if (opcoes.sobremesaGuardada && (d.itens || !rodada.para_depois)) throw new ErroDeRegra("conflito", "A conta deste pedido já foi paga. Para outro pedido, abra outra comanda.");
 
     // Envio por partes (decisão 0034): o que não foi escolhido sai desta rodada agora e volta, igual,
     // na rodada seguinte (criada no fim, depois de esta virar enviada). Falhou o envio, nada muda.
@@ -989,31 +1014,63 @@ export async function reservarRodadaNaTrx(
    */
   opcoes: { porcentoDoLivre?: number; porcentoGeralDoLivre?: number } = {},
 ): Promise<ReservaNaTrx> {
-  const itens = (
-    // A reserva só precisa do produto, da escolha e da quantidade (o papel do totem não lê observação nem cliente; PR T2a).
-    await sql<ItemDaRodada>`SELECT id, produto_id, quantidade, escolha, NULL::text AS observacao, NULL::text AS cliente FROM pedido_item WHERE rodada_id = ${rodadaId} AND removido_em IS NULL ORDER BY id`.execute(trx)
-  ).rows;
-  if (itens.length === 0) throw new ErroDeRegra("dados_invalidos", "A rodada não tem itens para reservar.");
-  const { paraBaixar, partesDoItem } = await montarConsumo(trx, p.canal, itens, false);
-  const impede = await impedimentoDeVenda(trx, quem.unidadeId, p.canal, [...itens.map((i) => i.produto_id), ...[...partesDoItem.values()].flatMap((x) => x.partes.map((pt) => pt.produtoId))]);
+  const r = await reservarRodadasNaTrx(trx, quem, p, [rodadaId], minutos, opcoes);
+  return "faltam" in r ? r : { reservaId: r.reservas[0]!.reservaId, expiraEm: r.reservas[0]!.expiraEm };
+}
+
+/**
+ * A reserva de VÁRIAS rodadas do mesmo pedido de uma vez (PR T2c: a principal e a sobremesa guardada para depois, no "Pagar" do
+ * totem), com os tetos SOMADOS: o que as rodadas consomem juntas é conferido contra o livre e os tetos, como se fosse uma rodada
+ * só (o pedido não reserva mais por ter sido dividido). Cada rodada ganha a sua reserva, com as próprias linhas: cada uma vira
+ * baixa no envio dela. Sem saldo: devolve o que falta e não grava nada.
+ */
+export async function reservarRodadasNaTrx(
+  trx: Banco,
+  quem: Ator & { unidadeId: number },
+  p: LinhaDoPedido,
+  rodadaIds: readonly number[],
+  minutos: number,
+  opcoes: { porcentoDoLivre?: number; porcentoGeralDoLivre?: number } = {},
+): Promise<{ reservas: { rodadaId: number; reservaId: number; expiraEm: Date }[] } | { faltam: string[] }> {
+  const porRodada: { rodadaId: number; paraBaixar: Awaited<ReturnType<typeof montarConsumo>>["paraBaixar"]; inicio: number }[] = [];
+  const produtos: number[] = [];
+  let inicio = 0;
+  for (const rodadaId of rodadaIds) {
+    const itens = (
+      // A reserva só precisa do produto, da escolha e da quantidade (o papel do totem não lê observação nem cliente; PR T2a).
+      await sql<ItemDaRodada>`SELECT id, produto_id, quantidade, escolha, NULL::text AS observacao, NULL::text AS cliente FROM pedido_item WHERE rodada_id = ${rodadaId} AND removido_em IS NULL ORDER BY id`.execute(trx)
+    ).rows;
+    if (itens.length === 0) throw new ErroDeRegra("dados_invalidos", "A rodada não tem itens para reservar.");
+    const { paraBaixar, partesDoItem } = await montarConsumo(trx, p.canal, itens, false);
+    produtos.push(...itens.map((i) => i.produto_id), ...[...partesDoItem.values()].flatMap((x) => x.partes.map((pt) => pt.produtoId)));
+    porRodada.push({ rodadaId, paraBaixar, inicio });
+    inicio += paraBaixar.length;
+  }
+  const impede = await impedimentoDeVenda(trx, quem.unidadeId, p.canal, produtos);
   if (impede) throw new ErroDeRegra("conflito", `Não dá para reservar: ${impede}`);
   const m = motorDoEstoque;
-  const ids = await m.garantirItens(trx, paraBaixar);
+  const todos = porRodada.flatMap((x) => x.paraBaixar);
+  const ids = await m.garantirItens(trx, todos);
   const mostrar = pode(quem.cargoAtivo, "estoque.desfazer");
-  // O que falta, com os itens lidos (sem trava) ou travados: a MESMA conta nas duas vezes.
-  const conferir = async (itensDoEstoque: Map<number, { areaPadrao: AreaEstoque; nome: string; unidade: string }>, cedo: boolean) => {
+  type ItensDoEstoque = Map<number, { areaPadrao: AreaEstoque; nome: string; unidade: string }>;
+  /** O que um pedaço da lista consome, somado por item do estoque e área (na ordem de id: a mesma ordem das travas). */
+  const somar = (lista: typeof todos, desde: number, itensDoEstoque: ItensDoEstoque) => {
     const somas = new Map<string, { itemId: number; area: AreaEstoque; q: bigint }>();
-    paraBaixar.forEach((x, k) => {
-      const area = x.area ?? itensDoEstoque.get(ids[k]!)!.areaPadrao;
-      const ch = `${ids[k]}:${area}`;
+    lista.forEach((x, k) => {
+      const id = ids[desde + k]!;
+      const area = x.area ?? itensDoEstoque.get(id)!.areaPadrao;
+      const ch = `${id}:${area}`;
       const q = q4DaFracao(x.quantidade as Fracao);
       const atual = somas.get(ch);
       if (atual) atual.q += q;
-      else somas.set(ch, { itemId: ids[k]!, area, q });
+      else somas.set(ch, { itemId: id, area, q });
     });
+    return [...somas.values()].filter((x) => x.q > 0n).sort((a, b) => a.itemId - b.itemId || a.area.localeCompare(b.area));
+  };
+  // O que falta, com os itens lidos (sem trava) ou travados: a MESMA conta nas duas vezes, com as rodadas somadas.
+  const conferir = async (itensDoEstoque: ItensDoEstoque, cedo: boolean) => {
     const faltam: string[] = [];
-    const linhas = [...somas.values()].filter((x) => x.q > 0n).sort((a, b) => a.itemId - b.itemId || a.area.localeCompare(b.area));
-    for (const x of linhas) {
+    for (const x of somar(todos, 0, itensDoEstoque)) {
       // Uma leitura só por item e área (o livre, o reservado, a margem e o reservado online no mesmo instante): sem a
       // trava, leituras separadas podiam juntar o antes e o depois de uma gravação de outra conexão.
       // Delivery segura a margem de segurança do item (RC-09; decisão 0033).
@@ -1034,24 +1091,57 @@ export async function reservarRodadaNaTrx(
         faltam.push(mostrar ? `"${it.nome}" (precisa ${textoQ4(x.q)} ${it.unidade}, há ${textoQ4(teto)} ${it.unidade} livre)` : `"${it.nome}" (precisa ${textoQ4(x.q)} ${it.unidade})`);
       }
     }
-    return { linhas, faltam };
+    return faltam;
   };
   // Recusa cedo, sem travar (decisão 0027, "recusa cedo do estoque"): sem saldo, não entra na fila da trava dos itens.
   // A reserva nunca roda na confirmação do pagamento online, e quem chama já conferiu que a rodada não tem reserva ativa.
   const cedo = await conferir(await m.lerItens(trx, ids), true);
-  if (cedo.faltam.length) return { faltam: cedo.faltam };
+  if (cedo.length) return { faltam: cedo };
   // Mesma ordem de travas da baixa (pedido, rodada, itens do estoque por id): sem impasse. Com a trava, confere de novo
   // (a que vale: outro pedido pode ter levado o saldo entre a leitura e a trava).
-  const { linhas, faltam } = await conferir(await m.travarItens(trx, ids), false);
+  const travados = await m.travarItens(trx, ids);
+  const faltam = await conferir(travados, false);
   if (faltam.length) return { faltam };
-  const r = (
-    await sql<{ id: number; expira_em: Date }>`
-      INSERT INTO estoque_reserva (rodada_id, expira_em, por)
-      VALUES (${rodadaId}, clock_timestamp() + make_interval(mins => ${minutos}), ${quem.usuarioId}) RETURNING id, expira_em`.execute(trx)
-  ).rows[0]!;
-  for (const x of linhas)
-    await sql`INSERT INTO estoque_reserva_linha (reserva_id, item_id, area, quantidade) VALUES (${r.id}, ${x.itemId}, ${x.area}, ${textoQ4(x.q)}::numeric)`.execute(trx);
-  return { reservaId: r.id, expiraEm: r.expira_em };
+  const reservas: { rodadaId: number; reservaId: number; expiraEm: Date }[] = [];
+  for (const x of porRodada) {
+    const r = (
+      await sql<{ id: number; expira_em: Date }>`
+        INSERT INTO estoque_reserva (rodada_id, expira_em, por)
+        VALUES (${x.rodadaId}, clock_timestamp() + make_interval(mins => ${minutos}), ${quem.usuarioId}) RETURNING id, expira_em`.execute(trx)
+    ).rows[0]!;
+    for (const l of somar(x.paraBaixar, x.inicio, travados))
+      await sql`INSERT INTO estoque_reserva_linha (reserva_id, item_id, area, quantidade) VALUES (${r.id}, ${l.itemId}, ${l.area}, ${textoQ4(l.q)}::numeric)`.execute(trx);
+    reservas.push({ rodadaId: x.rodadaId, reservaId: r.id, expiraEm: r.expira_em });
+  }
+  return { reservas };
+}
+
+/** Quanto vale a reserva da sobremesa guardada depois da confirmação do pagamento (PR T2c): o prazo de 45 minutos e a folga. */
+export const RESERVA_DA_SOBREMESA_MINUTOS = 55;
+
+/**
+ * A sobremesa guardada para depois do pedido do totem (PR T2c, H19 e H21), na transação da confirmação do pagamento, com o
+ * pedido já travado: a reserva do "Pagar" (o Pix e a folga) é trocada por uma de 55 minutos, com as MESMAS linhas (nada novo é
+ * tirado do livre). Se a do "Pagar" já tinha vencido (a confirmação chegou tarde), reserva de novo, conferindo o saldo; sem saldo,
+ * recusa (o pedido inteiro não é feito e o dinheiro volta). Sem sobremesa guardada: nada.
+ */
+export async function renovarReservaDaSobremesa(trx: Banco, quem: Ator & { unidadeId: number }, pedidoId: number): Promise<void> {
+  const r = (await sql<{ id: number }>`SELECT id FROM pedido_rodada WHERE pedido_id = ${pedidoId} AND para_depois AND estado <> 'enviada' FOR UPDATE`.execute(trx)).rows[0];
+  if (!r) return;
+  const ativa = await reservaAtiva(trx, r.id);
+  if (ativa) {
+    await sql`INSERT INTO estoque_reserva_fim (reserva_id, situacao, por) VALUES (${ativa.id}, 'solta', ${quem.usuarioId})`.execute(trx);
+    const nova = (
+      await sql<{ id: number }>`INSERT INTO estoque_reserva (rodada_id, expira_em, por)
+        VALUES (${r.id}, clock_timestamp() + make_interval(mins => ${RESERVA_DA_SOBREMESA_MINUTOS}), ${quem.usuarioId}) RETURNING id`.execute(trx)
+    ).rows[0]!.id;
+    await sql`INSERT INTO estoque_reserva_linha (reserva_id, item_id, area, quantidade)
+      SELECT ${nova}::int, item_id, area, quantidade FROM estoque_reserva_linha WHERE reserva_id = ${ativa.id} ORDER BY item_id, area`.execute(trx);
+    return;
+  }
+  const p = await travarPedido(trx, quem, pedidoId);
+  const x = await reservarRodadasNaTrx(trx, quem, p, [r.id], RESERVA_DA_SOBREMESA_MINUTOS);
+  if ("faltam" in x) throw new ErroDeRegra("conflito", `Não dá para guardar a sobremesa: sem saldo de ${x.faltam.join("; ")}.`);
 }
 
 /** Solta a reserva ativa da rodada (desistiu, pagamento recusado). Sem reserva ativa: nada muda. */

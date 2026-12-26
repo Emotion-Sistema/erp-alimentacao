@@ -47,6 +47,7 @@ import {
   mudarItem,
   tirarItem,
   enviarRodada,
+  enviarSobremesaAgora,
   verPedido,
   pedidoDaMesa,
   listarPedidosAbertos,
@@ -956,6 +957,9 @@ export const enviarParaAProducao = seguro(async (req) => {
   if (!r.repetido && r.tickets.length) await gravarPrometidoSemFalhar(r.rodadaId);
   return json(r);
 });
+// A sobremesa guardada do pedido do totem (PR T2c, decisão 0066): "Enviar agora" (quem lança pedidos). O domínio confere a
+// permissão, trava a cobrança e grava o motivo com o nome de quem tocou; o toque repetido devolve "já foi".
+export const enviarSobremesaDoPedido = seguro(async (req) => json(await enviarSobremesaAgora(obterBanco(), await ator(req), await corpoJson(req))));
 async function gravarPrometidoSemFalhar(rodadaId: number) {
   try {
     await acompanharEstimativas(obterBanco(), { rodadaIds: [rodadaId], soPrometido: true });

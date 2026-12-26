@@ -210,6 +210,12 @@ export function criarFonteFicticia(o: OpcoesDaFonteFicticia = {}): FonteDoTotem 
         }
       : null;
     const avisos = premios.length && !autorizada ? ["Para trocar pontos, confirme no seu celular (ou tire o prêmio do pedido)."] : [];
+    // A sobremesa para depois de exemplo (PR T2c): com a conta confirmada, no Comer aqui, só o que é da categoria Sobremesas; e
+    // pelo menos um item para agora.
+    const podeDepois = pedido.itens.map((it) => !!conectada?.confirmada && pedido.modo === "aqui" && achar(it.produtoId)?.cat === "doces");
+    const depois = pedido.itens.map((it, k) => !!it.depois && podeDepois[k]!);
+    if (pedido.itens.some((it, k) => it.depois && !podeDepois[k])) avisos.push("Só a sobremesa pode ficar para depois, com a conta do app e no Comer aqui.");
+    else if (depois.length && depois.every(Boolean)) avisos.push("Para guardar a sobremesa para depois, peça também algo para agora.");
     return {
       linhas: linhas.map(({ aVenda: _aVenda, ...l }) => l),
       avisos,
@@ -222,6 +228,7 @@ export function criarFonteFicticia(o: OpcoesDaFonteFicticia = {}): FonteDoTotem 
       subtotalCentavos,
       descontoCentavos,
       beneficios,
+      sobremesa: { podeDepois, depois, prazoMinutos: 45 },
     };
   }
 

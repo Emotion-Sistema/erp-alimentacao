@@ -9,7 +9,8 @@ import { Icone } from "../icones";
  * "Combina com" do produto). Para levar: a sacola sempre vai; talheres e guardanapo são perguntados (padrão: não preciso).
  */
 export function TelaPedido() {
-  const { carrinho, revisao, modo, trocarModo, talheres, setTalheres, mudarQuantidade, ir, erro } = useTotem();
+  const { carrinho, revisao, modo, trocarModo, talheres, setTalheres, mudarQuantidade, receberDepois, ir, erro } = useTotem();
+  const guardadas = revisao?.sobremesa?.depois.some(Boolean) ?? false;
 
   let corpo;
   if (!carrinho.length)
@@ -60,6 +61,23 @@ export function TelaPedido() {
                       mais={() => mudarQuantidade(l.chave, 1)}
                     />
                   </div>
+                  {/* PR T2c (H17 a H19): a sobremesa agora ou depois de comer, só onde o servidor diz que pode. */}
+                  {revisao?.sobremesa?.podeDepois[i] && (
+                    <div className="quando-receber" role="group" aria-label={`Quando receber ${r?.nome ?? "a sobremesa"}`}>
+                      <button type="button" className="opcao" aria-pressed={!l.depois} onClick={() => receberDepois(l.chave, false)}>
+                        <span className="marca">
+                          <Icone nome="check" traco={3} />
+                        </span>
+                        Agora
+                      </button>
+                      <button type="button" className="opcao" aria-pressed={!!l.depois} onClick={() => receberDepois(l.chave, true)} data-testid="sobremesa-depois">
+                        <span className="marca">
+                          <Icone nome="check" traco={3} />
+                        </span>
+                        Depois de comer
+                      </button>
+                    </div>
+                  )}
                 </div>
                 <span className="preco">{r ? reais(r.totalCentavos) : ""}</span>
               </li>
@@ -87,6 +105,15 @@ export function TelaPedido() {
               </button>
             </div>
           </fieldset>
+        )}
+        {guardadas && (
+          <p className="aviso sobremesa-depois" role="status" data-testid="aviso-sobremesa-depois">
+            <Icone nome="relogio" />
+            <span>
+              A sobremesa fica guardada e já paga. Quando terminar de comer, toque em <b>Pode preparar a sobremesa</b> no app. Se não
+              tocar, ela vai para a cozinha sozinha em {revisao?.sobremesa?.prazoMinutos ?? 45} minutos.
+            </span>
+          </p>
         )}
         {revisao && (
           <>
