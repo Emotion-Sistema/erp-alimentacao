@@ -462,6 +462,116 @@ test("duas abas do cardápio: o carrinho pago numa sai das duas, a outra não fa
   expect(quantosPedidos()).toBe(antes + 2);
 });
 
+/** O carrinho pronto para pagar (retirada, nome e telefone) em duas abas do cardápio; a primeira gera o Pix. */
+const duasAbasComUmPedido = async (page: Page) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await porNoCarrinho(page, "Refrigerante lata");
+  await page.getByTestId("barra-do-carrinho").click();
+  await page.getByLabel("Retirar na loja").check();
+  await page.getByLabel("Seu nome").fill("Rute Duas Abas");
+  await page.getByLabel("Telefone com DDD").fill(telefoneDoTeste());
+  await expect(page.getByText("Tudo certo com o pedido.")).toBeVisible();
+  const aba2 = await page.context().newPage();
+  await aba2.setViewportSize({ width: 390, height: 844 });
+  await aba2.goto(URL_LOJA + "/cardapio");
+  await aba2.getByTestId("barra-do-carrinho").click();
+  await expect(aba2.getByText("Tudo certo com o pedido.")).toBeVisible();
+  await page.getByTestId("botao-pagar").click();
+  await expect(page).toHaveURL(/\/pedido\/[A-Za-z0-9_-]{43}$/);
+  await expect(page.getByTestId("situacao-do-pedido")).toHaveText("Aguardando o pagamento");
+  return { aba2, link: page.url(), pedidos: quantosPedidos() };
+};
+
+test("duas abas: aumentar, diminuir e tocar em Pagar na outra devolve o MESMO pedido, em aberto ou já pago", async ({ page }) => {
+  for (const pago of [false, true]) {
+    const { aba2, link, pedidos } = await duasAbasComUmPedido(page);
+    for (const botao of ["Aumentar Refrigerante lata", "Diminuir Refrigerante lata"]) {
+      const r = aba2.waitForResponse((x) => new URL(x.url()).pathname === "/api/loja/revisar");
+      await aba2.getByRole("button", { name: botao }).click();
+      await r;
+      await expect(aba2.getByText("Tudo certo com o pedido.")).toBeVisible();
+    }
+    if (pago) await pagarPorFora(page, link);
+    await aba2.getByTestId("botao-pagar").click();
+    await expect(aba2).toHaveURL(/\/pedido\/[A-Za-z0-9_-]{43}$/);
+    await expect(aba2.getByTestId("situacao-do-pedido")).toHaveText(pago ? "Pedido confirmado" : "Aguardando o pagamento");
+    expect(quantosPedidos()).toBe(pedidos);
+    await aba2.close();
+    if (!pago) await pagarPorFora(page, link);
+    await verPedidoConfirmado(page, link);
+    await expect.poll(() => noCarrinho(page)).toBeNull();
+  }
+});
+
+test("duas abas: na outra, os mesmos itens com outra forma de pagar são recusados (nenhum segundo pedido)", async ({ page }) => {
+  const { aba2, pedidos } = await duasAbasComUmPedido(page);
+  await aba2.getByTestId("pagar-com-cartao").check();
+  await aba2.getByTestId("codigo-de-teste-cartao").fill(CODIGO_DO_SIMULADOR);
+  await aba2.getByTestId("botao-pagar").click();
+  await expect(aba2.getByTestId("aviso-pagar")).toContainText("Este carrinho já virou um pedido com outros dados.");
+  expect(quantosPedidos()).toBe(pedidos);
+});
+
+test("o primeiro Pagar nem chega, o carrinho muda e o segundo fica sem resposta: o carrinho comprado (o segundo) sai", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await entrarComContaNova(page);
+  await porNoCarrinho(page, "Refrigerante lata");
+  await page.getByTestId("barra-do-carrinho").click();
+  await page.getByLabel("Retirar na loja").check();
+  await expect(page.getByText("Tudo certo com o pedido.")).toBeVisible();
+  await page.route("**/api/loja/pedir", (r) => r.abort("internetdisconnected"));
+  await page.getByTestId("botao-pagar").click();
+  await expect(page.getByTestId("aviso-pagar")).toContainText("Sem conexão");
+  await page.unroute("**/api/loja/pedir");
+  const revisado = page.waitForResponse((x) => new URL(x.url()).pathname === "/api/loja/revisar");
+  await page.getByRole("button", { name: "Aumentar Refrigerante lata" }).click();
+  await revisado;
+  await expect(page.getByText("Tudo certo com o pedido.")).toBeVisible();
+  let link = "";
+  await page.route("**/api/loja/pedir", async (r) => {
+    link = ((await (await r.fetch()).json()) as { acompanhar: string }).acompanhar;
+    await r.abort("internetdisconnected");
+  });
+  await page.getByTestId("botao-pagar").click();
+  await expect.poll(() => link).not.toBe("");
+  await expect(page.getByTestId("aviso-pagar")).toContainText("Sem conexão");
+  await page.unroute("**/api/loja/pedir");
+  await pagarPorFora(page, link);
+  await abrirPorSeusPedidos(page);
+  await expect.poll(() => noCarrinho(page)).toBeNull();
+});
+
+test("o primeiro Pagar chega sem resposta e o segundo, com outro item, também não responde: o carrinho que não foi comprado fica", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await entrarComContaNova(page);
+  await porNoCarrinho(page, "Refrigerante lata");
+  await page.getByTestId("barra-do-carrinho").click();
+  await page.getByLabel("Retirar na loja").check();
+  await expect(page.getByText("Tudo certo com o pedido.")).toBeVisible();
+  let link = "";
+  await page.route("**/api/loja/pedir", async (r) => {
+    const x = await r.fetch();
+    if (x.ok()) link ||= ((await x.json()) as { acompanhar: string }).acompanhar;
+    await r.abort("internetdisconnected");
+  });
+  for (const mais of [false, true]) {
+    if (mais) {
+      const revisado = page.waitForResponse((x) => new URL(x.url()).pathname === "/api/loja/revisar");
+      await page.getByRole("button", { name: "Aumentar Refrigerante lata" }).click();
+      await revisado;
+      await expect(page.getByText("Tudo certo com o pedido.")).toBeVisible();
+    }
+    const foi = page.waitForEvent("requestfailed", (x) => new URL(x.url()).pathname === "/api/loja/pedir");
+    await page.getByTestId("botao-pagar").click();
+    await foi;
+  }
+  await page.unroute("**/api/loja/pedir");
+  await pagarPorFora(page, link);
+  await abrirPorSeusPedidos(page);
+  await page.waitForLoadState("networkidle");
+  expect(await noCarrinho(page)).toEqual(["Refrigerante lata"]);
+});
+
 test("a lista dos carrinhos que viraram pedido não guarda dado pessoal nem a chave, e sai com a conta", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await entrarComContaNova(page);
