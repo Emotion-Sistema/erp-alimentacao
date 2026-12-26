@@ -1,6 +1,8 @@
 # Uso dos modelos de IA
 
-**Decisão do responsável (15/11/2026): tudo no sistema é feito pelo Opus 5.5**, a sessão
+**Atualização (27/12/2026, decisão 0074): padrão Opus 5.5; Opus 5.6 onde a sessão principal julgar necessário**
+(revisor, construtores de dinheiro, pagamento, estoque, segurança, permissões, corridas e migrações dessas regras,
+planejamento de etapas grandes). Histórico: em 15/11/2026 o responsável decidiu tudo no Opus 5.5, a sessão
 principal e todos os subagentes. Sonnet, Haiku ou outro modelo só entram se o responsável pedir
 explicitamente. Quem coordena é a sessão principal (Opus).
 

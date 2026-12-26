@@ -12,7 +12,7 @@ import {
 
 // Resultado esperado escrito à mão (independente do código), conforme as decisões 0011 e 0041.
 // Entram com segundo fator: os dois sócios, o administrador e o programador (18/12/2026).
-const COM_SEGUNDO_FATOR = ["dono", "gerente_geral", "administrador", "programador"];
+const COM_SEGUNDO_FATOR = ["dono", "gerente_geral", "administrador", "programador", "financeiro", "contador"];
 const GRUPOS = ["Hoje", "Vendas e caixa", "Cozinha e estoque", "Cardápio", "Pessoas", "Relatórios", "Configurações"];
 type Esperado = {
   nome: string;

@@ -443,7 +443,7 @@ test("depois do Pagar, o endereço corrigido (os mesmos itens) fica na conta; o 
     await page.goto(URL_LOJA + "/cardapio");
     await produto(page, "Refrigerante lata").getByRole("button", { name: "Adicionar Refrigerante lata" }).click();
     await page.getByLabel("Bairro").selectOption({ label: "Centro (exemplo) (R$ 5,00)" });
-    await page.getByLabel("Rua").fill("Rua do Endereço Corrigido");
+    await page.getByLabel("Rua", { exact: true }).fill("Rua do Endereço Corrigido");
     await page.getByLabel("Número (ou S/N)").fill("100");
     const pagar = page.getByTestId("botao-pagar");
     await expect(pagar).toHaveAttribute("aria-disabled", "false");

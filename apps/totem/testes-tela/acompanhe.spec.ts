@@ -27,15 +27,39 @@ test("mostra todas as etapas até o Pronto e para de atualizar depois de retirad
   await expect(page.getByRole("heading", { level: 1, name: "Preparando" })).toBeVisible();
   await expect(etapaAtual(page)).toHaveText("2Preparando");
 
+  // O código de exemplo é Comer aqui, mesa 5: o atendente leva até a mesa.
   await page.clock.fastForward(30_000);
-  await expect(page.getByRole("heading", { level: 1, name: "Pronto! Retire no balcão" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Pronto! O atendente já vai levar até a mesa 5." })).toBeVisible();
+  await expect(page.getByText("É só aguardar na sua mesa.")).toBeVisible();
   await expect(etapaAtual(page)).toContainText("Pronto");
   await expect(page.getByText(/Fica pronto por volta/)).toHaveCount(0);
 
   await page.clock.fastForward(140_000);
-  await expect(page.getByRole("heading", { level: 1, name: "Pedido retirado" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Pedido entregue" })).toBeVisible();
   await expect(page.getByText("Esta página não atualiza mais.")).toBeVisible();
   await expect(etapaAtual(page)).toHaveCount(0);
+});
+
+test("Comer aqui: pronto diz que o atendente leva até a mesa (com o número); depois, pedido entregue", async ({ page }) => {
+  await abrirAcompanhe(page, CODIGO, "?modo=aqui&mesa=12&etapa=pronto");
+  await expect(page.getByRole("heading", { level: 1, name: "Pronto! O atendente já vai levar até a mesa 12." })).toBeVisible();
+  await expect(page.locator(".ac-situacao")).toHaveAttribute("data-modo", "aqui");
+  await expect(page.locator("main")).not.toContainText(/balc[aã]o|caixa/i);
+  // Sem número de mesa: o mesmo recado, sem o número.
+  await page.goto(`/acompanhe/${CODIGO}?modo=aqui&mesa=nenhuma&etapa=pronto`);
+  await expect(page.getByRole("heading", { level: 1, name: "Pronto! O atendente já vai levar até a sua mesa." })).toBeVisible();
+  await page.goto(`/acompanhe/${CODIGO}?modo=aqui&etapa=retirado`);
+  await expect(page.getByRole("heading", { level: 1, name: "Pedido entregue" })).toBeVisible();
+});
+
+test("Levar: pronto manda retirar no caixa; depois, pedido retirado", async ({ page }) => {
+  await abrirAcompanhe(page, CODIGO, "?modo=levar&mesa=12&etapa=pronto");
+  await expect(page.getByRole("heading", { level: 1, name: "Pronto! Retire no caixa." })).toBeVisible();
+  await expect(page.getByText("Mostre a sua senha no caixa.")).toBeVisible();
+  await expect(page.locator(".ac-situacao")).toHaveAttribute("data-modo", "levar");
+  await expect(page.locator("main")).not.toContainText(/balc[aã]o|mesa/i);
+  await page.goto(`/acompanhe/${CODIGO}?modo=levar&etapa=retirado`);
+  await expect(page.getByRole("heading", { level: 1, name: "Pedido retirado" })).toBeVisible();
 });
 
 test("nenhum dado pessoal nem interno: só senha, etapa e previsão", async ({ page }) => {
@@ -70,7 +94,7 @@ test("sem conexão: avisa e tenta de novo sem apagar a senha", async ({ page, co
 
 test("a página rola e aceita zoom no celular", async ({ page }) => {
   await abrirAcompanhe(page, CODIGO, "?etapa=pronto");
-  await expect(page.getByRole("heading", { level: 1, name: "Pronto! Retire no balcão" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Pronto! O atendente já vai levar até a mesa 5." })).toBeVisible();
   const viewport = await page.locator('meta[name="viewport"]').getAttribute("content");
   expect(viewport).not.toContain("user-scalable=no");
   expect(await page.evaluate(() => getComputedStyle(document.body).overflowY)).toBe("auto");

@@ -1,7 +1,7 @@
 # 0066: totens de autoatendimento como novo ponto de venda do canal loja
 
 - Data: 16/12/2026
-- Status: **aceita** (H1 a H34 aprovadas). **Construção autorizada pelo responsável em 25/12/2026**, pelo chat principal; plano e passagem em `cerebro/frentes/totens-passagem.md`. **H1 a H10 APROVADAS pelo responsável (16/12/2026); H11 a H16 (adendo) APROVADAS (18/12/2026); H17 a H23 (sobremesa agora ou depois) APROVADAS (22/12/2026).** H24 a H34 (padrão alto, pesquisa de mercado) APROVADAS (22/12/2026). H80 a H87 (porta do cartão presencial, PR T5 parte 1) APROVADAS pelo responsável (26/12/2026, página "Andamento do ERP"). A escolha da maquininha
+- Status: **aceita** (H1 a H34 aprovadas). **Construção autorizada pelo responsável em 25/12/2026**, pelo chat principal; plano e passagem em `cerebro/frentes/totens-passagem.md`. **H1 a H10 APROVADAS pelo responsável (16/12/2026); H11 a H16 (adendo) APROVADAS (18/12/2026); H17 a H23 (sobremesa agora ou depois) APROVADAS (22/12/2026).** H24 a H34 (padrão alto, pesquisa de mercado) APROVADAS (22/12/2026). H80 a H87 (porta do cartão presencial, PR T5 parte 1) APROVADAS pelo responsável (26/12/2026, página "Andamento do ERP"). H90 a H95 (número da mesa no Comer aqui, adendo de 26/12/2026) são HIPÓTESES para o "ok". A escolha da maquininha
   integrada (adquirente, modalidade e aparelho) e a forma de entregar a nota no totem aguardam o dono e o contador.
 - Assunto da sessão: auditoria do sistema e arquitetura dos totens (ideia nº 20; RC-03, linha "Totem de autoatendimento")
 
@@ -597,3 +597,93 @@ Hipóteses (para o "ok" do responsável):
 - **H87** O simulador **nunca liga em produção** (a mesma trava do Pix e do cartão online). As tabelas dele ficam no banco
   como as do Pix simulado, **sem permissão nenhuma para a loja, o site e o totem** (só a gestão e o worker, pela regra de
   sempre). **Todo adaptador de adquirente passa pelo mesmo contrato de testes** do simulador antes de ser ligado.
+
+## Adendo (26/12/2026): texto de pronto por modo (pedido do responsável)
+Pedido do responsável (26/12/2026): "tem atendente que leva o pedido até a mesa. Logo, não deve ficar escrito vá até o balcão
+retirar e sim que já está pronto o atendente levará. Quando for para alguém somente levar para casa e não comer no local pode
+ficar escrito que pode ser retirado no caixa." Regra, nas telas do cliente (TV, "Acompanhe pelo celular" e totem):
+- **Comer aqui** (H3, `tipo='balcao'`): o atendente leva até a mesa (H9). **Nenhuma tela diz "retire no balcão".**
+- **Levar** (`tipo='retirada'`): o cliente retira **no caixa**.
+
+O que mudou (branch `fix/totem-texto-pronto-por-modo`): a coluna da TV passou de "Pronto! Retire no balcão" para **"Pronto"**,
+e cada senha pronta tem uma etiqueta: "O atendente leva até a mesa" ou "Retire no caixa". O acompanhamento diz "Pronto! O
+atendente já vai levar até a sua mesa." ou "Pronto! Retire no caixa."; no fim, "Pedido entregue" (Comer aqui) ou "Pedido
+retirado" (Levar). A tela "Pedido confirmado" diz "Quando ficar pronto, o atendente leva até a sua mesa" ou "Quando ficar pronto,
+retire no caixa". A fonte do painel passou a mandar o modo (`"aqui" | "levar"`) na senha e no acompanhamento (não é dado
+pessoal). Os outros textos que mandavam ao balcão viraram "caixa" ou "equipe" (sem conexão: "se precisar, pergunte no caixa").
+Os nomes técnicos (`tipo='balcao'`) e as telas da equipe não mudaram.
+
+## Adendo (26/12/2026): número da mesa no Comer aqui (H90 a H95, HIPÓTESES para o "ok")
+Pedido do responsável (26/12/2026), para o atendente achar o cliente: "o cliente seleciona no totem o número da mesa em que
+está ou ficará, fará isso quando confirmar que é para comer no local e também ao fechar o pedido como uma forma de confirmar."
+
+**Neste PR, só as telas e a fonte fictícia** (mesma branch do adendo acima). O banco e o servidor ficam para depois do PR 443
+(T2a). O que entrou:
+- Ao tocar "Comer aqui", a tela **"Em qual mesa você está?"**: grade de números grandes; um toque escolhe e segue para o
+  cardápio. No fim do pedido, antes de pagar, **"Sua mesa: 12. Está certo?"**, com **Sim** e **Trocar mesa** (do mesmo
+  tamanho). "Levar" não pergunta mesa.
+- A fonte ganhou `mesasDaUnidade()`; o pedido (`PedidoDoTotem.mesa`), o pagamento confirmado (`pago.mesa`), a senha da TV e o
+  acompanhamento ganharam `mesa` (número, opcional, só no Comer aqui). Com o número: TV "O atendente leva até a mesa 12";
+  acompanhamento "Pronto! O atendente já vai levar até a mesa 12."; confirmado "Quando ficar pronto, o atendente leva até a
+  mesa 12". Sem número, os textos do adendo acima.
+- Fonte fictícia: mesas 1 a 11 (a 9 é o Mesão), como o mapa padrão da loja; `?simular=semmesas` para a unidade sem mesas.
+
+Hipóteses (para o "ok" do responsável):
+- **H90** A lista vem do **cadastro de mesas da unidade** (o mapa da loja, `packages/dominio/src/mesas.ts`, com os números que
+  supervisor e acima escolhem). O totem não inventa mesa. Unidade sem mesas cadastradas: o Comer aqui segue sem perguntar.
+- **H91** O número escolhido aparece **para o atendente na entrega** e **na TV** (e no acompanhamento). Número de mesa não é dado
+  pessoal.
+- **H92** O número pode ser de uma **mesa com comanda aberta**: o pedido do totem é **separado** (continua `tipo='balcao'`, pago
+  no totem) e não entra na conta da mesa. A empresa não cobra taxa de serviço (responsável, 26/12/2026).
+- **H93** **Trocar de mesa depois do pagamento fica com o atendente** (o totem não muda nada depois de pago).
+- **H94** Fica para o **PR do banco** (depois da T2a): uma coluna no pedido para a mesa do totem (a `pedido.mesa` de hoje só
+  vale para `tipo='mesa'`, pela regra `pedido_mesa_no_tipo`; a forma sai do PR, pela skill `migracao-segura`) e a **validação
+  no servidor** de que a mesa existe na unidade (o servidor recusa mesa desconhecida; no Levar, não grava mesa). A fictícia já
+  recusa ("Escolha a sua mesa de novo.").
+- **H95** Como a tela se comporta: um toque escolhe; "Trocar mesa" abre a grade com a atual marcada e a nova segue direto para
+  o pagamento; quem começou no Levar e trocou para Comer aqui escolhe a mesa antes de pagar; a inatividade (H8) vale nas duas
+  telas novas e apaga a mesa junto com o pedido; "Chamar atendente" aparece nas duas. As **bancadas** do mapa não são mesas
+  (não têm número) e não aparecem na grade. **Pergunta aberta ao responsável:** como fica quem vai sentar na bancada.
+  (Respondida em 26/12/2026: a bancada entra na grade; ver H97.)
+
+## Adendo (26/12/2026): símbolo do app nas senhas da TV (H96, HIPÓTESE para o "ok")
+Pedido do responsável (26/12/2026): "Coloca algum símbolo que lembre a emotion em pedidos feitos pelo app e que aparecem na TV,
+pode até ser o símbolo do app que vai no app que a pessoa baixar." O que entrou (mesma branch, PR 475; só tela e fonte fictícia):
+- A senha do painel ganhou `origem: "totem" | "app"`. Na TV, o cartão da senha que veio do app mostra o **ícone do app** (o
+  mesmo da loja instalável, `apps/totem/public/marca/icone-192.png`), pequeno: no canto do cartão na coluna "Pronto" e ao lado
+  do nome no "Preparando" (o cartão é estreito). Texto para o leitor de tela: "Pedido pelo app". Não cobre o número da senha.
+- O "Acompanhe pelo celular" não muda.
+- **H96** Os pedidos de **retirada** ou de **comer aqui** feitos pelo app (loja online: site ou aplicativo) entram na TV com a
+  **senha do dia** e o símbolo do app; **delivery não entra** na TV. A fonte real vem depois da T2b (senha diária) e da T4 real
+  (painel ligado ao servidor).
+
+## Adendo (26/12/2026): a bancada na escolha do lugar (H97, HIPÓTESE para o "ok")
+Decisão do responsável (26/12/2026), respondendo à pergunta da H95: "Bancada". O que entrou (mesma branch, PR 475):
+- Na tela "Em qual mesa você está?", um botão **"Bancada"**, do mesmo tamanho dos números, no fim da grade. A confirmação fica
+  **"Seu lugar: Bancada. Está certo?"**. Na TV, no acompanhamento e no confirmado: **"O atendente leva até a bancada"**
+  (a mesa com número continua "até a mesa 12").
+- Na fonte, o lugar é `LugarNaLoja = number | "bancada"` (no pedido, no pagamento confirmado, na senha da TV e no
+  acompanhamento); `mesasDaUnidade()` devolve `{ mesas, bancada }`.
+- **H97** As bancadas do mapa da loja (`MARCOS_DA_LOJA` em `packages/dominio/src/mesas.ts`, duas de 2 lugares, sem número)
+  entram na escolha como **um lugar só, "Bancada"**: o atendente procura nas duas. A unidade sem bancada no mapa não mostra o
+  botão. No PR do banco, o servidor aceita "bancada" só se a unidade tiver bancada.
+
+## Adendo (26/12/2026): todas as senhas expostas na TV, com ajuste automático (H98 e H99, HIPÓTESES para o "ok")
+Pedido do responsável (26/12/2026): "Sempre faça todos os prontos e os em preparo ficarem expostos, ou seja, faça com que
+essas tabelas sejam ajustáveis de forma automática de acordo com a quantidade de pedido, mas tendo sempre um tamanho ideal
+máximo e mínimo quando a quantidade de pedidos não precisar encurtar o tamanho de todos." O que entrou (mesma branch, PR 475;
+só tela e fonte fictícia):
+- Acabou o "e mais N". Toda senha em Preparando e em Pronto aparece.
+- Cada coluna se ajusta pela própria quantidade (`apps/totem/app/painel/ajuste.ts`): com poucas senhas, o cartão fica no
+  **tamanho máximo** (o ideal de hoje, sem crescer além dele); com mais, todos diminuem por igual até o **mínimo**; a conta
+  escolhe quantas colunas e linhas deixam o maior cartão no espaço da coluna. Nada corta nem rola; nada pisca; a troca de
+  tamanho é suave (0,6 s; sem movimento se o aparelho pedir menos movimento).
+- **H99** **Tamanho mínimo:** o número da senha nunca fica com menos de **60 px** na TV de 1920 x 1080 (para ler a uns
+  5 metros); a etiqueta longa ("O atendente leva até a mesa 12") nunca com menos de 22 px. Máximos (os de hoje): no Pronto,
+  cartão de 496 x 340 (até 4 senhas) ou 496 x 152; no Preparando, 196 x 150.
+- **H98** **No mínimo, se ainda não couber:** primeiro some o nome e a etiqueta longa, e fica o número da senha com um ícone
+  pequeno de mesa ou de caixa e a etiqueta curta ("M12", "Bancada", "Mesa" sem número, ou "Caixa"; o símbolo do app continua).
+  O leitor de tela continua ouvindo tudo (nome, app e modo). **Só se nem assim couber** (caso extremo: na TV de hoje, mais de
+  42 prontas ou de 32 em preparo), as senhas que sobram **alternam em páginas a cada 8 segundos**, com o indicador "1/2" no
+  título da coluna.
+

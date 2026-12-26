@@ -17,10 +17,27 @@ export async function abrir(page: Page, opcoes: { quando?: keyof typeof QUANDO; 
 
 export const tela = (page: Page) => page.locator(".totem");
 
-/** Do descanso até o cardápio, comendo aqui (ou levando). */
+/** Mesa que os testes escolhem no Comer aqui (as de exemplo vão de 1 a 11). */
+export const MESA_DOS_TESTES = 4;
+
+/** "Em qual mesa você está?" (H90): toca no número e segue. */
+export async function escolherMesa(page: Page, numero = MESA_DOS_TESTES) {
+  await expect(page.getByRole("heading", { level: 1, name: "Em qual mesa você está?" })).toBeVisible();
+  await page.getByRole("list", { name: "Mesas" }).getByRole("button", { name: new RegExp(`^Mesa ${numero}( |$)`) }).click();
+}
+
+/** No início: "Comer aqui" e a mesa (H90), até o cardápio. */
+export async function comerAqui(page: Page, numero = MESA_DOS_TESTES) {
+  await page.getByRole("button", { name: /^Comer aqui/ }).click();
+  await escolherMesa(page, numero);
+  await expect(page.getByRole("navigation", { name: "Categorias" })).toBeVisible();
+}
+
+/** Do descanso até o cardápio, comendo aqui (com a mesa) ou levando. */
 export async function irAoCardapio(page: Page, modo: "Comer aqui" | "Levar" = "Comer aqui") {
   await page.getByRole("button", { name: "Toque para começar o seu pedido" }).click();
-  await page.getByRole("button", { name: new RegExp(`^${modo}`) }).click();
+  if (modo === "Comer aqui") return comerAqui(page);
+  await page.getByRole("button", { name: /^Levar/ }).click();
   await expect(page.getByRole("navigation", { name: "Categorias" })).toBeVisible();
 }
 
@@ -38,10 +55,18 @@ export async function pedirUmCheddar(page: Page) {
   await expect(page.getByRole("heading", { level: 1, name: "Seu pedido" })).toBeVisible();
 }
 
-/** Pedido → nome (pula) → como pagar → Pix. */
-export async function irAoPix(page: Page) {
+/** Pedido → nome (pula) → mesa confirmada (só no Comer aqui, H90) → como pagar → Pix. */
+export async function irAoPix(page: Page, modo: "aqui" | "levar" = "aqui") {
   await page.getByRole("button", { name: "Continuar" }).click();
   await page.getByRole("button", { name: "Pular, só a senha" }).click();
+  if (modo === "aqui") await confirmarMesa(page);
   await page.getByRole("button", { name: /^Pix/ }).click();
   await expect(page.getByRole("heading", { name: "Pague com Pix" })).toBeVisible();
+}
+
+/** "Sua mesa: N. Está certo?" (H90): Sim. */
+export async function confirmarMesa(page: Page, numero = MESA_DOS_TESTES) {
+  await expect(page.getByRole("heading", { level: 1, name: `Sua mesa: ${numero}. Está certo?` })).toBeVisible();
+  await page.getByRole("button", { name: "Sim", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Como você quer pagar?" })).toBeVisible();
 }

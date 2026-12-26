@@ -85,7 +85,7 @@ async function pedirNaEntrega(browser: Browser): Promise<{ cliente: Page; pedido
   await expect(janela).toBeHidden();
   await page.getByTestId("barra-do-carrinho").click();
   await page.getByLabel("Bairro").selectOption({ label: "Centro (exemplo) (R$ 5,00)" });
-  await page.getByLabel("Rua").fill("Rua Fictícia do Pagar na Entrega");
+  await page.getByLabel("Rua", { exact: true }).fill("Rua Fictícia do Pagar na Entrega");
   await page.getByLabel("Número (ou S/N)").fill("12");
   await expect(page.getByText("Tudo certo com o pedido.")).toBeVisible();
   await page.getByTestId("pagar-com-na_entrega").check();
