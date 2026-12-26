@@ -538,3 +538,16 @@ export function descontoDaNotaFecha(nota: NotaParaEmitir): boolean {
  * máximo ... por volta").
  */
 export const TODA_A_FILA = 10_000;
+
+/** Conta as consultas que passam por este Banco (um plugin do Kysely vê cada consulta antes de ir ao PostgreSQL). */
+export function contadorDeConsultas(db: Banco): { banco: Banco; zerar: () => void; total: () => number } {
+  let n = 0;
+  const banco = db.withPlugin({
+    transformQuery: (a) => {
+      n++;
+      return a.node;
+    },
+    transformResult: async (a) => a.result,
+  });
+  return { banco, zerar: () => void (n = 0), total: () => n };
+}
