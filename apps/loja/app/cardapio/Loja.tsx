@@ -39,9 +39,11 @@ import type { ContaDoCliente } from "@erp/dominio/cliente-conta";
 import type { RespostaDoPagar } from "@erp/dominio/loja-pagamento";
 import { FORMAS_NA_ENTREGA, NOME_DA_FORMA_NA_ENTREGA, TROCO_MAXIMO_CENTAVOS, type FormaNaEntrega } from "@erp/dominio/entregas-na-entrega";
 import { MOTIVO_CARRINHO_ENCERRADO } from "@erp/dominio/loja-acompanhar";
+import { chamar } from "../entrar/chamar";
 import {
   anotarNoPagar,
-  chaveJaVirouPedido,
+  CARRINHO,
+  chaveDoPedidoComEstesItens,
   contaSaiuDoAparelho,
   enderecoDoConvidado,
   esquecerEnderecoDoConvidado,
@@ -62,7 +64,6 @@ import {
 } from "../meu-pedido/guardados";
 import { marcarCardapioDoAparelho, PAGAR_SEM_INTERNET, useSemInternet } from "../rede";
 
-const GUARDADO = "emotion-loja-carrinho-v1";
 const ESPERA_REVISAO_MS = 400;
 
 /** `para`: para quem é a linha quando a conta tem alergia (Clube, parte 5 da 0072, H32); sem ele, "para mim". */
@@ -77,7 +78,6 @@ type Cliente = { nome: string; telefone: string };
  */
 type Carrinho = { chave: string; montagem: string; linhas: Linha[]; receber: FormaDeReceber; bairroId: number | null; endereco: Endereco; cliente: Cliente; pagoCom?: string | null };
 type SituacaoDaConta = { conta: ContaDoCliente | null; entrarDisponivel: boolean };
-type Resposta<T> = { ok: boolean; status: number; dados?: T; mensagem: string; motivo?: string };
 
 const ENDERECO_VAZIO: Endereco = { rua: "", numero: "", complemento: "", referencia: "", cep: "" };
 /** A chave do carrinho é o segredo do pedido neste aparelho: sempre sorteada pelo gerador seguro do navegador. */
@@ -120,27 +120,17 @@ const clienteParaEnviar = (c: Cliente) => {
 const semAcento = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
 const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
-async function chamar<T>(url: string, corpo?: unknown): Promise<Resposta<T>> {
-  try {
-    const r = await fetch(url, corpo === undefined ? { cache: "no-store" } : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(corpo) });
-    const j = (await r.json().catch(() => ({}))) as { mensagem?: string; motivo?: string };
-    return { ok: r.ok, status: r.status, dados: r.ok ? (j as T) : undefined, mensagem: r.ok ? "" : (j.mensagem ?? "Algo deu errado. Tente de novo."), motivo: r.ok ? undefined : j.motivo };
-  } catch {
-    return { ok: false, status: 0, mensagem: "Sem conexão. Confira a internet e tente de novo." };
-  }
-}
-
 /** O carrinho guardado neste aparelho (só o formato esperado; o resto é descartado). Sem memória: começa vazio. */
 function lerGuardado(): Carrinho {
   try {
-    const bruto = JSON.parse(localStorage.getItem(GUARDADO) ?? "null") as (Partial<Carrinho> & { geracao?: unknown }) | null;
+    const bruto = JSON.parse(localStorage.getItem(CARRINHO) ?? "null") as (Partial<Carrinho> & { geracao?: unknown }) | null;
     if (!bruto || typeof bruto !== "object" || typeof bruto.chave !== "string" || !Array.isArray(bruto.linhas)) return carrinhoNovo();
     // Gravado numa geração antiga (uma aba de antes da saída da conta gravou junto com ela): descartado (PR 353, 2ª rodada)
     // e APAGADO do aparelho, porque traz o endereço, o nome e o telefone de quem saiu. A aba de antes grava assim quando a
     // subida da geração, feita em outra aba, ainda não tinha chegado a ela; logo depois a subida chega, ela recarrega e
     // esta leitura, ao abrir, tira o que ficou (teste de tela "a corrida do 'Sair'", que às vezes achava a rua no aparelho).
     if ((typeof bruto.geracao === "string" ? bruto.geracao : "0") !== geracaoAtual()) {
-      localStorage.removeItem(GUARDADO);
+      localStorage.removeItem(CARRINHO);
       return carrinhoNovo();
     }
     const linhas = bruto.linhas
@@ -177,18 +167,19 @@ function guardar(c: Carrinho) {
   if (!podeGravar()) return;
   try {
     // Com a geração desta aba: se outra aba subiu a geração entre a conferência e esta gravação, a leitura descarta.
-    localStorage.setItem(GUARDADO, JSON.stringify({ ...c, geracao: geracaoDaAba() }));
+    localStorage.setItem(CARRINHO, JSON.stringify({ ...c, geracao: geracaoDaAba() }));
   } catch {
     /* navegador sem memória (aba anônima): o carrinho vale só nesta visita */
   }
 }
 
 /**
- * O carrinho que outra aba gravou passa a ser o desta. Só a chave desta fica, se já virou pedido e o carrinho é o mesmo: tocar em
- * Pagar aqui devolve o pedido feito na outra aba, em vez de fazer um segundo.
+ * O carrinho que outra aba gravou passa a ser o desta. Só a chave desta fica, se o carrinho é o mesmo e foi com estes itens que ela
+ * virou pedido: tocar em Pagar aqui devolve o pedido feito na outra aba, em vez de fazer um segundo. A chave de um pedido com
+ * outros itens não fica: esconderia a do pedido que a outra aba está fazendo agora.
  */
 const deOutraAba = (daqui: Carrinho, guardado: Carrinho): Carrinho =>
-  mesmoCarrinho(daqui, guardado) && chaveJaVirouPedido(daqui.chave) ? { ...guardado, chave: daqui.chave } : guardado;
+  mesmoCarrinho(daqui, guardado) && chaveDoPedidoComEstesItens(daqui.chave, JSON.stringify(itensParaEnviar(daqui.linhas))) ? { ...guardado, chave: daqui.chave } : guardado;
 
 /** O carrinho sem os dados pessoais (endereço, nome, telefone): os itens e a chave ficam. */
 const semDadosPessoais = (c: Carrinho): Carrinho => ({ ...c, bairroId: null, endereco: { ...ENDERECO_VAZIO }, cliente: { nome: "", telefone: "" } });
@@ -1170,7 +1161,7 @@ export function Loja() {
               guardar(novo);
               setCarrinho(novo);
               try {
-                localStorage.removeItem(GUARDADO);
+                localStorage.removeItem(CARRINHO);
               } catch {
                 /* sem memória: nada guardado */
               }

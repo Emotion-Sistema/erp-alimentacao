@@ -503,6 +503,29 @@ test("duas abas: aumentar, diminuir e tocar em Pagar na outra devolve o MESMO pe
   }
 });
 
+test("duas abas depois de um pedido pago: a outra põe mais um item, esta paga, e o Pagar da outra devolve esse MESMO pedido", async ({ page }) => {
+  const { aba2, link } = await duasAbasComUmPedido(page);
+  await pagarPorFora(page, link);
+  await page.goto(URL_LOJA + "/cardapio");
+  await page.getByTestId("barra-do-carrinho").click();
+  // A outra aba, que ainda tem a chave do primeiro pedido, aumenta; esta acompanha e paga o carrinho maior.
+  const revisado = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/loja/revisar" && (r.request().postData() ?? "").includes('"quantidade":2'));
+  await aba2.getByRole("button", { name: "Aumentar Refrigerante lata" }).click();
+  await revisado;
+  await expect(page.getByText("Tudo certo com o pedido.")).toBeVisible();
+  await page.getByTestId("botao-pagar").click();
+  await expect(page).toHaveURL(/\/pedido\/[A-Za-z0-9_-]{43}$/);
+  await expect(page.getByTestId("situacao-do-pedido")).toHaveText("Aguardando o pagamento");
+  const pedidos = quantosPedidos();
+  await expect(aba2.getByText("Tudo certo com o pedido.")).toBeVisible();
+  await aba2.getByTestId("botao-pagar").click();
+  await expect(aba2).toHaveURL(/\/pedido\/[A-Za-z0-9_-]{43}$/);
+  await expect(aba2.getByTestId("situacao-do-pedido")).toHaveText("Aguardando o pagamento");
+  expect(quantosPedidos()).toBe(pedidos);
+  // Nenhum pedido fica sem pagar (a loja limita os abertos por endereço).
+  await pagarPorFora(page, page.url());
+});
+
 test("duas abas: na outra, os mesmos itens com outra forma de pagar são recusados (nenhum segundo pedido)", async ({ page }) => {
   const { aba2, pedidos } = await duasAbasComUmPedido(page);
   await aba2.getByTestId("pagar-com-cartao").check();

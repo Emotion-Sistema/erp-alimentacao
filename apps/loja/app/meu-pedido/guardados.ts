@@ -21,7 +21,7 @@ import { PREFIXO_DA_CHAVE_DO_CARRINHO, type PedidoDeNovo } from "@erp/dominio/lo
 import { esquecerAvisosDaConta, marcarGeracaoDosAvisos } from "./avisos";
 
 const CHAVE = "emotion-loja-pedidos-v1";
-/** O carrinho deste aparelho (o mesmo nome que a loja usa): itens, endereço, nome, telefone e a chave do carrinho. */
+/** O carrinho deste aparelho (o cardápio também lê e grava por este nome): itens, endereço, nome, telefone e a chave do carrinho. */
 export const CARRINHO = "emotion-loja-carrinho-v1";
 /** Os carrinhos que viraram pedido neste aparelho (sem itens, nome, telefone nem endereço). */
 const GERADOS = "emotion-loja-carrinhos-gerados-v1";
@@ -315,7 +315,8 @@ export async function anotarNoPagar(c: CarrinhoNoPagar): Promise<(r: { link: str
 
 /** O carrinho que virou pedido com esta chave (outra aba pode ainda estar com ela). */
 const daChave = (chave: string) => gerados().find((x) => x.link !== null && x.chave === resumoCurto(chave));
-export const chaveJaVirouPedido = (chave: string) => daChave(chave) !== undefined;
+/** Esta chave virou um pedido com estes mesmos itens. */
+export const chaveDoPedidoComEstesItens = (chave: string, itens: string) => daChave(chave)?.itens === resumoCurto(itens);
 /**
  * No toque em Pagar: esta chave já virou um pedido e os itens agora são outros, então o servidor recusaria ("já virou um pedido
  * com outros dados") e este precisa de outra. Com os MESMOS itens a chave fica, e o servidor decide: tudo igual devolve o mesmo
