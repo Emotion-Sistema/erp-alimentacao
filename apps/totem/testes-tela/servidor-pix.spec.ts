@@ -152,3 +152,17 @@ test("saiu do Pix pelo 'Trocar a forma de pagar': a cobrança é cancelada e aí
   await expect(page.locator(".pronto-info")).toContainText("Comer aqui");
   expect(s.cobrancas.map((c) => c.estado)).toEqual(["cancelado", "pago"]);
 });
+
+test("com o Pix aberto, um toque em 'Levar' que já vinha a caminho não troca nada (a trava não é só o botão desligado)", async ({ page }) => {
+  const s = new ServidorImitado(page);
+  await s.abrir();
+  await s.irAoPix();
+  // Chama a ação do botão direto, como um toque que passou antes de ele desligar.
+  await page.getByRole("button", { name: "Levar", exact: true }).evaluate((b) => {
+    const props = Object.entries(b).find(([k]) => k.startsWith("__reactProps"))![1] as { onClick: () => void };
+    props.onClick();
+  });
+  await s.passar(1_000);
+  await expect(page.getByRole("button", { name: "Levar", exact: true })).toBeVisible();
+  await expect(page.getByText("Agora é para comer aqui")).toHaveCount(0);
+});
