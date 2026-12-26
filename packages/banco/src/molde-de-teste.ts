@@ -1,11 +1,12 @@
-// O banco MOLDE dos testes de migração: um banco com todas as migrações aplicadas, que cada arquivo copia em vez de aplicar
-// tudo do zero de novo (medido em 26/12/2026: cerca de 2 s do zero, 0,1 s a cópia). A ida e a volta de cada migração
-// continuam com o executor de verdade; o banco de teste da suíte (scripts/testes-preparar.ts) continua feito do zero.
+// O banco MOLDE dos testes de migração e do banco só de um teste (comBancoSoDoTeste, packages/dominio/testes/apoio.ts): um
+// banco com todas as migrações aplicadas, que cada um copia em vez de aplicar tudo do zero de novo (medido em 26/12/2026:
+// cerca de 2 s do zero, 0,1 s a cópia). A ida e a volta de cada migração continuam com o executor de verdade; o banco de
+// teste da suíte (scripts/testes-preparar.ts) continua feito do zero.
 //
 // Regras do molde:
 //  - o nome vem do banco de teste da sessão (erp_x_teste -> erp_x_molde_teste): cada sessão tem o seu;
-//  - é feito na primeira vez que um arquivo pede a cópia, por recriarBancoDeTeste, e apagado no começo e no fim de cada
-//    rodada pelo globalSetup (quem não testa migração não paga por ele);
+//  - é feito na primeira vez que um teste pede a cópia, por recriarBancoDeTeste, e apagado no começo e no fim de cada
+//    rodada pelo globalSetup (quem não pede cópia não paga por ele);
 //  - traz no comentário do banco o resumo de todas as migrações, posto por último: molde feito pela metade ou de outra
 //    versão das migrações não serve e é refeito.
 import { createHash } from "node:crypto";
