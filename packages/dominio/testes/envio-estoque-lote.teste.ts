@@ -9,6 +9,7 @@ import { sql, type Banco } from "@erp/banco";
 import {
   abrirPedido,
   conferirEstoque,
+  consumoDaFicha,
   criarUsuario,
   cpfFicticio,
   definirLinhas,
@@ -23,6 +24,7 @@ import {
   salvarTipoDeProducao,
   SENHA_DE_TESTE,
 } from "../src/index";
+import { motorDoEstoque } from "../src/estoque";
 import { enviarRodadaNaTrx } from "../src/pedidos";
 import { atorDoCargo, bancoDeTeste, comBancoSoDoTeste } from "./apoio";
 
@@ -201,6 +203,48 @@ it("doze envios ao mesmo tempo, itens em ordens trocadas, saldo para oito: oito 
     expect(await contagem(banco)).toEqual(antes);
     expect(antes).toMatchObject({ tickets: 8 });
     expect(await conferirEstoque(banco)).toEqual([]);
+  }));
+
+it("preço já gravado no Pagar não muda no envio; ficha desligada vai sem baixa; cada ficha recusada diz o seu motivo", { timeout: 60_000 }, () =>
+  comBancoSoDoTeste(db, "lotefichas", async (banco) => {
+    const l = await loja(banco);
+    const a = await l.ingrediente("Alface", "em_uso 50 -");
+    const [boa, desligada, fora] = [await l.produto("Boa", { [a]: "5" }), await l.produto("Desligada", { [a]: "5" }), await l.produto("Fora", { [a]: "5" })];
+    const fichaDe = async (produtoId: number) => (await sql<{ id: number }>`SELECT id FROM ficha WHERE produto_id = ${produtoId}`.execute(banco)).rows[0]!.id;
+    const [fBoa, fDesligada, fFora] = [await fichaDe(boa), await fichaDe(desligada), await fichaDe(fora)];
+    await sql`UPDATE ficha SET ativo = false WHERE id = ${fDesligada}`.execute(banco);
+    const x = await l.comanda([boa, 2], [desligada, 1]);
+    await sql`UPDATE pedido_item SET unitario_centavos = 777, total_centavos = 1554, preco = '{"gravado":"no Pagar"}' WHERE rodada_id = ${x.rodadaId} AND produto_id = ${boa}`.execute(banco);
+    const r = await enviarRodada(banco, l.atendente, x);
+    expect((await sql`SELECT unitario_centavos, total_centavos, preco->>'gravado' AS gravado FROM pedido_item WHERE rodada_id = ${x.rodadaId} ORDER BY id`.execute(banco)).rows).toEqual([
+      { unitario_centavos: 777, total_centavos: 1554, gravado: "no Pagar" },
+      { unitario_centavos: 1000, total_centavos: 1000, gravado: null },
+    ]);
+    expect(r.semBaixa).toEqual([expect.objectContaining({ produtoId: desligada, motivo: "sem_ficha" })]);
+    expect(await l.linhas(r.movimentoId)).toEqual(["Alface cozinha em_uso -10"]);
+    // De uma em uma: a mesma recusa que o lote guarda para cada ficha.
+    await sql`UPDATE produto SET ativo = false WHERE id = ${fora}`.execute(banco);
+    expect((await consumoDaFicha(banco, fBoa)).consumo).toHaveLength(1);
+    await expect(consumoDaFicha(banco, fDesligada)).rejects.toMatchObject({ codigo: "conflito", message: "A ficha está desligada." });
+    await expect(consumoDaFicha(banco, fFora)).rejects.toMatchObject({ codigo: "conflito", message: "O item desta ficha saiu do cardápio." });
+    await expect(consumoDaFicha(banco, 2_000_000_000)).rejects.toMatchObject({ codigo: "nao_encontrado", message: "Ficha não encontrada." });
+  }));
+
+it("tirar de um pacote que não tem saldo é erro (não cria saldo nem grava linha)", { timeout: 60_000 }, () =>
+  comBancoSoDoTeste(db, "lotepacote", async (banco) => {
+    const l = await loja(banco);
+    const a = await l.ingrediente("Alface", "em_uso 50 -");
+    const lote = (await sql<{ id: number; item: number }>`SELECT o.id, o.item_id AS item FROM estoque_lote o JOIN estoque_item e ON e.id = o.item_id WHERE e.ingrediente_id = ${a}`.execute(banco)).rows[0]!;
+    const antes = await contagem(banco);
+    const m = motorDoEstoque;
+    const tirar = banco.transaction().execute(async (trx) => {
+      const itens = await m.travarItens(trx, [lote.item]);
+      const mov = await m.novoMovimento(trx, { tipo: "perda", autorId: l.gerente.usuarioId, motivo: "estragou" });
+      const lancamento = new m.Lancamento(trx, mov, itens);
+      await lancamento.mexer(lote.item, lote.id, "cozinha", "guardado", false, -10n);
+    });
+    await expect(tirar).rejects.toThrow("Saída de um saldo que não existe.");
+    expect(await contagem(banco)).toEqual(antes);
   }));
 
 it("as idas ao banco não crescem com o número de ingredientes nem de itens (o tempo com o estoque travado)", { timeout: 60_000 }, () =>
