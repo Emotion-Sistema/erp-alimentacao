@@ -29,13 +29,17 @@ import { filaNoCenario, lerCenario } from "./estimativa";
 import { usaMenuAgrupado } from "./menu-da-gestao";
 import { itensVendidos } from "./vendas-itens";
 import {
+  NOME_DA_ORIGEM_DO_PAINEL,
+  ORIGENS_DO_PAINEL,
   acaoDoDinheiro,
   acoesRapidasDoCargo,
   ehPeriodoDoPainel,
   periodosDoCargo,
   ticketMedio,
   type BarraDoPainel,
+  type LinhaDaOrigem,
   type NumeroComparado,
+  type OrigemDoPainel,
   type PainelDeHoje,
   type PendenciaDoPainel,
   type PeriodoDoPainel,
@@ -127,6 +131,7 @@ const series = (i: IntervalosDoPainel) =>
     ('anterior', ${i.antDe}::timestamptz, ${i.antAte}::timestamptz, ${i.antAteGrafico}::timestamptz)) AS s(serie, de, ate, ate_g)`;
 
 type Totais = { centavos: NumeroComparado; pedidos: NumeroComparado; pedidosSalao: NumeroComparado };
+type DaOrigem = { origem: OrigemDoPainel; centavos: number; pedidos: number };
 
 /**
  * Vendas do período e do anterior numa consulta só: os totais (valor, pedidos, pedidos do salão) e as somas
@@ -134,25 +139,39 @@ type Totais = { centavos: NumeroComparado; pedidos: NumeroComparado; pedidosSala
  * enviada no intervalo, preço aplicado, menos o que foi cancelado (somado uma vez por item; as mesmas linhas
  * que a conta do caixa soma). Pedido cancelado não entra.
  */
-async function vendasDoPeriodo(db: Banco, unidadeId: number, periodo: PeriodoDoPainel, i: IntervalosDoPainel): Promise<{ totais: Totais; grafico: NonNullable<PainelDeHoje["grafico"]> }> {
+async function vendasDoPeriodo(
+  db: Banco,
+  unidadeId: number,
+  periodo: PeriodoDoPainel,
+  i: IntervalosDoPainel,
+): Promise<{ totais: Totais; origens: DaOrigem[]; grafico: NonNullable<PainelDeHoje["grafico"]> }> {
   const porHora = periodo === "hoje" || periodo === "ontem";
   const balde = porHora
     ? sql`extract(hour FROM v.enviada_em AT TIME ZONE ${i.fuso})::int`
     : sql`((v.enviada_em AT TIME ZONE ${i.fuso})::date - (v.de AT TIME ZONE ${i.fuso})::date)::int`;
-  const r = await sql<{ serie: "atual" | "anterior"; b: number | null; centavos: string; pedidos: number; pedidos_salao: number }>`
+  const r = await sql<{ serie: "atual" | "anterior"; b: number | null; origem: OrigemDoPainel | null; centavos: string; pedidos: number; pedidos_salao: number }>`
     WITH v AS (
-      SELECT s.serie, s.de, s.ate, x.pedido_id, x.canal, x.enviada_em, x.valor
+      SELECT s.serie, s.de, s.ate, x.pedido_id, x.canal, x.origem, x.enviada_em, x.valor
       FROM ${series(i)} JOIN LATERAL (${itensVendidos(unidadeId, sql`s.de`, sql`s.ate_g`)}) x ON true
     )
-    SELECT t.serie, NULL::int AS b,
+    SELECT t.serie, NULL::int AS b, NULL::text AS origem,
       coalesce(sum(v.valor) FILTER (WHERE v.enviada_em < v.ate), 0)::text AS centavos,
       count(DISTINCT v.pedido_id) FILTER (WHERE v.enviada_em < v.ate)::int AS pedidos,
-      count(DISTINCT v.pedido_id) FILTER (WHERE v.enviada_em < v.ate AND v.canal = 'loja')::int AS pedidos_salao
+      -- O salão: o que a equipe lança no canal da loja; o totem, à parte (bloco "Por origem").
+      count(DISTINCT v.pedido_id) FILTER (WHERE v.enviada_em < v.ate AND v.canal = 'loja' AND v.origem <> 'totem')::int AS pedidos_salao
     FROM (VALUES ('atual'), ('anterior')) AS t(serie) LEFT JOIN v ON v.serie = t.serie
     GROUP BY t.serie
     UNION ALL
-    SELECT v.serie, ${balde}, sum(v.valor)::text, 0, 0 FROM v GROUP BY 1, 2`.execute(db);
-  const total = (serie: "atual" | "anterior") => r.rows.find((x) => x.serie === serie && x.b === null) ?? { centavos: "0", pedidos: 0, pedidos_salao: 0 };
+    SELECT v.serie, ${balde}, NULL, sum(v.valor)::text, 0, 0 FROM v GROUP BY 1, 2
+    UNION ALL
+    -- Por origem (só o período): o totem e o delivery à parte; mesa, balcão e retirada da equipe juntos.
+    SELECT v.serie, NULL, CASE WHEN v.origem IN ('totem', 'delivery') THEN v.origem ELSE 'loja' END, sum(v.valor)::text, count(DISTINCT v.pedido_id)::int, 0
+    FROM v WHERE v.serie = 'atual' AND v.enviada_em < v.ate GROUP BY 1, 3`.execute(db);
+  const total = (serie: "atual" | "anterior") => r.rows.find((x) => x.serie === serie && x.b === null && x.origem === null) ?? { centavos: "0", pedidos: 0, pedidos_salao: 0 };
+  const origens: DaOrigem[] = ORIGENS_DO_PAINEL.flatMap((o) => {
+    const x = r.rows.find((y) => y.origem === o);
+    return x ? [{ origem: o, centavos: Number(x.centavos), pedidos: x.pedidos }] : [];
+  });
   const a = total("atual");
   const b = total("anterior");
   const totais: Totais = {
@@ -171,7 +190,7 @@ async function vendasDoPeriodo(db: Banco, unidadeId: number, periodo: PeriodoDoP
     const barras: BarraDoPainel[] = [];
     for (let h = de; h <= ate; h++)
       barras.push({ rotulo: `${h}h`, atual: periodo === "hoje" && h > i.horaAgora ? null : valor("atual", h), anterior: valor("anterior", h) });
-    return { totais, grafico: { tipo: "hora", barras, ate: periodo === "hoje" ? i.ate.toISOString() : null } };
+    return { totais, origens, grafico: { tipo: "hora", barras, ate: periodo === "hoje" ? i.ate.toISOString() : null } };
   }
   const [ano, mes, dia] = i.diaDe.split("-").map(Number) as [number, number, number];
   const barras: BarraDoPainel[] = [];
@@ -179,7 +198,7 @@ async function vendasDoPeriodo(db: Banco, unidadeId: number, periodo: PeriodoDoP
     const d = new Date(Date.UTC(ano, mes - 1, dia + k));
     barras.push({ rotulo: periodo === "mes" ? String(d.getUTCDate()) : `${DIA_CURTO[d.getUTCDay()]} ${d.getUTCDate()}`, atual: valor("atual", k), anterior: valor("anterior", k) });
   }
-  return { totais, grafico: { tipo: "dia", barras, ate: i.ate.toISOString() } };
+  return { totais, origens, grafico: { tipo: "dia", barras, ate: i.ate.toISOString() } };
 }
 
 /**
@@ -393,6 +412,12 @@ export async function painelDeHoje(db: Banco, ator: Ator | null, dados: unknown 
         }
       : null;
   const pedidos = verPedidos && totais ? { ...(soSalao ? totais.pedidosSalao : totais.pedidos), soSalao } : null;
+  const origens =
+    vendasLidas && (verDinheiro || verPedidos)
+      ? vendasLidas.origens
+          .filter((o) => !soSalao || o.origem !== "delivery")
+          .map((o): LinhaDaOrigem => ({ origem: o.origem, nome: NOME_DA_ORIGEM_DO_PAINEL[o.origem], pedidos: verPedidos ? o.pedidos : null, valorCentavos: verDinheiro ? o.centavos : null }))
+      : null;
   const aVenda = linhasDeVenda
     ? {
         aVenda: linhasDeVenda.filter((l) => vendavel(l.situacao)).length,
@@ -412,6 +437,7 @@ export async function painelDeHoje(db: Banco, ator: Ator | null, dados: unknown 
     comparacao: periodo === "hoje" || periodo === "ontem" ? diaPassado(i.dowAnterior) : periodo === "7dias" ? "7 dias antes" : "mês passado",
     vendas,
     pedidos,
+    origens,
     preparo,
     aVenda,
     grafico: verDinheiro && vendasLidas ? vendasLidas.grafico : null,

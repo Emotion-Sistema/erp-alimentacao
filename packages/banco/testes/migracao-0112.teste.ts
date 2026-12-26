@@ -7,7 +7,8 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
-import { migrar, recriarBancoDeTeste, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { migrar, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { copiarDoMolde } from "../src/molde-de-teste";
 
 const URL_TESTE = urlDoBancoDeTeste();
 const URL = (() => {
@@ -33,7 +34,7 @@ beforeAll(async () => {
   } finally {
     await base.end();
   }
-  await recriarBancoDeTeste(URL);
+  await copiarDoMolde(URL);
   // As migrações de depois desta voltam primeiro; depois a própria 0112 (a ida do teste a aplica de novo).
   for (let v = await reverterUltima(URL, calado); v !== "0112"; v = await reverterUltima(URL, calado)) {
     expect(v !== null && v > "0112").toBe(true);
