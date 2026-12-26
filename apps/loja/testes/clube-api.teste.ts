@@ -17,7 +17,7 @@ import {
   VERSAO_DO_ACEITE_DO_CLUBE,
   type Ator,
 } from "@erp/dominio";
-import { atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, naMesmaJanela, prepararDados, telefoneDeTeste } from "../../../packages/dominio/testes/apoio";
+import { atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, naMesmaJanela, pedidoPagoDeTeste, prepararDados, telefoneDeTeste } from "../../../packages/dominio/testes/apoio";
 import * as conta from "../src/servidor/conta";
 
 let db: Banco;
@@ -145,6 +145,9 @@ describe("API do Clube na conta", () => {
     try {
       const cookie = await entrarPelaApi();
       expect((await agir("clube-entrar", { cookie, corpo: cadastro(cpfFicticio(), { nascimento: `1980-${hoje}` }) })).status).toBe(200);
+      // 1 pedido pago (a regra da 0137): a conta do cookie, pelo resumo da sessão (só no banco de teste).
+      const contaDoCookie = (await sql<{ c: number }>`SELECT conta_id AS c FROM cliente_sessao WHERE resumo = sha256(convert_to(${cookie.split("=")[1]!}, 'UTF8'))`.execute(db)).rows[0]!.c;
+      await pedidoPagoDeTeste(db, contaDoCookie);
       const v = await (await conta.verConta(req("/api/loja/conta", { metodo: "GET", cookie }))).json();
       expect(v.conta.clube.cortesia).toMatchObject({ pontos: 15 });
       expect((await agir("clube-cortesia", { cookie, corpo: {}, origem: null })).status).toBe(403);

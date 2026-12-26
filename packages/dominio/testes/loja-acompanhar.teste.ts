@@ -16,7 +16,16 @@ import {
   passoNaEntrega,
   sairComASaida,
   abrirRetiradas,
+  anonimizarPedidosDaLoja,
   apagarContaDoCliente,
+  clubeDaConta,
+  CORTESIA_SEM_PEDIDO_PAGO,
+  cpfFicticio,
+  entrarNoClube,
+  pedirCortesiaDeAniversario,
+  salvarPresente,
+  salvarRegrasDoClube,
+  VERSAO_DO_ACEITE_DO_CLUBE,
   CARRINHO_JA_VIROU_PEDIDO,
   PAGAR_REPETIDO_DIFERENTE,
   resumoDaChaveDoCarrinho,
@@ -69,7 +78,7 @@ import {
   type ProvedorPix,
 } from "../src/index";
 import { entrarNaEstacao } from "../src/estacao";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, conferenciaDoWorker, bancoDeTeste, prepararDados, TODA_A_FILA } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, complementoDeTeste, conferenciaDoWorker, bancoDeTeste, prepararDados, TODA_A_FILA } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -685,6 +694,182 @@ describe("a conta do cliente e a exclusão a pedido (LGPD)", () => {
     expect(await pedidosDaConta(loja, eu.contaId)).toEqual([]);
     // O pedido continua na cozinha (a exclusão apaga dados pessoais, não o pedido).
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM producao_ticket t JOIN pedido_rodada r ON r.id = t.rodada_id WHERE r.pedido_id = ${p.pedidoId}`.execute(db)).rows[0]!.n).toBe(1);
+  });
+});
+
+// ---------------------------------------------------------------- LGPD e aniversário (migração 0137)
+
+/** Leva o pedido de retirada até o fim (Pronto na cozinha, Peguei e Entregue do atendente): pago e entregue, fechado. */
+async function concluirRetirada(pedidoId: number) {
+  for (const para of ["fila", "preparo", "pronto"] as const) await tocar(pedidoId, para);
+  const r = await retiradaDe(pedidoId);
+  await pegarRetirada(db, atendente, { retiradaId: r });
+  await entregarRetirada(db, atendente, { retiradaId: r });
+  expect((await sql<{ s: string }>`SELECT situacao AS s FROM pedido_fim WHERE pedido_id = ${pedidoId}`.execute(db)).rows[0]?.s).toBe("fechado");
+}
+/** Leva o pedido de entrega até o fim (o motoboy entrega com o código). */
+async function concluirEntrega(p: { pedidoId: number; segredo: string }) {
+  await tocar(p.pedidoId, "pronto");
+  const r = await retiradaDe(p.pedidoId);
+  await pegarRetirada(db, atendente, { retiradaId: r });
+  await entregarRetirada(db, atendente, { retiradaId: r });
+  const { saidaId } = await montarSaida(db, caixa, { motoboyId: motoboy.usuarioId, pedidoIds: [p.pedidoId] });
+  await aceitarSaida(db, motoboy, { saidaId });
+  await sairComASaida(db, motoboy, { saidaId });
+  const entregaId = (await sql<{ id: number }>`SELECT id FROM entrega WHERE pedido_id = ${p.pedidoId}`.execute(db)).rows[0]!.id;
+  await passoNaEntrega(db, motoboy, { entregaId, passo: "entregue", codigo: (await verAcomp(p.segredo)).codigoDeEntrega!, chave: randomUUID() });
+  expect((await sql<{ s: string }>`SELECT situacao AS s FROM pedido_fim WHERE pedido_id = ${p.pedidoId}`.execute(db)).rows[0]?.s).toBe("fechado");
+}
+/** O contato do pedido e o nome no pedido, como estão no banco. */
+const contatoDoPedido = async (pedidoId: number) =>
+  (
+    await sql<{ nome: string; telefone: string | null; endereco: unknown; anonimizado: boolean; pedido_nome: string | null; itens: number; total: number }>`
+      SELECT k.nome, k.telefone, k.endereco, k.anonimizado_em IS NOT NULL AS anonimizado, p.nome AS pedido_nome,
+        (SELECT count(*)::int FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id WHERE r.pedido_id = p.id) AS itens, o.total_centavos AS total
+      FROM loja_pedido o JOIN loja_pedido_contato k ON k.loja_pedido_id = o.id JOIN pedido p ON p.id = o.pedido_id WHERE o.pedido_id = ${pedidoId}`.execute(db)
+  ).rows[0]!;
+const SEM_CONTATO = { nome: "Cliente", telefone: null, endereco: null, anonimizado: true, pedido_nome: "Cliente" };
+/** Recua o fim do pedido (só no banco de teste, sem os gatilhos), para o prazo de 90 dias. */
+async function recuarOFim(pedidoId: number, dias: number) {
+  await db.transaction().execute(async (trx) => {
+    await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+    await sql`UPDATE pedido_fim SET em = now() - make_interval(days => ${dias}) WHERE pedido_id = ${pedidoId}`.execute(trx);
+  });
+}
+
+describe("LGPD (decisão do responsável, 26/12/2026; Portão 3, M3): o contato dos pedidos sai", () => {
+  it("excluir a conta: os pedidos concluídos ficam na hora com 'Cliente', sem telefone e sem endereço; o em andamento, quando conclui (o worker); itens e valores ficam", async () => {
+    const eu = await novaConta();
+    const entregue = await pagarEConfirmar({ receber: "entrega", itens: [{ produtoId: burger, quantidade: 1 }], contaId: eu.contaId, segredoDaConta: eu.segredo });
+    await concluirEntrega(entregue);
+    const andando = await pagarEConfirmar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1 }], contaId: eu.contaId, segredoDaConta: eu.segredo });
+    // De outra pessoa (convidado), concluído agora: não é tocado.
+    const outro = await pagarEConfirmar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1 }], nomeDoCliente: "Otávio Convidado" });
+    await concluirRetirada(outro.pedidoId);
+    const antes = await contatoDoPedido(entregue.pedidoId);
+    expect(antes).toMatchObject({ telefone: expect.stringMatching(/^\d{10,11}$/), anonimizado: false });
+    expect(antes.endereco).not.toBeNull();
+    await apagarContaDoCliente(loja, eu.segredo, { confirmar: true });
+    // O concluído: na hora. Os itens e o valor ficam (histórico, fiscal).
+    expect(await contatoDoPedido(entregue.pedidoId)).toEqual({ ...SEM_CONTATO, itens: antes.itens, total: antes.total });
+    // O em andamento: a cozinha e o atendente ainda precisam do contato.
+    expect(await contatoDoPedido(andando.pedidoId)).toMatchObject({ anonimizado: false, nome: "Bruna Cliente", pedido_nome: "Bruna Cliente" });
+    await anonimizarPedidosDaLoja(conferente);
+    expect((await contatoDoPedido(andando.pedidoId)).anonimizado).toBe(false);
+    // Concluiu: a próxima volta do worker tira o contato.
+    await concluirRetirada(andando.pedidoId);
+    expect(await anonimizarPedidosDaLoja(conferente)).toBeGreaterThanOrEqual(1);
+    expect(await contatoDoPedido(andando.pedidoId)).toMatchObject(SEM_CONTATO);
+    // O de outra pessoa continua como estava.
+    expect(await contatoDoPedido(outro.pedidoId)).toMatchObject({ nome: "Otávio Convidado", anonimizado: false });
+    // O telefone da conta apagada não sobrou em nenhum contato de pedido.
+    const sobrou = await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido_contato WHERE telefone = ${antes.telefone}`.execute(db);
+    expect(sobrou.rows[0]!.n).toBe(0);
+  });
+
+  it("pedido sem conta: 90 dias depois de concluído (não antes); o da conta que continua existindo, nunca", async () => {
+    const convidado = await pagarEConfirmar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1 }], nomeDoCliente: "Gustavo Convidado Antigo" });
+    await concluirRetirada(convidado.pedidoId);
+    const viva = await novaConta();
+    const daConta = await pagarEConfirmar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1 }], contaId: viva.contaId, segredoDaConta: viva.segredo });
+    await concluirRetirada(daConta.pedidoId);
+    // Sem fim não conta: um pedido de convidado parado (pago, sem concluir) com 200 dias de criado também fica.
+    const parado = await pagarEConfirmar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1 }], nomeDoCliente: "Paulo Parado" });
+    await anonimizarPedidosDaLoja(conferente);
+    expect((await contatoDoPedido(convidado.pedidoId)).anonimizado).toBe(false);
+    for (const p of [convidado, daConta]) await recuarOFim(p.pedidoId, 89);
+    await anonimizarPedidosDaLoja(conferente);
+    expect((await contatoDoPedido(convidado.pedidoId)).anonimizado).toBe(false);
+    for (const p of [convidado, daConta]) await recuarOFim(p.pedidoId, 91);
+    expect(await anonimizarPedidosDaLoja(conferente)).toBeGreaterThanOrEqual(1);
+    expect(await contatoDoPedido(convidado.pedidoId)).toMatchObject(SEM_CONTATO);
+    expect(await contatoDoPedido(daConta.pedidoId)).toMatchObject({ anonimizado: false, nome: "Bruna Cliente" });
+    expect(await contatoDoPedido(parado.pedidoId)).toMatchObject({ anonimizado: false, nome: "Paulo Parado" });
+    // A segunda volta não acha mais nada deles (uma vez só).
+    const de = (await sql<{ em: Date }>`SELECT k.anonimizado_em AS em FROM loja_pedido o JOIN loja_pedido_contato k ON k.loja_pedido_id = o.id WHERE o.pedido_id = ${convidado.pedidoId}`.execute(db)).rows[0]!.em;
+    await anonimizarPedidosDaLoja(conferente);
+    expect((await sql<{ em: Date }>`SELECT k.anonimizado_em AS em FROM loja_pedido o JOIN loja_pedido_contato k ON k.loja_pedido_id = o.id WHERE o.pedido_id = ${convidado.pedidoId}`.execute(db)).rows[0]!.em).toEqual(de);
+  });
+
+  it("o banco só deixa tirar o contato de quem pode, por qualquer papel: nem trocar, nem antes do prazo, nem duas vezes, nem apagar", async () => {
+    const app = await bancoDoPapel(db, "erp_app");
+    try {
+      const vivo = await pagarEConfirmar({ receber: "entrega", itens: [{ produtoId: burger, quantidade: 1 }], nomeDoCliente: "Rita Viva" });
+      await concluirEntrega(vivo);
+      const lp = (await sql<{ id: number }>`SELECT id FROM loja_pedido WHERE pedido_id = ${vivo.pedidoId}`.execute(db)).rows[0]!.id;
+      const anonimizarDireto = sql`UPDATE loja_pedido_contato SET nome = 'Cliente', telefone = NULL, endereco = NULL, anonimizado_em = now() WHERE loja_pedido_id = ${lp}`;
+      // Antes do prazo: recusado para o dono das tabelas e para a gestão (que tem UPDATE).
+      for (const b of [db, app]) await expect(anonimizarDireto.execute(b)).rejects.toThrow(/só de inserção/);
+      for (const b of [db, app]) await expect(sql`UPDATE pedido SET nome = 'Cliente' WHERE id = ${vivo.pedidoId}`.execute(b)).rejects.toThrow(/não pode ser alterado/);
+      // A loja nem tem a permissão; e a função da exclusão recusa conta viva.
+      await expect(anonimizarDireto.execute(loja)).rejects.toThrow(/permission denied|permissão negada/);
+      const viva = await novaConta();
+      await expect(sql`SELECT loja_conta_anonimizar_pedidos(${viva.contaId})`.execute(loja)).rejects.toThrow(/conta apagada/);
+      // A gestão não roda a volta do worker; o worker não roda a da exclusão.
+      await expect(sql`SELECT loja_pedidos_anonimizar(10)`.execute(app)).rejects.toThrow(/permission denied|permissão negada/);
+      await expect(sql`SELECT loja_conta_anonimizar_pedidos(${viva.contaId})`.execute(conferente)).rejects.toThrow(/permission denied|permissão negada/);
+      // No prazo: trocar por outro dado, ou só parte, continua recusado; mudar outra coluna do pedido também.
+      await recuarOFim(vivo.pedidoId, 91);
+      for (const troca of [
+        sql`UPDATE loja_pedido_contato SET nome = 'Outra Pessoa', telefone = NULL, endereco = NULL, anonimizado_em = now() WHERE loja_pedido_id = ${lp}`,
+        sql`UPDATE loja_pedido_contato SET nome = 'Cliente', telefone = '32999990000', endereco = NULL, anonimizado_em = now() WHERE loja_pedido_id = ${lp}`,
+        sql`UPDATE loja_pedido_contato SET nome = 'Cliente', telefone = NULL, endereco = NULL WHERE loja_pedido_id = ${lp}`,
+        sql`DELETE FROM loja_pedido_contato WHERE loja_pedido_id = ${lp}`,
+      ])
+        await expect(troca.execute(db)).rejects.toThrow(/só de inserção|check constraint|viola/);
+      await expect(sql`UPDATE pedido SET nome = 'Cliente', tipo = 'balcao' WHERE id = ${vivo.pedidoId}`.execute(db)).rejects.toThrow(/não pode ser alterado/);
+      await expect(sql`UPDATE pedido SET nome = 'Outro Nome' WHERE id = ${vivo.pedidoId}`.execute(db)).rejects.toThrow(/não pode ser alterado/);
+      // A troca certa passa (a hora é a do banco); depois, nada muda de novo (nem anonimizar outra vez).
+      await anonimizarDireto.execute(db);
+      expect(await contatoDoPedido(vivo.pedidoId)).toMatchObject({ nome: "Cliente", telefone: null, endereco: null, anonimizado: true });
+      await expect(anonimizarDireto.execute(db)).rejects.toThrow(/só de inserção/);
+      await expect(sql`DELETE FROM loja_pedido_contato WHERE loja_pedido_id = ${lp}`.execute(db)).rejects.toThrow(/só de inserção/);
+    } finally {
+      await app.destroy();
+    }
+  });
+});
+
+describe("aniversário (decisão do responsável, 26/12/2026; Portão 3, M4): o presente só com pelo menos 1 pedido pago", () => {
+  it("sem pedido pago, a cortesia não aparece nem entra (pela loja e direto no banco); pago mas não concluído, também não; com o pedido fechado, entra", async () => {
+    const hoje = (await sql<{ d: string }>`SELECT to_char(hoje_na_loja(), 'MM-DD') AS d`.execute(db)).rows[0]!.d;
+    const TODO_DIA = [1, 2, 3, 4, 5, 6, 7].map((dia) => ({ dia, modo: "todo_horario", inicio: null, fim: null }));
+    const REGRAS_DO_CLUBE = { ligado: true, descontoPb: 0, todasAsCategorias: true, categorias: [], tetoDescontoCentavos: null, pontosPorReal: 0, pontosValidadeMeses: 12, horarios: TODO_DIA };
+    await salvarRegrasDoClube(db, gerente, REGRAS_DO_CLUBE);
+    await salvarPresente(db, gerente, { tipo: "aniversario", ligado: true, beneficio: "pontos", valor: 33, validadeDias: 10 });
+    try {
+      const m = await novaConta();
+      await entrarNoClube(loja, m.segredo, { cpf: cpfFicticio(), nascimento: `1990-${hoje}`, cep: "36010010", endereco: { rua: "Rua do Aniversário", numero: "7", complemento: complementoDeTeste(), bairro: "Centro", cidade: "Juiz de Fora", uf: "MG" }, aceites: { clube: VERSAO_DO_ACEITE_DO_CLUBE } }, { ip: `198.51.100.${(n % 200) + 20}` });
+      const presentes = async () => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM clube_ponto_movimento WHERE conta_id = ${m.contaId} AND presente = 'aniversario'`.execute(db)).rows[0]!.n;
+      const sessao = { contaId: m.contaId, segredo: m.segredo };
+      // Sem pedido nenhum: nem aparece, nem entra (a loja recebe a resposta certa; o banco recusa por qualquer caminho).
+      expect((await clubeDaConta(loja, sessao)).cortesia).toBeNull();
+      expect((await erroDe(pedirCortesiaDeAniversario(loja, m.segredo, {}))).message).toBe(CORTESIA_SEM_PEDIDO_PAGO);
+      expect((await sql<{ r: string }>`SELECT clube_cortesia_pedir(${m.contaId}) AS r`.execute(loja)).rows[0]!.r).toBe("sem_pedido_pago");
+      // A função que grava o presente confere sozinha também (o mesmo caminho da cortesia pedida, com a marca dela ligada).
+      const direto = await db.transaction().execute(async (trx) => {
+        await sql`SELECT set_config('erp.clube_cortesia_pedida', ${String(m.contaId)}, true)`.execute(trx);
+        return (await sql<{ r: boolean }>`SELECT clube_presente_aniversario(${m.contaId}) AS r`.execute(trx)).rows[0]!.r;
+      });
+      expect(direto).toBe(false);
+      expect(await presentes()).toBe(0);
+      // Pago (o Pix confirmado) mas ainda não concluído: não conta.
+      const p = await pagarEConfirmar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1 }], contaId: m.contaId, segredoDaConta: m.segredo });
+      expect((await clubeDaConta(loja, sessao)).cortesia).toBeNull();
+      expect((await erroDe(pedirCortesiaDeAniversario(loja, m.segredo, {}))).message).toBe(CORTESIA_SEM_PEDIDO_PAGO);
+      // O pedido fechou (pago e entregue): a cortesia aparece e entra, uma vez.
+      await concluirRetirada(p.pedidoId);
+      expect((await clubeDaConta(loja, sessao)).cortesia).toMatchObject({ pontos: 33 });
+      await pedirCortesiaDeAniversario(loja, m.segredo, {});
+      expect(await presentes()).toBe(1);
+      // O pedido de OUTRA conta não serve: outro membro, sem pedido, continua sem.
+      const outra = await novaConta();
+      await entrarNoClube(loja, outra.segredo, { cpf: cpfFicticio(), nascimento: `1991-${hoje}`, cep: "36010010", endereco: { rua: "Rua do Outro Aniversário", numero: "8", complemento: complementoDeTeste(), bairro: "Centro", cidade: "Juiz de Fora", uf: "MG" }, aceites: { clube: VERSAO_DO_ACEITE_DO_CLUBE } }, { ip: `198.51.100.${(n % 200) + 21}` });
+      expect((await erroDe(pedirCortesiaDeAniversario(loja, outra.segredo, {}))).message).toBe(CORTESIA_SEM_PEDIDO_PAGO);
+    } finally {
+      await salvarPresente(db, gerente, { tipo: "aniversario", ligado: false, beneficio: "pontos", valor: 1, validadeDias: 30 });
+      await salvarRegrasDoClube(db, gerente, { ...REGRAS_DO_CLUBE, ligado: false });
+    }
   });
 });
 

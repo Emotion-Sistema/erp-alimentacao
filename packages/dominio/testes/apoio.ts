@@ -589,3 +589,21 @@ export async function sessaoDeTeste(db: Banco, contaId: number): Promise<string>
   await sql`INSERT INTO cliente_sessao (conta_id, resumo, expira_em) VALUES (${contaId}, ${createHash("sha256").update(segredo, "utf8").digest()}, now() + interval '1 day')`.execute(db);
   return segredo;
 }
+
+/**
+ * Um pedido PAGO e encerrado (fechado) da conta, só para o teste: a comanda em que ela estava identificada, gravada direto no
+ * banco (sem os gatilhos, como os outros ajustes de relógio daqui). Desde a 0137 (decisão do responsável de 26/12/2026) o
+ * presente de aniversário do Clube só vale com pelo menos 1 pedido pago; os testes do aniversário que não são sobre essa regra
+ * usam isto para cumprir a condição. A regra em si tem os próprios testes, com pedidos de verdade (clube-premios.teste.ts).
+ */
+export async function pedidoPagoDeTeste(db: Banco, contaId: number): Promise<number> {
+  if (!/_teste(\?|$)/.test(urlDoBancoDeTeste())) throw new Error("Só no banco de teste.");
+  return db.transaction().execute(async (trx) => {
+    await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+    const u = (await sql<{ unidade: number; usuario: number }>`SELECT (SELECT id FROM unidade ORDER BY id LIMIT 1) AS unidade, (SELECT id FROM usuario ORDER BY id LIMIT 1) AS usuario`.execute(trx)).rows[0]!;
+    const pedidoId = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, aberto_por) VALUES (${u.unidade}, 'balcao', ${u.usuario}) RETURNING id`.execute(trx)).rows[0]!.id;
+    await sql`INSERT INTO pedido_clube (pedido_id, conta_id, por, origem, ganha_pontos) VALUES (${pedidoId}, ${contaId}, ${u.usuario}, 'app', false)`.execute(trx);
+    await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${pedidoId}, 'fechado', ${u.usuario})`.execute(trx);
+    return pedidoId;
+  });
+}

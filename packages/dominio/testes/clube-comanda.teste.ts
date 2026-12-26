@@ -79,7 +79,7 @@ import {
   VERSAO_DO_ACEITE_DO_CLUBE,
   type Ator,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, naMesmaJanela, prepararDados, telefoneDeTeste } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, naMesmaJanela, prepararDados, telefoneDeTeste, pedidoPagoDeTeste } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -772,6 +772,7 @@ describe("a cortesia de aniversário na comanda (H73)", () => {
     const fora = await membro();
     await nascimento(m.contaId, -2);
     await nascimento(fora.contaId, 20);
+    for (const c of [m, fora]) await pedidoPagoDeTeste(db, c.contaId);
     const pedidoId = await identificada(m);
     expect((await verClubeNaComanda(app, atendente, pedidoId))?.cortesia).toEqual({ pontos: 50, ate: await diaDaLoja(4) });
     await pedirCortesiaNaComanda(app, atendente, { pedidoId });
@@ -1000,6 +1001,7 @@ describe("revisão do PR 408", () => {
           await sql`SET LOCAL session_replication_role = replica`.execute(trx);
           await sql`UPDATE clube_membro_dados SET nascimento = ${`1988-${(await diaDaLoja(-1)).slice(5)}`}::date WHERE conta_id = ${m.contaId}`.execute(trx);
         });
+        await pedidoPagoDeTeste(db, m.contaId);
         const pedidoId = await identificada(m);
         const r = await Promise.allSettled([pedirCortesiaDeAniversario(loja, m.segredo, {}), pedirCortesiaNaComanda(app, atendente, { pedidoId })]);
         expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);

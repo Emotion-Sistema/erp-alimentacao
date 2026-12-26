@@ -47,7 +47,7 @@ import { emissorFiscalDoAmbiente, rodarFiscal } from "@erp/dominio";
 import { BATIDA_A_CADA_MS, baterCoracao, PROCESSO_WORKER } from "@erp/dominio";
 import { conferirTreinoAoLigar } from "@erp/dominio";
 import { vigiarSinalDosTotens } from "@erp/dominio";
-import { conferirPagamentosOnline, conferirPagamentosPedidos, limparDadosCurtosDaLoja, limparTetoDoOrcamento, marcarCodigosDaLojaVencidos, processarDevolucoesOnline, provedorCartaoDoAmbiente, rodarCadaTarefa, tarefasDoClubeNoWorker } from "@erp/dominio";
+import { anonimizarPedidosDaLoja, conferirPagamentosOnline, conferirPagamentosPedidos, limparDadosCurtosDaLoja, limparTetoDoOrcamento, marcarCodigosDaLojaVencidos, processarDevolucoesOnline, provedorCartaoDoAmbiente, rodarCadaTarefa, tarefasDoClubeNoWorker } from "@erp/dominio";
 import { chavesDoWebPush } from "@erp/dominio";
 import { rodarOfertasDoClube } from "@erp/dominio/clube-avisos-envio";
 import { rodarAvisosDaLoja } from "@erp/dominio/loja-avisos-envio";
@@ -413,7 +413,8 @@ voltaDoFiscal();
 const relogioDoFiscal = setInterval(voltaDoFiscal, FISCAL_A_CADA_MS);
 
 // Loja online (E26 parte 2, decisão 0053, LGPD): limpeza curta a cada hora (e ao subir), mesmo sem movimento na loja:
-// códigos de entrada com mais de um dia e contagens de tentativas com mais de 2 dias. Erro não para o worker.
+// códigos de entrada com mais de um dia e contagens de tentativas com mais de 2 dias; e o contato dos pedidos que já podem
+// ficar sem ele (conta apagada, ou sem conta e concluído há 90 dias). Erro não para o worker.
 const LIMPEZA_DA_LOJA_A_CADA_MS = 60 * 60 * 1000;
 let limpezaEmAndamento: Promise<void> | null = null;
 function voltaDaLimpezaDaLoja() {
@@ -421,6 +422,12 @@ function voltaDaLimpezaDaLoja() {
   limpezaEmAndamento = limparDadosCurtosDaLoja(db)
     .then((r) => {
       if (r.codigos + r.tentativas > 0) log("info", "limpeza curta da loja online", r);
+    })
+    // LGPD (decisão do responsável, 26/12/2026): os pedidos da conta apagada que concluíram e os sem conta concluídos há 90
+    // dias ficam com o nome "Cliente", sem telefone e sem endereço. Só o número no registro.
+    .then(() => anonimizarPedidosDaLoja(db))
+    .then((n) => {
+      if (n > 0) log("info", "pedidos online sem o contato (LGPD)", { pedidos: n });
     })
     .catch((erro: unknown) => log("erro", "falha na limpeza curta da loja online", { erro: erro instanceof Error ? erro.message : String(erro) }))
     .finally(() => (limpezaEmAndamento = null));

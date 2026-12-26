@@ -495,7 +495,7 @@ export async function minhasEntregas(db: Banco, ator: Ator | null): Promise<Minh
   const [itens, contatos, confirmacoes, naEntrega, recebidos] = await Promise.all([
     itensDosPedidos(db, ids),
     ids.length
-      ? sql<{ pedido_id: number; nome: string; telefone: string; endereco: Record<string, string | undefined> | null; bairro: string }>`
+      ? sql<{ pedido_id: number; nome: string; telefone: string | null; endereco: Record<string, string | undefined> | null; bairro: string }>`
           SELECT o.pedido_id, c.nome, c.telefone, c.endereco,
             coalesce((SELECT v.nome FROM loja_online_bairro_versao v WHERE v.bairro_id = o.bairro_id AND v.em <= o.criado_em ORDER BY v.id DESC LIMIT 1),
                      (SELECT v.nome FROM loja_online_bairro_versao v WHERE v.bairro_id = o.bairro_id ORDER BY v.id DESC LIMIT 1)) AS bairro

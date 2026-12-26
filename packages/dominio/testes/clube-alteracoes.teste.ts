@@ -45,7 +45,7 @@ import {
   VERSAO_DO_ACEITE_DO_CLUBE,
   type Ator,
 } from "../src/index";
-import { atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, prepararDados, telefoneDeTeste } from "./apoio";
+import { atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, prepararDados, telefoneDeTeste, pedidoPagoDeTeste } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -171,6 +171,7 @@ describe("a troca que colide entra na lista (responsável, 24/12/2026)", () => {
     await salvarPresente(db, socio, { tipo: "aniversario", ligado: true, beneficio: "pontos", valor: 40, validadeDias: 30 });
     const a = await membro({ ...cadastroUnico(), nascimento: await nascidoHoje() });
     const b = await membro({ ...cadastroUnico(), nascimento: a.cad.nascimento });
+    await pedidoPagoDeTeste(db, b.contaId);
     await pedirCortesiaDeAniversario(loja, b.segredo, {});
     expect(await saldo(b.contaId)).toBe(40);
     const antes = await movimentos(b.contaId);
@@ -314,6 +315,7 @@ describe("a conferência na gestão", () => {
     try {
       const a = await membro({ ...cadastroUnico(), nascimento: await nascidoHoje() });
       const b = await membro({ ...cadastroUnico(), nascimento: a.cad.nascimento });
+      await pedidoPagoDeTeste(db, b.contaId);
       await pedirCortesiaDeAniversario(loja, b.segredo, {});
       await mudarEndereco(b, a.cad.endereco);
       await mudarTelefone(b, a.telefone);

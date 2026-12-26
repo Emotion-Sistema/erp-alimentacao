@@ -384,3 +384,44 @@ Fatos:
   - o cardápio sem conexão (o cache só com o cardápio e os arquivos, numa versão só).
 - `apps/gestao/testes-tela/convenios.spec.ts`: pedidos de vínculo (aguardando com o e-mail mascarado; aprovar só com o
   código informado; recusar; desfazer com autor).
+
+## O contato dos pedidos online depois da exclusão e do prazo (decisão do responsável, 26/12/2026; migração 0137)
+
+**Problema (Portão 3, revisão A, M3).** "Apagar a conta" apagava os dados da conta, mas o nome, o telefone e o endereço
+continuavam em cada pedido online dela (`loja_pedido_contato` e `pedido.nome`). O texto do aceite promete "os dados e os
+vínculos somem". Os pedidos de convidado não tinham prazo nenhum.
+
+**Decisão do responsável ("já fazer").** Os pedidos ficam com o nome **"Cliente"**, sem telefone e sem endereço:
+- **ao excluir a conta**: os pedidos da conta já concluídos, na hora (na mesma transação da exclusão);
+- **pedido sem conta**: 90 dias depois de concluído.
+
+**Como ficou.**
+- "Concluído" = o pedido tem o fim (fechado ou cancelado). **Hipótese H1 (reversível):** o pedido da conta apagada que ainda
+  está em andamento (a cozinha, o atendente e o motoboy precisam do nome e do endereço) fica com o contato até concluir; a
+  volta do worker (de hora em hora) tira o contato assim que ele concluir. Um pedido que nunca recebe o fim (parado) não é
+  tocado.
+- Sai só o contato: o nome vira "Cliente", o telefone e o endereço ficam vazios, e fica a hora (`anonimizado_em`). Os
+  itens, os valores, os pagamentos e os eventos ficam (histórico, RC-17, e fiscal).
+- O banco garante: os gatilhos que recusam mudança no contato e no pedido aceitam só essa troca, uma vez, e só num pedido
+  que pode ser anonimizado (conta apagada a pedido, ou sem conta e concluído há 90 dias). Vale para qualquer papel. Apagar
+  o contato continua recusado.
+- Quem faz: a loja, na exclusão (`loja_conta_anonimizar_pedidos`, só com a conta já apagada); o worker, de hora em hora
+  (`loja_pedidos_anonimizar`, até 500 por volta). A gestão não executa nenhuma das duas.
+- A volta da 0137 é recusada se algum contato já foi anonimizado.
+
+**Riscos e o que fica para depois.**
+- **Pagar na entrega:** a suspensão também vale pelo telefone (revisão do PR 414). Quem apaga a conta depois de um pedido
+  não entregue perde o telefone dos pedidos, e uma conta nova com o mesmo telefone não fica suspensa. 👉 Decisão do
+  responsável: aceitar, ou guardar só o resumo do telefone dos pedidos com incidente não liberado.
+- O nome digitado na mesa (`mesa_sessao.nome`), o pagador do caixa (`pedido_pagamento.pagador`, `pix_cobranca.pagador`) e a
+  divisão da conta (`pedido_divisao_regra.pagadores`) não são do pedido online e não entram aqui. Prazo deles: pendente.
+
+**Testes** (PostgreSQL real, papéis reais; `packages/dominio/testes/loja-acompanhar.teste.ts` e
+`packages/banco/testes/migracao-0137.teste.ts`):
+- excluir a conta: o pedido entregue fica sem o contato na hora, com os itens e o valor iguais; o em andamento só quando
+  conclui; o pedido de outra pessoa não muda;
+- sem conta: nada com 89 dias, sim com 91; a conta que existe, nunca; o pedido parado (sem fim), nunca; uma vez só;
+- o banco recusa, para o dono e para a gestão, anonimizar antes do prazo, trocar por outro nome ou telefone, anonimizar sem
+  a hora, mudar outra coluna do pedido, anonimizar de novo e apagar; a loja não tem a permissão; a função da exclusão
+  recusa conta viva;
+- a migração: ida, volta, ida; a volta é recusada com um contato anonimizado.
