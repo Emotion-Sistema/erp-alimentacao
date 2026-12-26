@@ -29,7 +29,8 @@ Sem juntar com os PRs 3 a 5 (espera máxima na trava, trava mais curta, Pagar do
   (2), `apps/loja/testes/fila-do-envio-api.teste.ts` (4), `packages/banco/testes/conexoes-do-banco.teste.ts` (4).
 - Suítes `pedidos*`, `loja-pagamento*`, `loja-pago*`, `pix-concorrencia`, `totem-pedido`, `estoque*`, `clube-mesa*`,
   `disponibilidade`, todas as da loja, `api`, `matriz-api` e `pix-api` da gestão, `conexao` do banco: 48 arquivos, 849
-  testes, verdes. `pnpm lint` e `pnpm tipos` (um pacote por vez) verdes.
+  testes, verdes. Depois de juntar a main nova (PR 553, envio em lote e sinais `recusaPorFalta`/`podeLiberar`, por merge,
+  sem conflito): 49 arquivos, 858 testes, verdes. `pnpm lint` e `pnpm tipos` (um pacote por vez) verdes.
 
 ## Sabotagens (todas vermelhas, restauradas com `git checkout`)
 1. O envio ignora a fila do envio (transação na geral): casos 1 a 4 do domínio e a rota da gestão.
