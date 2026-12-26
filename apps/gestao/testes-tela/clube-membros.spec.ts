@@ -167,7 +167,7 @@ test("Comandas do Clube: a hora, quem digitou, o desconto de funcionário, o val
   await expect(ficha.getByTestId("ficha-comandas")).toContainText("até 2 comandas por dia ganham pontos");
   await page.keyboard.press("Escape");
   // Outro dia: nada.
-  await page.getByLabel("Dia").fill("2001-02-03");
+  await page.getByLabel("Dia", { exact: true }).fill("2001-02-03");
   await expect(lista).toContainText("Nenhuma comanda com membro do Clube neste dia.");
 });
 
