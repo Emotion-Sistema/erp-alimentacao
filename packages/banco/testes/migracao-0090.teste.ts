@@ -12,7 +12,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
-import { migrar, recriarBancoDeTeste, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { migrar, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { copiarDoMolde } from "../src/molde-de-teste";
 
 const URL_TESTE = urlDoBancoDeTeste();
 const URL = (() => {
@@ -50,7 +51,7 @@ beforeAll(async () => {
   } finally {
     await base.end();
   }
-  await recriarBancoDeTeste(URL);
+  await copiarDoMolde(URL);
   for (let v = await reverterUltima(URL, calado); v !== "0090"; v = await reverterUltima(URL, calado)) {
     expect(v !== null && v > "0090").toBe(true);
     depois.push(v!);
