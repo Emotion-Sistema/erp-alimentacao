@@ -29,7 +29,7 @@ import {
   type Ator,
   type LinhaDaListaDeProdutos,
 } from "../src/index";
-import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
+import { atorDoCargo, bancoDeTeste, nomesDoCadastro, prepararDados, procurarNaResposta } from "./apoio";
 
 let db: Banco;
 let socio: Ator; // sócio gerente: cadastros e custos
@@ -156,7 +156,10 @@ describe("lista: visões, contagens e situação de venda (RC-09)", () => {
       expect("limiteCustoPb" in r).toBe(false);
       expect(r.linhas).toHaveLength(5);
       for (const l of r.linhas) expect("custo" in l).toBe(false);
-      expect(JSON.stringify(await listaDeProdutosDaGestao(db, ator))).not.toMatch(/"custo"|custoCentavos|custoPb|limiteCustoPb|margem/i);
+      // Chave por chave e texto por texto (um alerta "margem_baixa" também vaza): a lista traz os produtos de outros
+      // arquivos ("Na margem" do carrinho-nos-dois-canais), e os nomes do cadastro passam.
+      const proibido = /^custo|custoCentavos|custoPb|limiteCustoPb|margem/i;
+      expect(procurarNaResposta(await listaDeProdutosDaGestao(db, ator), proibido, { textos: true, nomesDoCadastro: await nomesDoCadastro(db) })).toEqual([]);
       expect(visoesDisponiveis(false)).not.toContain("margem_baixa");
       expect(contarVisoes(r.linhas, "todos", undefined, false)).toEqual({ todos: 5, a_venda: 3, fora_de_venda: 2, sem_ficha: 2 });
     }
