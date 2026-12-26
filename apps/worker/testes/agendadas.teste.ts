@@ -5,6 +5,7 @@
 import { PgBoss } from "pg-boss";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
+import { diaDoResumoDevido } from "@erp/dominio";
 import { bancoDeTeste, comBancoSoDoTeste } from "../../../packages/dominio/testes/apoio";
 import { agendarTarefas } from "../src/agendadas";
 import { esperarAte, ligarWorker } from "./apoio";
@@ -75,5 +76,29 @@ it("a tarefa que falha vai ao log com o nome dela, tenta de novo e termina como 
       expect(registros).toEqual([["erro", "falha na tarefa agendada", { tarefa: "tarefa-quebrada", erro: "a tarefa quebrou" }]]);
     } finally {
       await boss.stop({ graceful: true, timeout: 20_000 });
+    }
+  }));
+
+it("o resumo do caixa que o worker manda é o do dia da última 23h40, e não o do dia que começou", { timeout: 120_000 }, () =>
+  comBancoSoDoTeste(db, "agendaresumo", async (isolado, url) => {
+    // Um caixa aberto há 3 dias: a loja tem resumo a mandar tanto de ontem quanto de hoje.
+    await isolado.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`INSERT INTO caixa_sessao (unidade_id, terminal_id, operador_id, aberta_em, fundo_centavos, fundo_detalhe, checklist, chave)
+        VALUES (1, 1, 1, now() - interval '3 days', 0, '{}', '[]', 'chave-do-teste')`.execute(trx);
+    });
+    const worker = await ligarWorker(url);
+    const boss = new PgBoss({ connectionString: url, schema: "fila", createSchema: false, schedule: false, supervise: false });
+    try {
+      await boss.start();
+      const antes = diaDoResumoDevido();
+      await boss.send("caixa-resumo-do-dia", null);
+      const dias = async () => (await sql<{ dia: string }>`SELECT DISTINCT dados->>'dia' AS dia FROM aviso WHERE tipo = 'caixa.resumo_do_dia'`.execute(isolado)).rows.map((x) => x.dia);
+      await esperarAte("o resumo sair", async () => (await dias()).length > 0);
+      // Se as 23h35 passarem no meio do teste, vale o dia de antes ou o de depois.
+      expect([antes, diaDoResumoDevido()]).toContain((await dias())[0]);
+    } finally {
+      await boss.stop({ graceful: true, timeout: 5_000 });
+      expect(await worker.encerrar()).toBe(0);
     }
   }));

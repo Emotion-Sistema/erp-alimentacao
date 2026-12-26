@@ -59,6 +59,9 @@ it("avisos da loja: o aviso que dá erro ao enviar não segura os outros da volt
     expect(enviados).toHaveLength(3);
   }));
 
+const naoSairam = async (banco: Banco, tabela: string) =>
+  (await sql<{ tentativas: number; na_vez: boolean }>`SELECT tentativas, proxima_em <= clock_timestamp() AS na_vez FROM ${sql.table(tabela)} WHERE situacao = 'pendente'`.execute(banco)).rows;
+
 /** Um envio falso que, no primeiro aviso, recebe o pedido de encerrar o worker. */
 function encerrandoNoPrimeiro() {
   const enviados: string[] = [];
@@ -70,8 +73,8 @@ it("encerrar: o aviso da loja em andamento termina, os outros ficam pendentes e 
     await pedidosPagosComAparelho(banco, 3);
     const e = encerrandoNoPrimeiro();
     expect(await rodarAvisosDaLoja(banco, chavesNovas(), e)).toMatchObject({ criados: 3, enviados: 1 });
-    expect((await situacoes(banco)).sort()).toEqual(["enviado", "pendente", "pendente"]);
-    await sql`UPDATE loja_aviso_envio SET proxima_em = now() WHERE situacao = 'pendente'`.execute(banco);
+    // Os que não saíram não foram pegos: sem gastar tentativa e sem esperar.
+    expect(await naoSairam(banco, "loja_aviso_envio")).toEqual(Array(2).fill({ tentativas: 0, na_vez: true }));
     expect(await rodarAvisosDaLoja(banco, chavesNovas(), { enviar: e.enviar })).toMatchObject({ criados: 0, enviados: 2 });
     expect(new Set(e.enviados).size).toBe(3);
     expect(e.enviados).toHaveLength(3);
@@ -82,7 +85,7 @@ it("encerrar: o aviso da equipe em andamento termina, os outros ficam pendentes 
     await saidaNovaComAparelhos(banco, 3);
     const e = encerrandoNoPrimeiro();
     expect(await rodarAvisosDaEquipe(banco, chavesNovas(), e)).toMatchObject({ criados: 3, enviados: 1 });
-    await sql`UPDATE equipe_aviso_envio SET proxima_em = now() WHERE situacao = 'pendente'`.execute(banco);
+    expect(await naoSairam(banco, "equipe_aviso_envio")).toEqual(Array(2).fill({ tentativas: 0, na_vez: true }));
     expect(await rodarAvisosDaEquipe(banco, chavesNovas(), { enviar: e.enviar })).toMatchObject({ criados: 0, enviados: 2 });
     expect(new Set(e.enviados).size).toBe(3);
     expect(e.enviados).toHaveLength(3);

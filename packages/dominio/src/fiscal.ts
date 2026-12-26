@@ -700,7 +700,7 @@ async function registrarFalha(db: Banco, ev: EventoPego, erro: unknown): Promise
     const p = (await sql<{ pedido: number; unidade: number }>`SELECT id AS pedido, unidade_id AS unidade FROM pedido WHERE id::text = ${ev.pedidoId} AND unidade_id::text = ${ev.unidadeId}`.execute(trx)).rows[0];
     if (!p) {
       await alertarOperacaoAvulsa(trx, {
-        tipo: "operacao.evento_invalido",
+        tipo: "operacao.evento_fiscal",
         prioridade: "urgente",
         texto: `Uma nota fiscal não foi criada: o registro interno ${ev.id} veio com dados inválidos. Chame o suporte.`,
         dados: { eventoId: ev.id },

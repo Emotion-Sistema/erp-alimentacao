@@ -120,30 +120,32 @@ export async function enviarAvisosPendentes(
 ): Promise<ResultadoDoEnvio> {
   const r: ResultadoDoEnvio = { enviados: 0, falhas: 0, recusados: 0, chaveRecusada: 0, chaveEmEspera: 0, chaveSemProva: 0, voltaram: 0, desistiu: 0, comErro: 0, erro: null };
   const chaveRecusada: { a: Pego; status: number }[] = [];
-  // Pega: mais uma tentativa, e a próxima vez daqui a PEGO_POR_S (se este worker cair, outro tenta depois). Só o que tem
-  // inscrição ativa, com o link valendo e, no pedido da conta, a sessão valendo (sai com a conta).
-  const pegos = (
-    await sql<Pego>`
-      WITH pegos AS (
-        UPDATE loja_aviso_envio e SET tentativas = e.tentativas + 1, proxima_em = clock_timestamp() + make_interval(secs => ${PEGO_POR_S})
-        WHERE e.id IN (
-          SELECT x.id FROM loja_aviso_envio x
+  // Os da vez são escolhidos antes e PEGOS um a um, na hora de mandar (mais uma tentativa, e a próxima vez daqui a PEGO_POR_S:
+  // se este worker cair, outro tenta depois). O que o encerramento deixa para depois não foi pego: não gasta tentativa nem
+  // espera, e sai assim que o worker volta. Dois workers não pegam o mesmo (a trava, e a vez conferida de novo ao pegar).
+  // Só o que tem inscrição ativa, com o link valendo e, no pedido da conta, a sessão valendo (sai com a conta).
+  const naVez = sql`
+          FROM loja_aviso_envio x
             JOIN loja_aviso_inscricao i ON i.id = x.inscricao_id
             JOIN loja_pedido o ON o.id = i.loja_pedido_id
           WHERE x.situacao = 'pendente' AND x.proxima_em <= clock_timestamp() AND x.tentativas < ${TETO_DAS_TENTATIVAS} AND i.limpa_em IS NULL
             AND NOT EXISTS (SELECT 1 FROM loja_aviso_inscricao_fim f WHERE f.inscricao_id = i.id)
             AND (i.sessao_id IS NULL OR EXISTS (SELECT 1 FROM cliente_sessao s WHERE s.id = i.sessao_id AND s.encerrada_em IS NULL AND s.expira_em > now()))
-            AND ${linkVale()}
-          ORDER BY x.proxima_em, x.id LIMIT ${opcoes.limite ?? 50}
-          FOR UPDATE OF x SKIP LOCKED)
+            AND ${linkVale()}`;
+  const daVez = (await sql<{ id: number }>`SELECT v.id FROM (SELECT x.id ${naVez} ORDER BY x.proxima_em, x.id LIMIT ${opcoes.limite ?? 50}) v ORDER BY v.id`.execute(db)).rows;
+  const pegar = async (id: number) => (
+    await sql<Pego>`
+      WITH pegos AS (
+        UPDATE loja_aviso_envio e SET tentativas = e.tentativas + 1, proxima_em = clock_timestamp() + make_interval(secs => ${PEGO_POR_S})
+        WHERE e.id IN (
+          SELECT x.id ${naVez} AND x.id = ${id} FOR UPDATE OF x SKIP LOCKED)
         RETURNING e.id, e.inscricao_id, e.etapa, e.saida, e.tentativas, e.resposta, e.resposta_em)
       SELECT pg.id, pg.inscricao_id, pg.etapa, pg.saida, pg.tentativas, pg.resposta AS resposta_antes, pg.resposta_em AS resposta_antes_em, i.ref, i.endpoint, i.p256dh, i.auth, i.sessao_id IS NOT NULL AS conta,
         p.nome, (lp.id IS NULL) AS na_fatura, o.pedido_id, p.unidade_id, o.receber, lp.estado, lp.motivo, f.situacao AS fim
       FROM pegos pg JOIN loja_aviso_inscricao i ON i.id = pg.inscricao_id JOIN loja_pedido o ON o.id = i.loja_pedido_id
         JOIN pedido p ON p.id = o.pedido_id LEFT JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id
-        LEFT JOIN pedido_fim f ON f.pedido_id = o.pedido_id
-      ORDER BY pg.id`.execute(db)
-  ).rows;
+        LEFT JOIN pedido_fim f ON f.pedido_id = o.pedido_id`.execute(db)
+  ).rows[0];
   const enviarUm = async (a: Pego): Promise<void> => {
     const terminar = (situacao: "enviado" | "sem_inscricao" | "desistiu", resposta: number) =>
       sql`UPDATE loja_aviso_envio SET situacao = ${situacao}, resposta = ${resposta}, resposta_em = clock_timestamp(), servico = ${servicoDePush(a.endpoint)}, terminado_em = clock_timestamp() WHERE id = ${a.id} AND situacao = 'pendente'`.execute(db);
@@ -188,9 +190,12 @@ export async function enviarAvisosPendentes(
   };
   // O aviso que dá erro (no banco) não segura os outros da volta: continua pendente e sai depois do prazo de quem o pegou.
   const erros = new ItensComErro();
-  for (const a of pegos) {
+  for (const { id } of daVez) {
     if (opcoes.parar?.()) break;
-    await erros.tentar(`aviso ${a.id}`, () => enviarUm(a));
+    await erros.tentar(`aviso ${id}`, async () => {
+      const a = await pegar(id);
+      if (a) await enviarUm(a);
+    });
   }
   if (chaveRecusada.length) await decidirChaveRecusada(db, chaveRecusada, r);
   // No teto do contador (o worker caiu no meio do envio muitas vezes): a consulta acima não pega mais; desiste. Só o que

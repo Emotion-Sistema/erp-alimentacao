@@ -280,17 +280,16 @@ async function registrarFalha(db: Banco, evento: { id: string; sessaoId: number 
     const desistiu = await sql`INSERT INTO outbox_tratado (consumidor, evento_id, resultado) VALUES (${CONSUMIDOR}, ${evento.id}::bigint, 'falhou')
       ON CONFLICT (consumidor, evento_id) DO NOTHING RETURNING evento_id`.execute(trx);
     if (desistiu.rows.length === 0) return false;
-    if (evento.sessaoId === null) {
+    const u = evento.sessaoId === null ? undefined : (await sql<{ unidade_id: number }>`SELECT unidade_id FROM caixa_sessao WHERE id = ${evento.sessaoId}`.execute(trx)).rows[0];
+    // Número inválido ou de um caixa que não existe: sem loja para avisar, o alerta vai a quem cuida da operação.
+    if (!u)
       await alertarOperacaoAvulsa(trx, {
-        tipo: "operacao.evento_invalido",
+        tipo: "operacao.evento_financeiro",
         prioridade: "urgente",
         texto: `Um fechamento de caixa conferido não entrou no financeiro: o registro interno ${evento.id} veio com dados inválidos. Chame o suporte.`,
         dados: { eventoId: evento.id },
       });
-      return true;
-    }
-    const u = (await sql<{ unidade_id: number }>`SELECT unidade_id FROM caixa_sessao WHERE id = ${evento.sessaoId}`.execute(trx)).rows[0];
-    if (u)
+    else
       await criarAlerta(trx, {
         unidadeId: u.unidade_id,
         paraCargos: ["dono", "gerente_geral", "administrador", "financeiro"],

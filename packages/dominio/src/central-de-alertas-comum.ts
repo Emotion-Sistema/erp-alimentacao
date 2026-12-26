@@ -213,7 +213,9 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   // do vigia; vai para os mesmos cargos da operação (sócios, gerente geral, administrador e programador).
   "operacao.avisos_chave": { icone: "escudo", titulo: "Avisos no celular recusados", comoSai: "mao", destinos: [] },
   // Um registro da fila interna veio com dados inválidos e o financeiro ou o fiscal desistiu dele. Vem do worker; mesmos cargos.
-  "operacao.evento_invalido": { icone: "chama", titulo: "Registro interno com erro", comoSai: "mao", destinos: [] },
+  // Um tipo para cada um: o alerta não se repete antes de algumas horas, e o de uma nota não pode calar o de um fechamento.
+  "operacao.evento_financeiro": { icone: "chama", titulo: "Fechamento fora do financeiro", comoSai: "mao", destinos: [] },
+  "operacao.evento_fiscal": { icone: "chama", titulo: "Nota fiscal não criada (registro com erro)", comoSai: "mao", destinos: [] },
   // Totens de autoatendimento (decisão 0066, PR T1b, H51): o totem parou de bater com a loja aberta, e voltou. Vão aos gerentes
   // e a quem gerencia os totens. Sem tela de destino: o gerente (não sócio) recebe e não abre Configurações, Totens (um
   // destino esconderia o alerta dele); o que fazer está no texto.
