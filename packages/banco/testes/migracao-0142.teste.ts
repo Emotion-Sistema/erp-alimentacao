@@ -1,8 +1,9 @@
 /**
  * Migração 0142 (equipe no site sem o contador externo; decisão 0055, adendo de 28/12/2026), com o executor de verdade, num
  * banco só deste arquivo, apagado no fim: ida, volta e ida. A ida põe o filtro do contador na visão do site e no gatilho
- * da autorização; a volta devolve os da 0072; as permissões do site nas visões e o dono das funções ficam iguais. O efeito
- * nos dados (o contador não sai, os outros cargos saem) está em packages/dominio/testes/site-equipe.teste.ts.
+ * da autorização; a volta devolve os da 0072. Ficam iguais: a leitura do erp_site nas visões, o dono da visão
+ * equipe_no_site e o dono e as permissões (ACL) da função do gatilho. O efeito nos dados (o contador não sai, os outros
+ * cargos saem) está em packages/dominio/testes/site-equipe.teste.ts.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
@@ -61,18 +62,21 @@ const ida = async () => {
   expect(await migrar(URL, calado)).toEqual(["0142", ...[...depois].reverse()]);
   for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
 };
-type Estado = { visao: string; gatilho: string; donoDoGatilho: string | null; site: boolean[] };
+type Estado = { visao: string; donoDaVisao: string; gatilho: string; donoDoGatilho: string; aclDoGatilho: string | null; site: boolean[] };
 const estado = async (): Promise<Estado> => {
   const visao = (await q<{ d: string }>("SELECT pg_get_viewdef('equipe_no_site'::regclass) AS d"))[0]!.d;
-  const g = (await q<{ corpo: string; acl: string | null }>("SELECT prosrc AS corpo, proacl::text AS acl FROM pg_proc WHERE oid = 'equipe_conferir_autorizacao()'::regprocedure"))[0]!;
+  const donoDaVisao = (await q<{ dono: string }>("SELECT relowner::regrole::text AS dono FROM pg_class WHERE oid = 'equipe_no_site'::regclass"))[0]!.dono;
+  const g = (await q<{ corpo: string; dono: string; acl: string | null }>(
+    "SELECT prosrc AS corpo, proowner::regrole::text AS dono, proacl::text AS acl FROM pg_proc WHERE oid = 'equipe_conferir_autorizacao()'::regprocedure",
+  ))[0]!;
   const site = (await q<{ a: boolean; b: boolean; c: boolean }>(
     "SELECT has_table_privilege('erp_site', 'vitrine_equipe', 'SELECT') AS a, has_table_privilege('erp_site', 'vitrine_equipe_foto', 'SELECT') AS b, has_table_privilege('erp_site', 'equipe_no_site', 'SELECT') AS c",
   ))[0]!;
-  return { visao, gatilho: g.corpo, donoDoGatilho: g.acl, site: [site.a, site.b, site.c] };
+  return { visao, donoDaVisao, gatilho: g.corpo, donoDoGatilho: g.dono, aclDoGatilho: g.acl, site: [site.a, site.b, site.c] };
 };
 
 describe("migração 0142", () => {
-  it("ida, volta e ida: o filtro do contador entra e sai da visão e do gatilho; as permissões do site ficam", async () => {
+  it("ida, volta e ida: o filtro do contador entra e sai da visão e do gatilho; donos e permissões ficam", async () => {
     const antes = await estado();
     expect(antes.visao).not.toMatch(/contador/);
     expect(antes.gatilho).not.toMatch(/contador/);
@@ -83,6 +87,8 @@ describe("migração 0142", () => {
     expect(depoisDaIda.gatilho).toMatch(/perfil_codigo = 'contador'/);
     expect(depoisDaIda.site).toEqual(antes.site);
     expect(depoisDaIda.donoDoGatilho).toEqual(antes.donoDoGatilho);
+    expect(depoisDaIda.aclDoGatilho).toEqual(antes.aclDoGatilho);
+    expect(depoisDaIda.donoDaVisao).toEqual(antes.donoDaVisao);
     expect(await reverterUltima(URL, calado)).toBe("0142");
     expect(await estado()).toEqual(antes);
     await ida();

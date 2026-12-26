@@ -16,6 +16,7 @@ import {
   desligarUsuario,
   ErroDeRegra,
   fotoDaEquipe,
+  fraseDaRecusaDoGatilho,
   pode,
   registrarAutorizacaoDaEquipe,
   retirarAutorizacaoDaEquipe,
@@ -317,6 +318,50 @@ describe("o contador externo não vai ao site (decisão 0055, adendo de 28/12/20
           VALUES (${id}, ${a.modelo_id}, 'Lia', 'Contador', ${a.foto_id}, current_date, ${socio.usuarioId})`.execute(db),
     ).rejects.toThrow(/contador externo/);
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM equipe_autorizacao WHERE usuario_id = ${id}`.execute(db)).rows[0]!.n).toBe(0);
+  });
+
+  it("contador em OUTRA unidade (com cargo na loja do site, dado de antes): fora do site, da foto e da lista; a gestão e o banco recusam", async () => {
+    const id = await pessoa();
+    const nome = `Tea ${marca}`;
+    await autorizar(id, { nomeExibicao: nome });
+    const codigo = (await noSite()).find((m) => m.nome === nome)!.foto;
+    const outra = (await sql<{ id: number }>`
+      INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, ${`Escritório de teste ${marca} ${n}`} FROM unidade WHERE id = ${unidadeId} RETURNING id`.execute(db)).rows[0]!.id;
+    // O cadastro recusa juntar o contador com outro cargo (decisão 0041, item 9); aqui é o dado antigo, gravado direto.
+    await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id, criado_por) VALUES (${id}, 'contador', ${outra}, ${adm.usuarioId})`.execute(db);
+    // A pessoa continua com o cargo de atendente na loja do site, mas é contador (em outra unidade): não vai ao site.
+    expect((await noSite()).some((m) => m.nome === nome)).toBe(false);
+    expect((await fotosNoSite()).some((f) => f.codigo === codigo)).toBe(false);
+    expect((await verEquipeDoSite(db, socio)).pessoas.some((p) => p.usuarioId === id)).toBe(false);
+    expect((await erroDe(autorizar(id, { nomeExibicao: nome }))).message).toMatch(/contador é de uma empresa contratada/);
+    const a = (await sql<{ modelo_id: number; foto_id: number }>`SELECT modelo_id, foto_id FROM equipe_autorizacao WHERE usuario_id = ${id}`.execute(db)).rows[0]!;
+    await expect(
+      sql`INSERT INTO equipe_autorizacao (usuario_id, modelo_id, nome_exibicao, funcao, foto_id, assinada_em, registrada_por)
+          VALUES (${id}, ${a.modelo_id}, 'Tea', 'Atendente', ${a.foto_id}, current_date, ${socio.usuarioId})`.execute(db),
+    ).rejects.toThrow(/contador externo/);
+  });
+
+  it("a recusa do gatilho vira a frase certa: a do contador quando é por ser contador; a de fora da casa nas outras", async () => {
+    const erroDoBanco = async (p: Promise<unknown>) => {
+      try {
+        await p;
+      } catch (e) {
+        return e;
+      }
+      throw new Error("o banco aceitou");
+    };
+    const outro = await pessoa();
+    await autorizar(outro, { nomeExibicao: `Ugo ${marca}` });
+    const a = (await sql<{ modelo_id: number; foto_id: number }>`SELECT modelo_id, foto_id FROM equipe_autorizacao WHERE usuario_id = ${outro}`.execute(db)).rows[0]!;
+    const inserir = (usuarioId: number) =>
+      sql`INSERT INTO equipe_autorizacao (usuario_id, modelo_id, nome_exibicao, funcao, foto_id, assinada_em, registrada_por)
+          VALUES (${usuarioId}, ${a.modelo_id}, 'Ugo', 'Atendente', ${a.foto_id}, current_date, ${socio.usuarioId})`.execute(db);
+    const contador = await comCargo("contador");
+    expect(fraseDaRecusaDoGatilho(await erroDoBanco(inserir(contador)))).toMatch(/contador é de uma empresa contratada/);
+    const desligado = await pessoa();
+    await desligarUsuario(db, adm, desligado);
+    expect(fraseDaRecusaDoGatilho(await erroDoBanco(inserir(desligado)))).toMatch(/não está ativa na casa/);
+    expect(fraseDaRecusaDoGatilho(new Error("outra coisa"))).toBeNull();
   });
 
   it("autorização de antes (a pessoa virou contador): o cartão e a foto saem do site, nada é apagado; os outros cargos continuam no site", async () => {

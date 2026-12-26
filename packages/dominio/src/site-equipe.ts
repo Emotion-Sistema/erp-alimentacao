@@ -139,6 +139,20 @@ export async function verEquipeDoSite(db: Banco, ator: Ator | null): Promise<Equ
   };
 }
 
+const FRASE_FORA_DA_CASA = "Esta pessoa não está ativa na casa (desligada ou sem cargo na loja): não vai ao site.";
+const FRASE_DO_CONTADOR = "O contador é de uma empresa contratada, não é da equipe: não vai ao site.";
+
+/**
+ * A frase simples para a recusa do gatilho equipe_conferir_autorizacao (código 23514), ou nula para outro erro. A recusa
+ * por ser contador (migração 0142) tem a frase do contador; as outras (desligada, sem cargo na loja), a de fora da casa.
+ * Exportada só para o teste conferir com o erro de verdade do banco.
+ */
+export function fraseDaRecusaDoGatilho(e: unknown): string | null {
+  if (!e || typeof e !== "object" || (e as { code?: string }).code !== "23514") return null;
+  const mensagem = String((e as { message?: unknown }).message ?? "");
+  return mensagem.startsWith("equipe: o contador externo") ? FRASE_DO_CONTADOR : FRASE_FORA_DA_CASA;
+}
+
 /**
  * A pessoa existe, está ativa e tem cargo na unidade do site (quem não está na casa não vai ao site). Dentro da
  * transação da gravação e com a linha do funcionário travada (FOR SHARE): um desligamento que já começou termina antes,
@@ -153,8 +167,8 @@ async function conferirPessoa(db: Banco, usuarioId: number): Promise<void> {
       NOT ${SEM_CONTADOR} AS contador
     FROM usuario u WHERE u.id = ${usuarioId}`.execute(db);
   if (!r.rows[0]) throw new ErroDeRegra("nao_encontrado", "Funcionário não encontrado.");
-  if (!r.rows[0].ok) erroDeDados("Esta pessoa não está ativa na casa (desligada ou sem cargo na loja): não vai ao site.");
-  if (r.rows[0].contador) erroDeDados("O contador é de uma empresa contratada, não é da equipe: não vai ao site.");
+  if (!r.rows[0].ok) erroDeDados(FRASE_FORA_DA_CASA);
+  if (r.rows[0].contador) erroDeDados(FRASE_DO_CONTADOR);
 }
 
 /**
@@ -211,7 +225,8 @@ export async function registrarAutorizacaoDaEquipe(db: Banco, ator: Ator | null,
         .execute(trx)
         .catch((e: unknown) => {
           // O gatilho do banco recusou (algo mudou entre a conferência e a gravação): mensagem simples.
-          if (e && typeof e === "object" && (e as { code?: string }).code === "23514") erroDeDados("Esta pessoa não está ativa na casa (desligada ou sem cargo na loja): não vai ao site.");
+          const frase = fraseDaRecusaDoGatilho(e);
+          if (frase) erroDeDados(frase);
           throw e;
         })
     ).rows[0]!;
