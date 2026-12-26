@@ -9,7 +9,6 @@ Atualizado em: 24/12/2026
 - **Sobra de uma linha, com o outro chat:** o comentário no começo de `packages/banco/src/papeis-regras.ts` cita um teste que não existe
   (`papeis-permissoes.teste.ts`); o arquivo está nos PRs 567 e 569.
 - Notado e não mexido: a prévia do desconto do Clube na gestão (`momentoDe`, `clube/contas.ts`) usa a hora do aparelho; o valor cobrado é o do servidor.
-- Notado: o PR 563 já entrou com a migração 0142, e o 567 também traz uma 0142: tem de renumerar antes de juntar.
 - **Totem (T3a):** o defeito que impedia ligar a fonte real foi corrigido (PR 562). Antes de ligar, cumprir a lista que está no fim da decisão 0066 ("Para o T3a, da faxina").
 - **PR 567 (desconto e pontos no totem) conflita com o 562 em 5 arquivos.** Ao juntar, todo caminho de cobrar passa pela regra única
   (`apps/totem/fonte/porta-do-pagar.ts`), e os cenários de queda e retomada têm de ser refeitos com ponto GASTO e desconto (a faxina só testou

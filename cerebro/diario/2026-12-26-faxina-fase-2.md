@@ -24,7 +24,7 @@ outro chat não é tocado: o item espera.
 - **Na `main`, do PR 488 em diante:** as 44 melhorias e os 16 defeitos. Os últimos: 553 (defeito 5, itens 35 e 37), 554 (16, 18, resto do defeito 16),
   555 (39, 40), 556 (resposta atrasada na mesa), 557 (sobras de 9, 19, 22 e 38), 558 (defeito 1 e item 20), 561 (19, fiscal), 562 (27 e
   defeitos 10 a 14, com os achados baixos da revisão).
-- **Falta uma linha:** o comentário em `papeis-regras.ts` (item 7), que está em PR do outro chat. O `validar` de `pedidos.ts` foi por último, em PR próprio.
+- **Falta uma linha:** o comentário em `papeis-regras.ts` (item 7), que está em PR do outro chat. O `validar` de `pedidos.ts` foi por último (PR 571).
 - **Achados no caminho e já consertados:** item que sumia da tela por resposta atrasada (13 telas da gestão e a mesa, PRs 540, 548 e 556); seis
   testes que falhavam por acaso ou conferiam a coisa errada (endereço sorteado, comandas do Clube, Ctrl+C no kit de recuperação, texto do
   worker, "Ligado" da entrega, nome de produto "Sem estoque" no cardápio do totem).
