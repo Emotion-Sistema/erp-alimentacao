@@ -19,6 +19,7 @@ import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { NOME_DA_AREA, type AreaEstoque } from "./cadastros";
+import { CONTAGEM_ABERTA } from "./contagem-aberta";
 import { ErroDeRegra } from "./erros";
 import { motorDoEstoque as m, type Lancado } from "./estoque";
 import { LOCAIS, q4DoBanco, textoQ4, type LocalDoEstoque } from "./estoque-comum";
@@ -240,7 +241,7 @@ export async function recebimentosPendentes(db: Banco, ator: Ator | null, filtro
       to_char(r.criado_em AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS quando,
       EXISTS (SELECT 1 FROM estoque_contagem c JOIN estoque_contagem_item ci ON ci.contagem_id = c.id
               WHERE ci.item_id = r.item_id AND c.area = r.area_destino
-                AND NOT EXISTS (SELECT 1 FROM estoque_contagem_fim cf WHERE cf.contagem_id = c.id)) AS em_contagem
+                AND ${CONTAGEM_ABERTA}) AS em_contagem
     FROM estoque_recebimento r
     JOIN estoque_movimento mv ON mv.id = r.movimento_id
     JOIN usuario ua ON ua.id = mv.autor_id

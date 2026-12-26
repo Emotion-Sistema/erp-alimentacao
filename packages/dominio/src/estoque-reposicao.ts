@@ -14,6 +14,7 @@
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { AREAS_ESTOQUE, type AreaEstoque } from "./cadastros";
+import { CONTAGEM_ABERTA } from "./contagem-aberta";
 import { ErroDeRegra } from "./erros";
 import { motorDoEstoque } from "./estoque";
 import { acaoDaArea, estimarValor, q4, q4DoBanco, QUANTIDADE_MAXIMA, textoQ4, type CustoPorQuantidade } from "./estoque-comum";
@@ -143,7 +144,7 @@ const nuloQ4 = (t: string | null) => (t === null ? null : q4DoBanco(t));
 async function areasEmContagem(db: Banco, itemId: number): Promise<Set<AreaEstoque>> {
   const r = await sql<{ area: AreaEstoque }>`
     SELECT DISTINCT c.area FROM estoque_contagem c JOIN estoque_contagem_item ci ON ci.contagem_id = c.id
-    WHERE ci.item_id = ${itemId} AND NOT EXISTS (SELECT 1 FROM estoque_contagem_fim f WHERE f.contagem_id = c.id)`.execute(db);
+    WHERE ci.item_id = ${itemId} AND ${CONTAGEM_ABERTA}`.execute(db);
   return new Set(r.rows.map((x) => x.area));
 }
 
