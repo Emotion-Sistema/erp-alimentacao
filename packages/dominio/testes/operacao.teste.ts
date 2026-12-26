@@ -19,6 +19,7 @@ import {
   type SaudeDoBanco,
 } from "../src/index";
 import { bancoDeTeste, prepararDados } from "./apoio";
+import { desligarGatilhoDoAviso, religarGatilhoDoAviso } from "./aviso-trava";
 
 let db: Banco;
 beforeAll(async () => {
@@ -246,9 +247,9 @@ describe("alertas da operação", () => {
       expect(await alertarOperacao(trx, problema)).toEqual({ alertados: [], normalizados: [] });
       expect((await alertasDe(trx, "backup")).rows).toHaveLength(n);
       // 7 h depois, continua: alerta de novo.
-      await sql`ALTER TABLE aviso DISABLE TRIGGER aviso_so_insercao`.execute(trx);
+      await desligarGatilhoDoAviso(trx);
       await sql`UPDATE aviso SET criado_em = criado_em - interval '7 hours' WHERE tipo = 'operacao.backup'`.execute(trx);
-      await sql`ALTER TABLE aviso ENABLE TRIGGER aviso_so_insercao`.execute(trx);
+      await religarGatilhoDoAviso(trx);
       expect(await alertarOperacao(trx, problema)).toEqual({ alertados: ["backup"], normalizados: [] });
       expect((await alertasDe(trx, "backup")).rows).toHaveLength(2 * n);
       // Resolvido: um "voltou ao normal" informativo, uma vez só.
@@ -323,9 +324,9 @@ describe("alertas da operação", () => {
       const p = janela("000000020000000000000005");
       expect(p.map((x) => [x.codigo, x.prioridade])).toEqual([["historico", "normal"]]);
       await alertarOperacao(trx, p);
-      await sql`ALTER TABLE aviso DISABLE TRIGGER aviso_so_insercao`.execute(trx);
+      await desligarGatilhoDoAviso(trx);
       await sql`UPDATE aviso SET criado_em = criado_em - interval '7 hours' WHERE tipo = 'operacao.historico'`.execute(trx);
-      await sql`ALTER TABLE aviso ENABLE TRIGGER aviso_so_insercao`.execute(trx);
+      await religarGatilhoDoAviso(trx);
       await alertarOperacao(trx, janela("000000020000000000000005"));
       // Uma semana depois: completo novo (outra data na mensagem), mesmo buraco: não avisa de novo.
       await alertarOperacao(trx, janela("000000020000000000000005", "16/12 03:17"));

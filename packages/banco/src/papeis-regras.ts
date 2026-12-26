@@ -7,8 +7,8 @@
  * As funções estreitas da 0133 (Portão 3, M1): a loja só chega aos dados pessoais da conta (nome, e-mail, telefone, endereço,
  * carrinho) e do Clube (CPF cifrado, nascimento, endereço, alergias) por elas. Recebem o SEGREDO da sessão do aparelho (o
  * cookie), calculam o resumo dentro do banco e mexem só na conta daquela sessão; um segredo inventado não acha nada. Entrar
- * (a conta nova e a sessão) também só por aqui. A exceção é loja_na_entrega_da_conta, pelo número da conta, que devolve só
- * dois sim ou não (o pedido para pagar na entrega em aberto e a suspensão), sem o telefone.
+ * (a conta nova e a sessão) também só por aqui. A exceção é loja_na_entrega_da_conta, pelo número da conta e pelo resumo do
+ * telefone (0143), que devolve só dois sim ou não (o pedido para pagar na entrega em aberto e a suspensão), sem o telefone.
  */
 export const FUNCOES_DA_SESSAO_DA_LOJA: string[] = [
   "loja_sessao_da_conta(text)",
@@ -18,7 +18,8 @@ export const FUNCOES_DA_SESSAO_DA_LOJA: string[] = [
   "loja_conta_guardar_endereco(text, jsonb)",
   "loja_conta_guardar_carrinho(text, jsonb)",
   "loja_conta_apagar_dados(text)",
-  "loja_na_entrega_da_conta(integer)",
+  // Migração 0143: com o resumo do telefone da conta (a loja calcula pelo telefone da sessão; nunca recebe o resumo de volta).
+  "loja_na_entrega_da_conta(integer, bytea)",
   "loja_clube_cadastro(text)",
   "loja_clube_tem_alergia(text)",
   "loja_clube_mudar_endereco(text, text, jsonb)",
@@ -74,7 +75,8 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE INSERT, UPDATE ON clube_ponto_movimento FROM erp_app, erp_worker;
     -- Prêmios e troca do Clube (migração 0095, decisão 0072, parte 4): as versões dos prêmios só o banco grava (o gatilho do
     -- catálogo, a cada gravação na gestão); os itens de prêmio do pedido só a loja grava, no "Pagar" (o banco confere). O
-    -- valor de referência do ponto é da gestão (só de inserção); o worker não precisa dele.
+    -- valor de referência do ponto é da gestão (só de inserção); o worker não precisa dele. Desde a 0146, a linha da troca de
+    -- qualquer papel só fica com a saída dos pontos na mesma transação (a conferência do fim da transação).
     REVOKE INSERT, UPDATE ON clube_premio_versao, clube_resgate_item FROM erp_app, erp_worker;
     -- O worker só lê o catálogo de prêmios e os presentes (a função dos presentes é do banco): nunca grava (revisão do PR
     -- 385, item 6).
@@ -281,6 +283,14 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE EXECUTE ON FUNCTION loja_pedido_anonimizavel(integer), loja_pedido_anonimizar(integer), loja_conta_anonimizar_pedidos(integer),
       clube_conta_tem_pedido_pago(integer) FROM erp_app, erp_worker;
     REVOKE EXECUTE ON FUNCTION loja_pedidos_anonimizar(integer) FROM erp_app;
+    -- Migração 0143 (LGPD, o telefone de quem não recebeu o pagar na entrega; decisão do responsável de 26/12/2026): o resumo
+    -- do telefone ninguém lê, nem a gestão nem o worker (só as funções do banco); a loja só grava (TABELAS_DA_LOJA). As
+    -- funções novas também não são deles.
+    REVOKE ALL ON loja_na_entrega_telefone, loja_na_entrega_telefone_vencido FROM erp_app, erp_worker;
+    REVOKE EXECUTE ON FUNCTION loja_na_entrega_resolvido(integer), loja_na_entrega_suspensa(integer, bytea, text), loja_na_entrega_da_conta(integer, bytea),
+      loja_na_entrega_telefone_conferir(integer), loja_na_entrega_telefone_prazo(), loja_na_entrega_telefone_venceu(integer) FROM erp_app, erp_worker;
+    -- O prazo máximo do resumo (H32): a volta de hora em hora é do worker; a gestão não executa.
+    REVOKE EXECUTE ON FUNCTION loja_na_entrega_telefones_vencer(integer) FROM erp_app;
 `;
 
 /**
@@ -344,7 +354,8 @@ export const TABELAS_DA_LOJA = {
    */
   inserir: [
     "cartao_simulador_cobranca", "cliente_conta_fim", "cliente_convenio_fim", "clube_membro_fim",
-    // Os itens de prêmio do Clube no "Pagar" (migração 0095, parte 4): o banco confere cada um (versão, pontos, preço).
+    // Os itens de prêmio do Clube no "Pagar" (migração 0095, parte 4): o banco confere cada um (versão, pontos, preço) e,
+    // desde a 0146, recusa no fim da transação a linha sem a saída dos pontos (do pedido online ou do item, pelas funções).
     "clube_resgate_item",
     "cliente_convenio_pedido", "cliente_funcionario_fim", "estoque_movimento",
     "estoque_movimento_item", "estoque_movimento_linha", "estoque_reserva_fim", "estoque_reserva_linha",
@@ -390,6 +401,9 @@ export const TABELAS_DA_LOJA = {
     // conta). Nunca lê o endereço nem as chaves do aparelho, nem os avisos enviados; nunca muda nem apaga (quem limpa é o
     // worker).
     "loja_aviso_inscricao", "loja_aviso_inscricao_fim",
+    // O resumo do telefone de quem paga na entrega (migração 0143, decisão do responsável de 26/12/2026): a loja grava no
+    // "Pagar" e nunca lê, muda nem apaga (só as funções do banco leem; sai quando o problema é resolvido).
+    "loja_na_entrega_telefone",
     // Os aparelhos que recebem as ofertas do Clube (migração 0108, parte 6b): a loja liga e para (o banco confere o membro, a
     // sessão e o teto de 5). Nunca lê o endereço nem as chaves; nunca muda nem apaga.
     "clube_ofertas_inscricao", "clube_ofertas_inscricao_fim",
@@ -542,9 +556,10 @@ export const FUNCOES_DA_LOJA: string[] = [
   // O desconto de funcionário da conta (decisão 0062): o vínculo ativo e se vale agora (a chave do cadastro), sem a loja
   // ler a chave nem a tabela dela.
   "loja_funcionario_da_conta(integer)",
-  // Pagar na entrega (migração 0110, revisão do PR 414, M2): se a conta ou o telefone está suspenso (SECURITY DEFINER, estreita:
-  // só um sim ou não; a loja não lê os pedidos de outras contas nem as liberações dos sócios).
-  "loja_na_entrega_suspensa(integer, text)",
+  // Pagar na entrega (migração 0110, revisão do PR 414, M2): a suspensão, desde a 0143, só pela função da revisão do carrinho
+  // (loja_na_entrega_da_conta, acima, só sim ou não) e pelo gatilho do "Pagar". A loja não executa a função da suspensão direto
+  // (ela recebia o telefone em claro). A loja tem a chave das entregas: invadida, ainda calcula o resumo de qualquer número e
+  // pergunta pela função da revisão (o banco não tem a chave para conferir; decisão 0053).
   // As fotos do cardápio online (migração 0096): a visão loja_foto lê a site_produto_publico (os produtos que o site mostra),
   // que monta o endereço de cada produto com esta função, mesmo sem a loja usar o endereço (a foto liga pelo id). O PostgreSQL confere a permissão das FUNÇÕES de uma visão em quem consulta (as tabelas, no dono da visão).
   // Só troca letras de um texto (sem tabela, sem SECURITY DEFINER): a única função do site que a loja executa.

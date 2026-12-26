@@ -28,6 +28,7 @@ import {
 } from "./central-de-alertas-comum";
 import { caixasCegos, leitorDoCaixa } from "./caixa-cego";
 import { ALERTAS_COM_A_DIFERENCA, semValorDaDiferenca, semValorDaSangria } from "./caixa-comum";
+import { CONTAGEM_ABERTA } from "./contagem-aberta";
 import { ErroDeRegra } from "./erros";
 import { pode } from "./permissoes";
 import type { Ator } from "./sessao";
@@ -136,7 +137,7 @@ async function lerAvisos(db: Banco, quem: Quem, agora: Date, antesDe: string | n
     AND (${pode(quem.cargoAtivo, "estoque.desfazer")} OR NOT EXISTS (
       SELECT 1 FROM estoque_contagem c JOIN estoque_contagem_item ci ON ci.contagem_id = c.id
       WHERE ci.item_id::text = a.dados->>'itemId' AND c.area = a.dados->>'area'
-        AND NOT EXISTS (SELECT 1 FROM estoque_contagem_fim f WHERE f.contagem_id = c.id)))`;
+        AND ${CONTAGEM_ABERTA}))`;
   // Sem página: do primeiro aviso dos últimos 30 dias em diante (pelo número, para a página seguinte continuar
   // exatamente de onde esta parou). Com página: os anteriores ao `antesDe`.
   let corte: string | null = antesDe;

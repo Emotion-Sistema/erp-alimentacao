@@ -10,7 +10,7 @@ import {
   cpfFicticio, criarUsuario, darCargo, definirCodigo, desbloquearCodigo, desligarUsuario, entrar, entrarNaEstacao, ErroDeRegra, exigir, iniciarSegundoFator,
   listarEstacoes, listarUsuarios, reiniciarSegundoFator, revogarEstacao, sairDaEstacao, SENHA_DE_TESTE, telaDaEstacao, tirarCargo, trocarCargoAtivo,
 } from "../src/index";
-import { atorDoCargo, bancoDeTeste, codigoAgora, prepararDados } from "./apoio";
+import { atorDoCargo, bancoDeTeste, codigoAgora, ninguemNosTablets, prepararDados } from "./apoio";
 
 let db: Banco;
 let unidadeId: number;
@@ -21,7 +21,12 @@ beforeAll(async () => {
   db = bancoDeTeste();
   ({ unidadeId } = await prepararDados(db));
 });
-afterAll(() => db.destroy());
+afterAll(async () => {
+  // Ninguém fica entrado nos tablets deste arquivo: a previsão dos outros arquivos contaria essas pessoas na capacidade
+  // (decisão 0065; deixava 3 na unidade, e o carrinho-nos-dois-canais via 20 minutos a mais em vez de 80).
+  for (const u of (await sql<{ id: number }>`SELECT id FROM unidade`.execute(db)).rows) await ninguemNosTablets(db, u.id);
+  await db.destroy();
+});
 
 async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
   try {
