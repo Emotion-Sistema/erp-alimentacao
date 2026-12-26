@@ -275,6 +275,9 @@ test.describe("Comunicados", () => {
     await novo.getByRole("button", { name: "Enviar comunicado" }).click();
     await expect(novo).toHaveCount(0);
     await expect(page.getByTestId("aviso-rapido")).toContainText("Comunicado enviado.");
+    // O aviso flutua embaixo da tela também com a página aberta direto (antes, sem estilo, saía no fim da página).
+    await expect(page.getByTestId("aviso-rapido")).toHaveCSS("position", "fixed");
+    await expect(page.getByTestId("aviso-rapido")).toBeInViewport();
     expect(consultar(`SELECT count(*) FROM aviso WHERE texto = 'Teste sem cargo ${SUFIXO}'`)).toBe("1");
     await semEstouroDeLargura(page);
   });
