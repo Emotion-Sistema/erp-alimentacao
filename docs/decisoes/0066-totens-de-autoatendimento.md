@@ -1008,8 +1008,9 @@ Hipóteses (as marcadas com **R** são decisões do responsável; as outras são
   Pix dura 20 minutos e o Pix vale 15).
 - **H143** Quem manda a sobremesa para a cozinha no "Pode preparar" é o worker (a cada 2 s); a loja só grava o pedido e espera até
   6 s para mostrar a previsão ("fica pronta em ..."). A loja nunca envia pedido do totem (Portão 3).
-- **H144** Os 45 minutos contam da confirmação do pagamento; o banco recusa o motivo "prazo" antes disso. A reserva de 55 minutos dá
-  10 minutos de folga para o worker.
+- **H144** Os 45 minutos contam da **confirmação** do pagamento (a hora em que o sistema grava o Pago, `loja_pagamento.encerrado_em`),
+  não da hora que o provedor diz que o cliente pagou (corrigido na revisão do PR 611, L3); o banco recusa o motivo "prazo" antes
+  disso. A reserva de 55 minutos, que também nasce na confirmação, dá 10 minutos de folga para o worker.
 - **H145 (R)** "Enviar agora" na comanda: quem tem "Lançar pedidos" (atendente, supervisor, gerência e programador), sem ação nova
   na matriz; o nome de quem tocou fica gravado. Recomendo: ok.
 - **H146 (R)** Na falta, a equipe resolve repondo (e "Enviar agora") ou cancelando o pedido (devolve o valor inteiro). O "enviar
@@ -1031,3 +1032,27 @@ Hipóteses (as marcadas com **R** são decisões do responsável; as outras são
   conta, some e volta para "Agora" sozinha; a tela final lembra do "Pode preparar a sobremesa" no app. Recomendo: ok.
 - **H153 (R)** "Chamar o atendente" com a mesa (H22) não entra neste PR: depende do número da mesa no pedido (H90 a H95, ainda
   hipóteses) e do chamar atendente do totem. Recomendo: próximo PR do totem, depois do "ok" da H90.
+
+Revisão do PR 611 (26/12/2026), REPROVADO com o núcleo bom; o que mudou:
+- **B1 (dinheiro sem saída):** a sobremesa paga que falta depois de o resto ser entregue não pode ser cancelada (o pedido entregue
+  não se cancela por aqui). Agora: (1) o worker tenta de novo uma vez por minuto por **no máximo 10 minutos** desde a primeira falta,
+  registrando só a primeira falta e a desistência (no máximo 2 linhas por sobremesa), e então para: a sobremesa fica **esperando a
+  equipe**, mesmo que o saldo volte; (2) o alerta não manda cancelar quando o resto já foi entregue: diz que a sobremesa acabou e que
+  a equipe resolve com o cliente; (3) o app diz **"A sobremesa acabou. A equipe vai falar com você."** (nunca "a cozinha já vai
+  preparar"); (4) a ação da equipe **"A sobremesa acabou: encerrar"** (quem tem "Lançar pedidos", com o motivo): encerra a sobremesa
+  sem ir para a cozinha, uma vez (a corrida com o worker, o app e o "Enviar agora" tem um vencedor e os outros recebem a recusa de
+  regra; o banco também não deixa as duas coisas), solta a reserva e fecha o pedido se o resto já foi entregue; a conta continua
+  mostrando o que foi pago; quem cuida das devoluções recebe o alerta **"devolva R$ X à mão, no painel do provedor"**. Nada mexe em
+  dinheiro nem chama o provedor. Depois de encerrada, nada a envia.
+- **H154 (R, PENDENTE do responsável e do contador)** O que fazer com a sobremesa paga que acabou: **devolver a parte dela** (hoje
+  à mão, pelo financeiro) ou **trocar** por outra. A devolução parcial automática não existe e não foi construída: o caminho de
+  devolução é de um pagamento inteiro (uma devolução por pagamento, do valor pago; 0058, **H4 "sem devolução parcial" continua
+  valendo**) e a nota já saiu com a sobremesa no Pago (H23); devolver só uma parte pede uma nota de devolução parcial. A porta do
+  provedor aceita valor (o simulador devolve parte), mas ligar isso é decisão do responsável e do contador.
+- **B2:** testes da sobremesa guardada no "todo entregue" (o pedido não fecha com ela paga sem ir), da reserva vencida antes da
+  confirmação (com e sem saldo, H142) e do gatilho que barra o prêmio do Clube na rodada para depois.
+- **Baixos:** o erro de uma sobremesa não para a volta do worker (L1); a falta da sobremesa sem "tire o item" nem "o supervisor
+  libera" (L2); H144 corrigida (L3); o prêmio do Clube entra na soma da regra das 3 no totem (L4; na loja online o prêmio continua
+  conferido só pela disponibilidade do produto); a lista de pedidos abertos e a previsão da comanda sem a sobremesa guardada (L5);
+  a recusa do banco ao mexer no item da sobremesa paga vira frase para a pessoa (L6).
+

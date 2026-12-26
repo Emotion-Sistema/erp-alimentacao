@@ -178,7 +178,7 @@ export async function montarComanda(db: Banco, quem: (Ator & { unidadeId: number
       entregueEm: entrega?.entregueEm ?? null,
       entreguePor: entrega?.entreguePor ?? null,
       previsao: r.estado === "enviada" && estimativas?.rodadas[r.id] && !entrega?.entregue ? previsaoNaTela(estimativas.rodadas[r.id]!, estimativas.prometido[r.id] ?? null, estimativas.pioraS) : null,
-      guardada: guardada && guardada.rodadaId === r.id ? { vaiAs: guardada.vaiAs, pedida: guardada.pedida, faltou: guardada.faltou } : null,
+      guardada: guardada && guardada.rodadaId === r.id ? { vaiAs: guardada.vaiAs, pedida: guardada.pedida, faltou: guardada.faltou, desistiu: guardada.desistiu } : null,
     });
   }
   const mesas = p.mesa ? await mesasPorCodigo(db, p.unidade_id) : null;
@@ -244,7 +244,7 @@ async function abertosDaUnidade(db: Banco, unidadeId: number, filtro: ReturnType
                   FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
                   WHERE r.pedido_id = p.id AND r.estado = 'enviada' AND i.removido_em IS NULL), 0)::int AS enviados,
         coalesce((SELECT sum(i.quantidade) FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
-                  WHERE r.pedido_id = p.id AND r.estado <> 'enviada' AND i.removido_em IS NULL), 0)::int AS esperando,
+                  WHERE r.pedido_id = p.id AND r.estado <> 'enviada' AND NOT r.para_depois AND i.removido_em IS NULL), 0)::int AS esperando,
         coalesce((SELECT sum(i.unitario_centavos * (i.quantidade - coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = i.id), 0)))
                   FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
                   WHERE r.pedido_id = p.id AND r.estado = 'enviada' AND i.removido_em IS NULL), 0)::int AS enviado_centavos

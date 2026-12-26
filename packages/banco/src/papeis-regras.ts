@@ -348,6 +348,9 @@ export const TABELAS_DA_LOJA = {
     "loja_online_bairro_versao", "loja_online_config", "loja_pedido_cancelamento", "mesa_numero", "mesa_qr",
     "pausa_venda", "pedido_conta_pedida", "pedido_divisao", "pedido_divisao_regra", "pedido_item_cancelamento",
     "pedido_prioridade", "pedido_rodada_entregue", "pedido_rodada_liberacao", "pedido_rodada_receber",
+    // A sobremesa do totem que acabou (migração 0154; revisão do PR 611, B1): o app lê a falta e o encerramento para dizer "a
+    // sobremesa acabou" (sem dado de pessoa).
+    "pedido_rodada_depois_falta", "pedido_rodada_depois_encerrada",
     "pedido_servico_config", "pix_cobranca", "producao_item_evento", "produto", "produto_acabou",
     "produto_acabou_fim", "produto_grupo_adicional", "produto_tamanho", "produto_tempo_medido",
     "retirada", "retirada_evento", "rodada_estimativa", "site_unidade", "tipo_producao",

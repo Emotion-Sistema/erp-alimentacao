@@ -234,6 +234,12 @@ function SobremesaGuardada({ pedidoRef, inicial }: { pedidoRef: number; inicial:
         </>
       )}
       {s.estado === "pedida" && <span role="status">Pedido recebido: a cozinha já vai preparar.</span>}
+      {/* Revisão do PR 611, B1: faltou na hora de ir (ou a equipe encerrou): nunca "a cozinha já vai preparar". */}
+      {s.estado === "acabou" && (
+        <span role="status" data-testid="sobremesa-acabou">
+          A sobremesa acabou. A equipe vai falar com você.
+        </span>
+      )}
       {s.estado === "enviada" && (
         <span role="status">{s.previsao ? `Está sendo preparada: fica pronta em ${s.previsao.texto}.` : "Está sendo preparada. O atendente leva até você."}</span>
       )}

@@ -598,10 +598,12 @@ async function tudoEntregue(db: Banco, pedidoId: number): Promise<boolean> {
 type EntregaOnline = { entrega: boolean; entregue: boolean };
 /**
  * As rodadas enviadas que ainda têm item valendo (o mesmo para um pedido e para vários). A sobremesa guardada para depois conta
- * também (PR T2c): enquanto ela não foi entregue, o pedido não está todo entregue (nem concluído).
+ * também (PR T2c): enquanto ela não foi entregue, o pedido não está todo entregue (nem concluído). A encerrada pela equipe ("a
+ * sobremesa acabou") não conta: ela não vai, e o pedido pode fechar.
  */
 const RODADAS_COM_ITEM = sql`pedido_rodada r JOIN pedido_item i ON i.rodada_id = r.id`;
-const RODADA_COM_ITEM = sql`(r.estado = 'enviada' OR ${GUARDADA_CONTA}) AND i.unitario_centavos IS NOT NULL
+const RODADA_COM_ITEM = sql`(r.estado = 'enviada' OR (${GUARDADA_CONTA} AND NOT EXISTS (SELECT 1 FROM pedido_rodada_depois_encerrada ge WHERE ge.rodada_id = r.id)))
+  AND i.unitario_centavos IS NOT NULL
   AND i.quantidade > coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = i.id), 0)`;
 
 /** A regra do Entregue: o pedido de entrega, pelo motoboy; os outros, toda rodada com item valendo entregue (nenhuma: sim). */
@@ -1520,7 +1522,7 @@ export async function fecharPedidoNaTransacao(
   trx: Banco,
   pedidoId: number,
   por: number | { pixCobrancaId: number },
-  acao: "pagamento.marcar_pago" | "pedidos.marcar_entregue",
+  acao: "pagamento.marcar_pago" | "pedidos.marcar_entregue" | "pedidos.lancar",
 ): Promise<boolean> {
   const porId = typeof por === "number" ? por : null;
   const pixCobrancaId = typeof por === "number" ? null : por.pixCobrancaId;

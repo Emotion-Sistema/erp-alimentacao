@@ -16,7 +16,7 @@ const estado = async () =>
     await q<{ coluna: boolean; categoria: number; tabelas: number; indice: string | null; paraDepois: string | null; gatilhos: number }>(`SELECT
       EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'pedido_rodada' AND column_name = 'para_depois') AS coluna,
       (SELECT count(*)::int FROM information_schema.columns WHERE table_name = 'categoria' AND column_name IN ('pode_ficar_para_depois', 'esconder_online_com')) AS categoria,
-      (SELECT count(*)::int FROM pg_class WHERE relname IN ('pedido_rodada_depois_pedido', 'pedido_rodada_depois_envio', 'pedido_rodada_depois_falta') AND relkind = 'r') AS tabelas,
+      (SELECT count(*)::int FROM pg_class WHERE relname IN ('pedido_rodada_depois_pedido', 'pedido_rodada_depois_envio', 'pedido_rodada_depois_falta', 'pedido_rodada_depois_encerrada') AND relkind = 'r') AS tabelas,
       (SELECT pg_get_indexdef(oid) FROM pg_class WHERE relname = 'pedido_rodada_uma_aberta') AS indice,
       (SELECT pg_get_indexdef(oid) FROM pg_class WHERE relname = 'pedido_rodada_uma_para_depois') AS "paraDepois",
       (SELECT count(*)::int FROM pg_trigger WHERE tgname IN ('pedido_rodada_para_depois_confere', 'pedido_item_para_depois_fechado', 'loja_pedido_para_depois_confere',
@@ -47,7 +47,7 @@ describe("migração 0154: a sobremesa no fim do pedido do totem e a regra das 3
     await q(`INSERT INTO categoria (nome, ordem) VALUES ('Sobremesas', 70), ('Sobremesa da casa', 71)`);
     await ida();
     const com = await estado();
-    expect(com).toMatchObject({ coluna: true, categoria: 2, tabelas: 3, gatilhos: 4 });
+    expect(com).toMatchObject({ coluna: true, categoria: 2, tabelas: 4, gatilhos: 4 });
     expect(com.indice).toMatch(/UNIQUE INDEX pedido_rodada_uma_aberta .* WHERE \(\(estado <> 'enviada'::text\) AND \(NOT para_depois\)\)/);
     expect(com.paraDepois).toMatch(/UNIQUE INDEX pedido_rodada_uma_para_depois .* WHERE para_depois/);
     expect(await q(`SELECT nome, pode_ficar_para_depois AS depois, esconder_online_com AS com FROM categoria WHERE nome LIKE 'Sobremesa%' ORDER BY nome`)).toEqual([
@@ -63,6 +63,7 @@ describe("migração 0154: a sobremesa no fim do pedido do totem e a regra das 3
       "pedido_rodada_depois_envio_confere()",
       "pedido_rodada_para_depois_com_motivo()",
       "pedido_rodada_depois_falta_confere()",
+      "pedido_rodada_depois_encerrada_confere()",
     ])
       expect((await q<{ p: boolean }>(`SELECT has_function_privilege('public', '${f}', 'EXECUTE') AS p`))[0]!.p, f).toBe(false);
     // O totem grava a coluna nova; a loja só pede a sobremesa (nunca o envio); o worker grava o envio.

@@ -23,6 +23,8 @@ DROP TABLE pedido_rodada_depois_envio;
 DROP FUNCTION pedido_rodada_depois_envio_confere();
 DROP TABLE pedido_rodada_depois_pedido;
 DROP FUNCTION pedido_rodada_depois_pedido_confere();
+DROP TABLE pedido_rodada_depois_encerrada;
+DROP FUNCTION pedido_rodada_depois_encerrada_confere();
 DROP TRIGGER loja_pedido_para_depois_confere ON loja_pedido;
 DROP FUNCTION loja_pedido_para_depois_confere();
 DROP TRIGGER pedido_item_para_depois_fechado ON pedido_item;

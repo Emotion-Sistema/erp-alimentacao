@@ -487,6 +487,17 @@ export function NovoPedido({
       return r.ok ? null : r.mensagem;
     });
   }
+  /** "A sobremesa acabou: encerrar" (revisão do PR 611, B1): com o motivo; o financeiro devolve a parte dela à mão. */
+  const [encerrando, setEncerrando] = useState<string | null>(null);
+  async function encerrarSobremesa() {
+    if (pedidoId === null || encerrando === null) return;
+    await executar(async () => {
+      const r = await chamar("/api/pedidos/sobremesa/encerrar", "POST", { pedidoId, motivo: encerrando.trim() });
+      await recarregar(pedidoId);
+      if (r.ok) setEncerrando(null);
+      return r.ok ? null : r.mensagem;
+    });
+  }
   /** "Enviar agora" a sobremesa guardada do pedido do totem (o cliente pediu ao atendente, ou a mesa terminou). */
   async function enviarSobremesa() {
     if (pedidoId === null) return;
@@ -675,7 +686,13 @@ export function NovoPedido({
                     ? `Paga. Vai sozinha para a cozinha às ${horaNaLoja(guardada.guardada.vaiAs)}, ou quando o cliente pedir no app.`
                     : "Esperando o pagamento."}
               </p>
-              {guardada.guardada.faltou && <p className="np-aviso">Na última tentativa faltou estoque. Confira e toque em Enviar agora.</p>}
+              {guardada.guardada.faltou && (
+                <p className="np-aviso" data-testid="sobremesa-faltou">
+                  {guardada.guardada.desistiu
+                    ? "A sobremesa acabou e o sistema parou de tentar. Fale com o cliente: reponha e toque em Enviar agora, ou encerre (a parte dela é devolvida à mão)."
+                    : "Faltou estoque para a sobremesa. O sistema tenta de novo por alguns minutos; se repor, toque em Enviar agora."}
+                </p>
+              )}
               {guardada.itens.map((i) => (
                 <div key={i.id} className="np-item np-item--enviado">
                   <b>
@@ -684,9 +701,38 @@ export function NovoPedido({
                 </div>
               ))}
               {!fechado && guardada.guardada.vaiAs && (
-                <Botao variante="secundario" disabled={ocupado} onClick={() => void enviarSobremesa()} data-testid="enviar-sobremesa">
-                  Enviar agora
-                </Botao>
+                <div className="cadastros__botoes">
+                  <Botao variante="secundario" disabled={ocupado} onClick={() => void enviarSobremesa()} data-testid="enviar-sobremesa">
+                    Enviar agora
+                  </Botao>
+                  {guardada.guardada.faltou && encerrando === null && (
+                    <Botao variante="secundario" disabled={ocupado} onClick={() => setEncerrando("")} data-testid="encerrar-sobremesa">
+                      A sobremesa acabou: encerrar
+                    </Botao>
+                  )}
+                </div>
+              )}
+              {!fechado && encerrando !== null && (
+                <div className="np-rodada__confirmar" role="group" aria-label="Encerrar a sobremesa">
+                  <Campo
+                    rotulo="Motivo"
+                    explicacao="Por que a sobremesa não vai (fica registrado). O financeiro recebe um aviso para devolver a parte dela à mão."
+                    exemplo="Acabou o brownie; cliente avisado."
+                    value={encerrando}
+                    maxLength={200}
+                    onChange={(e) => setEncerrando(e.target.value)}
+                    autoComplete="off"
+                    data-testid="motivo-encerrar-sobremesa"
+                  />
+                  <div className="cadastros__botoes">
+                    <Botao type="button" variante="secundario" onClick={() => setEncerrando(null)}>
+                      Não
+                    </Botao>
+                    <Botao type="button" disabled={ocupado || encerrando.trim().length < 3} onClick={() => void encerrarSobremesa()} data-testid="confirmar-encerrar-sobremesa">
+                      Encerrar a sobremesa
+                    </Botao>
+                  </div>
+                </div>
               )}
             </section>
           )}

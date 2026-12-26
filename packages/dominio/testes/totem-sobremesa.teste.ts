@@ -33,6 +33,13 @@ import {
   enviadorSimulado,
   enviarSobremesaAgora,
   enviarSobremesasDevidas,
+  encerrarSobremesa,
+  enviarRodada,
+  esquecerTentativasDasSobremesas,
+  ATENDENTE_JA_ENTREGOU,
+  marcarRodadaEntregue,
+  SOBREMESA_ENCERRADA,
+  SOBREMESA_JA_FOI,
   entrarComCodigo,
   ErroDeRegra,
   hashToken,
@@ -122,6 +129,7 @@ const zerarCodigos = () => sql`DELETE FROM limite_tentativa WHERE chave LIKE 'to
 beforeEach(async () => {
   await zerarJanelaDoTotem(db);
   await zerarCodigos();
+  esquecerTentativasDasSobremesas();
 });
 afterEach(async () => {
   expect(await conferirEstoque(db)).toEqual([]);
@@ -291,8 +299,9 @@ describe("a sobremesa para depois no totem (H17 a H19): quem pode, o pagamento e
     const doTotem = lista.find((x) => x.ref === p.loja_pedido_id)!;
     expect(doTotem).toMatchObject({ doTotem: true, sobremesa: { estado: "guardada", previsao: null } });
     expect(doTotem.sobremesa!.itens).toEqual([expect.stringMatching(/^1x Brownie/)]);
-    const pagoEm = (await sql<{ em: Date }>`SELECT pago_em AS em FROM loja_pagamento WHERE id = ${cob.cobrancaId}`.execute(db)).rows[0]!.em;
-    expect(Date.parse(doTotem.sobremesa!.vaiAs) - new Date(pagoEm).getTime()).toBe(45 * 60_000);
+    // H144 (revisão do PR 611, L3): os 45 minutos contam da confirmação do pagamento (o Pago gravado pelo sistema).
+    const confirmadoEm = (await sql<{ em: Date }>`SELECT encerrado_em AS em FROM loja_pagamento WHERE id = ${cob.cobrancaId}`.execute(db)).rows[0]!.em;
+    expect(Date.parse(doTotem.sobremesa!.vaiAs) - new Date(confirmadoEm).getTime()).toBe(45 * 60_000);
   });
 
   it("sem a conta, no Levar ou o que não é sobremesa: o Revisar não oferece e o Pagar recusa; só sobremesa para depois também não", async () => {
@@ -362,7 +371,7 @@ describe("a sobremesa vai para a cozinha uma vez (H20 e H21; RC-01)", () => {
     // O app pede; o worker (que olha a cada 2 s) manda: aqui o worker roda junto, como faria na loja.
     const pedida = pedirSobremesaNaConta(loja, c.segredo, { ref: p.loja_pedido_id }, { esperaMs: 5_000 });
     await new Promise((ok) => setTimeout(ok, 300));
-    expect(await enviarSobremesasDevidas(worker)).toEqual({ enviadas: 1, faltas: 0 });
+    expect(await enviarSobremesasDevidas(worker)).toEqual({ enviadas: 1, faltas: 0, desistencias: 0, erros: 0 });
     const s1 = await pedida;
     expect(s1.estado).toBe("enviada");
     expect(s1.previsao?.texto).toMatch(/min/);
@@ -373,7 +382,7 @@ describe("a sobremesa vai para a cozinha uma vez (H20 e H21; RC-01)", () => {
     expect(await baixado(b.choco)).toBe("1.0000");
     // De novo: nada muda (nem baixa, nem ticket, nem motivo).
     expect((await pedirSobremesaNaConta(loja, c.segredo, { ref: p.loja_pedido_id }, { esperaMs: 0 })).estado).toBe("enviada");
-    expect(await enviarSobremesasDevidas(worker)).toEqual({ enviadas: 0, faltas: 0 });
+    expect(await enviarSobremesasDevidas(worker)).toEqual({ enviadas: 0, faltas: 0, desistencias: 0, erros: 0 });
     expect(await baixado(b.choco)).toBe("1.0000");
     expect((await rodadas(p.pedido_id))[1]).toMatchObject({ tickets: 1 });
     expect((await calcularConta(db, p.pedido_id)).totalCentavos).toBe(PRATO + DOCE);
@@ -394,13 +403,15 @@ describe("a sobremesa vai para a cozinha uma vez (H20 e H21; RC-01)", () => {
 
   it("o prazo de 45 minutos: antes, o worker não manda e o banco recusa o motivo \"prazo\"; depois, vai sozinha", async () => {
     const { b, p, cob } = await pagoComSobremesa();
-    expect(await enviarSobremesasDevidas(worker)).toEqual({ enviadas: 0, faltas: 0 });
+    expect(await enviarSobremesasDevidas(worker)).toEqual({ enviadas: 0, faltas: 0, desistencias: 0, erros: 0 });
     const rodada = (await sql<{ id: number }>`SELECT id FROM pedido_rodada WHERE pedido_id = ${p.pedido_id} AND para_depois`.execute(db)).rows[0]!.id;
     expect(await erroDoBanco(sql`INSERT INTO pedido_rodada_depois_envio (rodada_id, motivo) VALUES (${rodada}, 'prazo')`.execute(worker))).toMatch(/prazo da sobremesa ainda não passou/);
     expect(await erroDoBanco(sql`INSERT INTO pedido_rodada_depois_envio (rodada_id, motivo) VALUES (${rodada}, 'cliente')`.execute(worker))).toMatch(/pedido do cliente só com o pedido dele/);
-    // O relógio: o pagamento foi há 46 minutos.
-    await semGatilhos(sql`UPDATE loja_pagamento SET pago_em = now() - interval '46 minutes' WHERE id = ${cob.cobrancaId}`);
-    expect(await enviarSobremesasDevidas(worker)).toEqual({ enviadas: 1, faltas: 0 });
+    // O relógio: o pagamento foi confirmado há 46 minutos (a hora que o provedor diz que o cliente pagou não conta: L3).
+    await semGatilhos(sql`UPDATE loja_pagamento SET pago_em = now() - interval '2 hours' WHERE id = ${cob.cobrancaId}`);
+    expect(await enviarSobremesasDevidas(worker)).toEqual({ enviadas: 0, faltas: 0, desistencias: 0, erros: 0 });
+    await semGatilhos(sql`UPDATE loja_pagamento SET encerrado_em = now() - interval '46 minutes' WHERE id = ${cob.cobrancaId}`);
+    expect(await enviarSobremesasDevidas(worker)).toEqual({ enviadas: 1, faltas: 0, desistencias: 0, erros: 0 });
     expect((await rodadas(p.pedido_id))[1]).toMatchObject({ estado: "enviada", baixa: true, motivo: "prazo" });
     expect(await baixado(b.choco)).toBe("1.0000");
   });
@@ -423,7 +434,7 @@ describe("a sobremesa vai para a cozinha uma vez (H20 e H21; RC-01)", () => {
   it("o toque do app, o prazo e a equipe ao mesmo tempo: um envio só, uma baixa, um ticket, sem impasse", async () => {
     for (let k = 0; k < 3; k++) {
       const { b, c, p, cob } = await pagoComSobremesa();
-      await semGatilhos(sql`UPDATE loja_pagamento SET pago_em = now() - interval '50 minutes' WHERE id = ${cob.cobrancaId}`);
+      await semGatilhos(sql`UPDATE loja_pagamento SET encerrado_em = now() - interval '50 minutes' WHERE id = ${cob.cobrancaId}`);
       const r = await Promise.allSettled([
         pedirSobremesaNaConta(loja, c.segredo, { ref: p.loja_pedido_id }, { esperaMs: 3_000 }),
         enviarSobremesasDevidas(worker),
@@ -444,9 +455,15 @@ describe("a falta e o cancelamento (decisões do responsável de 25/12)", () => 
     await marcarAcabou(db, cozinheira, { produtoId: b.doce, motivo: "Caiu no chão" });
     try {
       await sql`INSERT INTO pedido_rodada_depois_pedido (rodada_id, conta_id) SELECT id, ${c.contaId} FROM pedido_rodada WHERE pedido_id = ${p.pedido_id} AND para_depois`.execute(loja);
-      expect(await enviarSobremesasDevidas(worker)).toEqual({ enviadas: 0, faltas: 1 });
-      // Menos de um minuto depois: o worker espera.
-      expect(await enviarSobremesasDevidas(worker)).toEqual({ enviadas: 0, faltas: 0 });
+      expect(await enviarSobremesasDevidas(worker)).toEqual({ enviadas: 0, faltas: 1, desistencias: 0, erros: 0 });
+      // Menos de um minuto depois: o worker espera (e não grava nada a cada volta).
+      expect(await enviarSobremesasDevidas(worker)).toEqual({ enviadas: 0, faltas: 0, desistencias: 0, erros: 0 });
+      // O app nunca diz "a cozinha já vai preparar" (revisão do PR 611, B1): diz que acabou.
+      expect((await pedirSobremesaNaConta(loja, c.segredo, { ref: p.loja_pedido_id }, { esperaMs: 0 })).estado).toBe("acabou");
+      // O texto da falta é o da sobremesa guardada (L2): sem "tire o item" nem "o supervisor libera".
+      const falta = (await sql<{ motivo: string }>`SELECT f.motivo FROM pedido_rodada_depois_falta f JOIN pedido_rodada r ON r.id = f.rodada_id WHERE r.pedido_id = ${p.pedido_id}`.execute(db)).rows;
+      expect(falta).toHaveLength(1);
+      expect(falta[0]!.motivo).not.toMatch(/Tire o item|supervisor|Não dá para enviar/);
       expect((await rodadas(p.pedido_id))[1]).toMatchObject({ estado: "aberta", baixa: false, reservas: 1 });
       expect(await baixado(b.choco)).toBe("0");
       // A equipe tenta: recusa com o porquê; o alerta continua um só.
@@ -455,6 +472,9 @@ describe("a falta e o cancelamento (decisões do responsável de 25/12)", () => 
       expect(alertas).toHaveLength(1);
       expect(alertas[0]!.cargos).toContain("supervisor");
       expect(alertas[0]!.texto).not.toMatch(/Ana/);
+      // Antes de entregar o resto, cancelar o pedido (o valor inteiro) ainda é uma saída.
+      expect(alertas[0]!.texto).toMatch(/cancelar o pedido/);
+      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_rodada_depois_falta f JOIN pedido_rodada r ON r.id = f.rodada_id WHERE r.pedido_id = ${p.pedido_id}`.execute(db)).rows[0]!.n).toBe(1);
     } finally {
       await marcarVoltou(db, cozinheira, { produtoId: b.doce });
     }
@@ -470,7 +490,7 @@ describe("a falta e o cancelamento (decisões do responsável de 25/12)", () => 
     expect((await rodadas(p.pedido_id))[1]).toMatchObject({ estado: "aberta", reservas: 0 });
     expect((await calcularConta(db, p.pedido_id)).totalCentavos).toBe(0);
     expect((await erroDe(pedirSobremesaNaConta(loja, c.segredo, { ref: p.loja_pedido_id }, { esperaMs: 0 }))).message).toMatch(/não está mais aberto/);
-    expect(await enviarSobremesasDevidas(worker)).toEqual({ enviadas: 0, faltas: 0 });
+    expect(await enviarSobremesasDevidas(worker)).toEqual({ enviadas: 0, faltas: 0, desistencias: 0, erros: 0 });
     expect((await erroDe(enviarSobremesaAgora(app, atendente, { pedidoId: p.pedido_id }))).message).toMatch(/não está pago ou já foi encerrado/);
     expect(await baixado(b.choco)).toBe("0");
     expect((await pedidosDaConta(loja, c.contaId)).find((x) => x.ref === p.loja_pedido_id)?.sobremesa ?? null).toBeNull();
@@ -556,5 +576,191 @@ describe("a regra das 3: a sobremesa some do app e do totem com 3 ou menos; o ba
     expect((await cardapioDaUnidade(db, unidade, "loja")).find((i) => i.id === b.doce)!.situacao).toBe("ultimas");
     const balcao = await abrirPedido(app, atendente, { tipo: "balcao" });
     await lancarItem(app, atendente, { pedidoId: balcao.pedidoId, produtoId: b.doce, quantidade: 3 });
+  });
+});
+
+describe("revisão do PR 611: a falta com o resto entregue, a desistência e o encerramento (B1)", () => {
+  const rodadasDo = async (pedidoId: number) =>
+    (await sql<{ id: number; para_depois: boolean }>`SELECT id, para_depois FROM pedido_rodada WHERE pedido_id = ${pedidoId} ORDER BY numero`.execute(db)).rows;
+  const fim = async (pedidoId: number) => (await sql<{ s: string }>`SELECT situacao AS s FROM pedido_fim WHERE pedido_id = ${pedidoId}`.execute(db)).rows[0]?.s ?? null;
+  const alertasDe = async (pedidoId: number, tipo: string) =>
+    (await sql<{ texto: string; cargos: string[] }>`SELECT texto, para_cargos AS cargos FROM aviso WHERE tipo = ${tipo} AND dados ->> 'pedidoId' = ${String(pedidoId)}`.execute(db)).rows;
+  /** Pago, a principal entregue ao cliente, o cliente pediu a sobremesa e ela acabou (marcada pela cozinha). */
+  async function faltouDepoisDeEntregar() {
+    const x = await pagoComSobremesa();
+    const [principal] = await rodadasDo(x.p.pedido_id);
+    await marcarRodadaEntregue(app, atendente, { pedidoId: x.p.pedido_id, rodadaId: principal!.id });
+    await marcarAcabou(db, cozinheira, { produtoId: x.b.doce, motivo: "Acabou o brownie" });
+    await sql`INSERT INTO pedido_rodada_depois_pedido (rodada_id, conta_id) SELECT id, ${x.c.contaId} FROM pedido_rodada WHERE pedido_id = ${x.p.pedido_id} AND para_depois`.execute(loja);
+    expect(await enviarSobremesasDevidas(worker)).toEqual({ enviadas: 0, faltas: 1, desistencias: 0, erros: 0 });
+    return x;
+  }
+
+  it("o resto já entregue: o pedido não cancela, o alerta não manda cancelar; 10 minutos depois o worker desiste (uma vez) e para, mesmo com o saldo de volta", async () => {
+    const { b, p } = await faltouDepoisDeEntregar();
+    try {
+      // O pedido não está todo entregue nem fecha: a sobremesa paga não foi (B2, RODADA_COM_ITEM).
+      expect(await fim(p.pedido_id)).toBeNull();
+      expect((await erroDe(cancelarPedidoOnlinePago(app, socio, { pedidoId: p.pedido_id, motivo: "Acabou a sobremesa", materialServe: true, chave: `cancela-${randomUUID()}` }, null))).message).toBe(
+        ATENDENTE_JA_ENTREGOU,
+      );
+      const [primeira] = await alertasDe(p.pedido_id, "totem.sobremesa_falta");
+      expect(primeira!.texto).toMatch(/O cliente já recebeu o resto do pedido: fale com ele/);
+      expect(primeira!.texto).not.toMatch(/cancelar o pedido/);
+      // Passados 10 minutos da primeira falta: desiste, registra e avisa uma vez; depois, nada (nem linha nova a cada volta).
+      await semGatilhos(sql`UPDATE pedido_rodada_depois_falta f SET em = now() - interval '11 minutes' FROM pedido_rodada r WHERE r.id = f.rodada_id AND r.pedido_id = ${p.pedido_id}`);
+      expect(await enviarSobremesasDevidas(worker)).toEqual({ enviadas: 0, faltas: 0, desistencias: 1, erros: 0 });
+      expect(await enviarSobremesasDevidas(worker)).toEqual({ enviadas: 0, faltas: 0, desistencias: 0, erros: 0 });
+      expect((await sql<{ tipo: string }>`SELECT f.tipo FROM pedido_rodada_depois_falta f JOIN pedido_rodada r ON r.id = f.rodada_id WHERE r.pedido_id = ${p.pedido_id} ORDER BY f.id`.execute(db)).rows).toEqual([
+        { tipo: "falta" },
+        { tipo: "desistiu" },
+      ]);
+      const desistiu = await alertasDe(p.pedido_id, "totem.sobremesa_desistiu");
+      expect(desistiu).toHaveLength(1);
+      expect(desistiu[0]!.texto).toMatch(/acabou: depois de 10 minutos o sistema parou de tentar/);
+    } finally {
+      await marcarVoltou(db, cozinheira, { produtoId: b.doce });
+    }
+    // O saldo voltou: o worker não manda sozinho (esperando a equipe); a equipe manda.
+    esquecerTentativasDasSobremesas();
+    expect(await enviarSobremesasDevidas(worker)).toEqual({ enviadas: 0, faltas: 0, desistencias: 0, erros: 0 });
+    expect(await baixado(b.choco)).toBe("0");
+    expect(await enviarSobremesaAgora(app, atendente, { pedidoId: p.pedido_id })).toEqual({ pedidoId: p.pedido_id, repetido: false });
+    expect(await baixado(b.choco)).toBe("1.0000");
+  });
+
+  it("\"A sobremesa acabou: encerrar\": quem lança pedidos; solta a reserva, o pedido fecha, a conta mostra o pago, o alerta de devolver à mão; depois nada a envia", async () => {
+    const { b, c, p } = await faltouDepoisDeEntregar();
+    const rodada = (await rodadasDo(p.pedido_id))[1]!.id;
+    expect((await erroDe(encerrarSobremesa(app, caixa, { pedidoId: p.pedido_id, motivo: "Acabou" }))).codigo).toBe("sem_permissao");
+    expect((await erroDe(encerrarSobremesa(app, atendente, { pedidoId: p.pedido_id, motivo: "x" }))).codigo).toBe("dados_invalidos");
+    expect(await encerrarSobremesa(app, atendente, { pedidoId: p.pedido_id, motivo: "Acabou o brownie; cliente avisado" })).toEqual({ pedidoId: p.pedido_id, fechado: true, devolverCentavos: DOCE });
+    expect((await sql<{ motivo: string; por: number }>`SELECT motivo, por FROM pedido_rodada_depois_encerrada WHERE rodada_id = ${rodada}`.execute(db)).rows).toEqual([
+      { motivo: "Acabou o brownie; cliente avisado", por: atendente.usuarioId },
+    ]);
+    expect((await rodadas(p.pedido_id))[1]).toMatchObject({ estado: "aberta", reservas: 0, baixa: false });
+    expect(await fim(p.pedido_id)).toBe("fechado");
+    // Nada mexe em dinheiro: o pagamento continua pago, sem devolução; a conta mostra o que foi pago.
+    expect((await sql<{ estado: string }>`SELECT lp.estado FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id WHERE o.pedido_id = ${p.pedido_id}`.execute(db)).rows).toEqual([{ estado: "pago" }]);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_estorno e JOIN loja_pagamento lp ON lp.id = e.loja_pagamento_id JOIN loja_pedido o ON o.id = lp.loja_pedido_id WHERE o.pedido_id = ${p.pedido_id}`.execute(db)).rows[0]!.n).toBe(0);
+    expect((await calcularConta(db, p.pedido_id)).totalCentavos).toBe(PRATO + DOCE);
+    const devolver = await alertasDe(p.pedido_id, "totem.sobremesa_devolver");
+    expect(devolver).toHaveLength(1);
+    expect(devolver[0]!.texto).toMatch(/Devolva R\$\s?12,00 à mão, no painel do provedor/);
+    expect(devolver[0]!.cargos).not.toContain("caixa");
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE alvo_tipo = 'pedido_rodada' AND alvo_id = ${String(rodada)} AND detalhes ->> 'operacao' = 'encerrar_sobremesa_guardada'`.execute(db)).rows[0]!.n).toBe(1);
+    // Depois: o saldo volta e nada a envia; o app diz que acabou; encerrar de novo e "Enviar agora" recusam com o porquê.
+    await marcarVoltou(db, cozinheira, { produtoId: b.doce });
+    esquecerTentativasDasSobremesas();
+    expect(await enviarSobremesasDevidas(worker)).toEqual({ enviadas: 0, faltas: 0, desistencias: 0, erros: 0 });
+    expect((await erroDe(enviarSobremesaAgora(app, atendente, { pedidoId: p.pedido_id }))).message).toBe(SOBREMESA_ENCERRADA);
+    expect((await erroDe(encerrarSobremesa(app, atendente, { pedidoId: p.pedido_id, motivo: "De novo" }))).message).toBe(SOBREMESA_ENCERRADA);
+    expect((await pedidosDaConta(loja, c.contaId)).find((x) => x.ref === p.loja_pedido_id)?.sobremesa?.estado).toBe("acabou");
+    expect(await baixado(b.choco)).toBe("0");
+    // O banco também: o motivo do envio e o pedido do cliente não entram na encerrada.
+    expect(await erroDoBanco(sql`INSERT INTO pedido_rodada_depois_envio (rodada_id, motivo, por) VALUES (${rodada}, 'equipe', ${atendente.usuarioId})`.execute(app))).toMatch(/não encerrada/);
+  });
+
+  it("encerrar x \"Enviar agora\" x worker ao mesmo tempo: um ganha, os outros recebem a recusa de regra; nunca os dois", async () => {
+    for (let k = 0; k < 3; k++) {
+      const { c, p, b } = await pagoComSobremesa();
+      await sql`INSERT INTO pedido_rodada_depois_pedido (rodada_id, conta_id) SELECT id, ${c.contaId} FROM pedido_rodada WHERE pedido_id = ${p.pedido_id} AND para_depois`.execute(loja);
+      const r = await Promise.allSettled([
+        encerrarSobremesa(app, atendente, { pedidoId: p.pedido_id, motivo: "Corrida do teste" }),
+        enviarSobremesaAgora(app, atendente, { pedidoId: p.pedido_id }),
+        enviarSobremesasDevidas(worker),
+      ]);
+      for (const x of r) if (x.status === "rejected") expect(x.reason, String(x.reason)).toBeInstanceOf(ErroDeRegra);
+      const rodada = (await rodadasDo(p.pedido_id))[1]!.id;
+      const encerrada = (await sql`SELECT 1 FROM pedido_rodada_depois_encerrada WHERE rodada_id = ${rodada}`.execute(db)).rows.length;
+      const enviada = (await sql`SELECT 1 FROM pedido_rodada_depois_envio WHERE rodada_id = ${rodada}`.execute(db)).rows.length;
+      expect(encerrada + enviada).toBe(1);
+      expect(await baixado(b.choco)).toBe(enviada ? "1.0000" : "0");
+      if (encerrada) expect((r[1] as PromiseRejectedResult).reason.message).toBe(SOBREMESA_ENCERRADA);
+      if (enviada && r[0].status === "rejected") expect(r[0].reason.message).toBe(SOBREMESA_JA_FOI);
+    }
+  });
+});
+
+describe("revisão do PR 611: o que faltava testar (B2)", () => {
+  it("RODADA_COM_ITEM: com a principal entregue e a sobremesa paga sem ir, o pedido não fecha; ela entregue, fecha", async () => {
+    const { p } = await pagoComSobremesa();
+    const [principal, sobremesa] = (await sql<{ id: number }>`SELECT id FROM pedido_rodada WHERE pedido_id = ${p.pedido_id} ORDER BY numero`.execute(db)).rows;
+    await marcarRodadaEntregue(app, atendente, { pedidoId: p.pedido_id, rodadaId: principal!.id });
+    expect((await sql`SELECT 1 FROM pedido_fim WHERE pedido_id = ${p.pedido_id}`.execute(db)).rows).toHaveLength(0);
+    await enviarSobremesaAgora(app, atendente, { pedidoId: p.pedido_id });
+    await marcarRodadaEntregue(app, atendente, { pedidoId: p.pedido_id, rodadaId: sobremesa!.id });
+    expect((await sql<{ s: string }>`SELECT situacao AS s FROM pedido_fim WHERE pedido_id = ${p.pedido_id}`.execute(db)).rows).toEqual([{ s: "fechado" }]);
+  });
+
+  /** Paga e, antes de o banco confirmar, a reserva da sobremesa vence (a confirmação chegou tarde). */
+  async function comAReservaDaSobremesaVencida(doceEmUso: string) {
+    const b = await base("10", doceEmUso);
+    const t = await novoTotem();
+    await conectar(t, await novaConta());
+    const cob = await pagar(t, comSobremesa(b), PRATO + DOCE);
+    const p = await doPedido(cob.cobrancaId);
+    await semGatilhos(sql`UPDATE estoque_reserva x SET em = now() - interval '30 minutes', expira_em = now() - interval '1 minute'
+      FROM pedido_rodada r WHERE r.id = x.rodada_id AND r.pedido_id = ${p.pedido_id} AND r.para_depois`);
+    return { b, p, cob };
+  }
+
+  it("H142: a reserva da sobremesa venceu antes da confirmação; com saldo, reserva de novo por 55 minutos e o pedido vai", async () => {
+    const { p } = await comAReservaDaSobremesaVencida("5");
+    expect((await rodadas(p.pedido_id))[1]).toMatchObject({ reservas: 0 });
+    expect((await bancoPaga(p.txid!)).resultados).toEqual(["pago"]);
+    expect(await rodadas(p.pedido_id)).toMatchObject([
+      { estado: "enviada", baixa: true },
+      { para_depois: true, estado: "aberta", reservas: 1, segura: "1.0000", minutos: 55 },
+    ]);
+  });
+
+  it("H142: a reserva venceu e o saldo foi para outro pedido: nada vai para a cozinha e o valor inteiro volta", async () => {
+    const { b, p, cob } = await comAReservaDaSobremesaVencida("1");
+    // O balcão leva o último brownie (o livre era 1 g, sem a reserva vencida).
+    const balcao = await abrirPedido(app, atendente, { tipo: "balcao" });
+    const item = await lancarItem(app, atendente, { pedidoId: balcao.pedidoId, produtoId: b.doce, quantidade: 1 });
+    await enviarRodada(app, atendente, { pedidoId: balcao.pedidoId, rodadaId: item.rodadaId });
+    expect((await bancoPaga(p.txid!)).resultados).not.toEqual(["pago"]);
+    expect((await rodadas(p.pedido_id)).map((x) => x.estado)).toEqual(["aberta", "aberta"]);
+    expect((await sql<{ estado: string }>`SELECT estado FROM loja_pagamento WHERE id = ${cob.cobrancaId}`.execute(db)).rows[0]!.estado).toBe("estorno_pendente");
+    expect(await baixado(b.carne)).toBe("0");
+  });
+
+  it("o banco barra o prêmio do Clube na rodada para depois (loja_pedido_para_depois_confere, isolado dos outros gatilhos)", async () => {
+    const b = await base();
+    const t = await novoTotem();
+    const usuario = (await sql<{ id: number }>`SELECT id FROM usuario WHERE login = 'sistema.totem'`.execute(db)).rows[0]!.id;
+    /** Grava como dono, com SÓ este gatilho ligado (os outros, que têm os próprios testes, desligados), e desfaz. */
+    async function soOGatilho(extra: { premio?: boolean; pratoDepois?: boolean; semConexao?: boolean }): Promise<string> {
+      try {
+        await db.transaction().execute(async (trx) => {
+          await sql`ALTER TABLE loja_pedido ENABLE ALWAYS TRIGGER loja_pedido_para_depois_confere`.execute(trx);
+          await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+          const pid = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, canal, aberto_por) VALUES (${t.unidadeId}, 'balcao', 'loja', ${usuario}) RETURNING id`.execute(trx)).rows[0]!.id;
+          const r1 = (await sql<{ id: number }>`INSERT INTO pedido_rodada (pedido_id, numero, criada_por) VALUES (${pid}, 1, ${usuario}) RETURNING id`.execute(trx)).rows[0]!.id;
+          const r2 = (await sql<{ id: number }>`INSERT INTO pedido_rodada (pedido_id, numero, criada_por, para_depois) VALUES (${pid}, 2, ${usuario}, true) RETURNING id`.execute(trx)).rows[0]!.id;
+          const item = async (rodada: number, produto: number) =>
+            (await sql<{ id: number }>`INSERT INTO pedido_item (rodada_id, produto_id, quantidade, escolha, origem, lancado_por)
+              VALUES (${rodada}, ${produto}, 1, '{}', 'atendente', ${usuario}) RETURNING id`.execute(trx)).rows[0]!.id;
+          await item(r1, extra.pratoDepois ? b.doce : b.prato);
+          const doDepois = await item(r2, extra.pratoDepois ? b.prato : b.doce);
+          if (extra.premio)
+            await sql`INSERT INTO clube_resgate_item (pedido_item_id, pedido_id, premio_id, premio_versao_id, pontos, valor_centavos) VALUES (${doDepois}, ${pid}, 1, 1, 100, 100)`.execute(trx);
+          // A conta e a conexão juntas (a regra da tabela, que vale mesmo com os gatilhos desligados).
+          await sql`INSERT INTO loja_pedido (pedido_id, chave, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, total_centavos, ponto_de_venda, totem_id,
+              totem_conexao_id, conta_id)
+            VALUES (${pid}, ${`totem-${randomUUID()}`}, 'retirada', 200, 0, 0, 200, 'totem', ${t.id}, ${extra.semConexao ? null : 1}::bigint, ${extra.semConexao ? null : 1}::int)`.execute(trx);
+          throw new Error("aceito");
+        });
+      } catch (e) {
+        return (e as Error).message;
+      }
+      return "sem erro";
+    }
+    expect(await soOGatilho({})).toBe("aceito");
+    expect(await soOGatilho({ premio: true })).toMatch(/sobremesa para depois é só do pedido do totem/);
+    expect(await soOGatilho({ pratoDepois: true })).toMatch(/sobremesa para depois é só do pedido do totem/);
+    expect(await soOGatilho({ semConexao: true })).toMatch(/sobremesa para depois é só do pedido do totem/);
   });
 });

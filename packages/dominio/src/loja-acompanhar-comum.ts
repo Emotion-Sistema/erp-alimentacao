@@ -206,10 +206,11 @@ export type PedidoDaConta = {
 
 /**
  * A sobremesa no fim do pedido do totem, como o app mostra (PR T2c; H20 e H21): guardada (vai sozinha em `vaiAs`), pedida (o
- * pedido "Pode preparar" chegou e a cozinha já vai receber) ou enviada (com a previsão de ficar pronta, quando há).
+ * pedido "Pode preparar" chegou e a cozinha já vai receber), enviada (com a previsão de ficar pronta, quando há) ou acabou (faltou
+ * na hora de ir, ou a equipe encerrou: "A equipe vai falar com você"; revisão do PR 611, B1).
  */
 export type SobremesaNaConta = {
-  estado: "guardada" | "pedida" | "enviada";
+  estado: "guardada" | "pedida" | "enviada" | "acabou";
   /** Ex.: "1x Brownie com sorvete". */
   itens: string[];
   vaiAs: string;

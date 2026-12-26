@@ -35,7 +35,8 @@ CREATE UNIQUE INDEX pedido_rodada_uma_para_depois ON pedido_rodada (pedido_id) W
 -- As guardadas (o worker procura a cada 2 segundos): poucas linhas.
 CREATE INDEX pedido_rodada_guardadas ON pedido_rodada (id) WHERE para_depois AND estado <> 'enviada';
 
--- O minuto do prazo (H21): sem o toque, vai sozinha 45 minutos depois do pagamento.
+-- O minuto do prazo (H21): sem o toque, vai sozinha 45 minutos depois da CONFIRMAÇÃO do pagamento (a hora em que o sistema
+-- gravou o Pago, `loja_pagamento.encerrado_em`; não a hora que o provedor diz que o cliente pagou), como a reserva de 55 minutos.
 CREATE FUNCTION sobremesa_prazo_minutos() RETURNS integer LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$ SELECT 45 $$;
 
 -- 2a. A rodada para depois só nasce no pedido do totem de "Comer aqui", aberta e antes do pedido do totem (o loja_pedido); e
@@ -67,11 +68,11 @@ CREATE FUNCTION pedido_item_para_depois_fechado() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pedido_rodada r JOIN loja_pedido o ON o.pedido_id = r.pedido_id WHERE r.id = NEW.rodada_id AND r.para_depois) THEN
-    RAISE EXCEPTION 'A sobremesa para depois já foi paga: os itens dela não mudam.' USING ERRCODE = 'check_violation';
+    RAISE EXCEPTION 'A sobremesa para depois já foi paga: os itens dela não mudam.' USING ERRCODE = 'check_violation', HINT = 'sobremesa_paga';
   END IF;
   IF TG_OP = 'UPDATE' THEN
     IF OLD.rodada_id IS DISTINCT FROM NEW.rodada_id AND EXISTS (SELECT 1 FROM pedido_rodada r WHERE r.id = OLD.rodada_id AND r.para_depois) THEN
-      RAISE EXCEPTION 'A sobremesa para depois já foi paga: os itens dela não mudam.' USING ERRCODE = 'check_violation';
+      RAISE EXCEPTION 'A sobremesa para depois já foi paga: os itens dela não mudam.' USING ERRCODE = 'check_violation', HINT = 'sobremesa_paga';
     END IF;
   END IF;
   RETURN NEW;
@@ -104,6 +105,33 @@ BEGIN
 END $$;
 CREATE TRIGGER loja_pedido_para_depois_confere BEFORE INSERT ON loja_pedido FOR EACH ROW EXECUTE FUNCTION loja_pedido_para_depois_confere();
 
+-- 2d. "A sobremesa acabou: encerrar" (a equipe, com "Lançar pedidos"): a sobremesa guardada que não vai mais (acabou e o cliente
+--     já recebeu o resto) é encerrada sem ir para a cozinha, uma vez, com o motivo e quem; a reserva é solta na mesma transação
+--     e o pedido pode fechar. A conta continua mostrando o que foi pago; a devolução da parte dela é feita à mão pelo financeiro
+--     (a devolução parcial automática não existe: 0058, H4). Depois disso nada a envia.
+CREATE TABLE pedido_rodada_depois_encerrada (
+  rodada_id integer PRIMARY KEY REFERENCES pedido_rodada (id),
+  motivo    text NOT NULL CHECK (length(btrim(motivo)) BETWEEN 3 AND 200 AND motivo !~ '[[:cntrl:]]'),
+  por       integer NOT NULL REFERENCES usuario (id),
+  em        timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE FUNCTION pedido_rodada_depois_encerrada_confere() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  NEW.em := clock_timestamp();
+  PERFORM 1 FROM pedido_rodada r WHERE r.id = NEW.rodada_id FOR UPDATE;
+  IF NOT EXISTS (SELECT 1 FROM pedido_rodada r JOIN loja_pedido o ON o.pedido_id = r.pedido_id JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id
+                   WHERE r.id = NEW.rodada_id AND r.para_depois AND r.estado <> 'enviada' AND lp.estado = 'pago'
+                     AND NOT EXISTS (SELECT 1 FROM pedido_rodada_depois_envio e WHERE e.rodada_id = r.id)
+                     AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = r.pedido_id)) THEN
+    RAISE EXCEPTION 'Só a sobremesa guardada, ainda não enviada, de um pedido pago e aberto é encerrada.' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER pedido_rodada_depois_encerrada_confere BEFORE INSERT ON pedido_rodada_depois_encerrada FOR EACH ROW EXECUTE FUNCTION pedido_rodada_depois_encerrada_confere();
+CREATE TRIGGER pedido_rodada_depois_encerrada_imutavel BEFORE UPDATE OR DELETE ON pedido_rodada_depois_encerrada FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
+CREATE TRIGGER pedido_rodada_depois_encerrada_sem_truncate BEFORE TRUNCATE ON pedido_rodada_depois_encerrada FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
+
 -- 3. "Pode preparar a sobremesa" (H20): o cliente, pelo app, na própria conta, uma vez. Só do pedido pago e ainda aberto, com a
 --    sobremesa guardada. Quem manda para a cozinha é o worker (a loja não envia pedido do totem).
 CREATE TABLE pedido_rodada_depois_pedido (
@@ -117,7 +145,8 @@ BEGIN
   NEW.em := clock_timestamp();
   IF NOT EXISTS (SELECT 1 FROM pedido_rodada r JOIN loja_pedido o ON o.pedido_id = r.pedido_id JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id
                    WHERE r.id = NEW.rodada_id AND r.para_depois AND r.estado <> 'enviada' AND o.conta_id = NEW.conta_id AND lp.estado = 'pago'
-                     AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = r.pedido_id)) THEN
+                     AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = r.pedido_id)
+                     AND NOT EXISTS (SELECT 1 FROM pedido_rodada_depois_encerrada x WHERE x.rodada_id = r.id)) THEN
     RAISE EXCEPTION 'Só a conta do pedido pede a sobremesa guardada, com o pedido pago e aberto.' USING ERRCODE = 'check_violation';
   END IF;
   RETURN NEW;
@@ -141,10 +170,13 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp 
 DECLARE pago timestamptz;
 BEGIN
   NEW.em := clock_timestamp();
-  SELECT lp.pago_em INTO pago FROM pedido_rodada r JOIN loja_pedido o ON o.pedido_id = r.pedido_id JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id
-    WHERE r.id = NEW.rodada_id AND r.para_depois AND r.estado <> 'enviada' AND lp.estado = 'pago';
+  -- A trava da rodada: o envio e o encerramento ("a sobremesa acabou") nunca passam os dois.
+  PERFORM 1 FROM pedido_rodada r WHERE r.id = NEW.rodada_id FOR UPDATE;
+  SELECT lp.encerrado_em INTO pago FROM pedido_rodada r JOIN loja_pedido o ON o.pedido_id = r.pedido_id JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id
+    WHERE r.id = NEW.rodada_id AND r.para_depois AND r.estado <> 'enviada' AND lp.estado = 'pago'
+      AND NOT EXISTS (SELECT 1 FROM pedido_rodada_depois_encerrada x WHERE x.rodada_id = r.id);
   IF NOT FOUND OR pago IS NULL THEN
-    RAISE EXCEPTION 'Só a sobremesa guardada de um pedido pago vai para a cozinha.' USING ERRCODE = 'check_violation';
+    RAISE EXCEPTION 'Só a sobremesa guardada (e não encerrada) de um pedido pago vai para a cozinha.' USING ERRCODE = 'check_violation';
   END IF;
   IF NEW.motivo = 'cliente' AND NOT EXISTS (SELECT 1 FROM pedido_rodada_depois_pedido x WHERE x.rodada_id = NEW.rodada_id) THEN
     RAISE EXCEPTION 'A sobremesa vai a pedido do cliente só com o pedido dele.' USING ERRCODE = 'check_violation';
@@ -171,21 +203,26 @@ END $$;
 CREATE CONSTRAINT TRIGGER pedido_rodada_para_depois_com_motivo AFTER UPDATE OF estado ON pedido_rodada
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.estado = 'enviada' AND NEW.para_depois) EXECUTE FUNCTION pedido_rodada_para_depois_com_motivo();
 
--- 5. A tentativa que não deu (faltou estoque, o produto acabou): fica registrada (só inserção). A primeira de cada rodada gera o
---    alerta; o worker tenta de novo no máximo uma vez por minuto.
+-- 5. A sobremesa que não deu para mandar (faltou estoque, o produto acabou): no máximo duas linhas por rodada (só inserção): a
+--    primeira falta (o worker tenta de novo por 10 minutos, uma vez por minuto) e a desistência (passados os 10 minutos, o worker
+--    para e a sobremesa fica esperando a equipe). Cada uma gera um alerta.
 CREATE TABLE pedido_rodada_depois_falta (
   id        bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   rodada_id integer NOT NULL REFERENCES pedido_rodada (id),
+  tipo      text NOT NULL CHECK (tipo IN ('falta', 'desistiu')),
   motivo    text NOT NULL CHECK (length(motivo) BETWEEN 1 AND 500),
-  em        timestamptz NOT NULL DEFAULT clock_timestamp()
+  em        timestamptz NOT NULL DEFAULT clock_timestamp(),
+  CONSTRAINT pedido_rodada_depois_falta_uma UNIQUE (rodada_id, tipo)
 );
-CREATE INDEX pedido_rodada_depois_falta_rodada ON pedido_rodada_depois_falta (rodada_id, em DESC);
 CREATE FUNCTION pedido_rodada_depois_falta_confere() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
   NEW.em := clock_timestamp();
   IF NOT EXISTS (SELECT 1 FROM pedido_rodada r WHERE r.id = NEW.rodada_id AND r.para_depois AND r.estado <> 'enviada') THEN
     RAISE EXCEPTION 'Falta registrada só da sobremesa guardada.' USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.tipo = 'desistiu' AND NOT EXISTS (SELECT 1 FROM pedido_rodada_depois_falta f WHERE f.rodada_id = NEW.rodada_id AND f.tipo = 'falta') THEN
+    RAISE EXCEPTION 'A desistência vem depois da primeira falta.' USING ERRCODE = 'check_violation';
   END IF;
   RETURN NEW;
 END $$;
@@ -197,20 +234,23 @@ CREATE TRIGGER pedido_rodada_depois_falta_sem_truncate BEFORE TRUNCATE ON pedido
 --    mudar: os gatilhos recusam). A loja só pede a sobremesa (inserir o pedido do cliente e ler o que pediu); o totem grava a
 --    coluna nova da rodada. Se os papéis já existem, aplica agora (a cada implantação o papeis.ts aplica de novo).
 REVOKE ALL ON FUNCTION sobremesa_prazo_minutos(), pedido_rodada_para_depois_confere(), pedido_item_para_depois_fechado(), loja_pedido_para_depois_confere(),
-  pedido_rodada_depois_pedido_confere(), pedido_rodada_depois_envio_confere(), pedido_rodada_para_depois_com_motivo(), pedido_rodada_depois_falta_confere() FROM PUBLIC;
+  pedido_rodada_depois_pedido_confere(), pedido_rodada_depois_envio_confere(), pedido_rodada_para_depois_com_motivo(), pedido_rodada_depois_falta_confere(),
+  pedido_rodada_depois_encerrada_confere() FROM PUBLIC;
 DO $$
 DECLARE
   r text;
 BEGIN
   FOREACH r IN ARRAY ARRAY['erp_app', 'erp_worker'] LOOP
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
-      EXECUTE format('GRANT SELECT, INSERT ON pedido_rodada_depois_pedido, pedido_rodada_depois_envio, pedido_rodada_depois_falta TO %I', r);
+      EXECUTE format('GRANT SELECT, INSERT ON pedido_rodada_depois_pedido, pedido_rodada_depois_envio, pedido_rodada_depois_falta, pedido_rodada_depois_encerrada TO %I', r);
       EXECUTE format('GRANT USAGE, SELECT ON SEQUENCE pedido_rodada_depois_falta_id_seq TO %I', r);
       EXECUTE format('GRANT EXECUTE ON FUNCTION sobremesa_prazo_minutos() TO %I', r);
     END IF;
   END LOOP;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN
     GRANT SELECT, INSERT ON pedido_rodada_depois_pedido TO erp_loja;
+    -- Para o app dizer "a sobremesa acabou" (revisão do PR 611, B1): só ler a falta e o encerramento (sem dado de pessoa).
+    GRANT SELECT ON pedido_rodada_depois_falta, pedido_rodada_depois_encerrada TO erp_loja;
     GRANT EXECUTE ON FUNCTION sobremesa_prazo_minutos() TO erp_loja;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_totem') THEN

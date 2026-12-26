@@ -429,14 +429,15 @@ repetir({
 
 // A sobremesa no fim do pedido do totem (PR T2c, decisão 0066, H20 e H21): a cada 2 s (e ao subir), nunca duas voltas juntas, a
 // sobremesa guardada que o cliente pediu no app ("Pode preparar") ou cujo prazo de 45 minutos passou vai para a cozinha, uma vez
-// (a baixa, os tickets e a outbox; a trava da cobrança e o motivo gravado seguram dois workers juntos). Erro não para o worker.
+// (a baixa, os tickets e a outbox; a trava da cobrança e o motivo gravado seguram dois workers juntos). A que faltou: de novo uma
+// vez por minuto por 10 minutos, depois desiste e espera a equipe. O erro de uma não para as outras nem o worker.
 repetir({
   aCadaMs: 2 * 1000,
   aoSubir: true,
   aoFalhar: "falha ao mandar as sobremesas guardadas",
   fazer: async () => {
     const r = await enviarSobremesasDevidas(db);
-    if (r.enviadas + r.faltas > 0) log(r.faltas > 0 ? "aviso" : "info", "sobremesas guardadas", r);
+    if (r.enviadas + r.faltas + r.desistencias > 0) log(r.faltas + r.desistencias > 0 ? "aviso" : "info", "sobremesas guardadas", r);
   },
 });
 

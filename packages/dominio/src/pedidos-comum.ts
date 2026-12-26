@@ -60,7 +60,7 @@ export type RodadaDaComanda = {
    * prazo (`vaiAs`) ou no "Enviar agora". `pedida`: o cliente já pediu; `faltou`: uma tentativa não deu (falta de estoque).
    * Nula nas outras rodadas.
    */
-  guardada: { vaiAs: string | null; pedida: boolean; faltou: boolean } | null;
+  guardada: { vaiAs: string | null; pedida: boolean; faltou: boolean; desistiu: boolean } | null;
 };
 
 /** A previsão como a tela mostra (E16; decisão 0037): faixa, horário e cada área. */

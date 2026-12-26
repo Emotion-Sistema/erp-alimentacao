@@ -222,10 +222,10 @@ export type ItemLancado = { itemId: number; rodadaId: number; repetido: boolean 
 export async function lancarItem(db: Banco, ator: Ator | null, dados: unknown): Promise<ItemLancado> {
   const quem = await quemLanca(db, ator);
   const d = validar(esquemaLancar, dados);
-  return db.transaction().execute(async (trx) => {
+  return comSobremesaPagaTraduzida(db.transaction().execute(async (trx) => {
     const p = await travarPedido(trx, quem, d.pedidoId);
     return inserirItem(trx, quem.unidadeId, p, d, { usuarioId: quem.usuarioId });
-  });
+  }));
 }
 
 /** Quem marcou o item: um funcionário, ou o celular de um cliente na mesa (RC-20). */
@@ -289,6 +289,20 @@ export async function inserirItem(
   return { itemId: r.rows[0]!.id, rodadaId: rodada.id, repetido: false };
 }
 
+/** A sobremesa guardada do pedido do totem já está paga (revisão do PR 611, L6): a recusa do banco vira esta frase. */
+export const SOBREMESA_PAGA_NAO_MUDA =
+  "Esta é a sobremesa guardada de um pedido do totem: ela já está paga e os itens dela não mudam. Na comanda, use \"Enviar agora\" ou \"A sobremesa acabou: encerrar\".";
+
+/** Troca a recusa do banco do item da sobremesa paga (gatilho da 0154, `sobremesa_paga`) pela frase para a pessoa. */
+export async function comSobremesaPagaTraduzida<T>(p: Promise<T>): Promise<T> {
+  try {
+    return await p;
+  } catch (e) {
+    if ((e as { hint?: string }).hint === "sobremesa_paga") throw new ErroDeRegra("conflito", SOBREMESA_PAGA_NAO_MUDA);
+    throw e;
+  }
+}
+
 export const RODADA_RESERVADA = "A rodada está reservada aguardando o pagamento: solte a reserva antes de mudar os itens.";
 
 type ItemAtual = { id: number; rodada_id: number; estado: string; removido: boolean; quantidade: number; observacao: string | null; produto_id: number; escolha: Record<string, unknown> };
@@ -328,7 +342,7 @@ export async function tirarItem(db: Banco, ator: Ator | null, dados: unknown): P
       .strict(),
     dados,
   );
-  return db.transaction().execute(async (trx) => {
+  return comSobremesaPagaTraduzida(db.transaction().execute(async (trx) => {
     const p = await travarPedido(trx, quem, d.pedidoId);
     const i = await itemAtual(trx, p.id, d.itemId);
     if (!i) throw new ErroDeRegra("nao_encontrado", "Item não encontrado.");
@@ -340,7 +354,7 @@ export async function tirarItem(db: Banco, ator: Ator | null, dados: unknown): P
     if (await reservaAtiva(trx, i.rodada_id)) throw new ErroDeRegra("conflito", RODADA_RESERVADA);
     await sql`UPDATE pedido_item SET removido_por = ${quem.usuarioId}, removido_em = clock_timestamp() WHERE id = ${i.id}`.execute(trx);
     return { itemId: i.id };
-  });
+  }));
 }
 
 const esquemaMudar = z
@@ -366,7 +380,7 @@ const esquemaMudar = z
 export async function mudarItem(db: Banco, ator: Ator | null, dados: unknown): Promise<{ itemId: number; quantidade: number; observacao: string | null }> {
   const quem = await quemLanca(db, ator);
   const d = validar(esquemaMudar, dados);
-  return db.transaction().execute(async (trx) => {
+  return comSobremesaPagaTraduzida(db.transaction().execute(async (trx) => {
     const p = await travarPedido(trx, quem, d.pedidoId);
     const i = await itemAtual(trx, p.id, d.itemId);
     if (!i) throw new ErroDeRegra("nao_encontrado", "Item não encontrado.");
@@ -388,7 +402,7 @@ export async function mudarItem(db: Banco, ator: Ator | null, dados: unknown): P
     if (quantidade !== i.quantidade || observacao !== i.observacao)
       await sql`UPDATE pedido_item SET quantidade = ${quantidade}, observacao = ${observacao} WHERE id = ${i.id}`.execute(trx);
     return { itemId: i.id, quantidade, observacao };
-  });
+  }));
 }
 
 // ---------------------------------------------------------------- enviar para a produção

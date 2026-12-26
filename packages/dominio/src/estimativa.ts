@@ -295,7 +295,8 @@ export function filaNoCenario(c: Pick<Cenario, "agora" | "tipos" | "ativos">): F
 type PrecosProntos = ReadonlyMap<number, PrecoCalculado | ErroDeRegra>;
 
 /**
- * As unidades da rodada aberta do pedido (o combo, cada parte no seu tipo). `precos`: os que quem chama já calculou (a
+ * As unidades da rodada aberta do pedido (o combo, cada parte no seu tipo); a sobremesa guardada para depois (PR T2c) não é a
+ * rodada aberta e não entra na previsão de agora. `precos`: os que quem chama já calculou (a
  * comanda); o item que não estiver ali é calculado aqui.
  */
 async function unidadesDaRodadaAberta(db: Banco, pedidoId: number, canal: "loja" | "delivery", unidadeId: number, precos: PrecosProntos = new Map()): Promise<UnidadeDoPedido[]> {
@@ -304,7 +305,7 @@ async function unidadesDaRodadaAberta(db: Banco, pedidoId: number, canal: "loja"
       SELECT i.id, i.produto_id, i.quantidade, i.escolha,
         coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = i.id), 0)::int AS cancelados
       FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
-      WHERE r.pedido_id = ${pedidoId} AND r.estado <> 'enviada' AND i.removido_em IS NULL ORDER BY i.id`.execute(db)
+      WHERE r.pedido_id = ${pedidoId} AND r.estado <> 'enviada' AND NOT r.para_depois AND i.removido_em IS NULL ORDER BY i.id`.execute(db)
   ).rows;
   const faltam = itens.filter((i) => !precos.has(i.id));
   const calculados = await calcularPrecosDosItens(db, canal, faltam.map((i) => ({ produtoId: i.produto_id, escolha: i.escolha })));

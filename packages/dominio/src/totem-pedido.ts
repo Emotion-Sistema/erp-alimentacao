@@ -361,6 +361,22 @@ async function revisar(
       premios.push({ premioId: x.premioId, nome: x.nome, pontos: x.pontos, valorCentavos: x.valorCentavos, disponivel: x.disponivel, motivo: x.motivo });
       premiosDoPedido.push(x);
     }
+    // A regra das 3 conta o prêmio junto com os itens do mesmo produto (H151; revisão do PR 611, L4): o prêmio que passa do que
+    // sobra para o app e o totem não está disponível.
+    if (premiosDoPedido.length) {
+      const dosPremios = await calcularDisponibilidade(db, { unidadeId, canal: "loja", produtoIds: [...new Set(premiosDoPedido.map((p) => p.produtoId))], publico: true });
+      const pedidos = new Map<number, number>();
+      for (const i of pedido) pedidos.set(i.produtoId, (pedidos.get(i.produtoId) ?? 0) + i.quantidade);
+      for (const [k, x] of premiosDoPedido.entries()) {
+        pedidos.set(x.produtoId, (pedidos.get(x.produtoId) ?? 0) + 1);
+        const d = dosPremios.get(x.produtoId);
+        if (d?.guardadasParaOBalcao !== undefined && d.porcoes !== null && pedidos.get(x.produtoId)! > d.porcoes) {
+          problemaNosPremios = true;
+          const n = premios.findIndex((y, j) => y.premioId === x.premioId && j >= k);
+          if (n >= 0) premios[n] = { ...premios[n]!, disponivel: false, motivo: PREMIO_ACABOU };
+        }
+      }
+    }
     const resgatePontos = premiosDoPedido.reduce((t, p) => t + p.pontos, 0);
     if (problemaNosPremios) impedimentos.push("Tire do pedido o prêmio que não está disponível.");
     else if (lista.saldo !== null && resgatePontos > lista.saldo) impedimentos.push(premioSemSaldo(lista.saldo, resgatePontos));
