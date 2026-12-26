@@ -190,9 +190,9 @@ describe("A1: entrar (login) com limite por endereço, contado antes da senha", 
       expect((await entrarPor(p.login, "senha-errada", { ip: novoIp(), cookie })).status).toBe(401);
     }
     expect(await travaDaPessoa(p.id)).toEqual({ senha_erros: 0, senha_bloqueada_ate: null });
-    // Um aparelho velho demais também não vale.
-    const velho = emitirAparelho(Date.now() - 401 * 24 * 3600 * 1000);
-    expect((await entrarPor(p.login, "senha-errada", { ip: novoIp(), cookie: `erp_aparelho=${velho}` })).status).toBe(401);
+    // Um cookie com a assinatura certa, mas que nunca foi ligado a ninguém, também não vale.
+    const solto = emitirAparelho();
+    expect((await entrarPor(p.login, "senha-errada", { ip: novoIp(), cookie: `erp_aparelho=${solto}` })).status).toBe(401);
     expect(await travaDaPessoa(p.id)).toEqual({ senha_erros: 0, senha_bloqueada_ate: null });
   });
 
@@ -268,18 +268,87 @@ describe("A1: entrar (login) com limite por endereço, contado antes da senha", 
     });
   });
 
-  it("MÉDIO 3: o teto geral de fora vale só para login que não existe; o primeiro acesso e o sócio fora da loja entram", async () => {
-    // O teto geral dos logins inexistentes esgotado (como depois de uma enxurrada de muitos endereços).
-    await sql`INSERT INTO limite_tentativa (chave, janela, contagem) VALUES ('ent:inexistente', date_bin(interval '10 minutes', now(), timestamptz '2000-01-01 00:00:00+00'), 1000000)
-      ON CONFLICT (chave, janela) DO UPDATE SET contagem = 1000000`.execute(db);
+  it("MÉDIO 3 e MÉDIO A: sem teto geral para quem existe; com o teto dos inexistentes cheio, a mesma recusa e o mesmo tempo para os dois", async () => {
+    const encher = () =>
+      sql`INSERT INTO limite_tentativa (chave, janela, contagem) VALUES ('ent:inexistente', date_bin(interval '10 minutes', now(), timestamptz '2000-01-01 00:00:00+00'), 1000000)
+        ON CONFLICT (chave, janela) DO UPDATE SET contagem = 1000000`.execute(db);
+    const p = await novaPessoa("caixa");
+    const comAparelho = await novaPessoa("caixa");
+    const aparelho = aparelhoDe(await entrarPor(comAparelho.login, SENHA, { ip: novoIp() }));
+    // O tempo de uma senha errada de verdade (com o argon2), para comparar.
+    const tempo = async (f: () => Promise<Response>) => {
+      const t0 = performance.now();
+      const r0 = await f();
+      return { ms: performance.now() - t0, status: r0.status, corpo: await r0.text() };
+    };
+    const mediana = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!;
+    const normal = [];
+    for (let i = 0; i < 5; i++) normal.push((await tempo(() => entrarPor(p.login, "senha-errada-de-verdade", { ip: novoIp() }))).ms);
+    await encher();
     try {
-      expect((await entrarPor(`ninguem.${Date.now()}`, "qualquer-senha", { ip: novoIp() })).status).toBe(429);
-      const p = await novaPessoa("caixa");
-      expect((await entrarPor(p.login, SENHA, { ip: novoIp() })).status).toBe(200);
-      expect((await entrarPor(p.login, "senha-errada", { ip: novoIp() })).status).toBe(401);
+      const existe = [];
+      const naoExiste = [];
+      for (let i = 0; i < 5; i++) {
+        existe.push(await tempo(() => entrarPor(p.login, SENHA, { ip: novoIp() })));
+        naoExiste.push(await tempo(() => entrarPor(`ninguem.${Date.now()}.${i}`, SENHA, { ip: novoIp() })));
+      }
+      // O mesmo código e a mesma mensagem, exista o login ou não.
+      expect(new Set(existe.map((x) => x.status))).toEqual(new Set([429]));
+      expect(new Set(naoExiste.map((x) => x.status))).toEqual(new Set([429]));
+      expect(new Set([...existe, ...naoExiste].map((x) => x.corpo)).size).toBe(1);
+      // E o mesmo tempo: nenhum dos dois confere a senha (bem abaixo do argon2 da senha errada de verdade).
+      expect(mediana(existe.map((x) => x.ms))).toBeLessThan(mediana(normal) * 0.7);
+      expect(mediana(naoExiste.map((x) => x.ms))).toBeLessThan(mediana(normal) * 0.7);
+      // Quem tem aparelho ligado à pessoa continua entrando.
+      expect((await entrarPor(comAparelho.login, SENHA, { ip: novoIp(), cookie: aparelho })).status).toBe(200);
     } finally {
       await sql`DELETE FROM limite_tentativa WHERE chave = 'ent:inexistente'`.execute(db);
     }
+    // Sem o teto cheio, quem existe entra de um endereço novo (sem teto geral para todos).
+    expect((await entrarPor(p.login, SENHA, { ip: novoIp() })).status).toBe(200);
+  });
+
+  it("MÉDIO B: erros de outro login no endereço da loja não fecham o login de um funcionário novo num aparelho da loja", async () => {
+    const loja = novoIp();
+    const antiga = await novaPessoa("caixa");
+    const aparelhoDaLoja = aparelhoDe(await entrarPor(antiga.login, SENHA, { ip: loja }));
+    // Um cliente no wi-fi aberto (mesmo endereço) erra logins até esgotar o teto do endereço.
+    for (let i = 0; i < 25; i++) await entrarPor(`cliente.${i}.${Date.now()}`, "qualquer-senha", { ip: loja });
+    const nova = await novaPessoa("caixa");
+    expect((await entrarPor(nova.login, SENHA, { ip: loja })).status).toBe(429);
+    // No computador do caixa (cookie de outra pessoa, válido), a funcionária nova entra: conta pelo aparelho.
+    const r0 = await entrarPor(nova.login, SENHA, { ip: loja, cookie: aparelhoDaLoja });
+    expect(r0.status).toBe(200);
+    // Agora o aparelho também é dela.
+    expect(await aparelhoConhecidoDaPessoa(db, aparelhoDaLoja.split("=")[1]!, nova.id)).toBe(true);
+  });
+
+  it("BAIXO: o prazo do aparelho conta da última entrada (400 dias sem entrar: deixa de valer; entrar de novo renova)", async () => {
+    const p = await novaPessoa("caixa");
+    const aparelho = aparelhoDe(await entrarPor(p.login, SENHA, { ip: novoIp() }));
+    const token = aparelho.split("=")[1]!;
+    expect(await aparelhoConhecidoDaPessoa(db, token, p.id)).toBe(true);
+    await sql`UPDATE aparelho_conhecido_pessoa SET ultima_em = now() - interval '401 days' WHERE usuario_id = ${p.id}`.execute(db);
+    expect(await aparelhoConhecidoDaPessoa(db, token, p.id)).toBe(false);
+    const de_novo = await entrarPor(p.login, SENHA, { ip: novoIp(), cookie: aparelho });
+    expect(aparelhoDe(de_novo)).toBe(aparelho);
+    expect(await aparelhoConhecidoDaPessoa(db, token, p.id)).toBe(true);
+  });
+
+  it("BAIXO: quem entrou também tem um teto alto por endereço (várias sessões não somam os tetos)", async () => {
+    await noMesmoMinutoDoRelogio(async () => {
+      const ip = novoIp();
+      const a = (await entrarPor((await novaPessoa("caixa")).login, SENHA, { ip: novoIp() })).headers.get("set-cookie")!.split(";")[0]!;
+      const b = (await entrarPor((await novaPessoa("caixa")).login, SENHA, { ip: novoIp() })).headers.get("set-cookie")!.split(";")[0]!;
+      usarLimitesDaGestao({ geralQuemEntrouPorEndereco: 3 });
+      try {
+        const st = [];
+        for (const cookie of [a, b, a, b]) st.push((await r.quemSouEu(pedido("/api/eu", { ip, metodo: "GET", cookie }))).status);
+        expect(st).toEqual([200, 200, 200, 429]);
+      } finally {
+        usarLimitesDaGestao();
+      }
+    });
   });
 
   it("MÉDIO 4: em produção, sem o endereço de quem pede, erro no log uma vez e aviso aos sócios e ao programador", async () => {

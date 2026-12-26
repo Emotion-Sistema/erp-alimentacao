@@ -26,6 +26,11 @@ export const LIMITES_PADRAO_DA_GESTAO = {
   geralPorAparelho: 600,
   /** Teto do endereço para os pedidos com cookie de aparelho conhecido (a loja inteira divide um endereço). */
   geralAparelhoPorEndereco: 3000,
+  /**
+   * Teto alto do endereço para quem entrou (várias sessões ou estações somariam os tetos de cada uma; revisão do PR 467,
+   * 2ª rodada, BAIXO). Bem acima do que uma loja cheia faz: só segura muitas sessões num endereço só.
+   */
+  geralQuemEntrouPorEndereco: 6000,
   /** Quem não entrou (nem sessão, nem estação, nem aparelho conhecido), por endereço. */
   geralSemEntrarPorEndereco: 600,
   /** Entrar (login) sem aparelho conhecido, por endereço. Sem teto geral (revisão do PR 467, MÉDIO 3). */
@@ -98,8 +103,11 @@ export async function fusivelGeral(db: Banco, ip: string | null, tokens: Tokens)
   await conferirEnderecoConfiavel(db, ip);
   const quem = await quemPedeNaGestao(db, tokens);
   const e = ip === null ? null : resumoDoEndereco(ip);
-  if (quem?.tipo === "sessao") return limitar(db, [{ chave: `g:geral-s:${quem.chave}`, maximo: LIMITES_DA_GESTAO.geralPorSessao }], { acao: "gestao.limite", quem: `s:${quem.chave}`, ip });
-  if (quem?.tipo === "estacao") return limitar(db, [{ chave: `g:geral-e:${quem.chave}`, maximo: LIMITES_DA_GESTAO.geralPorEstacao }], { acao: "gestao.limite", quem: `t:${quem.chave}`, ip });
+  const doEnderecoDeQuemEntrou = e ? [{ chave: `g:geral-qe:${e}`, maximo: LIMITES_DA_GESTAO.geralQuemEntrouPorEndereco }] : [];
+  if (quem?.tipo === "sessao")
+    return limitar(db, [{ chave: `g:geral-s:${quem.chave}`, maximo: LIMITES_DA_GESTAO.geralPorSessao }, ...doEnderecoDeQuemEntrou], { acao: "gestao.limite", quem: `s:${quem.chave}`, ip });
+  if (quem?.tipo === "estacao")
+    return limitar(db, [{ chave: `g:geral-e:${quem.chave}`, maximo: LIMITES_DA_GESTAO.geralPorEstacao }, ...doEnderecoDeQuemEntrou], { acao: "gestao.limite", quem: `t:${quem.chave}`, ip });
   if (quem?.tipo === "aparelho")
     return limitar(
       db,

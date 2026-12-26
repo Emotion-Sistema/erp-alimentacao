@@ -6,7 +6,7 @@ import { ErroDeRegra } from "./erros";
 import { conferirSenha, hashParaTempoConstante, hashSenha, SENHA_MINIMO } from "./senha";
 import { CARGOS, exigeSegundoFator, pode, type Acao } from "./permissoes";
 import { matriculaDigitada } from "./matricula-comum";
-import { aparelhoConhecidoDaPessoa, auditarSemQuem, auditarUmaVezNaJanela, reservarNaEntrada, resumoDoAparelho, resumoDoEndereco, zerarChaves, type ChaveDaEntrada } from "./entrada-limite";
+import { aparelhoConhecidoDaPessoa, aparelhoDaLoja, auditarSemQuem, contagemNaJanela, auditarUmaVezNaJanela, reservarNaEntrada, resumoDoAparelho, resumoDoEndereco, zerarChaves, type ChaveDaEntrada } from "./entrada-limite";
 import { resumoCurto } from "./limite-tentativa";
 
 export const DURACAO_SESSAO_MS = 12 * 60 * 60 * 1000; // um turno longo
@@ -130,14 +130,26 @@ export type OrigemDaEntrada = {
   portaPublica?: boolean;
 };
 
-/** As chaves das tentativas de fora (veja LIMITE_DE_FORA), da mais específica para a mais geral. */
-const chavesDeFora = (alvo: string, endereco: string): ChaveDaEntrada[] => [
-  { rotulo: "alvo_endereco", chave: `ent:ae:${alvo}:${endereco}`, maximo: LIMITE_DE_FORA.alvoEndereco10min, janela: "10min" },
-  { rotulo: "alvo_endereco_dia", chave: `ent:aed:${alvo}:${endereco}`, maximo: LIMITE_DE_FORA.alvoEnderecoDia, janela: "dia" },
-  { rotulo: "endereco", chave: `ent:e:${endereco}`, maximo: LIMITE_DE_FORA.endereco10min, janela: "10min" },
-  { rotulo: "endereco_dia", chave: `ent:ed:${endereco}`, maximo: LIMITE_DE_FORA.enderecoDia, janela: "dia" },
-  { rotulo: "alvo", chave: `ent:a:${alvo}`, maximo: LIMITE_DE_FORA.alvoHora, janela: "hora" },
-  { rotulo: "alvo_dia", chave: `ent:ad:${alvo}`, maximo: LIMITE_DE_FORA.alvoDia, janela: "dia" },
+/** O teto geral dos logins que não existem (veja LIMITE_DE_FORA.inexistente10min). */
+const CHAVE_DOS_INEXISTENTES = "ent:inexistente";
+
+/**
+ * As chaves das tentativas de fora (veja LIMITE_DE_FORA), da mais específica para a mais geral. `fonte`: o endereço (`e:`)
+ * ou, num aparelho da loja ainda não ligado à pessoa, o aparelho (`a:`; revisão do PR 467, 2ª rodada, MÉDIO B): um
+ * estranho no wi-fi aberto, no mesmo endereço, não fecha o login dos aparelhos da loja. Os totais da pessoa (somando as
+ * fontes) valem só para quem vem pelo endereço.
+ */
+const chavesDeFora = (alvo: string, fonte: string, totaisDaPessoa: boolean): ChaveDaEntrada[] => [
+  { rotulo: "alvo_endereco", chave: `ent:ae:${alvo}:${fonte}`, maximo: LIMITE_DE_FORA.alvoEndereco10min, janela: "10min" },
+  { rotulo: "alvo_endereco_dia", chave: `ent:aed:${alvo}:${fonte}`, maximo: LIMITE_DE_FORA.alvoEnderecoDia, janela: "dia" },
+  { rotulo: "endereco", chave: `ent:e:${fonte}`, maximo: LIMITE_DE_FORA.endereco10min, janela: "10min" },
+  { rotulo: "endereco_dia", chave: `ent:ed:${fonte}`, maximo: LIMITE_DE_FORA.enderecoDia, janela: "dia" },
+  ...(totaisDaPessoa
+    ? [
+        { rotulo: "alvo", chave: `ent:a:${alvo}`, maximo: LIMITE_DE_FORA.alvoHora, janela: "hora" as const },
+        { rotulo: "alvo_dia", chave: `ent:ad:${alvo}`, maximo: LIMITE_DE_FORA.alvoDia, janela: "dia" as const },
+      ]
+    : []),
 ];
 
 /**
@@ -187,11 +199,14 @@ export async function conferirLoginESenha(
   // Revisão do PR 467 (MÉDIO 2): conhecido só para quem já entrou com sucesso naquele aparelho (não basta a assinatura).
   const conhecido = usuario ? await aparelhoConhecidoDaPessoa(db, origem.aparelho, usuario.id) : false;
   const deFora = !!origem.portaPublica && origem.ip !== null && !conhecido;
+  // De fora, num aparelho da loja (cookie válido de qualquer pessoa, não revogado): conta pelo aparelho, não pelo endereço.
+  const daLoja = deFora && (await aparelhoDaLoja(db, origem.aparelho));
+  const fonteDeFora = !deFora ? "" : daLoja ? `a:${resumoDoAparelho(origem.aparelho!)}` : `e:${resumoDoEndereco(origem.ip!)}`;
   // A pessoa achada ou, sem ela, o que foi digitado (resumido: pode ser uma senha no campo errado).
   const alvoDaConta = usuario
     ? `u:${usuario.id}`
     : `d:${resumoCurto("login-digitado", via === "matricula" ? `m:${matriculaDigitada(login) ?? 0}` : login.trim().toLowerCase())}`;
-  const fonte = deFora ? `e:${resumoDoEndereco(origem.ip!)}` : conhecido ? `a:${resumoDoAparelho(origem.aparelho!)}` : `i:${origem.ip ?? "-"}`;
+  const fonte = deFora ? fonteDeFora : conhecido ? `a:${resumoDoAparelho(origem.aparelho!)}` : `i:${origem.ip ?? "-"}`;
 
   /**
    * A recusa sem conferir a senha: pela porta pública, uma por janela na auditoria (a chave segue o que foi esgotado: o
@@ -220,8 +235,12 @@ export async function conferirLoginESenha(
       const travada = await sql<{ id: number }>`SELECT id FROM usuario WHERE id = ${usuario!.id} AND senha_bloqueada_ate > now()`.execute(db);
       if (travada.rows.length > 0) await recusarSemConferir("bloqueado");
     }
-    const chaves = chavesDeFora(alvoDaConta, resumoDoEndereco(origem.ip!));
-    if (!usuario) chaves.push({ rotulo: "inexistente", chave: "ent:inexistente", maximo: LIMITE_DE_FORA.inexistente10min, janela: "10min" });
+    // Revisão do PR 467, 2ª rodada (MÉDIO A): com o teto geral dos logins inexistentes cheio, TODA tentativa pelo endereço
+    // (exista o login ou não) recebe a mesma recusa, sem conferir a senha: o código e o tempo não revelam quem existe. Quem
+    // tem aparelho ligado à pessoa, ou está num aparelho da loja, continua.
+    if (!daLoja && (await contagemNaJanela(db, CHAVE_DOS_INEXISTENTES, "10min")) >= LIMITE_DE_FORA.inexistente10min) await recusarSemConferir("limite_inexistente", "global");
+    const chaves = chavesDeFora(alvoDaConta, fonteDeFora, !daLoja);
+    if (!usuario && !daLoja) chaves.push({ rotulo: "inexistente", chave: CHAVE_DOS_INEXISTENTES, maximo: LIMITE_DE_FORA.inexistente10min, janela: "10min" });
     deForaReserva = await reservarNaEntrada(db, chaves);
     if (deForaReserva.recusada) {
       const rotulo = deForaReserva.recusada.rotulo;
@@ -292,7 +311,7 @@ export async function conferirLoginESenha(
     // Senha certa de fora: esta tentativa não conta, e os erros deste endereço para esta pessoa somem (ela acertou daqui).
     // O que outros endereços erraram contra ela continua contando.
     await deForaReserva.devolver();
-    await zerarChaves(db, chavesDeFora(alvoDaConta, resumoDoEndereco(origem.ip!)).filter((c) => c.rotulo.startsWith("alvo_endereco")).map((c) => c.chave));
+    await zerarChaves(db, chavesDeFora(alvoDaConta, fonteDeFora, false).filter((c) => c.rotulo.startsWith("alvo_endereco")).map((c) => c.chave));
   }
 
   // Senha certa: zera a contagem, mas só se ninguém bloqueou no meio do caminho.

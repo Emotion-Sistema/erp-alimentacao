@@ -166,9 +166,15 @@ item 12):
      - para a mesma pessoa, somando todos os endereços: 20 por hora e 50 por dia. Chegou: a porta de fora fica trancada para
        ela; nos aparelhos conhecidos, ela entra normalmente. Sócio e programador: os sócios investidores recebem o aviso
        ("tentativas de fora trancadas"), com chave própria de agrupamento.
-     - O login que não existe tem os mesmos tetos (pelo que foi digitado, resumido): a resposta não revela quem existe. Só
-       para ele há também um teto geral de todos os endereços: 1.000 em 10 minutos (revisão do PR 467, MÉDIO 3: um teto
-       geral para todos travaria o primeiro acesso e o sócio fora da loja).
+     - O login que não existe tem os mesmos tetos (pelo que foi digitado, resumido): a resposta não revela quem existe. Ele
+       tem também um teto geral de todos os endereços: 1.000 em 10 minutos (revisão do PR 467, MÉDIO 3). **Com esse teto
+       cheio**, toda tentativa pelo endereço sem aparelho ligado à pessoa recebe a mesma recusa ("muitas tentativas"),
+       exista o login ou não, sem conferir a senha (mesmo código, mesmo tempo; revisão do PR 467, 2ª rodada, MÉDIO A).
+     - **Aparelho da loja** (cookie válido de qualquer pessoa, ainda não ligado a quem está entrando; revisão do PR 467, 2ª
+       rodada, MÉDIO B): as tentativas contam pelo APARELHO, não pelo endereço (que a loja divide com o wi-fi aberto), com
+       os mesmos números (5 em 10 minutos por pessoa e aparelho; 20 em 10 minutos e 100 por dia por aparelho), sem os
+       totais da pessoa somando os endereços e sem o teto geral dos inexistentes. A entrada certa liga o aparelho à pessoa.
+     - O prazo de 400 dias do aparelho conta da última entrada certa (o cookie é renovado a cada entrada).
    - Sem o endereço confiável (fora do nosso proxy, sem `CONFIAR_PROXY=1`), tudo segue o bloqueio de sempre.
    - Os caminhos de quem já está dentro (a liberação na hora, o desbloqueio da tela do caixa, o "continuar no turno")
      seguem o bloqueio de sempre.
@@ -232,9 +238,15 @@ item 12):
   por 15 minutos, como antes; as outras pessoas, não (revisão do PR 467). Fica registrado na auditoria, com o endereço.
 - Quem não entrou divide o limite do endereço: um cliente no wi-fi aberto que faça mais de 600 pedidos por minuto atrapalha,
   por até um minuto, só quem ainda não entrou nem tem aparelho conhecido (um aparelho novo na loja). Quem entrou, as
-  estações e os aparelhos conhecidos seguem. Recomendação: o wi-fi de clientes numa rede separada.
-- Uma enxurrada de logins inexistentes de muitos endereços esgota o teto geral deles (1.000 em 10 minutos): quem digitar
-  um login errado nesse tempo recebe "muitas tentativas" em vez de "usuário ou senha incorretos". Quem existe não é afetado.
+  estações e os aparelhos conhecidos seguem (com um teto alto do endereço para quem entrou, 6.000 por minuto, para várias
+  sessões não somarem os tetos). Recomendação: o wi-fi de clientes numa rede separada.
+- Uma enxurrada de logins inexistentes de muitos endereços (1.000 em 10 minutos) fecha, por até 10 minutos, a entrada pelo
+  endereço de quem não tem aparelho ligado (um aparelho novo, o primeiro acesso de casa): para não revelar quem existe, a
+  recusa é igual para todos (revisão do PR 467, 2ª rodada, MÉDIO A). Os aparelhos da loja e os aparelhos de cada pessoa
+  continuam entrando. Quem enche esse teto precisa de muitos endereços (cerca de 50, ou um bloco IPv6).
+- Quem tem o cookie de um aparelho da loja na mão (o tablet ou o computador da loja) pode errar senhas por ele: 20 em 10
+  minutos e 100 por dia no aparelho, 5 em 10 minutos por pessoa; trancar esse aparelho para alguém não tranca a pessoa nos
+  aparelhos dela. Fica na auditoria, com o endereço.
 - **Baixo (anotado na revisão do PR 467):** de fora, quando a pessoa está travada (bloqueio do aparelho conhecido), a
   resposta é 429 "muitas tentativas" já na primeira tentativa, e para um login que não existe seria 401: isso revela que o
   login existe e está travado. Aceito: só aparece depois de 5 erros num aparelho da pessoa.

@@ -68,9 +68,12 @@ const R = "a".repeat(64);
 describe("migração 0130: aparelho conhecido; ida, volta, ida e volta recusada com dados", () => {
   it("ida, volta sem dados, ida de novo, só marca a revogação, nada se apaga, e a volta é recusada com um aparelho", { timeout: 120_000 }, async () => {
     expect(await tabelas()).toEqual([]);
+    // Como na implantação, a gestão e o worker recebem leitura das tabelas novas: a 0130 tira a do worker.
+    await q("ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO erp_app, erp_worker");
     await ida();
     expect(await tabelas()).toEqual(TABELAS);
-    for (const papel of ["erp_loja", "erp_totem"])
+    for (const tabela of TABELAS) expect((await q<{ ok: boolean }>("SELECT has_table_privilege('erp_app', $1, 'SELECT') AS ok", [tabela]))[0]!.ok, tabela).toBe(true);
+    for (const papel of ["erp_loja", "erp_totem", "erp_worker"])
       for (const tabela of TABELAS)
         expect((await q<{ ok: boolean }>("SELECT has_table_privilege($1, $2, 'SELECT') AS ok", [papel, tabela]))[0]!.ok, `${papel} ${tabela}`).toBe(false);
 
@@ -86,6 +89,9 @@ describe("migração 0130: aparelho conhecido; ida, volta, ida e volta recusada 
     await q("UPDATE aparelho_conhecido_pessoa SET ultima_em = now() WHERE aparelho_id = $1", [aparelho]);
     await expect(q("UPDATE aparelho_conhecido_pessoa SET primeira_em = now() - interval '1 day' WHERE aparelho_id = $1", [aparelho])).rejects.toThrow(/só se marca/);
     await expect(q("UPDATE aparelho_conhecido SET resumo = $2 WHERE id = $1", [aparelho, "b".repeat(64)])).rejects.toThrow(/só se marca/);
+    await expect(q("UPDATE aparelho_conhecido_pessoa SET ultima_em = now() + interval '1 day' WHERE aparelho_id = $1", [aparelho])).rejects.toThrow(/futuro/);
+    await expect(q("UPDATE aparelho_conhecido_pessoa SET motivo = 'sem revogar' WHERE aparelho_id = $1", [aparelho])).rejects.toThrow(/junto com a revogação/);
+    await expect(q("UPDATE aparelho_conhecido SET revogado_por = $2 WHERE id = $1", [aparelho, pessoa])).rejects.toThrow(/junto com a revogação/);
     await q("UPDATE aparelho_conhecido_pessoa SET revogado_em = now(), revogado_por = $2, motivo = 'desligada' WHERE aparelho_id = $1", [aparelho, pessoa]);
     await expect(q("UPDATE aparelho_conhecido_pessoa SET revogado_em = NULL WHERE aparelho_id = $1", [aparelho])).rejects.toThrow(/só se marca/);
     await expect(q("UPDATE aparelho_conhecido_pessoa SET ultima_em = now() WHERE aparelho_id = $1", [aparelho])).rejects.toThrow(/só se marca/);

@@ -29,24 +29,33 @@ CREATE TABLE aparelho_conhecido_pessoa (
 );
 CREATE INDEX aparelho_conhecido_pessoa_usuario ON aparelho_conhecido_pessoa (usuario_id) WHERE revogado_em IS NULL;
 
--- Só se marca a revogação e a última entrada: o resto não muda, e nada se apaga.
+-- Só se marca a revogação e a última entrada: o resto não muda, e nada se apaga. A revogação (quem, quando, por quê) é
+-- marcada de uma vez e não volta; quem revogou e o motivo só mudam junto com ela. A última entrada não vai para o futuro.
 CREATE FUNCTION aparelho_conhecido_so_marca() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF TG_OP = 'DELETE' THEN
     RAISE EXCEPTION 'Aparelho conhecido não se apaga: revogue (RC-17).' USING ERRCODE = 'check_violation';
   END IF;
+  IF OLD.revogado_em IS NOT NULL AND (NEW.revogado_em IS DISTINCT FROM OLD.revogado_em OR NEW.revogado_por IS DISTINCT FROM OLD.revogado_por
+     OR NEW.motivo IS DISTINCT FROM OLD.motivo) THEN
+    RAISE EXCEPTION 'Aparelho conhecido: só se marca a revogação, uma vez.' USING ERRCODE = 'check_violation';
+  END IF;
+  IF OLD.revogado_em IS NULL AND NEW.revogado_em IS NULL AND (NEW.revogado_por IS DISTINCT FROM OLD.revogado_por OR NEW.motivo IS DISTINCT FROM OLD.motivo) THEN
+    RAISE EXCEPTION 'Aparelho conhecido: quem revogou e o motivo só mudam junto com a revogação.' USING ERRCODE = 'check_violation';
+  END IF;
   IF TG_TABLE_NAME = 'aparelho_conhecido' THEN
     IF NEW.id IS DISTINCT FROM OLD.id OR NEW.resumo IS DISTINCT FROM OLD.resumo OR NEW.criado_em IS DISTINCT FROM OLD.criado_em
-       OR NEW.liberado_por IS DISTINCT FROM OLD.liberado_por OR (OLD.revogado_em IS NOT NULL AND (NEW.revogado_em IS DISTINCT FROM OLD.revogado_em
-       OR NEW.revogado_por IS DISTINCT FROM OLD.revogado_por OR NEW.motivo IS DISTINCT FROM OLD.motivo)) THEN
+       OR NEW.liberado_por IS DISTINCT FROM OLD.liberado_por THEN
       RAISE EXCEPTION 'Aparelho conhecido: só se marca a revogação, uma vez.' USING ERRCODE = 'check_violation';
     END IF;
   ELSE
     IF NEW.aparelho_id IS DISTINCT FROM OLD.aparelho_id OR NEW.usuario_id IS DISTINCT FROM OLD.usuario_id
        OR NEW.primeira_em IS DISTINCT FROM OLD.primeira_em OR NEW.liberado_por IS DISTINCT FROM OLD.liberado_por
-       OR (OLD.revogado_em IS NOT NULL AND (NEW.revogado_em IS DISTINCT FROM OLD.revogado_em OR NEW.revogado_por IS DISTINCT FROM OLD.revogado_por
-       OR NEW.motivo IS DISTINCT FROM OLD.motivo OR NEW.ultima_em IS DISTINCT FROM OLD.ultima_em)) THEN
+       OR (OLD.revogado_em IS NOT NULL AND NEW.ultima_em IS DISTINCT FROM OLD.ultima_em) THEN
       RAISE EXCEPTION 'Aparelho conhecido da pessoa: só se marca a última entrada e a revogação, uma vez.' USING ERRCODE = 'check_violation';
+    END IF;
+    IF NEW.ultima_em > now() + interval '1 minute' THEN
+      RAISE EXCEPTION 'Aparelho conhecido da pessoa: a última entrada não pode estar no futuro.' USING ERRCODE = 'check_violation';
     END IF;
   END IF;
   RETURN NEW;
@@ -55,3 +64,12 @@ CREATE TRIGGER aparelho_conhecido_so_marca BEFORE UPDATE OR DELETE ON aparelho_c
 CREATE TRIGGER aparelho_conhecido_pessoa_so_marca BEFORE UPDATE OR DELETE ON aparelho_conhecido_pessoa FOR EACH ROW EXECUTE FUNCTION aparelho_conhecido_so_marca();
 CREATE TRIGGER aparelho_conhecido_sem_truncate BEFORE TRUNCATE ON aparelho_conhecido FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER aparelho_conhecido_pessoa_sem_truncate BEFORE TRUNCATE ON aparelho_conhecido_pessoa FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
+
+-- O worker não precisa destas tabelas (revisão do PR 467, 2ª rodada, BAIXO). A implantação reaplica as permissões
+-- (packages/banco/src/papeis-regras.ts), que repetem este REVOKE.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN
+    REVOKE ALL ON aparelho_conhecido, aparelho_conhecido_pessoa FROM erp_worker;
+  END IF;
+END $$;

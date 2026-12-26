@@ -62,7 +62,11 @@ export function emitirAparelho(agora = Date.now()): string {
   return `${corpo}.${assinaturaDoAparelho(corpo)}`;
 }
 
-/** O cookie é um aparelho conhecido válido (assinatura certa, emitido há no máximo DIAS_DO_APARELHO)? */
+/**
+ * O cookie tem a assinatura certa (e não é do futuro)? O prazo de DIAS_DO_APARELHO conta da ÚLTIMA entrada certa no
+ * aparelho, guardada no banco (`aparelho_conhecido_pessoa.ultima_em`), e não da emissão: o cookie é renovado a cada
+ * entrada (revisão do PR 467, 2ª rodada, BAIXO). Quem vale como conhecido é decidido pelo banco.
+ */
 export function aparelhoConhecido(token: string | null | undefined, agora = Date.now()): boolean {
   if (!token || token.length > 200) return false;
   const partes = token.split(".");
@@ -71,8 +75,7 @@ export function aparelhoConhecido(token: string | null | undefined, agora = Date
   if (versao !== VERSAO_DO_APARELHO || !/^[0-9a-z]{1,10}$/.test(emitido) || !/^[A-Za-z0-9_-]{22}$/.test(sorteado) || !/^[0-9a-f]{64}$/.test(assinatura)) return false;
   const esperado = Buffer.from(assinaturaDoAparelho(`${versao}.${emitido}.${sorteado}`), "hex");
   if (!timingSafeEqual(esperado, Buffer.from(assinatura, "hex"))) return false;
-  const idadeSegundos = agora / 1000 - parseInt(emitido, 36);
-  return idadeSegundos >= -300 && idadeSegundos <= DIAS_DO_APARELHO * 24 * 3600;
+  return agora / 1000 - parseInt(emitido, 36) >= -300;
 }
 
 /** Resumo do aparelho para compor uma chave (o cookie em si nunca vai para o banco). */
@@ -121,6 +124,26 @@ export async function registrarAparelhoConhecido(db: Banco, usuarioId: number, t
       ON CONFLICT (aparelho_id, usuario_id) DO UPDATE SET ultima_em = now() WHERE aparelho_conhecido_pessoa.revogado_em IS NULL`.execute(trx);
     return token;
   });
+}
+
+/**
+ * Um aparelho da loja (revisão do PR 467, 2ª rodada, MÉDIO B): cookie com a assinatura certa, aparelho não revogado e com
+ * alguma pessoa que entrou nele nos últimos DIAS_DO_APARELHO. De fora, quem está nele conta pelo aparelho, não pelo
+ * endereço (que a loja divide com o wi-fi aberto dos clientes).
+ */
+export async function aparelhoDaLoja(db: Banco, token: string | null | undefined): Promise<boolean> {
+  if (!aparelhoConhecido(token)) return false;
+  const r = await sql`
+    SELECT 1 FROM aparelho_conhecido a WHERE a.resumo = ${resumoGuardado(token!)} AND a.revogado_em IS NULL
+      AND EXISTS (SELECT 1 FROM aparelho_conhecido_pessoa p WHERE p.aparelho_id = a.id AND p.revogado_em IS NULL
+                    AND p.ultima_em > now() - make_interval(days => ${DIAS_DO_APARELHO}))`.execute(db);
+  return r.rows.length > 0;
+}
+
+/** A contagem da chave na janela atual, sem somar nada. */
+export async function contagemNaJanela(db: Banco, chave: string, janela: JanelaDaTentativa): Promise<number> {
+  const r = await sql<{ n: number }>`SELECT coalesce(max(contagem), 0)::int AS n FROM limite_tentativa WHERE chave = ${chave} AND janela = ${inicioDaJanela(janela)}`.execute(db);
+  return r.rows[0]?.n ?? 0;
 }
 
 /** Revoga todos os aparelhos conhecidos da pessoa (desligar). Dentro da transação de quem chama. */
@@ -222,10 +245,7 @@ export async function quemPedeNaGestao(
     const r = await sql`SELECT 1 FROM estacao WHERE token_hash = ${h} AND revogada_em IS NULL`.execute(db);
     if (r.rows.length > 0) return { tipo: "estacao", chave: h.slice(0, 32) };
   }
-  if (aparelhoConhecido(tokens.aparelho)) {
-    const r = await sql`SELECT 1 FROM aparelho_conhecido WHERE resumo = ${resumoGuardado(tokens.aparelho!)} AND revogado_em IS NULL`.execute(db);
-    if (r.rows.length > 0) return { tipo: "aparelho", chave: resumoDoAparelho(tokens.aparelho!) };
-  }
+  if (await aparelhoDaLoja(db, tokens.aparelho)) return { tipo: "aparelho", chave: resumoDoAparelho(tokens.aparelho!) };
   return null;
 }
 
