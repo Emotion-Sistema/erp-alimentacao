@@ -14,6 +14,9 @@
 
 -- Nenhum pedido nasce nem termina enquanto a lista é montada (leitura continua): quem já estava aberto entra pela carga, quem
 -- vier depois, pelo gatilho.
+-- Espera no máximo 5 s pela vez: com uma transação parada na frente, quem vende ficaria esperando atrás da migração. Passou
+-- disso, ela falha e volta inteira, e a implantação volta para a versão anterior sem mudar nada.
+SET LOCAL lock_timeout = '5s';
 LOCK TABLE pedido, pedido_fim IN SHARE ROW EXCLUSIVE MODE;
 
 CREATE TABLE pedido_aberto (

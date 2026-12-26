@@ -5,7 +5,8 @@
  */
 import { beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
-import { reverterUltima } from "../src/index";
+import { migrar, nomeDoBancoNaUrl, reverterUltima } from "../src/index";
+import { PERMISSOES_DAS_TABELAS } from "../src/papeis-regras";
 import { bancoDaMigracao, calado } from "./apoio";
 
 const { URL: url, q, ida, idaSoDela, volta } = bancoDaMigracao("0149");
@@ -74,5 +75,90 @@ describe("migração 0149", () => {
       await outra.end();
     }
     await volta();
+  });
+
+  it("com uma transação parada na frente, desiste em 5 segundos e volta inteira; depois dela, entra", { timeout: 60_000 }, async () => {
+    const outra = new pg.Client({ connectionString: url });
+    await outra.connect();
+    try {
+      await outra.query("BEGIN");
+      const parado = await abrir(async (texto, valores = []) => (await outra.query<{ id: number }>(texto, valores)).rows);
+      await expect(ida()).rejects.toThrow(/0149.*lock timeout/);
+      expect(await criados()).toEqual(SEM);
+      // A venda parada continua valendo, e uma nova entra sem esperar.
+      await outra.query("COMMIT");
+      const nova = await abrir();
+      await ida();
+      expect(await lista()).toEqual(expect.arrayContaining([parado, nova]));
+      // O limite é só da migração: a conexão que migrou volta ao normal (SET LOCAL), e a volta também o tem.
+      await outra.query("BEGIN");
+      await abrir(async (texto, valores = []) => (await outra.query<{ id: number }>(texto, valores)).rows);
+      await expect(volta()).rejects.toThrow(/lock timeout/);
+      expect((await criados()).tabela).toBe("pedido_aberto");
+      await outra.query("ROLLBACK");
+    } finally {
+      await outra.end();
+    }
+    await volta();
+    expect(await criados()).toEqual(SEM);
+  });
+
+  it("com um dono que não é superusuário, como no servidor (erp_dono): sobe, os gatilhos trabalham para a gestão, e desce", { timeout: 60_000 }, async () => {
+    const nome = nomeDoBancoNaUrl(url).replace(/_teste$/, "_dono_teste");
+    const dono = `${nome}_papel`;
+    const trocar = (banco: string, papel?: string) => {
+      const u = new URL(url);
+      u.pathname = `/${banco}`;
+      if (papel) u.searchParams.set("options", `-c role=${papel}`);
+      return u.href;
+    };
+    const com = async <T>(endereco: string, fn: (x: pg.Client) => Promise<T>) => {
+      const x = new pg.Client({ connectionString: endereco });
+      await x.connect();
+      try {
+        return await fn(x);
+      } finally {
+        await x.end();
+      }
+    };
+    const limpar = () =>
+      com(trocar("postgres"), async (x) => {
+        await x.query(`DROP DATABASE IF EXISTS "${nome}" WITH (FORCE)`);
+        await x.query(`DROP ROLE IF EXISTS "${dono}"`);
+      });
+    await limpar();
+    try {
+      await com(trocar("postgres"), async (x) => {
+        await x.query(`CREATE ROLE "${dono}" NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`);
+        await x.query(`CREATE DATABASE "${nome}" OWNER "${dono}"`);
+      });
+      const comoDono = trocar(nome, dono);
+      await migrar(comoDono, calado);
+      await com(comoDono, async (x) => {
+        expect((await x.query("SELECT rolsuper FROM pg_roles WHERE rolname = current_user")).rows).toEqual([{ rolsuper: false }]);
+        expect((await x.query("SELECT DISTINCT proowner::regrole::text AS d, prosecdef AS s FROM pg_proc WHERE proname IN ('pedido_abriu', 'pedido_terminou')")).rows).toEqual([{ d: dono, s: true }]);
+        await x.query("INSERT INTO empresa (id, razao_social, nome_fantasia) OVERRIDING SYSTEM VALUE VALUES (1, 'Empresa Fictícia', 'Fictícia')");
+        await x.query("INSERT INTO unidade (id, empresa_id, nome) OVERRIDING SYSTEM VALUE VALUES (1, 1, 'Loja Fictícia')");
+        await x.query("INSERT INTO usuario (nome, login, senha_hash) VALUES ('Pessoa Fictícia', 'pessoa.ficticia', 'x')");
+      });
+      await com(trocar(nome), (x) => x.query(PERMISSOES_DAS_TABELAS));
+      await com(trocar(nome, "erp_app"), async (x) => {
+        const dela = async () => (await x.query<{ id: number }>("SELECT pedido_id AS id FROM pedido_aberto")).rows.map((l) => l.id);
+        const autor = "(SELECT id FROM usuario WHERE login = 'pessoa.ficticia')";
+        const id = (await x.query<{ id: number }>(`INSERT INTO pedido (unidade_id, tipo, aberto_por) VALUES (1, 'balcao', ${autor}) RETURNING id`)).rows[0]!.id;
+        expect(await dela()).toEqual([id]);
+        await expect(x.query("INSERT INTO pedido_aberto (pedido_id) VALUES ($1)", [id])).rejects.toThrow(/só muda quando o pedido nasce ou termina/);
+        await x.query(`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES ($1, 'cancelado', ${autor})`, [id]);
+        expect(await dela()).toEqual([]);
+      });
+      for (let v = ""; v !== "0149"; ) {
+        v = (await reverterUltima(comoDono, calado))!;
+        expect(v >= "0149").toBe(true);
+      }
+      expect((await com(comoDono, (x) => x.query("SELECT to_regclass('public.pedido_aberto') AS t"))).rows).toEqual([{ t: null }]);
+      expect((await migrar(comoDono, calado))[0]).toBe("0149");
+    } finally {
+      await limpar();
+    }
   });
 });
