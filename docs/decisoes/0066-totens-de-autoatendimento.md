@@ -826,6 +826,18 @@ celular da própria conta (com os 2 dígitos) e amarrada à conexão e ao valor,
 Os testes de servidor adulterado gravam como `erp_totem` (o papel de verdade), e conferem também, como dono, o que o papel do
 totem nem consegue mandar (a conta).
 
+## Adendo (26/12/2026): o pagamento do totem depois da faxina (defeitos 10 a 14, PR 562)
+Uma cobrança por vez: toda cobrança nova passa por uma regra única (`apps/totem/fonte/porta-do-pagar.ts`), que só deixa gerar outra depois que a
+anterior acabou. O aparelho guarda só o número da cobrança (nada da pessoa) e a retoma se a página recarregar. A senha antiga sai em 20 segundos e,
+passados 30 minutos do pagamento, não aparece mais: só o aviso para procurar o caixa. Cada conta que entra ou sai ganha a própria cobrança.
+
+**Para o T3a, da faxina:**
+1. O modo quiosque não pode apagar os dados do navegador ao reiniciar; senão, o servidor precisa informar a última cobrança do totem.
+2. Avisar a equipe quando uma cobrança paga demora a ser confirmada: enquanto isso o totem fica preso no Pix, de propósito, para não cobrar duas vezes.
+3. Não criar outro caminho de "gerar Pix" fora da regra única.
+4. No PR do desconto e da troca de pontos (567), refazer os cenários de queda e retomada com ponto gasto.
+5. Sair da conta não fecha o Pix já aberto: se outra pessoa pagar aquele QR, os pontos vão para a conta que fez o pedido.
+
 ## Adendo (28/12/2026): a senha do dia também no pedido do app (H130 a H137, HIPÓTESES para o "ok")
 Pedido aprovado pelo responsável em 28/12/2026: "Pedidos feitos pelo app ou loja online para retirar ou comer aqui ganham
 senha, na mesma sequência do totem; os números não se repetem no dia; aparecem na TV com o símbolo do app; a senha também
