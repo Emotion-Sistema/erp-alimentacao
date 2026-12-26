@@ -4,13 +4,15 @@
  * Contra o PostgreSQL de verdade, com o totem no papel dele (`erp_totem`) e a loja no dela (`erp_loja`). Cobre: o cardápio do totem e
  * o da loja online (esgotado com N ou menos), o carrinho que só aceita o que passa de N (somado no carrinho todo), o prêmio do Clube
  * somado aos itens (no totem e na loja online), a categoria sem a marca (nada muda), o balcão que lança até acabar e a gravação da
- * categoria (1 a 99 ou vazio). Só dados fictícios.
+ * categoria (1 a 99 ou vazio); o próprio "Pagar" do totem e do app recusando o carrinho que passa de N, sem gravar nada; e a vitrine
+ * do site seguindo a mesma regra do app (revisão do PR 622, L2 e L3). Só dados fictícios.
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
   abrirPedido,
+  atualizarVitrine,
   cadastrarTotem,
   cardapioDaUnidade,
   cardapioDoTotem,
@@ -27,6 +29,7 @@ import {
   lancarItem,
   listarCategorias,
   pagarNoTotem,
+  pagarPedidoOnline,
   parearTotem,
   pedirCodigoDeEntrada,
   ProvedorPixSimulado,
@@ -223,3 +226,59 @@ describe("a regra das 3: some do app e do totem com 3 ou menos; o balcão vende 
     expect((await listarCategorias(db, socio)).find((x) => x.id === catDoce)!.esconderOnlineCom).toBe(3);
   });
 });
+
+describe("revisão do PR 622: o Pagar recusa e a vitrine do site segue o app (L2 e L3)", () => {
+  /** O que um "Pagar" recusado poderia ter gravado: itens do produto, reservas, pedidos e cobranças (o arquivo roda sozinho). */
+  async function gravados(produtoId: number) {
+    return (
+      await sql<{ itens: number; reservas: number; pedidos_da_loja: number; pedidos: number; cobrancas: number }>`SELECT
+        (SELECT count(*)::int FROM pedido_item WHERE produto_id = ${produtoId}) AS itens,
+        (SELECT count(*)::int FROM estoque_reserva) AS reservas,
+        (SELECT count(*)::int FROM pedido) AS pedidos_da_loja,
+        (SELECT count(*)::int FROM loja_pedido) AS pedidos,
+        (SELECT count(*)::int FROM loja_pagamento) AS cobrancas`.execute(db)
+    ).rows[0]!;
+  }
+
+  it("o Pagar do totem com o carrinho além do que sobra: recusa e não grava pedido, reserva nem cobrança", async () => {
+    const doce = await brownie("4");
+    const t = await novoTotem();
+    const antes = await gravados(doce);
+    const e = await erroDe(pagarNoTotem(totemDb, t, { modo: "aqui", itens: [{ produtoId: doce, quantidade: 2 }], chave: `totem-${randomUUID()}`, totalVistoCentavos: 2 * DOCE }, pixDoTotem));
+    expect(e.message).toBe("Tire do pedido o que não está disponível (ou troque a escolha).");
+    expect(await gravados(doce)).toEqual(antes);
+  });
+
+  it("o Pagar do app (loja online) com o carrinho além do que sobra: recusa e não grava pedido, reserva nem cobrança", async () => {
+    const doce = await brownie("4");
+    await salvarConfigDaLojaOnline(db, socio, { ...REGRAS_DA_LOJA, pagamentoOnline: true, porcentoDoLivre: 100, porcentoGeralDoLivre: 100 });
+    try {
+      const pix = new ProvedorPixSimulado(db);
+      const antes = await gravados(doce);
+      const corpo = { chave: `r3-${randomUUID()}`, receber: "retirada", itens: [{ produtoId: doce, quantidade: 2 }], cliente: { ...CLIENTE, telefone: telefoneDeTeste() }, forma: "pix", totalVistoCentavos: 2 * DOCE };
+      const e = await erroDe(pagarPedidoOnline(loja, corpo, { contaId: null }, pix));
+      expect(e.message).toMatch(/não está disponível/);
+      expect(await gravados(doce)).toEqual(antes);
+      // 1 passa (o que sobra além das 3): a regra não fecha o app para quem pede dentro do que há.
+      const um = await pagarPedidoOnline(loja, { ...corpo, chave: `r3-${randomUUID()}`, itens: [{ produtoId: doce, quantidade: 1 }], totalVistoCentavos: DOCE }, { contaId: null }, pix);
+      expect(um.acompanhar).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      expect((await gravados(doce)).itens).toBe(antes.itens + 1);
+    } finally {
+      await salvarConfigDaLojaOnline(db, socio, { ...REGRAS_DA_LOJA, pagamentoOnline: false, porcentoDoLivre: 100, porcentoGeralDoLivre: 100 });
+    }
+  });
+
+  it("a vitrine do site diz \"sem estoque\" quando o app diz \"Acabou por hoje\" (a mesma conta), e não muda a categoria sem a marca", async () => {
+    const tres = await brownie("3");
+    const quatro = await brownie("4");
+    const livre = await brownie("2", catComum);
+    await atualizarVitrine(db);
+    const semEstoque = async (id: number) => (await sql<{ s: boolean }>`SELECT sem_estoque AS s FROM site_vitrine_calculo WHERE produto_id = ${id}`.execute(db)).rows[0]!.s;
+    expect(await naLojaOnline(tres)).toBe("esgotado");
+    expect(await semEstoque(tres)).toBe(true);
+    expect(await naLojaOnline(quatro)).toBe("ultimas");
+    expect(await semEstoque(quatro)).toBe(false);
+    expect(await semEstoque(livre)).toBe(false);
+  });
+});
+

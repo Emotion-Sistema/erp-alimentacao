@@ -990,12 +990,18 @@ Hipóteses (as marcadas com **R** são decisões do responsável):
 - **H161 (R)** A regra é por categoria (não por produto) e o mesmo N vale para o app e o totem. Recomendo: ok; por produto só se
   aparecer um caso.
 - **H162 (R)** O app e o totem mostram "Acabou por hoje" (igual ao esgotado, sem dizer que a sobra é do balcão) e aceitam no
-  carrinho só o que passa de N, somado no carrinho todo (com 5 e N = 3, no máximo 2: "Restam poucas: peça no máximo 2."). O combo não
-  conta (só o produto da categoria). Recomendo: ok.
+  carrinho só o que passa de N, somado no carrinho todo (com 5 e N = 3, no máximo 2: "Restam poucas: peça no máximo 2."). **O combo não
+  entra nessa soma**: só o produto da categoria pedido sozinho conta. Por isso vários combos que levam a sobremesa (ou combos junto
+  com a sobremesa avulsa) podem passar de N e deixar menos para o balcão; o estoque continua garantido pela reserva. Recomendo: ok
+  (contar as partes dos combos fica para quando houver combo com sobremesa no cardápio).
 - **H163** O prêmio do Clube trocado por pontos é uma unidade a mais do produto e entra na soma (no totem e no app): o prêmio que
   passa do que sobra aparece "acabou por hoje".
-- **H164** Dois carrinhos ao mesmo tempo podem deixar menos de N para o balcão: a regra é a folga do balcão; quem garante não vender
-  o que não há continua sendo a reserva do "Pagar".
+- **H164 (R)** Dois carrinhos ao mesmo tempo podem deixar menos de N para o balcão: a regra é conferida na revisão do carrinho,
+  antes das travas do estoque. **Recomendo: aceitar.** É raro (dois "Pagar" do mesmo produto no mesmo instante, perto das últimas
+  porções) e o estoque nunca fica negativo, porque a reserva do "Pagar" confere o saldo sob a trava: no pior caso o balcão fica com
+  menos que N, nunca com menos que zero. **Alternativa** (não feita): conferir o N também sob a trava, dentro de
+  `reservarRodadaNaTrx`, para o app e o totem nunca passarem de N juntos (mais uma conta na transação do "Pagar", no momento mais
+  disputado).
 - **H165** O app deixa de mostrar "Acompanhar" no pedido feito no totem (o link de acompanhamento é só do pedido online e o botão
   dava erro); o pedido aparece como "No totem".
 
