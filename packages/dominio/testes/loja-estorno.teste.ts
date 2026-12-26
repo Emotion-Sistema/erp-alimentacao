@@ -505,6 +505,9 @@ describe("devolução automática pela porta (Pix e cartão)", () => {
     // devoluções assim num lote de 20).
     await sql`UPDATE loja_estorno SET proxima_em = '2000-01-01T00:00:00Z' WHERE id = ${a.e.id}`.execute(db);
     await sql`UPDATE loja_estorno SET proxima_em = '2000-01-01T00:00:01Z' WHERE id = ${b2.e.id}`.execute(db);
+    // O worker encerrando: não começa nenhuma (nada muda na fila).
+    expect(await processarDevolucoesOnline(db, outra, { porVolta: 1, parar: () => true })).toEqual({ devolvidas: 0, emProcessamento: 0, falhas: 0, paradas: 0, ocupadas: 0 });
+    expect(await estornoDe(a.x.pagamento)).toMatchObject({ estado: "enviado", tentativas: 0 });
     expect(await processarDevolucoesOnline(db, outra, { porVolta: 1 })).toMatchObject({ devolvidas: 0 });
     const depois = (await estornoDe(a.x.pagamento))!;
     expect(depois).toMatchObject({ estado: "enviado", tentativas: 1, rodada: 1, erro: "outra_devolucao" });

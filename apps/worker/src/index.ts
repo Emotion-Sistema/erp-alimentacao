@@ -162,7 +162,7 @@ await agendarTarefas(boss, fuso, [
 // Entrega à produção: laço próprio de 1 s (o agendador do pg-boss vai de minuto em minuto e a meta do
 // RC-01 é o ticket chegar em 3 s). Uma volta por vez; erro numa volta não para o laço.
 let saindo = false;
-/** As voltas que mandam para fora (avisos no celular) param entre um item e outro quando chega o pedido de encerrar. */
+/** As voltas que mandam para fora (avisos no celular, Pix, devoluções e notas) param entre um item e outro quando chega o pedido de encerrar. */
 const parar = () => saindo;
 let voltaEmAndamento: Promise<void> = Promise.resolve();
 const ENTREGA_A_CADA_MS = 1000;
@@ -299,7 +299,7 @@ let pixEmAndamento: Promise<void> | null = null;
 let erroDoPix = { texto: "", em: 0 };
 function voltaDoPix() {
   if (saindo || pixEmAndamento || !pix.provedor) return;
-  pixEmAndamento = conferirCobrancasPix(db, pix.provedor)
+  pixEmAndamento = conferirCobrancasPix(db, pix.provedor, { parar })
     .then((r) => {
       if (r.pagas + r.alertas + r.expiradas + r.falhas > 0) log(r.falhas > 0 ? "erro" : "info", "conferência do Pix", r);
     })
@@ -375,7 +375,7 @@ let devolucoesEmAndamento: Promise<void> | null = null;
 let erroDasDevolucoes = { texto: "", em: 0 };
 function voltaDasDevolucoes() {
   if (saindo || devolucoesEmAndamento) return;
-  devolucoesEmAndamento = processarDevolucoesOnline(db, { pix: pix.provedor, cartao: cartao.provedor })
+  devolucoesEmAndamento = processarDevolucoesOnline(db, { pix: pix.provedor, cartao: cartao.provedor }, { parar })
     .then((r) => {
       if (r.devolvidas + r.emProcessamento + r.falhas + r.paradas > 0) log(r.paradas > 0 ? "erro" : "info", "devoluções dos pagamentos online", r);
     })
@@ -399,7 +399,7 @@ let fiscalEmAndamento: Promise<void> | null = null;
 let erroDoFiscal = { texto: "", em: 0 };
 function voltaDoFiscal() {
   if (saindo || fiscalEmAndamento) return;
-  fiscalEmAndamento = rodarFiscal(db, fiscal.emissor)
+  fiscalEmAndamento = rodarFiscal(db, fiscal.emissor, { parar })
     .then((r) => {
       const n = r.pedidos.criados + r.pedidos.falhas + r.envio.autorizadas + r.envio.rejeitadas + r.envio.semResposta + r.consulta.autorizadas + r.consulta.rejeitadas + r.cancelamento.canceladas + r.cancelamento.recusados;
       if (n > 0) log(r.pedidos.falhas > 0 ? "erro" : "info", "notas fiscais", r);

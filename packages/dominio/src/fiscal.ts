@@ -717,6 +717,8 @@ type Opcoes = {
   limiteEsgotado?: (chamada: ChamadaAoEmissor) => Promise<unknown>;
   esperaSegundos?: number;
   perdidoSegundos?: number;
+  /** O worker está encerrando: a volta para entre uma nota e outra, antes de pegar a seguinte (ela fica como está). */
+  parar?: () => boolean;
 };
 type Chamada<T> = { ok: true; valor: T; ms: number } | { ok: false; erro: string; ms: number };
 
@@ -968,6 +970,7 @@ export async function enviarNotasPendentes(db: Banco, emissor: EmissorFiscal, op
   // Antes cada pulo contava no `limite`: com `limite` notas assim, as mais antigas, nenhuma nota nova era enviada. O pulo
   // tem o seu próprio teto (cada nota é pulada no máximo uma vez por volta, então a volta sempre termina).
   for (let i = 0, pulos = 0; i < limite && pulos < PULOS_POR_VOLTA_NO_MAXIMO; ) {
+    if (opcoes.parar?.()) break;
     const pego = await db.transaction().execute(async (trx) => {
       const cand = (
         await sql<{ id: number; pedido_id: number }>`
@@ -1058,6 +1061,7 @@ export async function consultarNotasEmAberto(db: Banco, emissor: EmissorFiscal, 
     -- outras (inclusive a contingência que já foi transmitida) nunca eram consultadas.
     ORDER BY coalesce(u.respondido_em, u.em), d.id LIMIT 1`.execute(trx);
   for (let i = 0; i < limite; i++) {
+    if (opcoes.parar?.()) break;
     const pego = await db.transaction().execute(async (trx) => {
       const cand = (await precisa(trx, null)).rows[0];
       if (!cand) return null;
@@ -1152,6 +1156,7 @@ export async function cancelarNotasPedidas(db: Banco, emissor: EmissorFiscal, op
     -- mais antiga (revisão das filas, PR 461): o cancelamento sem resposta vai para o fim da fila e não segura os outros.
     ORDER BY CASE WHEN u.em IS NULL OR u.em < s.desde THEN 0 ELSE 1 END, coalesce(u.respondido_em, u.em), d.id LIMIT 1`.execute(trx);
   for (let i = 0; i < limite; i++) {
+    if (opcoes.parar?.()) break;
     const pego = await db.transaction().execute(async (trx) => {
       const cand = (await precisa(trx, null)).rows[0];
       if (!cand) return null;

@@ -266,6 +266,9 @@ describe("o Pago pede a nota", () => {
     expect(await situacao(p.pedidoId)).toBeNull();
     expect((await tratarPedidosDeNota(db)).criados).toBe(1);
     expect(await situacao(p.pedidoId)).toBe("pendente");
+    // O worker encerrando: a nota não é pega (nem marcada "enviando"); sai na próxima volta, uma vez.
+    expect((await enviarNotasPendentes(db, emissor, { ...RAPIDO, parar: () => true })).autorizadas).toBe(0);
+    expect(await situacao(p.pedidoId)).toBe("pendente");
     expect((await enviarNotasPendentes(db, emissor, RAPIDO)).autorizadas).toBe(1);
     expect(await situacao(p.pedidoId)).toBe("autorizada");
     expect(await emissor.contar(p.referencia)).toMatchObject({ emitir: 1, autorizadas: 1 });
@@ -360,6 +363,7 @@ describe("timeout, demora, resposta duplicada e contingência", () => {
     expect(await situacao(p.pedidoId)).toBe("enviando");
     // Enviar de novo não reenvia (não está pendente); a consulta resolve.
     await enviarNotasPendentes(db, emissor, RAPIDO);
+    expect((await consultarNotasEmAberto(db, emissor, { ...RAPIDO, parar: () => true })).autorizadas).toBe(0);
     expect((await consultarNotasEmAberto(db, emissor, RAPIDO)).autorizadas).toBe(1);
     expect(await situacao(p.pedidoId)).toBe("autorizada");
     expect(await emissor.contar(p.referencia)).toMatchObject({ emitir: 1, consultar: 1, autorizadas: 1 });
@@ -748,6 +752,7 @@ describe("cancelamento", () => {
     expect((await erroDe(pedirCancelamentoDaNota(db, gerente, { id, motivo: "" }, emissor))).codigo).toBe("dados_invalidos");
     await Promise.all([pedirCancelamentoDaNota(db, gerente, { id, motivo: "Cliente desistiu" }, emissor), pedirCancelamentoDaNota(db, gerente, { id, motivo: "Cliente desistiu" }, emissor)]);
     expect(await situacao(p.pedidoId)).toBe("cancelamento_pedido");
+    expect((await cancelarNotasPedidas(db, emissor, { ...RAPIDO, parar: () => true })).canceladas).toBe(0);
     expect((await cancelarNotasPedidas(db, emissor, RAPIDO)).canceladas).toBe(1);
     expect(await situacao(p.pedidoId)).toBe("cancelada");
     expect(await emissor.contar(p.referencia)).toMatchObject({ cancelar: 1 });
