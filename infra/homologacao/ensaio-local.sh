@@ -623,7 +623,7 @@ sem_permissao como_app "UPDATE loja_na_entrega_decisao SET motivo = motivo WHERE
 sem_permissao como_loja "SELECT count(*) FROM loja_na_entrega_decisao" "a loja leu a decisão dos sócios"
 como_loja "SELECT * FROM loja_na_entrega_da_conta(0, NULL)" >/dev/null || falha "a loja não pergunta se a conta está suspensa"
 # Migração 0143 (LGPD): o resumo do telefone a loja só grava; ninguém lê (nem a loja, nem a gestão, nem o worker); a loja não
-# pergunta a suspensão de um telefone qualquer.
+# executa a função da suspensão direto (só a da revisão do carrinho).
 como_loja "INSERT INTO loja_na_entrega_telefone (loja_pedido_id, resumo) SELECT 0, NULL WHERE false" >/dev/null || falha "a loja não grava o resumo do telefone"
 sem_permissao como_loja "SELECT count(*) FROM loja_na_entrega_telefone" "a loja leu o resumo do telefone"
 sem_permissao como_app "SELECT count(*) FROM loja_na_entrega_telefone" "a gestão leu o resumo do telefone"

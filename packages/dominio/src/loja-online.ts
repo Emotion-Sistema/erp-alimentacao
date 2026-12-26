@@ -60,8 +60,19 @@ export { FORA_DO_CARDAPIO } from "./carrinho-itens";
 export const NA_ENTREGA_DESLIGADO = "A loja não está aceitando pagar na entrega agora. Pague com Pix ou cartão.";
 /** A conta ainda não tem o pedido concluído que a loja pede (revisão do PR 414, BAIXO 7: concluído, pago e entregue, de qualquer forma). */
 export const NA_ENTREGA_HISTORICO = "Pagar na entrega fica disponível depois do seu primeiro pedido concluído (pago e entregue).";
-/** A conta ou o telefone suspenso (H74): um pedido anterior para pagar na entrega não foi entregue ou foi cancelado. */
+/** A própria conta suspensa (H74): um pedido anterior dela para pagar na entrega não foi entregue ou foi cancelado. */
 export const NA_ENTREGA_SUSPENSA = "Pagar na entrega está suspenso para esta conta: um pedido anterior não foi entregue ou foi cancelado. Pague com Pix ou cartão, ou fale com a loja.";
+/**
+ * A resposta genérica (revisão do PR 569, L1): a mesma para "a loja está sem a chave das entregas", "o telefone desta conta
+ * está suspenso" e "há um pedido para pagar na entrega em aberto com este telefone". Pelo telefone, o problema ou o pedido
+ * pode ser de OUTRA pessoa: a resposta não conta que aquele número tem um calote nem um pedido. O motivo exato fica só na
+ * auditoria interna (no "Pagar").
+ */
+/** Um pedido da própria conta para pagar na entrega ainda em aberto. */
+export const NA_ENTREGA_ABERTO = "Você já tem um pedido para pagar na entrega a caminho. Assim que ele for entregue e pago, pode fazer outro.";
+export const NA_ENTREGA_INDISPONIVEL = "Pagar na entrega não está disponível para esta conta agora. Pague com Pix ou cartão.";
+/** O motivo exato da resposta genérica, só para a auditoria interna (nunca na resposta pública). */
+export type MotivoInternoDoNaEntrega = "sem_chave_das_entregas" | "suspensa_pelo_telefone" | "aberto_pelo_telefone";
 
 /** Bairros por unidade (teto de proteção; a casa atende uma cidade). */
 export const BAIRROS_POR_UNIDADE = 300;
@@ -302,6 +313,8 @@ export async function revisarComConvenio(
   opcoes: { contaId?: number | null; segredoDaConta?: string | null } & PagamentoNoAmbiente = {},
 ): Promise<{
   revisao: RevisaoDoPedidoOnline;
+  /** O motivo exato da resposta genérica do pagar na entrega (só para a auditoria interna do "Pagar"; nunca na resposta). */
+  naEntregaInterno: MotivoInternoDoNaEntrega | null;
   convenio: ConvenioNaCompra | null;
   clube: { versaoId: number } | null;
   /** Os pontos do Clube que o pedido vai dar e a versão das regras (para o "Pagar" gravar); nulo sem pontos. */
@@ -411,10 +424,11 @@ export async function revisarComConvenio(
   // Pagar na entrega (E29 parte 5, decisão 0073): só na entrega e com a chave da casa ligada; as regras contra pedido falso
   // (H62) só depois que o pedido estiver pronto (o que impede fechar aparece antes).
   let naEntrega: RevisaoDoPedidoOnline["naEntrega"] = null;
+  let naEntregaInterno: MotivoInternoDoNaEntrega | null = null;
   if (entrega && config.pagarNaEntrega && config.aceitaEntrega) {
-    const motivo = impedimentos.length
-      ? null
-      : await motivoSemPagarNaEntrega(db, {
+    const porQue = impedimentos.length
+      ? { motivo: null, interno: null }
+      : await porQueSemPagarNaEntrega(db, {
           config,
           contaId,
           segredoDaConta: opcoes.segredoDaConta ?? null,
@@ -423,7 +437,8 @@ export async function revisarComConvenio(
           resgatePontos: troca.pontos,
           unidades,
         });
-    naEntrega = { pode: impedimentos.length === 0 && motivo === null, motivo };
+    naEntrega = { pode: impedimentos.length === 0 && porQue.motivo === null, motivo: porQue.motivo };
+    naEntregaInterno = porQue.interno;
   }
 
   // Os pontos do Clube (parte 3 da 0072): do que a pessoa paga online em produtos, pela versão que vale agora.
@@ -457,7 +472,7 @@ export async function revisarComConvenio(
   // O desconto do Clube que venceu (decisão 0072): a versão das regras vai gravada no pedido.
   const clube = daConta.desconto?.clube && contas.descontoCentavos > 0 ? daConta.desconto.clube : null;
   const presenteQueVale = daConta.desconto?.presente && contas.descontoCentavos === daConta.desconto.centavos ? daConta.desconto.presente : null;
-  return { revisao, convenio, clube, pontos: pontos && pontos.pontos > 0 ? pontos : null, troca, presente: presenteQueVale };
+  return { revisao, naEntregaInterno, convenio, clube, pontos: pontos && pontos.pontos > 0 ? pontos : null, troca, presente: presenteQueVale };
 }
 
 // ---------------------------------------------------------------- gestão
@@ -627,6 +642,17 @@ export async function salvarPagarNaEntrega(db: Banco, ator: Ator | null, dados: 
 /** Por que a conta não pode pagar na entrega este pedido (nulo: pode). As regras contra pedido falso (H62 da 0073). */
 export async function motivoSemPagarNaEntrega(
   db: Banco,
+  x: Parameters<typeof porQueSemPagarNaEntrega>[1],
+): Promise<string | null> {
+  return (await porQueSemPagarNaEntrega(db, x)).motivo;
+}
+
+/**
+ * O mesmo de `motivoSemPagarNaEntrega`, com o motivo exato quando a resposta é a genérica (NA_ENTREGA_INDISPONIVEL): só
+ * para a auditoria interna do "Pagar".
+ */
+export async function porQueSemPagarNaEntrega(
+  db: Banco,
   x: {
     config: ConfigDaLojaOnline;
     contaId: number | null;
@@ -637,37 +663,44 @@ export async function motivoSemPagarNaEntrega(
     resgatePontos: number;
     unidades: number;
   },
-): Promise<string | null> {
-  if (!x.config.pagarNaEntrega || !x.config.aceitaEntrega) return NA_ENTREGA_DESLIGADO;
-  if (!x.contaId) return "Para pagar na entrega, entre na sua conta.";
-  if (x.faturaCentavos > 0) return "No convênio, a empresa paga na fatura: pague a sua parte com Pix ou cartão.";
-  if (x.resgatePontos > 0) return "Com troca por prêmio do Clube, pague com Pix ou cartão.";
-  if (x.unidades > x.config.unidadesPorPedido) return `No máximo ${x.config.unidadesPorPedido} unidades por pedido online. Para um pedido maior, fale com a loja.`;
+): Promise<{ motivo: string | null; interno: MotivoInternoDoNaEntrega | null }> {
+  const so = (motivo: string | null) => ({ motivo, interno: null });
+  const generica = (interno: MotivoInternoDoNaEntrega) => ({ motivo: NA_ENTREGA_INDISPONIVEL, interno });
+  if (!x.config.pagarNaEntrega || !x.config.aceitaEntrega) return so(NA_ENTREGA_DESLIGADO);
+  if (!x.contaId) return so("Para pagar na entrega, entre na sua conta.");
+  if (x.faturaCentavos > 0) return so("No convênio, a empresa paga na fatura: pague a sua parte com Pix ou cartão.");
+  if (x.resgatePontos > 0) return so("Com troca por prêmio do Clube, pague com Pix ou cartão.");
+  if (x.unidades > x.config.unidadesPorPedido) return so(`No máximo ${x.config.unidadesPorPedido} unidades por pedido online. Para um pedido maior, fale com a loja.`);
   if (x.totalCentavos > x.config.naEntregaMaximoCentavos)
-    return `Pagar na entrega vale para pedidos de até ${textoDosCentavos(x.config.naEntregaMaximoCentavos)}. Pague com Pix ou cartão.`;
+    return so(`Pagar na entrega vale para pedidos de até ${textoDosCentavos(x.config.naEntregaMaximoCentavos)}. Pague com Pix ou cartão.`);
   // O resumo do telefone da conta (decisão do responsável, opção B, 28/12/2026; migração 0143): o telefone só pela sessão do
   // aparelho (Portão 3, M1), e só o resumo vai ao banco. Sem a chave das entregas, não há pagar na entrega.
   const telefone = x.segredoDaConta
     ? (await sql<{ telefone: string }>`SELECT telefone FROM loja_conta_dados(${x.segredoDaConta}::text) WHERE conta_id = ${x.contaId}`.execute(db)).rows[0]?.telefone
     : undefined;
   const resumo = telefone ? resumoDoTelefoneNaEntrega(telefone) : null;
-  if (telefone && !resumo) return NA_ENTREGA_DESLIGADO;
+  if (telefone && !resumo) return generica("sem_chave_das_entregas");
   const r = (
-    await sql<{ feitos: number; aberto: boolean; suspensa: boolean }>`
+    await sql<{ feitos: number; aberto: boolean; suspensa: boolean; aberto_telefone: boolean; suspensa_telefone: boolean }>`
       SELECT (SELECT count(*)::int FROM loja_pedido o JOIN pedido_fim f ON f.pedido_id = o.pedido_id AND f.situacao = 'fechado' WHERE o.conta_id = ${x.contaId}) AS feitos,
         -- O pedido aberto e a suspensão (pela conta e pelo resumo do telefone dela) vêm da função do banco, só como sim ou não: a
         -- loja não lê o telefone de outras contas nem os pedidos delas (Portão 3, M1).
-        e.aberto, e.suspensa FROM loja_na_entrega_da_conta(${x.contaId}, ${resumo}::bytea) e`.execute(db)
+        e.aberto, e.suspensa, e.aberto_telefone, e.suspensa_telefone FROM loja_na_entrega_da_conta(${x.contaId}, ${resumo}::bytea) e`.execute(db)
   ).rows[0]!;
   // Um pedido para pagar na entrega não entregue ou cancelado suspende a conta e o telefone até um sócio liberar (revisão do PR
-  // 414, M2, H74).
-  if (r.suspensa) return NA_ENTREGA_SUSPENSA;
+  // 414, M2, H74). Pela própria conta, o motivo (é dela).
+  if (r.suspensa) return so(NA_ENTREGA_SUSPENSA);
   if (r.feitos < x.config.naEntregaPedidosAntes)
-    return x.config.naEntregaPedidosAntes === 1
-      ? NA_ENTREGA_HISTORICO
-      : `Pagar na entrega fica disponível depois de ${x.config.naEntregaPedidosAntes} pedidos concluídos (pagos e entregues).`;
-  if (r.aberto) return "Você já tem um pedido para pagar na entrega a caminho. Assim que ele for entregue e pago, pode fazer outro.";
-  return null;
+    return so(
+      x.config.naEntregaPedidosAntes === 1
+        ? NA_ENTREGA_HISTORICO
+        : `Pagar na entrega fica disponível depois de ${x.config.naEntregaPedidosAntes} pedidos concluídos (pagos e entregues).`,
+    );
+  if (r.aberto) return so(NA_ENTREGA_ABERTO);
+  // Só pelo telefone (revisão do PR 569, L1): o problema ou o pedido pode ser de outra pessoa. A resposta genérica.
+  if (r.suspensa_telefone) return generica("suspensa_pelo_telefone");
+  if (r.aberto_telefone) return generica("aberto_pelo_telefone");
+  return so(null);
 }
 
 const esquemaBairro = z

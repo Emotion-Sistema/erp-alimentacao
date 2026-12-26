@@ -44,6 +44,7 @@ import {
   liberarCodigo,
   decidirPagarNaEntrega,
   liberarPagarNaEntrega,
+  NA_ENTREGA_INDISPONIVEL,
   paraDecidirDoPagarNaEntrega,
   minhasEntregas,
   montarSaida,
@@ -329,7 +330,8 @@ describe("as regras contra pedido falso (H62), no servidor e no banco", () => {
       motivo: "Você já tem um pedido para pagar na entrega a caminho. Assim que ele for entregue e pago, pode fazer outro.",
     });
     expect((await erroDe(pedirNaEntrega(c1))).message).toMatch(/já tem um pedido para pagar na entrega/);
-    expect((await erroDe(pedirNaEntrega(await contaNova(tel)))).message).toMatch(/já tem um pedido para pagar na entrega/);
+    // Outra conta com o mesmo telefone: a resposta genérica (o pedido em aberto é de outra pessoa; revisão do PR 569, L1).
+    expect((await erroDe(pedirNaEntrega(await contaNova(tel)))).message).toBe(NA_ENTREGA_INDISPONIVEL);
     // Pelo banco, direto: o mesmo recusado (uma linha de configuração que não é a que vale, o valor errado, sem conta).
     const o = (await sql<{ id: number; total: number }>`SELECT id, total_centavos AS total FROM loja_pedido WHERE pedido_id = ${p1.pedidoId}`.execute(db)).rows[0]!;
     expect((await erroDoBanco(sql`INSERT INTO loja_pedido_na_entrega (loja_pedido_id, forma, valor_centavos, config_id) VALUES (${o.id}, 'pix', ${o.total}, 1)`.execute(db))).message).toMatch(/loja_pedido_na_entrega_desligado/);
@@ -728,7 +730,8 @@ describe("revisão do PR 414: a forma diferente, o comprovante, a conta suspensa
     await cancelarTudo(p1.pedidoId);
     // 2º pedido: recusado (a conta, e outra conta com o mesmo telefone); a revisão já diz por quê; o banco também diz.
     expect((await erroDe(pedirNaEntrega(conta))).message).toMatch(/suspenso para esta conta/);
-    expect((await erroDe(pedirNaEntrega(await contaNova(tel)))).message).toMatch(/suspenso para esta conta/);
+    // Outra conta com o mesmo telefone: a resposta genérica (o problema é de outra pessoa; revisão do PR 569, L1).
+    expect((await erroDe(pedirNaEntrega(await contaNova(tel)))).message).toBe(NA_ENTREGA_INDISPONIVEL);
     expect((await revisarPedidoOnline(loja, corpoDe(), { contaId: conta, pagamentoNoAmbiente: true, simulacao: true })).naEntrega).toMatchObject({ pode: false, motivo: expect.stringMatching(/suspenso/) });
     // Desde a 0143, a suspensão pelo telefone é pelo resumo (a loja só pergunta pela função da revisão do carrinho).
     expect((await sql<{ s: boolean }>`SELECT loja_na_entrega_suspensa(${conta}, NULL, NULL) AS s`.execute(db)).rows[0]!.s).toBe(true);

@@ -31,6 +31,9 @@ import {
   entrar,
   entregarRetirada,
   liberarPagarNaEntrega,
+  NA_ENTREGA_INDISPONIVEL,
+  NA_ENTREGA_SUSPENSA,
+  naEntregaRecusadoPeloBanco,
   montarSaida,
   pagarPedidoOnline,
   passoNaEntrega,
@@ -166,9 +169,9 @@ const liberar = (lp: number, quem: Banco = app) => liberarPagarNaEntrega(quem, s
 const resumoGuardado = async (lp: number) =>
   (await sql<{ resumo: Buffer | null }>`SELECT resumo FROM loja_na_entrega_telefone WHERE loja_pedido_id = ${lp}`.execute(db)).rows[0]?.resumo ?? null;
 const temLinha = async (lp: number) => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_na_entrega_telefone WHERE loja_pedido_id = ${lp}`.execute(db)).rows[0]!.n === 1;
-/** A suspensão como a loja pergunta (conta e resumo do telefone da conta, só sim ou não). */
+/** A suspensão como a loja pergunta (conta e resumo do telefone da conta, só sim ou não): pela conta ou pelo telefone. */
 const suspensaNaLoja = async (conta: number, telefone: string) =>
-  (await sql<{ s: boolean }>`SELECT suspensa AS s FROM loja_na_entrega_da_conta(${conta}, ${resumoDoTelefoneNaEntrega(telefone)})`.execute(loja)).rows[0]!.s;
+  (await sql<{ s: boolean }>`SELECT suspensa OR suspensa_telefone AS s FROM loja_na_entrega_da_conta(${conta}, ${resumoDoTelefoneNaEntrega(telefone)})`.execute(loja)).rows[0]!.s;
 const contato = async (lp: number) =>
   (await sql<{ nome: string; telefone: string | null; anonimizado: boolean }>`SELECT nome, telefone, anonimizado_em IS NOT NULL AS anonimizado FROM loja_pedido_contato WHERE loja_pedido_id = ${lp}`.execute(db)).rows[0]!;
 
@@ -308,8 +311,9 @@ describe("calote, conta apagada, conta nova com o mesmo telefone: continua suspe
     expect(await ondeAparece(formaAntiga(tel))).toEqual([]);
     // A conta nova com o mesmo número, escrito na forma antiga (10 números): suspensa.
     const b = await contaNova(formaAntiga(tel));
-    expect((await revisarDa(b)).naEntrega).toMatchObject({ pode: false, motivo: expect.stringMatching(/suspenso/) });
-    expect((await erroDe(pedirNaEntrega(b))).message).toMatch(/suspenso para esta conta/);
+    // A resposta é a genérica: o problema é do telefone, que pode ser de outra pessoa (revisão do PR 569, L1).
+    expect((await revisarDa(b)).naEntrega).toEqual({ pode: false, motivo: NA_ENTREGA_INDISPONIVEL });
+    expect((await erroDe(pedirNaEntrega(b))).message).toBe(NA_ENTREGA_INDISPONIVEL);
     expect(await suspensaNaLoja(b, formaAntiga(tel))).toBe(true);
     // Pelo banco, sem o domínio (o gatilho do "Pagar" compara o resumo): recusado.
     const configId = (await sql<{ id: string }>`SELECT id FROM loja_online_config WHERE unidade_id = ${unidadeId} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.id;
@@ -325,7 +329,7 @@ describe("calote, conta apagada, conta nova com o mesmo telefone: continua suspe
         await sql`INSERT INTO loja_pedido_na_entrega (loja_pedido_id, forma, valor_centavos, config_id) VALUES (${o}, 'dinheiro', ${TOTAL}, ${configId}::bigint)`.execute(trx);
       }),
     );
-    expect(direto.message).toMatch(/loja_pedido_na_entrega_suspensa/);
+    expect(direto.message).toMatch(/loja_pedido_na_entrega_suspensa_telefone/);
     // Os sócios continuam vendo o pedido para liberar (sem o telefone e sem o resumo).
     const lista = await suspensoesDoPagarNaEntrega(app, socio);
     expect(lista.some((x) => x.lojaPedidoId === p.lp)).toBe(true);
@@ -356,7 +360,7 @@ describe("calote, conta apagada, conta nova com o mesmo telefone: continua suspe
     expect(await resumoGuardado(p.lp)).not.toBeNull();
     expect(await ondeAparece(tel)).toEqual([]);
     const b = await contaNova(tel);
-    expect((await erroDe(pedirNaEntrega(b))).message).toMatch(/suspenso para esta conta/);
+    expect((await erroDe(pedirNaEntrega(b))).message).toBe(NA_ENTREGA_INDISPONIVEL);
     expect(await suspensaNaLoja(b, `+55 (${tel.slice(0, 2)}) ${tel.slice(2, 7)}-${tel.slice(7)}`)).toBe(true);
     await liberar(p.lp);
     expect(await suspensaNaLoja(b, tel)).toBe(false);
@@ -418,6 +422,51 @@ describe("problema resolvido: o resumo sai e a pessoa não fica mais suspensa", 
     expect(await suspensaNaLoja(await contaNova(t3), t3)).toBe(true);
     await liberar(p3.lp);
     expect(await temLinha(p3.lp)).toBe(false);
+  });
+});
+
+describe("a resposta pública não conta o que é do telefone (revisão do PR 569, L1)", () => {
+  it("suspenso pelo telefone, pedido em aberto de outra conta com o mesmo telefone e a loja sem a chave: exatamente a mesma resposta; o motivo exato só na auditoria", async () => {
+    const publico = (e: Error & { codigo?: string; dados?: unknown }) => ({ codigo: e.codigo, mensagem: e.message, dados: e.dados });
+    // 1. Suspenso pelo telefone (o calote é de outra conta).
+    const t1 = celular();
+    const p1 = await calote(await contaNova(t1));
+    const b = await contaNova(t1);
+    // 2. Um pedido para pagar na entrega em aberto de OUTRA conta com o mesmo telefone.
+    const t2 = celular();
+    const p2 = await pedirNaEntrega(await contaNova(t2));
+    const d = await contaNova(t2);
+    // 3. A loja sem a chave das entregas (um motivo que não tem nada a ver com a pessoa).
+    const e = await contaNova(celular());
+    const revisoes = [(await revisarDa(b)).naEntrega, (await revisarDa(d)).naEntrega];
+    const recusas = [publico(await erroDe(pedirNaEntrega(b))), publico(await erroDe(pedirNaEntrega(d)))];
+    const antes = process.env.ERP_CHAVE_ENTREGA;
+    process.env.ERP_CHAVE_ENTREGA = "chave-curta-demais";
+    try {
+      revisoes.push((await revisarDa(e)).naEntrega);
+      recusas.push(publico(await erroDe(pedirNaEntrega(e))));
+    } finally {
+      if (antes === undefined) delete process.env.ERP_CHAVE_ENTREGA;
+      else process.env.ERP_CHAVE_ENTREGA = antes;
+    }
+    for (const r of revisoes) expect(r).toEqual({ pode: false, motivo: NA_ENTREGA_INDISPONIVEL });
+    for (const r of recusas) expect(r).toEqual({ codigo: "conflito", mensagem: NA_ENTREGA_INDISPONIVEL, dados: undefined });
+    expect(NA_ENTREGA_INDISPONIVEL).not.toMatch(/suspens|telefone|a caminho|aberto|calote/i);
+    // A recusa do banco (o gatilho do "Pagar", quando duas contas se cruzam): as duas pelo telefone dão a mesma frase.
+    const doBanco = (m: string) => naEntregaRecusadoPeloBanco(Object.assign(new Error(m), { code: "23514" }));
+    expect(doBanco("loja_pedido_na_entrega_suspensa_telefone: o telefone está suspenso")).toBe(NA_ENTREGA_INDISPONIVEL);
+    expect(doBanco("loja_pedido_na_entrega_aberto_telefone: já há um pedido deste telefone")).toBe(NA_ENTREGA_INDISPONIVEL);
+    expect(doBanco("loja_pedido_na_entrega_resumo: o resumo vem antes")).toBe(NA_ENTREGA_INDISPONIVEL);
+    // A própria conta continua sabendo o motivo dela (é dela).
+    expect(doBanco("loja_pedido_na_entrega_suspensa: a conta está suspensa")).toBe(NA_ENTREGA_SUSPENSA);
+    // O motivo exato só na auditoria interna, sem o telefone e sem o resumo.
+    const auditados = async (conta: number) =>
+      (await sql<{ d: { motivo: string }; r: string }>`SELECT detalhes AS d, resultado AS r FROM auditoria WHERE acao = 'loja_online.na_entrega_recusado' AND alvo_id = ${String(conta)} ORDER BY id`.execute(db)).rows;
+    expect(await auditados(b)).toEqual([{ d: { motivo: "suspensa_pelo_telefone" }, r: "recusado" }]);
+    expect(await auditados(d)).toEqual([{ d: { motivo: "aberto_pelo_telefone" }, r: "recusado" }]);
+    expect(await auditados(e)).toEqual([{ d: { motivo: "sem_chave_das_entregas" }, r: "recusado" }]);
+    await liberar(p1.lp);
+    await cancelar(p2.pedidoId);
   });
 });
 
@@ -605,7 +654,7 @@ describe("sabotagens: o banco recusa, para qualquer papel", () => {
     await liberar(p.lp);
   });
 
-  it("os papéis: a loja só insere (não lê, não muda, não apaga, não pergunta a suspensão de um telefone qualquer); a gestão e o worker não têm nada", async () => {
+  it("os papéis: a loja só insere (não lê, não muda, não apaga, não executa a função da suspensão direto); a gestão e o worker não têm nada", async () => {
     const tel = celular();
     const p = await calote(await contaNova(tel));
     const negado = /permission denied|permissão negada/;
@@ -614,7 +663,7 @@ describe("sabotagens: o banco recusa, para qualquer papel", () => {
       expect((await erroDe(sql`SELECT count(*) FROM loja_na_entrega_telefone`.execute(b))).message, quem).toMatch(negado);
       expect((await erroDe(sql`DELETE FROM loja_na_entrega_telefone WHERE loja_pedido_id = ${p.lp}`.execute(b))).message, quem).toMatch(negado);
       expect((await erroDe(sql`UPDATE loja_na_entrega_telefone SET criado_em = now() WHERE false`.execute(b))).message, quem).toMatch(negado);
-      // A função da suspensão direto (com ela, qualquer um perguntava "este telefone está suspenso?"), a da resolução e a da conferência.
+      // A função da suspensão direto (ela recebe o telefone em claro), a da resolução e a da conferência.
       expect((await erroDe(sql`SELECT loja_na_entrega_suspensa(NULL, ${resumoDoTelefoneNaEntrega(tel)}, ${tel})`.execute(b))).message, quem).toMatch(negado);
       expect((await erroDe(sql`SELECT loja_na_entrega_resolvido(${p.lp})`.execute(b))).message, quem).toMatch(negado);
       expect((await erroDe(sql`SELECT loja_na_entrega_telefone_conferir(${p.lp})`.execute(b))).message, quem).toMatch(negado);

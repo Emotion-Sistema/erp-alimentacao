@@ -5,8 +5,10 @@
 -- telefone. Com a anonimização da 0137, quem apaga a conta perde o telefone dos pedidos, e uma conta nova com o mesmo
 -- telefone deixava de ficar suspensa.
 --
--- A decisão: guardar só um RESUMO do telefone (HMAC-SHA256, não dá para voltar ao número), e só enquanto o problema do pagar
--- na entrega não estiver resolvido. A regra da suspensão passa a comparar o resumo, e funciona igual com e sem conta apagada.
+-- A decisão: guardar só um RESUMO do telefone (HMAC-SHA256 com chave), e só enquanto o problema do pagar na entrega não
+-- estiver resolvido. O resumo é um PSEUDÔNIMO, não um dado anônimo: os celulares do Brasil são poucos, e quem tiver a chave das
+-- entregas e uma cópia da tabela (ou do backup) acha o número testando todos. Continua dado pessoal pela LGPD.
+-- A regra da suspensão passa a comparar o resumo, e funciona igual com e sem conta apagada.
 --   - Quem calcula: a loja, no "Pagar" (o único momento em que ela tem o telefone na mão), com uma chave tirada da chave das
 --     entregas (ERP_CHAVE_ENTREGA, no cofre, fora do Git e fora do banco; rótulo próprio). O telefone é normalizado antes
 --     (só os números, sem o +55 e sem o 0 da operadora, e o 9 do celular antigo de 8 números). Sem a chave, não há pagar na
@@ -64,18 +66,24 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
 $$;
 
 -- A loja, na revisão do carrinho (0133): o pedido para pagar na entrega em aberto e a suspensão, só como sim ou não. Agora com
--- o resumo do telefone da conta (a loja calcula pelo telefone da sessão; sem ele, só a conta).
+-- o resumo do telefone da conta (a loja calcula pelo telefone da sessão; sem ele, só a conta), e separados: pela própria conta
+-- (a loja diz o motivo à pessoa: é dela) ou só pelo telefone (pode ser de outra pessoa: a loja dá a resposta genérica, para não
+-- contar que aquele número tem um problema ou um pedido de outra conta; revisão do PR 569, L1).
 DROP FUNCTION loja_na_entrega_da_conta(integer);
-CREATE FUNCTION loja_na_entrega_da_conta(p_conta integer, p_resumo bytea) RETURNS TABLE (aberto boolean, suspensa boolean)
+CREATE FUNCTION loja_na_entrega_da_conta(p_conta integer, p_resumo bytea)
+RETURNS TABLE (aberto boolean, suspensa boolean, aberto_telefone boolean, suspensa_telefone boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
   WITH t AS (SELECT (SELECT d.telefone FROM cliente_dados d WHERE d.conta_id = p_conta) AS telefone)
   SELECT EXISTS (SELECT 1 FROM loja_pedido_na_entrega n JOIN loja_pedido o ON o.id = n.loja_pedido_id
+                 WHERE o.conta_id = p_conta AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = o.pedido_id)),
+         loja_na_entrega_suspensa(p_conta, NULL, NULL),
+         EXISTS (SELECT 1 FROM loja_pedido_na_entrega n JOIN loja_pedido o ON o.id = n.loja_pedido_id
                  LEFT JOIN loja_na_entrega_telefone r ON r.loja_pedido_id = o.id
                  LEFT JOIN loja_pedido_contato k ON k.loja_pedido_id = o.id
-                 WHERE (o.conta_id = p_conta OR (p_resumo IS NOT NULL AND r.resumo = p_resumo)
+                 WHERE ((p_resumo IS NOT NULL AND r.resumo = p_resumo)
                         OR (r.loja_pedido_id IS NOT NULL AND r.resumo IS NULL AND k.telefone = t.telefone))
                    AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = o.pedido_id)),
-         loja_na_entrega_suspensa(p_conta, p_resumo, t.telefone)
+         loja_na_entrega_suspensa(NULL, p_resumo, t.telefone)
   FROM t
 $$;
 
@@ -220,18 +228,28 @@ BEGIN
   IF v_feitos < c.na_entrega_pedidos_antes THEN
     RAISE EXCEPTION 'loja_pedido_na_entrega_historico: a conta ainda não tem os pedidos concluídos que a loja pede' USING ERRCODE = 'check_violation';
   END IF;
+  -- Pela própria conta e só pelo telefone, com códigos diferentes: a loja conta o motivo à pessoa só quando é da conta dela
+  -- (revisão do PR 569, L1).
+  IF EXISTS (SELECT 1 FROM loja_pedido_na_entrega n JOIN loja_pedido x ON x.id = n.loja_pedido_id
+             WHERE x.conta_id = o.conta_id AND x.id <> o.id
+               AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = x.pedido_id)) THEN
+    RAISE EXCEPTION 'loja_pedido_na_entrega_aberto: já há um pedido para pagar na entrega em aberto desta conta' USING ERRCODE = 'check_violation';
+  END IF;
   IF EXISTS (SELECT 1 FROM loja_pedido_na_entrega n JOIN loja_pedido x ON x.id = n.loja_pedido_id
              LEFT JOIN loja_na_entrega_telefone r ON r.loja_pedido_id = x.id
              LEFT JOIN loja_pedido_contato k ON k.loja_pedido_id = x.id
-             WHERE (x.conta_id = o.conta_id OR r.resumo = v_resumo OR (r.loja_pedido_id IS NOT NULL AND r.resumo IS NULL AND k.telefone = v_tel))
+             WHERE (r.resumo = v_resumo OR (r.loja_pedido_id IS NOT NULL AND r.resumo IS NULL AND k.telefone = v_tel))
                AND x.id <> o.id
                AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = x.pedido_id)) THEN
-    RAISE EXCEPTION 'loja_pedido_na_entrega_aberto: já há um pedido para pagar na entrega em aberto desta conta ou deste telefone' USING ERRCODE = 'check_violation';
+    RAISE EXCEPTION 'loja_pedido_na_entrega_aberto_telefone: já há um pedido para pagar na entrega em aberto deste telefone' USING ERRCODE = 'check_violation';
   END IF;
   -- Revisão do PR 414, M2 (H74): um pedido para pagar na entrega não entregue ou cancelado suspende a conta e o telefone até um
   -- sócio liberar. Desde a 0143, o telefone pelo resumo (vale também depois que a conta foi apagada).
-  IF loja_na_entrega_suspensa(o.conta_id, v_resumo, v_tel) THEN
-    RAISE EXCEPTION 'loja_pedido_na_entrega_suspensa: a conta ou o telefone está suspenso para pagar na entrega' USING ERRCODE = 'check_violation';
+  IF loja_na_entrega_suspensa(o.conta_id, NULL, NULL) THEN
+    RAISE EXCEPTION 'loja_pedido_na_entrega_suspensa: a conta está suspensa para pagar na entrega' USING ERRCODE = 'check_violation';
+  END IF;
+  IF loja_na_entrega_suspensa(NULL, v_resumo, v_tel) THEN
+    RAISE EXCEPTION 'loja_pedido_na_entrega_suspensa_telefone: o telefone está suspenso para pagar na entrega' USING ERRCODE = 'check_violation';
   END IF;
   RETURN NEW;
 END $$;

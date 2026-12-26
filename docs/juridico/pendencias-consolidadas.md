@@ -156,12 +156,16 @@ Por que importa, para toda esta parte: mandar oferta exige aceite e jeito fácil
 - Fonte: RC-17 "Privacidade e guarda"; 0047 H7.
 
 **J6.6. Telefone embaralhado de quem não pagou na entrega** (decidido pelo responsável em 28/12/2026, opção B; construído na migração 0143, decisão 0053; a pergunta ao jurídico continua).
-- Pergunta: depois que a pessoa apaga a conta, podemos guardar só uma versão embaralhada do telefone (um resumo, que não
-  volta ao número), e só dos pedidos de "pagar na entrega" com problema ainda não resolvido, para continuar suspendendo
-  quem tenta de novo com o mesmo telefone? Por quanto tempo? Precisa constar na política de privacidade?
-- Por que importa: é um dado que fica depois da exclusão a pedido (LGPD), mesmo embaralhado.
-- Hoje: a exclusão apaga o telefone, e uma conta nova com o mesmo telefone não fica suspensa. A opção B ainda não foi
-  construída.
+- Pergunta: depois que a pessoa apaga a conta, podemos guardar uma versão embaralhada do telefone, só dos pedidos de "pagar
+  na entrega" com problema ainda não resolvido, para continuar suspendendo quem tenta de novo com o mesmo telefone? Pode ficar
+  sem prazo final? Precisa constar na política de privacidade? O que o jurídico precisa saber:
+  - **é um pseudônimo** (continua dado pessoal pela LGPD), não um dado anônimo;
+  - **a empresa, com a chave, consegue voltar ao número**: os celulares do Brasil são poucos, e quem tem a chave das
+    entregas e uma cópia da tabela (ou do backup) acha o número testando todos;
+  - **fica guardado sem prazo final** enquanto o problema não for resolvido (só sai quando o pedido é pago, perdoado por um
+    sócio, cancelado sem culpa do cliente ou decidido pelos sócios que não suspende).
+- Por que importa: é um dado pessoal que fica depois da exclusão a pedido (LGPD).
+- Hoje: construído na migração 0143 (PR 569), à espera da resposta do jurídico.
 - Fonte: 0053, "O contato dos pedidos online depois da exclusão e do prazo", "Riscos e o que fica para depois".
 
 ## Lista para marcar (o responsável marca conforme o jurídico responde)

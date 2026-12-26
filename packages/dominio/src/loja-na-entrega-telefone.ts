@@ -5,9 +5,10 @@
  * continuar depois que a conta é apagada (e o telefone sai dos pedidos, 0137), o banco guarda só um RESUMO do telefone,
  * e só enquanto o problema não for resolvido.
  *
- * - O resumo é um HMAC-SHA256 (não dá para voltar ao número) com uma chave tirada da chave própria das entregas
- *   (`ERP_CHAVE_ENTREGA`, no cofre, fora do Git e fora do banco), com um rótulo só deste uso. Sem a chave, uma cópia do banco
- *   não permite testar os telefones um a um.
+ * - O resumo é um HMAC-SHA256 com uma chave tirada da chave própria das entregas (`ERP_CHAVE_ENTREGA`, no cofre, fora do
+ *   Git e fora do banco), com um rótulo só deste uso. É um PSEUDÔNIMO, não um dado anônimo (continua dado pessoal pela
+ *   LGPD): os celulares do Brasil são poucos, e quem tiver a chave e uma cópia da tabela (ou do backup) acha o número
+ *   testando todos. Sem a chave, a cópia sozinha não basta.
  * - Antes do resumo, o telefone é normalizado: o mesmo número escrito de jeitos diferentes dá o mesmo resumo.
  * - O resumo nunca vai para tela, registro, aviso, outbox nem exportação: só para o banco, no "Pagar" e na revisão do carrinho.
  */
