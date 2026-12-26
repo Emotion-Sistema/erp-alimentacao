@@ -213,20 +213,7 @@ export async function atorDaLojaOnline(db: Banco, unidadeId: number): Promise<At
   // Pela função do banco (a loja pública não lê o login da equipe; segunda revisão da 0059).
   const u = (await sql<{ id: number; nome: string }>`SELECT id, nome FROM loja_autor_tecnico()`.execute(db)).rows[0];
   if (!u) throw new Error("Usuário técnico da loja online não encontrado (migração 0074).");
-  return {
-    usuarioId: u.id,
-    nome: u.nome,
-    login: LOGIN_DO_SISTEMA_DA_LOJA,
-    cargos: ["atendente"],
-    cargoAtivo: "atendente",
-    unidadeId,
-    sessaoId: null,
-    estacaoId: null,
-    segundoFator: "nao_exige",
-    segundoFatorConfigurado: false,
-    codigoConfirmado: false,
-    ip: null,
-  };
+  return { ...atorTecnicoBase(u, LOGIN_DO_SISTEMA_DA_LOJA), unidadeId };
 }
 
 /** O ponto de venda do pedido do motor "pagar antes do preparo" (decisão 0066): o online (delivery) ou o totem (loja). */
@@ -243,6 +230,7 @@ export async function atorDoTotemTecnico(db: Banco, unidadeId: number): Promise<
   return { ...atorTecnicoBase(u, LOGIN_DO_SISTEMA_DO_TOTEM), unidadeId };
 }
 
+/** Os campos de todo autor técnico, num lugar só (campo novo na sessão entra aqui). */
 function atorTecnicoBase(u: { id: number; nome: string }, login: (typeof LOGINS_TECNICOS)[number]): Ator {
   return {
     usuarioId: u.id,

@@ -37,6 +37,7 @@ import {
   tratarAvisoPix,
   verPedidoOnline,
   atorDaLojaOnline,
+  atorDoTotemTecnico,
   cancelarItemEnviado,
   escolherComoReceber,
   pedidosNaFaixa,
@@ -448,6 +449,29 @@ describe("expirou ou o provedor falhou: nada cobrado, a reserva solta e o carrin
     expect((await doCarrinho(c3.chave)).estado).toBe("falhou");
     expect(await efeitos(z!.pedido)).toMatchObject({ baixas: 0, cancelado: 1 });
     expect(await saldos(b)).toEqual({ F: 10, R: 0, L: 10 });
+  });
+});
+
+describe("o autor técnico (o pedido online e o do totem): sem sessão, só o cargo de atendente e a unidade do pedido", () => {
+  it.each([
+    ["sistema.loja_online", atorDaLojaOnline],
+    ["sistema.totem", atorDoTotemTecnico],
+  ] as const)("%s: campo a campo", async (login, montar) => {
+    const u = (await sql<{ id: number; nome: string }>`SELECT id, nome FROM usuario WHERE login = ${login}`.execute(db)).rows[0]!;
+    expect(await montar(db, gerente.unidadeId!)).toStrictEqual({
+      usuarioId: u.id,
+      nome: u.nome,
+      login,
+      cargos: ["atendente"],
+      cargoAtivo: "atendente",
+      unidadeId: gerente.unidadeId,
+      sessaoId: null,
+      estacaoId: null,
+      segundoFator: "nao_exige",
+      segundoFatorConfigurado: false,
+      codigoConfirmado: false,
+      ip: null,
+    });
   });
 });
 
