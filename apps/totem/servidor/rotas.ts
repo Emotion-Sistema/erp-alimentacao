@@ -153,6 +153,8 @@ export async function revisar(req: Request): Promise<Response> {
   }
 }
 
+const imagemDoQr = (copiaECola: string) => QRCode.toDataURL(copiaECola, { margin: 1, width: 480, errorCorrectionLevel: "M" });
+
 /** POST /api/totem/pagar: grava o pedido aguardando o Pix, com a reserva, e gera o Pix de 15 minutos. */
 export async function pagar(req: Request): Promise<Response> {
   try {
@@ -161,18 +163,23 @@ export async function pagar(req: Request): Promise<Response> {
     const totem = await doTotem(req, db, "pagar");
     const cobranca = await pagarNoTotem(db, totem, await corpoJson(req, CORPO_MAXIMO), obterPix(db));
     // O QR do Pix pronto (a tela só mostra a imagem): o "copia e cola" do provedor.
-    return json({ ...cobranca, qrImagem: await QRCode.toDataURL(cobranca.copiaECola, { margin: 1, width: 480, errorCorrectionLevel: "M" }) });
+    return json({ ...cobranca, qrImagem: await imagemDoQr(cobranca.copiaECola) });
   } catch (e) {
     return respostaDeErro(e);
   }
 }
 
-/** GET /api/totem/pagamento/[id]: a situação do pagamento (só lê; só o provedor confirma). */
+/**
+ * GET /api/totem/pagamento/[id]: a situação do pagamento (só lê; só o provedor confirma). Com `?qr=1` e o Pix ainda esperando,
+ * vem também a imagem do QR: o totem que reiniciou com o Pix aberto volta a mostrar a mesma cobrança.
+ */
 export async function pagamento(req: Request, id: string): Promise<Response> {
   try {
     const db = banco();
     const totem = await doTotem(req, db, "pagamento");
-    return json(await situacaoNoTotem(db, totem, idDaRota(id)));
+    const s = await situacaoNoTotem(db, totem, idDaRota(id));
+    const comQr = s.estado === "aguardando" && s.copiaECola && new URL(req.url).searchParams.get("qr") === "1";
+    return json(comQr ? { ...s, qrImagem: await imagemDoQr(s.copiaECola!) } : s);
   } catch (e) {
     return respostaDeErro(e);
   }

@@ -9,6 +9,7 @@
  * a unidade não tem onde escolher (o totem não pergunta) e não manda lugar nenhum ao servidor.
  */
 import { observacaoParaACozinha } from "./observacao";
+import { criarGaveta, gavetaDoNavegador, type Gaveta, type Retomada, type RetomaCobranca } from "./retomada";
 import type {
   AlergenosDoProduto,
   CardapioDoTotem,
@@ -61,7 +62,7 @@ type RevisaoNoServidor = {
 };
 type CobrancaNoServidor = { cobrancaId: number; valorCentavos: number; venceEm: string; qrImagem: string };
 type SituacaoNoServidorDoPix =
-  | { estado: "aguardando" }
+  | { estado: "aguardando"; valorCentavos?: number; venceEm?: string | null; qrImagem?: string }
   | { estado: "pago"; pedidoId: number; senha: string; pagoEm: string; previsao: PrevisaoNoServidor | null }
   | { estado: "vencido" }
   | { estado: "cancelado" }
@@ -187,10 +188,15 @@ export type OpcoesDaFonteDoServidor = {
   agora?: () => number;
   /** A chave do carrinho (o "Pagar" repetido do mesmo pedido usa a mesma). */
   chave?: () => string;
+  /** Onde o aparelho guarda a cobrança que está na tela (retomada.ts); padrão: o armazenamento do navegador. */
+  gaveta?: Gaveta | null;
 };
 
 /** Sem resposta nesse tempo, conta como sem rede (o "Pagar" espera o banco gerar o Pix: alguns segundos). */
 const ESPERA_DA_RESPOSTA_MS = 20_000;
+
+/** Pago há mais tempo que isto quando o totem volta: o cliente já foi, a senha não aparece para o próximo. */
+const SENHA_DE_ANTES_VALE_MS = 30 * 60_000;
 
 const chaveSorteada = () => {
   const bytes = new Uint8Array(24);
@@ -198,7 +204,7 @@ const chaveSorteada = () => {
   return `totem-${[...bytes].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
 };
 
-export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTotem {
+export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTotem & RetomaCobranca {
   const buscar = o.buscar ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
   const agora = o.agora ?? (() => Date.now());
   const novaChave = o.chave ?? chaveSorteada;
@@ -212,7 +218,14 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
   type Tentativa = { chave: string; cobrancaId: string | null; acabou: boolean };
   const tentativas = new WeakMap<PedidoDoTotem, Tentativa>();
   const porCobranca = new Map<string, Tentativa>();
+  /** A cobrança que está (ou estava) na tela, e se o servidor já disse que ela foi paga ou devolvida. */
+  const naTela = criarGaveta(o.gaveta === undefined ? gavetaDoNavegador() : o.gaveta);
+  let vistoOFim = false;
   function anotar(cobrancaId: string, s: SituacaoNoServidorDoPix) {
+    if (naTela.atual?.cobrancaId === cobrancaId) {
+      if (s.estado === "vencido" || s.estado === "cancelado") naTela.guardar(null);
+      else vistoOFim = s.estado !== "aguardando";
+    }
     const t = porCobranca.get(cobrancaId);
     if (!t || (s.estado !== "vencido" && s.estado !== "cancelado" && s.estado !== "devolvido")) return;
     t.acabou = true;
@@ -237,10 +250,23 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     return dados;
   }
 
-  async function perguntar(cobrancaId: string): Promise<SituacaoNoServidorDoPix> {
-    const s = await chamar<SituacaoNoServidorDoPix>(`pagamento/${encodeURIComponent(cobrancaId)}`);
+  async function perguntar(cobrancaId: string, { comQr = false } = {}): Promise<SituacaoNoServidorDoPix> {
+    const s = await chamar<SituacaoNoServidorDoPix>(`pagamento/${encodeURIComponent(cobrancaId)}${comQr ? "?qr=1" : ""}`);
     anotar(cobrancaId, s);
     return s;
+  }
+
+  function pagamentoNaTela(s: SituacaoNoServidorDoPix): SituacaoDoPagamento {
+    switch (s.estado) {
+      case "pago":
+        return { estado: "pago", senha: s.senha, previsao: previsaoNaTela(s.previsao, agora()), pagoEm: s.pagoEm, comprovante: { notaQr: null, acompanharQr: null }, mesa: null };
+      case "devolvido":
+        return { estado: "devolvido", numero: String(s.pedidoId) };
+      case "aguardando":
+        return { estado: "aguardando" };
+      default:
+        return { estado: "vencido" };
+    }
   }
 
   async function cardapioDoServidor(): Promise<CardapioNoServidor> {
@@ -339,17 +365,34 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     },
 
     async situacaoDoPagamento(cobrancaId: string): Promise<SituacaoDoPagamento> {
-      const s = await perguntar(cobrancaId);
-      switch (s.estado) {
-        case "pago":
-          return { estado: "pago", senha: s.senha, previsao: previsaoNaTela(s.previsao, agora()), pagoEm: s.pagoEm, comprovante: { notaQr: null, acompanharQr: null }, mesa: null };
-        case "devolvido":
-          return { estado: "devolvido", numero: String(s.pedidoId) };
-        case "aguardando":
-          return { estado: "aguardando" };
-        default:
-          return { estado: "vencido" };
+      return pagamentoNaTela(await perguntar(cobrancaId));
+    },
+
+    mostrada(cobrancaId, modo) {
+      vistoOFim = false;
+      naTela.guardar({ cobrancaId, modo });
+    },
+
+    terminou() {
+      if (vistoOFim) naTela.guardar(null);
+    },
+
+    async retomar(): Promise<Retomada | null> {
+      const g = naTela.atual;
+      if (!g) return null;
+      let s: SituacaoNoServidorDoPix;
+      try {
+        s = await perguntar(g.cobrancaId, { comQr: true });
+      } catch (e) {
+        // Não é deste totem (o aparelho foi pareado de novo): esquece. Sem resposta: fica guardada para a próxima.
+        if (e instanceof ErroDoServidor && e.status === 404) naTela.guardar(null);
+        throw e;
       }
+      if (s.estado === "aguardando")
+        return s.qrImagem && s.venceEm ? { modo: g.modo, cobranca: { id: g.cobrancaId, valorCentavos: s.valorCentavos ?? 0, venceEm: s.venceEm, qrImagem: s.qrImagem } } : null;
+      if (s.estado === "pago" && agora() - Date.parse(s.pagoEm) > SENHA_DE_ANTES_VALE_MS) naTela.guardar(null);
+      const fim = naTela.atual ? pagamentoNaTela(s) : null;
+      return fim && (fim.estado === "pago" || fim.estado === "devolvido") ? { modo: g.modo, fim } : null;
     },
 
     async cancelar(cobrancaId: string | null): Promise<void> {

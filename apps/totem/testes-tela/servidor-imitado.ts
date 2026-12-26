@@ -6,7 +6,9 @@ import { QUANDO } from "./ajudas";
  * verdade no que a tela depende: a mesma chave devolve a mesma cobrança aberta e é recusada depois que ela acaba; cancelar
  * uma cobrança já paga é recusado. (As regras de verdade estão nos testes com o PostgreSQL.)
  */
-type Cobranca = { id: number; chave: string; estado: "aguardando" | "pago" | "vencido" | "cancelado" | "devolvido"; noBanco: "aberta" | "paga" };
+type Cobranca = { id: number; chave: string; estado: "aguardando" | "pago" | "vencido" | "cancelado" | "devolvido"; noBanco: "aberta" | "paga"; valor: number };
+const QR = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
+const VENCE_EM = new Date(Date.parse(QUANDO.noite) + 15 * 60_000).toISOString();
 export class ServidorImitado {
   aberta = true;
   foraDoAr = false;
@@ -73,9 +75,9 @@ export class ServidorImitado {
     if (rota === "pagar") {
       let c = this.cobrancas.find((x) => x.chave === corpo!.chave);
       if (c && c.estado !== "aguardando") return erro(409, "Este pedido já foi feito. Recomece o pedido.");
-      if (!c) this.cobrancas.push((c = { id: this.cobrancas.length + 1, chave: String(corpo!.chave), estado: "aguardando", noBanco: "aberta" }));
+      if (!c) this.cobrancas.push((c = { id: this.cobrancas.length + 1, chave: String(corpo!.chave), estado: "aguardando", noBanco: "aberta", valor: Number(corpo!.totalVistoCentavos) }));
       await this.segurarPagar;
-      return ok({ cobrancaId: c.id, valorCentavos: corpo!.totalVistoCentavos, venceEm: new Date(Date.parse(QUANDO.noite) + 15 * 60_000).toISOString(), qrImagem: "data:image/gif;base64,R0lGODlhAQABAAAAACw=" });
+      return ok({ cobrancaId: c.id, valorCentavos: corpo!.totalVistoCentavos, venceEm: VENCE_EM, qrImagem: QR });
     }
     const [, id, acao] = /^pagamento\/(\d+)(\/cancelar)?$/.exec(rota)!;
     const c = this.cobrancas.find((x) => x.id === Number(id))!;
@@ -86,7 +88,15 @@ export class ServidorImitado {
     }
     if (c.estado === "pago") return ok({ estado: "pago", pedidoId: 700 + c.id, senha: "047", pagoEm: QUANDO.noite, previsao: null });
     if (c.estado === "devolvido") return ok({ estado: "devolvido", pedidoId: 700 + c.id });
+    if (c.estado === "aguardando")
+      return ok({ estado: "aguardando", valorCentavos: c.valor, copiaECola: "PIX", venceEm: VENCE_EM, ...(new URL(r.request().url()).searchParams.get("qr") === "1" ? { qrImagem: QR } : {}) });
     return ok({ estado: c.estado });
+  }
+
+  /** O totem reinicia: a página abre de novo, e do aparelho só fica o que ele guardou. */
+  async reiniciar() {
+    await this.page.goto("/?fonte=servidor");
+    await expect(this.page.locator(".totem[data-tela]")).toBeVisible();
   }
 
   /** Do descanso até a tela do Pix (para levar). */

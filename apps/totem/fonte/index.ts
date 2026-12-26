@@ -8,11 +8,15 @@ import { criarFonteFicticia, opcoesDoEndereco } from "./ficticia";
 import type { FonteDoPainel } from "./painel";
 import { criarFontePainelFicticia, opcoesDoPainelPeloEndereco } from "./painel-ficticio";
 import { criarFonteDoServidor } from "./servidor";
+import type { RetomaCobranca } from "./retomada";
 import type { FonteDoTotem } from "./tipos";
 
 export type * from "./tipos";
 
-export function escolherFonte(busca: string): FonteDoTotem {
+/** A fonte que as telas usam. Retomar a cobrança depois de recarregar é só da real (a de exemplo vive na página). */
+export type FonteDaTela = FonteDoTotem & Partial<RetomaCobranca>;
+
+export function escolherFonte(busca: string): FonteDaTela {
   if (process.env.NEXT_PUBLIC_TOTEM_FONTE === "servidor" || new URLSearchParams(busca).get("fonte") === "servidor") return criarFonteDoServidor();
   return criarFonteFicticia(opcoesDoEndereco(busca));
 }

@@ -21,7 +21,8 @@ import {
 } from "@erp/dominio";
 import { abrirSempre, atorDoCargo, bancoDeTeste, bancoDoPapel, bancoDoTotem, prepararDados, zerarJanelaDoTotem } from "../../../packages/dominio/testes/apoio";
 import { criarFonteDoServidor, ErroDoServidor } from "../fonte/servidor";
-import type { FonteDoTotem, PedidoDoTotem } from "../fonte/tipos";
+import type { Gaveta } from "../fonte/retomada";
+import type { PedidoDoTotem } from "../fonte/tipos";
 import * as api from "../servidor/rotas";
 
 let db: Banco;
@@ -31,7 +32,12 @@ let gerente: Ator;
 let prato: number;
 let cookie: string;
 let totemId: number;
-let fonte: FonteDoTotem;
+let fonte: ReturnType<typeof criarFonteDoServidor>;
+/** O armazenamento do aparelho: sobrevive ao reinício do totem. */
+let aparelho: Map<string, string>;
+const gaveta: Gaveta = { getItem: (k) => aparelho.get(k) ?? null, setItem: (k, v) => void aparelho.set(k, v), removeItem: (k) => void aparelho.delete(k) };
+/** O totem reinicia: uma fonte nova, com o que o aparelho guardou. */
+const reiniciar = (agora?: () => number) => (fonte = criarFonteDoServidor({ buscar, gaveta, agora }));
 const sufixo = randomUUID().slice(0, 6);
 const ambiente = { ...process.env };
 const BASE = "http://totem.local";
@@ -48,7 +54,7 @@ const buscar: typeof fetch = async (caminho, o) => {
     body: o?.body,
     headers: { ...(o?.headers as Record<string, string>), host: "totem.local", origin: BASE, cookie, "x-forwarded-for": "10.77.0.1" },
   });
-  const [, rota, id, acao] = /^\/api\/totem\/(\w+)(?:\/(\w+))?(?:\/(\w+))?$/.exec(String(caminho))!;
+  const [, rota, id, acao] = /^\/api\/totem\/(\w+)(?:\/(\w+))?(?:\/(\w+))?$/.exec(String(caminho).split("?")[0]!)!;
   const r = await (rota === "pagar" ? api.pagar(req) : rota === "pagamento" && acao === "cancelar" ? api.cancelar(req, id!) : rota === "pagamento" ? api.pagamento(req, id!) : rota === "revisar" ? api.revisar(req) : api.cardapio(req));
   if (rede === "resposta se perde") throw new TypeError("Failed to fetch");
   return r;
@@ -88,7 +94,8 @@ beforeEach(async () => {
   );
   cookie = r.headers.get("set-cookie")!.split(";")[0]!;
   totemId = c.totemId;
-  fonte = criarFonteDoServidor({ buscar });
+  aparelho = new Map();
+  reiniciar();
 });
 afterAll(async () => {
   await sql`DELETE FROM limite_tentativa WHERE chave LIKE 'totem_codigo:gerar:%'`.execute(db);
@@ -218,5 +225,47 @@ describe("a cobrança acabou de outro jeito, e o mesmo pedido paga de novo", () 
     const b = await fonte.pagarComPix(p, 2500);
     expect(b.id).not.toBe(a.id);
     expect(await estados()).toEqual(["falhou", "aguardando"]);
+  });
+});
+
+describe("o totem reinicia com o Pix aberto (retomar)", () => {
+  const conferir = () => conferirPagamentosOnline(worker, new ProvedorPixSimulado(worker), { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, porVolta: 10_000 } });
+
+  it("volta com a mesma cobrança e o mesmo QR; paga, volta com a senha; vista, esquece", async () => {
+    const a = await fonte.pagarComPix(novoPedido(), 2500);
+    fonte.mostrada(a.id, "aqui");
+    expect([...aparelho.values()]).toEqual([JSON.stringify({ cobrancaId: a.id, modo: "aqui" })]);
+    expect(await reiniciar().retomar()).toEqual({ modo: "aqui", cobranca: a });
+    await new ProvedorPixSimulado(db).pagar((await cobrancas())[0]!.txid!);
+    await conferir();
+    const fim = await reiniciar().retomar();
+    expect(fim).toMatchObject({ modo: "aqui", fim: { estado: "pago", senha: expect.stringMatching(/\d/) } });
+    // Reiniciou de novo com a senha na tela: continua; o cliente viu: esquece.
+    expect(await reiniciar().retomar()).toEqual(fim);
+    fonte.terminou();
+    expect(aparelho.size).toBe(0);
+    expect(await reiniciar().retomar()).toBeNull();
+    expect(await estados()).toEqual(["pago"]);
+  });
+
+  it("sem resposta fica guardada; cancelada, vencida, paga há mais de 30 minutos ou de outro totem, esquece", async () => {
+    const a = await fonte.pagarComPix(novoPedido(), 2500);
+    fonte.mostrada(a.id, "levar");
+    rede = "cai antes";
+    expect(await erroDe(reiniciar().retomar())).toMatchObject({ codigo: "sem_resposta" });
+    fonte.terminou();
+    expect(aparelho.size).toBe(1);
+    rede = "boa";
+    await fonte.cancelar(a.id);
+    expect(aparelho.size).toBe(0);
+    const b = await fonte.pagarComPix(novoPedido(), 2500);
+    fonte.mostrada(b.id, "levar");
+    await new ProvedorPixSimulado(db).pagar((await cobrancas()).at(-1)!.txid!);
+    await conferir();
+    expect(await reiniciar(() => Date.now() + 31 * 60_000).retomar()).toBeNull();
+    expect(aparelho.size).toBe(0);
+    fonte.mostrada("2000000000", "levar");
+    expect(await erroDe(reiniciar().retomar())).toMatchObject({ status: 404 });
+    expect(aparelho.size).toBe(0);
   });
 });

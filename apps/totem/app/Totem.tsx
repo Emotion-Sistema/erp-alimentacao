@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { escolherFonte } from "../fonte";
+import { escolherFonte, type FonteDaTela } from "../fonte";
 import { iniciarBatimento } from "../fonte/batimento";
 import { ErroDoServidor } from "../fonte/servidor";
 import type {
@@ -11,7 +11,6 @@ import type {
   Descanso as DadosDoDescanso,
   SituacaoDaConta,
   SituacaoDoPagamento,
-  FonteDoTotem,
   LugarNaLoja,
   MesaDoTotem,
   ModoDeComer,
@@ -85,7 +84,7 @@ const montagemInicial = (produto: Montagem["produto"]): Montagem => ({
 });
 
 export function Totem() {
-  const [fonte, setFonte] = useState<FonteDoTotem | null>(null);
+  const [fonte, setFonte] = useState<FonteDaTela | null>(null);
   const [tela, setTela] = useState<Tela>("descanso");
   const [situacao, setSituacao] = useState<SituacaoDoTotem | null>(null);
   const [descanso, setDescanso] = useState<DadosDoDescanso | null>(null);
@@ -149,11 +148,18 @@ export function Totem() {
   // A batida do aparelho (PR T1b): só com a fonte de verdade; com a fictícia não liga.
   useEffect(() => (fonte ? iniciarBatimento(fonte) : undefined), [fonte]);
 
+  /**
+   * O totem abriu (ou voltou a funcionar) e a cobrança de antes ficou guardada no aparelho: volta para o Pix, a senha ou a
+   * devolução dela. Só se ninguém começou outro pedido.
+   */
+  const retomarRef = useRef<(f: FonteDaTela) => Promise<void>>(async () => undefined);
+
   /** `soNoDescanso`: a leitura de tempos em tempos; quem começou um pedido neste meio-tempo não é tirado da tela. */
-  const carregar = useCallback(async (f: FonteDoTotem, { soNoDescanso = false } = {}) => {
+  const carregar = useCallback(async (f: FonteDaTela, { soNoDescanso = false } = {}) => {
     const foraDoAr = () => {
       if (!soNoDescanso || telaRef.current === "descanso") setTela(semRede);
     };
+    void retomarRef.current(f);
     try {
       const s = await f.situacao();
       setSituacao(s);
@@ -170,6 +176,7 @@ export function Totem() {
 
   const zerarPedido = useCallback(() => {
     vezRef.current += 1;
+    fonte?.terminou?.();
     setCarrinho([]);
     setRevisao(null);
     setNome("");
@@ -186,7 +193,7 @@ export function Totem() {
     setDevolucao(null);
     setJanela(null);
     setErro("");
-  }, [guardarCobranca]);
+  }, [fonte, guardarCobranca]);
 
   /**
    * H16: a conta sai do totem (e o QR aberto deixa de valer) ao tocar "Sair", por inatividade, ao cancelar e ao pagar. A
@@ -270,6 +277,16 @@ export function Totem() {
     }
   }, [fonte, concluirCobranca]);
 
+  retomarRef.current = async (f) => {
+    const r = await f.retomar?.().catch(() => null);
+    if (!r || cobrancaRef.current || pedidoRef.current.itens.length || !["descanso", "inicio", "semrede"].includes(telaRef.current)) return;
+    setModo(r.modo);
+    setFeito({ modo: r.modo, nome: "", talheres: false });
+    if ("fim" in r) return concluirCobranca(r.fim);
+    setJanela(null);
+    guardarCobranca(r.cobranca);
+    setTela("pix");
+  };
   useEffect(() => {
     if (fonte) void carregar(fonte);
   }, [fonte, carregar]);
@@ -405,7 +422,8 @@ export function Totem() {
         // Cancelando: quem trata o fim sem pagamento é o próprio cancelar.
         if (s.estado === "vencido" && encerrandoRef.current) return;
         concluirCobranca(s);
-        if (s.estado === "vencido" && (estavaSemRede || telaRef.current === "pix")) setTela("vencido");
+        // Sem carrinho (o totem reiniciou no meio), não há pedido para gerar outro Pix: diz que nada foi cobrado e recomeça.
+        if (s.estado === "vencido" && (estavaSemRede || telaRef.current === "pix")) setTela(pedidoRef.current.itens.length ? "vencido" : "cancelado");
       } catch (e) {
         // O servidor não reconhece mais este totem (revogado): não adianta esperar por esta cobrança.
         if (!parar && e instanceof ErroDoServidor && [401, 403, 404].includes(e.status)) return voltarAoDescanso("reinicio");
@@ -639,6 +657,7 @@ export function Totem() {
           return;
         }
         guardarCobranca(c);
+        fonte.mostrada?.(c.id, pedido.modo);
         setPedidoPago(revisao);
         setFeito({ modo: pedido.modo, nome: pedido.nome, talheres: pedido.talheres });
         if (telaRef.current !== "semrede") setTela("pix");
@@ -650,7 +669,7 @@ export function Totem() {
       }
     },
     trocarFormaDePagar: async () => {
-      if (await encerrarCobranca()) setTela("pagamento");
+      if (await encerrarCobranca()) setTela(pedido.itens.length ? "pagamento" : "cancelado");
     },
     // "Cancelar pedido" (Pix) e "Recomeçar" (topo): a mesma coisa.
     cancelarPedido: async () => {
