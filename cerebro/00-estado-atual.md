@@ -3,6 +3,43 @@
 Atualizado em: 24/12/2026
 
 ## Em que pé estamos
+- **27/12, noite (vale sobre os itens abaixo):**
+  - **Decisão 0074:** Opus 5.6 onde a sessão principal julgar necessário ("Vale para tudo que você julgar
+    necessário"). Verificado: subagente com apelido `opus` herda o 5.5 desta sessão; o `revisor` passou a declarar
+    `claude-opus-5-6` (conferir no próximo revisor qual modelo rodou). Sessões novas críticas: abrir no Opus 5.6.
+  - **Faxina do código vai para OUTRO chat** (pedido do responsável em 27/12; bloco entregue). Só levantamento primeiro,
+    lista para aprovação, depois PRs pequenos sem mudar comportamento. NÃO tocar nos arquivos dos PRs abertos daqui.
+  - Responsável aprovou o texto novo de H-P3-2 e H-P3-7 (login da gestão, PR 467). PR 467 e 473 na 2ª rodada do revisor.
+    Depois do 473: PR novo `fix/funcionario-financeiro-contador` (financeiro com código; contador sem benefícios).
+- **27/12, manhã (vale sobre os itens abaixo):**
+  - **Pesquisa de compra do totem entregue** (PDF e HTML): `cerebro/frentes/totens-pesquisa/compra-do-totem/` e
+    `reports/Qual totem comprar para a loja.md`. Principal: Elgin MK 21.5 Windows (46TKW2100200, R$ 10.284,78 KaBuM);
+    alternativa: TAS PTB200 Windows (orçamento); piloto ~R$ 3.100 (Tab A11+, pedestal Ajsom, Point Pro 3 + Smart 2).
+    Maquininha: Mercado Pago Point (empresas da casa: Itaú, Mercado Pago, Unicred — só essas). Pendências por escrito:
+    modo autoatendimento da Point no Brasil (só PDV hoje); imprimir do site sem janela; taxas/aceite dos vales.
+  - **Decisão do responsável:** contador é empresa terceirizada (sem desconto, sem conta de funcionário, não pode ser
+    funcionário); financeiro com desconto e conta de funcionário usando senha + 6 números do celular (PR separado depois
+    do 473 e do 467).
+  - JUNTADO 480 (main estava vermelha: build do totem sem `@aws-sdk/client-s3`, `exceljs` externo no totem).
+  - PR 478 (0135) APROVADO, juntando main. PR 468 em 2ª rodada do revisor + juntando main. PR 470 pronto (espera 468).
+    PR 469 APROVADO, faltam 2 REVOKE. PR 477 (testes frágeis + clube-comanda:836). PR 475 (telas mesa/bancada/ícone).
+- **27/12, madrugada (vale sobre os itens abaixo):**
+  - JUNTADOS: 443 (T2a pagar antes do preparo, 4ª rodada APROVADO), 464 (mesa do QR), 465 (P3 infra; SHAs das
+    ações conferidos por mim com `git ls-remote`), 458 (T5 porta do cartão).
+  - **Decisões do responsável (26/12):** sem taxa de serviço na empresa; bancada entra na grade da mesa do totem;
+    símbolo do app (ícone) nas senhas da TV dos pedidos do app (H96); regras do login da gestão (H-P3-1..8) APROVADAS;
+    tetos do orçamento 5/30 APROVADOS; Wi-Fi aberto confirmado. **Quer passo a passo com links quando eu pedir para
+    refazer o kit de recuperação.**
+  - **PRs abertos e estado:** 475 (telas da mesa + bancada + ícone do app, CI); T2b senha (abrindo PR após juntar
+    main); 468 (pago só pelo provedor, revisor APROVADO; corrigindo MÉDIO da fila + adaptando ao totem) → depois 470
+    (dados pessoais, revisor APROVADO, pronto, espera o 468); 469 (site/apps, REPROVADO: limpeza do resumo do IP em
+    2 h, sal por hora, teste de concorrência, skill publicar); 467 (gestão, REPROVADO: ALTO fusível por IP derruba a
+    loja no Wi-Fi → contar por sessão; cookie de aparelho ligado às pessoas, migração 0130, base do "aparelho pelo QR
+    do sócio"); 473 (2º fator fin/contador, REPROVADO leve: teste do cargo ativo, mensagens); `fix/totem-reserva-falhou`
+    (0135, reserva solta no "falhou" + H56); `fix/testes-frageis-2` (4 testes).
+  - **Pergunta aberta na página:** liberar a conta de funcionário para financeiro/contador com o código do celular.
+  - Depois do 468: começar T3b-2 e T2c (plano em `cerebro/frentes/totens-plano-t3b2-t2c.md`).
+  - PG local reiniciado (max_locks 256 ativo). Máquina reiniciou uma vez; agentes retomados.
 - **26/12, noite 3 (vale sobre os itens abaixo):**
   - JUNTADO 458 (T5 porta do cartão presencial + simulador, 0125); H80-H87 APROVADAS (PR 471).
   - **PR 464 (mesa do QR):** revisor APROVADO na 3ª rodada; falta só texto B7 ("2 IPs bastam") e anotar Wi-Fi aberto
@@ -13,6 +50,18 @@ Atualizado em: 24/12/2026
     hipóteses H90+ na 0066); banco (coluna no pedido + validação) depois do PR 443.
   - PR 443 (T2a): construtor corrigindo a 2ª rodada em `/home/user/wt-t2a`; depois 3ª rodada curta.
   - Rodando também: P3 gestão, P3 reforços, P3 pago só pelo provedor, P3 papel da loja.
+- **26/12, noite 4 (vale sobre os itens abaixo):**
+  - **PR 443 (T2a):** 3ª rodada REPROVADO só por 1 MÉDIO: cobrança do totem com `expira_em` de 1 ano + reserva
+    renovável → estoque preso. Correção pedida: (a) reservar só no pedido da transação; (b) `expira_em <= criado_em +
+    16 min`; BAIXO: INSERT por coluna em pedido_rodada/pedido_item sem horários. Depois 4ª rodada curta.
+  - **P3 (PRs abertos):** 465 infra (revisor APROVADO; corrigindo M1 aviso de kit incompleto, B1, B4; SHAs das ações
+    NÃO verificados contra as tags → se não houver como, voltar para `@v4`); 469 site/apps (renumerando 0132→0134;
+    tetos 5/30 por hora APROVADOS pelo responsável; depois revisor); 468 pago só pelo provedor (0132, revisor rodando);
+    470 papel da loja estreito (0133, revisor rodando). Ordem de merge: 443 → 468 → 470 (todos mexem em
+    loja-pagamento.ts). P3 gestão (0130) ainda construindo.
+  - Testes frágeis em `fix/testes-frageis-2`: fotos-api:273 (hash parece CPF), entregas-p4.spec:299 (aviso a mais),
+    loja-acompanhar.spec:693 (corrida do Sair), conexao.teste:114 (pool, PR 454).
+  - Página: sem perguntas abertas.
 - **26/12, noite 2 (vale sobre os itens abaixo):**
   - JUNTADOS: 448 (devoluções), 459 (testes frágeis, inclusive estoque-recebimento:548), 461 (filas sem fome, revisor
     APROVADO; baixos 2-4 anotados no PR), 462 (teste de carga), 463 (cérebro).

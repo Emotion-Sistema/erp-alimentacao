@@ -116,7 +116,7 @@ for t in produto usuario pedido estoque_saldo site_vitrine_calculo site_produto_
   como_site "SELECT 1 FROM $t LIMIT 1" 2>/dev/null && falha "site conseguiu ler a tabela interna $t"
 done
 como_site "INSERT INTO site_preco_mudanca (pagina, ligado, por) VALUES ('inicio', true, 1)" 2>/dev/null && falha "site conseguiu gravar"
-como_site "SELECT registrar_orcamento(gen_random_uuid(), 'outro', NULL, current_date + 3, NULL, 10, 'na_empresa', NULL, 'Empresa do ensaio', NULL, 'Pessoa do ensaio', 'ensaio@ensaio.test', NULL, 'Aceito ser contatado sobre este orçamento', 2)" 2>/dev/null && falha "o papel de leitura do site conseguiu registrar orçamento"
+como_site "SELECT registrar_orcamento('ensaio', 'outro', NULL, current_date + 3, NULL, 10, 'na_empresa', NULL, 'Empresa do ensaio', NULL, 'Pessoa do ensaio', 'ensaio@ensaio.test', NULL, 'Aceito ser contatado sobre este orçamento', 2)" 2>/dev/null && falha "o papel de leitura do site conseguiu registrar orçamento"
 ok "site lê só a vitrine: nenhuma tabela interna, nada de gravar"
 
 # Formulário Para empresas (E25.3, migração 0053): o papel erp_site_orcamento só executa registrar_orcamento.

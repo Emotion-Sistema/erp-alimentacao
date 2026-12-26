@@ -18,7 +18,6 @@ import type { EstadoDoOrcamento, ValoresDoFormulario } from "./orcamento";
 /** Em que etapa fica cada campo (para voltar à etapa do primeiro erro). */
 const ETAPA_DO_CAMPO: Record<CampoDoOrcamento, 1 | 2 | 3> = {
   servico: 1,
-  chave: 1,
   data: 2,
   horario: 2,
   pessoas: 2,
@@ -45,10 +44,9 @@ const ehServico = (v: string | undefined): v is ServicoDeEmpresa => !!v && (SERV
  * Pedido de orçamento em 3 etapas (protótipo v20). Sem JavaScript: as 3 etapas aparecem juntas e o
  * botão manda o formulário normal (a página volta com a resposta). Com JavaScript (classe com-js no
  * <html>): uma etapa por vez, com Continuar e Voltar, e o aviso de prazo curto (P10) aparece ao escolher
- * a data. A chave de idempotência vem do servidor: duplo toque ou reenvio não cria outro pedido.
+ * a data. Duplo toque ou reenvio não cria outro pedido: o banco reconhece o mesmo pedido no mesmo dia (migração 0134).
  */
 type Props = {
-  chave: string;
   hoje: string;
   servicoInicial?: ServicoDeEmpresa;
   pacoteInicial?: string;
@@ -58,25 +56,20 @@ type Props = {
 };
 
 /**
- * Com "Fazer outro pedido", o formulário começa do zero (estado novo) com uma chave de idempotência nova,
- * sorteada no aparelho. Sem JavaScript (ou sem sorteio seguro), o link recarrega a página com ?novo=1 e o
- * servidor manda a chave nova.
+ * Com "Fazer outro pedido", o formulário começa do zero (estado novo). Sem JavaScript, o link recarrega a página com
+ * ?novo=1.
  */
 export function FormularioDeOrcamento(props: Props) {
   const [vez, setVez] = useState(0);
-  const [chave, setChave] = useState(props.chave);
   const recomecar = () => {
-    if (typeof crypto === "undefined" || typeof crypto.randomUUID !== "function") return false;
-    setChave(crypto.randomUUID());
     setVez((v) => v + 1);
     requestAnimationFrame(() => document.getElementById("orcamento")?.scrollIntoView({ block: "start" }));
     return true;
   };
-  return <Formulario key={vez} {...props} chave={chave} recomecar={recomecar} />;
+  return <Formulario key={vez} {...props} recomecar={recomecar} />;
 }
 
 function Formulario({
-  chave,
   hoje,
   servicoInicial,
   pacoteInicial,
@@ -209,11 +202,9 @@ function Formulario({
       {estado.situacao === "erro" && (
         <p className="site-orc__falha" role="alert">
           {estado.mensagem}
-          {erros.chave ? ` ${erros.chave}` : ""}
         </p>
       )}
 
-      <input type="hidden" name="chave" value={v("chave") || chave} />
       <input type="hidden" name="pacote" value={pacote} />
       {/* Campo-armadilha: escondido de quem vê a página e dos leitores de tela; robô preenche. */}
       <div className="site-orc__armadilha" aria-hidden="true">

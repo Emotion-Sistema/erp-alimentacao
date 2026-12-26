@@ -23,7 +23,7 @@ export function TelaInicio() {
           <button type="button" className="escolha" onClick={() => escolherModo("aqui")}>
             <DesenhoComerAqui />
             <b>Comer aqui</b>
-            <span>Chamamos pela senha</span>
+            <span>O atendente leva até a sua mesa</span>
           </button>
           <button type="button" className="escolha" onClick={() => escolherModo("levar")}>
             <DesenhoLevar />

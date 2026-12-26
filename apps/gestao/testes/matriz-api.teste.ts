@@ -672,14 +672,17 @@ describe("matriz pela API: cada cargo x cada rota protegida", () => {
     expect((await r.mudarMeuMenu(req("/api/eu/menu", "POST", undefined, { visitou: "/" }))).status).toBe(401);
   });
 
-  it("administrador que só digitou a senha (sem o segundo fator) é barrado em tudo", async () => {
-    const e = await r.entrarNaSessao(req("/api/sessao", "POST", undefined, { login: "administrador", senha: SENHA_DE_TESTE }));
-    const cookie = (e.headers.get("set-cookie") ?? "").split(";")[0]!;
-    const eu = (await (await r.quemSouEu(req("/api/eu", "GET", cookie))).json()) as { segundoFator: string; acoes: string[] };
-    expect(eu.segundoFator).toBe("pendente");
-    expect(eu.acoes).toEqual([]);
-    for (const rota of protegidas) expect((await rota.chamar(cookie)).status, rota.caminho).toBe(401);
-  });
+  // O financeiro e o contador também (decisão 0041, item 9; revisão do PR 473, B2).
+  for (const login of ["administrador", "financeiro", "contador"]) {
+    it(`${login} que só digitou a senha (sem o segundo fator) é barrado em tudo`, async () => {
+      const e = await r.entrarNaSessao(req("/api/sessao", "POST", undefined, { login, senha: SENHA_DE_TESTE }));
+      const cookie = (e.headers.get("set-cookie") ?? "").split(";")[0]!;
+      const eu = (await (await r.quemSouEu(req("/api/eu", "GET", cookie))).json()) as { segundoFator: string; acoes: string[] };
+      expect(eu.segundoFator).toBe("pendente");
+      expect(eu.acoes).toEqual([]);
+      for (const rota of protegidas) expect((await rota.chamar(cookie)).status, `${login} ${rota.caminho}`).toBe(401);
+    });
+  }
 
   it("toda rota de app/api está na lista acima (rota nova sem teste de cargo quebra o CI)", () => {
     const raiz = join(import.meta.dirname, "..", "app", "api");

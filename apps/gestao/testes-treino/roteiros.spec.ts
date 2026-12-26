@@ -151,6 +151,7 @@ const ORDEM: [string, string, string?][] = [
   ["gerente", "gerente-conferir"],
   ["gerente", "gerente-repor"],
   ["gerente", "gerente-funcionario"],
+  ["financeiro", "financeiro-entrar"],
   ["financeiro", "financeiro-faturamento"],
   ["financeiro", "financeiro-fechamentos"],
   ["financeiro", "financeiro-cofre"],

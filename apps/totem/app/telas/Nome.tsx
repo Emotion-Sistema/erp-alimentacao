@@ -48,7 +48,7 @@ function Teclado({ aoTeclar, ok, aoOk }: { aoTeclar: (t: string) => void; ok: st
  * que vai para a cozinha junto com ele.
  */
 export function TelaNome({ observacao = false }: { observacao?: boolean }) {
-  const { nome, setNome, montagem, setMontagem, revisao, talheres, modo, ir } = useTotem();
+  const { nome, setNome, montagem, setMontagem, revisao, talheres, modo, ir, seguirParaPagar } = useTotem();
 
   if (observacao) {
     const valor = montagem?.observacao ?? "";
@@ -91,7 +91,7 @@ export function TelaNome({ observacao = false }: { observacao?: boolean }) {
           <p className="sobre">Quase lá</p>
           <h1 className="titulo">Como podemos te chamar?</h1>
           <p className="suave" style={{ margin: "14px 0 0" }}>
-            Opcional. Aparece junto com a senha na TV e no balcão.
+            Opcional. Aparece junto com a senha na TV e para a nossa equipe.
           </p>
           <div className="campo-grande" aria-live="polite" aria-label="Seu nome">
             {nome || <span className="vazio-txt">Seu nome ou apelido</span>}
@@ -106,7 +106,7 @@ export function TelaNome({ observacao = false }: { observacao?: boolean }) {
               className="link"
               onClick={() => {
                 setNome("");
-                ir("pagamento");
+                seguirParaPagar();
               }}
             >
               Pular, só a senha
@@ -114,7 +114,7 @@ export function TelaNome({ observacao = false }: { observacao?: boolean }) {
           </div>
           {revisao && <ResumoMini revisao={revisao} talheres={modo === "levar" && talheres} />}
         </div>
-        <Teclado ok="Continuar" aoTeclar={(t) => setNome(teclar(nome, t, MAX_NOME))} aoOk={() => ir("pagamento")} />
+        <Teclado ok="Continuar" aoTeclar={(t) => setNome(teclar(nome, t, MAX_NOME))} aoOk={seguirParaPagar} />
       </div>
     </section>
   );

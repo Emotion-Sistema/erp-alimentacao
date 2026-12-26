@@ -6,7 +6,7 @@ import { consultar, entrar, janelaEmGaveta, semEstouroDeLargura, sql } from "./a
 
 /** Registra um pedido como o site registraria (pela função do banco). Empresa só com letras e números. */
 function pedidoDoSite(empresa: string) {
-  sql(`SELECT registrar_orcamento(gen_random_uuid(), 'coffee_break', 'Completo', current_date + 12, '09:00', 25, 'na_empresa',
+  sql(`SELECT registrar_orcamento('teste-de-tela', 'coffee_break', 'Completo', current_date + 12, '09:00', 25, 'na_empresa',
     'Sem lactose para 2 pessoas.', '${empresa}', '11222333000181', 'Pessoa de Teste', 'teste@exemplo.com.br', '32988880000',
     (SELECT texto FROM empresa_consentimento ORDER BY id DESC LIMIT 1), 2)`);
   return Number(consultar(`SELECT id FROM empresa_orcamento WHERE empresa = '${empresa}'`));

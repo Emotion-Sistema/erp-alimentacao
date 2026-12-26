@@ -59,7 +59,7 @@ import {
   VERSAO_DO_ACEITE_DO_CLUBE,
   type Ator,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, encerrarOsAbertos, prepararDados, versaoDoClubeDaquiA, telefoneDeTeste } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, chaveDe, encerrarOsAbertos, prepararDados, versaoDoClubeDaquiA, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
 let outroDb: Banco;
@@ -160,18 +160,18 @@ const DOIS_PRATOS_E_SUCO = () => [
   { produtoId: suco, quantidade: 1 },
 ];
 const revisar = (c: Conta | null, itens: { produtoId: number; quantidade: number }[], extra: Record<string, unknown> = {}) =>
-  revisarPedidoOnline(loja, { chave: `pontos-${s}-${randomUUID()}`, receber: "retirada", itens, ...extra }, { contaId: c?.contaId ?? null, pagamentoNoAmbiente: true });
+  revisarPedidoOnline(loja, { chave: chaveDe(`pontos-${s}`), receber: "retirada", itens, ...extra }, { contaId: c?.contaId ?? null, pagamentoNoAmbiente: true });
 
 /** Revisa e paga (o "Pagar" pela loja); devolve a chave, o pedido e a cobrança. Não confirma o pagamento. */
 async function pagar(c: Conta | null, itens = DOIS_PRATOS_E_SUCO(), extra: Record<string, unknown> = {}) {
   const rev = await revisar(c, itens, extra);
-  const chave = `pontos-${s}-${randomUUID()}`;
+  const chave = chaveDe(`pontos-${s}`);
   const corpo = { chave, receber: "retirada", itens, forma: "pix", totalVistoCentavos: rev.totalCentavos, ...extra, ...(c ? {} : { cliente: { nome: "Convidado Pontos", telefone: telefone() } }) };
   await pagarPedidoOnline(loja, corpo, { contaId: c?.contaId ?? null }, pix, null);
   const o = (
     await sql<{ id: number; pedido_id: number; clube_pontos: number; clube_pontos_versao_id: number | null; txid: string; pagamento_id: number }>`
       SELECT o.id, o.pedido_id, o.clube_pontos, o.clube_pontos_versao_id, lp.txid, lp.id AS pagamento_id FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id
-      WHERE o.chave = ${chave}`.execute(db)
+      WHERE o.chave = loja_chave_resumo(${chave})`.execute(db)
   ).rows[0]!;
   return { rev, chave, ...o };
 }
@@ -366,11 +366,11 @@ describe("o ganho, uma vez só, na confirmação do pagamento", () => {
       versaoNova = await versaoDoClubeDaquiA(db, 0, { ligado: true, descontoPb: 500, horarios: TODO_DIA, pontosPorReal: 3, pontosValidadeMeses: 6 });
     });
     await new Promise((ok) => setTimeout(ok, 100));
-    const chave = `pontos-${s}-${randomUUID()}`;
+    const chave = chaveDe(`pontos-${s}`);
     const pagando = pagarPedidoOnline(loja, { chave, receber: "retirada", itens: DOIS_PRATOS_E_SUCO(), forma: "pix", totalVistoCentavos: rev.totalCentavos }, { contaId: m.contaId }, pix, null);
     await segura;
     await pagando;
-    const o = (await sql<{ p: number; v: number }>`SELECT clube_pontos AS p, clube_pontos_versao_id AS v FROM loja_pedido WHERE chave = ${chave}`.execute(db)).rows[0]!;
+    const o = (await sql<{ p: number; v: number }>`SELECT clube_pontos AS p, clube_pontos_versao_id AS v FROM loja_pedido WHERE chave = loja_chave_resumo(${chave})`.execute(db)).rows[0]!;
     expect(o).toEqual({ p: 171, v: versaoNova });
     await salvarRegrasDoClube(db, socio, REGRAS);
   });
@@ -446,9 +446,12 @@ describe("só o pagamento confirmado de verdade dá pontos (revisão do PR 381, 
     for (const b of [app, loja]) {
       const p = await pagar(m);
       expect(p.clube_pontos).toBe(114);
-      await sql`UPDATE loja_pagamento SET estado = 'pago', motivo = 'pago', id_pagamento = ${`FORJADO${p.pagamento_id}`}, valor_pago_centavos = valor_centavos,
+      const forjar = sql`UPDATE loja_pagamento SET estado = 'pago', motivo = 'pago', id_pagamento = ${`FORJADO${p.pagamento_id}`}, valor_pago_centavos = valor_centavos,
         pago_em = clock_timestamp(), encerrado_em = clock_timestamp() WHERE id = ${p.pagamento_id}`.execute(b);
-      expect((await sql<{ e: string }>`SELECT estado AS e FROM loja_pagamento WHERE id = ${p.pagamento_id}`.execute(db)).rows[0]!.e).toBe("pago");
+      // A loja pública nem consegue marcar "pago" (Portão 3, M2, migração 0132); a gestão consegue, mas sem pontos.
+      if (b === loja) expect((await erroDoBanco(forjar)).message).toMatch(/A loja pública não grava o pagamento do provedor/);
+      else await forjar;
+      expect((await sql<{ e: string }>`SELECT estado AS e FROM loja_pagamento WHERE id = ${p.pagamento_id}`.execute(db)).rows[0]!.e).toBe(b === loja ? "aguardando" : "pago");
       // Nem gravado direto (pelo superusuário): o banco confere o Pago do pedido e o pedido liberado.
       const e = await erroDoBanco(
         sql`INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, loja_pedido_id, versao_id, expira_em, por)

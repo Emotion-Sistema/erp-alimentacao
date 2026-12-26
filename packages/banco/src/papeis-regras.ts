@@ -37,6 +37,12 @@ export const PERMISSOES_DAS_TABELAS = `
     -- Histórico da chave do desconto de funcionário (migração 0080, decisão 0062): só o gatilho da chave grava (SECURITY
     -- DEFINER); o aplicativo e o worker só leem. Fica AQUI porque o GRANT geral acima devolveria o INSERT a cada implantação.
     REVOKE INSERT, UPDATE ON funcionario_desconto_chave_mudanca FROM erp_app, erp_worker;
+    -- Teto do formulário Para empresas (migração 0134; revisão do PR 469, B1 e B2): o sal da hora e os apelidos dos IPs, nem
+    -- para ler (com o sal, a gestão desfaria os apelidos; o worker limpa pela função SECURITY DEFINER
+    -- empresa_orcamento_limpar). O histórico das mudanças dos tetos, só o gatilho grava (SECURITY DEFINER): ninguém inventa
+    -- uma mudança em nome de outro. Mudar os próprios tetos continua (o gatilho carimba autor e hora).
+    REVOKE ALL ON empresa_orcamento_sal, empresa_orcamento_origem FROM erp_app, erp_worker;
+    REVOKE INSERT, UPDATE ON empresa_orcamento_teto_mudanca FROM erp_app, erp_worker;
     -- Extrato de pontos do Clube (migração 0094, decisão 0072, parte 3): pontos são dinheiro. Só os gatilhos e as funções
     -- do banco gravam (SECURITY DEFINER: o ganho na confirmação do pagamento, o estorno no cancelamento, o vencimento e a
     -- conta apagada); o aplicativo e o worker só leem (só números, sem dado pessoal).
@@ -302,7 +308,10 @@ export const TABELAS_DA_LOJA = {
     // motoboy nem o Pago do caixa.
     "loja_pedido_na_entrega",
     "pedido_conta_evento", "pedido_desconto", "pedido_fim", "pedido_item_consumo", "pedido_pagamento",
-    "pedido_pagamento_estorno", "pix_aviso", "pix_simulador_pagamento", "producao_ticket", "producao_ticket_item",
+    // O registro dos avisos de pagamento (pix_aviso) NÃO (Portão 3, M2): a loja não trata aviso nem confirma pagamento (quem
+    // confirma é o worker ou a rota do aviso na gestão). Com a inserção, a loja gravaria um "já tratado" falso para o
+    // identificador de um pagamento de verdade, e o aviso verdadeiro viraria "repetido".
+    "pedido_pagamento_estorno", "pix_simulador_pagamento", "producao_ticket", "producao_ticket_item",
     // Para quem é cada item quando a conta tem alergia (migração 0102, H32 e H34): gravado no "Pagar" (só de inserção) e lido
     // só na cópia dos dados da própria conta (H24).
     "pedido_item_para_quem",

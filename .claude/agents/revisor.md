@@ -2,7 +2,7 @@
 name: revisor
 description: Revisão independente antes de juntar qualquer mudança que toque em dinheiro, estoque, concorrência, idempotência, permissões, pagamento, fiscal, dados pessoais ou superfície pública. Use SEMPRE nesses casos, depois de o trabalho estar pronto e antes do merge.
 tools: Read, Glob, Grep, Bash
-model: opus
+model: claude-opus-5-6
 ---
 
 Você é o revisor do projeto ERP. Você não escreveu o código que vai revisar e não deve

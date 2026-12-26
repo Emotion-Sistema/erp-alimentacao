@@ -5,7 +5,8 @@
  *
  * O que ainda não vem do servidor (fica para o PR que liga as telas, T3a): fotos do descanso e do cardápio, "Combina com",
  * atalhos do almoço, "cozinha cheia", "Chamar atendente", o comprovante (nota e acompanhar), os ingredientes para tirar e a
- * conta do app (T3b).
+ * conta do app (T3b). A mesa ou a bancada do Comer aqui (H90 a H97) entra com o PR do banco (H94): até lá, esta fonte diz que
+ * a unidade não tem onde escolher (o totem não pergunta) e não manda lugar nenhum ao servidor.
  */
 import { turnoDoRelogio } from "./ficticia";
 import type {
@@ -16,6 +17,7 @@ import type {
   Descanso,
   FonteDoTotem,
   GrupoDeOpcoes,
+  LugaresDaUnidade,
   NomeDoIconeDeCategoria,
   PedidoDoTotem,
   PrevisaoDaCozinha,
@@ -277,6 +279,11 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       return [];
     },
 
+    async mesasDaUnidade(): Promise<LugaresDaUnidade> {
+      // H94: a rota das mesas e a validação no servidor entram no PR do banco. Sem lugares, o Comer aqui não pergunta.
+      return { mesas: [], bancada: false };
+    },
+
     async revisar(pedido: PedidoDoTotem): Promise<RevisaoDoPedido> {
       const r = await chamar<RevisaoNoServidor>("revisar", pedidoParaOServidor(pedido));
       ultimaPrevisao = previsaoNaTela(r.previsao, agora());
@@ -301,7 +308,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       const s = await chamar<SituacaoNoServidorDoPix>(`pagamento/${encodeURIComponent(cobrancaId)}`);
       switch (s.estado) {
         case "pago":
-          return { estado: "pago", senha: s.senha, previsao: previsaoNaTela(s.previsao, agora()), pagoEm: s.pagoEm, comprovante: { notaQr: null, acompanharQr: null } };
+          return { estado: "pago", senha: s.senha, previsao: previsaoNaTela(s.previsao, agora()), pagoEm: s.pagoEm, comprovante: { notaQr: null, acompanharQr: null }, mesa: null };
         case "devolvido":
           return { estado: "devolvido", numero: String(s.pedidoId) };
         case "aguardando":

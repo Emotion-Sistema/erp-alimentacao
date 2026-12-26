@@ -65,6 +65,7 @@ import {
   type Ator,
   type ProvedorPix,
   type TotemNoServidor,
+  resumoDaChaveDoCarrinho,
 } from "../src/index";
 import { reservadoAtivo } from "../src/estoque-reserva-saldo";
 import { abrirSempre, atorDoCargo, bancoDeTeste, bancoDoTotem, prepararDados, zerarJanelaDoTotem } from "./apoio";
@@ -283,7 +284,7 @@ describe("o fluxo inteiro (decisão 0066, itens 1 a 3; RC-01)", () => {
     const c = corpo(b.prato, 2, { modo: "levar", nome: undefined });
     const r = await Promise.all([pagar(c), pagar(c, totem, pixDoTotem, totemDb), pagar(c)]);
     expect(new Set(r.map((x) => x.cobrancaId)).size).toBe(1);
-    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = ${c.chave}`.execute(db)).rows[0]!.n).toBe(1);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = loja_chave_resumo(${c.chave})`.execute(db)).rows[0]!.n).toBe(1);
     expect(await saldos(b)).toEqual({ F: 10, R: 2, L: 8 });
     const x = await daCobranca(r[0]!.cobrancaId);
     expect((await sql<{ tipo: string; nome: string | null }>`SELECT tipo, nome FROM pedido WHERE id = ${x.pedido}`.execute(db)).rows[0]).toEqual({ tipo: "retirada", nome: null });
@@ -406,7 +407,7 @@ describe("sem liberação sem saldo no totem (decisão 0066, item 3)", () => {
     await enviarRodada(db, atendente, { pedidoId: p.pedidoId, rodadaId });
     const antes = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pix_simulador_cobranca`.execute(db)).rows[0]!.n;
     expect((await erroDe(pagar(c))).message).toBe(SEM_ESTOQUE_NO_TOTEM);
-    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = ${c.chave}`.execute(db)).rows[0]!.n).toBe(0);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = loja_chave_resumo(${c.chave})`.execute(db)).rows[0]!.n).toBe(0);
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pix_simulador_cobranca`.execute(db)).rows[0]!.n).toBe(antes);
     expect(await saldos(b)).toEqual({ F: 1, R: 0, L: 1 });
     await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${p.pedidoId}, 'cancelado', ${gerente.usuarioId})`.execute(db);
@@ -552,6 +553,53 @@ describe("o aparelho: revogado, outro totem e os limites por aparelho (H40)", ()
     for (const x of r) if (x.status === "fulfilled") await cancelarNoTotem(totemDb, t, x.value.cobrancaId, pixDoTotem);
     await cancelarNoTotem(totemDb, outro, daOutro.cobrancaId, pixDoTotem);
     expect(await saldos(b)).toEqual({ F: 50, R: 0, L: 50 });
+  });
+
+  it("sonda (i) da 4ª revisão (migração 0135): o totem encerra a própria cobrança 4 vezes seguidas e a reserva sai junto, toda vez", async () => {
+    const t = await novoTotem();
+    const b = await base("10");
+    const reservasDoTotem = async () =>
+      (await sql<{ n: number }>`SELECT count(*)::int AS n FROM estoque_reserva r JOIN pedido_rodada d ON d.id = r.rodada_id JOIN loja_pedido o ON o.pedido_id = d.pedido_id
+        WHERE o.totem_id = ${t.id} AND r.expira_em > clock_timestamp() AND NOT EXISTS (SELECT 1 FROM estoque_reserva_fim f WHERE f.reserva_id = r.id)`.execute(db)).rows[0]!.n;
+    for (let i = 0; i < 4; i++) {
+      const c = await pagar(corpo(b.prato, 1), t);
+      expect(await reservasDoTotem()).toBe(1);
+      // Direto no papel do totem, sem o "Cancelar" do domínio (que também solta a reserva): só a cobrança vai a "falhou".
+      await sql`UPDATE loja_pagamento SET estado = 'falhou', motivo = 'cobranca_encerrada', encerrado_em = clock_timestamp() WHERE id = ${c.cobrancaId}`.execute(totemDb);
+      expect(await reservasDoTotem()).toBe(0);
+      const fim = (await sql<{ login: string }>`SELECT u.login FROM estoque_reserva_fim f JOIN estoque_reserva r ON r.id = f.reserva_id JOIN pedido_rodada d ON d.id = r.rodada_id
+        JOIN usuario u ON u.id = f.por WHERE d.pedido_id = ${(await daCobranca(c.cobrancaId)).pedido} AND f.situacao = 'solta'`.execute(db)).rows;
+      expect(fim).toEqual([{ login: "sistema.totem" }]);
+    }
+    expect(await saldos(b)).toEqual({ F: 10, R: 0, L: 10 });
+  });
+
+  it("migração 0135: o pedido do totem com reserva ativa conta nos 2 esperando o Pix, mesmo com a cobrança já encerrada", async () => {
+    const b = await base("10");
+    const presos: number[] = [];
+    for (let i = 0; i < ABERTOS_POR_TOTEM; i++) {
+      const c = await pagar(corpo(b.prato, 1));
+      // Encerrada sem soltar a reserva (pela gestão, que não passa pelo gatilho do totem): o estoque continua preso.
+      await sql`UPDATE loja_pagamento SET estado = 'falhou', motivo = 'falhou', encerrado_em = clock_timestamp() WHERE id = ${c.cobrancaId}`.execute(db);
+      presos.push((await daCobranca(c.cobrancaId)).pedido);
+    }
+    expect(await saldos(b)).toEqual({ F: 10, R: ABERTOS_POR_TOTEM, L: 10 - ABERTOS_POR_TOTEM });
+    // O "Pagar" recusa com a mensagem de sempre...
+    expect((await erroDe(pagar(corpo(b.prato, 1)))).message).toBe(TOTEM_COM_PIX_ABERTO);
+    // ... e o banco também, para o código que pulasse a conta.
+    await pedidoDoTotemDireto(b.prato, "loja");
+    const semCobranca = (await sql<{ id: number; pedido_id: number }>`SELECT o.id, o.pedido_id FROM loja_pedido o WHERE o.totem_id = ${totem.id}
+      AND NOT EXISTS (SELECT 1 FROM loja_pagamento lp WHERE lp.loja_pedido_id = o.id)`.execute(db)).rows[0]!;
+    await expect(sql`INSERT INTO loja_pagamento (loja_pedido_id, forma, provedor, valor_centavos) VALUES (${semCobranca.id}, 'pix', 'simulador', 2500)`.execute(totemDb)).rejects.toThrow(
+      /2 pedidos esperando o Pix/,
+    );
+    // Soltas as reservas, o totem volta a vender.
+    await sql`INSERT INTO estoque_reserva_fim (reserva_id, situacao, por) SELECT r.id, 'solta', ${gerente.usuarioId}::int FROM estoque_reserva r
+      JOIN pedido_rodada d ON d.id = r.rodada_id WHERE d.pedido_id = ANY(${presos}::int[]) AND NOT EXISTS (SELECT 1 FROM estoque_reserva_fim f WHERE f.reserva_id = r.id)`.execute(db);
+    const c = await pagar(corpo(b.prato, 1));
+    await cancelarNoTotem(totemDb, totem, c.cobrancaId, pixDoTotem);
+    for (const p of [...presos, semCobranca.pedido_id]) await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${p}, 'cancelado', ${gerente.usuarioId}) ON CONFLICT DO NOTHING`.execute(db);
+    expect(await saldos(b)).toEqual({ F: 10, R: 0, L: 10 });
   });
 
   it(`no máximo ${PEDIDOS_POR_HORA_POR_TOTEM} pedidos por hora por totem; cancelado e vencido não contam (L2 da revisão)`, { timeout: 240_000 }, async () => {
@@ -716,10 +764,10 @@ describe("2ª revisão do PR T2a: preço, pedido fantasma, estoque, falta na coz
         const falso = { ...preco, unitarioCentavos: 1, baseCentavos: 1 };
         await sql`UPDATE pedido_item SET unitario_centavos = 1, total_centavos = 1, preco = ${JSON.stringify(falso)}::jsonb WHERE id = ${r.itemId}`.execute(trx);
         await sql`INSERT INTO loja_pedido (pedido_id, chave, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, total_centavos, ponto_de_venda, totem_id)
-          VALUES (${p}, ${chave}, 'retirada', 1, 0, 0, 1, 'totem', ${totem.id})`.execute(trx);
+          VALUES (${p}, ${resumoDaChaveDoCarrinho(chave)}, 'retirada', 1, 0, 0, 1, 'totem', ${totem.id})`.execute(trx);
       }),
     ).rejects.toThrow(/não é o da loja/);
-    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = ${chave}`.execute(db)).rows[0]!.n).toBe(0);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = loja_chave_resumo(${chave})`.execute(db)).rows[0]!.n).toBe(0);
   });
 
   it("ALTO 2a: o papel do totem abre um pedido sem virar pedido do totem: recusado no fim da transação; nada aparece para a equipe", async () => {

@@ -127,8 +127,14 @@ function lerGuardado(): Carrinho {
   try {
     const bruto = JSON.parse(localStorage.getItem(GUARDADO) ?? "null") as (Partial<Carrinho> & { geracao?: unknown }) | null;
     if (!bruto || typeof bruto !== "object" || typeof bruto.chave !== "string" || !Array.isArray(bruto.linhas)) return carrinhoNovo();
-    // Gravado numa geração antiga (uma aba de antes da saída da conta gravou junto com ela): descartado (PR 353, 2ª rodada).
-    if ((typeof bruto.geracao === "string" ? bruto.geracao : "0") !== geracaoAtual()) return carrinhoNovo();
+    // Gravado numa geração antiga (uma aba de antes da saída da conta gravou junto com ela): descartado (PR 353, 2ª rodada)
+    // e APAGADO do aparelho, porque traz o endereço, o nome e o telefone de quem saiu. A aba de antes grava assim quando a
+    // subida da geração, feita em outra aba, ainda não tinha chegado a ela; logo depois a subida chega, ela recarrega e
+    // esta leitura, ao abrir, tira o que ficou (teste de tela "a corrida do 'Sair'", que às vezes achava a rua no aparelho).
+    if ((typeof bruto.geracao === "string" ? bruto.geracao : "0") !== geracaoAtual()) {
+      localStorage.removeItem(GUARDADO);
+      return carrinhoNovo();
+    }
     const linhas = bruto.linhas
       .filter((l): l is Linha => !!l && typeof l.id === "string" && Number.isSafeInteger(l.produtoId) && Number.isSafeInteger(l.quantidade) && typeof l.nome === "string")
       .slice(0, LINHAS_NO_CARRINHO)

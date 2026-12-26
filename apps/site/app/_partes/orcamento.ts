@@ -4,10 +4,11 @@
  * função registrar_orcamento, que valida tudo de novo no banco e cria o pedido, a situação "novo" (autor
  * "site") e o aviso no sino. O papel de leitura do site (`erp_site`) continua só de leitura.
  *
- * Proteções (skill pagina-publica §2): limite por endereço (5 por minuto, ORCAMENTO_LIMITE_POR_MINUTO
- * troca), campo-armadilha (robô que preenche recebe "Recebemos" e nada é gravado), chave de idempotência
- * (duplo toque ou reenvio da mesma página não cria outro registro), validação completa aqui e no banco,
- * consentimento gravado com o texto e a data. A resposta nunca leva dado interno.
+ * Proteções (skill pagina-publica §2): limite por endereço (5 por minuto, na memória; ORCAMENTO_LIMITE_POR_MINUTO
+ * troca), campo-armadilha (robô que preenche recebe "Recebemos" e nada é gravado), validação completa aqui e no banco,
+ * consentimento gravado com o texto e a data. No banco (migração 0134, revisão do Portão 3): a chave contra repetição é
+ * feita lá, do conteúdo e do dia (o mesmo pedido de novo não cria outro registro; o navegador não manda chave), teto por
+ * hora por endereço e no total, e um aviso no sino por janela. A resposta nunca leva dado interno.
  */
 import { Pool } from "pg";
 import { conferirPedidoDeOrcamento, diasEntre, hojeNoFuso, type CampoDoOrcamento, type PedidoDeOrcamento } from "@erp/dominio/empresas";
@@ -21,7 +22,7 @@ export const FUSO_DA_LOJA = "America/Sao_Paulo";
 export const CAMPO_ARMADILHA = "site_da_empresa";
 
 /** Campos que voltam para o formulário (sem JavaScript, a página é feita de novo com o que a pessoa digitou). */
-const CAMPOS_QUE_VOLTAM = ["servico", "pacote", "data", "horario", "pessoas", "onde", "detalhes", "empresa", "cnpj", "nome", "email", "whatsapp", "consentimento", "chave"] as const;
+const CAMPOS_QUE_VOLTAM = ["servico", "pacote", "data", "horario", "pessoas", "onde", "detalhes", "empresa", "cnpj", "nome", "email", "whatsapp", "consentimento"] as const;
 export type ValoresDoFormulario = Partial<Record<(typeof CAMPOS_QUE_VOLTAM)[number], string>>;
 
 export type EstadoDoOrcamento =
@@ -59,8 +60,15 @@ export function poolDeGravacaoDoSite(): Pool | null {
   return pool();
 }
 
-/** Grava pela função do banco. true = registrado agora; false = esta chave já tinha sido registrada. */
-async function registrar(p: Pool, pedido: PedidoDeOrcamento, prazoMinimo: number): Promise<boolean> {
+/**
+ * O que a função do banco respondeu (migração 0134): gravado agora, já gravado antes (o mesmo pedido no mesmo dia), ou
+ * recusado pelo teto da hora (do endereço ou de todos somados).
+ */
+export type ResultadoDoRegistro = "novo" | "repetido" | "limite_origem" | "limite_geral";
+const RESULTADOS: readonly string[] = ["novo", "repetido", "limite_origem", "limite_geral"];
+
+/** Grava pela função do banco, com o endereço de quem enviou (o banco guarda só um apelido dele, com o sal da hora, por no máximo 2 horas, para o teto). */
+async function registrar(p: Pool, pedido: PedidoDeOrcamento, prazoMinimo: number, endereco: string): Promise<ResultadoDoRegistro> {
   const c = await p.connect();
   try {
     // Em produção só grava com o papel próprio (nunca com o dono do banco nem com o papel de leitura).
@@ -69,10 +77,10 @@ async function registrar(p: Pool, pedido: PedidoDeOrcamento, prazoMinimo: number
       if (quem !== "erp_site_orcamento") throw new Error("o formulário só grava com o papel erp_site_orcamento");
       estado.papelConferido = true;
     }
-    const r = await c.query<{ novo: boolean }>(
-      "SELECT registrar_orcamento($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) AS novo",
+    const r = await c.query<{ r: string }>(
+      "SELECT registrar_orcamento($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) AS r",
       [
-        pedido.chave,
+        endereco.slice(0, 80) || "local",
         pedido.servico,
         pedido.pacote,
         pedido.data,
@@ -89,7 +97,9 @@ async function registrar(p: Pool, pedido: PedidoDeOrcamento, prazoMinimo: number
         prazoMinimo,
       ],
     );
-    return r.rows[0]?.novo === true;
+    const res = r.rows[0]?.r ?? "";
+    if (!RESULTADOS.includes(res)) throw new Error("resposta inesperada do banco");
+    return res as ResultadoDoRegistro;
   } finally {
     c.release();
   }
@@ -137,14 +147,20 @@ export async function receberOrcamento(campos: Record<string, unknown>, endereco
 
   const p = pool();
   if (!p) return { situacao: "falha", mensagem: "O formulário está fora do ar agora. Chame a gente no WhatsApp.", valores };
+  let res: ResultadoDoRegistro;
   try {
-    await registrar(p, c.pedido, prazoMinimo);
+    res = await registrar(p, c.pedido, prazoMinimo, endereco);
   } catch (e) {
     // Uma linha no registro, sem dados da pessoa nem a URL do banco.
     console.error(JSON.stringify({ processo: "site", nivel: "erro", mensagem: "pedido de orçamento não gravado", erro: e instanceof Error ? e.message.slice(0, 200) : "?" }));
     return { situacao: "falha", mensagem: "Não conseguimos registrar o pedido agora. Tente de novo em alguns minutos ou chame a gente no WhatsApp.", valores };
   }
-  // Gravado agora ou já gravado antes com a mesma chave (duplo toque, reenvio): a resposta é a mesma.
+  // Teto da hora (migração 0134): nada foi gravado. A mensagem é a mesma para os dois tetos (não diz a quem envia em massa
+  // qual dos dois parou).
+  if (res === "limite_origem" || res === "limite_geral") {
+    return { situacao: "falha", mensagem: "Recebemos muitos pedidos agora e não conseguimos registrar este. Chame a gente no WhatsApp, por favor.", valores };
+  }
+  // Gravado agora ou já gravado antes (o mesmo pedido de novo no mesmo dia: duplo toque, reenvio): a resposta é a mesma.
   return { situacao: "recebido", mensagem: mensagemDeRecebido(agora, prazoCurto), prazoCurto };
 }
 

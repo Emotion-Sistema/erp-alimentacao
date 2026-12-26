@@ -4,7 +4,8 @@
  *
  * Quem decide é a fonte (na real, o servidor):
  *  - em que etapa cada senha está (pela produção: E14/E15);
- *  - quando uma senha sai do "Pronto": depois de `MINUTOS_NO_PRONTO` ou quando o cliente retira;
+ *  - quando uma senha sai do "Pronto": depois de `MINUTOS_NO_PRONTO` ou quando o pedido é entregue (na mesa ou no caixa);
+ *  - o modo (H3): "Comer aqui" (o atendente leva até a mesa, H9) ou "Levar" (o cliente retira no caixa);
  *  - o nome que aparece: SÓ o primeiro nome (H4/H15), nunca sobrenome, telefone, e-mail ou CPF;
  *  - a previsão (a mesma conta do acompanhamento da E28).
  *
@@ -16,7 +17,14 @@
  *    online da E27); código errado e código vencido respondem igual ("não encontrado"), e a leitura tem limite de
  *    requisições.
  */
-/** Quanto tempo uma senha fica no "Pronto" se ninguém retirar. HIPÓTESE (a confirmar com o responsável): 5 minutos. */
+import type { LugarNaLoja, ModoDeComer } from "./tipos";
+
+export type { LugarNaLoja, ModoDeComer };
+
+/** H96: de onde veio o pedido da senha. "app": a loja online (site ou aplicativo); a TV mostra o símbolo do app. */
+export type OrigemDaSenha = "totem" | "app";
+
+/** Quanto tempo uma senha fica no "Pronto" se ninguém der baixa. Decidido pelo responsável em 26/12/2026: 5 minutos. */
 export const MINUTOS_NO_PRONTO = 5;
 
 /** A linha de etapas do cliente (mesmas palavras da cozinha e do acompanhamento da E28). */
@@ -38,9 +46,18 @@ export type SenhaNoPainel = {
   primeiroNome: string | null;
   /** Data e hora (ISO) em que ficou pronta. Nulo enquanto prepara. */
   prontoEm: string | null;
+  /**
+   * H3: "aqui" (Comer aqui, `tipo='balcao'`: o atendente leva até a mesa, H9) ou "levar" (`tipo='retirada'`: retire no
+   * caixa). Não é dado pessoal: pode aparecer na TV.
+   */
+  modo: ModoDeComer;
+  /** H90/H91/H97: a mesa (número) ou a bancada, só no Comer aqui e quando o cliente escolheu. Nulo no Levar. */
+  mesa: LugarNaLoja | null;
+  /** H96: "app" para o pedido feito pela loja online (retirada ou comer aqui; delivery não entra na TV). */
+  origem: OrigemDaSenha;
 };
 
-/** O que a TV mostra. A fonte já tira quem passou do tempo ou retirou. */
+/** O que a TV mostra. A fonte já tira quem passou do tempo ou já recebeu o pedido. */
 export type FilaDoPainel = {
   /** Na ordem em que entraram na cozinha (a mais antiga primeiro). */
   preparando: SenhaNoPainel[];
@@ -59,17 +76,24 @@ export type PrevisaoDaSenha = {
 
 /**
  * O que a página "Acompanhe pelo celular" mostra. SEM dado pessoal nenhum (nem o primeiro nome), sem valor, sem itens e
- * sem nada interno: só a senha, a etapa e a previsão.
+ * sem nada interno: só a senha, o modo (Comer aqui ou Levar), a mesa, a etapa e a previsão.
  */
 export type AcompanhamentoDaSenha =
   | { encontrado: false }
   | {
       encontrado: true;
       senha: string;
+      /** H3: muda o texto do "Pronto" (aqui: o atendente leva até a mesa; levar: retire no caixa). */
+      modo: ModoDeComer;
+      /** H90/H97: a mesa (número) ou a bancada (só no Comer aqui, quando houver). Não é dado pessoal. */
+      mesa: LugarNaLoja | null;
       etapa: EtapaDaSenha;
       /** Nula quando já está pronto (ou a cozinha ainda não estimou). */
       previsao: PrevisaoDaSenha | null;
-      /** O cliente já retirou: a página para de atualizar. */
+      /**
+       * O pedido já foi entregue (Comer aqui: na mesa; Levar: retirado no caixa). A página para de atualizar. O nome do
+       * campo ficou do T4; vale para os dois modos.
+       */
       retirado: boolean;
       lidoEm: string;
     };
