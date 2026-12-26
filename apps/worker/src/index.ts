@@ -163,6 +163,8 @@ await agendarTarefas(boss, fuso, [
 // Entrega à produção: laço próprio de 1 s (o agendador do pg-boss vai de minuto em minuto e a meta do
 // RC-01 é o ticket chegar em 3 s). Uma volta por vez; erro numa volta não para o laço.
 let saindo = false;
+/** As voltas que mandam para fora (avisos no celular) param entre um item e outro quando chega o pedido de encerrar. */
+const parar = () => saindo;
 let voltaEmAndamento: Promise<void> = Promise.resolve();
 const ENTREGA_A_CADA_MS = 1000;
 // O mesmo erro (ex.: banco fora) vai ao log no máximo uma vez por minuto.
@@ -523,7 +525,7 @@ function voltaDosAvisos() {
   // O aviso no celular da equipe (E29 parte 4, decisão 0073: a saída nova do motoboy), com o MESMO par de chaves, na mesma
   // volta (nunca duas voltas juntas) mas INDEPENDENTE dos avisos da loja: a falha de um não atrasa nem cala o outro, cada um
   // com o seu registro de erro (revisão do PR 415, B5).
-  const daEquipe = rodarAvisosDaEquipe(db, webPush.chaves)
+  const daEquipe = rodarAvisosDaEquipe(db, webPush.chaves, { parar })
     .then((equipe) => {
       if (equipe.criados + equipe.enviados + equipe.falhas + equipe.recusados + equipe.desistiu + equipe.vencidos + equipe.encerradas > 0)
         log(equipe.desistiu > 0 ? "erro" : "info", "avisos no celular da equipe", equipe);
@@ -535,7 +537,7 @@ function voltaDosAvisos() {
         erroDosAvisosDaEquipe = { texto, em: Date.now() };
       }
     });
-  const daLoja = rodarAvisosDaLoja(db, webPush.chaves)
+  const daLoja = rodarAvisosDaLoja(db, webPush.chaves, { parar })
     .then((r) => {
       if (r.criados + r.enviados + r.falhas + r.recusados + r.chaveRecusada + r.chaveEmEspera + r.chaveSemProva + r.voltaram + r.desistiu + r.encerradas > 0)
         // A chave recusada (401/403) é erro de operação: o par do servidor não é o das inscrições (kit de recuperação?).
@@ -566,7 +568,7 @@ let ofertasEmAndamento: Promise<void> | null = null;
 let erroDasOfertas = { texto: "", em: 0 };
 function voltaDasOfertas() {
   if (saindo || ofertasEmAndamento) return;
-  ofertasEmAndamento = rodarOfertasDoClube(db, webPush.chaves)
+  ofertasEmAndamento = rodarOfertasDoClube(db, webPush.chaves, { parar })
     .then((o) => {
       if (o.enviados + o.falhas + o.recusados + o.desistiu + o.canceladas + o.vencimento > 0) log(o.desistiu > 0 ? "erro" : "info", "ofertas do Clube no celular", o);
     })

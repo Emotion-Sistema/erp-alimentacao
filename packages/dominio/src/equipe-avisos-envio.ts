@@ -22,7 +22,7 @@ import { generateRequestDetails } from "web-push";
 import { sql, type Banco } from "@erp/banco";
 import { AVISOS_NO_CELULAR_DA_EQUIPE } from "./equipe-avisos";
 import { endpointPermitido, type ChavesDoWebPush } from "./loja-avisos";
-import type { Enviar } from "./loja-avisos-envio";
+import type { Enviar, Parar } from "./loja-avisos-envio";
 
 export const TENTATIVAS_DA_EQUIPE = 4;
 const ESPERAS_S = [15, 60, 300] as const;
@@ -94,7 +94,7 @@ export function conteudoDoAvisoDaEquipe(p: { aviso_id: string; texto: string; da
 export type ResultadoDaEquipe = { encerradas: number; limpas: number; criados: number; enviados: number; falhas: number; recusados: number; desistiu: number; vencidos: number };
 
 /** Uma volta do worker do aviso no celular da equipe. Sem chaves: só encerra e limpa. */
-export async function rodarAvisosDaEquipe(db: Banco, chaves: ChavesDoWebPush | null, opcoes: { enviar?: Enviar } = {}): Promise<ResultadoDaEquipe> {
+export async function rodarAvisosDaEquipe(db: Banco, chaves: ChavesDoWebPush | null, opcoes: { enviar?: Enviar; parar?: Parar } = {}): Promise<ResultadoDaEquipe> {
   const r: ResultadoDaEquipe = { ...(await encerrarAvisosDaEquipe(db)), criados: 0, enviados: 0, falhas: 0, recusados: 0, desistiu: 0, vencidos: 0 };
   if (!chaves) return r;
   r.criados = (await prepararAvisosDaEquipe(db)).criados;
@@ -119,6 +119,7 @@ export async function rodarAvisosDaEquipe(db: Banco, chaves: ChavesDoWebPush | n
       ORDER BY pg.id`.execute(db)
   ).rows;
   for (const a of pegos) {
+    if (opcoes.parar?.()) break;
     const terminar = (situacao: "enviado" | "sem_inscricao" | "desistiu", resposta: number) =>
       sql`UPDATE equipe_aviso_envio SET situacao = ${situacao}, resposta = ${resposta}, terminado_em = clock_timestamp() WHERE id = ${a.id} AND situacao = 'pendente'`.execute(db);
     if (!a.endpoint || !endpointPermitido(a.endpoint)) {

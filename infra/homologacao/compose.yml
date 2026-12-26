@@ -184,6 +184,9 @@ services:
     <<: *app
     working_dir: /app/apps/worker
     command: ["node_modules/.bin/tsx", "src/index.ts"]
+    # Na troca de versão, o worker termina o envio ou a cobrança em andamento (até 20 s) antes de sair. O padrão do Docker
+    # (10 s) o matava no meio: um aviso já enviado e ainda não marcado saía de novo.
+    stop_grace_period: 30s
     environment:
       NODE_ENV: production
       # Vai junto no batimento (E22, migração 0066): mostra qual versão do worker está girando.
