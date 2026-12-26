@@ -21,6 +21,8 @@ export type { EstadoDoAparelhoDoTotem } from "@erp/dominio/totens";
 
 /** A hora do servidor quando ele respondeu. As horas que ele manda só se comparam com ela, nunca com o relógio do aparelho. */
 export type ComHora = { agora: string };
+/** A resposta antes de levar a hora: cada situação continua com os campos dela, e campo a mais é acusado. */
+export type SemHora<T> = T extends unknown ? Omit<T, "agora"> : never;
 /** A imagem do QR pronta (a tela só mostra). */
 type ComQr = { qrImagem: string };
 
