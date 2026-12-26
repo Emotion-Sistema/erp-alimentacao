@@ -20,7 +20,6 @@ import {
   acaoDaArea,
   custoMedioPorUnidade,
   ESCALA,
-  LOCAIS,
   MOTIVOS_DE_BLOQUEIO,
   MOTIVOS_DE_PERDA,
   NOME_DO_LOCAL,
@@ -35,7 +34,9 @@ import {
   type LocalDoEstoque,
   type LocalDoSaldo,
 } from "./estoque-comum";
+import { area, chave, data, id, local, MSG_UM_ITEM, referencia, somarDias, textoCurto, textoLivre, umItem, validar, type Referencia } from "./estoque-esquemas";
 import { Fracao } from "./fichas-comum";
+import { FUSO_DA_LOJA } from "./fuso-da-loja";
 import { consumoDaFicha } from "./fichas";
 import { pode } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
@@ -44,7 +45,6 @@ import { avaliarReposicao, conferirReposicao, type ParParaReavaliar } from "./es
 import { fotoParaVenda, reservadoAtivo } from "./estoque-reserva-saldo";
 
 type Trx = Banco;
-const MAIOR_ID = 2_147_483_647;
 const VALOR_MAXIMO_CENTAVOS = 10_000_000_000; // R$ 100 milhões num lançamento
 const ITENS_POR_LANCAMENTO = 200;
 /** Saldo inicial vem de planilha: até o limite de linhas da importação. */
@@ -52,15 +52,6 @@ const ITENS_DO_SALDO_INICIAL = 2000;
 
 // ---------------------------------------------------------------- validação
 
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const p = esquema.safeParse(dados);
-  if (!p.success) throw new ErroDeRegra("dados_invalidos", p.error.issues.map((i) => i.message).join(" "));
-  return p.data;
-}
-
-const id = (msg: string) => z.number({ error: msg }).int(msg).positive(msg).max(MAIOR_ID, msg);
-const area = z.enum(AREAS_ESTOQUE, { error: "Área de estoque inválida." });
-const local = z.enum(LOCAIS, { error: "Local inválido: em uso ou guardado." });
 const quantidade = z
   .union([z.string(), z.number()], { error: "Quantidade em formato inválido." })
   .transform((v, ctx) => {
@@ -72,35 +63,6 @@ const quantidade = z
     return textoQ4(q);
   });
 const unidade = z.string({ error: "Unidade em formato inválido." }).trim().min(1, "Unidade em formato inválido.").max(40, "Unidade em formato inválido.");
-const textoLivre = (rotulo: string, max: number) =>
-  z
-    .string({ error: `${rotulo} em formato inválido.` })
-    .trim()
-    .max(max, `${rotulo} com no máximo ${max} letras.`)
-    .refine((v) => !/[^\P{Cc}\n\r\t]/u.test(v), `${rotulo} com caractere inválido.`)
-    .transform((v) => (v === "" ? null : v));
-const textoCurto = (rotulo: string, max: number) =>
-  z
-    .string({ error: `${rotulo} em formato inválido.` })
-    .trim()
-    .max(max, `${rotulo} com no máximo ${max} letras.`)
-    .refine((v) => !/\p{Cc}/u.test(v), `${rotulo} com caractere inválido.`)
-    .transform((v) => (v === "" ? null : v));
-const data = z.iso.date({ error: "Data em formato inválido (use AAAA-MM-DD)." });
-const chave = z
-  .string({ error: "Chave do lançamento em formato inválido." })
-  .min(8, "Chave do lançamento em formato inválido.")
-  .max(200, "Chave do lançamento em formato inválido.")
-  .refine((v) => !/\p{Cc}/u.test(v), "Chave do lançamento em formato inválido.");
-
-/** Qual item: um ingrediente OU um preparo da casa. */
-const referencia = {
-  ingredienteId: id("Ingrediente não encontrado.").optional(),
-  preparoId: id("Preparo não encontrado.").optional(),
-};
-type Referencia = { ingredienteId?: number; preparoId?: number };
-const umItem = (r: Referencia) => (r.ingredienteId === undefined) !== (r.preparoId === undefined);
-const MSG_UM_ITEM = "Escolha um ingrediente ou um preparo.";
 
 // ---------------------------------------------------------------- itens e travas
 
@@ -533,7 +495,7 @@ export type EtiquetaDoLote = {
 export async function etiquetasDoMovimento(db: Banco | Trx, movimentoId: string): Promise<EtiquetaDoLote[]> {
   const r = await sql<{ item_id: number; nome: string; etiqueta: string; dia: string; validade: string | null }>`
     SELECT l.item_id, coalesce(i.nome, f.nome) AS nome, l.etiqueta,
-      to_char((l.criado_em AT TIME ZONE coalesce((SELECT fuso_horario FROM unidade ORDER BY id LIMIT 1), 'America/Sao_Paulo'))::date, 'YYYY-MM-DD') AS dia,
+      to_char((l.criado_em AT TIME ZONE ${FUSO_DA_LOJA})::date, 'YYYY-MM-DD') AS dia,
       to_char(l.validade, 'YYYY-MM-DD') AS validade
     FROM estoque_lote l
     JOIN estoque_item e ON e.id = l.item_id
@@ -1971,8 +1933,8 @@ export async function listarEntradas(db: Banco, ator: Ator | null, filtro: unkno
     FROM estoque_movimento m JOIN usuario u ON u.id = m.autor_id LEFT JOIN fornecedor fo ON fo.id = m.fornecedor_id
     WHERE m.tipo IN ('entrada', 'saldo_inicial')
       AND EXISTS (SELECT 1 FROM estoque_movimento_linha l WHERE l.movimento_id = m.id AND l.area = ANY(${areas}::text[]))
-      AND (${f.desde ?? null}::date IS NULL OR (m.criado_em AT TIME ZONE coalesce((SELECT fuso_horario FROM unidade ORDER BY id LIMIT 1), 'America/Sao_Paulo'))::date >= ${f.desde ?? null}::date)
-      AND (${f.ate ?? null}::date IS NULL OR (m.criado_em AT TIME ZONE coalesce((SELECT fuso_horario FROM unidade ORDER BY id LIMIT 1), 'America/Sao_Paulo'))::date <= ${f.ate ?? null}::date)
+      AND (${f.desde ?? null}::date IS NULL OR (m.criado_em AT TIME ZONE ${FUSO_DA_LOJA})::date >= ${f.desde ?? null}::date)
+      AND (${f.ate ?? null}::date IS NULL OR (m.criado_em AT TIME ZONE ${FUSO_DA_LOJA})::date <= ${f.ate ?? null}::date)
       AND (${f.fornecedorId ?? null}::int IS NULL OR m.fornecedor_id = ${f.fornecedorId ?? null}::int)
       AND (${f.antesDe ?? null}::bigint IS NULL OR m.id < ${f.antesDe ?? null}::bigint)
       AND (NOT ${f.soEstimadas ?? false} OR EXISTS (
@@ -2087,7 +2049,7 @@ export async function produzirPreparo(db: Banco, ator: Ator | null, dados: unkno
     const assinatura = assinar("producao", d);
     const ja = await jaLancado(trx, d.chave, assinatura);
     if (ja) return { ...ja, ...(await resumoDaProducao(trx, ja.movimentoId, d.preparoId, comValor)), etiquetas: await etiquetasDoMovimento(trx, ja.movimentoId) };
-    const gastos = ficha.consumo.map((c) => ({ ingredienteId: c.ingredienteId ?? undefined, preparoId: c.preparoId ?? undefined, q: q4DaFracao(fracaoDe(c.exata).vezes(previsto)) }));
+    const gastos = ficha.consumo.map((c) => ({ ingredienteId: c.ingredienteId ?? undefined, preparoId: c.preparoId ?? undefined, q: q4DaFracao(Fracao.deTexto(c.exata).vezes(previsto)) }));
     const refs: Referencia[] = [{ preparoId: d.preparoId }, ...gastos];
     const ids = await garantirItens(trx, refs);
     const itens = await travarItens(trx, ids);
@@ -2133,18 +2095,6 @@ export async function produzirPreparo(db: Banco, ator: Ator | null, dados: unkno
       etiquetas: await etiquetasDoMovimento(trx, mov),
     };
   });
-}
-
-/** "n/d" (fração exata da ficha) ou decimal -> fração exata. */
-function fracaoDe(t: string): Fracao {
-  const m = /^(-?\d+)\/(\d+)$/.exec(t);
-  return m ? new Fracao(BigInt(m[1]!), BigInt(m[2]!)) : Fracao.decimal(t);
-}
-
-function somarDias(dia: string, dias: number): string {
-  const [a, m, d] = dia.split("-").map(Number);
-  const dt = new Date(Date.UTC(a!, m! - 1, d! + dias));
-  return dt.toISOString().slice(0, 10);
 }
 
 async function resumoDaProducao(trx: Trx, movimentoId: string, preparoId: number, comValor: boolean): Promise<Omit<ResultadoDaProducao, keyof Lancado | "etiquetas">> {
