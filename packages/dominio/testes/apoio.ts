@@ -589,3 +589,16 @@ export async function sessaoDeTeste(db: Banco, contaId: number): Promise<string>
   await sql`INSERT INTO cliente_sessao (conta_id, resumo, expira_em) VALUES (${contaId}, ${createHash("sha256").update(segredo, "utf8").digest()}, now() + interval '1 day')`.execute(db);
   return segredo;
 }
+
+/** Conta as consultas que passam por este Banco (um plugin do Kysely vê cada consulta antes de ir ao PostgreSQL). */
+export function contadorDeConsultas(db: Banco): { banco: Banco; zerar: () => void; total: () => number } {
+  let n = 0;
+  const banco = db.withPlugin({
+    transformQuery: (a) => {
+      n++;
+      return a.node;
+    },
+    transformResult: async (a) => a.result,
+  });
+  return { banco, zerar: () => void (n = 0), total: () => n };
+}
