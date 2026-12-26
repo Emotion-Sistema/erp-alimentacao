@@ -6,10 +6,10 @@ Atualizado em: 24/12/2026
 - **Fase 2 terminada.** As 44 melhorias e os 16 defeitos aprovados estão na `main`; nada foi publicado. Lista por item, decisões e lições no
   diário `diario/2026-12-26-faxina-fase-2.md`. As "talvez" (45 a 73) não foram aprovadas nem feitas.
 - **Espera o "Publique tudo":** a correção da auditoria do totem sem limite (defeito 1, PR 558) só chega ao ar com ele.
-- **Duas sobras pequenas, depois do PR 559** (ele tem os dois arquivos): em `packages/dominio/src/pedidos.ts`, trocar a última cópia de `validar` pela de
-  `validar.ts` (igual ao PR 561); em `packages/banco/src/papeis-regras.ts`, acertar o comentário do item 7.
+- **Sobra de uma linha, com o outro chat:** o comentário no começo de `packages/banco/src/papeis-regras.ts` cita um teste que não existe
+  (`papeis-permissoes.teste.ts`); o arquivo está nos PRs 567 e 569.
 - Notado e não mexido: a prévia do desconto do Clube na gestão (`momentoDe`, `clube/contas.ts`) usa a hora do aparelho; o valor cobrado é o do servidor.
-- Notado: os PRs 563 e 567 trazem cada um uma migração 0142; o segundo a entrar tem de renumerar.
+- Notado: o PR 563 já entrou com a migração 0142, e o 567 também traz uma 0142: tem de renumerar antes de juntar.
 - **Totem (T3a):** o defeito que impedia ligar a fonte real foi corrigido (PR 562). Antes de ligar, cumprir a lista que está no fim da decisão 0066 ("Para o T3a, da faxina").
 - **PR 567 (desconto e pontos no totem) conflita com o 562 em 5 arquivos.** Ao juntar, todo caminho de cobrar passa pela regra única
   (`apps/totem/fonte/porta-do-pagar.ts`), e os cenários de queda e retomada têm de ser refeitos com ponto GASTO e desconto (a faxina só testou

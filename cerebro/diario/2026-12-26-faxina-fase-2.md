@@ -21,10 +21,10 @@ outro chat não é tocado: o item espera.
 - Item 40: sobrou uma ligação em círculo (loja-pagamento e pix); tirar pediria outro desenho. Item 35: o ganho medido foi pequeno.
 
 ## Onde está cada item (fim, 26/12)
-- **Na `main`, PRs 488 a 562:** as 44 melhorias e os 16 defeitos. Os últimos: 553 (defeito 5, itens 35 e 37), 554 (16, 18, resto do defeito 16),
+- **Na `main`, do PR 488 em diante:** as 44 melhorias e os 16 defeitos. Os últimos: 553 (defeito 5, itens 35 e 37), 554 (16, 18, resto do defeito 16),
   555 (39, 40), 556 (resposta atrasada na mesa), 557 (sobras de 9, 19, 22 e 38), 558 (defeito 1 e item 20), 561 (19, fiscal), 562 (27 e
   defeitos 10 a 14, com os achados baixos da revisão).
-- **Falta uma linha:** `validar` em `pedidos.ts`, que está no PR 559 do outro chat.
+- **Falta uma linha:** o comentário em `papeis-regras.ts` (item 7), que está em PR do outro chat. O `validar` de `pedidos.ts` foi por último, em PR próprio.
 - **Achados no caminho e já consertados:** item que sumia da tela por resposta atrasada (13 telas da gestão e a mesa, PRs 540, 548 e 556); seis
   testes que falhavam por acaso ou conferiam a coisa errada (endereço sorteado, comandas do Clube, Ctrl+C no kit de recuperação, texto do
   worker, "Ligado" da entrega, nome de produto "Sem estoque" no cardápio do totem).
