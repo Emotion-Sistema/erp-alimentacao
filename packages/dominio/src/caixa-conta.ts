@@ -210,13 +210,14 @@ type LidoDaConta = {
 
 /**
  * As linhas da conta: os itens enviados (rodada enviada, com o preço gravado no envio), menos o que foi cancelado depois.
- * O mesmo SELECT para um pedido e para vários (só o filtro dos pedidos muda).
+ * O mesmo SELECT para um pedido e para vários (só o filtro dos pedidos muda). Os cancelamentos são somados item por item
+ * (LATERAL, pelo índice), nunca a tabela inteira da história da loja.
  */
 const COLUNAS_DAS_LINHAS = sql`i.id, pr.nome AS produto, (i.quantidade - coalesce(c.q, 0))::int AS qtd, i.unitario_centavos AS unitario, i.cliente, pr.categoria_id AS categoria`;
 const ORIGEM_DAS_LINHAS = sql`pedido_item i
   JOIN pedido_rodada r ON r.id = i.rodada_id AND r.estado = 'enviada'
   JOIN produto pr ON pr.id = i.produto_id
-  LEFT JOIN (SELECT pedido_item_id, sum(quantidade) AS q FROM pedido_item_cancelamento GROUP BY pedido_item_id) c ON c.pedido_item_id = i.id`;
+  LEFT JOIN LATERAL (SELECT sum(x.quantidade) AS q FROM pedido_item_cancelamento x WHERE x.pedido_item_id = i.id) c ON true`;
 const LINHA_VALE = sql`i.unitario_centavos IS NOT NULL AND i.quantidade - coalesce(c.q, 0) > 0`;
 
 const linhaDaConta = (l: LinhaLida): LinhaDaConta => ({

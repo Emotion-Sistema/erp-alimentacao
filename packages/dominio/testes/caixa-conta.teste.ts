@@ -14,6 +14,7 @@ import {
   abrirPedido,
   aplicarDesconto,
   calcularConta,
+  calcularContas,
   cancelarItemEnviado,
   entrarNaMesa,
   gerarQrDaMesa,
@@ -263,6 +264,27 @@ describe("travas da conta paga e casos de borda (revisão)", () => {
     await receberPagamento(db, caixa, { pedidoId: outro.pedidoId, forma: "pix", valorCentavos: 900, chave: ch() });
     await cancelar(outro.pedidoId, outro.itemIds[1]!);
     expect((await calcularConta(db, outro.pedidoId)).saldoCentavos).toBe(100);
+  });
+
+  it("item sem, com um e com dois cancelamentos: a conta e o painel somam só os do item; o cancelado inteiro sai da conta", async () => {
+    const { pedidoId, itemIds } = await pedidoEnviado([[1000, 3], [700, 4], [500, 6], [900, 2], [300, 1]]);
+    const outro = await pedidoEnviado([[1100, 5]]);
+    for (const [k, quantidade] of [[1, 1], [2, 1], [2, 2], [3, 1], [3, 1]] as const) await cancelar(pedidoId, itemIds[k]!, quantidade);
+    await cancelar(outro.pedidoId, outro.itemIds[0]!, 2);
+    const linhas = (c: Awaited<ReturnType<typeof calcularConta>>) => c.linhas.map((l) => [l.itemId, l.quantidade, l.unitarioCentavos, l.totalCentavos]);
+    const certo = [
+      [itemIds[0], 3, 1000, 3000],
+      [itemIds[1], 3, 700, 2100],
+      [itemIds[2], 3, 500, 1500],
+      [itemIds[4], 1, 300, 300],
+    ];
+    const c = await calcularConta(db, pedidoId);
+    expect(linhas(c)).toEqual(certo);
+    expect(c).toMatchObject({ itensCentavos: 6900, totalCentavos: 6900 });
+    const lote = await calcularContas(db, [outro.pedidoId, pedidoId]);
+    expect(linhas(lote.get(pedidoId)!)).toEqual(certo);
+    expect(linhas(lote.get(outro.pedidoId)!)).toEqual([[outro.itemIds[0], 3, 1100, 3300]]);
+    expect((await painelDeContas(db, caixa)).filter((x) => [pedidoId, outro.pedidoId].includes(x.pedidoId)).map((x) => [x.pedidoId, x.totalCentavos])).toEqual([[pedidoId, 6900], [outro.pedidoId, 3300]]);
   });
 
   it("cancelar ao mesmo tempo que recebe: o saldo nunca fica negativo", async () => {
