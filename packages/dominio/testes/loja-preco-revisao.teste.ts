@@ -7,7 +7,7 @@
  *   não era o total menos a fatura).
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
   contaDaSessao,
@@ -31,7 +31,10 @@ import {
   type Produto,
 } from "../src/index";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "./apoio";
+import { anotarConvenios } from "./apoio-convenios";
 
+/** Desliga os convênios que o teste criou (apoio-convenios). */
+let desligarConvenios: () => Promise<void>;
 let db: Banco;
 let loja: Banco;
 let socio: Ator;
@@ -64,6 +67,7 @@ beforeAll(async () => {
   await abrirSempre(db);
   socio = await atorDoCargo(db, "gerente_geral");
   dono = await atorDoCargo(db, "dono");
+  desligarConvenios = await anotarConvenios(db, dono);
   almoco = (await salvarCategoria(db, socio, { nome: `Almoço Rev ${s}` })).id;
   bebidas = (await salvarCategoria(db, socio, { nome: `Bebidas Rev ${s}` })).id;
   const chapa = (await salvarTipoDeProducao(db, socio, { nome: `Chapa Rev ${s}`, area: "cozinha" })).id;
@@ -74,6 +78,7 @@ beforeAll(async () => {
   cerveja = await salvarProduto(db, socio, { nome: nome("Cerveja"), categoriaId: bebidas, precoCentavos: 1250 });
   suco = await salvarProduto(db, socio, { nome: nome("Suco"), categoriaId: bebidas, precoCentavos: 1000 });
 });
+afterEach(() => desligarConvenios());
 afterAll(async () => {
   await salvarConfigDaLojaOnline(db, socio, { ...REGRAS, pagamentoOnline: false, porcentoDoLivre: 50, porcentoGeralDoLivre: 80 });
   await abrirSempre(db);

@@ -20,12 +20,6 @@ type Trx = Banco;
 
 export const SITUACOES_DE_REPOSICAO = ["saudavel", "repor", "emergencia", "esgotado"] as const;
 export type SituacaoDeReposicao = (typeof SITUACOES_DE_REPOSICAO)[number];
-export const NOME_DA_SITUACAO_DE_REPOSICAO: Readonly<Record<SituacaoDeReposicao, string>> = {
-  saudavel: "Saudável",
-  repor: "Repor",
-  emergencia: "Emergência",
-  esgotado: "Esgotado",
-};
 /** Quanto pior, maior. */
 const GRAVIDADE: Readonly<Record<SituacaoDeReposicao, number>> = { saudavel: 0, repor: 1, emergencia: 2, esgotado: 3 };
 export const gravidade = (s: SituacaoDeReposicao) => GRAVIDADE[s];

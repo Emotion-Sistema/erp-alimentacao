@@ -1,0 +1,108 @@
+/**
+ * A recusa de dados errados existe em dois jeitos, e a diferença é de propósito (faxina, item 19): quase todo o sistema diz
+ * cada mensagem uma vez só (validar.ts); cadastros, embalagens, estoque, reposição e potes repetem a mensagem quando dois
+ * campos têm o mesmo erro. Os textos estão por extenso: são os que a pessoa lê.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { Banco } from "@erp/banco";
+import { z } from "zod";
+import {
+  abrirContagem,
+  cadastrarEmLote,
+  ErroDeRegra,
+  receberPotes,
+  registrarEntrada,
+  salvarFornecedor,
+  salvarGrupoDeAdicionais,
+  salvarModeloDeEmbalagem,
+  salvarProduto,
+  salvarSemanaDaUnidade,
+  type Ator,
+} from "../src/index";
+import { validar as validarRepetindo } from "../src/estoque-esquemas";
+import { validar } from "../src/validar";
+import { atorDoCargo, bancoDeTeste } from "./apoio";
+
+const recusaDe = (fn: () => unknown): { codigo: string; mensagem: string } => {
+  try {
+    fn();
+  } catch (e) {
+    if (e instanceof ErroDeRegra) return { codigo: e.codigo, mensagem: e.message };
+    throw e;
+  }
+  throw new Error("devia ter recusado");
+};
+
+describe("a conferência dos dados", () => {
+  // Três falhas: duas com o mesmo texto e uma diferente no meio.
+  const esquema = z.object({ de: z.string({ error: "Texto inválido." }), quantos: z.number({ error: "Número inválido." }), para: z.string({ error: "Texto inválido." }) });
+  const errados = { de: 1, quantos: "x", para: 2 };
+
+  it("a de todo o sistema diz cada mensagem uma vez, na ordem dos campos", () => {
+    expect(recusaDe(() => validar(esquema, errados))).toEqual({ codigo: "dados_invalidos", mensagem: "Texto inválido. Número inválido." });
+  });
+
+  it("a do estoque e dos potes repete a mensagem de cada campo", () => {
+    expect(recusaDe(() => validarRepetindo(esquema, errados))).toEqual({ codigo: "dados_invalidos", mensagem: "Texto inválido. Número inválido. Texto inválido." });
+  });
+
+  it("dado certo passa e volta como o formato manda (sem espaço em volta, sem campo a mais)", () => {
+    const nome = z.object({ nome: z.string().trim() });
+    for (const conferir of [validar, validarRepetindo]) expect(conferir(nome, { nome: " Ana ", outro: 1 })).toEqual({ nome: "Ana" });
+  });
+});
+
+describe("o texto que a pessoa lê quando dois campos têm o mesmo erro", () => {
+  let db: Banco;
+  let ator: Ator;
+  beforeAll(async () => {
+    db = bancoDeTeste();
+    ator = await atorDoCargo(db, "programador");
+  });
+  afterAll(() => db.destroy());
+
+  type Funcao = (db: Banco, ator: Ator | null, dados: unknown) => Promise<unknown>;
+  const recusa = async (fn: Funcao, dados: unknown) => {
+    const e = await fn(db, ator, dados).then(
+      () => null,
+      (x: unknown) => x,
+    );
+    expect(e).toBeInstanceOf(ErroDeRegra);
+    expect((e as ErroDeRegra).codigo).toBe("dados_invalidos");
+    return (e as ErroDeRegra).message;
+  };
+
+  it.each<[string, Funcao, unknown, string]>([
+    ["adicionais", salvarGrupoDeAdicionais, { itens: [{}, {}] }, "Informe o nome do adicional. Preço do adicional: em centavos, um número inteiro."],
+    ["horários", salvarSemanaDaUnidade, { dias: [{ dia: 1 }, { dia: 2 }] }, "Diga se abre ou não. Mande os 7 dias da semana."],
+    ["contagem do estoque", abrirContagem, { area: "cozinha", itens: [{}, {}] }, "Tipo de contagem: de itens ou inventário. Escolha um ingrediente ou um preparo."],
+    ["produtos", salvarProduto, { gruposAdicionais: ["x", "x"] }, "Grupo de adicionais não encontrado."],
+  ])("%s: cada mensagem uma vez só", async (_, fn, dados, texto) => {
+    expect(await recusa(fn, dados)).toBe(texto);
+  });
+
+  it.each<[string, Funcao, unknown, string]>([
+    [
+      "cadastros (ingredientes em lote)",
+      cadastrarEmLote,
+      [{}, {}],
+      "Informe o nome do ingrediente. Escolha a unidade do estoque: kg, g, L, ml, un ou dz. Escolha a área de estoque. Informe o nome do ingrediente. Escolha a unidade do estoque: kg, g, L, ml, un ou dz. Escolha a área de estoque.",
+    ],
+    ["cadastros (fornecedor)", salvarFornecedor, { nome: "Fornecedor", contato: 5, telefone: 5 }, "Invalid input: expected string, received number Invalid input: expected string, received number"],
+    ["embalagens", salvarModeloDeEmbalagem, { tipo: "saco", id: "x", fornecedorId: "x" }, "Invalid input: expected number, received string Invalid input: expected number, received string"],
+    [
+      "entrada do estoque",
+      registrarEntrada,
+      { itens: [{}, {}] },
+      "Quantidade em formato inválido. Local inválido: em uso ou guardado. Quantidade em formato inválido. Local inválido: em uso ou guardado.",
+    ],
+    [
+      "potes",
+      receberPotes,
+      { chave: "00000000-0000-4000-8000-000000000001", itens: [{ saborId: 0 }, { saborId: 0 }] },
+      "Sabor não encontrado. Quantidade: de 1 a 50 potes. Data em formato inválido (use AAAA-MM-DD). Sabor não encontrado. Quantidade: de 1 a 50 potes. Data em formato inválido (use AAAA-MM-DD).",
+    ],
+  ])("%s: repete, como sempre foi", async (_, fn, dados, texto) => {
+    expect(await recusa(fn, dados)).toBe(texto);
+  });
+});

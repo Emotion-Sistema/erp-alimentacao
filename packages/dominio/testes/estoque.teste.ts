@@ -416,11 +416,13 @@ describe("histórico imutável e repetição", () => {
     expect((await saldo(x)).total).toBe("500");
     // Consumo da E11: o mesmo pedido reenviado não baixa de novo.
     const ck = `pedido-${randomUUID()}`;
-    const c1 = await consumir({ chave: ck, origemTipo: "pedido", origemId: "1", itens: [{ ingredienteId: x, quantidade: "100" }] });
-    const c2 = await consumir({ chave: ck, origemTipo: "pedido", origemId: "1", itens: [{ ingredienteId: x, quantidade: "100" }] });
+    // Um número que nenhum pedido do banco de teste alcança (com "1", o consumo de mentira caía num pedido de verdade).
+    const PEDIDO_DE_MENTIRA = "2000000001";
+    const c1 = await consumir({ chave: ck, origemTipo: "pedido", origemId: PEDIDO_DE_MENTIRA, itens: [{ ingredienteId: x, quantidade: "100" }] });
+    const c2 = await consumir({ chave: ck, origemTipo: "pedido", origemId: PEDIDO_DE_MENTIRA, itens: [{ ingredienteId: x, quantidade: "100" }] });
     expect(c2).toMatchObject({ movimentoId: c1.movimentoId, repetido: true });
     // Reenvio do mesmo pedido por outro aparelho (outro autor): o mesmo consumo, sem baixar de novo.
-    const c3 = await consumir({ chave: ck, origemTipo: "pedido", origemId: "1", itens: [{ ingredienteId: x, quantidade: "100" }] }, cozinheira.usuarioId);
+    const c3 = await consumir({ chave: ck, origemTipo: "pedido", origemId: PEDIDO_DE_MENTIRA, itens: [{ ingredienteId: x, quantidade: "100" }] }, cozinheira.usuarioId);
     expect(c3).toMatchObject({ movimentoId: c1.movimentoId, repetido: true });
     expect((await saldo(x)).total).toBe("400");
     // Área inexistente e quantidade zero são recusadas.

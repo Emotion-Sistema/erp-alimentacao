@@ -24,8 +24,12 @@ export const NOME_DO_TIPO_DE_LINHA: Readonly<Record<TipoDeLinha, string>> = {
 export const ORIGENS_DO_LANCAMENTO = ["caixa_fechamento", "sorveteria_dia"] as const;
 export type OrigemDoLancamento = (typeof ORIGENS_DO_LANCAMENTO)[number];
 
-/** Canal da venda: os do Histórico e do Relatório de vendas (e a sorveteria, na outra parte da E21). */
-export type CanalDoLancamento = CanalDoHistorico | "sorveteria";
+/**
+ * Canal da venda: os do Histórico e do Relatório de vendas (e a sorveteria, na outra parte da E21). Sem o totem: o
+ * lançamento vem do fechamento do caixa, e o totem recebe pelo provedor, sem caixa (decisão 0066, item 10: os pagamentos
+ * sem caixa, do online e do totem, entram no financeiro no PR T6).
+ */
+export type CanalDoLancamento = Exclude<CanalDoHistorico, "totem"> | "sorveteria";
 export const NOME_DO_CANAL_DO_LANCAMENTO: Readonly<Record<CanalDoLancamento, string>> = {
   mesa: "Mesa",
   balcao: "Balcão",

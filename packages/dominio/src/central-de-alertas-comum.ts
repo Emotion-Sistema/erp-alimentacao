@@ -124,6 +124,8 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   "loja_online.devolucao_falhou": { icone: "dinheiro", titulo: "Devolução online com falha", comoSai: "mao", destinos: [DEVOLUCOES] },
   // Cartão da loja online sem confirmação nem recusa da operadora até o prazo (revisão da parte 2): conferir no painel.
   "loja_online.cartao_sem_confirmacao": { icone: "dinheiro", titulo: "Cartão online sem confirmação", comoSai: "mao", destinos: [] },
+  // Pix online (ou do totem) encerrado e o banco não respondeu até o fim da janela (faxina, defeito 8): conferir no banco.
+  "loja_online.pix_sem_confirmacao": { icone: "dinheiro", titulo: "Pix não conferido", comoSai: "mao", destinos: [] },
   // Muitos códigos de funcionário errados na loja online (decisão 0061, revisão): o limite total foi atingido e ninguém
   // liga o desconto por até 15 minutos. Só avisa (pode ser um ataque à loja).
   "loja_online.codigo_limite_total": { icone: "escudo", titulo: "Muitos códigos errados na loja online", comoSai: "mao", destinos: [] },

@@ -97,6 +97,8 @@ export const MINUTOS_DO_AGRUPAMENTO_DO_BLOQUEIO = 24 * 60;
 
 /** Operação do aviso de login bloqueado (sem autor: quem errou a senha não entrou). */
 export const OPERACAO_LOGIN_BLOQUEADO = "login_bloqueado";
+/** Tentativas de fora dos aparelhos conhecidos trancadas para um login (Portão 3, A1). */
+export const OPERACAO_LOGIN_BLOQUEADO_DE_FORA = "login_bloqueado_de_fora";
 
 const quandoDoAviso = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" });
 const nomeDoCargo = (c: string | null | undefined) => (c && c in NOME_DO_CARGO ? NOME_DO_CARGO[c as Cargo] : (c ?? "sem cargo"));
@@ -244,7 +246,7 @@ async function avisarRecusaAosSocios(db: Banco, quem: Ator, ev: EventoDoSocio): 
  * bloqueios seguintes entram nele ("bloqueado 5 vezes desde..."); visto, o próximo bloqueio abre outro. Pela conexão
  * comum, numa transação própria, depois de gravado o bloqueio. Para os outros cargos, nada.
  */
-export async function avisarBloqueioDoLogin(db: Banco, usuarioId: number, minutosDoBloqueio: number): Promise<void> {
+export async function avisarBloqueioDoLogin(db: Banco, usuarioId: number, minutosDoBloqueio: number, de: "aparelho" | "fora" = "aparelho"): Promise<void> {
   await db.transaction().execute(async (trx) => {
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`aviso_do_socio:bloqueio:${usuarioId}`}))`.execute(trx);
     const cargos = await sql<{ perfil_codigo: string }>`
@@ -255,12 +257,58 @@ export async function avisarBloqueioDoLogin(db: Banco, usuarioId: number, minuto
     if (!alvo) return;
     const cargo = cargos.rows.some((c) => c.perfil_codigo === "dono") ? "dono" : "programador";
     const quando = new Date();
+    // De fora (Portão 3): quem errou não estava num aparelho conhecido; só a porta de fora fica trancada para a pessoa.
     const texto =
-      `Sócio investidor: o login de ${alvo}, com o cargo de ${nomeDoCargo(cargo)}, foi bloqueado por ${minutosDoBloqueio} minutos depois de 5 senhas ` +
-      `erradas seguidas, em ${quandoDoAviso.format(quando)}. Se não foi ele, alguém está tentando a senha ou mantendo a conta bloqueada; o endereço de ` +
-      `quem tentou fica na auditoria. ${SE_NAO_RECONHECE}`;
-    const dados = { operacao: OPERACAO_LOGIN_BLOQUEADO, alvoId: usuarioId, autorId: null, cargoDoAutor: null, cargo, recusada: true, quando: quando.toISOString() };
-    await entregarAgrupado(trx, { texto, dados }, { operacao: OPERACAO_LOGIN_BLOQUEADO, autorId: null, alvoId: usuarioId }, MINUTOS_DO_AGRUPAMENTO_DO_BLOQUEIO);
+      de === "fora"
+        ? `Sócio investidor: alguém fora dos aparelhos conhecidos errou a senha de ${alvo}, com o cargo de ${nomeDoCargo(cargo)}, ` +
+          `muitas vezes seguidas (até ${quandoDoAviso.format(quando)}), e as tentativas de fora para esse login estão trancadas por um tempo. Nos ` +
+          `aparelhos onde ele já entrou, o login continua funcionando. Se não foi ele, alguém está tentando a senha; o endereço de quem tentou fica ` +
+          `na auditoria. ${SE_NAO_RECONHECE}`
+        : `Sócio investidor: o login de ${alvo}, com o cargo de ${nomeDoCargo(cargo)}, foi bloqueado por ${minutosDoBloqueio} minutos depois de 5 senhas ` +
+          `erradas seguidas, em ${quandoDoAviso.format(quando)}. Se não foi ele, alguém está tentando a senha ou mantendo a conta bloqueada; o endereço de ` +
+          `quem tentou fica na auditoria. ${SE_NAO_RECONHECE}`;
+    // De fora tem a sua própria chave de agrupamento: não entra no aviso de um bloqueio do aparelho (outro texto).
+    const operacao = de === "fora" ? OPERACAO_LOGIN_BLOQUEADO_DE_FORA : OPERACAO_LOGIN_BLOQUEADO;
+    const dados = { operacao, alvoId: usuarioId, autorId: null, cargoDoAutor: null, cargo, recusada: true, quando: quando.toISOString() };
+    await entregarAgrupado(trx, { texto, dados }, { operacao, autorId: null, alvoId: usuarioId }, MINUTOS_DO_AGRUPAMENTO_DO_BLOQUEIO);
+  });
+}
+
+/** Operação do aviso de segundo fator bloqueado (sem autor: quem errou o código não terminou de entrar). */
+export const OPERACAO_SEGUNDO_FATOR_BLOQUEADO = "segundo_fator_bloqueado";
+/** O teto do dia do segundo fator (Portão 3, M5). */
+export const OPERACAO_SEGUNDO_FATOR_TETO_DO_DIA = "segundo_fator_teto_do_dia";
+
+/**
+ * Aviso urgente de SEGUNDO FATOR bloqueado (Portão 3, M5): quem erra o código do aplicativo autenticador já acertou a senha,
+ * então a senha da pessoa pode ter vazado. Vai aos sócios investidores e à própria pessoa, qualquer que seja o cargo (só os
+ * cargos de confiança usam o segundo fator). `motivo`: "bloqueio" (5 códigos errados, 15 minutos) ou "teto_do_dia" (o
+ * teto do dia: só amanhã ou depois que um sócio zerar o segundo fator). Agrupado como o login bloqueado (24 h enquanto
+ * não visto). Pela conexão comum, numa transação própria, depois de gravado o bloqueio.
+ */
+export async function avisarBloqueioDoSegundoFator(db: Banco, usuarioId: number, motivo: "bloqueio" | "teto_do_dia", numeros: { minutos: number; erros: number }): Promise<void> {
+  await db.transaction().execute(async (trx) => {
+    await sql`SELECT pg_advisory_xact_lock(hashtext(${`aviso_do_socio:segundo_fator:${usuarioId}`}))`.execute(trx);
+    const cargos = (
+      await sql<{ perfil_codigo: string }>`
+        SELECT DISTINCT perfil_codigo FROM usuario_perfil WHERE usuario_id = ${usuarioId} AND removido_em IS NULL ORDER BY perfil_codigo`.execute(trx)
+    ).rows.map((c) => c.perfil_codigo);
+    const alvo = await nomeDoAlvo(trx, usuarioId);
+    if (!alvo) return;
+    const cargo = cargos.includes("dono") ? "dono" : (cargos[0] ?? null);
+    const quando = new Date();
+    const oQue =
+      motivo === "bloqueio"
+        ? `foi bloqueado por ${numeros.minutos} minutos depois de 5 códigos errados seguidos`
+        : `chegou a ${numeros.erros} códigos errados hoje e ficou bloqueado até amanhã (ou até um sócio zerar o segundo fator dele)`;
+    const texto =
+      `Sócio investidor: o segundo fator (o código do aplicativo autenticador) de ${alvo}${cargo ? `, com o cargo de ${nomeDoCargo(cargo)},` : ""} ${oQue}, ` +
+      `em ${quandoDoAviso.format(quando)}. Quem digita o código já acertou a senha: se não foi ele, a senha dele vazou e precisa ser trocada agora; o ` +
+      `endereço de quem tentou fica na auditoria. ${SE_NAO_RECONHECE}`;
+    // O teto do dia tem a sua própria chave: não some como mais uma repetição dentro do aviso dos bloqueios de 15 minutos.
+    const operacao = motivo === "teto_do_dia" ? OPERACAO_SEGUNDO_FATOR_TETO_DO_DIA : OPERACAO_SEGUNDO_FATOR_BLOQUEADO;
+    const dados = { operacao, alvoId: usuarioId, autorId: null, cargoDoAutor: null, cargo, recusada: true, motivo, quando: quando.toISOString() };
+    await entregarAgrupado(trx, { texto, dados }, { operacao, autorId: null, alvoId: usuarioId }, MINUTOS_DO_AGRUPAMENTO_DO_BLOQUEIO);
   });
 }
 
@@ -289,6 +337,8 @@ export async function zerarSegundoFatorPeloServidor(db: Banco, login: string): P
       .set({ totp_segredo: null, totp_pendente: null, totp_ultimo_passo: null, totp_erros: 0, totp_bloqueado_ate: null })
       .where("id", "=", u.id)
       .execute();
+    // O teto do dia do segundo fator (Portão 3, M5) também volta a zero.
+    await sql`DELETE FROM limite_tentativa WHERE chave = ${`2f:dia:${u.id}`}`.execute(trx);
     await trx.updateTable("sessao").set({ revogada_em: new Date() }).where("usuario_id", "=", u.id).where("revogada_em", "is", null).execute();
     await auditar(trx, {
       usuarioId: null,

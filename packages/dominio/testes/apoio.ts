@@ -134,6 +134,16 @@ export async function atorDoCargo(db: Banco, cargo: string, login = cargo.replac
 }
 
 /**
+ * Dá mais um cargo direto no banco, por fora do `darCargo`: o DADO ANTIGO de antes de 26/12/2026, quando o contador ainda
+ * podia ter outro cargo junto (hoje o `darCargo` recusa; decisão 0041, item 9). Os gatilhos do banco rodam (a chave do
+ * desconto). Mesma unidade do primeiro cargo da pessoa; `por` é o autor gravado.
+ */
+export async function cargoDeDadoAntigo(db: Banco, usuarioId: number, cargo: string, por: number): Promise<void> {
+  await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id, criado_por)
+    SELECT ${usuarioId}, ${cargo}, unidade_id, ${por} FROM usuario_perfil WHERE usuario_id = ${usuarioId} ORDER BY criado_em LIMIT 1`.execute(db);
+}
+
+/**
  * Mexe nos turnos da unidade de teste sem atrapalhar outro arquivo que roda junto: um arquivo por vez
  * (trava consultiva numa conexão própria). `fn` muda os turnos e os devolve como estavam.
  */

@@ -27,7 +27,7 @@ import {
   type PagamentoDaConta,
 } from "@erp/dominio/caixa";
 import { centavosDoTexto } from "@erp/dominio/produtos";
-import { QUEM_TEM_SEGUNDO_FATOR } from "@erp/dominio/permissoes";
+import { QUEM_DIGITA_O_CODIGO_NA_CONTA, QUEM_DIGITA_O_CODIGO_NO_DESCONTO } from "@erp/dominio/permissoes";
 import type { CobrancaPix, PixNoCaixa } from "@erp/dominio/pix";
 import { NOME_DA_SITUACAO_DA_NOTA, SELO_DA_SITUACAO_DA_NOTA } from "@erp/dominio/fiscal";
 import { NOME_DA_IDENTIFICACAO, type ConvenioNoCaixa } from "@erp/dominio/convenios";
@@ -347,6 +347,8 @@ function FormularioDeReceber({
   const [comprovante, setComprovante] = useState("");
   const [funcLogin, setFuncLogin] = useState("");
   const [funcSenha, setFuncSenha] = useState("");
+  /** Decisão 0041, item 9: o financeiro digita também o código do celular (a senha sozinha não basta). */
+  const [funcCodigo, setFuncCodigo] = useState("");
   const [erro, setErro] = useState("");
   const [gravando, setGravando] = useState(false);
   const [chave, setChave] = useState(() => novaChave("caixa-receber"));
@@ -370,10 +372,11 @@ function FormularioDeReceber({
       ...(forma === "dinheiro" ? { recebidoCentavos: rec } : {}),
       ...(maquininha ? { bandeira, comprovante: comprovante.trim() } : {}),
       ...(pagador ? { pagador } : {}),
-      ...(forma === "conta_funcionario" ? { funcionario: { login: funcLogin, senha: funcSenha } } : {}),
+      ...(forma === "conta_funcionario" ? { funcionario: { login: funcLogin, senha: funcSenha, ...(funcCodigo.trim() ? { codigo: funcCodigo.trim() } : {}) } } : {}),
       chave,
     });
     setFuncSenha("");
+    setFuncCodigo("");
     setGravando(false);
     // Chave nova só quando o servidor respondeu (gravou ou recusou pela regra). Sem resposta ou erro do
     // servidor, a próxima tentativa usa a mesma chave: se ele tinha gravado, não cobra de novo.
@@ -525,6 +528,17 @@ function FormularioDeReceber({
           <legend>O funcionário se identifica (o valor vai para a conta dele)</legend>
           <Campo rotulo="Usuário do funcionário" explicacao="O próprio funcionário digita, na sua frente." exemplo="maria.atendente" autoComplete="off" required value={funcLogin} onChange={(e) => setFuncLogin(e.target.value)} data-testid="login-funcionario" />
           <Campo rotulo="Senha do funcionário" explicacao="A senha não fica guardada neste aparelho." exemplo="A senha de entrar no sistema." type="password" autoComplete="off" required value={funcSenha} onChange={(e) => setFuncSenha(e.target.value)} data-testid="senha-funcionario" />
+          <Campo
+            rotulo={`Código do celular (só ${QUEM_DIGITA_O_CODIGO_NA_CONTA})`}
+            explicacao="Os 6 números do aplicativo autenticador da pessoa. Os outros cargos deixam em branco. O contador externo não tem conta de funcionário."
+            exemplo="482913"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={6}
+            value={funcCodigo}
+            onChange={(e) => setFuncCodigo(e.target.value.replace(/\D/g, ""))}
+            data-testid="codigo-autenticador-conta"
+          />
         </fieldset>
       )}
       <NoRodape erro={erro}>
@@ -924,8 +938,8 @@ function FormularioDeDesconto({ conta, aoMudar, aoVoltar }: { conta: ContaNoCaix
           <Campo rotulo="Usuário do funcionário" explicacao="Ninguém aplica na própria compra: outro caixa lança." exemplo="maria.atendente" autoComplete="off" required value={login} onChange={(e) => setLogin(e.target.value)} data-testid="login-autoriza" />
           <Campo rotulo="Senha do funcionário" explicacao="A senha não fica guardada neste aparelho." exemplo="A senha de entrar no sistema." type="password" autoComplete="off" required value={senha} onChange={(e) => setSenha(e.target.value)} data-testid="senha-autoriza" />
           <Campo
-            rotulo="Código do autenticador (só quem entra com o código do celular)"
-            explicacao={`Os 6 números do aplicativo autenticador da pessoa (${QUEM_TEM_SEGUNDO_FATOR}). Os outros cargos deixam em branco. Quem tem o desconto é a gerência que escolhe, no cadastro de funcionários.`}
+            rotulo="Código do celular (só quem entra com ele)"
+            explicacao={`Os 6 números do aplicativo autenticador da pessoa (${QUEM_DIGITA_O_CODIGO_NO_DESCONTO}). Os outros cargos deixam em branco. Quem tem o desconto é a gerência que escolhe, no cadastro de funcionários. O contador externo não tem desconto.`}
             exemplo="482913"
             inputMode="numeric"
             autoComplete="one-time-code"

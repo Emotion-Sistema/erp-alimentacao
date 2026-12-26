@@ -23,6 +23,7 @@ import {
   type Tamanho,
 } from "./produtos-comum";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 export * from "./produtos-comum";
 
@@ -138,16 +139,6 @@ const esquemaProduto = z.object(
   { error: "Dados do produto em formato inválido." },
 );
 
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const p = esquema.safeParse(dados);
-  if (!p.success)
-    throw new ErroDeRegra(
-      "dados_invalidos",
-      [...new Set(p.error.issues.map((i) => i.message))].join(" "),
-    );
-  return p.data;
-}
-
 const colunas = [
   "id",
   "nome",
@@ -251,13 +242,6 @@ export async function produtosPorIds(db: Banco, ids: number[]): Promise<Produto[
   const validos = ids.filter((i) => Number.isSafeInteger(i) && i > 0 && i <= MAIOR_ID);
   if (!validos.length) return [];
   return comExtras(db, await db.selectFrom("produto").select(colunas).where("id", "in", validos).execute());
-}
-
-/** Um produto com tamanhos e grupos (sem conferir permissão: uso interno, ex.: preço do item). */
-export async function produtoPorId(db: Banco, id: number): Promise<Produto | undefined> {
-  if (!Number.isSafeInteger(id) || id <= 0 || id > MAIOR_ID) return undefined;
-  const linha = await db.selectFrom("produto").select(colunas).where("id", "=", id).executeTakeFirst();
-  return linha ? (await comExtras(db, [linha]))[0] : undefined;
 }
 
 /**
