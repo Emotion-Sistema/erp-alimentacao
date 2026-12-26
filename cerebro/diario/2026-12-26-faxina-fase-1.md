@@ -21,8 +21,8 @@ Levantamento por áreas, sem mudar arquivo do sistema, com relatório numerado p
 - Antes do primeiro Pix de verdade: defeitos 8 e 9 (Pix pago que some). Antes de ligar a fonte real do totem (T3a): 10 a 14.
 
 ## O que deu errado ou surpreendeu
-- O apelido `opus` num chat aberto no Opus 5.6 roda o 5.6 (conferido no registro dos 8: `requestedModel` = `claude-opus-5-6`). Não há
-  como pedir o 5.5 dali. Não conferi o registro do revisor.
+- O apelido `opus` num chat aberto no Opus 5.6 roda o 5.6 (conferido no registro dos 8 e do revisor: `requestedModel` = `claude-opus-5-6`). Não há
+  como pedir o 5.5 dali.
 - O clone da sessão vem com 50 commits: para "arquivos mais mexidos" é preciso `git fetch --unshallow`.
 
 ## 👉 Ficou para o responsável
