@@ -37,6 +37,10 @@ import {
 } from "./contexto";
 import { useEscala } from "./escala";
 import { Icone } from "./icones";
+import { useInatividade } from "./partes/inatividade";
+import { useRede } from "./partes/rede";
+import { useRevisao } from "./partes/revisao";
+import { CONSULTA_DO_PAGAMENTO_MS, CONSULTA_DO_QR_MS, ESPERAR_A_DE_ANTES_MS, FIM_DO_PAGAMENTO, RETOMAR_DE_NOVO_MS, semRede, VIGIA_DA_CONFIRMACAO_MS, VIGIA_DA_CONTA_MS, VOLTA_AO_DESCANSO_MS } from "./partes/tempos";
 import { TelaCardapio } from "./telas/Cardapio";
 import { TelaDescanso } from "./telas/Descanso";
 import { TelaInicio } from "./telas/Inicio";
@@ -49,39 +53,6 @@ import { TelaCancelado, TelaDevolucao, TelaSemRede } from "./telas/Problemas";
 import { TelaProduto } from "./telas/Produto";
 import { TelaPronto } from "./telas/Pronto";
 
-/** H8: aviso aos 75 s sem toque; o pedido é apagado 15 s depois (90 s). */
-export const AVISO_DE_INATIVIDADE_MS = 75_000;
-/**
- * Telas sem contagem de inatividade: descanso, confirmado, fora do ar e cancelado (como no protótipo) e a tela do Pix
- * (H36, responsável 25/12/2026: quem está pagando no app do banco não perde o pedido; a tela espera os 15 min do
- * próprio Pix, com "Cancelar pedido" sempre à mão).
- */
-const SEM_INATIVIDADE = new Set<Tela>(["descanso", "pronto", "semrede", "cancelado", "pix"]);
-/** O fim de quem pagou: a senha ou a devolução. Nada tira esta tela antes da hora, nem a internet cair. */
-const FIM_DO_PAGAMENTO = new Set<Tela>(["pronto", "devolucao"]);
-/** Fora do ar, menos para quem está vendo a senha ou a devolução. */
-const semRede = (t: Tela): Tela => (FIM_DO_PAGAMENTO.has(t) ? t : "semrede");
-/** Confirmado e cancelado voltam sozinhos ao descanso em 20 s. */
-export const VOLTA_AO_DESCANSO_MS = 20_000;
-/** De quanto em quanto tempo a tela pergunta à fonte se o Pix foi pago. */
-const CONSULTA_DO_PAGAMENTO_MS = 2_000;
-/** Conta do app (PR T3b): enquanto o QR aparece, pergunta a cada 2 s se o celular conectou; conectada, a cada 5 s (o celular
- * pode desconectar, o totem pode ser revogado). */
-const CONSULTA_DO_QR_MS = 2_000;
-const VIGIA_DA_CONTA_MS = 5_000;
-/** PR T3b parte 2b: enquanto a tela mostra os 2 números, pergunta se o celular já confirmou. */
-const VIGIA_DA_CONFIRMACAO_MS = 2_000;
-/** A cobrança de antes que não deu para resolver: tenta de novo logo, com espaço crescente; depois, a cada 30 s. */
-const RETOMAR_DE_NOVO_MS = [5_000, 10_000, 20_000, 30_000];
-/** Pagando, com a cobrança de antes paga e sem confirmar: de quanto em quanto tempo passa pela porta de novo. */
-const ESPERAR_A_DE_ANTES_MS = 5_000;
-/** Fora do ar (loja fechada, servidor ou rede): de quanto em quanto tempo tenta voltar sozinho (DF4). */
-const TENTAR_VOLTAR_MS = 15_000;
-/** Descanso parado: de quanto em quanto tempo lê de novo o turno, o cardápio e se a loja está aberta (DF5). */
-const ATUALIZAR_O_DESCANSO_MS = 120_000;
-/** Revisão que falhou: "muitos toques" espera mais; sem resposta ou erro do servidor, 3 vezes seguidas e aí é fora do ar. */
-const REVISAR_DE_NOVO_MS = { muitosToques: 10_000, semResposta: 3_000 } as const;
-const FALHAS_DA_REVISAO = 3;
 const QR_FECHADO: CartaoDoApp = { estado: "fechado" };
 const ACESS_DESLIGADA: Acessibilidade = { letra: false, contraste: false, alcance: false };
 
@@ -399,45 +370,7 @@ export function Totem() {
     return () => window.clearInterval(t);
   }, [esperandoADeAntes, tela]);
 
-  // Parado no descanso, o turno e o cardápio não envelhecem (DF5).
-  useEffect(() => {
-    if (!fonte || tela !== "descanso") return;
-    const t = window.setInterval(() => void carregar(fonte, { soNoDescanso: true }), ATUALIZAR_O_DESCANSO_MS);
-    return () => window.clearInterval(t);
-  }, [fonte, tela, carregar]);
-
-  // Fora do ar: tenta de novo sozinho, sem ninguém reiniciar o totem (DF4). Com um Pix aberto, quem traz de volta é a consulta
-  // do pagamento.
-  useEffect(() => {
-    if (!fonte || tela !== "semrede") return;
-    const t = window.setInterval(async () => {
-      if (cobrancaRef.current || navigator.onLine === false) return;
-      const s = await fonte.situacao().catch(() => null);
-      if (s?.noAr && telaRef.current === "semrede" && !cobrancaRef.current) voltarAoDescanso();
-    }, TENTAR_VOLTAR_MS);
-    return () => window.clearInterval(t);
-  }, [fonte, tela, voltarAoDescanso]);
-
-  // O totem abriu (ou reabriu): nenhuma conta fica ligada de antes (H16).
-  useEffect(() => {
-    if (fonte) void fonte.desconectarConta("reinicio").catch(() => undefined);
-  }, [fonte]);
-
-  // H6: sem internet não vende. Volta sozinho quando a rede voltar. Com um Pix aberto (DF2), não zera: a consulta do pagamento,
-  // logo abaixo, volta para a tela certa (a senha, o Pix ou o vencido).
-  useEffect(() => {
-    // A senha ou a devolução na tela: fica, e a volta ao descanso segue a conta dela (sem rede, daí vai ao fora do ar).
-    const caiu = () => setTela(semRede);
-    const voltou = () => {
-      if (!cobrancaRef.current && !FIM_DO_PAGAMENTO.has(telaRef.current)) voltarAoDescanso();
-    };
-    window.addEventListener("offline", caiu);
-    window.addEventListener("online", voltou);
-    return () => {
-      window.removeEventListener("offline", caiu);
-      window.removeEventListener("online", voltou);
-    };
-  }, [voltarAoDescanso]);
+  useRede({ fonte, tela, telaRef, setTela, cobrancaRef, carregar, voltarAoDescanso });
 
   // Revisão do pedido pela fonte (o servidor confere preço, horário e o que está à venda).
   const pedido = useMemo<PedidoDoTotem>(
@@ -479,66 +412,11 @@ export function Totem() {
     }, VIGIA_DA_CONFIRMACAO_MS);
     return () => window.clearInterval(id);
   }, [fonte, esperandoCelular]);
-  // A conta que entra ou sai muda os pontos do pedido (PR T3b parte 2a): revisa de novo.
-  const temConta = conta !== null;
   const pedidoRef = useRef(pedido);
   pedidoRef.current = pedido;
-  useEffect(() => {
-    setAvisoDaRevisao(null);
-    if (!fonte || !pedido.itens.length) return setRevisao(null);
-    let valendo = true;
-    let falhas = 0;
-    let espera: number | undefined;
-    const revisar = async () => {
-      try {
-        const r = await fonte.revisar(pedido);
-        if (!valendo) return;
-        setRevisao(r);
-        setAvisoDaRevisao(null);
-      } catch (e) {
-        if (!valendo) return;
-        const status = e instanceof ErroDoServidor ? e.status : 0;
-        const muitosToques = status === 429;
-        // Sem revisão não há total: nada segue para o pagamento.
-        setRevisao(null);
-        if (status === 401 || status === 403) return setTela(semRede);
-        // O servidor recusou este pedido: tentar de novo dá na mesma; a frase dele diz o motivo.
-        if (status >= 400 && status < 500 && !muitosToques) return setAvisoDaRevisao((e as Error).message);
-        if (!muitosToques && ++falhas >= FALHAS_DA_REVISAO) return setTela(semRede);
-        setAvisoDaRevisao(muitosToques ? "Muitos toques seguidos. Espere um pouco: seu pedido está guardado." : "Estamos conferindo seu pedido. Um instante.");
-        espera = window.setTimeout(revisar, muitosToques ? REVISAR_DE_NOVO_MS.muitosToques : REVISAR_DE_NOVO_MS.semResposta);
-      }
-    };
-    void revisar();
-    return () => {
-      valendo = false;
-      window.clearTimeout(espera);
-    };
-  }, [fonte, pedido, temConta]);
+  useRevisao({ fonte, pedido, temConta: conta !== null, setRevisao, setAvisoDaRevisao, setTela });
 
-  // H8: inatividade. Qualquer toque recomeça a conta.
-  useEffect(() => {
-    if (!fonte || SEM_INATIVIDADE.has(tela) || janela === "inativo") return;
-    let t = window.setTimeout(() => setJanela("inativo"), AVISO_DE_INATIVIDADE_MS);
-    const tocar = () => {
-      window.clearTimeout(t);
-      t = window.setTimeout(() => setJanela("inativo"), AVISO_DE_INATIVIDADE_MS);
-    };
-    window.addEventListener("pointerdown", tocar);
-    window.addEventListener("keydown", tocar);
-    return () => {
-      window.clearTimeout(t);
-      window.removeEventListener("pointerdown", tocar);
-      window.removeEventListener("keydown", tocar);
-    };
-  }, [fonte, tela, janela]);
-
-  // Confirmado e cancelado: voltam ao descanso em 20 s.
-  useEffect(() => {
-    if (tela !== "pronto" && tela !== "cancelado") return;
-    const t = window.setTimeout(() => voltarAoDescanso(), VOLTA_AO_DESCANSO_MS);
-    return () => window.clearTimeout(t);
-  }, [tela, voltarAoDescanso]);
+  useInatividade({ fonte, tela, janela, setJanela, voltarAoDescanso });
 
   // Pix: só a fonte (o provedor, na real) diz que foi pago. Nunca a tela. Pergunta enquanto houver cobrança aberta, mesmo que
   // o cliente tenha saído da tela do Pix (ex.: tocou em "Tenho o app"): quem pagou sempre vê a senha.
