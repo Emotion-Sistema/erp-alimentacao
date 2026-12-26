@@ -5,8 +5,6 @@
  */
 
 /* ---------- abas e filtros ---------- */
-.fichas__filtros { display: flex; flex-wrap: wrap; gap: var(--espaco-3) var(--espaco-5); min-width: 0; }
-.fichas__filtros > .erp-campo { flex: 1 1 14rem; min-width: 0; margin: 0; }
 .fichas__voltar { margin: 0; }
 /* "Todas as fichas": volta discreta (sem laranja; o único laranja da tela é o botão principal). */
 .fichas__voltar a {
@@ -22,7 +20,6 @@
 }
 
 /* ---------- cartão e custo ---------- */
-.fichas-cartao .hor-cat__nome a { color: inherit; overflow-wrap: anywhere; }
 .fichas-custo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-1) var(--espaco-2); margin: 0; font-variant-numeric: tabular-nums; }
 .fichas-custo__rotulo { font-size: var(--texto-pequeno); color: var(--cor-texto-suave); }
 .fichas-custo__valor { font-weight: var(--peso-forte); color: var(--cor-preco); }

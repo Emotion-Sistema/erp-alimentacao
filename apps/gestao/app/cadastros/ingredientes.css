@@ -2,20 +2,7 @@
    Só variáveis do tema (packages/interface/src/tema.css); fundo sempre claro. */
 
 /* ---------- cabeçalho da lista ---------- */
-.ingredientes__topo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--espaco-3); margin-bottom: var(--espaco-4); }
-.ingredientes__topo h1 { margin: 0; }
-.ingredientes__acoes { display: flex; flex-wrap: wrap; gap: var(--espaco-2); }
 .ingredientes__adicionar { display: inline-flex; align-items: center; justify-content: center; gap: var(--espaco-2); font-weight: var(--peso-forte); }
-.ingredientes__topo + [aria-live] .erp-aviso { margin-top: 0; }
-.ingredientes__realce > article {
-  outline: 3px solid var(--cor-primaria); outline-offset: 2px;
-  background: color-mix(in srgb, var(--cor-ouro) 22%, var(--cor-cartao));
-  animation: ingredientes-brilho 1.2s ease-out 1;
-}
-@keyframes ingredientes-brilho {
-  from { background: color-mix(in srgb, var(--cor-ouro) 60%, var(--cor-cartao)); }
-  to { background: color-mix(in srgb, var(--cor-ouro) 22%, var(--cor-cartao)); }
-}
 /* Código da etiqueta (ideia nº 16): discreto ao lado do nome, e o campo sempre em maiúsculas. */
 .ingredientes__codigo { font-size: var(--texto-pequeno); font-weight: normal; color: var(--cor-texto-suave); letter-spacing: 0.04em; white-space: nowrap; }
 .cadastros__codigo-etiqueta { text-transform: uppercase; letter-spacing: 0.06em; max-width: 9rem; }
@@ -24,13 +11,6 @@
 .ingredientes__form .erp-aviso { margin: 0; }
 
 /* A janela (gaveta) mudou para ../janela.css, carregada no layout raiz (conferência final da decisão 0042). */
-@media (max-width: 40rem) {
-  .ingredientes__acoes { flex: 1 1 100%; }
-  .ingredientes__acoes > * { flex: 1 1 100%; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .ingredientes__realce > article { animation: none; }
-}
 
 /* Posição na lista (PosicaoNaLista.tsx): a lista de como vai ficar, com o item destacado. */
 .posicao__titulo { margin: var(--espaco-2) 0 var(--espaco-1); font-size: 0.75rem; font-weight: var(--peso-forte); letter-spacing: 0.08em; text-transform: uppercase; color: var(--cor-texto-suave); }
