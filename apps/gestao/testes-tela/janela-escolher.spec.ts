@@ -50,10 +50,11 @@ const json = (rota: Route, corpo: unknown) => rota.fulfill({ contentType: "appli
 
 async function abrirNoCardapio(page: Page) {
   const enviados: unknown[] = [];
-  const loja = { aberta: true, cheia: false, texto: "Aberto", pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, aceitaEntrega: true, aceitaRetirada: true, pagamentoOnline: false, avisoPagamento: "", formas: [], simulacao: false, cartaoPedeCodigo: false };
+  let leituras = 0;
+  const loja = { aberta: true, cheia: false, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, aceitaEntrega: true, aceitaRetirada: true, pagamentoOnline: false, avisoPagamento: "", formas: [], simulacao: false, cartaoPedeCodigo: false };
   await page.route("**/api/loja/**", async (rota) => {
     const caminho = new URL(rota.request().url()).pathname;
-    if (caminho === "/api/loja/cardapio") return json(rota, { loja, bairros: [], itens: [{ ...PRODUTO, foto: null, alergenicos: { conferido: true, contem: [], tracos: [], opcionais: [] } }] });
+    if (caminho === "/api/loja/cardapio") return json(rota, { loja: { ...loja, texto: `Leitura ${++leituras}` }, bairros: [], itens: [{ ...PRODUTO, foto: null, alergenicos: { conferido: true, contem: [], tracos: [], opcionais: [] } }] });
     if (caminho === "/api/loja/conta") return json(rota, { conta: null, entrarDisponivel: false });
     // A revisão recebe o item como a janela montou; a resposta não importa aqui.
     enviados.push((rota.request().postDataJSON() as { itens: unknown[] }).itens[0]);
@@ -65,9 +66,10 @@ async function abrirNoCardapio(page: Page) {
 
 async function abrirNaMesa(page: Page) {
   const enviados: unknown[] = [];
-  const mesa = { mesa: "Mesa 7", aberta: true, eu: { numero: 1, rotulo: "Pessoa 1", encerrou: false, chamou: null }, cardapio: [PRODUTO], naComanda: [], naCozinha: [], previsoes: [], servicoPorcento: 0, totalDaMesaCentavos: 0, meuTotalCentavos: 0, clube: null };
+  let leituras = 0;
+  const mesa = { aberta: true, eu: { numero: 1, rotulo: "Pessoa 1", encerrou: false, chamou: null }, cardapio: [PRODUTO], naComanda: [], naCozinha: [], previsoes: [], servicoPorcento: 0, totalDaMesaCentavos: 0, meuTotalCentavos: 0, clube: null };
   await page.route("**/api/mesa/**", async (rota) => {
-    if (rota.request().method() === "GET") return json(rota, mesa);
+    if (rota.request().method() === "GET") return json(rota, { ...mesa, mesa: `Leitura ${++leituras}` });
     const item = rota.request().postDataJSON() as Record<string, unknown>;
     delete item.chave;
     enviados.push(item);
@@ -145,5 +147,27 @@ for (const tela of [
       await janela.getByRole("button", { name: "Voltar" }).click();
     }
     await expect(janela).toBeHidden();
+  });
+}
+
+for (const tela of [
+  { nome: "cardápio", abrir: abrirNoCardapio, lida: (page: Page) => page.getByTestId("loja-situacao"), intervalo: 60_000 },
+  { nome: "mesa", abrir: abrirNaMesa, lida: (page: Page) => page.locator("h1"), intervalo: 2_000 },
+] as const) {
+  test(`janela Escolher (${tela.nome}): a tela se atualiza sozinha e o cursor continua na observação`, async ({ page }) => {
+    await page.clock.install();
+    await tela.abrir(page);
+    await page.locator("li", { hasText: PRODUTO.nome }).getByRole("button").first().click();
+    const observacao = page.getByRole("dialog", { name: PRODUTO.nome }).getByLabel("Observação para a cozinha (opcional)");
+    await observacao.click();
+    await page.keyboard.type("sem ");
+    // Cada leitura do servidor (imitado) vem com um número novo: com ele na tela, ela já se redesenhou com a janela aberta.
+    const antes = await tela.lida(page).innerText();
+    await page.clock.runFor(tela.intervalo);
+    await expect(tela.lida(page)).toContainText("Leitura");
+    await expect(tela.lida(page)).not.toHaveText(antes, { useInnerText: true });
+    await page.keyboard.type("cebola");
+    await expect(observacao).toBeFocused();
+    await expect(observacao).toHaveValue("sem cebola");
   });
 }

@@ -29,7 +29,7 @@ import {
   type Reposicao as DadosDaReposicao,
 } from "@erp/dominio/reposicao";
 import { chamar } from "../../chamar";
-import { JanelaModal } from "../../cadastros/JanelaModal";
+import { JanelaModal } from "../../pecas/JanelaModal";
 import { formatarDataHora } from "../../formatar";
 import {
   AbasDeVisoes,
@@ -49,6 +49,8 @@ import {
   usarPreferenciaDaLista,
   type ColunaDaLista,
   type ColunasEOrdem,
+  colunasDaLista,
+  usarMudancaDeFiltro,
 } from "../../lista-padrao";
 import { baixarArquivo, hojeNaLoja, q4, qtd, reais } from "../comum";
 import type { ContextoDoEstoque } from "../contexto";
@@ -116,11 +118,7 @@ export function Reposicao({ contexto, usuarioId, versao }: { contexto: ContextoD
 
   // Mudou a aba, a busca ou o fornecedor: limpa a seleção (o pedido nunca pega quem não está à vista).
   const chaveDoFiltro = `${aba}|${fornecedor}|${termo}`;
-  const [filtroAnterior, setFiltroAnterior] = useState(chaveDoFiltro);
-  if (filtroAnterior !== chaveDoFiltro) {
-    setFiltroAnterior(chaveDoFiltro);
-    setSelecionados(new Set());
-  }
+  usarMudancaDeFiltro(chaveDoFiltro, () => setSelecionados(new Set()));
 
   const fornecedores = [...new Map(itens.filter((i) => i.fornecedor).map((i) => [i.fornecedor!.id, i.fornecedor!.nome])).entries()]
     .sort((a, b) => a[1].localeCompare(b[1], "pt-BR"))
@@ -200,8 +198,7 @@ export function Reposicao({ contexto, usuarioId, versao }: { contexto: ContextoD
     { id: "sugestao", titulo: T.colSugestao, fixa: true, celula: sugestao, ordenar: (i) => (i.paraRepor === null ? null : Number(q4(i.paraRepor))) },
     { id: "desde", titulo: T.colDesde, escondidaPorPadrao: true, celula: (i) => <span className="rep-suave">{i.desde ? formatarDataHora(i.desde) : "—"}</span>, ordenar: (i) => i.desde || null },
   ];
-  const escondidas = new Set(prefs.escondidas);
-  const colunas = todasAsColunas.filter((c) => c.fixa || !escondidas.has(c.id));
+  const { colunas, botaoColunas } = colunasDaLista(todasAsColunas, prefs, setPrefs);
   const ordenadas = ordenarLinhas(naAba, todasAsColunas, prefs.ordem);
 
   function baixarLista() {
@@ -280,10 +277,7 @@ export function Reposicao({ contexto, usuarioId, versao }: { contexto: ContextoD
                 {T.baixar}
               </Botao>
               {!celular && (
-                <BotaoColunas
-                  colunas={todasAsColunas.map((c) => ({ id: c.id, titulo: c.titulo, visivel: c.fixa || !escondidas.has(c.id), fixa: c.fixa }))}
-                  aoMudar={(id, visivel) => setPrefs({ ...prefs, escondidas: visivel ? prefs.escondidas.filter((x) => x !== id) : [...prefs.escondidas, id] })}
-                />
+                <BotaoColunas {...botaoColunas} />
               )}
             </span>
           }

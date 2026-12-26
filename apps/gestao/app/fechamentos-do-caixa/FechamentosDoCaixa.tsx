@@ -17,7 +17,7 @@
 import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { Aviso, Botao, Icone } from "@erp/interface";
 import { MOTIVO_DO_CAIXA_CEGO, NOME_DA_FORMA, reais, type FechamentoNaLista, type RelatorioDoFechamento, type TotalPorForma } from "@erp/dominio/caixa";
-import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../pecas/JanelaModal";
 import { chamar } from "../chamar";
 import { AjudaRecolhida, AreaDeTexto } from "../Campo";
 import {
@@ -35,6 +35,7 @@ import {
   usarPreferenciaDaLista,
   type ColunaDaLista,
   type ColunasEOrdem,
+  colunasDaLista,
 } from "../lista-padrao";
 import { CaixasAbertos } from "./CaixasAbertos";
 import { DEPOIS_DA_RECONTAGEM, diaDe, horaDe, quandoDe, reaisOu, Selo, seloDaDiferenca, seloDaRecontagem, seloDoFechamento, somarOu } from "./comum";
@@ -128,8 +129,7 @@ export function FechamentosDoCaixa({ podeConferir = false, usuarioId }: { podeCo
     { id: "diferenca", titulo: "Diferença", fixa: true, celula: (f) => <Selo s={seloDaDiferenca(f.diferencaCentavos)} />, ordenar: (f) => f.diferencaCentavos },
     { id: "situacao", titulo: "Situação", celula: (f) => <Selo s={seloDoFechamento(f.situacao)} />, ordenar: (f) => ({ esperando_recontagem: 0, para_conferir: 1, conferido_pelo_gerente: 2, conferido: 3 })[f.situacao] },
   ];
-  const escondidas = new Set(prefs.escondidas);
-  const colunas = todasAsColunas.filter((c) => c.fixa || !escondidas.has(c.id));
+  const { colunas, botaoColunas } = colunasDaLista(todasAsColunas, prefs, setPrefs);
   const ordenadas = ordenarLinhas(linhas, todasAsColunas, prefs.ordem);
   const carregando = paraConferir === null || todos === null;
   const vazio = carregando
@@ -162,10 +162,7 @@ export function FechamentosDoCaixa({ podeConferir = false, usuarioId }: { podeCo
       <BarraDaLista
         direita={
           !celular && (
-            <BotaoColunas
-              colunas={todasAsColunas.map((c) => ({ id: c.id, titulo: c.titulo, visivel: c.fixa || !escondidas.has(c.id), fixa: c.fixa }))}
-              aoMudar={(id, visivel) => setPrefs({ ...prefs, escondidas: visivel ? prefs.escondidas.filter((x) => x !== id) : [...prefs.escondidas, id] })}
-            />
+            <BotaoColunas {...botaoColunas} />
           )
         }
       >

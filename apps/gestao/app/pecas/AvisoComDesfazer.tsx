@@ -6,7 +6,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { Icone } from "@erp/interface";
-import { T } from "./textos";
+import { T } from "../cadastros/embalagens/textos";
 
 export type AvisoRapido = {
   id: number;

@@ -17,7 +17,7 @@ import { chamar } from "../../chamar";
 import { AjudaRecolhida, AreaDeTexto, Campo } from "../../Campo";
 import { AbasDaGaveta, PainelDaAba } from "../../lista-padrao";
 import { PosicaoNaLista, type ItemDaLista } from "../PosicaoNaLista";
-import { JanelaModal, usarPedirFechar } from "../JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../../pecas/JanelaModal";
 import { AbasDoCanal } from "../horarios/AbasDoCanal";
 import { GradeDeVenda } from "../horarios/GradeDeVenda";
 import type { Categoria, Horarios } from "../horarios/contas";

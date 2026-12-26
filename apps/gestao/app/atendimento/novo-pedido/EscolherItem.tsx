@@ -12,7 +12,7 @@ import { Botao, Icone } from "@erp/interface";
 import { precoDaEscolha, type EscolhaNaTela, type ItemDoCardapio } from "@erp/dominio/cardapio";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import { AjudaRecolhida, AreaDeTexto, Grupo, OpcaoDoGrupo } from "../../Campo";
-import { JanelaModal } from "../../cadastros/JanelaModal";
+import { JanelaModal } from "../../pecas/JanelaModal";
 import { RodapeDaJanela } from "./RodapeDaJanela";
 
 export type ItemEscolhido = { escolha: EscolhaNaTela; quantidade: number; observacao: string };

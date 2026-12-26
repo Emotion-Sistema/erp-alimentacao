@@ -37,8 +37,9 @@ import {
   validadorDePreferencias,
   type ColunaDaLista,
   type PreferenciasDaLista,
+  colunasDaLista,
 } from "../../lista-padrao";
-import { AvisoComDesfazer, type AvisoRapido } from "../embalagens/AvisoComDesfazer";
+import { AvisoComDesfazer, type AvisoRapido } from "../../pecas/AvisoComDesfazer";
 import type { Categoria } from "../horarios/contas";
 import { usarHorarios } from "../horarios/usarHorarios";
 import { JanelaDaCategoria } from "./JanelaDaCategoria";
@@ -126,8 +127,7 @@ export function ListaDeCategorias({ podeGerenciar, usuarioId }: { podeGerenciar:
     { id: "situacao", titulo: TC.lista.colSituacao, celula: situacao, ordenar: (c) => (c.ativo ? 0 : 1) },
     ...(podeGerenciar ? [{ id: "ativa", titulo: TC.lista.colAtiva, fixa: true, alinhar: "centro", largura: "5.5rem", celula: interruptor } satisfies ColunaDaLista<Categoria>] : []),
   ];
-  const escondidas = new Set(prefs.escondidas);
-  const colunas = todasAsColunas.filter((c) => c.fixa || !escondidas.has(c.id));
+  const { colunas, botaoColunas } = colunasDaLista(todasAsColunas, prefs, setPrefs);
   const linhas = ordenarLinhas(naAba, todasAsColunas, prefs.ordem);
   const propsDaLinha = (c: Categoria) => ({ "data-testid": `categoria-${c.nome}`, className: c.ativo ? undefined : "lp-linha--desligada" });
 
@@ -164,10 +164,7 @@ export function ListaDeCategorias({ podeGerenciar, usuarioId }: { podeGerenciar:
           <BarraDaLista
             direita={
               !celular && (
-                <BotaoColunas
-                  colunas={todasAsColunas.map((c) => ({ id: c.id, titulo: c.titulo, visivel: c.fixa || !escondidas.has(c.id), fixa: c.fixa }))}
-                  aoMudar={(id, visivel) => setPrefs({ ...prefs, escondidas: visivel ? prefs.escondidas.filter((x) => x !== id) : [...prefs.escondidas, id] })}
-                />
+                <BotaoColunas {...botaoColunas} />
               )
             }
           >

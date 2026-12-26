@@ -10,7 +10,7 @@ import { useState, type FormEvent } from "react";
 import { Aviso, Botao } from "@erp/interface";
 import { CANAIS, NOME_DO_CANAL, type Canal } from "@erp/dominio/horarios";
 import { Campo, CampoDoGrupo, Grupo, OpcaoDoGrupo, Selecao } from "../../Campo";
-import { JanelaModal, usarPedirFechar } from "../JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../../pecas/JanelaModal";
 import { arrumarHora, minutosDe, somarDias, type Categoria, type Horarios } from "./contas";
 import type { Gravar } from "./usarHorarios";
 import { T } from "./textos";
