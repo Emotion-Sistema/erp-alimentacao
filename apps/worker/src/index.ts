@@ -53,7 +53,7 @@ import { rodarOfertasDoClube } from "@erp/dominio/clube-avisos-envio";
 import { rodarAvisosDaLoja } from "@erp/dominio/loja-avisos-envio";
 import { rodarAvisosDaEquipe } from "@erp/dominio/equipe-avisos-envio";
 import { agendarTarefas } from "./agendadas";
-import { registradorDeErro } from "./temporizador";
+import { criarTemporizadores, registradorDeErro } from "./temporizador";
 
 const log = (nivel: string, mensagem: string, extra: Record<string, unknown> = {}) =>
   console.log(JSON.stringify({ quando: new Date().toISOString(), processo: "worker", nivel, mensagem, ...extra }));
@@ -226,49 +226,25 @@ async function voltaDaEntrega() {
 }
 voltaEmAndamento = voltaDaEntrega();
 
+// As outras tarefas repetidas, cada uma no seu temporizador (temporizador.ts): nunca duas voltas juntas, erro não para o
+// worker, e o encerramento espera a volta em andamento de todas.
+const { repetir, encerrar: encerrarTemporizadores } = criarTemporizadores(log);
+
 // Vitrine do site (E25.2): temporizador próprio, fora do laço da entrega à produção (RC-01). A cada 15 s
 // e ao subir; se a volta anterior ainda não terminou, pula a vez (nunca duas ao mesmo tempo).
-const VITRINE_A_CADA_MS = 15_000;
-let vitrineEmAndamento: Promise<void> | null = null;
-let erroDaVitrine = { texto: "", em: 0 };
-function voltaDaVitrine() {
-  if (saindo || vitrineEmAndamento) return;
-  vitrineEmAndamento = atualizarVitrine(db)
-    .then(() => undefined)
-    .catch((erro: unknown) => {
-      const texto = erro instanceof Error ? erro.message : String(erro);
-      if (texto !== erroDaVitrine.texto || Date.now() - erroDaVitrine.em > 60_000) {
-        log("erro", "falha ao atualizar a vitrine do site", { erro: texto });
-        erroDaVitrine = { texto, em: Date.now() };
-      }
-    })
-    .finally(() => (vitrineEmAndamento = null));
-}
-voltaDaVitrine();
-const relogioDaVitrine = setInterval(voltaDaVitrine, VITRINE_A_CADA_MS);
+repetir({ aCadaMs: 15_000, aoSubir: true, aoFalhar: "falha ao atualizar a vitrine do site", fazer: () => atualizarVitrine(db) });
 
 // Lembrete do Google (S4, E25.5, decisão 0054): Dados da casa agendados que entraram no ar ganham o lembrete na hora em
 // que entram. A cada 60 s e ao subir; nunca duas voltas juntas; o mesmo lembrete não sai duas vezes (trava por publicação).
-const GOOGLE_A_CADA_MS = 60_000;
-let googleEmAndamento: Promise<void> | null = null;
-let erroDoGoogle = { texto: "", em: 0 };
-function voltaDoGoogle() {
-  if (saindo || googleEmAndamento) return;
-  googleEmAndamento = lembrarDoGoogleDasAgendadas(db)
-    .then((n) => {
-      if (n > 0) log("info", "lembretes do Google das mudanças agendadas do site", { lembretes: n });
-    })
-    .catch((erro: unknown) => {
-      const texto = erro instanceof Error ? erro.message : String(erro);
-      if (texto !== erroDoGoogle.texto || Date.now() - erroDoGoogle.em > 60_000) {
-        log("erro", "falha nos lembretes do Google do site", { erro: texto });
-        erroDoGoogle = { texto, em: Date.now() };
-      }
-    })
-    .finally(() => (googleEmAndamento = null));
-}
-voltaDoGoogle();
-const relogioDoGoogle = setInterval(voltaDoGoogle, GOOGLE_A_CADA_MS);
+repetir({
+  aCadaMs: 60_000,
+  aoSubir: true,
+  aoFalhar: "falha nos lembretes do Google do site",
+  fazer: async () => {
+    const n = await lembrarDoGoogleDasAgendadas(db);
+    if (n > 0) log("info", "lembretes do Google das mudanças agendadas do site", { lembretes: n });
+  },
+});
 
 // Financeiro (E21): temporizador próprio, fora do laço da entrega (RC-01). A cada 10 s e ao subir; se a volta anterior
 // ainda não terminou, pula a vez. Dois workers juntos não duplicam (trava do evento e chave única do lançamento).
@@ -425,178 +401,124 @@ const relogioDoFiscal = setInterval(voltaDoFiscal, FISCAL_A_CADA_MS);
 // Loja online (E26 parte 2, decisão 0053, LGPD): limpeza curta a cada hora (e ao subir), mesmo sem movimento na loja:
 // códigos de entrada com mais de um dia e contagens de tentativas com mais de 2 dias; e o contato dos pedidos que já podem
 // ficar sem ele (conta apagada, ou sem conta e concluído há 90 dias). Erro não para o worker.
-const LIMPEZA_DA_LOJA_A_CADA_MS = 60 * 60 * 1000;
-let limpezaEmAndamento: Promise<void> | null = null;
-function voltaDaLimpezaDaLoja() {
-  if (saindo || limpezaEmAndamento) return;
-  limpezaEmAndamento = limparDadosCurtosDaLoja(db)
-    .then((r) => {
-      if (r.codigos + r.tentativas > 0) log("info", "limpeza curta da loja online", r);
-    })
-    .catch((erro: unknown) => log("erro", "falha na limpeza curta da loja online", { erro: erro instanceof Error ? erro.message : String(erro) }))
-    .finally(() => (limpezaEmAndamento = null));
-}
-voltaDaLimpezaDaLoja();
-const relogioDaLimpezaDaLoja = setInterval(voltaDaLimpezaDaLoja, LIMPEZA_DA_LOJA_A_CADA_MS);
+repetir({
+  aCadaMs: 60 * 60 * 1000,
+  aoSubir: true,
+  aoFalhar: "falha na limpeza curta da loja online",
+  todoErro: true,
+  fazer: async () => {
+    const r = await limparDadosCurtosDaLoja(db);
+    if (r.codigos + r.tentativas > 0) log("info", "limpeza curta da loja online", r);
+  },
+});
 
 // LGPD (decisão do responsável, 26/12/2026; migração 0137): de hora em hora (e ao subir), os pedidos online da conta apagada
 // que concluíram e os sem conta (loja online e totem) concluídos há 90 dias ficam com o nome "Cliente", sem telefone e sem
 // endereço. Volta própria (revisão do PR 493, B3): se a limpeza curta falhar, esta roda, e o contrário também. A função do
 // banco pula o contato em uso por outra transação, mas o nome do pedido pode esperar quem segura a linha do pedido. Só o
 // número no registro. Erro não para o worker.
-let anonimizacaoEmAndamento: Promise<void> | null = null;
-function voltaDaAnonimizacao() {
-  if (saindo || anonimizacaoEmAndamento) return;
-  anonimizacaoEmAndamento = anonimizarPedidosDaLoja(db)
-    .then((n) => {
-      if (n > 0) log("info", "pedidos online sem o contato (LGPD)", { pedidos: n });
-    })
-    .catch((erro: unknown) => log("erro", "falha ao tirar o contato dos pedidos online (LGPD)", { erro: erro instanceof Error ? erro.message : String(erro) }))
-    .finally(() => (anonimizacaoEmAndamento = null));
-}
-voltaDaAnonimizacao();
-const relogioDaAnonimizacao = setInterval(voltaDaAnonimizacao, LIMPEZA_DA_LOJA_A_CADA_MS);
+repetir({
+  aCadaMs: 60 * 60 * 1000,
+  aoSubir: true,
+  aoFalhar: "falha ao tirar o contato dos pedidos online (LGPD)",
+  todoErro: true,
+  fazer: async () => {
+    const n = await anonimizarPedidosDaLoja(db);
+    if (n > 0) log("info", "pedidos online sem o contato (LGPD)", { pedidos: n });
+  },
+});
 
 // Formulário Para empresas (migração 0134; revisão do PR 469, M1): a cada 10 minutos (e ao subir), mesmo sem pedido novo,
 // saem as contagens por endereço e os sais das horas que acabaram. Assim o apelido de um IP vive no máximo 2 horas. Erro
 // não para o worker.
-const TETO_DO_ORCAMENTO_A_CADA_MS = 10 * 60 * 1000;
-let tetoDoOrcamentoEmAndamento: Promise<void> | null = null;
-function voltaDoTetoDoOrcamento() {
-  if (saindo || tetoDoOrcamentoEmAndamento) return;
-  tetoDoOrcamentoEmAndamento = limparTetoDoOrcamento(db)
-    .then((n) => {
-      if (n > 0) log("info", "limpeza do teto do formulário Para empresas", { linhas: n });
-    })
-    .catch((erro: unknown) => log("erro", "falha na limpeza do teto do formulário Para empresas", { erro: erro instanceof Error ? erro.message : String(erro) }))
-    .finally(() => (tetoDoOrcamentoEmAndamento = null));
-}
-voltaDoTetoDoOrcamento();
-const relogioDoTetoDoOrcamento = setInterval(voltaDoTetoDoOrcamento, TETO_DO_ORCAMENTO_A_CADA_MS);
+repetir({
+  aCadaMs: 10 * 60 * 1000,
+  aoSubir: true,
+  aoFalhar: "falha na limpeza do teto do formulário Para empresas",
+  todoErro: true,
+  fazer: async () => {
+    const n = await limparTetoDoOrcamento(db);
+    if (n > 0) log("info", "limpeza do teto do formulário Para empresas", { linhas: n });
+  },
+});
 
 // Código de uso único do funcionário na loja online (decisão 0061): a cada minuto (e ao subir), o código que venceu sem
 // uso fica marcado "vencido" com a hora em que venceu, e a auditoria registra. A validade não depende disto (o banco nunca
 // aceita código vencido). Erro não para o worker.
-const CODIGOS_DA_LOJA_A_CADA_MS = 60 * 1000;
-let codigosEmAndamento: Promise<void> | null = null;
-function voltaDosCodigosDaLoja() {
-  if (saindo || codigosEmAndamento) return;
-  codigosEmAndamento = marcarCodigosDaLojaVencidos(db)
-    .then((n) => {
-      if (n > 0) log("info", "códigos da loja vencidos", { n });
-    })
-    .catch((erro: unknown) => log("erro", "falha ao marcar os códigos da loja vencidos", { erro: erro instanceof Error ? erro.message : String(erro) }))
-    .finally(() => (codigosEmAndamento = null));
-}
-voltaDosCodigosDaLoja();
-const relogioDosCodigosDaLoja = setInterval(voltaDosCodigosDaLoja, CODIGOS_DA_LOJA_A_CADA_MS);
+repetir({
+  aCadaMs: 60 * 1000,
+  aoSubir: true,
+  aoFalhar: "falha ao marcar os códigos da loja vencidos",
+  todoErro: true,
+  fazer: async () => {
+    const n = await marcarCodigosDaLojaVencidos(db);
+    if (n > 0) log("info", "códigos da loja vencidos", { n });
+  },
+});
+
 // Totem sem sinal (decisão 0066, PR T1b): a cada minuto (e ao subir), nunca duas voltas juntas neste worker; dois workers
 // juntos não repetem alerta (trava e índice único do banco). Erro não para o worker.
-const TOTENS_A_CADA_MS = 60 * 1000;
-let totensEmAndamento: Promise<void> | null = null;
-let erroDosTotens = { texto: "", em: 0 };
-function voltaDosTotens() {
-  if (saindo || totensEmAndamento) return;
-  totensEmAndamento = vigiarSinalDosTotens(db)
-    .then((r) => {
-      if (r.semSinal + r.voltaram + r.lembretes > 0) log("info", "sinal dos totens", r);
-    })
-    .catch((erro: unknown) => {
-      const texto = erro instanceof Error ? erro.message : String(erro);
-      if (texto !== erroDosTotens.texto || Date.now() - erroDosTotens.em > 60_000) {
-        log("erro", "falha na vigia do sinal dos totens", { erro: texto });
-        erroDosTotens = { texto, em: Date.now() };
-      }
-    })
-    .finally(() => (totensEmAndamento = null));
-}
-voltaDosTotens();
-const relogioDosTotens = setInterval(voltaDosTotens, TOTENS_A_CADA_MS);
+repetir({
+  aCadaMs: 60 * 1000,
+  aoSubir: true,
+  aoFalhar: "falha na vigia do sinal dos totens",
+  fazer: async () => {
+    const r = await vigiarSinalDosTotens(db);
+    if (r.semSinal + r.voltaram + r.lembretes > 0) log("info", "sinal dos totens", r);
+  },
+});
+
 // Avisos no celular da loja online (E28 parte 3, decisão 0071): a cada 5 s (e ao subir), nunca duas voltas juntas. O motivo
 // de estar desligado vai ao log; a chave, nunca.
 const webPush = chavesDoWebPush();
 log("info", webPush.chaves ? "avisos no celular ligados" : "avisos no celular desligados", { motivo: webPush.motivo });
-const AVISOS_A_CADA_MS = 5_000;
-let avisosEmAndamento: Promise<void> | null = null;
-let erroDosAvisos = { texto: "", em: 0 };
-let erroDosAvisosDaEquipe = { texto: "", em: 0 };
-function voltaDosAvisos() {
-  if (saindo || avisosEmAndamento) return;
-  // O aviso no celular da equipe (E29 parte 4, decisão 0073: a saída nova do motoboy), com o MESMO par de chaves, na mesma
-  // volta (nunca duas voltas juntas) mas INDEPENDENTE dos avisos da loja: a falha de um não atrasa nem cala o outro, cada um
-  // com o seu registro de erro (revisão do PR 415, B5).
-  const daEquipe = rodarAvisosDaEquipe(db, webPush.chaves, { parar })
-    .then((equipe) => {
-      if (equipe.criados + equipe.enviados + equipe.falhas + equipe.recusados + equipe.desistiu + equipe.vencidos + equipe.encerradas > 0)
-        log(equipe.desistiu > 0 ? "erro" : "info", "avisos no celular da equipe", equipe);
-    })
-    .catch((erro: unknown) => {
-      const texto = erro instanceof Error ? erro.message : String(erro);
-      if (texto !== erroDosAvisosDaEquipe.texto || Date.now() - erroDosAvisosDaEquipe.em > 60_000) {
-        log("erro", "falha nos avisos no celular da equipe", { erro: texto });
-        erroDosAvisosDaEquipe = { texto, em: Date.now() };
-      }
-    });
-  const daLoja = rodarAvisosDaLoja(db, webPush.chaves, { parar })
-    .then((r) => {
-      if (r.criados + r.enviados + r.falhas + r.recusados + r.chaveRecusada + r.chaveEmEspera + r.chaveSemProva + r.voltaram + r.desistiu + r.encerradas > 0)
-        // A chave recusada (401/403) é erro de operação: o par do servidor não é o das inscrições (kit de recuperação?).
-        // Sem a prova de que a chave funciona, nenhuma inscrição é encerrada e a operação recebe o alerta.
-        log(r.desistiu + r.chaveRecusada + r.chaveEmEspera + r.chaveSemProva > 0 ? "erro" : "info", "avisos no celular", r);
-      // Um pedido com erro não segura os outros (já saíram); o erro vai ao registro como os da volta inteira.
-      if (r.comErro > 0) throw new Error(`${r.comErro} com erro (os outros seguiram). O primeiro, ${r.erro}`);
-    })
-    .catch((erro: unknown) => {
-      const texto = erro instanceof Error ? erro.message : String(erro);
-      if (texto !== erroDosAvisos.texto || Date.now() - erroDosAvisos.em > 60_000) {
-        log("erro", "falha nos avisos no celular", { erro: texto });
-        erroDosAvisos = { texto, em: Date.now() };
-      }
-    });
-  avisosEmAndamento = Promise.all([daLoja, daEquipe])
-    .then(() => undefined)
-    .finally(() => (avisosEmAndamento = null));
+// O aviso no celular da equipe (E29 parte 4, decisão 0073: a saída nova do motoboy), com o MESMO par de chaves, vai na mesma
+// volta mas INDEPENDENTE dos avisos da loja: a falha de um não atrasa nem cala o outro, cada um com o seu registro de erro
+// (revisão do PR 415, B5).
+async function avisosDaLoja() {
+  const r = await rodarAvisosDaLoja(db, webPush.chaves, { parar });
+  if (r.criados + r.enviados + r.falhas + r.recusados + r.chaveRecusada + r.chaveEmEspera + r.chaveSemProva + r.voltaram + r.desistiu + r.encerradas > 0)
+    // A chave recusada (401/403) é erro de operação: o par do servidor não é o das inscrições (kit de recuperação?).
+    // Sem a prova de que a chave funciona, nenhuma inscrição é encerrada e a operação recebe o alerta.
+    log(r.desistiu + r.chaveRecusada + r.chaveEmEspera + r.chaveSemProva > 0 ? "erro" : "info", "avisos no celular", r);
+  // Um pedido com erro não segura os outros (já saíram); o erro vai ao registro como os da volta inteira.
+  if (r.comErro > 0) throw new Error(`${r.comErro} com erro (os outros seguiram). O primeiro, ${r.erro}`);
 }
-voltaDosAvisos();
-const relogioDosAvisos = setInterval(voltaDosAvisos, AVISOS_A_CADA_MS);
+async function avisosDaEquipe() {
+  const r = await rodarAvisosDaEquipe(db, webPush.chaves, { parar });
+  if (r.criados + r.enviados + r.falhas + r.recusados + r.desistiu + r.vencidos + r.encerradas > 0) log(r.desistiu > 0 ? "erro" : "info", "avisos no celular da equipe", r);
+}
+const falhaDaLoja = registradorDeErro(log, "falha nos avisos no celular");
+const falhaDaEquipe = registradorDeErro(log, "falha nos avisos no celular da equipe");
+repetir({
+  aCadaMs: 5_000,
+  aoSubir: true,
+  aoFalhar: "falha nos avisos no celular",
+  // Cada um trata o próprio erro AQUI: a volta só acaba quando os DOIS acabam. Se o erro de um encerrasse a volta, a próxima
+  // começaria com o outro ainda mandando.
+  fazer: () => Promise.all([avisosDaEquipe().catch(falhaDaEquipe), avisosDaLoja().catch(falhaDaLoja)]),
+});
+
 // As ofertas do Clube (decisão 0072, parte 6b): as campanhas que um sócio enviou (com a chave geral ligada) e o aviso antes
 // de vencer (travado até o jurídico). A cada 5 s (e ao subir), num temporizador próprio: uma campanha são até 100 envios, um
 // por vez, e na mesma volta ela segurava o "pedido pronto" e a saída do motoboy. Nunca duas voltas juntas (o mesmo aviso não
 // sai duas vezes). Só números no registro; nada do aparelho, do código ou do texto.
-const OFERTAS_A_CADA_MS = 5_000;
-let ofertasEmAndamento: Promise<void> | null = null;
-let erroDasOfertas = { texto: "", em: 0 };
-function voltaDasOfertas() {
-  if (saindo || ofertasEmAndamento) return;
-  ofertasEmAndamento = rodarOfertasDoClube(db, webPush.chaves, { parar })
-    .then((o) => {
-      if (o.enviados + o.falhas + o.recusados + o.desistiu + o.canceladas + o.vencimento > 0) log(o.desistiu > 0 ? "erro" : "info", "ofertas do Clube no celular", o);
-    })
-    .catch((erro: unknown) => {
-      const texto = erro instanceof Error ? erro.message : String(erro);
-      if (texto !== erroDasOfertas.texto || Date.now() - erroDasOfertas.em > 60_000) {
-        log("erro", "falha nas ofertas do Clube no celular", { erro: texto });
-        erroDasOfertas = { texto, em: Date.now() };
-      }
-    })
-    .finally(() => (ofertasEmAndamento = null));
-}
-voltaDasOfertas();
-const relogioDasOfertas = setInterval(voltaDasOfertas, OFERTAS_A_CADA_MS);
+repetir({
+  aCadaMs: 5_000,
+  aoSubir: true,
+  aoFalhar: "falha nas ofertas do Clube no celular",
+  fazer: async () => {
+    const o = await rodarOfertasDoClube(db, webPush.chaves, { parar });
+    if (o.enviados + o.falhas + o.recusados + o.desistiu + o.canceladas + o.vencimento > 0) log(o.desistiu > 0 ? "erro" : "info", "ofertas do Clube no celular", o);
+  },
+});
+
 // Pontos do Clube (decisão 0072, parte 3): de hora em hora (e ao subir), cada lote vencido ganha o movimento de vencimento
 // (o banco confere e grava; a conta da pessoa também confere ao abrir). Erro não para o worker.
-const PONTOS_A_CADA_MS = 60 * 60 * 1000;
-let pontosEmAndamento: Promise<void> | null = null;
-function voltaDosPontos() {
-  if (saindo || pontosEmAndamento) return;
-  // Cada tarefa do Clube sozinha (revisão do PR 396, item 1): vencer os pontos, dar os presentes e vencer as entradas para
-  // conferir (o prazo de 30 dias que o aceite promete). A falha de uma fica no registro e não impede as outras.
-  pontosEmAndamento = rodarCadaTarefa(tarefasDoClubeNoWorker(db), (nivel, mensagem, extra = {}) => log(nivel, mensagem, extra))
-    .then(() => undefined)
-    .finally(() => (pontosEmAndamento = null));
-}
-voltaDosPontos();
-const relogioDosPontos = setInterval(voltaDosPontos, PONTOS_A_CADA_MS);
+// Cada tarefa do Clube sozinha (revisão do PR 396, item 1): vencer os pontos, dar os presentes e vencer as entradas para
+// conferir (o prazo de 30 dias que o aceite promete). A falha de uma fica no registro e não impede as outras.
+repetir({ aCadaMs: 60 * 60 * 1000, aoSubir: true, aoFalhar: "falha nas tarefas do Clube", todoErro: true, fazer: () => rodarCadaTarefa(tarefasDoClubeNoWorker(db), log) });
+
 log("info", "worker no ar", { fuso });
 
 for (const sinal of ["SIGINT", "SIGTERM"] as const) {
@@ -604,41 +526,22 @@ for (const sinal of ["SIGINT", "SIGTERM"] as const) {
     if (saindo) return;
     saindo = true;
     log("info", `encerrando (${sinal}); terminando o que está em andamento`);
-    clearInterval(relogioDaVitrine);
-    clearInterval(relogioDoGoogle);
     clearInterval(relogioDoFinanceiro);
     clearInterval(relogioDoPix);
     clearInterval(relogioDoOnline);
     clearInterval(relogioDasPedidas);
     clearInterval(relogioDasDevolucoes);
     clearInterval(relogioDoFiscal);
-    clearInterval(relogioDaLimpezaDaLoja);
-    clearInterval(relogioDaAnonimizacao);
-    clearInterval(relogioDoTetoDoOrcamento);
-    clearInterval(relogioDosCodigosDaLoja);
-    clearInterval(relogioDosTotens);
-    clearInterval(relogioDosAvisos);
-    clearInterval(relogioDasOfertas);
-    clearInterval(relogioDosPontos);
     await Promise.all([
       boss.stop({ graceful: true, timeout: 20000 }),
+      encerrarTemporizadores(),
       voltaEmAndamento,
-      vitrineEmAndamento,
-      googleEmAndamento,
       financeiroEmAndamento,
       pixEmAndamento,
       onlineEmAndamento,
       pedidasEmAndamento,
       devolucoesEmAndamento,
       fiscalEmAndamento,
-      limpezaEmAndamento,
-      anonimizacaoEmAndamento,
-      tetoDoOrcamentoEmAndamento,
-      codigosEmAndamento,
-      totensEmAndamento,
-      avisosEmAndamento,
-      ofertasEmAndamento,
-      pontosEmAndamento,
     ]);
     await db.destroy();
     process.exit(0);
