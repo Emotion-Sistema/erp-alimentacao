@@ -57,7 +57,7 @@
   para pagar na entrega continua só com **`pagamento.marcar_pago`** (caixa e programador), na prestação de contas; a falta de
   dinheiro do motoboy é registrada por quem organiza os motoboys (`motoboys.organizar`). Quem entregou nunca marca Pago nem
   registra a falta do pedido que entregou (domínio e banco).
-- Atualizada em 27/12/2026 (decisão 0075, aparelho liberado pelo QR do sócio; H2 **APROVADA pelo responsável em
+- Atualizada em 26/12/2026 (decisão 0075, aparelho liberado pelo QR do sócio; H2 **APROVADA pelo responsável em
   26/12/2026**): duas ações novas. **`aparelhos.liberar`** (gerar o QR de liberação de 2 minutos e, em preparação, "Liberar
   este aparelho") e **`aparelhos.gerenciar`** (Configurações, Aparelhos: ver os liberados, revogar e ligar ou desligar
   "Exigir aparelho liberado"). Ficam no TUDO (sócios, administrador e, como toda ação, o programador); o gerente (não sócio)

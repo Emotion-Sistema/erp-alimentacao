@@ -1,6 +1,6 @@
 # 0075: Aparelho liberado pelo QR do sócio
 
-- Data: 27/12/2026
+- Data: 26/12/2026
 - Status: aceita em parte. A ideia foi aprovada pelo responsável em 26/12/2026, e as três perguntas do PR 574 também,
   em 26/12/2026 ("Tudo sim!"; veja "Respostas do responsável"). As outras hipóteses aguardam o ok dele.
 - Assunto da sessão: segurança da entrada na gestão; PR 1 de 2 (banco, regras e API). As telas vêm no PR 2.
