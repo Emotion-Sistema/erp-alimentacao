@@ -44,7 +44,7 @@ import {
   type ItemParaPedirDeNovo,
 } from "../src/index";
 import { erroDe } from "./ajudas";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, conferenciaDoWorker, bancoDeTeste, chaveDe, encerrarOsAbertos, prepararDados } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, conferenciaDoWorker, bancoDeTeste, chaveDe, encerrarOsAbertos, prepararDados, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -62,7 +62,6 @@ const s = randomUUID().slice(0, 6);
 let n = 0;
 const nome = (b: string) => `${b} ${s} ${++n}`;
 const REGRAS = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, limitePorFaixa: null, faixaMinutos: 30, prazoExtraMin: 0 };
-const telefone = () => `329${String(10_000_000 + Math.floor(Math.random() * 89_999_999)).slice(0, 8)}`;
 const DURANTE = { ERP_AMBIENTE: "desenvolvimento" } as const;
 const ENDERECO = { rua: "Rua do Pedido Anterior", numero: "55", complemento: "Casa 2" };
 
@@ -138,7 +137,7 @@ async function pagar(o: { receber?: "entrega" | "retirada"; itens?: Itens; conta
     receber,
     ...(receber === "entrega" ? { bairroId, endereco: ENDERECO } : {}),
     itens: o.itens ?? itensDoPedido(),
-    ...(o.contaId ? {} : { cliente: { nome: "Paula Pedido Anterior", telefone: telefone() } }),
+    ...(o.contaId ? {} : { cliente: { nome: "Paula Pedido Anterior", telefone: telefoneDeTeste() } }),
   };
   const rev = await revisarPedidoOnline(loja, corpo, { contaId: o.contaId ?? null, pagamentoNoAmbiente: true, simulacao: true });
   expect(rev.impedimentos).toEqual([]);
@@ -151,7 +150,7 @@ async function pagar(o: { receber?: "entrega" | "retirada"; itens?: Itens; conta
 async function novaConta() {
   const e = `de.novo.${s}.${++n}@exemplo.com`;
   const { codigoDeTeste } = await pedirCodigoDeEntrada(db, { email: e }, enviadorSimulado);
-  const r = await entrarComCodigo(db, { email: e, codigo: codigoDeTeste, cadastro: { nome: "Rita Cliente", telefone: telefone(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
+  const r = await entrarComCodigo(db, { email: e, codigo: codigoDeTeste, cadastro: { nome: "Rita Cliente", telefone: telefoneDeTeste(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
   if (!r.entrou) throw new Error("não entrou");
   return { segredo: r.segredo, contaId: (await contaDaSessao(db, r.segredo))!.contaId };
 }
@@ -291,7 +290,7 @@ describe("pedir de novo pelo link (Meu pedido deste aparelho)", () => {
       expect(x.itens[2]).toEqual({ situacao: "indisponivel", nome: expect.stringMatching(/^Batata /), quantidade: 3, aviso: FORA_DO_CARDAPIO });
 
       // O carrinho montado pelo "Pedir de novo" passa pela mesma revisão: o preço é o de agora, nunca o antigo.
-      const corpo = { chave: chaveDe("de-novo"), receber: "retirada" as const, itens: doCarrinho(x.itens), cliente: { nome: "Paula Pedido Anterior", telefone: telefone() } };
+      const corpo = { chave: chaveDe("de-novo"), receber: "retirada" as const, itens: doCarrinho(x.itens), cliente: { nome: "Paula Pedido Anterior", telefone: telefoneDeTeste() } };
       expect(corpo.itens).toEqual([{ produtoId: lanche.id, quantidade: 2, escolha: { tamanhoId: lanche.tamanhos[1]!.id, adicionais: [{ id: bacon, quantidade: 2 }] }, observacao: "sem cebola" }]);
       const rev = await revisarPedidoOnline(loja, corpo, { pagamentoNoAmbiente: true, simulacao: true });
       expect(rev.totalCentavos).toBe(2 * agora);

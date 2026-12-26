@@ -65,7 +65,7 @@ import {
   type Ator,
 } from "../src/index";
 import { erroDe } from "./ajudas";
-import { abrirSempre, atorDoCargo, bancoDeTeste, cargoDeDadoAntigo, naMesmaJanela, prepararDados, zerarJanelaDoCodigoDaLoja } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDeTeste, cargoDeDadoAntigo, naMesmaJanela, prepararDados, zerarJanelaDoCodigoDaLoja, telefoneDeTeste } from "./apoio";
 import { anotarConvenios } from "./apoio-convenios";
 
 // O scrypt e o banco de verdade, só observados: o teste do cálculo que falha (convênio no delivery) anota cada convênio
@@ -110,25 +110,14 @@ const s = randomUUID().slice(0, 6).replace(/[^a-z0-9]/g, "x");
 let n = 0;
 const email = () => `cliente.${s}.${++n}@exemplo.com`;
 /** CPF válido sorteado (o banco de teste é dividido com outros arquivos, que usam os CPFs de exemplo conhecidos). */
-function cpfSorteado(): string {
-  const d = Array.from({ length: 9 }, () => Math.floor(Math.random() * 10));
-  if (new Set(d).size === 1) d[0] = (d[0]! + 1) % 10;
-  for (const tamanho of [9, 10]) {
-    const soma = d.slice(0, tamanho).reduce((t, x, i) => t + x * (tamanho + 1 - i), 0);
-    const resto = (soma * 10) % 11;
-    d.push(resto === 10 ? 0 : resto);
-  }
-  return d.join("");
-}
 /** Resumo do texto do aceite da versão 2026-12-10: mudou o texto, mude a versão e este resumo. */
 const RESUMO_DO_ACEITE = "66150e88cd04df385a939d1388faad5ef4d120c0b937f60d8607bfd6f07862aa";
-const telefone = () => `329${String(10_000_000 + Math.floor(Math.random() * 89_999_999)).slice(0, 8)}`;
 
 /** Cria a conta pelo caminho de verdade (código pelo simulador) e devolve o segredo do aparelho. */
 async function novaConta(dados: { email?: string; nome?: string; telefone?: string } = {}) {
   const e = dados.email ?? email();
   const { codigoDeTeste } = await pedirCodigoDeEntrada(db, { email: e }, enviadorSimulado);
-  const r = await entrarComCodigo(db, { email: e, codigo: codigoDeTeste, cadastro: { nome: dados.nome ?? `Cliente ${s}`, telefone: dados.telefone ?? telefone(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
+  const r = await entrarComCodigo(db, { email: e, codigo: codigoDeTeste, cadastro: { nome: dados.nome ?? `Cliente ${s}`, telefone: dados.telefone ?? telefoneDeTeste(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
   if (!r.entrou) throw new Error("não entrou");
   return { email: e, segredo: r.segredo, contaId: (await contaDaSessao(db, r.segredo))!.contaId };
 }
@@ -292,7 +281,7 @@ describe("entrar sem senha (código no e-mail, pelo simulador)", () => {
       // A dona, de outro IP, no aparelho onde pediu: entra (o limite dela é só dela).
       const entrou = await entrarComCodigo(
         db,
-        { email: e, codigo: dona.codigoDeTeste, cadastro: { nome: `Dona ${s}`, telefone: telefone(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } },
+        { email: e, codigo: dona.codigoDeTeste, cadastro: { nome: `Dona ${s}`, telefone: telefoneDeTeste(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } },
         { ip: "198.51.100.200", aparelho: dona.aparelho },
       );
       expect(entrou).toMatchObject({ entrou: true, criada: true });
@@ -459,8 +448,8 @@ describe("desconto de funcionário no delivery (RC-13 §3a)", () => {
 // teste daqui (5 pedidos) estourou os 20 s; agora os resumos saem 3 de cada vez (1,8 s por pedido; convenios.ts), e a
 // folga cobre a máquina carregada. O segundo teste usa a conta ligada no primeiro: quando o primeiro cai, ele cai junto.
 describe("convênio no delivery: pedido pendente, a gestão decide (decisão 0047)", { timeout: 60_000 }, () => {
-  const CPF = cpfSorteado();
-  const OUTRO_CPF = cpfSorteado();
+  const CPF = cpfFicticio();
+  const OUTRO_CPF = cpfFicticio();
   const CODIGO = `CRACHA${s.toUpperCase()}`;
   let convenioId: number;
   let porCodigo: number;
@@ -512,7 +501,7 @@ describe("convênio no delivery: pedido pendente, a gestão decide (decisão 004
     expect(await revisar(c.contaId)).toMatchObject({ descontoCentavos: 0, desconto: null });
     // Quem não achou ninguém vê o mesmo "aguardando".
     const outra = await novaConta();
-    await ligarContaAoConvenio(db, outra.segredo, { cpf: cpfSorteado() });
+    await ligarContaAoConvenio(db, outra.segredo, { cpf: cpfFicticio() });
     expect((await verContaDoCliente(db, outra.segredo))!.convenios).toMatchObject({ empresas: [], codigosAguardando: [expect.any(String)] });
     // A gestão aprova: aparece a empresa e vale o desconto (20% do almoço: 12,00).
     const lista = await pedidosDeVinculo(db, dono);
@@ -560,7 +549,7 @@ describe("convênio no delivery: pedido pendente, a gestão decide (decisão 004
     // 30% do almoço (60,00) = 18,00.
     expect(await revisar(c.contaId)).toMatchObject({ descontoCentavos: 1800, desconto: { texto: `Convênio de empresa (Empresa Código ${s})` } });
     // A pessoa do CPF também está num segundo convênio (10%, todos os produtos e a entrega fora).
-    const DOIS = cpfSorteado();
+    const DOIS = cpfFicticio();
     const a = (await salvarConvenio(db, dono, { regras: regras({ empresa: `Dois A ${s}`, desconto: { tipo: "porcento", porcento: 10 }, categorias: null }) })).id;
     const b = (await salvarConvenio(db, dono, { regras: regras({ empresa: `Dois B ${s}`, desconto: { tipo: "porcento", porcento: 25 } }) })).id;
     await salvarPessoaDoConvenio(db, dono, { convenioId: a, nome: `Pessoa Dois A ${s}`, cpf: DOIS });
@@ -593,11 +582,11 @@ describe("convênio no delivery: pedido pendente, a gestão decide (decisão 004
     // O convênio com o parâmetro estragado é o PRIMEIRO da busca (a ordem é pelo nome da empresa) e há mais 6 depois dele:
     // sem a marca de parar, os outros trabalhadores seguiam calculando os 6.
     const quebrado = (await salvarConvenio(db, dono, { regras: regras({ empresa: `AAAA Quebrado ${s}` }) })).id;
-    await salvarPessoaDoConvenio(db, dono, { convenioId: quebrado, nome: `Pessoa Quebrada ${s}`, cpf: cpfSorteado() });
+    await salvarPessoaDoConvenio(db, dono, { convenioId: quebrado, nome: `Pessoa Quebrada ${s}`, cpf: cpfFicticio() });
     const outros: number[] = [];
     for (let i = 0; i < 6; i++) {
       const id = (await salvarConvenio(db, dono, { regras: regras({ empresa: `AAAB Depois ${i} ${s}` }) })).id;
-      await salvarPessoaDoConvenio(db, dono, { convenioId: id, nome: `Pessoa Depois ${i} ${s}`, cpf: cpfSorteado() });
+      await salvarPessoaDoConvenio(db, dono, { convenioId: id, nome: `Pessoa Depois ${i} ${s}`, cpf: cpfFicticio() });
       outros.push(id);
     }
     // N=3 (não é potência de 2): o formato passa, o scrypt recusa. Gravado por fora (as versões não mudam pelo sistema).
@@ -643,7 +632,7 @@ describe("convênio no delivery: pedido pendente, a gestão decide (decisão 004
     await naMesmaJanela(db, ["10min", "dia"], async () => {
       const c = await novaConta();
       const ip = `203.0.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`;
-      const r = await Promise.allSettled(Array.from({ length: 20 }, () => ligarContaAoConvenio(outroDb, c.segredo, { cpf: cpfSorteado() }, { ip })));
+      const r = await Promise.allSettled(Array.from({ length: 20 }, () => ligarContaAoConvenio(outroDb, c.segredo, { cpf: cpfFicticio() }, { ip })));
       expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(LIMITES_DO_CONVENIO_NA_LOJA.conta10min);
       expect(r.filter((x) => x.status === "rejected" && (x.reason as ErroDeRegra).codigo === "bloqueado")).toHaveLength(20 - LIMITES_DO_CONVENIO_NA_LOJA.conta10min);
       expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM cliente_evento WHERE conta_id = ${c.contaId} AND tipo = 'convenio_pedido'`.execute(db)).rows[0]!.n).toBe(LIMITES_DO_CONVENIO_NA_LOJA.conta10min);
@@ -657,7 +646,7 @@ describe("convênio no delivery: pedido pendente, a gestão decide (decisão 004
 describe("exclusão a pedido (LGPD): o que fica guardado", () => {
   it("apaga dados, vínculos (com decisões e fins), códigos e contadores; nada da pessoa sobra no banco, inclusive na auditoria", async () => {
     const nome = `Pessoa Apagar ${s}`;
-    const tel = telefone();
+    const tel = telefoneDeTeste();
     const c = await novaConta({ nome, telefone: tel });
     await guardarNaContaDoCliente(db, c.segredo, { endereco: { bairroId: bairro, rua: `Rua Secreta ${s}`, numero: "7" }, carrinho: [{ produtoId: prato, quantidade: 1 }] });
     await pedirCodigoDeEntrada(db, { email: c.email }, enviadorSimulado);
@@ -666,7 +655,7 @@ describe("exclusão a pedido (LGPD): o que fica guardado", () => {
     await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Funcionário Apagar ${s}`, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
     await erroDe(ligarContaAoFuncionario(db, c.segredo, { codigo: "ABCDE23456" }, { ip: "203.0.113.99" }));
     await ligarContaAoFuncionario(db, c.segredo, { codigo: (await gerarMeuCodigoDaLoja(db, await atorDoCargo(db, "atendente", login), {})).codigo }, { ip: "203.0.113.99" });
-    const cpf = cpfSorteado();
+    const cpf = cpfFicticio();
     const conv = (await salvarConvenio(db, dono, {
       regras: { empresa: `Apagar ${s}`, cnpj: null, contato: null, ativo: true, vigenciaInicio: "2026-01-01", vigenciaFim: null, desconto: { tipo: "porcento", porcento: 5 }, categorias: null, dias: [0, 1, 2, 3, 4, 5, 6], horario: null, identificacao: "cpf", quemPaga: "pessoa", limite: null, canais: ["delivery"] },
     })).id;
@@ -713,7 +702,7 @@ describe("exclusão a pedido (LGPD): o que fica guardado", () => {
   });
 
   it("a gestão só vê quantas contas existem: nenhum nome, e-mail ou telefone", async () => {
-    const tel = telefone();
+    const tel = telefoneDeTeste();
     const c = await novaConta({ nome: `Visível Não ${s}`, telefone: tel });
     const g = await verLojaOnline(db, gerente);
     expect(g.contasDeClientes).toBeGreaterThanOrEqual(1);
