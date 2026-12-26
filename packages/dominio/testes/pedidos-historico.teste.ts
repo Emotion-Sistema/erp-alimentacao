@@ -96,6 +96,8 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   for (const id of await elevadores()) await revogarEstacao(db, gerente, id);
+  // O tablet da cozinha também: com a cozinheira entrada nele, a previsão de outros arquivos contaria uma pessoa (decisão 0065).
+  await revogarEstacao(db, gerente, cozinha.id);
   await db.destroy();
 });
 
