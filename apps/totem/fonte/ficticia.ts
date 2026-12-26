@@ -47,6 +47,9 @@ import type {
   SituacaoDoTotem,
   Turno,
 } from "./tipos";
+import { turnoDoRelogio } from "./turno";
+
+export { turnoDoRelogio } from "./turno";
 
 export type OpcoesDaFonteFicticia = {
   turno?: Turno | null;
@@ -71,12 +74,6 @@ export type OpcoesDaFonteFicticia = {
 
 const TURNOS: Turno[] = ["manha", "almoco", "tarde", "noite"];
 export const ehTurno = (v: unknown): v is Turno => typeof v === "string" && (TURNOS as string[]).includes(v);
-
-/** Turno pelo relógio: manhã antes das 11h, almoço até 14h30, tarde até 18h, noite depois (como o protótipo). */
-export function turnoDoRelogio(d: Date): Turno {
-  const m = d.getHours() * 60 + d.getMinutes();
-  return m < 660 ? "manha" : m < 870 ? "almoco" : m < 1080 ? "tarde" : "noite";
-}
 
 /** Lê as opções de revisão do endereço da página (só a fonte fictícia usa). */
 export function opcoesDoEndereco(busca: string): OpcoesDaFonteFicticia {
