@@ -47,7 +47,7 @@ import { ErroDeRegra } from "./erros";
 import { primeiroNome } from "./loja-acompanhar-comum";
 import { pedidoNoTextoGravado } from "./producao-telas";
 import { preverSaida, temposDosBairros } from "./entregas-rota";
-import { entregasDoPedido } from "./retiradas";
+import { entregasDosPedidos, type EntregaDaRodada } from "./retiradas";
 import { AVISADOS_DO_OUTRO_MOTIVO, conferirRecebimento, esquemaRecebimento, gravarRecebimento, pagarNaEntregaDosPedidos, recebimentosDasEntregas } from "./entregas-na-entrega";
 import { exigir, type Ator } from "./sessao";
 
@@ -225,9 +225,10 @@ async function ondeEstaASacola(db: Banco, pedidoIds: number[]): Promise<Map<numb
       AND NOT EXISTS (SELECT 1 FROM retirada_evento d WHERE d.retirada_id = rt.id AND d.tipo IN ('desfeito', 'entregue'))
     GROUP BY rt.pedido_id`.execute(db);
   const avisoDe = new Map(avisos.rows.map((a) => [a.pedido_id, a.criada_em]));
+  const entregasDe = await entregasDosPedidos(db, pedidoIds);
   for (const id of pedidoIds) {
     const minhas = rodadas.rows.filter((r) => r.pedido_id === id);
-    const entregas = await entregasDoPedido(db, id);
+    const entregas = entregasDe.get(id) ?? new Map<number, EntregaDaRodada>(); // pedido sem rodada enviada: vazio
     const naoTrazidas = minhas.filter((r) => r.producao && !entregas.get(r.rodada_id)?.entregue);
     if (!naoTrazidas.length) {
       const ultima = minhas.map((r) => entregas.get(r.rodada_id)?.entregueEm).filter((x): x is string => !!x).sort().at(-1);

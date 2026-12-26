@@ -58,7 +58,7 @@ import {
   type PedidoNaExpedicao,
 } from "../src/index";
 import { entrarNaEstacao } from "../src/estacao";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, conferenciaDoWorker, bancoDeTeste, prepararDados, telefoneDeTeste } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, conferenciaDoWorker, bancoDeTeste, contadorDeConsultas, prepararDados, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -388,6 +388,40 @@ describe("expedição no caixa e aplicativo do motoboy (E29 parte 1, decisão 00
     expect((await minhasEntregas(db, motoboy)).saidas.find((x) => x.saidaId === saidaId)!.situacao).toBe("terminada");
     expect(await naFila(a.pedidoId)).toMatchObject({ situacao: "voltou", motivo: "Cliente ausente" });
     await terminar(a.pedidoId);
+  });
+
+  it("a fila com vários pedidos: cada um com a sua situação e a sua hora; a quantidade de consultas não cresce com os pedidos", { timeout: 60_000 }, async () => {
+    const naCozinha = await pedidoPago();
+    const pronto = await pedidoPago();
+    await prontoNaCozinha(pronto.pedidoId);
+    await abrirRetiradas(db, { pedidoIds: [pronto.pedidoId] });
+    const soBebida = await pedidoPago({ itens: [{ produtoId: refri, quantidade: 1 }] });
+    const trazido = await pedidoNoCaixa();
+    const trazidoDepois = await pedidoNoCaixa();
+
+    const hora = async (consulta: ReturnType<typeof sql<{ em: Date }>>) => (await consulta.execute(db)).rows[0]!.em.toISOString();
+    const feito = (id: number) => hora(sql<{ em: Date }>`SELECT criado_em AS em FROM loja_pedido WHERE pedido_id = ${id}`);
+    const levado = (id: number) => hora(sql<{ em: Date }>`SELECT e.em FROM retirada_evento e JOIN retirada r ON r.id = e.retirada_id WHERE r.pedido_id = ${id} AND e.tipo = 'entregue'`);
+    const esperado = [
+      [naCozinha.pedidoId, "na_cozinha", await feito(naCozinha.pedidoId)],
+      [pronto.pedidoId, "pronto_para_buscar", await hora(sql<{ em: Date }>`SELECT criada_em AS em FROM retirada WHERE pedido_id = ${pronto.pedidoId}`)],
+      [soBebida.pedidoId, "para_sair", await feito(soBebida.pedidoId)], // não passa pela cozinha: ninguém precisa trazer
+      [trazido.pedidoId, "para_sair", await levado(trazido.pedidoId)],
+      [trazidoDepois.pedidoId, "para_sair", await levado(trazidoDepois.pedidoId)],
+    ];
+    const meus = esperado.map((x) => x[0]);
+    const c = contadorDeConsultas(db);
+    const fila = (await verExpedicao(c.banco, caixa)).pedidos;
+    expect(fila.filter((x) => meus.includes(x.pedidoId)).map((x) => [x.pedidoId, x.situacao, x.desde])).toEqual(esperado);
+
+    const antes = c.total();
+    const mais = [await pedidoPago(), await pedidoPago(), await pedidoPago()];
+    c.zerar();
+    expect((await verExpedicao(c.banco, caixa)).pedidos).toHaveLength(fila.length + mais.length);
+    expect(c.total()).toBe(antes);
+    // Nada fica na fila dos outros testes.
+    for (const p of [naCozinha, pronto, ...mais]) await noCaixa(p.pedidoId);
+    for (const p of [naCozinha, pronto, soBebida, trazido, trazidoDepois, ...mais]) await terminar(p.pedidoId);
   });
 
   it("montar a saída: só pedido que chegou ao caixa, só pedido de entrega, só motoboy no turno, de 1 a 6 pedidos, sem repetir", async () => {
