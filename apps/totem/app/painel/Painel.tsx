@@ -14,6 +14,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { escolherFonteDoPainel } from "../../fonte";
 import type { FilaDoPainel, FonteDoPainel, LugarNaLoja, ModoDeComer, SenhaNoPainel } from "../../fonte/painel";
+import { useEscala } from "../escala";
 import { Icone } from "../icones";
 import { ajustarColuna, MOLDES_DO_PREPARO, MOLDES_DO_PRONTO, type Molde, type NivelDoPreparo, type NivelDoPronto } from "./ajuste";
 import { horaCurta, nomeDoLugar, primeiroNomeParaMostrar, useLeituraPeriodica } from "../senha-pronta";
@@ -48,21 +49,13 @@ export function PainelDeRetirada() {
   const [novas, setNovas] = useState<ReadonlySet<string>>(new Set());
   const [semConexao, setSemConexao] = useState(false);
   const [relogio, setRelogio] = useState<number | null>(null);
-  const [escala, setEscala] = useState(1);
+  const escala = useEscala(1920, 1080);
   const anterior = useRef<FilaDoPainel | null>(null);
 
   // A fonte só existe no navegador (a fictícia lê o endereço da página).
   useEffect(() => {
     setFonte(escolherFonteDoPainel(window.location.search));
     setUnidade(unidadeDoEndereco(window.location.search));
-  }, []);
-
-  // A tela é desenhada em 1920 x 1080 e encaixada na TV.
-  useEffect(() => {
-    const ajustar = () => setEscala(Math.min(window.innerWidth / 1920, window.innerHeight / 1080));
-    ajustar();
-    window.addEventListener("resize", ajustar);
-    return () => window.removeEventListener("resize", ajustar);
   }, []);
 
   const ler = useCallback(async (): Promise<number | null> => {

@@ -14,10 +14,16 @@ import { ErroDeRegra } from "./erros";
 import { decodificarFoto, refazerFoto } from "./fotos";
 import { dataValida, temLetraDeControle } from "./site-cms-comum";
 import { LIMITES_DA_FOTO_DO_SITE } from "./site-cms";
-import { NOME_DO_CARGO, type Cargo } from "./permissoes";
+import { CARGO_DO_CONTADOR_EXTERNO, NOME_DO_CARGO, type Cargo } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
 
 const ALVO = { tipo: "equipe_autorizacao" } as const;
+/**
+ * A pessoa `u` não tem o cargo de contador valendo, em nenhuma unidade (o contador externo não é da equipe e não vai ao
+ * site; decisão 0055, adendo de 28/12/2026). A visão do site (equipe_no_site, migração 0142) e o gatilho da autorização
+ * conferem o mesmo no banco.
+ */
+const SEM_CONTADOR = sql<boolean>`NOT EXISTS (SELECT 1 FROM usuario_perfil c WHERE c.usuario_id = u.id AND c.removido_em IS NULL AND c.perfil_codigo = ${CARGO_DO_CONTADOR_EXTERNO})`;
 const emProducao = () => process.env.ERP_AMBIENTE === "producao";
 const iso = (d: Date | string) => new Date(d).toISOString();
 
@@ -66,14 +72,18 @@ async function modelos(db: Banco): Promise<ModeloDaAutorizacao[]> {
   return r.rows.map((m) => ({ versao: m.versao, texto: m.texto, provisorio: m.provisorio, em: iso(m.feita_em), por: m.por }));
 }
 
-/** A equipe para a gestão: quem está ativo na unidade do site, com a autorização de cada um e o histórico. */
+/**
+ * A equipe para a gestão: quem está ativo na unidade do site, com a autorização de cada um e o histórico. O contador
+ * externo fica de fora (é de uma empresa contratada, não é da equipe; decisão 0055, adendo de 28/12/2026).
+ */
 export async function verEquipeDoSite(db: Banco, ator: Ator | null): Promise<EquipeDoSite> {
   await exigir(db, ator, "equipe.site", ALVO);
   const lista = await modelos(db);
   const pessoas = await sql<{ id: number; nome: string; cargos: string[] }>`
     SELECT u.id, u.nome, array_agg(DISTINCT p.perfil_codigo ORDER BY p.perfil_codigo) AS cargos
     FROM usuario u JOIN usuario_perfil p ON p.usuario_id = u.id AND p.removido_em IS NULL AND p.unidade_id = (SELECT id FROM site_unidade)
-    WHERE u.ativo GROUP BY u.id, u.nome ORDER BY u.nome`.execute(db);
+    WHERE u.ativo AND ${SEM_CONTADOR}
+    GROUP BY u.id, u.nome ORDER BY u.nome`.execute(db);
   const ids = pessoas.rows.map((p) => p.id);
   const cartoes = ids.length
     ? await sql<{
@@ -129,6 +139,20 @@ export async function verEquipeDoSite(db: Banco, ator: Ator | null): Promise<Equ
   };
 }
 
+const FRASE_FORA_DA_CASA = "Esta pessoa não está ativa na casa (desligada ou sem cargo na loja): não vai ao site.";
+const FRASE_DO_CONTADOR = "O contador é de uma empresa contratada, não é da equipe: não vai ao site.";
+
+/**
+ * A frase simples para a recusa do gatilho equipe_conferir_autorizacao (código 23514), ou nula para outro erro. A recusa
+ * por ser contador (migração 0142) tem a frase do contador; as outras (desligada, sem cargo na loja), a de fora da casa.
+ * Exportada só para o teste conferir com o erro de verdade do banco.
+ */
+export function fraseDaRecusaDoGatilho(e: unknown): string | null {
+  if (!e || typeof e !== "object" || (e as { code?: string }).code !== "23514") return null;
+  const mensagem = String((e as { message?: unknown }).message ?? "");
+  return mensagem.startsWith("equipe: o contador externo") ? FRASE_DO_CONTADOR : FRASE_FORA_DA_CASA;
+}
+
 /**
  * A pessoa existe, está ativa e tem cargo na unidade do site (quem não está na casa não vai ao site). Dentro da
  * transação da gravação e com a linha do funcionário travada (FOR SHARE): um desligamento que já começou termina antes,
@@ -138,11 +162,13 @@ export async function verEquipeDoSite(db: Banco, ator: Ator | null): Promise<Equ
 async function conferirPessoa(db: Banco, usuarioId: number): Promise<void> {
   const trava = await sql<{ id: number }>`SELECT id FROM usuario WHERE id = ${usuarioId} FOR SHARE`.execute(db);
   if (!trava.rows[0]) throw new ErroDeRegra("nao_encontrado", "Funcionário não encontrado.");
-  const r = await sql<{ ok: boolean }>`
-    SELECT u.ativo AND EXISTS (SELECT 1 FROM usuario_perfil p WHERE p.usuario_id = u.id AND p.removido_em IS NULL AND p.unidade_id = (SELECT id FROM site_unidade)) AS ok
+  const r = await sql<{ ok: boolean; contador: boolean }>`
+    SELECT u.ativo AND EXISTS (SELECT 1 FROM usuario_perfil p WHERE p.usuario_id = u.id AND p.removido_em IS NULL AND p.unidade_id = (SELECT id FROM site_unidade)) AS ok,
+      NOT ${SEM_CONTADOR} AS contador
     FROM usuario u WHERE u.id = ${usuarioId}`.execute(db);
   if (!r.rows[0]) throw new ErroDeRegra("nao_encontrado", "Funcionário não encontrado.");
-  if (!r.rows[0].ok) erroDeDados("Esta pessoa não está ativa na casa (desligada ou sem cargo na loja): não vai ao site.");
+  if (!r.rows[0].ok) erroDeDados(FRASE_FORA_DA_CASA);
+  if (r.rows[0].contador) erroDeDados(FRASE_DO_CONTADOR);
 }
 
 /**
@@ -199,7 +225,8 @@ export async function registrarAutorizacaoDaEquipe(db: Banco, ator: Ator | null,
         .execute(trx)
         .catch((e: unknown) => {
           // O gatilho do banco recusou (algo mudou entre a conferência e a gravação): mensagem simples.
-          if (e && typeof e === "object" && (e as { code?: string }).code === "23514") erroDeDados("Esta pessoa não está ativa na casa (desligada ou sem cargo na loja): não vai ao site.");
+          const frase = fraseDaRecusaDoGatilho(e);
+          if (frase) erroDeDados(frase);
           throw e;
         })
     ).rows[0]!;

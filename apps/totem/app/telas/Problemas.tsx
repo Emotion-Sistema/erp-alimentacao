@@ -62,9 +62,10 @@ export function TelaCancelado() {
 
 /**
  * H6: sem internet o totem não vende; manda ao caixa (H24: sempre aberto). Aqui não há "Chamar atendente": sem internet o
- * aviso não chegaria (como no protótipo).
+ * aviso não chegaria (como no protótipo). E a tela não diz que avisou a equipe: nada avisa daqui. O totem volta sozinho.
  */
 export function TelaSemRede() {
+  const { cobranca } = useTotem();
   return (
     <section className="tela" aria-label="Totem sem internet">
       <div className="conteudo problema problema--centro">
@@ -73,7 +74,15 @@ export function TelaSemRede() {
           <Icone nome="semRede" />
         </div>
         <h1 className="titulo">Este totem está fora do ar agora</h1>
-        <p>Faça seu pedido no caixa. Já avisamos a equipe.</p>
+        <p>Faça seu pedido no caixa, por favor.</p>
+        {cobranca && (
+          <div className="aviso aviso--info">
+            <Icone nome="info" traco={2.2} />
+            <span>
+              Já pagou com Pix? <b>Espere aqui:</b> a senha aparece quando a internet voltar.
+            </span>
+          </div>
+        )}
       </div>
     </section>
   );

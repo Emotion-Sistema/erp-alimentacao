@@ -262,7 +262,7 @@ Fatos:
     vale para todos os limites públicos e pede decisão nova. Os testes de limite rodam a rajada numa janela só
     (`naMesmaJanela`): a falha do CI do PR 431 (CEP, 12:40:00 UTC) era a rajada atravessando a virada.
   - **H-B5, os tetos do "mandar código" (Portão 3, parte A, B5; registrado em 27/12/2026, refeito depois da revisão do PR
-    486; aguarda o "ok"):** o código manda e-mail, e o fusível geral de 3.000 por minuto deixava muitas redes fazerem a loja
+    486; APROVADO pelo responsável em 28/12/2026, "ok"):** o código manda e-mail, e o fusível geral de 3.000 por minuto deixava muitas redes fazerem a loja
     mandar até cerca de 4 milhões de e-mails por dia para endereços quaisquer (custo e reputação do domínio, quando houver
     serviço de e-mail contratado). A 1ª correção (120 por minuto e 600 por hora, contados na rota) foi reprovada na
     revisão do PR 486: o teto era contado ANTES de validar o corpo, então um corpo `{}` gastava o teto de todos sem mandar
@@ -282,13 +282,13 @@ Fatos:
       e-mail no domínio (5 por hora e 10 por dia).
     Hipótese: no pior caso esperado, ~20 códigos por minuto e ~200 por hora (todas as lojas, numa campanha de ofertas);
     100 por 10 minutos dá folga de 3 vezes no ritmo da hora e cabe a rajada de um minuto cheio.
-    **Risco que sobra, aceito até o "ok":**
+    **Risco que sobra, aceito (APROVADO pelo responsável em 28/12/2026 junto com a H-B5):**
     - quem quiser travar a entrada por código de todos precisa fazer a loja MANDAR 100 e-mails de verdade em 10 minutos, de
       pelo menos 10 redes diferentes. Isso não é difícil: um túnel IPv6 gratuito costuma dar um /48, que tem 256 faixas /56.
       Então uma pessoa sozinha ainda consegue parar a entrada por código por até 10 minutos, várias vezes seguidas, desde
       que faça a loja mandar 100 e-mails de verdade a cada vez (o que custa e-mails à loja, mas não ao atacante). O gestor
       recebe o alerta a cada janela em que isso acontece. Quem já entrou continua (a sessão dura 90 dias) e o pedido sem
-      conta não usa código. Fica como risco aceito até o "ok";
+      conta não usa código. Risco aceito (APROVADO pelo responsável em 28/12/2026);
     - **Wi-Fi aberto da loja e IP de operadora móvel:** muita gente sai pelo mesmo endereço. Um cliente mal-intencionado
       nessa rede pode esgotar os 10 da rede, e os outros clientes da mesma rede ficam sem código por até 10 minutos (a
       janela limita o efeito). No celular, trocar do Wi-Fi para os dados móveis resolve na hora;
@@ -468,9 +468,12 @@ vínculos somem". Os pedidos de convidado não tinham prazo nenhum.
 
 **Riscos e o que fica para depois.**
 - **Pagar na entrega:** a suspensão também vale pelo telefone (revisão do PR 414). Quem apaga a conta depois de um pedido
-  não entregue perdia o telefone dos pedidos, e uma conta nova com o mesmo telefone não ficava suspensa. **Decidido pelo
-  responsável (opção B, 28/12/2026):** guardar só o resumo do telefone enquanto o problema não for resolvido. Ver a seção
-  "O telefone de quem não recebeu o pagar na entrega", abaixo (migração 0143).
+  não entregue perdia o telefone dos pedidos, e uma conta nova com o mesmo telefone não ficava suspensa.
+  **DECIDIDO pelo responsável em 28/12/2026: opção B (construída na migração 0143).** Guardar só uma versão embaralhada do
+  telefone (um resumo, que não volta ao número), e só dos pedidos de "pagar na entrega" com problema ainda não resolvido.
+  Assim, quem apaga a conta e tenta de novo com o mesmo telefone continua suspenso. O resto da exclusão não muda (o telefone
+  em si sai, como hoje). **Confirmar com o jurídico** na lista final (`docs/juridico/pendencias-consolidadas.md`, J6.6). Como
+  ficou: a seção "O telefone de quem não recebeu o pagar na entrega", abaixo.
 - O nome digitado na mesa (`mesa_sessao.nome`), o pagador do caixa (`pedido_pagamento.pagador`, `pix_cobranca.pagador`) e a
   divisão da conta (`pedido_divisao_regra.pagadores`) não são do pedido online e não entram aqui. Prazo deles: pendente.
 - Pendências da revisão do PR 493 (anotadas, sem correção agora):
