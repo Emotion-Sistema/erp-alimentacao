@@ -44,8 +44,6 @@ const CABECALHOS = [
  */
 const config: NextConfig = {
   transpilePackages: ["@erp/interface", "@erp/dominio", "@erp/banco"],
-  // O exceljs fora do empacotamento, como na gestão e na loja (Portão 3, B5): o unzipper corrigido (0.12.5) tem um require
-  // opcional do @aws-sdk/client-s3 que o empacotador não acha; sem isto, o build do totem quebra desde que ele usa o domínio.
   serverExternalPackages: ["@node-rs/argon2", "pg", "sharp", "exceljs"],
   poweredByHeader: false,
   async headers() {
