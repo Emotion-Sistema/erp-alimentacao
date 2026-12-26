@@ -206,6 +206,32 @@ test("B4: o celular conectou sem a tela ver; ao pedir outro QR, o totem assume a
   await expect(page.getByRole("button", { name: "Conta de Ana: toque para sair" })).toContainText("Ana · 320 pts");
 });
 
+test("\"Sou eu\" respondido depois de o pedido ser zerado: a conta não aparece para quem vier depois", async ({ page, context }) => {
+  await abrir(page, { busca: "?simular=soueulento" });
+  await page.getByRole("button", { name: "Toque para começar o seu pedido" }).click();
+  await conectarNoInicio(page, { souEu: false });
+  await page.getByRole("alertdialog", { name: "Você é Ana?" }).getByRole("button", { name: "Sou eu", exact: true }).click();
+  // A internet pisca antes da resposta: o totem volta ao descanso, com tudo zerado.
+  await context.setOffline(true);
+  await expect(page.getByRole("heading", { name: "Este totem está fora do ar agora" })).toBeVisible();
+  await context.setOffline(false);
+  await expect(page.getByRole("button", { name: "Toque para começar o seu pedido" })).toBeVisible();
+  await page.clock.runFor(6_000);
+  await expect(page.getByRole("button", { name: "Toque para começar o seu pedido" })).toBeVisible();
+  await page.getByRole("button", { name: "Toque para começar o seu pedido" }).click();
+  await expect(page.getByRole("region", { name: "Tem o app?" })).toBeVisible();
+  await expect(page.getByText("Ana")).toHaveCount(0);
+});
+
+test("\"Sou eu\" demorado, sem zerar: a conta entra quando a resposta chega", async ({ page }) => {
+  await abrir(page, { busca: "?simular=soueulento" });
+  await page.getByRole("button", { name: "Toque para começar o seu pedido" }).click();
+  await conectarNoInicio(page, { souEu: false });
+  await page.getByRole("alertdialog", { name: "Você é Ana?" }).getByRole("button", { name: "Sou eu", exact: true }).click();
+  await page.clock.runFor(6_000);
+  await expect(page.getByRole("region", { name: "Conta do app conectada" })).toContainText("Olá, Ana!");
+});
+
 test("PR T3b parte 2b: o desconto do Clube só com os 2 números no celular; o total cai e o Pix cobra o valor com desconto", async ({ page }) => {
   await abrir(page);
   await page.getByRole("button", { name: "Toque para começar o seu pedido" }).click();

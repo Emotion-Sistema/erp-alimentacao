@@ -20,7 +20,8 @@ As rotas ficam em `app/api/totem/...` e só repassam para `servidor/rotas.ts` (r
 | `GET /api/totem/cardapio` | Cardápio da loja que vende no totem, a loja agora e se há Pix |
 | `POST /api/totem/revisar` | O servidor confere o pedido (preço e horário da loja) |
 | `POST /api/totem/pagar` | Grava o pedido aguardando o Pix (reserva) e gera o Pix de 15 min, com o QR pronto |
-| `GET /api/totem/pagamento/[id]` | Situação do pagamento (só o provedor confirma) |
+| `GET /api/totem/pagamento/[id]` | Situação do pagamento (só o provedor confirma). `?qr=1`: com o QR, para o totem que reiniciou |
+| `POST /api/totem/pagamento/procurar` | `{ "chave": "totem-..." }`: a cobrança do "Pagar" cuja resposta se perdeu (para cancelar) |
 | `POST /api/totem/pagamento/[id]/cancelar` | Cancela o que ainda não foi pago |
 
 Toda rota (menos o pareamento) começa por `exigirTotem`. Banco: `DATABASE_URL_TOTEM` (desenvolvimento) ou o `DATABASE_URL` do contêiner (homologação), sempre no papel `erp_totem` (senha em
@@ -29,6 +30,13 @@ Toda rota (menos o pareamento) começa por `exigirTotem`. Banco: `DATABASE_URL_T
 `CONFIAR_PROXY=1` só atrás do nosso proxy (o IP do pareamento). A fonte real (`fonte/servidor.ts`) é ligada na montagem com
 `NEXT_PUBLIC_TOTEM_FONTE=servidor`; sem isso vale a fictícia. Ainda não vêm do servidor (PR que liga as telas): fotos,
 "Combina com", atalhos do almoço, cozinha cheia, chamar atendente, comprovante e os ingredientes para tirar.
+
+No aparelho (`fonte/retomada.ts`) ficam só a referência da cobrança que está na tela e a chave do "Pagar" sem resposta: ao
+reiniciar, o totem volta para o Pix ou para a senha, e a cobrança que ninguém viu é cancelada. Somem depois que o fim dela
+apareceu na tela. Depois de 30 minutos a senha não aparece mais, e o próximo "Pagar" avisa ("procure o caixa") antes de gerar
+outra. As horas do servidor (vencimento, pagamento, previsão) só se comparam com a hora dele, que vem em cada resposta
+(`agora`): o relógio do aparelho pode estar errado. Todo "Pagar" passa por `fonte/porta-do-pagar.ts`: com uma
+cobrança sem fim conhecido, o totem não gera outra.
 
 ## Fonte de dados (`fonte/tipos.ts`)
 Interface `FonteDoTotem` (tudo assíncrono; dinheiro em centavos inteiros):
@@ -43,7 +51,7 @@ Interface `FonteDoTotem` (tudo assíncrono; dinheiro em centavos inteiros):
 | `revisar(pedido)` | O servidor confere o pedido e devolve linhas, total, previsão e se pode pagar. `linhas` na mesma ordem de `itens` |
 | `pagarComPix(pedido, totalVisto)` | Gera a cobrança (QR, vence em 15 min). O total visto vai só para conferir |
 | `situacaoDoPagamento(id)` | `aguardando`, `pago` (com senha, previsão, comprovante e a mesa que ficou no pedido), `vencido` ou `devolvido`. Só a fonte confirma |
-| `cancelar(id)` | Recomeçar, Cancelar, inatividade |
+| `cancelar(id)` | Recomeçar, Cancelar, trocar a forma, inatividade. Depois, a tela pergunta `situacaoDoPagamento`: só segue se acabou sem pagamento |
 | `chamarAtendente(tela)` | Avisa a equipe (H25) |
 | `qrDaConta()` | "Tenho o app" (T3b, H11): QR de uso único, 2 min, só deste totem; o anterior deixa de valer |
 | `situacaoDaConta(codigoId)` | `aguardando` (o QR vale), `conectado` (SÓ primeiro nome e pontos, H15) ou `livre` |
@@ -55,9 +63,10 @@ Interface `FonteDoTotem` (tudo assíncrono; dinheiro em centavos inteiros):
 produtos e preços de exemplo do protótipo, alérgenos de exemplo, Pix que "paga" sozinho em 9 s. A tela mostra a marca
 "Dados de exemplo". Para revisar as telas (só na fictícia): `?horario=manha|almoco|tarde|noite` e
 `?simular=cheia,semrede,pixvence,devolucao,semmesas`. Lugares de exemplo: mesas 1 a 11 (a 9 é o Mesão) e a bancada;
-`semmesas` simula a unidade sem mesas nem bancada. Conta do app: o QR de exemplo "conecta" sozinho em 6 s como Ana, 320 pontos;
+`semmesas` simula a unidade sem mesas nem bancada. `?fonte=servidor` abre as telas com a fonte real (os testes
+`servidor-*.spec.ts` imitam as respostas). Conta do app: o QR de exemplo "conecta" sozinho em 6 s como Ana, 320 pontos;
 `?simular=appvence` (ninguém conecta: o QR vence em 2 min), `semclube` (sem pontos) e `celularsai` (o celular desconecta 20 s
-depois), `qrperdido` (o celular conecta sem a tela ver; ao pedir outro QR, a tela assume a conta).
+depois), `qrperdido` (o celular conecta sem a tela ver; ao pedir outro QR, a tela assume a conta), `soueulento` (o "Sou eu" demora 5 s).
 
 A fonte real (T2a) já existe (veja acima); falta a **T2b** (senha diária) e ligar as telas a ela.
 

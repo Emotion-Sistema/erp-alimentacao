@@ -55,6 +55,12 @@ describe("fonte real: a conta do app (PR T3b, parte 2a)", () => {
     const revisao = { itens: [{ nome: "X", detalhe: [], quantidade: 2, totalCentavos: 5180, problema: null }], totalCentavos: 5180, unidades: 2, previsao: null, impedimentos: [], podePagar: true };
     const com = fonteCom({ revisar: { ...revisao, conta: { pontos: 51 } }, pagar: { cobrancaId: 3, valorCentavos: 5180, venceEm: "2026-12-28T12:15:00.000Z", qrImagem: "data:," } });
     expect((await com.f.revisar(pedido)).pontos).toBe(51);
+    // Sem os campos da parte 2b (um servidor de antes): sem desconto nem troca, e a tela não quebra.
+    expect(await com.f.revisar(pedido)).toMatchObject({
+      subtotalCentavos: 5180,
+      descontoCentavos: 0,
+      beneficios: { desconto: null, premios: [], disponiveis: [], saldo: null, resgatePontos: 0, autorizada: false, precisaConfirmar: false },
+    });
     await com.f.pagarComPix(pedido, 5180, true);
     expect(com.chamadas.at(-1)!.corpo).toMatchObject({ chave: "totem-chave-de-teste-123456", totalVistoCentavos: 5180, comConta: true });
     const sem = fonteCom({ revisar: { ...revisao, conta: null }, pagar: { cobrancaId: 4, valorCentavos: 5180, venceEm: "2026-12-28T12:15:00.000Z", qrImagem: "data:," } });

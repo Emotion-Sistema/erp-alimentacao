@@ -47,8 +47,10 @@ export type FormaDePagar = "pix" | "cartao";
 export type PrevisaoDaCozinha = {
   /** Texto pronto, ex.: "15 a 20 min". */
   faixa: string;
-  /** Minutos usados para a hora prevista ("previsto para 12:35"). */
+  /** Minutos usados para a hora prevista ("previsto para 12:35"), contados de `agora`. */
   minutos: number;
+  /** A hora do servidor (ISO) quando fez a previsão. Sem ela (fonte de exemplo), conta do relógio do aparelho. */
+  agora?: string;
 };
 
 export type SituacaoDoTotem = {
@@ -264,10 +266,12 @@ export type SituacaoDoPagamento =
       comprovante: Comprovante;
       /** H90/H97: a mesa ou a bancada que ficou registrada no pedido (só no Comer aqui; nulo no Levar ou sem lugar). */
       mesa: LugarNaLoja | null;
+      /** Acabou há mais de 30 minutos: quem pagou já foi, e a senha não aparece para quem estiver ali. */
+      antiga?: true;
     }
   | { estado: "vencido" }
   /** Pago, mas um item acabou no instante do pagamento: devolução automática. */
-  | { estado: "devolvido"; numero: string };
+  | { estado: "devolvido"; numero: string; antiga?: true };
 
 /**
  * A conta do app no totem (PR T3b; H11 a H16). O QR leva ao celular um código de uso único que vale 2 minutos e só para

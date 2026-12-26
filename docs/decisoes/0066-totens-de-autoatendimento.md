@@ -1,7 +1,7 @@
 # 0066: totens de autoatendimento como novo ponto de venda do canal loja
 
 - Data: 16/12/2026
-- Status: **aceita** (H1 a H34 aprovadas). **Construção autorizada pelo responsável em 25/12/2026**, pelo chat principal; plano e passagem em `cerebro/frentes/totens-passagem.md`. **H1 a H10 APROVADAS pelo responsável (16/12/2026); H11 a H16 (adendo) APROVADAS (18/12/2026); H17 a H23 (sobremesa agora ou depois) APROVADAS (22/12/2026).** H24 a H34 (padrão alto, pesquisa de mercado) APROVADAS (22/12/2026). H80 a H87 (porta do cartão presencial, PR T5 parte 1) APROVADAS pelo responsável (26/12/2026, página "Andamento do ERP"). H90 a H95 (número da mesa no Comer aqui, adendo de 26/12/2026) são HIPÓTESES para o "ok". A escolha da maquininha
+- Status: **aceita** (H1 a H34 aprovadas). **Construção autorizada pelo responsável em 25/12/2026**, pelo chat principal; plano e passagem em `cerebro/frentes/totens-passagem.md`. **H1 a H10 APROVADAS pelo responsável (16/12/2026); H11 a H16 (adendo) APROVADAS (18/12/2026); H17 a H23 (sobremesa agora ou depois) APROVADAS (22/12/2026).** H24 a H34 (padrão alto, pesquisa de mercado) APROVADAS (22/12/2026). H80 a H87 (porta do cartão presencial, PR T5 parte 1) APROVADAS pelo responsável (26/12/2026, página "Andamento do ERP"). H90 a H95 (número da mesa no Comer aqui, adendo de 26/12/2026) são HIPÓTESES para o "ok". **H96 (senha do dia e símbolo do app nos pedidos do app; a construir) e H100 a H112 (conta do app no pedido do totem e pontos) APROVADAS pelo responsável em 28/12/2026** ("ok"). A escolha da maquininha
   integrada (adquirente, modalidade e aparelho) e a forma de entregar a nota no totem aguardam o dono e o contador.
 - Assunto da sessão: auditoria do sistema e arquitetura dos totens (ideia nº 20; RC-03, linha "Totem de autoatendimento")
 
@@ -647,16 +647,24 @@ Hipóteses (para o "ok" do responsável):
   (não têm número) e não aparecem na grade. **Pergunta aberta ao responsável:** como fica quem vai sentar na bancada.
   (Respondida em 26/12/2026: a bancada entra na grade; ver H97.)
 
-## Adendo (26/12/2026): símbolo do app nas senhas da TV (H96, HIPÓTESE para o "ok")
+## Adendo (26/12/2026): símbolo do app nas senhas da TV (H96, APROVADO pelo responsável em 28/12/2026; a construir)
 Pedido do responsável (26/12/2026): "Coloca algum símbolo que lembre a emotion em pedidos feitos pelo app e que aparecem na TV,
 pode até ser o símbolo do app que vai no app que a pessoa baixar." O que entrou (mesma branch, PR 475; só tela e fonte fictícia):
 - A senha do painel ganhou `origem: "totem" | "app"`. Na TV, o cartão da senha que veio do app mostra o **ícone do app** (o
   mesmo da loja instalável, `apps/totem/public/marca/icone-192.png`), pequeno: no canto do cartão na coluna "Pronto" e ao lado
   do nome no "Preparando" (o cartão é estreito). Texto para o leitor de tela: "Pedido pelo app". Não cobre o número da senha.
-- O "Acompanhe pelo celular" não muda.
+- O "Acompanhe pelo celular" não muda. (28/12/2026: com a H96 aprovada, a **senha** do pedido do app passa a aparecer no
+  "Acompanhe"; se o símbolo do app também vai para lá não foi dito, então fica de fora até o responsável pedir.)
 - **H96** Os pedidos de **retirada** ou de **comer aqui** feitos pelo app (loja online: site ou aplicativo) entram na TV com a
   **senha do dia** e o símbolo do app; **delivery não entra** na TV. A fonte real vem depois da T2b (senha diária) e da T4 real
   (painel ligado ao servidor).
+  **APROVADO pelo responsável em 28/12/2026 ("ok"), com esta regra:** os pedidos do app (loja online: site ou aplicativo)
+  para **retirar** ou **comer aqui** ganham a senha **da mesma sequência do totem** (a do dia da unidade, sem repetir no dia) e
+  aparecem na TV com o símbolo do app e no "Acompanhe". **Delivery não ganha senha.** Isto muda a H60 (abaixo).
+  **A construir** (outro PR): conferido em 28/12/2026 no código da `main`, a senha do dia só nasce no pedido do totem (o gatilho
+  da migração 0123 só olha `loja_pedido.ponto_de_venda = 'totem'`, e `totem_senha_do_pedido` também). Falta levar a senha aos
+  pedidos do app de retirada e de comer aqui, na mesma sequência; o momento exato em que ela nasce nesses pedidos fica para o
+  PR que construir, pelas regras da 0123 (uma vez por pedido, sem pular número).
 
 ## Adendo (26/12/2026): a bancada na escolha do lugar (H97, HIPÓTESE para o "ok")
 Decisão do responsável (26/12/2026), respondendo à pergunta da H95: "Bancada". O que entrou (mesma branch, PR 475):
@@ -719,6 +727,8 @@ Hipóteses (para o "ok" do responsável):
 - **H60** Por enquanto, **só o pedido do totem** ganha a senha do dia, na confirmação do pagamento pelo provedor (que no
   totem é a mesma transação da liberação para a cozinha). Mesa, balcão, retirada e delivery continuam como hoje. Levar a
   senha a outros canais pede o "ok" do responsável depois (decisão do chat principal na revisão do PR T2b, 25/12/2026).
+  **Mudou em 28/12/2026 (APROVADO pelo responsável, H96):** os pedidos do app para retirar ou comer aqui também ganham a senha,
+  da mesma sequência do totem (sem repetir no dia); o delivery continua sem senha. **A construir** (hoje só o totem ganha).
 - **H61** A contagem é por **unidade e dia do envio à cozinha**, no fuso da unidade: o pedido enviado às 23h59 fica com a
   senha do dia que acabava; o de 00h00, com a 001 do dia novo. Senha de pedido cancelado ou devolvido depois **não volta**
   (o próximo pega o número seguinte).
@@ -735,7 +745,7 @@ Hipóteses (para o "ok" do responsável):
 - **H64** O pedido do totem no Histórico se chama **"Totem: Ana"** (com o nome para chamar) ou **"Totem, senha 047"** (sem
   nome). Na cozinha o rótulo continua o do tipo (Balcão ou Retirada, que diz comer aqui ou levar), com a senha ao lado.
 
-## Adendo (28/12/2026): PR T3b parte 2a, a conta do app no pedido do totem e os pontos (H100 a H109, HIPÓTESES para o "ok")
+## Adendo (28/12/2026): PR T3b parte 2a, a conta do app no pedido do totem e os pontos (H100 a H112, APROVADAS pelo responsável em 28/12/2026)
 Construído na branch `feat/totem-t3b2a-conta-pontos` (migração **0141**), pelo plano `cerebro/frentes/totens-plano-t3b2-t2c.md`
 (seção A, parte 2a) e pelas 6 decisões do responsável de 26/12/2026. **Só a conta e os pontos**: o desconto (funcionário e Clube),
 a confirmação de 2 dígitos no celular, a troca de pontos, o carrinho ligado à conta e "repetir o último pedido" ficam para as
@@ -760,7 +770,7 @@ partes 2b e 2c (a porta fica aberta: a regra única do desconto já existe e o p
   origem conferida, corpo pequeno e limite por aparelho) e a fonte real ligada a elas; o "Revisar" mostra "Você ganha N pontos
   quando o pedido for pago"; o "Pagar" manda se a tela mostrava a conta.
 
-Hipóteses (para o "ok" do responsável):
+Hipóteses (APROVADAS pelo responsável em 28/12/2026, "ok" às regras do totem com a conta do app, H100 a H112):
 - **H100** O totem nunca escreve nem lê o número da conta: grava só o número da conexão confirmada e o banco preenche a conta.
   Assim nem um servidor do totem adulterado põe a conta de outra pessoa no pedido (o banco recusa conexão de outro totem, sem o
   "Sou eu", encerrada, vencida ou com outra conta).
@@ -885,3 +895,7 @@ papel que grava e o autor técnico do pedido; a regra geral "toda troca com a sa
 papel, vem num PR próprio na main). **L1** testes que gravam direto como `erp_totem` com outro prêmio de mesmos pontos e com a
 autorização vencida. **L2** só o papel do totem abre pedido com o autor técnico do totem. **L3** a volta da 0144 apaga as
 autorizações (registrado no diário). H114 reescrita com o que existe na parte fiscal.
+**Respostas do responsável (26/12/2026, "Tudo ok!"): H115, H116, H119 e H121 APROVADAS** (o celular só mostra e confirma, e o banco
+confere; o presente de desconto fica fora do totem por enquanto; o desconto do Clube também pede os 2 números; Pix que falha devolve
+os pontos da troca, mas não a confirmação). As outras hipóteses deste adendo seguem para o "ok".
+

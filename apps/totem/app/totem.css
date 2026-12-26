@@ -39,7 +39,6 @@
   --escura-cartao: var(--totem-escura-cartao);
   --escura-apoio: var(--totem-escura-apoio);
   --escura-borda: var(--totem-escura-borda);
-  --escura-ok: var(--totem-escura-ok);
   --contraste-fundo: var(--totem-contraste-fundo);
   --contraste-texto: var(--totem-contraste-texto);
   --titulo: var(--fonte-titulo);
@@ -1475,6 +1474,8 @@ body {
   font-family: var(--titulo);
   font-size: 72px;
   font-weight: 600;
+  /* Texto comprido quebra a linha: o cliente lê tudo o que escreveu. */
+  overflow-wrap: anywhere;
 }
 /* O cursor fica parado (nada pisca na tela do totem). */
 .campo-grande .cursor {
@@ -1493,6 +1494,7 @@ body {
   display: flex;
   justify-content: space-between;
   margin-top: 22px;
+  align-items: center;
 }
 .resumo-mini {
   margin-top: 40px;
