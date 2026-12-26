@@ -43,7 +43,7 @@ import { chamar } from "../entrar/chamar";
 import {
   anotarNoPagar,
   CARRINHO,
-  chaveJaVirouPedido,
+  chaveDoPedidoComEstesItens,
   contaSaiuDoAparelho,
   enderecoDoConvidado,
   esquecerEnderecoDoConvidado,
@@ -174,11 +174,12 @@ function guardar(c: Carrinho) {
 }
 
 /**
- * O carrinho que outra aba gravou passa a ser o desta. Só a chave desta fica, se já virou pedido e o carrinho é o mesmo: tocar em
- * Pagar aqui devolve o pedido feito na outra aba, em vez de fazer um segundo.
+ * O carrinho que outra aba gravou passa a ser o desta. Só a chave desta fica, se o carrinho é o mesmo e foi com estes itens que ela
+ * virou pedido: tocar em Pagar aqui devolve o pedido feito na outra aba, em vez de fazer um segundo. A chave de um pedido com
+ * outros itens não fica: esconderia a do pedido que a outra aba está fazendo agora.
  */
 const deOutraAba = (daqui: Carrinho, guardado: Carrinho): Carrinho =>
-  mesmoCarrinho(daqui, guardado) && chaveJaVirouPedido(daqui.chave) ? { ...guardado, chave: daqui.chave } : guardado;
+  mesmoCarrinho(daqui, guardado) && chaveDoPedidoComEstesItens(daqui.chave, JSON.stringify(itensParaEnviar(daqui.linhas))) ? { ...guardado, chave: daqui.chave } : guardado;
 
 /** O carrinho sem os dados pessoais (endereço, nome, telefone): os itens e a chave ficam. */
 const semDadosPessoais = (c: Carrinho): Carrinho => ({ ...c, bairroId: null, endereco: { ...ENDERECO_VAZIO }, cliente: { nome: "", telefone: "" } });

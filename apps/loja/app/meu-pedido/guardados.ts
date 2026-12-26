@@ -315,7 +315,8 @@ export async function anotarNoPagar(c: CarrinhoNoPagar): Promise<(r: { link: str
 
 /** O carrinho que virou pedido com esta chave (outra aba pode ainda estar com ela). */
 const daChave = (chave: string) => gerados().find((x) => x.link !== null && x.chave === resumoCurto(chave));
-export const chaveJaVirouPedido = (chave: string) => daChave(chave) !== undefined;
+/** Esta chave virou um pedido com estes mesmos itens. */
+export const chaveDoPedidoComEstesItens = (chave: string, itens: string) => daChave(chave)?.itens === resumoCurto(itens);
 /**
  * No toque em Pagar: esta chave já virou um pedido e os itens agora são outros, então o servidor recusaria ("já virou um pedido
  * com outros dados") e este precisa de outra. Com os MESMOS itens a chave fica, e o servidor decide: tudo igual devolve o mesmo
