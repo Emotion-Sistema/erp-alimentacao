@@ -104,6 +104,8 @@ DROP FUNCTION loja_pedido_anonimizar(integer);
 DROP TRIGGER pedido_imutavel ON pedido;
 CREATE TRIGGER pedido_imutavel BEFORE UPDATE ON pedido FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 DROP FUNCTION pedido_so_anonimiza();
+DROP TRIGGER loja_pedido_contato_nasce_inteiro ON loja_pedido_contato;
+DROP FUNCTION loja_pedido_contato_nasce_inteiro();
 DROP TRIGGER loja_pedido_contato_so_anonimiza ON loja_pedido_contato;
 DROP TRIGGER loja_pedido_contato_imutavel ON loja_pedido_contato;
 CREATE TRIGGER loja_pedido_contato_imutavel BEFORE DELETE OR UPDATE ON loja_pedido_contato FOR EACH ROW EXECUTE FUNCTION recusar_alteracao_salvo_exclusao();

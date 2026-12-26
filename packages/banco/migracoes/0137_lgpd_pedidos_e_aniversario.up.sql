@@ -1,17 +1,18 @@
 -- Duas decisões do responsável (26/12/2026, página "Andamento do ERP"; Portão 3, achados M3 e M4 da revisão A):
 --
 -- PARTE 1, LGPD (M3): o pedido online guarda nome, telefone e endereço de quem pediu (loja_pedido_contato) e o nome no pedido
--- (pedido.nome). Agora eles saem:
+-- (pedido.nome; no totem, o "nome para chamar", sem contato). Agora eles saem:
 --   - ao EXCLUIR A CONTA: os pedidos da conta já concluídos ficam na hora com o nome "Cliente", sem telefone e sem endereço;
 --     os que ainda estão em andamento (a cozinha e o motoboy precisam do contato) ficam assim quando concluírem (o worker);
---   - pedido SEM CONTA (convidado): o mesmo, 90 dias depois de concluído (o worker).
+--   - pedido SEM CONTA (convidado da loja online e o do totem): o mesmo, 90 dias depois de concluído (o worker).
 --   "Concluído" = o pedido tem o fim (fechado ou cancelado). O resto do pedido (itens, valores, pagamentos) fica: é histórico
 --   (RC-17) e fiscal. Cada contato anonimizado guarda a hora (anonimizado_em). Os gatilhos que recusam mudança nessas duas
 --   tabelas passam a aceitar SÓ essa troca, e só num pedido que pode ser anonimizado (o banco confere, para qualquer papel).
 --
 -- PARTE 2, ANIVERSÁRIO (M4): o presente de aniversário do Clube só vale para quem tem pelo menos 1 pedido pago. "Pago" =
--- um pedido da conta (online, ou a comanda em que ela estava identificada e não foi tirada) encerrado como fechado (o pedido
--- só fecha pago e entregue). Conferido onde o presente é gravado e nas funções que dizem se ele está à disposição.
+-- um pedido da conta (online, ou a comanda em que ela estava identificada e não foi tirada) encerrado como fechado, com pelo
+-- menos um pagamento de verdade que não foi devolvido (R$ 0 por desconto de 100% ou troca de pontos não conta; revisão do
+-- PR 493, M4). Conferido onde o presente é gravado e nas funções que dizem se ele está à disposição.
 
 -- ================================================================ PARTE 1: LGPD
 
@@ -53,6 +54,17 @@ REVOKE ALL ON FUNCTION loja_pedido_contato_so_anonimiza() FROM PUBLIC;
 DROP TRIGGER loja_pedido_contato_imutavel ON loja_pedido_contato;
 CREATE TRIGGER loja_pedido_contato_imutavel BEFORE DELETE ON loja_pedido_contato FOR EACH ROW EXECUTE FUNCTION recusar_alteracao_salvo_exclusao();
 CREATE TRIGGER loja_pedido_contato_so_anonimiza BEFORE UPDATE ON loja_pedido_contato FOR EACH ROW EXECUTE FUNCTION loja_pedido_contato_so_anonimiza();
+-- O contato nasce com os dados (revisão do PR 493, B2): ninguém insere um contato já "anonimizado" (sem telefone).
+CREATE FUNCTION loja_pedido_contato_nasce_inteiro() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF NEW.anonimizado_em IS NOT NULL OR NEW.telefone IS NULL THEN
+    RAISE EXCEPTION 'O contato do pedido nasce com o nome e o telefone (a anonimização vem depois, pelo banco).' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION loja_pedido_contato_nasce_inteiro() FROM PUBLIC;
+CREATE TRIGGER loja_pedido_contato_nasce_inteiro BEFORE INSERT ON loja_pedido_contato FOR EACH ROW EXECUTE FUNCTION loja_pedido_contato_nasce_inteiro();
 
 -- O pedido: nunca muda, salvo o nome virar "Cliente" num pedido online que pode ser anonimizado (todo o resto igual).
 CREATE FUNCTION pedido_so_anonimiza() RETURNS trigger
@@ -68,20 +80,32 @@ REVOKE ALL ON FUNCTION pedido_so_anonimiza() FROM PUBLIC;
 DROP TRIGGER pedido_imutavel ON pedido;
 CREATE TRIGGER pedido_imutavel BEFORE UPDATE ON pedido FOR EACH ROW EXECUTE FUNCTION pedido_so_anonimiza();
 
--- Anonimiza um pedido online (o contato e o nome do pedido). Só o que pode; devolve se anonimizou.
+-- Anonimiza um pedido online: o contato (loja online) e o nome do pedido (também o "nome para chamar" do totem, que não tem
+-- contato). Só o que pode; devolve se mudou algo. O contato em uso por outra transação é pulado (fica para a próxima volta);
+-- a linha do pedido, não: o UPDATE do nome pode esperar uma transação que segura o pedido (o caixa, a cozinha), como
+-- qualquer gravação no pedido.
 CREATE FUNCTION loja_pedido_anonimizar(p_loja_pedido integer) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-DECLARE v_pedido integer;
+DECLARE
+  v_pedido integer;
+  v_contato boolean;
+  v_mudou boolean := false;
 BEGIN
-  SELECT o.pedido_id INTO v_pedido FROM loja_pedido o JOIN loja_pedido_contato k ON k.loja_pedido_id = o.id
-  WHERE o.id = p_loja_pedido AND k.anonimizado_em IS NULL FOR UPDATE OF k SKIP LOCKED;
+  SELECT o.pedido_id, EXISTS (SELECT 1 FROM loja_pedido_contato k WHERE k.loja_pedido_id = o.id) INTO v_pedido, v_contato
+  FROM loja_pedido o WHERE o.id = p_loja_pedido;
   IF v_pedido IS NULL OR NOT loja_pedido_anonimizavel(p_loja_pedido) THEN
     RETURN false;
   END IF;
-  UPDATE loja_pedido_contato SET nome = 'Cliente', telefone = NULL, endereco = NULL, anonimizado_em = clock_timestamp()
-  WHERE loja_pedido_id = p_loja_pedido;
+  IF v_contato THEN
+    PERFORM 1 FROM loja_pedido_contato k WHERE k.loja_pedido_id = p_loja_pedido AND k.anonimizado_em IS NULL FOR UPDATE SKIP LOCKED;
+    IF FOUND THEN
+      UPDATE loja_pedido_contato SET nome = 'Cliente', telefone = NULL, endereco = NULL, anonimizado_em = clock_timestamp()
+      WHERE loja_pedido_id = p_loja_pedido;
+      v_mudou := true;
+    END IF;
+  END IF;
   UPDATE pedido SET nome = 'Cliente' WHERE id = v_pedido AND nome IS NOT NULL AND nome <> 'Cliente';
-  RETURN true;
+  RETURN v_mudou OR FOUND;
 END $$;
 REVOKE ALL ON FUNCTION loja_pedido_anonimizar(integer) FROM PUBLIC;
 
@@ -97,8 +121,10 @@ BEGIN
     RAISE EXCEPTION 'Limite da anonimização fora de 1 a 10000.' USING ERRCODE = 'check_violation';
   END IF;
   FOR r IN
-    SELECT o.id FROM loja_pedido_contato k JOIN loja_pedido o ON o.id = k.loja_pedido_id JOIN pedido_fim f ON f.pedido_id = o.pedido_id
-    WHERE k.anonimizado_em IS NULL
+    SELECT o.id FROM loja_pedido o JOIN pedido_fim f ON f.pedido_id = o.pedido_id JOIN pedido p ON p.id = o.pedido_id
+    LEFT JOIN loja_pedido_contato k ON k.loja_pedido_id = o.id
+    -- Falta tirar: o contato (loja online) ou, sem contato (totem), o nome do pedido.
+    WHERE (k.anonimizado_em IS NULL AND k.loja_pedido_id IS NOT NULL OR (k.loja_pedido_id IS NULL AND p.nome IS NOT NULL AND p.nome <> 'Cliente'))
       AND ((o.conta_id IS NOT NULL AND EXISTS (SELECT 1 FROM cliente_conta_fim x WHERE x.conta_id = o.conta_id)
                                    AND NOT EXISTS (SELECT 1 FROM cliente_dados d WHERE d.conta_id = o.conta_id))
         OR (o.conta_id IS NULL AND f.em <= now() - interval '90 days'))
@@ -131,13 +157,21 @@ REVOKE ALL ON FUNCTION loja_conta_anonimizar_pedidos(integer) FROM PUBLIC;
 
 -- ================================================================ PARTE 2: ANIVERSÁRIO
 
--- A conta tem pelo menos 1 pedido pago: um pedido dela encerrado como fechado (online, pela conta; ou a comanda em que ela
--- estava identificada e não foi tirada).
+-- A conta tem pelo menos 1 pedido pago: um pedido dela (online, pela conta; ou a comanda em que ela estava identificada e
+-- não foi tirada) encerrado como fechado e com pelo menos um pagamento recebido (valor maior que zero, sempre) que não foi
+-- devolvido (nem o estorno do caixa, nem a devolução do pagamento online).
 CREATE FUNCTION clube_conta_tem_pedido_pago(p_conta integer) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-  SELECT EXISTS (SELECT 1 FROM loja_pedido o JOIN pedido_fim f ON f.pedido_id = o.pedido_id AND f.situacao = 'fechado' WHERE o.conta_id = p_conta)
-      OR EXISTS (SELECT 1 FROM pedido_clube c JOIN pedido_fim f ON f.pedido_id = c.pedido_id AND f.situacao = 'fechado'
-                 WHERE c.conta_id = p_conta AND NOT EXISTS (SELECT 1 FROM pedido_clube_fim x WHERE x.pedido_clube_id = c.id))
+  SELECT EXISTS (
+    SELECT 1 FROM (
+      SELECT o.pedido_id FROM loja_pedido o WHERE o.conta_id = p_conta
+      UNION
+      SELECT c.pedido_id FROM pedido_clube c WHERE c.conta_id = p_conta AND NOT EXISTS (SELECT 1 FROM pedido_clube_fim x WHERE x.pedido_clube_id = c.id)
+    ) q
+    JOIN pedido_fim f ON f.pedido_id = q.pedido_id AND f.situacao = 'fechado'
+    WHERE EXISTS (SELECT 1 FROM pedido_pagamento g WHERE g.pedido_id = q.pedido_id AND g.valor_centavos > 0
+                    AND NOT EXISTS (SELECT 1 FROM pedido_pagamento_estorno e WHERE e.pagamento_id = g.id)
+                    AND NOT EXISTS (SELECT 1 FROM loja_pagamento lp WHERE lp.id = g.loja_pagamento_id AND lp.estado IN ('estorno_pendente', 'estornado'))))
 $$;
 REVOKE ALL ON FUNCTION clube_conta_tem_pedido_pago(integer) FROM PUBLIC;
 

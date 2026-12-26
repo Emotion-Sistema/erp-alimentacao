@@ -31,6 +31,7 @@ import {
   contaDaSessao,
   CORTESIA_FORA_DA_SEMANA,
   CORTESIA_JA_PEDIDA,
+  CORTESIA_SEM_PEDIDO_PAGO,
   cpfFicticio,
   criarTerminal,
   criarUsuario,
@@ -790,6 +791,38 @@ describe("a cortesia de aniversário na comanda (H73)", () => {
     expect(await saldo(m.contaId)).toBe(50);
     // "Só o caixa marca Pago": nada disso criou pagamento.
     expect(await pagamentos(pedidoId)).toBe(0);
+  });
+  it("revisão do PR 493 (M2 e M4): o pedido cancelado, a comanda de onde a conta foi tirada, o de R$ 0 e o devolvido não contam; pela comanda, a resposta certa", async () => {
+    await salvarPresente(db, socio, { tipo: "aniversario", ligado: true, beneficio: "pontos", valor: 45, validadeDias: 10 });
+    try {
+      const casos: { nome: string; opcoes: Parameters<typeof pedidoPagoDeTeste>[2] | null }[] = [
+        { nome: "sem pedido nenhum", opcoes: null },
+        { nome: "cancelado (com o pagamento)", opcoes: { situacao: "cancelado" } },
+        { nome: "a comanda de onde a conta foi tirada", opcoes: { tirada: true } },
+        { nome: "R$ 0 (desconto de 100% ou troca de pontos: nenhum pagamento)", opcoes: { pagamentoCentavos: null } },
+        { nome: "o pagamento devolvido", opcoes: { devolvido: true } },
+      ];
+      for (const caso of casos) {
+        const m = await membro();
+        await nascimento(m.contaId, 0);
+        if (caso.opcoes) await pedidoPagoDeTeste(db, m.contaId, caso.opcoes);
+        const pedidoId = await identificada(m);
+        expect((await verClubeNaComanda(app, atendente, pedidoId))?.cortesia, caso.nome).toBeNull();
+        expect((await erroDe(pedirCortesiaNaComanda(app, atendente, { pedidoId }))).message, caso.nome).toBe(CORTESIA_SEM_PEDIDO_PAGO);
+        expect((await erroDe(pedirCortesiaDeAniversario(loja, m.segredo, {}))).message, caso.nome).toBe(CORTESIA_SEM_PEDIDO_PAGO);
+        expect(await saldo(m.contaId), caso.nome).toBe(0);
+      }
+      // O que conta: fechado, com um pagamento que ficou.
+      const ok = await membro();
+      await nascimento(ok.contaId, 0);
+      await pedidoPagoDeTeste(db, ok.contaId);
+      const pedidoId = await identificada(ok);
+      expect((await verClubeNaComanda(app, atendente, pedidoId))?.cortesia).toEqual({ pontos: 45, ate: await diaDaLoja(6) });
+      await pedirCortesiaNaComanda(app, atendente, { pedidoId });
+      expect(await saldo(ok.contaId)).toBe(45);
+    } finally {
+      await salvarPresente(db, socio, { tipo: "aniversario", ligado: false, beneficio: "pontos", valor: 1, validadeDias: 30 });
+    }
   });
 });
 

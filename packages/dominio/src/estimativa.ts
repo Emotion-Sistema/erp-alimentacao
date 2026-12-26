@@ -45,7 +45,7 @@ import { pode, type Acao } from "./permissoes";
 import type { FilaDaTela } from "./producao-comum";
 import { calcularPrecosDosItens, type PrecoCalculado } from "./preco-do-item";
 import { JANELA_HORAS } from "./producao-entrega";
-import { itensDaUnidade, nomesDasMesas, PRAZO_PADRAO_S, quantasValem, rotuloDoPedido, type LinhaDoItem } from "./producao-telas";
+import { itensDaUnidade, nomesDasMesas, nomesParaTextoGravado, PRAZO_PADRAO_S, quantasValem, rotuloDoPedido, type LinhaDoItem } from "./producao-telas";
 import { exigir, type Ator } from "./sessao";
 
 export * from "./estimativa-comum";
@@ -670,10 +670,12 @@ export async function acompanharEstimativas(
   for (const [unidadeId, lista] of porUnidade) {
     const c = await lerCenario(db, unidadeId);
     const mesas = await nomesDasMesas(db, unidadeId);
+    // O rótulo vai para os avisos (gravados): sem o nome de quem pediu online (LGPD; revisão do PR 493, M1).
+    const nomeNoTexto = await nomesParaTextoGravado(db, lista);
     for (const ro of lista) {
       const e = estimarRodadaNoCenario(c, ro.rodada_id, ro.tipo === "retirada");
       if (!e) continue;
-      const rotulo = rotuloDoPedido({ tipo_pedido: ro.tipo as LinhaDoItem["tipo_pedido"], mesa: ro.mesa, nome: ro.nome, pedido_id: ro.pedido_id }, mesas);
+      const rotulo = rotuloDoPedido({ tipo_pedido: ro.tipo as LinhaDoItem["tipo_pedido"], mesa: ro.mesa, nome: nomeNoTexto.get(ro.pedido_id) ?? null, pedido_id: ro.pedido_id }, mesas);
       const gravada = gravadas.get(ro.rodada_id);
       if (!gravada && ro.recente && !e.pronta) {
         // 1. Prometido no envio (o índice único garante um só, mesmo com dois workers). Só logo depois do

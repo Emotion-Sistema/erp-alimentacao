@@ -2126,9 +2126,11 @@ qualquer pessoa entrava no Clube na semana do "aniversário" e pegava os pontos 
 **Decisão do responsável.** O presente de aniversário só vale para quem tem **pelo menos 1 pedido pago**.
 
 **Como ficou.**
-- **Hipótese H2 (reversível):** "pedido pago" = um pedido da conta encerrado como **fechado** (o pedido só fecha pago e
-  entregue). Contam o pedido online da conta e a comanda em que ela estava identificada (e não foi tirada). Pago mas ainda
-  não entregue não conta; cancelado também não.
+- **Hipótese H2 revista (revisão do PR 493, M4; reversível):** "pedido pago" = um pedido da conta encerrado como **fechado**
+  (pago e entregue) **com pelo menos um pagamento recebido** (sempre maior que zero) **que não foi devolvido** (nem o estorno
+  do caixa, nem a devolução do pagamento online). O pedido de R$ 0 (desconto de 100% ou troca de pontos) não tem pagamento e
+  não conta. Contam o pedido online da conta e a comanda em que ela estava identificada (e não foi tirada). Pago mas ainda
+  não entregue não conta; cancelado também não. A parte paga pela empresa do convênio (fatura) conta como pagamento.
 - O banco confere onde o presente é gravado (`clube_presente_aniversario`): vale para o app, para a comanda e para qualquer
   caminho futuro. As funções que dizem se a cortesia está à disposição (`clube_cortesia_disponivel`, e por ela a da comanda)
   respondem "não", e o botão não aparece. Pedir sem o pedido pago responde "A cortesia de aniversário vale a partir do
@@ -2136,5 +2138,7 @@ qualquer pessoa entrava no Clube na semana do "aniversário" e pegava os pontos 
 - As outras regras continuam: na semana, uma vez por ano, o Clube e a cortesia ligados.
 
 **Testes.** `loja-acompanhar.teste.ts`: sem pedido não aparece nem entra (pela loja e direto no banco); pago e ainda aberto,
-também não; com o pedido fechado, aparece e entra uma vez; o pedido de outra conta não serve. Os testes antigos do
+também não; com o pedido fechado, aparece e entra uma vez; o pedido de outra conta não serve. `clube-comanda.teste.ts`
+(revisão do PR 493, M2 e M4): não contam o cancelado, a comanda de onde a conta foi tirada, o de R$ 0 e o devolvido; a
+comanda e a loja respondem "a partir do primeiro pedido pago"; o fechado e pago conta. Os testes antigos do
 aniversário ganharam um pedido pago de teste (`pedidoPagoDeTeste`, em `apoio.ts`).

@@ -18,6 +18,7 @@ import {
   abrirRetiradas,
   anonimizarPedidosDaLoja,
   apagarContaDoCliente,
+  avisarParados,
   clubeDaConta,
   CORTESIA_SEM_PEDIDO_PAGO,
   cpfFicticio,
@@ -78,7 +79,7 @@ import {
   type ProvedorPix,
 } from "../src/index";
 import { entrarNaEstacao } from "../src/estacao";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, complementoDeTeste, conferenciaDoWorker, bancoDeTeste, prepararDados, TODA_A_FILA } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, complementoDeTeste, conferenciaDoWorker, bancoDeTeste, prepararDados, soEstesParados, TODA_A_FILA } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -826,6 +827,35 @@ describe("LGPD (decisão do responsável, 26/12/2026; Portão 3, M3): o contato 
       await expect(sql`DELETE FROM loja_pedido_contato WHERE loja_pedido_id = ${lp}`.execute(db)).rejects.toThrow(/só de inserção/);
     } finally {
       await app.destroy();
+    }
+  });
+  it("revisão do PR 493, M1: o aviso gravado (pedido parado na cozinha) não leva o nome de quem pediu online", async () => {
+    const p = await pagarEConfirmar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1 }], nomeDoCliente: "Zuleica Avisada Fictícia" });
+    expect((await sql<{ nome: string }>`SELECT nome FROM pedido WHERE id = ${p.pedidoId}`.execute(db)).rows[0]!.nome).toBe("Zuleica Avisada Fictícia");
+    // O ticket fica parado (ninguém tocou Fila nem Iniciar) e o worker avisa o supervisor (um aviso só com este pedido).
+    await soEstesParados(db, [p.pedidoId]);
+    await avisarParados(db, { agora: new Date(Date.now() + 6 * 60_000) });
+    const aviso = (
+      await sql<{ texto: string; dados: unknown }>`
+        SELECT a.texto, a.dados FROM producao_ticket_parado x JOIN aviso a ON a.id = x.aviso_id JOIN producao_ticket t ON t.id = x.ticket_id
+        JOIN pedido_rodada r ON r.id = t.rodada_id WHERE r.pedido_id = ${p.pedidoId}`.execute(db)
+    ).rows[0];
+    expect(aviso).toBeDefined();
+    // No lugar do nome, o número do pedido.
+    expect(aviso!.texto).toContain(`Retirada ${p.pedidoId}`);
+    expect(JSON.stringify(aviso)).not.toMatch(/Zuleica|Avisada/);
+    // Nenhum aviso gravado da casa tem o nome.
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE texto LIKE '%Zuleica%' OR dados::text LIKE '%Zuleica%'`.execute(db)).rows[0]!.n).toBe(0);
+    await concluirRetirada(p.pedidoId);
+  });
+
+  it("revisão do PR 493, B2: ninguém insere um contato já anonimizado (sem telefone)", async () => {
+    const p = await pagar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1 }] });
+    const lp = (await sql<{ id: number }>`SELECT id FROM loja_pedido WHERE pedido_id = ${p.pedidoId}`.execute(db)).rows[0]!.id;
+    // Na hora da inserção (o gatilho vem antes da chave primária): recusado para a loja e para o dono das tabelas.
+    for (const b of [loja, db]) {
+      await expect(sql`INSERT INTO loja_pedido_contato (loja_pedido_id, nome, telefone, endereco, anonimizado_em) VALUES (${lp}, 'Cliente', NULL, NULL, now())`.execute(b)).rejects.toThrow(/nasce com o nome e o telefone/);
+      await expect(sql`INSERT INTO loja_pedido_contato (loja_pedido_id, nome, telefone, endereco) VALUES (${lp}, 'Alguém', NULL, NULL)`.execute(b)).rejects.toThrow(/nasce com o nome e o telefone/);
     }
   });
 });

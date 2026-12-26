@@ -67,7 +67,7 @@ const definicoes = async () =>
   Object.fromEntries((await q<{ f: string; d: string }>("SELECT p.oid::regprocedure::text AS f, pg_get_functiondef(p.oid) AS d FROM pg_proc p WHERE p.oid::regprocedure::text = ANY($1)", [TROCADAS])).map((x) => [x.f, x.d]));
 const coluna = async () => (await q<{ n: number }>("SELECT count(*)::int AS n FROM information_schema.columns WHERE table_name = 'loja_pedido_contato' AND column_name = 'anonimizado_em'"))[0]!.n;
 const telefoneObrigatorio = async () => (await q<{ n: string }>("SELECT is_nullable AS n FROM information_schema.columns WHERE table_name = 'loja_pedido_contato' AND column_name = 'telefone'"))[0]!.n === "NO";
-const gatilhos = async () => (await q<{ t: string }>("SELECT tgrelid::regclass::text || '.' || tgname || ':' || tgfoid::regproc::text AS t FROM pg_trigger WHERE tgname IN ('pedido_imutavel', 'loja_pedido_contato_imutavel', 'loja_pedido_contato_so_anonimiza') ORDER BY 1")).map((x) => x.t);
+const gatilhos = async () => (await q<{ t: string }>("SELECT tgrelid::regclass::text || '.' || tgname || ':' || tgfoid::regproc::text AS t FROM pg_trigger WHERE tgname IN ('pedido_imutavel', 'loja_pedido_contato_imutavel', 'loja_pedido_contato_so_anonimiza', 'loja_pedido_contato_nasce_inteiro') ORDER BY 1")).map((x) => x.t);
 
 describe("migração 0137: o contato dos pedidos sai (LGPD) e o aniversário pede 1 pedido pago; ida, volta, ida e volta recusada", () => {
   it("ida, volta sem anonimizado (as funções voltam letra por letra), ida de novo e volta recusada com um pedido anonimizado", { timeout: 120_000 }, async () => {
@@ -86,6 +86,7 @@ describe("migração 0137: o contato dos pedidos sai (LGPD) e o aniversário ped
     expect(await telefoneObrigatorio()).toBe(false);
     expect(await gatilhos()).toEqual([
       "loja_pedido_contato.loja_pedido_contato_imutavel:recusar_alteracao_salvo_exclusao",
+      "loja_pedido_contato.loja_pedido_contato_nasce_inteiro:loja_pedido_contato_nasce_inteiro",
       "loja_pedido_contato.loja_pedido_contato_so_anonimiza:loja_pedido_contato_so_anonimiza",
       "pedido.pedido_imutavel:pedido_so_anonimiza",
     ]);
