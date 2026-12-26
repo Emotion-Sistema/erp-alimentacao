@@ -13,6 +13,7 @@ import {
   conectarContaAoTotem,
   CONTA_SAIU_DO_TOTEM,
   contaDaSessao,
+  NADA_PARA_CONFIRMAR,
   enviadorSimulado,
   entrarComCodigo,
   pedirCodigoDeEntrada,
@@ -106,6 +107,9 @@ const TODAS = (token: string | null) => [
   () => api.conta(req("conta", { token })),
   () => api.contaConfirmar(req("conta/confirmar", { metodo: "POST", corpo: {}, token })),
   () => api.contaSair(req("conta/sair", { metodo: "POST", corpo: { motivo: "sair" }, token })),
+  // O desconto e a troca (PR T3b parte 2b): pedir a confirmação no celular e a situação dela.
+  () => api.contaConfirmacao(req("conta/confirmacao", { metodo: "POST", corpo: pedido(), token })),
+  () => api.contaConfirmacaoSituacao(req("conta/confirmacao/1", { token }), "1"),
 ];
 
 describe("pareamento pela rota (T1a)", () => {
@@ -349,10 +353,21 @@ describe("a conta do app pelas rotas (PR T3b; ligadas na parte 2a)", () => {
       expect(await dados(await api.contaConfirmar(req("conta/confirmar", { metodo: "POST", corpo: {}, token: t.token })))).toEqual({ estado: "conectado", conta: { primeiroNome: "Bia", pontos: null } });
       // Sem Clube: a conta entra no pedido, sem pontos.
       expect(await dados(await api.revisar(req("revisar", { metodo: "POST", corpo: pedido(), token: t.token })))).toMatchObject({ conta: { pontos: 0 } });
+      // PR T3b parte 2b: sem desconto nem prêmio, nada para confirmar no celular (409); a confirmação que não é deste totem: não
+      // existe; número inválido: 400; sem origem: 403.
+      const c1 = await api.contaConfirmacao(req("conta/confirmacao", { metodo: "POST", corpo: pedido(), token: t.token }));
+      expect(c1.status).toBe(409);
+      expect(await dados(c1)).toEqual({ erro: "conflito", mensagem: NADA_PARA_CONFIRMAR });
+      expect(await dados(await api.contaConfirmacaoSituacao(req("conta/confirmacao/999999", { token: t.token }), "999999"))).toEqual({ estado: "nao_existe" });
+      expect((await api.contaConfirmacaoSituacao(req("conta/confirmacao/abc", { token: t.token }), "abc")).status).toBe(400);
+      expect((await api.contaConfirmacao(req("conta/confirmacao", { metodo: "POST", corpo: pedido(), token: t.token, origem: null }))).status).toBe(403);
       const pago = await api.pagar(req("pagar", { metodo: "POST", corpo: { ...pedido(), chave: `totem-${randomUUID()}`, totalVistoCentavos: 2500, comConta: true }, token: t.token }));
       expect(pago.status).toBe(200);
       const cob = await dados(pago);
-      expect(JSON.stringify(cob)).not.toMatch(/conta|Bia/i);
+      // Sem a imagem do QR: ela é base64 de um Pix sorteado e às vezes tem "bIA" ou "CoNTa" por acaso (a regra é sem maiúsculas).
+      const { qrImagem: _qr, ...semImagem } = cob;
+      void _qr;
+      expect(JSON.stringify(semImagem)).not.toMatch(/conta|Bia/i);
       await api.cancelar(req(`pagamento/${String(cob.cobrancaId)}/cancelar`, { metodo: "POST", corpo: {}, token: t.token }), String(cob.cobrancaId));
       expect(await dados(await api.contaSair(req("conta/sair", { metodo: "POST", corpo: { motivo: "sair" }, token: t.token })))).toEqual({ desconectou: true });
       // Depois de sair: a tela que ainda acha que tem conta é recusada com a frase certa (409).

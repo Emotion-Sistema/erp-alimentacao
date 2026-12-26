@@ -9,7 +9,7 @@ import { Icone } from "../icones";
  * "Combina com" do produto). Para levar: a sacola sempre vai; talheres e guardanapo são perguntados (padrão: não preciso).
  */
 export function TelaPedido() {
-  const { carrinho, revisao, modo, trocarModo, talheres, setTalheres, mudarQuantidade, ir } = useTotem();
+  const { carrinho, revisao, modo, trocarModo, talheres, setTalheres, mudarQuantidade, ir, erro } = useTotem();
 
   let corpo;
   if (!carrinho.length)
@@ -90,9 +90,29 @@ export function TelaPedido() {
         )}
         {revisao && (
           <>
+            {/* PR T3b parte 2b: o desconto e a troca da conta conectada, com a confirmação no celular. */}
+            {revisao.beneficios && <BeneficiosDoPedido />}
+            {erro && (
+              <div className="aviso aviso--alerta" role="alert">
+                <Icone nome="alerta" />
+                <span>{erro}</span>
+              </div>
+            )}
             <dl className="contas">
               <dt>Produtos</dt>
-              <dd>{reais(revisao.totalCentavos)}</dd>
+              <dd>{reais(revisao.subtotalCentavos)}</dd>
+              {revisao.descontoCentavos > 0 && (
+                <>
+                  <dt>Desconto</dt>
+                  <dd>−{reais(revisao.descontoCentavos)}</dd>
+                </>
+              )}
+              {revisao.beneficios?.autorizada && revisao.beneficios.resgatePontos > 0 && (
+                <>
+                  <dt>Troca de pontos</dt>
+                  <dd>{pontosTexto(revisao.beneficios.resgatePontos)}</dd>
+                </>
+              )}
               <dt className="total">Total</dt>
               <dd className="total">{reais(revisao.totalCentavos)}</dd>
             </dl>
@@ -133,6 +153,71 @@ export function TelaPedido() {
           Continuar
         </button>
       </div>
+    </section>
+  );
+}
+
+/**
+ * O desconto e a troca de pontos da conta conectada (PR T3b parte 2b, H113): o que a conta tem direito, os prêmios para
+ * escolher e "Confirmar no celular". A tela mostra os 2 números; a pessoa os digita no celular dela. Só com a confirmação o
+ * desconto e o prêmio entram no total. A tela é pública: o desconto aparece sem dizer de quê (H118).
+ */
+function BeneficiosDoPedido() {
+  const { revisao, premios, alternarPremio, confirmacao, pedirConfirmacao, cancelarConfirmacao } = useTotem();
+  const b = revisao?.beneficios;
+  if (!b) return null;
+  return (
+    <section className="beneficios" aria-label="Desconto e pontos da sua conta">
+      {b.desconto && (
+        <p className="beneficio-desconto">
+          {b.desconto.texto}: <b>−{reais(b.desconto.centavos)}</b>
+          {!b.autorizada && <span className="suave"> (confirme no seu celular)</span>}
+        </p>
+      )}
+      {b.disponiveis.length > 0 && (
+        <div className="premios">
+          <b>Trocar pontos{b.saldo !== null ? ` (você tem ${pontosTexto(b.saldo)})` : ""}</b>
+          <div className="opcoes">
+            {b.disponiveis.map((p) => (
+              <button
+                key={p.premioId}
+                type="button"
+                className="opcao"
+                aria-pressed={premios.includes(p.premioId)}
+                disabled={!p.disponivel || (b.saldo !== null && !premios.includes(p.premioId) && b.resgatePontos + p.pontos > b.saldo)}
+                onClick={() => alternarPremio(p.premioId)}
+              >
+                <span className="marca">
+                  <Icone nome="check" traco={3} />
+                </span>
+                {p.nome} · {pontosTexto(p.pontos)}
+                {p.motivo && <span className="suave"> · {p.motivo}</span>}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {b.autorizada ? (
+        <p className="confirmado" role="status">
+          <Icone nome="check" traco={3} /> Confirmado no seu celular
+        </p>
+      ) : confirmacao?.estado === "aguardando" ? (
+        <div className="confirmar-no-celular" role="status" aria-live="polite">
+          <p>No seu celular, na página do totem, digite estes números:</p>
+          <p className="digitos" data-testid="digitos-do-totem">
+            {confirmacao.digitos}
+          </p>
+          <button type="button" className="link" onClick={cancelarConfirmacao}>
+            Cancelar
+          </button>
+        </div>
+      ) : (
+        b.precisaConfirmar && (
+          <button type="button" className="botao botao--claro" onClick={pedirConfirmacao}>
+            Confirmar no celular
+          </button>
+        )
+      )}
     </section>
   );
 }

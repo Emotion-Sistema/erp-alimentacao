@@ -4,6 +4,7 @@ import { createContext, useContext } from "react";
 import type { FimDaCobranca } from "../fonte/retomada";
 import type {
   CardapioDoTotem,
+  ConfirmacaoNoTotem,
   CobrancaPix,
   ContaNoTotem,
   Descanso,
@@ -65,6 +66,12 @@ export type PedidoFeito = { modo: ModoDeComer; nome: string; talheres: boolean }
 export type FimDeAntes = { modo: ModoDeComer; fim: FimDaCobranca; antiga?: boolean };
 
 export type Pago = Extract<SituacaoDoPagamento, { estado: "pago" }>;
+
+/** PR T3b parte 2b: a confirmação no celular que a tela pediu (os 2 números) e se o celular já confirmou. */
+export type ConfirmacaoNaTela = ConfirmacaoNoTotem & { estado: "aguardando" | "autorizada" };
+
+/** H117: no máximo 3 prêmios por pedido (o servidor confere também). */
+export const PREMIOS_POR_PEDIDO = 3;
 
 export type ContextoDoTotem = {
   fonte: FonteDoTotem;
@@ -141,6 +148,14 @@ export type ContextoDoTotem = {
   porConfirmar: string | null;
   souEu: () => void;
   naoSouEu: () => void;
+  /** PR T3b parte 2b: os prêmios do Clube escolhidos (o id de cada um) e trocar um (no máximo 3). */
+  premios: number[];
+  alternarPremio: (premioId: number) => void;
+  /** A confirmação no celular pedida (os 2 números que a tela mostra) ou nula. */
+  confirmacao: ConfirmacaoNaTela | null;
+  /** "Confirmar no celular": o servidor recalcula e sorteia os 2 números. */
+  pedirConfirmacao: () => void;
+  cancelarConfirmacao: () => void;
 };
 
 export const Contexto = createContext<ContextoDoTotem | null>(null);
