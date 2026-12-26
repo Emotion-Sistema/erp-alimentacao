@@ -170,7 +170,7 @@ export async function enviarOfertasPendentes(db: Banco, chaves: ChavesDoWebPush,
 }
 
 /**
- * Uma volta do worker para o Clube (junto dos avisos do pedido, a cada 5 s): limpa, cria os avisos de vencimento (só com a
+ * Uma volta do worker para o Clube (a cada 5 s, num temporizador só dela): limpa, cria os avisos de vencimento (só com a
  * chave, travada até o jurídico) e manda os pendentes. Sem as chaves do Web Push, só limpa.
  */
 export async function rodarOfertasDoClube(db: Banco, chaves: ChavesDoWebPush | null, opcoes: { enviar?: Enviar } = {}) {
