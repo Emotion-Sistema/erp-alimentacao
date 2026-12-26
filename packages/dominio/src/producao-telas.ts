@@ -42,6 +42,7 @@ import {
   type Toque,
 } from "./producao-comum";
 import { exigir, type Ator } from "./sessao";
+import { naoDesfeito } from "./toque-que-vale";
 import { validar } from "./validar";
 
 const MAIOR_ID = 2_147_483_647;
@@ -184,7 +185,7 @@ export async function itensDaUnidade(
     LEFT JOIN LATERAL (
       SELECT x.id, x.situacao, x.em, x.prazo_s, x.estacao_id FROM producao_item_evento x
       WHERE x.ticket_item_id = i.id AND x.situacao <> 'desfeito'
-        AND NOT EXISTS (SELECT 1 FROM producao_item_evento d WHERE d.desfaz = x.id)
+        AND ${naoDesfeito("x")}
       ORDER BY x.id DESC LIMIT 1) v ON true
     LEFT JOIN LATERAL (
       SELECT CASE WHEN x.ligada THEN x.em END AS ligada_em FROM pedido_prioridade x WHERE x.pedido_id = p.id ORDER BY x.id DESC LIMIT 1) pp ON true
@@ -535,7 +536,7 @@ export async function desfazerToque(db: Banco, token: string | null | undefined,
       await sql<{ id: string }>`
         SELECT x.id::text AS id FROM producao_item_evento x
         WHERE x.ticket_item_id = ${ev.ticket_item_id} AND x.situacao <> 'desfeito'
-          AND NOT EXISTS (SELECT 1 FROM producao_item_evento y WHERE y.desfaz = x.id)
+          AND ${naoDesfeito("x")}
         ORDER BY x.id DESC LIMIT 1`.execute(trx)
     ).rows[0];
     if (ultimo?.id !== ev.id) throw new ErroDeRegra("conflito", "Outro toque veio depois; não dá para desfazer este.");
@@ -570,7 +571,7 @@ export async function avisarParados(db: Banco, opcoes: { agora?: Date } = {}): P
         AND coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = pi.id), 0) < pi.quantidade
         AND NOT EXISTS (
           SELECT 1 FROM producao_item_evento e WHERE e.ticket_item_id = i.id AND e.situacao <> 'desfeito'
-            AND NOT EXISTS (SELECT 1 FROM producao_item_evento d WHERE d.desfaz = e.id))
+            AND ${naoDesfeito("e")})
       ORDER BY t.id LIMIT 200`.execute(trx);
     if (!r.rows.length) return { avisados: 0 };
     const porUnidade = new Map<number, typeof r.rows>();

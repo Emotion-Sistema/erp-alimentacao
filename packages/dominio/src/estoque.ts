@@ -15,6 +15,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { AREAS_ESTOQUE, converterParaBase, NOME_DA_AREA, type AreaEstoque } from "./cadastros";
+import { CONTAGEM_ABERTA } from "./contagem-aberta";
 import { ErroDeRegra } from "./erros";
 import {
   acaoDaArea,
@@ -561,7 +562,7 @@ async function quantoHa(trx: Trx, ator: Ator, item: ItemTravado, area: AreaEstoq
   if (!pode(ator.cargoAtivo, "estoque.desfazer")) {
     const r = await sql<{ ok: boolean }>`
       SELECT EXISTS (SELECT 1 FROM estoque_contagem c JOIN estoque_contagem_item ci ON ci.contagem_id = c.id
-        WHERE ci.item_id = ${item.id} AND c.area = ${area} AND NOT EXISTS (SELECT 1 FROM estoque_contagem_fim f WHERE f.contagem_id = c.id)) AS ok`.execute(trx);
+        WHERE ci.item_id = ${item.id} AND c.area = ${area} AND ${CONTAGEM_ABERTA}) AS ok`.execute(trx);
     if (r.rows[0]!.ok) return prefixo === ": há " ? " (o item está em contagem)" : "; o item está em contagem;";
   }
   return `${prefixo}${comUnidade(q, item)}`;
@@ -756,6 +757,42 @@ async function conferirValidadeCurta(
   return curtas;
 }
 
+// ---------------------------------------------------------------- tirar um item de um lugar
+
+/**
+ * O miolo da transferência, da perda, do bloqueio e do desbloqueio: um item só, tirado de um lugar. A ordem é sempre esta:
+ * garante e trava o item, abre o movimento, põe a quantidade na unidade do estoque, tira dos pedaços do `modo` e recusa se
+ * não houver o bastante (a recusa desfaz a transação inteira). Quem chama confere antes a chave repetida e, depois, põe o que
+ * tirou (`de`) onde for o caso e fecha (`l.fechar()`). `comoEsta` completa a frase da recusa (" livre", " bloqueado").
+ */
+async function tirarDeUmLugar(
+  trx: Trx,
+  ator: Ator,
+  d: Referencia & { chave?: string | undefined; quantidade: string; unidade?: string | undefined; observacao?: string | null | undefined; loteId?: number | undefined },
+  p: { cabecalho: Pick<Cabecalho, "tipo" | "motivo" | "recebidoPor">; assinatura: string; de: { area: AreaEstoque; local: LocalDoEstoque }; modo: Filtro["modo"]; comoEsta: string },
+): Promise<{ movimentoId: string; l: Lancamento; itemId: number; q: bigint; de: { p: Pedaco; q: bigint }[] }> {
+  const { area, local } = p.de;
+  const [itemId] = await garantirItens(trx, [d]);
+  const itens = await travarItens(trx, [itemId!]);
+  const movimentoId = await novoMovimento(trx, {
+    ...p.cabecalho,
+    autorId: ator.usuarioId,
+    observacao: d.observacao ?? null,
+    chave: d.chave ?? null,
+    assinatura: d.chave ? p.assinatura : null,
+  });
+  const l = new Lancamento(trx, movimentoId, itens);
+  const item = l.item(itemId!);
+  const q = await quantidadeNaBase(trx, item, d.quantidade, d.unidade);
+  const { tirado, de } = await l.tirar(item.id, await pedacos(trx, item.id, { area, local, modo: p.modo, loteId: d.loteId }), q);
+  if (tirado < q)
+    throw new ErroDeRegra(
+      "conflito",
+      `Não há ${comUnidade(q, item)} de "${item.nome}"${p.comoEsta} em ${nomeDaArea(area)} (${NOME_DO_LOCAL[local].toLowerCase()})${await quantoHa(trx, ator, item, area, tirado)}.`,
+    );
+  return { movimentoId, l, itemId: item.id, q, de };
+}
+
 // ---------------------------------------------------------------- transferência
 
 const lugar = z.object({ area, local }, { error: "Lugar em formato inválido." });
@@ -802,35 +839,22 @@ export async function transferir(db: Banco, ator: Ator | null, dados: unknown): 
     const ja = await jaLancado(trx, d.chave, assinatura);
     if (ja) return { ...ja, aReceber: await aReceberDaTransferencia(trx, ja.movimentoId) };
     if (entreAreas) await conferirQuemRecebe(trx, ator!.usuarioId, d.recebidoPor!, d.para.area);
-    const [itemId] = await garantirItens(trx, [d]);
-    const itens = await travarItens(trx, [itemId!]);
-    const mov = await novoMovimento(trx, {
-      tipo: "transferencia",
-      autorId: ator!.usuarioId,
-      observacao: d.observacao ?? null,
-      recebidoPor: entreAreas ? d.recebidoPor! : null,
-      chave: d.chave ?? null,
-      assinatura: d.chave ? assinatura : null,
+    const { movimentoId, l, itemId, q, de } = await tirarDeUmLugar(trx, ator!, d, {
+      cabecalho: { tipo: "transferencia", recebidoPor: entreAreas ? d.recebidoPor! : null },
+      assinatura,
+      de: d.de,
+      modo: "livre",
+      comoEsta: " livre",
     });
-    const l = new Lancamento(trx, mov, itens);
-    const item = l.item(itemId!);
-    const q = await quantidadeNaBase(trx, item, d.quantidade, d.unidade);
-    const partes = await pedacos(trx, item.id, { area: d.de.area, local: d.de.local, modo: "livre", loteId: d.loteId });
-    const { tirado, de } = await l.tirar(item.id, partes, q);
-    if (tirado < q)
-      throw new ErroDeRegra(
-        "conflito",
-        `Não há ${comUnidade(q, item)} de "${item.nome}" livre em ${nomeDaArea(d.de.area)} (${NOME_DO_LOCAL[d.de.local].toLowerCase()})${await quantoHa(trx, ator!, item, d.de.area, tirado)}.`,
-      );
     // Entre áreas: os mesmos lotes ficam "a receber" no destino (a recusa os devolve).
-    for (const x of de) await l.mexer(item.id, x.p.loteId, d.para.area, entreAreas ? "a_receber" : d.para.local, false, x.q);
+    for (const x of de) await l.mexer(itemId, x.p.loteId, d.para.area, entreAreas ? "a_receber" : d.para.local, false, x.q);
     await l.fechar();
-    if (!entreAreas) return { movimentoId: mov, repetido: false, aReceber: null };
+    if (!entreAreas) return { movimentoId, repetido: false, aReceber: null };
     await trx
       .insertInto("estoque_recebimento")
       .values({
-        movimento_id: mov,
-        item_id: item.id,
+        movimento_id: movimentoId,
+        item_id: itemId,
         area_origem: d.de.area,
         local_origem: d.de.local,
         area_destino: d.para.area,
@@ -839,7 +863,7 @@ export async function transferir(db: Banco, ator: Ator | null, dados: unknown): 
         recebido_por: d.recebidoPor!,
       })
       .execute();
-    return { movimentoId: mov, repetido: false, aReceber: await aReceberDaTransferencia(trx, mov) };
+    return { movimentoId, repetido: false, aReceber: await aReceberDaTransferencia(trx, movimentoId) };
   });
 }
 
@@ -902,29 +926,16 @@ export async function registrarPerda(db: Banco, ator: Ator | null, dados: unknow
     const assinatura = assinar("perda", d);
     const ja = await jaLancado(trx, d.chave, assinatura);
     if (ja) return ja;
-    const [itemId] = await garantirItens(trx, [d]);
-    const itens = await travarItens(trx, [itemId!]);
-    const mov = await novoMovimento(trx, {
-      tipo: "perda",
-      autorId: ator!.usuarioId,
-      motivo: d.motivo,
-      observacao: d.observacao ?? null,
-      chave: d.chave ?? null,
-      assinatura: d.chave ? assinatura : null,
+    const { movimentoId, l, itemId, q } = await tirarDeUmLugar(trx, ator!, d, {
+      cabecalho: { tipo: "perda", motivo: d.motivo },
+      assinatura,
+      de: d,
+      modo: d.doBloqueado ? "bloqueado" : "vencido_e_livre",
+      comoEsta: d.doBloqueado ? " bloqueado" : "",
     });
-    const l = new Lancamento(trx, mov, itens);
-    const item = l.item(itemId!);
-    const q = await quantidadeNaBase(trx, item, d.quantidade, d.unidade);
-    const partes = await pedacos(trx, item.id, { area: d.area, local: d.local, modo: d.doBloqueado ? "bloqueado" : "vencido_e_livre", loteId: d.loteId });
-    const { tirado } = await l.tirar(item.id, partes, q);
-    if (tirado < q)
-      throw new ErroDeRegra(
-        "conflito",
-        `Não há ${comUnidade(q, item)} de "${item.nome}"${d.doBloqueado ? " bloqueado" : ""} em ${nomeDaArea(d.area)} (${NOME_DO_LOCAL[d.local].toLowerCase()})${await quantoHa(trx, ator!, item, d.area, tirado)}.`,
-      );
-    l.saida(item.id, q);
+    l.saida(itemId, q);
     await l.fechar();
-    return { movimentoId: mov, repetido: false };
+    return { movimentoId, repetido: false };
   });
 }
 
@@ -965,29 +976,16 @@ async function mudarSituacao(db: Banco, ator: Ator | null, dados: unknown, tipo:
     const assinatura = assinar(tipo, d);
     const ja = await jaLancado(trx, d.chave, assinatura);
     if (ja) return ja;
-    const [itemId] = await garantirItens(trx, [d]);
-    const itens = await travarItens(trx, [itemId!]);
-    const mov = await novoMovimento(trx, {
-      tipo,
-      autorId: ator!.usuarioId,
-      motivo: d.motivo ?? null,
-      observacao: d.observacao ?? null,
-      chave: d.chave ?? null,
-      assinatura: d.chave ? assinatura : null,
+    const { movimentoId, l, itemId, de } = await tirarDeUmLugar(trx, ator!, d, {
+      cabecalho: { tipo, motivo: d.motivo ?? null },
+      assinatura,
+      de: d,
+      modo: tipo === "bloqueio" ? "vencido_e_livre" : "bloqueado",
+      comoEsta: tipo === "bloqueio" ? " livre" : " bloqueado",
     });
-    const l = new Lancamento(trx, mov, itens);
-    const item = l.item(itemId!);
-    const q = await quantidadeNaBase(trx, item, d.quantidade, d.unidade);
-    const partes = await pedacos(trx, item.id, { area: d.area, local: d.local, modo: tipo === "bloqueio" ? "vencido_e_livre" : "bloqueado", loteId: d.loteId });
-    const { tirado, de } = await l.tirar(item.id, partes, q);
-    if (tirado < q)
-      throw new ErroDeRegra(
-        "conflito",
-        `Não há ${comUnidade(q, item)} de "${item.nome}" ${tipo === "bloqueio" ? "livre" : "bloqueado"} em ${nomeDaArea(d.area)} (${NOME_DO_LOCAL[d.local].toLowerCase()})${await quantoHa(trx, ator!, item, d.area, tirado)}.`,
-      );
-    for (const x of de) await l.mexer(item.id, x.p.loteId, d.area, d.local, tipo === "bloqueio", x.q);
+    for (const x of de) await l.mexer(itemId, x.p.loteId, d.area, d.local, tipo === "bloqueio", x.q);
     await l.fechar();
-    return { movimentoId: mov, repetido: false };
+    return { movimentoId, repetido: false };
   });
 }
 
@@ -1522,7 +1520,7 @@ async function esconderEmContagem<T extends ItemDoPainel>(db: Banco, ator: Ator,
   if (!ids.length) return itens;
   const abertas = await sql<{ item_id: number; area: AreaEstoque }>`
     SELECT DISTINCT ci.item_id, c.area FROM estoque_contagem c JOIN estoque_contagem_item ci ON ci.contagem_id = c.id
-    WHERE ci.item_id = ANY(${ids}::int[]) AND NOT EXISTS (SELECT 1 FROM estoque_contagem_fim f WHERE f.contagem_id = c.id)`.execute(db);
+    WHERE ci.item_id = ANY(${ids}::int[]) AND ${CONTAGEM_ABERTA}`.execute(db);
   if (!abertas.rows.length) return itens;
   const chaves = new Set(abertas.rows.map((x) => `${x.item_id}:${x.area}`));
   return itens.map((i) => {
@@ -2006,7 +2004,7 @@ export async function listarEntradas(db: Banco, ator: Ator | null, filtro: unkno
     const abertas = await sql<{ item_id: number }>`
       SELECT DISTINCT ci.item_id FROM estoque_contagem c JOIN estoque_contagem_item ci ON ci.contagem_id = c.id
       WHERE c.area = ANY(${areas}::text[]) AND ci.item_id = ANY(${[...new Set(itens.rows.map((x) => x.item_id))]}::int[])
-        AND NOT EXISTS (SELECT 1 FROM estoque_contagem_fim f WHERE f.contagem_id = c.id)`.execute(db);
+        AND ${CONTAGEM_ABERTA}`.execute(db);
     for (const x of abertas.rows) emContagem.add(x.item_id);
   }
   return movs.rows.map((m) => ({
