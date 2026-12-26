@@ -206,6 +206,8 @@ export function pedidoParaOServidor(p: PedidoDoTotem) {
       return { produtoId: i.produtoId, quantidade: i.quantidade, ...(Object.keys(escolha).length ? { escolha } : {}), ...(obs ? { observacao: obs } : {}) };
     }),
     ...(p.nome.trim() ? { nome: p.nome.trim() } : {}),
+    // D7: o sim para o primeiro nome na TV, só com o nome (sem o campo, o servidor grava "não").
+    ...(p.nome.trim() && p.nomeNaTv ? { nomeNaTv: true } : {}),
     // PR T3b parte 2b: os prêmios escolhidos e a confirmação do celular (só quando há).
     ...(p.premios?.length ? { premios: p.premios.map((premioId) => ({ premioId })) } : {}),
     ...(p.autorizacaoId ? { autorizacaoId: p.autorizacaoId } : {}),
