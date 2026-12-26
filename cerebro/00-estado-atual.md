@@ -2,14 +2,18 @@
 
 Atualizado em: 24/12/2026
 
-## Faxina do código (chat próprio; atualizado em 26/12/2026)
-- **Fase 1 (levantamento) PRONTA**, nada do sistema mudou: `cerebro/frentes/faxina/levantamento.md` (44 fazer, 29 talvez, 15
-  defeitos), com relatório em HTML e PDF e as provas em `areas/`. **Fase 2 espera a aprovação do responsável, item por item.**
-- **Para o chat que coordena, defeitos que ninguém está corrigindo** (o responsável decide quem faz): já valem na homologação:
-  auditoria do totem sem limite pela internet (DF9a), suprimento em dobro (a-D1), pedido antigo apaga o carrinho novo (c-D3), tarefa
-  agendada que falha em silêncio (h-D1). **Antes do 1º Pix de verdade:** Pix online pago que some (c-D1) e o mesmo ao cancelar no
-  totem (c-D2). **Antes do T3a:** DF1 a DF8 em `areas/d.md`; **DF1 e DF3 no mesmo PR**, senão nasce cobrança em dobro.
-- A faxina não mexe em arquivo de PR aberto. O painel do caixa em lote ficou com o PR 485.
+## Faxina do código (chat próprio; atualizado em 26/12/2026, 04h de Brasília)
+- **Fase 2 em andamento.** O responsável aprovou as 44 melhorias e os 16 defeitos (`cerebro/frentes/faxina/levantamento.md`).
+- **Já na `main`:** itens 1, 2, 3, 5 (nota), 7, 8, 9, 10, 11, 13, 14, 19, 22 (site), 24, 25, 28, 30, 31, 32, 38, 41, 43; defeitos 2, 6, 7, 8 e
+  9 (Pix online pago que sumia, migração 0139) e parte do 16. O resto está no CI ou esperando PR deste outro chat.
+- **ATENÇÃO, TOTEM (PR 538 e T3a):** a faxina tem pronta e em última revisão a correção do pagamento do totem: branch
+  `fix/faxina-defeito-11-senha-nunca-some` (defeitos 10 a 14: Pix trocado ou vencido, "nada foi cobrado" para quem pagou, internet que cai,
+  recarregar, alergia, observação). Mexe em `apps/totem/app/Totem.tsx`, `apps/totem/fonte/servidor.ts` e `apps/totem/servidor/rotas.ts`, os
+  mesmos do 538. Entra depois do 538 e do 486, com a faxina resolvendo o conflito. **Não corrigir esses defeitos em separado: corrigir o "Gerar
+  novo Pix" sem a porta única cria cobrança em dobro. Não ligar a fonte real antes disso.**
+- **Esperando PR de vocês:** 493 (pilha do worker, nota usa os itens da conta, tablet), 486 (auditoria do totem sem limite, defeito 1; venda
+  liberada, defeito 5) e 538 (carrinho e totem). Se puderem, juntem 486 e 493 primeiro.
+- Migrações usadas pela faxina: 0138, 0139, 0140. Convite: `git stash` é compartilhado entre worktrees; não usar em paralelo.
 
 ## Em que pé estamos
 - **28/12, manhã (vale sobre os itens abaixo):**
