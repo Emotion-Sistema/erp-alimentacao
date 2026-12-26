@@ -1,7 +1,7 @@
 # 0066: totens de autoatendimento como novo ponto de venda do canal loja
 
 - Data: 16/12/2026
-- Status: **aceita** (H1 a H34 aprovadas). **Construção autorizada pelo responsável em 25/12/2026**, pelo chat principal; plano e passagem em `cerebro/frentes/totens-passagem.md`. **H1 a H10 APROVADAS pelo responsável (16/12/2026); H11 a H16 (adendo) APROVADAS (18/12/2026); H17 a H23 (sobremesa agora ou depois) APROVADAS (22/12/2026).** H24 a H34 (padrão alto, pesquisa de mercado) APROVADAS (22/12/2026). H80 a H87 (porta do cartão presencial, PR T5 parte 1) APROVADAS pelo responsável (25/12/2026, página "Andamento do ERP"). H90 a H95 (número da mesa no Comer aqui, adendo de 25/12/2026) são HIPÓTESES para o "ok". **H96 (senha do dia e símbolo do app nos pedidos do app; a construir) e H100 a H112 (conta do app no pedido do totem e pontos) APROVADAS pelo responsável em 26/12/2026** ("ok"). A escolha da maquininha
+- Status: **aceita** (H1 a H34 aprovadas). **Construção autorizada pelo responsável em 25/12/2026**, pelo chat principal; plano e passagem em `cerebro/frentes/totens-passagem.md`. **H1 a H10 APROVADAS pelo responsável (16/12/2026); H11 a H16 (adendo) APROVADAS (18/12/2026); H17 a H23 (sobremesa agora ou depois) APROVADAS (22/12/2026).** H24 a H34 (padrão alto, pesquisa de mercado) APROVADAS (22/12/2026). H80 a H87 (porta do cartão presencial, PR T5 parte 1) APROVADAS pelo responsável (25/12/2026, página "Andamento do ERP"). H90 a H95 (número da mesa no Comer aqui, adendo de 25/12/2026) são HIPÓTESES para o "ok". **H96 (senha do dia e símbolo do app nos pedidos do app; a construir) e H100 a H112 (conta do app no pedido do totem e pontos) APROVADAS pelo responsável em 26/12/2026** ("ok"). **A T2c (sobremesa para depois, H17 a H23) foi CANCELADA pelo responsável em 26/12/2026**; a regra das 3 fica (H160 a H164, HIPÓTESES para o "ok"; adendo de 26/12/2026). A escolha da maquininha
   integrada (adquirente, modalidade e aparelho) e a forma de entregar a nota no totem aguardam o dono e o contador.
 - Assunto da sessão: auditoria do sistema e arquitetura dos totens (ideia nº 20; RC-03, linha "Totem de autoatendimento")
 
@@ -971,4 +971,31 @@ pontos uma vez) e o pago depois de vencer (sem ganho e sem devolver de novo).
 **Respostas do responsável (26/12/2026, "Tudo ok!"): H115, H116, H119 e H121 APROVADAS** (o celular só mostra e confirma, e o banco
 confere; o presente de desconto fica fora do totem por enquanto; o desconto do Clube também pede os 2 números; Pix que falha devolve
 os pontos da troca, mas não a confirmação). As outras hipóteses deste adendo seguem para o "ok".
+
+## Adendo (26/12/2026): a T2c cancelada e a regra das 3 (H160 a H164, HIPÓTESES para o "ok")
+**A sobremesa para depois foi cancelada pelo responsável** (26/12/2026): "a sobremesa só é pedida no momento em que a pessoa quer
+comer; pediu é porque quer comer; evita toda uma confusão". Quem quiser sobremesa depois de comer faz um **pedido novo** (no totem,
+no app ou com o atendente), depois de terminar o anterior. Com isso perdem o efeito: o adendo de 22/12/2026 (H17 a H23, que tinham
+sido aprovadas), a parte B do plano `cerebro/frentes/totens-plano-t3b2-t2c.md` e as hipóteses H140 a H154 escritas no PR 611
+(rodada para depois, reserva de 55 minutos, prazo de 45 minutos, "Pode preparar a sobremesa" no app, "Enviar agora" e "A sobremesa
+acabou: encerrar" na comanda). O PR 611 foi fechado sem juntar; a branch `feat/totem-t2c-sobremesa` fica só como registro. Também
+decidido no mesmo dia: o app e o totem não sugerem sobremesa como complemento ("Combina com"), num PR próprio.
+
+**A regra das 3 fica** (ideia aceita em 25/12/2026), num PR próprio, `feat/regra-das-3` (migração **0154**): na categoria, "Esconder
+do app e do totem com N porções" (começa 3 nas categorias que se chamam Sobremesa ou Sobremesas). O app (a loja online) e o totem
+mostram "Acabou por hoje" com N ou menos e vendem só o que passa de N; o balcão e a mesa vendem até acabar. O que está à venda
+continua vindo do estoque e das fichas (RC-09): só o N é configuração.
+
+Hipóteses (as marcadas com **R** são decisões do responsável):
+- **H160 (R)** A regra é por categoria (não por produto) e o mesmo N vale para o app e o totem. Recomendo: ok; por produto só se
+  aparecer um caso.
+- **H161 (R)** O app e o totem mostram "Acabou por hoje" (igual ao esgotado, sem dizer que a sobra é do balcão) e aceitam no
+  carrinho só o que passa de N, somado no carrinho todo (com 5 e N = 3, no máximo 2: "Restam poucas: peça no máximo 2."). O combo não
+  conta (só o produto da categoria). Recomendo: ok.
+- **H162** O prêmio do Clube trocado por pontos é uma unidade a mais do produto e entra na soma (no totem e no app): o prêmio que
+  passa do que sobra aparece "acabou por hoje".
+- **H163** Dois carrinhos ao mesmo tempo podem deixar menos de N para o balcão: a regra é a folga do balcão; quem garante não vender
+  o que não há continua sendo a reserva do "Pagar".
+- **H164** O app deixa de mostrar "Acompanhar" no pedido feito no totem (o link de acompanhamento é só do pedido online e o botão
+  dava erro); o pedido aparece como "No totem".
 

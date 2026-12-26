@@ -25,7 +25,7 @@ import { cardapioDaUnidade } from "./cardapio";
 import { reais } from "./caixa-comum";
 import { vendavel } from "./cardapio-comum";
 import { conferirItensDoCarrinho, horaLocal } from "./carrinho-itens";
-import { calcularDisponibilidade } from "./disponibilidade";
+import { calcularDisponibilidade, premiosAlemDaRegraDas3 } from "./disponibilidade";
 import { ErroDeRegra } from "./erros";
 import { estimarRodadaNoCenario, faixaEHorario, lerCenario, preverNoCenario, unidadesDasPartes } from "./estimativa";
 import { publicoDasFichasDosProdutos } from "./fichas";
@@ -183,7 +183,7 @@ async function vendemNoTotem(db: Banco, ids: number[]): Promise<Set<number>> {
  * marcado "vende no totem", e os alérgenos da ficha (H34). Nada de custo, estoque em número ou nome de funcionário.
  */
 export async function cardapioDoTotem(db: Banco, totem: TotemDoAparelho, opcoes: { pix: ProvedorPix | null }): Promise<CardapioDoTotemNoServidor> {
-  const [loja, todos] = await Promise.all([lojaAgora(db, totem.unidadeId), cardapioDaUnidade(db, totem.unidadeId, "loja")]);
+  const [loja, todos] = await Promise.all([lojaAgora(db, totem.unidadeId), cardapioDaUnidade(db, totem.unidadeId, "loja", { publico: true })]);
   const marcados = await vendemNoTotem(db, todos.map((i) => i.id));
   const itens = todos.filter((i) => marcados.has(i.id));
   const fichas = await publicoDasFichasDosProdutos(db, itens.map((i) => i.id));
@@ -228,7 +228,7 @@ async function premiosDaContaNoTotem(db: Banco, tokenResumo: string, unidadeId: 
   const noTotem = new Set(
     (await sql<{ id: number }>`SELECT p.id FROM produto p JOIN categoria c ON c.id = p.categoria_id WHERE p.id = ANY(${ids}::int[]) AND p.ativo AND c.ativo AND p.vende_no_totem`.execute(db)).rows.map((x) => x.id),
   );
-  const disp = noTotem.size ? await calcularDisponibilidade(db, { unidadeId, canal: "loja", produtoIds: [...noTotem] }) : new Map();
+  const disp = noTotem.size ? await calcularDisponibilidade(db, { unidadeId, canal: "loja", produtoIds: [...noTotem], publico: true }) : new Map();
   for (const x of r) {
     if (!noTotem.has(x.produto_id)) continue;
     let valor: number | null = null;
@@ -334,6 +334,8 @@ async function revisar(
     // Os prêmios: só os que a conta pode trocar agora, no cardápio do totem.
     const lista = await premiosDaContaNoTotem(db, totem.tokenResumo, unidadeId);
     const premios: PremioNoTotem[] = [];
+    /** A posição de cada prêmio do pedido na lista da tela. */
+    const naTela: number[] = [];
     let problemaNosPremios = false;
     for (const pedidoDoPremio of extra.premios) {
       const x = lista.premios.get(pedidoDoPremio.premioId);
@@ -343,8 +345,14 @@ async function revisar(
         continue;
       }
       if (!x.disponivel) problemaNosPremios = true;
+      naTela.push(premios.length);
       premios.push({ premioId: x.premioId, nome: x.nome, pontos: x.pontos, valorCentavos: x.valorCentavos, disponivel: x.disponivel, motivo: x.motivo });
       premiosDoPedido.push(x);
+    }
+    // A regra das 3 conta o prêmio junto com os itens do mesmo produto (L4): o que passa do que sobra para o totem não está disponível.
+    for (const k of await premiosAlemDaRegraDas3(db, { unidadeId, canal: "loja", itens: pedido, premios: premiosDoPedido })) {
+      problemaNosPremios = true;
+      premios[naTela[k]!] = { ...premios[naTela[k]!]!, disponivel: false, motivo: PREMIO_ACABOU };
     }
     const resgatePontos = premiosDoPedido.reduce((t, p) => t + p.pontos, 0);
     if (problemaNosPremios) impedimentos.push("Tire do pedido o prêmio que não está disponível.");
