@@ -483,9 +483,18 @@ async function travarEntrega(trx: Banco, entregaId: number, dono: { unidadeId: n
 export async function minhasEntregas(db: Banco, ator: Ator | null): Promise<MinhasEntregas> {
   const quem = await daUnidade(db, ator, "entregas.proprias");
   const agora = (await sql<{ agora: Date }>`SELECT now() AS agora`.execute(db)).rows[0]!.agora;
+  // Primeiro a escolha pelos índices (as saídas criadas nas últimas 12 h e o que está na lista dos pedidos de entrega
+  // abertos), depois a montagem: sem ela, a tela (que pergunta a cada 5 s) montava todas as entregas que a pessoa já fez. A
+  // escolha só tira da frente o que o filtro de baixo tiraria: quem decide o que aparece continua sendo ele.
   const linhas = (
     await sql<LinhaDaEntrega & { saida_criada_em: Date }>`
-      SELECT q.*, s2.criada_em AS saida_criada_em FROM (${LER_ENTREGA} WHERE s.motoboy_id = ${quem.usuarioId} AND s.unidade_id = ${quem.unidadeId}) q
+      SELECT q.*, s2.criada_em AS saida_criada_em FROM (${LER_ENTREGA} WHERE s.motoboy_id = ${quem.usuarioId} AND s.unidade_id = ${quem.unidadeId}
+        AND e.id IN (
+          SELECT n.id FROM entrega_saida sn JOIN entrega n ON n.saida_id = sn.id
+          WHERE sn.motoboy_id = ${quem.usuarioId} AND sn.criada_em > now() - make_interval(hours => ${JANELA_DO_MOTOBOY_H})
+          UNION
+          SELECT n.id FROM entrega_pedido_aberto a JOIN entrega n ON n.pedido_id = a.pedido_id
+        )) q
       JOIN entrega_saida s2 ON s2.id = q.saida_id
       WHERE s2.criada_em > now() - make_interval(hours => ${JANELA_DO_MOTOBOY_H})
          OR (q.fim_tipo IS NULL AND q.pedido_fim IS NULL)
