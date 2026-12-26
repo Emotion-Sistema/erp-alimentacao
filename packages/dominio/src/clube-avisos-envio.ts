@@ -1,6 +1,3 @@
-// Os tipos da biblioteca (ela não traz): referência direta, porque o worker compila este arquivo sem a pasta inteira.
-// eslint-disable-next-line @typescript-eslint/triple-slash-reference
-/// <reference path="./web-push.d.ts" />
 /**
  * O envio das notificações do Clube (parte 6b da decisão 0072; migração 0108): as campanhas que um sócio enviou e, quando o
  * jurídico liberar, o aviso antes de vencer os pontos. Só o WORKER usa (fora do `index.ts`, como `loja-avisos-envio.ts`:
@@ -16,24 +13,15 @@
  * - Nada do endereço, das chaves, do código de descadastro ou do texto vai para o log.
  */
 import { createHash } from "node:crypto";
-import { generateRequestDetails } from "web-push";
 import { sql, type Banco } from "@erp/banco";
 import { PROCESSO_DAS_OFERTAS, textoDoVencimento, TITULO_DAS_OFERTAS, type ConteudoDaOferta } from "./clube-campanhas-comum";
 import { endpointPermitido, type ChavesDoWebPush } from "./loja-avisos";
-import type { Enviar, Parar } from "./loja-avisos-envio";
+import { esperaDepoisDaTentativa, mandarAoCelular, montarPedidoDePush, PEGO_POR_S, type Enviar, type Parar } from "./envio-ao-celular";
 
 export const TENTATIVAS_DAS_OFERTAS = 3;
 export const ESPERA_DAS_OFERTAS_S = [15, 60, 300] as const;
 /** A campanha vale 24 horas no servidor de push (o aparelho desligado mais que isso não recebe oferta velha). */
 export const VALIDADE_DA_OFERTA_S = 24 * 3600;
-const PEGO_POR_S = 120;
-const TEMPO_DO_ENVIO_MS = 10_000;
-
-const enviarDeVerdade: Enviar = async (url, init) => {
-  const r = await fetch(url, init);
-  await r.body?.cancel().catch(() => undefined);
-  return { status: r.status };
-};
 
 /** O "topic" do Web Push, fixo por aviso: até 32 letras do alfabeto da base64 para endereço (RFC 8030). */
 export const topicoDoAviso = (id: string) => createHash("sha256").update(`clube-aviso:${id}`).digest("base64url").slice(0, 32);
@@ -93,7 +81,6 @@ type Pego = {
 
 /** Manda os avisos pendentes do Clube que chegaram na hora (no máximo `limite` por volta). */
 export async function enviarOfertasPendentes(db: Banco, chaves: ChavesDoWebPush, opcoes: { enviar?: Enviar; limite?: number; parar?: Parar } = {}) {
-  const enviar = opcoes.enviar ?? enviarDeVerdade;
   const r = { enviados: 0, falhas: 0, recusados: 0, desistiu: 0 };
   const fuso = (await sql<{ f: string }>`SELECT coalesce((SELECT fuso_horario FROM unidade ORDER BY id LIMIT 1), 'America/Sao_Paulo') AS f`.execute(db)).rows[0]!.f;
   // Pega (mais uma tentativa e a próxima vez daqui a 2 min): só o que vale agora (o aparelho ativo, quem recebe ofertas, a
@@ -135,22 +122,9 @@ export async function enviarOfertasPendentes(db: Banco, chaves: ChavesDoWebPush,
       r.desistiu++;
       continue;
     }
-    let status: number;
-    try {
-      const conteudo = conteudoDaOferta(a, fuso);
-      const pedido = generateRequestDetails({ endpoint: a.endpoint, keys: { p256dh: a.p256dh, auth: a.auth } }, JSON.stringify(conteudo), {
-        vapidDetails: { subject: chaves.contato, publicKey: chaves.publica, privateKey: chaves.privada },
-        TTL: VALIDADE_DA_OFERTA_S,
-        urgency: "low",
-        // Fixo por aviso (B1): se o mesmo aviso sair duas vezes, o servidor de push troca o primeiro pelo segundo.
-        topic: topicoDoAviso(a.id),
-        contentEncoding: "aes128gcm",
-      });
-      const headers = Object.fromEntries(Object.entries(pedido.headers).map(([k, v]) => [k, String(v)]));
-      status = (await enviar(pedido.endpoint, { method: "POST", headers, body: pedido.body ? new Uint8Array(pedido.body) : null, redirect: "manual", signal: AbortSignal.timeout(TEMPO_DO_ENVIO_MS) })).status;
-    } catch {
-      status = 0;
-    }
+    // O tópico é fixo por aviso (B1): se o mesmo aviso sair duas vezes, o servidor de push troca o primeiro pelo segundo.
+    const montar = () => montarPedidoDePush(chaves, a, conteudoDaOferta(a, fuso), { validadeS: VALIDADE_DA_OFERTA_S, urgencia: "low", topico: topicoDoAviso(a.id) });
+    const status = await mandarAoCelular(montar, opcoes.enviar);
     if (status >= 200 && status < 300) {
       await terminar("enviado", status);
       r.enviados++;
@@ -162,7 +136,7 @@ export async function enviarOfertasPendentes(db: Banco, chaves: ChavesDoWebPush,
       await terminar("desistiu", status);
       r.desistiu++;
     } else {
-      const espera = ESPERA_DAS_OFERTAS_S[Math.min(a.tentativas, ESPERA_DAS_OFERTAS_S.length) - 1] ?? ESPERA_DAS_OFERTAS_S[0];
+      const espera = esperaDepoisDaTentativa(ESPERA_DAS_OFERTAS_S, a.tentativas);
       await sql`UPDATE clube_aviso_envio SET resposta = ${status}, proxima_em = clock_timestamp() + make_interval(secs => ${espera}) WHERE id = ${a.id} AND situacao = 'pendente'`.execute(db);
       r.falhas++;
     }

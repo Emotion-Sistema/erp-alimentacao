@@ -1,6 +1,3 @@
-// Os tipos da biblioteca (ela não traz): referência direta, porque o worker compila este arquivo sem a pasta inteira.
-// eslint-disable-next-line @typescript-eslint/triple-slash-reference
-/// <reference path="./web-push.d.ts" />
 /**
  * O envio dos avisos no celular (Web Push; E28 parte 3, decisão 0071). Só o WORKER usa (fica fora do `index.ts`: a loja e a
  * gestão não carregam a biblioteca nem recebem a chave privada).
@@ -34,8 +31,8 @@
  *   passaria do teto e a consulta inteira falharia: nenhum aviso sairia mais.
  * - Nada do endereço, das chaves ou do conteúdo vai para o log.
  */
-import { generateRequestDetails } from "web-push";
 import { sql, type Banco } from "@erp/banco";
+import { esperaDepoisDaTentativa, mandarAoCelular, montarPedidoDePush, PEGO_POR_S, type Enviar, type Parar } from "./envio-ao-celular";
 import { ItensComErro } from "./itens-com-erro";
 import { linkVale, type EstadoDoPagamentoOnline } from "./loja-acompanhar";
 import { primeiroNome } from "./loja-acompanhar-comum";
@@ -49,12 +46,8 @@ export const TENTATIVAS = 5;
 export const TETO_DAS_TENTATIVAS = 20;
 /** A espera depois de cada tentativa que falhou (segundos): 15 s, 1 min, 5 min, 15 min. */
 export const ESPERA_ENTRE_TENTATIVAS_S = [15, 60, 300, 900] as const;
-/** Por quanto tempo o aviso pego fica com este worker antes de outro poder tentar (se este cair no meio). */
-export const PEGO_POR_S = 120;
 /** Quanto o servidor de push guarda o aviso para o aparelho desligado (RFC 8030 §5.2): depois de 1 hora, perdeu a graça. */
 export const VALIDADE_DO_AVISO_S = 3600;
-/** Tempo máximo de cada envio. */
-export const TEMPO_DO_ENVIO_MS = 10_000;
 /** Depois do primeiro 401/403 de um aviso, a espera até a segunda tentativa (que, se der 401/403 de novo, encerra). */
 export const ESPERA_DA_CHAVE_RECUSADA_S = 900;
 /**
@@ -66,16 +59,7 @@ export const JANELA_DA_PROVA_S = 1800;
 /** O alerta da operação quando o servidor de push recusa a chave sem a prova de que ela funciona. */
 export const ALERTA_DA_CHAVE_RECUSADA = "operacao.avisos_chave";
 
-/** O worker está encerrando? Então a volta para entre um aviso e outro (o que falta continua pendente e sai depois). */
-export type Parar = () => boolean;
-/** Quem faz o pedido HTTP (os testes trocam por um servidor de push falso local). */
-export type Enviar = (url: string, init: { method: "POST"; headers: Record<string, string>; body: Uint8Array<ArrayBuffer> | null; redirect: "manual"; signal: AbortSignal }) => Promise<{ status: number }>;
-const enviarDeVerdade: Enviar = async (url, init) => {
-  const r = await fetch(url, init);
-  // O corpo não interessa (e não vai para o log): só o código.
-  await r.body?.cancel().catch(() => undefined);
-  return { status: r.status };
-};
+export type { Enviar, Parar };
 
 type Pego = {
   id: number;
@@ -106,13 +90,11 @@ type Pego = {
 /** O pedido HTTP de um aviso (cifrado para o aparelho e assinado com a chave do servidor). */
 export function montarAviso(chaves: ChavesDoWebPush, p: { endpoint: string; p256dh: string; auth: string }, conteudo: ConteudoDoAviso) {
   const urgente = conteudo.etapa === "pronto" || conteudo.etapa === "pronto_para_retirada" || conteudo.etapa === "saiu_para_entrega";
-  return generateRequestDetails({ endpoint: p.endpoint, keys: { p256dh: p.p256dh, auth: p.auth } }, JSON.stringify(conteudo), {
-    vapidDetails: { subject: chaves.contato, publicKey: chaves.publica, privateKey: chaves.privada },
-    TTL: VALIDADE_DO_AVISO_S,
-    urgency: urgente ? "high" : "normal",
+  return montarPedidoDePush(chaves, p, conteudo, {
+    validadeS: VALIDADE_DO_AVISO_S,
+    urgencia: urgente ? "high" : "normal",
     // Um tópico por inscrição: o servidor de push troca o aviso ainda não entregue pelo mais novo.
-    topic: conteudo.ref.replace(/-/g, ""),
-    contentEncoding: "aes128gcm",
+    topico: conteudo.ref.replace(/-/g, ""),
   });
 }
 
@@ -136,7 +118,6 @@ export async function enviarAvisosPendentes(
   chaves: ChavesDoWebPush,
   opcoes: { enviar?: Enviar; limite?: number; parar?: Parar } = {},
 ): Promise<ResultadoDoEnvio> {
-  const enviar = opcoes.enviar ?? enviarDeVerdade;
   const r: ResultadoDoEnvio = { enviados: 0, falhas: 0, recusados: 0, chaveRecusada: 0, chaveEmEspera: 0, chaveSemProva: 0, voltaram: 0, desistiu: 0, comErro: 0, erro: null };
   const chaveRecusada: { a: Pego; status: number }[] = [];
   // Pega: mais uma tentativa, e a próxima vez daqui a PEGO_POR_S (se este worker cair, outro tenta depois). Só o que tem
@@ -182,14 +163,8 @@ export async function enviarAvisosPendentes(
       return;
     }
     // Sem resposta (rede, tempo esgotado, erro ao montar): 0.
-    let status: number;
-    try {
-      const pedido = montarAviso(chaves, a, conteudoDoAviso({ ref: a.ref, etapa: a.etapa, nome: a.nome, conta: a.conta, naFatura: a.na_fatura, saida: a.saida }));
-      const headers = Object.fromEntries(Object.entries(pedido.headers).map(([k, v]) => [k, String(v)]));
-      status = (await enviar(pedido.endpoint, { method: "POST", headers, body: pedido.body ? new Uint8Array(pedido.body) : null, redirect: "manual", signal: AbortSignal.timeout(TEMPO_DO_ENVIO_MS) })).status;
-    } catch {
-      status = 0;
-    }
+    const conteudo = () => conteudoDoAviso({ ref: a.ref, etapa: a.etapa, nome: a.nome, conta: a.conta, naFatura: a.na_fatura, saida: a.saida });
+    const status = await mandarAoCelular(() => montarAviso(chaves, a, conteudo()), opcoes.enviar);
     if (status >= 200 && status < 300) {
       await terminar("enviado", status);
       r.enviados++;
@@ -206,7 +181,7 @@ export async function enviarAvisosPendentes(
       await terminar("desistiu", status);
       r.desistiu++;
     } else {
-      const espera = ESPERA_ENTRE_TENTATIVAS_S[Math.min(a.tentativas, ESPERA_ENTRE_TENTATIVAS_S.length) - 1] ?? ESPERA_ENTRE_TENTATIVAS_S[0];
+      const espera = esperaDepoisDaTentativa(ESPERA_ENTRE_TENTATIVAS_S, a.tentativas);
       await sql`UPDATE loja_aviso_envio SET resposta = ${status}, resposta_em = clock_timestamp(), proxima_em = clock_timestamp() + make_interval(secs => ${espera}) WHERE id = ${a.id} AND situacao = 'pendente'`.execute(db);
       r.falhas++;
     }

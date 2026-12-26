@@ -1,6 +1,3 @@
-// Os tipos da biblioteca (ela não traz): referência direta, porque o worker compila este arquivo sem a pasta inteira.
-// eslint-disable-next-line @typescript-eslint/triple-slash-reference
-/// <reference path="./web-push.d.ts" />
 /**
  * O envio do aviso no celular da EQUIPE (E29 parte 4, decisão 0073): só o WORKER usa (fora do `index.ts`, como o da loja).
  * A cifra e a assinatura são da biblioteca `web-push` (o mesmo par de chaves da loja, decisão 0071); o envio é o mesmo
@@ -18,29 +15,20 @@
  *    alerta da operação já vem dos avisos da loja, que usam o mesmo par): só conta como falha.
  * Nada do endereço, das chaves ou do conteúdo vai para o log.
  */
-import { generateRequestDetails } from "web-push";
 import { sql, type Banco } from "@erp/banco";
 import { AVISOS_NO_CELULAR_DA_EQUIPE } from "./equipe-avisos";
 import { endpointPermitido, type ChavesDoWebPush } from "./loja-avisos";
-import type { Enviar, Parar } from "./loja-avisos-envio";
+import { esperaDepoisDaTentativa, mandarAoCelular, montarPedidoDePush, PEGO_POR_S, type Enviar, type Parar } from "./envio-ao-celular";
 
 export const TENTATIVAS_DA_EQUIPE = 4;
 const ESPERAS_S = [15, 60, 300] as const;
-const PEGO_POR_S = 120;
 /** O servidor de push guarda o aviso para o aparelho desligado por 15 min: uma saída nova velha não serve mais. */
 export const VALIDADE_DO_AVISO_DA_EQUIPE_S = 900;
-const TEMPO_DO_ENVIO_MS = 10_000;
 /** O título do aviso no celular da equipe. */
 export const TITULO_DO_AVISO_DA_EQUIPE = "E-MOTION Entregas";
 
 /** O que vai dentro do aviso (cifrado para o aparelho): título, texto, etiqueta e o caminho que o toque abre. */
 export type ConteudoDoAvisoDaEquipe = { titulo: string; texto: string; etiqueta: string; abrir: string };
-
-const enviarDeVerdade: Enviar = async (url, init) => {
-  const r = await fetch(url, init);
-  await r.body?.cancel().catch(() => undefined);
-  return { status: r.status };
-};
 
 /** Encerra as inscrições da sessão que terminou e esvazia os dados do aparelho das terminadas. */
 export async function encerrarAvisosDaEquipe(db: Banco): Promise<{ encerradas: number; limpas: number }> {
@@ -77,12 +65,7 @@ type Pego = { id: number; inscricao_id: number; tentativas: number; endpoint: st
 
 /** O pedido HTTP de um aviso da equipe (cifrado para o aparelho e assinado com a chave do servidor). */
 export function montarAvisoDaEquipe(chaves: ChavesDoWebPush, p: { endpoint: string; p256dh: string; auth: string }, conteudo: ConteudoDoAvisoDaEquipe) {
-  return generateRequestDetails({ endpoint: p.endpoint, keys: { p256dh: p.p256dh, auth: p.auth } }, JSON.stringify(conteudo), {
-    vapidDetails: { subject: chaves.contato, publicKey: chaves.publica, privateKey: chaves.privada },
-    TTL: VALIDADE_DO_AVISO_DA_EQUIPE_S,
-    urgency: "high",
-    contentEncoding: "aes128gcm",
-  });
+  return montarPedidoDePush(chaves, p, conteudo, { validadeS: VALIDADE_DO_AVISO_DA_EQUIPE_S, urgencia: "high" });
 }
 
 /** O conteúdo: o texto do aviso da central (sem nome de cliente nem endereço: ver entregas.ts) e o caminho que o toque abre. */
@@ -104,7 +87,6 @@ export async function rodarAvisosDaEquipe(db: Banco, chaves: ChavesDoWebPush | n
     FROM aviso a WHERE a.id = x.aviso_id AND x.situacao = 'pendente'
       AND ((a.expira_em IS NOT NULL AND a.expira_em <= now()) OR a.criado_em <= now() - make_interval(secs => ${VALIDADE_DO_AVISO_DA_EQUIPE_S}))`.execute(db);
   r.vencidos = Number(vencidos.numAffectedRows ?? 0);
-  const enviar = opcoes.enviar ?? enviarDeVerdade;
   const pegos = (
     await sql<Pego>`
       WITH pegos AS (
@@ -128,14 +110,7 @@ export async function rodarAvisosDaEquipe(db: Banco, chaves: ChavesDoWebPush | n
       r.desistiu++;
       continue;
     }
-    let status: number;
-    try {
-      const pedido = montarAvisoDaEquipe(chaves, a, conteudoDoAvisoDaEquipe(a));
-      const headers = Object.fromEntries(Object.entries(pedido.headers).map(([k, v]) => [k, String(v)]));
-      status = (await enviar(pedido.endpoint, { method: "POST", headers, body: pedido.body ? new Uint8Array(pedido.body) : null, redirect: "manual", signal: AbortSignal.timeout(TEMPO_DO_ENVIO_MS) })).status;
-    } catch {
-      status = 0;
-    }
+    const status = await mandarAoCelular(() => montarAvisoDaEquipe(chaves, a, conteudoDoAvisoDaEquipe(a)), opcoes.enviar);
     if (status >= 200 && status < 300) {
       await terminar("enviado", status);
       r.enviados++;
@@ -147,7 +122,7 @@ export async function rodarAvisosDaEquipe(db: Banco, chaves: ChavesDoWebPush | n
       await terminar("desistiu", status);
       r.desistiu++;
     } else {
-      const espera = ESPERAS_S[Math.min(a.tentativas, ESPERAS_S.length) - 1] ?? ESPERAS_S[0];
+      const espera = esperaDepoisDaTentativa(ESPERAS_S, a.tentativas);
       await sql`UPDATE equipe_aviso_envio SET resposta = ${status}, proxima_em = clock_timestamp() + make_interval(secs => ${espera}) WHERE id = ${a.id} AND situacao = 'pendente'`.execute(db);
       r.falhas++;
     }
