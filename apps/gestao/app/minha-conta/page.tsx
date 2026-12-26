@@ -8,6 +8,7 @@ import { TopoDaLista } from "../lista-padrao";
 import { carregarAtor } from "../sessao-servidor";
 import { MeuCodigo } from "./MeuCodigo";
 import { MinhaContaNaLoja } from "./MinhaContaNaLoja";
+import { BotaoLiberarAparelhoNovo } from "../LiberarAparelhoNovo";
 import "../cadastros/horarios/horarios.css";
 import "../configuracoes/configuracoes.css";
 import "./minha-conta.css";
@@ -64,6 +65,15 @@ export default async function PaginaMinhaConta() {
             </dl>
           </Bloco>
           <MeuCodigo />
+          {pode(ator.cargoAtivo, "aparelhos.liberar") && (
+            <Bloco
+              id="liberar-aparelho"
+              titulo="Liberar um aparelho novo"
+              explicacao="Todo aparelho, para entrar na gestão, lê um QR que aparece aqui. O QR vale 2 minutos e serve uma vez só. Mostre-o só para o aparelho que está na sua frente. A lista dos aparelhos fica em Configurações, Aparelhos."
+            >
+              <BotaoLiberarAparelhoNovo forte={false} />
+            </Bloco>
+          )}
           {pode(ator.cargoAtivo, "loja_online.ligar_minha_conta") && (
             <Bloco
               id="loja-online"

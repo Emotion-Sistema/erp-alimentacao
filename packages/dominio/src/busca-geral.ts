@@ -90,6 +90,8 @@ const PALAVRAS_DA_CONFIGURACAO: Readonly<Record<CodigoDaTela, string>> = {
   motoboys: "motoboy motoboys pagamento pagar regra valor entrega diaria bairro prestacao contas",
   // Totens de autoatendimento (decisão 0066, PR T1a).
   totens: "totem totens autoatendimento aparelho parear pareamento codigo revogar quiosque",
+  // Aparelhos liberados pelo QR do sócio (decisão 0075).
+  aparelhos: "aparelho aparelhos celular tablet computador liberar liberado qr revogar exigir seguranca entrada",
   // Configuração fiscal (E20 parte 1, decisão 0048).
   fiscal: "nota notas fiscal fiscais nfce emissor regime serie numeracao numero cancelamento prazo homologacao",
 };
