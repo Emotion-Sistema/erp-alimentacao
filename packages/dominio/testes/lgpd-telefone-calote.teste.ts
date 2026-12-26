@@ -528,6 +528,24 @@ describe("prazo máximo de guarda: 2 anos (H32)", () => {
       await gestao.end();
     }
     expect(await temLinha(q.lp)).toBe(false);
+    // 3. O pedido que outra transação está resolvendo agora (a trava da conferência dele presa): o worker não espera, pula e
+    // deixa para a volta seguinte.
+    const z = await calote(await contaNova(celular()));
+    await envelhecer(z.lp, "2 years 1 day");
+    const outra = await conexaoDoPapel("erp_app");
+    try {
+      await outra.query("BEGIN");
+      await outra.query("SELECT pg_advisory_xact_lock(hashtext('loja_na_entrega_telefone:' || $1::int))", [z.lp]);
+      const volta = vencerResumosDoTelefone(worker).then(() => "terminou");
+      expect(await Promise.race([volta, new Promise((r) => setTimeout(() => r("esperando"), 3000))])).toBe("terminou");
+      expect(await temLinha(z.lp)).toBe(true);
+      await outra.query("COMMIT");
+    } finally {
+      await outra.end();
+    }
+    await vencerResumosDoTelefone(worker);
+    expect(await saiuPorPrazo(z.lp)).toBe(true);
+    await liberar(z.lp);
   });
 });
 
