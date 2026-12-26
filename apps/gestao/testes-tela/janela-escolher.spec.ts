@@ -31,6 +31,14 @@ const PRODUTO = {
           { id: 3, nome: "Vitamina", acrescimoCentavos: 0, vendavel: false },
         ],
       },
+      {
+        id: 11,
+        nome: "Acompanhamento",
+        opcoes: [
+          { id: 4, nome: "Batata", acrescimoCentavos: 0, vendavel: true },
+          { id: 5, nome: "Onion rings", acrescimoCentavos: 250, vendavel: true },
+        ],
+      },
     ],
     grupos: [
       { id: 20, nome: "Ponto da carne", minimo: 1, maximo: 1, itens: [adicional(8, "Bem passado", 0), adicional(7, "Ao ponto", 0)] },
@@ -91,6 +99,10 @@ for (const tela of [
     await janela.getByLabel("Suco").check();
     await janela.getByLabel("Refrigerante").check();
     await expect(janela.getByLabel("Suco")).not.toBeChecked();
+    // Escolher numa parte do combo não mexe na outra.
+    await expect(janela).toContainText("Acompanhamento: escolha uma opção.");
+    await janela.getByLabel("Onion rings").check();
+    await expect(janela.getByLabel("Refrigerante")).toBeChecked();
     await expect(janela).toContainText("Ponto da carne: escolha uma opção.");
     await expect(adicionar).toBeDisabled();
 
@@ -106,8 +118,8 @@ for (const tela of [
     await janela.getByLabel("Queijo").check();
     await expect(janela.getByLabel("Bacon")).toBeDisabled();
 
-    // 30,00 + 5,00 (grande) + 1,50 (refrigerante) + 3,00 (queijo) + 2,00 (ovo).
-    await expect(janela.getByRole("button", { name: "Adicionar R$ 41,50" })).toBeEnabled();
+    // 30,00 + 5,00 (grande) + 1,50 (refrigerante) + 2,50 (onion rings) + 3,00 (queijo) + 2,00 (ovo).
+    await expect(janela.getByRole("button", { name: "Adicionar R$ 44,00" })).toBeEnabled();
     const observacao = janela.getByLabel("Observação para a cozinha (opcional)");
     await expect(observacao).toHaveAttribute("maxlength", String(tela.limite));
     await observacao.fill("  sem cebola ");
@@ -117,7 +129,7 @@ for (const tela of [
     expect(enviados[0]).toEqual({
       produtoId: 1,
       quantidade: 1,
-      escolha: { tamanhoId: 2, combo: [{ parteId: 10, opcaoId: 2 }], adicionais: [{ id: 7, quantidade: 1 }, { id: 30, quantidade: 1 }, { id: 32, quantidade: 1 }] },
+      escolha: { tamanhoId: 2, combo: [{ parteId: 10, opcaoId: 2 }, { parteId: 11, opcaoId: 5 }], adicionais: [{ id: 7, quantidade: 1 }, { id: 30, quantidade: 1 }, { id: 32, quantidade: 1 }] },
       observacao: "sem cebola",
     });
 
