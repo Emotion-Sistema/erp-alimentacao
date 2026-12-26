@@ -1,5 +1,5 @@
 /**
- * Aparelho liberado pelo QR do sócio (ideia aprovada pelo responsável em 26/12/2026; decisão 0075; migração 0145).
+ * Aparelho liberado pelo QR do sócio (ideia aprovada pelo responsável em 25/12/2026; decisão 0075; migração 0145).
  *
  * "Todo aparelho, para entrar na gestão, lê um QR. O QR vale 2 minutos, serve uma vez só e aparece na conta de um sócio, ou
  * de um administrador ou programador. Depois disso, o aparelho fica liberado até alguém revogar. Há uma lista dos

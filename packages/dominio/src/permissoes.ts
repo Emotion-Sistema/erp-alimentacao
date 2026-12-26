@@ -61,7 +61,7 @@ export const ACOES = [
   // Totens de autoatendimento (decisão 0066, PR T1a; HIPÓTESE H35): cadastrar, gerar o código de pareamento, ver e revogar
   // os totens da unidade (Configurações, Totens). Os sócios, o administrador e o programador; o gerente (não sócio), não.
   "totens.gerenciar",
-  // Aparelho liberado pelo QR do sócio (ideia aprovada em 26/12/2026; decisão 0075, H2 aprovada em 26/12/2026): gerar o QR de liberação
+  // Aparelho liberado pelo QR do sócio (ideia aprovada em 25/12/2026; decisão 0075, H2 aprovada em 26/12/2026): gerar o QR de liberação
   // (2 minutos, uma vez só) e, em preparação, "Liberar este aparelho"; e, à parte, ver a lista dos aparelhos liberados,
   // revogar e ligar ou desligar "Exigir aparelho liberado" (Configurações, Aparelhos). Os sócios, o administrador e o
   // programador; o gerente (não sócio), não.

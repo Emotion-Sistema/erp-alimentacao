@@ -1,4 +1,4 @@
--- Aparelho liberado pelo QR do sócio (ideia aprovada em 26/12/2026, cerebro/ideias-do-cliente.md; decisão 0075).
+-- Aparelho liberado pelo QR do sócio (ideia aprovada em 25/12/2026, cerebro/ideias-do-cliente.md; decisão 0075).
 -- Todo aparelho, para entrar na gestão, lê um QR (2 minutos, uma vez só) que aparece na conta de um sócio, do
 -- administrador ou do programador. Depois disso o aparelho fica liberado até alguém revogar. Senha vazada sozinha não entra.
 --   1. O aparelho liberado mora no aparelho conhecido da 0130 (o mesmo cookie assinado; o banco só guarda o resumo): ganha o

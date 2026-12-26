@@ -1,12 +1,12 @@
 # 0075: Aparelho liberado pelo QR do sócio
 
 - Data: 26/12/2026
-- Status: aceita em parte. A ideia foi aprovada pelo responsável em 26/12/2026, e as três perguntas do PR 574 também,
+- Status: aceita em parte. A ideia foi aprovada pelo responsável em 25/12/2026 (17h45), e as três perguntas do PR 574,
   em 26/12/2026 ("Tudo sim!"; veja "Respostas do responsável"). As outras hipóteses aguardam o ok dele.
 - Assunto da sessão: segurança da entrada na gestão; PR 1 de 2 (banco, regras e API). As telas vêm no PR 2.
 
 ## Contexto
-**Fato (palavras do responsável, 26/12/2026; `cerebro/ideias-do-cliente.md`, classificada como núcleo, antes do ar):**
+**Fato (palavras do responsável, 25/12/2026, 17h45; `cerebro/ideias-do-cliente.md`, classificada como núcleo, antes do ar):**
 "Todo aparelho, para entrar na gestão, lê um QR. O QR vale 2 minutos, serve uma vez só e aparece na conta de um sócio, ou
 de um administrador ou programador. Depois disso, o aparelho fica liberado até alguém revogar. Há uma lista dos aparelhos
 em Configurações. Senha vazada sozinha não entra."
