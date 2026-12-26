@@ -177,6 +177,17 @@ export function Acompanhar({ segredo }: { segredo: string }) {
         )}
         <h2 data-testid="situacao-do-pedido">{TITULO[pedido.situacao]}</h2>
         <p>{pedido.texto}</p>
+        {pedido.senha && (
+          // A senha do dia (decisão 0066, H130 a H137): só no pedido para retirar, depois do pagamento confirmado pelo banco.
+          // A mesma sequência do totem: é por ela que a loja chama o pedido.
+          <div className="lo-codigo lo-senha" data-testid="senha-do-pedido">
+            <p className="lo-suave">Sua senha</p>
+            <p className="lo-codigo__numeros" aria-label={`Sua senha: ${pedido.senha.split("").join(" ")}`} data-testid="senha-numeros">
+              {pedido.senha}
+            </p>
+            <p className="lo-suave">Quando o pedido ficar pronto, chamamos por esta senha. Retire no caixa.</p>
+          </div>
+        )}
         {pedido.pix && (
           <div className="lo-pix">
             <p>

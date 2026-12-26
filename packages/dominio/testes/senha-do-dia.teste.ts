@@ -1,6 +1,8 @@
 /**
  * Senha do dia por unidade (decisão 0066, item 9; migração 0123; PR T2b; H60 a H64), contra PostgreSQL real, só dados
- * fictícios. Por enquanto (H60) só o pedido do TOTEM ganha senha, na confirmação do pagamento pelo provedor:
+ * fictícios. O pedido do TOTEM ganha senha na confirmação do pagamento pelo provedor (H60); desde a 0142 (H130 a H137), também o
+ * do app para RETIRAR, na mesma sequência (os testes dele estão em senha-do-app.teste.ts). Aqui, o "delivery" é o pedido online
+ * para ENTREGAR, que continua sem senha:
  *  - 50 pedidos de 50 totens pagos ao mesmo tempo (o aviso autêntico do banco simulado, em 10 conexões): 50 senhas
  *    distintas, sem buraco; balcão e delivery enviados e pagos juntos não ganham senha nem disputam a do totem;
  *  - a ordem das travas (revisão do PR T2b): a senha é a última trava da confirmação, depois dos gatilhos do Clube; com ela
@@ -38,6 +40,7 @@ import {
   ProvedorPixSimulado,
   registrarEntrada,
   relatorioDeVendas,
+  salvarBairroDaLojaOnline,
   salvarCategoria,
   salvarConfigDaLojaOnline,
   salvarFicha,
@@ -68,6 +71,8 @@ let semFicha: number;
 let pix: ProvedorPixSimulado;
 let pixDoTotem: ProvedorPixSimulado;
 let totem: TotemNoServidor;
+/** O bairro dos pedidos de delivery (taxa de R$ 5,00). */
+let bairro: number;
 /** O fuso de verdade da unidade do totem, guardado uma vez: volta no fim de cada teste do relógio e no afterAll (mesmo se um
  * teste estourar o tempo e o `finally` não rodar a tempo). */
 let fusoOriginal: string | null = null;
@@ -112,6 +117,8 @@ beforeAll(async () => {
   // O do balcão: sem ficha (a loja física vende sem ficha; nada de estoque a travar).
   semFicha = (await salvarProduto(db, gerente, { nome: nome("Café T2b"), categoriaId: cat, precoCentavos: 800, tipoProducaoId: chapa, tempoPreparoMin: 2 })).id;
   await salvarConfigDaLojaOnline(db, gerente, { ...REGRAS, pagamentoOnline: true, porcentoDoLivre: 100, porcentoGeralDoLivre: 100 });
+  const nomeDoBairro = nome("Bairro T2b");
+  bairro = (await salvarBairroDaLojaOnline(db, gerente, { nome: nomeDoBairro, taxaCentavos: 500, minutosEntrega: 15 })).bairros.find((x) => x.nome === nomeDoBairro)!.id;
   pix = new ProvedorPixSimulado(db);
   pixDoTotem = new ProvedorPixSimulado(totemDb);
   totem = await novoTotem();
@@ -159,12 +166,24 @@ async function pedidoDoTotem(t: TotemNoServidor = totem): Promise<Cobrado> {
 /** O banco simulado paga e assina o aviso (o caminho de verdade da confirmação). */
 const avisoDe = async (c: { txid: string }): Promise<Aviso> => (await pix.pagar(c.txid)).aviso;
 
-/** Um pedido online (delivery) por Pix, com a cobrança aguardando. */
+/**
+ * Um pedido online de DELIVERY (entregar no endereço) por Pix, com a cobrança aguardando. Desde a 0142 o pedido online para
+ * retirar ganha senha (senha-do-app.teste.ts); o de entrega, não: é ele que fica de fora aqui.
+ */
 async function pedidoOnline(): Promise<{ pedidoId: number; aviso: Aviso }> {
   const tel = telefone();
   await pagarPedidoOnline(
     db,
-    { chave: `t2b-on-${randomUUID()}`, receber: "retirada", itens: [{ produtoId: await pratoComFicha(), quantidade: 1 }], cliente: { nome: "Cliente T2b Teste", telefone: tel }, forma: "pix", totalVistoCentavos: 2500 },
+    {
+      chave: `t2b-on-${randomUUID()}`,
+      receber: "entrega",
+      bairroId: bairro,
+      endereco: { rua: "Rua das Senhas", numero: "10" },
+      itens: [{ produtoId: await pratoComFicha(), quantidade: 1 }],
+      cliente: { nome: "Cliente T2b Teste", telefone: tel },
+      forma: "pix",
+      totalVistoCentavos: 3000,
+    },
     { contaId: null },
     pix,
   );
@@ -261,7 +280,7 @@ describe("só o totem, única e à prova de corrida", () => {
     expect(s).toHaveLength(10);
     expect(new Set(s.map((x) => x.numero)).size).toBe(10);
     await semBuraco(s[0]!.unidade_id, s[0]!.dia);
-    // H60: mesa, balcão, retirada e delivery continuam como hoje (sem senha).
+    // H60 e H130: o balcão e o delivery (entregar no endereço) continuam sem senha.
     expect(await senhas([...online.map((x) => x.pedidoId), ...noBalcao.map((x) => x.pedidoId)])).toEqual([]);
   }, 240_000);
 });

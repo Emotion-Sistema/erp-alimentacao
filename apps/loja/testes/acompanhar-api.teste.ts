@@ -7,7 +7,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
-import { CARRINHO_JA_VIROU_PEDIDO, PAGAR_REPETIDO_DIFERENTE, enviadorSimulado, resumoDaChaveDoCarrinho, salvarBairroDaLojaOnline, ProvedorCartaoSimulado, ProvedorPixSimulado, salvarCategoria, salvarConfigDaLojaOnline, salvarFicha, salvarIngrediente, salvarProduto, salvarTipoDeProducao, registrarEntrada, VERSAO_DO_ACEITE, type Ator } from "@erp/dominio";
+import { CARRINHO_JA_VIROU_PEDIDO, PAGAR_REPETIDO_DIFERENTE, enviadorSimulado, resumoDaChaveDoCarrinho, resumoDoSegredo, salvarBairroDaLojaOnline, ProvedorCartaoSimulado, ProvedorPixSimulado, salvarCategoria, salvarConfigDaLojaOnline, salvarFicha, salvarIngrediente, salvarProduto, salvarTipoDeProducao, registrarEntrada, VERSAO_DO_ACEITE, type Ator } from "@erp/dominio";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoPapel, conferenciaDoWorker, naMesmaJanela, prepararDados } from "../../../packages/dominio/testes/apoio";
 import { ErroDeRegra } from "@erp/dominio";
 import * as conta from "../src/servidor/conta";
@@ -258,6 +258,39 @@ describe("o endereço do pedido da conta só para a conta dona (decisão 0068, r
     for (const cookie of [undefined, outra]) expect(await (await comCookie(convidado.acompanhar, cookie)).json()).toMatchObject({ endereco, logado: false });
     // Nenhum Pix fica aberto (a conferência do worker em outro arquivo trata 20 por volta, do mais antigo).
     for (const x of [pedido, convidado]) expect((await (await api.simularPagamento(req(`/api/loja/pedido/${x.acompanhar}/simular`, { corpo: {} }), x.acompanhar)).json()).situacao).toBe("pago");
+  });
+});
+
+describe("a senha do dia no Acompanhe (decisão 0066, H130 a H137; migração 0142)", () => {
+  it("retirada: sem senha antes de pagar; depois do pagamento confirmado (pelo worker), a senha do banco; entrega: nunca", async () => {
+    // Retirada: o "Pagar" pela API e o "Simular pagamento", que pede a conferência ao worker (a loja não confirma).
+    const r = await pedirPelaApi(`acomp-api-senha-${randomUUID()}`);
+    expect(r.status).toBe(200);
+    const { acompanhar, pedido } = (await r.json()) as { acompanhar: string; pedido: { senha: string | null; situacao: string } };
+    expect(pedido).toMatchObject({ situacao: "aguardando_pagamento", senha: null });
+    expect(await (await ver(acompanhar)).json()).toMatchObject({ situacao: "aguardando_pagamento", senha: null });
+    const sim = await api.simularPagamento(req(`/api/loja/pedido/${acompanhar}/simular`, { corpo: {} }), acompanhar);
+    const pago = (await sim.json()) as { situacao: string; senha: string | null };
+    expect(pago.situacao).toBe("pago");
+    const doBanco = (
+      await sql<{ numero: number }>`SELECT s.numero FROM pedido_senha s JOIN loja_pedido o ON o.pedido_id = s.pedido_id JOIN loja_pedido_link l ON l.loja_pedido_id = o.id
+        WHERE l.resumo = ${resumoDoSegredo(acompanhar)}`.execute(db)
+    ).rows;
+    expect(doBanco).toHaveLength(1);
+    const texto = doBanco[0]!.numero < 1000 ? String(doBanco[0]!.numero).padStart(3, "0") : String(doBanco[0]!.numero);
+    expect(pago.senha).toBe(texto);
+    expect(await (await ver(acompanhar)).json()).toMatchObject({ situacao: "pago", senha: texto, receber: "retirada" });
+    // Entrega: paga e na cozinha, sem senha (o delivery não entra na TV nem é chamado por senha).
+    const bairro = `Bairro API senha ${s}`;
+    const bairroId = (await salvarBairroDaLojaOnline(db, gerente, { nome: bairro, taxaCentavos: 500, minutosEntrega: 20 })).bairros.find((b) => b.nome === bairro)!.id;
+    const corpo = { chave: `acomp-api-senha-e-${randomUUID()}`, receber: "entrega", bairroId, endereco: { rua: "Rua da Senha", numero: "7" }, itens: [{ produtoId, quantidade: 1 }], cliente: { nome: "Elisa Teste", telefone: telefone() }, forma: "pix", totalVistoCentavos: 3500 };
+    const e = await atrasDoProxy(() =>
+      api.pedir(new Request(`${BASE}/api/loja/pedir`, { method: "POST", headers: { host: "localhost:3001", origin: BASE, "content-type": "application/json", "x-forwarded-for": ipNovo() }, body: JSON.stringify(corpo) })),
+    );
+    expect(e.status).toBe(200);
+    const entrega = ((await e.json()) as { acompanhar: string }).acompanhar;
+    expect((await (await api.simularPagamento(req(`/api/loja/pedido/${entrega}/simular`, { corpo: {} }), entrega)).json()).situacao).toBe("pago");
+    expect(await (await ver(entrega)).json()).toMatchObject({ situacao: "pago", senha: null, receber: "entrega" });
   });
 });
 

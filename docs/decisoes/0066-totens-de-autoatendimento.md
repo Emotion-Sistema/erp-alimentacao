@@ -815,3 +815,46 @@ nem pontos de ninguém. **Regra para a parte 2b:** a autorização do desconto e
 celular da própria conta (com os 2 dígitos) e amarrada à conexão e ao valor, NUNCA ao `totem_id` que o servidor do totem diz.
 Os testes de servidor adulterado gravam como `erp_totem` (o papel de verdade), e conferem também, como dono, o que o papel do
 totem nem consegue mandar (a conta).
+
+## Adendo (28/12/2026): a senha do dia também no pedido do app (H130 a H137, HIPÓTESES para o "ok")
+Pedido aprovado pelo responsável em 28/12/2026: "Pedidos feitos pelo app ou loja online para retirar ou comer aqui ganham
+senha, na mesma sequência do totem; os números não se repetem no dia; aparecem na TV com o símbolo do app; a senha também
+aparece no Acompanhe do celular; delivery não ganha senha." Construído na branch `feat/senha-pedido-app` (migração **0142**),
+pelas regras de sempre. Muda a H60 (antes, só o totem ganhava). O que entrou:
+- **O banco dá a senha** pelo MESMO gatilho do totem (`loja_pagamento_senha_do_dia`, 0123), agora também para o pedido da
+  loja online com `receber = 'retirada'`. Mesmo contador, mesma trava, mesma regra do dia, mesma ordem das travas (o gatilho
+  continua o último a travar). Só a condição de quem ganha mudou; as tabelas e os dados não mudam. A volta da 0142 devolve
+  o gatilho de antes e não apaga senha nenhuma.
+- **O "Acompanhe" do celular** (a página do link do pedido, `apps/loja`) mostra "Sua senha 047" no alto, só depois do
+  pagamento confirmado e só na retirada. A loja lê só a senha do pedido do link, pela função nova `loja_senha_do_pedido`
+  (SECURITY DEFINER, estreita, só o número; o papel `erp_loja` continua sem ler `pedido_senha`).
+- **A TV**: o símbolo do app já existia (PR 475, conferido no teste de tela `painel.spec.ts`). Como a TV ainda usa a fonte de
+  exemplo (a T4 real não foi construída), entrou a leitura do banco que a fonte real vai usar, `senhasDoDiaNoPainel`
+  (`packages/dominio/src/pedido-origem.ts`): as senhas do dia em andamento, com a origem ("totem" ou "app"), o modo e o
+  primeiro nome; o delivery fica de fora.
+- A cozinha, o elevador e o Histórico já leem a tabela das senhas: passam a mostrar a senha do pedido do app sem mudança.
+
+Hipóteses (para o "ok" do responsável):
+- **H130** Ganha senha o pedido do app (loja online: site ou aplicativo) para **retirar na loja**. Hoje a loja online só tem
+  "Retirar na loja" e "Entrega": **não existe "comer aqui" pelo app**. Se um dia existir, ganha senha pela mesma regra (será
+  outra migração). O pedido pelo QR da mesa continua sem senha (o atendente leva à mesa). O **delivery não ganha**.
+- **H131** A senha do app é da **mesma sequência** do totem (o mesmo contador por unidade e dia, no fuso da unidade, pelo
+  envio à cozinha), sem letra nem prefixo. Quem diferencia é o símbolo do app na TV. Dois pedidos (totem e app) nunca têm
+  o mesmo número no dia, e não há número pulado. Com a trava do contador, a confirmação de um pedido do app para retirar
+  espera o fim (milissegundos) de outra confirmação com senha da mesma unidade; o delivery, o balcão e a mesa não esperam.
+- **H132** A senha nasce **no mesmo momento do totem**: na confirmação autenticada do pagamento pelo provedor (o aviso
+  assinado ou a conferência do worker), na mesma transação da liberação para a cozinha; nunca pelo retorno da tela. Uma vez
+  por pedido: aviso repetido, o worker junto com o aviso, o reenvio da outbox e do ticket não geram outra. Pago que não foi
+  à cozinha (a loja fechou, faltou insumo: devolução) não gasta número; a senha de pedido cancelado depois não volta.
+- **H133** O pedido do app **todo pago pela empresa do convênio** vai à cozinha no "Pagar", sem cobrança online: por
+  enquanto fica **sem senha** (a regra pede o pagamento confirmado pelo provedor). A cozinha e o caixa o chamam pelo nome,
+  como hoje. **Pergunta ao responsável:** dar a senha também a esse pedido? (Recomendação: sim, num PR pequeno.) O "pagar na
+  entrega" só existe no delivery: sem senha.
+- **H134** No "Acompanhe", a senha aparece grande no alto da página, com "Quando o pedido ficar pronto, chamamos por esta
+  senha. Retire no caixa." O leitor de tela lê os algarismos um a um ("Sua senha: 0 4 7"). Antes de pagar, nada.
+- **H135** Na TV, o pedido do app aparece com a senha, o primeiro nome, o símbolo do app e o texto do **Levar** ("retire no
+  caixa"). A etapa (Preparando ou Pronto), o tempo no Pronto e a porta da TV ao servidor ficam para a **T4 real**.
+- **H136** O Histórico continua chamando o pedido online de "Delivery 123" (o canal dele), com a coluna Senha preenchida
+  na retirada; a cozinha mostra "Senha 047" no cartão, como no totem.
+- **H137** Os avisos no celular (o "Pronto" do Web Push) e a lista "Seus pedidos" da conta ainda **não** mostram a senha (só
+  a página do pedido). O teto do dia (H62) vale igual para o app; o alerta do teto continua com o texto do totem.

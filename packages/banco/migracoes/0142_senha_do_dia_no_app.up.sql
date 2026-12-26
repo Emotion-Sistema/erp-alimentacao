@@ -1,0 +1,72 @@
+-- Senha do dia também no pedido do APP (decisão 0066, H130 a H137; pedido do responsável de 28/12/2026). A loja online (site
+-- ou aplicativo) para RETIRAR na loja ganha a senha do dia, na MESMA sequência do totem; o delivery (entregar no endereço)
+-- não ganha. Até aqui (H60, migração 0123) só o pedido do totem ganhava.
+--   - QUANDO nasce: no mesmo momento do totem. O gatilho é o mesmo (loja_pagamento_senha_do_dia, adiado, no UPDATE da
+--     cobrança para 'pago'): a confirmação autenticada do provedor (o aviso assinado ou a conferência do worker), que no
+--     pedido online também é a MESMA transação da liberação para a cozinha (tratarPagamentoOnlineNaTrx: a baixa, os tickets e
+--     a outbox; gatilho loja_rodada_so_com_pagamento, 0077). Nunca pelo retorno da tela do cliente (a loja não grava 'pago',
+--     0132). Pago que não foi à cozinha (faltou insumo, a loja fechou, a conta mudou: devolução) não vira 'pago' e não gasta
+--     senha;
+--   - UMA vez por pedido: a cobrança só vira 'pago' uma vez (loja_pagamento_so_avanca) e a chave da senha é o pedido
+--     (pedido_senha_dar, 0123, sem mudança). Aviso repetido, a conferência do worker junto com o aviso, reenvio e
+--     reimpressão não geram outra senha;
+--   - a MESMA sequência do totem: o mesmo contador por unidade e dia (pedido_senha_dia), a mesma trava e a mesma regra do
+--     dia (o fuso da unidade, pelo envio à cozinha). Totem e app ao mesmo tempo nunca recebem a mesma senha nem pulam número;
+--   - a ORDEM DAS TRAVAS não muda: é o mesmo gatilho, no mesmo evento, depois dos do Clube (o cabeçalho da 0123). Com o
+--     contador preso, agora também espera o COMMIT o pedido do app para retirar da mesma unidade (como o do totem); o
+--     balcão, a mesa e o delivery continuam sem esperar;
+--   - quem NÃO ganha: o delivery (receber = 'entrega'), o pedido todo pago pela empresa do convênio (vai à cozinha no
+--     "Pagar", sem cobrança online: não passa por aqui; H133), e os pedidos da equipe (mesa, balcão e retirada no caixa);
+--   - o "Acompanhe" do celular (a página do link do pedido, apps/loja) mostra a senha: a loja lê SÓ a senha do pedido do
+--     link que ela já achou, pela função estreita loja_senha_do_pedido (pelo resumo do link; nem a tabela, nem o volume do
+--     dia). A loja continua sem ler pedido_senha;
+--   - nada muda nas tabelas nem nos dados: só a função do gatilho (CREATE OR REPLACE) e uma função nova de leitura.
+
+-- 1. O gatilho: a cobrança do TOTEM, ou a do APP para retirar, vira 'pago'. Mesma assinatura, mesmo gatilho (adiado, com o
+--    nome depois dos do Clube); só a condição de quem ganha.
+CREATE OR REPLACE FUNCTION loja_pagamento_senha_do_dia() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  v_pedido integer;
+  v_em     timestamptz;
+BEGIN
+  -- A linha como está agora (o gatilho é adiado): só conta se a cobrança continua paga.
+  IF NOT EXISTS (SELECT 1 FROM loja_pagamento lp WHERE lp.id = NEW.id AND lp.estado = 'pago') THEN
+    RETURN NULL;
+  END IF;
+  -- Quem ganha: o totem (H60) e o app para retirar (H130). O delivery (entrega) não.
+  SELECT o.pedido_id INTO v_pedido FROM loja_pedido o
+   WHERE o.id = NEW.loja_pedido_id AND (o.ponto_de_venda = 'totem' OR (o.ponto_de_venda = 'online' AND o.receber = 'retirada'));
+  IF NOT FOUND THEN
+    RETURN NULL;
+  END IF;
+  SELECT r.enviada_em INTO v_em FROM pedido_rodada r WHERE r.pedido_id = v_pedido AND r.estado = 'enviada' ORDER BY r.numero LIMIT 1;
+  PERFORM pedido_senha_dar(v_pedido, v_em);
+  RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION loja_pagamento_senha_do_dia() FROM PUBLIC;
+
+-- 2. A loja lê só a senha do pedido do LINK (o "Acompanhe" do celular): achado pelo resumo do segredo do link (o mesmo que a
+--    página já usa para achar o pedido; a validade do link a loja confere antes, em verPedidoOnline). Só o número; só o
+--    pedido do app (ponto de venda 'online'); nulo sem senha (delivery, ainda não pago, pago antes desta migração, ou
+--    passado o teto do dia, H62).
+CREATE FUNCTION loja_senha_do_pedido(p_link_resumo bytea) RETURNS integer
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT s.numero FROM loja_pedido_link l JOIN loja_pedido o ON o.id = l.loja_pedido_id JOIN pedido_senha s ON s.pedido_id = o.pedido_id
+  WHERE l.resumo = p_link_resumo AND o.ponto_de_venda = 'online'
+$$;
+REVOKE ALL ON FUNCTION loja_senha_do_pedido(bytea) FROM PUBLIC;
+
+-- 3. Permissões: a função nova só para a loja (FUNCOES_DA_LOJA em papeis-regras.ts); a gestão e o worker leem a tabela e
+--    não precisam dela.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN
+    REVOKE EXECUTE ON FUNCTION loja_senha_do_pedido(bytea) FROM erp_app;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN
+    REVOKE EXECUTE ON FUNCTION loja_senha_do_pedido(bytea) FROM erp_worker;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN
+    GRANT EXECUTE ON FUNCTION loja_senha_do_pedido(bytea) TO erp_loja;
+  END IF;
+END $$;

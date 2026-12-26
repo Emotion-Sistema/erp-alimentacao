@@ -114,6 +114,8 @@ async function pedirEPagar(page: Page, o: { receber: "entrega" | "retirada"; nom
   // Antes de pagar: nada de etapas nem de link para guardar (o pedido ainda não está na cozinha).
   await expect(page.getByTestId("etapa-do-pedido")).toHaveCount(0);
   await expect(page.getByTestId("link-do-pedido")).toHaveCount(0);
+  // Nem a senha do dia: ela nasce só com o pagamento confirmado pelo banco (H132).
+  await expect(page.getByTestId("senha-do-pedido")).toHaveCount(0);
   await page.getByTestId("codigo-de-teste").fill(CODIGO_DO_SIMULADOR);
   await page.getByTestId("simular-pagamento").click();
   await expect(page.getByTestId("situacao-do-pedido")).toHaveText("Pedido confirmado");
@@ -145,6 +147,16 @@ for (const t of [
         : ["Recebido (agora)", "Na fila", "Em preparo", "Pronto", "Pronto para retirada", "Entregue"],
     );
     await expect(page.getByTestId("link-do-pedido")).toHaveValue(page.url());
+    // A senha do dia (decisão 0066, H130 a H137; migração 0142): na retirada, a do banco, grande e lida inteira pelo leitor
+    // de tela; na entrega, nenhuma.
+    if (t.receber === "retirada") {
+      const numero = Number(consultar(`SELECT numero FROM pedido_senha WHERE pedido_id = ${pedidoId}`));
+      expect(numero).toBeGreaterThan(0);
+      const senha = numero < 1000 ? String(numero).padStart(3, "0") : String(numero);
+      await expect(page.getByTestId("senha-numeros")).toHaveText(senha);
+      await expect(page.getByTestId("senha-numeros")).toHaveAttribute("aria-label", `Sua senha: ${senha.split("").join(" ")}`);
+      await expect(page.getByTestId("senha-do-pedido")).toContainText("Retire no caixa.");
+    } else await expect(page.getByTestId("senha-do-pedido")).toHaveCount(0);
     // Quem tiver o link vê o pedido; na entrega, o aviso diz que o endereço vai junto (2ª rodada da revisão, item 7).
     if (t.receber === "entrega") await expect(page.getByTestId("aviso-do-link")).toContainText("inclusive o endereço de entrega");
     else await expect(page.getByTestId("aviso-do-link")).not.toContainText("endereço");

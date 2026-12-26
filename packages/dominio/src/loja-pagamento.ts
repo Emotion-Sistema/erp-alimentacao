@@ -60,6 +60,7 @@ import {
 import { pareceNumeroDeCartao, type ProvedorCartao } from "./cartao-provedor";
 import { sorteioDoSimulador } from "./simulador-devolucao";
 import { enviarRodadaNaTrx, inserirItem, reservarRodadaNaTrx, travarPedido } from "./pedidos";
+import { textoDaSenha } from "./pedidos-comum";
 import { tratarPagamentoPix } from "./pix";
 import { codigoDoErro, comLimite, conferirCobrancaCriada, ESPERA_DO_PROVEDOR_MS, validadeDoPixEmMinutos, type PagamentoDoProvedor, type ProvedorDePagamento, type ProvedorPix } from "./pix-provedor";
 import { ProvedorPixSimulado } from "./pix-simulador";
@@ -982,6 +983,12 @@ export async function verPedidoOnline(
   // Rua, número e complemento: no pedido de convidado, para quem tem o link; no pedido da conta, só para a conta dona
   // (decisão 0068, resposta de 18/12/2026). Os outros veem o bairro.
   const mostraEndereco = o.conta_id === null || (typeof opcoes.contaId === "number" && opcoes.contaId === o.conta_id);
+  // A senha do dia (migração 0142, H130 a H137): só o pedido para retirar, já pago pelo provedor (antes, ele não tem senha e
+  // nem pergunta). A loja não lê a tabela das senhas: só a deste link, pela função estreita.
+  const numeroDaSenha =
+    situacao === "pago" && o.receber === "retirada"
+      ? (await sql<{ n: number | null }>`SELECT loja_senha_do_pedido(${resumoDoSegredo(segredo)}) AS n`.execute(db)).rows[0]!.n
+      : null;
   // O acompanhamento só depois de confirmado: antes disso o pedido não está na cozinha (decisão 0057).
   let acompanhamento: PedidoOnlinePublico["acompanhamento"] = null;
   if (situacao === "pago" || situacao === "na_fatura") {
@@ -1003,6 +1010,7 @@ export async function verPedidoOnline(
         ? { rua: o.endereco.rua, numero: o.endereco.numero, complemento: typeof o.endereco.complemento === "string" && o.endereco.complemento ? o.endereco.complemento : null }
         : null,
     acompanhamento,
+    senha: numeroDaSenha === null ? null : textoDaSenha(numeroDaSenha),
     logado: o.conta,
     forma: o.forma,
     naEntrega:

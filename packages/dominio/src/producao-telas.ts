@@ -249,7 +249,7 @@ export async function nomesDasMesas(db: Banco, unidadeId: number): Promise<Map<s
 
 /** Monta os cartões (um por ticket) e tira os que já saíram da tela. */
 /**
- * A senha do dia dos pedidos dos cartões (migração 0123; por enquanto só os do totem). Lida à parte, e só pela gestão e pela
+ * A senha do dia dos pedidos dos cartões (migrações 0123 e 0142: os do totem e os do app para retirar). Lida à parte, e só pela gestão e pela
  * estação: o `itensDaUnidade` também serve a loja (o papel `erp_loja` não lê as senhas).
  */
 async function senhasDosPedidos(db: Banco, linhas: LinhaDoItem[]): Promise<Map<number, string>> {
