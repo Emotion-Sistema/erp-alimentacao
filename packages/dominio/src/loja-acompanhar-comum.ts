@@ -148,6 +148,14 @@ export function proximaLeituraEmMs(p: { situacao: string; acompanhamento: { etap
  * "terminou" (a conta pode ter sido apagada). A loja reconhece pelo `motivo` da resposta, nunca pelo texto (item 4).
  */
 export const CARRINHO_JA_VIROU_PEDIDO = "Este carrinho já virou um pedido. Toque em Pagar de novo para fazer um pedido novo.";
+/**
+ * O que vem antes da chave do carrinho no resumo dela (SHA-256 em base64url; o mesmo de `loja_chave_resumo`, migração 0132). O
+ * aparelho calcula o resumo para perguntar se um pedido é o do carrinho dele (`pedidoEDoCarrinho`), sem mandar a chave.
+ */
+export const PREFIXO_DA_CHAVE_DO_CARRINHO = "loja_pedido_chave:";
+/** No máximo quantos resumos numa pergunta (os carrinhos que o aparelho lembra). */
+export const CARRINHOS_POR_PERGUNTA = 10;
+
 export const MOTIVO_CARRINHO_ENCERRADO = "carrinho_encerrado";
 
 /** Depois do fim do pedido (fechado ou cancelado), o link vale mais este tempo (H6). */

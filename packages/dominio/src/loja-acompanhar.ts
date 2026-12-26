@@ -23,6 +23,7 @@ import { sql, type Banco } from "@erp/banco";
 import { ErroDeRegra } from "./erros";
 import { estimarRodadaNoCenario, lerCenario, prometidosDoPedido, type Cenario, type Estimativa } from "./estimativa";
 import {
+  CARRINHOS_POR_PERGUNTA,
   etapaDoPedido,
   etapasDe,
   LINK_VALE_DIAS_NO_MAXIMO,
@@ -72,6 +73,24 @@ export function linkVale(agora: Date | null = null) {
         AND NOT EXISTS (
           SELECT 1 FROM loja_pagamento x JOIN loja_estorno e ON e.loja_pagamento_id = x.id
           WHERE x.loja_pedido_id = o.id AND e.estornado_em > ${hoje} - make_interval(hours => ${LINK_VALE_HORAS_DEPOIS_DO_FIM}))))`;
+}
+
+const esquemaDosCarrinhos = z.object({ carrinhos: z.array(z.string().regex(/^[A-Za-z0-9_-]{43}$/)).min(1).max(CARRINHOS_POR_PERGUNTA) }).strict();
+/**
+ * "Este pedido é o de um destes carrinhos?" (faxina, defeito 3). O aparelho manda os RESUMOS das chaves dos carrinhos que ele
+ * levou ao "Pagar" e recebe de volta o que virou este pedido (nulo: nenhum). Serve para o carrinho comprado sair do aparelho por
+ * qualquer link do pedido, mesmo quando a resposta do "Pagar" se perdeu. Quem só tem o link não aprende nada: o resumo não sai
+ * daqui, só volta para quem já o tinha. Link que não vale: nulo (404, como todo "não achei").
+ */
+export async function pedidoEDoCarrinho(db: Banco, segredo: unknown, dados: unknown): Promise<{ carrinho: string | null } | null> {
+  if (typeof segredo !== "string" || !FORMATO_DO_SEGREDO.test(segredo)) return null;
+  const d = esquemaDosCarrinhos.safeParse(dados);
+  if (!d.success) throw new ErroDeRegra("dados_invalidos", "Dados inválidos.");
+  const o = (
+    await sql<{ chave: string }>`SELECT o.chave FROM loja_pedido_link l JOIN loja_pedido o ON o.id = l.loja_pedido_id
+      WHERE l.resumo = ${resumoDoSegredo(segredo)} AND ${linkVale()}`.execute(db)
+  ).rows[0];
+  return o ? { carrinho: d.data.carrinhos.includes(o.chave) ? o.chave : null } : null;
 }
 
 // ---------------------------------------------------------------- situação do pagamento (a mesma do link e da conta)
