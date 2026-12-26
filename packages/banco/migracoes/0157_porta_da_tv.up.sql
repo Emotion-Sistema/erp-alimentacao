@@ -19,6 +19,10 @@
 -- escolha do PR 3), itens, valores, telefone, mesa (entra no PR 6) nem número de pedido ou de qualquer linha interna.
 -- O papel erp_totem continua sem ler as tabelas das senhas, das TVs e dos tickets da produção para isso: só a função.
 
+-- Com uma transação parada na frente (uma venda aberta segura a linha da pessoa, e as chaves estrangeiras novas pedem as tabelas
+-- usuario e unidade), desiste em 5 segundos em vez de segurar as vendas esperando a vez, como a 0149 e a 0152.
+SET LOCAL lock_timeout = '5s';
+
 -- 1. As TVs, por unidade (como o totem da 0118). Nome único entre as que valem (não revogadas) da unidade.
 CREATE TABLE painel_tv (
   id           integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
