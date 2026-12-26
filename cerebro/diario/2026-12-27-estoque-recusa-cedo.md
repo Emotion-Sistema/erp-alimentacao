@@ -69,3 +69,21 @@ Os PRs seguintes do plano (a fila de conexões do envio, a espera máxima, a tra
 
 ## Skills usadas / skill que valeria criar
 - `teste-idempotencia-estoque`, `checklist-pr`.
+
+## Revisão do PR 490 (reprovado por 1 MÉDIO; o RC-01 continuou de pé)
+- **MÉDIO 1, a conferência cedo lia em várias instruções sem trava** (o reservado, depois o em uso, depois o guardado).
+  No READ COMMITTED, uma gravação entre elas juntava "antes" e "depois" e recusava venda que cabia (o revisor reproduziu com
+  um Pix confirmado no meio e com uma transferência do guardado para o em uso). Correção: `fotoParaVenda`
+  (`estoque-reserva-saldo.ts`) lê livre (em uso + guardado), reservado, margem e reservado online num único SELECT; os
+  trechos de SQL do reservado são os mesmos de `reservadoAtivo` e `reservadoPelaLojaOnline`. Usada na conferência cedo do
+  envio e nas duas passagens da reserva (o `livreParaVenda` da reserva também lia em duas instruções e saiu).
+- Testes de corrida 8a (Pix confirmado no meio) e 8b (transferência no meio), com uma pausa DENTRO da leitura única
+  (`pg_sleep`) que só existe com NODE_ENV=test e só no item escolhido. O teste confere que a gravação terminou durante a
+  leitura. Sabotagem "voltar às leituras separadas, com a pausa entre elas": 8a e 8b vermelhos ("sem saldo" falso).
+- B2: teste 7c (a reserva venceu, o pagamento foi no prazo, desbloqueio em andamento: a confirmação espera e sai paga).
+  Sabotagem "tirar a guarda da opção" (`opcoes.recusarSemTravar === true`): 7c vermelho.
+- B3: `RAPIDO_MS` de 5 s (a trava segura até o `finally`; sem a conferência cedo os casos 1, 4, 5a e 5b continuam
+  vermelhos). A espera agora é provada pela fila da trava no PostgreSQL (`pg_stat_activity`, `wait_event_type = 'Lock'`
+  no `travarItens`), e não só por "ainda não terminou em 500 ms".
+- Observação do `statement_timeout` de 15 s do `erp_loja` na mesa do QR anotada no plano G3.
+- Nota da 0027 reescrita com o que vale exatamente (um retrato só por item e área; o que ela não vê: gravação em andamento).

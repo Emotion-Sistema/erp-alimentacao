@@ -166,15 +166,27 @@ saldo esperava a fila inteira só para ouvir "sem saldo". Agora, **sem saldo, re
   (`quantoHaParaVenda`), usada pelas duas partes. Faltou: o mesmo "Sem saldo: ..." de sempre (e a mesma auditoria
   `sem_saldo` no envio). Havendo saldo, segue e confere de novo com a trava: **a conferência travada é a que vale** (outro
   envio pode levar o saldo nesse meio tempo, e aí ela recusa). A conferência cedo só recusa; nunca libera nada.
+- **Uma leitura só por item e área** (revisão do PR 490): sem a trava, o livre do em uso e do guardado, o reservado, a
+  margem e (na reserva) o reservado pela loja online vêm de UM único SELECT (`fotoParaVenda`). No READ COMMITTED cada
+  instrução enxerga um retrato só do banco: uma gravação de outra conexão (um Pix confirmado, uma transferência do
+  guardado para o em uso) aparece inteira ou não aparece. Leituras separadas juntavam o "antes" de uma com o "depois" da
+  outra e recusavam uma venda que cabia (ex.: R = 4 lido antes do Pix, F = 6 lido depois: a conta dava 2 em vez de 6).
+- **O que a conferência cedo garante, exatamente:** a recusa cedo só acontece se, num instante real e já gravado (o do
+  retrato), o livre para venda daquele item e área era menor que o pedido. Ela não sabe o que está sendo gravado e ainda
+  não terminou (uma entrada ou um desbloqueio em andamento, com a trava): nesse caso recusa como se o pedido tivesse
+  chegado um instante antes dessa gravação, e o atendente toca em Enviar de novo. Itens diferentes podem vir de
+  instantes diferentes; cada um é conferido no seu próprio retrato.
 - Ligada só no envio da comanda (`enviarRodada`) e na reserva (`reservarRodada`, Pagar da loja online, totem), que roda o
-  mesmo laço do que falta antes e depois da trava.
+  mesmo laço do que falta antes e depois da trava, com a mesma leitura única.
 - **Nunca** com a venda liberada pelo supervisor (`permitirFalta`), nunca com reserva ativa da rodada (a reserva já segura
-  o saldo dela) e nunca na confirmação do pagamento online: ali qualquer recusa vira devolução do dinheiro de um pedido já
-  pago, e uma leitura sem trava pode estar um instante atrasada (ex.: o gerente desbloqueando o lote ao mesmo tempo).
+  o saldo dela) e nunca na confirmação do pagamento online, nem quando a reserva venceu: ali qualquer recusa vira
+  devolução do dinheiro de um pedido já pago, e o retrato pode ser de antes de uma gravação em andamento (ex.: o gerente
+  desbloqueando o lote ao mesmo tempo). A confirmação sempre espera a trava.
 - Não muda o RC-01: a baixa continua uma vez só, na mesma transação, com a trava. Evidência:
-  `packages/dominio/testes/estoque-recusa-cedo.teste.ts` (recusa em menos de 1 s com a linha travada por outra conexão,
-  espera quando há saldo, liberação e Pix não recusam cedo, margem do delivery, corrida, Pagar online sem pedido gravado),
-  com sabotagens.
+  `packages/dominio/testes/estoque-recusa-cedo.teste.ts` (recusa sem esperar com a linha travada por outra conexão até o
+  fim do teste; espera comprovada na fila da trava quando há saldo; liberação e Pix, com reserva ou com ela vencida, não
+  recusam cedo; margem do delivery; corrida; Pagar online sem pedido gravado; Pix confirmado e transferência do guardado
+  durante a leitura cedo, com uma pausa que só existe nos testes), com sabotagens.
 
 ## Alternativas descartadas
 - Saldo calculado só pela soma das linhas: lento e difícil de travar; o saldo materializado com

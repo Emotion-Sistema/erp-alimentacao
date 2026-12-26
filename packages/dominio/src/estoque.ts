@@ -41,7 +41,7 @@ import { pode } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
 import { criarAviso } from "./avisos";
 import { avaliarReposicao, conferirReposicao, type ParParaReavaliar } from "./estoque-reposicao-estado";
-import { reservadoAtivo } from "./estoque-reserva-saldo";
+import { fotoParaVenda, reservadoAtivo } from "./estoque-reserva-saldo";
 
 type Trx = Banco;
 const MAIOR_ID = 2_147_483_647;
@@ -1204,14 +1204,17 @@ function somarPorItemEArea(linhas: readonly ItemDoConsumo[], exatas: readonly Fr
     .sort((a, b) => a.itemId - b.itemId || a.area.localeCompare(b.area));
 }
 
-/** O livre da área: em uso e guardado, sem bloqueio nem vencido. */
+/** O livre da área: em uso e guardado, sem bloqueio nem vencido. Só com o item travado (duas leituras). */
 async function livreDaArea(trx: Trx, itemId: number, area: AreaEstoque): Promise<bigint> {
   return (await pedacos(trx, itemId, { area, local: "em_uso", modo: "livre" }))
     .concat(await pedacos(trx, itemId, { area, local: "guardado", modo: "livre" }))
     .reduce((a, b) => a + b.quantidade, 0n);
 }
 
-/** O que não está à venda: o reservado por outros pedidos e (delivery sem reserva própria, RC-09) a margem online. */
+/**
+ * O que não está à venda: o reservado por outros pedidos e (delivery sem reserva própria, RC-09) a margem online. Só com o
+ * item travado; sem a trava, `fotoParaVenda`.
+ */
 async function foraDaVenda(trx: Trx, itemId: number, area: AreaEstoque, reservas: NonNullable<DadosDoConsumo["reservas"]>): Promise<{ reservado: bigint; margem: bigint }> {
   const reservado = await reservadoAtivo(trx, itemId, area, reservas.exceto);
   // Margem do delivery (canal online é rígido, RC-09): vale também aqui, na transação do envio.
@@ -1230,8 +1233,10 @@ function textoDaFalta(item: ItemTravado, area: AreaEstoque, precisa: bigint, ha:
 
 /**
  * A conferência cedo (`recusarSemTravar`): lê os itens sem `FOR UPDATE` e faz a mesma conta da parte travada. Faltou:
- * recusa já, com o mesmo texto. Não grava nada. A leitura pode estar um instante atrasada em relação a quem está com a
- * trava; por isso ela só RECUSA cedo: quem passa aqui é conferido de novo, com a trava, na baixa.
+ * recusa já, com o mesmo texto. Não grava nada. Para cada item e área, o livre (em uso + guardado), o reservado e a
+ * margem vêm de UMA instrução só (`fotoParaVenda`): um retrato só do banco, nunca metade de uma gravação de outra
+ * conexão. O retrato pode ser de um instante antes de quem está com a trava terminar (ex.: uma entrada sendo gravada);
+ * por isso ela só RECUSA cedo: quem passa aqui é conferido de novo, com a trava, na baixa.
  */
 async function recusarSemTravar(trx: Trx, d: { itens: readonly ItemDoConsumo[]; reservas?: DadosDoConsumo["reservas"]; mostrarSaldo?: boolean }, ids: readonly number[], exatas: readonly Fracao[]): Promise<void> {
   const itens = await lerItens(trx, ids);
@@ -1239,8 +1244,9 @@ async function recusarSemTravar(trx: Trx, d: { itens: readonly ItemDoConsumo[]; 
   for (const p of somarPorItemEArea(d.itens, exatas, ids, itens)) {
     if (p.q === 0n) continue;
     const item = itens.get(p.itemId)!;
-    const fora = d.reservas ? await foraDaVenda(trx, item.id, p.area, d.reservas) : { reservado: 0n, margem: 0n };
-    const ha = quantoHaParaVenda(await livreDaArea(trx, item.id, p.area), fora.reservado, fora.margem);
+    const f = await fotoParaVenda(trx, item.id, p.area, { exceto: d.reservas?.exceto ?? null, margem: d.reservas?.margemOnline === true, cedo: true });
+    // Sem `reservas` (uso interno), a parte travada não desconta o reservado: aqui também não.
+    const ha = d.reservas ? quantoHaParaVenda(f.livre, f.reservado, f.margem) : quantoHaParaVenda(f.livre, 0n, 0n);
     if (ha < p.q) semSaldo.push(textoDaFalta(item, p.area, p.q, ha, d.mostrarSaldo));
   }
   if (semSaldo.length) throw new ErroDeRegra("conflito", `Sem saldo: ${semSaldo.join("; ")}.`);
