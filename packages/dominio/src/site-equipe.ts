@@ -14,10 +14,16 @@ import { ErroDeRegra } from "./erros";
 import { decodificarFoto, refazerFoto } from "./fotos";
 import { dataValida, temLetraDeControle } from "./site-cms-comum";
 import { LIMITES_DA_FOTO_DO_SITE } from "./site-cms";
-import { NOME_DO_CARGO, type Cargo } from "./permissoes";
+import { CARGO_DO_CONTADOR_EXTERNO, NOME_DO_CARGO, type Cargo } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
 
 const ALVO = { tipo: "equipe_autorizacao" } as const;
+/**
+ * A pessoa `u` não tem o cargo de contador valendo, em nenhuma unidade (o contador externo não é da equipe e não vai ao
+ * site; decisão 0055, adendo de 28/12/2026). A visão do site (equipe_no_site, migração 0142) e o gatilho da autorização
+ * conferem o mesmo no banco.
+ */
+const SEM_CONTADOR = sql<boolean>`NOT EXISTS (SELECT 1 FROM usuario_perfil c WHERE c.usuario_id = u.id AND c.removido_em IS NULL AND c.perfil_codigo = ${CARGO_DO_CONTADOR_EXTERNO})`;
 const emProducao = () => process.env.ERP_AMBIENTE === "producao";
 const iso = (d: Date | string) => new Date(d).toISOString();
 
@@ -66,14 +72,18 @@ async function modelos(db: Banco): Promise<ModeloDaAutorizacao[]> {
   return r.rows.map((m) => ({ versao: m.versao, texto: m.texto, provisorio: m.provisorio, em: iso(m.feita_em), por: m.por }));
 }
 
-/** A equipe para a gestão: quem está ativo na unidade do site, com a autorização de cada um e o histórico. */
+/**
+ * A equipe para a gestão: quem está ativo na unidade do site, com a autorização de cada um e o histórico. O contador
+ * externo fica de fora (é de uma empresa contratada, não é da equipe; decisão 0055, adendo de 28/12/2026).
+ */
 export async function verEquipeDoSite(db: Banco, ator: Ator | null): Promise<EquipeDoSite> {
   await exigir(db, ator, "equipe.site", ALVO);
   const lista = await modelos(db);
   const pessoas = await sql<{ id: number; nome: string; cargos: string[] }>`
     SELECT u.id, u.nome, array_agg(DISTINCT p.perfil_codigo ORDER BY p.perfil_codigo) AS cargos
     FROM usuario u JOIN usuario_perfil p ON p.usuario_id = u.id AND p.removido_em IS NULL AND p.unidade_id = (SELECT id FROM site_unidade)
-    WHERE u.ativo GROUP BY u.id, u.nome ORDER BY u.nome`.execute(db);
+    WHERE u.ativo AND ${SEM_CONTADOR}
+    GROUP BY u.id, u.nome ORDER BY u.nome`.execute(db);
   const ids = pessoas.rows.map((p) => p.id);
   const cartoes = ids.length
     ? await sql<{
@@ -138,11 +148,13 @@ export async function verEquipeDoSite(db: Banco, ator: Ator | null): Promise<Equ
 async function conferirPessoa(db: Banco, usuarioId: number): Promise<void> {
   const trava = await sql<{ id: number }>`SELECT id FROM usuario WHERE id = ${usuarioId} FOR SHARE`.execute(db);
   if (!trava.rows[0]) throw new ErroDeRegra("nao_encontrado", "Funcionário não encontrado.");
-  const r = await sql<{ ok: boolean }>`
-    SELECT u.ativo AND EXISTS (SELECT 1 FROM usuario_perfil p WHERE p.usuario_id = u.id AND p.removido_em IS NULL AND p.unidade_id = (SELECT id FROM site_unidade)) AS ok
+  const r = await sql<{ ok: boolean; contador: boolean }>`
+    SELECT u.ativo AND EXISTS (SELECT 1 FROM usuario_perfil p WHERE p.usuario_id = u.id AND p.removido_em IS NULL AND p.unidade_id = (SELECT id FROM site_unidade)) AS ok,
+      NOT ${SEM_CONTADOR} AS contador
     FROM usuario u WHERE u.id = ${usuarioId}`.execute(db);
   if (!r.rows[0]) throw new ErroDeRegra("nao_encontrado", "Funcionário não encontrado.");
   if (!r.rows[0].ok) erroDeDados("Esta pessoa não está ativa na casa (desligada ou sem cargo na loja): não vai ao site.");
+  if (r.rows[0].contador) erroDeDados("O contador é de uma empresa contratada, não é da equipe: não vai ao site.");
 }
 
 /**
