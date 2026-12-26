@@ -318,6 +318,7 @@ function Cartao({
     >
       <div className="producao-cartao__cab">
         <strong className="producao-cartao__rotulo">{cartao.rotulo}</strong>
+        {cartao.senha && <span className="producao-cartao__senha">Senha {cartao.senha}</span>}
         {mostrarTipo && <span className="producao-cartao__tipo">{cartao.tipoProducao}</span>}
         <span className="producao-cartao__hora">pedido há {mmss((agora - Date.parse(cartao.criadoEm)) / 1000)}</span>
       </div>
@@ -417,12 +418,12 @@ function Gargalo({ tipos }: { tipos: NonNullable<FilaDaTela["gargalo"]> }) {
   );
 }
 
-type PedidoNoElevador = { pedidoId: number; rotulo: string; criadoEm: string; itens: (ItemNaTela & { tipo: string })[]; completo: boolean; prontos: number };
+type PedidoNoElevador = { pedidoId: number; rotulo: string; senha: string | null; criadoEm: string; itens: (ItemNaTela & { tipo: string })[]; completo: boolean; prontos: number };
 
 function pedidosDoElevador(cartoes: CartaoNaTela[]): PedidoNoElevador[] {
   const porPedido = new Map<number, PedidoNoElevador>();
   for (const c of cartoes) {
-    const p = porPedido.get(c.pedidoId) ?? { pedidoId: c.pedidoId, rotulo: c.rotulo, criadoEm: c.criadoEm, itens: [], completo: false, prontos: 0 };
+    const p = porPedido.get(c.pedidoId) ?? { pedidoId: c.pedidoId, rotulo: c.rotulo, senha: c.senha, criadoEm: c.criadoEm, itens: [], completo: false, prontos: 0 };
     p.itens.push(...c.itens.filter((i) => !i.cancelado).map((i) => ({ ...i, tipo: c.tipoProducao })));
     if (c.criadoEm < p.criadoEm) p.criadoEm = c.criadoEm;
     porPedido.set(c.pedidoId, p);
@@ -447,6 +448,7 @@ function Elevador({ cartoes, podeOperar, ocupado, aoEnviar }: { cartoes: CartaoN
         <li key={p.pedidoId} className={`producao-cartao producao-cartao--${p.completo ? "pronto" : "normal"}`} aria-label={p.rotulo}>
           <div className="producao-cartao__cab">
             <strong className="producao-cartao__rotulo">{p.rotulo}</strong>
+            {p.senha && <span className="producao-cartao__senha">Senha {p.senha}</span>}
             <span className="producao-cartao__tipo">{p.completo ? "Completo: pode enviar" : `${p.prontos} de ${p.itens.filter((i) => i.situacao !== "enviado").length} prontos`}</span>
           </div>
           <ul className="lista-simples producao-cartao__itens">

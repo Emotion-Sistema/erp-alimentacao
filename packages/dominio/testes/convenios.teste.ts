@@ -491,6 +491,21 @@ describe("revisão: só a compra da pessoa, o que o gerente vê, tentativas em p
     expect(await convenio(await daMesa())).toMatchObject({ totalCentavos: 9000, saldoCentavos: 9000 });
   });
 
+  it("o total com o convênio e a taxa de serviço (metade do centavo para cima) não fica abaixo do já pago, no centavo", async () => {
+    const conv = await convenioCom(base({ desconto: { tipo: "valor", valorCentavos: 500 } }));
+    // Itens de R$ 50,05 menos R$ 5,00 = R$ 45,05; 10% de serviço = 450,5 centavos, que viram R$ 4,51: total de R$ 49,56.
+    for (const [pago, aceito] of [[4956, true], [4957, false]] as const) {
+      const pedidoId = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, aberto_por, servico_porcento) VALUES (${atendente.unidadeId}, 'balcao', ${atendente.usuarioId}, 10) RETURNING id`.execute(db)).rows[0]!.id;
+      criados.push(pedidoId);
+      const { rodadaId } = await lancarItem(db, atendente, { pedidoId, produtoId: await produto(5005, almoco), quantidade: 1 });
+      await enviarRodada(db, atendente, { pedidoId, rodadaId });
+      await receberPagamento(db, caixa, { pedidoId, forma: "dinheiro", valorCentavos: pago, recebidoCentavos: pago, chave: ch() });
+      const aplicar = aplicarConvenio(db, caixa, { pedidoId, convenioId: conv, identificacao: { cpf: CPF_MARIA }, chave: ch() });
+      if (aceito) expect(await aplicar).toMatchObject({ servicoCentavos: 451, totalCentavos: 4956, saldoCentavos: 0 });
+      else expect((await erroDe(aplicar)).message).toBe("Já foram pagos R$ 49,57: o total não pode ficar abaixo disso. Estorne um pagamento antes.");
+    }
+  });
+
   it("cancelar item marcado (inteiro ou parte) depois de pagar na fatura é recusado; item de outra pessoa, não", async () => {
     const id = await convenioCom(base({ quemPaga: "empresa" }));
     // Comanda com 3 almoços de R$ 30: a Maria marca 2; a fatura recebe R$ 54 (o terceiro ainda não foi pago).

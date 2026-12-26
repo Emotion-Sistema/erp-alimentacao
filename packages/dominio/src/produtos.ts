@@ -253,13 +253,6 @@ export async function produtosPorIds(db: Banco, ids: number[]): Promise<Produto[
   return comExtras(db, await db.selectFrom("produto").select(colunas).where("id", "in", validos).execute());
 }
 
-/** Um produto com tamanhos e grupos (sem conferir permissão: uso interno, ex.: preço do item). */
-export async function produtoPorId(db: Banco, id: number): Promise<Produto | undefined> {
-  if (!Number.isSafeInteger(id) || id <= 0 || id > MAIOR_ID) return undefined;
-  const linha = await db.selectFrom("produto").select(colunas).where("id", "=", id).executeTakeFirst();
-  return linha ? (await comExtras(db, [linha]))[0] : undefined;
-}
-
 /**
  * Cria (sem id; nome, categoria e preço obrigatórios; tipo e tempo juntos ou nenhum dos dois) ou
  * altera (com id). Na alteração, campo ausente fica como está: desativar manda só `{ id, ativo }`.

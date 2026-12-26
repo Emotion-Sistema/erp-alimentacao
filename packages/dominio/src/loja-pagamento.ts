@@ -23,6 +23,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { criarAlerta } from "./avisos";
+import { PARA_A_GERENCIA } from "./caixa-cego";
 import { reais } from "./caixa-comum";
 import { calcularConta, travarMesDoConvenio } from "./caixa-conta";
 import { ErroDeRegra } from "./erros";
@@ -94,8 +95,6 @@ export const CONFERENCIA_ONLINE = {
   encerradasPorVolta: 5,
   encerradasIntervaloSegundos: 60,
 } as const;
-/** Quem recebe o alerta de pagamento online a devolver (os mesmos do Pix do caixa). */
-const PARA = ["gerente_geral", "gerente", "dono", "administrador"] as const;
 export const LOGIN_DO_SISTEMA_DA_LOJA: (typeof LOGINS_TECNICOS)[number] = "sistema.loja_online";
 
 /*
@@ -129,7 +128,7 @@ async function avisarPrecoDivergente(db: Banco, unidadeId: number, precos: { pro
   try {
     await criarAlerta(db, {
       unidadeId,
-      paraCargos: PARA,
+      paraCargos: PARA_A_GERENCIA,
       tipo: "loja_online.preco_divergente",
       texto: `A loja online recusou um pedido porque o preço calculado pelo sistema não conferiu com o banco (produtos ${[...new Set(itens.map((i) => i.produtoId))].join(", ")}). Nada foi cobrado. Avise o suporte do sistema.`,
       dados: { itens },
@@ -806,7 +805,7 @@ async function encerrarIncerto(db: Banco, pagamentoId: number, porPrazo: boolean
     if (porPrazo)
       await criarAlerta(trx, {
         unidadeId: lp.unidade_id,
-        paraCargos: PARA,
+        paraCargos: PARA_A_GERENCIA,
         tipo: "loja_online.cartao_sem_confirmacao",
         texto: `O cartão de ${reais(lp.valor)} do pedido online ${lp.pedido_id} ficou sem confirmação da operadora por ${PRAZO_DA_DUVIDA_MINUTOS} minutos. O pedido não foi feito. Confira no painel do provedor: se foi cobrado, devolva por lá.`,
         dados: { lojaPagamentoId: pagamentoId, pedidoId: lp.pedido_id, valorCentavos: lp.valor },
@@ -832,7 +831,7 @@ async function avisarPixNaoConferido(db: Banco, pagamentoId: number): Promise<vo
     if (!lp) return;
     await criarAlerta(trx, {
       unidadeId: lp.unidade_id,
-      paraCargos: PARA,
+      paraCargos: PARA_A_GERENCIA,
       tipo: "loja_online.pix_sem_confirmacao",
       texto: `Pix não conferido: confira no banco. O banco não respondeu se o Pix de ${reais(lp.valor)} do pedido ${lp.ponto === "totem" ? "do totem" : "online"} ${lp.pedido_id} foi pago, e o pedido não foi feito. Se foi pago, devolva pelo banco; antes, veja em Devoluções online se o sistema já devolveu.`,
       dados: { lojaPagamentoId: pagamentoId, pedidoId: lp.pedido_id, valorCentavos: lp.valor },
@@ -1150,7 +1149,7 @@ export async function tratarPagamentoOnlineNaTrx(trx: Banco, pagamentoId: number
   }
   const alertaId = await criarAlerta(trx, {
     unidadeId: lp.unidade_id,
-    paraCargos: PARA,
+    paraCargos: PARA_A_GERENCIA,
     tipo: "loja_online.a_devolver",
     texto: aposConferencia
       ? `Cartão de ${reais(pg.valorCentavos)} do pedido online ${lp.pedido_id} cobrado depois do prazo de conferência (o pedido não foi feito). O valor será devolvido sozinho pelo provedor (acompanhe em Devoluções online).`

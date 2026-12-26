@@ -9,7 +9,8 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
-import { listarMigracoes, migrar, recriarBancoDeTeste, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { listarMigracoes, migrar, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { copiarDoMolde } from "../src/molde-de-teste";
 
 const URL_TESTE = urlDoBancoDeTeste();
 const URL = (() => {
@@ -71,7 +72,7 @@ beforeAll(async () => {
     await ref.end();
     await comoAdmin((a) => a.query(`DROP DATABASE IF EXISTS "${nomeRef}" WITH (FORCE)`).then(() => undefined));
   }
-  await recriarBancoDeTeste(URL);
+  await copiarDoMolde(URL);
   for (let v = await reverterUltima(URL, calado); v !== "0118"; v = await reverterUltima(URL, calado)) {
     expect(v !== null && v > "0118").toBe(true);
     depois.push(v!);

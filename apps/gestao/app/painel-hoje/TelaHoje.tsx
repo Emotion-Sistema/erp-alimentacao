@@ -2,7 +2,16 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { Aviso, SeloDeSituacao, type Situacao } from "@erp/interface";
 import { reais } from "@erp/dominio/caixa";
-import { NOME_DO_PERIODO, seloDoAVenda, variacaoPorcento, type NumeroComparado, type PainelDeHoje, type PeriodoDoPainel, type SorveteriaNoPainel } from "@erp/dominio/painel";
+import {
+  NOME_DO_PERIODO,
+  seloDoAVenda,
+  variacaoPorcento,
+  type NumeroComparado,
+  type OrigemDoPainel,
+  type PainelDeHoje,
+  type PeriodoDoPainel,
+  type SorveteriaNoPainel,
+} from "@erp/dominio/painel";
 import type { IconeDoMenu } from "@erp/dominio";
 import { ICONES_DO_MENU } from "../icones-do-menu";
 import { GraficoDeVendas } from "./GraficoDeVendas";
@@ -16,6 +25,9 @@ function Desenho({ icone, className }: { icone: IconeDoMenu; className?: string 
     </svg>
   );
 }
+
+/** O desenho de cada origem do bloco "Por origem" (o totem é o tablet de autoatendimento). */
+const ICONE_DA_ORIGEM: Readonly<Record<OrigemDoPainel, IconeDoMenu>> = { loja: "caixa", totem: "tablet", delivery: "moto" };
 
 type Comparado = { situacao: Situacao; texto: string } | { situacao: null; texto: string };
 
@@ -293,6 +305,24 @@ export function TelaHoje({ p, erro, links }: { p: PainelDeHoje; erro?: string; l
                     <span className="hoje-linha__nome">{t.nome}</span>
                     <span className="hoje-linha__apoio">{t.pedidos === 1 ? "1 pedido" : `${t.pedidos} pedidos`}</span>
                     <span className="hoje-linha__fim">{t.esperaS < 60 ? "agora" : minutos(t.esperaS)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Bloco>
+        )}
+        {p.origens && (
+          <Bloco id="origens" titulo="Por origem" mais={links.historico ? { texto: "Histórico", href: "/historico" } : undefined}>
+            {p.origens.length === 0 ? (
+              <p className="hor-vazio">Nenhuma venda no período.</p>
+            ) : (
+              <ul className="hoje-linhas">
+                {p.origens.map((o) => (
+                  <li key={o.origem} className="hoje-linha" data-origem={o.origem}>
+                    <Desenho icone={ICONE_DA_ORIGEM[o.origem]} />
+                    <span className="hoje-linha__nome">{o.nome}</span>
+                    {o.pedidos !== null && <span className="hoje-linha__apoio">{o.pedidos === 1 ? "1 pedido" : `${o.pedidos} pedidos`}</span>}
+                    {o.valorCentavos !== null && <span className="hoje-linha__fim">{reais(o.valorCentavos)}</span>}
                   </li>
                 ))}
               </ul>
