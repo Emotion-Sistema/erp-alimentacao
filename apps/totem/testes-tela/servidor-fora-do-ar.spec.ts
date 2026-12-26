@@ -52,10 +52,15 @@ test("'muitos toques' na revisão: o pedido fica, a tela avisa e confere de novo
   await page.getByRole("button", { name: "Mais", exact: true }).click();
   await expect(page.locator(".aviso[role=alert]")).toHaveText("Muitos toques seguidos. Espere um pouco: seu pedido está guardado.");
   await expect(s.tela("Seu pedido")).toBeVisible();
+  // Espera antes de perguntar de novo: repetir já seria mais um toque seguido.
+  const perguntas = s.chamadas("revisar");
+  await s.passar(8_000);
+  expect(s.chamadas("revisar")).toBe(perguntas);
   // Sem o total conferido, não segue para pagar.
   await expect(page.getByRole("button", { name: "Continuar" })).toBeDisabled();
-  await s.passar(11_000);
+  await s.passar(3_000);
   await expect(page.locator(".contas")).toContainText("R$ 60,00");
+  expect(s.chamadas("revisar")).toBe(perguntas + 1);
   await expect(page.locator(".aviso[role=alert]")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Continuar" })).toBeEnabled();
 });
@@ -91,4 +96,16 @@ test("o servidor recusa o pedido: a tela mostra o motivo e não repete", async (
   await s.passar(12_000);
   expect(s.chamadas("revisar")).toBe(antes);
   await expect(s.tela("Seu pedido")).toBeVisible();
+});
+
+test("totem revogado: uma pergunta por minuto, não a cada 15 s", async ({ page }) => {
+  const s = new ServidorImitado(page);
+  s.revogado = true;
+  await s.abrir();
+  await expect(s.tela(FORA)).toBeVisible();
+  const antes = s.pedidos.length;
+  await s.passar(180_000);
+  // 3 minutos: 3 perguntas (antes eram 12). Folga de uma, pela hora em que a página abriu.
+  expect(s.pedidos.length - antes).toBeGreaterThanOrEqual(2);
+  expect(s.pedidos.length - antes).toBeLessThanOrEqual(4);
 });

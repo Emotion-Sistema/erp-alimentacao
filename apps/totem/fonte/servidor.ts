@@ -195,6 +195,11 @@ export type OpcoesDaFonteDoServidor = {
 /** Sem resposta nesse tempo, conta como sem rede (o "Pagar" espera o banco gerar o Pix: alguns segundos). */
 const ESPERA_DA_RESPOSTA_MS = 20_000;
 
+/**
+ * O servidor não reconhece o aparelho (revogado, sem parear): cada pergunta vira uma recusa registrada (a auditoria não se apaga).
+ * Por este tempo a fonte responde a mesma recusa sem perguntar. Parear abre a página de novo e recomeça a conta.
+ */
+const RECUSADO_ESPERA_MS = 60_000;
 /** Pago há mais tempo que isto quando o totem volta: o cliente já foi, a senha não aparece para o próximo. */
 const SENHA_DE_ANTES_VALE_MS = 30 * 60_000;
 
@@ -254,7 +259,10 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
   let ultimoCardapio: { em: number; dados: CardapioNoServidor } | null = null;
   let ultimaPrevisao: PrevisaoDaCozinha = { faixa: "", minutos: 0 };
 
+  let recusado: { em: number; erro: ErroDoServidor } | null = null;
   async function chamar<T>(caminho: string, corpo?: unknown): Promise<T> {
+    if (recusado && agora() - recusado.em < RECUSADO_ESPERA_MS) throw recusado.erro;
+    recusado = null;
     const r = await buscar(`/api/totem/${caminho}`, {
       method: corpo === undefined ? "GET" : "POST",
       headers: corpo === undefined ? {} : { "content-type": "application/json" },
@@ -266,7 +274,11 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       throw new ErroDoServidor("sem_resposta", "Sem resposta agora. Tente de novo.", 0);
     });
     const dados = (await r.json().catch(() => null)) as (T & { erro?: string; mensagem?: string }) | null;
-    if (!r.ok || !dados) throw new ErroDoServidor(dados?.erro ?? "interno", dados?.mensagem ?? "Algo deu errado. Chame o atendente, por favor.", r.status);
+    if (!r.ok || !dados) {
+      const erro = new ErroDoServidor(dados?.erro ?? "interno", dados?.mensagem ?? "Algo deu errado. Chame o atendente, por favor.", r.status);
+      if (r.status === 401 || r.status === 403) recusado = { em: agora(), erro };
+      throw erro;
+    }
     return dados;
   }
 
