@@ -4,10 +4,6 @@
  * Prefixo "emb-" em tudo, para não colidir com o resto. Fundo sempre claro.
  */
 
-/* ---------- aba ---------- */
-.emb-busca .erp-campo { margin: 0; }
-.emb-busca .erp-campo__entrada { min-height: 56px; font-size: var(--texto-grande); }
-
 /* ---------- filtros em chips ---------- */
 .emb-chip {
   display: inline-flex; align-items: center; gap: var(--espaco-2); min-height: 44px; max-width: 100%;
