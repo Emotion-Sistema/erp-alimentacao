@@ -251,6 +251,37 @@ describe("a conta do app pelas rotas (PR T3b; ligadas na parte 2a)", () => {
     expect(() => api.enderecoDaLojaParaOTotem(r, {})).toThrow(/não está disponível/);
     expect(api.enderecoDaLojaParaOTotem(new Request("https://totem.exemplo.com.br/x", { headers: { host: "totem.exemplo.com.br" } }), {})).toBe("https://loja.exemplo.com.br");
   });
+
+  it("B5 (revisão do PR 538): na produção ENDERECO_DA_LOJA é obrigatória e o QR nunca usa o Host; valor inválido também derruba", async () => {
+    const doTotem = new Request("https://totem.exemplo.com.br/x", { headers: { host: "totem.exemplo.com.br" } });
+    expect(() => api.enderecoDaLojaParaOTotem(doTotem, { ERP_AMBIENTE: "producao" })).toThrow(/obrigatória na produção/);
+    expect(() => api.enderecoDaLojaDoServidor({ ERP_AMBIENTE: "producao" })).toThrow(/obrigatória na produção/);
+    expect(() => api.enderecoDaLojaDoServidor({ ERP_AMBIENTE: "producao", ENDERECO_DA_LOJA: "http://loja.exemplo.com.br" })).toThrow(/inválida/);
+    expect(() => api.enderecoDaLojaDoServidor({ ENDERECO_DA_LOJA: "não é endereço" })).toThrow(/inválida/);
+    expect(api.enderecoDaLojaDoServidor({ ERP_AMBIENTE: "producao", ENDERECO_DA_LOJA: "https://loja.exemplo.com.br/x" })).toBe("https://loja.exemplo.com.br");
+    expect(api.enderecoDaLojaParaOTotem(doTotem, { ERP_AMBIENTE: "producao", ENDERECO_DA_LOJA: "https://loja.outra.com.br" })).toBe("https://loja.outra.com.br");
+    // A partida de verdade: na produção sem ela, o servidor do totem não sobe.
+    const { register } = await import("../instrumentation");
+    const saidas: number[] = [];
+    const sair = vi.spyOn(process, "exit").mockImplementation(((codigo?: number) => {
+      saidas.push(codigo ?? 0);
+      return undefined as never;
+    }) as typeof process.exit);
+    const erros = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const antes = { ...process.env };
+    try {
+      Object.assign(process.env, { NEXT_RUNTIME: "nodejs", ERP_AMBIENTE: "producao", ERP_TOTEM_UNIDADE: "1" });
+      delete process.env.ENDERECO_DA_LOJA;
+      delete process.env.DATABASE_URL_TOTEM;
+      await register();
+      expect(saidas).toEqual([1]);
+      expect(String(erros.mock.calls[0]?.[0])).toMatch(/o servidor não sobe.*ENDERECO_DA_LOJA/);
+    } finally {
+      process.env = antes;
+      sair.mockRestore();
+      erros.mockRestore();
+    }
+  });
 });
 
 describe("a unidade do servidor do totem (ERP_TOTEM_UNIDADE; revisão do PR T2a, BAIXO 6)", () => {

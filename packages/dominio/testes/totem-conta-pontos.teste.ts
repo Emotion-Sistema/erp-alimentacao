@@ -17,6 +17,7 @@ import {
   atorDoTotemTecnico,
   cadastrarTotem,
   calcularPrecoDoItem,
+  CONTA_MUDOU_NO_TOTEM,
   CARGOS,
   destinoDoAviso,
   pode,
@@ -55,6 +56,7 @@ import {
   salvarConfigDaLojaOnline,
   salvarFicha,
   salvarIngrediente,
+  salvarPresente,
   salvarProduto,
   salvarRegrasDoClube,
   salvarTipoDeProducao,
@@ -213,7 +215,7 @@ async function funcionarioDaConta(c: Conta, { deTurno }: { deTurno: boolean }) {
     await sql`INSERT INTO cliente_funcionario (conta_id, usuario_id) VALUES (${c.contaId}, ${func.usuarioId})`.execute(trx);
   });
   if (!deTurno) await sql`UPDATE sessao SET revogada_em = now() WHERE usuario_id = ${func.usuarioId} AND revogada_em IS NULL`.execute(db);
-  return func;
+  return Object.assign(func, { login });
 }
 
 /** Ingrediente com `emUso` g e um prato de R$ 25,00 na loja que gasta 1 g. */
@@ -583,23 +585,33 @@ describe("travas na ordem do plano: sem impasse (40P01) com a conexão mexendo d
 
 describe("o banco recusa o servidor do totem adulterado (sabotagens no banco)", () => {
   /**
-   * Monta um pedido do totem direto (sem o domínio, como um servidor adulterado) e grava o loja_pedido com o que for pedido.
-   * Desfaz sempre no fim (aceito: devolve "aceito"; recusado: a mensagem do banco).
+   * Monta um pedido do totem direto (sem o domínio, como um servidor do totem adulterado), NO PAPEL DO TOTEM (`erp_totem`; revisão
+   * do PR 538, B2), e grava o loja_pedido com o que for pedido e a cobrança. `banco: db` (o dono) só para conferir a defesa do
+   * banco no que o papel do totem nem consegue mandar (a conta). Desfaz sempre no fim (aceito: "aceito"; recusado: a mensagem).
    */
-  async function gravarDireto(t: Totem, prato: number, extra: { conexao?: string | null; conta?: number | null; pontos?: number; versao?: number | null }) {
+  async function gravarDireto(
+    t: Totem,
+    prato: number,
+    extra: { conexao?: string | null; conta?: number | null; pontos?: number; versao?: number | null },
+    banco: Banco = totemDb,
+  ) {
     const ACEITO = "aceito";
     try {
-      await db.transaction().execute(async (trx) => {
+      await banco.transaction().execute(async (trx) => {
         const ator = await atorDoTotemTecnico(trx, t.unidadeId);
         const p = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, canal, aberto_por) VALUES (${t.unidadeId}, 'balcao', 'loja', ${ator.usuarioId}) RETURNING id`.execute(trx)).rows[0]!.id;
         const linha = await travarPedido(trx, ator, p);
         const r = await inserirItem(trx, t.unidadeId, linha, { pedidoId: p, produtoId: prato, quantidade: 1 }, { usuarioId: ator.usuarioId });
         const preco = await calcularPrecoDoItem(trx, prato, "loja", {});
         await sql`UPDATE pedido_item SET unitario_centavos = ${preco.unitarioCentavos}, total_centavos = ${preco.unitarioCentavos}, preco = ${JSON.stringify(preco)}::jsonb WHERE id = ${r.itemId}`.execute(trx);
-        await sql`INSERT INTO loja_pedido (pedido_id, chave, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, total_centavos, ponto_de_venda, totem_id,
-            totem_conexao_id, conta_id, clube_pontos, clube_pontos_versao_id)
+        // A conta só entra na lista quando mandada (o papel do totem não tem o INSERT dela: a lista já seria recusada).
+        const lp = (
+          await sql<{ id: number }>`INSERT INTO loja_pedido (pedido_id, chave, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, total_centavos, ponto_de_venda, totem_id,
+            totem_conexao_id, clube_pontos, clube_pontos_versao_id${extra.conta !== undefined ? sql`, conta_id` : sql``})
           VALUES (${p}, ${`totem-${randomUUID()}`}, 'retirada', ${preco.unitarioCentavos}, 0, 0, ${preco.unitarioCentavos}, 'totem', ${t.id},
-            ${extra.conexao ?? null}::bigint, ${extra.conta ?? null}::int, ${extra.pontos ?? 0}, ${extra.versao ?? null}::int)`.execute(trx);
+            ${extra.conexao ?? null}::bigint, ${extra.pontos ?? 0}, ${extra.versao ?? null}::int${extra.conta !== undefined ? sql`, ${extra.conta}::int` : sql``}) RETURNING id`.execute(trx)
+        ).rows[0]!.id;
+        await sql`INSERT INTO loja_pagamento (loja_pedido_id, forma, provedor, valor_centavos) VALUES (${lp}, 'pix', 'simulador', ${preco.unitarioCentavos})`.execute(trx);
         await sql`SET CONSTRAINTS ALL IMMEDIATE`.execute(trx);
         throw new Error(ACEITO);
       });
@@ -620,8 +632,9 @@ describe("o banco recusa o servidor do totem adulterado (sabotagens no banco)", 
     const intrusa = await novaConta();
     const v = await versaoVigente();
     const SO_PELA_CONEXAO = /só entra no pedido do totem/;
-    // A conta sem a conexão.
-    expect(await gravarDireto(t, b.prato, { conta: c.contaId, pontos: 25, versao: v })).toMatch(SO_PELA_CONEXAO);
+    // A conta sem a conexão: o papel do totem nem consegue mandar a conta; e o banco recusa mesmo de quem consegue (o dono).
+    expect(await gravarDireto(t, b.prato, { conta: c.contaId, pontos: 25, versao: v })).toMatch(negado);
+    expect(await gravarDireto(t, b.prato, { conta: c.contaId, pontos: 25, versao: v }, db)).toMatch(SO_PELA_CONEXAO);
     // Conexão sem o "Sou eu".
     await conectar(t, c, { confirmar: false });
     expect(await gravarDireto(t, b.prato, { conexao: await conexaoAberta(t), pontos: 25, versao: v })).toMatch(SO_PELA_CONEXAO);
@@ -629,7 +642,8 @@ describe("o banco recusa o servidor do totem adulterado (sabotagens no banco)", 
     const certa = (await conexaoAberta(t))!;
     // A conexão de outro totem; a certa com a conta de outra pessoa.
     expect(await gravarDireto(outro, b.prato, { conexao: certa, pontos: 25, versao: v })).toMatch(SO_PELA_CONEXAO);
-    expect(await gravarDireto(t, b.prato, { conexao: certa, conta: intrusa.contaId, pontos: 25, versao: v })).toMatch(SO_PELA_CONEXAO);
+    expect(await gravarDireto(t, b.prato, { conexao: certa, conta: intrusa.contaId, pontos: 25, versao: v })).toMatch(negado);
+    expect(await gravarDireto(t, b.prato, { conexao: certa, conta: intrusa.contaId, pontos: 25, versao: v }, db)).toMatch(SO_PELA_CONEXAO);
     // A certa: aceita (a conta vem da conexão, mesmo sem mandar).
     expect(await gravarDireto(t, b.prato, { conexao: certa, pontos: 25, versao: v })).toBe("aceito");
     // Os pontos errados (a mais, a menos, sem versão, zero com pontos esperados): recusados, exatos no totem.
@@ -652,5 +666,144 @@ describe("o banco recusa o servidor do totem adulterado (sabotagens no banco)", 
           VALUES (1, ${`online-${randomUUID()}`}, 'retirada', 100, 0, 0, 100, ${certa}::bigint)`.execute(db),
       ),
     ).toMatch(/loja_pedido_conexao_so_no_totem/);
+  });
+
+  it("B1 (revisão do PR 538): a sessão da conta encerrada e a conexão vencida (30 min): a leitura não responde e o banco recusa", async () => {
+    const b = await base("10");
+    const v = await versaoVigente();
+    const SO_PELA_CONEXAO = /só entra no pedido do totem/;
+    const semGatilhos = (q: ReturnType<typeof sql>) =>
+      db.transaction().execute(async (trx) => {
+        await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+        await q.execute(trx);
+      });
+    // A sessão da conta (o login no celular) acaba e ninguém arrumou a conexão ainda: só a regra da conexão que vale protege.
+    const t = await novoTotem();
+    const c = await novaConta();
+    await conectar(t, c);
+    const cx = (await conexaoAberta(t))!;
+    expect(await gravarDireto(t, b.prato, { conexao: cx, pontos: 25, versao: v })).toBe("aceito");
+    await semGatilhos(sql`UPDATE cliente_sessao SET encerrada_em = now() WHERE conta_id = ${c.contaId} AND encerrada_em IS NULL`);
+    expect(await conexaoAberta(t)).toBe(cx);
+    expect(await entradasDaContaNoTotem(totemDb, t.tokenResumo, { travar: false })).toBeNull();
+    expect(await gravarDireto(t, b.prato, { conexao: cx, pontos: 25, versao: v })).toMatch(SO_PELA_CONEXAO);
+    // A conexão passou dos 30 minutos (o totem seguiu perguntando, mas ninguém arrumou): recusada.
+    const t2 = await novoTotem();
+    const c2 = await novaConta();
+    await conectar(t2, c2);
+    const cx2 = (await conexaoAberta(t2))!;
+    expect(await gravarDireto(t2, b.prato, { conexao: cx2, pontos: 25, versao: v })).toBe("aceito");
+    await semGatilhos(sql`UPDATE totem_conta_conexao SET conectada_em = now() - interval '31 minutes', expira_em = now() - interval '1 minute',
+      confirmada_em = now() - interval '30 minutes', visto_em = now() WHERE id = ${cx2}::bigint`);
+    expect(await entradasDaContaNoTotem(totemDb, t2.tokenResumo, { travar: false })).toBeNull();
+    expect(await gravarDireto(t2, b.prato, { conexao: cx2, pontos: 25, versao: v })).toMatch(SO_PELA_CONEXAO);
+  });
+});
+
+describe("B4 (revisão do PR 538): a conta muda no meio do Pagar, e a pessoa vê a frase do que fazer", () => {
+  /** Segura o "Pagar" na trava do estoque (depois das travas da conta), faz `mexer` e solta. Devolve o erro do "Pagar" (ou nulo). */
+  async function noMeioDoPagar(carne: number, pagar: () => Promise<unknown>, mexer: () => Promise<unknown>) {
+    let soltar!: () => void;
+    const solto = new Promise<void>((r) => (soltar = r));
+    let travou!: () => void;
+    const travado = new Promise<void>((r) => (travou = r));
+    const trava = db.transaction().execute(async (trx) => {
+      await sql`SELECT 1 FROM estoque_item WHERE ingrediente_id = ${carne} FOR UPDATE`.execute(trx);
+      travou();
+      await solto;
+    });
+    await travado;
+    const p = pagar().then(
+      () => null,
+      (e: unknown) => e,
+    );
+    let parado = false;
+    for (let i = 0; i < 200 && !parado; i++) {
+      parado = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%FOR UPDATE OF e%'`.execute(db)).rows[0]!.n > 0;
+      if (!parado) await new Promise((r) => setTimeout(r, 25));
+    }
+    expect(parado, "o Pagar parou na trava do estoque").toBe(true);
+    await mexer();
+    soltar();
+    await trava;
+    return p;
+  }
+
+  it("a sessão da conta acaba no meio: \"Sua conta do app saiu do totem\"; a pessoa entra no turno no meio: \"Os pontos mudaram\"; nada gravado", async () => {
+    const b = await base("10");
+    const t = await novoTotem();
+    const c = await novaConta();
+    await conectar(t, c);
+    const e1 = await noMeioDoPagar(
+      b.carne,
+      () => pagarNoTotem(totemDb, t, corpo(b.prato, 1, { comConta: true }), pixDoTotem),
+      () =>
+        db.transaction().execute(async (trx) => {
+          await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+          await sql`UPDATE cliente_sessao SET encerrada_em = now() WHERE conta_id = ${c.contaId} AND encerrada_em IS NULL`.execute(trx);
+        }),
+    );
+    expect(e1).toBeInstanceOf(ErroDeRegra);
+    expect((e1 as ErroDeRegra).message).toBe(CONTA_SAIU_DO_TOTEM);
+    // Entrou no turno no meio (o código calculou os pontos fora do serviço; o banco vê em serviço).
+    const t2 = await novoTotem();
+    const c2 = await novaConta();
+    const func = await funcionarioDaConta(c2, { deTurno: false });
+    await conectar(t2, c2);
+    expect((await revisar(t2, b.prato)).conta).toEqual({ pontos: 25 });
+    const e2 = await noMeioDoPagar(
+      b.carne,
+      () => pagarNoTotem(totemDb, t2, corpo(b.prato, 1, { comConta: true }), pixDoTotem),
+      () => atorDoCargo(db, "atendente", func.login),
+    );
+    expect(e2).toBeInstanceOf(ErroDeRegra);
+    expect((e2 as ErroDeRegra).message).toBe(CONTA_MUDOU_NO_TOTEM);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE totem_id IN (${t.id}, ${t2.id})`.execute(db)).rows[0]!.n).toBe(0);
+  });
+});
+
+describe("o presente de boas-vindas no totem (revisão do PR 538, M1; decisão de 26/12, item 2)", () => {
+  beforeAll(async () => {
+    await salvarPresente(db, socio, { tipo: "boas_vindas", ligado: true, beneficio: "pontos", valor: 30, validadeDias: 30 });
+  });
+  afterAll(async () => {
+    await salvarPresente(db, socio, { tipo: "boas_vindas", ligado: false, beneficio: "pontos", valor: 1, validadeDias: 30 });
+  });
+  const presentes = async (contaId: number) =>
+    (
+      await sql<{ pedido: number; pontos: number }>`SELECT loja_pedido_id AS pedido, pontos FROM clube_ponto_movimento
+        WHERE conta_id = ${contaId} AND tipo = 'presente' AND presente = 'boas_vindas' ORDER BY id`.execute(db)
+    ).rows;
+  const pagarEConfirmar = async (t: Totem, prato: number) => {
+    const p = await doPedido((await pagarNoTotem(totemDb, t, corpo(prato, 1, { comConta: true }), pixDoTotem)).cobrancaId);
+    await (await bancoPaga(p.txid!))();
+    return p;
+  };
+
+  it("fora do serviço: o presente no 1º pedido pago do totem; no 2º, não", async () => {
+    const b = await base("10");
+    const t = await novoTotem();
+    const c = await novaConta();
+    await conectar(t, c);
+    const p1 = await pagarEConfirmar(t, b.prato);
+    expect(await presentes(c.contaId)).toEqual([{ pedido: p1.loja_pedido_id, pontos: 30 }]);
+    await pagarEConfirmar(t, b.prato);
+    expect(await presentes(c.contaId)).toEqual([{ pedido: p1.loja_pedido_id, pontos: 30 }]);
+  });
+
+  it("em serviço: nem pontos nem presente, e o pedido não conta como o primeiro; fora do serviço, depois, o presente sai", async () => {
+    const b = await base("10");
+    const t = await novoTotem();
+    const c = await novaConta();
+    const func = await funcionarioDaConta(c, { deTurno: true });
+    await conectar(t, c);
+    const emServico = await pagarEConfirmar(t, b.prato);
+    expect((await sql<{ s: boolean }>`SELECT totem_em_servico AS s FROM loja_pedido WHERE id = ${emServico.loja_pedido_id}`.execute(db)).rows[0]!.s).toBe(true);
+    expect(await movimentos(emServico.loja_pedido_id)).toEqual([]);
+    expect(await presentes(c.contaId)).toEqual([]);
+    await sql`UPDATE sessao SET revogada_em = now() WHERE usuario_id = ${func.usuarioId} AND revogada_em IS NULL`.execute(db);
+    const fora = await pagarEConfirmar(t, b.prato);
+    expect((await sql<{ s: boolean }>`SELECT totem_em_servico AS s FROM loja_pedido WHERE id = ${fora.loja_pedido_id}`.execute(db)).rows[0]!.s).toBe(false);
+    expect(await presentes(c.contaId)).toEqual([{ pedido: fora.loja_pedido_id, pontos: 30 }]);
   });
 });

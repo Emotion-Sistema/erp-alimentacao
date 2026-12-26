@@ -205,13 +205,30 @@ export async function cancelar(req: Request, id: string): Promise<Response> {
 // ---------------------------------------------------------------- a conta do app (PR T3b; rotas ligadas na parte 2a)
 
 /**
- * O endereço público da loja (o QR da conta leva o celular a `<loja>/totem#<código>`): ENDERECO_DA_LOJA ou, sem ele, o do
- * próprio totem com "loja." no lugar de "totem." (como a homologação: totem.<domínio> e loja.<domínio>). Sem os dois, "Tenho o
- * app" fica indisponível (o pedido sem o app segue normal).
+ * ENDERECO_DA_LOJA do servidor do totem (revisão do PR 538, B5), conferida como a ERP_TOTEM_UNIDADE: valor inválido derruba o
+ * servidor (instrumentation.ts); na produção (ERP_AMBIENTE=producao) ela é obrigatória, e o QR nunca usa o `Host` do pedido.
+ * Fora da produção, sem ela: indefinida (vale o endereço do totem com "loja.", abaixo).
+ */
+export function enderecoDaLojaDoServidor(env: Record<string, string | undefined> = process.env): string | undefined {
+  const v = env.ENDERECO_DA_LOJA;
+  if (v === undefined || v === "") {
+    if (env.ERP_AMBIENTE === "producao") throw new Error("ENDERECO_DA_LOJA é obrigatória na produção (o endereço público da loja, para o QR do \"Tenho o app\").");
+    return undefined;
+  }
+  const u = URL.canParse(v) ? new URL(v) : null;
+  if (!u || (u.protocol !== "https:" && env.ERP_AMBIENTE === "producao") || (u.protocol !== "https:" && u.protocol !== "http:"))
+    throw new Error("ENDERECO_DA_LOJA inválida: use o endereço da loja, por exemplo https://loja.exemplo.com.br.");
+  return u.origin;
+}
+
+/**
+ * O endereço público da loja (o QR da conta leva o celular a `<loja>/totem#<código>`): ENDERECO_DA_LOJA ou, sem ela (fora da
+ * produção), o do próprio totem com "loja." no lugar de "totem." (como a homologação: totem.<domínio> e loja.<domínio>). Sem os
+ * dois, "Tenho o app" fica indisponível (o pedido sem o app segue normal).
  */
 export function enderecoDaLojaParaOTotem(req: Request, env: Record<string, string | undefined> = process.env): string {
-  const fixo = env.ENDERECO_DA_LOJA;
-  if (fixo && URL.canParse(fixo)) return new URL(fixo).origin;
+  const fixo = enderecoDaLojaDoServidor(env);
+  if (fixo) return fixo;
   const u = new URL(req.url);
   const host = req.headers.get("host") ?? u.host;
   if (host.startsWith("totem.")) return `https://loja.${host.slice(6)}`;

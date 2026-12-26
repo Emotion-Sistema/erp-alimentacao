@@ -780,14 +780,34 @@ Hipóteses (para o "ok" do responsável):
 - **H105** Sem teto diário de pontos no totem (decisão de 26/12, item 3). Acima de 3 pedidos do totem que ganharam pontos na
   mesma unidade e no mesmo dia (no fuso da unidade), sai **um** alerta por conta e por dia para quem vê os membros do Clube (os
   dois sócios e o programador), com o número da conta e do pedido, sem nome. Pedido sem pontos (sem Clube, em serviço) não conta.
-- **H106** O presente de boas-vindas do Clube (0095) também vale no primeiro pedido pago do totem com a conta: a regra de lá é
-  "primeiro pedido pago da conta depois de entrar no Clube", em qualquer ponto de venda com a conta.
+- **H106** O presente de boas-vindas do Clube (0095) também vale no primeiro pedido pago do totem com a conta, MENOS no pedido
+  feito em serviço (revisão do PR 538, M1; decisão de 26/12, item 2: em serviço, sem Clube nem pontos): esse pedido não dá o
+  presente e **não conta como o primeiro pedido pago**, então a pessoa ainda ganha o presente depois, no primeiro pedido pago fora
+  do serviço. Quem estava em serviço fica gravado no pedido pelo próprio banco, na hora do "Pagar" (`totem_em_servico`; o totem
+  não escolhe), e vale para os pontos (0) e para o presente (o gatilho do Pago e a conferência do movimento).
 - **H107** A loja online continua com `descontoDaConta` neste PR (o arquivo `cliente-conta.ts` está em outro PR aberto, o 493);
   trocar o miolo dela por `escolherDescontoDaConta` é um passo pequeno depois. Até lá, o teste garante que as duas escolhem igual.
 - **H108** "Tenho o app" leva o celular a `ENDERECO_DA_LOJA` (na homologação, `https://loja.<domínio>`); sem ela, ao endereço do
-  totem com `loja.` no lugar de `totem.`; sem os dois, "Tenho o app" fica indisponível e o pedido sem o app segue normal.
+  totem com `loja.` no lugar de `totem.`; sem os dois, "Tenho o app" fica indisponível e o pedido sem o app segue normal. **Na
+  produção ela é obrigatória** (com `https`), como a `ERP_TOTEM_UNIDADE`: sem ela, ou inválida, o servidor do totem não sobe, e o
+  QR nunca usa o `Host` do pedido (revisão do PR 538, B5).
 - **H109** A tela do pedido mostra os pontos só com a conta confirmada e pontos acima de zero ("Você ganha 25 pontos quando o
   pedido for pago"); sem Clube ou em serviço, nada aparece (sem explicar o porquê na tela do totem, que é pública).
 - **H110** Com a conta do app no pedido do totem, o alerta de alergia do Clube (0102) também chega à cozinha: a pessoa membro com
   alergia registrada tem o aviso em todos os itens do pedido do totem (no totem não há "para outra pessoa"; na dúvida, a cozinha
   é avisada, H32 da 0072). O totem não mostra a alergia na tela.
+- **H111** Se no meio do "Pagar" a sessão da conta acaba (a pessoa saiu da conta no celular) ou a pessoa entra no turno, o banco
+  recusa o pedido e o totem mostra a frase do que fazer ("Sua conta do app saiu do totem..." ou "Os pontos da sua conta mudaram
+  agora... Nada foi cobrado."), nunca um erro técnico (revisão do PR 538, B4).
+
+Revisão do PR 538 (28/12/2026): **M1** corrigido (H106 acima). Baixos: B1 (testes da sessão da conta encerrada e da conexão de
+mais de 30 minutos), B3 (a volta da 0141 tira do papel do totem o que ela deu), B4 (H111) e B5 (H108) feitos.
+**B2, risco aceito junto com a H57:** o `totem_id` do pedido do totem é o que o servidor do totem diz; o banco confere que a
+conexão é do MESMO totem do pedido, aberta e confirmada, mas não prova qual aparelho está falando, porque o servidor do totem tem
+os tokens de todos os aparelhos (H57) e qualquer ligação "pelo token" seria só tão forte quanto ele. O que um servidor do totem
+adulterado conseguiria: pôr num pedido "do Totem 2" a conta que está conectada e confirmada AGORA no Totem 2 (nunca a de uma
+conexão de outro totem, encerrada, vencida ou sem "Sou eu"), ganhando os pontos desse pedido para essa conta. Não tira dinheiro
+nem pontos de ninguém. **Regra para a parte 2b:** a autorização do desconto e da troca de pontos tem de ser confirmada no
+celular da própria conta (com os 2 dígitos) e amarrada à conexão e ao valor, NUNCA ao `totem_id` que o servidor do totem diz.
+Os testes de servidor adulterado gravam como `erp_totem` (o papel de verdade), e conferem também, como dono, o que o papel do
+totem nem consegue mandar (a conta).

@@ -86,4 +86,6 @@ export const COBRANCA_NAO_ENCONTRADA = "Pedido não encontrado neste totem.";
 /** H102: a tela pagou achando que havia conta conectada, mas a conexão já tinha acabado (Sair, 90 s parado, 30 minutos). */
 export const CONTA_SAIU_DO_TOTEM = "Sua conta do app saiu do totem. Conecte de novo pelo \"Tenho o app\" ou pague sem a conta.";
 /** H102: a tela pagou sem conta, mas uma conta acabou de ser confirmada neste totem. */
+/** B4 (revisão do PR 538): no meio do "Pagar", os pontos da conta mudaram (por exemplo, a pessoa entrou no turno). */
+export const CONTA_MUDOU_NO_TOTEM = "Os pontos da sua conta mudaram agora. Confira o pedido e toque em Pagar de novo. Nada foi cobrado.";
 export const CONTA_ENTROU_NO_TOTEM = "Sua conta do app acabou de entrar neste totem. Confira o pedido e toque em Pagar de novo.";

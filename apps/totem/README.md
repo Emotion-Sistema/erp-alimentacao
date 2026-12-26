@@ -114,7 +114,8 @@ cancelar e pagar desconectam (H16). Regras e hipóteses (H70 a H77) no último a
 limite de requisições **por aparelho** (os totens saem pelo mesmo IP):
 - `POST /api/totem/conta/qr` → `{ codigoId, endereco, qrImagem, expiraEm, agora }`, com `endereco = enderecoDoQrDaConta(<loja>,
   codigo)` e o QR desenhado no servidor (o código não volta de novo). `<loja>` = `ENDERECO_DA_LOJA` ou, sem ela, o endereço do
-  totem com `loja.` no lugar de `totem.`; sem os dois, "Tenho o app" fica indisponível;
+  totem com `loja.` no lugar de `totem.` (só fora da produção: na produção `ENDERECO_DA_LOJA` é obrigatória e o servidor não sobe
+  sem ela); sem os dois, "Tenho o app" fica indisponível;
 - `GET /api/totem/conta?codigo=<codigoId>` → `situacaoDaContaNoTotem`;
 - `POST /api/totem/conta/confirmar` → `confirmarContaNoTotem` ("Sou eu", H78);
 - `POST /api/totem/conta/sair` com `{ "motivo": "sair" | "inatividade" | "cancelar" | "pagar" | "reinicio" | "nao_sou_eu" }`.

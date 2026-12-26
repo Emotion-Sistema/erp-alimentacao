@@ -46,6 +46,7 @@ import {
   ABERTOS_POR_TOTEM,
   COBRANCA_NAO_ENCONTRADA,
   CONTA_ENTROU_NO_TOTEM,
+  CONTA_MUDOU_NO_TOTEM,
   CONTA_SAIU_DO_TOTEM,
   PEDIDOS_POR_HORA_POR_TOTEM,
   PIX_DO_TOTEM_INDISPONIVEL,
@@ -314,6 +315,22 @@ const paraTela = (c: { id: number; pedido_id: number; valor_centavos: number; co
 };
 
 /**
+ * Revisão do PR 538, B4: entre as travas e o INSERT a sessão da conta pode acabar (a pessoa saiu da conta no celular, a sessão
+ * venceu) ou a pessoa pode entrar no turno (os pontos que o código calculou deixam de ser os do banco). O banco recusa o pedido
+ * (gatilhos da 0141); aqui a recusa vira a frase do que fazer, sem nada cobrado (a transação volta inteira).
+ */
+async function comAContaTraduzida<T>(gravar: Promise<T>, comConta: boolean): Promise<T> {
+  try {
+    return await gravar;
+  } catch (e) {
+    const m = e instanceof Error ? e.message : "";
+    if (comConta && /só entra no pedido do totem/.test(m)) throw new ErroDeRegra("conflito", CONTA_SAIU_DO_TOTEM);
+    if (comConta && /Pontos do Clube que não conferem/.test(m)) throw new ErroDeRegra("conflito", CONTA_MUDOU_NO_TOTEM);
+    throw e;
+  }
+}
+
+/**
  * "Pagar com Pix" no totem. Uma transação grava o pedido aguardando o pagamento, a reserva de estoque e a cobrança em
  * "criando"; depois o provedor gera o Pix de 15 minutos. A mesma chave devolve a mesma cobrança (nada novo gravado).
  */
@@ -388,11 +405,11 @@ export async function pagarNoTotem(
     // banco com a mesma conta (exatos; zero para quem está em serviço). Ganhos só no Pago com a cozinha (0094), uma vez.
     const pontos = daConta ? pontosNoTotem(daConta, rev.totalCentavos) : null;
     const lojaPedidoId = (
-      await sql<{ id: number }>`
+      await comAContaTraduzida(sql<{ id: number }>`
         INSERT INTO loja_pedido (pedido_id, chave, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, total_centavos, ponto_de_venda, totem_id,
           totem_conexao_id, clube_pontos, clube_pontos_versao_id)
         VALUES (${pedidoId}, ${chaveNoBanco}, 'retirada', ${rev.totalCentavos}, 0, 0, ${rev.totalCentavos}, 'totem', ${totem.id},
-          ${daConta?.conexaoId ?? null}::bigint, ${pontos?.pontos ?? 0}, ${pontos?.versaoId ?? null}::int) RETURNING id`.execute(trx)
+          ${daConta?.conexaoId ?? null}::bigint, ${pontos?.pontos ?? 0}, ${pontos?.versaoId ?? null}::int) RETURNING id`.execute(trx), daConta !== null)
     ).rows[0]!.id;
     const pagamentoId = (
       await sql<{ id: number }>`INSERT INTO loja_pagamento (loja_pedido_id, forma, provedor, valor_centavos) VALUES (${lojaPedidoId}, 'pix', ${pix.nome}, ${rev.totalCentavos}) RETURNING id`.execute(trx)
