@@ -402,7 +402,7 @@ async function vendaDoPedido(trx: Banco, pedidoId: number): Promise<VendaDaNota 
       FROM pedido_item i
       JOIN pedido_rodada r ON r.id = i.rodada_id AND r.estado = 'enviada'
       JOIN produto pr ON pr.id = i.produto_id
-      LEFT JOIN (SELECT pedido_item_id, sum(quantidade) AS q FROM pedido_item_cancelamento GROUP BY pedido_item_id) c ON c.pedido_item_id = i.id
+      LEFT JOIN LATERAL (SELECT sum(x.quantidade) AS q FROM pedido_item_cancelamento x WHERE x.pedido_item_id = i.id) c ON true
       WHERE r.pedido_id = ${pedidoId} AND i.unitario_centavos IS NOT NULL AND i.quantidade - coalesce(c.q, 0) > 0
       ORDER BY r.numero, i.id`.execute(trx)
   ).rows.map((l) => ({
