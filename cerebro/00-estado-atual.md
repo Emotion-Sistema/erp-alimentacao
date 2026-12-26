@@ -2,7 +2,28 @@
 
 Atualizado em: 24/12/2026
 
+## Faxina do código (chat próprio; atualizado em 26/12/2026)
+- **Fase 1 (levantamento) PRONTA**, nada do sistema mudou: `cerebro/frentes/faxina/levantamento.md` (44 fazer, 29 talvez, 15
+  defeitos), com relatório em HTML e PDF e as provas em `areas/`. **Fase 2 espera a aprovação do responsável, item por item.**
+- **Para o chat que coordena, defeitos que ninguém está corrigindo** (o responsável decide quem faz): já valem na homologação:
+  auditoria do totem sem limite pela internet (DF9a), suprimento em dobro (a-D1), pedido antigo apaga o carrinho novo (c-D3), tarefa
+  agendada que falha em silêncio (h-D1). **Antes do 1º Pix de verdade:** Pix online pago que some (c-D1) e o mesmo ao cancelar no
+  totem (c-D2). **Antes do T3a:** DF1 a DF8 em `areas/d.md`; **DF1 e DF3 no mesmo PR**, senão nasce cobrança em dobro.
+- A faxina não mexe em arquivo de PR aberto. O painel do caixa em lote ficou com o PR 485.
+
 ## Em que pé estamos
+- **27/12, fim da noite (vale sobre os itens abaixo):**
+  - JUNTADOS: 468 (pago só pelo provedor), 473 (2º fator financeiro/contador), 487 (testes frágeis "Rua"), 484 (0074).
+    Auto-merge ligado: 470 (dados pessoais, juntando main), 485 (painel do caixa em lote, revisor APROVADO + B1-B3).
+  - **PR 467 (login gestão):** 2ª rodada REPROVADO (MÉDIO A enumeração com teto cheio; MÉDIO B Wi-Fi na 1ª entrada)
+    → corrigido, push pedido; 3ª rodada do revisor a seguir. Textos novos H-P3-1 e H-P3-2 na página para o "ok".
+  - **PR 486 (baixos da loja, 0136):** REPROVADO (B5 trava entrada por código de todos sem custo; fusível da mesa
+    barra quem está sentado) → corrigindo. H-B2 aprovada; H-B1 e H-B5 voltam ao responsável com o texto novo (aviso
+    na página).
+  - **PR 481 (T2b):** corrigindo teste da virada do dia + 3 baixos. **LGPD/aniversário** (0137) e
+    **financeiro/contador no caixa** (`fix/funcionario-financeiro-contador`) em construção. **G3 PR1 recusa cedo** em
+    construção. Faxina em outro chat: fase 1 feita, responsável escolhendo itens.
+  - Lição: um PR de cérebro por vez (os blocos no mesmo lugar conflitam entre si).
 - **27/12, noite (vale sobre os itens abaixo):**
   - **Decisão 0074:** Opus 5.6 onde a sessão principal julgar necessário ("Vale para tudo que você julgar
     necessário"). Verificado: subagente com apelido `opus` herda o 5.5 desta sessão; o `revisor` passou a declarar
@@ -11,6 +32,21 @@ Atualizado em: 24/12/2026
     lista para aprovação, depois PRs pequenos sem mudar comportamento. NÃO tocar nos arquivos dos PRs abertos daqui.
   - Responsável aprovou o texto novo de H-P3-2 e H-P3-7 (login da gestão, PR 467). PR 467 e 473 na 2ª rodada do revisor.
     Depois do 473: PR novo `fix/funcionario-financeiro-contador` (financeiro com código; contador sem benefícios).
+- **27/12, tarde (vale sobre os itens abaixo):**
+  - JUNTADOS: 469 (P3 site/apps), 477 (5 testes frágeis), 478 (0135 reserva solta no "falhou"), 475 (telas
+    mesa/bancada/ícone do app/TV com todas as senhas, H90-H99). 468 aprovado com auto-merge (juntando main de novo);
+    470 pronto, entra depois do 468; 481 (T2b senha do dia) no revisor; 467 e 473 em correção.
+  - **G3 (trava do estoque):** plano em `cerebro/frentes/plano-g3-trava-estoque.md` (6 PRs). PR1 "recusa cedo" em
+    construção (`fix/estoque-recusa-cedo`). Nunca recusa cedo/espera curta na confirmação do Pix (vira devolução).
+  - Rodando também: P3 parte A baixos (`fix/portao3-parte-a-baixos`), painel do caixa em lote (G4).
+  - **Pedidos do responsável em aberto:** Opus 5.6 para revisor e partes críticas (proposta; ele pediu 5.6 na faxina
+    — falta confirmar a divisão geral). **Faxina do código** em OUTRO chat (quando ele pedir "novo chat para a
+    faxina": entregar bloco com lista de PRs abertos a não tocar). Skills do Matt Pocock analisadas: não instalar;
+    aproveitar ideias (lugares mais mexidos no git, teste da remoção, cheiros de Fowler, trocar em etapas) + testes
+    que fotografam o comportamento antes + ferramentas de código morto/repetido (knip, jscpd). migrate-to-shoehorn
+    só limpa tipos em testes (valor moderado, opcional).
+  - Página: obras S12 e E29 retiradas (prontas); perguntas respondidas retiradas. Aberta: piloto ou totem direto
+    (responsável vai responder depois).
 - **27/12, manhã (vale sobre os itens abaixo):**
   - **Pesquisa de compra do totem entregue** (PDF e HTML): `cerebro/frentes/totens-pesquisa/compra-do-totem/` e
     `reports/Qual totem comprar para a loja.md`. Principal: Elgin MK 21.5 Windows (46TKW2100200, R$ 10.284,78 KaBuM);
@@ -23,6 +59,23 @@ Atualizado em: 24/12/2026
   - JUNTADO 480 (main estava vermelha: build do totem sem `@aws-sdk/client-s3`, `exceljs` externo no totem).
   - PR 478 (0135) APROVADO, juntando main. PR 468 em 2ª rodada do revisor + juntando main. PR 470 pronto (espera 468).
     PR 469 APROVADO, faltam 2 REVOKE. PR 477 (testes frágeis + clube-comanda:836). PR 475 (telas mesa/bancada/ícone).
+- **27/12, madrugada (vale sobre os itens abaixo):**
+  - JUNTADOS: 443 (T2a pagar antes do preparo, 4ª rodada APROVADO), 464 (mesa do QR), 465 (P3 infra; SHAs das
+    ações conferidos por mim com `git ls-remote`), 458 (T5 porta do cartão).
+  - **Decisões do responsável (26/12):** sem taxa de serviço na empresa; bancada entra na grade da mesa do totem;
+    símbolo do app (ícone) nas senhas da TV dos pedidos do app (H96); regras do login da gestão (H-P3-1..8) APROVADAS;
+    tetos do orçamento 5/30 APROVADOS; Wi-Fi aberto confirmado. **Quer passo a passo com links quando eu pedir para
+    refazer o kit de recuperação.**
+  - **PRs abertos e estado:** 475 (telas da mesa + bancada + ícone do app, CI); T2b senha (abrindo PR após juntar
+    main); 468 (pago só pelo provedor, revisor APROVADO; corrigindo MÉDIO da fila + adaptando ao totem) → depois 470
+    (dados pessoais, revisor APROVADO, pronto, espera o 468); 469 (site/apps, REPROVADO: limpeza do resumo do IP em
+    2 h, sal por hora, teste de concorrência, skill publicar); 467 (gestão, REPROVADO: ALTO fusível por IP derruba a
+    loja no Wi-Fi → contar por sessão; cookie de aparelho ligado às pessoas, migração 0130, base do "aparelho pelo QR
+    do sócio"); 473 (2º fator fin/contador, REPROVADO leve: teste do cargo ativo, mensagens); `fix/totem-reserva-falhou`
+    (0135, reserva solta no "falhou" + H56); `fix/testes-frageis-2` (4 testes).
+  - **Pergunta aberta na página:** liberar a conta de funcionário para financeiro/contador com o código do celular.
+  - Depois do 468: começar T3b-2 e T2c (plano em `cerebro/frentes/totens-plano-t3b2-t2c.md`).
+  - PG local reiniciado (max_locks 256 ativo). Máquina reiniciou uma vez; agentes retomados.
 - **26/12, noite 3 (vale sobre os itens abaixo):**
   - JUNTADO 458 (T5 porta do cartão presencial + simulador, 0125); H80-H87 APROVADAS (PR 471).
   - **PR 464 (mesa do QR):** revisor APROVADO na 3ª rodada; falta só texto B7 ("2 IPs bastam") e anotar Wi-Fi aberto
@@ -33,6 +86,18 @@ Atualizado em: 24/12/2026
     hipóteses H90+ na 0066); banco (coluna no pedido + validação) depois do PR 443.
   - PR 443 (T2a): construtor corrigindo a 2ª rodada em `/home/user/wt-t2a`; depois 3ª rodada curta.
   - Rodando também: P3 gestão, P3 reforços, P3 pago só pelo provedor, P3 papel da loja.
+- **26/12, noite 4 (vale sobre os itens abaixo):**
+  - **PR 443 (T2a):** 3ª rodada REPROVADO só por 1 MÉDIO: cobrança do totem com `expira_em` de 1 ano + reserva
+    renovável → estoque preso. Correção pedida: (a) reservar só no pedido da transação; (b) `expira_em <= criado_em +
+    16 min`; BAIXO: INSERT por coluna em pedido_rodada/pedido_item sem horários. Depois 4ª rodada curta.
+  - **P3 (PRs abertos):** 465 infra (revisor APROVADO; corrigindo M1 aviso de kit incompleto, B1, B4; SHAs das ações
+    NÃO verificados contra as tags → se não houver como, voltar para `@v4`); 469 site/apps (renumerando 0132→0134;
+    tetos 5/30 por hora APROVADOS pelo responsável; depois revisor); 468 pago só pelo provedor (0132, revisor rodando);
+    470 papel da loja estreito (0133, revisor rodando). Ordem de merge: 443 → 468 → 470 (todos mexem em
+    loja-pagamento.ts). P3 gestão (0130) ainda construindo.
+  - Testes frágeis em `fix/testes-frageis-2`: fotos-api:273 (hash parece CPF), entregas-p4.spec:299 (aviso a mais),
+    loja-acompanhar.spec:693 (corrida do Sair), conexao.teste:114 (pool, PR 454).
+  - Página: sem perguntas abertas.
 - **26/12, noite 2 (vale sobre os itens abaixo):**
   - JUNTADOS: 448 (devoluções), 459 (testes frágeis, inclusive estoque-recebimento:548), 461 (filas sem fome, revisor
     APROVADO; baixos 2-4 anotados no PR), 462 (teste de carga), 463 (cérebro).

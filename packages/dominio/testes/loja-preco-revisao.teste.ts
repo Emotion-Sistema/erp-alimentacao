@@ -113,7 +113,7 @@ async function convenioComConta(mudar: Record<string, unknown> = {}) {
   await ligarContaAoConvenio(db, r.segredo, { cpf });
   const pedido = (await sql<{ id: number; codigo: string }>`SELECT id, codigo FROM cliente_convenio_pedido WHERE conta_id = ${contaId} AND pessoa_id IS NOT NULL`.execute(db)).rows[0]!;
   await decidirPedidoDeVinculo(db, dono, { pedidoId: pedido.id, aprovar: true, codigo: pedido.codigo });
-  return { convenioId, pessoaId, contaId };
+  return { convenioId, pessoaId, contaId, segredo: r.segredo };
 }
 type Conta = Awaited<ReturnType<typeof convenioComConta>>;
 const precoJson = (u: number) => JSON.stringify({ ok: true, canal: "delivery", unitarioCentavos: u, baseCentavos: u, tamanho: null, adicionais: [], combo: [] });
@@ -209,7 +209,7 @@ describe("revisão da 0060, achado 1: a loja não troca os itens depois da fatur
     await pagarPedidoOnline(
       loja,
       { chave, receber: "retirada", itens: [{ produtoId: prato.id, quantidade: 1 }, { produtoId: suco.id, quantidade: 1 }], forma: "pix", totalVistoCentavos: 3000, aPagarVistoCentavos: 1000 },
-      { contaId: c.contaId },
+      { contaId: c.contaId, segredoDaConta: c.segredo },
       pix,
     );
     const x = (

@@ -500,8 +500,19 @@ export type EntregaDaRodada = { modo: ModoDeReceber; entregue: boolean; entregue
  * retiradas esperadas (as partes com item valendo) marcadas Entregue.
  */
 export async function entregasDoPedido(db: Banco, pedidoId: number): Promise<Map<number, EntregaDaRodada>> {
-  const r = await sql<{ id: number; modo: ModoDeReceber | null; marcada_em: Date | null; marcada_por: string | null; areas: string[] | null; partes: string[] | null; entregues: string[] | null; ultima_em: Date | null; ultima_por: string | null }>`
-    SELECT ro.id,
+  return (await entregasDasRodadas(db, sql`ro.pedido_id = ${pedidoId}`)).get(pedidoId) ?? new Map();
+}
+
+/** O mesmo de `entregasDoPedido` para vários pedidos numa consulta só (o painel do caixa, G4): pedido -> rodada -> entrega. */
+export async function entregasDosPedidos(db: Banco, pedidoIds: readonly number[]): Promise<Map<number, Map<number, EntregaDaRodada>>> {
+  if (pedidoIds.length === 0) return new Map();
+  return entregasDasRodadas(db, sql`ro.pedido_id = ANY(${[...pedidoIds]}::int[])`);
+}
+
+/** A consulta e a regra das entregas, uma só para um pedido e para vários (só o filtro dos pedidos muda). */
+async function entregasDasRodadas(db: Banco, filtro: ReturnType<typeof sql>): Promise<Map<number, Map<number, EntregaDaRodada>>> {
+  const r = await sql<{ pedido_id: number; id: number; modo: ModoDeReceber | null; marcada_em: Date | null; marcada_por: string | null; areas: string[] | null; partes: string[] | null; entregues: string[] | null; ultima_em: Date | null; ultima_por: string | null }>`
+    SELECT ro.pedido_id, ro.id,
       (SELECT m.modo FROM pedido_rodada_receber m WHERE m.rodada_id = ro.id ORDER BY m.id DESC LIMIT 1) AS modo,
       pe.em AS marcada_em, pu.nome AS marcada_por,
       (SELECT array_agg(DISTINCT tp.area) FROM producao_ticket t JOIN tipo_producao tp ON tp.id = t.tipo_producao_id
@@ -517,15 +528,17 @@ export async function entregasDoPedido(db: Banco, pedidoId: number): Promise<Map
     LEFT JOIN LATERAL (SELECT e.em, e.por FROM retirada rt JOIN retirada_evento e ON e.retirada_id = rt.id AND e.tipo = 'entregue'
                        WHERE rt.rodada_id = ro.id ORDER BY e.id DESC LIMIT 1) ue ON true
     LEFT JOIN usuario uu ON uu.id = ue.por
-    WHERE ro.pedido_id = ${pedidoId} AND ro.estado = 'enviada'`.execute(db);
-  const saida = new Map<number, EntregaDaRodada>();
+    WHERE ${filtro} AND ro.estado = 'enviada'`.execute(db);
+  const saida = new Map<number, Map<number, EntregaDaRodada>>();
   for (const x of r.rows) {
     const modo = x.modo ?? "junto";
     const areas = x.areas ?? [];
     const entregues = new Set(x.entregues ?? []);
     const pelasRetiradas = areas.length > 0 && (entregues.has("tudo") || (modo === "partes" && areas.every((a) => entregues.has(a))));
     const entregue = x.marcada_em !== null || pelasRetiradas;
-    saida.set(x.id, {
+    let doPedido = saida.get(x.pedido_id);
+    if (!doPedido) saida.set(x.pedido_id, (doPedido = new Map()));
+    doPedido.set(x.id, {
       modo,
       entregue,
       entregueEm: (x.marcada_em ?? (pelasRetiradas ? x.ultima_em : null))?.toISOString() ?? null,
