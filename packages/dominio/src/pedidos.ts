@@ -15,6 +15,7 @@ import { type AreaEstoque } from "./cadastros";
 import { ErroDeRegra } from "./erros";
 import { auditar } from "./auditoria";
 import { transacaoNaFilaDoEnvio } from "./fila-do-envio";
+import { esperaDoEstoqueEstourou, esperaDoEstoqueMs, traduzirEsperaDoEstoque } from "./estoque-espera";
 import { consumirNaTransacao, motorDoEstoque, quantoHaParaVenda, type ItemDoConsumo } from "./estoque";
 import { q4DaFracao, textoQ4 } from "./estoque-comum";
 import { fotoParaVenda } from "./estoque-reserva-saldo";
@@ -440,6 +441,9 @@ export async function enviarRodada(
   try {
     return await enviarNaTransacao(opcoes.filaDoEnvio ?? db, quem, d, liberadoPor);
   } catch (e) {
+    // A trava do estoque passou da espera máxima (55P03): a transação inteira voltou. Só aqui, fora da transação, vira a
+    // recusa "Toque em Enviar de novo" (decisão 0027, "espera máxima do estoque").
+    if (esperaDoEstoqueEstourou(e)) throw traduzirEsperaDoEstoque(e, "enviar");
     // Falta de insumo fica rastreável (RC-01 critério 7): a recusa vai para a auditoria.
     if (e instanceof ErroDeRegra && e.dados?.recusaPorFalta === true)
       // Se a auditoria falhar, quem lança ainda vê o motivo da recusa.
@@ -544,9 +548,11 @@ async function enviarNaTransacao(
   d: z.infer<typeof esquemaEnviar>,
   liberadoPor: { id: number; nome: string; cargo: string } | null,
 ): Promise<ResultadoDoEnvio> {
-  // Só o envio da comanda recusa cedo, sem travar, quando não há saldo (decisão 0027, "recusa cedo do estoque"). A conexão
-  // vem da fila do envio quando há (sem conexão livre em 5 s: "Muitos pedidos ao mesmo tempo", nada gravado).
-  return transacaoNaFilaDoEnvio(db, "enviar", (trx) => enviarRodadaNaTrx(trx, quem, d, liberadoPor, { recusarSemTravar: true }));
+  // Só o envio da comanda recusa cedo, sem travar, quando não há saldo (decisão 0027, "recusa cedo do estoque"), e espera
+  // a trava do estoque no máximo ERP_ESPERA_ESTOQUE_MS ("espera máxima do estoque"; lida antes de abrir a transação). A
+  // conexão vem da fila do envio quando há (sem conexão livre em 5 s: "Muitos pedidos ao mesmo tempo", nada gravado).
+  const esperaMaximaDoEstoqueMs = esperaDoEstoqueMs();
+  return transacaoNaFilaDoEnvio(db, "enviar", (trx) => enviarRodadaNaTrx(trx, quem, d, liberadoPor, { recusarSemTravar: true, esperaMaximaDoEstoqueMs }));
 }
 
 export type DadosDoEnvio = z.infer<typeof esquemaEnviar>;
@@ -557,13 +563,16 @@ export type DadosDoEnvio = z.infer<typeof esquemaEnviar>;
  * `recusarSemTravar` (só o envio da comanda liga): sem saldo, recusa antes de esperar a trava do estoque. Nunca vale
  * com liberação do supervisor nem com reserva própria da rodada; a confirmação do pagamento online NÃO liga (ali uma
  * recusa vira devolução do dinheiro de um pedido já pago).
+ * `esperaMaximaDoEstoqueMs` (só o envio da comanda liga): espera a trava dos itens do estoque no máximo isso; passou, sai o
+ * erro 55P03 cru (a transação inteira volta) e só `enviarRodada` o traduz. A confirmação do pagamento online e o "Pagar"
+ * NÃO ligam (esperam a trava como sempre).
  */
 export async function enviarRodadaNaTrx(
   trx: Banco,
   quem: Ator & { unidadeId: number },
   d: DadosDoEnvio,
   liberadoPor: { id: number; nome: string; cargo: string } | null,
-  opcoes: { recusarSemTravar?: boolean } = {},
+  opcoes: { recusarSemTravar?: boolean; esperaMaximaDoEstoqueMs?: number } = {},
 ): Promise<ResultadoDoEnvio> {
   {
     const p = await travarPedido(trx, quem, d.pedidoId).catch(async (e: unknown) => {
@@ -635,6 +644,9 @@ export async function enviarRodadaNaTrx(
           permitirFalta: liberadoPor !== null,
           // Recusa cedo só sem liberação e sem reserva própria (a reserva já segura o saldo desta rodada).
           recusarSemTravar: opcoes.recusarSemTravar === true && liberadoPor === null && !reserva,
+          // Espera máxima pela trava (decisão 0027, "espera máxima do estoque"): vale também com liberação e com reserva
+          // própria, porque quem envia aqui é o atendente, que toca de novo; a confirmação do Pix nunca passa isto.
+          ...(opcoes.esperaMaximaDoEstoqueMs === undefined ? {} : { esperaMaximaMs: opcoes.esperaMaximaDoEstoqueMs }),
           // Delivery sem reserva própria (expirou, ou pagamento na entrega): a margem vale aqui também.
           reservas: { exceto: reserva?.id ?? null, margemOnline: p.canal === "delivery" && !reserva },
         });

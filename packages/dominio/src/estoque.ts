@@ -184,6 +184,22 @@ async function travarItens(trx: Trx, ids: readonly number[]): Promise<Map<number
 }
 
 /**
+ * Trava os itens esperando NO MÁXIMO `ms` (decisão 0027, "espera máxima do estoque"; plano G3, PR 3). O `lock_timeout`
+ * vale só nesta instrução: guarda o valor de antes, liga com `set_config(..., true)` (o mesmo que SET LOCAL: some no fim da
+ * transação, nunca passa para a próxima transação da conexão) e devolve o de antes logo depois da trava, para as outras
+ * travas da mesma transação (reposição, gatilhos do Clube) esperarem como sempre. Passou do tempo: o PostgreSQL desiste com
+ * 55P03 e a transação está perdida (volta inteira; o SET LOCAL também). O erro sai cru: só a função de fora traduz.
+ */
+async function travarItensComEspera(trx: Trx, ids: readonly number[], ms: number): Promise<Map<number, ItemTravado>> {
+  const antes = (await sql<{ antes: string }>`SELECT current_setting('lock_timeout') AS antes`.execute(trx)).rows[0]!.antes;
+  await sql`SELECT set_config('lock_timeout', ${`${ms}ms`}, true)`.execute(trx);
+  const itens = await travarItens(trx, ids);
+  // Sem finally: depois de um erro a transação não aceita mais nada (e o ROLLBACK já desfaz o SET LOCAL).
+  await sql`SELECT set_config('lock_timeout', ${antes}, true)`.execute(trx);
+  return itens;
+}
+
+/**
  * Lê os itens SEM travar (a conferência cedo do saldo, decisão 0027 parte "recusa cedo"): não espera quem está com a
  * trava. O que vem daqui serve só para recusar cedo; a baixa sempre confere de novo com a trava.
  */
@@ -997,6 +1013,12 @@ export type DadosDoConsumo = {
    */
   recusarSemTravar?: boolean;
   /**
+   * Espera máxima pela trava dos itens, em ms (decisão 0027, "espera máxima do estoque"): o `lock_timeout` só em volta de
+   * `travarItens`. Passou: erro 55P03 cru (a transação inteira volta); quem chama de fora traduz. Só o envio da comanda
+   * liga (ERP_ESPERA_ESTOQUE_MS); NUNCA a confirmação do pagamento online nem o "Pagar" da loja e do totem.
+   */
+  esperaMaximaMs?: number;
+  /**
    * A mensagem de "sem saldo" diz quanto há (padrão). Falso para quem não é da gestão (contagem
    * cega): diz só o que falta e quanto precisa.
    */
@@ -1025,6 +1047,7 @@ const esquemaDoConsumo = z
       autorId: id("Autor do consumo inválido."),
       permitirFalta: z.boolean().optional(),
       recusarSemTravar: z.boolean().optional(),
+      esperaMaximaMs: z.number({ error: "Espera do estoque inválida." }).int("Espera do estoque inválida.").min(1, "Espera do estoque inválida.").max(60_000, "Espera do estoque inválida.").optional(),
       mostrarSaldo: z.boolean().optional(),
       reservas: z.object({ exceto: z.number().int().positive().nullable(), margemOnline: z.boolean().optional() }, { error: "Reservas do consumo inválidas." }).strict().optional(),
       chave,
@@ -1075,7 +1098,7 @@ export async function consumirNaTransacao(trx: Trx, dados: DadosDoConsumo): Prom
   if (ja) return { ...ja, ...(await resumoDoConsumo(trx, ja.movimentoId)) };
   const ids = await garantirItens(trx, d.itens);
   if (d.recusarSemTravar && !d.permitirFalta) await recusarSemTravar(trx, d, ids, exatas);
-  const itens = await travarItens(trx, ids);
+  const itens = d.esperaMaximaMs === undefined ? await travarItens(trx, ids) : await travarItensComEspera(trx, ids, d.esperaMaximaMs);
   const mov = await novoMovimento(trx, {
     tipo: "consumo",
     autorId: d.autorId,

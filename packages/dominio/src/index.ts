@@ -1,6 +1,7 @@
 export * from "./permissoes";
 export * from "./erros";
 export * from "./fila-do-envio";
+export * from "./estoque-espera";
 export * from "./auditoria";
 export * from "./senha";
 export * from "./sessao";
