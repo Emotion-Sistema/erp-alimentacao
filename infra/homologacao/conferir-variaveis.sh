@@ -44,6 +44,21 @@ for v in ERP_WEB_PUSH_CHAVE_PRIVADA:43 ERP_WEB_PUSH_CHAVE_PUBLICA:87; do
 done
 grep -q 'chaves_web_push >> "$RAIZ/segredos/erp.env"' "$AQUI/preparar-servidor.sh" || falta "ERP_WEB_PUSH_CHAVE_*: o preparar-servidor.sh não cria"
 
+# 1a. Servidor novo: roda de verdade o pedaço dos segredos do preparar-servidor.sh numa pasta vazia (só escreve o erp.env). Tudo
+#     o que os compose exigem e o par do Web Push já saem no arquivo inicial. De novo, num servidor já preparado: não troca nada.
+sed -n '/^passo "Segredos do servidor/,/^dominio=/p' "$AQUI/preparar-servidor.sh" > "$TEMP/segredos-do-preparo.sh"
+mkdir -p "$TEMP/servidor-novo"
+preparo() { (set -euo pipefail; passo() { :; }; export RAIZ="$TEMP/servidor-novo" ERP_IP=203.0.113.9; . "$TEMP/segredos-do-preparo.sh"); }
+preparo || falta "o pedaço dos segredos do preparar-servidor.sh parou num servidor novo"
+do_novo="$TEMP/servidor-novo/segredos/erp.env"
+for v in $(exigidas "$AQUI/compose.yml") ERP_WEB_PUSH_CHAVE_PRIVADA ERP_WEB_PUSH_CHAVE_PUBLICA; do
+  [ "$(grep -cE "^$v=.+" "$do_novo")" = 1 ] || falta "$v: o preparar-servidor.sh não cria (ou cria mais de uma vez) num servidor novo"
+done
+[ "$(stat -c %a "$do_novo")" = 600 ] || falta "o erp.env do servidor novo ficou sem a permissão 600"
+antes_do_segundo="$(sha256sum "$do_novo")"
+preparo || falta "o pedaço dos segredos do preparar-servidor.sh parou num servidor já preparado"
+[ "$(sha256sum "$do_novo")" = "$antes_do_segundo" ] || falta "o preparar-servidor.sh trocou segredo de um servidor já preparado"
+
 # 1b. O kit de recuperação (revisão do PR 363, item 3; Portão 3, M3): leva as chaves dos segredos, do Clube e da entrega e o
 #     par do Web Push; colado num servidor novo (que o preparo criou com chaves novas), deixa todas iguais às do original e
 #     não mexe em mais nada. Toda variável do erp.env que o atualizar.sh e o preparar-servidor.sh criam está no kit ou na
