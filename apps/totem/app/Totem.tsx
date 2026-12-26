@@ -714,16 +714,22 @@ export function Totem() {
     },
     porConfirmar,
     souEu: () => {
+      const vez = vezRef.current;
+      // O pedido foi zerado (ou a conta saiu) antes da resposta: ela não vale mais para quem estiver na tela agora.
+      const passou = () => vezRef.current !== vez || porConfirmarRef.current === null;
       fonte
         .confirmarConta()
         .then((s) => {
+          if (passou()) return;
           if (s.estado === "conectado") assumirConta(s);
           else {
             desconectar("nao_sou_eu");
             setToast("A conexão não vale mais. Toque em Tenho o app de novo.");
           }
         })
-        .catch(() => setToast("Não conseguimos confirmar agora. Tente de novo."));
+        .catch(() => {
+          if (!passou()) setToast("Não conseguimos confirmar agora. Tente de novo.");
+        });
     },
     naoSouEu: () => {
       desconectar("nao_sou_eu");

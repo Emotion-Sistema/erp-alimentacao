@@ -62,7 +62,7 @@ produtos e preços de exemplo do protótipo, alérgenos de exemplo, Pix que "pag
 `semmesas` simula a unidade sem mesas nem bancada. `?fonte=servidor` abre as telas com a fonte real (os testes
 `servidor-*.spec.ts` imitam as respostas). Conta do app: o QR de exemplo "conecta" sozinho em 6 s como Ana, 320 pontos;
 `?simular=appvence` (ninguém conecta: o QR vence em 2 min), `semclube` (sem pontos) e `celularsai` (o celular desconecta 20 s
-depois), `qrperdido` (o celular conecta sem a tela ver; ao pedir outro QR, a tela assume a conta).
+depois), `qrperdido` (o celular conecta sem a tela ver; ao pedir outro QR, a tela assume a conta), `soueulento` (o "Sou eu" demora 5 s).
 
 A fonte real (T2a) já existe (veja acima); falta a **T2b** (senha diária) e ligar as telas a ela.
 
