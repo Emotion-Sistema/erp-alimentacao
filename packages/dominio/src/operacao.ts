@@ -336,14 +336,32 @@ export async function alertarOperacao(
 }
 
 /**
+ * O worker desistiu de um registro da fila interna com dados inválidos (financeiro ou fiscal). Cada registro alerta, com o seu
+ * número, até 3 por pessoa a cada `repetirHoras`: um ou dois são casos soltos e precisam aparecer; o terceiro já mostra que o
+ * problema se repete, e daí para a frente seria uma enxurrada (um por venda). Todos ficam em `outbox_tratado`, "falhou".
+ */
+export const REGISTROS_INVALIDOS_EM_SEGUIDA = 3;
+export function alertarRegistroInvalido(trx: Banco, a: { tipo: "operacao.evento_financeiro" | "operacao.evento_fiscal"; oQue: string; eventoId: string }): Promise<number> {
+  return alertarOperacaoAvulsa(trx, {
+    tipo: a.tipo,
+    prioridade: "urgente",
+    texto: `${a.oQue}: o registro interno ${a.eventoId} veio com dados inválidos. Pode haver outros. Chame o suporte.`,
+    dados: { eventoId: a.eventoId },
+    ateEmSeguida: REGISTROS_INVALIDOS_EM_SEGUIDA,
+  });
+}
+
+/**
  * Um alerta da operação que nasce fora do vigia (ex.: o worker dos avisos no celular, quando o servidor de push recusa a
  * chave deste servidor sem a prova de que ela funciona; decisão 0071). As mesmas pessoas (sócios, gerente geral, administrador e programador, uma
  * vez cada) e sem repetir antes de `repetirHoras`. Não tem "voltou ao normal" (o vigia não sabe dele). Devolve quantas
  * pessoas foram alertadas agora.
+ * `ateEmSeguida` (padrão 1): quantos alertas deste tipo cada pessoa recebe dentro de `repetirHoras`. Para o tipo em que cada
+ * alerta é um fato diferente (um registro que se perdeu), o segundo não pode ficar calado pelo primeiro.
  */
 export async function alertarOperacaoAvulsa(
   db: Banco,
-  a: { tipo: `operacao.${string}`; texto: string; prioridade: Prioridade; dados?: Record<string, unknown> },
+  a: { tipo: `operacao.${string}`; texto: string; prioridade: Prioridade; dados?: Record<string, unknown>; ateEmSeguida?: number },
   limites: LimitesDaOperacao = LIMITES_DA_OPERACAO,
 ): Promise<number> {
   let alertadas = 0;
@@ -354,8 +372,8 @@ export async function alertarOperacaoAvulsa(
       await sql<{ usuario: number; unidade: number }>`
         SELECT up.usuario_id AS usuario, min(up.unidade_id) AS unidade FROM usuario_perfil up
         WHERE up.removido_em IS NULL AND up.perfil_codigo = ANY(${sql.val([...CARGOS_DA_OPERACAO])}::text[])
-          AND NOT EXISTS (SELECT 1 FROM aviso x WHERE x.para_usuario_id = up.usuario_id AND x.tipo = ${a.tipo}
-                            AND x.criado_em > clock_timestamp() - make_interval(hours => ${limites.repetirHoras}))
+          AND (SELECT count(*) FROM aviso x WHERE x.para_usuario_id = up.usuario_id AND x.tipo = ${a.tipo}
+                 AND x.criado_em > clock_timestamp() - make_interval(hours => ${limites.repetirHoras})) < ${a.ateEmSeguida ?? 1}
         GROUP BY up.usuario_id ORDER BY up.usuario_id`.execute(trx)
     ).rows;
     for (const { usuario, unidade } of pessoas) {

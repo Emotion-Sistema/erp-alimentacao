@@ -54,7 +54,7 @@ import {
   type BuscadorDeCep,
   type EnviadorDeCodigo,
 } from "@erp/dominio";
-import { conferirOrigem, corpoJson, ipDe, ipLargoDe, json, respostaDeErro } from "./http";
+import { conferirOrigem, corpoJson, ipDe, ipLargoDe, json, lerCookie, respostaDeErro } from "./http";
 
 const PREFIXO = process.env.NODE_ENV === "production" ? "__Host-" : "";
 export const COOKIE_CLIENTE = `${PREFIXO}erp_cliente`;
@@ -78,13 +78,6 @@ export function usarEnviador(fn: () => EnviadorDeCodigo | null) {
 /** O aparelho que pediu o código de entrada (segredo curto; no banco, só o resumo junto do código). */
 export const COOKIE_DO_CODIGO = `${PREFIXO}erp_cliente_codigo`;
 
-function lerCookie(req: Request, cookie: string): string | null {
-  for (const parte of (req.headers.get("cookie") ?? "").split(";")) {
-    const [nome, ...valor] = parte.trim().split("=");
-    if (nome === cookie) return valor.join("=") || null;
-  }
-  return null;
-}
 export const lerCookieDoCliente = (req: Request) => lerCookie(req, COOKIE_CLIENTE);
 
 const seguro = () => (process.env.NODE_ENV === "production" ? "; Secure" : "");
@@ -159,14 +152,8 @@ export async function verConta(req: Request): Promise<Response> {
   }
 }
 
-const ACOES = [
-  "codigo", "entrar", "dados", "guardar", "sair", "sair-de-todos", "apagar", "funcionario", "funcionario-desligar", "convenio",
-  "convenio-desligar", "acompanhar", "pedir-de-novo", "clube-entrar", "clube-endereco", "clube-alergias", "clube-ofertas",
-  "clube-sair", "clube-cortesia", "clube-codigo", "cep", "copia", "clube-ofertas-ligar", "clube-ofertas-parar", "clube-ofertas-conferir",
-  "totem-previa", "totem-conectar", "totem-ver", "totem-sair",
-] as const;
-type AcaoDaConta = (typeof ACOES)[number];
-const GRUPO: Record<AcaoDaConta, Grupo> = {
+/** As ações que existem e o limite de cada uma: ação nova entra aqui (o `switch` de agirNaConta cobra o resto). */
+const GRUPO = {
   codigo: "codigo",
   entrar: "entrar",
   dados: "mexer",
@@ -204,20 +191,22 @@ const GRUPO: Record<AcaoDaConta, Grupo> = {
   "totem-conectar": "totem",
   "totem-ver": "totemVer",
   "totem-sair": "totem",
-};
+} as const satisfies Record<string, Grupo>;
+type AcaoDaConta = keyof typeof GRUPO;
+/** Só as chaves escritas acima: palavra interna da linguagem ("toString") não é ação. */
+const ehAcao = (acao: string): acao is AcaoDaConta => Object.hasOwn(GRUPO, acao);
 
 /** POST /api/loja/conta/<ação>. */
 export async function agirNaConta(req: Request, { params }: { params: Promise<{ acao: string }> }): Promise<Response> {
   try {
     const { acao } = await params;
-    if (!(ACOES as readonly string[]).includes(acao)) throw new ErroDeRegra("nao_encontrado", "Não encontrado.");
-    const a = acao as AcaoDaConta;
+    if (!ehAcao(acao)) throw new ErroDeRegra("nao_encontrado", "Não encontrado.");
     conferirOrigem(req, { exigir: true });
     const db = obterBanco();
     const segredo = lerCookieDoCliente(req);
     const corpo = await corpoJson(req, CORPO_MAXIMO);
-    await limitar(db, GRUPO[a], req, { segredo, corpo });
-    switch (a) {
+    await limitar(db, GRUPO[acao], req, { segredo, corpo });
+    switch (acao) {
       case "codigo": {
         // O aparelho que pediu o código ganha um cookie curto: digitar o código nele tem um limite só seu (decisão 0053).
         // Os tetos do envio (B5) só contam quando o e-mail sai: depois de validar o corpo e dos tetos de cada e-mail.

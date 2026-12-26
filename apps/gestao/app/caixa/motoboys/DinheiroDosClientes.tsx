@@ -25,7 +25,7 @@ import {
 import { chamar } from "../../chamar";
 import { AreaDeTexto, BotaoExemplos, Campo, Selecao } from "../../Campo";
 import { horaNaLoja } from "../../formatar";
-import { usarOrdemDasLeituras } from "../../usar-ordem-das-leituras";
+import { usarOrdemDasLeituras } from "@erp/interface/usar-ordem-das-leituras";
 
 const A_CADA_MS = 10_000;
 const NOME_DA_FORMA_DO_CAIXA: Record<FormaDoCaixaNaEntrega, string> = { dinheiro: "Dinheiro", pix: "Pix", debito: "Cartão de débito", credito: "Cartão de crédito" };

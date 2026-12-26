@@ -60,8 +60,8 @@ import {
 import { pareceNumeroDeCartao, type ProvedorCartao } from "./cartao-provedor";
 import { sorteioDoSimulador } from "./simulador-devolucao";
 import { enviarRodadaNaTrx, inserirItem, reservarRodadaNaTrx, travarPedido } from "./pedidos";
-import { comLimite, ESPERA_DO_PROVEDOR_MS, tratarPagamentoPix } from "./pix";
-import { codigoDoErro, conferirCobrancaCriada, validadeDoPixEmMinutos, type PagamentoDoProvedor, type ProvedorDePagamento, type ProvedorPix } from "./pix-provedor";
+import { tratarPagamentoPix } from "./pix";
+import { codigoDoErro, comLimite, conferirCobrancaCriada, ESPERA_DO_PROVEDOR_MS, validadeDoPixEmMinutos, type PagamentoDoProvedor, type ProvedorDePagamento, type ProvedorPix } from "./pix-provedor";
 import { ProvedorPixSimulado } from "./pix-simulador";
 import { calcularPrecoDoItem } from "./preco-do-item";
 import type { EscolhaDoItem } from "./produtos-comum";
@@ -1198,6 +1198,10 @@ async function umDeCadaVez(pagamentoId: number, r: { falhas: number }, fazer: ()
   }
 }
 const mensagemDoErro = (erro: unknown) => (erro instanceof Error ? erro.message : String(erro)).slice(0, 300);
+/** Um pagamento por vez (`umDeCadaVez`); com o worker encerrando (`parar`), os que faltam nem começam: vão na próxima volta. */
+const umDeCadaVezAteParar = (r: { falhas: number }, parar: (() => boolean) | undefined) => async (pagamentoId: number, fazer: () => Promise<void>) => {
+  if (!parar?.()) await umDeCadaVez(pagamentoId, r, fazer);
+};
 
 /**
  * Conferência do worker (a cada 30 s): o Pix "gerando" há tempo demais vira "falhou"; o que está aguardando é consultado
@@ -1223,12 +1227,15 @@ export async function conferirPagamentosOnline(
     cartao?: ProvedorCartao | null;
     /** Por quanto tempo o cartão incerto continua consultado (padrão: PRAZO_DA_DUVIDA_MINUTOS). */
     prazoDaDuvidaMinutos?: number;
+    /** O worker está encerrando: para entre um pagamento e outro. */
+    parar?: () => boolean;
   } = {},
 ): Promise<{ pagos: number; expirados: number; falhas: number; semResposta: number; incertos: number }> {
   const r = { pagos: 0, expirados: 0, falhas: 0, semResposta: 0, incertos: 0 };
   const C = { ...CONFERENCIA_ONLINE, ...opcoes.conferencia };
   const espera = opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS;
   const cartao = opcoes.cartao ?? null;
+  const cada = umDeCadaVezAteParar(r, opcoes.parar);
   // As encerradas desta volta são escolhidas ANTES das abertas e consultadas por último: a que vencer nesta volta (já
   // consultada nela) só volta a ser perguntada na próxima. Só Pix: o cartão tem o caminho do "incerto", mais abaixo.
   const encerradas = pix
@@ -1251,7 +1258,7 @@ export async function conferirPagamentosOnline(
       AND (forma <> 'cartao' OR provedor = ${cartao?.nome ?? null}) ORDER BY id LIMIT ${C.porVolta}`.execute(db)
   ).rows;
   for (const x of presos)
-    await umDeCadaVez(x.id, r, async () => {
+    await cada(x.id, async () => {
       // Cartão preso em "gerando": a cobrança pode ter passado. Pergunta pela nossa referência. Sem confirmação nem recusa:
       // incerto (o pedido não é feito; o dinheiro continua vigiado).
       if (x.forma === "cartao") {
@@ -1279,7 +1286,7 @@ export async function conferirPagamentosOnline(
         ORDER BY coalesce(conferida_em, criado_em) LIMIT ${C.porVolta}`.execute(db)
     ).rows;
     for (const x of lista)
-      await umDeCadaVez(x.id, r, async () => {
+      await cada(x.id, async () => {
         const s = await conferirUmPagamentoOnline(db, x.id, prov, espera);
         if (s === "paga") r.pagos++;
         else if (s === "recusada") r.falhas++;
@@ -1304,7 +1311,7 @@ export async function conferirPagamentosOnline(
         ORDER BY coalesce(conferida_em, encerrado_em) LIMIT ${C.porVolta}`.execute(db)
     ).rows;
     for (const x of incertos)
-      await umDeCadaVez(x.id, r, async () => {
+      await cada(x.id, async () => {
         const s = await conferirUmPagamentoOnline(db, x.id, cartao, espera);
         if (s === "paga") r.pagos++;
         else if (s === "recusada") r.falhas++;
@@ -1314,7 +1321,7 @@ export async function conferirPagamentosOnline(
   }
   if (pix)
     for (const x of encerradas)
-      await umDeCadaVez(x.id, r, async () => {
+      await cada(x.id, async () => {
         try {
           const s = await conferirUmPagamentoOnline(db, x.id, pix, espera);
           if (s === "paga") r.pagos++;
@@ -1376,7 +1383,7 @@ export async function conferirPagamentoPedido(
 export async function conferirPagamentosPedidos(
   db: Banco,
   pix: ProvedorPix | null,
-  opcoes: { cartao?: ProvedorCartao | null; esperaDoProvedorMs?: number; porVolta?: number } = {},
+  opcoes: { cartao?: ProvedorCartao | null; esperaDoProvedorMs?: number; porVolta?: number; parar?: () => boolean } = {},
 ): Promise<{ conferidas: number; pagas: number; falhas: number; semProvedor: number; provedoresSemLigar: string[] }> {
   const nomes = [pix?.nome, opcoes.cartao?.nome].filter((n): n is string => typeof n === "string");
   await sql`UPDATE loja_pagamento SET conferir_pedido_em = NULL WHERE conferir_pedido_em IS NOT NULL
@@ -1393,8 +1400,9 @@ export async function conferirPagamentosPedidos(
   ).rows;
   // O erro de uma não derruba a volta, como na conferência normal (faxina, defeito 16): antes as pedidas depois dela
   // esperavam a volta seguinte, com o cliente olhando a tela.
+  const cada = umDeCadaVezAteParar(r, opcoes.parar);
   for (const x of lista)
-    await umDeCadaVez(x.id, r, async () => {
+    await cada(x.id, async () => {
       const s = await conferirPagamentoPedido(db, x.id, { pix, cartao: opcoes.cartao ?? null }, opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS);
       if (s === null) r.semProvedor++;
       else {

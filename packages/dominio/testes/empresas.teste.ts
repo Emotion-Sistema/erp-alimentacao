@@ -385,8 +385,8 @@ describe("registro do pedido", () => {
     await expect(comoOrcamento("SELECT empresa_orcamento_limpar()")).rejects.toThrow(NEGADO);
     const worker = readFileSync(new URL("../../../apps/worker/src/index.ts", import.meta.url), "utf8");
     expect(worker).toMatch(/limparTetoDoOrcamento\(db\)/);
-    expect(worker).toMatch(/setInterval\(voltaDoTetoDoOrcamento, TETO_DO_ORCAMENTO_A_CADA_MS\)/);
-    expect(worker).toMatch(/TETO_DO_ORCAMENTO_A_CADA_MS = 10 \* 60 \* 1000/);
+    // O intervalo de verdade, com o worker ligado, é conferido em apps/worker/testes/temporizadores.teste.ts (tetoDoOrcamento).
+    expect(worker).toMatch(/aCadaMs: 10 \* 60 \* 1000,\s+aoSubir: true,\s+aoFalhar: "falha na limpeza do teto do formulário Para empresas"/);
   });
 
   it("mudar os tetos deixa autor e horário (RC-17), e o histórico não se apaga", async () => {
