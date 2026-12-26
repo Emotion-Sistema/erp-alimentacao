@@ -36,10 +36,13 @@ Fatos (lidos no código antes de construir):
      resumo do segredo (SHA-256, sem chave) e **não a recebe** (o ensaio da homologação confere). Motivo: o totem vai precisar
      gerar o link, e a chave das entregas (que a loja e a gestão usam no código da entrega) não deve ir para o contêiner
      público do totem.
-   - **Partida:** a gestão confere a chave ao ligar (`conferirChaveDoAcompanhe`, em `instrumentation.ts`); sem ela, ou com
-     uma que não tem 32 bytes, fora dos testes e do desenvolvimento, a gestão não sobe e o registro diz qual falta (nunca o
-     valor). O compose exige a variável (`:?`). Nos testes e no desenvolvimento, uma chave de mentira do código; nos testes
-     de tela e do treino, um valor de teste no próprio arquivo de configuração.
+   - **Partida:** no ar, quem barra a falta é o compose: a variável é exigida (`${ERP_CHAVE_ACOMPANHE:?}`), e sem ela o
+     próprio "compose up" recusa a gestão com o nome da variável. A gestão também confere ao ligar
+     (`conferirChaveDoAcompanhe`, em `instrumentation.ts`): chave torta (sem 32 bytes em base64), não sobe; chave faltando
+     (fora dos testes e do desenvolvimento), erro claro no registro e nenhum link (nunca o valor da chave na mensagem). Não
+     recusar a partida pela chave faltando é de propósito: o ensaio do atualizador roda o código novo com o compose da versão
+     anterior (que ainda não tem a variável), e a volta de versão tem de subir. Nos testes e no desenvolvimento, uma chave de
+     mentira do código; nos testes de tela e do treino, um valor de teste no próprio arquivo de configuração.
    - Fora do kit de recuperação, de propósito: o servidor restaurado cria outra e só os links do dia deixam de abrir.
    - Quem tem a chave refaz o **mesmo** link a partir do sal: reimpressão do comprovante, reenvio à cozinha, a tela do totem
      perguntando de novo, dez pedidos de link ao mesmo tempo: sempre o mesmo, nunca dois. Uma cópia do banco sozinha não

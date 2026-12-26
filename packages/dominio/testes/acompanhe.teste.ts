@@ -326,15 +326,17 @@ describe("o vencimento (D8): 2 h depois do fim e no máximo até o fim do dia da
 });
 
 describe("a chave do link (ERP_CHAVE_ACOMPANHE, só no cofre)", () => {
-  it("de mentira só nos testes e no desenvolvimento; fora deles, sem a chave ou com uma torta, nula e a partida recusa com erro claro", () => {
+  it("de mentira só nos testes e no desenvolvimento; fora deles, sem a chave ou com uma torta, nula; torta recusa a partida, faltando dá a mensagem do registro", () => {
     const valor = randomBytes(32).toString("base64");
     expect(chaveDoAcompanhe({ NODE_ENV: "test" })).not.toBeNull();
+    expect(conferirChaveDoAcompanhe({ NODE_ENV: "test" })).toBeNull();
     expect(chaveDoAcompanhe({ ERP_AMBIENTE: "desenvolvimento" })).not.toBeNull();
     for (const env of [{ NODE_ENV: "production" }, { ERP_AMBIENTE: "homologacao" }, { ERP_AMBIENTE: "treino" }, { ERP_AMBIENTE: "producao", NODE_ENV: "test" }]) {
       expect(chaveDoAcompanhe(env), JSON.stringify(env)).toBeNull();
-      expect(() => conferirChaveDoAcompanhe(env)).toThrow(/ERP_CHAVE_ACOMPANHE vazia/);
+      // Faltando: a mensagem clara para o registro (o compose é quem exige no ar); torta: recusa a partida.
+      expect(conferirChaveDoAcompanhe(env)).toMatch(/ERP_CHAVE_ACOMPANHE vazia/);
       expect(() => conferirChaveDoAcompanhe({ ...env, ERP_CHAVE_ACOMPANHE: "curta" })).toThrow(/32 bytes em base64/);
-      expect(() => conferirChaveDoAcompanhe({ ...env, ERP_CHAVE_ACOMPANHE: valor })).not.toThrow();
+      expect(conferirChaveDoAcompanhe({ ...env, ERP_CHAVE_ACOMPANHE: valor })).toBeNull();
     }
     // A mensagem nunca leva o valor da chave.
     try {

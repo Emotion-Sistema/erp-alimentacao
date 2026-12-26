@@ -86,7 +86,7 @@ services:
       ERP_CHAVE_ENTREGA: ${ERP_CHAVE_ENTREGA:-}
       # O link do "Acompanhe" público (decisão 0076): a chave PRÓPRIA, só de quem DÁ o link (a gestão, no comprovante; o
       # totem, no PR 8). A loja só confere o resumo do segredo e NÃO a recebe. Gerada pelo atualizar.sh em segredos/erp.env;
-      # sem ela, a gestão não sobe (a mensagem diz qual falta).
+      # sem ela, o compose recusa a gestão (a mensagem diz qual falta).
       ERP_CHAVE_ACOMPANHE: ${ERP_CHAVE_ACOMPANHE:?}
       # Aviso no celular do motoboy (E29 parte 4, decisão 0073): só a chave PÚBLICA do Web Push (a mesma da loja; vai ao
       # navegador). A privada fica só no worker. Sem ela, o motoboy não liga o aviso com a tela apagada (o app continua tocando).
