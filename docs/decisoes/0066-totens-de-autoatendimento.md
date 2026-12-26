@@ -1000,7 +1000,12 @@ Hipóteses do PR (dentro do que D1 a D3 aprovaram; para o "ok" do responsável):
   adiado e fica no mesmo evento dos outros três adiados da rodada, com o nome depois deles na ordem alfabética
   (`loja_rodada_presente_confere`, `loja_rodada_so_com_pagamento`, `totem_rodada_sem_falta`, `ultima_trava_senha_do_balcao`);
   os três de antes só leem, e depois do UPDATE da rodada o envio não grava nada com gatilho adiado. Um teste recusa gatilho
-  adiado novo que venha depois. **Efeito**: com o contador preso por outra transação (um totem, um app ou outro balcão da
+  adiado novo que venha depois. **No totem e no app o nome não basta** (revisão do PR 624, B1): a ordem pelo nome só vale
+  dentro do mesmo evento, e na confirmação deles a rodada vira 'enviada' antes de a cobrança virar 'pago', então os adiados da
+  rodada rodam antes dos do Clube. Quem mantém o contador por último ali é a guarda "sem `loja_pedido`" do gatilho novo (ele
+  não toca no contador para o totem e o app), junto com essa ordem dos eventos. Sem a guarda, o totem com Clube pegaria o
+  contador antes do Clube e o app da mesma conta, o Clube antes do contador: impasse (40P01). Há teste com o totem da mesma
+  conta com pontos e teste de que a rodada enviada com a cobrança não paga não faz o contador andar. **Efeito**: com o contador preso por outra transação (um totem, um app ou outro balcão da
   mesma unidade no COMMIT), o envio do balcão espera esse COMMIT no seu próprio COMMIT, com a trava do estoque já pega; a
   medida do PR mostra o tamanho dessa espera. A mesa e o delivery continuam sem esperar.
 - **H159** O alerta do teto (H62) passa a falar da senha do dia em geral: "A senha do dia passou de 99.999 hoje. Os pedidos do

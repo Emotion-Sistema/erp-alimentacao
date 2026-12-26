@@ -16,7 +16,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import {
   abrirPedido,
   buscarPedidos,
@@ -100,7 +100,12 @@ beforeAll(async () => {
   await abrirSempre(db);
   lojaDb = await bancoDaLoja(db);
   totemDb = await bancoDoTotem(db);
-  for (let i = 0; i < 10; i++) gestao.push(await bancoDoPapel(db, "erp_app"));
+  // As permissões dos papéis (bancoDoPapel) e 10 conexões da gestão com 2 cada: o PostgreSQL das sessões é compartilhado e
+  // tem 100 conexões no total (com 4 cada, outra suíte rodando junto já esgotou o limite: "too many clients").
+  await (await bancoDoPapel(db, "erp_app")).destroy();
+  const doApp = new URL(urlDoBancoDeTeste());
+  doApp.searchParams.set("options", "-c role=erp_app -c plan_cache_mode=force_generic_plan");
+  for (let i = 0; i < 10; i++) gestao.push(criarBanco(doApp.href, 2));
   gerente = await atorDoCargo(db, "gerente_geral");
   atendente = await atorDoCargo(db, "atendente");
   unidade = atendente.unidadeId!;
@@ -291,6 +296,35 @@ describe("quem ganha (D1, D2; H154, H155, H157)", () => {
     expect(s.map((x) => x.pedido_id)).toEqual([b1.pedidoId, t.pedidoId, a.pedidoId, b2.pedidoId]);
     expect(s.map((x) => x.numero)).toEqual([antes + 1, antes + 2, antes + 3, antes + 4]);
     expect(await contadorDeHoje()).toBe(antes + 4);
+  }, 60_000);
+
+  it("B1: o totem e o app ganham pelo gatilho da COBRANÇA, não pelo da rodada: rodada enviada e cobrança não paga, o contador não anda", async () => {
+    // Na confirmação, a rodada vira 'enviada' ANTES de a cobrança virar 'pago' (loja-pagamento.ts), e os adiados disparam na
+    // ordem dos eventos: se o gatilho da rodada desse a senha ao totem, o contador viria antes do Clube (40P01 com o app da
+    // mesma conta; o teste com a conta está em totem-conta-pontos.teste.ts). Aqui, o gatilho da rodada disparado sozinho.
+    const t = await pedidoDoTotem(await novoTotem());
+    const a = await pedidoDoApp();
+    for (const x of [t, a]) {
+      const antes = await contadorDeHoje();
+      const dentro = await db
+        .transaction()
+        .execute(async (trx) => {
+          await sql`UPDATE pedido_rodada SET estado = 'enviada', enviada_por = ${atendente.usuarioId}, enviada_em = clock_timestamp() WHERE pedido_id = ${x.pedidoId}`.execute(trx);
+          await sql`SET CONSTRAINTS ultima_trava_senha_do_balcao IMMEDIATE`.execute(trx);
+          const r = (
+            await sql<{ senha: number | null; ultima: number | null; pago: boolean }>`SELECT (SELECT numero FROM pedido_senha WHERE pedido_id = ${x.pedidoId}) AS senha,
+              (SELECT c.ultima FROM pedido_senha_dia c JOIN unidade u ON u.id = c.unidade_id WHERE c.unidade_id = ${unidade} AND c.dia = (now() AT TIME ZONE u.fuso_horario)::date) AS ultima,
+              EXISTS (SELECT 1 FROM loja_pagamento lp WHERE lp.id = ${x.cobrancaId} AND lp.estado = 'pago') AS pago`.execute(trx)
+          ).rows[0]!;
+          throw new Error(JSON.stringify(r));
+        })
+        .catch((e: unknown) => JSON.parse((e as Error).message) as { senha: number | null; ultima: number | null; pago: boolean });
+      expect(dentro).toEqual({ senha: null, ultima: antes === 0 ? null : antes, pago: false });
+    }
+    // E a confirmação de verdade dá a senha uma vez, pelo gatilho da cobrança.
+    const antes = await contadorDeHoje();
+    for (const [i, x] of [t, a].entries()) expect((await tratar(await avisoDe(x), i)).resultados).toEqual(["pago"]);
+    expect((await senhas([t.pedidoId, a.pedidoId])).map((x) => x.numero)).toEqual([antes + 1, antes + 2]);
   }, 60_000);
 
   it("o pedido do balcão aberto ANTES da migração e enviado depois não ganha senha atrasada (H157); o aberto depois, sim", async () => {

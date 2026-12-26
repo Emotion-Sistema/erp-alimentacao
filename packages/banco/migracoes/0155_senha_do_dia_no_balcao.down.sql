@@ -1,6 +1,8 @@
 -- Volta da 0155: o pedido do balcão deixa de ganhar a senha do dia (o totem e o app continuam, 0123 e 0147) e o alerta do teto
 -- volta ao texto da 0123. Nada se apaga: as senhas já dadas a pedidos do balcão ficam (RC-17; a tabela é só de inserção), e o
 -- contador do dia continua de onde está.
+-- Como na ida: com uma venda parada na frente, desiste em 5 segundos (tirar o gatilho pede a pedido_rodada só para si).
+SET LOCAL lock_timeout = '5s';
 DROP TRIGGER ultima_trava_senha_do_balcao ON pedido_rodada;
 DROP FUNCTION ultima_trava_senha_do_balcao();
 

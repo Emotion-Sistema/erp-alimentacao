@@ -42,6 +42,22 @@ envio não gasta número; só pedidos abertos depois da migração. Mesa, delive
 2. Gatilho não adiado: 3 vermelhos, um deles com **impasse de verdade** (`deadlock detected`, 40P01) no teste do Clube.
 3. Senha também na mesa: 6 vermelhos.
 
+## Revisão do PR 624 (reprovado por falta de teste; o código estava certo)
+- **B1** A guarda "sem `loja_pedido`" é o que mantém o contador por último no totem e no app: a ordem pelo nome só vale dentro
+  do mesmo evento, e na confirmação deles a rodada vira 'enviada' antes de a cobrança virar 'pago' (os adiados da rodada
+  rodam antes dos do Clube). Trocada por `AND true`, nenhum teste falhava (os de "impasse com o Clube" usavam uma conta
+  sorteada, diferente da do pedido). Novos: em `senha-do-balcao.teste.ts`, a rodada do totem e do app enviada com a cobrança
+  não paga não faz o contador andar; em `totem-conta-pontos.teste.ts`, o totem da MESMA conta com pontos confirma enquanto
+  outra transação segura a trava da conta e depois pega o contador (como a confirmação do app), sem 40P01. Sabotagem
+  (`AND true`): 2 vermelhos, um com `deadlock detected` de verdade. Cabeçalho da 0155 (H158) e adendo da 0066 ajustados.
+- **L1** `SET LOCAL lock_timeout = '5s'` na ida e na volta da 0155, com o teste "venda parada, desiste em 5 s" (ida e volta).
+  Sabotagens (sem o limite na volta; sem o limite na ida): vermelhas (o teste fica preso até estourar o tempo).
+- **L2** O mesmo teste em `migracao-0152.teste.ts` (a cobertura que o teste da 0149 dava sem querer). Sabotagem (sem o limite
+  na volta da 0152): vermelha.
+- L3 (o contador disputado pelo balcão): a coordenação anota para medir na carga antes de publicar.
+- `senha-do-balcao.teste.ts` uma vez falhou com "too many clients" (o PostgreSQL compartilhado tem 100 conexões; outra suíte
+  rodava junto e o arquivo abria 40 da gestão). Agora são 10 conexões da gestão com 2 cada.
+
 ## O que foi decidido (e por quê)
 - O tipo do alerta do teto continua `totem.senha_no_teto` (chave do "um por unidade e dia"; nenhuma tela filtra por ele); só o
   texto mudou.

@@ -7,7 +7,8 @@
  * packages/dominio/testes/senha-do-balcao.teste.ts. Só dados fictícios.
  */
 import { describe, expect, it } from "vitest";
-import { reverterUltima } from "../src/index";
+import pg from "pg";
+import { migrar, reverterUltima } from "../src/index";
 import { bancoDaMigracao, calado } from "./apoio";
 
 const { URL, q, idaSoDela: ida } = bancoDaMigracao("0155");
@@ -86,5 +87,51 @@ describe("migração 0155: a senha do dia no pedido do balcão", () => {
     await ida();
     expect((await gatilho())?.adiado).toBe(true);
     expect(await miolo()).toContain("Os pedidos do totem, do app e do balcão");
+  });
+
+  it("com uma venda parada na frente (uma rodada mexida numa transação aberta), a volta e a ida desistem em 5 segundos, inteiras; depois dela, passam", { timeout: 90_000 }, async () => {
+    // O teste de cima terminou com a 0155 por cima (as de depois já voltaram): a venda parada fica na frente da 0155.
+    const u = (
+      await q<{ id: number }>(`WITH e AS (INSERT INTO empresa (razao_social, nome_fantasia) VALUES ('Empresa Fictícia 0155b', 'Fictícia') RETURNING id)
+        INSERT INTO unidade (empresa_id, nome) SELECT e.id, 'Unidade Fictícia 0155b' FROM e RETURNING id`)
+    )[0]!.id;
+    const pessoa = (await q<{ id: number }>("INSERT INTO usuario (nome, login, senha_hash) VALUES ('Pessoa Fictícia', 'pessoa.ficticia.0155b', 'x') RETURNING id"))[0]!.id;
+    const outra = new pg.Client({ connectionString: URL });
+    await outra.connect();
+    /** A venda parada: um pedido do balcão com a rodada aberta, numa transação que não termina. */
+    const pararUmaVenda = async () => {
+      await outra.query("BEGIN");
+      const p = (await outra.query<{ id: number }>("INSERT INTO pedido (unidade_id, tipo, canal, aberto_por) VALUES ($1, 'balcao', 'loja', $2) RETURNING id", [u, pessoa])).rows[0]!.id;
+      await outra.query("INSERT INTO pedido_rodada (pedido_id, numero, criada_por) VALUES ($1, 1, $2)", [p, pessoa]);
+    };
+    const tempo = async (f: () => Promise<unknown>) => {
+      const t = Date.now();
+      await f();
+      return Date.now() - t;
+    };
+    try {
+      // 1. A volta: desiste em 5 s e nada muda (o gatilho continua); a venda continua valendo.
+      await pararUmaVenda();
+      const ms = await tempo(() => expect(reverterUltima(URL, calado)).rejects.toThrow(/lock timeout/));
+      expect(ms).toBeGreaterThanOrEqual(4500);
+      expect(ms).toBeLessThan(20_000);
+      expect((await gatilho())?.adiado).toBe(true);
+      expect(await miolo()).toContain("Os pedidos do totem, do app e do balcão");
+      await outra.query("COMMIT");
+      expect(await reverterUltima(URL, calado)).toBe("0155");
+      // 2. A ida: o mesmo, e nada fica pela metade (nem o miolo novo).
+      await pararUmaVenda();
+      const ms2 = await tempo(() => expect(migrar(URL, calado)).rejects.toThrow(/0155.*lock timeout/));
+      expect(ms2).toBeGreaterThanOrEqual(4500);
+      expect(ms2).toBeLessThan(20_000);
+      expect(await gatilho()).toBeUndefined();
+      expect(await miolo()).toContain("A senha do dia do totem passou de 99.999 hoje.");
+      await outra.query("COMMIT");
+    } finally {
+      await outra.end();
+    }
+    // 3. Sem a venda parada, a ida passa (e as de depois voltam).
+    await ida();
+    expect((await gatilho())?.adiado).toBe(true);
   });
 });

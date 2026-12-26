@@ -14,7 +14,10 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
+  abrirPedido,
   atorDoTotemTecnico,
+  enviarRodadaNaTrx,
+  lancarItem,
   cadastrarTotem,
   calcularPrecoDoItem,
   CONTA_MUDOU_NO_TOTEM,
@@ -581,6 +584,58 @@ describe("travas na ordem do plano: sem impasse (40P01) com a conexão mexendo d
       await conferirPagamentosOnline(worker, pixDoWorker, { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, margemDeExpiracaoSegundos: -3600, porVolta: 10_000 } });
     }
   });
+});
+
+describe("a senha do dia com o Clube da MESMA conta (0155, revisão do PR 624, B1): sem impasse (40P01)", () => {
+  /**
+   * Na confirmação do totem, a rodada vira 'enviada' antes de a cobrança virar 'pago'; os adiados disparam na ordem dos
+   * eventos: os da rodada (o da senha do balcão, 0155, por último) e depois os da cobrança (os pontos do Clube, que pegam
+   * clube_pontos:<conta>, e depois a senha do totem). Se o gatilho da rodada desse a senha ao totem, o totem pegaria o contador e
+   * DEPOIS o Clube, enquanto a confirmação do app de retirada da mesma conta pega o Clube e depois o contador: impasse. Aqui a
+   * outra transação faz o mesmo que a confirmação do app: segura a trava da conta e, depois, o contador (pelo envio de verdade de
+   * um pedido do balcão, com o gatilho dele disparado na hora), enquanto o totem da mesma conta confirma.
+   */
+  it("o totem da conta com pontos confirma enquanto outra transação segura a trava da conta e depois pega o contador", async () => {
+    const b = await base("10");
+    const atendente = await atorDoCargo(db, "atendente");
+    const cafe = (await salvarProduto(db, socio, { nome: nome("Café"), categoriaId: cat, precoCentavos: 800, tipoProducaoId: chapa, tempoPreparoMin: 2 })).id;
+    for (let rodada = 0; rodada < 3; rodada++) {
+      const t = await novoTotem();
+      const c = await novaConta();
+      await conectar(t, c);
+      const p = await doPedido((await pagarNoTotem(totemDb, t, corpo(b.prato, 1, { comConta: true }), pixDoTotem)).cobrancaId);
+      expect(p).toMatchObject({ conta_id: c.contaId, clube_pontos: 25 });
+      const tratar = await bancoPaga(p.txid!);
+      const balcao = (await abrirPedido(db, atendente, { tipo: "balcao", nome: "Cliente Balcão" })).pedidoId;
+      const { rodadaId } = await lancarItem(db, atendente, { pedidoId: balcao, produtoId: cafe, quantidade: 1 });
+      let segura = false;
+      const esperandoAConta = async () =>
+        (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND objid::bigint = (hashtext(${`clube_pontos:${c.contaId}`})::bigint & 4294967295)`.execute(db))
+          .rows[0]!.n > 0;
+      const r = await Promise.allSettled([
+        db.transaction().execute(async (trx) => {
+          await sql`SELECT pg_advisory_xact_lock(hashtext(${`clube_pontos:${c.contaId}`}))`.execute(trx);
+          segura = true;
+          // Espera o totem chegar na trava da conta (no COMMIT dele, pelos pontos), e só então pega o contador.
+          for (let i = 0; i < 200 && !(await esperandoAConta()); i++) await new Promise((ok) => setTimeout(ok, 20));
+          await enviarRodadaNaTrx(trx, { ...atendente, unidadeId: atendente.unidadeId! }, { pedidoId: balcao, rodadaId }, null);
+          await sql`SET CONSTRAINTS ultima_trava_senha_do_balcao IMMEDIATE`.execute(trx);
+        }),
+        (async () => {
+          while (!segura) await new Promise((ok) => setTimeout(ok, 10));
+          return tratar();
+        })(),
+      ]);
+      expect(r.filter((x) => x.status === "rejected").map((x) => String((x as PromiseRejectedResult).reason)), `rodada ${rodada}`).toEqual([]);
+      expect((r[1] as PromiseFulfilledResult<{ resultados: string[] }>).value.resultados).toEqual(["pago"]);
+      expect(await movimentos(p.loja_pedido_id)).toEqual([{ tipo: "ganho", pontos: 25 }]);
+      // Os dois com senha, seguidas: o balcão (que pegou o contador primeiro) e o totem.
+      const s = (await sql<{ pedido_id: number; numero: number }>`SELECT pedido_id, numero FROM pedido_senha WHERE pedido_id IN (${balcao}, ${p.pedido_id}) ORDER BY numero`.execute(db)).rows;
+      expect(s.map((x) => x.pedido_id)).toEqual([balcao, p.pedido_id]);
+      expect(s[1]!.numero).toBe(s[0]!.numero + 1);
+      await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${balcao}, 'cancelado', ${socio.usuarioId})`.execute(db);
+    }
+  }, 120_000);
 });
 
 describe("o banco recusa o servidor do totem adulterado (sabotagens no banco)", () => {

@@ -22,13 +22,25 @@
 --     de antes só leem. Depois do UPDATE da rodada, o envio só grava pedido_rodada_evento, o alerta do Clube da mesa (aviso), a
 --     rodada seguinte ainda aberta (os adiados dela não entram na fila: WHEN estado = 'enviada'), os itens dela e
 --     mesa_sessao_evento: nenhum gatilho adiado. Assim quem segura o contador não espera mais nada. Um teste
---     (senha-do-dia.teste.ts) recusa gatilho adiado novo que venha depois deste;
+--     (senha-do-dia.teste.ts) recusa gatilho adiado novo que venha depois deste.
+--     ATENÇÃO (revisão do PR 624, B1): a ordem pelo nome só vale DENTRO do mesmo evento. Entre eventos, os adiados disparam na
+--     ordem em que os eventos aconteceram. Na confirmação do totem e do app, a rodada vira 'enviada' ANTES de a cobrança virar
+--     'pago' (loja-pagamento.ts): os adiados da rodada (este incluído) rodam antes dos da cobrança, onde o Clube pega
+--     clube_pontos:<conta> e só depois a senha do totem e do app é dada. Quem mantém o contador por último no totem e no app é
+--     a GUARDA "sem loja_pedido" abaixo, junto com essa ordem dos eventos: este gatilho não toca no contador para eles. Sem a
+--     guarda, o totem com Clube pegaria o contador antes do Clube e o app da mesma conta, o Clube antes do contador: 40P01.
+--     Testes: senha-do-balcao.teste.ts (rodada enviada com a cobrança não paga, o contador não anda) e
+--     totem-conta-pontos.teste.ts (o totem da mesma conta com pontos, sem impasse);
 --   - com o contador preso por outra transação, o envio do balcão da mesma unidade espera o COMMIT dela no seu próprio COMMIT
 --     (como o totem e o app já esperavam). A espera é a de um COMMIT, medida no PR;
 --   - o alerta do teto (H159): o texto passa a falar da senha do dia em geral (totem, app e balcão), não só do totem. O tipo do
 --     aviso continua 'totem.senha_no_teto' (a chave de um alerta por unidade e dia; nenhuma tela filtra por ele);
 --   - nada muda nas tabelas nem nos dados: uma função de gatilho nova, o gatilho, e o texto do alerta no miolo (CREATE OR
 --     REPLACE, mesma assinatura e mesmo comportamento).
+
+-- Com uma venda parada na frente (uma transação aberta que mexeu numa rodada), desiste em 5 segundos em vez de esperar para
+-- sempre: criar o gatilho pede a pedido_rodada, e quem espera na fila dela segura até as leituras da rodada (como a 0149).
+SET LOCAL lock_timeout = '5s';
 
 -- 1. O miolo: só o texto do alerta do teto muda (H159). O resto é o da 0123, igual.
 CREATE OR REPLACE FUNCTION pedido_senha_dar(p_pedido integer, p_em timestamptz) RETURNS integer
@@ -82,7 +94,8 @@ DECLARE
   v_em timestamptz;
 BEGIN
   -- Quem ganha (H155, H157): canal da loja, balcão ou retirada, sem loja_pedido (não é do totem nem do app), aberto depois
-  -- desta migração. Já com senha (2ª rodada, H156) ou cancelado na mesma transação: nada, sem travar nada.
+  -- desta migração. A guarda "sem loja_pedido" é também a que mantém o contador por último na confirmação do totem (H158, B1):
+  -- não tirar. Já com senha (2ª rodada, H156) ou cancelado na mesma transação: nada, sem travar nada.
   IF NOT EXISTS (
        SELECT 1 FROM pedido p
        WHERE p.id = NEW.pedido_id AND p.canal = 'loja' AND p.tipo IN ('balcao', 'retirada')
