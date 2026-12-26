@@ -27,6 +27,7 @@ import { PARA_A_GERENCIA } from "./caixa-cego";
 import { reais } from "./caixa-comum";
 import { calcularConta, travarMesDoConvenio } from "./caixa-conta";
 import { ErroDeRegra } from "./erros";
+import { transacaoNaFilaDoEnvio } from "./fila-do-envio";
 import { configDaLojaOnline, esquemaRevisar, NA_ENTREGA_DESLIGADO, NA_ENTREGA_HISTORICO, NA_ENTREGA_SUSPENSA, revisarComConvenio } from "./loja-online";
 import { FORMAS_NA_ENTREGA, trocoDe, TROCO_MAXIMO_CENTAVOS, type PagarNaEntregaDoPedido } from "./entregas-na-entrega-comum";
 import { travarConveniosDaConta } from "./cliente-conta";
@@ -360,6 +361,13 @@ export async function pagarPedidoOnline(
     env?: AmbienteDoSimulador;
     /** Só nos testes e no treino: faz o papel do worker na conferência pedida pelo cartão (ConferenciaPedida). */
     conferencia?: ConferenciaPedida;
+    /**
+     * A fila própria do envio da loja (plano G3, PR 2): só a transação do "Pagar" (pedido, reserva e cobrança em
+     * "criando") passa por ela. Sem conexão livre em 5 s: "Muitos pedidos ao mesmo tempo. Toque em Pagar de novo.", sem
+     * nada gravado. O que vem depois (o provedor, a cobrança em "aguardando", soltar a reserva se falhar, ler o pedido)
+     * fica em `db`, a fila geral, que espera o quanto for preciso: nunca fica pela metade por falta de conexão.
+     */
+    filaDoEnvio?: Banco;
   },
   pix: ProvedorPix | null,
   cartao: ProvedorCartao | null = null,
@@ -393,7 +401,7 @@ export async function pagarPedidoOnline(
   // No banco, só os resumos da chave e do corpo (Portão 3, M5).
   const chaveNoBanco = resumoDaChaveDoCarrinho(d.chave);
   const corpoResumo = resumoDoCorpoDoPagar(d.chave, opcoes.contaId, d);
-  const criado = await db.transaction().execute(async (trx) => {
+  const criado = await transacaoNaFilaDoEnvio(opcoes.filaDoEnvio ?? db, "pagar", async (trx) => {
     // 1. A chave do carrinho: a mesma chave com o MESMO corpo devolve o mesmo pedido (nada novo gravado além do link).
     // A trava é pelo RESUMO da chave, a mesma do link novo da conta, do carrinho do Clube e do totem (revisão do PR 468): o
     // "Pagar" e o "Acompanhar" da conta ao mesmo tempo nunca passam juntos do teto de links.

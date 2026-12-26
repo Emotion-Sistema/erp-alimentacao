@@ -569,6 +569,13 @@ export const FUNCOES_DA_LOJA: string[] = [
 ];
 
 /** O SQL das permissões do papel da loja (o papeis.ts aplica a cada implantação; os testes e o desenvolvimento também). */
+/**
+ * Quantas conexões o papel da loja (erp_loja) pode ter abertas ao mesmo tempo (CONNECTION LIMIT, aplicado pelo papeis.ts).
+ * A loja confere ao ligar (conexoesDaLoja, apps/loja) que as suas filas somadas (a geral, a das fotos e a do envio; plano
+ * G3, PR 2) cabem aqui: passar disso daria "too many connections for role" no meio do pico.
+ */
+export const LIMITE_DE_CONEXOES_DA_LOJA = 20;
+
 export function permissoesDaLoja(): string {
   const t = TABELAS_DA_LOJA;
   const lista = (x: string[]) => x.map((n) => `"${n}"`).join(", ");

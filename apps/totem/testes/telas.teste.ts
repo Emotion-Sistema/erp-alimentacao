@@ -43,13 +43,13 @@ describe("o app do totem: telas só de tela, rotas só pelo servidor do totem", 
     expect(fonte).toMatch(/async function doTotem[^]*?exigirTotem\(/);
     const funcoes = [...fonte.matchAll(/export async function (\w+)\(req: Request[^)]*\): Promise<Response> \{([^]*?)\n\}/g)];
     // A conta do app (PR T3b; ligadas na parte 2a): conta, contaConfirmar, contaQr e contaSair.
-    expect(funcoes.map((f) => f[1]).sort()).toEqual(["cancelar", "cardapio", "conta", "contaConfirmar", "contaQr", "contaSair", "pagamento", "pagar", "parear", "revisar"]);
+    expect(funcoes.map((f) => f[1]).sort()).toEqual(["cancelar", "cardapio", "conta", "contaConfirmar", "contaQr", "contaSair", "pagamento", "pagar", "parear", "procurar", "revisar"]);
     for (const [, nome, corpo] of funcoes) {
       if (nome === "parear") continue;
       // O totem do cookie vem antes de qualquer leitura do corpo ou do banco.
       const antes = corpo!.slice(0, corpo!.indexOf("doTotem("));
       expect(corpo, nome).toContain("doTotem(");
-      expect(antes, nome).not.toMatch(/corpoJson|NoTotem\(|cardapioDoTotem/);
+      expect(antes, nome).not.toMatch(/corpoJson|NoTotem\(|cardapioDoTotem|acharCobrancaDoTotem/);
     }
   });
   it("telas e fonte não importam banco nem domínio", () => {
