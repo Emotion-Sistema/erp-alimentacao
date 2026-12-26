@@ -18,6 +18,22 @@ Atualizado em: 24/12/2026
 - Migrações da faxina: 0138, 0139, 0140. Lição: `git stash` é compartilhado entre worktrees; não usar em paralelo.
 
 ## Em que pé estamos
+- **28/12, meio da manhã (vale sobre os itens abaixo):**
+  - JUNTADOS: 467 (login gestão) + 524 (teste de corrida dos 3 aparelhos; riscos na 0014); 504 (financeiro/contador)
+    + 526 (ajustes: dono/programador no teste, mensagens, regra do contador nas pessoas de teste; B2 virou pendência na
+    0041); 516 (corrida do primeiro terminal do caixa: defeito real, corrigido com teste); 493 (LGPD + aniversário,
+    0137; avisos de produção, nota e entrega sem nome do cliente online/totem); 520 (cérebro).
+  - **486 (baixos da loja, 0136):** aprovado, auto-merge ligado; recebeu a versão principal (o ensaio tinha caído pelo
+    defeito já corrigido no 518) → esperando CI. Depois dele: PRs da faxina em cadeia.
+  - **538 (T3b-2a conta do app no totem + pontos, 0141):** 1ª rodada REPROVADO (funcionário em serviço ganhava o
+    presente de boas-vindas) → corrigido (coluna `totem_em_servico`; H111/H112; testes de sessão e conexão vencida)
+    → 2ª rodada do revisor. Pendência na página: "ok" das regras H100-H112.
+  - **Perguntas abertas na página (6):** login (3 pontos), limites da loja H-B1/H-B5, senha para pedidos do app,
+    telefone embaralhado de calote, contador na página "Equipe" do site (recomendo tirar), regras do totem com conta.
+  - Lacunas para PR futuro: teste "loja desativou todos os terminais não recria o Caixa 1" (revisor do 516);
+    `descontoDaConta` passar a usar `escolherDescontoDaConta` (H107).
+  - Próximo: T3b-2b (desconto com 2 dígitos no celular, troca de pontos), T2c (sobremesa), G3 PR2-PR5, aparelho liberado
+    pelo QR do sócio. Disco: limpeza de Docker e worktrees liberou 50 GB.
 - **28/12, manhã (vale sobre os itens abaixo):**
   - JUNTADO 470. Auto-merge ligado: 481 (T2b, aprovado), 486 (baixos da loja, aprovado), 490 (G3 PR1, aprovado).
   - **467:** 4ª rodada do revisor (teto por pessoa no aparelho da loja; máx. 3 aparelhos novos/dia). Texto revisto
