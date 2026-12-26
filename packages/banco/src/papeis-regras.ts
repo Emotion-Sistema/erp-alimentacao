@@ -60,7 +60,7 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE ALL ON usuario_cpf FROM erp_worker;
     -- Aparelho conhecido da gestão (migração 0130, decisão 0014): só a gestão lê e grava; o worker não precisa.
     REVOKE ALL ON aparelho_conhecido, aparelho_conhecido_pessoa FROM erp_worker;
-    -- Aparelho liberado pelo QR (migração 0150, decisão 0075): o worker não precisa. A gestão grava o QR e o marca usado ou
+    -- Aparelho liberado pelo QR (migração 0152, decisão 0075): o worker não precisa. A gestão grava o QR e o marca usado ou
     -- encerrado só nessas colunas (o resto, a hora e o prazo, o banco põe e não deixa mudar); o portão é só inserção.
     REVOKE ALL ON aparelho_qr, aparelho_portao FROM erp_worker;
     REVOKE UPDATE ON aparelho_qr, aparelho_portao FROM erp_app;

@@ -104,7 +104,7 @@ como_app "UPDATE unidade_medida SET fator = 900 WHERE codigo = 'kg'" 2>/dev/null
 como_app "SELECT count(*) FROM funcionario_desconto_chave_mudanca" >/dev/null || falha "aplicativo não lê o histórico da chave do desconto"
 como_app "INSERT INTO funcionario_desconto_chave_mudanca (usuario_id, antes, depois, por) SELECT 1, false, true, 1 WHERE false" 2>/dev/null && falha "aplicativo gravou direto no histórico da chave do desconto"
 [ "$(sql "SELECT rolsuper FROM pg_roles WHERE rolname = 'erp_dono'")" = f ] || falha "dono do esquema é superusuário"
-# Aparelho liberado pelo QR (migração 0150, decisão 0075): a gestão marca só o uso e o encerramento do QR (nunca o resumo nem
+# Aparelho liberado pelo QR (migração 0152, decisão 0075): a gestão marca só o uso e o encerramento do QR (nunca o resumo nem
 # o prazo) e não muda o portão (só inserção).
 como_app "UPDATE aparelho_qr SET resumo = resumo WHERE false" 2>/dev/null && falha "aplicativo mudou o resumo do QR de liberação"
 como_app "UPDATE aparelho_qr SET expira_em = expira_em WHERE false" 2>/dev/null && falha "aplicativo mudou o prazo do QR de liberação"
@@ -366,7 +366,7 @@ senha_do_papel_conferida erp_worker como_worker
 como_worker "SELECT count(*) FROM usuario" >/dev/null || falha "worker não lê a equipe"
 como_worker "SELECT count(*) FROM usuario_cpf" 2>/dev/null && falha "o worker leu o CPF da equipe"
 for t in aparelho_conhecido aparelho_qr aparelho_portao; do
-  como_worker "SELECT count(*) FROM $t" 2>/dev/null && falha "o worker leu $t (aparelho liberado, migração 0150)"
+  como_worker "SELECT count(*) FROM $t" 2>/dev/null && falha "o worker leu $t (aparelho liberado, migração 0152)"
 done
 # Decisão 0072, parte 3 (revisão do PR 381): o extrato de pontos do Clube só pelas funções e gatilhos do banco (SECURITY
 # DEFINER); o aplicativo e o worker só leem.

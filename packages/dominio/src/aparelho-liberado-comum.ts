@@ -3,7 +3,7 @@
  * ficam em aparelho-liberado.ts.
  */
 
-/** Quanto vale o QR mostrado na conta do sócio (ideia do responsável: 2 minutos). O banco põe o prazo (migração 0150). */
+/** Quanto vale o QR mostrado na conta do sócio (ideia do responsável: 2 minutos). O banco põe o prazo (migração 0152). */
 export const QR_DO_APARELHO_VALE_SEGUNDOS = 120;
 /** O código do terminal do servidor (`erp liberar-aparelho`, para quem ficou sem nenhum aparelho liberado): 10 minutos. */
 export const QR_DO_SERVIDOR_VALE_MINUTOS = 10;

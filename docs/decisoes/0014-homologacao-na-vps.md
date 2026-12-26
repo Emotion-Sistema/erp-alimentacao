@@ -156,7 +156,7 @@ item 12):
    pessoas que já entraram com sucesso nele** (revisão do PR 467, MÉDIO 2): o cookie de outra pessoa vale como de fora.
    Desligar a pessoa revoga as ligações dela. A tabela guarda quem liberou, quando e a revogação (quem, quando, por quê),
    para a ideia aprovada do "aparelho liberado pelo QR do sócio" (`cerebro/ideias-do-cliente.md`), construída na decisão
-   0075 (migração 0150): o aparelho liberado é um aparelho conhecido com nome, quem liberou e quando, e com "Exigir aparelho
+   0075 (migração 0152): o aparelho liberado é um aparelho conhecido com nome, quem liberou e quando, e com "Exigir aparelho
    liberado" ligado só ele entra.
    - **No aparelho conhecido**, vale o bloqueio de sempre: 5 senhas erradas travam a pessoa por 15 minutos (em todo lugar)
      e avisam os sócios investidores, se for sócio ou programador.
