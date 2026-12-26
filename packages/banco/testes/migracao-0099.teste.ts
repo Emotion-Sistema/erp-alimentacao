@@ -4,50 +4,10 @@
  * (tudo some, nada mais muda); e ida de novo. As regras (ordem dos passos, um motoboy por vez) estão em
  * packages/dominio/testes/entregas.teste.ts. Só dados fictícios.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import pg from "pg";
-import { migrar, recriarBancoDeTeste, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { describe, expect, it } from "vitest";
+import { bancoDaMigracao } from "./apoio";
 
-const URL_TESTE = urlDoBancoDeTeste();
-const URL = (() => {
-  const u = new globalThis.URL(URL_TESTE);
-  u.pathname = "/" + decodeURIComponent(u.pathname.slice(1)).replace(/_teste$/, "") + "_m0099_teste";
-  return u.href;
-})();
-const calado = () => undefined;
-let c: pg.Client;
-const depois: string[] = [];
-
-const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
-const ida = async () => expect(await migrar(URL, calado)).toEqual(["0099", ...[...depois].reverse()]);
-const volta = async () => {
-  for (const v of depois) expect(await reverterUltima(URL, calado)).toBe(v);
-  expect(await reverterUltima(URL, calado)).toBe("0099");
-};
-
-beforeAll(async () => {
-  await recriarBancoDeTeste(URL);
-  for (let v = await reverterUltima(URL, calado); v !== "0099"; v = await reverterUltima(URL, calado)) {
-    expect(v !== null && v > "0099").toBe(true);
-    depois.push(v!);
-  }
-  c = new pg.Client({ connectionString: URL });
-  await c.connect();
-}, 120_000);
-
-afterAll(async () => {
-  await c?.end();
-  const admin = new globalThis.URL(URL);
-  const nome = decodeURIComponent(admin.pathname.slice(1));
-  admin.pathname = "/postgres";
-  const a = new pg.Client({ connectionString: admin.href });
-  await a.connect();
-  try {
-    await a.query(`DROP DATABASE IF EXISTS "${nome}" WITH (FORCE)`);
-  } finally {
-    await a.end();
-  }
-});
+const { q, ida, volta } = bancoDaMigracao("0099");
 
 const tabelas = async () =>
   (await q<{ t: string }>("SELECT tablename::text AS t FROM pg_tables WHERE schemaname = 'public' AND tablename IN ('entrega_saida', 'entrega', 'entrega_evento') ORDER BY 1")).map((r) => r.t);

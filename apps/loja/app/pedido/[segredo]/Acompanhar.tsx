@@ -18,7 +18,7 @@ import type { PedidoOnlinePublico } from "@erp/dominio/loja-pagamento";
 import { LINK_NAO_ENCONTRADO, NOME_DA_ETAPA, proximaLeituraEmMs, NOME_DA_SITUACAO_DO_ITEM, TEXTO_DA_ETAPA, type EtapaDoPedido } from "@erp/dominio/loja-acompanhar";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import { textoDosPontos } from "@erp/dominio/clube-pontos";
-import { apagarCarrinhoPago, esquecerPedido, guardarPedido, pedidoGuardado, vigiarAparelho } from "../../meu-pedido/guardados";
+import { carrinhoDoPedidoSai, esquecerPedido, guardarPedido, pedidoGuardado, vigiarAparelho } from "../../meu-pedido/guardados";
 import { AvisarNoCelular } from "./AvisarNoCelular";
 
 const ESPERA_DO_LIMITE_MS = 60_000;
@@ -26,17 +26,16 @@ const ESPERA_DO_ERRO_MS = 10_000;
 const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 const horaComSegundos = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
-/** O pedido de outro link deste aparelho já foi confirmado? Nulo: não deu para saber agora (sem conexão, muitos toques). */
-const pedidoConfirmado = async (segredo: string): Promise<boolean | null> => {
+/** Qual dos carrinhos deste aparelho virou este pedido? Nulo: nenhum. Indefinido: não deu para saber agora. */
+async function qualCarrinho(segredo: string, carrinhos: string[]): Promise<string | null | undefined> {
   try {
-    const r = await fetch(`/api/loja/pedido/${encodeURIComponent(segredo)}`, { cache: "no-store" });
-    if (r.status === 404) return false;
-    const situacao = r.ok ? ((await r.json()) as PedidoOnlinePublico).situacao : null;
-    return situacao === null ? null : situacao === "pago" || situacao === "na_fatura";
+    const r = await fetch(`/api/loja/pedido/${encodeURIComponent(segredo)}/carrinho`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ carrinhos }) });
+    if (r.status === 404) return null;
+    return r.ok ? ((await r.json()) as { carrinho: string | null }).carrinho : undefined;
   } catch {
-    return null;
+    return undefined;
   }
-};
+}
 
 export function Acompanhar({ segredo }: { segredo: string }) {
   const [pedido, setPedido] = useState<PedidoOnlinePublico | null>(null);
@@ -110,15 +109,16 @@ export function Acompanhar({ segredo }: { segredo: string }) {
     jaGuardou.current = true;
     if (!pedido.logado && !pedidoGuardado(segredo)) guardarPedido(segredo);
   }, [pedido, segredo]);
-  // Confirmado: o carrinho que virou ESTE pedido sai do aparelho. O carrinho novo de quem só voltou para acompanhar um pedido
-  // antigo fica (`apagarCarrinhoPago` confere). Não deu para saber: tenta de novo em 1 minuto (o tempo do "muitos toques").
+  // Confirmado: o carrinho que virou ESTE pedido sai do aparelho (o montado depois fica; `carrinhoDoPedidoSai` confere). Não deu
+  // para saber (sem conexão, "muitos toques"): pergunta de novo em 1 minuto.
   const confirmado = pedido?.situacao === "pago" || pedido?.situacao === "na_fatura";
   useEffect(() => {
     if (!confirmado) return;
     let espera: ReturnType<typeof setTimeout> | undefined;
     let parado = false;
     const tentar = async () => {
-      if (!(await apagarCarrinhoPago(segredo, pedidoConfirmado)) && !parado) espera = setTimeout(() => void tentar(), ESPERA_DO_LIMITE_MS);
+      const resolvido = await carrinhoDoPedidoSai(segredo, (resumos) => qualCarrinho(segredo, resumos));
+      if (!resolvido && !parado) espera = setTimeout(() => void tentar(), ESPERA_DO_LIMITE_MS);
     };
     void tentar();
     return () => {

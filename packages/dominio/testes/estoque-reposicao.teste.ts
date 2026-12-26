@@ -561,10 +561,16 @@ describe("sugestão de linhas e 'dura até' (critério 9)", () => {
     await desfazerMovimento(db, gerente, { movimentoId: c.movimentoId, observacao: "lançado errado" });
     // Perda não é consumo.
     await registrarPerda(db, gerente, { ingredienteId: x, quantidade: "10", area: "cozinha", local: "em_uso", motivo: "estragou" });
+    const antes = await hojeNaLoja(92);
     const s = await sugerirLinhas(db, cozinheira, { ingredienteId: x, dias: 7 });
+    const depois = await hojeNaLoja(92);
     // 70 g em 7 dias = 10 g/dia; prazo 2 (do fornecedor) -> 20; folga 3 (padrão) -> 20 + 30 = 50.
     expect(s).toMatchObject({ area: "cozinha", dias: 7, consumo: "70", mediaDiaria: "10", prazoDias: 2, prazoDe: "fornecedor", folgaDias: 3, emergencia: "20", saudavel: "50", total: "920", duraDias: 92 });
-    expect(s.duraAte).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    // Dura até: hoje mais 92 dias, pela conta do banco (lida antes e depois, caso o dia vire no meio).
+    expect([antes, depois]).toContain(s.duraAte);
+    // O período: `dias` dias até `ate`, contando os dois; pela virada do mês, do ano e em ano bissexto.
+    for (const [ate, dias, de] of [["2026-03-01", 7, "2026-02-23"], ["2026-01-03", 7, "2025-12-28"], ["2028-03-01", 2, "2028-02-29"], ["2026-05-10", 1, "2026-05-10"]] as const)
+      expect(await sugerirLinhas(db, gerente, { ingredienteId: x, dias, ate }), ate).toMatchObject({ de, ate, dias });
     expect((await linhasDoItem(db, gerente, { ingredienteId: x })).areas[0]).toMatchObject({ saudavel: null, emergencia: null });
     // Período que termina ontem: sem consumo, sem sugestão.
     const ontem = new Date(Date.parse(`${s.ate}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);

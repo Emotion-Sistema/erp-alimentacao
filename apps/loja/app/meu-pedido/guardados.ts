@@ -13,14 +13,18 @@
  *   Os links de pedido de convidado não levam geração: continuam depois da saída da conta.
  * - E28 parte 2 (decisão 0070): o ÚLTIMO ENDEREÇO do convidado (a conta guarda o dela no servidor) e a passagem do "Pedir
  *   de novo" para o cardápio seguem a MESMA geração: gravados com ela, descartados se ela mudou, e saem com a conta.
+ * - Faxina, defeito 3: a lista curta dos CARRINHOS QUE VIRARAM PEDIDO, fora do carrinho, para a página do pedido apagar só o
+ *   carrinho que virou aquele pedido (`carrinhoDoPedidoSai`). Sai com a conta.
  * - E28 parte 3 (decisão 0071): a ligação dos avisos no celular com o link do pedido (`avisos.ts`) segue a mesma regra.
  */
-import type { PedidoDeNovo } from "@erp/dominio/loja-acompanhar";
+import { PREFIXO_DA_CHAVE_DO_CARRINHO, type PedidoDeNovo } from "@erp/dominio/loja-acompanhar";
 import { esquecerAvisosDaConta, marcarGeracaoDosAvisos } from "./avisos";
 
 const CHAVE = "emotion-loja-pedidos-v1";
 /** O carrinho deste aparelho (o cardápio também lê e grava por este nome): itens, endereço, nome, telefone e a chave do carrinho. */
 export const CARRINHO = "emotion-loja-carrinho-v1";
+/** Os carrinhos que viraram pedido neste aparelho (sem itens, nome, telefone nem endereço). */
+const GERADOS = "emotion-loja-carrinhos-gerados-v1";
 /** Marca "uma conta esteve logada neste aparelho": só com ela a saída por fora limpa o carrinho (o do convidado fica). */
 const CONTA_NO_APARELHO = "emotion-loja-conta-no-aparelho-v1";
 /** A geração da sessão do aparelho. */
@@ -80,6 +84,7 @@ function novaGeracao() {
     // A geração não subiu (a gravação falhou e a remoção, não): ninguém saberia que a conta saiu. Pelo lado seguro, o
     // carrinho e TODOS os links saem (2ª rodada do PR 353, item 3).
     apagar(CARRINHO);
+    apagar(GERADOS);
     apagar(CHAVE);
     apagar(CONTA_NO_APARELHO);
     apagar(ENDERECO);
@@ -130,6 +135,28 @@ export function vigiarAparelho(): () => void {
   window.addEventListener("pageshow", aoVoltar);
   return () => {
     window.removeEventListener("storage", aoMudar);
+    window.removeEventListener("pageshow", aoVoltar);
+  };
+}
+
+/**
+ * O carrinho guardado mudou em outra aba (ou esta voltou da memória do navegador, que não recebe avisos): chama `aoMudar` com
+ * `saiu` quando não há mais carrinho. A aba de antes da saída da conta não ouve (ela recarrega, `vigiarAparelho`).
+ */
+export function vigiarCarrinho(aoMudar: (saiu: boolean) => void): () => void {
+  const avisar = () => {
+    if (!abaDesatualizada()) aoMudar(lerTexto(CARRINHO) === null);
+  };
+  const aoGuardar = (e: StorageEvent) => {
+    if (e.key === CARRINHO || e.key === null) avisar();
+  };
+  const aoVoltar = (e: PageTransitionEvent) => {
+    if (e.persisted) avisar();
+  };
+  window.addEventListener("storage", aoGuardar);
+  window.addEventListener("pageshow", aoVoltar);
+  return () => {
+    window.removeEventListener("storage", aoGuardar);
     window.removeEventListener("pageshow", aoVoltar);
   };
 }
@@ -203,40 +230,128 @@ type LinhaDoCarrinho = { produtoId: number; quantidade: number; escolha?: unknow
 export const itensParaEnviar = <L extends LinhaDoCarrinho>(linhas: L[]) =>
   linhas.map((l) => ({ produtoId: l.produtoId, quantidade: l.quantidade, ...(l.escolha ? { escolha: l.escolha as L["escolha"] } : {}), ...(l.observacao ? { observacao: l.observacao } : {}) }));
 
-/** O pedido em que o carrinho virou ao "Pagar": o link dele e os itens que foram. */
-export type PedidoGerado = { link: string; itens: string };
-
 /**
- * O link do pedido em que o carrinho guardado se transformou, se os itens são os do "Pagar" (mudar e voltar ao que era conta
- * como igual). Nulo: o carrinho é outro (montado ou mudado depois) e nenhum pedido o apaga. Vazio: virou pedido numa versão
- * anterior da loja, que só guardava os itens (`pagoCom`).
+ * Um carrinho que foi ao "Pagar". O carrinho é reconhecido por `montagem` (o número dele, sorteado; muda ao começar outro: "Pedir
+ * de novo", esvaziar, apagar) e pelo resumo dos itens; o pedido, pelo link que o "Pagar" devolveu ou, por outro link dele,
+ * pelo resumo da chave (o servidor diz qual é o dele, `carrinhoDoPedido`). Só números e resumos, nenhum dado pessoal; some com 7 dias.
  */
-function linkDoCarrinho(): string | null {
+type CarrinhoGerado = {
+  montagem: string;
+  itens: string;
+  /** Resumo curto da chave usada (a chave em si é a senha do pedido e não fica aqui) e do que foi com ela. */
+  chave: string;
+  corpo: string;
+  /** O resumo da chave, como o servidor o guarda. Nulo: navegador sem o SHA-256 (página sem HTTPS). */
+  pedido: string | null;
+  /** O link do pedido. Nulo: a resposta do "Pagar" não chegou (o pedido pode existir ou não). */
+  link: string | null;
+  em: string;
+};
+/** O carrinho que vai ao "Pagar": `corpo` é o que vai à revisão, sem a chave. */
+export type CarrinhoNoPagar = { chave: string; montagem: string; itens: string; corpo: string };
+
+/** Resumo curto de um texto (cyrb53, 53 bits): só para comparar igualdade, nunca segredo. */
+function resumoCurto(t: string): string {
+  let a = 0xdeadbeef;
+  let b = 0x41c6ce57;
+  for (let i = 0; i < t.length; i++) {
+    const c = t.charCodeAt(i);
+    a = Math.imul(a ^ c, 2654435761);
+    b = Math.imul(b ^ c, 1597334677);
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
+}
+/** O resumo da chave como o servidor o guarda (`resumoDaChaveDoCarrinho`). */
+async function resumoDaChave(chave: string): Promise<string | null> {
   try {
-    const c = JSON.parse(lerTexto(CARRINHO) ?? "null") as { linhas?: LinhaDoCarrinho[]; pagoCom?: unknown; gerado?: Partial<PedidoGerado> | null } | null;
-    if (!c || !Array.isArray(c.linhas)) return null;
-    const { link, itens } = c.gerado ?? { link: "", itens: typeof c.pagoCom === "string" ? c.pagoCom : undefined };
-    return typeof link === "string" && itens === JSON.stringify(itensParaEnviar(c.linhas)) ? link : null;
+    const b = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(PREFIXO_DA_CHAVE_DO_CARRINHO + chave)));
+    return btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   } catch {
     return null;
   }
 }
 
-/**
- * O pedido deste link está confirmado: se o carrinho guardado é o que virou ESTE pedido, ele sai do aparelho; o carrinho novo
- * de quem só voltou para ver um pedido antigo fica. O mesmo pedido pode ter outro link (o de "Seus pedidos", da conta): então
- * quem diz se o carrinho já foi pago é o pedido dele (`confirmado`; nulo: não deu para saber). Devolve se ficou resolvido
- * (falso: tentar de novo daqui a pouco).
- */
-export async function apagarCarrinhoPago(segredo: string, confirmado: (segredo: string) => Promise<boolean | null>): Promise<boolean> {
-  const link = linkDoCarrinho();
-  if (link === null) return true;
-  if (link !== "" && link !== segredo) {
-    const pago = await confirmado(link);
-    if (!pago) return pago === false;
+function gerados(): CarrinhoGerado[] {
+  try {
+    const l = JSON.parse(lerTexto(GERADOS) ?? "[]") as CarrinhoGerado[];
+    const limite = Date.now() - DIAS * 24 * 60 * 60 * 1000;
+    return Array.isArray(l) ? l.filter((x) => !!x && typeof x.montagem === "string" && typeof x.itens === "string" && Date.parse(x.em) > limite) : [];
+  } catch {
+    return [];
   }
-  // Enquanto o servidor respondia, a pessoa pode ter mudado o carrinho em outra aba, ou a conta ter saído do aparelho.
-  if (linkDoCarrinho() === link && podeGravar()) apagar(CARRINHO);
+}
+const regravarGerados = (l: CarrinhoGerado[]) => escrever(GERADOS, JSON.stringify(l.slice(0, NO_MAXIMO)));
+
+/**
+ * Antes de mandar o "Pagar": anota o carrinho, para o caso de a resposta se perder. Se um "Pagar" anterior com a mesma chave
+ * ficou sem resposta, vale o primeiro (o servidor recusa o segundo se for diferente). Devolve o desfecho, a chamar com a
+ * resposta: o link (virou pedido), "recusado" (o servidor recusou este) ou nada (sem resposta: fica anotado).
+ */
+export async function anotarNoPagar(c: CarrinhoNoPagar): Promise<(r: { link: string } | "recusado" | null) => void> {
+  const novo: CarrinhoGerado = {
+    montagem: c.montagem,
+    itens: resumoCurto(c.itens),
+    chave: resumoCurto(c.chave),
+    corpo: resumoCurto(c.chave + c.corpo),
+    pedido: await resumoDaChave(c.chave),
+    link: null,
+    em: new Date().toISOString(),
+  };
+  const outros = () => gerados().filter((x) => x.chave !== novo.chave);
+  const jaHavia = gerados().some((x) => x.chave === novo.chave);
+  if (!jaHavia && podeGravar()) regravarGerados([novo, ...outros()]);
+  return (r) => {
+    if (r === null || !podeGravar()) return;
+    if (r !== "recusado") regravarGerados([{ ...novo, link: r.link }, ...outros()]);
+    else if (!jaHavia) regravarGerados(outros());
+  };
+}
+
+const daChave = (chave: string) => gerados().find((x) => x.link !== null && x.chave === resumoCurto(chave));
+/** Esta chave já virou um pedido (outra aba pode ainda estar com ela). */
+export const chaveJaVirouPedido = (chave: string) => daChave(chave) !== undefined;
+/**
+ * Esta chave já virou um pedido e o que está no carrinho mudou: o servidor recusaria ("já virou um pedido com outros dados"), e
+ * o carrinho precisa de outra. Com o MESMO conteúdo a chave fica: tocar de novo em Pagar devolve o mesmo pedido, sem repetir.
+ */
+export function chaveNaoServeMais(chave: string, corpo: string): boolean {
+  const g = daChave(chave);
+  return g !== undefined && g.corpo !== resumoCurto(chave + corpo);
+}
+
+/** Os dois são o mesmo carrinho, com os mesmos itens. */
+export const mesmoCarrinho = <L extends LinhaDoCarrinho>(a: { montagem: string; linhas: L[] }, b: { montagem: string; linhas: L[] }) =>
+  a.montagem === b.montagem && JSON.stringify(itensParaEnviar(a.linhas)) === JSON.stringify(itensParaEnviar(b.linhas));
+
+/**
+ * O pedido deste link está confirmado: o carrinho guardado sai do aparelho se, e só se, é o que virou este pedido (a mesma
+ * montagem com os mesmos itens; mudar e voltar ao que era conta como igual). O carrinho novo de quem só voltou para ver um pedido
+ * antigo fica. Este link não está na lista (o de "Seus pedidos", ou a resposta do "Pagar" que se perdeu): `qualDeles` pergunta ao
+ * servidor qual dos carrinhos anotados virou este pedido (nulo: nenhum; indefinido: não deu para saber). Devolve se ficou
+ * resolvido (falso: tentar de novo daqui a pouco).
+ */
+export async function carrinhoDoPedidoSai(link: string, qualDeles: (resumos: string[]) => Promise<string | null | undefined>): Promise<boolean> {
+  let g = gerados().find((x) => x.link === link);
+  if (!g) {
+    const resumos = gerados().flatMap((x) => (x.pedido === null ? [] : [x.pedido]));
+    const qual = resumos.length ? await qualDeles(resumos) : null;
+    if (qual === undefined) return false;
+    g = gerados().find((x) => x.pedido !== null && x.pedido === qual);
+    // A resposta do "Pagar" tinha se perdido: agora se sabe que a chave virou pedido.
+    if (g?.link === null && podeGravar()) regravarGerados(gerados().map((x) => (x.pedido === qual ? { ...x, link } : x)));
+  }
+  try {
+    const c = JSON.parse(lerTexto(CARRINHO) ?? "null") as { montagem?: unknown; linhas?: LinhaDoCarrinho[]; pagoCom?: unknown } | null;
+    if (!c || !Array.isArray(c.linhas)) return true;
+    const itens = JSON.stringify(itensParaEnviar(c.linhas));
+    // Sem `montagem`: gravado pela versão anterior da loja, que só sabia que os itens já tinham ido ao "Pagar".
+    const eOCarrinho = typeof c.montagem === "string" ? g !== undefined && c.montagem === g.montagem && resumoCurto(itens) === g.itens : c.pagoCom === itens;
+    if (eOCarrinho && podeGravar()) apagar(CARRINHO);
+  } catch {
+    /* carrinho fora do formato: o cardápio descarta ao abrir */
+  }
   return true;
 }
 
@@ -263,6 +378,7 @@ export function haviaContaNoAparelho(): boolean {
 export function limparDadosDaConta() {
   esquecerPedidosDaConta();
   apagar(CARRINHO);
+  apagar(GERADOS);
   apagar(CONTA_NO_APARELHO);
   // O último endereço guardado no aparelho e um "Pedir de novo" a caminho também saem (E28 parte 2, decisão 0070).
   apagar(ENDERECO);

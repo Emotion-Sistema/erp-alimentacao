@@ -22,6 +22,7 @@ import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { criarAlerta } from "./avisos";
+import { PARA_A_GERENCIA } from "./caixa-cego";
 import { reais } from "./caixa-comum";
 import { ErroDeRegra } from "./erros";
 import {
@@ -47,8 +48,6 @@ import { exigir, type Ator } from "./sessao";
 
 export * from "./loja-estorno-comum";
 
-/** Quem recebe os alertas da devolução online (os mesmos do pagamento online e do Pix do caixa). */
-const PARA = ["gerente_geral", "gerente", "dono", "administrador"] as const;
 /** Quanto tempo uma pessoa ou um worker "segura" a devolução enquanto fala com o provedor (o provedor tem até 10 s). */
 export const OCUPADO_SEGUNDOS = 60;
 /** "Pedida ao provedor": de quanto em quanto tempo o worker consulta até a confirmação. */
@@ -305,7 +304,7 @@ async function parar(trx: Banco, e: LinhaDoEstorno, erro: string, por: number, t
     SELECT ${e.id}, 'falhou', 'sistema', rodada, ${erro}, ${por} FROM loja_estorno WHERE id = ${e.id}`.execute(trx);
   await criarAlerta(trx, {
     unidadeId: e.unidade_id,
-    paraCargos: PARA,
+    paraCargos: PARA_A_GERENCIA,
     tipo: "loja_online.devolucao_falhou",
     texto,
     dados: { estornoId: e.id, pedidoId: e.pedido_id, valorCentavos: e.valor_centavos, erro },
