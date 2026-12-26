@@ -56,15 +56,11 @@ import { contaQuitada, recusarPedidoOnline } from "./pedidos";
 import { nomesDasMesas, rotuloDoPedido } from "./producao-telas";
 import { entregasDoPedido, entregasDosPedidos, type EntregaDaRodada } from "./retiradas";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 const MAIOR_ID = 2_147_483_647;
 const MAX_CENTAVOS = 100_000_000;
 
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const r = esquema.safeParse(dados);
-  if (!r.success) throw new ErroDeRegra("dados_invalidos", [...new Set(r.error.issues.map((i) => i.message))].join(" "));
-  return r.data;
-}
 const chave = z
   .string({ error: "Chave inválida." })
   .min(8, "Chave inválida.")

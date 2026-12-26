@@ -26,10 +26,10 @@ import { CORTESIA_FORA_DA_SEMANA, CORTESIA_INDISPONIVEL, CORTESIA_JA_PEDIDA, COR
 import { ErroDeRegra } from "./erros";
 import { criarAlerta } from "./avisos";
 import { reservarParaDevolver, reservarTentativa } from "./limite-tentativa";
-import { validar } from "./loja-online-esquemas";
 import { inserirItem, travarPedido } from "./pedidos";
 import { CARGOS, pode, type Acao } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 const MAIOR_ID = 2_147_483_647;
 const id = (rotulo: string) => z.number({ error: `${rotulo} não encontrado.` }).int(`${rotulo} não encontrado.`).positive(`${rotulo} não encontrado.`).max(MAIOR_ID, `${rotulo} não encontrado.`);

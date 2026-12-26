@@ -41,9 +41,10 @@ import { cpfValido, somenteDigitos } from "./convenios-comum";
 import { ErroDeRegra } from "./erros";
 import { CODIGO_DE_ALERGENICO } from "./fichas-comum";
 import { reservarTentativa, resumoCurto } from "./limite-tentativa";
-import { texto, textoOpcional, validar } from "./loja-online-esquemas";
+import { texto, textoOpcional } from "./loja-online-esquemas";
 import { cpfMascarado } from "./matricula-comum";
 import { cifrarCom, decifrarCom, resumoComChaveDe } from "./segredos";
+import { validar } from "./validar";
 
 export * from "./clube-membro-comum";
 export * from "./cep";
