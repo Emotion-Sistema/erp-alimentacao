@@ -67,6 +67,7 @@ import {
   VERSAO_DO_ACEITE_DO_CLUBE,
   type Ator,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, chaveDe, encerrarOsAbertos, naMesmaJanela, prepararDados, versaoDoClubeDaquiA, zerarJanelaDoCodigoDaLoja, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
@@ -98,15 +99,6 @@ const REGRAS_DO_CLUBE = { ligado: true, descontoPb: 500, todasAsCategorias: true
 const ENDERECO = { rua: "Rua das Flores", numero: "123", complemento: "Apto 4", bairro: "Centro", cidade: "Juiz de Fora", uf: "MG" };
 const negado = /permission denied|permissão negada/;
 
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 /** O erro do banco (sem tradução): para os gatilhos. */
 async function erroDoBanco(p: Promise<unknown>): Promise<{ code?: string; message: string }> {
   try {

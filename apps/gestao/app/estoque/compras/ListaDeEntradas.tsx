@@ -13,7 +13,7 @@ import type { EntradaDaLista } from "@erp/dominio";
 import { centavosDoTexto } from "@erp/dominio/produtos";
 import { chamar } from "../../chamar";
 import { Campo } from "../../Campo";
-import { JanelaModal } from "../../cadastros/JanelaModal";
+import { JanelaModal } from "../../pecas/JanelaModal";
 import { formatarDataHora } from "../../formatar";
 import {
   AbasDeVisoes,
@@ -31,6 +31,7 @@ import {
   validadorDePreferencias,
   type ColunaDaLista,
   type PreferenciasDaLista,
+  colunasDaLista,
 } from "../../lista-padrao";
 import { consulta, dia, novaChave, qtd, reais } from "../comum";
 import type { ContextoDoEstoque } from "../contexto";
@@ -127,8 +128,7 @@ export function ListaDeEntradas({ contexto, usuarioId, versao }: { contexto: Con
     { id: "fotos", titulo: T.colFotos, alinhar: "fim", celula: (e) => <span className="rep-numero">{e.fotos.length}</span>, ordenar: (e) => e.fotos.length },
     { id: "autor", titulo: T.colAutor, escondidaPorPadrao: true, celula: (e) => <span className="rep-suave">{e.autor}</span>, ordenar: (e) => e.autor },
   ];
-  const escondidas = new Set(prefs.escondidas);
-  const colunas = todasAsColunas.filter((c) => c.fixa || !escondidas.has(c.id));
+  const { colunas, botaoColunas } = colunasDaLista(todasAsColunas, prefs, setPrefs);
   const ordenadas = ordenarLinhas(filtradas, todasAsColunas, prefs.ordem);
   const filtrando = !!(tipo || fornecedor || termo);
   const vazio = !entradas ? null : lista.length === 0 ? (soEstimadas ? T.nenhumaEstimada : T.nenhuma) : ordenadas.length === 0 ? T.nadaNaBusca : null;
@@ -149,10 +149,7 @@ export function ListaDeEntradas({ contexto, usuarioId, versao }: { contexto: Con
       <BarraDaLista
         direita={
           !celular && (
-            <BotaoColunas
-              colunas={todasAsColunas.map((c) => ({ id: c.id, titulo: c.titulo, visivel: c.fixa || !escondidas.has(c.id), fixa: c.fixa }))}
-              aoMudar={(id, visivel) => setPrefs({ ...prefs, escondidas: visivel ? prefs.escondidas.filter((x) => x !== id) : [...prefs.escondidas, id] })}
-            />
+            <BotaoColunas {...botaoColunas} />
           )
         }
       >

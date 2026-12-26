@@ -62,7 +62,7 @@ financeiro. O que ainda falta confirmar disso está nos itens B1 a B3.
 - Por que importa: muda as telas do caixa, da loja e do totem.
 - Hoje: não existe ainda ("CPF na nota espera o contador"). No totem, se o contador pedir, seria digitado só para aquela
   nota, sem cadastro. (Na entrega em domicílio, ver D1.)
-- Fonte: 0048 "O que falta" (contador); 0066 "Análises de 16/12"; RC-21 §5a; `cerebro/00-estado-atual.md` (25/12, noite).
+- Fonte: 0048 "O que falta" (contador); 0066 "Análises de 16/12"; RC-21 §5a; `cerebro/00-estado-atual.md` (25/12, 9h45).
 
 ## B. Desconto e cortesia
 
@@ -165,7 +165,7 @@ na entrega (MG)"; `cerebro/para-voce-fazer.md` (item do contador, 25/12); `docs/
 - Pergunta: o que fazer? Cancelar e emitir de novo, ou outro caminho?
 - Por que importa: pela leitura do art. 40, não daria para cancelar, porque a comida já saiu.
 - Hoje: nada fiscal além da E20.
-- Fonte: página, pendência E29, pergunta 2; `cerebro/00-estado-atual.md` (25/12, madrugada, "Fiscal do pagar na entrega").
+- Fonte: página, pendência E29, pergunta 2; `cerebro/00-estado-atual.md` (24/12, 22h42, "Fiscal do pagar na entrega").
 
 **D5. MG aceita o evento de conciliação financeira (NT 2023.004)?**
 - Por que importa: seria um jeito de corrigir a forma de pagamento sem cancelar a nota; o regulamento de MG não cita o
@@ -366,7 +366,7 @@ o texto de privacidade do Clube. Estão no arquivo do jurídico (itens J6.3 e J1
 - [ ] M1 Impostos para a calculadora de preço
 
 ## Pontos que não batem entre as fontes (para o responsável ver; nada foi decidido)
-1. **Momento da nota no pagar na entrega.** `cerebro/00-estado-atual.md` (25/12, madrugada) diz que a proposta "emitir
+1. **Momento da nota no pagar na entrega.** `cerebro/00-estado-atual.md` (24/12, 22h42) diz que a proposta "emitir
    NFC-e na saída; forma escolhida; ... Pix como Pix" foi **aprovada pelo responsável** e só falta o contador. A decisão
    0073 (H72 e "Pendências da parte 5") e o código pedem a nota **no Pago, na volta do motoboy**, e perguntam ao contador
    se pode ser assim. Fica para a resposta de D3, D4 e D7.

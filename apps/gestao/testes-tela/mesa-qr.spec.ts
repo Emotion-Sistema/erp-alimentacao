@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { abrirLojaParaOTeste, consultar, entrar, fecharPedidosAbertos, semEstouroDeLargura, voltarHorarioDaLoja } from "./ajudas";
+import { perguntarDeNovo } from "./perguntar-de-novo";
 
 // Comanda pela mesa com o QR Code (E13 parte 3; RC-20; decisão 0034): o supervisor gera o QR, o
 // cliente entra pelo celular, marca e toca "Confirmar com o atendente" (antes "Encerrei"; responsável, 25/12/2026); o
@@ -72,7 +73,7 @@ test("QR da mesa: cliente marca pelo celular, pede para confirmar, o atendente �
   await busca.pressSequentially("é");
   await expect(busca).toHaveValue("café");
   // Na faixa, a próxima consulta não vibra de novo.
-  await page.waitForTimeout(4_500);
+  await perguntarDeNovo(page, "/api/pedidos/mesas");
   expect(await page.evaluate(() => (window as unknown as { __vibracoes: unknown[] }).__vibracoes)).toEqual([150]);
   // O mapa de mesas mostra o número na mesa.
   await page.goto("/atendimento");

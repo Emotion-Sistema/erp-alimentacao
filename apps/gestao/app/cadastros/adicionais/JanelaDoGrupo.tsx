@@ -26,7 +26,7 @@ import { AjudaRecolhida, Campo, CampoDoGrupo, Grupo, Marcador, OpcaoDoGrupo } fr
 import { reaisNoCampo } from "../../formatar";
 import { AbasDaGaveta, PainelDaAba } from "../../lista-padrao";
 import { BotoesDaLinha, mover } from "../BotoesDaLinha";
-import { JanelaModal, usarPedirFechar } from "../JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../../pecas/JanelaModal";
 import { regraDoGrupo, TA } from "./textos";
 
 type LinhaDoItem = { chave: number; id?: number; nome: string; preco: string; delivery: string; vezes: string };

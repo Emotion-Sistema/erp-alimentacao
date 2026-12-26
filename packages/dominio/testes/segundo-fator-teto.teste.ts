@@ -14,12 +14,12 @@ import {
   cpfFicticio,
   criarUsuario,
   entrar,
-  ErroDeRegra,
   reiniciarSegundoFator,
   SEGUNDO_FATOR_MAX_ERROS_POR_DIA,
   TIPO_DO_AVISO_DO_SOCIO,
   type Ator,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, codigoAgora, passarSegundoFator, prepararDados, segredoDoTeste } from "./apoio";
 
 let db: Banco;
@@ -32,16 +32,6 @@ beforeAll(async () => {
   ({ unidadeId } = await prepararDados(db));
 });
 afterAll(() => db.destroy());
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 let contador = 0;
 /** Uma administradora com o segundo fator já configurado e uma sessão nova esperando o código. */

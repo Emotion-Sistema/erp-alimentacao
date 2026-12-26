@@ -2,7 +2,7 @@
  * Aba Potes de sorvete (E21 parte 2, decisão 0045). Só variáveis do tema; nenhuma cor escrita. Prefixo "pts-".
  * Alvos de 44 px no computador e 48 px no celular (decisão 0042).
  */
-.pts-sabores { display: grid; gap: var(--espaco-4); min-width: 0; }
+.pts-sabores { display: grid; gap: var(--espaco-3); min-width: 0; }
 .pts-sabores > * { margin: 0; min-width: 0; }
 .pts-vivo:empty { display: none; }
 .pts-suave { color: var(--cor-texto-suave); font-size: var(--texto-pequeno); }

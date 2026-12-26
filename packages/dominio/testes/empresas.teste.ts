@@ -12,7 +12,6 @@ import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import {
   CARGOS,
   caixaDeAvisos,
-  ErroDeRegra,
   limparTetoDoOrcamento,
   listarOrcamentos,
   mudarSituacaoDoOrcamento,
@@ -22,6 +21,7 @@ import {
 } from "../src/index";
 import { hojeNoFuso, somarDias } from "../src/empresas-comum";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -45,16 +45,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await db.destroy();
 });
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 type Pedido = {
   origem: string;

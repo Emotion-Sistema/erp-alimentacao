@@ -40,6 +40,7 @@ import {
   tocarItens,
   type Ator,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 import { entrarNaEstacao } from "../src/estacao";
 
@@ -100,16 +101,6 @@ async function elevadores(): Promise<number[]> {
       SELECT e.id FROM estacao e JOIN LATERAL (SELECT tela FROM estacao_tela x WHERE x.estacao_id = e.id ORDER BY x.id DESC LIMIT 1) t ON true
       WHERE e.unidade_id = ${unidadeId} AND e.revogada_em IS NULL AND t.tela = 'elevador'`.execute(db)
   ).rows.map((r) => r.id);
-}
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
 }
 
 /** Pedido de balcão enviado por `quem`: 2 hambúrgueres (cozinha) e 1 café (cafeteria), ou só um deles. */

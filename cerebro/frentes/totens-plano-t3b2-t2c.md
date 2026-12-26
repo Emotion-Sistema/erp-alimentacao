@@ -1,6 +1,6 @@
 # Plano técnico: T3b parte 2 (desconto e pontos no totem) e T2c (sobremesa depois)
 
-Feito em 26/12/2026 por um agente de planejamento (só leitura), sobre `origin/main` 447955d e a branch
+Feito em 25/12/2026 por um agente de planejamento (só leitura), sobre `origin/main` 447955d e a branch
 `feat/totem-t2a-motor` 3335292 (ainda em revisão). **[T2a]** = conferir como o T2a saiu da revisão antes de começar.
 Migrações previstas: 0127 (T3b-2a), 0128 (T3b-2b), 0129 (T2c). Conferir a próxima livre na hora.
 
@@ -57,7 +57,7 @@ Migrações previstas: 0127 (T3b-2a), 0128 (T3b-2b), 0129 (T2c). Conferir a pró
 - Testes: uma baixa por rodada em toque duplo/prazo/atendente/cancelamento; conta = valor pago; reserva renovada; prazo com
   relógio simulado; falta no envio; cancelamento; regras de quem pode; chamar atendente.
 
-## Perguntas para o responsável (com recomendação) — perguntadas em 26/12
+## Perguntas para o responsável (com recomendação) — perguntadas em 25/12
 - T3b-2: (1) conferência por número de 2 dígitos contra golpe, para funcionário e troca de pontos: **sim**; (2) funcionário
   em serviço com a própria conta: desconto de funcionário vale, Clube e pontos não; (3) teto de pontos no totem: sem teto,
   alerta aos sócios acima de 3 pedidos/dia; (4) "repetir": último pedido pago em qualquer ponto, sem observação;

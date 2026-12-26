@@ -9,7 +9,7 @@
 import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
 import { NOME_DA_SITUACAO_DO_HISTORICO, NOME_DO_CANAL_DO_HISTORICO, textoDaDuracao, type LinhaDoTempo } from "@erp/dominio/pedidos";
 import { textoDosCentavos } from "@erp/dominio/produtos";
-import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../pecas/JanelaModal";
 import { AcoesDaLinha } from "./AcoesDaLinha";
 import { hora, quando, SITUACAO_DO_PEDIDO, type PedidoLido } from "./comum";
 

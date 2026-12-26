@@ -25,4 +25,5 @@ export {
 export type { ColunaDaLista, Ordem, SelecaoDaLista, AbaDaGaveta } from "./TabelaPadrao";
 export { usarPreferenciaDaLista, usarCelular, semAcento, achaNaBusca, conferirColunasEOrdem, validadorDePreferencias } from "./preferencias";
 export type { ColunasEOrdem, PreferenciasDaLista } from "./preferencias";
+export { colunasDaLista, usarMudancaDeFiltro, usarPagina, POR_PAGINA } from "./colunas-e-pagina";
 export { atalhoLivre } from "./atalhos";
