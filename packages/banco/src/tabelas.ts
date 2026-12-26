@@ -105,9 +105,9 @@ export interface SessaoTabela {
   cargo_ativo: string | null;
   segundo_fator_ok: Generated<boolean>;
   turno_ate: Instante | null; // "Continuo no turno": vale até o fim deste turno
-  /** O aparelho conhecido de onde a sessão nasceu (migração 0150): revogar o aparelho encerra a sessão. */
+  /** O aparelho conhecido de onde a sessão nasceu (migração 0152): revogar o aparelho encerra a sessão. */
   aparelho_id: Generated<string | null>;
-  /** O aparelho LIBERADO em que a sessão está (migração 0150; marcado uma vez): revogá-lo encerra a sessão. */
+  /** O aparelho LIBERADO em que a sessão está (migração 0152; marcado uma vez): revogá-lo encerra a sessão. */
   aparelho_liberado_id: Generated<string | null>;
 }
 

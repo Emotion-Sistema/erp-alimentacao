@@ -16,7 +16,7 @@ import { JUSTIFICATIVA_MINIMA, letrasDe, type APagarAosMotoboys as Dados, type P
 import { centavosDoTexto } from "@erp/dominio/produtos";
 import { chamar } from "../../chamar";
 import { BotaoExemplos, Campo, Selecao } from "../../Campo";
-import { JanelaModal, usarPedirFechar } from "../../cadastros/JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../../pecas/JanelaModal";
 import { formatarDataHora } from "../../formatar";
 import { EstadoDaLista } from "../../lista-padrao";
 import { BlocoDoPainel, NumeroDoPainel, NumerosDoPainel, PeriodosDoPainel } from "../../painel/Painel";

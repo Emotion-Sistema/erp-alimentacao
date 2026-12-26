@@ -65,15 +65,17 @@ import {
   validadorDePreferencias,
   type ColunaDaLista,
   type PreferenciasDaLista,
+  colunasDaLista,
+  usarMudancaDeFiltro,
+  usarPagina,
 } from "../../lista-padrao";
-import { AvisoComDesfazer, type AvisoRapido } from "../embalagens/AvisoComDesfazer";
+import { AvisoComDesfazer, type AvisoRapido } from "../../pecas/AvisoComDesfazer";
 import type { Categoria } from "../horarios/contas";
 import { enderecoDaFoto } from "./FotoDoProduto";
 import { JanelaDoProduto } from "./JanelaDoProduto";
 import { TP } from "./textos";
 
 let numeroDoAviso = 0;
-const POR_PAGINA = 50;
 const ID_DA_LISTA = "lista-de-produtos";
 
 type Dados = { lista: ListaDeProdutosDaGestao; categorias: Categoria[]; tipos: TipoDeProducao[]; grupos: GrupoDeAdicionais[] };
@@ -118,7 +120,6 @@ export function ListaDeProdutos({ podeGerenciar, podeFiscal = false, usuarioId }
   const [categoria, setCategoria] = useState("");
   const [setor, setSetor] = useState("");
   const [canal, setCanal] = useState<"" | CanalDaLista>("");
-  const [pagina, setPagina] = useState(1);
   const [selecionados, setSelecionados] = useState<Set<number>>(new Set());
   const [emMassa, setEmMassa] = useState<{ lote: string | null; mensagem: string; ocupado: boolean } | null>(null);
   const [mudandoVende, setMudandoVende] = useState<number | null>(null);
@@ -174,12 +175,7 @@ export function ListaDeProdutos({ podeGerenciar, podeFiscal = false, usuarioId }
 
   // Mudou filtro, busca ou visão: volta à página 1 e limpa a seleção (a ação nunca pega quem não está à vista).
   const chaveDoFiltro = `${visao}|${categoria}|${setor}|${canal}|${termo}`;
-  const [filtroAnterior, setFiltroAnterior] = useState(chaveDoFiltro);
-  if (filtroAnterior !== chaveDoFiltro) {
-    setFiltroAnterior(chaveDoFiltro);
-    setPagina(1);
-    setSelecionados(new Set());
-  }
+  usarMudancaDeFiltro(chaveDoFiltro, () => setSelecionados(new Set()));
 
   // ---------------------------------------------------------------- "Vende" (o mesmo ativo de antes)
   async function mudarAtivo(p: Produto, ativo: boolean, desfazendo = false) {
@@ -355,12 +351,9 @@ export function ListaDeProdutos({ podeGerenciar, podeFiscal = false, usuarioId }
     },
     { id: "vende", titulo: TP.lista.colVende, fixa: true, alinhar: "centro", largura: "5.5rem", celula: vende, ordenar: (l) => (l.produto.ativo ? 0 : 1) },
   ];
-  const escondidas = new Set(prefs.escondidas);
-  const colunas = todasAsColunas.filter((c) => c.fixa || !escondidas.has(c.id));
+  const { colunas, botaoColunas } = colunasDaLista(todasAsColunas, prefs, setPrefs);
   const ordenadas = ordenarLinhas(naAba, todasAsColunas, prefs.ordem);
-  const paginas = Math.max(1, Math.ceil(ordenadas.length / POR_PAGINA));
-  const paginaValida = Math.min(pagina, paginas);
-  const daPagina = celular ? ordenadas : ordenadas.slice((paginaValida - 1) * POR_PAGINA, paginaValida * POR_PAGINA);
+  const { daPagina, paginacao } = usarPagina(ordenadas, chaveDoFiltro, { inteira: celular });
   const propsDaLinha = (l: Linha) => ({ "data-testid": `produto-${l.produto.nome}`, className: l.produto.ativo ? undefined : "prod-linha--desligada" });
 
   const opcoesDeCategoria = categorias.filter((c) => c.ativo || linhas.some((l) => l.produto.categoriaId === c.id)).map((c) => ({ valor: String(c.id), texto: c.nome }));
@@ -422,7 +415,7 @@ export function ListaDeProdutos({ podeGerenciar, podeFiscal = false, usuarioId }
       {dados && linhas.length > 0 && (
         <>
           <BarraDaLista
-            direita={!celular && <BotaoColunas colunas={todasAsColunas.map((c) => ({ id: c.id, titulo: c.titulo, visivel: c.fixa || !escondidas.has(c.id), fixa: c.fixa }))} aoMudar={(id, visivel) => setPrefs({ ...prefs, escondidas: visivel ? prefs.escondidas.filter((x) => x !== id) : [...prefs.escondidas, id] })} />}
+            direita={!celular && <BotaoColunas {...botaoColunas} />}
           >
             <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo={TP.pagina.buscar} exemplo={TP.pagina.buscarExemplo} />
             <ChipDeFiltro rotulo={TP.lista.categoria} todosTexto={TP.lista.todasCategorias} opcoes={opcoesDeCategoria} valor={categoria} aoMudar={setCategoria} />
@@ -566,7 +559,7 @@ export function ListaDeProdutos({ podeGerenciar, podeFiscal = false, usuarioId }
                   : undefined
               }
             />
-            <Paginacao pagina={paginaValida} total={ordenadas.length} porPagina={POR_PAGINA} nome={TP.lista.nome} aoMudar={setPagina} />
+            <Paginacao {...paginacao} nome={TP.lista.nome} />
           </div>
         )}
       </EstadoDaLista>

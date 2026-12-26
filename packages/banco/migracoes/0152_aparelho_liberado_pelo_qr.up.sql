@@ -10,7 +10,7 @@
 --   3. O portão: "só entra aparelho liberado" ligado ou não. Só inserção; a última linha vale. Nasce DESLIGADO (em
 --      preparação): nada muda para ninguém até um sócio ligar, depois de liberar os aparelhos (decisão 0075, H4).
 --   4. A sessão guarda de que aparelho veio: revogar o aparelho encerra na hora as sessões abertas nele.
--- Nada se apaga (RC-17). Só adiciona; reversível (0150 down) só sem QR, sem aparelho liberado e sem mudança do portão.
+-- Nada se apaga (RC-17). Só adiciona; reversível (0152 down) só sem QR, sem aparelho liberado e sem mudança do portão.
 
 -- 1. O aparelho liberado.
 ALTER TABLE aparelho_conhecido
@@ -154,7 +154,7 @@ CREATE TRIGGER aparelho_portao_nasce BEFORE INSERT ON aparelho_portao FOR EACH R
 CREATE TRIGGER aparelho_portao_so_insercao BEFORE UPDATE OR DELETE ON aparelho_portao FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER aparelho_portao_sem_truncate BEFORE TRUNCATE ON aparelho_portao FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 INSERT INTO aparelho_portao (exigir, motivo)
-  VALUES (false, 'Início (migração 0150): em preparação. Libere os aparelhos e depois ligue "Exigir aparelho liberado" em Configurações.');
+  VALUES (false, 'Início (migração 0152): em preparação. Libere os aparelhos e depois ligue "Exigir aparelho liberado" em Configurações.');
 
 -- 4. A sessão guarda de que aparelho veio (`aparelho_id`, gravado ao nascer e nunca mudado) e em que aparelho LIBERADO ela
 --    está (`aparelho_liberado_id`: ao nascer, o de origem, se ele é liberado; ou marcado uma vez, depois, por "Liberar este

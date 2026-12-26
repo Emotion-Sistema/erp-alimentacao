@@ -27,7 +27,7 @@ import { nomeComparavel } from "@erp/dominio/produtos";
 import { chamar } from "../../chamar";
 import { AreaDeTexto, BotaoExemplos, Campo, CampoDoGrupo, Grupo, OpcaoDoGrupo, Selecao, SelecaoDoGrupo } from "../../Campo";
 import { BotoesDaLinha, mover } from "../BotoesDaLinha";
-import { JanelaModal, usarPedirFechar } from "../JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../../pecas/JanelaModal";
 import { inteiroDoCampo, quantidadeNaBase, unidadesParaDigitar, type UnidadeDigitada } from "./contas";
 import { TF } from "./textos";
 

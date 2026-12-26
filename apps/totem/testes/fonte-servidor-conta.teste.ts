@@ -53,13 +53,44 @@ describe("fonte real: a conta do app (PR T3b, parte 2a)", () => {
 
   it("a revisão traz os pontos da conta (nulo sem conta) e o Pagar manda se a tela mostrava a conta", async () => {
     const revisao = { itens: [{ nome: "X", detalhe: [], quantidade: 2, totalCentavos: 5180, problema: null }], totalCentavos: 5180, unidades: 2, previsao: null, impedimentos: [], podePagar: true };
-    const com = fonteCom({ revisar: { ...revisao, conta: { pontos: 51 } }, pagar: { cobrancaId: 3, valorCentavos: 5180, venceEm: "2026-12-28T12:15:00.000Z", qrImagem: "data:," } });
+    const com = fonteCom({ revisar: { ...revisao, conta: { pontos: 51 } }, pagar: { cobrancaId: 3, valorCentavos: 5180, venceEm: "2026-12-26T12:15:00.000Z", qrImagem: "data:," } });
     expect((await com.f.revisar(pedido)).pontos).toBe(51);
+    // Sem os campos da parte 2b (um servidor de antes): sem desconto nem troca, e a tela não quebra.
+    expect(await com.f.revisar(pedido)).toMatchObject({
+      subtotalCentavos: 5180,
+      descontoCentavos: 0,
+      beneficios: { desconto: null, premios: [], disponiveis: [], saldo: null, resgatePontos: 0, autorizada: false, precisaConfirmar: false },
+    });
     await com.f.pagarComPix(pedido, 5180, true);
     expect(com.chamadas.at(-1)!.corpo).toMatchObject({ chave: "totem-chave-de-teste-123456", totalVistoCentavos: 5180, comConta: true });
-    const sem = fonteCom({ revisar: { ...revisao, conta: null }, pagar: { cobrancaId: 4, valorCentavos: 5180, venceEm: "2026-12-28T12:15:00.000Z", qrImagem: "data:," } });
+    const sem = fonteCom({ revisar: { ...revisao, conta: null }, pagar: { cobrancaId: 4, valorCentavos: 5180, venceEm: "2026-12-26T12:15:00.000Z", qrImagem: "data:," } });
     expect((await sem.f.revisar(pedido)).pontos).toBeNull();
     await sem.f.pagarComPix(pedido, 5180);
     expect(sem.chamadas.at(-1)!.corpo).toMatchObject({ comConta: false });
+  });
+
+  it("PR T3b parte 2b: o desconto e os prêmios da revisão; pedir a confirmação sem a antiga; a situação; o Pagar com a confirmação", async () => {
+    const premio = { premioId: 7, nome: "Café do Clube", pontos: 100, valorCentavos: 800, disponivel: true, motivo: null };
+    const conta = { pontos: 48, saldo: 320, desconto: { tipo: "clube", texto: "Clube E-MOTION (5% no app)", centavos: 259 }, premios: [premio], disponiveis: [premio], resgatePontos: 100, autorizada: true, precisaConfirmar: false };
+    const { f, chamadas } = fonteCom({
+      revisar: { itens: [{ nome: "X", detalhe: [], quantidade: 2, totalCentavos: 5180, problema: null }], subtotalCentavos: 5180, descontoCentavos: 259, totalCentavos: 4921, unidades: 3, previsao: null, impedimentos: [], podePagar: true, conta },
+      "conta/confirmacao": { autorizacaoId: "55", digitos: "47", venceEm: "2026-12-26T12:10:00.000Z", descontoCentavos: 259, resgatePontos: 100, totalCentavos: 4921 },
+      "conta/confirmacao/55": { estado: "autorizada" },
+      pagar: { cobrancaId: 9, valorCentavos: 4921, venceEm: "2026-12-26T12:15:00.000Z", qrImagem: "data:," },
+    });
+    const comPremio: PedidoDoTotem = { ...pedido, premios: [7], autorizacaoId: "55" };
+    const r = await f.revisar(comPremio);
+    expect(r).toMatchObject({ subtotalCentavos: 5180, descontoCentavos: 259, totalCentavos: 4921, pontos: 48 });
+    // A tela pública não recebe o tipo do desconto (H118): só o texto e o valor.
+    expect(r.beneficios).toEqual({ desconto: { texto: "Clube E-MOTION (5% no app)", centavos: 259 }, premios: [premio], disponiveis: [premio], saldo: 320, resgatePontos: 100, autorizada: true, precisaConfirmar: false });
+    expect(chamadas.at(-1)!.corpo).toMatchObject({ premios: [{ premioId: 7 }], autorizacaoId: "55" });
+    expect(await f.pedirConfirmacao(comPremio)).toEqual({ autorizacaoId: "55", digitos: "47", venceEm: "2026-12-26T12:10:00.000Z", totalCentavos: 4921 });
+    expect(chamadas.at(-1)).toMatchObject({ caminho: "conta/confirmacao", metodo: "POST" });
+    expect(chamadas.at(-1)!.corpo).toMatchObject({ premios: [{ premioId: 7 }] });
+    expect(chamadas.at(-1)!.corpo).not.toHaveProperty("autorizacaoId");
+    expect(await f.situacaoDaConfirmacao("55")).toBe("autorizada");
+    expect(chamadas.at(-1)).toMatchObject({ caminho: "conta/confirmacao/55", metodo: "GET" });
+    await f.pagarComPix(comPremio, 4921, true);
+    expect(chamadas.at(-1)!.corpo).toMatchObject({ totalVistoCentavos: 4921, comConta: true, autorizacaoId: "55", premios: [{ premioId: 7 }] });
   });
 });

@@ -19,7 +19,7 @@ altera; `nome` e `area` obrigatórios; `capacidade` 1 a 50, `posicao` (1 = prime
 `cadastros.gerenciar`). Erro volta como `{ mensagem }`, igual às categorias.
 
 O estilo vem de `../horarios/horarios.css` (`hor-tela`, `hor-secao`, `hor-cat`, `hor-escolha`).
-A janela é o `<dialog class="janela">` de `../JanelaModal.tsx`: nenhuma regra `> *` pode zerar a
+A janela é o `<dialog class="janela">` de `../../pecas/JanelaModal.tsx`: nenhuma regra `> *` pode zerar a
 margem dele (use `> :not(dialog)`, PR 54).
 
 Teste de tela: `apps/gestao/testes-tela/tipos-producao.spec.ts` (e `configuracoes.spec.ts`).

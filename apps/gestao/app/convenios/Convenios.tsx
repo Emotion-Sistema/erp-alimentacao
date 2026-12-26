@@ -39,6 +39,7 @@ import {
   validadorDePreferencias,
   type ColunaDaLista,
   type PreferenciasDaLista,
+  colunasDaLista,
 } from "../lista-padrao";
 import { GavetaDoConvenio } from "./GavetaDoConvenio";
 import { PedidosDeVinculo } from "./PedidosDeVinculo";
@@ -113,8 +114,7 @@ export function Convenios({ usuarioId }: { usuarioId: number }) {
       ordenar: (c) => c.atualizadoEm,
     },
   ];
-  const escondidas = new Set(prefs.escondidas);
-  const colunas = todasAsColunas.filter((c) => c.fixa || !escondidas.has(c.id));
+  const { colunas, botaoColunas } = colunasDaLista(todasAsColunas, prefs, setPrefs);
   const linhas = ordenarLinhas(naAba, todasAsColunas, prefs.ordem);
 
   const vazio = !lista
@@ -149,10 +149,7 @@ export function Convenios({ usuarioId }: { usuarioId: number }) {
           <BarraDaLista
             direita={
               !celular && (
-                <BotaoColunas
-                  colunas={todasAsColunas.map((c) => ({ id: c.id, titulo: c.titulo, visivel: c.fixa || !escondidas.has(c.id), fixa: c.fixa }))}
-                  aoMudar={(id, visivel) => setPrefs({ ...prefs, escondidas: visivel ? prefs.escondidas.filter((x) => x !== id) : [...prefs.escondidas, id] })}
-                />
+                <BotaoColunas {...botaoColunas} />
               )
             }
           >

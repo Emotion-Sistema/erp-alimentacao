@@ -6,7 +6,7 @@ import { Aviso, Botao } from "@erp/interface";
 import { NOME_DA_AREA_DA_MESA, type Mesa } from "@erp/dominio/mesas";
 import { Campo } from "../Campo";
 import { chamar } from "../chamar";
-import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../pecas/JanelaModal";
 
 /**
  * Numerar as mesas (supervisor e acima, pedido do responsável em 25/11/2026). Gaveta com o número de

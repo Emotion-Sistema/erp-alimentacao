@@ -675,7 +675,7 @@ export const novoCodigoDoTotem = seguroComId(async (req, p) => json(await gerarC
 
 export const revogarOTotem = seguroComId(async (req, p) => json(await revogarTotem(obterBanco(), await ator(req), idDe(p), await corpoPequeno(req))));
 
-// ---------- aparelho liberado pelo QR do sócio (decisão 0075; migração 0150) ----------
+// ---------- aparelho liberado pelo QR do sócio (decisão 0075; migração 0152) ----------
 // O código do QR vai só na resposta de quem gerou (sem cache). A leitura é pública (o aparelho novo ainda não entrou): limite
 // por minuto antes de tudo, corpo pequeno, a mesma recusa para todo erro, e a resposta só com o nome e o cookie novo.
 

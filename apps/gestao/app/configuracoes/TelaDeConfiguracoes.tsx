@@ -20,7 +20,7 @@ import { blocoCombina, SECOES_DE_CONFIGURACOES } from "@erp/dominio/configuracoe
 import { BotaoExemplos } from "../Campo";
 import { ICONES_DO_MENU } from "../icones-do-menu";
 import { BuscaDaLista } from "../lista-padrao";
-import { AvisoComDesfazer, type AvisoRapido } from "../cadastros/embalagens/AvisoComDesfazer";
+import { AvisoComDesfazer, type AvisoRapido } from "../pecas/AvisoComDesfazer";
 import { ContextoDasConfiguracoes, ContextoDoLugar, emFrase, type AvisoDaTela, type InfoDoBloco, type Pendencia } from "./contexto";
 import { SecaoCaixa } from "./SecaoCaixa";
 import { SecaoFiscal } from "./SecaoFiscal";

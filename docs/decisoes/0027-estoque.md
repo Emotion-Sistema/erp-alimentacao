@@ -157,7 +157,7 @@ hoje no fuso da loja.
    dia cancelada não abre outra no mesmo dia (hipótese). `motorDoEstoque` é exportado para os
    outros arquivos do domínio; os apps não o usam (as rotas chamam só as ações com permissão).
 
-### Nota de 27/12/2026: recusa cedo do estoque (plano G3, PR 1)
+### Nota de 26/12/2026: recusa cedo do estoque (plano G3, PR 1)
 Na hora do pico, muitos envios do mesmo item esperam na fila da trava da linha do item (`FOR UPDATE`), e quem não tem
 saldo esperava a fila inteira só para ouvir "sem saldo". Agora, **sem saldo, recusa antes de entrar na fila**:
 - `consumirNaTransacao` aceita `recusarSemTravar`. Logo antes da trava, lê os itens sem `FOR UPDATE` e faz a mesma conta
@@ -188,7 +188,7 @@ saldo esperava a fila inteira só para ouvir "sem saldo". Agora, **sem saldo, re
   recusam cedo; margem do delivery; corrida; Pagar online sem pedido gravado; Pix confirmado e transferência do guardado
   durante a leitura cedo, com uma pausa que só existe nos testes), com sabotagens.
 
-### Nota de 28/12/2026: fila própria do envio (plano G3, PR 2)
+### Nota de 26/12/2026: fila própria do envio (plano G3, PR 2)
 Na disputa pelo mesmo item, cada envio espera a trava do estoque segurando uma conexão. Com uma fila só, de 10 conexões
 fixas, os envios parados ocupavam todas, e o caixa, a cozinha e "Meus pedidos" esperavam junto (carga de 25/12, G3).
 Agora:

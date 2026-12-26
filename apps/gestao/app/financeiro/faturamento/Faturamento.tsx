@@ -18,7 +18,7 @@ import { DIAS_PARA_LANCAR, textoDoPeso, type DiaDaSorveteria, type ResultadoDaSo
 import { chamar } from "../../chamar";
 import { BotaoExemplos, Campo } from "../../Campo";
 import { diaEHoraNaLoja, hojeNaLoja } from "../../formatar";
-import { JanelaModal } from "../../cadastros/JanelaModal";
+import { JanelaModal } from "../../pecas/JanelaModal";
 import { EstadoDaLista } from "../../lista-padrao";
 import { BarrasDoPainel, BlocoDoPainel, LinhaDoDetalhe, NumeroDoPainel, NumerosDoPainel, PeriodosDoPainel, TopoDaGaveta } from "../../painel/Painel";
 

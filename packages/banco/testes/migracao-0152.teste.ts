@@ -1,5 +1,5 @@
 /**
- * Migração 0150 (aparelho liberado pelo QR do sócio; decisão 0075), com o executor de verdade, num banco só deste arquivo,
+ * Migração 0152 (aparelho liberado pelo QR do sócio; decisão 0075), com o executor de verdade, num banco só deste arquivo,
  * apagado no fim: a ida cria o QR, o portão (nasce desligado, com uma linha), as colunas da liberação e a sessão com o
  * aparelho; o banco põe a hora e o prazo do QR, deixa usar uma vez só e antes do prazo, encerrar uma vez, e nada se apaga; a
  * liberação do aparelho nasce e não muda; a volta sem dados devolve a regra da 0130 letra por letra; com dados, a volta é
@@ -9,14 +9,14 @@ import { describe, expect, it } from "vitest";
 import { reverterUltima } from "../src/index";
 import { bancoDaMigracao, calado } from "./apoio";
 
-const { URL, q, idaSoDela: ida, semGatilhos } = bancoDaMigracao("0150");
+const { URL, q, idaSoDela: ida, semGatilhos } = bancoDaMigracao("0152");
 
 const TABELAS = ["aparelho_portao", "aparelho_qr"];
 const tabelas = async () => (await q<{ t: string }>("SELECT table_name AS t FROM information_schema.tables WHERE table_name = ANY($1) ORDER BY 1", [TABELAS])).map((x) => x.t);
 const regraDaMarca = async () => (await q<{ d: string }>("SELECT pg_get_functiondef('aparelho_conhecido_so_marca()'::regprocedure) AS d"))[0]!.d;
 const R = (c: string) => c.repeat(64);
 
-describe("migração 0150: aparelho liberado pelo QR", () => {
+describe("migração 0152: aparelho liberado pelo QR", () => {
   it("ida e volta sem dados: a regra da 0130 volta letra por letra; ida de novo", { timeout: 120_000 }, async () => {
     expect(await tabelas()).toEqual([]);
     const regraDa0130 = await regraDaMarca();
@@ -25,7 +25,7 @@ describe("migração 0150: aparelho liberado pelo QR", () => {
     expect(await tabelas()).toEqual(TABELAS);
     expect(await regraDaMarca()).toMatch(/liberado_em/);
     expect((await q("SELECT 1 FROM information_schema.columns WHERE table_name = 'sessao' AND column_name = 'aparelho_id'")).length).toBe(1);
-    expect(await reverterUltima(URL, calado)).toBe("0150");
+    expect(await reverterUltima(URL, calado)).toBe("0152");
     expect(await tabelas()).toEqual([]);
     expect(await regraDaMarca()).toBe(regraDa0130);
     expect((await q("SELECT 1 FROM information_schema.columns WHERE table_name = 'sessao' AND column_name = 'aparelho_id'")).length).toBe(0);
@@ -51,7 +51,7 @@ describe("migração 0150: aparelho liberado pelo QR", () => {
   });
 
   it("o QR: hora e prazo do banco, um aberto por pessoa, uso uma vez antes do prazo, encerramento uma vez, nada se apaga", async () => {
-    const p = (await q<{ id: number }>("INSERT INTO usuario (nome, login, senha_hash) VALUES ('Sócia Fictícia', 'socia.ficticia.0150', 'x') RETURNING id"))[0]!.id;
+    const p = (await q<{ id: number }>("INSERT INTO usuario (nome, login, senha_hash) VALUES ('Sócia Fictícia', 'socia.ficticia.0152', 'x') RETURNING id"))[0]!.id;
     const novoQr = async (resumo: string, via = "conta") =>
       (
         await q<{ id: string; minutos: number; agora: boolean }>(
@@ -90,7 +90,7 @@ describe("migração 0150: aparelho liberado pelo QR", () => {
   });
 
   it("a liberação do aparelho nasce inteira e não muda; revogar continua sendo marcar uma vez; a volta é recusada com dados", async () => {
-    const p = (await q<{ id: number }>("SELECT id FROM usuario WHERE login = 'socia.ficticia.0150'"))[0]!.id;
+    const p = (await q<{ id: number }>("SELECT id FROM usuario WHERE login = 'socia.ficticia.0152'"))[0]!.id;
     await expect(q("INSERT INTO aparelho_conhecido (resumo, liberado_por, liberado_em, via) VALUES ($1, $2, now(), 'qr')", [R("1"), p])).rejects.toThrow(/aparelho_conhecido_liberacao_inteira/);
     await expect(q("INSERT INTO aparelho_conhecido (resumo, liberado_em, nome, via) VALUES ($1, now(), 'Sem quem', 'qr')", [R("2"), p].slice(0, 1))).rejects.toThrow(/aparelho_conhecido_liberacao_inteira/);
     const ap = (await q<{ id: string }>("SELECT id::text AS id FROM aparelho_conhecido WHERE resumo = $1", [R("d")]))[0]!.id;
@@ -99,7 +99,7 @@ describe("migração 0150: aparelho liberado pelo QR", () => {
     await q("UPDATE aparelho_conhecido SET revogado_em = now(), revogado_por = $2, motivo = 'perdido' WHERE id = $1", [ap, p]);
     await expect(q("UPDATE aparelho_conhecido SET revogado_em = NULL WHERE id = $1", [ap])).rejects.toThrow(/só se marca a revogação/);
     await expect(q("DELETE FROM aparelho_conhecido WHERE id = $1", [ap])).rejects.toThrow(/não se apaga/);
-    await expect(reverterUltima(URL, calado)).rejects.toThrow(/A 0150 não volta/);
+    await expect(reverterUltima(URL, calado)).rejects.toThrow(/A 0152 não volta/);
     expect(await tabelas()).toEqual(TABELAS);
   });
 });
