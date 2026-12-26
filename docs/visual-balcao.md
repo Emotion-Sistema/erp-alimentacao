@@ -20,6 +20,10 @@ as abas que forem criadas", "quero exatamente igual ao protótipo". Decisões 00
   - **Menu simples dos aplicativos de função** (`Menu.tsx` = trilho, `BarraDeBaixo.tsx`; catálogo em
     `packages/dominio/src/aplicativos.ts`): caixa, atendente, cozinha, motoboy, financeiro, contador.
 - `TopoDaTela.tsx` (topo: nome da tela, grupo · pessoa, cargo, relógio, tema, sino e conta).
+- `apps/gestao/app/base-das-telas.css`: o estilo **base** que várias telas usam (`hor-tela`, seção, abas, formulário, vazio), carregado
+  no layout raiz para toda tela. O que é de uma tela só fica no CSS da pasta dela, que a página importa (o teste
+  `estilos-das-telas.teste.ts` falha se faltar).
+- `apps/gestao/app/pecas/`: as peças comuns que não são da lista: `JanelaModal` (a gaveta), `AvisoComDesfazer` e `Abas`.
 - `apps/gestao/app/sem-casca.css`: o acabamento Balcão das telas fora da casca (Entrar, Segundo fator, tablet da estação), pela
   classe `sem-casca` (decisão 0042, parte 12b).
 - `packages/interface/src/tema.css`: cores e tokens, inclusive as situações (`--situacao-*`) e o item
@@ -28,8 +32,8 @@ as abas que forem criadas", "quero exatamente igual ao protótipo". Decisões 00
 ## O menu (decisão 0042)
 1. **Grupos:** Hoje, Vendas e caixa, Cozinha e estoque, Cardápio, Pessoas, Relatórios, Configurações.
    Cada item só aparece se o cargo tem a ação da matriz (a mesma que a página confere no servidor).
-   Tela nova entra no catálogo do menu agrupado (`menu-da-gestao.ts`) **e** no do aplicativo de função,
-   se for de um deles (`aplicativos.ts`). Nenhuma tela monta menu próprio.
+   **Aba nova da Gestão: só em `menu-da-gestao.ts`** (o aplicativo Gestão é montado dele). Só a tela que um aplicativo de
+   função também usa entra em `aplicativos.ts`. Nenhuma tela monta menu próprio.
 2. **No topo do menu, Favoritos** (a pessoa marca a estrela no item) e, depois dos grupos, **Visitados por
    último** (os 3 últimos). **Arrumar o menu** esconde ou mostra itens só no menu da pessoa (a tela continua
    no endereço). Tudo guardado por pessoa no banco.
@@ -141,6 +145,9 @@ tela) muda o endereço com `window.history.pushState`/`replaceState`, sem nova l
 | `achaNaBusca`, `semAcento` | busca sem acento e sem maiúscula ("acucar" acha "Açúcar") | `(termo, ...textos)` / `(texto)` |
 | `atalhoLivre` | atalho de tecla da lista só fora de campo, sem modificador e sem janela, menu ou popover aberto | `(evento do teclado)` |
 | `validadorDePreferencias`, `PreferenciasDaLista` | o `validar` do `usarPreferenciaDaLista` (visão, colunas escondidas e ordem) | `(visoes, padrao)` |
+| `colunasDaLista` | as colunas à vista e o que o `BotaoColunas` precisa | `(todas, prefs, setPrefs)` → `colunas`, `botaoColunas`: `<BotaoColunas {...botaoColunas} />` |
+| `usarPagina` | 50 linhas por página e a volta à página 1 quando a chave do filtro muda | `(linhas, chaveDoFiltro, { inteira?, naPagina? })` → `daPagina`, `paginacao`: `<Paginacao {...paginacao} nome={[…]} />` |
+| `usarMudancaDeFiltro` | outra ação quando o filtro muda (ex.: limpar a seleção) | `(chaveDoFiltro, aoMudar)` |
 
 Gaveta da lista: `JanelaModal` com `className="lp-gaveta"`, `tituloVisivel` (foto e nome no alto), `topo` (as
 `AbasDaGaveta`) e `rodape` (Cancelar e o Salvar, que é o forte; o "Novo" da tela vira secundário com a gaveta aberta).
@@ -248,6 +255,8 @@ dois modos (`packages/interface/testes/situacoes.teste.ts`).
 5. **Um botão forte por tela** (o principal). Os outros são claros, sem borda grossa.
 
 ## Medidas
+- Espaço entre os blocos de uma tela: **12 px** (`--espaco-3`) em todas, igual ao da lista padrão, aberta direto ou pelo menu (decisão do
+  responsável, 26/12/2026; teste `espaco-das-telas.spec.ts`).
 - Letra: 15 px no texto, 14 px em botão e campo, 12-13 px em apoio, 11-12 px em versalete.
   Título da tela 16 px no topo; título de página até 22 px. Aplicativos de tablet (cozinha) usam a letra maior.
 - Cantos: 16 px em cartão, 10 px em botão, 9 px em campo, pílula em chip e selo.
