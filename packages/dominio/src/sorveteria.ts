@@ -24,7 +24,7 @@ import { reais } from "./caixa-comum";
 import { ErroDeRegra } from "./erros";
 import { lancarOrigemNa, type LinhaDoLancamento } from "./financeiro";
 import { pode } from "./permissoes";
-import { ALVO, dataCurta, daVersao, exigirNaUnidade, hojeDaLoja, somarDias, validar, versoesDosDias, type VersaoSql } from "./sorveteria-leitura";
+import { ALVO, dataCurta, daVersao, exigirNaUnidade, hojeDaLoja, somarDias, versoesDosDias, type VersaoSql } from "./sorveteria-leitura";
 import type { Ator } from "./sessao";
 import {
   DIAS_PARA_LANCAR,
@@ -41,6 +41,7 @@ import {
   type TelaDoDiaDaSorveteria,
   type TipoDeFonteDaSorveteria,
 } from "./sorveteria-comum";
+import { validar } from "./validar";
 
 export * from "./sorveteria-comum";
 export { resultadoDaSorveteria } from "./sorveteria-leitura";

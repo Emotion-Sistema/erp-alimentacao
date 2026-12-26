@@ -41,6 +41,7 @@ import {
   type Toque,
 } from "./producao-comum";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 const MAIOR_ID = 2_147_483_647;
 /** Pronto (ou enviado) continua na tela por 2 minutos: dá para ver e desfazer. */
@@ -50,12 +51,6 @@ const ITENS_POR_TOQUE = 50;
 /** Item em Novo há mais que isso: destaque na Geral e aviso ao supervisor (hipótese da decisão 0035). */
 export const PARADO_DEPOIS_S = 5 * 60;
 export const PRAZO_PADRAO_S = 600;
-
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const r = esquema.safeParse(dados);
-  if (!r.success) throw new ErroDeRegra("dados_invalidos", [...new Set(r.error.issues.map((i) => i.message))].join(" "));
-  return r.data;
-}
 
 // ---------------------------------------------------------------- configuração da tela
 

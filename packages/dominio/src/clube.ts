@@ -33,6 +33,7 @@ import { ErroDeRegra } from "./erros";
 import { horaValida } from "./horarios-comum";
 import { pode } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 const MAIOR_ID = 2_147_483_647;
 const id = (msg: string) => z.number({ error: msg }).int(msg).positive(msg).max(MAIOR_ID, msg);
@@ -171,13 +172,6 @@ const esquemaCancelar = z.object(
   { id: id("Campanha não encontrada."), motivo: texto("o motivo do cancelamento", 2, 120) },
   { error: "Cancelamento em formato inválido." },
 );
-
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const p = esquema.safeParse(dados);
-  if (!p.success)
-    throw new ErroDeRegra("dados_invalidos", [...new Set(p.error.issues.map((i) => i.message))].join(" "));
-  return p.data;
-}
 
 /** Envio de campanha: pelo menos 5 minutos à frente e no máximo 90 dias. */
 export const CAMPANHA_ANTECEDENCIA_MINUTOS = 5;
