@@ -68,7 +68,7 @@ async function entregaFeita(browser: Browser, nome: string): Promise<number> {
   await expect(janela).toBeHidden();
   await page.getByTestId("barra-do-carrinho").click();
   await page.getByLabel("Bairro").selectOption({ label: "Centro (exemplo) (R$ 5,00)" });
-  await page.getByLabel("Rua").fill("Rua Fictícia da Prestação");
+  await page.getByLabel("Rua", { exact: true }).fill("Rua Fictícia da Prestação");
   await page.getByLabel("Número (ou S/N)").fill("77");
   await page.getByLabel("Seu nome").fill(`${nome} Sobrenome`);
   await page.getByLabel("Telefone com DDD").fill(telefoneNovo());

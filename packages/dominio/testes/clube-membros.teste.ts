@@ -183,7 +183,7 @@ const carrinhosNoBanco = async (contaId: number) =>
   (await sql<{ chave: string; itens: unknown; comecou_em: Date; mudou_em: Date }>`SELECT chave, itens, comecou_em, mudou_em FROM clube_carrinho WHERE conta_id = ${contaId} ORDER BY id`.execute(db)).rows;
 async function pagar(c: Conta, k: string, itens = [{ produtoId: prato, quantidade: 1 }]) {
   const rev = await revisarPedidoOnline(loja, { chave: k, receber: "retirada", itens }, { contaId: c.contaId, pagamentoNoAmbiente: true });
-  await pagarPedidoOnline(loja, { chave: k, receber: "retirada", itens, forma: "pix", totalVistoCentavos: rev.totalCentavos }, { contaId: c.contaId }, pix, null);
+  await pagarPedidoOnline(loja, { chave: k, receber: "retirada", itens, forma: "pix", totalVistoCentavos: rev.totalCentavos }, { contaId: c.contaId, segredoDaConta: c.segredo }, pix, null);
   return (await sql<{ id: number; pedido_id: number; txid: string }>`SELECT o.id, o.pedido_id, lp.txid FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.chave = loja_chave_resumo(${k})`.execute(db)).rows[0]!;
 }
 async function confirmar(txid: string) {

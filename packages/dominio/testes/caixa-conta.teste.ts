@@ -14,6 +14,7 @@ import {
   abrirPedido,
   aplicarDesconto,
   calcularConta,
+  calcularContas,
   cancelarItemEnviado,
   entrarNaMesa,
   gerarQrDaMesa,
@@ -237,6 +238,35 @@ describe("estorno e desconto", () => {
     expect(c).toMatchObject({ desconto: null, totalCentavos: 6589, saldoCentavos: 2589 });
   });
 
+  it("desconto com a chave gravada em outro pedido no mesmo instante: recusa (não responde como se tivesse aplicado)", async () => {
+    const [a, b] = [await pedidoEnviado([[2000, 1]]), await pedidoEnviado([[2000, 1]])];
+    const chave = ch();
+    const desconto = (pedidoId: number) => aplicarDesconto(db, caixa, { pedidoId, tipo: "valor", valorCentavos: 500, motivo: "Casa", autorizacao: sup, chave });
+    // O pedido B fica travado: o desconto dele passa pela primeira conferência da chave e espera; o do A grava com a mesma chave.
+    let doB!: Promise<unknown>;
+    await db.transaction().execute(async (trava) => {
+      const pid = (await sql<{ pid: number }>`SELECT pg_backend_pid() AS pid FROM pedido WHERE id = ${b.pedidoId} FOR UPDATE`.execute(trava)).rows[0]!.pid;
+      doB = desconto(b.pedidoId).catch((e: unknown) => e);
+      for (let i = 0; ; i++) {
+        const espera = await sql`SELECT 1 FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`.execute(trava);
+        if (espera.rows.length) break;
+        if (i > 400) throw new Error("o desconto do pedido B não chegou à trava");
+        await new Promise((ok) => setTimeout(ok, 25));
+      }
+      expect((await desconto(a.pedidoId)).desconto).toMatchObject({ centavos: 500 });
+    });
+    const r = await doB;
+    expect(r).toBeInstanceOf(ErroDeRegra);
+    expect(r).toMatchObject({ codigo: "conflito", message: "Chave já usada." });
+    expect((await calcularConta(db, b.pedidoId)).desconto).toBeNull();
+    // O toque duplo do próprio pedido continua valendo uma vez só, sem erro.
+    const outra = ch();
+    const mesmo = { pedidoId: b.pedidoId, tipo: "valor", valorCentavos: 300, motivo: "Casa", autorizacao: sup, chave: outra };
+    const dois = await Promise.all([aplicarDesconto(db, caixa, mesmo), aplicarDesconto(db, caixa, mesmo)]);
+    expect(dois.map((x) => x.desconto?.centavos)).toEqual([300, 300]);
+    expect((await sql`SELECT 1 FROM pedido_desconto WHERE pedido_id = ${b.pedidoId}`.execute(db)).rows).toHaveLength(1);
+  });
+
   it("conta toda em cortesia: o caixa marca Pago sem receber", async () => {
     const { pedidoId, itemIds, rodadaId } = await pedidoEnviado([[700, 1]]);
     expect((await erroDe(quitarSemValor(db, caixa, { pedidoId }))).message).toMatch(/Ainda falta pagar R\$ 7,00/);
@@ -263,6 +293,27 @@ describe("travas da conta paga e casos de borda (revisão)", () => {
     await receberPagamento(db, caixa, { pedidoId: outro.pedidoId, forma: "pix", valorCentavos: 900, chave: ch() });
     await cancelar(outro.pedidoId, outro.itemIds[1]!);
     expect((await calcularConta(db, outro.pedidoId)).saldoCentavos).toBe(100);
+  });
+
+  it("item sem, com um e com dois cancelamentos: a conta e o painel somam só os do item; o cancelado inteiro sai da conta", async () => {
+    const { pedidoId, itemIds } = await pedidoEnviado([[1000, 3], [700, 4], [500, 6], [900, 2], [300, 1]]);
+    const outro = await pedidoEnviado([[1100, 5]]);
+    for (const [k, quantidade] of [[1, 1], [2, 1], [2, 2], [3, 1], [3, 1]] as const) await cancelar(pedidoId, itemIds[k]!, quantidade);
+    await cancelar(outro.pedidoId, outro.itemIds[0]!, 2);
+    const linhas = (c: Awaited<ReturnType<typeof calcularConta>>) => c.linhas.map((l) => [l.itemId, l.quantidade, l.unitarioCentavos, l.totalCentavos]);
+    const certo = [
+      [itemIds[0], 3, 1000, 3000],
+      [itemIds[1], 3, 700, 2100],
+      [itemIds[2], 3, 500, 1500],
+      [itemIds[4], 1, 300, 300],
+    ];
+    const c = await calcularConta(db, pedidoId);
+    expect(linhas(c)).toEqual(certo);
+    expect(c).toMatchObject({ itensCentavos: 6900, totalCentavos: 6900 });
+    const lote = await calcularContas(db, [outro.pedidoId, pedidoId]);
+    expect(linhas(lote.get(pedidoId)!)).toEqual(certo);
+    expect(linhas(lote.get(outro.pedidoId)!)).toEqual([[outro.itemIds[0], 3, 1100, 3300]]);
+    expect((await painelDeContas(db, caixa)).filter((x) => [pedidoId, outro.pedidoId].includes(x.pedidoId)).map((x) => [x.pedidoId, x.totalCentavos])).toEqual([[pedidoId, 6900], [outro.pedidoId, 3300]]);
   });
 
   it("cancelar ao mesmo tempo que recebe: o saldo nunca fica negativo", async () => {
