@@ -33,9 +33,9 @@ import {
   type MovimentoNaFicha,
 } from "./clube-membros-comum";
 import { ErroDeRegra } from "./erros";
-import { validar } from "./loja-online-esquemas";
 import { nomesDasMesas, rotuloDoPedido } from "./producao-telas";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 export * from "./clube-membros-comum";
 

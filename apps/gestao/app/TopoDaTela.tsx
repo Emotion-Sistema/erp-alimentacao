@@ -2,6 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { FUSO_DA_LOJA, horaNaLoja } from "./formatar";
 
 /**
  * Topo da casca no visual Balcão (decisão 0028, igual ao protótipo A): à esquerda o nome da tela
@@ -114,15 +115,13 @@ export function Relogio() {
     return () => clearInterval(t);
   }, []);
   if (!agora) return <span className="relogio" aria-hidden="true" />;
-  const hora = agora.toLocaleTimeString("pt-BR", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const hora = horaNaLoja(agora);
   const dia = agora
     .toLocaleDateString("pt-BR", {
       weekday: "short",
       day: "numeric",
       month: "short",
+      timeZone: FUSO_DA_LOJA,
     })
     .replace(/\./g, "");
   return (

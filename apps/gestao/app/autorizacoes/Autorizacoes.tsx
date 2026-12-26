@@ -22,6 +22,7 @@ import type { PedidoDeAutorizacao } from "@erp/dominio/caixa";
 import { chamar } from "../chamar";
 import { formatarDataHora } from "../formatar";
 import { AbasDeVisoes, CartaoQueAbre, CartoesDaLista, EstadoDaLista, TopoDaLista } from "../lista-padrao";
+import { usarOrdemDasLeituras } from "../usar-ordem-das-leituras";
 
 type SituacaoDoPedido = PedidoDeAutorizacao["situacao"];
 const NOME: Record<Exclude<SituacaoDoPedido, "esperando">, string> = {
@@ -69,13 +70,16 @@ export function Autorizacoes({ podeResponder, quemLibera }: { podeResponder: boo
   const [gravando, setGravando] = useState<number | null>(null);
   const [visao, setVisao] = useState<Visao>("esperando");
 
+  const novaLeitura = usarOrdemDasLeituras();
   const carregar = useCallback(async () => {
+    const vale = novaLeitura();
     const r = await chamar<PedidoDeAutorizacao[]>("/api/caixa/autorizacoes/pendentes");
+    if (!vale()) return;
     if (r.ok && r.dados) {
       setLista(r.dados);
       setErro("");
     } else setErro(r.mensagem);
-  }, []);
+  }, [novaLeitura]);
   useEffect(() => {
     void carregar();
     const t = setInterval(() => void carregar(), 5000);

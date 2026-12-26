@@ -4,57 +4,11 @@
  * da cópia, as permissões); a volta é RECUSADA com uma escolha gravada ou uma cópia baixada; volta (nada da 0102 fica, o
  * evento volta à lista de antes, a loja volta a só inserir os aceites); e ida de novo. Só dados fictícios.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import pg from "pg";
-import { migrar, recriarBancoDeTeste, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { describe, expect, it } from "vitest";
+import { reverterUltima } from "../src/index";
+import { bancoDaMigracao, calado } from "./apoio";
 
-const URL_TESTE = urlDoBancoDeTeste();
-const URL = (() => {
-  const u = new globalThis.URL(URL_TESTE);
-  u.pathname = "/" + decodeURIComponent(u.pathname.slice(1)).replace(/_teste$/, "") + "_m0102_teste";
-  return u.href;
-})();
-const calado = () => undefined;
-let c: pg.Client;
-const depois: string[] = [];
-
-const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
-const ida = async () => expect(await migrar(URL, calado)).toEqual(["0102", ...[...depois].reverse()]);
-
-beforeAll(async () => {
-  const base = new pg.Client({ connectionString: URL_TESTE });
-  await base.connect();
-  try {
-    await base.query(`DO $$ BEGIN
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN CREATE ROLE erp_app NOLOGIN; END IF;
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN CREATE ROLE erp_worker NOLOGIN; END IF;
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN CREATE ROLE erp_loja NOLOGIN; END IF;
-    END $$`);
-  } finally {
-    await base.end();
-  }
-  await recriarBancoDeTeste(URL);
-  for (let v = await reverterUltima(URL, calado); v !== "0102"; v = await reverterUltima(URL, calado)) {
-    expect(v !== null && v > "0102").toBe(true);
-    depois.push(v!);
-  }
-  c = new pg.Client({ connectionString: URL });
-  await c.connect();
-}, 120_000);
-
-afterAll(async () => {
-  await c?.end();
-  const admin = new globalThis.URL(URL);
-  const nome = decodeURIComponent(admin.pathname.slice(1));
-  admin.pathname = "/postgres";
-  const a = new pg.Client({ connectionString: admin.href });
-  await a.connect();
-  try {
-    await a.query(`DROP DATABASE IF EXISTS "${nome}" WITH (FORCE)`);
-  } finally {
-    await a.end();
-  }
-});
+const { URL, q, depois, ida, semGatilhos } = bancoDaMigracao("0102");
 
 const existe = async () =>
   (
@@ -63,13 +17,6 @@ const existe = async () =>
   )[0]!;
 const tipoDoEvento = async () => (await q<{ d: string }>("SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conname = 'cliente_evento_tipo_check'"))[0]!.d;
 const lojaLeAceites = async () => (await q<{ ok: boolean }>("SELECT has_table_privilege('erp_loja', 'cliente_aceite', 'SELECT') AS ok"))[0]!.ok;
-/** Só no banco de teste, com os gatilhos desligados (as chaves estrangeiras também): uma linha fictícia. */
-const semGatilhos = async (texto: string) => {
-  await c.query("BEGIN");
-  await c.query("SET LOCAL session_replication_role = replica");
-  await c.query(texto);
-  await c.query("COMMIT");
-};
 
 describe("migração 0102: o 'para quem', o alerta e a cópia; ida, volta recusada, volta e ida", () => {
   it("a ida cria tudo com as permissões; a volta é recusada com escolha ou cópia; a volta tira tudo; a ida de novo devolve", { timeout: 120_000 }, async () => {

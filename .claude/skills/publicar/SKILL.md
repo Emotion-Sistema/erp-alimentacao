@@ -38,6 +38,11 @@ termine com: `👉 Para publicar, envie: Publique tudo`.
    quem pede"). Confira no compose da produção e, depois de publicar, que um "Pagar" de teste não é recusado por isso.
    A mesa pelo QR roda no mesmo serviço e também depende disso (decisão 0034, Portão 3, B5): sem o IP, o limite da mesa
    volta a contar os pedidos de quem não está nela, e alguém de fora consegue fechar a mesa.
+   **Gestão (decisão 0014, "Limites da gestão na internet"):** o serviço da gestão no ar também tem `CONFIAR_PROXY: "1"`
+   (atrás do Caddy). Sem ele, a gestão não sabe o endereço de quem acessa e os limites contra quem tenta senhas pela internet
+   ficam desligados sem erro visível (só vale o bloqueio por pessoa; uma rajada não recebe 429). O servidor registra um erro
+   no log e manda um aviso urgente aos sócios e ao programador, mas confira antes: no compose da produção, e depois de
+   publicar, que a última sessão aberta tem o endereço preenchido (`SELECT ip FROM sessao ORDER BY criada_em DESC LIMIT 1`).
    **Site (revisão do PR 469, Portão 3):** o serviço do site no ar também tem `CONFIAR_PROXY: "1"` (atrás do Caddy). Sem
    ele, o site não lê o IP de quem visita e conta todo mundo como um endereço só: o site inteiro divide UM balde de 300
    pedidos por minuto (páginas lentas ou recusadas para todos com pouco movimento) e o formulário Para empresas trava com

@@ -36,9 +36,9 @@ import { sql, type Banco } from "@erp/banco";
 import { contaDaSessao } from "./cliente-conta";
 import { ErroDeRegra } from "./erros";
 import { reservarTentativa, resumoCurto } from "./limite-tentativa";
-import { validar } from "./loja-online-esquemas";
 import { hashToken } from "./sessao";
 import { exigirTotem } from "./totens";
+import { validar } from "./validar";
 
 /** H11: o QR vale 2 minutos (o prazo é do banco, migração 0124). */
 export const QR_DA_CONTA_VALE_SEGUNDOS = 120;

@@ -12,17 +12,16 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { Aviso, SeloDeSituacao } from "@erp/interface";
-import { reais } from "@erp/dominio/caixa";
 import { descreverRegra, FORMATOS_DA_REGRA, NOME_DO_FORMATO, type FormatoDaRegra, type TelaDaRegraDoMotoboy } from "@erp/dominio/entregas-prestacao";
 import { centavosDoTexto } from "@erp/dominio/produtos";
 import { chamar } from "../chamar";
 import { Campo, Selecao } from "../Campo";
-import { formatarDataHora } from "../formatar";
+import { formatarDataHora, reaisNoCampo } from "../formatar";
 import { Bloco, ErroDaLeitura, usarAvisoRapido, usarPendencia } from "./contexto";
 
 type Formulario = { formato: FormatoDaRegra; porEntrega: string; diaria: string; contaNaoEntregue: "" | "sim" | "nao"; bairros: Record<number, string> };
 
-const emTexto = (c: number | null) => (c === null ? "" : reais(c).replace("R$ ", ""));
+const emTexto = (c: number | null) => (c === null ? "" : reaisNoCampo(c));
 const doServidor = (t: TelaDaRegraDoMotoboy): Formulario => ({
   formato: t.vigente.formato,
   porEntrega: emTexto(t.vigente.porEntregaCentavos),

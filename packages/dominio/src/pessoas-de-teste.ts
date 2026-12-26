@@ -33,7 +33,7 @@ import { ErroDeRegra } from "./erros";
 import { codigoValido } from "./estacao";
 import { donoDoCpf, gravarCpf, resumoDoCpf } from "./funcionario-cpf";
 import { cpfFicticio, formatarMatricula } from "./matricula-comum";
-import { CARGOS, exigeSegundoFator, NOME_DO_CARGO, type Cargo } from "./permissoes";
+import { CARGOS, exigeSegundoFator, juntaCargoComContador, NOME_DO_CARGO, type Cargo } from "./permissoes";
 import { conferirSenha, hashSenha } from "./senha";
 import { cargosVigentes } from "./sessao";
 import { avisaAoMexerNoAcesso, avisarSociosPeloTerminal, cargoForaDaQuarentena, horasDaQuarentenaDoSocio, TRAVA_DAS_MUDANCAS_DE_CARGO } from "./socio-investidor";
@@ -233,6 +233,12 @@ export async function prepararPessoasDeTeste(db: Banco, senha: string, env: Ambi
       // conhecida (quem entrasse primeiro ficaria com uma conta que já pode tudo, inclusive mexer no sócio investidor).
       if (cargos.includes("programador") && !u.autenticador && (await cargoForaDaQuarentena(trx, u.id, "programador", horas))) {
         pular(`é Programador há mais de ${horas} h e não configurou o aplicativo autenticador: a senha não foi trocada. Entre com ele, configure o autenticador e rode de novo`);
+        continue;
+      }
+      // Decisão 0041, item 9: o cargo de contador não fica junto com outro cargo (o contador é de empresa terceirizada, não
+      // é funcionário), nem por aqui.
+      if (!cargos.includes(p.cargo) && juntaCargoComContador(cargos, p.cargo)) {
+        pular(`${p.cargo === "contador" ? "já tem outro cargo" : "tem o cargo de contador"}, e o cargo de contador não fica junto com outro cargo (o contador é de empresa terceirizada): acerte pela tela Funcionários e rode de novo`);
         continue;
       }
       const detalhes: string[] = [];

@@ -114,8 +114,7 @@ import {
   telefoneDeTeste,
   chaveDe,
   conferenciaDoWorker,
-  TODA_A_FILA,
-} from "./apoio";
+  TODA_A_FILA, pedidoPagoDeTeste } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -1011,6 +1010,8 @@ describe("presentes automáticos (desligados até um sócio ligar; só em pontos
     await mudarNascimento(saiu.contaId, await nascidoEm(0));
     await mudarNascimento(semPedir.contaId, await nascidoEm(-2));
     await sairDoClube(loja, saiu.segredo, { confirmar: true });
+    // Todos com 1 pedido pago (a regra da 0137; o teste dela é outro).
+    for (const c of [hojeNo, seisAtras, seteAtras, amanha, fora, saiu, semPedir]) await pedidoPagoDeTeste(db, c.contaId);
     await salvarPresente(db, socio, { tipo: "aniversario", ligado: true, beneficio: "pontos", valor: 120, validadeDias: 10 });
     try {
       // O worker não dá mais o presente de aniversário (nem a quem está na semana).
@@ -1074,6 +1075,7 @@ describe("presentes automáticos (desligados até um sócio ligar; só em pontos
     await salvarPresente(db, socio, { tipo: "aniversario", ligado: true, beneficio: "pontos", valor: 70, validadeDias: 10 });
     try {
       const tres = await membro(await nascidoEm(-3));
+      await pedidoPagoDeTeste(db, tres.contaId);
       expect(await aniversarioDe(tres.contaId)).toEqual([]);
       expect((await clubeDaConta(loja, tres)).cortesia).toEqual({ pontos: 70, ate: await diaDaLoja(3) });
       expect(await pedir(tres)).toBeNull();
@@ -1089,6 +1091,7 @@ describe("presentes automáticos (desligados até um sócio ligar; só em pontos
       expect(await aniversarioDe(tres.contaId)).toHaveLength(1);
       // Duas vezes ao mesmo tempo: entra uma só.
       const quatro = await membro(await nascidoEm(-4));
+      await pedidoPagoDeTeste(db, quatro.contaId);
       const r = await Promise.all([pedir(quatro), pedir(quatro), pedir(quatro)]);
       expect(r.filter((x) => x === null)).toHaveLength(1);
       expect(r.filter((x) => x !== null).every((x) => x === CORTESIA_JA_PEDIDA)).toBe(true);
@@ -1137,6 +1140,7 @@ describe("presentes automáticos (desligados até um sócio ligar; só em pontos
     const fuso = u.h < 12 ? "Etc/GMT+12" : "Etc/GMT-14";
     const a = await membro(await nascidoEm(40));
     const b = await membro(await nascidoEm(40));
+    for (const c of [a, b]) await pedidoPagoDeTeste(db, c.contaId);
     await db.updateTable("unidade").set({ fuso_horario: fuso }).where("id", "=", u.id).execute();
     try {
       const naLoja = await diaDaLoja(0);
@@ -1604,6 +1608,7 @@ describe("entrada liberada na conferência (H44)", () => {
       await liberarEntradaDoClube(app, gerente, { id, motivo: "Irmãs na mesma casa" });
       // Liberada na semana do aniversário: a cortesia NÃO entra sozinha (24/12/2026); ela fica à disposição para pedir.
       expect(await presentes(b.contaId)).toEqual([]);
+      await pedidoPagoDeTeste(db, b.contaId);
       expect((await clubeDaConta(loja, b)).cortesia).toMatchObject({ pontos: 30 });
       await pedirCortesiaDeAniversario(loja, b.segredo, {});
       expect((await presentes(b.contaId)).map((x) => [x[0], x[1]])).toEqual([["aniversario", 30]]);

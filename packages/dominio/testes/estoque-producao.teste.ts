@@ -60,6 +60,8 @@ const total = async (ref: { ingredienteId?: number; preparoId?: number }) => {
   const i = await estoqueDoItem(db, gerente, ref);
   return { q: i.total, v: i.valorCentavos };
 };
+const PEDIDO_DE_MENTIRA = "2000000077";
+const OUTRO_PEDIDO_DE_MENTIRA = "2000000078";
 const consumir = (ingredienteId: number, quantidade: string, origem?: string) =>
   db.transaction().execute((trx) =>
     consumirNaTransacao(trx, { autorId: gerente.usuarioId, chave: `teste-${randomUUID()}`, itens: [{ ingredienteId, quantidade }], ...(origem ? { origemTipo: "pedido", origemId: origem } : {}) }),
@@ -97,6 +99,18 @@ describe("produção de preparo", () => {
     // A cozinheira produz, mas não vê o custo.
     const c = await produzirPreparo(db, cozinheira, { preparoId: molhoId, previsto: "100", rendimento: "100" });
     expect([c.custoCentavos, c.custoPorUnidade]).toEqual([null, null]);
+  });
+
+  it("receita que não fecha em decimal gasta a fração exata; a validade da ficha passa de um mês para o outro; lote e observação em branco ficam sem texto", async () => {
+    const acucar = await ingrediente("Açúcar");
+    await entrada(acucar, "10");
+    const f = await salvarFicha(db, gerente, { tipo: "preparo", nome: nome("Calda"), unidadeRendimento: "g", receita: { rende: "3", validadeDias: 45, itens: [{ ingredienteId: acucar, quantidade: "1" }] } });
+    // 1/3 g por grama: 6 g de calda levam 2 g certos (com a fração cortada em decimal, faltaria ou sobraria um pouco).
+    const r = await produzirPreparo(db, gerente, { preparoId: f.resumo.id, previsto: "6", rendimento: "6", lote: "  ", observacao: "" });
+    expect((await total({ ingredienteId: acucar })).q).toBe("8");
+    const lote = (await sql<{ certa: boolean; codigo: string | null; observacao: string | null }>`
+      SELECT l.validade = hoje_na_loja() + 45 AS certa, l.codigo, m.observacao FROM estoque_lote l JOIN estoque_movimento m ON m.id = l.movimento_id WHERE m.id = ${r.movimentoId}::bigint`.execute(db)).rows;
+    expect(lote).toEqual([{ certa: true, codigo: null, observacao: null }]);
   });
 
   it("sem saldo: recusa e diz o que falta; o supervisor não produz na cozinha", async () => {
@@ -178,9 +192,11 @@ describe("desfazer movimento", () => {
   it("entrada já usada não se desfaz; consumo de pedido também não; quem pode desfazer", async () => {
     const x = await ingrediente("Pão", "un");
     const e = await entrada(x, "10");
-    await consumir(x, "3", "77");
+    // Pedidos de mentira com números que nenhum pedido do banco de teste alcança: com "77" e "78", o consumo de mentira
+    // caía no pedido 77 de verdade de outro arquivo (o totem conta os movimentos do pedido; CI do PR 481, semente 1798244851498).
+    await consumir(x, "3", PEDIDO_DE_MENTIRA);
     expect((await erroDe(desfazerMovimento(db, gerente, { movimentoId: e.movimentoId, ...obs }))).message).toMatch(/precisa 10 un, há 7 un/);
-    const c = await consumir(x, "1", "78");
+    const c = await consumir(x, "1", OUTRO_PEDIDO_DE_MENTIRA);
     expect((await erroDe(desfazerMovimento(db, gerente, { movimentoId: c.movimentoId, ...obs }))).message).toMatch(/cancele o pedido/);
     expect((await erroDe(desfazerMovimento(db, cozinheira, { movimentoId: e.movimentoId, ...obs }))).codigo).toBe("sem_permissao");
     expect((await erroDe(desfazerMovimento(db, gerente, { movimentoId: e.movimentoId, observacao: "" }))).codigo).toBe("dados_invalidos");

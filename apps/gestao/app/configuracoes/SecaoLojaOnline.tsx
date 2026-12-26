@@ -21,12 +21,10 @@ import { centavosDoTexto } from "@erp/dominio/produtos";
 import type { ParaDecidirDoPagarNaEntrega, SuspensaoDoPagarNaEntrega } from "@erp/dominio/entregas-na-entrega";
 import { chamar } from "../chamar";
 import { Campo, Marcador, Selecao } from "../Campo";
-import { formatarDataHora } from "../formatar";
+import { formatarDataHora, horaNaLoja, reaisNoCampo } from "../formatar";
 import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
 import { Bloco, emFrase, ErroDaLeitura, usarAvisoRapido, usarPendencia } from "./contexto";
 
-const emTexto = (c: number) => reais(c).replace("R$ ", "");
-const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
 
 type Formulario = { entrega: boolean; retirada: boolean; pagamento: boolean; abertos: string; unidades: string; porcento: string; geral: string; minimo: string; freteGratis: string; limite: string; faixa: FaixaDeMinutos; prazo: string };
 const doServidor = (c: ConfigDaLojaOnline): Formulario => ({
@@ -37,8 +35,8 @@ const doServidor = (c: ConfigDaLojaOnline): Formulario => ({
   unidades: String(c.unidadesPorPedido),
   porcento: String(c.porcentoDoLivre),
   geral: String(c.porcentoGeralDoLivre),
-  minimo: c.pedidoMinimoCentavos ? emTexto(c.pedidoMinimoCentavos) : "",
-  freteGratis: c.freteGratisAcimaCentavos === null ? "" : emTexto(c.freteGratisAcimaCentavos),
+  minimo: c.pedidoMinimoCentavos ? reaisNoCampo(c.pedidoMinimoCentavos) : "",
+  freteGratis: c.freteGratisAcimaCentavos === null ? "" : reaisNoCampo(c.freteGratisAcimaCentavos),
   limite: c.limitePorFaixa === null ? "" : String(c.limitePorFaixa),
   faixa: c.faixaMinutos,
   prazo: String(c.prazoExtraMin),
@@ -173,7 +171,7 @@ export function LojaOnline() {
             <SeloDeSituacao situacao={dados.agora.aberta ? "ok" : "atencao"}>{dados.agora.aberta ? "Aberta" : "Fechada"}</SeloDeSituacao> {dados.agora.texto}
           </p>
           <p className="cfg-leitura__quem">
-            {dados.pedidosNaFaixa === 1 ? "1 pedido do delivery" : `${dados.pedidosNaFaixa} pedidos do delivery`} desde as {hora(dados.faixaComecou)}
+            {dados.pedidosNaFaixa === 1 ? "1 pedido do delivery" : `${dados.pedidosNaFaixa} pedidos do delivery`} desde as {horaNaLoja(dados.faixaComecou)}
             {dados.config.limitePorFaixa !== null ? ` (limite: ${dados.config.limitePorFaixa} a cada ${dados.config.faixaMinutos} min).` : "."}
           </p>
           <p className="cfg-leitura__quem">
@@ -197,7 +195,7 @@ export function LojaOnline() {
                 <li key={p.id} className="cfg-linha" data-testid={`pausa-online-${p.id}`}>
                   <span className="cfg-linha__nome">
                     {p.motivo}
-                    <span className="cfg-nota"> {p.ate ? `até ${hora(p.ate)}` : "até alguém retomar"}, por {p.por}</span>
+                    <span className="cfg-nota"> {p.ate ? `até ${horaNaLoja(p.ate)}` : "até alguém retomar"}, por {p.por}</span>
                   </span>
                   {dados.podePausar && (
                     <Botao variante="secundario" onClick={() => void retomar(p.id)}>
@@ -459,17 +457,17 @@ export function LojaOnline() {
 function PagarNaEntrega({ dados, aoSalvo }: { dados: LojaOnlineNaGestao; aoSalvo: (d: LojaOnlineNaGestao) => void }) {
   const c = dados.config;
   const [ligado, setLigado] = useState(c.pagarNaEntrega);
-  const [maximo, setMaximo] = useState(emTexto(c.naEntregaMaximoCentavos));
+  const [maximo, setMaximo] = useState(reaisNoCampo(c.naEntregaMaximoCentavos));
   const [antes, setAntes] = useState(String(c.naEntregaPedidosAntes));
   const [erro, setErro] = useState("");
   const [gravando, setGravando] = useState(false);
   useEffect(() => {
     setLigado(c.pagarNaEntrega);
-    setMaximo(emTexto(c.naEntregaMaximoCentavos));
+    setMaximo(reaisNoCampo(c.naEntregaMaximoCentavos));
     setAntes(String(c.naEntregaPedidosAntes));
   }, [c.pagarNaEntrega, c.naEntregaMaximoCentavos, c.naEntregaPedidosAntes]);
   const pode = dados.podeMudarPagarNaEntrega;
-  const mudou = ligado !== c.pagarNaEntrega || maximo !== emTexto(c.naEntregaMaximoCentavos) || antes !== String(c.naEntregaPedidosAntes);
+  const mudou = ligado !== c.pagarNaEntrega || maximo !== reaisNoCampo(c.naEntregaMaximoCentavos) || antes !== String(c.naEntregaPedidosAntes);
   async function salvar(e: FormEvent) {
     e.preventDefault();
     setErro("");
@@ -688,7 +686,7 @@ function BotaoCancelar() {
 function GavetaDoBairro({ bairro, aoFechar, aoSalvo }: { bairro?: BairroNaGestao; aoFechar: () => void; aoSalvo: (d: LojaOnlineNaGestao, nome: string, criado: boolean) => void }) {
   const [sujo, setSujo] = useState(false);
   const [nome, setNome] = useState(bairro?.nome ?? "");
-  const [taxa, setTaxa] = useState(bairro ? emTexto(bairro.taxaCentavos) : "");
+  const [taxa, setTaxa] = useState(bairro ? reaisNoCampo(bairro.taxaCentavos) : "");
   const [minutos, setMinutos] = useState(bairro ? String(bairro.minutosEntrega) : "");
   const [ativo, setAtivo] = useState(bairro?.ativo ?? true);
   const [erro, setErro] = useState("");

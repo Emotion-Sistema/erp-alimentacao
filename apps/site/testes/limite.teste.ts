@@ -88,6 +88,16 @@ describe("endereço IPv6 conta pelo bloco /64", () => {
     expect(enderecoDe(h("2804:14c::1"), true)).toBe("2804:14c:0:0::/64");
     expect(enderecoDe(h("200.1.2.3"), true)).toBe("200.1.2.3");
   });
+  it("IPv4 escrito como IPv6 conta como o IPv4 dele: um visitante não gasta o limite dos outros (faxina, defeito 16)", () => {
+    const h = (ip: string) => enderecoDe(new Headers({ "x-forwarded-for": ip }), true);
+    expect(h("::ffff:203.0.113.9")).toBe("203.0.113.9");
+    expect(h("::FFFF:203.0.113.9, 10.0.0.1")).toBe("203.0.113.9");
+    expect(h("0:0:0:0:0:ffff:198.51.100.7")).toBe("198.51.100.7");
+    expect(h("::ffff:203.0.113.9")).not.toBe(h("::ffff:198.51.100.7"));
+    // O resto continua igual: sem o cabeçalho, "local"; IPv6 pelo bloco /64.
+    expect(h("")).toBe("local");
+    expect(h("2804:14c:1:2::7")).toBe("2804:14c:1:2::/64");
+  });
   it("cheio: tira os mais antigos sem zerar quem está no limite", () => {
     const l = new LimitePorMinuto(1, 2);
     expect(l.permitir("a", 0)).toBe(true);

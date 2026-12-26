@@ -47,7 +47,7 @@ import { emissorFiscalDoAmbiente, rodarFiscal } from "@erp/dominio";
 import { BATIDA_A_CADA_MS, baterCoracao, PROCESSO_WORKER } from "@erp/dominio";
 import { conferirTreinoAoLigar } from "@erp/dominio";
 import { vigiarSinalDosTotens } from "@erp/dominio";
-import { conferirPagamentosOnline, conferirPagamentosPedidos, limparDadosCurtosDaLoja, limparTetoDoOrcamento, marcarCodigosDaLojaVencidos, processarDevolucoesOnline, provedorCartaoDoAmbiente, rodarCadaTarefa, tarefasDoClubeNoWorker } from "@erp/dominio";
+import { anonimizarPedidosDaLoja, conferirPagamentosOnline, conferirPagamentosPedidos, limparDadosCurtosDaLoja, limparTetoDoOrcamento, marcarCodigosDaLojaVencidos, processarDevolucoesOnline, provedorCartaoDoAmbiente, rodarCadaTarefa, tarefasDoClubeNoWorker } from "@erp/dominio";
 import { chavesDoWebPush } from "@erp/dominio";
 import { rodarOfertasDoClube } from "@erp/dominio/clube-avisos-envio";
 import { rodarAvisosDaLoja } from "@erp/dominio/loja-avisos-envio";
@@ -413,7 +413,8 @@ voltaDoFiscal();
 const relogioDoFiscal = setInterval(voltaDoFiscal, FISCAL_A_CADA_MS);
 
 // Loja online (E26 parte 2, decisão 0053, LGPD): limpeza curta a cada hora (e ao subir), mesmo sem movimento na loja:
-// códigos de entrada com mais de um dia e contagens de tentativas com mais de 2 dias. Erro não para o worker.
+// códigos de entrada com mais de um dia e contagens de tentativas com mais de 2 dias; e o contato dos pedidos que já podem
+// ficar sem ele (conta apagada, ou sem conta e concluído há 90 dias). Erro não para o worker.
 const LIMPEZA_DA_LOJA_A_CADA_MS = 60 * 60 * 1000;
 let limpezaEmAndamento: Promise<void> | null = null;
 function voltaDaLimpezaDaLoja() {
@@ -427,6 +428,24 @@ function voltaDaLimpezaDaLoja() {
 }
 voltaDaLimpezaDaLoja();
 const relogioDaLimpezaDaLoja = setInterval(voltaDaLimpezaDaLoja, LIMPEZA_DA_LOJA_A_CADA_MS);
+
+// LGPD (decisão do responsável, 26/12/2026; migração 0137): de hora em hora (e ao subir), os pedidos online da conta apagada
+// que concluíram e os sem conta (loja online e totem) concluídos há 90 dias ficam com o nome "Cliente", sem telefone e sem
+// endereço. Volta própria (revisão do PR 493, B3): se a limpeza curta falhar, esta roda, e o contrário também. A função do
+// banco pula o contato em uso por outra transação, mas o nome do pedido pode esperar quem segura a linha do pedido. Só o
+// número no registro. Erro não para o worker.
+let anonimizacaoEmAndamento: Promise<void> | null = null;
+function voltaDaAnonimizacao() {
+  if (saindo || anonimizacaoEmAndamento) return;
+  anonimizacaoEmAndamento = anonimizarPedidosDaLoja(db)
+    .then((n) => {
+      if (n > 0) log("info", "pedidos online sem o contato (LGPD)", { pedidos: n });
+    })
+    .catch((erro: unknown) => log("erro", "falha ao tirar o contato dos pedidos online (LGPD)", { erro: erro instanceof Error ? erro.message : String(erro) }))
+    .finally(() => (anonimizacaoEmAndamento = null));
+}
+voltaDaAnonimizacao();
+const relogioDaAnonimizacao = setInterval(voltaDaAnonimizacao, LIMPEZA_DA_LOJA_A_CADA_MS);
 
 // Formulário Para empresas (migração 0134; revisão do PR 469, M1): a cada 10 minutos (e ao subir), mesmo sem pedido novo,
 // saem as contagens por endereço e os sais das horas que acabaram. Assim o apelido de um IP vive no máximo 2 horas. Erro
@@ -564,6 +583,7 @@ for (const sinal of ["SIGINT", "SIGTERM"] as const) {
     clearInterval(relogioDasDevolucoes);
     clearInterval(relogioDoFiscal);
     clearInterval(relogioDaLimpezaDaLoja);
+    clearInterval(relogioDaAnonimizacao);
     clearInterval(relogioDoTetoDoOrcamento);
     clearInterval(relogioDosCodigosDaLoja);
     clearInterval(relogioDosTotens);
@@ -581,6 +601,7 @@ for (const sinal of ["SIGINT", "SIGTERM"] as const) {
       devolucoesEmAndamento,
       fiscalEmAndamento,
       limpezaEmAndamento,
+      anonimizacaoEmAndamento,
       tetoDoOrcamentoEmAndamento,
       codigosEmAndamento,
       totensEmAndamento,

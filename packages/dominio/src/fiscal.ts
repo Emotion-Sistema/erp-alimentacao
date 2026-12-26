@@ -59,7 +59,7 @@ import {
 } from "./fiscal-comum";
 import { respostaInvalida, type EmissorFiscal, type NotaParaEmitir, type RespostaDoCancelamento, type RespostaDoEmissor } from "./fiscal-emissor";
 import { CARGOS, pode, type Cargo } from "./permissoes";
-import { nomesDasMesas, rotuloDoPedido } from "./producao-telas";
+import { nomesDasMesas, nomesParaTextoGravado, rotuloDoPedido } from "./producao-telas";
 import { exigir, type Ator } from "./sessao";
 
 export * from "./fiscal-comum";
@@ -460,7 +460,9 @@ async function rotuloDe(trx: Banco, pedidoId: number): Promise<string> {
       FROM pedido p WHERE id = ${pedidoId}`.execute(trx)
   ).rows[0];
   if (!p || p.de_funcionario) return `Pedido ${pedidoId}`;
-  return rotuloDoPedido({ tipo_pedido: p.tipo, mesa: p.mesa, nome: p.nome, pedido_id: pedidoId }, await nomesDasMesas(trx, p.unidade_id));
+  // O alerta fica gravado: sem o nome de quem pediu online (LGPD; revisão do PR 493, M1).
+  const nome = (await nomesParaTextoGravado(trx, [{ pedido_id: pedidoId, nome: p.nome }])).get(pedidoId) ?? null;
+  return rotuloDoPedido({ tipo_pedido: p.tipo, mesa: p.mesa, nome, pedido_id: pedidoId }, await nomesDasMesas(trx, p.unidade_id));
 }
 
 async function alertaDaNota(trx: Banco, documentoId: number, tipo: string, montar: (rotulo: string) => string, dados: Record<string, unknown> = {}) {

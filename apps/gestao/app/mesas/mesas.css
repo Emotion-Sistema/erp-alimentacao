@@ -137,3 +137,10 @@
   display: inline-flex; align-items: center; justify-content: center;
   background: var(--cor-perigo); color: var(--cor-primaria-texto); font-size: var(--texto-pequeno); font-weight: var(--peso-forte);
 }
+
+/* O botão em forma de link da comanda (Novo pedido) e da conta (Receber do caixa). Mora aqui porque é o estilo que as duas
+   áreas sempre carregam (atendimento/layout.tsx e caixa/layout.tsx). */
+.np-item__link {
+  min-height: var(--alvo-controle); padding: 0; border: 0; background: none; font: inherit; font-size: 0.78125rem;
+  color: var(--cor-primaria-hover); text-decoration: underline; cursor: pointer;
+}

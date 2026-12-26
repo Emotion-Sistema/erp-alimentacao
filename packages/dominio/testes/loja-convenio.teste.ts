@@ -60,7 +60,10 @@ import {
 } from "../src/index";
 import { reservadoAtivo } from "../src/estoque-reserva-saldo";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, conferenciaDoWorker, bancoDeTeste, prepararDados, TODA_A_FILA } from "./apoio";
+import { anotarConvenios } from "./apoio-convenios";
 
+/** Desliga os convênios que o teste criou (apoio-convenios). */
+let desligarConvenios: () => Promise<void>;
 let db: Banco;
 /** Outra conexão para as disputas em paralelo. */
 let outroDb: Banco;
@@ -105,6 +108,7 @@ beforeAll(async () => {
   await abrirSempre(db);
   socio = await atorDoCargo(db, "gerente_geral");
   dono = await atorDoCargo(db, "dono");
+  desligarConvenios = await anotarConvenios(db, dono);
   gerente = await atorDoCargo(db, "gerente");
   almoco = (await salvarCategoria(db, socio, { nome: `Almoço Conv ${s}` })).id;
   bebidas = (await salvarCategoria(db, socio, { nome: `Bebidas Conv ${s}` })).id;
@@ -117,6 +121,7 @@ beforeAll(async () => {
   outraLoja = await bancoDaLoja(db);
 });
 afterEach(async () => {
+  await desligarConvenios();
   expect(await conferirEstoque(db)).toEqual([]);
 });
 afterAll(async () => {
