@@ -1,7 +1,6 @@
 /**
  * Worker: processo separado das telas (decisão 0003). Usa fila durável dentro do
- * PostgreSQL (pg-boss), sem Redis. Sobe, confere o banco e mantém uma fila de
- * verificação; as filas reais (outbox, tickets, avisos) vêm com as etapas E05 e E11.
+ * PostgreSQL (pg-boss), sem Redis.
  * Tarefa agendada (pg-boss `schedule`, que também mora no PostgreSQL): a reavaliação
  * da reposição na virada do dia (E10; decisão 0029), de hora em hora no fuso da loja,
  * com a primeira logo depois da meia-noite dela; e, a cada 5 minutos, o aviso urgente do
@@ -52,6 +51,7 @@ import { chavesDoWebPush } from "@erp/dominio";
 import { rodarOfertasDoClube } from "@erp/dominio/clube-avisos-envio";
 import { rodarAvisosDaLoja } from "@erp/dominio/loja-avisos-envio";
 import { rodarAvisosDaEquipe } from "@erp/dominio/equipe-avisos-envio";
+import { agendarTarefas } from "./agendadas";
 
 const log = (nivel: string, mensagem: string, extra: Record<string, unknown> = {}) =>
   console.log(JSON.stringify({ quando: new Date().toISOString(), processo: "worker", nivel, mensagem, ...extra }));
@@ -65,97 +65,96 @@ const boss = new PgBoss({ connectionString: urlDoBanco(), schema: "fila", create
 boss.on("error", (e) => log("erro", e.message));
 
 await boss.start();
-await boss.createQueue("verificacao");
-await boss.work("verificacao", async ([tarefa]) => {
-  log("info", "verificação recebida", { id: tarefa?.id });
-});
-await boss.send("verificacao", { em: new Date().toISOString() });
-
-// Reposição: lote que vence sem movimento muda a situação do item (decisão 0029). Minuto 1 de toda
-// hora, no fuso da loja: 00:01 é logo depois da virada; as outras horas cobrem o worker que estava
-// fora (e `missed: once` manda uma só pelas que passaram com ele parado). Duas execuções juntas não
-// repetem aviso (a avaliação trava o item); a fila "stately" evita acumular.
-const FILA_REPOSICAO = "estoque-reposicao-virada";
 const db = criarBanco(urlDoBanco(), 2);
 const unidade = await db.selectFrom("unidade").select("fuso_horario").orderBy("id").limit(1).executeTakeFirst();
 const fuso = unidade?.fuso_horario ?? "America/Sao_Paulo";
-await boss.createQueue(FILA_REPOSICAO, { policy: "stately" });
-await boss.work(FILA_REPOSICAO, async () => {
-  const r = await reavaliarReposicao(db);
-  log("info", "reposição reavaliada (virada do dia)", r);
-});
-await boss.schedule(FILA_REPOSICAO, "1 * * * *", null, { tz: fuso, missed: "once" });
-// Ao subir também (depois de uma implantação ou de uma queda).
-await boss.send(FILA_REPOSICAO, null);
-
-// Urgente do estoque não visto em 15 minutos sobe para o superior (RC-18). Cada aviso sobe uma vez
-// só (chave primária de aviso_subida, sob uma trava): duas execuções juntas não repetem.
-const FILA_SUBIR = "estoque-avisos-subir";
-await boss.createQueue(FILA_SUBIR, { policy: "stately" });
-await boss.work(FILA_SUBIR, async () => {
-  const r = await subirAvisosNaoVistos(db);
-  if (r.subiram > 0) log("info", "avisos urgentes subiram para o superior", r);
-});
-await boss.schedule(FILA_SUBIR, "*/5 * * * *", null, { tz: fuso });
-// Tempos reais medidos (E16): de hora em hora tenta; o próprio cálculo só refaz a cada 6 horas.
-const FILA_TEMPOS = "estimativa-tempos-medidos";
-await boss.createQueue(FILA_TEMPOS, { policy: "stately" });
-await boss.work(FILA_TEMPOS, async () => {
-  const tm = await calcularTemposMedidos(db);
-  if (tm.calculou) log("info", "tempos medidos recalculados", tm);
-});
-await boss.schedule(FILA_TEMPOS, "20 * * * *", null, { tz: fuso });
-
-// Caixa (E18 parte 3): caixa aberto há horas demais e conta entregue ou pedida e não paga. A cada 5
-// minutos; cada fato alerta uma vez só (chave primária de caixa_vigia_alerta).
-const FILA_VIGIA_CAIXA = "caixa-vigia";
-await boss.createQueue(FILA_VIGIA_CAIXA, { policy: "stately" });
-await boss.work(FILA_VIGIA_CAIXA, async () => {
-  const r = await vigiarCaixa(db);
-  if (r.caixas + r.contas + r.esperando > 0) log("info", "alertas do caixa", r);
-});
-await boss.schedule(FILA_VIGIA_CAIXA, "*/5 * * * *", null, { tz: fuso });
-// Resumo do caixa do dia para gerente e dono (E18 parte 4): 23h40 no fuso da loja, uma vez por dia e loja.
-const FILA_RESUMO_CAIXA = "caixa-resumo-do-dia";
-await boss.createQueue(FILA_RESUMO_CAIXA, { policy: "stately" });
-await boss.work(FILA_RESUMO_CAIXA, async () => {
-  const n = await enviarResumosDoDia(db);
-  if (n > 0) log("info", "resumo do caixa enviado", { lojas: n });
-});
-await boss.schedule(FILA_RESUMO_CAIXA, "40 23 * * *", null, { tz: fuso });
-
-// Conta do funcionário acima do limite (E21, RC-13 §3a): a cada 5 minutos; cada aviso uma vez só por funcionário até a
-// próxima quitação (chave primária de funcionario_conta_aviso, sob uma trava).
-const FILA_CONTA_FUNCIONARIO = "financeiro-conta-funcionario";
-await boss.createQueue(FILA_CONTA_FUNCIONARIO, { policy: "stately" });
-await boss.work(FILA_CONTA_FUNCIONARIO, async () => {
-  const r = await avisarContasDosFuncionarios(db);
-  if (r.avisados > 0) log("info", "contas de funcionário acima do limite avisadas", r);
-});
-await boss.schedule(FILA_CONTA_FUNCIONARIO, "*/5 * * * *", null, { tz: fuso });
-
-// Validade por lote (D1 e D7): minuto 10 de toda hora. Só avisa com a loja em turno (o aviso vale até o
-// fim do turno); cada lote avisa uma vez por área e tipo (chave primária de estoque_lote_aviso, sob uma trava).
-const FILA_VALIDADE = "estoque-avisos-validade";
-await boss.createQueue(FILA_VALIDADE, { policy: "stately" });
-await boss.work(FILA_VALIDADE, async () => {
-  const r = await avisarValidades(db);
-  if (r.perto + r.vencidos > 0) log("info", "avisos de validade enviados", r);
-});
-await boss.schedule(FILA_VALIDADE, "10 * * * *", null, { tz: fuso });
-await boss.send(FILA_VALIDADE, null);
-
-// Potes de sorvete da 60 Sabores (E21 parte 2, decisão 0045): minuto 15 de toda hora. Reavalia os sabores (pote
-// guardado que venceu sai da conta das linhas) e, com a loja em turno, avisa os potes perto do vencimento ou vencidos;
-// cada pote avisa uma vez só (chave primária de sorvete_pote_aviso, sob uma trava).
-const FILA_POTES = "sorvete-potes";
-await boss.createQueue(FILA_POTES, { policy: "stately" });
-await boss.work(FILA_POTES, async () => {
-  const r = await avisarPotes(db);
-  if (r.avisos > 0) log("info", "avisos dos potes de sorvete enviados", r);
-});
-await boss.schedule(FILA_POTES, "15 * * * *", null, { tz: fuso, missed: "once" });
-await boss.send(FILA_POTES, null);
+await agendarTarefas(boss, fuso, [
+  // Reposição: lote que vence sem movimento muda a situação do item (decisão 0029). Minuto 1 de toda hora, no fuso da loja:
+  // 00:01 é logo depois da virada; as outras horas cobrem o worker que estava fora. Duas execuções juntas não repetem aviso
+  // (a avaliação trava o item).
+  {
+    fila: "estoque-reposicao-virada",
+    horario: "1 * * * *",
+    aoSubir: true,
+    recuperarPerdida: true,
+    fazer: async () => {
+      const r = await reavaliarReposicao(db);
+      log("info", "reposição reavaliada (virada do dia)", r);
+    },
+  },
+  // Urgente do estoque não visto em 15 minutos sobe para o superior (RC-18). Cada aviso sobe uma vez só (chave primária de
+  // aviso_subida, sob uma trava).
+  {
+    fila: "estoque-avisos-subir",
+    horario: "*/5 * * * *",
+    fazer: async () => {
+      const r = await subirAvisosNaoVistos(db);
+      if (r.subiram > 0) log("info", "avisos urgentes subiram para o superior", r);
+    },
+  },
+  // Tempos reais medidos (E16): de hora em hora tenta; o próprio cálculo só refaz a cada 6 horas.
+  {
+    fila: "estimativa-tempos-medidos",
+    horario: "20 * * * *",
+    fazer: async () => {
+      const tm = await calcularTemposMedidos(db);
+      if (tm.calculou) log("info", "tempos medidos recalculados", tm);
+    },
+  },
+  // Caixa (E18 parte 3): caixa aberto há horas demais e conta entregue ou pedida e não paga. Cada fato alerta uma vez só
+  // (chave primária de caixa_vigia_alerta).
+  {
+    fila: "caixa-vigia",
+    horario: "*/5 * * * *",
+    fazer: async () => {
+      const r = await vigiarCaixa(db);
+      if (r.caixas + r.contas + r.esperando > 0) log("info", "alertas do caixa", r);
+    },
+  },
+  // Resumo do caixa do dia para gerente e dono (E18 parte 4): uma vez por dia e loja.
+  {
+    fila: "caixa-resumo-do-dia",
+    horario: "40 23 * * *",
+    fazer: async () => {
+      const n = await enviarResumosDoDia(db);
+      if (n > 0) log("info", "resumo do caixa enviado", { lojas: n });
+    },
+  },
+  // Conta do funcionário acima do limite (E21, RC-13 §3a): cada aviso uma vez só por funcionário até a próxima quitação
+  // (chave primária de funcionario_conta_aviso, sob uma trava).
+  {
+    fila: "financeiro-conta-funcionario",
+    horario: "*/5 * * * *",
+    fazer: async () => {
+      const r = await avisarContasDosFuncionarios(db);
+      if (r.avisados > 0) log("info", "contas de funcionário acima do limite avisadas", r);
+    },
+  },
+  // Validade por lote (D1 e D7). Só avisa com a loja em turno (o aviso vale até o fim do turno); cada lote avisa uma vez por
+  // área e tipo (chave primária de estoque_lote_aviso, sob uma trava).
+  {
+    fila: "estoque-avisos-validade",
+    horario: "10 * * * *",
+    aoSubir: true,
+    fazer: async () => {
+      const r = await avisarValidades(db);
+      if (r.perto + r.vencidos > 0) log("info", "avisos de validade enviados", r);
+    },
+  },
+  // Potes de sorvete da 60 Sabores (E21 parte 2, decisão 0045). Reavalia os sabores (pote guardado que venceu sai da conta
+  // das linhas) e, com a loja em turno, avisa os potes perto do vencimento ou vencidos; cada pote avisa uma vez só (chave
+  // primária de sorvete_pote_aviso, sob uma trava).
+  {
+    fila: "sorvete-potes",
+    horario: "15 * * * *",
+    aoSubir: true,
+    recuperarPerdida: true,
+    fazer: async () => {
+      const r = await avisarPotes(db);
+      if (r.avisos > 0) log("info", "avisos dos potes de sorvete enviados", r);
+    },
+  },
+]);
 
 // Entrega à produção: laço próprio de 1 s (o agendador do pg-boss vai de minuto em minuto e a meta do
 // RC-01 é o ticket chegar em 3 s). Uma volta por vez; erro numa volta não para o laço.
