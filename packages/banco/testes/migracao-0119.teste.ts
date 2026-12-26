@@ -5,58 +5,11 @@
  * a página volta à versão de antes; ida de novo. Já editado pelo painel (ou com rascunho esperando): a ida NÃO grava
  * versão, deixa o aviso na auditoria. A volta recusa se a página mudou depois da 0119. Só dados fictícios.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import pg from "pg";
-import { migrar, reverterUltima, urlDoBancoDeTeste } from "../src/index";
-import { copiarDoMolde } from "../src/molde-de-teste";
+import { describe, expect, it } from "vitest";
+import { reverterUltima } from "../src/index";
+import { bancoDaMigracao, calado } from "./apoio";
 
-const URL_TESTE = urlDoBancoDeTeste();
-const URL = (() => {
-  const u = new globalThis.URL(URL_TESTE);
-  u.pathname = "/" + decodeURIComponent(u.pathname.slice(1)).replace(/_teste$/, "") + "_m0119_teste";
-  return u.href;
-})();
-const calado = () => undefined;
-let c: pg.Client;
-const depois: string[] = [];
-
-const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
-
-beforeAll(async () => {
-  const base = new pg.Client({ connectionString: URL_TESTE });
-  await base.connect();
-  try {
-    await base.query(`DO $$ BEGIN
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN CREATE ROLE erp_app NOLOGIN; END IF;
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN CREATE ROLE erp_worker NOLOGIN; END IF;
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN CREATE ROLE erp_loja NOLOGIN; END IF;
-    END $$`);
-  } finally {
-    await base.end();
-  }
-  await copiarDoMolde(URL);
-  // As migrações de depois desta voltam primeiro; depois a própria 0119 (a ida do teste a aplica de novo).
-  for (let v = await reverterUltima(URL, calado); v !== "0119"; v = await reverterUltima(URL, calado)) {
-    expect(v !== null && v > "0119").toBe(true);
-    depois.push(v!);
-  }
-  c = new pg.Client({ connectionString: URL });
-  await c.connect();
-}, 120_000);
-
-afterAll(async () => {
-  await c?.end();
-  const admin = new globalThis.URL(URL);
-  const nome = decodeURIComponent(admin.pathname.slice(1));
-  admin.pathname = "/postgres";
-  const a = new pg.Client({ connectionString: admin.href });
-  await a.connect();
-  try {
-    await a.query(`DROP DATABASE IF EXISTS "${nome}" WITH (FORCE)`);
-  } finally {
-    await a.end();
-  }
-});
+const { URL, q, idaSoDela: ida } = bancoDaMigracao("0119");
 
 const VISAO_PROVISORIA = "Ser a casa preferida de Juiz de Fora para comer bem em qualquer hora do dia.";
 const VISAO_OFICIAL = "Ser referência em atendimento diferenciado e sabores que cativam a fidelidade dos clientes.";
@@ -79,10 +32,6 @@ const avisos = async () =>
   q<{ resultado: string; motivo: string; usuario_id: number | null }>(
     "SELECT resultado, detalhes->>'motivo' AS motivo, usuario_id FROM auditoria WHERE acao = 'site.publicar' AND detalhes->>'migracao' = '0119' ORDER BY id",
   );
-const ida = async () => {
-  expect(await migrar(URL, calado)).toEqual(["0119", ...[...depois].reverse()]);
-  for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
-};
 
 /** Uma versão gravada por uma pessoa pelo painel, a partir da que está no ar; publicada ou só rascunho. */
 let pessoa = 0;

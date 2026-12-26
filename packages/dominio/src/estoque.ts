@@ -41,7 +41,7 @@ import { pode } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
 import { criarAviso } from "./avisos";
 import { avaliarReposicao, conferirReposicao, type ParParaReavaliar } from "./estoque-reposicao-estado";
-import { reservadoAtivo } from "./estoque-reserva-saldo";
+import { fotoParaVenda, reservadoAtivo } from "./estoque-reserva-saldo";
 
 type Trx = Banco;
 const MAIOR_ID = 2_147_483_647;
@@ -218,11 +218,23 @@ function paraItem(r: LinhaDoItem): ItemTravado {
 
 /** Trava os itens (FOR UPDATE), sempre em ordem de id. */
 async function travarItens(trx: Trx, ids: readonly number[]): Promise<Map<number, ItemTravado>> {
+  return buscarItens(trx, ids, true);
+}
+
+/**
+ * Lê os itens SEM travar (a conferência cedo do saldo, decisão 0027 parte "recusa cedo"): não espera quem está com a
+ * trava. O que vem daqui serve só para recusar cedo; a baixa sempre confere de novo com a trava.
+ */
+async function lerItens(trx: Trx, ids: readonly number[]): Promise<Map<number, ItemTravado>> {
+  return buscarItens(trx, ids, false);
+}
+
+async function buscarItens(trx: Trx, ids: readonly number[], travar: boolean): Promise<Map<number, ItemTravado>> {
   const unicos = [...new Set(ids)].sort((a, b) => a - b);
   const r = await sql<LinhaDoItem>`
     SELECT ${COLUNAS_DO_ITEM}
     FROM estoque_item e LEFT JOIN ingrediente i ON i.id = e.ingrediente_id LEFT JOIN ficha f ON f.id = e.preparo_id
-    WHERE e.id = ANY(${unicos}::int[]) ORDER BY e.id FOR UPDATE OF e`.execute(trx);
+    WHERE e.id = ANY(${unicos}::int[]) ORDER BY e.id ${travar ? sql`FOR UPDATE OF e` : sql``}`.execute(trx);
   return new Map(r.rows.map((l) => [l.id, paraItem(l)]));
 }
 
@@ -1015,6 +1027,14 @@ export type DadosDoConsumo = {
   /** Venda autorizada sem saldo (só loja física, com autorização): registra o que faltou. */
   permitirFalta?: boolean;
   /**
+   * Recusa cedo, sem travar (decisão 0027, "recusa cedo do estoque"): antes da trava dos itens, confere o saldo com uma
+   * leitura comum, com a mesma conta da parte travada (`quantoHaParaVenda`). Faltou: recusa na hora com o mesmo "Sem
+   * saldo: ...", sem esperar quem está com a trava. Havendo saldo, segue e confere de novo com a trava (a que vale).
+   * Ignorada com `permitirFalta`. Só o envio da comanda liga; NUNCA a confirmação do pagamento online (ali uma recusa
+   * vira devolução do dinheiro) nem a rodada com reserva própria.
+   */
+  recusarSemTravar?: boolean;
+  /**
    * A mensagem de "sem saldo" diz quanto há (padrão). Falso para quem não é da gestão (contagem
    * cega): diz só o que falta e quanto precisa.
    */
@@ -1042,6 +1062,7 @@ const esquemaDoConsumo = z
     {
       autorId: id("Autor do consumo inválido."),
       permitirFalta: z.boolean().optional(),
+      recusarSemTravar: z.boolean().optional(),
       mostrarSaldo: z.boolean().optional(),
       reservas: z.object({ exceto: z.number().int().positive().nullable(), margemOnline: z.boolean().optional() }, { error: "Reservas do consumo inválidas." }).strict().optional(),
       chave,
@@ -1091,6 +1112,7 @@ export async function consumirNaTransacao(trx: Trx, dados: DadosDoConsumo): Prom
   const ja = await jaLancado(trx, d.chave, assinatura);
   if (ja) return { ...ja, ...(await resumoDoConsumo(trx, ja.movimentoId)) };
   const ids = await garantirItens(trx, d.itens);
+  if (d.recusarSemTravar && !d.permitirFalta) await recusarSemTravar(trx, d, ids, exatas);
   const itens = await travarItens(trx, ids);
   const mov = await novoMovimento(trx, {
     tipo: "consumo",
@@ -1103,40 +1125,20 @@ export async function consumirNaTransacao(trx: Trx, dados: DadosDoConsumo): Prom
     origemId: d.origemId ?? null,
   });
   const l = new Lancamento(trx, mov, itens);
-  // Mesmo item em duas linhas (ex.: pão no lanche e no adicional): soma antes de baixar.
-  const somas = new Map<string, { itemId: number; area: AreaEstoque; f: Fracao }>();
-  d.itens.forEach((i, k) => {
-    const item = l.item(ids[k]!);
-    const ar = i.area ?? item.areaPadrao;
-    const ch = `${item.id}:${ar}`;
-    const atual = somas.get(ch);
-    if (atual) atual.f = atual.f.mais(exatas[k]!);
-    else somas.set(ch, { itemId: item.id, area: ar, f: exatas[k]! });
-  });
-  const pedidos = [...somas.values()].map((p) => {
-    const q = q4DaFracao(p.f);
-    if (q > QUANTIDADE_MAXIMA) throw new ErroDeRegra("dados_invalidos", "Quantidade do consumo grande demais.");
-    return { itemId: p.itemId, area: p.area, q };
-  });
+  const pedidos = somarPorItemEArea(d.itens, exatas, ids, itens);
   const faltas: ResultadoDoConsumo["faltas"] = [];
   const usouGuardado: ResultadoDoConsumo["usouGuardado"] = [];
   const semSaldo: string[] = [];
-  for (const p of pedidos.sort((a, b) => a.itemId - b.itemId || a.area.localeCompare(b.area))) {
+  for (const p of pedidos) {
     if (p.q === 0n) continue;
     const item = l.item(p.itemId);
     // Venda: o que outros pedidos reservaram não está livre (o item já está travado: a conta vale).
     let limite = p.q;
     if (d.reservas) {
-      const r = await reservadoAtivo(trx, item.id, p.area, d.reservas.exceto);
-      // Margem do delivery (canal online é rígido, RC-09): vale também aqui, na transação do envio.
-      const m = d.reservas.margemOnline
-        ? q4DoBanco((await sql<{ q: string }>`SELECT quantidade::text AS q FROM estoque_margem_online WHERE item_id = ${item.id} ORDER BY id DESC LIMIT 1`.execute(trx)).rows[0]?.q ?? "0")
-        : 0n;
+      const { reservado: r, margem: m } = await foraDaVenda(trx, item.id, p.area, d.reservas);
       if (r + m > 0n) {
-        const livre = (await pedacos(trx, item.id, { area: p.area, local: "em_uso", modo: "livre" }))
-          .concat(await pedacos(trx, item.id, { area: p.area, local: "guardado", modo: "livre" }))
-          .reduce((a, b) => a + b.quantidade, 0n);
-        const paraVenda = livre > r + m ? livre - r - m : 0n;
+        const livre = await livreDaArea(trx, item.id, p.area);
+        const paraVenda = quantoHaParaVenda(livre, r, m);
         if (paraVenda < limite) limite = paraVenda;
         // Liberação sem saldo não come o que está reservado (pedido pago aguardando, decisão 0031
         // item 27): o material existe, mas é de outro pedido. Recusa dizendo isso.
@@ -1152,11 +1154,7 @@ export async function consumirNaTransacao(trx: Trx, dados: DadosDoConsumo): Prom
     if (trazido > 0n) usouGuardado.push({ itemId: item.id, nome: item.nome, unidade: item.unidade, quantidade: textoQ4(trazido) });
     if (falta > 0n) {
       if (!d.permitirFalta) {
-        semSaldo.push(
-          d.mostrarSaldo === false
-            ? `"${item.nome}" (precisa ${comUnidade(p.q, item)} em ${nomeDaArea(p.area)})`
-            : `"${item.nome}" (precisa ${comUnidade(p.q, item)}, há ${comUnidade(p.q - falta, item)} livre em ${nomeDaArea(p.area)})`,
-        );
+        semSaldo.push(textoDaFalta(item, p.area, p.q, p.q - falta, d.mostrarSaldo));
         continue;
       }
       l.faltou(item.id, falta);
@@ -1168,6 +1166,90 @@ export async function consumirNaTransacao(trx: Trx, dados: DadosDoConsumo): Prom
   if (pedidos.every((p) => p.q === 0n)) throw new ErroDeRegra("dados_invalidos", "Nada para consumir (as quantidades deram zero).");
   await l.fechar();
   return { movimentoId: mov, repetido: false, faltas, usouGuardado };
+}
+
+/**
+ * Quanto do item há para venda numa área (RC-01, L = F - B - R): o livre (em uso e guardado, sem bloqueio nem vencido)
+ * menos o que outros pedidos reservaram e, no delivery sem reserva própria, a margem online. Nunca negativo.
+ * Conta pura e ÚNICA: a conferência cedo (sem trava) e a baixa travada usam esta mesma função, para nunca divergirem.
+ */
+export function quantoHaParaVenda(livre: bigint, reservado: bigint, margem: bigint): bigint {
+  const fora = reservado + margem;
+  return livre > fora ? livre - fora : 0n;
+}
+
+type PedidoDoItem = { itemId: number; area: AreaEstoque; q: bigint };
+
+/**
+ * Mesmo item em duas linhas (ex.: pão no lanche e no adicional): soma a fração exata por item e área e só então
+ * arredonda (`q4DaFracao`). Em ordem de item e área. Usada pela conferência cedo e pela parte travada.
+ */
+function somarPorItemEArea(linhas: readonly ItemDoConsumo[], exatas: readonly Fracao[], ids: readonly number[], itens: ReadonlyMap<number, ItemTravado>): PedidoDoItem[] {
+  const somas = new Map<string, { itemId: number; area: AreaEstoque; f: Fracao }>();
+  linhas.forEach((i, k) => {
+    const item = itens.get(ids[k]!);
+    if (!item) throw new Error(`Item ${ids[k]} não lido.`);
+    const ar = i.area ?? item.areaPadrao;
+    const ch = `${item.id}:${ar}`;
+    const atual = somas.get(ch);
+    if (atual) atual.f = atual.f.mais(exatas[k]!);
+    else somas.set(ch, { itemId: item.id, area: ar, f: exatas[k]! });
+  });
+  return [...somas.values()]
+    .map((p) => {
+      const q = q4DaFracao(p.f);
+      if (q > QUANTIDADE_MAXIMA) throw new ErroDeRegra("dados_invalidos", "Quantidade do consumo grande demais.");
+      return { itemId: p.itemId, area: p.area, q };
+    })
+    .sort((a, b) => a.itemId - b.itemId || a.area.localeCompare(b.area));
+}
+
+/** O livre da área: em uso e guardado, sem bloqueio nem vencido. Só com o item travado (duas leituras). */
+async function livreDaArea(trx: Trx, itemId: number, area: AreaEstoque): Promise<bigint> {
+  return (await pedacos(trx, itemId, { area, local: "em_uso", modo: "livre" }))
+    .concat(await pedacos(trx, itemId, { area, local: "guardado", modo: "livre" }))
+    .reduce((a, b) => a + b.quantidade, 0n);
+}
+
+/**
+ * O que não está à venda: o reservado por outros pedidos e (delivery sem reserva própria, RC-09) a margem online. Só com o
+ * item travado; sem a trava, `fotoParaVenda`.
+ */
+async function foraDaVenda(trx: Trx, itemId: number, area: AreaEstoque, reservas: NonNullable<DadosDoConsumo["reservas"]>): Promise<{ reservado: bigint; margem: bigint }> {
+  const reservado = await reservadoAtivo(trx, itemId, area, reservas.exceto);
+  // Margem do delivery (canal online é rígido, RC-09): vale também aqui, na transação do envio.
+  const margem = reservas.margemOnline
+    ? q4DoBanco((await sql<{ q: string }>`SELECT quantidade::text AS q FROM estoque_margem_online WHERE item_id = ${itemId} ORDER BY id DESC LIMIT 1`.execute(trx)).rows[0]?.q ?? "0")
+    : 0n;
+  return { reservado, margem };
+}
+
+/** Um item do "Sem saldo: ...": o mesmo texto na conferência cedo e na travada. */
+function textoDaFalta(item: ItemTravado, area: AreaEstoque, precisa: bigint, ha: bigint, mostrarSaldo: boolean | undefined): string {
+  return mostrarSaldo === false
+    ? `"${item.nome}" (precisa ${comUnidade(precisa, item)} em ${nomeDaArea(area)})`
+    : `"${item.nome}" (precisa ${comUnidade(precisa, item)}, há ${comUnidade(ha, item)} livre em ${nomeDaArea(area)})`;
+}
+
+/**
+ * A conferência cedo (`recusarSemTravar`): lê os itens sem `FOR UPDATE` e faz a mesma conta da parte travada. Faltou:
+ * recusa já, com o mesmo texto. Não grava nada. Para cada item e área, o livre (em uso + guardado), o reservado e a
+ * margem vêm de UMA instrução só (`fotoParaVenda`): um retrato só do banco, nunca metade de uma gravação de outra
+ * conexão. O retrato pode ser de um instante antes de quem está com a trava terminar (ex.: uma entrada sendo gravada);
+ * por isso ela só RECUSA cedo: quem passa aqui é conferido de novo, com a trava, na baixa.
+ */
+async function recusarSemTravar(trx: Trx, d: { itens: readonly ItemDoConsumo[]; reservas?: DadosDoConsumo["reservas"]; mostrarSaldo?: boolean }, ids: readonly number[], exatas: readonly Fracao[]): Promise<void> {
+  const itens = await lerItens(trx, ids);
+  const semSaldo: string[] = [];
+  for (const p of somarPorItemEArea(d.itens, exatas, ids, itens)) {
+    if (p.q === 0n) continue;
+    const item = itens.get(p.itemId)!;
+    const f = await fotoParaVenda(trx, item.id, p.area, { exceto: d.reservas?.exceto ?? null, margem: d.reservas?.margemOnline === true, cedo: true });
+    // Sem `reservas` (uso interno), a parte travada não desconta o reservado: aqui também não.
+    const ha = d.reservas ? quantoHaParaVenda(f.livre, f.reservado, f.margem) : quantoHaParaVenda(f.livre, 0n, 0n);
+    if (ha < p.q) semSaldo.push(textoDaFalta(item, p.area, p.q, ha, d.mostrarSaldo));
+  }
+  if (semSaldo.length) throw new ErroDeRegra("conflito", `Sem saldo: ${semSaldo.join("; ")}.`);
 }
 
 /**
@@ -2251,6 +2333,7 @@ export const motorDoEstoque = {
   Lancamento,
   garantirItens,
   travarItens,
+  lerItens,
   pedacos,
   novoMovimento,
   jaLancado,

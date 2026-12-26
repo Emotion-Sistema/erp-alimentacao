@@ -57,6 +57,8 @@ export const PERMISSOES_DAS_TABELAS = `
     -- CPF do funcionário (migração 0081, decisão 0063): só a gestão (quem cadastra funcionários) lê e grava. O worker não
     -- precisa do CPF para nada: sem nenhuma permissão na tabela (revisão do PR 320).
     REVOKE ALL ON usuario_cpf FROM erp_worker;
+    -- Aparelho conhecido da gestão (migração 0130, decisão 0014): só a gestão lê e grava; o worker não precisa.
+    REVOKE ALL ON aparelho_conhecido, aparelho_conhecido_pessoa FROM erp_worker;
     -- Histórico da chave do desconto de funcionário (migração 0080, decisão 0062): só o gatilho da chave grava (SECURITY
     -- DEFINER); o aplicativo e o worker só leem. Fica AQUI porque o GRANT geral acima devolveria o INSERT a cada implantação.
     REVOKE INSERT, UPDATE ON funcionario_desconto_chave_mudanca FROM erp_app, erp_worker;

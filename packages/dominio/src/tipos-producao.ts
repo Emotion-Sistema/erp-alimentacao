@@ -13,6 +13,7 @@ import { tirarQuemNaoOpera, travarEstacoes } from "./estacao";
 import { posicaoDaGravacao, reposicionar, travarLista } from "./posicao";
 import { exigir, type Ator } from "./sessao";
 import { AREAS_DE_PRODUCAO, CAPACIDADE_MAXIMA, type TipoDeProducao } from "./tipos-producao-comum";
+import { validar } from "./validar";
 
 export * from "./tipos-producao-comum";
 
@@ -36,12 +37,6 @@ const esquemaTipo = z.object({
   posicao: z.number({ error: "Posição: um número inteiro." }).int("Posição: um número inteiro.").min(1, "Posição de 1 em diante.").max(9999).optional(),
   ativo: z.boolean().optional(),
 });
-
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const p = esquema.safeParse(dados);
-  if (!p.success) throw new ErroDeRegra("dados_invalidos", [...new Set(p.error.issues.map((i) => i.message))].join(" "));
-  return p.data;
-}
 
 const colunas = ["id", "nome", "area", "capacidade", "ordem", "ativo"] as const;
 

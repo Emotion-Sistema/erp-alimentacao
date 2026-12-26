@@ -12,8 +12,8 @@ import { PRAZO_DA_CONFERENCIA_DIAS } from "./clube-membro-comum";
 import type { AlteracaoParaConferir, CriterioDaEntrada, EntradaParaConferir, OQueMudou, SituacaoDaAlteracao, SituacaoDaEntrada } from "./clube-entradas-comum";
 import { emailMascarado } from "./convenios";
 import { ErroDeRegra } from "./erros";
-import { validar } from "./loja-online-esquemas";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 export * from "./clube-entradas-comum";
 

@@ -20,9 +20,10 @@ import { NOME_DA_AREA, type AreaEstoque } from "./cadastros";
 import { ErroDeRegra } from "./erros";
 import { motorDoEstoque as m } from "./estoque";
 import { LOCAIS, q4, q4DoBanco, QUANTIDADE_MAXIMA, textoQ4, type LocalDoEstoque } from "./estoque-comum";
-import { area, id, local, MSG_UM_ITEM, referencia, umItem, validarSemRepetir as validar } from "./estoque-esquemas";
+import { area, id, local, MSG_UM_ITEM, referencia, umItem } from "./estoque-esquemas";
 import { pode } from "./permissoes";
 import { type Ator } from "./sessao";
+import { validar } from "./validar";
 
 /** Quantos itens a contagem rápida pede por dia, se a tela não disser outro número. */
 export const ITENS_DA_CONTAGEM_RAPIDA = 5;

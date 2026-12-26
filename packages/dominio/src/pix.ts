@@ -31,6 +31,7 @@ import { comLimite, conferirCobrancaCriada, ESPERA_DO_PROVEDOR_MS, pagamentoVali
 import { tratarDevolucoesDoAviso, type ResultadoDaDevolucao } from "./loja-estorno";
 import { ProvedorPixSimulado } from "./pix-simulador";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 const MAIOR_ID = 2_147_483_647;
 /** Avisos recusados (sem autenticidade) gravados por minuto e por provedor; além disso, só contados (hipótese 9). */
@@ -92,11 +93,6 @@ export type ResultadoDoPix =
   | "sem_estoque"
   | "loja_fechada";
 
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const r = esquema.safeParse(dados);
-  if (!r.success) throw new ErroDeRegra("dados_invalidos", [...new Set(r.error.issues.map((i) => i.message))].join(" "));
-  return r.data;
-}
 const id = (rotulo: string) => z.number({ error: `${rotulo} inválido.` }).int(`${rotulo} inválido.`).positive(`${rotulo} inválido.`).max(MAIOR_ID, `${rotulo} inválido.`);
 const chave = z.string({ error: "Chave inválida." }).min(8, "Chave inválida.").max(100, "Chave inválida.").regex(/^[\x20-\x7e]+$/, "Chave inválida.");
 const pagador = z

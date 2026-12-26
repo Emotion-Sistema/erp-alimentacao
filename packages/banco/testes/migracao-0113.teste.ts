@@ -5,47 +5,11 @@
  * 0110 letra por letra); e ida de novo. As regras (o Outro motivo, só os sócios, o cancelamento conferido) estão em
  * packages/dominio/testes/entregas-na-entrega.teste.ts. Só dados fictícios.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import pg from "pg";
-import { migrar, reverterUltima, urlDoBancoDeTeste } from "../src/index";
-import { copiarDoMolde } from "../src/molde-de-teste";
+import { describe, expect, it } from "vitest";
+import { reverterUltima } from "../src/index";
+import { bancoDaMigracao, calado } from "./apoio";
 
-const URL_TESTE = urlDoBancoDeTeste();
-const URL = (() => {
-  const u = new globalThis.URL(URL_TESTE);
-  u.pathname = "/" + decodeURIComponent(u.pathname.slice(1)).replace(/_teste$/, "") + "_m0113_teste";
-  return u.href;
-})();
-const calado = () => undefined;
-let c: pg.Client;
-const depois: string[] = [];
-
-const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
-const ida = async () => expect(await migrar(URL, calado)).toEqual(["0113", ...[...depois].reverse()]);
-
-beforeAll(async () => {
-  await copiarDoMolde(URL);
-  for (let v = await reverterUltima(URL, calado); v !== "0113"; v = await reverterUltima(URL, calado)) {
-    expect(v !== null && v > "0113").toBe(true);
-    depois.push(v!);
-  }
-  c = new pg.Client({ connectionString: URL });
-  await c.connect();
-}, 120_000);
-
-afterAll(async () => {
-  await c?.end();
-  const admin = new globalThis.URL(URL);
-  const nome = decodeURIComponent(admin.pathname.slice(1));
-  admin.pathname = "/postgres";
-  const a = new pg.Client({ connectionString: admin.href });
-  await a.connect();
-  try {
-    await a.query(`DROP DATABASE IF EXISTS "${nome}" WITH (FORCE)`);
-  } finally {
-    await a.end();
-  }
-});
+const { URL, q, depois, ida, semGatilhos } = bancoDaMigracao("0113");
 
 const FUNCOES = ["loja_na_entrega_cancelamento_confere", "loja_na_entrega_decisao_confere", "loja_na_entrega_para_decidir"];
 const tabela = async () => (await q<{ t: string }>("SELECT tablename::text AS t FROM pg_tables WHERE schemaname = 'public' AND tablename = 'loja_na_entrega_decisao'")).map((r) => r.t);
@@ -53,12 +17,6 @@ const funcoes = async () => (await q<{ f: string }>("SELECT proname::text AS f F
 const doIncidente = async () => (await q<{ d: string }>("SELECT pg_get_functiondef('loja_na_entrega_incidente'::regproc) AS d"))[0]!.d;
 const gatilhosDoCancelamento = async () =>
   (await q<{ g: string }>("SELECT tgname::text AS g FROM pg_trigger WHERE NOT tgisinternal AND tgrelid = 'loja_na_entrega_cancelamento'::regclass ORDER BY 1")).map((r) => r.g);
-const semGatilhos = async (texto: string, valores: unknown[] = []) => {
-  await c.query("BEGIN");
-  await c.query("SET LOCAL session_replication_role = replica");
-  await c.query(texto, valores);
-  await c.query("COMMIT");
-};
 
 describe("migração 0113: os ajustes finais do pagar na entrega; ida, volta recusada com dados, volta e ida", () => {
   it("a ida cria a decisão só de inserção e confere quem pediu o cancelamento; a volta é recusada com decisão; sem ela devolve a 0110", { timeout: 120_000 }, async () => {

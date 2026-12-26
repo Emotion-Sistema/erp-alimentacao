@@ -5,47 +5,11 @@
  * novo. As regras (chave dos sócios, pedido falso, Pago só do caixa, idempotência, concorrência) estão em
  * packages/dominio/testes/entregas-na-entrega.teste.ts. Só dados fictícios.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import pg from "pg";
-import { migrar, reverterUltima, urlDoBancoDeTeste } from "../src/index";
-import { copiarDoMolde } from "../src/molde-de-teste";
+import { describe, expect, it } from "vitest";
+import { reverterUltima } from "../src/index";
+import { bancoDaMigracao, calado } from "./apoio";
 
-const URL_TESTE = urlDoBancoDeTeste();
-const URL = (() => {
-  const u = new globalThis.URL(URL_TESTE);
-  u.pathname = "/" + decodeURIComponent(u.pathname.slice(1)).replace(/_teste$/, "") + "_m0110_teste";
-  return u.href;
-})();
-const calado = () => undefined;
-let c: pg.Client;
-const depois: string[] = [];
-
-const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
-const ida = async () => expect(await migrar(URL, calado)).toEqual(["0110", ...[...depois].reverse()]);
-
-beforeAll(async () => {
-  await copiarDoMolde(URL);
-  for (let v = await reverterUltima(URL, calado); v !== "0110"; v = await reverterUltima(URL, calado)) {
-    expect(v !== null && v > "0110").toBe(true);
-    depois.push(v!);
-  }
-  c = new pg.Client({ connectionString: URL });
-  await c.connect();
-}, 120_000);
-
-afterAll(async () => {
-  await c?.end();
-  const admin = new globalThis.URL(URL);
-  const nome = decodeURIComponent(admin.pathname.slice(1));
-  admin.pathname = "/postgres";
-  const a = new pg.Client({ connectionString: admin.href });
-  await a.connect();
-  try {
-    await a.query(`DROP DATABASE IF EXISTS "${nome}" WITH (FORCE)`);
-  } finally {
-    await a.end();
-  }
-});
+const { URL, q, depois, ida, semGatilhos } = bancoDaMigracao("0110");
 
 const TABELAS = ["entrega_recebimento", "entrega_recebimento_falta", "entrega_recebimento_forma_diferente", "loja_na_entrega_cancelamento", "loja_na_entrega_liberacao", "loja_pedido_na_entrega"];
 const FUNCOES = [
@@ -76,12 +40,6 @@ const colunas = async () =>
     )
   ).map((r) => r.c);
 const daCozinha = async () => (await q<{ d: string }>("SELECT pg_get_functiondef('loja_rodada_so_com_pagamento'::regproc) AS d"))[0]!.d;
-const semGatilhos = async (texto: string, valores: unknown[] = []) => {
-  await c.query("BEGIN");
-  await c.query("SET LOCAL session_replication_role = replica");
-  await c.query(texto, valores);
-  await c.query("COMMIT");
-};
 
 describe("migração 0110: pagar na entrega; ida, volta recusada com dados, volta e ida", () => {
   it("a ida tira a trava da 0068 e cria tudo só de inserção, em centavos inteiros; a volta é recusada com dados; sem dados devolve a 0095", { timeout: 120_000 }, async () => {

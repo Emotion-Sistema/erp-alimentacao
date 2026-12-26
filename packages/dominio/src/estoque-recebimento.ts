@@ -22,9 +22,10 @@ import { NOME_DA_AREA, type AreaEstoque } from "./cadastros";
 import { ErroDeRegra } from "./erros";
 import { motorDoEstoque as m, type Lancado } from "./estoque";
 import { LOCAIS, q4DoBanco, textoQ4, type LocalDoEstoque } from "./estoque-comum";
-import { area, chave, id, validarSemRepetir as validar } from "./estoque-esquemas";
+import { area, chave, id } from "./estoque-esquemas";
 import { pode } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 const idDoRecebimento = id("Recebimento não encontrado.");
 

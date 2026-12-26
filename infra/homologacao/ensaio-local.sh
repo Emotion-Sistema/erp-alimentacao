@@ -641,8 +641,21 @@ cab="$(curlk gestao.localhost -D - -o /dev/null https://gestao.localhost/)"
 grep -qi '^x-robots-tag: noindex' <<<"$cab" || falha "sem X-Robots-Tag"
 grep -qi '^strict-transport-security' <<<"$cab" || falha "sem HSTS"
 grep -qi '^x-powered-by' <<<"$cab" && falha "mostra X-Powered-By"
+# Cada app pelo HTTPS com novas tentativas, como a saúde da gestão acima (CI do PR 486, 26/12/2026: "site não abriu"). A
+# gestão responder não quer dizer que os outros endereços já respondem: num volume novo, o Caddy ainda pode estar criando
+# (ou recriando) o certificado local de um deles, e antes cada app era testado uma vez só.
+esperar_https() {
+  local codigo=""
+  for _ in $(seq 1 60); do
+    codigo="$(curlk "$1" -o /dev/null -w '%{http_code}' "https://$1/" || true)"
+    [ "$codigo" = 200 ] && return 0
+    sleep 2
+  done
+  echo "$1 respondeu ${codigo:-nada} depois de 2 minutos" >&2
+  return 1
+}
 for app in loja site totem; do
-  [ "$(curlk "$app.localhost" -o /dev/null -w '%{http_code}' "https://$app.localhost/")" = 200 ] || falha "$app não abriu"
+  esperar_https "$app.localhost" || falha "$app não abriu"
 done
 # Totem (decisão 0066): a tela pelo HTTPS, com os cabeçalhos do Caddy e a página do totem (o título dela); o contêiner fica
 # "healthy" (a saúde do compose) e recebeu o papel restrito, nunca o do aplicativo (conferido lá dentro: a senha não sai).
@@ -669,9 +682,23 @@ r="$(curlk gestao.localhost -D - -o "$TEMP/resp" -H 'content-type: application/j
 cookie="$(grep -i '^set-cookie: __Host-erp_sessao=' <<<"$r" || true)"
 grep -q 'Secure' <<<"$cookie" || falha "cookie de sessão sem Secure ou sem o prefixo __Host-"
 grep -q '"segundoFator":"pendente"' "$TEMP/resp" || falha "dono entrou sem pedir o segundo fator"
+# Portão 3 (revisão do PR 467): com o segundo fator pendente, o aparelho ainda não fica conhecido (o cookie só sai depois
+# do código certo).
+aparelho="$(grep -i '^set-cookie: __Host-erp_aparelho=' <<<"$r" || true)"
+[ -z "$aparelho" ] || falha "o aparelho ficou conhecido antes do segundo fator"
 r="$(curlk gestao.localhost -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H 'origin: https://outro-site.exemplo' -d "$corpo" https://gestao.localhost/api/sessao)"
 [ "$r" = 403 ] || falha "login de outra origem não foi recusado ($r)"
-ok "login pelo HTTPS: cookie Secure, segundo fator pedido, outra origem recusada"
+ok "login pelo HTTPS: cookie Secure, segundo fator pedido (sem aparelho conhecido antes dele), outra origem recusada"
+# Portão 3 (A2): corpo grande demais recebe 413 (o Caddy corta acima de 12 MB, o request_body do bloco comum; a gestão
+# recusa antes pelo tamanho declarado), e o login acima de 4 KB é recusado pela gestão.
+head -c $((13 * 1024 * 1024)) /dev/zero > "$TEMP/grande"
+r="$(curlk gestao.localhost -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H 'origin: https://gestao.localhost' --data-binary @"$TEMP/grande" https://gestao.localhost/api/sessao)"
+[ "$r" = 413 ] || falha "corpo de 13 MB não foi recusado ($r)"
+head -c $((64 * 1024)) /dev/zero > "$TEMP/medio"
+r="$(curlk gestao.localhost -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H 'origin: https://gestao.localhost' --data-binary @"$TEMP/medio" https://gestao.localhost/api/sessao)"
+[ "$r" = 413 ] || falha "corpo de 64 KB no login não foi recusado pela gestão ($r)"
+rm -f "$TEMP/grande" "$TEMP/medio"
+ok "corpo grande demais: 413 (13 MB, e o login acima de 4 KB)"
 
 ip="$(sql "SELECT ip FROM sessao ORDER BY criada_em DESC LIMIT 1")"
 [ -n "$ip" ] || falha "IP de quem entrou não chegou pelo proxy"
