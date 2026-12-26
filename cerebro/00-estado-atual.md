@@ -13,7 +13,7 @@ Atualizado em: 24/12/2026
   novo Pix" sem a porta única cria cobrança em dobro. Não ligar a fonte real antes disso.**
 - **Esperando PR de vocês:** 493 (pilha do worker, nota usa os itens da conta, tablet), 486 (auditoria do totem sem limite, defeito 1; venda
   liberada, defeito 5) e 538 (carrinho e totem). Se puderem, juntem 486 e 493 primeiro.
-- Migrações usadas pela faxina: 0138, 0139, 0140. Convite: `git stash` é compartilhado entre worktrees; não usar em paralelo.
+- Migrações usadas pela faxina: 0138, 0139, 0140. Lição: `git stash` é compartilhado entre worktrees; não usar em paralelo.
 
 ## Em que pé estamos
 - **28/12, manhã (vale sobre os itens abaixo):**
