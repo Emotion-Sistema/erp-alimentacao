@@ -52,6 +52,7 @@ import {
   salvarProduto,
   salvarTipoDeProducao,
   SEM_ESTOQUE_NO_TOTEM,
+  ESTOQUE_OCUPADO_NO_PAGAR,
   situacaoNoTotem,
   TOTEM_COM_PIX_ABERTO,
   TOTEM_NO_LIMITE,
@@ -1366,33 +1367,55 @@ describe("a batida do T1b (FOR SHARE no totem) e o Pagar ao mesmo tempo (PR 440 
   });
 });
 
-describe("espera máxima do estoque (plano G3, PR 3; decisão 0027): o totem NÃO tem (é o PR 5)", () => {
-  it("com ERP_ESPERA_ESTOQUE_MS curta e a linha do item presa bem além dela, o Pagar e a confirmação do Pix esperam e passam", async () => {
+describe("espera máxima do estoque no Pagar do totem (plano G3, PR 5; decisão 0027); a confirmação do Pix não tem", () => {
+  it("trava presa além da espera: o Pagar recusa \"Toque em Pagar de novo\" sem pedido, reserva nem cobrança; a mesma chave depois cobra uma vez; a confirmação espera e passa", async () => {
     vi.stubEnv("ERP_ESPERA_ESTOQUE_MS", "200");
     try {
       const b = await base("10");
-      /** Outra conexão prende a linha do item por 1,2 s (6x a espera curta). */
-      const prender = async () => {
+      /** Outra conexão prende a linha do item até `soltar` (ou por `ms`). */
+      const prender = async (ms?: number) => {
+        let soltar!: () => void;
+        const solto = new Promise<void>((ok) => (soltar = ok));
         let pronto!: () => void;
         const presa = new Promise<void>((ok) => (pronto = ok));
         const fim = db.transaction().execute(async (trx) => {
           await sql`SELECT id FROM estoque_item WHERE id = ${b.item} FOR UPDATE`.execute(trx);
           pronto();
-          await new Promise((ok) => setTimeout(ok, 1200));
+          await (ms === undefined ? solto : new Promise((ok) => setTimeout(ok, ms)));
         });
         await presa;
         // Num objeto: devolver a promessa direto faria o `await prender()` esperar a trava acabar.
-        return { fim };
+        return { fim, soltar };
       };
+      const c = corpo(b.prato, 1);
+      const conta = async () =>
+        (
+          await sql<{ pedidos: number; cobrancas: number; reservas: number }>`SELECT (SELECT count(*)::int FROM pedido) AS pedidos,
+            (SELECT count(*)::int FROM loja_pagamento) AS cobrancas, (SELECT count(*)::int FROM estoque_reserva) AS reservas`.execute(db)
+        ).rows[0]!;
+      const antes = await conta();
       let presa = await prender();
-      let t0 = performance.now();
-      const x = await daCobranca((await pagar(corpo(b.prato, 1))).cobrancaId);
-      expect(performance.now() - t0).toBeGreaterThan(600);
-      await presa.fim;
+      try {
+        const e = await erroDe(pagar(c));
+        expect([e.codigo, e.message, e.dados]).toEqual(["conflito", "Muitos pedidos ao mesmo tempo com este item. Toque em Pagar de novo.", { motivo: "estoque_ocupado" }]);
+        expect(e.message).toBe(ESTOQUE_OCUPADO_NO_PAGAR);
+        expect(await conta()).toEqual(antes);
+        expect((await sql`SELECT 1 FROM loja_pedido WHERE chave = ${resumoDaChaveDoCarrinho(c.chave)}`.execute(db)).rows).toEqual([]);
+      } finally {
+        presa.soltar();
+        await presa.fim;
+      }
+      expect(await saldos(b)).toEqual({ F: 10, R: 0, L: 10 });
+      // "Toque em Pagar de novo": a mesma chave cobra uma vez; tocada de novo, a mesma cobrança.
+      const cob = await pagar(c);
+      expect((await pagar(c)).cobrancaId).toBe(cob.cobrancaId);
+      const x = await daCobranca(cob.cobrancaId);
       expect(await saldos(b)).toEqual({ F: 10, R: 1, L: 9 });
+      expect((await conta()).cobrancas).toBe(antes.cobrancas + 1);
+      // A confirmação do Pix (aviso do banco) NUNCA tem espera máxima: com a linha presa por 1,2 s (6x a espera), espera e passa.
       const { tratar } = await bancoPaga(x.txid!);
-      presa = await prender();
-      t0 = performance.now();
+      presa = await prender(1200);
+      const t0 = performance.now();
       expect((await tratar()).resultados).toEqual(["pago"]);
       expect(performance.now() - t0).toBeGreaterThan(600);
       await presa.fim;

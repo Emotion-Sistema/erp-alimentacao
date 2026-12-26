@@ -411,6 +411,16 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/totens", acao: "totens.gerenciar", chamar: (c) => r.novoTotem(req("/api/totens", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/totens/[id]/codigo", acao: "totens.gerenciar", chamar: (c) => r.novoCodigoDoTotem(req(`/api/totens/${INEXISTENTE}/codigo`, "POST", c, {}), { id: INEXISTENTE }) },
   { metodo: "POST", caminho: "/api/totens/[id]/revogar", acao: "totens.gerenciar", chamar: (c) => r.revogarOTotem(req(`/api/totens/${INEXISTENTE}/revogar`, "POST", c, {}), { id: INEXISTENTE }) },
+  // Aparelho liberado pelo QR do sócio (decisão 0075): a situação e a leitura do QR são públicas (o aparelho novo ainda não
+  // entrou; testes em aparelho-liberado-api.teste.ts); o resto pede a ação. Corpo vazio é recusado depois da permissão.
+  { metodo: "GET", caminho: "/api/aparelho", acao: "publica" },
+  { metodo: "POST", caminho: "/api/aparelho/liberar", acao: "publica" },
+  { metodo: "POST", caminho: "/api/aparelho/este", acao: "aparelhos.liberar", chamar: (c) => r.liberarOEsteAparelho(req("/api/aparelho/este", "POST", c, {})) },
+  { metodo: "GET", caminho: "/api/aparelhos", acao: "aparelhos.gerenciar", chamar: (c) => r.verAparelhos(req("/api/aparelhos", "GET", c)) },
+  { metodo: "POST", caminho: "/api/aparelhos/qr", acao: "aparelhos.liberar", chamar: (c) => r.novoQrDeAparelho(req("/api/aparelhos/qr", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/aparelhos/qr/[id]/cancelar", acao: "aparelhos.liberar", chamar: (c) => r.cancelarOQrDeAparelho(req(`/api/aparelhos/qr/${INEXISTENTE}/cancelar`, "POST", c, {}), { id: INEXISTENTE }) },
+  { metodo: "POST", caminho: "/api/aparelhos/[id]/revogar", acao: "aparelhos.gerenciar", chamar: (c) => r.revogarOAparelho(req(`/api/aparelhos/${INEXISTENTE}/revogar`, "POST", c, {}), { id: INEXISTENTE }) },
+  { metodo: "POST", caminho: "/api/aparelhos/portao", acao: "aparelhos.gerenciar", chamar: (c) => r.mudarOPortaoDosAparelhos(req("/api/aparelhos/portao", "POST", c, {})) },
   // Estoque (E09, decisão 0027). AREA = cuidar de alguma área (cozinha ou salão).
   { metodo: "GET", caminho: "/api/estoque", ...AREA, chamar: (c) => r.verPainelDoEstoque(req("/api/estoque?area=inventada", "GET", c)) },
   { metodo: "GET", caminho: "/api/estoque/item", ...AREA, chamar: (c) => r.verItemDoEstoque(req(`/api/estoque/item?ingredienteId=${INEXISTENTE}`, "GET", c)) },

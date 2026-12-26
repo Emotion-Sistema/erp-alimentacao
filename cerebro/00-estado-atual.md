@@ -7,17 +7,14 @@ Atualizado em: 26/12/2026
   diário `diario/2026-12-26-faxina-fase-2.md`.
 - **Produção ainda não existe** (não há branch `producao`): tudo o que está na `main` já vai sozinho para a homologação, que está na internet. A
   correção do defeito 1 (auditoria do totem) já está valendo lá desde 26/12, 13h20 UTC.
-- **Fase 3 em andamento (26/12):** o responsável aprovou TODAS as "talvez" (45 a 73), espaçamento de 12 px, apagar as fotos antigas do layout
-  (menos as da skill) e PR só de texto rodar só o básico. Instruções das trilhas fora do repositório; branches `fix/faxina-<n>-...`.
-  Esperam PR do outro chat: 49 (573), 52 e 61 (574), 54, 57 e 58 (567 e 575).
+- **Fase 3 em andamento (26/12):** o responsável aprovou TODAS as "talvez" (45 a 73). 21 das 29 já na `main` (50, 51 e 53 terminam no PR 609); situação por item no diário
+  `diario/2026-12-26-faxina-fase-3.md`. Esperam o PR 574: 65, 73, "PR só de texto", 52 e 61. Em construção: 49, 57 e 58.
 - **Sobra de uma linha, com o outro chat:** o comentário no começo de `packages/banco/src/papeis-regras.ts` cita um teste que não existe
-  (`papeis-permissoes.teste.ts`); o arquivo está nos PRs 567 e 569.
+  (`papeis-permissoes.teste.ts`); confira se já não está em PR.
 - Notado e não mexido: a prévia do desconto do Clube na gestão (`momentoDe`, `clube/contas.ts`) usa a hora do aparelho; o valor cobrado é o do servidor.
 - **Totem (T3a):** o defeito que impedia ligar a fonte real foi corrigido (PR 562). Antes de ligar, cumprir a lista que está no fim da decisão 0066 ("Para o T3a, da faxina").
-- **PR 567 (desconto e pontos no totem) conflita com o 562 em 5 arquivos.** Ao juntar, todo caminho de cobrar passa pela regra única
-  (`apps/totem/fonte/porta-do-pagar.ts`), e os cenários de queda e retomada têm de ser refeitos com ponto GASTO e desconto (a faxina só testou
-  pontos ganhos).
-- Migrações da faxina: 0138, 0139, 0140. Lição: `git stash` é compartilhado entre worktrees; não usar em paralelo.
+- **Totem, 562 e 567 já juntos na `main`:** a faxina está conferindo queda de internet com ponto gasto e desconto (parte do item 58).
+- Migrações da faxina: 0138, 0139, 0140, 0148, 0149. Lição: `git stash` é compartilhado entre worktrees; não usar em paralelo.
 
 ## Em que pé estamos
 - 26/12: datas acertadas (havia registros como 27/12 e 28/12; hoje é 26/12).

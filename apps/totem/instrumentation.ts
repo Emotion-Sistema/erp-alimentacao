@@ -7,7 +7,10 @@ export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   const { bancoDoTotem } = await import("./servidor/banco");
   const { conferirUnidadeAoLigar, enderecoDaLojaDoServidor, unidadeDoServidor } = await import("./servidor/rotas");
+  const { esperaDoEstoqueMs } = await import("@erp/dominio");
   try {
+    // A espera máxima pela trava do estoque no "Pagar" (ERP_ESPERA_ESTOQUE_MS; plano G3, PR 5): valor errado, não sobe.
+    esperaDoEstoqueMs();
     // O endereço da loja para o QR do "Tenho o app" (revisão do PR 538, B5): obrigatório na produção, válido sempre.
     enderecoDaLojaDoServidor();
     const db = bancoDoTotem();
