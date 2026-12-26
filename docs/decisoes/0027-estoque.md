@@ -157,6 +157,25 @@ hoje no fuso da loja.
    dia cancelada não abre outra no mesmo dia (hipótese). `motorDoEstoque` é exportado para os
    outros arquivos do domínio; os apps não o usam (as rotas chamam só as ações com permissão).
 
+### Nota de 27/12/2026: recusa cedo do estoque (plano G3, PR 1)
+Na hora do pico, muitos envios do mesmo item esperam na fila da trava da linha do item (`FOR UPDATE`), e quem não tem
+saldo esperava a fila inteira só para ouvir "sem saldo". Agora, **sem saldo, recusa antes de entrar na fila**:
+- `consumirNaTransacao` aceita `recusarSemTravar`. Logo antes da trava, lê os itens sem `FOR UPDATE` e faz a mesma conta
+  da parte travada: o livre (em uso e guardado, sem bloqueio nem vencido) menos o reservado por outros pedidos menos a
+  margem do delivery, com a mesma soma exata por item e área e o mesmo arredondamento. A conta é uma função só
+  (`quantoHaParaVenda`), usada pelas duas partes. Faltou: o mesmo "Sem saldo: ..." de sempre (e a mesma auditoria
+  `sem_saldo` no envio). Havendo saldo, segue e confere de novo com a trava: **a conferência travada é a que vale** (outro
+  envio pode levar o saldo nesse meio tempo, e aí ela recusa). A conferência cedo só recusa; nunca libera nada.
+- Ligada só no envio da comanda (`enviarRodada`) e na reserva (`reservarRodada`, Pagar da loja online, totem), que roda o
+  mesmo laço do que falta antes e depois da trava.
+- **Nunca** com a venda liberada pelo supervisor (`permitirFalta`), nunca com reserva ativa da rodada (a reserva já segura
+  o saldo dela) e nunca na confirmação do pagamento online: ali qualquer recusa vira devolução do dinheiro de um pedido já
+  pago, e uma leitura sem trava pode estar um instante atrasada (ex.: o gerente desbloqueando o lote ao mesmo tempo).
+- Não muda o RC-01: a baixa continua uma vez só, na mesma transação, com a trava. Evidência:
+  `packages/dominio/testes/estoque-recusa-cedo.teste.ts` (recusa em menos de 1 s com a linha travada por outra conexão,
+  espera quando há saldo, liberação e Pix não recusam cedo, margem do delivery, corrida, Pagar online sem pedido gravado),
+  com sabotagens.
+
 ## Alternativas descartadas
 - Saldo calculado só pela soma das linhas: lento e difícil de travar; o saldo materializado com
   a linha ao lado dá as duas coisas.
