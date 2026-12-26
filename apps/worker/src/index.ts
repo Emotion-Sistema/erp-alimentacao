@@ -532,6 +532,8 @@ function voltaDosAvisos() {
         // A chave recusada (401/403) é erro de operação: o par do servidor não é o das inscrições (kit de recuperação?).
         // Sem a prova de que a chave funciona, nenhuma inscrição é encerrada e a operação recebe o alerta.
         log(r.desistiu + r.chaveRecusada + r.chaveEmEspera + r.chaveSemProva > 0 ? "erro" : "info", "avisos no celular", r);
+      // Um pedido com erro não segura os outros (já saíram); o erro vai ao registro como os da volta inteira.
+      if (r.comErro > 0) throw new Error(`${r.comErro} com erro (os outros seguiram). O primeiro, ${r.erro}`);
     })
     .catch((erro: unknown) => {
       const texto = erro instanceof Error ? erro.message : String(erro);
