@@ -212,12 +212,17 @@ item 12):
 
 **Regras aprovadas pelo responsável em 26/12/2026** ("Aceito as regras"; eram as hipóteses H-P3-1 a H-P3-8)
 - **H-P3-1.** O bloqueio duro (15 minutos para a pessoa) só vale para erros feitos num aparelho conhecido. Quem está de
-  fora tranca só a porta de fora.
+  fora tranca só a porta de fora. **Texto revisto em 27/12/2026, aguardando o ok do responsável** (revisão do PR 467, 2ª
+  rodada, MÉDIO B): "Nos computadores e tablets da loja, mesmo antes de a pessoa entrar neles, as tentativas contam pelo
+  aparelho e não pelo endereço da internet da loja. Assim, um cliente no wi-fi aberto não fecha o login dos funcionários."
 - **H-P3-2.** Os números do item 2. Texto aprovado em 26/12: "30 entradas por minuto por endereço, 600 de fora no total,
   fusível de 3.000 por minuto". **Mudou na revisão do PR 467; APROVADO pelo responsável em 27/12/2026 ("ok"):** quem já entrou conta pela
   própria sessão, estação ou aparelho (1.200 por minuto), não pelo endereço da loja; quem não entrou, 600 por minuto por
   endereço; o teto geral de 600 entradas de fora saiu (fica só para login que não existe, 1.000 em 10 minutos); o código
-  do segundo fator conta por pessoa.
+  do segundo fator conta por pessoa. **Texto revisto em 27/12/2026, aguardando o ok do responsável** (revisão do PR 467, 2ª
+  rodada, MÉDIO A): "Quando alguém enche o teto de logins que não existem (1.000 em 10 minutos, vindos de muitos
+  endereços), por até 10 minutos ninguém entra pela internet de um aparelho novo, exista o login ou não. É assim para não
+  revelar quem existe. Os aparelhos da loja e os aparelhos onde cada pessoa já entrou continuam funcionando."
 - **H-P3-3.** Recusa por limite registrada uma vez a cada 10 minutos; recusa sem autor (sem sessão, sem estação) até 20
   vezes a cada 10 minutos por ação; o login que não existe no máximo 200 vezes por hora. O resto fica só nos contadores
   (dois dias).
