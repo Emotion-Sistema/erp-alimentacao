@@ -158,7 +158,8 @@ INSERT INTO aparelho_portao (exigir, motivo)
 
 -- 4. A sessão guarda de que aparelho veio.
 ALTER TABLE sessao ADD COLUMN aparelho_id bigint REFERENCES aparelho_conhecido(id);
-CREATE INDEX sessao_aparelho_aberta ON sessao (aparelho_id) WHERE revogada_em IS NULL AND aparelho_id IS NOT NULL;
+-- Serve à revogação (as sessões abertas do aparelho) e à lista (a última entrada de cada aparelho).
+CREATE INDEX sessao_aparelho ON sessao (aparelho_id, criada_em) WHERE aparelho_id IS NOT NULL;
 
 -- 5. O worker não precisa de nada disto. A implantação reaplica as permissões (packages/banco/src/papeis-regras.ts), que
 --    repetem estes REVOKE e estreitam o que a gestão muda.

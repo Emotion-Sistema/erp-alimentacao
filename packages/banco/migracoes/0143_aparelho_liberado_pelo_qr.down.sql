@@ -8,7 +8,7 @@ BEGIN
   END IF;
 END $$;
 
-DROP INDEX sessao_aparelho_aberta;
+DROP INDEX sessao_aparelho;
 ALTER TABLE sessao DROP COLUMN aparelho_id;
 
 DROP TABLE aparelho_portao;
