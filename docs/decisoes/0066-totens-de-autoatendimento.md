@@ -898,7 +898,7 @@ Revisão do PR 575 (26/12/2026, aprovado com ressalvas baixas):
 - **L6** (feito): o teste da ordem das travas cobre também o registro do aviso do Pix (`pix_aviso`) e o alerta (`aviso`).
 
 ## Adendo (26/12/2026): PR T3b parte 2b, o desconto e a troca de pontos no totem, com a confirmação no celular (H113 a H124, HIPÓTESES para o "ok")
-Construído na branch `feat/totem-t3b2b-desconto-troca` (migração **0144**), pelo plano `cerebro/frentes/totens-plano-t3b2-t2c.md`
+Construído na branch `feat/totem-t3b2b-desconto-troca` (migração **0151**; era 0142 e depois 0144, renumerada para ficar depois das que já estão na main), pelo plano `cerebro/frentes/totens-plano-t3b2-t2c.md`
 (seção A), pela decisão do responsável de 25/12/2026 (item 1: conferência por número de 2 dígitos contra golpe; item 2: em serviço,
 desconto de funcionário sim, Clube e pontos não), pela regra da revisão do PR 442 (desconto ou troca só com a confirmação no
 celular da própria conta) e pela nota B2 da revisão do PR 538 (a autorização amarrada à conexão e ao valor, nunca ao `totem_id`).
@@ -909,7 +909,7 @@ O que entrou:
 - **No celular**, na página `/totem` da loja (a mesma do "Conectar"): "O Totem 2 pede para usar: Desconto de funcionário −R$ 3,89
   (pedido de R$ 25,90: você paga R$ 22,01). Só confirme se você está na frente do totem agora." e o campo para **digitar os 2
   números**. Só com eles o desconto e o prêmio entram no total.
-- **No banco (0144)**: a tabela da autorização (só de inserção; os passos permitidos: erros, autorizada e fim, uma vez cada), a
+- **No banco (0151)**: a tabela da autorização (só de inserção; os passos permitidos: erros, autorizada e fim, uma vez cada), a
   coluna `loja_pedido.totem_autorizacao_id` (uso único, por índice único), a regra do pedido do totem refeita (desconto de
   funcionário ou do Clube e troca, só com a autorização; convênio, fatura e presente, nunca), o gatilho da conexão (0141) que confere
   a autorização (a MESMA conexão do pedido, autorizada no celular, sem fim, no prazo, com exatamente o tipo e o valor do desconto, o
@@ -964,7 +964,7 @@ Hipóteses (para o "ok" do responsável):
 Revisão do PR 567 (26/12/2026): **B1** o papel do totem só grava a linha da troca em pedido do PRÓPRIO totem (gatilho que olha o
 papel que grava e o autor técnico do pedido; a regra geral "toda troca com a saída dos pontos na mesma transação", para todo
 papel, vem num PR próprio na main). **L1** testes que gravam direto como `erp_totem` com outro prêmio de mesmos pontos e com a
-autorização vencida. **L2** só o papel do totem abre pedido com o autor técnico do totem. **L3** a volta da 0144 apaga as
+autorização vencida. **L2** só o papel do totem abre pedido com o autor técnico do totem. **L3** a volta da 0151 apaga as
 autorizações (registrado no diário). H114 reescrita com o que existe na parte fiscal. Item 4 do adendo do PR 562 (queda e retomada com ponto gasto):
 teste com o "Pagar" repetido depois de recarregar (a mesma cobrança, nada tirado de novo), o Pix que vence (o worker devolve os
 pontos uma vez) e o pago depois de vencer (sem ganho e sem devolver de novo).

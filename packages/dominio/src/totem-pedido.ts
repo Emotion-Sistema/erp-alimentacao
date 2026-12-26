@@ -419,7 +419,7 @@ export async function revisarNoTotem(db: Banco, totem: TotemNoServidor, dados: u
   return semGravar(await revisar(db, totem, d.modo, d.itens, opcoes.pix, conta, { premios: d.premios ?? [], autorizacaoId: d.autorizacaoId ?? null }));
 }
 
-// ---------------------------------------------------------------- a confirmação no celular (PR T3b parte 2b, migração 0144)
+// ---------------------------------------------------------------- a confirmação no celular (PR T3b parte 2b, migração 0151)
 
 /**
  * "Confirmar no celular": o totem pede a confirmação do desconto e dos prêmios deste pedido (recalculados aqui, sem a memória da
@@ -506,7 +506,7 @@ async function comAContaTraduzida<T>(gravar: Promise<T>, comConta: boolean): Pro
     const x = e as { code?: string; hint?: string; constraint?: string };
     if (comConta && /só entra no pedido do totem/.test(m)) throw new ErroDeRegra("conflito", CONTA_SAIU_DO_TOTEM);
     if (comConta && /Pontos do Clube que não conferem/.test(m)) throw new ErroDeRegra("conflito", CONTA_MUDOU_NO_TOTEM);
-    // PR T3b parte 2b (migração 0144): a confirmação do celular que não vale (outra conexão, vencida, encerrada, outro valor), já
+    // PR T3b parte 2b (migração 0151): a confirmação do celular que não vale (outra conexão, vencida, encerrada, outro valor), já
     // usada (o índice único), a pessoa que entrou no turno (sem Clube nem troca), o desconto que deixou de valer e a troca que o
     // saldo ou o prêmio não cobrem mais. Tudo volta: nada é cobrado.
     if (comConta && x.hint === "totem_sem_autorizacao") throw new ErroDeRegra("conflito", CONFIRMACAO_NAO_VALE);
@@ -589,7 +589,7 @@ export async function pagarNoTotem(
         preco = ${JSON.stringify(preco)}::jsonb WHERE id = ${r.itemId}`.execute(trx);
     }
     // 4b. Os prêmios trocados por pontos (PR T3b parte 2b; só com a confirmação do celular): o item do produto (1 unidade, sem
-    // escolha) no preço da loja e a linha da troca, que o banco confere (clube_resgate_item_confere, 0144). Os pontos saem UMA
+    // escolha) no preço da loja e a linha da troca, que o banco confere (clube_resgate_item_confere, 0151). Os pontos saem UMA
     // vez, no INSERT do pedido do totem (loja_pedido_resgata_pontos), e voltam se o Pix vencer, falhar ou for cancelado.
     const beneficios = rev.gravar;
     for (const premio of beneficios?.premios ?? []) {

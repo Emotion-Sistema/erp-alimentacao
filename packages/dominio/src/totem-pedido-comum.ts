@@ -93,7 +93,7 @@ export type RevisaoNoTotem = {
 
 /** H117: no máximo 3 prêmios por pedido (como na loja online; o banco confere também). */
 export const PREMIOS_POR_PEDIDO_NO_TOTEM = 3;
-/** H113: a confirmação no celular vale 10 minutos (o prazo é do banco, migração 0144) e aceita 3 erros dos 2 dígitos. */
+/** H113: a confirmação no celular vale 10 minutos (o prazo é do banco, migração 0151) e aceita 3 erros dos 2 dígitos. */
 export const CONFIRMACAO_NO_CELULAR_MINUTOS = 10;
 export const ERROS_DOS_DIGITOS = 3;
 

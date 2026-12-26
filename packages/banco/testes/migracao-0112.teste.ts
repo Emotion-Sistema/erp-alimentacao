@@ -171,15 +171,15 @@ describe("migração 0112: o Clube no QR da mesa; ida, volta recusada, volta let
     expect((await q("SELECT 1 FROM pg_trigger WHERE tgname IN ('pedido_rodada_clube_da_mesa', 'pedido_clube_ganha_pontos', 'pedido_item_para_quem_da_mesa', 'pedido_item_limite_do_clube')")).length).toBe(0);
 
     expect(await migrar(URL, calado)).toEqual(["0112", ...[...depois].reverse()]);
-    // Com as de depois: as duas do item do prêmio a 0144 (PR T3b parte 2b) refaz com o ramo do pedido do totem, mantendo o da
-    // comanda e o do app (a volta da 0144 as devolve letra por letra, no teste dela); as outras, iguais às da 0112.
+    // Com as de depois: as duas do item do prêmio a 0151 (PR T3b parte 2b) refaz com o ramo do pedido do totem, mantendo o da
+    // comanda e o do app (a volta da 0151 as devolve letra por letra, no teste dela); as outras, iguais às da 0112.
     const comAsDeDepois = await definicoes();
-    const DA_0144 = [TROCADAS.indexOf("clube_resgate_item_confere()"), TROCADAS.indexOf("clube_resgate_item_comanda_pelo_app()")];
-    expect(comAsDeDepois.filter((_, i) => !DA_0144.includes(i))).toEqual(trocadas.filter((_, i) => !DA_0144.includes(i)));
-    expect(comAsDeDepois[DA_0144[0]!]).toContain("clube_premios_do_dono");
-    expect(comAsDeDepois[DA_0144[0]!]).toContain("pedido do totem");
-    expect(comAsDeDepois[DA_0144[1]!]).toContain("clube_dono_app_do_item");
-    expect(comAsDeDepois[DA_0144[1]!]).toContain("totem_autor_tecnico");
+    const DA_0151 = [TROCADAS.indexOf("clube_resgate_item_confere()"), TROCADAS.indexOf("clube_resgate_item_comanda_pelo_app()")];
+    expect(comAsDeDepois.filter((_, i) => !DA_0151.includes(i))).toEqual(trocadas.filter((_, i) => !DA_0151.includes(i)));
+    expect(comAsDeDepois[DA_0151[0]!]).toContain("clube_premios_do_dono");
+    expect(comAsDeDepois[DA_0151[0]!]).toContain("pedido do totem");
+    expect(comAsDeDepois[DA_0151[1]!]).toContain("clube_dono_app_do_item");
+    expect(comAsDeDepois[DA_0151[1]!]).toContain("totem_autor_tecnico");
     expect(await tabelas()).toEqual(TABELAS);
   });
 });

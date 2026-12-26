@@ -1,16 +1,16 @@
 /**
- * Migração 0144 (totem, PR T3b parte 2b: o desconto e a troca de pontos no pedido do totem, com a confirmação no celular; decisão
- * 0066, H113 a H124), com o executor de verdade, num banco só deste arquivo, apagado no fim: a 0144 volta antes; a ida cria a
+ * Migração 0151 (totem, PR T3b parte 2b: o desconto e a troca de pontos no pedido do totem, com a confirmação no celular; decisão
+ * 0066, H113 a H124), com o executor de verdade, num banco só deste arquivo, apagado no fim: a 0151 volta antes; a ida cria a
  * autorização, a coluna dela no pedido e as funções do totem e do celular, e troca a regra do pedido do totem, o gatilho da
  * conexão, a conferência do pedido do totem e as duas do item do prêmio; a volta, com um pedido do totem com desconto, é
- * recusada; sem ele, devolve tudo letra por letra (e tira do papel do totem o que a 0144 deu); ida de novo. As regras em si têm
+ * recusada; sem ele, devolve tudo letra por letra (e tira do papel do totem o que a 0151 deu); ida de novo. As regras em si têm
  * teste nos papéis de verdade (packages/dominio/testes/totem-desconto-troca.teste.ts). Só dados fictícios.
  */
 import { describe, expect, it } from "vitest";
 import { reverterUltima } from "../src/index";
 import { bancoDaMigracao, calado } from "./apoio";
 
-const { URL, q, idaSoDela: ida } = bancoDaMigracao("0144");
+const { URL, q, idaSoDela: ida } = bancoDaMigracao("0151");
 
 const FUNCOES = [
   "loja_pedido_conexao_do_totem()",
@@ -30,7 +30,7 @@ const estado = async () =>
       ARRAY[${FUNCOES.map((f) => `pg_get_functiondef('${f}'::regprocedure)`).join(", ")}] AS corpos`)
   )[0]!;
 
-/** O que o papel do totem pode gravar (as colunas da 0144) e o que a loja executa. */
+/** O que o papel do totem pode gravar (as colunas da 0151) e o que a loja executa. */
 const permissoes = async () =>
   (
     await q<{ desconto: boolean; autorizacao: boolean; premio: boolean; pedir: boolean; autorizar: boolean }>(`SELECT
@@ -44,8 +44,8 @@ const permissoes = async () =>
         AND has_function_privilege('erp_loja', 'totem_conta_autorizar(text, uuid, text)', 'EXECUTE') AS autorizar`)
   )[0]!;
 
-describe("migração 0144: o desconto e a troca de pontos no totem, com a confirmação no celular", () => {
-  it("volta e vai de novo: com a 0144, a autorização, as funções e as regras novas; sem PUBLIC; a volta recusada com pedido com desconto", async () => {
+describe("migração 0151: o desconto e a troca de pontos no totem, com a confirmação no celular", () => {
+  it("volta e vai de novo: com a 0151, a autorização, as funções e as regras novas; sem PUBLIC; a volta recusada com pedido com desconto", async () => {
     await q("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_totem') THEN CREATE ROLE erp_totem NOLOGIN; END IF; IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN CREATE ROLE erp_loja NOLOGIN; END IF; END $$");
     await q("REVOKE INSERT (desconto_tipo, clube_versao_id, resgate_pontos, resgate_centavos) ON loja_pedido FROM erp_totem");
     await q("REVOKE INSERT ON clube_resgate_item FROM erp_totem");
@@ -82,12 +82,12 @@ describe("migração 0144: o desconto e a troca de pontos no totem, com a confir
     // tem os próprios testes): só as regras da tabela valem aqui.
     await q(`BEGIN; SET LOCAL session_replication_role = replica;
       INSERT INTO loja_pedido (pedido_id, chave, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, desconto_tipo, total_centavos, ponto_de_venda, totem_id,
-        conta_id, totem_conexao_id, totem_autorizacao_id) VALUES (999001, 'migracao-0144-com-desconto', 'retirada', 100, 0, 10, 'funcionario', 90, 'totem', 1, 1, 1, 1); COMMIT;`);
-    await expect(reverterUltima(URL, calado)).rejects.toThrow(/0144 não volta/);
+        conta_id, totem_conexao_id, totem_autorizacao_id) VALUES (999001, 'migracao-0151-com-desconto', 'retirada', 100, 0, 10, 'funcionario', 90, 'totem', 1, 1, 1, 1); COMMIT;`);
+    await expect(reverterUltima(URL, calado)).rejects.toThrow(/0151 não volta/);
     expect((await estado()).coluna).toBe(true);
-    await q(`BEGIN; SET LOCAL session_replication_role = replica; DELETE FROM loja_pedido WHERE chave = 'migracao-0144-com-desconto'; COMMIT;`);
-    expect(await reverterUltima(URL, calado)).toBe("0144");
-    // A volta tira do papel do totem o que a 0144 deu, e devolve as funções e a regra letra por letra.
+    await q(`BEGIN; SET LOCAL session_replication_role = replica; DELETE FROM loja_pedido WHERE chave = 'migracao-0151-com-desconto'; COMMIT;`);
+    expect(await reverterUltima(URL, calado)).toBe("0151");
+    // A volta tira do papel do totem o que a 0151 deu, e devolve as funções e a regra letra por letra.
     expect(await permissoes()).toEqual({ desconto: false, autorizacao: false, premio: false, pedir: false, autorizar: false });
     expect(await estado()).toEqual(antes);
     await ida();
