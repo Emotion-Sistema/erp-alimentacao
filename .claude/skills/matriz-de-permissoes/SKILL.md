@@ -8,7 +8,7 @@ description: Mudar ou conferir o que cada cargo pode fazer, e ligar permissão e
 Fonte única: `packages/dominio/src/permissoes.ts`. Decisão: `docs/decisoes/0011-...`.
 
 ## Rota nova na API
-1. A lógica fica em `apps/gestao/src/servidor/rotas.ts` e chama uma função do domínio que
+1. A lógica fica em `apps/gestao/src/servidor/rotas/<assunto>.ts` (sai por `rotas.ts`) e chama uma função do domínio que
    começa por `exigir(db, ator, "<acao>")`. Nunca conferir permissão só na tela.
 2. Acrescente a rota em `ROTAS` de `apps/gestao/testes/matriz-api.teste.ts`, com a ação e
    uma chamada que **não muda nada** quando permitida (corpo vazio ou alvo inexistente).
