@@ -53,6 +53,10 @@ export const AVISO_DE_INATIVIDADE_MS = 75_000;
  * próprio Pix, com "Cancelar pedido" sempre à mão).
  */
 const SEM_INATIVIDADE = new Set<Tela>(["descanso", "pronto", "semrede", "cancelado", "pix"]);
+/** O fim de quem pagou: a senha ou a devolução. Nada tira esta tela antes da hora, nem a internet cair. */
+const FIM_DO_PAGAMENTO = new Set<Tela>(["pronto", "devolucao"]);
+/** Fora do ar, menos para quem está vendo a senha ou a devolução. */
+const semRede = (t: Tela): Tela => (FIM_DO_PAGAMENTO.has(t) ? t : "semrede");
 /** Confirmado e cancelado voltam sozinhos ao descanso em 20 s. */
 export const VOLTA_AO_DESCANSO_MS = 20_000;
 /** De quanto em quanto tempo a tela pergunta à fonte se o Pix foi pago. */
@@ -145,12 +149,12 @@ export function Totem() {
   /** `soNoDescanso`: a leitura de tempos em tempos; quem começou um pedido neste meio-tempo não é tirado da tela. */
   const carregar = useCallback(async (f: FonteDoTotem, { soNoDescanso = false } = {}) => {
     const foraDoAr = () => {
-      if (!soNoDescanso || telaRef.current === "descanso") setTela("semrede");
+      if (!soNoDescanso || telaRef.current === "descanso") setTela(semRede);
     };
     try {
       const s = await f.situacao();
       setSituacao(s);
-      if (!s.noAr) return foraDoAr();
+      if (!s.noAr || navigator.onLine === false) return foraDoAr();
       const [d, c, m] = await Promise.all([f.descanso(s.turno), f.cardapio(s.turno), f.mesasDaUnidade()]);
       setDescanso(d);
       setCardapio(c);
@@ -293,9 +297,10 @@ export function Totem() {
   // H6: sem internet não vende. Volta sozinho quando a rede voltar. Com um Pix aberto (DF2), não zera: a consulta do pagamento,
   // logo abaixo, volta para a tela certa (a senha, o Pix ou o vencido).
   useEffect(() => {
-    const caiu = () => setTela("semrede");
+    // A senha ou a devolução na tela: fica, e a volta ao descanso segue a conta dela (sem rede, daí vai ao fora do ar).
+    const caiu = () => setTela(semRede);
     const voltou = () => {
-      if (!cobrancaRef.current) voltarAoDescanso();
+      if (!cobrancaRef.current && !FIM_DO_PAGAMENTO.has(telaRef.current)) voltarAoDescanso();
     };
     window.addEventListener("offline", caiu);
     window.addEventListener("online", voltou);
@@ -337,10 +342,10 @@ export function Totem() {
         const muitosToques = status === 429;
         // Sem revisão não há total: nada segue para o pagamento.
         setRevisao(null);
-        if (status === 401 || status === 403) return setTela("semrede");
+        if (status === 401 || status === 403) return setTela(semRede);
         // O servidor recusou este pedido: tentar de novo dá na mesma; a frase dele diz o motivo.
         if (status >= 400 && status < 500 && !muitosToques) return setAvisoDaRevisao((e as Error).message);
-        if (!muitosToques && ++falhas >= FALHAS_DA_REVISAO) return setTela("semrede");
+        if (!muitosToques && ++falhas >= FALHAS_DA_REVISAO) return setTela(semRede);
         setAvisoDaRevisao(muitosToques ? "Muitos toques seguidos. Espere um pouco: seu pedido está guardado." : "Estamos conferindo seu pedido. Um instante.");
         espera = window.setTimeout(revisar, muitosToques ? REVISAR_DE_NOVO_MS.muitosToques : REVISAR_DE_NOVO_MS.semResposta);
       }

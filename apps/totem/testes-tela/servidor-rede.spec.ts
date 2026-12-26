@@ -140,3 +140,47 @@ test("o totem é revogado no meio do Pix: sai da tela do Pix para 'fora do ar', 
   await expect(s.tela(FORA)).toBeVisible();
   await expect(page.getByText("Já pagou com Pix?")).toHaveCount(0);
 });
+
+for (const [nome, estado, titulo] of [
+  ["a senha", "pago", "Pedido confirmado!"],
+  ["a devolução", "devolvido", "Não conseguimos fazer seu pedido"],
+] as const)
+  test(`${nome} na tela e a internet pisca (duas vezes): a tela fica e o tempo normal dela segue`, async ({ page, context }) => {
+    const s = new ServidorImitado(page);
+    await s.abrir();
+    await s.irAoPix();
+    s.cobrancas[0]!.estado = estado;
+    await s.passar(3_000);
+    await expect(s.tela(titulo)).toBeVisible();
+    for (let i = 0; i < 2; i++) {
+      await context.setOffline(true);
+      await s.passar(2_000);
+      await expect(s.tela(titulo)).toBeVisible();
+      await context.setOffline(false);
+      await s.passar(2_000);
+      await expect(s.tela(titulo)).toBeVisible();
+    }
+    if (estado === "pago") await expect(page.getByLabel("Senha 047")).toBeVisible();
+    // 8 s já passaram: os 20 s da senha (ou o aviso de 75 s da devolução) não recomeçaram com a queda.
+    if (estado === "pago") {
+      await s.passar(13_000);
+      await expect(page.getByRole("button", { name: "Toque para começar o seu pedido" })).toBeVisible();
+    } else {
+      await s.passar(68_000);
+      await expect(page.getByRole("alertdialog", { name: "Ainda está aí?" })).toBeVisible();
+    }
+  });
+
+test("a senha na tela e a internet não volta: acabou o tempo da senha, fora do ar; a internet volta, descanso", async ({ page, context }) => {
+  const s = new ServidorImitado(page);
+  await s.abrir();
+  await s.irAoPix();
+  s.pagarNoBanco();
+  await s.passar(3_000);
+  await expect(page.getByLabel("Senha 047")).toBeVisible();
+  await context.setOffline(true);
+  await s.passar(21_000);
+  await expect(s.tela(FORA)).toBeVisible();
+  await context.setOffline(false);
+  await expect(page.getByRole("button", { name: "Toque para começar o seu pedido" })).toBeVisible();
+});
