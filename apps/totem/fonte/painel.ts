@@ -21,8 +21,12 @@ import type { LugarNaLoja, ModoDeComer } from "./tipos";
 
 export type { LugarNaLoja, ModoDeComer };
 
-/** H96: de onde veio o pedido da senha. "app": a loja online (site ou aplicativo); a TV mostra o símbolo do app. */
-export type OrigemDaSenha = "totem" | "app";
+/**
+ * De onde veio o pedido da senha. "app" (H96): a loja online (site ou aplicativo); a TV mostra o símbolo do app.
+ * "balcao" (ideia 28, PR 5b): o pedido feito com a equipe, no atendimento ou no caixa (os dois com o mesmo símbolo).
+ * "totem": sem símbolo. A fonte real ainda não manda "balcao" (entra no PR 5a, com a TV ligada ao servidor).
+ */
+export type OrigemDaSenha = "totem" | "app" | "balcao";
 
 /** Quanto tempo uma senha fica no "Pronto" se ninguém der baixa. Decidido pelo responsável em 26/12/2026: 5 minutos. */
 export const MINUTOS_NO_PRONTO = 5;
@@ -53,7 +57,10 @@ export type SenhaNoPainel = {
   modo: ModoDeComer;
   /** H90/H91/H97: a mesa (número) ou a bancada, só no Comer aqui e quando o cliente escolheu. Nulo no Levar. */
   mesa: LugarNaLoja | null;
-  /** H96: "app" para o pedido feito pela loja online (retirada ou comer aqui; delivery não entra na TV). */
+  /**
+   * H96: "app" para o pedido feito pela loja online (retirada ou comer aqui; delivery não entra na TV). "balcao" para o
+   * pedido feito com a equipe (atendente ou caixa).
+   */
   origem: OrigemDaSenha;
 };
 

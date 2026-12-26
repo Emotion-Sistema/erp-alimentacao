@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Page, type Route } from "@playwright/test";
 import { abrirLojaParaOTeste, consultar, entrar, fecharPedidosAbertos, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
 
 // Telas da produção (E14; RC-10 critérios 1, 2, 3, 6 e 10; decisão 0035): tela por tipo escolhida em
@@ -233,9 +233,18 @@ test("tela da cafeteria: atendente e supervisor entram com o código e operam; n
     await expect(chapa.getByRole("button", { name: /Teste atendente/ })).toHaveCount(0);
     await expect(chapa.getByRole("button", { name: /Teste supervisor/ })).toHaveCount(0);
     // O gerente troca a tela deste tablet para a da cozinha: atendente e supervisor saem dele na hora (não ficam presos).
+    // A tela de cada estação chega 1,5 s depois da lista (como na internet lenta, ou no CI): o "Escolher a tela" só aparece
+    // com ela, e abre na tela que o tablet tem (antes abria em "Tudo", e o grupo dos tipos nem aparecia).
+    const devagar = async (rota: Route) => {
+      if (rota.request().method() === "GET") await new Promise((ok) => setTimeout(ok, 1500));
+      await rota.continue();
+    };
+    await gerente.route("**/api/estacoes/telas", devagar);
     await gerente.goto("/estacoes");
     const doCafe = gerente.getByTestId(`estacao-${CAFE}`);
     await doCafe.getByRole("button", { name: "Escolher a tela" }).click();
+    await gerente.unroute("**/api/estacoes/telas", devagar);
+    await expect(doCafe.getByLabel(/^Por tipo de produto/)).toBeChecked();
     const tipos = doCafe.getByRole("group", { name: "Tipos desta tela" });
     await tipos.getByLabel(/^Cafeteria cafeteria$/).uncheck();
     await tipos.getByLabel(/^Hambúrgueres/).check();

@@ -56,7 +56,7 @@ import {
   type TotemNoServidor,
 } from "../src/index";
 import { textoDaSenha } from "../src/pedidos-comum";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoTotem, prepararDados, zerarJanelaDoTotem } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoTotem, prepararDados, zerarJanelaDoTotem, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
 let bancos: Banco[] = [];
@@ -85,7 +85,6 @@ const nome = (b: string) => `${b} ${sufixo} ${++n}`;
 let ips = 0;
 const ip = () => `10.88.${(ips >> 8) & 255}.${ips++ & 255}`;
 const REGRAS = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, limitePorFaixa: null, faixaMinutos: 30, prazoExtraMin: 0 };
-const telefone = () => `329${String(10_000_000 + Math.floor(Math.random() * 89_999_999)).slice(0, 8)}`;
 const esperar = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 /** Pedidos de balcão deste arquivo que ficaram abertos (encerrados no fim: as telas leem os abertos da loja). */
 const criados: number[] = [];
@@ -171,7 +170,7 @@ const avisoDe = async (c: { txid: string }): Promise<Aviso> => (await pix.pagar(
  * retirar ganha senha (senha-do-app.teste.ts); o de entrega, não: é ele que fica de fora aqui.
  */
 async function pedidoOnline(): Promise<{ pedidoId: number; aviso: Aviso }> {
-  const tel = telefone();
+  const tel = telefoneDeTeste();
   await pagarPedidoOnline(
     db,
     {

@@ -21,6 +21,7 @@ import {
   situacaoDoCaixa,
   type Ator,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -32,16 +33,6 @@ let n = 0;
 const env = () => `E${Date.now().toString(36)}${++n}`.slice(-20);
 const ch = () => `teste-caixa-${sufixo}-${++n}`;
 const sup = { login: `cx.sup.${sufixo}`, senha: SENHA_DE_TESTE };
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 /** Um operador de caixa novo (cada teste com o seu: a sessão é por operador). */
 async function novoCaixa(): Promise<Ator> {

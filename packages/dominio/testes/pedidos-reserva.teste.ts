@@ -27,6 +27,7 @@ import {
   type Ator,
 } from "../src/index";
 import { reservadoAtivo } from "../src/estoque-reserva-saldo";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -50,16 +51,6 @@ afterEach(async () => {
   expect(await conferirEstoque(db)).toEqual([]);
 });
 afterAll(() => db.destroy());
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 /** Ingrediente com `emUso`/`guardado` g e um prato que gasta 1 g (a quantidade do item = gramas). */
 async function base(emUso: string, guardado = "0") {

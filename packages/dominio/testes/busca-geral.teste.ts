@@ -9,7 +9,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
   BUSCAS_POR_MINUTO,
-  ErroDeRegra,
   MAXIMO_DE_RESULTADOS,
   POR_GRUPO,
   SENHA_DE_TESTE,
@@ -19,6 +18,7 @@ import {
   type Ator,
   type RespostaDaBusca,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, naMesmaJanela, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -31,16 +31,6 @@ let cozinheira: Ator;
 const sufixo = randomUUID().slice(0, 6).replace(/\d/g, "x");
 let pedidoSalao: number;
 let pedidoDelivery: number;
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("Era para dar erro.");
-}
 
 const buscar = (a: Ator, q: string) => buscarNaGestao(db, a, { q });
 const grupo = (r: RespostaDaBusca, codigo: string) => r.grupos.find((g) => g.codigo === codigo)?.itens ?? [];

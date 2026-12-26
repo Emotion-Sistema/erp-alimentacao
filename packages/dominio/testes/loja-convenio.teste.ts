@@ -9,10 +9,11 @@
  * sistema, o "devolvido" e o "resolvido à mão" falsos).
  */
 import { randomBytes, randomUUID } from "node:crypto";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
+  ESTOQUE_OCUPADO_NO_PAGAR,
   abrirPedido,
   aplicarConvenio,
   entregarOutbox,
@@ -60,8 +61,10 @@ import {
   type ProvedorCartao,
   type ProvedorPix,
 } from "../src/index";
+import { cpfFicticio } from "../src/matricula-comum";
 import { reservadoAtivo } from "../src/estoque-reserva-saldo";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, conferenciaDoWorker, bancoDeTeste, prepararDados, TODA_A_FILA } from "./apoio";
+import { erroDe } from "./ajudas";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, conferenciaDoWorker, bancoDeTeste, prepararDados, TODA_A_FILA, telefoneDeTeste } from "./apoio";
 import { anotarConvenios } from "./apoio-convenios";
 
 /** Desliga os convênios que o teste criou (apoio-convenios). */
@@ -89,19 +92,8 @@ const s = randomUUID().slice(0, 6).replace(/[^a-z0-9]/g, "x");
 let n = 0;
 const nome = (b: string) => `${b} ${s} ${++n}`;
 const REGRAS = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, limitePorFaixa: null, faixaMinutos: 30, prazoExtraMin: 0 };
-const telefone = () => `329${String(10_000_000 + Math.floor(Math.random() * 89_999_999)).slice(0, 8)}`;
 const token = (r: "A" | "R") => `SIMTOK${r}${randomBytes(12).toString("hex")}`;
 /** CPF válido sorteado (o banco de teste é dividido com outros arquivos). */
-function cpfSorteado(): string {
-  const d = Array.from({ length: 9 }, () => Math.floor(Math.random() * 10));
-  if (new Set(d).size === 1) d[0] = (d[0]! + 1) % 10;
-  for (const tamanho of [9, 10]) {
-    const soma = d.slice(0, tamanho).reduce((t, x, i) => t + x * (tamanho + 1 - i), 0);
-    const resto = (soma * 10) % 11;
-    d.push(resto === 10 ? 0 : resto);
-  }
-  return d.join("");
-}
 
 beforeAll(async () => {
   db = bancoDeTeste();
@@ -137,16 +129,6 @@ afterAll(async () => {
   await db.destroy();
 });
 
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
-
 /** Um prato de almoço (R$ 25,00, gasta 1 g de carne) e um suco (R$ 10,00, bebidas, sem ficha). */
 async function cardapio(emUso = "100") {
   const carne = (await salvarIngrediente(db, socio, { nome: nome("Carne"), unidadeBase: "g", area: "cozinha" })).id;
@@ -165,7 +147,7 @@ async function saldos(b: { carne: number; item: number }) {
 
 /** Um convênio da empresa (20% no almoço, a empresa paga, delivery) e uma conta da loja ligada a ele, APROVADA. */
 async function convenioComConta(mudar: Record<string, unknown> = {}) {
-  const cpf = cpfSorteado();
+  const cpf = cpfFicticio();
   const regras = {
     empresa: nome("Empresa Conv"),
     cnpj: null,
@@ -191,7 +173,7 @@ async function convenioComConta(mudar: Record<string, unknown> = {}) {
   const pessoaId = (await sql<{ id: number }>`SELECT id FROM convenio_pessoa WHERE convenio_id = ${convenioId}`.execute(db)).rows[0]!.id;
   const email = `conv.${s}.${++n}@exemplo.com`;
   const { codigoDeTeste } = await pedirCodigoDeEntrada(db, { email }, enviadorSimulado);
-  const r = await entrarComCodigo(db, { email, codigo: codigoDeTeste, cadastro: { nome: "Cliente Convênio", telefone: telefone(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
+  const r = await entrarComCodigo(db, { email, codigo: codigoDeTeste, cadastro: { nome: "Cliente Convênio", telefone: telefoneDeTeste(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
   if (!r.entrou) throw new Error("não entrou");
   const contaId = (await contaDaSessao(db, r.segredo))!.contaId;
   await ligarContaAoConvenio(db, r.segredo, { cpf });
@@ -696,7 +678,7 @@ describe("teto geral do que os pedidos online reservam juntos (sob a trava dos i
     chave: `geral-${randomUUID()}`,
     receber: "retirada",
     itens: [{ produtoId: prato, quantidade }],
-    cliente: { nome: "Cliente Teto Geral", telefone: telefone() },
+    cliente: { nome: "Cliente Teto Geral", telefone: telefoneDeTeste() },
     forma: "pix",
     totalVistoCentavos: 2500 * quantidade,
   });
@@ -756,7 +738,7 @@ describe("gatilhos da parte 3: o banco recusa o atalho", () => {
       chave: `gat-${randomUUID()}`,
       receber: "retirada",
       itens: [{ produtoId: b.prato, quantidade: 1 }],
-      cliente: { nome: "Cliente Gatilho", telefone: telefone() },
+      cliente: { nome: "Cliente Gatilho", telefone: telefoneDeTeste() },
       forma: "pix",
       totalVistoCentavos: 2500,
     };
@@ -875,7 +857,7 @@ describe("gatilhos da parte 3: o banco recusa o atalho", () => {
       chave: `idd-${randomUUID()}`,
       receber: "retirada",
       itens: [{ produtoId: b.prato, quantidade: 1 }],
-      cliente: { nome: "Cliente Identificador", telefone: telefone() },
+      cliente: { nome: "Cliente Identificador", telefone: telefoneDeTeste() },
       forma: "pix",
       totalVistoCentavos: 2500,
     };
@@ -928,7 +910,7 @@ describe("gatilhos da parte 3: o banco recusa o atalho", () => {
       chave: `dev-${randomUUID()}`,
       receber: "retirada",
       itens: [{ produtoId: b.prato, quantidade: 1 }],
-      cliente: { nome: "Cliente Devolução", telefone: telefone() },
+      cliente: { nome: "Cliente Devolução", telefone: telefoneDeTeste() },
       forma: "pix",
       totalVistoCentavos: 2500,
     };
@@ -1390,5 +1372,102 @@ describe("segunda revisão da 0062: a loja não repete nem forja a linha do conv
     // A troca do prazo foi só desta transação: o gatilho continua com 5 minutos.
     const depois = (await sql<{ def: string }>`SELECT pg_get_functiondef('pedido_desconto_confere_loja'::regproc) AS def`.execute(db)).rows[0]!.def;
     expect(depois).toBe(def);
+  });
+});
+
+/** Outra conexão prende a linha do item do estoque até `soltar()` (como outro envio ou "Pagar" no meio da transação). */
+async function prenderItem(itemId: number): Promise<{ soltar: () => Promise<void> }> {
+  let liberar!: () => void;
+  const solto = new Promise<void>((ok) => (liberar = ok));
+  let pronto!: () => void;
+  const presa = new Promise<void>((ok) => (pronto = ok));
+  const fim = outroDb.transaction().execute(async (trx) => {
+    await sql`SELECT id FROM estoque_item WHERE id = ${itemId} FOR UPDATE`.execute(trx);
+    pronto();
+    await solto;
+  });
+  await presa;
+  return {
+    soltar: async () => {
+      liberar();
+      await fim;
+    },
+  };
+}
+async function alguemNaFilaDaTrava(): Promise<void> {
+  for (let k = 0; k < 500; k++) {
+    const r = await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'
+      AND query LIKE '%FROM estoque_item e %FOR UPDATE OF e%'`.execute(db);
+    if (r.rows[0]!.n > 0) return;
+    await new Promise((ok) => setTimeout(ok, 20));
+  }
+  throw new Error("o Pagar não chegou à fila da trava do item");
+}
+/** Tudo o que o "Pagar" com convênio grava (pedido, desconto, fatura, reserva, baixa, tickets, outbox), no banco inteiro. */
+async function oQueOPagarGrava() {
+  return (
+    await sql<Record<string, number>>`SELECT
+      (SELECT count(*)::int FROM pedido) AS pedidos, (SELECT count(*)::int FROM loja_pedido) AS "lojaPedidos",
+      (SELECT count(*)::int FROM pedido_desconto) AS descontos, (SELECT count(*)::int FROM pedido_pagamento) AS pagos,
+      (SELECT count(*)::int FROM pedido_conta_evento) AS contas, (SELECT count(*)::int FROM estoque_reserva) AS reservas,
+      (SELECT count(*)::int FROM estoque_movimento) AS movimentos, (SELECT count(*)::int FROM producao_ticket) AS tickets,
+      (SELECT count(*)::int FROM outbox_evento) AS outbox, (SELECT count(*)::int FROM loja_pagamento) AS cobrancas`.execute(db)
+  ).rows[0]!;
+}
+
+describe("espera máxima pela trava do estoque no Pagar (plano G3, PR 5): a empresa paga tudo (o pedido vai para a cozinha no próprio Pagar)", () => {
+  it("trava presa MENOS que a espera: o Pagar espera e confirma; uma baixa, um ticket, a fatura do valor inteiro", async () => {
+    vi.stubEnv("ERP_ESPERA_ESTOQUE_MS", "2000");
+    try {
+      const b = await cardapio("10");
+      const c = await convenioComConta();
+      await c.aprovar();
+      const pedir = corpo([{ produtoId: b.prato, quantidade: 2 }], 4000, 0);
+      const trava = await prenderItem(b.item);
+      const pagando = pagar(c, pedir);
+      try {
+        await alguemNaFilaDaTrava();
+      } finally {
+        await trava.soltar();
+      }
+      expect((await pagando).pedido.situacao).toBe("na_fatura");
+      const x = await doCarrinho(pedir.chave);
+      expect(await efeitos(x.pedido)).toEqual({ baixas: 1, tickets: 1, pagos: "fatura_empresa:4000", conta: "quitada:4000", fim: null });
+      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM outbox_evento WHERE tipo = 'producao.ticket_criado' AND dados ->> 'pedidoId' = ${String(x.pedido)}`.execute(db)).rows[0]!.n).toBe(1);
+      expect(await saldos(b)).toEqual({ F: 8, R: 0, L: 8 });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("trava presa MAIS que a espera: \"Toque em Pagar de novo\" sem pedido, desconto, fatura, reserva, baixa, ticket nem outbox; o limite do convênio não muda; a mesma chave depois confirma uma vez", async () => {
+    vi.stubEnv("ERP_ESPERA_ESTOQUE_MS", "300");
+    try {
+      const b = await cardapio("10");
+      const c = await convenioComConta();
+      await c.aprovar();
+      const pedir = corpo([{ produtoId: b.prato, quantidade: 2 }], 4000, 0);
+      const antes = await oQueOPagarGrava();
+      const limiteAntes = await consumoDaFatura(c.convenioId);
+      const trava = await prenderItem(b.item);
+      try {
+        const e = await erroDe(pagar(c, pedir));
+        expect([e.codigo, e.message, e.dados]).toEqual(["conflito", ESTOQUE_OCUPADO_NO_PAGAR, { motivo: "estoque_ocupado" }]);
+        expect(await oQueOPagarGrava()).toEqual(antes);
+        expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = loja_chave_resumo(${pedir.chave})`.execute(db)).rows[0]!.n).toBe(0);
+        expect(await consumoDaFatura(c.convenioId)).toBe(limiteAntes);
+      } finally {
+        await trava.soltar();
+      }
+      expect(await saldos(b)).toEqual({ F: 10, R: 0, L: 10 });
+      expect((await pagar(c, pedir)).pedido.situacao).toBe("na_fatura");
+      expect((await pagar(c, pedir)).pedido.situacao).toBe("na_fatura");
+      const x = await doCarrinho(pedir.chave);
+      expect(await efeitos(x.pedido)).toEqual({ baixas: 1, tickets: 1, pagos: "fatura_empresa:4000", conta: "quitada:4000", fim: null });
+      expect(await consumoDaFatura(c.convenioId)).toBe(limiteAntes + 4000);
+      expect(await saldos(b)).toEqual({ F: 8, R: 0, L: 8 });
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

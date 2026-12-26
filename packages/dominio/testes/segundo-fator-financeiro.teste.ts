@@ -7,7 +7,8 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Banco } from "@erp/banco";
-import { atorDaSessao, CARGOS_COM_SEGUNDO_FATOR, confirmarSegundoFator, cpfFicticio, criarUsuario, darCargo, entrar, ErroDeRegra, exigeSegundoFator, exigir, iniciarSegundoFator, NOME_DO_CARGO, QUEM_TEM_SEGUNDO_FATOR } from "../src/index";
+import { atorDaSessao, CARGOS_COM_SEGUNDO_FATOR, confirmarSegundoFator, cpfFicticio, criarUsuario, darCargo, entrar, exigeSegundoFator, exigir, iniciarSegundoFator, NOME_DO_CARGO, QUEM_TEM_SEGUNDO_FATOR } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, cargoDeDadoAntigo, codigoAgora, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -20,16 +21,6 @@ beforeAll(async () => {
   ({ unidadeId } = await prepararDados(db));
 });
 afterAll(() => db.destroy());
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 let contador = 0;
 async function novaPessoa(cargo: string) {

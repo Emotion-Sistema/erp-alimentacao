@@ -65,6 +65,7 @@ import {
   type Ator,
 } from "../src/index";
 import { entrarNaEstacao } from "../src/estacao";
+import { erroDe } from "./ajudas";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, conferenciaDoWorker, bancoDeTeste, prepararDados, telefoneDeTeste } from "./apoio";
 import { anotarConvenios } from "./apoio-convenios";
 
@@ -157,16 +158,6 @@ afterAll(async () => {
   await conferente.destroy();
   await db.destroy();
 });
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 /** Nenhuma recusa pode ser o impasse (40P01, ou a rede de segurança "Atualize a tela"). */
 function semImpasse(r: PromiseSettledResult<unknown>, onde: string) {

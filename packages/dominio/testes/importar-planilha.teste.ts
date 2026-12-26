@@ -11,7 +11,6 @@ import ExcelJS from "exceljs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
-  ErroDeRegra,
   LIMITE_DE_BYTES,
   conferirPlanilha,
   gravarPlanilha,
@@ -25,6 +24,7 @@ import {
   type Conferencia,
 } from "../src/index";
 import { abrirZip, lerArquivoDePlanilha, textoDoNumero } from "../src/planilha-ler";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -41,16 +41,6 @@ const pedido = (tipo: "produtos" | "ingredientes", nome: string, conteudo: Uint8
   ...extra,
 });
 const ler = (conteudo: Uint8Array | string, nome: string) => lerArquivoDePlanilha(typeof conteudo === "string" ? new TextEncoder().encode(conteudo) : conteudo, nome);
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 /** Contagens que não podem mudar quando nada é gravado. */
 /**

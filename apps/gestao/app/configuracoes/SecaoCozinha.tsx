@@ -235,13 +235,20 @@ export function Estacoes({ podeGerenciar }: { podeGerenciar: boolean }) {
 
   const carregar = useCallback(async () => {
     setErroLeitura("");
-    const r = await chamar<Estacao[]>("/api/estacoes");
-    if (r.ok && r.dados) setLista(r.dados);
-    else setErroLeitura(r.mensagem);
-    const t = await chamar<TelaDaEstacao[]>("/api/estacoes/telas");
-    if (t.ok && t.dados) setTelas(new Map(t.dados.map((x) => [x.estacaoId, x])));
-    const tp = await chamar<TipoDaEstacao[]>("/api/cadastros/tipos-producao");
+    // As leituras juntas, e a lista só aparece com a tela de cada estação: antes a lista vinha primeiro, o cartão mostrava
+    // "Tudo" até a tela chegar, e o "Escolher a tela" tocado nesse meio abria marcado em "Tudo" (o gerente podia salvar
+    // "Tudo" sem querer; visto no teste de tela do CI do PR 600). Os tipos pedem outra permissão (cadastros.ver): sem eles,
+    // a lista aparece igual, como antes.
+    const [r, t, tp] = await Promise.all([
+      chamar<Estacao[]>("/api/estacoes"),
+      chamar<TelaDaEstacao[]>("/api/estacoes/telas"),
+      chamar<TipoDaEstacao[]>("/api/cadastros/tipos-producao"),
+    ]);
+    if (!r.ok || !r.dados) return setErroLeitura(r.mensagem);
+    if (!t.ok || !t.dados) return setErroLeitura(t.mensagem);
     if (tp.ok && tp.dados) setTipos(tp.dados.filter((x) => x.ativo));
+    setTelas(new Map(t.dados.map((x) => [x.estacaoId, x])));
+    setLista(r.dados);
   }, []);
   useEffect(() => {
     void carregar();

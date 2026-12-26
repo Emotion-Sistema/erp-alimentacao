@@ -27,7 +27,6 @@ import {
   darCargo,
   entrar,
   entregarRetirada,
-  ErroDeRegra,
   fecharPrestacao,
   montarSaida,
   pagarPedidoOnline,
@@ -59,6 +58,7 @@ import {
   type PreviaDaPrestacao,
 } from "../src/index";
 import { entrarNaEstacao } from "../src/estacao";
+import { erroDe } from "./ajudas";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, conferenciaDoWorker, bancoDeTeste, passarSegundoFator, prepararDados, telefoneDeTeste } from "./apoio";
 import { exigeSegundoFator } from "../src/permissoes";
 
@@ -146,15 +146,6 @@ afterAll(async () => {
   await db.destroy();
 });
 
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 /** Erro do banco (gatilho ou CHECK), para os testes que passam por fora do domínio. */
 async function erroDoBanco(p: Promise<unknown>): Promise<{ code?: string; message: string }> {
   try {

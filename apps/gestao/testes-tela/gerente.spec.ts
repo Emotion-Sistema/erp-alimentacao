@@ -172,6 +172,8 @@ test("auditoria mostra as recusas em destaque e filtra por resultado", async ({
   page,
 }) => {
   await entrar(page, "gerente");
+  // A própria recusa: sem ela, o teste só passava se outro arquivo tivesse deixado uma no banco antes.
+  expect((await page.request.post("/api/caixa/funcionario/quitar", { data: {} })).status()).toBe(403);
   await page.goto("/auditoria");
   // Lista padrão (decisão 0042, parte 11b): no celular, cartões; o resultado virou a visão "Recusados", com a palavra no selo.
   await expect(

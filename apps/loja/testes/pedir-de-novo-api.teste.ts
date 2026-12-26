@@ -20,7 +20,7 @@ import {
   VERSAO_DO_ACEITE,
   type Ator,
 } from "@erp/dominio";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, chaveDe, encerrarOsAbertos, naMesmaJanela, prepararDados } from "../../../packages/dominio/testes/apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, chaveDe, encerrarOsAbertos, naMesmaJanela, prepararDados, telefoneDeTeste } from "../../../packages/dominio/testes/apoio";
 import * as conta from "../src/servidor/conta";
 import * as api from "../src/servidor/loja-online";
 
@@ -32,7 +32,6 @@ const BASE = "http://localhost:3001";
 const s = randomUUID().slice(0, 6);
 const REGRAS = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, limitePorFaixa: null, faixaMinutos: 30, prazoExtraMin: 0 };
 const ipNovo = () => `10.70.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`;
-const telefone = () => `329${String(10_000_000 + Math.floor(Math.random() * 89_999_999)).slice(0, 8)}`;
 
 beforeAll(async () => {
   db = bancoDeTeste();
@@ -93,7 +92,7 @@ async function comLimites<T>(l: Partial<(typeof api.LIMITES)["pedirDeNovo"]>, fn
 }
 /** O "Pagar" pela API (o pedido fica aguardando o Pix: para pedir de novo, não precisa estar pago). */
 async function pedido(cookie?: string): Promise<string> {
-  const corpo = { chave: chaveDe("de-novo-api"), receber: "retirada", itens: [{ produtoId, quantidade: 2, observacao: "bem passado" }], cliente: { nome: "Olga Teste", telefone: telefone() }, forma: "pix", totalVistoCentavos: 6000 };
+  const corpo = { chave: chaveDe("de-novo-api"), receber: "retirada", itens: [{ produtoId, quantidade: 2, observacao: "bem passado" }], cliente: { nome: "Olga Teste", telefone: telefoneDeTeste() }, forma: "pix", totalVistoCentavos: 6000 };
   const r = await atrasDoProxy(() =>
     api.pedir(new Request(`${BASE}/api/loja/pedir`, { method: "POST", headers: { host: "localhost:3001", origin: BASE, "content-type": "application/json", "x-forwarded-for": ipNovo(), ...(cookie ? { cookie } : {}) }, body: JSON.stringify(corpo) })),
   );
@@ -103,7 +102,7 @@ async function pedido(cookie?: string): Promise<string> {
 async function entrarPelaApi(): Promise<string> {
   const email = `de.novo.api.${s}.${randomUUID().slice(0, 4)}@exemplo.com`;
   const c = await (await agir("codigo", { corpo: { email } })).json();
-  const r = await agir("entrar", { corpo: { email, codigo: c.codigoDeTeste, cadastro: { nome: "Hugo Conta", telefone: telefone(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } } });
+  const r = await agir("entrar", { corpo: { email, codigo: c.codigoDeTeste, cadastro: { nome: "Hugo Conta", telefone: telefoneDeTeste(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } } });
   expect(r.status).toBe(200);
   return r.headers.get("set-cookie")!.split(";")[0]!;
 }

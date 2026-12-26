@@ -7,19 +7,30 @@ Atualizado em: 26/12/2026
   diário `diario/2026-12-26-faxina-fase-2.md`.
 - **Produção ainda não existe** (não há branch `producao`): tudo o que está na `main` já vai sozinho para a homologação, que está na internet. A
   correção do defeito 1 (auditoria do totem) já está valendo lá desde 26/12, 13h20 UTC.
-- **Fase 3 em andamento (26/12):** o responsável aprovou TODAS as "talvez" (45 a 73), espaçamento de 12 px, apagar as fotos antigas do layout
-  (menos as da skill) e PR só de texto rodar só o básico. Instruções das trilhas fora do repositório; branches `fix/faxina-<n>-...`.
-  Esperam PR do outro chat: 49 (573), 52 e 61 (574), 54, 57 e 58 (567 e 575).
+- **Fase 3 em andamento (26/12):** o responsável aprovou TODAS as "talvez" (45 a 73). 21 das 29 já na `main` (50, 51 e 53 terminam no PR 609); situação por item no diário
+  `diario/2026-12-26-faxina-fase-3.md`. Esperam o PR 574: 65, 73, "PR só de texto", 52 e 61. Em construção: 49, 57 e 58.
 - **Sobra de uma linha, com o outro chat:** o comentário no começo de `packages/banco/src/papeis-regras.ts` cita um teste que não existe
-  (`papeis-permissoes.teste.ts`); o arquivo está nos PRs 567 e 569.
+  (`papeis-permissoes.teste.ts`); confira se já não está em PR.
 - Notado e não mexido: a prévia do desconto do Clube na gestão (`momentoDe`, `clube/contas.ts`) usa a hora do aparelho; o valor cobrado é o do servidor.
 - **Totem (T3a):** o defeito que impedia ligar a fonte real foi corrigido (PR 562). Antes de ligar, cumprir a lista que está no fim da decisão 0066 ("Para o T3a, da faxina").
-- **PR 567 (desconto e pontos no totem) conflita com o 562 em 5 arquivos.** Ao juntar, todo caminho de cobrar passa pela regra única
-  (`apps/totem/fonte/porta-do-pagar.ts`), e os cenários de queda e retomada têm de ser refeitos com ponto GASTO e desconto (a faxina só testou
-  pontos ganhos).
-- Migrações da faxina: 0138, 0139, 0140. Lição: `git stash` é compartilhado entre worktrees; não usar em paralelo.
+- **Totem, 562 e 567 já juntos na `main`:** a faxina está conferindo queda de internet com ponto gasto e desconto (parte do item 58).
+- Migrações da faxina: 0138, 0139, 0140, 0148, 0149. Lição: `git stash` é compartilhado entre worktrees; não usar em paralelo.
 
 ## Em que pé estamos
+- **26/12, noite (coordenação; vale sobre os itens abaixo):** diário `diario/2026-12-26-coordenacao-tarde-noite.md`.
+  - JUNTADOS hoje à tarde/noite: 559, 563, 564, 565, 566 (aviso de /compact só a partir de 60%; publicar com a trava do aparelho ligada),
+    567 (T3b-2b desconto e troca no totem, 0151), 568, 569 (LGPD telefone do calote, 0143, prazo 2 anos), 570, 573, 574 (aparelho pelo QR,
+    banco/API, 0152), 575 (senha do app e convênio, 0147), 576 (troca do Clube exige saída de pontos, 0146), 578, 579, 580, 590, 594, 600, 604,
+    606, 608, 612 (G3 PR 3, 4 e 5 completos), 613 (TV: plim e símbolo do balcão).
+  - **Responsável (26/12):** QR do sócio "tudo sim"; totem H115/H116/H119/H121 ok; calote: jurídico dispensado ("faça o melhor") e sim a
+    H28/H30 (prazo de 2 anos escolhido pela sessão); comprou o domínio emotionjf.com.br no Registro.br (3 cuidados na página);
+    **ideia 28 aprovada** (S1 a S6 e D1 a D8): senha para todo pedido que o cliente busca, plano em `frentes/plano-senha-para-todos.md`;
+    **ideia 26 CANCELADA**: sobremesa só na hora de comer (fica só a "regra das 3"); **não sugerir sobremesa** no app nem no totem.
+  - Em andamento: PR 616 (telas do QR, aprovado, baixos); PR 611 sendo refeito só com a regra das 3 (0154); senha no balcão (0155);
+    nome na TV por escolha (0156); "Combina com" sem sobremesa. Próximos da ideia 28: porta da TV (T4 real), "Acompanhe" sem conta, QR no totem.
+  - Pendências do responsável na página: totem piloto x direto; 3 cuidados do domínio. Contador: pergunta 6 (nota da sobremesa) acrescentada.
+  - Lição: migrações de PRs paralelos precisam ter número maior que a última da main ao entrar (o banco:reverter desfaz a maior); reservar
+    números e conferir com `git ls-remote` antes de cada push. Outra sessão (faxina) também cria migrações.
 - 26/12: datas acertadas (havia registros como 27/12 e 28/12; hoje é 26/12).
 - **26/12, 7h46 (vale sobre os itens abaixo):**
   - JUNTADOS: 538 (T3b-2a conta do app + pontos, 0141; 2ª rodada APROVADO), 486 (baixos da loja, 0136), 552 (cérebro).

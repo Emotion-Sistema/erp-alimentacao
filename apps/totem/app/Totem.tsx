@@ -71,8 +71,10 @@ export function Totem() {
   const [revisao, setRevisao] = useState<RevisaoDoPedido | null>(null);
   /** A revisão ainda não respondeu (vai de novo sozinha) ou foi recusada: o que dizer ao cliente. */
   const [avisoDaRevisao, setAvisoDaRevisao] = useState<string | null>(null);
-  /** Muda quando o servidor recusa o Pagar: o que ele mostrou na revisão (o preço, por exemplo) já não vale, e revisa de novo. */
+  /** Muda quando o servidor recusa o Pagar, ou o Pagar velho é cancelado: o que a revisão mostrou (preço, saldo) já não vale. */
   const [recusas, setRecusas] = useState(0);
+  /** O último total que apareceu numa tela, e se era com a conta do app: é o único que o Pagar pode cobrar. */
+  const totalVistoRef = useRef<{ centavos: number; comConta: boolean } | null>(null);
   const [nome, setNome] = useState("");
   const [talheres, setTalheres] = useState(false);
   const [montagem, setMontagem] = useState<Montagem | null>(null);
@@ -86,7 +88,7 @@ export function Totem() {
   const telaRef = useRef<Tela>("descanso");
   telaRef.current = tela;
   const daCobranca = useCobranca(fonte);
-  const { cobranca, cobrancaRef, guardarCobranca, setPago, setPedidoPago, setFeito, setDevolucao, setEsperandoADeAntes, esquecerOFimVisto, retomarRef, vezRef } = daCobranca;
+  const { cobranca, cobrancaRef, guardarCobranca, setPago, setPedidoPago, setFeito, setDevolucao, esperandoADeAntes, setEsperandoADeAntes, esquecerOFimVisto, retomarRef, vezRef } = daCobranca;
   const beneficios = useBeneficios();
   const { premios, confirmacao, esquecerBeneficios, esquecerConfirmacao } = beneficios;
   const daConta = useContaDoApp({ fonte, esquecerBeneficios });
@@ -119,6 +121,7 @@ export function Totem() {
 
   const zerarPedido = useCallback(() => {
     vezRef.current += 1;
+    totalVistoRef.current = null;
     esquecerOFimVisto();
     setEsperandoADeAntes(false);
     setCarrinho([]);
@@ -181,6 +184,12 @@ export function Totem() {
   useConsultaDoPix({ fonte, daCobranca, concluirCobranca, voltarAoDescanso, pedidoRef, telaRef, setTela });
   const assumirConta = criarAssumirConta({ daConta, setTela, setJanela, setFolha, setToast });
   useVigiaDaConta({ fonte, daConta, assumirConta, esquecerBeneficios, setToast });
+
+  // Quem espera a cobrança de antes já tocou em Pagar: vale o total daquele toque.
+  const comConta = conta !== null;
+  useEffect(() => {
+    if (revisao && !esperandoADeAntes && (tela === "pedido" || tela === "pagamento")) totalVistoRef.current = { centavos: revisao.totalCentavos, comConta };
+  }, [revisao, tela, esperandoADeAntes, comConta]);
 
   useEffect(() => {
     if (!toast) return;
@@ -309,7 +318,7 @@ export function Totem() {
     fecharFolha: () => setFolha(null),
     cobranca,
     encerrando: daCobranca.encerrando,
-    ...acoesDoPix({ fonte, daCobranca, daConta, encerrarCobranca, esquecerConfirmacao, setRecusas, zerarPedido, revisao, pedido, pedidoRef, telaRef, setTela, setErro }),
+    ...acoesDoPix({ fonte, daCobranca, daConta, encerrarCobranca, esquecerConfirmacao, setRecusas, totalVistoRef, zerarPedido, revisao, pedido, pedidoRef, telaRef, setTela, setErro }),
     pago: daCobranca.pago,
     pedidoPago: daCobranca.pedidoPago,
     feito: daCobranca.feito,

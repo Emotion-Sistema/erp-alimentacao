@@ -40,6 +40,7 @@ import type {
   CancelamentoNaResposta,
   CardapioNaResposta,
   CobrancaNaResposta,
+  ComHora,
   ConfirmacaoNaResposta,
   ContaNaResposta,
   PagamentoNaResposta,
@@ -47,6 +48,7 @@ import type {
   ProcuraNaResposta,
   QrDaContaNaResposta,
   RevisaoNaResposta,
+  SemHora,
   SituacaoDaConfirmacaoNaResposta,
 } from "./formato";
 import { conferirOrigem, cookieDoTotem, corpoJson, ipDe, json as jsonSemTipo, respostaDeErro, tokenDoTotem } from "./http";
@@ -174,14 +176,14 @@ export async function parear(req: Request): Promise<Response> {
  * A hora do servidor junto da resposta: as horas que vão nela (vencimento do Pix, hora do pagamento, previsão) só se comparam com
  * esta, porque o relógio do aparelho pode estar errado.
  */
-const comHora = <T extends object>(dados: T) => ({ ...dados, agora: new Date().toISOString() });
+const jsonComHora = <Formato extends ComHora = never>(dados: NoInfer<SemHora<Formato>>) => json<SemHora<Formato> & ComHora>({ ...dados, agora: new Date().toISOString() });
 
 /** GET /api/totem/cardapio: o cardápio da loja que vende no totem, com a situação da loja e se há Pix. */
 export async function cardapio(req: Request): Promise<Response> {
   try {
     const db = banco();
     const totem = await doTotem(req, db, "cardapio");
-    return json<CardapioNaResposta>(comHora(await cardapioDoTotem(db, totem, { pix: obterPix(db) })));
+    return jsonComHora<CardapioNaResposta>(await cardapioDoTotem(db, totem, { pix: obterPix(db) }));
   } catch (e) {
     return respostaDeErro(e);
   }
@@ -193,7 +195,7 @@ export async function revisar(req: Request): Promise<Response> {
     conferirOrigem(req);
     const db = banco();
     const totem = await doTotem(req, db, "revisar");
-    return json<RevisaoNaResposta>(comHora(await revisarNoTotem(db, totem, await corpoJson(req, CORPO_MAXIMO), { pix: obterPix(db) })));
+    return jsonComHora<RevisaoNaResposta>(await revisarNoTotem(db, totem, await corpoJson(req, CORPO_MAXIMO), { pix: obterPix(db) }));
   } catch (e) {
     return respostaDeErro(e);
   }
@@ -209,7 +211,7 @@ export async function pagar(req: Request): Promise<Response> {
     const totem = await doTotem(req, db, "pagar");
     const cobranca = await pagarNoTotem(db, totem, await corpoJson(req, CORPO_MAXIMO), obterPix(db));
     // O QR do Pix pronto (a tela só mostra a imagem): o "copia e cola" do provedor.
-    return json<CobrancaNaResposta>(comHora({ ...cobranca, qrImagem: await imagemDoQr(cobranca.copiaECola) }));
+    return jsonComHora<CobrancaNaResposta>({ ...cobranca, qrImagem: await imagemDoQr(cobranca.copiaECola) });
   } catch (e) {
     return respostaDeErro(e);
   }
@@ -225,7 +227,7 @@ export async function pagamento(req: Request, id: string): Promise<Response> {
     const totem = await doTotem(req, db, "pagamento");
     const s = await situacaoNoTotem(db, totem, idDaRota(id));
     const comQr = s.estado === "aguardando" && s.copiaECola && new URL(req.url).searchParams.get("qr") === "1";
-    return json<PagamentoNaResposta>(comHora(comQr ? { ...s, qrImagem: await imagemDoQr(s.copiaECola!) } : s));
+    return jsonComHora<PagamentoNaResposta>(comQr ? { ...s, qrImagem: await imagemDoQr(s.copiaECola!) } : s);
   } catch (e) {
     return respostaDeErro(e);
   }

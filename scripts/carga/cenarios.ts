@@ -178,7 +178,14 @@ async function clienteDaLoja(
   if (!rev.dados) return "falhou";
   if (disparo) await disparo;
   // "Pagar": cria o pedido aguardando pagamento, a reserva do estoque e o Pix (409 = faltou estoque ou o total mudou).
-  const pag = await a.pedir<Pedido>("loja POST /api/loja/pedir", "/api/loja/pedir", { corpo: { ...base, forma: "pix", totalVistoCentavos: rev.dados.totalCentavos }, esperados: produtoId ? [200, 409] : [200] });
+  // Recebeu "Toque em Pagar de novo" (trava do estoque ocupada, PR 5 do plano G3, ou fila do envio cheia, PR 2; a rota não
+  // mostra motivo, só a frase): toca de novo com o MESMO carrinho, como a pessoa faria (até 5 vezes; o limite da rota é 10 por minuto).
+  let pag = await a.pedir<Pedido>("loja POST /api/loja/pedir", "/api/loja/pedir", { corpo: { ...base, forma: "pix", totalVistoCentavos: rev.dados.totalCentavos }, esperados: produtoId ? [200, 409] : [200] });
+  for (let toque = 0; pag.status === 409 && /Toque em Pagar de novo\.$/.test((pag.dados as { mensagem?: string } | null)?.mensagem ?? "") && toque < TOQUES_DE_NOVO; toque++) {
+    c.toquesDeNovoPagar = (c.toquesDeNovoPagar ?? 0) + 1;
+    await esperar(PAUSA_ENTRE_TOQUES_MS);
+    pag = await a.pedir<Pedido>("loja POST /api/loja/pedir (toque de novo)", "/api/loja/pedir", { corpo: { ...base, forma: "pix", totalVistoCentavos: rev.dados.totalCentavos }, esperados: [200, 409] });
+  }
   if (pag.status === 409) return "recusado";
   if (!pag.dados) return "falhou";
   c.pedidosOnline = (c.pedidosOnline ?? 0) + 1;

@@ -19,7 +19,7 @@ export function useRevisao({
   pedido: PedidoDoTotem;
   /** A conta que entra ou sai muda os pontos do pedido (PR T3b parte 2a): revisa de novo. */
   temConta: boolean;
-  /** Quantas vezes o servidor recusou o Pagar: a cada uma, o que ele mostrou antes já não vale. */
+  /** Quantas vezes o servidor recusou o Pagar, ou o Pagar velho foi cancelado: a cada uma, o que ele mostrou antes já não vale. */
   recusas: number;
   setRevisao: (r: RevisaoDoPedido | null) => void;
   setAvisoDaRevisao: (texto: string | null) => void;

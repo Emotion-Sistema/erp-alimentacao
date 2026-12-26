@@ -220,8 +220,6 @@ test("Reposição: marcar itens e gerar um pedido por fornecedor (o sem forneced
 
 test("quem não compra não vê a lista para repor (o servidor recusa)", async ({ page }) => {
   await entrar(page, "cozinheira");
-  const r = await page.request.get("/api/estoque/repor");
-  expect(r.status()).toBe(403);
   expect((await page.request.get("/api/estoque/reposicao")).status()).toBe(403);
   // A tela das compras nem abre para ela (a casca confere compras.gerenciar).
   await page.goto("/estoque/compras");

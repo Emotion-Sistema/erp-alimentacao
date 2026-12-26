@@ -9,7 +9,6 @@ import {
   compararVersoes,
   consumoDaFicha,
   custoSobrePreco,
-  ErroDeRegra,
   escalarQuantidade,
   Fracao,
   nomesParecidos,
@@ -26,6 +25,7 @@ import {
   type Ator,
   type VersaoDaFicha,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -48,16 +48,6 @@ beforeAll(async () => {
   cat = (await salvarCategoria(db, gerente, { nome: `Fichas ${sufixo}` })).id;
 });
 afterAll(() => db.destroy());
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 async function ingrediente(base: string, unidadeBase: "g" | "ml" | "un", custo?: [number, string]): Promise<number> {
   const id = (await salvarIngrediente(db, gerente, { nome: nome(base), unidadeBase, area: "cozinha" })).id;

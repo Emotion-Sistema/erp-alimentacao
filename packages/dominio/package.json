@@ -56,6 +56,7 @@
     "./cliente-conta": "./src/cliente-conta-comum.ts",
     "./loja-codigo": "./src/loja-codigo-comum.ts",
     "./totens": "./src/totens-comum.ts",
+    "./aparelhos": "./src/aparelho-liberado-comum.ts",
     "./loja-pagamento": "./src/loja-pagamento-comum.ts",
     "./loja-estorno": "./src/loja-estorno-comum.ts",
     "./tabela-de-cargos": "./src/tabela-de-cargos.ts",

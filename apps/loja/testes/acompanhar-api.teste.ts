@@ -8,7 +8,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import { CARRINHO_JA_VIROU_PEDIDO, PAGAR_REPETIDO_DIFERENTE, enviadorSimulado, resumoDaChaveDoCarrinho, resumoDoSegredo, salvarBairroDaLojaOnline, ProvedorCartaoSimulado, ProvedorPixSimulado, salvarCategoria, salvarConfigDaLojaOnline, salvarFicha, salvarIngrediente, salvarProduto, salvarTipoDeProducao, registrarEntrada, VERSAO_DO_ACEITE, type Ator } from "@erp/dominio";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoPapel, conferenciaDoWorker, naMesmaJanela, prepararDados } from "../../../packages/dominio/testes/apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoPapel, conferenciaDoWorker, naMesmaJanela, prepararDados, telefoneDeTeste } from "../../../packages/dominio/testes/apoio";
 import { ErroDeRegra } from "@erp/dominio";
 import * as conta from "../src/servidor/conta";
 import { respostaDeErro } from "../src/servidor/http";
@@ -24,7 +24,6 @@ const BASE = "http://localhost:3001";
 const s = randomUUID().slice(0, 6);
 const REGRAS = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, limitePorFaixa: null, faixaMinutos: 30, prazoExtraMin: 0 };
 const ipNovo = () => `10.28.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`;
-const telefone = () => `329${String(10_000_000 + Math.floor(Math.random() * 89_999_999)).slice(0, 8)}`;
 
 beforeAll(async () => {
   db = bancoDeTeste();
@@ -91,7 +90,7 @@ async function comLimites<T>(l: Partial<(typeof api.LIMITES)["pedido"]>, fn: () 
 /** Um telefone por carrinho: o "Pagar" repetido da mesma chave manda o MESMO corpo (Portão 3, M5). */
 const telefones = new Map<string, string>();
 const pedirPelaApi = (chave: string, cookie?: string) => {
-  if (!telefones.has(chave)) telefones.set(chave, telefone());
+  if (!telefones.has(chave)) telefones.set(chave, telefoneDeTeste());
   const corpo = { chave, receber: "retirada", itens: [{ produtoId, quantidade: 1 }], cliente: { nome: "Elisa Teste", telefone: telefones.get(chave)! }, forma: "pix", totalVistoCentavos: 3000 };
   return atrasDoProxy(() => api.pedir(new Request(`${BASE}/api/loja/pedir`, { method: "POST", headers: { host: "localhost:3001", origin: BASE, "content-type": "application/json", "x-forwarded-for": ipNovo(), ...(cookie ? { cookie } : {}) }, body: JSON.stringify(corpo) })));
 };
@@ -107,7 +106,7 @@ async function pedidoPago(cookie?: string, chave = `acomp-api-${randomUUID()}`):
 async function entrarPelaApi(): Promise<string> {
   const email = `acomp.api.${s}.${randomUUID().slice(0, 4)}@exemplo.com`;
   const c = await (await agir("codigo", { corpo: { email } })).json();
-  const r = await agir("entrar", { corpo: { email, codigo: c.codigoDeTeste, cadastro: { nome: "Fábio Conta", telefone: telefone(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } } });
+  const r = await agir("entrar", { corpo: { email, codigo: c.codigoDeTeste, cadastro: { nome: "Fábio Conta", telefone: telefoneDeTeste(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } } });
   expect(r.status).toBe(200);
   return r.headers.get("set-cookie")!.split(";")[0]!;
 }
@@ -221,7 +220,7 @@ describe("o endereço do pedido da conta só para a conta dona (decisão 0068, r
     const bairroId = (await salvarBairroDaLojaOnline(db, gerente, { nome: bairro, taxaCentavos: 500, minutosEntrega: 20 })).bairros.find((b) => b.nome === bairro)!.id;
     const endereco = { rua: "Rua Escondida da Conta", numero: "4040", complemento: "Bloco Z" };
     const entregaPelaApi = async (cookie?: string) => {
-      const corpo = { chave: `acomp-api-end-${randomUUID()}`, receber: "entrega", bairroId, endereco, itens: [{ produtoId, quantidade: 1 }], cliente: { nome: "Elisa Teste", telefone: telefone() }, forma: "pix", totalVistoCentavos: 3500 };
+      const corpo = { chave: `acomp-api-end-${randomUUID()}`, receber: "entrega", bairroId, endereco, itens: [{ produtoId, quantidade: 1 }], cliente: { nome: "Elisa Teste", telefone: telefoneDeTeste() }, forma: "pix", totalVistoCentavos: 3500 };
       const r = await atrasDoProxy(() =>
         api.pedir(new Request(`${BASE}/api/loja/pedir`, { method: "POST", headers: { host: "localhost:3001", origin: BASE, "content-type": "application/json", "x-forwarded-for": ipNovo(), ...(cookie ? { cookie } : {}) }, body: JSON.stringify(corpo) })),
       );
@@ -283,7 +282,7 @@ describe("a senha do dia no Acompanhe (decisão 0066, H130 a H137; migração 01
     // Entrega: paga e na cozinha, sem senha (o delivery não entra na TV nem é chamado por senha).
     const bairro = `Bairro API app0147 ${s}`;
     const bairroId = (await salvarBairroDaLojaOnline(db, gerente, { nome: bairro, taxaCentavos: 500, minutosEntrega: 20 })).bairros.find((b) => b.nome === bairro)!.id;
-    const corpo = { chave: `acomp-api-senha-e-${randomUUID()}`, receber: "entrega", bairroId, endereco: { rua: "Rua do App", numero: "7" }, itens: [{ produtoId, quantidade: 1 }], cliente: { nome: "Elisa Teste", telefone: telefone() }, forma: "pix", totalVistoCentavos: 3500 };
+    const corpo = { chave: `acomp-api-senha-e-${randomUUID()}`, receber: "entrega", bairroId, endereco: { rua: "Rua do App", numero: "7" }, itens: [{ produtoId, quantidade: 1 }], cliente: { nome: "Elisa Teste", telefone: telefoneDeTeste() }, forma: "pix", totalVistoCentavos: 3500 };
     const e = await atrasDoProxy(() =>
       api.pedir(new Request(`${BASE}/api/loja/pedir`, { method: "POST", headers: { host: "localhost:3001", origin: BASE, "content-type": "application/json", "x-forwarded-for": ipNovo() }, body: JSON.stringify(corpo) })),
     );
