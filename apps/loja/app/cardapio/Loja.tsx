@@ -54,6 +54,7 @@ import {
   podeGravar,
   vigiarAparelho,
   type EnderecoGuardado,
+  type PedidoGerado,
 } from "../meu-pedido/guardados";
 import { marcarCardapioDoAparelho, PAGAR_SEM_INTERNET, useSemInternet } from "../rede";
 
@@ -67,9 +68,11 @@ type Cliente = { nome: string; telefone: string };
 /**
  * `pagoCom`: os itens (como foram à revisão) do último "Pagar" que deu certo com este carrinho, que continua no aparelho com
  * uma chave nova (revisão do PR 401, item 1). Guardado junto, para valer também depois de voltar ao cardápio ou recarregar.
- * `pagoNoPedido`: o link desse pedido; confirmado, a página dele apaga este carrinho (`apagarCarrinhoPago`), e só este.
+ * `gerado`: o pedido em que o carrinho virou (o link e os itens); confirmado, a página dele apaga este carrinho
+ * (`apagarCarrinhoPago`), e só este. Separado do `pagoCom`, que a revisão zera quando a pessoa mexe nos itens (e, se ela volta
+ * aos mesmos itens, o carrinho continua sendo o do pedido).
  */
-type Carrinho = { chave: string; linhas: Linha[]; receber: FormaDeReceber; bairroId: number | null; endereco: Endereco; cliente: Cliente; pagoCom?: string | null; pagoNoPedido?: string | null };
+type Carrinho = { chave: string; linhas: Linha[]; receber: FormaDeReceber; bairroId: number | null; endereco: Endereco; cliente: Cliente; pagoCom?: string | null; gerado?: PedidoGerado | null };
 type SituacaoDaConta = { conta: ContaDoCliente | null; entrarDisponivel: boolean };
 type Resposta<T> = { ok: boolean; status: number; dados?: T; mensagem: string; motivo?: string };
 
@@ -159,7 +162,10 @@ function lerGuardado(): Carrinho {
       endereco: { rua: texto(e.rua), numero: texto(e.numero), complemento: texto(e.complemento), referencia: texto(e.referencia), cep: texto(e.cep) },
       cliente: { nome: texto(cl.nome).slice(0, 80), telefone: texto(cl.telefone).slice(0, 20) },
       pagoCom: typeof bruto.pagoCom === "string" && bruto.pagoCom.length <= 20_000 ? bruto.pagoCom : null,
-      pagoNoPedido: typeof bruto.pagoNoPedido === "string" && /^[A-Za-z0-9_-]{43}$/.test(bruto.pagoNoPedido) ? bruto.pagoNoPedido : null,
+      gerado:
+        typeof bruto.gerado?.link === "string" && /^[A-Za-z0-9_-]{43}$/.test(bruto.gerado.link) && typeof bruto.gerado.itens === "string" && bruto.gerado.itens.length <= 20_000
+          ? { link: bruto.gerado.link, itens: bruto.gerado.itens }
+          : null,
     };
   } catch {
     return carrinhoNovo();
@@ -537,9 +543,9 @@ export function Loja() {
       return;
     }
     const pago = JSON.stringify(corpoDaRevisao.itens);
-    const pagoNoPedido = r.dados.acompanhar;
+    const gerado = { link: r.dados.acompanhar, itens: pago };
     pagoCom.current = pago;
-    mudarCarrinho((c) => ({ ...c, chave: novaChave(), pagoCom: pago, pagoNoPedido }));
+    mudarCarrinho((c) => ({ ...c, chave: novaChave(), pagoCom: pago, gerado }));
     setPremiosEscolhidos([]);
     setPresenteEscolhido(null);
     setCortesia(null);

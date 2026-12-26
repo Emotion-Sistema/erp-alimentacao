@@ -158,6 +158,12 @@ test("convênio em que a empresa paga tudo (decisão 0059): o cliente vê a part
   expect(consultar(`SELECT count(*) FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id WHERE o.pedido_id = ${pedidoId}`)).toBe("0");
   expect(consultar(`SELECT forma || ':' || valor_centavos FROM pedido_pagamento WHERE pedido_id = ${pedidoId}`)).toBe("fatura_empresa:585");
   await semEstouroDeLargura(page);
+  // O carrinho que virou o pedido sai (sem pagamento online também); o montado depois fica quando a pessoa volta ao pedido.
+  await expect.poll(() => noCarrinho(page)).toBeNull();
+  const link = page.url();
+  await porNoCarrinho(page, "Refrigerante lata");
+  await verPedidoConfirmado(page, link);
+  expect(await noCarrinho(page)).toEqual(["Refrigerante lata"]);
 });
 
 test("link de outro pedido (segredo errado): nada aparece", async ({ page }) => {
@@ -194,6 +200,12 @@ const gerarPix = async (page: Page) => {
   await expect(page.getByTestId("situacao-do-pedido")).toHaveText("Aguardando o pagamento");
   return page.url();
 };
+/** Abre o pedido confirmado e espera a página terminar o que faz sozinha. */
+const verPedidoConfirmado = async (page: Page, link: string) => {
+  await page.goto(link);
+  await expect(page.getByTestId("situacao-do-pedido")).toHaveText("Pedido confirmado");
+  await page.waitForLoadState("networkidle");
+};
 const simularPagamento = async (page: Page) => {
   await page.getByTestId("codigo-de-teste").fill(CODIGO_DO_SIMULADOR);
   await page.getByTestId("simular-pagamento").click();
@@ -216,20 +228,13 @@ test("o carrinho pago sai do aparelho mesmo voltando por outra aba, e abrir um p
 
   // Outro carrinho, com o MESMO item, ainda sem pagar: abrir o pedido antigo (confirmado) não mexe nele.
   await porNoCarrinho(volta, "Refrigerante lata");
-  const lida = volta.waitForResponse((r) => new URL(r.url()).pathname.startsWith("/api/loja/pedido/"));
-  await volta.goto(antigo);
-  await lida;
-  await expect(volta.getByTestId("situacao-do-pedido")).toHaveText("Pedido confirmado");
-  await expect(volta.getByTestId("etapa-do-pedido")).toBeVisible();
-  await volta.waitForLoadState("networkidle");
+  await verPedidoConfirmado(volta, antigo);
   expect(await noCarrinho(volta)).toEqual(["Refrigerante lata"]);
 
   // O segundo pedido gerado e ainda sem pagar: o antigo também não apaga (se este Pix vencer, o carrinho é que vale).
   const novo = await gerarPix(volta);
   expect(novo).not.toBe(antigo);
-  await volta.goto(antigo);
-  await expect(volta.getByTestId("situacao-do-pedido")).toHaveText("Pedido confirmado");
-  await volta.waitForLoadState("networkidle");
+  await verPedidoConfirmado(volta, antigo);
   expect(await noCarrinho(volta)).toEqual(["Refrigerante lata"]);
 
   // Mudou o carrinho depois de gerar o Pix: o pedido pago não leva o que foi montado depois.
@@ -240,8 +245,8 @@ test("o carrinho pago sai do aparelho mesmo voltando por outra aba, e abrir um p
   expect(await noCarrinho(volta)).toEqual(["Refrigerante lata", "Água mineral 500 ml"]);
 });
 
-test("pedido da conta aberto pelo outro link (Seus pedidos): o carrinho pago sai", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+/** Cria uma conta e deixa logada neste aparelho. */
+const entrarComContaNova = async (page: Page) => {
   await page.goto(URL_LOJA + "/entrar");
   await page.getByLabel("E-mail").fill(`tela.carrinho.${Date.now()}@exemplo.com`);
   await page.getByRole("button", { name: "Receber o código" }).click();
@@ -252,16 +257,67 @@ test("pedido da conta aberto pelo outro link (Seus pedidos): o carrinho pago sai
   await page.getByRole("checkbox", { name: /Autorizo a E-MOTION/ }).check();
   await page.getByRole("button", { name: "Criar a conta" }).click();
   await expect(page.getByTestId("conta-dados")).toBeVisible();
+};
 
+test("com conta: gera o Pix, volta ao cardápio, aumenta e diminui 1 (os mesmos itens) e paga: o carrinho pago sai", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await entrarComContaNova(page);
+  await porNoCarrinho(page, "Refrigerante lata");
+  const link = await gerarPix(page);
+  await page.goto(URL_LOJA + "/cardapio");
+  await page.getByTestId("barra-do-carrinho").click();
+  // Cada mudança vai à revisão do servidor (é ela que esquece "estes itens já foram pagos" para a aba dos sócios).
+  const revisado = () => page.waitForResponse((r) => new URL(r.url()).pathname === "/api/loja/revisar");
+  for (const botao of ["Aumentar Refrigerante lata", "Diminuir Refrigerante lata"]) {
+    const r = revisado();
+    await page.getByRole("button", { name: botao }).click();
+    await r;
+    await expect(page.getByText("Tudo certo com o pedido.")).toBeVisible();
+  }
+  await page.goto(link);
+  await simularPagamento(page);
+  await expect.poll(() => noCarrinho(page)).toBeNull();
+
+  // E mudando de verdade (mais 1): o pedido pago não leva.
+  await porNoCarrinho(page, "Refrigerante lata");
+  const outro = await gerarPix(page);
+  await page.goto(URL_LOJA + "/cardapio");
+  await page.getByTestId("barra-do-carrinho").click();
+  await page.getByRole("button", { name: "Aumentar Refrigerante lata" }).click();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("emotion-loja-carrinho-v1"))).toContain('"quantidade":2');
+  await page.goto(outro);
+  await simularPagamento(page);
+  await page.waitForLoadState("networkidle");
+  expect(await noCarrinho(page)).toEqual(["Refrigerante lata"]);
+});
+
+test("pedido da conta aberto pelo outro link (Seus pedidos): o carrinho pago sai, mesmo se a primeira pergunta falhar", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await entrarComContaNova(page);
   await porNoCarrinho(page, "Refrigerante lata");
   const doPagar = await gerarPix(page);
+  const segredoDoPagar = doPagar.split("/").at(-1)!;
   // O banco confirma com a página fechada (pelo caminho de verdade, chamado sem a página).
-  const r = await page.request.post(`${URL_LOJA}/api/loja/pedido/${doPagar.split("/").at(-1)}/simular`, { data: { codigo: CODIGO_DO_SIMULADOR }, headers: { origin: URL_LOJA } });
+  const r = await page.request.post(`${URL_LOJA}/api/loja/pedido/${segredoDoPagar}/simular`, { data: { codigo: CODIGO_DO_SIMULADOR }, headers: { origin: URL_LOJA } });
   expect(r.ok(), await r.text()).toBe(true);
+  await page.clock.install();
   await page.goto(URL_LOJA + "/meu-pedido");
+  // A primeira pergunta sobre o link do carrinho recebe "muitos toques": o carrinho fica, e a página pergunta de novo.
+  let perguntas = 0;
+  await page.route(`**/api/loja/pedido/${segredoDoPagar}`, (rota) =>
+    ++perguntas === 1 ? rota.fulfill({ status: 429, contentType: "application/json", body: JSON.stringify({ mensagem: "Muitos pedidos seguidos." }) }) : rota.continue(),
+  );
   await page.getByTestId("pedidos-da-conta").getByRole("button", { name: "Acompanhar" }).click();
   await expect(page).toHaveURL(/\/pedido\/[A-Za-z0-9_-]{43}$/);
   expect(page.url()).not.toBe(doPagar);
   await expect(page.getByTestId("situacao-do-pedido")).toHaveText("Pedido confirmado");
-  await expect.poll(() => noCarrinho(page)).toBeNull();
+  await expect.poll(() => perguntas).toBe(1);
+  expect(await noCarrinho(page)).toEqual(["Refrigerante lata"]);
+  await expect
+    .poll(async () => {
+      await page.clock.fastForward("01:01");
+      return noCarrinho(page);
+    })
+    .toBeNull();
+  expect(perguntas).toBe(2);
 });

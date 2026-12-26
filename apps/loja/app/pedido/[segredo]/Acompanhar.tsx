@@ -26,14 +26,15 @@ const ESPERA_DO_ERRO_MS = 10_000;
 const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 const horaComSegundos = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
-/** O pedido de outro link deste aparelho já foi confirmado? Sem resposta: não (o carrinho fica). */
-const pedidoConfirmado = async (segredo: string) => {
+/** O pedido de outro link deste aparelho já foi confirmado? Nulo: não deu para saber agora (sem conexão, muitos toques). */
+const pedidoConfirmado = async (segredo: string): Promise<boolean | null> => {
   try {
     const r = await fetch(`/api/loja/pedido/${encodeURIComponent(segredo)}`, { cache: "no-store" });
+    if (r.status === 404) return false;
     const situacao = r.ok ? ((await r.json()) as PedidoOnlinePublico).situacao : null;
-    return situacao === "pago" || situacao === "na_fatura";
+    return situacao === null ? null : situacao === "pago" || situacao === "na_fatura";
   } catch {
-    return false;
+    return null;
   }
 };
 
@@ -109,14 +110,21 @@ export function Acompanhar({ segredo }: { segredo: string }) {
     jaGuardou.current = true;
     if (!pedido.logado && !pedidoGuardado(segredo)) guardarPedido(segredo);
   }, [pedido, segredo]);
-  // Confirmado: o carrinho que virou ESTE pedido sai do aparelho, uma vez. O carrinho novo de quem só voltou para acompanhar
-  // um pedido antigo fica (`apagarCarrinhoPago` confere).
+  // Confirmado: o carrinho que virou ESTE pedido sai do aparelho. O carrinho novo de quem só voltou para acompanhar um pedido
+  // antigo fica (`apagarCarrinhoPago` confere). Não deu para saber: tenta de novo em 1 minuto (o tempo do "muitos toques").
   const confirmado = pedido?.situacao === "pago" || pedido?.situacao === "na_fatura";
-  const jaLimpouCarrinho = useRef(false);
   useEffect(() => {
-    if (!confirmado || jaLimpouCarrinho.current) return;
-    jaLimpouCarrinho.current = true;
-    void apagarCarrinhoPago(segredo, pedidoConfirmado);
+    if (!confirmado) return;
+    let espera: ReturnType<typeof setTimeout> | undefined;
+    let parado = false;
+    const tentar = async () => {
+      if (!(await apagarCarrinhoPago(segredo, pedidoConfirmado)) && !parado) espera = setTimeout(() => void tentar(), ESPERA_DO_LIMITE_MS);
+    };
+    void tentar();
+    return () => {
+      parado = true;
+      clearTimeout(espera);
+    };
   }, [confirmado, segredo]);
 
   async function copiar(texto: string, ok: string) {
