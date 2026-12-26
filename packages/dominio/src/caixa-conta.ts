@@ -127,6 +127,19 @@ export async function calcularConta(
    */
   opcoes: { comNota?: boolean; semPessoaDoConvenio?: boolean } = {},
 ): Promise<ContaNoCaixa> {
+  const { conta } = await contaEProdutos(db, pedidoId, opcoes);
+  return opcoes.comNota ? { ...conta, notaFiscal: await notaDoPedidoNoCaixa(db, pedidoId) } : conta;
+}
+
+/**
+ * A conta (a de `calcularConta`) e o produto de cada linha, lidos juntos: a nota fiscal usa as próprias linhas da conta e nunca
+ * desencontra dela. O número do produto vem à parte de propósito: a conta vai inteira para a tela do caixa e não ganha campo.
+ */
+export async function contaEProdutos(
+  db: Banco,
+  pedidoId: number,
+  opcoes: { semPessoaDoConvenio?: boolean } = {},
+): Promise<{ conta: ContaNoCaixa; produtoDoItem: Map<number, number> }> {
   const p = (
     await sql<PedidoDaConta>`
       SELECT p.id, p.unidade_id, p.tipo, p.mesa, p.nome, p.servico_porcento,
@@ -134,9 +147,9 @@ export async function calcularConta(
       FROM pedido p WHERE p.id = ${pedidoId}`.execute(db)
   ).rows[0];
   if (!p) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
-  const linhas: LinhaDaConta[] = (
+  const lidas = (
     await sql<LinhaLida>`SELECT ${COLUNAS_DAS_LINHAS} FROM ${ORIGEM_DAS_LINHAS} WHERE r.pedido_id = ${pedidoId} AND ${LINHA_VALE} ORDER BY r.numero, i.id`.execute(db)
-  ).rows.map(linhaDaConta);
+  ).rows;
   const online = (
     await sql<OnlineDaConta>`
       SELECT desconto_centavos AS desconto, desconto_tipo AS tipo, taxa_entrega_centavos AS entrega, resgate_centavos AS resgate FROM loja_pedido WHERE pedido_id = ${pedidoId}`.execute(db)
@@ -145,7 +158,7 @@ export async function calcularConta(
   const descontoGravado = online ? undefined : await descontoGravadoDoPedido(db, pedidoId);
   const conta = montarConta({
     pedido: p,
-    linhas,
+    linhas: lidas.map(linhaDaConta),
     online,
     premios: online ? [] : await premiosDoPedido(db, pedidoId),
     clubeDaMesa: online ? [] : await clubeDaMesaDoPedido(db, pedidoId),
@@ -164,11 +177,11 @@ export async function calcularConta(
     quitada: await contaQuitada(db, pedidoId),
     entregue: await tudoEntregue(db, pedidoId),
   });
-  return opcoes.comNota ? { ...conta, notaFiscal: await notaDoPedidoNoCaixa(db, pedidoId) } : conta;
+  return { conta, produtoDoItem: new Map(lidas.map((l) => [l.id, l.produto_id])) };
 }
 
 type PedidoDaConta = { id: number; unidade_id: number; tipo: "mesa" | "balcao" | "retirada"; mesa: string | null; nome: string | null; servico_porcento: number; fechado: boolean };
-type LinhaLida = { id: number; produto: string; qtd: number; unitario: number; cliente: string | null; categoria: number | null };
+type LinhaLida = { id: number; produto_id: number; produto: string; qtd: number; unitario: number; cliente: string | null; categoria: number | null };
 type OnlineDaConta = { desconto: number; tipo: string | null; entrega: number; resgate: number };
 /** O último desconto gravado no pedido (pedido_desconto), com quem autorizou e a versão do convênio. */
 type DescontoGravado = {
@@ -213,13 +226,14 @@ type LidoDaConta = {
  * O mesmo SELECT para um pedido e para vários (só o filtro dos pedidos muda). Os cancelamentos são somados item por item
  * (LATERAL, pelo índice), nunca a tabela inteira da história da loja.
  */
-const COLUNAS_DAS_LINHAS = sql`i.id, pr.nome AS produto, (i.quantidade - coalesce(c.q, 0))::int AS qtd, i.unitario_centavos AS unitario, i.cliente, pr.categoria_id AS categoria`;
+const COLUNAS_DAS_LINHAS = sql`i.id, i.produto_id, pr.nome AS produto, (i.quantidade - coalesce(c.q, 0))::int AS qtd, i.unitario_centavos AS unitario, i.cliente, pr.categoria_id AS categoria`;
 const ORIGEM_DAS_LINHAS = sql`pedido_item i
   JOIN pedido_rodada r ON r.id = i.rodada_id AND r.estado = 'enviada'
   JOIN produto pr ON pr.id = i.produto_id
   LEFT JOIN LATERAL (SELECT sum(x.quantidade) AS q FROM pedido_item_cancelamento x WHERE x.pedido_item_id = i.id) c ON true`;
 const LINHA_VALE = sql`i.unitario_centavos IS NOT NULL AND i.quantidade - coalesce(c.q, 0) > 0`;
 
+/** A linha como a conta mostra (o número do produto fica de fora: `contaEProdutos`). */
 const linhaDaConta = (l: LinhaLida): LinhaDaConta => ({
   itemId: l.id,
   produto: l.produto,

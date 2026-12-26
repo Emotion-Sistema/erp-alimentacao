@@ -40,6 +40,8 @@ import type { RespostaDoPagar } from "@erp/dominio/loja-pagamento";
 import { FORMAS_NA_ENTREGA, NOME_DA_FORMA_NA_ENTREGA, TROCO_MAXIMO_CENTAVOS, type FormaNaEntrega } from "@erp/dominio/entregas-na-entrega";
 import { MOTIVO_CARRINHO_ENCERRADO } from "@erp/dominio/loja-acompanhar";
 import {
+  anotarNoPagar,
+  chaveJaVirouPedido,
   contaSaiuDoAparelho,
   enderecoDoConvidado,
   esquecerEnderecoDoConvidado,
@@ -48,10 +50,14 @@ import {
   guardarEnderecoDoConvidado,
   guardarPedido,
   haviaContaNoAparelho,
+  itensParaEnviar,
   marcarContaNoAparelho,
+  mesmoCarrinho,
   pegarPedidoDeNovo,
   podeGravar,
+  precisaDeOutraChave,
   vigiarAparelho,
+  vigiarCarrinho,
   type EnderecoGuardado,
 } from "../meu-pedido/guardados";
 import { marcarCardapioDoAparelho, PAGAR_SEM_INTERNET, useSemInternet } from "../rede";
@@ -66,8 +72,10 @@ type Cliente = { nome: string; telefone: string };
 /**
  * `pagoCom`: os itens (como foram à revisão) do último "Pagar" que deu certo com este carrinho, que continua no aparelho com
  * uma chave nova (revisão do PR 401, item 1). Guardado junto, para valer também depois de voltar ao cardápio ou recarregar.
+ * `montagem`: o número deste carrinho, sorteado. Muda quando começa outro (`mudarCarrinho`: esvaziou, "Pedir de novo"), e é por
+ * ele que a página do pedido confirmado sabe se este é o carrinho que virou aquele pedido (`carrinhoDoPedidoSai`).
  */
-type Carrinho = { chave: string; linhas: Linha[]; receber: FormaDeReceber; bairroId: number | null; endereco: Endereco; cliente: Cliente; pagoCom?: string | null };
+type Carrinho = { chave: string; montagem: string; linhas: Linha[]; receber: FormaDeReceber; bairroId: number | null; endereco: Endereco; cliente: Cliente; pagoCom?: string | null };
 type SituacaoDaConta = { conta: ContaDoCliente | null; entrarDisponivel: boolean };
 type Resposta<T> = { ok: boolean; status: number; dados?: T; mensagem: string; motivo?: string };
 
@@ -90,7 +98,7 @@ const tokenDeTeste = (resultado: "A" | "R") => {
   const b: Uint8Array = crypto.getRandomValues(new Uint8Array(24));
   return `SIMTOK${resultado}${Array.from(b, (x) => letras[x % letras.length]).join("")}`;
 };
-const carrinhoNovo = (): Carrinho => ({ chave: novaChave(), linhas: [], receber: "entrega", bairroId: null, endereco: { ...ENDERECO_VAZIO }, cliente: { nome: "", telefone: "" } });
+const carrinhoNovo = (): Carrinho => ({ chave: novaChave(), montagem: sorteio(), linhas: [], receber: "entrega", bairroId: null, endereco: { ...ENDERECO_VAZIO }, cliente: { nome: "", telefone: "" } });
 /**
  * "Troco para quanto" em reais ("50", "100,00") para centavos inteiros (nunca número com vírgula). Vazio: nulo (sem troco).
  * Fora do formato: indefinido (a tela pede de novo). O servidor confere o resto (maior que o total, até R$ 200,00 de troco).
@@ -151,6 +159,7 @@ function lerGuardado(): Carrinho {
     const cl = (bruto.cliente ?? {}) as Partial<Cliente>;
     return {
       chave: /^[A-Za-z0-9_-]{8,100}$/.test(bruto.chave) ? bruto.chave : novaChave(),
+      montagem: typeof bruto.montagem === "string" && /^[A-Za-z0-9-]{8,64}$/.test(bruto.montagem) ? bruto.montagem : sorteio(),
       linhas,
       receber: bruto.receber === "retirada" ? "retirada" : "entrega",
       bairroId: Number.isSafeInteger(bruto.bairroId) ? (bruto.bairroId as number) : null,
@@ -173,6 +182,13 @@ function guardar(c: Carrinho) {
     /* navegador sem memória (aba anônima): o carrinho vale só nesta visita */
   }
 }
+
+/**
+ * O carrinho que outra aba gravou passa a ser o desta. Só a chave desta fica, se já virou pedido e o carrinho é o mesmo: tocar em
+ * Pagar aqui devolve o pedido feito na outra aba, em vez de fazer um segundo.
+ */
+const deOutraAba = (daqui: Carrinho, guardado: Carrinho): Carrinho =>
+  mesmoCarrinho(daqui, guardado) && chaveJaVirouPedido(daqui.chave) ? { ...guardado, chave: daqui.chave } : guardado;
 
 /** O carrinho sem os dados pessoais (endereço, nome, telefone): os itens e a chave ficam. */
 const semDadosPessoais = (c: Carrinho): Carrinho => ({ ...c, bairroId: null, endereco: { ...ENDERECO_VAZIO }, cliente: { nome: "", telefone: "" } });
@@ -333,11 +349,22 @@ export function Loja() {
   const mudarCarrinho = useCallback((f: (c: Carrinho) => Carrinho) => {
     setCarrinho((c) => {
       if (!c) return c;
-      const novo = f(c);
+      const mudado = f(c);
+      // Esvaziou: o próximo item começa outro carrinho.
+      const novo = c.linhas.length > 0 && mudado.linhas.length === 0 ? { ...mudado, montagem: sorteio() } : mudado;
       guardar(novo);
       return novo;
     });
   }, []);
+  // Duas abas do cardápio: a mudança feita na outra (e o carrinho comprado, que saiu) aparece nesta na hora.
+  useEffect(
+    () =>
+      vigiarCarrinho((saiu) => {
+        if (saiu) jaPreencheu.current = false; // com conta: o endereço dela volta a preencher o carrinho novo
+        setCarrinho((c) => (c ? deOutraAba(c, lerGuardado()) : c));
+      }),
+    [],
+  );
 
   // Logado: o endereço guardado preenche o carrinho vazio; "Pedir de novo" (?pedirDeNovo=1) traz o último carrinho.
   useEffect(() => {
@@ -359,7 +386,7 @@ export function Loja() {
           if (!p) return [];
           return [{ id: sorteio(), produtoId: p.id, nome: p.nome, quantidade: i.quantidade, ...(i.escolha ? { escolha: i.escolha as EscolhaNaTela } : {}), detalhe: detalheDaEscolha(p, i.escolha as EscolhaNaTela | undefined), ...(i.observacao ? { observacao: i.observacao } : {}) }];
         });
-        novo = { ...novo, linhas };
+        novo = { ...novo, linhas, montagem: sorteio() };
       }
       return novo;
     });
@@ -403,7 +430,7 @@ export function Loja() {
       ...(i.observacao ? { observacao: i.observacao } : {}),
     }));
     const aceita = p.receber === "entrega" ? cardapio.loja.aceitaEntrega : cardapio.loja.aceitaRetirada;
-    mudarCarrinho((c) => ({ ...c, linhas, ...(aceita ? { receber: p.receber } : {}) }));
+    mudarCarrinho((c) => ({ ...c, linhas, montagem: sorteio(), ...(aceita ? { receber: p.receber } : {}) }));
     setDeNovo({
       entraram: linhas.length,
       mudou: entram.flatMap((i) => (i.aviso ? [{ nome: i.nome, aviso: i.aviso }] : [])),
@@ -437,7 +464,7 @@ export function Loja() {
     return {
       chave: carrinho.chave,
       receber: carrinho.receber,
-      itens: carrinho.linhas.map((l) => ({ produtoId: l.produtoId, quantidade: l.quantidade, ...(l.escolha ? { escolha: l.escolha } : {}), ...(l.observacao ? { observacao: l.observacao } : {}) })),
+      itens: itensParaEnviar(carrinho.linhas),
       ...(carrinho.receber === "entrega" && carrinho.bairroId !== null ? { bairroId: carrinho.bairroId } : {}),
       ...(carrinho.receber === "entrega" ? { endereco: enderecoParaEnviar(carrinho.endereco) } : {}),
       ...(!logado ? { cliente: clienteParaEnviar(carrinho.cliente) } : {}),
@@ -513,8 +540,14 @@ export function Loja() {
     setErroPagar("");
     // Convênio em que a empresa paga tudo (decisão 0059): nada é cobrado online; o pedido é confirmado na hora.
     const cartao = revisao.aPagarCentavos > 0 && formaDePagar === "cartao" && cardapio?.loja.formas.includes("cartao");
+    const itensNoPagar = JSON.stringify(corpoDaRevisao.itens);
+    // A chave desta aba pode já ter virado um pedido (feito em outra, ou cuja resposta tinha se perdido).
+    const chave = precisaDeOutraChave(corpoDaRevisao.chave, itensNoPagar) ? novaChave() : corpoDaRevisao.chave;
+    if (chave !== corpoDaRevisao.chave) mudarCarrinho((c) => ({ ...c, chave }));
+    const desfecho = await anotarNoPagar({ chave, montagem: carrinho!.montagem, itens: itensNoPagar, linhas: carrinho!.linhas });
     const r = await chamar<RespostaDoPagar>("/api/loja/pedir", {
       ...corpoDaRevisao,
+      chave,
       // Para quem é cada linha (H32): só com alergia registrada na conta (a revisão não precisa; o "Pagar" grava no item).
       ...(alergias ? { itens: corpoDaRevisao.itens.map((it, n) => ({ ...it, para: carrinho?.linhas[n]?.para ?? "titular" })) } : {}),
       forma: naEntrega ? "na_entrega" : cartao ? "cartao" : "pix",
@@ -526,6 +559,7 @@ export function Loja() {
       ...(revisao.premios.length ? { pontosVistos: revisao.resgatePontos } : {}),
     });
     if (!r.ok || !r.dados) {
+      if (r.status >= 400 && r.status < 500) desfecho("recusado");
       setPagando(false);
       setErroPagar(r.mensagem);
       // Esta chave já virou um pedido cujo link não vale mais (decisão 0068, revisão M1): chave nova, o próximo Pagar faz
@@ -533,9 +567,9 @@ export function Loja() {
       if (r.motivo === MOTIVO_CARRINHO_ENCERRADO) mudarCarrinho((c) => ({ ...c, chave: novaChave() }));
       return;
     }
-    const pago = JSON.stringify(corpoDaRevisao.itens);
-    pagoCom.current = pago;
-    mudarCarrinho((c) => ({ ...c, chave: novaChave(), pagoCom: pago }));
+    desfecho({ link: r.dados.acompanhar });
+    pagoCom.current = itensNoPagar;
+    mudarCarrinho((c) => ({ ...c, chave: novaChave(), pagoCom: itensNoPagar }));
     setPremiosEscolhidos([]);
     setPresenteEscolhido(null);
     setCortesia(null);

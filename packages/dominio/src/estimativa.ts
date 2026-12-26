@@ -43,9 +43,10 @@ import {
 export type { CapacidadesPorTurno, FilaAgora, RelatorioDosTempos } from "./estimativa-comum";
 import { pode, type Acao } from "./permissoes";
 import type { FilaDaTela } from "./producao-comum";
+import { lerFilaDaTela } from "./producao-telas";
 import { calcularPrecosDosItens, type PrecoCalculado } from "./preco-do-item";
 import { JANELA_HORAS } from "./producao-entrega";
-import { itensDaUnidade, nomesDasMesas, PRAZO_PADRAO_S, quantasValem, rotuloDoPedido, type LinhaDoItem } from "./producao-telas";
+import { itensDaUnidade, nomesDasMesas, nomesParaTextoGravado, PRAZO_PADRAO_S, quantasValem, rotuloDoPedido, type LinhaDoItem } from "./producao-telas";
 import { exigir, type Ator } from "./sessao";
 import { validar } from "./validar";
 
@@ -198,13 +199,18 @@ const antes = (a: [number, number, number], b: [number, number, number]) => a[0]
 export async function lerCenario(db: Banco, unidadeId: number): Promise<Cenario> {
   const agora = (await sql<{ agora: Date }>`SELECT now() AS agora`.execute(db)).rows[0]!.agora;
   const [tipos, config, linhas] = await Promise.all([tiposComCapacidade(db, unidadeId), configDaEstimativa(db, unidadeId), itensDaUnidade(db, unidadeId, { semTextos: true })]);
+  return { agora, unidadeId, tipos, config, ativos: await itensAtivos(db, unidadeId, linhas, agora), linhas };
+}
+
+/** Das linhas já lidas, os itens que ainda faltam fazer e quanto falta em cada um. */
+async function itensAtivos(db: Banco, unidadeId: number, linhas: LinhaDoItem[], agora: Date): Promise<ItemAtivo[]> {
   const pendentes = linhas.filter((l) => (l.situacao === null || l.situacao === "fila" || l.situacao === "preparo") && quantasValem(l) > 0);
   const tempos = await temposSeguros(
     db,
     unidadeId,
     pendentes.map((l) => l.produto_id),
   );
-  const ativos: ItemAtivo[] = pendentes.map((l) => {
+  return pendentes.map((l) => {
     const situacao = (l.situacao ?? "novo") as ItemAtivo["situacao"];
     let faltaS: number;
     if (situacao === "preparo") {
@@ -225,11 +231,10 @@ export async function lerCenario(db: Banco, unidadeId: number): Promise<Cenario>
       chave: chaveDoTicket(l),
     };
   });
-  return { agora, unidadeId, tipos, config, ativos, linhas };
 }
 
 /** O que cada tipo tem à frente de um ticket com `chave` (sem `chave`: tudo, como um pedido novo). */
-function filasAFrente(c: Cenario, deFora: (i: ItemAtivo) => boolean, chavePorTipo: Map<number, [number, number, number]> | null): { filas: FilaDoTipo[]; pedidos: Set<number> } {
+function filasAFrente(c: Pick<Cenario, "ativos">, deFora: (i: ItemAtivo) => boolean, chavePorTipo: Map<number, [number, number, number]> | null): { filas: FilaDoTipo[]; pedidos: Set<number> } {
   const porTipo = new Map<number, { trabalhoS: number; pedidos: Set<number> }>();
   const todos = new Set<number>();
   for (const i of c.ativos) {
@@ -272,7 +277,7 @@ export function preverNoCenario(c: Cenario, proprios: UnidadeDoPedido[], retirad
 }
 
 /** A fila de agora, por tipo e por área (o atendente informa o cliente antes de lançar; o gerente vê o gargalo). */
-export function filaNoCenario(c: Cenario): FilaAgora {
+export function filaNoCenario(c: Pick<Cenario, "agora" | "tipos" | "ativos">): FilaAgora {
   const { filas } = filasAFrente(c, () => true, null);
   // Os tipos ativos, e o desativado que ainda tem item na fila.
   const tipos = esperaDosTipos(c.tipos, filas).filter((t) => t.pedidos > 0 || c.tipos.find((x) => x.id === t.tipoId)?.ativo !== false);
@@ -396,11 +401,19 @@ export async function verFilaAgora(db: Banco, ator: Ator | null): Promise<FilaAg
   return filaNoCenario(await lerCenario(db, quem.unidadeId));
 }
 
-/** Gargalo à vista na tela Geral do tablet: a fila de cada tipo da cozinha (sem nomes de pessoas). */
-export async function gargaloDaEstacao(db: Banco, token: string | null | undefined): Promise<NonNullable<FilaDaTela["gargalo"]>> {
-  const e = await exigirEstacao(db, token);
-  const f = filaNoCenario(await lerCenario(db, e.unidade_id));
-  return f.tipos.filter((t) => t.area === "cozinha").map(({ tipoId, nome, esperaS, pedidos, capacidade }) => ({ tipoId, nome, esperaS, pedidos, capacidade }));
+/**
+ * O que o tablet mostra e, na tela Geral (e na Tudo), o gargalo à vista: a fila de cada tipo da cozinha (sem nomes de
+ * pessoas). A fila é lida uma vez só, com uma conferência do aparelho. A Geral lê só a cozinha e a Tudo, a unidade inteira;
+ * o gargalo é o mesmo nas duas, porque a fila de um tipo depende só dos itens dele e o gargalo só tem tipos da cozinha.
+ */
+export async function filaDaTelaComGargalo(db: Banco, token: string | null | undefined): Promise<FilaDaTela> {
+  const { fila, unidadeId, agora, linhas } = await lerFilaDaTela(db, token);
+  if (fila.tela !== "geral" && fila.tela !== "tudo") return fila;
+  const [tipos, ativos] = await Promise.all([tiposComCapacidade(db, unidadeId), itensAtivos(db, unidadeId, linhas, agora)]);
+  const gargalo = filaNoCenario({ agora, tipos, ativos })
+    .tipos.filter((t) => t.area === "cozinha")
+    .map(({ tipoId, nome, esperaS, pedidos, capacidade }) => ({ tipoId, nome, esperaS, pedidos, capacidade }));
+  return { ...fila, gargalo };
 }
 
 // ---------------------------------------------------------------- prioridade (tela Geral)
@@ -665,10 +678,12 @@ export async function acompanharEstimativas(
   for (const [unidadeId, lista] of porUnidade) {
     const c = await lerCenario(db, unidadeId);
     const mesas = await nomesDasMesas(db, unidadeId);
+    // O rótulo vai para os avisos (gravados): sem o nome de quem pediu online (LGPD; revisão do PR 493, M1).
+    const nomeNoTexto = await nomesParaTextoGravado(db, lista);
     for (const ro of lista) {
       const e = estimarRodadaNoCenario(c, ro.rodada_id, ro.tipo === "retirada");
       if (!e) continue;
-      const rotulo = rotuloDoPedido({ tipo_pedido: ro.tipo as LinhaDoItem["tipo_pedido"], mesa: ro.mesa, nome: ro.nome, pedido_id: ro.pedido_id }, mesas);
+      const rotulo = rotuloDoPedido({ tipo_pedido: ro.tipo as LinhaDoItem["tipo_pedido"], mesa: ro.mesa, nome: nomeNoTexto.get(ro.pedido_id) ?? null, pedido_id: ro.pedido_id }, mesas);
       const gravada = gravadas.get(ro.rodada_id);
       if (!gravada && ro.recente && !e.pronta) {
         // 1. Prometido no envio (o índice único garante um só, mesmo com dois workers). Só logo depois do

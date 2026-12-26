@@ -419,6 +419,22 @@ BEGIN
 END $$;
 
 
+-- 7c. A condição do presente de aniversário (0137: "a conta tem pelo menos 1 pedido pago"): o pedido do totem feito em serviço
+--     não conta, pela mesma regra do M1 (em serviço, sem Clube). É a da 0137 com só essa mudança; a volta a devolve.
+CREATE OR REPLACE FUNCTION clube_conta_tem_pedido_pago(p_conta integer) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM (
+      SELECT o.pedido_id FROM loja_pedido o WHERE o.conta_id = p_conta AND NOT o.totem_em_servico
+      UNION
+      SELECT c.pedido_id FROM pedido_clube c WHERE c.conta_id = p_conta AND NOT EXISTS (SELECT 1 FROM pedido_clube_fim x WHERE x.pedido_clube_id = c.id)
+    ) q
+    JOIN pedido_fim f ON f.pedido_id = q.pedido_id AND f.situacao = 'fechado'
+    WHERE EXISTS (SELECT 1 FROM pedido_pagamento g WHERE g.pedido_id = q.pedido_id AND g.valor_centavos > 0
+                    AND NOT EXISTS (SELECT 1 FROM pedido_pagamento_estorno e WHERE e.pagamento_id = g.id)
+                    AND NOT EXISTS (SELECT 1 FROM loja_pagamento lp WHERE lp.id = g.loja_pagamento_id AND lp.estado IN ('estorno_pendente', 'estornado'))))
+$$;
+
 -- 8. Permissões. Nenhuma função nova para PUBLIC. As entradas só para o papel do totem (FUNCOES_DO_TOTEM); a gestão e o worker
 --    não executam (papeis-regras.ts). O papel do totem grava no loja_pedido só o número da conexão e os pontos (a conta, o banco
 --    preenche); continua sem ler conta, Clube, conexões ou o número da conta do pedido.

@@ -15,7 +15,7 @@ import {
   enviarRodada,
   entrarNaMesa,
   escolherTelaDaEstacao,
-  gargaloDaEstacao,
+  filaDaTelaComGargalo,
   gerarQrDaMesa,
   lancarItem,
   relatorioDosTempos,
@@ -178,10 +178,10 @@ describe("gargalo no tablet", () => {
     const tablet = await tabletGeral(l);
     const { pedidoId } = await abrirPedido(db, l.atendente, { tipo: "balcao", nome: "Cliente Teste" });
     await enviar(l.atendente, pedidoId, [{ produtoId: l.burger, quantidade: 3 }]);
-    const g = await gargaloDaEstacao(db, tablet.token);
+    const g = (await filaDaTelaComGargalo(db, tablet.token)).gargalo!;
     expect(g.find((t) => t.tipoId === l.chapa)).toEqual({ tipoId: l.chapa, nome: expect.stringContaining("Chapa T"), esperaS: 1800, pedidos: 1, capacidade: 1 });
     expect(g.every((t) => typeof t.esperaS === "number")).toBe(true);
-    expect((await erroDe(gargaloDaEstacao(db, "token-que-nao-existe"))).codigo).toBe("nao_autenticado");
+    expect((await erroDe(filaDaTelaComGargalo(db, "token-que-nao-existe"))).codigo).toBe("nao_autenticado");
   });
 });
 

@@ -194,6 +194,21 @@ BEGIN
 END $$;
 
 
+-- A condição do aniversário da 0137, letra por letra.
+CREATE OR REPLACE FUNCTION clube_conta_tem_pedido_pago(p_conta integer) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM (
+      SELECT o.pedido_id FROM loja_pedido o WHERE o.conta_id = p_conta
+      UNION
+      SELECT c.pedido_id FROM pedido_clube c WHERE c.conta_id = p_conta AND NOT EXISTS (SELECT 1 FROM pedido_clube_fim x WHERE x.pedido_clube_id = c.id)
+    ) q
+    JOIN pedido_fim f ON f.pedido_id = q.pedido_id AND f.situacao = 'fechado'
+    WHERE EXISTS (SELECT 1 FROM pedido_pagamento g WHERE g.pedido_id = q.pedido_id AND g.valor_centavos > 0
+                    AND NOT EXISTS (SELECT 1 FROM pedido_pagamento_estorno e WHERE e.pagamento_id = g.id)
+                    AND NOT EXISTS (SELECT 1 FROM loja_pagamento lp WHERE lp.id = g.loja_pagamento_id AND lp.estado IN ('estorno_pendente', 'estornado'))))
+$$;
+
 DROP TRIGGER clube_ponto_totem_alerta ON clube_ponto_movimento;
 DROP FUNCTION clube_ponto_totem_alerta();
 DROP FUNCTION totem_conta_entradas(text, boolean);

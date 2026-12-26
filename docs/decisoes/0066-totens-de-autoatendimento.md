@@ -800,6 +800,9 @@ Hipóteses (para o "ok" do responsável):
   recusa o pedido e o totem mostra a frase do que fazer ("Sua conta do app saiu do totem..." ou "Os pontos da sua conta mudaram
   agora... Nada foi cobrado."), nunca um erro técnico (revisão do PR 538, B4).
 
+- **H112** Pela mesma regra do M1, o pedido do totem feito em serviço também não conta como "pedido pago" para o presente de
+  aniversário (a condição da 0137, `clube_conta_tem_pedido_pago`, que entrou na main com o PR 493).
+
 Revisão do PR 538 (28/12/2026): **M1** corrigido (H106 acima). Baixos: B1 (testes da sessão da conta encerrada e da conexão de
 mais de 30 minutos), B3 (a volta da 0141 tira do papel do totem o que ela deu), B4 (H111) e B5 (H108) feitos.
 **B2, risco aceito junto com a H57:** o `totem_id` do pedido do totem é o que o servidor do totem diz; o banco confere que a

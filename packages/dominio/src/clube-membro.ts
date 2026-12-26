@@ -30,6 +30,7 @@ import {
 import {
   CORTESIA_FORA_DA_SEMANA,
   CORTESIA_INDISPONIVEL,
+  CORTESIA_SEM_PEDIDO_PAGO,
   CORTESIA_JA_PEDIDA,
   premiosDaConta,
   type CortesiaDeAniversario,
@@ -565,9 +566,11 @@ export async function pedirCortesiaDeAniversario(db: Banco, segredo: unknown, da
   const sessao = await exigirConta(db, segredo);
   const contaId = sessao.contaId;
   const r = await db.transaction().execute(
-    async (trx) => (await sql<{ r: "dada" | "fora_da_semana" | "ja_pediu" | "indisponivel" }>`SELECT clube_cortesia_pedir(${contaId}) AS r`.execute(trx)).rows[0]!.r,
+    async (trx) =>
+      (await sql<{ r: "dada" | "fora_da_semana" | "sem_pedido_pago" | "ja_pediu" | "indisponivel" }>`SELECT clube_cortesia_pedir(${contaId}) AS r`.execute(trx)).rows[0]!.r,
   );
   if (r === "fora_da_semana") throw new ErroDeRegra("conflito", CORTESIA_FORA_DA_SEMANA);
+  if (r === "sem_pedido_pago") throw new ErroDeRegra("conflito", CORTESIA_SEM_PEDIDO_PAGO);
   if (r === "ja_pediu") throw new ErroDeRegra("conflito", CORTESIA_JA_PEDIDA);
   if (r !== "dada") throw new ErroDeRegra("conflito", CORTESIA_INDISPONIVEL);
   return clubeDaConta(db, sessao);

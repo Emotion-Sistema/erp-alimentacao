@@ -369,6 +369,9 @@ async function carrinhoComChaveVencida(page: Page, nome: string, telefone: strin
   await page.evaluate((c) => {
     const k = "emotion-loja-carrinho-v1";
     localStorage.setItem(k, JSON.stringify({ ...JSON.parse(localStorage.getItem(k)!), chave: c }));
+    // Um aparelho que não lembra desse pedido (a lista dos carrinhos que viraram pedido saiu): só o servidor sabe. Lembrando, a
+    // loja troca a chave sozinha antes do Pagar (loja-pagamento.spec.ts, "a resposta do Pagar se perde").
+    localStorage.removeItem("emotion-loja-carrinhos-gerados-v1");
   }, chave);
   await page.reload();
   await page.getByTestId("barra-do-carrinho").click();

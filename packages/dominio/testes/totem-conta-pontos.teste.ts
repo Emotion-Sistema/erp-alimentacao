@@ -805,5 +805,17 @@ describe("o presente de boas-vindas no totem (revisão do PR 538, M1; decisão d
     const fora = await pagarEConfirmar(t, b.prato);
     expect((await sql<{ s: boolean }>`SELECT totem_em_servico AS s FROM loja_pedido WHERE id = ${fora.loja_pedido_id}`.execute(db)).rows[0]!.s).toBe(false);
     expect(await presentes(c.contaId)).toEqual([{ pedido: fora.loja_pedido_id, pontos: 30 }]);
+    // A condição do presente de aniversário (0137: a conta tem pedido pago, encerrado como fechado) segue a mesma regra: o pedido
+    // feito em serviço não conta; o de fora do serviço, conta. O fim "fechado" gravado direto (o Entregue tem os próprios testes).
+    const fechar = (pedidoId: number) =>
+      db.transaction().execute(async (trx) => {
+        await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+        await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${pedidoId}, 'fechado', (SELECT id FROM usuario ORDER BY id LIMIT 1))`.execute(trx);
+      });
+    const temPedidoPago = async () => (await sql<{ s: boolean }>`SELECT clube_conta_tem_pedido_pago(${c.contaId}) AS s`.execute(db)).rows[0]!.s;
+    await fechar(emServico.pedido_id);
+    expect(await temPedidoPago()).toBe(false);
+    await fechar(fora.pedido_id);
+    expect(await temPedidoPago()).toBe(true);
   });
 });

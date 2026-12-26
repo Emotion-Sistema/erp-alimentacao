@@ -36,6 +36,7 @@ import {
 import { letrasDe } from "./entregas-prestacao-comum";
 import { ErroDeRegra } from "./erros";
 import { primeiroNome } from "./loja-acompanhar-comum";
+import { pedidoNoTextoGravado } from "./producao-telas";
 import { NOME_DO_MOTIVO } from "./entregas-comum";
 import { pareceNumeroDeCartao } from "./cartao-provedor";
 import { exigir, type Ator } from "./sessao";
@@ -320,12 +321,14 @@ export async function receberDoMotoboy(db: Banco, ator: Ator | null, dados: unkn
       }
       if (diferente && !(await sql`SELECT 1 FROM entrega_recebimento_forma_diferente WHERE entrega_id = ${d.entregaId}`.execute(trx)).rows.length) {
         await sql`INSERT INTO entrega_recebimento_forma_diferente (entrega_id, forma_caixa, justificativa, por) VALUES (${d.entregaId}, ${d.forma}, ${d.justificativa!}, ${quem.usuarioId})`.execute(trx);
+        // O alerta fica gravado: o pedido, nunca o nome de quem pediu online (LGPD; revisão do PR 493, 2ª rodada).
+        const pedido = await pedidoNoTextoGravado(trx, r.pedidoId, null);
         await criarAlerta(trx, {
           unidadeId: quem.unidadeId,
           paraCargos: AVISADOS_DA_FALTA,
           tipo: "entrega.forma_diferente",
           prioridade: "urgente",
-          texto: `${r.rotulo}: ${r.motoboy} registrou ${NOME_DA_FORMA_NA_ENTREGA[r.forma].toLocaleLowerCase("pt-BR")} e o caixa marcou Pago em ${NOME_DA_FORMA_DO_CAIXA[d.forma].toLocaleLowerCase("pt-BR")} (${reais(r.valorCentavos)}): "${d.justificativa}". Confira a gaveta e a maquininha.`,
+          texto: `Entrega do ${pedido}: ${r.motoboy} registrou ${NOME_DA_FORMA_NA_ENTREGA[r.forma].toLocaleLowerCase("pt-BR")} e o caixa marcou Pago em ${NOME_DA_FORMA_DO_CAIXA[d.forma].toLocaleLowerCase("pt-BR")} (${reais(r.valorCentavos)}): "${d.justificativa}". Confira a gaveta e a maquininha.`,
           dados: { pedidoId: r.pedidoId, entregaId: d.entregaId },
         });
       }
@@ -418,12 +421,14 @@ export async function registrarFaltaDoMotoboy(db: Banco, ator: Ator | null, dado
         detalhes: { operacao: "falta_do_motoboy", pedidoId: r.pedidoId, motoboyId: r.motoboyId, forma: r.forma, valorCentavos: r.valorCentavos },
         ip: quem.ip,
       });
+      // O alerta fica gravado: o pedido, nunca o nome de quem pediu online (LGPD; revisão do PR 493, 2ª rodada).
+      const pedido = await pedidoNoTextoGravado(trx, r.pedidoId, null);
       await criarAlerta(trx, {
         unidadeId: quem.unidadeId,
         paraCargos: AVISADOS_DA_FALTA,
         tipo: "entrega.falta_no_recebimento",
         prioridade: "urgente",
-        texto: `${r.motoboy} entregou o pedido de ${primeiroNome(r.rotulo.replace(/^Entrega: /, "")) ?? r.pedidoId} (${NOME_DA_FORMA_NA_ENTREGA[r.forma].toLocaleLowerCase("pt-BR")}, ${reais(r.valorCentavos)}) e o caixa registrou falta: "${d.justificativa}". O pedido continua esperando o Pago.`,
+        texto: `${r.motoboy} entregou o ${pedido} (${NOME_DA_FORMA_NA_ENTREGA[r.forma].toLocaleLowerCase("pt-BR")}, ${reais(r.valorCentavos)}) e o caixa registrou falta: "${d.justificativa}". O pedido continua esperando o Pago.`,
         dados: { pedidoId: r.pedidoId, entregaId: d.entregaId },
       });
       return (await recebimentosNoCaixa(trx, quem.unidadeId, { entregaIds: [d.entregaId] }))[0]!;

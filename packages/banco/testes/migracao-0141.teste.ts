@@ -21,7 +21,8 @@ const estado = async () =>
       (SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'loja_pedido_do_totem') AS regra,
       position('totem_em_servico' IN pg_get_functiondef('loja_pedido_confere_pontos_clube()'::regprocedure)) > 0 AS pontos_do_totem,
       position('totem_em_servico' IN pg_get_functiondef('loja_pagamento_presente_boas_vindas()'::regprocedure)) > 0
-        AND position('totem_em_servico' IN pg_get_functiondef('clube_ponto_movimento_confere()'::regprocedure)) > 0 AS presente_do_totem`)
+        AND position('totem_em_servico' IN pg_get_functiondef('clube_ponto_movimento_confere()'::regprocedure)) > 0
+        AND position('totem_em_servico' IN pg_get_functiondef('clube_conta_tem_pedido_pago(integer)'::regprocedure)) > 0 AS presente_do_totem`)
   )[0]!;
 
 /** O que o papel do totem pode gravar no pedido (as colunas da 0141). */
