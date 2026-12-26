@@ -1219,6 +1219,32 @@ describe("a linha da troca só com a saída dos pontos na mesma transação (014
     expect(c).toMatchObject({ itensCentavos: 2000, clubeDaMesaCentavos: 100, desconto: { centavos: 1100 }, totalCentavos: 900 });
   });
 
+  it("L1 da revisão do PR 576: a saída dos pontos do item precisa ser da conta DONA do item (só a 0146 confere no fim da transação)", async () => {
+    const { codigo, pedidoId } = await mesaAberta(MESAS[2]!, { servico: 0 });
+    const ana = await membro();
+    const bia = await membro();
+    await darPontos(bia.contaId, 100);
+    const a = await celular(codigo, "Ana", ana);
+    await marcar(codigo, a, suco);
+    const item = await itemDoSuco(pedidoId);
+    const versao = await versaoDoSuco();
+    // Como dono do banco: a linha certa no suco da Ana (as conferências da linha rodam) e, com os gatilhos desligados SÓ
+    // nesse comando (a conferência do extrato recusaria a conta errada), os 40 pontos saindo da Bia. A conferência da 0146
+    // já está na fila (a linha entrou com os gatilhos ligados) e roda no COMMIT: a saída não é da dona do item.
+    const e = await erroDe(
+      db.transaction().execute(async (trx) => {
+        await linhaDireta(trx, item, pedidoId, versao);
+        await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+        await sql`INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, pedido_item_id, por)
+          VALUES (${bia.contaId}, 'resgate', -40, ${item}, (SELECT id FROM usuario WHERE login = 'sistema.loja_online'))`.execute(trx);
+        await sql`SET LOCAL session_replication_role = origin`.execute(trx);
+      }),
+    );
+    expect(e.message).toMatch(SEM_PONTOS);
+    expect(await linhas(pedidoId)).toBe(0);
+    expect(await saldo(bia.contaId)).toBe(100);
+  });
+
   it("duas trocas ao mesmo tempo na MESMA comanda, com saldo para uma: só uma entra; o saldo nunca fica negativo; três voltas, nenhum 40P01", async () => {
     for (let volta = 0; volta < 3; volta++) {
       const { codigo, pedidoId } = await mesaAberta(MESAS[volta % 2]!);

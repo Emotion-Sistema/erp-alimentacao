@@ -15,6 +15,9 @@ mesma transação. Cobrir todos os papéis e não fechar a porta do totem (PR 56
 - Testes: a sonda do revisor virou teste (a loja grava direto: recusado; conta sem prêmio; saldo 100), o dono do banco também
   recusado, conferência pedida na hora, caminho certo, tirar devolve uma vez, reenvio, corrida na mesma comanda, delivery sem
   pedido online; migração ida, volta e ida. Cinco sabotagens deixaram testes vermelhos; desfeitas.
+- Revisor aprovou; L1 (baixo): um teste isolado para cada condição que outra regra também cobria (a saída de pontos da
+  conta DONA do item; o total do pedido online igual à soma das linhas), montado como dono do banco com os gatilhos
+  desligados só no comando forjado. Sabotar cada condição deixa só o teste dela vermelho; desfeito.
 
 ## O que foi decidido (e por quê)
 - Conferência adiada em vez de tirar o INSERT da loja: no delivery (e no totem) a linha é gravada antes do pedido online e os

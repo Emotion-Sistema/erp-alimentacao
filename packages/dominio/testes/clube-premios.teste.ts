@@ -857,6 +857,25 @@ describe("disputas e o banco recusando o forjado", () => {
         }, 1, cafe, 600, true)
       ).message,
     ).toMatch(semPontos);
+    // L1 da revisão do PR 576: o total do pedido online (resgate_pontos) precisa bater com a soma das linhas. A conferência do
+    // pedido online (loja_pedido_confere_resgate) já recusa na hora; para isolar a da 0146, o pedido online de 50 pontos (a
+    // linha tem 100) e a saída desses 50 entram com os gatilhos desligados SÓ nesses comandos. A conferência da 0146 já está
+    // na fila (a linha entrou com os gatilhos ligados) e roda no COMMIT.
+    expect(
+      (
+        await montar(async (trx, p, i) => {
+          await item(trx, p, i);
+          await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+          const o = (
+            await sql<{ id: number }>`INSERT INTO loja_pedido (pedido_id, chave, conta_id, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, total_centavos,
+                fatura_centavos, clube_pontos, clube_pontos_versao_id, resgate_pontos, resgate_centavos)
+              VALUES (${p}, ${`forjado-${randomUUID().slice(0, 8)}`}, ${m.contaId}, 'retirada', 1000, 0, 0, 1000, 0, 0, NULL, 50, 600) RETURNING id`.execute(trx)
+          ).rows[0]!.id;
+          await sql`INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, loja_pedido_id, por) VALUES (${m.contaId}, 'resgate', -50, ${o}, ${por})`.execute(trx);
+          await sql`SET LOCAL session_replication_role = origin`.execute(trx);
+        }, 1, cafe, 600, true)
+      ).message,
+    ).toMatch(semPontos);
     // Depois de gravado o pedido online, item de prêmio a mais não entra.
     expect((await montar(async (trx, p, i) => { await pedidoOnline(trx, p, 0, 0); await item(trx, p, i); })).message).toMatch(/Item de prêmio do Clube|não mudam depois/);
     // A loja, a gestão e o worker não gravam no extrato; a gestão e o worker não gravam item de prêmio.
