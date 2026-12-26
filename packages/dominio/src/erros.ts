@@ -23,3 +23,5 @@ export class ErroDeRegra extends Error {
     super(mensagem);
   }
 }
+
+export * from "./rede-publica";
