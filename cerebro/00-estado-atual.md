@@ -2,18 +2,20 @@
 
 Atualizado em: 24/12/2026
 
-## Faxina do código (chat próprio; atualizado em 26/12/2026, 04h de Brasília)
-- **Fase 2 em andamento.** O responsável aprovou as 44 melhorias e os 16 defeitos (`cerebro/frentes/faxina/levantamento.md`).
-- **Já na `main`:** itens 1, 2, 3, 5 (nota), 7, 8, 9, 10, 11, 13, 14, 19, 22 (site), 24, 25, 28, 30, 31, 32, 38, 41, 43; defeitos 2, 6, 7, 8 e
-  9 (Pix online pago que sumia, migração 0139) e parte do 16. O resto está no CI ou esperando PR deste outro chat.
-- **ATENÇÃO, TOTEM (PR 538 e T3a):** a faxina tem pronta e em última revisão a correção do pagamento do totem: branch
-  `fix/faxina-defeito-11-senha-nunca-some` (defeitos 10 a 14: Pix trocado ou vencido, "nada foi cobrado" para quem pagou, internet que cai,
-  recarregar, alergia, observação). Mexe em `apps/totem/app/Totem.tsx`, `apps/totem/fonte/servidor.ts` e `apps/totem/servidor/rotas.ts`, os
-  mesmos do 538. Entra depois do 538 e do 486, com a faxina resolvendo o conflito. **Não corrigir esses defeitos em separado: corrigir o "Gerar
-  novo Pix" sem a porta única cria cobrança em dobro. Não ligar a fonte real antes disso.**
-- **Esperando PR de vocês:** 493 (pilha do worker, nota usa os itens da conta, tablet), 486 (auditoria do totem sem limite, defeito 1; venda
-  liberada, defeito 5) e 538 (carrinho e totem). Se puderem, juntem 486 e 493 primeiro.
-- Migrações usadas pela faxina: 0138, 0139, 0140. Lição: `git stash` é compartilhado entre worktrees; não usar em paralelo.
+## Faxina do código (chat próprio; atualizado em 26/12/2026, 06h de Brasília)
+- **Fase 2 quase no fim.** Aprovadas pelo responsável: 44 melhorias e 16 defeitos (`cerebro/frentes/faxina/levantamento.md`).
+- **Na `main`:** 34 das 44 melhorias e os defeitos 2, 3, 4, 6, 7, 8, 9, 15 e quase todo o 16. Itens 4 e 33 em PR. Lista por item no diário
+  `diario/2026-12-26-faxina-fase-2.md`.
+- **Prontos, aprovados pelo revisor, esperando PR de vocês:**
+  - depois do **486** (parado desde 26/12, 01h: o ensaio falhou por "site não abriu", já corrigido na main pelo 518; basta trazer a main):
+    auditoria do totem sem limite (defeito 1, **vale hoje na internet**) + IPv6 + rede comum (`fix/faxina-20-rede-loja-e-totem`); venda
+    liberada (defeito 5), envio em lote (35) e sinal no lugar de texto (37) (`fix/faxina-37-sinal-em-vez-de-texto`, em cadeia).
+  - depois do **538**: conferência única do carrinho (`fix/faxina-40-pix-sem-circulo`), worker parte 2 (`fix/faxina-worker-parte-2`) e a
+    **correção do pagamento do totem** (`fix/faxina-defeito-11-senha-nunca-some`, defeitos 10 a 14), que terá conflito em 6 arquivos com o 538.
+- **TOTEM, NÃO LIGAR A FONTE REAL (T3a) antes dessa corrente.** Não corrigir o "Gerar novo Pix" em separado: cria cobrança em dobro. Anotar no T3a:
+  (1) o modo quiosque não pode apagar os dados do navegador, ou o servidor informa a última cobrança do totem (dinheiro em risco); (2) avisar a
+  equipe quando uma cobrança paga demora a ser confirmada; (3) a senha do pedido anterior some em 20 s mesmo que ninguém veja.
+- Migrações da faxina: 0138, 0139, 0140. Lição: `git stash` é compartilhado entre worktrees; não usar em paralelo.
 
 ## Em que pé estamos
 - **28/12, manhã (vale sobre os itens abaixo):**
