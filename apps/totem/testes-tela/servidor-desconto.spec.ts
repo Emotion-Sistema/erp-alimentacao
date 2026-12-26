@@ -36,13 +36,17 @@ async function comAna(page: Page): Promise<ServidorImitado> {
   await expect(bloco(page)).toBeVisible();
   return s;
 }
-async function confirmar(s: ServidorImitado) {
+async function seguir(page: Page) {
+  await page.getByRole("button", { name: "Continuar" }).click();
+  await page.getByRole("button", { name: "Pular, só a senha" }).click();
+}
+async function confirmar(s: ServidorImitado, comDesconto = "R$ 28,50") {
   await bloco(s.page).getByRole("button", { name: "Confirmar no celular" }).click();
   await expect(s.page.getByTestId("digitos-do-totem")).toHaveText("47");
   s.confirmacoes.at(-1)!.estado = "autorizada";
   await s.passar(3_000);
   await expect(bloco(s.page)).toContainText("Confirmado no seu celular");
-  await expect(total(s.page)).toHaveText("R$ 28,50");
+  await expect(total(s.page)).toHaveText(comDesconto);
 }
 
 test("a conta sai pelo celular com o prêmio já confirmado: o pedido segue sem ele, no preço cheio, e não passa para a conta seguinte", async ({ page }) => {
@@ -67,8 +71,7 @@ for (const comPremio of [true, false])
     if (comPremio) await premio(page).click();
     await confirmar(s);
     const pagar = async () => {
-      await page.getByRole("button", { name: "Continuar" }).click();
-      await page.getByRole("button", { name: "Pular, só a senha" }).click();
+      await seguir(page);
       await page.getByRole("button", { name: /^Pix/ }).click();
       await expect(page.locator(".pix-valor")).toHaveText("R$ 28,50");
     };
@@ -115,4 +118,44 @@ test("os 2 números chegam depois de o pedido mudar ou de a conta sair: não apa
   await verPedido(page);
   await expect(bloco(page)).toBeVisible();
   await expect(page.getByTestId("digitos-do-totem")).toHaveCount(0);
+});
+
+for (const caso of ["sem conta", "com o desconto sem confirmar", "com o desconto confirmado", "com o prêmio confirmado"] as const)
+  test(`o preço muda na hora de pagar (${caso}): volta ao pedido com o preço novo, e o Pagar seguinte cobra esse`, async ({ page }) => {
+    let s: ServidorImitado;
+    if (caso === "sem conta") {
+      s = new ServidorImitado(page);
+      await s.abrir();
+      await s.irAoPagamento();
+    } else {
+      s = await comAna(page);
+      if (caso === "com o prêmio confirmado") await premio(page).click();
+      if (caso !== "com o desconto sem confirmar") await confirmar(s);
+      await seguir(page);
+    }
+    s.preco = 4000;
+    await page.getByRole("button", { name: /^Pix/ }).click();
+    await expect(s.tela("Seu pedido")).toBeVisible();
+    await expect(total(page)).toHaveText("R$ 40,00");
+    const confirmado = caso.endsWith(" confirmado");
+    await expect(page.getByRole("alert").filter({ hasText: confirmado ? "A confirmação do celular não vale mais" : "O total mudou para R$ 40,00" })).toBeVisible();
+    expect(s.cobrancas).toHaveLength(0);
+    if (confirmado) await confirmar(s, "R$ 38,50");
+    await seguir(page);
+    await page.getByRole("button", { name: /^Pix/ }).click();
+    await expect(page.locator(".pix-valor")).toHaveText(confirmado ? "R$ 38,50" : "R$ 40,00");
+    expect(s.cobrancas.map((c) => c.valor)).toEqual([confirmado ? 3850 : 4000]);
+  });
+
+test("o preço muda com o Pix vencido na tela: \"Gerar novo Pix\" mostra o pedido com o preço novo antes de cobrar", async ({ page }) => {
+  const s = new ServidorImitado(page);
+  await s.abrir();
+  await s.irAoPix();
+  s.cobrancas[0]!.estado = "vencido";
+  await s.passar(3_000);
+  s.preco = 4000;
+  await page.getByRole("button", { name: "Gerar novo Pix" }).click();
+  await expect(s.tela("Seu pedido")).toBeVisible();
+  await expect(total(page)).toHaveText("R$ 40,00");
+  expect(s.cobrancas).toHaveLength(1);
 });

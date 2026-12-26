@@ -110,6 +110,8 @@ export function Totem() {
   const [revisao, setRevisao] = useState<RevisaoDoPedido | null>(null);
   /** A revisão ainda não respondeu (vai de novo sozinha) ou foi recusada: o que dizer ao cliente. */
   const [avisoDaRevisao, setAvisoDaRevisao] = useState<string | null>(null);
+  /** Muda quando o servidor recusa o Pagar: o que ele mostrou na revisão (o preço, por exemplo) já não vale, e revisa de novo. */
+  const [recusas, setRecusas] = useState(0);
   const [nome, setNome] = useState("");
   const [talheres, setTalheres] = useState(false);
   const [montagem, setMontagem] = useState<Montagem | null>(null);
@@ -514,7 +516,7 @@ export function Totem() {
       valendo = false;
       window.clearTimeout(espera);
     };
-  }, [fonte, pedido, temConta]);
+  }, [fonte, pedido, temConta, recusas]);
 
   // H8: inatividade. Qualquer toque recomeça a conta.
   useEffect(() => {
@@ -809,11 +811,13 @@ export function Totem() {
         if (telaRef.current !== "semrede") setTela("pix");
       } catch (e) {
         if (vezRef.current !== vez) return;
-        // A confirmação do celular não vale mais (o pedido mudou, venceu, já foi usada num Pix que não foi pago): a tela esquece e
-        // volta ao pedido, onde está o botão e o total certo. Daqui, o próximo toque cobraria o preço cheio, ou não faria nada.
-        if (e instanceof Error && /Confirmar no celular/.test(e.message)) {
-          esquecerConfirmacao();
-          if (["pagamento", "vencido"].includes(telaRef.current)) setTela("pedido");
+        // Recusado: o servidor viu outra coisa (o preço mudou, um item acabou). Sem revisar de novo, a recusa se repetiria.
+        if (e instanceof ErroDoServidor && e.status === 409) {
+          setRecusas((n) => n + 1);
+          // A confirmação do celular não vale mais (o pedido mudou, venceu, já foi usada num Pix que não foi pago): a tela esquece.
+          if (/Confirmar no celular/.test(e.message)) esquecerConfirmacao();
+          // "Confira o pedido" (e o botão de confirmar) é em "Seu pedido", com o total certo: a pessoa vê antes de pagar de novo.
+          if (/Confirmar no celular|Confira o pedido/.test(e.message) && ["pagamento", "vencido"].includes(telaRef.current)) setTela("pedido");
         }
         setEsperandoADeAntes(e instanceof EsperandoACobrancaDeAntes);
         if (e instanceof FimDaCobrancaDeAntes) {
