@@ -46,3 +46,25 @@ export async function saidaNovaComAparelhos(banco: Banco, quantos: number) {
     await sql`INSERT INTO aviso (unidade_id, para_cargos, para_usuario_id, tipo, texto, expira_em) VALUES (1, '{motoboy}', 1, 'entrega.saida_nova', 'Saída nova.', now() + interval '1 hour')`.execute(trx);
   });
 }
+
+/** Uma campanha enviada a `quantos` aparelhos. Quem recebe e quando pode são de outro teste: aqui, sempre pode. */
+export async function campanhaComAparelhos(banco: Banco, quantos: number) {
+  await sql.raw(`DO $$ DECLARE f record; BEGIN
+      FOR f IN SELECT oid, proname FROM pg_proc WHERE proname IN ('clube_ofertas_inscricao_ativa', 'clube_recebe_ofertas', 'clube_chave_ligada', 'clube_campanha_do_dia', 'unidade_aberta_em') LOOP
+        EXECUTE format('CREATE OR REPLACE FUNCTION %I(%s) RETURNS boolean LANGUAGE sql STABLE AS %L', f.proname, pg_get_function_arguments(f.oid),
+          CASE f.proname WHEN 'clube_chave_ligada' THEN 'SELECT $1 = ''campanhas''' ELSE 'SELECT true' END);
+      END LOOP; END $$;
+    CREATE OR REPLACE FUNCTION clube_versao_vigente() RETURNS integer LANGUAGE sql VOLATILE AS 'SELECT max(id) FROM clube_regras_versao';`).execute(banco);
+  await banco.transaction().execute(async (trx) => {
+    await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+    await sql`INSERT INTO clube_regras_versao (ligado, desconto_pb, todas_as_categorias, pontos_por_real, horarios) VALUES (true, 500, true, 0, '[1,2,3,4,5,6,7]')`.execute(trx);
+    await sql`INSERT INTO clube_campanha (id, unidade_id, titulo, texto, publico, enviar_em, situacao, enviada_em, destinatarios, criada_por)
+      OVERRIDING SYSTEM VALUE VALUES (900001, 1, 'Campanha', 'Texto da campanha.', 'todos', now(), 'enviada', now(), 1, 1)`.execute(trx);
+    for (let id = 900001; id <= 900000 + quantos; id++) {
+      const { inscricao: a } = aparelhoFalso();
+      await sql`INSERT INTO clube_ofertas_inscricao (id, conta_id, sessao_id, endpoint, p256dh, auth, endpoint_resumo)
+        OVERRIDING SYSTEM VALUE VALUES (${id}, 1, 1, ${a.endpoint}, ${a.keys.p256dh}, ${a.keys.auth}, sha256(${`x${id}`}::bytea))`.execute(trx);
+      await sql`INSERT INTO clube_aviso_envio (tipo, campanha_id, inscricao_id, conta_id, descadastro) VALUES ('campanha', 900001, ${id}, 1, md5(${`a${id}`}) || md5(${`b${id}`}))`.execute(trx);
+    }
+  });
+}

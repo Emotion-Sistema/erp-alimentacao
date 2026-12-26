@@ -6,37 +6,14 @@
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import { bancoDeTeste, comBancoSoDoTeste } from "../../../packages/dominio/testes/apoio";
-import { chavesNovas, pedidosPagosComAparelho, saidaNovaComAparelhos } from "../../../packages/dominio/testes/avisos-apoio";
-import { aparelhoFalso } from "../../../packages/dominio/testes/servidor-de-push-falso";
-import { esperarAte, ligarWorker } from "./apoio";
+import { campanhaComAparelhos, chavesNovas, pedidosPagosComAparelho, saidaNovaComAparelhos } from "../../../packages/dominio/testes/avisos-apoio";
+import { esperarAte, ligarWorker, RELOGIO_RAPIDO } from "./apoio";
 
 let db: Banco;
 beforeAll(() => {
   db = bancoDeTeste();
 });
 afterAll(() => db.destroy());
-
-/** Uma campanha enviada a `quantos` aparelhos. Quem recebe e quando pode são de outro teste: aqui, sempre pode. */
-async function campanhaComAparelhos(banco: Banco, quantos: number) {
-  await sql.raw(`DO $$ DECLARE f record; BEGIN
-      FOR f IN SELECT oid, proname FROM pg_proc WHERE proname IN ('clube_ofertas_inscricao_ativa', 'clube_recebe_ofertas', 'clube_chave_ligada', 'clube_campanha_do_dia', 'unidade_aberta_em') LOOP
-        EXECUTE format('CREATE OR REPLACE FUNCTION %I(%s) RETURNS boolean LANGUAGE sql STABLE AS %L', f.proname, pg_get_function_arguments(f.oid),
-          CASE f.proname WHEN 'clube_chave_ligada' THEN 'SELECT $1 = ''campanhas''' ELSE 'SELECT true' END);
-      END LOOP; END $$;
-    CREATE OR REPLACE FUNCTION clube_versao_vigente() RETURNS integer LANGUAGE sql VOLATILE AS 'SELECT max(id) FROM clube_regras_versao';`).execute(banco);
-  await banco.transaction().execute(async (trx) => {
-    await sql`SET LOCAL session_replication_role = replica`.execute(trx);
-    await sql`INSERT INTO clube_regras_versao (ligado, desconto_pb, todas_as_categorias, pontos_por_real, horarios) VALUES (true, 500, true, 0, '[1,2,3,4,5,6,7]')`.execute(trx);
-    await sql`INSERT INTO clube_campanha (id, unidade_id, titulo, texto, publico, enviar_em, situacao, enviada_em, destinatarios, criada_por)
-      OVERRIDING SYSTEM VALUE VALUES (900001, 1, 'Campanha', 'Texto da campanha.', 'todos', now(), 'enviada', now(), 1, 1)`.execute(trx);
-    for (let id = 900001; id <= 900000 + quantos; id++) {
-      const { inscricao: a } = aparelhoFalso();
-      await sql`INSERT INTO clube_ofertas_inscricao (id, conta_id, sessao_id, endpoint, p256dh, auth, endpoint_resumo)
-        OVERRIDING SYSTEM VALUE VALUES (${id}, 1, 1, ${a.endpoint}, ${a.keys.p256dh}, ${a.keys.auth}, sha256(${`x${id}`}::bytea))`.execute(trx);
-      await sql`INSERT INTO clube_aviso_envio (tipo, campanha_id, inscricao_id, conta_id, descadastro) VALUES ('campanha', 900001, ${id}, 1, md5(${`a${id}`}) || md5(${`b${id}`}))`.execute(trx);
-    }
-  });
-}
 
 it("avisos no celular: loja, equipe e ofertas do Clube param entre um envio e outro; o que não saiu não gasta tentativa nem espera", { timeout: 120_000 }, () =>
   comBancoSoDoTeste(db, "encerraaviso", async (isolado, url) => {
@@ -63,7 +40,7 @@ async function encerrarComOProvedorParado(isolado: Banco, url: string, tabelas: 
   try {
     await isolado.transaction().execute(async (trava) => {
       await sql.raw(`LOCK TABLE ${tabelas} IN ACCESS EXCLUSIVE MODE`).execute(trava);
-      worker = await ligarWorker(url, { ERP_PIX_PROVEDOR: "simulador", ERP_FISCAL_PROVEDOR: "simulador", ERP_CARTAO_PROVEDOR: "simulador" });
+      worker = await ligarWorker(url, { ERP_PIX_PROVEDOR: "simulador", ERP_FISCAL_PROVEDOR: "simulador", ERP_CARTAO_PROVEDOR: "simulador", ...RELOGIO_RAPIDO });
       const n = async () => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`.execute(isolado)).rows[0]!.n;
       await esperarAte("as consultas ao provedor pararem", async () => (await n()) >= paradas, 50_000);
       void worker.encerrar();
@@ -89,7 +66,7 @@ it("Pix, pagamento online e devoluções param entre um item e outro", { timeout
         await sql`INSERT INTO loja_estorno (loja_pagamento_id, provedor, forma, id_pagamento, valor_centavos) VALUES (${id}, 'simulador', 'pix', ${`PAG${id}`}, 1000)`.execute(trx);
       }
     });
-    // Os três começam juntos aos 30 s; o worker tem 2 conexões, então dois param no provedor e o outro espera a vez.
+    // Os três começam juntos (de 30 em 30 s; aqui, 3); o worker tem 2 conexões, então dois param no provedor e o outro espera a vez.
     await encerrarComOProvedorParado(isolado, url, "pix_simulador_cobranca, pix_simulador_pagamento, simulador_devolucao", 2);
     const r = await sql`SELECT
         (SELECT count(*)::int FROM pix_cobranca WHERE estado = 'aguardando' AND conferida_em IS NULL) AS pix,

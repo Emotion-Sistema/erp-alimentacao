@@ -28,7 +28,7 @@ import { criarAlerta } from "./avisos";
 import { CARGOS_AVISADOS_DA_TOLERANCIA, reais, type ExtratoDoFuncionario, type FormaDePagamento } from "./caixa-comum";
 import { extratoDoFuncionario } from "./caixa-funcionario";
 import { ErroDeRegra } from "./erros";
-import { alertarOperacaoAvulsa } from "./operacao";
+import { alertarRegistroInvalido } from "./operacao";
 import { ItensComErro } from "./itens-com-erro";
 import {
   DATA_MINIMA_DO_FATURAMENTO,
@@ -283,12 +283,7 @@ async function registrarFalha(db: Banco, evento: { id: string; sessaoId: number 
     const u = evento.sessaoId === null ? undefined : (await sql<{ unidade_id: number }>`SELECT unidade_id FROM caixa_sessao WHERE id = ${evento.sessaoId}`.execute(trx)).rows[0];
     // Número inválido ou de um caixa que não existe: sem loja para avisar, o alerta vai a quem cuida da operação.
     if (!u)
-      await alertarOperacaoAvulsa(trx, {
-        tipo: "operacao.evento_financeiro",
-        prioridade: "urgente",
-        texto: `Um fechamento de caixa conferido não entrou no financeiro: o registro interno ${evento.id} veio com dados inválidos. Chame o suporte.`,
-        dados: { eventoId: evento.id },
-      });
+      await alertarRegistroInvalido(trx, { tipo: "operacao.evento_financeiro", oQue: "Um fechamento de caixa conferido não entrou no financeiro", eventoId: evento.id });
     else
       await criarAlerta(trx, {
         unidadeId: u.unidade_id,

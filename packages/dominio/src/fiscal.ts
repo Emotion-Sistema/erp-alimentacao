@@ -61,7 +61,7 @@ import { respostaInvalida, type EmissorFiscal, type NotaParaEmitir, type Respost
 import { CARGOS, pode, type Cargo } from "./permissoes";
 import { nomesDasMesas, rotuloDoPedido } from "./producao-telas";
 import { exigir, type Ator } from "./sessao";
-import { alertarOperacaoAvulsa } from "./operacao";
+import { alertarRegistroInvalido } from "./operacao";
 
 export * from "./fiscal-comum";
 
@@ -699,12 +699,7 @@ async function registrarFalha(db: Banco, ev: EventoPego, erro: unknown): Promise
     // Só com o pedido e a unidade de verdade o alerta vai a quem cuida do fiscal na loja; senão, à operação.
     const p = (await sql<{ pedido: number; unidade: number }>`SELECT id AS pedido, unidade_id AS unidade FROM pedido WHERE id::text = ${ev.pedidoId} AND unidade_id::text = ${ev.unidadeId}`.execute(trx)).rows[0];
     if (!p) {
-      await alertarOperacaoAvulsa(trx, {
-        tipo: "operacao.evento_fiscal",
-        prioridade: "urgente",
-        texto: `Uma nota fiscal não foi criada: o registro interno ${ev.id} veio com dados inválidos. Chame o suporte.`,
-        dados: { eventoId: ev.id },
-      });
+      await alertarRegistroInvalido(trx, { tipo: "operacao.evento_fiscal", oQue: "Uma nota fiscal não foi criada", eventoId: ev.id });
       return true;
     }
     await criarAlerta(trx, {

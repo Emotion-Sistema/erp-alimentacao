@@ -13,6 +13,18 @@ export async function esperarAte(oQue: string, conferir: () => boolean | Promise
   }
 }
 
+/**
+ * Para juntar ao ambiente de `ligarWorker`: os temporizadores de 30 s do worker passam a 3 s, só no processo dele (os outros
+ * intervalos ficam), e cada `setInterval` do temporizador.ts vai ao registro com o intervalo PEDIDO.
+ */
+const troca = `const antes = globalThis.setInterval;
+  globalThis.setInterval = (fn, ms, ...resto) => {
+    if (!new Error().stack.includes("/src/temporizador.ts")) return antes(fn, ms, ...resto);
+    console.log(JSON.stringify({ nivel: "teste", mensagem: "intervalo", ms }));
+    return antes(fn, ms === 30000 ? 3000 : ms, ...resto);
+  };`;
+export const RELOGIO_RAPIDO = { NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(troca)}` };
+
 export async function ligarWorker(url: string, ambiente: Record<string, string> = {}) {
   const pasta = fileURLToPath(new URL("..", import.meta.url));
   const processo = spawn(process.execPath, ["--import", "tsx", "src/index.ts"], { cwd: pasta, env: { ...process.env, DATABASE_URL: url, ...ambiente }, stdio: ["ignore", "pipe", "pipe"] });

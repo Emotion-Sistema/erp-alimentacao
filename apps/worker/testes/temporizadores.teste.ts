@@ -7,7 +7,7 @@ import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import { bancoDeTeste, comBancoSoDoTeste } from "../../../packages/dominio/testes/apoio";
-import { esperarAte, ligarWorker } from "./apoio";
+import { esperarAte, ligarWorker, RELOGIO_RAPIDO } from "./apoio";
 
 const PAPEL = `erp_teste_sem_permissao_${randomBytes(4).toString("hex")}`;
 let db: Banco;
@@ -71,6 +71,25 @@ it("sem permissão no banco: cada tarefa registra o seu erro uma vez por minuto,
     }
   }));
 
+const [SEGUNDO, MINUTO, HORA] = [1_000, 60_000, 3_600_000];
+const INTERVALOS = {
+  vitrine: 15 * SEGUNDO,
+  lembreteDoGoogle: MINUTO,
+  financeiro: 10 * SEGUNDO,
+  pix: 30 * SEGUNDO,
+  pagamentoOnline: 30 * SEGUNDO,
+  conferenciaPedida: SEGUNDO,
+  devolucoes: 30 * SEGUNDO,
+  notasFiscais: 5 * SEGUNDO,
+  limpezaDaLoja: HORA,
+  tetoDoOrcamento: 10 * MINUTO,
+  codigosDaLoja: MINUTO,
+  totens: MINUTO,
+  avisosNoCelular: 5 * SEGUNDO,
+  ofertasDoClube: 5 * SEGUNDO,
+  tarefasDoClube: HORA,
+};
+
 it("dinheiro: financeiro, Pix, pagamento online, conferência pedida, devolução e nota rodam com o provedor do ambiente e registram o resultado", { timeout: 150_000 }, () =>
   comBancoSoDoTeste(db, "dinheiro", async (isolado, url) => {
     // Um item para cada fila, gravado direto. Nenhum tem pagamento de verdade no banco simulado: cada um termina sem dinheiro.
@@ -96,8 +115,10 @@ it("dinheiro: financeiro, Pix, pagamento online, conferência pedida, devoluçã
           (900005, 900005, 'cartao', 'simulador_cartao', 1000, 'aguardando', 'TX5', NULL, now() - interval '2 hours', now() - interval '1 hour')`.execute(trx);
       await sql`INSERT INTO loja_estorno (loja_pagamento_id, provedor, forma, id_pagamento, valor_centavos) VALUES (900003, 'simulador', 'pix', 'PAG3', 1000)`.execute(trx);
     });
-    const worker = await ligarWorker(url, { ERP_PIX_PROVEDOR: "simulador", ERP_FISCAL_PROVEDOR: "simulador", ERP_CARTAO_PROVEDOR: "simulador" });
+    const worker = await ligarWorker(url, { ERP_PIX_PROVEDOR: "simulador", ERP_FISCAL_PROVEDOR: "simulador", ERP_CARTAO_PROVEDOR: "simulador", ...RELOGIO_RAPIDO });
     try {
+      // De quanto em quanto tempo cada tarefa roda, na ordem do index.ts.
+      expect(worker.linhas.filter((l) => l.mensagem === "intervalo").map((l) => l.ms)).toEqual(Object.values(INTERVALOS));
       const PEDIDA = "conferência pedida de um provedor que este worker não tem: limpa sem consultar (a conferência normal não a confirma)";
       const esperadas = [
         { nivel: "erro", mensagem: "fechamentos lançados no financeiro", lancados: 0, falhas: 1, desistidos: 0 },
