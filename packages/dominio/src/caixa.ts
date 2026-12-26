@@ -660,6 +660,22 @@ export async function decidirConferencia(trx: Banco, sessaoId: number): Promise<
  * Fecha o caixa às cegas: o operador informa o dinheiro contado e o que fica de troco (cédula por
  * cédula, nunca mais do que contou). A resposta não diz o esperado nem a diferença (E18).
  */
+/**
+ * As comandas abertas da loja que o último caixa a fechar avisa ao gerente: as do salão e do balcão já enviadas e sem fim,
+ * dos últimos 2 dias. O pedido do totem (pago antes, pelo provedor; decisão 0066) não é comanda do caixa e não conta.
+ */
+export async function comandasAbertasNoFechamento(trx: Banco, unidadeId: number): Promise<number> {
+  return Number(
+    (
+      await sql<{ n: string }>`SELECT count(*)::text AS n FROM pedido p WHERE p.unidade_id = ${unidadeId} AND p.canal = 'loja'
+        AND p.aberto_em > clock_timestamp() - interval '2 days'
+        AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)
+        AND NOT EXISTS (SELECT 1 FROM loja_pedido o WHERE o.pedido_id = p.id)
+        AND EXISTS (SELECT 1 FROM pedido_rodada r WHERE r.pedido_id = p.id AND r.estado = 'enviada')`.execute(trx)
+    ).rows[0]!.n,
+  );
+}
+
 export async function fecharCaixa(db: Banco, ator: Ator | null, dados: unknown): Promise<{ sessaoId: number; pixCancelados: number }> {
   const quem = await daUnidade(db, ator, "caixa.operar");
   const d = validar(esquemaFechar, dados);
@@ -741,14 +757,7 @@ export async function fecharCaixa(db: Banco, ator: Ator | null, dados: unknown):
     // Último caixa da loja fechou com comandas abertas: o gerente fica sabendo (não impede o fechamento).
     const outros = await sql`SELECT 1 FROM caixa_sessao WHERE unidade_id = ${quem.unidadeId} AND fechada_em IS NULL`.execute(trx);
     if (!outros.rows.length) {
-      const abertas = Number(
-        (
-          await sql<{ n: string }>`SELECT count(*)::text AS n FROM pedido p WHERE p.unidade_id = ${quem.unidadeId} AND p.canal = 'loja'
-            AND p.aberto_em > clock_timestamp() - interval '2 days'
-            AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)
-            AND EXISTS (SELECT 1 FROM pedido_rodada r WHERE r.pedido_id = p.id AND r.estado = 'enviada')`.execute(trx)
-        ).rows[0]!.n,
-      );
+      const abertas = await comandasAbertasNoFechamento(trx, quem.unidadeId);
       if (abertas > 0)
         await criarAlerta(trx, {
           unidadeId: quem.unidadeId,

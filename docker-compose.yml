@@ -9,7 +9,8 @@ services:
       POSTGRES_PASSWORD: erp
       POSTGRES_DB: erp
     ports:
-      - "5432:5432"
+      # Só nesta máquina (127.0.0.1): o usuário erp/erp é de desenvolvimento e não pode ficar aberto à rede (Portão 3, B10).
+      - "127.0.0.1:5432:5432"
     volumes:
       - banco-dados:/var/lib/postgresql/data
       - ./infra/banco-inicial.sql:/docker-entrypoint-initdb.d/banco-inicial.sql:ro

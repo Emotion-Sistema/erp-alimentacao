@@ -14,7 +14,7 @@ import {
   situacaoDoCaixa, tratarAvisoPix, tratarPagamentoPix, cancelarCobrancaPix, conferirPixAntesDeFechar, AVISO_SEM_RESPOSTA_DO_BANCO,
   type Ator, type ProvedorPix,
 } from "../src/index";
-import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
+import { atorDoCargo, bancoDeTeste, prepararDados, TODA_A_FILA } from "./apoio";
 
 const SEG = "segredo-ficticio-revisor";
 let db: Banco; let bancos: Banco[] = [];
@@ -126,7 +126,7 @@ describe("Pix: concorrência e entradas estranhas", () => {
     const pid = await pedido(888);
     const c = await gerarCobrancaPix(db, caixa, { pedidoId: pid, chave: ch() }, prov);
     const pago = await prov.pagar(await txid(c.id));
-    const o = { intervaloSegundos: 0, esperaInicialSegundos: 0, porVolta: 1000 };
+    const o = { intervaloSegundos: 0, esperaInicialSegundos: 0, porVolta: TODA_A_FILA };
     const r = await Promise.all([conferirCobrancasPix(bancos[0]!, prov, o), conferirCobrancasPix(bancos[1]!, prov, o), tratarAvisoPix(bancos[2]!, prov, pago.aviso)]);
     expect(r[0].falhas + r[1].falhas).toBe(0);
     expect(await pagamentos(pid)).toHaveLength(1);
@@ -190,13 +190,13 @@ describe("Pix: concorrência e entradas estranhas", () => {
     expect(await conferirPixAntesDeFechar(db, cx, fora, { esperaDoProvedorMs: 100 })).toEqual({ pagos: 0, esperando: 1, semResposta: 1 });
     expect((await fecharCaixa(db, cx, { contado: {}, deixado: {}, chave: ch() })).pixCancelados).toBe(1);
     // O banco volta; o worker roda várias vezes.
-    for (let i = 0; i < 3; i++) await conferirCobrancasPix(db, prov, { intervaloSegundos: 0, esperaInicialSegundos: 0, porVolta: 1000 });
+    for (let i = 0; i < 3; i++) await conferirCobrancasPix(db, prov, { intervaloSegundos: 0, esperaInicialSegundos: 0, porVolta: TODA_A_FILA });
     const alertas = (await sql<{ texto: string }>`SELECT texto FROM aviso WHERE tipo = 'caixa.pix' AND (dados ->> 'cobrancaId')::int = ${c.id}`.execute(db)).rows;
     expect(alertas).toHaveLength(1);
     expect(alertas[0]!.texto).toContain("o caixa de quem gerou foi fechado antes de o banco confirmar");
     expect(await pagamentos(pid)).toHaveLength(0);
     // Depois de tratado, a encerrada sai da conferência.
-    const r = await conferirCobrancasPix(db, prov, { intervaloSegundos: 0, esperaInicialSegundos: 0, porVolta: 1000 });
+    const r = await conferirCobrancasPix(db, prov, { intervaloSegundos: 0, esperaInicialSegundos: 0, porVolta: TODA_A_FILA });
     expect(r.alertas).toBe(0);
   });
 
@@ -216,7 +216,7 @@ describe("Pix: concorrência e entradas estranhas", () => {
     const b = await gerarCobrancaPix(db, caixa, { pedidoId: p2, chave: ch() }, fora, { esperaDoProvedorMs: 2000 });
     expect(b).toMatchObject({ estado: "aguardando", aviso: AVISO_SEM_RESPOSTA_DO_BANCO });
     expect(b.id).not.toBe(a.id);
-    await conferirCobrancasPix(db, prov, { intervaloSegundos: 0, esperaInicialSegundos: 0, porVolta: 1000 });
+    await conferirCobrancasPix(db, prov, { intervaloSegundos: 0, esperaInicialSegundos: 0, porVolta: TODA_A_FILA });
     for (const id of [c1.id, a.id])
       expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = 'caixa.pix' AND (dados ->> 'cobrancaId')::int = ${id}`.execute(db)).rows[0]!.n, `cobrança ${id}`).toBe(1);
     expect(await pagamentos(p1)).toHaveLength(0);

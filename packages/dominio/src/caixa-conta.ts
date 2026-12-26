@@ -524,6 +524,8 @@ export async function painelDeContas(db: Banco, ator: Ator | null): Promise<Cont
       WHERE p.unidade_id = ${quem.unidadeId} AND p.canal = 'loja'
         AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)
         AND EXISTS (SELECT 1 FROM pedido_rodada r WHERE r.pedido_id = p.id AND r.estado = 'enviada')
+        -- O pedido do totem (canal loja, decisão 0066) é pago antes, pelo provedor: o caixa não o recebe, como o online.
+        AND NOT EXISTS (SELECT 1 FROM loja_pedido o WHERE o.pedido_id = p.id)
       ORDER BY p.id LIMIT 300`.execute(db)
   ).rows;
   const saida: ContaNoPainel[] = [];
