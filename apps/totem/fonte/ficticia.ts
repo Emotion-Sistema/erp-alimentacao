@@ -14,6 +14,9 @@
  * `appvence` (ninguém aponta a câmera: o QR vence em 2 min), `semclube` (a conta não é do Clube: sem pontos) e
  * `celularsai` (a pessoa toca "Desconectar" no celular 20 s depois de conectar) e `qrperdido` (o celular conecta, mas a tela
  * não fica sabendo: para ver o totem assumir a conta quando pede outro QR, B4 da revisão do PR 442).
+ * O desconto e a troca (PR T3b parte 2b): com a conta de exemplo confirmada e do Clube, o desconto do Clube (5% no app) e um
+ * prêmio de exemplo ("Café coado do Clube", 100 pontos). "Confirmar no celular" mostra os números 47, e o celular de exemplo
+ * "confirma" sozinho 6 segundos depois (como o QR).
  */
 import {
   CATEGORIAS_FICTICIAS,
@@ -28,7 +31,10 @@ import {
   type ProdutoFicticio,
 } from "./dados-ficticios";
 import type {
+  BeneficiosDaConta,
   CardapioDoTotem,
+  ConfirmacaoNoTotem,
+  EstadoDaConfirmacao,
   ContaNoTotem,
   CobrancaPix,
   Descanso,
@@ -98,8 +104,12 @@ const QUINZE_MIN_MS = 15 * 60 * 1000;
 /** H11: o QR da conta vale 2 minutos. */
 const QR_VALE_MS = 2 * 60 * 1000;
 const CELULAR_SAI_MS = 20_000;
+/** PR T3b parte 2b: o celular de exemplo digita os 2 números 6 segundos depois de o totem pedir. */
+const CONFIRMA_EM_MS = 6_000;
 /** A pessoa de exemplo (protótipo): só o primeiro nome e os pontos (H15). */
 const CONTA_DE_EXEMPLO: ContaNoTotem = { primeiroNome: "Ana", pontos: 320 };
+/** O prêmio de exemplo (PR T3b parte 2b). */
+const PREMIO_DE_EXEMPLO = { premioId: 1, nome: "Café coado do Clube", pontos: 100, valorCentavos: 700, disponivel: true, motivo: null };
 
 /**
  * Só na fonte fictícia, para os testes de tela conferirem POR QUE a tela desconectou (H16): cada pedido de desconectar, na
@@ -122,6 +132,9 @@ export function criarFonteFicticia(o: OpcoesDaFonteFicticia = {}): FonteDoTotem 
   let qr: { id: string; criadoEm: number } | null = null;
   let conectada: { em: number; confirmada: boolean } | null = null;
   let fimDaConta: "vencido" | "desconectado" | null = null;
+  let confirmacoes = 0;
+  let confirmacao: { id: string; em: number; chave: string } | null = null;
+  const chaveDoPedido = (p: PedidoDoTotem) => JSON.stringify([p.itens, p.premios ?? []]);
   const segundosAteConectar = o.segundosAteConectar ?? 6;
   const registro: RegistroDaFonteFicticia = { desconexoes: [] };
   globalThis.__totemFicticio = registro;
@@ -173,17 +186,39 @@ export function criarFonteFicticia(o: OpcoesDaFonteFicticia = {}): FonteDoTotem 
       const detalhe = [...nomes, ...it.sem.map((s) => `sem ${s.toLowerCase()}`), ...(it.observacao ? [`“${it.observacao}”`] : [])].join(" · ");
       return { nome: p.nome, detalhe, foto: p.foto ? FOTO(p.foto) : null, quantidade: it.quantidade, totalCentavos: (base + extra) * it.quantidade, aVenda: produto(p, turno).situacao === "a_venda" };
     });
-    const totalCentavos = linhas.reduce((s, l) => s + l.totalCentavos, 0);
+    const subtotalCentavos = linhas.reduce((s, l) => s + l.totalCentavos, 0);
     const quantidadeDeItens = linhas.reduce((s, l) => s + l.quantidade, 0);
+    // O desconto e a troca de exemplo (PR T3b parte 2b): só com a conta confirmada e do Clube; entram com a confirmação.
+    const doClube = !!conectada?.confirmada && !o.semClube;
+    const premios = doClube ? (pedido.premios ?? []).map(() => ({ ...PREMIO_DE_EXEMPLO })) : [];
+    const desconto = doClube && subtotalCentavos > 0 ? { texto: "Clube E-MOTION (5% no app)", centavos: Math.floor((subtotalCentavos * 5) / 100) } : null;
+    const autorizada = doClube && !!pedido.autorizacaoId && pedido.autorizacaoId === confirmacao?.id && confirmacao.chave === chaveDoPedido(pedido) && agora() - confirmacao.em >= CONFIRMA_EM_MS;
+    const descontoCentavos = autorizada && desconto ? desconto.centavos : 0;
+    const totalCentavos = subtotalCentavos - descontoCentavos;
+    const beneficios: BeneficiosDaConta | null = conectada?.confirmada
+      ? {
+          desconto,
+          premios,
+          disponiveis: doClube ? [{ ...PREMIO_DE_EXEMPLO }] : [],
+          saldo: doClube ? CONTA_DE_EXEMPLO.pontos : null,
+          resgatePontos: premios.reduce((t, p) => t + p.pontos, 0),
+          autorizada,
+          precisaConfirmar: (!!desconto || premios.length > 0) && !autorizada,
+        }
+      : null;
+    const avisos = premios.length && !autorizada ? ["Para trocar pontos, confirme no seu celular (ou tire o prêmio do pedido)."] : [];
     return {
       linhas: linhas.map(({ aVenda: _aVenda, ...l }) => l),
-      avisos: [],
+      avisos,
       totalCentavos,
-      quantidadeDeItens,
+      quantidadeDeItens: quantidadeDeItens + premios.length,
       previsao: previsao(),
-      podePagar: quantidadeDeItens > 0 && linhas.every((l) => l.aVenda),
+      podePagar: quantidadeDeItens > 0 && linhas.every((l) => l.aVenda) && avisos.length === 0,
       // A conta de exemplo (H14): 1 ponto por real inteiro, só confirmada e do Clube.
       pontos: conectada?.confirmada ? (o.semClube ? 0 : Math.floor(totalCentavos / 100)) : null,
+      subtotalCentavos,
+      descontoCentavos,
+      beneficios,
     };
   }
 
@@ -325,6 +360,20 @@ export function criarFonteFicticia(o: OpcoesDaFonteFicticia = {}): FonteDoTotem 
     async confirmarConta(): Promise<SituacaoDaConta> {
       if (conectada) conectada.confirmada = true;
       return this.situacaoDaConta(null);
+    },
+
+    async pedirConfirmacao(pedido: PedidoDoTotem): Promise<ConfirmacaoNoTotem> {
+      const r = revisarAgora({ ...pedido, autorizacaoId: null });
+      if (!r.beneficios || !r.beneficios.precisaConfirmar) throw new Error("Este pedido não tem desconto nem troca de pontos para confirmar.");
+      confirmacoes += 1;
+      confirmacao = { id: `confirmacao-${confirmacoes}`, em: agora(), chave: chaveDoPedido(pedido) };
+      return { autorizacaoId: confirmacao.id, digitos: "47", venceEm: new Date(agora() + 10 * 60_000).toISOString(), totalCentavos: r.subtotalCentavos - (r.beneficios.desconto?.centavos ?? 0) };
+    },
+
+    async situacaoDaConfirmacao(autorizacaoId: string): Promise<EstadoDaConfirmacao> {
+      if (!confirmacao || confirmacao.id !== autorizacaoId) return "encerrada";
+      if (!conectada?.confirmada) return "encerrada";
+      return agora() - confirmacao.em >= CONFIRMA_EM_MS ? "autorizada" : "aguardando";
     },
 
     async desconectarConta(motivo: MotivoParaDesconectar): Promise<void> {

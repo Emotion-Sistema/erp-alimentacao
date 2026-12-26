@@ -20,8 +20,10 @@ import type {
 } from "../fonte/tipos";
 import {
   Contexto,
+  PREMIOS_POR_PEDIDO,
   type Acessibilidade,
   type CartaoDoApp,
+  type ConfirmacaoNaTela,
   type ContextoDoTotem,
   type Janela,
   type LinhaDoCarrinho,
@@ -58,6 +60,8 @@ const CONSULTA_DO_PAGAMENTO_MS = 2_000;
  * pode desconectar, o totem pode ser revogado). */
 const CONSULTA_DO_QR_MS = 2_000;
 const VIGIA_DA_CONTA_MS = 5_000;
+/** PR T3b parte 2b: enquanto a tela mostra os 2 números, pergunta se o celular já confirmou. */
+const VIGIA_DA_CONFIRMACAO_MS = 2_000;
 const QR_FECHADO: CartaoDoApp = { estado: "fechado" };
 const ACESS_DESLIGADA: Acessibilidade = { letra: false, contraste: false, alcance: false };
 
@@ -101,6 +105,9 @@ export function Totem() {
   const [cartaoDoApp, setCartaoDoApp] = useState<CartaoDoApp>(QR_FECHADO);
   /** H78: a conta que chegou pelo QR e espera o "Sou eu" (só o primeiro nome). Até lá, não vale. */
   const [porConfirmar, setPorConfirmar] = useState<string | null>(null);
+  /** PR T3b parte 2b: os prêmios do Clube escolhidos e a confirmação no celular (os 2 números na tela). */
+  const [premios, setPremios] = useState<number[]>([]);
+  const [confirmacao, setConfirmacao] = useState<ConfirmacaoNaTela | null>(null);
   const chave = useRef(0);
   const cobrancaRef = useRef<CobrancaPix | null>(null);
   cobrancaRef.current = cobranca;
@@ -155,6 +162,8 @@ export function Totem() {
     setDevolucao(null);
     setJanela(null);
     setErro("");
+    setPremios([]);
+    setConfirmacao(null);
   }, []);
 
   /**
@@ -170,6 +179,9 @@ export function Totem() {
       setConta(null);
       setPorConfirmar(null);
       setCartaoDoApp(QR_FECHADO);
+      // Sem a conta, nada de desconto nem troca (PR T3b parte 2b).
+      setPremios([]);
+      setConfirmacao(null);
       if (havia && fonte) void fonte.desconectarConta(motivo).catch(() => undefined);
     },
     [fonte],
@@ -219,9 +231,37 @@ export function Totem() {
       itens: carrinho.map(({ chave: _c, ...it }) => it),
       // H90: a mesa só vai no Comer aqui.
       mesa: modo === "aqui" ? mesa : null,
+      // PR T3b parte 2b: os prêmios e, só depois de confirmada no celular, a confirmação.
+      premios,
+      autorizacaoId: confirmacao?.estado === "autorizada" ? confirmacao.autorizacaoId : null,
     }),
-    [modo, nome, talheres, carrinho, mesa],
+    [modo, nome, talheres, carrinho, mesa, premios, confirmacao],
   );
+  // O pedido mudou (itens, modo, prêmios) depois de pedir a confirmação: ela não vale mais (o valor é outro); pede de novo.
+  const pedidoDaConfirmacao = JSON.stringify([modo, carrinho.map(({ chave: _c, ...it }) => it), premios]);
+  const pedidoDaConfirmacaoRef = useRef(pedidoDaConfirmacao);
+  useEffect(() => {
+    if (pedidoDaConfirmacaoRef.current !== pedidoDaConfirmacao) setConfirmacao(null);
+    pedidoDaConfirmacaoRef.current = pedidoDaConfirmacao;
+  }, [pedidoDaConfirmacao]);
+  // Esperando o celular: pergunta a cada 2 s. Autorizada: o pedido revisa de novo com ela (o total cai). Vencida ou encerrada
+  // (3 números errados, a conta saiu): a tela avisa e oferece pedir de novo.
+  const esperandoCelular = confirmacao?.estado === "aguardando" ? confirmacao.autorizacaoId : null;
+  useEffect(() => {
+    if (!fonte || !esperandoCelular) return;
+    const id = window.setInterval(() => {
+      fonte
+        .situacaoDaConfirmacao(esperandoCelular)
+        .then((estado) => {
+          if (estado === "aguardando") return;
+          setConfirmacao((c) => (c && c.autorizacaoId === esperandoCelular ? (estado === "autorizada" ? { ...c, estado } : null) : c));
+          if (estado === "autorizada") setToast("Confirmado no seu celular");
+          else setToast("A confirmação não vale mais. Toque em Confirmar no celular de novo.");
+        })
+        .catch(() => undefined);
+    }, VIGIA_DA_CONFIRMACAO_MS);
+    return () => window.clearInterval(id);
+  }, [fonte, esperandoCelular]);
   // A conta que entra ou sai muda os pontos do pedido (PR T3b parte 2a): revisa de novo.
   const temConta = conta !== null;
   useEffect(() => {
@@ -496,6 +536,8 @@ export function Totem() {
         setPedidoPago(revisao);
         setTela("pix");
       } catch (e) {
+        // A confirmação do celular não vale mais (o pedido mudou, venceu, já foi usada): a tela esquece e oferece pedir de novo.
+        if (e instanceof Error && /Confirmar no celular/.test(e.message)) setConfirmacao(null);
         setErro(e instanceof Error ? e.message : "Não deu para gerar o Pix agora. Tente de novo ou pague no caixa.");
       }
     },
@@ -571,6 +613,18 @@ export function Totem() {
         .catch(() => undefined);
     },
     fecharQrDaConta: () => desconectar("cancelar"),
+    premios,
+    alternarPremio: (premioId) =>
+      setPremios((p) => (p.includes(premioId) ? p.filter((x) => x !== premioId) : p.length >= PREMIOS_POR_PEDIDO ? p : [...p, premioId])),
+    confirmacao,
+    pedirConfirmacao: () => {
+      setErro("");
+      fonte
+        .pedirConfirmacao({ ...pedido, autorizacaoId: null })
+        .then((c) => setConfirmacao({ ...c, estado: "aguardando" }))
+        .catch((e) => setErro(e instanceof Error ? e.message : "Não deu para pedir a confirmação agora. Tente de novo."));
+    },
+    cancelarConfirmacao: () => setConfirmacao(null),
     sairDaConta: () => {
       desconectar("sair");
       setJanela(null);

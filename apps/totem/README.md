@@ -123,7 +123,18 @@ A desconexão ao pagar fica com a tela (ao ver "pago"), numa chamada separada: a
 
 **Pontos (parte 2a, H100 a H109)**: com a conta confirmada, o "Revisar" devolve `conta: { pontos }` (a tela mostra "Você ganha N
 pontos quando o pedido for pago") e o "Pagar" manda `comConta` (o que a tela mostra; tem de bater com o servidor, H102). Os pontos
-ficam gravados no pedido e entram na conta só no Pago com o pedido na cozinha (uma vez). O desconto vem na parte 2b.
+ficam gravados no pedido e entram na conta só no Pago com o pedido na cozinha (uma vez).
+
+**Desconto e troca de pontos (parte 2b, migração 0142, H113 a H124)**: com a conta confirmada, o "Revisar" devolve também o
+desconto que a conta tem direito (o maior entre funcionário e Clube; em serviço, sem o Clube; o texto da tela nunca diz
+"funcionário"), os prêmios para trocar e os escolhidos (`premios` no corpo, até 3). Nada disso entra no total sem a **confirmação
+no celular**: a tecla "Confirmar no celular" chama `POST /api/totem/conta/confirmacao` (o corpo é o pedido; o servidor recalcula e
+o banco sorteia **2 números**, que a tela mostra); a pessoa abre a página `/totem` da loja no celular dela, vê o que vai ser usado e
+digita os 2 números; a tela pergunta `GET /api/totem/conta/confirmacao/<id>` a cada 2 s. Autorizada, o "Revisar" e o "Pagar" levam
+`autorizacaoId` e o total cai. Vale 10 minutos, uma vez, para aquela conexão e aqueles valores (o pedido que muda pede de novo);
+3 números errados encerram. O banco confere tudo de novo no "Pagar" (a mesma conexão, autorizada, no prazo, uso único, os mesmos
+valores) e nunca confia no `totem_id` que o servidor do totem diz para isso. Os pontos da troca saem uma vez no "Pagar" e voltam
+se o Pix vencer, falhar ou for cancelado.
 
 ## Mesa no Comer aqui (H90 a H95, adendo de 26/12/2026 da 0066)
 Ao tocar "Comer aqui": **"Em qual mesa você está?"** (grade de números grandes e, no fim, **"Bancada"**, H97; um toque escolhe e

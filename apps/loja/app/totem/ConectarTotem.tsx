@@ -5,6 +5,9 @@
  * página lê o código (depois do "#"), guarda por 2 minutos só nesta aba (para voltar depois de entrar na conta) e tira o
  * código do endereço. Logada, vê "Conectar ao Totem X?" com o próprio primeiro nome e confirma. O totem recebe só o primeiro
  * nome e os pontos. Depois: "Desconectar do totem" aqui mesmo.
+ * PR T3b parte 2b (H113): com a conta conectada, quando o totem pede para usar o desconto ou trocar pontos, esta página mostra
+ * o que vai ser usado (o tipo de verdade do desconto, o valor, o total e os prêmios) e pede os 2 números que aparecem na tela do
+ * totem. Sem os 2 números, nada é usado. A página pergunta ao servidor a cada 3 segundos enquanto está conectada.
  */
 import { useCallback, useEffect, useState } from "react";
 import { chamar } from "../entrar/chamar";
@@ -16,6 +19,21 @@ const FORMATO = /^[A-Za-z0-9_-]{43}$/;
 type Situacao = { conta: { nome?: string } | null; entrarDisponivel: boolean };
 type Previa = { totem: { ref: string; nome: string }; primeiroNome: string };
 type Conexao = { totem: { nome: string }; desde: string; confirmada: boolean } | null;
+type Confirmacao = {
+  ref: string;
+  totem: { nome: string };
+  desconto: { tipo: "funcionario" | "clube"; texto: string; centavos: number } | null;
+  subtotalCentavos: number;
+  totalCentavos: number;
+  premios: string[];
+  resgatePontos: number;
+  venceEm: string;
+  autorizada: boolean;
+  tentativasRestantes: number;
+} | null;
+
+const reais = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const VER_A_CADA_MS = 3_000;
 
 /** O código do endereço (e tira do endereço) ou o guardado nesta aba há menos de 2 minutos. */
 function lerCodigo(): string | null {
@@ -49,14 +67,26 @@ export function ConectarTotem() {
   const [situacao, setSituacao] = useState<Situacao | null>(null);
   const [previa, setPrevia] = useState<Previa | null>(null);
   const [conexao, setConexao] = useState<Conexao>(null);
+  const [confirmacao, setConfirmacao] = useState<Confirmacao>(null);
+  const [digitos, setDigitos] = useState("");
   const [erro, setErro] = useState("");
   const [ok, setOk] = useState("");
   const [ocupado, setOcupado] = useState(false);
 
   const verConexao = useCallback(async () => {
-    const r = await chamar<{ conexao: Conexao }>("/api/loja/conta/totem-ver", {});
-    if (r.ok && r.dados) setConexao(r.dados.conexao);
+    const r = await chamar<{ conexao: Conexao; confirmacao: Confirmacao }>("/api/loja/conta/totem-ver", {});
+    if (r.ok && r.dados) {
+      setConexao(r.dados.conexao);
+      setConfirmacao(r.dados.confirmacao ?? null);
+    }
   }, []);
+
+  // Conectada: pergunta de novo a cada 3 s (o "Sou eu" no totem e a confirmação que o totem pedir).
+  useEffect(() => {
+    if (!conexao) return;
+    const id = window.setInterval(() => void verConexao(), VER_A_CADA_MS);
+    return () => window.clearInterval(id);
+  }, [conexao, verConexao]);
 
   useEffect(() => {
     const c = lerCodigo();
@@ -88,6 +118,21 @@ export function ConectarTotem() {
     setPrevia(null);
     if (!r.ok || !r.dados) return setErro(r.mensagem);
     setOk(`Quase lá: no ${r.dados.totem.nome}, toque em "Sou eu" para confirmar. Depois, escolha onde vai comer.`);
+    await verConexao();
+  }
+
+  async function usar() {
+    if (!confirmacao) return;
+    setOcupado(true);
+    setErro("");
+    const r = await chamar<{ autorizada: true }>("/api/loja/conta/totem-autorizar", { ref: confirmacao.ref, digitos: digitos.trim() });
+    setOcupado(false);
+    setDigitos("");
+    if (!r.ok) {
+      setErro(r.mensagem);
+      return verConexao();
+    }
+    setOk(`Pronto: confirmado. Volte ao ${confirmacao.totem.nome} e toque em Continuar.`);
     await verConexao();
   }
 
@@ -158,6 +203,47 @@ export function ConectarTotem() {
           <h2>Conectado ao {conexao.totem.nome}</h2>
           {!conexao.confirmada && <p className="lo-ok">Falta confirmar no totem: toque em &ldquo;Sou eu&rdquo;.</p>}
           <p>O totem mostra só seu primeiro nome e seus pontos. Ele desconecta sozinho ao pagar, ao cancelar ou depois de 90 segundos sem toque.</p>
+          {confirmacao && !confirmacao.autorizada && (
+            <div className="lo-cartao" aria-label="Confirmar no celular" data-testid="confirmar-no-celular">
+              <h3>O {confirmacao.totem.nome} pede para usar:</h3>
+              <ul>
+                {confirmacao.desconto && (
+                  <li>
+                    {confirmacao.desconto.texto}: <b>−{reais(confirmacao.desconto.centavos)}</b>
+                  </li>
+                )}
+                {confirmacao.premios.map((p, i) => (
+                  <li key={`${p}-${i}`}>Troca de pontos: {p}</li>
+                ))}
+                {confirmacao.resgatePontos > 0 && <li>Saem {confirmacao.resgatePontos} pontos da sua conta.</li>}
+              </ul>
+              <p>
+                Pedido de {reais(confirmacao.subtotalCentavos)}: você paga <b>{reais(confirmacao.totalCentavos)}</b>.
+              </p>
+              <p className="lo-aviso-forte" role="note">
+                Só confirme se você está na frente do totem agora.
+              </p>
+              <label>
+                Digite os 2 números que aparecem na tela do totem
+                <input
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="[0-9]{2}"
+                  maxLength={2}
+                  value={digitos}
+                  onChange={(e) => setDigitos(e.target.value.replace(/[^0-9]/g, "").slice(0, 2))}
+                  aria-describedby="tentativas-do-totem"
+                />
+              </label>
+              <p id="tentativas-do-totem" className="lo-suave">
+                {confirmacao.tentativasRestantes === 1 ? "Resta 1 tentativa." : `Restam ${confirmacao.tentativasRestantes} tentativas.`}
+              </p>
+              <button type="button" className="lo-botao lo-botao--largo" onClick={usar} disabled={ocupado || digitos.length !== 2}>
+                Usar
+              </button>
+            </div>
+          )}
+          {confirmacao?.autorizada && <p className="lo-ok">Confirmado no celular. No totem, toque em Continuar para pagar.</p>}
           <button type="button" className="lo-botao lo-botao--secundario lo-botao--largo" onClick={desconectar} disabled={ocupado}>
             Desconectar do totem
           </button>

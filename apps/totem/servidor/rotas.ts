@@ -24,9 +24,11 @@ import {
   hashToken,
   pagarNoTotem,
   parearTotem,
+  pedirConfirmacaoNoTotem,
   provedorPixDoAmbiente,
   qrDaContaNoTotem,
   revisarNoTotem,
+  situacaoDaConfirmacaoNoTotem,
   situacaoDaContaNoTotem,
   situacaoNoTotem,
   type ProvedorPix,
@@ -70,6 +72,10 @@ export const LIMITES = {
   conta: { porChave: 60, todos: 12_000 },
   contaConfirmar: { porChave: 20, todos: 2_400 },
   contaSair: { porChave: 30, todos: 3_600 },
+  // O desconto e a troca (PR T3b parte 2b): pedir a confirmação no celular é um toque raro; a situação, a cada 2 s enquanto a
+  // tela mostra os 2 dígitos (30 por minuto, com folga).
+  contaConfirmacao: { porChave: 20, todos: 2_400 },
+  contaConfirmacaoSituacao: { porChave: 60, todos: 12_000 },
 } satisfies Record<string, { porChave: number; todos: number }>;
 type Rota = keyof typeof LIMITES;
 const limites = new Map<Rota, { porChave: LimitePorMinuto; todos: LimitePorMinuto }>();
@@ -289,6 +295,33 @@ export async function contaSair(req: Request): Promise<Response> {
     const db = banco();
     await doTotem(req, db, "contaSair");
     return json(await desconectarContaDoTotem(db, tokenDoTotem(req), await corpoJson(req, 256), { ip: ipDe(req) }));
+  } catch (e) {
+    return respostaDeErro(e);
+  }
+}
+
+/**
+ * POST /api/totem/conta/confirmacao (PR T3b parte 2b): "Confirmar no celular". O corpo é o pedido (modo, itens, prêmios); o
+ * servidor recalcula o desconto e os prêmios e o banco sorteia os 2 dígitos, que a tela mostra para a pessoa digitar no celular
+ * dela. Responde { autorizacaoId, digitos, venceEm, descontoCentavos, resgatePontos, totalCentavos }.
+ */
+export async function contaConfirmacao(req: Request): Promise<Response> {
+  try {
+    conferirOrigem(req);
+    const db = banco();
+    const totem = await doTotem(req, db, "contaConfirmacao");
+    return json(await pedirConfirmacaoNoTotem(db, totem, await corpoJson(req, CORPO_MAXIMO), { pix: obterPix(db) }));
+  } catch (e) {
+    return respostaDeErro(e);
+  }
+}
+
+/** GET /api/totem/conta/confirmacao/[id]: aguardando, autorizada (no celular), usada, vencida, encerrada ou nao_existe. Só lê. */
+export async function contaConfirmacaoSituacao(req: Request, id: string): Promise<Response> {
+  try {
+    const db = banco();
+    const totem = await doTotem(req, db, "contaConfirmacaoSituacao");
+    return json(await situacaoDaConfirmacaoNoTotem(db, totem, /^[1-9][0-9]{0,17}$/.test(id) ? id : "0"));
   } catch (e) {
     return respostaDeErro(e);
   }

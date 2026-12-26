@@ -9,17 +9,22 @@
  *     funcionário (papel `erp_totem`), lê as mesmas entradas pela função estreita do banco `totem_conta_entradas`
  *     (`entradasDaContaNoTotem`, em totem-conta.ts), que só responde para a conexão aberta e confirmada daquele totem. O teste
  *     "as duas leituras dão o mesmo" (totem-conta-pontos.teste.ts) compara as duas, e as duas com `descontoDaConta`.
- * A loja online ainda usa `descontoDaConta` (cliente-conta.ts), que faz a mesma escolha por dentro; trocar o miolo dela por
- * `escolherDescontoDaConta` é o próximo passo (fora deste PR, que não mexe em cliente-conta.ts). O teste garante que as duas
- * escolhem igual enquanto isso.
+ * A loja online usa `descontoDaConta` (cliente-conta.ts), que desde o PR T3b parte 2b (H107) só lê (as entradas e os convênios)
+ * e chama `escolherDescontoDaConta`; o totem chama a mesma escolha com as entradas da função do banco (sem convênio nem presente).
  */
 import { sql, type Banco } from "@erp/banco";
 import { porcentoDoFuncionario } from "./caixa-conta";
-import { CLUBE_FICA_COM_O_CONVENIO, DESCONTO_DE_FUNCIONARIO_NAO_VALE } from "./cliente-conta";
 import { descontoDoClube, pontosDoPagamento, textoDoPercentual, type HorarioDoDesconto } from "./clube-comum";
 import { avisoDoClube } from "./clube-membro";
 import { PRESENTE_FICA_GUARDADO, textoDoDescontoDoPresente, type PresenteNoPedido } from "./clube-presentes";
 import { parteEmCentavos } from "./dinheiro-comum";
+
+/** O aviso da revisão quando a conta está ligada a um funcionário, mas o desconto não vale agora (decisão 0062). */
+export const DESCONTO_DE_FUNCIONARIO_NAO_VALE =
+  "O desconto de funcionário não vale agora: o cadastro está sem o desconto ou não está ativo. Fale com a gerência.";
+
+/** O aviso ao membro quando o Clube não entra porque vale o convênio pago pela empresa (H27 da 0072). */
+export const CLUBE_FICA_COM_O_CONVENIO = "Neste pedido vale o convênio da sua empresa: o desconto do Clube não entra junto.";
 
 /** As regras do Clube que valem agora, como entram na escolha (as categorias já sem as desativadas no cadastro). */
 export type RegrasDoClubeNasEntradas = {

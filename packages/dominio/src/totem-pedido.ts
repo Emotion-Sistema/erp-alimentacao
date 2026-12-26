@@ -22,7 +22,9 @@ import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { cardapioDaUnidade } from "./cardapio";
 import { reais } from "./caixa-comum";
+import { vendavel } from "./cardapio-comum";
 import { conferirItensDoCarrinho, horaLocal } from "./carrinho-itens";
+import { calcularDisponibilidade } from "./disponibilidade";
 import { ErroDeRegra } from "./erros";
 import { estimarRodadaNoCenario, faixaEHorario, lerCenario, preverNoCenario, unidadesDasPartes } from "./estimativa";
 import { publicoDasFichasDosProdutos } from "./fichas";
@@ -37,7 +39,9 @@ import { inserirItem, reservarRodadaNaTrx, travarPedido } from "./pedidos";
 import { textoDaSenha } from "./pedidos-comum";
 import { codigoDoErro, comLimite, conferirCobrancaCriada, ESPERA_DO_PROVEDOR_MS, type ProvedorPix } from "./pix-provedor";
 import { calcularPrecoDoItem } from "./preco-do-item";
-import { entradasDaContaNoTotem, pontosNoTotem, type EntradasDaContaNoTotem } from "./totem-conta";
+import { PREMIO_ACABOU, PREMIO_FORA_DO_CARDAPIO, premioSemSaldo, trocaRecusada } from "./clube-premios";
+import { escolherDescontoDaConta } from "./desconto-da-conta";
+import { entradasDaContaNoTotem, pontosNoTotem, semImpasse, type EntradasDaContaNoTotem } from "./totem-conta";
 import type { EscolhaDoItem } from "./produtos-comum";
 import {
   ABERTOS_POR_TOTEM,
@@ -45,7 +49,16 @@ import {
   CONTA_ENTROU_NO_TOTEM,
   CONTA_MUDOU_NO_TOTEM,
   CONTA_SAIU_DO_TOTEM,
+  CONFIRMACAO_JA_USADA,
+  CONFIRMACAO_NAO_VALE,
+  CONFIRME_A_TROCA_NO_CELULAR,
+  DESCONTO_NAO_VALE_NO_TOTEM,
+  NADA_PARA_CONFIRMAR,
   PEDIDOS_POR_HORA_POR_TOTEM,
+  PONTOS_NAO_DAO_NO_TOTEM,
+  PREMIO_MUDOU_NO_TOTEM,
+  PREMIOS_POR_PEDIDO_NO_TOTEM,
+  TROCA_SEM_CONTA_NO_TOTEM,
   PIX_DO_TOTEM_INDISPONIVEL,
   PIX_DO_TOTEM_MINUTOS,
   PIX_JA_PAGO,
@@ -55,7 +68,13 @@ import {
   TOTEM_NO_LIMITE,
   type CardapioDoTotemNoServidor,
   type CobrancaDoTotem,
+  type ConfirmacaoPedidaNoTotem,
+  type ContaNoPedidoDoTotem,
+  type DescontoNoTotem,
+  type EstadoDaConfirmacaoNoTotem,
   type ModoNoTotem,
+  type PremioNoTotem,
+  type SituacaoDaConfirmacaoNoTotem,
   type PrevisaoNoTotem,
   type RevisaoNoTotem,
   type SituacaoNoTotem,
@@ -87,7 +106,19 @@ const esquemaPedido = {
   /** H4: o nome para chamar, opcional. */
   nome: textoOpcional("Nome para chamar", 40),
 };
-const esquemaRevisar = z.object(esquemaPedido, { error: "Pedido em formato inválido." }).strict();
+/**
+ * PR T3b parte 2b: os prêmios do Clube que a pessoa escolheu (só o id; 1 unidade de cada, no máximo 3; o preço e os pontos são
+ * do servidor) e o número da confirmação no celular, quando há.
+ */
+const esquemaPremios = z
+  .array(z.object({ premioId: z.number({ error: "Prêmio inválido." }).int("Prêmio inválido.").positive("Prêmio inválido.").max(2_147_483_647, "Prêmio inválido.") }, { error: "Prêmio inválido." }).strict(), {
+    error: "Prêmios em formato inválido.",
+  })
+  .max(PREMIOS_POR_PEDIDO_NO_TOTEM, `No máximo ${PREMIOS_POR_PEDIDO_NO_TOTEM} prêmios por pedido.`);
+const esquemaAutorizacao = z.string({ error: CONFIRMACAO_NAO_VALE }).regex(/^[1-9][0-9]{0,17}$/, CONFIRMACAO_NAO_VALE);
+const esquemaBeneficios = { premios: esquemaPremios.optional(), autorizacaoId: esquemaAutorizacao.optional() };
+const esquemaRevisar = z.object({ ...esquemaPedido, ...esquemaBeneficios }, { error: "Pedido em formato inválido." }).strict();
+const esquemaPedirConfirmacao = z.object({ ...esquemaPedido, premios: esquemaPremios.optional() }, { error: "Pedido em formato inválido." }).strict();
 const esquemaPagar = z
   .object(
     {
@@ -101,6 +132,7 @@ const esquemaPagar = z
        * uma conta diferente da que viu (nem sem a que viu). Sem o campo: sem conta.
        */
       comConta: z.boolean({ error: "Pedido em formato inválido." }).optional(),
+      ...esquemaBeneficios,
     },
     { error: "Pedido em formato inválido." },
   )
@@ -175,48 +207,262 @@ export async function cardapioDoTotem(db: Banco, totem: TotemDoAparelho, opcoes:
 
 type ItemDoPedido = z.output<typeof esquemaItemDoTotem>;
 
+/** Um prêmio que a conta conectada pode trocar no totem, com a versão e o produto (só no servidor). */
+type PremioDaContaNoTotem = PremioNoTotem & { versaoId: number; produtoId: number };
+
+/**
+ * Os prêmios que a conta conectada e confirmada pode trocar agora, pela função estreita do banco (totem_conta_premios: só para
+ * membro ativo fora do serviço, com o Clube ligado; o totem não lê o Clube) e os pontos para trocar (os mesmos que a situação
+ * mostra, H76). Cada prêmio é o produto no cardápio do TOTEM: ativo, "vende no totem", 1 unidade sem escolha (combo e produto
+ * que pede escolha não servem de prêmio, como no online), no preço da loja (H1), e se está à venda agora (RC-09).
+ */
+async function premiosDaContaNoTotem(db: Banco, tokenResumo: string, unidadeId: number): Promise<{ saldo: number | null; premios: Map<number, PremioDaContaNoTotem> }> {
+  const r = (
+    await sql<{ premio_id: number; versao_id: number; nome: string; pontos: number; produto_id: number; saldo: number }>`
+      SELECT premio_id, versao_id, nome, pontos, produto_id, saldo FROM totem_conta_premios(${tokenResumo})`.execute(db)
+  ).rows;
+  const premios = new Map<number, PremioDaContaNoTotem>();
+  if (!r.length) return { saldo: null, premios };
+  const ids = [...new Set(r.map((x) => x.produto_id))];
+  const noTotem = new Set(
+    (await sql<{ id: number }>`SELECT p.id FROM produto p JOIN categoria c ON c.id = p.categoria_id WHERE p.id = ANY(${ids}::int[]) AND p.ativo AND c.ativo AND p.vende_no_totem`.execute(db)).rows.map((x) => x.id),
+  );
+  const disp = noTotem.size ? await calcularDisponibilidade(db, { unidadeId, canal: "loja", produtoIds: [...noTotem] }) : new Map();
+  for (const x of r) {
+    if (!noTotem.has(x.produto_id)) continue;
+    let valor: number | null = null;
+    try {
+      const preco = await calcularPrecoDoItem(db, x.produto_id, "loja", {});
+      valor = preco.combo.length || preco.adicionais.length || preco.tamanho || preco.unitarioCentavos <= 0 ? null : preco.unitarioCentavos;
+    } catch (e) {
+      if (!(e instanceof ErroDeRegra)) throw e;
+    }
+    if (valor === null) continue;
+    const d = disp.get(x.produto_id);
+    const acabou = !!d && !vendavel(d.situacao);
+    premios.set(x.premio_id, {
+      premioId: x.premio_id,
+      versaoId: x.versao_id,
+      produtoId: x.produto_id,
+      nome: x.nome,
+      pontos: x.pontos,
+      valorCentavos: valor,
+      disponivel: !acabou,
+      motivo: acabou ? PREMIO_ACABOU : null,
+    });
+  }
+  return { saldo: r[0]!.saldo, premios };
+}
+
+/** A confirmação do celular como o banco a guarda (os valores que o próprio totem pediu) e o estado dela agora. */
+type ConfirmacaoNoBanco = {
+  estado: EstadoDaConfirmacaoNoTotem;
+  desconto_tipo: string | null;
+  desconto_centavos: number | null;
+  subtotal_centavos: number | null;
+  premios: number[] | null;
+  resgate_pontos: number | null;
+};
+async function confirmacaoNoBanco(db: Banco, tokenResumo: string, autorizacaoId: string): Promise<ConfirmacaoNoBanco> {
+  return (
+    await sql<ConfirmacaoNoBanco>`SELECT estado, desconto_tipo, desconto_centavos, subtotal_centavos, premios, resgate_pontos
+      FROM totem_conta_autorizacao_situacao(${tokenResumo}, ${autorizacaoId}::bigint)`.execute(db)
+  ).rows[0]!;
+}
+
+/** O que o pedido usa com a confirmação do celular: o desconto (com a versão do Clube) e os prêmios (versão, produto e valor). */
+type BeneficiosParaGravar = {
+  desconto: (DescontoNoTotem & { clubeVersaoId: number | null }) | null;
+  premios: PremioDaContaNoTotem[];
+  resgatePontos: number;
+  resgateCentavos: number;
+};
+
+/** As versões dos prêmios em ordem (como o banco guarda na autorização e compara no pedido). */
+const versoesDosPremios = (premios: readonly { versaoId: number }[]) => premios.map((p) => p.versaoId).sort((a, b) => a - b);
+
+/** H118: a tela do totem é pública; o desconto de funcionário aparece como "da sua conta" (o celular mostra o tipo). */
+const textoDoDescontoNoTotem = (tipo: "funcionario" | "clube", texto: string) => (tipo === "funcionario" ? "Desconto da sua conta do app" : texto);
+
 /**
  * Revisa o pedido do totem: tudo calculado aqui (preço da LOJA, H1; disponibilidade da loja, RC-09; só "vende no totem",
  * H7), nada confiado à tela. Não grava nada. A quantidade exata contra o estoque é conferida no "Pagar", pela reserva.
+ * Com a conta do app conectada e confirmada (PR T3b partes 2a e 2b): os pontos, o desconto que ela tem direito (o maior entre
+ * funcionário e Clube, pela regra única; em serviço, sem o Clube) e os prêmios escolhidos. O desconto e os prêmios só entram no
+ * total com a confirmação no celular que bate com este pedido (`autorizacaoId`).
  */
 async function revisar(
   db: Banco,
-  totem: TotemDoAparelho,
+  totem: TotemNoServidor,
   modo: ModoNoTotem,
   pedido: ItemDoPedido[],
   pix: ProvedorPix | null,
   conta: EntradasDaContaNoTotem | null,
-): Promise<RevisaoNoTotem> {
+  extra: { premios: readonly { premioId: number }[]; autorizacaoId: string | null } = { premios: [], autorizacaoId: null },
+): Promise<RevisaoNoTotem & { gravar: BeneficiosParaGravar | null; escolhidos: PremioDaContaNoTotem[] }> {
   const unidadeId = totem.unidadeId;
   const impedimentos: string[] = [];
   const [loja, config, fuso] = await Promise.all([lojaAgora(db, unidadeId), tetosDaLoja(db, unidadeId), fusoDa(db, unidadeId)]);
   if (!loja.aberta) impedimentos.push(`${TOTEM_FECHADO} (${loja.texto.toLocaleLowerCase("pt-BR")})`);
-  const { itens, paraEstimar } = await conferirItensDoCarrinho(db, { ponto: "totem", unidadeId, fuso }, pedido);
+  const { itens, categoriaDe, paraEstimar } = await conferirItensDoCarrinho(db, { ponto: "totem", unidadeId, fuso }, pedido);
   if (itens.some((i) => i.problema)) impedimentos.push("Tire do pedido o que não está disponível (ou troque a escolha).");
-  // O mesmo teto de unidades do pedido online (Configurações, Loja online; H40): um pedido grande vai ao caixa.
-  const unidades = pedido.reduce((t, i) => t + i.quantidade, 0);
+  // O mesmo teto de unidades do pedido online (Configurações, Loja online; H40): um pedido grande vai ao caixa. Os prêmios contam.
+  const unidades = pedido.reduce((t, i) => t + i.quantidade, 0) + extra.premios.length;
   if (unidades > config.unidadesPorPedido) impedimentos.push(`No máximo ${config.unidadesPorPedido} unidades por pedido no totem. Para um pedido maior, peça no caixa.`);
   if (!pix) impedimentos.push(PIX_DO_TOTEM_INDISPONIVEL);
-  const totalCentavos = itens.reduce((t, i) => t + i.totalCentavos, 0);
-  // Previsão pela fila real (E16): comer aqui ou levar, os dois retiram no balcão.
+  const subtotalCentavos = itens.reduce((t, i) => t + i.totalCentavos, 0);
+
+  // A conta conectada e confirmada (PR T3b partes 2a e 2b).
+  let daConta: ContaNoPedidoDoTotem | null = null;
+  let gravar: BeneficiosParaGravar | null = null;
+  let descontoCentavos = 0;
+  const premiosDoPedido: PremioDaContaNoTotem[] = [];
+  if (conta) {
+    // O desconto: a regra única (a mesma do online), sobre os itens pagos que deram preço; convênio e presente nunca no totem
+    // (H13, H116); em serviço, sem o Clube (decisão do responsável, 26/12, item 2). Os avisos da escolha não vão para a tela
+    // pública do totem (H109).
+    const pagos = pedido.flatMap((i, n) => {
+      const it = itens[n]!;
+      return it.unitarioCentavos === null ? [] : [{ categoriaId: categoriaDe.get(i.produtoId) ?? null, quantidade: i.quantidade, unitarioCentavos: it.unitarioCentavos }];
+    });
+    const escolha = escolherDescontoDaConta(conta, { itens: pagos, subtotalCentavos, taxaCentavos: 0 }, { clube: !conta.emServico }).desconto;
+    const desconto =
+      escolha && (escolha.tipo === "funcionario" || escolha.tipo === "clube") && escolha.centavos > 0 && escolha.centavos < subtotalCentavos
+        ? { tipo: escolha.tipo, texto: textoDoDescontoNoTotem(escolha.tipo, escolha.texto), centavos: escolha.centavos, clubeVersaoId: escolha.clube?.versaoId ?? null }
+        : null;
+    // Os prêmios: só os que a conta pode trocar agora, no cardápio do totem.
+    const lista = await premiosDaContaNoTotem(db, totem.tokenResumo, unidadeId);
+    const premios: PremioNoTotem[] = [];
+    let problemaNosPremios = false;
+    for (const pedidoDoPremio of extra.premios) {
+      const x = lista.premios.get(pedidoDoPremio.premioId);
+      if (!x) {
+        problemaNosPremios = true;
+        premios.push({ premioId: pedidoDoPremio.premioId, nome: "Prêmio", pontos: 0, valorCentavos: 0, disponivel: false, motivo: PREMIO_FORA_DO_CARDAPIO });
+        continue;
+      }
+      if (!x.disponivel) problemaNosPremios = true;
+      premios.push({ premioId: x.premioId, nome: x.nome, pontos: x.pontos, valorCentavos: x.valorCentavos, disponivel: x.disponivel, motivo: x.motivo });
+      premiosDoPedido.push(x);
+    }
+    const resgatePontos = premiosDoPedido.reduce((t, p) => t + p.pontos, 0);
+    if (problemaNosPremios) impedimentos.push("Tire do pedido o prêmio que não está disponível.");
+    else if (lista.saldo !== null && resgatePontos > lista.saldo) impedimentos.push(premioSemSaldo(lista.saldo, resgatePontos));
+    const temBeneficio = !!desconto || premiosDoPedido.length > 0;
+    // A confirmação do celular só vale se bate com o pedido de agora (o tipo e o valor do desconto, o subtotal, os prêmios).
+    let autorizada = false;
+    if (extra.autorizacaoId && temBeneficio && !problemaNosPremios) {
+      const a = await confirmacaoNoBanco(db, totem.tokenResumo, extra.autorizacaoId);
+      autorizada =
+        a.estado === "autorizada" &&
+        a.desconto_tipo === (desconto?.tipo ?? null) &&
+        a.desconto_centavos === (desconto?.centavos ?? 0) &&
+        a.subtotal_centavos === subtotalCentavos &&
+        a.resgate_pontos === resgatePontos &&
+        JSON.stringify(a.premios ?? []) === JSON.stringify(versoesDosPremios(premiosDoPedido));
+    }
+    if (premiosDoPedido.length && !autorizada && !problemaNosPremios) impedimentos.push(CONFIRME_A_TROCA_NO_CELULAR);
+    if (autorizada) {
+      descontoCentavos = desconto?.centavos ?? 0;
+      gravar = { desconto, premios: premiosDoPedido, resgatePontos, resgateCentavos: premiosDoPedido.reduce((t, p) => t + p.valorCentavos, 0) };
+    }
+    daConta = {
+      pontos: pontosNoTotem(conta, subtotalCentavos - descontoCentavos)?.pontos ?? 0,
+      saldo: lista.saldo,
+      desconto: desconto ? { tipo: desconto.tipo, texto: desconto.texto, centavos: desconto.centavos } : null,
+      premios,
+      disponiveis: [...lista.premios.values()]
+        .sort((a, b) => a.pontos - b.pontos || a.nome.localeCompare(b.nome, "pt-BR") || a.premioId - b.premioId)
+        .map(({ versaoId: _v, produtoId: _p, ...x }) => x),
+      resgatePontos,
+      autorizada,
+      precisaConfirmar: temBeneficio && !autorizada,
+    };
+  } else if (extra.premios.length) impedimentos.push(TROCA_SEM_CONTA_NO_TOTEM);
+  const totalCentavos = subtotalCentavos - descontoCentavos;
+
+  // Previsão pela fila real (E16): comer aqui ou levar, os dois retiram no balcão. Os prêmios também vão para a cozinha.
   let previsao: PrevisaoNoTotem | null = null;
-  if (paraEstimar.length) {
-    const [cenario, us] = await Promise.all([lerCenario(db, unidadeId), unidadesDasPartes(db, unidadeId, paraEstimar)]);
+  const estimar = [...paraEstimar, ...premiosDoPedido.map((p) => ({ produtoId: p.produtoId, quantidade: 1 }))];
+  if (estimar.length) {
+    const [cenario, us] = await Promise.all([lerCenario(db, unidadeId), unidadesDasPartes(db, unidadeId, estimar)]);
     const f = faixaEHorario(cenario.agora, preverNoCenario(cenario, us, modo === "levar").prontoS);
     previsao = { texto: f.texto, previstoPara: f.previstoPara };
   }
-  // A conta conectada e confirmada (PR T3b parte 2a): só os pontos que o pedido dá (o desconto entra na parte 2b).
-  const daConta = conta ? { pontos: pontosNoTotem(conta, totalCentavos)?.pontos ?? 0 } : null;
-  return { modo, itens, totalCentavos, unidades, previsao, impedimentos, podePagar: impedimentos.length === 0 && totalCentavos > 0, conta: daConta };
+  return {
+    modo,
+    itens,
+    subtotalCentavos,
+    descontoCentavos,
+    totalCentavos,
+    unidades,
+    previsao,
+    impedimentos,
+    podePagar: impedimentos.length === 0 && totalCentavos > 0,
+    conta: daConta,
+    gravar,
+    escolhidos: premiosDoPedido,
+  };
 }
+
+/** A revisão como a tela recebe (sem o que só o servidor usa para gravar). */
+const semGravar = ({ gravar: _g, escolhidos: _e, ...r }: RevisaoNoTotem & { gravar: unknown; escolhidos: unknown }): RevisaoNoTotem => r;
 
 /**
  * "Revisar" (tela Seu pedido): o servidor confere e devolve linhas, total, previsão, se pode pagar e, com a conta do app
- * conectada e confirmada, os pontos que o pedido dá (sem travar nada: o "Pagar" confere de novo, sob as travas).
+ * conectada e confirmada, os pontos, o desconto, os prêmios e se a confirmação no celular vale (sem travar nada: o "Pagar"
+ * confere de novo, sob as travas).
  */
 export async function revisarNoTotem(db: Banco, totem: TotemNoServidor, dados: unknown, opcoes: { pix: ProvedorPix | null }): Promise<RevisaoNoTotem> {
   const d = validar(esquemaRevisar, dados);
-  return revisar(db, totem, d.modo, d.itens, opcoes.pix, await entradasDaContaNoTotem(db, totem.tokenResumo, { travar: false }));
+  const conta = await entradasDaContaNoTotem(db, totem.tokenResumo, { travar: false });
+  return semGravar(await revisar(db, totem, d.modo, d.itens, opcoes.pix, conta, { premios: d.premios ?? [], autorizacaoId: d.autorizacaoId ?? null }));
+}
+
+// ---------------------------------------------------------------- a confirmação no celular (PR T3b parte 2b, migração 0142)
+
+/**
+ * "Confirmar no celular": o totem pede a confirmação do desconto e dos prêmios deste pedido (recalculados aqui, sem a memória da
+ * tela). O banco confere o que a conta tem direito agora, sorteia os 2 dígitos e encerra a pedida anterior desta conexão; a tela
+ * mostra os 2 dígitos e a pessoa os digita no celular DA PRÓPRIA CONTA (H113). Vale 10 minutos, uma vez, para esta conexão e
+ * estes valores (nunca para um totem: nota B2 da revisão do PR 538).
+ */
+export async function pedirConfirmacaoNoTotem(db: Banco, totem: TotemNoServidor, dados: unknown, opcoes: { pix: ProvedorPix | null }): Promise<ConfirmacaoPedidaNoTotem> {
+  const d = validar(esquemaPedirConfirmacao, dados);
+  const conta = await entradasDaContaNoTotem(db, totem.tokenResumo, { travar: false });
+  if (!conta) throw new ErroDeRegra("conflito", CONTA_SAIU_DO_TOTEM);
+  const rev = await revisar(db, totem, d.modo, d.itens, opcoes.pix, conta, { premios: d.premios ?? [], autorizacaoId: null });
+  const c = rev.conta!;
+  // Só o que impede a confirmação: o pedido em si (itens, loja, Pix) e os prêmios. "Confirme no celular" é o que se vai fazer.
+  const impedimento = rev.impedimentos.find((i) => i !== CONFIRME_A_TROCA_NO_CELULAR);
+  if (impedimento) throw new ErroDeRegra("conflito", impedimento);
+  if (!c.desconto && !rev.escolhidos.length) throw new ErroDeRegra("conflito", NADA_PARA_CONFIRMAR);
+  const r = await semImpasse(
+    async () =>
+      (
+        await sql<{ resultado: "ok" | "sem_conta" | "nao_vale" | "sem_pontos" | "sem_premio"; autorizacao_id: string | null; digitos: string | null; expira_em: Date | null }>`
+          SELECT resultado, autorizacao_id, digitos, expira_em FROM totem_conta_pedir_confirmacao(${totem.tokenResumo}, ${c.desconto?.tipo ?? null}::text,
+            ${c.desconto?.centavos ?? 0}::int, ${rev.subtotalCentavos}::int, ${versoesDosPremios(rev.escolhidos)}::int[])`.execute(db)
+      ).rows[0]!,
+  );
+  if (r.resultado === "sem_conta") throw new ErroDeRegra("conflito", CONTA_SAIU_DO_TOTEM);
+  if (r.resultado === "nao_vale") throw new ErroDeRegra("conflito", DESCONTO_NAO_VALE_NO_TOTEM);
+  if (r.resultado === "sem_pontos") throw new ErroDeRegra("conflito", PONTOS_NAO_DAO_NO_TOTEM);
+  if (r.resultado !== "ok") throw new ErroDeRegra("conflito", PREMIO_MUDOU_NO_TOTEM);
+  return {
+    autorizacaoId: String(r.autorizacao_id),
+    digitos: r.digitos!,
+    venceEm: new Date(r.expira_em!).toISOString(),
+    descontoCentavos: c.desconto?.centavos ?? 0,
+    resgatePontos: c.resgatePontos,
+    totalCentavos: rev.subtotalCentavos - (c.desconto?.centavos ?? 0),
+  };
+}
+
+/** A situação da confirmação que este totem pediu (a tela pergunta a cada poucos segundos enquanto mostra os 2 dígitos). */
+export async function situacaoDaConfirmacaoNoTotem(db: Banco, totem: TotemNoServidor, autorizacaoId: unknown): Promise<SituacaoDaConfirmacaoNoTotem> {
+  const id = validar(esquemaAutorizacao, autorizacaoId);
+  return { estado: (await confirmacaoNoBanco(db, totem.tokenResumo, id)).estado };
 }
 
 // ---------------------------------------------------------------- pagar
@@ -257,8 +503,18 @@ async function comAContaTraduzida<T>(gravar: Promise<T>, comConta: boolean): Pro
     return await gravar;
   } catch (e) {
     const m = e instanceof Error ? e.message : "";
+    const x = e as { code?: string; hint?: string; constraint?: string };
     if (comConta && /só entra no pedido do totem/.test(m)) throw new ErroDeRegra("conflito", CONTA_SAIU_DO_TOTEM);
     if (comConta && /Pontos do Clube que não conferem/.test(m)) throw new ErroDeRegra("conflito", CONTA_MUDOU_NO_TOTEM);
+    // PR T3b parte 2b (migração 0142): a confirmação do celular que não vale (outra conexão, vencida, encerrada, outro valor), já
+    // usada (o índice único), a pessoa que entrou no turno (sem Clube nem troca), o desconto que deixou de valer e a troca que o
+    // saldo ou o prêmio não cobrem mais. Tudo volta: nada é cobrado.
+    if (comConta && x.hint === "totem_sem_autorizacao") throw new ErroDeRegra("conflito", CONFIRMACAO_NAO_VALE);
+    if (comConta && x.code === "23505" && x.constraint === "loja_pedido_autorizacao_uso") throw new ErroDeRegra("conflito", CONFIRMACAO_JA_USADA);
+    if (comConta && x.hint === "totem_em_servico") throw new ErroDeRegra("conflito", CONTA_MUDOU_NO_TOTEM);
+    if (comConta && /^Desconto (do Clube|de funcionário)/.test(m)) throw new ErroDeRegra("conflito", DESCONTO_NAO_VALE_NO_TOTEM);
+    if (comConta && /^Troca de pontos do Clube que não confere/.test(m)) throw new ErroDeRegra("conflito", PONTOS_NAO_DAO_NO_TOTEM);
+    if (comConta && trocaRecusada(e)) throw new ErroDeRegra("conflito", PREMIO_MUDOU_NO_TOTEM);
     throw e;
   }
 }
@@ -303,8 +559,13 @@ export async function pagarNoTotem(
     const daConta = d.comConta ? await entradasDaContaNoTotem(trx, totem.tokenResumo, { travar: true }) : null;
     if (d.comConta && !daConta) throw new ErroDeRegra("conflito", CONTA_SAIU_DO_TOTEM);
     if (!d.comConta && (await entradasDaContaNoTotem(trx, totem.tokenResumo, { travar: false }))) throw new ErroDeRegra("conflito", CONTA_ENTROU_NO_TOTEM);
-    // 3. Tudo de novo, dentro da transação e sem a memória da revisão.
-    const rev = await revisar(trx, totem, d.modo, d.itens, pix, daConta);
+    // 3. Tudo de novo, dentro da transação e sem a memória da revisão. Com a confirmação do celular (PR T3b parte 2b): ela tem de
+    // bater com o pedido de agora (senão, nada é gravado e a tela pede a confirmação de novo).
+    const rev = await revisar(trx, totem, d.modo, d.itens, pix, daConta, { premios: d.premios ?? [], autorizacaoId: d.autorizacaoId ?? null });
+    if (d.autorizacaoId && daConta && !rev.conta?.autorizada) {
+      const a = await confirmacaoNoBanco(trx, totem.tokenResumo, d.autorizacaoId);
+      throw new ErroDeRegra("conflito", a.estado === "usada" ? CONFIRMACAO_JA_USADA : CONFIRMACAO_NAO_VALE);
+    }
     if (!rev.podePagar) throw new ErroDeRegra("conflito", rev.impedimentos[0] ?? "O pedido não pode ser pago agora.");
     if (rev.totalCentavos !== d.totalVistoCentavos)
       throw new ErroDeRegra("conflito", `O total mudou para ${reais(rev.totalCentavos)}. Confira o pedido e toque em Pagar de novo.`);
@@ -327,6 +588,23 @@ export async function pagarNoTotem(
       await sql`UPDATE pedido_item SET unitario_centavos = ${preco.unitarioCentavos}, total_centavos = ${preco.unitarioCentavos * i.quantidade},
         preco = ${JSON.stringify(preco)}::jsonb WHERE id = ${r.itemId}`.execute(trx);
     }
+    // 4b. Os prêmios trocados por pontos (PR T3b parte 2b; só com a confirmação do celular): o item do produto (1 unidade, sem
+    // escolha) no preço da loja e a linha da troca, que o banco confere (clube_resgate_item_confere, 0142). Os pontos saem UMA
+    // vez, no INSERT do pedido do totem (loja_pedido_resgata_pontos), e voltam se o Pix vencer, falhar ou for cancelado.
+    const beneficios = rev.gravar;
+    for (const premio of beneficios?.premios ?? []) {
+      const r = await inserirItem(trx, totem.unidadeId, p, { pedidoId, produtoId: premio.produtoId, quantidade: 1 }, { usuarioId: ator.usuarioId });
+      rodadaId = r.rodadaId;
+      const preco = await calcularPrecoDoItem(trx, premio.produtoId, "loja", {});
+      if (preco.unitarioCentavos !== premio.valorCentavos) throw new ErroDeRegra("conflito", PRECO_MUDOU_AGORA);
+      await sql`UPDATE pedido_item SET unitario_centavos = ${preco.unitarioCentavos}, total_centavos = ${preco.unitarioCentavos}, preco = ${JSON.stringify(preco)}::jsonb
+        WHERE id = ${r.itemId}`.execute(trx);
+      await comAContaTraduzida(
+        sql`INSERT INTO clube_resgate_item (pedido_item_id, pedido_id, premio_id, premio_versao_id, pontos, valor_centavos)
+          VALUES (${r.itemId}, ${pedidoId}, ${premio.premioId}, ${premio.versaoId}, ${premio.pontos}, ${premio.valorCentavos})`.execute(trx),
+        true,
+      );
+    }
     // 5. A reserva da rodada inteira: o Pix de 15 minutos mais a folga, com os tetos da loja online (H40).
     const reserva = await reservarRodadaNaTrx(trx, ator, p, rodadaId, PIX_DO_TOTEM_MINUTOS + FOLGA_DA_RESERVA_MINUTOS, {
       porcentoDoLivre: config.porcentoDoLivre,
@@ -336,13 +614,18 @@ export async function pagarNoTotem(
     // 6. O pedido do totem (o banco confere o totem, o pedido, os itens e o preço da loja) e a cobrança em "criando". Com a conta:
     // só o número da conexão (o banco confere que ela vale e grava a conta dela) e os pontos, calculados aqui e conferidos pelo
     // banco com a mesma conta (exatos; zero para quem está em serviço). Ganhos só no Pago com a cozinha (0094), uma vez.
+    // Com a confirmação do celular: o desconto (tipo, valor e a versão do Clube), a troca (pontos e valor) e o número da
+    // autorização; o banco confere tudo contra a autorização (a mesma conexão, autorizada, no prazo, uma vez, os mesmos valores).
     const pontos = daConta ? pontosNoTotem(daConta, rev.totalCentavos) : null;
+    const desconto = beneficios?.desconto ?? null;
     const lojaPedidoId = (
       await comAContaTraduzida(sql<{ id: number }>`
         INSERT INTO loja_pedido (pedido_id, chave, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, total_centavos, ponto_de_venda, totem_id,
-          totem_conexao_id, clube_pontos, clube_pontos_versao_id)
-        VALUES (${pedidoId}, ${chaveNoBanco}, 'retirada', ${rev.totalCentavos}, 0, 0, ${rev.totalCentavos}, 'totem', ${totem.id},
-          ${daConta?.conexaoId ?? null}::bigint, ${pontos?.pontos ?? 0}, ${pontos?.versaoId ?? null}::int) RETURNING id`.execute(trx), daConta !== null)
+          totem_conexao_id, clube_pontos, clube_pontos_versao_id, desconto_tipo, clube_versao_id, resgate_pontos, resgate_centavos, totem_autorizacao_id)
+        VALUES (${pedidoId}, ${chaveNoBanco}, 'retirada', ${rev.subtotalCentavos}, 0, ${rev.descontoCentavos}, ${rev.totalCentavos}, 'totem', ${totem.id},
+          ${daConta?.conexaoId ?? null}::bigint, ${pontos?.pontos ?? 0}, ${pontos?.versaoId ?? null}::int,
+          ${desconto?.tipo ?? null}::text, ${desconto?.tipo === "clube" ? desconto.clubeVersaoId : null}::int,
+          ${beneficios?.resgatePontos ?? 0}, ${beneficios?.resgateCentavos ?? 0}, ${beneficios ? d.autorizacaoId! : null}::bigint) RETURNING id`.execute(trx), daConta !== null)
     ).rows[0]!.id;
     const pagamentoId = (
       await sql<{ id: number }>`INSERT INTO loja_pagamento (loja_pedido_id, forma, provedor, valor_centavos) VALUES (${lojaPedidoId}, 'pix', ${pix.nome}, ${rev.totalCentavos}) RETURNING id`.execute(trx)

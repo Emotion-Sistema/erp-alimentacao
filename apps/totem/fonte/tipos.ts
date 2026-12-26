@@ -179,7 +179,33 @@ export type PedidoDoTotem = {
    * Levar. O servidor confere que o lugar existe na unidade (no PR do banco, depois da T2a).
    */
   mesa: LugarNaLoja | null;
+  /** PR T3b parte 2b: os prêmios do Clube que a pessoa escolheu (o id de cada um; 1 unidade, no máximo 3). */
+  premios?: number[];
+  /** A confirmação no celular que vale para este pedido (só depois de "autorizada"); sem ela, sem desconto nem prêmio. */
+  autorizacaoId?: string | null;
 };
+
+/** Um prêmio do Clube no totem: o produto no preço da loja, 1 unidade (os pontos saem só quando o pedido é feito). */
+export type PremioNaTela = { premioId: number; nome: string; pontos: number; valorCentavos: number; disponivel: boolean; motivo: string | null };
+
+/**
+ * O que a conta conectada tem neste pedido (PR T3b parte 2b). O desconto e os prêmios só entram no total com a confirmação no
+ * celular da própria conta (os 2 números que o totem mostra). O texto do desconto é o da tela pública: nunca "funcionário".
+ */
+export type BeneficiosDaConta = {
+  desconto: { texto: string; centavos: number } | null;
+  premios: PremioNaTela[];
+  disponiveis: PremioNaTela[];
+  /** Os pontos para trocar agora (nulo: sem troca). */
+  saldo: number | null;
+  resgatePontos: number;
+  autorizada: boolean;
+  precisaConfirmar: boolean;
+};
+
+/** "Confirmar no celular": os 2 números que a tela mostra e até quando valem. */
+export type ConfirmacaoNoTotem = { autorizacaoId: string; digitos: string; venceEm: string; totalCentavos: number };
+export type EstadoDaConfirmacao = "aguardando" | "autorizada" | "usada" | "vencida" | "encerrada" | "nao_existe";
 
 export type LinhaRevisada = {
   nome: string;
@@ -204,6 +230,11 @@ export type RevisaoDoPedido = {
    * ("Sou eu"); 0 quando a conta não é do Clube (ou a pessoa está em serviço); nulo sem conta. O servidor calcula.
    */
   pontos: number | null;
+  /** Os itens pagos, sem desconto (o total é este menos o desconto confirmado no celular). */
+  subtotalCentavos: number;
+  descontoCentavos: number;
+  /** O desconto e a troca da conta conectada (nulo sem conta). */
+  beneficios: BeneficiosDaConta | null;
 };
 
 export type CobrancaPix = {
@@ -310,6 +341,13 @@ export interface FonteDoTotem {
   confirmarConta(): Promise<SituacaoDaConta>;
   /** Desconecta a conta e encerra o QR aberto (H16). */
   desconectarConta(motivo: MotivoParaDesconectar): Promise<void>;
+  /**
+   * "Confirmar no celular" (PR T3b parte 2b, H113): o servidor recalcula o desconto e os prêmios deste pedido e sorteia os 2
+   * números que a tela mostra; a pessoa os digita no celular dela.
+   */
+  pedirConfirmacao(pedido: PedidoDoTotem): Promise<ConfirmacaoNoTotem>;
+  /** A situação da confirmação (a tela pergunta a cada 2 s enquanto mostra os 2 números). */
+  situacaoDaConfirmacao(autorizacaoId: string): Promise<EstadoDaConfirmacao>;
   /**
    * Batimento (PR T1b, H50): o "estou vivo" do aparelho, a cada 30 s (`fonte/batimento.ts`), SÓ na fonte de verdade: a
    * fictícia não chama nada. Sem batida há 3 minutos, com a loja aberta, a gestão recebe o alerta "totem sem sinal".

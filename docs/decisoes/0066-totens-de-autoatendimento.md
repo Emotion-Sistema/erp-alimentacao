@@ -815,3 +815,61 @@ nem pontos de ninguém. **Regra para a parte 2b:** a autorização do desconto e
 celular da própria conta (com os 2 dígitos) e amarrada à conexão e ao valor, NUNCA ao `totem_id` que o servidor do totem diz.
 Os testes de servidor adulterado gravam como `erp_totem` (o papel de verdade), e conferem também, como dono, o que o papel do
 totem nem consegue mandar (a conta).
+
+## Adendo (28/12/2026): PR T3b parte 2b, o desconto e a troca de pontos no totem, com a confirmação no celular (H113 a H124, HIPÓTESES para o "ok")
+Construído na branch `feat/totem-t3b2b-desconto-troca` (migração **0142**), pelo plano `cerebro/frentes/totens-plano-t3b2-t2c.md`
+(seção A), pela decisão do responsável de 26/12/2026 (item 1: conferência por número de 2 dígitos contra golpe; item 2: em serviço,
+desconto de funcionário sim, Clube e pontos não), pela regra da revisão do PR 442 (desconto ou troca só com a confirmação no
+celular da própria conta) e pela nota B2 da revisão do PR 538 (a autorização amarrada à conexão e ao valor, nunca ao `totem_id`).
+O que entrou:
+- **No totem**, na tela "Seu pedido", com a conta confirmada: o desconto que a conta tem direito (o maior entre funcionário e
+  Clube, pela regra única `escolherDescontoDaConta`; em serviço, sem o Clube), os prêmios do Clube para trocar (até 3) e a tecla
+  **"Confirmar no celular"**. O banco sorteia **2 números**, que a tela mostra em letra grande.
+- **No celular**, na página `/totem` da loja (a mesma do "Conectar"): "O Totem 2 pede para usar: Desconto de funcionário −R$ 3,89
+  (pedido de R$ 25,90: você paga R$ 22,01). Só confirme se você está na frente do totem agora." e o campo para **digitar os 2
+  números**. Só com eles o desconto e o prêmio entram no total.
+- **No banco (0142)**: a tabela da autorização (só de inserção; os passos permitidos: erros, autorizada e fim, uma vez cada), a
+  coluna `loja_pedido.totem_autorizacao_id` (uso único, por índice único), a regra do pedido do totem refeita (desconto de
+  funcionário ou do Clube e troca, só com a autorização; convênio, fatura e presente, nunca), o gatilho da conexão (0141) que confere
+  a autorização (a MESMA conexão do pedido, autorizada no celular, sem fim, no prazo, com exatamente o tipo e o valor do desconto, o
+  subtotal, os pontos e os prêmios; em serviço, recusa o Clube e a troca), a conferência do pedido do totem somando os prêmios, o
+  item do prêmio no pedido do totem (preço da loja) e cinco funções estreitas: três do totem (os prêmios da conta, pedir a
+  confirmação, a situação dela) e duas do celular (ver a confirmação, autorizar).
+- **H107 feita**: `descontoDaConta` (loja online) agora só lê (as entradas e os convênios) e chama `escolherDescontoDaConta`; o teste
+  "as duas leituras dão o mesmo" (totem-conta-pontos.teste.ts) segue igual.
+
+Hipóteses (para o "ok" do responsável):
+- **H113** **O totem mostra os 2 números e a pessoa digita no celular dela** (não o contrário). Assim o totem nunca autoriza nada (o
+  papel do totem nem consegue chamar a função do celular) e um servidor do totem adulterado não consegue adivinhar os números: quem
+  digita é o dono da conta, no próprio celular. Quem manda um link de golpe precisaria convencer a pessoa a digitar números que só
+  aparecem na tela do totem. Os números valem **10 minutos**, **uma vez**; **3 erros** encerram (o totem pede de novo); pedir de novo
+  encerra a anterior. Errado, vencido, encerrado, usado, de outra conta ou de conexão que acabou: a MESMA mensagem no celular.
+- **H114** **A troca no totem** usa os prêmios do Clube que valem agora (a versão vigente, ativa, com produto) cujo produto **vende no
+  totem**, 1 unidade sem escolha (combo e produto com tamanho ou adicional não servem, como no online), no **preço da loja** (o do
+  totem, H1). Os pontos saem **uma vez**, no "Pagar" (a mesma máquina da loja online, 0095/0098), e voltam sozinhos se o Pix vencer,
+  falhar ou for cancelado; o prêmio vai para a cozinha com o pedido e aparece na nota como desconto no item (como no online).
+- **H115** **O celular não recalcula o desconto** (ele não tem o carrinho, que está no totem): mostra o que o totem pediu, e quem
+  confere é o banco, duas vezes: ao pedir (a conta tem direito agora, dentro do teto da regra; o saldo cobre os prêmios) e no
+  "Pagar" (a autorização bate exatamente com o pedido e as regras de sempre do desconto valem). Muda o item 5 do plano ("a página
+  recalcula com `descontoDaConta`"), pelo mesmo efeito: a pessoa nunca paga um valor diferente do que viu no celular.
+- **H116** **O presente de desconto do Clube (0107) fica fora do totem** nesta parte: não entra na disputa do maior e fica guardado
+  para a loja online. Convênio, nunca (H13).
+- **H117** **Até 3 prêmios por pedido** (como no online), e a troca **soma** com o desconto (funcionário ou Clube), como no online
+  (H178 da 0072): o desconto é calculado só sobre os itens pagos.
+- **H118** **A tela do totem é pública**: o desconto de funcionário aparece como "Desconto da sua conta do app" (o celular da própria
+  pessoa mostra "Desconto de funcionário"); o totem não mostra por que um desconto não vale (como a H109).
+- **H119** **Todo desconto no totem pede a confirmação no celular**, também o do Clube (a decisão de 26/12 falava de funcionário e
+  troca; a regra da revisão do PR 442 pede para qualquer desconto). Sem confirmar, a pessoa paga o preço cheio normalmente (e ganha
+  os pontos do preço cheio); com prêmio no pedido, sem confirmar, não paga (tira o prêmio ou confirma).
+- **H120** **Em serviço**: o desconto de funcionário vale; o do Clube e a troca, não. O banco recusa os dois mesmo com uma
+  autorização pedida antes de a pessoa entrar no turno (o "Pagar" diz para pedir a confirmação de novo; nada é cobrado nem sai do
+  saldo).
+- **H121** **A autorização vale pela conexão e pelos valores** (o tipo e o valor do desconto, o subtotal dos itens pagos, os prêmios
+  e os pontos), nunca pelo `totem_id` (nota B2). A tela do totem lê a situação da confirmação pelo token do aparelho só para mostrar.
+  Usada num pedido cujo Pix não sai, vence ou é cancelado, ela não volta: o totem pede de novo (os pontos da troca voltam).
+- **H122** **Os pontos que o pedido dá** são sobre o que a pessoa paga (o total com o desconto), como no online; o valor do prêmio
+  não dá pontos.
+- **H123** O pedido que muda depois da confirmação (mais um item, outro prêmio) perde a confirmação na tela e no banco (os valores
+  não batem): "Confirmar no celular" de novo.
+- **H124** A página `/totem` da loja pergunta ao servidor a cada 3 s enquanto a conta está conectada (para mostrar o "Sou eu" e a
+  confirmação pedida), dentro do limite que já existia (60 por minuto por aparelho).
