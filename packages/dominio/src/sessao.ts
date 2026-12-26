@@ -395,6 +395,10 @@ export async function entrar(
   dados: unknown,
   origem: OrigemDaEntrada & { agente: string | null },
 ): Promise<{ token: string; expiraEm: Date; ator: Ator }> {
+  // Aparelho liberado pelo QR (decisão 0075): com "Exigir aparelho liberado" ligado, o aparelho não liberado é recusado
+  // ANTES de ler quem é e de conferir a senha (H9). Import tardio: aparelho-liberado.ts importa este arquivo.
+  const aparelhos = await import("./aparelho-liberado");
+  await aparelhos.conferirAparelhoAntesDaEntrada(db, origem);
   const usuario = await conferirLoginESenha(db, dados, origem, "sessao.entrar", {}, undefined, { aceitarSenhaProvisoria: true });
   // O hash que tem de estar gravado na hora de abrir a sessão: o que a senha conferiu, ou o da senha nova que a pessoa
   // acabou de criar no lugar da provisória.
@@ -414,6 +418,9 @@ export async function entrar(
     ).rows[0];
     if (!u?.ativo) return "desligado";
     if (u.senha_provisoria || u.senha_hash !== hashEsperado) return "senha_mudou";
+    // O aparelho de novo, já com as travas do portão e da linha do aparelho (decisão 0075): a sessão guarda de onde veio.
+    const aparelho = await aparelhos.aparelhoParaASessao(trx, origem.aparelho);
+    if (aparelho.exigir && !aparelho.liberado) return "aparelho_nao_liberado";
     await trx
       .insertInto("sessao")
       .values({
@@ -423,6 +430,8 @@ export async function entrar(
         ip: origem.ip,
         agente: origem.agente?.slice(0, 300) ?? null,
         cargo_ativo: cargos[0]?.cargo ?? null,
+        aparelho_id: aparelho.aparelhoId,
+        aparelho_liberado_id: aparelho.liberado ? aparelho.aparelhoId : null,
       })
       .execute();
     await auditar(trx, { usuarioId: usuario.id, acao: "sessao.entrar", resultado: "permitido", detalhes: { cargoAtivo: cargos[0]?.cargo ?? null, via: usuario.via }, ip: origem.ip });
@@ -430,6 +439,7 @@ export async function entrar(
   });
   if (recusa) {
     await auditar(db, { usuarioId: usuario.id, acao: "sessao.entrar", resultado: "recusado", detalhes: { login: usuario.login, via: usuario.via, motivo: recusa }, ip: origem.ip });
+    if (recusa === "aparelho_nao_liberado") throw aparelhos.erroDoAparelhoNaoLiberado();
     throw new ErroDeRegra("nao_autenticado", "Usuário ou senha incorretos.");
   }
 

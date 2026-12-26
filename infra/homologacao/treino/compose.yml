@@ -89,6 +89,8 @@ services:
       ERP_CHAVE_ENTREGA: ${ERP_TREINO_CHAVE_ENTREGA:-}
       # Aviso no celular do motoboy (E29 parte 4, decisão 0073; "Treino deve simular tudo"): só a pública do par DO TREINO.
       ERP_WEB_PUSH_CHAVE_PUBLICA: ${ERP_TREINO_WEB_PUSH_CHAVE_PUBLICA:-}
+      # O endereço que o QR de liberação do aparelho abre (decisão 0075): o configurado, nunca o Host que chegou.
+      ENDERECO_DA_GESTAO: https://treino.${ERP_DOMINIO:?}
       ENDERECO_DA_LOJA: https://loja-treino.${ERP_DOMINIO:?}
       CONFIAR_PROXY: "1"
 

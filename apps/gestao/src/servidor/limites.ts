@@ -44,6 +44,8 @@ export const LIMITES_PADRAO_DA_GESTAO = {
   /** Estação da cozinha (entrar, ativar, sair): por estação válida; cookie inválido ou sem cookie, por endereço. */
   estacaoPorEstacao: 60,
   estacaoSemEstacaoPorEndereco: 20,
+  /** Leitura do QR de liberação do aparelho (decisão 0075), por endereço; os erros têm o teto próprio no domínio. */
+  qrDoAparelhoPorEndereco: 20,
 } as const;
 
 type Limites = { -readonly [K in keyof typeof LIMITES_PADRAO_DA_GESTAO]: number };
@@ -167,4 +169,14 @@ export async function limitarEstacao(db: Banco, ip: string | null, tokenDaEstaca
   if (ip === null) return;
   const e = resumoDoEndereco(ip);
   await limitar(db, [{ chave: `g:estacao-ip:${e}`, maximo: LIMITES_DA_GESTAO.estacaoSemEstacaoPorEndereco }], { acao: "estacao.acesso", quem: `e:${e}`, ip });
+}
+
+/**
+ * A leitura do QR de liberação do aparelho (decisão 0075): pública (o aparelho ainda não entrou), por endereço, antes de ler
+ * o corpo. Os erros (código errado, vencido, usado) têm o teto próprio, por aparelho da loja ou endereço, no domínio.
+ */
+export async function limitarLeituraDoQr(db: Banco, ip: string | null): Promise<void> {
+  if (ip === null) return;
+  const e = resumoDoEndereco(ip);
+  await limitar(db, [{ chave: `g:aparelho-qr-ip:${e}`, maximo: LIMITES_DA_GESTAO.qrDoAparelhoPorEndereco }], { acao: "aparelhos.liberar", quem: `e:${e}`, ip });
 }
