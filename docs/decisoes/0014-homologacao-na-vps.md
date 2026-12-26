@@ -208,7 +208,7 @@ item 12):
 - **H-P3-1.** O bloqueio duro (15 minutos para a pessoa) só vale para erros feitos num aparelho conhecido. Quem está de
   fora tranca só a porta de fora.
 - **H-P3-2.** Os números do item 2. Texto aprovado em 26/12: "30 entradas por minuto por endereço, 600 de fora no total,
-  fusível de 3.000 por minuto". **Mudou na revisão do PR 467 (para levar ao responsável):** quem já entrou conta pela
+  fusível de 3.000 por minuto". **Mudou na revisão do PR 467; APROVADO pelo responsável em 27/12/2026 ("ok"):** quem já entrou conta pela
   própria sessão, estação ou aparelho (1.200 por minuto), não pelo endereço da loja; quem não entrou, 600 por minuto por
   endereço; o teto geral de 600 entradas de fora saiu (fica só para login que não existe, 1.000 em 10 minutos); o código
   do segundo fator conta por pessoa.
@@ -219,7 +219,7 @@ item 12):
 - **H-P3-5.** Segundo fator: 20 erros por dia; depois, só amanhã ou com o "zerar segundo fator" de um sócio.
 - **H-P3-6.** Aviso aos sócios investidores (e à pessoa) a cada bloqueio do segundo fator, de qualquer cargo.
 - **H-P3-7.** O aparelho conhecido vale 400 dias e é renovado a cada entrada. Ele não dá acesso a nada (a senha continua
-  pedida); só muda qual contagem vale. **Mudou na revisão do PR 467 (para levar ao responsável):** vale só para quem já
+  pedida); só muda qual contagem vale. **Mudou na revisão do PR 467; APROVADO pelo responsável em 27/12/2026 ("ok"):** vale só para quem já
   entrou com sucesso naquele aparelho, o cookie só sai depois do segundo fator, e desligar a pessoa revoga.
 - **H-P3-8.** Sem o endereço confiável (`CONFIAR_PROXY` desligado), os limites por endereço não contam e vale o bloqueio
   de sempre. Na homologação e na produção o compose liga `CONFIAR_PROXY=1`.
