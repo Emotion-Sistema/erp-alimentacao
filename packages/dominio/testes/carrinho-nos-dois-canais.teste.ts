@@ -299,7 +299,7 @@ describe("o mesmo carrinho na loja online e no totem", () => {
     const so = { produtoId: rapido.id, quantidade: 1 };
     const quando = { online: async (i: Linha[]) => (await noOnline(i)).estimativa, totem: async (i: Linha[]) => (await noTotem(i)).previsao };
     for (const ler of Object.values(quando)) {
-      const minutos = async (i: Linha[]) => (new Date((await ler(i))!.previstoPara).getTime() - Date.now()) / 60_000;
+      const minutos = async (i: Linha[]) => (new Date((await ler(i))!.previstoPara!).getTime() - Date.now()) / 60_000;
       const base = await minutos([so]);
       expect(Math.abs((await minutos([so, { produtoId: demoradoAcabou.id, quantidade: 1 }])) - base)).toBeLessThan(30);
       expect((await minutos([so, { produtoId: combo.id, quantidade: 1, escolha: { combo: [{ parteId: parte.id, opcaoId: parte.opcoes[0]!.id }] } }])) - base).toBeGreaterThan(60);
