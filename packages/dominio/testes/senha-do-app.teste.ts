@@ -16,6 +16,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
+  cancelarPedidoOnlinePago,
   conferirPagamentosOnline,
   entregarOutbox,
   enviarRodada,
@@ -56,6 +57,8 @@ let workerDb: Banco;
 /** Conexões da gestão (erp_app): o aviso do Pix chega pela rota da gestão. */
 const gestao: Banco[] = [];
 let gerente: Ator;
+/** A gerência que cancela o pedido online pago (cargo gerente). */
+let gerenteDaLoja: Ator;
 let atendente: Ator;
 let cat: number;
 let chapa: number;
@@ -99,6 +102,7 @@ beforeAll(async () => {
   for (let i = 0; i < 5; i++) gestao.push(await bancoDoPapel(db, "erp_app"));
   gerente = await atorDoCargo(db, "gerente_geral");
   atendente = await atorDoCargo(db, "atendente");
+  gerenteDaLoja = await atorDoCargo(db, "gerente");
   cat = (await salvarCategoria(db, gerente, { nome: nome("Categoria App0147") })).id;
   chapa = (await salvarTipoDeProducao(db, gerente, { nome: nome("Chapa App0147"), area: "cozinha" })).id;
   semFicha = (await salvarProduto(db, gerente, { nome: nome("Café App0147"), categoriaId: cat, precoCentavos: 800, tipoProducaoId: chapa, tempoPreparoMin: 2 })).id;
@@ -370,6 +374,23 @@ describe("sem a liberação para a cozinha, sem senha (H132)", () => {
   }, 120_000);
 });
 
+describe("revisão do PR 575 (L2): o totem pago sem o pedido na cozinha continua recusado", () => {
+  it("a cobrança do totem gravada 'pago' à mão pela gestão, sem liberar: recusada (como desde a 0123); a do app passa sem senha", async () => {
+    const t = await pedidoDoTotem(await novoTotem());
+    const antes = await contadorDeHoje(totem.unidadeId);
+    await expect(
+      sql`UPDATE loja_pagamento SET estado = 'pago', motivo = 'pago', id_pagamento = ${`FORJADO${t.cobrancaId}`}, valor_pago_centavos = valor_centavos,
+        pago_em = clock_timestamp(), encerrado_em = clock_timestamp() WHERE id = ${t.cobrancaId}`.execute(gestao[0]!),
+    ).rejects.toThrow(/ainda não foi para a cozinha/);
+    expect((await sql<{ e: string }>`SELECT estado AS e FROM loja_pagamento WHERE id = ${t.cobrancaId}`.execute(db)).rows[0]!.e).toBe("aguardando");
+    expect(await senhas([t.pedidoId])).toEqual([]);
+    expect(await contadorDeHoje(totem.unidadeId)).toBe(antes);
+    // O pedido do totem pago de verdade depois disso: liberado, com a senha seguinte.
+    expect((await tratar(await avisoDe(t))).resultados).toEqual(["pago"]);
+    expect((await senhas([t.pedidoId]))[0]!.numero).toBe(antes + 1);
+  }, 120_000);
+});
+
 describe("onde aparece (H134, H135)", () => {
   it("o Acompanhe do celular (papel da loja): sem senha antes de pagar; com a senha do banco depois; o delivery, nunca", async () => {
     const x = await pedidoDoApp("retirada", "Carla Dias");
@@ -383,6 +404,20 @@ describe("onde aparece (H134, H135)", () => {
     expect(depois).toMatchObject({ situacao: "pago", senha: numero.texto, nome: "Carla" });
     expect(depois!.senha).toBe(textoDaSenha(numero.numero));
     expect(await verPedidoOnline(lojaDb, d.acompanhar!)).toMatchObject({ situacao: "pago", senha: null, receber: "entrega" });
+  }, 120_000);
+
+  it("revisão do PR 575 (L1): pago e depois cancelado pela gerência, o Acompanhe deixa de mostrar a senha (ela continua no banco)", async () => {
+    const x = await pedidoDoApp("retirada", "Dora Lima");
+    expect((await tratar(await avisoDe(x))).resultados).toEqual(["pago"]);
+    const numero = (await senhaDoPedido(db, x.pedidoId))!;
+    expect(await verPedidoOnline(lojaDb, x.acompanhar!)).toMatchObject({ situacao: "pago", senha: numero.texto });
+    const r = await cancelarPedidoOnlinePago(db, gerenteDaLoja, { pedidoId: x.pedidoId, motivo: "Cliente desistiu pelo telefone", materialServe: true, chave: `canc-${randomUUID()}` }, { pix, cartao: null });
+    expect(r).toBeDefined();
+    const depois = await verPedidoOnline(lojaDb, x.acompanhar!);
+    expect(depois!.situacao).not.toBe("pago");
+    expect(depois!.senha).toBeNull();
+    // A senha dada não volta nem some do histórico (RC-17).
+    expect(await senhaDoPedido(db, x.pedidoId)).toEqual(numero);
   }, 120_000);
 
   it("a loja só lê a senha do link (a função estreita), nunca a tabela; a gestão, o worker e o totem não executam a função da loja", async () => {

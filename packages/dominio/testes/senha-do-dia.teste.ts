@@ -286,10 +286,16 @@ describe("só o totem, única e à prova de corrida", () => {
 });
 
 describe("a ordem das travas (revisão do PR T2b)", () => {
+  /**
+   * Tudo o que a confirmação grava do "pago" em diante (revisão do PR 575, L6): a cobrança, o Pago, o "quitada", a outbox, o
+   * registro do aviso ou da conferência do worker (pix_aviso, gravado por tratarPagamentoPix depois da confirmação) e o alerta
+   * (aviso, no caminho do "a devolver"). No pedido pago inteiro pelo convênio, depois do "quitada" só vem a outbox.
+   */
+  const DEPOIS_DA_CONFIRMACAO = ["loja_pagamento", "pedido_pagamento", "pedido_conta_evento", "outbox_evento", "pix_aviso", "aviso"];
   it("nenhum gatilho adiado dispara depois do da senha: no mesmo evento ele é o último pelo nome; depois do UPDATE, nenhum", async () => {
     const r = await sql<{ tabela: string; nome: string }>`
       SELECT tgrelid::regclass::text AS tabela, tgname AS nome FROM pg_trigger
-      WHERE tgdeferrable AND NOT tgisinternal AND tgrelid IN ('loja_pagamento'::regclass, 'pedido_pagamento'::regclass, 'pedido_conta_evento'::regclass, 'outbox_evento'::regclass)
+      WHERE tgdeferrable AND NOT tgisinternal AND tgrelid IN (${sql.raw(DEPOIS_DA_CONFIRMACAO.map((t) => `'${t}'::regclass`).join(", "))})
       ORDER BY 1, 2`.execute(db);
     // Os da cobrança, em ordem alfabética (a ordem em que o PostgreSQL dispara os gatilhos do mesmo evento): a senha por último.
     expect(r.rows).toEqual([

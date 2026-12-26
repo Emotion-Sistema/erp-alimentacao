@@ -24,8 +24,8 @@
 --   - nada muda nas tabelas nem nos dados: só a função do gatilho (CREATE OR REPLACE) e uma função nova de leitura.
 
 -- 1. O gatilho: a cobrança do TOTEM, ou a do APP para retirar, vira 'pago'. Mesma assinatura, mesmo gatilho (adiado, com o
---    nome depois dos do Clube); muda a condição de quem ganha e, sem o pedido liberado para a cozinha, o gatilho só não dá
---    senha (antes, o miolo recusava).
+--    nome depois dos do Clube); muda a condição de quem ganha. Sem o pedido liberado para a cozinha: no app, o gatilho só não
+--    dá senha; no totem, recusa como antes (revisão do PR 575, L2: "totem pago" implica "pedido na cozinha").
 CREATE OR REPLACE FUNCTION loja_pagamento_senha_do_dia() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   v_pedido integer;
@@ -42,10 +42,15 @@ BEGIN
     RETURN NULL;
   END IF;
   -- A senha nasce na liberação para a cozinha (H132). Cobrança 'pago' sem o pedido liberado (nunca pelo caminho de verdade:
-  -- a confirmação libera na mesma transação; só um 'pago' gravado à mão, que os outros gatilhos também não premiam) não ganha
-  -- senha nem gasta número, e não derruba quem gravou (até a 0147, o miolo recusava, e o 'pago' à mão falhava inteiro).
+  -- a confirmação libera na mesma transação; só um 'pago' gravado à mão):
+  --   - do TOTEM: recusada, como desde a 0123 (a proteção "totem pago implica pedido na cozinha"; revisão do PR 575, L2);
+  --   - do APP: não ganha senha nem gasta número, e não derruba quem gravou (os pontos do Clube também não premiam esse
+  --     'pago'; o caminho do app tem testes que dependem disso).
   SELECT r.enviada_em INTO v_em FROM pedido_rodada r WHERE r.pedido_id = v_pedido AND r.estado = 'enviada' ORDER BY r.numero LIMIT 1;
   IF NOT FOUND THEN
+    IF EXISTS (SELECT 1 FROM loja_pedido o WHERE o.id = NEW.loja_pedido_id AND o.ponto_de_venda = 'totem') THEN
+      RAISE EXCEPTION 'o pedido % ainda não foi para a cozinha: sem senha do dia', v_pedido USING ERRCODE = 'check_violation';
+    END IF;
     RETURN NULL;
   END IF;
   PERFORM pedido_senha_dar(v_pedido, v_em);
@@ -61,6 +66,9 @@ REVOKE ALL ON FUNCTION loja_pagamento_senha_do_dia() FROM PUBLIC;
 --     "Pagar" repetido não grava outro "quitada". Só o pedido online para retirar, SEM cobrança online e com a parte da
 --     empresa; no pago pelo provedor (que também grava "quitada") ele sai na hora, sem travar nada: quem dá a senha é o
 --     gatilho da cobrança. O delivery (entrega) não ganha. Sem rodada enviada, nada.
+--     Só a PRIMEIRA quitação do pedido, e só do pedido criado depois desta migração (revisão do PR 575, L3): o pedido reaberto
+--     e quitado de novo, ou o pedido de antes da 0147, não ganha senha atrasada (a hora vem de migracao_aplicada; sem a linha,
+--     só a regra da primeira quitação).
 CREATE FUNCTION pedido_conta_evento_senha_do_dia() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   v_em timestamptz;
@@ -68,7 +76,9 @@ BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM loja_pedido o
     WHERE o.pedido_id = NEW.pedido_id AND o.ponto_de_venda = 'online' AND o.receber = 'retirada' AND o.fatura_centavos > 0
-      AND NOT EXISTS (SELECT 1 FROM loja_pagamento lp WHERE lp.loja_pedido_id = o.id)) THEN
+      AND NOT EXISTS (SELECT 1 FROM loja_pagamento lp WHERE lp.loja_pedido_id = o.id)
+      AND o.criado_em >= coalesce((SELECT m.aplicada_em FROM migracao_aplicada m WHERE m.versao = '0147'), '-infinity'::timestamptz))
+     OR EXISTS (SELECT 1 FROM pedido_conta_evento e WHERE e.pedido_id = NEW.pedido_id AND e.tipo = 'quitada' AND e.id < NEW.id) THEN
     RETURN NULL;
   END IF;
   SELECT r.enviada_em INTO v_em FROM pedido_rodada r WHERE r.pedido_id = NEW.pedido_id AND r.estado = 'enviada' ORDER BY r.numero LIMIT 1;

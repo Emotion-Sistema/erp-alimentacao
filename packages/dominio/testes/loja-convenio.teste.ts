@@ -384,6 +384,38 @@ describe("a senha do dia no pedido pago inteiro pela empresa (decisão 0066, H13
     expect(await efeitos(x.pedido)).toMatchObject({ baixas: 1, tickets: 1, pagos: "fatura_empresa:4000" });
   });
 
+  it("revisão do PR 575 (L3): o pedido de antes da 0147 não ganha senha, nem reaberto e quitado de novo; pago e cancelado, o Acompanhe não mostra", async () => {
+    const b = await cardapio("10");
+    const c = await convenioComConta();
+    await c.aprovar();
+    // Um pedido "de antes da 0147": a hora em que a 0147 foi aplicada fica no futuro só durante o Pagar (volta no finally).
+    const quando = (await sql<{ em: string }>`SELECT aplicada_em::text AS em FROM migracao_aplicada WHERE versao = '0147'`.execute(db)).rows[0]!.em;
+    const pedir = corpo([{ produtoId: b.prato, quantidade: 2 }], 4000, 0);
+    let x: Awaited<ReturnType<typeof doCarrinho>>;
+    try {
+      await sql`UPDATE migracao_aplicada SET aplicada_em = now() + interval '1 day' WHERE versao = '0147'`.execute(db);
+      expect((await pagar(c, pedir, semUso())).pedido).toMatchObject({ situacao: "na_fatura", senha: null });
+      x = await doCarrinho(pedir.chave);
+    } finally {
+      await sql`UPDATE migracao_aplicada SET aplicada_em = ${quando}::timestamptz WHERE versao = '0147'`.execute(db);
+    }
+    expect(await senhasDe(x.pedido)).toEqual([]);
+    expect(await efeitos(x.pedido)).toMatchObject({ baixas: 1, tickets: 1, pagos: "fatura_empresa:4000" });
+    // Reaberto e quitado de novo, depois da 0147: não é a primeira quitação; nada de senha atrasada.
+    const autor = (await sql<{ id: number }>`SELECT id FROM loja_autor_tecnico()`.execute(db)).rows[0]!.id;
+    await sql`INSERT INTO pedido_conta_evento (pedido_id, tipo, total_centavos, por) VALUES (${x.pedido}, 'reaberta', 4000, ${autor}), (${x.pedido}, 'quitada', 4000, ${autor})`.execute(db);
+    expect(await senhasDe(x.pedido)).toEqual([]);
+    // Um pedido de agora, na fatura e depois cancelado pela gerência: a senha fica no banco, o Acompanhe não mostra mais (L1).
+    const agora = corpo([{ produtoId: b.prato, quantidade: 2 }], 4000, 0);
+    const r = await pagar(c, agora, semUso());
+    const y = await doCarrinho(agora.chave);
+    expect(await senhasDe(y.pedido)).toHaveLength(1);
+    expect(r.pedido.senha).not.toBeNull();
+    await cancelarPedidoOnlinePago(db, gerente, { pedidoId: y.pedido, motivo: "Cliente desistiu pelo telefone", materialServe: true, chave: `canc-${randomUUID()}` }, { pix, cartao });
+    expect(await verPedidoOnline(loja, r.acompanhar)).toMatchObject({ situacao: "cancelado", senha: null });
+    expect(await senhasDe(y.pedido)).toHaveLength(1);
+  });
+
   it("parte da empresa e o resto no Pix: a senha nasce só na confirmação do provedor, uma vez; a entrega paga inteira pela empresa: nenhuma", async () => {
     const b = await cardapio("10");
     const c = await convenioComConta();
