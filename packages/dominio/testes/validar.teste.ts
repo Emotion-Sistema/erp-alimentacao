@@ -71,6 +71,7 @@ describe("a mesa pelo QR e a conta do cliente (público): cada mensagem uma vez 
   it.each<[string, (dados: unknown) => Promise<unknown>, unknown, string]>([
     ["mesa: trocar pontos", (d) => trocarPontosPelaMesa(db, "x", "x", "x", d), { premioId: -0.5, pontosVistos: 0.5, chave: 1 }, "Prêmio não encontrado. Pontos inválidos. Chave inválida."],
     ["mesa: marcar", (d) => lancarPelaMesa(db, "x", "x", d), { produtoId: "x", quantidade: 0, chave: "!" }, "Chave inválida. Produto não encontrado. Quantidade de 1 a 99."],
+    ["mesa: marcar com dois adicionais errados", (d) => lancarPelaMesa(db, "x", "x", d), { produtoId: 1, quantidade: 1, chave: "marcar-de-teste", escolha: { adicionais: [{}, {}] } }, "Adicional não encontrado. Quantidade do adicional inválida."],
     ["mesa: mudar", (d) => mudarPelaMesa(db, "x", "x", d), { itemId: 1, quantidade: 0 }, "Quantidade de 1 a 99."],
     ["mesa: chamar", (d) => chamarPelaMesa(db, "x", "x", d), {}, "Escolha o motivo."],
     ["conta: guardar o carrinho", (d) => guardarNaContaDoCliente(db, "x", d), { carrinho: [{}, {}], endereco: { rua: 1 } }, "Rua: texto inválido. Número inválido. Bairro não encontrado. Produto não encontrado. Quantidade inválida."],
