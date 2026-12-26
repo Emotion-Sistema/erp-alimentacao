@@ -2,9 +2,11 @@
  * As tarefas agendadas do worker (pg-boss), com o worker de verdade ligado num banco só deste teste: quais são, em que
  * horário e fuso, quais recuperam a hora perdida, quais rodam ao subir, e o encerramento limpo.
  */
+import { PgBoss } from "pg-boss";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import { bancoDeTeste, comBancoSoDoTeste } from "../../../packages/dominio/testes/apoio";
+import { agendarTarefas } from "../src/agendadas";
 import { esperarAte, ligarWorker } from "./apoio";
 
 let db: Banco;
@@ -45,5 +47,33 @@ it("agenda as 8 tarefas no fuso da loja, roda 3 ao subir e encerra sem erro", { 
       expect(worker.linhas.filter((l) => l.nivel === "erro")).toEqual([]);
     } finally {
       expect(await worker.encerrar()).toBe(0);
+    }
+  }));
+
+it("a tarefa que falha vai ao log com o nome dela, tenta de novo e termina como falha; as outras seguem", { timeout: 120_000 }, () =>
+  comBancoSoDoTeste(db, "agendafalha", async (isolado, url) => {
+    const boss = new PgBoss({ connectionString: url, schema: "fila", createSchema: true });
+    const registros: unknown[] = [];
+    let chamadas = 0;
+    let boas = 0;
+    await boss.start();
+    try {
+      await agendarTarefas(
+        boss,
+        "America/Sao_Paulo",
+        [
+          { fila: "tarefa-quebrada", horario: "0 0 1 1 *", aoSubir: true, fazer: async () => (chamadas++, Promise.reject(new Error("a tarefa quebrou"))) },
+          { fila: "tarefa-boa", horario: "0 0 1 1 *", aoSubir: true, fazer: async () => void boas++ },
+        ],
+        (...registro) => registros.push(registro),
+      );
+      const estado = async (fila: string) => (await sql<{ state: string }>`SELECT state::text FROM fila.job WHERE name = ${fila} AND singleton_on IS NULL`.execute(isolado)).rows.map((j) => j.state);
+      await esperarAte("a tarefa quebrada desistir", async () => (await estado("tarefa-quebrada"))[0] === "failed");
+      await esperarAte("a tarefa boa terminar", async () => (await estado("tarefa-boa"))[0] === "completed");
+      expect(chamadas).toBe(3);
+      expect(boas).toBe(1);
+      expect(registros).toEqual([["erro", "falha na tarefa agendada", { tarefa: "tarefa-quebrada", erro: "a tarefa quebrou" }]]);
+    } finally {
+      await boss.stop({ graceful: true, timeout: 20_000 });
     }
   }));
