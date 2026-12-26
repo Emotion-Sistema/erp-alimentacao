@@ -366,3 +366,9 @@ Parte 1:
   - o segredo errado não mostra nada.
 - O que **não** é desta parte: o estorno automático pela porta e o cartão (parte 2); o convênio e o papel restrito
   (parte 3).
+
+## Atualização de 26/12/2026 (faxina, defeitos 8 e 9; PR 515, migração 0139)
+A conferência do worker também pergunta pelo Pix online (e do totem) já encerrado, por 30 minutos contados da validade ou do encerramento, o que
+vier por último. Achou pago: uma devolução, pelo caminho que já existe; o pedido não reabre. Se o provedor ficar mudo até o fim, a gerência
+recebe um alerta por cobrança ("Pix não conferido: confira no banco"). O alerta é regra nova, decidida pela coordenação com a autorização dada
+pelo responsável em 26/12/2026 ("Pode aprovar tudo que julgar necessário").
