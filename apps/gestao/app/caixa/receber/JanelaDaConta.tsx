@@ -33,6 +33,7 @@ import { NOME_DA_SITUACAO_DA_NOTA, SELO_DA_SITUACAO_DA_NOTA } from "@erp/dominio
 import { NOME_DA_IDENTIFICACAO, type ConvenioNoCaixa } from "@erp/dominio/convenios";
 import { chamar } from "../../chamar";
 import { AjudaRecolhida, Campo, Selecao } from "../../Campo";
+import { horaNaLoja, reaisNoCampo } from "../../formatar";
 import { JanelaModal } from "../../cadastros/JanelaModal";
 import { chamarComRepeticao, novaChave } from "../../atendimento/acoes-do-pedido";
 import { PedirAoGerente } from "../PedirAoGerente";
@@ -40,9 +41,7 @@ import { PainelDoPix } from "./PainelDoPix";
 import { ClubeNaComanda } from "../../atendimento/novo-pedido/ClubeNaComanda";
 import { ContextoDoRodape, NoRodape, usarEnvioUnico } from "./rodape-da-gaveta";
 
-const emTexto = (c: number) => reais(c).replace("R$ ", "");
 
-const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
 export function JanelaDaConta({ pedidoId, aoFechar, aoPago }: { pedidoId: number; aoFechar: () => void; aoPago: (texto: string) => void }) {
   const [conta, setConta] = useState<ContaNoCaixa | null>(null);
@@ -244,9 +243,9 @@ export function JanelaDaConta({ pedidoId, aoFechar, aoPago }: { pedidoId: number
                             )}
                           </span>
                           <span className="hor-cat__descricao">
-                            {hora(p.em)}, {p.por}
+                            {horaNaLoja(p.em)}, {p.por}
                             {p.comprovante ? `, comprovante ${p.comprovante}` : ""}
-                            {p.estorno ? `. Estornado às ${hora(p.estorno.em)} (${p.estorno.motivo}; autorizou ${p.estorno.autorizadoPor})` : ""}
+                            {p.estorno ? `. Estornado às ${horaNaLoja(p.estorno.em)} (${p.estorno.motivo}; autorizou ${p.estorno.autorizadoPor})` : ""}
                           </span>
                           {!p.estorno && !conta.fechado && (
                             <span className="hor-cat__acoes">
@@ -337,7 +336,7 @@ function FormularioDeReceber({
   const cabeNaFatura = naFatura ? Math.min(naFatura.faturaDisponivelCentavos, conta.saldoCentavos) : 0;
   const formas = FORMAS_DE_PAGAMENTO.filter((f) => f !== "fatura_empresa" || cabeNaFatura > 0);
   const [forma, setForma] = useState<FormaDePagamento>(cabeNaFatura > 0 ? "fatura_empresa" : "dinheiro");
-  const [valor, setValor] = useState(emTexto(cabeNaFatura > 0 ? cabeNaFatura : parte ? Math.min(parte.saldoCentavos, conta.saldoCentavos) : conta.saldoCentavos));
+  const [valor, setValor] = useState(reaisNoCampo(cabeNaFatura > 0 ? cabeNaFatura : parte ? Math.min(parte.saldoCentavos, conta.saldoCentavos) : conta.saldoCentavos));
   // Depois de lançar na fatura o que cabia, o resto vai em outra forma.
   useEffect(() => {
     if (forma === "fatura_empresa" && cabeNaFatura === 0) setForma("dinheiro");
@@ -379,7 +378,7 @@ function FormularioDeReceber({
     // servidor, a próxima tentativa usa a mesma chave: se ele tinha gravado, não cobra de novo.
     if (r.ok || (r.status >= 400 && r.status < 500)) setChave(novaChave("caixa-receber"));
     if (!r.ok || !r.dados) return setErro(r.mensagem);
-    setValor(emTexto(r.dados.saldoCentavos));
+    setValor(reaisNoCampo(r.dados.saldoCentavos));
     setRecebido("");
     setComprovante("");
     aoMudar(r.dados, `${NOME_DA_FORMA[forma]} de ${reais(v)} recebido${troco ? `. Troco: ${reais(troco)}` : ""}.`);
