@@ -14,6 +14,7 @@ import { sql, type Banco } from "@erp/banco";
 import { type AreaEstoque } from "./cadastros";
 import { ErroDeRegra } from "./erros";
 import { auditar } from "./auditoria";
+import { transacaoNaFilaDoEnvio } from "./fila-do-envio";
 import { consumirNaTransacao, motorDoEstoque, quantoHaParaVenda, type ItemDoConsumo } from "./estoque";
 import { q4DaFracao, textoQ4 } from "./estoque-comum";
 import { fotoParaVenda } from "./estoque-reserva-saldo";
@@ -421,13 +422,22 @@ type Parte = { produtoId: number; tamanhoId: number | null; nome: string; tamanh
  * vez), tickets por tipo de produção e outbox, tudo numa transação. A rodada enviada não muda; enviar
  * de novo devolve o mesmo resultado. Falta de saldo: não envia e diz o que falta.
  */
-export async function enviarRodada(db: Banco, ator: Ator | null, dados: unknown): Promise<ResultadoDoEnvio> {
+export async function enviarRodada(
+  db: Banco,
+  ator: Ator | null,
+  dados: unknown,
+  /**
+   * `filaDoEnvio` (plano G3, PR 2): a fila própria do envio (`bancoDoEnvio`), só para a transação que trava o estoque. As
+   * conferências de antes e a auditoria da recusa continuam em `db`. Sem ela, tudo em `db`, como sempre.
+   */
+  opcoes: { filaDoEnvio?: Banco } = {},
+): Promise<ResultadoDoEnvio> {
   const quem = await quemLanca(db, ator);
   const d = validar(esquemaEnviar, dados);
   // Rodada já enviada: a liberação não importa (devolve o gravado) e a senha nem é conferida.
   const liberadoPor = d.liberacao && !(await jaEnviada(db, quem, d)) ? await conferirQuemLibera(db, quem, d) : null;
   try {
-    return await enviarNaTransacao(db, quem, d, liberadoPor);
+    return await enviarNaTransacao(opcoes.filaDoEnvio ?? db, quem, d, liberadoPor);
   } catch (e) {
     // Falta de insumo fica rastreável (RC-01 critério 7): a recusa vai para a auditoria.
     if (e instanceof ErroDeRegra && e.message.startsWith("Não dá para enviar"))
@@ -527,8 +537,9 @@ async function enviarNaTransacao(
   d: z.infer<typeof esquemaEnviar>,
   liberadoPor: { id: number; nome: string; cargo: string } | null,
 ): Promise<ResultadoDoEnvio> {
-  // Só o envio da comanda recusa cedo, sem travar, quando não há saldo (decisão 0027, "recusa cedo do estoque").
-  return db.transaction().execute((trx) => enviarRodadaNaTrx(trx, quem, d, liberadoPor, { recusarSemTravar: true }));
+  // Só o envio da comanda recusa cedo, sem travar, quando não há saldo (decisão 0027, "recusa cedo do estoque"). A conexão
+  // vem da fila do envio quando há (sem conexão livre em 5 s: "Muitos pedidos ao mesmo tempo", nada gravado).
+  return transacaoNaFilaDoEnvio(db, "enviar", (trx) => enviarRodadaNaTrx(trx, quem, d, liberadoPor, { recusarSemTravar: true }));
 }
 
 export type DadosDoEnvio = z.infer<typeof esquemaEnviar>;

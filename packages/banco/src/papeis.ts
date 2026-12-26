@@ -26,7 +26,7 @@
  */
 import pg from "pg";
 import { migrar } from "./migrar";
-import { nomeDoBancoDosPapeis, PERMISSOES_DAS_TABELAS, permissoesDaLoja, permissoesDoTotem } from "./papeis-regras";
+import { LIMITE_DE_CONEXOES_DA_LOJA, nomeDoBancoDosPapeis, PERMISSOES_DAS_TABELAS, permissoesDaLoja, permissoesDoTotem } from "./papeis-regras";
 
 const exigir = (nome: string): string => {
   const v = process.env[nome];
@@ -137,9 +137,10 @@ await comoAdmin(async (c) => {
     ALTER ROLE erp_site_orcamento SET log_error_verbosity = 'terse';
     -- A loja pública (E27 parte 3, decisão 0059): só o que a loja online e a mesa usam (as listas de papeis-regras.ts).
     ${permissoesDaLoja()}
-    -- Limites da loja: no máximo 20 conexões; consulta para em 15 s; transação parada por 30 s cai. Erro no registro do
-    -- servidor só com a mensagem (a loja grava nome, telefone e endereço de quem pede).
-    ALTER ROLE erp_loja CONNECTION LIMIT 20;
+    -- Limites da loja: no máximo 20 conexões (LIMITE_DE_CONEXOES_DA_LOJA; a loja confere ao ligar que as filas dela cabem);
+    -- consulta para em 15 s; transação parada por 30 s cai. Erro no registro do servidor só com a mensagem (a loja grava
+    -- nome, telefone e endereço de quem pede).
+    ALTER ROLE erp_loja CONNECTION LIMIT ${LIMITE_DE_CONEXOES_DA_LOJA};
     ALTER ROLE erp_loja SET statement_timeout = '15s';
     ALTER ROLE erp_loja SET idle_in_transaction_session_timeout = '30s';
     ALTER ROLE erp_loja SET log_error_verbosity = 'terse';

@@ -1,11 +1,20 @@
 /**
- * Roda uma vez quando o servidor da gestão liga (Next.js). Ambiente de treino (E24, decisão 0050): com
- * ERP_AMBIENTE=treino, confere que o banco é o de treino (nome e marca) e, se não for, para o servidor antes de
- * atender alguém. Fora do treino não faz nada.
+ * Roda uma vez quando o servidor da gestão liga (Next.js).
+ * - As conexões com o banco (ERP_BANCO_CONEXOES e ERP_BANCO_CONEXOES_ENVIO; plano G3, PR 2): valor inválido e o servidor
+ *   NÃO sobe (a mensagem diz o que fazer), em vez de cair na primeira rota que abrir o banco.
+ * - Ambiente de treino (E24, decisão 0050): com ERP_AMBIENTE=treino, confere que o banco é o de treino (nome e marca) e, se
+ *   não for, para o servidor antes de atender alguém.
  */
 export async function register() {
-  if (process.env.NEXT_RUNTIME !== "nodejs" || process.env.ERP_AMBIENTE !== "treino") return;
-  const { criarBanco, urlDoBanco } = await import("@erp/banco");
+  if (process.env.NEXT_RUNTIME !== "nodejs") return;
+  const { conexoesDoBanco, criarBanco, urlDoBanco } = await import("@erp/banco");
+  try {
+    conexoesDoBanco();
+  } catch (e) {
+    console.error(JSON.stringify({ nivel: "erro", mensagem: `gestão: o servidor não sobe. ${(e as Error).message}` }));
+    process.exit(1);
+  }
+  if (process.env.ERP_AMBIENTE !== "treino") return;
   const { conferirTreinoAoLigar } = await import("@erp/dominio");
   await conferirTreinoAoLigar("gestao", () => criarBanco(urlDoBanco(), 1));
 }

@@ -61,15 +61,62 @@ export class PoolDoBanco extends pg.Pool {
   }
 }
 
-export function criarBanco(url = urlDoBanco(), max = 10): Banco {
-  const pool = new PoolDoBanco({ connectionString: url, max });
+/**
+ * `esperaPorConexaoMs`: quanto um pedido de conexão espera, com todas ocupadas (ou abrindo uma nova), antes de desistir com
+ * o erro do pg-pool ("timeout exceeded when trying to connect"). Sem ele, espera o quanto for preciso (o padrão de sempre).
+ */
+export function criarBanco(url = urlDoBanco(), max = CONEXOES_PADRAO, opcoes: { esperaPorConexaoMs?: number } = {}): Banco {
+  const pool = new PoolDoBanco({ connectionString: url, max, ...(opcoes.esperaPorConexaoMs ? { connectionTimeoutMillis: opcoes.esperaPorConexaoMs } : {}) });
   return new Kysely<BancoTabelas>({ dialect: new PostgresDialect({ pool }) });
 }
 
-const global = globalThis as unknown as { __erpBanco?: Banco };
+/**
+ * Quantas conexões cada aplicativo abre com o banco (plano G3, PR 2; decisão 0027, "fila própria do envio").
+ * - `geral` (ERP_BANCO_CONEXOES, padrão 10): a fila de todas as rotas da gestão e da loja.
+ * - `envio` (ERP_BANCO_CONEXOES_ENVIO, padrão 4): uma fila PEQUENA e separada só para a transação que trava o estoque no
+ *   envio da comanda (gestão) e no "Pagar" da loja online. Na disputa pelo mesmo item, quem espera a trava do estoque
+ *   ocupa só esta fila; as outras telas (caixa, cozinha, "Meus pedidos") continuam com as conexões da fila geral.
+ * Valor fora de 1 a 50 (geral) ou de 1 a 20 (envio), ou que não é número inteiro: erro com a frase do que fazer (o
+ * aplicativo não sobe; instrumentation.ts de cada um confere ao ligar).
+ */
+export function conexoesDoBanco(env: Record<string, string | undefined> = process.env): { geral: number; envio: number } {
+  return {
+    geral: numeroDeConexoes(env, "ERP_BANCO_CONEXOES", CONEXOES_PADRAO, 50),
+    envio: numeroDeConexoes(env, "ERP_BANCO_CONEXOES_ENVIO", CONEXOES_DO_ENVIO_PADRAO, 20),
+  };
+}
+
+/** A fila geral de cada aplicativo (ERP_BANCO_CONEXOES). */
+export const CONEXOES_PADRAO = 10;
+/** A fila do envio (ERP_BANCO_CONEXOES_ENVIO). */
+export const CONEXOES_DO_ENVIO_PADRAO = 4;
+/**
+ * Quanto o envio (ou o "Pagar") espera uma conexão livre da fila do envio. Passou disso, recusa ANTES de abrir a transação
+ * (nada foi gravado) com "Muitos pedidos ao mesmo tempo. Toque em ... de novo." (transacaoNaFilaDoEnvio, no domínio).
+ */
+export const ESPERA_DA_FILA_DO_ENVIO_MS = 5_000;
+
+function numeroDeConexoes(env: Record<string, string | undefined>, nome: string, padrao: number, maximo: number): number {
+  const v = env[nome];
+  if (v === undefined || v.trim() === "") return padrao;
+  const n = /^\s*[0-9]{1,3}\s*$/.test(v) ? Number(v) : NaN;
+  if (!Number.isInteger(n) || n < 1 || n > maximo) throw new Error(`${nome} inválida ("${v.slice(0, 20)}"): use um número inteiro de 1 a ${maximo} (sem ela, ${padrao}).`);
+  return n;
+}
+
+const global = globalThis as unknown as { __erpBanco?: Banco; __erpBancoDoEnvio?: Banco };
 
 /** Conexão única por processo (o Next recarrega módulos em desenvolvimento). */
 export function banco(): Banco {
-  global.__erpBanco ??= criarBanco();
+  global.__erpBanco ??= criarBanco(urlDoBanco(), conexoesDoBanco().geral);
   return global.__erpBanco;
+}
+
+/**
+ * A fila do envio da gestão (plano G3, PR 2): poucas conexões, no mesmo banco e no mesmo papel do `banco()`, que esperam
+ * no máximo ESPERA_DA_FILA_DO_ENVIO_MS por uma livre. Só a transação do envio da comanda passa por ela.
+ */
+export function bancoDoEnvio(): Banco {
+  global.__erpBancoDoEnvio ??= criarBanco(urlDoBanco(), conexoesDoBanco().envio, { esperaPorConexaoMs: ESPERA_DA_FILA_DO_ENVIO_MS });
+  return global.__erpBancoDoEnvio;
 }
