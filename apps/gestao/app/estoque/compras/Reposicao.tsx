@@ -246,7 +246,7 @@ export function Reposicao({ contexto, usuarioId, versao }: { contexto: ContextoD
   const vazio = !dados ? null : itens.length === 0 ? T.vazio : ordenadas.length === 0 ? (filtrando ? T.nadaNaBusca : T.nadaNaAba) : null;
 
   return (
-    <div className="lp-tela rep-tela" data-testid="reposicao">
+    <div className="lp-tela" data-testid="reposicao">
       <p className="hor-tela__intro">{T.intro}</p>
       {dados && (
         <AbasDeVisoes

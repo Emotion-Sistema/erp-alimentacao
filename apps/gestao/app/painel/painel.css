@@ -3,7 +3,7 @@
  * Números em cartões com a comparação, filtro de período em pílulas, linha e barras simples.
  * Um só laranja forte por tela: o botão principal (a linha do gráfico usa --grafico-atual).
  * ========================================================================================== */
-.pn { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--espaco-4); }
+.pn { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--espaco-3); }
 .pn > * { min-width: 0; }
 .pn-so-leitor { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .pn-icone { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
@@ -60,7 +60,7 @@
 }
 .pn-bloco__mais:hover { color: var(--cor-texto); background: var(--cor-superficie); }
 .pn-bloco__mais:focus-visible { outline: none; box-shadow: var(--anel-foco); }
-.pn__meio { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--espaco-4); align-items: stretch; }
+.pn__meio { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--espaco-3); align-items: stretch; }
 @media (min-width: 64rem) {
   .pn__meio { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
   .pn__meio--um { grid-template-columns: minmax(0, 1fr); }

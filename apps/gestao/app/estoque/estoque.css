@@ -2,10 +2,6 @@
  * Telas do estoque (E09). Só variáveis do tema (packages/interface/src/tema.css); nenhuma cor
  * escrita aqui. Prefixo "est-". Feito para o celular Android da equipe: botões e cartões grandes.
  */
-.est-tela { gap: var(--espaco-4); }
-.est-painel { display: grid; gap: var(--espaco-4); min-width: 0; }
-.est-painel > * { min-width: 0; margin: 0; }
-
 /* ---------- cartões dos itens ---------- */
 .est-item__botao {
   display: grid; gap: var(--espaco-2); width: 100%; min-height: var(--alvo-toque); text-align: left; cursor: pointer; font: inherit; color: var(--cor-texto);
@@ -55,7 +51,7 @@
 .est-form__linha { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: var(--espaco-3); align-items: end; min-width: 0; }
 
 /* ---------- contagem e compras ---------- */
-.est-contagens { display: grid; gap: var(--espaco-4); min-width: 0; }
+.est-contagens { display: grid; gap: var(--espaco-3); min-width: 0; }
 .est-contagens > * { margin: 0; min-width: 0; }
 .est-contar { display: grid; gap: var(--espaco-3); min-width: 0; }
 .est-contar > * { margin: 0; min-width: 0; }
@@ -112,7 +108,6 @@
 .lp-cartao .est-item__nome, .lp-cartao .est-item__livre { font-size: 1rem; }
 
 /* ---------- Reposição ---------- */
-.rep-tela { gap: var(--espaco-3); }
 .rep-numeros { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: var(--espaco-3); margin: 0; padding: 0; list-style: none; }
 .rep-numero-cartao { display: grid; gap: var(--espaco-2); min-width: 0; padding: var(--espaco-3) var(--espaco-4); background: var(--cor-cartao); border-radius: var(--raio-cartao, 16px); box-shadow: var(--sombra-cartao, var(--sombra-1)); }
 .rep-numero-cartao__rotulo { display: flex; align-items: center; gap: var(--espaco-2); font-size: 0.875rem; color: var(--cor-texto-suave); }
@@ -160,10 +155,10 @@
  * ========================================================================================== */
 
 /* ---------- Contagem ---------- */
-.est-contagem { display: grid; gap: var(--espaco-4); min-width: 0; }
+.est-contagem { display: grid; gap: var(--espaco-3); min-width: 0; }
 .est-contagem > * { margin: 0; min-width: 0; }
 /* Contagem rápida e inventário lado a lado no computador; um embaixo do outro no celular. */
-.est-contagem__comecar { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: var(--espaco-4); min-width: 0; }
+.est-contagem__comecar { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: var(--espaco-3); min-width: 0; }
 .casca .est-contagem__comecar > .hor-secao { align-content: start; }
 .est-contagem__botoes { display: flex; flex-wrap: wrap; gap: var(--espaco-2); min-width: 0; }
 /* Campos na largura certa (não a largura toda). */
@@ -196,8 +191,8 @@
 .casca .est-contar__campos > .erp-botao { flex: none; }
 
 /* ---------- Dar entrada: os blocos à esquerda e o resumo fixo com o botão forte à direita ---------- */
-.est-entrada { display: grid; grid-template-columns: minmax(0, 1fr) minmax(15rem, 17rem); gap: var(--espaco-4); align-items: start; min-width: 0; }
-.est-entrada__blocos { display: grid; gap: var(--espaco-4); min-width: 0; }
+.est-entrada { display: grid; grid-template-columns: minmax(0, 1fr) minmax(15rem, 17rem); gap: var(--espaco-3); align-items: start; min-width: 0; }
+.est-entrada__blocos { display: grid; gap: var(--espaco-3); min-width: 0; }
 .est-entrada__blocos > * { margin: 0; min-width: 0; }
 .casca .hor-secao.est-entrada__bloco { gap: var(--espaco-3); }
 .casca .est-entrada .erp-campo { margin: 0; min-width: 0; }
