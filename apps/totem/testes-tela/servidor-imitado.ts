@@ -132,7 +132,7 @@ export class ServidorImitado {
       const total = this.clube ? this.beneficios(corpo!, subtotal).total : subtotal;
       if (!c && total !== corpo!.totalVistoCentavos) return erro(409, `O total mudou para R$ ${(total / 100).toFixed(2).replace(".", ",")}. Confira o pedido e toque em Pagar de novo.`);
       if (!c && conf) conf.estado = "usada";
-      if (!c && this.semPix) return erro(409, "Não foi possível gerar o Pix agora. Tente de novo em alguns instantes. Nada foi cobrado.");
+      if (!c && this.semPix) return erro(409, "Não deu para gerar o Pix agora e nada foi cobrado. Tente de novo em instantes.");
       if (!c) this.cobrancas.push((c = { id: this.cobrancas.length + 1, chave: String(corpo!.chave), estado: "aguardando", noBanco: "aberta", valor: Number(corpo!.totalVistoCentavos) }));
       await this.segurarPagar;
       if (this.perderPagar) return r.abort();
