@@ -158,14 +158,11 @@ export const LINK_VALE_DIAS_NO_MAXIMO = 7;
 // ---------------------------------------------------------------- pedir de novo (E28 parte 2, decisão 0070)
 
 /**
- * Como cada item de um pedido anterior volta para o carrinho:
+ * Um item do pedido anterior, pronto para o carrinho (só o que o carrinho precisa; o indisponível vai sem o produto):
  * - `igual`: entra, com o preço de AGORA (o mesmo de antes);
  * - `preco_mudou`: entra, com o preço de agora, e a tela avisa (nunca com o preço antigo: o servidor recalcula tudo);
  * - `indisponivel`: NÃO entra (acabou, fora do horário, saiu do cardápio, a escolha não existe mais); a tela avisa.
  */
-export type SituacaoParaPedirDeNovo = "igual" | "preco_mudou" | "indisponivel";
-
-/** Um item do pedido anterior, pronto para o carrinho (só o que o carrinho precisa; o indisponível vai sem o produto). */
 export type ItemParaPedirDeNovo =
   | {
       situacao: "igual" | "preco_mudou";

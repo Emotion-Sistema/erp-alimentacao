@@ -174,17 +174,6 @@ export type ItemNoCarrinho = {
   para?: "titular" | "outra";
 };
 export type EnderecoDeEntrega = { bairroId: number; rua: string; numero: string; complemento?: string; referencia?: string; cep?: string };
-export type PedidoOnlineParaRevisar = {
-  chave: string;
-  receber: FormaDeReceber;
-  itens: ItemNoCarrinho[];
-  bairroId?: number;
-  endereco?: Omit<EnderecoDeEntrega, "bairroId">;
-  /** Quem pede sem conta (identificação leve, RC-08). Com a conta logada, não precisa. */
-  cliente?: { nome: string; telefone: string };
-  /** Prêmios do Clube trocados por pontos (parte 4 da 0072): só o id; 1 unidade cada. */
-  premios?: { premioId: number }[];
-};
 
 export type ItemRevisado = {
   /** Posição no carrinho (a loja do cliente casa a linha dela com esta). */
