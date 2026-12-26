@@ -5,7 +5,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 ## Faxina do código (26/12)
 
 - [x] ✔ 26/12 (aprovadas as 44 melhorias e os 16 defeitos) Dizer os números que aprova no relatório da faxina.
-- [ ] 👉 Decidir quatro coisas pequenas da faxina:
+- [x] ✔ 26/12 (12 px; apagar; sim; fazer todas as "talvez") Decidir quatro coisas pequenas da faxina:
   1. Espaçamento das telas da gestão: 12 ou 16 px (hoje muda conforme o caminho por onde a tela é aberta). Recomendação: 12, o da lista padrão.
   2. Os 19 arquivos de fotos antigas do layout, que o CI só pula (cerca de 1.900 linhas): apagar ou guardar. Recomendação: apagar, menos o que a
      skill `tela-da-gestao` usa.
