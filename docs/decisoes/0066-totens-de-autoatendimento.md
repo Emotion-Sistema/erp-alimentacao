@@ -988,3 +988,9 @@ comer, como pedido novo (no totem, no app ou com o atendente).
   domínio, o totem tem uma cópia (`apps/totem/fonte/sugestoes.ts`) que um teste mantém igual à do domínio. A fonte fictícia
   já usa a regra; a fonte real (ainda sem "Combina com" do servidor) vai usá-la no servidor do totem; a tela do produto
   tira de novo, por garantia.
+
+Hipóteses (escolhas da construção; confirmadas por quem coordena em 26/12/2026, ficam como estão):
+- **H166** A sobremesa é reconhecida pelo **nome da categoria** (doce, sobremesa, bolo, torta). Uma categoria como "Tortas
+  salgadas" também sairia das sugestões; quando o cadastro tiver uma marca de "sobremesa", só a regra muda.
+- **H167** **Sorvete fica fora das palavras**: o sorvete é da 60 Sabores, franquia com sistema próprio (RC-11).
+- **H168** **Na dúvida, não sugerir**: sugestão sem categoria conhecida também sai da lista.
