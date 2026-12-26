@@ -1,7 +1,6 @@
 /**
  * As conferências de dado enviado que os arquivos do estoque e dos potes têm em comum (número, área, local, chave, item,
- * textos e data), com as mensagens de sempre. Uso interno: não sai pelo index. O estoque.ts ainda tem as cópias dele (iguais a
- * estas) e passa a importar daqui numa próxima mudança.
+ * textos e data), com as mensagens de sempre. Uso interno: não sai pelo index.
  *
  * Diferenças de propósito, que continuam em cada arquivo:
  *  - `validar` repete a mensagem quando dois campos têm o mesmo erro (reposição e potes); `validarSemRepetir` diz cada uma
