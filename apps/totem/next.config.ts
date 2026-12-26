@@ -6,7 +6,7 @@ import type { NextConfig } from "next";
  */
 const config: NextConfig = {
   transpilePackages: ["@erp/interface", "@erp/dominio", "@erp/banco"],
-  serverExternalPackages: ["@node-rs/argon2", "pg", "sharp"],
+  serverExternalPackages: ["@node-rs/argon2", "pg", "sharp", "exceljs"],
   poweredByHeader: false,
 };
 
