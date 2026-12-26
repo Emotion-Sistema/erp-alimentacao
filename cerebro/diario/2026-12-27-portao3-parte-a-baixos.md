@@ -51,3 +51,19 @@ sabotagem. Registrar nas decisões 0034 (mesa) e 0053 (conta da loja). Fora do e
 - Para depois: aviso ao atendente quando a comanda passar de X celulares e "tirar vários de uma vez" (B2); desafio
   (captcha) no "mandar código" se o ataque aparecer de verdade (B5).
 - O informativo da revisão (POST da mesa aceito sem o cabeçalho Origin) não estava no pedido e continua como está.
+
+## Depois da revisão do PR 486 (reprovado: 2 MÉDIOS no B5 e no B1, mais baixos)
+- O responsável aprovou a H-B2. A H-B1 e a H-B5 voltaram para "aguarda o ok": o texto mudou e o maestro leva de novo.
+- **M1 (B5):** o teto era contado na rota, antes de validar o corpo (`{}` gastava o de todos sem mandar e-mail). Agora os
+  tetos de todos e da rede ficam em `packages/dominio/src/cliente-codigo-tetos.ts`, num enviador que embrulha o de verdade:
+  só contam quando o e-mail sai, depois da validação e dos tetos de cada e-mail. Isso evitou mexer em `cliente-conta.ts`
+  (fora do escopo). Janela de 10 minutos; rede 10 (IPv6 por /56, `ipLargoDe` em `http.ts`) antes de todos 100; alerta
+  urgente aos gestores, um por janela. A rota não tem mais fusível para o código (`todos: 0`).
+- **M2 (B1):** quem está sentado na mesa (`celularEstaNaMesa`) não passa pelo fusível `mesa:<grupo>:todos`.
+- **B1-baixo:** sem sessão valendo, o IP é contado antes do celular.
+- **B3:** recusa também U+2028, U+2029, os preenchimentos do coreano, o braile vazio e mais de 4 marcas seguidas; aceita
+  ZWNJ e ZWJ entre letras do árabe e das indianas e o "junta emoji" depois de U+FE0E; o e-mail passa pela conferência;
+  teste novo pela API do totem.
+- Mais 16 sabotagens, todas vermelhas (uma delas repetida sem a conferência da constante, para provar o comportamento).
+- Surpresa: a loja e o totem trocam qualquer espaço (inclusive U+2028) por um espaço comum antes da conferência; só a
+  mesa, que não faz essa troca, recusa o U+2028.

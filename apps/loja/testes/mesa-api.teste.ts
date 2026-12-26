@@ -598,18 +598,40 @@ describe("limite da mesa por grupo de rota (G1)", () => {
     expect(await contagemDe(chaveDoLimite("mesa:ler:mesa", codigoDaMesa))).toBe(L.ler.mesa);
   });
 
-  it("B1 (Portão 3, parte A): o fusível geral de cada grupo (mesa:<grupo>:todos) barra até o cliente da mesa, é contado por último e não barra os outros grupos", async () => {
+  it("B1 (Portão 3, parte A, revisão do PR 486): o fusível geral (mesa:<grupo>:todos) barra quem não está na mesa, mas o cliente sentado segue lendo e chamando", async () => {
     for (const [grupo, l] of Object.entries(L)) expect(l.todos, grupo).toBeGreaterThan(l.mesa);
     const cel = await entrarNaMesa(codigoDaMesa, "Quim");
+    await contadorEm("mesa:ler:todos", L.ler.todos);
     await contadorEm("mesa:chamar:todos", L.chamar.todos);
-    expect((await chamar(api.chamar, codigoDaMesa, { ip: novoIp(), cookie: cel, corpo: JSON.stringify({ motivo: "conta" }) })).status).toBe(429);
+    // O cliente da mesa: 200 no ler e no chamar, com os dois fusíveis esgotados (M2).
     expect((await chamar(api.verMesa, codigoDaMesa, { metodo: "GET", ip: novoIp(), cookie: cel })).status).toBe(200);
-    // Contado por último: o pedido barrado antes (no IP) não gasta o fusível.
+    expect((await chamar(api.chamar, codigoDaMesa, { ip: novoIp(), cookie: cel, corpo: JSON.stringify({ motivo: "conta" }) })).status).toBe(200);
+    // Quem não está na mesa (sem cookie, cookie inventado, código inventado): 429.
+    expect((await chamar(api.verMesa, codigoDaMesa, { metodo: "GET", ip: novoIp() })).status).toBe(429);
+    expect((await chamar(api.verMesa, codigoDaMesa, { metodo: "GET", ip: novoIp(), cookie: cookieFalso() })).status).toBe(429);
+    expect((await chamar(api.chamar, codigoQualquer(), { ip: novoIp(), corpo: JSON.stringify({ motivo: "conta" }) })).status).toBe(429);
+    // Contado por último: quem foi barrado antes (no IP) não gasta o fusível.
+    const rede = novoIp();
+    await contadorEm(chaveDoLimite("mesa:marcar:ip", rede), L.marcar.ip);
+    expect((await chamar(api.lancar, codigoDaMesa, { ip: rede, corpo: "{}" })).status).toBe(429);
+    expect(await contagemDe("mesa:marcar:todos")).toBe(0);
+  });
+
+  it("B1 (revisão do PR 486, baixo): sem sessão valendo, o IP é contado antes do celular: o IP barrado não grava a linha do celular inventado", async () => {
     const rede = novoIp();
     await contadorEm(chaveDoLimite("mesa:ler:ip", rede), L.ler.ip);
-    const antes = await contagemDe("mesa:ler:todos");
-    expect((await chamar(api.verMesa, codigoDaMesa, { metodo: "GET", ip: rede, cookie: cel })).status).toBe(429);
-    expect(await contagemDe("mesa:ler:todos")).toBe(antes);
+    const cookie = cookieFalso();
+    const segredo = cookie.split("=")[1]!;
+    // Um código no formato certo, mas que não existe, e outro de uma mesa que existe.
+    for (const codigo of [codigoQualquer(), codigoDaMesa])
+      expect((await chamar(api.verMesa, codigo, { metodo: "GET", ip: rede, cookie })).status).toBe(429);
+    expect(await contagemDe(chaveDoLimite("mesa:ler:cel", segredo))).toBe(0);
+    // O celular de verdade, com sessão, continua contando o celular antes do IP: barrado no próprio limite, não gasta o IP.
+    const cel = await entrarNaMesa(codigoDaMesa, "Rita");
+    const wifi = novoIp();
+    await contadorEm(chaveDoLimite("mesa:ler:cel", cel.split("=")[1]!), L.ler.celular);
+    expect((await chamar(api.verMesa, codigoDaMesa, { metodo: "GET", ip: wifi, cookie: cel })).status).toBe(429);
+    expect(await contagemDe(chaveDoLimite("mesa:ler:ip", wifi))).toBe(0);
   });
 
   it("B2 (Portão 3, parte A): a comanda aceita no máximo ENTRADAS_POR_MINUTO_NA_COMANDA entradas por minuto, de redes diferentes; no minuto seguinte entra", async () => {

@@ -261,24 +261,43 @@ Fatos:
     (código, CPF) esbarra nos tetos por hora e por dia, e o fusível geral protege o banco. Trocar por janela deslizante
     vale para todos os limites públicos e pede decisão nova. Os testes de limite rodam a rajada numa janela só
     (`naMesmaJanela`): a falha do CI do PR 431 (CEP, 12:40:00 UTC) era a rajada atravessando a virada.
-  - **H-B5, o fusível do "mandar código" (Portão 3, parte A, B5; registrado em 27/12/2026; APROVADO pelo responsável em 27/12/2026):** o código
-    manda e-mail, e o fusível geral de 3.000 por minuto deixava muitas redes fazerem a loja mandar até cerca de 4 milhões
-    de e-mails por dia para endereços quaisquer (custo e reputação do domínio, quando houver serviço de e-mail contratado).
-    Agora (`apps/loja/src/servidor/conta.ts`, `LIMITES_DA_CONTA.codigo` e `LIMITES_POR_HORA`):
-    - por minuto: 10 por IP e 3 por e-mail (como antes) e o fusível geral em **120** (antes 3.000);
-    - por hora, contados depois dos do minuto (tabela `limite_tentativa`): **30 por IP** e **600 no total**. O do IP vem
-      antes do geral: quem passou do próprio teto não gasta o de todos;
-    - os de cada e-mail no domínio continuam (5 por hora e 10 por dia).
-    Hipótese: no pior caso esperado, ~20 códigos por minuto e ~200 por hora (todas as lojas, numa campanha de ofertas),
-    com folga de 3 a 6 vezes; 30 por hora por IP cobre o Wi-Fi da loja com muita gente entrando. O máximo de e-mails cai
-    para 600 por hora (14.400 por dia).
-    **Risco que sobra, aceito:** um ataque com 20 redes ou mais barra a entrada por código de todos por até 1
-    hora (12 redes por até 1 minuto). Quem já entrou continua (a sessão dura 90 dias) e o pedido sem conta não usa código.
+  - **H-B5, os tetos do "mandar código" (Portão 3, parte A, B5; registrado em 27/12/2026, refeito depois da revisão do PR
+    486; aguarda o "ok"):** o código manda e-mail, e o fusível geral de 3.000 por minuto deixava muitas redes fazerem a loja
+    mandar até cerca de 4 milhões de e-mails por dia para endereços quaisquer (custo e reputação do domínio, quando houver
+    serviço de e-mail contratado). A 1ª correção (120 por minuto e 600 por hora, contados na rota) foi reprovada na
+    revisão do PR 486: o teto era contado ANTES de validar o corpo, então um corpo `{}` gastava o teto de todos sem mandar
+    e-mail nenhum, e uma pessoa só, com o bloco IPv6 de casa, travava a entrada por código de todo mundo de forma contínua.
+    Agora (`packages/dominio/src/cliente-codigo-tetos.ts`, ligado em `apps/loja/src/servidor/conta.ts`):
+    - **os tetos de todos e da rede só contam quando o e-mail vai sair de fato**: o servidor da loja embrulha o enviador, e
+      o envio só acontece depois de validar o corpo e de passar pelos tetos de cada e-mail. Corpo inválido, e-mail repetido
+      além do teto dele ou loja sem envio não gastam nada. A rota não tem mais fusível geral para o código;
+    - **janela de 10 minutos** (do relógio do banco, `limite_tentativa`), no lugar da hora cheia: um bloqueio dura no
+      máximo até o fim dela;
+    - **por rede: 10 por janela**, com o IPv6 contado pela faixa /56 (a de uma casa; antes /64, e uma casa tem 256 delas);
+    - **de todos: 100 por janela** (600 por hora, 14.400 por dia), contado DEPOIS do da rede: quem já passou do teto da
+      própria rede não gasta o de todos;
+    - quando o de todos dispara, os gestores (dono, administrador, gerente geral e gerente) recebem um **alerta urgente,
+      um por janela**;
+    - continuam os limites por minuto da rota (10 por IP e 3 por e-mail, que só barram a própria origem) e os de cada
+      e-mail no domínio (5 por hora e 10 por dia).
+    Hipótese: no pior caso esperado, ~20 códigos por minuto e ~200 por hora (todas as lojas, numa campanha de ofertas);
+    100 por 10 minutos dá folga de 3 vezes no ritmo da hora e cabe a rajada de um minuto cheio.
+    **Risco que sobra, aceito até o "ok":**
+    - quem quiser travar a entrada por código de todos precisa fazer a loja MANDAR 100 e-mails em 10 minutos, de pelo menos
+      10 redes diferentes (10 casas, ou 10 faixas /56 de um servidor alugado). Consegue parar a entrada por código por até
+      10 minutos de cada vez, repetindo enquanto durar o ataque. O gestor recebe o alerta. Quem já entrou continua (a sessão
+      dura 90 dias) e o pedido sem conta não usa código;
+    - **Wi-Fi aberto da loja e IP de operadora móvel:** muita gente sai pelo mesmo endereço. Um cliente mal-intencionado
+      nessa rede pode esgotar os 10 da rede, e os outros clientes da mesma rede ficam sem código por até 10 minutos (a
+      janela limita o efeito). No celular, trocar do Wi-Fi para os dados móveis resolve na hora;
+    - o código já gravado de um pedido barrado no teto não chega a ser mandado (fica sem uso e some em um dia).
     **Fica para depois:** um desafio (captcha) depois de um patamar, se o ataque aparecer de verdade. Teste:
-    `apps/loja/testes/conta-api.teste.ts` ("B5"), com sabotagem.
+    `apps/loja/testes/conta-api.teste.ts` ("B5"), com a sonda do revisor (30 corpos inválidos não gastam nada) e
+    sabotagens.
 - **B3 do Portão 3, parte A (caracteres invisíveis):** os textos que o público escreve na loja online (nome, endereço,
-  observação) e no totem (nome para chamar) recusam também os caracteres invisíveis e de direção (Unicode Cf), pela mesma
-  função da mesa. Ver a decisão 0034, "Atualização: Portão 3, parte A".
+  observação, e-mail) e no totem (nome para chamar) recusam também os caracteres invisíveis e de direção, pela mesma
+  função da mesa. Os espaços estranhos (como o separador de linha U+2028) a loja e o totem já trocavam por um espaço
+  comum. Ver a decisão 0034, "Atualização: Portão 3, parte A".
 - **H7.** (Substituída pela decisão 0061: código de uso único gerado na gestão.) Funcionário liga a conta com o usuário e a senha do sistema, com os limites próprios da loja do item 6. O RC-08
   fala em "código pessoal": no sistema, é o login de cada um, como no caixa (decisão 0038).
 - **H8.** Desconto de funcionário no delivery sobre produtos + entrega; convênio só sobre os produtos do convênio; vale

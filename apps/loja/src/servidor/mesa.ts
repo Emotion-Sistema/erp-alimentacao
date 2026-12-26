@@ -146,9 +146,14 @@ export function usarRelogioDoLimite(fn: () => Date | undefined) {
 }
 
 /**
- * Embrulha cada rota: confere a origem do POST e o limite do grupo antes de qualquer regra. Do mais particular ao mais
- * geral (celular, IP, mesa): quem passou do próprio limite para ali e não gasta o contador seguinte, como a loja online
- * faz com o teto geral. O contador da mesa vem por último e só para quem está nela (acima).
+ * Embrulha cada rota: confere a origem do POST e o limite do grupo antes de qualquer regra. Quem passou de um limite para
+ * ali e não gasta o contador seguinte, como a loja online faz com o teto geral.
+ * - Celular com sessão valendo nesta mesa: celular, IP e mesa, nessa ordem (o celular abusado não gasta o IP do Wi-Fi da
+ *   loja). Ele NÃO passa pelo fusível geral (revisão do PR 486, M2): já tem o próprio limite e o teto de 30 por comanda, e
+ *   um ataque espalhado que esgote o fusível não para a página de quem está sentado.
+ * - Sem sessão valendo (sem cookie, cookie inventado, mesa que não existe): IP antes do celular (revisão do PR 486, B1),
+ *   para o IP barrado não gravar a linha do celular inventado; depois a mesa (só no entrar ou sem IP) e o fusível geral.
+ * Conferir a sessão vem antes dos limites: é uma leitura pelo índice, mais barata que as gravações dos contadores.
  */
 function rota(acao: Acao, grupo: GrupoDaRota) {
   const limites = LIMITES_DA_MESA[grupo];
@@ -162,18 +167,14 @@ function rota(acao: Acao, grupo: GrupoDaRota) {
       const db = obterBanco();
       const quem = ip(req);
       const agora = relogioDoLimite();
-      await limitarRequisicoes(
-        db,
-        [
-          ...(segredo ? [{ chave: chaveDoLimite(`mesa:${grupo}:cel`, segredo), maximo: limites.celular }] : []),
-          ...(quem ? [{ chave: chaveDoLimite(`mesa:${grupo}:ip`, quem), maximo: limites.ip }] : []),
-        ],
-        agora,
-      );
-      if (MESA_CONTA_TODOS.has(grupo) || !quem || (await celularEstaNaMesa(db, codigo, segredo)))
+      const naMesa = segredo ? await celularEstaNaMesa(db, codigo, segredo) : false;
+      const doCelular = segredo ? [{ chave: chaveDoLimite(`mesa:${grupo}:cel`, segredo), maximo: limites.celular }] : [];
+      const doIp = quem ? [{ chave: chaveDoLimite(`mesa:${grupo}:ip`, quem), maximo: limites.ip }] : [];
+      await limitarRequisicoes(db, naMesa ? [...doCelular, ...doIp] : [...doIp, ...doCelular], agora);
+      if (MESA_CONTA_TODOS.has(grupo) || !quem || naMesa)
         await limitarRequisicoes(db, [{ chave: chaveDoLimite(`mesa:${grupo}:mesa`, codigo), maximo: limites.mesa }], agora);
-      // Por último, o fusível geral do grupo (B1): quem passou de um limite anterior não gasta este.
-      await limitarRequisicoes(db, [{ chave: `mesa:${grupo}:todos`, maximo: limites.todos }], agora);
+      // Por último, o fusível geral do grupo (B1), só para quem não está na mesa (M2 da revisão do PR 486).
+      if (!naMesa) await limitarRequisicoes(db, [{ chave: `mesa:${grupo}:todos`, maximo: limites.todos }], agora);
       return await acao(db, codigo, segredo, req);
     } catch (e) {
       return respostaDeErro(e);

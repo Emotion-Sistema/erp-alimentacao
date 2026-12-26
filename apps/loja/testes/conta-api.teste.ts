@@ -8,8 +8,13 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
-  chaveDoLimite,
+  AVISO_DO_FUSIVEL_DO_CODIGO,
+  CHAVE_DO_ENVIO_DE_TODOS,
+  chaveDoEnvioDaRede,
   cpfFicticio, criarUsuario,
+  MUITOS_CODIGOS_AGORA,
+  MUITOS_CODIGOS_DESTA_REDE,
+  TETOS_DO_ENVIO_DO_CODIGO,
   ENTRADAS_POR_EMAIL,
   enviadorSimulado,
   gerarMeuCodigoDaLoja,
@@ -208,46 +213,68 @@ describe("limites e convênio pela API", () => {
     }
   });
 
-  it("B5 (Portão 3, parte A): o mandar código tem fusível de 120 por minuto e tetos por hora, 30 por IP e 600 no total", async () => {
-    expect(conta.LIMITES_DA_CONTA.codigo.todos).toBe(120);
-    expect(conta.LIMITES_POR_HORA.codigo).toEqual({ ip: 30, todos: 600 });
+  it("B5 (Portão 3, parte A, revisão do PR 486): o corpo inválido e a repetição não gastam os tetos do envio; a rede (IPv6 por /56) antes do de todos; o fusível avisa o gestor uma vez", async () => {
+    expect(conta.LIMITES_DA_CONTA.codigo.todos).toBe(0);
+    expect(TETOS_DO_ENVIO_DO_CODIGO).toEqual({ rede: 10, todos: 100 });
     const antes = process.env.CONFIAR_PROXY;
     process.env.CONFIAR_PROXY = "1";
     const rodada = Math.floor(Math.random() * 200) + 20;
-    const ip = (n: number) => `10.${rodada}.7.${n}`;
+    const ip = (n: number) => `10.${rodada}.9.${n}`;
     const email = () => `api.${s}.b5.${randomUUID().slice(0, 6)}@exemplo.com`;
-    const pedir = (n: number) => agir("codigo", { ip: ip(n), corpo: { email: email() } });
-    // Começa um contador num valor (sem centenas de chamadas) e devolve como volta ao que era, para não barrar os outros testes.
-    async function contadorEm(tabela: "limite_publico" | "limite_tentativa", chave: string, contagem: number) {
-      const janela = tabela === "limite_publico" ? sql`date_trunc('minute', now())` : sql`date_trunc('hour', now())`;
-      const antigo = (await sql<{ c: number }>`SELECT contagem AS c FROM ${sql.table(tabela)} WHERE chave = ${chave} AND janela = ${janela}`.execute(db)).rows[0]?.c ?? 0;
-      await sql`INSERT INTO ${sql.table(tabela)} (chave, janela, contagem) VALUES (${chave}, ${janela}, ${contagem})
-        ON CONFLICT (chave, janela) DO UPDATE SET contagem = ${contagem}`.execute(db);
-      return () => sql`UPDATE ${sql.table(tabela)} SET contagem = ${antigo} WHERE chave = ${chave} AND janela = ${janela}`.execute(db);
-    }
-    const contagem = async (tabela: "limite_publico" | "limite_tentativa", chave: string) =>
-      (await sql<{ c: number }>`SELECT coalesce(max(contagem), 0)::int AS c FROM ${sql.table(tabela)} WHERE chave = ${chave}
-        AND janela = ${tabela === "limite_publico" ? sql`date_trunc('minute', now())` : sql`date_trunc('hour', now())`}`.execute(db)).rows[0]!.c;
+    const pedir = (deIp: string, corpo: unknown = { email: email() }) => agir("codigo", { ip: deIp, corpo });
+    const JANELA = sql`date_bin(interval '10 minutes', now(), timestamptz '2000-01-01 00:00:00+00')`;
+    const contagem = async (chave: string) =>
+      (await sql<{ c: number }>`SELECT coalesce(max(contagem), 0)::int AS c FROM limite_tentativa WHERE chave = ${chave} AND janela = ${JANELA}`.execute(db)).rows[0]!.c;
+    const linhasDoMinuto = async () => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM limite_publico WHERE chave = 'cliente:codigo:todos'`.execute(db)).rows[0]!.n;
+    const alertas = async () => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = ${AVISO_DO_FUSIVEL_DO_CODIGO} AND criado_em >= ${JANELA}`.execute(db)).rows[0]!.n;
+    // Começa um contador da janela num valor e devolve como volta ao que era, para não barrar os outros testes.
     const voltar: (() => Promise<unknown>)[] = [];
+    async function contadorEm(chave: string, valor: number) {
+      const antigo = await contagem(chave);
+      await sql`INSERT INTO limite_tentativa (chave, janela, contagem) VALUES (${chave}, ${JANELA}, ${valor})
+        ON CONFLICT (chave, janela) DO UPDATE SET contagem = ${valor}`.execute(db);
+      voltar.push(() => sql`UPDATE limite_tentativa SET contagem = ${antigo} WHERE chave = ${chave} AND janela = ${JANELA}`.execute(db));
+    }
     try {
-      await naMesmaJanela(db, ["minuto", "hora"], async () => {
-        expect((await pedir(1)).status).toBe(200);
-        // 1. O IP que já pediu 30 códigos nesta hora: o seguinte é barrado (429) e não gasta o teto de todos da hora.
-        voltar.push(await contadorEm("limite_tentativa", chaveDoLimite("cliente:codigo:ip-hora", ip(2)), 30));
-        const geralAntes = await contagem("limite_tentativa", "cliente:codigo:todos-hora");
-        const barrado = await pedir(2);
-        expect(barrado.status).toBe(429);
-        expect((await barrado.json()).mensagem).toMatch(/Muitos códigos pedidos agora/);
-        expect(await contagem("limite_tentativa", "cliente:codigo:todos-hora")).toBe(geralAntes);
-        expect((await pedir(3)).status).toBe(200);
-        // 2. O teto de todos da hora (600): de qualquer IP, barrado.
-        voltar.push(await contadorEm("limite_tentativa", "cliente:codigo:todos-hora", 600));
-        expect((await pedir(4)).status).toBe(429);
-        await voltar.pop()!();
-        expect((await pedir(5)).status).toBe(200);
-        // 3. O fusível do minuto (120): de qualquer IP, barrado.
-        voltar.push(await contadorEm("limite_publico", "cliente:codigo:todos", 120));
-        expect((await pedir(6)).status).toBe(429);
+      await naMesmaJanela(db, ["10min"], async () => {
+        // 1. A sonda do revisor: 30 corpos inválidos, cada um de uma rede, não gastam nada (nem o fusível do minuto).
+        const todosAntes = await contagem(CHAVE_DO_ENVIO_DE_TODOS);
+        // Cada um com um texto diferente: o limite por e-mail da rota (3 por minuto) só barra o mesmo texto.
+        const invalidos = (i: number) => [{}, { email: `x${i}` }, { email: i }, { email: `a${i}@b` }, { email: email(), extra: 1 }, { email: `a\u200Bb${i}@exemplo.com` }][i % 6];
+        for (let i = 0; i < 30; i++) expect((await pedir(ip(100 + i), invalidos(i))).status, `inválido ${i}`).toBe(400);
+        expect(await contagem(CHAVE_DO_ENVIO_DE_TODOS)).toBe(todosAntes);
+        for (let i = 0; i < 30; i++) expect(await contagem(chaveDoEnvioDaRede(ip(100 + i)))).toBe(0);
+        expect(await linhasDoMinuto()).toBe(0);
+        // 2. A repetição barrada no teto do e-mail (3 por minuto) não gasta: 4 pedidos do mesmo e-mail, 3 envios.
+        const repetido = email();
+        const st = [];
+        for (let i = 0; i < 4; i++) st.push((await pedir(ip(200 + i), { email: repetido })).status);
+        expect(st).toEqual([200, 200, 200, 429]);
+        expect(await contagem(CHAVE_DO_ENVIO_DE_TODOS)).toBe(todosAntes + 3);
+        // 3. A rede no teto: barrada (429) antes do de todos, que não muda; outra rede segue.
+        await contadorEm(chaveDoEnvioDaRede(ip(1)), TETOS_DO_ENVIO_DO_CODIGO.rede);
+        const todosNaRede = await contagem(CHAVE_DO_ENVIO_DE_TODOS);
+        const barrada = await pedir(ip(1));
+        expect(barrada.status).toBe(429);
+        expect((await barrada.json()).mensagem).toBe(MUITOS_CODIGOS_DESTA_REDE);
+        expect(await contagem(CHAVE_DO_ENVIO_DE_TODOS)).toBe(todosNaRede);
+        expect((await pedir(ip(2))).status).toBe(200);
+        // 4. IPv6 pela faixa /56: dois /64 da mesma casa dividem o teto; outra /56 segue.
+        const casa = `2001:db8:${rodada.toString(16)}:1200`;
+        await contadorEm(chaveDoEnvioDaRede(`2001:db8:${rodada.toString(16)}:1200::/56`), TETOS_DO_ENVIO_DO_CODIGO.rede);
+        expect((await pedir(`${casa}::1`)).status).toBe(429);
+        expect((await pedir(`2001:db8:${rodada.toString(16)}:12ff::1`)).status).toBe(429);
+        expect((await pedir(`2001:db8:${rodada.toString(16)}:1300::1`)).status).toBe(200);
+        // 5. O fusível de todos: barrado de qualquer rede, e os gestores recebem UM alerta na janela.
+        await contadorEm(CHAVE_DO_ENVIO_DE_TODOS, TETOS_DO_ENVIO_DO_CODIGO.todos);
+        for (const n of [3, 4]) {
+          const r = await pedir(ip(n));
+          expect(r.status).toBe(429);
+          expect((await r.json()).mensagem).toBe(MUITOS_CODIGOS_AGORA);
+        }
+        expect(await alertas()).toBe(1);
+        const alerta = await sql<{ prioridade: string; para_cargos: string[] }>`SELECT prioridade, para_cargos FROM aviso WHERE tipo = ${AVISO_DO_FUSIVEL_DO_CODIGO} ORDER BY id DESC LIMIT 1`.execute(db);
+        expect(alerta.rows[0]).toMatchObject({ prioridade: "urgente", para_cargos: expect.arrayContaining(["dono", "gerente_geral"]) });
       });
     } finally {
       for (const v of voltar.reverse()) await v();

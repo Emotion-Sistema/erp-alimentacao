@@ -22,6 +22,16 @@ const aceitos = [
   "👁️‍🗨️",
   "🏴󠁧󠁢󠁥󠁮󠁧󠁿 e 🏴󠁧󠁢󠁳󠁣󠁴󠁿",
   "🇧🇷 1️⃣ 🧀",
+  // Revisão do PR 486: o seletor de texto antes do ZWJ, o ZWNJ do persa e o ZWJ e o ZWNJ das escritas indianas.
+  "❤\uFE0E\u200D🔥",
+  "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645 (persa: mikhaham)",
+  "\u0628\u064E\u200C\u0647 (árabe com vogal curta antes do ZWNJ)",
+  "\u0915\u094D\u200D\u0937 (devanágari com ZWJ)",
+  "\u0915\u094D\u200C\u0937 (devanágari com ZWNJ)",
+  "\u0D15\u0D4D\u200D\u0D37 (malaiala)",
+  "\u0DC1\u0DCA\u200D\u0DBB\u0DD3 (cingalês)",
+  "a\u0301\u0302\u0303\u0304 (4 marcas)",
+  "Tiếng Việt",
 ];
 const recusados = {
   "direção RLO/PDF": "Ana \u202Eodigep\u202C",
@@ -43,6 +53,20 @@ const recusados = {
   "quebra de linha": "a\nb",
   tabulação: "a\tb",
   ESC: "a\u001Bb",
+  // Revisão do PR 486.
+  "separador de linha": "a\u2028b",
+  "separador de parágrafo": "a\u2029b",
+  "preenchimento coreano (U+3164)": "\u3164",
+  "preenchimento coreano (U+115F)": "a\u115Fb",
+  "preenchimento coreano (U+1160)": "a\u1160b",
+  "preenchimento coreano (U+FFA0)": "a\uFFA0b",
+  "braile vazio": "a\u2800b",
+  "5 marcas seguidas": "a\u0301\u0302\u0303\u0304\u0305",
+  "texto derretido": "Z\u0351\u036B\u0343\u036A\u0302\u036B\u033D\u034F\u0334\u0319\u0324ALGO",
+  "ZWNJ entre letras latinas": "a\u200Cb",
+  "ZWNJ no fim da palavra persa": "\u0645\u06CC\u200C",
+  "ZWNJ entre persa e latina": "\u0645\u200Cb",
+  "ZWJ antes de emoji sem emoji antes": "x\uFE0E\u200D🔥",
 };
 
 describe("caractere invisível ou de direção (B3)", () => {

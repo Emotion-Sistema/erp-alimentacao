@@ -179,13 +179,13 @@ usam uma loja (unidade) só do arquivo, então não dependem da ordem dos arquiv
 
 ## Atualização: Portão 3, parte A, achados baixos da loja (27/12/2026)
 A revisão de segurança da área pública (Portão 3, parte A) deixou 6 achados baixos. O B6 (CSP) entrou no PR 469. Os
-outros cinco ficam assim (hipóteses H-B1 e H-B2 APROVADAS pelo responsável em 27/12/2026):
+outros cinco ficam assim (H-B2 APROVADA pelo responsável em 27/12/2026; H-B1, refeita depois da revisão do PR 486, aguarda o "ok"):
 
 1. **B1, código inventado e fusível geral:** a rota da mesa recusa o código fora do formato (32 letras, números, "-" ou
    "_") com o mesmo 404 do QR que não existe, **antes** de contar o limite, sem tocar no banco (`exigirFormatoDoQr`). Antes,
    50 GETs com códigos inventados gravavam 50 linhas novas no contador. E cada grupo de rota ganhou um **fusível geral**,
    `mesa:<grupo>:todos`, somando todas as mesas de todas as lojas, contado por último (quem foi barrado antes não gasta o
-   fusível), como o `loja:<rota>:todos` da loja online. **H-B1 (APROVADO pelo responsável em 27/12/2026):** dezenas de vezes acima do pico de uma loja cheia (carga
+   fusível), como o `loja:<rota>:todos` da loja online. **H-B1 (aguarda o "ok"):** dezenas de vezes acima do pico de uma loja cheia (carga
    de 25/12/2026, 1x):
 
    | Grupo | Pico de uma loja (1x, por minuto) | Fusível (por minuto) | Redes para disparar |
@@ -195,9 +195,20 @@ outros cinco ficam assim (hipóteses H-B1 e H-B2 APROVADAS pelo responsável em 
    | marcar | ~30 | 30.000 | 100 |
    | chamar | ~5 | 3.000 | 150 |
 
-   **Risco que sobra, aceito:** um código no formato certo, mas inventado, ainda grava a linha do contador da mesa no
-   entrar (lá a mesa conta todos), limitado pelo fusível do entrar. Quem dispara um fusível barra aquele grupo em todas as
-   mesas por até 1 minuto, como na loja online.
+   **Refeito depois da revisão do PR 486 (M2 e um baixo):**
+   - **quem já está sentado na mesa não passa pelo fusível.** Antes, 17 redes inventando códigos esgotavam o do ler, e a
+     página parava em todas as mesas de todas as lojas, até para quem estava pedindo. O celular com sessão valendo já tem o
+     próprio limite (90 leituras por minuto) e o teto de 30 celulares por comanda;
+   - **sem sessão valendo, o IP é contado antes do celular.** Antes, um cookie inventado gravava a linha do celular mesmo
+     com o IP já barrado. O celular com sessão continua contando o celular antes do IP, para quem abusa no próprio celular
+     não gastar o IP do Wi-Fi da loja. Para saber se a sessão vale, a rota faz uma leitura pelo índice antes dos contadores,
+     mais barata que as gravações deles.
+   **Risco que sobra, aceito até o "ok":**
+   - com 17 redes (ler) ou de 100 a 150 redes (marcar, entrar, chamar), um ataque barra por até 1 minuto, de cada vez, quem
+     **ainda não está** em uma mesa: a pessoa que acabou de mirar o QR não vê o cardápio nem entra. Quem já está sentado
+     segue lendo, marcando e chamando, e o atendente continua lançando pelo aparelho dele;
+   - um código no formato certo, mas inventado, ainda grava a linha do contador da mesa no entrar (lá a mesa conta todos),
+     limitado pelo fusível do entrar.
 2. **B2, os tirados não contam mais:** antes a comanda aceitava 50 celulares **contando os tirados**, e quem tinha a foto
    do QR esgotava a comanda: ninguém mais entrava, mesmo com o atendente tirando os falsos. Agora:
    - continuam no máximo **30 celulares ativos** (o atendente libera vaga com "Tirar da mesa");
@@ -223,13 +234,19 @@ outros cinco ficam assim (hipóteses H-B1 e H-B2 APROVADAS pelo responsável em 
    (família, bandeira do arco-íris, tom de pele) e as letras-etiqueta só dentro da bandeira de região (Inglaterra,
    Escócia); acento, combinado ou não, não é Cf. Recusar (e não limpar calado) segue o que o sistema já fazia com os de
    controle: a pessoa vê "caractere inválido" e corrige.
+   **Acrescentado depois da revisão do PR 486:** recusa também os que não são Cf mas não aparecem (separador de linha e de
+   parágrafo U+2028 e U+2029, os preenchimentos do coreano U+115F, U+1160, U+3164 e U+FFA0, o braile vazio U+2800) e mais de
+   4 marcas de acento seguidas (o texto "derretido" que cobre as linhas vizinhas). Na loja e no totem, os espaços estranhos
+   já viravam um espaço comum antes da conferência; na mesa, são recusados. Aceita o "não junta" (U+200C) e o "junta"
+   (U+200D) entre duas letras do árabe (persa) e das escritas indianas, e o "junta emoji" depois do seletor de texto
+   (U+FE0E, como em "❤︎‍🔥"). O e-mail da conta também passa pela conferência (decisão 0053).
 4. **B4, o cardápio da mesa igual ao da loja online:** a página da mesa entregava o item inteiro do cadastro, com o tempo
    de preparo. Agora vai só o que a loja online mostra: id, nome, categoria, preço, situação, "volta às" e escolhas
    (`ItemDoCardapioNaMesa`; sem foto, que a mesa ainda não mostra). Os ids de rodada e de item continuam: a página precisa
    deles para mudar e tirar o próprio item e para a previsão.
 5. **B5, o "mandar código" da conta:** na decisão 0053 (H-B5).
 
-Testes (PostgreSQL real, cada um com sabotagem que o deixa vermelho): `apps/loja/testes/mesa-api.teste.ts` (B1, B2, B3,
+Testes (PostgreSQL real, cada um com sabotagem que o deixa vermelho; o B3 também em `apps/totem/testes/rotas.teste.ts`): `apps/loja/testes/mesa-api.teste.ts` (B1, B2, B3,
 B4), `packages/dominio/testes/mesa-qr.teste.ts` (B2), `apps/loja/testes/loja-online-api.teste.ts` (B3),
 `packages/dominio/testes/texto-invisivel.teste.ts` (B3, a lista de casos e o esquema do totem) e
 `apps/loja/testes/conta-api.teste.ts` (B5).

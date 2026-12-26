@@ -95,6 +95,9 @@ export const esquemaEmail = z
   .toLowerCase()
   .max(120, "E-mail: no máximo 120 letras.")
   .regex(/^[^@\s\p{Cc}]+@[^@\s\p{Cc}]+\.[^@\s\p{Cc}]+$/u, "E-mail inválido: confira (ex.: nome@exemplo.com).")
+  // Sem caractere invisível nem de direção (Portão 3, B3, revisão do PR 486): o mesmo e-mail com um "largura zero" no meio
+  // seria outra conta e outro limite por e-mail.
+  .refine(semInvisiveis, "E-mail inválido: confira (ex.: nome@exemplo.com).")
   .refine((v) => v.length >= 6, "E-mail inválido: confira (ex.: nome@exemplo.com).");
 
 /** Telefone com DDD: guarda só os números (10 ou 11). */

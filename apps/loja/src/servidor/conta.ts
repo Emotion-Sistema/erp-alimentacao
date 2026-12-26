@@ -42,7 +42,7 @@ import {
   pedirCodigoDeEntrada,
   pedirCortesiaDeAniversario,
   pedirDeNovoNaConta,
-  reservarTentativa,
+  comTetosDoEnvio,
   previaDoTotemNoCelular,
   resumoCurtoDoEmail,
   SESSAO_DIAS,
@@ -54,7 +54,7 @@ import {
   type BuscadorDeCep,
   type EnviadorDeCodigo,
 } from "@erp/dominio";
-import { conferirOrigem, corpoJson, ipDe, json, respostaDeErro } from "./http";
+import { conferirOrigem, corpoJson, ipDe, ipLargoDe, json, respostaDeErro } from "./http";
 
 const PREFIXO = process.env.NODE_ENV === "production" ? "__Host-" : "";
 export const COOKIE_CLIENTE = `${PREFIXO}erp_cliente`;
@@ -102,8 +102,10 @@ const resumoDoEmail = (c: unknown) =>
  */
 export const LIMITES_DA_CONTA = {
   ver: { ip: 120, aparelho: 120, email: 0, todos: 60_000 },
-  // O fusível do código (Portão 3, parte A, B5): 120 por minuto (antes 3.000) e, por hora, LIMITES_POR_HORA abaixo.
-  codigo: { ip: 10, aparelho: 0, email: 3, todos: 120 },
+  // O código (Portão 3, parte A, B5): sem fusível na rota (todos: 0). Os tetos de todos e da rede (IPv6 por /56) contam só
+  // quando o e-mail vai sair de fato, por 10 minutos: `comTetosDoEnvio` (cliente-codigo-tetos.ts). Aqui ficam os por minuto
+  // de cada IP e de cada e-mail, que só barram a própria origem.
+  codigo: { ip: 10, aparelho: 0, email: 3, todos: 0 },
   entrar: { ip: 30, aparelho: 0, email: 10, todos: 6_000 },
   mexer: { ip: 60, aparelho: 60, email: 0, todos: 20_000 },
   funcionario: { ip: 10, aparelho: 10, email: 0, todos: 600 },
@@ -128,19 +130,6 @@ export const LIMITES_DA_CONTA = {
 } as const;
 type Grupo = keyof typeof LIMITES_DA_CONTA;
 
-/**
- * Tetos por HORA (tabela `limite_tentativa`, no relógio do banco), contados depois dos do minuto (Portão 3, parte A, B5).
- * Só o "mandar código", que envia e-mail: com o fusível só por minuto (3.000), muitas redes faziam a loja mandar até cerca
- * de 4 milhões de e-mails por dia para endereços quaisquer (custo e reputação do domínio). Hipótese H-B5 da decisão 0053:
- * no pior caso esperado, ~20 códigos por minuto e ~200 por hora (todas as lojas, numa campanha de ofertas); folga de 3 a 6
- * vezes. Com isso o máximo é 600 e-mails por hora (14.400 por dia). Por IP, 30 por hora (o Wi-Fi da loja com muita gente
- * entrando). Barrar a entrada por código de todos por uma hora exige 20 redes; quem já entrou continua (a sessão dura
- * SESSAO_DIAS dias) e o pedido sem conta não usa código.
- */
-export const LIMITES_POR_HORA: Partial<Record<Grupo, { ip: number; todos: number }>> = {
-  codigo: { ip: 30, todos: 600 },
-};
-const MUITOS_CODIGOS_AGORA = "Muitos códigos pedidos agora. Espere alguns minutos e tente de novo, ou peça sem conta.";
 
 async function limitar(db: Banco, grupo: Grupo, req: Request, ctx: { segredo: string | null; corpo?: unknown }) {
   const l = LIMITES_DA_CONTA[grupo];
@@ -150,19 +139,9 @@ async function limitar(db: Banco, grupo: Grupo, req: Request, ctx: { segredo: st
     ...(ip ? [{ chave: chaveDoLimite(`cliente:${grupo}:ip`, ip), maximo: l.ip }] : []),
     ...(email ? [{ chave: `cliente:${grupo}:em:${email}`, maximo: l.email }] : []),
     ...(ctx.segredo && l.aparelho ? [{ chave: chaveDoLimite(`cliente:${grupo}:aparelho`, ctx.segredo), maximo: l.aparelho }] : []),
-    // Por último: quem passou do próprio limite não gasta o fusível de todos.
-    { chave: `cliente:${grupo}:todos`, maximo: l.todos },
+    // Por último: quem passou do próprio limite não gasta o fusível de todos. Sem fusível (0): o do código fica no envio.
+    ...(l.todos ? [{ chave: `cliente:${grupo}:todos`, maximo: l.todos }] : []),
   ]);
-  // Depois do minuto, os tetos por hora (B5): o do IP antes do de todos (quem passou do próprio não gasta o geral).
-  const h = LIMITES_POR_HORA[grupo];
-  if (
-    h &&
-    !(await reservarTentativa(db, [
-      ...(ip ? [{ chave: chaveDoLimite(`cliente:${grupo}:ip-hora`, ip), maximo: h.ip, janela: "hora" as const }] : []),
-      { chave: `cliente:${grupo}:todos-hora`, maximo: h.todos, janela: "hora" as const },
-    ]))
-  )
-    throw new ErroDeRegra("bloqueado", MUITOS_CODIGOS_AGORA);
 }
 
 /** GET /api/loja/conta: a conta deste aparelho (ou nula) e se dá para entrar (há envio de código ligado). */
@@ -241,7 +220,10 @@ export async function agirNaConta(req: Request, { params }: { params: Promise<{ 
     switch (a) {
       case "codigo": {
         // O aparelho que pediu o código ganha um cookie curto: digitar o código nele tem um limite só seu (decisão 0053).
-        const { aparelho, ...resposta } = await pedirCodigoDeEntrada(db, corpo, obterEnviador(), lerCookie(req, COOKIE_DO_CODIGO));
+        // Os tetos do envio (B5) só contam quando o e-mail sai: depois de validar o corpo e dos tetos de cada e-mail.
+        const base = obterEnviador();
+        const enviador = base ? comTetosDoEnvio(db, base, ipLargoDe(req)) : null;
+        const { aparelho, ...resposta } = await pedirCodigoDeEntrada(db, corpo, enviador, lerCookie(req, COOKIE_DO_CODIGO));
         return json(resposta, 200, { "set-cookie": cookieDoCodigo(aparelho) });
       }
       case "entrar": {
