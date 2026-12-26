@@ -5,6 +5,7 @@ export * from "./auditoria";
 export * from "./senha";
 export * from "./sessao";
 export * from "./entrada-limite";
+export * from "./aparelho-liberado";
 export * from "./segundo-fator";
 export * from "./estacao";
 export * from "./usuarios";

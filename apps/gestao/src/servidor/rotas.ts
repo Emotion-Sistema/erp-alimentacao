@@ -245,6 +245,17 @@ import { conferirFechamento, listarEnvelopes, listarFechamentos, recontarEnvelop
 import { contasAReceberDosFuncionarios, extratoParaOFinanceiro, faturamentoDoPeriodo, mudarAvisoDaConta, origemDoFaturamento, verAvisoDaConta } from "@erp/dominio";
 import { gerarMeuCodigoDaLoja, situacaoDoMeuCodigoDaLoja } from "@erp/dominio";
 import { cadastrarTotem, gerarCodigoDoTotem, listarTotens, revogarTotem } from "@erp/dominio";
+import {
+  CAMINHO_DA_LEITURA_DO_QR,
+  cancelarQrDoAparelho,
+  gerarQrDoAparelho,
+  liberarAparelhoPeloQr,
+  liberarEsteAparelho,
+  listarAparelhos,
+  mudarPortaoDosAparelhos,
+  revogarAparelho,
+  situacaoDoAparelho,
+} from "@erp/dominio";
 import { aplicarDescontoFuncionario, extratoDoFuncionario, meuExtrato, mudarDescontoDoFuncionario, quitarContaDoFuncionario, relatorioDeConsumo, verDescontoDoFuncionario } from "@erp/dominio";
 import { aplicarDesconto, dividirConta, estornarPagamento, painelDeContas, pedirConta, quitarSemValor, receberPagamento, verConta } from "@erp/dominio";
 import { identificarNaComanda, marcarParaOutraPessoa, membrosDoClubeNaMesa, pedirCortesiaNaComanda, tirarDaComanda, trocarPontosNaComanda, verClubeNaComanda } from "@erp/dominio";
@@ -298,7 +309,7 @@ import {
   tokenDaRequisicao,
   tokenDoAparelho,
 } from "./http";
-import { fusivelGeral, limitarEntrada, limitarEstacao, limitarSegundoFator } from "./limites";
+import { fusivelGeral, limitarEntrada, limitarEstacao, limitarLeituraDoQr, limitarSegundoFator } from "./limites";
 
 export type Parametros = Record<string, string>;
 type Manipulador = (req: Request) => Promise<Response>;
@@ -662,6 +673,59 @@ const corpoPequeno = async (req: Request) => (req.body ? corpoJsonLimitado(req, 
 export const novoCodigoDoTotem = seguroComId(async (req, p) => json(await gerarCodigoDoTotem(obterBanco(), await ator(req), idDe(p), await corpoPequeno(req))));
 
 export const revogarOTotem = seguroComId(async (req, p) => json(await revogarTotem(obterBanco(), await ator(req), idDe(p), await corpoPequeno(req))));
+
+// ---------- aparelho liberado pelo QR do sócio (decisão 0075; migração 0143) ----------
+// O código do QR vai só na resposta de quem gerou (sem cache). A leitura é pública (o aparelho novo ainda não entrou): limite
+// por minuto antes de tudo, corpo pequeno, a mesma recusa para todo erro, e a resposta só com o nome e o cookie novo.
+
+/** O endereço da gestão como o navegador de quem gerou o QR pediu (atrás do Caddy, o Host original). */
+function enderecoDaGestao(req: Request): string {
+  const url = new URL(req.url);
+  const host = req.headers.get("host") || url.host;
+  return `${process.env.NODE_ENV === "production" ? "https:" : url.protocol}//${host}`;
+}
+
+/** A tela de entrada pergunta: este aparelho está liberado, e "Exigir aparelho liberado" está ligado? Sem sessão. */
+export const verSituacaoDoAparelho = seguro(async (req) => json(await situacaoDoAparelho(obterBanco(), tokenDoAparelho(req))));
+
+/** O aparelho novo lê o QR (ou digita o código). Pública: o limite por minuto vem antes de ler o corpo. */
+export const lerQrDoAparelho = seguro(async (req) => {
+  const db = obterBanco();
+  const ip = ipDaRequisicao(req);
+  await limitarLeituraDoQr(db, ip);
+  const r = await liberarAparelhoPeloQr(db, await corpoJsonLimitado(req, 512, "Leia o QR ou digite o código."), { ip, agente: req.headers.get("user-agent"), aparelho: tokenDoAparelho(req) });
+  const resposta = json({ liberado: true, nome: r.nome, jaEstava: r.jaEstava });
+  resposta.headers.append("set-cookie", cookieAparelho(r.token, DIAS_DO_APARELHO));
+  return resposta;
+});
+
+/** "Liberar este aparelho" (só em preparação; aparelhos.liberar). */
+export const liberarOEsteAparelho = seguro(async (req) => {
+  const a = await ator(req);
+  const r = await liberarEsteAparelho(obterBanco(), a, await corpoJsonLimitado(req, 512, "Dados inválidos."), { aparelho: tokenDoAparelho(req), agente: req.headers.get("user-agent") });
+  const resposta = json({ liberado: true, nome: r.nome, id: r.aparelhoId });
+  resposta.headers.append("set-cookie", cookieAparelho(r.token, DIAS_DO_APARELHO));
+  return resposta;
+});
+
+/** Configurações, Aparelhos: a lista e o portão (aparelhos.gerenciar). */
+export const verAparelhos = seguro(async (req) => json(await listarAparelhos(obterBanco(), await ator(req), { aparelho: tokenDoAparelho(req) })));
+
+/** Gera o QR de liberação (aparelhos.liberar): o código, o desenho do QR e o endereço que ele abre. */
+export const novoQrDeAparelho = seguro(async (req) => {
+  const qr = await gerarQrDoAparelho(obterBanco(), await ator(req), await corpoJsonLimitado(req, 512, "Dados inválidos."));
+  const endereco = `${enderecoDaGestao(req)}${CAMINHO_DA_LEITURA_DO_QR}#${qr.codigoNaTela}`;
+  const qrSvg = await QRCode.toString(endereco, { type: "svg", margin: 1, width: 260, errorCorrectionLevel: "M" });
+  return json({ ...qr, endereco, qrSvg }, 201);
+});
+
+export const cancelarOQrDeAparelho = seguroComId(async (req, p) => json(await cancelarQrDoAparelho(obterBanco(), await ator(req), idDe(p), await corpoPequeno(req))));
+
+export const revogarOAparelho = seguroComId(async (req, p) => json(await revogarAparelho(obterBanco(), await ator(req), idDe(p), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
+
+export const mudarOPortaoDosAparelhos = seguro(async (req) =>
+  json(await mudarPortaoDosAparelhos(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."), { aparelho: tokenDoAparelho(req) })),
+);
 
 // ---------- tablet da estação (cookie da estação) ----------
 

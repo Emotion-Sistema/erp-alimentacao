@@ -578,8 +578,9 @@ describe("A2: corpo do pedido com teto", () => {
       }
       expect(rotas).toBeGreaterThan(300);
       expect(leram).toEqual([]);
-      // Sem sessão, só as rotas públicas respondem bem (sair sem sessão só apaga o cookie; a saúde é pública).
-      expect(aceitas.sort()).toEqual(["sairDaSessao", "saude"]);
+      // Sem sessão, só as rotas públicas respondem bem (sair sem sessão só apaga o cookie; a saúde é pública; a situação do
+      // aparelho, da decisão 0075, só diz se ESTE aparelho está liberado e não lê o corpo).
+      expect(aceitas.sort()).toEqual(["sairDaSessao", "saude", "verSituacaoDoAparelho"]);
     } finally {
       process.env.CONFIAR_PROXY = "1";
     }
