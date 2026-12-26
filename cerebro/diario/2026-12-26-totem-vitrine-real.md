@@ -1,0 +1,19 @@
+# 26/12/2026: totem, a vitrine com dados reais (PR A3, branch `feat/totem-vitrine-real`)
+
+- Construtor `tot-a3`. Sem migração. Hipóteses **H210 a H219** no adendo da 0066 (para o "ok").
+- **Fotos**: o cardápio do totem leva `vitrine.fotos` (a versão da visão `loja_foto`, só produto "vende no totem"); a rota
+  `GET /api/totem/foto/<produto>?v=<versão>` (`apps/totem/servidor/rotas-vitrine.ts`) no molde do `verFoto` da loja, com
+  `exigirTotem`, limites próprios (600/min por aparelho, 12.000 todos, 60/min por IP sem cookie), WebP conferido nos bytes
+  (`formatoPelosBytes`), cache privado e imutável. O `erp_totem` ganhou só `loja_foto` e `site_slug(text)` (papeis-regras.ts).
+- **Cozinha cheia**: `cozinhaCheiaAgora` (loja-online.ts) virou a regra única da loja online e do totem; "Demora mais agora" com
+  a cozinha cheia nos produtos de preparo de 15 min ou mais.
+- **Atalhos do almoço** e **fotos do descanso**: regras puras em `packages/dominio/src/totem-vitrine.ts`.
+- Fonte real: só o corpo de `situacao`, `descanso`, `cardapio` e `revisar` em `fonte/servidor.ts`; tradução em `fonte/vitrine.ts`.
+  O comentário do topo do `servidor.ts` ainda lista "fotos, atalhos, cozinha cheia" como pendentes: não mexi (pedido de mexer só
+  nos corpos dos métodos); o README do totem foi atualizado.
+- Testes: `packages/dominio/testes/totem-vitrine.teste.ts` (papel real, foto inativa/tirada/de outro produto/fora do totem,
+  cheia igual à da loja num banco só do teste), `apps/totem/testes/rotas-vitrine.teste.ts` (401, 308, 304, 404, não-WebP,
+  limites), `apps/totem/testes/fonte-servidor-vitrine.teste.ts`, `apps/totem/testes-tela/vitrine-real.spec.ts` (1080x1920 com
+  foto). Sabotagens (sem o filtro do totem, sem a visão no papel, cheia fixa, sem o limite): todas ficaram vermelhas.
+- `telas.teste.ts`: as rotas podem chamar `servidor/rotas-<assunto>.ts`, e as funções desses arquivos têm de chamar `exigirTotem`.
+- PR **não aberto** (pedido do coordenador: faxina em andamento em `apps/totem`); antes de abrir, juntar a `main` com a faxina.

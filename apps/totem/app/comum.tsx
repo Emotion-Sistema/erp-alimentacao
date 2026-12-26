@@ -139,7 +139,14 @@ export function FaixaCozinhaCheia() {
     <div className="faixa-cheia" role="status">
       <Icone nome="alerta" />
       <span>
-        Cozinha cheia agora: pedidos levando <b>{situacao.previsao.faixa}</b>
+        {/* Antes da primeira previsão do servidor (a fonte real só sabe a faixa depois de revisar um pedido), sem o número. */}
+        {situacao.previsao.faixa ? (
+          <>
+            Cozinha cheia agora: pedidos levando <b>{situacao.previsao.faixa}</b>
+          </>
+        ) : (
+          "Cozinha cheia agora: os pedidos estão levando mais tempo"
+        )}
       </span>
     </div>
   );

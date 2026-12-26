@@ -35,7 +35,17 @@ describe("o app do totem: telas só de tela, rotas só pelo servidor do totem", 
     expect(rotas.length).toBeGreaterThan(0);
     for (const r of rotas) {
       expect(r, r).toMatch(/[/\\]app[/\\]api[/\\]totem[/\\].*route\.ts$/);
-      expect(readFileSync(r, "utf8"), r).toMatch(/from "(\.\.\/)+servidor\/rotas"/);
+      // As rotas novas ficam em arquivo próprio do assunto (servidor/rotas-<assunto>.ts, ex.: rotas-vitrine.ts, PR A3).
+      expect(readFileSync(r, "utf8"), r).toMatch(/from "(\.\.\/)+servidor\/rotas(-[a-z]+)?"/);
+    }
+  });
+  it("as rotas dos arquivos de assunto (servidor/rotas-<assunto>.ts) também começam pelo aparelho (exigirTotem)", () => {
+    const arquivos = readdirSync(join(APP, "servidor")).filter((f) => /^rotas-[a-z]+\.ts$/.test(f));
+    for (const f of arquivos) {
+      const fonte = readFileSync(join(APP, "servidor", f), "utf8");
+      const funcoes = [...fonte.matchAll(/export async function (\w+)\(req: Request[^)]*\): Promise<Response> \{([^]*?)\n\}/g)];
+      expect(funcoes.length, f).toBeGreaterThan(0);
+      for (const [, nome, corpo] of funcoes) expect(corpo, `${f}: ${nome}`).toMatch(/exigirTotem\(/);
     }
   });
   it("toda rota do servidor do totem, menos o pareamento, começa por exigirTotem (doTotem)", () => {

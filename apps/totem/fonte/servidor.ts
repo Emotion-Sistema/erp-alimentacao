@@ -35,6 +35,7 @@ import type {
   Turno,
 } from "./tipos";
 import { TITULO_DO_TURNO, turnoDoRelogio } from "./turno";
+import { aPartirDeNoServidor, fotosDoDescansoNaTela, produtoDaLinha, vitrineNaTela } from "./vitrine";
 
 // ---------------------------------------------------------------- o formato do servidor (totem-pedido-comum.ts)
 
@@ -437,7 +438,8 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       try {
         const c = await cardapioDoServidor();
         const turno = turnoAgora();
-        return { noAr: c.loja.aberta && c.loja.pagamento, turno, cozinhaCheia: false, previsao: ultimaPrevisao, formasDePagar: ["pix"] };
+        // A cozinha cheia é a do servidor (a mesma regra da loja online, PR A3).
+        return { noAr: c.loja.aberta && c.loja.pagamento, turno, cozinhaCheia: vitrineNaTela(c).cozinhaCheia, previsao: ultimaPrevisao, formasDePagar: ["pix"] };
       } catch {
         // H6: sem servidor (ou totem não pareado), o totem não vende.
         return { noAr: false, turno: turnoAgora(), cozinhaCheia: false, previsao: ultimaPrevisao, formasDePagar: ["pix"] };
@@ -445,11 +447,20 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     },
 
     async descanso(turno: Turno): Promise<Descanso> {
-      return { titulo: TITULO_DO_TURNO[turno], fotos: [] };
+      // As fotos do descanso (PR A3, H214): os produtos à venda agora com foto, na ordem do servidor. Sem servidor, sem foto.
+      try {
+        const c = await cardapioDoServidor();
+        const itens = c.itens.map((i) => ({ id: i.id, nome: i.nome, precoCentavos: i.precoCentavos, aPartirDe: aPartirDeNoServidor(i.escolhas) }));
+        return { titulo: TITULO_DO_TURNO[turno], fotos: fotosDoDescansoNaTela(vitrineNaTela(c), itens) };
+      } catch {
+        return { titulo: TITULO_DO_TURNO[turno], fotos: [] };
+      }
     },
 
     async cardapio(): Promise<CardapioDoTotem> {
       const c = await cardapioDoServidor();
+      // As fotos, a cozinha cheia ("Demora mais agora") e os atalhos do almoço vêm do servidor (PR A3).
+      const v = vitrineNaTela(c);
       const categorias = new Map<number, CategoriaDoTotem & { ordem: number }>();
       for (const i of c.itens)
         if (!categorias.has(i.categoria.id))
@@ -460,17 +471,17 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
         nome: i.nome,
         descricao: "",
         precoCentavos: i.precoCentavos,
-        aPartirDe: !!i.escolhas && (i.escolhas.tamanhos.some((t) => t.acrescimoCentavos > 0) || !!i.escolhas.combo?.some((p) => p.opcoes.some((x) => x.acrescimoCentavos > 0))),
-        foto: null,
+        aPartirDe: aPartirDeNoServidor(i.escolhas),
+        foto: v.fotos.get(i.id) ?? null,
         situacao: situacaoNaTela(i.situacao),
         avisoDeHorario: i.situacao === "fora_do_horario" && i.voltaAs ? `Volta às ${i.voltaAs}` : null,
         selo: i.situacao === "ultimas" ? "Últimas unidades" : null,
-        demoraMais: false,
+        demoraMais: v.cozinhaCheia && v.demoraMais.has(i.id),
         alergenos: alergenosNaTela(i.alergenicos, c.nomesDosAlergenicos),
         grupos: gruposDoItem(i.escolhas),
         podeTirar: [],
       }));
-      return { categorias: [...categorias.values()].sort((a, b) => a.ordem - b.ordem).map(({ ordem: _o, ...x }) => x), produtos, atalhos: [] };
+      return { categorias: [...categorias.values()].sort((a, b) => a.ordem - b.ordem).map(({ ordem: _o, ...x }) => x), produtos, atalhos: v.atalhos };
     },
 
     async combinaCom(): Promise<number[]> {
@@ -486,8 +497,11 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       await acertarConta();
       const r = await chamar<RevisaoNoServidor>("revisar", pedidoParaOServidor(pedido));
       ultimaPrevisao = previsaoNaTela(r.previsao, agora() + desvio);
+      // A foto de cada linha: a do cardápio que a tela já tem (PR A3); sem cardápio guardado, sem foto.
+      const fotos = ultimoCardapio ? vitrineNaTela(ultimoCardapio.dados).fotos : new Map<number, string>();
+      const fotoDa = (linha: unknown) => fotos.get(produtoDaLinha(linha) ?? 0) ?? null;
       return {
-        linhas: r.itens.map((i) => ({ nome: i.nome, detalhe: [...i.detalhe, ...(i.problema ? [i.problema] : [])].join(" · "), foto: null, quantidade: i.quantidade, totalCentavos: i.totalCentavos })),
+        linhas: r.itens.map((i) => ({ nome: i.nome, detalhe: [...i.detalhe, ...(i.problema ? [i.problema] : [])].join(" · "), foto: fotoDa(i), quantidade: i.quantidade, totalCentavos: i.totalCentavos })),
         avisos: r.impedimentos,
         totalCentavos: r.totalCentavos,
         quantidadeDeItens: r.unidades,
