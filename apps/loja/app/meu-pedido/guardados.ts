@@ -19,7 +19,7 @@ import type { PedidoDeNovo } from "@erp/dominio/loja-acompanhar";
 import { esquecerAvisosDaConta, marcarGeracaoDosAvisos } from "./avisos";
 
 const CHAVE = "emotion-loja-pedidos-v1";
-/** O carrinho deste aparelho (o mesmo nome que a loja usa): itens, endereço, nome, telefone e a chave do carrinho. */
+/** O carrinho deste aparelho (o cardápio também lê e grava por este nome): itens, endereço, nome, telefone e a chave do carrinho. */
 export const CARRINHO = "emotion-loja-carrinho-v1";
 /** Marca "uma conta esteve logada neste aparelho": só com ela a saída por fora limpa o carrinho (o do convidado fica). */
 const CONTA_NO_APARELHO = "emotion-loja-conta-no-aparelho-v1";

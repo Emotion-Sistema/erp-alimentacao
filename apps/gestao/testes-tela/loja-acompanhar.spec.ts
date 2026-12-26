@@ -745,7 +745,9 @@ test("a corrida do 'Sair': a outra aba recebe a conta (pedida antes da saída) s
   // endereço: a loja o apaga ao ler (lerGuardado), quando a aba recarrega pela subida. Por isso a conferência é estrita.
   await expect.poll(() => carrinhoGuardado(page)).not.toContain("Rua da Corrida");
   await page.unroute("**/api/loja/conta");
-  await page.goto(URL_LOJA + "/meu-pedido");
+  // A recarga que a própria aba 1 pediu pode ainda estar a caminho (máquina ocupada, 26/12/2026): ela cancela a ida do teste
+  // (net::ERR_ABORTED). Vai de novo até chegar.
+  await expect(() => page.goto(URL_LOJA + "/meu-pedido")).toPass({ timeout: 30_000 });
   await expect(page.getByTestId("sem-pedidos")).toBeVisible();
   expect(await marca()).toBeNull();
   await aba2.close();
