@@ -179,7 +179,7 @@ async function pagar(o: { receber: "entrega" | "retirada"; itens?: Itens; contaI
   const rev = await revisarPedidoOnline(loja, corpo, { contaId: o.contaId ?? null, pagamentoNoAmbiente: true, simulacao: true });
   expect(rev.impedimentos).toEqual([]);
   const pedido = { ...corpo, forma: "pix", totalVistoCentavos: rev.totalCentavos };
-  const r = await pagarPedidoOnline(loja, pedido, { contaId: o.contaId, segredoDaConta: o.segredo ?? null }, pix);
+  const r = await pagarPedidoOnline(loja, pedido, { contaId: o.contaId ?? null, segredoDaConta: o.segredoDaConta ?? null }, pix);
   const pedidoId = (await sql<{ pedido_id: number }>`SELECT pedido_id FROM loja_pedido WHERE chave = loja_chave_resumo(${corpo.chave})`.execute(db)).rows[0]!.pedido_id;
   // O corpo inteiro do "Pagar": o "Pagar" repetido só vale com o MESMO corpo (Portão 3, M5).
   return { segredo: r.acompanhar, pedidoId, chave: corpo.chave, corpo: pedido };
@@ -603,7 +603,7 @@ describe("a conta do cliente e a exclusão a pedido (LGPD)", () => {
 
   it("corrida: o 'Pagar' repetido e o 'Acompanhar' da conta ao mesmo tempo, com 19 links: a mesma trava, nunca passam do teto de 20", async () => {
     const eu = await novaConta();
-    const p = await pagar({ receber: "retirada", contaId: eu.contaId });
+    const p = await pagar({ receber: "retirada", contaId: eu.contaId, segredoDaConta: eu.segredo });
     const [meu] = await pedidosDaConta(loja, eu.contaId);
     const links = async () => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido_link WHERE loja_pedido_id = ${meu!.ref}`.execute(db)).rows[0]!.n;
     for (let i = 1; i < LINKS_POR_PEDIDO - 1; i++) await linkDoPedidoDaConta(loja, eu.segredo, { ref: meu!.ref });

@@ -224,7 +224,7 @@ async function pagar(o: { receber: "entrega" | "retirada"; itens?: Itens; contaI
   };
   const rev = await revisarPedidoOnline(loja, corpo, { contaId: o.contaId ?? null, pagamentoNoAmbiente: true, simulacao: true });
   expect(rev.impedimentos).toEqual([]);
-  const r = await pagarPedidoOnline(loja, { ...corpo, forma: "pix", totalVistoCentavos: rev.totalCentavos }, { contaId: o.contaId, segredoDaConta: o.segredo ?? null }, pix);
+  const r = await pagarPedidoOnline(loja, { ...corpo, forma: "pix", totalVistoCentavos: rev.totalCentavos }, { contaId: o.contaId ?? null, segredoDaConta: o.segredoDaConta ?? null }, pix);
   const x = (await sql<{ pedido_id: number; id: number }>`SELECT pedido_id, id FROM loja_pedido WHERE chave = loja_chave_resumo(${corpo.chave})`.execute(db)).rows[0]!;
   return { segredo: r.acompanhar, pedidoId: x.pedido_id, lojaPedidoId: x.id, total: rev.totalCentavos };
 }
