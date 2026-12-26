@@ -150,4 +150,9 @@ it("aviso das contas: quem já foi avisado não avisa de novo; a quitação (mes
     expect(await avisarContasDosFuncionarios(banco)).toEqual({ avisados: 1 });
     expect(await avisarContasDosFuncionarios(banco)).toEqual({ avisados: 0 });
     expect((await avisados()).at(-1)).toEqual([ana, 90_001_000]);
+    // Com todos avisados, a volta do worker não abre transação nem espera a trava de ninguém (aqui, as duas contas estão travadas).
+    await banco.transaction().execute(async (trx) => {
+      for (const f of [ana, bia]) await sql`SELECT pg_advisory_xact_lock(hashtext(${`conta_funcionario:${f}`}))`.execute(trx);
+      expect(await avisarContasDosFuncionarios(banco)).toEqual({ avisados: 0 });
+    });
   }));
