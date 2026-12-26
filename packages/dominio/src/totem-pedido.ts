@@ -35,6 +35,7 @@ import { esquemaItem, textoOpcional, validar } from "./loja-online-esquemas";
 import { atorDoTotemTecnico, encerrarSemPagamento, FOLGA_DA_RESERVA_MINUTOS, resumoDaChaveDoCarrinho } from "./loja-pagamento";
 import { PIX_NAO_GERADO } from "./loja-pagamento-comum";
 import { inserirItem, reservarRodadaNaTrx, travarPedido } from "./pedidos";
+import { textoDaSenha } from "./pedidos-comum";
 import { detalheDoPreco } from "./pedidos-consulta";
 import { comLimite, ESPERA_DO_PROVEDOR_MS } from "./pix";
 import { codigoDoErro, conferirCobrancaCriada, type ProvedorPix } from "./pix-provedor";
@@ -419,9 +420,13 @@ export async function situacaoNoTotem(db: Banco, totem: TotemNoServidor, cobranc
     case "criando":
     case "aguardando":
       return { estado: "aguardando", valorCentavos: c.valor_centavos, copiaECola: c.copia_e_cola, venceEm: c.expira_em ? new Date(c.expira_em).toISOString() : null };
-    case "pago":
-      // H44: a senha é o número do pedido até a senha diária (T2b).
-      return { estado: "pago", pedidoId: c.pedido_id, senha: String(c.pedido_id), pagoEm: new Date(c.pago_em!).toISOString(), previsao: c.fim ? null : await previsaoDoPedido(db, totem, c.pedido_id) };
+    case "pago": {
+      // A senha do dia (T2b, migração 0123): o banco a deu na confirmação, na mesma transação da liberação. O totem lê só a
+      // do próprio pedido, pelo token do aparelho e pela cobrança (como totem_cobranca).
+      // Sem senha (pago antes da 0123, ou passado o teto do dia, H62): o número do pedido no lugar.
+      const numero = (await sql<{ n: number | null }>`SELECT totem_senha_do_pedido(${totem.tokenResumo}, ${c.id}) AS n`.execute(db)).rows[0]!.n;
+      return { estado: "pago", pedidoId: c.pedido_id, senha: numero === null ? String(c.pedido_id) : textoDaSenha(numero), pagoEm: new Date(c.pago_em!).toISOString(), previsao: c.fim ? null : await previsaoDoPedido(db, totem, c.pedido_id) };
+    }
     case "estorno_pendente":
     case "estornado":
       return { estado: "devolvido", pedidoId: c.pedido_id };

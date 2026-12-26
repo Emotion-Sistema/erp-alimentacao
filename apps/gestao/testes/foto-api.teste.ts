@@ -101,12 +101,12 @@ describe("foto do produto pela API", () => {
     expect((await r.enviarFotoDoProduto(req("/api/cadastros/produtos/foto", "POST", undefined, "{}"))).status).toBe(401);
   });
 
-  it("pedido acima do limite: 400 pelo cabeçalho e contando os bytes", async () => {
+  it("pedido acima do limite: 413 pelo cabeçalho e contando os bytes", async () => {
     const grande = await r.enviarFotoDoProduto(req("/api/cadastros/produtos/foto", "POST", gerente, "{}", { "content-length": String(50 * 1024 * 1024) }));
-    expect(grande.status).toBe(400);
+    expect(grande.status).toBe(413);
     const { stream, lido } = corpoSemFim();
     const resp = await r.enviarFotoDoProduto(req("/api/cadastros/produtos/foto", "POST", gerente, stream));
-    expect(resp.status).toBe(400);
+    expect(resp.status).toBe(413);
     expect(((await resp.json()) as { mensagem: string }).mensagem).toContain("8 MB");
     expect(lido.bytes).toBeLessThan(13 * 1024 * 1024);
   });
