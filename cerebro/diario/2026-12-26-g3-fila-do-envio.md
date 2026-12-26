@@ -1,4 +1,4 @@
-# 2026-12-28: fila própria do envio (plano G3, PR 2)
+# 2026-12-26: fila própria do envio (plano G3, PR 2)
 
 - Assunto da sessão: a fila na trava do estoque (`estoque_item ... FOR UPDATE`) no pico. Só as partes (c') e (d) do plano
   G3: uma fila pequena de conexões só para o envio e o "Pagar", e o tamanho das filas por variável.

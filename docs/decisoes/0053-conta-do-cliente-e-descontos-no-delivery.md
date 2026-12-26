@@ -254,15 +254,15 @@ Fatos:
   - mudar: 60 por IP e por conta;
   - ligar funcionário ou convênio: 10 por IP e por conta;
   - fusíveis gerais bem acima do pico.
-  - **Como conta (registrado em 25/12/2026; APROVADO pelo responsável em 26/12/2026, "Aceito as duas"):** "por minuto" é o minuto do relógio do banco (janela
+  - **Como conta (registrado em 25/12/2026; APROVADO pelo responsável em 25/12/2026, "Aceito as duas"):** "por minuto" é o minuto do relógio do banco (janela
     fixa, tabela `limite_publico`); os tetos por 10 minutos, hora e dia (`limite_tentativa`) também. Na virada, a mesma
     origem pode fazer até o dobro do teto em poucos segundos (medido: 49 buscas de CEP do mesmo IP em 0,36 s, com teto
     de 30), mas nunca mais que o dobro em 60 segundos seguidos, e a média fica no teto. Aceito porque quem tenta adivinhar
     (código, CPF) esbarra nos tetos por hora e por dia, e o fusível geral protege o banco. Trocar por janela deslizante
     vale para todos os limites públicos e pede decisão nova. Os testes de limite rodam a rajada numa janela só
     (`naMesmaJanela`): a falha do CI do PR 431 (CEP, 12:40:00 UTC) era a rajada atravessando a virada.
-  - **H-B5, os tetos do "mandar código" (Portão 3, parte A, B5; registrado em 27/12/2026, refeito depois da revisão do PR
-    486; APROVADO pelo responsável em 28/12/2026, "ok"):** o código manda e-mail, e o fusível geral de 3.000 por minuto deixava muitas redes fazerem a loja
+  - **H-B5, os tetos do "mandar código" (Portão 3, parte A, B5; registrado em 26/12/2026, refeito depois da revisão do PR
+    486; APROVADO pelo responsável em 26/12/2026, "ok"):** o código manda e-mail, e o fusível geral de 3.000 por minuto deixava muitas redes fazerem a loja
     mandar até cerca de 4 milhões de e-mails por dia para endereços quaisquer (custo e reputação do domínio, quando houver
     serviço de e-mail contratado). A 1ª correção (120 por minuto e 600 por hora, contados na rota) foi reprovada na
     revisão do PR 486: o teto era contado ANTES de validar o corpo, então um corpo `{}` gastava o teto de todos sem mandar
@@ -282,13 +282,13 @@ Fatos:
       e-mail no domínio (5 por hora e 10 por dia).
     Hipótese: no pior caso esperado, ~20 códigos por minuto e ~200 por hora (todas as lojas, numa campanha de ofertas);
     100 por 10 minutos dá folga de 3 vezes no ritmo da hora e cabe a rajada de um minuto cheio.
-    **Risco que sobra, aceito (APROVADO pelo responsável em 28/12/2026 junto com a H-B5):**
+    **Risco que sobra, aceito (APROVADO pelo responsável em 26/12/2026 junto com a H-B5):**
     - quem quiser travar a entrada por código de todos precisa fazer a loja MANDAR 100 e-mails de verdade em 10 minutos, de
       pelo menos 10 redes diferentes. Isso não é difícil: um túnel IPv6 gratuito costuma dar um /48, que tem 256 faixas /56.
       Então uma pessoa sozinha ainda consegue parar a entrada por código por até 10 minutos, várias vezes seguidas, desde
       que faça a loja mandar 100 e-mails de verdade a cada vez (o que custa e-mails à loja, mas não ao atacante). O gestor
       recebe o alerta a cada janela em que isso acontece. Quem já entrou continua (a sessão dura 90 dias) e o pedido sem
-      conta não usa código. Risco aceito (APROVADO pelo responsável em 28/12/2026);
+      conta não usa código. Risco aceito (APROVADO pelo responsável em 26/12/2026);
     - **Wi-Fi aberto da loja e IP de operadora móvel:** muita gente sai pelo mesmo endereço. Um cliente mal-intencionado
       nessa rede pode esgotar os 10 da rede, e os outros clientes da mesma rede ficam sem código por até 10 minutos (a
       janela limita o efeito). No celular, trocar do Wi-Fi para os dados móveis resolve na hora;
@@ -427,7 +427,7 @@ Fatos:
 - `apps/gestao/testes-tela/convenios.spec.ts`: pedidos de vínculo (aguardando com o e-mail mascarado; aprovar só com o
   código informado; recusar; desfazer com autor).
 
-## O contato dos pedidos online depois da exclusão e do prazo (decisão do responsável, 26/12/2026; migração 0137)
+## O contato dos pedidos online depois da exclusão e do prazo (decisão do responsável, 25/12/2026; migração 0137)
 
 **Problema (Portão 3, revisão A, M3).** "Apagar a conta" apagava os dados da conta, mas o nome, o telefone e o endereço
 continuavam em cada pedido online dela (`loja_pedido_contato` e `pedido.nome`). O texto do aceite promete "os dados e os
@@ -469,7 +469,7 @@ vínculos somem". Os pedidos de convidado não tinham prazo nenhum.
 **Riscos e o que fica para depois.**
 - **Pagar na entrega:** a suspensão também vale pelo telefone (revisão do PR 414). Quem apaga a conta depois de um pedido
   não entregue perde o telefone dos pedidos, e uma conta nova com o mesmo telefone não fica suspensa.
-  **DECIDIDO pelo responsável em 28/12/2026: opção B (a construir).** Guardar só uma versão embaralhada do telefone (um
+  **DECIDIDO pelo responsável em 26/12/2026: opção B (a construir).** Guardar só uma versão embaralhada do telefone (um
   resumo, que não volta ao número), e só dos pedidos de "pagar na entrega" com problema ainda não resolvido (incidente não
   liberado). Assim, quem apaga a conta e tenta de novo com o mesmo telefone continua suspenso. O resto da exclusão não muda
   (o telefone em si sai, como hoje). **Confirmar com o jurídico** na lista final (`docs/juridico/pendencias-consolidadas.md`,

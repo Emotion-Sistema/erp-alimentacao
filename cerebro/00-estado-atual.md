@@ -1,6 +1,6 @@
 # Estado atual do projeto
 
-Atualizado em: 24/12/2026
+Atualizado em: 26/12/2026
 
 ## Faxina do código (chat próprio; terminada em 26/12/2026)
 - **Fase 2 terminada.** As 44 melhorias e os 16 defeitos aprovados estão na `main`; nada foi publicado. Lista por item, decisões e lições no
@@ -17,19 +17,20 @@ Atualizado em: 24/12/2026
 - Esperam o responsável: quatro perguntas em `para-voce-fazer.md`.
 
 ## Em que pé estamos
-- **28/12, tarde (vale sobre os itens abaixo):**
+- 26/12: datas acertadas (havia registros como 27/12 e 28/12; hoje é 26/12).
+- **26/12, 7h46 (vale sobre os itens abaixo):**
   - JUNTADOS: 538 (T3b-2a conta do app + pontos, 0141; 2ª rodada APROVADO), 486 (baixos da loja, 0136), 552 (cérebro).
     Portão 3: as 7 correções de segurança estão na main; falta G3 (estoque no rush) e o roteiro do ensaio.
-  - **Respostas do responsável (28/12):** ok login (H-P3-1/2/7), ok H-B1/H-B5, ok H100-H112 (totem com conta),
+  - **Respostas do responsável (26/12):** ok login (H-P3-1/2/7), ok H-B1/H-B5, ok H100-H112 (totem com conta),
     ok senha para pedidos do app (retirar/comer aqui; delivery não), LGPD opção B (hash do telefone só de calote não
     resolvido; confirmar com o jurídico), contador: TIRAR da página Equipe do site.
   - **Em andamento:** PR 559 (G3 PR2, fila própria do envio, sem migração) no revisor; T3b-2b (desconto do Clube com
     2 dígitos no celular + troca de pontos; hipóteses H113+); senha para pedidos do app (H130+); LGPD telefone
     embaralhado; site sem contador + registro das aprovações nas decisões; causa da falha de `menu-agrupado.spec.ts:122`
     (tela 3 no CI do 559).
-  - Página: obras novas "Estoque na hora do rush" e "Suas respostas de 28/12". Pendência aberta principal: piloto ou
+  - Página: obras novas "Estoque na hora do rush" e "Suas respostas de 26/12". Pendência aberta principal: piloto ou
     totem direto (esperando os sócios).
-- **28/12, meio da manhã (vale sobre os itens abaixo):**
+- **26/12, 5h57 (vale sobre os itens abaixo):**
   - JUNTADOS: 467 (login gestão) + 524 (teste de corrida dos 3 aparelhos; riscos na 0014); 504 (financeiro/contador)
     + 526 (ajustes: dono/programador no teste, mensagens, regra do contador nas pessoas de teste; B2 virou pendência na
     0041); 516 (corrida do primeiro terminal do caixa: defeito real, corrigido com teste); 493 (LGPD + aniversário,
@@ -45,7 +46,7 @@ Atualizado em: 24/12/2026
     `descontoDaConta` passar a usar `escolherDescontoDaConta` (H107).
   - Próximo: T3b-2b (desconto com 2 dígitos no celular, troca de pontos), T2c (sobremesa), G3 PR2-PR5, aparelho liberado
     pelo QR do sócio. Disco: limpeza de Docker e worktrees liberou 50 GB.
-- **28/12, manhã (vale sobre os itens abaixo):**
+- **26/12, 2h39 (vale sobre os itens abaixo):**
   - JUNTADO 470. Auto-merge ligado: 481 (T2b, aprovado), 486 (baixos da loja, aprovado), 490 (G3 PR1, aprovado).
   - **467:** 4ª rodada do revisor (teto por pessoa no aparelho da loja; máx. 3 aparelhos novos/dia). Texto revisto
     H-P3-1/2/7 na página.
@@ -55,7 +56,7 @@ Atualizado em: 24/12/2026
     pedidos do app, telefone embaralhado de calote no "pagar na entrega".
   - Em construção: financeiro/contador no caixa; ensaio espera cada app (`fix/ensaio-espera-cada-app`); PR 516 testes
     frágeis (+ terminal ocupado). Depois do 481: T3b-2a (conta do app no totem). G3 PR2-PR5 a seguir.
-- **28/12, madrugada (vale sobre os itens abaixo):**
+- **26/12, 0h44 (vale sobre os itens abaixo):**
   - JUNTADOS: 485 (painel do caixa em lote, 17 consultas, foto única REPEATABLE READ). 470 com auto-merge.
   - **467 (login gestão):** 3ª rodada REPROVADO só por 1 MÉDIO (cookies de "aparelho da loja" fabricados escapam do
     teto por pessoa) → corrigindo: teto por pessoa também no aparelho da loja + no máx. 3 aparelhos novos/dia/pessoa.
@@ -66,7 +67,7 @@ Atualizado em: 24/12/2026
   - **481 (T2b senha):** corrigido → 2ª rodada do revisor. Pergunta na página: pedidos do app ganham senha (H96 × H60)?
   - **490 (G3 PR1 recusa cedo):** REPROVADO (leitura sem trava em 3 consultas mistura antes/depois) → corrigindo
     (uma leitura só). LGPD/aniversário (0137) e financeiro/contador no caixa em construção.
-- **27/12, fim da noite (vale sobre os itens abaixo):**
+- **26/12, 0h05 (vale sobre os itens abaixo):**
   - JUNTADOS: 468 (pago só pelo provedor), 473 (2º fator financeiro/contador), 487 (testes frágeis "Rua"), 484 (0074).
     Auto-merge ligado: 470 (dados pessoais, juntando main), 485 (painel do caixa em lote, revisor APROVADO + B1-B3).
   - **PR 467 (login gestão):** 2ª rodada REPROVADO (MÉDIO A enumeração com teto cheio; MÉDIO B Wi-Fi na 1ª entrada)
@@ -78,15 +79,15 @@ Atualizado em: 24/12/2026
     **financeiro/contador no caixa** (`fix/funcionario-financeiro-contador`) em construção. **G3 PR1 recusa cedo** em
     construção. Faxina em outro chat: fase 1 feita, responsável escolhendo itens.
   - Lição: um PR de cérebro por vez (os blocos no mesmo lugar conflitam entre si).
-- **27/12, noite (vale sobre os itens abaixo):**
+- **25/12, 22h38 (vale sobre os itens abaixo):**
   - **Decisão 0074:** Opus 5.6 onde a sessão principal julgar necessário ("Vale para tudo que você julgar
     necessário"). Verificado: subagente com apelido `opus` herda o 5.5 desta sessão; o `revisor` passou a declarar
     `claude-opus-5-6` (conferir no próximo revisor qual modelo rodou). Sessões novas críticas: abrir no Opus 5.6.
-  - **Faxina do código vai para OUTRO chat** (pedido do responsável em 27/12; bloco entregue). Só levantamento primeiro,
+  - **Faxina do código vai para OUTRO chat** (pedido do responsável em 25/12; bloco entregue). Só levantamento primeiro,
     lista para aprovação, depois PRs pequenos sem mudar comportamento. NÃO tocar nos arquivos dos PRs abertos daqui.
   - Responsável aprovou o texto novo de H-P3-2 e H-P3-7 (login da gestão, PR 467). PR 467 e 473 na 2ª rodada do revisor.
     Depois do 473: PR novo `fix/funcionario-financeiro-contador` (financeiro com código; contador sem benefícios).
-- **27/12, tarde (vale sobre os itens abaixo):**
+- **25/12, 22h34 (vale sobre os itens abaixo):**
   - JUNTADOS: 469 (P3 site/apps), 477 (5 testes frágeis), 478 (0135 reserva solta no "falhou"), 475 (telas
     mesa/bancada/ícone do app/TV com todas as senhas, H90-H99). 468 aprovado com auto-merge (juntando main de novo);
     470 pronto, entra depois do 468; 481 (T2b senha do dia) no revisor; 467 e 473 em correção.
@@ -101,7 +102,7 @@ Atualizado em: 24/12/2026
     só limpa tipos em testes (valor moderado, opcional).
   - Página: obras S12 e E29 retiradas (prontas); perguntas respondidas retiradas. Aberta: piloto ou totem direto
     (responsável vai responder depois).
-- **27/12, manhã (vale sobre os itens abaixo):**
+- **25/12, 21h44 (vale sobre os itens abaixo):**
   - **Pesquisa de compra do totem entregue** (PDF e HTML): `cerebro/frentes/totens-pesquisa/compra-do-totem/` e
     `reports/Qual totem comprar para a loja.md`. Principal: Elgin MK 21.5 Windows (46TKW2100200, R$ 10.284,78 KaBuM);
     alternativa: TAS PTB200 Windows (orçamento); piloto ~R$ 3.100 (Tab A11+, pedestal Ajsom, Point Pro 3 + Smart 2).
@@ -113,10 +114,10 @@ Atualizado em: 24/12/2026
   - JUNTADO 480 (main estava vermelha: build do totem sem `@aws-sdk/client-s3`, `exceljs` externo no totem).
   - PR 478 (0135) APROVADO, juntando main. PR 468 em 2ª rodada do revisor + juntando main. PR 470 pronto (espera 468).
     PR 469 APROVADO, faltam 2 REVOKE. PR 477 (testes frágeis + clube-comanda:836). PR 475 (telas mesa/bancada/ícone).
-- **27/12, madrugada (vale sobre os itens abaixo):**
+- **25/12, 21h (vale sobre os itens abaixo):**
   - JUNTADOS: 443 (T2a pagar antes do preparo, 4ª rodada APROVADO), 464 (mesa do QR), 465 (P3 infra; SHAs das
     ações conferidos por mim com `git ls-remote`), 458 (T5 porta do cartão).
-  - **Decisões do responsável (26/12):** sem taxa de serviço na empresa; bancada entra na grade da mesa do totem;
+  - **Decisões do responsável (25/12):** sem taxa de serviço na empresa; bancada entra na grade da mesa do totem;
     símbolo do app (ícone) nas senhas da TV dos pedidos do app (H96); regras do login da gestão (H-P3-1..8) APROVADAS;
     tetos do orçamento 5/30 APROVADOS; Wi-Fi aberto confirmado. **Quer passo a passo com links quando eu pedir para
     refazer o kit de recuperação.**
@@ -130,7 +131,7 @@ Atualizado em: 24/12/2026
   - **Pergunta aberta na página:** liberar a conta de funcionário para financeiro/contador com o código do celular.
   - Depois do 468: começar T3b-2 e T2c (plano em `cerebro/frentes/totens-plano-t3b2-t2c.md`).
   - PG local reiniciado (max_locks 256 ativo). Máquina reiniciou uma vez; agentes retomados.
-- **26/12, noite 3 (vale sobre os itens abaixo):**
+- **25/12, 19h42 (vale sobre os itens abaixo):**
   - JUNTADO 458 (T5 porta do cartão presencial + simulador, 0125); H80-H87 APROVADAS (PR 471).
   - **PR 464 (mesa do QR):** revisor APROVADO na 3ª rodada; falta só texto B7 ("2 IPs bastam") e anotar Wi-Fi aberto
     (confirmado pelo responsável) na 0034; juntar com CI verde.
@@ -140,7 +141,7 @@ Atualizado em: 24/12/2026
     hipóteses H90+ na 0066); banco (coluna no pedido + validação) depois do PR 443.
   - PR 443 (T2a): construtor corrigindo a 2ª rodada em `/home/user/wt-t2a`; depois 3ª rodada curta.
   - Rodando também: P3 gestão, P3 reforços, P3 pago só pelo provedor, P3 papel da loja.
-- **26/12, noite 4 (vale sobre os itens abaixo):**
+- **25/12, 19h58 (vale sobre os itens abaixo):**
   - **PR 443 (T2a):** 3ª rodada REPROVADO só por 1 MÉDIO: cobrança do totem com `expira_em` de 1 ano + reserva
     renovável → estoque preso. Correção pedida: (a) reservar só no pedido da transação; (b) `expira_em <= criado_em +
     16 min`; BAIXO: INSERT por coluna em pedido_rodada/pedido_item sem horários. Depois 4ª rodada curta.
@@ -152,7 +153,7 @@ Atualizado em: 24/12/2026
   - Testes frágeis em `fix/testes-frageis-2`: fotos-api:273 (hash parece CPF), entregas-p4.spec:299 (aviso a mais),
     loja-acompanhar.spec:693 (corrida do Sair), conexao.teste:114 (pool, PR 454).
   - Página: sem perguntas abertas.
-- **26/12, noite 2 (vale sobre os itens abaixo):**
+- **25/12, 18h40 (vale sobre os itens abaixo):**
   - JUNTADOS: 448 (devoluções), 459 (testes frágeis, inclusive estoque-recebimento:548), 461 (filas sem fome, revisor
     APROVADO; baixos 2-4 anotados no PR), 462 (teste de carga), 463 (cérebro).
   - **PR 458 (T5 porta do cartão + simulador, 0125):** revisor APROVADO com ressalvas; construtor corrige M1 (prazo
@@ -169,7 +170,7 @@ Atualizado em: 24/12/2026
   - Falhas sem relação vistas: `operacao.teste.ts` "alerta cada sócio..." (tempo esgotado com carga 15) e
     `pedidos-liberacao.teste.ts` ("out of shared memory"): investigar; reiniciar o PG quando houver poucos agentes.
   - G3 (trava estoque_item no 5x) e G4 (painelDeContas) da carga: sem dono ainda.
-- **26/12, noite (vale sobre os itens abaixo):**
+- **25/12, 18h06 (vale sobre os itens abaixo):**
   - **Teste de carga (PR 462, auto-merge):** 1x/2x/5x, 31 mil requisições, tudo consistente (estoque, uma vez só,
     nada negativo, disputa exata). Relatório `docs/portao3/carga-2026-12-25.md`. Gargalos: **G1 bug** limite da mesa do
     QR num contador só (chamar atendente falha após ~20 s) e **G2** cardápio da mesa recalculado a cada leitura → agente
@@ -180,7 +181,7 @@ Atualizado em: 24/12/2026
     do responsável); avisos no celular gastam tentativa em erro de banco; "paga" com dados inválidos não vence.
   - "out of shared memory" no PG local continua (afeta testes de vários agentes): reiniciar o PG (max_locks 256 já
     configurado) quando houver poucos agentes.
-- **26/12, fim da tarde (vale sobre os itens abaixo):**
+- **25/12, 17h45 (vale sobre os itens abaixo):**
   - **Decisões do responsável (página):** presente de aniversário só com 1 pedido pago; LGPD: ao excluir a conta (e 90 dias
     após concluído o pedido sem conta), pedidos ficam com "Cliente", sem telefone/endereço ("já fazer"); segundo fator
     obrigatório para financeiro e contador (enviado ao `fix/portao3-gestao-limites`); as 6 do desconto/pontos no totem
@@ -196,10 +197,10 @@ Atualizado em: 24/12/2026
     estreito`, 0133), M2+M5 (pago sem provedor; chave do carrinho → `fix/portao3-pago-so-provedor`, 0132), M3 LGPD, M4
     aniversário. Teste de carga rodando.
   - **PG local:** `ALTER SYSTEM max_locks_per_transaction=256` feito; vale no próximo restart (fazer com poucos agentes).
-- **26/12, tarde (vale sobre os itens abaixo):**
+- **25/12, 17h01 (vale sobre os itens abaixo):**
   - **PR 450 JUNTADO:** CI com a suíte em 3 partes (~6 min cada; PR 449 fechado). PR 453: responsável aceitou 5 min no
     "Pronto" da TV e manter os limites por minuto do relógio (0053 H6 aprovada).
-  - **Portão 3 em preparação (ok do responsável, 26/12):** roteiro do ensaio pronto (PR 455, `docs/portao3/`; entregar ao
+  - **Portão 3 em preparação (ok do responsável, 25/12):** roteiro do ensaio pronto (PR 455, `docs/portao3/`; entregar ao
     responsável só depois das correções de segurança, da carga e do T2a). Revisão de segurança parte B (site, totem,
     infra) REPROVOU por 2 ALTOS na gestão: sem limite por IP no login (estranho trava o caixa com 5 tentativas) e corpo sem
     tamanho (300 MB lidos sem sessão) → `fix/portao3-gestao-limites` (0130 se precisar; inclui M5 segundo fator);
@@ -212,7 +213,7 @@ Atualizado em: 24/12/2026
     Portão 3.
   - Em andamento: T2a (fechando ALTO 1-2/MÉDIO 3-5 da revisão), T5 porta do cartão, fila de devoluções (PR 448), filas
     em geral, testes frágeis, erro 57P01 do treino, PR 452 e PR 440 com a main nova.
-- **26/12, manhã (vale sobre os itens abaixo):**
+- **25/12, 15h36 (vale sobre os itens abaixo):**
   - JUNTADOS: 431 (H36 Pix 15 min), 437 (Pago do caixa fecha na mesma transação; "caixa fechado no meio" vira
     ErroDeRegra), 439 (totem na homologação: serviço `totem`, `totem.<domínio>`, `ERP_SENHA_TOTEM` gerada pelo
     atualizador), **442** (T3b parte 1: conta do app no totem pelo QR, 0124, H70-H78; **H78 "Você é Ana? Sou eu / Não
@@ -228,7 +229,7 @@ Atualizado em: 24/12/2026
     (20 por volta, das mais antigas) — bug real ou só teste (`fix/teste-devolucao-lote`).
   - Perguntas abertas ao responsável (página): tempo em "Pronto" na TV (rec. 5 min); limites por minuto do relógio
     (rec. manter).
-- **26/12, madrugada (vale sobre os itens abaixo):**
+- **25/12, 12h53 (vale sobre os itens abaixo):**
   - JUNTADOS: **PR 430** (T1a aparelho, 0118, H37), **PR 428** (desconto no item da nota, 0117 + `loja_pedido_clube_item`;
     rateio do caixa/cortesia = hipóteses H10a-c para o contador), **PR 438** (T4 esqueleto: `/painel` TV e
     `/acompanhe/[codigo]`, fonte fictícia em `apps/totem/fonte/painel.ts`), PR 434 (listas únicas do contador e do jurídico
@@ -245,7 +246,7 @@ Atualizado em: 24/12/2026
     homologação; revisor com ressalvas), T2a (pré-revisão REPROVOU: `erp_worker` sem permissão na confirmação; `erp_totem`
     largo demais; chave do totem aceita na loja online), T2b (trava do contador × gatilhos do Clube; `erp_loja` lendo
     `pedido_senha`; espera T2a). Em construção: T1b (0121), T3b conectar conta (0124, H70+).
-- **25/12, fim da noite (vale sobre os itens abaixo; responsável autorizou até 12 agentes):**
+- **25/12, 11h (vale sobre os itens abaixo; responsável autorizou até 12 agentes):**
   - JUNTADOS: PR 426 (Entregue do atendente trava o pedido e fecha na mesma transação; cancelamento online recusa pedido
     já entregue), PR 433 (cultura oficial no site, migração 0119; `cerebro/empresa/cultura.md`), PR 432 (cérebro).
   - **PR 431 (H36 Pix 15 min) parado** pelo teste instável `clube-api.teste.ts:190` (limite de CEP por minuto; falhou às
@@ -260,7 +261,7 @@ Atualizado em: 24/12/2026
     (documentos únicos para o FIM: `docs/contador/` e `docs/juridico/pendencias-consolidadas.md`). Pré-revisores do T2a
     e do Pago/senha. T1b/T2a/T2b/homologação só abrem PR depois do 430 na main.
   - **Migrações reservadas:** 0118 T1a, 0120 T2a, 0121 T1b, 0122 Pago, 0123 T2b (0119 já usada pela cultura).
-- **25/12, noite (vale sobre os itens abaixo):**
+- **25/12, 9h45 (vale sobre os itens abaixo):**
   - **Totens em construção** ("pode começar o totem pela passagem"): `feat/totem-t1a-aparelho` (migração **0118**, H35 =
     sócios, administrador e programador gerenciam) rodando. **PR 429 JUNTADO**: esqueleto `apps/totem` (porta 3003, 26 telas
     do protótipo, fonte de dados fictícia atrás de `apps/totem/fonte/tipos.ts`; `escolherFonte` é o ponto que T1a/T2a/T2b
@@ -277,7 +278,7 @@ Atualizado em: 24/12/2026
     (migração **0119**, só troca o texto provisório se ninguém editou no painel) e `cerebro/empresa/cultura.md`. Falta só a
     **história da casa** (pendência na página).
   - Página de andamento: obra "totens" e etapas T1a-T8 no roteiro.
-- **25/12, fim da tarde (vale sobre os itens abaixo):**
+- **25/12, 8h06 (vale sobre os itens abaixo):**
   - **Ordem nova do responsável:** os **TOTENS vêm antes do Portão 3** ("Antes disso, temos um chat 'Arquitetura totens
     inteligentes de autoatendimento'..."). A passagem chegou no **PR 424** (`claude/totem-passagem-1798195562`:
     `cerebro/frentes/totens-passagem.md`, 0066 aceita, Bloco J): 12 PRs (T1a aparelho, T1b batimento, T2a motor pagar
@@ -289,8 +290,8 @@ Atualizado em: 24/12/2026
     desconto no item; 0117 se precisar); `feat/s12-clube-presente-na-mesa` (responsável: "Recomendações ok" = prêmio
     soma com desconto do Clube; presente "desconto em produto" vale no QR da mesa; migração 0115). Pré-revisores
     rodando em paralelo (pedido do responsável: "use mais agentes").
-- **25/12, TOTEM AUTORIZADO PARA CONSTRUIR (vale sobre os itens de totem abaixo):** o responsável pediu que o chat principal execute "essa parte toda do totem". **Ler primeiro `cerebro/frentes/totens-passagem.md`** (decisões H1-H34, protótipo como especificação, fatos do sistema, 12 PRs na ordem com o que é crítico e as dependências, pendências de adquirente/contador/cozinha, o que não fazer). Decisão 0066 aceita; Bloco J no `docs/03-roteiro-de-fases.md`. Começar pelo PR T1a (aparelho), com o "ok" do responsável para a etapa nova (regra 6).
-- **25/12, tarde (vale sobre os itens abaixo): S12 Clube E-MOTION e E29 Entregas 100% CONSTRUÍDOS e JUNTADOS**
+- **25/12, 7h47, TOTEM AUTORIZADO PARA CONSTRUIR (vale sobre os itens de totem abaixo):** o responsável pediu que o chat principal execute "essa parte toda do totem". **Ler primeiro `cerebro/frentes/totens-passagem.md`** (decisões H1-H34, protótipo como especificação, fatos do sistema, 12 PRs na ordem com o que é crítico e as dependências, pendências de adquirente/contador/cozinha, o que não fazer). Decisão 0066 aceita; Bloco J no `docs/03-roteiro-de-fases.md`. Começar pelo PR T1a (aparelho), com o "ok" do responsável para a etapa nova (regra 6).
+- **25/12, 7h24 (vale sobre os itens abaixo): S12 Clube E-MOTION e E29 Entregas 100% CONSTRUÍDOS e JUNTADOS**
   (pedido do responsável "Finalize a S12 Clube Emotion e a E29", 24/12). Último commit da main: 0a194a0.
   - **Juntados hoje:** 414 (E29 P5 pagar na entrega), 421 (ajustes finais P5: "outro motivo" vai aos sócios decidirem;
     0113), 419 (Clube no QR da mesa; 0112), 422 (limite segue o item "para depois"; 0114). Migrações até a **0114**;
@@ -304,7 +305,7 @@ Atualizado em: 24/12/2026
   - **Próximo pela ordem combinada:** Portão 3 (roteiro). Pendências técnicas: Entregue do atendente (`retiradas.ts`)
     com a mesma corrida do M1 da E29; conferir se o emissor fiscal rateia o desconto por item (contador disse "sim,
     desconto no item"); PostgreSQL da sessão com `max_locks_per_transaction=64` (só local).
-- **25/12, manhã (vale sobre os itens abaixo):**
+- **25/12, 1h25 (vale sobre os itens abaixo):**
   - **Decisão do responsável (25/12, "Plano da mesa ok"):** desconto, pontos e troca do Clube valem SÓ em pedido feito
     pelo app da Emotion, inclusive pelo **QR Code da mesa** (já existe desde a E13, RC-20: o cliente escaneia, escolhe,
     toca o botão — que passa a se chamar **"Confirmar com o atendente"** —, o celular do atendente vibra com aviso
@@ -321,9 +322,9 @@ Atualizado em: 24/12/2026
     e prêmio como desconto no item (sim); pontos não usados não vão à contabilidade (não) → conferir se o emissor
     fiscal rateia o desconto por item.
   - Andamento: Clube 95% (falta o 5e), E29 85% (falta juntar a P5).
-- **25/12, madrugada (vale sobre os itens abaixo):**
+- **24/12, 22h42 (vale sobre os itens abaixo):**
   - **Clube 98%: TODAS as partes 1–7 JUNTADAS** (409 E29 P3 618160f; 408 Clube 5b 30c9c62; 411 6a 4617e6d; 412 6b 0881bb0).
-    Falta o **ajuste 5c** pedido pelo responsável (25/12): no máximo **2 comandas por dia** ganham pontos (da 3ª em diante
+    Falta o **ajuste 5c** pedido pelo responsável (24/12): no máximo **2 comandas por dia** ganham pontos (da 3ª em diante
     o membro é identificado, com desconto do Clube e alerta de alergia, mas sem pontos, e os sócios são avisados) e visão
     **"Comandas do Clube"** na aba "Clube: membros" (horário, quem identificou, desconto de funcionário, valor pago,
     pontos). Em construção (branch `feat/s12-clube-p5c-limite-registro`, migração 0111).

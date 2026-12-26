@@ -1,7 +1,7 @@
 # 0074: Opus 5.6 onde a sessão principal julgar necessário
 
-- Data: 27/12/2026
-- Status: aceita (responsável, 27/12/2026: "Vale para tudo que você julgar necessário.")
+- Data: 25/12/2026
+- Status: aceita (responsável, 25/12/2026: "Vale para tudo que você julgar necessário.")
 - Assunto da sessão: coordenação; substitui em parte a regra "tudo no Opus 5.5" de 15/11/2026
 
 ## Contexto
@@ -10,7 +10,7 @@ Opus 5.6. A proposta foi: Opus 5.6 no revisor e nos construtores de dinheiro, pa
 permissões, corridas e migrações dessas regras, e no planejamento de etapas grandes; Opus 5.5 no resto (telas,
 textos, documentos, pesquisas, testes frágeis, cérebro).
 
-Fato verificado em 27/12/2026: nesta sessão (aberta em Opus 5.5), pedir um subagente com o apelido `opus` roda no
+Fato verificado em 25/12/2026: nesta sessão (aberta em Opus 5.5), pedir um subagente com o apelido `opus` roda no
 Opus 5.5 (o subagente herda a versão da sessão). Para o Opus 5.6 valer, a sessão precisa ser aberta no Opus 5.6, ou o
 subagente precisa do identificador completo do modelo (`claude-opus-5-6`) na definição.
 

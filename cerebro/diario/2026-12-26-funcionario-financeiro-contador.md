@@ -1,6 +1,6 @@
-# 2026-12-27: financeiro e contador no desconto, na conta e no cadastro de funcionário
+# 2026-12-26: financeiro e contador no desconto, na conta e no cadastro de funcionário
 
-- Assunto da sessão: resposta do responsável (26/12/2026) à revisão do PR 473, M1, sobre o financeiro e o contador.
+- Assunto da sessão: resposta do responsável (25/12/2026) à revisão do PR 473, M1, sobre o financeiro e o contador.
 - Branch / PR: `fix/funcionario-financeiro-contador` (PR aberto, não juntado: permissão e dinheiro vão ao `revisor`).
 
 ## O que foi pedido

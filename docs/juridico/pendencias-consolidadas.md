@@ -155,7 +155,7 @@ Por que importa, para toda esta parte: mandar oferta exige aceite e jeito fácil
 - Hoje: as fontes mandam decidir "com o contador" (e "com o cliente"); está também no arquivo do contador (C4 e K3).
 - Fonte: RC-17 "Privacidade e guarda"; 0047 H7.
 
-**J6.6. Telefone embaralhado de quem não pagou na entrega** (decidido pelo responsável em 28/12/2026, opção B; a construir).
+**J6.6. Telefone embaralhado de quem não pagou na entrega** (decidido pelo responsável em 26/12/2026, opção B; a construir).
 - Pergunta: depois que a pessoa apaga a conta, podemos guardar só uma versão embaralhada do telefone (um resumo, que não
   volta ao número), e só dos pedidos de "pagar na entrega" com problema ainda não resolvido, para continuar suspendendo
   quem tenta de novo com o mesmo telefone? Por quanto tempo? Precisa constar na política de privacidade?

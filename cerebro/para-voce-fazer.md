@@ -2,7 +2,7 @@
 
 Lista viva do que depende do responsável. O Claude acrescenta e marca como feito.
 
-## Faxina do código (26/12)
+## Faxina do código (25/12)
 
 - [x] ✔ 26/12 (aprovadas as 44 melhorias e os 16 defeitos) Dizer os números que aprova no relatório da faxina.
 - [ ] 👉 Decidir quatro coisas pequenas da faxina:
@@ -14,7 +14,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 
 ## Agora (para começar)
 
-- [ ] 👉 (25/12, GUARDADO PARA O FIM DO SISTEMA, decisão do responsável: "quando terminarmos tudo que está programado
+- [ ] 👉 (24/12, GUARDADO PARA O FIM DO SISTEMA, decisão do responsável: "quando terminarmos tudo que está programado
   para o sistema eu vejo todas as pendências que cabem ao contador e retorno") Contador, lista consolidada:
   (1) Clube na nota: RESPONDIDO em 25/12 (desconto e prêmio como desconto no item: sim; pontos não usados: não).
   (2) Delivery em MG (RICMS/2023 Anexo V: art. 27 §5º NFC-e na entrega em domicílio só com operações internas; art. 29
@@ -159,7 +159,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   (22/12, do Claude; nada para você fazer) Dossiê do jurídico ganhou a seção dos pontos (`docs/juridico/clube-pontos/`,
   perguntas P1 a P6), para ir no arquivo único do fim do sistema.
 - [x] ✔ 25/12 (contador respondeu: (1) sim, desconto do Clube e prêmio como desconto no item; (2) não, pontos não usados
-  não vão à contabilidade; fonte: `00-estado-atual.md`, 25/12 manhã, e o item do contador no topo desta lista. O envio
+  não vão à contabilidade; fonte: `00-estado-atual.md`, 25/12, 1h25, e o item do contador no topo desta lista. O envio
   ao jurídico segue no item "Jurídico: no final do sistema, enviar ao jurídico um arquivo único", abaixo)
   (19/12) Clube: mandar ao jurídico os 3 textos provisórios (aceite do Clube, das alergias e das ofertas, versão
   2026-12-19, em `packages/dominio/src/clube-membro-comum.ts` ou na tela "Sua conta" da loja) e perguntar ao contador:
@@ -168,7 +168,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   preparado por outra frente; os textos no código não mudam até a resposta.) Lista única: `docs/contador/pendencias-consolidadas.md`. Lista única: `docs/juridico/pendencias-consolidadas.md`.
 - [ ] 👉 (22/12) Jurídico: no final do sistema, enviar ao jurídico um arquivo único com todas as seções de
   `docs/juridico/`. O PDF do Clube já foi enviado a ele como prévia. Lista única: `docs/juridico/pendencias-consolidadas.md`.
-- [x] ✔ 25/12 (respondido: desconto do Clube e prêmio como desconto no item; fonte: `00-estado-atual.md`, 25/12 manhã;
+- [x] ✔ 25/12 (respondido: desconto do Clube e prêmio como desconto no item; fonte: `00-estado-atual.md`, 25/12, 1h25;
   o ajuste da nota está no PR 428) (22/12) Clube (PR 365): perguntar ao contador como fica a nota com o desconto do Clube e com o prêmio por pontos.
 - [ ] 👉 (18/12) Responder às hipóteses da decisão 0070 (aplicativo instalável da loja, E28 parte 2): "ok" ou o
   número que quer mudar. H5 e H6 já respondidas em 18/12 ("Ok, usar o botão": o endereço do convidado não preenche
@@ -286,7 +286,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 - [ ] 👉 Fotos da pasta "E-MOTION": pedir ao marketing para renomear as 16 "IMG_" com o nome do produto (e o sabor dos sucos) e fotografar os produtos que faltam. ✔ 19/11/2026: fotos com IA aceitas, divergências ficam, preço do prato do dia é o da arte, executivos do dia escolhidos à mão (S2).
 - [ ] 👉 Juntar para o site: fotos da casa, dos pratos e de eventos feitos; texto da história; links do iFood, WhatsApp e Instagram; endereço; autorização das empresas que aparecerem no portfólio (pasta do Drive "06 Cardápio e produtos" ou nova "10 Site").
 - [x] ✔ 25/12 (missão, visão e 8 valores recebidos no documento de cultura do RH; no site pelo PR 433, juntado em 25/12,
-  e em `cerebro/empresa/cultura.md`; fonte: `00-estado-atual.md`, 25/12 noite. A história da casa continua aberta no
+  e em `cerebro/empresa/cultura.md`; fonte: `00-estado-atual.md`, 25/12, 9h45. A história da casa continua aberta no
   item "Site (E25): mandar o texto da história", acima) Pedir ao dono os textos de missão, visão e valores (pode ser rascunho; o Claude ajuda a lapidar) e os marcos da história da casa com ano.
 - [ ] 👉 Pedir ao jurídico ou ao contador da empresa um modelo de autorização de uso de imagem e nome para os funcionários assinarem (site e redes). Lista única: `docs/juridico/pendencias-consolidadas.md`.
 - [x] Quem edita e quem publica o site: edita dono, administrador e gerente geral; publica só dono e administrador (confirmado em 18/11/2026).

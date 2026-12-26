@@ -1,4 +1,4 @@
-# 2026-12-27: recusa cedo do estoque, sem travar (plano G3, PR 1)
+# 2026-12-26: recusa cedo do estoque, sem travar (plano G3, PR 1)
 
 - Assunto da sessão: a fila na trava do estoque (`estoque_item ... FOR UPDATE`) no pico. Só a parte (a) do plano G3:
   recusar cedo, sem travar, quando não há saldo.

@@ -1,13 +1,13 @@
-# 2026-12-26: totem, texto do pronto por modo e número da mesa
+# 2026-12-25: totem, texto do pronto por modo e número da mesa
 
 - Assunto da sessão: tirar o "retire no balcão" das telas do cliente (TV, acompanhe, totem) e, no mesmo PR, o número da mesa no
   Comer aqui (só telas e fonte fictícia).
 - Branch / PR: `fix/totem-texto-pronto-por-modo` (construtor, a pedido da sessão principal).
 
 ## O que foi pedido
-1. Responsável (26/12): "tem atendente que leva o pedido até a mesa. Logo, não deve ficar escrito vá até o balcão retirar e sim
+1. Responsável (25/12): "tem atendente que leva o pedido até a mesa. Logo, não deve ficar escrito vá até o balcão retirar e sim
    que já está pronto o atendente levará. Quando for para alguém somente levar para casa [...] pode ser retirado no caixa."
-2. Complemento (26/12): "o cliente seleciona no totem o número da mesa em que está ou ficará, fará isso quando confirmar que é
+2. Complemento (25/12): "o cliente seleciona no totem o número da mesa em que está ou ficará, fará isso quando confirmar que é
    para comer no local e também ao fechar o pedido como uma forma de confirmar." Neste PR, só telas e fonte fictícia; banco e
    servidor depois do PR 443 (T2a).
 

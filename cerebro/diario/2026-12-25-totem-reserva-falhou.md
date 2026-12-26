@@ -1,4 +1,4 @@
-# 2026-12-26: a reserva do totem sai com a cobrança encerrada (PR 478, migração 0135)
+# 2026-12-25: a reserva do totem sai com a cobrança encerrada (PR 478, migração 0135)
 
 - Assunto da sessão: fechar a sonda (i) da 4ª revisão do PR 443 (T2a, já juntado em d073133).
 - Branch / PR: `fix/totem-reserva-falhou`, PR 478. Worktree `/home/user/wt-t2a-2`, banco `erp_t2a2_teste`.

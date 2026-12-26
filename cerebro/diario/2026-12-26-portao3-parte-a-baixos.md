@@ -1,4 +1,4 @@
-# 2026-12-27: Portão 3, parte A, achados baixos da loja (B1 a B5)
+# 2026-12-26: Portão 3, parte A, achados baixos da loja (B1 a B5)
 
 - Assunto da sessão: corrigir os achados BAIXOS B1 a B5 da revisão de segurança da área pública (Portão 3, parte A, loja).
   O B6 (CSP) já tinha entrado no PR 469.

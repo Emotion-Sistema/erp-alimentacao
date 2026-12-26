@@ -1,4 +1,4 @@
-# 2026-12-26: faxina do código, fase 1 (só levantamento)
+# 2026-12-25: faxina do código, fase 1 (só levantamento)
 
 - Assunto da sessão: revisar o que já foi feito e simplificar sem mudar o comportamento
 - Branch / PR: `claude/exciting-pascal-lzdqod` (só `cerebro/`)
