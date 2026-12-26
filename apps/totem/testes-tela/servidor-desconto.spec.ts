@@ -159,3 +159,19 @@ test("o preço muda com o Pix vencido na tela: \"Gerar novo Pix\" mostra o pedid
   await expect(total(page)).toHaveText("R$ 40,00");
   expect(s.cobrancas).toHaveLength(1);
 });
+
+test("o Pix não sai com a confirmação já usada: volta ao pedido para confirmar de novo, sem o preço cheio escondido", async ({ page }) => {
+  const s = await comAna(page);
+  await confirmar(s);
+  await seguir(page);
+  s.semPix = true;
+  await page.getByRole("button", { name: /^Pix/ }).click();
+  await expect(s.tela("Seu pedido")).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "gerar o Pix agora" })).toBeVisible();
+  await expect(total(page)).toHaveText("R$ 30,00");
+  s.semPix = false;
+  await confirmar(s);
+  await seguir(page);
+  await page.getByRole("button", { name: /^Pix/ }).click();
+  await expect(page.locator(".pix-valor")).toHaveText("R$ 28,50");
+});
