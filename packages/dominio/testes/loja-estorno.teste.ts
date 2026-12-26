@@ -829,7 +829,13 @@ describe("cancelar o pedido online pago (gerência; fim da H10)", () => {
     const cozinheira = (await sql<{ id: number }>`SELECT id FROM usuario WHERE login = 'cozinheira'`.execute(db)).rows[0]!.id;
     const ti = (await sql<{ id: string }>`SELECT ti.id::text AS id FROM producao_ticket_item ti JOIN producao_ticket t ON t.id = ti.ticket_id
       JOIN pedido_rodada r ON r.id = t.rodada_id WHERE r.pedido_id = ${x.pedido} LIMIT 1`.execute(db)).rows[0]!.id;
-    await sql`INSERT INTO producao_item_evento (ticket_item_id, situacao, prazo_s, por, estacao_id) VALUES (${ti}::bigint, 'preparo', 600, ${cozinheira}, ${tablet.id})`.execute(db);
+    const emPreparo = async () =>
+      (await sql<{ id: string }>`INSERT INTO producao_item_evento (ticket_item_id, situacao, prazo_s, por, estacao_id) VALUES (${ti}::bigint, 'preparo', 600, ${cozinheira}, ${tablet.id}) RETURNING id::text`.execute(db)).rows[0]!.id;
+    // Toque por engano, desfeito: a cozinha ainda não começou.
+    const engano = await emPreparo();
+    await sql`INSERT INTO producao_item_evento (ticket_item_id, situacao, desfaz, por, estacao_id) VALUES (${ti}::bigint, 'desfeito', ${engano}::bigint, ${cozinheira}, ${tablet.id})`.execute(db);
+    expect((await verPedidoOnlineParaCancelar(db, socio, { pedidoId: x.pedido })).producao).toBe("antes");
+    await emPreparo();
     expect((await verPedidoOnlineParaCancelar(db, socio, { pedidoId: x.pedido })).producao).toBe("depois");
     const feito = await cancelarPedidoOnlinePago(db, socio, { pedidoId: x.pedido, motivo: "Queimou na chapa", materialServe: false, chave: `cancelar-${randomUUID()}` }, provedores);
     expect(feito.devolucao).toMatchObject({ situacao: "estornado", forma: "cartao", cancelamento: { producao: "depois", materialServe: false } });
