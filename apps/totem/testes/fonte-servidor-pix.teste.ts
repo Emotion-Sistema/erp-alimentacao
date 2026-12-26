@@ -607,6 +607,59 @@ describe("a conta do app, os pontos e a porta do Pagar", () => {
     ]);
   });
 
+  it("o Pagar da Ana sem resposta, ela sai e outra conta entra com o MESMO carrinho: cada cobrança é de quem a tela mostra", async () => {
+    const [ana, bia] = [await pessoa("Ana"), await pessoa("Bia")];
+    /** De quem é cada cobrança deste totem. */
+    const donos = async () =>
+      (
+        await sql<{ estado: string; nome: string | null; ganhos: number }>`
+          SELECT lp.estado, (SELECT d.nome FROM cliente_dados d WHERE d.conta_id = o.conta_id LIMIT 1) AS nome,
+            coalesce((SELECT sum(m.pontos) FROM clube_ponto_movimento m WHERE m.loja_pedido_id = o.id AND m.tipo IN ('ganho', 'estorno')), 0)::int AS ganhos
+          FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id WHERE o.totem_id = ${totemId} ORDER BY lp.id`.execute(db)
+      ).rows.map((x) => [x.estado, x.nome?.split(" ")[0] ?? null, x.ganhos]);
+    const p = novoPedido();
+    const pagarSemResposta = async (comConta: boolean) => {
+      rede = "o pagar se perde";
+      expect(await erroDe(fonte.pagarComPix(p, 2500, comConta))).toMatchObject({ codigo: "sem_resposta" });
+      rede = "boa";
+    };
+    await conectar(ana);
+    await pagarSemResposta(true);
+    // A mesma Ana sai e volta: outra entrada, outra cobrança.
+    await fonte.desconectarConta("sair");
+    await conectar(ana);
+    await pagarSemResposta(true);
+    // Sai, e o próximo paga sem conta.
+    await fonte.desconectarConta("sair");
+    await pagarSemResposta(false);
+    // A Bia entra e paga de verdade.
+    await conectar(bia);
+    await fonte.pagarComPix(p, 2500, true);
+    await pagarNoBanco();
+    await conferirNoWorker();
+    expect(await donos()).toEqual([
+      ["falhou", "Ana", 0],
+      ["falhou", "Ana", 0],
+      ["falhou", null, 0],
+      ["pago", "Bia", 25],
+    ]);
+    // Nada de quem é no aparelho.
+    expect(JSON.stringify([...aparelho])).not.toMatch(/Ana|Bia/);
+  });
+
+  it("com a mesma conta, sem ninguém entrar nem sair, a chave não muda: o Pagar repetido devolve a mesma cobrança", async () => {
+    await conectar(await pessoa("Ana"));
+    const p = novoPedido();
+    rede = "o pagar se perde";
+    await erroDe(fonte.pagarComPix(p, 2500, true));
+    rede = "boa";
+    await fonte.situacaoDaConta(null);
+    await fonte.revisar(p);
+    const c = await fonte.pagarComPix(p, 2500, true);
+    expect((await fonte.pagarComPix(p, 2500, true)).id).toBe(c.id);
+    expect(await estados()).toEqual(["aguardando"]);
+  });
+
   it.each([1, 2, 5])("o 'sair' da conta falha %i vez(es): o próximo cliente nunca vê nem paga com a conta do anterior", async (vezes) => {
     await conectar(await pessoa("Ana"));
     falhas = vezes;

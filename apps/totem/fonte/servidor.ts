@@ -252,7 +252,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
    * gravado, ou o Pix não foi gerado; sem QR na tela, ninguém pagou. Sem resposta (rede, erro interno) ou já paga: a chave
    * continua a mesma, e o servidor não cobra de novo.
    */
-  type Tentativa = { chave: string; comConta: boolean; cobrancaId: string | null; acabou: boolean };
+  type Tentativa = { chave: string; comConta: boolean; entrada: number; cobrancaId: string | null; acabou: boolean };
   const tentativas = new WeakMap<PedidoDoTotem, Tentativa>();
   const porCobranca = new Map<string, Tentativa>();
   /** A cobrança que está (ou estava) na tela. */
@@ -357,9 +357,15 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
    * novo ANTES de qualquer coisa que dependa da conta (outro QR, a situação, o "Sou eu", os pontos da revisão, o Pagar). Sem
    * conseguir, nada disso segue. Os pedidos de sair vão um atrás do outro: um atrasado nunca encerra o QR do cliente seguinte.
    */
+  /**
+   * Conta cada conta que entra ou sai (QR pedido, "Sou eu", sair): é o que separa a cobrança de uma pessoa da de outra. Só um
+   * número na memória da página; nada de quem é.
+   */
+  let entrada = 0;
   let porSair: { motivo: MotivoParaDesconectar } | null = null;
   let saida: Promise<unknown> = Promise.resolve();
   function sairDaConta(motivo: MotivoParaDesconectar): Promise<void> {
+    entrada += 1;
     const esta = { motivo };
     porSair = esta;
     const p = saida.then(async () => {
@@ -479,9 +485,9 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       const antes = tentativas.get(pedido);
       if (antes?.cobrancaId && !antes.acabou) await perguntar(antes.cobrancaId);
       let t = tentativas.get(pedido);
-      // A conta do app entrou ou saiu depois da última tentativa: a cobrança de antes é de outra conta (ou de nenhuma). Outra chave;
-      // a porta, abaixo, acaba com a de antes primeiro.
-      if (!t || t.acabou || t.comConta !== comConta) tentativas.set(pedido, (t = { chave: novaChave(), comConta, cobrancaId: null, acabou: false }));
+      // Uma conta do app entrou ou saiu depois da última tentativa, com o mesmo carrinho: a cobrança de antes pode ser de outra
+      // pessoa, e o servidor a devolveria pela chave. Outra chave; a porta, abaixo, acaba com a de antes primeiro.
+      if (!t || t.acabou || t.comConta !== comConta || t.entrada !== entrada) tentativas.set(pedido, (t = { chave: novaChave(), comConta, entrada, cobrancaId: null, acabou: false }));
       await acertarConta();
       await passarPelaPorta(t);
       naTela.guardarPagando(t.chave);
@@ -542,6 +548,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     // A conta do app no totem (PR T3b; rotas ligadas na parte 2a): o QR de uso único, a situação, o "Sou eu" e desconectar.
     async qrDaConta(): Promise<QrDaConta> {
       await acertarConta();
+      entrada += 1;
       const q = await chamar<QrDaContaNoServidor>("conta/qr", {});
       return { codigoId: q.codigoId, endereco: q.endereco, qrImagem: q.qrImagem, venceEm: q.expiraEm };
     },
@@ -551,6 +558,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     },
     async confirmarConta(): Promise<SituacaoDaConta> {
       await acertarConta();
+      entrada += 1;
       return situacaoDaContaNaTela(await chamar<SituacaoDaContaNoServidor>("conta/confirmar", {}));
     },
     desconectarConta: (motivo: MotivoParaDesconectar) => sairDaConta(motivo),

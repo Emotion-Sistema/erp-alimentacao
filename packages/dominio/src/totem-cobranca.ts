@@ -5,7 +5,7 @@
  */
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
-import { validar } from "./loja-online-esquemas";
+import { validar } from "./validar";
 import { resumoDaChaveDoCarrinho } from "./loja-pagamento";
 import type { TotemDoAparelho } from "./totens-comum";
 
