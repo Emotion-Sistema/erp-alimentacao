@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AjudaNoCanto, Etapas, Qr, Topo, reais } from "../comum";
+import { AjudaNoCanto, AvisoDaRevisao, Etapas, Qr, Topo, reais } from "../comum";
 import { useTotem } from "../contexto";
 import { DesenhoCartao, DesenhoPix, Icone } from "../icones";
 
@@ -54,6 +54,7 @@ export function TelaPagamento() {
             </svg>
           </button>
         </div>
+        <AvisoDaRevisao />
         {erro && (
           <div className="aviso aviso--alerta" role="alert">
             <Icone nome="alerta" />

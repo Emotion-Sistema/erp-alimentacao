@@ -88,6 +88,8 @@ export type ContextoDoTotem = {
   carrinho: LinhaDoCarrinho[];
   mudarQuantidade: (chave: number, delta: number) => void;
   revisao: RevisaoDoPedido | null;
+  /** A revisão falhou (vai de novo sozinha) ou o servidor recusou o pedido: a frase para o cliente. */
+  avisoDaRevisao: string | null;
   nome: string;
   setNome: (n: string) => void;
   talheres: boolean;

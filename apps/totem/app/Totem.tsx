@@ -61,6 +61,13 @@ const CONSULTA_DO_PAGAMENTO_MS = 2_000;
  * pode desconectar, o totem pode ser revogado). */
 const CONSULTA_DO_QR_MS = 2_000;
 const VIGIA_DA_CONTA_MS = 5_000;
+/** Fora do ar (loja fechada, servidor ou rede): de quanto em quanto tempo tenta voltar sozinho (DF4). */
+const TENTAR_VOLTAR_MS = 15_000;
+/** Descanso parado: de quanto em quanto tempo lê de novo o turno, o cardápio e se a loja está aberta (DF5). */
+const ATUALIZAR_O_DESCANSO_MS = 120_000;
+/** Revisão que falhou: "muitos toques" espera mais; sem resposta ou erro do servidor, 3 vezes seguidas e aí é fora do ar. */
+const REVISAR_DE_NOVO_MS = { muitosToques: 10_000, semResposta: 3_000 } as const;
+const FALHAS_DA_REVISAO = 3;
 const QR_FECHADO: CartaoDoApp = { estado: "fechado" };
 const ACESS_DESLIGADA: Acessibilidade = { letra: false, contraste: false, alcance: false };
 
@@ -87,6 +94,8 @@ export function Totem() {
   const [mesaDepois, setMesaDepois] = useState<"cardapio" | "pagamento">("cardapio");
   const [carrinho, setCarrinho] = useState<LinhaDoCarrinho[]>([]);
   const [revisao, setRevisao] = useState<RevisaoDoPedido | null>(null);
+  /** A revisão ainda não respondeu (vai de novo sozinha) ou foi recusada: o que dizer ao cliente. */
+  const [avisoDaRevisao, setAvisoDaRevisao] = useState<string | null>(null);
   const [nome, setNome] = useState("");
   const [talheres, setTalheres] = useState(false);
   const [montagem, setMontagem] = useState<Montagem | null>(null);
@@ -133,18 +142,22 @@ export function Totem() {
   // A batida do aparelho (PR T1b): só com a fonte de verdade; com a fictícia não liga.
   useEffect(() => (fonte ? iniciarBatimento(fonte) : undefined), [fonte]);
 
-  const carregar = useCallback(async (f: FonteDoTotem) => {
+  /** `soNoDescanso`: a leitura de tempos em tempos; quem começou um pedido neste meio-tempo não é tirado da tela. */
+  const carregar = useCallback(async (f: FonteDoTotem, { soNoDescanso = false } = {}) => {
+    const foraDoAr = () => {
+      if (!soNoDescanso || telaRef.current === "descanso") setTela("semrede");
+    };
     try {
       const s = await f.situacao();
       setSituacao(s);
-      if (!s.noAr) return setTela("semrede");
+      if (!s.noAr) return foraDoAr();
       const [d, c, m] = await Promise.all([f.descanso(s.turno), f.cardapio(s.turno), f.mesasDaUnidade()]);
       setDescanso(d);
       setCardapio(c);
       setMesas(m.mesas);
       setBancada(m.bancada);
     } catch {
-      setTela("semrede");
+      foraDoAr();
     }
   }, []);
 
@@ -253,6 +266,25 @@ export function Totem() {
     if (fonte) void carregar(fonte);
   }, [fonte, carregar]);
 
+  // Parado no descanso, o turno e o cardápio não envelhecem (DF5).
+  useEffect(() => {
+    if (!fonte || tela !== "descanso") return;
+    const t = window.setInterval(() => void carregar(fonte, { soNoDescanso: true }), ATUALIZAR_O_DESCANSO_MS);
+    return () => window.clearInterval(t);
+  }, [fonte, tela, carregar]);
+
+  // Fora do ar: tenta de novo sozinho, sem ninguém reiniciar o totem (DF4). Com um Pix aberto, quem traz de volta é a consulta
+  // do pagamento.
+  useEffect(() => {
+    if (!fonte || tela !== "semrede") return;
+    const t = window.setInterval(async () => {
+      if (cobrancaRef.current || navigator.onLine === false) return;
+      const s = await fonte.situacao().catch(() => null);
+      if (s?.noAr && telaRef.current === "semrede" && !cobrancaRef.current) voltarAoDescanso();
+    }, TENTAR_VOLTAR_MS);
+    return () => window.clearInterval(t);
+  }, [fonte, tela, voltarAoDescanso]);
+
   // O totem abriu (ou reabriu): nenhuma conta fica ligada de antes (H16).
   useEffect(() => {
     if (fonte) void fonte.desconectarConta("reinicio").catch(() => undefined);
@@ -288,14 +320,35 @@ export function Totem() {
   const pedidoRef = useRef(pedido);
   pedidoRef.current = pedido;
   useEffect(() => {
+    setAvisoDaRevisao(null);
     if (!fonte || !pedido.itens.length) return setRevisao(null);
     let valendo = true;
-    fonte
-      .revisar(pedido)
-      .then((r) => valendo && setRevisao(r))
-      .catch(() => valendo && setTela("semrede"));
+    let falhas = 0;
+    let espera: number | undefined;
+    const revisar = async () => {
+      try {
+        const r = await fonte.revisar(pedido);
+        if (!valendo) return;
+        setRevisao(r);
+        setAvisoDaRevisao(null);
+      } catch (e) {
+        if (!valendo) return;
+        const status = e instanceof ErroDoServidor ? e.status : 0;
+        const muitosToques = status === 429;
+        // Sem revisão não há total: nada segue para o pagamento.
+        setRevisao(null);
+        if (status === 401 || status === 403) return setTela("semrede");
+        // O servidor recusou este pedido: tentar de novo dá na mesma; a frase dele diz o motivo.
+        if (status >= 400 && status < 500 && !muitosToques) return setAvisoDaRevisao((e as Error).message);
+        if (!muitosToques && ++falhas >= FALHAS_DA_REVISAO) return setTela("semrede");
+        setAvisoDaRevisao(muitosToques ? "Muitos toques seguidos. Espere um pouco: seu pedido está guardado." : "Estamos conferindo seu pedido. Um instante.");
+        espera = window.setTimeout(revisar, muitosToques ? REVISAR_DE_NOVO_MS.muitosToques : REVISAR_DE_NOVO_MS.semResposta);
+      }
+    };
+    void revisar();
     return () => {
       valendo = false;
+      window.clearTimeout(espera);
     };
   }, [fonte, pedido]);
 
@@ -518,6 +571,7 @@ export function Totem() {
     mudarQuantidade: (c, delta) =>
       setCarrinho((lista) => lista.flatMap((l) => (l.chave !== c ? [l] : l.quantidade + delta > 0 ? [{ ...l, quantidade: Math.min(20, l.quantidade + delta) }] : []))),
     revisao,
+    avisoDaRevisao,
     nome,
     setNome,
     talheres,

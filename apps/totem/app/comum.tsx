@@ -195,6 +195,18 @@ export function Alergenos({ a, curto = false }: { a: AlergenosDoProduto; curto?:
   );
 }
 
+/** A revisão falhou: o cliente sabe que o pedido está guardado e o que esperar. */
+export function AvisoDaRevisao() {
+  const { avisoDaRevisao } = useTotem();
+  if (!avisoDaRevisao) return null;
+  return (
+    <div className="aviso aviso--alerta" role="alert">
+      <Icone nome="alerta" />
+      <span>{avisoDaRevisao}</span>
+    </div>
+  );
+}
+
 export function SeloDemora({ p }: { p: ProdutoDoTotem }) {
   return p.demoraMais ? <span className="selo selo--demora">Demora mais agora</span> : null;
 }

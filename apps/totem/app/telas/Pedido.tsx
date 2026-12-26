@@ -1,6 +1,6 @@
 "use client";
 
-import { Etapas, FaixaCozinhaCheia, Foto, Quantidade, Topo, horaDaqui, itensTexto, reais } from "../comum";
+import { AvisoDaRevisao, Etapas, FaixaCozinhaCheia, Foto, Quantidade, Topo, horaDaqui, itensTexto, reais } from "../comum";
 import { useTotem } from "../contexto";
 import { Icone } from "../icones";
 
@@ -32,6 +32,7 @@ export function TelaPedido() {
           </button>
         </p>
         <h1 className="titulo">Seu pedido</h1>
+        <AvisoDaRevisao />
         {revisao?.avisos.map((a) => (
           <div key={a} className="aviso aviso--alerta" role="alert">
             <Icone nome="alerta" />
