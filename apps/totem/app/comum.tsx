@@ -45,15 +45,23 @@ export function Foto({ src, alt, selo = true }: { src: string | null; alt: strin
  * acessibilidade (H27), chamar atendente (H25) e recomeçar. No início, sem conta, o QR já está no cartão "Tem o app?".
  */
 export function Topo({ comModo = true }: { comModo?: boolean }) {
-  const { modo, trocarModo, abrirJanela, chamarAtendente, cancelarPedido, conta, pedirQrDaConta } = useTotem();
+  const { modo, trocarModo, cobranca, abrirJanela, chamarAtendente, cancelarPedido, conta, pedirQrDaConta } = useTotem();
   return (
     <header className="topo">
       <img src="/marca/logo-horizontal.webp" alt="E-MOTION" />
       <span className="espaco" />
       {comModo && (
-        <button type="button" className="tecla-topo tecla-topo--ouro" onClick={trocarModo} aria-label={`${modo === "aqui" ? "Comer aqui" : "Levar"}: toque para trocar`}>
+        // Com um Pix aberto, só mostra: o pedido já foi gravado assim.
+        <button
+          type="button"
+          className="tecla-topo tecla-topo--ouro"
+          disabled={cobranca !== null}
+          onClick={trocarModo}
+          aria-label={`${modo === "aqui" ? "Comer aqui" : "Levar"}${cobranca ? "" : ": toque para trocar"}`}
+        >
           <Icone nome={modo === "aqui" ? "aqui" : "levar"} />
-          {modo === "aqui" ? "Comer aqui" : "Levar"} ▾
+          {modo === "aqui" ? "Comer aqui" : "Levar"}
+          {cobranca ? "" : " ▾"}
         </button>
       )}
       {conta ? (

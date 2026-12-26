@@ -57,6 +57,9 @@ export type Montagem = {
 
 export type Acessibilidade = { letra: boolean; contraste: boolean; alcance: boolean };
 
+/** O que o pedido pago diz na tela da senha (como foi gravado no servidor). */
+export type PedidoFeito = { modo: ModoDeComer; nome: string; talheres: boolean };
+
 export type Pago = Extract<SituacaoDoPagamento, { estado: "pago" }>;
 
 export type ContextoDoTotem = {
@@ -110,6 +113,7 @@ export type ContextoDoTotem = {
   cancelarPedido: () => void;
   pago: Pago | null;
   pedidoPago: RevisaoDoPedido | null;
+  feito: PedidoFeito | null;
   devolucao: string | null;
   acess: Acessibilidade;
   alternarAcess: (k: keyof Acessibilidade) => void;

@@ -119,3 +119,36 @@ test("acabou o tempo com o pedido já pago (fora da tela do Pix): aparece a senh
   await page.getByRole("alertdialog").getByRole("button", { name: "Recomeçar" }).click();
   await pronto(s, page);
 });
+
+test("com o Pix aberto, 'Levar' não troca para 'Comer aqui': a senha diz como o pedido foi gravado", async ({ page }) => {
+  const s = new ServidorImitado(page);
+  await s.abrir();
+  await s.irAoPix();
+  const modo = page.getByRole("button", { name: "Levar", exact: true });
+  await expect(modo).toBeDisabled();
+  // Nem saindo da tela do Pix e escolhendo outra coisa no caminho.
+  await page.getByRole("button", { name: "Tenho o app" }).click();
+  await page.getByRole("button", { name: /^Comer aqui/ }).click();
+  await expect(page.getByRole("navigation", { name: "Categorias" })).toBeVisible();
+  s.pagarNoBanco();
+  await s.passar(3_000);
+  await expect(page.locator(".pronto-info")).toContainText("Para levar");
+  await expect(page.locator(".pronto-info")).toContainText("retire no caixa");
+  expect(s.pedidos.find((p) => p.rota === "pagar")!.corpo!.modo).toBe("levar");
+});
+
+test("saiu do Pix pelo 'Trocar a forma de pagar': a cobrança é cancelada e aí dá para trocar para 'Comer aqui'", async ({ page }) => {
+  const s = new ServidorImitado(page);
+  await s.abrir();
+  await s.irAoPix();
+  await page.getByRole("button", { name: "‹ Trocar a forma de pagar" }).click();
+  await expect(s.tela("Como você quer pagar?")).toBeVisible();
+  await page.getByRole("button", { name: "Levar: toque para trocar" }).click();
+  await expect(page.locator(".pagar-total")).toContainText("R$ 30,00");
+  await page.getByRole("button", { name: /^Pix/ }).click();
+  await expect(s.tela("Pague com Pix")).toBeVisible();
+  s.pagarNoBanco();
+  await s.passar(3_000);
+  await expect(page.locator(".pronto-info")).toContainText("Comer aqui");
+  expect(s.cobrancas.map((c) => c.estado)).toEqual(["cancelado", "pago"]);
+});

@@ -29,6 +29,7 @@ import {
   type LinhaDoCarrinho,
   type Montagem,
   type Pago,
+  type PedidoFeito,
   type Tela,
 } from "./contexto";
 import { useEscala } from "./escala";
@@ -107,6 +108,8 @@ export function Totem() {
   const [cobranca, setCobranca] = useState<CobrancaPix | null>(null);
   const [pago, setPago] = useState<Pago | null>(null);
   const [pedidoPago, setPedidoPago] = useState<RevisaoDoPedido | null>(null);
+  /** Como foi feito o pedido desta cobrança: é o que a senha mostra, mesmo que o cliente mexa no resto da tela depois. */
+  const [feito, setFeito] = useState<PedidoFeito | null>(null);
   const [devolucao, setDevolucao] = useState<string | null>(null);
   const [acess, setAcess] = useState<Acessibilidade>(ACESS_DESLIGADA);
   const [janela, setJanela] = useState<Janela | null>(null);
@@ -179,6 +182,7 @@ export function Totem() {
     guardarCobranca(null);
     setPago(null);
     setPedidoPago(null);
+    setFeito(null);
     setDevolucao(null);
     setJanela(null);
     setErro("");
@@ -539,6 +543,8 @@ export function Totem() {
       setTela("cardapio");
     },
     trocarModo: () => {
+      // O pedido desta cobrança já foi gravado como "comer aqui" ou "levar": para mudar, primeiro sai do Pix (que a cancela).
+      if (cobrancaRef.current) return;
       const novo = modo === "aqui" ? "levar" : "aqui";
       setModo(novo);
       setToast(novo === "aqui" ? "Agora é para comer aqui" : "Agora é para levar");
@@ -634,6 +640,7 @@ export function Totem() {
         }
         guardarCobranca(c);
         setPedidoPago(revisao);
+        setFeito({ modo: pedido.modo, nome: pedido.nome, talheres: pedido.talheres });
         if (telaRef.current !== "semrede") setTela("pix");
       } catch (e) {
         if (vezRef.current !== vez) return;
@@ -654,6 +661,7 @@ export function Totem() {
     },
     pago,
     pedidoPago,
+    feito,
     devolucao,
     acess,
     alternarAcess: (k) => setAcess((a) => ({ ...a, [k]: !a[k] })),
