@@ -57,7 +57,8 @@ import {
 } from "../src/index";
 import { entrarNaEstacao } from "../src/estacao";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
-import { abrirSempre, atorDoCargo, bancoDaLoja, conferenciaDoWorker, bancoDeTeste, prepararDados, telefoneDeTeste } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, conferenciaDoWorker, bancoDeTeste, passarSegundoFator, prepararDados, telefoneDeTeste } from "./apoio";
+import { exigeSegundoFator } from "../src/permissoes";
 
 let db: Banco;
 let app: Banco;
@@ -94,7 +95,9 @@ async function pessoa(cargo: string): Promise<Ator> {
   const adm = await atorDoCargo(db, "administrador");
   const login = `e29c.${cargo.replace("_", ".")}.${++n}.${s}`;
   await criarUsuario(db, adm, { cpf: cpfFicticio(), nome: `Pessoa ${login}`, login, senha: SENHA_DE_TESTE, cargo, unidadeId });
-  return (await entrar(db, { login, senha: SENHA_DE_TESTE }, { ip: "127.0.0.1", agente: "teste" })).ator;
+  const a = (await entrar(db, { login, senha: SENHA_DE_TESTE }, { ip: "127.0.0.1", agente: "teste" })).ator;
+  // O financeiro (e os outros cargos com segundo fator, decisão 0041) passa pelo código, como a pessoa faria.
+  return exigeSegundoFator(a.cargos) ? passarSegundoFator(db, a) : a;
 }
 
 beforeAll(async () => {

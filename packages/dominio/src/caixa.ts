@@ -28,7 +28,7 @@ import { CARGOS_AVISADOS_DA_TOLERANCIA, CHECKLIST_PADRAO, DINHEIRO, LIMITE_GAVET
 import { ErroDeRegra } from "./erros";
 import { CARGOS_QUE_LIBERAM } from "./pedidos";
 import { cargosVigentes, conferirLoginESenha, exigir, type Ator } from "./sessao";
-import { exigeSegundoFator } from "./permissoes";
+import { exigeSegundoFator, QUEM_TEM_SEGUNDO_FATOR } from "./permissoes";
 import { caixaCego, PARA_A_GERENCIA, paraQuemNaoVeTudo, paraQuemVeTudo } from "./caixa-cego";
 
 const MAIOR_ID = 2_147_483_647;
@@ -412,7 +412,7 @@ export async function conferirQuemAutoriza(
   const cargo = vigentes.find((c) => c.unidadeId === quem.unidadeId && (CARGOS_QUE_LIBERAM as readonly string[]).includes(c.cargo));
   if (!cargo) await recusar("sem_cargo", "Só o supervisor ou o gerente desta loja autoriza.");
   if (exigeSegundoFator(vigentes.map((c) => c.cargo)))
-    await recusar("segundo_fator", "Quem entra com segundo fator (sócios e administrador) autoriza pelo celular, em Autorizações: a senha sozinha não basta.");
+    await recusar("segundo_fator", `Quem entra com segundo fator, o código do celular (${QUEM_TEM_SEGUNDO_FATOR}), autoriza pelo celular, em Autorizações: a senha sozinha não basta.`);
   return { id: u.id, nome: u.nome };
 }
 

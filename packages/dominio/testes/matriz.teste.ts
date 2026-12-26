@@ -236,12 +236,17 @@ describe("matriz de permissões", () => {
     expect(ACOES_FINANCEIRAS).not.toContain("usuarios.nova_senha");
   });
 
-  it("segundo fator: obrigatório para os sócios, o administrador e o programador, mesmo agindo com outro cargo; o gerente não", () => {
+  it("segundo fator: obrigatório para os sócios, o administrador, o programador, o financeiro e o contador, mesmo agindo com outro cargo; o gerente não", () => {
     expect(exigeSegundoFator(["dono"])).toBe(true);
     expect(exigeSegundoFator(["caixa", "administrador"])).toBe(true);
     expect(exigeSegundoFator(["gerente_geral", "caixa"])).toBe(true);
     expect(exigeSegundoFator(["gerente", "caixa"])).toBe(false);
     // O programador também (18/12/2026): tem o poder do administrador e dá cargo de sócio.
     expect(exigeSegundoFator(["caixa", "programador"])).toBe(true);
+    // O financeiro e o contador também (26/12/2026, decisão 0041, item 9): veem o dinheiro e as notas da empresa.
+    expect(exigeSegundoFator(["financeiro"])).toBe(true);
+    expect(exigeSegundoFator(["contador"])).toBe(true);
+    expect(exigeSegundoFator(["caixa", "financeiro"])).toBe(true);
+    for (const c of ["supervisor", "atendente", "caixa", "cozinheira", "auxiliar_cozinha", "motoboy", "gerente"]) expect(exigeSegundoFator([c]), c).toBe(false);
   });
 });

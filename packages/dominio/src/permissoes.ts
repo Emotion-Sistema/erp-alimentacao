@@ -399,9 +399,11 @@ export const QUEM_ATRIBUI: Readonly<Record<Cargo, readonly Cargo[]>> = {
 
 /**
  * Cargos que exigem segundo fator (código do aplicativo autenticador) ao entrar. O programador entra junto (18/12/2026):
- * tem o poder do administrador e ainda dá cargo de sócio.
+ * tem o poder do administrador e ainda dá cargo de sócio. O financeiro (vê o dinheiro da empresa) e o contador (vê as
+ * notas) entraram em 26/12/2026 (Portão 3, revisão de segurança B, M4; resposta do responsável "Sim"; decisão 0041, item 9):
+ * a gestão está na internet e, só com a senha, uma senha vazada abria essas contas.
  */
-export const CARGOS_COM_SEGUNDO_FATOR: readonly Cargo[] = ["dono", "administrador", "gerente_geral", "programador"];
+export const CARGOS_COM_SEGUNDO_FATOR: readonly Cargo[] = ["dono", "administrador", "gerente_geral", "programador", "financeiro", "contador"];
 
 /**
  * Cargos que entram na estação da cozinha com o código pessoal. O programador entrou em 19/12/2026 (opera a cozinha,
@@ -436,3 +438,12 @@ export function podeAtribuir(quem: string | null | undefined, cargosAlvo: readon
 export function exigeSegundoFator(cargos: readonly string[]): boolean {
   return cargos.some((c) => (CARGOS_COM_SEGUNDO_FATOR as readonly string[]).includes(c));
 }
+
+/**
+ * Quem entra com o código do aplicativo autenticador, para as mensagens da tela ("sócio investidor, administrador, ... e
+ * contador externo"): sai de CARGOS_COM_SEGUNDO_FATOR, nunca escrito à mão (revisão do PR 473, B1).
+ */
+export const QUEM_TEM_SEGUNDO_FATOR: string = (() => {
+  const nomes = CARGOS_COM_SEGUNDO_FATOR.map((c) => NOME_DO_CARGO[c].charAt(0).toLowerCase() + NOME_DO_CARGO[c].slice(1));
+  return nomes.length > 1 ? `${nomes.slice(0, -1).join(", ")} e ${nomes.at(-1)}` : (nomes[0] ?? "");
+})();
