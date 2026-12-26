@@ -8,6 +8,7 @@
  * conta do app (T3b). A mesa ou a bancada do Comer aqui (H90 a H97) entra com o PR do banco (H94): até lá, esta fonte diz que
  * a unidade não tem onde escolher (o totem não pergunta) e não manda lugar nenhum ao servidor.
  */
+import { observacaoParaACozinha } from "./observacao";
 import type {
   AlergenosDoProduto,
   CardapioDoTotem,
@@ -155,7 +156,7 @@ export function pedidoParaOServidor(p: PedidoDoTotem) {
   return {
     modo: p.modo,
     itens: p.itens.map((i) => {
-      const obs = [i.sem.length ? `Sem: ${i.sem.join(", ")}` : "", i.observacao.trim()].filter(Boolean).join(". ").slice(0, 140);
+      const obs = observacaoParaACozinha(i);
       const escolha = escolhaDasOpcoes(i.opcoes);
       return { produtoId: i.produtoId, quantidade: i.quantidade, ...(Object.keys(escolha).length ? { escolha } : {}), ...(obs ? { observacao: obs } : {}) };
     }),
@@ -173,7 +174,8 @@ const alergenosNaTela = (a: ItemNoServidor["alergenicos"], nomes: Record<string,
   conferido: a.conferido,
   contem: a.contem.map((c) => nomes[c] ?? c),
   tracos: a.tracos.map((c) => nomes[c] ?? c),
-  opcionais: a.opcionais.length ? [{ nome: "Conforme a escolha", itens: a.opcionais.map((c) => nomes[c] ?? c) }] : [],
+  // O servidor diz quais podem vir, não com qual escolha: `itens` vazio (a tela diz "pode conter ..., conforme a escolha").
+  opcionais: a.opcionais.map((c) => ({ nome: nomes[c] ?? c, itens: [] })),
   vegetariano: false,
 });
 

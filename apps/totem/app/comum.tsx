@@ -137,6 +137,19 @@ export function FaixaCozinhaCheia() {
   );
 }
 
+/**
+ * Os alérgenos que dependem da escolha: "Contém glúten se pedir nhoque." quando a fonte diz qual; senão, "Pode conter leite
+ * ou glúten, conforme a escolha."
+ */
+export function textoDosOpcionais(opcionais: AlergenosDoProduto["opcionais"]): string {
+  const semDizerQual = opcionais.filter((o) => !o.itens.length).map((o) => o.nome.toLocaleLowerCase("pt-BR"));
+  const ultimo = semDizerQual.at(-1);
+  return [
+    ...opcionais.filter((o) => o.itens.length).map((o) => `Contém ${o.nome} se pedir ${o.itens.join(" ou ").toLowerCase()}.`),
+    ...(ultimo ? [`Pode conter ${semDizerQual.length > 1 ? `${semDizerQual.slice(0, -1).join(", ")} ou ` : ""}${ultimo}, conforme a escolha.`] : []),
+  ].join(" ");
+}
+
 /** Alérgenos (H34): logo abaixo da descrição, antes de adicionar. Mesma regra do site: na dúvida, "em conferência". */
 export function Alergenos({ a, curto = false }: { a: AlergenosDoProduto; curto?: boolean }) {
   const selos: ReactNode[] = [];
@@ -171,6 +184,13 @@ export function Alergenos({ a, curto = false }: { a: AlergenosDoProduto; curto?:
           Varia com o que você escolher
         </li>,
       );
+    // Na folha "Combina com" não há a frase de baixo: os que dependem da escolha vão aqui, para ninguém ficar sem saber.
+    if (curto && a.opcionais.length)
+      selos.push(
+        <li key="opcionais" className="alergeno">
+          {textoDosOpcionais(a.opcionais).replace(/\.$/, "")}
+        </li>,
+      );
   }
   if (a.vegetariano)
     selos.push(
@@ -179,7 +199,7 @@ export function Alergenos({ a, curto = false }: { a: AlergenosDoProduto; curto?:
       </li>,
     );
   const nota = a.conferido
-    ? a.opcionais.map((o) => `Contém ${o.nome} se pedir ${o.itens.join(" ou ").toLowerCase()}.`).join(" ")
+    ? textoDosOpcionais(a.opcionais)
     : "A cozinha ainda está conferindo os alérgenos deste prato.";
   return (
     <>
