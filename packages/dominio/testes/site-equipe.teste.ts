@@ -3,7 +3,8 @@
  * Permissão cargo por cargo; ninguém vai ao site sem autorização registrada (autor, data e o texto assinado); só o que
  * foi autorizado chega ao papel erp_site (nome de exibição, função e foto, sem id nem dado do cadastro); retirar,
  * desligar ou tirar o cargo tira a pessoa do site na hora (também a foto); nada se apaga; texto provisório barra em
- * produção.
+ * produção. O contador externo (empresa contratada, não é da equipe) nunca vai ao site (adendo de 28/12/2026, migração
+ * 0142).
  */
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
@@ -15,12 +16,14 @@ import {
   desligarUsuario,
   ErroDeRegra,
   fotoDaEquipe,
+  fraseDaRecusaDoGatilho,
   pode,
   registrarAutorizacaoDaEquipe,
   retirarAutorizacaoDaEquipe,
   salvarModeloDaAutorizacao,
   verEquipeDoSite,
   type Ator,
+  type Cargo,
 } from "../src/index";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
@@ -293,6 +296,106 @@ describe("corrida entre registrar e desligar", () => {
       sql`INSERT INTO equipe_autorizacao (usuario_id, modelo_id, nome_exibicao, funcao, foto_id, assinada_em, registrada_por)
           VALUES (${id}, ${a.modelo_id}, 'Kai', 'Atendente', ${a.foto_id}, current_date, ${socio.usuarioId})`.execute(db),
     ).rejects.toThrow(/desligada ou sem cargo/);
+  });
+});
+
+describe("o contador externo não vai ao site (decisão 0055, adendo de 28/12/2026; migração 0142)", () => {
+  /** Uma pessoa fictícia nova com `cargo` na unidade do site (o sócio dá qualquer cargo). */
+  async function comCargo(cargo: Cargo): Promise<number> {
+    n++;
+    return (await criarUsuario(db, socio, { cpf: cpfFicticio(), nome: `Pessoa Ficticia ${marca} ${n}`, login: `equipe.${marca}.${n}`, senha: "uma-senha-longa-de-teste", cargo, unidadeId })).id;
+  }
+
+  it("o contador não aparece na lista da gestão e não pode ser registrado; o banco também recusa direto (gatilho)", async () => {
+    const id = await comCargo("contador");
+    expect((await verEquipeDoSite(db, socio)).pessoas.some((p) => p.usuarioId === id)).toBe(false);
+    expect((await erroDe(autorizar(id, { nomeExibicao: `Lia ${marca}` }))).message).toMatch(/contador é de uma empresa contratada/);
+    const outro = await pessoa();
+    await autorizar(outro, { nomeExibicao: `Leo ${marca}` });
+    const a = (await sql<{ modelo_id: number; foto_id: number }>`SELECT modelo_id, foto_id FROM equipe_autorizacao WHERE usuario_id = ${outro}`.execute(db)).rows[0]!;
+    await expect(
+      sql`INSERT INTO equipe_autorizacao (usuario_id, modelo_id, nome_exibicao, funcao, foto_id, assinada_em, registrada_por)
+          VALUES (${id}, ${a.modelo_id}, 'Lia', 'Contador', ${a.foto_id}, current_date, ${socio.usuarioId})`.execute(db),
+    ).rejects.toThrow(/contador externo/);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM equipe_autorizacao WHERE usuario_id = ${id}`.execute(db)).rows[0]!.n).toBe(0);
+  });
+
+  it("contador em OUTRA unidade (com cargo na loja do site, dado de antes): fora do site, da foto e da lista; a gestão e o banco recusam", async () => {
+    const id = await pessoa();
+    const nome = `Tea ${marca}`;
+    await autorizar(id, { nomeExibicao: nome });
+    const codigo = (await noSite()).find((m) => m.nome === nome)!.foto;
+    const outra = (await sql<{ id: number }>`
+      INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, ${`Escritório de teste ${marca} ${n}`} FROM unidade WHERE id = ${unidadeId} RETURNING id`.execute(db)).rows[0]!.id;
+    // O cadastro recusa juntar o contador com outro cargo (decisão 0041, item 9); aqui é o dado antigo, gravado direto.
+    await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id, criado_por) VALUES (${id}, 'contador', ${outra}, ${adm.usuarioId})`.execute(db);
+    // A pessoa continua com o cargo de atendente na loja do site, mas é contador (em outra unidade): não vai ao site.
+    expect((await noSite()).some((m) => m.nome === nome)).toBe(false);
+    expect((await fotosNoSite()).some((f) => f.codigo === codigo)).toBe(false);
+    expect((await verEquipeDoSite(db, socio)).pessoas.some((p) => p.usuarioId === id)).toBe(false);
+    expect((await erroDe(autorizar(id, { nomeExibicao: nome }))).message).toMatch(/contador é de uma empresa contratada/);
+    const a = (await sql<{ modelo_id: number; foto_id: number }>`SELECT modelo_id, foto_id FROM equipe_autorizacao WHERE usuario_id = ${id}`.execute(db)).rows[0]!;
+    await expect(
+      sql`INSERT INTO equipe_autorizacao (usuario_id, modelo_id, nome_exibicao, funcao, foto_id, assinada_em, registrada_por)
+          VALUES (${id}, ${a.modelo_id}, 'Tea', 'Atendente', ${a.foto_id}, current_date, ${socio.usuarioId})`.execute(db),
+    ).rejects.toThrow(/contador externo/);
+  });
+
+  it("a recusa do gatilho vira a frase certa: a do contador quando é por ser contador; a de fora da casa nas outras", async () => {
+    const erroDoBanco = async (p: Promise<unknown>) => {
+      try {
+        await p;
+      } catch (e) {
+        return e;
+      }
+      throw new Error("o banco aceitou");
+    };
+    const outro = await pessoa();
+    await autorizar(outro, { nomeExibicao: `Ugo ${marca}` });
+    const a = (await sql<{ modelo_id: number; foto_id: number }>`SELECT modelo_id, foto_id FROM equipe_autorizacao WHERE usuario_id = ${outro}`.execute(db)).rows[0]!;
+    const inserir = (usuarioId: number) =>
+      sql`INSERT INTO equipe_autorizacao (usuario_id, modelo_id, nome_exibicao, funcao, foto_id, assinada_em, registrada_por)
+          VALUES (${usuarioId}, ${a.modelo_id}, 'Ugo', 'Atendente', ${a.foto_id}, current_date, ${socio.usuarioId})`.execute(db);
+    const contador = await comCargo("contador");
+    expect(fraseDaRecusaDoGatilho(await erroDoBanco(inserir(contador)))).toMatch(/contador é de uma empresa contratada/);
+    const desligado = await pessoa();
+    await desligarUsuario(db, adm, desligado);
+    expect(fraseDaRecusaDoGatilho(await erroDoBanco(inserir(desligado)))).toMatch(/não está ativa na casa/);
+    expect(fraseDaRecusaDoGatilho(new Error("outra coisa"))).toBeNull();
+  });
+
+  it("autorização de antes (a pessoa virou contador): o cartão e a foto saem do site, nada é apagado; os outros cargos continuam no site", async () => {
+    // Os outros cargos: cada um com o seu cartão, todos no site.
+    const outros = CARGOS.filter((c) => c !== "contador");
+    const nomes = new Map<Cargo, string>();
+    for (const c of outros) {
+      const id = await comCargo(c);
+      const nome = `Car ${marca} ${c}`.slice(0, 40);
+      nomes.set(c, nome);
+      await autorizar(id, { nomeExibicao: nome, funcao: "Equipe" });
+    }
+    // Uma pessoa com cartão no site que passa a ser só contador (dado de antes desta regra): o cargo de contador entra
+    // antes de o de atendente sair, então o gatilho do "sem cargo" não retira a autorização.
+    const id = await pessoa();
+    const nome = `Rui ${marca}`;
+    await autorizar(id, { nomeExibicao: nome });
+    const codigo = (await noSite()).find((m) => m.nome === nome)!.foto;
+    await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id, criado_por) VALUES (${id}, 'contador', ${unidadeId}, ${adm.usuarioId})`.execute(db);
+    await sql`UPDATE usuario_perfil SET removido_em = now(), removido_por = ${adm.usuarioId} WHERE usuario_id = ${id} AND perfil_codigo = 'atendente' AND removido_em IS NULL`.execute(db);
+    const site = await noSite();
+    expect(site.some((m) => m.nome === nome)).toBe(false);
+    expect((await fotosNoSite()).some((f) => f.codigo === codigo)).toBe(false);
+    for (const c of outros) expect(site.some((m) => m.nome === nomes.get(c)), c).toBe(true);
+    expect((await verEquipeDoSite(db, socio)).pessoas.some((p) => p.usuarioId === id)).toBe(false);
+    // Nada foi apagado nem retirado: a autorização continua gravada; só não vai ao site.
+    const r = await sql<{ n: number; retiradas: number }>`
+      SELECT count(*)::int AS n, count(r.autorizacao_id)::int AS retiradas FROM equipe_autorizacao a
+      LEFT JOIN equipe_autorizacao_retirada r ON r.autorizacao_id = a.id WHERE a.usuario_id = ${id}`.execute(db);
+    expect(r.rows[0]).toEqual({ n: 1, retiradas: 0 });
+    // O que tira do site é o cargo de contador: com ele tirado (e o de atendente de volta), o cartão volta.
+    await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id, criado_por) VALUES (${id}, 'atendente', ${unidadeId}, ${adm.usuarioId})`.execute(db);
+    await sql`UPDATE usuario_perfil SET removido_em = now(), removido_por = ${adm.usuarioId} WHERE usuario_id = ${id} AND perfil_codigo = 'contador' AND removido_em IS NULL`.execute(db);
+    expect((await noSite()).some((m) => m.nome === nome)).toBe(true);
   });
 });
 
