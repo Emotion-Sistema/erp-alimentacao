@@ -259,8 +259,9 @@ o atendente ficava olhando a tela girar. Agora:
   liberação do supervisor e com reserva própria da rodada (quem envia é o atendente, que toca de novo).
 - **Onde NUNCA vale:** a confirmação do pagamento online (`tratarPagamentoOnlineNaTrx`: aviso do Pix ou do cartão,
   conferência do worker), onde qualquer recusa vira devolução do dinheiro de um pedido já pago; o "Pagar" da loja online e
-  do totem (`reservarRodadaNaTrx`, e o `enviarRodadaNaTrx` do "pagar na entrega" e do convênio), que é o PR 5 do plano.
-  Nenhuma rota pública da loja mudou: o motivo `estoque_ocupado` não aparece nela.
+  do totem (`reservarRodadaNaTrx`, e o `enviarRodadaNaTrx` do "pagar na entrega" e do convênio), que é o PR 5 do plano
+  (passou a valer no Pagar com o PR 5: nota "espera máxima no Pagar"). Nenhuma rota pública da loja mudou: o motivo
+  `estoque_ocupado` não aparece nela.
 - **Valor errado na variável: a gestão não sobe** (decidido, como as filas do PR 2): `esperaDoEstoqueMs` aceita só número
   inteiro de 100 a 10000 (milissegundos); vazia ou ausente, 3000. O `instrumentation.ts` da gestão confere ao ligar e para
   com a frase do que fazer. Um padrão silencioso esconderia o erro de quem configurou; recusar cada envio depois pararia a
@@ -316,6 +317,36 @@ gravados depois da baixa, com a trava presa: 3 instruções a mais por ticket. A
 - Evidência: `packages/dominio/testes/envio-trava-curta.teste.ts` (a contagem, a medida, quem perde a corrida no trecho
   travado sem deixar nada, a recusa cedo antes da gravação, reenvio, entrega e confirmação repetidas à estação, aviso do
   Pix repetido e ao mesmo tempo) e `pedidos-envio-lote.teste.ts` (a ordem dos inserts na transação), com sabotagens.
+
+### Nota de 26/12/2026: espera máxima no Pagar da loja online e do totem (plano G3, PR 5)
+A mesma espera máxima do PR 3 (por trava de linha, ERP_ESPERA_ESTOQUE_MS, padrão 3 s) agora vale também na reserva do
+"Pagar":
+- **Onde:** `reservarRodadaNaTrx` aceita `esperaMaximaMs` (a trava dos itens pela `travarItensComEspera`, a mesma do envio).
+  Ligam `pagarPedidoOnline` (rota `pedir` da loja) e `pagarNoTotem` (rota `pagar` do totem), que leem a variável antes de
+  abrir a transação. No "pagar na entrega" e no "a empresa paga tudo", o envio que vem depois na mesma transação trava os
+  mesmos itens (já são da transação): a única espera é a da reserva.
+- **Passou da espera:** 55P03, a transação inteira volta: nenhum pedido, item, reserva, cobrança, link, contato, desconto,
+  fatura, troca de pontos do Clube, ponto ganho ou confirmação do celular (do totem) gasta; o provedor nem é chamado; a senha
+  do dia só nasce na confirmação. Só as funções de fora traduzem: no `.catch` logo depois da transação do Pagar da loja
+  (antes de qualquer outro reconhecimento de erro) e no `.catch` novo da transação do Pagar do totem: "Muitos pedidos ao
+  mesmo tempo com este item. Toque em Pagar de novo." (conflito, motivo `estoque_ocupado`). O toque de novo com a mesma
+  chave do carrinho faz UM pedido (a chave devolve o mesmo pedido e a mesma cobrança).
+- **NUNCA na confirmação do pagamento online** (`tratarPagamentoOnlineNaTrx`: aviso do Pix ou do cartão, conferência do
+  worker): ali qualquer recusa vira devolução do dinheiro; ela continua esperando a trava como sempre (a confirmação nunca
+  reserva; o envio dela não liga a espera).
+- **As rotas públicas mostram só a frase** (decidido): a da loja (`respostaDeErro`, `MOTIVOS_PUBLICOS`) não ganha o motivo
+  `estoque_ocupado`, como a `fila_do_envio` (a tela da loja não usa motivo para isso; nada de "estoque" na resposta pública);
+  a do totem já devolve só o código e a frase.
+- **Valor errado na variável: a loja e o totem não sobem** (`instrumentation.ts` de cada um, como a gestão).
+- **Carga:** o cenário f toca no "Pagar" de novo (até 5 vezes, com o mesmo carrinho) quando a rota responde "Toque em Pagar
+  de novo"; cada toque conta no limite por minuto da rota (10 por IP e por carrinho; nota do PR 2).
+- Não muda o RC-01 nem a ordem das travas (a reserva continua depois do pedido e da rodada). Evidência:
+  `packages/dominio/testes/estoque-espera-maxima-pagar.teste.ts` (no papel erp_loja: recusa sem gravar nada em todas as
+  tabelas do Pagar, a mesma chave depois faz um pedido e tocada de novo não grava mais nada; presa menos que a espera, espera
+  e reserva; corrida pela última porção; o `lock_timeout` não fica na conexão), `totem-pedido.teste.ts` (o Pagar do totem
+  recusa sem nada gravado, a mesma chave cobra uma vez, a confirmação do Pix espera e passa), `estoque-espera-maxima.teste.ts`
+  caso 6 (a confirmação do Pix espera), as rotas (`apps/loja/testes/fila-do-envio-api.teste.ts`,
+  `apps/totem/testes/rotas.teste.ts`: 409 só com o erro e a frase; a partida com a variável errada), com sabotagens.
 
 ## Alternativas descartadas
 - Saldo calculado só pela soma das linhas: lento e difícil de travar; o saldo materializado com
