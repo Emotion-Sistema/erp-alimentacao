@@ -41,6 +41,11 @@ outra. As horas do servidor (vencimento, pagamento, previsão) só se comparam c
 (`agora`): o relógio do aparelho pode estar errado. Todo "Pagar" passa por `fonte/porta-do-pagar.ts`: com uma
 cobrança sem fim conhecido, o totem não gera outra.
 
+## A tela principal (`app/Totem.tsx`)
+`Totem.tsx` guarda o pedido e junta as partes de `app/partes/`: `pix.ts` (a cobrança, do Pagar ao fim, e a que ficou de antes),
+`conta.ts` (a conta do app), `desconto.ts` (o desconto, os prêmios e a confirmação no celular), `revisao.ts`, `rede.ts`, `inatividade.ts` e
+`tempos.ts` (todos os relógios). A ordem em que as partes são chamadas é a ordem em que os efeitos rodam: não troque.
+
 ## Fonte de dados (`fonte/tipos.ts`)
 Interface `FonteDoTotem` (tudo assíncrono; dinheiro em centavos inteiros):
 
