@@ -18,6 +18,18 @@ Atualizado em: 24/12/2026
 - Migrações da faxina: 0138, 0139, 0140. Lição: `git stash` é compartilhado entre worktrees; não usar em paralelo.
 
 ## Em que pé estamos
+- **28/12, tarde (vale sobre os itens abaixo):**
+  - JUNTADOS: 538 (T3b-2a conta do app + pontos, 0141; 2ª rodada APROVADO), 486 (baixos da loja, 0136), 552 (cérebro).
+    Portão 3: as 7 correções de segurança estão na main; falta G3 (estoque no rush) e o roteiro do ensaio.
+  - **Respostas do responsável (28/12):** ok login (H-P3-1/2/7), ok H-B1/H-B5, ok H100-H112 (totem com conta),
+    ok senha para pedidos do app (retirar/comer aqui; delivery não), LGPD opção B (hash do telefone só de calote não
+    resolvido; confirmar com o jurídico), contador: TIRAR da página Equipe do site.
+  - **Em andamento:** PR 559 (G3 PR2, fila própria do envio, sem migração) no revisor; T3b-2b (desconto do Clube com
+    2 dígitos no celular + troca de pontos; hipóteses H113+); senha para pedidos do app (H130+); LGPD telefone
+    embaralhado; site sem contador + registro das aprovações nas decisões; causa da falha de `menu-agrupado.spec.ts:122`
+    (tela 3 no CI do 559).
+  - Página: obras novas "Estoque na hora do rush" e "Suas respostas de 28/12". Pendência aberta principal: piloto ou
+    totem direto (esperando os sócios).
 - **28/12, meio da manhã (vale sobre os itens abaixo):**
   - JUNTADOS: 467 (login gestão) + 524 (teste de corrida dos 3 aparelhos; riscos na 0014); 504 (financeiro/contador)
     + 526 (ajustes: dono/programador no teste, mensagens, regra do contador nas pessoas de teste; B2 virou pendência na
