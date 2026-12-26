@@ -59,7 +59,7 @@ import {
   type ProvedorPix,
 } from "../src/index";
 import { reservadoAtivo } from "../src/estoque-reserva-saldo";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados, TODA_A_FILA } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, conferenciaDoWorker, bancoDeTeste, prepararDados, TODA_A_FILA } from "./apoio";
 
 let db: Banco;
 /** Outra conexão para as disputas em paralelo. */
@@ -69,6 +69,8 @@ let outroDb: Banco;
  * cobrança e o desfazer da fatura rodam com o que a loja de verdade pode fazer.
  */
 let loja: Banco;
+/** O worker (papel erp_worker): quem consulta o provedor na conferência pedida pelo cartão (Portão 3, M2). */
+let conferente: Banco;
 let outraLoja: Banco;
 let socio: Ator;
 let dono: Ator;
@@ -111,6 +113,7 @@ beforeAll(async () => {
   pix = new ProvedorPixSimulado(db);
   cartao = new ProvedorCartaoSimulado(db);
   loja = await bancoDaLoja(db);
+  conferente = await bancoDoPapel(db, "erp_worker");
   outraLoja = await bancoDaLoja(db);
 });
 afterEach(async () => {
@@ -121,6 +124,7 @@ afterAll(async () => {
   await salvarConfigDaLojaOnline(db, socio, { ...REGRAS, pagamentoOnline: false, porcentoDoLivre: 50, porcentoGeralDoLivre: 80 });
   await abrirSempre(db);
   await loja.destroy();
+  await conferente.destroy();
   await outraLoja.destroy();
   await outroDb.destroy();
   await db.destroy();
@@ -199,12 +203,12 @@ const corpo = (itens: { produtoId: number; quantidade: number }[], total: number
   ...extra,
 });
 const pagar = (c: Conta, b: Record<string, unknown>, provedor: ProvedorPix | null = pix, banco: Banco = loja, cartaoP: ProvedorCartao | null = null) =>
-  pagarPedidoOnline(banco, b, { contaId: c.contaId }, provedor, cartaoP);
+  pagarPedidoOnline(banco, b, { contaId: c.contaId, segredoDaConta: c.segredo, ...(cartaoP ? { conferencia: conferenciaDoWorker(conferente, { pix: provedor, cartao: cartaoP }) } : {}) }, provedor, cartaoP);
 async function doCarrinho(chave: string) {
   return (
     await sql<{ loja: number; pedido: number; fatura: number; pagamento: number | null; estado: string | null; txid: string | null; valor: number | null }>`
       SELECT o.id AS loja, o.pedido_id AS pedido, o.fatura_centavos AS fatura, lp.id AS pagamento, lp.estado, lp.txid, lp.valor_centavos AS valor
-      FROM loja_pedido o LEFT JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.chave = ${chave}`.execute(db)
+      FROM loja_pedido o LEFT JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.chave = loja_chave_resumo(${chave})`.execute(db)
   ).rows[0]!;
 }
 /** O Pago na fatura do pedido online e o estorno dele (se houve). */
@@ -296,7 +300,7 @@ describe("convênio no pedido online (decisão 0047 no delivery; decisão 0059)"
     const de2 = await pagar(c, pedir, semUso);
     expect(de2.pedido.situacao).toBe("na_fatura");
     expect(await efeitos(x.pedido)).toMatchObject({ baixas: 1, tickets: 1, pagos: "fatura_empresa:4000" });
-    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = ${pedir.chave}`.execute(db)).rows[0]!.n).toBe(1);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = loja_chave_resumo(${pedir.chave})`.execute(db)).rows[0]!.n).toBe(1);
   });
 
   it("a baixa feita pela loja (papel restrito) usa o guardado e cruza as linhas do estoque: os avisos nascem (RC-09)", async () => {
@@ -669,7 +673,8 @@ describe("gatilhos da parte 3: o banco recusa o atalho", () => {
         await sql`UPDATE pedido_rodada SET estado = 'enviada', enviada_por = (SELECT t.id FROM loja_autor_tecnico() t), enviada_em = now()
           WHERE pedido_id = ${x.pedido}`.execute(trx);
       });
-    await expect(pagaNaMao(loja)).rejects.toThrow(/só vai para a cozinha com o pagamento online confirmado/);
+    // No papel da loja, desde a 0132 (Portão 3, M2), o "pago" já é recusado ao gravar.
+    await expect(pagaNaMao(loja)).rejects.toThrow(/A loja pública não grava o pagamento do provedor/);
     await expect(pagaNaMao(db)).rejects.toThrow(/só vai para a cozinha com o pagamento online confirmado/);
     expect((await doCarrinho(pedir.chave)).estado).toBe("aguardando");
   });

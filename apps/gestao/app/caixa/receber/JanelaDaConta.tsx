@@ -27,6 +27,7 @@ import {
   type PagamentoDaConta,
 } from "@erp/dominio/caixa";
 import { centavosDoTexto } from "@erp/dominio/produtos";
+import { QUEM_TEM_SEGUNDO_FATOR } from "@erp/dominio/permissoes";
 import type { CobrancaPix, PixNoCaixa } from "@erp/dominio/pix";
 import { NOME_DA_SITUACAO_DA_NOTA, SELO_DA_SITUACAO_DA_NOTA } from "@erp/dominio/fiscal";
 import { NOME_DA_IDENTIFICACAO, type ConvenioNoCaixa } from "@erp/dominio/convenios";
@@ -712,7 +713,7 @@ function FormularioDeDesconto({ conta, aoMudar, aoVoltar }: { conta: ContaNoCaix
   const [motivo, setMotivo] = useState("");
   const [login, setLogin] = useState("");
   const [senha, setSenha] = useState("");
-  /** Decisão 0062: sócios e administrador digitam também o código do autenticador (a senha sozinha não basta). */
+  /** Decisão 0062: quem entra com o código do celular (CARGOS_COM_SEGUNDO_FATOR) digita também o código (a senha sozinha não basta). */
   const [codigo, setCodigo] = useState("");
   const [erro, setErro] = useState("");
   const [chave, setChave] = useState(() => novaChave("caixa-desconto"));
@@ -923,8 +924,8 @@ function FormularioDeDesconto({ conta, aoMudar, aoVoltar }: { conta: ContaNoCaix
           <Campo rotulo="Usuário do funcionário" explicacao="Ninguém aplica na própria compra: outro caixa lança." exemplo="maria.atendente" autoComplete="off" required value={login} onChange={(e) => setLogin(e.target.value)} data-testid="login-autoriza" />
           <Campo rotulo="Senha do funcionário" explicacao="A senha não fica guardada neste aparelho." exemplo="A senha de entrar no sistema." type="password" autoComplete="off" required value={senha} onChange={(e) => setSenha(e.target.value)} data-testid="senha-autoriza" />
           <Campo
-            rotulo="Código do autenticador (só sócios e administrador)"
-            explicacao="Os 6 números do aplicativo autenticador da pessoa. Os outros cargos deixam em branco. Quem tem o desconto é a gerência que escolhe, no cadastro de funcionários."
+            rotulo="Código do autenticador (só quem entra com o código do celular)"
+            explicacao={`Os 6 números do aplicativo autenticador da pessoa (${QUEM_TEM_SEGUNDO_FATOR}). Os outros cargos deixam em branco. Quem tem o desconto é a gerência que escolhe, no cadastro de funcionários.`}
             exemplo="482913"
             inputMode="numeric"
             autoComplete="one-time-code"

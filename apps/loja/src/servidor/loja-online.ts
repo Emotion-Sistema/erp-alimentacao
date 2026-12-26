@@ -11,7 +11,8 @@
  *   não refaz a conta). O "pagar" nunca.
  * Pagamento online (E27, decisão 0057): "pagar" grava o pedido aguardando pagamento com a reserva e gera o Pix pelo
  * provedor do AMBIENTE (nunca o que a tela diz). Só a confirmação autenticada do provedor (rota de aviso do Pix, na
- * gestão) libera o pedido. O link de acompanhamento só lê; o "Simular pagamento (teste)" só existe com o simulador.
+ * gestão, ou a consulta do worker) libera o pedido; a loja não confirma nada, nem no cartão nem no "Simular pagamento"
+ * (Portão 3, M2): ela pede a conferência ao worker e espera a resposta. O link de acompanhamento só lê; o "Simular pagamento (teste)" só existe com o simulador.
  * Acompanhamento (E28, decisão 0068): o link tem limite por IP, por CÓDIGO (um link vazado não vira martelo no banco) e o
  * fusível geral. A fila da unidade (pesada: todos os itens das telas) fica alguns segundos na memória e serve todos os
  * links ao mesmo tempo; a leitura em andamento também é dividida (cem links que perguntam juntos fazem uma leitura só).
@@ -46,6 +47,7 @@ import {
   simularPagamentoOnline,
   verPedidoOnline,
   type CardapioOnline,
+  type ConferenciaPedida,
   type Cenario,
   type ProvedorCartao,
   type ProvedorPix,
@@ -88,6 +90,15 @@ export function usarCartao(fn: (db: Banco) => ProvedorCartao | null) {
   obterCartao = fn;
   cache = null;
   revisoes.clear();
+}
+/**
+ * Quem faz o papel do worker na conferência pedida pelo cartão e pelo "Simular pagamento" (Portão 3, M2). Na loja de
+ * verdade, ninguém: a loja pede a conferência e espera o worker responder (a loja nunca confirma pagamento). Só os testes
+ * trocam (pela conexão do papel do worker).
+ */
+let obterConferencia: () => ConferenciaPedida | undefined = () => undefined;
+export function usarConferencia(fn: (() => ConferenciaPedida | undefined) | null) {
+  obterConferencia = fn ?? (() => undefined);
 }
 /**
  * O que o servidor sabe do pagamento no ambiente. O Pix é a forma de sempre (sem Pix, nada de pagamento online); o cartão
@@ -306,7 +317,17 @@ export async function pedir(req: Request): Promise<Response> {
     }
     // O provedor e a conta vêm do servidor (ambiente e cookie do aparelho); o valor é recalculado no domínio.
     // Cartão: o corpo traz só o token do provedor; o domínio recusa um número de cartão sem gravar nem escrever em log.
-    return json(await pagarPedidoOnline(db, corpo, { contaId: await contaDoAparelho(db, req), ip }, obterPix(db), obterCartao(db)));
+    // O segredo da sessão vai junto: os dados pessoais da conta (nome, telefone, alergia) só saem do banco por ele (Portão 3, M1).
+    const segredoDaConta = lerCookieDoCliente(req);
+    return json(
+      await pagarPedidoOnline(
+        db,
+        corpo,
+        { contaId: await contaDoAparelho(db, req), segredoDaConta: typeof segredoDaConta === "string" ? segredoDaConta : null, ip, conferencia: obterConferencia() },
+        obterPix(db),
+        obterCartao(db),
+      ),
+    );
   } catch (e) {
     return respostaDeErro(e, ERRO_INTERNO);
   }
@@ -372,7 +393,8 @@ export async function simularPagamento(req: Request, segredo: string): Promise<R
     // Na homologação, o código de teste vem no corpo (nunca na URL, que fica no histórico).
     const corpo = await corpoJson(req, 1024).catch(() => null);
     const codigo = corpo && typeof corpo === "object" && "codigo" in corpo ? (corpo as { codigo: unknown }).codigo : null;
-    return json(await simularPagamentoOnline(db, segredo, obterPix(db), codigo, undefined, await contaDoAparelho(db, req)));
+    // A loja só paga no banco simulado e PEDE a conferência: quem confirma é o worker (Portão 3, M2).
+    return json(await simularPagamentoOnline(db, segredo, obterPix(db), codigo, undefined, await contaDoAparelho(db, req), { conferencia: obterConferencia() }));
   } catch (e) {
     return respostaDeErro(e, ERRO_INTERNO);
   }

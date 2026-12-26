@@ -128,8 +128,9 @@ describe("migração 0097: entradas no Clube para conferir e o aniversário na s
     expect(await tabelas()).toEqual([...TABELAS].sort());
     expect(await funcoesNovas()).toEqual([...NOVAS].sort());
     expect(await gatilhoSemReais()).toBe(1);
-    // Depois da ida, ninguém insere o membro nem o cadastro direto (só a função da entrada); a loja ainda corrige o cadastro.
-    expect((await permissoes()).filter((p) => p.endsWith("=true"))).toEqual(["erp_loja:clube_membro_dados:UPDATE=true"]);
+    // Depois da ida, ninguém insere o membro nem o cadastro direto (só a função da entrada). A ida passa também pela 0133
+    // (Portão 3, M1): a loja nem corrige o cadastro direto (só pelas funções da sessão).
+    expect((await permissoes()).filter((p) => p.endsWith("=true"))).toEqual([]);
     const ida1 = await definicoes();
     for (const f of TROCADAS) expect(ida1[f]).not.toBe(antes[f]);
     expect(await eventos()).toContain("clube_conferencia");

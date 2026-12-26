@@ -47,6 +47,7 @@ import {
   salvarProduto,
   salvarRegrasDoClube,
   salvarTipoDeProducao,
+  SESSAO_TERMINOU,
   textoDoAlertaDeAlergia,
   tratarAvisoPix,
   VERSAO_DO_ACEITE,
@@ -55,7 +56,7 @@ import {
   type Ator,
 } from "../src/index";
 import type { CartaoNaTela } from "../src/producao-comum";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, encerrarOsAbertos, naMesmaJanela, prepararDados, telefoneDeTeste } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, chaveDe, encerrarOsAbertos, naMesmaJanela, prepararDados, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -171,13 +172,13 @@ type Item = { produtoId: number; quantidade: number; para?: "titular" | "outra" 
 /** Revisa, paga e confirma (o aviso tratado pela gestão). Devolve o pedido e o aviso (para mandar de novo). */
 async function pedirEConfirmar(c: Conta | null, itens: Item[]) {
   const semPara = itens.map(({ para: _p, ...i }) => i);
-  const rev = await revisarPedidoOnline(loja, { chave: `alergias-${s}-${randomUUID()}`, receber: "retirada", itens: semPara }, { contaId: c?.contaId ?? null, pagamentoNoAmbiente: true });
-  const chave = `alergias-${s}-${randomUUID()}`;
+  const rev = await revisarPedidoOnline(loja, { chave: chaveDe(`alergias-${s}`), receber: "retirada", itens: semPara }, { contaId: c?.contaId ?? null, pagamentoNoAmbiente: true });
+  const chave = chaveDe(`alergias-${s}`);
   const corpo = { chave, receber: "retirada", itens, forma: "pix", totalVistoCentavos: rev.totalCentavos, ...(c ? {} : { cliente: { nome: "Convidado Alergias", telefone: telefoneDeTeste() } }) };
-  await pagarPedidoOnline(loja, corpo, { contaId: c?.contaId ?? null }, pix, null);
+  await pagarPedidoOnline(loja, corpo, { contaId: c?.contaId ?? null, segredoDaConta: c?.segredo ?? null }, pix, null);
   const o = (
     await sql<{ pedido_id: number; txid: string }>`
-      SELECT o.pedido_id, lp.txid FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.chave = ${chave}`.execute(db)
+      SELECT o.pedido_id, lp.txid FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.chave = loja_chave_resumo(${chave})`.execute(db)
   ).rows[0]!;
   const aviso = (await pix.pagar(o.txid)).aviso;
   expect((await tratarAvisoPix(app, pix, aviso)).resultados).toEqual(["pago"]);
@@ -210,6 +211,52 @@ const ticketsDoPedido = async (pedidoId: number) =>
   ).rows[0]!;
 const baixasDoPedido = async (pedidoId: number) =>
   (await sql<{ n: number }>`SELECT count(*)::int AS n FROM estoque_movimento WHERE origem_tipo = 'pedido' AND origem_id = ${String(pedidoId)}`.execute(db)).rows[0]!.n;
+
+describe("revisão do PR 470, BAIXO 2: a sessão acaba no meio do \"Pagar\"", () => {
+  it("a conferência da alergia sem sessão válida recusa o \"Pagar\" (sem pedido, sem cobrança); a função devolve nulo, não falso", async () => {
+    const m = await membro({ alergenicos: ["ovos"], outra: false });
+    expect((await sql<{ x: boolean | null }>`SELECT loja_clube_tem_alergia(${m.segredo}) AS x`.execute(loja)).rows[0]!.x).toBe(true);
+    const semAlergia = await novaConta();
+    expect((await sql<{ x: boolean | null }>`SELECT loja_clube_tem_alergia(${semAlergia.segredo}) AS x`.execute(loja)).rows[0]!.x).toBe(false);
+    expect((await sql<{ x: boolean | null }>`SELECT loja_clube_tem_alergia(${randomUUID().replace(/-/g, "").padEnd(43, "a")}) AS x`.execute(loja)).rows[0]!.x).toBeNull();
+    // O "Pagar" parado logo depois de ler o contato da conta (na trava da conta, passo 4b), a sessão termina e ele segue até a
+    // conferência da alergia.
+    const itens = [{ produtoId: suco, quantidade: 1, para: "titular" as const }];
+    const rev = await revisarPedidoOnline(loja, { chave: `alergias-${s}-${randomUUID()}`, receber: "retirada", itens: [{ produtoId: suco, quantidade: 1 }] }, { contaId: m.contaId, pagamentoNoAmbiente: true });
+    const chave = `alergias-${s}-${randomUUID()}`;
+    const trava = `loja_cliente:conta:${m.contaId}`;
+    let soltar!: () => void;
+    const solto = new Promise<void>((ok) => (soltar = ok));
+    let pegou!: () => void;
+    const pegouTrava = new Promise<void>((ok) => (pegou = ok));
+    const segurando = db.connection().execute(async (c) => {
+      await sql`SELECT pg_advisory_lock(hashtext(${trava}))`.execute(c);
+      pegou();
+      await solto;
+      await sql`SELECT pg_advisory_unlock(hashtext(${trava}))`.execute(c);
+    });
+    await pegouTrava;
+    let pagando: Promise<unknown> | undefined;
+    try {
+      pagando = pagarPedidoOnline(loja, { chave, receber: "retirada", itens, forma: "pix", totalVistoCentavos: rev.totalCentavos }, { contaId: m.contaId, segredoDaConta: m.segredo }, pix, null);
+      pagando.catch(() => undefined);
+      // Espera o "Pagar" chegar na trava (ele já leu o contato pela sessão).
+      for (let i = 0; i < 200; i++) {
+        const esperando = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`.execute(db)).rows[0]!.n;
+        if (esperando > 0) break;
+        await new Promise((ok) => setTimeout(ok, 25));
+      }
+      await sql`UPDATE cliente_sessao SET encerrada_em = now() WHERE conta_id = ${m.contaId} AND encerrada_em IS NULL`.execute(db);
+    } finally {
+      soltar();
+      await segurando;
+    }
+    await expect(pagando!).rejects.toMatchObject({ codigo: "nao_autenticado", message: SESSAO_TERMINOU });
+    // Nada ficou: nem o pedido online, nem a cobrança.
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = ${chave}`.execute(db)).rows[0]!.n).toBe(0);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id WHERE o.conta_id = ${m.contaId}`.execute(db)).rows[0]!.n).toBe(0);
+  });
+});
 
 describe("o texto do alerta e o aviso do cardápio", () => {
   it("só os nomes das alergias; 'outra' vira 'perguntar ao cliente'", () => {

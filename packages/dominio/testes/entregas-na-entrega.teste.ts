@@ -77,7 +77,7 @@ import {
   type PreviaDaPrestacao,
 } from "../src/index";
 import { entrarNaEstacao } from "../src/estacao";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, prepararDados, telefoneDeTeste } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, prepararDados, sessaoDeTeste, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -118,11 +118,15 @@ async function sessaoDe(a: Ator): Promise<number> {
   return (await sql<{ id: number }>`SELECT id FROM caixa_sessao WHERE operador_id = ${a.usuarioId} AND fechada_em IS NULL ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.id;
 }
 /** Uma conta de cliente fictícia (o e-mail confirmado pelo código de entrada é o da conta). */
+/** O segredo da sessão de cada conta criada aqui (o "Pagar" da conta precisa dele desde a 0133, Portão 3, M1). */
+const segredos = new Map<number, string>();
 async function contaNova(telefone = telefoneDeTeste()): Promise<number> {
   const conta = (await sql<{ id: number }>`INSERT INTO cliente_conta DEFAULT VALUES RETURNING id`.execute(db)).rows[0]!.id;
   await sql`INSERT INTO cliente_dados (conta_id, nome, email, telefone) VALUES (${conta}, 'Lia Na Entrega Fictícia', ${`na.entrega.${randomUUID()}@exemplo.com`}, ${telefone})`.execute(db);
+  segredos.set(conta, await sessaoDeTeste(db, conta));
   return conta;
 }
+const segredoDe = (conta: number | null) => (conta === null ? null : (segredos.get(conta) ?? null));
 
 async function elevadores(): Promise<number[]> {
   return (
@@ -202,8 +206,8 @@ const corpoDe = (extra: Record<string, unknown> = {}) => ({
 async function pedirNaEntrega(contaId: number | null, naEntrega: Record<string, unknown> = { forma: "dinheiro" }, extra: Record<string, unknown> = {}) {
   const corpo = corpoDe(contaId === null ? { cliente: { nome: "Convidado Fictício", telefone: telefoneDeTeste() }, ...extra } : extra);
   const rev = await revisarPedidoOnline(loja, corpo, { contaId, pagamentoNoAmbiente: true, simulacao: true });
-  const r = await pagarPedidoOnline(loja, { ...corpo, forma: "na_entrega", naEntrega, totalVistoCentavos: rev.totalCentavos }, { contaId }, pix);
-  const pedidoId = (await sql<{ pedido_id: number }>`SELECT pedido_id FROM loja_pedido WHERE chave = ${corpo.chave}`.execute(db)).rows[0]!.pedido_id;
+  const r = await pagarPedidoOnline(loja, { ...corpo, forma: "na_entrega", naEntrega, totalVistoCentavos: rev.totalCentavos }, { contaId, segredoDaConta: segredoDe(contaId) }, pix);
+  const pedidoId = (await sql<{ pedido_id: number }>`SELECT pedido_id FROM loja_pedido WHERE chave = loja_chave_resumo(${corpo.chave})`.execute(db)).rows[0]!.pedido_id;
   return { ...r, pedidoId, rev };
 }
 /** A cozinha termina e o atendente leva ao caixa ("Para sair"). */
@@ -261,9 +265,9 @@ describe("a chave geral: desligada por padrão, só os sócios ligam (no servido
     const corpo = corpoDe();
     const rev = await revisarPedidoOnline(loja, corpo, { contaId: conta, pagamentoNoAmbiente: true, simulacao: true });
     expect(rev.naEntrega).toBeNull();
-    const e = await erroDe(pagarPedidoOnline(loja, { ...corpo, forma: "na_entrega", naEntrega: { forma: "dinheiro" }, totalVistoCentavos: rev.totalCentavos }, { contaId: conta }, pix));
+    const e = await erroDe(pagarPedidoOnline(loja, { ...corpo, forma: "na_entrega", naEntrega: { forma: "dinheiro" }, totalVistoCentavos: rev.totalCentavos }, { contaId: conta, segredoDaConta: segredoDe(conta) }, pix));
     expect(e.message).toMatch(/não está aceitando pagar na entrega/);
-    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = ${corpo.chave}`.execute(db)).rows[0]!.n).toBe(0);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = loja_chave_resumo(${corpo.chave})`.execute(db)).rows[0]!.n).toBe(0);
     // O gerente (não sócio) e o administrador não ligam; a recusa fica na auditoria.
     for (const cargo of ["gerente", "administrador", "caixa", "motoboy"]) expect((await erroDe(salvarPagarNaEntrega(db, await atorDoCargo(db, cargo), LIGADO))).codigo, cargo).toBe("sem_permissao");
     // A regra geral da loja online (gerente) não mexe na chave.
@@ -338,7 +342,7 @@ describe("as regras contra pedido falso (H62), no servidor e no banco", () => {
     const corpo = corpoDe({ cliente: { nome: "Convidado Fictício", telefone: telefoneDeTeste() } });
     const rev = await revisarPedidoOnline(loja, corpo, { contaId: null, pagamentoNoAmbiente: true, simulacao: true });
     await pagarPedidoOnline(loja, { ...corpo, forma: "pix", totalVistoCentavos: rev.totalCentavos }, { contaId: null }, pix);
-    const o = (await sql<{ id: number; total: number }>`SELECT id, total_centavos AS total FROM loja_pedido WHERE chave = ${corpo.chave}`.execute(db)).rows[0]!;
+    const o = (await sql<{ id: number; total: number }>`SELECT id, total_centavos AS total FROM loja_pedido WHERE chave = loja_chave_resumo(${corpo.chave})`.execute(db)).rows[0]!;
     const direto = (valor: number, config: string = configId) =>
       sql`INSERT INTO loja_pedido_na_entrega (loja_pedido_id, forma, valor_centavos, config_id) VALUES (${o.id}, 'pix', ${valor}, ${config}::bigint)`.execute(loja);
     expect((await erroDoBanco(direto(o.total))).message).toMatch(/loja_pedido_na_entrega_pedido/);
@@ -859,6 +863,7 @@ describe("2ª rodada da revisão do PR 414: sem culpa do cliente, não suspende 
       const r = await entrarComCodigo(loja, { email, codigo: codigoDeTeste, cadastro: { nome: "Membro Na Entrega", telefone: telefoneDeTeste(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
       if (!r.entrou) throw new Error("não entrou");
       const conta = (await contaDaSessao(loja, r.segredo))!.contaId;
+      segredos.set(conta, r.segredo);
       await entrarNoClube(
         loja,
         r.segredo,
@@ -960,7 +965,7 @@ describe("3ª rodada da revisão do PR 414: o Outro motivo para os sócios decid
     const corpo = corpoDe({ cliente: { nome: "Convidado Fictício", telefone: telefoneDeTeste() } });
     const rev = await revisarPedidoOnline(loja, corpo, { contaId: null, pagamentoNoAmbiente: true, simulacao: true });
     await pagarPedidoOnline(loja, { ...corpo, forma: "pix", totalVistoCentavos: rev.totalCentavos }, { contaId: null }, pix);
-    const pix1 = (await sql<{ id: number; pedido_id: number }>`SELECT id, pedido_id FROM loja_pedido WHERE chave = ${corpo.chave}`.execute(db)).rows[0]!;
+    const pix1 = (await sql<{ id: number; pedido_id: number }>`SELECT id, pedido_id FROM loja_pedido WHERE chave = loja_chave_resumo(${corpo.chave})`.execute(db)).rows[0]!;
     const naTrx = (lojaPedidoId: number, pedidoId: number, por: number, comFim: boolean) =>
       db.transaction().execute(async (trx) => {
         await sql`INSERT INTO loja_na_entrega_cancelamento (loja_pedido_id, a_pedido_do_cliente, por) VALUES (${lojaPedidoId}, false, ${por})`.execute(trx);

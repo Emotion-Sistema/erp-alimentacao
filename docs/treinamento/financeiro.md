@@ -8,11 +8,26 @@
 
 **Aparelho:** Computador.
 
-O financeiro acompanha o dinheiro da empresa: contas, faturamento, fechamentos do caixa e o cofre. Ele vê os fechamentos, mas quem confere é o gerente.
+O financeiro acompanha o dinheiro da empresa: contas, faturamento, fechamentos do caixa e o cofre. Ele vê os fechamentos, mas quem confere é o gerente. Entra sempre com o segundo fator.
 
 Ao terminar cada tarefa, marque **Fiz esta tarefa** na tela **Meu treino** (toque em **Meu roteiro**, na faixa do treino). O sistema guarda quem marcou e a hora.
 
-## 1. Ver o faturamento do mês
+## 1. Entrar com o segundo fator (o código do celular)
+
+**Antes:** o aplicativo autenticador no seu celular.
+
+1. Na tela de entrada, use o usuário **financeiro** e a senha do treino.
+2. Confira que aparece **Código do aplicativo autenticador**.
+3. Na primeira vez aparece um QR Code: leia com o aplicativo autenticador do celular. Depois, digite os 6 números que o aplicativo mostra em **Código do aplicativo autenticador**.
+4. Toque em **Confirmar**.
+
+**Como saber que deu certo:** Você chega ao início do sistema, com o Financeiro no menu.
+
+**Erros comuns**
+
+- **Código inválido.** O código muda a cada 30 segundos: espere o próximo e digite de novo.
+
+## 2. Ver o faturamento do mês
 
 1. Abra **Faturamento** no menu.
 2. Toque em **Este mês**.
@@ -24,7 +39,7 @@ Ao terminar cada tarefa, marque **Fiz esta tarefa** na tela **Meu treino** (toqu
 
 - **Falta um fechamento.** Só entra o fechamento conferido pelo gerente. O aviso no alto diz qual espera a conferência.
 
-## 2. Ver um fechamento do caixa
+## 3. Ver um fechamento do caixa
 
 1. Abra **Fechamentos do caixa** no menu.
 2. Toque em **Todos**.
@@ -37,7 +52,7 @@ Ao terminar cada tarefa, marque **Fiz esta tarefa** na tela **Meu treino** (toqu
 
 - **Não aparece o botão para conferir.** Normal: quem confere é o gerente. O financeiro só vê.
 
-## 3. Ver os envelopes do cofre
+## 4. Ver os envelopes do cofre
 
 1. Abra **Cofre** no menu.
 2. Toque em **Todos**.
@@ -49,7 +64,7 @@ Ao terminar cada tarefa, marque **Fiz esta tarefa** na tela **Meu treino** (toqu
 
 - **O valor do envelope não aparece.** Normal antes da recontagem: ela é às cegas.
 
-## 4. Ver as contas dos funcionários
+## 5. Ver as contas dos funcionários
 
 1. Abra **Contas** no menu.
 2. Confira que aparece **A receber dos funcionários**.

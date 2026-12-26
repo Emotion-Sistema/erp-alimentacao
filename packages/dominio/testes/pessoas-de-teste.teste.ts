@@ -194,11 +194,11 @@ describe("cria e acerta", () => {
     expect(cargos.map((c) => c.perfil_codigo)).toEqual(["atendente", "gerente"]);
   });
 
-  it("todo mundo entra com a senha de teste, sem troca; sócio gerente, administrador e programador ainda pedem o autenticador", async () => {
+  it("todo mundo entra com a senha de teste, sem troca; sócio gerente, administrador, programador, financeiro e contador ainda pedem o autenticador", async () => {
     for (const p of PESSOAS_DE_TESTE) {
       const { ator } = await entrarComASenhaDeTeste(p.login);
       expect(ator.cargos, p.login).toContain(p.cargo);
-      const privilegiado = ["gerente_geral", "administrador", "programador"].includes(p.cargo);
+      const privilegiado = ["gerente_geral", "administrador", "programador", "financeiro", "contador"].includes(p.cargo);
       expect(ator.segundoFator, p.login).toBe(privilegiado ? "pendente" : "nao_exige");
       if (privilegiado) expect(ator.segundoFatorConfigurado, p.login).toBe(false);
       expect(primeira.pessoas.find((x) => x.login === p.login)!.pedeAutenticador).toBe(privilegiado);

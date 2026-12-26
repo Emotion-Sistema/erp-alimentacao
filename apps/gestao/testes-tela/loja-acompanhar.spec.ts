@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Request } from "@playwright/test";
 import { BANCO, CODIGO_DO_SIMULADOR, URL_LOJA } from "./playwright.config";
 import { abrirLojaParaOTeste, consultar, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
 
@@ -99,7 +99,7 @@ async function pedirEPagar(page: Page, o: { receber: "entrega" | "retirada"; nom
   if (o.receber === "retirada") await page.getByLabel("Retirar na loja").check();
   else {
     await page.getByLabel("Bairro").selectOption({ label: "Centro (exemplo) (R$ 5,00)" });
-    await page.getByLabel("Rua").fill("Rua Secreta das Palmeiras");
+    await page.getByLabel("Rua", { exact: true }).fill("Rua Secreta das Palmeiras");
     await page.getByLabel("Número (ou S/N)").fill("4321");
   }
   const nome = page.getByLabel("Seu nome");
@@ -351,8 +351,15 @@ test("conta: a sessão termina por fora (Sair de todos em outro aparelho) e os l
  * por exemplo. Devolve a chave antiga. Só no banco de teste: a data recua sem os gatilhos.
  */
 async function carrinhoComChaveVencida(page: Page, nome: string, telefone: string): Promise<string> {
+  // A chave em texto só existe no aparelho (no banco, só o resumo; Portão 3, M5): pega a que foi no "Pagar".
+  let chave = "";
+  const pegar = (r: Request) => {
+    if (r.method() === "POST" && new URL(r.url()).pathname === "/api/loja/pedir") chave = (r.postDataJSON() as { chave: string }).chave;
+  };
+  page.on("request", pegar);
   const antigo = await pedirEPagar(page, { receber: "retirada", nome, telefone });
-  const chave = consultar(`SELECT chave FROM loja_pedido WHERE pedido_id = ${antigo}`);
+  page.off("request", pegar);
+  expect(chave).toMatch(/^[A-Za-z0-9_-]{20,100}$/);
   sql(`SET session_replication_role = replica; UPDATE loja_pedido SET criado_em = criado_em - interval '8 days' WHERE pedido_id = ${antigo};`);
   await page.goto(URL_LOJA + "/cardapio");
   await produto(page, "X-Bacon").getByRole("button", { name: "Adicionar X-Bacon" }).click();
@@ -390,7 +397,7 @@ test("'Pagar' com a chave de um carrinho cujo pedido já não vale: aviso, a loj
   await expect(page).toHaveURL(/\/pedido\/[A-Za-z0-9_-]{43}$/);
   await expect(page.getByTestId("situacao-do-pedido")).toHaveText("Aguardando o pagamento");
   expect(Number(pedidos())).toBe(Number(antes) + 1);
-  expect(consultar(`SELECT count(*) FROM loja_pedido WHERE chave = '${nova}'`)).toBe("1");
+  expect(consultar(`SELECT count(*) FROM loja_pedido WHERE chave = loja_chave_resumo('${nova}')`)).toBe("1");
 });
 
 test("a troca da chave usa o CÓDIGO da resposta, não o texto: com outra mensagem e o mesmo motivo, a chave troca", async ({ page }) => {
@@ -447,7 +454,7 @@ test("sair da conta limpa o carrinho inteiro (endereço, nome e a chave); a sess
     await produto(page, "Refrigerante lata").getByRole("button", { name: "Adicionar Refrigerante lata" }).click();
     await page.getByTestId("barra-do-carrinho").click();
     await page.getByLabel("Bairro").selectOption({ label: "Centro (exemplo) (R$ 5,00)" });
-    await page.getByLabel("Rua").fill("Rua Particular da Conta A");
+    await page.getByLabel("Rua", { exact: true }).fill("Rua Particular da Conta A");
     await page.getByLabel("Número (ou S/N)").fill("77");
     await expect.poll(async () => JSON.stringify(await page.evaluate(() => localStorage.getItem("emotion-loja-carrinho-v1")))).toContain("Rua Particular da Conta A");
     return (await chaveDoCarrinho(page))!;
@@ -497,7 +504,7 @@ async function carrinhoComEndereco(page: Page, rua: string) {
   await produto(page, "Refrigerante lata").getByRole("button", { name: "Adicionar Refrigerante lata" }).click();
   await page.getByTestId("barra-do-carrinho").click();
   await page.getByLabel("Bairro").selectOption({ label: "Centro (exemplo) (R$ 5,00)" });
-  await page.getByLabel("Rua").fill(rua);
+  await page.getByLabel("Rua", { exact: true }).fill(rua);
   await page.getByLabel("Número (ou S/N)").fill("88");
   await expect.poll(async () => (await page.evaluate(() => localStorage.getItem("emotion-loja-carrinho-v1"))) ?? "").toContain(rua);
   return (await chaveDoCarrinho(page))!;
@@ -515,7 +522,7 @@ test("duas abas: o 'Sair' numa aba e um toque na outra (cardápio de antes): o c
   await expect(aba2.getByText("Você saiu da conta neste aparelho.")).toBeVisible();
   expect(await carrinhoGuardado(page)).toBe("");
   // Sem ninguém tocar na aba 1: ela recarrega sozinha (evento storage) e larga o carrinho de quem saiu (a rua some da tela).
-  await expect(page.getByLabel("Rua")).toBeHidden({ timeout: 10_000 });
+  await expect(page.getByLabel("Rua", { exact: true })).toBeHidden({ timeout: 10_000 });
   // Um toque na aba 1 (acrescentar um item): nada do carrinho de antes volta ao aparelho.
   await page.bringToFront();
   await expect(async () => {
@@ -616,7 +623,7 @@ test("com conta no aparelho, o carrinho só aparece depois de a conta confirmar;
   // Sem resposta: os itens voltam, sem o endereço.
   await expect(page.getByTestId("barra-do-carrinho")).toBeVisible({ timeout: 10_000 });
   await page.getByTestId("barra-do-carrinho").click();
-  await expect(page.getByLabel("Rua")).toHaveValue("");
+  await expect(page.getByLabel("Rua", { exact: true })).toHaveValue("");
   await expect(page.locator("main")).not.toContainText("Rua Que Não Aparece");
   await page.unroute("**/api/loja/conta");
 });

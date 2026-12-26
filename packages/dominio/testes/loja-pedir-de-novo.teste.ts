@@ -44,10 +44,12 @@ import {
   type Ator,
   type ItemParaPedirDeNovo,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, encerrarOsAbertos, prepararDados } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, conferenciaDoWorker, bancoDeTeste, chaveDe, encerrarOsAbertos, prepararDados } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
+/** O worker (papel erp_worker) na conferência pedida pelo "Simular pagamento" (Portão 3, M2). */
+let conferente: Banco;
 let gerente: Ator;
 let cozinheira: Ator;
 let lanche: { id: number; tamanhos: { id: number }[] };
@@ -69,6 +71,7 @@ beforeAll(async () => {
   await prepararDados(db);
   await abrirSempre(db);
   loja = await bancoDaLoja(db);
+  conferente = await bancoDoPapel(db, "erp_worker");
   gerente = await atorDoCargo(db, "gerente_geral");
   cozinheira = await atorDoCargo(db, "cozinheira");
   const cat = (await salvarCategoria(db, gerente, { nome: `Pedir de novo ${s}` })).id;
@@ -112,10 +115,11 @@ afterEach(async () => {
 afterAll(async () => {
   // Os pedidos deixados esperando o Pix (de propósito) são encerrados como o worker faria: um Pix aberto para sempre
   // ocuparia a volta da conferência de outro arquivo (ela trata no máximo 20 por vez, do mais antigo para o mais novo).
-  await encerrarOsAbertos(db, "de-novo-");
+  await encerrarOsAbertos(db, "de-novo");
   await salvarConfigDaLojaOnline(db, gerente, { ...REGRAS, pagamentoOnline: false });
   await abrirSempre(db);
   await loja.destroy();
+  await conferente.destroy();
   await db.destroy();
 });
 
@@ -137,10 +141,10 @@ const itensDoPedido = (): Itens => [
 ];
 
 /** O "Pagar" pela loja (papel erp_loja), como a tela faz; com `confirmar`, o banco (simulado) confirma. */
-async function pagar(o: { receber?: "entrega" | "retirada"; itens?: Itens; contaId?: number | null; confirmar?: boolean } = {}) {
+async function pagar(o: { receber?: "entrega" | "retirada"; itens?: Itens; contaId?: number | null; segredoDaConta?: string; confirmar?: boolean } = {}) {
   const receber = o.receber ?? "retirada";
   const corpo = {
-    chave: `de-novo-${randomUUID()}`,
+    chave: chaveDe("de-novo"),
     receber,
     ...(receber === "entrega" ? { bairroId, endereco: ENDERECO } : {}),
     itens: o.itens ?? itensDoPedido(),
@@ -148,9 +152,9 @@ async function pagar(o: { receber?: "entrega" | "retirada"; itens?: Itens; conta
   };
   const rev = await revisarPedidoOnline(loja, corpo, { contaId: o.contaId ?? null, pagamentoNoAmbiente: true, simulacao: true });
   expect(rev.impedimentos).toEqual([]);
-  const r = await pagarPedidoOnline(loja, { ...corpo, forma: "pix", totalVistoCentavos: rev.totalCentavos }, { contaId: o.contaId ?? null }, pix);
-  if (o.confirmar !== false) await simularPagamentoOnline(loja, r.acompanhar, pix, null, DURANTE);
-  const x = (await sql<{ id: number; pedido_id: number }>`SELECT id, pedido_id FROM loja_pedido WHERE chave = ${corpo.chave}`.execute(db)).rows[0]!;
+  const r = await pagarPedidoOnline(loja, { ...corpo, forma: "pix", totalVistoCentavos: rev.totalCentavos }, { contaId: o.contaId ?? null, segredoDaConta: o.segredoDaConta ?? null }, pix);
+  if (o.confirmar !== false) await simularPagamentoOnline(loja, r.acompanhar, pix, null, DURANTE, null, { conferencia: conferenciaDoWorker(conferente, { pix: new ProvedorPixSimulado(conferente) }) });
+  const x = (await sql<{ id: number; pedido_id: number }>`SELECT id, pedido_id FROM loja_pedido WHERE chave = loja_chave_resumo(${corpo.chave})`.execute(db)).rows[0]!;
   return { segredo: r.acompanhar, ref: x.id, pedidoId: x.pedido_id, total: rev.totalCentavos };
 }
 
@@ -232,7 +236,7 @@ describe("pedir de novo pelo link (Meu pedido deste aparelho)", () => {
   it("pedido feito COM conta: pelo link, sem sessão ou com OUTRA conta, os itens voltam sem a observação; com a conta dona, com ela", async () => {
     const a = await novaConta();
     const b = await novaConta();
-    const p = await pagar({ contaId: a.contaId, receber: "entrega" });
+    const p = await pagar({ contaId: a.contaId, segredoDaConta: a.segredo, receber: "entrega" });
     const escolha = { tamanhoId: lanche.tamanhos[1]!.id, adicionais: [{ id: bacon, quantidade: 2 }] };
     // 1. Só o link (outro aparelho, o mesmo celular depois do "Sair"): sem a observação, o resto igual.
     // 2. Logado em OUTRA conta: o mesmo.
@@ -297,7 +301,7 @@ describe("pedir de novo pelo link (Meu pedido deste aparelho)", () => {
       expect(x.itens[2]).toEqual({ situacao: "indisponivel", nome: expect.stringMatching(/^Batata /), quantidade: 3, aviso: FORA_DO_CARDAPIO });
 
       // O carrinho montado pelo "Pedir de novo" passa pela mesma revisão: o preço é o de agora, nunca o antigo.
-      const corpo = { chave: `de-novo-${randomUUID()}`, receber: "retirada" as const, itens: doCarrinho(x.itens), cliente: { nome: "Paula Pedido Anterior", telefone: telefone() } };
+      const corpo = { chave: chaveDe("de-novo"), receber: "retirada" as const, itens: doCarrinho(x.itens), cliente: { nome: "Paula Pedido Anterior", telefone: telefone() } };
       expect(corpo.itens).toEqual([{ produtoId: lanche.id, quantidade: 2, escolha: { tamanhoId: lanche.tamanhos[1]!.id, adicionais: [{ id: bacon, quantidade: 2 }] }, observacao: "sem cebola" }]);
       const rev = await revisarPedidoOnline(loja, corpo, { pagamentoNoAmbiente: true, simulacao: true });
       expect(rev.totalCentavos).toBe(2 * agora);
@@ -311,7 +315,7 @@ describe("pedir de novo pelo link (Meu pedido deste aparelho)", () => {
       const r = await pagarPedidoOnline(loja, { ...corpo, forma: "pix", totalVistoCentavos: rev.totalCentavos }, { contaId: null }, pix);
       const unit = (
         await sql<{ u: number }>`SELECT i.unitario_centavos AS u FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
-          JOIN loja_pedido o ON o.pedido_id = r.pedido_id WHERE o.chave = ${corpo.chave}`.execute(db)
+          JOIN loja_pedido o ON o.pedido_id = r.pedido_id WHERE o.chave = loja_chave_resumo(${corpo.chave})`.execute(db)
       ).rows.map((y) => y.u);
       expect(unit).toEqual([agora]);
       expect(r.acompanhar).toMatch(/^[A-Za-z0-9_-]{43}$/);
@@ -348,7 +352,7 @@ describe("pedir de novo pela conta (Seus pedidos)", () => {
   it("a conta pede de novo os próprios pedidos; de outra conta, de convidado, ref errada ou sem sessão: recusa sem dizer de quem é", async () => {
     const a = await novaConta();
     const b = await novaConta();
-    const daA = await pagar({ contaId: a.contaId, receber: "entrega" });
+    const daA = await pagar({ contaId: a.contaId, segredoDaConta: a.segredo, receber: "entrega" });
     const convidado = await pagar();
     const x = await pedirDeNovoNaConta(loja, a.segredo, { ref: daA.ref });
     expect(x.receber).toBe("entrega");
@@ -373,7 +377,7 @@ describe("pedir de novo pela conta (Seus pedidos)", () => {
 
   it("apagar a conta a pedido (LGPD): o 'Pedir de novo' dos pedidos dela para na hora, pelo link e pela conta", async () => {
     const a = await novaConta();
-    const p = await pagar({ contaId: a.contaId });
+    const p = await pagar({ contaId: a.contaId, segredoDaConta: a.segredo });
     expect(await pedirDeNovoPeloLink(loja, p.segredo)).not.toBeNull();
     await apagarContaDoCliente(db, a.segredo, { confirmar: true });
     expect(await pedirDeNovoPeloLink(loja, p.segredo)).toBeNull();

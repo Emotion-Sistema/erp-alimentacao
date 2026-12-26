@@ -23,7 +23,7 @@ import { quemCuidaDaArea } from "./estoque-reposicao-estado";
 import { MESAS_DA_LOJA } from "./mesas";
 import { Fracao } from "./fichas-comum";
 import { consumoDaFicha } from "./fichas";
-import { CARGOS, exigeSegundoFator, pode } from "./permissoes";
+import { CARGOS, exigeSegundoFator, pode, QUEM_TEM_SEGUNDO_FATOR } from "./permissoes";
 import { calcularPrecoDoItem } from "./preco-do-item";
 import { cargosVigentes, conferirLoginESenha, exigir, type Ator } from "./sessao";
 
@@ -499,7 +499,7 @@ async function conferirQuemLibera(
   // confirmado (a sessão guarda isso). Assim a senha nunca substitui o segundo fator.
   const naPropriaSessao = u.id === quem.usuarioId && quem.segundoFator === "ok";
   if (exigeSegundoFator(vigentes.map((c) => c.cargo)) && !naPropriaSessao)
-    return recusar("segundo_fator", "Quem entra com segundo fator (sócios e administrador) só libera no próprio aparelho, com o login dele. Chame o supervisor ou o gerente.");
+    return recusar("segundo_fator", `Quem entra com segundo fator, o código do celular (${QUEM_TEM_SEGUNDO_FATOR}), só libera no próprio aparelho, com o login dele. Chame o supervisor ou o gerente.`);
   return { id: u.id, nome: u.nome, cargo: cargo.cargo };
 }
 
