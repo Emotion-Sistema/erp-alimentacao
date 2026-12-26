@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
-  atorDaSessao, podeAtribuir, cpfFicticio, criarUsuario, desligarUsuario, entrar, ErroDeRegra, listarUsuarios, pode, sair, SENHA_DE_TESTE, CARGOS, PERMISSOES,
+  atorDaSessao, podeAtribuir, cpfFicticio, criarUsuario, desligarUsuario, entrar, listarUsuarios, pode, sair, SENHA_DE_TESTE, CARGOS, PERMISSOES,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -14,16 +15,6 @@ beforeAll(async () => {
   ({ unidadeId } = await prepararDados(db));
 });
 afterAll(() => db.destroy());
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 const ultimaAuditoria = (acao: string) =>
   db.selectFrom("auditoria").selectAll().where("acao", "=", acao).orderBy("id", "desc").executeTakeFirstOrThrow();

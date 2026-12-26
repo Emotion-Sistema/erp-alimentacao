@@ -9,6 +9,7 @@ import "./balcao.css";
 import "./menu-da-gestao.css";
 import "./lista-padrao/lista-padrao.css";
 import "./sem-casca.css";
+import "./base-das-telas.css";
 import { ehTreino } from "@erp/dominio";
 import { CORES_DO_TEMA_CLARO, FaixaDoTreino } from "@erp/interface";
 import { ProvedorDeAjuda } from "./Campo";

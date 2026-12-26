@@ -26,7 +26,7 @@ import {
 } from "@erp/dominio/relatorio-vendas";
 import type { NumeroComparado } from "@erp/dominio/painel";
 import { Campo } from "../../Campo";
-import { JanelaModal } from "../../cadastros/JanelaModal";
+import { JanelaModal } from "../../pecas/JanelaModal";
 import { baixarArquivo } from "../../estoque/comum";
 import { Interruptor } from "../../lista-padrao";
 import { BarrasDoPainel, BlocoDoPainel, GraficoDeLinha, LinhaDoDetalhe, NumeroDoPainel, NumerosDoPainel, PeriodosDoPainel, TopoDaGaveta, type Variacao } from "../../painel/Painel";

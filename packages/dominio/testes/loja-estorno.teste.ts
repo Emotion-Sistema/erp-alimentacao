@@ -48,7 +48,8 @@ import {
   resolverDevolucaoAMao,
 } from "../src/index";
 import { reservadoAtivo } from "../src/estoque-reserva-saldo";
-import { abrirSempre, atorDoCargo, bancoDeTeste, bancoDoPapel, conferenciaDoWorker, prepararDados, TODA_A_FILA } from "./apoio";
+import { erroDe } from "./ajudas";
+import { abrirSempre, atorDoCargo, bancoDeTeste, bancoDoPapel, conferenciaDoWorker, prepararDados, TODA_A_FILA, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
 let outroDb: Banco;
@@ -67,7 +68,6 @@ const sufixo = randomUUID().slice(0, 6).replace(/[^a-z0-9]/g, "x");
 let n = 0;
 const nome = (b: string) => `${b} ${sufixo} ${++n}`;
 const REGRAS = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, limitePorFaixa: null, faixaMinutos: 30, prazoExtraMin: 0 };
-const telefone = () => `329${String(10_000_000 + Math.floor(Math.random() * 89_999_999)).slice(0, 8)}`;
 /** O token falso do formulário fictício: A = aprovado, R = recusado (nenhum número de cartão existe). */
 const token = (r: "A" | "R") => `SIMTOK${r}${randomBytes(12).toString("hex")}`;
 
@@ -97,16 +97,6 @@ afterAll(async () => {
   await db.destroy();
 });
 
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
-
 /** Ingrediente com `emUso` g e um prato de R$ 25,00 que gasta 1 g. */
 async function base(emUso: string) {
   const carne = (await salvarIngrediente(db, socio, { nome: nome("Carne"), unidadeBase: "g", area: "cozinha" })).id;
@@ -125,7 +115,7 @@ const corpo = (prato: number, quantidade: number, extra: Record<string, unknown>
   chave: `est-${randomUUID()}`,
   receber: "retirada",
   itens: [{ produtoId: prato, quantidade }],
-  cliente: { nome: "Cliente Estorno Teste", telefone: telefone() },
+  cliente: { nome: "Cliente Estorno Teste", telefone: telefoneDeTeste() },
   forma: "pix",
   totalVistoCentavos: 2500 * quantidade,
   ...extra,
@@ -829,7 +819,13 @@ describe("cancelar o pedido online pago (gerência; fim da H10)", () => {
     const cozinheira = (await sql<{ id: number }>`SELECT id FROM usuario WHERE login = 'cozinheira'`.execute(db)).rows[0]!.id;
     const ti = (await sql<{ id: string }>`SELECT ti.id::text AS id FROM producao_ticket_item ti JOIN producao_ticket t ON t.id = ti.ticket_id
       JOIN pedido_rodada r ON r.id = t.rodada_id WHERE r.pedido_id = ${x.pedido} LIMIT 1`.execute(db)).rows[0]!.id;
-    await sql`INSERT INTO producao_item_evento (ticket_item_id, situacao, prazo_s, por, estacao_id) VALUES (${ti}::bigint, 'preparo', 600, ${cozinheira}, ${tablet.id})`.execute(db);
+    const emPreparo = async () =>
+      (await sql<{ id: string }>`INSERT INTO producao_item_evento (ticket_item_id, situacao, prazo_s, por, estacao_id) VALUES (${ti}::bigint, 'preparo', 600, ${cozinheira}, ${tablet.id}) RETURNING id::text`.execute(db)).rows[0]!.id;
+    // Toque por engano, desfeito: a cozinha ainda não começou.
+    const engano = await emPreparo();
+    await sql`INSERT INTO producao_item_evento (ticket_item_id, situacao, desfaz, por, estacao_id) VALUES (${ti}::bigint, 'desfeito', ${engano}::bigint, ${cozinheira}, ${tablet.id})`.execute(db);
+    expect((await verPedidoOnlineParaCancelar(db, socio, { pedidoId: x.pedido })).producao).toBe("antes");
+    await emPreparo();
     expect((await verPedidoOnlineParaCancelar(db, socio, { pedidoId: x.pedido })).producao).toBe("depois");
     const feito = await cancelarPedidoOnlinePago(db, socio, { pedidoId: x.pedido, motivo: "Queimou na chapa", materialServe: false, chave: `cancelar-${randomUUID()}` }, provedores);
     expect(feito.devolucao).toMatchObject({ situacao: "estornado", forma: "cartao", cancelamento: { producao: "depois", materialServe: false } });

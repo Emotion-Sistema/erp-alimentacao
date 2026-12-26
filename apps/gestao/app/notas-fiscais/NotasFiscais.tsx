@@ -22,7 +22,7 @@ import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
 import { NOME_DA_FORMA, reais, type FormaDePagamento } from "@erp/dominio/caixa";
 import { AVISO_DA_SIMULACAO, FORMA_ESCONDIDA, NOME_DA_SITUACAO_DA_NOTA, SELO_DA_SITUACAO_DA_NOTA, textoDaSituacaoDaNota, type DetalheDaNota, type NotaNaLista, type SituacaoDaNota } from "@erp/dominio/fiscal";
-import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../pecas/JanelaModal";
 import { chamar } from "../chamar";
 import { AjudaRecolhida, Campo, Marcador } from "../Campo";
 import { formatarDataHora } from "../formatar";
@@ -45,10 +45,11 @@ import {
   validadorDePreferencias,
   type ColunaDaLista,
   type PreferenciasDaLista,
+  colunasDaLista,
+  usarPagina,
 } from "../lista-padrao";
 
 const LIMITE_DA_ROTA = 500;
-const POR_PAGINA = 50;
 const ID_DA_LISTA = "notas-fiscais";
 const VISOES = ["todas", "precisam", "andamento", "autorizadas", "encerradas"] as const;
 type VisaoDasNotas = (typeof VISOES)[number];
@@ -76,7 +77,6 @@ export function NotasFiscais({ usuarioId, comValores = true }: { usuarioId: numb
   const [ok, setOk] = useState("");
   const [aberta, setAberta] = useState<number | null>(null);
   const [busca, setBusca] = useState("");
-  const [pagina, setPagina] = useState(1);
   const [prefs, setPrefs] = usarPreferenciaDaLista(`notas-fiscais.${usuarioId}`, PADRAO, validar);
   const celular = usarCelular();
   const visao = prefs.visao;
@@ -130,17 +130,10 @@ export function NotasFiscais({ usuarioId, comValores = true }: { usuarioId: numb
       ordenar: (n) => n.situacao,
     },
   ];
-  const escondidas = new Set(prefs.escondidas);
-  const colunas = todasAsColunas.filter((c) => c.fixa || !escondidas.has(c.id));
+  const { colunas, botaoColunas } = colunasDaLista(todasAsColunas, prefs, setPrefs);
   const linhas = ordenarLinhas(naAba, todasAsColunas, prefs.ordem);
   const chaveDoFiltro = JSON.stringify([busca, visao, prefs.ordem]);
-  const [filtroAnterior, setFiltroAnterior] = useState(chaveDoFiltro);
-  if (filtroAnterior !== chaveDoFiltro) {
-    setFiltroAnterior(chaveDoFiltro);
-    setPagina(1);
-  }
-  const paginaValida = Math.min(pagina, Math.max(1, Math.ceil(linhas.length / POR_PAGINA)));
-  const daPagina = linhas.slice((paginaValida - 1) * POR_PAGINA, paginaValida * POR_PAGINA);
+  const { daPagina, paginacao } = usarPagina(linhas, chaveDoFiltro);
   const propsDaLinha = (n: NotaNaLista) => ({ "data-testid": `nota-${n.id}` });
   const vazio = !lista
     ? null
@@ -169,10 +162,7 @@ export function NotasFiscais({ usuarioId, comValores = true }: { usuarioId: numb
           <BarraDaLista
             direita={
               !celular && (
-                <BotaoColunas
-                  colunas={todasAsColunas.map((c) => ({ id: c.id, titulo: c.titulo, visivel: c.fixa || !escondidas.has(c.id), fixa: c.fixa }))}
-                  aoMudar={(id, visivel) => setPrefs({ ...prefs, escondidas: visivel ? prefs.escondidas.filter((x) => x !== id) : [...prefs.escondidas, id] })}
-                />
+                <BotaoColunas {...botaoColunas} />
               )
             }
           >
@@ -237,7 +227,7 @@ export function NotasFiscais({ usuarioId, comValores = true }: { usuarioId: numb
               linhaAberta={aberta}
               propsDaLinha={propsDaLinha}
             />
-            <Paginacao pagina={paginaValida} total={linhas.length} porPagina={POR_PAGINA} nome={["nota", "notas"]} aoMudar={setPagina} />
+            <Paginacao {...paginacao} nome={["nota", "notas"]} />
           </div>
         )}
       </EstadoDaLista>

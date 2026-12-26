@@ -15,6 +15,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { AREAS_ESTOQUE, converterParaBase, NOME_DA_AREA, type AreaEstoque } from "./cadastros";
+import { CONTAGEM_ABERTA } from "./contagem-aberta";
 import { ErroDeRegra } from "./erros";
 import {
   acaoDaArea,
@@ -181,6 +182,23 @@ function paraItem(r: LinhaDoItem): ItemTravado {
 /** Trava os itens (FOR UPDATE), sempre em ordem de id. */
 async function travarItens(trx: Trx, ids: readonly number[]): Promise<Map<number, ItemTravado>> {
   return buscarItens(trx, ids, true);
+}
+
+/**
+ * Trava os itens esperando NO MÁXIMO `ms` POR LINHA (decisão 0027, "espera máxima do estoque"; plano G3, PR 3): o
+ * PostgreSQL conta o `lock_timeout` a cada linha que espera, então N itens disputados podem somar até N x `ms`. Ele
+ * vale só nesta instrução: guarda o valor de antes, liga com `set_config(..., true)` (o mesmo que SET LOCAL: some no fim da
+ * transação, nunca passa para a próxima transação da conexão) e devolve o de antes logo depois da trava, para as outras
+ * travas da mesma transação (reposição, gatilhos do Clube) esperarem como sempre. Passou do tempo: o PostgreSQL desiste com
+ * 55P03 e a transação está perdida (volta inteira; o SET LOCAL também). O erro sai cru: só a função de fora traduz.
+ */
+async function travarItensComEspera(trx: Trx, ids: readonly number[], ms: number): Promise<Map<number, ItemTravado>> {
+  const antes = (await sql<{ antes: string }>`SELECT current_setting('lock_timeout') AS antes`.execute(trx)).rows[0]!.antes;
+  await sql`SELECT set_config('lock_timeout', ${`${ms}ms`}, true)`.execute(trx);
+  const itens = await travarItens(trx, ids);
+  // Sem finally: depois de um erro a transação não aceita mais nada (e o ROLLBACK já desfaz o SET LOCAL).
+  await sql`SELECT set_config('lock_timeout', ${antes}, true)`.execute(trx);
+  return itens;
 }
 
 /**
@@ -544,7 +562,7 @@ async function quantoHa(trx: Trx, ator: Ator, item: ItemTravado, area: AreaEstoq
   if (!pode(ator.cargoAtivo, "estoque.desfazer")) {
     const r = await sql<{ ok: boolean }>`
       SELECT EXISTS (SELECT 1 FROM estoque_contagem c JOIN estoque_contagem_item ci ON ci.contagem_id = c.id
-        WHERE ci.item_id = ${item.id} AND c.area = ${area} AND NOT EXISTS (SELECT 1 FROM estoque_contagem_fim f WHERE f.contagem_id = c.id)) AS ok`.execute(trx);
+        WHERE ci.item_id = ${item.id} AND c.area = ${area} AND ${CONTAGEM_ABERTA}) AS ok`.execute(trx);
     if (r.rows[0]!.ok) return prefixo === ": há " ? " (o item está em contagem)" : "; o item está em contagem;";
   }
   return `${prefixo}${comUnidade(q, item)}`;
@@ -739,6 +757,42 @@ async function conferirValidadeCurta(
   return curtas;
 }
 
+// ---------------------------------------------------------------- tirar um item de um lugar
+
+/**
+ * O miolo da transferência, da perda, do bloqueio e do desbloqueio: um item só, tirado de um lugar. A ordem é sempre esta:
+ * garante e trava o item, abre o movimento, põe a quantidade na unidade do estoque, tira dos pedaços do `modo` e recusa se
+ * não houver o bastante (a recusa desfaz a transação inteira). Quem chama confere antes a chave repetida e, depois, põe o que
+ * tirou (`de`) onde for o caso e fecha (`l.fechar()`). `comoEsta` completa a frase da recusa (" livre", " bloqueado").
+ */
+async function tirarDeUmLugar(
+  trx: Trx,
+  ator: Ator,
+  d: Referencia & { chave?: string | undefined; quantidade: string; unidade?: string | undefined; observacao?: string | null | undefined; loteId?: number | undefined },
+  p: { cabecalho: Pick<Cabecalho, "tipo" | "motivo" | "recebidoPor">; assinatura: string; de: { area: AreaEstoque; local: LocalDoEstoque }; modo: Filtro["modo"]; comoEsta: string },
+): Promise<{ movimentoId: string; l: Lancamento; itemId: number; q: bigint; de: { p: Pedaco; q: bigint }[] }> {
+  const { area, local } = p.de;
+  const [itemId] = await garantirItens(trx, [d]);
+  const itens = await travarItens(trx, [itemId!]);
+  const movimentoId = await novoMovimento(trx, {
+    ...p.cabecalho,
+    autorId: ator.usuarioId,
+    observacao: d.observacao ?? null,
+    chave: d.chave ?? null,
+    assinatura: d.chave ? p.assinatura : null,
+  });
+  const l = new Lancamento(trx, movimentoId, itens);
+  const item = l.item(itemId!);
+  const q = await quantidadeNaBase(trx, item, d.quantidade, d.unidade);
+  const { tirado, de } = await l.tirar(item.id, await pedacos(trx, item.id, { area, local, modo: p.modo, loteId: d.loteId }), q);
+  if (tirado < q)
+    throw new ErroDeRegra(
+      "conflito",
+      `Não há ${comUnidade(q, item)} de "${item.nome}"${p.comoEsta} em ${nomeDaArea(area)} (${NOME_DO_LOCAL[local].toLowerCase()})${await quantoHa(trx, ator, item, area, tirado)}.`,
+    );
+  return { movimentoId, l, itemId: item.id, q, de };
+}
+
 // ---------------------------------------------------------------- transferência
 
 const lugar = z.object({ area, local }, { error: "Lugar em formato inválido." });
@@ -785,35 +839,22 @@ export async function transferir(db: Banco, ator: Ator | null, dados: unknown): 
     const ja = await jaLancado(trx, d.chave, assinatura);
     if (ja) return { ...ja, aReceber: await aReceberDaTransferencia(trx, ja.movimentoId) };
     if (entreAreas) await conferirQuemRecebe(trx, ator!.usuarioId, d.recebidoPor!, d.para.area);
-    const [itemId] = await garantirItens(trx, [d]);
-    const itens = await travarItens(trx, [itemId!]);
-    const mov = await novoMovimento(trx, {
-      tipo: "transferencia",
-      autorId: ator!.usuarioId,
-      observacao: d.observacao ?? null,
-      recebidoPor: entreAreas ? d.recebidoPor! : null,
-      chave: d.chave ?? null,
-      assinatura: d.chave ? assinatura : null,
+    const { movimentoId, l, itemId, q, de } = await tirarDeUmLugar(trx, ator!, d, {
+      cabecalho: { tipo: "transferencia", recebidoPor: entreAreas ? d.recebidoPor! : null },
+      assinatura,
+      de: d.de,
+      modo: "livre",
+      comoEsta: " livre",
     });
-    const l = new Lancamento(trx, mov, itens);
-    const item = l.item(itemId!);
-    const q = await quantidadeNaBase(trx, item, d.quantidade, d.unidade);
-    const partes = await pedacos(trx, item.id, { area: d.de.area, local: d.de.local, modo: "livre", loteId: d.loteId });
-    const { tirado, de } = await l.tirar(item.id, partes, q);
-    if (tirado < q)
-      throw new ErroDeRegra(
-        "conflito",
-        `Não há ${comUnidade(q, item)} de "${item.nome}" livre em ${nomeDaArea(d.de.area)} (${NOME_DO_LOCAL[d.de.local].toLowerCase()})${await quantoHa(trx, ator!, item, d.de.area, tirado)}.`,
-      );
     // Entre áreas: os mesmos lotes ficam "a receber" no destino (a recusa os devolve).
-    for (const x of de) await l.mexer(item.id, x.p.loteId, d.para.area, entreAreas ? "a_receber" : d.para.local, false, x.q);
+    for (const x of de) await l.mexer(itemId, x.p.loteId, d.para.area, entreAreas ? "a_receber" : d.para.local, false, x.q);
     await l.fechar();
-    if (!entreAreas) return { movimentoId: mov, repetido: false, aReceber: null };
+    if (!entreAreas) return { movimentoId, repetido: false, aReceber: null };
     await trx
       .insertInto("estoque_recebimento")
       .values({
-        movimento_id: mov,
-        item_id: item.id,
+        movimento_id: movimentoId,
+        item_id: itemId,
         area_origem: d.de.area,
         local_origem: d.de.local,
         area_destino: d.para.area,
@@ -822,7 +863,7 @@ export async function transferir(db: Banco, ator: Ator | null, dados: unknown): 
         recebido_por: d.recebidoPor!,
       })
       .execute();
-    return { movimentoId: mov, repetido: false, aReceber: await aReceberDaTransferencia(trx, mov) };
+    return { movimentoId, repetido: false, aReceber: await aReceberDaTransferencia(trx, movimentoId) };
   });
 }
 
@@ -885,29 +926,16 @@ export async function registrarPerda(db: Banco, ator: Ator | null, dados: unknow
     const assinatura = assinar("perda", d);
     const ja = await jaLancado(trx, d.chave, assinatura);
     if (ja) return ja;
-    const [itemId] = await garantirItens(trx, [d]);
-    const itens = await travarItens(trx, [itemId!]);
-    const mov = await novoMovimento(trx, {
-      tipo: "perda",
-      autorId: ator!.usuarioId,
-      motivo: d.motivo,
-      observacao: d.observacao ?? null,
-      chave: d.chave ?? null,
-      assinatura: d.chave ? assinatura : null,
+    const { movimentoId, l, itemId, q } = await tirarDeUmLugar(trx, ator!, d, {
+      cabecalho: { tipo: "perda", motivo: d.motivo },
+      assinatura,
+      de: d,
+      modo: d.doBloqueado ? "bloqueado" : "vencido_e_livre",
+      comoEsta: d.doBloqueado ? " bloqueado" : "",
     });
-    const l = new Lancamento(trx, mov, itens);
-    const item = l.item(itemId!);
-    const q = await quantidadeNaBase(trx, item, d.quantidade, d.unidade);
-    const partes = await pedacos(trx, item.id, { area: d.area, local: d.local, modo: d.doBloqueado ? "bloqueado" : "vencido_e_livre", loteId: d.loteId });
-    const { tirado } = await l.tirar(item.id, partes, q);
-    if (tirado < q)
-      throw new ErroDeRegra(
-        "conflito",
-        `Não há ${comUnidade(q, item)} de "${item.nome}"${d.doBloqueado ? " bloqueado" : ""} em ${nomeDaArea(d.area)} (${NOME_DO_LOCAL[d.local].toLowerCase()})${await quantoHa(trx, ator!, item, d.area, tirado)}.`,
-      );
-    l.saida(item.id, q);
+    l.saida(itemId, q);
     await l.fechar();
-    return { movimentoId: mov, repetido: false };
+    return { movimentoId, repetido: false };
   });
 }
 
@@ -948,29 +976,16 @@ async function mudarSituacao(db: Banco, ator: Ator | null, dados: unknown, tipo:
     const assinatura = assinar(tipo, d);
     const ja = await jaLancado(trx, d.chave, assinatura);
     if (ja) return ja;
-    const [itemId] = await garantirItens(trx, [d]);
-    const itens = await travarItens(trx, [itemId!]);
-    const mov = await novoMovimento(trx, {
-      tipo,
-      autorId: ator!.usuarioId,
-      motivo: d.motivo ?? null,
-      observacao: d.observacao ?? null,
-      chave: d.chave ?? null,
-      assinatura: d.chave ? assinatura : null,
+    const { movimentoId, l, itemId, de } = await tirarDeUmLugar(trx, ator!, d, {
+      cabecalho: { tipo, motivo: d.motivo ?? null },
+      assinatura,
+      de: d,
+      modo: tipo === "bloqueio" ? "vencido_e_livre" : "bloqueado",
+      comoEsta: tipo === "bloqueio" ? " livre" : " bloqueado",
     });
-    const l = new Lancamento(trx, mov, itens);
-    const item = l.item(itemId!);
-    const q = await quantidadeNaBase(trx, item, d.quantidade, d.unidade);
-    const partes = await pedacos(trx, item.id, { area: d.area, local: d.local, modo: tipo === "bloqueio" ? "vencido_e_livre" : "bloqueado", loteId: d.loteId });
-    const { tirado, de } = await l.tirar(item.id, partes, q);
-    if (tirado < q)
-      throw new ErroDeRegra(
-        "conflito",
-        `Não há ${comUnidade(q, item)} de "${item.nome}" ${tipo === "bloqueio" ? "livre" : "bloqueado"} em ${nomeDaArea(d.area)} (${NOME_DO_LOCAL[d.local].toLowerCase()})${await quantoHa(trx, ator!, item, d.area, tirado)}.`,
-      );
-    for (const x of de) await l.mexer(item.id, x.p.loteId, d.area, d.local, tipo === "bloqueio", x.q);
+    for (const x of de) await l.mexer(itemId, x.p.loteId, d.area, d.local, tipo === "bloqueio", x.q);
     await l.fechar();
-    return { movimentoId: mov, repetido: false };
+    return { movimentoId, repetido: false };
   });
 }
 
@@ -996,6 +1011,19 @@ export type DadosDoConsumo = {
    * vira devolução do dinheiro) nem a rodada com reserva própria.
    */
   recusarSemTravar?: boolean;
+  /**
+   * Espera máxima pela trava dos itens, em ms (decisão 0027, "espera máxima do estoque"): o `lock_timeout` só em volta de
+   * `travarItens`. Passou: erro 55P03 cru (a transação inteira volta); quem chama de fora traduz. Só o envio da comanda
+   * liga (ERP_ESPERA_ESTOQUE_MS); NUNCA a confirmação do pagamento online nem o "Pagar" da loja e do totem.
+   */
+  esperaMaximaMs?: number;
+  /**
+   * Roda na MESMA transação, logo antes da trava dos itens (decisão 0027, "trava do estoque mais curta"; plano G3, PR 4),
+   * depois da recusa cedo: o que quem chama grava e não depende da baixa (o envio: detalhamento do consumo, tickets e o
+   * evento do ticket na outbox). Na baixa já gravada (a mesma chave), roda antes de devolver o gravado. Roda uma vez.
+   * Um erro aqui desfaz a transação inteira, como antes.
+   */
+  antesDaTrava?: () => Promise<void>;
   /**
    * A mensagem de "sem saldo" diz quanto há (padrão). Falso para quem não é da gestão (contagem
    * cega): diz só o que falta e quanto precisa.
@@ -1025,6 +1053,7 @@ const esquemaDoConsumo = z
       autorId: id("Autor do consumo inválido."),
       permitirFalta: z.boolean().optional(),
       recusarSemTravar: z.boolean().optional(),
+      esperaMaximaMs: z.number({ error: "Espera do estoque inválida." }).int("Espera do estoque inválida.").min(1, "Espera do estoque inválida.").max(60_000, "Espera do estoque inválida.").optional(),
       mostrarSaldo: z.boolean().optional(),
       reservas: z.object({ exceto: z.number().int().positive().nullable(), margemOnline: z.boolean().optional() }, { error: "Reservas do consumo inválidas." }).strict().optional(),
       chave,
@@ -1072,10 +1101,19 @@ export async function consumirNaTransacao(trx: Trx, dados: DadosDoConsumo): Prom
     origem: [d.origemTipo ?? null, d.origemId ?? null],
   });
   const ja = await jaLancado(trx, d.chave, assinatura);
-  if (ja) return { ...ja, ...(await resumoDoConsumo(trx, ja.movimentoId)) };
+  if (ja) {
+    // Aqui não há trava (a baixa já existe). Para o envio é redundante: a gravação de reserva no fim do envio
+    // (`gravarAntesDaTrava` em pedidos.ts, logo depois da baixa) cobriria este caso; fica para o gancho cumprir o que
+    // promete a qualquer quem chame (roda uma vez, antes de devolver) e não muda trava nem ordem (revisão do PR 600, L2).
+    await dados.antesDaTrava?.();
+    return { ...ja, ...(await resumoDoConsumo(trx, ja.movimentoId)) };
+  }
   const ids = await garantirItens(trx, d.itens);
   if (d.recusarSemTravar && !d.permitirFalta) await recusarSemTravar(trx, d, ids, exatas);
-  const itens = await travarItens(trx, ids);
+  // O que quem chama grava na mesma transação e não depende da baixa (o envio: detalhamento, tickets e outbox) vai AQUI,
+  // antes da trava: a linha do item fica presa só até o COMMIT, e tudo o que vem depois dela é espera para os outros.
+  await dados.antesDaTrava?.();
+  const itens = d.esperaMaximaMs === undefined ? await travarItens(trx, ids) : await travarItensComEspera(trx, ids, d.esperaMaximaMs);
   const mov = await novoMovimento(trx, {
     tipo: "consumo",
     autorId: d.autorId,
@@ -1482,7 +1520,7 @@ async function esconderEmContagem<T extends ItemDoPainel>(db: Banco, ator: Ator,
   if (!ids.length) return itens;
   const abertas = await sql<{ item_id: number; area: AreaEstoque }>`
     SELECT DISTINCT ci.item_id, c.area FROM estoque_contagem c JOIN estoque_contagem_item ci ON ci.contagem_id = c.id
-    WHERE ci.item_id = ANY(${ids}::int[]) AND NOT EXISTS (SELECT 1 FROM estoque_contagem_fim f WHERE f.contagem_id = c.id)`.execute(db);
+    WHERE ci.item_id = ANY(${ids}::int[]) AND ${CONTAGEM_ABERTA}`.execute(db);
   if (!abertas.rows.length) return itens;
   const chaves = new Set(abertas.rows.map((x) => `${x.item_id}:${x.area}`));
   return itens.map((i) => {
@@ -1966,7 +2004,7 @@ export async function listarEntradas(db: Banco, ator: Ator | null, filtro: unkno
     const abertas = await sql<{ item_id: number }>`
       SELECT DISTINCT ci.item_id FROM estoque_contagem c JOIN estoque_contagem_item ci ON ci.contagem_id = c.id
       WHERE c.area = ANY(${areas}::text[]) AND ci.item_id = ANY(${[...new Set(itens.rows.map((x) => x.item_id))]}::int[])
-        AND NOT EXISTS (SELECT 1 FROM estoque_contagem_fim f WHERE f.contagem_id = c.id)`.execute(db);
+        AND ${CONTAGEM_ABERTA}`.execute(db);
     for (const x of abertas.rows) emContagem.add(x.item_id);
   }
   return movs.rows.map((m) => ({

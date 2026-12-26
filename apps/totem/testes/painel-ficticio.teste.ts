@@ -53,7 +53,7 @@ describe("painel de retirada (fonte fictícia)", () => {
     expect(fila.preparando.length).toBeGreaterThan(12);
     for (const s of [...fila.preparando, ...fila.prontos]) {
       expect(Object.keys(s).sort()).toEqual(["mesa", "modo", "origem", "primeiroNome", "prontoEm", "senha"]);
-      expect(["totem", "app"]).toContain(s.origem);
+      expect(["totem", "app", "balcao"]).toContain(s.origem);
       expect(["aqui", "levar"]).toContain(s.modo);
       // Mesa só no Comer aqui.
       if (s.modo === "levar") expect(s.mesa).toBeNull();
@@ -67,9 +67,9 @@ describe("painel de retirada (fonte fictícia)", () => {
     r.andar(60);
     const fila = await f.filaDoPainel(1);
     const modo = Object.fromEntries([...fila.preparando, ...fila.prontos].map((s) => [s.senha, s.modo]));
-    expect(modo).toEqual({ "045": "aqui", "047": "aqui", "048": "levar", "049": "aqui", "050": "levar" });
+    expect(modo).toEqual({ "045": "aqui", "047": "aqui", "048": "levar", "049": "aqui", "050": "levar", "051": "aqui", "052": "levar" });
     const mesa = Object.fromEntries([...fila.preparando, ...fila.prontos].map((s) => [s.senha, s.mesa]));
-    expect(mesa).toEqual({ "045": 7, "047": 3, "048": null, "049": 10, "050": null });
+    expect(mesa).toEqual({ "045": 7, "047": 3, "048": null, "049": 10, "050": null, "051": null, "052": null });
     const cheio = await criarFontePainelFicticia({ agora: relogio().agora, online: () => true, cheio: true }).filaDoPainel(1);
     expect(new Set(cheio.prontos.map((s) => s.modo))).toEqual(new Set(["aqui", "levar"]));
     // H97: a bancada aparece no painel cheio.
@@ -82,12 +82,33 @@ describe("painel de retirada (fonte fictícia)", () => {
     r.andar(60);
     const fila = await f.filaDoPainel(1);
     const origem = Object.fromEntries([...fila.preparando, ...fila.prontos].map((s) => [s.senha, s.origem]));
-    expect(origem).toEqual({ "045": "totem", "047": "totem", "048": "app", "049": "totem", "050": "app" });
+    expect(origem).toEqual({ "045": "totem", "047": "totem", "048": "app", "049": "totem", "050": "app", "051": "balcao", "052": "balcao" });
     expect(fila.prontos.some((s) => s.origem === "app")).toBe(true);
     expect(fila.preparando.some((s) => s.origem === "app")).toBe(true);
     const cheio = await criarFontePainelFicticia({ agora: relogio().agora, online: () => true, cheio: true }).filaDoPainel(1);
     expect(cheio.prontos.some((s) => s.origem === "app")).toBe(true);
     expect(cheio.preparando.some((s) => s.origem === "app")).toBe(true);
+  });
+
+  it("balcão (ideia 28): a 051 e a 052 entram aos 30 s e ficam prontas JUNTAS com a 049 aos 120 s", async () => {
+    const r = relogio();
+    const f = criarFontePainelFicticia({ agora: r.agora, online: () => true });
+    r.andar(30);
+    const antes = await f.filaDoPainel(1);
+    expect(senhas(antes.preparando)).toEqual(["048", "049", "050", "051", "052"]);
+    r.andar(89);
+    expect(senhas((await f.filaDoPainel(1)).prontos)).not.toContain("049");
+    r.andar(1);
+    const juntas = await f.filaDoPainel(1);
+    expect(senhas(juntas.prontos).slice(0, 3)).toEqual(["049", "051", "052"]);
+    expect(juntas.prontos.filter((s) => s.origem === "balcao").map((s) => s.modo)).toEqual(["aqui", "levar"]);
+    // No painel cheio e no `?senhas=N` também há pedidos do balcão, nas duas colunas.
+    const cheio = await criarFontePainelFicticia({ agora: relogio().agora, online: () => true, cheio: true }).filaDoPainel(1);
+    expect(cheio.prontos.some((s) => s.origem === "balcao")).toBe(true);
+    expect(cheio.preparando.some((s) => s.origem === "balcao")).toBe(true);
+    const muitas = await criarFontePainelFicticia({ agora: relogio().agora, online: () => true, quantidade: 20 }).filaDoPainel(1);
+    expect(muitas.prontos.some((s) => s.origem === "balcao")).toBe(true);
+    expect(muitas.preparando.some((s) => s.origem === "balcao")).toBe(true);
   });
 
   it("?senhas=N: N prontas e N em preparo, todas dentro do tempo do Pronto", async () => {

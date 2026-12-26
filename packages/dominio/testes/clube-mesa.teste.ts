@@ -85,7 +85,7 @@ import {
   VERSAO_DO_ACEITE_DO_CLUBE,
   type Ator,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, comNotaFiscal, complementoDeTeste, dadosPessoaisNaResposta, descontoDaNotaFecha, notaEnviadaDoPedido, prepararDados, telefoneDeTeste } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoTotem, comNotaFiscal, complementoDeTeste, dadosPessoaisNaResposta, descontoDaNotaFecha, notaEnviadaDoPedido, prepararDados, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -1137,5 +1137,154 @@ describe("os papéis: ninguém grava o Clube da mesa direto", () => {
     expect((await erroDe(sql`UPDATE pedido_item_clube SET desconto_pb = 5000`.execute(db))).message).toMatch(/não pode|recusad|alterad/i);
     expect((await erroDe(sql`UPDATE mesa_sessao_clube SET conta_id = conta_id`.execute(db))).message).toMatch(/não pode|recusad|alterad/i);
     expect((await erroDe(sql`UPDATE mesa_sessao_clube_pontos SET ganha_pontos = true`.execute(db))).message).toMatch(/não pode|recusad|alterad/i);
+  });
+});
+
+describe("revisão do PR 567, B1: o papel do totem não grava troca de pontos numa comanda (só no pedido do próprio totem)", () => {
+  it("erp_totem gravando clube_resgate_item no item do membro ligado pelo app na mesa: recusado; nada muda na conta nem no saldo", async () => {
+    const totemDb = await bancoDoTotem(db);
+    try {
+      const { codigo, pedidoId } = await mesaAberta(MESAS[1]!, { servico: 0 });
+      const ana = await membro();
+      await darPontos(ana.contaId, 100);
+      const a = await celular(codigo, "Ana", ana);
+      await marcar(codigo, a, suco);
+      const item = (await sql<{ id: number }>`SELECT i.id FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id WHERE r.pedido_id = ${pedidoId} AND i.produto_id = ${suco}`.execute(db)).rows[0]!.id;
+      const versao = (await sql<{ id: number }>`SELECT clube_premio_vigente(${premioSuco}) AS id`.execute(db)).rows[0]!.id;
+      const antes = await saldo(ana.contaId);
+      const r = await erroDe(
+        sql`INSERT INTO clube_resgate_item (pedido_item_id, pedido_id, premio_id, premio_versao_id, pontos, valor_centavos) VALUES (${item}, ${pedidoId}, ${premioSuco}, ${versao}, 40, 1000)`.execute(totemDb),
+      );
+      expect(r.message).toMatch(/só grava troca de pontos no pedido do próprio totem/);
+      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM clube_resgate_item WHERE pedido_id = ${pedidoId}`.execute(db)).rows[0]!.n).toBe(0);
+      expect(await saldo(ana.contaId)).toBe(antes);
+    } finally {
+      await totemDb.destroy();
+    }
+  });
+});
+
+describe("a linha da troca só com a saída dos pontos na mesma transação (0146; revisão de segurança de 26/12/2026)", () => {
+  const SEM_PONTOS = /sem a saída dos pontos na mesma transação/;
+  const linhaDireta = (b: Banco, item: number, pedidoId: number, versao: number) =>
+    sql`INSERT INTO clube_resgate_item (pedido_item_id, pedido_id, premio_id, premio_versao_id, pontos, valor_centavos) VALUES (${item}, ${pedidoId}, ${premioSuco}, ${versao}, 40, 1000)`.execute(b);
+  const versaoDoSuco = async () => (await sql<{ id: number }>`SELECT clube_premio_vigente(${premioSuco}) AS id`.execute(db)).rows[0]!.id;
+  const itemDoSuco = async (pedidoId: number) =>
+    (await sql<{ id: number }>`SELECT i.id FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id WHERE r.pedido_id = ${pedidoId} AND i.produto_id = ${suco} AND i.removido_em IS NULL
+      AND NOT EXISTS (SELECT 1 FROM clube_resgate_item ri WHERE ri.pedido_item_id = i.id) ORDER BY i.id DESC LIMIT 1`.execute(db)).rows[0]!.id;
+  const linhas = async (pedidoId: number) => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM clube_resgate_item WHERE pedido_id = ${pedidoId}`.execute(db)).rows[0]!.n;
+
+  it("a sonda do revisor: a loja (erp_loja) grava direto a linha da troca no suco da Ana: recusado; no envio e no caixa, sem prêmio; o saldo fica 100", async () => {
+    const { codigo, pedidoId } = await mesaAberta(MESAS[3]!, { servico: 0 });
+    const ana = await membro();
+    await darPontos(ana.contaId, 100);
+    const a = await celular(codigo, "Ana", ana);
+    await marcar(codigo, a, suco);
+    const item = await itemDoSuco(pedidoId);
+    const versao = await versaoDoSuco();
+    // Direto, sem a transação: a conferência roda no fim do próprio comando.
+    const e = await erroDe(linhaDireta(loja, item, pedidoId, versao));
+    expect(e.message).toMatch(SEM_PONTOS);
+    expect(e.code).toBe("23514");
+    // Numa transação da loja: recusado no fim (COMMIT), nada fica; pedir a conferência na hora só a adianta.
+    expect((await erroDe(loja.transaction().execute(async (trx) => linhaDireta(trx, item, pedidoId, versao)))).message).toMatch(SEM_PONTOS);
+    expect(
+      (
+        await erroDe(
+          loja.transaction().execute(async (trx) => {
+            await sql`SET CONSTRAINTS ALL IMMEDIATE`.execute(trx);
+            await linhaDireta(trx, item, pedidoId, versao);
+            throw new Error("a linha passou com a conferência na hora");
+          }),
+        )
+      ).message,
+    ).toMatch(SEM_PONTOS);
+    // Nem o dono do banco grava a linha sem os pontos (a regra é do banco, não do papel).
+    expect((await erroDe(linhaDireta(db, item, pedidoId, versao))).message).toMatch(SEM_PONTOS);
+    expect(await linhas(pedidoId)).toBe(0);
+    expect(await saldo(ana.contaId)).toBe(100);
+    await enviar(pedidoId);
+    const c = await calcularConta(app, pedidoId);
+    // O suco é pago (com os 10% do Clube na mesa): nenhum "Prêmio do Clube E-MOTION (pontos)".
+    expect(c).toMatchObject({ itensCentavos: 1000, clubeDaMesaCentavos: 100, totalCentavos: 900 });
+    expect(c.desconto?.motivo ?? "").not.toMatch(/Prêmio do Clube/);
+    expect(await saldo(ana.contaId)).toBe(100);
+  });
+
+  it("o caminho certo continua (clube_mesa_trocar): a linha e os pontos juntos; tirar devolve uma vez; a linha direta no item devolvido ou num novo, não; reenvio não tira de novo", async () => {
+    const { codigo, pedidoId } = await mesaAberta(MESAS[4]!, { servico: 0 });
+    const ana = await membro();
+    await darPontos(ana.contaId, 100);
+    const a = await celular(codigo, "Ana", ana);
+    expect(await trocarPontosPelaMesa(loja, codigo, a.segredo, ana.segredo, { premioId: premioSuco, pontosVistos: 40, chave: ch() })).toEqual({ trocou: true, pontos: 40 });
+    expect(await saldo(ana.contaId)).toBe(60);
+    const trocado = (await sql<{ id: number }>`SELECT pedido_item_id AS id FROM clube_resgate_item WHERE pedido_id = ${pedidoId}`.execute(db)).rows[0]!.id;
+    // Tirar antes da cozinha devolve os pontos UMA vez (tirar de novo não devolve de novo).
+    await tirarPelaMesa(loja, codigo, a.segredo, { itemId: trocado });
+    await tirarPelaMesa(loja, codigo, a.segredo, { itemId: trocado });
+    expect(await saldo(ana.contaId)).toBe(100);
+    expect((await extrato(ana.contaId)).filter((x) => x.pedido_item_id === trocado).map((x) => [x.tipo, x.pontos])).toEqual([["resgate", -40], ["resgate_desfeito", 40]]);
+    const versao = await versaoDoSuco();
+    // A linha direta de novo no item devolvido (já tem linha) e num suco novo da Ana (sem os pontos): recusadas.
+    expect((await erroDe(linhaDireta(loja, trocado, pedidoId, versao))).message).toMatch(/duplicate key|duplicada|não confere/);
+    await marcar(codigo, a, suco);
+    const novo = await itemDoSuco(pedidoId);
+    expect((await erroDe(linhaDireta(loja, novo, pedidoId, versao))).message).toMatch(SEM_PONTOS);
+    expect(await saldo(ana.contaId)).toBe(100);
+    // Troca de novo pelo caminho certo; envia; o reenvio da rodada não tira pontos nem cria linha.
+    await trocarPontosPelaMesa(loja, codigo, a.segredo, ana.segredo, { premioId: premioSuco, pontosVistos: 40, chave: ch() });
+    const r = await enviar(pedidoId);
+    await enviarRodada(app, atendente, { pedidoId, rodadaId: r.rodadaId });
+    expect(await saldo(ana.contaId)).toBe(60);
+    expect(await linhas(pedidoId)).toBe(2);
+    expect((await extrato(ana.contaId)).filter((x) => x.tipo === "resgate").length).toBe(2);
+    // A conta: o suco do prêmio (1000) de desconto, uma vez; o suco novo pago com os 10% do Clube.
+    const c = await calcularConta(app, pedidoId);
+    expect(c).toMatchObject({ itensCentavos: 2000, clubeDaMesaCentavos: 100, desconto: { centavos: 1100 }, totalCentavos: 900 });
+  });
+
+  it("L1 da revisão do PR 576: a saída dos pontos do item precisa ser da conta DONA do item (só a 0146 confere no fim da transação)", async () => {
+    const { codigo, pedidoId } = await mesaAberta(MESAS[2]!, { servico: 0 });
+    const ana = await membro();
+    const bia = await membro();
+    await darPontos(bia.contaId, 100);
+    const a = await celular(codigo, "Ana", ana);
+    await marcar(codigo, a, suco);
+    const item = await itemDoSuco(pedidoId);
+    const versao = await versaoDoSuco();
+    // Como dono do banco: a linha certa no suco da Ana (as conferências da linha rodam) e, com os gatilhos desligados SÓ
+    // nesse comando (a conferência do extrato recusaria a conta errada), os 40 pontos saindo da Bia. A conferência da 0146
+    // já está na fila (a linha entrou com os gatilhos ligados) e roda no COMMIT: a saída não é da dona do item.
+    const e = await erroDe(
+      db.transaction().execute(async (trx) => {
+        await linhaDireta(trx, item, pedidoId, versao);
+        await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+        await sql`INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, pedido_item_id, por)
+          VALUES (${bia.contaId}, 'resgate', -40, ${item}, (SELECT id FROM usuario WHERE login = 'sistema.loja_online'))`.execute(trx);
+        await sql`SET LOCAL session_replication_role = origin`.execute(trx);
+      }),
+    );
+    expect(e.message).toMatch(SEM_PONTOS);
+    expect(await linhas(pedidoId)).toBe(0);
+    expect(await saldo(bia.contaId)).toBe(100);
+  });
+
+  it("duas trocas ao mesmo tempo na MESMA comanda, com saldo para uma: só uma entra; o saldo nunca fica negativo; três voltas, nenhum 40P01", async () => {
+    for (let volta = 0; volta < 3; volta++) {
+      const { codigo, pedidoId } = await mesaAberta(MESAS[volta % 2]!);
+      const m = await membro();
+      await darPontos(m.contaId, 50);
+      const cel = await celular(codigo, "Ana", m);
+      const r = await Promise.allSettled([
+        trocarPontosPelaMesa(loja, codigo, cel.segredo, m.segredo, { premioId: premioSuco, pontosVistos: 40, chave: ch() }),
+        trocarPontosPelaMesa(outraLoja, codigo, cel.segredo, m.segredo, { premioId: premioSuco, pontosVistos: 40, chave: ch() }),
+      ]);
+      expect(r.filter((q) => q.status === "fulfilled")).toHaveLength(1);
+      const recusa = r.find((q) => q.status === "rejected") as PromiseRejectedResult;
+      expect(String(recusa.reason?.message)).toMatch(/não dão/);
+      expect(String(recusa.reason?.code ?? "")).not.toBe("40P01");
+      expect(await saldo(m.contaId)).toBe(10);
+      expect(await linhas(pedidoId)).toBe(1);
+    }
   });
 });

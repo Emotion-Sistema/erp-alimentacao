@@ -96,6 +96,10 @@ jobs:
       DATABASE_URL_TESTE: postgres://erp:erp@localhost:5432/erp_teste
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # O histórico inteiro (34 MB): o teste migracoes-em-qualquer-ordem precisa saber em que ordem as migrações
+          # entraram na main.
+          fetch-depth: 0
       - uses: ./.github/actions/preparar
       - name: Banco de teste
         run: PGPASSWORD=erp psql -h localhost -U erp -d erp -c "CREATE DATABASE erp_teste OWNER erp;"
@@ -261,6 +265,7 @@ jobs:
           bash infra/homologacao/conferir-variaveis.sh
           bash infra/homologacao/conferir-atualizador.sh
           bash infra/homologacao/conferir-zerar-segundo-fator.sh
+          bash infra/homologacao/conferir-liberar-aparelho.sh
           bash infra/homologacao/conferir-pessoas-de-teste.sh
       - name: Imagem, migrações com papéis separados, HTTPS, login pelo proxy
         if: steps.mudou.outputs.so_texto != 'sim'

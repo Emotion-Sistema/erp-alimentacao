@@ -8,7 +8,6 @@ import { sql, type Banco } from "@erp/banco";
 import {
   cadastrarEmLote,
   converterParaBase,
-  ErroDeRegra,
   listarIngredientes,
   listarModelosDeEmbalagem,
   salvarConversao,
@@ -17,6 +16,7 @@ import {
   salvarModeloDeEmbalagem,
   type Ator,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -33,15 +33,6 @@ beforeAll(async () => {
 });
 afterAll(() => db.destroy());
 
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 // Tipo único por teste (o catálogo é compartilhado entre os testes do arquivo).
 const tipo = (t: string) => `${t} ${sufixo.replace(/[0-9]/g, "x")}`;
 const ing = async (nome: string, unidadeExibicao: string, fornecedorId?: number) =>

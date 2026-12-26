@@ -38,21 +38,78 @@ export type CardapioDoTotemNoServidor = {
 
 export type PrevisaoNoTotem = { texto: string; previstoPara: string | null };
 
+/** H13: no totem, só o desconto de funcionário ou o do Clube (convênio e presente, nunca; H116). */
+export type TipoDeDescontoNoTotem = "funcionario" | "clube";
+
+/**
+ * O desconto que a conta tem direito neste pedido (o maior, pela regra única `escolherDescontoDaConta`). `texto` é o da tela
+ * PÚBLICA do totem: nunca diz "funcionário" (H15, H118); o celular da própria conta mostra o tipo de verdade.
+ */
+export type DescontoNoTotem = { tipo: TipoDeDescontoNoTotem; texto: string; centavos: number };
+
+/** Um prêmio do Clube no totem: o produto no preço da loja (o do totem), 1 unidade, sem escolha. */
+export type PremioNoTotem = { premioId: number; nome: string; pontos: number; valorCentavos: number; disponivel: boolean; motivo: string | null };
+
+/**
+ * A conta do app conectada e confirmada no totem ("Sou eu", H78), no pedido (PR T3b partes 2a e 2b). Nada da conta além disso
+ * (H15): os pontos que dá para trocar, o desconto que ela tem direito e os prêmios.
+ */
+export type ContaNoPedidoDoTotem = {
+  /** Os pontos do Clube que este pedido dá quando for pago e for para a cozinha, pelo total a pagar (0: sem Clube ou em serviço). */
+  pontos: number;
+  /** Os pontos para trocar agora (H76); nulo: sem troca (não é do Clube, em serviço ou o Clube desligado). */
+  saldo: number | null;
+  /** O desconto que a conta tem direito agora (só entra no total com a confirmação no celular). */
+  desconto: DescontoNoTotem | null;
+  /** Os prêmios escolhidos, na ordem do pedido (1 unidade de cada; os pontos saem só no "Pagar"). */
+  premios: PremioNoTotem[];
+  /** Os prêmios que dá para escolher agora (vazio: sem troca). */
+  disponiveis: PremioNoTotem[];
+  /** Os pontos que os prêmios escolhidos pedem. */
+  resgatePontos: number;
+  /** A confirmação no celular vale para este pedido: o desconto e os prêmios já estão no total. */
+  autorizada: boolean;
+  /** Há desconto ou prêmio esperando a confirmação no celular. */
+  precisaConfirmar: boolean;
+};
+
 export type RevisaoNoTotem = {
   modo: ModoNoTotem;
+  /** Os itens pagos (os prêmios vêm em `conta.premios`). */
   itens: ItemRevisado[];
+  /** A soma dos itens pagos (sem os prêmios e sem desconto). */
+  subtotalCentavos: number;
+  /** O desconto que entrou no total (só com a confirmação no celular; 0 sem ela). */
+  descontoCentavos: number;
+  /** O que vai ser cobrado: os itens pagos menos o desconto confirmado. */
   totalCentavos: number;
   unidades: number;
   previsao: PrevisaoNoTotem | null;
   impedimentos: string[];
   podePagar: boolean;
-  /**
-   * A conta do app conectada e confirmada no totem ("Sou eu", H78; PR T3b parte 2a), ou nula. `pontos`: os pontos do Clube que
-   * este pedido dá quando for pago e for para a cozinha (0: a conta não é do Clube, os pontos estão desligados ou a pessoa está
-   * em serviço). O desconto entra na parte 2b. Nada da conta além disso (H15).
-   */
-  conta: { pontos: number } | null;
+  /** A conta do app conectada e confirmada no totem, ou nula. */
+  conta: ContaNoPedidoDoTotem | null;
 };
+
+/** H117: no máximo 3 prêmios por pedido (como na loja online; o banco confere também). */
+export const PREMIOS_POR_PEDIDO_NO_TOTEM = 3;
+/** H113: a confirmação no celular vale 10 minutos (o prazo é do banco, migração 0151) e aceita 3 erros dos 2 dígitos. */
+export const CONFIRMACAO_NO_CELULAR_MINUTOS = 10;
+export const ERROS_DOS_DIGITOS = 3;
+
+/** O que o totem mostra depois de pedir a confirmação: os 2 dígitos que a pessoa digita no celular dela. */
+export type ConfirmacaoPedidaNoTotem = {
+  autorizacaoId: string;
+  digitos: string;
+  venceEm: string;
+  /** Os valores pedidos (a tela mostra o total com o desconto e os pontos da troca). */
+  descontoCentavos: number;
+  resgatePontos: number;
+  totalCentavos: number;
+};
+
+export type EstadoDaConfirmacaoNoTotem = "aguardando" | "autorizada" | "usada" | "vencida" | "encerrada" | "nao_existe";
+export type SituacaoDaConfirmacaoNoTotem = { estado: EstadoDaConfirmacaoNoTotem };
 
 /** A cobrança Pix do pedido do totem: o "copia e cola" vira o QR na tela. */
 export type CobrancaDoTotem = {
@@ -83,9 +140,32 @@ export const TOTEM_NO_LIMITE = "Este totem fez muitos pedidos nesta hora. Chame 
 export const SEM_ESTOQUE_NO_TOTEM = "Enquanto você escolhia, um item acabou. Confira o pedido e tente de novo. Nada foi cobrado.";
 export const PIX_JA_PAGO = "O Pix deste pedido já foi pago: o pedido vai para a cozinha. Aguarde a confirmação na tela.";
 export const COBRANCA_NAO_ENCONTRADA = "Pedido não encontrado neste totem.";
-/** H102: a tela pagou achando que havia conta conectada, mas a conexão já tinha acabado (Sair, 90 s parado, 30 minutos). */
+/**
+ * H102: a tela pagou achando que havia conta conectada, mas a conexão já tinha acabado (Sair, 90 s parado, 30 minutos); também
+ * quando a sessão da conta acaba no meio do "Pagar" (B4, H111) e ao pedir a confirmação no celular sem a conta (parte 2b).
+ */
 export const CONTA_SAIU_DO_TOTEM = "Sua conta do app saiu do totem. Conecte de novo pelo \"Tenho o app\" ou pague sem a conta.";
-/** B4 (revisão do PR 538): no meio do "Pagar", os pontos da conta mudaram (por exemplo, a pessoa entrou no turno). */
+/**
+ * B4 (revisão do PR 538): no meio do "Pagar", os pontos da conta mudaram (por exemplo, a pessoa entrou no turno); na parte 2b,
+ * também quando o banco recusa o Clube ou a troca porque a pessoa entrou em serviço.
+ */
 export const CONTA_MUDOU_NO_TOTEM = "Os pontos da sua conta mudaram agora. Confira o pedido e toque em Pagar de novo. Nada foi cobrado.";
-/** H102: a tela pagou sem conta, mas uma conta acabou de ser confirmada neste totem. */
+/** H102: a tela pagou sem conta, mas uma conta acabou de ser confirmada ("Sou eu") neste totem. */
 export const CONTA_ENTROU_NO_TOTEM = "Sua conta do app acabou de entrar neste totem. Confira o pedido e toque em Pagar de novo.";
+/** PR T3b parte 2b: pediu a confirmação sem nada para confirmar (sem desconto e sem prêmio). */
+export const NADA_PARA_CONFIRMAR = "Este pedido não tem desconto nem troca de pontos para confirmar.";
+/** A confirmação do celular não bate mais com o pedido (mudou o pedido, o desconto, os prêmios; venceu; acabou). */
+export const CONFIRMACAO_NAO_VALE =
+  "A confirmação do celular não vale mais para este pedido (o pedido ou o desconto mudou). Toque em \"Confirmar no celular\" de novo. Nada foi cobrado.";
+/** A mesma confirmação já foi usada em outro pedido (uso único). */
+export const CONFIRMACAO_JA_USADA = "Esta confirmação do celular já foi usada. Toque em \"Confirmar no celular\" de novo. Nada foi cobrado.";
+/** Prêmio no pedido sem a confirmação no celular. */
+export const CONFIRME_A_TROCA_NO_CELULAR = "Para trocar pontos, confirme no seu celular (ou tire o prêmio do pedido).";
+/** Prêmio no pedido sem a conta do Clube conectada (ou em serviço, ou o Clube desligado). */
+export const TROCA_SEM_CONTA_NO_TOTEM = "Para trocar pontos, conecte a sua conta do Clube pelo \"Tenho o app\".";
+/** O desconto deixou de valer no meio do caminho (a chave do funcionário, a regra do Clube, o horário). */
+export const DESCONTO_NAO_VALE_NO_TOTEM = "O desconto da sua conta não vale agora. Confira o pedido e tente de novo. Nada foi cobrado.";
+/** O saldo não cobre a troca (no "Confirmar" ou no "Pagar"). */
+export const PONTOS_NAO_DAO_NO_TOTEM = "Seus pontos não dão para esta troca. Tire um prêmio do pedido. Nada foi cobrado.";
+/** Um prêmio mudou ou saiu (outra versão, desativado, o produto acabou). */
+export const PREMIO_MUDOU_NO_TOTEM = "Um prêmio mudou agora. Confira o pedido e tente de novo. Nada foi cobrado.";

@@ -18,6 +18,7 @@ import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { reais } from "./caixa-comum";
+import { chaveRepetida } from "./caixa-conferencias";
 import {
   FORMAS_DA_QUITACAO_DA_FATURA,
   LINHAS_POR_PAGINA_DA_FATURA,
@@ -304,11 +305,7 @@ export async function quitarFatura(db: Banco, ator: Ator | null, dados: unknown)
   const f = await faturaDaUnidade(db, quem.unidadeId, d.faturaId);
   const hoje = (await agoraNaLoja(db, quem.unidadeId)).data;
   if (d.recebidoEm > hoje) throw new ErroDeRegra("dados_invalidos", "A data do recebimento não pode ser depois de hoje.");
-  const repetida = (await sql<{ fatura_id: number; por: number }>`SELECT fatura_id, por FROM convenio_fatura_quitacao WHERE chave = ${d.chave}`.execute(db)).rows[0];
-  if (repetida) {
-    if (repetida.fatura_id !== d.faturaId || repetida.por !== quem.usuarioId) throw new ErroDeRegra("conflito", "Chave já usada.");
-    return montarExtrato(db, quem, f.convenio_id, f.mes);
-  }
+  if (await chaveRepetida(db, "convenio_fatura_quitacao", d.chave, { por: quem.usuarioId, alvo: d.faturaId })) return montarExtrato(db, quem, f.convenio_id, f.mes);
   await db.transaction().execute(async (trx) => {
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`convenio_fatura:${f.convenio_id}`}))`.execute(trx);
     if ((await sql`SELECT 1 FROM convenio_fatura_quitacao WHERE chave = ${d.chave}`.execute(trx)).rows.length) return;

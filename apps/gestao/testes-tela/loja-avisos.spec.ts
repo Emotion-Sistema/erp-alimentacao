@@ -1,6 +1,4 @@
 import { createECDH, randomBytes } from "node:crypto";
-import { execFileSync } from "node:child_process";
-import { join } from "node:path";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import {
   AVISO_SEM_LIGACAO,
@@ -12,8 +10,10 @@ import {
   AVISOS_PARADOS,
   ETIQUETA_SEM_LIGACAO,
 } from "../../../packages/dominio/src/loja-avisos-comum";
-import { BANCO, CODIGO_DO_SIMULADOR, URL_LOJA } from "./playwright.config";
+import { CODIGO_DO_SIMULADOR, URL_LOJA } from "./playwright.config";
+import { lerDados } from "./rodar-dados";
 import { abrirLojaParaOTeste, consultar, sql, voltarHorarioDaLoja } from "./ajudas";
+import { perguntarDeNovo } from "./perguntar-de-novo";
 
 /**
  * Avisos no celular (E28 parte 3, decisão 0071) na página do link do pedido, no navegador de verdade (Chromium):
@@ -158,12 +158,7 @@ async function prepararNavegador(context: BrowserContext, aparelho: Aparelho | n
 
 /** Uma volta do worker dos avisos (de verdade), com o servidor de push falso. O que chegou ao aparelho. */
 function voltaDoWorker(aparelho: Aparelho): { recebidos: { conteudo: Record<string, unknown>; vapidOk: boolean }[]; erros: string[] } {
-  const saida = execFileSync("pnpm", ["exec", "tsx", "apps/gestao/testes-tela/loja-avisos-dados.ts"], {
-    cwd: join(import.meta.dirname, "..", "..", ".."),
-    env: { ...process.env, DATABASE_URL: BANCO, AVISO_APARELHO: JSON.stringify({ endpoint: aparelho.endpoint, privada: aparelho.privada, auth: aparelho.auth }) },
-    encoding: "utf8",
-  });
-  return JSON.parse(saida.trim().split("\n").at(-1)!) as ReturnType<typeof voltaDoWorker>;
+  return lerDados("loja-avisos-dados.ts", [], { AVISO_APARELHO: JSON.stringify({ endpoint: aparelho.endpoint, privada: aparelho.privada, auth: aparelho.auth }) });
 }
 const inscricaoDoBanco = (endpoint: string) =>
   consultar(`SELECT coalesce(f.motivo, 'ativa') || '|' || (i.endpoint IS NULL) FROM loja_aviso_inscricao i LEFT JOIN loja_aviso_inscricao_fim f ON f.inscricao_id = i.id
@@ -237,10 +232,10 @@ test("abrir a página não pede permissão; o navegador nega: a mensagem certa e
   const cartao = page.getByTestId("avisos-no-celular");
   await expect(cartao).toBeVisible();
   await expect(page.getByTestId("avisar-no-celular")).toBeEnabled();
-  // A página leu de novo várias vezes (o Pix pergunta a cada 3 s) e recarregou: nenhuma pergunta de permissão.
+  // A página recarregou e leu de novo (como faz a cada 3 s): nenhuma pergunta de permissão.
   await page.reload();
   await expect(cartao).toBeVisible();
-  await page.waitForTimeout(3500);
+  await perguntarDeNovo(page, `/api/loja/pedido/${segredo}`);
   expect(await page.evaluate(() => (window as unknown as { __perguntas: number }).__perguntas)).toBe(0);
   expect(await page.evaluate(() => Notification.permission)).not.toBe("granted");
   // O toque: o navegador (sem permissão dada neste perfil) nega.

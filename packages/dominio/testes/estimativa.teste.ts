@@ -16,7 +16,6 @@ import {
   contaDoPedido,
   definirCapacidadeDoTurno,
   enviarRodada,
-  ErroDeRegra,
   escolherComoReceber,
   escolherTelaDaEstacao,
   estimativasDoPedido,
@@ -42,7 +41,8 @@ import {
   type Ator,
 } from "../src/index";
 import { entrarNaEstacao, sairDaEstacao } from "../src/estacao";
-import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
+import { erroDe } from "./ajudas";
+import { atorDoCargo, bancoDeTeste, ninguemNosTablets, prepararDados } from "./apoio";
 
 let db: Banco;
 let gerente: Ator;
@@ -73,8 +73,7 @@ beforeAll(async () => {
   coz = (await atorDoCargo(db, "cozinheira")).usuarioId;
   // Decisão 0065: com alguém nos tablets da loja, a capacidade passa a ser quem entrou. Estes testes conferem a conta com
   // a capacidade cadastrada (a reserva): começam sem ninguém nos tablets desta loja (outro arquivo pode ter deixado alguém).
-  await sql`UPDATE estacao_presenca SET saiu_em = now(), motivo_saida = 'saiu', ativa_desde = NULL
-    WHERE saiu_em IS NULL AND estacao_id IN (SELECT id FROM estacao WHERE unidade_id = ${unidadeId})`.execute(db);
+  await ninguemNosTablets(db, unidadeId);
 });
 
 /**
@@ -92,16 +91,6 @@ async function comCozinheiraNaGeral<T>(fn: () => Promise<T>): Promise<T> {
 afterAll(async () => {
   await db.destroy();
 });
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 /** Um cenário próprio: chapa (cozinha, 2 ao mesmo tempo), cafeteria (1), hambúrguer 10 min, fritas 6, café 3. */
 async function cenario(capacidadeChapa = 2) {

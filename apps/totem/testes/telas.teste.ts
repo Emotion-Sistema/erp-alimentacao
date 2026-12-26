@@ -42,8 +42,11 @@ describe("o app do totem: telas só de tela, rotas só pelo servidor do totem", 
     const fonte = readFileSync(join(APP, "servidor", "rotas.ts"), "utf8");
     expect(fonte).toMatch(/async function doTotem[^]*?exigirTotem\(/);
     const funcoes = [...fonte.matchAll(/export async function (\w+)\(req: Request[^)]*\): Promise<Response> \{([^]*?)\n\}/g)];
-    // A conta do app (PR T3b; ligadas na parte 2a): conta, contaConfirmar, contaQr e contaSair.
-    expect(funcoes.map((f) => f[1]).sort()).toEqual(["cancelar", "cardapio", "conta", "contaConfirmar", "contaQr", "contaSair", "pagamento", "pagar", "parear", "procurar", "revisar"]);
+    // A conta do app (PR T3b; ligadas na parte 2a): conta, contaConfirmar, contaQr e contaSair; a confirmação no celular (parte 2b):
+    // contaConfirmacao e contaConfirmacaoSituacao.
+    expect(funcoes.map((f) => f[1]).sort()).toEqual([
+      "cancelar", "cardapio", "conta", "contaConfirmacao", "contaConfirmacaoSituacao", "contaConfirmar", "contaQr", "contaSair", "pagamento", "pagar", "parear", "procurar", "revisar",
+    ]);
     for (const [, nome, corpo] of funcoes) {
       if (nome === "parear") continue;
       // O totem do cookie vem antes de qualquer leitura do corpo ou do banco.

@@ -13,7 +13,6 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
-  ErroDeRegra,
   SENHA_DE_TESTE,
   abrirCaixa,
   abrirPedido,
@@ -42,6 +41,7 @@ import {
   type PainelDeHoje,
 } from "../src/index";
 import { turnosDoDiaTodo } from "../src/semente";
+import { erroDe } from "./ajudas";
 import { abrirSempre, atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -74,16 +74,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await db.destroy();
 });
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 /** Uma loja só deste teste, aberta o dia todo e com turnos o dia todo. */
 async function loja(): Promise<number> {
@@ -289,9 +279,18 @@ describe("caminho real: abrir, lançar, enviar e a cozinha", () => {
     // A cozinha marca Pronto 9 minutos depois do envio (gravado como o tablet grava).
     const estacao = await cadastrarEstacao(db, na(socioGerente, u), { nome: nome("Tablet P") });
     const coz = (await atorDoCargo(db, "cozinheira")).usuarioId;
-    await sql`INSERT INTO producao_item_evento (ticket_item_id, situacao, por, estacao_id, em)
-      SELECT ti.id, 'pronto', ${coz}, ${estacao.id}, r.enviada_em + interval '9 minutes'
-      FROM producao_ticket_item ti JOIN producao_ticket t ON t.id = ti.ticket_id JOIN pedido_rodada r ON r.id = t.rodada_id WHERE r.id = ${rodadaId}`.execute(db);
+    const marcarPronto = async (minutos: number) =>
+      (
+        await sql<{ id: string }>`INSERT INTO producao_item_evento (ticket_item_id, situacao, por, estacao_id, em)
+          SELECT ti.id, 'pronto', ${coz}, ${estacao.id}, r.enviada_em + make_interval(mins => ${minutos})
+          FROM producao_ticket_item ti JOIN producao_ticket t ON t.id = ti.ticket_id JOIN pedido_rodada r ON r.id = t.rodada_id WHERE r.id = ${rodadaId} RETURNING id::text`.execute(db)
+      ).rows[0]!.id;
+    // Um Pronto aos 3 minutos, desfeito em seguida, não conta.
+    const engano = await marcarPronto(3);
+    await sql`INSERT INTO producao_item_evento (ticket_item_id, situacao, desfaz, por, estacao_id)
+      SELECT ticket_item_id, 'desfeito', id, por, estacao_id FROM producao_item_evento WHERE id = ${engano}::bigint`.execute(db);
+    expect((await painelDeHoje(db, na(gerente, u))).preparo).toMatchObject({ atual: null, medidos: 0 });
+    await marcarPronto(9);
     const pronto = await painelDeHoje(db, na(gerente, u));
     expect(pronto.preparo).toMatchObject({ atual: 540, medidos: 1 });
   });

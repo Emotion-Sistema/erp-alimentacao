@@ -1,7 +1,7 @@
 /**
  * Fotografia do que o envio à cozinha grava linha por linha: o detalhamento do consumo (`pedido_item_consumo`) e os itens do
  * ticket (`producao_ticket_item`). Linhas, ordem dos ids, fração exata, motivo e "sem baixa", e a ordem em relação à outbox
- * (RC-01: uma baixa só, na mesma transação; o evento do ticket depois dos itens dele). Contra PostgreSQL real, dados fictícios.
+ * (RC-01: uma baixa só, na mesma transação; o evento do ticket depois dos itens dele; desde o PR 4 do plano G3, tudo antes da baixa). Contra PostgreSQL real, dados fictícios.
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -197,7 +197,7 @@ describe("o que o envio à cozinha grava (fotografia)", () => {
     expect((await sql<{ tipo: string }>`SELECT tipo FROM outbox_evento WHERE dados->>'rodadaId' = ${String(rodadaId)} ORDER BY id`.execute(db)).rows).toEqual([{ tipo: "pedido.rodada_enviada" }]);
   });
 
-  it("a ordem na transação: baixa, detalhamento, e em cada ticket os itens antes do evento da outbox; por fim o da rodada", async () => {
+  it("a ordem na transação: detalhamento, em cada ticket os itens antes do evento da outbox, a baixa (com a trava do estoque) e por fim o da rodada", async () => {
     const x = await rodadaCompleta();
     const passos = await db.transaction().execute(async (trx) => {
       await sql`CREATE TEMP TABLE passos_do_envio (n serial, tabela text, ref text) ON COMMIT DROP`.execute(trx);
@@ -215,13 +215,15 @@ describe("o que o envio à cozinha grava (fotografia)", () => {
       return { lidos, tickets: r.tickets.map((t) => t.ticketId) };
     });
     const [t1, t2] = passos.tickets;
+    // Plano G3, PR 4 (decisão 0027, "trava do estoque mais curta"): o que não depende da baixa vem ANTES dela, na mesma
+    // transação; a baixa (o movimento, logo depois da trava do estoque) fica perto do fim, e a linha do item presa menos tempo.
     expect(passos.lidos).toEqual([
-      "estoque_movimento",
       ...x.consumo.map(() => "pedido_item_consumo"),
       ...[1, 2, 3].map(() => `producao_ticket_item ${t1}`),
       `outbox_evento producao.ticket_criado ${t1}`,
       ...[1, 2].map(() => `producao_ticket_item ${t2}`),
       `outbox_evento producao.ticket_criado ${t2}`,
+      "estoque_movimento",
       `outbox_evento pedido.rodada_enviada ${x.rodadaId}`,
     ]);
   });

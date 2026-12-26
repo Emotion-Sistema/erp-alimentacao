@@ -65,7 +65,9 @@ números reais (pico do almoço, pedidos por minuto, delivery da noite), troque 
   (pareamento, cardápio, Pagar com Pix simulado, senha do dia) e suba o app do totem na :3583 no `rodar.sh`.
 - **(f) Disputa:** o insumo escasso recebe N unidades (metade em uso, metade guardada) e 3N pedidos do produto dele saem
   ao mesmo tempo pelo atendente, pelo celular da mesa e pela loja online. No máximo N vão para a cozinha; o resto recebe
-  409 (nunca 500) e nada fica negativo. As comandas da disputa são fechadas no fim.
+  409 (nunca 500) e nada fica negativo. As comandas da disputa são fechadas no fim. O "Enviar" recusado com "Toque em
+  Enviar de novo" (motivo `estoque_ocupado`, a espera máxima da trava do estoque, plano G3 PR 3; ou `fila_do_envio`, PR 2)
+  é tocado de novo, até 5 vezes com 300 ms entre os toques, como a pessoa faria; o relatório conta os toques de novo.
 
 ## O que é medido
 

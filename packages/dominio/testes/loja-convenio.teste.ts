@@ -15,6 +15,7 @@ import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
   abrirPedido,
   aplicarConvenio,
+  entregarOutbox,
   enviarRodada,
   lancarItem,
   cancelarPedidoOnlinePago,
@@ -41,6 +42,7 @@ import {
   ProvedorPixSimulado,
   registrarEntrada,
   revisarPedidoOnline,
+  salvarBairroDaLojaOnline,
   salvarCategoria,
   salvarConfigDaLojaOnline,
   salvarConvenio,
@@ -58,8 +60,10 @@ import {
   type ProvedorCartao,
   type ProvedorPix,
 } from "../src/index";
+import { cpfFicticio } from "../src/matricula-comum";
 import { reservadoAtivo } from "../src/estoque-reserva-saldo";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, conferenciaDoWorker, bancoDeTeste, prepararDados, TODA_A_FILA } from "./apoio";
+import { erroDe } from "./ajudas";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, conferenciaDoWorker, bancoDeTeste, prepararDados, TODA_A_FILA, telefoneDeTeste } from "./apoio";
 import { anotarConvenios } from "./apoio-convenios";
 
 /** Desliga os convênios que o teste criou (apoio-convenios). */
@@ -87,19 +91,8 @@ const s = randomUUID().slice(0, 6).replace(/[^a-z0-9]/g, "x");
 let n = 0;
 const nome = (b: string) => `${b} ${s} ${++n}`;
 const REGRAS = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, limitePorFaixa: null, faixaMinutos: 30, prazoExtraMin: 0 };
-const telefone = () => `329${String(10_000_000 + Math.floor(Math.random() * 89_999_999)).slice(0, 8)}`;
 const token = (r: "A" | "R") => `SIMTOK${r}${randomBytes(12).toString("hex")}`;
 /** CPF válido sorteado (o banco de teste é dividido com outros arquivos). */
-function cpfSorteado(): string {
-  const d = Array.from({ length: 9 }, () => Math.floor(Math.random() * 10));
-  if (new Set(d).size === 1) d[0] = (d[0]! + 1) % 10;
-  for (const tamanho of [9, 10]) {
-    const soma = d.slice(0, tamanho).reduce((t, x, i) => t + x * (tamanho + 1 - i), 0);
-    const resto = (soma * 10) % 11;
-    d.push(resto === 10 ? 0 : resto);
-  }
-  return d.join("");
-}
 
 beforeAll(async () => {
   db = bancoDeTeste();
@@ -135,16 +128,6 @@ afterAll(async () => {
   await db.destroy();
 });
 
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
-
 /** Um prato de almoço (R$ 25,00, gasta 1 g de carne) e um suco (R$ 10,00, bebidas, sem ficha). */
 async function cardapio(emUso = "100") {
   const carne = (await salvarIngrediente(db, socio, { nome: nome("Carne"), unidadeBase: "g", area: "cozinha" })).id;
@@ -163,7 +146,7 @@ async function saldos(b: { carne: number; item: number }) {
 
 /** Um convênio da empresa (20% no almoço, a empresa paga, delivery) e uma conta da loja ligada a ele, APROVADA. */
 async function convenioComConta(mudar: Record<string, unknown> = {}) {
-  const cpf = cpfSorteado();
+  const cpf = cpfFicticio();
   const regras = {
     empresa: nome("Empresa Conv"),
     cnpj: null,
@@ -189,7 +172,7 @@ async function convenioComConta(mudar: Record<string, unknown> = {}) {
   const pessoaId = (await sql<{ id: number }>`SELECT id FROM convenio_pessoa WHERE convenio_id = ${convenioId}`.execute(db)).rows[0]!.id;
   const email = `conv.${s}.${++n}@exemplo.com`;
   const { codigoDeTeste } = await pedirCodigoDeEntrada(db, { email }, enviadorSimulado);
-  const r = await entrarComCodigo(db, { email, codigo: codigoDeTeste, cadastro: { nome: "Cliente Convênio", telefone: telefone(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
+  const r = await entrarComCodigo(db, { email, codigo: codigoDeTeste, cadastro: { nome: "Cliente Convênio", telefone: telefoneDeTeste(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
   if (!r.entrou) throw new Error("não entrou");
   const contaId = (await contaDaSessao(db, r.segredo))!.contaId;
   await ligarContaAoConvenio(db, r.segredo, { cpf });
@@ -338,6 +321,107 @@ describe("convênio no pedido online (decisão 0047 no delivery; decisão 0059)"
     const rev = await revisarPedidoOnline(db, { chave: `rev-${randomUUID()}`, receber: "retirada", itens: [{ produtoId: b.prato, quantidade: 1 }] }, { contaId: soSalao.contaId, pagamentoNoAmbiente: true });
     expect(rev).toMatchObject({ descontoCentavos: 0, faturaEmpresaCentavos: 0 });
     expect(rev.avisos.join(" ")).toMatch(/não vale em delivery/);
+  });
+});
+
+describe("a senha do dia no pedido pago inteiro pela empresa (decisão 0066, H133; migração 0147)", () => {
+  /** O contador de hoje da unidade do pedido (no fuso dela). */
+  const contadorDeHoje = async (pedidoId: number) =>
+    (
+      await sql<{ ultima: number | null }>`SELECT (SELECT c.ultima FROM pedido_senha_dia c WHERE c.unidade_id = u.id AND c.dia = (now() AT TIME ZONE u.fuso_horario)::date) AS ultima
+        FROM pedido p JOIN unidade u ON u.id = p.unidade_id WHERE p.id = ${pedidoId}`.execute(db)
+    ).rows[0]!.ultima ?? 0;
+  const senhasDe = async (pedidoId: number) => (await sql<{ numero: number }>`SELECT numero FROM pedido_senha WHERE pedido_id = ${pedidoId}`.execute(db)).rows.map((x) => x.numero);
+  const texto = (n: number) => (n < 1000 ? String(n).padStart(3, "0") : String(n));
+  /** Sem nenhum provedor chamado: um Pix que explode se for usado. */
+  const semUso = () => ({ ...pix, nome: pix.nome, simulacao: true, criarCobranca: () => Promise.reject(new Error("não devia cobrar")) }) as unknown as ProvedorPix;
+
+  it("retirada: uma senha na liberação no próprio Pagar (a seguinte do contador); Pagar repetido, outro 'quitada' e a outbox não dão outra", async () => {
+    const b = await cardapio("10");
+    const c = await convenioComConta();
+    await c.aprovar();
+    // O número de antes, na unidade da loja online.
+    const unidade = (await sql<{ id: number }>`SELECT id FROM site_unidade LIMIT 1`.execute(db)).rows[0]!.id;
+    const antes = (
+      await sql<{ ultima: number | null }>`SELECT (SELECT c.ultima FROM pedido_senha_dia c WHERE c.unidade_id = u.id AND c.dia = (now() AT TIME ZONE u.fuso_horario)::date) AS ultima
+        FROM unidade u WHERE u.id = ${unidade}`.execute(db)
+    ).rows[0]!.ultima ?? 0;
+    const pedir = corpo([{ produtoId: b.prato, quantidade: 2 }], 4000, 0);
+    const r = await pagar(c, pedir, semUso());
+    const x = await doCarrinho(pedir.chave);
+    expect(x).toMatchObject({ pagamento: null, fatura: 4000 });
+    expect(await senhasDe(x.pedido)).toEqual([antes + 1]);
+    expect(await contadorDeHoje(x.pedido)).toBe(antes + 1);
+    // A resposta do Pagar e o Acompanhe (papel da loja) mostram a senha.
+    expect(r.pedido).toMatchObject({ situacao: "na_fatura", senha: texto(antes + 1) });
+    expect(await verPedidoOnline(loja, r.acompanhar)).toMatchObject({ situacao: "na_fatura", senha: texto(antes + 1) });
+    // O Pagar repetido (clique duplo), a conta reaberta e quitada de novo (outro "quitada") e a outbox: a mesma senha.
+    expect((await pagar(c, pedir, semUso())).pedido).toMatchObject({ senha: texto(antes + 1) });
+    const autor = (await sql<{ id: number }>`SELECT id FROM loja_autor_tecnico()`.execute(db)).rows[0]!.id;
+    await sql`INSERT INTO pedido_conta_evento (pedido_id, tipo, total_centavos, por) VALUES (${x.pedido}, 'reaberta', 4000, ${autor}), (${x.pedido}, 'quitada', 4000, ${autor})`.execute(db);
+    await entregarOutbox(db);
+    expect(await senhasDe(x.pedido)).toEqual([antes + 1]);
+    expect(await contadorDeHoje(x.pedido)).toBe(antes + 1);
+    expect(await efeitos(x.pedido)).toMatchObject({ baixas: 1, tickets: 1, pagos: "fatura_empresa:4000" });
+  });
+
+  it("revisão do PR 575 (L3): o pedido de antes da 0147 não ganha senha, nem reaberto e quitado de novo; pago e cancelado, o Acompanhe não mostra", async () => {
+    const b = await cardapio("10");
+    const c = await convenioComConta();
+    await c.aprovar();
+    // Um pedido "de antes da 0147": a hora em que a 0147 foi aplicada fica no futuro só durante o Pagar (volta no finally).
+    const quando = (await sql<{ em: string }>`SELECT aplicada_em::text AS em FROM migracao_aplicada WHERE versao = '0147'`.execute(db)).rows[0]!.em;
+    const pedir = corpo([{ produtoId: b.prato, quantidade: 2 }], 4000, 0);
+    let x: Awaited<ReturnType<typeof doCarrinho>>;
+    try {
+      await sql`UPDATE migracao_aplicada SET aplicada_em = now() + interval '1 day' WHERE versao = '0147'`.execute(db);
+      expect((await pagar(c, pedir, semUso())).pedido).toMatchObject({ situacao: "na_fatura", senha: null });
+      x = await doCarrinho(pedir.chave);
+    } finally {
+      await sql`UPDATE migracao_aplicada SET aplicada_em = ${quando}::timestamptz WHERE versao = '0147'`.execute(db);
+    }
+    expect(await senhasDe(x.pedido)).toEqual([]);
+    expect(await efeitos(x.pedido)).toMatchObject({ baixas: 1, tickets: 1, pagos: "fatura_empresa:4000" });
+    // Reaberto e quitado de novo, depois da 0147: não é a primeira quitação; nada de senha atrasada.
+    const autor = (await sql<{ id: number }>`SELECT id FROM loja_autor_tecnico()`.execute(db)).rows[0]!.id;
+    await sql`INSERT INTO pedido_conta_evento (pedido_id, tipo, total_centavos, por) VALUES (${x.pedido}, 'reaberta', 4000, ${autor}), (${x.pedido}, 'quitada', 4000, ${autor})`.execute(db);
+    expect(await senhasDe(x.pedido)).toEqual([]);
+    // Um pedido de agora, na fatura e depois cancelado pela gerência: a senha fica no banco, o Acompanhe não mostra mais (L1).
+    const agora = corpo([{ produtoId: b.prato, quantidade: 2 }], 4000, 0);
+    const r = await pagar(c, agora, semUso());
+    const y = await doCarrinho(agora.chave);
+    expect(await senhasDe(y.pedido)).toHaveLength(1);
+    expect(r.pedido.senha).not.toBeNull();
+    await cancelarPedidoOnlinePago(db, gerente, { pedidoId: y.pedido, motivo: "Cliente desistiu pelo telefone", materialServe: true, chave: `canc-${randomUUID()}` }, { pix, cartao });
+    expect(await verPedidoOnline(loja, r.acompanhar)).toMatchObject({ situacao: "cancelado", senha: null });
+    expect(await senhasDe(y.pedido)).toHaveLength(1);
+  });
+
+  it("parte da empresa e o resto no Pix: a senha nasce só na confirmação do provedor, uma vez; a entrega paga inteira pela empresa: nenhuma", async () => {
+    const b = await cardapio("10");
+    const c = await convenioComConta();
+    await c.aprovar();
+    // O prato com 20% da empresa e o suco (fora das categorias do acordo) pago no Pix.
+    const misto = corpo([{ produtoId: b.prato, quantidade: 1 }, { produtoId: b.suco, quantidade: 1 }], 3000, 1000);
+    const r = await pagar(c, misto);
+    const x = await doCarrinho(misto.chave);
+    expect(x.fatura).toBeGreaterThan(0);
+    expect(x.estado).toBe("aguardando");
+    expect(r.pedido.senha).toBeNull();
+    expect(await senhasDe(x.pedido)).toEqual([]);
+    await pagarNoBanco(misto.chave);
+    await pagarNoBanco(misto.chave);
+    expect(await senhasDe(x.pedido)).toHaveLength(1);
+    expect(await verPedidoOnline(loja, r.acompanhar)).toMatchObject({ situacao: "pago", senha: texto((await senhasDe(x.pedido))[0]!) });
+    // Entrega com frete grátis, paga inteira pela empresa: vai para a cozinha no Pagar, sem senha.
+    const nomeDoBairro = nome("Bairro Conv");
+    const bairro = (await salvarBairroDaLojaOnline(db, socio, { nome: nomeDoBairro, taxaCentavos: 0, minutosEntrega: 15 })).bairros.find((y) => y.nome === nomeDoBairro)!.id;
+    const entrega = corpo([{ produtoId: b.prato, quantidade: 2 }], 4000, 0, { receber: "entrega", bairroId: bairro, endereco: { rua: "Rua do Convênio", numero: "5" } });
+    const e = await pagar(c, entrega, semUso());
+    const y = await doCarrinho(entrega.chave);
+    expect(e.pedido).toMatchObject({ situacao: "na_fatura", receber: "entrega", senha: null });
+    expect(await efeitos(y.pedido)).toMatchObject({ baixas: 1, tickets: 1, pagos: "fatura_empresa:4000" });
+    expect(await senhasDe(y.pedido)).toEqual([]);
   });
 });
 
@@ -593,7 +677,7 @@ describe("teto geral do que os pedidos online reservam juntos (sob a trava dos i
     chave: `geral-${randomUUID()}`,
     receber: "retirada",
     itens: [{ produtoId: prato, quantidade }],
-    cliente: { nome: "Cliente Teto Geral", telefone: telefone() },
+    cliente: { nome: "Cliente Teto Geral", telefone: telefoneDeTeste() },
     forma: "pix",
     totalVistoCentavos: 2500 * quantidade,
   });
@@ -653,7 +737,7 @@ describe("gatilhos da parte 3: o banco recusa o atalho", () => {
       chave: `gat-${randomUUID()}`,
       receber: "retirada",
       itens: [{ produtoId: b.prato, quantidade: 1 }],
-      cliente: { nome: "Cliente Gatilho", telefone: telefone() },
+      cliente: { nome: "Cliente Gatilho", telefone: telefoneDeTeste() },
       forma: "pix",
       totalVistoCentavos: 2500,
     };
@@ -772,7 +856,7 @@ describe("gatilhos da parte 3: o banco recusa o atalho", () => {
       chave: `idd-${randomUUID()}`,
       receber: "retirada",
       itens: [{ produtoId: b.prato, quantidade: 1 }],
-      cliente: { nome: "Cliente Identificador", telefone: telefone() },
+      cliente: { nome: "Cliente Identificador", telefone: telefoneDeTeste() },
       forma: "pix",
       totalVistoCentavos: 2500,
     };
@@ -825,7 +909,7 @@ describe("gatilhos da parte 3: o banco recusa o atalho", () => {
       chave: `dev-${randomUUID()}`,
       receber: "retirada",
       itens: [{ produtoId: b.prato, quantidade: 1 }],
-      cliente: { nome: "Cliente Devolução", telefone: telefone() },
+      cliente: { nome: "Cliente Devolução", telefone: telefoneDeTeste() },
       forma: "pix",
       totalVistoCentavos: 2500,
     };

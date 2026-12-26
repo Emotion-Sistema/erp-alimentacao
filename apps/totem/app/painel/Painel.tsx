@@ -4,7 +4,10 @@
  * Painel de retirada (T4, decisão 0066): a TV da loja, deitada (1920 x 1080), com duas colunas: "Preparando" e
  * "Pronto". Cada senha pronta diz o que acontece agora, pelo modo (H3): "Comer aqui", o atendente leva até a mesa (H9);
  * "Levar", retire no caixa (pedido do responsável, 26/12/2026). Nenhuma frase manda o cliente ao balcão.
- * O pedido feito pelo app (loja online) leva o símbolo do app no canto do cartão (H96).
+ * O pedido feito pelo app (loja online) leva o símbolo do app no canto do cartão (H96); o feito com a equipe (atendente ou
+ * caixa), o símbolo do balcão (ideia 28, PR 5b). O do totem não tem símbolo.
+ * Som (ideia 28, PR 5b): um "plim" curto quando senhas passam para "Pronto"; várias juntas na mesma leitura, um som só.
+ * O botão discreto "Ligar som" aparece até o primeiro toque (o navegador não deixa tocar antes) e some depois (`som.ts`).
  * Todas as senhas aparecem (pedido do responsável, 26/12/2026): os cartões de cada coluna se ajustam sozinhos à quantidade,
  * entre o tamanho ideal (máximo) e o mínimo de leitura; no mínimo, o cartão fica enxuto; só no caso extremo há páginas
  * (`ajuste.ts`, H98/H99).
@@ -13,11 +16,12 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { escolherFonteDoPainel } from "../../fonte";
-import type { FilaDoPainel, FonteDoPainel, LugarNaLoja, ModoDeComer, SenhaNoPainel } from "../../fonte/painel";
+import type { FilaDoPainel, FonteDoPainel, LugarNaLoja, ModoDeComer, OrigemDaSenha, SenhaNoPainel } from "../../fonte/painel";
 import { useEscala } from "../escala";
 import { Icone } from "../icones";
 import { ajustarColuna, MOLDES_DO_PREPARO, MOLDES_DO_PRONTO, type Molde, type NivelDoPreparo, type NivelDoPronto } from "./ajuste";
 import { horaCurta, nomeDoLugar, primeiroNomeParaMostrar, useLeituraPeriodica } from "../senha-pronta";
+import { useSomDaTV } from "./som";
 
 /** De quanto em quanto tempo a TV pergunta à fonte. */
 export const LEITURA_DO_PAINEL_MS = 3_000;
@@ -51,6 +55,9 @@ export function PainelDeRetirada() {
   const [relogio, setRelogio] = useState<number | null>(null);
   const escala = useEscala(1920, 1080);
   const anterior = useRef<FilaDoPainel | null>(null);
+  const som = useSomDaTV();
+  const plim = useRef(som.plim);
+  plim.current = som.plim;
 
   // A fonte só existe no navegador (a fictícia lê o endereço da página).
   useEffect(() => {
@@ -66,7 +73,10 @@ export function PainelDeRetirada() {
       const antes = anterior.current;
       // Só anima o que ficou pronto DEPOIS da primeira leitura (ao ligar a TV, nada entra mexendo).
       const jaProntas = new Set(antes?.prontos.map((s) => s.senha) ?? []);
-      setNovas(antes ? new Set(f.prontos.map((s) => s.senha).filter((s) => !jaProntas.has(s))) : new Set());
+      const agoraProntas = antes ? f.prontos.map((s) => s.senha).filter((s) => !jaProntas.has(s)) : [];
+      setNovas(new Set(agoraProntas));
+      // Um "plim" por leitura, por mais senhas que tenham ficado prontas juntas.
+      if (agoraProntas.length > 0) plim.current();
       anterior.current = f;
       setFila(f);
       setSemConexao(false);
@@ -97,6 +107,12 @@ export function PainelDeRetirada() {
             <p className="painel-chamada">Acompanhe a sua senha</p>
           )}
           {fonte?.ficticia && <span className="painel-exemplo">Dados de exemplo</span>}
+          {som.mostrarBotao && (
+            <button type="button" className="painel-ligar-som" onClick={som.ligar}>
+              <Icone nome="som" traco={2.2} />
+              Ligar som
+            </button>
+          )}
           <p className="painel-hora" aria-label="Hora agora">
             {relogio !== null ? horaCurta(relogio) : ""}
           </p>
@@ -230,16 +246,16 @@ export function etiquetaCurta(modo: SenhaNoPainel["modo"], mesa: SenhaNoPainel["
 
 /**
  * Uma senha. Na coluna "Pronto" (`comModo`), com a etiqueta do modo: a longa nos cartões completos e a curta ("M12",
- * "Caixa") no enxuto. No Preparando enxuto, só o número. O leitor de tela ouve sempre tudo (nome, app e modo).
+ * "Caixa") no enxuto. No Preparando enxuto, só o número. O leitor de tela ouve sempre tudo (nome, origem e modo).
  */
 function Senha({ s, nova = false, comModo = false, nivel }: { s: SenhaNoPainel; nova?: boolean; comModo?: boolean; nivel: NivelDoPreparo | NivelDoPronto }) {
   const nome = primeiroNomeParaMostrar(s.primeiroNome);
   const etiqueta = etiquetaDoPronto(s.modo, s.mesa);
-  const doApp = s.origem === "app";
   const compacto = nivel === "compacto";
-  const icone = doApp ? <img className="senha-tv-app" src="/marca/icone-192.png" alt="Pedido pelo app" /> : null;
+  const icone = <SimboloDaOrigem origem={s.origem} />;
   const iconeDoModo = <Icone nome={s.modo === "aqui" ? "aqui" : "levar"} traco={2.4} />;
-  const rotulo = [`Senha ${s.senha}`, nome, doApp ? "pedido pelo app" : null, comModo ? etiqueta : null].filter(Boolean).join(", ");
+  const rotulo = [`Senha ${s.senha}`, nome, ORIGEM_FALADA[s.origem], comModo ? etiqueta : null].filter(Boolean).join(", ");
+  const comSimbolo = s.origem !== "totem";
   return (
     <li
       className={`senha-tv${nova ? " senha-tv--nova" : ""}`}
@@ -248,11 +264,11 @@ function Senha({ s, nova = false, comModo = false, nivel }: { s: SenhaNoPainel; 
       data-origem={s.origem}
       aria-label={rotulo}
     >
-      {/* H96: o símbolo do app, pequeno: no canto do cartão pronto completo; ao lado do nome no Preparando. */}
+      {/* H96: o símbolo da origem, pequeno: no canto do cartão pronto completo; ao lado do nome no Preparando. */}
       {comModo && !compacto && icone}
       <div className="senha-tv-linha">
         <b>{s.senha}</b>
-        {!compacto && (nome || (!comModo && icone)) && (
+        {!compacto && (nome || (!comModo && comSimbolo)) && (
           <span>
             {!comModo && icone}
             {nome}
@@ -275,4 +291,26 @@ function Senha({ s, nova = false, comModo = false, nivel }: { s: SenhaNoPainel; 
       {!comModo && compacto && icone}
     </li>
   );
+}
+
+/** O que o leitor de tela ouve da origem (o totem não tem símbolo nem fala). */
+const ORIGEM_FALADA: Record<OrigemDaSenha, string | null> = {
+  totem: null,
+  app: "pedido pelo app",
+  balcao: "pedido com a equipe",
+};
+
+/**
+ * O símbolo da origem, pequeno: o ícone do app (H96) ou o do balcão (atendente e caixa, o mesmo). O totem não tem.
+ * Os dois levam `senha-tv-origem` (mesmo lugar e tamanho no cartão).
+ */
+function SimboloDaOrigem({ origem }: { origem: OrigemDaSenha }) {
+  if (origem === "app") return <img className="senha-tv-origem senha-tv-app" src="/marca/icone-192.png" alt="Pedido pelo app" />;
+  if (origem === "balcao")
+    return (
+      <span className="senha-tv-origem senha-tv-balcao" role="img" aria-label="Pedido com a equipe">
+        <Icone nome="balcao" traco={2.4} />
+      </span>
+    );
+  return null;
 }

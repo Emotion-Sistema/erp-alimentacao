@@ -18,11 +18,9 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
-import { parteEmCentavos } from "./caixa-comum";
-import { porcentoDoFuncionario } from "./caixa-conta";
 import type { EnviadorDeCodigo } from "./cliente-codigo-envio";
-import { avisoDoClube, clubeDaConta, descontoDoClubeDaConta } from "./clube-membro";
-import { PRESENTE_FICA_GUARDADO, textoDoDescontoDoPresente, type PresenteNoPedido } from "./clube-presentes";
+import { clubeDaConta } from "./clube-membro";
+import type { PresenteNoPedido } from "./clube-presentes";
 import {
   CODIGO_VALE_MINUTOS,
   CODIGOS_ACEITOS,
@@ -39,6 +37,7 @@ import {
   VERSAO_DO_ACEITE,
   type ContaDoCliente,
 } from "./cliente-conta-comum";
+import { entradasDaConta, escolherDescontoDaConta, type ConvenioCandidato } from "./desconto-da-conta";
 import { codigoDoPedidoDeVinculo, convenioNoDeliveryAgora, passaDoLimiteDoConvenio, PEDIDO_DE_VINCULO_VALE_DIAS, pessoasDoConvenioNoDelivery } from "./convenios";
 import { convenioForaDaLojaOnline, descontoDoConvenio, type RegrasDoConvenio } from "./convenios-comum";
 import { ErroDeRegra } from "./erros";
@@ -596,12 +595,8 @@ export type ConvenioNaCompra = {
   faturaCentavos: number;
 };
 
-/** O aviso da revisão quando a conta está ligada a um funcionário, mas o desconto não vale agora (decisão 0062). */
-export const DESCONTO_DE_FUNCIONARIO_NAO_VALE =
-  "O desconto de funcionário não vale agora: o cadastro está sem o desconto ou não está ativo. Fale com a gerência.";
-
-/** O aviso ao membro quando o Clube não entra porque vale o convênio pago pela empresa (H27 da 0072). */
-export const CLUBE_FICA_COM_O_CONVENIO = "Neste pedido vale o convênio da sua empresa: o desconto do Clube não entra junto.";
+// Os avisos da escolha do desconto moram com a regra única (desconto-da-conta.ts, PR T3b parte 2b); continuam exportados daqui.
+export { CLUBE_FICA_COM_O_CONVENIO, DESCONTO_DE_FUNCIONARIO_NAO_VALE } from "./desconto-da-conta";
 
 export type DescontoDaContaDoCliente = {
   tipo: "funcionario" | "convenio" | "clube" | "presente";
@@ -641,19 +636,13 @@ export async function descontoDaConta(
   a: { itens: { indice: number; categoriaId: number; quantidade: number; unitarioCentavos: number }[]; subtotalCentavos: number; taxaCentavos: number },
   opcoes: { convenio: boolean; clube?: boolean; presente?: PresenteNoPedido["candidato"] } = { convenio: true },
 ): Promise<{ desconto: DescontoDaContaDoCliente | null; avisos: string[] }> {
+  // H107 (PR T3b parte 2b): a escolha é a regra única, pura, de desconto-da-conta.ts (a mesma do totem); aqui só as leituras.
+  // Primeiro as entradas (o vínculo de funcionário pela função estreita, que trava a chave para leitura até o fim da transação,
+  // o membro, as regras do Clube e o momento da unidade), depois os convênios (só o online: o limite e as unidades dependem do
+  // banco), cada um com o aviso do que não entrou, na ordem de sempre.
+  const entradas = await entradasDaConta(db, unidadeId, contaId);
   const avisos: string[] = [];
-  const candidatos: DescontoDaContaDoCliente[] = [];
-  const f = (await funcionarioAtivo(db, contaId)).rows[0];
-  if (f) {
-    // Decisão 0062: a chave "Desconto de funcionário" do cadastro decide (com o cadastro ativo e algum cargo vigente). Com
-    // a chave "não", o vínculo continua ligado, mas o desconto não vale (ligar a chave de novo devolve, sem código novo).
-    if (!f.vale) avisos.push(DESCONTO_DE_FUNCIONARIO_NAO_VALE);
-    else {
-      const porcento = await porcentoDoFuncionario(db);
-      const base = a.subtotalCentavos + a.taxaCentavos;
-      candidatos.push({ tipo: "funcionario", texto: `Desconto de funcionário (${porcento}%) sobre os produtos e a entrega`, centavos: Math.min(base, parteEmCentavos(base, porcento)) });
-    }
-  }
+  const candidatos: ConvenioCandidato<ConvenioNaCompra>[] = [];
   const aprovados = (await conveniosAprovados(db, contaId)).rows;
   for (const cv of opcoes.convenio ? aprovados : []) {
     const r = await convenioNoDeliveryAgora(db, unidadeId, cv.convenio_id, cv.pessoa_id);
@@ -677,10 +666,11 @@ export async function descontoDaConta(
         continue;
       }
       candidatos.push({
-        tipo: "convenio",
         texto: `Convênio de empresa (${r.regras.empresa})`,
         centavos,
-        convenio: {
+        // H27 da 0072: vencendo o convênio PAGO PELA EMPRESA, o Clube e o presente não entram (a escolha cuida).
+        pagoPelaEmpresa: r.regras.quemPaga === "empresa",
+        dados: {
           convenioId: cv.convenio_id,
           pessoaId: cv.pessoa_id,
           versaoId: r.versaoId,
@@ -694,40 +684,12 @@ export async function descontoDaConta(
       });
     }
   }
-  // Clube E-MOTION (decisão 0072): o desconto do app do membro ativo, só sobre os produtos que participam, pela versão das
-  // regras que vale agora (gravada no pedido). Terceiro candidato: num empate, vence quem veio antes (H5).
-  // H27 da 0072 (revisão do PR 365, rodada 2): primeiro, funcionário contra convênio, sem o Clube (vale o maior). Se vencer o
-  // convênio PAGO PELA EMPRESA, o Clube não entra (senão a pessoa pagaria tudo online e perderia a parte que a empresa
-  // paga), e o membro vê o aviso. Se vencer o funcionário, ou não houver convênio da empresa, o Clube disputa: vale o maior.
-  const semClube = [...candidatos].sort((x, y) => y.centavos - x.centavos)[0];
-  const venceConvenioDaEmpresa = semClube?.tipo === "convenio" && semClube.convenio?.regras.quemPaga === "empresa";
-  if (opcoes.clube !== false) {
-    const c = await descontoDoClubeDaConta(
-      db,
-      unidadeId,
-      contaId,
-      a.itens.map((i) => ({ categoriaId: i.categoriaId, totalCentavos: i.unitarioCentavos * i.quantidade })),
-    );
-    if (c) {
-      const aviso = avisoDoClube(c.resultado);
-      if (aviso) avisos.push(aviso);
-      if (c.resultado.descontoCentavos > 0) {
-        if (venceConvenioDaEmpresa) avisos.push(CLUBE_FICA_COM_O_CONVENIO);
-        else candidatos.push({ tipo: "clube", texto: c.texto, centavos: c.resultado.descontoCentavos, clube: { versaoId: c.versaoId } });
-      }
-    }
-  }
-  // O presente de desconto do Clube (parte 6a da 0072, H125): quarto candidato, já conferido por `presenteNoPedido` (membro
-  // ativo, retirada, que vale e não foi usado). Não soma com nenhum outro: vale o maior; no empate, os de antes. Como o Clube,
-  // não entra quando vence o convênio pago pela empresa. O que não entrou fica guardado (o uso só nasce no pedido gravado).
-  if (opcoes.presente) {
-    if (venceConvenioDaEmpresa) avisos.push(PRESENTE_FICA_GUARDADO);
-    else candidatos.push({ tipo: "presente", texto: textoDoDescontoDoPresente(opcoes.presente.nome, opcoes.presente.texto), centavos: opcoes.presente.centavos, presente: { presenteId: opcoes.presente.presenteId } });
-  }
-  // Ordenação estável: no empate fica a ordem de entrada (funcionário, convênio, Clube, presente).
-  const desconto = candidatos.sort((x, y) => y.centavos - x.centavos)[0] ?? null;
-  if (opcoes.presente && !venceConvenioDaEmpresa && desconto?.tipo !== "presente") avisos.push(PRESENTE_FICA_GUARDADO);
-  return { desconto: desconto && desconto.centavos > 0 ? desconto : null, avisos };
+  // Vale o maior (funcionário, convênio, Clube e presente; no empate, nessa ordem), com os avisos do que não entrou.
+  return escolherDescontoDaConta<ConvenioNaCompra>(entradas, a, {
+    ...(opcoes.clube !== undefined ? { clube: opcoes.clube } : {}),
+    convenios: { candidatos, avisos },
+    ...(opcoes.presente ? { presente: opcoes.presente } : {}),
+  });
 }
 
 /**

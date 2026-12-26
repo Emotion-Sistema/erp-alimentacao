@@ -9,7 +9,6 @@ import { sql, type Banco } from "@erp/banco";
 import {
   atualizarVitrine,
   catalogoDeAlergenicos,
-  ErroDeRegra,
   marcarAcabou,
   marcarVoltou,
   mudarPrecoNoSite,
@@ -23,6 +22,7 @@ import {
   verPrecosNoSite,
   type Ator,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { abrirSempre, atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -53,16 +53,6 @@ afterAll(async () => {
   await abrirSempre(db);
   await db.destroy();
 });
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 const produto = (extra: Record<string, unknown> = {}) =>
   salvarProduto(db, gerente, { nome: nome("Prato"), categoriaId: catId, precoCentavos: 2350, tipoProducaoId: chapa, tempoPreparoMin: 10, ...extra });

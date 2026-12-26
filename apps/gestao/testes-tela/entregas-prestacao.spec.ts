@@ -1,8 +1,7 @@
-import { execFileSync } from "node:child_process";
-import { join } from "node:path";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { abrirLojaParaOTeste, consultar, entrar, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
-import { BANCO, CODIGO_DO_SIMULADOR, URL_LOJA } from "./playwright.config";
+import { CODIGO_DO_SIMULADOR, URL_LOJA } from "./playwright.config";
+import { rodarDados } from "./rodar-dados";
 
 /**
  * Prestação de contas do motoboy (E29 parte 3, decisão 0073; RC-14), pela tela: o sócio vê a regra nascer "a definir" e
@@ -48,12 +47,7 @@ test.afterAll(() => {
   voltarHorarioDaLoja();
 });
 
-const dados = (...args: string[]) =>
-  execFileSync("pnpm", ["exec", "tsx", "apps/gestao/testes-tela/loja-acompanhar-dados.ts", ...args], {
-    cwd: join(import.meta.dirname, "..", "..", ".."),
-    env: { ...process.env, DATABASE_URL: BANCO },
-    encoding: "utf8",
-  });
+const dados = (...args: string[]) => rodarDados("loja-acompanhar-dados.ts", args);
 
 /** O cliente pede pela loja e paga com o Pix de simulação; a cozinha termina, o atendente leva ao caixa, o motoboy sai e entrega. */
 async function entregaFeita(browser: Browser, nome: string): Promise<number> {
