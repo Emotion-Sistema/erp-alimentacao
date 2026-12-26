@@ -663,14 +663,7 @@ export async function enviarRodadaNaTrx(
         throw e;
       }
     }
-    for (const l of linhas) {
-      const ref = l.ref;
-      await sql`
-        INSERT INTO pedido_item_consumo (pedido_item_id, produto_id, adicional_id, ficha_id, ficha_versao_id, ingrediente_id, preparo_id, area, quantidade, exata, sem_baixa, motivo)
-        VALUES (${l.pedidoItemId}, ${l.produtoId}, ${l.adicionalId}, ${l.fichaId}, ${l.versaoId}, ${ref?.ingredienteId ?? null}, ${ref?.preparoId ?? null},
-                ${ref ? (ref.area ?? areaPadrao.get(chaveDaRef(ref))!) : null},
-                ${l.f ? l.f.texto(4) : null}, ${l.f ? `${l.f.n}/${l.f.d}` : null}, ${l.semBaixa}, ${l.motivo})`.execute(trx);
-    }
+    await gravarConsumo(trx, linhas, areaPadrao);
 
     // A reserva vira a baixa (na mesma transação): o livre para venda não cai de novo.
     if (reserva)
@@ -697,8 +690,12 @@ export async function enviarRodadaNaTrx(
     }
     for (const [tipoId, lista] of [...porTipo.entries()].sort((a, b) => a[0] - b[0])) {
       const t = (await sql<{ id: number }>`INSERT INTO producao_ticket (rodada_id, tipo_producao_id) VALUES (${rodada.id}, ${tipoId}) RETURNING id`.execute(trx)).rows[0]!;
-      for (const it of lista)
-        await sql`INSERT INTO producao_ticket_item (ticket_id, pedido_item_id, produto_id, quantidade, descricao) VALUES (${t.id}, ${it.pedidoItemId}, ${it.produtoId}, ${it.quantidade}, ${it.descricao})`.execute(trx);
+      // Num comando só, na ordem da lista (o id segue o ordinal). A lista nunca é vazia: o tipo só entra no mapa com um item.
+      await sql`
+        INSERT INTO producao_ticket_item (ticket_id, pedido_item_id, produto_id, quantidade, descricao)
+        SELECT ${t.id}::int, x.pedido_item_id, x.produto_id, x.quantidade, x.descricao
+        FROM unnest(${lista.map((it) => it.pedidoItemId)}::int[], ${lista.map((it) => it.produtoId)}::int[], ${lista.map((it) => it.quantidade)}::int[], ${lista.map((it) => it.descricao)}::text[])
+          WITH ORDINALITY AS x(pedido_item_id, produto_id, quantidade, descricao, ordem) ORDER BY x.ordem`.execute(trx);
       await sql`
         INSERT INTO outbox_evento (tipo, agregado, agregado_id, dados)
         VALUES ('producao.ticket_criado', 'producao_ticket', ${String(t.id)}, ${JSON.stringify({ ticketId: t.id, rodadaId: rodada.id, pedidoId: p.id, tipoProducaoId: tipoId })}::jsonb)`.execute(trx);
@@ -755,6 +752,27 @@ export async function enviarRodadaNaTrx(
 }
 
 type LinhaDeConsumo = { pedidoItemId: number; produtoId: number; adicionalId: number | null; fichaId: number | null; versaoId: number | null; ref: ItemDoConsumo | null; f: Fracao | null; semBaixa: "sem_ficha" | "ficha_pendente" | null; motivo: string | null };
+
+/**
+ * Grava o detalhamento do consumo num comando só, na ordem das linhas (o id segue o ordinal), na transação do envio. Os gatilhos
+ * e as conferências do banco continuam por linha: uma linha recusada desfaz o envio inteiro.
+ */
+async function gravarConsumo(trx: Banco, linhas: LinhaDeConsumo[], areaPadrao: Map<string, AreaEstoque>): Promise<void> {
+  if (!linhas.length) return;
+  const coluna = <T>(valor: (l: LinhaDeConsumo) => T) => linhas.map(valor);
+  await sql`
+    INSERT INTO pedido_item_consumo (pedido_item_id, produto_id, adicional_id, ficha_id, ficha_versao_id, ingrediente_id, preparo_id, area, quantidade, exata, sem_baixa, motivo)
+    SELECT x.pedido_item_id, x.produto_id, x.adicional_id, x.ficha_id, x.ficha_versao_id, x.ingrediente_id, x.preparo_id, x.area, x.quantidade, x.exata, x.sem_baixa, x.motivo
+    FROM unnest(
+      ${coluna((l) => l.pedidoItemId)}::int[], ${coluna((l) => l.produtoId)}::int[], ${coluna((l) => l.adicionalId)}::int[],
+      ${coluna((l) => l.fichaId)}::int[], ${coluna((l) => l.versaoId)}::int[],
+      ${coluna((l) => l.ref?.ingredienteId ?? null)}::int[], ${coluna((l) => l.ref?.preparoId ?? null)}::int[],
+      ${coluna((l) => (l.ref ? (l.ref.area ?? areaPadrao.get(chaveDaRef(l.ref))!) : null))}::text[],
+      ${coluna((l) => (l.f ? l.f.texto(4) : null))}::numeric[], ${coluna((l) => (l.f ? `${l.f.n}/${l.f.d}` : null))}::text[],
+      ${coluna((l) => l.semBaixa)}::text[], ${coluna((l) => l.motivo)}::text[]
+    ) WITH ORDINALITY AS x(pedido_item_id, produto_id, adicional_id, ficha_id, ficha_versao_id, ingrediente_id, preparo_id, area, quantidade, exata, sem_baixa, motivo, ordem)
+    ORDER BY x.ordem`.execute(trx);
+}
 
 /**
  * O que a rodada vai consumir (o mesmo para enviar e para reservar): preço relido no servidor (gravado
