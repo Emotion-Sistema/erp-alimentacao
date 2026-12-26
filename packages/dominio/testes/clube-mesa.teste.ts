@@ -85,7 +85,7 @@ import {
   VERSAO_DO_ACEITE_DO_CLUBE,
   type Ator,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, comNotaFiscal, complementoDeTeste, dadosPessoaisNaResposta, descontoDaNotaFecha, notaEnviadaDoPedido, prepararDados, telefoneDeTeste } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoTotem, comNotaFiscal, complementoDeTeste, dadosPessoaisNaResposta, descontoDaNotaFecha, notaEnviadaDoPedido, prepararDados, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -1137,6 +1137,30 @@ describe("os papéis: ninguém grava o Clube da mesa direto", () => {
     expect((await erroDe(sql`UPDATE pedido_item_clube SET desconto_pb = 5000`.execute(db))).message).toMatch(/não pode|recusad|alterad/i);
     expect((await erroDe(sql`UPDATE mesa_sessao_clube SET conta_id = conta_id`.execute(db))).message).toMatch(/não pode|recusad|alterad/i);
     expect((await erroDe(sql`UPDATE mesa_sessao_clube_pontos SET ganha_pontos = true`.execute(db))).message).toMatch(/não pode|recusad|alterad/i);
+  });
+});
+
+describe("revisão do PR 567, B1: o papel do totem não grava troca de pontos numa comanda (só no pedido do próprio totem)", () => {
+  it("erp_totem gravando clube_resgate_item no item do membro ligado pelo app na mesa: recusado; nada muda na conta nem no saldo", async () => {
+    const totemDb = await bancoDoTotem(db);
+    try {
+      const { codigo, pedidoId } = await mesaAberta(MESAS[1]!, { servico: 0 });
+      const ana = await membro();
+      await darPontos(ana.contaId, 100);
+      const a = await celular(codigo, "Ana", ana);
+      await marcar(codigo, a, suco);
+      const item = (await sql<{ id: number }>`SELECT i.id FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id WHERE r.pedido_id = ${pedidoId} AND i.produto_id = ${suco}`.execute(db)).rows[0]!.id;
+      const versao = (await sql<{ id: number }>`SELECT clube_premio_vigente(${premioSuco}) AS id`.execute(db)).rows[0]!.id;
+      const antes = await saldo(ana.contaId);
+      const r = await erroDe(
+        sql`INSERT INTO clube_resgate_item (pedido_item_id, pedido_id, premio_id, premio_versao_id, pontos, valor_centavos) VALUES (${item}, ${pedidoId}, ${premioSuco}, ${versao}, 40, 1000)`.execute(totemDb),
+      );
+      expect(r.message).toMatch(/só grava troca de pontos no pedido do próprio totem/);
+      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM clube_resgate_item WHERE pedido_id = ${pedidoId}`.execute(db)).rows[0]!.n).toBe(0);
+      expect(await saldo(ana.contaId)).toBe(antes);
+    } finally {
+      await totemDb.destroy();
+    }
   });
 });
 

@@ -79,8 +79,8 @@
 histórico. Em homologação ou produção não se roda; voltar atrás lá é uma migração nova que desliga o uso, sem apagar
 nada (skill `migracao-segura`).
 
-## Adendo (28/12/2026): o contador externo não vai ao site (migração 0142)
-Pergunta na página de andamento: o contador aparece na página "Equipe" do site? Resposta do responsável (28/12/2026):
+## Adendo (26/12/2026): o contador externo não vai ao site (migração 0142)
+Pergunta na página de andamento: o contador aparece na página "Equipe" do site? Resposta do responsável (26/12/2026):
 **"Tirar".** O contador é de uma empresa terceirizada contratada, não é funcionário (decisão 0041, item 9).
 - **No site:** a visão `equipe_no_site` (a base de `vitrine_equipe` e `vitrine_equipe_foto`) deixa de fora quem tem o cargo de
   contador valendo, em qualquer unidade, com ou sem outro cargo (dado antigo). O cartão e a foto saem juntos. O site guarda a

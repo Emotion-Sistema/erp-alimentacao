@@ -13,8 +13,8 @@
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
 import { AjudaRecolhida, AreaDeTexto, BotaoExemplos, Grupo, OpcaoDoGrupo, Selecao } from "../Campo";
-import { AvisoComDesfazer, type AvisoRapido } from "../cadastros/embalagens/AvisoComDesfazer";
-import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
+import { AvisoComDesfazer, type AvisoRapido } from "../pecas/AvisoComDesfazer";
+import { JanelaModal, usarPedirFechar } from "../pecas/JanelaModal";
 import { chamar } from "../chamar";
 import { formatarDataHora } from "../formatar";
 import {
@@ -37,6 +37,7 @@ import {
   validadorDePreferencias,
   type ColunaDaLista,
   type PreferenciasDaLista,
+  colunasDaLista,
 } from "../lista-padrao";
 
 type Situacao = "nao_recebeu" | "novo" | "visto" | "resolvido";
@@ -145,8 +146,7 @@ export function Comunicados({ cargos, usuarioId }: { cargos: { valor: string; te
     { id: "quando", titulo: "Quando", celula: (c) => <span className="lp-numero">{formatarDataHora(c.criadoEm)}</span>, ordenar: (c) => c.criadoEm },
     { id: "leitura", titulo: "Leitura", celula: (c) => <Leitura c={c} />, ordenar: (c) => (c.total ? c.confirmaram / c.total : 1) },
   ];
-  const escondidas = new Set(prefs.escondidas);
-  const colunas = todasAsColunas.filter((c) => c.fixa || !escondidas.has(c.id));
+  const { colunas, botaoColunas } = colunasDaLista(todasAsColunas, prefs, setPrefs);
   const linhas = ordenarLinhas(naAba, todasAsColunas, prefs.ordem);
   const propsDaLinha = () => ({ "data-testid": "comunicado-enviado" });
 
@@ -185,10 +185,7 @@ export function Comunicados({ cargos, usuarioId }: { cargos: { valor: string; te
           <BarraDaLista
             direita={
               !celular && (
-                <BotaoColunas
-                  colunas={todasAsColunas.map((c) => ({ id: c.id, titulo: c.titulo, visivel: c.fixa || !escondidas.has(c.id), fixa: c.fixa }))}
-                  aoMudar={(id, visivel) => setPrefs({ ...prefs, escondidas: visivel ? prefs.escondidas.filter((x) => x !== id) : [...prefs.escondidas, id] })}
-                />
+                <BotaoColunas {...botaoColunas} />
               )
             }
           >

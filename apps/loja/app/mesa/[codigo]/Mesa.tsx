@@ -13,12 +13,13 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MesaPublica } from "@erp/dominio";
-import { precoDaEscolha, vendavel, type EscolhaNaTela, type ItemDoCardapioNaMesa } from "@erp/dominio/cardapio";
+import { vendavel, type EscolhaNaTela, type ItemDoCardapioNaMesa } from "@erp/dominio/cardapio";
 import { NOME_DO_CHAMADO, type MotivoDoChamado } from "@erp/dominio/pedidos";
 import { textoDosPontos } from "@erp/dominio/clube-pontos";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import { PRESENTE_NA_MESA_COMO, PRESENTE_NA_MESA_SEM_VALER } from "@erp/dominio/clube-presentes";
 import { usarOrdemDasLeituras } from "@erp/interface/usar-ordem-das-leituras";
+import { usarEscolhaDoItem } from "../../usar-escolha-do-item";
 
 const ATUALIZAR_MS = 2_000;
 type Resposta<T> = { ok: boolean; status: number; dados?: T; mensagem: string };
@@ -501,17 +502,8 @@ export function Mesa({ codigo }: { codigo: string }) {
 
 /** Escolher tamanho, combo e adicionais (o obrigatório trava o botão). O preço é estimativa. */
 function Escolher({ produto, ocupado, aoFechar, aoConfirmar }: { produto: ItemDoCardapioNaMesa; ocupado: boolean; aoFechar: () => void; aoConfirmar: (e: EscolhaNaTela, obs: string) => void }) {
-  const x = produto.escolhas!;
-  const [tamanhoId, setTamanhoId] = useState<number | null>(null);
-  const [combo, setCombo] = useState<Record<number, number>>({});
-  const [adicionais, setAdicionais] = useState<Record<number, number>>({});
+  const { x, tamanhoId, escolherTamanho, combo, escolherNoCombo, marcado, cheio, marcar, escolha, unitarioCentavos, falta } = usarEscolhaDoItem(produto);
   const [obs, setObs] = useState("");
-  const escolha: EscolhaNaTela = {
-    ...(x.tamanhos.length ? { tamanhoId } : {}),
-    ...(x.combo?.length ? { combo: Object.entries(combo).map(([parteId, opcaoId]) => ({ parteId: Number(parteId), opcaoId })) } : {}),
-    ...(Object.keys(adicionais).length ? { adicionais: Object.entries(adicionais).map(([id, quantidade]) => ({ id: Number(id), quantidade })) } : {}),
-  };
-  const { unitarioCentavos, falta } = precoDaEscolha(produto, escolha);
   return (
     <div className="mq-janela" role="dialog" aria-modal="true" aria-label={produto.nome}>
       <form
@@ -527,7 +519,7 @@ function Escolher({ produto, ocupado, aoFechar, aoConfirmar }: { produto: ItemDo
             <legend>Tamanho</legend>
             {x.tamanhos.map((t) => (
               <label key={t.id} className="mq-opcao">
-                <input type="radio" name="tamanho" checked={tamanhoId === t.id} disabled={t.esgotado} onChange={() => setTamanhoId(t.id)} />
+                <input type="radio" name="tamanho" checked={tamanhoId === t.id} disabled={t.esgotado} onChange={() => escolherTamanho(t.id)} />
                 {t.nome}
                 {t.acrescimoCentavos ? ` (+ ${textoDosCentavos(t.acrescimoCentavos)})` : ""}
                 {t.esgotado ? ", esgotado" : ""}
@@ -540,7 +532,7 @@ function Escolher({ produto, ocupado, aoFechar, aoConfirmar }: { produto: ItemDo
             <legend>{parte.nome}</legend>
             {parte.opcoes.map((o) => (
               <label key={o.id} className="mq-opcao">
-                <input type="radio" name={`parte-${parte.id}`} checked={combo[parte.id] === o.id} disabled={!o.vendavel} onChange={() => setCombo((c) => ({ ...c, [parte.id]: o.id }))} />
+                <input type="radio" name={`parte-${parte.id}`} checked={combo[parte.id] === o.id} disabled={!o.vendavel} onChange={() => escolherNoCombo(parte.id, o.id)} />
                 {o.nome}
                 {o.acrescimoCentavos ? ` (+ ${textoDosCentavos(o.acrescimoCentavos)})` : ""}
                 {o.vendavel ? "" : ", indisponível"}
@@ -549,7 +541,7 @@ function Escolher({ produto, ocupado, aoFechar, aoConfirmar }: { produto: ItemDo
           </fieldset>
         ))}
         {x.grupos.map((g) => {
-          const marcados = g.itens.filter((a) => adicionais[a.id]).length;
+          const grupoCheio = cheio(g);
           return (
             <fieldset key={g.id}>
               <legend>
@@ -560,16 +552,9 @@ function Escolher({ produto, ocupado, aoFechar, aoConfirmar }: { produto: ItemDo
                 <label key={a.id} className="mq-opcao">
                   <input
                     type="checkbox"
-                    checked={!!adicionais[a.id]}
-                    disabled={a.esgotado || (!adicionais[a.id] && marcados >= g.maximo)}
-                    onChange={(e) =>
-                      setAdicionais((s) => {
-                        const n = { ...s };
-                        if (e.target.checked) n[a.id] = 1;
-                        else delete n[a.id];
-                        return n;
-                      })
-                    }
+                    checked={marcado(a.id)}
+                    disabled={a.esgotado || (!marcado(a.id) && grupoCheio)}
+                    onChange={(e) => marcar(a.id, e.target.checked)}
                   />
                   {a.nome}
                   {a.precoCentavos ? ` (+ ${textoDosCentavos(a.precoCentavos)})` : ""}

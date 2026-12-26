@@ -130,6 +130,8 @@ a.lo-botao { display: inline-flex; align-items: center; justify-content: center;
 .lo-codigo { display: grid; gap: 4px; padding: 10px 12px; border-radius: 10px; border: 2px solid var(--cor-borda); }
 .lo-codigo p { margin: 0; }
 .lo-codigo__numeros { font-size: 2.25rem; font-weight: 700; letter-spacing: 0.3em; font-variant-numeric: tabular-nums; line-height: 1.1; }
+/* A senha do dia do pedido para retirar (decisão 0066, H130 a H137): o número grande; o texto quebra a linha no celular. */
+.lo-senha { white-space: normal; margin-top: 4px; border-color: var(--cor-sucesso); font-family: inherit; letter-spacing: normal; }
 .lo-previsao__mudou { color: var(--selo-alerta-texto, var(--cor-texto)); background: var(--selo-alerta-fundo, var(--cor-brasa-suave)); border-radius: 8px; padding: 6px 8px; }
 .lo-etapas { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
 .lo-etapa { position: relative; display: flex; align-items: center; gap: 10px; min-height: 36px; color: var(--cor-texto-suave); }

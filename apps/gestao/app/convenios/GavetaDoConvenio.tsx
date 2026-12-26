@@ -31,7 +31,7 @@ import {
 import { centavosDoTexto } from "@erp/dominio/produtos";
 import { chamar } from "../chamar";
 import { AjudaRecolhida, AreaDeTexto, Campo, Grupo, Marcador, OpcaoDoGrupo, Selecao } from "../Campo";
-import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../pecas/JanelaModal";
 import { formatarDataHora, hojeNaLoja, reaisNoCampo } from "../formatar";
 import { AbasDaGaveta, PainelDaAba } from "../lista-padrao";
 import { SeloDoConvenio } from "./Convenios";

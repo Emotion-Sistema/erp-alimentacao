@@ -8,7 +8,6 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
-  ErroDeRegra,
   aplicarDesconto,
   entrarNaMesa,
   gerarQrDaMesa,
@@ -34,6 +33,7 @@ import {
   type LinhaDaConta,
   type RegraDeDivisao,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 describe("a conta exata (sem banco)", () => {
@@ -105,16 +105,6 @@ let tipo: number;
 const sufixo = randomUUID().slice(0, 6);
 let n = 0;
 const ch = () => `teste-dividir-${sufixo}-${++n}`;
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 /** Pedido de balcão enviado; cada item com quem pediu ("cliente"). */
 async function pedidoEnviado(itens: { preco: number; quantidade?: number; cliente?: string }[], servico = 0) {

@@ -1,4 +1,4 @@
-# Faxina, letra d: totem e TV de senhas (levantamento de 26/12/2026, sobre a main e1098b4)
+# Faxina, letra d: totem e TV de senhas (levantamento de 25/12/2026, sobre a main e1098b4)
 
 Resumo: a área é nova e bem organizada; há pouca gordura de verdade. O valor maior está nos **defeitos** da ligação das telas
 à fonte REAL (DF1 a DF8 e DF10), que hoje não aparecem porque a homologação usa a fonte fictícia; o DF9 já vale hoje. Eles devem ser corrigidos antes ou

@@ -17,7 +17,7 @@ import type { FichaCompleta, PainelDeFichas } from "@erp/dominio";
 import { NOME_DO_TIPO_DE_FICHA } from "@erp/dominio/fichas";
 import type { Produto } from "@erp/dominio/produtos";
 import { chamar } from "../../chamar";
-import { AvisoComDesfazer, type AvisoRapido } from "../embalagens/AvisoComDesfazer";
+import { AvisoComDesfazer, type AvisoRapido } from "../../pecas/AvisoComDesfazer";
 import { BlocoDaEtiqueta } from "../CodigoDaEtiqueta";
 import { BlocoDeAlergenicos } from "./AlergenicosDaFicha";
 import { PercentualDoPreco, SeloDaSituacao } from "./CartaoDaFicha";

@@ -63,12 +63,13 @@ describe("API da conta: conectar ao totem", () => {
   it("todo POST exige o Origin da loja; sem conta logada pede para entrar", async () => {
     const t = await totemComQr();
     for (const origem of [null, "https://outro-site.example"])
-      for (const acao of ["totem-previa", "totem-conectar", "totem-sair", "totem-ver"]) expect((await agir(acao, { corpo: { codigo: t.qr.codigo }, origem })).status, acao).toBe(403);
+      for (const acao of ["totem-previa", "totem-conectar", "totem-sair", "totem-ver", "totem-autorizar"]) expect((await agir(acao, { corpo: { codigo: t.qr.codigo }, origem })).status, acao).toBe(403);
     const r = await agir("totem-previa", { corpo: { codigo: t.qr.codigo } });
     expect(r.status).toBe(401);
     expect((await r.json()).mensagem).toBe(ENTRE_PARA_CONECTAR);
     expect((await agir("totem-conectar", { corpo: { codigo: t.qr.codigo, totemRef: t.ref } })).status).toBe(401);
-    expect(await (await agir("totem-ver")).json()).toEqual({ conexao: null });
+    expect(await (await agir("totem-ver")).json()).toEqual({ conexao: null, confirmacao: null });
+    expect((await agir("totem-autorizar", { corpo: { ref: randomUUID(), digitos: "12" } })).status).toBe(401);
   });
 
   it("prévia, conectar, ver e desconectar: só o primeiro nome volta; o código não serve de novo", async () => {
@@ -85,10 +86,10 @@ describe("API da conta: conectar ao totem", () => {
     for (const dado of [email, "32999995555", "Beatriz", "Rocha"]) expect(corpo).not.toContain(dado);
     // H78: o totem pergunta "Você é Ana?"; o celular mostra que falta confirmar no totem.
     expect(await situacaoDaContaNoTotem(db, t.token, t.qr.codigoId)).toEqual({ estado: "confirmar", primeiroNome: "Ana" });
-    expect(await (await agir("totem-ver", { cookie })).json()).toEqual({ conexao: { totem: { nome: t.nome }, desde: expect.any(String), confirmada: false } });
+    expect(await (await agir("totem-ver", { cookie })).json()).toEqual({ conexao: { totem: { nome: t.nome }, desde: expect.any(String), confirmada: false }, confirmacao: null });
     await confirmarContaNoTotem(db, t.token);
     expect(await situacaoDaContaNoTotem(db, t.token, t.qr.codigoId)).toEqual({ estado: "conectado", conta: { primeiroNome: "Ana", pontos: null } });
-    expect(await (await agir("totem-ver", { cookie })).json()).toEqual({ conexao: { totem: { nome: t.nome }, desde: expect.any(String), confirmada: true } });
+    expect(await (await agir("totem-ver", { cookie })).json()).toEqual({ conexao: { totem: { nome: t.nome }, desde: expect.any(String), confirmada: true }, confirmacao: null });
 
     // O mesmo código de novo (até no mesmo celular): 409 com a mensagem única.
     const outro = await entrarPelaApi();
@@ -98,8 +99,54 @@ describe("API da conta: conectar ao totem", () => {
       expect((await x.json()).mensagem).toBe(QR_DO_TOTEM_NAO_SERVIU);
     }
     expect(await (await agir("totem-sair", { cookie })).json()).toEqual({ desconectou: true });
-    expect(await (await agir("totem-ver", { cookie })).json()).toEqual({ conexao: null });
+    expect(await (await agir("totem-ver", { cookie })).json()).toEqual({ conexao: null, confirmacao: null });
     expect(await situacaoDaContaNoTotem(db, t.token, t.qr.codigoId)).toEqual({ estado: "livre", fim: "desconectado" });
+  });
+
+  it("PR T3b parte 2b: o celular vê o que o totem pediu (sem os 2 dígitos) e \"Usar\" com os dígitos; errados contam; corpo estranho, 400", async () => {
+    const t = await totemComQr();
+    const { cookie } = await entrarPelaApi();
+    expect((await agir("totem-conectar", { cookie, corpo: { codigo: t.qr.codigo, totemRef: t.ref } })).status).toBe(200);
+    await confirmarContaNoTotem(db, t.token);
+    // O pedido de confirmação do totem, gravado direto (o caminho do totem, com o desconto calculado, tem os próprios testes).
+    const ref = (
+      await db.transaction().execute(async (trx) => {
+        await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+        return (
+          await sql<{ ref: string }>`INSERT INTO totem_conta_autorizacao (ref, conexao_id, digitos, desconto_tipo, desconto_centavos, subtotal_centavos, premios, resgate_pontos, pedida_em, expira_em, erros)
+            SELECT gen_random_uuid(), x.id, '58', 'funcionario', 300, 2000, '{}', 0, now(), now() + interval '10 minutes', 0 FROM totem_conta_conexao x
+            WHERE x.totem_id = ${t.id} AND x.encerrada_em IS NULL RETURNING ref`.execute(trx)
+        ).rows[0]!.ref;
+      })
+    );
+    const ver = await (await agir("totem-ver", { cookie })).text();
+    expect(JSON.parse(ver).confirmacao).toEqual({
+      ref,
+      totem: { nome: t.nome },
+      desconto: { tipo: "funcionario", texto: "Desconto de funcionário", centavos: 300 },
+      subtotalCentavos: 2000,
+      totalCentavos: 1700,
+      premios: [],
+      resgatePontos: 0,
+      venceEm: expect.any(String),
+      autorizada: false,
+      tentativasRestantes: 3,
+    });
+    expect(ver).not.toContain('"58"');
+    const errado = await agir("totem-autorizar", { cookie, corpo: { ref, digitos: "11" } });
+    expect(errado.status).toBe(409);
+    expect((await errado.json()).mensagem).toMatch(/restam 2 tentativas/);
+    expect((await agir("totem-autorizar", { cookie, corpo: { ref, digitos: "58", totemId: 1 } })).status).toBe(400);
+    expect((await agir("totem-autorizar", { cookie, corpo: { ref: "x", digitos: "58" } })).status).toBe(400);
+    const certo = await agir("totem-autorizar", { cookie, corpo: { ref, digitos: "58" } });
+    expect(certo.status).toBe(200);
+    expect(await certo.json()).toEqual({ autorizada: true });
+    expect((await (await agir("totem-ver", { cookie })).json()).confirmacao).toMatchObject({ autorizada: true, tentativasRestantes: 2 });
+    // Outra conta, com a ref e os dígitos: a mesma mensagem de "não serve".
+    const outra = await entrarPelaApi();
+    const x = await agir("totem-autorizar", { cookie: outra.cookie, corpo: { ref, digitos: "58" } });
+    expect(x.status).toBe(409);
+    expect((await x.json()).mensagem).toMatch(/não vale mais/);
   });
 
   it("código de outro totem e corpo estranho: recusados", async () => {

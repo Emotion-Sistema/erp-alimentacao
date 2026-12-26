@@ -70,6 +70,7 @@ import {
   resumoDaChaveDoCarrinho,
 } from "../src/index";
 import { reservadoAtivo } from "../src/estoque-reserva-saldo";
+import { erroDe } from "./ajudas";
 import { abrirSempre, atorDoCargo, bancoDeTeste, bancoDoTotem, prepararDados, zerarJanelaDoTotem, soEstesParados } from "./apoio";
 
 let db: Banco;
@@ -158,15 +159,6 @@ afterAll(async () => {
   await db.destroy();
 });
 
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 /** Ingrediente com `emUso` g e um prato de R$ 25,00 na loja (R$ 30,00 no delivery) que gasta 1 g. */
 async function base(emUso: string, extra: Record<string, unknown> = {}) {

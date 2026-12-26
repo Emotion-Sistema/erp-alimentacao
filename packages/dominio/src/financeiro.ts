@@ -29,6 +29,7 @@ import { CARGOS_AVISADOS_DA_TOLERANCIA, reais, type ExtratoDoFuncionario, type F
 import { extratoDoFuncionario } from "./caixa-funcionario";
 import { ErroDeRegra } from "./erros";
 import { alertarRegistroInvalido } from "./operacao";
+import { anotarFalhaDoEvento, textoDoErro } from "./outbox-falha";
 import { ItensComErro } from "./itens-com-erro";
 import {
   DATA_MINIMA_DO_FATURAMENTO,
@@ -267,14 +268,7 @@ export async function lancarFechamentosConferidos(db: Banco, opcoes: { limite?: 
 }
 
 async function registrarFalha(db: Banco, evento: { id: string; sessaoId: number | null }, erro: unknown): Promise<boolean> {
-  const texto = (erro instanceof Error ? erro.message : String(erro)).slice(0, 500);
-  return db.transaction().execute(async (trx) => {
-    await sql`INSERT INTO outbox_falha (consumidor, evento_id, erro) VALUES (${CONSUMIDOR}, ${evento.id}::bigint, ${texto})`.execute(trx);
-    const n = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM outbox_falha WHERE consumidor = ${CONSUMIDOR} AND evento_id = ${evento.id}::bigint`.execute(trx)).rows[0]!.n;
-    if (n < FALHAS_DO_FINANCEIRO_NO_MAXIMO) return false;
-    const desistiu = await sql`INSERT INTO outbox_tratado (consumidor, evento_id, resultado) VALUES (${CONSUMIDOR}, ${evento.id}::bigint, 'falhou')
-      ON CONFLICT (consumidor, evento_id) DO NOTHING RETURNING evento_id`.execute(trx);
-    if (desistiu.rows.length === 0) return false;
+  return anotarFalhaDoEvento(db, { consumidor: CONSUMIDOR, eventoId: evento.id, erro: textoDoErro(erro), maximo: FALHAS_DO_FINANCEIRO_NO_MAXIMO }, async (trx) => {
     const u = evento.sessaoId === null ? undefined : (await sql<{ unidade_id: number }>`SELECT unidade_id FROM caixa_sessao WHERE id = ${evento.sessaoId}`.execute(trx)).rows[0];
     // Número inválido ou de um caixa que não existe: sem loja para avisar, o alerta vai a quem cuida da operação.
     if (!u)
@@ -288,7 +282,6 @@ async function registrarFalha(db: Banco, evento: { id: string; sessaoId: number 
         texto: `O fechamento ${evento.sessaoId} não entrou no financeiro (${FALHAS_DO_FINANCEIRO_NO_MAXIMO} tentativas com erro). Chame o suporte.`,
         dados: { eventoId: evento.id, sessaoId: evento.sessaoId },
       });
-    return true;
   });
 }
 

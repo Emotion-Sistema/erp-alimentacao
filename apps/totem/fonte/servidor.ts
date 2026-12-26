@@ -16,7 +16,9 @@ import type {
   CardapioDoTotem,
   CategoriaDoTotem,
   CobrancaPix,
+  ConfirmacaoNoTotem,
   Descanso,
+  EstadoDaConfirmacao,
   FonteDoTotem,
   GrupoDeOpcoes,
   LugaresDaUnidade,
@@ -61,9 +63,21 @@ type RevisaoNoServidor = ComHora & {
   previsao: PrevisaoNoServidor | null;
   impedimentos: string[];
   podePagar: boolean;
-  /** A conta conectada e confirmada (PR T3b parte 2a): só os pontos que o pedido dá. Nula sem conta. */
-  conta: { pontos: number } | null;
+  subtotalCentavos?: number;
+  descontoCentavos?: number;
+  /** A conta conectada e confirmada (PR T3b partes 2a e 2b): os pontos, o desconto e os prêmios. Nula sem conta. */
+  conta: {
+    pontos: number;
+    saldo?: number | null;
+    desconto?: { tipo: string; texto: string; centavos: number } | null;
+    premios?: PremioNoServidor[];
+    disponiveis?: PremioNoServidor[];
+    resgatePontos?: number;
+    autorizada?: boolean;
+    precisaConfirmar?: boolean;
+  } | null;
 };
+type PremioNoServidor = { premioId: number; nome: string; pontos: number; valorCentavos: number; disponivel: boolean; motivo: string | null };
 /** A hora do servidor quando ele respondeu. As horas que ele manda só se comparam com ela, nunca com o relógio do aparelho. */
 type ComHora = { agora?: string };
 type CobrancaNoServidor = ComHora & { cobrancaId: number; valorCentavos: number; venceEm: string; qrImagem: string };
@@ -192,6 +206,9 @@ export function pedidoParaOServidor(p: PedidoDoTotem) {
       return { produtoId: i.produtoId, quantidade: i.quantidade, ...(Object.keys(escolha).length ? { escolha } : {}), ...(obs ? { observacao: obs } : {}) };
     }),
     ...(p.nome.trim() ? { nome: p.nome.trim() } : {}),
+    // PR T3b parte 2b: os prêmios escolhidos e a confirmação do celular (só quando há).
+    ...(p.premios?.length ? { premios: p.premios.map((premioId) => ({ premioId })) } : {}),
+    ...(p.autorizacaoId ? { autorizacaoId: p.autorizacaoId } : {}),
   };
 }
 
@@ -477,6 +494,20 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
         previsao: ultimaPrevisao,
         podePagar: r.podePagar,
         pontos: r.conta ? r.conta.pontos : null,
+        // Sem os campos da parte 2b (um servidor de antes): sem desconto nem troca, nada quebra na tela.
+        subtotalCentavos: r.subtotalCentavos ?? r.totalCentavos,
+        descontoCentavos: r.descontoCentavos ?? 0,
+        beneficios: r.conta
+          ? {
+              desconto: r.conta.desconto ? { texto: r.conta.desconto.texto, centavos: r.conta.desconto.centavos } : null,
+              premios: r.conta.premios ?? [],
+              disponiveis: r.conta.disponiveis ?? [],
+              saldo: r.conta.saldo ?? null,
+              resgatePontos: r.conta.resgatePontos ?? 0,
+              autorizada: r.conta.autorizada ?? false,
+              precisaConfirmar: r.conta.precisaConfirmar ?? false,
+            }
+          : null,
       };
     },
 
@@ -568,6 +599,15 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       return situacaoDaContaNaTela(await chamar<SituacaoDaContaNoServidor>("conta/confirmar", {}));
     },
     desconectarConta: (motivo: MotivoParaDesconectar) => sairDaConta(motivo),
+    // O desconto e a troca (PR T3b parte 2b): pedir a confirmação no celular (sem a confirmação antiga) e a situação dela.
+    async pedirConfirmacao(pedido: PedidoDoTotem): Promise<ConfirmacaoNoTotem> {
+      const corpo = pedidoParaOServidor({ ...pedido, autorizacaoId: null });
+      const c = await chamar<{ autorizacaoId: string; digitos: string; venceEm: string; totalCentavos: number }>("conta/confirmacao", corpo);
+      return { autorizacaoId: c.autorizacaoId, digitos: c.digitos, venceEm: c.venceEm, totalCentavos: c.totalCentavos };
+    },
+    async situacaoDaConfirmacao(autorizacaoId: string): Promise<EstadoDaConfirmacao> {
+      return (await chamar<{ estado: EstadoDaConfirmacao }>(`conta/confirmacao/${encodeURIComponent(autorizacaoId)}`)).estado;
+    },
   };
 }
 

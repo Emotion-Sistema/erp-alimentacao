@@ -4,7 +4,6 @@ import { carregarAtor } from "../../sessao-servidor";
 import { Faturas } from "./Faturas";
 // A janela (gaveta) e a base visual das listas (decisão 0042).
 import "../../cadastros/ingredientes.css";
-import "../../cadastros/horarios/horarios.css";
 import "../../cadastros/cadastros-lista.css";
 import "../financeiro.css";
 import "../../convenios/convenios.css";

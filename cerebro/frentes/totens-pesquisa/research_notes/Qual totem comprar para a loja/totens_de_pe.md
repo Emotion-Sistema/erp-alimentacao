@@ -1,6 +1,6 @@
 # Totens de pé ou de parede, com tela de 21,5" a 27" em pé, à venda no Brasil (dez/2026)
 
-Pesquisa feita em 26/12/2026 (data de acesso de todas as fontes abaixo). Ela amplia, sem repetir, a seção de hardware de `reports/Totem de alto padrão no Brasil.md`.
+Pesquisa feita em 25/12/2026 (data de acesso de todas as fontes abaixo). Ela amplia, sem repetir, a seção de hardware de `reports/Totem de alto padrão no Brasil.md`.
 
 Legenda:
 - **"visto na página"**: o dado foi lido na página aberta.
@@ -145,10 +145,10 @@ Vários modelos têm "suporte de pin pad": PTB200, JTZ270, Elgin MK 21.5, TCK22A
 ## 5. Preços reais e onde comprar (com links)
 
 ### Takeaway
-Preço público em reais só existe para os modelos genéricos e para o Elgin MK 21.5 Windows. A faixa vai de **R$ 7.090 a R$ 10.285** para 21,5". O Sunmi K2, o PTB200 e o JTZ270 não têm preço público no Brasil (só por orçamento). O K2 custa entre **cerca de € 1.386 e € 2.056** na Europa. Os dois anúncios Android de 21,5" de marca (Elgin MK21 e TCK22AR) estavam **esgotados** na KaBuM em 26/12/2026.
+Preço público em reais só existe para os modelos genéricos e para o Elgin MK 21.5 Windows. A faixa vai de **R$ 7.090 a R$ 10.285** para 21,5". O Sunmi K2, o PTB200 e o JTZ270 não têm preço público no Brasil (só por orçamento). O K2 custa entre **cerca de € 1.386 e € 2.056** na Europa. Os dois anúncios Android de 21,5" de marca (Elgin MK21 e TCK22AR) estavam **esgotados** na KaBuM em 25/12/2026.
 
 ### Cited Findings
-| Item | Preço observado (26/12/2026) | Loja | Situação | Fonte |
+| Item | Preço observado (25/12/2026) | Loja | Situação | Fonte |
 |---|---|---|---|---|
 | Elgin MK 21.5 Windows (46TKW2100200) | R$ 10.284,78 no Pix (7% de desconto), ou 10x de R$ 1.105,88 | KaBuM, vendido por GIGANTEC | Botão de compra ativo, estoque não informado | [KaBuM](https://www.kabum.com.br/produto/1064372/terminal-de-atendimento-elgin-mk-21-5-windows-21-5-46tkw2100200) |
 | Elgin MK21 Android (46TKT2100221) | sem preço | KaBuM, GIGANTEC | **Esgotado** | [KaBuM](https://www.kabum.com.br/produto/1085643/terminal-de-auto-atendimento-elgin-mk21-21-5-android-pin-pad) |
