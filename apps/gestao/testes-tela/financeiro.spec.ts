@@ -1,8 +1,6 @@
-import { execFileSync } from "node:child_process";
-import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { abrirLojaParaOTeste, consultar, entrar, janelaEmGaveta, loginDoCargo, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
-import { BANCO } from "./playwright.config";
+import { lerDados } from "./rodar-dados";
 
 // Financeiro básico (E21 parte 1, decisão 0044): Faturamento (modelo Painel) e Contas a receber dos funcionários (lista
 // padrão com gaveta). Os dados são feitos pelo caminho de verdade (o caixa recebe e fecha; a volta do worker lança): o
@@ -27,17 +25,11 @@ let d: Dados;
 test.beforeAll(() => {
   // A loja aberta só enquanto os pedidos são lançados; o horário volta como estava (o horarios.spec conta com a segunda fechada).
   abrirLojaParaOTeste();
-  let saida: string;
   try {
-    saida = execFileSync("pnpm", ["exec", "tsx", "apps/gestao/testes-tela/financeiro-dados.ts"], {
-      cwd: join(import.meta.dirname, "..", "..", ".."),
-      env: { ...process.env, DATABASE_URL: BANCO },
-      encoding: "utf8",
-    });
+    d = lerDados<Dados>("financeiro-dados.ts");
   } finally {
     voltarHorarioDaLoja();
   }
-  d = JSON.parse(saida.trim().split("\n").at(-1)!) as Dados;
 });
 
 const reais = (c: number) => `R$ ${Math.floor(c / 100).toLocaleString("pt-BR")},${String(c % 100).padStart(2, "0")}`;

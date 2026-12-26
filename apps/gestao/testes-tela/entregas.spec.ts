@@ -1,8 +1,7 @@
-import { execFileSync } from "node:child_process";
-import { join } from "node:path";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { abrirLojaParaOTeste, consultar, entrar, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
-import { BANCO, CODIGO_DO_SIMULADOR, URL_GESTAO, URL_LOJA } from "./playwright.config";
+import { CODIGO_DO_SIMULADOR, URL_GESTAO, URL_LOJA } from "./playwright.config";
+import { rodarDados } from "./rodar-dados";
 
 /**
  * Entregas (E29 partes 1 e 2, decisão 0073; RC-14), pela tela e pelo caminho de verdade: o cliente pede pela loja (Pix de
@@ -41,12 +40,7 @@ test.afterAll(() => {
   voltarHorarioDaLoja();
 });
 
-const dados = (...args: string[]) =>
-  execFileSync("pnpm", ["exec", "tsx", "apps/gestao/testes-tela/loja-acompanhar-dados.ts", ...args], {
-    cwd: join(import.meta.dirname, "..", "..", ".."),
-    env: { ...process.env, DATABASE_URL: BANCO },
-    encoding: "utf8",
-  });
+const dados = (...args: string[]) => rodarDados("loja-acompanhar-dados.ts", args);
 
 /** O cliente pede um X-Bacon para entrega e paga com o Pix de simulação. Devolve a página do pedido e o número. */
 async function pedirParaEntrega(browser: Browser, nome: string): Promise<{ cliente: Page; pedidoId: number }> {

@@ -1,7 +1,6 @@
-import { execFileSync } from "node:child_process";
-import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { BANCO, CODIGO_DO_SIMULADOR, URL_LOJA } from "./playwright.config";
+import { CODIGO_DO_SIMULADOR, URL_LOJA } from "./playwright.config";
+import { lerDados } from "./rodar-dados";
 import { abrirLojaParaOTeste, consultar, entrar, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
 
 /**
@@ -100,17 +99,7 @@ for (const t of [
 }
 
 /** Os dados do convênio pelo caminho de verdade (loja-convenio-dados.ts). */
-const dadosDoConvenio = (...args: string[]) =>
-  JSON.parse(
-    execFileSync("pnpm", ["exec", "tsx", "apps/gestao/testes-tela/loja-convenio-dados.ts", ...args], {
-      cwd: join(import.meta.dirname, "..", "..", ".."),
-      env: { ...process.env, DATABASE_URL: BANCO },
-      encoding: "utf8",
-    })
-      .trim()
-      .split("\n")
-      .at(-1)!,
-  ) as Record<string, unknown>;
+const dadosDoConvenio = (...args: string[]) => lerDados<Record<string, unknown>>("loja-convenio-dados.ts", args);
 
 test("convênio em que a empresa paga tudo (decisão 0059): o cliente vê a parte da empresa e confirma sem pagar online", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
