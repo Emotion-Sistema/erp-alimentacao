@@ -30,16 +30,11 @@ import { CARGOS_QUE_LIBERAM } from "./pedidos";
 import { cargosVigentes, conferirLoginESenha, exigir, type Ator } from "./sessao";
 import { exigeSegundoFator, QUEM_TEM_SEGUNDO_FATOR } from "./permissoes";
 import { caixaCego, PARA_A_GERENCIA, paraQuemNaoVeTudo, paraQuemVeTudo } from "./caixa-cego";
+import { validar } from "./validar";
 
 const MAIOR_ID = 2_147_483_647;
 const MAX_CENTAVOS = 100_000_000;
 const NOME_TERMINAL_PADRAO = "Caixa 1";
-
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const r = esquema.safeParse(dados);
-  if (!r.success) throw new ErroDeRegra("dados_invalidos", [...new Set(r.error.issues.map((i) => i.message))].join(" "));
-  return r.data;
-}
 
 const chave = z
   .string({ error: "Chave inválida." })

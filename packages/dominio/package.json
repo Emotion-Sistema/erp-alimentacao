@@ -20,6 +20,7 @@
     "./clube-presentes": "./src/clube-presentes-comum.ts",
     "./clube-campanhas": "./src/clube-campanhas-comum.ts",
     "./clube-membros": "./src/clube-membros-comum.ts",
+    "./etiquetas": "./src/etiquetas-comum.ts",
     "./fichas": "./src/fichas-comum.ts",
     "./mesas": "./src/mesas.ts",
     "./cardapio": "./src/cardapio-comum.ts",

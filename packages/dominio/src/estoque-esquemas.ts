@@ -4,8 +4,8 @@
  * estas) e passa a importar daqui numa próxima mudança.
  *
  * Diferenças de propósito, que continuam em cada arquivo:
- *  - `validar` repete a mensagem quando dois campos têm o mesmo erro (reposição e potes); `validarSemRepetir` diz cada uma
- *    uma vez (contagem e recebimento). Não juntar: mudaria o texto que a pessoa lê.
+ *  - O `validar` daqui repete a mensagem quando dois campos têm o mesmo erro (reposição e potes); o de validar.ts diz cada
+ *    uma vez só (contagem, recebimento e o resto do sistema). Não juntar: mudaria o texto que a pessoa lê.
  *  - Na contagem, motivo e observação em branco são recusados (estoque-contagem.ts tem o texto curto dela); aqui, em branco
  *    vira "sem texto" (nulo).
  */
@@ -21,13 +21,6 @@ const MAIOR_ID = 2_147_483_647;
 export function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
   const p = esquema.safeParse(dados);
   if (!p.success) throw new ErroDeRegra("dados_invalidos", p.error.issues.map((i) => i.message).join(" "));
-  return p.data;
-}
-
-/** Como `validar`, com cada mensagem uma vez só. */
-export function validarSemRepetir<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const p = esquema.safeParse(dados);
-  if (!p.success) throw new ErroDeRegra("dados_invalidos", [...new Set(p.error.issues.map((i) => i.message))].join(" "));
   return p.data;
 }
 

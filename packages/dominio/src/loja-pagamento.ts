@@ -59,7 +59,6 @@ import {
 } from "./loja-pagamento-comum";
 import { pareceNumeroDeCartao, type ProvedorCartao } from "./cartao-provedor";
 import { sorteioDoSimulador } from "./simulador-devolucao";
-import { validar } from "./loja-online-esquemas";
 import { enviarRodadaNaTrx, inserirItem, reservarRodadaNaTrx, travarPedido } from "./pedidos";
 import { comLimite, ESPERA_DO_PROVEDOR_MS, tratarPagamentoPix } from "./pix";
 import { codigoDoErro, conferirCobrancaCriada, validadeDoPixEmMinutos, type PagamentoDoProvedor, type ProvedorDePagamento, type ProvedorPix } from "./pix-provedor";
@@ -68,6 +67,7 @@ import { calcularPrecoDoItem } from "./preco-do-item";
 import type { EscolhaDoItem } from "./produtos-comum";
 import type { Ator } from "./sessao";
 import type { LOGINS_TECNICOS } from "./usuarios-tecnicos";
+import { validar } from "./validar";
 
 export * from "./loja-pagamento-comum";
 
