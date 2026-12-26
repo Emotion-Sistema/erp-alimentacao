@@ -203,6 +203,25 @@ async function naFilaDaTrava(quantas: number): Promise<void> {
   }
 }
 
+/** Espera um INSERT na auditoria PARADO na trava da tabela (`wait_event_type = 'Lock'`): a gravação da auditoria começou. */
+async function auditoriaParadaNaTabela(): Promise<void> {
+  const ate = Date.now() + ATE_A_TRAVA_MS;
+  for (;;) {
+    const r = await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_stat_activity
+      WHERE datname = current_database() AND wait_event_type = 'Lock' AND query ILIKE '%insert into "auditoria"%'`.execute(db);
+    if (r.rows[0]!.n >= 1) return;
+    if (Date.now() > ate) throw new Error("a auditoria da recusa não chegou ao banco (esperava a conexão em outra fila?)");
+    await new Promise((ok) => setTimeout(ok, 20));
+  }
+}
+
+/** A promessa ainda não terminou depois de `ms` (usada quando um sinal do banco já prova o que ela espera). */
+async function aindaEsperando(p: Promise<unknown>, ms = 50): Promise<boolean> {
+  const marca = Symbol("esperando");
+  const r = await Promise.race([p.then(() => "ok", () => "erro"), new Promise((ok) => setTimeout(() => ok(marca), ms))]);
+  return r === marca;
+}
+
 /** O que a rodada gravou: movimentos de estoque, consumo detalhado, tickets, outbox e o estado da rodada. */
 async function gravado(pedidoId: number, rodadaId: number) {
   return (
@@ -515,32 +534,49 @@ describe("o que fica na fila geral, mesmo com a fila do envio cheia (revisão do
     const segundo = await comanda(b.prato, 1);
     const fila = filaDoPapel("erp_app", 1, 3000);
     const quartoDb = bancoDeTeste();
+    const quintoDb = bancoDeTeste();
     const trava = await travarNaOutraConexao(b.item);
     let soltarFila: (() => Promise<void>) | null = null;
     try {
       // O 1º envio (fora da fila do envio) chega antes à trava; o 2º, pela fila do envio, segura a única conexão dela.
       const c = enviarRodada(quartoDb, atendente, primeiro);
       await naFilaDaTrava(1);
-      let terminouEm = 0;
       const a = enviarRodada(appDb, atendente, segundo, { filaDoEnvio: fila }).then(
-        (r) => ((terminouEm = performance.now()), r),
-        (e: unknown) => ((terminouEm = performance.now()), e),
+        (r) => r,
+        (e: unknown) => e,
       );
       await naFilaDaTrava(2);
-      // Alguém já espera na fila do envio: quando o 2º soltar a conexão (depois do "sem saldo"), ela vai para esse alguém,
-      // e a fila do envio fica cheia no instante em que a auditoria da recusa é gravada.
-      let ocupadaEm = 0;
-      const ocupando = ocupar(fila).then((soltar) => ((ocupadaEm = performance.now()), (soltarFila = soltar)));
+      // Alguém já espera na fila do envio: quando o 2º soltar a conexão (a transação volta com o "sem saldo"), ela vai para
+      // esse alguém, e a fila do envio fica cheia enquanto a auditoria da recusa é gravada.
+      const ocupando = ocupar(fila).then((soltar) => (soltarFila = soltar));
       await new Promise((ok) => setTimeout(ok, 300));
-      await trava.soltar();
-      expect((await c).repetido).toBe(false);
+      // Sinal de ordem pelo banco, sem relógio: outra conexão segura a tabela da auditoria; o INSERT da recusa fica parado
+      // nela (visível no pg_stat_activity), e nesse instante a fila do envio já tem de estar tomada e o envio sem resposta.
+      // Se a auditoria fosse pela fila do envio, o INSERT nem chegaria ao banco (esperaria a conexão) e isto falharia.
+      let soltarTabela!: () => void;
+      const tabelaSolta = new Promise<void>((ok) => (soltarTabela = ok));
+      let tabelaPresa!: () => void;
+      const presa = new Promise<void>((ok) => (tabelaPresa = ok));
+      const portao = quintoDb.transaction().execute(async (trx) => {
+        await sql`LOCK TABLE auditoria IN SHARE MODE`.execute(trx);
+        tabelaPresa();
+        await tabelaSolta;
+      });
+      await presa;
+      try {
+        await trava.soltar();
+        expect((await c).repetido).toBe(false);
+        await auditoriaParadaNaTabela();
+        await ocupando;
+        expect(soltarFila).not.toBeNull();
+        expect(await aindaEsperando(a)).toBe(true);
+      } finally {
+        soltarTabela();
+        await portao;
+      }
       const recusa = await a;
-      await ocupando;
       expect(recusa, String(recusa)).toBeInstanceOf(ErroDeRegra);
       expect((recusa as ErroDeRegra).message).toMatch(/^Não dá para enviar: sem saldo/);
-      // A fila do envio já estava ocupada antes de o envio terminar (a auditoria vem antes da resposta).
-      expect(ocupadaEm).toBeGreaterThan(0);
-      expect(ocupadaEm).toBeLessThanOrEqual(terminouEm);
       const auditoria = (
         await sql<{ motivo: string; mensagem: string }>`SELECT detalhes ->> 'motivo' AS motivo, detalhes ->> 'mensagem' AS mensagem FROM auditoria
           WHERE acao = 'pedidos.lancar' AND resultado = 'recusado' AND alvo_tipo = 'pedido_rodada' AND alvo_id = ${String(segundo.rodadaId)}`.execute(db)
@@ -552,6 +588,7 @@ describe("o que fica na fila geral, mesmo com a fila do envio cheia (revisão do
       if (soltarFila) await (soltarFila as () => Promise<void>)();
       await trava.soltar().catch(() => undefined);
       await quartoDb.destroy();
+      await quintoDb.destroy();
     }
   });
 });
