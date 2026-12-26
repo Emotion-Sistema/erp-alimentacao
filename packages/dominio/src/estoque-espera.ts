@@ -2,9 +2,12 @@
  * A espera máxima pela trava do estoque no envio da comanda (plano G3, PR 3; decisão 0027, "espera máxima do estoque").
  *
  * No pico, muitos envios do mesmo item esperam na fila da trava da linha do item (`estoque_item ... FOR UPDATE`). Sem
- * limite, o atendente ficava olhando a tela girar. Agora o envio da comanda espera a trava NO MÁXIMO
- * ERP_ESPERA_ESTOQUE_MS (padrão 3 s): o `lock_timeout` vale SÓ em volta da trava dos itens (`travarItens`, por
- * `set_config(..., true)`, o mesmo que SET LOCAL) e volta ao valor de antes logo depois dela. Passou disso, o PostgreSQL
+ * limite, o atendente ficava olhando a tela girar. Agora, no envio da comanda, CADA espera por uma trava de linha de item
+ * dura no máximo ERP_ESPERA_ESTOQUE_MS (padrão 3 s): o `lock_timeout` vale SÓ em volta da trava dos itens (`travarItens`,
+ * por `set_config(..., true)`, o mesmo que SET LOCAL) e volta ao valor de antes logo depois dela. O limite é por trava, não
+ * pelo envio inteiro: um envio com N itens disputados (cada um preso por outra transação, soltando um depois do outro) pode
+ * esperar até N x 3 s, mais até 5 s pela conexão da fila do envio (PR 2). O que é garantido: nenhuma espera por UMA linha
+ * passa da espera máxima (o cenário f da carga mede o total). Passou disso, o PostgreSQL
  * desiste com o erro 55P03 e a transação inteira volta (nenhuma baixa, ticket ou outbox). Só a função de fora
  * (`enviarRodada`) traduz esse erro na recusa "Muitos pedidos ao mesmo tempo com este item. Toque em Enviar de novo."
  * (conflito, motivo `estoque_ocupado`). O toque de novo é seguro: a rodada não foi enviada, e um envio repetido devolve o

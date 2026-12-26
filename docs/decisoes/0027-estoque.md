@@ -240,7 +240,12 @@ Agora:
 Continua a nota "recusa cedo" (PR 1): esta é a segunda metade da decisão "recusa cedo e espera máxima do estoque". Com
 saldo, o envio ainda esperava a trava da linha do item (`estoque_item ... FOR UPDATE`) o quanto fosse preciso, e no pico
 o atendente ficava olhando a tela girar. Agora:
-- **O envio da comanda espera a trava do estoque no máximo ERP_ESPERA_ESTOQUE_MS** (padrão 3000 ms). O `lock_timeout`
+- **No envio da comanda, cada espera por uma trava de linha de item dura no máximo ERP_ESPERA_ESTOQUE_MS** (padrão 3000
+  ms). O limite é **por trava, não pelo envio inteiro** (revisão do PR 573, L1): o PostgreSQL conta o `lock_timeout` a
+  cada linha que espera, e a trava dos itens pega as linhas uma por uma (em ordem de id). Um envio com N itens disputados,
+  cada um preso por outra transação que solta um depois do outro, pode esperar até N x 3 s, mais até 5 s pela conexão da
+  fila do envio (PR 2). O que é garantido: nenhuma espera por UMA linha passa da espera máxima, e quem passa recusa sem
+  gravar nada. O total no pico é o que o cenário f da carga mede. O `lock_timeout`
   vale SÓ na instrução que trava os itens (`travarItensComEspera`, dentro de `consumirNaTransacao`, opção `esperaMaximaMs`):
   guarda o valor de antes, liga com `set_config('lock_timeout', ..., true)` (o mesmo que SET LOCAL: some no fim da
   transação e nunca passa para a próxima transação da conexão do pool) e devolve o de antes logo depois da trava. As
@@ -264,6 +269,8 @@ o atendente ficava olhando a tela girar. Agora:
 - **Hipóteses (o plano não decidia):** `reservarRodada` (sem rota) fica sem espera máxima (a reserva é do "Pagar", PR 5); o
   "Toque em Enviar de novo" não guarda a senha da liberação: o supervisor digita de novo (cada tentativa já vai para a
   auditoria). 3 s é o valor do plano; medir no cenário f da carga e ajustar pela variável.
+  Na tela do novo pedido, qualquer recusa com a liberação aberta (senha errada, estoque ocupado, fila do envio cheia, sem
+  saldo) mantém o login e apaga a senha do supervisor (revisão do PR 573, L2; `liberar-sem-saldo.spec.ts`).
 - **Carga:** o cenário f toca em "Enviar" de novo (até 5 vezes, 300 ms entre os toques) quando recebe `estoque_ocupado` ou
   `fila_do_envio`, e o relatório conta os toques. A medida (CARGA_CENARIOS=a,f CARGA_NIVEIS=1,5, main e branch no mesmo
   dia) fica para uma sessão sozinha na máquina.

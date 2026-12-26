@@ -184,7 +184,8 @@ async function travarItens(trx: Trx, ids: readonly number[]): Promise<Map<number
 }
 
 /**
- * Trava os itens esperando NO MÁXIMO `ms` (decisão 0027, "espera máxima do estoque"; plano G3, PR 3). O `lock_timeout`
+ * Trava os itens esperando NO MÁXIMO `ms` POR LINHA (decisão 0027, "espera máxima do estoque"; plano G3, PR 3): o
+ * PostgreSQL conta o `lock_timeout` a cada linha que espera, então N itens disputados podem somar até N x `ms`. Ele
  * vale só nesta instrução: guarda o valor de antes, liga com `set_config(..., true)` (o mesmo que SET LOCAL: some no fim da
  * transação, nunca passa para a próxima transação da conexão) e devolve o de antes logo depois da trava, para as outras
  * travas da mesma transação (reposição, gatilhos do Clube) esperarem como sempre. Passou do tempo: o PostgreSQL desiste com

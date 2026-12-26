@@ -12,7 +12,7 @@ O cenário f da carga toca de novo.
 ## O que foi feito
 - `packages/dominio/src/estoque-espera.ts` (novo): `esperaDoEstoqueMs` (100 a 10000, padrão 3000), `ESTOQUE_OCUPADO`,
   `MOTIVO_ESTOQUE_OCUPADO` e a tradução do 55P03 (`traduzirEsperaDoEstoque`).
-- `estoque.ts`: `consumirNaTransacao` aceita `esperaMaximaMs`; `travarItensComEspera` guarda o `lock_timeout` de antes, liga
+- `estoque.ts`: `consumirNaTransacao` aceita `esperaMaximaMs` (por linha travada); `travarItensComEspera` guarda o `lock_timeout` de antes, liga
   com `set_config(..., true)` (SET LOCAL) só na instrução da trava e devolve o de antes logo depois.
 - `pedidos.ts`: `enviarRodadaNaTrx` aceita `esperaMaximaDoEstoqueMs`; só `enviarRodada` liga (lê a variável antes de abrir a
   transação) e só ele traduz o 55P03. Pix, "pagar na entrega", convênio e reserva chamam sem a opção.
@@ -37,6 +37,15 @@ O cenário f da carga toca de novo.
 - Variável errada: não sobe (como as filas do PR 2). Padrão silencioso esconderia o erro; recusar cada envio pararia a loja.
 - Vale também com a liberação do supervisor e com reserva própria: quem envia é o atendente, que toca de novo.
 - `reservarRodada` (sem rota) fica sem espera máxima: a reserva é do "Pagar" (PR 5).
+
+## Revisão do PR 573 (aprovado; 3 ajustes)
+- L1: a espera máxima é POR TRAVA de linha, não pelo envio inteiro: N itens disputados podem somar N x 3 s, mais até 5 s da
+  fila do envio. Corrigido o texto da nota da 0027, do cabeçalho de `estoque-espera.ts` e do comentário de
+  `travarItensComEspera`. O total no pico é o que o cenário f mede.
+- L2: na tela do novo pedido (`NovoPedido.tsx`), qualquer recusa com a liberação aberta mantém o login e apaga a senha do
+  supervisor. Teste de tela novo em `liberar-sem-saldo.spec.ts` (estoque ocupado e fila do envio cheia, respostas de mentira) e
+  a senha errada agora confere a senha apagada.
+- L3: merge da origin/main (com o PR 568).
 
 ## O que ficou pendente
 - Revisão do `revisor` (estoque e concorrência) e o CI.
