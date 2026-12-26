@@ -314,8 +314,26 @@ export async function impedimentoDeVenda(
   produtoIds: number[],
   { soAcabou = false }: { soAcabou?: boolean } = {},
 ): Promise<string | null> {
+  return primeiroImpedimento(await impedimentosDeVenda(db, unidadeId, canal, produtoIds, { soAcabou }), produtoIds);
+}
+
+/** Dos produtos de um item, o impedimento do de menor número (nulo se nenhum). */
+export function primeiroImpedimento(impedimentos: ReadonlyMap<number, string>, produtoIds: readonly number[]): string | null {
+  const id = [...produtoIds].sort((a, b) => a - b).find((x) => impedimentos.has(x));
+  return id === undefined ? null : impedimentos.get(id)!;
+}
+
+/** O impedimento de cada produto (só os que têm), lendo o banco uma vez: a comanda do atendente confere todos os itens. */
+export async function impedimentosDeVenda(
+  db: Banco,
+  unidadeId: number,
+  canal: Canal,
+  produtoIds: readonly number[],
+  { soAcabou = false }: { soAcabou?: boolean } = {},
+): Promise<Map<number, string>> {
+  const saida = new Map<number, string>();
   const ids = [...new Set(produtoIds.filter(idValido))];
-  if (!ids.length) return null;
+  if (!ids.length) return saida;
   const r = await sql<{ id: number; nome: string; acabou: boolean; aberta: boolean; motivo: string | null; abre_as: Date | null; fuso: string }>`
     SELECT p.id, p.nome,
       EXISTS (SELECT 1 FROM produto_acabou a WHERE a.unidade_id = ${unidadeId} AND a.produto_id = p.id
@@ -323,17 +341,17 @@ export async function impedimentoDeVenda(
       s.aberta, s.motivo, s.abre_as, u.fuso_horario AS fuso
     FROM produto p JOIN unidade u ON u.id = ${unidadeId}
     CROSS JOIN LATERAL situacao_de_venda(${unidadeId}, ${canal}, p.categoria_id, now()) s
-    WHERE p.id = ANY(${ids}::int[]) ORDER BY p.id`.execute(db);
+    WHERE p.id = ANY(${ids}::int[])`.execute(db);
   for (const x of r.rows) {
-    if (x.acabou) return `"${x.nome}" acabou: a produção marcou como esgotado.`;
-    if (!x.aberta && !soAcabou) {
+    if (x.acabou) saida.set(x.id, `"${x.nome}" acabou: a produção marcou como esgotado.`);
+    else if (!x.aberta && !soAcabou) {
       const hora = x.abre_as
         ? ` Volta às ${new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: x.fuso }).format(new Date(x.abre_as))}.`
         : "";
-      return `"${x.nome}" está fora do horário de venda agora.${hora}`;
+      saida.set(x.id, `"${x.nome}" está fora do horário de venda agora.${hora}`);
     }
   }
-  return null;
+  return saida;
 }
 
 // ---------------------------------------------------------------- "acabou" e "voltou"
