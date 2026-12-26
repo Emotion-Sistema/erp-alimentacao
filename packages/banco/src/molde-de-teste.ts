@@ -9,6 +9,8 @@
 //    rodada pelo globalSetup (quem não pede cópia não paga por ele);
 //  - traz no comentário do banco o resumo de todas as migrações, posto por último: molde feito pela metade ou de outra
 //    versão das migrações não serve e é refeito.
+//  - a cópia leva tudo o que está dentro do banco, menos a permissão de conectar NO banco (a migração 0052 dá uma ao site).
+//    Nos testes não muda nada: no PostgreSQL, todo papel já pode conectar num banco novo.
 import { createHash } from "node:crypto";
 import pg from "pg";
 import { nomeDoBancoNaUrl, urlDoBancoDeTeste } from "./banco-de-teste";
