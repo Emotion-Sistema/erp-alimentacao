@@ -248,7 +248,8 @@ describe("estorno e desconto", () => {
       const pid = (await sql<{ pid: number }>`SELECT pg_backend_pid() AS pid FROM pedido WHERE id = ${b.pedidoId} FOR UPDATE`.execute(trava)).rows[0]!.pid;
       doB = desconto(b.pedidoId).catch((e: unknown) => e);
       for (let i = 0; ; i++) {
-        const espera = await sql`SELECT 1 FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`.execute(trava);
+        // Fora da transação da trava: dentro dela, o PostgreSQL repete a primeira leitura de pg_stat_activity.
+        const espera = await sql`SELECT 1 FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`.execute(db);
         if (espera.rows.length) break;
         if (i > 400) throw new Error("o desconto do pedido B não chegou à trava");
         await new Promise((ok) => setTimeout(ok, 25));
