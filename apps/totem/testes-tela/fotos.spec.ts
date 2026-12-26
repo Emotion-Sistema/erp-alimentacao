@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { abrir, abrirProduto, irAoCardapio, irAoPix, pedirUmCheddar } from "./ajudas";
+import { abrir, abrirProduto, confirmarMesa, escolherMesa, irAoCardapio, irAoPix, pedirUmCheddar } from "./ajudas";
 
 /**
  * Fotos do totem no tamanho dele (1080 x 1920, em pé), para comparar com o protótipo
@@ -32,6 +32,7 @@ test("caminho do pedido (noite)", async ({ page }) => {
   await page.getByRole("button", { name: "Toque para começar o seu pedido" }).click();
   await foto(page, "02-inicio");
   await page.getByRole("button", { name: /^Comer aqui/ }).click();
+  await escolherMesa(page);
   await foto(page, "03-cardapio-noite");
   await abrirProduto(page, "Cheddar E-MOTION Bacon");
   await foto(page, "04-produto");
@@ -49,6 +50,7 @@ test("caminho do pedido (noite)", async ({ page }) => {
   for (const l of ["A", "N", "A"]) await page.getByRole("group", { name: "Teclado" }).getByRole("button", { name: l, exact: true }).click();
   await foto(page, "07-nome");
   await page.getByRole("group", { name: "Teclado" }).getByRole("button", { name: "Continuar" }).click();
+  await confirmarMesa(page);
   await foto(page, "08-como-pagar");
   await page.getByRole("button", { name: /^Pix/ }).click();
   await foto(page, "09-pix");
@@ -116,4 +118,43 @@ test("telas de problema", async ({ page }) => {
   await page.goto("/?simular=semrede");
   await expect(page.getByRole("heading", { name: "Este totem está fora do ar agora" })).toBeVisible();
   await foto(page, "22-sem-internet");
+});
+
+// Mesa no Comer aqui (H90): escolher, confirmar antes de pagar, trocar e o confirmado com o número. Em dobro (nitidez).
+test.describe("mesa (H90)", () => {
+  test.use({ deviceScaleFactor: 2 });
+  test("mesa: escolher, confirmar, trocar e confirmado", async ({ page }) => {
+    await abrir(page);
+    await page.getByRole("button", { name: "Toque para começar o seu pedido" }).click();
+    await foto(page, "m-01-inicio");
+    await page.getByRole("button", { name: /^Comer aqui/ }).click();
+    await foto(page, "m-02-escolher-mesa");
+    await escolherMesa(page, 4);
+    await pedirUmCheddar(page);
+    await page.getByRole("button", { name: "Continuar" }).click();
+    await page.getByRole("button", { name: "Pular, só a senha" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Sua mesa: 4. Está certo?" })).toBeVisible();
+    await foto(page, "m-03-confirmar-mesa");
+    await page.getByRole("button", { name: "Trocar mesa" }).click();
+    await foto(page, "m-04-trocar-mesa");
+    await escolherMesa(page, 9);
+    await expect(page.getByRole("heading", { name: "Como você quer pagar?" })).toBeVisible();
+    await page.getByRole("button", { name: /^Pix/ }).click();
+    await page.clock.fastForward(11_000);
+    await expect(page.getByRole("heading", { name: "Pedido confirmado!" })).toBeVisible();
+    await foto(page, "m-05-confirmado-mesa-9");
+  });
+  test("bancada (H97): escolher e confirmar", async ({ page }) => {
+    await abrir(page);
+    await page.getByRole("button", { name: "Toque para começar o seu pedido" }).click();
+    await page.getByRole("button", { name: /^Comer aqui/ }).click();
+    await page.getByRole("list", { name: "Mesas" }).getByRole("button", { name: "Bancada" }).click();
+    await pedirUmCheddar(page);
+    await page.getByRole("button", { name: "Continuar" }).click();
+    await page.getByRole("button", { name: "Pular, só a senha" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Seu lugar: Bancada. Está certo?" })).toBeVisible();
+    await foto(page, "m-06-confirmar-bancada");
+    await page.getByRole("button", { name: "Trocar mesa" }).click();
+    await foto(page, "m-07-grade-com-bancada");
+  });
 });

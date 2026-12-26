@@ -1,7 +1,7 @@
 # 0066: totens de autoatendimento como novo ponto de venda do canal loja
 
 - Data: 16/12/2026
-- Status: **aceita** (H1 a H34 aprovadas). **Construção autorizada pelo responsável em 25/12/2026**, pelo chat principal; plano e passagem em `cerebro/frentes/totens-passagem.md`. **H1 a H10 APROVADAS pelo responsável (16/12/2026); H11 a H16 (adendo) APROVADAS (18/12/2026); H17 a H23 (sobremesa agora ou depois) APROVADAS (22/12/2026).** H24 a H34 (padrão alto, pesquisa de mercado) APROVADAS (22/12/2026). H80 a H87 (porta do cartão presencial, PR T5 parte 1) são HIPÓTESES para o "ok". A escolha da maquininha
+- Status: **aceita** (H1 a H34 aprovadas). **Construção autorizada pelo responsável em 25/12/2026**, pelo chat principal; plano e passagem em `cerebro/frentes/totens-passagem.md`. **H1 a H10 APROVADAS pelo responsável (16/12/2026); H11 a H16 (adendo) APROVADAS (18/12/2026); H17 a H23 (sobremesa agora ou depois) APROVADAS (22/12/2026).** H24 a H34 (padrão alto, pesquisa de mercado) APROVADAS (22/12/2026). H80 a H87 (porta do cartão presencial, PR T5 parte 1) APROVADAS pelo responsável (26/12/2026, página "Andamento do ERP"). H90 a H95 (número da mesa no Comer aqui, adendo de 26/12/2026) são HIPÓTESES para o "ok". A escolha da maquininha
   integrada (adquirente, modalidade e aparelho) e a forma de entregar a nota no totem aguardam o dono e o contador.
 - Assunto da sessão: auditoria do sistema e arquitetura dos totens (ideia nº 20; RC-03, linha "Totem de autoatendimento")
 
@@ -421,7 +421,129 @@ Revisão do PR 442 (25/12/2026; M1 decidido pela sessão principal: corrigir já
 - **26/12/2026, T4 decidido pelo responsável ("Aceito as duas"):** a senha fica no máximo **5 minutos** na coluna
   "Pronto" da TV de retirada se ninguém der baixa no balcão (`MINUTOS_NO_PRONTO = 5`, `apps/totem/fonte/painel.ts`).
 
-## Adendo (26/12/2026): PR T5, primeira parte: a porta do cartão presencial e o simulador (H80 a H87, HIPÓTESES para o "ok")
+
+## Adendo (25/12/2026): PR T2a, pagar antes do preparo (H38 a H49 e H56 a H58, HIPÓTESES para o "ok")
+Construído no PR T2a (branch `feat/totem-t2a-motor`, migração **0120**), pelas regras de sempre. O que entrou:
+- **Motor generalizado, sem copiar tabela:** `loja_pedido.ponto_de_venda` (`online` | `totem`) e `totem_id`. O pedido do totem usa
+  as mesmas tabelas (`loja_pedido`, `loja_pagamento`), a mesma confirmação (`tratarPagamentoOnlineNaTrx`, que agora confere o
+  horário do canal do pedido), o mesmo gatilho `loja_rodada_so_com_pagamento`, a mesma conferência do worker (vencido, aviso
+  perdido) e a mesma devolução automática (só valor inteiro). O fluxo online não mudou (a suíte inteira passa).
+- **Domínio** (`packages/dominio/src/totem-pedido.ts`): `cardapioDoTotem`, `revisarNoTotem`, `pagarNoTotem`, `situacaoNoTotem`,
+  `cancelarNoTotem`. Recebem o totem já conferido por `exigirTotem` e só enxergam os pedidos daquele totem.
+- **Banco (0120):** "vende no totem" no produto (ligado por padrão); o pedido do totem só nasce de totem pareado e não revogado,
+  da mesma unidade, canal loja (comer aqui = balcão; levar = retirada), sem mesa, sem taxa de serviço, com o autor técnico do
+  totem, só com produto "vende no totem", cada item no preço da LOJA e a soma igual ao total; sem liberação sem saldo e sem ir
+  para a cozinha com falta no estoque; o caixa não marca Pago nele; o papel `erp_totem` só grava pedido do totem, nunca
+  confirma pagamento e só cancela o que não foi para a cozinha. A reversão recusa se houver dado.
+- **Caixa:** o pedido do totem não aparece nas contas abertas do caixa (nem conta como comanda aberta no fechamento).
+  `caixa_recebimento_na_sessao` (versão da 0077) já aceita o Pago do provedor sem sessão em pedido de qualquer canal, desde que
+  a cobrança do pedido esteja paga com o mesmo valor: conferido com teste (pedido canal loja, Pago sem caixa e sem pessoa).
+- **App do totem:** rotas `apps/totem/app/api/totem/...` (parear, cardápio, revisar, pagar com o QR pronto, situação, cancelar),
+  todas (menos o pareamento) começando por `exigirTotem`, no papel `erp_totem`; a fonte real (`fonte/servidor.ts`); a tela
+  `/parear`. A fonte fictícia continua o padrão (desenvolvimento e testes de tela).
+- **Gestão:** "Vende no totem" na janela do produto (aba Preço), para quem já edita o produto.
+
+Revisão prévia (25/12/2026): o worker (`erp_worker`) confirmava o pedido do totem e parava no Clube da mesa (sem permissão):
+agora o Clube da mesa só roda no pedido de mesa, com teste no papel do worker e da gestão; o papel do totem foi reduzido ao
+próprio pedido (H46); o "Pagar" da loja online com a chave de um pedido do totem é recusado e o banco só aceita link de
+acompanhamento de pedido online; o pedido do totem esperando o Pix não aparece nos pedidos abertos da equipe.
+
+Hipóteses (para o "ok" do responsável):
+- **H38** O "Pagar" do totem é uma porta própria (`pagarNoTotem`) sobre o mesmo motor, e não mais um parâmetro dentro do "Pagar"
+  da loja online (que tem entrega, convênio, Clube e pagar na entrega, que o totem não usa): assim o online fica exatamente
+  como estava. O pedido do totem retira no balcão (comer aqui ou levar) e não guarda telefone; o nome para chamar (H4) vai no
+  próprio pedido.
+- **H39** Autor técnico `sistema.totem` em tudo do pedido do totem (abrir, itens, reserva, envio para a cozinha, cancelar e o
+  vencido). A devolução automática segue com o autor da loja online (a máquina das devoluções é uma só).
+- **H40** Limites por aparelho: no máximo **2 pedidos esperando o Pix** por totem (no código e também no banco) e **60 pedidos
+  por hora** por totem (só no código, contado sob a trava do totem), mais limites por minuto por aparelho nas rotas. Na conta da hora entram os que esperam o Pix e os
+  pagos; cancelado, vencido e Pix que não foi gerado NÃO contam ("Pagar" e "Cancelar" repetidos não travam o totem; quem segura
+  o estoque é o limite de 2 esperando o Pix). O máximo de unidades por pedido e a parte do livre que um pedido pode reservar são
+  os mesmos da Loja online (Configurações, Loja online).
+- **H41** O Pix do totem vale sempre **15 minutos** (H36), sem depender da validade do Pix da loja online; a reserva dura 20
+  minutos (15 mais 5 de folga para a confirmação do banco), dentro do máximo de 1 hora.
+- **H42** "Cancelar" no totem pergunta antes ao provedor: se já foi pago, não cancela (o pedido vai para a cozinha); se não foi
+  (ou o provedor não respondeu), encerra a cobrança e solta a reserva. Se o Pix chegar mesmo assim, o valor inteiro volta
+  sozinho (devolução automática) e a gerência recebe o alerta "pedido do totem".
+- **H43** "Vende no totem" começa ligado para **todos** os produtos (o totem só mostra o que também está à venda na loja agora,
+  RC-09). Quem muda é quem já edita o produto (`cadastros.gerenciar`).
+- **H44** Até a senha diária (PR T2b), a senha mostrada no "Pedido confirmado" é o número do pedido.
+- **H45** Até o PR T3b, o pedido do totem não tem conta do app, desconto, convênio, Clube nem troca de pontos (o banco recusa).
+- **H46** O papel do totem lê, como a loja, o nome da equipe (id, nome e se está ativa: a disponibilidade lê a ficha com o nome
+  de quem a gravou) e a fila da cozinha (para a previsão), **sem** dado de outras pessoas: por coluna, nada de chave do
+  carrinho, IP, conta, contato, nome do pedido, observação, descrição do ticket ou Pix (txid, "copia e cola", pagamento) dos
+  outros; o do próprio pedido vem por funções do banco. Grava só no próprio pedido (um gatilho recusa itens, rodadas e reservas
+  de outro pedido) e nunca muda o saldo do estoque (só reserva). Nunca o login, a senha, os pagamentos, a auditoria ou o
+  cadastro dos totens. O servidor do totem diz a unidade dele em `ERP_TOTEM_UNIDADE` (totem de outra unidade é recusado).
+- **H47** O teto geral da reserva ("somados, os pedidos esperando o pagamento nunca reservam mais do que esta parte do livre")
+  é UM só para a loja online e o totem juntos (os dois esperam o pagamento do mesmo jeito). Com os dois ligados, um pode
+  ocupar a parte que o outro usaria; a casa ajusta o percentual em Configurações, Loja online.
+- **H48** "Vende no totem" desligado DEPOIS do "Pagar": o pedido já feito segue (o banco confere na gravação, como o preço
+  congelado do pedido online). Só os pedidos novos são recusados.
+- **H49** Totem revogado entre o "Pagar" e o Pix: o pedido já pago vai para a cozinha (o dinheiro já entrou e quem confirma é o
+  provedor). A revogação vale para tudo o que o aparelho pedir depois.
+
+2ª revisão (26/12/2026), com o papel `erp_totem` de verdade: o banco agora confere cada item do pedido do totem contra o
+cardápio da LOJA (`totem_preco_do_item`, a mesma conta da 0078 com os preços da loja: um item a R$ 0,01 é recusado); todo
+pedido que o papel do totem abre tem de virar pedido do totem na mesma transação (nada de pedido "fantasma"); o papel do totem
+nunca muda o estado da rodada (o envio para a cozinha é da gestão e do worker) e só mexe em pedido do totem, ou no que nasceu
+na própria transação; o item do estoque que ele cria nasce vazio; no máximo 2 cobranças esperando o Pix por totem também no
+banco; a cobrança só é lida com o resumo do token do próprio totem; sem os textos livres da equipe (motivo da pausa,
+observação do estoque, valores da contagem). O servidor do totem falha fechado sem `ERP_TOTEM_UNIDADE` válida (e na produção
+ela é obrigatória).
+
+3ª revisão (26/12/2026), de novo com o papel `erp_totem`: o preço por variação (tamanho, adicional no mínimo e no máximo do
+grupo, combo com acréscimo, opção de outra parte, parte faltando) tem teste no banco; a versão do preço gravada no item tem de
+ser igual à remontada pelo banco, com os nomes (a equipe vê no detalhe o que o cliente pagou); a reserva segue a H56 abaixo; o
+autor é sempre `sistema.totem` (item, rodada, histórico da rodada, reserva e fim da reserva) e o horário é o do banco; o totem
+só solta a reserva depois de a cobrança deixar de esperar o Pix; fora de READ COMMITTED o totem não grava; o totem não lê a
+chave dos lançamentos. Na homologação, `ERP_TOTEM_UNIDADE` vem do `erp.env` ou é a única unidade da casa (o `atualizar.sh` para
+se houver mais de uma), e o servidor do totem não sobe se a unidade não existir. As hipóteses extras do T2a, que eram H50 a H52,
+viraram **H56 a H58** (a H50 a H55 são do T1b).
+
+4ª revisão (26/12/2026): a reserva só no "Pagar" (o pedido que espera o Pix não reserva de novo), o Pix do totem com prazo de
+no máximo 16 minutos no banco, e a rodada e o item do totem gravados por coluna, sem os horários (H56 e H58 com o pior caso).
+
+Mais hipóteses (para o "ok"):
+- **H56** A linha da reserva que o papel do totem grava (quanto de cada insumo) NÃO é conferida no banco contra a ficha técnica:
+  a conta da ficha (frações, combos, adicionais, preparos) mora no código. O que o banco garante (4ª revisão): a reserva só
+  nasce **na transação que cria o pedido** (o "Pagar"); depois disso, nunca mais (nem quando ela vence); **uma por rodada**; no
+  máximo **25 minutos** (o "Pagar" pede 20: 15 do Pix mais 5 de folga); a linha só entra nessa reserva; todo pedido que o totem
+  abre termina a transação com a cobrança, que conta nos **2 esperando o Pix por totem**; e o Pix do totem vence em no máximo
+  **16 minutos** da gravação da cobrança (o worker encerra logo depois). Desde a migração **0135**, quando o totem encerra a
+  própria cobrança ("falhou"), a reserva daquele pedido é solta na mesma transação, e o pedido do totem com reserva ativa conta
+  nos 2 esperando o Pix (antes, 4 "Pagar" seguidos encerrados pelo próprio totem deixavam 4 reservas). **Pior caso real** (servidor do totem invadido): cada
+  pedido segura estoque por no máximo 25 minutos, mas como a quantidade de cada linha só é conferida no código, um pedido pode
+  reservar TODO o insumo; e como o limite de **60 pedidos por hora** também é só do código, repetindo o "Pagar" ele mantém o
+  estoque preso (o cardápio mostra "esgotado") enquanto estiver invadido. Nunca baixa nem cria estoque; a baixa de verdade, no
+  envio, é sempre pela ficha (gestão e worker). **Como parar:** revogar só o aparelho afetado NÃO basta, porque pelo H57 o
+  servidor invadido grava em nome de qualquer totem pareado da casa. A saída é **trocar a senha do papel** (`ERP_SENHA_TOTEM`)
+  ou **revogar todos os totens**; o estoque volta sozinho em até **25 minutos** (o prazo máximo da reserva).
+  **Próximo passo (não feito agora; tetos simples sugeridos pelo revisor na 4ª revisão do PR 443):**
+  (a) a linha da reserva do totem só aceita item do estoque que esteja nas fichas dos produtos do pedido;
+  (b) a soma das reservas do totem e do online, por item, não passa da parte do livre (`porcentoGeralDoLivre`, Configurações,
+  Loja online), conferida no banco. Com os dois, o pior caso deixa de ser "todo o insumo".
+  **Próximo passo (não feito agora; sonda A1 do revisor, PR 478):** hoje o banco aceita que o papel do totem grave o fim do
+  pedido ("cancelado") com a cobrança ainda "aguardando" o Pix. A regra futura: o totem só cancela o pedido depois que a
+  cobrança deixa de esperar o Pix (como o "Cancelar" do domínio já faz: primeiro encerra a cobrança, depois cancela).
+- **H57** O papel do totem não prova no banco QUAL totem está falando ao gravar (o `totem_id` do pedido e a mudança da cobrança
+  para "aguardando" ou "falhou"): o servidor do totem recebe os tokens de todos os aparelhos. Risco aceito: um servidor do totem
+  adulterado poderia gravar pedido em nome de outro totem da mesma casa ou encerrar a cobrança de outro totem que ainda espera o
+  Pix (o cliente veria o Pix vencer; se pagasse, a devolução automática devolve). A LEITURA da cobrança já exige o token.
+- **H58** Risco residual do servidor do totem invadido (com a senha do `erp_totem`): ele lê o cardápio, a fila da cozinha e o nome
+  da equipe; grava pedidos do totem (cada item no preço da loja, com a versão do preço igual à do banco), reservas e cobranças
+  Pix (que só o provedor confirma). Ele NÃO marca Pago, não manda nada para a cozinha, não baixa nem cria estoque, não lê dados
+  de clientes (chave do carrinho e do lançamento, contato, nome, observações, Pix dos outros), não mexe em comanda do salão nem
+  em pedido online, não grava outro autor nem outro horário (sempre `sistema.totem` e a hora do banco: a rodada e o item por
+  coluna, sem as de horário; o encerramento da cobrança na hora do banco; a reserva e o Pix só com prazo curto) e não apaga
+  nada. Defesas **no banco**: o papel com o mínimo, os gatilhos da 0120, no máximo **2 cobranças esperando o Pix por totem** (só
+  em READ COMMITTED; fora dele, o banco recusa a gravação), o Pix de no máximo **16 minutos** da gravação, reserva só no
+  "Pagar", de no máximo **25 minutos**, uma por rodada. Defesas **só no
+  código** (o servidor invadido pularia): **60 pedidos por hora por totem**, os limites por minuto das rotas, a quantidade de
+  cada linha da reserva e o teto da parte do livre. Fora dos dois: a senha do papel só no servidor (`ERP_SENHA_TOTEM`), o
+  servidor do totem separado da gestão e a conferência diária com o extrato (H28, fase T6).
+
+## Adendo (26/12/2026): PR T5, primeira parte: a porta do cartão presencial e o simulador (H80 a H87, APROVADAS em 26/12/2026)
 Construído na branch `feat/totem-t5-porta-cartao` (migração **0125**), pelas regras de sempre. **Só a porta e o simulador**:
 nenhuma adquirente foi escolhida (as perguntas de `cerebro/frentes/totens-pesquisa/perguntas-para-adquirentes.md` ainda não
 voltaram) e o aparelho não foi testado na loja (RC-04). **Nada muda para o cliente nem para a equipe**: o totem continua só
@@ -475,3 +597,93 @@ Hipóteses (para o "ok" do responsável):
 - **H87** O simulador **nunca liga em produção** (a mesma trava do Pix e do cartão online). As tabelas dele ficam no banco
   como as do Pix simulado, **sem permissão nenhuma para a loja, o site e o totem** (só a gestão e o worker, pela regra de
   sempre). **Todo adaptador de adquirente passa pelo mesmo contrato de testes** do simulador antes de ser ligado.
+
+## Adendo (26/12/2026): texto de pronto por modo (pedido do responsável)
+Pedido do responsável (26/12/2026): "tem atendente que leva o pedido até a mesa. Logo, não deve ficar escrito vá até o balcão
+retirar e sim que já está pronto o atendente levará. Quando for para alguém somente levar para casa e não comer no local pode
+ficar escrito que pode ser retirado no caixa." Regra, nas telas do cliente (TV, "Acompanhe pelo celular" e totem):
+- **Comer aqui** (H3, `tipo='balcao'`): o atendente leva até a mesa (H9). **Nenhuma tela diz "retire no balcão".**
+- **Levar** (`tipo='retirada'`): o cliente retira **no caixa**.
+
+O que mudou (branch `fix/totem-texto-pronto-por-modo`): a coluna da TV passou de "Pronto! Retire no balcão" para **"Pronto"**,
+e cada senha pronta tem uma etiqueta: "O atendente leva até a mesa" ou "Retire no caixa". O acompanhamento diz "Pronto! O
+atendente já vai levar até a sua mesa." ou "Pronto! Retire no caixa."; no fim, "Pedido entregue" (Comer aqui) ou "Pedido
+retirado" (Levar). A tela "Pedido confirmado" diz "Quando ficar pronto, o atendente leva até a sua mesa" ou "Quando ficar pronto,
+retire no caixa". A fonte do painel passou a mandar o modo (`"aqui" | "levar"`) na senha e no acompanhamento (não é dado
+pessoal). Os outros textos que mandavam ao balcão viraram "caixa" ou "equipe" (sem conexão: "se precisar, pergunte no caixa").
+Os nomes técnicos (`tipo='balcao'`) e as telas da equipe não mudaram.
+
+## Adendo (26/12/2026): número da mesa no Comer aqui (H90 a H95, HIPÓTESES para o "ok")
+Pedido do responsável (26/12/2026), para o atendente achar o cliente: "o cliente seleciona no totem o número da mesa em que
+está ou ficará, fará isso quando confirmar que é para comer no local e também ao fechar o pedido como uma forma de confirmar."
+
+**Neste PR, só as telas e a fonte fictícia** (mesma branch do adendo acima). O banco e o servidor ficam para depois do PR 443
+(T2a). O que entrou:
+- Ao tocar "Comer aqui", a tela **"Em qual mesa você está?"**: grade de números grandes; um toque escolhe e segue para o
+  cardápio. No fim do pedido, antes de pagar, **"Sua mesa: 12. Está certo?"**, com **Sim** e **Trocar mesa** (do mesmo
+  tamanho). "Levar" não pergunta mesa.
+- A fonte ganhou `mesasDaUnidade()`; o pedido (`PedidoDoTotem.mesa`), o pagamento confirmado (`pago.mesa`), a senha da TV e o
+  acompanhamento ganharam `mesa` (número, opcional, só no Comer aqui). Com o número: TV "O atendente leva até a mesa 12";
+  acompanhamento "Pronto! O atendente já vai levar até a mesa 12."; confirmado "Quando ficar pronto, o atendente leva até a
+  mesa 12". Sem número, os textos do adendo acima.
+- Fonte fictícia: mesas 1 a 11 (a 9 é o Mesão), como o mapa padrão da loja; `?simular=semmesas` para a unidade sem mesas.
+
+Hipóteses (para o "ok" do responsável):
+- **H90** A lista vem do **cadastro de mesas da unidade** (o mapa da loja, `packages/dominio/src/mesas.ts`, com os números que
+  supervisor e acima escolhem). O totem não inventa mesa. Unidade sem mesas cadastradas: o Comer aqui segue sem perguntar.
+- **H91** O número escolhido aparece **para o atendente na entrega** e **na TV** (e no acompanhamento). Número de mesa não é dado
+  pessoal.
+- **H92** O número pode ser de uma **mesa com comanda aberta**: o pedido do totem é **separado** (continua `tipo='balcao'`, pago
+  no totem) e não entra na conta da mesa. A empresa não cobra taxa de serviço (responsável, 26/12/2026).
+- **H93** **Trocar de mesa depois do pagamento fica com o atendente** (o totem não muda nada depois de pago).
+- **H94** Fica para o **PR do banco** (depois da T2a): uma coluna no pedido para a mesa do totem (a `pedido.mesa` de hoje só
+  vale para `tipo='mesa'`, pela regra `pedido_mesa_no_tipo`; a forma sai do PR, pela skill `migracao-segura`) e a **validação
+  no servidor** de que a mesa existe na unidade (o servidor recusa mesa desconhecida; no Levar, não grava mesa). A fictícia já
+  recusa ("Escolha a sua mesa de novo.").
+- **H95** Como a tela se comporta: um toque escolhe; "Trocar mesa" abre a grade com a atual marcada e a nova segue direto para
+  o pagamento; quem começou no Levar e trocou para Comer aqui escolhe a mesa antes de pagar; a inatividade (H8) vale nas duas
+  telas novas e apaga a mesa junto com o pedido; "Chamar atendente" aparece nas duas. As **bancadas** do mapa não são mesas
+  (não têm número) e não aparecem na grade. **Pergunta aberta ao responsável:** como fica quem vai sentar na bancada.
+  (Respondida em 26/12/2026: a bancada entra na grade; ver H97.)
+
+## Adendo (26/12/2026): símbolo do app nas senhas da TV (H96, HIPÓTESE para o "ok")
+Pedido do responsável (26/12/2026): "Coloca algum símbolo que lembre a emotion em pedidos feitos pelo app e que aparecem na TV,
+pode até ser o símbolo do app que vai no app que a pessoa baixar." O que entrou (mesma branch, PR 475; só tela e fonte fictícia):
+- A senha do painel ganhou `origem: "totem" | "app"`. Na TV, o cartão da senha que veio do app mostra o **ícone do app** (o
+  mesmo da loja instalável, `apps/totem/public/marca/icone-192.png`), pequeno: no canto do cartão na coluna "Pronto" e ao lado
+  do nome no "Preparando" (o cartão é estreito). Texto para o leitor de tela: "Pedido pelo app". Não cobre o número da senha.
+- O "Acompanhe pelo celular" não muda.
+- **H96** Os pedidos de **retirada** ou de **comer aqui** feitos pelo app (loja online: site ou aplicativo) entram na TV com a
+  **senha do dia** e o símbolo do app; **delivery não entra** na TV. A fonte real vem depois da T2b (senha diária) e da T4 real
+  (painel ligado ao servidor).
+
+## Adendo (26/12/2026): a bancada na escolha do lugar (H97, HIPÓTESE para o "ok")
+Decisão do responsável (26/12/2026), respondendo à pergunta da H95: "Bancada". O que entrou (mesma branch, PR 475):
+- Na tela "Em qual mesa você está?", um botão **"Bancada"**, do mesmo tamanho dos números, no fim da grade. A confirmação fica
+  **"Seu lugar: Bancada. Está certo?"**. Na TV, no acompanhamento e no confirmado: **"O atendente leva até a bancada"**
+  (a mesa com número continua "até a mesa 12").
+- Na fonte, o lugar é `LugarNaLoja = number | "bancada"` (no pedido, no pagamento confirmado, na senha da TV e no
+  acompanhamento); `mesasDaUnidade()` devolve `{ mesas, bancada }`.
+- **H97** As bancadas do mapa da loja (`MARCOS_DA_LOJA` em `packages/dominio/src/mesas.ts`, duas de 2 lugares, sem número)
+  entram na escolha como **um lugar só, "Bancada"**: o atendente procura nas duas. A unidade sem bancada no mapa não mostra o
+  botão. No PR do banco, o servidor aceita "bancada" só se a unidade tiver bancada.
+
+## Adendo (26/12/2026): todas as senhas expostas na TV, com ajuste automático (H98 e H99, HIPÓTESES para o "ok")
+Pedido do responsável (26/12/2026): "Sempre faça todos os prontos e os em preparo ficarem expostos, ou seja, faça com que
+essas tabelas sejam ajustáveis de forma automática de acordo com a quantidade de pedido, mas tendo sempre um tamanho ideal
+máximo e mínimo quando a quantidade de pedidos não precisar encurtar o tamanho de todos." O que entrou (mesma branch, PR 475;
+só tela e fonte fictícia):
+- Acabou o "e mais N". Toda senha em Preparando e em Pronto aparece.
+- Cada coluna se ajusta pela própria quantidade (`apps/totem/app/painel/ajuste.ts`): com poucas senhas, o cartão fica no
+  **tamanho máximo** (o ideal de hoje, sem crescer além dele); com mais, todos diminuem por igual até o **mínimo**; a conta
+  escolhe quantas colunas e linhas deixam o maior cartão no espaço da coluna. Nada corta nem rola; nada pisca; a troca de
+  tamanho é suave (0,6 s; sem movimento se o aparelho pedir menos movimento).
+- **H99** **Tamanho mínimo:** o número da senha nunca fica com menos de **60 px** na TV de 1920 x 1080 (para ler a uns
+  5 metros); a etiqueta longa ("O atendente leva até a mesa 12") nunca com menos de 22 px. Máximos (os de hoje): no Pronto,
+  cartão de 496 x 340 (até 4 senhas) ou 496 x 152; no Preparando, 196 x 150.
+- **H98** **No mínimo, se ainda não couber:** primeiro some o nome e a etiqueta longa, e fica o número da senha com um ícone
+  pequeno de mesa ou de caixa e a etiqueta curta ("M12", "Bancada", "Mesa" sem número, ou "Caixa"; o símbolo do app continua).
+  O leitor de tela continua ouvindo tudo (nome, app e modo). **Só se nem assim couber** (caso extremo: na TV de hoje, mais de
+  42 prontas ou de 32 em preparo), as senhas que sobram **alternam em páginas a cada 8 segundos**, com o indicador "1/2" no
+  título da coluna.
+

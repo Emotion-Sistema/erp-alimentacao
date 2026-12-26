@@ -112,6 +112,8 @@ import {
   notaEnviadaDoPedido,
   prepararDados,
   telefoneDeTeste,
+  chaveDe,
+  conferenciaDoWorker,
   TODA_A_FILA,
 } from "./apoio";
 
@@ -263,7 +265,7 @@ const DOIS_PRATOS_E_SUCO = () => [
   { produtoId: suco, quantidade: 1 },
 ];
 const UM_SUCO = () => [{ produtoId: suco, quantidade: 1 }];
-const chaveNova = () => `premios-${s}-${randomUUID()}`;
+const chaveNova = () => chaveDe(`premios-${s}`);
 const revisar = (c: Conta | null, itens: { produtoId: number; quantidade: number }[], extra: Record<string, unknown> = {}) =>
   revisarPedidoOnline(loja, { chave: chaveNova(), receber: "retirada", itens, ...extra }, { contaId: c?.contaId ?? null, pagamentoNoAmbiente: true });
 
@@ -283,7 +285,7 @@ async function doPedido(chave: string): Promise<Gravado> {
   return (
     await sql<Gravado>`
       SELECT o.id, o.pedido_id, o.resgate_pontos, o.resgate_centavos, o.total_centavos, o.subtotal_centavos, o.desconto_centavos, o.clube_pontos, lp.txid, lp.id AS pagamento_id
-      FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.chave = ${chave}`.execute(db)
+      FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.chave = loja_chave_resumo(${chave})`.execute(db)
   ).rows[0]!;
 }
 /** Revisa e paga (o "Pagar" pela loja), com os prêmios e os pontos que a revisão mostrou. Não confirma o pagamento. */
@@ -550,7 +552,7 @@ describe("a troca na revisão e no Pagar", () => {
     const chave = chaveNova();
     const corpo = { chave, receber: "retirada", itens: UM_SUCO(), forma: "pix", totalVistoCentavos: rev.totalCentavos, premios: [{ premioId: premio }], pontosVistos: 60 };
     expect((await erroDe(pagarPedidoOnline(loja, corpo, { contaId: m.contaId }, pix, null))).message).toBe("A troca agora pede 70 pontos. Confira o pedido e toque em Pagar de novo.");
-    expect((await sql`SELECT 1 FROM loja_pedido WHERE chave = ${chave}`.execute(db)).rows).toEqual([]);
+    expect((await sql`SELECT 1 FROM loja_pedido WHERE chave = loja_chave_resumo(${chave})`.execute(db)).rows).toEqual([]);
     // Sem os pontos vistos, também recusa (formato).
     const { pontosVistos: _sem, ...semPontos } = corpo;
     void _sem;
@@ -664,7 +666,7 @@ describe("troca só na loja (responsável, 24/12/2026: \"ganha pontos no deliver
       pagarPedidoOnline(loja, { chave, ...entrega, itens: UM_SUCO(), forma: "pix", totalVistoCentavos: r2.totalCentavos + 500, ...comPremio, pontosVistos: 100 }, { contaId: m.contaId }, pix, null),
     );
     expect(e.message).toBe(PREMIOS_SO_NA_LOJA);
-    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = ${chave}`.execute(db)).rows[0]!.n).toBe(0);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = loja_chave_resumo(${chave})`.execute(db)).rows[0]!.n).toBe(0);
     expect(await saldo(m.contaId)).toBe(114);
     // A entrega sem prêmio dá pontos (ganha no delivery), quando o pagamento é confirmado.
     const r3 = await revisar(m, UM_SUCO(), entrega);
@@ -1351,12 +1353,12 @@ describe("a troca desfeita quando a cobrança falha ou fica incerta (revisão do
     const rev = await revisar(c, itens, { premios: [{ premioId: premioCafe }] });
     const chave = chaveNova();
     const corpo = { chave, receber: "retirada", itens, forma: "cartao", cartaoToken: tokenDe(r), totalVistoCentavos: rev.totalCentavos, premios: [{ premioId: premioCafe }], pontosVistos: rev.resgatePontos };
-    const resultado = await pagarPedidoOnline(loja, corpo, { contaId: c.contaId }, pix, provedor).then(
+    const resultado = await pagarPedidoOnline(loja, corpo, { contaId: c.contaId, conferencia: conferenciaDoWorker(worker, { pix, cartao: provedor }) }, pix, provedor).then(
       () => null,
       (e: Error) => e,
     );
     const o = (
-      await sql<{ id: number; estado: string; motivo: string | null }>`SELECT o.id, lp.estado, lp.motivo FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.chave = ${chave}`.execute(db)
+      await sql<{ id: number; estado: string; motivo: string | null }>`SELECT o.id, lp.estado, lp.motivo FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.chave = loja_chave_resumo(${chave})`.execute(db)
     ).rows[0]!;
     return { resultado, ...o };
   };
@@ -1379,7 +1381,7 @@ describe("a troca desfeita quando a cobrança falha ou fica incerta (revisão do
     const chave = chaveNova();
     const corpo = { chave, receber: "retirada", itens, forma: "pix", totalVistoCentavos: rev.totalCentavos, premios: [{ premioId: premioCafe }], pontosVistos: 100 };
     expect((await erroDe(pagarPedidoOnline(loja, corpo, { contaId: m.contaId }, quebrado, null))).message).toBe(PIX_NAO_GERADO);
-    const o = (await sql<{ id: number; estado: string }>`SELECT o.id, lp.estado FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.chave = ${chave}`.execute(db)).rows[0]!;
+    const o = (await sql<{ id: number; estado: string }>`SELECT o.id, lp.estado FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.chave = loja_chave_resumo(${chave})`.execute(db)).rows[0]!;
     expect(o.estado).toBe("falhou");
     expect(await desfeitas(m.contaId, o.id)).toEqual([100]);
     expect(await saldo(m.contaId)).toBe(114);
@@ -1455,7 +1457,7 @@ describe("prêmio com convênio da empresa (revisão do PR 385, item 3)", () => 
     );
     const o = (
       await sql<{ id: number; pedido_id: number; fatura_centavos: number; txid: string | null; pagamento_id: number | null }>`
-        SELECT o.id, o.pedido_id, o.fatura_centavos, lp.txid, lp.id AS pagamento_id FROM loja_pedido o LEFT JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.chave = ${chave}`.execute(db)
+        SELECT o.id, o.pedido_id, o.fatura_centavos, lp.txid, lp.id AS pagamento_id FROM loja_pedido o LEFT JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.chave = loja_chave_resumo(${chave})`.execute(db)
     ).rows[0]!;
     return { rev, ...o };
   };

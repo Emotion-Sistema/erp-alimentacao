@@ -47,7 +47,7 @@ import { emissorFiscalDoAmbiente, rodarFiscal } from "@erp/dominio";
 import { BATIDA_A_CADA_MS, baterCoracao, PROCESSO_WORKER } from "@erp/dominio";
 import { conferirTreinoAoLigar } from "@erp/dominio";
 import { vigiarSinalDosTotens } from "@erp/dominio";
-import { conferirPagamentosOnline, limparDadosCurtosDaLoja, marcarCodigosDaLojaVencidos, processarDevolucoesOnline, provedorCartaoDoAmbiente, rodarCadaTarefa, tarefasDoClubeNoWorker } from "@erp/dominio";
+import { conferirPagamentosOnline, conferirPagamentosPedidos, limparDadosCurtosDaLoja, limparTetoDoOrcamento, marcarCodigosDaLojaVencidos, processarDevolucoesOnline, provedorCartaoDoAmbiente, rodarCadaTarefa, tarefasDoClubeNoWorker } from "@erp/dominio";
 import { chavesDoWebPush } from "@erp/dominio";
 import { rodarOfertasDoClube } from "@erp/dominio/clube-avisos-envio";
 import { rodarAvisosDaLoja } from "@erp/dominio/loja-avisos-envio";
@@ -332,6 +332,37 @@ function voltaDoOnline() {
 }
 const relogioDoOnline = setInterval(voltaDoOnline, ONLINE_A_CADA_MS);
 
+// A conferência PEDIDA pela loja (Portão 3, M2): o cartão logo depois de cobrar e o "Simular pagamento" da homologação. A
+// loja não confirma pagamento (o banco recusa o "pago" gravado por ela): ela pede, e o worker consulta o provedor e confirma
+// pelo mesmo caminho da conferência de cima. A cada segundo (a loja espera a resposta para mostrar o pedido pago), num
+// temporizador próprio; nunca duas voltas juntas.
+const PEDIDAS_A_CADA_MS = 1_000;
+let pedidasEmAndamento: Promise<void> | null = null;
+let erroDasPedidas = { texto: "", em: 0 };
+/** Os provedores sem ligar neste worker já avisados (um aviso por nome, não um a cada segundo; revisão do PR 468). */
+const provedoresJaAvisados = new Set<string>();
+function voltaDasPedidas() {
+  if (saindo || pedidasEmAndamento) return;
+  pedidasEmAndamento = conferirPagamentosPedidos(db, pix.provedor, { cartao: cartao.provedor })
+    .then((r) => {
+      for (const nome of r.provedoresSemLigar)
+        if (!provedoresJaAvisados.has(nome)) {
+          provedoresJaAvisados.add(nome);
+          log("aviso", "conferência pedida de um provedor que este worker não tem: limpa sem consultar (a conferência normal não a confirma)", { provedor: nome });
+        }
+      if (r.pagas > 0) log("info", "conferências pedidas pela loja", { conferidas: r.conferidas, pagas: r.pagas });
+    })
+    .catch((erro: unknown) => {
+      const texto = erro instanceof Error ? erro.message : String(erro);
+      if (texto !== erroDasPedidas.texto || Date.now() - erroDasPedidas.em > 60_000) {
+        log("erro", "falha nas conferências pedidas pela loja", { erro: texto });
+        erroDasPedidas = { texto, em: Date.now() };
+      }
+    })
+    .finally(() => (pedidasEmAndamento = null));
+}
+const relogioDasPedidas = setInterval(voltaDasPedidas, PEDIDAS_A_CADA_MS);
+
 // Devolução automática dos pagamentos online (E27 parte 2, decisão 0058): a cada 30 s, num temporizador próprio, as
 // devoluções na hora marcada são pedidas ao provedor (Pix e cartão), uma de cada vez. Nunca duas voltas juntas neste
 // worker; dois workers juntos não devolvem duas vezes (a devolução fica "ocupada" e a chave de idempotência do provedor).
@@ -396,6 +427,23 @@ function voltaDaLimpezaDaLoja() {
 }
 voltaDaLimpezaDaLoja();
 const relogioDaLimpezaDaLoja = setInterval(voltaDaLimpezaDaLoja, LIMPEZA_DA_LOJA_A_CADA_MS);
+
+// Formulário Para empresas (migração 0134; revisão do PR 469, M1): a cada 10 minutos (e ao subir), mesmo sem pedido novo,
+// saem as contagens por endereço e os sais das horas que acabaram. Assim o apelido de um IP vive no máximo 2 horas. Erro
+// não para o worker.
+const TETO_DO_ORCAMENTO_A_CADA_MS = 10 * 60 * 1000;
+let tetoDoOrcamentoEmAndamento: Promise<void> | null = null;
+function voltaDoTetoDoOrcamento() {
+  if (saindo || tetoDoOrcamentoEmAndamento) return;
+  tetoDoOrcamentoEmAndamento = limparTetoDoOrcamento(db)
+    .then((n) => {
+      if (n > 0) log("info", "limpeza do teto do formulário Para empresas", { linhas: n });
+    })
+    .catch((erro: unknown) => log("erro", "falha na limpeza do teto do formulário Para empresas", { erro: erro instanceof Error ? erro.message : String(erro) }))
+    .finally(() => (tetoDoOrcamentoEmAndamento = null));
+}
+voltaDoTetoDoOrcamento();
+const relogioDoTetoDoOrcamento = setInterval(voltaDoTetoDoOrcamento, TETO_DO_ORCAMENTO_A_CADA_MS);
 
 // Código de uso único do funcionário na loja online (decisão 0061): a cada minuto (e ao subir), o código que venceu sem
 // uso fica marcado "vencido" com a hora em que venceu, e a auditoria registra. A validade não depende disto (o banco nunca
@@ -512,9 +560,11 @@ for (const sinal of ["SIGINT", "SIGTERM"] as const) {
     clearInterval(relogioDoFinanceiro);
     clearInterval(relogioDoPix);
     clearInterval(relogioDoOnline);
+    clearInterval(relogioDasPedidas);
     clearInterval(relogioDasDevolucoes);
     clearInterval(relogioDoFiscal);
     clearInterval(relogioDaLimpezaDaLoja);
+    clearInterval(relogioDoTetoDoOrcamento);
     clearInterval(relogioDosCodigosDaLoja);
     clearInterval(relogioDosTotens);
     clearInterval(relogioDosAvisos);
@@ -527,9 +577,11 @@ for (const sinal of ["SIGINT", "SIGTERM"] as const) {
       financeiroEmAndamento,
       pixEmAndamento,
       onlineEmAndamento,
+      pedidasEmAndamento,
       devolucoesEmAndamento,
       fiscalEmAndamento,
       limpezaEmAndamento,
+      tetoDoOrcamentoEmAndamento,
       codigosEmAndamento,
       totensEmAndamento,
       avisosEmAndamento,

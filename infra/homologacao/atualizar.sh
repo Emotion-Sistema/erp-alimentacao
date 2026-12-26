@@ -60,7 +60,7 @@ if [ -f "$SEGREDOS" ] && ! grep -q "^ERP_SENHA_LOJA=" "$SEGREDOS"; then
   echo "ERP_SENHA_LOJA=$(openssl rand -hex 24)" >> "$SEGREDOS"
   log "senha ERP_SENHA_LOJA criada"
 fi
-# Papel do totem de autoatendimento (decisão 0066, migração 0118): só as funções do aparelho, nenhuma tabela. O mesmo: gerada
+# Papel do totem de autoatendimento (decisão 0066, migrações 0118 e 0120): o aparelho e o próprio pedido (papeis-regras.ts). O mesmo: gerada
 # uma vez; a versão nova liga o login do papel (papeis.ts, no "migrar") e sobe o totem com ela.
 if [ -f "$SEGREDOS" ] && ! grep -q "^ERP_SENHA_TOTEM=" "$SEGREDOS"; then
   echo "ERP_SENHA_TOTEM=$(openssl rand -hex 24)" >> "$SEGREDOS"
@@ -249,6 +249,19 @@ if [ -n "$atual" ]; then
 fi
 
 compose "$novo" run --rm migrar || voltar "migrações"
+# A unidade do servidor do totem (decisão 0066; 3ª revisão do PR T2a, BAIXO 7): a do erp.env, se o responsável a pôs lá; senão,
+# a única unidade da casa. Nenhuma ainda (antes do primeiro acesso): vazia, e o totem atende pela unidade do próprio aparelho.
+# Mais de uma: para aqui (não dá para adivinhar), e a mensagem diz o que pôr no erp.env. O totem confere na partida que ela
+# existe (instrumentation.ts): se não existe, ele não sobe e a saúde, abaixo, pede a volta.
+if ! grep -q "^ERP_TOTEM_UNIDADE=" "$SEGREDOS" 2>/dev/null; then
+  unidades="$(compose "$novo" exec -T banco psql -U postgres -d erp -Atc "SELECT count(*) || ' ' || coalesce(min(id), 0) FROM unidade")" || voltar "contar as unidades (a do totem)"
+  read -r quantas primeira <<< "$unidades"
+  case "$quantas" in
+    0) export ERP_TOTEM_UNIDADE="" ;;
+    1) export ERP_TOTEM_UNIDADE="$primeira" ;;
+    *) voltar "há $quantas unidades: ponha ERP_TOTEM_UNIDADE=<número da unidade do totem> em $SEGREDOS" ;;
+  esac
+fi
 # O totem (decisão 0066) só aqui, na versão nova (o compose dela é o deste atualizador). Na volta (acima), a lista fica sem
 # ele: o Caddy o traz junto (depends_on) quando a versão anterior o tem.
 compose "$novo" up -d --remove-orphans gestao loja site totem worker caddy || voltar "subir os aplicativos"

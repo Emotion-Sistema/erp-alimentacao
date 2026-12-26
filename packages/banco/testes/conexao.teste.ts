@@ -8,6 +8,13 @@
  *
  * Para a corrida acontecer sempre (e não 1 vez em 4, como solta), o "tchau" de cada conexão ao PostgreSQL sai 300 ms
  * depois de pedido: é a janela em que, na máquina carregada, o PostgreSQL ainda não tinha lido o "tchau".
+ *
+ * Contar no PostgreSQL só as conexões DESTE arquivo (CI do PR 470, "expected 1 to be +0" na linha do `conexoesNoBanco()`
+ * depois do `end()`): o pg_stat_activity do banco também lista (1) o autovacuum, que visita o banco recém-criado
+ * (backend_type "autovacuum worker"), e (2) por alguns milissegundos, a conexão que o `pg_terminate_backend` acabou de
+ * derrubar: o pool recebe o "terminating connection", o pg destrói o socket na hora (a conexão já não aceita consulta) e
+ * o `end()` termina, enquanto o processo do PostgreSQL ainda está saindo. Por isso: as conexões do teste têm nome próprio
+ * (application_name), e a conexão derrubada é esperada sumir, à parte (as outras têm de estar fechadas na hora).
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import pg from "pg";
@@ -16,9 +23,12 @@ import { PoolDoBanco } from "../src/conexao";
 
 const URL_TESTE = urlDoBancoDeTeste();
 const NOME = decodeURIComponent(new URL(URL_TESTE).pathname.slice(1)).replace(/_teste$/, "") + "_conexao_teste";
+/** O nome das conexões deste arquivo no PostgreSQL: só elas são contadas e derrubadas (nunca o autovacuum). */
+const APP = "erp_conexao_teste";
 const URL_PROPRIA = (() => {
   const u = new URL(URL_TESTE);
   u.pathname = "/" + NOME;
+  u.searchParams.set("application_name", APP);
   return u.href;
 })();
 const URL_ADMIN = (() => {
@@ -28,10 +38,18 @@ const URL_ADMIN = (() => {
 })();
 
 let admin: pg.Client;
-const conexoesNoBanco = async () =>
-  Number((await admin.query<{ n: string }>("SELECT count(*)::text AS n FROM pg_stat_activity WHERE datname = $1", [NOME])).rows[0]!.n);
+const DESTE_ARQUIVO = "datname = $1 AND application_name = $2 AND backend_type = 'client backend'";
+/** As conexões deste arquivo abertas no PostgreSQL (fora as de `fora`: as derrubadas pelo teste, ainda saindo). */
+const conexoesNoBanco = async (fora: readonly number[] = []) =>
+  Number(
+    (await admin.query<{ n: string }>(`SELECT count(*)::text AS n FROM pg_stat_activity WHERE ${DESTE_ARQUIVO} AND NOT pid = ANY($3::int[])`, [NOME, APP, fora])).rows[0]!.n,
+  );
+/** Derruba as conexões deste arquivo; devolve os pids derrubados. O pg_terminate_backend fica na lista do SELECT, não no
+ *  WHERE: lá o PostgreSQL pode chamá-lo antes dos outros filtros, e derrubaria até a conexão do próprio teste. */
 const derrubarConexoesDoBanco = async () =>
-  Number((await admin.query<{ n: string }>("SELECT count(pg_terminate_backend(pid))::text AS n FROM pg_stat_activity WHERE datname = $1", [NOME])).rows[0]!.n);
+  (await admin.query<{ pid: number; ok: boolean }>(`SELECT pid, pg_terminate_backend(pid) AS ok FROM pg_stat_activity WHERE ${DESTE_ARQUIVO}`, [NOME, APP])).rows
+    .filter((r) => r.ok)
+    .map((r) => r.pid);
 const recriar = async () => {
   await admin.query(`DROP DATABASE IF EXISTS "${NOME}" WITH (FORCE)`);
   await admin.query(`CREATE DATABASE "${NOME}"`);
@@ -46,9 +64,9 @@ const atrasarOTchau = () => {
     setTimeout(() => original.call(this), 300);
   });
 };
-const esperar = async (condicao: () => boolean, ms = 5000) => {
+const esperar = async (condicao: () => boolean | Promise<boolean>, ms = 5000) => {
   const ate = Date.now() + ms;
-  while (!condicao()) {
+  while (!(await condicao())) {
     if (Date.now() > ate) throw new Error("a condição não aconteceu a tempo");
     await new Promise((ok) => setTimeout(ok, 20));
   }
@@ -88,7 +106,7 @@ describe("criarBanco: fechar o pool e conexão que cai", () => {
     const db = criarBanco(URL_PROPRIA, 3);
     try {
       await ocuparTres(db);
-      expect(await derrubarConexoesDoBanco()).toBe(3);
+      expect(await derrubarConexoesDoBanco()).toHaveLength(3);
       await esperar(() => avisos.mock.calls.length === 3);
       for (const [linha] of avisos.mock.calls) {
         expect(JSON.parse(String(linha))).toMatchObject({ nivel: "aviso", codigo: "57P01" });
@@ -108,10 +126,14 @@ describe("criarBanco: fechar o pool e conexão que cai", () => {
     atrasarOTchau();
     const fechando = pool.end();
     expect(pool.conexoesAbertas).toBe(3);
-    expect(await derrubarConexoesDoBanco()).toBe(3);
+    const derrubadas = await derrubarConexoesDoBanco();
+    expect(derrubadas).toHaveLength(3);
     await fechando;
     expect(pool.conexoesAbertas).toBe(0);
-    expect(await conexoesNoBanco()).toBe(0);
+    // Na hora: nenhuma outra conexão do pool aberta. As derrubadas podem ainda estar saindo no PostgreSQL (o pool já
+    // destruiu o socket delas): somem logo, sem ninguém fechar.
+    expect(await conexoesNoBanco(derrubadas)).toBe(0);
+    await esperar(async () => (await conexoesNoBanco()) === 0);
     expect(avisos).not.toHaveBeenCalled();
   });
 

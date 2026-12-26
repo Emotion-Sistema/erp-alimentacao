@@ -114,7 +114,18 @@ const terminarAsDoMotoboy = () => {
          AND EXISTS (SELECT 1 FROM entrega_evento x WHERE x.entrega_id = e.id AND x.tipo = 'saiu')`);
   sql(`INSERT INTO entrega_evento (entrega_id, tipo, por) SELECT e.id, 'tirada', (SELECT id FROM usuario WHERE login = 'caixa') ${abertas}`);
 };
-test.afterAll(() => terminarAsDoMotoboy());
+/**
+ * Encerra os avisos no celular que ficaram ligados para o motoboy (um teste do aviso que falhou antes do "Parar"): a saída nova
+ * cria um envio para CADA inscrição ativa dele, e o servidor de push falso da rodada seguinte não conhece o aparelho de antes
+ * ("aparelho desconhecido" nos erros da volta do worker).
+ */
+const pararOsAvisosDoMotoboy = () =>
+  sql(`UPDATE equipe_aviso_inscricao SET fim_em = clock_timestamp(), fim_motivo = 'parou'
+       WHERE fim_em IS NULL AND usuario_id = (SELECT id FROM usuario WHERE login = 'motoboy')`);
+test.afterAll(() => {
+  terminarAsDoMotoboy();
+  pararOsAvisosDoMotoboy();
+});
 
 test("ordem sugerida, previsão de cada parada, Problema na entrega (um aviso só), Meu dia e a volta estimada", async ({ page, browser }) => {
   test.setTimeout(180_000);
@@ -299,6 +310,7 @@ async function entregarAoServiceWorker(page: Page, conteudo: unknown) {
 test("aviso no celular: o motoboy liga, a saída nova chega como aviso na bandeja (uma vez); parar desliga", async ({ page, browser }) => {
   test.setTimeout(180_000);
   terminarAsDoMotoboy();
+  pararOsAvisosDoMotoboy();
   const ctx = await browser.newContext({ baseURL: URL_GESTAO, viewport: { width: 390, height: 844 } });
   await ctx.grantPermissions(["notifications"], { origin: URL_GESTAO });
   const aparelho = aparelhoDeMentira();
@@ -329,9 +341,16 @@ test("aviso no celular: o motoboy liga, a saída nova chega como aviso na bandej
   expect(JSON.stringify(r.recebidos[0]!.conteudo)).not.toContain("Nina");
   expect(voltaDoWorker(aparelho).recebidos).toEqual([]);
   await entregarAoServiceWorker(motoboy, r.recebidos[0]!.conteudo);
+  // Na bandeja: o aviso do push (etiqueta "saida:<id>"), uma vez. A central de avisos da própria página (o sino, etiqueta
+  // "avisos") também põe "Aviso novo" ali quando a consulta dela (a cada 15 s) cai entre a saída montada e esta conferência:
+  // a saída nova é também um aviso urgente na central do motoboy. É outra parte (a página aberta), e às vezes chegava antes
+  // desta conferência ("Há aviso urgente", um a mais na bandeja). Fica de fora da conta; só não pode dizer o nome do cliente.
+  const bandeja = () =>
+    motoboy.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map((n) => ({ titulo: n.title, texto: n.body, etiqueta: n.tag })));
   await expect
-    .poll(() => motoboy.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map((n) => ({ titulo: n.title, texto: n.body, etiqueta: n.tag }))))
+    .poll(async () => (await bandeja()).filter((n) => n.etiqueta !== "avisos"))
     .toEqual([{ titulo: "E-MOTION Entregas", texto: "Saída nova: 1 entrega. Abra Minhas entregas e toque em Aceitar a saída.", etiqueta: String(r.recebidos[0]!.conteudo.etiqueta) }]);
+  expect(JSON.stringify(await bandeja())).not.toContain("Nina");
   // Parar: o servidor encerra a inscrição deste aparelho.
   await motoboy.getByRole("button", { name: "Parar os avisos" }).click();
   await expect(motoboy.getByTestId("avisos-mensagem")).toHaveText("Os avisos deste celular foram desligados.");

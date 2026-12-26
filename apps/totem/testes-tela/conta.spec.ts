@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { abrir, irAoCardapio, irAoPix, pedirUmCheddar } from "./ajudas";
+import { abrir, comerAqui, irAoCardapio, irAoPix, pedirUmCheddar } from "./ajudas";
 
 /**
  * Conta do app no totem (PR T3b; H11 a H16), com a fonte fictícia: o QR de exemplo "conecta" sozinho 6 s depois de gerado,
@@ -51,8 +51,7 @@ test("QR → conectado → volta para \"Onde você vai comer?\"; o totem mostra 
   await expect(ok).toContainText("Conectado ao seu app");
   await expect(ok).toContainText("Olá, Ana! Você tem 320 pontos.");
   await expect(page.getByRole("button", { name: "Conta de Ana: toque para sair" })).toContainText("Ana · 320 pts");
-  await page.getByRole("button", { name: /^Comer aqui/ }).click();
-  await expect(page.getByRole("navigation", { name: "Categorias" })).toBeVisible();
+  await comerAqui(page);
   await expect(page.getByRole("button", { name: "Conta de Ana: toque para sair" })).toBeVisible();
   await expect(page.locator(".topo").getByRole("button", { name: "Tenho o app" })).toHaveCount(0);
 });
@@ -76,7 +75,7 @@ test("Sair (H16): confirma, desconecta e o pedido continua", async ({ page }) =>
   await abrir(page);
   await page.getByRole("button", { name: "Toque para começar o seu pedido" }).click();
   await conectarNoInicio(page);
-  await page.getByRole("button", { name: /^Comer aqui/ }).click();
+  await comerAqui(page);
   await page.getByRole("button", { name: "Conta de Ana: toque para sair" }).click();
   const j = page.getByRole("dialog", { name: "Sair da sua conta?" });
   await expect(j).toContainText("O pedido continua aqui, mas sem pontos nem desconto do Clube.");
@@ -95,7 +94,7 @@ test("90 s sem toque (H16): desconecta e volta ao descanso; quem vem depois não
   await abrir(page);
   await page.getByRole("button", { name: "Toque para começar o seu pedido" }).click();
   await conectarNoInicio(page);
-  await page.getByRole("button", { name: /^Comer aqui/ }).click();
+  await comerAqui(page);
   await page.clock.fastForward(76_000);
   await expect(page.getByRole("alertdialog", { name: "Ainda está aí?" })).toBeVisible();
   await page.clock.runFor(16_000);
@@ -110,7 +109,7 @@ test("cancelar (H16): Recomeçar desconecta", async ({ page }) => {
   await abrir(page);
   await page.getByRole("button", { name: "Toque para começar o seu pedido" }).click();
   await conectarNoInicio(page);
-  await page.getByRole("button", { name: /^Comer aqui/ }).click();
+  await comerAqui(page);
   await page.getByRole("button", { name: "Recomeçar" }).click();
   await expect(page.getByRole("heading", { name: "Pedido cancelado" })).toBeVisible();
   expect(await desconexoes(page)).toEqual([{ motivo: "cancelar", havia: "conta" }]);
@@ -123,7 +122,7 @@ test("pagar (H16): o Pix confirmado desconecta", async ({ page }) => {
   await abrir(page);
   await page.getByRole("button", { name: "Toque para começar o seu pedido" }).click();
   await conectarNoInicio(page);
-  await page.getByRole("button", { name: /^Comer aqui/ }).click();
+  await comerAqui(page);
   await pedirUmCheddar(page);
   await irAoPix(page);
   expect(await desconexoes(page)).toEqual([]);
@@ -165,7 +164,7 @@ test("a conta sem Clube aparece só pelo primeiro nome; o celular que desconecta
   const chip = page.getByRole("button", { name: "Conta de Ana: toque para sair" });
   await expect(chip).toHaveText("Ana");
   await expect(page.getByRole("region", { name: "Conta do app conectada" })).not.toContainText("pontos");
-  await page.getByRole("button", { name: /^Comer aqui/ }).click();
+  await comerAqui(page);
   // A vigia pergunta a cada 5 s; o celular de exemplo desconecta 20 s depois de conectar.
   await page.clock.runFor(16_000);
   await expect(chip).toBeVisible();

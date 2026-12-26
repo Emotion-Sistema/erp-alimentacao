@@ -81,7 +81,7 @@ describe("Nossa equipe em Quem somos", () => {
     const r = await s.foto(ana.codigo);
     expect(r.status).toBe(200);
     expect(r.headers.get("content-type")).toBe("image/webp");
-    expect(r.headers.get("cache-control")).toBe("public, max-age=3600");
+    expect(r.headers.get("cache-control")).toBe("private, max-age=3600");
     expect(r.headers.get("x-content-type-options")).toBe("nosniff");
     expect((await s.foto(ana.codigo, { "if-none-match": `"${ana.codigo}"` })).status).toBe(304);
 

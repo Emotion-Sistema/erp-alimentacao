@@ -60,6 +60,10 @@ test("comer aqui → produto → pedido → Pix → confirmado → volta ao desc
   await expect(page.getByLabel("Seu nome")).toContainText("Ana");
   await page.getByRole("group", { name: "Teclado" }).getByRole("button", { name: "Continuar" }).click();
 
+  // H90: antes de pagar, confirma a mesa escolhida no início.
+  await expect(page.getByRole("heading", { level: 1, name: "Sua mesa: 4. Está certo?" })).toBeVisible();
+  await page.getByRole("button", { name: "Sim", exact: true }).click();
+
   // Como pagar: só Pix na 1ª versão (H10); cartão "Em breve".
   await expect(page.getByRole("heading", { name: "Como você quer pagar?" })).toBeVisible();
   await expect(page.getByRole("button", { name: /^Cartão/ })).toBeDisabled();
@@ -80,7 +84,9 @@ test("comer aqui → produto → pedido → Pix → confirmado → volta ao desc
   await expect(page.getByText("Ana, guarde sua senha")).toBeVisible();
   await expect(page.getByLabel("Senha 047")).toBeVisible();
   await expect(page.getByText("Fica pronto por volta de")).toBeVisible();
-  await expect(page.getByText("Chamamos na TV e no balcão")).toBeVisible();
+  // Comer aqui: o atendente leva até a mesa escolhida (H9, H90); nada de "balcão".
+  await expect(page.getByText("Quando ficar pronto, o atendente leva até a mesa 4")).toBeVisible();
+  await expect(page.locator(".tela--pronto")).not.toContainText(/balc[aã]o/i);
   await expect(page.getByRole("img", { name: /QR Code do comprovante/ })).toBeVisible();
   await expect(page.getByRole("img", { name: /QR Code para acompanhar o pedido/ })).toBeVisible();
   for (const b of ["Receber por WhatsApp", "Receber por e-mail", "Imprimir comprovante"]) await expect(page.getByRole("button", { name: b })).toBeVisible();
@@ -111,6 +117,18 @@ test("levar: a sacola sempre vai e talheres e guardanapo são perguntados (padr�
   await page.getByRole("button", { name: "‹ Voltar ao pedido" }).click();
   await page.getByRole("button", { name: "trocar para comer aqui" }).click();
   await expect(page.getByText("Precisa de talheres e guardanapo?")).toHaveCount(0);
+});
+
+test("levar: o pedido confirmado diz para retirar no caixa (nunca no balcão)", async ({ page }) => {
+  await abrir(page);
+  await irAoCardapio(page, "Levar");
+  await pedirUmCheddar(page);
+  await irAoPix(page, "levar");
+  await page.clock.fastForward(11_000);
+  await expect(page.getByRole("heading", { name: "Pedido confirmado!" })).toBeVisible();
+  await expect(page.locator(".pronto-info")).toContainText("Para levar");
+  await expect(page.getByText("Quando ficar pronto, retire no caixa")).toBeVisible();
+  await expect(page.locator(".tela--pronto")).not.toContainText(/balc[aã]o|mesa/i);
 });
 
 test("executivo: escolha obrigatória antes de adicionar e o preço vem da proteína", async ({ page }) => {
