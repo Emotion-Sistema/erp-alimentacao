@@ -124,6 +124,8 @@ export const CORTESIA_DADA = (pontos: string, ate: string) =>
 export const CORTESIA_FORA_DA_SEMANA = "A cortesia de aniversário vale só na semana do seu aniversário (do dia até 6 dias depois).";
 export const CORTESIA_JA_PEDIDA = "Você já pediu a cortesia de aniversário deste ano.";
 export const CORTESIA_INDISPONIVEL = "A cortesia de aniversário não está disponível agora.";
+/** Decisão do responsável (26/12/2026, Portão 3, M4): o presente de aniversário só com pelo menos 1 pedido pago. */
+export const CORTESIA_SEM_PEDIDO_PAGO = "A cortesia de aniversário vale a partir do primeiro pedido pago.";
 
 /** Os prêmios da conta: o saldo que dá para trocar agora e a lista (só para membro ativo com o Clube ligado). */
 export type PremiosDaConta = {

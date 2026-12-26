@@ -26,6 +26,7 @@ import type { Acao } from "./permissoes";
 import { travarListaParaLer } from "./posicao";
 import { aplicarNumeros, nomeDaMesa } from "./mesas";
 import { numerosGravados } from "./mesas-numeros";
+import { primeiroNome } from "./loja-acompanhar-comum";
 import { textoDaSenha } from "./pedidos-comum";
 import { JANELA_HORAS } from "./producao-entrega";
 import {
@@ -211,6 +212,35 @@ export function rotuloDoPedido(l: Pick<LinhaDoItem, "tipo_pedido" | "mesa" | "no
   if (l.tipo_pedido === "mesa") return (l.mesa && mesas.get(l.mesa)) || "Mesa";
   const tipo = l.tipo_pedido === "balcao" ? "Balcão" : "Retirada";
   return l.nome ? `${tipo}: ${l.nome}` : `${tipo} ${l.pedido_id}`;
+}
+
+/**
+ * O nome do pedido nos textos que ficam GRAVADOS (avisos e alertas: a tabela `aviso` só aceita inserção; revisão do PR 493,
+ * M1). Nos pedidos online (a loja online e o totem: os que têm `loja_pedido`) o nome é de quem pediu e sai depois (LGPD,
+ * migração 0137): no texto vai a senha do dia ("senha 012"), quando houver, ou nada (o rótulo fica com o número do pedido).
+ * Os outros pedidos (salão, balcão, mesa) ficam com o nome de sempre. Devolve o nome a usar de cada pedido.
+ */
+export async function nomesParaTextoGravado(db: Banco, pedidos: readonly { pedido_id: number; nome: string | null }[]): Promise<Map<number, string | null>> {
+  const ids = [...new Set(pedidos.map((p) => p.pedido_id))];
+  const online = new Map<number, number | null>();
+  if (ids.length)
+    for (const x of (
+      await sql<{ pedido_id: number; senha: number | null }>`
+        SELECT o.pedido_id, (SELECT s.numero FROM pedido_senha s WHERE s.pedido_id = o.pedido_id) AS senha
+        FROM loja_pedido o WHERE o.pedido_id = ANY(${ids}::int[])`.execute(db)
+    ).rows)
+      online.set(x.pedido_id, x.senha);
+  return new Map(pedidos.map((p) => [p.pedido_id, online.has(p.pedido_id) ? (online.get(p.pedido_id) != null ? `senha ${textoDaSenha(online.get(p.pedido_id)!)}` : null) : p.nome]));
+}
+
+/**
+ * O pedido nos textos GRAVADOS das entregas (avisos e alertas; revisão do PR 493, 2ª rodada): o pedido online vira "pedido 123"
+ * (ou "pedido da senha 012"), nunca o nome de quem pediu; outro pedido (não online), "pedido de Ana" (o primeiro nome).
+ */
+export async function pedidoNoTextoGravado(db: Banco, pedidoId: number, nome: string | null): Promise<string> {
+  const n = (await nomesParaTextoGravado(db, [{ pedido_id: pedidoId, nome }])).get(pedidoId) ?? null;
+  if (n !== null && n === nome) return `pedido de ${primeiroNome(nome) ?? pedidoId}`;
+  return n ? `pedido da ${n}` : `pedido ${pedidoId}`;
 }
 
 export async function nomesDasMesas(db: Banco, unidadeId: number): Promise<Map<string, string>> {
@@ -538,7 +568,9 @@ export async function avisarParados(db: Banco, opcoes: { agora?: Date } = {}): P
     for (const x of r.rows) porUnidade.set(x.unidade_id, [...(porUnidade.get(x.unidade_id) ?? []), x]);
     for (const [unidadeId, lista] of porUnidade) {
       const mesas = await nomesDasMesas(trx, unidadeId);
-      const nomes = [...new Set(lista.map((x) => `${rotuloDoPedido({ tipo_pedido: x.tipo_pedido as LinhaDoItem["tipo_pedido"], mesa: x.mesa, nome: x.nome, pedido_id: x.pedido_id }, mesas)} (${x.tipo})`))];
+      // O texto fica gravado: sem o nome de quem pediu online (LGPD; revisão do PR 493, M1).
+      const nomeNoTexto = await nomesParaTextoGravado(trx, lista);
+      const nomes = [...new Set(lista.map((x) => `${rotuloDoPedido({ tipo_pedido: x.tipo_pedido as LinhaDoItem["tipo_pedido"], mesa: x.mesa, nome: nomeNoTexto.get(x.pedido_id) ?? null, pedido_id: x.pedido_id }, mesas)} (${x.tipo})`))];
       const avisoId = await criarAviso(trx, {
         unidadeId,
         paraCargos: ["supervisor"],
