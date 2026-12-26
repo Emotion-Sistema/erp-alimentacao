@@ -20,7 +20,7 @@ import { generateRequestDetails } from "web-push";
 import { sql, type Banco } from "@erp/banco";
 import { PROCESSO_DAS_OFERTAS, textoDoVencimento, TITULO_DAS_OFERTAS, type ConteudoDaOferta } from "./clube-campanhas-comum";
 import { endpointPermitido, type ChavesDoWebPush } from "./loja-avisos";
-import type { Enviar } from "./loja-avisos-envio";
+import type { Enviar, Parar } from "./loja-avisos-envio";
 
 export const TENTATIVAS_DAS_OFERTAS = 3;
 export const ESPERA_DAS_OFERTAS_S = [15, 60, 300] as const;
@@ -92,7 +92,7 @@ type Pego = {
 };
 
 /** Manda os avisos pendentes do Clube que chegaram na hora (no máximo `limite` por volta). */
-export async function enviarOfertasPendentes(db: Banco, chaves: ChavesDoWebPush, opcoes: { enviar?: Enviar; limite?: number } = {}) {
+export async function enviarOfertasPendentes(db: Banco, chaves: ChavesDoWebPush, opcoes: { enviar?: Enviar; limite?: number; parar?: Parar } = {}) {
   const enviar = opcoes.enviar ?? enviarDeVerdade;
   const r = { enviados: 0, falhas: 0, recusados: 0, desistiu: 0 };
   const fuso = (await sql<{ f: string }>`SELECT coalesce((SELECT fuso_horario FROM unidade ORDER BY id LIMIT 1), 'America/Sao_Paulo') AS f`.execute(db)).rows[0]!.f;
@@ -120,6 +120,7 @@ export async function enviarOfertasPendentes(db: Banco, chaves: ChavesDoWebPush,
       ORDER BY pg.id`.execute(db)
   ).rows;
   for (const a of pegos) {
+    if (opcoes.parar?.()) break;
     const terminar = (situacao: "enviado" | "sem_inscricao" | "desistiu", resposta: number) =>
       sql`UPDATE clube_aviso_envio SET situacao = ${situacao}, resposta = ${resposta}, terminado_em = clock_timestamp() WHERE id = ${a.id} AND situacao = 'pendente'`.execute(db);
     // Já tentou o bastante (um worker que caiu no meio, B1): desiste sem mandar de novo.
@@ -173,7 +174,7 @@ export async function enviarOfertasPendentes(db: Banco, chaves: ChavesDoWebPush,
  * Uma volta do worker para o Clube (a cada 5 s, num temporizador só dela): limpa, cria os avisos de vencimento (só com a
  * chave, travada até o jurídico) e manda os pendentes. Sem as chaves do Web Push, só limpa.
  */
-export async function rodarOfertasDoClube(db: Banco, chaves: ChavesDoWebPush | null, opcoes: { enviar?: Enviar } = {}) {
+export async function rodarOfertasDoClube(db: Banco, chaves: ChavesDoWebPush | null, opcoes: { enviar?: Enviar; parar?: Parar } = {}) {
   const limpeza = await limparOfertasDoClube(db);
   if (!chaves) return { ...limpeza, vencimento: 0, enviados: 0, falhas: 0, recusados: 0, desistiu: 0 };
   // As chaves estão aqui: a gestão pode deixar o sócio enviar (revisão do PR 412, M1).

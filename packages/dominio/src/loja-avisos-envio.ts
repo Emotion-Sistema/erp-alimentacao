@@ -66,6 +66,8 @@ export const JANELA_DA_PROVA_S = 1800;
 /** O alerta da operação quando o servidor de push recusa a chave sem a prova de que ela funciona. */
 export const ALERTA_DA_CHAVE_RECUSADA = "operacao.avisos_chave";
 
+/** O worker está encerrando? Então a volta para entre um aviso e outro (o que falta continua pendente e sai depois). */
+export type Parar = () => boolean;
 /** Quem faz o pedido HTTP (os testes trocam por um servidor de push falso local). */
 export type Enviar = (url: string, init: { method: "POST"; headers: Record<string, string>; body: Uint8Array<ArrayBuffer> | null; redirect: "manual"; signal: AbortSignal }) => Promise<{ status: number }>;
 const enviarDeVerdade: Enviar = async (url, init) => {
@@ -132,7 +134,7 @@ export function conteudoDoAviso(p: { ref: string; etapa: EtapaComAviso; nome: st
 export async function enviarAvisosPendentes(
   db: Banco,
   chaves: ChavesDoWebPush,
-  opcoes: { enviar?: Enviar; limite?: number } = {},
+  opcoes: { enviar?: Enviar; limite?: number; parar?: Parar } = {},
 ): Promise<ResultadoDoEnvio> {
   const enviar = opcoes.enviar ?? enviarDeVerdade;
   const r: ResultadoDoEnvio = { enviados: 0, falhas: 0, recusados: 0, chaveRecusada: 0, chaveEmEspera: 0, chaveSemProva: 0, voltaram: 0, desistiu: 0, comErro: 0, erro: null };
@@ -211,7 +213,10 @@ export async function enviarAvisosPendentes(
   };
   // O aviso que dá erro (no banco) não segura os outros da volta: continua pendente e sai depois do prazo de quem o pegou.
   const erros = new ItensComErro();
-  for (const a of pegos) await erros.tentar(`aviso ${a.id}`, () => enviarUm(a));
+  for (const a of pegos) {
+    if (opcoes.parar?.()) break;
+    await erros.tentar(`aviso ${a.id}`, () => enviarUm(a));
+  }
   if (chaveRecusada.length) await decidirChaveRecusada(db, chaveRecusada, r);
   // No teto do contador (o worker caiu no meio do envio muitas vezes): a consulta acima não pega mais; desiste. Só o que
   // NÃO está em envio agora (revisão do PR 363, rodada 2, item 6): o aviso que outro worker acabou de pegar (de 19 para
@@ -305,7 +310,7 @@ async function decidirChaveRecusada(db: Banco, lista: { a: Pego; status: number 
  * Uma volta do worker: encerra e limpa as inscrições que venceram, cria os avisos das etapas novas e manda os pendentes.
  * Sem chaves (avisos desligados), só encerra e limpa (as inscrições que ficaram não guardam dados à toa).
  */
-export async function rodarAvisosDaLoja(db: Banco, chaves: ChavesDoWebPush | null, opcoes: { enviar?: Enviar } = {}) {
+export async function rodarAvisosDaLoja(db: Banco, chaves: ChavesDoWebPush | null, opcoes: { enviar?: Enviar; parar?: Parar } = {}) {
   const limpeza = await encerrarELimparAvisos(db);
   if (!chaves)
     return { ...limpeza, criados: 0, superados: 0, terminadas: 0, enviados: 0, falhas: 0, recusados: 0, chaveRecusada: 0, chaveEmEspera: 0, chaveSemProva: 0, voltaram: 0, desistiu: 0, comErro: 0, erro: null };
