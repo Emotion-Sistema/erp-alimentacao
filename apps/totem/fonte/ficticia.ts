@@ -19,6 +19,7 @@
  * prêmio de exemplo ("Café coado do Clube", 100 pontos). "Confirmar no celular" mostra os números 47, e o celular de exemplo
  * "confirma" sozinho 6 segundos depois (como o QR).
  */
+import { sugestoesSemSobremesa } from "./sugestoes";
 import {
   CATEGORIAS_FICTICIAS,
   COMBINA_FICTICIO,
@@ -258,7 +259,9 @@ export function criarFonteFicticia(o: OpcoesDaFonteFicticia = {}): FonteDoTotem 
     },
 
     async combinaCom(produtoId: number, turno: Turno): Promise<number[]> {
-      const lista = COMBINA_FICTICIO.map(achar).filter((p): p is ProdutoFicticio => !!p && p.id !== produtoId && !avisoDeHorario(p.cat, turno));
+      // Sobremesa nunca é sugerida, nem a mais pedida junto (adendo de 26/12/2026 da 0066): sai antes de contar as 3.
+      const candidatos = COMBINA_FICTICIO.map(achar).filter((p): p is ProdutoFicticio => !!p && p.id !== produtoId && !avisoDeHorario(p.cat, turno));
+      const lista = sugestoesSemSobremesa(candidatos, (p) => CATEGORIAS_FICTICIAS.find((c) => c.id === p.cat)?.nome);
       const leve = lista.filter((p) => p.leve).slice(0, 1);
       return [...lista.filter((p) => !p.leve).slice(0, 3 - leve.length), ...leve].map((p) => p.id);
     },
