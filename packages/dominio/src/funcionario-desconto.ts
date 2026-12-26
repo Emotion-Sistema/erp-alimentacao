@@ -96,6 +96,17 @@ export async function travarChaveDoDesconto(trx: Banco, usuarioId: number): Prom
 /** A recusa de ligar a chave de quem tem o cargo de contador (a mesma frase do gatilho do banco). */
 export const CONTADOR_SEM_DESCONTO = "O contador externo não tem desconto de funcionário.";
 
+/**
+ * O caixa recusa o desconto e a conta de funcionário de quem tem o cargo de contador, mesmo com outro cargo junto (de dado
+ * antigo): o contador é de empresa terceirizada, não é funcionário (responsável, 26/12/2026; decisão 0041, item 9).
+ */
+export const CONTADOR_NAO_E_FUNCIONARIO = (nome: string) =>
+  `${nome} é o contador externo (empresa terceirizada, não é funcionário): não tem desconto nem conta de funcionário.`;
+
+/** Dar outro cargo ao contador, ou o cargo de contador a quem já tem outro cargo: recusado (decisão 0041, item 9). */
+export const CONTADOR_SEM_OUTRO_CARGO =
+  "O contador externo é de empresa terceirizada, não é funcionário: o cargo de contador não fica junto com outro cargo. Para o contador, cadastre um usuário à parte, só com o cargo de contador.";
+
 const esquemaMudar = z.object({ ligado: z.boolean({ error: "Diga sim ou não." }) }, { error: "Dados inválidos." }).strict();
 
 async function recusar(db: Banco, quem: Ator, usuarioId: number, motivo: string, mensagem: string): Promise<never> {

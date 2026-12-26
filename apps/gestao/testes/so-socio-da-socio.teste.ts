@@ -1032,25 +1032,26 @@ describe("H5: aviso e quarentena do sócio investidor (decisão 0011, revisão d
   });
 
   it("H2 no dar cargo (19/12/2026): o programador dá cargo a quem é sócio investidor, com aviso; a conta em quarentena não", async () => {
+    // Era o contador; desde 26/12/2026 ele não fica junto com outro cargo (decisão 0041, item 9): vai o financeiro.
     const x = await pessoaCom("atendente", "dono");
     const f = await contaEmQuarentena();
     const desdeF = await ultimoIdDaAuditoria();
-    for (const cargo of ["contador", "gerente", "programador"]) expect((await dar(f.cookie, x.id, cargo)).status, cargo).toBe(403);
+    for (const cargo of ["financeiro", "gerente", "programador"]) expect((await dar(f.cookie, x.id, cargo)).status, cargo).toBe(403);
     expect(await cargosDe(x.id)).toEqual(["atendente", "dono"]);
     expect(await recusasDesde(desdeF, f.id)).toEqual(
-      ["contador", "gerente", "programador"].map(() => ({ alvoId: String(x.id), operacao: "dar_cargo", motivo: "socio_investidor_em_quarentena" })),
+      ["financeiro", "gerente", "programador"].map(() => ({ alvoId: String(x.id), operacao: "dar_cargo", motivo: "socio_investidor_em_quarentena" })),
     );
     const prog = await entrarComo("programador");
     const desde = await ultimoIdDaAuditoria();
     const desdeAviso = await ultimoIdDoAviso();
-    for (const cargo of ["contador", "gerente", "programador"]) expect((await dar(prog.cookie, x.id, cargo)).status, cargo).toBe(200);
-    expect(await cargosDe(x.id)).toEqual(["atendente", "contador", "dono", "gerente", "programador"]);
+    for (const cargo of ["financeiro", "gerente", "programador"]) expect((await dar(prog.cookie, x.id, cargo)).status, cargo).toBe(200);
+    expect(await cargosDe(x.id)).toEqual(["atendente", "dono", "financeiro", "gerente", "programador"]);
     expect(await recusasDesde(desde, prog.id)).toEqual([]);
-    expect(resumo(await avisosDoSocioDesde(desdeAviso, x.id))).toEqual(["contador", "gerente", "programador"].map(() => ["dar_cargo", false, prog.id, x.id]));
+    expect(resumo(await avisosDoSocioDesde(desdeAviso, x.id))).toEqual(["financeiro", "gerente", "programador"].map(() => ["dar_cargo", false, prog.id, x.id]));
     // Outro sócio investidor (fora da quarentena) também dá.
     const c = await pessoaCom("caixa", "dono");
-    expect((await dar(dono.cookie, c.id, "contador")).status).toBe(200);
-    expect(await cargosDe(c.id)).toEqual(["caixa", "contador", "dono"]);
+    expect((await dar(dono.cookie, c.id, "financeiro")).status).toBe(200);
+    expect(await cargosDe(c.id)).toEqual(["caixa", "dono", "financeiro"]);
   });
 
   it("H1 conta o sócio investidor de outra unidade (fora da quarentena e ativo)", async () => {
