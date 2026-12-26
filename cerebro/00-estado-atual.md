@@ -3,6 +3,21 @@
 Atualizado em: 24/12/2026
 
 ## Em que pé estamos
+- **27/12, tarde (vale sobre os itens abaixo):**
+  - JUNTADOS: 469 (P3 site/apps), 477 (5 testes frágeis), 478 (0135 reserva solta no "falhou"), 475 (telas
+    mesa/bancada/ícone do app/TV com todas as senhas, H90-H99). 468 aprovado com auto-merge (juntando main de novo);
+    470 pronto, entra depois do 468; 481 (T2b senha do dia) no revisor; 467 e 473 em correção.
+  - **G3 (trava do estoque):** plano em `cerebro/frentes/plano-g3-trava-estoque.md` (6 PRs). PR1 "recusa cedo" em
+    construção (`fix/estoque-recusa-cedo`). Nunca recusa cedo/espera curta na confirmação do Pix (vira devolução).
+  - Rodando também: P3 parte A baixos (`fix/portao3-parte-a-baixos`), painel do caixa em lote (G4).
+  - **Pedidos do responsável em aberto:** Opus 5.6 para revisor e partes críticas (proposta; ele pediu 5.6 na faxina
+    — falta confirmar a divisão geral). **Faxina do código** em OUTRO chat (quando ele pedir "novo chat para a
+    faxina": entregar bloco com lista de PRs abertos a não tocar). Skills do Matt Pocock analisadas: não instalar;
+    aproveitar ideias (lugares mais mexidos no git, teste da remoção, cheiros de Fowler, trocar em etapas) + testes
+    que fotografam o comportamento antes + ferramentas de código morto/repetido (knip, jscpd). migrate-to-shoehorn
+    só limpa tipos em testes (valor moderado, opcional).
+  - Página: obras S12 e E29 retiradas (prontas); perguntas respondidas retiradas. Aberta: piloto ou totem direto
+    (responsável vai responder depois).
 - **27/12, manhã (vale sobre os itens abaixo):**
   - **Pesquisa de compra do totem entregue** (PDF e HTML): `cerebro/frentes/totens-pesquisa/compra-do-totem/` e
     `reports/Qual totem comprar para a loja.md`. Principal: Elgin MK 21.5 Windows (46TKW2100200, R$ 10.284,78 KaBuM);
