@@ -18,13 +18,15 @@ export class ServidorImitado {
   /** O totem foi revogado: toda rota recusa. */
   revogado = false;
   /** A conta do app no servidor: o celular "conecta" quando o teste muda aqui; o "Sou eu" confirma e o sair apaga. */
+  /** O preço do Cheddar agora (o cardápio que a tela já leu não muda). */
+  preco = 3000;
   conta: { primeiroNome: string; pontos: number; confirmada: boolean } | null = null;
   /**
    * O Clube da conta (só quando o teste liga): desconto de R$ 1,50 e um prêmio de 100 pontos. A confirmação do celular vale uma vez
    * só e só para o pedido em que foi pedida, como no servidor.
    */
   clube = false;
-  confirmacoes: { id: string; pedido: string; estado: "aguardando" | "autorizada" | "usada" | "encerrada" }[] = [];
+  confirmacoes: { id: string; pedido: string; subtotal: number; estado: "aguardando" | "autorizada" | "usada" | "encerrada" }[] = [];
   /** Segura a resposta do "Confirmar no celular" até soltar. */
   segurarConfirmacao: Promise<void> | null = null;
   /** Erros que o próximo "revisar" devolve, um por vez. */
@@ -101,7 +103,7 @@ export class ServidorImitado {
     if (rota === "revisar") {
       const e = this.errosDaRevisao.shift();
       if (e) return erro(e.status, e.mensagem);
-      const itens = (corpo!.itens as { quantidade: number }[]).map((i) => ({ nome: "Cheddar", detalhe: [], quantidade: i.quantidade, totalCentavos: 3000 * i.quantidade, problema: null }));
+      const itens = (corpo!.itens as { quantidade: number }[]).map((i) => ({ nome: "Cheddar", detalhe: [], quantidade: i.quantidade, totalCentavos: this.preco * i.quantidade, problema: null }));
       const subtotalCentavos = itens.reduce((s, i) => s + i.totalCentavos, 0);
       const doClube = this.clube ? this.beneficios(corpo!, subtotalCentavos) : null;
       const totalCentavos = doClube?.total ?? subtotalCentavos;
@@ -122,6 +124,11 @@ export class ServidorImitado {
       if (c && c.estado !== "aguardando") return erro(409, "Este pedido já foi feito. Recomece o pedido.");
       const conf = this.confirmacoes.find((x) => x.id === corpo!.autorizacaoId);
       if (!c && conf && conf.estado !== "autorizada") return erro(409, 'Esta confirmação do celular já foi usada. Toque em "Confirmar no celular" de novo. Nada foi cobrado.');
+      // O servidor calcula de novo: outro preço desfaz a confirmação e recusa o total que a tela mostrou.
+      const subtotal = (corpo!.itens as { quantidade: number }[]).reduce((t, i) => t + i.quantidade * this.preco, 0);
+      if (!c && conf && conf.subtotal !== subtotal) return erro(409, 'A confirmação do celular não vale mais para este pedido (o pedido ou o desconto mudou). Toque em "Confirmar no celular" de novo. Nada foi cobrado.');
+      const total = this.clube ? this.beneficios(corpo!, subtotal).total : subtotal;
+      if (!c && total !== corpo!.totalVistoCentavos) return erro(409, `O total mudou para R$ ${(total / 100).toFixed(2).replace(".", ",")}. Confira o pedido e toque em Pagar de novo.`);
       if (!c && conf) conf.estado = "usada";
       if (!c) this.cobrancas.push((c = { id: this.cobrancas.length + 1, chave: String(corpo!.chave), estado: "aguardando", noBanco: "aberta", valor: Number(corpo!.totalVistoCentavos) }));
       await this.segurarPagar;
@@ -130,7 +137,7 @@ export class ServidorImitado {
     }
     if (rota === "conta/confirmacao") {
       for (const x of this.confirmacoes) if (x.estado === "aguardando") x.estado = "encerrada";
-      const c = { id: String(this.confirmacoes.length + 1), pedido: pedidoDe(corpo!), estado: "aguardando" as const };
+      const c = { id: String(this.confirmacoes.length + 1), pedido: pedidoDe(corpo!), subtotal: (corpo!.itens as { quantidade: number }[]).reduce((t, i) => t + i.quantidade * this.preco, 0), estado: "aguardando" as const };
       this.confirmacoes.push(c);
       await this.segurarConfirmacao;
       return ok({ autorizacaoId: c.id, digitos: "47", venceEm: VENCE_EM, descontoCentavos: 150, resgatePontos: 0, totalCentavos: 0 });
