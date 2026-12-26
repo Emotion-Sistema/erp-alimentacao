@@ -6,8 +6,6 @@ import type { NextConfig } from "next";
  */
 const config: NextConfig = {
   transpilePackages: ["@erp/interface", "@erp/dominio", "@erp/banco"],
-  // exceljs (do @erp/dominio, a importação de planilhas) fica de fora do pacote, como na gestão e na loja: dentro, o Turbopack
-  // tenta resolver o @aws-sdk/client-s3 opcional do unzipper e a montagem falha.
   serverExternalPackages: ["@node-rs/argon2", "pg", "sharp", "exceljs"],
   poweredByHeader: false,
 };

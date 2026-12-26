@@ -523,6 +523,9 @@ Mais hipóteses (para o "ok"):
   (a) a linha da reserva do totem só aceita item do estoque que esteja nas fichas dos produtos do pedido;
   (b) a soma das reservas do totem e do online, por item, não passa da parte do livre (`porcentoGeralDoLivre`, Configurações,
   Loja online), conferida no banco. Com os dois, o pior caso deixa de ser "todo o insumo".
+  **Próximo passo (não feito agora; sonda A1 do revisor, PR 478):** hoje o banco aceita que o papel do totem grave o fim do
+  pedido ("cancelado") com a cobrança ainda "aguardando" o Pix. A regra futura: o totem só cancela o pedido depois que a
+  cobrança deixa de esperar o Pix (como o "Cancelar" do domínio já faz: primeiro encerra a cobrança, depois cancela).
 - **H57** O papel do totem não prova no banco QUAL totem está falando ao gravar (o `totem_id` do pedido e a mudança da cobrança
   para "aguardando" ou "falhou"): o servidor do totem recebe os tokens de todos os aparelhos. Risco aceito: um servidor do totem
   adulterado poderia gravar pedido em nome de outro totem da mesma casa ou encerrar a cobrança de outro totem que ainda espera o
