@@ -533,6 +533,8 @@ export interface CartaoNoPagarDoTotem<T> {
   readonly nome: string;
   /** Quanto dura a reserva do estoque (o prazo da cobrança mais a folga). */
   readonly reservaMinutos: number;
+  /** O texto do limite de pedidos esperando o pagamento por totem (H40), sem falar em Pix. */
+  readonly comPagamentoAberto: string;
   /** Grava a cobrança em "criando", na transação do "Pagar", e devolve o número dela. */
   gravar(trx: Banco, c: { lojaPedidoId: number; pedidoId: number; valorCentavos: number }): Promise<number>;
   /** A mesma chave de novo (toque duplo, tela recarregada): a cobrança que já existe. */
@@ -586,7 +588,7 @@ export async function pagarNoTotemPelo<T>(
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`totem_pedido:${totem.id}`}))`.execute(trx);
     // Na hora: os que esperam o Pix e os pagos; cancelado, vencido e o Pix que não foi gerado não contam (revisão do PR T2a, L2).
     const conta = (await sql<{ abertos: number; na_hora: number }>`SELECT abertos, na_hora FROM totem_pedidos_na_hora(${totem.id})`.execute(trx)).rows[0]!;
-    if (conta.abertos >= ABERTOS_POR_TOTEM) throw new ErroDeRegra("conflito", TOTEM_COM_PIX_ABERTO);
+    if (conta.abertos >= ABERTOS_POR_TOTEM) throw new ErroDeRegra("conflito", cartao?.comPagamentoAberto ?? TOTEM_COM_PIX_ABERTO);
     if (conta.na_hora >= PEDIDOS_POR_HORA_POR_TOTEM) throw new ErroDeRegra("bloqueado", TOTEM_NO_LIMITE);
     // 2b. A conta do app (PR T3b parte 2a), na ordem das travas do plano: a da conta (a mesma da 0124: conectar e "Desconectar"
     // no celular esperam este "Pagar"), a linha do totem FOR SHARE (o totem não desconecta, não troca de conta e não é revogado
@@ -686,7 +688,8 @@ export async function pagarNoTotemPelo<T>(
       await new Promise((ok) => setTimeout(ok, 100));
       c = await cobrancaDoTotem(db, totem, criado.repetido);
     }
-    if (!c || c.estado !== "aguardando") throw new ErroDeRegra("conflito", "Este pedido já foi feito. Recomece o pedido.");
+    // A mesma chave numa cobrança que não é de Pix (o cartão da maquininha): o pedido já existe com outra forma (L1, PR 633).
+    if (!c || c.estado !== "aguardando" || !c.copia_e_cola) throw new ErroDeRegra("conflito", "Este pedido já foi feito. Recomece o pedido.");
     return paraTela(c);
   }
   // 7. Fora da transação: o provedor gera o Pix. Falhou: nada foi cobrado, a reserva é solta e o pedido cancelado.

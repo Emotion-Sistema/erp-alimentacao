@@ -1081,3 +1081,18 @@ Hipóteses (para o "ok" do responsável):
   maquininha desliga a anterior. Desligar com um pagamento esperando é recusado. A tela e a rota da gestão entram em outro PR. Situação final
   diferente da gravada (por exemplo, "cancelado" depois de "aprovado"): nada muda sozinho e a gerência é avisada uma vez
   (`totem.cartao_conflito`).
+
+Revisão do PR 633 (26/12/2026), com as correções feitas no mesmo PR:
+- **B1:** o cliente cancela no totem e o provedor diz que não conhece a cobrança. Antes, o totem mostrava "cancelado, nada cobrado".
+  Agora a cobrança fica **incerta** (H248): o pedido não é feito, a reserva é solta, o worker continua consultando, a gerência é
+  avisada e a tela mostra "sem_confirmacao". Para isso, a 0161 deixa o papel do totem levar a própria cobrança do cartão a
+  "incerto", e a reserva sai junto, pelo gatilho da 0135.
+- **L1:** quando a mesma chave chega pelas duas formas, quem perde recebe "Este pedido já foi feito".
+- **L2:** a devolução escolhe o provedor pela forma do pagamento, e a conferência do cartão online deixa de fora o cartão presencial,
+  mesmo quando os dois provedores têm o mesmo nome.
+- **L3:** as devoluções que vêm no aviso também só acordam o sistema: vale o que a consulta de cada uma responder.
+- **L4:** um aviso por cobrança e tipo, garantido por um índice parcial único em `aviso`.
+- **L5:** novos testes do cancelado e do vencido que o provedor depois diz aprovado: uma devolução e nenhuma baixa.
+- **L6:** o teste da 0149 confere a versão da volta pela lista das migrações aplicadas.
+- **L7:** as regras CHECK novas entram com NOT VALID e são conferidas logo depois, com VALIDATE.
+- **L8:** no cartão, o texto do limite de pedidos abertos por totem não fala em Pix.

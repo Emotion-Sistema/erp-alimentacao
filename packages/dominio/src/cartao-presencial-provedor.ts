@@ -113,7 +113,8 @@ export interface ProvedorCartaoPresencial extends Pick<ProvedorDePagamento, "nom
   cancelarCobranca(referencia: string): Promise<SituacaoPresencial | null>;
   /**
    * Confere a autenticidade do aviso e diz QUAIS referências mudaram. As situações que ele traz não decidem nada no motor
-   * (H240): o motor consulta cada referência.
+   * (H240): o motor consulta cada referência; e as devoluções do aviso também só acordam: o motor consulta cada uma por
+   * `consultarDevolucao` (revisão do PR 633, L3).
    */
   conferirAviso(aviso: AvisoRecebido): Promise<AvisoPresencialConferido>;
 }

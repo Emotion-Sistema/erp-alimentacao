@@ -63,7 +63,14 @@ export type ProvedoresOnline = {
   /** O cartão presencial do totem (Totem T5-2a): só a devolução e a consulta dela. */
   cartaoPresencial?: Pick<ProvedorDePagamento, "nome" | "simulacao" | "devolver" | "consultarDevolucao"> | null;
 };
-const provedorDe = (p: ProvedoresOnline, nome: string) => [p.pix, p.cartao, p.cartaoPresencial ?? null].find((x) => x?.nome === nome) ?? null;
+/**
+ * O provedor da devolução pela FORMA do pagamento (e o nome tem de bater): o cartão online e o presencial podem ter o mesmo
+ * nome de provedor (a mesma adquirente; revisão do PR 633, L2), e cada um devolve pela porta dele.
+ */
+const provedorDe = (p: ProvedoresOnline, forma: "pix" | "cartao" | "cartao_presencial", nome: string) => {
+  const x = forma === "pix" ? p.pix : forma === "cartao" ? p.cartao : (p.cartaoPresencial ?? null);
+  return x && x.nome === nome ? x : null;
+};
 const ehSimulador = (nome: string) => nome === "simulador" || nome === "simulador_cartao" || nome === "simulador_cartao_presencial";
 
 /** A chave de idempotência da devolução no provedor: uma por rodada (letras e números, como o Pix pede). */
@@ -121,14 +128,14 @@ export async function processarUmaDevolucao(
   opcoes: { forcar?: boolean; esperaDoProvedorMs?: number; origem?: "worker" | "pessoa"; por?: number } = {},
 ): Promise<ResultadoDaDevolucao> {
   const pego = (
-    await sql<{ id: number; provedor: string; id_pagamento: string; valor_centavos: number; estado: SituacaoDaDevolucao; rodada: number; ocupado: string }>`
+    await sql<{ id: number; provedor: string; forma: "pix" | "cartao" | "cartao_presencial"; id_pagamento: string; valor_centavos: number; estado: SituacaoDaDevolucao; rodada: number; ocupado: string }>`
       UPDATE loja_estorno SET ocupado_ate = clock_timestamp() + make_interval(secs => ${OCUPADO_SEGUNDOS})
       WHERE id = ${estornoId} AND estado IN ('pendente', 'enviado') AND (ocupado_ate IS NULL OR ocupado_ate < clock_timestamp())
         ${opcoes.forcar ? sql`` : sql`AND proxima_em <= clock_timestamp()`}
-      RETURNING id, provedor, id_pagamento, valor_centavos, estado, rodada, ocupado_ate::text AS ocupado`.execute(db)
+      RETURNING id, provedor, forma, id_pagamento, valor_centavos, estado, rodada, ocupado_ate::text AS ocupado`.execute(db)
   ).rows[0];
   if (!pego) return "ocupado";
-  const prov = provedorDe(provedores, pego.provedor);
+  const prov = provedorDe(provedores, pego.forma, pego.provedor);
   const chave = chaveDaDevolucao(pego.id, pego.rodada);
   const espera = opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS;
   let resposta: Resposta;

@@ -95,7 +95,12 @@ describe("migração 0149", () => {
       // O limite é só da migração: a conexão que migrou volta ao normal (SET LOCAL), e a volta também o tem.
       await outra.query("BEGIN");
       await abrir(async (texto, valores = []) => (await outra.query<{ id: number }>(texto, valores)).rows);
-      await expect(reverterUltima(url, calado)).rejects.toThrow(/0149.*lock timeout|lock timeout/);
+      // A volta é a da 0149 (a última aplicada: as de depois já voltaram), e é ela que desiste pela trava. O executor da volta não
+      // põe a versão na mensagem (o da ida põe): a versão é conferida pela lista das aplicadas, antes e depois.
+      const ultima = async () => (await q<{ v: string }>("SELECT max(versao) AS v FROM migracao_aplicada"))[0]!.v;
+      expect(await ultima()).toBe("0149");
+      await expect(reverterUltima(url, calado)).rejects.toThrow(/lock timeout/);
+      expect(await ultima()).toBe("0149");
       expect((await criados()).tabela).toBe("pedido_aberto");
       await outra.query("ROLLBACK");
     } finally {
