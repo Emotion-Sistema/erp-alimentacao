@@ -365,13 +365,15 @@ describe("o que o totem fica sabendo: só o primeiro nome e os pontos (H15)", ()
     expect(await situacaoDaContaNoTotem(totemDb, t.token, qr.codigoId)).toEqual({ estado: "confirmar", primeiroNome: "Maria" });
     await confirmarContaNoTotem(totemDb, t.token);
     const visto = await situacaoDaContaNoTotem(totemDb, t.token, qr.codigoId);
-    expect(visto).toEqual({ estado: "conectado", conta: { primeiroNome: "Maria", pontos: null } });
+    expect(visto).toStrictEqual({ estado: "conectado", conta: { primeiroNome: "Maria", pontos: null } });
     // A função do banco, como o papel do totem a vê: as colunas e os valores.
     const linha = (await sql<Record<string, unknown>>`SELECT * FROM totem_conta_situacao(${createHash("sha256").update(t.token).digest("hex")}, NULL)`.execute(totemDb)).rows[0]!;
     expect(Object.keys(linha).sort()).toEqual(["estado", "expira_em", "fim", "membro", "pontos", "primeiro_nome"]);
     expect(linha).toEqual({ estado: "conectado", fim: null, expira_em: null, primeiro_nome: "Maria", membro: false, pontos: null });
+    // O número da conta (como qualquer campo a mais) é recusado pelas duas comparações exatas acima, chave por chave e valor por
+    // valor. Não se procura o número solto no texto: ele pode ser igual, por acaso, a um pedaço de outro valor.
     const tudo = JSON.stringify([visto, linha]);
-    for (const segredo of [c.telefone, c.email, "Clara", "Souza", s, String(c.contaId)]) expect(tudo, segredo).not.toContain(segredo);
+    for (const segredo of [c.telefone, c.email, "Clara", "Souza", s]) expect(tudo, segredo).not.toContain(segredo);
   });
 
   it("conta do Clube: o primeiro nome e os pontos para trocar agora (sem os vencidos; nunca negativos)", async () => {
@@ -379,9 +381,11 @@ describe("o que o totem fica sabendo: só o primeiro nome e os pontos (H15)", ()
     const c = await membroComPontos(150);
     await conectar(t, c);
     const visto = await situacaoDaContaNoTotem(totemDb, t.token, null);
-    expect(visto).toEqual({ estado: "conectado", conta: { primeiroNome: "Joana", pontos: 150 } });
+    // Exata: nenhum campo a mais, nem o número da conta. O número não é procurado no texto: a conta 50 (ou 1, 5, 15 e 150)
+    // aparece dentro de "150" e derrubava o teste por acaso (CI de 25/12/2026).
+    expect(visto).toStrictEqual({ estado: "conectado", conta: { primeiroNome: "Joana", pontos: 150 } });
     const tudo = JSON.stringify(visto);
-    for (const segredo of [c.telefone, c.email, "Pereira", String(c.contaId)]) expect(tudo, segredo).not.toContain(segredo);
+    for (const segredo of [c.telefone, c.email, "Pereira"]) expect(tudo, segredo).not.toContain(segredo);
     // Um lote já vencido, que o banco ainda não gravou como vencido: não aparece.
     await db.transaction().execute(async (trx) => {
       await sql`SET LOCAL session_replication_role = replica`.execute(trx);
