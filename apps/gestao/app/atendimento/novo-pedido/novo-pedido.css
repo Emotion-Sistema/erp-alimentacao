@@ -88,6 +88,10 @@
 
 /* Comanda gravada (E13): tipo do pedido, rodadas enviadas, detalhe e ações de cada item. */
 .np-tipo { display: grid; gap: var(--espaco-2); padding: 12px 18px 0; }
+/* D7: o primeiro nome na TV, só por escolha do cliente (padrão: não). */
+.np-nome-na-tv { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; font-weight: 600; }
+.np-nome-na-tv input { width: 22px; height: 22px; flex: none; accent-color: var(--cor-primaria); }
+.np-nome-na-tv:has(input:disabled) { opacity: 0.6; cursor: default; }
 .casca .np-tipo .erp-campo { margin-bottom: 0; }
 .np-rodada { display: grid; }
 .np-rodada__titulo {
