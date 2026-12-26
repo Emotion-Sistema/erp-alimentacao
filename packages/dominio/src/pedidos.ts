@@ -24,10 +24,10 @@ import { criarAlerta, criarAviso } from "./avisos";
 import { quemCuidaDaArea } from "./estoque-reposicao-estado";
 import { MESAS_DA_LOJA } from "./mesas";
 import { Fracao } from "./fichas-comum";
-import { consumoDaFicha } from "./fichas";
+import { consumosDasFichas } from "./fichas";
 import type { RecusaPorFalta } from "./pedidos-comum";
 import { CARGOS, exigeSegundoFator, pode, QUEM_TEM_SEGUNDO_FATOR } from "./permissoes";
-import { calcularPrecoDoItem } from "./preco-do-item";
+import { calcularPrecoDoItem, calcularPrecosDosItens } from "./preco-do-item";
 import { cargosVigentes, conferirLoginESenha, exigir, type Ator } from "./sessao";
 import { semInvisiveis } from "./texto-invisivel";
 import { validar } from "./validar";
@@ -808,15 +808,20 @@ async function gravarConsumo(trx: Banco, linhas: LinhaDeConsumo[], areaPadrao: M
 async function montarConsumo(trx: Banco, canal: "loja" | "delivery", itens: ItemDaRodada[], gravarPreco: boolean) {
   // 1. Preço aplicado (relido do banco) e as partes que vão para a produção.
   const partesDoItem = new Map<number, { partes: Parte[]; adicionais: { id: number; nome: string; quantidade: number }[]; produtoNome: string; combo: boolean }>();
-  for (const i of itens) {
-    const preco = await calcularPrecoDoItem(trx, i.produto_id, canal, i.escolha);
-    const unitario = preco.unitarioCentavos;
-    const totalItem = unitario * i.quantidade;
-    // O preço do item do pedido online já vem gravado do "Pagar" (o que o cliente pagou; decisão 0057): não muda no envio.
-    if (gravarPreco)
-      await sql`UPDATE pedido_item SET unitario_centavos = ${unitario}, total_centavos = ${totalItem}, preco = ${JSON.stringify(preco)}::jsonb
-        WHERE id = ${i.id} AND unitario_centavos IS NULL`.execute(trx);
-    const produto = (await sql<{ nome: string }>`SELECT nome FROM produto WHERE id = ${i.produto_id}`.execute(trx)).rows[0]!;
+  const precos = (await calcularPrecosDosItens(trx, canal, itens.map((i) => ({ produtoId: i.produto_id, escolha: i.escolha })))).map((r) => {
+    if (r instanceof ErroDeRegra) throw r; // o primeiro item recusado, na ordem da comanda
+    return r;
+  });
+  // O preço do item do pedido online já vem gravado do "Pagar" (o que o cliente pagou; decisão 0057): não muda no envio.
+  if (gravarPreco && itens.length)
+    await sql`
+      UPDATE pedido_item i SET unitario_centavos = x.unitario, total_centavos = x.unitario * i.quantidade, preco = x.preco::jsonb
+      FROM unnest(${itens.map((i) => i.id)}::int[], ${precos.map((p) => p.unitarioCentavos)}::int[], ${precos.map((p) => JSON.stringify(p))}::text[]) AS x(id, unitario, preco)
+      WHERE i.id = x.id AND i.unitario_centavos IS NULL`.execute(trx);
+  const nomes = new Map((await sql<{ id: number; nome: string }>`SELECT id, nome FROM produto WHERE id = ANY(${itens.map((i) => i.produto_id)}::int[])`.execute(trx)).rows.map((x) => [x.id, x.nome]));
+  for (const [k, i] of itens.entries()) {
+    const preco = precos[k]!;
+    const produto = { nome: nomes.get(i.produto_id)! };
     const partes: Parte[] = preco.combo.length
       ? preco.combo.map((c) => ({ produtoId: c.produtoId, tamanhoId: c.tamanhoId, nome: c.produto, tamanho: c.tamanho, quantidade: i.quantidade }))
       : [{ produtoId: i.produto_id, tamanhoId: preco.tamanho?.id ?? null, nome: produto.nome, tamanho: preco.tamanho?.nome ?? null, quantidade: i.quantidade }];
@@ -827,41 +832,48 @@ async function montarConsumo(trx: Banco, canal: "loja" | "delivery", itens: Item
   const tipos = await tiposDosProdutos(trx, [...new Set([...partesDoItem.values()].flatMap((x) => x.partes.map((pt) => pt.produtoId)))]);
   const linhas: LinhaDeConsumo[] = [];
   const semBaixa: ResultadoDoEnvio["semBaixa"] = [];
+  const todos = [...partesDoItem.values()];
+  const fichaAtiva = await fichasAtivas(trx, {
+    produto: todos.flatMap((x) => x.partes.map((pt) => pt.produtoId)),
+    tamanho: todos.flatMap((x) => x.partes.flatMap((pt) => pt.tamanhoId ?? [])),
+    adicional: todos.flatMap((x) => x.adicionais.map((a) => a.id)),
+  });
+  const alvosDaRodada: { pedidoItemId: number; alvo: AlvoDaFicha }[] = [];
   for (const i of itens) {
     const x = partesDoItem.get(i.id)!;
-    const alvos: { produtoId: number; adicionalId: number | null; nome: string; tipo: "tamanho" | "produto" | "adicional"; alvoId: number; vezes: number; area: AreaEstoque | undefined }[] = [];
+    const alvos: AlvoDaFicha[] = [];
     for (const pt of x.partes) {
       const area = tipos.get(pt.produtoId)?.area;
-      if (pt.tamanhoId !== null && (await fichaAtiva(trx, "tamanho", pt.tamanhoId)) !== null) alvos.push({ produtoId: pt.produtoId, adicionalId: null, nome: pt.nome, tipo: "tamanho", alvoId: pt.tamanhoId, vezes: pt.quantidade, area });
+      if (pt.tamanhoId !== null && fichaAtiva("tamanho", pt.tamanhoId) !== null) alvos.push({ produtoId: pt.produtoId, adicionalId: null, nome: pt.nome, tipo: "tamanho", alvoId: pt.tamanhoId, vezes: pt.quantidade, area });
       else alvos.push({ produtoId: pt.produtoId, adicionalId: null, nome: pt.nome, tipo: "produto", alvoId: pt.produtoId, vezes: pt.quantidade, area });
     }
     // Adicional: a ficha dele, vezes a quantidade dele em cada unidade do item. Sai da área do item
     // (no combo, da área do item do estoque, que não tem tipo).
     const areaDoItem = x.combo ? undefined : tipos.get(i.produto_id)?.area;
     for (const a of x.adicionais) alvos.push({ produtoId: i.produto_id, adicionalId: a.id, nome: a.nome, tipo: "adicional", alvoId: a.id, vezes: a.quantidade * i.quantidade, area: areaDoItem });
-    for (const al of alvos) {
-      const fichaId = await fichaAtiva(trx, al.tipo, al.alvoId);
-      if (fichaId === null) {
-        // Sem ficha (produto ou adicional): vai sem baixa e fica registrado (decisão 0031, item 6).
-        linhas.push({ pedidoItemId: i.id, produtoId: al.produtoId, adicionalId: al.adicionalId, fichaId: null, versaoId: null, ref: null, f: null, semBaixa: "sem_ficha", motivo: null });
-        semBaixa.push({ pedidoItemId: i.id, produtoId: al.produtoId, adicionalId: al.adicionalId, produto: al.nome, motivo: "sem_ficha" });
-        continue;
-      }
-      let ficha;
-      try {
-        ficha = await consumoDaFicha(trx, fichaId);
-      } catch (e) {
-        if (!(e instanceof ErroDeRegra) || e.codigo !== "conflito") throw e;
-        linhas.push({ pedidoItemId: i.id, produtoId: al.produtoId, adicionalId: al.adicionalId, fichaId, versaoId: null, ref: null, f: null, semBaixa: "ficha_pendente", motivo: e.message.slice(0, 500) });
-        semBaixa.push({ pedidoItemId: i.id, produtoId: al.produtoId, adicionalId: al.adicionalId, produto: al.nome, motivo: "ficha_pendente" });
-        continue;
-      }
-      for (const c of ficha.consumo) {
-        const [n, dd] = c.exata.split("/");
-        const f = new Fracao(BigInt(n!), BigInt(dd!)).vezes(Fracao.inteiro(al.vezes));
-        const ref: ItemDoConsumo = c.ingredienteId !== null ? { ingredienteId: c.ingredienteId, quantidade: f, area: al.area } : { preparoId: c.preparoId!, quantidade: f, area: al.area };
-        linhas.push({ pedidoItemId: i.id, produtoId: al.produtoId, adicionalId: al.adicionalId, fichaId, versaoId: ficha.versaoId, ref, f, semBaixa: null, motivo: null });
-      }
+    for (const alvo of alvos) alvosDaRodada.push({ pedidoItemId: i.id, alvo });
+  }
+  const fichas = await consumosDasFichas(trx, alvosDaRodada.flatMap(({ alvo }) => fichaAtiva(alvo.tipo, alvo.alvoId) ?? []));
+  for (const { pedidoItemId, alvo: al } of alvosDaRodada) {
+    const fichaId = fichaAtiva(al.tipo, al.alvoId);
+    if (fichaId === null) {
+      // Sem ficha (produto ou adicional): vai sem baixa e fica registrado (decisão 0031, item 6).
+      linhas.push({ pedidoItemId, produtoId: al.produtoId, adicionalId: al.adicionalId, fichaId: null, versaoId: null, ref: null, f: null, semBaixa: "sem_ficha", motivo: null });
+      semBaixa.push({ pedidoItemId, produtoId: al.produtoId, adicionalId: al.adicionalId, produto: al.nome, motivo: "sem_ficha" });
+      continue;
+    }
+    const ficha = fichas.get(fichaId)!;
+    if (ficha instanceof ErroDeRegra) {
+      if (ficha.codigo !== "conflito") throw ficha;
+      linhas.push({ pedidoItemId, produtoId: al.produtoId, adicionalId: al.adicionalId, fichaId, versaoId: null, ref: null, f: null, semBaixa: "ficha_pendente", motivo: ficha.message.slice(0, 500) });
+      semBaixa.push({ pedidoItemId, produtoId: al.produtoId, adicionalId: al.adicionalId, produto: al.nome, motivo: "ficha_pendente" });
+      continue;
+    }
+    for (const c of ficha.consumo) {
+      const [n, dd] = c.exata.split("/");
+      const f = new Fracao(BigInt(n!), BigInt(dd!)).vezes(Fracao.inteiro(al.vezes));
+      const ref: ItemDoConsumo = c.ingredienteId !== null ? { ingredienteId: c.ingredienteId, quantidade: f, area: al.area } : { preparoId: c.preparoId!, quantidade: f, area: al.area };
+      linhas.push({ pedidoItemId, produtoId: al.produtoId, adicionalId: al.adicionalId, fichaId, versaoId: ficha.versaoId, ref, f, semBaixa: null, motivo: null });
     }
   }
 
@@ -1089,11 +1101,18 @@ async function areasDosItens(trx: Banco, refs: ItemDoConsumo[]): Promise<Map<str
   return m;
 }
 
-/** A ficha ativa de um alvo (produto, tamanho ou adicional), ou nula. */
-async function fichaAtiva(trx: Banco, tipo: "produto" | "tamanho" | "adicional", alvoId: number): Promise<number | null> {
-  const coluna = tipo === "produto" ? sql.ref("produto_id") : tipo === "tamanho" ? sql.ref("tamanho_id") : sql.ref("adicional_id");
-  const r = await sql<{ id: number }>`SELECT id FROM ficha WHERE tipo = ${tipo} AND ${coluna} = ${alvoId} AND ativo ORDER BY id LIMIT 1`.execute(trx);
-  return r.rows[0]?.id ?? null;
+type AlvoDaFicha = { produtoId: number; adicionalId: number | null; nome: string; tipo: "tamanho" | "produto" | "adicional"; alvoId: number; vezes: number; area: AreaEstoque | undefined };
+
+/** A ficha ativa de cada alvo (produto, tamanho ou adicional), lida de uma vez; quem não tem ficha dá nulo. */
+async function fichasAtivas(trx: Banco, alvos: Record<AlvoDaFicha["tipo"], number[]>): Promise<(tipo: AlvoDaFicha["tipo"], alvoId: number) => number | null> {
+  const r = await sql<{ id: number; tipo: string; alvo: number }>`
+    SELECT id, tipo, coalesce(produto_id, tamanho_id, adicional_id) AS alvo FROM ficha
+    WHERE ativo AND ((tipo = 'produto' AND produto_id = ANY(${alvos.produto}::int[])) OR (tipo = 'tamanho' AND tamanho_id = ANY(${alvos.tamanho}::int[]))
+      OR (tipo = 'adicional' AND adicional_id = ANY(${alvos.adicional}::int[])))
+    ORDER BY id DESC`.execute(trx);
+  // A de menor número vence (a última a entrar no mapa).
+  const m = new Map(r.rows.map((x) => [`${x.tipo}:${x.alvo}`, x.id]));
+  return (tipo, alvoId) => m.get(`${tipo}:${alvoId}`) ?? null;
 }
 
 /** Tipo de produção de cada produto e a área de onde a produção dele tira o estoque. */
