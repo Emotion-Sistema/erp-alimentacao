@@ -437,6 +437,9 @@ describe("conferência de segurança do worker", () => {
   it("no máximo 20 por volta e só depois do intervalo", async () => {
     const ids: number[] = [];
     for (let i = 0; i < 3; i++) ids.push((await gerar((await pedidoEnviado([[100 + i, 1]])).pedidoId)).id);
+    // O worker encerrando no meio: termina a cobrança em andamento e não começa outra.
+    let perguntou = 0;
+    expect((await conferirCobrancasPix(db, provedor, { intervaloSegundos: 0, esperaInicialSegundos: 0, porVolta: 2, parar: () => perguntou++ > 0 })).consultadas).toBe(1);
     expect((await conferirCobrancasPix(db, provedor, { intervaloSegundos: 0, esperaInicialSegundos: 0, porVolta: 2 })).consultadas).toBe(2);
     await conferirCobrancasPix(db, provedor, { intervaloSegundos: 0, esperaInicialSegundos: 0, porVolta: TODA_A_FILA });
     const conferidas = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pix_cobranca WHERE id = ANY(${ids}::int[]) AND conferida_em IS NOT NULL`.execute(db)).rows[0]!.n;

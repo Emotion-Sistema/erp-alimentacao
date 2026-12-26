@@ -313,12 +313,12 @@ async function parar(trx: Banco, e: LinhaDoEstorno, erro: string, por: number, t
 
 /**
  * A volta do worker (a cada 30 s, num temporizador próprio): as devoluções na hora marcada, no máximo 20 por volta, uma
- * de cada vez. Erro numa não para as outras.
+ * de cada vez. Erro numa não para as outras. `parar`: o worker está encerrando; para entre uma devolução e outra.
  */
 export async function processarDevolucoesOnline(
   db: Banco,
   provedores: ProvedoresOnline,
-  opcoes: { porVolta?: number; esperaDoProvedorMs?: number } = {},
+  opcoes: { porVolta?: number; esperaDoProvedorMs?: number; parar?: () => boolean } = {},
 ): Promise<Record<"devolvidas" | "emProcessamento" | "falhas" | "paradas" | "ocupadas", number>> {
   const r = { devolvidas: 0, emProcessamento: 0, falhas: 0, paradas: 0, ocupadas: 0 };
   const lista = (
@@ -326,6 +326,7 @@ export async function processarDevolucoesOnline(
       AND (ocupado_ate IS NULL OR ocupado_ate < clock_timestamp()) ORDER BY proxima_em, id LIMIT ${opcoes.porVolta ?? DEVOLUCOES_POR_VOLTA}`.execute(db)
   ).rows;
   for (const x of lista) {
+    if (opcoes.parar?.()) break;
     let res: ResultadoDaDevolucao;
     try {
       res = await processarUmaDevolucao(db, x.id, provedores, { esperaDoProvedorMs: opcoes.esperaDoProvedorMs });
