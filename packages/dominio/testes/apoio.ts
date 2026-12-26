@@ -67,6 +67,31 @@ export async function ninguemNosTablets(db: Banco, unidadeId: number) {
     WHERE saiu_em IS NULL AND estacao_id IN (SELECT id FROM estacao WHERE unidade_id = ${unidadeId})`.execute(db);
 }
 
+/**
+ * Procura palavras proibidas (custo, estoque, margem...) numa resposta, chave por chave e, com `textos`, valor por valor.
+ * NÃO procura no texto inteiro da resposta: o cardápio e as listas de produtos trazem os nomes criados por outros arquivos
+ * de teste no mesmo banco, como os produtos fictícios "Sem estoque" e "Na margem" do carrinho-nos-dois-canais (CI e suíte
+ * local de 26/12/2026, com ele rodando antes). Chave: recusada em qualquer nível. Texto: só com `textos`, e fora das chaves
+ * `nome` (o que a gestão cadastrou: produto, categoria, tamanho, adicional, parte e opção do combo). Devolve "caminho:
+ * motivo"; vazia quando nada casou.
+ */
+export function procurarNaResposta(resposta: unknown, palavras: RegExp, opcoes: { textos?: boolean } = {}): string[] {
+  const achados: string[] = [];
+  const andar = (x: unknown, caminho: string, chave: string): void => {
+    if (Array.isArray(x)) return x.forEach((y, i) => andar(y, `${caminho}[${i}]`, chave));
+    if (x && typeof x === "object") {
+      for (const [k, y] of Object.entries(x)) {
+        if (palavras.test(k)) achados.push(`${caminho}.${k}: chave proibida`);
+        andar(y, `${caminho}.${k}`, k);
+      }
+      return;
+    }
+    if (opcoes.textos && typeof x === "string" && chave !== "nome" && palavras.test(x)) achados.push(`${caminho}: texto proibido ("${x}")`);
+  };
+  andar(resposta, "$", "");
+  return achados;
+}
+
 /** Segredos do segundo fator dos usuários de teste (configurados na primeira entrada). */
 const segredos = new Map<number, string>();
 

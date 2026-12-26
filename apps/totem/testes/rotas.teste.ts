@@ -28,7 +28,7 @@ import {
   zerarRecusasDoTotem,
   type Ator,
 } from "@erp/dominio";
-import { atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoTotem, dadosPessoaisNaResposta, prepararDados, telefoneDeTeste, zerarJanelaDoTotem } from "../../../packages/dominio/testes/apoio";
+import { atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoTotem, dadosPessoaisNaResposta, prepararDados, procurarNaResposta, telefoneDeTeste, zerarJanelaDoTotem } from "../../../packages/dominio/testes/apoio";
 import * as api from "../servidor/rotas";
 
 let db: Banco;
@@ -75,22 +75,6 @@ function req(caminho: string, o: Opcoes = {}): Request {
   return new Request(`${BASE}/api/totem/${caminho}`, { method: o.metodo ?? "GET", headers: h, body: o.corpo === undefined ? undefined : typeof o.corpo === "string" ? o.corpo : JSON.stringify(o.corpo) });
 }
 const dados = async (r: Response) => (await r.json()) as Record<string, unknown>;
-
-/** Palavras de dado interno que o cardápio do totem nunca traz. */
-const INTERNO = /custo|estoque|login|senha/i;
-/**
- * O que parece interno no cardápio, chave por chave e valor por valor: chave com uma das palavras em qualquer nível, ou
- * texto do servidor (situação, horário da loja, mensagem) com ela. NÃO procura no texto inteiro: os nomes (produto,
- * categoria, tamanho, adicional, parte e opção do combo) são o que a gestão cadastrou para o cliente ler, e o cardápio traz
- * os de outros arquivos de teste no mesmo banco, como o produto fictício "Sem estoque" do carrinho-nos-dois-canais (CI de
- * 26/12/2026, com ele rodando antes deste arquivo). Devolve "caminho: motivo"; vazia quando nada interno aparece.
- */
-function internoNoCardapio(x: unknown, caminho = "$", chave = ""): string[] {
-  if (Array.isArray(x)) return x.flatMap((y, i) => internoNoCardapio(y, `${caminho}[${i}]`, chave));
-  if (x && typeof x === "object")
-    return Object.entries(x).flatMap(([k, y]) => [...(INTERNO.test(k) ? [`${caminho}.${k}: chave interna`] : []), ...internoNoCardapio(y, `${caminho}.${k}`, k)]);
-  return typeof x === "string" && chave !== "nome" && INTERNO.test(x) ? [`${caminho}: texto interno ("${x}")`] : [];
-}
 
 /** Cadastra pela gestão e pareia PELA ROTA: devolve o token tirado do cookie da resposta. */
 async function parearPelaRota(): Promise<{ token: string; id: number; unidadeId: number }> {
@@ -250,7 +234,7 @@ describe("o caminho inteiro pelas rotas", () => {
     // O preço da loja, não o do delivery.
     expect(item?.precoCentavos).toBe(2500);
     // Nada interno (chave por chave e texto por texto, fora os nomes cadastrados) nem nome ou login de funcionário.
-    expect(internoNoCardapio(card)).toEqual([]);
+    expect(procurarNaResposta(card, /custo|estoque|login|senha/i, { textos: true })).toEqual([]);
     expect(dadosPessoaisNaResposta(card, { iguais: [gerente.nome, gerente.login] })).toEqual([]);
     const rev = await dados(await api.revisar(req("revisar", { metodo: "POST", corpo: pedido(2), token: t.token })));
     expect(rev).toMatchObject({ totalCentavos: 5000, podePagar: true });
