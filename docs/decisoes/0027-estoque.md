@@ -310,13 +310,22 @@ gravados depois da baixa, com a trava presa: 3 instruções a mais por ticket. A
 - **Fica com a trava presa** o que depende da baixa: o movimento e as linhas dele, a reposição e os avisos do estoque, a
   liberação do supervisor, a reserva convertida, o evento `pedido.rodada_enviada` (leva o movimento), a rodada enviada
   (com os gatilhos do Clube), a rodada seguinte do envio por partes e o "enviado" da mesa.
-- **Medida (sem carga real, PostgreSQL local, na sessão):** instruções com a trava presa, 1 ticket de 1 item: 24 -> 20;
-  4 tickets de 3 itens: 33 -> 20 (não cresce mais com os tickets). Tempo com a trava presa, medido de fora por outra
-  conexão (mediana de 15 envios, 3 rodadas antes e 3 depois): 1 ticket, cerca de 18 ms -> 14 a 16 ms; 4 tickets, 19 a 22 ms
-  -> 12 a 13 ms. O cenário f da carga mede o efeito no pico.
+- **Medida deste PR, sozinho** (PostgreSQL local, sem carga real; antes da baixa em lote): 1 ticket de 1 item, 24 -> 20
+  instruções com a trava presa; 4 tickets de 3 itens, 33 -> 20 (não cresce mais com os tickets).
+- **Com a baixa em lote** (faxina, item 49, na mesma data): com a trava presa, o saldo, a reserva e a margem de todos os itens
+  vêm de uma leitura cada, e os saldos, as linhas, o resumo e a reposição são gravados juntos; antes da trava, preços e fichas
+  da rodada são lidos uma vez. As linhas, a ordem, os avisos e as recusas são os mesmos. Medido com este PR já dentro, 4 rodadas
+  de cada, alternadas: 3 lanches com 13 insumos, 117 -> 21 consultas e 51 a 71 ms -> 12 a 17 ms com a trava presa (o envio
+  inteiro, 79 a 113 -> 26 a 39 ms); 1 insumo só, sem diferença (21 consultas, 9 a 13 ms nos dois); 40 envios dos mesmos itens,
+  10 ao mesmo tempo, 2,4 a 3,4 s -> 0,7 a 1,0 s.
+- **Carga do Portão 3 em 5x** (2 rodadas sem o item 49 e 2 com ele; a máquina dividida com outros trabalhos): Enviar no almoço
+  (a), mediana 98 e 111 -> 60 e 79 ms, p95 172 e 198 -> 108 e 132 ms, p99 214 e 301 -> 138 e 161 ms (46 a 76 envios por
+  rodada). Na disputa (f) não deu para ver ganho: mediana 2,3 e 3,0 s -> 2,4 e 2,6 s. Consistência ok, sem impasse e sem
+  resposta inesperada nas quatro.
 - Evidência: `packages/dominio/testes/envio-trava-curta.teste.ts` (a contagem, a medida, quem perde a corrida no trecho
   travado sem deixar nada, a recusa cedo antes da gravação, reenvio, entrega e confirmação repetidas à estação, aviso do
-  Pix repetido e ao mesmo tempo) e `pedidos-envio-lote.teste.ts` (a ordem dos inserts na transação), com sabotagens.
+  Pix repetido e ao mesmo tempo) e `pedidos-envio-lote.teste.ts` (a ordem dos inserts na transação) e
+  `envio-estoque-lote.teste.ts` (o que a baixa em lote grava, e as idas ao banco que não crescem com os insumos), com sabotagens.
 
 ## Alternativas descartadas
 - Saldo calculado só pela soma das linhas: lento e difícil de travar; o saldo materializado com
