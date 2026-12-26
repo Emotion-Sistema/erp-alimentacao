@@ -102,6 +102,21 @@ const DESENHOS = {
       <path d="M2 10h20M5 15h4" />
     </>
   ),
+  /** O pedido feito com a equipe (atendente ou caixa): uma pessoa atrás do balcão. */
+  balcao: (
+    <>
+      <circle cx="12" cy="6.5" r="3" />
+      <path d="M6.5 15a5.5 5.5 0 0 1 11 0" />
+      <path d="M3 15h18M5 15v6M19 15v6" />
+    </>
+  ),
+  /** Alto-falante (o botão "Ligar som" da TV). */
+  som: (
+    <>
+      <path d="M4 9.5v5h4l5 4v-13l-5 4z" />
+      <path d="M16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11" />
+    </>
+  ),
 } satisfies Record<string, ReactNode>;
 
 export type NomeDoIcone = keyof typeof DESENHOS;
