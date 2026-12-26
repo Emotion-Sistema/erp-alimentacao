@@ -714,10 +714,9 @@ export async function motivoSemPagarNaEntrega(
   const r = (
     await sql<{ feitos: number; aberto: boolean; suspensa: boolean }>`
       SELECT (SELECT count(*)::int FROM loja_pedido o JOIN pedido_fim f ON f.pedido_id = o.pedido_id AND f.situacao = 'fechado' WHERE o.conta_id = ${x.contaId}) AS feitos,
-        EXISTS (SELECT 1 FROM loja_pedido_na_entrega n JOIN loja_pedido o ON o.id = n.loja_pedido_id LEFT JOIN loja_pedido_contato k ON k.loja_pedido_id = o.id
-                WHERE (o.conta_id = ${x.contaId} OR k.telefone = (SELECT d.telefone FROM cliente_dados d WHERE d.conta_id = ${x.contaId}))
-                  AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = o.pedido_id)) AS aberto,
-        loja_na_entrega_suspensa(${x.contaId}, (SELECT d.telefone FROM cliente_dados d WHERE d.conta_id = ${x.contaId})) AS suspensa`.execute(db)
+        -- O pedido aberto e a suspensão (pela conta e pelo telefone dela) vêm da função do banco, só como sim ou não: a loja não
+        -- lê o telefone da conta (Portão 3, M1).
+        e.aberto, e.suspensa FROM loja_na_entrega_da_conta(${x.contaId}) e`.execute(db)
   ).rows[0]!;
   // Um pedido para pagar na entrega não entregue ou cancelado suspende a conta e o telefone até um sócio liberar (revisão do PR
   // 414, M2, H74).
