@@ -46,7 +46,7 @@ test("parte 11b: as telas e um item aberto", async ({ page }) => {
   test.setTimeout(600_000);
   // Dados fictícios: um pedido de orçamento do site, um comunicado e um prêmio do Clube.
   if (consultar(`SELECT count(*) FROM empresa_orcamento WHERE empresa = '${EMPRESA}'`) === "0")
-    sql(`SELECT registrar_orcamento(gen_random_uuid(), 'coffee_break', 'Completo', current_date + 12, '09:00', 25, 'na_empresa',
+    sql(`SELECT registrar_orcamento('teste-de-tela', 'coffee_break', 'Completo', current_date + 12, '09:00', 25, 'na_empresa',
       'Sem lactose para 2 pessoas.', '${EMPRESA}', '11222333000181', 'Pessoa de Teste', 'teste@exemplo.com.br', '32988880000',
       (SELECT texto FROM empresa_consentimento ORDER BY id DESC LIMIT 1), 2)`);
   // O sócio gerente: desde a parte 2 da decisão 0072, só os sócios (e o programador) mudam o Clube (o prêmio e a gaveta).

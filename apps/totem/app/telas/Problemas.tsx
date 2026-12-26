@@ -22,7 +22,7 @@ export function TelaDevolucao() {
         <div className="aviso aviso--info">
           <Icone nome="info" traco={2.2} />
           <span>
-            Pix: costuma voltar em poucos minutos. Se precisar, a equipe do balcão consulta pelo número <b>{devolucao}</b>.
+            Pix: costuma voltar em poucos minutos. Se precisar, a equipe do caixa consulta pelo número <b>{devolucao}</b>.
           </span>
         </div>
         <div className="acoes">

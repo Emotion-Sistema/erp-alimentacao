@@ -1,9 +1,17 @@
 "use client";
 
 /**
- * Peças comuns do painel de retirada (TV) e do "Acompanhe pelo celular" (T4). As duas telas só LEEM da fonte.
+ * Peças comuns do painel de retirada (TV), do "Acompanhe pelo celular" (T4) e do "Pedido confirmado" do totem. As telas
+ * só LEEM da fonte.
  */
 import { useEffect, useRef } from "react";
+import type { LugarNaLoja } from "../fonte/tipos";
+
+/** H90/H97: "a mesa 12" ou "a bancada", para "o atendente leva até ..."; nulo sem lugar escolhido. */
+export function nomeDoLugar(lugar: LugarNaLoja | null): string | null {
+  if (lugar === null) return null;
+  return lugar === "bancada" ? "a bancada" : `a mesa ${lugar}`;
+}
 
 /**
  * H4/H15: na tela, só o primeiro nome. A fonte já manda só ele; isto é uma segunda trava (se vier "Ana Maria Souza",

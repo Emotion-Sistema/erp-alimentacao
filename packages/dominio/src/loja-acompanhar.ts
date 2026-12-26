@@ -253,8 +253,8 @@ const esquemaDoLinkDaConta = z.object({ ref: z.number({ error: "Pedido inválido
 
 /**
  * Um link novo para um pedido DA CONTA (o "Acompanhar" da lista). Pedido de outra conta, de convidado, vencido ou com a
- * conta apagada: "não encontrado", igual a inexistente. Mesmo teto de links do "Pagar", sob a mesma trava (a chave do
- * carrinho). Quem chama já conferiu a sessão da conta.
+ * conta apagada: "não encontrado", igual a inexistente. Mesmo teto de links do "Pagar", sob a mesma trava (o resumo da
+ * chave do carrinho, que é o que fica em loja_pedido.chave desde a 0132). Quem chama já conferiu a sessão da conta.
  */
 export async function novoLinkDoPedidoDaConta(db: Banco, contaId: number, dados: unknown): Promise<{ acompanhar: string }> {
   const v = esquemaDoLinkDaConta.safeParse(dados);

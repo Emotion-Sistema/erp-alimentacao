@@ -53,7 +53,7 @@ import {
   VERSAO_DO_ACEITE_DO_CLUBE,
   type Ator,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, encerrarOsAbertos, prepararDados, telefoneDeTeste, TODA_A_FILA } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, chaveDe, encerrarOsAbertos, prepararDados, telefoneDeTeste, TODA_A_FILA } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -177,14 +177,14 @@ async function membro(comAlergia = false): Promise<Conta> {
   const c = await novaConta();
   return { ...c, cpf: await entrar(c, comAlergia) };
 }
-const chave = () => `membros-${s}-${randomUUID()}`;
+const chave = () => chaveDe(`membros-${s}`);
 const guardar = (c: Conta, k: string, itens: { produtoId: number; quantidade: number; observacao?: string }[]) => guardarNaContaDoCliente(loja, c.segredo, { carrinho: itens, chave: k });
 const carrinhosNoBanco = async (contaId: number) =>
   (await sql<{ chave: string; itens: unknown; comecou_em: Date; mudou_em: Date }>`SELECT chave, itens, comecou_em, mudou_em FROM clube_carrinho WHERE conta_id = ${contaId} ORDER BY id`.execute(db)).rows;
 async function pagar(c: Conta, k: string, itens = [{ produtoId: prato, quantidade: 1 }]) {
   const rev = await revisarPedidoOnline(loja, { chave: k, receber: "retirada", itens }, { contaId: c.contaId, pagamentoNoAmbiente: true });
   await pagarPedidoOnline(loja, { chave: k, receber: "retirada", itens, forma: "pix", totalVistoCentavos: rev.totalCentavos }, { contaId: c.contaId }, pix, null);
-  return (await sql<{ id: number; pedido_id: number; txid: string }>`SELECT o.id, o.pedido_id, lp.txid FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.chave = ${k}`.execute(db)).rows[0]!;
+  return (await sql<{ id: number; pedido_id: number; txid: string }>`SELECT o.id, o.pedido_id, lp.txid FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.chave = loja_chave_resumo(${k})`.execute(db)).rows[0]!;
 }
 async function confirmar(txid: string) {
   const aviso = (await pix.pagar(txid)).aviso;
