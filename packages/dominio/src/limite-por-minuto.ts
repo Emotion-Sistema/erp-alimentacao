@@ -17,13 +17,15 @@ export class LimitePorMinuto {
     private readonly porMinuto: number,
     /** Teto de endereços guardados (proteção da memória). */
     private readonly teto = 50_000,
+    /** Tamanho da janela. O padrão é o minuto; a auditoria das recusas do totem usa 10 minutos (totens.ts). */
+    private readonly janelaMs = JANELA_MS,
   ) {}
 
   /** true = pode seguir; false = passou do limite nesta janela. */
   permitir(chave: string, agora = Date.now()): boolean {
     this.tirarVencidas(agora);
     const j = this.janelas.get(chave);
-    if (j && agora - j.inicio < JANELA_MS) {
+    if (j && agora - j.inicio < this.janelaMs) {
       j.pedidos++;
       return j.pedidos <= this.porMinuto;
     }
@@ -45,7 +47,7 @@ export class LimitePorMinuto {
 
   private tirarVencidas(agora: number) {
     for (const [k, j] of this.janelas) {
-      if (agora - j.inicio < JANELA_MS) break;
+      if (agora - j.inicio < this.janelaMs) break;
       this.janelas.delete(k);
     }
   }

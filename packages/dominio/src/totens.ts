@@ -29,6 +29,7 @@ import { auditar } from "./auditoria";
 import { criarAlerta } from "./avisos";
 import { CARGOS, pode, type Cargo } from "./permissoes";
 import { ErroDeRegra } from "./erros";
+import { LimitePorMinuto } from "./limite-por-minuto";
 import { reservarTentativa } from "./limite-tentativa";
 import { semControle, validar } from "./loja-online-esquemas";
 import { exigir, hashToken, novoToken, type Ator } from "./sessao";
@@ -285,14 +286,30 @@ export async function parearTotem(db: Banco, dados: unknown, origem: { ip: strin
   return { token, totem: { id: t.id, nome: t.nome, unidadeId: t.unidade_id } };
 }
 
-/** A recusa de acesso do totem na auditoria, pela função do banco (sempre com o autor técnico do totem). */
-const recusarAcessoDoTotem = (db: Banco, motivo: "sem_token" | "token_invalido" | "outra_unidade", totemId: number | undefined, ip: string | null | undefined) =>
-  sql`SELECT totem_acesso_recusado(${motivo}, ${totemId ?? null}::integer, ${ip ?? null}::text)`.execute(db);
+/**
+ * As recusas de acesso do totem que vão para a auditoria: as 20 primeiras de cada motivo (e de cada totem) a cada 10
+ * minutos, como na gestão (Portão 3). A auditoria não se apaga (RC-17): sem isso, um estranho na internet a encheria só
+ * chamando as rotas sem ser um totem. O uso normal (um aparelho despareado, um totem revogado) fica todo registrado; numa
+ * enxurrada, fica o começo dela em cada janela. A conta é na memória do servidor do totem (um processo só).
+ */
+export const RECUSAS_DO_TOTEM_NA_AUDITORIA = { porJanela: 20, janelaMinutos: 10 } as const;
+const novaContaDasRecusas = () => new LimitePorMinuto(RECUSAS_DO_TOTEM_NA_AUDITORIA.porJanela, 1_000, RECUSAS_DO_TOTEM_NA_AUDITORIA.janelaMinutos * 60_000);
+let recusasNaAuditoria = novaContaDasRecusas();
+/** Só para os testes: começa a conta das recusas do zero. */
+export function zerarRecusasDoTotem() {
+  recusasNaAuditoria = novaContaDasRecusas();
+}
+
+/** A recusa de acesso do totem na auditoria, pela função do banco (sempre com o autor técnico do totem), até o teto da janela. */
+async function recusarAcessoDoTotem(db: Banco, motivo: "sem_token" | "token_invalido" | "outra_unidade", totemId: number | undefined, ip: string | null | undefined): Promise<void> {
+  if (!recusasNaAuditoria.permitir(`${motivo}:${totemId ?? ""}`)) return;
+  await sql`SELECT totem_acesso_recusado(${motivo}, ${totemId ?? null}::integer, ${ip ?? null}::text)`.execute(db);
+}
 
 /**
  * O totem do token (cookie do aparelho): pareado e não revogado e, se pedida, da unidade certa. Senão recusa e registra na
- * auditoria, pela função do banco, com o autor técnico do totem (o limite de requisições da rota impede que isso vire
- * enchente de registros). Toda rota do totem começa aqui.
+ * auditoria, pela função do banco, com o autor técnico do totem (até o teto por janela, RECUSAS_DO_TOTEM_NA_AUDITORIA: não
+ * vira enchente de registros). Toda rota do totem começa aqui.
  */
 export async function exigirTotem(db: Banco, token: unknown, opcoes: { unidadeId?: number; ip?: string | null } = {}): Promise<TotemDoAparelho> {
   const recusar = (motivo: "sem_token" | "token_invalido" | "outra_unidade", totemId?: number) => recusarAcessoDoTotem(db, motivo, totemId, opcoes.ip);
