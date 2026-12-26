@@ -75,8 +75,6 @@ function req(caminho: string, o: Opcoes = {}): Request {
   return new Request(`${BASE}/api/totem/${caminho}`, { method: o.metodo ?? "GET", headers: h, body: o.corpo === undefined ? undefined : typeof o.corpo === "string" ? o.corpo : JSON.stringify(o.corpo) });
 }
 const dados = async (r: Response) => (await r.json()) as Record<string, unknown>;
-/** Os nomes de todos os campos, em qualquer nível. */
-const chavesDe = (v: unknown): string[] => (v && typeof v === "object" ? Object.entries(v).flatMap(([k, x]) => [...(Array.isArray(v) ? [] : [k]), ...chavesDe(x)]) : []);
 
 /** Cadastra pela gestão e pareia PELA ROTA: devolve o token tirado do cookie da resposta. */
 async function parearPelaRota(): Promise<{ token: string; id: number; unidadeId: number }> {
@@ -238,11 +236,7 @@ describe("o caminho inteiro pelas rotas", () => {
     expect(Math.abs(Date.parse(card.agora as string) - Date.now())).toBeLessThan(60_000);
     // O preço da loja, não o do delivery.
     expect(item?.precoCentavos).toBe(2500);
-    // Nada interno: os CAMPOS do cardápio inteiro, e o texto todo do prato deste teste. O texto dos outros não: eles vêm de outros
-    // arquivos de teste no mesmo banco, e um produto chamado "Sem estoque" não é vazamento.
-    const INTERNO = /custo|estoque|login|senha/i;
-    for (const campo of chavesDe(card)) expect(campo).not.toMatch(INTERNO);
-    expect(JSON.stringify(item)).not.toMatch(INTERNO);
+    expect(JSON.stringify(card)).not.toMatch(/custo|estoque|login|senha/i);
     const rev = await dados(await api.revisar(req("revisar", { metodo: "POST", corpo: pedido(2), token: t.token })));
     expect(rev).toMatchObject({ totalCentavos: 5000, podePagar: true });
     // Sem origem, de outra origem e com corpo grande: recusados antes de gravar.
