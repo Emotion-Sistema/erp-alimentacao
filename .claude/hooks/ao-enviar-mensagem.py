@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Roda a cada mensagem do responsável.
 1) Libera a publicação somente no turno em que a mensagem começa com "Publique tudo".
-2) Avisa a cada 10% de contexto usado (10%, 20%...), para atualizar o cérebro e compactar
-   a conversa, continuando no mesmo chat (decisão 0009).
+2) Avisa a partir de 60% de contexto usado, a cada 10% (60%, 70%, 80%, 90%), para atualizar o
+   cérebro e compactar a conversa, continuando no mesmo chat (decisão 0009, ajuste de 26/12/2026).
 Nunca bloqueia a mensagem: em caso de erro, sai em silêncio."""
 import json, os, re, sys
+
+AVISO_A_PARTIR_DE = 60  # pedido do responsável (26/12/2026): abaixo de 60% não avisa
 
 def main():
     try:
@@ -62,7 +64,7 @@ def main():
             os.remove(marca)
             ja = 0
         nivel = (pct // 10) * 10
-        if nivel and nivel > ja:
+        if nivel >= AVISO_A_PARTIR_DE and nivel > ja:
             open(marca, "w").write(str(nivel))
             avisos.append(
                 f"AVISO AUTOMÁTICO: o contexto desta conversa está em cerca de {pct}%. "

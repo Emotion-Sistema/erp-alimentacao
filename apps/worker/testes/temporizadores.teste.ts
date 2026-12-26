@@ -35,6 +35,8 @@ const AO_SUBIR = [
   "falha nas notas fiscais",
   "falha na limpeza curta da loja online",
   "falha ao tirar o contato dos pedidos online (LGPD)",
+  // O prazo máximo do resumo do telefone do pagar na entrega (H32 da 0053, migração 0143).
+  "falha ao tirar os resumos de telefone vencidos (LGPD)",
   "falha na limpeza do teto do formulário Para empresas",
   "falha ao marcar os códigos da loja vencidos",
   "falha na vigia do sinal dos totens",
@@ -84,6 +86,7 @@ const INTERVALOS = {
   notasFiscais: 5 * SEGUNDO,
   limpezaDaLoja: HORA,
   contatoDosPedidos: HORA,
+  resumosVencidos: HORA,
   tetoDoOrcamento: 10 * MINUTO,
   codigosDaLoja: MINUTO,
   totens: MINUTO,

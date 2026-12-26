@@ -4,8 +4,12 @@ Atualizado em: 26/12/2026
 
 ## Faxina do código (chat próprio; terminada em 26/12/2026)
 - **Fase 2 terminada.** As 44 melhorias e os 16 defeitos aprovados estão na `main`; nada foi publicado. Lista por item, decisões e lições no
-  diário `diario/2026-12-26-faxina-fase-2.md`. As "talvez" (45 a 73) não foram aprovadas nem feitas.
-- **Espera o "Publique tudo":** a correção da auditoria do totem sem limite (defeito 1, PR 558) só chega ao ar com ele.
+  diário `diario/2026-12-26-faxina-fase-2.md`.
+- **Produção ainda não existe** (não há branch `producao`): tudo o que está na `main` já vai sozinho para a homologação, que está na internet. A
+  correção do defeito 1 (auditoria do totem) já está valendo lá desde 26/12, 13h20 UTC.
+- **Fase 3 em andamento (26/12):** o responsável aprovou TODAS as "talvez" (45 a 73), espaçamento de 12 px, apagar as fotos antigas do layout
+  (menos as da skill) e PR só de texto rodar só o básico. Instruções das trilhas fora do repositório; branches `fix/faxina-<n>-...`.
+  Esperam PR do outro chat: 49 (573), 52 e 61 (574), 54, 57 e 58 (567 e 575).
 - **Sobra de uma linha, com o outro chat:** o comentário no começo de `packages/banco/src/papeis-regras.ts` cita um teste que não existe
   (`papeis-permissoes.teste.ts`); o arquivo está nos PRs 567 e 569.
 - Notado e não mexido: a prévia do desconto do Clube na gestão (`momentoDe`, `clube/contas.ts`) usa a hora do aparelho; o valor cobrado é o do servidor.
@@ -14,7 +18,6 @@ Atualizado em: 26/12/2026
   (`apps/totem/fonte/porta-do-pagar.ts`), e os cenários de queda e retomada têm de ser refeitos com ponto GASTO e desconto (a faxina só testou
   pontos ganhos).
 - Migrações da faxina: 0138, 0139, 0140. Lição: `git stash` é compartilhado entre worktrees; não usar em paralelo.
-- Esperam o responsável: quatro perguntas em `para-voce-fazer.md`.
 
 ## Em que pé estamos
 - 26/12: datas acertadas (havia registros como 27/12 e 28/12; hoje é 26/12).
