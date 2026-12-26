@@ -11,7 +11,6 @@ import {
   ErroDeRegra,
   SENHA_DE_TESTE,
   abrirCaixa,
-  abrirPedido,
   aplicarConvenio,
   aplicarDesconto,
   aplicarDescontoFuncionario,
