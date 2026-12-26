@@ -3,6 +3,16 @@
 Atualizado em: 24/12/2026
 
 ## Em que pé estamos
+- **26/12, noite 3 (vale sobre os itens abaixo):**
+  - JUNTADO 458 (T5 porta do cartão presencial + simulador, 0125); H80-H87 APROVADAS (PR 471).
+  - **PR 464 (mesa do QR):** revisor APROVADO na 3ª rodada; falta só texto B7 ("2 IPs bastam") e anotar Wi-Fi aberto
+    (confirmado pelo responsável) na 0034; juntar com CI verde.
+  - **Decisões do responsável:** "Comer aqui" = o atendente leva até a mesa (nunca "retire no balcão"); "Levar" = retire
+    no caixa. **Número da mesa no totem:** o cliente escolhe ao tocar "Comer aqui" e confirma antes de pagar; TV e
+    acompanhe mostram "leva até a mesa 12". Telas + fonte fictícia em `fix/totem-texto-pronto-por-modo` (construtor,
+    hipóteses H90+ na 0066); banco (coluna no pedido + validação) depois do PR 443.
+  - PR 443 (T2a): construtor corrigindo a 2ª rodada em `/home/user/wt-t2a`; depois 3ª rodada curta.
+  - Rodando também: P3 gestão, P3 reforços, P3 pago só pelo provedor, P3 papel da loja.
 - **26/12, noite 2 (vale sobre os itens abaixo):**
   - JUNTADOS: 448 (devoluções), 459 (testes frágeis, inclusive estoque-recebimento:548), 461 (filas sem fome, revisor
     APROVADO; baixos 2-4 anotados no PR), 462 (teste de carga), 463 (cérebro).

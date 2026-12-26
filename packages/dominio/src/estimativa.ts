@@ -202,7 +202,7 @@ const antes = (a: [number, number, number], b: [number, number, number]) => a[0]
 /** Lê a fila inteira da unidade uma vez (serve várias rodadas). */
 export async function lerCenario(db: Banco, unidadeId: number): Promise<Cenario> {
   const agora = (await sql<{ agora: Date }>`SELECT now() AS agora`.execute(db)).rows[0]!.agora;
-  const [tipos, config, linhas] = await Promise.all([tiposComCapacidade(db, unidadeId), configDaEstimativa(db, unidadeId), itensDaUnidade(db, unidadeId, {})]);
+  const [tipos, config, linhas] = await Promise.all([tiposComCapacidade(db, unidadeId), configDaEstimativa(db, unidadeId), itensDaUnidade(db, unidadeId, { semTextos: true })]);
   const pendentes = linhas.filter((l) => (l.situacao === null || l.situacao === "fila" || l.situacao === "preparo") && quantasValem(l) > 0);
   const tempos = await temposSeguros(
     db,

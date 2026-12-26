@@ -229,6 +229,9 @@ async function abertosDaUnidade(db: Banco, unidadeId: number, filtro: ReturnType
                   WHERE r.pedido_id = p.id AND r.estado = 'enviada' AND i.removido_em IS NULL), 0)::int AS enviado_centavos
       FROM pedido p JOIN usuario u ON u.id = p.aberto_por
       WHERE p.unidade_id = ${unidadeId} AND p.canal = 'loja' AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id) AND ${filtro}
+        -- O pedido do totem esperando o Pix não é da equipe (revisão do PR T2a, L1): só aparece depois de pago (na cozinha).
+        AND NOT EXISTS (SELECT 1 FROM loja_pedido o WHERE o.pedido_id = p.id AND o.ponto_de_venda = 'totem'
+                          AND NOT EXISTS (SELECT 1 FROM pedido_rodada r WHERE r.pedido_id = p.id AND r.estado = 'enviada'))
       ORDER BY p.aberto_em, p.id LIMIT 300`.execute(db)
   ).rows;
 }
