@@ -26,6 +26,7 @@ import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
 import type { TabelaDeCargos } from "@erp/dominio/tabela-de-cargos";
 import { quemPode } from "@erp/dominio/configuracoes";
 import { formatarMatricula } from "@erp/dominio/matricula";
+import { QUEM_TEM_SEGUNDO_FATOR } from "@erp/dominio/permissoes";
 import { Campo, AjudaRecolhida, Selecao } from "../Campo";
 import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
 import { chamar } from "../chamar";
@@ -888,7 +889,7 @@ function GavetaDaPessoa({
                   {u.segundoFatorConfigurado ? <SeloDeSituacao situacao="ok">Configurado</SeloDeSituacao> : <SeloDeSituacao situacao="atencao">Não configurado</SeloDeSituacao>}
                 </p>
               )}
-              <p className="fun-suave">Sócios e administrador entram também com o código do aplicativo autenticador.</p>
+              <p className="fun-suave">Entram também com o código do aplicativo autenticador: {QUEM_TEM_SEGUNDO_FATOR}.</p>
               {podeMexer && (
                 <Botao
                   variante="secundario"

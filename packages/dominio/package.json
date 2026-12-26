@@ -58,6 +58,7 @@
     "./loja-pagamento": "./src/loja-pagamento-comum.ts",
     "./loja-estorno": "./src/loja-estorno-comum.ts",
     "./tabela-de-cargos": "./src/tabela-de-cargos.ts",
+    "./permissoes": "./src/permissoes.ts",
     "./matricula": "./src/matricula-comum.ts",
     "./limite-por-minuto": "./src/limite-por-minuto.ts",
     "./memoria-de-fotos": "./src/memoria-de-fotos.ts"
