@@ -224,6 +224,7 @@ Também no protótipo, sem hipótese própria: "repetir meu último pedido" para
 da conta, E28), aviso de cozinha cheia com previsão maior e talheres/sacola perguntados só para quem leva.
 - **22/12/2026, ajuste da H31 pelo responsável:** o resumo do pedido fica **sem sugestões** ("retire recomendações"). A única
   sugestão do pedido é a "Combina com" na tela do produto.
+- **26/12/2026, ajuste da H31 pelo responsável:** o "Combina com" **nunca sugere sobremesa** (ver o adendo de 26/12/2026 no fim).
 - **25/12/2026, H36 decidida pelo responsável ("Esperar os 15 min"):** na tela do Pix a inatividade (H8) **não conta**:
   quem está pagando no app do banco não perde o pedido. A tela espera os 15 min do próprio Pix, com "Cancelar pedido"
   sempre à mão. Depois que o Pix vence, a inatividade volta a valer (nada foi cobrado).
@@ -1016,6 +1017,28 @@ Hipóteses do PR (dentro do que D1 a D3 aprovaram; para o "ok" do responsável):
 - **H160** Na leitura para a TV, o balcão vem com a origem `balcao` (o símbolo do balcão do PR 5b) e o modo pelo tipo
   ("aqui" no balcão, "levar" na retirada). O nome segue a regra do adendo abaixo (0156, D7): só o primeiro nome, e só com o
   "sim" (`nome_na_tv`), marcado pelo atendente; sem o "sim", a TV não mostra o nome anotado.
+
+## Adendo (26/12/2026): o "Combina com" nunca sugere sobremesa (decisão do responsável)
+Pedido do responsável: "Não recomendar complemento de sobremesas quando o cliente estiver fazendo pedido no app ou totem.
+Senão a pessoa vai querer na hora e pode dar confusão." No mesmo dia ele decidiu que a sobremesa só é pedida na hora de
+comer, como pedido novo (no totem, no app ou com o atendente).
+
+- **Muda a H31:** o "Combina com" da tela do produto **nunca sugere sobremesa**, nem quando ela é "a mais pedida junto". A
+  sobremesa sai da lista antes de escolher as até 3 sugestões; a opção leve continua.
+- **Vale para qualquer sugestão futura no app** (loja online e app instalável) e no totem. Hoje a loja online não tem
+  sugestão de produto; a única é o "Combina com" do totem.
+- **Uma regra só:** `sugestoesSemSobremesa` em `packages/dominio/src/sugestoes-comum.ts` (`@erp/dominio/sugestoes`). A
+  sobremesa é reconhecida pelo nome da categoria (doce, sobremesa, bolo, torta), o mesmo critério do ícone "doces" do
+  totem; o cadastro de categorias ainda não tem marca de "sobremesa". Como as telas e a fonte do totem não importam o
+  domínio, o totem tem uma cópia (`apps/totem/fonte/sugestoes.ts`) que um teste mantém igual à do domínio. A fonte fictícia
+  já usa a regra; a fonte real (ainda sem "Combina com" do servidor) vai usá-la no servidor do totem; a tela do produto
+  tira de novo, por garantia.
+
+Hipóteses (escolhas da construção; confirmadas por quem coordena em 26/12/2026, ficam como estão):
+- **H166** A sobremesa é reconhecida pelo **nome da categoria** (doce, sobremesa, bolo, torta). Uma categoria como "Tortas
+  salgadas" também sairia das sugestões; quando o cadastro tiver uma marca de "sobremesa", só a regra muda.
+- **H167** **Sorvete fica fora das palavras**: o sorvete é da 60 Sabores, franquia com sistema próprio (RC-11).
+- **H168** **Na dúvida, não sugerir**: sugestão sem categoria conhecida também sai da lista.
 
 ## Adendo (26/12/2026): nome na TV só por escolha (ajuste da H4 e da H15; decisão D7, APROVADA pelo responsável em 26/12/2026)
 
