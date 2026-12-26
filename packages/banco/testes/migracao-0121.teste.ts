@@ -7,7 +7,8 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
-import { migrar, recriarBancoDeTeste, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { migrar, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { copiarDoMolde } from "../src/molde-de-teste";
 
 const URL_TESTE = urlDoBancoDeTeste();
 const URL = (() => {
@@ -32,7 +33,7 @@ beforeAll(async () => {
   } finally {
     await base.end();
   }
-  await recriarBancoDeTeste(URL);
+  await copiarDoMolde(URL);
   for (let v = await reverterUltima(URL, calado); v !== "0121"; v = await reverterUltima(URL, calado)) {
     expect(v !== null && v > "0121").toBe(true);
     depois.push(v!);
@@ -134,7 +135,7 @@ describe("migração 0121: batimento do totem; ida, volta, ida e volta recusada 
     };
     const novo = async () => {
       await c.end();
-      await recriarBancoDeTeste(URL);
+      await copiarDoMolde(URL);
       for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
       c = new pg.Client({ connectionString: URL });
       await c.connect();
@@ -158,7 +159,7 @@ describe("migração 0121: batimento do totem; ida, volta, ida e volta recusada 
   it("sem dados, a volta tira tudo, e a ida volta igual", { timeout: 120_000 }, async () => {
     // Um banco novo, sem nenhuma batida: a volta passa.
     await c.end();
-    await recriarBancoDeTeste(URL);
+    await copiarDoMolde(URL);
     for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
     c = new pg.Client({ connectionString: URL });
     await c.connect();
