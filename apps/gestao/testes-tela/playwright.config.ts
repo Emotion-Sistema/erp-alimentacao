@@ -11,6 +11,8 @@ const NAVEGADOR = process.env.CHROMIUM_PATH || (existsSync("/opt/pw-browsers/chr
 const PORTA = Number(process.env.PORTA_TELA ?? 3100);
 const PORTA_LOJA = PORTA + 1;
 const PORTA_SITE = PORTA + 2;
+/** O papel do worker na conferência pedida pela loja (Portão 3, M2; conferente.ts): a loja não confirma pagamento. */
+const PORTA_CONFERENTE = PORTA + 5;
 export const URL_GESTAO = `http://localhost:${PORTA}`;
 export const URL_LOJA = `http://localhost:${PORTA_LOJA}`;
 /** O código de teste do "Simular pagamento" da loja (homologação; E27, decisão 0057): de mentira, só para teste. */
@@ -166,6 +168,20 @@ export default defineConfig({
       },
       url: `http://localhost:${PORTA_SITE}/`,
       timeout: 300_000,
+      reuseExistingServer: !!process.env.REUSAR_SERVIDOR,
+      stdout: "ignore",
+    },
+    {
+      // A conferência PEDIDA pela loja (Portão 3, M2): no cartão logo depois de cobrar e no "Simular pagamento", a loja pede
+      // e o worker consulta o provedor e confirma. O worker inteiro não roda nos testes de tela; esta volta faz só esta
+      // parte, no papel erp_worker. Só depois da gestão responder (o banco de tela já recriado).
+      command:
+        `node -e 'const u=process.argv[1];(async()=>{for(let i=0;i<900;i++){try{if((await fetch(u)).ok)process.exit(0)}catch{}await new Promise(r=>setTimeout(r,1000))}process.exit(1)})()' http://localhost:${PORTA}/api/saude` +
+        " && pnpm exec tsx apps/gestao/testes-tela/conferente.ts",
+      cwd: "../../..",
+      env: { DATABASE_URL: BANCO, ERP_AMBIENTE: "homologacao", PORTA_DO_CONFERENTE: String(PORTA_CONFERENTE) },
+      url: `http://127.0.0.1:${PORTA_CONFERENTE}/`,
+      timeout: 900_000,
       reuseExistingServer: !!process.env.REUSAR_SERVIDOR,
       stdout: "ignore",
     },

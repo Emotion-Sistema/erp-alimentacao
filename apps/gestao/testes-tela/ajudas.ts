@@ -103,11 +103,17 @@ export async function gruposDoMenuAgrupado(page: Page): Promise<string[]> {
   return onde.locator(".menu-g__cabeca").evaluateAll((els) => els.map((e) => (e.textContent ?? "").trim()));
 }
 
-/** Entra pela tela. Dono e administrador também configuram o segundo fator, como uma pessoa faria. */
+/**
+ * Logins da semente que sempre pedem o segundo fator e que os testes usam sem o `true` (o financeiro e o contador passaram a
+ * exigir em 26/12/2026, decisão 0041, item 9): configuram o segundo fator ao entrar, como a pessoa faria.
+ */
+const SEMPRE_COM_SEGUNDO_FATOR = new Set(["financeiro", "contador"]);
+
+/** Entra pela tela. Dono e administrador (e financeiro e contador) também configuram o segundo fator, como uma pessoa faria. */
 export async function entrar(
   page: Page,
   login: string,
-  comSegundoFator = false,
+  comSegundoFator = SEMPRE_COM_SEGUNDO_FATOR.has(login),
 ) {
   if (comSegundoFator) zerarSegundoFator(login);
   await page.goto("/entrar");

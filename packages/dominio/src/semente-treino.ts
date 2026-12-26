@@ -46,6 +46,7 @@ import {
   ProvedorPixSimulado,
   revisarPedidoOnline,
   simularPagamentoOnline,
+  conferirPagamentoPedido,
   type Ator,
 } from "./index";
 import { gravarCpf } from "./funcionario-cpf";
@@ -325,7 +326,8 @@ async function pedidosDeEntregaDoTreino(db: Banco): Promise<number> {
     const rev = await revisarPedidoOnline(db, corpo, { contaId: null, pagamentoNoAmbiente: true, simulacao: true });
     if (rev.impedimentos.length) continue;
     const r = await pagarPedidoOnline(db, { ...corpo, forma: "pix", totalVistoCentavos: rev.totalCentavos }, { contaId: null, env }, pix);
-    await simularPagamentoOnline(db, r.acompanhar, pix, null, env);
+    // A confirmação é a do worker (a consulta ao banco simulado; a loja só pede, Portão 3, M2): aqui, feita na hora.
+    await simularPagamentoOnline(db, r.acompanhar, pix, null, env, null, { conferencia: (id) => conferirPagamentoPedido(db, id, { pix }) });
     n++;
   }
   return n;

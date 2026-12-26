@@ -98,9 +98,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 1 e 2: as telas, divididas em duas metades. treino: os roteiros do treino feitos na tela e a faixa (E24, 0050).
+        # 1 a 4: as telas, divididas em quatro partes (playwright --shard=parte/4; em 26/12/2026 eram duas, de 17 e 19 min,
+        # e a mais lenta segurava o CI inteiro). treino: os roteiros do treino feitos na tela e a faixa (E24, 0050).
         # totem: as telas do totem de autoatendimento (decisão 0066; T3a), sem banco (fonte fictícia por enquanto).
-        parte: ["1", "2", "treino", "totem"]
+        parte: ["1", "2", "3", "4", "treino", "totem"]
     services:
       postgres:
         # Pelo espelho do Google (mirror.gcr.io), não pelo Docker Hub: em 16/12/2026 o Docker Hub recusou os runners
@@ -173,8 +174,8 @@ jobs:
           path: ~/pacotes-apt
           key: apt-navegador-${{ steps.so.outputs.imagem }}-${{ steps.pw.outputs.versao }}
       - name: Testes de tela (cada cargo pela tela)
-        if: matrix.parte == '1' || matrix.parte == '2'
-        run: pnpm teste:tela --shard=${{ matrix.parte }}/2
+        if: matrix.parte != 'treino' && matrix.parte != 'totem'
+        run: pnpm teste:tela --shard=${{ matrix.parte }}/4
       - name: Roteiros do treino feitos na tela e a faixa do treino (E24, decisão 0050)
         if: matrix.parte == 'treino'
         run: pnpm teste:treino

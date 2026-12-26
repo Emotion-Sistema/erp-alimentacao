@@ -16,7 +16,7 @@
  *   - cozinheira e auxiliar de cozinha ganham o código do tablet (4 números, a regra do código), diferente do código de
  *     todas as outras pessoas ativas;
  *   - o segundo fator NÃO muda: quem tem cargo que exige o aplicativo autenticador (sócio gerente, administrador,
- *     programador) configura no primeiro acesso, como qualquer pessoa;
+ *     programador e, desde 26/12/2026, financeiro e contador) configura no primeiro acesso, como qualquer pessoa;
  *   - nada é apagado; cada mudança fica na auditoria (sem autor, `via: "terminal_do_servidor"`, com o comando), e o que
  *     mexe no Programador (ou na senha e no código de quem é protegido pela quarentena) avisa os sócios investidores (H5
  *     da decisão 0011), um aviso por mudança.

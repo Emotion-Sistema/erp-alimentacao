@@ -738,8 +738,22 @@ export const ROTEIROS: readonly Roteiro[] = [
     arquivo: "financeiro.md",
     logins: ["financeiro"],
     aparelho: "Computador.",
-    intro: "O financeiro acompanha o dinheiro da empresa: contas, faturamento, fechamentos do caixa e o cofre. Ele vê os fechamentos, mas quem confere é o gerente.",
+    intro: "O financeiro acompanha o dinheiro da empresa: contas, faturamento, fechamentos do caixa e o cofre. Ele vê os fechamentos, mas quem confere é o gerente. Entra sempre com o segundo fator.",
     tarefas: [
+      {
+        // Desde 26/12/2026 o financeiro também entra com o segundo fator (decisão 0041, item 9).
+        codigo: "financeiro-entrar",
+        titulo: "Entrar com o segundo fator (o código do celular)",
+        antes: "o aplicativo autenticador no seu celular.",
+        passos: [
+          { dica: "Na tela de entrada, use o usuário **financeiro** e a senha do treino." },
+          { ver: "Código do aplicativo autenticador" },
+          { fazer: "Na primeira vez aparece um QR Code: leia com o aplicativo autenticador do celular. Depois, digite os 6 números que o aplicativo mostra em **Código do aplicativo autenticador**.", id: "codigo-do-autenticador" },
+          { tocar: "Confirmar" },
+        ],
+        deuCerto: { texto: "Você chega ao início do sistema, com o Financeiro no menu.", ver: ["Financeiro"] },
+        erros: [{ problema: "Código inválido.", solucao: "O código muda a cada 30 segundos: espere o próximo e digite de novo." }],
+      },
       {
         codigo: "financeiro-faturamento",
         titulo: "Ver o faturamento do mês",

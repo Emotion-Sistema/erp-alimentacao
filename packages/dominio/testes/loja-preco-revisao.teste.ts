@@ -113,7 +113,7 @@ async function convenioComConta(mudar: Record<string, unknown> = {}) {
   await ligarContaAoConvenio(db, r.segredo, { cpf });
   const pedido = (await sql<{ id: number; codigo: string }>`SELECT id, codigo FROM cliente_convenio_pedido WHERE conta_id = ${contaId} AND pessoa_id IS NOT NULL`.execute(db)).rows[0]!;
   await decidirPedidoDeVinculo(db, dono, { pedidoId: pedido.id, aprovar: true, codigo: pedido.codigo });
-  return { convenioId, pessoaId, contaId };
+  return { convenioId, pessoaId, contaId, segredo: r.segredo };
 }
 type Conta = Awaited<ReturnType<typeof convenioComConta>>;
 const precoJson = (u: number) => JSON.stringify({ ok: true, canal: "delivery", unitarioCentavos: u, baseCentavos: u, tamanho: null, adicionais: [], combo: [] });
@@ -158,7 +158,7 @@ async function comecar(trx: Banco, c: Conta, itens: { produtoId: number; q: numb
 }
 const consumo = (trx: Banco, item: number, produto: number) => sql`INSERT INTO pedido_item_consumo (pedido_item_id, produto_id, sem_baixa) VALUES (${item}, ${produto}, 'sem_ficha')`.execute(trx);
 const enviar = (trx: Banco, r: number, sis: number) => sql`UPDATE pedido_rodada SET estado = 'enviada', enviada_por = ${sis}, enviada_em = now() WHERE id = ${r}`.execute(trx);
-/** Uma cobrança "paga" pela própria loja, com o Pago online gravado (o que a confirmação grava). */
+/** Uma cobrança "paga" pela própria loja, com o Pago online gravado (o que a confirmação grava). Desde a 0132, recusada. */
 async function cobrancaPagaNaMao(trx: Banco, p: number, lp: number, valor: number) {
   const txid = `REV${randomUUID().replace(/-/g, "").slice(0, 20)}`;
   const id = (await sql<{ id: number }>`INSERT INTO loja_pagamento (loja_pedido_id, forma, provedor, valor_centavos) VALUES (${lp}, 'pix', 'simulador', ${valor}) RETURNING id`.execute(trx)).rows[0]!.id;
@@ -209,12 +209,12 @@ describe("revisão da 0060, achado 1: a loja não troca os itens depois da fatur
     await pagarPedidoOnline(
       loja,
       { chave, receber: "retirada", itens: [{ produtoId: prato.id, quantidade: 1 }, { produtoId: suco.id, quantidade: 1 }], forma: "pix", totalVistoCentavos: 3000, aPagarVistoCentavos: 1000 },
-      { contaId: c.contaId },
+      { contaId: c.contaId, segredoDaConta: c.segredo },
       pix,
     );
     const x = (
       await sql<{ pedido: number; txid: string; rodada: number }>`SELECT o.pedido_id AS pedido, lp.txid, y.id AS rodada FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id
-        JOIN pedido_rodada y ON y.pedido_id = o.pedido_id WHERE o.chave = ${chave}`.execute(db)
+        JOIN pedido_rodada y ON y.pedido_id = o.pedido_id WHERE o.chave = loja_chave_resumo(${chave})`.execute(db)
     ).rows[0]!;
     const prato1 = (await sql<{ id: number }>`SELECT id FROM pedido_item WHERE rodada_id = ${x.rodada} AND produto_id = ${prato.id}`.execute(db)).rows[0]!.id;
     const sis = (await sql<{ id: number }>`SELECT id FROM loja_autor_tecnico()`.execute(db)).rows[0]!.id;
@@ -277,7 +277,8 @@ describe("revisão da 0060, achado 3: o resto zero não se contorna com uma cobr
       await consumo(trx, x.ids[1]!, suco.id);
       await enviar(trx, x.r, x.sis);
     });
-    await expect(ataque).rejects.toThrow(/O total do pedido online não é a soma dos itens: o pedido não vai para a cozinha/);
+    // Desde a 0132 (Portão 3, M2), a loja já não marca a cobrança como paga: recusado ao gravar o "pago" (antes, só no envio).
+    await expect(ataque).rejects.toThrow(/A loja pública não grava o pagamento do provedor/);
     expect(await naCozinha(pedido)).toEqual([]);
     expect(await fatura(c.convenioId)).toBe(antes);
   });
@@ -299,7 +300,8 @@ describe("revisão da 0060, achado 3: o resto zero não se contorna com uma cobr
       await consumo(trx, x.ids[1]!, suco.id);
       await enviar(trx, x.r, x.sis);
     });
-    await expect(ataque).rejects.toThrow(/A cobrança online não é o total do pedido menos a fatura da empresa/);
+    // Desde a 0132 (Portão 3, M2), a loja já não marca a cobrança como paga: recusado ao gravar o "pago" (antes, só no envio).
+    await expect(ataque).rejects.toThrow(/A loja pública não grava o pagamento do provedor/);
     expect(await nadaDoRevisor()).toEqual([]);
   });
 });

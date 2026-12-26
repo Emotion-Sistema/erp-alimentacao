@@ -57,7 +57,8 @@ import {
 } from "../src/index";
 import { entrarNaEstacao } from "../src/estacao";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados, telefoneDeTeste } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, conferenciaDoWorker, bancoDeTeste, passarSegundoFator, prepararDados, telefoneDeTeste } from "./apoio";
+import { exigeSegundoFator } from "../src/permissoes";
 
 let db: Banco;
 let app: Banco;
@@ -94,7 +95,9 @@ async function pessoa(cargo: string): Promise<Ator> {
   const adm = await atorDoCargo(db, "administrador");
   const login = `e29c.${cargo.replace("_", ".")}.${++n}.${s}`;
   await criarUsuario(db, adm, { cpf: cpfFicticio(), nome: `Pessoa ${login}`, login, senha: SENHA_DE_TESTE, cargo, unidadeId });
-  return (await entrar(db, { login, senha: SENHA_DE_TESTE }, { ip: "127.0.0.1", agente: "teste" })).ator;
+  const a = (await entrar(db, { login, senha: SENHA_DE_TESTE }, { ip: "127.0.0.1", agente: "teste" })).ator;
+  // O financeiro (e os outros cargos com segundo fator, decisão 0041) passa pelo código, como a pessoa faria.
+  return exigeSegundoFator(a.cargos) ? passarSegundoFator(db, a) : a;
 }
 
 beforeAll(async () => {
@@ -167,8 +170,8 @@ async function pedidoNoCaixa() {
   const rev = await revisarPedidoOnline(loja, corpo, { contaId: null, pagamentoNoAmbiente: true, simulacao: true });
   expect(rev.impedimentos).toEqual([]);
   const r = await pagarPedidoOnline(loja, { ...corpo, forma: "pix", totalVistoCentavos: rev.totalCentavos }, { contaId: null }, pix);
-  await simularPagamentoOnline(loja, r.acompanhar, pix, null, DURANTE);
-  const pedidoId = (await sql<{ pedido_id: number }>`SELECT pedido_id FROM loja_pedido WHERE chave = ${corpo.chave}`.execute(db)).rows[0]!.pedido_id;
+  await simularPagamentoOnline(loja, r.acompanhar, pix, null, DURANTE, null, { conferencia: conferenciaDoWorker(worker, { pix: new ProvedorPixSimulado(worker) }) });
+  const pedidoId = (await sql<{ pedido_id: number }>`SELECT pedido_id FROM loja_pedido WHERE chave = loja_chave_resumo(${corpo.chave})`.execute(db)).rows[0]!.pedido_id;
   const itens = (
     await sql<{ id: number }>`SELECT i.id::int AS id FROM producao_ticket_item i JOIN producao_ticket t ON t.id = i.ticket_id
       JOIN pedido_rodada r ON r.id = t.rodada_id WHERE r.pedido_id = ${pedidoId}`.execute(db)

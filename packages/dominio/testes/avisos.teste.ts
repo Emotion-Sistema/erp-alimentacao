@@ -12,7 +12,8 @@ import {
   resolverAviso, SENHA_DE_TESTE, situacaoDoTurno, tirarCargo, trocarCargoAtivo, type Ator,
   abrirContagem, cancelarContagem, registrarEntrada, salvarIngrediente,
 } from "../src/index";
-import { atorDoCargo, bancoDeTeste, comTurnosSoMeus, prepararDados } from "./apoio";
+import { atorDoCargo, bancoDeTeste, comTurnosSoMeus, passarSegundoFator, prepararDados } from "./apoio";
+import { exigeSegundoFator } from "../src/permissoes";
 
 let db: Banco;
 let unidadeId: number;
@@ -42,7 +43,9 @@ async function pessoa(cargo: string, ...outros: string[]): Promise<Ator> {
   const login = `e05.${cargo.replace("_", ".")}.${++contador}.${randomUUID().slice(0, 6)}`;
   const u = await criarUsuario(db, adm, { cpf: cpfFicticio(), nome: `Pessoa ${login}`, login, senha: SENHA, cargo, unidadeId });
   for (const c of outros) await darCargo(db, adm, u.id, { cargo: c });
-  return (await entrar(db, { login, senha: SENHA }, origem)).ator;
+  const a = (await entrar(db, { login, senha: SENHA }, origem)).ator;
+  // O financeiro e o contador (decisão 0041, item 9) passam pelo código, como a pessoa faria.
+  return exigeSegundoFator(a.cargos) ? passarSegundoFator(db, a) : a;
 }
 
 const marca = () => `[${randomUUID()}]`;
