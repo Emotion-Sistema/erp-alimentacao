@@ -99,7 +99,12 @@ describe("migração 0149", () => {
     } finally {
       await outra.end();
     }
-    await volta();
+    // Volta até a 0149, uma por vez: na volta recusada acima, as migrações de depois que não esperam a venda parada (ex.: a 0154,
+    // que não mexe em pedido) já voltaram; as outras, não. Quantas voltaram depende de cada migração nova, não da 0149.
+    for (let v = ""; v !== "0149"; ) {
+      v = (await reverterUltima(url, calado))!;
+      expect(v >= "0149").toBe(true);
+    }
     expect(await criados()).toEqual(SEM);
   });
 
