@@ -112,12 +112,14 @@ export function Acompanhar({ segredo }: { segredo: string }) {
   // Confirmado: o carrinho que virou ESTE pedido sai do aparelho (o montado depois fica; `carrinhoDoPedidoSai` confere). Não deu
   // para saber (sem conexão, "muitos toques"): pergunta de novo em 1 minuto.
   const confirmado = pedido?.situacao === "pago" || pedido?.situacao === "na_fatura";
+  const itensDoPedido = useRef<{ nome: string; quantidade: number }[]>([]);
+  if (pedido) itensDoPedido.current = pedido.itens.filter((i) => !i.premio);
   useEffect(() => {
     if (!confirmado) return;
     let espera: ReturnType<typeof setTimeout> | undefined;
     let parado = false;
     const tentar = async () => {
-      const resolvido = await carrinhoDoPedidoSai(segredo, (resumos) => qualCarrinho(segredo, resumos));
+      const resolvido = await carrinhoDoPedidoSai(segredo, itensDoPedido.current, (resumos) => qualCarrinho(segredo, resumos));
       if (!resolvido && !parado) espera = setTimeout(() => void tentar(), ESPERA_DO_LIMITE_MS);
     };
     void tentar();
