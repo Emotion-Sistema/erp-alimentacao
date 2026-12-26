@@ -236,7 +236,7 @@ Agora:
   `apps/gestao/testes/fila-do-envio-api.teste.ts` (a rota e o aviso do Pix com a fila cheia),
   `apps/loja/testes/fila-do-envio-api.teste.ts` e `packages/banco/testes/conexoes-do-banco.teste.ts`, com sabotagens.
 
-### Nota de 28/12/2026: espera máxima do estoque (plano G3, PR 3)
+### Nota de 26/12/2026: espera máxima do estoque (plano G3, PR 3)
 Continua a nota "recusa cedo" (PR 1): esta é a segunda metade da decisão "recusa cedo e espera máxima do estoque". Com
 saldo, o envio ainda esperava a trava da linha do item (`estoque_item ... FOR UPDATE`) o quanto fosse preciso, e no pico
 o atendente ficava olhando a tela girar. Agora:

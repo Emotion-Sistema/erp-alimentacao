@@ -1,4 +1,4 @@
-# 2026-12-28: espera máxima pela trava do estoque no envio (plano G3, PR 3)
+# 2026-12-26: espera máxima pela trava do estoque no envio (plano G3, PR 3)
 
 - Assunto da sessão: a fila na trava do estoque (`estoque_item ... FOR UPDATE`) no pico. Só a opção (b) do plano G3, só no
   envio da comanda.
