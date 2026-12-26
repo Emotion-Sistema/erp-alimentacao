@@ -14,3 +14,5 @@ o coordenador pediu para esperar a faxina em `apps/totem` e fazer o merge da mai
 - Testes: `totem-repetir.teste.ts` (6, PostgreSQL real, papéis reais), `rotas-repetir.teste.ts` (4), `fonte-servidor-repetir`
   (2), `migracao-0160` (1), `repetir.spec.ts` (3, tela 1080x1920). Sabotagens vermelhas: sem conferir a conexão, sem exigir o
   pagamento, observação na resposta do banco, sem conferir o que está à venda, sem o limite da rota.
+- Ajuste antes do revisor (pedido do coordenador): a H230 passou a valer só para o pedido que a pessoa fez com a conta (app e
+  totem); a comanda de mesa com a conta do Clube saiu da função da 0160. Teste: a comanda mais recente não é repetida.

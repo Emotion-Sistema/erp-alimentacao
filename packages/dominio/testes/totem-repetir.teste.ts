@@ -1,7 +1,8 @@
 /**
  * Totem T3b parte 2c: "repetir o último pedido" (decisão 0066; migração 0160; hipóteses H230 a H236). Contra o PostgreSQL de
  * verdade e com os papéis de verdade: o totem como `erp_totem`, o celular como `erp_loja`, a confirmação do Pix pela gestão
- * (`erp_app`). Cobre: só com a conta conectada e confirmada NESTE totem (outra conta, conta desligada, sem "Sou eu" e totem
+ * (`erp_app`). Cobre: só com a conta conectada e confirmada NESTE totem, só o pedido feito com a conta (a comanda da mesa com o
+ * Clube não conta, H230) (outra conta, conta desligada, sem "Sou eu" e totem
  * errado: recusado ou só o da própria conta), sem pedido pago anterior, o último PAGO (o que espera o Pix não conta), sem
  * observação, sem valor e sem dado da conta na resposta, o item que saiu de venda (fora do cardápio e acabado), o preço que é
  * o de hoje no "Revisar", e quem pode chamar a função do banco. Só dados fictícios.
@@ -44,7 +45,7 @@ import {
   type Ator,
   type TotemNoServidor,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoTotem, prepararDados, telefoneDeTeste, zerarJanelaDoTotem } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoTotem, pedidoPagoDeTeste, prepararDados, telefoneDeTeste, zerarJanelaDoTotem } from "./apoio";
 
 let db: Banco;
 let app: Banco;
@@ -224,6 +225,30 @@ describe("repetir o último pedido: só a conta conectada e confirmada neste tot
     // "Desconectar do totem" pelo celular: recusado.
     await desconectarDoTotemPeloCelular(loja, ana.segredo);
     expect((await erroDe(ultimoPedidoNoTotem(totemDb, t2))).message).toBe(REPETIR_SEM_CONTA);
+  });
+});
+
+describe("repetir o último pedido: só o que a pessoa pediu com a conta (H230)", () => {
+  it("uma comanda de mesa com a conta do Clube, mais recente, fechada e paga, não conta: repete o do totem", async () => {
+    const t = await novoTotem();
+    const c = await novaConta();
+    await conectar(t, c);
+    const doTotem = await prato();
+    const daMesa = await prato();
+    await pedidoPago(t, [{ produtoId: doTotem, quantidade: 1 }]);
+    // A comanda da mesa (pela gestão, com a conta do Clube), paga DEPOIS do pedido do totem, com um item enviado à cozinha.
+    const comanda = await pedidoPagoDeTeste(db, c.contaId);
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      const u = (await sql<{ usuario: number }>`SELECT aberto_por AS usuario FROM pedido WHERE id = ${comanda}`.execute(trx)).rows[0]!.usuario;
+      const r = (
+        await sql<{ id: number }>`INSERT INTO pedido_rodada (pedido_id, numero, estado, criada_por, enviada_por, enviada_em)
+          VALUES (${comanda}, 1, 'enviada', ${u}, ${u}, clock_timestamp()) RETURNING id`.execute(trx)
+      ).rows[0]!.id;
+      await sql`INSERT INTO pedido_item (rodada_id, produto_id, quantidade, lancado_por) VALUES (${r}, ${daMesa}, 4, ${u})`.execute(trx);
+      await sql`UPDATE pedido_pagamento SET em = clock_timestamp() + interval '1 minute' WHERE pedido_id = ${comanda}`.execute(trx);
+    });
+    expect((await ultimoPedidoNoTotem(totemDb, t)).itens).toMatchObject([{ situacao: "entra", produtoId: doTotem, quantidade: 1 }]);
   });
 });
 

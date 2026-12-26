@@ -5,7 +5,8 @@
  * - Só com a conta do app conectada E confirmada ("Sou eu", H78) neste totem: o banco confere a conexão pela função estreita
  *   `totem_conta_ultimo_pedido` (migração 0160), pelo resumo do token do aparelho. O totem errado, a conta desligada, a que
  *   ainda espera o "Sou eu" e a sessão da conta que acabou: recusado, sem dizer nada da conta.
- * - O quê: os itens do último pedido PAGO da conta, em qualquer ponto (o app, o totem, a comanda fechada com o Clube). Só o
+ * - O quê: os itens do último pedido PAGO que a pessoa fez com a conta (o app, entrega ou retirada, e o totem; a comanda da
+ *   mesa com a conta do Clube não conta, H230). Só o
  *   produto, a quantidade e a escolha (tamanho, adicionais, combo). Nunca o preço de antes, a observação (texto livre), o
  *   prêmio do Clube, o número da conta ou do pedido, a data ou o endereço (H15: o totem só vê o primeiro nome).
  * - Conferido AGORA pela MESMA conferência do carrinho do totem (`conferirItensDoCarrinho`, ponto "totem": RC-09, horário,

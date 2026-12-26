@@ -975,7 +975,8 @@ os pontos da troca, mas não a confirmação). As outras hipóteses deste adendo
 
 ## Adendo (26/12/2026): PR T3b parte 2c, "repetir o último pedido" (H230 a H236, HIPÓTESES para o "ok")
 Construído na branch `feat/totem-repetir-ultimo` (migração **0160**), pelo plano `cerebro/frentes/totens-plano-t3b2-t2c.md`
-(seção A, item 8) e pela decisão do responsável de 25/12/2026, item 4 ("último pedido pago em qualquer ponto, sem observação").
+(seção A, item 8) e pela decisão do responsável de 25/12/2026, item 4 ("último pedido pago em qualquer ponto, sem observação"; "qualquer ponto"
+ajustado para app e totem, H230).
 O que entrou:
 - **No totem**, depois do "Sou eu" (H78), o cardápio mostra no alto o cartão do protótipo **"Ana, repetir seu último pedido?"**
   com a lista (quantidade e nome, sem valor nenhum) e a tecla **Repetir**. Ao tocar, o totem pergunta de novo ao servidor, põe no
@@ -990,8 +991,9 @@ O que entrou:
   nome do produto, quantidade e escolha. O papel do totem continua sem ler conta, pedido, pagamento ou Clube.
 
 Hipóteses (para o "ok" do responsável):
-- **H230** "Qualquer ponto" é: o pedido do app (entrega ou retirada), o do totem e a comanda (mesa ou balcão) ligada à conta do
-  Clube depois de fechada. O item lançado pela mesa no link individual de outra pessoa (o Clube na mesa por pessoa) não entra.
+- **H230** Vale só o pedido que a **própria pessoa fez com a conta**: o do app (entrega ou retirada) e o do totem. A comanda de
+  mesa ou balcão ligada à conta do Clube **não** conta, mesmo fechada e mais recente: repetir a comanda da mesa inteira confunde
+  (ajuste pedido pelo coordenador em 26/12/2026, antes da revisão).
 - **H231** "Pago" é: com pagamento maior que zero que não foi estornado (a devolução automática e o cancelamento com estorno não
   contam) e o pedido não cancelado. O pedido do app pago há pouco, ainda na cozinha, já conta; o que espera o Pix (ou o pagar na
   entrega ainda não pago) não. Vale o de pagamento mais recente. O pedido feito em serviço também conta (é da própria pessoa).

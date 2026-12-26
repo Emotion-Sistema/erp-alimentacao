@@ -149,7 +149,8 @@ se o Pix vencer, falhar ou for cancelado.
 "Ana, repetir seu último pedido?". A rota fica em arquivo próprio (`servidor/rotas-repetir.ts`, com o próprio limite):
 `POST /api/totem/conta/repetir` com `{}` → `{ itens: [{ situacao: "entra", produtoId, nome, quantidade, escolha?, detalhe } |
 { situacao: "nao_entra", nome, quantidade, aviso }] }`, pelo `ultimoPedidoNoTotem` (`packages/dominio/src/totem-repetir.ts`): o
-banco confere a conexão confirmada pelo token do aparelho e devolve só produto, nome, quantidade e escolha do último pedido pago;
+banco confere a conexão confirmada pelo token do aparelho e devolve só produto, nome, quantidade e escolha do último pedido pago
+feito com a conta no app ou no totem (a comanda da mesa com o Clube não conta);
 o servidor confere o que está à venda agora (a mesma conferência do carrinho). Sem valor, observação, prêmio ou dado da conta. O
 que entra vai para o carrinho e passa pelo "Revisar" normal (o preço de hoje); a tela diz o que não entrou.
 

@@ -1,11 +1,14 @@
 -- 0160: "Repetir o último pedido" no totem (decisão 0066, PR T3b parte 2c; plano cerebro/frentes/totens-plano-t3b2-t2c.md,
--- item A8; decisão do responsável de 25/12/2026, item 4: "último pedido pago em qualquer ponto, sem observação").
+-- item A8; decisão do responsável de 25/12/2026, item 4: "último pedido pago em qualquer ponto, sem observação"; o "qualquer
+-- ponto" ficou app e totem, H230).
 -- O papel do totem continua sem ler conta, pedido de outra pessoa, pagamento ou Clube. Ele ganha UMA função estreita,
 -- totem_conta_ultimo_pedido, que:
 --   - só responde para a conexão aberta e confirmada ("Sou eu", H78) deste totem (a mesma regra das entradas, 0141, e dos
 --     prêmios, 0151): sem ela, NULO (o totem errado, a conta desligada, a que ainda espera o "Sou eu" ou a sessão que acabou);
---   - acha o último pedido PAGO da conta: o do app ou do totem (loja_pedido) e a comanda fechada com a conta do Clube
---     (pedido_clube), com pagamento maior que zero que não foi estornado, e o pedido não cancelado (H230, H231);
+--   - acha o último pedido PAGO que a própria pessoa fez com a conta: o do app (entrega ou retirada) ou o do totem
+--     (loja_pedido). A comanda de mesa ou balcão ligada à conta do Clube NÃO conta: repetir a comanda da mesa inteira confunde
+--     (H230, decisão do coordenador de 26/12/2026). Pago: pagamento maior que zero que não foi estornado, e o pedido não
+--     cancelado (H231);
 --   - devolve só produto, nome do produto, quantidade e escolha (tamanho, adicionais, combo) de cada item enviado à cozinha:
 --     sem preço, sem observação (texto livre: pode ter apartamento ou telefone), sem o prêmio do Clube, sem número da conta, do
 --     pedido, data ou valores (H232, H233). No máximo 30 linhas (o carrinho do totem).
@@ -22,15 +25,11 @@ BEGIN
     RETURN NULL;
   END IF;
   -- O último pedido pago da conta, pela hora do último pagamento que vale (o mesmo "pago" de clube_conta_tem_pedido_pago, 0137,
-  -- sem exigir o pedido concluído: o pedido do app pago há pouco, ainda na cozinha, já conta).
+  -- sem exigir o pedido concluído: o pedido do app pago há pouco, ainda na cozinha, já conta; e sem a comanda do Clube).
   SELECT q.pedido_id INTO v_pedido
   FROM (
+    -- Só o que a pessoa pediu com a conta (app e totem); a comanda da mesa com a conta do Clube fica de fora (H230).
     SELECT o.pedido_id FROM loja_pedido o WHERE o.conta_id = v_conta
-    UNION
-    -- A comanda com a conta do Clube (mesa ou balcão) só depois de fechada: antes, ela ainda está sendo paga.
-    SELECT c.pedido_id FROM pedido_clube c
-    WHERE c.conta_id = v_conta AND NOT EXISTS (SELECT 1 FROM pedido_clube_fim x WHERE x.pedido_clube_id = c.id)
-      AND EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = c.pedido_id AND f.situacao = 'fechado')
   ) q
   CROSS JOIN LATERAL (
     SELECT max(g.em) AS pago_em FROM pedido_pagamento g
