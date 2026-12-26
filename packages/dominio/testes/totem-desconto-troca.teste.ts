@@ -28,6 +28,7 @@ import {
   confirmarContaNoTotem,
   conectarContaAoTotem,
   conferirEstoque,
+  conferirPagamentosOnline,
   CONTA_SAIU_DO_TOTEM,
   contaDaSessao,
   cpfFicticio,
@@ -617,6 +618,40 @@ describe("a troca de pontos no totem (H114, H117)", () => {
     expect(await saldo(c.contaId)).toBe(200);
     const semConta = await novoTotem();
     expect((await revisar(semConta, pedido(b.prato, 1, [b.premio]))).impedimentos).toContain(TROCA_SEM_CONTA_NO_TOTEM);
+  });
+});
+
+describe("queda e retomada com ponto gasto (pedido da faxina, adendo do PR 562, item 4)", () => {
+  it("troca paga com Pix que vence: o mesmo Pagar repetido (a página recarregou) não tira de novo; o worker encerra e devolve uma vez; pago depois de vencer, não dá ganho nem devolve de novo", async () => {
+    const b = await base("10");
+    const t = await novoTotem();
+    const c = await novaConta();
+    await darPontos(c.contaId, 300);
+    await conectar(t, c);
+    const pedida = await pedir(t, pedido(b.prato, 1, [b.premio]));
+    await usarNoCelular(c, pedida.digitos);
+    const corpo = { ...pedido(b.prato, 1, [b.premio]), chave: `totem-${randomUUID()}`, totalVistoCentavos: PRATO - 129, comConta: true, autorizacaoId: pedida.autorizacaoId };
+    const cob = await pagarNoTotem(totemDb, t, corpo, pixDoTotem);
+    // A retomada (a mesma chave, depois de recarregar): a mesma cobrança, nada tirado de novo.
+    expect((await pagarNoTotem(totemDb, t, corpo, pixDoTotem)).cobrancaId).toBe(cob.cobrancaId);
+    const p = await doPedido(cob.cobrancaId);
+    expect(await saldo(c.contaId)).toBe(200);
+    // O Pix vence sem pagar: o worker encerra e os pontos voltam, uma vez (duas voltas do worker).
+    const VENCIDO = { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, margemDeExpiracaoSegundos: -3600, porVolta: 10_000 } };
+    await conferirPagamentosOnline(worker, new ProvedorPixSimulado(worker), VENCIDO);
+    await conferirPagamentosOnline(worker, new ProvedorPixSimulado(worker), VENCIDO);
+    expect(await movimentosDaTroca(p.loja_pedido_id)).toEqual([
+      { tipo: "resgate", pontos: -100 },
+      { tipo: "resgate_desfeito", pontos: 100 },
+    ]);
+    expect(await saldo(c.contaId)).toBe(300);
+    // Pago depois de vencer: não vai para a cozinha (devolução automática), não dá ganho e não devolve os pontos de novo.
+    await (await bancoPaga(p.txid!))();
+    expect(await movimentosDaTroca(p.loja_pedido_id)).toEqual([
+      { tipo: "resgate", pontos: -100 },
+      { tipo: "resgate_desfeito", pontos: 100 },
+    ]);
+    expect(await saldo(c.contaId)).toBe(300);
   });
 });
 

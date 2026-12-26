@@ -826,6 +826,18 @@ celular da própria conta (com os 2 dígitos) e amarrada à conexão e ao valor,
 Os testes de servidor adulterado gravam como `erp_totem` (o papel de verdade), e conferem também, como dono, o que o papel do
 totem nem consegue mandar (a conta).
 
+## Adendo (26/12/2026): o pagamento do totem depois da faxina (defeitos 10 a 14, PR 562)
+Uma cobrança por vez: toda cobrança nova passa por uma regra única (`apps/totem/fonte/porta-do-pagar.ts`), que só deixa gerar outra depois que a
+anterior acabou. O aparelho guarda só o número da cobrança (nada da pessoa) e a retoma se a página recarregar. A senha antiga sai em 20 segundos e,
+passados 30 minutos do pagamento, não aparece mais: só o aviso para procurar o caixa. Cada conta que entra ou sai ganha a própria cobrança.
+
+**Para o T3a, da faxina:**
+1. O modo quiosque não pode apagar os dados do navegador ao reiniciar; senão, o servidor precisa informar a última cobrança do totem.
+2. Avisar a equipe quando uma cobrança paga demora a ser confirmada: enquanto isso o totem fica preso no Pix, de propósito, para não cobrar duas vezes.
+3. Não criar outro caminho de "gerar Pix" fora da regra única.
+4. No PR do desconto e da troca de pontos (567), refazer os cenários de queda e retomada com ponto gasto.
+5. Sair da conta não fecha o Pix já aberto: se outra pessoa pagar aquele QR, os pontos vão para a conta que fez o pedido.
+
 ## Adendo (26/12/2026): PR T3b parte 2b, o desconto e a troca de pontos no totem, com a confirmação no celular (H113 a H124, HIPÓTESES para o "ok")
 Construído na branch `feat/totem-t3b2b-desconto-troca` (migração **0144**), pelo plano `cerebro/frentes/totens-plano-t3b2-t2c.md`
 (seção A), pela decisão do responsável de 26/12/2026 (item 1: conferência por número de 2 dígitos contra golpe; item 2: em serviço,
@@ -894,7 +906,9 @@ Revisão do PR 567 (26/12/2026): **B1** o papel do totem só grava a linha da tr
 papel que grava e o autor técnico do pedido; a regra geral "toda troca com a saída dos pontos na mesma transação", para todo
 papel, vem num PR próprio na main). **L1** testes que gravam direto como `erp_totem` com outro prêmio de mesmos pontos e com a
 autorização vencida. **L2** só o papel do totem abre pedido com o autor técnico do totem. **L3** a volta da 0144 apaga as
-autorizações (registrado no diário). H114 reescrita com o que existe na parte fiscal.
+autorizações (registrado no diário). H114 reescrita com o que existe na parte fiscal. Item 4 do adendo do PR 562 (queda e retomada com ponto gasto):
+teste com o "Pagar" repetido depois de recarregar (a mesma cobrança, nada tirado de novo), o Pix que vence (o worker devolve os
+pontos uma vez) e o pago depois de vencer (sem ganho e sem devolver de novo).
 **Respostas do responsável (26/12/2026, "Tudo ok!"): H115, H116, H119 e H121 APROVADAS** (o celular só mostra e confirma, e o banco
 confere; o presente de desconto fica fora do totem por enquanto; o desconto do Clube também pede os 2 números; Pix que falha devolve
 os pontos da troca, mas não a confirmação). As outras hipóteses deste adendo seguem para o "ok".
