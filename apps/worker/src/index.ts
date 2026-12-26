@@ -44,6 +44,7 @@ import { acompanharEstimativas, calcularTemposMedidos, abrirRetiradas, avisarPar
 import { conferirCobrancasPix, provedorPixDoAmbiente } from "@erp/dominio";
 import { emissorFiscalDoAmbiente, rodarFiscal } from "@erp/dominio";
 import { BATIDA_A_CADA_MS, baterCoracao, PROCESSO_WORKER } from "@erp/dominio";
+import { diaDoResumoDevido } from "@erp/dominio";
 import { conferirTreinoAoLigar } from "@erp/dominio";
 import { vigiarSinalDosTotens } from "@erp/dominio";
 import { conferirPagamentosOnline, conferirPagamentosPedidos, limparDadosCurtosDaLoja, limparTetoDoOrcamento, marcarCodigosDaLojaVencidos, processarDevolucoesOnline, provedorCartaoDoAmbiente, rodarCadaTarefa, tarefasDoClubeNoWorker } from "@erp/dominio";
@@ -111,12 +112,14 @@ await agendarTarefas(boss, fuso, [
       if (r.caixas + r.contas + r.esperando > 0) log("info", "alertas do caixa", r);
     },
   },
-  // Resumo do caixa do dia para gerente e dono (E18 parte 4): uma vez por dia e loja.
+  // Resumo do caixa do dia para gerente e dono (E18 parte 4): uma vez por dia e loja (chave primária de caixa_vigia_alerta).
+  // Com o worker fora às 23h40, sai quando ele volta, com o dia certo (diaDoResumoDevido).
   {
     fila: "caixa-resumo-do-dia",
     horario: "40 23 * * *",
+    recuperarPerdida: true,
     fazer: async () => {
-      const n = await enviarResumosDoDia(db);
+      const n = await enviarResumosDoDia(db, diaDoResumoDevido());
       if (n > 0) log("info", "resumo do caixa enviado", { lojas: n });
     },
   },
