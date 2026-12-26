@@ -10,6 +10,7 @@
  * O site confere de novo cada página com o modelo: página que não passa é deixada de fora (e vira uma linha no
  * registro), nunca desenhada pela metade.
  */
+import { MemoriaDeFotos } from "@erp/dominio/memoria-de-fotos";
 import { arrumarConteudo, type ConteudoQualquer, type Modelo, NOMES_DOS_MODELOS } from "@erp/dominio/site-cms";
 import { registrarErroDoSite } from "./registro";
 import { conferirPapel, pools, produtosDoPainel, type ProdutosDoPainel } from "./vitrine";
@@ -30,9 +31,9 @@ const segundos = () => Math.max(0, Number(process.env.VITRINE_CACHE_SEGUNDOS ?? 
 const TETO_DAS_FOTOS = 24 * 1024 * 1024;
 
 const g = globalThis as unknown as {
-  __conteudoDoSite?: { ultima: ConteudoLido | null; lendo: Promise<ConteudoLido | null> | null; erroEm: number; fotos: Map<string, Buffer>; bytes: number };
+  __conteudoDoSite?: { ultima: ConteudoLido | null; lendo: Promise<ConteudoLido | null> | null; erroEm: number; fotos: MemoriaDeFotos };
 };
-const estado = (g.__conteudoDoSite ??= { ultima: null, lendo: null, erroEm: 0, fotos: new Map(), bytes: 0 });
+const estado = (g.__conteudoDoSite ??= { ultima: null, lendo: null, erroEm: 0, fotos: new MemoriaDeFotos(TETO_DAS_FOTOS) });
 
 function registrar(mensagem: string, erro?: unknown) {
   if (Date.now() - estado.erroEm < 60_000) return;
@@ -107,28 +108,14 @@ export async function lerConteudoDoSite(): Promise<ConteudoLido | null> {
 
 /** Os bytes de uma foto enviada ao painel e usada numa página no ar (nula: não está no ar). Banco fora: lança erro. */
 export async function lerFotoDoSite(codigo: string): Promise<Buffer | null> {
-  const guardada = estado.fotos.get(codigo);
-  if (guardada) {
-    estado.fotos.delete(codigo);
-    estado.fotos.set(codigo, guardada);
-    return guardada;
-  }
+  const guardada = estado.fotos.pegar(codigo);
+  if (guardada) return guardada;
   const p = pools();
   if (!p) throw new Error("site sem banco (DATABASE_URL_SITE)");
   await conferirPapel(p.fotos);
   const r = await p.fotos.query<{ conteudo: Buffer | null }>("SELECT conteudo FROM vitrine_site_foto WHERE codigo = $1", [codigo]);
   const conteudo = r.rows[0]?.conteudo ?? null;
-  if (conteudo && conteudo.length <= TETO_DAS_FOTOS) {
-    const antes = estado.fotos.get(codigo);
-    if (antes) estado.bytes -= antes.length;
-    estado.fotos.set(codigo, conteudo);
-    estado.bytes += conteudo.length;
-    for (const [k, x] of estado.fotos) {
-      if (estado.bytes <= TETO_DAS_FOTOS) break;
-      estado.fotos.delete(k);
-      estado.bytes -= x.length;
-    }
-  }
+  if (conteudo) estado.fotos.guardar(codigo, conteudo);
   return conteudo;
 }
 
