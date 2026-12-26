@@ -19,6 +19,7 @@ import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { criarAlerta } from "./avisos";
+import { PARA_A_GERENCIA } from "./caixa-cego";
 import { reais } from "./caixa-comum";
 import { sessaoAbertaDe } from "./caixa";
 import { calcularConta, fecharPedidoNaTransacao, gravarPagamentoNaConta, sessaoDoCaixa, tentarFecharPedido, travar } from "./caixa-conta";
@@ -32,8 +33,6 @@ import { ProvedorPixSimulado } from "./pix-simulador";
 import { exigir, type Ator } from "./sessao";
 
 const MAIOR_ID = 2_147_483_647;
-/** Quem recebe os alertas do Pix (os mesmos dos alertas do caixa, decisão 0039). */
-const PARA = ["gerente_geral", "gerente", "dono", "administrador"] as const;
 /** Tempo máximo esperando o provedor em qualquer chamada (criar e consultar): um banco mudo não prende nada. */
 export const ESPERA_DO_PROVEDOR_MS = 10_000;
 /** Avisos recusados (sem autenticidade) gravados por minuto e por provedor; além disso, só contados (hipótese 9). */
@@ -454,7 +453,7 @@ export async function tratarPagamentoPix(db: Banco, provedorNome: string, pg: Pa
       // Sem cobrança não há loja: a conta Pix é da empresa, então UM alerta, na primeira loja cadastrada (hipótese 8
       // da decisão 0043; com uma conta Pix por loja, a parte 2 manda para a loja da conta).
       const unidade = (await sql<{ id: number }>`SELECT id FROM unidade ORDER BY id LIMIT 1`.execute(trx)).rows[0]!;
-      const alertaId = await criarAlerta(trx, { unidadeId: unidade.id, paraCargos: PARA, tipo: "caixa.pix", texto, dados: { resultado: "txid_desconhecido", idPagamento: pg.idPagamento, valorCentavos: pg.valorCentavos } });
+      const alertaId = await criarAlerta(trx, { unidadeId: unidade.id, paraCargos: PARA_A_GERENCIA, tipo: "caixa.pix", texto, dados: { resultado: "txid_desconhecido", idPagamento: pg.idPagamento, valorCentavos: pg.valorCentavos } });
       await registrar("txid_desconhecido", null, alertaId);
       return { resultado: "txid_desconhecido", fechar: null };
     }
@@ -509,7 +508,7 @@ export async function tratarPagamentoPix(db: Banco, provedorNome: string, pg: Pa
     const rotulo = (await calcularConta(trx, c.pedido_id)).rotulo;
     const alertaId = await criarAlerta(trx, {
       unidadeId: c.unidade_id,
-      paraCargos: PARA,
+      paraCargos: PARA_A_GERENCIA,
       tipo: "caixa.pix",
       texto: textoDoAlerta(d.resultado, rotulo, pg.valorCentavos, c.valor_centavos, d.texto),
       dados: { resultado: d.resultado, cobrancaId: c.id, pedidoId: c.pedido_id, idPagamento: pg.idPagamento, valorCentavos: pg.valorCentavos },

@@ -7,7 +7,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
-import { CARRINHO_JA_VIROU_PEDIDO, PAGAR_REPETIDO_DIFERENTE, enviadorSimulado, salvarBairroDaLojaOnline, ProvedorCartaoSimulado, ProvedorPixSimulado, salvarCategoria, salvarConfigDaLojaOnline, salvarFicha, salvarIngrediente, salvarProduto, salvarTipoDeProducao, registrarEntrada, VERSAO_DO_ACEITE, type Ator } from "@erp/dominio";
+import { CARRINHO_JA_VIROU_PEDIDO, PAGAR_REPETIDO_DIFERENTE, enviadorSimulado, resumoDaChaveDoCarrinho, salvarBairroDaLojaOnline, ProvedorCartaoSimulado, ProvedorPixSimulado, salvarCategoria, salvarConfigDaLojaOnline, salvarFicha, salvarIngrediente, salvarProduto, salvarTipoDeProducao, registrarEntrada, VERSAO_DO_ACEITE, type Ator } from "@erp/dominio";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoPapel, conferenciaDoWorker, naMesmaJanela, prepararDados } from "../../../packages/dominio/testes/apoio";
 import { ErroDeRegra } from "@erp/dominio";
 import * as conta from "../src/servidor/conta";
@@ -305,5 +305,28 @@ describe("o 'Pagar' e o link dizem se o pedido é de uma conta (3ª rodada do PR
     expect((await (await ver(daConta.acompanhar)).json()).logado).toBe(true);
     expect((await (await ver(convidado.acompanhar)).json()).logado).toBe(false);
   });
-});
 
+  it("'este pedido é o do meu carrinho?': só responde a quem já tem o resumo da chave, por qualquer link; nada a quem só tem o link", async () => {
+    const pagar = async () => {
+      const cookie = await entrarPelaApi();
+      const chave = `acomp-api-carrinho-${randomUUID()}`;
+      return { cookie, segredo: await pedidoPago(cookie, chave), resumo: resumoDaChaveDoCarrinho(chave) };
+    };
+    const a = await pagar();
+    const b = await pagar();
+    const perguntar = (segredo: string, corpo: unknown, origem = BASE) => api.carrinhoDoPedido(req(`/api/loja/pedido/${segredo}/carrinho`, { corpo, origem }), segredo);
+    expect(await (await perguntar(a.segredo, { carrinhos: [b.resumo, a.resumo] })).json()).toEqual({ carrinho: a.resumo });
+    // De outro carrinho: não, sem dizer qual é.
+    expect(await (await perguntar(a.segredo, { carrinhos: [b.resumo] })).json()).toEqual({ carrinho: null });
+    // O outro link do mesmo pedido (o de "Seus pedidos") responde igual.
+    const ref = (await (await conta.verConta(req("/api/loja/conta", { metodo: "GET", cookie: a.cookie }))).json()).conta.pedidos[0].ref as number;
+    const novo = (await (await agir("acompanhar", { corpo: { ref }, cookie: a.cookie })).json()).acompanhar as string;
+    expect(novo).not.toBe(a.segredo);
+    expect(await (await perguntar(novo, { carrinhos: [a.resumo] })).json()).toEqual({ carrinho: a.resumo });
+    // Link que não existe: 404. Corpo fora do formato (a chave em vez do resumo, vazio, resumos demais): 400. Outra origem: 403.
+    expect((await perguntar("x".repeat(43), { carrinhos: [a.resumo] })).status).toBe(404);
+    for (const corpo of [{}, { carrinhos: [] }, { carrinhos: ["c-chave-do-carrinho"] }, { carrinhos: Array(11).fill(a.resumo) }, { carrinhos: [a.resumo], outro: 1 }])
+      expect((await perguntar(a.segredo, corpo)).status, JSON.stringify(corpo)).toBe(400);
+    expect((await perguntar(a.segredo, { carrinhos: [a.resumo] }, "https://outro.exemplo")).status).toBe(403);
+  });
+});
