@@ -58,10 +58,20 @@ envio não gasta número; só pedidos abertos depois da migração. Mesa, delive
 - `senha-do-balcao.teste.ts` uma vez falhou com "too many clients" (o PostgreSQL compartilhado tem 100 conexões; outra suíte
   rodava junto e o arquivo abria 40 da gestão). Agora são 10 conexões da gestão com 2 cada.
 
+## Merge do PR 625 (nome na TV, 0156)
+- A main com o 625 entrou por merge (sem rebase nem force). Conflitos só em `pedido-origem.ts` e na 0066; nada em `apps/totem`
+  (os arquivos de lá vieram prontos da main).
+- `senhasDoDiaNoPainel`: fica o `CASE WHEN p.nome_na_tv THEN p.nome END` do 625, fica o `LEFT JOIN loja_pedido` com o filtro
+  do balcão, e saiu a proteção `x.ponto === null ? null :` (com ela, o "sim" do atendente no balcão nunca valeria). H160
+  reescrita: o balcão mostra o nome só com o "sim".
+- Teste novo em `nome-na-tv.teste.ts`: balcão sem o "sim" não mostra o nome; com o "sim", só o primeiro nome. Sabotagem (o
+  `CASE` de volta para `p.nome`): 3 vermelhos, o do balcão entre eles.
+- A 0156 chegou na main antes da 0155: o teste da ordem das migrações passou nas duas ordens.
+
 ## O que foi decidido (e por quê)
 - O tipo do alerta do teto continua `totem.senha_no_teto` (chave do "um por unidade e dia"; nenhuma tela filtra por ele); só o
   texto mudou.
-- O nome que o atendente anota no balcão não vai para a leitura da TV: nome na TV só por escolha (PR 3, S3, LGPD).
+- O nome do balcão na leitura da TV segue a 0156: só com o "sim" do atendente (antes do 625, o balcão ficava sempre sem nome).
 - O balcão cancelado na mesma transação do envio também não ganha (barato e coerente com "cancelado antes do envio").
 
 ## O que ficou pendente
