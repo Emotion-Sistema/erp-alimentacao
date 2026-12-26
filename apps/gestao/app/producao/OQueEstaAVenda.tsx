@@ -28,7 +28,7 @@ import {
   type ColunaDaLista,
 } from "../lista-padrao";
 import { BlocoDoPainel } from "../painel/Painel";
-import { usarOrdemDasLeituras } from "../usar-ordem-das-leituras";
+import { usarOrdemDasLeituras } from "@erp/interface/usar-ordem-das-leituras";
 
 const ATUALIZAR_A_CADA_MS = 30_000;
 const ID_DA_LISTA = "lista-a-venda";

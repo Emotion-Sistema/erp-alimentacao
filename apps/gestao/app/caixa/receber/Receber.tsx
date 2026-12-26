@@ -36,7 +36,7 @@ import {
   type Ordem,
 } from "../../lista-padrao";
 import { JanelaDaConta } from "./JanelaDaConta";
-import { usarOrdemDasLeituras } from "../../usar-ordem-das-leituras";
+import { usarOrdemDasLeituras } from "@erp/interface/usar-ordem-das-leituras";
 
 const NOME: Record<SituacaoNoPainel, string> = {
   conta_pedida: "Conta pedida",
