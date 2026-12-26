@@ -11,11 +11,13 @@ import {
   exigeSegundoFator,
   iniciarSegundoFator,
   pedidosNaFaixa,
+  ProvedorPixSimulado,
   recontarEnvelope,
   resumoDaChaveDoCarrinho,
   rodarFiscal,
   semear,
   SENHA_DE_TESTE,
+  tratarAvisoPix,
   type Ator,
   type NotaParaEmitir,
   type ProvedorDePagamento,
@@ -295,14 +297,26 @@ export function chaveDe(prefixo: string): string {
  * `chaveDe(prefixo)`. Para o arquivo de teste que deixa pedidos esperando o Pix de propósito: um Pix aberto para sempre
  * ocuparia a volta da conferência do worker em outro arquivo (ela trata no máximo 20 por vez, do mais antigo para o mais
  * novo). No banco, só o resumo da chave (migração 0132): por isso as chaves ficam guardadas aqui.
+ * O Pix que o banco simulado diz que foi PAGO (o teste fez a confirmação falhar de propósito: o aviso "se perdeu") não fica
+ * "pago e encerrado" para os outros arquivos: depois de encerrar, o aviso chega e ele vai para a devolução (sem baixa e sem
+ * cozinha), o mesmo fim que a conferência do worker daria na volta seguinte. Antes ele ficava na fila dos Pix encerrados por
+ * 30 minutos, e a volta de outro arquivo o achava pago (loja-pagamento: 3 pagos em vez de 2; suíte local de 26/12/2026).
  */
 export async function encerrarOsAbertos(db: Banco, prefixo: string): Promise<void> {
   const resumos = (chavesSorteadas.get(prefixo) ?? []).map(resumoDaChaveDoCarrinho);
   if (!resumos.length) return;
-  const abertos = await sql<{ id: number }>`
-    SELECT lp.id FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id
+  const abertos = await sql<{ id: number; txid: string | null; pago: boolean }>`
+    SELECT lp.id, lp.txid, (lp.provedor = 'simulador' AND EXISTS (SELECT 1 FROM pix_simulador_pagamento sp WHERE sp.txid = lp.txid)) AS pago
+    FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id
     WHERE o.chave = ANY(${resumos}::text[]) AND lp.estado IN ('criando', 'aguardando')`.execute(db);
-  for (const x of abertos.rows) await encerrarSemPagamento(db, x.id, "expirado");
+  for (const x of abertos.rows) {
+    await encerrarSemPagamento(db, x.id, "expirado");
+    if (x.pago && x.txid) {
+      // Pagar de novo no banco simulado devolve o MESMO pagamento, com o aviso assinado.
+      const pix = new ProvedorPixSimulado(db);
+      await tratarAvisoPix(db, pix, (await pix.pagar(x.txid)).aviso);
+    }
+  }
 }
 
 /**
