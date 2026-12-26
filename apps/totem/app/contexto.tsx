@@ -101,6 +101,8 @@ export type ContextoDoTotem = {
   voltarDoPagamento: () => void;
   carrinho: LinhaDoCarrinho[];
   mudarQuantidade: (chave: number, delta: number) => void;
+  /** PR T2c: a sobremesa "Agora" ou "Depois de comer" (só onde o servidor diz que pode). */
+  receberDepois: (chave: number, depois: boolean) => void;
   revisao: RevisaoDoPedido | null;
   /** A revisão falhou (vai de novo sozinha) ou o servidor recusou o pedido: a frase para o cliente. */
   avisoDaRevisao: string | null;

@@ -2449,3 +2449,23 @@ body {
 .beneficios .confirmar-no-celular { text-align: center; }
 .beneficios .digitos { font-size: 96px; font-weight: 800; letter-spacing: 0.2em; margin: 8px 0; }
 .beneficios .confirmado { display: flex; gap: 8px; align-items: center; font-weight: 700; }
+
+/* PR T2c (decisão 0066, H17 a H19): a sobremesa "Agora" ou "Depois de comer", dentro da linha do pedido. Botões grandes (alvo de
+   toque do totem), lado a lado; o aviso do que acontece depois logo abaixo da lista. */
+.quando-receber {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 14px;
+}
+.quando-receber .opcao {
+  min-height: 88px;
+  font-size: 26px;
+  padding: 12px 18px;
+}
+.aviso.sobremesa-depois {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  margin: 18px 0;
+}

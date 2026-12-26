@@ -485,6 +485,12 @@ export function Totem() {
       try {
         const r = await fonte.revisar(pedido);
         if (!valendo) return;
+        // PR T2c: a sobremesa marcada "depois" que deixou de poder (a conta saiu, trocou para Levar) volta para "agora" sozinha.
+        const podeDepois = r.sobremesa?.podeDepois ?? [];
+        if (pedido.itens.some((it, k) => it.depois && !podeDepois[k])) {
+          setCarrinho((lista) => lista.map((l, k) => (l.depois && !podeDepois[k] ? { ...l, depois: false } : l)));
+          return;
+        }
         setRevisao(r);
         setAvisoDaRevisao(null);
       } catch (e) {
@@ -732,6 +738,7 @@ export function Totem() {
     carrinho,
     mudarQuantidade: (c, delta) =>
       setCarrinho((lista) => lista.flatMap((l) => (l.chave !== c ? [l] : l.quantidade + delta > 0 ? [{ ...l, quantidade: Math.min(20, l.quantidade + delta) }] : []))),
+    receberDepois: (c, depois) => setCarrinho((lista) => lista.map((l) => (l.chave === c ? { ...l, depois } : l))),
     revisao,
     avisoDaRevisao,
     nome,

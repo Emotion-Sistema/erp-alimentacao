@@ -373,6 +373,9 @@ export const TABELAS_DA_LOJA = {
     // sócios, a conta, o valor, o máximo, o histórico e o pedido em aberto) e lê na página do pedido. Nunca o recebimento do
     // motoboy nem o Pago do caixa.
     "loja_pedido_na_entrega",
+    // A sobremesa no fim do pedido do totem (migração 0154, PR T2c, H20): a conta pede "Pode preparar a sobremesa" (o banco
+    // confere a conta, o pedido pago e aberto e a sobremesa guardada; uma vez). Quem manda para a cozinha é o worker.
+    "pedido_rodada_depois_pedido",
     "pedido_conta_evento", "pedido_desconto", "pedido_fim", "pedido_item_consumo", "pedido_pagamento",
     // O registro dos avisos de pagamento (pix_aviso) NÃO (Portão 3, M2): a loja não trata aviso nem confirma pagamento (quem
     // confirma é o worker ou a rota do aviso na gestão). Com a inserção, a loja gravaria um "já tratado" falso para o
@@ -714,7 +717,8 @@ export const TABELAS_DO_TOTEM = {
     // A rodada e o item por coluna, SEM as colunas de horário (criada_em, enviada_em, lancado_em, removido_em): o horário é
     // sempre o do banco (4ª revisão do PR T2a, BAIXO 1). O estado da rodada entra na lista só para o gatilho dar a recusa
     // certa (nasce "aberta" e nunca muda); mudar no item, só o preço gravado no "Pagar".
-    pedido_rodada: { inserir: ["pedido_id", "numero", "estado", "criada_por"], mudar: ["estado"], ler: true },
+    // A rodada para depois (migração 0154, PR T2c): a sobremesa que a pessoa marcou "depois de comer" nasce na segunda rodada.
+    pedido_rodada: { inserir: ["pedido_id", "numero", "estado", "criada_por", "para_depois"], mudar: ["estado"], ler: true },
     pedido_item: {
       inserir: ["rodada_id", "produto_id", "quantidade", "escolha", "observacao", "origem", "cliente", "lancado_por", "sessao_id", "chave",
         "unitario_centavos", "total_centavos", "preco"],

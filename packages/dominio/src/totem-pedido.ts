@@ -35,7 +35,7 @@ import { CONFIG_PADRAO_DA_LOJA_ONLINE, LINHAS_NO_CARRINHO } from "./loja-online-
 import { esquemaItem, textoOpcional } from "./loja-online-esquemas";
 import { atorDoTotemTecnico, encerrarSemPagamento, FOLGA_DA_RESERVA_MINUTOS, resumoDaChaveDoCarrinho } from "./loja-pagamento";
 import { PIX_NAO_GERADO } from "./loja-pagamento-comum";
-import { inserirItem, reservarRodadaNaTrx, travarPedido } from "./pedidos";
+import { inserirItem, reservarRodadasNaTrx, travarPedido } from "./pedidos";
 import { textoDaSenha } from "./pedidos-comum";
 import { codigoDoErro, comLimite, conferirCobrancaCriada, ESPERA_DO_PROVEDOR_MS, type ProvedorPix } from "./pix-provedor";
 import { calcularPrecoDoItem } from "./preco-do-item";
@@ -52,6 +52,10 @@ import {
   CONFIRMACAO_JA_USADA,
   CONFIRMACAO_NAO_VALE,
   CONFIRME_A_TROCA_NO_CELULAR,
+  DEPOIS_COM_ALGO_AGORA,
+  DEPOIS_SO_COM_A_CONTA,
+  DEPOIS_SO_DA_SOBREMESA,
+  SOBREMESA_PRAZO_MINUTOS,
   DESCONTO_NAO_VALE_NO_TOTEM,
   NADA_PARA_CONFIRMAR,
   PEDIDOS_POR_HORA_POR_TOTEM,
@@ -94,8 +98,11 @@ const PRECO_MUDOU_AGORA = "O preço mudou agora. Confira o pedido e toque em Pag
 
 // ---------------------------------------------------------------- formatos
 
-/** O item do totem: o mesmo do carrinho online (sem "para quem": a conta do app entra na T3b). */
-const esquemaItemDoTotem = esquemaItem.omit({ para: true });
+/**
+ * O item do totem: o mesmo do carrinho online (sem "para quem": a conta do app entra na T3b). PR T2c: `depois`, a sobremesa que a
+ * pessoa marcou "depois de comer" (só vale com a conta do app, no Comer aqui e para as categorias marcadas; o servidor confere).
+ */
+const esquemaItemDoTotem = esquemaItem.omit({ para: true }).extend({ depois: z.boolean({ error: "Item em formato inválido." }).optional() });
 
 const esquemaPedido = {
   modo: z.enum(["aqui", "levar"], { error: "Escolha comer aqui ou levar." }),
@@ -182,7 +189,7 @@ async function vendemNoTotem(db: Banco, ids: number[]): Promise<Set<number>> {
  * marcado "vende no totem", e os alérgenos da ficha (H34). Nada de custo, estoque em número ou nome de funcionário.
  */
 export async function cardapioDoTotem(db: Banco, totem: TotemDoAparelho, opcoes: { pix: ProvedorPix | null }): Promise<CardapioDoTotemNoServidor> {
-  const [loja, todos] = await Promise.all([lojaAgora(db, totem.unidadeId), cardapioDaUnidade(db, totem.unidadeId, "loja")]);
+  const [loja, todos] = await Promise.all([lojaAgora(db, totem.unidadeId), cardapioDaUnidade(db, totem.unidadeId, "loja", { publico: true })]);
   const marcados = await vendemNoTotem(db, todos.map((i) => i.id));
   const itens = todos.filter((i) => marcados.has(i.id));
   const fichas = await publicoDasFichasDosProdutos(db, itens.map((i) => i.id));
@@ -227,7 +234,7 @@ async function premiosDaContaNoTotem(db: Banco, tokenResumo: string, unidadeId: 
   const noTotem = new Set(
     (await sql<{ id: number }>`SELECT p.id FROM produto p JOIN categoria c ON c.id = p.categoria_id WHERE p.id = ANY(${ids}::int[]) AND p.ativo AND c.ativo AND p.vende_no_totem`.execute(db)).rows.map((x) => x.id),
   );
-  const disp = noTotem.size ? await calcularDisponibilidade(db, { unidadeId, canal: "loja", produtoIds: [...noTotem] }) : new Map();
+  const disp = noTotem.size ? await calcularDisponibilidade(db, { unidadeId, canal: "loja", produtoIds: [...noTotem], publico: true }) : new Map();
   for (const x of r) {
     if (!noTotem.has(x.produto_id)) continue;
     let valor: number | null = null;
@@ -304,8 +311,20 @@ async function revisar(
   const impedimentos: string[] = [];
   const [loja, config, fuso] = await Promise.all([lojaAgora(db, unidadeId), tetosDaLoja(db, unidadeId), fusoDa(db, unidadeId)]);
   if (!loja.aberta) impedimentos.push(`${TOTEM_FECHADO} (${loja.texto.toLocaleLowerCase("pt-BR")})`);
-  const { itens, categoriaDe, paraEstimar } = await conferirItensDoCarrinho(db, { ponto: "totem", unidadeId, fuso }, pedido);
+  const { itens, categoriaDe, paraEstimar: estimarTudo } = await conferirItensDoCarrinho(db, { ponto: "totem", unidadeId, fuso }, pedido);
   if (itens.some((i) => i.problema)) impedimentos.push("Tire do pedido o que não está disponível (ou troque a escolha).");
+  // A sobremesa no fim do pedido (PR T2c; H17 e H18): só com a conta do app conectada e confirmada, no Comer aqui, e só o que é
+  // de categoria marcada na gestão. A rodada para depois precisa de uma principal (algo para agora, ou um prêmio).
+  const podeGuardar = modo === "aqui" && conta !== null;
+  const marcadas = podeGuardar ? await categoriasParaDepois(db, [...new Set(categoriaDe.values())]) : new Set<number>();
+  const podeDepois = pedido.map((i) => podeGuardar && marcadas.has(categoriaDe.get(i.produtoId) ?? 0));
+  const depois = pedido.map((i, n) => i.depois === true && podeDepois[n]!);
+  if (pedido.some((i, n) => i.depois === true && !podeDepois[n])) impedimentos.push(podeGuardar ? DEPOIS_SO_DA_SOBREMESA : DEPOIS_SO_COM_A_CONTA);
+  else if (depois.some(Boolean) && depois.every(Boolean) && !extra.premios.length) impedimentos.push(DEPOIS_COM_ALGO_AGORA);
+  // A previsão é do que vai agora (a sobremesa guardada tem a dela, quando for para a cozinha).
+  const paraEstimar = depois.some(Boolean)
+    ? (await conferirItensDoCarrinho(db, { ponto: "totem", unidadeId, fuso }, pedido.filter((_, n) => !depois[n]))).paraEstimar
+    : estimarTudo;
   // O mesmo teto de unidades do pedido online (Configurações, Loja online; H40): um pedido grande vai ao caixa. Os prêmios contam.
   const unidades = pedido.reduce((t, i) => t + i.quantidade, 0) + extra.premios.length;
   if (unidades > config.unidadesPorPedido) impedimentos.push(`No máximo ${config.unidadesPorPedido} unidades por pedido no totem. Para um pedido maior, peça no caixa.`);
@@ -400,9 +419,16 @@ async function revisar(
     impedimentos,
     podePagar: impedimentos.length === 0 && totalCentavos > 0,
     conta: daConta,
+    sobremesa: { podeDepois, depois, prazoMinutos: SOBREMESA_PRAZO_MINUTOS },
     gravar,
     escolhidos: premiosDoPedido,
   };
+}
+
+/** As categorias marcadas na gestão como "pode ficar para depois" (H18), entre as dadas. */
+async function categoriasParaDepois(db: Banco, ids: number[]): Promise<Set<number>> {
+  if (!ids.length) return new Set();
+  return new Set((await sql<{ id: number }>`SELECT id FROM categoria WHERE id = ANY(${ids}::int[]) AND pode_ficar_para_depois`.execute(db)).rows.map((x) => x.id));
 }
 
 /** A revisão como a tela recebe (sem o que só o servidor usa para gravar). */
@@ -578,9 +604,20 @@ export async function pagarNoTotem(
     ).rows[0]!.id;
     const p = await travarPedido(trx, ator, pedidoId);
     let rodadaId = 0;
+    // A sobremesa guardada para depois (PR T2c): os itens marcados vão na rodada para depois (a segunda), pagos junto.
+    let rodadaDepois = 0;
     for (const [n, i] of d.itens.entries()) {
-      const r = await inserirItem(trx, totem.unidadeId, p, { pedidoId, produtoId: i.produtoId, quantidade: i.quantidade, escolha: i.escolha, observacao: i.observacao ?? undefined }, { usuarioId: ator.usuarioId });
-      rodadaId = r.rodadaId;
+      const paraDepois = rev.sobremesa.depois[n] === true;
+      const r = await inserirItem(
+        trx,
+        totem.unidadeId,
+        p,
+        { pedidoId, produtoId: i.produtoId, quantidade: i.quantidade, escolha: i.escolha, observacao: i.observacao ?? undefined },
+        { usuarioId: ator.usuarioId },
+        { paraDepois },
+      );
+      if (paraDepois) rodadaDepois = r.rodadaId;
+      else rodadaId = r.rodadaId;
       const visto = rev.itens[n]!;
       // O preço da LOJA (H1) que o cliente viu e vai pagar fica gravado no item (o envio não o troca; decisão 0057).
       const preco = await calcularPrecoDoItem(trx, i.produtoId, "loja", (i.escolha ?? {}) as EscolhaDoItem);
@@ -605,8 +642,10 @@ export async function pagarNoTotem(
         true,
       );
     }
-    // 5. A reserva da rodada inteira: o Pix de 15 minutos mais a folga, com os tetos da loja online (H40).
-    const reserva = await reservarRodadaNaTrx(trx, ator, p, rodadaId, PIX_DO_TOTEM_MINUTOS + FOLGA_DA_RESERVA_MINUTOS, {
+    // 5. A reserva da rodada inteira: o Pix de 15 minutos mais a folga, com os tetos da loja online (H40). Com a sobremesa guardada
+    // (PR T2c, H19), as duas rodadas juntas, com os tetos SOMADOS; cada uma com a sua reserva (a da sobremesa é renovada na
+    // confirmação do Pix e vira baixa quando ela for para a cozinha).
+    const reserva = await reservarRodadasNaTrx(trx, ator, p, rodadaDepois ? [rodadaId, rodadaDepois] : [rodadaId], PIX_DO_TOTEM_MINUTOS + FOLGA_DA_RESERVA_MINUTOS, {
       porcentoDoLivre: config.porcentoDoLivre,
       porcentoGeralDoLivre: config.porcentoGeralDoLivre,
     });

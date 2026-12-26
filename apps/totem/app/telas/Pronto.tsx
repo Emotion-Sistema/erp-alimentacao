@@ -43,6 +43,16 @@ export function TelaPronto() {
             </b>
           </div>
         </div>
+        {/* PR T2c: a sobremesa guardada vai quando a pessoa pedir no app (ou sozinha no prazo). */}
+        {pedidoPago?.sobremesa?.depois.some(Boolean) && (
+          <p className="aviso sobremesa-depois" role="status" data-testid="pronto-sobremesa-depois">
+            <Icone nome="relogio" />
+            <span>
+              Sua sobremesa está guardada. Quando terminar, toque em <b>Pode preparar a sobremesa</b> no app (em Seus pedidos). Se não tocar, ela
+              vai para a cozinha sozinha em {pedidoPago.sobremesa.prazoMinutos} minutos.
+            </span>
+          </p>
+        )}
         {pedidoPago && (
           <ResumoMini
             revisao={pedidoPago}

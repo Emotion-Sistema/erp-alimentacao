@@ -30,6 +30,7 @@ import {
   diaDoResumoDevido,
   emissorFiscalDoAmbiente,
   entregarOutbox,
+  enviarSobremesasDevidas,
   enviarResumosDoDia,
   lancarFechamentosConferidos,
   lembrarDoGoogleDasAgendadas,
@@ -423,6 +424,19 @@ repetir({
   fazer: async () => {
     const r = await vigiarSinalDosTotens(db);
     if (r.semSinal + r.voltaram + r.lembretes > 0) log("info", "sinal dos totens", r);
+  },
+});
+
+// A sobremesa no fim do pedido do totem (PR T2c, decisão 0066, H20 e H21): a cada 2 s (e ao subir), nunca duas voltas juntas, a
+// sobremesa guardada que o cliente pediu no app ("Pode preparar") ou cujo prazo de 45 minutos passou vai para a cozinha, uma vez
+// (a baixa, os tickets e a outbox; a trava da cobrança e o motivo gravado seguram dois workers juntos). Erro não para o worker.
+repetir({
+  aCadaMs: 2 * 1000,
+  aoSubir: true,
+  aoFalhar: "falha ao mandar as sobremesas guardadas",
+  fazer: async () => {
+    const r = await enviarSobremesasDevidas(db);
+    if (r.enviadas + r.faltas > 0) log(r.faltas > 0 ? "aviso" : "info", "sobremesas guardadas", r);
   },
 });
 

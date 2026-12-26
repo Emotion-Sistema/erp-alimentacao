@@ -48,6 +48,11 @@ export type DisponibilidadeDoProduto = {
   tamanhosEsgotados: number[];
   /** Adicionais esgotados (o grupo segue oferecendo os outros). */
   adicionaisEsgotados: number[];
+  /**
+   * A regra das 3 (ideia aceita pelo responsável em 25/12/2026; migração 0154): só na conta PÚBLICA (o app e o totem), as porções
+   * que a categoria guarda para o balcão e a mesa. Com ela, `porcoes` já vem sem essas (o que o app e o totem podem vender).
+   */
+  guardadasParaOBalcao?: number;
 };
 
 const MAIOR_ID = 2_147_483_647;
@@ -61,7 +66,12 @@ type ConsumoPorItem = { ref: string; area: AreaEstoque; f: Fracao }[];
  */
 export async function calcularDisponibilidade(
   db: Banco,
-  a: { unidadeId: number; canal: Canal; produtoIds?: number[] },
+  /**
+   * `publico` (regra das 3): a conta do app e do totem. O produto de categoria com "esconder do app e do totem com X ou menos"
+   * guarda as últimas X porções para o balcão e a mesa (que vendem até acabar): com X ou menos, esgotado; acima, só o que passa
+   * de X. Balcão, mesa e as telas internas chamam sem ela.
+   */
+  a: { unidadeId: number; canal: Canal; produtoIds?: number[]; publico?: boolean },
 ): Promise<Map<number, DisponibilidadeDoProduto>> {
   const ids = a.produtoIds
     ? a.produtoIds.filter(idValido)
@@ -229,6 +239,15 @@ export async function calcularDisponibilidade(
     return { limite, adicionais: adicionaisEsgotados };
   };
 
+  const guardadas = a.publico
+    ? new Map(
+        (
+          await sql<{ id: number; x: number }>`SELECT id, esconder_online_com AS x FROM categoria
+            WHERE id = ANY(${[...new Set([...todos.values()].map((p) => p.categoriaId))]}::int[]) AND esconder_online_com IS NOT NULL`.execute(db)
+        ).rows.map((c) => [c.id, c.x]),
+      )
+    : new Map<number, number>();
+
   for (const id of ids) {
     const p = todos.get(id);
     if (!p) continue;
@@ -261,6 +280,9 @@ export async function calcularDisponibilidade(
       const g = acabou.has(p.id) ? { limite: 0, adicionais: [] } : dosGrupos(p.gruposAdicionais, areaDoProduto.get(p.id));
       r = { porcoes: min(b.porcoes, g.limite), tamanhos: b.tamanhos, adicionais: g.adicionais };
     }
+    // A regra das 3 (só na conta pública): as últimas porções ficam para o balcão e a mesa.
+    const x = guardadas.get(p.categoriaId);
+    if (x !== undefined && r.porcoes !== null) r = { ...r, porcoes: Math.max(0, r.porcoes - x) };
     let situacao: SituacaoDoProduto;
     if (acabou.has(p.id)) situacao = "acabou";
     else if (h && !h.aberta) situacao = "fora_do_horario";
@@ -274,6 +296,7 @@ export async function calcularDisponibilidade(
       horario: h && !h.aberta ? { motivo: h.motivo ?? "fora_do_horario", abreAs: h.abre_as ? new Date(h.abre_as).toISOString() : null } : null,
       tamanhosEsgotados: r.tamanhos,
       adicionaisEsgotados: r.adicionais,
+      ...(x !== undefined ? { guardadasParaOBalcao: x } : {}),
     });
   }
   return saida;

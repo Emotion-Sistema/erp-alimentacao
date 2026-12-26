@@ -165,7 +165,7 @@ export async function contaEProdutos(
     naoEnviados: Number(
       (
         await sql<{ n: string }>`SELECT count(*)::text AS n FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
-          WHERE r.pedido_id = ${pedidoId} AND r.estado <> 'enviada' AND i.removido_em IS NULL`.execute(db)
+          WHERE r.pedido_id = ${pedidoId} AND r.estado <> 'enviada' AND NOT r.para_depois AND i.removido_em IS NULL`.execute(db)
       ).rows[0]!.n,
     ),
     contaPedidaEm: (await sql<{ em: Date }>`SELECT em FROM pedido_conta_pedida WHERE pedido_id = ${pedidoId} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]?.em ?? null,
@@ -219,13 +219,20 @@ type LidoDaConta = {
 };
 
 /**
+ * A sobremesa guardada para depois no pedido do totem (PR T2c, migração 0154; H19): já paga, com o preço gravado no "Pagar",
+ * entra na conta antes de ir para a cozinha (a confirmação do Pix confere conta = valor pago; a nota sai no pagamento, H23).
+ * Com o pedido cancelado, sai (nada dela foi feito nem baixado; o dinheiro inteiro volta pela devolução).
+ */
+const GUARDADA_CONTA = sql`(r.para_depois AND NOT EXISTS (SELECT 1 FROM pedido_fim gf WHERE gf.pedido_id = r.pedido_id AND gf.situacao = 'cancelado'))`;
+
+/**
  * As linhas da conta: os itens enviados (rodada enviada, com o preço gravado no envio), menos o que foi cancelado depois.
  * O mesmo SELECT para um pedido e para vários (só o filtro dos pedidos muda). Os cancelamentos são somados item por item
  * (LATERAL, pelo índice), nunca a tabela inteira da história da loja.
  */
 const COLUNAS_DAS_LINHAS = sql`i.id, i.produto_id, pr.nome AS produto, (i.quantidade - coalesce(c.q, 0))::int AS qtd, i.unitario_centavos AS unitario, i.cliente, pr.categoria_id AS categoria`;
 const ORIGEM_DAS_LINHAS = sql`pedido_item i
-  JOIN pedido_rodada r ON r.id = i.rodada_id AND r.estado = 'enviada'
+  JOIN pedido_rodada r ON r.id = i.rodada_id AND (r.estado = 'enviada' OR ${GUARDADA_CONTA})
   JOIN produto pr ON pr.id = i.produto_id
   LEFT JOIN LATERAL (SELECT sum(x.quantidade) AS q FROM pedido_item_cancelamento x WHERE x.pedido_item_id = i.id) c ON true`;
 const LINHA_VALE = sql`i.unitario_centavos IS NOT NULL AND i.quantidade - coalesce(c.q, 0) > 0`;
@@ -589,9 +596,12 @@ async function tudoEntregue(db: Banco, pedidoId: number): Promise<boolean> {
 }
 
 type EntregaOnline = { entrega: boolean; entregue: boolean };
-/** As rodadas enviadas que ainda têm item valendo (o mesmo para um pedido e para vários). */
+/**
+ * As rodadas enviadas que ainda têm item valendo (o mesmo para um pedido e para vários). A sobremesa guardada para depois conta
+ * também (PR T2c): enquanto ela não foi entregue, o pedido não está todo entregue (nem concluído).
+ */
 const RODADAS_COM_ITEM = sql`pedido_rodada r JOIN pedido_item i ON i.rodada_id = r.id`;
-const RODADA_COM_ITEM = sql`r.estado = 'enviada' AND i.unitario_centavos IS NOT NULL
+const RODADA_COM_ITEM = sql`(r.estado = 'enviada' OR ${GUARDADA_CONTA}) AND i.unitario_centavos IS NOT NULL
   AND i.quantidade > coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = i.id), 0)`;
 
 /** A regra do Entregue: o pedido de entrega, pelo motoboy; os outros, toda rodada com item valendo entregue (nenhuma: sim). */
@@ -708,7 +718,7 @@ async function contasEmLote(db: Banco, pedidoIds: readonly number[]): Promise<{ 
   const naoEnviados = new Map(
     (
       await sql<{ pedido: number; n: string }>`SELECT r.pedido_id AS pedido, count(*)::text AS n FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
-        WHERE r.pedido_id = ${lista} AND r.estado <> 'enviada' AND i.removido_em IS NULL GROUP BY r.pedido_id`.execute(db)
+        WHERE r.pedido_id = ${lista} AND r.estado <> 'enviada' AND NOT r.para_depois AND i.removido_em IS NULL GROUP BY r.pedido_id`.execute(db)
     ).rows.map((x) => [x.pedido, Number(x.n)]),
   );
   const pedidas = new Map(

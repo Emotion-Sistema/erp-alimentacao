@@ -281,7 +281,9 @@ export function NovoPedido({
   const visiveis = produtos.filter((p) => (categoria === "todas" || p.categoria.id === categoria) && achaNaBusca(busca, p.nome));
 
   const fechado = comanda?.fechado ?? false;
-  const aberta = comanda?.rodadas.find((r) => r.estado !== "enviada") ?? null;
+  // A sobremesa guardada para depois do pedido do totem (PR T2c) não é a rodada aberta: tem o "Enviar agora" dela.
+  const aberta = comanda?.rodadas.find((r) => r.estado !== "enviada" && !r.guardada) ?? null;
+  const guardada = comanda?.rodadas.find((r) => r.guardada) ?? null;
   const enviadas = comanda?.rodadas.filter((r) => r.estado === "enviada") ?? [];
   const naComanda = aberta?.itens ?? [];
   const clientes = comanda?.clientes ?? [];
@@ -485,6 +487,15 @@ export function NovoPedido({
       return r.ok ? null : r.mensagem;
     });
   }
+  /** "Enviar agora" a sobremesa guardada do pedido do totem (o cliente pediu ao atendente, ou a mesa terminou). */
+  async function enviarSobremesa() {
+    if (pedidoId === null) return;
+    await executar(async () => {
+      const r = await chamar("/api/pedidos/sobremesa", "POST", { pedidoId });
+      await recarregar(pedidoId);
+      return r.ok ? null : r.mensagem;
+    });
+  }
   async function marcarEntregue(rodadaId: number) {
     if (pedidoId === null) return;
     await executar(async () => {
@@ -651,6 +662,34 @@ export function NovoPedido({
             </p>
           )}
           {carregandoComanda && <p className="np-vazio">Carregando a comanda…</p>}
+          {guardada?.guardada && (
+            <section className="np-rodada" aria-label="Sobremesa guardada para depois" data-testid="sobremesa-guardada">
+              <h2 className="np-rodada__titulo">
+                <Icone nome="relogio" />
+                Sobremesa guardada para depois
+              </h2>
+              <p className="np-item__detalhe">
+                {guardada.guardada.pedida
+                  ? "O cliente pediu no app: vai para a cozinha agora."
+                  : guardada.guardada.vaiAs
+                    ? `Paga. Vai sozinha para a cozinha às ${horaNaLoja(guardada.guardada.vaiAs)}, ou quando o cliente pedir no app.`
+                    : "Esperando o pagamento."}
+              </p>
+              {guardada.guardada.faltou && <p className="np-aviso">Na última tentativa faltou estoque. Confira e toque em Enviar agora.</p>}
+              {guardada.itens.map((i) => (
+                <div key={i.id} className="np-item np-item--enviado">
+                  <b>
+                    {i.quantidade}x {i.nome}
+                  </b>
+                </div>
+              ))}
+              {!fechado && guardada.guardada.vaiAs && (
+                <Botao variante="secundario" disabled={ocupado} onClick={() => void enviarSobremesa()} data-testid="enviar-sobremesa">
+                  Enviar agora
+                </Botao>
+              )}
+            </section>
+          )}
           {enviadas.map((r) => (
             <section key={r.id} className="np-rodada" aria-label={`Enviado às ${horaNaLoja(r.enviadaEm!)}`}>
               <h2 className="np-rodada__titulo">

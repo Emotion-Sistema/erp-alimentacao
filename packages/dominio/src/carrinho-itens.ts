@@ -72,13 +72,23 @@ export async function conferirItensDoCarrinho(db: Banco, onde: { ponto: keyof ty
     return r instanceof ErroDeRegra ? { ok: false, motivo: r.message } : { ok: true, preco: r };
   });
   const partes = precos.flatMap((p) => (p.ok ? p.preco.combo.map((c) => c.produtoId) : []));
-  const disp = await calcularDisponibilidade(db, { unidadeId: onde.unidadeId, canal, produtoIds: [...new Set([...noCardapio.keys(), ...partes])] });
+  const disp = await calcularDisponibilidade(db, { unidadeId: onde.unidadeId, canal, produtoIds: [...new Set([...noCardapio.keys(), ...partes])], publico: true });
 
   const paraEstimar: ItensConferidos["paraEstimar"] = [];
+  // A regra das 3 (migração 0154): do produto que guarda as últimas porções para o balcão e a mesa, o app e o totem vendem só o que
+  // passa delas, somado no carrinho todo. Sem garantia sob concorrência (dois carrinhos ao mesmo tempo): a garantia de não vender o
+  // que não há é a reserva; esta é a folga do balcão.
+  const pedidas = new Map<number, number>();
+  for (const i of carrinho) pedidas.set(i.produtoId, (pedidas.get(i.produtoId) ?? 0) + i.quantidade);
+  const passaDoQueSobra = (produtoId: number): string | null => {
+    const d = disp.get(produtoId);
+    if (!d || d.guardadasParaOBalcao === undefined || d.porcoes === null || !vendavel(d.situacao) || (pedidas.get(produtoId) ?? 0) <= d.porcoes) return null;
+    return `Restam poucas: peça no máximo ${d.porcoes}.`;
+  };
   const itens = carrinho.map((i, indice): ItemRevisado => {
     const p = precos[indice]!;
     const base = { indice, produtoId: i.produtoId, nome: noCardapio.get(i.produtoId)?.nome ?? "Produto fora do cardápio", quantidade: i.quantidade, observacao: i.observacao ?? null };
-    const problema = p.ok ? oQueImpede(i.produtoId, p.preco, disp, onde.fuso) : p.motivo;
+    const problema = p.ok ? (oQueImpede(i.produtoId, p.preco, disp, onde.fuso) ?? passaDoQueSobra(i.produtoId)) : p.motivo;
     if (!p.ok || problema) return { ...base, detalhe: p.ok ? detalheDoPreco(p.preco) : [], unitarioCentavos: null, totalCentavos: 0, problema };
     if (p.preco.combo.length) paraEstimar.push(...p.preco.combo.map((c) => ({ produtoId: c.produtoId, quantidade: i.quantidade })));
     else paraEstimar.push({ produtoId: i.produtoId, quantidade: i.quantidade });

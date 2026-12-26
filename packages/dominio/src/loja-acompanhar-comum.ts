@@ -198,4 +198,20 @@ export type PedidoDaConta = {
   totalCentavos: number;
   /** "Aguardando o pagamento", "Em andamento", "Concluído", "Cancelado"... (o detalhe é no link). */
   texto: string;
+  /** Feito no totem da loja (PR T2c): não tem link de acompanhamento (o totem mostra a senha e o QR "acompanhe"). */
+  doTotem: boolean;
+  /** A sobremesa guardada para depois deste pedido do totem (PR T2c; H20); nula sem ela. */
+  sobremesa: SobremesaNaConta | null;
+};
+
+/**
+ * A sobremesa no fim do pedido do totem, como o app mostra (PR T2c; H20 e H21): guardada (vai sozinha em `vaiAs`), pedida (o
+ * pedido "Pode preparar" chegou e a cozinha já vai receber) ou enviada (com a previsão de ficar pronta, quando há).
+ */
+export type SobremesaNaConta = {
+  estado: "guardada" | "pedida" | "enviada";
+  /** Ex.: "1x Brownie com sorvete". */
+  itens: string[];
+  vaiAs: string;
+  previsao: { texto: string; previstoPara: string } | null;
 };

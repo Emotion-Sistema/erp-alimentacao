@@ -222,7 +222,7 @@ export async function cardapioOnline(db: Banco, opcoes: PagamentoNoAmbiente = {}
     configDaLojaOnline(db, u.id),
     situacaoDoDelivery(db, u),
     bairrosDaUnidade(db, u.id),
-    cardapioDaUnidade(db, u.id, "delivery"),
+    cardapioDaUnidade(db, u.id, "delivery", { publico: true }),
   ]);
   const faixa = config.limitePorFaixa === null ? null : await pedidosNaFaixa(db, u.id, config.faixaMinutos);
   // A foto que o site também pode mostrar (a mesma regra, pela visão loja_foto da migração 0096).

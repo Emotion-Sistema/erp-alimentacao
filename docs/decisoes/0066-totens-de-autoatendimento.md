@@ -1,7 +1,7 @@
 # 0066: totens de autoatendimento como novo ponto de venda do canal loja
 
 - Data: 16/12/2026
-- Status: **aceita** (H1 a H34 aprovadas). **Construção autorizada pelo responsável em 25/12/2026**, pelo chat principal; plano e passagem em `cerebro/frentes/totens-passagem.md`. **H1 a H10 APROVADAS pelo responsável (16/12/2026); H11 a H16 (adendo) APROVADAS (18/12/2026); H17 a H23 (sobremesa agora ou depois) APROVADAS (22/12/2026).** H24 a H34 (padrão alto, pesquisa de mercado) APROVADAS (22/12/2026). H80 a H87 (porta do cartão presencial, PR T5 parte 1) APROVADAS pelo responsável (25/12/2026, página "Andamento do ERP"). H90 a H95 (número da mesa no Comer aqui, adendo de 25/12/2026) são HIPÓTESES para o "ok". **H96 (senha do dia e símbolo do app nos pedidos do app; a construir) e H100 a H112 (conta do app no pedido do totem e pontos) APROVADAS pelo responsável em 26/12/2026** ("ok"). A escolha da maquininha
+- Status: **aceita** (H1 a H34 aprovadas). **Construção autorizada pelo responsável em 25/12/2026**, pelo chat principal; plano e passagem em `cerebro/frentes/totens-passagem.md`. **H1 a H10 APROVADAS pelo responsável (16/12/2026); H11 a H16 (adendo) APROVADAS (18/12/2026); H17 a H23 (sobremesa agora ou depois) APROVADAS (22/12/2026).** H24 a H34 (padrão alto, pesquisa de mercado) APROVADAS (22/12/2026). H80 a H87 (porta do cartão presencial, PR T5 parte 1) APROVADAS pelo responsável (25/12/2026, página "Andamento do ERP"). H90 a H95 (número da mesa no Comer aqui, adendo de 25/12/2026) são HIPÓTESES para o "ok". **H96 (senha do dia e símbolo do app nos pedidos do app; a construir) e H100 a H112 (conta do app no pedido do totem e pontos) APROVADAS pelo responsável em 26/12/2026** ("ok"). H140 a H153 (sobremesa no fim do pedido e regra das 3, PR T2c, adendo de 26/12/2026) são HIPÓTESES para o "ok". A escolha da maquininha
   integrada (adquirente, modalidade e aparelho) e a forma de entregar a nota no totem aguardam o dono e o contador.
 - Assunto da sessão: auditoria do sistema e arquitetura dos totens (ideia nº 20; RC-03, linha "Totem de autoatendimento")
 
@@ -972,3 +972,62 @@ pontos uma vez) e o pago depois de vencer (sem ganho e sem devolver de novo).
 confere; o presente de desconto fica fora do totem por enquanto; o desconto do Clube também pede os 2 números; Pix que falha devolve
 os pontos da troca, mas não a confirmação). As outras hipóteses deste adendo seguem para o "ok".
 
+
+## Adendo (T2c, 26/12/2026): a sobremesa no fim do pedido e a regra das 3 (H140 a H153, HIPÓTESES para o "ok")
+Construído na branch `feat/totem-t2c-sobremesa` (migração **0154**; a 0129 reservada no plano não foi usada), pelo plano
+`cerebro/frentes/totens-plano-t3b2-t2c.md` (seção B), em cima de H17 a H23 (aprovadas em 22/12/2026) e das respostas do
+responsável de 25/12/2026 (sobremesa acabou: falta rara é do supervisor; desistir pelo app: não na 1ª versão; no Levar: não; H23
+com o contador; e a ideia aceita "a sobremesa some do app e do totem com 3 ou menos").
+
+O que ficou assim:
+- No "Seu pedido" do totem, com a conta do app conectada e confirmada e no Comer aqui, a linha da sobremesa ganha "Agora" e
+  "Depois de comer". A sobremesa marcada vai numa **segunda rodada, a rodada para depois**, paga junto (o mesmo Pix, preço gravado),
+  com o estoque reservado. O banco confere: só no pedido do totem de comer aqui, com a conexão da conta, só itens de categoria
+  marcada, junto de algo para agora, sem prêmio do Clube nela, e nada nela muda depois do pedido gravado.
+- Na confirmação do Pix vai para a cozinha **só a principal**; a conta do pedido (a do caixa e da nota) já conta a sobremesa e
+  fecha com o valor pago; a reserva da sobremesa passa a valer 55 minutos, com as mesmas linhas.
+- A sobremesa vai para a cozinha **uma vez** (a passagem de sempre: a reserva vira a baixa, os tickets, a outbox; RC-01), com o
+  motivo gravado na mesma transação: o cliente tocou **"Pode preparar a sobremesa"** no app (em "Seus pedidos"), passaram **45
+  minutos do pagamento**, ou a equipe tocou **"Enviar agora"** na comanda. O banco confere cada motivo. Toque duplo, prazo e equipe
+  ao mesmo tempo: um envio só (trava da cobrança primeiro, como a confirmação e o cancelamento).
+- Faltou a sobremesa na hora de ir (raro: a reserva segura o saldo; acontece com "acabou" marcado pela cozinha): nada vai, a
+  tentativa fica registrada, supervisor e gerência recebem um alerta urgente (uma vez), e ela continua guardada.
+- Cancelar o pedido pago (gerência, como sempre): o valor inteiro volta, a reserva da sobremesa é solta e ela nunca vai.
+- **Regra das 3:** na categoria, "Esconder do app e do totem com N porções" (começa 3 nas categorias que se chamam Sobremesa ou
+  Sobremesas, que também começam marcadas "pode ficar para depois"). O app e o totem veem "Acabou por hoje" com N ou menos e
+  pedem só o que passa de N; o balcão e a mesa vendem até acabar.
+
+Hipóteses (as marcadas com **R** são decisões do responsável; as outras são técnicas e reversíveis):
+- **H140** A rodada para depois é marcada por uma coluna (`pedido_rodada.para_depois`, nasce assim e nunca muda) e continua
+  "aberta" até ir, em vez do estado novo "guardada" do plano: as ~27 regras que olham "não enviada" continuam certas (reserva,
+  item, envio) e o índice de "uma rodada aberta por pedido" passa a valer para as outras rodadas.
+- **H141** No "Pagar", as duas rodadas são reservadas juntas, com os tetos da loja online **somados** (o pedido não reserva mais por
+  ter sido dividido); cada uma com a sua reserva.
+- **H142 (R)** Se a confirmação do Pix chegar depois de vencer a reserva da sobremesa e não houver mais saldo para ela, o pedido
+  inteiro não é feito e o valor inteiro volta sozinho (não há devolução parcial; 0058, H4). Recomendo: ok (é raro: a reserva do
+  Pix dura 20 minutos e o Pix vale 15).
+- **H143** Quem manda a sobremesa para a cozinha no "Pode preparar" é o worker (a cada 2 s); a loja só grava o pedido e espera até
+  6 s para mostrar a previsão ("fica pronta em ..."). A loja nunca envia pedido do totem (Portão 3).
+- **H144** Os 45 minutos contam da confirmação do pagamento; o banco recusa o motivo "prazo" antes disso. A reserva de 55 minutos dá
+  10 minutos de folga para o worker.
+- **H145 (R)** "Enviar agora" na comanda: quem tem "Lançar pedidos" (atendente, supervisor, gerência e programador), sem ação nova
+  na matriz; o nome de quem tocou fica gravado. Recomendo: ok.
+- **H146 (R)** Na falta, a equipe resolve repondo (e "Enviar agora") ou cancelando o pedido (devolve o valor inteiro). O "enviar
+  mesmo assim" com a senha do supervisor e a devolução parcial feita à mão (recomendação de 25/12, item 1) ficam para um PR próprio:
+  o banco do totem recusa venda sem saldo (0120) e a devolução parcial não existe. Recomendo: ok por agora.
+- **H147 (R)** O "Pode preparar a sobremesa" fica em "Seus pedidos" do app (o pedido do totem não tem link de acompanhamento; o
+  "Acompanhar" sai desse pedido na lista). O aviso no celular com o app fechado ("o app avisa", H21) não sai neste PR: os avisos no
+  celular (decisão 0071) são do pedido online com link. Recomendo: aviso no celular num PR próprio.
+- **H148** O pedido com sobremesa guardada precisa de algo para agora (ou um prêmio); o prêmio do Clube vai sempre na principal.
+- **H149** A conta e a nota contam a sobremesa guardada desde o pagamento (H23, ainda com o contador); o pedido só fica concluído
+  com ela entregue também; cancelado, ela sai da conta.
+- **H150 (R)** A regra das 3 é por categoria (não por produto) e o mesmo número vale para o app e o totem. Recomendo: ok; por
+  produto só se aparecer um caso.
+- **H151 (R)** Na regra das 3, o app e o totem mostram "Acabou por hoje" (igual ao esgotado, sem dizer que é reserva do balcão) e
+  aceitam só o que passa de N no carrinho (com 5 e N = 3, no máximo 2); vale também para o prêmio do Clube; o combo não conta (só o
+  produto da categoria). Dois carrinhos ao mesmo tempo podem deixar menos de N (a regra é a folga do balcão; quem garante não
+  vender o que não há é a reserva). Recomendo: ok.
+- **H152 (R)** No totem, "Agora / Depois de comer" fica na linha da sobremesa no "Seu pedido", começa em "Agora"; no Levar ou sem a
+  conta, some e volta para "Agora" sozinha; a tela final lembra do "Pode preparar a sobremesa" no app. Recomendo: ok.
+- **H153 (R)** "Chamar o atendente" com a mesa (H22) não entra neste PR: depende do número da mesa no pedido (H90 a H95, ainda
+  hipóteses) e do chamar atendente do totem. Recomendo: próximo PR do totem, depois do "ok" da H90.

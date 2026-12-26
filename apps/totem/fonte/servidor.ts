@@ -65,6 +65,8 @@ type RevisaoNoServidor = ComHora & {
   podePagar: boolean;
   subtotalCentavos?: number;
   descontoCentavos?: number;
+  /** PR T2c: a sobremesa para depois (sem o campo, um servidor de antes: nada é oferecido). */
+  sobremesa?: { podeDepois: boolean[]; depois: boolean[]; prazoMinutos: number };
   /** A conta conectada e confirmada (PR T3b partes 2a e 2b): os pontos, o desconto e os prêmios. Nula sem conta. */
   conta: {
     pontos: number;
@@ -203,7 +205,14 @@ export function pedidoParaOServidor(p: PedidoDoTotem) {
     itens: p.itens.map((i) => {
       const obs = observacaoParaACozinha(i);
       const escolha = escolhaDasOpcoes(i.opcoes);
-      return { produtoId: i.produtoId, quantidade: i.quantidade, ...(Object.keys(escolha).length ? { escolha } : {}), ...(obs ? { observacao: obs } : {}) };
+      return {
+        produtoId: i.produtoId,
+        quantidade: i.quantidade,
+        ...(Object.keys(escolha).length ? { escolha } : {}),
+        ...(obs ? { observacao: obs } : {}),
+        // PR T2c: a sobremesa para depois de comer (o servidor confere se pode).
+        ...(i.depois ? { depois: true } : {}),
+      };
     }),
     ...(p.nome.trim() ? { nome: p.nome.trim() } : {}),
     // PR T3b parte 2b: os prêmios escolhidos e a confirmação do celular (só quando há).
@@ -508,6 +517,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
               precisaConfirmar: r.conta.precisaConfirmar ?? false,
             }
           : null,
+        sobremesa: r.sobremesa ?? null,
       };
     },
 

@@ -200,7 +200,7 @@ describe("o link de acompanhamento pela API (E28, decisão 0068)", () => {
     await pedidoPago(eu);
     const minha = (await (await conta.verConta(req("/api/loja/conta", { metodo: "GET", cookie: eu }))).json()).conta;
     expect(minha.pedidos).toHaveLength(1);
-    expect(Object.keys(minha.pedidos[0]).sort()).toEqual(["em", "receber", "ref", "texto", "totalCentavos"]);
+    expect(Object.keys(minha.pedidos[0]).sort()).toEqual(["doTotem", "em", "receber", "ref", "sobremesa", "texto", "totalCentavos"]);
     const ref = minha.pedidos[0].ref as number;
     expect((await (await conta.verConta(req("/api/loja/conta", { metodo: "GET", cookie: outra }))).json()).conta.pedidos).toEqual([]);
     expect((await agir("acompanhar", { corpo: { ref }, cookie: eu, origem: null })).status).toBe(403);

@@ -23,6 +23,7 @@ import { servicoPorcentoDaUnidade } from "./pedidos";
 import { pode, type Acao } from "./permissoes";
 import { calcularPrecosDosItens, type PrecoCalculado } from "./preco-do-item";
 import { exigir, type Ator } from "./sessao";
+import { sobremesaGuardadaDoPedido } from "./totem-sobremesa";
 
 /** Exige a primeira ação da lista que o cargo tem (sem nenhuma, recusa e registra pela primeira). */
 async function exigirUma(db: Banco, ator: Ator | null, acoes: Acao[], alvo: { tipo: string; id?: number }): Promise<Ator & { unidadeId: number }> {
@@ -88,8 +89,8 @@ export async function montarComanda(db: Banco, quem: (Ator & { unidadeId: number
     throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
 
   const rodadas = (
-    await sql<{ id: number; numero: number; estado: RodadaDaComanda["estado"]; enviada_em: Date | null; enviada_por: string | null }>`
-      SELECT r.id, r.numero, r.estado, r.enviada_em, u.nome AS enviada_por FROM pedido_rodada r LEFT JOIN usuario u ON u.id = r.enviada_por
+    await sql<{ id: number; numero: number; estado: RodadaDaComanda["estado"]; enviada_em: Date | null; enviada_por: string | null; para_depois: boolean }>`
+      SELECT r.id, r.numero, r.estado, r.enviada_em, u.nome AS enviada_por, r.para_depois FROM pedido_rodada r LEFT JOIN usuario u ON u.id = r.enviada_por
       WHERE r.pedido_id = ${p.id} ORDER BY (r.estado <> 'enviada'), r.numero`.execute(db)
   ).rows;
   const itens = (
@@ -103,6 +104,8 @@ export async function montarComanda(db: Banco, quem: (Ator & { unidadeId: number
 
   const linhasDaConta: { precoCentavos: number; quantidade: number }[] = [];
   const saida: RodadaDaComanda[] = [];
+  // A sobremesa guardada do pedido do totem (PR T2c): a gestão mostra quando vai e o "Enviar agora".
+  const guardada = rodadas.some((r) => r.para_depois && r.estado !== "enviada") ? await sobremesaGuardadaDoPedido(db, p.id) : null;
   const naProducao = rodadas.some((r) => r.estado === "enviada") ? await situacoesDoPedido(db, p.unidade_id, p.id) : new Map();
   const entregas = rodadas.some((r) => r.estado === "enviada") ? await entregasDoPedido(db, p.id) : new Map();
   // Estimativa de preço do que ainda não foi (o preço que vale é o do envio) e o que impediria o envio agora: tudo lido de
@@ -175,6 +178,7 @@ export async function montarComanda(db: Banco, quem: (Ator & { unidadeId: number
       entregueEm: entrega?.entregueEm ?? null,
       entreguePor: entrega?.entreguePor ?? null,
       previsao: r.estado === "enviada" && estimativas?.rodadas[r.id] && !entrega?.entregue ? previsaoNaTela(estimativas.rodadas[r.id]!, estimativas.prometido[r.id] ?? null, estimativas.pioraS) : null,
+      guardada: guardada && guardada.rodadaId === r.id ? { vaiAs: guardada.vaiAs, pedida: guardada.pedida, faltou: guardada.faltou } : null,
     });
   }
   const mesas = p.mesa ? await mesasPorCodigo(db, p.unidade_id) : null;

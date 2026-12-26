@@ -107,7 +107,7 @@ describe("datas e nomes", () => {
     expect(ordem.map((i) => `${i.tipo}-${i.id}`)).toEqual(["venda-9", "unidade-1", "venda-8"]);
   });
   it("nome do alvo", () => {
-    const cats = [{ id: 4, nome: "Hambúrgueres", descricao: null, ordem: 40, ativo: true }];
+    const cats = [{ id: 4, nome: "Hambúrgueres", descricao: null, ordem: 40, ativo: true, podeFicarParaDepois: false, esconderOnlineCom: null }];
     expect(nomeDoAlvo(null, null, cats)).toBe("Tudo (loja e delivery)");
     expect(nomeDoAlvo("delivery", null, cats)).toBe("Delivery");
     expect(nomeDoAlvo("delivery", 4, cats)).toBe("Hambúrgueres no delivery");

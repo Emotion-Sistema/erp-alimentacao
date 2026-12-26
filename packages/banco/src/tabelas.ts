@@ -265,6 +265,10 @@ export interface CategoriaTabela {
   descricao: string | null;
   ordem: Generated<number>;
   ativo: Generated<boolean>;
+  /** Migração 0154 (PR T2c, H18): o que pode ficar para depois no pedido do totem (a sobremesa no fim). */
+  pode_ficar_para_depois: Generated<boolean>;
+  /** Migração 0154 (regra das 3): some do app e do totem com esta quantidade de porções ou menos (nulo: não some). */
+  esconder_online_com: number | null;
   criado_em: Instante;
   atualizado_em: Instante;
 }

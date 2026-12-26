@@ -146,6 +146,10 @@ a.lo-botao { display: inline-flex; align-items: center; justify-content: center;
 .lo-itens-situacao li, .lo-lista-pedidos li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--cor-borda-suave); overflow-wrap: anywhere; }
 .lo-lista-pedidos li > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .lo-lista-pedidos__texto { font-size: 0.9375rem; }
+/* A sobremesa guardada de um pedido do totem (PR T2c): a linha inteira, com o botão "Pode preparar". */
+.lo-lista-pedidos li > span.lo-sobremesa { flex-basis: 100%; gap: 6px; padding: 8px 10px; border: 1px solid var(--cor-borda-suave); border-radius: 8px; }
+.lo-sobremesa .lo-botao { align-self: flex-start; }
+.lo-lista-pedidos li:has(> .lo-sobremesa) { flex-wrap: wrap; }
 .lo-pilula { flex: none; font-size: 0.8125rem; padding: 2px 10px; border-radius: 999px; background: var(--selo-neutro-fundo, var(--cor-superficie)); color: var(--selo-neutro-texto, var(--cor-texto-suave)); white-space: nowrap; }
 .lo-pilula--em_preparo { background: var(--selo-alerta-fundo, var(--cor-brasa-suave)); color: var(--selo-alerta-texto, var(--cor-texto)); }
 .lo-pilula--pronto { background: var(--selo-sucesso-fundo, var(--cor-superficie)); color: var(--selo-sucesso-texto, var(--cor-sucesso)); }
