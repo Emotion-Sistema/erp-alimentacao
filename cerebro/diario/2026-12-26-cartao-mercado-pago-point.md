@@ -18,8 +18,13 @@
 - Defeito achado pelo teste e corrigido: no teste do tempo esgotado, a ordem era criada no falso depois que o adaptador desistia
   e ocupava o terminal do teste seguinte. Agora esse teste usa um terminal só dele.
 - Sabotagens feitas, todas vermelhas: sem a assinatura, `action_required` aprovando, chave aleatória.
+- Depois do merge da T5-2a, que agora traz o `tratarAvisoCartaoPresencial`:
+  - a rota foi ligada a ele;
+  - entrou o teste de ponta a ponta;
+  - o totem passou a usar quatro funções estreitas da 0165 (B4), que estão em FUNCOES_DO_TOTEM e no ensaio-local.sh.
+- O CI achou o teste da 0149, que passava pela migração errada: a volta da 0161 desistia antes da dela. Corrigi o teste.
+  Também achou o gatilho adiado novo da 0161 no senha-do-dia; isso é da T5-2a e avisei o coordenador.
 - Falta:
-  - ligar a rota ao `tratarAvisoCartaoPresencial` de verdade, quando a T5-2a o publicar;
   - o "ok" nas H250 a H259;
   - as respostas do Mercado Pago;
   - a credencial no cofre, só quando for ligar.

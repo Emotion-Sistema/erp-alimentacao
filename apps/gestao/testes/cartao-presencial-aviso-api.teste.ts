@@ -7,8 +7,8 @@
  * resposta antes do prazo; erro do provedor 500 sem detalhe. Só dados fictícios.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { criarBanco, urlDoBancoDeTeste, type Banco } from "@erp/banco";
-import { ProvedorCartaoPresencialMercadoPago, type AvisoRecebido, type ProvedorCartaoPresencial } from "@erp/dominio";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
+import { ProvedorCartaoPresencialMercadoPago, tratarAvisoCartaoPresencial, type AvisoRecebido, type ProvedorCartaoPresencial } from "@erp/dominio";
 import * as r from "../src/servidor/rotas";
 import { MercadoPagoPointFalso } from "../../../packages/dominio/testes/mercado-pago-point-falso";
 import { novaReferencia } from "../../../packages/dominio/testes/contrato-cartao-presencial";
@@ -139,6 +139,23 @@ describe("a rota do aviso do cartão presencial (Mercado Pago Point)", () => {
       expect(r.PRAZO_DA_RESPOSTA_MS).toBeLessThanOrEqual(15_000);
     } finally {
       soltar();
+      r.usarTratadorDoAvisoPresencial(async (_db, p: ProvedorCartaoPresencial, a) => {
+        recebidos.push(a);
+        return { autentico: (await p.conferirAviso(a)).autentico };
+      });
+    }
+  });
+
+  it("com o tratador do motor de verdade (T5-2a): autêntico 200; recusado 401 e registrado (pix_aviso), sem efeito", async () => {
+    r.usarTratadorDoAvisoPresencial((banco, p, a) => tratarAvisoCartaoPresencial(banco, p, a));
+    try {
+      const { aviso } = await aprovada();
+      // A ordem é da Mercado Pago falsa, mas não de um pedido do totem: autêntica e sem nada a mudar.
+      expect((await pelaRede(aviso)).status).toBe(200);
+      const antes = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pix_aviso WHERE provedor = 'mercado_pago_point' AND NOT autentico`.execute(db)).rows[0]!.n;
+      expect((await pelaRede({ ...aviso, cabecalhos: {} })).status).toBe(401);
+      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pix_aviso WHERE provedor = 'mercado_pago_point' AND NOT autentico`.execute(db)).rows[0]!.n).toBe(antes + 1);
+    } finally {
       r.usarTratadorDoAvisoPresencial(async (_db, p: ProvedorCartaoPresencial, a) => {
         recebidos.push(a);
         return { autentico: (await p.conferirAviso(a)).autentico };

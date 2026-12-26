@@ -499,6 +499,24 @@ describe("o adaptador da Mercado Pago Point", () => {
       expect(() => new ProvedorCartaoPresencialMercadoPago(db, { token: "TEST-token-de-mentira-com-mais-de-20", segredoDoAviso: segredoDeMentira, base: "http://api.mercadopago.com" })).toThrow(/https/);
     });
 
+    it("o servidor do totem (papel erp_totem) inicia, consulta e cancela só pelas funções estreitas da 0165 (nota B4)", async () => {
+      const totemDb = await bancoDoTotem(db);
+      try {
+        const peloTotem = new ProvedorCartaoPresencialMercadoPago(totemDb, { token: mp.token, segredoDoAviso: mp.segredo, base: mp.base });
+        const ref = novaReferencia();
+        expect(await peloTotem.iniciarCobranca({ terminal: OUTRO_TERMINAL, referencia: ref, valorCentavos: 1_200, validadeSegundos: 60, descricao: "Pedido do totem (teste)" })).toMatchObject({ situacao: "aguardando" });
+        expect(await peloTotem.iniciarCobranca({ terminal: OUTRO_TERMINAL, referencia: ref, valorCentavos: 1_200, validadeSegundos: 60, descricao: "Pedido do totem (teste)" })).toMatchObject({ situacao: "aguardando" });
+        await expect(peloTotem.iniciarCobranca({ terminal: OUTRO_TERMINAL, referencia: novaReferencia(), valorCentavos: 1_200, validadeSegundos: 60, descricao: "" })).rejects.toBeInstanceOf(TerminalOcupado);
+        expect(await peloTotem.consultarCobranca(ref)).toMatchObject({ situacao: "aguardando" });
+        expect(await peloTotem.cancelarCobranca(ref)).toEqual({ situacao: "cancelado" });
+        expect(await peloTotem.consultarCobranca(novaReferencia())).toBeNull();
+        // A devolução e a busca pelo número da ordem não são do totem.
+        await expect(peloTotem.devolver({ idPagamento: ordemDe(ref).id, valorCentavos: 1_200, chave: novaReferencia() })).rejects.toThrow(/permission denied|permissão negada/);
+      } finally {
+        await totemDb.destroy();
+      }
+    });
+
     it("o histórico não muda nem se apaga (RC-17); a loja e o totem não têm acesso às tabelas da 0165", async () => {
       const ref = novaReferencia();
       await iniciar(ref);

@@ -15,6 +15,7 @@ import {
   ErroDeRegra,
   limitarRequisicoes,
   provedorCartaoPresencialDoAmbiente,
+  tratarAvisoCartaoPresencial,
   type AvisoRecebido,
   type ProvedorCartaoPresencial,
 } from "@erp/dominio";
@@ -35,10 +36,10 @@ const PARAMETROS_DO_AVISO = ["data.id", "type"] as const;
 export type TratadorDoAvisoPresencial = (db: Banco, provedor: ProvedorCartaoPresencial, aviso: AvisoRecebido) => Promise<{ autentico: boolean }>;
 
 /**
- * PONTO DE LIGAÇÃO com o motor do cartão no totem (T5-2a): `tratarAvisoCartaoPresencial(db, provedor, aviso)`, de
- * packages/dominio/src/totem-cartao.ts. Até ele chegar, só confere o aviso (nada muda em pedido nenhum).
+ * O motor do cartão no totem (T5-2a, packages/dominio/src/totem-cartao.ts): confere pelo provedor, CONSULTA cada referência
+ * e aplica o que a consulta disser (o corpo do aviso não decide nada; H240). Registra a recusa (pix_aviso).
  */
-let tratarAviso: TratadorDoAvisoPresencial = async (_db, provedor, aviso) => ({ autentico: (await provedor.conferirAviso(aviso)).autentico });
+let tratarAviso: TratadorDoAvisoPresencial = (db, provedor, aviso) => tratarAvisoCartaoPresencial(db, provedor, aviso);
 /** Os testes trocam o tratador (um dublê) e o provedor (o servidor falso da Mercado Pago). */
 export function usarTratadorDoAvisoPresencial(fn: TratadorDoAvisoPresencial) {
   tratarAviso = fn;

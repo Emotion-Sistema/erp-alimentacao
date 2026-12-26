@@ -48,6 +48,13 @@ describe("migração 0165: a Mercado Pago Point; ida, volta, ida e volta recusad
         for (const priv of ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE"])
           expect((await q<{ ok: boolean }>("SELECT has_table_privilege($1, $2, $3) AS ok", [papel, tabela, priv]))[0]!.ok, `${papel} ${priv} ${tabela}`).toBe(false);
 
+    // As funções estreitas: SECURITY DEFINER, nunca de PUBLIC (nem da loja nem do site).
+    const FUNCOES = ["cartao_presencial_mp_enviar", "cartao_presencial_mp_gravar_ordem", "cartao_presencial_mp_linha", "cartao_presencial_mp_pedir"];
+    expect((await q<{ f: string; d: boolean }>("SELECT proname AS f, prosecdef AS d FROM pg_proc WHERE proname LIKE 'cartao\\_presencial\\_mp\\_%' ORDER BY 1")).map((x) => `${x.f}:${x.d}`)).toEqual(FUNCOES.map((f) => `${f}:true`));
+    for (const papel of ["erp_loja", "erp_site", "erp_site_orcamento"])
+      for (const f of FUNCOES)
+        expect((await q<{ ok: boolean }>("SELECT bool_or(has_function_privilege($1, p.oid, 'EXECUTE')) AS ok FROM pg_proc p WHERE proname = $2", [papel, f]))[0]!.ok, `${papel} ${f}`).toBe(false);
+
     await eDesfaz(async () => {
       await cobranca();
       expect(await recusa("INSERT INTO cartao_presencial_mp_cobranca (referencia, terminal, valor_centavos, validade_segundos, descricao) VALUES ($1, 'T', 1, 30, '')", [REF])).toMatch(/duplicate key|duplicada/);
@@ -73,6 +80,7 @@ describe("migração 0165: a Mercado Pago Point; ida, volta, ida e volta recusad
     // 2. Volta sem dados: nada fica.
     expect(await reverterUltima(URL, calado)).toBe("0165");
     expect(await tabelas()).toEqual([]);
+    expect(await q("SELECT 1 FROM pg_proc WHERE proname LIKE 'cartao\\_presencial\\_mp\\_%'")).toEqual([]);
     expect(await gatilhos()).toEqual([]);
 
     // 3. Ida de novo; com uma cobrança gravada, a volta é recusada (pelo SQL e pelo executor).

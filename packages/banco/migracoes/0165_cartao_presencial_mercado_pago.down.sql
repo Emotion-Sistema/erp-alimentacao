@@ -9,6 +9,10 @@ BEGIN
   END IF;
 END $$;
 
+DROP FUNCTION cartao_presencial_mp_gravar_ordem(text, text);
+DROP FUNCTION cartao_presencial_mp_enviar(text, text);
+DROP FUNCTION cartao_presencial_mp_pedir(text, text, integer, integer, text);
+DROP FUNCTION cartao_presencial_mp_linha(text);
 DROP TABLE cartao_presencial_mp_devolucao;
 DROP TABLE cartao_presencial_mp_envio;
 DROP TABLE cartao_presencial_mp_ordem;

@@ -42,8 +42,6 @@ export const NOME_DO_MERCADO_PAGO_POINT = "mercado_pago_point";
 /** O endereço da API (documentação: "POST https://api.mercadopago.com/v1/orders"). Só os testes trocam, pelo construtor. */
 export const API_DO_MERCADO_PAGO = "https://api.mercadopago.com";
 
-/** A idempotência da Mercado Pago vale 24 horas (409 `idempotency_key_already_used`, "em um período menor que 24 horas"; H244). */
-const IDEMPOTENCIA_DA_MP_HORAS = 24;
 /** HIPÓTESE H252: a tolerância de hora do aviso (a documentação deixa a escolha conosco); a mesma do Pix simulado. */
 export const TOLERANCIA_DO_AVISO_MP_SEGUNDOS = 300;
 /** Cada chamada à Mercado Pago espera no máximo isto. No aviso, a consulta cabe com folga nos 22 s dela. */
@@ -124,23 +122,24 @@ type CobrancaGuardada = {
   so_recusas: boolean;
 };
 
-const LER_COBRANCA = sql`SELECT c.referencia, c.terminal, c.valor_centavos AS valor, c.validade_segundos AS validade, c.descricao, c.criada_em,
-  c.criada_em + make_interval(secs => c.validade_segundos) + interval '1 hour' < clock_timestamp() AS vencida_ha_mais_de_uma_hora,
-  c.criada_em + make_interval(hours => ${IDEMPOTENCIA_DA_MP_HORAS}) < clock_timestamp() AS passou_da_idempotencia, o.order_id,
-  (SELECT count(*) FILTER (WHERE e.resultado = 'enviado') = count(*) FILTER (WHERE e.resultado = 'recusado')
-     FROM cartao_presencial_mp_envio e WHERE e.referencia = c.referencia) AS so_recusas
-  FROM cartao_presencial_mp_cobranca c LEFT JOIN cartao_presencial_mp_ordem o ON o.referencia = c.referencia`;
-
+// Tudo pelas funções estreitas da 0165 (o totem só as executa; nunca lê as tabelas).
 async function cobrancaPorReferencia(db: Banco, referencia: string): Promise<CobrancaGuardada | null> {
-  return (await sql<CobrancaGuardada>`${LER_COBRANCA} WHERE c.referencia = ${referencia}`.execute(db)).rows[0] ?? null;
+  return (await sql<CobrancaGuardada>`SELECT * FROM cartao_presencial_mp_linha(${referencia})`.execute(db)).rows[0] ?? null;
 }
+/** Só a gestão e o worker (o aviso e a devolução): o totem não procura pelo número da ordem. */
 async function cobrancaPorOrdem(db: Banco, orderId: string): Promise<CobrancaGuardada | null> {
-  return (await sql<CobrancaGuardada>`${LER_COBRANCA} WHERE upper(o.order_id) = upper(${orderId})`.execute(db)).rows[0] ?? null;
+  return (
+    (await sql<CobrancaGuardada>`SELECT l.* FROM cartao_presencial_mp_ordem o, cartao_presencial_mp_linha(o.referencia) l WHERE o.order_id = ${orderId.toUpperCase()}`.execute(db)).rows[0] ??
+    null
+  );
 }
 /** Grava o número da ordem (a primeira gravação vale) e devolve o que ficou gravado. */
 async function gravarOrdem(db: Banco, referencia: string, orderId: string): Promise<string | null> {
-  await sql`INSERT INTO cartao_presencial_mp_ordem (referencia, order_id) VALUES (${referencia}, ${orderId}) ON CONFLICT DO NOTHING`.execute(db);
-  return (await sql<{ order_id: string }>`SELECT order_id FROM cartao_presencial_mp_ordem WHERE referencia = ${referencia}`.execute(db)).rows[0]?.order_id ?? null;
+  return (await sql<{ o: string | null }>`SELECT cartao_presencial_mp_gravar_ordem(${referencia}, ${orderId}) AS o`.execute(db)).rows[0]?.o ?? null;
+}
+/** Um envio da criação (código nulo) ou a recusa certa dela. */
+async function registrarEnvio(db: Banco, referencia: string, codigo: string | null): Promise<void> {
+  await sql`SELECT cartao_presencial_mp_enviar(${referencia}, ${codigo})`.execute(db);
 }
 
 type DevolucaoGuardada = { chave: string; order_id: string; valor: number; id_devolucao: string };
@@ -401,9 +400,9 @@ export class ProvedorCartaoPresencialMercadoPago implements ProvedorCartaoPresen
     conferirInicioPresencial(e);
     if (e.validadeSegundos < VALIDADE_PRESENCIAL_SEGUNDOS.minimo || e.validadeSegundos > VALIDADE_PRESENCIAL_SEGUNDOS.maximo) throw new Error("Cartão presencial: validade inválida.");
     // 1. O pedido gravado antes de falar com a Mercado Pago (a primeira gravação vale; o corpo mandado é sempre o dela).
-    await sql`INSERT INTO cartao_presencial_mp_cobranca (referencia, terminal, valor_centavos, validade_segundos, descricao)
-      VALUES (${e.referencia}, ${e.terminal}, ${e.valorCentavos}, ${e.validadeSegundos}, ${e.descricao}) ON CONFLICT (referencia) DO NOTHING`.execute(this.db);
-    const c = (await cobrancaPorReferencia(this.db, e.referencia))!;
+    const c = (
+      await sql<CobrancaGuardada>`SELECT * FROM cartao_presencial_mp_pedir(${e.referencia}, ${e.terminal}, ${e.valorCentavos}, ${e.validadeSegundos}, ${e.descricao})`.execute(this.db)
+    ).rows[0]!;
     if (c.terminal !== e.terminal || c.valor !== e.valorCentavos) throw new Error("Cartão presencial: esta referência já foi usada com outro valor ou outro terminal.");
     // Depois das 24 horas da idempotência dela, a mesma referência é recusada (H244): nunca arrisca uma ordem nova.
     if (c.passou_da_idempotencia) throw new Error("Cartão presencial: esta referência é de mais de 24 horas atrás; use uma referência nova.");
@@ -412,7 +411,7 @@ export class ProvedorCartaoPresencialMercadoPago implements ProvedorCartaoPresen
     // 3. Sem o número (primeira vez, ou a resposta se perdeu): manda de novo com a MESMA chave, que devolve a mesma ordem.
     //    Bem depois do prazo, não manda (a chave dura 24 h e uma ordem nova iria ao terminal): quem chamou confere.
     if (c.vencida_ha_mais_de_uma_hora) throw new ErroDoMercadoPago(0, "ordem_sem_numero");
-    await sql`INSERT INTO cartao_presencial_mp_envio (referencia, resultado) VALUES (${c.referencia}, 'enviado')`.execute(this.db);
+    await registrarEnvio(this.db, c.referencia, null);
     const r = await this.chamarComChave("/v1/orders", chaveDeIdempotenciaMp("criar", c.referencia), {
       type: "point",
       external_reference: c.referencia,
@@ -427,7 +426,7 @@ export class ProvedorCartaoPresencialMercadoPago implements ProvedorCartaoPresen
       const codigo = ProvedorCartaoPresencialMercadoPago.codigo(r.corpo);
       // A recusa CERTA (a ordem não foi criada) fica registrada: sem ordem, a consulta diz "não conhece" (nula).
       if (ProvedorCartaoPresencialMercadoPago.recusaCerta(r.status, codigo))
-        await sql`INSERT INTO cartao_presencial_mp_envio (referencia, resultado, codigo) VALUES (${c.referencia}, 'recusado', ${codigo})`.execute(this.db);
+        await registrarEnvio(this.db, c.referencia, codigo);
       if (r.status === 409 && codigo === "already_queued_order_for_terminal") throw new TerminalOcupado();
       throw new ErroDoMercadoPago(r.status, codigo);
     }
