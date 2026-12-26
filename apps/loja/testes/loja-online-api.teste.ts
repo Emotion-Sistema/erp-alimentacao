@@ -6,12 +6,14 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
-import { provedorCartaoDoAmbiente, provedorPixDoAmbiente, salvarBairroDaLojaOnline, salvarCategoria, salvarConfigDaLojaOnline, salvarProduto, salvarTipoDeProducao, type Ator } from "@erp/dominio";
-import { atorDoCargo, bancoDaLoja, bancoDeTeste, dadosPessoaisNaResposta, naMesmaJanela, prepararDados } from "../../../packages/dominio/testes/apoio";
+import { ProvedorCartaoSimulado, ProvedorPixSimulado, provedorCartaoDoAmbiente, provedorPixDoAmbiente, salvarBairroDaLojaOnline, salvarCategoria, salvarConfigDaLojaOnline, salvarProduto, salvarTipoDeProducao, type Ator } from "@erp/dominio";
+import { atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoPapel, conferenciaDoWorker, dadosPessoaisNaResposta, naMesmaJanela, prepararDados } from "../../../packages/dominio/testes/apoio";
 import * as api from "../src/servidor/loja-online";
 
 let db: Banco;
 let lojaDb: Banco;
+/** O worker (papel erp_worker): quem confirma a conferência pedida pelo cartão e pelo "Simular pagamento" (Portão 3, M2). */
+let workerDb: Banco;
 let gerente: Ator;
 let produtoId: number;
 let bairroId: number;
@@ -24,6 +26,8 @@ beforeAll(async () => {
   // A loja roda no papel restrito dela (erp_loja, decisão 0059), com as permissões da implantação.
   lojaDb = await bancoDaLoja(db);
   api.usarBanco(() => lojaDb);
+  workerDb = await bancoDoPapel(db, "erp_worker");
+  api.usarConferencia(() => conferenciaDoWorker(workerDb, { pix: new ProvedorPixSimulado(workerDb), cartao: new ProvedorCartaoSimulado(workerDb) }));
   gerente = await atorDoCargo(db, "gerente_geral");
   const cat = (await salvarCategoria(db, gerente, { nome: `API da loja ${sufixo}` })).id;
   const tipo = (await salvarTipoDeProducao(db, gerente, { nome: `Chapa API loja ${sufixo}`, area: "cozinha" })).id;
@@ -33,6 +37,8 @@ beforeAll(async () => {
   await salvarConfigDaLojaOnline(db, gerente, { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, limitePorFaixa: null, faixaMinutos: 30, prazoExtraMin: 0 });
 });
 afterAll(async () => {
+  api.usarConferencia(null);
+  await workerDb.destroy();
   await lojaDb.destroy();
   await db.destroy();
 });
@@ -120,7 +126,7 @@ describe("pagamento online pela API (E27, decisão 0057)", () => {
       expect(r.status).toBe(409);
       expect(await r.json()).toEqual({ erro: "conflito", mensagem: "O pagamento online não está disponível agora." });
       const chave = (JSON.parse(corpo) as { chave: string }).chave;
-      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = ${chave}`.execute(db)).rows[0]!.n).toBe(0);
+      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = loja_chave_resumo(${chave})`.execute(db)).rows[0]!.n).toBe(0);
       // O log diz o motivo, sem dado pessoal (nem nome, nem telefone, nem IP).
       expect(erros.join("\n")).toMatch(/sem o IP de quem pede/);
       expect(erros.join("\n")).not.toMatch(/Cliente API|32999990000|203\.0\.113/);
@@ -153,7 +159,7 @@ describe("pagamento online pela API (E27, decisão 0057)", () => {
       expect(x.status).toBe(400);
       expect((await x.json()).mensagem).toMatch(/número do cartão nunca vem/);
       const chave = (JSON.parse(corpo) as { chave: string }).chave;
-      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = ${chave}`.execute(db)).rows[0]!.n).toBe(0);
+      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = loja_chave_resumo(${chave})`.execute(db)).rows[0]!.n).toBe(0);
       expect(erros.join("\n")).not.toMatch(/4111/);
     } finally {
       console.error = original;
@@ -187,7 +193,8 @@ describe("API pública da loja online", () => {
     expect(c.bairros.find((b: { id: number }) => b.id === bairroId)).toEqual({ id: bairroId, nome: `Bairro API ${sufixo}`, taxaCentavos: 650, minutosEntrega: 20 });
     for (const k of chavesDe(c)) expect(k).not.toMatch(/custo|estoque|saldo|porcoes|usuario|login|^por$|ultima|ficha|margem|tempoPreparo|unidade|^ip$/i);
     // Nome ou login de funcionário: valor por valor, não texto na resposta inteira (o cardápio traz nomes de outros arquivos).
-    expect(dadosPessoaisNaResposta(c, { iguais: [gerente.nome, gerente.login] })).toEqual([]);
+    // A versão da foto (de produtos com foto de outros arquivos) é um pedaço do sha256: às vezes tem 11 dígitos seguidos.
+    expect(dadosPessoaisNaResposta(c, { iguais: [gerente.nome, gerente.login], chavesDeHash: ["versao"] })).toEqual([]);
   });
 
   it("revisar: o servidor faz a conta (preço do delivery x 2 + taxa do bairro)", async () => {

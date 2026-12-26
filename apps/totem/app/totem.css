@@ -611,6 +611,112 @@ body {
   color: var(--apoio);
   font-size: 30px;
 }
+/* ===== Mesa (H90): "Em qual mesa você está?" e "Sua mesa: 12. Está certo?" ===== */
+.mesa-tela,
+.mesa-confirmar {
+  padding: 64px 64px 0;
+  gap: 36px;
+}
+.mesa-tela .titulo,
+.mesa-confirmar .titulo {
+  font-size: 84px;
+}
+.mesa-explica {
+  margin: 18px 0 0;
+  font-size: 32px;
+}
+.mesas {
+  list-style: none;
+  /* Respiro para a sombra dos botões não ficar cortada pela rolagem. */
+  margin: 0 -16px;
+  padding: 8px 16px 32px;
+  display: grid;
+  /* minmax(0, 1fr): todas as colunas do mesmo tamanho, mesmo com a palavra "Bancada". */
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 24px;
+  align-content: start;
+  min-height: 0;
+  overflow-y: auto;
+}
+.mesa-botao {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 32px;
+  border: 3px solid var(--borda-suave);
+  background: var(--cartao);
+  color: var(--texto);
+  box-shadow: 0 8px 24px var(--sombra-leve);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+.mesa-botao b {
+  font-family: var(--titulo);
+  font-size: 104px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.mesa-botao span {
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--apoio);
+}
+.mesa-botao:active {
+  border-color: var(--botao);
+  transform: scale(0.98);
+}
+.mesa-botao--escolhida {
+  border-color: var(--botao);
+  background: var(--escolhido-fundo);
+}
+.mesa-botao--bancada b {
+  font-size: 42px;
+}
+.mesa-grande--bancada b {
+  font-size: 120px;
+  padding: 20px 0 10px;
+}
+.mesa-grande {
+  align-self: center;
+  min-width: 420px;
+  padding: 28px 80px 36px;
+  border-radius: 40px;
+  background: var(--ouro);
+  color: var(--texto);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.mesa-grande span {
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+.mesa-grande b {
+  font-family: var(--titulo);
+  font-size: 220px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.mesa-grande small {
+  font-size: 32px;
+  font-weight: 700;
+}
+/* "Sim" e "Trocar mesa" do mesmo tamanho (como o "Não, obrigado" da H31). */
+.mesa-acoes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 28px;
+}
+.mesa-acoes .botao {
+  min-height: 140px;
+  font-size: 44px;
+}
+
 /* Conta do app (PR T3b): o cartão "Tem o app?", o QR que muda a cada uso e a conta conectada (só primeiro nome e pontos). */
 .app-cartao {
   display: grid;

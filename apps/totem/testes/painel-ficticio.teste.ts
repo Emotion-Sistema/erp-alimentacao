@@ -47,13 +47,54 @@ describe("painel de retirada (fonte fictícia)", () => {
     expect(senhas((await f.filaDoPainel(1)).prontos)).not.toContain("045");
   });
 
-  it("só senha, primeiro nome e hora do pronto: nenhum outro dado", async () => {
+  it("só senha, primeiro nome, hora do pronto e modo: nenhum outro dado", async () => {
     const f = criarFontePainelFicticia({ agora: relogio().agora, online: () => true, cheio: true });
     const fila = await f.filaDoPainel(1);
     expect(fila.preparando.length).toBeGreaterThan(12);
     for (const s of [...fila.preparando, ...fila.prontos]) {
-      expect(Object.keys(s).sort()).toEqual(["primeiroNome", "prontoEm", "senha"]);
+      expect(Object.keys(s).sort()).toEqual(["mesa", "modo", "origem", "primeiroNome", "prontoEm", "senha"]);
+      expect(["totem", "app"]).toContain(s.origem);
+      expect(["aqui", "levar"]).toContain(s.modo);
+      // Mesa só no Comer aqui.
+      if (s.modo === "levar") expect(s.mesa).toBeNull();
       if (s.primeiroNome) expect(s.primeiroNome).not.toMatch(/\s/);
+    }
+  });
+
+  it("mistura os dois modos (H3): Comer aqui e Levar, no roteiro e no painel cheio", async () => {
+    const r = relogio();
+    const f = criarFontePainelFicticia({ agora: r.agora, online: () => true });
+    r.andar(60);
+    const fila = await f.filaDoPainel(1);
+    const modo = Object.fromEntries([...fila.preparando, ...fila.prontos].map((s) => [s.senha, s.modo]));
+    expect(modo).toEqual({ "045": "aqui", "047": "aqui", "048": "levar", "049": "aqui", "050": "levar" });
+    const mesa = Object.fromEntries([...fila.preparando, ...fila.prontos].map((s) => [s.senha, s.mesa]));
+    expect(mesa).toEqual({ "045": 7, "047": 3, "048": null, "049": 10, "050": null });
+    const cheio = await criarFontePainelFicticia({ agora: relogio().agora, online: () => true, cheio: true }).filaDoPainel(1);
+    expect(new Set(cheio.prontos.map((s) => s.modo))).toEqual(new Set(["aqui", "levar"]));
+    // H97: a bancada aparece no painel cheio.
+    expect(cheio.prontos.some((s) => s.mesa === "bancada")).toBe(true);
+  });
+
+  it("H96: pedidos do app (048 e 050) misturados com os do totem, nas duas colunas", async () => {
+    const r = relogio();
+    const f = criarFontePainelFicticia({ agora: r.agora, online: () => true });
+    r.andar(60);
+    const fila = await f.filaDoPainel(1);
+    const origem = Object.fromEntries([...fila.preparando, ...fila.prontos].map((s) => [s.senha, s.origem]));
+    expect(origem).toEqual({ "045": "totem", "047": "totem", "048": "app", "049": "totem", "050": "app" });
+    expect(fila.prontos.some((s) => s.origem === "app")).toBe(true);
+    expect(fila.preparando.some((s) => s.origem === "app")).toBe(true);
+    const cheio = await criarFontePainelFicticia({ agora: relogio().agora, online: () => true, cheio: true }).filaDoPainel(1);
+    expect(cheio.prontos.some((s) => s.origem === "app")).toBe(true);
+    expect(cheio.preparando.some((s) => s.origem === "app")).toBe(true);
+  });
+
+  it("?senhas=N: N prontas e N em preparo, todas dentro do tempo do Pronto", async () => {
+    for (const n of [1, 6, 20, 40, 80]) {
+      const fila = await criarFontePainelFicticia({ agora: relogio().agora, online: () => true, quantidade: n }).filaDoPainel(1);
+      expect(fila.prontos).toHaveLength(n);
+      expect(fila.preparando).toHaveLength(n);
     }
   });
 
@@ -67,8 +108,20 @@ describe("painel de retirada (fonte fictícia)", () => {
   });
 
   it("lê as opções de revisão do endereço", () => {
-    expect(opcoesDoPainelPeloEndereco("?simular=semrede,cheio&etapa=pronto")).toEqual({ semRede: true, cheio: true, etapa: "pronto" });
-    expect(opcoesDoPainelPeloEndereco("?etapa=qualquer")).toEqual({ semRede: false, cheio: false, etapa: null });
+    expect(opcoesDoPainelPeloEndereco("?simular=semrede,cheio&etapa=pronto&modo=levar&mesa=12&senhas=40")).toEqual({
+      semRede: true,
+      cheio: true,
+      etapa: "pronto",
+      modo: "levar",
+      mesa: 12,
+      quantidade: 40,
+    });
+    expect(opcoesDoPainelPeloEndereco("?etapa=qualquer&modo=balcao&mesa=abc&senhas=0")).toEqual({ semRede: false, cheio: false, etapa: null, modo: null, mesa: null, quantidade: null });
+    expect(opcoesDoPainelPeloEndereco("?senhas=201").quantidade).toBeNull();
+    expect(opcoesDoPainelPeloEndereco("?mesa=nenhuma").mesa).toBe("nenhuma");
+    expect(opcoesDoPainelPeloEndereco("?mesa=bancada").mesa).toBe("bancada");
+    expect(opcoesDoPainelPeloEndereco("?mesa=0").mesa).toBeNull();
+    expect(opcoesDoPainelPeloEndereco("?mesa=1000").mesa).toBeNull();
   });
 });
 
@@ -97,7 +150,17 @@ describe("acompanhe pelo celular (fonte fictícia)", () => {
     const a = await f.acompanharPedido(CODIGO);
     const b = await criarFontePainelFicticia({ online: () => true }).acompanharPedido(CODIGO);
     expect(a.encontrado && b.encontrado && a.senha === b.senha).toBe(true);
-    expect(Object.keys(a).sort()).toEqual(["encontrado", "etapa", "lidoEm", "previsao", "retirado", "senha"]);
+    expect(Object.keys(a).sort()).toEqual(["encontrado", "etapa", "lidoEm", "mesa", "modo", "previsao", "retirado", "senha"]);
+  });
+
+  it("o modo e a mesa saem do código (o de exemplo é Comer aqui, mesa 5); ?modo= e ?mesa= fixam", async () => {
+    const f = criarFontePainelFicticia({ online: () => true });
+    expect(await f.acompanharPedido(CODIGO)).toMatchObject({ modo: "aqui", mesa: 5 });
+    expect(await f.acompanharPedido(CODIGO)).toMatchObject({ modo: "aqui", mesa: 5 });
+    expect(await criarFontePainelFicticia({ online: () => true, modo: "levar", mesa: 12 }).acompanharPedido(CODIGO)).toMatchObject({ modo: "levar", mesa: null });
+    expect(await criarFontePainelFicticia({ online: () => true, mesa: 12 }).acompanharPedido(CODIGO)).toMatchObject({ modo: "aqui", mesa: 12 });
+    expect(await criarFontePainelFicticia({ online: () => true, mesa: "nenhuma" }).acompanharPedido(CODIGO)).toMatchObject({ modo: "aqui", mesa: null });
+    expect(await criarFontePainelFicticia({ online: () => true, mesa: "bancada" }).acompanharPedido(CODIGO)).toMatchObject({ modo: "aqui", mesa: "bancada" });
   });
 
   it("etapa parada para revisar a tela", async () => {

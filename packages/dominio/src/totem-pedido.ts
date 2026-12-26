@@ -32,7 +32,7 @@ import { previsaoParaOCliente } from "./loja-acompanhar-comum";
 import { alergenicosNoCardapio, FORA_DO_CARDAPIO } from "./loja-online";
 import { CONFIG_PADRAO_DA_LOJA_ONLINE, LINHAS_NO_CARRINHO, type ItemRevisado } from "./loja-online-comum";
 import { esquemaItem, textoOpcional, validar } from "./loja-online-esquemas";
-import { atorDoTotemTecnico, encerrarSemPagamento, FOLGA_DA_RESERVA_MINUTOS } from "./loja-pagamento";
+import { atorDoTotemTecnico, encerrarSemPagamento, FOLGA_DA_RESERVA_MINUTOS, resumoDaChaveDoCarrinho } from "./loja-pagamento";
 import { PIX_NAO_GERADO } from "./loja-pagamento-comum";
 import { inserirItem, reservarRodadaNaTrx, travarPedido } from "./pedidos";
 import { textoDaSenha } from "./pedidos-comum";
@@ -304,14 +304,17 @@ export async function pagarNoTotem(
   opcoes: { esperaDoProvedorMs?: number } = {},
 ): Promise<CobrancaDoTotem> {
   const d = validar(esquemaPagar, dados);
+  const chaveNoBanco = resumoDaChaveDoCarrinho(d.chave);
   if (!pix) throw new ErroDeRegra("conflito", PIX_DO_TOTEM_INDISPONIVEL);
   const ator = await atorDoTotemTecnico(db, totem.unidadeId);
   type Criado = { repetido: number } | { pagamentoId: number; pedidoId: number; valorCentavos: number };
   const criado = await db.transaction().execute(async (trx): Promise<Criado> => {
-    // 1. A chave do carrinho: a mesma chave, no mesmo totem, devolve a mesma cobrança.
-    await sql`SELECT pg_advisory_xact_lock(hashtext(${`loja_pedido:${d.chave}`}))`.execute(trx);
+    // 1. A chave do carrinho: a mesma chave, no mesmo totem, devolve a mesma cobrança. No banco fica só o RESUMO da chave
+    // (Portão 3, M5, migração 0132), como no pedido online; a trava também é pelo resumo (a mesma do "Pagar" da loja).
+    await sql`SELECT pg_advisory_xact_lock(hashtext(${`loja_pedido:${chaveNoBanco}`}))`.execute(trx);
     // Pela função do banco: o papel do totem não lê as chaves dos pedidos (as do online são o segredo do carrinho do cliente).
-    const ja = (await sql<{ totem_id: number | null; pagamento: number | null }>`SELECT totem_id, pagamento FROM totem_chave_usada(${d.chave})`.execute(trx)).rows[0];
+    // A função compara com loja_pedido.chave: recebe o resumo pronto.
+    const ja = (await sql<{ totem_id: number | null; pagamento: number | null }>`SELECT totem_id, pagamento FROM totem_chave_usada(${chaveNoBanco})`.execute(trx)).rows[0];
     if (ja) {
       if (ja.totem_id !== totem.id || ja.pagamento === null) throw new ErroDeRegra("conflito", "Este pedido já foi feito. Recomece o pedido.");
       return { repetido: ja.pagamento };
@@ -356,7 +359,7 @@ export async function pagarNoTotem(
     const lojaPedidoId = (
       await sql<{ id: number }>`
         INSERT INTO loja_pedido (pedido_id, chave, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, total_centavos, ponto_de_venda, totem_id)
-        VALUES (${pedidoId}, ${d.chave}, 'retirada', ${rev.totalCentavos}, 0, 0, ${rev.totalCentavos}, 'totem', ${totem.id}) RETURNING id`.execute(trx)
+        VALUES (${pedidoId}, ${chaveNoBanco}, 'retirada', ${rev.totalCentavos}, 0, 0, ${rev.totalCentavos}, 'totem', ${totem.id}) RETURNING id`.execute(trx)
     ).rows[0]!.id;
     const pagamentoId = (
       await sql<{ id: number }>`INSERT INTO loja_pagamento (loja_pedido_id, forma, provedor, valor_centavos) VALUES (${lojaPedidoId}, 'pix', ${pix.nome}, ${rev.totalCentavos}) RETURNING id`.execute(trx)

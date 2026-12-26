@@ -311,7 +311,10 @@ export const TABELAS_DA_LOJA = {
     // motoboy nem o Pago do caixa.
     "loja_pedido_na_entrega",
     "pedido_conta_evento", "pedido_desconto", "pedido_fim", "pedido_item_consumo", "pedido_pagamento",
-    "pedido_pagamento_estorno", "pix_aviso", "pix_simulador_pagamento", "producao_ticket", "producao_ticket_item",
+    // O registro dos avisos de pagamento (pix_aviso) NÃO (Portão 3, M2): a loja não trata aviso nem confirma pagamento (quem
+    // confirma é o worker ou a rota do aviso na gestão). Com a inserção, a loja gravaria um "já tratado" falso para o
+    // identificador de um pagamento de verdade, e o aviso verdadeiro viraria "repetido".
+    "pedido_pagamento_estorno", "pix_simulador_pagamento", "producao_ticket", "producao_ticket_item",
     // Para quem é cada item quando a conta tem alergia (migração 0102, H32 e H34): gravado no "Pagar" (só de inserção) e lido
     // só na cópia dos dados da própria conta (H24).
     "pedido_item_para_quem",

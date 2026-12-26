@@ -18,6 +18,8 @@ import {
   abrirRetiradas,
   apagarContaDoCliente,
   CARRINHO_JA_VIROU_PEDIDO,
+  PAGAR_REPETIDO_DIFERENTE,
+  resumoDaChaveDoCarrinho,
   MOTIVO_CARRINHO_ENCERRADO,
   CARTAO_NAO_CONFIRMADO,
   conferirPagamentosOnline,
@@ -67,10 +69,12 @@ import {
   type ProvedorPix,
 } from "../src/index";
 import { entrarNaEstacao } from "../src/estacao";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados, TODA_A_FILA } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, conferenciaDoWorker, bancoDeTeste, prepararDados, TODA_A_FILA } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
+/** O worker (papel erp_worker) na conferência pedida pelo "Simular pagamento" (Portão 3, M2). */
+let conferente: Banco;
 let gerente: Ator;
 let atendente: Ator;
 let caixa: Ator;
@@ -107,6 +111,7 @@ beforeAll(async () => {
   await prepararDados(db);
   await abrirSempre(db);
   loja = await bancoDaLoja(db);
+  conferente = await bancoDoPapel(db, "erp_worker");
   gerente = await atorDoCargo(db, "gerente_geral");
   atendente = await atorDoCargo(db, "atendente");
   caixa = await atorDoCargo(db, "caixa");
@@ -145,6 +150,7 @@ afterAll(async () => {
   await abrirSempre(db);
   await revogarEstacao(db, gerente, cozinha.id);
   await loja.destroy();
+  await conferente.destroy();
   await db.destroy();
 });
 
@@ -172,12 +178,14 @@ async function pagar(o: { receber: "entrega" | "retirada"; itens?: Itens; contaI
   };
   const rev = await revisarPedidoOnline(loja, corpo, { contaId: o.contaId ?? null, pagamentoNoAmbiente: true, simulacao: true });
   expect(rev.impedimentos).toEqual([]);
-  const r = await pagarPedidoOnline(loja, { ...corpo, forma: "pix", totalVistoCentavos: rev.totalCentavos }, { contaId: o.contaId ?? null }, pix);
-  const pedidoId = (await sql<{ pedido_id: number }>`SELECT pedido_id FROM loja_pedido WHERE chave = ${corpo.chave}`.execute(db)).rows[0]!.pedido_id;
-  return { segredo: r.acompanhar, pedidoId, chave: corpo.chave };
+  const pedido = { ...corpo, forma: "pix", totalVistoCentavos: rev.totalCentavos };
+  const r = await pagarPedidoOnline(loja, pedido, { contaId: o.contaId ?? null }, pix);
+  const pedidoId = (await sql<{ pedido_id: number }>`SELECT pedido_id FROM loja_pedido WHERE chave = loja_chave_resumo(${corpo.chave})`.execute(db)).rows[0]!.pedido_id;
+  // O corpo inteiro do "Pagar": o "Pagar" repetido só vale com o MESMO corpo (Portão 3, M5).
+  return { segredo: r.acompanhar, pedidoId, chave: corpo.chave, corpo: pedido };
 }
 /** O banco (simulado) confirma: o pedido vai para a cozinha. */
-const confirmar = (segredo: string) => simularPagamentoOnline(loja, segredo, pix, null, DURANTE);
+const confirmar = (segredo: string) => simularPagamentoOnline(loja, segredo, pix, null, DURANTE, null, { conferencia: conferenciaDoWorker(conferente, { pix: new ProvedorPixSimulado(conferente) }) });
 async function pagarEConfirmar(o: Parameters<typeof pagar>[0]) {
   const p = await pagar(o);
   await confirmar(p.segredo);
@@ -367,7 +375,7 @@ describe("o link de acompanhamento (E28, decisão 0068)", () => {
     expect(await ver(p.segredo, daqui(7 * 24 + 1))).toBeNull();
     // A loja pausou no meio do pagamento: pagou e não deu para fazer, o dinheiro volta sozinho.
     const d = await pagar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1 }] });
-    const txid = (await sql<{ txid: string }>`SELECT lp.txid FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id WHERE o.chave = ${d.chave}`.execute(db)).rows[0]!.txid;
+    const txid = (await sql<{ txid: string }>`SELECT lp.txid FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id WHERE o.chave = loja_chave_resumo(${d.chave})`.execute(db)).rows[0]!.txid;
     await pausarVenda(db, gerente, { canal: "delivery", minutos: 30, motivo: "Teste do acompanhamento" });
     try {
       const { aviso } = await pix.pagar(txid);
@@ -447,14 +455,14 @@ describe("o link de acompanhamento (E28, decisão 0068)", () => {
 
   it("'Pagar' repetido com a chave de um carrinho cujo pedido já terminou (link vencido): resposta útil, sem link novo gravado, sem 500", async () => {
     const linksDe = async (chave: string) =>
-      (await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido_link l JOIN loja_pedido o ON o.id = l.loja_pedido_id WHERE o.chave = ${chave}`.execute(db)).rows[0]!.n;
+      (await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido_link l JOIN loja_pedido o ON o.id = l.loja_pedido_id WHERE o.chave = loja_chave_resumo(${chave})`.execute(db)).rows[0]!.n;
     const repetir = (chave: string, contaId: number | null = null) =>
       pagarPedidoOnline(loja, { chave, receber: "retirada", itens: [{ produtoId: burger, quantidade: 1 }], cliente: { nome: "Igor", telefone: telefone() }, forma: "pix", totalVistoCentavos: 2500 }, { contaId }, pix);
     // 1. Um pedido de 8 dias atrás (passou do teto de 7 dias). Só no banco de teste: a data recua sem os gatilhos.
     const velho = await pagarEConfirmar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1 }] });
     await db.transaction().execute(async (trx) => {
       await sql`SET LOCAL session_replication_role = replica`.execute(trx);
-      await sql`UPDATE loja_pedido SET criado_em = criado_em - interval '8 days' WHERE chave = ${velho.chave}`.execute(trx);
+      await sql`UPDATE loja_pedido SET criado_em = criado_em - interval '8 days' WHERE chave = loja_chave_resumo(${velho.chave})`.execute(trx);
     });
     expect(await ver(velho.segredo)).toBeNull();
     const antes = await linksDe(velho.chave);
@@ -468,11 +476,17 @@ describe("o link de acompanhamento (E28, decisão 0068)", () => {
     const antes2 = await linksDe(daConta.chave);
     expect((await erroDe(repetir(daConta.chave))).message).toBe(CARRINHO_JA_VIROU_PEDIDO);
     expect(await linksDe(daConta.chave)).toBe(antes2);
-    // 3. Com o link valendo, repetir continua devolvendo o MESMO pedido com um link novo (clique duplo, recarregar).
+    // 3. Com o link valendo, repetir o MESMO corpo continua devolvendo o MESMO pedido com um link novo (clique duplo,
+    // recarregar).
     const vale = await pagarEConfirmar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1 }] });
-    const r = await repetir(vale.chave);
+    const r = await pagarPedidoOnline(loja, vale.corpo, { contaId: null }, pix);
     expect(r.acompanhar).not.toBe(vale.segredo);
     expect((await ver(r.acompanhar))?.situacao).toBe("pago");
+    // 4. Só a chave, com outro corpo (outro nome e telefone; Portão 3, M5): 409 sem nenhum dado e sem link novo.
+    const antes3 = await linksDe(vale.chave);
+    const outro = await erroDe(repetir(vale.chave));
+    expect([outro.codigo, outro.message, outro.dados]).toEqual(["conflito", PAGAR_REPETIDO_DIFERENTE, undefined]);
+    expect(await linksDe(vale.chave)).toBe(antes3);
   });
 
   it("pedido NOVO cuja conta é apagada no mesmo instante: o 'Pagar' devolve o Pix mesmo assim (nunca 'carrinho encerrado', que trocaria a chave)", async () => {
@@ -524,7 +538,7 @@ describe("o link de acompanhamento (E28, decisão 0068)", () => {
     const erros = console.error;
     console.error = () => undefined;
     try {
-      expect((await erroDe(pagarPedidoOnline(loja, corpo, { contaId: null, env: DURANTE }, pix, semResposta))).message).toBe(CARTAO_NAO_CONFIRMADO);
+      expect((await erroDe(pagarPedidoOnline(loja, corpo, { contaId: null, env: DURANTE, conferencia: conferenciaDoWorker(conferente, { pix, cartao: semResposta }) }, pix, semResposta))).message).toBe(CARTAO_NAO_CONFIRMADO);
     } finally {
       console.error = erros;
     }
@@ -575,7 +589,7 @@ describe("a conta do cliente e a exclusão a pedido (LGPD)", () => {
     expect(acompanhar).not.toBe(p.segredo);
     expect((await ver(acompanhar))?.acompanhamento?.etapa).toBe("recebido");
     // Outra conta, o pedido do convidado, um número inventado, sem sessão: nada.
-    const refConvidado = (await sql<{ id: number }>`SELECT id FROM loja_pedido WHERE chave = ${convidado.chave}`.execute(db)).rows[0]!.id;
+    const refConvidado = (await sql<{ id: number }>`SELECT id FROM loja_pedido WHERE chave = loja_chave_resumo(${convidado.chave})`.execute(db)).rows[0]!.id;
     expect((await erroDe(linkDoPedidoDaConta(loja, outra.segredo, { ref: meu.ref }))).codigo).toBe("nao_encontrado");
     expect((await erroDe(linkDoPedidoDaConta(loja, eu.segredo, { ref: refConvidado }))).codigo).toBe("nao_encontrado");
     expect((await erroDe(linkDoPedidoDaConta(loja, eu.segredo, { ref: 2_000_000_000 }))).codigo).toBe("nao_encontrado");
@@ -585,6 +599,45 @@ describe("a conta do cliente e a exclusão a pedido (LGPD)", () => {
     for (let i = 2; i < LINKS_POR_PEDIDO; i++) await linkDoPedidoDaConta(loja, eu.segredo, { ref: meu.ref });
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido_link WHERE loja_pedido_id = ${meu.ref}`.execute(db)).rows[0]!.n).toBe(LINKS_POR_PEDIDO);
     expect((await erroDe(linkDoPedidoDaConta(loja, eu.segredo, { ref: meu.ref }))).codigo).toBe("conflito");
+  });
+
+  it("corrida: o 'Pagar' repetido e o 'Acompanhar' da conta ao mesmo tempo, com 19 links: a mesma trava, nunca passam do teto de 20", async () => {
+    const eu = await novaConta();
+    const p = await pagar({ receber: "retirada", contaId: eu.contaId });
+    const [meu] = await pedidosDaConta(loja, eu.contaId);
+    const links = async () => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido_link WHERE loja_pedido_id = ${meu!.ref}`.execute(db)).rows[0]!.n;
+    for (let i = 1; i < LINKS_POR_PEDIDO - 1; i++) await linkDoPedidoDaConta(loja, eu.segredo, { ref: meu!.ref });
+    expect(await links()).toBe(LINKS_POR_PEDIDO - 1);
+    // Os links "antigos" (só no banco de teste): o teto do "Pagar" repetido por janela não entra nesta corrida.
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`UPDATE loja_pedido_link SET criado_em = criado_em - interval '1 hour' WHERE loja_pedido_id = ${meu!.ref}`.execute(trx);
+    });
+    // Outra conexão segura a trava do pedido (o resumo da chave, a que o "Acompanhar" usa): os dois têm de esperar por ela.
+    let soltar = () => undefined as void;
+    const solta = new Promise<void>((ok) => (soltar = ok));
+    let segurando = () => undefined as void;
+    const segura = new Promise<void>((ok) => (segurando = ok));
+    const trava = db.transaction().execute(async (trx) => {
+      await sql`SELECT pg_advisory_xact_lock(hashtext(${`loja_pedido:${resumoDaChaveDoCarrinho(p.chave)}`}))`.execute(trx);
+      segurando();
+      await solta;
+    });
+    await segura;
+    let terminou = 0;
+    const corrida = [
+      pagarPedidoOnline(loja, p.corpo, { contaId: eu.contaId }, pix).finally(() => terminou++),
+      linkDoPedidoDaConta(loja, eu.segredo, { ref: meu!.ref }).finally(() => terminou++),
+    ].map((x) => x.then(() => "ok" as const, (e: unknown) => (e instanceof ErroDeRegra ? e.codigo : e)));
+    await new Promise((ok) => setTimeout(ok, 700));
+    // Nenhum dos dois passou com a trava segura (antes, o "Pagar" travava pela chave em texto e passava).
+    expect(terminou).toBe(0);
+    expect(await links()).toBe(LINKS_POR_PEDIDO - 1);
+    soltar();
+    await trava;
+    const r = await Promise.all(corrida);
+    expect([...r].sort()).toEqual(["conflito", "ok"]);
+    expect(await links()).toBe(LINKS_POR_PEDIDO);
   });
 
   it("pedido feito COM conta: rua, número e complemento só para a conta dona; só o link (sem sessão, ou outra conta): o bairro; pedido de convidado: o endereço para quem tem o link", async () => {
@@ -604,12 +657,14 @@ describe("a conta do cliente e a exclusão a pedido (LGPD)", () => {
       expect([...chavesDe(x)].sort().filter((k) => !CHAVES_PERMITIDAS.includes(k))).toEqual([]);
       for (const proibido of [ENDERECO.rua, ENDERECO.complemento, ENDERECO.referencia, ENDERECO.cep]) expect(JSON.stringify(x), proibido).not.toContain(proibido);
     }
-    // O "Pagar" repetido com a chave do pedido: com a conta dona, o endereço; sem ela, o bairro.
-    const corpo = { chave: p.chave, receber: "entrega", bairroId, endereco: ENDERECO, itens: [{ produtoId: burger, quantidade: 2 }], cliente: { nome: "Ana Maria Souza", telefone: telefone() } };
-    const repetir = async (contaId: number | null) =>
-      (await pagarPedidoOnline(loja, { ...corpo, forma: "pix", totalVistoCentavos: (await revisarPedidoOnline(loja, corpo, { contaId, pagamentoNoAmbiente: true, simulacao: true })).totalCentavos }, { contaId }, pix)).pedido.endereco;
+    // O "Pagar" repetido com a chave e o MESMO corpo: com a conta dona, o endereço. Sem ela (outra conta ou ninguém logado),
+    // a mesma chave e o mesmo corpo não bastam (Portão 3, M5): 409 sem nenhum dado.
+    const repetir = async (contaId: number | null) => (await pagarPedidoOnline(loja, p.corpo, { contaId }, pix)).pedido.endereco;
     expect(await repetir(dona.contaId)).toEqual(completo);
-    expect(await repetir(null)).toBeNull();
+    for (const quem of [null, outra.contaId]) {
+      const e = await erroDe(repetir(quem));
+      expect([e.codigo, e.message, e.dados]).toEqual(["conflito", PAGAR_REPETIDO_DIFERENTE, undefined]);
+    }
     // A conta saiu do aparelho (sessão encerrada): o cookie dela não vale mais, então a loja lê sem conta: só o bairro.
     // (A rota pega a conta pela sessão: `contaDaSessao` de uma sessão encerrada é nula; conferido na API.)
     // Pedido de convidado: o endereço continua para quem tem o link (sem sessão e com qualquer conta).
@@ -643,7 +698,7 @@ describe("o papel da loja (erp_loja) no acompanhamento", () => {
     await expect(sql`UPDATE loja_pedido_link SET criado_em = now() WHERE false`.execute(loja)).rejects.toThrow(/permission denied|permissão negada/);
     // O banco guarda 32 bytes de resumo; o código (43 letras) não aparece em tabela nenhuma.
     const p = await pagar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1 }] });
-    const linhas = (await sql<{ resumo: Buffer }>`SELECT l.resumo FROM loja_pedido_link l JOIN loja_pedido o ON o.id = l.loja_pedido_id WHERE o.chave = ${p.chave}`.execute(db)).rows;
+    const linhas = (await sql<{ resumo: Buffer }>`SELECT l.resumo FROM loja_pedido_link l JOIN loja_pedido o ON o.id = l.loja_pedido_id WHERE o.chave = loja_chave_resumo(${p.chave})`.execute(db)).rows;
     expect(linhas).toHaveLength(1);
     expect(linhas[0]!.resumo.length).toBe(32);
     expect(linhas[0]!.resumo.toString("base64url")).not.toBe(p.segredo);
