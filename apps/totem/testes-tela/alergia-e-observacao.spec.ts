@@ -33,7 +33,9 @@ test("fonte real: a tela para de aceitar em 140 letras, avisa, e as 140 chegam i
   await expect(page.getByRole("status").filter({ hasText: "138 de 140 letras" })).toBeVisible();
   await digitar(page, "B", 5);
   await expect(page.getByRole("status").filter({ hasText: "Não cabe mais: 140 letras" })).toBeVisible();
-  // O texto e o teclado cabem na tela.
+  // O texto inteiro e o teclado cabem na tela.
+  const campo = page.locator(".campo-grande");
+  expect(await campo.evaluate((e) => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight)).toBe(true);
   await expect(page.getByRole("button", { name: "Salvar" })).toBeInViewport({ ratio: 1 });
   if (process.env.FOTOS_TOTEM) await page.screenshot({ path: `${process.env.FOTOS_TOTEM}/observacao-cheia.png` });
   await page.getByRole("button", { name: "Salvar" }).click();
