@@ -23,6 +23,7 @@ import {
   type PresenteDeDesconto,
   type PresenteDeDescontoNaConta,
 } from "./clube-presentes-comum";
+import { FUSO_DA_LOJA } from "./fuso-da-loja";
 import type { FormaDeReceber } from "./loja-online-comum";
 import { exigir, type Ator } from "./sessao";
 
@@ -44,7 +45,7 @@ async function presentesQueValem(db: Banco, ids?: number[]): Promise<LinhaDoPres
   return (
     await sql<LinhaDoPresente>`
       SELECT x.id, x.nome, x.alvo, x.produto_id, x.categoria_id, x.percentual_pb,
-        to_char((x.vale_ate - interval '1 microsecond') AT TIME ZONE coalesce((SELECT fuso_horario FROM unidade ORDER BY id LIMIT 1), 'America/Sao_Paulo'), 'YYYY-MM-DD') AS vale_ate_dia,
+        to_char((x.vale_ate - interval '1 microsecond') AT TIME ZONE ${FUSO_DA_LOJA}, 'YYYY-MM-DD') AS vale_ate_dia,
         coalesce(p.nome, c.nome) AS nome_do_alvo
       FROM clube_presente_desconto x
       LEFT JOIN produto p ON p.id = x.produto_id
@@ -241,7 +242,7 @@ export async function presentesDeDescontoNaGestao(db: Banco): Promise<PresenteDe
       usos: number;
     }>`
       SELECT x.id, x.nome, x.alvo, x.produto_id, x.categoria_id, x.percentual_pb, x.vale_ate,
-        to_char((x.vale_ate - interval '1 microsecond') AT TIME ZONE coalesce((SELECT fuso_horario FROM unidade ORDER BY id LIMIT 1), 'America/Sao_Paulo'), 'YYYY-MM-DD') AS vale_ate_dia,
+        to_char((x.vale_ate - interval '1 microsecond') AT TIME ZONE ${FUSO_DA_LOJA}, 'YYYY-MM-DD') AS vale_ate_dia,
         x.criado_em, uc.nome AS criado_por, f.em AS fim_em, uf.nome AS fim_por, f.motivo, coalesce(p.nome, c.nome) AS nome_do_alvo,
         (SELECT count(*)::int FROM clube_presente_uso u WHERE u.presente_id = x.id AND u.desfeito_em IS NULL) AS usos
       FROM clube_presente_desconto x

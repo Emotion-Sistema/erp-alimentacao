@@ -15,8 +15,8 @@ import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { criarAlerta } from "./avisos";
-import { decidirConferencia, dinheiroEsperado, registrarConferido } from "./caixa";
-import { caixaCego, CEGO_SO_PELO_SEGUINTE, leitorDoCaixa, paraQuemNaoVeTudo, paraQuemVeTudo, type LeitorDoCaixa } from "./caixa-cego";
+import { configDaUnidade, decidirConferencia, dinheiroEsperado, registrarConferido } from "./caixa";
+import { caixaCego, CEGO_SO_PELO_SEGUINTE, leitorDoCaixa, PARA_A_GERENCIA, paraQuemNaoVeTudo, paraQuemVeTudo, type LeitorDoCaixa } from "./caixa-cego";
 import { DINHEIRO, MAX_POR_CEDULA, MOTIVO_DO_CAIXA_CEGO, NOME_DA_FORMA, reais, somarContagem, type MotivoDoCaixaCego, type CaixaAberto, type EnvelopeDoCofre, type ResumoDoDia, type RecontagemDoEnvelope, type ResultadoDaSurpresa } from "./caixa-comum";
 import type { FechamentoNaLista, FormaDePagamento, RelatorioDoFechamento, SituacaoDoFechamento, TotalPorForma } from "./caixa-comum";
 import { ErroDeRegra } from "./erros";
@@ -569,7 +569,7 @@ export async function recontarEnvelope(db: Banco, ator: Ator | null, dados: unkn
     if (diferenca !== 0)
       await criarAlerta(trx, {
         unidadeId: quem.unidadeId,
-        paraCargos: ["gerente_geral", "gerente", "dono", "administrador"],
+        paraCargos: PARA_A_GERENCIA,
         tipo: "caixa.envelope",
         prioridade: "urgente",
         texto: d.encontrado
@@ -634,9 +634,6 @@ const esquemaSurpresa = z
   })
   .strict();
 
-const tolerancia = async (db: Banco, unidadeId: number) =>
-  (await sql<{ t: number }>`SELECT coalesce((SELECT tolerancia_centavos FROM caixa_config WHERE unidade_id = ${unidadeId} ORDER BY id DESC LIMIT 1), 200) AS t`.execute(db)).rows[0]!.t;
-
 /**
  * Conferência surpresa (RC-13, sugestão 5): o gerente conta a gaveta de um caixa aberto. O sistema compara com
  * o esperado do instante em que a contagem foi aberta (gravado pelo servidor), com a sessão travada, e mostra a
@@ -664,7 +661,7 @@ export async function contagemSurpresa(db: Banco, ator: Ator | null, dados: unkn
       await sql<{ contado: number; esperado: number; diferenca: number }>`
         SELECT contado_centavos AS contado, esperado_centavos AS esperado, diferenca_centavos AS diferenca FROM caixa_contagem_surpresa WHERE inicio_id = ${d.inicioId}`.execute(trx)
     ).rows[0];
-    const t = await tolerancia(trx, quem.unidadeId);
+    const t = (await configDaUnidade(trx, quem.unidadeId)).toleranciaCentavos;
     if (ja) return { sessaoId: ini.sessao_id, contadoCentavos: ja.contado, esperadoCentavos: ja.esperado, diferencaCentavos: ja.diferenca, toleranciaCentavos: t };
     if (ini.vencido) throw new ErroDeRegra("dados_invalidos", `A contagem ficou aberta mais de ${MINUTOS_DA_SURPRESA} minutos. Feche e comece de novo.`);
     // O esperado do instante em que a contagem foi aberta: o que o caixa recebeu ou devolveu depois não entra.
@@ -798,7 +795,7 @@ export async function enviarResumosDoDia(db: Banco): Promise<number> {
       const v = await sql`INSERT INTO caixa_vigia_alerta (tipo, chave) VALUES ('resumo_do_dia', ${`${unidade_id}:${dia}`}) ON CONFLICT DO NOTHING RETURNING tipo`.execute(trx);
       if (!v.rows.length) return false;
       const alerta = { unidadeId: unidade_id, tipo: "caixa.resumo_do_dia", prioridade: "informativo" as const, dados: { dia } };
-      if (completo === semEspecie) await criarAlerta(trx, { ...alerta, paraCargos: ["gerente_geral", "gerente", "dono", "administrador"], texto: completo });
+      if (completo === semEspecie) await criarAlerta(trx, { ...alerta, paraCargos: PARA_A_GERENCIA, texto: completo });
       else {
         await criarAlerta(trx, { ...alerta, paraCargos: paraQuemVeTudo, texto: completo });
         await criarAlerta(trx, { ...alerta, paraCargos: paraQuemNaoVeTudo, texto: semEspecie });

@@ -21,7 +21,7 @@ import { randomBytes, randomInt, scrypt } from "node:crypto";
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
-import { pagouAMais, reais, type ContaNoCaixa } from "./caixa-comum";
+import { pagouAMais, parteEmCentavos, reais, type ContaNoCaixa } from "./caixa-comum";
 import { calcularConta, semPagamentoNaFatura, travar } from "./caixa-conta";
 import { vigiarDescontoOuEstorno } from "./caixa-vigia";
 import {
@@ -809,7 +809,7 @@ export async function aplicarConvenio(db: Banco, ator: Ator | null, dados: unkno
     if (c.desconto && c.desconto.centavos >= desconto && !(regras.quemPaga === "empresa" && soOClubeDaMesa))
       throw new ErroDeRegra("conflito", `O desconto que já está na conta (${reais(c.desconto.centavos)}) é maior ou igual ao do convênio (${reais(desconto)}): vale o maior, fica o atual.`);
     const base = c.itensCentavos - desconto;
-    if (base + Math.floor((base * c.servicoPorcento + 50) / 100) < c.pagoCentavos)
+    if (base + parteEmCentavos(base, c.servicoPorcento) < c.pagoCentavos)
       throw new ErroDeRegra("conflito", `Já foram pagos ${reais(c.pagoCentavos)}: o total não pode ficar abaixo disso. Estorne um pagamento antes.`);
     // Limite por pessoa: uma aplicação por vez para a mesma pessoa (trava), lendo o que já foi usado depois da trava.
     if (regras.limite) {

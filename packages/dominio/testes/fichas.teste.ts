@@ -100,6 +100,12 @@ describe("conta exata (sem banco)", () => {
     expect(Fracao.decimal("0,5").vezes(Fracao.decimal("3")).texto()).toBe("1.5");
     expect(Fracao.inteiro(1).dividido(Fracao.inteiro(3)).texto(4)).toBe("0.3333");
     expect(Fracao.inteiro(2).dividido(Fracao.inteiro(3)).texto(4)).toBe("0.6667");
+    // O texto "n/d" gravado no consumo volta a ser a mesma fração, sem arredondar; decimal também serve.
+    expect(Fracao.deTexto("1/3")).toEqual(new Fracao(1n, 3n));
+    expect(Fracao.deTexto("-150/4")).toEqual(new Fracao(-75n, 2n));
+    expect(Fracao.deTexto("0,5")).toEqual(new Fracao(1n, 2n));
+    for (const errado of ["", "1/", "/3", "1/2/3", "x"]) expect(() => Fracao.deTexto(errado), errado).toThrow(/Número inválido/);
+    expect(() => Fracao.deTexto("1/0")).toThrow(/Divisão por zero/);
     expect(new Fracao(5n, 2n).arredondado()).toBe(3n);
     expect(new Fracao(-5n, 2n).arredondado()).toBe(-3n);
     expect(new Fracao(49n, 10n).arredondado()).toBe(5n);
