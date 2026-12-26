@@ -238,6 +238,35 @@ describe("estorno e desconto", () => {
     expect(c).toMatchObject({ desconto: null, totalCentavos: 6589, saldoCentavos: 2589 });
   });
 
+  it("desconto com a chave gravada em outro pedido no mesmo instante: recusa (não responde como se tivesse aplicado)", async () => {
+    const [a, b] = [await pedidoEnviado([[2000, 1]]), await pedidoEnviado([[2000, 1]])];
+    const chave = ch();
+    const desconto = (pedidoId: number) => aplicarDesconto(db, caixa, { pedidoId, tipo: "valor", valorCentavos: 500, motivo: "Casa", autorizacao: sup, chave });
+    // O pedido B fica travado: o desconto dele passa pela primeira conferência da chave e espera; o do A grava com a mesma chave.
+    let doB!: Promise<unknown>;
+    await db.transaction().execute(async (trava) => {
+      const pid = (await sql<{ pid: number }>`SELECT pg_backend_pid() AS pid FROM pedido WHERE id = ${b.pedidoId} FOR UPDATE`.execute(trava)).rows[0]!.pid;
+      doB = desconto(b.pedidoId).catch((e: unknown) => e);
+      for (let i = 0; ; i++) {
+        const espera = await sql`SELECT 1 FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`.execute(trava);
+        if (espera.rows.length) break;
+        if (i > 400) throw new Error("o desconto do pedido B não chegou à trava");
+        await new Promise((ok) => setTimeout(ok, 25));
+      }
+      expect((await desconto(a.pedidoId)).desconto).toMatchObject({ centavos: 500 });
+    });
+    const r = await doB;
+    expect(r).toBeInstanceOf(ErroDeRegra);
+    expect(r).toMatchObject({ codigo: "conflito", message: "Chave já usada." });
+    expect((await calcularConta(db, b.pedidoId)).desconto).toBeNull();
+    // O toque duplo do próprio pedido continua valendo uma vez só, sem erro.
+    const outra = ch();
+    const mesmo = { pedidoId: b.pedidoId, tipo: "valor", valorCentavos: 300, motivo: "Casa", autorizacao: sup, chave: outra };
+    const dois = await Promise.all([aplicarDesconto(db, caixa, mesmo), aplicarDesconto(db, caixa, mesmo)]);
+    expect(dois.map((x) => x.desconto?.centavos)).toEqual([300, 300]);
+    expect((await sql`SELECT 1 FROM pedido_desconto WHERE pedido_id = ${b.pedidoId}`.execute(db)).rows).toHaveLength(1);
+  });
+
   it("conta toda em cortesia: o caixa marca Pago sem receber", async () => {
     const { pedidoId, itemIds, rodadaId } = await pedidoEnviado([[700, 1]]);
     expect((await erroDe(quitarSemValor(db, caixa, { pedidoId }))).message).toMatch(/Ainda falta pagar R\$ 7,00/);

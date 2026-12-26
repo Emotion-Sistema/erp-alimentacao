@@ -252,8 +252,8 @@ function montarConta(l: LidoDaConta): ContaNoCaixa {
   // (H100: o banco recusa um e outro).
   const premioCentavos = online ? 0 : marcarPremios(linhas, l.premios);
   // O desconto do Clube pelo app na mesa (parte 5e da 0072): item por item, só nos itens de cada membro, calculado pelo banco
-  // (clube_mesa_descontos, a regra única) e só quando o caixa não lançou outro desconto (H173: o do caixa, maior ou igual,
-  // substitui). Soma com o prêmio, como na loja online. Na divisão, cada linha vai já com o desconto dela (RC-20 §5b).
+  // (clube_mesa_descontos, a regra única) e só quando o caixa não lançou outro desconto (H173: o do caixa só entra se for
+  // maior, e então substitui). Soma com o prêmio, como na loja online. Na divisão, cada linha vai já com o desconto dela (RC-20 §5b).
   const clubeDaMesaCentavos = online ? 0 : marcarClubeDaMesa(linhas, l.clubeDaMesa);
   // M1 da revisão do PR 408: a linha do prêmio fica marcada; na divisão ela e o desconto dela saem da partilha.
   const desconto: DescontoDaConta | null = online
@@ -1165,7 +1165,11 @@ export async function aplicarDesconto(db: Banco, ator: Ator | null, dados: unkno
   const autorizou = await conferirQuemAutoriza(db, quem, d.autorizacao, { operacao: `desconto_${d.tipo}`, pedidoId: d.pedidoId, porcento: d.porcento, valorCentavos: d.valorCentavos, itens: d.itens }, { tipo: "pedido", id: d.pedidoId });
   await db.transaction().execute(async (trx) => {
     const p = await travar(trx, quem.unidadeId, d.pedidoId);
-    if ((await sql`SELECT 1 FROM pedido_desconto WHERE chave = ${d.chave}`.execute(trx)).rows.length) return;
+    const junto = (await sql<{ por: number; pedido_id: number }>`SELECT por, pedido_id FROM pedido_desconto WHERE chave = ${d.chave}`.execute(trx)).rows[0];
+    if (junto) {
+      if (junto.por !== quem.usuarioId || junto.pedido_id !== d.pedidoId) throw new ErroDeRegra("conflito", "Chave já usada.");
+      return;
+    }
     if (p.canal !== "loja") throw new ErroDeRegra("conflito", "Pedido de delivery: desconto é pelo próprio pedido online.");
     const c = await calcularConta(trx, d.pedidoId);
     if (c.fechado) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
@@ -1186,8 +1190,8 @@ export async function aplicarDesconto(db: Banco, ator: Ator | null, dados: unkno
     // tirar, "Tirar o desconto" com motivo).
     if ((c.desconto?.tipo === "funcionario" || c.desconto?.tipo === "convenio") && d.tipo !== "nenhum" && novo < c.desconto.centavos)
       throw new ErroDeRegra("conflito", `O desconto ${c.desconto.tipo === "funcionario" ? "de funcionário" : "do convênio"} (${reais(c.desconto.centavos)}) é maior: vale o maior, fica o atual.`);
-    // O desconto do Clube pelo app na mesa (parte 5e da 0072, H173): não soma; o do caixa só entra se for maior ou igual (e
-    // então substitui o do Clube na conta inteira; "Tirar o desconto" devolve o do Clube).
+    // O desconto do Clube pelo app na mesa (parte 5e da 0072, H173): não soma; o do caixa só entra se for maior (no
+    // empate, recusa) e então substitui o do Clube na conta inteira; "Tirar o desconto" devolve o do Clube.
     if ((c.clubeDaMesaCentavos ?? 0) > 0 && d.tipo !== "nenhum" && novo <= c.clubeDaMesaCentavos!)
       throw new ErroDeRegra("conflito", clubeDaMesaEhMaior(c.clubeDaMesaCentavos!));
     const base = c.itensCentavos - novo;
