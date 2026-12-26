@@ -414,6 +414,7 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/aparelho/este", acao: "aparelhos.liberar", chamar: (c) => r.liberarOEsteAparelho(req("/api/aparelho/este", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/aparelhos", acao: "aparelhos.gerenciar", chamar: (c) => r.verAparelhos(req("/api/aparelhos", "GET", c)) },
   { metodo: "POST", caminho: "/api/aparelhos/qr", acao: "aparelhos.liberar", chamar: (c) => r.novoQrDeAparelho(req("/api/aparelhos/qr", "POST", c, {})) },
+  { metodo: "GET", caminho: "/api/aparelhos/qr/[id]", acao: "aparelhos.liberar", chamar: (c) => r.verOQrDeAparelho(req(`/api/aparelhos/qr/${INEXISTENTE}`, "GET", c), { id: INEXISTENTE }) },
   { metodo: "POST", caminho: "/api/aparelhos/qr/[id]/cancelar", acao: "aparelhos.liberar", chamar: (c) => r.cancelarOQrDeAparelho(req(`/api/aparelhos/qr/${INEXISTENTE}/cancelar`, "POST", c, {}), { id: INEXISTENTE }) },
   { metodo: "POST", caminho: "/api/aparelhos/[id]/revogar", acao: "aparelhos.gerenciar", chamar: (c) => r.revogarOAparelho(req(`/api/aparelhos/${INEXISTENTE}/revogar`, "POST", c, {}), { id: INEXISTENTE }) },
   { metodo: "POST", caminho: "/api/aparelhos/portao", acao: "aparelhos.gerenciar", chamar: (c) => r.mudarOPortaoDosAparelhos(req("/api/aparelhos/portao", "POST", c, {})) },

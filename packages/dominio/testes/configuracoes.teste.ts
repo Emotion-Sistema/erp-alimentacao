@@ -34,9 +34,10 @@ describe("configurações num lugar só (decisão 0042, parte 8)", () => {
       ["loja-online", "delivery.configurar"],
       ["motoboys", "motoboys.regra_pagamento"],
       ["totens", "totens.gerenciar"],
+      ["aparelhos", "aparelhos.gerenciar"],
       ["fiscal", "fiscal.configurar"],
     ]);
-    expect([...ACOES_DAS_CONFIGURACOES].sort()).toEqual(["cadastros.ver", "caixa.configurar", "delivery.configurar", "estacoes.ver", "fiscal.configurar", "horarios.gerenciar", "motoboys.regra_pagamento", "site.precos", "totens.gerenciar"]);
+    expect([...ACOES_DAS_CONFIGURACOES].sort()).toEqual(["aparelhos.gerenciar", "cadastros.ver", "caixa.configurar", "delivery.configurar", "estacoes.ver", "fiscal.configurar", "horarios.gerenciar", "motoboys.regra_pagamento", "site.precos", "totens.gerenciar"]);
   });
 
   it("cada cargo vê só as telas que já abria; seção sem tela some", () => {
@@ -47,7 +48,10 @@ describe("configurações num lugar só (decisão 0042, parte 8)", () => {
     }
     // Escrito à mão (matriz de permissoes.ts, decisões 0011 e 0041).
     expect(secoesDoCargo("gerente").map((s) => s.codigo)).toEqual(["caixa", "loja", "cozinha", "cardapio", "loja-online"]);
-    expect(telasDo("dono")).toEqual(["caixa", "horarios", "turnos", "tipos-producao", "estacoes", "precos-site", "loja-online", "motoboys", "totens", "fiscal"]);
+    expect(telasDo("dono")).toEqual(["caixa", "horarios", "turnos", "tipos-producao", "estacoes", "precos-site", "loja-online", "motoboys", "totens", "aparelhos", "fiscal"]);
+    // Os aparelhos liberados (decisão 0075, H2): sócios, administrador e programador; o gerente (não sócio), não.
+    expect(telasDo("administrador")).toContain("aparelhos");
+    expect(telasDo("gerente")).not.toContain("aparelhos");
     // Os totens (decisão 0066, H35): sócios, administrador e programador; o gerente (não sócio), não.
     expect(telasDo("administrador")).toContain("totens");
     expect(telasDo("gerente")).not.toContain("totens");
