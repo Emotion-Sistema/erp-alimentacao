@@ -57,6 +57,13 @@ gerente contratado, que não é sócio e não deve ver o financeiro.
    (ninguém confere o próprio fechamento; quem pede não aprova), tudo registrado com autor e hora.
 8. **Fica para depois** (novo layout da gestão, personalizar o menu): "cada sócio pode esconder do
    menu o que não usa". Nada foi feito agora.
+9. **Segundo fator obrigatório também para o financeiro e o contador** (26/12/2026). Pergunta da revisão de segurança do
+   Portão 3 (parte B, achado M4): a gestão está na internet, e o financeiro (que vê o dinheiro da empresa) e o contador
+   (que vê as notas) entravam só com a senha; uma senha vazada abria essas contas. Resposta do responsável: **"Sim"**.
+   Funciona igual aos cargos que já exigiam: na primeira entrada depois da mudança, a pessoa configura o aplicativo
+   autenticador (sem isso o sistema não deixa fazer nada); daí em diante, cada entrada pede o código. Vale mesmo agindo com
+   outro cargo, e no aparelho de outra pessoa a senha deles sozinha não autoriza nada (item 6). Lista em
+   `CARGOS_COM_SEGUNDO_FATOR` (`packages/dominio/src/permissoes.ts`). Sem migração.
 
 ## Adendo (08/12/2026, decisão 0044): a conta do funcionário é do financeiro
 Decidido pelo responsável: "A conta do funcionário é dado do financeiro. O gerente (não sócio) não vê nada de
@@ -88,6 +95,15 @@ financeiro de funcionários" e "quem define o limite do aviso são os sócios".
   e sem o segundo fator o sistema não deixa fazer nada).
 - Os testes de tela que entravam como `gerente.geral` para fazer o trabalho do gerente da loja
   passaram a entrar como `gerente` (as mesmas permissões que eles testavam).
+- **Aviso de implantação do item 9:** depois de publicar, quem tem o cargo de financeiro ou de contador configura o
+  segundo fator na próxima entrada (precisa do celular com o aplicativo autenticador na mão). Quem perder o celular pede
+  a um sócio, ao administrador ou ao programador para zerar o segundo fator (em Funcionários, "Reiniciar segundo fator").
+  As mensagens da tela que citam quem usa o código do celular saem da lista `CARGOS_COM_SEGUNDO_FATOR`.
+- **Conta e desconto de funcionário (revisão do PR 473, M1), resposta do responsável de 26/12/2026:** "Contador não pode
+  ser funcionário pois é uma empresa terceirizada contratada. Ok quanto a 6 números do celular além da senha. Contador não
+  tem desconto de nada." Ou seja: o financeiro (funcionário) usa o desconto e a conta de funcionário com a senha e os 6
+  números do celular; o contador não tem desconto, conta nem cadastro de funcionário. Isso é construído num PR próprio
+  (branch `fix/funcionario-financeiro-contador`); até ele, o comportamento é o de antes deste item.
 
 ## Critério de aceite e evidência
 - `packages/dominio/testes/matriz.teste.ts`: tabela ESPERADO com sócio gerente = sócio investidor,

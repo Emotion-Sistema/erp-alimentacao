@@ -59,7 +59,8 @@ import {
   type PreviaDaPrestacao,
 } from "../src/index";
 import { entrarNaEstacao } from "../src/estacao";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, conferenciaDoWorker, bancoDeTeste, prepararDados, telefoneDeTeste } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, conferenciaDoWorker, bancoDeTeste, passarSegundoFator, prepararDados, telefoneDeTeste } from "./apoio";
+import { exigeSegundoFator } from "../src/permissoes";
 
 let db: Banco;
 let loja: Banco;
@@ -88,7 +89,9 @@ async function pessoa(cargo: string): Promise<Ator> {
   const adm = await atorDoCargo(db, "administrador");
   const login = `e29p3.${cargo.replace("_", ".")}.${++n}.${s}`;
   await criarUsuario(db, adm, { cpf: cpfFicticio(), nome: `Pessoa ${login}`, login, senha: SENHA_DE_TESTE, cargo, unidadeId });
-  return (await entrar(db, { login, senha: SENHA_DE_TESTE }, { ip: "127.0.0.1", agente: "teste" })).ator;
+  const a = (await entrar(db, { login, senha: SENHA_DE_TESTE }, { ip: "127.0.0.1", agente: "teste" })).ator;
+  // O financeiro (e os outros cargos com segundo fator, decisão 0041) passa pelo código, como a pessoa faria.
+  return exigeSegundoFator(a.cargos) ? passarSegundoFator(db, a) : a;
 }
 
 async function elevadores(): Promise<number[]> {
@@ -609,7 +612,9 @@ describe("a diferença em dinheiro: só no financeiro, com justificativa, nunca 
     // O motoboy que também cuida do financeiro não ajusta a própria (no domínio e no banco).
     await darCargo(db, await atorDoCargo(db, "administrador"), m.usuarioId, { cargo: "financeiro" });
     const login = (await sql<{ login: string }>`SELECT login FROM usuario WHERE id = ${m.usuarioId}`.execute(db)).rows[0]!.login;
-    const comoFinanceiro = await trocarCargoAtivo(db, (await entrar(db, { login, senha: SENHA_DE_TESTE }, { ip: "127.0.0.1", agente: "teste" })).ator, { cargo: "financeiro" });
+    // Com o cargo de financeiro ele passa pelo segundo fator (decisão 0041, item 9) antes de trocar de cargo.
+    const entrou = await passarSegundoFator(db, (await entrar(db, { login, senha: SENHA_DE_TESTE }, { ip: "127.0.0.1", agente: "teste" })).ator);
+    const comoFinanceiro = await trocarCargoAtivo(db, entrou, { cargo: "financeiro" });
     expect((await erroDe(ajustar(comoFinanceiro, r.prestacaoId, 100, "Combinado com o gerente"))).message).toMatch(/própria prestação/);
     expect(
       (await erroDoBanco(sql`INSERT INTO entrega_prestacao_ajuste (prestacao_id, diferenca_centavos, justificativa, chave, por) VALUES (${r.prestacaoId}, 100, 'Combinado com o gerente', ${randomUUID()}::uuid, ${m.usuarioId})`.execute(db))).message,

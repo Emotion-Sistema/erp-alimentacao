@@ -47,11 +47,11 @@ Aparelhos internos: Android da empresa, um login por funcionário, permissões p
 5. **Skills.** No início de cada tarefa diga em uma linha: `🧩 Skills: usando X` e, se
    fizer sentido, `vale criar a skill Y porque...`. Tarefa repetida duas vezes vira
    proposta de skill. Catálogo em `cerebro/automacoes.md`.
-6. **🤖 Modelos.** **Tudo é feito pelo Opus 5.5** (decisão do responsável, 15/11/2026): sessão
-   principal e todos os subagentes (`construtor`, `ajudante`, `revisor`). Outro modelo só se o
-   responsável pedir. Antes de iniciar qualquer tarefa, mostre o `🤖 Plano de modelos` (quem faz
-   cada parte). No início de uma etapa nova, espere o "ok". Tudo que é crítico passa pelo
-   `revisor`. Regras em `docs/05-uso-dos-modelos.md`.
+6. **🤖 Modelos.** Padrão **Opus 5.5**; **Opus 5.6 onde a sessão principal julgar necessário** (decisão 0074,
+   27/12/2026): revisor, construtores de dinheiro, pagamento, estoque, segurança, permissões, corridas e migrações
+   dessas regras, e planejamento de etapas grandes. Telas, textos, documentos, pesquisas e cérebro ficam no 5.5.
+   Antes de iniciar qualquer tarefa, mostre o `🤖 Plano de modelos` (quem faz cada parte e em qual versão). No início
+   de uma etapa nova, espere o "ok". Tudo que é crítico passa pelo `revisor`. Regras em `docs/05-uso-dos-modelos.md`.
 7. **Um assunto por sessão.** Se o responsável desviar, não responda ao mérito: diga qual
    é o assunto adequado, anote 2 linhas no cérebro e volte. Ideia nova do cliente passa
    pela skill `nova-ideia-cliente` antes de qualquer código.
