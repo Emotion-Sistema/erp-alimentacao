@@ -225,8 +225,8 @@ export function textoDoLimite(l: LimiteDoConvenio | null): string {
   return l.tipo === "valor" ? `Até ${reais(l.valor)} ${quando}, por pessoa` : `Até ${l.valor} ${l.valor === 1 ? "compra" : "compras"} ${quando}, por pessoa`;
 }
 
-/** Só a primeira letra: no texto inteiro, o "R$" do valor virava "r$". */
-const comMinuscula = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
+/** Só a primeira letra vira minúscula: no texto inteiro, o "R$" do valor virava "r$". */
+export const comMinuscula = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
 
 /** Resumo de uma versão em uma linha (histórico). */
 export function resumoDasRegras(r: RegrasDoConvenio, nomesDasCategorias: string[] = []): string {
