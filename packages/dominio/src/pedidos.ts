@@ -558,7 +558,8 @@ export type DadosDoEnvio = z.infer<typeof esquemaEnviar>;
  * `recusarSemTravar` (só o envio da comanda liga): sem saldo, recusa antes de esperar a trava do estoque. Nunca vale
  * com liberação do supervisor nem com reserva própria da rodada; a confirmação do pagamento online NÃO liga (ali uma
  * recusa vira devolução do dinheiro de um pedido já pago).
- * `esperaMaximaDoEstoqueMs` (só o envio da comanda liga): espera a trava dos itens do estoque no máximo isso; passou, sai o
+ * `esperaMaximaDoEstoqueMs` (só o envio da comanda liga): cada espera por uma trava de linha de item dura no máximo isso
+ * (por linha: N itens disputados podem somar N vezes); passou, sai o
  * erro 55P03 cru (a transação inteira volta) e só `enviarRodada` o traduz. A confirmação do pagamento online e o "Pagar"
  * NÃO ligam (esperam a trava como sempre).
  */
