@@ -6,7 +6,7 @@
  * sem detalhe interno. Só dados fictícios.
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import {
   cadastrarTotem,
@@ -25,6 +25,7 @@ import {
   salvarIngrediente,
   salvarProduto,
   salvarTipoDeProducao,
+  zerarRecusasDoTotem,
   type Ator,
 } from "@erp/dominio";
 import { atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoTotem, prepararDados, telefoneDeTeste, zerarJanelaDoTotem } from "../../../packages/dominio/testes/apoio";
@@ -148,6 +149,58 @@ describe("toda rota começa por exigirTotem", () => {
     delete process.env.ERP_TOTEM_UNIDADE;
     await revogarTotem(db, gerente, t.id);
     for (const chamar of TODAS(t.token)) expect((await chamar()).status).toBe(401);
+  });
+});
+
+/**
+ * Defeito 1 da faxina: a auditoria não se apaga (RC-17), e quem não é totem gravava uma linha por pedido, sem limite.
+ */
+describe("quem não é totem não enche a auditoria", () => {
+  const linhas = async (motivo: string) => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE acao = 'totem.acesso' AND detalhes->>'motivo' = ${motivo}`.execute(db)).rows[0]!.n;
+  beforeEach(() => {
+    zerarRecusasDoTotem();
+    api.usarBanco(() => totemDb);
+  });
+  afterEach(zerarRecusasDoTotem);
+
+  it("sem cookie, do mesmo IP: passou do limite, 429 sem tocar no banco; na auditoria ficam só as 20 primeiras", async () => {
+    const antes = await linhas("sem_token");
+    const status: number[] = [];
+    for (let i = 0; i < api.LIMITES.semTotem.porChave + 40; i++) status.push((await api.cardapio(req("cardapio", { ip: "10.89.0.1" }))).status);
+    expect(status.filter((s) => s === 401)).toHaveLength(api.LIMITES.semTotem.porChave);
+    expect(status.filter((s) => s === 429)).toHaveLength(40);
+    expect((await linhas("sem_token")) - antes).toBe(20);
+  });
+
+  it("de muitos IPs, em qualquer rota, e com token inventado: 20 de cada motivo, nunca zero", async () => {
+    const antes = [await linhas("sem_token"), await linhas("token_invalido")];
+    for (let i = 0; i < 12; i++) for (const token of [null, `inventado-${i}`]) for (const chamar of TODAS(token)) expect((await chamar()).status).toBe(401);
+    expect([(await linhas("sem_token")) - antes[0]!, (await linhas("token_invalido")) - antes[1]!]).toEqual([20, 20]);
+  });
+
+  it("na janela seguinte (10 minutos depois) a recusa volta a ser registrada", async () => {
+    const antes = await linhas("token_invalido");
+    const agora = Date.now();
+    vi.useFakeTimers({ toFake: ["Date"], now: agora });
+    try {
+      for (let i = 0; i < 25; i++) await api.cardapio(req("cardapio", { token: `velho-${i}` }));
+      expect((await linhas("token_invalido")) - antes).toBe(20);
+      vi.setSystemTime(agora + 9 * 60_000);
+      await api.cardapio(req("cardapio", { token: "velho" }));
+      expect((await linhas("token_invalido")) - antes).toBe(20);
+      vi.setSystemTime(agora + 10 * 60_000);
+      await api.cardapio(req("cardapio", { token: "velho" }));
+      expect((await linhas("token_invalido")) - antes).toBe(21);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a enxurrada sem cookie não trava o totem de verdade que sai pelo mesmo IP", async () => {
+    const t = await parearPelaRota();
+    for (let i = 0; i < api.LIMITES.semTotem.porChave + 5; i++) await api.cardapio(req("cardapio", { ip: "10.89.0.2" }));
+    expect((await api.cardapio(req("cardapio", { ip: "10.89.0.2" }))).status).toBe(429);
+    expect((await api.cardapio(req("cardapio", { ip: "10.89.0.2", token: t.token }))).status).toBe(200);
   });
 });
 

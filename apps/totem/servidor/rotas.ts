@@ -2,7 +2,8 @@
  * As rotas do totem (decisão 0066, PR T2a; skill pagina-publica). Toda regra fica no domínio (totens.ts, totem-pedido.ts);
  * aqui só HTTP:
  *   - TODA rota (menos o pareamento) começa por `exigirTotem` com o token do cookie `__Host-erp_totem`: totem revogado,
- *     token inventado ou de outra unidade é recusado e registrado;
+ *     token inventado ou de outra unidade é recusado e registrado (com teto por janela, totens.ts);
+ *   - sem cookie nenhum (não é totem), o limite por IP vem ANTES do banco e da auditoria;
  *   - limite de requisições POR APARELHO (o totem do token), em memória, e um fusível geral por rota (todos os totens saem
  *     pelo mesmo IP; decisão 0066, item 5). No "Pagar", os limites do aparelho também ficam no banco (H40);
  *   - origem conferida e corpo pequeno no POST; resposta sem cache e fora da busca; erro sem detalhe interno;
@@ -51,11 +52,13 @@ export function usarPix(fn: (db: Banco) => ProvedorPix | null) {
 }
 
 /**
- * Por minuto, por aparelho, e o fusível geral (todos os totens somados). A tela do Pix pergunta a situação a cada 3 s (20 por
+ * Por minuto, por aparelho, e o fusível geral (todos os totens somados). A tela do Pix pergunta a situação a cada 2 s (30 por
  * minuto). O pareamento conta por IP (antes de parear não existe aparelho; o banco tem o limite de verdade, H37).
  */
 export const LIMITES = {
   parear: { porChave: 10, todos: 600 },
+  /** Quem chama sem o cookie do totem, por IP, somando todas as rotas do aparelho. Não gasta o limite de nenhum totem. */
+  semTotem: { porChave: 60, todos: 6_000 },
   cardapio: { porChave: 60, todos: 6_000 },
   revisar: { porChave: 60, todos: 6_000 },
   pagar: { porChave: 10, todos: 1_200 },
@@ -84,7 +87,6 @@ function banco(): Banco {
   return db;
 }
 
-/** O totem do cookie (recusa e registra se não valer) e o limite da rota por aparelho. */
 /**
  * A unidade deste servidor do totem (ERP_TOTEM_UNIDADE): totem de outra unidade é recusado. Valor inválido derruba o servidor
  * (nenhuma rota responde); na produção (ERP_AMBIENTE=producao) ela é obrigatória (revisão do PR T2a, BAIXO 6). Fora da
@@ -120,6 +122,9 @@ export async function conferirUnidadeAoLigar(db: Banco, env: Record<string, stri
 async function doTotem(req: Request, db: Banco, rota: Rota): Promise<TotemNoServidor> {
   const unidade = unidadeDoServidor();
   const token = tokenDoTotem(req);
+  // Sem cookie não é totem: conta por IP antes de tocar no banco. Com cookie, não: os totens saem pelo mesmo IP da loja (e do
+  // wi-fi dos clientes), e um estranho ali não pode travar o totem de verdade.
+  if (!token) limitar("semTotem", `ip:${ipDe(req) ?? "desconhecido"}`);
   const totem = await exigirTotem(db, token, { ip: ipDe(req), ...(unidade !== undefined ? { unidadeId: unidade } : {}) });
   limitar(rota, `totem:${totem.id}`);
   return { ...totem, tokenResumo: hashToken(token!) };
