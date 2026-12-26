@@ -98,7 +98,11 @@ test("Funcionários: coluna e busca pela matrícula; novo funcionário com CPF; 
   await janela.getByLabel("CPF", { exact: true }).fill(cpfFormatado(cpf));
   await retrato(page, "novo-funcionario-computador");
   await janela.getByRole("button", { name: "Criar funcionário" }).click();
+  // Lê a matrícula no banco só depois de a tela confirmar que criou. Lida logo depois do clique, a pessoa às vezes
+  // ainda não existia (vinha 0) e o teste esperava "Matrícula 0000" enquanto a tela mostrava a de verdade.
+  await expect(page.getByText(/Funcionário criado\. Matrícula \d+\./)).toBeVisible();
   const nova = matriculaDe(login);
+  expect(nova).toBeGreaterThan(0);
   await expect(page.getByText(`Funcionário criado. Matrícula ${formatarMatricula(nova)}.`)).toBeVisible();
 
   // Gaveta: matrícula, CPF mascarado; Mostrar CPF mostra inteiro e Esconder volta.
