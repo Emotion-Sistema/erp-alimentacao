@@ -44,7 +44,7 @@ import { chamar } from "../chamar";
 import { AreaDeTexto, BotaoExemplos, Campo, Selecao } from "../Campo";
 import { horaNaLoja, reaisNoCampo } from "../formatar";
 import { usarConsultaPeriodica } from "../usar-consulta-periodica";
-import { usarOrdemDasLeituras } from "../usar-ordem-das-leituras";
+import { usarOrdemDasLeituras } from "@erp/interface/usar-ordem-das-leituras";
 import { AvisosNoCelular } from "./AvisosNoCelular";
 import { MeuDia } from "./MeuDia";
 import { ProblemaNaEntrega } from "./ProblemaNaEntrega";

@@ -120,6 +120,8 @@ services:
     <<: *app
     working_dir: /app/apps/worker
     command: ["node_modules/.bin/tsx", "src/index.ts"]
+    # Termina o envio em andamento antes de sair, como na homologação (o padrão do Docker é 10 s).
+    stop_grace_period: 30s
     networks: [interna]
     environment:
       NODE_ENV: production

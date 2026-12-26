@@ -32,7 +32,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Aviso, Botao, Icone, SeloDeSituacao, type Situacao } from "@erp/interface";
 import { vendavel, type ItemDoCardapio } from "@erp/dominio/cardapio";
-import { tituloDoPedido, type ClienteNaMesa, type ComandaDoPedido, type ItemDaComanda, type PrevisaoNaTela } from "@erp/dominio/pedidos";
+import { tituloDoPedido, type ClienteNaMesa, type ComandaDoPedido, type ItemDaComanda, type PrevisaoNaTela, type RecusaPorFalta } from "@erp/dominio/pedidos";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import { chamar } from "../../chamar";
 import { Campo } from "../../Campo";
@@ -44,7 +44,7 @@ import { ClientesDaMesa, ConferirCliente } from "./ClientesDaMesa";
 import { ClubeNaComanda } from "./ClubeNaComanda";
 import type { MembroNaMesa } from "@erp/dominio";
 import { EscolherItem, type ItemEscolhido } from "./EscolherItem";
-import { usarOrdemDasLeituras } from "../../usar-ordem-das-leituras";
+import { usarOrdemDasLeituras } from "@erp/interface/usar-ordem-das-leituras";
 
 /** Texto do selo de cada situação (nulo = sem selo). */
 export function textoDaSituacao(p: Pick<ItemDoCardapio, "situacao" | "voltaAs">): string | null {
@@ -66,7 +66,6 @@ const ATUALIZAR_CARDAPIO_MS = 30_000;
 const ATUALIZAR_COMANDA_MS = 10_000;
 /** Com clientes pelo QR na mesa, a comanda muda sozinha: olha mais vezes. */
 const ATUALIZAR_COM_CLIENTES_MS = 2_000;
-const PODE_LIBERAR = "O supervisor ou o gerente pode liberar com a senha.";
 
 const itensTexto = (n: number) => (n === 1 ? "1 item" : `${n} itens`);
 
@@ -451,7 +450,7 @@ export function NovoPedido({
     if (!ids.length) return;
     ultimoEnvio.current = ids;
     await executar(async () => {
-      const r = await chamarComRepeticao<Envio>("/api/pedidos/enviar", {
+      const r = await chamarComRepeticao<Envio & { dados?: Partial<RecusaPorFalta> }>("/api/pedidos/enviar", {
         pedidoId,
         rodadaId: aberta.id,
         // Sempre a lista do que a tela mostra: item que outro aparelho lançou depois não vai sem ser visto,
@@ -468,7 +467,7 @@ export function NovoPedido({
         setConferindo(null);
         return null;
       }
-      if (r.mensagem.includes(PODE_LIBERAR)) setLiberar((l) => l ?? { login: "", senha: "" });
+      if (r.dados?.dados?.podeLiberar) setLiberar((l) => l ?? { login: "", senha: "" });
       return r.mensagem;
     });
   }

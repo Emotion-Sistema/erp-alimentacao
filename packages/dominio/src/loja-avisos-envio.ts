@@ -1,6 +1,3 @@
-// Os tipos da biblioteca (ela não traz): referência direta, porque o worker compila este arquivo sem a pasta inteira.
-// eslint-disable-next-line @typescript-eslint/triple-slash-reference
-/// <reference path="./web-push.d.ts" />
 /**
  * O envio dos avisos no celular (Web Push; E28 parte 3, decisão 0071). Só o WORKER usa (fica fora do `index.ts`: a loja e a
  * gestão não carregam a biblioteca nem recebem a chave privada).
@@ -34,8 +31,8 @@
  *   passaria do teto e a consulta inteira falharia: nenhum aviso sairia mais.
  * - Nada do endereço, das chaves ou do conteúdo vai para o log.
  */
-import { generateRequestDetails } from "web-push";
 import { sql, type Banco } from "@erp/banco";
+import { esperaDepoisDaTentativa, mandarAoCelular, montarPedidoDePush, PEGO_POR_S, type Enviar, type Parar } from "./envio-ao-celular";
 import { ItensComErro } from "./itens-com-erro";
 import { linkVale, type EstadoDoPagamentoOnline } from "./loja-acompanhar";
 import { primeiroNome } from "./loja-acompanhar-comum";
@@ -49,12 +46,8 @@ export const TENTATIVAS = 5;
 export const TETO_DAS_TENTATIVAS = 20;
 /** A espera depois de cada tentativa que falhou (segundos): 15 s, 1 min, 5 min, 15 min. */
 export const ESPERA_ENTRE_TENTATIVAS_S = [15, 60, 300, 900] as const;
-/** Por quanto tempo o aviso pego fica com este worker antes de outro poder tentar (se este cair no meio). */
-export const PEGO_POR_S = 120;
 /** Quanto o servidor de push guarda o aviso para o aparelho desligado (RFC 8030 §5.2): depois de 1 hora, perdeu a graça. */
 export const VALIDADE_DO_AVISO_S = 3600;
-/** Tempo máximo de cada envio. */
-export const TEMPO_DO_ENVIO_MS = 10_000;
 /** Depois do primeiro 401/403 de um aviso, a espera até a segunda tentativa (que, se der 401/403 de novo, encerra). */
 export const ESPERA_DA_CHAVE_RECUSADA_S = 900;
 /**
@@ -66,14 +59,7 @@ export const JANELA_DA_PROVA_S = 1800;
 /** O alerta da operação quando o servidor de push recusa a chave sem a prova de que ela funciona. */
 export const ALERTA_DA_CHAVE_RECUSADA = "operacao.avisos_chave";
 
-/** Quem faz o pedido HTTP (os testes trocam por um servidor de push falso local). */
-export type Enviar = (url: string, init: { method: "POST"; headers: Record<string, string>; body: Uint8Array<ArrayBuffer> | null; redirect: "manual"; signal: AbortSignal }) => Promise<{ status: number }>;
-const enviarDeVerdade: Enviar = async (url, init) => {
-  const r = await fetch(url, init);
-  // O corpo não interessa (e não vai para o log): só o código.
-  await r.body?.cancel().catch(() => undefined);
-  return { status: r.status };
-};
+export type { Enviar, Parar };
 
 type Pego = {
   id: number;
@@ -104,13 +90,11 @@ type Pego = {
 /** O pedido HTTP de um aviso (cifrado para o aparelho e assinado com a chave do servidor). */
 export function montarAviso(chaves: ChavesDoWebPush, p: { endpoint: string; p256dh: string; auth: string }, conteudo: ConteudoDoAviso) {
   const urgente = conteudo.etapa === "pronto" || conteudo.etapa === "pronto_para_retirada" || conteudo.etapa === "saiu_para_entrega";
-  return generateRequestDetails({ endpoint: p.endpoint, keys: { p256dh: p.p256dh, auth: p.auth } }, JSON.stringify(conteudo), {
-    vapidDetails: { subject: chaves.contato, publicKey: chaves.publica, privateKey: chaves.privada },
-    TTL: VALIDADE_DO_AVISO_S,
-    urgency: urgente ? "high" : "normal",
+  return montarPedidoDePush(chaves, p, conteudo, {
+    validadeS: VALIDADE_DO_AVISO_S,
+    urgencia: urgente ? "high" : "normal",
     // Um tópico por inscrição: o servidor de push troca o aviso ainda não entregue pelo mais novo.
-    topic: conteudo.ref.replace(/-/g, ""),
-    contentEncoding: "aes128gcm",
+    topico: conteudo.ref.replace(/-/g, ""),
   });
 }
 
@@ -132,35 +116,36 @@ export function conteudoDoAviso(p: { ref: string; etapa: EtapaComAviso; nome: st
 export async function enviarAvisosPendentes(
   db: Banco,
   chaves: ChavesDoWebPush,
-  opcoes: { enviar?: Enviar; limite?: number } = {},
+  opcoes: { enviar?: Enviar; limite?: number; parar?: Parar } = {},
 ): Promise<ResultadoDoEnvio> {
-  const enviar = opcoes.enviar ?? enviarDeVerdade;
   const r: ResultadoDoEnvio = { enviados: 0, falhas: 0, recusados: 0, chaveRecusada: 0, chaveEmEspera: 0, chaveSemProva: 0, voltaram: 0, desistiu: 0, comErro: 0, erro: null };
   const chaveRecusada: { a: Pego; status: number }[] = [];
-  // Pega: mais uma tentativa, e a próxima vez daqui a PEGO_POR_S (se este worker cair, outro tenta depois). Só o que tem
-  // inscrição ativa, com o link valendo e, no pedido da conta, a sessão valendo (sai com a conta).
-  const pegos = (
-    await sql<Pego>`
-      WITH pegos AS (
-        UPDATE loja_aviso_envio e SET tentativas = e.tentativas + 1, proxima_em = clock_timestamp() + make_interval(secs => ${PEGO_POR_S})
-        WHERE e.id IN (
-          SELECT x.id FROM loja_aviso_envio x
+  // Os da vez são escolhidos antes e PEGOS um a um, na hora de mandar (mais uma tentativa, e a próxima vez daqui a PEGO_POR_S:
+  // se este worker cair, outro tenta depois). O que o encerramento deixa para depois não foi pego: não gasta tentativa nem
+  // espera, e sai assim que o worker volta. Dois workers não pegam o mesmo (a trava, e a vez conferida de novo ao pegar).
+  // Só o que tem inscrição ativa, com o link valendo e, no pedido da conta, a sessão valendo (sai com a conta).
+  const naVez = sql`
+          FROM loja_aviso_envio x
             JOIN loja_aviso_inscricao i ON i.id = x.inscricao_id
             JOIN loja_pedido o ON o.id = i.loja_pedido_id
           WHERE x.situacao = 'pendente' AND x.proxima_em <= clock_timestamp() AND x.tentativas < ${TETO_DAS_TENTATIVAS} AND i.limpa_em IS NULL
             AND NOT EXISTS (SELECT 1 FROM loja_aviso_inscricao_fim f WHERE f.inscricao_id = i.id)
             AND (i.sessao_id IS NULL OR EXISTS (SELECT 1 FROM cliente_sessao s WHERE s.id = i.sessao_id AND s.encerrada_em IS NULL AND s.expira_em > now()))
-            AND ${linkVale()}
-          ORDER BY x.proxima_em, x.id LIMIT ${opcoes.limite ?? 50}
-          FOR UPDATE OF x SKIP LOCKED)
+            AND ${linkVale()}`;
+  const daVez = (await sql<{ id: number }>`SELECT v.id FROM (SELECT x.id ${naVez} ORDER BY x.proxima_em, x.id LIMIT ${opcoes.limite ?? 50}) v ORDER BY v.id`.execute(db)).rows;
+  const pegar = async (id: number) => (
+    await sql<Pego>`
+      WITH pegos AS (
+        UPDATE loja_aviso_envio e SET tentativas = e.tentativas + 1, proxima_em = clock_timestamp() + make_interval(secs => ${PEGO_POR_S})
+        WHERE e.id IN (
+          SELECT x.id ${naVez} AND x.id = ${id} FOR UPDATE OF x SKIP LOCKED)
         RETURNING e.id, e.inscricao_id, e.etapa, e.saida, e.tentativas, e.resposta, e.resposta_em)
       SELECT pg.id, pg.inscricao_id, pg.etapa, pg.saida, pg.tentativas, pg.resposta AS resposta_antes, pg.resposta_em AS resposta_antes_em, i.ref, i.endpoint, i.p256dh, i.auth, i.sessao_id IS NOT NULL AS conta,
         p.nome, (lp.id IS NULL) AS na_fatura, o.pedido_id, p.unidade_id, o.receber, lp.estado, lp.motivo, f.situacao AS fim
       FROM pegos pg JOIN loja_aviso_inscricao i ON i.id = pg.inscricao_id JOIN loja_pedido o ON o.id = i.loja_pedido_id
         JOIN pedido p ON p.id = o.pedido_id LEFT JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id
-        LEFT JOIN pedido_fim f ON f.pedido_id = o.pedido_id
-      ORDER BY pg.id`.execute(db)
-  ).rows;
+        LEFT JOIN pedido_fim f ON f.pedido_id = o.pedido_id`.execute(db)
+  ).rows[0];
   const enviarUm = async (a: Pego): Promise<void> => {
     const terminar = (situacao: "enviado" | "sem_inscricao" | "desistiu", resposta: number) =>
       sql`UPDATE loja_aviso_envio SET situacao = ${situacao}, resposta = ${resposta}, resposta_em = clock_timestamp(), servico = ${servicoDePush(a.endpoint)}, terminado_em = clock_timestamp() WHERE id = ${a.id} AND situacao = 'pendente'`.execute(db);
@@ -180,14 +165,8 @@ export async function enviarAvisosPendentes(
       return;
     }
     // Sem resposta (rede, tempo esgotado, erro ao montar): 0.
-    let status: number;
-    try {
-      const pedido = montarAviso(chaves, a, conteudoDoAviso({ ref: a.ref, etapa: a.etapa, nome: a.nome, conta: a.conta, naFatura: a.na_fatura, saida: a.saida }));
-      const headers = Object.fromEntries(Object.entries(pedido.headers).map(([k, v]) => [k, String(v)]));
-      status = (await enviar(pedido.endpoint, { method: "POST", headers, body: pedido.body ? new Uint8Array(pedido.body) : null, redirect: "manual", signal: AbortSignal.timeout(TEMPO_DO_ENVIO_MS) })).status;
-    } catch {
-      status = 0;
-    }
+    const conteudo = () => conteudoDoAviso({ ref: a.ref, etapa: a.etapa, nome: a.nome, conta: a.conta, naFatura: a.na_fatura, saida: a.saida });
+    const status = await mandarAoCelular(() => montarAviso(chaves, a, conteudo()), opcoes.enviar);
     if (status >= 200 && status < 300) {
       await terminar("enviado", status);
       r.enviados++;
@@ -204,14 +183,20 @@ export async function enviarAvisosPendentes(
       await terminar("desistiu", status);
       r.desistiu++;
     } else {
-      const espera = ESPERA_ENTRE_TENTATIVAS_S[Math.min(a.tentativas, ESPERA_ENTRE_TENTATIVAS_S.length) - 1] ?? ESPERA_ENTRE_TENTATIVAS_S[0];
+      const espera = esperaDepoisDaTentativa(ESPERA_ENTRE_TENTATIVAS_S, a.tentativas);
       await sql`UPDATE loja_aviso_envio SET resposta = ${status}, resposta_em = clock_timestamp(), proxima_em = clock_timestamp() + make_interval(secs => ${espera}) WHERE id = ${a.id} AND situacao = 'pendente'`.execute(db);
       r.falhas++;
     }
   };
   // O aviso que dá erro (no banco) não segura os outros da volta: continua pendente e sai depois do prazo de quem o pegou.
   const erros = new ItensComErro();
-  for (const a of pegos) await erros.tentar(`aviso ${a.id}`, () => enviarUm(a));
+  for (const { id } of daVez) {
+    if (opcoes.parar?.()) break;
+    await erros.tentar(`aviso ${id}`, async () => {
+      const a = await pegar(id);
+      if (a) await enviarUm(a);
+    });
+  }
   if (chaveRecusada.length) await decidirChaveRecusada(db, chaveRecusada, r);
   // No teto do contador (o worker caiu no meio do envio muitas vezes): a consulta acima não pega mais; desiste. Só o que
   // NÃO está em envio agora (revisão do PR 363, rodada 2, item 6): o aviso que outro worker acabou de pegar (de 19 para
@@ -305,7 +290,7 @@ async function decidirChaveRecusada(db: Banco, lista: { a: Pego; status: number 
  * Uma volta do worker: encerra e limpa as inscrições que venceram, cria os avisos das etapas novas e manda os pendentes.
  * Sem chaves (avisos desligados), só encerra e limpa (as inscrições que ficaram não guardam dados à toa).
  */
-export async function rodarAvisosDaLoja(db: Banco, chaves: ChavesDoWebPush | null, opcoes: { enviar?: Enviar } = {}) {
+export async function rodarAvisosDaLoja(db: Banco, chaves: ChavesDoWebPush | null, opcoes: { enviar?: Enviar; parar?: Parar } = {}) {
   const limpeza = await encerrarELimparAvisos(db);
   if (!chaves)
     return { ...limpeza, criados: 0, superados: 0, terminadas: 0, enviados: 0, falhas: 0, recusados: 0, chaveRecusada: 0, chaveEmEspera: 0, chaveSemProva: 0, voltaram: 0, desistiu: 0, comErro: 0, erro: null };

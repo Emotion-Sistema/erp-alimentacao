@@ -5,6 +5,7 @@
  * Desde a E13 a comanda é gravada no servidor (pedidos.ts); aqui ficam só as contas e as escolhas
  * que a tela mostra. O preço que vale é o que o servidor grava no envio.
  */
+import { parteEmCentavos } from "./dinheiro-comum";
 
 /**
  * Situação de venda do produto agora (E12, decisão 0033), calculada do estoque, do botão "acabou" e do
@@ -116,6 +117,6 @@ export function contasDaComanda(linhas: readonly LinhaDaComanda[], servicoPorcen
   }
   if (!Number.isSafeInteger(servicoPorcento) || servicoPorcento < 0 || servicoPorcento > 100)
     throw new Error("A taxa de serviço precisa ser uma porcentagem inteira de 0 a 100.");
-  const servico = Math.round((itens * servicoPorcento) / 100);
+  const servico = parteEmCentavos(itens, servicoPorcento);
   return { itens, quantidade, servico, total: itens + servico };
 }

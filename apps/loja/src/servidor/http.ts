@@ -60,3 +60,12 @@ export function conferirOrigem(req: Request, { exigir = false }: { exigir?: bool
   const pedido = req.headers.get("host") || new URL(req.url).host;
   if (!host || host.toLowerCase() !== pedido.toLowerCase()) throw new ErroDeRegra("sem_permissao", "Requisição de outra origem recusada.");
 }
+
+/** O valor do primeiro cookie com este nome exato (o valor pode ter "="); sem ele ou vazio, nulo. */
+export function lerCookie(req: Request, cookie: string): string | null {
+  for (const parte of (req.headers.get("cookie") ?? "").split(";")) {
+    const [nome, ...valor] = parte.trim().split("=");
+    if (nome === cookie) return valor.join("=") || null;
+  }
+  return null;
+}

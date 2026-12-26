@@ -22,7 +22,7 @@ import { chamar } from "../../chamar";
 import { diaEHoraNaLoja, horaNaLoja } from "../../formatar";
 import { JanelaModal, usarPedirFechar } from "../../cadastros/JanelaModal";
 import { DinheiroDosClientes, LinhaDoRecebimento } from "./DinheiroDosClientes";
-import { usarOrdemDasLeituras } from "../../usar-ordem-das-leituras";
+import { usarOrdemDasLeituras } from "@erp/interface/usar-ordem-das-leituras";
 
 const A_CADA_MS = 10_000;
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
