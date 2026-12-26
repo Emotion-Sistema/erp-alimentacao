@@ -16,11 +16,10 @@ import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { cardapioDaUnidade } from "./cardapio";
-import { vendavel, type SituacaoDoProduto } from "./cardapio-comum";
+import { conferirItensDoCarrinho, horaLocal } from "./carrinho-itens";
 import { pontosDoClubeNoPedido } from "./clube-pontos";
 import { esquemaPremiosDoCarrinho, premiosDoPedido, type PremioParaGravar } from "./clube-premios";
 import { esquemaPresenteDoCarrinho, presenteNoPedido } from "./clube-presentes";
-import { calcularDisponibilidade } from "./disponibilidade";
 import { ErroDeRegra } from "./erros";
 import { faixaEHorario, lerCenario, preverNoCenario, unidadesDasPartes } from "./estimativa";
 import { publicoDasFichasDosProdutos } from "./fichas";
@@ -41,22 +40,20 @@ import {
   type ConfigDaLojaOnline,
   type EnderecoDeEntrega,
   type FaixaDeMinutos,
-  type ItemRevisado,
   type LojaAgora,
   type LojaOnlineNaGestao,
   type RevisaoDoPedidoOnline,
 } from "./loja-online-comum";
 import { esquemaCliente, esquemaEndereco, esquemaItem, id, texto } from "./loja-online-esquemas";
-import { detalheDoPreco } from "./pedidos-consulta";
 import { pode } from "./permissoes";
-import { calcularPrecoDoItem } from "./preco-do-item";
 import { contasDeClientes, descontoDaConta, type ConvenioNaCompra } from "./cliente-conta";
-import { textoDosCentavos, type EscolhaDoItem } from "./produtos-comum";
+import { textoDosCentavos } from "./produtos-comum";
 import { NA_ENTREGA_LIMITES } from "./entregas-na-entrega-comum";
 import { exigir, type Ator } from "./sessao";
 import { validar } from "./validar";
 
 export * from "./loja-online-comum";
+export { FORA_DO_CARDAPIO } from "./carrinho-itens";
 
 /** A chave da casa desligada (ou a loja sem entrega): o cliente não paga na entrega. */
 export const NA_ENTREGA_DESLIGADO = "A loja não está aceitando pagar na entrega agora. Pague com Pix ou cartão.";
@@ -200,8 +197,6 @@ export async function pedidosNaFaixa(db: Banco, unidadeId: number, faixaMinutos:
   return { pedidos: r.pedidos, comecou: new Date(r.comecou), acaba: new Date(r.acaba) };
 }
 
-const horaLocal = (d: Date, fuso: string) => new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: fuso }).format(d);
-
 // ---------------------------------------------------------------- público: cardápio
 
 /**
@@ -288,15 +283,6 @@ export const esquemaRevisar = z
   )
   .strict();
 
-/** Produto que não está no cardápio online (desativado, de categoria desativada ou que não existe): uma frase só. */
-export const FORA_DO_CARDAPIO = "Este produto não está mais no cardápio.";
-
-/** Mensagem curta do que impede um produto (sem número de estoque). */
-function problemaDaSituacao(s: SituacaoDoProduto, voltaAs: string | null): string {
-  if (s === "fora_do_horario") return voltaAs ? `Fora do horário agora. Volta às ${voltaAs}.` : "Fora do horário agora.";
-  return "Acabou por hoje.";
-}
-
 /**
  * Revisa o carrinho: tudo calculado aqui, nada confiado ao navegador. Devolve o que pode entrar, o total e o que
  * impede fechar o pedido agora. Não grava nada.
@@ -347,66 +333,8 @@ export async function revisarComConvenio(
     else if (bairro) endereco = { bairroId: bairro.id, ...d.endereco };
   }
 
-  // Só o que está no cardápio online (produto ativo de categoria ativa) é conferido e tem nome na resposta. O resto
-  // volta com uma mensagem única, sem nome: o cliente não descobre o cadastro (produto desativado, categoria escondida)
-  // passando ids.
-  const ids = [...new Set(d.itens.map((i) => i.produtoId))];
-  const doCardapio = (
-    await sql<{ id: number; nome: string; categoria_id: number }>`
-      SELECT p.id, p.nome, p.categoria_id FROM produto p JOIN categoria c ON c.id = p.categoria_id
-      WHERE p.id = ANY(${ids}::int[]) AND p.ativo AND c.ativo`.execute(db)
-  ).rows;
-  const noCardapio = new Map(doCardapio.map((x) => [x.id, x.nome]));
-  const categoriaDe = new Map(doCardapio.map((x) => [x.id, x.categoria_id]));
-  // Itens: preço do canal delivery e situação de venda (com a margem de segurança), um por um.
-  const precos = await Promise.all(
-    d.itens.map(async (i) => {
-      if (!noCardapio.has(i.produtoId)) return { ok: false as const, motivo: FORA_DO_CARDAPIO };
-      try {
-        return { ok: true as const, preco: await calcularPrecoDoItem(db, i.produtoId, "delivery", (i.escolha ?? {}) as EscolhaDoItem) };
-      } catch (e) {
-        if (!(e instanceof ErroDeRegra)) throw e;
-        return { ok: false as const, motivo: e.message };
-      }
-    }),
-  );
-  const partes = [...new Set(precos.flatMap((p) => (p.ok ? p.preco.combo.map((c) => c.produtoId) : [])))];
-  const disp = await calcularDisponibilidade(db, { unidadeId: u.id, canal: "delivery", produtoIds: [...new Set([...noCardapio.keys(), ...partes])] });
-  const voltaAs = (produtoId: number) => {
-    const a = disp.get(produtoId)?.horario?.abreAs;
-    return a ? horaLocal(new Date(a), u.fuso) : null;
-  };
-
-  // A QUANTIDADE não é conferida contra o estoque aqui (H9, revisão da E26): só se o produto está à venda agora (pelo
-  // menos uma porção, como no cardápio) e o teto de cada linha. Conferir a quantidade exata deixaria o cliente descobrir
-  // o número de porções em poucas chamadas. A conferência exata é da transação do pedido (E27), com uma mensagem sem
-  // número.
-
-  const itens: ItemRevisado[] = d.itens.map((i, indice) => {
-    const p = precos[indice]!;
-    const base = { indice, produtoId: i.produtoId, nome: noCardapio.get(i.produtoId) ?? "Produto fora do cardápio", quantidade: i.quantidade, observacao: i.observacao ?? null };
-    if (!p.ok) return { ...base, detalhe: [], unitarioCentavos: null, totalCentavos: 0, problema: p.motivo };
-    const dd = disp.get(i.produtoId);
-    let problema: string | null = null;
-    if (dd && !vendavel(dd.situacao)) problema = problemaDaSituacao(dd.situacao, voltaAs(i.produtoId));
-    else if (dd && p.preco.tamanho && dd.tamanhosEsgotados.includes(p.preco.tamanho.id)) problema = `O tamanho ${p.preco.tamanho.nome} acabou por hoje.`;
-    else if (dd && p.preco.adicionais.some((a) => dd.adicionaisEsgotados.includes(a.id)))
-      problema = `Acabou: ${p.preco.adicionais.filter((a) => dd.adicionaisEsgotados.includes(a.id)).map((a) => a.nome).join(", ")}.`;
-    else {
-      const parte = p.preco.combo.find((c) => {
-        const x = disp.get(c.produtoId);
-        return !x || !vendavel(x.situacao) || (c.tamanhoId !== null && x.tamanhosEsgotados.includes(c.tamanhoId));
-      });
-      if (parte) problema = `${parte.parte}: ${parte.produto} acabou. Escolha outra opção.`;
-    }
-    return {
-      ...base,
-      detalhe: detalheDoPreco(p.preco),
-      unitarioCentavos: problema ? null : p.preco.unitarioCentavos,
-      totalCentavos: problema ? 0 : p.preco.unitarioCentavos * i.quantidade,
-      problema,
-    };
-  });
+  // Itens: preço do canal delivery e situação de venda (com a margem de segurança), um por um; a mesma conferência do totem.
+  const { itens, categoriaDe, paraEstimar } = await conferirItensDoCarrinho(db, { ponto: "online", unidadeId: u.id, fuso: u.fuso }, d.itens);
   if (itens.some((i) => i.problema)) impedimentos.push("Tire do carrinho o que não está disponível (ou troque a escolha).");
   // A troca por prêmios do Clube (parte 4 da 0072): cada prêmio pela versão que vale agora, o preço do produto no cardápio
   // do delivery e o saldo da conta. O prêmio é um item a mais, coberto inteiro pelos pontos: fora do subtotal (o "vale o
@@ -470,11 +398,6 @@ export async function revisarComConvenio(
 
   // Previsão pela fila real (E16): o pedido online vai embalado; mais o prazo a mais e o tempo de entrega do bairro.
   let estimativa: RevisaoDoPedidoOnline["estimativa"] = null;
-  const paraEstimar = d.itens.flatMap((i, n) => {
-    const p = precos[n]!;
-    if (!p.ok || itens[n]!.problema) return [];
-    return p.preco.combo.length ? p.preco.combo.map((c) => ({ produtoId: c.produtoId, quantidade: i.quantidade })) : [{ produtoId: i.produtoId, quantidade: i.quantidade }];
-  });
   for (const l of troca.linhas) if (!l.problema) paraEstimar.push({ produtoId: l.produtoId, quantidade: 1 });
   if (paraEstimar.length) {
     const [cenario, unidades] = await Promise.all([lerCenario(db, u.id), unidadesDasPartes(db, u.id, paraEstimar)]);

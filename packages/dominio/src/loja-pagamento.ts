@@ -60,8 +60,8 @@ import {
 import { pareceNumeroDeCartao, type ProvedorCartao } from "./cartao-provedor";
 import { sorteioDoSimulador } from "./simulador-devolucao";
 import { enviarRodadaNaTrx, inserirItem, reservarRodadaNaTrx, travarPedido } from "./pedidos";
-import { comLimite, ESPERA_DO_PROVEDOR_MS, tratarPagamentoPix } from "./pix";
-import { codigoDoErro, conferirCobrancaCriada, validadeDoPixEmMinutos, type PagamentoDoProvedor, type ProvedorDePagamento, type ProvedorPix } from "./pix-provedor";
+import { tratarPagamentoPix } from "./pix";
+import { codigoDoErro, comLimite, conferirCobrancaCriada, ESPERA_DO_PROVEDOR_MS, validadeDoPixEmMinutos, type PagamentoDoProvedor, type ProvedorDePagamento, type ProvedorPix } from "./pix-provedor";
 import { ProvedorPixSimulado } from "./pix-simulador";
 import { calcularPrecoDoItem } from "./preco-do-item";
 import type { EscolhaDoItem } from "./produtos-comum";

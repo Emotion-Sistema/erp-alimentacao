@@ -128,7 +128,8 @@ test("o sócio liga o pagar na entrega; o gerente vê e não muda", async ({ pag
   await bloco.getByRole("checkbox", { name: "Aceitar pagar na entrega" }).check();
   await bloco.getByTestId("lo-na-entrega-antes").fill("0");
   await bloco.getByTestId("lo-na-entrega-salvar").click();
-  await expect(bloco).toContainText("Ligado");
+  // O selo, que só muda com a resposta do servidor: a explicação do campo também diz "Ligado", com o texto antes de salvar.
+  await expect(bloco.getByText("Ligado", { exact: true })).toBeVisible();
   expect(consultar("SELECT pagar_na_entrega::text || ' ' || na_entrega_pedidos_antes FROM loja_online_config ORDER BY id DESC LIMIT 1")).toBe("true 0");
   await semEstouroDeLargura(page);
   await page.context().clearCookies();

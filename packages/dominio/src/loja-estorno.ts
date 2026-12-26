@@ -41,8 +41,7 @@ import { NA_ENTREGA_NA_RUA, naEntregaNaRua } from "./entregas-na-entrega";
 import { cancelarItemNaTrx } from "./pedidos-cancelar";
 import { entreguePeloAtendente } from "./retiradas";
 import { pode } from "./permissoes";
-import { comLimite, ESPERA_DO_PROVEDOR_MS } from "./pix";
-import { codigoDoErro, devolucaoValida, type DevolucaoDoProvedor, type ProvedorDePagamento } from "./pix-provedor";
+import { codigoDoErro, comLimite, devolucaoValida, ESPERA_DO_PROVEDOR_MS, type DevolucaoDoProvedor, type ProvedorDePagamento } from "./pix-provedor";
 import { exigir, type Ator } from "./sessao";
 import { validar } from "./validar";
 

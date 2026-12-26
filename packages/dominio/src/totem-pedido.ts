@@ -21,24 +21,21 @@
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { cardapioDaUnidade } from "./cardapio";
-import { vendavel, type SituacaoDoProduto } from "./cardapio-comum";
 import { reais } from "./caixa-comum";
-import { calcularDisponibilidade } from "./disponibilidade";
+import { conferirItensDoCarrinho, horaLocal } from "./carrinho-itens";
 import { ErroDeRegra } from "./erros";
 import { estimarRodadaNoCenario, faixaEHorario, lerCenario, preverNoCenario, unidadesDasPartes } from "./estimativa";
 import { publicoDasFichasDosProdutos } from "./fichas";
 import { textoDaSituacao, type MotivoFechado } from "./horarios-comum";
 import { previsaoParaOCliente } from "./loja-acompanhar-comum";
-import { alergenicosNoCardapio, FORA_DO_CARDAPIO } from "./loja-online";
-import { CONFIG_PADRAO_DA_LOJA_ONLINE, LINHAS_NO_CARRINHO, type ItemRevisado } from "./loja-online-comum";
+import { alergenicosNoCardapio } from "./loja-online";
+import { CONFIG_PADRAO_DA_LOJA_ONLINE, LINHAS_NO_CARRINHO } from "./loja-online-comum";
 import { esquemaItem, textoOpcional } from "./loja-online-esquemas";
 import { atorDoTotemTecnico, encerrarSemPagamento, FOLGA_DA_RESERVA_MINUTOS, resumoDaChaveDoCarrinho } from "./loja-pagamento";
 import { PIX_NAO_GERADO } from "./loja-pagamento-comum";
 import { inserirItem, reservarRodadaNaTrx, travarPedido } from "./pedidos";
 import { textoDaSenha } from "./pedidos-comum";
-import { detalheDoPreco } from "./pedidos-consulta";
-import { comLimite, ESPERA_DO_PROVEDOR_MS } from "./pix";
-import { codigoDoErro, conferirCobrancaCriada, type ProvedorPix } from "./pix-provedor";
+import { codigoDoErro, comLimite, conferirCobrancaCriada, ESPERA_DO_PROVEDOR_MS, type ProvedorPix } from "./pix-provedor";
 import { calcularPrecoDoItem } from "./preco-do-item";
 import { entradasDaContaNoTotem, pontosNoTotem, type EntradasDaContaNoTotem } from "./totem-conta";
 import type { EscolhaDoItem } from "./produtos-comum";
@@ -75,7 +72,6 @@ export type TotemNoServidor = TotemDoAparelho & { tokenResumo: string };
 export * from "./totem-pedido-comum";
 
 const PRECO_MUDOU_AGORA = "O preço mudou agora. Confira o pedido e toque em Pagar de novo.";
-const NAO_VENDE_NO_TOTEM = "Este produto não está à venda no totem. Peça no caixa.";
 
 // ---------------------------------------------------------------- formatos
 
@@ -116,7 +112,6 @@ const idDaCobranca = z.number({ error: COBRANCA_NAO_ENCONTRADA }).int(COBRANCA_N
 async function fusoDa(db: Banco, unidadeId: number): Promise<string> {
   return (await sql<{ fuso: string }>`SELECT fuso_horario AS fuso FROM unidade WHERE id = ${unidadeId}`.execute(db)).rows[0]?.fuso ?? "America/Sao_Paulo";
 }
-const horaLocal = (d: Date, fuso: string) => new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: fuso }).format(d);
 
 /** A loja agora pelo horário e pela pausa da LOJA (H2): a mesma função do banco que decide a venda. */
 async function lojaAgora(db: Banco, unidadeId: number): Promise<{ aberta: boolean; texto: string }> {
@@ -178,11 +173,6 @@ export async function cardapioDoTotem(db: Banco, totem: TotemDoAparelho, opcoes:
 
 // ---------------------------------------------------------------- revisar
 
-function problemaDaSituacao(s: SituacaoDoProduto, voltaAs: string | null): string {
-  if (s === "fora_do_horario") return voltaAs ? `Fora do horário agora. Volta às ${voltaAs}.` : "Fora do horário agora.";
-  return "Acabou por hoje.";
-}
-
 type ItemDoPedido = z.output<typeof esquemaItemDoTotem>;
 
 /**
@@ -199,61 +189,9 @@ async function revisar(
 ): Promise<RevisaoNoTotem> {
   const unidadeId = totem.unidadeId;
   const impedimentos: string[] = [];
-  const [loja, config] = await Promise.all([lojaAgora(db, unidadeId), tetosDaLoja(db, unidadeId)]);
+  const [loja, config, fuso] = await Promise.all([lojaAgora(db, unidadeId), tetosDaLoja(db, unidadeId), fusoDa(db, unidadeId)]);
   if (!loja.aberta) impedimentos.push(`${TOTEM_FECHADO} (${loja.texto.toLocaleLowerCase("pt-BR")})`);
-  const ids = [...new Set(pedido.map((i) => i.produtoId))];
-  const doCardapio = (
-    await sql<{ id: number; nome: string; vende: boolean }>`
-      SELECT p.id, p.nome, p.vende_no_totem AS vende FROM produto p JOIN categoria c ON c.id = p.categoria_id
-      WHERE p.id = ANY(${ids}::int[]) AND p.ativo AND c.ativo`.execute(db)
-  ).rows;
-  const noCardapio = new Map(doCardapio.map((x) => [x.id, x]));
-  const precos = await Promise.all(
-    pedido.map(async (i) => {
-      const p = noCardapio.get(i.produtoId);
-      if (!p) return { ok: false as const, motivo: FORA_DO_CARDAPIO };
-      if (!p.vende) return { ok: false as const, motivo: NAO_VENDE_NO_TOTEM };
-      try {
-        return { ok: true as const, preco: await calcularPrecoDoItem(db, i.produtoId, "loja", (i.escolha ?? {}) as EscolhaDoItem) };
-      } catch (e) {
-        if (!(e instanceof ErroDeRegra)) throw e;
-        return { ok: false as const, motivo: e.message };
-      }
-    }),
-  );
-  const partes = [...new Set(precos.flatMap((p) => (p.ok ? p.preco.combo.map((c) => c.produtoId) : [])))];
-  const disp = await calcularDisponibilidade(db, { unidadeId, canal: "loja", produtoIds: [...new Set([...noCardapio.keys(), ...partes])] });
-  const fuso = await fusoDa(db, unidadeId);
-  const voltaAs = (produtoId: number) => {
-    const a = disp.get(produtoId)?.horario?.abreAs;
-    return a ? horaLocal(new Date(a), fuso) : null;
-  };
-  const itens: ItemRevisado[] = pedido.map((i, indice) => {
-    const p = precos[indice]!;
-    const nome = noCardapio.get(i.produtoId)?.nome ?? "Produto fora do cardápio";
-    const base = { indice, produtoId: i.produtoId, nome, quantidade: i.quantidade, observacao: i.observacao ?? null };
-    if (!p.ok) return { ...base, detalhe: [], unitarioCentavos: null, totalCentavos: 0, problema: p.motivo };
-    const dd = disp.get(i.produtoId);
-    let problema: string | null = null;
-    if (dd && !vendavel(dd.situacao)) problema = problemaDaSituacao(dd.situacao, voltaAs(i.produtoId));
-    else if (dd && p.preco.tamanho && dd.tamanhosEsgotados.includes(p.preco.tamanho.id)) problema = `O tamanho ${p.preco.tamanho.nome} acabou por hoje.`;
-    else if (dd && p.preco.adicionais.some((a) => dd.adicionaisEsgotados.includes(a.id)))
-      problema = `Acabou: ${p.preco.adicionais.filter((a) => dd.adicionaisEsgotados.includes(a.id)).map((a) => a.nome).join(", ")}.`;
-    else {
-      const parte = p.preco.combo.find((c) => {
-        const x = disp.get(c.produtoId);
-        return !x || !vendavel(x.situacao) || (c.tamanhoId !== null && x.tamanhosEsgotados.includes(c.tamanhoId));
-      });
-      if (parte) problema = `${parte.parte}: ${parte.produto} acabou. Escolha outra opção.`;
-    }
-    return {
-      ...base,
-      detalhe: detalheDoPreco(p.preco),
-      unitarioCentavos: problema ? null : p.preco.unitarioCentavos,
-      totalCentavos: problema ? 0 : p.preco.unitarioCentavos * i.quantidade,
-      problema,
-    };
-  });
+  const { itens, paraEstimar } = await conferirItensDoCarrinho(db, { ponto: "totem", unidadeId, fuso }, pedido);
   if (itens.some((i) => i.problema)) impedimentos.push("Tire do pedido o que não está disponível (ou troque a escolha).");
   // O mesmo teto de unidades do pedido online (Configurações, Loja online; H40): um pedido grande vai ao caixa.
   const unidades = pedido.reduce((t, i) => t + i.quantidade, 0);
@@ -262,11 +200,6 @@ async function revisar(
   const totalCentavos = itens.reduce((t, i) => t + i.totalCentavos, 0);
   // Previsão pela fila real (E16): comer aqui ou levar, os dois retiram no balcão.
   let previsao: PrevisaoNoTotem | null = null;
-  const paraEstimar = pedido.flatMap((i, n) => {
-    const p = precos[n]!;
-    if (!p.ok || itens[n]!.problema) return [];
-    return p.preco.combo.length ? p.preco.combo.map((c) => ({ produtoId: c.produtoId, quantidade: i.quantidade })) : [{ produtoId: i.produtoId, quantidade: i.quantidade }];
-  });
   if (paraEstimar.length) {
     const [cenario, us] = await Promise.all([lerCenario(db, unidadeId), unidadesDasPartes(db, unidadeId, paraEstimar)]);
     const f = faixaEHorario(cenario.agora, preverNoCenario(cenario, us, modo === "levar").prontoS);

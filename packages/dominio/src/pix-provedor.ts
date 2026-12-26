@@ -151,3 +151,16 @@ export function pagamentoValido(p: PagamentoDoProvedor): boolean {
     !Number.isNaN(p.pagoEm.getTime())
   );
 }
+
+/** Tempo máximo esperando o provedor em qualquer chamada (criar e consultar): um banco mudo não prende nada. */
+export const ESPERA_DO_PROVEDOR_MS = 10_000;
+
+/** O provedor tem até `ms` para responder; depois, erro (a chamada fica para trás, sem prender quem esperava). */
+export async function comLimite<T>(p: Promise<T>, ms: number): Promise<T> {
+  let relogio: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([p, new Promise<never>((_, nao) => (relogio = setTimeout(() => nao(new Error("o provedor Pix não respondeu a tempo")), ms)))]);
+  } finally {
+    clearTimeout(relogio);
+  }
+}

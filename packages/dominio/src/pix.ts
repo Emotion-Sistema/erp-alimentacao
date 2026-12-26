@@ -27,27 +27,15 @@ import { ErroDeRegra } from "./erros";
 import { pagamentoOnlineDoTxid, tratarPagamentoOnlineNaTrx } from "./loja-pagamento";
 import { contaQuitada } from "./pedidos";
 import { AVISO_SEM_RESPOSTA_DO_BANCO, type CobrancaPix, type EstadoDaCobrancaPix, type MotivoDoFimPix, type PixNoCaixa } from "./pix-comum";
-import { conferirCobrancaCriada, pagamentoValido, validadeDoPixEmMinutos, type AvisoRecebido, type PagamentoDoProvedor, type ProvedorDePagamento, type ProvedorPix } from "./pix-provedor";
+import { comLimite, conferirCobrancaCriada, ESPERA_DO_PROVEDOR_MS, pagamentoValido, validadeDoPixEmMinutos, type AvisoRecebido, type PagamentoDoProvedor, type ProvedorDePagamento, type ProvedorPix } from "./pix-provedor";
 import { tratarDevolucoesDoAviso, type ResultadoDaDevolucao } from "./loja-estorno";
 import { ProvedorPixSimulado } from "./pix-simulador";
 import { exigir, type Ator } from "./sessao";
 import { validar } from "./validar";
 
 const MAIOR_ID = 2_147_483_647;
-/** Tempo máximo esperando o provedor em qualquer chamada (criar e consultar): um banco mudo não prende nada. */
-export const ESPERA_DO_PROVEDOR_MS = 10_000;
 /** Avisos recusados (sem autenticidade) gravados por minuto e por provedor; além disso, só contados (hipótese 9). */
 export const RECUSAS_REGISTRADAS_POR_MINUTO = 20;
-
-/** O provedor tem até `ms` para responder; depois, erro (a chamada fica para trás, sem prender quem esperava). */
-export async function comLimite<T>(p: Promise<T>, ms: number): Promise<T> {
-  let relogio: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([p, new Promise<never>((_, nao) => (relogio = setTimeout(() => nao(new Error("o provedor Pix não respondeu a tempo")), ms)))]);
-  } finally {
-    clearTimeout(relogio);
-  }
-}
 
 /** Quantas consultas ao banco ao mesmo tempo (fechamento com vários Pix: não soma 10 s por cobrança). */
 const CONSULTAS_JUNTAS = 5;
