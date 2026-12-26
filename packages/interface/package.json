@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./avisos-do-navegador": "./src/avisos-do-navegador.ts",
     "./tema.css": "./src/tema.css",
     "./publico.css": "./src/publico.css"
   },
