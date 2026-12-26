@@ -148,14 +148,18 @@ const avisoDe = async (c: { txid: string }): Promise<Aviso> => (await pix.pagar(
 
 /** Um pedido online (delivery) por Pix, com a cobrança aguardando. */
 async function pedidoOnline(): Promise<{ pedidoId: number; aviso: Aviso }> {
-  const chave = `t2b-on-${randomUUID()}`;
+  const tel = telefone();
   await pagarPedidoOnline(
     db,
-    { chave, receber: "retirada", itens: [{ produtoId: await pratoComFicha(), quantidade: 1 }], cliente: { nome: "Cliente T2b Teste", telefone: telefone() }, forma: "pix", totalVistoCentavos: 2500 },
+    { chave: `t2b-on-${randomUUID()}`, receber: "retirada", itens: [{ produtoId: await pratoComFicha(), quantidade: 1 }], cliente: { nome: "Cliente T2b Teste", telefone: tel }, forma: "pix", totalVistoCentavos: 2500 },
     { contaId: null },
     pix,
   );
-  const x = (await sql<{ pedido: number; txid: string }>`SELECT o.pedido_id AS pedido, lp.txid FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.chave = ${chave}`.execute(db)).rows[0]!;
+  // Achado pelo telefone (um por pedido), e não pela chave do carrinho (que passa a ser guardada só pelo resumo).
+  const x = (
+    await sql<{ pedido: number; txid: string }>`SELECT o.pedido_id AS pedido, lp.txid FROM loja_pedido o JOIN loja_pedido_contato k ON k.loja_pedido_id = o.id
+      JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE k.telefone = ${tel} ORDER BY o.id DESC LIMIT 1`.execute(db)
+  ).rows[0]!;
   return { pedidoId: x.pedido, aviso: await avisoDe(x) };
 }
 
