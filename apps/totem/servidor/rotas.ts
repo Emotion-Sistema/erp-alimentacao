@@ -22,9 +22,12 @@ import {
   enderecoDoQrDaConta,
   ErroDeRegra,
   exigirTotem,
+  exigirTv,
+  filaDaTvConferida,
   hashToken,
   pagarNoTotem,
   parearTotem,
+  parearTv,
   pedirConfirmacaoNoTotem,
   provedorPixDoAmbiente,
   qrDaContaNoTotem,
@@ -36,7 +39,7 @@ import {
   type TotemNoServidor,
 } from "@erp/dominio";
 import { bancoDoTotem } from "./banco";
-import { conferirOrigem, cookieDoTotem, corpoJson, ipDe, json, respostaDeErro, tokenDoTotem } from "./http";
+import { conferirOrigem, cookieDaTv, cookieDoTotem, corpoJson, ipDe, json, respostaDeErro, tokenDaTv, tokenDoTotem } from "./http";
 
 /** Um pedido com 30 linhas, cada uma com escolhas e observação, cabe com folga. */
 const CORPO_MAXIMO = 16 * 1024;
@@ -78,6 +81,14 @@ export const LIMITES = {
   // tela mostra os 2 dígitos (30 por minuto, com folga).
   contaConfirmacao: { porChave: 20, todos: 2_400 },
   contaConfirmacaoSituacao: { porChave: 60, todos: 12_000 },
+  // A TV de retirada (decisão 0076). O pareamento, como o do totem: por IP (o banco tem o limite de verdade). A fila: a TV
+  // pergunta a cada 5 s (12 por minuto; PAINEL_PERGUNTA_A_CADA_SEGUNDOS); 30 por minuto por TV dão folga para recarregar a
+  // página e para a rede que segura e depois manda junto, sem deixar uma TV com defeito martelar o banco. O fusível de todas
+  // as TVs somadas (1.500 por minuto: 50 TVs no ritmo normal, mais que qualquer loja) protege o banco de uma enxurrada.
+  // Sem o cookie da TV, por IP, antes do banco (60 por minuto, à parte do "semTotem": não gasta o limite do totem).
+  painelParear: { porChave: 10, todos: 600 },
+  painelFila: { porChave: 30, todos: 1_500 },
+  semTv: { porChave: 60, todos: 6_000 },
 } satisfies Record<string, { porChave: number; todos: number }>;
 type Rota = keyof typeof LIMITES;
 const limites = new Map<Rota, { porChave: LimitePorMinuto; todos: LimitePorMinuto }>();
@@ -149,6 +160,41 @@ export async function parear(req: Request): Promise<Response> {
     const db = banco();
     const r = await parearTotem(db, await corpoJson(req, 1024), { ip: quem });
     return json({ id: r.totem.id, nome: r.totem.nome }, 200, { "set-cookie": cookieDoTotem(r.token) });
+  } catch (e) {
+    return respostaDeErro(e);
+  }
+}
+
+/** POST /api/painel/parear `{ "codigo": "ABCDE-FGHJK" }` (decisão 0076): a TV troca o código por um token, no cookie da TV. */
+export async function parearPainel(req: Request): Promise<Response> {
+  try {
+    conferirOrigem(req);
+    const quem = ipDe(req);
+    limitar("painelParear", `ip:${quem ?? "desconhecido"}`);
+    const db = banco();
+    const r = await parearTv(db, await corpoJson(req, 1024), { ip: quem });
+    return json({ nome: r.tv.nome }, 200, { "set-cookie": cookieDaTv(r.token) });
+  } catch (e) {
+    return respostaDeErro(e);
+  }
+}
+
+/**
+ * GET /api/painel/fila (decisão 0076): a fila de senhas da unidade DA TV (Preparando e Pronto), com a hora do servidor. Sem o
+ * cookie da TV, o limite por IP vem antes do banco; com ele, a TV é conferida (revogada, inventada ou de outra unidade:
+ * recusada e registrada) e o limite é por TV. Só GET, sem corpo: nada a conferir de origem. A resposta tem só a senha, a hora
+ * do pronto, o modo e a origem de cada cartão.
+ */
+export async function filaDoPainel(req: Request): Promise<Response> {
+  try {
+    const db = banco();
+    const unidade = unidadeDoServidor();
+    const token = tokenDaTv(req);
+    if (!token) limitar("semTv", `ip:${ipDe(req) ?? "desconhecido"}`);
+    const opcoes = { ip: ipDe(req), ...(unidade !== undefined ? { unidadeId: unidade } : {}) };
+    const tv = await exigirTv(db, token, opcoes);
+    limitar("painelFila", `tv:${tv.id}`);
+    return json(await filaDaTvConferida(db, tv, token!, opcoes));
   } catch (e) {
     return respostaDeErro(e);
   }

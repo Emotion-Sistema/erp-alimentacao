@@ -208,6 +208,14 @@ export const PERMISSOES_DAS_TABELAS = `
       INSERT (unidade_id, nome, criado_por), UPDATE (revogado_em, revogado_por) ON totem TO erp_app;
     GRANT SELECT (id, totem_id, criado_em, criado_por, expira_em, encerrado_em, encerramento),
       INSERT (totem_id, sal, resumo, criado_por), UPDATE (encerrado_em, encerramento) ON totem_codigo TO erp_app;
+    -- A TV de retirada (migração 0157, decisão 0076; ideia 28, PR 4), no molde do totem: a gestão cadastra a TV, gera e encerra
+    -- os códigos e revoga, só nas colunas dela; nunca lê o sal, o resumo do código nem o do token, nem as tentativas. O worker,
+    -- nenhuma delas.
+    REVOKE ALL ON painel_tv, painel_tv_codigo, painel_tv_tentativa FROM erp_app, erp_worker;
+    GRANT SELECT (id, unidade_id, nome, criado_em, criado_por, pareado_em, pareado_por, revogado_em, revogado_por),
+      INSERT (unidade_id, nome, criado_por), UPDATE (revogado_em, revogado_por) ON painel_tv TO erp_app;
+    GRANT SELECT (id, tv_id, criado_em, criado_por, expira_em, encerrado_em, encerramento),
+      INSERT (tv_id, sal, resumo, criado_por), UPDATE (encerrado_em, encerramento) ON painel_tv_codigo TO erp_app;
     -- Batimento do totem (migração 0121, PR T1b): a última conexão só a batida grava (função do papel do totem); os episódios
     -- "sem sinal" e os lembretes só a vigia grava (função do worker). A gestão só LÊ a última conexão (Configurações, Totens)
     -- e, dos episódios, o número e quando acabaram (o alerta do episódio que acabou aparece resolvido pelo sistema). O worker,
@@ -263,6 +271,10 @@ export const PERMISSOES_DAS_TABELAS = `
     -- (FUNCOES_DO_TOTEM).
     REVOKE EXECUTE ON FUNCTION totem_pareamento_tentar(text, text, text), totem_pareamento_usar(bigint, text), totem_do_token(text),
       totem_acesso_recusado(text, integer, text) FROM erp_app, erp_worker;
+    -- Migração 0157: parear a TV, achar a TV pelo token, registrar a recusa e ler a fila da TV são só do papel do totem (o app da
+    -- TV é o do totem; FUNCOES_DO_TOTEM).
+    REVOKE EXECUTE ON FUNCTION painel_pareamento_tentar(text, text, text), painel_pareamento_usar(bigint, text), painel_do_token(text),
+      painel_acesso_recusado(text, integer, text), painel_fila(text) FROM erp_app, erp_worker;
     -- Migração 0123: dar a senha do dia é só do gatilho (ninguém chama); ler a senha do próprio pedido é só do totem.
     REVOKE EXECUTE ON FUNCTION pedido_senha_dar(integer, timestamptz), totem_senha_do_pedido(text, integer) FROM erp_app, erp_worker;
     -- Migração 0147 (H130 a H137): ler a senha do pedido pelo link (o "Acompanhe" do app) é só da loja (FUNCOES_DA_LOJA).
@@ -758,6 +770,13 @@ export const FUNCOES_DO_TOTEM: string[] = [
   "totem_pareamento_usar(bigint, text)",
   "totem_do_token(text)",
   "totem_acesso_recusado(text, integer, text)",
+  // A TV de retirada (migração 0157, decisão 0076): parear em duas etapas, achar a TV pelo token, registrar a recusa e a fila
+  // (só a senha, a situação, a hora do pronto, o modo e a origem; nunca nome, itens, valores ou números internos).
+  "painel_pareamento_tentar(text, text, text)",
+  "painel_pareamento_usar(bigint, text)",
+  "painel_do_token(text)",
+  "painel_acesso_recusado(text, integer, text)",
+  "painel_fila(text)",
   // A senha do dia do próprio pedido (migração 0123), pelo token do aparelho e pela cobrança: nem a tabela, nem o volume do dia.
   "totem_senha_do_pedido(text, integer)",
   "totem_batimento(text)",
