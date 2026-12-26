@@ -6,7 +6,7 @@
  * o pagamento sem aviso e o simulador recusado em produção. Segredo do simulador: fictício, só aqui.
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
   AUTOR_DO_PROVEDOR_PIX,
@@ -580,6 +580,46 @@ describe("banco que não responde (revisão)", () => {
     const e = await erroDe(gerarCobrancaPix(db, caixa, { pedidoId, chave: ch() }, lento, { esperaDoProvedorMs: 150 }));
     expect(e.message).toContain("não respondeu");
     expect((await sql`SELECT 1 FROM pix_cobranca WHERE pedido_id = ${pedidoId}`.execute(db)).rows).toHaveLength(0);
+  });
+
+  /**
+   * O tempo de sempre (10 s), sem `esperaDoProvedorMs` e sem esperar 10 s de verdade: o relógio do vitest (só setTimeout e
+   * clearTimeout) só anda quando o teste manda; a hora, o banco e as promessas seguem de verdade (como em fiscal.teste.ts).
+   */
+  it("o banco tem 10 s para responder: aos 9.999 ms o Pix ainda sai; aos 10.000 ms sem resposta, recusa", async () => {
+    for (const responde of [true, false]) {
+      const { pedidoId } = await pedidoEnviado([[940, 1]]);
+      let chamou = () => undefined as void;
+      const chamado = new Promise<void>((r) => (chamou = r));
+      let soltar = () => undefined as void;
+      const solto = new Promise<void>((r) => (soltar = r));
+      const segura: ProvedorPix = {
+        ...provedorQue((t) => provedor.consultarCobranca(t)),
+        criarCobranca: async (c) => {
+          chamou();
+          await solto;
+          return provedor.criarCobranca(c);
+        },
+      };
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldClearNativeTimers: true });
+      let r: CobrancaPix | ErroDeRegra;
+      try {
+        const gerando = gerarCobrancaPix(db, caixa, { pedidoId, chave: ch() }, segura).catch((e: unknown) => {
+          if (e instanceof ErroDeRegra) return e;
+          throw e;
+        });
+        await chamado;
+        vi.advanceTimersByTime(9_999);
+        if (responde) soltar();
+        else vi.advanceTimersByTime(1);
+        r = await gerando;
+      } finally {
+        vi.useRealTimers();
+      }
+      if (responde) expect(r).toMatchObject({ estado: "aguardando", valorCentavos: 940 });
+      else expect((r as ErroDeRegra).message).toContain("não respondeu");
+      expect((await sql`SELECT 1 FROM pix_cobranca WHERE pedido_id = ${pedidoId}`.execute(db)).rows).toHaveLength(responde ? 1 : 0);
+    }
   });
 });
 

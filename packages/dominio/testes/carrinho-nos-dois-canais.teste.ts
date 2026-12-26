@@ -266,6 +266,15 @@ describe("o mesmo carrinho na loja online e no totem", () => {
       ["Produto fora do cardápio", FORA],
       ["Produto fora do cardápio", FORA],
     ]);
+    // O detalhe da escolha continua no item com problema quando o preço foi calculado (tamanho e adicional esgotados, combo com
+    // parte fora); sem preço (escolha inválida, fora do totem), vem vazio.
+    for (const r of [online, nototem]) {
+      const detalhes = curtas(r).map(([, detalhe]) => detalhe);
+      expect(detalhes.slice(4, 9)).toEqual([[], [], [], ["G", "+ Verde"], ["P", "+ Verde", "+ Rosa", "+ Branco"]]);
+      expect(detalhes[10]!.join(" ")).toContain(`Acabou ${sufixo}`);
+      expect(detalhes[11]!.join(" ")).toContain(`Com tudo ${sufixo}`);
+      expect(detalhes[13]).toEqual([]);
+    }
     // Item com problema não tem preço nem entra no total, nos dois.
     for (const r of [online, nototem]) for (const i of r.itens) if (i.problema) expect([i.unitarioCentavos, i.totalCentavos]).toEqual([null, 0]);
     expect(online.subtotalCentavos).toBe(2400 + 2 * 2500 + 2400 + 2400);
@@ -305,6 +314,23 @@ describe("o mesmo carrinho na loja online e no totem", () => {
       expect((await minutos([so, { produtoId: combo.id, quantidade: 1, escolha: { combo: [{ parteId: parte.id, opcaoId: parte.opcoes[0]!.id }] } }])) - base).toBeGreaterThan(60);
       expect(await ler([{ produtoId: demoradoAcabou.id, quantidade: 1 }])).toBeNull();
     }
+  });
+
+  it("a previsão conta a quantidade de cada linha, no item simples e em cada parte do combo", async () => {
+    // Um lugar só na chapa e 20 minutos cada: 5 unidades levam 80 minutos a mais que 1.
+    const umPorVez = (await salvarTipoDeProducao(db, gerente, { nome: `Um por vez ${sufixo}`, area: "cozinha", capacidade: 1 })).id;
+    const item = await produto("Um por vez", { tipoProducaoId: umPorVez, tempoPreparoMin: 20 });
+    const combo = await produto("Combo um por vez", { tipoProducaoId: null, tempoPreparoMin: null, combo: { partes: [{ nome: "Prato", opcoes: [{ produtoId: item.id, tamanhoId: null, acrescimoCentavos: 0 }] }] } });
+    const parte = combo.combo!.partes[0]!;
+    const escolha = { combo: [{ parteId: parte.id, opcaoId: parte.opcoes[0]!.id }] };
+    const quando = { online: async (i: Linha[]) => (await noOnline(i)).estimativa, totem: async (i: Linha[]) => (await noTotem(i)).previsao };
+    for (const [canal, ler] of Object.entries(quando))
+      for (const linha of [{ produtoId: item.id }, { produtoId: combo.id, escolha }]) {
+        const fim = async (quantidade: number) => new Date((await ler([{ ...linha, quantidade }]))!.previstoPara!).getTime() / 60_000;
+        const [uma, cinco] = [await fim(1), await fim(5)];
+        // A faixa da previsão anda de 5 em 5 minutos: menos que uma unidade (20) de folga.
+        expect(Math.abs(cinco - uma - 80), `${canal}, ${linha.produtoId === item.id ? "item" : "combo"}: ${cinco - uma} min`).toBeLessThan(10);
+      }
   });
 });
 
