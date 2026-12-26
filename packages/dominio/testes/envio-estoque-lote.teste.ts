@@ -159,6 +159,43 @@ it("reservado por outro pedido: a venda não o gasta, nem liberada; a própria r
     expect(await conferirEstoque(banco)).toEqual([]);
   }));
 
+it("a reserva na cafeteria não segura o mesmo item na cozinha, nem o contrário", { timeout: 60_000 }, () =>
+  comBancoSoDoTeste(db, "lotearea", async (banco) => {
+    const l = await loja(banco);
+    const leite = await l.ingrediente("Leite", "em_uso 10 -", "em_uso 10 - cafeteria");
+    const [doce, pingado] = [await l.produto("Doce", { [leite]: "10" }), await l.produto("Pingado", { [leite]: "10" }, l.cafe)];
+    const reservado = await l.comanda([pingado, 1]);
+    await reservarRodada(banco, l.atendente, reservado);
+    // Todo o leite da cafeteria está reservado; o da cozinha está inteiro para vender.
+    await expect(enviarRodada(banco, l.gerente, await l.comanda([pingado, 1]))).rejects.toThrow(/"Leite" \(precisa 10 g, há 0 g livre em Cafeteria\)/);
+    const gerente = { ...l.gerente, unidadeId: l.gerente.unidadeId! };
+    const daCozinha = await l.comanda([doce, 1]);
+    // Pelos dois caminhos: só com a conferência travada (a transação é desfeita) e com a recusa cedo antes.
+    const desfazer = new Error("desfeito");
+    await expect(banco.transaction().execute(async (trx) => {
+      expect(await l.linhas((await enviarRodadaNaTrx(trx, gerente, daCozinha, null)).movimentoId)).toEqual([]); // ainda não gravado para quem está fora
+      throw desfazer;
+    })).rejects.toBe(desfazer);
+    expect(await l.linhas((await enviarRodada(banco, l.gerente, daCozinha)).movimentoId)).toEqual(["Leite cozinha em_uso -10"]);
+    expect(await l.linhas((await enviarRodada(banco, l.atendente, reservado)).movimentoId)).toEqual(["Leite cafeteria em_uso -10"]);
+    expect(await conferirEstoque(banco)).toEqual([]);
+  }));
+
+it("dois itens que não podem mais ser vendidos: sai a recusa do primeiro da comanda", { timeout: 60_000 }, () =>
+  comBancoSoDoTeste(db, "loterecusas", async (banco) => {
+    const l = await loja(banco);
+    const a = await l.ingrediente("Alface", "em_uso 50 -");
+    const [boa, um, dois] = [await l.produto("Boa", { [a]: "1" }), await l.produto("Primeira", { [a]: "1" }), await l.produto("Segunda", { [a]: "1" })];
+    const [ida, volta] = [await l.comanda([boa, 1], [um, 1], [dois, 1]), await l.comanda([dois, 1], [um, 1], [boa, 1])];
+    await sql`UPDATE produto SET ativo = false WHERE id IN (${um}, ${dois})`.execute(banco);
+    const antes = await contagem(banco);
+    const recusa = (x: { pedidoId: number; rodadaId: number }) => enviarRodada(banco, l.atendente, x).then(() => "aceito", (e: Error) => e.message);
+    const [r1, r2] = [await recusa(ida), await recusa(volta)];
+    expect([r1, r2]).toEqual([expect.stringContaining("Primeira"), expect.stringContaining("Segunda")]);
+    expect([r1.includes("Segunda"), r2.includes("Primeira")]).toEqual([false, false]);
+    expect(await contagem(banco)).toEqual(antes);
+  }));
+
 it("reposição: cada item avaliado uma vez, com os avisos e os eventos na ordem dos itens; o estado gravado é o de agora", { timeout: 60_000 }, () =>
   comBancoSoDoTeste(db, "lotereposicao", async (banco) => {
     const l = await loja(banco);

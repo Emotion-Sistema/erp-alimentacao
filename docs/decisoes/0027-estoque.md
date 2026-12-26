@@ -166,16 +166,17 @@ saldo esperava a fila inteira só para ouvir "sem saldo". Agora, **sem saldo, re
   (`quantoHaParaVenda`), usada pelas duas partes. Faltou: o mesmo "Sem saldo: ..." de sempre (e a mesma auditoria
   `sem_saldo` no envio). Havendo saldo, segue e confere de novo com a trava: **a conferência travada é a que vale** (outro
   envio pode levar o saldo nesse meio tempo, e aí ela recusa). A conferência cedo só recusa; nunca libera nada.
-- **Uma leitura só por item e área** (revisão do PR 490): sem a trava, o livre do em uso e do guardado, o reservado, a
-  margem e (na reserva) o reservado pela loja online vêm de UM único SELECT (`fotoParaVenda`). No READ COMMITTED cada
+- **Uma leitura só** (revisão do PR 490; desde a faxina, item 49, uma para todos os itens e áreas do pedido): sem a trava, o
+  livre do em uso e do guardado, o reservado, a margem e (na reserva) o reservado pela loja online vêm de UM único SELECT
+  (`fotosParaVenda`). No READ COMMITTED cada
   instrução enxerga um retrato só do banco: uma gravação de outra conexão (um Pix confirmado, uma transferência do
   guardado para o em uso) aparece inteira ou não aparece. Leituras separadas juntavam o "antes" de uma com o "depois" da
   outra e recusavam uma venda que cabia (ex.: R = 4 lido antes do Pix, F = 6 lido depois: a conta dava 2 em vez de 6).
 - **O que a conferência cedo garante, exatamente:** a recusa cedo só acontece se, num instante real e já gravado (o do
   retrato), o livre para venda daquele item e área era menor que o pedido. Ela não sabe o que está sendo gravado e ainda
   não terminou (uma entrada ou um desbloqueio em andamento, com a trava): nesse caso recusa como se o pedido tivesse
-  chegado um instante antes dessa gravação, e o atendente toca em Enviar de novo. Itens diferentes podem vir de
-  instantes diferentes; cada um é conferido no seu próprio retrato.
+  chegado um instante antes dessa gravação, e o atendente toca em Enviar de novo. Todos os itens do pedido vêm do mesmo
+  retrato (faxina, item 49).
 - Ligada só no envio da comanda (`enviarRodada`) e na reserva (`reservarRodada`, Pagar da loja online, totem), que roda o
   mesmo laço do que falta antes e depois da trava, com a mesma leitura única.
 - **Nunca** com a venda liberada pelo supervisor (`permitirFalta`), nunca com reserva ativa da rodada (a reserva já segura
