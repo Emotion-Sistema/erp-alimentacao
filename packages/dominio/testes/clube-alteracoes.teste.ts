@@ -284,10 +284,21 @@ describe("a conferência na gestão", () => {
   it("a lista mostra o que mudou, o critério e a conta, só com o nome e o e-mail mascarado", async () => {
     const { a, b, alteracao } = await parQueColide();
     const item = (await alteracoesDoClube(app, gerente)).find((x) => x.id === alteracao.id)!;
-    expect(item).toMatchObject({ mudou: "endereco", situacao: "para_conferir", noClube: true, quem: { contaId: b.contaId, nome: b.nome }, decisao: null });
-    expect(item.batidas).toEqual([{ contaId: a.contaId, nome: a.nome, emailMascarado: expect.stringMatching(/\*\*\*/), criterios: ["nascimento", "endereco"], aindaNoClube: true }]);
+    // Campo por campo: qualquer dado a mais (o endereço, o número da casa) já falha. O número da casa não é procurado solto no
+    // texto: sorteado de 1000 a 8999, podia ser igual ao ano da data (2026) ou a um pedaço de outro número.
+    const mascarado = expect.stringMatching(/\*\*\*/);
+    expect(item).toStrictEqual({
+      id: alteracao.id,
+      em: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/),
+      mudou: "endereco",
+      situacao: "para_conferir",
+      noClube: true,
+      quem: { contaId: b.contaId, nome: b.nome, emailMascarado: mascarado },
+      batidas: [{ contaId: a.contaId, nome: a.nome, emailMascarado: mascarado, criterios: ["nascimento", "endereco"], aindaNoClube: true }],
+      decisao: null,
+    });
     const texto = JSON.stringify(item);
-    for (const dado of [a.email, b.email, a.cad.nascimento, a.cad.endereco.numero, a.cad.endereco.complemento, a.telefone, a.cad.cpf]) expect(texto).not.toContain(dado);
+    for (const dado of [a.email, b.email, a.cad.nascimento, a.cad.endereco.complemento, a.telefone, a.cad.cpf]) expect(texto).not.toContain(dado);
   });
 
   it("\"Está certo\": a pessoa continua no Clube; decisão com autor, horário e motivo; auditoria; uma vez só; só inserção", async () => {
