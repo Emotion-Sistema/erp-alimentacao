@@ -13,9 +13,13 @@
  * (conflito, motivo `estoque_ocupado`). O toque de novo é seguro: a rodada não foi enviada, e um envio repetido devolve o
  * já enviado (uma baixa só, RC-01).
  *
- * NUNCA na confirmação do pagamento online (ali uma recusa vira devolução do dinheiro de um pedido já pago) nem no
- * "Pagar" da loja online e do totem (PR 5 do plano): esses chamam `enviarRodadaNaTrx` e `reservarRodadaNaTrx` sem a
- * espera máxima e esperam a trava como sempre.
+ * O "Pagar" da loja online e do totem (plano G3, PR 5) também: a reserva (`reservarRodadaNaTrx`, opção `esperaMaximaMs`)
+ * espera a trava dos itens no máximo o mesmo tempo, e só a função de fora (`pagarPedidoOnline`, `pagarNoTotem`) traduz o
+ * 55P03, em "Muitos pedidos ao mesmo tempo com este item. Toque em Pagar de novo." A transação volta inteira: nenhum pedido,
+ * reserva, cobrança, ponto do Clube ou senha; o toque de novo com a mesma chave do carrinho faz um pedido só.
+ *
+ * NUNCA na confirmação do pagamento online (`tratarPagamentoOnlineNaTrx`: aviso do Pix ou do cartão, conferência do
+ * worker): ali qualquer recusa vira devolução do dinheiro de um pedido já pago; ela espera a trava como sempre.
  */
 import { ErroDeRegra } from "./erros";
 
@@ -23,6 +27,9 @@ import { ErroDeRegra } from "./erros";
 export const MOTIVO_ESTOQUE_OCUPADO = "estoque_ocupado";
 
 export const ESTOQUE_OCUPADO = "Muitos pedidos ao mesmo tempo com este item. Toque em Enviar de novo.";
+/** O mesmo, no "Pagar" da loja online e do totem (plano G3, PR 5). */
+export const ESTOQUE_OCUPADO_NO_PAGAR = "Muitos pedidos ao mesmo tempo com este item. Toque em Pagar de novo.";
+const TEXTO_DO_ESTOQUE_OCUPADO = { enviar: ESTOQUE_OCUPADO, pagar: ESTOQUE_OCUPADO_NO_PAGAR, totem: ESTOQUE_OCUPADO_NO_PAGAR } as const;
 
 /** Padrão: 3 s (o plano G3). */
 export const ESPERA_DO_ESTOQUE_PADRAO_MS = 3_000;
@@ -52,11 +59,12 @@ export function esperaDoEstoqueEstourou(e: unknown): boolean {
 }
 
 /**
- * Só para as funções de fora (o envio da comanda): o 55P03 vira a recusa "estoque ocupado", com uma linha de aviso no
- * log; qualquer outro erro sai como veio. Nunca usar dentro de `enviarRodadaNaTrx` (a confirmação do Pix também a chama).
+ * Só para as funções de fora (o envio da comanda, o "Pagar" da loja online e do totem): o 55P03 vira a recusa "estoque
+ * ocupado", com uma linha de aviso no log; qualquer outro erro sai como veio. Nunca usar dentro de `enviarRodadaNaTrx` nem
+ * de `reservarRodadaNaTrx` (a confirmação do Pix chama a primeira; uma recusa ali devolveria o dinheiro).
  */
-export function traduzirEsperaDoEstoque(e: unknown, onde: string): unknown {
+export function traduzirEsperaDoEstoque(e: unknown, onde: keyof typeof TEXTO_DO_ESTOQUE_OCUPADO): unknown {
   if (!esperaDoEstoqueEstourou(e)) return e;
   console.error(JSON.stringify({ nivel: "aviso", mensagem: "trava do estoque ocupada além da espera máxima: recusado (nada gravado)", onde }));
-  return new ErroDeRegra("conflito", ESTOQUE_OCUPADO, { motivo: MOTIVO_ESTOQUE_OCUPADO });
+  return new ErroDeRegra("conflito", TEXTO_DO_ESTOQUE_OCUPADO[onde], { motivo: MOTIVO_ESTOQUE_OCUPADO });
 }

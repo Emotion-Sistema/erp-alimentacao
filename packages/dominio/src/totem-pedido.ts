@@ -20,6 +20,7 @@
  */
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
+import { esperaDoEstoqueMs, traduzirEsperaDoEstoque } from "./estoque-espera";
 import { cardapioDaUnidade } from "./cardapio";
 import { reais } from "./caixa-comum";
 import { vendavel } from "./cardapio-comum";
@@ -534,6 +535,8 @@ export async function pagarNoTotem(
   const chaveNoBanco = resumoDaChaveDoCarrinho(d.chave);
   if (!pix) throw new ErroDeRegra("conflito", PIX_DO_TOTEM_INDISPONIVEL);
   const ator = await atorDoTotemTecnico(db, totem.unidadeId);
+  // A espera máxima pela trava do estoque na reserva (plano G3, PR 5; decisão 0027): lida antes de abrir a transação.
+  const esperaMaximaMs = esperaDoEstoqueMs();
   type Criado = { repetido: number } | { pagamentoId: number; pedidoId: number; valorCentavos: number };
   const criado = await db.transaction().execute(async (trx): Promise<Criado> => {
     // 1. A chave do carrinho: a mesma chave, no mesmo totem, devolve a mesma cobrança. No banco fica só o RESUMO da chave
@@ -609,6 +612,7 @@ export async function pagarNoTotem(
     const reserva = await reservarRodadaNaTrx(trx, ator, p, rodadaId, PIX_DO_TOTEM_MINUTOS + FOLGA_DA_RESERVA_MINUTOS, {
       porcentoDoLivre: config.porcentoDoLivre,
       porcentoGeralDoLivre: config.porcentoGeralDoLivre,
+      esperaMaximaMs,
     });
     if ("faltam" in reserva) throw new ErroDeRegra("conflito", SEM_ESTOQUE_NO_TOTEM);
     // 6. O pedido do totem (o banco confere o totem, o pedido, os itens e o preço da loja) e a cobrança em "criando". Com a conta:
@@ -631,6 +635,10 @@ export async function pagarNoTotem(
       await sql<{ id: number }>`INSERT INTO loja_pagamento (loja_pedido_id, forma, provedor, valor_centavos) VALUES (${lojaPedidoId}, 'pix', ${pix.nome}, ${rev.totalCentavos}) RETURNING id`.execute(trx)
     ).rows[0]!.id;
     return { pagamentoId, pedidoId, valorCentavos: rev.totalCentavos };
+  }).catch((e: unknown) => {
+    // A trava do estoque passou da espera máxima (55P03, plano G3, PR 5): a transação inteira voltou (nenhum pedido, reserva,
+    // cobrança, ponto do Clube nem confirmação do celular gasta). Só aqui, fora da transação, vira "Toque em Pagar de novo".
+    throw traduzirEsperaDoEstoque(e, "totem");
   });
 
   if ("repetido" in criado) {

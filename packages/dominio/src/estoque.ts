@@ -2324,6 +2324,7 @@ export const motorDoEstoque = {
   Lancamento,
   garantirItens,
   travarItens,
+  travarItensComEspera,
   lerItens,
   pedacos,
   novoMovimento,

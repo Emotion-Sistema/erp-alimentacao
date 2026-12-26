@@ -4,8 +4,9 @@
  * outro envio no meio da transação) e outra envia. Com a trava presa além de ERP_ESPERA_ESTOQUE_MS, o envio recusa com
  * "Muitos pedidos ao mesmo tempo com este item. Toque em Enviar de novo." (conflito, motivo `estoque_ocupado`) sem gravar
  * nada; o toque de novo envia uma vez só. O `lock_timeout` vale só na trava dos itens: não passa para as outras travas da
- * mesma transação nem para a próxima transação da conexão. A confirmação do Pix e o "Pagar" da loja online esperam a
- * trava como sempre (o do totem está em totem-pedido.teste.ts). Só dados fictícios.
+ * mesma transação nem para a próxima transação da conexão. A confirmação do Pix espera a trava como sempre (o "Pagar" da
+ * loja online e do totem tem a espera máxima desde o PR 5: estoque-espera-maxima-pagar.teste.ts e totem-pedido.teste.ts).
+ * Só dados fictícios.
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -37,7 +38,6 @@ import {
   tratarAvisoPix,
   type Ator,
 } from "../src/index";
-import { reservadoAtivo } from "../src/estoque-reserva-saldo";
 import { abrirSempre, atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -217,13 +217,18 @@ describe("ERP_ESPERA_ESTOQUE_MS (decidido: valor errado não sobe a gestão; ins
 
   it("só o 55P03 vira estoque_ocupado; outro erro (e um erro de regra com o mesmo código) sai como veio", () => {
     const e55 = Object.assign(new Error("canceling statement due to lock timeout"), { code: "55P03" });
-    const traduzido = traduzirEsperaDoEstoque(e55, "teste") as ErroDeRegra;
+    const traduzido = traduzirEsperaDoEstoque(e55, "enviar") as ErroDeRegra;
     expect([traduzido.codigo, traduzido.message, traduzido.dados]).toEqual(["conflito", ESTOQUE_OCUPADO, { motivo: MOTIVO_ESTOQUE_OCUPADO }]);
     const outro = Object.assign(new Error("deadlock detected"), { code: "40P01" });
-    expect(traduzirEsperaDoEstoque(outro, "teste")).toBe(outro);
+    expect(traduzirEsperaDoEstoque(outro, "pagar")).toBe(outro);
     const regra = Object.assign(new ErroDeRegra("conflito", "x"), { code: "55P03" });
     expect(esperaDoEstoqueEstourou(regra)).toBe(false);
-    expect(traduzirEsperaDoEstoque(regra, "teste")).toBe(regra);
+    expect(traduzirEsperaDoEstoque(regra, "totem")).toBe(regra);
+    // No "Pagar" da loja online e do totem (PR 5), a mesma recusa com "Toque em Pagar de novo".
+    for (const onde of ["pagar", "totem"] as const) {
+      const t = traduzirEsperaDoEstoque(e55, onde) as ErroDeRegra;
+      expect([t.codigo, t.message, t.dados]).toEqual(["conflito", "Muitos pedidos ao mesmo tempo com este item. Toque em Pagar de novo.", { motivo: MOTIVO_ESTOQUE_OCUPADO }]);
+    }
   });
 });
 
@@ -398,7 +403,7 @@ async function pagoEsperando(emUso: string, quantidade: number) {
   return { ...b, ...x };
 }
 
-describe("a confirmação do Pix e o Pagar da loja online NÃO têm espera máxima (com a variável curta, esperam a trava como sempre)", () => {
+describe("a confirmação do Pix NÃO tem espera máxima (com a variável curta, espera a trava como sempre; o Pagar tem desde o PR 5, em estoque-espera-maxima-pagar.teste.ts)", () => {
   it("6. confirmação do Pix com a trava presa bem além da espera máxima: espera e confirma (pago, uma baixa), sem estoque_ocupado", async () => {
     const b = await pagoEsperando("2", 2);
     const { aviso } = await pix.pagar(b.txid);
@@ -417,25 +422,5 @@ describe("a confirmação do Pix e o Pagar da loja online NÃO têm espera máxi
     expect((await contagens(b.pedido)).movimentos).toBe(1);
     const lp = (await sql<{ estado: string }>`SELECT lp.estado FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id WHERE o.pedido_id = ${b.pedido}`.execute(db)).rows[0]!;
     expect(lp.estado).toBe("pago");
-  });
-
-  it("7. Pagar da loja online com a trava presa bem além da espera máxima: espera e reserva", async () => {
-    await salvarConfigDaLojaOnline(db, gerente, { ...REGRAS, pagamentoOnline: true, porcentoDoLivre: 100, porcentoGeralDoLivre: 100 });
-    const b = await base("300");
-    const chave = `em-${randomUUID()}`;
-    const corpo = { chave, receber: "retirada", itens: [{ produtoId: b.prato, quantidade: 1 }], cliente: { nome: "Cliente EM Teste", telefone: `3294${String(Date.now()).slice(-7)}` }, forma: "pix", totalVistoCentavos: 2500 };
-    const trava = await travarNaOutraConexao(b.item);
-    const pagar = pagarPedidoOnline(db, corpo, { contaId: null }, pix);
-    try {
-      await naFilaDaTrava(1);
-      await esperar(ALEM_DA_ESPERA_MS);
-      expect(await aindaEsperando(pagar)).toBe(true);
-    } finally {
-      await trava.soltar();
-    }
-    await pagar;
-    const pedido = (await sql<{ pedido: number }>`SELECT pedido_id AS pedido FROM loja_pedido WHERE chave = loja_chave_resumo(${chave})`.execute(db)).rows[0]!.pedido;
-    criados.push(pedido);
-    expect(await reservadoAtivo(db, b.item, "cozinha")).toBe(150n * 10_000n);
   });
 });

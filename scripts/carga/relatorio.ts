@@ -87,7 +87,7 @@ if (disputa.length) {
   }
   l();
   l(
-    `"Toque em Enviar de novo" (o "Enviar" toca de novo, até 5 vezes): ${disputa.map((c) => `${c.nivel}x: ${c.contagem.toquesDeNovoEstoqueOcupado ?? 0} pela trava do estoque ocupada, ${c.contagem.toquesDeNovoFilaDoEnvio ?? 0} pela fila do envio cheia, ${c.contagem.desistiuDeTocarDeNovo ?? 0} desistências`).join("; ")}.`,
+    `"Toque em Enviar de novo" (o "Enviar" toca de novo, até 5 vezes): ${disputa.map((c) => `${c.nivel}x: ${c.contagem.toquesDeNovoEstoqueOcupado ?? 0} pela trava do estoque ocupada, ${c.contagem.toquesDeNovoFilaDoEnvio ?? 0} pela fila do envio cheia, ${c.contagem.desistiuDeTocarDeNovo ?? 0} desistências; "Pagar" da loja online tocado de novo: ${c.contagem.toquesDeNovoPagar ?? 0}`).join("; ")}.`,
   );
   l();
   l("Uma resposta \"ok\" do celular conta a rodada da mesa inteira (vários celulares na mesma rodada): por isso o número que vale é o de unidades enviadas, contado no banco.");

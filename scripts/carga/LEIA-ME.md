@@ -67,7 +67,9 @@ números reais (pico do almoço, pedidos por minuto, delivery da noite), troque 
   ao mesmo tempo pelo atendente, pelo celular da mesa e pela loja online. No máximo N vão para a cozinha; o resto recebe
   409 (nunca 500) e nada fica negativo. As comandas da disputa são fechadas no fim. O "Enviar" recusado com "Toque em
   Enviar de novo" (motivo `estoque_ocupado`, a espera máxima da trava do estoque, plano G3 PR 3; ou `fila_do_envio`, PR 2)
-  é tocado de novo, até 5 vezes com 300 ms entre os toques, como a pessoa faria; o relatório conta os toques de novo.
+  é tocado de novo, até 5 vezes com 300 ms entre os toques, como a pessoa faria; o relatório conta os toques de novo. O
+  "Pagar" da loja online recusado com "Toque em Pagar de novo" (espera máxima do estoque no Pagar, PR 5; ou fila do envio
+  cheia) também é tocado de novo, com o mesmo carrinho (a rota mostra só a frase, sem motivo).
 
 ## O que é medido
 
