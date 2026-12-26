@@ -10,6 +10,7 @@
 import { sql, type Banco } from "@erp/banco";
 import { z } from "zod";
 import { auditar } from "./auditoria";
+import { CONTAGEM_ABERTA } from "./contagem-aberta";
 import { ErroDeRegra } from "./erros";
 import { estoqueDoItem, exigirAlgumaArea } from "./estoque";
 import { FORMATO_DO_CODIGO, leiturasDaEtiqueta } from "./etiquetas-comum";
@@ -138,7 +139,7 @@ export async function acharPelaEtiqueta(db: Banco, ator: Ator | null, texto: unk
         AND EXISTS (SELECT 1 FROM estoque_contagem c JOIN estoque_contagem_item ci ON ci.contagem_id = c.id
                     -- Mesma regra da gaveta: área da pessoa ou a área do item (onde o painel já esconde).
                     WHERE ci.item_id = e.id AND (c.area = ANY(${areas}::text[]) OR c.area = coalesce(i.area_estoque, e.area_preparo, 'cozinha'))
-                      AND NOT EXISTS (SELECT 1 FROM estoque_contagem_fim x WHERE x.contagem_id = c.id))
+                      AND ${CONTAGEM_ABERTA})
       ORDER BY 1 LIMIT 1`.execute(db);
     if (contando.rows[0]) throw emContagem(contando.rows[0].nome);
   }

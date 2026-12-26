@@ -134,4 +134,127 @@ describe("menu agrupado (decisão 0042)", () => {
     for (const cargo of CARGOS.filter(usaMenuAgrupado)) expect(nomes(cargo).includes("Configurações"), cargo).toBe(secoesDoCargo(cargo).length > 0);
     expect(menuAgrupadoDoCargo("gerente").map((g) => g.nome)).toContain("Configurações");
   });
+
+  // Escrito à mão de propósito (faxina, item 63): trocar o nome, o ícone ou o nome curto de um item muda o que a equipe vê no
+  // menu, na barra do celular e na busca. Mudou de propósito? Mude aqui no mesmo PR. Cada linha: endereço, nome, ícone, curto.
+  it("nome, ícone e nome curto de cada item do menu agrupado, na ordem", () => {
+    expect(ITENS_DO_MENU_AGRUPADO.map((i) => [i.caminho, i.texto, i.icone, i.curto ?? ""])).toEqual([
+      ["/", "Hoje", "casa", ""],
+      ["/autorizacoes", "Autorizações", "escudo", ""],
+      ["/avisos", "Alertas", "sino", ""],
+      ["/historico", "Histórico de pedidos", "relogio", "Pedidos"],
+      ["/atendimento", "Mesas", "mesa", ""],
+      ["/atendimento/novo-pedido", "Novo pedido", "recibo", ""],
+      ["/atendimento/pedidos", "Meus pedidos", "lista", ""],
+      ["/caixa", "Caixa: início do turno", "turno", "Caixa"],
+      ["/caixa/receber", "Receber", "dinheiro", ""],
+      ["/caixa/funcionario", "Conta do funcionário", "pessoas", "Funcionário"],
+      ["/entregas", "Minhas entregas", "entrega", "Entregas"],
+      ["/fechamentos-do-caixa", "Fechamentos do caixa", "dinheiro", "Fechamentos"],
+      ["/estoque/sorvete/dia", "Fechamento da sorveteria", "sorvete", "Sorveteria"],
+      ["/cofre", "Cofre", "cofre", ""],
+      ["/caixa/motoboys", "Motoboys", "moto", ""],
+      ["/empresas", "Empresas", "maleta", ""],
+      ["/convenios", "Convênios de empresas", "cracha", "Convênios"],
+      ["/notas-fiscais", "Notas fiscais", "documento", "Notas"],
+      ["/devolucoes-online", "Devoluções online", "moeda", "Devoluções"],
+      ["/financeiro", "Contas", "grafico", ""],
+      ["/financeiro/faturas", "Faturas das empresas", "calendario", "Faturas"],
+      ["/financeiro/motoboys", "A pagar aos motoboys", "moto", "Motoboys"],
+      ["/financeiro/faturamento", "Faturamento", "recibo", ""],
+      ["/producao", "Produção agora", "chama", "Produção"],
+      ["/estoque", "Estoque da cozinha", "caixa", "Estoque"],
+      ["/estoque/salao", "Estoque do salão", "salao", "Salão"],
+      ["/estoque/sorvete", "Potes de sorvete", "sorvete", "Sorvete"],
+      ["/estoque/compras", "Compras do estoque", "carrinho", "Compras"],
+      ["/estoque/materiais", "Compras de materiais", "ferramenta", "Materiais"],
+      ["/cadastros/produtos", "Produtos", "xicara", ""],
+      ["/cadastros/fichas", "Fichas técnicas", "receita", "Fichas"],
+      ["/cadastros/adicionais", "Adicionais", "adicional", ""],
+      ["/cadastros/categorias", "Categorias", "etiqueta", ""],
+      ["/cadastros", "Ingredientes", "folha", "Ingred."],
+      ["/cadastros/embalagens", "Embalagens", "pacote", ""],
+      ["/cadastros/fornecedores", "Fornecedores", "caminhao", ""],
+      ["/clube", "Clube E-MOTION", "estrela", "Clube"],
+      ["/clube/entradas", "Clube: para conferir", "escudo", "Conferir"],
+      ["/clube/membros", "Clube: membros", "pessoas", "Membros"],
+      ["/site", "Conteúdo do site", "documento", "Site"],
+      ["/site/almoco", "Almoço da semana", "calendario", "Almoço"],
+      ["/site/equipe", "Equipe no site", "pessoas", "Equipe"],
+      ["/site/visitas", "Visitas do site", "grafico", "Visitas"],
+      ["/funcionarios", "Funcionários", "pessoas", ""],
+      ["/comunicados", "Comunicados", "megafone", ""],
+      ["/relatorios/vendas", "Relatório de vendas", "grafico", "Vendas"],
+      ["/estoque/custos", "Custos do estoque", "moeda", "Custos"],
+      ["/consumo-funcionarios", "Consumo dos funcionários", "recibo", "Consumo"],
+      ["/alteracoes", "Alterações de pedidos", "recibo", "Alterações"],
+      ["/auditoria", "Auditoria", "escudo", ""],
+      ["/financeiro/contabil", "Pacote contábil", "documento", "Contábil"],
+      ["/configuracoes", "Configurações", "engrenagem", "Ajustes"],
+    ]);
+  });
+
+  it("nome, ícone e nome curto de cada item dos aplicativos de função, na ordem (a Gestão só tem o Resumo de seu)", () => {
+    const doMenu = new Set<string>(ITENS_DO_MENU_AGRUPADO.map((i) => i.caminho));
+    const itens = Object.fromEntries(APLICATIVOS.map((a) => [a.codigo, a.itens.filter((i) => a.codigo !== "gestao" || !doMenu.has(i.caminho)).map((i) => [i.caminho, i.texto, i.icone, i.curto ?? ""])]));
+    expect(itens).toEqual({
+      caixa: [
+        ["/caixa", "Início do turno", "turno", "Turno"],
+        ["/caixa/mesas", "Mapa de mesas", "mesa", "Mesas"],
+        ["/historico", "Histórico de pedidos", "relogio", "Histórico"],
+        ["/caixa/receber", "Receber", "dinheiro", ""],
+        ["/caixa/funcionario", "Conta do funcionário", "pessoas", "Funcionário"],
+        ["/caixa/motoboys", "Motoboys", "moto", ""],
+        ["/notas-fiscais", "Notas fiscais", "lista", "Notas"],
+      ],
+      atendimento: [
+        ["/atendimento", "Mesas", "mesa", ""],
+        ["/atendimento/novo-pedido", "Novo pedido", "recibo", ""],
+        ["/atendimento/pedidos", "Meus pedidos", "lista", ""],
+        ["/historico", "Histórico", "relogio", ""],
+        ["/autorizacoes", "Autorizações", "escudo", "Autorizar"],
+      ],
+      producao: [
+        ["/producao", "Visão geral", "chama", ""],
+      ],
+      estoque: [
+        ["/estoque", "Estoque da cozinha", "caixa", "Cozinha"],
+        ["/estoque/salao", "Estoque do salão", "salao", "Salão"],
+        ["/estoque/sorvete", "Potes de sorvete", "sorvete", "Sorvete"],
+        ["/estoque/sorvete/dia", "Fechamento da sorveteria", "sorvete", "Sorveteria"],
+        ["/estoque/compras", "Compras do estoque", "carrinho", "Compras"],
+        ["/estoque/materiais", "Compras de materiais", "ferramenta", "Materiais"],
+        ["/estoque/custos", "Custos do estoque", "moeda", "Custos"],
+      ],
+      gestao: [
+        ["/gestao", "Resumo", "painel", ""],
+      ],
+      cadastros: [
+        ["/cadastros", "Ingredientes", "folha", "Ingred."],
+        ["/cadastros/embalagens", "Embalagens", "pacote", ""],
+        ["/cadastros/fornecedores", "Fornecedores", "caminhao", ""],
+        ["/cadastros/produtos", "Produtos", "xicara", ""],
+        ["/cadastros/fichas", "Fichas técnicas", "receita", "Fichas"],
+        ["/cadastros/adicionais", "Adicionais", "adicional", ""],
+        ["/cadastros/categorias", "Categorias", "etiqueta", ""],
+        ["/configuracoes", "Configurações", "engrenagem", "Ajustes"],
+      ],
+      financeiro: [
+        ["/financeiro", "Contas", "moeda", ""],
+        ["/financeiro/faturas", "Faturas das empresas", "calendario", "Faturas"],
+        ["/financeiro/motoboys", "A pagar aos motoboys", "moto", "Motoboys"],
+        ["/financeiro/faturamento", "Faturamento", "recibo", ""],
+        ["/relatorios/vendas", "Relatório de vendas", "grafico", "Vendas"],
+        ["/consumo-funcionarios", "Consumo dos funcionários", "pessoas", "Consumo"],
+        ["/fechamentos-do-caixa", "Fechamentos do caixa", "dinheiro", "Fechamentos"],
+        ["/cofre", "Cofre", "cofre", ""],
+        ["/financeiro/contabil", "Pacote contábil", "documento", "Contábil"],
+        ["/notas-fiscais", "Notas fiscais", "lista", "Notas"],
+        ["/devolucoes-online", "Devoluções online", "entrega", "Devoluções"],
+      ],
+      entregas: [
+        ["/entregas", "Minhas entregas", "entrega", "Entregas"],
+      ],
+    });
+  });
 });

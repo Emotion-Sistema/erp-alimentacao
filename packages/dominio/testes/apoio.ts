@@ -11,11 +11,13 @@ import {
   exigeSegundoFator,
   iniciarSegundoFator,
   pedidosNaFaixa,
+  ProvedorPixSimulado,
   recontarEnvelope,
   resumoDaChaveDoCarrinho,
   rodarFiscal,
   semear,
   SENHA_DE_TESTE,
+  tratarAvisoPix,
   type Ator,
   type NotaParaEmitir,
   type ProvedorDePagamento,
@@ -56,6 +58,71 @@ export async function abrirSempre(db: Banco) {
   await sql`UPDATE pausa_venda SET encerrada_em = now(), encerrada_por = (SELECT id FROM usuario WHERE login <> ALL(${[...LOGINS_TECNICOS]}::text[]) ORDER BY id LIMIT 1) WHERE encerrada_em IS NULL`.execute(db);
 }
 
+/**
+ * Todo mundo sai dos tablets da loja (decisão 0065: com alguém num tablet da área, a capacidade de cada tipo passa a ser
+ * quantas pessoas entraram nos tablets que mostram o tipo). Para o teste que mede a previsão com a capacidade cadastrada:
+ * outro arquivo pode ter deixado gente entrada (num tablet de tela "Tudo", ela conta em todo tipo, até no recém-criado), e a
+ * ordem dos arquivos é sorteada.
+ */
+export async function ninguemNosTablets(db: Banco, unidadeId: number) {
+  await sql`UPDATE estacao_presenca SET saiu_em = now(), motivo_saida = 'saiu', ativa_desde = NULL
+    WHERE saiu_em IS NULL AND estacao_id IN (SELECT id FROM estacao WHERE unidade_id = ${unidadeId})`.execute(db);
+}
+
+/**
+ * Os nomes que a gestão cadastrou (produto, categoria, tamanho, adicional, grupo de adicionais e parte do combo), lidos do
+ * banco do teste na hora: o que `procurarNaResposta` aceita sob a chave `nome`, venha de que arquivo vier.
+ */
+export async function nomesDoCadastro(db: Banco): Promise<ReadonlySet<string>> {
+  const r = await sql<{ nome: string }>`
+    SELECT nome FROM produto UNION SELECT nome FROM categoria UNION SELECT nome FROM produto_tamanho
+    UNION SELECT nome FROM adicional UNION SELECT nome FROM grupo_adicional UNION SELECT nome FROM combo_parte`.execute(db);
+  return new Set(r.rows.map((x) => x.nome));
+}
+
+/** Nome e login de todas as pessoas da equipe no banco do teste (as dos outros arquivos também). */
+export async function nomesELoginsDaEquipe(db: Banco): Promise<string[]> {
+  const r = await sql<{ nome: string; login: string }>`SELECT nome, login FROM usuario`.execute(db);
+  return r.rows.flatMap((x) => [x.nome, x.login]);
+}
+
+/**
+ * Procura palavras proibidas (custo, estoque, margem...) numa resposta, chave por chave e, com `textos`, valor por valor.
+ * NÃO procura no texto inteiro da resposta: o cardápio e as listas de produtos trazem os nomes criados por outros arquivos
+ * de teste no mesmo banco, como os produtos fictícios "Sem estoque" e "Na margem" do carrinho-nos-dois-canais (CI e suíte
+ * local de 26/12/2026, com ele rodando antes).
+ * - Chave: recusada em qualquer nível.
+ * - Texto (só com `textos`): recusado em qualquer chave. Sob a chave `nome`, só passa o que é igual a um nome do cadastro
+ *   (`nomesDoCadastro`), ou "produto (tamanho)" com as duas partes no cadastro (a opção do combo; cardapio.ts). Um nome
+ *   montado pelo código com outra coisa dentro ("X (3 em estoque)") continua recusado (revisão do PR 568).
+ * A procura usa `search`, que sempre começa do início: uma expressão com /g não guarda posição entre uma chamada e outra
+ * (com `.test`, a segunda procura começaria de onde a primeira parou e deixaria passar).
+ * Devolve "caminho: motivo"; vazia quando nada casou.
+ */
+export function procurarNaResposta(resposta: unknown, palavras: RegExp, opcoes: { textos?: boolean; nomesDoCadastro?: ReadonlySet<string> } = {}): string[] {
+  const cadastro = opcoes.nomesDoCadastro ?? new Set<string>();
+  const casa = (t: string) => t.search(palavras) >= 0;
+  const doCadastro = (t: string) => {
+    if (cadastro.has(t)) return true;
+    const m = /^(.+) \(([^()]+)\)$/.exec(t);
+    return !!m && cadastro.has(m[1]!) && cadastro.has(m[2]!);
+  };
+  const achados: string[] = [];
+  const andar = (x: unknown, caminho: string, chave: string): void => {
+    if (Array.isArray(x)) return x.forEach((y, i) => andar(y, `${caminho}[${i}]`, chave));
+    if (x && typeof x === "object") {
+      for (const [k, y] of Object.entries(x)) {
+        if (casa(k)) achados.push(`${caminho}.${k}: chave proibida`);
+        andar(y, `${caminho}.${k}`, k);
+      }
+      return;
+    }
+    if (opcoes.textos && typeof x === "string" && casa(x) && !(chave === "nome" && doCadastro(x))) achados.push(`${caminho}: texto proibido ("${x}")`);
+  };
+  andar(resposta, "$", "");
+  return achados;
+}
+
 /** Segredos do segundo fator dos usuários de teste (configurados na primeira entrada). */
 const segredos = new Map<number, string>();
 
@@ -75,6 +142,21 @@ const segredos = new Map<number, string>();
  * Os segredos do segundo fator guardados aqui voltam como estavam (os usuários do banco novo têm os mesmos ids da semente).
  */
 export async function comBancoSoDoTeste<T>(db: Banco, rotulo: string, fn: (isolado: Banco, url: string) => Promise<T>): Promise<T> {
+  const b = await abrirBancoSoDoTeste(db, rotulo);
+  try {
+    return await fn(b.isolado, b.url);
+  } finally {
+    await b.fechar();
+  }
+}
+
+/**
+ * O mesmo banco só do teste de `comBancoSoDoTeste`, aberto e fechado à parte: para o ARQUIVO inteiro (aberto no beforeAll,
+ * `fechar` no afterAll). Exemplo: o painel do caixa mostra no máximo 300 contas abertas da loja, do pedido mais antigo para o
+ * mais novo; na suíte inteira num banco só, os outros arquivos deixam centenas de contas abertas (271 numa suíte local de
+ * 26/12/2026), e as do teste do painel, as mais novas, ficavam de fora.
+ */
+export async function abrirBancoSoDoTeste(db: Banco, rotulo: string): Promise<{ isolado: Banco; url: string; fechar: () => Promise<void> }> {
   if (!/^[a-z0-9]{1,16}$/.test(rotulo)) throw new Error(`Rótulo do banco só do teste: até 16 letras minúsculas ou números (veio "${rotulo}").`);
   const url = new URL(urlDoBancoDeTeste());
   const nome = `${nomeDoBancoNaUrl(url.href).replace(/_teste$/, "")}_isolado_${rotulo}_teste`;
@@ -83,12 +165,7 @@ export async function comBancoSoDoTeste<T>(db: Banco, rotulo: string, fn: (isola
   await copiarDoMolde(url.href);
   const isolado = criarBanco(url.href, 5);
   const segredosAntes = new Map(segredos);
-  try {
-    const { unidadeId } = await semear(isolado);
-    await turnosDoDiaTodo(isolado, unidadeId);
-    await abrirSempre(isolado);
-    return await fn(isolado, url.href);
-  } finally {
+  const fechar = async () => {
     segredos.clear();
     for (const [id, segredo] of segredosAntes) segredos.set(id, segredo);
     await isolado.destroy();
@@ -100,7 +177,16 @@ export async function comBancoSoDoTeste<T>(db: Banco, rotulo: string, fn: (isola
       await new Promise((ok) => setTimeout(ok, 100));
     }
     await sql`DROP DATABASE IF EXISTS ${sql.id(nome)}`.execute(db);
+  };
+  try {
+    const { unidadeId } = await semear(isolado);
+    await turnosDoDiaTodo(isolado, unidadeId);
+    await abrirSempre(isolado);
+  } catch (e) {
+    await fechar();
+    throw e;
   }
+  return { isolado, url: url.href, fechar };
 }
 
 export const codigoAgora = (segredo: string) => TOTP.generate({ secret: segredoDe(segredo) });
@@ -295,14 +381,26 @@ export function chaveDe(prefixo: string): string {
  * `chaveDe(prefixo)`. Para o arquivo de teste que deixa pedidos esperando o Pix de propósito: um Pix aberto para sempre
  * ocuparia a volta da conferência do worker em outro arquivo (ela trata no máximo 20 por vez, do mais antigo para o mais
  * novo). No banco, só o resumo da chave (migração 0132): por isso as chaves ficam guardadas aqui.
+ * O Pix que o banco simulado diz que foi PAGO (o teste fez a confirmação falhar de propósito: o aviso "se perdeu") não fica
+ * "pago e encerrado" para os outros arquivos: depois de encerrar, o aviso chega e ele vai para a devolução (sem baixa e sem
+ * cozinha), o mesmo fim que a conferência do worker daria na volta seguinte. Antes ele ficava na fila dos Pix encerrados por
+ * 30 minutos, e a volta de outro arquivo o achava pago (loja-pagamento: 3 pagos em vez de 2; suíte local de 26/12/2026).
  */
 export async function encerrarOsAbertos(db: Banco, prefixo: string): Promise<void> {
   const resumos = (chavesSorteadas.get(prefixo) ?? []).map(resumoDaChaveDoCarrinho);
   if (!resumos.length) return;
-  const abertos = await sql<{ id: number }>`
-    SELECT lp.id FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id
+  const abertos = await sql<{ id: number; txid: string | null; pago: boolean }>`
+    SELECT lp.id, lp.txid, (lp.provedor = 'simulador' AND EXISTS (SELECT 1 FROM pix_simulador_pagamento sp WHERE sp.txid = lp.txid)) AS pago
+    FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id
     WHERE o.chave = ANY(${resumos}::text[]) AND lp.estado IN ('criando', 'aguardando')`.execute(db);
-  for (const x of abertos.rows) await encerrarSemPagamento(db, x.id, "expirado");
+  for (const x of abertos.rows) {
+    await encerrarSemPagamento(db, x.id, "expirado");
+    if (x.pago && x.txid) {
+      // Pagar de novo no banco simulado devolve o MESMO pagamento, com o aviso assinado.
+      const pix = new ProvedorPixSimulado(db);
+      await tratarAvisoPix(db, pix, (await pix.pagar(x.txid)).aviso);
+    }
+  }
 }
 
 /**
@@ -609,6 +707,12 @@ export async function sessaoDeTeste(db: Banco, contaId: number): Promise<string>
  * vale com pelo menos 1 pedido pago; os testes do aniversário que não são sobre essa regra usam isto para cumprir a condição.
  * As opções montam os casos que NÃO contam (cancelado, sem pagamento, pagamento devolvido, conta tirada da comanda), para os
  * testes da regra; o caminho de verdade (o pedido online pago e entregue) está em loja-acompanhar.teste.ts.
+ *
+ * O pagamento é de caixa (o banco exige a sessão de caixa) e vai para a sessão própria destes pedidos
+ * (`sessaoDosPedidosPagosDeTeste`), que existe de verdade. Antes ia para a sessão de id 1, gravada sem os gatilhos e sem as
+ * chaves estrangeiras: quando ainda não havia a sessão 1, o primeiro caixa aberto depois por outro arquivo de teste nascia
+ * com esse id e "herdava" os Pix de R$ 10,00 no relatório do fechamento (CI do PR 567, caixa-fechamento.teste.ts, 12 Pix a
+ * mais na ordem sorteada em que clube-premios rodou antes).
  */
 export async function pedidoPagoDeTeste(
   db: Banco,
@@ -626,15 +730,41 @@ export async function pedidoPagoDeTeste(
     ).rows[0]!.id;
     if (tirada) await sql`INSERT INTO pedido_clube_fim (pedido_clube_id, por) VALUES (${pc}, ${u.usuario})`.execute(trx);
     if (pagamentoCentavos !== null) {
+      const s = await sessaoDosPedidosPagosDeTeste(trx, u.unidade, u.usuario);
       const g = (
-        await sql<{ id: number }>`INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, valor_centavos, chave, por)
-          VALUES (${pedidoId}, 1, 'pix', ${pagamentoCentavos}, ${`teste-pago-${pedidoId}`}, ${u.usuario}) RETURNING id`.execute(trx)
+        await sql<{ id: number }>`INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, valor_centavos, chave, por, em)
+          VALUES (${pedidoId}, ${s.id}, 'pix', ${pagamentoCentavos}, ${`teste-pago-${pedidoId}`}, ${u.usuario}, ${s.abertaEm}) RETURNING id`.execute(trx)
       ).rows[0]!.id;
       if (devolvido) await sql`INSERT INTO pedido_pagamento_estorno (pagamento_id, motivo, autorizado_por, por) VALUES (${g}, 'Teste: devolvido', ${u.usuario}, ${u.usuario})`.execute(trx);
     }
     await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${pedidoId}, ${situacao}, ${u.usuario})`.execute(trx);
     return pedidoId;
   });
+}
+
+/** O instante (fixo, no passado) da sessão de caixa dos pedidos pagos de teste: fora do "hoje" e de qualquer período dos testes. */
+const ABERTURA_DOS_PEDIDOS_PAGOS_DE_TESTE = "2000-01-03T13:00:00Z";
+
+/**
+ * A sessão de caixa dos pedidos pagos de teste (`pedidoPagoDeTeste`), a mesma para todos os pedidos da unidade: criada na
+ * primeira vez, com um terminal só dela, desativado (não aparece para abrir caixa), aberta e fechada no mesmo instante, em
+ * 03/01/2000 (fora do resumo do dia, do "a lançar" do financeiro e de qualquer período dos testes). Sem fechamento nem
+ * apuração: não aparece na lista de fechamentos. Nunca é um caixa de outro teste, e nenhum caixa de outro teste é ela.
+ */
+async function sessaoDosPedidosPagosDeTeste(trx: Banco, unidadeId: number, usuarioId: number): Promise<{ id: number; abertaEm: Date }> {
+  const nome = "Pedidos pagos (teste)";
+  const novo = (
+    await sql<{ id: number }>`INSERT INTO caixa_terminal (unidade_id, nome, por) VALUES (${unidadeId}, ${nome}, ${usuarioId})
+      ON CONFLICT (unidade_id, lower(btrim(nome))) DO NOTHING RETURNING id`.execute(trx)
+  ).rows[0];
+  if (novo) await sql`INSERT INTO caixa_terminal_estado (terminal_id, ativo, por) VALUES (${novo.id}, false, ${usuarioId})`.execute(trx);
+  const terminalId = novo?.id ?? (await sql<{ id: number }>`SELECT id FROM caixa_terminal WHERE unidade_id = ${unidadeId} AND lower(btrim(nome)) = lower(${nome})`.execute(trx)).rows[0]!.id;
+  const chave = `teste-pedidos-pagos-${unidadeId}`;
+  const abertaEm = new Date(ABERTURA_DOS_PEDIDOS_PAGOS_DE_TESTE);
+  await sql`INSERT INTO caixa_sessao (unidade_id, terminal_id, operador_id, aberta_em, fechada_em, fundo_centavos, fundo_detalhe, checklist, chave)
+    VALUES (${unidadeId}, ${terminalId}, ${usuarioId}, ${abertaEm}, ${abertaEm}, 0, '{}', '[]', ${chave}) ON CONFLICT (chave) DO NOTHING`.execute(trx);
+  const id = (await sql<{ id: number }>`SELECT id FROM caixa_sessao WHERE chave = ${chave}`.execute(trx)).rows[0]!.id;
+  return { id, abertaEm };
 }
 
 /** Conta as consultas que passam por este Banco (um plugin do Kysely vê cada consulta antes de ir ao PostgreSQL). */

@@ -26,7 +26,7 @@ import { nomeDoMes } from "@erp/dominio/financeiro";
 import { centavosDoTexto } from "@erp/dominio/produtos";
 import { novaChave } from "../../atendimento/acoes-do-pedido";
 import { AjudaRecolhida, Campo, Selecao } from "../../Campo";
-import { JanelaModal, usarPedirFechar } from "../../cadastros/JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../../pecas/JanelaModal";
 import { chamar } from "../../chamar";
 import { formatarDataHora, hojeNaLoja, mesNaLoja, reaisNoCampo } from "../../formatar";
 import {
@@ -48,6 +48,7 @@ import {
   validadorDePreferencias,
   type ColunaDaLista,
   type PreferenciasDaLista,
+  colunasDaLista,
 } from "../../lista-padrao";
 import { NumeroDoPainel, NumerosDoPainel } from "../../painel/Painel";
 
@@ -117,8 +118,7 @@ export function Faturas({ usuarioId }: { usuarioId: number }) {
     { id: "recebido", titulo: "Recebido", alinhar: "fim", celula: (f) => <span className="lp-numero">{reais(f.quitadoCentavos)}</span>, ordenar: (f) => f.quitadoCentavos },
     { id: "falta", titulo: "Falta receber", alinhar: "fim", celula: (f) => <strong className="lp-numero">{reais(f.emAbertoCentavos)}</strong>, ordenar: (f) => f.emAbertoCentavos },
   ];
-  const escondidas = new Set(prefs.escondidas);
-  const colunas = todasAsColunas.filter((c) => c.fixa || !escondidas.has(c.id));
+  const { colunas, botaoColunas } = colunasDaLista(todasAsColunas, prefs, setPrefs);
   const linhas = ordenarLinhas(naAba, todasAsColunas, prefs.ordem);
   const soma = (fn: (f: FaturaNaLista) => number) => todas.reduce((t, f) => t + fn(f), 0);
   const nomeDoMesEscolhido = dados ? nomeDoMes(dados.mes) : "";
@@ -150,10 +150,7 @@ export function Faturas({ usuarioId }: { usuarioId: number }) {
         direita={
           !celular &&
           todas.length > 0 && (
-            <BotaoColunas
-              colunas={todasAsColunas.map((c) => ({ id: c.id, titulo: c.titulo, visivel: c.fixa || !escondidas.has(c.id), fixa: c.fixa }))}
-              aoMudar={(id, visivel) => setPrefs({ ...prefs, escondidas: visivel ? prefs.escondidas.filter((x) => x !== id) : [...prefs.escondidas, id] })}
-            />
+            <BotaoColunas {...botaoColunas} />
           )
         }
       >

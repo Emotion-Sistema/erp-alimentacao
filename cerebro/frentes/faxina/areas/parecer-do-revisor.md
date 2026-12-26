@@ -1,4 +1,4 @@
-# Parecer do revisor sobre o levantamento da faxina (26/12/2026, main e1098b4)
+# Parecer do revisor sobre o levantamento da faxina (25/12/2026, main e1098b4)
 Só leitura do repositório. Provas próprias em r/: provas.mts e provas.log (banco erp_faxina_r_teste, papéis reais de loja, worker e totem),
 provas2.mts (massa de 6 mil pedidos e 27 mil cancelamentos, desfeita no fim), falha.mts e fome.mts (cópias das da letra h), leitura.sql (banco f, só leitura).
 Caminhos: dom/ = packages/dominio/src/.

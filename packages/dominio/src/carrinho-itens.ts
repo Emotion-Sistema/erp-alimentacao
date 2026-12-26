@@ -15,7 +15,7 @@ import { ErroDeRegra } from "./erros";
 import type { Canal } from "./horarios-comum";
 import type { ItemRevisado } from "./loja-online-comum";
 import { detalheDoPreco } from "./pedidos-consulta";
-import { calcularPrecoDoItem, type PrecoCalculado } from "./preco-do-item";
+import { calcularPrecosDosItens, type PrecoCalculado } from "./preco-do-item";
 import type { EscolhaDoItem } from "./produtos-comum";
 
 /** Produto que não está no cardápio (desativado, de categoria desativada ou que não existe): uma frase só. */
@@ -52,20 +52,25 @@ export async function conferirItensDoCarrinho(db: Banco, onde: { ponto: keyof ty
       WHERE p.id = ANY(${ids}::int[]) AND p.ativo AND c.ativo`.execute(db)
   ).rows;
   const noCardapio = new Map(doCardapio.map((x) => [x.id, x]));
-  // O preço do canal, um por um. O que não vende no totem é dito ANTES do preço (nunca "escolha o tamanho" do que não se vende ali).
-  const precos = await Promise.all(
-    carrinho.map(async (i): Promise<{ ok: true; preco: PrecoCalculado } | { ok: false; motivo: string }> => {
-      const p = noCardapio.get(i.produtoId);
-      if (!p) return { ok: false, motivo: FORA_DO_CARDAPIO };
-      if (onde.ponto === "totem" && !p.no_totem) return { ok: false, motivo: NAO_VENDE_NO_TOTEM };
-      try {
-        return { ok: true, preco: await calcularPrecoDoItem(db, i.produtoId, canal, (i.escolha ?? {}) as EscolhaDoItem) };
-      } catch (e) {
-        if (!(e instanceof ErroDeRegra)) throw e;
-        return { ok: false, motivo: e.message };
-      }
-    }),
+  // O preço do canal, lendo o banco uma vez para o carrinho todo. O que não vende no totem é dito ANTES do preço (nunca "escolha
+  // o tamanho" do que não se vende ali) e nem entra na leitura.
+  const recusas = carrinho.map((i) => {
+    const p = noCardapio.get(i.produtoId);
+    if (!p) return FORA_DO_CARDAPIO;
+    return onde.ponto === "totem" && !p.no_totem ? NAO_VENDE_NO_TOTEM : null;
+  });
+  const calculados = await calcularPrecosDosItens(
+    db,
+    canal,
+    carrinho.filter((_, n) => recusas[n] === null).map((i) => ({ produtoId: i.produtoId, escolha: (i.escolha ?? {}) as EscolhaDoItem })),
   );
+  // Os calculados vêm na ordem dos itens: cada linha sem recusa pega o próximo.
+  let proximo = 0;
+  const precos = recusas.map((motivo): { ok: true; preco: PrecoCalculado } | { ok: false; motivo: string } => {
+    if (motivo !== null) return { ok: false, motivo };
+    const r = calculados[proximo++]!;
+    return r instanceof ErroDeRegra ? { ok: false, motivo: r.message } : { ok: true, preco: r };
+  });
   const partes = precos.flatMap((p) => (p.ok ? p.preco.combo.map((c) => c.produtoId) : []));
   const disp = await calcularDisponibilidade(db, { unidadeId: onde.unidadeId, canal, produtoIds: [...new Set([...noCardapio.keys(), ...partes])] });
 

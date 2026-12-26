@@ -7,7 +7,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import { diaDoResumoDevido } from "@erp/dominio";
 import { bancoDeTeste, comBancoSoDoTeste } from "../../../packages/dominio/testes/apoio";
-import { agendarTarefas } from "../src/agendadas";
+import { agendarTarefas, PERGUNTAR_A_CADA_S } from "../src/agendadas";
 import { esperarAte, ligarWorker } from "./apoio";
 
 let db: Banco;
@@ -67,6 +67,8 @@ it("a tarefa que falha vai ao log com o nome dela, tenta de novo e termina como 
           { fila: "tarefa-boa", horario: "0 0 1 1 *", aoSubir: true, fazer: async () => void boas++ },
         ],
         (...registro) => registros.push(registro),
+        // As 3 tentativas saem uma por pergunta: com os 30 s do servidor, o teste levaria mais de um minuto.
+        1,
       );
       const estado = async (fila: string) => (await sql<{ state: string }>`SELECT state::text FROM fila.job WHERE name = ${fila} AND singleton_on IS NULL`.execute(isolado)).rows.map((j) => j.state);
       await esperarAte("a tarefa quebrada desistir", async () => (await estado("tarefa-quebrada"))[0] === "failed");
@@ -87,18 +89,42 @@ it("o resumo do caixa que o worker manda é o do dia da última 23h40, e não o 
       await sql`INSERT INTO caixa_sessao (unidade_id, terminal_id, operador_id, aberta_em, fundo_centavos, fundo_detalhe, checklist, chave)
         VALUES (1, 1, 1, now() - interval '3 days', 0, '{}', '[]', 'chave-do-teste')`.execute(trx);
     });
-    const worker = await ligarWorker(url);
-    const boss = new PgBoss({ connectionString: url, schema: "fila", createSchema: false, schedule: false, supervise: false });
+    // A tarefa das 23h40 já está na fila quando o worker liga (ele pergunta ao ligar e depois a cada 30 s).
+    const boss = new PgBoss({ connectionString: url, schema: "fila", createSchema: true, schedule: false, supervise: false });
+    await boss.start();
+    const antes = diaDoResumoDevido();
+    let worker: Awaited<ReturnType<typeof ligarWorker>> | undefined;
     try {
-      await boss.start();
-      const antes = diaDoResumoDevido();
+      await boss.createQueue("caixa-resumo-do-dia", { policy: "stately" });
       await boss.send("caixa-resumo-do-dia", null);
+      worker = await ligarWorker(url);
       const dias = async () => (await sql<{ dia: string }>`SELECT DISTINCT dados->>'dia' AS dia FROM aviso WHERE tipo = 'caixa.resumo_do_dia'`.execute(isolado)).rows.map((x) => x.dia);
       await esperarAte("o resumo sair", async () => (await dias()).length > 0);
       // Se as 23h35 passarem no meio do teste, vale o dia de antes ou o de depois.
       expect([antes, diaDoResumoDevido()]).toContain((await dias())[0]);
     } finally {
       await boss.stop({ graceful: true, timeout: 5_000 });
-      expect(await worker.encerrar()).toBe(0);
+      if (worker) expect(await worker.encerrar()).toBe(0);
     }
   }));
+
+it("a tarefa espera no máximo 30 s para começar, e a de subir entra na fila antes da primeira pergunta", async () => {
+  const chamadas: unknown[][] = [];
+  const anotar = (nome: string) => async (...a: unknown[]) => void chamadas.push([nome, ...a.filter((x) => typeof x !== "function")]);
+  const boss = { createQueue: anotar("createQueue"), send: anotar("send"), work: anotar("work"), schedule: anotar("schedule") } as unknown as PgBoss;
+  const fazer = async () => undefined;
+  await agendarTarefas(boss, "America/Sao_Paulo", [
+    { fila: "sobe", horario: "1 * * * *", aoSubir: true, recuperarPerdida: true, fazer },
+    { fila: "comum", horario: "*/5 * * * *", fazer },
+  ], () => undefined);
+  expect(PERGUNTAR_A_CADA_S).toBe(30);
+  expect(chamadas).toEqual([
+    ["createQueue", "sobe", { policy: "stately" }],
+    ["send", "sobe", null],
+    ["work", "sobe", { pollingIntervalSeconds: 30 }],
+    ["schedule", "sobe", "1 * * * *", null, { tz: "America/Sao_Paulo", missed: "once" }],
+    ["createQueue", "comum", { policy: "stately" }],
+    ["work", "comum", { pollingIntervalSeconds: 30 }],
+    ["schedule", "comum", "*/5 * * * *", null, { tz: "America/Sao_Paulo" }],
+  ]);
+});

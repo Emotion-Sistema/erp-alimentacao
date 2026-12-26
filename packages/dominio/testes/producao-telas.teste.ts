@@ -16,7 +16,6 @@ import {
   desfazerToque,
   enviarPeloElevador,
   enviarRodada,
-  ErroDeRegra,
   escolherTelaDaEstacao,
   filaDaTela,
   lancarItem,
@@ -32,7 +31,8 @@ import {
   verPedido,
   type Ator,
 } from "../src/index";
-import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
+import { erroDe } from "./ajudas";
+import { atorDoCargo, bancoDeTeste, ninguemNosTablets, prepararDados } from "./apoio";
 import { entrarNaEstacao } from "../src/estacao";
 import { hashToken } from "../src/sessao";
 
@@ -64,17 +64,12 @@ beforeAll(async () => {
   carne = (await salvarIngrediente(db, gerente, { nome: nome("Carne"), unidadeBase: "g", area: "cozinha" })).id;
   await registrarEntrada(db, gerente, { itens: [{ ingredienteId: carne, quantidade: "100000", local: "em_uso", valorCentavos: 1000 }] });
 });
-afterAll(() => db.destroy());
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
+afterAll(async () => {
+  // Ninguém fica entrado nos tablets deste arquivo (inclusive os de tela "Tudo" e o da unidade B): a previsão dos outros
+  // arquivos contaria essas pessoas na capacidade (decisão 0065; revisão do PR 568).
+  for (const u of (await sql<{ id: number }>`SELECT id FROM unidade`.execute(db)).rows) await ninguemNosTablets(db, u.id);
+  await db.destroy();
+});
 
 /** Um tablet novo com a tela escolhida e uma pessoa ativa (a cozinheira, salvo outra). */
 async function tablet(tela: "tudo" | "geral" | "tipos" | "elevador", tipos: number[] = [], quem: number | null = coz) {

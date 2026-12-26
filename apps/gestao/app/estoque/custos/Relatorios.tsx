@@ -18,7 +18,7 @@ import { linhasParaCsv } from "@erp/dominio/importar";
 import { textoDecimos, textoDoIntervalo, variacaoEmDecimos } from "@erp/dominio/relatorio-vendas";
 import { chamar, type Resposta } from "../../chamar";
 import { BotaoExemplos, Campo } from "../../Campo";
-import { JanelaModal } from "../../cadastros/JanelaModal";
+import { JanelaModal } from "../../pecas/JanelaModal";
 import { formatarDataHora } from "../../formatar";
 import { EstadoDaLista } from "../../lista-padrao";
 import { BarrasDoPainel, BlocoDoPainel, LinhaDoDetalhe, NumeroDoPainel, NumerosDoPainel, PeriodosDoPainel, TopoDaGaveta, type Variacao } from "../../painel/Painel";

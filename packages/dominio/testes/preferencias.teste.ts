@@ -6,8 +6,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Banco } from "@erp/banco";
 import {
-  atorDaSessao, cpfFicticio, criarUsuario, entrar, ErroDeRegra, mudarPreferencias, PREFERENCIAS_PADRAO, preferenciasDaSessao,
+  atorDaSessao, cpfFicticio, criarUsuario, entrar, mudarPreferencias, PREFERENCIAS_PADRAO, preferenciasDaSessao,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -20,16 +21,6 @@ beforeAll(async () => {
   ({ unidadeId } = await prepararDados(db));
 });
 afterAll(() => db.destroy());
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 let n = 0;
 async function pessoaDentro(cargo = "atendente") {

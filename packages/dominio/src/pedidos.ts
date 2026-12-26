@@ -15,6 +15,7 @@ import { type AreaEstoque } from "./cadastros";
 import { ErroDeRegra } from "./erros";
 import { auditar } from "./auditoria";
 import { transacaoNaFilaDoEnvio } from "./fila-do-envio";
+import { esperaDoEstoqueEstourou, esperaDoEstoqueMs, traduzirEsperaDoEstoque } from "./estoque-espera";
 import { consumirNaTransacao, motorDoEstoque, quantoHaParaVenda, type ItemDoConsumo } from "./estoque";
 import { q4DaFracao, textoQ4 } from "./estoque-comum";
 import { fotoParaVenda } from "./estoque-reserva-saldo";
@@ -435,6 +436,9 @@ export async function enviarRodada(
   try {
     return await enviarNaTransacao(opcoes.filaDoEnvio ?? db, quem, d, liberadoPor);
   } catch (e) {
+    // A trava do estoque passou da espera máxima (55P03): a transação inteira voltou. Só aqui, fora da transação, vira a
+    // recusa "Toque em Enviar de novo" (decisão 0027, "espera máxima do estoque").
+    if (esperaDoEstoqueEstourou(e)) throw traduzirEsperaDoEstoque(e, "enviar");
     // Falta de insumo fica rastreável (RC-01 critério 7): a recusa vai para a auditoria.
     if (e instanceof ErroDeRegra && e.dados?.recusaPorFalta === true)
       // Se a auditoria falhar, quem lança ainda vê o motivo da recusa.
@@ -539,9 +543,11 @@ async function enviarNaTransacao(
   d: z.infer<typeof esquemaEnviar>,
   liberadoPor: { id: number; nome: string; cargo: string } | null,
 ): Promise<ResultadoDoEnvio> {
-  // Só o envio da comanda recusa cedo, sem travar, quando não há saldo (decisão 0027, "recusa cedo do estoque"). A conexão
-  // vem da fila do envio quando há (sem conexão livre em 5 s: "Muitos pedidos ao mesmo tempo", nada gravado).
-  return transacaoNaFilaDoEnvio(db, "enviar", (trx) => enviarRodadaNaTrx(trx, quem, d, liberadoPor, { recusarSemTravar: true }));
+  // Só o envio da comanda recusa cedo, sem travar, quando não há saldo (decisão 0027, "recusa cedo do estoque"), e espera
+  // a trava do estoque no máximo ERP_ESPERA_ESTOQUE_MS ("espera máxima do estoque"; lida antes de abrir a transação). A
+  // conexão vem da fila do envio quando há (sem conexão livre em 5 s: "Muitos pedidos ao mesmo tempo", nada gravado).
+  const esperaMaximaDoEstoqueMs = esperaDoEstoqueMs();
+  return transacaoNaFilaDoEnvio(db, "enviar", (trx) => enviarRodadaNaTrx(trx, quem, d, liberadoPor, { recusarSemTravar: true, esperaMaximaDoEstoqueMs }));
 }
 
 export type DadosDoEnvio = z.infer<typeof esquemaEnviar>;
@@ -552,13 +558,17 @@ export type DadosDoEnvio = z.infer<typeof esquemaEnviar>;
  * `recusarSemTravar` (só o envio da comanda liga): sem saldo, recusa antes de esperar a trava do estoque. Nunca vale
  * com liberação do supervisor nem com reserva própria da rodada; a confirmação do pagamento online NÃO liga (ali uma
  * recusa vira devolução do dinheiro de um pedido já pago).
+ * `esperaMaximaDoEstoqueMs` (só o envio da comanda liga): cada espera por uma trava de linha de item dura no máximo isso
+ * (por linha: N itens disputados podem somar N vezes); passou, sai o
+ * erro 55P03 cru (a transação inteira volta) e só `enviarRodada` o traduz. A confirmação do pagamento online e o "Pagar"
+ * NÃO ligam (esperam a trava como sempre).
  */
 export async function enviarRodadaNaTrx(
   trx: Banco,
   quem: Ator & { unidadeId: number },
   d: DadosDoEnvio,
   liberadoPor: { id: number; nome: string; cargo: string } | null,
-  opcoes: { recusarSemTravar?: boolean } = {},
+  opcoes: { recusarSemTravar?: boolean; esperaMaximaDoEstoqueMs?: number } = {},
 ): Promise<ResultadoDoEnvio> {
   {
     const p = await travarPedido(trx, quem, d.pedidoId).catch(async (e: unknown) => {
@@ -614,6 +624,47 @@ export async function enviarRodadaNaTrx(
     if (acabou) throw recusaPorFalta(`${acabou} Tire o item da rodada.`, false);
     // A reserva da rodada (pagamento online aguardando): convertida nesta baixa, não disputa com ela mesma.
     const reserva = await reservaAtiva(trx, rodada.id);
+
+    // 3 e 4. Detalhamento do consumo, tickets por tipo de produção (combo: cada opção na tela do seu tipo) e o evento de cada
+    // ticket na outbox: na MESMA transação, mas ANTES da trava do estoque (decisão 0027, "trava do estoque mais curta"; plano
+    // G3, PR 4). Nada disso depende da baixa; a linha do item fica presa só do `FOR UPDATE` ao COMMIT, então o que roda
+    // depois dela é espera para os outros envios do mesmo item. Recusou (sem saldo, trava ocupada), a transação volta inteira.
+    const porTipo = new Map<number, { pedidoItemId: number; produtoId: number; quantidade: number; descricao: string }[]>();
+    for (const i of itens) {
+      const x = partesDoItem.get(i.id)!;
+      for (const pt of x.partes) {
+        const t = tipos.get(pt.produtoId);
+        if (!t?.tipoId) continue; // não passa pela produção (ex.: bebida pronta)
+        const pedacos = [
+          pt.tamanho ? `${pt.nome} (${pt.tamanho})` : pt.nome,
+          x.combo ? `do combo ${x.produtoNome}` : null,
+          ...x.adicionais.map((a) => `+ ${a.quantidade > 1 ? `${a.quantidade}x ` : ""}${a.nome}`),
+          i.observacao ? `Obs.: ${i.observacao}` : null,
+          i.cliente ? `Cliente: ${i.cliente}` : null,
+        ].filter(Boolean);
+        const lista = porTipo.get(t.tipoId) ?? [];
+        lista.push({ pedidoItemId: i.id, produtoId: pt.produtoId, quantidade: pt.quantidade, descricao: pedacos.join(" · ").slice(0, 500) });
+        porTipo.set(t.tipoId, lista);
+      }
+    }
+    let gravouAntes = false;
+    const gravarAntesDaTrava = async () => {
+      if (gravouAntes) return;
+      gravouAntes = true;
+      await gravarConsumo(trx, linhas, areaPadrao);
+      for (const [tipoId, lista] of [...porTipo.entries()].sort((a, b) => a[0] - b[0])) {
+        const t = (await sql<{ id: number }>`INSERT INTO producao_ticket (rodada_id, tipo_producao_id) VALUES (${rodada.id}, ${tipoId}) RETURNING id`.execute(trx)).rows[0]!;
+        // Num comando só, na ordem da lista (o id segue o ordinal). A lista nunca é vazia: o tipo só entra no mapa com um item.
+        await sql`
+          INSERT INTO producao_ticket_item (ticket_id, pedido_item_id, produto_id, quantidade, descricao)
+          SELECT ${t.id}::int, x.pedido_item_id, x.produto_id, x.quantidade, x.descricao
+          FROM unnest(${lista.map((it) => it.pedidoItemId)}::int[], ${lista.map((it) => it.produtoId)}::int[], ${lista.map((it) => it.quantidade)}::int[], ${lista.map((it) => it.descricao)}::text[])
+            WITH ORDINALITY AS x(pedido_item_id, produto_id, quantidade, descricao, ordem) ORDER BY x.ordem`.execute(trx);
+        await sql`
+          INSERT INTO outbox_evento (tipo, agregado, agregado_id, dados)
+          VALUES ('producao.ticket_criado', 'producao_ticket', ${String(t.id)}, ${JSON.stringify({ ticketId: t.id, rodadaId: rodada.id, pedidoId: p.id, tipoProducaoId: tipoId })}::jsonb)`.execute(trx);
+      }
+    };
     let movimentoId: string | null = null;
     if (paraBaixar.length) {
       try {
@@ -630,6 +681,11 @@ export async function enviarRodadaNaTrx(
           permitirFalta: liberadoPor !== null,
           // Recusa cedo só sem liberação e sem reserva própria (a reserva já segura o saldo desta rodada).
           recusarSemTravar: opcoes.recusarSemTravar === true && liberadoPor === null && !reserva,
+          // Espera máxima pela trava (decisão 0027, "espera máxima do estoque"): vale também com liberação e com reserva
+          // própria, porque quem envia aqui é o atendente, que toca de novo; a confirmação do Pix nunca passa isto.
+          ...(opcoes.esperaMaximaDoEstoqueMs === undefined ? {} : { esperaMaximaMs: opcoes.esperaMaximaDoEstoqueMs }),
+          // Detalhamento, tickets e outbox do ticket: depois da recusa cedo, logo antes da trava (PR 4 do plano G3).
+          antesDaTrava: gravarAntesDaTrava,
           // Delivery sem reserva própria (expirou, ou pagamento na entrega): a margem vale aqui também.
           reservas: { exceto: reserva?.id ?? null, margemOnline: p.canal === "delivery" && !reserva },
         });
@@ -676,43 +732,12 @@ export async function enviarRodadaNaTrx(
         throw e;
       }
     }
-    await gravarConsumo(trx, linhas, areaPadrao);
+    // Sem baixa (nada com ficha), ou se a baixa não chamou o gancho: grava aqui (o gancho grava uma vez só).
+    await gravarAntesDaTrava();
 
     // A reserva vira a baixa (na mesma transação): o livre para venda não cai de novo.
     if (reserva)
       await sql`INSERT INTO estoque_reserva_fim (reserva_id, situacao, por, movimento_id) VALUES (${reserva.id}, 'convertida', ${quem.usuarioId}, ${movimentoId}::bigint)`.execute(trx);
-
-    // 4. Tickets por tipo de produção (combo: cada opção na tela do seu tipo) e outbox.
-    const porTipo = new Map<number, { pedidoItemId: number; produtoId: number; quantidade: number; descricao: string }[]>();
-    for (const i of itens) {
-      const x = partesDoItem.get(i.id)!;
-      for (const pt of x.partes) {
-        const t = tipos.get(pt.produtoId);
-        if (!t?.tipoId) continue; // não passa pela produção (ex.: bebida pronta)
-        const pedacos = [
-          pt.tamanho ? `${pt.nome} (${pt.tamanho})` : pt.nome,
-          x.combo ? `do combo ${x.produtoNome}` : null,
-          ...x.adicionais.map((a) => `+ ${a.quantidade > 1 ? `${a.quantidade}x ` : ""}${a.nome}`),
-          i.observacao ? `Obs.: ${i.observacao}` : null,
-          i.cliente ? `Cliente: ${i.cliente}` : null,
-        ].filter(Boolean);
-        const lista = porTipo.get(t.tipoId) ?? [];
-        lista.push({ pedidoItemId: i.id, produtoId: pt.produtoId, quantidade: pt.quantidade, descricao: pedacos.join(" · ").slice(0, 500) });
-        porTipo.set(t.tipoId, lista);
-      }
-    }
-    for (const [tipoId, lista] of [...porTipo.entries()].sort((a, b) => a[0] - b[0])) {
-      const t = (await sql<{ id: number }>`INSERT INTO producao_ticket (rodada_id, tipo_producao_id) VALUES (${rodada.id}, ${tipoId}) RETURNING id`.execute(trx)).rows[0]!;
-      // Num comando só, na ordem da lista (o id segue o ordinal). A lista nunca é vazia: o tipo só entra no mapa com um item.
-      await sql`
-        INSERT INTO producao_ticket_item (ticket_id, pedido_item_id, produto_id, quantidade, descricao)
-        SELECT ${t.id}::int, x.pedido_item_id, x.produto_id, x.quantidade, x.descricao
-        FROM unnest(${lista.map((it) => it.pedidoItemId)}::int[], ${lista.map((it) => it.produtoId)}::int[], ${lista.map((it) => it.quantidade)}::int[], ${lista.map((it) => it.descricao)}::text[])
-          WITH ORDINALITY AS x(pedido_item_id, produto_id, quantidade, descricao, ordem) ORDER BY x.ordem`.execute(trx);
-      await sql`
-        INSERT INTO outbox_evento (tipo, agregado, agregado_id, dados)
-        VALUES ('producao.ticket_criado', 'producao_ticket', ${String(t.id)}, ${JSON.stringify({ ticketId: t.id, rodadaId: rodada.id, pedidoId: p.id, tipoProducaoId: tipoId })}::jsonb)`.execute(trx);
-    }
 
     // Um evento por rodada, mesmo sem ticket (rodada só de bebida pronta): o resto do sistema sabe do envio.
     await sql`

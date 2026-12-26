@@ -38,6 +38,7 @@ import {
   transferir,
   type Ator,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -67,16 +68,6 @@ afterEach(async () => {
   expect(await conferirEstoque(db)).toEqual([]);
 });
 afterAll(() => db.destroy());
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 const ingrediente = async (base: string, area = "cozinha") => (await salvarIngrediente(db, gerente, { nome: nome(base), unidadeBase: "g", area })).id;
 const entrada = (ingredienteId: number, quantidade: string, local: "em_uso" | "guardado", extra: Record<string, unknown> = {}, area?: string) =>

@@ -13,6 +13,7 @@ import {
   abrirRetiradas,
   acompanharEstimativas,
   anonimizarPedidosDaLoja,
+  vencerResumosDoTelefone,
   atualizarVitrine,
   avisarContasDosFuncionarios,
   avisarParados,
@@ -368,6 +369,20 @@ repetir({
   fazer: async () => {
     const n = await anonimizarPedidosDaLoja(db);
     if (n > 0) log("info", "pedidos online sem o contato (LGPD)", { pedidos: n });
+  },
+});
+
+// LGPD, prazo máximo do resumo do telefone do pagar na entrega (H32 da decisão 0053; migração 0143): de hora em hora (e ao
+// subir), o resumo com mais de 2 anos sai, mesmo com o problema ainda aberto (a suspensão pela conta continua). Volta própria:
+// uma falha numa não para a outra. Só o número no registro (nunca o pedido, o telefone ou o resumo). Erro não para o worker.
+repetir({
+  aCadaMs: 60 * 60 * 1000,
+  aoSubir: true,
+  aoFalhar: "falha ao tirar os resumos de telefone vencidos (LGPD)",
+  todoErro: true,
+  fazer: async () => {
+    const n = await vencerResumosDoTelefone(db);
+    if (n > 0) log("info", "resumos de telefone vencidos (LGPD)", { resumos: n });
   },
 });
 

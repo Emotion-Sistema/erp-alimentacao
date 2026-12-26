@@ -450,7 +450,7 @@ Testes novos (PostgreSQL real; cada um falhou com a sua parte da correção tira
   apaga, não trunca, não muda preço; executa só as suas quatro funções e nenhuma SECURITY DEFINER; a loja responde o
   cardápio pelo papel dela.
 
-## Revisão do Portão 3, achado M1 (LGPD): os dados pessoais só pela sessão do aparelho (migração 0133, 26/12/2026)
+## Revisão do Portão 3, achado M1 (LGPD): os dados pessoais só pela sessão do aparelho (migração 0133, 25/12/2026)
 
 **Problema.** O papel `erp_loja` (o único processo exposto à internet) lia, mudava e apagava os dados pessoais de TODAS as
 contas: `cliente_dados` (nome, e-mail, telefone, endereço, carrinho), `clube_membro_dados` (CPF cifrado, nascimento, endereço)

@@ -22,7 +22,7 @@ import type { ParaDecidirDoPagarNaEntrega, SuspensaoDoPagarNaEntrega } from "@er
 import { chamar } from "../chamar";
 import { Campo, Marcador, Selecao } from "../Campo";
 import { formatarDataHora, horaNaLoja, reaisNoCampo } from "../formatar";
-import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../pecas/JanelaModal";
 import { Bloco, emFrase, ErroDaLeitura, usarAvisoRapido, usarPendencia } from "./contexto";
 
 

@@ -3,7 +3,6 @@ import { carregarAtor } from "../sessao-servidor";
 import { Convenios } from "./Convenios";
 // A janela (gaveta) e a base visual das listas (decisão 0042).
 import "../cadastros/ingredientes.css";
-import "../cadastros/horarios/horarios.css";
 import "../cadastros/cadastros-lista.css";
 import "./convenios.css";
 

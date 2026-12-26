@@ -29,7 +29,7 @@ import {
   type ColunaDaLista,
   type Ordem,
 } from "../../lista-padrao";
-import { Abas } from "../Abas";
+import { Abas } from "../../pecas/Abas";
 import { novaChave, podeTentarDeNovo } from "../comum";
 import { Consumo } from "./Consumo";
 import { GavetaDeContar, GavetaDeReceber, GavetaDoSabor, GavetaNovoSabor } from "./Gavetas";

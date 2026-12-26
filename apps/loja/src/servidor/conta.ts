@@ -12,12 +12,14 @@ import { type Banco } from "@erp/banco";
 import { bancoDaLoja } from "./banco";
 import {
   apagarContaDoCliente,
+  autorizarNoCelular,
   buscadorDoAmbiente,
   buscarCepDaConta,
   chaveDoLimite,
   chavePublicaDoWebPush,
   codigoDoClubeParaComanda,
   conectarContaAoTotem,
+  confirmacaoDoTotemNoCelular,
   copiaDosDadosDaConta,
   contaDaSessao,
   desligarContaDoConvenio,
@@ -191,6 +193,8 @@ const GRUPO = {
   "totem-conectar": "totem",
   "totem-ver": "totemVer",
   "totem-sair": "totem",
+  // O desconto e a troca no totem (PR T3b parte 2b): "Usar" com os 2 dígitos que o totem mostra (3 erros encerram, no banco).
+  "totem-autorizar": "totem",
 } as const satisfies Record<string, Grupo>;
 type AcaoDaConta = keyof typeof GRUPO;
 /** Só as chaves escritas acima: palavra interna da linguagem ("toString") não é ação. */
@@ -271,8 +275,11 @@ export async function agirNaConta(req: Request, { params }: { params: Promise<{ 
         return json(await previaDoTotemNoCelular(db, segredo, corpo));
       case "totem-conectar":
         return json(await conectarContaAoTotem(db, segredo, corpo, { ip: ipDe(req) }));
+      // Com a conexão, a confirmação que o totem pediu (o desconto e a troca; nunca os 2 dígitos; PR T3b parte 2b).
       case "totem-ver":
-        return json({ conexao: await totemDoCelular(db, segredo) });
+        return json({ conexao: await totemDoCelular(db, segredo), confirmacao: await confirmacaoDoTotemNoCelular(db, segredo) });
+      case "totem-autorizar":
+        return json(await autorizarNoCelular(db, segredo, corpo));
       case "totem-sair":
         return json(await desconectarDoTotemPeloCelular(db, segredo));
       case "copia":

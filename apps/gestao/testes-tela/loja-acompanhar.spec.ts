@@ -1,9 +1,9 @@
 import { randomBytes } from "node:crypto";
-import { execFileSync } from "node:child_process";
-import { join } from "node:path";
 import { expect, test, type Page, type Request } from "@playwright/test";
-import { BANCO, CODIGO_DO_SIMULADOR, URL_LOJA } from "./playwright.config";
+import { CODIGO_DO_SIMULADOR, URL_LOJA } from "./playwright.config";
 import { abrirLojaParaOTeste, consultar, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
+import { perguntarDeNovo } from "./perguntar-de-novo";
+import { rodarDados } from "./rodar-dados";
 
 /**
  * Acompanhamento do pedido online (E28 parte 1, decisão 0068; RC-08 critério 6). O cliente paga pelo Pix de SIMULAÇÃO e
@@ -79,12 +79,7 @@ test.afterAll(() => {
 });
 
 /** A cozinha e o atendente agem pelo caminho de verdade (o domínio), fora da tela do cliente. */
-const dados = (...args: string[]) =>
-  execFileSync("pnpm", ["exec", "tsx", "apps/gestao/testes-tela/loja-acompanhar-dados.ts", ...args], {
-    cwd: join(import.meta.dirname, "..", "..", ".."),
-    env: { ...process.env, DATABASE_URL: BANCO },
-    encoding: "utf8",
-  });
+const dados = (...args: string[]) => rodarDados("loja-acompanhar-dados.ts", args);
 const produto = (page: Page, nome: string) => page.locator(".lo-produto", { has: page.getByText(nome, { exact: true }) });
 
 /** Monta o pedido (X-Bacon ao ponto) e paga com o Pix de simulação. Devolve o número do pedido (só para o teste). */
@@ -114,6 +109,8 @@ async function pedirEPagar(page: Page, o: { receber: "entrega" | "retirada"; nom
   // Antes de pagar: nada de etapas nem de link para guardar (o pedido ainda não está na cozinha).
   await expect(page.getByTestId("etapa-do-pedido")).toHaveCount(0);
   await expect(page.getByTestId("link-do-pedido")).toHaveCount(0);
+  // Nem a senha do dia: ela nasce só com o pagamento confirmado pelo banco (H132).
+  await expect(page.getByTestId("senha-do-pedido")).toHaveCount(0);
   await page.getByTestId("codigo-de-teste").fill(CODIGO_DO_SIMULADOR);
   await page.getByTestId("simular-pagamento").click();
   await expect(page.getByTestId("situacao-do-pedido")).toHaveText("Pedido confirmado");
@@ -130,6 +127,8 @@ for (const t of [
     await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: URL_LOJA });
     await page.emulateMedia({ colorScheme: t.tema === "escuro" ? "dark" : "light" });
     await page.setViewportSize({ width: t.width, height: t.height });
+    // O relógio da página anda como o de verdade até o teste adiantar (perguntasEmUmMinuto).
+    await page.clock.install();
     const telefone = telefoneNovo();
     const pedidoId = await pedirEPagar(page, { receber: t.receber, nome: "Gabriela Tela Sobrenome", telefone });
 
@@ -145,6 +144,16 @@ for (const t of [
         : ["Recebido (agora)", "Na fila", "Em preparo", "Pronto", "Pronto para retirada", "Entregue"],
     );
     await expect(page.getByTestId("link-do-pedido")).toHaveValue(page.url());
+    // A senha do dia (decisão 0066, H130 a H137; migração 0147): na retirada, a do banco, grande e lida inteira pelo leitor
+    // de tela; na entrega, nenhuma.
+    if (t.receber === "retirada") {
+      const numero = Number(consultar(`SELECT numero FROM pedido_senha WHERE pedido_id = ${pedidoId}`));
+      expect(numero).toBeGreaterThan(0);
+      const senha = numero < 1000 ? String(numero).padStart(3, "0") : String(numero);
+      await expect(page.getByTestId("senha-numeros")).toHaveText(senha);
+      await expect(page.getByTestId("senha-numeros")).toHaveAttribute("aria-label", `Sua senha: ${senha.split("").join(" ")}`);
+      await expect(page.getByTestId("senha-do-pedido")).toContainText("Retire no caixa.");
+    } else await expect(page.getByTestId("senha-do-pedido")).toHaveCount(0);
     // Quem tiver o link vê o pedido; na entrega, o aviso diz que o endereço vai junto (2ª rodada da revisão, item 7).
     if (t.receber === "entrega") await expect(page.getByTestId("aviso-do-link")).toContainText("inclusive o endereço de entrega");
     else await expect(page.getByTestId("aviso-do-link")).not.toContainText("endereço");
@@ -177,14 +186,22 @@ for (const t of [
     // Aba escondida: a página não pergunta; ao voltar, pergunta na hora.
     const leituras: string[] = [];
     page.on("request", (r) => r.url().includes("/api/loja/pedido/") && leituras.push(r.url()));
+    /** Passa um minuto no relógio da página (mais que qualquer intervalo dela) e conta as perguntas que saíram. */
+    const perguntasEmUmMinuto = async () => {
+      // Uma leitura que ainda estava no ar termina antes.
+      await page.waitForTimeout(500);
+      leituras.length = 0;
+      await page.clock.runFor(61_000);
+      await page.waitForTimeout(300);
+      return leituras.length;
+    };
+    // À vista, o mesmo minuto faz a página perguntar: o relógio do teste move mesmo os intervalos dela.
+    expect(await perguntasEmUmMinuto()).toBeGreaterThan(0);
     await page.evaluate(() => {
       Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
       document.dispatchEvent(new Event("visibilitychange"));
     });
-    await page.waitForTimeout(500);
-    leituras.length = 0;
-    await page.waitForTimeout(8_000);
-    expect(leituras).toEqual([]);
+    expect(await perguntasEmUmMinuto()).toBe(0);
     dados("entregar", String(pedidoId));
     await page.evaluate(() => {
       Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
@@ -211,10 +228,7 @@ for (const t of [
       await expect(page.getByTestId("itens-do-pedido")).toContainText("Pronto");
     }
     // Terminou (entregue): não pergunta mais.
-    await page.waitForTimeout(500);
-    leituras.length = 0;
-    await page.waitForTimeout(7_000);
-    expect(leituras).toEqual([]);
+    expect(await perguntasEmUmMinuto()).toBe(0);
     expect(recargas).toEqual([]);
     await semEstouroDeLargura(page);
 
@@ -441,9 +455,9 @@ test("conta entra em OUTRA aba e esta paga: o link fica marcado como da conta (p
   await aba2.getByRole("button", { name: "Sair deste aparelho" }).click();
   await expect(aba2.getByText("Você saiu da conta neste aparelho.")).toBeVisible();
   expect(await guardados(page)).toEqual([]);
-  // A aba 1 continua na página do link, que relê o pedido a cada poucos segundos: depois de mais de um ciclo, o link da
+  // A aba 1 continua na página do link, que relê o pedido a cada poucos segundos: depois de mais duas leituras, o link da
   // conta (com nome e endereço) continua fora do aparelho (revisão do PR 353, item 1).
-  await page.waitForTimeout(12_000);
+  await perguntarDeNovo(page, `/api/loja/pedido/${segredo}`);
   await expect(page.getByTestId("situacao-do-pedido")).toBeVisible();
   expect(await guardados(page)).toEqual([]);
   await aba2.close();

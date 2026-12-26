@@ -61,6 +61,12 @@ export const ACOES = [
   // Totens de autoatendimento (decisão 0066, PR T1a; HIPÓTESE H35): cadastrar, gerar o código de pareamento, ver e revogar
   // os totens da unidade (Configurações, Totens). Os sócios, o administrador e o programador; o gerente (não sócio), não.
   "totens.gerenciar",
+  // Aparelho liberado pelo QR do sócio (ideia aprovada em 25/12/2026; decisão 0075, H2 aprovada em 26/12/2026): gerar o QR de liberação
+  // (2 minutos, uma vez só) e, em preparação, "Liberar este aparelho"; e, à parte, ver a lista dos aparelhos liberados,
+  // revogar e ligar ou desligar "Exigir aparelho liberado" (Configurações, Aparelhos). Os sócios, o administrador e o
+  // programador; o gerente (não sócio), não.
+  "aparelhos.liberar",
+  "aparelhos.gerenciar",
   "auditoria.ver",
   "configuracao.gerenciar",
   // Horários (gerência para cima, 14/11/2026; decisão 0041): turnos e margem de troca
@@ -309,7 +315,8 @@ export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
   // Decisão 0062 (15/12/2026): a chave do desconto de funcionário é só dos sócios e do administrador.
   // Decisão 0064: opera a tela da cafeteria.
   // Decisão 0066 (H35, hipótese): não gerencia os totens.
-  gerente: [...sem(TUDO, ACOES_FINANCEIRAS, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", "funcionarios.desconto", "totens.gerenciar"), "producao.cafeteria", "clube.conferir_entradas"],
+  // Decisão 0075 (H2, aprovada em 26/12/2026): não gera o QR de liberação de aparelho nem revoga aparelhos.
+  gerente: [...sem(TUDO, ACOES_FINANCEIRAS, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", "funcionarios.desconto", "totens.gerenciar", "aparelhos.liberar", "aparelhos.gerenciar"), "producao.cafeteria", "clube.conferir_entradas"],
   financeiro: [
     "financeiro.ver",
     "financeiro.gerenciar",

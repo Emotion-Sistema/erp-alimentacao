@@ -58,6 +58,7 @@ import {
   type PedidoNaExpedicao,
 } from "../src/index";
 import { entrarNaEstacao } from "../src/estacao";
+import { erroDe } from "./ajudas";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, conferenciaDoWorker, bancoDeTeste, contadorDeConsultas, prepararDados, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
@@ -147,16 +148,6 @@ afterAll(async () => {
   await conferente.destroy();
   await db.destroy();
 });
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 /** O "Pagar" pela loja (erp_loja) e a confirmação do banco (simulada): o pedido vai para a cozinha. */
 async function pedidoPago(o: { receber?: "entrega" | "retirada"; itens?: { produtoId: number; quantidade: number }[]; tel?: string } = {}) {

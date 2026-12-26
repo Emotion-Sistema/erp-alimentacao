@@ -23,7 +23,7 @@ import {
   type SituacaoDoTotem,
   type TotemDaLista,
 } from "@erp/dominio/totens";
-import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../pecas/JanelaModal";
 import { chamar } from "../chamar";
 import { AjudaRecolhida, BotaoExemplos, Campo } from "../Campo";
 import { formatarDataHora } from "../formatar";

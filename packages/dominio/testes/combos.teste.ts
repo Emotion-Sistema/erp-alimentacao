@@ -6,7 +6,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type Banco } from "@erp/banco";
 import {
   calcularPrecoDoItem,
-  ErroDeRegra,
   listarProdutos,
   salvarCategoria,
   salvarGrupoDeAdicionais,
@@ -15,6 +14,7 @@ import {
   type Ator,
   type Produto,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -35,16 +35,6 @@ beforeAll(async () => {
   tipo = (await salvarTipoDeProducao(db, gerente, { nome: `Chapa CB ${sufixo}`, area: "cozinha" })).id;
 });
 afterAll(() => db.destroy());
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 async function montar() {
   const lanche = await salvarProduto(db, gerente, { nome: nome("X-Burguer"), categoriaId: cat, precoCentavos: 2500, tipoProducaoId: tipo, tempoPreparoMin: 12 });

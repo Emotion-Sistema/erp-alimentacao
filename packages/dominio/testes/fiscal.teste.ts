@@ -15,7 +15,6 @@ import { sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import {
   CARGOS_DO_FISCAL,
   EmissorFiscalSimulado,
-  ErroDeRegra,
   SENHA_DE_TESTE,
   abrirCaixa,
   abrirPedido,
@@ -65,7 +64,9 @@ import {
   verNota,
   type Ator,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
+import { desligarGatilhoDoAviso, religarGatilhoDoAviso } from "./aviso-trava";
 
 let db: Banco;
 let emissor: EmissorFiscalSimulado;
@@ -98,15 +99,6 @@ const sup = { login: `fiscal.sup.${sufixo}`, senha: SENHA_DE_TESTE };
 // Códigos FICTÍCIOS, só no formato (nada de valor fiscal real).
 const FISCAL_FICTICIO = { ncm: "12345678", cfop: "1234", cst: "123", origem: "9" };
 
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 async function erroDoBanco(p: Promise<unknown>): Promise<string> {
   try {
     await p;
@@ -644,9 +636,9 @@ describe("timeout, demora, resposta duplicada e contingência", () => {
     expect(a[0]!.texto).toMatch(/há 1[01] minutos \(2 tentativas sem resposta\)/);
     // Uma hora depois, ainda sem resposta: repete.
     await db.transaction().execute(async (trx) => {
-      await sql`ALTER TABLE aviso DISABLE TRIGGER aviso_so_insercao`.execute(trx);
+      await desligarGatilhoDoAviso(trx);
       await sql`UPDATE aviso SET criado_em = criado_em - interval '61 minutes' WHERE tipo = 'fiscal.sem_resposta' AND dados ->> 'documentoId' = ${String(id)}`.execute(trx);
-      await sql`ALTER TABLE aviso ENABLE TRIGGER aviso_so_insercao`.execute(trx);
+      await religarGatilhoDoAviso(trx);
     });
     await alertarNotasSemResposta(db);
     expect(await alertas("fiscal.sem_resposta", p.pedidoId)).toHaveLength(2);

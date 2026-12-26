@@ -11,7 +11,6 @@ import { sql, type Banco } from "@erp/banco";
 import {
   contarVisoesDeFichas,
   diferencaDaFicha,
-  ErroDeRegra,
   fichaNaVisao,
   nomeDaVisaoDeFichas,
   painelDeFichas,
@@ -29,6 +28,7 @@ import {
   type Ator,
   type ReceitaParaComparar,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -54,16 +54,6 @@ afterAll(async () => {
   await salvarLimiteDeCusto(db, gerente, { limiteCustoPb: 3500 });
   await db.destroy();
 });
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 async function ingrediente(base: string, unidadeBase: "g" | "ml" | "un", custo?: [number, string]): Promise<{ id: number; nome: string }> {
   const n = nome(base);

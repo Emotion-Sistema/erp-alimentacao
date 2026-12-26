@@ -15,7 +15,7 @@ import type { EstoqueDoItem, EtiquetaDoLote, ItemDoPainel, LoteDoItem, Movimento
 import { chamar } from "../chamar";
 import { MargemDoDelivery } from "./MargemDoDelivery";
 import { AreaDeTexto, Campo, Marcador, Selecao } from "../Campo";
-import { JanelaModal } from "../cadastros/JanelaModal";
+import { JanelaModal } from "../pecas/JanelaModal";
 import { formatarDataHora } from "../formatar";
 import { consulta, custoMedio, dia, qtd, qtdComSinal, reais, unidadesDoItem } from "./comum";
 import type { ContextoDoEstoque, Opcao } from "./contexto";

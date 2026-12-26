@@ -51,10 +51,10 @@ describe("migração 0099: saídas, entregas e passos do motoboy; ida, volta e i
       "entrega_sem_truncate",
     ]);
     // (A ida aplica também as migrações depois da 0099; as colunas que elas acrescentam ficam de fora: clube_presente_id, 0107;
-    // ponto_de_venda e totem_id, 0120; corpo_resumo, 0132; totem_conexao_id e totem_em_servico, 0141.)
+    // ponto_de_venda e totem_id, 0120; corpo_resumo, 0132; totem_conexao_id e totem_em_servico, 0141; totem_autorizacao_id, 0151.)
     expect(
       await q(
-        "SELECT column_name, data_type FROM information_schema.columns WHERE table_name IN ('pedido', 'pedido_fim', 'loja_pedido') AND column_name NOT IN ('clube_presente_id', 'ponto_de_venda', 'totem_id', 'corpo_resumo', 'totem_conexao_id', 'totem_em_servico') ORDER BY table_name, column_name",
+        "SELECT column_name, data_type FROM information_schema.columns WHERE table_name IN ('pedido', 'pedido_fim', 'loja_pedido') AND column_name NOT IN ('clube_presente_id', 'ponto_de_venda', 'totem_id', 'corpo_resumo', 'totem_conexao_id', 'totem_em_servico', 'totem_autorizacao_id') ORDER BY table_name, column_name",
       ),
     ).toEqual(colunasDoPedido);
     // Dados fictícios: a saída só para quem é motoboy da unidade.

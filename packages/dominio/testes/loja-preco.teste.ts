@@ -43,7 +43,9 @@ import {
   type EscolhaDoItem,
   type Produto,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "./apoio";
+import { cpfFicticio } from "../src/matricula-comum";
+import { erroDe } from "./ajudas";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados, telefoneDeTeste } from "./apoio";
 import { anotarConvenios } from "./apoio-convenios";
 
 /** Desliga os convênios que o teste criou (apoio-convenios). */
@@ -61,17 +63,6 @@ const s = randomUUID().slice(0, 6).replace(/[^a-z0-9]/g, "x");
 let n = 0;
 const nome = (b: string) => `${b} ${s} ${++n}`;
 const REGRAS = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, limitePorFaixa: null, faixaMinutos: 30, prazoExtraMin: 0 };
-const telefone = () => `329${String(10_000_000 + Math.floor(Math.random() * 89_999_999)).slice(0, 8)}`;
-function cpfSorteado(): string {
-  const d = Array.from({ length: 9 }, () => Math.floor(Math.random() * 10));
-  if (new Set(d).size === 1) d[0] = (d[0]! + 1) % 10;
-  for (const tamanho of [9, 10]) {
-    const soma = d.slice(0, tamanho).reduce((t, x, i) => t + x * (tamanho + 1 - i), 0);
-    const resto = (soma * 10) % 11;
-    d.push(resto === 10 ? 0 : resto);
-  }
-  return d.join("");
-}
 
 /** O cardápio dos testes: prato e suco simples, lanche com tamanho e adicionais, refri com tamanho, e um combo. */
 let prato: Produto;
@@ -159,15 +150,6 @@ afterAll(async () => {
   await db.destroy();
 });
 
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 /** O erro cru do banco (para conferir a mensagem e o código). */
 async function falhaDe(p: Promise<unknown>): Promise<Error & { code?: string }> {
   try {
@@ -180,7 +162,7 @@ async function falhaDe(p: Promise<unknown>): Promise<Error & { code?: string }> 
 
 /** Um convênio (20%, a empresa paga, delivery) com uma conta da loja ligada a ele e APROVADA. */
 async function convenioComConta(mudar: Record<string, unknown> = {}) {
-  const cpf = cpfSorteado();
+  const cpf = cpfFicticio();
   const regras = {
     empresa: nome("Empresa Preço"),
     cnpj: null,
@@ -204,7 +186,7 @@ async function convenioComConta(mudar: Record<string, unknown> = {}) {
   const pessoaId = (await sql<{ id: number }>`SELECT id FROM convenio_pessoa WHERE convenio_id = ${convenioId}`.execute(db)).rows[0]!.id;
   const email = `preco.${s}.${++n}@exemplo.com`;
   const { codigoDeTeste } = await pedirCodigoDeEntrada(db, { email }, enviadorSimulado);
-  const r = await entrarComCodigo(db, { email, codigo: codigoDeTeste, cadastro: { nome: "Cliente Preço", telefone: telefone(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
+  const r = await entrarComCodigo(db, { email, codigo: codigoDeTeste, cadastro: { nome: "Cliente Preço", telefone: telefoneDeTeste(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
   if (!r.entrou) throw new Error("não entrou");
   const contaId = (await contaDaSessao(db, r.segredo))!.contaId;
   await ligarContaAoConvenio(db, r.segredo, { cpf });

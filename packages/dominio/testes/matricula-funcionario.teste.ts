@@ -30,10 +30,12 @@ import {
   formatarMatricula,
   iniciarSegundoFator,
   listarUsuarios,
+  revogarEstacao,
   telaDaEstacao,
   verCpfDoUsuario,
   type Ator,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDaLoja, bancoDeTeste, codigoAgora, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -50,16 +52,6 @@ beforeAll(async () => {
   adm = await atorDoCargo(db, "administrador");
 });
 afterAll(() => db.destroy());
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 async function novaPessoa(cargo = "atendente", cpf = cpfFicticio(), quem: Ator = adm) {
   const login = `mat.${s}.${++n}`;
@@ -368,6 +360,8 @@ describe("readmissão: o CPF é o vínculo", () => {
     await definirCodigo(db, adm, p.id, { codigo: "7290" });
     await entrarNaEstacao(db, e.token, { usuarioId: p.id, codigo: "7290" });
     expect(await abertas(p.id)).toEqual([e.id]);
+    // Sem deixar a cozinheira entrada para os outros arquivos (a previsão deles contaria uma pessoa; decisão 0065).
+    await revogarEstacao(db, await atorDoCargo(db, "gerente_geral"), e.id);
   });
 });
 

@@ -18,14 +18,24 @@ export type TarefaAgendada = {
   recuperarPerdida?: true;
 };
 
+/**
+ * De quanto em quanto tempo cada tarefa pergunta ao banco se chegou a vez dela. O padrão do pg-boss (2 s) eram 4 consultas por
+ * segundo para tarefas de 5 em 5 minutos ou mais espaçadas. A tarefa pode começar até 30 s depois da hora marcada (nenhuma
+ * depende do segundo: o resumo das 23h40 sai no mesmo dia, e a virada roda à 00:01). Quem marca a hora é outra parte do
+ * pg-boss, que continua igual: a tarefa fica gravada na fila e espera a pergunta seguinte.
+ */
+export const PERGUNTAR_A_CADA_S = 30;
+
 type Registrar = (nivel: string, mensagem: string, extra: Record<string, unknown>) => void;
 
-export async function agendarTarefas(boss: PgBoss, fuso: string, tarefas: readonly TarefaAgendada[], registrar: Registrar): Promise<void> {
+export async function agendarTarefas(boss: PgBoss, fuso: string, tarefas: readonly TarefaAgendada[], registrar: Registrar, perguntarACadaS = PERGUNTAR_A_CADA_S): Promise<void> {
   for (const t of tarefas) {
     // O mesmo erro (as novas tentativas vêm em seguida) vai ao log no máximo uma vez por minuto.
     let ultimo = { texto: "", em: 0 };
     await boss.createQueue(t.fila, { policy: "stately" });
-    await boss.work(t.fila, async () => {
+    // Antes do `work`: ele pergunta ao banco assim que liga, e a tarefa de subir já está lá (depois dele, esperaria 30 s).
+    if (t.aoSubir) await boss.send(t.fila, null);
+    await boss.work(t.fila, { pollingIntervalSeconds: perguntarACadaS }, async () => {
       try {
         await t.fazer();
       } catch (erro) {
@@ -38,6 +48,5 @@ export async function agendarTarefas(boss: PgBoss, fuso: string, tarefas: readon
       }
     });
     await boss.schedule(t.fila, t.horario, null, { tz: fuso, ...(t.recuperarPerdida ? { missed: "once" as const } : {}) });
-    if (t.aoSubir) await boss.send(t.fila, null);
   }
 }

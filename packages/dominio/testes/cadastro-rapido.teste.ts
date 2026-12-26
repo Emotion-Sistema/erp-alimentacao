@@ -13,11 +13,11 @@ import {
   catalogoParaCadastrar,
   consultarCnpj,
   converterParaBase,
-  ErroDeRegra,
   lerListaColada,
   listarIngredientes,
   type Ator,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -31,16 +31,6 @@ beforeAll(async () => {
   gerente = await atorDoCargo(db, "gerente_geral");
 });
 afterAll(() => db.destroy());
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 describe("catálogo pronto", () => {
   it("cada item do catálogo é aceito pela regra do banco (unidade, área, embalagens)", async () => {

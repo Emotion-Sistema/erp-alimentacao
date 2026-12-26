@@ -1,6 +1,6 @@
 # Portão 3: roteiro do ensaio com pedidos de teste
 
-Versão de 26/12/2026. Rascunho para o responsável e a equipe fazerem **com as próprias mãos na homologação**.
+Versão de 25/12/2026. Rascunho para o responsável e a equipe fazerem **com as próprias mãos na homologação**.
 
 O Portão 3 (`docs/03-roteiro-de-fases.md`) tem três partes: revisão de segurança da área pública, teste de carga e
 **ensaio com pedidos reais de teste**. Este roteiro é só a terceira parte. As duas primeiras ficam com o Claude e o
