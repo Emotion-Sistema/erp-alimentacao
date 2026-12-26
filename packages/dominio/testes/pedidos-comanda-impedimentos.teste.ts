@@ -18,7 +18,7 @@ import {
   salvarGrupoDeAdicionais,
   salvarProduto,
   salvarTipoDeProducao,
-  verEstimativaDoPedido,
+  estimativasDoPedido,
   verPedido,
   type Ator,
   type Produto,
@@ -147,7 +147,7 @@ describe("comanda aberta com itens que não podem ir", () => {
       }
 
       // A previsão de enviar agora: 12 unidades de 10 minutos na chapa e 2 no café, uma de cada vez (o que não tem preço fica fora).
-      const previsao = (await verEstimativaDoPedido(b, atendente, { pedidoId })).seEnviarAgora!;
+      const previsao = (await estimativasDoPedido(b, atendente.unidadeId!, pedidoId)).seEnviarAgora!;
       expect([previsao.prontoS, ...previsao.areas.map((a) => `${a.area}: ${a.texto}`)]).toEqual([12 * 600 + 120, "cozinha: 115 a 125 min", "cafeteria: 10 a 20 min"]);
       expect(c.seEnviarAgora).toMatchObject({ texto: previsao.texto, pedidosAFrente: 0, areas: previsao.areas.map((a) => ({ area: a.area, texto: a.texto })) });
     });

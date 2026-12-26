@@ -383,19 +383,6 @@ export async function prometidosDoPedido(db: Banco, pedidoId: number): Promise<E
   return prometido;
 }
 
-const esquemaDoPedido = z.object({ pedidoId: z.number({ error: "Pedido inválido." }).int().positive().max(MAIOR_ID) }).strict();
-
-/** Para o atendente (e quem vê os pedidos): a previsão de cada rodada e a de enviar agora. */
-export async function verEstimativaDoPedido(db: Banco, ator: Ator | null, dados: unknown): Promise<EstimativasDoPedido> {
-  const quem = await exigirUma(db, ator, ["pedidos.lancar", "pedidos.ver_todos"], { tipo: "pedido" });
-  const d = validar(esquemaDoPedido, dados);
-  const p = (await sql<{ unidade_id: number; fechado: boolean }>`
-    SELECT unidade_id, EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id) AS fechado FROM pedido p WHERE p.id = ${d.pedidoId}`.execute(db)).rows[0];
-  // Outra unidade, ou fechado para quem só lança: igual a "não existe" (como a comanda).
-  if (!p || p.unidade_id !== quem.unidadeId || (p.fechado && !pode(quem.cargoAtivo, "pedidos.ver_todos"))) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
-  return estimativasDoPedido(db, quem.unidadeId, d.pedidoId);
-}
-
 /** A fila de agora (atendente antes de lançar; supervisor e gerente veem o gargalo). */
 export async function verFilaAgora(db: Banco, ator: Ator | null): Promise<FilaAgora> {
   const quem = await exigirUma(db, ator, ["pedidos.lancar", "producao.ver", "pedidos.ver_todos"], { tipo: "producao" });
