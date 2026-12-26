@@ -41,6 +41,11 @@ async function alertarUmaVez(trx: Banco, unidadeId: number, tipo: string, chave:
 }
 
 const hojeNaLoja = sql`(clock_timestamp() AT TIME ZONE 'America/Sao_Paulo')::date`;
+/**
+ * O lançamento é de hoje, no dia da loja. A folga de 2 dias não decide nada: é ela que deixa o banco usar o índice por
+ * operador e hora (migração 0138), em vez de ler todos os lançamentos já feitos.
+ */
+const deHoje = (em: string) => sql`(${sql.ref(em)} >= now() - interval '2 days' AND (${sql.ref(em)} AT TIME ZONE 'America/Sao_Paulo')::date = ${hojeNaLoja})`;
 
 /** Depois de uma apuração acima da tolerância (já com os envelopes recontados, decisão 0069): o mesmo operador de novo? */
 export async function vigiarDiferenca(trx: Banco, sessaoId: number): Promise<void> {
@@ -92,8 +97,8 @@ export async function vigiarDescontoOuEstorno(trx: Banco, unidadeId: number, ope
   }
   const n = (
     await sql<{ n: number }>`
-      SELECT ((SELECT count(*) FROM pedido_desconto d WHERE d.por = ${operadorId} AND d.tipo IN ('porcento', 'valor', 'cortesia') AND (d.em AT TIME ZONE 'America/Sao_Paulo')::date = ${hojeNaLoja})
-        + (SELECT count(*) FROM pedido_pagamento_estorno e WHERE e.por = ${operadorId} AND (e.em AT TIME ZONE 'America/Sao_Paulo')::date = ${hojeNaLoja}))::int AS n`.execute(trx)
+      SELECT ((SELECT count(*) FROM pedido_desconto d WHERE d.por = ${operadorId} AND d.tipo IN ('porcento', 'valor', 'cortesia') AND ${deHoje("d.em")})
+        + (SELECT count(*) FROM pedido_pagamento_estorno e WHERE e.por = ${operadorId} AND ${deHoje("e.em")}))::int AS n`.execute(trx)
   ).rows[0]!.n;
   if (n >= LIMITES_DA_VIGIA.descontosEEstornosNoDia) {
     const dia = (await sql<{ dia: string }>`SELECT ${hojeNaLoja}::text AS dia`.execute(trx)).rows[0]!.dia;
@@ -101,7 +106,7 @@ export async function vigiarDescontoOuEstorno(trx: Banco, unidadeId: number, ope
   }
   // Convênio de empresa (decisão 0047), contado à parte. O texto não diz a empresa nem a pessoa (o gerente recebe).
   const conv = (
-    await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_desconto d WHERE d.por = ${operadorId} AND d.tipo = 'convenio' AND (d.em AT TIME ZONE 'America/Sao_Paulo')::date = ${hojeNaLoja}`.execute(trx)
+    await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_desconto d WHERE d.por = ${operadorId} AND d.tipo = 'convenio' AND ${deHoje("d.em")}`.execute(trx)
   ).rows[0]!.n;
   if (conv >= LIMITES_DA_VIGIA.conveniosNoDia) {
     const dia = (await sql<{ dia: string }>`SELECT ${hojeNaLoja}::text AS dia`.execute(trx)).rows[0]!.dia;
