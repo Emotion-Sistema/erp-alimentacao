@@ -3,7 +3,7 @@
  * `hoje-computador-v2`, `hoje-celular-v2` e `hoje-computador-escuro-v1`. Só variáveis do tema.
  * Um só laranja forte: o primeiro botão do "Precisa de você". As barras usam --grafico-*.
  * ========================================================================================== */
-.hoje { display: grid; gap: var(--espaco-4); }
+.hoje { display: grid; gap: var(--espaco-3); }
 .hoje-so-leitor { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .hoje-icone { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 
@@ -55,8 +55,8 @@
 }
 .hoje-bloco__mais:hover { color: var(--cor-texto); background: var(--cor-superficie); }
 
-.hoje__meio { display: grid; gap: var(--espaco-4); align-items: start; }
-.hoje__baixo { display: grid; gap: var(--espaco-4); align-items: start; }
+.hoje__meio { display: grid; gap: var(--espaco-3); align-items: start; }
+.hoje__baixo { display: grid; gap: var(--espaco-3); align-items: start; }
 @media (min-width: 64rem) {
   .hoje__meio { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
   .hoje__meio--sem-grafico { grid-template-columns: minmax(0, 1fr); }
@@ -135,7 +135,6 @@
 
 /* ---------- Celular (até 640 px): números em 2 colunas, cartões, botões grandes, ações rápidas ---------- */
 @media (max-width: 40rem) {
-  .hoje { gap: var(--espaco-4); }
   .hoje__cabeca { align-items: stretch; }
   .hoje__periodos { width: 100%; }
   .hoje__periodo { flex: 1; padding: 0 var(--espaco-2); min-height: var(--alvo-toque); }

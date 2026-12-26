@@ -260,6 +260,8 @@ export const PERMISSOES_DAS_TABELAS = `
       totem_acesso_recusado(text, integer, text) FROM erp_app, erp_worker;
     -- Migração 0123: dar a senha do dia é só do gatilho (ninguém chama); ler a senha do próprio pedido é só do totem.
     REVOKE EXECUTE ON FUNCTION pedido_senha_dar(integer, timestamptz), totem_senha_do_pedido(text, integer) FROM erp_app, erp_worker;
+    -- Migração 0147 (H130 a H137): ler a senha do pedido pelo link (o "Acompanhe" do app) é só da loja (FUNCOES_DA_LOJA).
+    REVOKE EXECUTE ON FUNCTION loja_senha_do_pedido(bytea) FROM erp_app, erp_worker;
     -- Migração 0121: a batida é só do papel do totem (FUNCOES_DO_TOTEM); a vigia do sinal (sem parâmetro), só do worker; a
     -- regra com o instante (totem_sinal_vigiar_em), de nenhum papel (revisão do PR 440, B1: só a vigia e os testes, como dono).
     REVOKE EXECUTE ON FUNCTION totem_batimento(text), totem_sinal_vigiar_em(timestamptz) FROM erp_app, erp_worker;
@@ -567,6 +569,9 @@ export const FUNCOES_DA_LOJA: string[] = [
   // (loja_na_entrega_da_conta, acima, só sim ou não) e pelo gatilho do "Pagar". A loja não executa a função da suspensão direto
   // (ela recebia o telefone em claro). A loja tem a chave das entregas: invadida, ainda calcula o resumo de qualquer número e
   // pergunta pela função da revisão (o banco não tem a chave para conferir; decisão 0053).
+  // A senha do dia do pedido do app para retirar (migração 0147, H130 a H137): o "Acompanhe" do celular. Pelo resumo do link
+  // que a página já achou; só o número, só o pedido online (SECURITY DEFINER, estreita). A loja continua sem ler pedido_senha.
+  "loja_senha_do_pedido(bytea)",
   // As fotos do cardápio online (migração 0096): a visão loja_foto lê a site_produto_publico (os produtos que o site mostra),
   // que monta o endereço de cada produto com esta função, mesmo sem a loja usar o endereço (a foto liga pelo id). O PostgreSQL confere a permissão das FUNÇÕES de uma visão em quem consulta (as tabelas, no dono da visão).
   // Só troca letras de um texto (sem tabela, sem SECURITY DEFINER): a única função do site que a loja executa.

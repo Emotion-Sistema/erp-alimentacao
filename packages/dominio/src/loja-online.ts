@@ -70,7 +70,7 @@ export const NA_ENTREGA_SUSPENSA = "Pagar na entrega está suspenso para esta co
  */
 /** Um pedido da própria conta para pagar na entrega ainda em aberto. */
 export const NA_ENTREGA_ABERTO = "Você já tem um pedido para pagar na entrega a caminho. Assim que ele for entregue e pago, pode fazer outro.";
-export const NA_ENTREGA_INDISPONIVEL = "Pagar na entrega não está disponível para esta conta agora. Pague com Pix ou cartão.";
+export const NA_ENTREGA_INDISPONIVEL = "Pagar na entrega não está disponível para esta conta agora. Pague com Pix ou cartão, ou fale com a loja.";
 /** O motivo exato da resposta genérica, só para a auditoria interna (nunca na resposta pública). */
 export type MotivoInternoDoNaEntrega = "sem_chave_das_entregas" | "suspensa_pelo_telefone" | "aberto_pelo_telefone";
 
