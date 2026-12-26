@@ -37,12 +37,17 @@ const ROTAS_DO_SERVIDOR: Record<string, { rotas: string[]; porta: string }> = {
   // A batida (A2). O corpo pequeno é lido antes da porta, de propósito (escrito no arquivo e na 0066, H208).
   "rotas-batimento.ts": { rotas: ["batimento"], porta: "registrarBatimentoDoTotem(" },
 };
-/** Rotas sem a porta, com o motivo escrito no próprio arquivo (`noArquivo`) e na 0066. */
-const EXCECOES_DA_PORTA: Record<string, { noArquivo: string }> = {
+/**
+ * Exceções às conferências da porta, com o motivo escrito no próprio arquivo (`noArquivo`) e na 0066. Só uma de duas formas:
+ *   - `semPorta`: a rota não tem porta (só o pareamento: antes de parear não existe aparelho); ainda assim exige `conferirOrigem(`;
+ *   - `permitidoAntes`: o que PODE vir antes da porta (e só isso). Todas as outras conferências continuam valendo: a porta presente,
+ *     nada de banco antes dela e `conferirOrigem` antes dela.
+ */
+const EXCECOES_DA_PORTA: Record<string, { noArquivo: string; semPorta?: true; permitidoAntes?: RegExp }> = {
   // Antes de parear não existe aparelho: o limite é por IP e o banco tem o limite de verdade (H37).
-  "rotas.ts:parear": { noArquivo: "O pareamento conta por IP (antes de parear não existe aparelho" },
+  "rotas.ts:parear": { noArquivo: "O pareamento conta por IP (antes de parear não existe aparelho", semPorta: true },
   // A batida lê o corpo pequeno (256 bytes) antes do banco, depois dos limites: o corpo grande ou quebrado não chega ao banco (H208).
-  "rotas-batimento.ts:batimento": { noArquivo: "EXCEÇÃO (H208): o corpo é lido ANTES da porta (registrarBatimentoDoTotem), de propósito" },
+  "rotas-batimento.ts:batimento": { noArquivo: "EXCEÇÃO (H208): o corpo é lido ANTES da porta (registrarBatimentoDoTotem), de propósito", permitidoAntes: /corpoJson\(/ },
 };
 describe("o app do totem: telas só de tela, rotas só pelo servidor do totem", () => {
   const arquivos = (pasta: string): string[] =>
@@ -91,16 +96,19 @@ describe("o app do totem: telas só de tela, rotas só pelo servidor do totem", 
         expect(corpo, `${arquivo}: ${nome}`).toBeDefined();
         expect(corpo, `${arquivo}: ${nome} sem limite`).toMatch(/limitar\(|permitir\(|doTotem\(/);
         const excecao = EXCECOES_DA_PORTA[`${arquivo}:${nome}`];
-        if (excecao) {
-          // A exceção tem de estar escrita no próprio arquivo, junto da rota.
-          expect(fonte, `${arquivo}: ${nome}`).toContain(excecao.noArquivo);
+        // A exceção tem de estar escrita no próprio arquivo, junto da rota.
+        if (excecao) expect(fonte, `${arquivo}: ${nome}`).toContain(excecao.noArquivo);
+        if (excecao?.semPorta) {
+          expect(corpo, `${arquivo}: ${nome} sem conferirOrigem`).toContain("conferirOrigem(");
           continue;
         }
         const i = corpo!.indexOf(porta);
         expect(i, `${arquivo}: ${nome} sem a porta ${porta}`).toBeGreaterThan(-1);
         const antes = corpo!.slice(0, i);
+        // Só o que a exceção permite sai da conferência; o resto do que vem antes da porta continua conferido.
+        const conferido = excecao?.permitidoAntes ? antes.replace(new RegExp(excecao.permitidoAntes.source, "g"), "") : antes;
         // O aparelho vem antes de qualquer leitura do corpo ou do banco (pegar a conexão, `banco()`, não lê nada).
-        expect(antes, `${arquivo}: ${nome}`).not.toMatch(/corpoJson|\.execute\(|sql`|NoTotem\(|cardapioDoTotem|acharCobrancaDoTotem|fotosDoTotem|versoesDasFotos|fotoDoCardapioOnline/);
+        expect(conferido, `${arquivo}: ${nome}`).not.toMatch(/corpoJson|\.execute\(|sql`|NoTotem\(|cardapioDoTotem|acharCobrancaDoTotem|fotosDoTotem|versoesDasFotos|fotoDoCardapioOnline/);
         // POST: a origem conferida antes da porta.
         if (/corpoJson/.test(corpo!)) expect(antes, `${arquivo}: ${nome} sem conferirOrigem antes da porta`).toContain("conferirOrigem(");
         const origem = corpo!.indexOf("conferirOrigem(");

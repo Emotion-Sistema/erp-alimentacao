@@ -1005,7 +1005,8 @@ existiam: agora andam com o aparelho de verdade.
   **ignorado** (H53); a fonte só o manda quando houver aparelho (hoje manda `{}`). Corpo maior ou JSON quebrado: 400. **De
   propósito, o corpo é lido ANTES do banco** (antes de `registrarBatimentoDoTotem`, que confere o aparelho), depois dos limites: é
   pequeno, e o corpo grande ou quebrado não chega ao banco nem à auditoria. É a exceção registrada no `telas.teste.ts`
-  (`EXCECOES_DA_PORTA`) e escrita no arquivo da rota.
+  (`EXCECOES_DA_PORTA`, com `permitidoAntes: /corpoJson\(/`: só a leitura do corpo pode vir antes; a porta, nada de banco antes
+  dela e a origem antes dela continuam conferidos) e escrita no arquivo da rota.
 - **H209** O **aparelho recusado** (401/403) espaça a batida junto com as outras perguntas da fonte real: **uma pergunta por minuto**
   (a mesma espera que já valia para o cardápio e o pagamento), para não encher a auditoria; reconhecido de novo, volta na batida
   seguinte.

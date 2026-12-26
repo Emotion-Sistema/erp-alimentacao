@@ -24,3 +24,9 @@ Branch `feat/totem-batimento-rota`, sem migração. A batida do T1b chega ao ser
   gastando o comum): vermelhas.
 - L3: testes do teto de conhecidos (teto ajustável só no teste) e do conhecido que leva 403. L4: batidas numa lista à parte no
   servidor imitado (o "uma pergunta por minuto" do revogado conta as duas listas).
+
+## 3ª rodada (aprovado em 6570350a; L1 do revisor)
+- `EXCECOES_DA_PORTA` diz só o que pode vir antes da porta (`permitidoAntes`); o pareamento fica `semPorta`, exigindo
+  `conferirOrigem(`. Sabotagens vermelhas: batida sem `registrarBatimentoDoTotem(`, banco antes da porta, sem origem, pareamento
+  sem origem. Esta forma da exceção vira a referência para as outras branches. O "doTotem marca conhecido" (L2) não foi feito; o
+  risco fica na H206.
