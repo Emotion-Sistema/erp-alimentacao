@@ -41,7 +41,7 @@ import {
   verPedidoOnline,
   type Ator,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoPapel, prepararDados } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoPapel, bancoDoTotem, prepararDados } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -205,21 +205,21 @@ describe("M2: a loja pública não confirma pagamento online (só o provedor, pe
     expect(await efeitos(x.pedido)).toEqual({ baixas: 0, tickets: 0, pagos: 0 });
   });
 
-  it("o mesmo gatilho vale para o papel do totem (T2a): sem pago e sem o pagamento do provedor", async () => {
+  it("o mesmo gatilho vale para o papel do totem (T2a), com as permissões de verdade dele: sem pago", async () => {
     const c = retirada();
     await pagarPedidoOnline(loja, c, { contaId: null }, pixDe(loja));
     const x = await doCarrinho(c.chave);
-    // O papel do totem ainda não tem tabela (T2a dá); aqui, só nesta transação desfeita, a permissão de mudar a cobrança.
-    const e = await erroDe(
-      db.transaction().execute(async (trx) => {
-        await sql`GRANT USAGE ON SCHEMA public TO erp_totem`.execute(trx);
-        await sql`GRANT SELECT, UPDATE ON loja_pagamento TO erp_totem`.execute(trx);
-        await sql`SET LOCAL ROLE erp_totem`.execute(trx);
-        await sql`UPDATE loja_pagamento SET estado = 'pago', motivo = 'pago', id_pagamento = 'TOTEMFORJADO', valor_pago_centavos = valor_centavos,
-          pago_em = now(), encerrado_em = now() WHERE id = ${x.pagamento}`.execute(trx);
-      }),
-    );
-    expect(e.message).toMatch(RECUSA_DA_LOJA);
+    // O papel do totem (erp_totem) com as permissões que a implantação dá (permissoesDoTotem): ele muda o estado, o motivo e
+    // o encerramento da cobrança (as colunas dele), mas o "pago" é recusado pelo gatilho da 0132 antes de qualquer outro.
+    const totemDb = await bancoDoTotem(db);
+    try {
+      const e = await erroDe(sql`UPDATE loja_pagamento SET estado = 'pago', motivo = 'pago', encerrado_em = now() WHERE id = ${x.pagamento}`.execute(totemDb));
+      expect(e.message).toMatch(/não confirma pagamento online/);
+      // O pagamento do provedor nem é coluna dele (a permissão por coluna recusa antes).
+      expect((await erroDe(sql`UPDATE loja_pagamento SET id_pagamento = 'TOTEMFORJADO' WHERE id = ${x.pagamento}`.execute(totemDb))).message).toMatch(SEM_PERMISSAO);
+    } finally {
+      await totemDb.destroy();
+    }
     expect(await doCarrinho(c.chave)).toMatchObject({ estado: "aguardando" });
   });
 
