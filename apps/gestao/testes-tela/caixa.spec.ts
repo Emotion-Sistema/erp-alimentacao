@@ -394,6 +394,15 @@ test("o caixa divide a conta em partes iguais e recebe a parte de cada um", asyn
   await caixa.goto(`/caixa/receber?pedido=${pedidoId}`);
   const janela = caixa.getByTestId("janela-conta");
   await janela.getByTestId("dividir").click();
+  // Os botões em forma de link têm o estilo do sistema, e não o botão padrão do navegador (faxina, defeito 16: o caixa não
+  // abre o Novo pedido, a única tela que carregava esse estilo).
+  const comoLink = async (nome: string) => {
+    const botao = janela.getByRole("button", { name: nome });
+    await expect(botao).toHaveCSS("text-decoration-line", "underline");
+    await expect(botao).toHaveCSS("border-top-width", "0px");
+    await expect(botao).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  };
+  await comoLink("Tirar Pessoa 1");
   await janela.getByTestId("confirmar-dividir").click();
   await expect(janela.getByText("Conta dividida.")).toBeVisible();
   const quem = janela.getByTestId("quem-paga");
@@ -402,6 +411,7 @@ test("o caixa divide a conta em partes iguais e recebe a parte de cada um", asyn
   for (const p of ["Pessoa 1", "Pessoa 2"]) {
     await janela.getByRole("button", { name: `Receber de ${p}` }).click();
     await expect(janela.getByRole("heading", { name: `Receber de ${p}` })).toBeVisible();
+    await comoLink("Receber da mesa toda");
     await janela.getByRole("button", { name: "Pix", exact: true }).click();
     await janela.getByTestId("confirmar-receber").click();
     if (p === "Pessoa 1") await expect(quem).toContainText("Parte paga.");
