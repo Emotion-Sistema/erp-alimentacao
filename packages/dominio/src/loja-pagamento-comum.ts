@@ -2,6 +2,7 @@
  * Pagamento online da loja (E27, decisão 0057): as partes sem banco, usadas pela loja do cliente e pelo servidor.
  * Dinheiro sempre em centavos inteiros.
  */
+import { reais } from "./dinheiro-comum";
 import type { AcompanhamentoDoPedido } from "./loja-acompanhar-comum";
 import type { PagarNaEntregaDoPedido } from "./entregas-na-entrega-comum";
 
@@ -107,8 +108,6 @@ export const TEXTO_DA_SITUACAO_NO_CARTAO: Partial<Record<SituacaoDoPedidoOnline,
 };
 export const textoDoPedidoOnline = (s: SituacaoDoPedidoOnline, forma: FormaOnline | null) => (forma === "cartao" ? (TEXTO_DA_SITUACAO_NO_CARTAO[s] ?? TEXTO_DA_SITUACAO[s]) : TEXTO_DA_SITUACAO[s]);
 
-const reaisDe = (c: number) => `R$ ${(c / 100).toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, ".")}`;
-
 /** A frase do pedido para pagar na entrega (E29 parte 5): confirmado sem cobrança; cancelado sem nada cobrado; pago no caixa. */
 export function textoDoPagarNaEntrega(s: SituacaoDoPedidoOnline, p: PagarNaEntregaDoPedido, pago: boolean): string {
   if (s === "cancelado") return "A loja cancelou este pedido. Nada foi cobrado de você.";
@@ -116,12 +115,12 @@ export function textoDoPagarNaEntrega(s: SituacaoDoPedidoOnline, p: PagarNaEntre
   const como =
     p.forma === "dinheiro"
       ? p.trocoParaCentavos !== null
-        ? `em dinheiro (troco para ${reaisDe(p.trocoParaCentavos)}: o entregador leva ${reaisDe(p.trocoCentavos)} de troco)`
+        ? `em dinheiro (troco para ${reais(p.trocoParaCentavos)}: o entregador leva ${reais(p.trocoCentavos)} de troco)`
         : "em dinheiro (sem troco)"
       : p.forma === "cartao"
         ? "no cartão, na maquininha do entregador"
         : "no Pix, na maquininha do entregador";
-  return `Pedido confirmado e já na cozinha. Você paga ${reaisDe(p.valorCentavos)} na entrega, ${como}. Nada foi cobrado agora.`;
+  return `Pedido confirmado e já na cozinha. Você paga ${reais(p.valorCentavos)} na entrega, ${como}. Nada foi cobrado agora.`;
 }
 
 /** Cartão sem confirmação nem recusa da operadora (revisão da parte 2): nunca "nada foi cobrado" sem o provedor dizer. */

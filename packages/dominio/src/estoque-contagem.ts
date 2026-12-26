@@ -16,26 +16,18 @@
  */
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
-import { AREAS_ESTOQUE, NOME_DA_AREA, type AreaEstoque } from "./cadastros";
+import { NOME_DA_AREA, type AreaEstoque } from "./cadastros";
 import { ErroDeRegra } from "./erros";
 import { motorDoEstoque as m } from "./estoque";
 import { LOCAIS, q4, q4DoBanco, QUANTIDADE_MAXIMA, textoQ4, type LocalDoEstoque } from "./estoque-comum";
+import { area, id, local, MSG_UM_ITEM, referencia, umItem, validarSemRepetir as validar } from "./estoque-esquemas";
 import { pode } from "./permissoes";
 import { type Ator } from "./sessao";
 
-const MAIOR_ID = 2_147_483_647;
-const id = (msg: string) => z.number({ error: msg }).int(msg).positive(msg).max(MAIOR_ID, msg);
-const area = z.enum(AREAS_ESTOQUE, { error: "Área de estoque inválida." });
-const local = z.enum(LOCAIS, { error: "Local inválido: em uso ou guardado." });
 /** Quantos itens a contagem rápida pede por dia, se a tela não disser outro número. */
 export const ITENS_DA_CONTAGEM_RAPIDA = 5;
 
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const p = esquema.safeParse(dados);
-  if (!p.success) throw new ErroDeRegra("dados_invalidos", [...new Set(p.error.issues.map((i) => i.message))].join(" "));
-  return p.data;
-}
-
+/** Só da contagem: em branco é recusado (o textoCurto de estoque-esquemas.ts aceita em branco). */
 const textoCurto = (rotulo: string, max: number) =>
   z
     .string({ error: `${rotulo} em formato inválido.` })
@@ -101,14 +93,13 @@ const esquemaAbrir = z
           z
             .object(
               {
-                ingredienteId: id("Ingrediente não encontrado.").optional(),
-                preparoId: id("Preparo não encontrado.").optional(),
+                ...referencia,
                 /** Sem local: conta os dois (em uso e guardado). */
                 local: local.optional(),
               },
               { error: "Item da contagem em formato inválido." },
             )
-            .refine((r) => (r.ingredienteId === undefined) !== (r.preparoId === undefined), "Escolha um ingrediente ou um preparo."),
+            .refine(umItem, MSG_UM_ITEM),
           { error: "Itens da contagem em formato inválido." },
         )
         .max(100, "No máximo 100 itens numa contagem de itens.")

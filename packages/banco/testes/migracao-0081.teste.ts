@@ -10,22 +10,12 @@
  * As migrações que vieram depois da 0081 (ex.: 0082) são desfeitas antes de cada volta e refeitas junto em cada ida.
  * Só dados fictícios.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import pg from "pg";
-import { migrar, recriarBancoDeTeste, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { describe, expect, it } from "vitest";
+import { reverterUltima } from "../src/index";
+import { bancoDaMigracao, calado } from "./apoio";
 
-const URL_TESTE = urlDoBancoDeTeste();
-const URL = (() => {
-  const u = new globalThis.URL(URL_TESTE);
-  u.pathname = "/" + decodeURIComponent(u.pathname.slice(1)).replace(/_teste$/, "") + "_m0081_teste";
-  return u.href;
-})();
-const calado = () => undefined;
-let c: pg.Client;
-/** As migrações depois da 0081 (da mais nova para a mais antiga), desfeitas no começo. */
-const depois: string[] = [];
+const { URL, c, q, depois, ida } = bancoDaMigracao("0081");
 
-const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
 const aplicadas = async () => (await q<{ versao: string }>("SELECT versao FROM migracao_aplicada ORDER BY versao DESC LIMIT 1"))[0]?.versao;
 const temColuna = async () => (await q("SELECT 1 FROM information_schema.columns WHERE table_name = 'usuario' AND column_name = 'matricula'")).length === 1;
 /** Pessoas (sem os autores técnicos: o da loja online e, desde a 0118, o do totem) na ordem de cadastro, com login e matrícula. */
@@ -34,39 +24,11 @@ const pessoas = async () =>
     `SELECT nome, login, ${(await temColuna()) ? "matricula" : "NULL::int AS matricula"} FROM usuario WHERE login NOT IN ('sistema.loja_online', 'sistema.totem') ORDER BY criado_em, id`,
   );
 
-/** Ida: aplica a 0081 e as que vieram depois dela. */
-const ida = async () => expect(await migrar(URL, calado)).toEqual(["0081", ...[...depois].reverse()]);
 /** Desfaz as que vieram depois da 0081 (ficam pendentes) e tenta desfazer a 0081. */
 const volta = async () => {
   for (const v of depois) expect(await reverterUltima(URL, calado)).toBe(v);
   return reverterUltima(URL, calado);
 };
-
-beforeAll(async () => {
-  // Banco novo com TODAS as migrações (a 0081 inclusive) e, logo, a volta da 0081 (sem CPF: aceita). Fica como um banco
-  // que ainda não tinha a 0081.
-  await recriarBancoDeTeste(URL);
-  for (let v = await reverterUltima(URL, calado); v !== "0081"; v = await reverterUltima(URL, calado)) {
-    expect(v !== null && v > "0081").toBe(true);
-    depois.push(v!);
-  }
-  c = new pg.Client({ connectionString: URL });
-  await c.connect();
-}, 120_000);
-
-afterAll(async () => {
-  await c?.end();
-  const admin = new globalThis.URL(URL);
-  const nome = decodeURIComponent(admin.pathname.slice(1));
-  admin.pathname = "/postgres";
-  const a = new pg.Client({ connectionString: admin.href });
-  await a.connect();
-  try {
-    await a.query(`DROP DATABASE IF EXISTS "${nome}" WITH (FORCE)`);
-  } finally {
-    await a.end();
-  }
-});
 
 describe("migração 0081: ida, volta e ida", () => {
   it("ida, volta sem CPF, ida de novo e volta recusada com CPF", async () => {

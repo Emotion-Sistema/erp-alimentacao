@@ -290,9 +290,4 @@ export function centavosDoTexto(texto: string): number | null {
 }
 
 /** 1250 -> "R$ 12,50"; 123456 -> "R$ 1.234,56". */
-export function textoDosCentavos(centavos: number): string {
-  const negativo = centavos < 0;
-  const c = Math.abs(Math.trunc(centavos));
-  const reais = String(Math.floor(c / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-  return `${negativo ? "-" : ""}R$ ${reais},${String(c % 100).padStart(2, "0")}`;
-}
+export { reais as textoDosCentavos } from "./dinheiro-comum";

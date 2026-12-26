@@ -269,6 +269,40 @@
 .balcao-lista__cab > :first-child { flex: 1; }
 @media (max-width: 40rem) { .balcao-lista__cab { display: none; } }
 
+/* ---------- Aviso rápido, com Desfazer (AvisoComDesfazer.tsx) ----------
+ * Aqui, e não no estilo de uma tela, porque telas de várias áreas o usam: em Comunicados, aberta direto, ele saía sem estilo
+ * no fim da página. */
+.emb-toast__regiao { position: fixed; left: 0; right: 0; bottom: var(--espaco-4); z-index: 30; display: flex; justify-content: center; padding: 0 var(--espaco-4); pointer-events: none; }
+.emb-toast {
+  pointer-events: auto; display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2) var(--espaco-3); width: min(34rem, 100%);
+  padding: var(--espaco-3) var(--espaco-3) var(--espaco-3) var(--espaco-4); background: var(--cor-cartao); color: var(--cor-texto);
+  border: 1px solid var(--cor-borda-suave); border-left: 6px solid var(--cor-sucesso); border-radius: var(--raio); box-shadow: var(--sombra-3);
+  animation: emb-subir 0.2s ease-out;
+}
+.emb-toast > .erp-icone { color: var(--cor-sucesso); }
+.emb-toast--perigo { border-left-color: var(--cor-perigo); }
+.emb-toast--perigo > .erp-icone { color: var(--cor-perigo); }
+.emb-toast__texto { flex: 1 1 12rem; font-weight: var(--peso-forte); overflow-wrap: anywhere; }
+/* "Desfazer" e o fechar do aviso rápido: botões claros, sem borda grossa nem letra laranja (conferência final). */
+.emb-toast__botao, .emb-toast__fechar {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--espaco-2); min-height: 44px; min-width: 44px;
+  padding: 0 var(--espaco-3); background: var(--cor-superficie); border: 0; border-radius: var(--raio-controle, 10px);
+  color: var(--cor-texto); font: inherit; font-weight: var(--peso-forte); cursor: pointer;
+  transition: background-color var(--transicao);
+}
+.emb-toast__botao:hover { background: var(--cor-superficie-forte, var(--cor-superficie)); }
+.emb-toast__botao:focus-visible, .emb-toast__fechar:focus-visible { outline: 0; box-shadow: var(--anel-foco); }
+.emb-toast__fechar { background: transparent; color: var(--cor-texto-suave); padding: 0; }
+.emb-toast__fechar:hover { background: var(--cor-superficie); }
+@media (min-width: 64rem) {
+  .emb-toast__regiao { justify-content: flex-end; padding-right: var(--espaco-5); }
+  .emb-toast { width: min(26rem, 100%); }
+}
+@keyframes emb-subir {
+  from { transform: translateY(1rem); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) { .emb-toast { animation: none; } }
 /* Aviso rápido ("Desfazer"): embaixo, no meio da tela, para não cobrir as ações das linhas (à direita). */
 .casca .emb-toast__regiao { justify-content: center; padding-right: var(--espaco-4); }
 .casca .emb-toast { border: 0; border-left: 3px solid var(--cor-sucesso); border-radius: var(--raio-controle); box-shadow: var(--sombra-3); font-size: 0.875rem; }

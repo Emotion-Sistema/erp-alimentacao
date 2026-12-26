@@ -56,6 +56,7 @@ import {
 } from "@erp/dominio";
 import { contaDoAparelho, lerCookieDoCliente } from "./conta";
 import { conferirOrigem, corpoJson, ipDe, json, respostaDeErro } from "./http";
+import { cacheMs, MemoriaCurta } from "./memoria-curta";
 
 /** Carrinho com 30 linhas, cada uma com escolhas e observação, cabe com folga. */
 const CORPO_MAXIMO = 16 * 1024;
@@ -66,9 +67,9 @@ const ERRO_INTERNO = "Algo deu errado. Tente de novo daqui a pouco.";
 let obterBanco: () => Banco = bancoDaLoja;
 export function usarBanco(fn: () => Banco) {
   obterBanco = fn;
-  cache = null;
+  cardapio.limpar();
   revisoes.clear();
-  cenarios.clear();
+  cenarios.limpar();
   usarBancoDasFotos(fn);
 }
 /** A fila própria das fotos (1 conexão; os testes trocam, por exemplo por uma que conta as consultas). */
@@ -81,14 +82,14 @@ export function usarBancoDasFotos(fn: () => Banco) {
 let obterPix: (db: Banco) => ProvedorPix | null = (db) => provedorPixDoAmbiente(db).provedor;
 export function usarPix(fn: (db: Banco) => ProvedorPix | null) {
   obterPix = fn;
-  cache = null;
+  cardapio.limpar();
   revisoes.clear();
 }
 /** O provedor de cartão do ambiente (E27 parte 2, decisão 0058; nulo: só Pix). Os testes trocam. */
 let obterCartao: (db: Banco) => ProvedorCartao | null = (db) => provedorCartaoDoAmbiente(db).provedor;
 export function usarCartao(fn: (db: Banco) => ProvedorCartao | null) {
   obterCartao = fn;
-  cache = null;
+  cardapio.limpar();
   revisoes.clear();
 }
 /**
@@ -111,18 +112,14 @@ const noAmbiente = (pix: ProvedorPix | null, cartao: ProvedorCartao | null = nul
   cartaoPedeCodigo: cartao?.simulacao === true && simulacaoPedeCodigo(),
 });
 
-/** Segundos do cardápio na memória (LOJA_CACHE_SEGUNDOS; 0 = sem memória, como nos testes de tela). */
-const cacheMs = () => {
-  const s = Number(process.env.LOJA_CACHE_SEGUNDOS ?? 5);
-  return Number.isFinite(s) && s >= 0 ? Math.min(s, 60) * 1000 : 5000;
-};
-let cache: { em: number; dados: CardapioOnline } | null = null;
+/** O cardápio guardado (o mesmo para todos): quem chega quando a memória vence espera o mesmo cálculo. */
+const cardapio = new MemoriaCurta<"todos", CardapioOnline>();
 /** Revisões recentes pelo conteúdo do carrinho (sem a chave), com teto de entradas (proteção da memória). */
 const revisoes = new Map<string, { em: number; dados: RevisaoDoPedidoOnline }>();
 const REVISOES_GUARDADAS = 2000;
 type Limites = { ip: number; carrinho: number; todos: number; link?: number };
 /** A fila de cada unidade guardada (a leitura em andamento também: quem chega junto espera a mesma). */
-const cenarios = new Map<number, { em: number; dados: Promise<Cenario> }>();
+const cenarios = new MemoriaCurta<number, Cenario>();
 
 /**
  * Limites por minuto. Ler o cardápio a cada toque é barato; revisar faz a conta inteira; "pagar" quase nunca. O teto
@@ -175,9 +172,7 @@ export async function verCardapio(req: Request): Promise<Response> {
   try {
     const db = obterBanco();
     await limitar(db, "cardapio", req, null);
-    const agora = Date.now();
-    if (!cache || agora - cache.em >= cacheMs()) cache = { em: agora, dados: await cardapioOnline(db, noAmbiente(obterPix(db), obterCartao(db))) };
-    return json(cache.dados);
+    return json(await cardapio.ler("todos", async () => cardapioOnline(db, noAmbiente(obterPix(db), obterCartao(db)))));
   } catch (e) {
     return respostaDeErro(e, ERRO_INTERNO);
   }
@@ -193,13 +188,13 @@ const MUITAS_FOTOS = "Muitos toques seguidos. Espere um minuto e tente de novo."
 /** O arquivo de cada foto (produto e versão), até 32 MB; passou, sai a usada há mais tempo. */
 const memoriaDasFotos = new MemoriaDeFotos();
 /** A versão da foto de cada produto (a visão loja_foto), guardada pelo mesmo tempo do cardápio (a leitura em andamento também). */
-let versoes: { em: number; dados: Promise<Map<number, VersaoDaFotoNaLoja>> } | null = null;
+const versoes = new MemoriaCurta<"todas", Map<number, VersaoDaFotoNaLoja>>();
 /** Os contadores das fotos (refeitos se o limite mudar, como nos testes). */
 let limitesDasFotos: { ip: number; todos: number; porIp: LimitePorMinuto; geral: LimitePorMinuto } | null = null;
 
 function esquecerFotos() {
   memoriaDasFotos.limpar();
-  versoes = null;
+  versoes.limpar();
   limitesDasFotos = null;
 }
 
@@ -213,20 +208,7 @@ function fotoPodeSeguir(req: Request): boolean {
   return limitesDasFotos.geral.permitir("todos");
 }
 
-function versoesDasFotos(): Promise<Map<number, VersaoDaFotoNaLoja>> {
-  const agora = Date.now();
-  if (versoes && agora - versoes.em < cacheMs()) return versoes.dados;
-  const dados = fotosDoCardapioOnline(obterBancoDasFotos());
-  if (cacheMs() > 0) {
-    const guardadas = { em: agora, dados };
-    versoes = guardadas;
-    // Leitura que falhou não fica guardada.
-    dados.catch(() => {
-      if (versoes === guardadas) versoes = null;
-    });
-  }
-  return dados;
-}
+const versoesDasFotos = () => versoes.ler("todas", () => fotosDoCardapioOnline(obterBancoDasFotos()));
 
 const fotoNaoEncontrada = () => json({ erro: "nao_encontrado", mensagem: FOTO_NAO_ENCONTRADA }, 404);
 
@@ -333,22 +315,8 @@ export async function pedir(req: Request): Promise<Response> {
   }
 }
 
-/** A fila da unidade, guardada por alguns segundos (`fresco`: lê agora e guarda). Leitura que falhou não fica guardada. */
-function cenarioGuardado(db: Banco) {
-  return (unidadeId: number, fresco: boolean): Promise<Cenario> => {
-    const agora = Date.now();
-    const g = cenarios.get(unidadeId);
-    if (!fresco && g && agora - g.em < cacheMs()) return g.dados;
-    const dados = lerCenario(db, unidadeId);
-    if (cacheMs() > 0) {
-      cenarios.set(unidadeId, { em: agora, dados });
-      dados.catch(() => {
-        if (cenarios.get(unidadeId)?.dados === dados) cenarios.delete(unidadeId);
-      });
-    }
-    return dados;
-  };
-}
+/** A fila da unidade, guardada por alguns segundos (`fresco`: lê agora e guarda). */
+const cenarioGuardado = (db: Banco) => (unidadeId: number, fresco: boolean) => cenarios.ler(unidadeId, () => lerCenario(db, unidadeId), fresco);
 
 /** A resposta de "não achei" é UMA só: código errado, de outro formato, vencido ou da conta apagada (decisão 0068). */
 export const PEDIDO_NAO_ENCONTRADO = LINK_NAO_ENCONTRADO;

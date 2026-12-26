@@ -24,6 +24,8 @@ import { sql, type Banco } from "@erp/banco";
 import { criarAviso } from "./avisos";
 import { ErroDeRegra } from "./erros";
 import { exigirEstacao } from "./estacao";
+import { aplicarNumeros, nomeDaMesa } from "./mesas";
+import { numerosGravados } from "./mesas-numeros";
 
 /** Primeira repetição 10 s depois da oferta; depois dobra, até 5 minutos entre uma e outra. */
 export const REPETIR_DEPOIS_S = 10;
@@ -152,7 +154,14 @@ async function oferecer(trx: Banco, ticketId: number, agora: string | null): Pro
   await sql`SELECT pg_notify(${CANAL_DAS_TELAS}, ${JSON.stringify({ unidadeId: linha.unidade_id, ticketId, tentativa: linha.tentativa })})`.execute(trx);
 }
 
-type Vencido = { id: number; unidade_id: number; repetir: boolean; alertar: boolean; rotulo: string; tipo: string };
+type PedidoDoTicket = { tipo_pedido: string; mesa: string | null };
+type Vencido = PedidoDoTicket & { id: number; unidade_id: number; pedido_id: number; repetir: boolean; alertar: boolean; tipo: string };
+
+/** O nome da mesa como na comanda e na produção (com o número escolhido pela casa), nunca o código guardado ("m7"). */
+async function rotulador(db: Banco, unidadeId: number): Promise<(p: PedidoDoTicket) => string> {
+  const mesas = new Map(aplicarNumeros(await numerosGravados(db, unidadeId)).map((m) => [m.codigo, nomeDaMesa(m)]));
+  return (p) => (p.tipo_pedido === "mesa" ? (mesas.get(p.mesa ?? "") ?? "Mesa") : p.tipo_pedido === "balcao" ? "Balcão" : "Retirada");
+}
 
 /**
  * Tickets recentes que nenhuma tela confirmou: repete os que já esperaram o intervalo e alerta os que
@@ -172,8 +181,7 @@ export async function repetirEAlertar(db: Banco, opcoes: { agora?: Date } = {}):
             (SELECT max(e.tentativa) FROM producao_ticket_envio e WHERE e.ticket_id = t.id) AS ofertas,
             (SELECT max(e.em) FROM producao_ticket_envio e WHERE e.ticket_id = t.id) AS ultima,
             EXISTS (SELECT 1 FROM producao_ticket_alerta a WHERE a.ticket_id = t.id) AS alertado,
-            CASE p.tipo WHEN 'mesa' THEN 'Mesa ' || p.mesa WHEN 'balcao' THEN 'Balcão' ELSE 'Retirada' END
-              || ' (pedido ' || p.id || ')' AS rotulo,
+            p.id AS pedido_id, p.tipo AS tipo_pedido, p.mesa,
             tp.nome AS tipo
           FROM producao_ticket t
           JOIN pedido_rodada ro ON ro.id = t.rodada_id
@@ -188,7 +196,7 @@ export async function repetirEAlertar(db: Banco, opcoes: { agora?: Date } = {}):
             (NOT alertado AND criado_em <= (SELECT t FROM agora) - make_interval(secs => ${ALERTAR_DEPOIS_S})) AS alertar
           FROM pendentes
         )
-        SELECT id, unidade_id, repetir, alertar, rotulo, tipo FROM marcados WHERE repetir OR alertar
+        SELECT id, unidade_id, repetir, alertar, pedido_id, tipo_pedido, mesa, tipo FROM marcados WHERE repetir OR alertar
         ORDER BY id LIMIT ${LOTE}`.execute(trx);
       let repetidos = 0;
       for (const p of r.rows)
@@ -227,7 +235,8 @@ async function alertaRecente(trx: Banco, unidadeId: number, agora: string | null
 }
 
 async function novoAlerta(trx: Banco, unidadeId: number, lista: Vencido[]): Promise<string> {
-  const nomes = lista.slice(0, 5).map((p) => `${p.rotulo}, ${p.tipo}`);
+  const rotulo = await rotulador(trx, unidadeId);
+  const nomes = lista.slice(0, 5).map((p) => `${rotulo(p)} (pedido ${p.pedido_id}), ${p.tipo}`);
   const resto = lista.length > 5 ? ` e mais ${lista.length - 5}` : "";
   return criarAviso(trx, {
     unidadeId,
@@ -289,17 +298,17 @@ export type TicketDaFila = {
  */
 export async function filaDaEstacao(db: Banco, token: string | null | undefined): Promise<TicketDaFila[]> {
   const e = await exigirEstacao(db, token);
-  const r = await sql<{
+  const rotulo = await rotulador(db, e.unidade_id);
+  const r = await sql<PedidoDoTicket & {
     id: number;
     pedido_id: number;
-    rotulo: string;
     tipo_producao_id: number;
     tipo_producao: string;
     criado_em: Date;
     itens: { produtoId: number; quantidade: number; descricao: string }[];
   }>`
     SELECT t.id, p.id AS pedido_id, t.tipo_producao_id, tp.nome AS tipo_producao, t.criado_em,
-      CASE p.tipo WHEN 'mesa' THEN 'Mesa ' || p.mesa WHEN 'balcao' THEN 'Balcão' ELSE 'Retirada' END AS rotulo,
+      p.tipo AS tipo_pedido, p.mesa,
       (SELECT coalesce(jsonb_agg(jsonb_build_object('produtoId', i.produto_id, 'quantidade', i.quantidade, 'descricao', i.descricao) ORDER BY i.id), '[]')
          FROM producao_ticket_item i WHERE i.ticket_id = t.id) AS itens
     FROM producao_ticket t
@@ -314,7 +323,7 @@ export async function filaDaEstacao(db: Banco, token: string | null | undefined)
   return r.rows.map((t) => ({
     id: t.id,
     pedidoId: t.pedido_id,
-    rotulo: t.rotulo,
+    rotulo: rotulo(t),
     tipoProducaoId: t.tipo_producao_id,
     tipoProducao: t.tipo_producao,
     criadoEm: t.criado_em,

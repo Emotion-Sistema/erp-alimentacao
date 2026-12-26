@@ -61,6 +61,11 @@ export class Fracao {
     const n = BigInt(m[2]! + casas) * (m[1] === "-" ? -1n : 1n);
     return new Fracao(n, 10n ** BigInt(casas.length));
   }
+  /** A fração exata gravada como texto: "numerador/denominador" (a `exata` da ficha) ou um decimal ("0,5"). */
+  static deTexto(texto: string): Fracao {
+    const m = /^(-?\d+)\/(\d+)$/.exec(texto);
+    return m ? new Fracao(BigInt(m[1]!), BigInt(m[2]!)) : Fracao.decimal(texto);
+  }
   mais(o: Fracao): Fracao {
     return new Fracao(this.n * o.d + o.n * this.d, this.d * o.d);
   }

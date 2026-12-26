@@ -40,7 +40,8 @@ export function GavetaDoPedido({ id, lido, aoFechar, aoTentarDeNovo }: { id: str
             <span className="cad-gaveta__titulo">{linha ? linha.rotulo : lido ? "Linha do tempo" : "Carregando o pedido…"}</span>
             {linha && (
               <span className="cad-gaveta__sub">
-                {NOME_DO_CANAL_DO_HISTORICO[linha.canal]}, aberto por {linha.abertoPor}
+                {NOME_DO_CANAL_DO_HISTORICO[linha.canal]}
+                {linha.senha ? `, senha ${linha.senha}` : ""}, aberto por {linha.abertoPor}
               </span>
             )}
           </span>
@@ -76,7 +77,8 @@ function LinhaDoPedido({ linha }: { linha: LinhaDoTempo }) {
   return (
     <>
       <p className="hist-pedido__resumo">
-        {NOME_DO_CANAL_DO_HISTORICO[linha.canal]}. Aberto por {linha.abertoPor} em {quando(linha.abertoEm, linha.fuso, true)}. Valor enviado:{" "}
+        {NOME_DO_CANAL_DO_HISTORICO[linha.canal]}
+        {linha.senha ? `, senha do dia ${linha.senha}` : ""}. Aberto por {linha.abertoPor} em {quando(linha.abertoEm, linha.fuso, true)}. Valor enviado:{" "}
         <span className="lp-numero">{textoDosCentavos(linha.totalCentavos)}</span>.{" "}
         <SeloDeSituacao situacao={SITUACAO_DO_PEDIDO[linha.situacao]}>{NOME_DA_SITUACAO_DO_HISTORICO[linha.situacao]}</SeloDeSituacao>
       </p>
