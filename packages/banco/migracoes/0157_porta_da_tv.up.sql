@@ -289,9 +289,11 @@ END $$;
 --    dela, no dia dela (o fuso da unidade, o mesmo dia da senha). Entram as senhas do dia de pedido para levar ou comer aqui
 --    (`pedido.tipo` balcão ou retirada; nunca a entrega da loja online), ainda não encerrado (pedido_fim) e ainda não
 --    entregue pela casa em todas as rodadas enviadas (a mesma regra das retiradas: "Entregue" da rodada, ou "Entregue" de
---    tudo, ou de cada área quando a rodada é retirada em partes). A situação vem da cozinha, pelo último toque que vale de
---    cada item que passa pela produção e que ainda vale (não tirado do pedido): todos prontos (ou enviados), "pronto", com
---    a hora do último desses toques; senão, "preparando". Pedido sem nada que passe pela cozinha fica pronto desde a senha.
+--    tudo, ou de cada área quando a rodada é retirada em partes). A situação vem da produção, pelo último toque que vale de
+--    cada item que passa por ela, que ainda vale (não tirado do pedido) e cuja rodada ainda não foi entregue: todos prontos
+--    para o cliente, "pronto", com a hora do último desses toques; senão, "preparando". Pronto para o cliente é a regra de
+--    areasDasRodadas (retiradas.ts): na cafeteria, "pronto" ou "enviado"; na cozinha, "enviado" ("subiu" pelo Elevador) ou,
+--    na unidade sem Elevador, também "pronto". Pedido sem nada pendente na produção fica pronto desde a senha.
 --    O "pronto" sai depois de 5 minutos (MINUTOS_NO_PRONTO do painel; decisão do responsável de 25/12/2026). Tetos contra
 --    resposta enorme num dia anormal: as 150 senhas mais antigas em preparo e as 50 prontas mais recentes. A ordem: em
 --    preparo pela hora da senha (a mais antiga primeiro); prontas pela hora em que ficaram prontas (a mais recente primeiro).
@@ -302,6 +304,7 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, p
 DECLARE
   v_unidade integer;
   v_dia date;
+  v_elevador boolean;
 BEGIN
   IF p_token_resumo IS NOT NULL AND p_token_resumo ~ '^[0-9a-f]{64}$' THEN
     SELECT t.unidade_id, (now() AT TIME ZONE u.fuso_horario)::date INTO v_unidade, v_dia
@@ -311,6 +314,12 @@ BEGIN
   IF v_unidade IS NULL THEN
     RAISE EXCEPTION 'TV não pareada ou revogada.' USING ERRCODE = 'insufficient_privilege';
   END IF;
+  -- O Elevador (a regra de areasDasRodadas, retiradas.ts): com uma estação da unidade, não revogada, na tela "elevador", a
+  -- comida da cozinha só está pronta para o cliente quando sobe ("enviado"); o "pronto" na chapa ainda não chegou ao balcão.
+  v_elevador := EXISTS (
+    SELECT 1 FROM estacao e
+    JOIN LATERAL (SELECT x.tela FROM estacao_tela x WHERE x.estacao_id = e.id ORDER BY x.id DESC LIMIT 1) t ON true
+    WHERE e.unidade_id = v_unidade AND e.revogada_em IS NULL AND t.tela = 'elevador');
   RETURN QUERY
   WITH s AS (
     SELECT s.pedido_id, s.numero, s.em, p.tipo, o.pedido_id IS NOT NULL AS online, o.ponto_de_venda
@@ -324,7 +333,7 @@ BEGIN
   ),
   -- Cada rodada enviada do pedido e se a casa já a entregou (a regra de entregasDasRodadas, retiradas.ts).
   rodada AS (
-    SELECT s.pedido_id,
+    SELECT s.pedido_id, ro.id AS rodada_id,
       EXISTS (SELECT 1 FROM pedido_rodada_entregue pe WHERE pe.rodada_id = ro.id)
       OR (EXISTS (SELECT 1 FROM producao_ticket t JOIN producao_ticket_item i ON i.ticket_id = t.id JOIN pedido_item pi ON pi.id = i.pedido_item_id
                   WHERE t.rodada_id = ro.id
@@ -341,12 +350,17 @@ BEGIN
                                        WHERE rt.rodada_id = ro.id AND rt.parte = tp.area))))) AS entregue
     FROM s JOIN pedido_rodada ro ON ro.pedido_id = s.pedido_id AND ro.estado = 'enviada'
   ),
-  -- Cada item da produção que ainda vale e o último toque dele que vale (não é "desfeito" nem foi desfeito); sem toque, "novo".
+  -- Cada item da produção que ainda vale, das rodadas que a casa ainda não entregou (a rodada entregue não segura a
+  -- situação), e se ele já está pronto para o cliente pelo último toque que vale (não é "desfeito" nem foi desfeito; sem
+  -- toque, não está): na cafeteria, "pronto" ou "enviado"; na cozinha, "enviado", ou "pronto" quando a unidade não tem
+  -- Elevador (a mesma conta de areasDasRodadas).
   item AS (
-    SELECT s.pedido_id, coalesce(v.situacao, 'novo') AS situacao, v.em
-    FROM s
-    JOIN pedido_rodada ro ON ro.pedido_id = s.pedido_id AND ro.estado = 'enviada'
-    JOIN producao_ticket t ON t.rodada_id = ro.id
+    SELECT r.pedido_id, v.em,
+      coalesce(CASE WHEN tp.area = 'cozinha' THEN v.situacao = 'enviado' OR (v.situacao = 'pronto' AND NOT v_elevador)
+                    ELSE v.situacao IN ('pronto', 'enviado') END, false) AS pronta
+    FROM rodada r
+    JOIN producao_ticket t ON t.rodada_id = r.rodada_id
+    JOIN tipo_producao tp ON tp.id = t.tipo_producao_id
     JOIN producao_ticket_item i ON i.ticket_id = t.id
     JOIN pedido_item pi ON pi.id = i.pedido_item_id
     LEFT JOIN LATERAL (
@@ -354,7 +368,8 @@ BEGIN
       WHERE x.ticket_item_id = i.id AND x.situacao <> 'desfeito'
         AND NOT EXISTS (SELECT 1 FROM producao_item_evento d WHERE d.desfaz = x.id)
       ORDER BY x.id DESC LIMIT 1) v ON true
-    WHERE coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = pi.id), 0) < pi.quantidade
+    WHERE NOT r.entregue
+      AND coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = pi.id), 0) < pi.quantidade
   ),
   fila AS (
     SELECT s.numero, s.em,
@@ -364,7 +379,7 @@ BEGIN
       CASE WHEN NOT s.online THEN 'balcao' WHEN s.ponto_de_venda = 'totem' THEN 'totem' ELSE 'app' END AS origem
     FROM s
     CROSS JOIN LATERAL (
-      SELECT coalesce(bool_and(i.situacao IN ('pronto', 'enviado')), true) AS prontos, max(i.em) AS ultimo
+      SELECT coalesce(bool_and(i.pronta), true) AS prontos, max(i.em) AS ultimo
       FROM item i WHERE i.pedido_id = s.pedido_id) p
     WHERE NOT coalesce((SELECT bool_and(r.entregue) FROM rodada r WHERE r.pedido_id = s.pedido_id), false)
   )

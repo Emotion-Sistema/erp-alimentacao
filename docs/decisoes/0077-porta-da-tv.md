@@ -60,10 +60,16 @@ Este PR cria só a **porta segura**. Ligar a tela à fonte real é o PR 5a.
   ainda não encerrado (`pedido_fim`) e ainda não entregue pela casa em todas as rodadas enviadas (a mesma regra das
   retiradas, `entregasDasRodadas`: o "Entregue" da rodada, o "Entregue" de tudo, ou de cada área quando a rodada é retirada
   em partes). A entrega da loja online nunca entra (ela nem tem senha; a função confere mesmo assim).
-- **A situação vem da cozinha:** o último toque que vale (não é "desfeito" nem foi desfeito) de cada item que passa pela
-  produção e que ainda vale (não tirado do pedido). Todos prontos ou enviados: `pronto`, com a hora do último desses
-  toques; senão, `preparando` (recebido, na fila e em preparo, tudo no Preparando). Pedido sem nada que passe pela cozinha
-  fica pronto desde a senha (H2).
+- **A situação vem da produção:** o último toque que vale (não é "desfeito" nem foi desfeito) de cada item que passa pela
+  produção, que ainda vale (não tirado do pedido) e cuja rodada a casa ainda não entregou (a rodada entregue não segura a
+  situação; revisão do PR 4, L2). Cada item está pronto **para o cliente** pela mesma regra das retiradas
+  (`areasDasRodadas`, `retiradas.ts`): na cafeteria, "pronto" ou "enviado"; na cozinha, "enviado" (a comida subiu) ou, só
+  na unidade **sem Elevador** (nenhuma estação valendo na tela "elevador"), também "pronto". Com o Elevador, o "pronto" na
+  chapa ainda não chegou ao balcão (revisão do PR 4, B1). Todos prontos: `pronto`, com a hora do último desses toques (com o
+  Elevador, a da subida); senão, `preparando` (recebido, na fila e em preparo, tudo no Preparando). Pedido sem nada pendente
+  na produção fica pronto desde a senha (H2).
+- **Paridade:** as duas regras repetidas no banco (as entregas e o pronto de cada área) têm um teste que compara, pedido a
+  pedido, a fila com `entregasDosPedidos` e `areasDasRodadas`, com e sem Elevador: se uma mudar sem a outra, o teste falha.
 - **5 minutos no Pronto:** a função não devolve o pronto há mais de 5 minutos, pelo relógio do banco
   (`MINUTOS_DA_SENHA_NO_PRONTO`, igual ao `MINUTOS_NO_PRONTO` da tela).
 - **Ordem:** Preparando pela hora da senha (a mais antiga primeiro); Pronto pela hora do pronto (a mais recente primeiro).
@@ -123,7 +129,9 @@ Este PR cria só a **porta segura**. Ligar a tela à fonte real é o PR 5a.
   por pessoa; cada cargo da matriz; o gestor de outra unidade; a TV de outra unidade; a TV revogada (também no meio do
   caminho); o token inventado (com o teto da auditoria); o token do totem que não abre a TV e o da TV que não abre o totem;
   os papéis; a forma da função (cinco colunas, SECURITY DEFINER, caminho fixo, STABLE).
-- `packages/dominio/testes/painel-fila.teste.ts` (banco só do arquivo): quem entra e quem sai, a situação pela cozinha (toque
+- `packages/dominio/testes/painel-fila.teste.ts` (banco só do arquivo): o Elevador (o "pronto" da chapa fica no Preparando;
+  o "enviado" vai para o Pronto), a rodada entregue que não segura, a paridade com o TypeScript, o nome na TV marcado que
+  não sai, quem entra e quem sai, a situação pela cozinha (toque
   desfeito, item tirado do pedido, um item ainda na fila), a hora do pronto, os 5 minutos, a ordem, o modo e a origem
   (balcão, totem, app; a entrega fora), só a unidade e o dia da TV, e a resposta sem nome, itens, valores, mesa ou número de
   pedido.

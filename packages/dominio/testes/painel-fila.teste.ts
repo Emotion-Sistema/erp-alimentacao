@@ -13,9 +13,11 @@ import { criarBanco, sql, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS, permissoesDoTotem } from "../../banco/src/papeis-regras";
 import {
   abrirPedido,
+  areasDasRodadas,
   cadastrarEstacao,
   cadastrarTotem,
   cadastrarTv,
+  entregasDosPedidos,
   enviarRodada,
   filaDaTv,
   lancarItem,
@@ -37,6 +39,7 @@ let gerente: Ator;
 let atendente: Ator;
 let cozinheira: number;
 let estacao: number;
+let estacaoDoElevador: number;
 let chapa: number;
 let cafe: number;
 let token: string;
@@ -65,6 +68,7 @@ beforeAll(async () => {
   atendente = await atorDoCargo(db, "atendente");
   cozinheira = (await atorDoCargo(db, "cozinheira")).usuarioId;
   estacao = (await cadastrarEstacao(db, gerente, { nome: `Chapa da TV ${s}` })).id;
+  estacaoDoElevador = (await cadastrarEstacao(db, gerente, { nome: `Elevador da TV ${s}` })).id;
   const cat = (await salvarCategoria(db, gerente, { nome: `TV ${s}` })).id;
   const tipoChapa = (await salvarTipoDeProducao(db, gerente, { nome: `Chapa TV ${s}`, area: "cozinha" })).id;
   const tipoCafe = (await salvarTipoDeProducao(db, gerente, { nome: `Café TV ${s}`, area: "cafeteria" })).id;
@@ -82,8 +86,8 @@ afterAll(async () => {
 });
 
 /** Um pedido enviado à cozinha, com a senha do dia (pela regra do banco, uma por pedido; o dono do banco a pede aqui). */
-async function pedido(produtos: number[], tipo: "balcao" | "retirada" = "balcao", nome = "Ana Cliente Fictícia"): Promise<Pedido> {
-  const { pedidoId } = await abrirPedido(db, atendente, { tipo, nome });
+async function pedido(produtos: number[], tipo: "balcao" | "retirada" = "balcao", nome = "Ana Cliente Fictícia", opcoes: { nomeNaTv?: boolean } = {}): Promise<Pedido> {
+  const { pedidoId } = await abrirPedido(db, atendente, { tipo, nome, ...(opcoes.nomeNaTv ? { nomeNaTv: true } : {}) });
   let rodadaId = 0;
   for (const produtoId of produtos) rodadaId = (await lancarItem(db, atendente, { pedidoId, produtoId, quantidade: 1 })).rodadaId;
   await enviarRodada(db, atendente, { pedidoId, rodadaId });
@@ -93,6 +97,46 @@ async function pedido(produtos: number[], tipo: "balcao" | "retirada" = "balcao"
   ).rows.map((x) => x.id);
   return { pedidoId, rodadaId, itens, senha: textoDaSenha(numero) };
 }
+
+/** Mais uma rodada do mesmo pedido, enviada à cozinha (a senha continua a da primeira). */
+async function outraRodada(p: Pedido, produtos: number[]): Promise<{ rodadaId: number; itens: number[] }> {
+  let rodadaId = 0;
+  for (const produtoId of produtos) rodadaId = (await lancarItem(db, atendente, { pedidoId: p.pedidoId, produtoId, quantidade: 1 })).rodadaId;
+  expect(rodadaId).not.toBe(p.rodadaId);
+  await enviarRodada(db, atendente, { pedidoId: p.pedidoId, rodadaId });
+  const itens = (
+    await sql<{ id: number }>`SELECT i.id::int AS id FROM producao_ticket_item i JOIN producao_ticket t ON t.id = i.ticket_id WHERE t.rodada_id = ${rodadaId} ORDER BY i.pedido_item_id`.execute(db)
+  ).rows.map((x) => x.id);
+  return { rodadaId, itens };
+}
+
+/** Como dono do banco e sem os gatilhos (só no teste): grava o que a comanda e as retiradas gravariam. */
+async function semGatilhos(fn: (trx: Banco) => Promise<unknown>) {
+  await db.transaction().execute(async (trx) => {
+    await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+    await fn(trx);
+  });
+}
+/** A rodada é retirada em partes (cozinha e cafeteria separadas). */
+const emPartes = (rodadaId: number) =>
+  semGatilhos((trx) => sql`INSERT INTO pedido_rodada_receber (rodada_id, modo, por) VALUES (${rodadaId}, 'partes', ${atendente.usuarioId})`.execute(trx));
+/** O atendente entregou a parte (tudo, cozinha ou cafeteria) da rodada ao cliente. */
+const retiradaEntregue = (p: Pedido, rodadaId: number, parte: "tudo" | "cozinha" | "cafeteria") =>
+  semGatilhos(async (trx) => {
+    const id = (
+      await sql<{ id: number }>`INSERT INTO retirada (rodada_id, pedido_id, unidade_id, parte, locais, para_usuario)
+        VALUES (${rodadaId}, ${p.pedidoId}, ${gerente.unidadeId}, ${parte}, ARRAY[${parte === "cafeteria" ? "cafeteria" : "cozinha"}]::text[], ${atendente.usuarioId}) RETURNING id`.execute(trx)
+    ).rows[0]!.id;
+    await sql`INSERT INTO retirada_evento (retirada_id, tipo, por) VALUES (${id}, 'entregue', ${atendente.usuarioId})`.execute(trx);
+  });
+/** O item foi tirado do pedido por inteiro. */
+const tirarDoPedido = (item: number) =>
+  semGatilhos(async (trx) => {
+    const pi = (await sql<{ id: number }>`SELECT pedido_item_id AS id FROM producao_ticket_item WHERE id = ${item}`.execute(trx)).rows[0]!.id;
+    await sql`INSERT INTO pedido_item_cancelamento (pedido_item_id, quantidade, material_serve, motivo, chave, por) VALUES (${pi}, 1, false, 'Cliente desistiu', ${`tv-${randomUUID()}`}, ${gerente.usuarioId})`.execute(trx);
+  });
+/** Liga ou desliga o Elevador da unidade: a estação do Elevador passa para a tela "elevador" ou volta para "tudo". */
+const elevador = (ligado: boolean) => sql`INSERT INTO estacao_tela (estacao_id, tela, por) VALUES (${estacaoDoElevador}, ${ligado ? "elevador" : "tudo"}, ${gerente.usuarioId})`.execute(db);
 
 /** Um toque da cozinha `haS` segundos atrás (e, se pedido, o desfazer dele logo depois). */
 async function tocar(item: number, situacao: "fila" | "preparo" | "pronto" | "enviado", haS = 0, desfeito = false) {
@@ -225,8 +269,10 @@ describe("a fila da TV (painel_fila)", () => {
     expect((await sql`SELECT * FROM painel_fila(${"a".repeat(64)})`.execute(tvDb)).rows).toEqual([]);
   });
 
-  it("a resposta: só senha, hora do pronto, modo e origem; nada de nome, itens, valores, mesa ou número de pedido", async () => {
-    const p = await pedido([chapa, cafe], "balcao", "Zuleica Fictícia Teste");
+  it("a resposta: só senha, hora do pronto, modo e origem; nada de nome (nem com o nome na TV marcado), itens, valores, mesa ou número de pedido", async () => {
+    // O PR 3 (0156): o cliente escolheu o nome na TV. A porta da TV continua sem devolver nome (entra num PR próprio).
+    const p = await pedido([chapa, cafe], "balcao", "Zuleica Fictícia Teste", { nomeNaTv: true });
+    expect((await sql<{ nome_na_tv: boolean; nome: string }>`SELECT nome_na_tv, nome FROM pedido WHERE id = ${p.pedidoId}`.execute(db)).rows[0]).toEqual({ nome_na_tv: true, nome: "Zuleica Fictícia Teste" });
     await tocar(p.itens[0]!, "pronto", 5);
     await tocar(p.itens[1]!, "pronto", 3);
     const f = await filaDaTv(tvDb, token);
@@ -243,5 +289,132 @@ describe("a fila da TV (painel_fila)", () => {
     const linhas = (await sql<Record<string, unknown>>`SELECT * FROM painel_fila(${(await import("../src/sessao")).hashToken(token)})`.execute(tvDb)).rows;
     expect(linhas.length).toBeGreaterThan(0);
     for (const l of linhas) expect(Object.keys(l).sort()).toEqual(["modo", "origem", "pronto_em", "senha", "situacao"]);
+  });
+
+  it("com o Elevador, a cozinha só fica pronta quando sobe (\"enviado\"); sem ele, o \"pronto\" da chapa já vale", async () => {
+    const naChapa = await pedido([chapa]);
+    await tocar(naChapa.itens[0]!, "pronto", 40);
+    const subiu = await pedido([chapa]);
+    await tocar(subiu.itens[0]!, "pronto", 50);
+    await tocar(subiu.itens[0]!, "enviado", 20);
+    const cafeteria = await pedido([cafe]);
+    await tocar(cafeteria.itens[0]!, "pronto", 10);
+    let f = await filaDaTv(tvDb, token);
+    expect([naFila(f, naChapa.senha), naFila(f, subiu.senha), naFila(f, cafeteria.senha)]).toEqual(["pronto", "pronto", "pronto"]);
+    await elevador(true);
+    try {
+      f = await filaDaTv(tvDb, token);
+      expect(naFila(f, naChapa.senha)).toBe("preparando");
+      expect(naFila(f, subiu.senha)).toBe("pronto");
+      // A cafeteria não passa pelo Elevador.
+      expect(naFila(f, cafeteria.senha)).toBe("pronto");
+      // A hora do pronto, com o Elevador, é a da subida (há 20 s), não a da chapa (há 50 s).
+      const ha = (new Date(f.lidoEm).getTime() - new Date(cartao(f, subiu.senha)!.prontoEm!).getTime()) / 1000;
+      expect(ha).toBeGreaterThanOrEqual(19);
+      expect(ha).toBeLessThan(30);
+      await tocar(naChapa.itens[0]!, "enviado", 0);
+      expect(naFila(await filaDaTv(tvDb, token), naChapa.senha)).toBe("pronto");
+    } finally {
+      await elevador(false);
+    }
+  });
+
+  it("a rodada já entregue não segura a situação: rodada 1 entregue sem toque e rodada 2 pronta dão \"pronto\"", async () => {
+    const p = await pedido([chapa]);
+    await sql`INSERT INTO pedido_rodada_entregue (rodada_id, por) VALUES (${p.rodadaId}, ${atendente.usuarioId})`.execute(db);
+    const r2 = await outraRodada(p, [chapa]);
+    expect(naFila(await filaDaTv(tvDb, token), p.senha)).toBe("preparando");
+    await tocar(r2.itens[0]!, "pronto", 5);
+    expect(naFila(await filaDaTv(tvDb, token), p.senha)).toBe("pronto");
+    // Entregue também a segunda: sai da TV.
+    await sql`INSERT INTO pedido_rodada_entregue (rodada_id, por) VALUES (${r2.rodadaId}, ${atendente.usuarioId})`.execute(db);
+    expect(naFila(await filaDaTv(tvDb, token), p.senha)).toBeNull();
+  });
+
+  /**
+   * Paridade com o TypeScript: a fila repete no banco duas regras que moram no domínio, as entregas das rodadas
+   * (`entregasDosPedidos`) e o que está pronto em cada área (`areasDasRodadas`, com e sem Elevador). Pedido a pedido: está
+   * na fila se alguma rodada ainda não foi entregue; está "pronto" se todas as áreas dessas rodadas estão prontas. Se uma das
+   * duas regras mudar sem a outra, este teste falha.
+   */
+  it("paridade com entregasDosPedidos e areasDasRodadas, pedido a pedido, com e sem Elevador", { timeout: 60_000 }, async () => {
+    const todos: Pedido[] = [];
+    const novo = async (produtos: number[]) => {
+      const p = await pedido(produtos);
+      todos.push(p);
+      return p;
+    };
+    // Situação.
+    await tocar((await novo([chapa])).itens[0]!, "pronto", 30);
+    await tocar((await novo([chapa])).itens[0]!, "enviado", 30);
+    await tocar((await novo([cafe])).itens[0]!, "pronto", 30);
+    const doisProntos = await novo([chapa, cafe]);
+    await tocar(doisProntos.itens[0]!, "pronto", 30);
+    await tocar(doisProntos.itens[1]!, "pronto", 30);
+    const umNaFila = await novo([chapa, cafe]);
+    await tocar(umNaFila.itens[0]!, "enviado", 30);
+    await tocar(umNaFila.itens[1]!, "fila", 30);
+    await novo([chapa]);
+    const desfeito = await novo([chapa]);
+    await tocar(desfeito.itens[0]!, "enviado", 30, true);
+    // Retirada "tudo" entregue (junto).
+    const tudo = await novo([chapa, cafe]);
+    await tocar(tudo.itens[0]!, "enviado", 30);
+    await tocar(tudo.itens[1]!, "pronto", 30);
+    await retiradaEntregue(tudo, tudo.rodadaId, "tudo");
+    // Em partes: as duas áreas entregues; só a cozinha entregue; a cafeteria tirada do pedido e a cozinha entregue.
+    const partes = await novo([chapa, cafe]);
+    await emPartes(partes.rodadaId);
+    await retiradaEntregue(partes, partes.rodadaId, "cozinha");
+    await retiradaEntregue(partes, partes.rodadaId, "cafeteria");
+    const metade = await novo([chapa, cafe]);
+    await emPartes(metade.rodadaId);
+    await tocar(metade.itens[0]!, "enviado", 30);
+    await retiradaEntregue(metade, metade.rodadaId, "cozinha");
+    const metadePronta = await novo([chapa, cafe]);
+    await emPartes(metadePronta.rodadaId);
+    await tocar(metadePronta.itens[0]!, "pronto", 30);
+    await tocar(metadePronta.itens[1]!, "pronto", 30);
+    await retiradaEntregue(metadePronta, metadePronta.rodadaId, "cafeteria");
+    const semCafe = await novo([chapa, cafe]);
+    await emPartes(semCafe.rodadaId);
+    await tirarDoPedido(semCafe.itens[1]!);
+    await retiradaEntregue(semCafe, semCafe.rodadaId, "cozinha");
+    // "Tudo" marcado numa rodada em partes também vale; e a área tirada inteira não conta.
+    const tudoEmPartes = await novo([chapa]);
+    await emPartes(tudoEmPartes.rodadaId);
+    await retiradaEntregue(tudoEmPartes, tudoEmPartes.rodadaId, "tudo");
+    const soCafeTirado = await novo([chapa, cafe]);
+    await tocar(soCafeTirado.itens[0]!, "pronto", 30);
+    await tirarDoPedido(soCafeTirado.itens[1]!);
+    // Duas rodadas: a primeira entregue pela comanda, a segunda pronta.
+    const duas = await novo([chapa]);
+    await sql`INSERT INTO pedido_rodada_entregue (rodada_id, por) VALUES (${duas.rodadaId}, ${atendente.usuarioId})`.execute(db);
+    await tocar((await outraRodada(duas, [chapa])).itens[0]!, "pronto", 30);
+
+    const conferir = async (rotulo: string) => {
+      const f = await filaDaTv(tvDb, token);
+      const ids = todos.map((p) => p.pedidoId);
+      const entregas = await entregasDosPedidos(db, ids);
+      const areas = await areasDasRodadas(db, { pedidoIds: ids, comRetirada: true });
+      const esperados: (string | null)[] = [];
+      for (const p of todos) {
+        const abertas = [...(entregas.get(p.pedidoId) ?? new Map()).entries()].filter(([, e]) => !e.entregue).map(([id]) => id);
+        const esperado = abertas.length === 0 ? null : areas.filter((a) => abertas.includes(a.rodada_id)).every((a) => a.pronta) ? "pronto" : "preparando";
+        esperados.push(esperado);
+        expect(naFila(f, p.senha), `${rotulo}: pedido ${p.pedidoId}`).toBe(esperado);
+      }
+      return esperados;
+    };
+    const sem = await conferir("sem Elevador");
+    // O teste exercita os três resultados.
+    expect(new Set(sem)).toEqual(new Set([null, "pronto", "preparando"]));
+    await elevador(true);
+    try {
+      const com = await conferir("com Elevador");
+      expect(com).not.toEqual(sem);
+    } finally {
+      await elevador(false);
+    }
   });
 });
