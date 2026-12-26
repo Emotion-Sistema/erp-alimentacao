@@ -61,6 +61,9 @@ const todos: number[] = [];
 /** O pedido pago e entregue que ficou aberto: o painel novo o fecha (como o de antes). */
 let pagoEntregueAberto = 0;
 let convenioEmpresa: { id: number; pessoaId: number };
+/** O pedido dividido duas vezes e o que pediu a conta duas vezes (o "último de cada pedido" no lote). */
+let dividida2x = 0;
+let pedida2x = 0;
 let convenioPessoa: { id: number; pessoaId: number };
 const CRACHA_EMPRESA = `EMP${s}`.toUpperCase();
 const CRACHA_PESSOA = `PES${s}`.toUpperCase();
@@ -299,6 +302,26 @@ async function montarOsPedidos() {
   const divRevisar = await pedido([[1, 2], [2, 1]]);
   await dividirConta(db, caixa, { pedidoId: divRevisar.pedidoId, regras: [{ itemId: divRevisar.itemIds[0]!, modo: "valor", pagadores: ["Ana", "Beto"], pesos: [2000, 1000] }], chave: ch() });
   await cancelar(divRevisar.pedidoId, divRevisar.itemIds[0]!);
+  // Dividida duas vezes: vale a última divisão (com pagamento da primeira, que continua cabendo).
+  const divDuas = await pedido([[0, 1], [1, 2]]);
+  await dividirConta(db, caixa, { pedidoId: divDuas.pedidoId, regras: [{ itemId: null, modo: "iguais", pagadores: ["Ana", "Beto"], pesos: null }], chave: ch() });
+  await pagar(divDuas.pedidoId, "pix", 500, { pagador: "Ana" });
+  await dividirConta(db, caixa, {
+    pedidoId: divDuas.pedidoId,
+    regras: [
+      { itemId: divDuas.itemIds[0]!, modo: "valor", pagadores: ["Ana", "Caio"], pesos: [1000, 1990] },
+      { itemId: null, modo: "iguais", pagadores: ["Ana", "Beto", "Caio"], pesos: null },
+    ],
+    chave: ch(),
+  });
+  dividida2x = divDuas.pedidoId;
+  // Pediu a conta duas vezes (com mais uma rodada enviada entre as duas): vale a última hora.
+  const pedidaDuas = await pedido([[2, 1]], { tipo: "retirada" });
+  await pedirConta(db, atendente, { pedidoId: pedidaDuas.pedidoId });
+  await new Promise((r) => setTimeout(r, 20));
+  await maisUmaRodada(pedidaDuas.pedidoId, [[5, 1]]);
+  await pedirConta(db, atendente, { pedidoId: pedidaDuas.pedidoId });
+  pedida2x = pedidaDuas.pedidoId;
   // Clube na mesa: 10% nos itens do membro, com teto, item do membro cancelado em parte, com divisão.
   const clube = await pedido([[3, 1], [4, 1], [2, 1]], { tipo: "mesa", mesa: "m5", servico: 10 });
   await clubeNaMesa([{ itemId: clube.itemIds[0]!, pb: 1000, quantidade: 1 }, { itemId: clube.itemIds[1]!, pb: 1000, quantidade: 1 }]);
@@ -459,6 +482,48 @@ describe("todas as contas de uma vez = a conta de cada pedido (G4)", () => {
     const comNome = [...(await calcularContas(db, todos)).values()].filter((c) => c.desconto?.tipo === "convenio" && c.desconto.convenio.quemPaga === "pessoa");
     expect(comNome.length).toBeGreaterThanOrEqual(2);
     for (const c of comNome) expect(c.desconto?.tipo === "convenio" && c.desconto.convenio.pessoa).toBe(`Pessoa lote ${s} pessoa`);
+  });
+
+  it("dividido duas vezes e conta pedida duas vezes: vale a última, no lote também", async () => {
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_divisao WHERE pedido_id = ${dividida2x}`.execute(db)).rows[0]!.n).toBe(2);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_conta_pedida WHERE pedido_id = ${pedida2x}`.execute(db)).rows[0]!.n).toBe(2);
+    const lote = await calcularContas(db, [dividida2x, pedida2x]);
+    const div = lote.get(dividida2x)!;
+    expect(div.divisao).toHaveLength(2);
+    expect(div.pagadores.map((p) => p.pagador)).toStrictEqual(["Ana", "Caio", "Beto"]);
+    const ultima = (await sql<{ em: Date }>`SELECT em FROM pedido_conta_pedida WHERE pedido_id = ${pedida2x} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.em;
+    expect(lote.get(pedida2x)!.contaPedidaEm).toBe(ultima.toISOString());
+    expect(div).toStrictEqual(await calcularConta(db, dividida2x));
+    expect(lote.get(pedida2x)).toStrictEqual(await calcularConta(db, pedida2x));
+  });
+
+  it("numa foto só do banco: um pagamento gravado no meio da leitura do lote não aparece pela metade", async () => {
+    const { pedidoId } = await pedido([[0, 1], [1, 1]]);
+    const antes = await calcularConta(db, pedidoId);
+    // Logo depois da 1ª consulta do lote, outra conexão recebe um pagamento (e a conta fica com outro saldo).
+    let gravou = false;
+    const espiao = db.withPlugin({
+      transformQuery: (a) => a.node,
+      transformResult: async (a) => {
+        if (!gravou) {
+          gravou = true;
+          await pagar(pedidoId, "pix", 1000);
+        }
+        return a.result;
+      },
+    });
+    const lote = (await calcularContas(espiao, [pedidoId])).get(pedidoId)!;
+    expect(gravou).toBe(true);
+    // O lote viu o momento de antes do pagamento, inteiro (sem o pagamento em nenhuma das consultas).
+    expect(lote).toStrictEqual(antes);
+    expect((await calcularConta(db, pedidoId)).saldoCentavos).toBe(antes.saldoCentavos - 1000);
+  });
+
+  it("dentro de uma transação de quem chama, o lote lê nela (e dá o mesmo)", async () => {
+    const ids = todos.slice(0, 10);
+    const fora = await calcularContas(db, ids);
+    const dentro = await db.transaction().execute((trx) => calcularContas(trx, ids));
+    expect(dentro).toStrictEqual(fora);
   });
 
   it("sem pedidos, nenhuma consulta ao banco", async () => {

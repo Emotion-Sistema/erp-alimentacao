@@ -605,7 +605,17 @@ export async function verConta(db: Banco, ator: Ator | null, dados: unknown): Pr
  * gestão). Pedido que não existe fica fora do resultado. O teste caixa-painel-lote confere contra `calcularConta`.
  */
 export async function calcularContas(db: Banco, pedidoIds: readonly number[]): Promise<Map<number, ContaNoCaixa>> {
-  return (await contasEmLote(db, pedidoIds)).contas;
+  if (pedidoIds.length === 0) return new Map();
+  return numaFotoSo(db, async (foto) => (await contasEmLote(foto, pedidoIds)).contas);
+}
+
+/**
+ * Lê tudo numa foto só do banco (REPEATABLE READ, só leitura): as ~16 consultas do lote veem o mesmo momento, e um
+ * pagamento gravado no meio não aparece numa consulta e falta na outra. Dentro de uma transação de quem chama, usa a dela.
+ */
+function numaFotoSo<T>(db: Banco, fn: (foto: Banco) => Promise<T>): Promise<T> {
+  if (db.isTransaction) return fn(db);
+  return db.transaction().setIsolationLevel("repeatable read").setAccessMode("read only").execute(fn);
 }
 
 /** Agrupa as linhas lidas pelo pedido, na ordem em que vieram. */
@@ -750,24 +760,31 @@ async function contasEmLote(db: Banco, pedidoIds: readonly number[]): Promise<{ 
 /**
  * Painel de contas do caixa (RC-13 §2): pedidos abertos da loja com a situação. Os que esperam
  * pagamento há mais tempo vêm primeiro; depois os em atendimento.
- * As contas vêm todas de uma vez (`contasEmLote`, G4): umas 16 consultas, com 1 ou com 300 contas abertas.
+ * As contas vêm todas de uma vez (`contasEmLote`, G4): umas 16 consultas, com 1 ou com 300 contas abertas, numa foto só do
+ * banco (REPEATABLE READ, só leitura).
  */
 export async function painelDeContas(db: Banco, ator: Ator | null): Promise<ContaNoPainel[]> {
   const quem = await daUnidade(db, ator, "caixa.operar");
-  const abertos = (
-    await sql<{ id: number; tipo: "mesa" | "balcao" | "retirada"; aberto_em: Date }>`
-      SELECT p.id, p.tipo, p.aberto_em FROM pedido p
-      WHERE p.unidade_id = ${quem.unidadeId} AND p.canal = 'loja'
-        AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)
-        AND EXISTS (SELECT 1 FROM pedido_rodada r WHERE r.pedido_id = p.id AND r.estado = 'enviada')
-        -- O pedido do totem (canal loja, decisão 0066) é pago antes, pelo provedor: o caixa não o recebe, como o online.
-        AND NOT EXISTS (SELECT 1 FROM loja_pedido o WHERE o.pedido_id = p.id)
-      ORDER BY p.id LIMIT 300`.execute(db)
-  ).rows;
-  const lote = await contasEmLote(
-    db,
-    abertos.map((a) => a.id),
-  );
+  // Os pedidos abertos e as contas deles na mesma foto do banco; o fechamento (abaixo) fica fora, na transação dele.
+  const { abertos, lote } = await numaFotoSo(db, async (foto) => {
+    const abertos = (
+      await sql<{ id: number; tipo: "mesa" | "balcao" | "retirada"; aberto_em: Date }>`
+        SELECT p.id, p.tipo, p.aberto_em FROM pedido p
+        WHERE p.unidade_id = ${quem.unidadeId} AND p.canal = 'loja'
+          AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)
+          AND EXISTS (SELECT 1 FROM pedido_rodada r WHERE r.pedido_id = p.id AND r.estado = 'enviada')
+          -- O pedido do totem (canal loja, decisão 0066) é pago antes, pelo provedor: o caixa não o recebe, como o online.
+          AND NOT EXISTS (SELECT 1 FROM loja_pedido o WHERE o.pedido_id = p.id)
+        ORDER BY p.id LIMIT 300`.execute(foto)
+    ).rows;
+    return {
+      abertos,
+      lote: await contasEmLote(
+        foto,
+        abertos.map((a) => a.id),
+      ),
+    };
+  });
   const saida: ContaNoPainel[] = [];
   for (const a of abertos) {
     let c = lote.contas.get(a.id);
