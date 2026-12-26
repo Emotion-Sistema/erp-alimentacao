@@ -24,6 +24,7 @@
     "verificar": "pnpm lint && pnpm tipos && pnpm teste",
     "primeiro-acesso": "tsx scripts/primeiro-acesso.ts",
     "zerar-segundo-fator": "tsx scripts/zerar-segundo-fator.ts",
+    "liberar-aparelho": "tsx scripts/liberar-aparelho.ts",
     "pessoas-de-teste": "tsx scripts/pessoas-de-teste.ts"
   },
   "devDependencies": {
