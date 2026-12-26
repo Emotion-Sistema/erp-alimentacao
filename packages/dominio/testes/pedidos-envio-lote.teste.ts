@@ -261,4 +261,25 @@ describe("o que o envio à cozinha grava (fotografia)", () => {
       expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM outbox_evento WHERE dados->>'rodadaId' = ${String(x.rodadaId)}`.execute(db)).rows[0]!.n).toBe(3);
     }
   });
+
+  it("produto sem tipo de produção: o preparo sai da área dele no estoque (cafeteria), não da cozinha", async () => {
+    const po = await ingrediente("Pó", "cafeteria");
+    const calda = await ficha({ tipo: "preparo", nome: nome("Calda da cafeteria"), unidadeRendimento: "g" }, [{ ingredienteId: po, quantidade: "100" }], "100");
+    // Ainda não há tela que escolha a área do preparo: a linha dele nasce aqui já na cafeteria, e a produção entra nela.
+    await sql`INSERT INTO estoque_item (preparo_id, area_preparo) VALUES (${calda.id}, 'cafeteria')`.execute(db);
+    await produzirPreparo(db, gerente, { preparoId: calda.id, previsto: "100", rendimento: "100" });
+    const pronto = await produto("Pronto da cafeteria", null);
+    const f = await ficha({ tipo: "produto", produtoId: pronto.id }, [{ preparoId: calda.id, quantidade: "10" }]);
+    const pedidoId = await abrir();
+    const { rodadaId, itemId } = await lancarItem(db, atendente, { pedidoId, produtoId: pronto.id, quantidade: 3 });
+    const r = await enviarRodada(db, atendente, { pedidoId, rodadaId });
+    expect(semId(await consumoDaRodada(rodadaId))).toEqual([
+      { pedido_item_id: itemId, produto_id: pronto.id, adicional_id: null, ficha_id: f.id, ficha_versao_id: f.versao, ingrediente_id: null, preparo_id: calda.id, area: "cafeteria", quantidade: "30.0000", exata: "30/1", sem_baixa: null, motivo: null },
+    ]);
+    // A baixa, uma vez só, na mesma área.
+    const linhas = await sql<{ area: string; quantidade: string }>`SELECT l.area, sum(l.quantidade)::numeric(16,4)::text AS quantidade FROM estoque_movimento_linha l
+      WHERE l.movimento_id = ${r.movimentoId}::bigint GROUP BY l.area`.execute(db);
+    expect(linhas.rows).toEqual([{ area: "cafeteria", quantidade: "-30.0000" }]);
+    expect((await estoqueDoItem(db, gerente, { preparoId: calda.id })).total).toBe("70");
+  });
 });
