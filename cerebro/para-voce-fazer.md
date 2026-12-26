@@ -282,7 +282,8 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 - [x] Desconto de funcionário respondido (18/11/2026): delivery próprio com frete, sorveteria, não acumula (vale o maior), na hora ou na conta. Sorvete hoje no Mollsales.
 - [ ] 👉 Perguntar à franqueadora 60 Sabores: quando o caixa da E-MOTION sair do Mollsales, o sorvete precisa continuar sendo vendido no Mollsales? (Mollsales é o sistema por assinatura da Mollbyte, confirmado no site; perguntar à Mollbyte se existe API ou exportação de vendas, e se emite nota fiscal; lista em `docs/referencias/mollsales.md`.)
 - [ ] 👉 Conta do funcionário: fecha no fim do mês? Tem limite de valor? Alguém já desconta do salário (se sim, confirmar com o contador)? Lista única: `docs/contador/pendencias-consolidadas.md`.
-- [ ] 👉 (guia B2) Comprar o domínio emotionjf.com.br no Registro.br em nome da empresa (titular: o dono ou o CNPJ) e guardar a senha num cofre; não mexer no DNS ainda.
+- [x] 👉 (guia B2) Comprar o domínio emotionjf.com.br no Registro.br (feito em 26/12/2026).
+- [ ] 👉 Domínio: conferir no Registro.br que o titular é o CNPJ da empresa, ligar a verificação em duas etapas da conta e guardar o login num cofre de senhas; não mexer no DNS até a publicação (os registros vêm junto do "Publique tudo").
 - [ ] 👉 Fotos da pasta "E-MOTION": pedir ao marketing para renomear as 16 "IMG_" com o nome do produto (e o sabor dos sucos) e fotografar os produtos que faltam. ✔ 19/11/2026: fotos com IA aceitas, divergências ficam, preço do prato do dia é o da arte, executivos do dia escolhidos à mão (S2).
 - [ ] 👉 Juntar para o site: fotos da casa, dos pratos e de eventos feitos; texto da história; links do iFood, WhatsApp e Instagram; endereço; autorização das empresas que aparecerem no portfólio (pasta do Drive "06 Cardápio e produtos" ou nova "10 Site").
 - [x] ✔ 25/12 (missão, visão e 8 valores recebidos no documento de cultura do RH; no site pelo PR 433, juntado em 25/12,
