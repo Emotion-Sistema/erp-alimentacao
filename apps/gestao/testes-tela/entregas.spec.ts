@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { abrirLojaParaOTeste, consultar, entrar, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
+import { perguntarDeNovo } from "./perguntar-de-novo";
 import { CODIGO_DO_SIMULADOR, URL_GESTAO, URL_LOJA } from "./playwright.config";
 import { rodarDados } from "./rodar-dados";
 
@@ -279,8 +280,12 @@ test("sem sinal: o Entregue com o código fica guardado no celular e vai uma vez
   // nunca vai com a sessão deste motoboy.
   const doOutro = "erp-entregas-pendentes:2147483000";
   const toqueDoOutro = JSON.stringify([{ chave: "00000000-0000-4000-8000-00000000e29c", entregaId, passo: "entregue", cliente: "Outro", tocadoEm: new Date().toISOString(), codigo }]);
+  const enviados: string[] = [];
+  motoboy.on("request", (r) => new URL(r.url()).pathname === "/api/entregas/passo" && enviados.push(r.postData() ?? ""));
   await motoboy.evaluate(([k, v]) => localStorage.setItem(k!, v!), [doOutro, toqueDoOutro]);
-  await motoboy.waitForTimeout(6_000);
+  // A conexão "volta": o aplicativo manda os toques guardados desta pessoa (nenhum) e só então pergunta as entregas.
+  await perguntarDeNovo(motoboy, "/api/entregas", "sinal");
+  expect(enviados).toEqual([]);
   expect(consultar(`SELECT count(*) FROM entrega_codigo_tentativa WHERE entrega_id = ${entregaId}`)).toBe("0");
   await expect(saida.getByRole("button", { name: "Entregue", exact: true })).toBeVisible();
   // Sessão vencida (401) na hora do toque: o toque fica guardado e o aplicativo pede para entrar de novo.
