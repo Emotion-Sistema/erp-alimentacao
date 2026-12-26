@@ -103,11 +103,16 @@ Na produção, o sistema vai ao ar com o portão **ligado** (aprovado em 26/12/2
   revogar e ligar ou desligar o portão): sócio investidor, sócio gerente, administrador e programador.
 - O gerente (não sócio) não tem nenhuma das duas.
 - Sempre com a sessão da própria pessoa: o tablet da cozinha não gera QR.
-- **Quarentena** (decisão da sessão principal, 26/12/2026): o sócio investidor e o programador que receberam o cargo há
-  menos de 24 horas (a mesma quarentena das decisões 0011, H5 e H7) não geram QR, não revogam aparelho e não desligam o
-  portão.
+- **Quarentena** (decisão da sessão principal, 26/12/2026; ampliada na rodada 2 da revisão do PR 574, L-b): QUALQUER
+  conta com `aparelhos.liberar` ou `aparelhos.gerenciar` (sócio investidor, sócio gerente, administrador, programador)
+  cujo cargo ativo foi dado há menos de 24 horas (ERP_QUARENTENA_SOCIO_HORAS, as mesmas horas das decisões 0011, H5 e
+  H7) não gera QR, não revoga aparelho e não desliga o portão. A conta criada há menos de 24 horas ganhou o cargo junto e
+  também fica de fora. O cargo sem autor (primeiro acesso pelo terminal, dados fictícios) não tem quarentena.
 - **Revogar** (revisão do PR 574, L3): com o portão ligado, o último aparelho liberado em que entra alguém que pode liberar
-  não é revogado; a mensagem aponta o caminho (liberar outro aparelho antes, desligar o portão ou `erp liberar-aparelho`).
+  não é revogado; a mensagem aponta o caminho (liberar outro aparelho antes, entrar por outro aparelho liberado da loja,
+  como um tablet, e revogar por lá, desligar o portão ou `erp liberar-aparelho`). Conta como "aparelho de quem libera" o
+  aparelho liberado e não revogado em que alguém que libera tem uma sessão que ainda vale ou entrou nos últimos 30 dias
+  (ou que ele mesmo liberou, sem QR, nos últimos 30 dias); a entrada de meses atrás não conta (rodada 2, L-a).
   Revogar o aparelho em que a própria pessoa está pede uma confirmação a mais.
 
 ### 8. Auditoria e avisos (RC-17, H10)
@@ -133,7 +138,12 @@ um aviso urgente. A CI confere o comando (`infra/homologacao/conferir-liberar-ap
   portão.
 - (c) O administrador também recebe os avisos de liberação no sino.
 - O endereço que o QR abre é o configurado no servidor (`ENDERECO_DA_GESTAO`, no compose da homologação e do treino); sem
-  ele (desenvolvimento), o endereço que o navegador pediu (L8).
+  ele (desenvolvimento), o endereço que o navegador pediu (L8). Torto (sem http ou https, com caminho, usuário ou senha),
+  a gestão não sobe, com o erro no log (rodada 2, L-c). **O compose de produção deve declarar `ENDERECO_DA_GESTAO` como
+  obrigatória.**
+- Travas: a linha da pessoa é travada com FOR NO KEY UPDATE, e não FOR UPDATE, antes da trava do QR dela (rodada 2, B1): a
+  leitura do QR grava o aparelho e a auditoria em nome de quem gerou (FOR KEY SHARE na linha da pessoa), e FOR UPDATE fazia
+  impasse com "Gerar outro" e "Cancelar". Teste de corrida com várias voltas.
 
 ### Respostas do responsável (26/12/2026, "Tudo sim!")
 1. **APROVADO:** motoboys e funcionários que entram pelo próprio celular precisam, uma vez, de um sócio por perto para

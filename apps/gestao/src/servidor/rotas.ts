@@ -309,6 +309,7 @@ import {
   tokenDaRequisicao,
   tokenDoAparelho,
 } from "./http";
+import { enderecoConfiguradoDaGestao } from "./endereco-da-gestao";
 import { fusivelGeral, limitarEntrada, limitarEstacao, limitarLeituraDoQr, limitarSegundoFator } from "./limites";
 
 export type Parametros = Record<string, string>;
@@ -683,8 +684,9 @@ export const revogarOTotem = seguroComId(async (req, p) => json(await revogarTot
  * revisão do PR 574, L8) ou, sem ele (desenvolvimento), o que o navegador de quem gerou pediu.
  */
 function enderecoDaGestao(req: Request): string {
-  const fixo = process.env.ENDERECO_DA_GESTAO;
-  if (fixo && URL.canParse(fixo)) return new URL(fixo).origin;
+  // Torto: erro (a gestão nem sobe assim; instrumentation.ts). Sem a variável: o Host pedido.
+  const fixo = enderecoConfiguradoDaGestao();
+  if (fixo) return fixo;
   const url = new URL(req.url);
   const host = req.headers.get("host") || url.host;
   return `${process.env.NODE_ENV === "production" ? "https:" : url.protocol}//${host}`;

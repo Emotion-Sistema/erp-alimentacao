@@ -40,7 +40,7 @@ import { semControle } from "./loja-online-esquemas";
 import { CARGOS, NOME_DO_CARGO, pode, type Cargo } from "./permissoes";
 import { cargosVigentes, exigir, type Ator } from "./sessao";
 import { conferirCodigoDoAutenticador } from "./segundo-fator";
-import { cargoForaDaQuarentena, horasDaQuarentenaDoSocio } from "./socio-investidor";
+import { horasDaQuarentenaDoSocio } from "./socio-investidor";
 import { resumoComChave } from "./segredos";
 import { validar } from "./validar";
 import {
@@ -182,25 +182,37 @@ async function exigirNaConta(db: Banco, ator: Ator | null, acao: typeof LIBERAR 
 }
 
 /**
- * A quarentena do sócio investidor e do programador novos (H5 e H7 da decisão 0011; 24 h, ERP_QUARENTENA_SOCIO_HORAS)
- * também vale para gerar o QR, revogar aparelho e desligar o portão (decisão da sessão principal, 26/12/2026, revisão do
- * PR 574): uma conta recém-criada não abre a porta de aparelhos. Pelo cargo ATIVO, como as outras quarentenas. Fora da
- * transação: a recusa fica na auditoria.
+ * A quarentena dos aparelhos (decisão da sessão principal, 26/12/2026, revisão do PR 574, rodada 2, L-b): gerar o QR,
+ * revogar aparelho e desligar o portão pedem que o cargo ATIVO (um dos que liberam: sócios, administrador, programador)
+ * tenha sido dado há pelo menos 24 h (ERP_QUARENTENA_SOCIO_HORAS, a mesma das decisões 0011, H5 e H7). Uma conta criada há
+ * menos de 24 h ganhou o cargo junto, então também fica de fora; quem ganhou o cargo agora, também. O cargo sem autor (o
+ * primeiro acesso pelo terminal do servidor e os dados fictícios) não tem quarentena, como nas outras. Fora da transação: a
+ * recusa fica na auditoria.
  */
 async function conferirQuarentena(db: Banco, a: Ator, acao: typeof LIBERAR | typeof GERENCIAR, operacao: string): Promise<void> {
-  if (a.cargoAtivo !== "dono" && a.cargoAtivo !== "programador") return;
+  if (!a.cargoAtivo || !CARGOS_QUE_LIBERAM.includes(a.cargoAtivo)) return;
   const horas = horasDaQuarentenaDoSocio();
-  if (await cargoForaDaQuarentena(db, a.usuarioId, a.cargoAtivo, horas)) return;
-  await auditar(db, { usuarioId: a.usuarioId, acao, resultado: "recusado", detalhes: { operacao, motivo: a.cargoAtivo === "dono" ? "socio_investidor_em_quarentena" : "programador_em_quarentena" }, ip: a.ip });
+  const fora = (
+    await sql<{ ok: boolean }>`
+      SELECT EXISTS (SELECT 1 FROM usuario_perfil p WHERE p.usuario_id = ${a.usuarioId} AND p.perfil_codigo = ${a.cargoAtivo}
+        AND p.removido_em IS NULL AND (p.criado_por IS NULL OR p.criado_em <= now() - make_interval(hours => ${horas}::int))) AS ok`.execute(db)
+  ).rows[0]!.ok;
+  if (fora) return;
+  await auditar(db, { usuarioId: a.usuarioId, acao, resultado: "recusado", detalhes: { operacao, motivo: "cargo_em_quarentena", cargoAtivo: a.cargoAtivo }, ip: a.ip });
   throw new ErroDeRegra(
     "sem_permissao",
-    `Você recebeu o cargo de ${NOME_DO_CARGO[a.cargoAtivo]} há menos de ${horas} horas. Até completar ${horas} horas, você não gera QR de liberação, não revoga aparelho nem desliga "Exigir aparelho liberado".`,
+    `Você recebeu o cargo de ${NOME_DO_CARGO[a.cargoAtivo as Cargo]} há menos de ${horas} horas. Até completar ${horas} horas, você não gera QR de liberação, não revoga aparelho nem desliga "Exigir aparelho liberado".`,
   );
 }
 
-/** A trava da pessoa e depois a do QR dela, nesta ordem em todo lugar (revisão do PR 574, L6). Dentro da transação. */
+/**
+ * A trava da pessoa e depois a do QR dela, nesta ordem em todo lugar (revisão do PR 574, L6). Dentro da transação. FOR NO
+ * KEY UPDATE, e não FOR UPDATE (rodada 2, B1): a leitura do QR trava o QR e depois grava o aparelho e a auditoria em nome
+ * de quem gerou (a chave estrangeira pede FOR KEY SHARE na linha da pessoa). Com FOR UPDATE, "Gerar outro" ou "Cancelar" ao
+ * mesmo tempo faziam um impasse (40P01); FOR NO KEY UPDATE não briga com FOR KEY SHARE.
+ */
 async function travarQrDaPessoa(trx: Banco, usuarioId: number): Promise<{ nome: string; ativo: boolean } | undefined> {
-  const u = (await sql<{ nome: string; ativo: boolean }>`SELECT nome, ativo FROM usuario WHERE id = ${usuarioId} FOR UPDATE`.execute(trx)).rows[0];
+  const u = (await sql<{ nome: string; ativo: boolean }>`SELECT nome, ativo FROM usuario WHERE id = ${usuarioId} FOR NO KEY UPDATE`.execute(trx)).rows[0];
   await sql`SELECT pg_advisory_xact_lock(hashtext(${`aparelho-qr:${usuarioId}`}))`.execute(trx);
   return u;
 }
@@ -522,19 +534,25 @@ const esquemaRevogar = z
   )
   .strict();
 
+/** Quantos dias uma entrada antiga ainda conta para "o aparelho em que quem libera entra" (rodada 2, L-a). */
+export const DIAS_DO_APARELHO_DE_QUEM_LIBERA = 30;
 /**
- * O aparelho liberado em que entra (ou entrou) alguém que pode liberar (sócio, administrador, programador, ativo e com o
- * cargo): uma sessão dele naquele aparelho, ou o "Liberar este aparelho" que ele mesmo fez. `a` é o aparelho da consulta.
+ * O aparelho liberado em que entra alguém que pode liberar (sócio, administrador, programador, ativo e com o cargo): uma
+ * sessão dele naquele aparelho que ainda vale (não encerrada nem vencida) ou que começou nos últimos 30 dias, ou o "Liberar
+ * este aparelho" que ele mesmo fez nos últimos 30 dias (revisão do PR 574, rodada 2, L-a: a sessão de meses atrás não conta
+ * como "outro aparelho"). `a` é o aparelho da consulta.
  */
 const deQuemLibera = sql`(
   EXISTS (SELECT 1 FROM sessao s JOIN usuario u ON u.id = s.usuario_id AND u.ativo
           JOIN usuario_perfil p ON p.usuario_id = u.id AND p.removido_em IS NULL AND p.perfil_codigo = ANY(${[...CARGOS_QUE_LIBERAM]}::text[])
-          WHERE s.aparelho_liberado_id = a.id)
-  OR (a.via = 'este_aparelho' AND EXISTS (SELECT 1 FROM usuario u JOIN usuario_perfil p ON p.usuario_id = u.id AND p.removido_em IS NULL
+          WHERE s.aparelho_liberado_id = a.id
+            AND ((s.revogada_em IS NULL AND s.expira_em > now()) OR s.criada_em > now() - make_interval(days => ${DIAS_DO_APARELHO_DE_QUEM_LIBERA})))
+  OR (a.via = 'este_aparelho' AND a.liberado_em > now() - make_interval(days => ${DIAS_DO_APARELHO_DE_QUEM_LIBERA})
+      AND EXISTS (SELECT 1 FROM usuario u JOIN usuario_perfil p ON p.usuario_id = u.id AND p.removido_em IS NULL
           AND p.perfil_codigo = ANY(${[...CARGOS_QUE_LIBERAM]}::text[]) WHERE u.id = a.liberado_por AND u.ativo)))`;
 
 export const ULTIMO_APARELHO_DE_QUEM_LIBERA =
-  'Este é o último aparelho liberado em que entra um sócio, o administrador ou o programador. Revogar agora deixaria todos de fora. Antes, libere outro aparelho seu com o QR (Configurações, Aparelhos). Se este aparelho foi perdido, desligue "Exigir aparelho liberado" ou use o comando erp liberar-aparelho no servidor.';
+  'Este é o último aparelho liberado em que entra um sócio, o administrador ou o programador. Revogar agora deixaria todos de fora. Antes, libere outro aparelho seu com o QR (Configurações, Aparelhos), ou entre por outro aparelho liberado da loja (um tablet) e revogue por lá. Se este aparelho foi perdido, desligue "Exigir aparelho liberado" ou use o comando erp liberar-aparelho no servidor.';
 export const REVOGAR_O_PROPRIO_APARELHO =
   "Este é o aparelho em que você está agora. Revogar encerra a sua sessão na hora e este aparelho não entra mais. Confirme para revogar.";
 

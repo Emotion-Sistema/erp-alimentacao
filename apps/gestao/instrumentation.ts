@@ -2,6 +2,7 @@
  * Roda uma vez quando o servidor da gestão liga (Next.js).
  * - As conexões com o banco (ERP_BANCO_CONEXOES e ERP_BANCO_CONEXOES_ENVIO; plano G3, PR 2): valor inválido e o servidor
  *   NÃO sobe (a mensagem diz o que fazer), em vez de cair na primeira rota que abrir o banco.
+ * - O endereço da gestão (ENDERECO_DA_GESTAO, decisão 0075): torto, o servidor NÃO sobe; sem ele, vale o Host pedido.
  * - Ambiente de treino (E24, decisão 0050): com ERP_AMBIENTE=treino, confere que o banco é o de treino (nome e marca) e, se
  *   não for, para o servidor antes de atender alguém.
  */
@@ -10,6 +11,8 @@ export async function register() {
   const { conexoesDoBanco, criarBanco, urlDoBanco } = await import("@erp/banco");
   try {
     conexoesDoBanco();
+    // O endereço que o QR de liberação abre (decisão 0075, L-c): torto, a gestão não sobe.
+    (await import("./src/servidor/endereco-da-gestao")).enderecoConfiguradoDaGestao();
   } catch (e) {
     console.error(JSON.stringify({ nivel: "erro", mensagem: `gestão: o servidor não sobe. ${(e as Error).message}` }));
     process.exit(1);
